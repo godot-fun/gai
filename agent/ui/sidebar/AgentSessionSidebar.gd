@@ -115,7 +115,8 @@ func on_workspace_changed(_path: String) -> void:
 
 
 func apply_theme() -> void:
-	sidebar_panel.add_theme_stylebox_override("panel", SessionSidebarTheme.sidebar_panel())
+	# chrome_surface alone separates the sidebar from the chat area; no hairline between them.
+	sidebar_panel.add_theme_stylebox_override("panel", StyleBoxHelper.create_style_box_flat(Colors.chrome_surface))
 	pinned_header.add_theme_color_override("font_color", Colors.secondary_text)
 	unpinned_header.add_theme_color_override("font_color", Colors.secondary_text)
 	pinned_separator.add_theme_stylebox_override("separator", SessionSidebarTheme.pinned_separator())

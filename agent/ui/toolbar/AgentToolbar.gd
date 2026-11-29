@@ -47,11 +47,11 @@ func apply_logo_theme() -> void:
 
 
 func build_toolbar_style() -> StyleBoxFlat:
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Colors.deep_surface
-	style.border_color = Colors.outline_variant
+	# deep_surface already reads one step behind the sidebar and chat area, so the row needs no bottom
+	# hairline; only the light theme keeps one against the OS title bar above it.
+	var style: StyleBoxFlat = StyleBoxHelper.create_style_box_flat(Colors.deep_surface)
 	style.content_margin_left = Margin.ma_3
-	style.set_border_width(SIDE_BOTTOM, ControlSize.border_xs)
 	if ThemeColor.is_light_theme():
+		style.border_color = Colors.outline_variant
 		style.set_border_width(SIDE_TOP, ControlSize.border_xs)
 	return style

@@ -8,14 +8,7 @@ extends Object
 # Sidebar shell
 # ---------------------------------------------------------------------------
 
-## Sidebar background plus the hairline against the chat area.
-static func sidebar_panel() -> StyleBoxFlat:
-	var style := StyleBoxHelper.create_style_box_flat(Colors.chrome_surface)
-	style.border_color = Colors.outline_variant
-	style.set_border_width(SIDE_RIGHT, ControlSize.border_xs)
-	return style
-
-
+## Hairline between the pinned and unpinned chat groups.
 static func pinned_separator() -> StyleBoxLine:
 	var line: StyleBoxLine = StyleBoxLine.new()
 	line.color = ThemeColor.alpha_theme_color(0.42 if ThemeColor.is_dark_theme() else 0.32)
