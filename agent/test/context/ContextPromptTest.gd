@@ -98,8 +98,20 @@ static func skill_index_links_each_skill_to_its_skill_md_test() -> void:
 		assert(index.contains(link))
 		assert(link.contains(summary.name))
 		assert(link.contains(summary.folder.path_join(SkillManager.SKILL_FILE)))
-	# Every shipped description is kept whole, so its trigger words reach the model.
-	assert(index.contains("Use when"))
+	pass
+
+
+## The index is a routing table, not documentation: one row per skill, so the trigger list that follows
+## the first sentence stays out of the prompt and stays in the `SKILL.md` the row links to.
+static func skill_index_shows_only_the_first_sentence_test() -> void:
+	var whole := "Reduces background noise in a single audio file. Use when the user wants hiss removal."
+	var summary := SkillSummary.new("audio-denoise", whole, "C:/a/.agents/skills/audio-denoise", SkillSummary.SOURCE_WORKSPACE)
+	var folders: Dictionary[String, String] = {}
+	folders[SkillSummary.SOURCE_WORKSPACE] = "C:/a/.agents/skills"
+	var index := SkillPrompt.build_index([summary] as Array[SkillSummary], folders)
+	# First sentence only, and the sentence stop itself stays out of the row.
+	assert(index.contains("- [audio-denoise](<C:/a/.agents/skills/audio-denoise/SKILL.md>) — Reduces background noise in a single audio file"))
+	assert(not index.contains("hiss removal"))
 	pass
 
 
@@ -111,19 +123,20 @@ static func skill_index_quotes_link_targets_with_blanks_test() -> void:
 	folders[SkillSummary.SOURCE_WORKSPACE] = "C:/My Repo/.agents/skills"
 	var index := SkillPrompt.build_index([summary], folders)
 	assert(index.contains("- [demo](<C:/My Repo/.agents/skills/demo/SKILL.md>) — Demo skill."))
-	# The section heading links its scan folder the same way, trailing separator included.
-	assert(index.contains(StringUtils.format("## Workspace skills — {}", "[skills/](<C:/My Repo/.agents/skills/>)")))
+	# The heading is the folder link itself, trailing separator included so it renders as a folder.
+	assert(index.contains("## [Workspace Skills](<C:/My Repo/.agents/skills/>)"))
 	pass
 
 
-## Descriptions are prompt text, not table cells: pipes, brackets, and trigger lists stay verbatim.
+## Descriptions are prompt text, not table cells: the first sentence keeps its pipes and slashes verbatim.
 static func skill_index_keeps_descriptions_verbatim_test() -> void:
-	var description := "Muxes Audio/Chinese|English with Video/Chinese|English. Use when [mixing] is asked."
+	var description := "Muxes Audio/Chinese|English with Video/Chinese|English. Use when mixing is asked."
 	var summary := SkillSummary.new("storyboard-av-mix", description, "C:/a/.agents/skills/storyboard-av-mix", SkillSummary.SOURCE_WORKSPACE)
 	var folders: Dictionary[String, String] = {}
 	folders[SkillSummary.SOURCE_WORKSPACE] = "C:/a/.agents/skills"
 	var index := SkillPrompt.build_index([summary], folders)
-	assert(index.contains(description))
+	var row := "- [storyboard-av-mix](<C:/a/.agents/skills/storyboard-av-mix/SKILL.md>) — Muxes Audio/Chinese|English with Video/Chinese|English"
+	assert(index.contains(row))
 	pass
 
 
@@ -140,8 +153,8 @@ static func skill_index_groups_workspace_then_builtin_test() -> void:
 		SkillSummary.new("zeta", "Built-in zeta.", builtin_folder.path_join("zeta"), SkillSummary.SOURCE_BUILTIN),
 	]
 	var index := SkillPrompt.build_index(summaries, folders)
-	var workspace_heading := index.find(StringUtils.format("## Workspace skills — [skills/](<{}>)", workspace_folder + "/"))
-	var builtin_heading := index.find(StringUtils.format("## Built-in skills — [skills/](<{}>)", builtin_folder + "/"))
+	var workspace_heading := index.find(StringUtils.format("## [Workspace Skills](<{}>)", workspace_folder + "/"))
+	var builtin_heading := index.find(StringUtils.format("## [Built-in Skills](<{}>)", builtin_folder + "/"))
 	assert(workspace_heading >= 0 and builtin_heading >= 0)
 	assert(workspace_heading < builtin_heading)
 	# Each skill sits under its own heading.
@@ -151,7 +164,7 @@ static func skill_index_groups_workspace_then_builtin_test() -> void:
 	var workspace_only: Dictionary[String, String] = {}
 	workspace_only[SkillSummary.SOURCE_WORKSPACE] = workspace_folder
 	var empty := SkillPrompt.build_index(summaries, workspace_only)
-	assert(not empty.contains("Built-in skills"))
+	assert(not empty.contains("Built-in Skills"))
 	assert(empty.contains("[alpha]"))
 	pass
 
@@ -164,9 +177,9 @@ static func skill_index_lists_every_live_folder_test() -> void:
 	for source: String in folders:
 		var folder: String = folders[source]
 		assert(index.contains(folder))
-		var label := "Built-in" if source == SkillSummary.SOURCE_BUILTIN else "Workspace"
+		var label := "Built-in Skills" if source == SkillSummary.SOURCE_BUILTIN else "Workspace Skills"
 		var folder_path := folder if folder.ends_with("/") else folder + "/"
-		assert(index.contains(StringUtils.format("## {} skills — [skills/](<{}>)", label, folder_path)))
+		assert(index.contains(StringUtils.format("## [{}](<{}>)", label, folder_path)))
 	pass
 
 

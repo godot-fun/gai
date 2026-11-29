@@ -11,8 +11,8 @@ const SOURCE_BUILTIN := "builtin"
 const SOURCE_WORKSPACE := "workspace"
 
 var name: String = ""
-## Whole front-matter description, trigger words included: the prompt index needs them to pick a skill,
-## while a popup row shows only [method short_description].
+## Whole front-matter `description`, trigger words included. Nothing reads it whole: the prompt index and
+## a popup row both show only [method short_description], and the model opens `SKILL.md` for the rest.
 var description: String = ""
 ## Folder holding this skill, so every consumer resolves paths against the root it actually came from.
 var folder: String = ""
@@ -33,10 +33,10 @@ func _init(
 	pass
 
 
-## One-line view of [member description] for a popup row: the first sentence only, so the trigger words
-## after it stay out of the row while the prompt index keeps them. Widths belong to the popup, which
-## ellipsizes rows that do not fit, so nothing is cut by character count here — and nothing is cached,
-## since [member description] stays writable.
+## One-line view of [member description]: the first sentence only, which is what both the prompt index
+## row and the popup row show, so a trigger list after it stays out of both. Widths belong to the popup,
+## which ellipsizes rows that do not fit, so nothing is cut by character count here — and nothing is
+## cached, since [member description] stays writable.
 func short_description() -> String:
 	var sentence_end := description.find(". ")
 	return description.substr(0, sentence_end) if sentence_end > 0 else description

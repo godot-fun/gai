@@ -65,9 +65,9 @@ static func load_summary_handles_crlf_and_missing_files_test() -> void:
 	pass
 
 
-## The prompt index needs the whole description — the trigger words after the first sentence are what
-## make a skill match — while a popup row trims it; both live off the same field.
-static func descriptions_are_kept_whole_test() -> void:
+## The file's whole description is kept, while everything that shows a skill — the prompt index row and
+## the popup row — takes only its first sentence, derived rather than stored.
+static func description_is_kept_whole_and_trimmed_for_rows_test() -> void:
 	var multi_sentence := 0
 	var with_triggers := 0
 	for summary: SkillSummary in SkillManager.get_summaries():
