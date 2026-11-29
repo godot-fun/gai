@@ -88,15 +88,16 @@ static func context_messages_follow_system_agent_skill_memory_order_test() -> vo
 	MemoryPrompt.memory_context = previous_memory_context
 	pass
 
-## The index is rendered from summaries alone: every skill is a Markdown link to its absolute
-## `SKILL.md`, so the model opens the copy that actually won (workspace before built-in).
+## The index is rendered from summaries alone: every skill is a Markdown link named after the skill and
+## pointing at its absolute `SKILL.md`, so the model opens the copy that actually won.
 static func skill_index_links_each_skill_to_its_skill_md_test() -> void:
 	var index := SkillPrompt.build_index(SkillManager.get_summaries(), SkillManager.find_skill_folders())
 	assert(index.begins_with("# Skills"))
 	for summary: SkillSummary in SkillManager.get_summaries():
-		var link := StringUtils.format("[{}]({})", summary.name, SkillPrompt.link_target(summary))
+		var link := SkillPrompt.skill_link(summary)
 		assert(index.contains(link))
-		assert(SkillPrompt.link_target(summary).contains(SkillManager.SKILL_FILE))
+		assert(link.contains(summary.name))
+		assert(link.contains(summary.folder.path_join(SkillManager.SKILL_FILE)))
 	# Every shipped description is kept whole, so its trigger words reach the model.
 	assert(index.contains("Use when"))
 	pass
@@ -105,12 +106,13 @@ static func skill_index_links_each_skill_to_its_skill_md_test() -> void:
 ## A workspace path may contain a space, which would end a Markdown link early unless it is quoted.
 static func skill_index_quotes_link_targets_with_blanks_test() -> void:
 	var summary := SkillSummary.new("demo", "Demo skill.", "C:/My Repo/.agents/skills/demo", SkillSummary.SOURCE_WORKSPACE)
-	var target := SkillPrompt.link_target(summary)
-	assert(target == "<C:/My Repo/.agents/skills/demo/SKILL.md>")
+	assert(SkillPrompt.skill_link(summary) == "[demo](<C:/My Repo/.agents/skills/demo/SKILL.md>)")
 	var folders: Dictionary[String, String] = {}
 	folders[SkillSummary.SOURCE_WORKSPACE] = "C:/My Repo/.agents/skills"
 	var index := SkillPrompt.build_index([summary], folders)
 	assert(index.contains("- [demo](<C:/My Repo/.agents/skills/demo/SKILL.md>) — Demo skill."))
+	# The section heading links its scan folder the same way, trailing separator included.
+	assert(index.contains(StringUtils.format("## Workspace skills — {}", "[skills/](<C:/My Repo/.agents/skills/>)")))
 	pass
 
 
@@ -138,8 +140,8 @@ static func skill_index_groups_workspace_then_builtin_test() -> void:
 		SkillSummary.new("zeta", "Built-in zeta.", builtin_folder.path_join("zeta"), SkillSummary.SOURCE_BUILTIN),
 	]
 	var index := SkillPrompt.build_index(summaries, folders)
-	var workspace_heading := index.find("## Workspace skills — " + workspace_folder)
-	var builtin_heading := index.find("## Built-in skills — " + builtin_folder)
+	var workspace_heading := index.find(StringUtils.format("## Workspace skills — [skills/](<{}>)", workspace_folder + "/"))
+	var builtin_heading := index.find(StringUtils.format("## Built-in skills — [skills/](<{}>)", builtin_folder + "/"))
 	assert(workspace_heading >= 0 and builtin_heading >= 0)
 	assert(workspace_heading < builtin_heading)
 	# Each skill sits under its own heading.
@@ -162,7 +164,9 @@ static func skill_index_lists_every_live_folder_test() -> void:
 	for source: String in folders:
 		var folder: String = folders[source]
 		assert(index.contains(folder))
-		assert(index.contains(StringUtils.format("## {} skills — {}", SkillPrompt.source_label(source), folder)))
+		var label := "Built-in" if source == SkillSummary.SOURCE_BUILTIN else "Workspace"
+		var folder_path := folder if folder.ends_with("/") else folder + "/"
+		assert(index.contains(StringUtils.format("## {} skills — [skills/](<{}>)", label, folder_path)))
 	pass
 
 

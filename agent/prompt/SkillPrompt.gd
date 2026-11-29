@@ -57,16 +57,20 @@ static func build_index(summaries: Array[SkillSummary], folders: Dictionary[Stri
 	return builder.build_string().strip_edges()
 
 
-## One scan folder's skills under its own heading; a folder without skills adds nothing.
+## One scan folder's skills under its own heading; a folder without skills adds nothing. Both the heading
+## folder and each skill are Markdown links in the shape the app's renderer understands
+## ([method MarkdownHelper.format_path_as_markdown]), so the model can open the folder it did not pick.
 static func append_section(builder: StringBuilder, summaries: Array[SkillSummary], source: String, folder: String) -> void:
 	var rows := skills_of_source(summaries, source)
 	if rows.is_empty():
 		return
+	var label := "Built-in" if source == SkillSummary.SOURCE_BUILTIN else "Workspace"
+	var folder_link := MarkdownHelper.format_path_as_markdown(folder, MarkdownHelper.PathKind.DIRECTORY)
 	builder.append_line()
-	builder.append_line(StringUtils.format("## {} skills — {}", source_label(source), folder))
+	builder.append_line(StringUtils.format("## {} skills — {}", label, folder_link))
 	builder.append_line()
 	for summary: SkillSummary in rows:
-		var line := StringUtils.format("- [{}]({})", summary.name, link_target(summary))
+		var line := StringUtils.format("- {}", skill_link(summary))
 		if StringUtils.is_not_blank(summary.description):
 			line = StringUtils.format("{} — {}", line, summary.description)
 		builder.append_line(line)
@@ -81,17 +85,8 @@ static func skills_of_source(summaries: Array[SkillSummary], source: String) -> 
 	return rows
 
 
-## Heading word for a layer: `workspace` → `Workspace`, `builtin` → `Built-in`.
-static func source_label(source: String) -> String:
-	if source == SkillSummary.SOURCE_BUILTIN:
-		return "Built-in"
-	return "Workspace"
-
-
-## Absolute `SKILL.md` path of a skill. Quoted when it holds blanks or brackets, which would otherwise
-## end the Markdown link early — a workspace path may well contain a space.
-static func link_target(summary: SkillSummary) -> String:
-	var path := summary.folder.path_join(SkillManager.SKILL_FILE)
-	if path.contains(" ") or path.contains("(") or path.contains(")") or path.contains("<") or path.contains(">"):
-		return StringUtils.format("<{}>", path)
-	return path
+## Markdown link to the `SKILL.md` a summary came from: the skill name is the text — that is what the
+## model matches on — and the absolute path of the copy that won is the destination. Bracketed like every
+## other local link, so a workspace path with blanks or parentheses cannot end it early.
+static func skill_link(summary: SkillSummary) -> String:
+	return StringUtils.format("[{}](<{}>)", summary.name, summary.folder.path_join(SkillManager.SKILL_FILE))

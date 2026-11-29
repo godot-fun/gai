@@ -1,29 +1,30 @@
 extends RefCounted
 
-## Skill index only — front matter parsing, the shipped catalog, and the disk fingerprint. Row text
-## derived from a single summary lives in SkillSummaryTest.
+## Skill index only — what a `SKILL.md` declares, the shipped catalog, and the disk fingerprint. Row
+## text derived from a single summary lives in SkillSummaryTest.
 
 
-static func parse_front_matter_plain_test() -> void:
+static func read_skill_name_and_description_test() -> void:
 	var text := "---\nname: audio-trim\ndescription: Trims silence.\n---\n\n# Audio Trim\n"
-	var front_matter := SkillManager.parse_front_matter(text)
-	assert(front_matter.get("name", "") == "audio-trim")
-	assert(front_matter.get("description", "") == "Trims silence.")
-	assert(not front_matter.has("# Audio Trim"))
+	assert(SkillManager.read_skill_name(text) == "audio-trim")
+	assert(SkillManager.read_skill_description(text) == "Trims silence.")
 	pass
 
 
-static func parse_front_matter_block_scalar_test() -> void:
+## A folded description spans several lines on disk but is one row for the index and the popup.
+static func read_skill_description_joins_folded_lines_test() -> void:
 	var text := "---\nname: storyboard\ndescription: >-\n  Turns materials into a storyboard\n  with bilingual narration.\n---\n"
-	var front_matter := SkillManager.parse_front_matter(text)
-	assert(front_matter.get("name", "") == "storyboard")
-	assert(front_matter.get("description", "") == "Turns materials into a storyboard with bilingual narration.")
+	assert(SkillManager.read_skill_description(text) == "Turns materials into a storyboard with bilingual narration.")
 	pass
 
 
-static func parse_front_matter_without_header_test() -> void:
-	assert(SkillManager.parse_front_matter("# Audio Trim\n\nBody.").is_empty())
-	assert(SkillManager.parse_front_matter("").is_empty())
+static func read_skill_name_and_description_need_the_opening_delimiter_test() -> void:
+	var text := "# Audio Trim\n\nBody."
+	assert(SkillManager.front_matter_lines(text).is_empty())
+	assert(StringUtils.is_blank(SkillManager.read_skill_name(text)))
+	assert(StringUtils.is_blank(SkillManager.read_skill_description(text)))
+	assert(StringUtils.is_blank(SkillManager.read_skill_name("")))
+	assert(StringUtils.is_blank(SkillManager.read_skill_description("")))
 	pass
 
 
@@ -41,33 +42,25 @@ static func shipped_skills_load_test() -> void:
 	pass
 
 
-## The front matter is read line by line so the body is never loaded; it must still see exactly what the
-## whole-file parser sees, or a folded description would silently lose its continuation lines.
-static func read_front_matter_matches_the_whole_file_parse_test() -> void:
-	SkillManager.load_summaries(SkillManager.find_skill_folders())
-	var checked := 0
-	for summary: SkillSummary in SkillManager.summaries:
-		var path := summary.folder.path_join(SkillManager.SKILL_FILE)
-		assert(SkillManager.read_front_matter(path) == SkillManager.parse_front_matter(FileUtils.read_file_to_string(path)))
-		checked += 1
-	assert(checked > 30)
-	pass
-
-
-static func read_front_matter_handles_crlf_and_missing_files_test() -> void:
+## CRLF line endings read the same as LF, and a file without front matter falls back to the folder
+## name instead of losing the skill from the index.
+static func load_summary_handles_crlf_and_missing_files_test() -> void:
 	var root := prepare_temp_root()
 	var crlf := root.path_join("crlf")
 	DirAccess.make_dir_recursive_absolute(crlf)
 	FileUtils.write_string_to_file(crlf.path_join(SkillManager.SKILL_FILE), "---\r\nname: crlf\r\ndescription: >-\r\n  Folded description\r\n  across lines.\r\n---\r\n\r\n# Body\r\n")
-	var front_matter := SkillManager.read_front_matter(crlf.path_join(SkillManager.SKILL_FILE))
-	assert(front_matter.get("name", "") == "crlf")
-	assert(front_matter.get("description", "") == "Folded description across lines.")
-	# A missing file and a file that does not open with the delimiter both read as "no front matter".
-	assert(SkillManager.read_front_matter(root.path_join("absent").path_join(SkillManager.SKILL_FILE)).is_empty())
+	var summary := SkillManager.load_summary(crlf.path_join(SkillManager.SKILL_FILE), "fallback")
+	assert(summary.name == "crlf")
+	assert(summary.description == "Folded description across lines.")
+	# A missing file yields nothing, so the caller can skip the folder.
+	assert(SkillManager.load_summary(root.path_join("absent").path_join(SkillManager.SKILL_FILE), "absent") == null)
+	# A plain document has no front matter, so the folder name names the skill and the body is ignored.
 	var plain := root.path_join("plain")
 	DirAccess.make_dir_recursive_absolute(plain)
 	FileUtils.write_string_to_file(plain.path_join(SkillManager.SKILL_FILE), "# No front matter\n\nBody.\n")
-	assert(SkillManager.read_front_matter(plain.path_join(SkillManager.SKILL_FILE)).is_empty())
+	var plain_summary := SkillManager.load_summary(plain.path_join(SkillManager.SKILL_FILE), "plain")
+	assert(plain_summary.name == "plain")
+	assert(StringUtils.is_blank(plain_summary.description))
 	cleanup_temp_root(root)
 	pass
 

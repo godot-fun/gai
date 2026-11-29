@@ -13,11 +13,6 @@ const SKILL_FILE := "SKILL.md"
 const FRONT_MATTER_DELIMITER := "---"
 ## YAML marks that make `description` continue on the following indented lines.
 const BLOCK_SCALAR_MARKS: Array[String] = [">", ">-", ">+", "|", "|-", "|+"]
-## Front matter is a handful of lines; the cap only keeps a malformed file without a closing delimiter
-## from being read to the end.
-const MAX_FRONT_MATTER_LINES := 200
-
-
 ## Cached summaries sorted by name, plus the disk state they were read from.
 static var summaries: Array[SkillSummary] = []
 ## Disk fingerprint the cached [member summaries] were parsed from — see [method build_folder_signature].
@@ -103,66 +98,62 @@ static func load_summaries(folders: Dictionary[String, String]) -> void:
 static func load_summary(path: String, fallback_name: String, folder: String = "", source: String = SkillSummary.SOURCE_WORKSPACE) -> SkillSummary:
 	if not FileAccess.file_exists(path):
 		return null
-	var front_matter := read_front_matter(path)
-	var name := String(front_matter.get("name", "")).strip_edges()
+	var text := FileUtils.read_file_to_string(path)
+	var name := read_skill_name(text)
 	if name.is_empty():
-		name = fallback_name
+		name = fallback_name.strip_edges()
 	if name.is_empty():
 		return null
 	var skill_folder := folder if StringUtils.is_not_blank(folder) else path.get_base_dir()
-	return SkillSummary.new(name, String(front_matter.get("description", "")).strip_edges(), skill_folder, source)
+	return SkillSummary.new(name, read_skill_description(text), skill_folder, source)
 
 
-## Front matter of a `SKILL.md`, read line by line and stopped at the closing `---`: the body runs to
-## several kilobytes and the index never looks at it. Empty for an unreadable file or a file that does
-## not open with the delimiter, so a plain document behaves like one without front matter.
-static func read_front_matter(path: String) -> Dictionary[String, String]:
-	var file := FileAccess.open(path, FileAccess.READ)
-	if file == null:
-		return {}
+## The lines between the first two `---` of a `SKILL.md` text — the only part the index reads. Empty when
+## the text does not open with the delimiter, so a plain document behaves like one without front matter.
+static func front_matter_lines(text: String) -> PackedStringArray:
 	var lines := PackedStringArray()
-	while not file.eof_reached() and lines.size() <= MAX_FRONT_MATTER_LINES:
-		var line := file.get_line().trim_suffix("\r")
-		if lines.is_empty() and line.strip_edges() != FRONT_MATTER_DELIMITER:
-			break
-		lines.append(line)
+	var document := FileUtils.normalize_line_endings_to_lf(text).split(FileUtils.NEWLINE_LF)
+	if document.is_empty() or document[0].strip_edges() != FRONT_MATTER_DELIMITER:
+		return lines
+	for index in range(1, document.size()):
 		# The first line is the opening delimiter, so anything later that matches it closes the block.
-		if lines.size() > 1 and line.strip_edges() == FRONT_MATTER_DELIMITER:
+		if document[index].strip_edges() == FRONT_MATTER_DELIMITER:
 			break
-	file.close()
-	return parse_front_matter_lines(lines)
+		lines.append(document[index])
+	return lines
 
 
-## Reads the `key: value` pairs between the first two `---` lines. Folded (`>-`) and literal (`|`)
-## block scalars are joined into one line: rows are single-line only.
-static func parse_front_matter(text: String) -> Dictionary[String, String]:
-	return parse_front_matter_lines(FileUtils.normalize_line_endings_to_lf(text).split(FileUtils.NEWLINE_LF))
+## The `name` a `SKILL.md` declares, or empty when it declares none.
+static func read_skill_name(text: String) -> String:
+	for line: String in front_matter_lines(text):
+		var separator := line.find(":")
+		if separator > 0 and line.substr(0, separator).strip_edges() == "name":
+			return line.substr(separator + 1).strip_edges()
+	return StringUtils.EMPTY
 
 
-static func parse_front_matter_lines(lines: PackedStringArray) -> Dictionary[String, String]:
-	var front_matter: Dictionary[String, String] = {}
-	if lines.is_empty() or lines[0].strip_edges() != FRONT_MATTER_DELIMITER:
-		return front_matter
-	var index := 1
-	while index < lines.size() and lines[index].strip_edges() != FRONT_MATTER_DELIMITER:
+## The whole `description` a `SKILL.md` declares: the prompt index keeps every trigger word, and a popup
+## row takes only its first sentence. A folded (`>-`) or literal (`|`) description is joined onto one
+## line, because both want a single row. Empty when the file declares none.
+static func read_skill_description(text: String) -> String:
+	var lines := front_matter_lines(text)
+	for index in lines.size():
 		var separator := lines[index].find(":")
-		if separator <= 0:
-			index += 1
+		if separator <= 0 or lines[index].substr(0, separator).strip_edges() != "description":
 			continue
-		var key := lines[index].substr(0, separator).strip_edges()
 		var value := lines[index].substr(separator + 1).strip_edges()
-		index += 1
-		if value in BLOCK_SCALAR_MARKS:
-			var block: Array[String] = []
-			# An indented line continues the block — indented blank lines inside it included — and the
-			# first line that is neither blank nor indented (the closing delimiter or the next key) ends it.
-			while index < lines.size() and (
-				lines[index].is_empty()
-				or lines[index].begins_with(" ")
-				or lines[index].begins_with("\t")
-			):
-				block.append(lines[index].strip_edges())
-				index += 1
-			value = " ".join(PackedStringArray(block)).strip_edges()
-		front_matter[key] = value
-	return front_matter
+		if not BLOCK_SCALAR_MARKS.has(value):
+			return value
+		var block: Array[String] = []
+		var next := index + 1
+		# An indented line continues the block — indented blank lines inside it included — and the first
+		# line that is neither blank nor indented (the closing delimiter or the next key) ends it.
+		while next < lines.size() and (
+			lines[next].is_empty()
+			or lines[next].begins_with(" ")
+			or lines[next].begins_with("\t")
+		):
+			block.append(lines[next].strip_edges())
+			next += 1
+		return " ".join(PackedStringArray(block)).strip_edges()
+	return StringUtils.EMPTY
