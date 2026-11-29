@@ -3,7 +3,8 @@ extends Object
 
 ## Skill index for `.agents/skills`: one [SkillSummary] per skill folder, parsed from its `SKILL.md`
 ## front matter. Two roots are scanned — the open workspace first, then the app dir — so a workspace
-## skill shadows its same-named built-in one while built-in skills stay available in every workspace. Pure data — matching, ordering for a popup, and prompt text live elsewhere.
+## skill shadows its same-named built-in one while built-in skills stay available in every workspace.
+## Pure data — matching, ordering for a popup, and prompt text live elsewhere.
 
 const SKILL_DIR := ".agents/skills"
 const SKILL_FILE := "SKILL.md"

@@ -174,7 +174,7 @@ static func session_scope_falls_back_to_the_workspace_path_test() -> void:
 
 
 ## A repository that gains a remote keeps the folder it already filled: the manifest records the
-## root, so the folder is found before the identity is ever consulted.
+## workspace, so the folder is found before the identity is ever consulted.
 static func session_scope_keeps_the_folder_when_a_remote_is_added_test() -> void:
 	assert(GitHelper.is_git_installed())
 	var previous_workspace := Workspace.get_workspace_dir()

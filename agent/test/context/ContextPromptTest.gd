@@ -14,7 +14,7 @@ static func system_prompt_falls_back_to_generated_prompt_test() -> void:
 	assert(not SystemPrompt.has_system_context())
 	var prompt := SystemPrompt.build()
 	assert(prompt.begins_with("You are a coding agent in a Godot project workspace."))
-	assert(prompt.contains("Project root: " + Workspace.get_workspace_dir()))
+	assert(prompt.contains("Workspace: " + Workspace.get_workspace_dir()))
 	SystemPrompt.system_context = previous_context
 	pass
 
@@ -54,7 +54,7 @@ static func system_prompt_toggle_controls_system_message_test() -> void:
 	pass
 
 
-## The skill index names every root it merged, so the model can tell a project skill from a built-in one
+## The skill index names every root it merged, so the model can tell a workspace skill from a built-in one
 ## and read each skill at its own absolute path instead of the workspace copy.
 static func skill_context_names_every_root_test() -> void:
 	var context := SkillPrompt.build_skill_context()
@@ -89,7 +89,7 @@ static func context_messages_follow_system_agent_skill_memory_order_test() -> vo
 	pass
 
 ## The index is rendered from summaries alone: every skill is a Markdown link to its absolute
-## `SKILL.md`, so the model opens the copy that actually won (project before built-in).
+## `SKILL.md`, so the model opens the copy that actually won (workspace before built-in).
 static func skill_index_links_each_skill_to_its_skill_md_test() -> void:
 	var index := SkillPrompt.build_index(SkillManager.get_summaries(), SkillManager.resolve_roots())
 	assert(index.begins_with("# Skills"))

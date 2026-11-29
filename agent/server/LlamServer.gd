@@ -14,7 +14,7 @@ const MODEL_NAME: String = "Qwen3.8-27B-Q4_K_M.gguf"
 const PROCESS_ID_STOPPED: int = -1
 const PROCESS_ID_STARTING: int = -2
 
-## Local dependency paths are resolved from the project root for a consistent runtime layout.
+## Local dependency paths resolve against the app dir, which is where `.dependency/` lives.
 const MODEL_PATH := ".dependency/qwen3.8-27b/model/Qwen3.8-27B-Q4_K_M.gguf"
 const MMPROJ_PATH := ".dependency/qwen3.8-27b/model/mmproj-Qwen3.8-27B-BF16.gguf"
 const GPU_SERVER_PATH := ".dependency/llama-cpp-gpu/llama-server.exe"

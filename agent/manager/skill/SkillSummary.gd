@@ -2,8 +2,8 @@ class_name SkillSummary
 extends RefCounted
 
 ## One skill of `.agents/skills` as the index exposes it: the front-matter `name`, its whole
-## `description`, and which tree it came from — the open workspace or the app's built-in set. A summary, not the skill itself — no `SKILL.md`
-## body, no command line. Built by [SkillManager].
+## `description`, and which tree it came from — the open workspace or the app's built-in set. A summary,
+## not the skill itself — no `SKILL.md` body, no command line. Built by [SkillManager].
 
 ## A skill that ships with the running app; usable from every workspace.
 const SOURCE_BUILTIN := "builtin"

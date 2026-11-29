@@ -1,5 +1,6 @@
 # Launch the agent desktop app. Usage: .\agent.ps1  |  .\agent.ps1 --data-dir .gai3
-# The data folder defaults to <workspace>\.gai; pass --data-dir <workspace-relative path> to change it.
+# The data folder defaults to .gai; pass --data-dir <relative path> to change it. The value is joined to
+# both the app dir and the workspace dir (see zfoo/common/Workspace.gd), so an absolute path does not work.
 # Every launch first pulls the latest code, then syncs the import cache (~4 s), then starts the app.
 
 param(
@@ -156,7 +157,7 @@ Write-StepDone "done" "exit 0"
 # Godot calls AttachConsole on its parent at startup and would keep this window
 # open. Release the console first, then start the app.
 # Everything after `--` reaches the app through OS.get_cmdline_user_args():
-#   --data-dir <path>   agent data folder, workspace-relative (default here: .gai)
+#   --data-dir <path>   agent data folder, joined to the app dir and the workspace dir (default: .gai)
 #
 # The app logs to user://logs/gai.log instead of the default godot.log, which every Godot process started
 # with this APPDATA shares — a command-line test run would rotate the running app's log away. The engine

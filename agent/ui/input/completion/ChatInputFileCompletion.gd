@@ -45,7 +45,7 @@ class MentionPath extends RefCounted:
 
 
 var entries: Array[MentionPath] = []
-## Workspace root [member entries] were built for, and what tells [method async_refresh_index] the index is
+## Workspace [member entries] were built for, and what tells [method async_refresh_index] the index is
 ## current: a different [method Workspace.get_workspace_dir] means the rows are stale, and the same one re-walks
 ## only when [method RateLimitUtils.limit_second_30] lets it. Set together with [member entries], so the
 ## pair never mixes two workspaces.

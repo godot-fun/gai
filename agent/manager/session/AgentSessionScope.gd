@@ -11,8 +11,8 @@ extends RefCounted
 ## would let a chat continue in one clone while the tools run in the other, so [method resolve_dir]
 ## gives the second one a folder of its own.
 ##
-## `workspace.gai` records which root filled a folder, and that record decides ownership: a folder
-## whose root is still on this machine is never given away. That is what keeps a workspace on the
+## `workspace.gai` records which workspace filled a folder, and that record decides ownership: a folder
+## whose workspace is still on this machine is never given away. That is what keeps a workspace on the
 ## folder it already filled when its remote changes, and keeps a surviving clone off a deleted
 ## sibling's folder. The folder is resolved once per workspace switch, so a change made inside a
 ## running session is picked up after a restart; it never moves under the user.
@@ -23,7 +23,7 @@ extends RefCounted
 
 ## Sessions folder under the cloud dir.
 const SESSIONS_SUBDIR := "sessions"
-## Records which root filled the folder — see [method resolve_dir].
+## Records which workspace filled the folder — see [method resolve_dir].
 const MANIFEST_FILE := "workspace.gai"
 
 ## The folder of the current workspace, the result of [method resolve_dir]. Written once at load and
@@ -61,15 +61,15 @@ static func get_dir() -> String:
 
 ## Resolves, and first time creates, the folder of the current workspace.
 ##
-## A folder that already recorded this root answers the lookup, which is the whole cost once a
-## workspace has been opened before. Only a workspace without one needs its identity, and only then can
-## the folder it would take belong to another clone of the same repository on this machine.
+## A folder that already recorded this workspace answers the lookup, which is the whole cost once a
+## workspace has been opened before. Only a workspace without one needs its identity, and only then
+## can the folder it would take belong to another clone of the same repository on this machine.
 static func resolve_dir() -> String:
 	var workspace := Workspace.get_workspace_dir()
-	var sessions_root := Workspace.get_cloud_data_dir(SESSIONS_SUBDIR)
-	# A folder that recorded this root is this workspace's folder, whatever its repository looks like
-	# now — a remote added or changed must not move it.
-	for existing: String in FileUtils.get_all_directories_in_folder(sessions_root):
+	var sessions_dir := Workspace.get_cloud_data_dir(SESSIONS_SUBDIR)
+	# A folder that recorded this workspace is its folder, whatever the repository looks like now — a
+	# remote added or changed must not move it.
+	for existing: String in FileUtils.get_all_directories_in_folder(sessions_dir):
 		var existing_manifest := read_manifest(existing)
 		if existing_manifest != null and existing_manifest.workspace == workspace:
 			Log.info("session scope workspace:[{}] dir:[{}]", workspace, existing)
@@ -88,15 +88,15 @@ static func resolve_dir() -> String:
 	# A readable slug plus the whole identity hash: the slug says what the folder is, the hash keeps two
 	# workspaces of one repository apart.
 	var slug := FileUtils.sanitize_filename(base).to_lower()
-	var session_dir := sessions_root.path_join(slug + "-" + identity.md5_text())
+	var session_dir := sessions_dir.path_join(slug + "-" + identity.md5_text())
 	# That folder can already belong to another clone of the same repository on this machine — a second
 	# working tree gets a folder of its own instead of continuing that clone's chat while the tools run
-	# here. A recorded root that is gone is a deleted clone, or another machine's path, so the folder is
-	# free to take over.
+	# here. A recorded workspace that is gone is a deleted clone, or another machine's path, so the
+	# folder is free to take over.
 	var owner_manifest := read_manifest(session_dir)
 	if owner_manifest != null and owner_manifest.workspace != workspace and DirAccess.dir_exists_absolute(owner_manifest.workspace):
 		identity = identity + "#" + workspace.to_lower().md5_text().left(8)
-		session_dir = sessions_root.path_join(slug + "-" + identity.md5_text())
+		session_dir = sessions_dir.path_join(slug + "-" + identity.md5_text())
 	write_manifest(session_dir, workspace, base.get_file())
 	Log.info("session scope workspace:[{}] identity:[{}] dir:[{}]", workspace, identity, session_dir)
 	return session_dir
@@ -185,11 +185,11 @@ static func write_manifest(session_dir: String, workspace: String, name: String)
 ## background run is under way is harmless: the folder it moves to was just stamped as opened.
 ##
 ## [method _static_init] queues it on the background executor at startup, so a machine that long
-## stopped working on a project pays for the deletion while it starts rather than by waiting for it.
+## stopped working on a workspace pays for the deletion while it starts rather than by waiting for it.
 static func cleanup() -> void:
-	var sessions_root := Workspace.get_cloud_data_dir(SESSIONS_SUBDIR)
+	var sessions_dir := Workspace.get_cloud_data_dir(SESSIONS_SUBDIR)
 	var stale_before := TimeUtils.current_time_millis() - 90 * TimeUtils.MILLIS_PER_DAY
-	for existing: String in FileUtils.get_all_directories_in_folder(sessions_root):
+	for existing: String in FileUtils.get_all_directories_in_folder(sessions_dir):
 		var manifest := read_manifest(existing)
 		if existing == resolved_dir or manifest == null or manifest.update_time <= 0 or manifest.update_time > stale_before:
 			continue

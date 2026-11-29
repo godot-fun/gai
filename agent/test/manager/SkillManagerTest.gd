@@ -184,7 +184,7 @@ static func index_rebuilds_when_the_disk_changed_test() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Layering — the open project's skills win, the app's own skills stay available
+# Layering — the open workspace's skills win, the app's own skills stay available
 # ---------------------------------------------------------------------------
 
 const TEMP_BUILTIN_ROOT := "user://skill_manager_test/builtin_skills"
@@ -195,21 +195,21 @@ static func single_temp_root(folder: String) -> Array[SkillManager.SkillRoot]:
 	return roots
 
 
-## A project root and a built-in root, each carrying a `beta` copy plus one skill of its own.
+## A workspace root and a built-in root, each carrying a `beta` copy plus one skill of its own.
 static func prepare_layered_roots() -> Array[SkillManager.SkillRoot]:
-	var project := prepare_temp_root()
+	var workspace := prepare_temp_root()
 	var builtin := ProjectSettings.globalize_path(TEMP_BUILTIN_ROOT)
 	FileUtils.delete_file_or_directory(builtin)
 	write_skill(builtin, "beta", "Built-in beta.")
 	write_skill(builtin, "omega", "Built-in only skill.")
 	var roots: Array[SkillManager.SkillRoot] = [
-		SkillManager.skill_root(project, SkillSummary.SOURCE_WORKSPACE),
+		SkillManager.skill_root(workspace, SkillSummary.SOURCE_WORKSPACE),
 		SkillManager.skill_root(builtin, SkillSummary.SOURCE_BUILTIN),
 	]
 	return roots
 
 
-static func project_skill_shadows_builtin_test() -> void:
+static func workspace_skill_shadows_builtin_test() -> void:
 	var roots := prepare_layered_roots()
 	SkillManager.load_summaries(roots)
 	var by_name: Dictionary[String, SkillSummary] = {}
@@ -230,7 +230,7 @@ static func project_skill_shadows_builtin_test() -> void:
 	pass
 
 
-## Path resolution uses the same winning summary the popup shows, so a project copy is never replaced
+## Path resolution uses the same winning summary the popup shows, so a workspace copy is never replaced
 ## by the built-in one at execution time.
 static func resolve_skill_folder_matches_the_winning_summary_test() -> void:
 	var summaries := SkillManager.get_summaries()

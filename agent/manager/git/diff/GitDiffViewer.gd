@@ -59,12 +59,12 @@ func _init() -> void:
 
 ## Opens one viewer for a cached run. There is deliberately no file sidebar: navigation stays in
 ## the compact toolbar, while [param selected_path] lets a clicked chat-bubble path open directly.
-static func show_files(diff_files: Array[GitDiffFile], root_path: String, selected_path: String = "") -> void:
+static func show_files(diff_files: Array[GitDiffFile], working_dir: String, selected_path: String = "") -> void:
 	if diff_files.is_empty():
 		return
 	var viewer := GitDiffViewer.new()
 	viewer.files = diff_files
-	viewer.workspace = FileUtils.normalize_path(root_path)
+	viewer.workspace = FileUtils.normalize_path(working_dir)
 	for index in diff_files.size():
 		if diff_files[index].display_path() == selected_path.replace("\\", "/"):
 			viewer.selected_index = index

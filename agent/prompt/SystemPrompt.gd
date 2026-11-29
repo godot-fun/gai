@@ -55,7 +55,7 @@ static func build_generated_prompt() -> String:
 	return StringUtils.format(
 		"""You are a coding agent in a Godot project workspace.
 
-Project root: {}
+Workspace: {}
 
 {}
 

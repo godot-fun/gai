@@ -36,7 +36,7 @@ static func resolve_workspace_path_test() -> void:
 
 
 static func data_dir_anchors_test() -> void:
-	# Per-project data follows the workspace root.
+	# Per-workspace data follows the workspace dir.
 	var data_dir := Workspace.get_data_dir()
 	assert(data_dir == Workspace.get_workspace_dir().path_join(Workspace.data_dir))
 	assert(Workspace.get_data_dir("checkpoints") == data_dir.path_join("checkpoints"))

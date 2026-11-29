@@ -255,11 +255,12 @@ var name := Setting.get_string("nickname", "")
 ```
 
 
-## Workspace — root and data folders
+## Workspace — open workspace, app dir, and data folders
 
 ```gdscript
 Workspace.get_workspace_dir()             # open workspace; set_workspace_dir() emits gdf.events.workspace_changed
-Workspace.get_data_dir("checkpoints")     # <workspace>/<data dir>/…  per project
+Workspace.get_app_dir()                   # folder the app runs from — toolchain and built-in skills
+Workspace.get_data_dir("checkpoints")     # <workspace>/<data dir>/…  per workspace
 Workspace.get_shared_data_dir("cache")    # <app>/<data dir>/…        shared by all
 Workspace.get_cloud_data_dir("sessions")  # <app>/<data dir>/cloud/…  Steam Cloud synced
 ```

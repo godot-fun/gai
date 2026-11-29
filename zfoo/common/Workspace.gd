@@ -22,7 +22,9 @@ extends RefCounted
 const SETTING_KEY := "workspace_root"
 
 ## Command-line argument that overrides the folder: `--data-dir <path>` or `--data-dir=<path>`.
-## The value is workspace-relative; user args after `--` win over engine args.
+## The value stays relative — it is joined to the root that anchors it, the workspace for
+## [method get_data_dir] and the app dir for the shared and cloud folders. User args after `--` win
+## over engine args.
 const CLI_DIR_ARG := "--data-dir"
 
 ## Folder name used when no [constant CLI_DIR_ARG] is given. An application chooses it by passing
