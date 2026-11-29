@@ -63,7 +63,6 @@ func apply(session_id: int, entry: ChatEntry) -> void:
 
 	markdown_label = MarkdownHelper.create_plain_rich_text_label(Colors.secondary_text)
 	markdown_label.meta_clicked.connect(open_file_diff.bind(patch_path))
-	markdown_label.tooltip_text = I18n.t("git.open_file")
 	vbox.add_child(markdown_label)
 	refresh(entry)
 	pass
