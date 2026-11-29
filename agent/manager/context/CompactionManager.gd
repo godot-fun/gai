@@ -44,8 +44,9 @@ static func compact_session(session_id: int) -> void:
 	var state := CompactionState.new()
 	compacting_sessions[session_id] = state
 	AgentEvents.events.compaction_start.emit(session_id)
-	# Memory tools may edit workspace files. Capture a dedicated baseline so their changes can
-	# reuse the normal immutable Git Diff bubble without including an earlier agent run again.
+	# Memory tools edit the app dir's memory, which is a workspace change only when the app dir is also the
+	# workspace. The baseline keeps such an edit in an immutable Git Diff bubble of its own, apart from the
+	# diff of the agent run before it.
 	var checkpoint := await GitCheckpointManager.async_snapshot(session_id)
 	var original_messages: Array[ChatMessage] = []
 	original_messages.assign(session.messages)

@@ -150,7 +150,7 @@ agent/  desktop agent · editor · tools · MCP · local servers
 web/    Node.js browser + MCP gateway        cpp/   godot-cpp GDExtension
 zfoo/   reusable Godot framework              .dependency/  isolated runtimes
 .agents/skills/  skill definitions, docs, scripts   .memory/  durable agent memory
-.agents/skills/README.md                           MEMORY.md     memory index
+.agents/skills/README.md  skill index               MEMORY.md     memory index
 test/   zfoo tests                           agent/test/   app tests
 .gai/        launcher data dir. cloud/ is Steam Cloud synced (sessions, note, model profiles,
              setting.config); cache/ app-wide caches; checkpoints/ shadow git repos; Godot/ the

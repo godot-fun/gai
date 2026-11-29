@@ -1,12 +1,12 @@
 class_name MemoryAgent
 extends RefCounted
 
-## Event-free agent loop used to maintain workspace memory. It shares the normal agent's tool
-## registry and sandboxed tool implementations, but keeps its internal turns out of chat UI.
+## Event-free agent loop used to maintain the app's memory. It shares the normal agent's tool registry
+## and sandboxed tool implementations, but keeps its internal turns out of chat UI.
 ##
 ## Unlike [AgentLoop], this class emits no lifecycle, streaming, or tool events and does not
 ## persist messages. The caller owns the temporary message array and consumes only the final
-## completion; file changes made by registered tools remain normal workspace changes.
+## completion; the memory files its tools rewrite are ordinary file edits.
 
 static func run(ai_client: OpenAiClient, messages: Array[ChatMessage]) -> OpenAiCompletion:
 	for _turn in range(32): # Stop after 32 turns.
