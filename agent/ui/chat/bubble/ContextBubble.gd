@@ -59,7 +59,7 @@ func apply(session_id: int, entry: ChatEntry) -> void:
 	markdown_label = MarkdownHelper.create_rich_text_label(
 		Colors.secondary_text,
 		StringUtils.EMPTY,
-		true
+		AgentSetting.get_markdown_enabled()
 	)
 	vbox.add_child(markdown_label)
 	refresh(entry)
@@ -83,7 +83,7 @@ func refresh(entry: ChatEntry) -> void:
 	var can_expand: bool = needs_expand(entry.body)
 	var display: String = entry.body if expanded or not can_expand else StringUtils.first_lines(entry.body, PREVIEW_LINES)
 	markdown_label.visible = StringUtils.is_not_blank(entry.body)
-	MarkdownHelper.update_rich_text_label_text(markdown_label, display, true)
+	MarkdownHelper.update_rich_text_label_text(markdown_label, display, AgentSetting.get_markdown_enabled())
 
 	if is_instance_valid(expand_button):
 		expand_button.visible = can_expand
