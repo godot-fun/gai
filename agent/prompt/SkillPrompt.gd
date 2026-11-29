@@ -30,16 +30,16 @@ static func has_skill_context() -> bool:
 	return StringUtils.is_not_blank(skill_context)
 
 
-## The live index for the current roots.
+## The live index for the current scan folders.
 static func build_skill_context() -> String:
-	return build_index(SkillManager.get_summaries(), SkillManager.resolve_roots())
+	return build_index(SkillManager.get_summaries(), SkillManager.find_skill_folders())
 
 
-## Renders the index from summaries and roots alone — no disk reads, so a test can feed its own rows.
-## One section per root, in root order (workspace before built-in), so a skill never has to be recognised by
-## its name to tell which tree it came from. Empty when no root ships a skill, which keeps the skill
-## context out of that session.
-static func build_index(summaries: Array[SkillSummary], roots: Array[SkillManager.SkillRoot]) -> String:
+## Renders the index from summaries and scan folders alone — no disk reads, so a test can feed its own
+## rows. One section per scan folder, in scan order (workspace before built-in), so a skill never has to be
+## recognised by its name to tell which tree it came from. Empty when no folder ships a skill, which keeps
+## the skill context out of that session.
+static func build_index(summaries: Array[SkillSummary], folders: Dictionary[String, String]) -> String:
 	if summaries.is_empty():
 		return StringUtils.EMPTY
 
@@ -52,18 +52,18 @@ static func build_index(summaries: Array[SkillSummary], roots: Array[SkillManage
 		+ "read its `SKILL.md` before using it — it lists the flags and the exact command — and `CLI.md` "
 		+ "beside it has copy-paste examples. Run the bundled script; never hand-write an equivalent command."
 	)
-	for root: SkillManager.SkillRoot in roots:
-		append_section(builder, summaries, root)
+	for source: String in folders:
+		append_section(builder, summaries, source, folders[source])
 	return builder.build_string().strip_edges()
 
 
-## One root's skills under its own heading; a root without skills adds nothing.
-static func append_section(builder: StringBuilder, summaries: Array[SkillSummary], root: SkillManager.SkillRoot) -> void:
-	var rows := skills_of_source(summaries, root.source)
+## One scan folder's skills under its own heading; a folder without skills adds nothing.
+static func append_section(builder: StringBuilder, summaries: Array[SkillSummary], source: String, folder: String) -> void:
+	var rows := skills_of_source(summaries, source)
 	if rows.is_empty():
 		return
 	builder.append_line()
-	builder.append_line(StringUtils.format("## {} skills — {}", source_label(root.source), root.folder))
+	builder.append_line(StringUtils.format("## {} skills — {}", source_label(source), folder))
 	builder.append_line()
 	for summary: SkillSummary in rows:
 		var line := StringUtils.format("- [{}]({})", summary.name, link_target(summary))

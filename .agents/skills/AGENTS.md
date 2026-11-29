@@ -4,7 +4,7 @@
 
 Every skill is **self-contained**: instructions, CLI reference, and scripts live together under `.agents/skills/<skill-name>/`.
 
-The app scans two roots: the open workspace's `.agents/skills/` and the app dir's `.agents/skills/` (the folder the app runs from). A workspace skill wins over a same-named built-in one, and built-in skills remain available in every workspace — a skill may therefore be shadowed, so keep names unique unless the shadowing is intentional. The index groups them into a `Workspace skills` section and a `Built-in skills` section, workspace first.
+The app scans two folders: the open workspace's `.agents/skills/` and the app dir's `.agents/skills/` (the folder the app runs from). A workspace skill wins over a same-named built-in one, and built-in skills remain available in every workspace — a skill may therefore be shadowed, so keep names unique unless the shadowing is intentional. The index groups them into a `Workspace skills` section and a `Built-in skills` section, workspace first.
 
 Every `SKILL.md` front matter is the app's only skill source: `name` labels the skill and `description` is used twice — whole, with its trigger words, in the prompt index that tells the model which skill to pick, and first sentence only in the `/` completion popup. `README.md` in this directory is a hand-written catalog for people and other agents; the app does not read it. Keep the catalog in `.agents/skills/README.md` — not at the repository root.
 

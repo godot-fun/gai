@@ -103,7 +103,7 @@ Switch language (refreshes toolbar, sidebar, and canvas nodes):
 ## Pipeline notes
 
 - Default skill output path: `<input-dir>/<skill-id>/…`
-- **Skill roots:** `.agents/skills/` is scanned in the open workspace first, then in the app dir. A workspace skill wins over a same-named built-in one, and built-in skills stay available in every workspace (`SkillManager.resolve_roots()`). CLI pieces resolve against the root they belong to: `.agents/skills/<name>/…` to the skill that actually won, `.dependency/…` to the app folder, which is the only place a toolchain lives
+- **Skill folders:** `.agents/skills/` is scanned in the open workspace first, then in the app dir. A workspace skill wins over a same-named built-in one, and built-in skills stay available in every workspace (`SkillManager.find_skill_folders()`). CLI pieces resolve against the folder they belong to: `.agents/skills/<name>/…` to the skill that actually won, `.dependency/…` to the app folder, which is the only place a toolchain lives
 - **Batch example:** `Folder Input → For Each (*.wav, output type = audio) → Audio to WAV`
 - One workflow supports one batch node; all steps after it fan out over matched files
 - Interactive skills (e.g. Gradio UI) are not in the node library

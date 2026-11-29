@@ -40,7 +40,7 @@ static func first_sentence_test() -> void:
 
 ## Every shipped skill must survive parsing, otherwise the popup would silently lose summaries.
 static func shipped_skills_load_test() -> void:
-	SkillManager.load_summaries(SkillManager.resolve_roots())
+	SkillManager.load_summaries(SkillManager.find_skill_folders())
 	var summaries := SkillManager.summaries
 	assert(summaries.size() > 0)
 	for summary: SkillSummary in summaries:
@@ -55,7 +55,7 @@ static func shipped_skills_load_test() -> void:
 ## The front matter is read line by line so the body is never loaded; it must still see exactly what the
 ## whole-file parser sees, or a folded description would silently lose its continuation lines.
 static func read_front_matter_matches_the_whole_file_parse_test() -> void:
-	SkillManager.load_summaries(SkillManager.resolve_roots())
+	SkillManager.load_summaries(SkillManager.find_skill_folders())
 	var checked := 0
 	for summary: SkillSummary in SkillManager.summaries:
 		var path := summary.folder.path_join(SkillManager.SKILL_FILE)
@@ -133,53 +133,69 @@ static func write_skill(root: String, folder: String, description: String) -> vo
 	pass
 
 
-## Deleting the folder is enough: the next [method SkillManager.get_summaries] sees a workspace root that
+## Deleting the folder is enough: the next [method SkillManager.get_summaries] sees a workspace folder that
 ## differs from the cached temporary one and rescans by itself.
 static func cleanup_temp_root(root: String) -> void:
 	FileUtils.delete_file_or_directory(root)
 	pass
 
 
+## Whether the cached index still matches [param folders] on disk — the check [method
+## SkillManager.get_summaries] makes, spelled out here so it can be pointed at a temporary folder.
+static func is_stale(folders: Dictionary[String, String]) -> bool:
+	return SkillManager.build_folder_signature(folders) != SkillManager.summaries_signature
+
+
+## One temporary folder, labelled with the workspace layer.
+static func single_temp_folder(folder: String) -> Dictionary[String, String]:
+	var folders: Dictionary[String, String] = {}
+	folders[SkillSummary.SOURCE_WORKSPACE] = folder
+	return folders
+
+
 static func signature_changes_when_a_skill_is_added_or_removed_test() -> void:
-	var roots := single_temp_root(prepare_temp_root())
-	var baseline := SkillManager.build_signature(roots)
+	var folder := prepare_temp_root()
+	var folders := single_temp_folder(folder)
+	var baseline := SkillManager.build_folder_signature(folders)
 	# Re-reading an unchanged folder must produce the same fingerprint, otherwise every keystroke reloads.
-	assert(SkillManager.build_signature(roots) == baseline)
-	write_skill(roots[0].folder, "gamma", "Third skill.")
-	var grown := SkillManager.build_signature(roots)
+	assert(SkillManager.build_folder_signature(folders) == baseline)
+	write_skill(folder, "gamma", "Third skill.")
+	var grown := SkillManager.build_folder_signature(folders)
 	assert(grown != baseline)
 	assert(grown.contains("gamma:"))
-	FileUtils.delete_file_or_directory(roots[0].folder.path_join("alpha"))
-	assert(SkillManager.build_signature(roots) != grown)
-	cleanup_temp_root(roots[0].folder)
+	FileUtils.delete_file_or_directory(folder.path_join("alpha"))
+	assert(SkillManager.build_folder_signature(folders) != grown)
+	cleanup_temp_root(folder)
 	pass
 
 
 static func signature_changes_when_skill_file_appears_test() -> void:
-	var roots := single_temp_root(prepare_temp_root())
-	DirAccess.make_dir_recursive_absolute(roots[0].folder.path_join("delta"))
-	var before := SkillManager.build_signature(roots)
+	var folder := prepare_temp_root()
+	var folders := single_temp_folder(folder)
+	DirAccess.make_dir_recursive_absolute(folder.path_join("delta"))
+	var before := SkillManager.build_folder_signature(folders)
 	# A folder without SKILL.md has no mtime yet; writing it must invalidate the fingerprint.
 	assert(before.contains("delta:0"))
-	write_skill(roots[0].folder, "delta", "Late skill.")
-	assert(SkillManager.build_signature(roots) != before)
-	cleanup_temp_root(roots[0].folder)
+	write_skill(folder, "delta", "Late skill.")
+	assert(SkillManager.build_folder_signature(folders) != before)
+	cleanup_temp_root(folder)
 	pass
 
 
 static func index_rebuilds_when_the_disk_changed_test() -> void:
-	var roots := single_temp_root(prepare_temp_root())
-	assert(SkillManager.is_stale(roots))
-	SkillManager.load_summaries(roots)
+	var folder := prepare_temp_root()
+	var folders := single_temp_folder(folder)
+	assert(is_stale(folders))
+	SkillManager.load_summaries(folders)
 	assert(SkillManager.summaries.size() == 2)
 	assert(SkillManager.summaries[0].name == "alpha")
-	assert(not SkillManager.is_stale(roots))
-	write_skill(roots[0].folder, "gamma", "Third skill.")
-	assert(SkillManager.is_stale(roots))
-	SkillManager.load_summaries(roots)
+	assert(not is_stale(folders))
+	write_skill(folder, "gamma", "Third skill.")
+	assert(is_stale(folders))
+	SkillManager.load_summaries(folders)
 	assert(SkillManager.summaries.size() == 3)
 	assert(SkillManager.summaries[2].name == "gamma")
-	cleanup_temp_root(roots[0].folder)
+	cleanup_temp_root(folder)
 	pass
 
 
@@ -190,28 +206,21 @@ static func index_rebuilds_when_the_disk_changed_test() -> void:
 const TEMP_BUILTIN_ROOT := "user://skill_manager_test/builtin_skills"
 
 
-static func single_temp_root(folder: String) -> Array[SkillManager.SkillRoot]:
-	var roots: Array[SkillManager.SkillRoot] = [SkillManager.skill_root(folder)]
-	return roots
-
-
-## A workspace root and a built-in root, each carrying a `beta` copy plus one skill of its own.
-static func prepare_layered_roots() -> Array[SkillManager.SkillRoot]:
-	var workspace := prepare_temp_root()
+## A workspace folder and a built-in folder, each carrying a `beta` copy plus one skill of its own.
+static func prepare_layered_folders() -> Dictionary[String, String]:
 	var builtin := ProjectSettings.globalize_path(TEMP_BUILTIN_ROOT)
 	FileUtils.delete_file_or_directory(builtin)
 	write_skill(builtin, "beta", "Built-in beta.")
 	write_skill(builtin, "omega", "Built-in only skill.")
-	var roots: Array[SkillManager.SkillRoot] = [
-		SkillManager.skill_root(workspace, SkillSummary.SOURCE_WORKSPACE),
-		SkillManager.skill_root(builtin, SkillSummary.SOURCE_BUILTIN),
-	]
-	return roots
+	var folders: Dictionary[String, String] = {}
+	folders[SkillSummary.SOURCE_WORKSPACE] = prepare_temp_root()
+	folders[SkillSummary.SOURCE_BUILTIN] = builtin
+	return folders
 
 
 static func workspace_skill_shadows_builtin_test() -> void:
-	var roots := prepare_layered_roots()
-	SkillManager.load_summaries(roots)
+	var folders := prepare_layered_folders()
+	SkillManager.load_summaries(folders)
 	var by_name: Dictionary[String, SkillSummary] = {}
 	for summary: SkillSummary in SkillManager.summaries:
 		by_name[summary.name] = summary
@@ -222,21 +231,10 @@ static func workspace_skill_shadows_builtin_test() -> void:
 	assert(by_name.size() == 3)
 	assert(by_name["beta"].source == SkillSummary.SOURCE_WORKSPACE)
 	assert(by_name["beta"].description == "Second skill.")
-	assert(by_name["beta"].folder == roots[0].folder.path_join("beta"))
+	assert(by_name["beta"].folder == folders[SkillSummary.SOURCE_WORKSPACE].path_join("beta"))
 	assert(by_name["omega"].source == SkillSummary.SOURCE_BUILTIN)
 	assert(by_name["omega"].description == "Built-in only skill.")
-	for root: SkillManager.SkillRoot in roots:
-		cleanup_temp_root(root.folder)
+	for folder: String in folders.values():
+		cleanup_temp_root(folder)
 	pass
 
-
-## Path resolution uses the same winning summary the popup shows, so a workspace copy is never replaced
-## by the built-in one at execution time.
-static func resolve_skill_folder_matches_the_winning_summary_test() -> void:
-	var summaries := SkillManager.get_summaries()
-	assert(summaries.size() > 0)
-	var summary: SkillSummary = summaries[0]
-	assert(SkillManager.resolve_skill_folder(summary.name) == summary.folder)
-	assert(SkillManager.resolve_skill_folder(summary.folder.get_file()) == summary.folder)
-	assert(SkillManager.resolve_skill_folder("missing_skill_name") == StringUtils.EMPTY)
-	pass

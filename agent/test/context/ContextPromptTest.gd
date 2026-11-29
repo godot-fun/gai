@@ -54,14 +54,14 @@ static func system_prompt_toggle_controls_system_message_test() -> void:
 	pass
 
 
-## The skill index names every root it merged, so the model can tell a workspace skill from a built-in one
-## and read each skill at its own absolute path instead of the workspace copy.
-static func skill_context_names_every_root_test() -> void:
+## The skill index names every scan folder it merged, so the model can tell a workspace skill from a
+## built-in one and read each skill at its own absolute path instead of the workspace copy.
+static func skill_context_names_every_folder_test() -> void:
 	var context := SkillPrompt.build_skill_context()
 	assert(StringUtils.is_not_blank(context))
 	assert(context.begins_with("# Skills"))
-	for root: SkillManager.SkillRoot in SkillManager.resolve_roots():
-		assert(context.contains(root.folder))
+	for folder: String in SkillManager.find_skill_folders().values():
+		assert(context.contains(folder))
 	assert(context.contains("SKILL.md"))
 	pass
 
@@ -91,7 +91,7 @@ static func context_messages_follow_system_agent_skill_memory_order_test() -> vo
 ## The index is rendered from summaries alone: every skill is a Markdown link to its absolute
 ## `SKILL.md`, so the model opens the copy that actually won (workspace before built-in).
 static func skill_index_links_each_skill_to_its_skill_md_test() -> void:
-	var index := SkillPrompt.build_index(SkillManager.get_summaries(), SkillManager.resolve_roots())
+	var index := SkillPrompt.build_index(SkillManager.get_summaries(), SkillManager.find_skill_folders())
 	assert(index.begins_with("# Skills"))
 	for summary: SkillSummary in SkillManager.get_summaries():
 		var link := StringUtils.format("[{}]({})", summary.name, SkillPrompt.link_target(summary))
@@ -107,7 +107,9 @@ static func skill_index_quotes_link_targets_with_blanks_test() -> void:
 	var summary := SkillSummary.new("demo", "Demo skill.", "C:/My Repo/.agents/skills/demo", SkillSummary.SOURCE_WORKSPACE)
 	var target := SkillPrompt.link_target(summary)
 	assert(target == "<C:/My Repo/.agents/skills/demo/SKILL.md>")
-	var index := SkillPrompt.build_index([summary], [SkillManager.skill_root("C:/My Repo/.agents/skills")])
+	var folders: Dictionary[String, String] = {}
+	folders[SkillSummary.SOURCE_WORKSPACE] = "C:/My Repo/.agents/skills"
+	var index := SkillPrompt.build_index([summary], folders)
 	assert(index.contains("- [demo](<C:/My Repo/.agents/skills/demo/SKILL.md>) — Demo skill."))
 	pass
 
@@ -116,47 +118,56 @@ static func skill_index_quotes_link_targets_with_blanks_test() -> void:
 static func skill_index_keeps_descriptions_verbatim_test() -> void:
 	var description := "Muxes Audio/Chinese|English with Video/Chinese|English. Use when [mixing] is asked."
 	var summary := SkillSummary.new("storyboard-av-mix", description, "C:/a/.agents/skills/storyboard-av-mix", SkillSummary.SOURCE_WORKSPACE)
-	var index := SkillPrompt.build_index([summary], [SkillManager.skill_root("C:/a/.agents/skills")])
+	var folders: Dictionary[String, String] = {}
+	folders[SkillSummary.SOURCE_WORKSPACE] = "C:/a/.agents/skills"
+	var index := SkillPrompt.build_index([summary], folders)
 	assert(index.contains(description))
 	pass
 
 
-## The two trees are separate sections in root order, so a skill's origin never has to be guessed from
+## The two trees are separate sections in scan order, so a skill's origin never has to be guessed from
 ## its name: workspace first, built-in after, and a shadowed built-in skill appears only in the first.
 static func skill_index_groups_workspace_then_builtin_test() -> void:
-	var workspace_root := SkillManager.skill_root("C:/workspace/.agents/skills", SkillSummary.SOURCE_WORKSPACE)
-	var builtin_root := SkillManager.skill_root("C:/app/.agents/skills", SkillSummary.SOURCE_BUILTIN)
-	var roots: Array[SkillManager.SkillRoot] = [workspace_root, builtin_root]
+	var workspace_folder := "C:/workspace/.agents/skills"
+	var builtin_folder := "C:/app/.agents/skills"
+	var folders: Dictionary[String, String] = {}
+	folders[SkillSummary.SOURCE_WORKSPACE] = workspace_folder
+	folders[SkillSummary.SOURCE_BUILTIN] = builtin_folder
 	var summaries: Array[SkillSummary] = [
-		SkillSummary.new("alpha", "Workspace alpha.", workspace_root.folder.path_join("alpha"), SkillSummary.SOURCE_WORKSPACE),
-		SkillSummary.new("zeta", "Built-in zeta.", builtin_root.folder.path_join("zeta"), SkillSummary.SOURCE_BUILTIN),
+		SkillSummary.new("alpha", "Workspace alpha.", workspace_folder.path_join("alpha"), SkillSummary.SOURCE_WORKSPACE),
+		SkillSummary.new("zeta", "Built-in zeta.", builtin_folder.path_join("zeta"), SkillSummary.SOURCE_BUILTIN),
 	]
-	var index := SkillPrompt.build_index(summaries, roots)
-	var workspace_heading := index.find("## Workspace skills — " + workspace_root.folder)
-	var builtin_heading := index.find("## Built-in skills — " + builtin_root.folder)
+	var index := SkillPrompt.build_index(summaries, folders)
+	var workspace_heading := index.find("## Workspace skills — " + workspace_folder)
+	var builtin_heading := index.find("## Built-in skills — " + builtin_folder)
 	assert(workspace_heading >= 0 and builtin_heading >= 0)
 	assert(workspace_heading < builtin_heading)
 	# Each skill sits under its own heading.
 	assert(index.find("[alpha]") > workspace_heading and index.find("[alpha]") < builtin_heading)
 	assert(index.find("[zeta]") > builtin_heading)
-	# A root without skills adds no heading.
-	var empty := SkillPrompt.build_index(summaries, [workspace_root])
+	# A folder without skills adds no heading.
+	var workspace_only: Dictionary[String, String] = {}
+	workspace_only[SkillSummary.SOURCE_WORKSPACE] = workspace_folder
+	var empty := SkillPrompt.build_index(summaries, workspace_only)
 	assert(not empty.contains("Built-in skills"))
 	assert(empty.contains("[alpha]"))
 	pass
 
 
-## The live index uses the same grouping, whichever roots the workspace resolves to.
-static func skill_index_lists_every_live_root_test() -> void:
+## The live index uses the same grouping, whichever folders the workspace resolves to.
+static func skill_index_lists_every_live_folder_test() -> void:
 	var index := SkillPrompt.build_skill_context()
 	assert(StringUtils.is_not_blank(index))
-	for root: SkillManager.SkillRoot in SkillManager.resolve_roots():
-		assert(index.contains(root.folder))
-		assert(index.contains(StringUtils.format("## {} skills — {}", SkillPrompt.source_label(root.source), root.folder)))
+	var folders := SkillManager.find_skill_folders()
+	for source: String in folders:
+		var folder: String = folders[source]
+		assert(index.contains(folder))
+		assert(index.contains(StringUtils.format("## {} skills — {}", SkillPrompt.source_label(source), folder)))
 	pass
 
 
 ## No skills means no context message at all.
 static func skill_index_is_empty_without_skills_test() -> void:
-	assert(SkillPrompt.build_index([] as Array[SkillSummary], [] as Array[SkillManager.SkillRoot]) == StringUtils.EMPTY)
+	var no_folders: Dictionary[String, String] = {}
+	assert(SkillPrompt.build_index([] as Array[SkillSummary], no_folders) == StringUtils.EMPTY)
 	pass

@@ -58,14 +58,24 @@ static func resolve_skill_path(normalized: String, skill_name: String = "") -> S
 	var rest := normalized.trim_prefix(SkillManager.SKILL_DIR + "/")
 	var segment := rest.split("/")[0]
 	var skill := segment if StringUtils.is_blank(skill_name) else skill_name
-	var folder := SkillManager.resolve_skill_folder(skill)
+	var folder := find_skill_folder(skill)
 	if folder.is_empty():
-		folder = SkillManager.resolve_skill_folder(segment)
+		folder = find_skill_folder(segment)
 	if folder.is_empty():
 		folder = Workspace.get_app_dir().path_join(SkillManager.SKILL_DIR).path_join(segment)
 	if segment == rest:
 		return FileUtils.normalize_path(folder)
 	return FileUtils.normalize_path(folder.path_join(rest.substr(segment.length() + 1)))
+
+
+## Folder a skill was actually loaded from — the workspace copy when it shadows a built-in one, so the
+## code that runs is the code the index advertises. Empty when no folder ships the skill, so the caller
+## can fall back to an app-relative path.
+static func find_skill_folder(skill_name: String) -> String:
+	for summary: SkillSummary in SkillManager.get_summaries():
+		if summary.name == skill_name or summary.folder.get_file() == skill_name:
+			return summary.folder
+	return StringUtils.EMPTY
 
 
 static func expand_cli(

@@ -34,11 +34,23 @@ func expand_cli_fills_every_port_test() -> void:
 
 ## A skill piece resolves to the folder the skill was actually loaded from, not to the app folder.
 func skill_path_resolves_to_the_winning_root_test() -> void:
-	var folder := SkillManager.resolve_skill_folder("audio-to-wav")
+	var folder := SkillCommandBuilder.find_skill_folder("audio-to-wav")
 	assert(StringUtils.is_not_blank(folder))
 	var resolved := SkillCommandBuilder.resolve_repo_relative_path(".agents/skills/audio-to-wav/scripts/convert.py", "audio-to-wav")
 	assert(resolved == folder.path_join("scripts").path_join("convert.py"))
 	assert(FileAccess.file_exists(resolved))
+	pass
+
+
+## Both the front-matter name and the folder name find the winning copy — the one the popup shows — and
+## an unknown skill yields nothing, so the caller falls back to an app-relative path.
+func find_skill_folder_matches_the_winning_summary_test() -> void:
+	var summaries := SkillManager.get_summaries()
+	assert(summaries.size() > 0)
+	var summary: SkillSummary = summaries[0]
+	assert(SkillCommandBuilder.find_skill_folder(summary.name) == summary.folder)
+	assert(SkillCommandBuilder.find_skill_folder(summary.folder.get_file()) == summary.folder)
+	assert(SkillCommandBuilder.find_skill_folder("missing_skill_name") == StringUtils.EMPTY)
 	pass
 
 
