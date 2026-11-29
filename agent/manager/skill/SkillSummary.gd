@@ -12,7 +12,7 @@ const SOURCE_WORKSPACE := "workspace"
 
 var name: String = ""
 ## Whole front-matter description, trigger words included: the prompt index needs them to pick a skill,
-## while a popup row takes only its first sentence ([method SkillManager.first_sentence]).
+## while a popup row shows only [method short_description].
 var description: String = ""
 ## Folder holding this skill, so every consumer resolves paths against the root it actually came from.
 var folder: String = ""
@@ -31,3 +31,12 @@ func _init(
 	folder = skill_folder
 	source = skill_source
 	pass
+
+
+## One-line view of [member description] for a popup row: the first sentence only, so the trigger words
+## after it stay out of the row while the prompt index keeps them. Widths belong to the popup, which
+## ellipsizes rows that do not fit, so nothing is cut by character count here — and nothing is cached,
+## since [member description] stays writable.
+func short_description() -> String:
+	var sentence_end := description.find(". ")
+	return description.substr(0, sentence_end) if sentence_end > 0 else description

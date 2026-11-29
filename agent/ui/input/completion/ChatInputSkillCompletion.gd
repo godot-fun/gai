@@ -56,10 +56,10 @@ static func matching_summaries(summaries: Array[SkillSummary], token: String) ->
 	return prefix_matches if not prefix_matches.is_empty() else loose_matches
 
 
-## One row: `/name` plus the first sentence of the description. The popup owns row width, so the whole
-## description (which the prompt index keeps for skill selection) is trimmed here instead.
+## One row: `/name` plus [method SkillSummary.short_description]. The popup owns row width, so the whole
+## description (which the prompt index keeps for skill selection) is trimmed by the summary itself.
 static func build_display_text(summary: SkillSummary) -> String:
-	var description := SkillManager.first_sentence(summary.description)
+	var description := summary.short_description()
 	if description.is_empty():
 		return StringUtils.format("/{}", summary.name)
 	return StringUtils.format("/{}{}{}", summary.name, DISPLAY_SEPARATOR, description)

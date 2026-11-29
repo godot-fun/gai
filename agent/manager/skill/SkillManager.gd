@@ -154,21 +154,15 @@ static func parse_front_matter_lines(lines: PackedStringArray) -> Dictionary[Str
 		index += 1
 		if value in BLOCK_SCALAR_MARKS:
 			var block: Array[String] = []
-			while index < lines.size() and is_block_scalar_line(lines[index]):
+			# An indented line continues the block — indented blank lines inside it included — and the
+			# first line that is neither blank nor indented (the closing delimiter or the next key) ends it.
+			while index < lines.size() and (
+				lines[index].is_empty()
+				or lines[index].begins_with(" ")
+				or lines[index].begins_with("\t")
+			):
 				block.append(lines[index].strip_edges())
 				index += 1
 			value = " ".join(PackedStringArray(block)).strip_edges()
 		front_matter[key] = value
 	return front_matter
-
-
-## Block scalar continuation: an indented line, including the indented blank lines inside it.
-static func is_block_scalar_line(line: String) -> bool:
-	return line.is_empty() or line.begins_with(" ") or line.begins_with("\t")
-
-
-## First sentence only: that is the one-line summary a popup row shows. Widths belong to the popup,
-## which ellipsizes rows that do not fit, so nothing is cut by character count here.
-static func first_sentence(description: String) -> String:
-	var sentence_end := description.find(". ")
-	return description.substr(0, sentence_end) if sentence_end > 0 else description

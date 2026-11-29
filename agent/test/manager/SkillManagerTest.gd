@@ -1,6 +1,7 @@
 extends RefCounted
 
-## Skill index only — front matter parsing, description trimming, and the shipped catalog.
+## Skill index only — front matter parsing, the shipped catalog, and the disk fingerprint. Row text
+## derived from a single summary lives in SkillSummaryTest.
 
 
 static func parse_front_matter_plain_test() -> void:
@@ -23,18 +24,6 @@ static func parse_front_matter_block_scalar_test() -> void:
 static func parse_front_matter_without_header_test() -> void:
 	assert(SkillManager.parse_front_matter("# Audio Trim\n\nBody.").is_empty())
 	assert(SkillManager.parse_front_matter("").is_empty())
-	pass
-
-
-## Rows own the width: the popup ellipsizes what does not fit, so only the first sentence is taken here
-## and a long sentence is handed over whole.
-static func first_sentence_test() -> void:
-	assert(SkillManager.first_sentence("Trims silence.") == "Trims silence.")
-	assert(SkillManager.first_sentence("Short. Second sentence.") == "Short")
-	assert(SkillManager.first_sentence("") == "")
-	var long_sentence := "Trims leading and trailing silence from audio files using FFmpeg and keeps going far past any row width"
-	assert(SkillManager.first_sentence(long_sentence) == long_sentence)
-	assert(not SkillManager.first_sentence(long_sentence).ends_with("…"))
 	pass
 
 
@@ -94,7 +83,7 @@ static func descriptions_are_kept_whole_test() -> void:
 		if summary.description.contains("Use when") or summary.description.contains("Triggers:"):
 			with_triggers += 1
 		# The row text is derived, never stored.
-		assert(SkillManager.first_sentence(summary.description).length() <= summary.description.length())
+		assert(summary.short_description().length() <= summary.description.length())
 	assert(multi_sentence > 10)
 	assert(with_triggers > 20)
 	pass
@@ -237,4 +226,3 @@ static func workspace_skill_shadows_builtin_test() -> void:
 	for folder: String in folders.values():
 		cleanup_temp_root(folder)
 	pass
-
