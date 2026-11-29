@@ -1,7 +1,7 @@
 class_name MemoryManager
 extends RefCounted
 
-## Maintains durable workspace memory during context compaction.
+## Maintains the app's durable memory during context compaction.
 ##
 ## The dedicated message copy keeps this agent's prompt, tool calls, tool results, and final
 ## confirmation out of the summary request and persisted chat history.
@@ -13,7 +13,7 @@ static func update_memory(session_id: int) -> void:
 	var client := ModelSetting.get_client()
 	client.cancel_scope = CancelScope.new()
 	var memory_messages := collect_memory_messages(session.messages)
-	memory_messages.append(ChatMessage.user(MemoryPrompt.MEMORY_UPDATE_REQUEST))
+	memory_messages.append(ChatMessage.user(MemoryPrompt.build_memory_update_prompt()))
 	var completion := await MemoryAgent.run(client, memory_messages)
 	if not completion.has_error():
 		MemoryPrompt.reload_memory_context()

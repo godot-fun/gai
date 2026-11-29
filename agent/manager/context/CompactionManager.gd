@@ -4,7 +4,7 @@ extends Object
 ## Coordinates manual context compaction for one session.
 ##
 ## A compaction has two deliberately isolated model requests:
-## 1. [MemoryManager] reviews the original conversation and may update `.memory/` with tools.
+## 1. [MemoryManager] reviews the original conversation and may update the app's `.memory/` with tools.
 ## 2. A tool-free request summarizes the same original conversation.
 ##
 ## Both requests start from [member AgentSession.messages]. The memory agent's prompt, tool calls,

@@ -81,16 +81,16 @@ ask    →    explore    →    search    →    edit    →    verify    →   
 
 ## 🧭 Project context
 
-Four workspace-root files can join a session, and each one has a toolbar toggle, so a single conversation can include or skip any of them:
+Four files can join a session, and each one has a toolbar toggle, so a single conversation can include or skip any of them. Three come from the opened workspace; the memory index comes from the app dir, because memory belongs to the app and no other project ships one:
 
 | File | What it adds |
 | --- | --- |
 | [`AGENTS.md`](AGENTS.md) | Repository map, GDScript conventions, and testing rules — the agent's standing instructions for this project |
 | `SYSTEM.md` | Not shipped with the repo: create one to replace the generated system prompt — workspace path, Godot version, dependency paths, and OS facts — with your own text |
 | [`MEMORY.md`](MEMORY.md) | Index of the durable memory under `.memory/` — current task, rules, goals, relationships, past experiences; curated by a background agent during compaction |
-| [`SKILLS.md`](SKILLS.md) | Hand-written catalog of the asset skills in `.agents/skills/` — for people and other agents; the app renders its own index from each `SKILL.md` front matter, grouped into `Workspace skills` then `Built-in skills` |
+| [`.agents/skills/README.md`](.agents/skills/README.md) | Hand-written catalog of the skills — for people and other agents; the app builds its own index from the skill folders instead, grouped into `Workspace skills` then `Built-in skills` |
 
-`AGENTS.md` and `MEMORY.md` are appended as extra context messages, together with a skill index the app generates from `.agents/skills/`; `SYSTEM.md` is the only one that replaces the base prompt instead of adding to it.
+`AGENTS.md` and `MEMORY.md` are appended as extra context messages, together with a skill index the app generates from `.agents/skills/`; `SYSTEM.md` is the only one that replaces the base prompt instead of adding to it. `MEMORY.md` and `.memory/` are read from (and written in) the app dir only — switching workspace never changes them.
 
 Edit any of them and the next new session already sees the change — no app restart needed.
 
@@ -104,7 +104,7 @@ The agent also owns a library of **40 skills** (36 with bundled scripts) — aud
 
 ![GAI workflow editor](agent/asset/image/screenshot/workflow_1.png)
 
-Browse the [full catalog](SKILLS.md); details are in [`agent/app/workflow/README.md`](agent/app/workflow/README.md).
+Browse the [full catalog](.agents/skills/README.md); details are in [`agent/app/workflow/README.md`](agent/app/workflow/README.md).
 
 ## 🧱 The Godot framework
 
@@ -150,7 +150,7 @@ agent/  desktop agent · editor · tools · MCP · local servers
 web/    Node.js browser + MCP gateway        cpp/   godot-cpp GDExtension
 zfoo/   reusable Godot framework              .dependency/  isolated runtimes
 .agents/skills/  skill definitions, docs, scripts   .memory/  durable agent memory
-SKILLS.md        skill index                 MEMORY.md     memory index
+.agents/skills/README.md                           MEMORY.md     memory index
 test/   zfoo tests                           agent/test/   app tests
 .gai/        launcher data dir. cloud/ is Steam Cloud synced (sessions, note, model profiles,
              setting.config); cache/ app-wide caches; checkpoints/ shadow git repos; Godot/ the

@@ -87,21 +87,13 @@ static func chat_list_cache_removes_entries_from_index_test() -> void:
 	pass
 
 
-static func memory_prompt_reads_workspace_memory_test() -> void:
-	var previous_workspace := Workspace.get_workspace_dir()
-	var workspace := ProjectSettings.globalize_path("user://memory_prompt_test")
-	FileUtils.delete_file_or_directory(workspace)
-	DirAccess.make_dir_recursive_absolute(workspace)
-	var expected := "workspace memory"
-	FileUtils.write_string_to_file(workspace.path_join(MemoryPrompt.MEMORY_PATH), expected)
-	assert(Workspace.set_workspace_dir(workspace))
+## Memory is the app's, not the workspace's: the index is read from the app dir.
+static func memory_prompt_reads_app_memory_test() -> void:
+	var memory_path := MemoryPrompt.get_memory_path()
+	assert(FileAccess.file_exists(memory_path))
 	MemoryPrompt.reload_memory_context()
-	assert(MemoryPrompt.MEMORY_PATH == "MEMORY.md")
 	assert(MemoryPrompt.has_memory_context())
-	assert(MemoryPrompt.get_memory_context() == expected)
-	assert(Workspace.set_workspace_dir(previous_workspace))
-	MemoryPrompt.reload_memory_context()
-	FileUtils.delete_file_or_directory(workspace)
+	assert(MemoryPrompt.get_memory_context() == FileUtils.read_file_to_string(memory_path))
 	pass
 
 
@@ -175,14 +167,10 @@ static func compaction_extract_summary_test() -> void:
 	pass
 
 
+## Compaction replaces the stale memory message with what the app's `MEMORY.md` holds now, and it does so
+## before the session-change notification — so observers rebuild the transcript from fresh text.
 static func compaction_refreshes_memory_before_notification_test() -> void:
-	var previous_workspace := Workspace.get_workspace_dir()
-	var workspace := ProjectSettings.globalize_path("user://compaction_memory_refresh_test")
-	FileUtils.delete_file_or_directory(workspace)
-	DirAccess.make_dir_recursive_absolute(workspace)
-	var refreshed_context := "refreshed memory snapshot"
-	FileUtils.write_string_to_file(workspace.path_join(MemoryPrompt.MEMORY_PATH), refreshed_context)
-	assert(Workspace.set_workspace_dir(workspace))
+	var refreshed_context := FileUtils.read_file_to_string(MemoryPrompt.get_memory_path())
 	var previous_context := "stale memory snapshot"
 	var session := AgentSession.new(42)
 	session.messages.append(ChatMessage.system(previous_context))
@@ -191,9 +179,6 @@ static func compaction_refreshes_memory_before_notification_test() -> void:
 	assert(MemoryPrompt.get_memory_context() == refreshed_context)
 	assert((session.messages[0] as SystemChatMessage).text == refreshed_context)
 	assert(session.chat_entries[0].body == refreshed_context)
-	assert(Workspace.set_workspace_dir(previous_workspace))
-	MemoryPrompt.reload_memory_context()
-	FileUtils.delete_file_or_directory(workspace)
 	pass
 
 
