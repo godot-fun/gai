@@ -181,7 +181,7 @@ func brackets_escaped_test() -> void:
 func inline_code_protects_markdown_test() -> void:
 	var link_in_code := MarkdownParser.inline_to_bbcode("`[text](url)`")
 	assert("[code]" in link_in_code)
-	assert("[url=" not in link_in_code)
+	assert("[url " not in link_in_code)
 	assert("[lb]text[rb](url)" in link_in_code)
 
 	var bold_in_code := MarkdownParser.inline_to_bbcode("`**x**`")
@@ -209,7 +209,7 @@ func nested_emphasis_test() -> void:
 
 func link_title_stripped_test() -> void:
 	var bbcode := MarkdownParser.inline_to_bbcode("[hi](https://a.com \"t\")")
-	assert("[url=https://a.com]" in bbcode)
+	assert("[url href=\"https://a.com\" tooltip=\"https://a.com\"]" in bbcode)
 	assert("[url]hi[/url]" not in bbcode)
 	assert("hi" in bbcode)
 	assert("\"t\"" not in bbcode)
@@ -219,7 +219,7 @@ func link_title_stripped_test() -> void:
 func url_with_parens_test() -> void:
 	var bbcode := MarkdownParser.inline_to_bbcode("[w](https://en.wikipedia.org/wiki/Foo_(bar))")
 	assert("Foo_(bar)" in bbcode)
-	assert("[url=https://en.wikipedia.org/wiki/Foo_(bar)]" in bbcode)
+	assert("[url href=\"https://en.wikipedia.org/wiki/Foo_(bar)\" tooltip=\"https://en.wikipedia.org/wiki/Foo_(bar)\"]" in bbcode)
 	pass
 
 
@@ -234,6 +234,37 @@ func link_label_blue_test() -> void:
 	assert("[b]hi[/b]" in bold_label)
 	assert("[/color][/url]" in bold_label)
 	pass
+
+
+## A label shorter than its destination (`audio-denoise`) still says where the click goes: the rendered
+## `[url]` carries the destination as its tooltip and the engine answers the hover from it. The quoted
+## options also keep a destination holding `[` / `]` intact, which BBCode escaping used to mangle.
+func link_hover_tooltip_test() -> void:
+	var markdown_label := MarkdownHelper.create_rich_text_label(
+			Color.WHITE,
+			"see [audio-denoise](<C:/skills/audio/SKILL.md>) and [draft](<C:/a/[1].md>) now",
+			true
+	)
+	gdf.gdf_node.add_child(markdown_label)
+	markdown_label.size = Vector2(900, 60)
+	await markdown_label.get_tree().process_frame
+	await markdown_label.get_tree().process_frame
+	assert("audio-denoise" in markdown_label.get_parsed_text())
+	assert(collect_link_tooltips(markdown_label) == ["C:/skills/audio/SKILL.md", "C:/a/[1].md"])
+	markdown_label.free()
+	pass
+
+
+## Distinct link tooltips over a laid-out label, in reading order. RichTextLabel exposes no link
+## rectangle, so a test reaches a hover by asking the label about positions across its text.
+static func collect_link_tooltips(markdown_label: MarkdownRichTextLabel) -> Array[String]:
+	var tooltips: Array[String] = []
+	for y in range(0, int(markdown_label.size.y), 4):
+		for x in range(0, int(markdown_label.size.x), 4):
+			var tooltip: String = markdown_label.get_tooltip(Vector2(x, y))
+			if StringUtils.is_not_blank(tooltip) and not tooltips.has(tooltip):
+				tooltips.append(tooltip)
+	return tooltips
 
 
 func crlf_normalized_test() -> void:

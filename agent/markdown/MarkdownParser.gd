@@ -18,7 +18,8 @@ extends Object
 ## `***both***`           → `[b][i]both[/i][/b]`
 ## `~~strike~~`           → `[s]strike[/s]`
 ## `<u>text</u>`          → `[u]text[/u]` (inline HTML, not CommonMark)
-## `[label](url)`         → `[url=url][color=…]label[/color][/url]` (label in the link color)
+## `[label](url)`         → `[url href="url" tooltip="url"][color=…]label[/color][/url]` (label in the
+##                          link color, hover shows the destination)
 ## `![alt](url)`          → `[img]url[/img]`
 ## GFM `\| col \|` table  → `[table=N][cell border=…]…[/cell][/table]` (header row bold + bg)
 ## leftover `[` / `]`     → `[lb]` / `[rb]` (incl. literal `[b]`, `[url=…]`)
@@ -710,7 +711,7 @@ static func apply_inline(text: String, parts: Array[String], result: MarkdownPar
 	s = regex_sub(s, re_html_underline, InlineReplacement.HTML_UNDERLINE, parts, result)
 	# ![alt](url "title") → [img]url[/img]
 	s = regex_sub(s, re_image, InlineReplacement.IMAGE, parts, result)
-	# [label](url "title") → [url=url][color]label[/color][/url]
+	# [label](url "title") → [url href="url" tooltip="url"][color]label[/color][/url]
 	s = regex_sub(s, re_link, InlineReplacement.LINK, parts, result)
 	# `__init__` would otherwise become `[b]init[/b]` (and then `_init_` italic).
 	s = regex_sub(s, re_dunder, InlineReplacement.DUNDER_LITERAL, parts, result)
@@ -749,10 +750,11 @@ static func replace_inline_match(
 		InlineReplacement.LINK:
 			var link_destination := parse_link_destination(match.get_string(2))
 			var label := get_link_prefix(link_destination) + inline_body(match.get_string(1), parts, result)
-			var url := escape_bbcode_literals(link_destination)
+			var destination := to_bbcode_option(link_destination)
 			return protect(parts, StringUtils.format(
-					"[url={}][color={}]{}[/color][/url]",
-					url,
+					"[url href=\"{}\" tooltip=\"{}\"][color={}]{}[/color][/url]",
+					destination,
+					destination,
 					to_bbcode_color(Colors.info),
 					label
 			))
@@ -882,3 +884,10 @@ static func escape_bbcode_literals(text: String) -> String:
 	if StringUtils.is_empty(text):
 		return StringUtils.EMPTY
 	return text.replace("[", ESCAPE_SENTINEL).replace("]", "[rb]").replace(ESCAPE_SENTINEL, "[lb]")
+
+
+## A value for a quoted BBCode option (`[url href="…" tooltip="…"]`). Inside the quotes RichTextLabel
+## keeps `[`, `]`, and spaces literal — only a `"` of its own would close the value early — so a path
+## is passed through as written instead of BBCode-escaped, and the engine hands the meta back intact.
+static func to_bbcode_option(text: String) -> String:
+	return text.replace("\"", "'")
