@@ -202,6 +202,9 @@ static func memory_index_lists_the_files_test() -> void:
 	assert(index.begins_with("# Memory"))
 	assert(index.contains("C:/app/.memory"))
 	assert(index.contains("- [focus](<C:/app/.memory/focus.md>) — Records the current task."))
+	# The heading names the group the way the skill index names its trees, and links the folder itself, so a
+	# click opens the folder the rows live in.
+	assert(index.contains("## [Memory Files](<C:/app/.memory/>)"))
 	# A file without a description still gets its row, and a path with a blank stays bracketed.
 	assert(index.contains("- [scratch](<C:/My App/.memory/scratch.md>)"))
 	assert(index.contains(MemoryPrompt.MEMORY_RULES))

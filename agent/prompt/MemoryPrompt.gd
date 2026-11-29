@@ -51,8 +51,9 @@ static func build_memory_context() -> String:
 	return build_index(MemoryManager.get_summaries(), MemoryManager.get_memory_dir())
 
 
-## Renders the index from summaries alone — no disk reads, so a test can feed its own rows. Empty when the
-## folder holds no file, which keeps the memory context out of that session.
+## Renders the index from summaries alone — no disk reads, so a test can feed its own rows. Each row links
+## its own file and the heading links the folder, so a session can open either. Empty when the folder holds
+## no file, which keeps the memory context out of that session.
 static func build_index(summaries: Array[MemorySummary], memory_dir: String) -> String:
 	if summaries.is_empty():
 		return StringUtils.EMPTY
@@ -66,7 +67,10 @@ static func build_index(summaries: Array[MemorySummary], memory_dir: String) -> 
 		memory_dir
 	))
 	builder.append_line()
-	builder.append_line("## Files")
+	# The heading is the folder itself, like the skill index's section headings: the trailing separator makes
+	# the renderer show a folder and hand a click to the file manager instead of an editor tab.
+	var folder := memory_dir if memory_dir.ends_with("/") else memory_dir + "/"
+	builder.append_line(StringUtils.format("## [Memory Files](<{}>)", folder))
 	builder.append_line()
 	for summary: MemorySummary in summaries:
 		var line := StringUtils.format("- [{}](<{}>)", summary.name, summary.path)
