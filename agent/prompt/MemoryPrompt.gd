@@ -34,10 +34,6 @@ static func has_memory_context() -> bool:
 	return StringUtils.is_not_blank(memory_context)
 
 
-static func is_memory_context_message(msg: ChatMessage) -> bool:
-	return msg is SystemChatMessage and (msg as SystemChatMessage).text == memory_context
-
-
 # ---------------------------------------------------------------------------
 # Maintenance
 # ---------------------------------------------------------------------------

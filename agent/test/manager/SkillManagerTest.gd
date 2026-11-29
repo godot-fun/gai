@@ -40,13 +40,63 @@ static func first_sentence_test() -> void:
 
 ## Every shipped skill must survive parsing, otherwise the popup would silently lose summaries.
 static func shipped_skills_load_test() -> void:
-	var project_root := FileUtils.get_project_root_path()
-	SkillManager.load_summaries(project_root.path_join(SkillManager.SKILL_DIR))
+	SkillManager.load_summaries(SkillManager.resolve_roots())
 	var summaries := SkillManager.summaries
 	assert(summaries.size() > 0)
 	for summary: SkillSummary in summaries:
 		assert(StringUtils.is_not_blank(summary.name))
 		assert(StringUtils.is_not_blank(summary.description))
+		assert(StringUtils.is_not_blank(summary.folder))
+		assert(summary.source in [SkillSummary.SOURCE_PROJECT, SkillSummary.SOURCE_BUILTIN])
+		assert(FileAccess.file_exists(summary.folder.path_join(SkillManager.SKILL_FILE)))
+	pass
+
+
+## The front matter is read line by line so the body is never loaded; it must still see exactly what the
+## whole-file parser sees, or a folded description would silently lose its continuation lines.
+static func read_front_matter_matches_the_whole_file_parse_test() -> void:
+	SkillManager.load_summaries(SkillManager.resolve_roots())
+	var checked := 0
+	for summary: SkillSummary in SkillManager.summaries:
+		var path := summary.folder.path_join(SkillManager.SKILL_FILE)
+		assert(SkillManager.read_front_matter(path) == SkillManager.parse_front_matter(FileUtils.read_file_to_string(path)))
+		checked += 1
+	assert(checked > 30)
+	pass
+
+
+static func read_front_matter_handles_crlf_and_missing_files_test() -> void:
+	var root := prepare_temp_root()
+	var crlf := root.path_join("crlf")
+	DirAccess.make_dir_recursive_absolute(crlf)
+	FileUtils.write_string_to_file(crlf.path_join(SkillManager.SKILL_FILE), "---\r\nname: crlf\r\ndescription: >-\r\n  Folded description\r\n  across lines.\r\n---\r\n\r\n# Body\r\n")
+	var front_matter := SkillManager.read_front_matter(crlf.path_join(SkillManager.SKILL_FILE))
+	assert(front_matter.get("name", "") == "crlf")
+	assert(front_matter.get("description", "") == "Folded description across lines.")
+	# A missing file and a file that does not open with the delimiter both read as "no front matter".
+	assert(SkillManager.read_front_matter(root.path_join("absent").path_join(SkillManager.SKILL_FILE)).is_empty())
+	var plain := root.path_join("plain")
+	DirAccess.make_dir_recursive_absolute(plain)
+	FileUtils.write_string_to_file(plain.path_join(SkillManager.SKILL_FILE), "# No front matter\n\nBody.\n")
+	assert(SkillManager.read_front_matter(plain.path_join(SkillManager.SKILL_FILE)).is_empty())
+	cleanup_temp_root(root)
+	pass
+
+
+## The prompt index needs the whole description — the trigger words after the first sentence are what
+## make a skill match — while a popup row trims it; both live off the same field.
+static func descriptions_are_kept_whole_test() -> void:
+	var multi_sentence := 0
+	var with_triggers := 0
+	for summary: SkillSummary in SkillManager.get_summaries():
+		if summary.description.contains(". "):
+			multi_sentence += 1
+		if summary.description.contains("Use when") or summary.description.contains("Triggers:"):
+			with_triggers += 1
+		# The row text is derived, never stored.
+		assert(SkillManager.first_sentence(summary.description).length() <= summary.description.length())
+	assert(multi_sentence > 10)
+	assert(with_triggers > 20)
 	pass
 
 
@@ -91,43 +141,102 @@ static func cleanup_temp_root(root: String) -> void:
 
 
 static func signature_changes_when_a_skill_is_added_or_removed_test() -> void:
-	var root := prepare_temp_root()
-	var baseline := SkillManager.build_signature(FileUtils.get_all_directories_in_folder(root))
+	var roots := single_temp_root(prepare_temp_root())
+	var baseline := SkillManager.build_signature(roots)
 	# Re-reading an unchanged folder must produce the same fingerprint, otherwise every keystroke reloads.
-	assert(SkillManager.build_signature(FileUtils.get_all_directories_in_folder(root)) == baseline)
-	write_skill(root, "gamma", "Third skill.")
-	var grown := SkillManager.build_signature(FileUtils.get_all_directories_in_folder(root))
+	assert(SkillManager.build_signature(roots) == baseline)
+	write_skill(roots[0].folder, "gamma", "Third skill.")
+	var grown := SkillManager.build_signature(roots)
 	assert(grown != baseline)
 	assert(grown.contains("gamma:"))
-	FileUtils.delete_file_or_directory(root.path_join("alpha"))
-	assert(SkillManager.build_signature(FileUtils.get_all_directories_in_folder(root)) != grown)
-	cleanup_temp_root(root)
+	FileUtils.delete_file_or_directory(roots[0].folder.path_join("alpha"))
+	assert(SkillManager.build_signature(roots) != grown)
+	cleanup_temp_root(roots[0].folder)
 	pass
 
 
 static func signature_changes_when_skill_file_appears_test() -> void:
-	var root := prepare_temp_root()
-	DirAccess.make_dir_recursive_absolute(root.path_join("delta"))
-	var before := SkillManager.build_signature(FileUtils.get_all_directories_in_folder(root))
+	var roots := single_temp_root(prepare_temp_root())
+	DirAccess.make_dir_recursive_absolute(roots[0].folder.path_join("delta"))
+	var before := SkillManager.build_signature(roots)
 	# A folder without SKILL.md has no mtime yet; writing it must invalidate the fingerprint.
 	assert(before.contains("delta:0"))
-	write_skill(root, "delta", "Late skill.")
-	assert(SkillManager.build_signature(FileUtils.get_all_directories_in_folder(root)) != before)
-	cleanup_temp_root(root)
+	write_skill(roots[0].folder, "delta", "Late skill.")
+	assert(SkillManager.build_signature(roots) != before)
+	cleanup_temp_root(roots[0].folder)
 	pass
 
 
 static func index_rebuilds_when_the_disk_changed_test() -> void:
-	var root := prepare_temp_root()
-	assert(SkillManager.is_stale(root, FileUtils.get_all_directories_in_folder(root)))
-	SkillManager.load_summaries(root)
+	var roots := single_temp_root(prepare_temp_root())
+	assert(SkillManager.is_stale(roots))
+	SkillManager.load_summaries(roots)
 	assert(SkillManager.summaries.size() == 2)
 	assert(SkillManager.summaries[0].name == "alpha")
-	assert(not SkillManager.is_stale(root, FileUtils.get_all_directories_in_folder(root)))
-	write_skill(root, "gamma", "Third skill.")
-	assert(SkillManager.is_stale(root, FileUtils.get_all_directories_in_folder(root)))
-	SkillManager.load_summaries(root)
+	assert(not SkillManager.is_stale(roots))
+	write_skill(roots[0].folder, "gamma", "Third skill.")
+	assert(SkillManager.is_stale(roots))
+	SkillManager.load_summaries(roots)
 	assert(SkillManager.summaries.size() == 3)
 	assert(SkillManager.summaries[2].name == "gamma")
-	cleanup_temp_root(root)
+	cleanup_temp_root(roots[0].folder)
+	pass
+
+
+# ---------------------------------------------------------------------------
+# Layering — the open project's skills win, the app's own skills stay available
+# ---------------------------------------------------------------------------
+
+const TEMP_BUILTIN_ROOT := "user://skill_manager_test/builtin_skills"
+
+
+static func single_temp_root(folder: String) -> Array[SkillManager.SkillRoot]:
+	var roots: Array[SkillManager.SkillRoot] = [SkillManager.skill_root(folder)]
+	return roots
+
+
+## A project root and a built-in root, each carrying a `beta` copy plus one skill of its own.
+static func prepare_layered_roots() -> Array[SkillManager.SkillRoot]:
+	var project := prepare_temp_root()
+	var builtin := ProjectSettings.globalize_path(TEMP_BUILTIN_ROOT)
+	FileUtils.delete_file_or_directory(builtin)
+	write_skill(builtin, "beta", "Built-in beta.")
+	write_skill(builtin, "omega", "Built-in only skill.")
+	var roots: Array[SkillManager.SkillRoot] = [
+		SkillManager.skill_root(project, SkillSummary.SOURCE_PROJECT),
+		SkillManager.skill_root(builtin, SkillSummary.SOURCE_BUILTIN),
+	]
+	return roots
+
+
+static func project_skill_shadows_builtin_test() -> void:
+	var roots := prepare_layered_roots()
+	SkillManager.load_summaries(roots)
+	var by_name: Dictionary[String, SkillSummary] = {}
+	for summary: SkillSummary in SkillManager.summaries:
+		by_name[summary.name] = summary
+	# Project skills first, the shadowed built-in duplicate dropped, built-in-only skills kept.
+	assert(by_name.has("alpha"))
+	assert(by_name.has("beta"))
+	assert(by_name.has("omega"))
+	assert(by_name.size() == 3)
+	assert(by_name["beta"].source == SkillSummary.SOURCE_PROJECT)
+	assert(by_name["beta"].description == "Second skill.")
+	assert(by_name["beta"].folder == roots[0].folder.path_join("beta"))
+	assert(by_name["omega"].source == SkillSummary.SOURCE_BUILTIN)
+	assert(by_name["omega"].description == "Built-in only skill.")
+	for root: SkillManager.SkillRoot in roots:
+		cleanup_temp_root(root.folder)
+	pass
+
+
+## Path resolution uses the same winning summary the popup shows, so a project copy is never replaced
+## by the built-in one at execution time.
+static func resolve_skill_folder_matches_the_winning_summary_test() -> void:
+	var summaries := SkillManager.get_summaries()
+	assert(summaries.size() > 0)
+	var summary: SkillSummary = summaries[0]
+	assert(SkillManager.resolve_skill_folder(summary.name) == summary.folder)
+	assert(SkillManager.resolve_skill_folder(summary.folder.get_file()) == summary.folder)
+	assert(SkillManager.resolve_skill_folder("missing_skill_name") == StringUtils.EMPTY)
 	pass

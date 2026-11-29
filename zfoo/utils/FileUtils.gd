@@ -86,6 +86,14 @@ static func is_relative_to(path: String, base_path: String) -> bool:
 	return false
 
 
+## Returns whether both paths are the same spelled location — `C:/a/b`, `c:\a\b\` and `C:/a/./b`
+## match. This is a lexical test like [method is_relative_to]: it compares simplified strings, so it
+## resolves neither symbolic links nor hard links and cannot see that macOS is usually case-insensitive.
+## A blank path never matches, so callers can compare an unresolved value without a guard first.
+static func is_same_path(path: String, other_path: String) -> bool:
+	return is_relative_to(path, other_path) and is_relative_to(other_path, path)
+
+
 ## Returns whether [param path] points to an existing file or directory.
 static func exists(path: String) -> bool:
 	return FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path)

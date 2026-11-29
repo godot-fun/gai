@@ -142,6 +142,17 @@ static func compaction_entry_resolves_to_summary_message_test() -> void:
 	pass
 
 
+## A context entry keeps the text it injected, so a prompt that has since been regenerated — a skill
+## index after a workspace switch or a skill edit — still resolves to its message instead of orphaning it.
+static func stale_context_prompt_still_resolves_its_message_test() -> void:
+	var session := AgentSession.new(42)
+	session.messages.append(ChatMessage.system("skill index of the old workspace"))
+	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_SKILL, ChatEntry.TITLE_SKILL, "skill index of the old workspace"))
+	SkillPrompt.skill_context = "skill index of the new workspace"
+	assert(AgentSessionManager.message_index_for_chat_entry(session, 0) == 0)
+	pass
+
+
 static func system_entry_resolves_to_system_message_test() -> void:
 	var session := AgentSession.new(42)
 	session.messages.append(ChatMessage.system("system"))

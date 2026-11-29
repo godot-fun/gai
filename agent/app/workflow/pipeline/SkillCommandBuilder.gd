@@ -1,6 +1,12 @@
 class_name SkillCommandBuilder
 extends Object
 
+## Turns a `graph_nodes.json` CLI template into an executable argv. Repo-relative pieces resolve
+## against the root they belong to — `.agents/skills/<name>` against the folder the skill was actually
+## loaded from (the project copy when it shadows a built-in one), `.dependency/` always against the app
+## home, which is the only place a toolchain lives, so a skill from any root runs on the app's runtimes.
+## The manifest check therefore only ever describes the app's toolchain, never a workspace's.
+
 
 static func build_argv(skill: SkillDef, resolved_inputs: Dictionary[String, String]) -> PackedStringArray:
 	var argv := PackedStringArray()
@@ -22,20 +28,44 @@ static func build_argv(skill: SkillDef, resolved_inputs: Dictionary[String, Stri
 		Log.error("cli expanded to empty argv for skill:[{}]", skill.catalog_id())
 		return argv
 
-	if not DependencyManifest.has_populated_runtime(parts[0]):
-		Log.error("manifest entry not found for skill:[{}] runtime:[{}]", skill.catalog_id(), parts[0])
+	# The first piece is the executable: a runtime name or a `.dependency/…` path the manifest turns into
+	# one. Everything after it is a path.
+	var launcher := DependencyManifest.get_runtime_bin(parts[0])
+	if launcher.is_empty():
+		Log.error("runtime not installed for skill:[{}] launcher:[{}]", skill.catalog_id(), parts[0])
 		return argv
 
-	for part in parts:
-		argv.append(resolve_repo_relative_path(part))
+	argv.append(launcher)
+	for index in range(1, parts.size()):
+		argv.append(resolve_repo_relative_path(parts[index], skill.catalog_id()))
 	return argv
 
 
-static func resolve_repo_relative_path(part: String) -> String:
+## Absolute path for a repo-relative CLI piece; anything else is handed back untouched. A `.dependency/…`
+## piece (a model folder, a config file) hangs off the app home, the only place a toolchain lives.
+static func resolve_repo_relative_path(part: String, skill_name: String = "") -> String:
 	var normalized := part.replace("\\", "/")
-	if normalized.begins_with(".dependency/") or normalized.begins_with(".agents/skills/"):
-		return FileUtils.get_project_root_path().replace("\\", "/").path_join(normalized)
+	if normalized.begins_with(SkillManager.SKILL_DIR + "/"):
+		return resolve_skill_path(normalized, skill_name)
+	if normalized.begins_with(DependencyManifest.DEPENDENCY_DIR + "/"):
+		return FileUtils.normalize_path(Workspace.get_home_dir().path_join(normalized))
 	return part
+
+
+## `.agents/skills/<name>/...` → the absolute path under the root that skill was loaded from. Falls
+## back to the app folder when no root ships the skill, so the error names a real path.
+static func resolve_skill_path(normalized: String, skill_name: String = "") -> String:
+	var rest := normalized.trim_prefix(SkillManager.SKILL_DIR + "/")
+	var segment := rest.split("/")[0]
+	var skill := segment if StringUtils.is_blank(skill_name) else skill_name
+	var folder := SkillManager.resolve_skill_folder(skill)
+	if folder.is_empty():
+		folder = SkillManager.resolve_skill_folder(segment)
+	if folder.is_empty():
+		folder = Workspace.get_home_dir().path_join(SkillManager.SKILL_DIR).path_join(segment)
+	if segment == rest:
+		return FileUtils.normalize_path(folder)
+	return FileUtils.normalize_path(folder.path_join(rest.substr(segment.length() + 1)))
 
 
 static func expand_cli(

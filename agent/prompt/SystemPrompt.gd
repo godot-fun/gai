@@ -83,17 +83,19 @@ static func build_godot_context() -> String:
 const CORE_DEPENDENCIES: Array[String] = ["python", "node"]
 
 
-## Installed core dependencies, one per line. Paths are relative to the project root.
+## Installed core dependencies, one per line with the absolute executable of each. Absolute on purpose:
+## the toolchain lives in the app home while commands run inside the workspace, so a repo-relative path
+## would point at the wrong tree — usually at a workspace that has no `.dependency/` at all.
 static func build_dependency_context() -> String:
 	var build := StringBuilder.new()
 	build.append("Dependencies:")
 	for runtime: String in CORE_DEPENDENCIES:
-		var entry: DependencyManifest.DependencyManifestEntry = DependencyManifest.entries.get(runtime)
-		var path := entry.bin if entry != null and entry.populated else StringUtils.EMPTY
-		if StringUtils.is_blank(path) and runtime == "python":
-			path = DependencyManifest.PYTHON_PATH
-		if StringUtils.is_not_blank(path):
-			build.append(StringUtils.format("- {}: {}", runtime, path))
+		var entry := DependencyManifest.find_entry(runtime)
+		if entry == null or not entry.populated or StringUtils.is_blank(entry.bin):
+			continue
+		var bin := DependencyManifest.get_runtime_bin(runtime)
+		if StringUtils.is_not_blank(bin):
+			build.append(StringUtils.format("- {}: {}", runtime, bin))
 	return build.build_joined(FileUtils.NEWLINE_LF)
 
 

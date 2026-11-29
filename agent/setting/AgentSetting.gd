@@ -81,7 +81,7 @@ static func set_markdown_enabled(enabled: bool) -> void:
 
 # ---------------------------------------------------- Skill prompt ----------------------------------------------------
 
-## [SkillToggle] — keep the skill index (SKILLS.md) inside new sessions.
+## [SkillToggle] — keep the generated skill index inside new sessions.
 const SKILL_IN_PROMPT_ENABLED_KEY := "agent_skill_in_prompt_enabled"
 
 

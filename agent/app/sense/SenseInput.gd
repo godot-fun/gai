@@ -141,9 +141,12 @@ func async_transcribe_recording() -> String:
 static func async_audio_to_text(audio_path: String) -> AgentToolResult:
 	if not FileAccess.file_exists(audio_path):
 		return AgentToolResult.error(StringUtils.format("error: audio not found: {}", audio_path))
-	if not DependencyManifest.has_populated_runtime(DependencyManifest.PYTHON_PATH):
+	if not DependencyManifest.is_populated(DependencyManifest.PYTHON):
 		return AgentToolResult.error(DependencyManifest.PYTHON_INSTALL_PROMPT)
-	var argv := PackedStringArray([DependencyManifest.PYTHON_PATH, TRANSCRIBE_SCRIPT_REL_PATH, "--audio", audio_path])
+	var script_path := transcribe_script_path()
+	if not FileAccess.file_exists(script_path):
+		return AgentToolResult.error(StringUtils.format("error: transcribe script missing: {}", script_path))
+	var argv := PackedStringArray([transcribe_python_path(), script_path, "--audio", audio_path])
 	var exec_result := await OSUtils.async_execute(argv, false, TRANSCRIBE_TIMEOUT_MILLIS)
 	var output := exec_result.output.build_string().strip_edges()
 	if exec_result.exit_code != 0:
@@ -152,6 +155,18 @@ static func async_audio_to_text(audio_path: String) -> AgentToolResult:
 	if StringUtils.is_blank(output):
 		return AgentToolResult.error("error: audio-to-text returned no text")
 	return AgentToolResult.ok(output)
+
+
+## Absolute interpreter path declared by the app's manifest, so the script runs no matter which folder
+## the app was launched from.
+static func transcribe_python_path() -> String:
+	return DependencyManifest.get_runtime_bin(DependencyManifest.PYTHON)
+
+
+## Absolute `transcribe.py` path in the app's own skill folder. Voice input is an app feature, so it
+## always runs the bundled script — a workspace skill of the same name must not replace it.
+static func transcribe_script_path() -> String:
+	return Workspace.get_home_dir().path_join(SkillManager.SKILL_DIR).path_join("audio-to-text").path_join(TRANSCRIBE_SCRIPT_REL_PATH.get_file())
 
 
 func cleanup_caches() -> void:

@@ -10,6 +10,17 @@ static func get_root_is_a_real_directory_test() -> void:
 	pass
 
 
+## The app home is where the toolchain and the app's own skills live; it never follows a workspace
+## switch, so it stays the folder that carries `project.godot` while `get_root()` may point elsewhere.
+static func home_dir_is_the_project_folder_test() -> void:
+	var home_dir := Workspace.get_home_dir()
+	assert(DirAccess.dir_exists_absolute(home_dir))
+	assert(FileAccess.file_exists(home_dir.path_join("project.godot")))
+	assert(FileUtils.is_same_path(home_dir, FileUtils.get_project_root_path()))
+	assert(Workspace.get_shared_data_dir().begins_with(home_dir))
+	pass
+
+
 static func resolve_path_test() -> void:
 	var root := Workspace.get_root()
 	# Empty input means "the root itself".

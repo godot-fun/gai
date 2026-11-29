@@ -31,7 +31,3 @@ static func get_agent_context() -> String:
 
 static func has_agent_context() -> bool:
 	return StringUtils.is_not_blank(agent_context)
-
-
-static func is_agent_context_message(msg: ChatMessage) -> bool:
-	return msg is SystemChatMessage and (msg as SystemChatMessage).text == agent_context

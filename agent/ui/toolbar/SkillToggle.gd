@@ -1,7 +1,7 @@
 class_name SkillToggle
 extends RefCounted
 
-## Toolbar toggle for the skill index (SKILLS.md).
+## Toolbar toggle for the generated skill index.
 
 var button: Button
 

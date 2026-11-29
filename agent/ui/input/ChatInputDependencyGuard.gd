@@ -21,7 +21,7 @@ static func ensure_git_installed(session_id: int) -> bool:
 
 
 static func append_python_install_message(session: AgentSession) -> void:
-	if DependencyManifest.has_populated_runtime(DependencyManifest.PYTHON_PATH):
+	if DependencyManifest.is_populated(DependencyManifest.PYTHON):
 		return
 	var prompt := DependencyManifest.PYTHON_INSTALL_PROMPT
 	session.messages.append(ChatMessage.user(prompt))

@@ -5,9 +5,9 @@ extends RefCounted
 ##
 ## Three folders share the same name so all stay discoverable, and each is anchored differently:
 ## `<workspace root>/<data dir>` holds state that belongs to one project (checkpoints, editor tabs)
-## — [method get_data_dir]; `<app root>/<data dir>` holds state shared by every workspace (caches),
+## — [method get_data_dir]; `<app home>/<data dir>` holds state shared by every workspace (caches),
 ## so switching workspace never duplicates it — [method get_shared_data_dir]; and
-## `<app root>/<data dir>/cloud` is the folder Steam Cloud syncs, so it only ever holds small,
+## `<app home>/<data dir>/cloud` is the folder Steam Cloud syncs, so it only ever holds small,
 ## machine-independent state — [method get_cloud_data_dir].
 ##
 ## This is the only script naming the folder: consumers call [method get_data_dir] or one of its
@@ -53,11 +53,18 @@ static func _static_init() -> void:
 # Root
 # ---------------------------------------------------------------------------
 
+## Home of the app itself — the folder it runs from, never following a workspace switch. The workspace
+## is just code; the toolchain (`.dependency/`) and the app's own skills live here instead. This is the
+## app's home, not the operating system's user home folder.
+static func get_home_dir() -> String:
+	return FileUtils.normalize_path(FileUtils.get_project_root_path())
+
+
 static func get_root() -> String:
 	var saved := Setting.get_string(SETTING_KEY)
 	if StringUtils.is_not_blank(saved) and DirAccess.dir_exists_absolute(saved):
 		return FileUtils.normalize_path(saved)
-	return FileUtils.normalize_path(FileUtils.get_project_root_path())
+	return get_home_dir()
 
 
 ## Applies [param path] as workspace root; announces the switch on
@@ -102,7 +109,7 @@ static func get_data_dir(subdir: String = "") -> String:
 ## The data folder shared by every workspace — never follows a workspace switch;
 ## empty [param subdir] returns the folder.
 static func get_shared_data_dir(subdir: String = "") -> String:
-	var dir := FileUtils.get_project_root_path().path_join(data_dir)
+	var dir := get_home_dir().path_join(data_dir)
 	var path := subdir.strip_edges()
 	return dir if path.is_empty() else dir.path_join(path)
 
