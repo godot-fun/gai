@@ -21,16 +21,17 @@ static func app_dir_is_the_project_folder_test() -> void:
 	pass
 
 
-static func resolve_path_test() -> void:
+## A relative path lands in the workspace, while engine and absolute paths are only normalized.
+static func resolve_workspace_path_test() -> void:
 	var workspace := Workspace.get_workspace_dir()
 	# Empty input means "the workspace itself".
-	assert(Workspace.resolve_path("") == workspace)
-	assert(Workspace.resolve_path("   ") == workspace)
+	assert(Workspace.resolve_workspace_path("") == workspace)
+	assert(Workspace.resolve_workspace_path("   ") == workspace)
 	# Relative paths hang off the workspace.
-	assert(Workspace.resolve_path("sub/file.gd") == FileUtils.normalize_path(workspace.path_join("sub/file.gd")))
+	assert(Workspace.resolve_workspace_path("sub/file.gd") == FileUtils.normalize_path(workspace.path_join("sub/file.gd")))
 	# Absolute and engine paths are only normalized, never joined.
-	assert(Workspace.resolve_path("res://zfoo") == FileUtils.normalize_path("res://zfoo"))
-	assert(Workspace.resolve_path("user://logs") == FileUtils.normalize_path("user://logs"))
+	assert(Workspace.resolve_workspace_path("res://zfoo") == FileUtils.normalize_path("res://zfoo"))
+	assert(Workspace.resolve_workspace_path("user://logs") == FileUtils.normalize_path("user://logs"))
 	pass
 
 

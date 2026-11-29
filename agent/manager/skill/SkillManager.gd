@@ -45,7 +45,7 @@ static func get_summaries() -> Array[SkillSummary]:
 ## Roots in lookup order: the open workspace, then the app dir. A workspace that *is* the app dir
 ## (normal while developing the app itself) collapses to one root so nothing is scanned twice.
 static func resolve_roots() -> Array[SkillRoot]:
-	var workspace_root := SkillRoot.new(Workspace.resolve_path(SKILL_DIR), SkillSummary.SOURCE_WORKSPACE)
+	var workspace_root := SkillRoot.new(Workspace.resolve_workspace_path(SKILL_DIR), SkillSummary.SOURCE_WORKSPACE)
 	var roots: Array[SkillRoot] = [workspace_root]
 	var builtin_folder := Workspace.get_app_dir().path_join(SKILL_DIR)
 	if not FileUtils.is_same_path(builtin_folder, workspace_root.folder):

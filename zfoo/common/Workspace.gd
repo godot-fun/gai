@@ -82,16 +82,16 @@ static func set_workspace_dir(path: String) -> bool:
 	return true
 
 
-## Resolves [param raw] against the workspace dir: empty returns the workspace itself, `res://` /
-## `user://` and absolute paths are only normalized, anything else is joined to it.
-static func resolve_path(raw: String) -> String:
-	var path := raw.strip_edges()
+## Resolves [param raw] into an absolute path in the workspace dir: empty returns the workspace itself,
+## `res://` / `user://` and absolute paths come back only normalized, anything else is joined to it.
+## [method FileUtils.normalize_path] already trims, globalizes engine paths, and simplifies, so only a
+## relative path is left to anchor.
+static func resolve_workspace_path(raw: String) -> String:
+	var path := FileUtils.normalize_path(raw)
 	if path.is_empty():
 		return get_workspace_dir()
-	if path.begins_with("res://") or path.begins_with("user://"):
-		return FileUtils.normalize_path(path)
 	if path.is_absolute_path():
-		return FileUtils.normalize_path(path)
+		return path
 	return FileUtils.normalize_path(get_workspace_dir().path_join(path))
 
 

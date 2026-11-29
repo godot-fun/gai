@@ -191,7 +191,7 @@ static func resolve_local_link(destination: String) -> String:
 	# in the browser.
 	if path.is_absolute_path():
 		return FileUtils.normalize_path(path)
-	var workspace_path := Workspace.resolve_path(path)
+	var workspace_path := Workspace.resolve_workspace_path(path)
 	if FileUtils.exists(workspace_path):
 		return workspace_path
 	return StringUtils.EMPTY
