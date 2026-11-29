@@ -11,7 +11,7 @@ Run the bundled standard-library Python wrapper, which validates input, invokes 
 
 Read and follow [dependency-manager](../dependency-manager.md) before running commands.
 
-- Run `.ai/audio-to-text/transcribe.py` through the default `python` manifest entry. Do not invoke the native binary by hand.
+- Run `.agents/skills/audio-to-text/scripts/transcribe.py` through the default `python` manifest entry. Do not invoke the native binary by hand.
 - Let the wrapper try `funasr-llamacpp-gpu` first with the Vulkan backend and fall back to `funasr-llamacpp-cpu`. Do not use CUDA, FunASR Python, PyTorch, ONNX, or host tools.
 - Load `sensevoice-small-f16.gguf` and `fsmn-vad.gguf` only from the `sensevoice-small-gguf` manifest model directory.
 - Process exactly one audio file per invocation. Repeat the command for multiple files.
@@ -25,10 +25,10 @@ Read and follow [dependency-manager](../dependency-manager.md) before running co
 Plain transcription:
 
 ```powershell
-.dependency/python/python.exe .ai/audio-to-text/transcribe.py --audio C:\path\speech.wav
+.dependency/python/python.exe .agents/skills/audio-to-text/scripts/transcribe.py --audio C:\path\speech.wav
 ```
 
-Do not write a transcript file. Return the text printed to stdout. See [cli/audio-to-text.md](../../../cli/audio-to-text.md) for tests and copy-paste commands.
+Do not write a transcript file. Return the text printed to stdout. See [CLI.md](CLI.md) for tests and copy-paste commands.
 
 Use `--cpu` only when the user explicitly requests CPU or Vulkan troubleshooting requires bypassing GPU acceleration.
 

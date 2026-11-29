@@ -20,7 +20,7 @@ Read and follow [dependency-manager](../dependency-manager.md). Run the bundled 
 ## Quick Start
 
 ```bash
-.dependency/python/python .ai/video-to-mp4/convert.py --video path/to/video.mkv
+.dependency/python/python .agents/skills/video-to-mp4/scripts/convert.py --video path/to/video.mkv
 ```
 
 Default output:
@@ -46,8 +46,8 @@ assets/video/intro.mkv
 `--video` · `-o` / `--output` · `--crf` · `--preset` · `--audio-bitrate` · `--force-encode`
 
 ```bash
-.dependency/python/python .ai/video-to-mp4/convert.py --video path/to/video.webm --output path/to/out.mp4
-.dependency/python/python .ai/video-to-mp4/convert.py --video path/to/video.mov --crf 20 --preset medium
+.dependency/python/python .agents/skills/video-to-mp4/scripts/convert.py --video path/to/video.webm --output path/to/out.mp4
+.dependency/python/python .agents/skills/video-to-mp4/scripts/convert.py --video path/to/video.mov --crf 20 --preset medium
 ```
 
 Never overwrite the source. Input must be one video file, not a directory. Supported inputs: `.mp4`, `.mkv`, `.mov`, `.avi`, `.webm`, `.wmv`, `.flv`, `.m4v`, `.mpeg`, `.mpg`, `.ts`, `.mts`, `.m2ts`, `.3gp`, `.ogv`.
@@ -65,7 +65,7 @@ Never overwrite the source. Input must be one video file, not a directory. Suppo
 ## Tests
 
 ```bash
-.dependency/python/python .ai/video-to-mp4/test_convert.py
+.dependency/python/python .agents/skills/video-to-mp4/scripts/test_convert.py
 ```
 
-Manual examples: [cli/video-to-mp4.md](../../../cli/video-to-mp4.md)
+Manual examples: [CLI.md](CLI.md)

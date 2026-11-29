@@ -1,6 +1,6 @@
 # SkillsWorkflow
 
-A ComfyUI-style skill workflow editor for this repository. Each `.ai/` skill is a node; matching input/output types can be wired together into workflows that you can save, reopen, and run.
+A ComfyUI-style skill workflow editor for this repository. Each skill under `.agents/skills/` is a node; matching input/output types can be wired together into workflows that you can save, reopen, and run.
 
 ## Running
 
@@ -92,7 +92,7 @@ String keys:
 
 - Workflow UI, dialogs, alerts, and pipeline messages: `workflow.*`
 - Sidebar categories: `workflow.category.*`
-- Node titles: `workflow.node.{id}` or `workflow.node.{skill}` (English UI often uses the id, matching the `.ai/` folder name)
+- Node titles: `workflow.node.{id}` or `workflow.node.{skill}` (English UI often uses the id, matching the `.agents/skills/` folder name)
 - Port labels: prefer `workflow.node_port.{id}.{port_id}`, then `workflow.port.{port_id}`, then `workflow.port_type.{type}`
 
 Switch language (refreshes toolbar, sidebar, and canvas nodes):

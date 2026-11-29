@@ -30,7 +30,7 @@ Subtitles: **one SRT per language**. Shots are laid end-to-end on the VO timelin
 
 When this skill applies, read and follow [dependency-manager](../dependency-manager.md) — run scripts as documented, install missing tools into `.dependency/`.
 
-1. **Batch synthesis only via** `.ai/storyboard-tts/synthesize.py` with the **`index-tts`** interpreter. Do **not** hand-write IndexTTS loops, temporary batch drivers, or N× single `tts.py` calls for a full storyboard.
+1. **Batch synthesis only via** `.agents/skills/storyboard-tts/scripts/synthesize.py` with the **`index-tts`** interpreter. Do **not** hand-write IndexTTS loops, temporary batch drivers, or N× single `tts.py` calls for a full storyboard.
 2. **Trial / single-line** checks may use [ai-text-to-speech](../ai-text-to-speech/SKILL.md) `tts.py`, or `synthesize.py --limit 1`.
 3. Parse-only / report-only / subtitle-only steps use stdlib **`python`** (`.dependency/python/python`).
 4. Never overwrite the storyboard source. Write only under `<audio-dir>/`.
@@ -79,13 +79,13 @@ When this skill applies, read and follow [dependency-manager](../dependency-mana
 From project root:
 
 ```bash
-.dependency/index-tts/.venv/Scripts/python.exe .ai/storyboard-tts/synthesize.py --storyboard path/to/storyboard.md --voice path/to/ref.wav --fp16 --report
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/storyboard-tts/scripts/synthesize.py --storyboard path/to/storyboard.md --voice path/to/ref.wav --fp16 --report
 ```
 
 Trial run (first line only):
 
 ```bash
-.dependency/index-tts/.venv/Scripts/python.exe .ai/storyboard-tts/synthesize.py --storyboard path/to/storyboard.md --voice path/to/ref.wav --fp16 --limit 1
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/storyboard-tts/scripts/synthesize.py --storyboard path/to/storyboard.md --voice path/to/ref.wav --fp16 --limit 1
 ```
 
 Writes under `<storyboard-dir>/<voice-stem>/` (override with `--audio-dir` only when needed).
@@ -101,31 +101,31 @@ This will:
 ### Separate voices / language
 
 ```bash
-.dependency/index-tts/.venv/Scripts/python.exe .ai/storyboard-tts/synthesize.py --storyboard path/to/storyboard.md --voice-zh path/to/zh_ref.wav --voice-en path/to/en_ref.wav --fp16 --report
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/storyboard-tts/scripts/synthesize.py --storyboard path/to/storyboard.md --voice-zh path/to/zh_ref.wav --voice-en path/to/en_ref.wav --fp16 --report
 ```
 
 ```bash
-.dependency/index-tts/.venv/Scripts/python.exe .ai/storyboard-tts/synthesize.py --storyboard path/to/storyboard.md --voice path/to/ref.wav --lang chinese --fp16 --report
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/storyboard-tts/scripts/synthesize.py --storyboard path/to/storyboard.md --voice path/to/ref.wav --lang chinese --fp16 --report
 ```
 
 ### Parse, report, or subtitles alone (stdlib python)
 
 ```bash
-.dependency/python/python .ai/storyboard-tts/parse_storyboard.py path/to/storyboard.md -o path/to/<audio-dir>/shots.json
+.dependency/python/python .agents/skills/storyboard-tts/scripts/parse_storyboard.py path/to/storyboard.md -o path/to/<audio-dir>/shots.json
 ```
 
 ```bash
-.dependency/python/python .ai/storyboard-tts/duration_report.py --storyboard path/to/storyboard.md --audio-dir path/to/<audio-dir> --shots path/to/<audio-dir>/shots.json -o path/to/<audio-dir>/speech-timeline.md
+.dependency/python/python .agents/skills/storyboard-tts/scripts/duration_report.py --storyboard path/to/storyboard.md --audio-dir path/to/<audio-dir> --shots path/to/<audio-dir>/shots.json -o path/to/<audio-dir>/speech-timeline.md
 ```
 
 ```bash
-.dependency/python/python .ai/storyboard-tts/write_subtitles.py --audio-dir path/to/<audio-dir> --shots path/to/<audio-dir>/shots.json
+.dependency/python/python .agents/skills/storyboard-tts/scripts/write_subtitles.py --audio-dir path/to/<audio-dir> --shots path/to/<audio-dir>/shots.json
 ```
 
 Resume from an existing `shots.json`:
 
 ```bash
-.dependency/index-tts/.venv/Scripts/python.exe .ai/storyboard-tts/synthesize.py --shots path/to/<audio-dir>/shots.json --voice path/to/ref.wav --fp16 --report
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/storyboard-tts/scripts/synthesize.py --shots path/to/<audio-dir>/shots.json --voice path/to/ref.wav --fp16 --report
 ```
 
 ## Common Flags (synthesize.py)
@@ -166,14 +166,14 @@ On partial failure: script continues remaining jobs, prints `Failed jobs: …`, 
 Stdlib scripts (from repo root):
 
 ```bash
-.dependency/python/python .ai/storyboard-tts/test_parse_storyboard.py
-.dependency/python/python .ai/storyboard-tts/test_write_subtitles.py
+.dependency/python/python .agents/skills/storyboard-tts/scripts/test_parse_storyboard.py
+.dependency/python/python .agents/skills/storyboard-tts/scripts/test_write_subtitles.py
 ```
 
-IndexTTS batch driver (requires populated `index-tts`; see `cli/storyboard-tts.md`):
+IndexTTS batch driver (requires populated `index-tts`; see [CLI.md](CLI.md)):
 
 ```bash
-.dependency/index-tts/.venv/Scripts/python.exe .ai/storyboard-tts/synthesize.py --storyboard path/to/storyboard.md --voice .ai/test/audio/han.wav --fp16 --limit 1 --report
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/storyboard-tts/scripts/synthesize.py --storyboard path/to/storyboard.md --voice .agents/skills/fixtures/audio/han.wav --fp16 --limit 1 --report
 ```
 
 ## Related

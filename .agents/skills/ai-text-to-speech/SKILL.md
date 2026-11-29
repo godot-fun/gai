@@ -15,7 +15,7 @@ Clone a speaker from a **reference audio**, then synthesize speech from **text**
 
 When this skill applies, read and follow [dependency-manager](../dependency-manager.md) — run scripts as documented, install missing tools into `.dependency/`.
 
-- Run `tts.py` at `.ai/ai-text-to-speech/tts.py` through the **`index-tts` manifest entry** (`.dependency/index-tts/.venv/`). Never use host `python`, `py`, `python3`, or any interpreter outside `.dependency/`.
+- Run `tts.py` at `.agents/skills/ai-text-to-speech/scripts/tts.py` through the **`index-tts` manifest entry** (`.dependency/index-tts/.venv/`). Never use host `python`, `py`, `python3`, or any interpreter outside `.dependency/`.
 - Do not hand-write IndexTTS Python snippets or `uv run webui.py` for synthesis — use the bundled script.
 - IndexTTS **requires `uv`** for install (`pip`/`conda` are unsupported upstream). Python must be **`>=3.10,<3.12`** (use **`python-3.11`**).
 - `populated: false` for `index-tts` (or missing models) is not a reason to skip. Install / download first, set `populated: true`, retry the same command.
@@ -100,7 +100,7 @@ Use `.dependency/index-tts/.venv/bin/python` on Unix. Confirm `checkpoints/confi
 **Voice reference + text → WAV** (default output: `<voice-dir>/ai-text-to-speech/<voice-stem>.wav`):
 
 ```bash
-.dependency/index-tts/.venv/Scripts/python.exe .ai/ai-text-to-speech/tts.py \
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py \
   --voice audio/voice/ref.wav \
   --text "Hello, welcome to this world."
 # → audio/voice/ai-text-to-speech/ref.wav
@@ -109,7 +109,7 @@ Use `.dependency/index-tts/.venv/bin/python` on Unix. Confirm `checkpoints/confi
 Explicit output path:
 
 ```bash
-.dependency/index-tts/.venv/Scripts/python.exe .ai/ai-text-to-speech/tts.py \
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py \
   --voice audio/voice/ref.wav \
   --text "Hello, this is a test." \
   --output audio/voice/ai-text-to-speech/hello.wav
@@ -118,13 +118,13 @@ Explicit output path:
 Directory (writes `<voice-stem>.wav` inside, e.g. `audio/voice/ai-text-to-speech/ref.wav`):
 
 ```bash
-.dependency/index-tts/.venv/Scripts/python.exe .ai/ai-text-to-speech/tts.py --voice audio/voice/ref.wav --text "Hello, this is a test." --output audio/voice/ai-text-to-speech
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py --voice audio/voice/ref.wav --text "Hello, this is a test." --output audio/voice/ai-text-to-speech
 ```
 
 Long script from a UTF-8 text file:
 
 ```bash
-.dependency/index-tts/.venv/Scripts/python.exe .ai/ai-text-to-speech/tts.py \
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py \
   --voice audio/voice/ref.wav \
   --text-file script/lines/intro.txt \
   --output audio/voice/ai-text-to-speech/intro.wav
@@ -133,7 +133,7 @@ Long script from a UTF-8 text file:
 FP16 (faster, less VRAM):
 
 ```bash
-.dependency/index-tts/.venv/Scripts/python.exe .ai/ai-text-to-speech/tts.py \
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py \
   --voice audio/voice/ref.wav \
   --text "Testing half-precision inference." \
   --fp16
@@ -151,7 +151,7 @@ FP16 (faster, less VRAM):
 
 ```bash
 # Emotion reference audio
-.dependency/index-tts/.venv/Scripts/python.exe .ai/ai-text-to-speech/tts.py \
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py \
   --voice audio/voice/ref.wav \
   --emotion-audio audio/voice/emo_sad.wav \
   --emotion-weight 0.9 \
@@ -159,7 +159,7 @@ FP16 (faster, less VRAM):
   --output audio/voice/ai-text-to-speech/sad_line.wav
 
 # Emotion description text
-.dependency/index-tts/.venv/Scripts/python.exe .ai/ai-text-to-speech/tts.py \
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py \
   --voice audio/voice/ref.wav \
   --emotion-text "afraid, tense" \
   --emotion-weight 0.6 \
@@ -203,7 +203,7 @@ Do not combine `--emotion-audio`, `--emotion-vector`, and `--emotion-text` / `--
 
 ## CLI
 
-Copy-paste commands: [cli/ai-text-to-speech.md](../../../cli/ai-text-to-speech.md)
+Copy-paste commands: [CLI.md](CLI.md)
 
 ## Related
 

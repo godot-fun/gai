@@ -52,13 +52,13 @@ Use `bin/python` on Unix.
 ```bash
 # Auto-detect transparent or solid-color borders (default)
 # image/sprites/hero.png → image/sprites/image-trim/hero.png
-.dependency/image-trim/.venv/Scripts/python.exe .ai/image-trim/trim.py --image image/sprites/hero.png
+.dependency/image-trim/.venv/Scripts/python.exe .agents/skills/image-trim/scripts/trim.py --image image/sprites/hero.png
 ```
 
 Custom output path:
 
 ```bash
-.dependency/image-trim/.venv/Scripts/python.exe .ai/image-trim/trim.py --image image/sprites/hero.png -o image/sprites_trimmed
+.dependency/image-trim/.venv/Scripts/python.exe .agents/skills/image-trim/scripts/trim.py --image image/sprites/hero.png -o image/sprites_trimmed
 ```
 
 ## Detection Modes
@@ -71,10 +71,10 @@ Custom output path:
 
 ```bash
 # Force alpha-only trim on RGBA cutouts
-.dependency/image-trim/.venv/Scripts/python.exe .ai/image-trim/trim.py --image image/cutout.png --mode alpha
+.dependency/image-trim/.venv/Scripts/python.exe .agents/skills/image-trim/scripts/trim.py --image image/cutout.png --mode alpha
 
 # Trim white padding on opaque JPG/PNG
-.dependency/image-trim/.venv/Scripts/python.exe .ai/image-trim/trim.py --image image/foo.jpg --mode color --color FFFFFF
+.dependency/image-trim/.venv/Scripts/python.exe .agents/skills/image-trim/scripts/trim.py --image image/foo.jpg --mode color --color FFFFFF
 ```
 
 ## Defaults
@@ -99,10 +99,10 @@ Supported inputs: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.bmp`, `.tif`, `.ti
 
 ```bash
 # Tight crop — smallest rectangle around content
-.dependency/image-trim/.venv/Scripts/python.exe .ai/image-trim/trim.py --image image/sprites/hero.png --tight
+.dependency/image-trim/.venv/Scripts/python.exe .agents/skills/image-trim/scripts/trim.py --image image/sprites/hero.png --tight
 
 # Keep 4 px breathing room, still preserve aspect ratio
-.dependency/image-trim/.venv/Scripts/python.exe .ai/image-trim/trim.py --image image/sprites/hero.png --padding 4
+.dependency/image-trim/.venv/Scripts/python.exe .agents/skills/image-trim/scripts/trim.py --image image/sprites/hero.png --padding 4
 ```
 
 ## Agent Workflow
@@ -138,7 +138,7 @@ Supported inputs: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.bmp`, `.tif`, `.ti
 
 ## CLI
 
-Copy-paste commands: [cli/image-trim.md](../../../cli/image-trim.md)
+Copy-paste commands: [CLI.md](CLI.md)
 
 ## Related
 

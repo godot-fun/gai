@@ -277,4 +277,4 @@ Use exact section headings `## Bilibili` … `## Instagram` (stable for copy-pas
 
 ## CLI
 
-Copy-paste commands: [cli/video-publish.md](../../../cli/video-publish.md)
+Copy-paste commands: [CLI.md](CLI.md)

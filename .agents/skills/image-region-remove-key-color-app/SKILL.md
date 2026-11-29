@@ -18,7 +18,7 @@ Use after [image-remove-white-background](../image-remove-white-background/SKILL
 When this skill applies, read and follow [dependency-manager](../dependency-manager.md) — run scripts as documented, install missing tools into `.dependency/`.
 
 - Run `app.py` through the **`image-region-remove-key-color-app` manifest entry** (`.dependency/image-region-remove-key-color-app/.venv/`). Never use host `python`, `py`, `python3`, or any interpreter outside `.dependency/`.
-- Do not hand-write a one-off Gradio app — use the bundled script at `.ai/image-region-remove-key-color-app/app.py`.
+- Do not hand-write a one-off Gradio app — use the bundled script at `.agents/skills/image-region-remove-key-color-app/scripts/app.py`.
 - `populated: false` is not a reason to skip. Install first, set `populated: true`, retry the same command.
 - This skill is **interactive**: launch the UI, give the user the local URL, wait for them to paint / Apply / Download.
 
@@ -54,10 +54,10 @@ Use `bin/python` on Unix.
 
 ```bash
 # Preload an image (opens http://127.0.0.1:7860)
-.dependency/image-region-remove-key-color-app/.venv/Scripts/python.exe .ai/image-region-remove-key-color-app/app.py path/to/sprite.png
+.dependency/image-region-remove-key-color-app/.venv/Scripts/python.exe .agents/skills/image-region-remove-key-color-app/scripts/app.py path/to/sprite.png
 
 # Custom port, no auto-open browser (agent / headless)
-.dependency/image-region-remove-key-color-app/.venv/Scripts/python.exe .ai/image-region-remove-key-color-app/app.py path/to/sprite.png --port 7861 --no-browser
+.dependency/image-region-remove-key-color-app/.venv/Scripts/python.exe .agents/skills/image-region-remove-key-color-app/scripts/app.py path/to/sprite.png --port 7861 --no-browser
 ```
 
 Download uses the **same filename** as the source (forced `.png`). No share / no save-to-disk folder.
@@ -116,7 +116,7 @@ Use the UI color picker (default `#FFFFFF`). CLI `--preset` only sets the initia
 
 ## CLI
 
-Copy-paste commands: [cli/image-region-remove-key-color-app.md](../../../cli/image-region-remove-key-color-app.md)
+Copy-paste commands: [CLI.md](CLI.md)
 
 ## Related
 

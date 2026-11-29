@@ -44,4 +44,4 @@ For `assets/ui/icon.webp` with default output:
 assets/ui/image-to-png/icon.png
 ```
 
-Script path: `.ai/image-to-png/convert.py`
+Script path: `.agents/skills/image-to-png/scripts/convert.py`

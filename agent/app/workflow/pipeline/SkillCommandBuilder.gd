@@ -33,7 +33,7 @@ static func build_argv(skill: SkillDef, resolved_inputs: Dictionary[String, Stri
 
 static func resolve_repo_relative_path(part: String) -> String:
 	var normalized := part.replace("\\", "/")
-	if normalized.begins_with(".dependency/") or normalized.begins_with(".ai/"):
+	if normalized.begins_with(".dependency/") or normalized.begins_with(".agents/skills/"):
 		return FileUtils.get_project_root_path().replace("\\", "/").path_join(normalized)
 	return part
 

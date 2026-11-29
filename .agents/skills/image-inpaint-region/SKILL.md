@@ -54,19 +54,19 @@ LaMa weights (`big-lama.pt`) download on first run.
 ```bash
 # image/foo.png → image/image-inpaint-region/foo.png
 # center (148, 248), radius 48
-.dependency/iopaint/.venv/Scripts/python.exe .ai/image-inpaint-region/inpaint.py --image image/foo.png --region 148,248,48
+.dependency/iopaint/.venv/Scripts/python.exe .agents/skills/image-inpaint-region/scripts/inpaint.py --image image/foo.png --region 148,248,48
 ```
 
 GPU inference:
 
 ```bash
-.dependency/iopaint/.venv/Scripts/python.exe .ai/image-inpaint-region/inpaint.py --image image/foo.png --region 148,248,48 --device cuda
+.dependency/iopaint/.venv/Scripts/python.exe .agents/skills/image-inpaint-region/scripts/inpaint.py --image image/foo.png --region 148,248,48 --device cuda
 ```
 
 Custom output path:
 
 ```bash
-.dependency/iopaint/.venv/Scripts/python.exe .ai/image-inpaint-region/inpaint.py --image image/foo.png --region 148,248,48 -o image/foo_inpainted
+.dependency/iopaint/.venv/Scripts/python.exe .agents/skills/image-inpaint-region/scripts/inpaint.py --image image/foo.png --region 148,248,48 -o image/foo_inpainted
 ```
 
 ## How it works
@@ -136,7 +136,7 @@ Supported inputs: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.bmp`, `.tif`, `.ti
 
 ## CLI
 
-Copy-paste commands: [cli/image-inpaint-region.md](../../../cli/image-inpaint-region.md)
+Copy-paste commands: [CLI.md](CLI.md)
 
 ## Related
 

@@ -14,7 +14,7 @@ Read and follow [dependency-manager](../dependency-manager.md). Run the bundled 
 ## Quick Start
 
 ```bash
-.dependency/python/python .ai/video-cut/cut.py --video path/to/video.mp4
+.dependency/python/python .agents/skills/video-cut/scripts/cut.py --video path/to/video.mp4
 ```
 
 Outputs:
@@ -34,7 +34,7 @@ Use one optional parameter:
 | none | Exact 50% midpoint |
 
 ```bash
-.dependency/python/python .ai/video-cut/cut.py --video clip.mov --seconds 12.5
+.dependency/python/python .agents/skills/video-cut/scripts/cut.py --video clip.mov --seconds 12.5
 ```
 
 ## Output
@@ -56,7 +56,7 @@ Use `-o` / `--output` to choose an output directory. Never overwrite or modify t
 ## Tests
 
 ```bash
-.dependency/python/python .ai/video-cut/test_cut.py
+.dependency/python/python .agents/skills/video-cut/scripts/test_cut.py
 ```
 
-Manual examples: [cli/video-cut.md](../../../cli/video-cut.md)
+Manual examples: [CLI.md](CLI.md)

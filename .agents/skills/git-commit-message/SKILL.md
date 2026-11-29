@@ -102,7 +102,7 @@ fix[ui]: prevent double submit on checkout form
 
 ## CLI
 
-Copy-paste commands: [cli/git-commit-message.md](../../../cli/git-commit-message.md)
+Copy-paste commands: [CLI.md](CLI.md)
 
 ## Additional Resources
 

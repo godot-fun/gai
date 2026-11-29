@@ -47,7 +47,7 @@ When this skill applies, read and follow [dependency-manager](../dependency-mana
 ## Quick Start
 
 ```bash
-.dependency/python/python .ai/video-4k-normalization/normalize.py --video path/to/clip.mp4
+.dependency/python/python .agents/skills/video-4k-normalization/scripts/normalize.py --video path/to/clip.mp4
 ```
 
 Example:
@@ -63,7 +63,7 @@ assets/shots/10.mp4   (SDR)
 Then hard-cut merge the `video-4k-normalization/` folder:
 
 ```bash
-.dependency/python/python .ai/video-merge/merge.py --folder path/to/clips/video-4k-normalization
+.dependency/python/python .agents/skills/video-merge/scripts/merge.py --folder path/to/clips/video-4k-normalization
 ```
 
 ## Defaults
@@ -79,8 +79,8 @@ Then hard-cut merge the `video-4k-normalization/` folder:
 `--video` · `-o` / `--output`
 
 ```bash
-.dependency/python/python .ai/video-4k-normalization/normalize.py --video clip.mp4
-.dependency/python/python .ai/video-4k-normalization/normalize.py --video clip.mp4 -o out/masters/clip.mp4
+.dependency/python/python .agents/skills/video-4k-normalization/scripts/normalize.py --video clip.mp4
+.dependency/python/python .agents/skills/video-4k-normalization/scripts/normalize.py --video clip.mp4 -o out/masters/clip.mp4
 ```
 
 **Never overwrite source files.** Input must be a single video file (`--video`), not a directory. Supported inputs: `.mp4`, `.mkv`, `.mov`, `.avi`, `.webm`, `.wmv`, `.flv`, `.m4v`, `.mpeg`, `.mpg`, `.ts`, `.mts`, `.m2ts`, `.3gp`, `.ogv`.
@@ -98,7 +98,7 @@ Then hard-cut merge the `video-4k-normalization/` folder:
 From repo root:
 
 ```bash
-.dependency/python/python .ai/video-4k-normalization/test_normalize.py
+.dependency/python/python .agents/skills/video-4k-normalization/scripts/test_normalize.py
 ```
 
-Manual CLI examples: [cli/video-4k-normalization.md](../../../cli/video-4k-normalization.md)
+Manual CLI examples: [CLI.md](CLI.md)

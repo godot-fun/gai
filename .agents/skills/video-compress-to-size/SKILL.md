@@ -21,13 +21,13 @@ When this skill applies, read and follow [dependency-manager](../dependency-mana
 ## Quick Start
 
 ```bash
-.dependency/python/python .ai/video-compress-to-size/compress.py --video path/to/clip.mp4 --max-size 50MB
+.dependency/python/python .agents/skills/video-compress-to-size/scripts/compress.py --video path/to/clip.mp4 --max-size 50MB
 ```
 
 Bare numbers mean **MB** (`--max-size 50` ≡ `50MB`):
 
 ```bash
-.dependency/python/python .ai/video-compress-to-size/compress.py --video assets/intro.mp4 --max-size 50
+.dependency/python/python .agents/skills/video-compress-to-size/scripts/compress.py --video assets/intro.mp4 --max-size 50
 ```
 
 Example:
@@ -40,7 +40,7 @@ assets/video/intro.mp4
 Force CPU (slow, more precise two-pass):
 
 ```bash
-.dependency/python/python .ai/video-compress-to-size/compress.py --video clip.mp4 --max-size 50MB --cpu
+.dependency/python/python .agents/skills/video-compress-to-size/scripts/compress.py --video clip.mp4 --max-size 50MB --cpu
 ```
 
 ## Size Syntax
@@ -73,7 +73,7 @@ Force CPU (slow, more precise two-pass):
 Custom output path:
 
 ```bash
-.dependency/python/python .ai/video-compress-to-size/compress.py --video clip.mp4 --max-size 50MB -o out/clip.mp4
+.dependency/python/python .agents/skills/video-compress-to-size/scripts/compress.py --video clip.mp4 --max-size 50MB -o out/clip.mp4
 ```
 
 **Never overwrite source files.** Input must be a single video file (`--video`), not a directory. Supported inputs: `.mp4`, `.mkv`, `.mov`, `.avi`, `.webm`, `.wmv`, `.flv`, `.m4v`, `.mpeg`, `.mpg`, `.ts`, `.mts`, `.m2ts`, `.3gp`, `.ogv`.
@@ -94,7 +94,7 @@ Custom output path:
 From repo root:
 
 ```bash
-.dependency/python/python .ai/video-compress-to-size/test_compress.py
+.dependency/python/python .agents/skills/video-compress-to-size/scripts/test_compress.py
 ```
 
-Manual CLI examples: [cli/video-compress-to-size.md](../../../cli/video-compress-to-size.md)
+Manual CLI examples: [CLI.md](CLI.md)

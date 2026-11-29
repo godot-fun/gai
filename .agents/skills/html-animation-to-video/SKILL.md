@@ -30,7 +30,7 @@ Read and follow [dependency-manager](../dependency-manager.md). Run the bundled 
 From the repository root:
 
 ```bash
-.dependency/python/python .ai/html-animation-to-video/record.py --html path/to/animation.html
+.dependency/python/python .agents/skills/html-animation-to-video/scripts/record.py --html path/to/animation.html
 ```
 
 | Flag | Meaning |
@@ -83,5 +83,7 @@ The page must fill the monitor: a full-viewport stage, no scrollbars, no letterb
 ## Tests
 
 ```bash
-.dependency/python/python .ai/html-animation-to-video/test_record.py
+.dependency/python/python .agents/skills/html-animation-to-video/scripts/test_record.py
 ```
+
+Manual CLI examples: [CLI.md](CLI.md)

@@ -2,37 +2,46 @@
 
 ## Skill layout
 
-Keep **docs** and **code** separate. Skill instructions (`SKILL.md`) stay with the skill definition; executable scripts live at the repo root under `.ai/`, named after the skill.
+Every skill is **self-contained**: instructions, CLI reference, and scripts live together under `.agents/skills/<skill-name>/`.
 
 | What | Where |
 |------|-------|
-| Skill instructions (`SKILL.md`, references) | The skill's own folder (next to `SKILL.md`) |
-| Skill scripts (Python / shell / etc.) | `.ai/<skill-name>/` |
-| Script tests (`test_<script>.py`) | `.ai/<skill-name>/` — default `python` skills only |
-| CLI manual (`<skill-name>.md`) | `cli/` — copy-paste unit-test and manual CLI commands |
+| Skill instructions (`SKILL.md`, references) | `.agents/skills/<skill-name>/` (next to `SKILL.md`) |
+| CLI manual (`CLI.md`) | `.agents/skills/<skill-name>/CLI.md` — copy-paste unit-test and manual CLI commands |
+| Skill scripts (Python / shell / etc.) | `.agents/skills/<skill-name>/scripts/` |
+| Script tests (`test_<script>.py`) | `.agents/skills/<skill-name>/scripts/` — default `python` skills only |
+| Shared script helpers (imported as `common.*`) | `.agents/skills/common/` |
+| Shared test fixtures (audio / image / video) | `.agents/skills/fixtures/` |
 | Toolchains (Python, FFmpeg, venvs) | `.dependency/` |
 
 ```
 project-root/
-├── cli/
-│   ├── audio-to-wav.md           # unit tests + manual CLI
-│   └── ai-text-to-speech.md
-├── .ai/
+├── .agents/skills/
 │   ├── audio-to-wav/
-│   │   ├── convert.py
-│   │   └── test_convert.py
-│   └── ai-text-to-speech/
-│       └── tts.py
+│   │   ├── SKILL.md
+│   │   ├── CLI.md                 # unit tests + manual CLI
+│   │   ├── reference.md
+│   │   └── scripts/
+│   │       ├── convert.py
+│   │       └── test_convert.py
+│   ├── ai-text-to-speech/
+│   │   ├── SKILL.md
+│   │   ├── CLI.md
+│   │   └── scripts/
+│   │       └── tts.py
+│   ├── common/                    # shared helpers, not a skill
+│   └── fixtures/                  # shared test media, not a skill
 └── .dependency/
 ```
 
-- The folder name under `.ai/` **must match** the skill name.
-- Put scripts **directly** under `.ai/<skill-name>/` — do not add an extra `scripts/` directory.
+- The skill directory name under `.agents/skills/` **must match** the skill name in `SKILL.md`.
+- Put scripts under `.agents/skills/<skill-name>/scripts/` — never next to `SKILL.md`.
+- Only `common/` and `fixtures/` are shared; every other directory under `.agents/skills/` must be a skill (contain `SKILL.md`).
 - **Default `python` skills:** include a test file named after the script (`convert.py` → `test_convert.py`). If a directory has several scripts, give each one a matching `test_<script>.py`.
-- **Every skill with scripts** gets `cli/<skill-name>.md` — unit-test commands (when present) and manual CLI examples using the correct manifest `bin`. Write each command as **one line** (no `\` line breaks) so it pastes into the console as a single command.
-- **Non-default runtime** (a tool venv or `python-3.11`, etc.): do **not** add `test_*.py`. Put CLI commands in `cli/<skill-name>.md` only.
+- **Every skill with scripts** gets a `CLI.md` next to `SKILL.md` — unit-test commands (when present) and manual CLI examples using the correct manifest `bin`. Write each command as **one line** (no `\` line breaks) so it pastes into the console as a single command.
+- **Non-default runtime** (a tool venv or `python-3.11`, etc.): do **not** add `test_*.py`. Put CLI commands in the skill's `CLI.md` only.
 - Do **not** put executable scripts next to `SKILL.md`.
-- SKILL.md commands must point at `.ai/<skill-name>/...`.
+- SKILL.md commands must point at `.agents/skills/<skill-name>/scripts/...`.
 - Every skill script must start with a module docstring that includes **Usage**: full commands from the repo root, using the manifest interpreter. Write each command as **one line** (no `\` line breaks). Never use host `python`.
 - If the skill uses the **default** `python` entry, say so in the docstring.
 - If the skill does **not** use default Python, the docstring **must** say that explicitly: which manifest entry, which version (e.g. Python 3.11), and that default `python` must not be used.
@@ -48,7 +57,7 @@ Never use host python/py.
 
 Usage
 -----
-    .dependency/python/python .ai/<skill-name>/<script>.py input [flags]
+    .dependency/python/python .agents/skills/<skill-name>/scripts/<script>.py input [flags]
 """
 ```
 
@@ -64,27 +73,27 @@ Never use default python or host python/py.
 
 Usage
 -----
-    .dependency/<entry>/.venv/Scripts/python.exe .ai/<skill-name>/<script>.py input [flags]
+    .dependency/<entry>/.venv/Scripts/python.exe .agents/skills/<skill-name>/scripts/<script>.py input [flags]
 """
 ```
 
-## Python style (`.ai/` skill scripts)
+## Python style (`.agents/skills/` skill scripts)
 
 - **One-line imports.** Each `import` or `from … import` must stay on a **single line** — do not wrap imports in parentheses across multiple lines.
 
 ## Run skill scripts
 
-When a skill has scripts, run them from the project root as the skill docs say. Do not use your own commands unless the skill says the script is for reference only. Canonical script path: `.ai/<skill-name>/`.
+When a skill has scripts, run them from the project root as the skill docs say. Do not use your own commands unless the skill says the script is for reference only. Canonical script path: `.agents/skills/<skill-name>/scripts/`.
 
 Run tests the same way — same interpreter from `.dependency/manifest.json`, from the repo root:
 
 ```bash
-.dependency/python/python.exe .ai/audio-to-wav/test_convert.py
+.dependency/python/python.exe .agents/skills/audio-to-wav/scripts/test_convert.py
 ```
 
-If a skill uses a **non-default** runtime, skip `test_*.py`. Use the CLI in `cli/<skill-name>.md` (that runtime's `bin`).
+If a skill uses a **non-default** runtime, skip `test_*.py`. Use the commands in the skill's `CLI.md` (that runtime's `bin`).
 
-Manual CLI examples for any skill live in `cli/<skill-name>.md`, not under `.ai/`.
+Manual CLI examples for any skill live in that skill's `CLI.md`, next to its `SKILL.md`.
 
 Do not use host `python` / `pytest` to run skill tests.
 
@@ -225,7 +234,7 @@ When one CLI has separate CPU and GPU builds, register each build as its own dep
 4. **Run** through the skill script when one exists — do not hand-write equivalent CLI unless the skill says the script is reference-only:
 
    ```bash
-   .dependency/python/python.exe .ai/audio-to-wav/convert.py --audio audio/input.flac
+   .dependency/python/python.exe .agents/skills/audio-to-wav/scripts/convert.py --audio audio/input.flac
    ```
 
    Some skills wrap the binary with a stdlib Python script (`python` manifest entry); others invoke the CLI binary directly via its own manifest entry (`ffmpeg`).
@@ -274,7 +283,7 @@ When a skill depends on a Python package or a GitHub project with pip dependenci
 7. **Run** skill scripts and tool CLIs through the venv interpreter:
 
    ```bash
-   .dependency/rembg/.venv/Scripts/python.exe .ai/image-remove-background/remove_background.py ...
+   .dependency/rembg/.venv/Scripts/python.exe .agents/skills/image-remove-background/scripts/remove_background.py ...
    ```
 
    Prefer the venv's `python -m <module>` when a console script is missing.

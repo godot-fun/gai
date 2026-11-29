@@ -12,7 +12,7 @@ const HOTKEY_ID: int = 1
 const CACHE_DIR: String = "user://sense"
 const MAX_CACHE_BYTES: int = 128 * FileUtils.BYTES_PER_MB
 const VOICE_INPUT_FILE: String = "voice_input_{}.wav"
-const TRANSCRIBE_SCRIPT_REL_PATH: String = ".ai/audio-to-text/transcribe.py"
+const TRANSCRIBE_SCRIPT_REL_PATH: String = ".agents/skills/audio-to-text/scripts/transcribe.py"
 const TRANSCRIBE_TIMEOUT_MILLIS: int = TimeUtils.MILLIS_PER_MINUTE * 10
 ## Let other Windows processes observe the new clipboard contents before Ctrl+V arrives.
 const PASTE_DELAY_MILLIS: int = 50

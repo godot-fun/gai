@@ -53,13 +53,13 @@ Use `bin/python` on Unix. Model weights download on first run (~hundreds of MB).
 
 ```bash
 # image/sprites/hero.png → image/sprites/image-remove-background/hero.png
-.dependency/rembg/.venv/Scripts/python.exe .ai/image-remove-background/remove_background.py --image image/sprites/hero.png
+.dependency/rembg/.venv/Scripts/python.exe .agents/skills/image-remove-background/scripts/remove_background.py --image image/sprites/hero.png
 ```
 
 Custom output path:
 
 ```bash
-.dependency/rembg/.venv/Scripts/python.exe .ai/image-remove-background/remove_background.py --image image/sprites/hero.png -o image/sprites/hero_cutout
+.dependency/rembg/.venv/Scripts/python.exe .agents/skills/image-remove-background/scripts/remove_background.py --image image/sprites/hero.png -o image/sprites/hero_cutout
 ```
 
 ## Model selection
@@ -74,7 +74,7 @@ Custom output path:
 | `u2net_human_seg` | Human figures only |
 
 ```bash
-.dependency/rembg/.venv/Scripts/python.exe .ai/image-remove-background/remove_background.py --image image/character.png --model birefnet-portrait
+.dependency/rembg/.venv/Scripts/python.exe .agents/skills/image-remove-background/scripts/remove_background.py --image image/character.png --model birefnet-portrait
 ```
 
 ## Edge quality (alpha matting)
@@ -82,7 +82,7 @@ Custom output path:
 For hair, fur, or soft edges, enable alpha matting:
 
 ```bash
-.dependency/rembg/.venv/Scripts/python.exe .ai/image-remove-background/remove_background.py --image image/portrait.png --alpha-matting
+.dependency/rembg/.venv/Scripts/python.exe .agents/skills/image-remove-background/scripts/remove_background.py --image image/portrait.png --alpha-matting
 ```
 
 ## Defaults
@@ -130,7 +130,7 @@ Supported inputs: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.bmp`, `.tif`, `.ti
 
 ## CLI
 
-Copy-paste commands: [cli/image-remove-background.md](../../../cli/image-remove-background.md)
+Copy-paste commands: [CLI.md](CLI.md)
 
 ## Related
 

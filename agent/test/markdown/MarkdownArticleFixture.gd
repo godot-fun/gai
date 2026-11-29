@@ -125,19 +125,19 @@ The second matrix records the block-level coverage provided by this article. The
 
 ## 5. Media Gallery
 
-The images in this section are read directly from `.ai/test/image`. The first PNG checks portrait scaling and fine visual detail.
+The images in this section are read directly from `.agents/skills/fixtures/image`. The first PNG checks portrait scaling and fine visual detail.
 
-![Portrait test image](C:/github/gai/.ai/test/image/girl.png)
+![Portrait test image](C:/github/gai/.agents/skills/fixtures/image/girl.png)
 
 ### Armored Vehicle Series
 
 These three JPEG files verify consecutive images, differing aspect ratios, scaling, captions, and spacing inside a long article.
 
-![Tank test image one](res://.ai/test/image/tank1.jpg)
+![Tank test image one](res://.agents/skills/fixtures/image/tank1.jpg)
 
-![Tank test image two](res://.ai/test/image/tank2.jpg)
+![Tank test image two](res://.agents/skills/fixtures/image/tank2.jpg)
 
-![Tank test image three](res://.ai/test/image/tank3.jpg)
+![Tank test image three](res://.agents/skills/fixtures/image/tank3.jpg)
 
 ### Remote Image
 
@@ -155,19 +155,19 @@ The image below intentionally points to a missing remote file. It verifies the p
 
 These two MP4 files verify that local videos render as video placeholders instead of being loaded as image textures. Clicking either placeholder should expose the original video path through the normal Markdown media link behavior.
 
-![Opening test video](res://.ai/test/video/opening.mp4)
+![Opening test video](res://.agents/skills/fixtures/video/opening.mp4)
 
-![Ending test video](res://.ai/test/video/ending.mp4)
+![Ending test video](res://.agents/skills/fixtures/video/ending.mp4)
 
 ### Local Audio
 
 These WAV files verify that local audio paths render as clickable Markdown file links with readable labels.
 
-[Han voice](res://.ai/test/audio/han.wav)
+[Han voice](res://.agents/skills/fixtures/audio/han.wav)
 
-[Han voice, louder version](res://.ai/test/audio/han_loud.wav)
+[Han voice, louder version](res://.agents/skills/fixtures/audio/han_loud.wav)
 
-[Zhu Bajie voice](res://.ai/test/audio/zhu_ba_jie.wav)
+[Zhu Bajie voice](res://.agents/skills/fixtures/audio/zhu_ba_jie.wav)
 
 ### Local Folder and Files
 

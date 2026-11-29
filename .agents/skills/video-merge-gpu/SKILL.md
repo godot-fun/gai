@@ -30,7 +30,7 @@ When this skill applies, read and follow [dependency-manager](../dependency-mana
 ## Quick Start
 
 ```bash
-.dependency/python/python .ai/video-merge-gpu/merge.py --folder path/to/clips
+.dependency/python/python .agents/skills/video-merge-gpu/scripts/merge.py --folder path/to/clips
 ```
 
 Example:
@@ -65,8 +65,8 @@ Each cut independently samples one transition. Printed in the run log.
 `--folder` · `-o` / `--output`
 
 ```bash
-.dependency/python/python .ai/video-merge-gpu/merge.py --folder clips
-.dependency/python/python .ai/video-merge-gpu/merge.py --folder clips -o out/final.mp4
+.dependency/python/python .agents/skills/video-merge-gpu/scripts/merge.py --folder clips
+.dependency/python/python .agents/skills/video-merge-gpu/scripts/merge.py --folder clips -o out/final.mp4
 ```
 
 **Never overwrite source files.** Input must be a folder (`--folder`), not a single video file. Only top-level videos in the folder (no recurse). Supported: `.mp4`, `.mkv`, `.mov`, `.avi`, `.webm`, `.wmv`, `.flv`, `.m4v`, `.mpeg`, `.mpg`, `.ts`, `.mts`, `.m2ts`, `.3gp`, `.ogv`.
@@ -87,7 +87,7 @@ Each cut independently samples one transition. Printed in the run log.
 From repo root:
 
 ```bash
-.dependency/python/python .ai/video-merge-gpu/test_merge.py
+.dependency/python/python .agents/skills/video-merge-gpu/scripts/test_merge.py
 ```
 
-Manual CLI examples: [cli/video-merge-gpu.md](../../../cli/video-merge-gpu.md)
+Manual CLI examples: [CLI.md](CLI.md)

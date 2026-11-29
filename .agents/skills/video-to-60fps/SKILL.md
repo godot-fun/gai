@@ -48,7 +48,7 @@ Same Video2X CLI + FFmpeg + Python as `video-to-4k`. Populate `ffmpeg`, `python`
 ## Quick Start
 
 ```bash
-.dependency/python/python .ai/video-to-60fps/convert.py --video path/to/clip.mp4
+.dependency/python/python .agents/skills/video-to-60fps/scripts/convert.py --video path/to/clip.mp4
 ```
 
 Example:
@@ -63,7 +63,7 @@ Already-60fps source → no output file; log `[skip]`.
 Then upscale (fps kept):
 
 ```bash
-.dependency/python/python .ai/video-to-4k/convert.py --video assets/video/video-to-60fps/clip.mp4
+.dependency/python/python .agents/skills/video-to-4k/scripts/convert.py --video assets/video/video-to-60fps/clip.mp4
 ```
 
 ## Defaults
@@ -80,9 +80,9 @@ Then upscale (fps kept):
 `--video` · `-o` / `--output` · `--rife-model` · `--uhd` · `--gpu`
 
 ```bash
-.dependency/python/python .ai/video-to-60fps/convert.py --video clip.mp4
-.dependency/python/python .ai/video-to-60fps/convert.py --video clip.mp4 --gpu 0
-.dependency/python/python .ai/video-to-60fps/convert.py --video clip.mp4 -o out/clip.mp4
+.dependency/python/python .agents/skills/video-to-60fps/scripts/convert.py --video clip.mp4
+.dependency/python/python .agents/skills/video-to-60fps/scripts/convert.py --video clip.mp4 --gpu 0
+.dependency/python/python .agents/skills/video-to-60fps/scripts/convert.py --video clip.mp4 -o out/clip.mp4
 ```
 
 **Never overwrite source files.** Input must be a single video file (`--video`), not a directory. Supported inputs: `.mp4`, `.mkv`, `.mov`, `.avi`, `.webm`, `.wmv`, `.flv`, `.m4v`, `.mpeg`, `.mpg`, `.ts`, `.mts`, `.m2ts`, `.3gp`, `.ogv`.
@@ -101,7 +101,7 @@ Then upscale (fps kept):
 From repo root:
 
 ```bash
-.dependency/python/python .ai/video-to-60fps/test_convert.py
+.dependency/python/python .agents/skills/video-to-60fps/scripts/test_convert.py
 ```
 
-Manual CLI examples: [cli/video-to-60fps.md](../../../cli/video-to-60fps.md)
+Manual CLI examples: [CLI.md](CLI.md)

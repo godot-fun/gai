@@ -2,11 +2,9 @@
 
 - `zfoo/`: Reusable Godot framework (`zfoo/ai/message/` — Chat Completions-style `ChatMessage` hierarchy; `zfoo/ai/tool/` — `ToolDef`, `FunctionToolDef`, `ToolParameters`, `ToolCall`).
 - `agent/`: Desktop agent application.
-- `cli/`: Command-line application.
 - `cpp/`: godot-cpp GDExtension (C++ bindings for the Godot script API).
 - `test/`: Unit and integration tests for the reusable `zfoo/` framework only. Application-specific tests belong under their application directory (for example, `agent/test/`).
-- `.agents/skills/`: Reusable AI agent skills; [SKILLS.md](SKILLS.md) indexes them.
-- `.ai/`: Scripts used by skills.
+- `.agents/skills/`: Reusable AI agent skills — each is self-contained (`SKILL.md`, `CLI.md`, optional `scripts/`); layout rules in [AGENTS.md](.agents/skills/AGENTS.md).
 - `.memory/`: Durable agent memory; [MEMORY.md](MEMORY.md) indexes it.
 
 

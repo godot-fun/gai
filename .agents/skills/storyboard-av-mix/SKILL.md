@@ -14,7 +14,7 @@ duration as immutable, retime video only, drop source video audio, and mux the
 matching narration.
 
 Read and follow [dependency-manager](../dependency-manager.md). Run batches only
-through `.ai/storyboard-av-mix/mix.py`.
+through `.agents/skills/storyboard-av-mix/scripts/mix.py`.
 
 ## Layout
 
@@ -41,7 +41,7 @@ Audio/English/01.wav + Video/English/01.mp4 -> Output/English/01.mp4
 ## Run
 
 ```bash
-.dependency/python/python .ai/storyboard-av-mix/mix.py --audio path/to/Audio --video path/to/Video --output path/to/Output
+.dependency/python/python .agents/skills/storyboard-av-mix/scripts/mix.py --audio path/to/Audio --video path/to/Video --output path/to/Output
 ```
 
 `--audio` and `--video` are required. `--output` defaults to `<audio>/Video`.
@@ -79,8 +79,8 @@ counts; skipped pairs; and both language output folders.
 ## Tests
 
 ```bash
-.dependency/python/python .ai/storyboard-av-mix/test_mix.py
+.dependency/python/python .agents/skills/storyboard-av-mix/scripts/test_mix.py
 ```
 
 Related: [storyboard-tts](../storyboard-tts/SKILL.md). Manual commands:
-[cli/storyboard-av-mix.md](../../../cli/storyboard-av-mix.md).
+[CLI.md](CLI.md).

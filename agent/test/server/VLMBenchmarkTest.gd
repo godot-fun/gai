@@ -3,7 +3,7 @@ extends Control
 ## Interactive benchmark for CLI vision, HTTP vision, and HTTP text-only LLM on the managed Qwen3.8-27B server.
 ## Run this scene directly; vision paths share the same model, image, prompt, and generation settings.
 
-const IMAGE_PATH: String = "res://.ai/test/image/tank1.jpg"
+const IMAGE_PATH: String = "res://.agents/skills/fixtures/image/tank1.jpg"
 const PROMPT: String = "Describe this image accurately. Include visible subjects, setting, colors, and legible text."
 const LLM_PROMPT: String = """Write a clear, structured answer in about 200–300 words.
 

@@ -67,7 +67,7 @@ Use `video2x` (no `.exe`) or the AppImage path on Unix. Requires a **Vulkan** GP
 ## Quick Start
 
 ```bash
-.dependency/python/python .ai/video-to-4k/convert.py --video path/to/clip.mp4
+.dependency/python/python .agents/skills/video-to-4k/scripts/convert.py --video path/to/clip.mp4
 ```
 
 Example:
@@ -83,7 +83,7 @@ Already-4K source → only `video-to-4k/clip.mp4` (FFmpeg only).
 Anime / cartoon content (Real-ESRGAN anime model):
 
 ```bash
-.dependency/python/python .ai/video-to-4k/convert.py --video clip.mp4 --anime
+.dependency/python/python .agents/skills/video-to-4k/scripts/convert.py --video clip.mp4 --anime
 ```
 
 ## Defaults
@@ -101,9 +101,9 @@ Anime / cartoon content (Real-ESRGAN anime model):
 `--video` · `-o` / `--output` · `--anime` · `--gpu` · `--clean-upscaled`
 
 ```bash
-.dependency/python/python .ai/video-to-4k/convert.py --video clip.mp4
-.dependency/python/python .ai/video-to-4k/convert.py --video clip.mp4 --gpu 0 --clean-upscaled
-.dependency/python/python .ai/video-to-4k/convert.py --video clip.mp4 -o out/clip.mp4
+.dependency/python/python .agents/skills/video-to-4k/scripts/convert.py --video clip.mp4
+.dependency/python/python .agents/skills/video-to-4k/scripts/convert.py --video clip.mp4 --gpu 0 --clean-upscaled
+.dependency/python/python .agents/skills/video-to-4k/scripts/convert.py --video clip.mp4 -o out/clip.mp4
 ```
 
 **Never overwrite source files.** Input must be a single video file (`--video`), not a directory. Supported inputs: `.mp4`, `.mkv`, `.mov`, `.avi`, `.webm`, `.wmv`, `.flv`, `.m4v`, `.mpeg`, `.mpg`, `.ts`, `.mts`, `.m2ts`, `.3gp`, `.ogv`.
@@ -122,7 +122,7 @@ Anime / cartoon content (Real-ESRGAN anime model):
 From repo root:
 
 ```bash
-.dependency/python/python .ai/video-to-4k/test_convert.py
+.dependency/python/python .agents/skills/video-to-4k/scripts/test_convert.py
 ```
 
-Manual CLI examples: [cli/video-to-4k.md](../../../cli/video-to-4k.md)
+Manual CLI examples: [CLI.md](CLI.md)

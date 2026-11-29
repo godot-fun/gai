@@ -19,7 +19,7 @@ When this skill applies, read and follow [dependency-manager](../dependency-mana
 ## Quick Start
 
 ```bash
-.dependency/python/python .ai/video-remove-audio/remove_audio.py --video path/to/clip.mp4
+.dependency/python/python .agents/skills/video-remove-audio/scripts/remove_audio.py --video path/to/clip.mp4
 ```
 
 Example:
@@ -45,8 +45,8 @@ Same video codec/container, no audio.
 `--video` · `-o` / `--output`
 
 ```bash
-.dependency/python/python .ai/video-remove-audio/remove_audio.py --video clip.mp4
-.dependency/python/python .ai/video-remove-audio/remove_audio.py --video clip.mp4 -o out/silent.mp4
+.dependency/python/python .agents/skills/video-remove-audio/scripts/remove_audio.py --video clip.mp4
+.dependency/python/python .agents/skills/video-remove-audio/scripts/remove_audio.py --video clip.mp4 -o out/silent.mp4
 ```
 
 **Never overwrite source files.** Input must be a single video file (`--video`), not a directory. Supported inputs: `.mp4`, `.mkv`, `.mov`, `.avi`, `.webm`, `.wmv`, `.flv`, `.m4v`, `.mpeg`, `.mpg`, `.ts`, `.mts`, `.m2ts`, `.3gp`, `.ogv`.
@@ -66,7 +66,7 @@ Same video codec/container, no audio.
 From repo root:
 
 ```bash
-.dependency/python/python .ai/video-remove-audio/test_remove_audio.py
+.dependency/python/python .agents/skills/video-remove-audio/scripts/test_remove_audio.py
 ```
 
-Manual CLI examples: [cli/video-remove-audio.md](../../../cli/video-remove-audio.md)
+Manual CLI examples: [CLI.md](CLI.md)

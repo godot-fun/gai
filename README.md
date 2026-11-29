@@ -96,10 +96,10 @@ Edit any of them and the next new session already sees the change — no app res
 
 ## 🎨 Beyond code: asset skills
 
-The agent also owns a library of **36 asset skills** — audio cleanup, image processing, video pipelines, storyboards, and TTS. Each is a folder with a `SKILL.md` the agent understands and an `.ai/` script the machine runs, reachable from chat, the CLI, and a typed node canvas.
+The agent also owns a library of **36 asset skills** — audio cleanup, image processing, video pipelines, storyboards, and TTS. Each is a folder with a `SKILL.md` the agent understands, a `CLI.md` command reference, and `scripts/` the machine runs, reachable from chat, the CLI, and a typed node canvas.
 
 ```bash
-.dependency/python/python .ai/audio-to-wav/convert.py --audio path/to/audio.mp3
+.dependency/python/python .agents/skills/audio-to-wav/scripts/convert.py --audio path/to/audio.mp3
 ```
 
 ![GAI workflow editor](agent/asset/image/screenshot/workflow_1.png)
@@ -148,9 +148,8 @@ Copy `web/mcp.example.json` to `web/mcp.json`, list stdio or Streamable HTTP ser
 ```text
 agent/  desktop agent · editor · tools · MCP · local servers
 web/    Node.js browser + MCP gateway        cpp/   godot-cpp GDExtension
-cli/    skill command examples               zfoo/  reusable Godot framework
-.ai/    skill scripts                        .dependency/  isolated runtimes
-.agents/skills/  skill definitions           .memory/      durable agent memory
+zfoo/   reusable Godot framework              .dependency/  isolated runtimes
+.agents/skills/  skill definitions, docs, scripts   .memory/  durable agent memory
 SKILLS.md        skill index                 MEMORY.md     memory index
 test/   zfoo tests                           agent/test/   app tests
 .gai/        launcher data dir. cloud/ is Steam Cloud synced (sessions, note, model profiles,

@@ -310,7 +310,7 @@ func image_metadata_test() -> void:
 func local_markdown_image_test() -> void:
 	var markdown_label := MarkdownHelper.create_rich_text_label(
 			Color.WHITE,
-			"before ![Girl](res://.ai/test/image/girl.png) after",
+			"before ![Girl](res://.agents/skills/fixtures/image/girl.png) after",
 			true
 	)
 	assert("before" in markdown_label.get_parsed_text())

@@ -51,19 +51,19 @@ Use `bin/python` on Unix.
 
 ```bash
 # White AI background (default preset)
-.dependency/image-remove-white-background/.venv/Scripts/python.exe .ai/image-remove-white-background/remove_white_bg.py --image image/sprites/hero.png
+.dependency/image-remove-white-background/.venv/Scripts/python.exe .agents/skills/image-remove-white-background/scripts/remove_white_bg.py --image image/sprites/hero.png
 
 # Green screen (#00FF00) — recommended for future AI generation
-.dependency/image-remove-white-background/.venv/Scripts/python.exe .ai/image-remove-white-background/remove_white_bg.py --image image/sprites/hero.png --preset green
+.dependency/image-remove-white-background/.venv/Scripts/python.exe .agents/skills/image-remove-white-background/scripts/remove_white_bg.py --image image/sprites/hero.png --preset green
 
 # Magenta screen (#FF00FF)
-.dependency/image-remove-white-background/.venv/Scripts/python.exe .ai/image-remove-white-background/remove_white_bg.py --image image/sprites/hero.png --preset magenta
+.dependency/image-remove-white-background/.venv/Scripts/python.exe .agents/skills/image-remove-white-background/scripts/remove_white_bg.py --image image/sprites/hero.png --preset magenta
 ```
 
 Custom output path:
 
 ```bash
-.dependency/image-remove-white-background/.venv/Scripts/python.exe .ai/image-remove-white-background/remove_white_bg.py --image image/sprites/hero.png -o image/sprites_cutout/
+.dependency/image-remove-white-background/.venv/Scripts/python.exe .agents/skills/image-remove-white-background/scripts/remove_white_bg.py --image image/sprites/hero.png -o image/sprites_cutout/
 ```
 
 ## Presets
@@ -77,7 +77,7 @@ Custom output path:
 Custom key color:
 
 ```bash
-.dependency/image-remove-white-background/.venv/Scripts/python.exe .ai/image-remove-white-background/remove_white_bg.py --image image/foo.png --color F0F0F0 --tolerance 20
+.dependency/image-remove-white-background/.venv/Scripts/python.exe .agents/skills/image-remove-white-background/scripts/remove_white_bg.py --image image/foo.png --color F0F0F0 --tolerance 20
 ```
 
 ## Modes
@@ -91,10 +91,10 @@ Custom key color:
 
 ```bash
 # Center-out flood (interior white holes)
-.dependency/image-remove-white-background/.venv/Scripts/python.exe .ai/image-remove-white-background/remove_white_bg.py --image image/foo.png --mode center
+.dependency/image-remove-white-background/.venv/Scripts/python.exe .agents/skills/image-remove-white-background/scripts/remove_white_bg.py --image image/foo.png --mode center
 
 # Edge + center without removing every white pixel
-.dependency/image-remove-white-background/.venv/Scripts/python.exe .ai/image-remove-white-background/remove_white_bg.py --image image/foo.png --mode both
+.dependency/image-remove-white-background/.venv/Scripts/python.exe .agents/skills/image-remove-white-background/scripts/remove_white_bg.py --image image/foo.png --mode both
 ```
 
 ## Defaults
@@ -140,7 +140,7 @@ Supported inputs: `.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.gif`, `.tif`, `.ti
 
 ## CLI
 
-Copy-paste commands: [cli/image-remove-white-background.md](../../../cli/image-remove-white-background.md)
+Copy-paste commands: [CLI.md](CLI.md)
 
 ## Related
 

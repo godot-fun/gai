@@ -220,7 +220,7 @@ func glob_match_repo_gitignore_positive_cases_test() -> void:
 		["yarn-error.log*", "yarn-error.log.1"],
 		["pnpm-debug.log*", "pnpm-debug.log"],
 		[".cursor/", ".cursor/skills/humanizer/SKILL.md"],
-		["__pycache__/", ".ai/common/__pycache__/output_utils.cpython-314.pyc"],
+		["__pycache__/", ".agents/skills/common/__pycache__/output_utils.cpython-314.pyc"],
 		["*.pyc", "cpp/__pycache__/methods.pyc"],
 		["cpp/**/*.obj", "cpp/src/global_hotkey.windows.template_debug.x86_64.obj"],
 		["cpp/**/*.lib", "cpp/bin/windows/gai_cpp.windows.template_debug.x86_64.lib"],
@@ -828,7 +828,7 @@ func gitignore_web_env_and_tsbuildinfo_test() -> void:
 
 func gitignore_pyc_and_pycache_test() -> void:
 	var rules: Array[String] = ["__pycache__/", "*.pyc"]
-	assert_gitignore(rules, ".ai/common/__pycache__/mod.pyc", true)
+	assert_gitignore(rules, ".agents/skills/common/__pycache__/mod.pyc", true)
 	assert_gitignore(rules, "tools/script.pyc", true)
 	assert_gitignore(rules, "tools/script.py", false)
 	pass

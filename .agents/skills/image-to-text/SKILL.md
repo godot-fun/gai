@@ -16,7 +16,7 @@ Run the `ggml-org/Qwen3.8-27B-GGUF` Q4_K_M model locally with llama.cpp. Do not 
 
 Read and follow [dependency-manager](../dependency-manager.md) before running commands.
 
-- Run `.ai/image-to-text/image_to_text.py` through the default `python` manifest entry only.
+- Run `.agents/skills/image-to-text/scripts/image_to_text.py` through the default `python` manifest entry only.
 - Load the language model and multimodal projector only from `.dependency/qwen3.8-27b/model`.
 - Before inference, check the `llama-cpp-gpu` runtime with `--list-devices`. Prefer it when a Vulkan device is reported; otherwise use `llama-cpp-cpu`.
 - Use `--gpu` or `-GPU` to require GPU inference and fail when unavailable.
@@ -27,18 +27,18 @@ Read and follow [dependency-manager](../dependency-manager.md) before running co
 ## Usage
 
 ```powershell
-.dependency/python/python.exe .ai/image-to-text/image_to_text.py --image C:\path\photo.png
+.dependency/python/python.exe .agents/skills/image-to-text/scripts/image_to_text.py --image C:\path\photo.png
 ```
 
 ```powershell
-.dependency/python/python.exe .ai/image-to-text/image_to_text.py --image C:\path\photo.png -GPU
+.dependency/python/python.exe .agents/skills/image-to-text/scripts/image_to_text.py --image C:\path\photo.png -GPU
 ```
 
 ```powershell
-.dependency/python/python.exe .ai/image-to-text/image_to_text.py --image C:\path\photo.png --cpu
+.dependency/python/python.exe .agents/skills/image-to-text/scripts/image_to_text.py --image C:\path\photo.png --cpu
 ```
 
-Use `--output description.md` to also save UTF-8 text. See [cli/image-to-text.md](../../../cli/image-to-text.md) for copy-paste commands.
+Use `--output description.md` to also save UTF-8 text. See [CLI.md](CLI.md) for copy-paste commands.
 
 ## Output guidance
 

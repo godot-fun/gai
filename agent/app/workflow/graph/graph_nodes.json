@@ -68,7 +68,7 @@
     {
       "skill": "audio-to-wav",
       "category": "audio",
-      "cli": ".dependency/python/python .ai/audio-to-wav/convert.py --audio {audio}",
+      "cli": ".dependency/python/python .agents/skills/audio-to-wav/scripts/convert.py --audio {audio}",
       "inputs": [
         {
           "id": "audio",
@@ -85,7 +85,7 @@
     {
       "skill": "audio-to-ogg",
       "category": "audio",
-      "cli": ".dependency/python/python .ai/audio-to-ogg/convert.py --audio {audio}",
+      "cli": ".dependency/python/python .agents/skills/audio-to-ogg/scripts/convert.py --audio {audio}",
       "inputs": [
         {
           "id": "audio",
@@ -102,7 +102,7 @@
     {
       "skill": "audio-trim",
       "category": "audio",
-      "cli": ".dependency/python/python .ai/audio-trim/trim.py --audio {audio}",
+      "cli": ".dependency/python/python .agents/skills/audio-trim/scripts/trim.py --audio {audio}",
       "inputs": [
         {
           "id": "audio",
@@ -119,7 +119,7 @@
     {
       "skill": "audio-denoise",
       "category": "audio",
-      "cli": ".dependency/python/python .ai/audio-denoise/denoise.py --audio {audio}",
+      "cli": ".dependency/python/python .agents/skills/audio-denoise/scripts/denoise.py --audio {audio}",
       "inputs": [
         {
           "id": "audio",
@@ -136,7 +136,7 @@
     {
       "skill": "audio-fade",
       "category": "audio",
-      "cli": ".dependency/python/python .ai/audio-fade/fade.py --audio {audio}",
+      "cli": ".dependency/python/python .agents/skills/audio-fade/scripts/fade.py --audio {audio}",
       "inputs": [
         {
           "id": "audio",
@@ -153,7 +153,7 @@
     {
       "skill": "audio-loudness-normalization",
       "category": "audio",
-      "cli": ".dependency/python/python .ai/audio-loudness-normalization/normalize.py --audio {audio}",
+      "cli": ".dependency/python/python .agents/skills/audio-loudness-normalization/scripts/normalize.py --audio {audio}",
       "inputs": [
         {
           "id": "audio",
@@ -170,7 +170,7 @@
     {
       "skill": "audio-sample-rate-standardize",
       "category": "audio",
-      "cli": ".dependency/python/python .ai/audio-sample-rate-standardize/standardize.py --audio {audio}",
+      "cli": ".dependency/python/python .agents/skills/audio-sample-rate-standardize/scripts/standardize.py --audio {audio}",
       "inputs": [
         {
           "id": "audio",
@@ -187,7 +187,7 @@
     {
       "skill": "audio-volume-adjust",
       "category": "audio",
-      "cli": ".dependency/python/python .ai/audio-volume-adjust/adjust.py --audio {audio}",
+      "cli": ".dependency/python/python .agents/skills/audio-volume-adjust/scripts/adjust.py --audio {audio}",
       "inputs": [
         {
           "id": "audio",
@@ -204,7 +204,7 @@
     {
       "skill": "video-to-wav",
       "category": "video",
-      "cli": ".dependency/python/python .ai/video-to-wav/convert.py --video {video}",
+      "cli": ".dependency/python/python .agents/skills/video-to-wav/scripts/convert.py --video {video}",
       "inputs": [
         {
           "id": "video",
@@ -221,7 +221,7 @@
     {
       "skill": "video-remove-audio",
       "category": "video",
-      "cli": ".dependency/python/python .ai/video-remove-audio/remove_audio.py --video {video}",
+      "cli": ".dependency/python/python .agents/skills/video-remove-audio/scripts/remove_audio.py --video {video}",
       "inputs": [
         {
           "id": "video",
@@ -238,7 +238,7 @@
     {
       "skill": "video-to-ogv",
       "category": "video",
-      "cli": ".dependency/python/python .ai/video-to-ogv/convert.py --video {video}",
+      "cli": ".dependency/python/python .agents/skills/video-to-ogv/scripts/convert.py --video {video}",
       "inputs": [
         {
           "id": "video",
@@ -255,7 +255,7 @@
     {
       "skill": "video-compress-to-size",
       "category": "video",
-      "cli": ".dependency/python/python .ai/video-compress-to-size/compress.py --video {video}",
+      "cli": ".dependency/python/python .agents/skills/video-compress-to-size/scripts/compress.py --video {video}",
       "inputs": [
         {
           "id": "video",
@@ -272,7 +272,7 @@
     {
       "skill": "video-4k-normalization",
       "category": "video",
-      "cli": ".dependency/python/python .ai/video-4k-normalization/normalize.py --video {video}",
+      "cli": ".dependency/python/python .agents/skills/video-4k-normalization/scripts/normalize.py --video {video}",
       "inputs": [
         {
           "id": "video",
@@ -289,7 +289,7 @@
     {
       "skill": "video-to-4k",
       "category": "video",
-      "cli": ".dependency/python/python .ai/video-to-4k/convert.py --video {video}",
+      "cli": ".dependency/python/python .agents/skills/video-to-4k/scripts/convert.py --video {video}",
       "inputs": [
         {
           "id": "video",
@@ -306,7 +306,7 @@
     {
       "skill": "video-to-60fps",
       "category": "video",
-      "cli": ".dependency/python/python .ai/video-to-60fps/convert.py --video {video}",
+      "cli": ".dependency/python/python .agents/skills/video-to-60fps/scripts/convert.py --video {video}",
       "inputs": [
         {
           "id": "video",
@@ -323,7 +323,7 @@
     {
       "skill": "video-merge",
       "category": "video",
-      "cli": ".dependency/python/python .ai/video-merge/merge.py --folder {folder}",
+      "cli": ".dependency/python/python .agents/skills/video-merge/scripts/merge.py --folder {folder}",
       "inputs": [
         {
           "id": "folder",
@@ -340,7 +340,7 @@
     {
       "skill": "video-merge-gpu",
       "category": "video",
-      "cli": ".dependency/python/python .ai/video-merge-gpu/merge.py --folder {folder}",
+      "cli": ".dependency/python/python .agents/skills/video-merge-gpu/scripts/merge.py --folder {folder}",
       "inputs": [
         {
           "id": "folder",
@@ -357,7 +357,7 @@
     {
       "skill": "image-to-png",
       "category": "image",
-      "cli": ".dependency/python/python .ai/image-to-png/convert.py --image {image}",
+      "cli": ".dependency/python/python .agents/skills/image-to-png/scripts/convert.py --image {image}",
       "inputs": [
         {
           "id": "image",
@@ -374,7 +374,7 @@
     {
       "skill": "image-trim",
       "category": "image",
-      "cli": ".dependency/image-trim/.venv/Scripts/python.exe .ai/image-trim/trim.py --image {image}",
+      "cli": ".dependency/image-trim/.venv/Scripts/python.exe .agents/skills/image-trim/scripts/trim.py --image {image}",
       "inputs": [
         {
           "id": "image",
@@ -391,7 +391,7 @@
     {
       "skill": "image-remove-background",
       "category": "image",
-      "cli": ".dependency/rembg/.venv/Scripts/python.exe .ai/image-remove-background/remove_background.py --image {image}",
+      "cli": ".dependency/rembg/.venv/Scripts/python.exe .agents/skills/image-remove-background/scripts/remove_background.py --image {image}",
       "inputs": [
         {
           "id": "image",
@@ -408,7 +408,7 @@
     {
       "skill": "image-remove-white-background",
       "category": "image",
-      "cli": ".dependency/image-remove-white-background/.venv/Scripts/python.exe .ai/image-remove-white-background/remove_white_bg.py --image {image}",
+      "cli": ".dependency/image-remove-white-background/.venv/Scripts/python.exe .agents/skills/image-remove-white-background/scripts/remove_white_bg.py --image {image}",
       "inputs": [
         {
           "id": "image",
@@ -425,7 +425,7 @@
     {
       "skill": "image-resize",
       "category": "image",
-      "cli": ".dependency/python/python .ai/image-resize/resize.py --image {image}",
+      "cli": ".dependency/python/python .agents/skills/image-resize/scripts/resize.py --image {image}",
       "inputs": [
         {
           "id": "image",

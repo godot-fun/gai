@@ -16,13 +16,13 @@ When this skill applies, read and follow [dependency-manager](../dependency-mana
 Default: split on `_`, `-`, `.`, and spaces; strip leading/trailing digits from each segment; join with `_`:
 
 ```bash
-.dependency/python/python .ai/file-naming-normalization/normalize.py path/to/file_or_folder
+.dependency/python/python .agents/skills/file-naming-normalization/scripts/normalize.py path/to/file_or_folder
 ```
 
 Preview without renaming:
 
 ```bash
-.dependency/python/python .ai/file-naming-normalization/normalize.py Audio/SFX --dry-run
+.dependency/python/python .agents/skills/file-naming-normalization/scripts/normalize.py Audio/SFX --dry-run
 ```
 
 ## Workflow
@@ -51,13 +51,13 @@ Preview without renaming:
 
 ```bash
 # Strip custom strings (repeatable)
-.dependency/python/python .ai/file-naming-normalization/normalize.py Assets --strip SFX --strip UI
+.dependency/python/python .agents/skills/file-naming-normalization/scripts/normalize.py Assets --strip SFX --strip UI
 
 # Recursive folder
-.dependency/python/python .ai/file-naming-normalization/normalize.py Assets -r
+.dependency/python/python .agents/skills/file-naming-normalization/scripts/normalize.py Assets -r
 
 # Copy normalized files to another folder (originals unchanged)
-.dependency/python/python .ai/file-naming-normalization/normalize.py Assets -o normalized/ -r
+.dependency/python/python .agents/skills/file-naming-normalization/scripts/normalize.py Assets -o normalized/ -r
 ```
 
 ## Output
@@ -124,4 +124,4 @@ Name collision: 'Assets/Hero-Attack.wav' and 'Assets/Hero.Attack.wav' both map t
 
 ## CLI
 
-Copy-paste commands: [cli/file-naming-normalization.md](../../../cli/file-naming-normalization.md)
+Copy-paste commands: [CLI.md](CLI.md)

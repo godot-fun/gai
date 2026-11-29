@@ -20,13 +20,13 @@ When this skill applies, read and follow [dependency-manager](../dependency-mana
 ## Quick Start
 
 ```bash
-.dependency/python/python .ai/video-bgm/add_bgm.py --video path/to/clip.mp4 --audio path/to/music-folder
+.dependency/python/python .agents/skills/video-bgm/scripts/add_bgm.py --video path/to/clip.mp4 --audio path/to/music-folder
 ```
 
 Audio folder:
 
 ```bash
-.dependency/python/python .ai/video-bgm/add_bgm.py --video path/to/clip.mp4 --audio path/to/music-folder
+.dependency/python/python .agents/skills/video-bgm/scripts/add_bgm.py --video path/to/clip.mp4 --audio path/to/music-folder
 ```
 
 Example:
@@ -54,7 +54,7 @@ assets/intro.mp4 + assets/calm.mp3
 `--video` · `--audio` · `-o` / `--output`
 
 ```bash
-.dependency/python/python .ai/video-bgm/add_bgm.py --video clip.mp4 --audio bgm.mp3 -o out/clip.mp4
+.dependency/python/python .agents/skills/video-bgm/scripts/add_bgm.py --video clip.mp4 --audio bgm.mp3 -o out/clip.mp4
 ```
 
 ## Agent Notes
@@ -72,7 +72,7 @@ assets/intro.mp4 + assets/calm.mp3
 From the repository root:
 
 ```bash
-.dependency/python/python .ai/video-bgm/test_add_bgm.py
+.dependency/python/python .agents/skills/video-bgm/scripts/test_add_bgm.py
 ```
 
-Manual CLI examples: [cli/video-bgm.md](../../../cli/video-bgm.md)
+Manual CLI examples: [CLI.md](CLI.md)
