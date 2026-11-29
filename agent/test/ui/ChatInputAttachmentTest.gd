@@ -27,6 +27,36 @@ func join_markdown_for_attachments_test() -> void:
 	pass
 
 
+## A drop is accepted anywhere in the window: `files_dropped` is already the window-level signal, so
+## the attachment checks no hit area. The composer expands first and the deferred insert then puts
+## the folder link at the caret.
+func dropped_folder_lands_in_composer_test() -> void:
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	var bar := Control.new()
+	tree.root.add_child(bar)
+	var field := TextEdit.new()
+	bar.add_child(field)
+	var attachment := ChatInputAttachment.new()
+	attachment.input_bar = bar
+	attachment.input_field = field
+	var prepared: Array[bool] = [false]
+	attachment.prepare_drop = func() -> void: prepared[0] = true
+	attachment.focus_input = func() -> void: pass
+	attachment.restore_caret = func() -> void: pass
+	var folder := make_attachment_workspace().path_join("docs")
+	attachment.on_files_dropped(PackedStringArray([folder]))
+	assert(prepared[0])
+	assert(attachment.is_drop_focus_guarded())
+	# The insert is deferred so the expand tween starts before the text lands.
+	await tree.process_frame
+	await tree.process_frame
+	assert(field.text == MarkdownHelper.format_path_as_markdown(folder) + "    ")
+	# Drain the drop guard and focus retry timers before tearing the fake composer down.
+	await tree.create_timer(0.5).timeout
+	bar.queue_free()
+	pass
+
+
 func make_attachment_workspace() -> String:
 	var root := FileUtils.normalize_path("user://chat_input_attachment_test")
 	DirAccess.make_dir_recursive_absolute(root.path_join("docs"))

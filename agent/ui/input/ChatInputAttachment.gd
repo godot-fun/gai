@@ -4,7 +4,6 @@ extends RefCounted
 ## All file input paths for the chat field: window drops and platform clipboard files.
 
 var input_bar: Control
-var input_wrap: PanelContainer
 var input_field: TextEdit
 var prepare_drop: Callable
 var focus_input: Callable
@@ -14,14 +13,12 @@ var drop_focus_guard: bool = false
 
 func setup(
 	p_input_bar: Control,
-	p_input_wrap: PanelContainer,
 	p_input_field: TextEdit,
 	p_prepare_drop: Callable,
 	p_focus_input: Callable,
 	p_restore_caret: Callable
 ) -> void:
 	input_bar = p_input_bar
-	input_wrap = p_input_wrap
 	input_field = p_input_field
 	prepare_drop = p_prepare_drop
 	focus_input = p_focus_input
@@ -75,14 +72,14 @@ func save_clipboard_image() -> String:
 	return join_markdown_for_attachments(PackedStringArray([cache_path]))
 
 
+## Accepts a drop anywhere in the window. `files_dropped` is already the window-level signal, and
+## nothing else in the app consumes dropped files, so a hit test that narrowed the drop to the input
+## bar only hid the behaviour: a drop on the message list expanded the composer or did nothing.
 func on_files_dropped(files: PackedStringArray) -> void:
 	if not input_field.editable or files.is_empty() or not input_bar.is_inside_tree():
 		return
 	var markdown := join_markdown_for_attachments(files)
 	if markdown.is_empty():
-		return
-	var mouse: Vector2 = input_bar.get_global_mouse_position()
-	if not input_wrap.get_global_rect().has_point(mouse) and not input_bar.get_global_rect().has_point(mouse):
 		return
 	drop_focus_guard = true
 	prepare_drop.call()

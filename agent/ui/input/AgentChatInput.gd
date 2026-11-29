@@ -88,7 +88,7 @@ func setup(
 	input_wrap.gui_input.connect(on_wrap_gui_input)
 	input_bar.resized.connect(layout_bar)
 	input_bar.get_window().window_input.connect(on_global_input)
-	chat_input_attachment.setup(input_bar, input_wrap, input_field, prepare_file_drop, focus_input_field, restore_caret)
+	chat_input_attachment.setup(input_bar, input_field, prepare_file_drop, focus_input_field, restore_caret)
 	chat_completion.setup(input_field)
 	gdf.events.theme_changed.connect(on_ui_theme_changed)
 	gdf.events.theme_color_changed.connect(on_ui_theme_changed)
