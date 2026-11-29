@@ -7,12 +7,12 @@ extends RefCounted
 
 
 func join_markdown_for_attachments_test() -> void:
-	var root := make_attachment_workspace()
+	var workspace := make_attachment_workspace()
 	var attachment := ChatInputAttachment.new()
 	var field := TextEdit.new()
 	attachment.input_field = field
-	var folder := root.path_join("docs")
-	var file := root.path_join("docs/notes.md")
+	var folder := workspace.path_join("docs")
+	var file := workspace.path_join("docs/notes.md")
 	assert(attachment.join_markdown_for_attachments(PackedStringArray([folder]))
 		== MarkdownHelper.format_path_as_markdown(folder) + "    ")
 	# The `.uid` sidecar Explorer lists next to the file is dropped, and existing composer text keeps a
@@ -58,7 +58,7 @@ func dropped_folder_lands_in_composer_test() -> void:
 
 
 func make_attachment_workspace() -> String:
-	var root := FileUtils.normalize_path("user://chat_input_attachment_test")
-	DirAccess.make_dir_recursive_absolute(root.path_join("docs"))
-	FileUtils.write_string_to_file(root.path_join("docs/notes.md"), "x")
-	return root
+	var workspace := FileUtils.normalize_path("user://chat_input_attachment_test")
+	DirAccess.make_dir_recursive_absolute(workspace.path_join("docs"))
+	FileUtils.write_string_to_file(workspace.path_join("docs/notes.md"), "x")
+	return workspace

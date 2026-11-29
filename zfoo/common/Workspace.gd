@@ -1,13 +1,13 @@
 class_name Workspace
 extends RefCounted
 
-## The active project — its root path plus where the agent keeps data for it.
+## The open workspace — its root path plus where the agent keeps data for it.
 ##
 ## Three folders share the same name so all stay discoverable, and each is anchored differently:
-## `<workspace root>/<data dir>` holds state that belongs to one project (checkpoints, editor tabs)
-## — [method get_data_dir]; `<app home>/<data dir>` holds state shared by every workspace (caches),
+## `<workspace root>/<data dir>` holds state that belongs to one workspace (checkpoints, editor tabs)
+## — [method get_data_dir]; `<app dir>/<data dir>` holds state shared by every workspace (caches),
 ## so switching workspace never duplicates it — [method get_shared_data_dir]; and
-## `<app home>/<data dir>/cloud` is the folder Steam Cloud syncs, so it only ever holds small,
+## `<app dir>/<data dir>/cloud` is the folder Steam Cloud syncs, so it only ever holds small,
 ## machine-independent state — [method get_cloud_data_dir].
 ##
 ## This is the only script naming the folder: consumers call [method get_data_dir] or one of its
@@ -18,7 +18,7 @@ extends RefCounted
 # Settings keys and folder names
 # ---------------------------------------------------------------------------
 
-## Key in [Setting] holding the last chosen root; missing or gone falls back to the project root.
+## Key in [Setting] holding the last chosen root; missing or gone falls back to the app dir.
 const SETTING_KEY := "workspace_root"
 
 ## Command-line argument that overrides the folder: `--data-dir <path>` or `--data-dir=<path>`.
@@ -53,23 +53,24 @@ static func _static_init() -> void:
 # Root
 # ---------------------------------------------------------------------------
 
-## Home of the app itself — the folder it runs from, never following a workspace switch. The workspace
-## is just code; the toolchain (`.dependency/`) and the app's own skills live here instead. This is the
-## app's home, not the operating system's user home folder.
-static func get_home_dir() -> String:
+## The app's own folder — where it runs from, never following a workspace switch. The workspace is just
+## code; the toolchain (`.dependency/`) and the app's own skills live here instead.
+static func get_app_dir() -> String:
 	return FileUtils.normalize_path(FileUtils.get_project_root_path())
 
 
-static func get_root() -> String:
+## Root of the open workspace — the project the agent works in. Falls back to the app dir when the
+## saved workspace is gone.
+static func get_workspace_dir() -> String:
 	var saved := Setting.get_string(SETTING_KEY)
 	if StringUtils.is_not_blank(saved) and DirAccess.dir_exists_absolute(saved):
 		return FileUtils.normalize_path(saved)
-	return get_home_dir()
+	return get_app_dir()
 
 
-## Applies [param path] as workspace root; announces the switch on
+## Applies [param path] as the workspace root; announces the switch on
 ## [signal gdf.events.workspace_changed] so listeners can reload.
-static func set_root(path: String) -> bool:
+static func set_workspace_dir(path: String) -> bool:
 	var normalized := FileUtils.normalize_path(path)
 	if normalized.is_empty():
 		return false
@@ -81,17 +82,17 @@ static func set_root(path: String) -> bool:
 	return true
 
 
-## Resolves [param raw] against the workspace root: empty returns the root itself, `res://` / `user://`
-## and absolute paths are only normalized, anything else is joined to the root.
+## Resolves [param raw] against the workspace dir: empty returns the workspace itself, `res://` /
+## `user://` and absolute paths are only normalized, anything else is joined to it.
 static func resolve_path(raw: String) -> String:
 	var path := raw.strip_edges()
 	if path.is_empty():
-		return get_root()
+		return get_workspace_dir()
 	if path.begins_with("res://") or path.begins_with("user://"):
 		return FileUtils.normalize_path(path)
 	if path.is_absolute_path():
 		return FileUtils.normalize_path(path)
-	return FileUtils.normalize_path(get_root().path_join(path))
+	return FileUtils.normalize_path(get_workspace_dir().path_join(path))
 
 
 # ---------------------------------------------------------------------------
@@ -101,7 +102,7 @@ static func resolve_path(raw: String) -> String:
 ## This workspace's data folder — the unqualified scope, so it follows the workspace root;
 ## empty [param subdir] returns the folder.
 static func get_data_dir(subdir: String = "") -> String:
-	var dir := get_root().path_join(data_dir)
+	var dir := get_workspace_dir().path_join(data_dir)
 	var path := subdir.strip_edges()
 	return dir if path.is_empty() else dir.path_join(path)
 
@@ -109,7 +110,7 @@ static func get_data_dir(subdir: String = "") -> String:
 ## The data folder shared by every workspace — never follows a workspace switch;
 ## empty [param subdir] returns the folder.
 static func get_shared_data_dir(subdir: String = "") -> String:
-	var dir := get_home_dir().path_join(data_dir)
+	var dir := get_app_dir().path_join(data_dir)
 	var path := subdir.strip_edges()
 	return dir if path.is_empty() else dir.path_join(path)
 

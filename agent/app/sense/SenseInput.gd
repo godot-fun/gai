@@ -166,7 +166,7 @@ static func transcribe_python_path() -> String:
 ## Absolute `transcribe.py` path in the app's own skill folder. Voice input is an app feature, so it
 ## always runs the bundled script — a workspace skill of the same name must not replace it.
 static func transcribe_script_path() -> String:
-	return Workspace.get_home_dir().path_join(SkillManager.SKILL_DIR).path_join("audio-to-text").path_join(TRANSCRIBE_SCRIPT_REL_PATH.get_file())
+	return Workspace.get_app_dir().path_join(SkillManager.SKILL_DIR).path_join("audio-to-text").path_join(TRANSCRIBE_SCRIPT_REL_PATH.get_file())
 
 
 func cleanup_caches() -> void:

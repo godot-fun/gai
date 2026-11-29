@@ -59,14 +59,14 @@ static func get_remote_identity_keeps_a_path_remote_local_test() -> void:
 ## clone never continues while the tools run in the other.
 static func session_scope_separates_local_clones_test() -> void:
 	assert(GitHelper.is_git_installed())
-	var previous_root := Workspace.get_root()
+	var previous_workspace := Workspace.get_workspace_dir()
 	var first := make_repo(REPO_REMOTE_A, "git@GitHub.com:zfoo/scope-fixture.git")
 	var second := make_repo(REPO_REMOTE_B, "https://token@github.com/zfoo/scope-fixture.git")
-	assert(Workspace.set_root(first))
+	assert(Workspace.set_workspace_dir(first))
 	var first_dir := AgentSessionScope.get_dir()
-	assert(Workspace.set_root(second))
+	assert(Workspace.set_workspace_dir(second))
 	var second_dir := AgentSessionScope.get_dir()
-	assert(Workspace.set_root(previous_root))
+	assert(Workspace.set_workspace_dir(previous_workspace))
 	assert(first_dir.get_file().begins_with("github_com_zfoo_scope-fixture-"))
 	assert(second_dir.get_file().begins_with("github_com_zfoo_scope-fixture-"))
 	assert(second_dir != first_dir)
@@ -81,16 +81,16 @@ static func session_scope_separates_local_clones_test() -> void:
 ## by name and both use it, and Steam Cloud still carries one history per repository.
 static func session_scope_shares_across_machines_test() -> void:
 	assert(GitHelper.is_git_installed())
-	var previous_root := Workspace.get_root()
+	var previous_workspace := Workspace.get_workspace_dir()
 	var first := make_repo(REPO_REMOTE_A, "git@github.com:zfoo/scope-machine.git")
 	var second := make_repo(REPO_REMOTE_B, "git@github.com:zfoo/scope-machine.git")
-	assert(Workspace.set_root(first))
+	assert(Workspace.set_workspace_dir(first))
 	var first_dir := AgentSessionScope.get_dir()
 	# The other machine recorded its own root, and that path does not exist here.
 	AgentSessionScope.write_manifest(first_dir, "C:/github/gai_other_machine", "gai")
-	assert(Workspace.set_root(second))
+	assert(Workspace.set_workspace_dir(second))
 	var second_dir := AgentSessionScope.get_dir()
-	assert(Workspace.set_root(previous_root))
+	assert(Workspace.set_workspace_dir(previous_workspace))
 	assert(second_dir == first_dir)
 	remove_dir(first_dir)
 	remove_dir(first)
@@ -102,12 +102,12 @@ static func session_scope_shares_across_machines_test() -> void:
 ## following that root instead of falling back to the folder named after the identity.
 static func session_scope_keeps_the_folder_when_a_sibling_clone_is_deleted_test() -> void:
 	assert(GitHelper.is_git_installed())
-	var previous_root := Workspace.get_root()
+	var previous_workspace := Workspace.get_workspace_dir()
 	var first := make_repo(REPO_REMOTE_A, "git@github.com:zfoo/scope-sibling.git")
 	var second := make_repo(REPO_REMOTE_B, "git@github.com:zfoo/scope-sibling.git")
-	assert(Workspace.set_root(first))
+	assert(Workspace.set_workspace_dir(first))
 	var first_dir := AgentSessionScope.get_dir()
-	assert(Workspace.set_root(second))
+	assert(Workspace.set_workspace_dir(second))
 	var second_dir := AgentSessionScope.get_dir()
 	# Resolving again is what the next launch does.
 	AgentSessionScope.resolved_dir = AgentSessionScope.resolve_dir()
@@ -116,7 +116,7 @@ static func session_scope_keeps_the_folder_when_a_sibling_clone_is_deleted_test(
 	AgentSessionScope.resolved_dir = AgentSessionScope.resolve_dir()
 	assert(AgentSessionScope.get_dir() == second_dir)
 	assert(second_dir != first_dir)
-	assert(Workspace.set_root(previous_root))
+	assert(Workspace.set_workspace_dir(previous_workspace))
 	remove_dir(first_dir)
 	remove_dir(second_dir)
 	remove_dir(second)
@@ -126,11 +126,11 @@ static func session_scope_keeps_the_folder_when_a_sibling_clone_is_deleted_test(
 ## Without a remote the repository folder name is the best identity available.
 static func session_scope_uses_the_repository_name_test() -> void:
 	assert(GitHelper.is_git_installed())
-	var previous_root := Workspace.get_root()
+	var previous_workspace := Workspace.get_workspace_dir()
 	var repo := make_repo(REPO_LOCAL, StringUtils.EMPTY)
-	assert(Workspace.set_root(repo))
+	assert(Workspace.set_workspace_dir(repo))
 	var dir := AgentSessionScope.get_dir()
-	assert(Workspace.set_root(previous_root))
+	assert(Workspace.set_workspace_dir(previous_workspace))
 	assert(dir.get_file().begins_with("scope_local-"))
 	remove_dir(dir)
 	remove_dir(repo)
@@ -141,15 +141,15 @@ static func session_scope_uses_the_repository_name_test() -> void:
 ## of the identity.
 static func session_scope_separates_repository_subfolders_test() -> void:
 	assert(GitHelper.is_git_installed())
-	var previous_root := Workspace.get_root()
+	var previous_workspace := Workspace.get_workspace_dir()
 	var repo := make_repo(REPO_SUBFOLDERS, "git@github.com:zfoo/scope-subfolders.git")
 	var nested := repo.path_join("app/tools")
 	assert(DirAccess.make_dir_recursive_absolute(nested) == OK)
-	assert(Workspace.set_root(repo))
+	assert(Workspace.set_workspace_dir(repo))
 	var repo_dir := AgentSessionScope.get_dir()
-	assert(Workspace.set_root(nested))
+	assert(Workspace.set_workspace_dir(nested))
 	var nested_dir := AgentSessionScope.get_dir()
-	assert(Workspace.set_root(previous_root))
+	assert(Workspace.set_workspace_dir(previous_workspace))
 	assert(repo_dir.get_file().begins_with("github_com_zfoo_scope-subfolders-"))
 	assert(nested_dir.get_file().begins_with("github_com_zfoo_scope-subfolders-"))
 	assert(repo_dir != nested_dir)
@@ -160,13 +160,13 @@ static func session_scope_separates_repository_subfolders_test() -> void:
 
 
 static func session_scope_falls_back_to_the_workspace_path_test() -> void:
-	var previous_root := Workspace.get_root()
+	var previous_workspace := Workspace.get_workspace_dir()
 	var plain := FileUtils.normalize_path(OS.get_temp_dir().path_join(PLAIN_DIR_NAME))
 	remove_dir(plain)
 	assert(DirAccess.make_dir_recursive_absolute(plain) == OK)
-	assert(Workspace.set_root(plain))
+	assert(Workspace.set_workspace_dir(plain))
 	var dir := AgentSessionScope.get_dir()
-	assert(Workspace.set_root(previous_root))
+	assert(Workspace.set_workspace_dir(previous_workspace))
 	assert(dir.get_file().begins_with(PLAIN_DIR_NAME + "-"))
 	remove_dir(dir)
 	remove_dir(plain)
@@ -177,23 +177,23 @@ static func session_scope_falls_back_to_the_workspace_path_test() -> void:
 ## root, so the folder is found before the identity is ever consulted.
 static func session_scope_keeps_the_folder_when_a_remote_is_added_test() -> void:
 	assert(GitHelper.is_git_installed())
-	var previous_root := Workspace.get_root()
+	var previous_workspace := Workspace.get_workspace_dir()
 	var repo := make_repo(REPO_GAINS_REMOTE, StringUtils.EMPTY)
-	assert(Workspace.set_root(repo))
+	assert(Workspace.set_workspace_dir(repo))
 	var before := AgentSessionScope.get_dir()
 	assert(before.get_file().begins_with("scope_gains_remote-"))
 	OSUtils.execute(PackedStringArray(["git", "-C", repo, "remote", "add", "origin", "git@github.com:zfoo/scope-adopt.git"]), false)
 	# Resolving again is what the next launch does.
 	AgentSessionScope.resolved_dir = AgentSessionScope.resolve_dir()
 	var after := AgentSessionScope.get_dir()
-	assert(Workspace.set_root(previous_root))
+	assert(Workspace.set_workspace_dir(previous_workspace))
 	assert(after == before)
 	var manifest := AgentSessionScope.read_manifest(after)
 	assert(manifest != null)
-	assert(manifest.root == repo)
+	assert(manifest.workspace == repo)
 	assert(manifest.create_time > 0)
 	assert(manifest.update_time > 0)
-	assert(not manifest.root.contains("token"))
+	assert(not manifest.workspace.contains("token"))
 	remove_dir(before)
 	remove_dir(repo)
 	pass
@@ -203,14 +203,14 @@ static func session_scope_keeps_the_folder_when_a_remote_is_added_test() -> void
 ## event, so two workspaces never share a folder and the first session lookup never has to resolve one.
 static func workspace_switch_resolves_the_new_folder_test() -> void:
 	assert(GitHelper.is_git_installed())
-	var previous_root := Workspace.get_root()
+	var previous_workspace := Workspace.get_workspace_dir()
 	var first := make_repo(REPO_CACHE, "git@github.com:zfoo/scope-cache-first.git")
 	var second := make_repo(REPO_CACHE_OTHER, "git@github.com:zfoo/scope-cache-second.git")
-	assert(Workspace.set_root(first))
+	assert(Workspace.set_workspace_dir(first))
 	var first_dir := AgentSessionScope.get_dir()
-	assert(Workspace.set_root(second))
+	assert(Workspace.set_workspace_dir(second))
 	var second_dir := AgentSessionScope.resolved_dir
-	assert(Workspace.set_root(previous_root))
+	assert(Workspace.set_workspace_dir(previous_workspace))
 	assert(first_dir.get_file().begins_with("github_com_zfoo_scope-cache-first-"))
 	assert(second_dir.get_file().begins_with("github_com_zfoo_scope-cache-second-"))
 	assert(second_dir != first_dir)
@@ -264,13 +264,13 @@ static func cleanup_deletes_only_stale_folders_test() -> void:
 ## Creates a real repository under `user://`: Git answers the identity, so the fixture has to be a
 ## repository Git itself understands.
 static func make_repo(user_path: String, remote: String) -> String:
-	var root := ProjectSettings.globalize_path(user_path)
-	remove_dir(root)
-	assert(DirAccess.make_dir_recursive_absolute(root) == OK)
-	OSUtils.execute(PackedStringArray(["git", "-C", root, "init", "--quiet"]), false)
+	var workspace := ProjectSettings.globalize_path(user_path)
+	remove_dir(workspace)
+	assert(DirAccess.make_dir_recursive_absolute(workspace) == OK)
+	OSUtils.execute(PackedStringArray(["git", "-C", workspace, "init", "--quiet"]), false)
 	if StringUtils.is_not_blank(remote):
-		OSUtils.execute(PackedStringArray(["git", "-C", root, "remote", "add", "origin", remote]), false)
-	return FileUtils.normalize_path(root)
+		OSUtils.execute(PackedStringArray(["git", "-C", workspace, "remote", "add", "origin", remote]), false)
+	return FileUtils.normalize_path(workspace)
 	pass
 
 

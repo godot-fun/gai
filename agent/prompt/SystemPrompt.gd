@@ -62,7 +62,7 @@ Project root: {}
 {}
 
 {}""",
-		Workspace.get_root(),
+		Workspace.get_workspace_dir(),
 		build_godot_context(),
 		build_dependency_context(),
 		build_os_context()
@@ -84,7 +84,7 @@ const CORE_DEPENDENCIES: Array[String] = ["python", "node"]
 
 
 ## Installed core dependencies, one per line with the absolute executable of each. Absolute on purpose:
-## the toolchain lives in the app home while commands run inside the workspace, so a repo-relative path
+## the toolchain lives in the app dir while commands run inside the workspace, so a repo-relative path
 ## would point at the wrong tree — usually at a workspace that has no `.dependency/` at all.
 static func build_dependency_context() -> String:
 	var build := StringBuilder.new()

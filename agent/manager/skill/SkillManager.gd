@@ -2,9 +2,8 @@ class_name SkillManager
 extends Object
 
 ## Skill index for `.agents/skills`: one [SkillSummary] per skill folder, parsed from its `SKILL.md`
-## front matter. Two roots are scanned — the open project first, then the folder of the running app —
-## so a project skill shadows its same-named built-in one while built-in skills stay available in
-## every workspace. Pure data — matching, ordering for a popup, and prompt text live elsewhere.
+## front matter. Two roots are scanned — the open workspace first, then the app dir — so a workspace
+## skill shadows its same-named built-in one while built-in skills stay available in every workspace. Pure data — matching, ordering for a popup, and prompt text live elsewhere.
 
 const SKILL_DIR := ".agents/skills"
 const SKILL_FILE := "SKILL.md"
@@ -20,9 +19,9 @@ const MAX_FRONT_MATTER_LINES := 200
 ## its skills belong to. An earlier root wins on a duplicate skill name.
 class SkillRoot:
 	var folder: String = ""
-	var source: String = SkillSummary.SOURCE_PROJECT
+	var source: String = SkillSummary.SOURCE_WORKSPACE
 
-	func _init(root_folder: String = "", root_source: String = SkillSummary.SOURCE_PROJECT) -> void:
+	func _init(root_folder: String = "", root_source: String = SkillSummary.SOURCE_WORKSPACE) -> void:
 		folder = root_folder
 		source = root_source
 	pass
@@ -43,18 +42,18 @@ static func get_summaries() -> Array[SkillSummary]:
 	return summaries
 
 
-## Roots in lookup order: the open project, then the app's own folder. A workspace that *is* the app
-## folder (normal while developing the app itself) collapses to one root so nothing is scanned twice.
+## Roots in lookup order: the open workspace, then the app dir. A workspace that *is* the app dir
+## (normal while developing the app itself) collapses to one root so nothing is scanned twice.
 static func resolve_roots() -> Array[SkillRoot]:
-	var project_root := SkillRoot.new(Workspace.resolve_path(SKILL_DIR), SkillSummary.SOURCE_PROJECT)
-	var roots: Array[SkillRoot] = [project_root]
-	var builtin_folder := Workspace.get_home_dir().path_join(SKILL_DIR)
-	if not FileUtils.is_same_path(builtin_folder, project_root.folder):
+	var workspace_root := SkillRoot.new(Workspace.resolve_path(SKILL_DIR), SkillSummary.SOURCE_WORKSPACE)
+	var roots: Array[SkillRoot] = [workspace_root]
+	var builtin_folder := Workspace.get_app_dir().path_join(SKILL_DIR)
+	if not FileUtils.is_same_path(builtin_folder, workspace_root.folder):
 		roots.append(SkillRoot.new(builtin_folder, SkillSummary.SOURCE_BUILTIN))
 	return roots
 
 
-static func skill_root(folder: String, source: String = SkillSummary.SOURCE_PROJECT) -> SkillRoot:
+static func skill_root(folder: String, source: String = SkillSummary.SOURCE_WORKSPACE) -> SkillRoot:
 	return SkillRoot.new(FileUtils.normalize_path(folder), source)
 
 
@@ -87,7 +86,7 @@ static func build_root_signature(root: SkillRoot) -> String:
 
 
 ## Rebuilds [member summaries] from [param roots] and caches their fingerprint. Earlier roots win, so
-## a project skill hides the same-named built-in one instead of appearing twice.
+## a workspace skill hides the same-named built-in one instead of appearing twice.
 static func load_summaries(roots: Array[SkillRoot]) -> void:
 	loaded_signature = build_signature(roots)
 	var merged: Dictionary[String, SkillSummary] = {}
@@ -115,7 +114,7 @@ static func load_summaries(roots: Array[SkillRoot]) -> void:
 	pass
 
 
-## The folder the skill was actually loaded from — the project copy when it shadows a built-in one.
+## The folder the skill was actually loaded from — the workspace copy when it shadows a built-in one.
 ## Empty when the skill is unknown, so callers can fall back to app-relative paths.
 static func resolve_skill_folder(skill_name: String) -> String:
 	for summary: SkillSummary in get_summaries():
@@ -126,7 +125,7 @@ static func resolve_skill_folder(skill_name: String) -> String:
 
 ## A skill folder without readable front matter still shows up, named after its folder.
 ## Returns null when neither the file nor the folder name yields a usable name.
-static func load_summary(path: String, fallback_name: String, folder: String = "", source: String = SkillSummary.SOURCE_PROJECT) -> SkillSummary:
+static func load_summary(path: String, fallback_name: String, folder: String = "", source: String = SkillSummary.SOURCE_WORKSPACE) -> SkillSummary:
 	if not FileAccess.file_exists(path):
 		return null
 	var front_matter := read_front_matter(path)

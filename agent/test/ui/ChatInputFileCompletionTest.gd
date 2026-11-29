@@ -64,7 +64,7 @@ func matching_entries_test() -> void:
 	assert(ChatInputFileCompletion.matching_entries(entries, "NOTES")[0].path == "docs/notes.md")
 	assert(ChatInputFileCompletion.matching_entries(entries, "missing").is_empty())
 	assert(ChatInputFileCompletion.matching_entries(entries, "", 1).size() == 1)
-	# Inside one bucket the shallower path comes first, so a root file beats a nested namesake.
+	# Inside one bucket the shallower path comes first, so a file at the workspace top beats a nested namesake.
 	var nested: Array[MentionPath] = [
 		MentionPath.file("docs/notes.md"),
 		MentionPath.file("notes.md"),
@@ -86,7 +86,7 @@ func display_text_test() -> void:
 ## names becomes a folder link, and a file always becomes a file link — both links close the mention.
 func insert_text_test() -> void:
 	var completion := ChatInputFileCompletion.new()
-	completion.indexed_root = "C:/repo"
+	completion.indexed_workspace = "C:/repo"
 	assert(completion.build_insert_text(MentionPath.folder("agent/ui/"), "agent") == "@agent/ui/")
 	assert(completion.build_insert_text(MentionPath.folder("agent/ui/"), "agent\\ui/") == "[ui/](<C:/repo/agent/ui/>) ")
 	assert(completion.build_insert_text(MentionPath.folder("agent/ui/"), "agent/ui") == "@agent/ui/")
@@ -101,11 +101,11 @@ func insert_text_test() -> void:
 ## The index is what the popup lists: relative paths with `/`, folders suffixed, noise folders dropped,
 ## and a stable alphabetical order.
 func refresh_index_test() -> void:
-	var root := make_scratch_workspace("scan")
-	write_file(root.path_join("docs/notes.md"))
+	var workspace := make_scratch_workspace("scan")
+	write_file(workspace.path_join("docs/notes.md"))
 	# An empty folder is still a row: the walk collects folders, not just the paths of files.
-	DirAccess.make_dir_recursive_absolute(root.path_join("output/images"))
-	var scanned: Array[MentionPath] = await indexed_entries(root)
+	DirAccess.make_dir_recursive_absolute(workspace.path_join("output/images"))
+	var scanned: Array[MentionPath] = await indexed_entries(workspace)
 	var paths: Array[String] = []
 	for scanned_entry: MentionPath in scanned:
 		paths.append(scanned_entry.path)
@@ -116,39 +116,41 @@ func refresh_index_test() -> void:
 	# `node_modules/` come from the built-in blocks, `target/` is a build folder the old hand-written
 	# list never knew about.
 	for ignored: String in [".git/objects", "node_modules/pkg", "target/debug"]:
-		DirAccess.make_dir_recursive_absolute(root.path_join(ignored))
-		write_file(root.path_join(ignored + "/dropped.txt"))
+		DirAccess.make_dir_recursive_absolute(workspace.path_join(ignored))
+		write_file(workspace.path_join(ignored + "/dropped.txt"))
 	var rescan: Array[String] = []
-	for scanned_entry: MentionPath in await indexed_entries(root):
+	for scanned_entry: MentionPath in await indexed_entries(workspace):
 		rescan.append(scanned_entry.path)
 	assert(rescan == paths, str(rescan))
 	pass
 
 
 func refresh_index_empty_workspace_test() -> void:
-	var prior_workspace := Workspace.get_root()
-	var root := FileUtils.normalize_path("user://chat_input_file_completion/empty")
-	DirAccess.make_dir_recursive_absolute(root)
-	assert((await indexed_entries(root)).is_empty())
-	Workspace.set_root(prior_workspace)
+	var prior_workspace := Workspace.get_workspace_dir()
+	var workspace := FileUtils.normalize_path("user://chat_input_file_completion/empty")
+	DirAccess.make_dir_recursive_absolute(workspace)
+	assert((await indexed_entries(workspace)).is_empty())
+	Workspace.set_workspace_dir(prior_workspace)
 	pass
 
 
-func indexed_entries(root: String) -> Array[MentionPath]:
-	var prior_workspace := Workspace.get_root()
-	assert(Workspace.set_root(root))
+func indexed_entries(workspace: String) -> Array[MentionPath]:
+	var prior_workspace := Workspace.get_workspace_dir()
+	assert(Workspace.set_workspace_dir(workspace))
 	var completion := ChatInputFileCompletion.new()
 	await completion.async_refresh_index()
 	var indexed := completion.entries
-	Workspace.set_root(prior_workspace)
+	Workspace.set_workspace_dir(prior_workspace)
 	return indexed
 
 
 func make_scratch_workspace(name: String) -> String:
-	var root := FileUtils.normalize_path("user://chat_input_file_completion/" + name)
-	DirAccess.make_dir_recursive_absolute(root.path_join("docs"))
-	write_file(root.path_join("notes.md"))
-	return root
+	var workspace := FileUtils.normalize_path("user://chat_input_file_completion/" + name)
+	# The folder is reused across runs, so start from empty: a leftover file would fail the exact list.
+	FileUtils.delete_file_or_directory(workspace)
+	DirAccess.make_dir_recursive_absolute(workspace.path_join("docs"))
+	write_file(workspace.path_join("notes.md"))
+	return workspace
 
 
 func write_file(path: String) -> void:

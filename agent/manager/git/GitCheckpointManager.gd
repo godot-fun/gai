@@ -23,10 +23,10 @@ static func _static_init() -> void:
 # ---------------------------------------------------------------------------
 
 static func create_git_context(session_id: int) -> GitHelper.Git:
-	var workspace_root := Workspace.get_root()
+	var workspace := Workspace.get_workspace_dir()
 	var repo_shard_index := posmod(session_id, CHECKPOINT_REPO_SHARD_COUNT)
 	var git_dir := Workspace.get_data_dir(CHECKPOINTS_SUBDIR).path_join(str(repo_shard_index))
-	return GitHelper.Git.new(git_dir, workspace_root)
+	return GitHelper.Git.new(git_dir, workspace)
 
 
 ## Brings the shadow repository's `info/exclude` in line with [member GitIgnore.ignore_rules].
@@ -128,10 +128,10 @@ static func async_snapshot(session_id: int) -> String:
 
 ## At startup, trims every repository exceeding [constant MAX_CHECKPOINTS].
 static func async_cleanup() -> void:
-	var workspace_root := Workspace.get_root()
+	var workspace := Workspace.get_workspace_dir()
 	for repo_shard_index in range(CHECKPOINT_REPO_SHARD_COUNT):
 		var git_dir := Workspace.get_data_dir(CHECKPOINTS_SUBDIR).path_join(str(repo_shard_index))
-		var git := GitHelper.Git.new(git_dir, workspace_root)
+		var git := GitHelper.Git.new(git_dir, workspace)
 		var repo_error := await async_ensure_repo(git)
 		if repo_error != OK:
 			continue
@@ -187,7 +187,7 @@ static func async_restore(session_id: int, sha: String) -> Error:
 		Log.error("agent checkpoint restore checkout failed:[{}]", checkout.output.build_string())
 		return ERR_CANT_CREATE
 	for path in removed:
-		var absolute_path := Workspace.get_root().path_join(path)
+		var absolute_path := Workspace.get_workspace_dir().path_join(path)
 		if not FileAccess.file_exists(absolute_path):
 			continue
 		var error := DirAccess.remove_absolute(absolute_path)

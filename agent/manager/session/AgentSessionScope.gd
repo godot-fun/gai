@@ -65,24 +65,24 @@ static func get_dir() -> String:
 ## workspace has been opened before. Only a workspace without one needs its identity, and only then can
 ## the folder it would take belong to another clone of the same repository on this machine.
 static func resolve_dir() -> String:
-	var root := Workspace.get_root()
+	var workspace := Workspace.get_workspace_dir()
 	var sessions_root := Workspace.get_cloud_data_dir(SESSIONS_SUBDIR)
 	# A folder that recorded this root is this workspace's folder, whatever its repository looks like
 	# now — a remote added or changed must not move it.
 	for existing: String in FileUtils.get_all_directories_in_folder(sessions_root):
 		var existing_manifest := read_manifest(existing)
-		if existing_manifest != null and existing_manifest.root == root:
-			Log.info("session scope root:[{}] dir:[{}]", root, existing)
+		if existing_manifest != null and existing_manifest.workspace == workspace:
+			Log.info("session scope workspace:[{}] dir:[{}]", workspace, existing)
 			return existing
 
 	# No folder yet, so name one after the repository identity — the remote, or the repository folder
 	# name, plus the path inside it, which keeps two workspaces of one repository apart.
-	var repo := GitHelper.read_repo_info(root)
-	var repository_root := repo.toplevel if StringUtils.is_not_blank(repo.toplevel) else root
+	var repo := GitHelper.read_repo_info(workspace)
+	var repository_root := repo.toplevel if StringUtils.is_not_blank(repo.toplevel) else workspace
 	var remote_key := get_remote_identity(repo.remote_url)
 	var base := remote_key if StringUtils.is_not_blank(remote_key) else repository_root.get_file().to_lower()
 	# Outside a repository the absolute path is all that is left as an identity.
-	var identity := root.to_lower()
+	var identity := workspace.to_lower()
 	if StringUtils.is_not_blank(repo.toplevel):
 		identity = base + "/" + repo.prefix.to_lower().trim_suffix("/")
 	# A readable slug plus the whole identity hash: the slug says what the folder is, the hash keeps two
@@ -94,11 +94,11 @@ static func resolve_dir() -> String:
 	# here. A recorded root that is gone is a deleted clone, or another machine's path, so the folder is
 	# free to take over.
 	var owner_manifest := read_manifest(session_dir)
-	if owner_manifest != null and owner_manifest.root != root and DirAccess.dir_exists_absolute(owner_manifest.root):
-		identity = identity + "#" + root.to_lower().md5_text().left(8)
+	if owner_manifest != null and owner_manifest.workspace != workspace and DirAccess.dir_exists_absolute(owner_manifest.workspace):
+		identity = identity + "#" + workspace.to_lower().md5_text().left(8)
 		session_dir = sessions_root.path_join(slug + "-" + identity.md5_text())
-	write_manifest(session_dir, root, base.get_file())
-	Log.info("session scope root:[{}] identity:[{}] dir:[{}]", root, identity, session_dir)
+	write_manifest(session_dir, workspace, base.get_file())
+	Log.info("session scope workspace:[{}] identity:[{}] dir:[{}]", workspace, identity, session_dir)
 	return session_dir
 
 
@@ -137,11 +137,11 @@ static func get_remote_identity(url: String) -> String:
 ## What a session folder records about itself — the folder name cannot be read back, so this file is
 ## what [method resolve_dir] matches ownership against.
 ##
-## `{"name": "gai", "root": "C:/github/gai", "create_time": 1795866226887, "update_time": 1795866226887}`
+## `{"name": "gai", "workspace": "C:/github/gai", "create_time": 1795866226887, "update_time": 1795866226887}`
 class Manifest:
 	var name := StringUtils.EMPTY
-	## Absolute workspace root that filled this folder — a folder belongs to one workspace.
-	var root := StringUtils.EMPTY
+	## Absolute workspace dir that filled this folder — a folder belongs to one workspace.
+	var workspace := StringUtils.EMPTY
 	## When the folder was filled, in milliseconds.
 	var create_time := 0
 	## When a workspace last opened the folder, in milliseconds — the age [method cleanup] goes by.
@@ -156,16 +156,16 @@ static func read_manifest(session_dir: String) -> Manifest:
 	return JsonUtils.json_to_object(text, Manifest) as Manifest
 
 
-## Records [param root] as the workspace owning [param session_dir]. The creation time is stamped once,
+## Records [param workspace] as the workspace owning [param session_dir]. The creation time is stamped once,
 ## when the manifest is first written; every rewrite stamps the update time [method cleanup] reads.
-static func write_manifest(session_dir: String, root: String, name: String) -> void:
+static func write_manifest(session_dir: String, workspace: String, name: String) -> void:
 	var now := TimeUtils.current_time_millis()
 	var manifest := read_manifest(session_dir)
 	if manifest == null:
 		manifest = Manifest.new()
 		manifest.create_time = now
 	manifest.name = name
-	manifest.root = root
+	manifest.workspace = workspace
 	manifest.update_time = now
 	var write_error := FileUtils.write_string_to_file(session_dir.path_join(MANIFEST_FILE), JsonUtils.object_to_json(manifest))
 	if write_error != OK:

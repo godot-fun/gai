@@ -14,7 +14,7 @@ static func system_prompt_falls_back_to_generated_prompt_test() -> void:
 	assert(not SystemPrompt.has_system_context())
 	var prompt := SystemPrompt.build()
 	assert(prompt.begins_with("You are a coding agent in a Godot project workspace."))
-	assert(prompt.contains("Project root: " + Workspace.get_root()))
+	assert(prompt.contains("Project root: " + Workspace.get_workspace_dir()))
 	SystemPrompt.system_context = previous_context
 	pass
 
@@ -27,7 +27,7 @@ static func system_prompt_lists_core_dependencies_test() -> void:
 		var entry := DependencyManifest.find_entry(runtime)
 		if entry == null or not entry.populated or StringUtils.is_blank(entry.bin):
 			continue
-		# Absolute, because the toolchain sits in the app home and not in the workspace.
+		# Absolute, because the toolchain sits in the app dir and not in the workspace.
 		var bin := DependencyManifest.get_runtime_bin(runtime)
 		assert(bin.is_absolute_path())
 		assert(dependencies.contains("- %s: %s" % [runtime, bin]))
@@ -104,7 +104,7 @@ static func skill_index_links_each_skill_to_its_skill_md_test() -> void:
 
 ## A workspace path may contain a space, which would end a Markdown link early unless it is quoted.
 static func skill_index_quotes_link_targets_with_blanks_test() -> void:
-	var summary := SkillSummary.new("demo", "Demo skill.", "C:/My Repo/.agents/skills/demo", SkillSummary.SOURCE_PROJECT)
+	var summary := SkillSummary.new("demo", "Demo skill.", "C:/My Repo/.agents/skills/demo", SkillSummary.SOURCE_WORKSPACE)
 	var target := SkillPrompt.link_target(summary)
 	assert(target == "<C:/My Repo/.agents/skills/demo/SKILL.md>")
 	var index := SkillPrompt.build_index([summary], [SkillManager.skill_root("C:/My Repo/.agents/skills")])
@@ -115,19 +115,44 @@ static func skill_index_quotes_link_targets_with_blanks_test() -> void:
 ## Descriptions are prompt text, not table cells: pipes, brackets, and trigger lists stay verbatim.
 static func skill_index_keeps_descriptions_verbatim_test() -> void:
 	var description := "Muxes Audio/Chinese|English with Video/Chinese|English. Use when [mixing] is asked."
-	var summary := SkillSummary.new("storyboard-av-mix", description, "C:/a/.agents/skills/storyboard-av-mix", SkillSummary.SOURCE_PROJECT)
+	var summary := SkillSummary.new("storyboard-av-mix", description, "C:/a/.agents/skills/storyboard-av-mix", SkillSummary.SOURCE_WORKSPACE)
 	var index := SkillPrompt.build_index([summary], [SkillManager.skill_root("C:/a/.agents/skills")])
 	assert(index.contains(description))
 	pass
 
 
-## Roots are listed so the model can tell a project skill from a built-in one.
-static func skill_index_lists_every_root_test() -> void:
+## The two trees are separate sections in root order, so a skill's origin never has to be guessed from
+## its name: workspace first, built-in after, and a shadowed built-in skill appears only in the first.
+static func skill_index_groups_workspace_then_builtin_test() -> void:
+	var workspace_root := SkillManager.skill_root("C:/workspace/.agents/skills", SkillSummary.SOURCE_WORKSPACE)
+	var builtin_root := SkillManager.skill_root("C:/app/.agents/skills", SkillSummary.SOURCE_BUILTIN)
+	var roots: Array[SkillManager.SkillRoot] = [workspace_root, builtin_root]
+	var summaries: Array[SkillSummary] = [
+		SkillSummary.new("alpha", "Workspace alpha.", workspace_root.folder.path_join("alpha"), SkillSummary.SOURCE_WORKSPACE),
+		SkillSummary.new("zeta", "Built-in zeta.", builtin_root.folder.path_join("zeta"), SkillSummary.SOURCE_BUILTIN),
+	]
+	var index := SkillPrompt.build_index(summaries, roots)
+	var workspace_heading := index.find("## Workspace skills — " + workspace_root.folder)
+	var builtin_heading := index.find("## Built-in skills — " + builtin_root.folder)
+	assert(workspace_heading >= 0 and builtin_heading >= 0)
+	assert(workspace_heading < builtin_heading)
+	# Each skill sits under its own heading.
+	assert(index.find("[alpha]") > workspace_heading and index.find("[alpha]") < builtin_heading)
+	assert(index.find("[zeta]") > builtin_heading)
+	# A root without skills adds no heading.
+	var empty := SkillPrompt.build_index(summaries, [workspace_root])
+	assert(not empty.contains("Built-in skills"))
+	assert(empty.contains("[alpha]"))
+	pass
+
+
+## The live index uses the same grouping, whichever roots the workspace resolves to.
+static func skill_index_lists_every_live_root_test() -> void:
 	var index := SkillPrompt.build_skill_context()
 	assert(StringUtils.is_not_blank(index))
-	assert(index.contains("Roots:"))
 	for root: SkillManager.SkillRoot in SkillManager.resolve_roots():
-		assert(index.contains(StringUtils.format("- {}: {}", root.source, root.folder)))
+		assert(index.contains(root.folder))
+		assert(index.contains(StringUtils.format("## {} skills — {}", SkillPrompt.source_label(root.source), root.folder)))
 	pass
 
 

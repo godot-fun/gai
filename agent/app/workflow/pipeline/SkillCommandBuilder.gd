@@ -42,13 +42,13 @@ static func build_argv(skill: SkillDef, resolved_inputs: Dictionary[String, Stri
 
 
 ## Absolute path for a repo-relative CLI piece; anything else is handed back untouched. A `.dependency/…`
-## piece (a model folder, a config file) hangs off the app home, the only place a toolchain lives.
+## piece (a model folder, a config file) hangs off the app dir, the only place a toolchain lives.
 static func resolve_repo_relative_path(part: String, skill_name: String = "") -> String:
 	var normalized := part.replace("\\", "/")
 	if normalized.begins_with(SkillManager.SKILL_DIR + "/"):
 		return resolve_skill_path(normalized, skill_name)
 	if normalized.begins_with(DependencyManifest.DEPENDENCY_DIR + "/"):
-		return FileUtils.normalize_path(Workspace.get_home_dir().path_join(normalized))
+		return FileUtils.normalize_path(Workspace.get_app_dir().path_join(normalized))
 	return part
 
 
@@ -62,7 +62,7 @@ static func resolve_skill_path(normalized: String, skill_name: String = "") -> S
 	if folder.is_empty():
 		folder = SkillManager.resolve_skill_folder(segment)
 	if folder.is_empty():
-		folder = Workspace.get_home_dir().path_join(SkillManager.SKILL_DIR).path_join(segment)
+		folder = Workspace.get_app_dir().path_join(SkillManager.SKILL_DIR).path_join(segment)
 	if segment == rest:
 		return FileUtils.normalize_path(folder)
 	return FileUtils.normalize_path(folder.path_join(rest.substr(segment.length() + 1)))

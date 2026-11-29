@@ -229,7 +229,7 @@ static func async_search_link_file(destination: String, markdown_body: MarkdownR
 	if file_name != path and StringUtils.is_not_blank(local_path):
 		return local_path
 	var tail := path.simplify_path().trim_prefix("./")
-	var matches: Array[String] = await GlobUtils.async_glob(Workspace.get_root(), "**/" + tail, true, FileUtils.BYTES_PER_MB, GitIgnore.ignore_rules)
+	var matches: Array[String] = await GlobUtils.async_glob(Workspace.get_workspace_dir(), "**/" + tail, true, FileUtils.BYTES_PER_MB, GitIgnore.ignore_rules)
 	if matches.size() == 1:
 		return matches[0]
 

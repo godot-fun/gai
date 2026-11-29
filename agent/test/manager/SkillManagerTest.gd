@@ -47,7 +47,7 @@ static func shipped_skills_load_test() -> void:
 		assert(StringUtils.is_not_blank(summary.name))
 		assert(StringUtils.is_not_blank(summary.description))
 		assert(StringUtils.is_not_blank(summary.folder))
-		assert(summary.source in [SkillSummary.SOURCE_PROJECT, SkillSummary.SOURCE_BUILTIN])
+		assert(summary.source in [SkillSummary.SOURCE_WORKSPACE, SkillSummary.SOURCE_BUILTIN])
 		assert(FileAccess.file_exists(summary.folder.path_join(SkillManager.SKILL_FILE)))
 	pass
 
@@ -203,7 +203,7 @@ static func prepare_layered_roots() -> Array[SkillManager.SkillRoot]:
 	write_skill(builtin, "beta", "Built-in beta.")
 	write_skill(builtin, "omega", "Built-in only skill.")
 	var roots: Array[SkillManager.SkillRoot] = [
-		SkillManager.skill_root(project, SkillSummary.SOURCE_PROJECT),
+		SkillManager.skill_root(project, SkillSummary.SOURCE_WORKSPACE),
 		SkillManager.skill_root(builtin, SkillSummary.SOURCE_BUILTIN),
 	]
 	return roots
@@ -215,12 +215,12 @@ static func project_skill_shadows_builtin_test() -> void:
 	var by_name: Dictionary[String, SkillSummary] = {}
 	for summary: SkillSummary in SkillManager.summaries:
 		by_name[summary.name] = summary
-	# Project skills first, the shadowed built-in duplicate dropped, built-in-only skills kept.
+	# Workspace skills first, the shadowed built-in duplicate dropped, built-in-only skills kept.
 	assert(by_name.has("alpha"))
 	assert(by_name.has("beta"))
 	assert(by_name.has("omega"))
 	assert(by_name.size() == 3)
-	assert(by_name["beta"].source == SkillSummary.SOURCE_PROJECT)
+	assert(by_name["beta"].source == SkillSummary.SOURCE_WORKSPACE)
 	assert(by_name["beta"].description == "Second skill.")
 	assert(by_name["beta"].folder == roots[0].folder.path_join("beta"))
 	assert(by_name["omega"].source == SkillSummary.SOURCE_BUILTIN)

@@ -13,7 +13,7 @@ const OPEN_IN_EDITOR_ICON_PATH := "res://agent/asset/image/ui/open_in_new.svg"
 const ICON_RASTER_SCALE := 2.0
 
 var files: Array[GitDiffFile] = []
-var workspace_root: String = ""
+var workspace: String = ""
 var selected_index := 0
 ## Exact workspace text loaded when the current file was selected.
 var baseline_text := ""
@@ -64,7 +64,7 @@ static func show_files(diff_files: Array[GitDiffFile], root_path: String, select
 		return
 	var viewer := GitDiffViewer.new()
 	viewer.files = diff_files
-	viewer.workspace_root = FileUtils.normalize_path(root_path)
+	viewer.workspace = FileUtils.normalize_path(root_path)
 	for index in diff_files.size():
 		if diff_files[index].display_path() == selected_path.replace("\\", "/"):
 			viewer.selected_index = index
@@ -291,8 +291,8 @@ func load_selected_file() -> void:
 	# side follows the live workspace so reopening an old chat diff never presents stale file content.
 	var current_text := file.new_text
 	if not file.binary and not file.new_path.is_empty():
-		var target := FileUtils.normalize_path(workspace_root.path_join(file.new_path))
-		if FileUtils.is_relative_to(target, workspace_root):
+		var target := FileUtils.normalize_path(workspace.path_join(file.new_path))
+		if FileUtils.is_relative_to(target, workspace):
 			file.new_exists = FileAccess.file_exists(target)
 			current_text = FileUtils.read_file_to_string(target) if file.new_exists else StringUtils.EMPTY
 			file.new_text = current_text
@@ -332,8 +332,8 @@ func load_selected_file() -> void:
 func resolve_current_path(file: GitDiffFile) -> String:
 	if file.new_path.is_empty():
 		return StringUtils.EMPTY
-	var target := FileUtils.normalize_path(workspace_root.path_join(file.new_path))
-	if not FileUtils.is_relative_to(target, workspace_root) or not FileAccess.file_exists(target):
+	var target := FileUtils.normalize_path(workspace.path_join(file.new_path))
+	if not FileUtils.is_relative_to(target, workspace) or not FileAccess.file_exists(target):
 		return StringUtils.EMPTY
 	return target
 
@@ -500,8 +500,8 @@ func save_current() -> Error:
 	var file := files[selected_index]
 	if not file.can_edit() or not is_dirty():
 		return OK
-	var target := FileUtils.normalize_path(workspace_root.path_join(file.new_path))
-	if not FileUtils.is_relative_to(target, workspace_root):
+	var target := FileUtils.normalize_path(workspace.path_join(file.new_path))
+	if not FileUtils.is_relative_to(target, workspace):
 		Alert.alert(I18n.t("git.save_outside_workspace"), Colors.error)
 		return ERR_FILE_NO_PERMISSION
 	var exists_now := FileAccess.file_exists(target)

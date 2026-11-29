@@ -88,7 +88,7 @@ Four workspace-root files can join a session, and each one has a toolbar toggle,
 | [`AGENTS.md`](AGENTS.md) | Repository map, GDScript conventions, and testing rules — the agent's standing instructions for this project |
 | `SYSTEM.md` | Not shipped with the repo: create one to replace the generated system prompt — project root, Godot version, dependency paths, and OS facts — with your own text |
 | [`MEMORY.md`](MEMORY.md) | Index of the durable memory under `.memory/` — current task, rules, goals, relationships, past experiences; curated by a background agent during compaction |
-| [`SKILLS.md`](SKILLS.md) | Hand-written catalog of the asset skills in `.agents/skills/` — for people and other agents; the app renders its own index from each `SKILL.md` front matter |
+| [`SKILLS.md`](SKILLS.md) | Hand-written catalog of the asset skills in `.agents/skills/` — for people and other agents; the app renders its own index from each `SKILL.md` front matter, grouped into `Workspace skills` then `Built-in skills` |
 
 `AGENTS.md` and `MEMORY.md` are appended as extra context messages, together with a skill index the app generates from `.agents/skills/`; `SYSTEM.md` is the only one that replaces the base prompt instead of adding to it.
 

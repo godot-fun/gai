@@ -20,9 +20,9 @@ func _init() -> void:
 
 
 func open() -> void:
-	var workspace_root := Workspace.get_root()
-	if DirAccess.dir_exists_absolute(workspace_root):
-		current_dir = workspace_root
+	var workspace := Workspace.get_workspace_dir()
+	if DirAccess.dir_exists_absolute(workspace):
+		current_dir = workspace
 	FileDialogStyle.present_centered(self, 60, 70, I18nHelper.file_dialog_label_texts())
 	pass
 
@@ -41,7 +41,7 @@ func apply_theme() -> void:
 
 
 func on_dir_selected(path: String) -> void:
-	Workspace.set_root(path)
+	Workspace.set_workspace_dir(path)
 	pass
 
 

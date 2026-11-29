@@ -46,10 +46,10 @@ class MentionPath extends RefCounted:
 
 var entries: Array[MentionPath] = []
 ## Workspace root [member entries] were built for, and what tells [method async_refresh_index] the index is
-## current: a different [method Workspace.get_root] means the rows are stale, and the same one re-walks
+## current: a different [method Workspace.get_workspace_dir] means the rows are stale, and the same one re-walks
 ## only when [method RateLimitUtils.limit_second_30] lets it. Set together with [member entries], so the
 ## pair never mixes two workspaces.
-var indexed_root: String = ""
+var indexed_workspace: String = ""
 
 
 func is_active() -> bool:
@@ -174,7 +174,7 @@ func build_insert_text(entry: MentionPath, query_text: String) -> String:
 	if entry.dir and entry.path.nocasecmp_to(normalized_query(query_text)) != 0:
 		return MENTION + entry.path
 	var path_kind := MarkdownHelper.PathKind.DIRECTORY if entry.dir else MarkdownHelper.PathKind.FILE
-	return MarkdownHelper.format_path_as_markdown(indexed_root.path_join(entry.path), path_kind) + " "
+	return MarkdownHelper.format_path_as_markdown(indexed_workspace.path_join(entry.path), path_kind) + " "
 
 
 ## Shallowest first, then alphabetical: a root file beats the same name nested in a folder.
@@ -186,28 +186,28 @@ static func entry_order_before(left: MentionPath, right: MentionPath) -> bool:
 
 ## Workspace-relative [member entries]. [method GlobUtils.glob] runs on a worker
 ## ([method ExecutorHelper.async_execute_pooled]); matching stays on the main thread. The rows are built
-## aside and swapped in together with [member indexed_root], so a refresh never leaves an empty list — or
+## aside and swapped in together with [member indexed_workspace], so a refresh never leaves an empty list — or
 ## a path pair from two different workspaces — behind while the walk is in flight.
 func async_refresh_index() -> void:
-	if RateLimitUtils.limit_second_30() and indexed_root == Workspace.get_root():
+	if RateLimitUtils.limit_second_30() and indexed_workspace == Workspace.get_workspace_dir():
 		return
-	var root := Workspace.get_root()
-	if root.is_empty():
+	var workspace := Workspace.get_workspace_dir()
+	if workspace.is_empty():
 		entries = []
-		indexed_root = root
+		indexed_workspace = workspace
 		return
 	var skip_rules := GitIgnore.ignore_rules.duplicate()
 	var paths: Array[String] = await ExecutorHelper.async_execute_pooled(func() -> Array[String]:
-		return GlobUtils.glob(root, StringUtils.EMPTY, true, 0, skip_rules, true, MAX_ENTRIES)
+		return GlobUtils.glob(workspace, StringUtils.EMPTY, true, 0, skip_rules, true, MAX_ENTRIES)
 	)
-	if Workspace.get_root() != root:
+	if Workspace.get_workspace_dir() != workspace:
 		return
-	var root_prefix := root.replace("\\", "/")
-	root_prefix = root_prefix if root_prefix.ends_with(DIRECTORY_SUFFIX) else root_prefix + DIRECTORY_SUFFIX
+	var workspace_prefix := workspace.replace("\\", "/")
+	workspace_prefix = workspace_prefix if workspace_prefix.ends_with(DIRECTORY_SUFFIX) else workspace_prefix + DIRECTORY_SUFFIX
 	var rows: Array[MentionPath] = []
 	for path: String in paths:
-		var relative := path.replace("\\", "/").substr(root_prefix.length())
+		var relative := path.replace("\\", "/").substr(workspace_prefix.length())
 		rows.append(MentionPath.folder(relative) if relative.ends_with(DIRECTORY_SUFFIX) else MentionPath.file(relative))
 	entries = rows
-	indexed_root = root
+	indexed_workspace = workspace
 	pass

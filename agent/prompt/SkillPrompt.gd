@@ -6,8 +6,9 @@ extends RefCounted
 ## up in the next session. The text is attached to a session as a system message and matched by its own
 ## text afterwards.
 ##
-## Each skill is one Markdown link — `- [name](absolute SKILL.md path) — description` — so the model can
-## open the right document even when a same-named project skill shadows a built-in one.
+## The index is grouped by where a skill comes from — the open workspace first, the app's built-in skills
+## after it — and each skill is one Markdown link, `- [name](absolute SKILL.md path) — description`, so the
+## model can open the right document even when a same-named workspace skill shadows a built-in one.
 
 static var skill_context: String = ""
 
@@ -35,7 +36,9 @@ static func build_skill_context() -> String:
 
 
 ## Renders the index from summaries and roots alone — no disk reads, so a test can feed its own rows.
-## Empty when no root ships a skill, which keeps the skill context out of that session.
+## One section per root, in root order (workspace before built-in), so a skill never has to be recognised by
+## its name to tell which tree it came from. Empty when no root ships a skill, which keeps the skill
+## context out of that session.
 static func build_index(summaries: Array[SkillSummary], roots: Array[SkillManager.SkillRoot]) -> String:
 	if summaries.is_empty():
 		return StringUtils.EMPTY
@@ -44,22 +47,45 @@ static func build_index(summaries: Array[SkillSummary], roots: Array[SkillManage
 	builder.append_line("# Skills")
 	builder.append_line()
 	builder.append_line(
-		"Skills come from the roots below. A project skill wins over a built-in skill with the same name, "
-		+ "and built-in skills are always available. Follow a skill's link to read its `SKILL.md` before "
-		+ "using it — it lists the flags and the exact command — and `CLI.md` beside it has copy-paste "
-		+ "examples. Run the bundled script; never hand-write an equivalent command."
+		"Skills come from two trees: the ones this workspace ships, listed first, and the app's built-in "
+		+ "skills. A workspace skill wins over a built-in skill with the same name. Follow a skill's link to "
+		+ "read its `SKILL.md` before using it — it lists the flags and the exact command — and `CLI.md` "
+		+ "beside it has copy-paste examples. Run the bundled script; never hand-write an equivalent command."
 	)
-	builder.append_line()
-	builder.append_line("Roots:")
 	for root: SkillManager.SkillRoot in roots:
-		builder.append_line(StringUtils.format("- {}: {}", root.source, root.folder))
+		append_section(builder, summaries, root)
+	return builder.build_string().strip_edges()
+
+
+## One root's skills under its own heading; a root without skills adds nothing.
+static func append_section(builder: StringBuilder, summaries: Array[SkillSummary], root: SkillManager.SkillRoot) -> void:
+	var rows := skills_of_source(summaries, root.source)
+	if rows.is_empty():
+		return
 	builder.append_line()
-	for summary: SkillSummary in summaries:
+	builder.append_line(StringUtils.format("## {} skills — {}", source_label(root.source), root.folder))
+	builder.append_line()
+	for summary: SkillSummary in rows:
 		var line := StringUtils.format("- [{}]({})", summary.name, link_target(summary))
 		if StringUtils.is_not_blank(summary.description):
 			line = StringUtils.format("{} — {}", line, summary.description)
 		builder.append_line(line)
-	return builder.build_string().strip_edges()
+	pass
+
+
+static func skills_of_source(summaries: Array[SkillSummary], source: String) -> Array[SkillSummary]:
+	var rows: Array[SkillSummary] = []
+	for summary: SkillSummary in summaries:
+		if summary.source == source:
+			rows.append(summary)
+	return rows
+
+
+## Heading word for a layer: `workspace` → `Workspace`, `builtin` → `Built-in`.
+static func source_label(source: String) -> String:
+	if source == SkillSummary.SOURCE_BUILTIN:
+		return "Built-in"
+	return "Workspace"
 
 
 ## Absolute `SKILL.md` path of a skill. Quoted when it holds blanks or brackets, which would otherwise

@@ -1,7 +1,7 @@
 class_name DependencyManifest
 extends RefCounted
 
-## The app's own toolchain: `.dependency/manifest.json` under [method Workspace.get_home_dir]. An opened
+## The app's own toolchain: `.dependency/manifest.json` under [method Workspace.get_app_dir]. An opened
 ## workspace is just code, so this is the only place a runtime lives and only the app's own skills rely
 ## on it. Rows are keyed by runtime name — `python`, `node`, `ffmpeg`, … Do not instantiate.
 
@@ -22,7 +22,7 @@ class Entry:
 
 
 static func manifest_path() -> String:
-	return Workspace.get_home_dir().path_join(MANIFEST_REL_PATH)
+	return Workspace.get_app_dir().path_join(MANIFEST_REL_PATH)
 
 
 ## Rows keyed by runtime name. Read on every call because the file is small and the agent may install a
@@ -57,7 +57,7 @@ static func is_populated(runtime: String) -> bool:
 static func get_runtime_bin(runtime: String) -> String:
 	var normalized := runtime.replace("\\", "/")
 	if normalized.begins_with(DEPENDENCY_DIR + "/"):
-		var shipped := FileUtils.normalize_path(Workspace.get_home_dir().path_join(normalized))
+		var shipped := FileUtils.normalize_path(Workspace.get_app_dir().path_join(normalized))
 		if FileAccess.file_exists(shipped):
 			return shipped
 		normalized = normalized.trim_prefix(DEPENDENCY_DIR + "/").split("/")[0]
@@ -69,4 +69,4 @@ static func get_runtime_bin(runtime: String) -> String:
 	if not entry.populated or entry.bin.is_empty():
 		Log.error("runtime not installed runtime:[{}] populated:[{}] bin:[{}]", normalized, entry.populated, entry.bin)
 		return StringUtils.EMPTY
-	return FileUtils.normalize_path(Workspace.get_home_dir().path_join(entry.bin))
+	return FileUtils.normalize_path(Workspace.get_app_dir().path_join(entry.bin))
