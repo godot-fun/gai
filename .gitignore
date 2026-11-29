@@ -134,6 +134,8 @@ desktop.ini
 # =============================================================================
 # AI tool state, local dependencies, and vector-store caches
 # =============================================================================
+# Agent memory is per-machine user data: written from MemoryTemplate on first run, never shipped.
+.memory/
 .gai/
 .gai2/
 .gai_temp/
