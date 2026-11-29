@@ -27,5 +27,5 @@ Delete upscaled intermediate after successful export:
 Custom output path:
 
 ```bash
-.dependency/python/python .agents/skills/video-to-4k/scripts/convert.py --video .agents/skills/fixtures/video/opening.mp4 --output .agents/skills/fixtures/video/video-to-4k/opening.mp4
+.dependency/python/python .agents/skills/video-to-4k/scripts/convert.py --video .agents/skills/fixtures/video/opening.mp4 --output tmp/video/video-to-4k/opening.mp4
 ```

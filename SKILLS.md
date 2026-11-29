@@ -1,6 +1,6 @@
 # Skills
 
-Batch asset tools — run from repo root; use each skill's script; never overwrite sources. Dependencies: [dependency-manager](.agents/skills/dependency-manager.md). Commands and flags: see each skill's `SKILL.md`.
+Batch asset tools — run from repo root; use each skill's bundled script when it has one; never overwrite sources. Dependencies: [dependency-manager](.agents/skills/dependency-manager.md). Behavior: each skill's `SKILL.md`; commands and flags: its `CLI.md`.
 
 ## Categories
 

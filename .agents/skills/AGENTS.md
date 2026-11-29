@@ -39,7 +39,7 @@ project-root/
 - Only `common/` and `fixtures/` are shared; every other directory under `.agents/skills/` must be a skill (contain `SKILL.md`).
 - **Default `python` skills:** include a test file named after the script (`convert.py` → `test_convert.py`). If a directory has several scripts, give each one a matching `test_<script>.py`.
 - **Every skill with scripts** gets a `CLI.md` next to `SKILL.md` — unit-test commands (when present) and manual CLI examples using the correct manifest `bin`. Write each command as **one line** (no `\` line breaks) so it pastes into the console as a single command.
-- **Non-default runtime** (a tool venv or `python-3.11`, etc.): do **not** add `test_*.py`. Put CLI commands in the skill's `CLI.md` only.
+- **Non-default runtime** (a tool venv or `python-3.11`, etc.): tests are optional; when a script has one, run it with that skill's documented interpreter and list the command in `CLI.md`.
 - Do **not** put executable scripts next to `SKILL.md`.
 - SKILL.md commands must point at `.agents/skills/<skill-name>/scripts/...`.
 - Every skill script must start with a module docstring that includes **Usage**: full commands from the repo root, using the manifest interpreter. Write each command as **one line** (no `\` line breaks). Never use host `python`.

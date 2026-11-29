@@ -21,7 +21,7 @@
 > **Memory** — a background agent curates `.memory/` during compaction, so the next session already knows your rules and goals.  
 > **Browser use** — open, observe, click, type, and screenshot real pages.  
 > **Local deployment** — the engine, runtimes, and GGUF models land in `.dependency/`; point chat at `127.0.0.1` and nothing leaves the machine.  
-> **MCP** — any server's tools join the same transcript, plus 36 asset skills and a portable `AGENTS.md`.
+> **MCP** — any server's tools join the same transcript, plus 40 skills (36 with bundled scripts) and a portable `AGENTS.md`.
 
 ## 🖼️ Look inside
 
@@ -96,7 +96,7 @@ Edit any of them and the next new session already sees the change — no app res
 
 ## 🎨 Beyond code: asset skills
 
-The agent also owns a library of **36 asset skills** — audio cleanup, image processing, video pipelines, storyboards, and TTS. Each is a folder with a `SKILL.md` the agent understands, a `CLI.md` command reference, and `scripts/` the machine runs, reachable from chat, the CLI, and a typed node canvas.
+The agent also owns a library of **40 skills** (36 with bundled scripts) — audio cleanup, image processing, video pipelines, storyboards, and TTS. Each has a `SKILL.md` the agent understands and a `CLI.md` command reference; executable skills add a `scripts/` folder. All are reachable from chat, the CLI, and a typed node canvas.
 
 ```bash
 .dependency/python/python .agents/skills/audio-to-wav/scripts/convert.py --audio path/to/audio.mp3
@@ -140,8 +140,8 @@ Copy `web/mcp.example.json` to `web/mcp.json`, list stdio or Streamable HTTP ser
 | --- | --- |
 | OpenCode | Use the included [`opencode.json`](opencode.json) |
 | DeepSeek / Codex | Native project-instruction and skill support |
-| Cursor | Copy `.agents/skills/` to `.cursor/skills/` |
-| Claude | Copy `AGENTS.md` to `CLAUDE.md`, then copy `.agents/skills/` to `.claude/skills/` |
+| Cursor | Copy the skill folders from `.agents/skills/` (skip `common/` and `fixtures/`) to `.cursor/skills/` |
+| Claude | Copy `AGENTS.md` to `CLAUDE.md`, then copy the skill folders from `.agents/skills/` (skip `common/` and `fixtures/`) to `.claude/skills/` |
 
 ## 🗺️ Repository map
 

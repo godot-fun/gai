@@ -15,5 +15,5 @@ Manual CLI (default output: `<audio-dir>/audio-volume-adjust/<audio-name>`):
 Custom output path:
 
 ```bash
-.dependency/python/python .agents/skills/audio-volume-adjust/scripts/adjust.py --audio .agents/skills/fixtures/audio/han.wav --volume 12 --output .agents/skills/fixtures/audio-volume-adjust
+.dependency/python/python .agents/skills/audio-volume-adjust/scripts/adjust.py --audio .agents/skills/fixtures/audio/han.wav --volume 12 --output tmp/audio-volume-adjust
 ```

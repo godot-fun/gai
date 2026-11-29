@@ -21,5 +21,5 @@ Select GPU and force UHD RIFE mode:
 Custom output path:
 
 ```bash
-.dependency/python/python .agents/skills/video-to-60fps/scripts/convert.py --video .agents/skills/fixtures/video/opening.mp4 --output .agents/skills/fixtures/video/video-to-60fps/opening.mp4
+.dependency/python/python .agents/skills/video-to-60fps/scripts/convert.py --video .agents/skills/fixtures/video/opening.mp4 --output tmp/video/video-to-60fps/opening.mp4
 ```

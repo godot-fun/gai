@@ -27,5 +27,5 @@ Force CPU two-pass:
 Custom output path:
 
 ```bash
-.dependency/python/python .agents/skills/video-compress-to-size/scripts/compress.py --video .agents/skills/fixtures/video/opening.mp4 --max-size 50MB --output .agents/skills/fixtures/video/video-compress-to-size/opening.mp4
+.dependency/python/python .agents/skills/video-compress-to-size/scripts/compress.py --video .agents/skills/fixtures/video/opening.mp4 --max-size 50MB --output tmp/video/video-compress-to-size/opening.mp4
 ```

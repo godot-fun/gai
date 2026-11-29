@@ -15,5 +15,5 @@ Manual CLI (default output: `<audio-dir>/audio-denoise/<audio-name>`):
 Custom output path:
 
 ```bash
-.dependency/python/python .agents/skills/audio-denoise/scripts/denoise.py --audio .agents/skills/fixtures/audio/zhu_ba_jie.wav --output .agents/skills/fixtures/denoise
+.dependency/python/python .agents/skills/audio-denoise/scripts/denoise.py --audio .agents/skills/fixtures/audio/zhu_ba_jie.wav --output tmp/denoise
 ```

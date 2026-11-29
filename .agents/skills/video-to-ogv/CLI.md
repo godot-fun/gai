@@ -15,7 +15,7 @@ Manual CLI (default output: `<video-dir>/video-to-ogv/<basename>.ogv`, intermedi
 Custom output path:
 
 ```bash
-.dependency/python/python .agents/skills/video-to-ogv/scripts/convert.py --video .agents/skills/fixtures/video/opening.mp4 --output .agents/skills/fixtures/video/video-to-ogv/opening.ogv
+.dependency/python/python .agents/skills/video-to-ogv/scripts/convert.py --video .agents/skills/fixtures/video/opening.mp4 --output tmp/video/video-to-ogv/opening.ogv
 ```
 
 Delete lossless intermediate after successful export:

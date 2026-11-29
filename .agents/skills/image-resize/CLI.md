@@ -21,5 +21,5 @@ Cover mode (center crop to exact size):
 Custom output path:
 
 ```bash
-.dependency/python/python .agents/skills/image-resize/scripts/resize.py --image .agents/skills/fixtures/image/tank1.jpg --width 64 --height 64 --output .agents/skills/fixtures/image/image-resize/
+.dependency/python/python .agents/skills/image-resize/scripts/resize.py --image .agents/skills/fixtures/image/tank1.jpg --width 64 --height 64 --output tmp/image/image-resize/
 ```

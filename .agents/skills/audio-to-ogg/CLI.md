@@ -21,5 +21,5 @@ Lower quality for smaller files:
 Custom output path:
 
 ```bash
-.dependency/python/python .agents/skills/audio-to-ogg/scripts/convert.py --audio .agents/skills/fixtures/audio/han.wav --output .agents/skills/fixtures/audio/audio-to-ogg/han.ogg
+.dependency/python/python .agents/skills/audio-to-ogg/scripts/convert.py --audio .agents/skills/fixtures/audio/han.wav --output tmp/audio/audio-to-ogg/han.ogg
 ```

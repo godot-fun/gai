@@ -21,5 +21,5 @@ Explicit audio track (0-based):
 Custom output path:
 
 ```bash
-.dependency/python/python .agents/skills/video-to-wav/scripts/convert.py --video .agents/skills/fixtures/video/opening.mp4 --output .agents/skills/fixtures/video/video-to-wav/opening.wav
+.dependency/python/python .agents/skills/video-to-wav/scripts/convert.py --video .agents/skills/fixtures/video/opening.mp4 --output tmp/video/video-to-wav/opening.wav
 ```

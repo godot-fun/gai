@@ -21,5 +21,5 @@ Force 16-bit PCM:
 Custom output path:
 
 ```bash
-.dependency/python/python .agents/skills/audio-to-wav/scripts/convert.py --audio .agents/skills/fixtures/audio/han.wav --output .agents/skills/fixtures/audio/audio-to-wav/han.wav
+.dependency/python/python .agents/skills/audio-to-wav/scripts/convert.py --audio .agents/skills/fixtures/audio/han.wav --output tmp/audio/audio-to-wav/han.wav
 ```

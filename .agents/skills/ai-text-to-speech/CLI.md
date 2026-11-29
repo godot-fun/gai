@@ -7,7 +7,7 @@ From repo root. Reference voice: `zhu_ba_jie.wav` in this folder. Needs a popula
 Unix: `.dependency/index-tts/.venv/bin/python`
 
 ```bash
-.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py --voice .agents/skills/fixtures/audio/zhu_ba_jie.wav --text "你好，欢迎来到这个世界。" --output .agents/skills/fixtures/tts
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py --voice .agents/skills/fixtures/audio/zhu_ba_jie.wav --text "你好，欢迎来到这个世界。" --output tmp/tts
 ```
 
 

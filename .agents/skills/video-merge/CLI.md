@@ -15,5 +15,5 @@ Manual CLI (default output: `<folder>/video-merge/<folder-name>.mp4`):
 Custom output path:
 
 ```bash
-.dependency/python/python .agents/skills/video-merge/scripts/merge.py --folder .agents/skills/fixtures/video --output .agents/skills/fixtures/video/video-merge/final.mp4
+.dependency/python/python .agents/skills/video-merge/scripts/merge.py --folder .agents/skills/fixtures/video --output tmp/video/video-merge/final.mp4
 ```

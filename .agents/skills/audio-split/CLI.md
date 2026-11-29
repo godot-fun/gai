@@ -21,5 +21,5 @@ Split at a specific time (seconds):
 Custom output directory:
 
 ```bash
-.dependency/python/python .agents/skills/audio-split/scripts/split.py --audio .agents/skills/fixtures/audio/han.wav --output .agents/skills/fixtures/split
+.dependency/python/python .agents/skills/audio-split/scripts/split.py --audio .agents/skills/fixtures/audio/han.wav --output tmp/split
 ```

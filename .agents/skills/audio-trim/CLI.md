@@ -21,5 +21,5 @@ Custom threshold:
 Custom output path:
 
 ```bash
-.dependency/python/python .agents/skills/audio-trim/scripts/trim.py --audio .agents/skills/fixtures/audio/han.wav --output .agents/skills/fixtures/trim
+.dependency/python/python .agents/skills/audio-trim/scripts/trim.py --audio .agents/skills/fixtures/audio/han.wav --output tmp/trim
 ```

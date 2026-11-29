@@ -15,5 +15,5 @@ Manual CLI (default output: `<video-dir>/video-4k-normalization/<basename>.mp4`)
 Custom output path:
 
 ```bash
-.dependency/python/python .agents/skills/video-4k-normalization/scripts/normalize.py --video .agents/skills/fixtures/video/opening.mp4 --output .agents/skills/fixtures/video/video-4k-normalization/opening.mp4
+.dependency/python/python .agents/skills/video-4k-normalization/scripts/normalize.py --video .agents/skills/fixtures/video/opening.mp4 --output tmp/video/video-4k-normalization/opening.mp4
 ```

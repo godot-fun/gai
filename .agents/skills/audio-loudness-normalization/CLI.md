@@ -21,5 +21,5 @@ Custom LUFS:
 Custom output path:
 
 ```bash
-.dependency/python/python .agents/skills/audio-loudness-normalization/scripts/normalize.py --audio .agents/skills/fixtures/audio/han.wav -output .agents/skills/fixtures/loudness
+.dependency/python/python .agents/skills/audio-loudness-normalization/scripts/normalize.py --audio .agents/skills/fixtures/audio/han.wav -output tmp/loudness
 ```

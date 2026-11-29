@@ -100,19 +100,14 @@ Use `.dependency/index-tts/.venv/bin/python` on Unix. Confirm `checkpoints/confi
 **Voice reference + text → WAV** (default output: `<voice-dir>/ai-text-to-speech/<voice-stem>.wav`):
 
 ```bash
-.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py \
-  --voice audio/voice/ref.wav \
-  --text "Hello, welcome to this world."
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py --voice audio/voice/ref.wav --text "Hello, welcome to this world."
 # → audio/voice/ai-text-to-speech/ref.wav
 ```
 
 Explicit output path:
 
 ```bash
-.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py \
-  --voice audio/voice/ref.wav \
-  --text "Hello, this is a test." \
-  --output audio/voice/ai-text-to-speech/hello.wav
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py --voice audio/voice/ref.wav --text "Hello, this is a test." --output audio/voice/ai-text-to-speech/hello.wav
 ```
 
 Directory (writes `<voice-stem>.wav` inside, e.g. `audio/voice/ai-text-to-speech/ref.wav`):
@@ -124,19 +119,13 @@ Directory (writes `<voice-stem>.wav` inside, e.g. `audio/voice/ai-text-to-speech
 Long script from a UTF-8 text file:
 
 ```bash
-.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py \
-  --voice audio/voice/ref.wav \
-  --text-file script/lines/intro.txt \
-  --output audio/voice/ai-text-to-speech/intro.wav
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py --voice audio/voice/ref.wav --text-file script/lines/intro.txt --output audio/voice/ai-text-to-speech/intro.wav
 ```
 
 FP16 (faster, less VRAM):
 
 ```bash
-.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py \
-  --voice audio/voice/ref.wav \
-  --text "Testing half-precision inference." \
-  --fp16
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py --voice audio/voice/ref.wav --text "Testing half-precision inference." --fp16
 ```
 
 ## Emotion control (optional)
@@ -151,20 +140,10 @@ FP16 (faster, less VRAM):
 
 ```bash
 # Emotion reference audio
-.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py \
-  --voice audio/voice/ref.wav \
-  --emotion-audio audio/voice/emo_sad.wav \
-  --emotion-weight 0.9 \
-  --text "The inn has gone rotten and started auctioning off rooms." \
-  --output audio/voice/ai-text-to-speech/sad_line.wav
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py --voice audio/voice/ref.wav --emotion-audio audio/voice/emo_sad.wav --emotion-weight 0.9 --text "The inn has gone rotten and started auctioning off rooms." --output audio/voice/ai-text-to-speech/sad_line.wav
 
 # Emotion description text
-.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py \
-  --voice audio/voice/ref.wav \
-  --emotion-text "afraid, tense" \
-  --emotion-weight 0.6 \
-  --text "Hide quickly! He is coming!" \
-  --output audio/voice/ai-text-to-speech/afraid_line.wav
+.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/ai-text-to-speech/scripts/tts.py --voice audio/voice/ref.wav --emotion-text "afraid, tense" --emotion-weight 0.6 --text "Hide quickly! He is coming!" --output audio/voice/ai-text-to-speech/afraid_line.wav
 ```
 
 Do not combine `--emotion-audio`, `--emotion-vector`, and `--emotion-text` / `--emotion-from-text` in conflicting ways — pick one emotion source.
