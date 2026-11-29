@@ -97,7 +97,7 @@ static func set_skill_in_prompt_enabled(enabled: bool) -> void:
 
 # --------------------------------------------------- Memory prompt ----------------------------------------------------
 
-## [MemoryToggle] — keep the memory index (MEMORY.md) inside new sessions.
+## [MemoryToggle] — keep the generated memory index inside new sessions.
 const MEMORY_IN_PROMPT_ENABLED_KEY := "agent_memory_in_prompt_enabled"
 
 

@@ -5,7 +5,7 @@
 - `cpp/`: godot-cpp GDExtension (C++ bindings for the Godot script API).
 - `test/`: Unit and integration tests for the reusable `zfoo/` framework only. Application-specific tests belong under their application directory (for example, `agent/test/`).
 - `.agents/skills/`: Reusable AI agent skills — each is self-contained (`SKILL.md`, `CLI.md`, optional `scripts/`); layout rules in [AGENTS.md](.agents/skills/AGENTS.md).
-- `.memory/`: Durable agent memory; [MEMORY.md](MEMORY.md) indexes it.
+- `.memory/`: Durable agent memory, one Markdown file per topic; written on first run and indexed from each file's front matter.
 
 
 ---

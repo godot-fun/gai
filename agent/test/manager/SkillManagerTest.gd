@@ -1,31 +1,7 @@
 extends RefCounted
 
-## Skill index only — what a `SKILL.md` declares, the shipped catalog, and the disk fingerprint. Row
-## text derived from a single summary lives in SkillSummaryTest.
-
-
-static func read_skill_name_and_description_test() -> void:
-	var text := "---\nname: audio-trim\ndescription: Trims silence.\n---\n\n# Audio Trim\n"
-	assert(SkillManager.read_skill_name(text) == "audio-trim")
-	assert(SkillManager.read_skill_description(text) == "Trims silence.")
-	pass
-
-
-## A folded description spans several lines on disk but is one row for the index and the popup.
-static func read_skill_description_joins_folded_lines_test() -> void:
-	var text := "---\nname: storyboard\ndescription: >-\n  Turns materials into a storyboard\n  with bilingual narration.\n---\n"
-	assert(SkillManager.read_skill_description(text) == "Turns materials into a storyboard with bilingual narration.")
-	pass
-
-
-static func read_skill_name_and_description_need_the_opening_delimiter_test() -> void:
-	var text := "# Audio Trim\n\nBody."
-	assert(SkillManager.front_matter_lines(text).is_empty())
-	assert(StringUtils.is_blank(SkillManager.read_skill_name(text)))
-	assert(StringUtils.is_blank(SkillManager.read_skill_description(text)))
-	assert(StringUtils.is_blank(SkillManager.read_skill_name("")))
-	assert(StringUtils.is_blank(SkillManager.read_skill_description("")))
-	pass
+## Skill index only — the shipped skills, the layering, and the disk fingerprint. Front-matter parsing
+## lives in MarkdownFrontMatterTest, row text derived from a single summary in SkillSummaryTest.
 
 
 ## Every shipped skill must survive parsing, otherwise the popup would silently lose summaries.

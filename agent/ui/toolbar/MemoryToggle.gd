@@ -1,7 +1,7 @@
 class_name MemoryToggle
 extends RefCounted
 
-## Toolbar toggle for the memory index (MEMORY.md).
+## Toolbar toggle for the generated memory index.
 
 var button: Button
 

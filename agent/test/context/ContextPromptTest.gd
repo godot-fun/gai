@@ -188,3 +188,38 @@ static func skill_index_is_empty_without_skills_test() -> void:
 	var no_folders: Dictionary[String, String] = {}
 	assert(SkillPrompt.build_index([] as Array[SkillSummary], no_folders) == StringUtils.EMPTY)
 	pass
+
+
+
+## The index is generated from the folder, so every file links its absolute path and its own description is
+## the row: the memory files are the only list of what memory holds.
+static func memory_index_lists_the_files_test() -> void:
+	var summaries: Array[MemorySummary] = [
+		MemorySummary.new("focus", "Records the current task.", "C:/app/.memory/focus.md"),
+		MemorySummary.new("scratch", "", "C:/My App/.memory/scratch.md"),
+	]
+	var index := MemoryPrompt.build_index(summaries, "C:/app/.memory")
+	assert(index.begins_with("# Memory"))
+	assert(index.contains("C:/app/.memory"))
+	assert(index.contains("- [focus](<C:/app/.memory/focus.md>) — Records the current task."))
+	# A file without a description still gets its row, and a path with a blank stays bracketed.
+	assert(index.contains("- [scratch](<C:/My App/.memory/scratch.md>)"))
+	assert(index.contains(MemoryPrompt.MEMORY_RULES))
+	pass
+
+
+## No memory file means no context message at all, so an empty folder never adds an empty index.
+static func memory_index_is_empty_without_files_test() -> void:
+	assert(MemoryPrompt.build_index([] as Array[MemorySummary], "C:/app/.memory") == StringUtils.EMPTY)
+	pass
+
+
+## The maintenance prompt carries the same index a session sees, so the agent that edits memory follows the
+## same rules and names the same absolute folder.
+static func memory_update_prompt_carries_the_index_test() -> void:
+	var index := "- [focus](<C:/app/.memory/focus.md>) — Records the current task."
+	var prompt := MemoryPrompt.build_update_prompt(index, "C:/app/.memory")
+	assert(prompt.contains("C:/app/.memory"))
+	assert(prompt.contains(index))
+	assert(prompt.contains("Done"))
+	pass

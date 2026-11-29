@@ -1,18 +1,15 @@
 class_name MemoryPrompt
 extends RefCounted
 
-## Memory prompt — loads the app's `MEMORY.md` once and caches its text.
+## Memory prompt — the index of the app's `.memory/` files, generated from the folder every time it is
+## reloaded, so nothing beyond those files themselves has to exist.
 ##
-## Memory belongs to the app dir, not to the opened workspace: only the app dir ships `MEMORY.md` and
-## `.memory/`, so a workspace switch never changes it. The index is appended to a session last, after the
-## skill index, and identified by [SystemChatMessage] text so it can be removed without disturbing other
-## messages. [method reload_memory_context] re-reads the file, so a new session picks up an edit without
-## restarting the app. Also owns the update prompt the maintenance agent runs on.
-
-
-const MEMORY_PATH := "MEMORY.md"
-## Folder of the memory files themselves, beside the index.
-const MEMORY_SUBDIR := ".memory"
+## Memory belongs to the app dir, not to the opened workspace: the folder is scanned there, and each row
+## links the absolute file because agent tool paths resolve against the workspace. The index is appended to
+## a session last, after the skill index, and identified by [SystemChatMessage] text so it can be removed
+## without disturbing other messages. [method reload_memory_context] rebuilds it, so a new session sees an
+## added, edited, or dropped file without restarting the app. Also owns the update prompt the maintenance
+## agent runs on.
 
 static var memory_context: String = ""
 
@@ -22,16 +19,8 @@ static func _static_init() -> void:
 	pass
 
 
-## Absolute `MEMORY.md` path in the app dir.
-static func get_memory_path() -> String:
-	return Workspace.get_app_dir().path_join(MEMORY_PATH)
-
-
 static func reload_memory_context() -> String:
-	memory_context = ""
-	var path := get_memory_path()
-	if FileAccess.file_exists(path):
-		memory_context = FileUtils.read_file_to_string(path)
+	memory_context = build_memory_context()
 	return memory_context
 
 
@@ -43,28 +32,80 @@ static func has_memory_context() -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Index
+# ---------------------------------------------------------------------------
+
+## Rules of the folder itself, kept here rather than in a memory file: they describe the protocol every
+## file follows, so no file has to repeat them or keep them up to date.
+const MEMORY_RULES := """## Rules
+1. Read the files a task needs, and always `user` and `focus` when resuming work.
+2. Treat stored memory as context, not unquestionable truth; verify it when accuracy matters.
+3. Keep durable facts and standing rules — never conversation transcripts, and never passwords, access tokens, private keys, or other secrets.
+4. Keep project implementation notes and repository conventions in the repository, not in memory.
+5. Every entry carries `Updated` (YYYY-MM-DD), `Source`, and `Confidence` (Confirmed / Inferred / Unverified).
+6. Every file is Markdown with `---` front matter: `name` labels it and `description` says what it holds and when to read it — that description is its row here, so keep it to a couple of sentences. A new `.md` file in the folder appears in this index on the next session."""
+
+
+## The live index for the app's `.memory/` folder.
+static func build_memory_context() -> String:
+	return build_index(MemoryManager.get_summaries(), MemoryManager.get_memory_dir())
+
+
+## Renders the index from summaries alone — no disk reads, so a test can feed its own rows. Empty when the
+## folder holds no file, which keeps the memory context out of that session.
+static func build_index(summaries: Array[MemorySummary], memory_dir: String) -> String:
+	if summaries.is_empty():
+		return StringUtils.EMPTY
+	var builder := StringBuilder.new()
+	builder.append_line("# Memory")
+	builder.append_line()
+	builder.append_line(StringUtils.format(
+		"Durable memory of this agent: one Markdown file per topic under `{}`. It belongs to the app dir — the "
+		+ "folder the app runs from — never to the open workspace, so every row links the absolute file: read "
+		+ "and edit those paths as they are, and let each file's own text decide how it is written.",
+		memory_dir
+	))
+	builder.append_line()
+	builder.append_line("## Files")
+	builder.append_line()
+	for summary: MemorySummary in summaries:
+		var line := StringUtils.format("- [{}](<{}>)", summary.name, summary.path)
+		if StringUtils.is_not_blank(summary.description):
+			line = StringUtils.format("{} — {}", line, summary.description)
+		builder.append_line(line)
+	builder.append_line()
+	builder.append_line(MEMORY_RULES)
+	return builder.build_string().strip_edges()
+
+
+# ---------------------------------------------------------------------------
 # Maintenance
 # ---------------------------------------------------------------------------
 
-const MEMORY_PREFIX := "Previous compacted context:"
+const PREVIOUS_CONTEXT_PREFIX := "Previous compacted context:"
 
-## Template of the update prompt; the memory folder and index are filled in per run.
+## Template of the update prompt; the memory folder and the index go in per run, so the maintenance agent
+## starts from the same rules and the same list a normal session sees.
 const MEMORY_UPDATE_PROMPT := """Update the durable memory under `{}` with information from this conversation that is worth keeping.
 
+{}
+
 Work immediately without explaining or planning:
-1. Read `{}`.
-2. If nothing is worth retaining, return `Done` without reading other files.
-3. Otherwise, read only the directly relevant memory files and update them in place with the fewest tool calls.
-
-Rewrite `focus.md` completely when the active task changes, and keep it short. Replace a standing fact or rule in `user.md`, `relationships.md`, or `goals.md` when a new statement supersedes it. Append to `experiences.md` without rewriting older entries; when a lesson becomes a standing rule, move the rule into `user.md` and leave a pointer. Do not store transcripts, secrets, or project implementation notes. Never create memory files beyond those listed in the index, and never edit outside `{}`. Return only `Done`."""
+1. Read only the files this conversation touches.
+2. If nothing is worth retaining, return `Done` without reading any file.
+3. Otherwise, update those files in place with the fewest tool calls, replacing what is outdated instead of appending to it, and keep each file's front matter and its own instructions intact. Never create a file outside `{}`. Return only `Done`."""
 
 
-## The update prompt for one maintenance run, with the app's memory paths filled in.
+## The update prompt for one maintenance run, with the memory folder and its index filled in.
 static func build_memory_update_prompt() -> String:
-	var dir := Workspace.get_app_dir().path_join(MEMORY_SUBDIR)
-	return StringUtils.format(MEMORY_UPDATE_PROMPT, dir, get_memory_path(), dir)
+	return build_update_prompt(build_memory_context(), MemoryManager.get_memory_dir())
+
+
+## The update prompt from an explicit index and folder, so a test can feed its own instead of the live ones.
+static func build_update_prompt(index: String, memory_dir: String) -> String:
+	return StringUtils.format(MEMORY_UPDATE_PROMPT, memory_dir, index, memory_dir)
 
 
 ## Labels a prior summary so the memory-maintenance agent treats it as compacted history.
-static func build_memory_context(summary: String) -> String:
-	return MEMORY_PREFIX + FileUtils.NEWLINE_LF + summary
+static func build_previous_context(summary: String) -> String:
+	return PREVIOUS_CONTEXT_PREFIX + FileUtils.NEWLINE_LF + summary

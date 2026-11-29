@@ -87,10 +87,10 @@ Four files can join a session, and each one has a toolbar toggle, so a single co
 | --- | --- |
 | [`AGENTS.md`](AGENTS.md) | Repository map, GDScript conventions, and testing rules — the agent's standing instructions for this project |
 | `SYSTEM.md` | Not shipped with the repo: create one to replace the generated system prompt — workspace path, Godot version, dependency paths, and OS facts — with your own text |
-| [`MEMORY.md`](MEMORY.md) | Index of the durable memory under `.memory/` — current task, rules, goals, relationships, past experiences; curated by a background agent during compaction |
+| `.memory/` | Durable memory, one Markdown file per topic — created in the app dir on first run, indexed from each file's front matter, curated by a background agent during compaction |
 | [`.agents/skills/README.md`](.agents/skills/README.md) | Hand-written catalog of the skills — for people and other agents; the app builds its own index from the skill folders instead, grouped into `Workspace skills` then `Built-in skills` |
 
-`AGENTS.md` and `MEMORY.md` are appended as extra context messages, together with a skill index the app generates from `.agents/skills/`; `SYSTEM.md` is the only one that replaces the base prompt instead of adding to it. `MEMORY.md` and `.memory/` are read from (and written in) the app dir only — switching workspace never changes them.
+`AGENTS.md` is appended as an extra context message, together with two indexes the app generates itself: one from the skill folders under `.agents/skills/`, one from the memory files under `.memory/`; `SYSTEM.md` is the only one that replaces the base prompt instead of adding to it. `.memory/` is read from (and written in) the app dir only — switching workspace never changes it — and each generated row links the absolute file, since agent tool paths resolve against the workspace.
 
 Edit any of them and the next new session already sees the change — no app restart needed.
 
@@ -149,8 +149,8 @@ Copy `web/mcp.example.json` to `web/mcp.json`, list stdio or Streamable HTTP ser
 agent/  desktop agent · editor · tools · MCP · local servers
 web/    Node.js browser + MCP gateway        cpp/   godot-cpp GDExtension
 zfoo/   reusable Godot framework              .dependency/  isolated runtimes
-.agents/skills/  skill definitions, docs, scripts   .memory/  durable agent memory
-.agents/skills/README.md  skill index               MEMORY.md     memory index
+.agents/skills/  skill definitions, docs, scripts   .memory/  durable memory, written on first run
+.agents/skills/README.md  skill index               (its *.md files are the generated index)
 test/   zfoo tests                           agent/test/   app tests
 .gai/        launcher data dir. cloud/ is Steam Cloud synced (sessions, note, model profiles,
              setting.config); cache/ app-wide caches; checkpoints/ shadow git repos; Godot/ the

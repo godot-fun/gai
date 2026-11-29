@@ -405,11 +405,11 @@ func local_link_resolution_test() -> void:
 func workspace_link_search_test() -> void:
 	var previous_workspace := Workspace.get_workspace_dir()
 	assert(Workspace.set_workspace_dir(FileUtils.get_project_root_path()))
-	var reply_markdown := MarkdownHelper.create_rich_text_label(Color.WHITE, "focus.md 记录了当前任务", true)
+	var reply_markdown := MarkdownHelper.create_rich_text_label(Color.WHITE, "SkillSummary.gd 定义了一行索引", true)
 	# Bare name, only present in a subfolder, found by searching the whole workspace.
-	var focus_path := Workspace.resolve_workspace_path(".memory/focus.md")
-	assert(await MarkdownHelper.async_search_link_file("focus.md", reply_markdown) == focus_path)
-	assert(await MarkdownHelper.async_search_link_file("focus.md#intro", reply_markdown) == focus_path)
+	var summary_path := Workspace.resolve_workspace_path("agent/manager/skill/SkillSummary.gd")
+	assert(await MarkdownHelper.async_search_link_file("SkillSummary.gd", reply_markdown) == summary_path)
+	assert(await MarkdownHelper.async_search_link_file("SkillSummary.gd#intro", reply_markdown) == summary_path)
 	# Several README.md files exist; the body decides which one the link means.
 	var workflow_path := Workspace.resolve_workspace_path("agent/app/workflow/README.md")
 	var workflow_markdown := MarkdownHelper.create_rich_text_label(Color.WHITE, FileUtils.read_file_to_string(workflow_path), true)

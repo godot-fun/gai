@@ -1,8 +1,8 @@
 class_name SkillManager
 extends Object
 
-## Skill index for `.agents/skills`: one [SkillSummary] per skill folder, parsed from its `SKILL.md`
-## front matter. Two folders are scanned — the open workspace first, then the app dir, each one a
+## Skill index for `.agents/skills`: one [SkillSummary] per skill folder, parsed by [MarkdownFrontMatter] from its
+## `SKILL.md` front matter. Two folders are scanned — the open workspace first, then the app dir, each one a
 ## [constant SkillSummary.SOURCE_WORKSPACE] / [constant SkillSummary.SOURCE_BUILTIN] key to its
 ## `.agents/skills` folder — so a workspace skill shadows its same-named built-in one while built-in
 ## skills stay available in every workspace.
@@ -10,9 +10,6 @@ extends Object
 
 const SKILL_DIR := ".agents/skills"
 const SKILL_FILE := "SKILL.md"
-const FRONT_MATTER_DELIMITER := "---"
-## YAML marks that make `description` continue on the following indented lines.
-const BLOCK_SCALAR_MARKS: Array[String] = [">", ">-", ">+", "|", "|-", "|+"]
 ## Cached summaries sorted by name, plus the disk state they were read from.
 static var summaries: Array[SkillSummary] = []
 ## Disk fingerprint the cached [member summaries] were parsed from — see [method build_folder_signature].
@@ -99,61 +96,10 @@ static func load_summary(path: String, fallback_name: String, folder: String = "
 	if not FileAccess.file_exists(path):
 		return null
 	var text := FileUtils.read_file_to_string(path)
-	var name := read_skill_name(text)
+	var name := MarkdownFrontMatter.read_value(text, "name")
 	if name.is_empty():
 		name = fallback_name.strip_edges()
 	if name.is_empty():
 		return null
 	var skill_folder := folder if StringUtils.is_not_blank(folder) else path.get_base_dir()
-	return SkillSummary.new(name, read_skill_description(text), skill_folder, source)
-
-
-## The lines between the first two `---` of a `SKILL.md` text — the only part the index reads. Empty when
-## the text does not open with the delimiter, so a plain document behaves like one without front matter.
-static func front_matter_lines(text: String) -> PackedStringArray:
-	var lines := PackedStringArray()
-	var document := FileUtils.normalize_line_endings_to_lf(text).split(FileUtils.NEWLINE_LF)
-	if document.is_empty() or document[0].strip_edges() != FRONT_MATTER_DELIMITER:
-		return lines
-	for index in range(1, document.size()):
-		# The first line is the opening delimiter, so anything later that matches it closes the block.
-		if document[index].strip_edges() == FRONT_MATTER_DELIMITER:
-			break
-		lines.append(document[index])
-	return lines
-
-
-## The `name` a `SKILL.md` declares, or empty when it declares none.
-static func read_skill_name(text: String) -> String:
-	for line: String in front_matter_lines(text):
-		var separator := line.find(":")
-		if separator > 0 and line.substr(0, separator).strip_edges() == "name":
-			return line.substr(separator + 1).strip_edges()
-	return StringUtils.EMPTY
-
-
-## The whole `description` a `SKILL.md` declares: the prompt index keeps every trigger word, and a popup
-## row takes only its first sentence. A folded (`>-`) or literal (`|`) description is joined onto one
-## line, because both want a single row. Empty when the file declares none.
-static func read_skill_description(text: String) -> String:
-	var lines := front_matter_lines(text)
-	for index in lines.size():
-		var separator := lines[index].find(":")
-		if separator <= 0 or lines[index].substr(0, separator).strip_edges() != "description":
-			continue
-		var value := lines[index].substr(separator + 1).strip_edges()
-		if not BLOCK_SCALAR_MARKS.has(value):
-			return value
-		var block: Array[String] = []
-		var next := index + 1
-		# An indented line continues the block — indented blank lines inside it included — and the first
-		# line that is neither blank nor indented (the closing delimiter or the next key) ends it.
-		while next < lines.size() and (
-			lines[next].is_empty()
-			or lines[next].begins_with(" ")
-			or lines[next].begins_with("\t")
-		):
-			block.append(lines[next].strip_edges())
-			next += 1
-		return " ".join(PackedStringArray(block)).strip_edges()
-	return StringUtils.EMPTY
+	return SkillSummary.new(name, MarkdownFrontMatter.read_value(text, "description"), skill_folder, source)

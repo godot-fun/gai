@@ -87,13 +87,16 @@ static func chat_list_cache_removes_entries_from_index_test() -> void:
 	pass
 
 
-## Memory is the app's, not the workspace's: the index is read from the app dir.
+## Memory is the app's, not the workspace's: the index is generated from the `.memory/` folder in the app
+## dir, and every row links the absolute file there, since tool paths resolve against the workspace.
 static func memory_prompt_reads_app_memory_test() -> void:
-	var memory_path := MemoryPrompt.get_memory_path()
-	assert(FileAccess.file_exists(memory_path))
+	MemoryManager.ensure_memory_files()
+	var summaries := MemoryManager.get_summaries()
+	assert(summaries.size() > 0)
 	MemoryPrompt.reload_memory_context()
 	assert(MemoryPrompt.has_memory_context())
-	assert(MemoryPrompt.get_memory_context() == FileUtils.read_file_to_string(memory_path))
+	assert(MemoryPrompt.get_memory_context() == MemoryPrompt.build_memory_context())
+	assert(MemoryPrompt.get_memory_context().contains(summaries[0].path))
 	pass
 
 
@@ -167,10 +170,11 @@ static func compaction_extract_summary_test() -> void:
 	pass
 
 
-## Compaction replaces the stale memory message with what the app's `MEMORY.md` holds now, and it does so
-## before the session-change notification — so observers rebuild the transcript from fresh text.
+## Compaction replaces the stale memory message with the index the app's `.memory/` folder yields now, and
+## it does so before the session-change notification — so observers rebuild the transcript from fresh text.
 static func compaction_refreshes_memory_before_notification_test() -> void:
-	var refreshed_context := FileUtils.read_file_to_string(MemoryPrompt.get_memory_path())
+	MemoryManager.ensure_memory_files()
+	var refreshed_context := MemoryPrompt.build_memory_context()
 	var previous_context := "stale memory snapshot"
 	var session := AgentSession.new(42)
 	session.messages.append(ChatMessage.system(previous_context))
@@ -198,7 +202,7 @@ static func memory_messages_drop_thinking_and_tool_protocol_test() -> void:
 	var memory_messages := MemoryManager.collect_memory_messages(messages)
 	assert(memory_messages.size() == 3)
 	assert(memory_messages[0].role == ChatMessage.ROLE_USER)
-	assert(((memory_messages[0] as UserChatMessage).parts[0] as UserTextPart).text == MemoryPrompt.build_memory_context("previous work"))
+	assert(((memory_messages[0] as UserChatMessage).parts[0] as UserTextPart).text == MemoryPrompt.build_previous_context("previous work"))
 	assert(memory_messages[1].role == ChatMessage.ROLE_USER and ((memory_messages[1] as UserChatMessage).parts[0] as UserTextPart).text == "question")
 	assert(memory_messages[2] is AssistantChatMessage)
 	var answer := memory_messages[2] as AssistantChatMessage
