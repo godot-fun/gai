@@ -6,16 +6,18 @@ const REQUEST_TIMEOUT_MILLIS := 5 * TimeUtils.MILLIS_PER_MINUTE
 var api_key: String
 var base_url: String
 var model: String
+var proxy_address: String
 ## Optional OpenAI-compatible reasoning effort (`low`, `high`, or `max`).
-var reasoning_effort: String = ""
+var reasoning_effort: String = StringUtils.EMPTY
 ## Optional cancellation scope; cancelling it aborts the in-flight request (see CancelScope).
 var cancel_scope: CancelScope = CancelScope.new()
 
 
-func _init(p_api_key: String, p_base_url: String, p_model: String) -> void:
+func _init(p_api_key: String, p_base_url: String, p_model: String, p_proxy_address: String = StringUtils.EMPTY) -> void:
 	api_key = p_api_key
 	base_url = p_base_url
 	model = p_model
+	proxy_address = p_proxy_address
 	pass
 
 
@@ -39,18 +41,18 @@ func check_request(messages: Array[ChatMessage]) -> String:
 # Non-stream chat — plain assistant text only (no tool_calls, reasoning, or usage). Agent loops and tool
 # rounds should use [method async_chat_messages_stream] and [OpenAiCompletion] instead.
 ## Non-stream single-turn assistant text (builds system + user messages). Same as [method async_chat_messages_text].
-func async_chat_text(prompt: String, system_prompt: String = "", proxy: String = "", response_format: String = "") -> String:
+func async_chat_text(prompt: String, system_prompt: String = StringUtils.EMPTY, response_format: String = StringUtils.EMPTY) -> String:
 	var messages: Array[ChatMessage] = []
 	if StringUtils.is_not_blank(system_prompt):
 		messages.append(ChatMessage.system(system_prompt))
 	messages.append(ChatMessage.user(prompt))
-	return await async_chat_messages_text(messages, proxy, response_format)
+	return await async_chat_messages_text(messages, response_format)
 
 
 ## Non-stream assistant **text** from [param messages] — reads only [code]choices[0].message.content[/code].
 ## Tool-call replies, reasoning-only payloads, and blank [code]content[/code] count as failure ([member StringUtils.EMPTY]).
 ## For tools, streaming, [member OpenAiCompletion.reasoning_content], or [member OpenAiCompletion.usage], use [method async_chat_messages_stream].
-func async_chat_messages_text(messages: Array[ChatMessage], proxy: String = "", response_format: String = "") -> String:
+func async_chat_messages_text(messages: Array[ChatMessage], response_format: String = StringUtils.EMPTY) -> String:
 	if StringUtils.is_not_blank(check_request(messages)):
 		return StringUtils.EMPTY
 	var request := OpenAiRequest.new(model, messages, false)
@@ -59,7 +61,7 @@ func async_chat_messages_text(messages: Array[ChatMessage], proxy: String = "", 
 	if StringUtils.is_not_blank(response_format):
 		request.response_format = response_format
 	var request_body: String = await ExecutorHelper.async_execute_pooled(request.to_json)
-	var response := await HttpHelper.async_post(base_url, request_body, build_headers(), REQUEST_TIMEOUT_MILLIS, proxy, Callable(), cancel_scope)
+	var response := await HttpHelper.async_post(base_url, request_body, build_headers(), REQUEST_TIMEOUT_MILLIS, proxy_address, Callable(), cancel_scope)
 	if not response.is_ok():
 		Log.error("OpenAI request failed, http code:[{}], {}", response.code, StringUtils.truncate(response.get_error_string(), 512))
 		return StringUtils.EMPTY
@@ -81,7 +83,7 @@ func async_chat_messages_text(messages: Array[ChatMessage], proxy: String = "", 
 	if typeof(message) != TYPE_DICTIONARY:
 		Log.error("OpenAI response message is invalid body:[{}]", StringUtils.truncate(body, 512))
 		return StringUtils.EMPTY
-	var content := str(message.get("content", ""))
+	var content := str(message.get("content", StringUtils.EMPTY))
 	if StringUtils.is_blank(content):
 		Log.error("OpenAI response missing content body:[{}]", StringUtils.truncate(body, 512))
 		return StringUtils.EMPTY
@@ -102,7 +104,7 @@ func async_chat_messages_text(messages: Array[ChatMessage], proxy: String = "", 
 
 ## Full chat completion (content, reasoning, tool_calls, usage, finish_reason). Prefer this for agent loops.
 ## on_delta(delta, stream_kind) — stream_kind is STREAM_KIND_CONTENT or STREAM_KIND_REASONING.
-func async_chat_messages_stream(messages: Array[ChatMessage], tools: Array[ToolDef] = [], proxy: String = "", on_delta: Callable = Callable()) -> OpenAiCompletion:
+func async_chat_messages_stream(messages: Array[ChatMessage], tools: Array[ToolDef] = [], on_delta: Callable = Callable()) -> OpenAiCompletion:
 	var request_error := check_request(messages)
 	if StringUtils.is_not_blank(request_error):
 		return OpenAiCompletion.failure(request_error)
@@ -119,7 +121,7 @@ func async_chat_messages_stream(messages: Array[ChatMessage], tools: Array[ToolD
 		pending_build.append_if_not_empty(remaining)
 		pass
 	var response := await HttpHelper.async_post(base_url, request_body, build_headers(true)
-			, REQUEST_TIMEOUT_MILLIS, proxy, on_chunk, cancel_scope)
+			, REQUEST_TIMEOUT_MILLIS, proxy_address, on_chunk, cancel_scope)
 	if not response.is_ok():
 		var result := OpenAiCompletion.failure(StringUtils.format("request failed, http code:[{}], {}", response.code, response.get_error_string()))
 		Log.error("OpenAI stream failed:[{}]", result.error)

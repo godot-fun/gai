@@ -1,6 +1,13 @@
 var client := OpenAiClient.new("test-key", "https://api.example.com/v1/chat/completions", "test-model")
 
 
+func proxy_address_is_client_configuration_test() -> void:
+	var proxy_client := OpenAiClient.new("test-key", "https://api.example.com/v1/chat/completions", "test-model", "127.0.0.1:7890")
+	assert(proxy_client.proxy_address == "127.0.0.1:7890")
+	assert(client.proxy_address == StringUtils.EMPTY)
+	pass
+
+
 func consume_sse_buffer_test() -> void:
 	var deltas: Array[String] = []
 	var on_delta := func(delta: String, stream_kind: String) -> void:

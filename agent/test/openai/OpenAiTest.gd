@@ -29,7 +29,6 @@ func on_chat_stream_pressed() -> void:
 	var completion := await client.async_chat_messages_stream(
 		messages,
 		[],
-			"",
 		func(delta: String, stream_kind: String) -> void:
 			Log.info("OpenAI delta:[{}]", delta)
 	)

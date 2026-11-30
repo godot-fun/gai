@@ -92,19 +92,19 @@ Tool wire types live under `zfoo/ai/tool/`:
 MCP tools use `McpFunctionToolDef` in `agent/mcp/` and register through `AgentToolRegistry`.
 
 ```gdscript
-var client := OpenAiClient.new(OS.get_environment("OPENAI_API_KEY"), "https://api.deepseek.com/chat/completions", "deepseek-v4-flash")
+var client := OpenAiClient.new(OS.get_environment("OPENAI_API_KEY"), "https://api.deepseek.com/chat/completions", "deepseek-v4-flash", proxy_address)
 # Optional: one CancelScope per run aborts in-flight HTTP for that client
 client.cancel_scope = CancelScope.new()
 
 # Non-stream — plain assistant text only (choices[0].message.content). No tool_calls, reasoning, or usage.
 # Use for short one-shot replies (e.g. Sense). Agent / tool loops use async_chat_messages_stream instead.
-var reply: String = await client.async_chat_text("hello", "you are a helpful assistant", proxy_address)
+var reply: String = await client.async_chat_text("hello", "you are a helpful assistant")
 
 var messages: Array[ChatMessage] = [ChatMessage.system("you are a helpful assistant"), ChatMessage.user("hello")]
-var text: String = await client.async_chat_messages_text(messages, proxy_address)
+var text: String = await client.async_chat_messages_text(messages)
 
 # Streaming — full OpenAiCompletion; on_delta(delta, stream_kind) for UI
-var stream_completion := await client.async_chat_messages_stream(messages, tool_defs, proxy_address,
+var stream_completion := await client.async_chat_messages_stream(messages, tool_defs,
 	func(delta: String, stream_kind: String) -> void: print(delta))
 var streamed := stream_completion.content
 ```

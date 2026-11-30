@@ -119,7 +119,7 @@ static func set_reasoning_effort(reasoning_effort: String) -> bool:
 static func get_client(model: String = "") -> OpenAiClient:
 	var index := find_profile_index(model)
 	var profile := config.profiles[index] if index >= 0 else get_active_profile()
-	return OpenAiClient.new(profile.api_token, profile.api_url, profile.model)
+	return OpenAiClient.new(profile.api_token, profile.api_url, profile.model, NetworkSetting.get_proxy_address())
 
 
 # ----------------------------------------------------------------------------------------------------------------------
