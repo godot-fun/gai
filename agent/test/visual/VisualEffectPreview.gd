@@ -31,6 +31,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 			{"type": VisualControl.Type.CONTEXT_MEMORY_RIVER, "label": "Context Memory River"},
 			{"type": VisualControl.Type.MATRIX_RAIN, "label": "Matrix Rain"},
 			{"type": VisualControl.Type.PIANO_RHYTHM, "label": "Piano Rhythm"},
+			{"type": VisualControl.Type.PROMPT_VORTEX, "label": "Prompt Vortex"},
 		],
 	},
 	{
@@ -97,7 +98,6 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 			{"type": VisualControl.Type.INTERFACE_DELAMINATION, "label": "Interface Delamination"},
 			{"type": VisualControl.Type.ZERO_GRAVITY, "label": "Zero Gravity"},
 			{"type": VisualControl.Type.RECURSIVE_REALITY_COLLAPSE, "label": "Recursive Reality Collapse"},
-			{"type": VisualControl.Type.PROMPT_VORTEX, "label": "Prompt Vortex"},
 			{"type": VisualControl.Type.BLACK_RUBIKS_CUBE, "label": "Black Rubik's Cube"},
 		],
 	},
