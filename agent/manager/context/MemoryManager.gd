@@ -40,7 +40,7 @@ static func ensure_memory_files(folder: String = "") -> void:
 	if not get_summaries(dir).is_empty():
 		return
 	DirAccess.make_dir_recursive_absolute(dir)
-	for file_name: String in MemoryTemplate.FILES:
+	for file_name: String in MemoryTemplate.FILE_ORDER:
 		var path := dir.path_join(file_name)
 		if FileAccess.file_exists(path):
 			continue
@@ -69,7 +69,7 @@ static func get_summaries(folder: String = "") -> Array[MemorySummary]:
 		if path.get_extension().to_lower() == "md":
 			paths[path.get_file()] = path
 	var file_names: Array[String] = []
-	for file_name: String in MemoryTemplate.FILES:
+	for file_name: String in MemoryTemplate.FILE_ORDER:
 		file_names.append(file_name)
 	var added: Array[String] = []
 	for file_name: String in paths:

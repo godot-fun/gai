@@ -149,10 +149,27 @@ description: Records people, teams, and organizations that still matter across t
 ## and the order the generated index lists them in — so it runs from what shapes every turn to what is read
 ## for a narrower situation: who the user is and how to talk to them, what the task is now, what outlives the
 ## task, the lessons already learned, and finally the people and teams a task may involve.
+## Global memory is loaded before workspace memory so stable identity and rules establish the baseline
+## before project-specific context is applied.
+const GLOBAL_FILE_ORDER: Array[String] = [
+	"user.md",
+	"goals.md",
+	"relationships.md",
+]
+
+const WORKSPACE_FILE_ORDER: Array[String] = [
+	"focus.md",
+	"experiences.md",
+]
+
+## Explicit semantic order used when files are written and shown in the memory index.
+## Keep this separate from [constant FILES]: Dictionary iteration order is not a sorting contract.
+const FILE_ORDER: Array[String] = GLOBAL_FILE_ORDER + WORKSPACE_FILE_ORDER
+
 const FILES: Dictionary[String, String] = {
 	"user.md": USER,
-	"focus.md": FOCUS,
 	"goals.md": GOALS,
-	"experiences.md": EXPERIENCES,
 	"relationships.md": RELATIONSHIPS,
+	"focus.md": FOCUS,
+	"experiences.md": EXPERIENCES,
 }
