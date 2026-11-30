@@ -22,6 +22,16 @@ static func translations_exist_test() -> void:
 	pass
 
 
+## The interface behind must stay visible: the wall paints its own ink and nothing else, so no
+## dimming, field tint or vignette is allowed to cover the chat.
+static func vortex_paints_only_its_own_ink_test() -> void:
+	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/prompt_vortex/PromptVortex.gdshader")
+	for veil: String in ["screen_dim", "screen_lift", "field_color", "vignette_strength", "glow_gain"]:
+		assert(not source.contains(veil), "the vortex must not veil the interface: %s" % veil)
+	assert(source.contains("vec3 treated = mix(screen, ink, clamp(vortex.a, 0.0, 1.0))"))
+	pass
+
+
 static func art_wall_keeps_every_prompt_row_test() -> void:
 	assert(PromptVortex.ART_LINES.size() == 65)
 	for line: String in PromptVortex.ART_LINES:

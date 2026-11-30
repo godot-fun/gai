@@ -12,8 +12,9 @@ shader_type canvas_item;
 // white over the swirling characters of the same cells, gated by a per-cell mask. The banner is a
 // fixed raster in output space, so it is sampled continuously rather than cell by cell.
 //
-// Unlike the opaque hero, nothing is painted over the screen: the interface is only dimmed and
-// lifted toward the hero's navy field, then the vortex light is added on top of it.
+// Unlike the opaque hero, nothing is painted over the screen: the interface behind is left exactly
+// as it is and only the wall itself is composited on top of it, so the swirl reads as ink over the
+// live chat instead of a veil across it.
 //
 // The wall/logo textures are rendered once by PromptVortex.gd, so a frame costs one shader run.
 
@@ -37,19 +38,12 @@ uniform vec2 logo_cell_count = vec2(47.0, 7.0);
 // Size of the wordmark textures in pixels.
 uniform vec2 logo_size_px = vec2(1.0);
 uniform float logo_fade = 0.0;
-// hsl(220, 48%, 48%) prompt ink, and the #061434 field the interface is lifted toward.
-uniform vec4 ink_color : source_color = vec4(0.2496, 0.4032, 0.7104, 1.0);
-uniform vec4 field_color : source_color = vec4(0.0235, 0.0784, 0.2039, 1.0);
-uniform float screen_dim : hint_range(0.0, 1.0) = 0.82;
-uniform float screen_lift : hint_range(0.0, 1.0) = 0.14;
-uniform float glow_gain = 1.8;
-uniform float vignette_strength : hint_range(0.0, 1.0) = 0.30;
+// Prompt ink, and the strength of the moving scanlines that travel with the wall.
+uniform vec4 ink_color : source_color = vec4(0.235, 0.400, 0.760, 1.0);
 uniform float scanline_opacity : hint_range(0.0, 1.0) = 0.4;
 
 const float CURVATURE_DURATION_MS = 3000.0;
 const float SCANLINE_SPEED = 0.0000005;
-// The page gradient of the hero, now only tinting the edges behind the curved frame.
-const float STAGE_GRADIENT_START = 0.3;
 
 float ease_out_quad(float t) {
 	return t * (2.0 - t);
@@ -122,34 +116,29 @@ void fragment() {
 	curved *= 1.0 - 0.085 * curvature + 0.05 * curvature * pow(abs(curved.yx), vec2(2.0));
 	curved = curved * 0.5 + 0.5;
 
-	vec3 glow = vec3(0.0);
-	// The curved tube: outside it the frame gives way to the hero's page gradient.
-	float frame = 1.0;
-	if (curved.x < 0.0 || curved.x > 1.0 || curved.y < 0.0 || curved.y > 1.0) {
-		float from_bottom = 1.0 - UV.y;
-		float blend = clamp((from_bottom - STAGE_GRADIENT_START) / (1.0 - STAGE_GRADIENT_START), 0.0, 1.0);
-		frame = mix(0.55, 0.8, blend);
-	} else {
+	// Premultiplied wall ink at this pixel: rgb is colour * coverage, a is the coverage itself.
+	// Only the tube inside the curved frame carries any ink at all.
+	vec4 vortex = vec4(0.0);
+	if (curved.x >= 0.0 && curved.x <= 1.0 && curved.y >= 0.0 && curved.y <= 1.0) {
 		// RGB chroma split, decaying over the first second like a CRT warming up.
 		float decay = 0.005 * exp(-elapsed_ms / 750.0);
 		vec2 center_px = curved * screen_px;
 		vec2 chroma_px = vec2(decay * screen_px.x, 0.0);
 		vec4 center_ink = vortex_ink(center_px);
-		glow = vec3(
+		vortex = vec4(
 			vortex_ink(center_px + chroma_px).r,
 			center_ink.g,
-			vortex_ink(center_px - chroma_px).b);
+			vortex_ink(center_px - chroma_px).b,
+			center_ink.a);
 
-		// Moving scanlines modulate the glow instead of subtracting from the interface behind it.
+		// Moving scanlines travel with the wall, they never touch the interface behind it.
 		float scanline = max(0.0, sin((curved.y + elapsed_ms * SCANLINE_SPEED) * screen_px.y)) * 0.5;
-		glow = mix(glow, glow * (1.0 - scanline), scanline_opacity);
-		// exp() soft clip keeps the boosted glow from blowing out.
-		glow = vec3(1.0) - exp(-glow * glow_gain);
+		vortex *= 1.0 - scanline * scanline_opacity;
 	}
 
-	// The interface is dimmed and lifted toward the hero's field, then the vortex light is added.
-	vec3 treated = screen * screen_dim + field_color.rgb * screen_lift + glow;
-	treated *= 1.0 - length(UV - vec2(0.5)) * vignette_strength;
-	treated *= frame;
+	// The wall is painted over the live interface, and everything it does not cover is left byte for
+	// byte as it was: no dimming, no field tint, no vignette. The characters themselves stay opaque.
+	vec3 ink = clamp(vortex.rgb / max(vortex.a, 0.001), 0.0, 1.0);
+	vec3 treated = mix(screen, ink, clamp(vortex.a, 0.0, 1.0));
 	COLOR = vec4(mix(screen, treated, fade), 1.0);
 }

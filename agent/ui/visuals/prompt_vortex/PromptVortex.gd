@@ -18,16 +18,15 @@ extends VisualEffect
 ## (white glyphs, transparent field), so a frame costs nothing but the shader:
 ## [PromptVortex.gdshader] reverses the pipeline per pixel, cell by cell.
 ##
-## As an overlay it stays see-through: the live interface behind is dimmed and lifted toward the
-## hero's navy field, and the swirling prompts plus the wordmark are added on top as light, so the
-## chat stays readable under the vortex. The Midjourney palette is deliberately not theme-aware;
-## the tint, glow gain, vignette and scanline strength live as shader defaults.
+## As an overlay the background stays fully transparent: the interface behind is untouched, and only
+## the wall itself — swirling prompts and the wordmark — is painted on top of it, which is what lets
+## the chat read through the vortex. The characters are opaque; nothing else covers the screen.
 
 const VORTEX_SHADER: Shader = preload("res://agent/ui/visuals/prompt_vortex/PromptVortex.gdshader")
 
-## hsl(220, 48%, 48%) prompt ink, lifted against the hero's #061434 field.
-const TEXT_COLOR := Color(0.2496, 0.4032, 0.7104)
-const FIELD_COLOR := Color(6.0 / 255.0, 20.0 / 255.0, 52.0 / 255.0)
+## The site's hsl(220, 48%, 48%) prompt ink, lifted to the brightness the hero's soft-clip produced —
+## it is painted straight over the interface now, so its own value is what the wall reads as.
+const TEXT_COLOR := Color(0.235, 0.400, 0.760)
 ## Textures carry coverage only; the shader supplies the colors.
 const COVERAGE_COLOR := Color(1.0, 1.0, 1.0)
 const WORDMARK_EMBOLDEN := 1.6
@@ -422,7 +421,6 @@ func rebuild_presentation() -> void:
 	vortex_material.set_shader_parameter("logo_cell_count", Vector2(logo_cells))
 	vortex_material.set_shader_parameter("logo_size_px", Vector2(logo_size))
 	vortex_material.set_shader_parameter("ink_color", TEXT_COLOR)
-	vortex_material.set_shader_parameter("field_color", FIELD_COLOR)
 	presentation_size = resolution
 	arm_render_targets()
 	apply_shader_state()
