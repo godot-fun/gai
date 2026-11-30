@@ -1,16 +1,16 @@
 class_name MemoryAgent
 extends RefCounted
 
-## Event-free agent loop used to maintain the app's memory. It shares the normal agent's tool registry
-## and sandboxed tool implementations, but keeps its internal turns out of chat UI.
+## Event-free agent loop used to maintain the app's memory. Its dedicated tool registry can only read or
+## overwrite existing files in the memory index, and its internal turns stay out of chat UI.
 ##
 ## Unlike [AgentLoop], this class emits no lifecycle, streaming, or tool events and does not
 ## persist messages. The caller owns the temporary message array and consumes only the final
 ## completion; the memory files its tools rewrite are ordinary file edits.
 
 static func run(ai_client: OpenAiClient, messages: Array[ChatMessage]) -> OpenAiCompletion:
-	for _turn in range(32): # Stop after 32 turns.
-		var completion := await ai_client.async_chat_messages_stream(messages, AgentToolRegistry.schemas, NetworkSetting.get_proxy_address(), func(_chunk: String, _stream_kind: String) -> void: pass)
+	for _turn in range(8):
+		var completion := await ai_client.async_chat_messages_stream(messages, MemoryToolRegistry.schemas, NetworkSetting.get_proxy_address(), func(_chunk: String, _stream_kind: String) -> void: pass)
 		if completion.has_error() or completion.tool_calls.is_empty():
 			return completion
 
@@ -18,7 +18,7 @@ static func run(ai_client: OpenAiClient, messages: Array[ChatMessage]) -> OpenAi
 		messages.append(ChatMessage.assistant_tool_calls(completion.tool_calls, completion.content, completion.reasoning_content))
 		for tool_call: ToolCall in completion.tool_calls:
 			var tool_name := tool_call.function.name
-			var tool: AgentTool = AgentToolRegistry.tools.get(tool_name)
+			var tool: AgentTool = MemoryToolRegistry.tools.get(tool_name)
 			var result: AgentToolResult
 			if tool == null:
 				result = AgentToolResult.error(StringUtils.format("unknown tool '{}'", tool_name))

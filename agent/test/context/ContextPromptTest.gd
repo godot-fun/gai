@@ -226,3 +226,22 @@ static func memory_update_prompt_carries_the_index_test() -> void:
 	assert(prompt.contains(index))
 	assert(prompt.contains("Done"))
 	pass
+
+
+static func memory_tool_registry_exposes_only_scoped_tools_test() -> void:
+	assert(MemoryToolRegistry.tools.size() == 2)
+	assert(MemoryToolRegistry.schemas.size() == 2)
+	assert(MemoryToolRegistry.tools.has(MemoryToolRegistry.MemoryReadTool.NAME))
+	assert(MemoryToolRegistry.tools.has(MemoryToolRegistry.MemoryWriteTool.NAME))
+	assert(not MemoryToolRegistry.tools.has(BashTool.NAME))
+	assert(not MemoryToolRegistry.tools.has(WriteTool.NAME))
+	pass
+
+
+static func memory_tool_registry_rejects_paths_and_unknown_files_test() -> void:
+	assert(MemoryToolRegistry.resolve_file("../focus.md").is_empty())
+	assert(MemoryToolRegistry.resolve_file("C:/tmp/focus.md").is_empty())
+	assert(MemoryToolRegistry.resolve_file("unknown.md").is_empty())
+	for summary: MemorySummary in MemoryManager.get_summaries():
+		assert(MemoryToolRegistry.resolve_file(summary.path.get_file()) == summary.path)
+	pass

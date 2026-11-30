@@ -97,7 +97,7 @@ const MEMORY_UPDATE_PROMPT := """Update the durable memory under `{}` with infor
 Work immediately without explaining or planning:
 1. Read only the files this conversation touches.
 2. If nothing is worth retaining, return `Done` without reading any file.
-3. Otherwise, update those files in place with the fewest tool calls, replacing what is outdated instead of appending to it, and keep each file's front matter and its own instructions intact. Never create a file outside `{}`. Return only `Done`."""
+3. Otherwise, use `memory_read` and `memory_write` with the filename shown in the index, update those files with the fewest tool calls, replace what is outdated instead of appending to it, and keep each file's front matter and its own instructions intact. Return only `Done`."""
 
 
 ## The update prompt for one maintenance run, with the memory folder and its index filled in.
