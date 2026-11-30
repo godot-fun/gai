@@ -199,3 +199,38 @@ static func load_diff_files(cache_path: String) -> Array[GitDiffFile]:
 	if bundle != null:
 		return bundle.files
 	return []
+
+
+## Reapplies an immutable text diff only while every affected path still matches its pre-run
+## snapshot. Validation happens for the complete bundle before the first write, so a manual edit
+## made after Revert cannot be silently overwritten or leave a predictably partial reapply.
+static func reapply_diff(cache_path: String, workspace_dir: String = Workspace.get_workspace_dir()) -> Error:
+	var files := load_diff_files(cache_path)
+	if files.is_empty():
+		return ERR_FILE_CANT_READ
+	var workspace := FileUtils.normalize_path(workspace_dir)
+	for file: GitDiffFile in files:
+		if file.binary:
+			return ERR_UNAVAILABLE
+		var relative_path := file.old_path if file.status == GitDiffFile.STATUS_DELETED else file.new_path
+		var target := FileUtils.normalize_path(workspace.path_join(relative_path))
+		if StringUtils.is_blank(relative_path) or not FileUtils.is_relative_to(target, workspace):
+			return ERR_FILE_NO_PERMISSION
+		var old_exists := file.status != GitDiffFile.STATUS_ADDED and StringUtils.is_not_blank(file.old_path)
+		var exists_now := FileAccess.file_exists(target)
+		if exists_now != old_exists:
+			return ERR_BUSY
+		if exists_now and FileUtils.read_file_to_string(target) != file.old_text:
+			return ERR_BUSY
+	for file: GitDiffFile in files:
+		var relative_path := file.old_path if file.status == GitDiffFile.STATUS_DELETED else file.new_path
+		var target := FileUtils.normalize_path(workspace.path_join(relative_path))
+		if file.status == GitDiffFile.STATUS_DELETED:
+			var remove_error := DirAccess.remove_absolute(target)
+			if remove_error != OK:
+				return remove_error
+			continue
+		var write_error := FileUtils.write_string_to_file(target, file.new_text)
+		if write_error != OK:
+			return write_error
+	return OK

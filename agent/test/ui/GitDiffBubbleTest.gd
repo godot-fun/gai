@@ -28,16 +28,33 @@ func git_diff_header_buttons_share_the_xs_tier_test() -> void:
 	pass
 
 
+func reverted_diff_offers_reapply_test() -> void:
+	var entry := make_entry()
+	var button := Button.new()
+	GitDiffBubble.refresh_revert_button(button, entry)
+	assert(button.text == I18n.t("git.revert"))
+	entry.details[ChatEntry.DETAIL_GIT_DIFF_REVERTED] = "true"
+	GitDiffBubble.refresh_revert_button(button, entry)
+	assert(button.text == I18n.t("git.reapply"))
+	assert(button.tooltip_text == I18n.t("git.reapply_workspace"))
+	button.free()
+	pass
+
+
 func build_bubble(host: Control) -> GitDiffBubble:
-	var details: Dictionary[String, String] = {}
-	details[ChatEntry.DETAIL_CHECKPOINT] = "0".repeat(40)
-	details[ChatEntry.DETAIL_GIT_DIFF_PATCH] = "patch"
-	var entry := ChatEntry.new(ChatEntry.KIND_GIT_DIFF, ChatEntry.TITLE_GIT_DIFF, "agent/ui/toolbar/EditorButton.gd\t12\t3", details)
+	var entry := make_entry()
 	var bubble := GitDiffBubble.new()
 	bubble.apply(1, entry)
 	bubble.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	host.add_child(bubble)
 	return bubble
+
+
+func make_entry() -> ChatEntry:
+	var details: Dictionary[String, String] = {}
+	details[ChatEntry.DETAIL_CHECKPOINT] = "0".repeat(40)
+	details[ChatEntry.DETAIL_GIT_DIFF_PATCH] = "patch"
+	return ChatEntry.new(ChatEntry.KIND_GIT_DIFF, ChatEntry.TITLE_GIT_DIFF, "agent/ui/toolbar/EditorButton.gd\t12\t3", details)
 
 
 static func add_host() -> Control:

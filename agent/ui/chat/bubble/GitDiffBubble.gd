@@ -46,10 +46,10 @@ func apply(session_id: int, entry: ChatEntry) -> void:
 	var checkpoint: String = entry.details.get(ChatEntry.DETAIL_CHECKPOINT, "")
 	var revert_button := Button.new()
 	revert_button.name = "RevertButton"
-	revert_button.text = I18n.t("git.revert")
 	revert_button.disabled = StringUtils.is_blank(checkpoint)
-	revert_button.pressed.connect(on_revert_pressed.bind(session_id, entry))
-	style_header_button(revert_button, Colors.surface, I18n.t("git.restore_workspace"), ControlSize.xxl)
+	refresh_revert_button(revert_button, entry)
+	revert_button.pressed.connect(on_revert_pressed.bind(session_id, entry, revert_button))
+	style_header_button(revert_button, Colors.surface, revert_button.tooltip_text, ControlSize.xxl)
 	header.add_child(revert_button)
 
 	var diff_button := Button.new()
@@ -125,12 +125,41 @@ static func on_help_pressed() -> void:
 	pass
 
 
-static func on_revert_pressed(session_id: int, entry: ChatEntry) -> void:
+
+static func refresh_revert_button(button: Button, entry: ChatEntry) -> void:
+	var reverted: bool = entry.details.get(ChatEntry.DETAIL_GIT_DIFF_REVERTED, "") == "true"
+	button.text = I18n.t("git.reapply") if reverted else I18n.t("git.revert")
+	button.tooltip_text = I18n.t("git.reapply_workspace") if reverted else I18n.t("git.restore_workspace")
+	pass
+
+
+static func on_revert_pressed(session_id: int, entry: ChatEntry, button: Button = null) -> void:
+	if entry.details.get(ChatEntry.DETAIL_GIT_DIFF_REVERTED, "") == "true":
+		on_reapply_pressed(session_id, entry, button)
+		return
 	var checkpoint: String = entry.details.get(ChatEntry.DETAIL_CHECKPOINT, "")
 	var restore_error := await GitCheckpointManager.async_restore(session_id, checkpoint)
 	if restore_error != OK:
 		Alert.alert(I18n.t("git.restore_failed"), Colors.error)
 		return
-	AgentSessionManager.delete_chat_from_entry(session_id, entry)
+	entry.details[ChatEntry.DETAIL_GIT_DIFF_REVERTED] = "true"
+	AgentSessionManager.persist_session(session_id)
+	if is_instance_valid(button):
+		refresh_revert_button(button, entry)
 	Alert.alert(I18n.t("git.restored"), Colors.success)
+	pass
+
+
+static func on_reapply_pressed(session_id: int, entry: ChatEntry, button: Button = null) -> void:
+	var patch_path: String = entry.details.get(ChatEntry.DETAIL_GIT_DIFF_PATCH, "")
+	var reapply_error := GitDiffManager.reapply_diff(patch_path)
+	if reapply_error != OK:
+		var message := I18n.t("git.reapply_conflict") if reapply_error == ERR_BUSY else I18n.t("git.reapply_failed")
+		Alert.alert(message, Colors.error)
+		return
+	entry.details.erase(ChatEntry.DETAIL_GIT_DIFF_REVERTED)
+	AgentSessionManager.persist_session(session_id)
+	if is_instance_valid(button):
+		refresh_revert_button(button, entry)
+	Alert.alert(I18n.t("git.reapplied"), Colors.success)
 	pass

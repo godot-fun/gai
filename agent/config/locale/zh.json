@@ -55,8 +55,10 @@
   "git": {
     "title": "Git 差异",
     "revert": "还原",
+    "reapply": "重新应用",
     "diff": "差异",
-    "restore_workspace": "将工作区恢复到这条消息发送之前（检查点）",
+    "restore_workspace": "将整个工作区恢复到处理这条消息之前的状态",
+    "reapply_workspace": "将本轮涉及的文件恢复到执行还原之前的状态",
     "rollback_help": "检查点在你发出消息、这一轮开始前自动保存。还原会把整个工作区退回那一刻，不只是列出的文件。\n点击查看细节与取舍。",
     "rollback_help_title": "Git 差异与回滚的取舍",
     "rollback_help_detail": "什么时候保存检查点\n你发出消息、这一轮开始执行之前，自动保存一次。检查点和这条消息绑定，所以每条消息都有自己的还原点。\n\n还原做了什么\n把整个工作区退回那一刻。这一轮之后的改动都会消失：差异里列出的文件、脚本或命令改的文件、其它会话改的文件，以及你手动改的文件。\n\n要注意\n· 有多个会话同时在跑时，先等它们跑完再还原，否则会把它们的改动一起退回。\n· Git 没安装或者保存失败时，这条消息就没有「还原」按钮。\n\n为什么是整个工作区，而不是只退回列出的文件\n只退回一部分会留下「改了一半」的状态，下一轮读文件时会被误导。整树还原能保证工作区是干净的。\n\n其它工具怎么选的（都做不到完美）\n· Claude Code / Cursor：只记录自己改过的文件。不会误伤别人，但命令行改的文件恢复不了。\n· Codex / Cline：同样是整树快照，一个都不漏，但分不清是谁改的。\n· Aider：每次只提交自己改过的文件，撤销就回退那次提交。\n原因很简单：命令行里改了哪些文件，工具本身无法知道，所以只能在「会漏」和「会误伤」之间选一个。\n\n快照存在哪\n在 gai 自己的数据目录里，不会动你的 Git 仓库。",
@@ -68,6 +70,9 @@
     "unavailable_file": "Git 差异不可用：{}",
     "restore_failed": "工作区恢复失败，聊天记录已保留",
     "restored": "工作区已恢复",
+    "reapplied": "更改已重新应用",
+    "reapply_failed": "无法重新应用更改",
+    "reapply_conflict": "还原后工作区又发生了变化，已取消重新应用",
     "previous_file": "上一个更改的文件",
     "next_file": "下一个更改的文件",
     "previous_difference": "上一处差异",
@@ -308,7 +313,8 @@
       "visual_abacus": "算盘",
       "visual_orrery": "天象仪",
       "visual_solar_system": "太阳系",
-      "visual_prompt_vortex": "提示词漩涡"
+      "visual_prompt_vortex": "提示词漩涡",
+      "visual_black_rubiks_cube": "黑色魔方"
     },
     "sidebar": {
       "new_session": "+ 新建智能体",

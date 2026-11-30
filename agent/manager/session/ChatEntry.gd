@@ -33,6 +33,7 @@ const TITLE_COMPACTION := "Context Summary"
 
 const DETAIL_CHECKPOINT := "checkpoint"
 const DETAIL_GIT_DIFF_PATCH := "git_diff_patch"
+const DETAIL_GIT_DIFF_REVERTED := "git_diff_reverted"
 
 var kind: String = ""
 var title: String = ""

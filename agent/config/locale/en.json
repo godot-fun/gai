@@ -55,8 +55,10 @@
   "git": {
     "title": "Git Diff",
     "revert": "Revert",
+    "reapply": "Reapply",
     "diff": "Diff",
-    "restore_workspace": "Restore the workspace to before this message (its checkpoint)",
+    "restore_workspace": "Restore the entire workspace to its state before this message was processed",
+    "reapply_workspace": "Restore this turn's files to their state before Revert",
     "rollback_help": "The checkpoint is saved right before this turn starts. Revert sends the whole workspace back to it,\nnot just the files listed below. Click for details and tradeoffs.",
     "rollback_help_title": "Diff and revert tradeoffs",
     "rollback_help_detail": "When the checkpoint is saved\nRight before a turn starts, so every message you send gets its own restore point, stored with that message.\n\nWhat Revert does\nIt sends the whole workspace back to that moment. Everything changed since then is gone: the files listed here, files changed by scripts or commands, files other sessions changed, and your own manual edits.\n\nWatch out\n· When several sessions are running, let them finish first — Revert rolls their changes back too.\n· Without Git installed, or when saving the snapshot fails, this message has no Revert button.\n\nWhy the whole workspace and not just the listed files\nReverting only some files leaves the workspace half-changed, which misleads the next turn that reads those files. A whole-tree revert always leaves a clean state.\n\nHow other tools choose (none is perfect)\n· Claude Code / Cursor: only track files they edited themselves. Nothing else is touched, but command-line changes cannot be restored.\n· Codex / Cline: whole-tree snapshots like this one. Nothing is missed, but changes carry no owner.\n· Aider: commits only the files it edited, so undo rolls back that commit.\nNo tool can tell which files a command line changed, so every tool picks one of those two tradeoffs.\n\nWhere the snapshot lives\nIn gai's own data folder. Your Git repository is never touched.",
@@ -68,6 +70,9 @@
     "unavailable_file": "Git diff is unavailable: {}",
     "restore_failed": "Workspace restore failed; chat history was kept",
     "restored": "Workspace restored",
+    "reapplied": "Changes reapplied",
+    "reapply_failed": "Changes could not be reapplied",
+    "reapply_conflict": "Workspace changed after the restore; reapply was cancelled",
     "previous_file": "Previous changed file",
     "next_file": "Next changed file",
     "previous_difference": "Previous difference",
@@ -308,7 +313,8 @@
       "visual_abacus": "Abacus",
       "visual_orrery": "Orrery",
       "visual_solar_system": "Solar System",
-      "visual_prompt_vortex": "Prompt Vortex"
+      "visual_prompt_vortex": "Prompt Vortex",
+      "visual_black_rubiks_cube": "Black Rubik's Cube"
     },
     "sidebar": {
       "new_session": "+ New Agent",
