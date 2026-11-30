@@ -54,12 +54,15 @@ class StopResponse extends RefCounted:
 	pass
 
 
-## Stops the owned server when the application exits.
+## Registers lifecycle hooks immediately, then prewarms the browser service after the desktop app
+## has settled. Headless runs stay lazy so unrelated tests do not launch Camoufox.
 static func _static_init() -> void:
 	load_server_config()
-	await ThreadUtils.async_sleep(TimeUtils.MILLIS_PER_SECOND)
 	gdf.events.application_end.connect(stop_process)
 	AgentEvents.events.proxy_address_changed.connect(on_proxy_address_changed)
+	if OSUtils.is_headless():
+		return
+	await ThreadUtils.async_sleep(32 * TimeUtils.MILLIS_PER_SECOND)
 	await async_start()
 	pass
 

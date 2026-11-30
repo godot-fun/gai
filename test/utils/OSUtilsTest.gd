@@ -13,6 +13,11 @@ static func OSUtils_is_linux_test() -> void:
 	pass
 
 
+static func OSUtils_is_headless_test() -> void:
+	assert(OSUtils.is_headless() == (DisplayServer.get_name() == "headless"))
+	pass
+
+
 static func OSUtils_godot_version_test() -> void:
 	assert(StringUtils.is_not_blank(OSUtils.godot_version()))
 	pass

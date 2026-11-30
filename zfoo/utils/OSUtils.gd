@@ -231,6 +231,10 @@ static func is_linux() -> bool:
 	return OS.get_name().strip_edges().to_lower() == "linux"
 
 
+static func is_headless() -> bool:
+	return DisplayServer.get_name() == "headless"
+
+
 static func godot_version() -> String:
 	var version_info := Engine.get_version_info()
 	var version_text := str(version_info.get("string", ""))
