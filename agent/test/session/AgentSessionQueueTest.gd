@@ -118,14 +118,16 @@ static func compaction_keeps_only_context_entries_test() -> void:
 static func compaction_replaces_previous_summary_message_test() -> void:
 	var messages: Array[ChatMessage] = [
 		ChatMessage.system("system"),
-		# Legacy sessions stored compaction as system; current sessions store it as untrusted user data.
+		# Legacy system-role summaries are ordinary system context now; only the current user-role protocol
+		# is recognized and replaced.
 		ChatMessage.system(CompactionPrompt.build_summary_context("old summary")),
 		ChatMessage.user(CompactionPrompt.build_summary_context("newer summary")),
 		ChatMessage.user("new question"),
 	]
 	var context := CompactionManager.collect_context_messages(messages)
-	assert(context.size() == 1)
+	assert(context.size() == 2)
 	assert((context[0] as SystemChatMessage).text == "system")
+	assert((context[1] as SystemChatMessage).text == CompactionPrompt.build_summary_context("old summary"))
 	pass
 
 
@@ -160,9 +162,11 @@ static func system_entry_resolves_to_system_message_test() -> void:
 
 
 static func compaction_message_identification_test() -> void:
-	# Legacy system summaries remain readable, but new summaries are deliberately user-role data.
-	assert(CompactionPrompt.is_compaction_message(ChatMessage.system(CompactionPrompt.build_summary_context("summary"))))
+	# Only the current, complete user-role wrapper is internal compaction context.
+	assert(not CompactionPrompt.is_compaction_message(ChatMessage.system(CompactionPrompt.build_summary_context("summary"))))
 	assert(CompactionPrompt.is_compaction_message(ChatMessage.user(CompactionPrompt.build_summary_context("summary"))))
+	assert(not CompactionPrompt.is_compaction_message(ChatMessage.user(CompactionPrompt.SUMMARY_PREFIX + "\nsummary")))
+	assert(not CompactionPrompt.is_compaction_message(ChatMessage.user(CompactionPrompt.SUMMARY_CONTEXT_PREFIX + "summary")))
 	assert(not CompactionPrompt.is_compaction_message(ChatMessage.system("normal system context")))
 	assert(not CompactionPrompt.is_compaction_message(ChatMessage.user("normal user message")))
 	pass
@@ -172,6 +176,8 @@ static func compaction_extract_summary_test() -> void:
 	var summary := "previous work with an internal </summary> marker"
 	assert(CompactionPrompt.extract_summary(CompactionPrompt.build_summary_context(summary)) == summary)
 	assert(CompactionPrompt.extract_summary(CompactionPrompt.SUMMARY_PREFIX + "\nlegacy summary") == StringUtils.EMPTY)
+	assert(CompactionPrompt.extract_summary(CompactionPrompt.SUMMARY_CONTEXT_PREFIX + summary) == StringUtils.EMPTY)
+	assert(CompactionPrompt.extract_summary(summary + CompactionPrompt.SUMMARY_CONTEXT_SUFFIX) == StringUtils.EMPTY)
 	pass
 
 

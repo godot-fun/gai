@@ -51,6 +51,7 @@ enum Type {
 	TOPOLOGICAL_FOLD,
 	INTERFACE_DELAMINATION,
 	ZERO_GRAVITY,
+	RECURSIVE_REALITY_COLLAPSE,
 	RIPPLE_SURFACE,
 	TURING_BLOOM,
 	THERMAL_TRACE,
@@ -181,6 +182,8 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return InterfaceDelamination.new()
 		Type.ZERO_GRAVITY:
 			return ZeroGravity.new()
+		Type.RECURSIVE_REALITY_COLLAPSE:
+			return RecursiveRealityCollapse.new()
 		Type.RIPPLE_SURFACE:
 			return RippleSurface.new()
 		Type.TURING_BLOOM:
