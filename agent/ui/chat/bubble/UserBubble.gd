@@ -51,6 +51,13 @@ func apply(session_id: int, entry: ChatEntry) -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(spacer)
 
+	var copy_button := Button.new()
+	copy_button.name = "CopyButton"
+	copy_button.text = I18n.t("common.copy")
+	style_header_button(copy_button, ThemeColor.card_surface, I18n.t("agent.chat.copy_tooltip"), ControlSize.lg)
+	copy_button.pressed.connect(on_copy_pressed.bind(entry))
+	header.add_child(copy_button)
+
 	# Revert is only offered when this turn has a workspace snapshot (older chats have none).
 	var checkpoint: String = entry.details.get(ChatEntry.DETAIL_CHECKPOINT, "")
 	if StringUtils.is_not_blank(checkpoint):
@@ -107,6 +114,14 @@ func refresh(entry: ChatEntry) -> void:
 		return
 	markdown_label.visible = StringUtils.is_not_blank(entry.body)
 	MarkdownHelper.update_rich_text_label_text(markdown_label, entry.body, AgentSetting.get_markdown_enabled())
+	pass
+
+
+static func on_copy_pressed(entry: ChatEntry) -> void:
+	if entry == null or StringUtils.is_blank(entry.body):
+		return
+	MarkdownHelper.copy_to_clipboard(entry.body)
+	Alert.alert(I18n.t("common.copied"), Colors.success)
 	pass
 
 
