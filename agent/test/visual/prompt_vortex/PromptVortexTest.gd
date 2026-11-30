@@ -133,3 +133,100 @@ func shader_surface_enters_tree_test() -> void:
 	effect.queue_free()
 	await scene_tree.process_frame
 	pass
+
+
+static func wall_falls_back_to_the_built_in_prompts_test() -> void:
+	var effect := PromptVortex.new()
+	assert(effect.wall_sentences.is_empty())
+	assert(effect.wall_line(0) == PromptVortex.ART_LINES[0])
+	var last := PromptVortex.ART_LINES.size() - 1
+	assert(effect.wall_line(last) == PromptVortex.ART_LINES[last])
+	# Rows past the end of the grid still resolve to something printable.
+	assert(effect.wall_line(PromptVortex.ART_LINES.size()) == PromptVortex.ART_LINES[0])
+	effect.free()
+	pass
+
+
+func sentences_sit_on_top_of_the_wall_test() -> void:
+	var effect := PromptVortex.new()
+	assert(effect.append_wall_sentence("The first live sentence."))
+	assert(effect.append_wall_sentence("And the second one."))
+	assert(effect.wall_line(0) == "The first live sentence.")
+	assert(effect.wall_line(1) == "And the second one.")
+	assert(effect.wall_line(2) == PromptVortex.ART_LINES[2])
+	effect.free()
+	pass
+
+
+func full_wall_rewrites_one_row_at_a_time_test() -> void:
+	var effect := PromptVortex.new()
+	var rows := PromptVortex.ART_LINES.size()
+	for index in range(rows):
+		effect.append_wall_sentence("sentence %d" % index)
+	assert(effect.wall_sentences.size() == rows)
+	var untouched: String = effect.wall_line(1)
+	# Once the wall is full, the newest sentence overwrites the oldest row in place: only that row
+	# changes, so the rest of the wall never jumps.
+	assert(effect.append_wall_sentence("fresh sentence"))
+	assert(effect.wall_sentences.size() == rows)
+	assert(effect.wall_line(0) == "fresh sentence")
+	assert(effect.wall_line(1) == untouched)
+	assert(effect.wall_write_index == 1)
+	effect.free()
+	pass
+
+
+func append_wall_sentence_flattens_and_skips_blank_test() -> void:
+	var effect := PromptVortex.new()
+	assert(not effect.append_wall_sentence("  \n "))
+	assert(effect.wall_sentences.is_empty())
+	assert(effect.append_wall_sentence("first line\nsecond\tcolumn"))
+	assert(effect.wall_line(0) == "first line second column")
+	effect.free()
+	pass
+
+
+func streamed_text_is_cut_into_finished_sentences_test() -> void:
+	var effect := PromptVortex.new()
+	effect.collect_sentences("Rewriting the wall from the answer stream. It keeps")
+	assert(effect.pending_sentences.size() == 1)
+	assert(effect.pending_sentences[0] == "Rewriting the wall from the answer stream.")
+	# The unfinished tail waits for the rest of the sentence.
+	assert(effect.sentence_buffer == " It keeps")
+	effect.collect_sentences(" only whole sentences. Done")
+	assert(effect.pending_sentences.size() == 2)
+	assert(effect.pending_sentences[1] == "It keeps only whole sentences.")
+	effect.flush_sentence_buffer()
+	assert(effect.pending_sentences.size() == 3)
+	assert(effect.pending_sentences[2] == "Done")
+	assert(effect.sentence_buffer.is_empty())
+	effect.free()
+	pass
+
+
+func reasoning_and_tool_text_never_reach_the_wall_test() -> void:
+	var effect := PromptVortex.new()
+	effect.on_message_update(1, "thinking about the next tool call.", OpenAiClient.STREAM_KIND_REASONING)
+	assert(effect.pending_sentences.is_empty())
+	assert(effect.sentence_buffer.is_empty())
+	effect.on_message_update(1, "The wall follows the words.", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(effect.pending_sentences.size() == 1)
+	effect.free()
+	pass
+
+
+func wall_takes_one_sentence_per_interval_test() -> void:
+	var effect := PromptVortex.new()
+	effect.pending_sentences.append("first sentence")
+	effect.pending_sentences.append("second sentence")
+	effect.pump_transcript(PromptVortex.SENTENCE_INTERVAL_SECONDS * 0.5)
+	assert(effect.wall_sentences.is_empty())
+	effect.pump_transcript(PromptVortex.SENTENCE_INTERVAL_SECONDS)
+	assert(effect.wall_sentences.size() == 1)
+	assert(effect.wall_line(0) == "first sentence")
+	assert(effect.pending_sentences.size() == 1)
+	effect.pump_transcript(PromptVortex.SENTENCE_INTERVAL_SECONDS)
+	assert(effect.wall_sentences.size() == 2)
+	assert(effect.wall_line(1) == "second sentence")
+	effect.free()
+	pass

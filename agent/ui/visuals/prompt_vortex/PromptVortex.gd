@@ -3,11 +3,16 @@ extends VisualEffect
 
 ## Midjourney homepage hero "prompt vortex" (effect credited to Midjourney, https://www.midjourney.com/home).
 ##
-## A wall of real /imagine prompts is rotated about the screen centre by an angle that grows as
-## the radius shrinks, winding the text into a slowly spinning vortex; the app's name, drawn as a
-## figlet banner, fades up white at the eye of that vortex; the vortex runs through a CRT pass —
-## barrel curvature easing in over three seconds, an RGB chroma split decaying over the first
-## second, moving scanlines, a vignette, a brightness boost and an exp() soft clip.
+## A wall of text is rotated about the screen centre by an angle that grows as the radius
+## shrinks, winding it into a slowly spinning vortex; the app's name, drawn as a figlet banner,
+## fades up white at the eye of that vortex; the vortex runs through a CRT pass — barrel curvature
+## easing in over three seconds, an RGB chroma split decaying over the first second, moving
+## scanlines, a vignette, a brightness boost and an exp() soft clip.
+##
+## The wall starts as the site's /imagine prompts; the run's own answer text is cut into finished
+## sentences ([ChatEntryCursor.parse_sentence]) and added below them one per tick, so the vortex
+## only moves with the words being written — never with tool traffic — and the built-in prompts
+## fill whatever the run does not reach.
 ##
 ## The prompt wall and the two wordmark layers are rendered once into textures as *coverage only*
 ## (white glyphs, transparent field), so a frame costs nothing but the shader:
@@ -34,8 +39,13 @@ const LOGO_PADDING_CELLS := 1
 const LOGO_FADE_PER_MS := 0.0005
 const MIN_PRESENTATION_SIZE := 8.0
 const ADVANCE_SAMPLE_COLUMNS := 100
+## One finished sentence reaches the wall per tick, so bursts of fast writing stay smooth.
+const SENTENCE_INTERVAL_SECONDS := 0.3
+const MAX_PENDING_SENTENCES := 48
+const MAX_SENTENCE_BUFFER := 4000
 
-## Dense wall of genuine Midjourney /imagine prompts, as shipped by the site.
+## Dense wall of genuine Midjourney /imagine prompts, as shipped by the site. It seeds the vortex
+## and gives way row by row to live transcript sentences.
 const ART_LINES: Array[String] = [
 	"/imagine close up, modern cowboy on a ranch, his eyes are filled with the cosmos, realistic",
 	"    /imagine city areal perspective. streets glowing, concrete architecture, green roofs, people on the streets",
@@ -126,6 +136,14 @@ var logo_bold_painter: WordmarkPainter
 var logo_mask_texture: ImageTexture
 var elapsed_ms: float = 0.0
 var presentation_size := Vector2i.ZERO
+## Finished sentences of this run, one per wall row. Rows the run's words do not reach yet keep the
+## built-in /imagine prompts, so the wall is never empty.
+var wall_sentences: Array[String] = []
+var wall_write_index: int = 0
+## Streamed answer text waiting to be cut into sentences, and finished sentences waiting for a slot.
+var sentence_buffer: String = ""
+var pending_sentences: Array[String] = []
+var sentence_timer: float = 0.0
 
 
 ## One row of the prompt wall, clipped to its own character cell. The shader copies one cell band
@@ -146,7 +164,22 @@ class WallRowPainter extends Control:
 			var glyph := line[column]
 			if glyph == " ":
 				continue
-			draw_char(font, Vector2(float(column) * cell_width, size.y), glyph, font_size, ink_color)
+			draw_cell_glyph(glyph, Vector2(float(column) * cell_width, size.y))
+		pass
+
+	## A monospace cell cannot hold a full-width glyph (CJK falls back to Noto Sans SC), so a wide
+	## glyph is squeezed into its cell instead of bleeding over the neighbour the shader samples.
+	func draw_cell_glyph(glyph: String, cell_origin: Vector2) -> void:
+		if glyph.unicode_at(0) < 128:
+			draw_char(font, cell_origin, glyph, font_size, ink_color)
+			return
+		var advance := font.get_char_size(glyph.unicode_at(0), font_size).x
+		if advance <= cell_width * 1.05:
+			draw_char(font, cell_origin, glyph, font_size, ink_color)
+			return
+		draw_set_transform(cell_origin, 0.0, Vector2(cell_width / advance, 1.0))
+		draw_char(font, Vector2.ZERO, glyph, font_size, ink_color)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		pass
 
 
@@ -197,6 +230,20 @@ func fade_out_seconds() -> float:
 	return 0.6
 
 
+## Tool calls and reasoning stream nothing on the content channel, so the wall only ever moves with
+## the words the run writes — never with tool traffic.
+func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> void:
+	if chunk.is_empty() or stream_kind != OpenAiClient.STREAM_KIND_CONTENT:
+		return
+	collect_sentences(chunk)
+	pass
+
+
+func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
+	flush_sentence_buffer()
+	pass
+
+
 func on_agent_start(_session_id: int) -> void:
 	reset_vortex()
 	rebuild_presentation()
@@ -208,6 +255,7 @@ func _process(delta: float) -> void:
 		return
 	if presentation_size != Vector2i(roundi(size.x), roundi(size.y)):
 		rebuild_presentation()
+	pump_transcript(delta)
 	advance(delta)
 	pass
 
@@ -221,7 +269,82 @@ func advance(delta: float) -> void:
 
 func reset_vortex() -> void:
 	elapsed_ms = 0.0
+	sentence_timer = 0.0
+	sentence_buffer = ""
+	pending_sentences.clear()
 	apply_shader_state()
+	pass
+
+
+## Cuts streamed answer text into finished sentences with [ChatEntryCursor.parse_sentence], so the
+## wall never shows half a sentence and an unfinished tail simply waits for the next chunk.
+func collect_sentences(chunk: String) -> void:
+	sentence_buffer += chunk
+	while pending_sentences.size() < MAX_PENDING_SENTENCES:
+		var parse := ChatEntryCursor.parse_sentence(sentence_buffer, 0)
+		if parse.text.is_empty():
+			break
+		pending_sentences.append(parse.text)
+		sentence_buffer = sentence_buffer.substr(parse.next_index)
+	if sentence_buffer.length() > MAX_SENTENCE_BUFFER:
+		sentence_buffer = sentence_buffer.substr(sentence_buffer.length() - MAX_SENTENCE_BUFFER)
+	pass
+
+
+## The last sentence of a message has no terminator yet; it still belongs on the wall.
+func flush_sentence_buffer() -> void:
+	var tail := sentence_buffer.strip_edges()
+	sentence_buffer = ""
+	if StringUtils.is_blank(tail) or pending_sentences.size() >= MAX_PENDING_SENTENCES:
+		return
+	pending_sentences.append(tail)
+	pass
+
+
+## Moves at most one queued sentence onto the wall per tick, so the swirl advances steadily.
+func pump_transcript(delta: float) -> void:
+	sentence_timer += maxf(delta, 0.0)
+	if sentence_timer < SENTENCE_INTERVAL_SECONDS or pending_sentences.is_empty():
+		return
+	sentence_timer = 0.0
+	var sentence: String = pending_sentences.pop_front()
+	if not append_wall_sentence(sentence):
+		return
+	refresh_wall_rows()
+	pass
+
+
+## Adds one sentence to the wall: rows fill from the top first, then the newest sentence overwrites
+## the oldest row in place, so a sentence only ever changes a single row.
+func append_wall_sentence(sentence: String) -> bool:
+	var line := sentence.replace("\n", " ").replace("\t", " ").strip_edges()
+	if StringUtils.is_blank(line):
+		return false
+	if wall_sentences.size() < ART_LINES.size():
+		wall_sentences.append(line)
+		return true
+	wall_sentences[wall_write_index] = line
+	wall_write_index = (wall_write_index + 1) % wall_sentences.size()
+	return true
+
+
+## Text of one wall row: the run's own sentences first, the built-in prompts below them.
+func wall_line(row_index: int) -> String:
+	if row_index >= 0 and row_index < wall_sentences.size():
+		return wall_sentences[row_index]
+	return ART_LINES[row_index % ART_LINES.size()]
+
+
+## Re-records the rows the transcripts moved on.
+func refresh_wall_rows() -> void:
+	for index in range(wall_rows.size()):
+		var row := wall_rows[index]
+		var line := wall_line(index)
+		if row.line == line:
+			continue
+		row.line = line
+		row.queue_redraw()
+	arm_render_targets()
 	pass
 
 
@@ -315,7 +438,7 @@ func rebuild_wall_rows(font: Font, font_size: int, cell_width: float, columns: i
 	for index in range(ART_LINES.size()):
 		var row := WallRowPainter.new()
 		row.name = "Row%d" % index
-		row.line = ART_LINES[index]
+		row.line = wall_line(index)
 		row.font = font
 		row.font_size = font_size
 		row.cell_width = cell_width
@@ -344,6 +467,8 @@ func configure_wordmark(painter: WordmarkPainter, font: Font, font_size: int, ce
 
 func arm_render_targets() -> void:
 	for viewport: SubViewport in [wall_viewport, logo_viewport, logo_bold_viewport]:
+		if viewport == null:
+			continue
 		viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	pass
 
