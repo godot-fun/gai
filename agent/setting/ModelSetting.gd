@@ -116,10 +116,13 @@ static func set_reasoning_effort(reasoning_effort: String) -> bool:
 # ----------------------------------------------------------------------------------------------------------------------
 # Client
 
-static func get_client(model: String = "") -> OpenAiClient:
+static func get_client(model: String = StringUtils.EMPTY) -> OpenAiClient:
 	var index := find_profile_index(model)
 	var profile := config.profiles[index] if index >= 0 else get_active_profile()
-	return OpenAiClient.new(profile.api_token, profile.api_url, profile.model, NetworkSetting.get_proxy_address())
+	var proxy_address := NetworkSetting.get_proxy_address()
+	if OSUtils.is_china() and profile.model.to_lower().contains("deepseek"):
+		proxy_address = StringUtils.EMPTY
+	return OpenAiClient.new(profile.api_token, profile.api_url, profile.model, proxy_address)
 
 
 # ----------------------------------------------------------------------------------------------------------------------
