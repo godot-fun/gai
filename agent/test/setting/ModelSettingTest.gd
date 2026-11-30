@@ -42,3 +42,15 @@ static func default_config_imports_environment_profiles_test() -> void:
 	assert(qwen_profile != null)
 	assert(qwen_profile.api_token == "dashscope-test-token")
 	pass
+
+
+static func official_deepseek_profile_test() -> void:
+	assert(ModelSetting.is_official_deepseek(ModelSetting.ApiModelProfile.new(
+			"deepseek-chat", "https://api.deepseek.com/chat/completions", "token")))
+	assert(ModelSetting.is_official_deepseek(ModelSetting.ApiModelProfile.new(
+			"DeepSeek-R1", "https://API.DEEPSEEK.COM/v1/chat/completions", "token")))
+	assert(not ModelSetting.is_official_deepseek(ModelSetting.ApiModelProfile.new(
+			"deepseek/deepseek-r1", "https://openrouter.ai/api/v1/chat/completions", "token")))
+	assert(not ModelSetting.is_official_deepseek(ModelSetting.ApiModelProfile.new(
+			"qwen-plus", "https://api.deepseek.com/chat/completions", "token")))
+	pass
