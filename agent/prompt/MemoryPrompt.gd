@@ -38,13 +38,13 @@ static func has_memory_context() -> bool:
 ## file follows, so no file has to repeat them or keep them up to date.
 const MEMORY_RULES := """## Rules
 1. Scope: `user.md`, `goals.md`, and `relationships.md` are global; `focus.md` and `experiences.md` are per-workspace.
-2. Keep workspace-specific facts out of global files, and never use another workspace's section as current.
-4. Keep durable facts and standing rules — never conversation transcripts, and never passwords, access tokens, private keys, or other secrets.
+2. Keep workspace-specific facts out of global files, and in `focus.md` or `experiences.md` use only the section matching the current workspace.
+3. Keep durable facts and standing rules — never conversation transcripts, and never passwords, access tokens, private keys, or other secrets.
 4. Before writing, read the target file, preserve its structure, and keep `Updated`, `Source`, and `Confidence` on entries.
 """
 
 
-## The live index plus the workspace label used to select work-related entries.
+## The live index plus the workspace label used to select the matching section in work-related files.
 static func build_memory_context() -> String:
 	var index := build_index(MemoryManager.get_summaries(), MemoryManager.get_memory_dir())
 	if StringUtils.is_blank(index):

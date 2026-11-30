@@ -169,8 +169,9 @@ static func compaction_message_identification_test() -> void:
 
 
 static func compaction_extract_summary_test() -> void:
-	var summary := "previous work"
+	var summary := "previous work with an internal </summary> marker"
 	assert(CompactionPrompt.extract_summary(CompactionPrompt.build_summary_context(summary)) == summary)
+	assert(CompactionPrompt.extract_summary(CompactionPrompt.SUMMARY_PREFIX + "\nlegacy summary") == StringUtils.EMPTY)
 	pass
 
 

@@ -207,7 +207,7 @@ static func memory_index_lists_the_files_test() -> void:
 	assert(index.contains("## [Memory Files](<C:/app/.memory/>)"))
 	# A file without a description still gets its row, and a path with a blank stays bracketed.
 	assert(index.contains("- [scratch](<C:/My App/.memory/scratch.md>)"))
-	assert(index.contains(MemoryPrompt.MEMORY_RULES))
+	assert(index.contains("3. Keep durable facts"))
 	pass
 
 
@@ -219,6 +219,8 @@ static func memory_index_is_empty_without_files_test() -> void:
 
 static func memory_context_names_current_workspace_test() -> void:
 	assert(MemoryPrompt.build_memory_context().contains("Current workspace: " + Workspace.get_workspace_dir()))
+	assert(MemoryPrompt.MEMORY_RULES.contains("3. Keep durable facts"))
+	assert(not MemoryPrompt.MEMORY_RULES.contains("\n4. Keep durable facts"))
 	pass
 
 

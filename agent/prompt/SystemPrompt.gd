@@ -78,8 +78,7 @@ static func build_godot_context() -> String:
 	return build.build_joined(FileUtils.NEWLINE_LF)
 
 
-## Script runtimes a coding task calls directly. Everything else in `.dependency/` belongs to a
-## single skill, which resolves its own path from `.dependency/manifest.json`.
+## Core script runtimes exposed to the agent. Skill-specific runtimes are resolved by their skills.
 const CORE_DEPENDENCIES: Array[String] = ["python", "node"]
 
 
