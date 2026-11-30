@@ -45,12 +45,15 @@ description: Records stable identity, communication, working preferences, princi
 
 const FOCUS := """---
 name: focus
-description: Records the current task, stage, next action, and blockers. Read when continuing or resuming work. Rewrite the whole file when the task changes, and keep it to these fields.
+description: Records the current task, stage, next action, and blockers by workspace. Read when continuing or resuming work, and update only the section matching the current workspace.
 ---
 
 # Focus
 
-> The current task only. Rewrite this whole file when the task changes. Clear every field when no task is active.
+> Current work grouped by workspace. Update only the matching workspace section; never use another workspace's section as the current task.
+
+<!-- One section per workspace:
+## Workspace: C:/absolute/path
 
 - Updated:
 - Current task:
@@ -59,6 +62,7 @@ description: Records the current task, stage, next action, and blockers. Read wh
 - Currently validating:
 - Next step:
 - Blockers:
+-->
 """
 
 const GOALS := """---

@@ -217,6 +217,11 @@ static func memory_index_is_empty_without_files_test() -> void:
 	pass
 
 
+static func memory_context_names_current_workspace_test() -> void:
+	assert(MemoryPrompt.build_memory_context().contains("Current workspace: " + Workspace.get_workspace_dir()))
+	pass
+
+
 ## The maintenance prompt carries the same index a session sees, so the agent that edits memory follows the
 ## same rules and names the same absolute folder.
 static func memory_update_prompt_carries_the_index_test() -> void:
@@ -228,7 +233,7 @@ static func memory_update_prompt_carries_the_index_test() -> void:
 	pass
 
 
-static func memory_tool_registry_exposes_only_scoped_tools_test() -> void:
+static func memory_tool_registry_exposes_only_memory_tools_test() -> void:
 	assert(MemoryToolRegistry.tools.size() == 2)
 	assert(MemoryToolRegistry.schemas.size() == 2)
 	assert(MemoryToolRegistry.tools.has(MemoryToolRegistry.MemoryReadTool.NAME))

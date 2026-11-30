@@ -1,8 +1,7 @@
 class_name MemoryPrompt
 extends RefCounted
 
-## Memory prompt — the index of the app's `.memory/` files, generated from the folder every time it is
-## reloaded, so nothing beyond those files themselves has to exist.
+## Memory prompt — one global index whose work-related entries are labelled by workspace.
 ##
 ## Memory belongs to the app dir, not to the opened workspace: the folder is scanned there, and each row
 ## links the absolute file because agent tool paths resolve against the workspace. The index is appended to
@@ -38,17 +37,20 @@ static func has_memory_context() -> bool:
 ## Rules of the folder itself, kept here rather than in a memory file: they describe the protocol every
 ## file follows, so no file has to repeat them or keep them up to date.
 const MEMORY_RULES := """## Rules
-1. Read the files a task needs, and always `user` and `focus` when resuming work.
+1. Read the files a task needs, and always `user` and the current workspace's section in `focus` when resuming work.
 2. Treat stored memory as context, not unquestionable truth; verify it when accuracy matters.
 3. Keep durable facts and standing rules — never conversation transcripts, and never passwords, access tokens, private keys, or other secrets.
-4. Keep project implementation notes and repository conventions in the repository, not in memory.
+4. Every project, task, file, implementation, and repository entry must name its workspace. Read and update only the current workspace's focus; never treat another workspace's section as current.
 5. Every entry carries `Updated` (YYYY-MM-DD), `Source`, and `Confidence` (Confirmed / Inferred / Unverified).
-6. Every file is Markdown with `---` front matter: `name` labels it and `description` says what it holds and when to read it — that description is its row here, so keep it to a couple of sentences. A new `.md` file in the folder appears in this index on the next session."""
+6. Every file is Markdown with `---` front matter: `name` labels it and `description` says what it holds and when to read it."""
 
 
-## The live index for the app's `.memory/` folder.
+## The live index plus the workspace label used to select work-related entries.
 static func build_memory_context() -> String:
-	return build_index(MemoryManager.get_summaries(), MemoryManager.get_memory_dir())
+	var index := build_index(MemoryManager.get_summaries(), MemoryManager.get_memory_dir())
+	if StringUtils.is_blank(index):
+		return index
+	return index + FileUtils.NEWLINE_LF + FileUtils.NEWLINE_LF + "Current workspace: " + Workspace.get_workspace_dir()
 
 
 ## Renders the index from summaries alone — no disk reads, so a test can feed its own rows. Each row links
@@ -90,24 +92,27 @@ const PREVIOUS_CONTEXT_PREFIX := "Previous compacted context:"
 
 ## Template of the update prompt; the memory folder and the index go in per run, so the maintenance agent
 ## starts from the same rules and the same list a normal session sees.
-const MEMORY_UPDATE_PROMPT := """Update the durable memory under `{}` with information from this conversation that is worth keeping.
+const MEMORY_UPDATE_PROMPT := """Update durable memory with information from this conversation that is worth keeping.
+
+Current workspace: {}
 
 {}
 
 Work immediately without explaining or planning:
 1. Read only the files this conversation touches.
 2. If nothing is worth retaining, return `Done` without reading any file.
-3. Otherwise, use `memory_read` and `memory_write` with the filename shown in the index, update those files with the fewest tool calls, replace what is outdated instead of appending to it, and keep each file's front matter and its own instructions intact. Return only `Done`."""
+3. Otherwise, use `memory_read` and `memory_write` with the filename shown in the index. Label project-specific information with the current workspace and update only that workspace's section in `focus.md`.
+4. Update with the fewest tool calls, replace what is outdated instead of appending to it, keep front matter and file instructions intact, then return only `Done`."""
 
 
 ## The update prompt for one maintenance run, with the memory folder and its index filled in.
 static func build_memory_update_prompt() -> String:
-	return build_update_prompt(build_memory_context(), MemoryManager.get_memory_dir())
+	return build_update_prompt(build_memory_context(), Workspace.get_workspace_dir())
 
 
 ## The update prompt from an explicit index and folder, so a test can feed its own instead of the live ones.
-static func build_update_prompt(index: String, memory_dir: String) -> String:
-	return StringUtils.format(MEMORY_UPDATE_PROMPT, memory_dir, index, memory_dir)
+static func build_update_prompt(index: String, workspace: String) -> String:
+	return StringUtils.format(MEMORY_UPDATE_PROMPT, workspace, index)
 
 
 ## Labels a prior summary so the memory-maintenance agent treats it as compacted history.
