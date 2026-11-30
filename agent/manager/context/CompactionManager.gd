@@ -28,6 +28,10 @@ static func is_compacting(session_id: int) -> bool:
 	return compacting_sessions.has(session_id)
 
 
+static func has_compacting_sessions() -> bool:
+	return not compacting_sessions.is_empty()
+
+
 ## Runs memory maintenance and continuation summarization concurrently, then persists the summary.
 ## The session is reloaded after both network requests because it may be deleted while awaiting.
 static func compact_session(session_id: int) -> void:
