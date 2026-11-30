@@ -235,6 +235,28 @@ static func is_headless() -> bool:
 	return DisplayServer.get_name() == "headless"
 
 
+## Returns whether local system settings identify mainland China as the country or region.
+static func is_china() -> bool:
+	var raw_locale := OS.get_locale()
+	if StringUtils.is_blank(raw_locale):
+		for key in ["LC_ALL", "LC_MESSAGES", "LANG"]:
+			raw_locale = OS.get_environment(key)
+			if StringUtils.is_not_blank(raw_locale):
+				break
+	var locale := TranslationServer.standardize_locale(raw_locale.get_slice(".", 0))
+	var parts := locale.split("_")
+	if parts.has("CN"):
+		return true
+	for part in parts:
+		if part.length() == 2 and part.to_upper() == part and part != "ZH":
+			return false
+	var time_zone := Time.get_time_zone_from_system()
+	var time_zone_name := str(time_zone.get("name", "")).strip_edges().to_lower()
+	if time_zone_name in ["asia/shanghai", "asia/chongqing", "asia/chungking", "asia/harbin", "asia/urumqi", "asia/beijing", "prc", "china standard time", "中国标准时间"]:
+		return true
+	return parts.has("zh") and int(time_zone.get("bias", 0)) == 8 * 60
+
+
 static func godot_version() -> String:
 	var version_info := Engine.get_version_info()
 	var version_text := str(version_info.get("string", ""))

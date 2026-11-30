@@ -18,6 +18,11 @@ static func OSUtils_is_headless_test() -> void:
 	pass
 
 
+static func OSUtils_is_china_test() -> void:
+	assert(typeof(OSUtils.is_china()) == TYPE_BOOL)
+	pass
+
+
 static func OSUtils_godot_version_test() -> void:
 	assert(StringUtils.is_not_blank(OSUtils.godot_version()))
 	pass
