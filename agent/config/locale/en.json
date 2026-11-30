@@ -320,6 +320,8 @@
       "title": "Search chats",
       "tooltip": "Search chat history",
       "placeholder": "Search chat history",
+      "global": "Global",
+      "global_help": "Search all saved chats. Turn off to search only the current chat.",
       "hint": "Type to search saved chats",
       "loading": "Loading saved chats…",
       "empty": "No saved chats",

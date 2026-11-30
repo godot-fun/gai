@@ -12,6 +12,7 @@ const GROUP_NAME: StringName = &"search_window"
 static var query: String = ""
 
 var query_input: PrefixLineEdit
+var global_search_toggle: CheckButton
 var status_label: Label
 var results_scroll: ScrollContainer
 var results_list: VBoxContainer
@@ -40,13 +41,23 @@ func build_window() -> void:
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("separation", Margin.ma_2)
 	margin.add_child(content)
+	var query_row := HBoxContainer.new()
+	query_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	query_row.add_theme_constant_override("separation", Margin.ma_1)
+	content.add_child(query_row)
 	query_input = PrefixLineEdit.new()
+	query_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	query_input.apply_prefix(QUERY_ICON_PATH)
 	query_input.line_edit.keep_editing_on_text_submit = true
 	query_input.line_edit.text = query
 	query_input.line_edit.text_changed.connect(on_query_changed)
 	query_input.line_edit.text_submitted.connect(on_query_submitted)
-	content.add_child(query_input)
+	query_row.add_child(query_input)
+	global_search_toggle = CheckButton.new()
+	global_search_toggle.text = I18n.t("agent.search.global")
+	global_search_toggle.button_pressed = true
+	global_search_toggle.toggled.connect(on_global_search_toggled)
+	query_row.add_child(global_search_toggle)
 	status_label = Label.new()
 	status_label.add_theme_font_size_override("font_size", Typography.label_small)
 	content.add_child(status_label)
@@ -77,6 +88,7 @@ func apply_theme() -> void:
 	status_label.add_theme_color_override("font_color", Colors.secondary_text)
 	style_results_scroll()
 	query_input.apply_theme_style()
+	CheckButtonStyle.apply(global_search_toggle)
 	pass
 
 
@@ -146,6 +158,8 @@ func style_result_labels(result: Button) -> void:
 func apply_locale() -> void:
 	title = I18n.t("agent.search.title")
 	query_input.line_edit.placeholder_text = I18n.t("agent.search.placeholder")
+	global_search_toggle.text = I18n.t("agent.search.global")
+	global_search_toggle.tooltip_text = I18n.t("agent.search.global_help")
 	if not query_input.line_edit.editable:
 		status_label.text = I18n.t("agent.search.loading")
 	elif StringUtils.is_blank(query_input.line_edit.text):
@@ -176,27 +190,39 @@ func on_debounce_timeout() -> void:
 	pass
 
 
+func on_global_search_toggled(_pressed: bool) -> void:
+	if StringUtils.is_not_blank(query_input.line_edit.text):
+		debounce_timer.stop()
+		search(query_input.line_edit.text)
+	pass
+
+
 func search(raw_query: String) -> void:
 	var needle := raw_query.strip_edges().to_lower()
 	if needle.is_empty():
 		clear_results()
 		status_label.text = I18n.t("agent.search.hint")
 		return
-	var session_indexes := AgentSessionManager.session_indexes
-	if session_indexes.size() == 0:
+	var session_ids: Array[int] = []
+	if global_search_toggle.button_pressed:
+		var session_indexes := AgentSessionManager.session_indexes
+		session_ids = session_indexes.collect_session_ids()
+	else:
+		session_ids.append(AgentSessionManager.active_session_id)
+	if session_ids.is_empty() or session_ids[0] <= 0:
 		clear_results()
 		status_label.text = I18n.t("agent.search.empty")
 		return
-	var session_ids := session_indexes.collect_session_ids()
 	var active_index := session_ids.find(AgentSessionManager.active_session_id)
-	if active_index > 0:
+	if global_search_toggle.button_pressed and active_index > 0:
 		var active_session_id: int = session_ids[active_index]
 		session_ids.remove_at(active_index)
 		session_ids.push_front(active_session_id)
 	var restore_query_focus := query_input.line_edit.has_focus()
 	query_input.line_edit.editable = false
 	status_label.text = I18n.t("agent.search.loading")
-	await AgentSessionStore.async_load_sessions()
+	if global_search_toggle.button_pressed:
+		await AgentSessionStore.async_load_sessions()
 	query_input.line_edit.editable = true
 	if restore_query_focus and visible:
 		query_input.line_edit.grab_focus()
