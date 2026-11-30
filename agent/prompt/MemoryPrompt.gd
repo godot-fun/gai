@@ -37,12 +37,11 @@ static func has_memory_context() -> bool:
 ## Rules of the folder itself, kept here rather than in a memory file: they describe the protocol every
 ## file follows, so no file has to repeat them or keep them up to date.
 const MEMORY_RULES := """## Rules
-1. Read the files a task needs, and always `user` and the current workspace's section in `focus` when resuming work.
-2. Treat stored memory as context, not unquestionable truth; verify it when accuracy matters.
-3. Keep durable facts and standing rules — never conversation transcripts, and never passwords, access tokens, private keys, or other secrets.
-4. Every project, task, file, implementation, and repository entry must name its workspace. Read and update only the current workspace's focus; never treat another workspace's section as current.
-5. Every entry carries `Updated` (YYYY-MM-DD), `Source`, and `Confidence` (Confirmed / Inferred / Unverified).
-6. Every file is Markdown with `---` front matter: `name` labels it and `description` says what it holds and when to read it."""
+1. Scope: `user.md`, `goals.md`, and `relationships.md` are global; `focus.md` and `experiences.md` are per-workspace.
+2. Keep workspace-specific facts out of global files, and never use another workspace's section as current.
+4. Keep durable facts and standing rules — never conversation transcripts, and never passwords, access tokens, private keys, or other secrets.
+4. Before writing, read the target file, preserve its structure, and keep `Updated`, `Source`, and `Confidence` on entries.
+"""
 
 
 ## The live index plus the workspace label used to select work-related entries.
@@ -99,9 +98,9 @@ Current workspace: {}
 {}
 
 Work immediately without explaining or planning:
-1. Read only the files this conversation touches.
+1. Read the relevant target file before writing so existing entries and workspace sections are preserved.
 2. If nothing is worth retaining, return `Done` without reading any file.
-3. Otherwise, use `memory_read` and `memory_write` with the filename shown in the index. Label project-specific information with the current workspace and update only that workspace's section in `focus.md`.
+3. Otherwise, use `memory_read` and `memory_write` with the filename shown in the index. Keep cross-workspace facts in global files; put project-specific information only in the current workspace's section of `focus.md` or `experiences.md`.
 4. Update with the fewest tool calls, replace what is outdated instead of appending to it, keep front matter and file instructions intact, then return only `Done`."""
 
 
