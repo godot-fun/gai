@@ -124,7 +124,7 @@ static func collect_memory_messages(messages: Array[ChatMessage]) -> Array[ChatM
 	var transcript: Array[ChatMessage] = []
 	for message: ChatMessage in messages:
 		if CompactionPrompt.is_compaction_message(message):
-			var summary := CompactionPrompt.extract_summary((message as SystemChatMessage).text)
+			var summary := CompactionPrompt.extract_summary(CompactionPrompt.get_message_text(message))
 			transcript.append(ChatMessage.user(MemoryPrompt.build_previous_context(summary)))
 		elif message is UserChatMessage:
 			var user := message as UserChatMessage

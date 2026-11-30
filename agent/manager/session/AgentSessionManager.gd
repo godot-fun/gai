@@ -331,17 +331,14 @@ static func message_index_for_chat_entry(session: AgentSession, entry_idx: int) 
 	if ChatEntry.is_context_kind(entry.kind):
 		for message_idx in range(session.messages.size()):
 			var message: ChatMessage = session.messages[message_idx]
-			if not (message is SystemChatMessage):
-				continue
 			# Every context entry keeps its own copy of the text it injected, so identification must not
 			# depend on the prompt being current: a skill index regenerated after a workspace switch or a
 			# skill edit still has to resolve the message an older session stored. Compaction is the one
 			# kind whose entry body is the summary alone, without the wrapper the message carries.
-			var text := (message as SystemChatMessage).text
 			if entry.kind == ChatEntry.KIND_COMPACTION:
 				if CompactionPrompt.is_compaction_message(message):
 					return message_idx
-			elif text == entry.body:
+			elif message is SystemChatMessage and (message as SystemChatMessage).text == entry.body:
 				return message_idx
 		return -1
 	if entry.kind != ChatEntry.KIND_USER:

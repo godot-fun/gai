@@ -57,6 +57,7 @@ static func compact_session(session_id: int) -> void:
 	# Build the summary request again from the original conversation. The memory prompt,
 	# its tool calls, and its confirmation must never become part of the compacted context.
 	var summary_messages := MemoryManager.collect_memory_messages(original_messages)
+	summary_messages.insert(0, ChatMessage.system(CompactionPrompt.SUMMARY_SYSTEM_PROMPT))
 	summary_messages.append(ChatMessage.user(CompactionPrompt.SUMMARY_REQUEST))
 	var summary_deadline := Time.get_ticks_msec() + OpenAiClient.REQUEST_TIMEOUT_MILLIS + TimeUtils.MILLIS_PER_SECOND
 
@@ -80,7 +81,9 @@ static func compact_session(session_id: int) -> void:
 		return
 	var compacted_messages := collect_context_messages(session.messages)
 	summary = summary.strip_edges()
-	compacted_messages.append(ChatMessage.system(CompactionPrompt.build_summary_context(summary)))
+	# Historical conversation is deliberately user-role data. Persisting it as system text would promote
+	# any user instruction copied into the summary above the next real user message.
+	compacted_messages.append(ChatMessage.user(CompactionPrompt.build_summary_context(summary)))
 	session.messages = compacted_messages
 	session.chat_entries = collect_context_entries(session.chat_entries)
 	session.chat_entries.append(ChatEntry.new(
@@ -106,9 +109,11 @@ static func async_generate_summary(client: OpenAiClient, messages: Array[ChatMes
 static func collect_context_messages(messages: Array[ChatMessage]) -> Array[ChatMessage]:
 	var context: Array[ChatMessage] = []
 	for message: ChatMessage in messages:
-		if not message is SystemChatMessage:
-			continue
+		# Current summaries are user messages and older sessions may still contain system summaries.
+		# Remove either form before filtering for durable system contexts.
 		if CompactionPrompt.is_compaction_message(message):
+			continue
+		if not message is SystemChatMessage:
 			continue
 		context.append(message)
 	return context

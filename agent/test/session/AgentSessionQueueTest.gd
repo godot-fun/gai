@@ -118,7 +118,9 @@ static func compaction_keeps_only_context_entries_test() -> void:
 static func compaction_replaces_previous_summary_message_test() -> void:
 	var messages: Array[ChatMessage] = [
 		ChatMessage.system("system"),
+		# Legacy sessions stored compaction as system; current sessions store it as untrusted user data.
 		ChatMessage.system(CompactionPrompt.build_summary_context("old summary")),
+		ChatMessage.user(CompactionPrompt.build_summary_context("newer summary")),
 		ChatMessage.user("new question"),
 	]
 	var context := CompactionManager.collect_context_messages(messages)
@@ -130,7 +132,7 @@ static func compaction_replaces_previous_summary_message_test() -> void:
 static func compaction_entry_resolves_to_summary_message_test() -> void:
 	var session := AgentSession.new(42)
 	session.messages.append(ChatMessage.system("system"))
-	session.messages.append(ChatMessage.system(CompactionPrompt.build_summary_context("summary")))
+	session.messages.append(ChatMessage.user(CompactionPrompt.build_summary_context("summary")))
 	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_SYSTEM, ChatEntry.TITLE_SYSTEM, "system"))
 	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_COMPACTION, ChatEntry.TITLE_COMPACTION, "summary"))
 	assert(AgentSessionManager.message_index_for_chat_entry(session, 1) == 1)
@@ -158,9 +160,11 @@ static func system_entry_resolves_to_system_message_test() -> void:
 
 
 static func compaction_message_identification_test() -> void:
+	# Legacy system summaries remain readable, but new summaries are deliberately user-role data.
 	assert(CompactionPrompt.is_compaction_message(ChatMessage.system(CompactionPrompt.build_summary_context("summary"))))
+	assert(CompactionPrompt.is_compaction_message(ChatMessage.user(CompactionPrompt.build_summary_context("summary"))))
 	assert(not CompactionPrompt.is_compaction_message(ChatMessage.system("normal system context")))
-	assert(not CompactionPrompt.is_compaction_message(ChatMessage.user(CompactionPrompt.build_summary_context("summary"))))
+	assert(not CompactionPrompt.is_compaction_message(ChatMessage.user("normal user message")))
 	pass
 
 
@@ -192,7 +196,7 @@ static func memory_messages_drop_thinking_and_tool_protocol_test() -> void:
 	tool_call.function.name = "read"
 	var messages: Array[ChatMessage] = [
 		ChatMessage.system("system"),
-		ChatMessage.system(CompactionPrompt.build_summary_context("previous work")),
+		ChatMessage.user(CompactionPrompt.build_summary_context("previous work")),
 		ChatMessage.user("   "),
 		ChatMessage.user(" question "),
 		ChatMessage.assistant_tool_calls([tool_call], "", "private thinking"),
