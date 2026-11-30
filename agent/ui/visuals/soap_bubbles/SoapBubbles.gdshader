@@ -11,7 +11,6 @@ uniform float bubble_time = 0.0;
 uniform float turbulence : hint_range(0.0, 1.0) = 0.3;
 uniform float film_gain : hint_range(0.0, 2.0) = 1.0;
 uniform float light_mode : hint_range(0.0, 1.0) = 0.0;
-uniform float toolbar_height_px = 48.0;
 uniform int bubble_count = 0;
 // (uv.x, uv.y, radius in viewport heights, seed)
 uniform vec4 bubble_shape[8];
@@ -57,8 +56,7 @@ void fragment() {
 	vec3 source = texture(screen_texture, SCREEN_UV).rgb;
 	vec2 viewport_px = vec2(1.0) / SCREEN_PIXEL_SIZE;
 	float aspect = viewport_px.x / max(viewport_px.y, 1.0);
-	float toolbar_uv = toolbar_height_px / max(viewport_px.y, 1.0);
-	float body_mask = smoothstep(toolbar_uv, toolbar_uv + SCREEN_PIXEL_SIZE.y * 8.0, SCREEN_UV.y);
+	float body_mask = 1.0;
 	vec3 result = source;
 	vec2 refract_offset = vec2(0.0);
 	vec3 reflected = vec3(0.0);
