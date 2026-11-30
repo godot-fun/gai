@@ -106,19 +106,20 @@ void fragment() {
 	nested.g = textureLod(screen_texture, source_uv, mip * 0.35).g;
 	nested.b = textureLod(screen_texture, clamp(source_uv - chroma, vec2(0.0), vec2(1.0)), mip).b;
 
-	// The final reality terminates in a lensing singularity. It remains small at rest and becomes
-	// visible only when enough layers are open, so the eye is pulled through the tunnel, not to its
-	// outer frame.
+	// The final reality has an invisible gravitational focus rather than a drawn portal. A broad,
+	// edgeless warp bends nearby content very slightly; there is no persistent ring or dark oval.
 	float deep_presence = smoothstep(4.2, 6.6, entered_layers);
-	float singularity_radius = length(local * vec2(1.0, 1.45));
-	float lens_ring = exp(-pow((singularity_radius - 0.075) * 42.0, 2.0)) * deep_presence;
-	float core = (1.0 - smoothstep(0.012, 0.064, singularity_radius)) * deep_presence;
-	float lens_pull = (1.0 - smoothstep(0.04, 0.25, singularity_radius)) * deep_presence;
+	float viewport_aspect = SCREEN_PIXEL_SIZE.y / max(SCREEN_PIXEL_SIZE.x, 0.000001);
+	vec2 focus_local = local * vec2(viewport_aspect, 1.0);
+	float singularity_radius = length(focus_local);
+	float lens_pull = pow(1.0 - smoothstep(0.0, 0.31, singularity_radius), 2.2) * deep_presence;
 	vec2 lens_uv = clamp(source_uv + normalize(local + vec2(0.0001)) * lens_pull * 0.018, vec2(0.0), vec2(1.0));
 	vec3 lensed = textureLod(screen_texture, lens_uv, 1.2 + lens_pull).rgb;
-	nested = mix(nested, lensed, lens_pull * 0.42);
-	nested *= 1.0 - core * (0.74 - event_energy * 0.18);
-	nested += layer_palette(entered_layers) * lens_ring * (0.18 + event_energy * 0.44);
+	nested = mix(nested, lensed, lens_pull * 0.28);
+	nested *= 1.0 - lens_pull * 0.055;
+	// Completion exposes the focus for only a moment as a pin-point, never as an ellipse.
+	float focus_flash = exp(-pow(singularity_radius * 72.0, 2.0)) * deep_presence * pow(collapse_wave, 2.0);
+	nested += layer_palette(entered_layers) * focus_flash * 1.4;
 
 	// A restrained spatial caustic accompanies the layer-by-layer collapse flash.
 	float radius = length(radial * vec2(1.0, 1.72));
