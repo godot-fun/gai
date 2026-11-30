@@ -13,7 +13,6 @@ uniform float foil_time = 0.0;
 uniform float failure_tint : hint_range(0.0, 1.0) = 0.0;
 uniform float base_gain : hint_range(0.0, 1.0) = 0.16;
 uniform float light_mode : hint_range(0.0, 1.0) = 0.0;
-uniform float toolbar_height_px = 48.0;
 uniform int seal_count = 0;
 // (uv.x, uv.y, radius in viewport heights, seed)
 uniform vec4 seal_shape[8];
@@ -48,9 +47,9 @@ void fragment() {
 	vec3 source = texture(screen_texture, SCREEN_UV).rgb;
 	vec2 viewport_px = vec2(1.0) / SCREEN_PIXEL_SIZE;
 	float aspect = viewport_px.x / max(viewport_px.y, 1.0);
-	float toolbar_uv = toolbar_height_px / max(viewport_px.y, 1.0);
-	float body_mask = smoothstep(toolbar_uv, toolbar_uv + SCREEN_PIXEL_SIZE.y * 8.0, SCREEN_UV.y);
-	float live = presence * body_mask;
+	// The foil is a viewport-wide overlay. Do not mask out the toolbar: the
+	// ColorRect is already full-rect and should laminate the complete interface.
+	float live = presence;
 	vec3 result = source;
 	if (live > 0.001) {
 		vec2 p = (SCREEN_UV - 0.5) * vec2(aspect, 1.0);
