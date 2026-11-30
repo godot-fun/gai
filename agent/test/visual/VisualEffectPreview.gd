@@ -40,6 +40,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 			{"type": VisualControl.Type.NEURAL_AURORA, "label": "Neural Aurora"},
 			{"type": VisualControl.Type.SEMANTIC_BLACK_HOLE, "label": "Semantic Black Hole"},
 			{"type": VisualControl.Type.SOLAR_SYSTEM, "label": "Solar System"},
+			{"type": VisualControl.Type.BLACK_RUBIKS_CUBE, "label": "Black Rubik's Cube"},
 		],
 	},
 	{
@@ -98,7 +99,6 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 			{"type": VisualControl.Type.INTERFACE_DELAMINATION, "label": "Interface Delamination"},
 			{"type": VisualControl.Type.ZERO_GRAVITY, "label": "Zero Gravity"},
 			{"type": VisualControl.Type.RECURSIVE_REALITY_COLLAPSE, "label": "Recursive Reality Collapse"},
-			{"type": VisualControl.Type.BLACK_RUBIKS_CUBE, "label": "Black Rubik's Cube"},
 		],
 	},
 	{
