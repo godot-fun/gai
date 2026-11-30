@@ -120,6 +120,7 @@ static func get_client(model: String = StringUtils.EMPTY) -> OpenAiClient:
 	var index := find_profile_index(model)
 	var profile := config.profiles[index] if index >= 0 else get_active_profile()
 	var proxy_address := NetworkSetting.get_proxy_address()
+	# DeepSeek's official endpoint is directly reachable from mainland China, so bypass the proxy there.
 	if OSUtils.is_china() and is_official_deepseek(profile):
 		proxy_address = StringUtils.EMPTY
 	return OpenAiClient.new(profile.api_token, profile.api_url, profile.model, proxy_address)

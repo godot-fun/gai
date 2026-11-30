@@ -54,15 +54,14 @@ class StopResponse extends RefCounted:
 	pass
 
 
-## Registers lifecycle hooks immediately, then prewarms the browser service after the desktop app
-## has settled. Headless runs stay lazy so unrelated tests do not launch Camoufox.
+## Loads configuration, registers lifecycle hooks, then prewarms the browser service after startup.
 static func _static_init() -> void:
 	load_server_config()
 	gdf.events.application_end.connect(stop_process)
-	AgentEvents.events.proxy_address_changed.connect(on_proxy_address_changed)
+	await ThreadUtils.async_sleep(30 * TimeUtils.MILLIS_PER_SECOND)
 	if OSUtils.is_headless():
 		return
-	await ThreadUtils.async_sleep(32 * TimeUtils.MILLIS_PER_SECOND)
+	AgentEvents.events.proxy_address_changed.connect(on_proxy_address_changed)
 	await async_start()
 	pass
 

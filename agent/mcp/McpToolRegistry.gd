@@ -10,7 +10,6 @@ static var tools: Array[McpTool] = []
 
 static func _static_init() -> void:
 	AgentEvents.events.web_server_started.connect(on_web_server_started)
-	async_reload_tools.call_deferred()
 	pass
 
 
