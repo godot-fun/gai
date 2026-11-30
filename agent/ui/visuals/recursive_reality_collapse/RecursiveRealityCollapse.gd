@@ -9,10 +9,10 @@ const REALITY_SHADER: Shader = preload("res://agent/ui/visuals/recursive_reality
 const MAX_DEPTH := 7.0
 const DEPTH_SPRING := 42.0
 const DEPTH_DAMPING := 10.5
-const ECHO_INTERVAL_SECONDS := 0.18
-const ECHO_MIN_CHARACTERS := 12
-const ECHO_MAX_CHARACTERS := 42
-const MAX_TEXT_ECHOES := 7
+const ECHO_INTERVAL_SECONDS := 0.28
+const ECHO_MIN_CHARACTERS := 7
+const ECHO_MAX_CHARACTERS := 18
+const MAX_TEXT_ECHOES := 4
 
 var screen_rect: ColorRect
 var reality_material: ShaderMaterial
@@ -178,7 +178,7 @@ func spawn_text_echo(text: String, stream_kind: String) -> void:
 	echo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	echo.text = text
 	echo.add_theme_font_override("font", Fonts.medium())
-	echo.add_theme_font_size_override("font_size", Typography.body_medium)
+	echo.add_theme_font_size_override("font_size", Typography.label_large)
 	var color := ThemeColor.accent_theme_color()
 	if stream_kind == OpenAiClient.STREAM_KIND_REASONING:
 		color = color.lerp(Colors.secondary_text, 0.42)
@@ -187,7 +187,10 @@ func spawn_text_echo(text: String, stream_kind: String) -> void:
 	echo.add_theme_color_override("font_color", color)
 	echo.add_theme_color_override("font_outline_color", Color(Colors.app_background, 0.92))
 	echo.add_theme_constant_override("outline_size", 5)
+	# Draw before the sampling surface. The phrase is therefore captured by the screen shader and
+	# appears inside successive realities instead of floating above them like a HUD caption.
 	add_child(echo)
+	move_child(echo, screen_rect.get_index())
 	echo.reset_size()
 	var start := echo_origin(depth, size, phase, direction) - echo.size * 0.5
 	var radial := (start + echo.size * 0.5 - size * 0.5).normalized()
@@ -195,17 +198,17 @@ func spawn_text_echo(text: String, stream_kind: String) -> void:
 		radial = Vector2.from_angle(phase + depth)
 	echo.position = start
 	echo.pivot_offset = echo.size * 0.5
-	echo.scale = Vector2.ONE * 0.12
+	echo.scale = Vector2.ONE * 0.07
 	echo.modulate.a = 0.0
 	text_echoes.append(echo)
 	var tween := echo.create_tween().set_parallel(true)
 	tween.set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-	tween.tween_property(echo, "scale", Vector2.ONE * 1.24, 0.82)
-	tween.tween_property(echo, "position", start + radial * minf(size.length() * 0.13, 180.0), 0.82)
-	tween.tween_property(echo, "modulate:a", 1.0, 0.12)
+	tween.tween_property(echo, "scale", Vector2.ONE * 0.86, 0.74)
+	tween.tween_property(echo, "position", start + radial * minf(size.length() * 0.075, 104.0), 0.74)
+	tween.tween_property(echo, "modulate:a", 0.92, 0.16)
 	var fade := echo.create_tween()
-	fade.tween_interval(0.44)
-	fade.tween_property(echo, "modulate:a", 0.0, 0.42)
+	fade.tween_interval(0.38)
+	fade.tween_property(echo, "modulate:a", 0.0, 0.34)
 	fade.tween_callback(func() -> void:
 		text_echoes.erase(echo)
 		if is_instance_valid(echo):
