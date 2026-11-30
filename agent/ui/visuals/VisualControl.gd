@@ -71,6 +71,7 @@ enum Type {
 	DISINTEGRATE,
 	SNAP_DISSOLVE,
 	PROMPT_VORTEX,
+	BLACK_RUBIKS_CUBE,
 }
 
 
@@ -223,6 +224,8 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return SnapDissolve.new()
 		Type.PROMPT_VORTEX:
 			return PromptVortex.new()
+		Type.BLACK_RUBIKS_CUBE:
+			return BlackRubiksCube.new()
 	return null
 
 func on_agent_start(session_id: int) -> void:

@@ -98,6 +98,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 			{"type": VisualControl.Type.ZERO_GRAVITY, "label": "Zero Gravity"},
 			{"type": VisualControl.Type.RECURSIVE_REALITY_COLLAPSE, "label": "Recursive Reality Collapse"},
 			{"type": VisualControl.Type.PROMPT_VORTEX, "label": "Prompt Vortex"},
+			{"type": VisualControl.Type.BLACK_RUBIKS_CUBE, "label": "Black Rubik's Cube"},
 		],
 	},
 	{

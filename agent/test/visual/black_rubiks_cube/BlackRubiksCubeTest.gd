@@ -1,0 +1,84 @@
+static func visual_type_is_registered_test() -> void:
+	var effect := VisualControl.create_effect(VisualControl.Type.BLACK_RUBIKS_CUBE)
+	assert(effect is BlackRubiksCube)
+	effect.free()
+	pass
+
+
+static func finish_weights_match_reference_test() -> void:
+	assert(BlackRubiksCube.pick_finish(0.0) == 0)
+	assert(BlackRubiksCube.pick_finish(0.3) == 1)
+	assert(BlackRubiksCube.pick_finish(0.4) == 2)
+	assert(BlackRubiksCube.pick_finish(0.55) == 3)
+	assert(BlackRubiksCube.pick_finish(0.7) == 4)
+	assert(BlackRubiksCube.pick_finish(0.8) == 5)
+	assert(BlackRubiksCube.pick_finish(0.99) == 6)
+	pass
+
+
+static func layer_rotation_preserves_grid_test() -> void:
+	var original := Vector3i(1, 1, -1)
+	for axis: Vector3i in [Vector3i.RIGHT, Vector3i.UP, Vector3i(0, 0, 1)]:
+		var coordinate := original
+		for step: int in 4:
+			coordinate = BlackRubiksCube.rotate_coordinate(coordinate, axis, 1)
+		assert(coordinate == original)
+		var forward := BlackRubiksCube.rotate_coordinate(original, axis, 1)
+		var backward := BlackRubiksCube.rotate_coordinate(original, axis, -1)
+		assert(BlackRubiksCube.rotate_coordinate(forward, axis, -1) == original)
+		assert(BlackRubiksCube.rotate_coordinate(backward, axis, 1) == original)
+	pass
+
+
+static func rounded_mesh_has_all_six_faces_test() -> void:
+	var mesh := BlackRubiksCube.make_rounded_box_mesh(0.96, 0.1, 5)
+	assert(mesh.get_surface_count() == 1)
+	var arrays := mesh.surface_get_arrays(0)
+	var vertices := arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array
+	var normals := arrays[Mesh.ARRAY_NORMAL] as PackedVector3Array
+	var uvs := arrays[Mesh.ARRAY_TEX_UV] as PackedVector2Array
+	var indices := arrays[Mesh.ARRAY_INDEX] as PackedInt32Array
+	var side_vertices := 5 * 2 + 2
+	assert(vertices.size() == 6 * side_vertices * side_vertices)
+	assert(uvs.size() == vertices.size())
+	var uv_min := Vector2.ONE
+	var uv_max := Vector2.ZERO
+	for uv: Vector2 in uvs:
+		uv_min = uv_min.min(uv)
+		uv_max = uv_max.max(uv)
+	assert(uv_min.is_equal_approx(Vector2.ZERO))
+	assert(uv_max.is_equal_approx(Vector2.ONE))
+	assert(indices.size() == 6 * (side_vertices - 1) * (side_vertices - 1) * 6)
+	# Godot's clockwise front-face convention means the mathematical cross product points
+	# opposite the authored outward vertex normal. A positive dot exposes the cubie interior.
+	for triangle: int in range(0, indices.size(), 3):
+		var a := indices[triangle]
+		var b := indices[triangle + 1]
+		var c := indices[triangle + 2]
+		var geometric_normal := (vertices[b] - vertices[a]).cross(vertices[c] - vertices[a])
+		var authored_normal := normals[a] + normals[b] + normals[c]
+		assert(geometric_normal.dot(authored_normal) < 0.0)
+	pass
+
+
+func transparent_background_test() -> void:
+	var effect := BlackRubiksCube.new()
+	effect.build_effect()
+	assert(effect.viewport.transparent_bg)
+	assert(effect.environment.background_mode == Environment.BG_CLEAR_COLOR)
+	assert(effect.environment.tonemap_mode == Environment.TONE_MAPPER_ACES)
+	assert(effect.environment.reflected_light_source == Environment.REFLECTION_SOURCE_SKY)
+	assert(effect.environment.sky != null)
+	assert(effect.get_child_count() == 1)
+	assert(effect.get_child(0) is SubViewportContainer)
+	var directional_light_count := 0
+	var omni_light_count := 0
+	for child: Node in effect.viewport.get_children():
+		if child is DirectionalLight3D:
+			directional_light_count += 1
+		elif child is OmniLight3D:
+			omni_light_count += 1
+	assert(directional_light_count == 3)
+	assert(omni_light_count == 0)
+	effect.free()
+	pass
