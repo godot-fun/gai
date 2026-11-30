@@ -90,7 +90,7 @@ static func build_index(summaries: Array[MemorySummary], memory_dir: String) -> 
 
 const PREVIOUS_CONTEXT_PREFIX := "Previous compacted context:"
 
-## Template of the update prompt; the memory folder and the index go in per run, so the maintenance agent
+## Template of the update prompt; the workspace and memory index go in per run, so the maintenance agent
 ## starts from the same rules and the same list a normal session sees.
 const MEMORY_UPDATE_PROMPT := """Update durable memory with information from this conversation that is worth keeping.
 
@@ -105,12 +105,12 @@ Work immediately without explaining or planning:
 4. Update with the fewest tool calls, replace what is outdated instead of appending to it, keep front matter and file instructions intact, then return only `Done`."""
 
 
-## The update prompt for one maintenance run, with the memory folder and its index filled in.
+## The update prompt for one maintenance run, with the workspace and memory index filled in.
 static func build_memory_update_prompt() -> String:
-	return build_update_prompt(build_memory_context(), Workspace.get_workspace_dir())
+	return build_update_prompt(build_index(MemoryManager.get_summaries(), MemoryManager.get_memory_dir()), Workspace.get_workspace_dir())
 
 
-## The update prompt from an explicit index and folder, so a test can feed its own instead of the live ones.
+## The update prompt from an explicit index and workspace, so a test can feed its own instead of the live ones.
 static func build_update_prompt(index: String, workspace: String) -> String:
 	return StringUtils.format(MEMORY_UPDATE_PROMPT, workspace, index)
 

@@ -226,8 +226,9 @@ static func memory_context_names_current_workspace_test() -> void:
 ## same rules and names the same absolute folder.
 static func memory_update_prompt_carries_the_index_test() -> void:
 	var index := "- [focus](<C:/app/.memory/focus.md>) — Records the current task."
-	var prompt := MemoryPrompt.build_update_prompt(index, "C:/app/.memory")
-	assert(prompt.contains("C:/app/.memory"))
+	var workspace := "C:/workspace"
+	var prompt := MemoryPrompt.build_update_prompt(index, workspace)
+	assert(prompt.count("Current workspace: " + workspace) == 1)
 	assert(prompt.contains(index))
 	assert(prompt.contains("Done"))
 	pass
