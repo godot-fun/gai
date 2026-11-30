@@ -307,7 +307,8 @@
       "visual_clockwork": "Watch Movement",
       "visual_abacus": "Abacus",
       "visual_orrery": "Orrery",
-      "visual_solar_system": "Solar System"
+      "visual_solar_system": "Solar System",
+      "visual_prompt_vortex": "Prompt Vortex"
     },
     "sidebar": {
       "new_session": "+ New Agent",

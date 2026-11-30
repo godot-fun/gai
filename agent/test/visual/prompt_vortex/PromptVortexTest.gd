@@ -13,6 +13,15 @@ static func visual_script_instantiates_test() -> void:
 	pass
 
 
+## The toolbar popup looks these keys up from the [VisualControl.Type] name, so a missing one shows
+## the raw key instead of the effect's name.
+static func translations_exist_test() -> void:
+	for locale_path: String in ["res://agent/config/locale/en.json", "res://agent/config/locale/zh.json"]:
+		var text := FileAccess.get_file_as_string(locale_path)
+		assert(text.contains("\"visual_prompt_vortex\""), "missing visual_prompt_vortex in %s" % locale_path)
+	pass
+
+
 static func art_wall_keeps_every_prompt_row_test() -> void:
 	assert(PromptVortex.ART_LINES.size() == 65)
 	for line: String in PromptVortex.ART_LINES:
