@@ -70,6 +70,7 @@ enum Type {
 	TESLA_LIGHTNING,
 	DISINTEGRATE,
 	SNAP_DISSOLVE,
+	PROMPT_VORTEX,
 }
 
 
@@ -220,6 +221,8 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return Disintegrate.new()
 		Type.SNAP_DISSOLVE:
 			return SnapDissolve.new()
+		Type.PROMPT_VORTEX:
+			return PromptVortex.new()
 	return null
 
 func on_agent_start(session_id: int) -> void:
