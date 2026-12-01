@@ -42,8 +42,8 @@ var rebuild_cooldown: float = 0.0
 var filament_dirty: bool = false
 
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-var sphere_mesh_inner: SphereMesh
-var sphere_mesh_outer: SphereMesh
+var neuron_mesh_inner: QuadMesh
+var neuron_mesh_outer: QuadMesh
 
 var multimesh_inner: MultiMeshInstance3D
 var multimesh_outer: MultiMeshInstance3D
@@ -59,16 +59,10 @@ var filament_shader_outer: ShaderMaterial
 
 func _ready() -> void:
 	rng.randomize()
-	sphere_mesh_inner = SphereMesh.new()
-	sphere_mesh_inner.radius = 0.011
-	sphere_mesh_inner.height = 0.022
-	sphere_mesh_inner.radial_segments = 6
-	sphere_mesh_inner.rings = 3
-	sphere_mesh_outer = SphereMesh.new()
-	sphere_mesh_outer.radius = 0.018
-	sphere_mesh_outer.height = 0.036
-	sphere_mesh_outer.radial_segments = 6
-	sphere_mesh_outer.rings = 4
+	neuron_mesh_inner = QuadMesh.new()
+	neuron_mesh_inner.size = Vector2(0.052, 0.052)
+	neuron_mesh_outer = QuadMesh.new()
+	neuron_mesh_outer.size = Vector2(0.068, 0.068)
 	ThemeColor.load_theme_color()
 	rebuild_neurons(OrbGrowth.NEURON_MIN)
 	var vp := get_viewport()
@@ -192,9 +186,9 @@ func pulse_random(strength: float = 0.8) -> void:
 
 func apply_display_color(color: Color) -> void:
 	if neuron_shader_inner != null:
-		neuron_shader_inner.set_shader_parameter("base_color", Color(color.r, color.g, color.b, 0.92))
+		neuron_shader_inner.set_shader_parameter("base_color", Color(color.r, color.g, color.b, 1.0))
 	if neuron_shader_outer != null:
-		neuron_shader_outer.set_shader_parameter("base_color", Color(color.r, color.g, color.b, 0.72))
+		neuron_shader_outer.set_shader_parameter("base_color", Color(color.r, color.g, color.b, 0.96))
 	pass
 
 
@@ -301,17 +295,17 @@ func rebuild_multimesh() -> void:
 	if neuron_shader_outer == null:
 		neuron_shader_outer = ShaderMaterial.new()
 		neuron_shader_outer.shader = neuron_shader_res
-	neuron_shader_inner.set_shader_parameter("base_color", Color(0.0, 0.9, 1.0, 0.92))
-	neuron_shader_outer.set_shader_parameter("base_color", Color(0.0, 0.9, 1.0, 0.72))
-	rebuild_layer_multimesh(LAYER_OUTER, multimesh_outer, sphere_mesh_outer, neuron_shader_outer)
-	rebuild_layer_multimesh(LAYER_INNER, multimesh_inner, sphere_mesh_inner, neuron_shader_inner)
+	neuron_shader_inner.set_shader_parameter("base_color", Color(0.0, 0.9, 1.0, 1.0))
+	neuron_shader_outer.set_shader_parameter("base_color", Color(0.0, 0.9, 1.0, 0.96))
+	rebuild_layer_multimesh(LAYER_OUTER, multimesh_outer, neuron_mesh_outer, neuron_shader_outer)
+	rebuild_layer_multimesh(LAYER_INNER, multimesh_inner, neuron_mesh_inner, neuron_shader_inner)
 	pass
 
 
 func rebuild_layer_multimesh(
 	layer: int,
 	instance_ref: MultiMeshInstance3D,
-	mesh: SphereMesh,
+	mesh: QuadMesh,
 	shader_mat: ShaderMaterial
 ) -> void:
 	var multi := MultiMesh.new()

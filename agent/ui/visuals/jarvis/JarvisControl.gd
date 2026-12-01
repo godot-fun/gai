@@ -6,7 +6,7 @@ extends VisualEffect
 const REVEAL_SCALE_MIN := 0.04
 const REVEAL_DURATION_S := 0.82
 const HIDE_DURATION_S := 0.68
-const ORB_ALPHA := 0.88
+const ORB_ALPHA := 1.0
 
 var viewport_container: SubViewportContainer
 var sub_viewport: SubViewport
@@ -55,10 +55,10 @@ func build_scene() -> void:
 	environment.background_mode = Environment.BG_COLOR
 	environment.background_color = Color(0, 0, 0, 0)
 	environment.glow_enabled = true
-	environment.glow_intensity = 1.15
-	environment.glow_strength = 0.85
-	environment.glow_bloom = 0.28
-	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	environment.glow_intensity = 1.1
+	environment.glow_strength = 0.8
+	environment.glow_bloom = 0.24
+	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	environment.adjustment_enabled = true
 	environment.adjustment_brightness = 1.05
