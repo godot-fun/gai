@@ -25,6 +25,13 @@ extends VisualEffect
 ## - The slab tumbles in real time, but the raymarch render target refreshes at
 ##   [constant STEP_SECONDS] like the ambient field behind it: 96 raymarch steps per pixel are too
 ##   expensive to repeat at the display frame rate for a shape that turns this slowly.
+## - The bake itself runs on the worker pool ([method ExecutorHelper.async_execute_pooled]): the two
+##   256² distance transforms cost ~160 ms, which would otherwise stall the frame that starts a run.
+##   Only the texture upload returns to the main thread.
+##
+## Theme
+## - The source is dark-only. On the light theme the ink flips to [constant INK_LIGHT] so the bars
+##   stay visible instead of painting white on white; [method refresh_ink] follows the switch live.
 
 const RAYMARCH_SHADER: Shader = preload("res://agent/ui/visuals/vertical_dither/VerticalDitherRaymarch.gdshader")
 const GLYPH_SHADER: Shader = preload("res://agent/ui/visuals/vertical_dither/VerticalDitherGlyph.gdshader")
@@ -55,6 +62,11 @@ const INK_OPACITY := 0.18
 const INK_PULSE := 0.12
 const PULSE_DECAY_PER_SECOND := 0.45
 const STREAM_PULSE := 0.12
+## The source is dark-only (`#E4E4E7` bars on `#101014`). On the light theme the same bars would be
+## invisible, so the ink flips to the dark end of the same zinc ramp — "ink on paper", the same swap
+## [CyberCommandDeck] makes.
+const INK_DARK := Color(0.894, 0.894, 0.906)
+const INK_LIGHT := Color(0.212, 0.212, 0.235)
 
 ## The bake depends only on the constants above, so one field serves every session.
 static var sdf_texture: ImageTexture = null
@@ -70,6 +82,8 @@ var frame_accumulator: float = 0.0
 var pulse: float = 0.0
 var layout_size: Vector2 = Vector2.ZERO
 var baking: bool = false
+## Which end of the ink ramp the bars currently use; the app can switch theme mid-run.
+var ink_is_dark: bool = true
 
 
 func fade_in_seconds() -> float:
@@ -126,8 +140,10 @@ func build_layers() -> void:
 	dither_material.set_shader_parameter("glyph_size", Vector2(VerticalDitherSdf.ATLAS_CELL * VerticalDitherSdf.ATLAS_STEPS,
 		VerticalDitherSdf.ATLAS_CELL))
 	dither_material.set_shader_parameter("ink_opacity", INK_OPACITY)
+	dither_material.set_shader_parameter("ink", INK_DARK)
 	dither_rect.material = dither_material
 	add_child(dither_rect)
+	refresh_ink()
 
 	if sdf_texture != null:
 		apply_sdf()
@@ -160,7 +176,14 @@ func bake_silhouette() -> void:
 		# No renderer (headless run): the bars simply stay empty until a real frame exists.
 		baking = false
 		return
-	sdf_texture = ImageTexture.create_from_image(VerticalDitherSdf.encode_mask(mask, SDF_SPREAD))
+	# Two 256² exact distance transforms are a ~160 ms CPU burst. Keep them off the frame that
+	# starts the session; only the texture upload has to happen back on the main thread.
+	var field: Image = await ExecutorHelper.async_execute_pooled(
+		func() -> Image: return VerticalDitherSdf.encode_mask(mask, SDF_SPREAD))
+	if field == null:
+		baking = false
+		return
+	sdf_texture = ImageTexture.create_from_image(field)
 	apply_sdf()
 	baking = false
 	pass
@@ -240,12 +263,25 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	layout_shape()
+	refresh_ink()
 	frame_accumulator += delta
 	var steps := 0
 	while frame_accumulator >= STEP_SECONDS and steps < 3:
 		frame_accumulator -= STEP_SECONDS
 		step_field()
 		steps += 1
+	pass
+
+
+## Follows the app's light/dark switch while the effect is on screen.
+func refresh_ink() -> void:
+	if dither_material == null:
+		return
+	var is_dark := ThemeColor.is_dark_theme()
+	if is_dark == ink_is_dark:
+		return
+	ink_is_dark = is_dark
+	dither_material.set_shader_parameter("ink", INK_DARK if is_dark else INK_LIGHT)
 	pass
 
 

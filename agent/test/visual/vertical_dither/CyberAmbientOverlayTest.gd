@@ -178,6 +178,27 @@ func seeding_an_unsized_surface_is_a_no_op_test() -> void:
 	pass
 
 
+## The grid is ~2.5k segments, so it is cached per layout instead of rebuilt on every 24 Hz redraw.
+func grid_cache_follows_the_surface_test() -> void:
+	var effect := CyberAmbientOverlay.new()
+	effect.size = Vector2(1000.0, 400.0)
+	effect.ensure_layout()
+	assert(effect.grid_points.size() > 0)
+	assert(effect.grid_colors.size() * 2 == effect.grid_points.size(), "one colour per segment")
+	var narrow_points := effect.grid_points.size()
+	var widest := 0.0
+	for point: Vector2 in effect.grid_points:
+		widest = maxf(widest, point.x)
+	assert(is_equal_approx(widest, 1000.0) or widest > 1000.0 - CyberAmbientOverlay.CELL_SIZE)
+	# A resize rebuilds it, and the drawing call itself adds nothing.
+	effect.size = Vector2(600.0, 300.0)
+	effect.ensure_layout()
+	assert(effect.grid_points.size() != narrow_points)
+	assert(effect.grid_colors.size() * 2 == effect.grid_points.size())
+	effect.free()
+	pass
+
+
 func trail_samples_age_and_drop_test() -> void:
 	var effect := CyberAmbientOverlay.new()
 	var glyph := CyberAmbientOverlay.FieldGlyph.new()

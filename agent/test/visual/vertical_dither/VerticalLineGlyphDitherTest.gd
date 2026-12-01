@@ -164,6 +164,25 @@ func layout_centres_a_square_test() -> void:
 	pass
 
 
+## The source is dark-only; a white bar on a light chat would vanish, so the ink flips with the app
+## theme while the effect is on screen.
+func ink_follows_the_theme_test() -> void:
+	var original := ThemeColor.current_theme
+	var effect := VerticalLineGlyphDither.new()
+	effect.build_layers()
+	ThemeColor.current_theme = ThemeColor.ThemeEnum.DARK
+	effect.refresh_ink()
+	assert((effect.dither_material.get_shader_parameter("ink") as Color).is_equal_approx(VerticalLineGlyphDither.INK_DARK))
+	ThemeColor.current_theme = ThemeColor.ThemeEnum.LIGHT
+	effect.refresh_ink()
+	assert((effect.dither_material.get_shader_parameter("ink") as Color).is_equal_approx(VerticalLineGlyphDither.INK_LIGHT))
+	assert(VerticalLineGlyphDither.INK_LIGHT.get_luminance() < VerticalLineGlyphDither.INK_DARK.get_luminance())
+	ThemeColor.current_theme = original
+	ThemeColor.refresh_derived_colors()
+	effect.free()
+	pass
+
+
 func streaming_and_tools_brighten_the_bars_test() -> void:
 	var effect := VerticalLineGlyphDither.new()
 	effect.build_layers()

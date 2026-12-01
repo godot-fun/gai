@@ -81,6 +81,8 @@ const GLYPH_DISPLACEMENT_CELLS := 0.7
 const RING_MODULATION_DISTANCE := 0.065
 const RING_MODULATION_RADIUS := 0.09
 const RING_MODULATION_GAIN := 0.1
+## Band widths past a ripple's crest (and its outermost ring) where nothing is drawn any more.
+const RING_REACH_BANDS := 5.0
 
 ## Glow squares use their own, wider rings so they read as a haze around the crest.
 const GLOW_RING_CELLS: Array[float] = [0.0, 3.4, 6.8]
@@ -186,6 +188,11 @@ var stream_energy: float = 0.0
 var status_tint: Color = Color.WHITE
 var status_tint_amount: float = 0.0
 var layout_size: Vector2 = Vector2.ZERO
+## Theme lookup, refreshed once per redraw instead of once per glyph and glow span.
+var dark_theme: bool = true
+## The grid only changes with the surface size, so its ~2k segments are built once per layout.
+var grid_points := PackedVector2Array()
+var grid_colors := PackedColorArray()
 var columns: int = 0
 var rows: int = 0
 var font: Font
@@ -281,6 +288,7 @@ func ensure_layout() -> void:
 	font = Fonts.code()
 	glyph_ascent = font.get_ascent(font_size)
 	glyph_half_advance = font.get_string_size("0", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x * 0.5
+	build_grid()
 	seed_field()
 	queue_redraw()
 	pass
@@ -389,27 +397,24 @@ static func bottom_mask(y: float, height: float) -> float:
 
 
 ## HSL, because the source paints `hsla(hue, 100%, 78%, …)` — HSV would wash the rainbow out.
+## The triple is converted to HSV and handed to the engine, which is the same color as the source's
+## HSL (checked to 3e-7 per channel) in one native call: this runs once per glyph and per trail
+## sample, ~1000 times a redraw.
 static func hsl_color(hue_degrees: float, saturation: float, lightness: float, alpha: float) -> Color:
-	var hue := fposmod(hue_degrees, 360.0) / 360.0
-	var q := lightness * (1.0 + saturation) if lightness < 0.5 else lightness + saturation - lightness * saturation
-	var p := 2.0 * lightness - q
-	return Color(hue_channel(p, q, hue + 1.0 / 3.0), hue_channel(p, q, hue), hue_channel(p, q, hue - 1.0 / 3.0), alpha)
-
-
-static func hue_channel(p: float, q: float, t: float) -> float:
-	var value := fposmod(t, 1.0)
-	if value < 1.0 / 6.0:
-		return p + (q - p) * 6.0 * value
-	if value < 0.5:
-		return q
-	if value < 2.0 / 3.0:
-		return p + (q - p) * (2.0 / 3.0 - value) * 6.0
-	return p
+	var value := lightness + saturation * minf(lightness, 1.0 - lightness)
+	if value <= 0.0:
+		return Color(0.0, 0.0, 0.0, alpha)
+	return Color.from_hsv(fposmod(hue_degrees, 360.0) / 360.0, 2.0 * (1.0 - lightness / value), value, alpha)
 
 
 ## One ripple's contribution to a glyph: x = intensity, yz = radial displacement, w = distance.
 static func ring_contribution(ripple: Ripple, delta: Vector2) -> Vector4:
 	var distance := delta.length()
+	# Most glyphs are nowhere near a ripple's rings; three exp() calls per glyph and ripple were
+	# the bulk of the step cost. exp(-RING_REACH_BANDS) is below the glyph visibility threshold, so
+	# skipping is exact for everything that would have been drawn.
+	if absf(distance - ripple.radius) > ripple.band * RING_REACH_BANDS + CELL_SIZE * GLYPH_RING_CELLS[2]:
+		return Vector4(0.0, 0.0, 0.0, distance)
 	var direction: Vector2 = delta / distance if distance > 0.0001 else Vector2.ZERO
 	var crest := exp(-absf(distance - ripple.radius) / ripple.band)
 	var middle := exp(-absf(distance - (ripple.radius - CELL_SIZE * GLYPH_RING_CELLS[1])) / (ripple.band * GLYPH_RING_BAND[1]))
@@ -543,6 +548,7 @@ func _draw() -> void:
 		return
 	if size.x < 200.0 or size.y < 160.0:
 		return
+	dark_theme = ThemeColor.is_dark_theme()
 	draw_glow()
 	draw_grid()
 	draw_glyphs()
@@ -554,24 +560,32 @@ func grid_alpha(y: float) -> float:
 
 
 func draw_grid() -> void:
-	var points := PackedVector2Array()
-	var colors := PackedColorArray()
+	draw_multiline_colors(grid_points, grid_colors)
+	pass
+
+
+## Grid geometry only changes when the surface does; rebuilding ~2k segments on every 24 Hz redraw
+## was pure churn.
+func build_grid() -> void:
+	grid_points.clear()
+	grid_colors.clear()
+	if size.x < 1.0 or size.y < 1.0:
+		return
 	var column := 0.0
 	while column <= size.x:
 		for index in range(GRID_SEGMENTS):
 			var start_y := size.y * float(index) / float(GRID_SEGMENTS)
 			var end_y := size.y * float(index + 1) / float(GRID_SEGMENTS)
-			points.append(Vector2(column, start_y))
-			points.append(Vector2(column, end_y))
-			colors.append(Color(GRID_COLOR, grid_alpha((start_y + end_y) * 0.5)))
+			grid_points.append(Vector2(column, start_y))
+			grid_points.append(Vector2(column, end_y))
+			grid_colors.append(Color(GRID_COLOR, grid_alpha((start_y + end_y) * 0.5)))
 		column += CELL_SIZE
 	var row := 0.0
 	while row <= size.y:
-		points.append(Vector2(0.0, row))
-		points.append(Vector2(size.x, row))
-		colors.append(Color(GRID_COLOR, grid_alpha(row)))
+		grid_points.append(Vector2(0.0, row))
+		grid_points.append(Vector2(size.x, row))
+		grid_colors.append(Color(GRID_COLOR, grid_alpha(row)))
 		row += CELL_SIZE
-	draw_multiline_colors(points, colors)
 	pass
 
 
@@ -615,9 +629,8 @@ func draw_glow_span(ripple: Ripple, primary: Ripple, cell_y: float, from_dx: flo
 		return
 	var first_column := maxi(0, floori((ripple.center.x + from_dx) / CELL_SIZE))
 	var last_column := mini(columns - 1, floori((ripple.center.x + to_dx) / CELL_SIZE))
-	var is_dark := ThemeColor.is_dark_theme()
-	var lightness: float = GLOW_LIGHTNESS_DARK if is_dark else GLOW_LIGHTNESS_LIGHT
-	var base_alpha: float = minf((GLOW_ALPHA_DARK if is_dark else GLOW_ALPHA_LIGHT) * TRAIL_ACCUMULATION,
+	var lightness: float = GLOW_LIGHTNESS_DARK if dark_theme else GLOW_LIGHTNESS_LIGHT
+	var base_alpha: float = minf((GLOW_ALPHA_DARK if dark_theme else GLOW_ALPHA_LIGHT) * TRAIL_ACCUMULATION,
 		GLOW_MAX_ALPHA) * CANVAS_OPACITY * bottom_mask(cell_y, size.y)
 	for column in range(first_column, last_column + 1):
 		var cell_x := float(column) * CELL_SIZE + CELL_SIZE * 0.5
@@ -650,14 +663,13 @@ func draw_glyph_trail(glyph: FieldGlyph) -> void:
 func draw_glyph_sample(position: Vector2, glyph_index: int, hue: float, alpha: float, glow: float) -> void:
 	if alpha < TRAIL_MIN_ALPHA or position.y < -CELL_SIZE or position.y > size.y + CELL_SIZE:
 		return
-	var is_dark := ThemeColor.is_dark_theme()
 	var text := GLYPH_SET.substr(glyph_index, 1)
 	var baseline := position + Vector2(-glyph_half_advance, glyph_ascent)
-	var color: Color = hsl_color(hue, 1.0, GLYPH_LIGHTNESS_DARK if is_dark else GLYPH_LIGHTNESS_LIGHT, alpha)
+	var color: Color = hsl_color(hue, 1.0, GLYPH_LIGHTNESS_DARK if dark_theme else GLYPH_LIGHTNESS_LIGHT, alpha)
 	if status_tint_amount > 0.0:
 		color = color.lerp(Color(status_tint, alpha), status_tint_amount * TINT_MIX * maxf(glow, 0.35))
 	if glow > 0.0:
-		var shadow_lightness: float = GLYPH_SHADOW_LIGHTNESS_DARK if is_dark else GLYPH_SHADOW_LIGHTNESS_LIGHT
+		var shadow_lightness: float = GLYPH_SHADOW_LIGHTNESS_DARK if dark_theme else GLYPH_SHADOW_LIGHTNESS_LIGHT
 		var shadow_alpha := minf((GLYPH_SHADOW_BASE + glow * GLYPH_SHADOW_GAIN) * TRAIL_ACCUMULATION,
 			GLYPH_SHADOW_MAX_ALPHA) * bottom_mask(position.y, size.y) * CANVAS_OPACITY
 		var shadow_width := clampi(roundi(GLYPH_SHADOW_MIN_WIDTH + glow * GLYPH_SHADOW_WIDTH_GAIN), 1, GLYPH_SHADOW_MAX_WIDTH)

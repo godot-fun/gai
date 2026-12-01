@@ -12,7 +12,7 @@ const CORNER_SEGMENTS := 3
 const ROTATION_SPEED := 0.24
 const TURN_DURATION := 1.25
 const TURN_PAUSE := 0.45
-const CAMERA_POSITION := Vector3(5.0, 4.05, 6.67)
+const CAMERA_POSITION := Vector3(7.4, 6.0, 9.88)
 
 var container: SubViewportContainer
 var viewport: SubViewport
