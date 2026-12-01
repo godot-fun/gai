@@ -90,8 +90,8 @@ func update_resolution() -> void:
 func update_theme_presentation() -> void:
 	if cloud_material == null:
 		return
-	var coral := VisualColor.appearance_color(Color("f5654a"))
-	cloud_material.set_shader_parameter("ink_color", coral)
+	var accent := VisualColor.appearance_color(ThemeColor.accent_theme_color())
+	cloud_material.set_shader_parameter("ink_color", accent)
 	cloud_material.set_shader_parameter("light_mode", 0.0 if ThemeColor.is_dark_theme() else 1.0)
 	pass
 

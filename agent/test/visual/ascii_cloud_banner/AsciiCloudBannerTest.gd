@@ -42,6 +42,15 @@ static func event_energy_updates_without_render_rebuild_test() -> void:
 	pass
 
 
+static func presentation_uses_live_theme_accent_test() -> void:
+	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/ascii_cloud_banner/AsciiCloudBanner.gd")
+	assert(source.contains("VisualColor.appearance_color(ThemeColor.accent_theme_color())"))
+	assert(source.contains("gdf.events.theme_changed.connect(update_theme_presentation)"))
+	assert(source.contains("gdf.events.theme_color_changed.connect(update_theme_presentation)"))
+	assert(not source.contains("Color(\"f5654a\")"))
+	pass
+
+
 static func locale_names_exist_test() -> void:
 	for locale_path in ["res://agent/config/locale/en.json", "res://agent/config/locale/zh.json"]:
 		assert(FileAccess.get_file_as_string(locale_path).contains("\"visual_ascii_cloud_banner\""))

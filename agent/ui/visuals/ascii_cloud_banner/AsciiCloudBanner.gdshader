@@ -5,7 +5,7 @@ uniform vec2 resolution = vec2(1920.0, 1080.0);
 uniform float elapsed = 0.0;
 uniform float event_energy : hint_range(0.0, 2.0) = 0.0;
 uniform float completion_fade : hint_range(0.0, 1.0) = 1.0;
-uniform vec4 ink_color : source_color = vec4(0.961, 0.396, 0.290, 1.0);
+uniform vec4 ink_color : source_color = vec4(1.0);
 uniform float light_mode : hint_range(0.0, 1.0) = 0.0;
 uniform sampler2D glyph_atlas : filter_linear, repeat_disable;
 uniform vec2 atlas_size = vec2(132.0, 24.0);
