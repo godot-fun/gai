@@ -22,7 +22,7 @@ extends VisualEffect
 ## Behind it sits the source's SVG: two dashed rings, a solid dot with a "+" punched out, and a
 ## text ring turning once every 60 s.
 ##
-## [code]agent/asset/env/empty_warehouse_01.exr[/code] is the same Poly Haven HDRI (CC0) the real
+## [code]agent/asset/hdri/empty_warehouse_01.exr[/code] is the same Poly Haven HDRI (CC0) the real
 ## hero reflects, downsampled to 768×384 and desaturated to 78% — a chrome blob is nothing but its
 ## environment, so this is what carries the look.
 ##
@@ -53,8 +53,8 @@ const GROW_RATE := 1.6
 const RING_TURN_SECONDS := 60.0
 
 ## The environment the reference reflects, downsampled and desaturated by the asset pipeline
-## described in [code]agent/asset/env/README.md[/code].
-const ENVIRONMENT_PANORAMA := "res://agent/asset/env/empty_warehouse_01.exr"
+## described in [code]agent/asset/hdri/README.md[/code].
+const ENVIRONMENT_PANORAMA := "res://agent/asset/hdri/empty_warehouse_01.exr"
 
 const DIRECTIONAL_ENERGY := 1.0
 const AMBIENT_ENERGY := 0.2

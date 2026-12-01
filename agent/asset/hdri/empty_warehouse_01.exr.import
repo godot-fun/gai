@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bq20cc8aqbqte"
-path="res://.godot/imported/empty_warehouse_01.exr-e7c6f1a28be38dcd97095a4acbee1079.ctex"
+path="res://.godot/imported/empty_warehouse_01.exr-edd3e6e2f3c71a5bc41d1170b19da1b0.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://agent/asset/env/empty_warehouse_01.exr"
-dest_files=["res://.godot/imported/empty_warehouse_01.exr-e7c6f1a28be38dcd97095a4acbee1079.ctex"]
+source_file="res://agent/asset/hdri/empty_warehouse_01.exr"
+dest_files=["res://.godot/imported/empty_warehouse_01.exr-edd3e6e2f3c71a5bc41d1170b19da1b0.ctex"]
 
 [params]
 
