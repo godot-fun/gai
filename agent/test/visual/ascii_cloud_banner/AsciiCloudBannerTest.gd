@@ -23,17 +23,15 @@ static func cpu_only_rasterizes_the_real_ramp_once_test() -> void:
 	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/ascii_cloud_banner/AsciiCloudBanner.gd")
 	assert(source.contains("ShaderMaterial.new()"))
 	assert(source.contains("const RAMP := \" .:-=+xX#8@\""))
-	assert(source.contains("SubViewport.UPDATE_ONCE"))
 	assert(source.contains("set_shader_parameter(\"glyph_atlas\""))
-	assert(source.contains("const CHAT_REFRESH_SECONDS := 5.0"))
-	assert(source.contains("func refresh_chat_text() -> int:"))
-	assert(source.contains("ChatEntryCursor.take_next_sentence()"))
-	assert(source.contains("entry.kind != ChatEntry.KIND_AGENT"))
-	assert(source.contains("ingest_sentence(sentence.text, false)"))
-	assert(source.contains("if accepted > 0:"))
+	assert(source.contains("func apply_latest_answer() -> void:"))
+	assert(source.contains("func rasterize_one_glyph() -> void:"))
+	assert(source.contains("ChatEntryCursor.latest_entry_text("))
+	assert(source.contains("ChatEntry.KIND_AGENT"))
 	assert(source.contains("set_shader_parameter(\"elapsed\""))
 	assert(not source.contains("build_row"))
-	assert(source.count("queue_redraw") == 1, "only the sentence-driven atlas update may request a redraw")
+	assert(not source.contains("queue_redraw"))
+	assert(not source.contains("SubViewport"))
 	pass
 
 

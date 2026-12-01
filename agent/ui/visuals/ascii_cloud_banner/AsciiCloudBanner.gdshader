@@ -12,6 +12,7 @@ uniform sampler2D text_map : filter_nearest, repeat_disable;
 uniform vec2 atlas_size = vec2(384.0, 448.0);
 uniform vec2 atlas_cell_size = vec2(24.0, 28.0);
 uniform float grid_columns = 1.0;
+uniform float text_length = 1.0;
 
 const float PI2 = 6.28318530718;
 const float RING_SPACING = 13.0;
@@ -51,7 +52,7 @@ void fragment() {
 	float shimmer = 0.18 * sin(cell.x * 0.37 + cell.y * 0.53 + elapsed * 1.8 + random_value * PI2);
 	float density = clamp(floor(base + wave + shimmer + event_energy * 0.45 + hash21(cell + vec2(41.0, 73.0))), 0.0, 10.0);
 
-	float sequence_index = mod(cell.x + cell.y * max(grid_columns, 1.0), 512.0);
+	float sequence_index = mod(cell.x + cell.y * max(grid_columns, 1.0), max(text_length, 1.0));
 	float map_u = (sequence_index + 0.5) / 512.0;
 	float glyph_index = floor(texture(text_map, vec2(map_u, 0.5)).r * 255.0 + 0.5);
 	float character_alpha = glyph_alpha(local, glyph_index);
