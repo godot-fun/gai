@@ -317,7 +317,8 @@
       "visual_warped_text_wall": "扭曲文字墙",
       "visual_ascii_cloud_banner": "ASCII 云浪横幅",
       "visual_particle_assembly_art": "粒子聚合艺术",
-      "visual_chroma_fluid_field": "彩色流体场"
+      "visual_chroma_fluid_field": "彩色流体场",
+      "visual_serval_life_coat": "薮猫皮毛"
     },
     "sidebar": {
       "new_session": "+ 新建智能体",

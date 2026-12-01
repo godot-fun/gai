@@ -75,6 +75,7 @@ enum Type {
 	ASCII_CLOUD_BANNER,
 	PARTICLE_ASSEMBLY_ART,
 	CHROMA_FLUID_FIELD,
+	SERVAL_LIFE_COAT,
 }
 
 
@@ -235,6 +236,8 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return ParticleAssemblyArt.new()
 		Type.CHROMA_FLUID_FIELD:
 			return ChromaFluidField.new()
+		Type.SERVAL_LIFE_COAT:
+			return ServalLifeCoat.new()
 	return null
 
 func on_agent_start(session_id: int) -> void:

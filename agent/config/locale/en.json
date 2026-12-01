@@ -317,7 +317,8 @@
       "visual_warped_text_wall": "Warped Text Wall",
       "visual_ascii_cloud_banner": "ASCII Cloud Banner",
       "visual_particle_assembly_art": "Particle Assembly Art",
-      "visual_chroma_fluid_field": "Chroma Fluid Field"
+      "visual_chroma_fluid_field": "Chroma Fluid Field",
+      "visual_serval_life_coat": "Serval Life Coat"
     },
     "sidebar": {
       "new_session": "+ New Agent",
