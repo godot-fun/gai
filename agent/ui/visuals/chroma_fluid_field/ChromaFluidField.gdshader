@@ -1,4 +1,4 @@
-﻿shader_type canvas_item;
+shader_type canvas_item;
 
 // The field is drawn only as line segments: one per grid point, from the point along its own
 // velocity. The velocity is fetched in the vertex stage, so the grid costs one texture read per
@@ -18,7 +18,7 @@ uniform vec4 error_color : source_color = vec4(1.0, 0.35, 0.35, 1.0);
 
 void vertex() {
 	vec2 point = UV * screen_size;
-	VERTEX = point + (COLOR.r * 2.0 - 1.0) * texture(field_tex, UV).xy * vector_scale;
+	VERTEX = point + COLOR.r * texture(field_tex, UV).xy * vector_scale;
 }
 
 void fragment() {

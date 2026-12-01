@@ -1,4 +1,4 @@
-﻿shader_type canvas_item;
+shader_type canvas_item;
 render_mode blend_disabled;
 
 // Navier–Stokes velocity field for Chroma Fluid Field, ported from the rgbjoy.com page background.
@@ -23,6 +23,8 @@ uniform float jacobi_beta = 0.25;
 
 // Round-capped segment stamp: (1 - r²) inside the capsule, zero outside. Shape xy is the segment
 // start and zw its end in screen UV; payload xy is the injected velocity and z the cap thickness.
+// The source effect stamps gpu-io's 18-segment triangle fan, whose 1 - r² falloff fades to zero at
+// both segment ends; a capsule distance keeps one clean brush across the whole stamp.
 float capsule_falloff(vec2 uv, vec4 segment, float thickness) {
 	vec2 point = uv * screen_size;
 	vec2 start = segment.xy * screen_size;

@@ -1,4 +1,4 @@
-﻿static func visual_type_is_registered_test() -> void:
+static func visual_type_is_registered_test() -> void:
 	var effect := VisualControl.create_effect(VisualControl.Type.CHROMA_FLUID_FIELD)
 	assert(effect != null)
 	assert(effect.get_script() == ChromaFluidField)
@@ -45,10 +45,23 @@ static func shader_solves_the_same_navier_stokes_steps_test() -> void:
 
 static func display_draws_one_line_per_point_from_the_field_test() -> void:
 	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/chroma_fluid_field/ChromaFluidField.gdshader")
-	assert(source.contains("line_velocity = texture(field_tex, UV).xy"))
-	assert(source.contains("VERTEX = point + (COLOR.r * 2.0 - 1.0) * line_velocity * vector_scale"))
+	# The tip comes from a vertex-stage fetch at the grid point, the colour from a fragment-stage
+	# fetch under the line itself, exactly like the source effect's two shaders.
+	assert(source.contains("VERTEX = point + COLOR.r * texture(field_tex, UV).xy * vector_scale"))
+	assert(source.contains("vec2 velocity = texture(field_tex, SCREEN_UV).xy"))
 	assert(source.contains("vec3(0.56) + vec3(0.44) * cos(6.28318"))
 	assert(source.contains("field_time * 0.06 + energy * 0.25"))
+	pass
+
+
+static func solver_constants_are_ported_verbatim_test() -> void:
+	assert(ChromaFluidField.JACOBI_ITERATIONS == 3)
+	assert(is_equal_approx(ChromaFluidField.DAMPING_PER_STEP, 0.985))
+	assert(is_equal_approx(ChromaFluidField.SLEEP_SPEED, 0.015))
+	assert(is_equal_approx(ChromaFluidField.TOUCH_GAIN, 2.0))
+	assert(is_equal_approx(ChromaFluidField.VELOCITY_LIMIT, 30.0))
+	assert(is_equal_approx(ChromaFluidField.VECTOR_SCALE, 2.5))
+	assert(is_equal_approx(ChromaFluidField.VECTOR_SPACING, 14.0))
 	pass
 
 
