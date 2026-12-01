@@ -15,6 +15,9 @@ func gpu_canvas_builds_test() -> void:
 	assert(effect.canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE)
 	assert(effect.shader_material != null)
 	assert(effect.shader_material.shader == PerlinLandscape.LANDSCAPE_SHADER)
+	var expected_background := VisualColor.appearance_color(ThemeColor.accent_theme_color())
+	var actual_background: Color = effect.shader_material.get_shader_parameter("atmosphere_color")
+	assert(actual_background.is_equal_approx(expected_background))
 	effect.free()
 	pass
 
@@ -38,8 +41,16 @@ static func background_drawing_is_absent_test() -> void:
 	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/perlin_landscape/PerlinLandscape.gd")
 	var shader_source := FileAccess.get_file_as_string("res://agent/ui/visuals/perlin_landscape/PerlinLandscape.gdshader")
 	assert(not source.contains("draw_rect("))
-	assert(shader_source.contains("COLOR = vec4(0.0)"))
-	assert(shader_source.contains("vec4(color, alpha)"))
+	assert(shader_source.contains("float atmosphere ="))
+	assert(shader_source.contains("uniform vec3 atmosphere_color : source_color"))
+	assert(source.contains("VisualColor.appearance_color(ThemeColor.accent_theme_color())"))
+	assert(shader_source.contains("float atmosphere_profile = exp("))
+	assert(shader_source.contains("float atmosphere_dither ="))
+	assert(not shader_source.contains("atmosphere_top"))
+	assert(not shader_source.contains("atmosphere_bottom"))
+	assert(shader_source.contains("There is deliberately no opaque full-screen background"))
+	assert(not shader_source.contains("COLOR = vec4(vec3(0.0), 1.0)"))
+	assert(shader_source.contains("combined_alpha"))
 	pass
 
 

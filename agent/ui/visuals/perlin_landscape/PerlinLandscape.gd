@@ -35,6 +35,9 @@ func _ready() -> void:
 	canvas.material = shader_material
 	add_child(canvas)
 	resized.connect(update_shader_uniforms)
+	gdf.events.theme_changed.connect(update_background_theme)
+	gdf.events.theme_color_changed.connect(update_background_theme)
+	update_background_theme()
 	update_shader_uniforms()
 	pass
 
@@ -110,6 +113,15 @@ func update_shader_uniforms() -> void:
 	shader_material.set_shader_parameter("tool_pulse", tool_pulse)
 	shader_material.set_shader_parameter("success_pulse", success_pulse)
 	shader_material.set_shader_parameter("failure_pulse", failure_pulse)
+	pass
+
+
+## Only the distant atmospheric background follows the UI accent. Terrain colors stay authored.
+func update_background_theme() -> void:
+	if shader_material == null:
+		return
+	var accent := VisualColor.appearance_color(ThemeColor.accent_theme_color())
+	shader_material.set_shader_parameter("atmosphere_color", accent)
 	pass
 
 

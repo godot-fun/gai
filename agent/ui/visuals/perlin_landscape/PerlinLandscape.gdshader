@@ -8,6 +8,7 @@ uniform float reasoning_energy : hint_range(0.0, 1.0) = 0.0;
 uniform float tool_pulse : hint_range(0.0, 1.0) = 0.0;
 uniform float success_pulse : hint_range(0.0, 1.0) = 0.0;
 uniform float failure_pulse : hint_range(0.0, 1.0) = 0.0;
+uniform vec3 atmosphere_color : source_color = vec3(0.45, 0.20, 0.24);
 
 const float NOISE_SCALE = 0.105;
 const float GRID_SIZE = 20.0;
@@ -66,11 +67,20 @@ void fragment() {
 	float spacing = depth / row_count;
 	float amplitude = camera_height * (0.55 + reasoning_energy * 0.16 + tool_pulse * 0.08);
 	float screen_y = pixel.y - horizon;
+	// One continuous bell-shaped haze avoids the visible seam produced by joining separate upper
+	// and lower smoothstep ramps. The wider sky falloff keeps the distant glow soft and natural.
+	float atmosphere_offset = pixel.y - horizon;
+	float atmosphere_width = render_size.y * (atmosphere_offset < 0.0 ? 0.34 : 0.22);
+	float atmosphere_distance = atmosphere_offset / max(atmosphere_width, 1.0);
+	float atmosphere_profile = exp(-atmosphere_distance * atmosphere_distance * 2.35);
+	// Tiny stable alpha dither prevents low-opacity theme gradients from quantising into bands.
+	float atmosphere_dither = (hash21(floor(pixel)) - 0.5) / 255.0;
+	float atmosphere = clamp(atmosphere_profile * (0.068 + response_energy * 0.016) + atmosphere_dither, 0.0, 1.0);
 
-	// The reference terrain only exists below the horizon. Transparent output is essential because
-	// this is an agent overlay rather than the source gallery's opaque artwork canvas.
+	// Terrain exists below the horizon; above it only the transparent atmospheric distance cue
+	// remains. There is deliberately no opaque full-screen background.
 	if (screen_y <= 0.0) {
-		COLOR = vec4(0.0);
+		COLOR = vec4(atmosphere_color, atmosphere);
 	} else {
 		// Invert sy = horizon + (camera_height - terrain_y) * focal / z. Height depends
 		// on z, so a few fixed-point iterations recover the same projected world grid.
@@ -100,7 +110,10 @@ void fragment() {
 		color = mix(color, ERROR_COLOR, failure_pulse * 0.5);
 		float fog = clamp((z - z_near) / depth, 0.0, 1.0);
 		fog = floor(fog * FOG_LEVEL_COUNT) / FOG_LEVEL_COUNT;
-		float alpha = grid * 0.92 * (1.0 - pow(fog, 1.3) * 0.94);
-		COLOR = vec4(color, alpha);
+		float fog_visibility = max(0.16, 1.0 - pow(fog, 1.3) * 0.94);
+		float line_alpha = grid * 0.92 * fog_visibility;
+		float combined_alpha = atmosphere + line_alpha * (1.0 - atmosphere);
+		vec3 combined_color = mix(atmosphere_color, color, line_alpha / max(combined_alpha, 0.0001));
+		COLOR = vec4(combined_color, combined_alpha);
 	}
 }
