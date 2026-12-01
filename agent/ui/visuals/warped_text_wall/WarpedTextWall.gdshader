@@ -9,7 +9,6 @@ uniform vec2 resolution = vec2(1920.0, 1080.0);
 uniform vec2 cell_size = vec2(6.0, 13.0);
 uniform float grid_origin_x = -2.0;
 uniform float elapsed = 0.0;
-uniform float activity : hint_range(0.0, 1.0) = 0.3;
 uniform vec4 ink_color : source_color = vec4(1.0, 0.30, 0.40, 1.0);
 uniform float ink_alpha : hint_range(0.0, 1.0) = 0.72;
 

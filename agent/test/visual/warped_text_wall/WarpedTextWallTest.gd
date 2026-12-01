@@ -97,6 +97,10 @@ static func streaming_character_map_rebuilds_are_coalesced_test() -> void:
 	assert(source.contains("rebuild_cooldown = STREAM_REBUILD_INTERVAL"))
 	assert(source.contains("Image.create_from_data"))
 	assert(not source.contains("image.set_pixel"))
+	assert(source.contains("glyph_map_texture.update(image)"))
+	assert(source.contains("var encoded_lines: Array[PackedByteArray]"))
+	assert(source.count("wrapped_lines(words, 0, max_chars, grid_size.y)") == 1)
+	assert(not source.contains("set_shader_parameter(\"activity\""))
 	pass
 
 

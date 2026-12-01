@@ -42,7 +42,6 @@ var atlas_viewport: SubViewport
 var atlas_painter: AtlasPainter
 var glyph_map_texture: ImageTexture
 var elapsed := 0.0
-var activity := 0.28
 var stream_text := ""
 var presentation_size := Vector2i.ZERO
 var source_revision := 0
@@ -91,7 +90,6 @@ func build_atlas() -> void:
 
 func on_agent_start(_session_id: int) -> void:
 	elapsed = 0.0
-	activity = 0.36
 	stream_text = ""
 	source_revision += 1
 	rebuild_cooldown = 0.0
@@ -99,15 +97,9 @@ func on_agent_start(_session_id: int) -> void:
 	pass
 
 
-func on_turn_start(_session_id: int) -> void:
-	activity = 0.72
-	pass
-
-
 func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> void:
 	if chunk.is_empty():
 		return
-	activity = minf(1.0, activity + 0.045)
 	if stream_kind == OpenAiClient.STREAM_KIND_CONTENT:
 		stream_text = (stream_text + chunk.replace("\n", " ")).right(4000)
 		source_revision += 1
@@ -129,7 +121,6 @@ func _process(delta: float) -> void:
 	if not visible:
 		return
 	elapsed += maxf(delta, 0.0)
-	activity = move_toward(activity, 0.28, delta * 0.2)
 	rebuild_cooldown = maxf(0.0, rebuild_cooldown - maxf(delta, 0.0))
 	if rendered_revision != source_revision and rebuild_cooldown <= 0.0:
 		rebuild_character_map()
@@ -170,23 +161,33 @@ func rebuild_character_map() -> void:
 	var words := text.split(" ", false)
 	var column_count := ceili(float(grid_size.x) * char_width / COLUMN_PITCH) + 2
 	var max_chars := maxi(1, floori(COLUMN_WIDTH / char_width))
+	# All columns are anchored to the same model answer. Wrap and resolve Unicode glyph slots once,
+	# then copy the compact byte rows instead of repeating String work for every column.
+	var lines := wrapped_lines(words, 0, max_chars, grid_size.y)
+	var encoded_lines: Array[PackedByteArray] = []
+	for line in lines:
+		var encoded := PackedByteArray()
+		encoded.resize(line.length())
+		for character_index in range(line.length()):
+			var character := line.substr(character_index, 1)
+			encoded[character_index] = glyph_slots.get(character, 0)
+		encoded_lines.append(encoded)
 	for column_index in range(column_count):
 		# Every column has an anchored beginning. A modulo based on the growing word count makes
 		# all existing columns jump to another passage whenever a streamed word arrives.
-		var lines := wrapped_lines(words, 0, max_chars, grid_size.y)
 		var left_cell := floori((float(column_index) * COLUMN_PITCH + COLUMN_PAD) / char_width)
-		for row in range(mini(lines.size(), grid_size.y)):
-			var line := lines[row]
-			for character_index in range(line.length()):
+		for row in range(mini(encoded_lines.size(), grid_size.y)):
+			var encoded := encoded_lines[row]
+			for character_index in range(encoded.size()):
 				var target_x := left_cell + character_index
 				if target_x < 0 or target_x >= grid_size.x:
 					continue
-				var character := line.substr(character_index, 1)
-				var slot: int = glyph_slots.get(character, 0)
-				pixels[row * grid_size.x + target_x] = slot
+				pixels[row * grid_size.x + target_x] = encoded[character_index]
 	var image := Image.create_from_data(grid_size.x, grid_size.y, false, Image.FORMAT_R8, pixels)
 	if glyph_map_texture == null:
 		glyph_map_texture = ImageTexture.create_from_image(image)
+	elif glyph_map_texture.get_width() == grid_size.x and glyph_map_texture.get_height() == grid_size.y:
+		glyph_map_texture.update(image)
 	else:
 		glyph_map_texture.set_image(image)
 	wall_material.set_shader_parameter("glyph_map", glyph_map_texture)
@@ -218,7 +219,6 @@ func apply_shader_state() -> void:
 	if wall_material == null:
 		return
 	wall_material.set_shader_parameter("elapsed", elapsed)
-	wall_material.set_shader_parameter("activity", activity)
 	# Follow the user's accent while VisualColor keeps the same hue readable as neon on dark
 	# surfaces and restrained ink on light chat bubbles. Only glyphs emit alpha.
 	var accent := ThemeColor.accent_theme_color()
