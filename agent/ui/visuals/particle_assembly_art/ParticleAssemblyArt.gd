@@ -10,6 +10,9 @@ const MORPH_SECONDS := 1.45
 const TRAIL_STRIDE := 16
 const AMBIENT_DUST_COUNT := 90
 const PARTICLE_FRAME_INTERVAL := 1.0 / 60.0
+const FORM_SETTLE_SECONDS := 0.18
+const TOOL_RETURN_DELAY := 0.58
+const MAX_SHOCKWAVES := 3
 const FIELD_SHADER: Shader = preload("res://agent/ui/visuals/particle_assembly_art/ParticleAssemblyArt.gdshader")
 
 enum Form { DUST, CORE, DNA, NEURAL, SEARCH, DOCUMENT, TERMINAL, BRANCH, COMPLETE, ERROR }
@@ -42,6 +45,7 @@ var ended_with_error := false
 var field: ColorRect
 var field_material: ShaderMaterial
 var shader_flash := 0.0
+var shader_flash_target := 0.0
 var shader_palette_dirty := true
 var frame_dna_cos := 1.0
 var frame_dna_sin := 0.0
@@ -50,6 +54,10 @@ var frame_core_x_sin := 0.0
 var frame_core_y_cos := 1.0
 var frame_core_y_sin := 0.0
 var redraw_accumulator := 0.0
+var pending_form := -1
+var core_return_timer := -1.0
+var active_tools: Dictionary[String, Form] = {}
+var shader_form_value := float(Form.CORE)
 
 
 func _ready() -> void:
@@ -68,9 +76,14 @@ func on_agent_start(_session_id: int) -> void:
 	stream_energy = 0.0
 	tool_count = 0
 	failed_tool_count = 0
+	active_tools.clear()
+	pending_form = -1
+	core_return_timer = -1.0
 	ending = false
 	ended_with_error = false
 	shader_flash = 0.35
+	shader_flash_target = 0.35
+	shader_form_value = float(Form.CORE)
 	current_form = Form.DUST
 	target_form = Form.CORE
 	morph = 0.0
@@ -82,24 +95,24 @@ func on_agent_start(_session_id: int) -> void:
 func on_agent_end(_session_id: int, error_message: String) -> void:
 	ending = true
 	ended_with_error = StringUtils.is_not_blank(error_message)
-	change_form(Form.ERROR if ended_with_error else Form.COMPLETE, true)
+	request_form(Form.ERROR if ended_with_error else Form.COMPLETE, true)
 	burst(1.0)
 	if is_inside_tree():
-		await get_tree().create_timer(1.65).timeout
+		await get_tree().create_timer(2.6).timeout
 	pass
 
 
 func on_turn_start(_session_id: int) -> void:
 	ending = false
 	activity = 1.0
-	change_form(Form.NEURAL, true)
+	request_form(Form.NEURAL)
 	burst(0.42)
 	pass
 
 
 func on_turn_end(_session_id: int) -> void:
 	if not ending:
-		change_form(Form.CORE)
+		request_form(Form.CORE)
 	pass
 
 
@@ -109,32 +122,37 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 	activity = minf(1.0, activity + float(chunk.length()) / 260.0)
 	stream_energy = minf(1.0, stream_energy + float(chunk.length()) / 180.0)
 	if stream_kind == OpenAiClient.STREAM_KIND_REASONING and target_form not in [Form.NEURAL, Form.DNA]:
-		change_form(Form.NEURAL)
+		request_form(Form.NEURAL)
 	pass
 
 
 func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
 	if not ending:
-		change_form(Form.DNA)
+		request_form(Form.DNA)
 		burst(0.3)
 	pass
 
 
-func on_tool_execution_start(_session_id: int, _tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
+func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
 	tool_count += 1
 	activity = 1.0
-	change_form(form_for_tool(tool_name), true)
+	var form := form_for_tool(tool_name)
+	active_tools[tool_call_id] = form
+	core_return_timer = -1.0
+	request_form(form)
 	burst(0.62)
 	pass
 
 
-func on_tool_execution_end(_session_id: int, _tool_call_id: String, _tool_name: String, result: AgentToolResult) -> void:
+func on_tool_execution_end(_session_id: int, tool_call_id: String, _tool_name: String, result: AgentToolResult) -> void:
+	active_tools.erase(tool_call_id)
 	if result.is_error:
 		failed_tool_count += 1
-		change_form(Form.ERROR, true)
+		request_form(Form.ERROR, true)
+		core_return_timer = 0.9 if active_tools.is_empty() else -1.0
 		burst(0.8)
-	else:
-		change_form(Form.CORE, true)
+	elif active_tools.is_empty():
+		core_return_timer = TOOL_RETURN_DELAY
 		burst(0.42)
 	pass
 
@@ -148,13 +166,20 @@ func _process(delta: float) -> void:
 	form_hold += delta
 	activity = move_toward(activity, 0.2, delta * 0.24)
 	stream_energy = move_toward(stream_energy, 0.0, delta * 0.5)
-	shader_flash = move_toward(shader_flash, 0.0, delta * 0.62)
+	shader_flash_target = move_toward(shader_flash_target, 0.0, delta * 1.15)
+	shader_flash = lerpf(shader_flash, shader_flash_target, 1.0 - exp(-delta * 9.0))
+	shader_form_value = lerpf(shader_form_value, float(target_form), 1.0 - exp(-delta * 4.5))
+	if core_return_timer >= 0.0:
+		core_return_timer -= delta
+		if core_return_timer < 0.0 and active_tools.is_empty() and not ending:
+			request_form(Form.CORE)
 	if morph < 1.0:
 		morph = minf(1.0, morph + delta / MORPH_SECONDS)
 		if morph >= 1.0:
 			current_form = target_form
-	if not ending and form_hold > 5.8 and morph >= 1.0:
-		change_form(Form.DNA if target_form == Form.CORE else Form.CORE)
+	try_start_pending_form()
+	if not ending and pending_form < 0 and form_hold > 5.8 and morph >= 1.0 and active_tools.is_empty():
+		request_form(Form.DNA if target_form == Form.CORE else Form.CORE)
 	for index in range(shockwaves.size() - 1, -1, -1):
 		var wave: Dictionary = shockwaves[index]
 		wave["age"] = float(wave["age"]) + delta
@@ -193,7 +218,7 @@ func update_shader_field() -> void:
 	field_material.set_shader_parameter("activity", activity)
 	field_material.set_shader_parameter("morph", morph)
 	field_material.set_shader_parameter("event_flash", shader_flash)
-	field_material.set_shader_parameter("form_id", float(target_form))
+	field_material.set_shader_parameter("form_id", shader_form_value)
 	field_material.set_shader_parameter("viewport_size", size)
 	pass
 
@@ -263,6 +288,31 @@ func change_form(form: Form, force: bool = false) -> void:
 		specks[index].weight = target_data["weight"]
 	morph = 0.0
 	form_hold = 0.0
+	pass
+
+
+## Coalesces rapid event changes. Normal requests wait for the current morph to finish;
+## priority requests replace the pending target but still preserve the active trajectory.
+func request_form(form: Form, priority: bool = false) -> void:
+	if form == target_form and pending_form < 0:
+		return
+	if priority or pending_form < 0 or form != Form.CORE:
+		pending_form = form
+	try_start_pending_form()
+	pass
+
+
+func try_start_pending_form() -> void:
+	if pending_form < 0 or morph < 1.0:
+		return
+	if pending_form == target_form:
+		pending_form = -1
+		return
+	if form_hold < MORPH_SECONDS + FORM_SETTLE_SECONDS:
+		return
+	var next_form := pending_form as Form
+	pending_form = -1
+	change_form(next_form)
 	pass
 
 
@@ -504,8 +554,13 @@ func form_color() -> Color:
 
 
 func burst(strength: float) -> void:
-	shockwaves.append({"age": 0.0, "strength": strength})
-	shader_flash = maxf(shader_flash, strength)
+	if not shockwaves.is_empty() and float(shockwaves.back()["age"]) < 0.24:
+		shockwaves.back()["strength"] = maxf(float(shockwaves.back()["strength"]), strength)
+	else:
+		if shockwaves.size() >= MAX_SHOCKWAVES:
+			shockwaves.pop_front()
+		shockwaves.append({"age": 0.0, "strength": strength})
+	shader_flash_target = maxf(shader_flash_target, strength)
 	pass
 
 

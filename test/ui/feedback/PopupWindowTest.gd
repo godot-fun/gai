@@ -97,6 +97,31 @@ func PopupWindow_set_body_test() -> void:
 	pass
 
 
+## Wrapped lines make rows outnumber lines, so a line-count scroll stops short of the bottom;
+## [method PopupWindow.set_body] scrolls by rows and lands on the last page.
+## The headless dummy display never lays the text area out, so the wrap is only measurable with a display.
+func PopupWindow_set_body_wrapped_test() -> void:
+	var window := PopupWindow.new()
+	gdf.gdf_node.add_child(window)
+	window.size = Vector2i(400, 300)
+	show_test_window(window)
+	var body := ""
+	for i: int in 200:
+		body += "line-%d a log line long enough to wrap inside the narrow text area\n" % i
+	window.set_body(body)
+	# The wrap only exists once the popup has been laid out, so the scroll is re-applied after those frames.
+	for frame: int in 3:
+		await gdf.gdf_node.get_tree().process_frame
+	window.set_body(body)
+	if has_display():
+		var text_edit := window.text_edit
+		var scroll_bar := text_edit.get_v_scroll_bar()
+		assert(text_edit.get_total_visible_line_count() > text_edit.get_line_count())
+		assert(is_equal_approx(text_edit.scroll_vertical, scroll_bar.max_value - scroll_bar.page))
+	await close_window(window)
+	pass
+
+
 ## Esc dismisses the popup through [method PopupWindow.on_window_input]. A focused window owns its own
 ## Esc, so only the window closes; the root-window broadcast is covered by
 ## [method CommonWindow_parent_cancel_input_test].

@@ -16,5 +16,5 @@ static func show_log_window(line_count: int = 128, width_percent: int = 70, heig
 		await tree.process_frame
 		if !is_instance_valid(window):
 			return
-		window.text_edit.scroll_vertical = window.text_edit.get_line_count()
+		window.text_edit.scroll_vertical = window.text_edit.get_total_visible_line_count()
 	pass

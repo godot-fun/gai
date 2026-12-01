@@ -52,3 +52,28 @@ func tool_semantic_form_test() -> void:
 	assert(effect.form_for_tool("unknown_tool") == ParticleAssemblyArt.Form.CORE)
 	effect.free()
 	pass
+
+
+func rapid_form_requests_are_coalesced_test() -> void:
+	var effect := ParticleAssemblyArt.new()
+	effect.build_forms()
+	effect.build_particles()
+	effect.target_form = ParticleAssemblyArt.Form.CORE
+	effect.morph = 0.35
+	effect.request_form(ParticleAssemblyArt.Form.SEARCH)
+	effect.request_form(ParticleAssemblyArt.Form.DOCUMENT)
+	effect.request_form(ParticleAssemblyArt.Form.TERMINAL)
+	assert(effect.target_form == ParticleAssemblyArt.Form.CORE)
+	assert(effect.pending_form == ParticleAssemblyArt.Form.TERMINAL)
+	effect.morph = 1.0
+	effect.form_hold = ParticleAssemblyArt.MORPH_SECONDS + ParticleAssemblyArt.FORM_SETTLE_SECONDS
+	effect.try_start_pending_form()
+	assert(effect.target_form == ParticleAssemblyArt.Form.TERMINAL)
+	assert(effect.pending_form == -1)
+	assert(effect.morph == 0.0)
+	for index in range(8):
+		effect.burst(0.3 + float(index) * 0.05)
+	assert(effect.shockwaves.size() == 1)
+	assert(effect.shader_flash_target > 0.6)
+	effect.free()
+	pass

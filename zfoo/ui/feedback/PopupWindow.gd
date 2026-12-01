@@ -67,7 +67,8 @@ func present_centered(width_percent: int = 70, height_percent: int = 80) -> void
 
 func set_body(text: String) -> void:
 	text_edit.text = text
-	text_edit.scroll_vertical = text_edit.get_line_count()
+	# `scroll_vertical` counts wrapped rows, so the line count stops short of the bottom by the wrap count.
+	text_edit.scroll_vertical = text_edit.get_total_visible_line_count()
 	pass
 
 
