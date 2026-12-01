@@ -1,4 +1,7 @@
+import { existsSync } from "node:fs";
+
 import { Camoufox } from "camoufox";
+import { geoipDeps, getMmdbPath } from "camoufox/dist/geolocation.js";
 import { Defuddle, type DefuddleResponse } from "defuddle/node";
 import type { BrowserContext, Page } from "playwright-core";
 
@@ -23,6 +26,25 @@ export function pageFailure(error: unknown, what: string, code: string): HttpErr
   if (isErrorNamed(error, "TimeoutError")) return new HttpError(HttpStatus.GATEWAY_TIMEOUT, "NAVIGATION_TIMEOUT", `${what} timed out`);
   console.error(what, error);
   return new HttpError(HttpStatus.BAD_GATEWAY, code, `${what} failed`);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// GeoIP
+
+/**
+ * Camoufox re-downloads GeoIP AIO whenever the installed database is older than
+ * its refresh window. Keep the local file and only download when it is missing.
+ */
+let geoipRefreshSkipped = false;
+
+function skipInstalledGeoipRefresh(): void {
+  if (geoipRefreshSkipped) return;
+  geoipRefreshSkipped = true;
+  const downloadMmdb = geoipDeps.downloadMmdb;
+  geoipDeps.downloadMmdb = async (source?: string): Promise<void> => {
+    if (existsSync(getMmdbPath("ipv4"))) return;
+    await downloadMmdb(source);
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -82,6 +104,7 @@ export class BrowserService {
 
   private async launch(): Promise<BrowserContext> {
     try {
+      skipInstalledGeoipRefresh();
       const context = await Camoufox({
         persistent_context: true,
         user_data_dir: config.userDataDir,
