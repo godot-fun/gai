@@ -56,6 +56,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 		"title": "Geometry",
 		"effects": [
 			{"type": VisualControl.Type.GEOMETRIC_GENESIS, "label": "Geometric Genesis"},
+			{"type": VisualControl.Type.CHROME_BLOB, "label": "Chrome Blob"},
 		],
 	},
 	{
