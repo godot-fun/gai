@@ -78,6 +78,7 @@ enum Type {
 	SERVAL_LIFE_COAT,
 	CHROME_BLOB,
 	SAND_DUNES,
+	NOISE_TERRAIN,
 }
 
 
@@ -244,6 +245,8 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return ChromeBlob.new()
 		Type.SAND_DUNES:
 			return SandDunes.new()
+		Type.NOISE_TERRAIN:
+			return NoiseTerrain.new()
 	return null
 
 func on_agent_start(session_id: int) -> void:
