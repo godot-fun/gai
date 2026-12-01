@@ -34,11 +34,9 @@ enum Type {
 	TAI_CHI,
 	FERROFLUID,
 	SOAP_BUBBLES,
-	FIREFLY_SYNC,
 	LAVA_LAMP,
 	MURMURATION,
 	GO_BOARD,
-	CLOCKWORK,
 	ABACUS,
 	FILTER_CAROUSEL,
 	ELECTRONIC_CONTOURS,
@@ -151,16 +149,12 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return Ferrofluid.new()
 		Type.SOAP_BUBBLES:
 			return SoapBubbles.new()
-		Type.FIREFLY_SYNC:
-			return FireflySync.new()
 		Type.LAVA_LAMP:
 			return LavaLamp.new()
 		Type.MURMURATION:
 			return Murmuration.new()
 		Type.GO_BOARD:
 			return GoBoard.new()
-		Type.CLOCKWORK:
-			return Clockwork.new()
 		Type.ABACUS:
 			return Abacus.new()
 		Type.FILTER_CAROUSEL:

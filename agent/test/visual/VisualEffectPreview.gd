@@ -72,7 +72,6 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 			{"type": VisualControl.Type.TAI_CHI, "label": "Tai Chi"},
 			{"type": VisualControl.Type.FERROFLUID, "label": "Ferrofluid"},
 			{"type": VisualControl.Type.SOAP_BUBBLES, "label": "Soap Bubbles"},
-			{"type": VisualControl.Type.FIREFLY_SYNC, "label": "Firefly Sync"},
 			{"type": VisualControl.Type.LAVA_LAMP, "label": "Lava Lamp"},
 			{"type": VisualControl.Type.MURMURATION, "label": "Murmuration"},
 		],
@@ -81,7 +80,6 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 		"title": "Instruments",
 		"effects": [
 			{"type": VisualControl.Type.GO_BOARD, "label": "Go Board"},
-			{"type": VisualControl.Type.CLOCKWORK, "label": "Watch Movement"},
 			{"type": VisualControl.Type.ABACUS, "label": "Abacus"},
 		],
 	},
