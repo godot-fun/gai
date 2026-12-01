@@ -236,7 +236,7 @@ var camera: Camera3D
 var system_root: Node3D
 var effects_root: Node3D
 var belt_root: MultiMeshInstance3D
-var terminal_background: SolarStarfield
+var starfield_background: SolarStarfield
 
 var sun_body: MeshInstance3D
 var sun_body_material: ShaderMaterial
@@ -423,7 +423,7 @@ func update_reticles() -> void:
 
 func on_agent_start(_session_id: int) -> void:
 	ensure_system()
-	terminal_background.start_run()
+	starfield_background.start_run()
 	ending = false
 	energy = 0.0
 	target_energy = 0.0
@@ -443,7 +443,7 @@ func on_agent_start(_session_id: int) -> void:
 
 
 func on_agent_end(_session_id: int, error_message: String) -> void:
-	terminal_background.stop_run(error_message)
+	starfield_background.stop_run(error_message)
 	ending = true
 	sun_flare = 1.0
 	for probe: Probe in probes.values():
@@ -466,7 +466,7 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 
 func on_turn_start(_session_id: int) -> void:
 	ensure_system()
-	terminal_background.turn_started()
+	starfield_background.turn_started()
 	if planets.is_empty():
 		return
 	focus_index = (focus_index + 1) % planets.size()
@@ -483,7 +483,7 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 	ensure_system()
 	if chunk.is_empty():
 		return
-	terminal_background.push_message(chunk, stream_kind)
+	starfield_background.push_message(chunk, stream_kind)
 	var gain := SimulationEffect.stream_energy_for_length(chunk.length())
 	var reasoning := stream_kind == OpenAiClient.STREAM_KIND_REASONING
 	if reasoning:
@@ -502,7 +502,7 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 
 func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
 	ensure_system()
-	terminal_background.complete_message()
+	starfield_background.complete_message()
 	sun_flare = maxf(sun_flare, 0.6)
 	spawn_burst(Vector3.ZERO, Color(1.0, 0.86, 0.55, 0.8), SUN_RADIUS * 4.2, 0.65)
 	pass
@@ -510,7 +510,7 @@ func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
 
 func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
 	ensure_system()
-	terminal_background.tool_started()
+	starfield_background.tool_started()
 	if planets.is_empty():
 		return
 	var index := claim_planet(tool_call_id)
@@ -525,7 +525,7 @@ func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: 
 
 func on_tool_execution_end(_session_id: int, tool_call_id: String, _tool_name: String, agent_tool_result: AgentToolResult) -> void:
 	ensure_system()
-	terminal_background.tool_ended(agent_tool_result != null and agent_tool_result.is_error)
+	starfield_background.tool_ended(agent_tool_result != null and agent_tool_result.is_error)
 	var index: int = tool_planets.get(tool_call_id, -1)
 	tool_planets.erase(tool_call_id)
 	if index < 0 or index >= planets.size():
@@ -750,12 +750,12 @@ func ensure_system() -> void:
 
 
 func build_system() -> void:
-	terminal_background = SolarStarfield.new()
-	terminal_background.name = "SolarStarfieldBackground"
-	terminal_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	terminal_background.set_presentation_strength(0.55)
-	add_child(terminal_background)
-	terminal_background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	starfield_background = SolarStarfield.new()
+	starfield_background.name = "SolarStarfieldBackground"
+	starfield_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	starfield_background.set_presentation_strength(0.55)
+	add_child(starfield_background)
+	starfield_background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	overlay = Control.new()
 	overlay.name = "SolarOverlay"

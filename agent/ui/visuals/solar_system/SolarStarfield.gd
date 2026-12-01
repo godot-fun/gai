@@ -6,10 +6,11 @@ extends Control
 
 const STAR_SHADER: Shader = preload("res://agent/ui/visuals/solar_system/SolarStarfield.gdshader")
 const GLYPHS: Array[String] = ["·", "∗", "⋆", "✦", "✧", "✶", "⁎", "⊹", "★"]
-const LAYER_WEIGHTS := Vector3(0.50, 0.33, 0.17)
 const LAYER_SPEEDS := Vector3(6.0, 12.0, 24.0)
 const ATLAS_FONT_SIZE := 20
 const ATLAS_CELL_SIZE := Vector2i(24, 28)
+const GRID_CELL_SIZE := Vector2(18.0, 22.0)
+const BASE_DENSITY := 0.026
 const ACTIVITY_DECAY_PER_SECOND := 0.72
 const COLOR_DECAY_PER_SECOND := 0.46
 const FAILURE_DECAY_PER_SECOND := 1.8
@@ -58,6 +59,7 @@ func _ready() -> void:
 	gdf.events.theme_color_changed.connect(sync_palette)
 	update_resolution()
 	sync_palette()
+	apply_presentation_strength()
 	apply_shader_state()
 	pass
 
@@ -84,6 +86,8 @@ func build_glyph_atlas() -> void:
 func update_resolution() -> void:
 	if star_material != null:
 		star_material.set_shader_parameter("resolution", size)
+		var grid_size := Vector2(maxf(floorf(size.x / GRID_CELL_SIZE.x), 1.0), maxf(floorf(size.y / GRID_CELL_SIZE.y), 1.0))
+		star_material.set_shader_parameter("total_density", maxf(BASE_DENSITY, 20.0 / (grid_size.x * grid_size.y)))
 	pass
 
 
@@ -146,7 +150,7 @@ func tool_ended(failed: bool) -> void:
 
 func set_presentation_strength(value: float) -> void:
 	presentation_strength = clampf(value, 0.0, 1.0)
-	apply_shader_state()
+	apply_presentation_strength()
 	pass
 
 
@@ -168,11 +172,14 @@ func _process(delta: float) -> void:
 func apply_shader_state() -> void:
 	if star_material == null:
 		return
-	star_material.set_shader_parameter("elapsed", elapsed)
 	star_material.set_shader_parameter("layer_offsets", layer_offsets)
-	star_material.set_shader_parameter("activity", activity)
-	star_material.set_shader_parameter("color_energy", color_energy)
-	star_material.set_shader_parameter("failure_energy", failure_energy)
+	star_material.set_shader_parameter("effect_state", Vector4(activity, color_energy, failure_energy, elapsed))
+	pass
+
+
+func apply_presentation_strength() -> void:
+	if star_material == null:
+		return
 	star_material.set_shader_parameter("presentation_strength", presentation_strength)
 	pass
 

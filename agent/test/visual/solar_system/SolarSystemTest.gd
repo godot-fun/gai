@@ -70,13 +70,13 @@ func overlay_stays_readable_test() -> void:
 	pass
 
 
-func terminal_starfield_replaces_the_old_white_dot_background_test() -> void:
+func solar_starfield_replaces_the_old_white_dot_background_test() -> void:
 	var effect := new_effect()
-	assert(effect.terminal_background is SolarStarfield)
-	assert(effect.terminal_background.presentation_strength == 0.55)
-	assert(effect.get_child(0) == effect.terminal_background)
+	assert(effect.starfield_background is SolarStarfield)
+	assert(effect.starfield_background.presentation_strength == 0.55)
+	assert(effect.get_child(0) == effect.starfield_background)
 	assert(effect.get_child(1) == effect.overlay)
-	assert(effect.terminal_background.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(effect.starfield_background.mouse_filter == Control.MOUSE_FILTER_IGNORE)
 	assert(effect.viewport.get_node_or_null("Starfield") == null)
 	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/solar_system/SolarSystem.gd")
 	assert(not source.contains("SolarStarfield.gdshader"))
@@ -86,15 +86,15 @@ func terminal_starfield_replaces_the_old_white_dot_background_test() -> void:
 	pass
 
 
-func solar_events_drive_the_shared_terminal_background_test() -> void:
+func solar_events_drive_the_starfield_background_test() -> void:
 	var effect := new_effect()
 	effect.on_message_update(1, "streamed answer", OpenAiClient.STREAM_KIND_CONTENT)
-	assert(effect.terminal_background.activity > 0.2)
+	assert(effect.starfield_background.activity > 0.2)
 	effect.on_tool_execution_start(1, "t1", "grep", {} as Dictionary[String, Variant])
-	assert(effect.terminal_background.running_tools == 1)
+	assert(effect.starfield_background.running_tools == 1)
 	effect.on_tool_execution_end(1, "t1", "grep", AgentToolResult.error("boom"))
-	assert(effect.terminal_background.running_tools == 0)
-	assert(effect.terminal_background.failure_energy == 1.0)
+	assert(effect.starfield_background.running_tools == 0)
+	assert(effect.starfield_background.failure_energy == 1.0)
 	effect.free()
 	pass
 
