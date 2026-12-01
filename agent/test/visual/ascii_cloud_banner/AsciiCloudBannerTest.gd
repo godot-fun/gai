@@ -10,6 +10,7 @@ static func shader_owns_the_full_ascii_pipeline_test() -> void:
 	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/ascii_cloud_banner/AsciiCloudBanner.gdshader")
 	assert(source.contains("shader_type canvas_item"))
 	assert(source.contains("uniform sampler2D glyph_atlas"))
+	assert(source.contains("uniform sampler2D text_map"))
 	assert(source.contains("float glyph_alpha("))
 	assert(source.contains("distance_to_center"))
 	assert(source.contains("float wave ="))
@@ -24,9 +25,26 @@ static func cpu_only_rasterizes_the_real_ramp_once_test() -> void:
 	assert(source.contains("const RAMP := \" .:-=+xX#8@\""))
 	assert(source.contains("SubViewport.UPDATE_ONCE"))
 	assert(source.contains("set_shader_parameter(\"glyph_atlas\""))
+	assert(source.contains("const CHAT_REFRESH_SECONDS := 5.0"))
+	assert(source.contains("func refresh_chat_text() -> int:"))
+	assert(source.contains("ChatEntryCursor.take_next_sentence()"))
+	assert(source.contains("entry.kind != ChatEntry.KIND_AGENT"))
+	assert(source.contains("ingest_sentence(sentence.text, false)"))
+	assert(source.contains("if accepted > 0:"))
 	assert(source.contains("set_shader_parameter(\"elapsed\""))
 	assert(not source.contains("build_row"))
-	assert(not source.contains("queue_redraw"))
+	assert(source.count("queue_redraw") == 1, "only the sentence-driven atlas update may request a redraw")
+	pass
+
+
+static func completed_model_sentence_rebuilds_the_text_map_test() -> void:
+	var effect := AsciiCloudBanner.new()
+	effect.display_text = "..."
+	effect.ingest_sentence("The model writes this cloud. 模型正在生成云浪。")
+	assert(effect.display_text.contains("The model"))
+	assert(effect.display_text.contains("模型正在生成云浪"))
+	assert(effect.display_text.length() <= AsciiCloudBanner.MAX_DISPLAY_CHARACTERS)
+	effect.free()
 	pass
 
 

@@ -8,8 +8,10 @@ uniform float completion_fade : hint_range(0.0, 1.0) = 1.0;
 uniform vec4 ink_color : source_color = vec4(1.0);
 uniform float light_mode : hint_range(0.0, 1.0) = 0.0;
 uniform sampler2D glyph_atlas : filter_linear, repeat_disable;
-uniform vec2 atlas_size = vec2(132.0, 24.0);
-uniform float atlas_cell_width = 12.0;
+uniform sampler2D text_map : filter_nearest, repeat_disable;
+uniform vec2 atlas_size = vec2(384.0, 448.0);
+uniform vec2 atlas_cell_size = vec2(24.0, 28.0);
+uniform float text_length = 1.0;
 
 const float PI2 = 6.28318530718;
 const float RING_SPACING = 13.0;
@@ -22,7 +24,8 @@ float hash21(vec2 point) {
 }
 
 float glyph_alpha(vec2 point, float index) {
-	vec2 atlas_pixel = vec2(index * atlas_cell_width + point.x * atlas_cell_width, point.y * atlas_size.y);
+	vec2 atlas_cell = vec2(mod(index, 16.0), floor(index / 16.0));
+	vec2 atlas_pixel = (atlas_cell + point) * atlas_cell_size;
 	return texture(glyph_atlas, atlas_pixel / atlas_size).a;
 }
 
@@ -47,10 +50,14 @@ void fragment() {
 	float shimmer = 0.18 * sin(cell.x * 0.37 + cell.y * 0.53 + elapsed * 1.8 + random_value * PI2);
 	float density = clamp(floor(base + wave + shimmer + event_energy * 0.45 + hash21(cell + vec2(41.0, 73.0))), 0.0, 10.0);
 
-	float character_alpha = glyph_alpha(local, density);
+	float sequence_index = mod(cell.x + cell.y * max(floor(grid_size.x), 1.0), max(text_length, 1.0));
+	float map_u = (sequence_index + 0.5) / 512.0;
+	float glyph_index = floor(texture(text_map, vec2(map_u, 0.5)).r * 255.0 + 0.5);
+	float character_alpha = glyph_alpha(local, glyph_index);
+	float density_alpha = smoothstep(0.5, 2.5, density) * mix(0.34, 1.0, density / 10.0);
 	float vertical = pixel.y / max(resolution.y, 1.0);
 	float vertical_mask = smoothstep(0.0, 0.08, vertical) * (1.0 - smoothstep(0.90, 1.0, vertical));
-	float alpha = character_alpha * vertical_mask * (0.52 + event_energy * 0.12) * completion_fade;
+	float alpha = character_alpha * density_alpha * vertical_mask * (0.52 + event_energy * 0.12) * completion_fade;
 
 	// A faint 26 px dot grid is folded into the same pass, keeping the overlay transparent.
 	vec2 dot_local = mod(pixel, vec2(26.0)) - vec2(13.0);
