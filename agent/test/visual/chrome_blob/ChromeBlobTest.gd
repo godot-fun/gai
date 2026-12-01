@@ -47,31 +47,6 @@ static func dashed_rings_cover_the_circle_test() -> void:
 	pass
 
 
-## The text ring repeats its phrase until the whole circumference is covered.
-func text_ring_fills_the_circle_test() -> void:
-	var layer := ChromeBlob.TextRingLayer.new()
-	layer.build(600.0, Color.WHITE)
-	assert(layer.glyphs.size() > 100)
-	assert(layer.angles.size() == layer.glyphs.size())
-	var circumference := TAU * ChromeBlob.TextRingLayer.TEXT_RADIUS
-	var step := chrome_ring_advance(layer)
-	assert(step > 0.0)
-	assert(float(layer.glyphs.size()) * step >= circumference)
-	assert(float(layer.glyphs.size() - 1) * step < circumference)
-	var first := layer.glyphs[0]
-	# The phrase restarts once the first pass has gone all the way round.
-	assert(layer.glyphs[ChromeBlob.TextRingLayer.RING_TEXT.length()] == first)
-	layer.free()
-	pass
-
-
-static func chrome_ring_advance(layer: ChromeBlob.TextRingLayer) -> float:
-	if layer.glyphs.size() < 2:
-		return 0.0
-	return (layer.angles[1] - layer.angles[0]) * ChromeBlob.TextRingLayer.TEXT_RADIUS
-	pass
-
-
 func stage_is_square_and_centred_test() -> void:
 	var effect := ChromeBlob.new()
 	effect.size = Vector2(1200.0, 700.0)
@@ -116,13 +91,14 @@ func scene_matches_the_reference_rig_test() -> void:
 	assert(sky_material != null)
 	assert(sky_material.panorama.resource_path == ChromeBlob.ENVIRONMENT_PANORAMA)
 	assert(is_equal_approx(effect.camera.fov, 75.0))
-	assert(effect.camera.position.is_equal_approx(Vector3(0.0, 0.0, 3.0)))
+	assert(effect.camera.position.is_equal_approx(Vector3(0.0, 0.0, ChromeBlob.CAMERA_DISTANCE)))
 	assert(effect.container.get_child_count() == 1)
 	assert(effect.container.get_child(0) == effect.viewport)
 	assert(effect.container.material is ShaderMaterial)
 	assert(effect.blob.get_parent() == effect.viewport)
 	assert(effect.blob.material_override == effect.surface_material)
-	assert(effect.surface_material.shader.code.contains("blob_surface"))
+	assert(effect.surface_material.shader.code.contains("form_point"))
+	assert(effect.surface_material.shader.code.contains("blob_point"))
 	var sphere := effect.blob.mesh as SphereMesh
 	assert(is_equal_approx(sphere.radius, ChromeBlob.SPHERE_RADIUS))
 	assert(is_equal_approx(sphere.height, ChromeBlob.SPHERE_RADIUS * 2.0))
@@ -185,8 +161,94 @@ func animation_matches_the_reference_test() -> void:
 	pass
 
 
-## Agent activity must not touch the shape: a wobble pulse on tool calls reads as a heartbeat.
-func tool_calls_do_not_pulse_the_blob_test() -> void:
+## Every tool gets its own solid, following the categories ToolHelper already draws, and unknown
+## (MCP) tools fall back to name matching instead of all looking the same.
+static func form_for_tool_maps_every_tool_test() -> void:
+	assert(ChromeBlob.form_for_tool("glob") == ChromeBlob.Form.GEM)
+	assert(ChromeBlob.form_for_tool("grep") == ChromeBlob.Form.GEM)
+	assert(ChromeBlob.form_for_tool("list_dir") == ChromeBlob.Form.GEM)
+	assert(ChromeBlob.form_for_tool("read") == ChromeBlob.Form.PAGE)
+	assert(ChromeBlob.form_for_tool("read_image") == ChromeBlob.Form.PAGE)
+	assert(ChromeBlob.form_for_tool("write") == ChromeBlob.Form.BLOCK)
+	assert(ChromeBlob.form_for_tool("edit") == ChromeBlob.Form.BLOCK)
+	assert(ChromeBlob.form_for_tool("delete") == ChromeBlob.Form.BLOCK)
+	assert(ChromeBlob.form_for_tool("bash") == ChromeBlob.Form.SPIKE)
+	assert(ChromeBlob.form_for_tool("bash_process") == ChromeBlob.Form.SPIKE)
+	assert(ChromeBlob.form_for_tool("web_search") == ChromeBlob.Form.GLOBE)
+	assert(ChromeBlob.form_for_tool("web_fetch") == ChromeBlob.Form.GLOBE)
+	assert(ChromeBlob.form_for_tool("browser_open") == ChromeBlob.Form.GLOBE)
+	# MCP tools never match ToolHelper, so they are recognised by name instead.
+	assert(ChromeBlob.form_for_tool("github_create_pull_request") == ChromeBlob.Form.BLOCK)
+	assert(ChromeBlob.form_for_tool("filesystem_read_file") == ChromeBlob.Form.PAGE)
+	assert(ChromeBlob.form_for_tool("mcp_sql_query") == ChromeBlob.Form.BLOB)
+	# The names have to stay in enum order: they index the shader's form_weights array.
+	assert(ChromeBlob.FORM_NAMES == ["blob", "page", "block", "gem", "spike", "globe"])
+	assert(ChromeBlob.FORM_NAMES.size() == ChromeBlob.FORM_COUNT)
+	pass
+
+
+## A tool call melts the blob into its solid over MORPH_SECONDS; it must never jump there, which
+## is what made the earlier activity swell read as a heartbeat.
+func tool_calls_morph_instead_of_pulsing_test() -> void:
+	var effect := make_effect()
+	effect.on_tool_execution_start(1, "call", "bash", {})
+	assert(effect.pending_form == ChromeBlob.Form.SPIKE)
+	assert(is_equal_approx(effect.form_weights[ChromeBlob.Form.BLOB], 1.0))
+	assert(is_equal_approx(effect.form_weights[ChromeBlob.Form.SPIKE], 0.0))
+	var previous := effect.form_weights.duplicate()
+	var largest_step := 0.0
+	for frame in 120:
+		effect.advance(1.0 / 60.0)
+		var total := 0.0
+		for index in ChromeBlob.FORM_COUNT:
+			largest_step = maxf(largest_step, absf(effect.form_weights[index] - previous[index]))
+			total += effect.form_weights[index]
+			assert(effect.form_weights[index] >= -0.001 and effect.form_weights[index] <= 1.001)
+		assert(is_equal_approx(total, 1.0))
+		previous = effect.form_weights.duplicate()
+	assert(effect.morph >= 1.0)
+	assert(effect.form_weights[ChromeBlob.Form.SPIKE] > 0.999)
+	assert(largest_step < 0.2)
+	assert(effect.surface_material.get_shader_parameter("form_weights") != null)
+	effect.free()
+	pass
+
+
+## The shape follows the newest tool that is still running, and melts back to the blob afterwards.
+func shape_follows_the_running_tools_test() -> void:
+	var effect := make_effect()
+	effect.on_tool_execution_start(1, "a", "grep", {})
+	settle(effect)
+	assert(effect.target_form == ChromeBlob.Form.GEM)
+	effect.on_tool_execution_start(1, "b", "write", {})
+	settle(effect)
+	assert(effect.target_form == ChromeBlob.Form.BLOCK)
+	# The older tool finishing hands the shape back to the one still running.
+	effect.on_tool_execution_end(1, "b", "write", AgentToolResult.new())
+	settle(effect)
+	assert(effect.target_form == ChromeBlob.Form.GEM)
+	effect.on_tool_execution_end(1, "a", "grep", AgentToolResult.new())
+	assert(is_equal_approx(effect.core_return_timer, ChromeBlob.TOOL_RETURN_DELAY))
+	for frame in 240:
+		effect.advance(1.0 / 60.0)
+	assert(effect.target_form == ChromeBlob.Form.BLOB)
+	assert(effect.form_weights[ChromeBlob.Form.BLOB] > 0.999)
+	effect.free()
+	pass
+
+
+## Requests are coalesced: a burst of tool churn ends on the last form instead of flickering.
+func rapid_tool_churn_settles_on_the_last_form_test() -> void:
+	var effect := make_effect()
+	for tool_name: String in ["grep", "write", "bash", "read", "glob"]:
+		effect.on_tool_execution_start(1, tool_name, tool_name, {})
+	settle(effect)
+	assert(effect.target_form == ChromeBlob.Form.GEM)
+	effect.free()
+	pass
+
+
+func make_effect() -> ChromeBlob:
 	var effect := ChromeBlob.new()
 	effect.build_stage()
 	effect.build_viewport()
@@ -194,23 +256,152 @@ func tool_calls_do_not_pulse_the_blob_test() -> void:
 	effect.build_camera()
 	effect.build_lights()
 	effect.build_blob()
-	effect.elapsed = 1.25
-	effect.update_surface()
-	var before := snapshot_surface(effect)
-	effect.on_tool_execution_start(1, "call", "read_file", {})
-	effect.on_message_update(1, "a streamed answer", "content")
-	effect.update_surface()
-	assert(snapshot_surface(effect) == before)
-	assert(not effect.surface_material.shader.code.contains("swell"))
+	effect.layout_stage()
+	effect.reset_forms()
+	return effect
+
+
+## Runs the animation loop until the current morph has finished.
+static func settle(effect: ChromeBlob) -> void:
+	for frame in 180:
+		effect.advance(1.0 / 60.0)
+		if effect.morph >= 1.0 and effect.pending_form < 0:
+			return
+	pass
+
+
+## The ring carries the run's own sentences, so tool transcripts must never reach it.
+static func ring_takes_prose_only_test() -> void:
+	assert(ChromeBlob.is_ring_worthy("This is a complete sentence about the code."))
+	assert(ChromeBlob.is_ring_worthy("这个仓库里有一个智能体循环，它会不断读代码。"))
+	assert(not ChromeBlob.is_ring_worthy("{\"path\": \"a/b\", \"line\": 3}"))
+	assert(not ChromeBlob.is_ring_worthy("|---|---|"))
+	assert(not ChromeBlob.is_ring_worthy("   "))
+	pass
+
+
+static func ring_text_is_compacted_test() -> void:
+	assert(ChromeBlob.compact_ring_text("  **bold**\n  text  ") == "bold text")
+	assert(ChromeBlob.compact_ring_text("a\tb\nc") == "a b c")
+	pass
+
+
+## The ring is cut into fixed slots: one turn of the circle, evenly spaced, no gaps.
+func ring_slots_cover_the_circle_test() -> void:
+	var layer := ChromeBlob.TextRingLayer.new()
+	layer.build(600.0, Color.WHITE, Color.RED)
+	assert(layer.chars.size() == ChromeBlob.TextRingLayer.SLOT_COUNT)
+	var previous := -10.0
+	for index in ChromeBlob.TextRingLayer.SLOT_COUNT:
+		var angle := layer.slot_angle(index)
+		assert(angle > previous)
+		previous = angle
+	var step := layer.slot_angle(1) - layer.slot_angle(0)
+	assert(is_equal_approx(step, TAU / float(ChromeBlob.TextRingLayer.SLOT_COUNT)))
+	assert(is_equal_approx(layer.slot_angle(0), PI))
+	layer.free()
+	pass
+
+
+## Typing moves the head one slot at a time and only ever rewrites that one slot.
+func ring_types_one_slot_at_a_time_test() -> void:
+	var layer := ChromeBlob.TextRingLayer.new()
+	layer.build(600.0, Color.WHITE, Color.RED)
+	var before := layer.chars.duplicate()
+	for index in 5:
+		var slot := layer.head
+		layer.write_char(str(index))
+		assert(layer.chars[slot] == str(index))
+		# Nothing else on the ring moved.
+		for other in ChromeBlob.TextRingLayer.SLOT_COUNT:
+			if other != slot:
+				assert(layer.chars[other] == before[other])
+		assert(layer.head == (slot + 1) % ChromeBlob.TextRingLayer.SLOT_COUNT)
+		before = layer.chars.duplicate()
+	layer.free()
+	pass
+
+
+## The glyph under the head is drawn in the accent colour, the two behind it trail off.
+func ring_head_is_highlighted_test() -> void:
+	var layer := ChromeBlob.TextRingLayer.new()
+	var ink := Color(1, 1, 1, 0.8)
+	var accent := Color(0.0, 0.9, 0.7, 1.0)
+	layer.build(600.0, ink, accent)
+	for index in 6:
+		layer.write_char("a")
+	assert(layer.slot_color(layer.head - 1) == accent)
+	var trail: Color = layer.slot_color(layer.head - 2)
+	assert(trail != ink and trail != accent)
+	assert(layer.slot_color(layer.head - 5) == ink)
+	layer.free()
+	pass
+
+
+## Queued characters are typed in order, one tick at a time, wrapping the head around the ring.
+func ring_queue_types_in_order_test() -> void:
+	var effect := make_effect()
+	effect.ring_queue = "abcdef"
+	effect.ring_cursor = 0
+	var written := ""
+	var start_head := effect.text_ring.head
+	for tick in 6:
+		effect.type_ring_step()
+		written += effect.text_ring.chars[(start_head + tick) % ChromeBlob.TextRingLayer.SLOT_COUNT]
+		effect.ring_type_timer = 0.0
+	assert(written == "abcdef")
+	assert(effect.ring_cursor == 6)
+	assert(effect.text_ring.head == (start_head + 6) % ChromeBlob.TextRingLayer.SLOT_COUNT)
 	effect.free()
 	pass
 
 
-static func snapshot_surface(effect: ChromeBlob) -> Array:
-	var parameters: Array = []
-	for name: String in ["blob_time", "roughness_value", "metalness", "reflection_gain", "specular_value"]:
-		parameters.append(effect.surface_material.get_shader_parameter(name))
-	return parameters
+## A backlog types faster, so a long stream never falls behind the ring.
+func ring_types_faster_with_a_backlog_test() -> void:
+	var effect := make_effect()
+	effect.ring_queue = "x".repeat(1000)
+	effect.ring_cursor = 0
+	effect.ring_type_timer = 0.0
+	var head := effect.text_ring.head
+	effect.advance_ring(ChromeBlob.RING_TYPE_SECONDS + 0.001)
+	assert(effect.ring_cursor > 1)
+	assert(effect.ring_cursor <= ChromeBlob.RING_TYPE_MAX_STEP)
+	assert(effect.text_ring.head == (head + effect.ring_cursor) % ChromeBlob.TextRingLayer.SLOT_COUNT)
+	effect.free()
+	pass
+
+
+## Theme changes rebuild the ring and must keep the glyphs already typed onto it.
+func palette_change_keeps_the_ring_text_test() -> void:
+	var effect := make_effect()
+	effect.ring_queue = "kept"
+	effect.ring_cursor = 0
+	for tick in 4:
+		effect.type_ring_step()
+	var typed := effect.text_ring.chars.duplicate()
+	effect.apply_palette()
+	assert(effect.text_ring.chars == typed)
+	effect.free()
+	pass
+
+
+## A new run starts from the wordmark instead of the previous run's sentences.
+func agent_start_resets_the_ring_test() -> void:
+	var effect := make_effect()
+	effect.ring_queue = "Left over from the previous run."
+	effect.ring_cursor = 0
+	for tick in 5:
+		effect.type_ring_step()
+	effect.on_agent_start(1)
+	assert(effect.ring_queue.is_empty())
+	assert(effect.ring_cursor == 0)
+	assert(effect.text_ring.head == 0)
+	# Back to the wordmark, and every slot filled.
+	var wordmark := ChromeBlob.TextRingLayer.DEFAULT_TEXT
+	for index in ChromeBlob.TextRingLayer.SLOT_COUNT:
+		assert(effect.text_ring.chars[index] == wordmark[index % wordmark.length()])
+	effect.free()
+	pass
 
 
 ## A chrome blob is nothing but its environment, so the shipped HDRI has to reach the shader as

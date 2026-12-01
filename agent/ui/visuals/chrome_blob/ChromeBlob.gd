@@ -26,31 +26,55 @@ extends VisualEffect
 ## hero reflects, downsampled to 768×384 and desaturated to 78% — a chrome blob is nothing but its
 ## environment, so this is what carries the look.
 ##
-## Deviations from the reference: the ring text names this app; `transmission` is dropped because
-## the blob must stay opaque over the chat; the light theme reflects at a lower gain so the metal
-## keeps its silhouette on white; and the Web Audio hum is not ported — dragging still orbits the
-## camera, silently.
+## Every tool call melts the blob into its own solid, the same way [ParticleAssemblyArt] assembles
+## a different particle sculpture per tool: a card for reading, a block for writing, a gem for
+## exploring, spikes for shells, a globe for the network. All six forms are mappings of the same
+## sphere (see [code]ChromeBlobSurface.gdshader[/code]), so they blend into each other like liquid
+## metal instead of swapping models, and the weights are eased over [constant MORPH_SECONDS] so a
+## change reads as a morph rather than a pulse.
+##
+## The ring around the blob carries the run's own words, typed in like a ticker: [ChatEntryCursor]
+## hands over one complete sentence at a time, and a head walks slot by slot around the circle
+## writing them, with the glyph under the head lit in the accent colour. Nothing is ever replaced
+## in one go, so the ring never flashes. Until the run types its first characters the wordmark from
+## [constant TextRingLayer.DEFAULT_TEXT] stays up.
+##
+## Deviations from the reference: the ring text is live agent prose instead of a wordmark;
+## `transmission` is dropped because the blob must stay opaque over the chat; the light theme
+## reflects at a lower gain so the metal keeps its silhouette on white; and the Web Audio hum is
+## not ported — dragging still orbits the camera, silently.
 
 const SURFACE_SHADER: Shader = preload("res://agent/ui/visuals/chrome_blob/ChromeBlobSurface.gdshader")
 const POST_SHADER: Shader = preload("res://agent/ui/visuals/chrome_blob/ChromeBlobPost.gdshader")
 
 ## The reference lays everything out on a 600 px square stage that scales down into a 620 px box.
 const STAGE_SIZE := 600.0
-const STAGE_FIT := 0.86
+const STAGE_FIT := 0.92
 const STAGE_MIN := 360.0
-const STAGE_MAX := 820.0
+const STAGE_MAX := 1000.0
 
 ## SphereGeometry(1.4, 64, 64): radius 1.4 with 64 radial segments and 64 rings.
 const SPHERE_RADIUS := 1.4
 const SPHERE_SEGMENTS := 64
 const CAMERA_FOV := 75.0
-const CAMERA_DISTANCE := 3.0
+## The reference sits at 3.0, where the blob already fills the frame; pulling back a little gives
+## every form (the spikes are the widest) room inside the square viewport instead of clipping.
+const CAMERA_DISTANCE := 3.45
 
 ## Per-frame in the reference, scaled to seconds (60 fps): .005 rad/s ÷ 60 and .002 rad/s ÷ 60.
 const SPIN_Y_PER_SECOND := 0.30
 const SPIN_X_PER_SECOND := 0.12
 const GROW_RATE := 1.6
 const RING_TURN_SECONDS := 60.0
+## The ring carries the agent's own sentences rather than a wordmark: [ChatEntryCursor] hands out
+## one complete sentence at a time, and a new lap is swapped in once enough of them collect.
+const RING_POLL_SECONDS := 0.15
+## One glyph per tick, like a typewriter head running around the circle.
+const RING_TYPE_SECONDS := 0.09
+## A backlog types a few glyphs per tick so the ring still keeps up with a fast stream.
+const RING_TYPE_MAX_STEP := 4
+const RING_TYPE_BACKLOG := 120
+const RING_SEPARATOR := " · "
 
 ## The environment the reference reflects, downsampled and desaturated by the asset pipeline
 ## described in [code]agent/asset/hdri/README.md[/code].
@@ -68,6 +92,20 @@ const ENV_INTENSITY := 1.7
 ## brightening and dimming once every twelve seconds. Keep the breath, lose the pulse.
 const ENV_INTENSITY_DRIFT := 0.18
 const RING_OPACITY := 0.8
+
+## Shapes the blob melts between, chosen per tool through [method form_for_tool]. The order is the
+## order of `form_weights` in the surface shader.
+enum Form { BLOB, PAGE, BLOCK, GEM, SPIKE, GLOBE }
+const FORM_COUNT := 6
+const FORM_NAMES: Array[String] = ["blob", "page", "block", "gem", "spike", "globe"]
+const MORPH_SECONDS := 1.2
+## A form rests this long before the next may start, so tool churn cannot make the blob flicker.
+const FORM_SETTLE_SECONDS := 0.35
+## After the last tool finishes the blob keeps its shape this long, then melts back to the blob.
+const TOOL_RETURN_DELAY := 1.0
+## With nothing running the blob slowly alternates between these two to stay alive.
+const IDLE_SECONDS := 11.0
+const IDLE_FORM := Form.GEM
 
 ## OrbitControls with pan and zoom disabled: one window height of dragging is a full turn.
 const DRAG_RADIANS_PER_PIXEL := TAU / 720.0
@@ -124,62 +162,90 @@ class RingsLayer extends Control:
 		return points
 
 
-## The source's SVG `textPath`: uppercase mono at r = 210, letterspaced 3 px, one turn per minute.
-## The layer only rotates, so its glyphs are laid out once and the canvas transform is animated.
+## The source's SVG `textPath`, retooled as a typewriter. The circle is cut into
+## [constant SLOT_COUNT] fixed slots, and [method write_char] types one glyph into the slot under
+## the head and moves the head on, so a new sentence rolls in around the ring instead of the whole
+## lap flashing at once. The slot arc equals the font size, so a CJK glyph fills its slot exactly
+## and a Latin one keeps the reference's airy letterspacing.
 class TextRingLayer extends Control:
 	const CHART_UNIT := 600.0
 	const TEXT_RADIUS := 210.0
 	const TEXT_SIZE := 11.0
-	const LETTER_SPACING := 3.0
-	const RING_TEXT := "GAI BY THE GODOT FUN COMPANY · CODE IS A BLOB · "
+	## 108 slots put the arc at ~12 px: a CJK glyph (11 px) keeps a hair of air, and a Latin one
+	## keeps the reference's letterspacing.
+	const SLOT_COUNT := 108
+	## Shown until the run has typed its own words onto the ring.
+	const DEFAULT_TEXT := "GAI BY THE GODOT FUN COMPANY · CODE IS A BLOB · "
 
 	var ink := Color.WHITE
+	var head_ink := Color.WHITE
 	var font: Font = Fonts.code()
 	var unit := 1.0
 	var font_size := 11
-	var glyphs := PackedStringArray()
-	var angles := PackedFloat32Array()
+	var chars := PackedStringArray()
+	var head := 0
 
-	func build(stage_side: float, p_ink: Color) -> void:
+	func build(stage_side: float, p_ink: Color, p_head_ink: Color) -> void:
 		size = Vector2(stage_side, stage_side)
 		pivot_offset = size * 0.5
 		unit = stage_side / CHART_UNIT
 		font_size = maxi(int(round(TEXT_SIZE * unit)), 8)
 		ink = p_ink
-		build_glyphs()
+		head_ink = p_head_ink
+		if chars.size() != SLOT_COUNT:
+			fill("")
 		queue_redraw()
 		pass
 
-	## Walks the circle once, repeating RING_TEXT until the circumference is filled.
-	func build_glyphs() -> void:
-		glyphs = PackedStringArray()
-		angles = PackedFloat32Array()
-		var radius := TEXT_RADIUS * unit
-		var circumference := TAU * radius
-		var spacing := LETTER_SPACING * unit
-		var travelled := 0.0
-		while travelled < circumference:
-			var glyph := RING_TEXT[glyphs.size() % RING_TEXT.length()]
-			var advance := font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + spacing
-			if advance <= 0.0:
-				advance = spacing
-			glyphs.append(glyph)
-			angles.append(travelled / radius)
-			travelled += advance
+	## Fills every slot by repeating [param value] around the ring, and resets the head.
+	func fill(value: String) -> void:
+		var body := DEFAULT_TEXT if value.strip_edges().is_empty() else value
+		chars = PackedStringArray()
+		for index in SLOT_COUNT:
+			chars.append(body[index % body.length()])
+		head = 0
+		queue_redraw()
 		pass
 
+	## Types one glyph into the slot under the head, then moves the head on by one slot.
+	func write_char(glyph: String) -> void:
+		if glyph.is_empty() or chars.size() != SLOT_COUNT:
+			return
+		chars[head] = glyph
+		head = (head + 1) % SLOT_COUNT
+		queue_redraw()
+		pass
+
+	func slot_angle(index: int) -> float:
+		return PI + TAU * float(index) / float(SLOT_COUNT)
+
+
+	## The glyph under the head burns in the accent colour and the two behind it trail off, which
+	## is what makes the typing head read as a snake moving around the ring.
+	func slot_color(index: int) -> Color:
+		var behind := posmod(head - 1 - index, SLOT_COUNT)
+		if behind == 0:
+			return head_ink
+		if behind <= 2:
+			return ink.lerp(head_ink, 0.45 / float(behind))
+		return ink
+
+
 	func _draw() -> void:
+		if chars.size() != SLOT_COUNT:
+			return
 		var center := size * 0.5
 		var radius := TEXT_RADIUS * unit
-		for index in glyphs.size():
-			var glyph := glyphs[index]
-			# The path starts at the left of the circle and runs clockwise; each glyph's baseline
-			# sits on the circle and its body points outward, exactly like textPath.
-			var angle := PI + angles[index]
+		for index in SLOT_COUNT:
+			var glyph := chars[index]
+			if glyph.strip_edges().is_empty():
+				continue
+			# Each glyph's baseline sits on the circle and its body points outward, like textPath.
+			var angle := slot_angle(index)
 			var point := center + Vector2.from_angle(angle) * radius
 			var width := font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 			draw_set_transform(point, angle + PI * 0.5, Vector2.ONE)
-			draw_string(font, Vector2(-width * 0.5, 0.0), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
+			draw_string(font, Vector2(-width * 0.5, 0.0), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, slot_color(index))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		pass
 
@@ -202,6 +268,24 @@ var dragging := false
 var orbit_yaw := 0.0
 var orbit_pitch := 0.0
 
+## Blend weights of the current morph, plus the endpoints it eases between.
+var form_weights := PackedFloat32Array()
+var form_from := PackedFloat32Array()
+var form_to := PackedFloat32Array()
+var morph := 1.0
+var form_hold := 0.0
+var target_form: Form = Form.BLOB
+var pending_form := -1
+## Tool calls still running, oldest first, so the newest one owns the shape.
+var active_tools: Dictionary[String, Form] = {}
+var core_return_timer := -1.0
+
+## Characters waiting to be typed onto the ring, and the cursor into them.
+var ring_queue := ""
+var ring_cursor := 0
+var ring_poll_timer := 0.0
+var ring_type_timer := 0.0
+
 ## Rasterising the mark and prefiltering the HDRI are one-off costs, but [VisualControl] builds a
 ## fresh effect for every run, so both are cached for the lifetime of the process.
 static var mark_cache: ImageTexture
@@ -218,6 +302,7 @@ func _ready() -> void:
 	build_blob()
 	layout_stage()
 	apply_palette()
+	reset_forms()
 	gdf.events.theme_changed.connect(on_theme_changed)
 	resized.connect(on_resized)
 	pass
@@ -362,7 +447,7 @@ func layout_stage() -> void:
 	stage.size = Vector2(side, side)
 	stage.position = ((size - stage.size) * 0.5).floor()
 	rings.build(side, ring_ink(), mark_texture)
-	text_ring.build(side, ring_ink())
+	text_ring.build(side, ring_ink(), ring_head_ink())
 	pass
 
 
@@ -375,7 +460,98 @@ func advance(delta: float) -> void:
 	blob.rotation.x += SPIN_X_PER_SECOND * delta
 	ring_angle = fposmod(ring_angle + TAU / RING_TURN_SECONDS * delta, TAU)
 	text_ring.rotation = ring_angle
+	advance_form(delta)
+	advance_ring(delta)
 	update_surface()
+	pass
+
+
+## Collects the run's sentences and types them onto the ring one glyph at a time.
+func advance_ring(delta: float) -> void:
+	ring_poll_timer -= delta
+	if ring_poll_timer <= 0.0:
+		ring_poll_timer = RING_POLL_SECONDS
+		poll_ring_sentence()
+	ring_type_timer -= delta
+	if ring_type_timer > 0.0:
+		return
+	ring_type_timer = RING_TYPE_SECONDS
+	type_ring_step()
+	pass
+
+
+func poll_ring_sentence() -> void:
+	var sentence := ChatEntryCursor.take_next_sentence()
+	if sentence.is_empty() or not is_ring_worthy(sentence.text):
+		return
+	ring_queue += compact_ring_text(sentence.text) + RING_SEPARATOR
+	compact_ring_queue()
+	pass
+
+
+## Moves the typing head: one glyph normally, a few when the queue has fallen behind.
+func type_ring_step() -> void:
+	if ring_cursor >= ring_queue.length() or text_ring == null:
+		return
+	var step := clampi(1 + (ring_queue.length() - ring_cursor) / RING_TYPE_BACKLOG, 1, RING_TYPE_MAX_STEP)
+	for index in step:
+		if ring_cursor >= ring_queue.length():
+			break
+		text_ring.write_char(ring_queue[ring_cursor])
+		ring_cursor += 1
+	compact_ring_queue()
+	pass
+
+
+## Drops the consumed prefix once it dominates the queue, so streaming does not grow the string.
+func compact_ring_queue() -> void:
+	if ring_cursor < 512 or ring_cursor * 2 < ring_queue.length():
+		return
+	ring_queue = ring_queue.substr(ring_cursor)
+	ring_cursor = 0
+	pass
+
+
+## Tool transcripts (JSON, diffs, tables) belong on the chat, not on the ring: keep prose only.
+static func is_ring_worthy(text: String) -> bool:
+	var body := compact_ring_text(text)
+	if body.length() < 8:
+		return false
+	var prose := 0
+	for index in body.length():
+		var code := body.unicode_at(index)
+		var is_latin := code >= 0x30 and code <= 0x7A
+		if is_latin or code >= 0x4E00:
+			prose += 1
+	return float(prose) / float(body.length()) >= 0.7
+
+
+## One line, no markdown markers, so a sentence lays out around the circle readably.
+static func compact_ring_text(text: String) -> String:
+	var body := text.replace("\r", " ").replace("\n", " ").replace("\t", " ").strip_edges()
+	for marker: String in ["**", "__", "`", "#", "|"]:
+		body = body.replace(marker, "")
+	while body.contains("  "):
+		body = body.replace("  ", " ")
+	return body
+
+
+## Eases the shape weights, then decides whether a queued form may start.
+func advance_form(delta: float) -> void:
+	form_hold += delta
+	if morph < 1.0:
+		morph = minf(morph + delta / MORPH_SECONDS, 1.0)
+		var eased := ease_in_out_cubic(morph)
+		for index in FORM_COUNT:
+			form_weights[index] = lerpf(form_from[index], form_to[index], eased)
+		push_form_weights()
+	if core_return_timer >= 0.0:
+		core_return_timer -= delta
+		if core_return_timer < 0.0 and active_tools.is_empty():
+			request_form(Form.BLOB)
+	try_start_pending_form()
+	if active_tools.is_empty() and morph >= 1.0 and form_hold > IDLE_SECONDS:
+		request_form(IDLE_FORM if target_form == Form.BLOB else Form.BLOB)
 	pass
 
 
@@ -412,11 +588,16 @@ func ring_ink() -> Color:
 	return Color(ThemeColor.title_color, RING_OPACITY)
 
 
+## The typing head, and the two glyphs trailing it, burn in the theme accent.
+func ring_head_ink() -> Color:
+	return ThemeColor.accent_theme_color()
+
+
 func apply_palette() -> void:
 	if rings == null:
 		return
 	rings.build(stage.size.x, ring_ink(), mark_texture)
-	text_ring.build(stage.size.x, ring_ink())
+	text_ring.build(stage.size.x, ring_ink(), ring_head_ink())
 	pass
 
 
@@ -437,8 +618,138 @@ func on_agent_start(_session_id: int) -> void:
 	ring_angle = 0.0
 	if blob != null:
 		blob.scale = Vector3.ONE * grow
+	active_tools.clear()
+	core_return_timer = -1.0
+	ring_queue = ""
+	ring_cursor = 0
+	ring_poll_timer = 0.0
+	ring_type_timer = 0.0
+	text_ring.fill("")
+	reset_forms()
 	update_surface()
 	pass
+
+
+## Settles back into the plain blob so the overlay does not fade out mid-morph.
+func on_agent_end(_session_id: int, _error_message: String) -> void:
+	active_tools.clear()
+	core_return_timer = -1.0
+	pending_form = -1
+	change_form(Form.BLOB)
+	var deadline := MORPH_SECONDS + 0.2
+	while morph < 1.0 and deadline > 0.0 and is_inside_tree():
+		await get_tree().process_frame
+		deadline -= get_process_delta_time()
+	pass
+
+
+# ------------------------------------------------------- tool-driven forms ----
+
+## One tool, one solid. The mapping follows the categories [ToolHelper] already draws, then falls
+## back to name matching so MCP tools land somewhere sensible instead of all looking alike.
+static func form_for_tool(tool_name: String) -> Form:
+	if ToolHelper.is_explorer_tool(tool_name):
+		return Form.GEM
+	if ToolHelper.is_web_tool(tool_name):
+		return Form.GLOBE
+	if ToolHelper.is_bash_tool(tool_name):
+		return Form.SPIKE
+	if tool_name == ReadTool.NAME or tool_name == ReadImageTool.NAME:
+		return Form.PAGE
+	if ToolHelper.is_file_tool(tool_name):
+		return Form.BLOCK
+	var normalized := tool_name.to_lower()
+	if "grep" in normalized or "glob" in normalized or "list" in normalized or "search" in normalized:
+		return Form.GEM
+	if "web" in normalized or "browser" in normalized or "fetch" in normalized or "http" in normalized:
+		return Form.GLOBE
+	if "bash" in normalized or "shell" in normalized or "exec" in normalized or "command" in normalized or "terminal" in normalized:
+		return Form.SPIKE
+	if "read" in normalized or "cat" in normalized:
+		return Form.PAGE
+	if "write" in normalized or "edit" in normalized or "patch" in normalized or "delete" in normalized or "create" in normalized:
+		return Form.BLOCK
+	return Form.BLOB
+
+
+func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
+	active_tools[tool_call_id] = form_for_tool(tool_name)
+	core_return_timer = -1.0
+	request_form(active_tools[tool_call_id])
+	pass
+
+
+func on_tool_execution_end(_session_id: int, tool_call_id: String, _tool_name: String, _agent_tool_result: AgentToolResult) -> void:
+	active_tools.erase(tool_call_id)
+	if active_tools.is_empty():
+		core_return_timer = TOOL_RETURN_DELAY
+	else:
+		# The newest still-running tool owns the shape.
+		request_form(active_tools.values().back())
+	pass
+
+
+# ------------------------------------------------------------- form morph ----
+
+## Back to the quiet blob. Used on start, after the last tool, and between idle alternations.
+func reset_forms() -> void:
+	form_from = PackedFloat32Array()
+	form_from.resize(FORM_COUNT)
+	form_to = form_from.duplicate()
+	form_weights = form_from.duplicate()
+	form_to[Form.BLOB] = 1.0
+	form_weights[Form.BLOB] = 1.0
+	morph = 1.0
+	form_hold = 0.0
+	target_form = Form.BLOB
+	pending_form = -1
+	push_form_weights()
+	pass
+
+
+## Starts a morph from wherever the surface is right now, so an interrupted blend never pops.
+func change_form(form: Form) -> void:
+	form_from = form_weights.duplicate()
+	form_to = form_from.duplicate()
+	for index in FORM_COUNT:
+		form_to[index] = 1.0 if index == form else 0.0
+	target_form = form
+	morph = 0.0
+	form_hold = 0.0
+	pass
+
+
+## Coalesces requests: a new form only replaces a queued one, never the morph in flight.
+func request_form(form: Form) -> void:
+	if form == target_form and pending_form < 0:
+		return
+	pending_form = form
+	try_start_pending_form()
+	pass
+
+
+func try_start_pending_form() -> void:
+	if pending_form < 0 or morph < 1.0 or form_hold < FORM_SETTLE_SECONDS:
+		return
+	if pending_form == target_form:
+		pending_form = -1
+		return
+	var next := pending_form as Form
+	pending_form = -1
+	change_form(next)
+	pass
+
+
+func push_form_weights() -> void:
+	if surface_material != null:
+		surface_material.set_shader_parameter("form_weights", form_weights)
+	pass
+
+
+static func ease_in_out_cubic(value: float) -> float:
+	if value < 0.5:
+		return 4.0 * value * value * value
+	return 1.0 - pow(-2.0 * value + 2.0, 3.0) * 0.5
 
 
 ## The source's solid dot with a "+" cut out of it. Rasterised as coverage so the plus stays

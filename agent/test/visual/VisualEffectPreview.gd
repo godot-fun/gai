@@ -79,6 +79,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 			{"type": VisualControl.Type.SOAP_BUBBLES, "label": "Soap Bubbles"},
 			{"type": VisualControl.Type.LAVA_LAMP, "label": "Lava Lamp"},
 			{"type": VisualControl.Type.MURMURATION, "label": "Murmuration"},
+			{"type": VisualControl.Type.SAND_DUNES, "label": "Sand Dunes"},
 		],
 	},
 	{
