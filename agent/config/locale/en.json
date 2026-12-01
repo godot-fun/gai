@@ -316,7 +316,8 @@
       "visual_vertical_line_glyph_dither": "Vertical-Line Glyph Dither",
       "visual_warped_text_wall": "Warped Text Wall",
       "visual_ascii_cloud_banner": "ASCII Cloud Banner",
-      "visual_particle_assembly_art": "Particle Assembly Art"
+      "visual_particle_assembly_art": "Particle Assembly Art",
+      "visual_chroma_fluid_field": "Chroma Fluid Field"
     },
     "sidebar": {
       "new_session": "+ New Agent",

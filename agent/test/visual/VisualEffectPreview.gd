@@ -118,6 +118,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 			{"type": VisualControl.Type.FALLING_SAND, "label": "Falling Sand"},
 			{"type": VisualControl.Type.GAME_OF_LIFE, "label": "Game of Life"},
 			{"type": VisualControl.Type.DOOM_FIRE, "label": "Doom Fire"},
+			{"type": VisualControl.Type.CHROMA_FLUID_FIELD, "label": "Chroma Fluid Field"},
 		],
 	},
 	{

@@ -1,5 +1,5 @@
 static func create_simulation_effects() -> Array[SimulationEffect]:
-	return [RippleSurface.new(), TuringBloom.new(), ThermalTrace.new(), InkFluid.new(), GlassRain.new(), Datamosh.new(), Darkroom.new(), ChladniPlate.new(), PhysarumNetwork.new()]
+	return [RippleSurface.new(), TuringBloom.new(), ThermalTrace.new(), InkFluid.new(), GlassRain.new(), Datamosh.new(), Darkroom.new(), ChladniPlate.new(), PhysarumNetwork.new(), ChromaFluidField.new()]
 
 
 static func every_effect_chains_at_least_two_passes_test() -> void:

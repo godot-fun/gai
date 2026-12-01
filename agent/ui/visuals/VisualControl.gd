@@ -74,6 +74,7 @@ enum Type {
 	WARPED_TEXT_WALL,
 	ASCII_CLOUD_BANNER,
 	PARTICLE_ASSEMBLY_ART,
+	CHROMA_FLUID_FIELD,
 }
 
 
@@ -232,6 +233,8 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return AsciiCloudBanner.new()
 		Type.PARTICLE_ASSEMBLY_ART:
 			return ParticleAssemblyArt.new()
+		Type.CHROMA_FLUID_FIELD:
+			return ChromaFluidField.new()
 	return null
 
 func on_agent_start(session_id: int) -> void:
