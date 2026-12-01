@@ -71,6 +71,7 @@ enum Type {
 	PROMPT_VORTEX,
 	BLACK_RUBIKS_CUBE,
 	VERTICAL_LINE_GLYPH_DITHER,
+	WARPED_TEXT_WALL,
 }
 
 
@@ -223,6 +224,8 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return BlackRubiksCube.new()
 		Type.VERTICAL_LINE_GLYPH_DITHER:
 			return VerticalLineGlyphDither.new()
+		Type.WARPED_TEXT_WALL:
+			return WarpedTextWall.new()
 	return null
 
 func on_agent_start(session_id: int) -> void:

@@ -313,7 +313,8 @@
       "visual_solar_system": "太阳系",
       "visual_prompt_vortex": "提示词漩涡",
       "visual_black_rubiks_cube": "黑色魔方",
-      "visual_vertical_line_glyph_dither": "竖线字形抖动"
+      "visual_vertical_line_glyph_dither": "竖线字形抖动",
+      "visual_warped_text_wall": "扭曲文字墙"
     },
     "sidebar": {
       "new_session": "+ 新建智能体",
