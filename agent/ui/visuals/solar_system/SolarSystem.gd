@@ -5,7 +5,7 @@ extends VisualEffect
 ## of the upstream "Godot 3D Planet Generator" (vendored shaders and noise presets next to this file).
 ##
 ## A [SubViewport] renders a real 3D scene above the chat: the star, seven planets,
-## clouds, Saturn's rings and an asteroid belt, plus a procedural starfield. Streaming tokens feed the
+## clouds, Saturn's rings and an asteroid belt, above a terminal-glyph starfield. Streaming tokens feed the
 ## star, tools send a probe to one planet, a finished tool flashes that planet, and a failure scatters
 ## debris. The whole overlay keeps a low authored alpha so the conversation stays readable.
 
@@ -20,7 +20,6 @@ const NOISE_ICE := preload("res://agent/ui/visuals/solar_system/noises/planet_ic
 const NOISE_SAND := preload("res://agent/ui/visuals/solar_system/noises/planet_sand.tres")
 const NOISE_GASEOUS := preload("res://agent/ui/visuals/solar_system/noises/planet_gaseous.tres")
 const RING_SHADER := preload("res://agent/ui/visuals/solar_system/SolarRing.gdshader")
-const STARFIELD_SHADER := preload("res://agent/ui/visuals/solar_system/SolarStarfield.gdshader")
 const ORBITS_SHADER := preload("res://agent/ui/visuals/solar_system/SolarOrbits.gdshader")
 
 # --- Scene --------------------------------------------------------------------------------
@@ -29,7 +28,6 @@ const CAMERA_TARGET := Vector3(0.0, 0.0, 0.0)
 const CAMERA_FOV := 46.0
 ## The viewport renders at half resolution and is stretched back up; planets are soft anyway.
 const RENDER_SHRINK := 2
-const STARFIELD_RADIUS := 90.0
 const SUN_RADIUS := 1.05
 const BELT_INNER := 5.15
 const BELT_OUTER := 5.95
@@ -238,10 +236,10 @@ var camera: Camera3D
 var system_root: Node3D
 var effects_root: Node3D
 var belt_root: MultiMeshInstance3D
+var terminal_background: SolarStarfield
 
 var sun_body: MeshInstance3D
 var sun_body_material: ShaderMaterial
-var starfield_material: ShaderMaterial
 var fill_light: DirectionalLight3D
 var belt_material: StandardMaterial3D
 var unit_sphere: SphereMesh
@@ -425,6 +423,7 @@ func update_reticles() -> void:
 
 func on_agent_start(_session_id: int) -> void:
 	ensure_system()
+	terminal_background.start_run()
 	ending = false
 	energy = 0.0
 	target_energy = 0.0
@@ -444,6 +443,7 @@ func on_agent_start(_session_id: int) -> void:
 
 
 func on_agent_end(_session_id: int, error_message: String) -> void:
+	terminal_background.stop_run(error_message)
 	ending = true
 	sun_flare = 1.0
 	for probe: Probe in probes.values():
@@ -466,6 +466,7 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 
 func on_turn_start(_session_id: int) -> void:
 	ensure_system()
+	terminal_background.turn_started()
 	if planets.is_empty():
 		return
 	focus_index = (focus_index + 1) % planets.size()
@@ -482,6 +483,7 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 	ensure_system()
 	if chunk.is_empty():
 		return
+	terminal_background.push_message(chunk, stream_kind)
 	var gain := SimulationEffect.stream_energy_for_length(chunk.length())
 	var reasoning := stream_kind == OpenAiClient.STREAM_KIND_REASONING
 	if reasoning:
@@ -500,6 +502,7 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 
 func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
 	ensure_system()
+	terminal_background.complete_message()
 	sun_flare = maxf(sun_flare, 0.6)
 	spawn_burst(Vector3.ZERO, Color(1.0, 0.86, 0.55, 0.8), SUN_RADIUS * 4.2, 0.65)
 	pass
@@ -507,6 +510,7 @@ func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
 
 func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
 	ensure_system()
+	terminal_background.tool_started()
 	if planets.is_empty():
 		return
 	var index := claim_planet(tool_call_id)
@@ -521,6 +525,7 @@ func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: 
 
 func on_tool_execution_end(_session_id: int, tool_call_id: String, _tool_name: String, agent_tool_result: AgentToolResult) -> void:
 	ensure_system()
+	terminal_background.tool_ended(agent_tool_result != null and agent_tool_result.is_error)
 	var index: int = tool_planets.get(tool_call_id, -1)
 	tool_planets.erase(tool_call_id)
 	if index < 0 or index >= planets.size():
@@ -698,11 +703,7 @@ func apply_visuals() -> void:
 		return
 	var dark := ThemeColor.is_dark_theme()
 	overlay.modulate.a = OVERLAY_ALPHA_DARK if dark else OVERLAY_ALPHA_LIGHT
-	# On a light desktop the starfield becomes fine ink specks, the halo fades, and the fill
-	# light lifts night sides so planets do not read as black discs.
-	if starfield_material != null:
-		starfield_material.set_shader_parameter("star_color", Color(0.90, 0.95, 1.0) if dark else Color(0.34, 0.39, 0.50))
-		starfield_material.set_shader_parameter("coverage", 0.40 if dark else 0.22)
+	# On a light desktop the fill light lifts night sides so planets do not read as black discs.
 	if environment != null:
 		environment.ambient_light_energy = 0.45 if dark else 0.95
 		environment.ambient_light_color = Color(0.16, 0.19, 0.28) if dark else Color(0.62, 0.66, 0.80)
@@ -715,8 +716,6 @@ func apply_visuals() -> void:
 		sun_body_material.set_shader_parameter("emit", SUN_EMIT_BASE + energy * SUN_EMIT_STREAM + flare * 0.9)
 	for planet: Planet in planets:
 		apply_planet_visuals(planet)
-	if starfield_material != null:
-		starfield_material.set_shader_parameter("brightness", (2.0 + energy * 1.3) if dark else 1.1)
 	apply_orbit_uniforms()
 	pass
 
@@ -751,6 +750,13 @@ func ensure_system() -> void:
 
 
 func build_system() -> void:
+	terminal_background = SolarStarfield.new()
+	terminal_background.name = "SolarStarfieldBackground"
+	terminal_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	terminal_background.set_presentation_strength(0.55)
+	add_child(terminal_background)
+	terminal_background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
 	overlay = Control.new()
 	overlay.name = "SolarOverlay"
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -780,7 +786,6 @@ func build_system() -> void:
 	build_environment()
 	build_camera()
 	build_root()
-	build_starfield()
 	build_sun()
 	build_planets()
 	build_belt()
@@ -836,23 +841,6 @@ func build_root() -> void:
 	effects_root = Node3D.new()
 	effects_root.name = "Effects"
 	viewport.add_child(effects_root)
-	pass
-
-
-func build_starfield() -> void:
-	starfield_material = ShaderMaterial.new()
-	starfield_material.shader = STARFIELD_SHADER
-	var mesh := SphereMesh.new()
-	mesh.radius = STARFIELD_RADIUS
-	mesh.height = STARFIELD_RADIUS * 2.0
-	mesh.radial_segments = 48
-	mesh.rings = 24
-	mesh.material = starfield_material
-	var stars := MeshInstance3D.new()
-	stars.name = "Starfield"
-	stars.mesh = mesh
-	stars.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	viewport.add_child(stars)
 	pass
 
 

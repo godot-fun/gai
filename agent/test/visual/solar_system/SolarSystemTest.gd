@@ -25,6 +25,16 @@ static func translations_exist_test() -> void:
 	pass
 
 
+static func terminal_starfield_is_not_a_standalone_visual_type_test() -> void:
+	var control_source := FileAccess.get_file_as_string("res://agent/ui/visuals/VisualControl.gd")
+	var preview_source := FileAccess.get_file_as_string("res://agent/test/visual/VisualEffectPreview.gd")
+	assert(not control_source.contains("TERMINAL_STAR_FIELD"))
+	assert(not preview_source.contains("Terminal Star Field"))
+	for locale_path: String in ["res://agent/config/locale/en.json", "res://agent/config/locale/zh.json"]:
+		assert(not FileAccess.get_file_as_string(locale_path).contains("visual_terminal_star_field"))
+	pass
+
+
 func system_builds_upstream_planets_test() -> void:
 	var effect := new_effect()
 	assert(effect.planets.size() == SolarSystem.PLANET_SPECS.size())
@@ -56,6 +66,35 @@ func overlay_stays_readable_test() -> void:
 	assert(SolarSystem.OVERLAY_ALPHA_DARK < 1.0)
 	assert(SolarSystem.OVERLAY_ALPHA_LIGHT <= SolarSystem.OVERLAY_ALPHA_DARK)
 	assert(is_equal_approx(effect.overlay.modulate.a, SolarSystem.OVERLAY_ALPHA_DARK if ThemeColor.is_dark_theme() else SolarSystem.OVERLAY_ALPHA_LIGHT))
+	effect.free()
+	pass
+
+
+func terminal_starfield_replaces_the_old_white_dot_background_test() -> void:
+	var effect := new_effect()
+	assert(effect.terminal_background is SolarStarfield)
+	assert(effect.terminal_background.presentation_strength == 0.55)
+	assert(effect.get_child(0) == effect.terminal_background)
+	assert(effect.get_child(1) == effect.overlay)
+	assert(effect.terminal_background.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(effect.viewport.get_node_or_null("Starfield") == null)
+	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/solar_system/SolarSystem.gd")
+	assert(not source.contains("SolarStarfield.gdshader"))
+	assert(not source.contains("build_starfield"))
+	assert(not source.contains("starfield_material"))
+	effect.free()
+	pass
+
+
+func solar_events_drive_the_shared_terminal_background_test() -> void:
+	var effect := new_effect()
+	effect.on_message_update(1, "streamed answer", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(effect.terminal_background.activity > 0.2)
+	effect.on_tool_execution_start(1, "t1", "grep", {} as Dictionary[String, Variant])
+	assert(effect.terminal_background.running_tools == 1)
+	effect.on_tool_execution_end(1, "t1", "grep", AgentToolResult.error("boom"))
+	assert(effect.terminal_background.running_tools == 0)
+	assert(effect.terminal_background.failure_energy == 1.0)
 	effect.free()
 	pass
 
