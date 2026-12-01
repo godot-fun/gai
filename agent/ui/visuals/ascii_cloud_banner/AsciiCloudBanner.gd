@@ -41,6 +41,12 @@ var atlas_viewport: SubViewport
 var atlas_painter: GlyphAtlasPainter
 var text_map_texture: ImageTexture
 var display_text := "..."
+var pending_text := ""
+var ring_head := 0
+var glyph_slots: Dictionary[String, int] = {" ": 0}
+var glyph_characters := PackedStringArray([" "])
+var text_image: Image
+var grid_columns := 0.0
 var chat_refresh_clock := 0.0
 var elapsed := 0.0
 var event_energy := 0.0
@@ -78,7 +84,7 @@ func build_glyph_atlas() -> void:
 	atlas_viewport.name = "AsciiCloudGlyphAtlas"
 	atlas_viewport.disable_3d = true
 	atlas_viewport.transparent_bg = true
-	atlas_viewport.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
+	atlas_viewport.render_target_clear_mode = SubViewport.CLEAR_MODE_ONCE
 	atlas_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	atlas_viewport.size = Vector2i(ATLAS_CELL_SIZE.x * ATLAS_COLUMNS, ATLAS_CELL_SIZE.y * ATLAS_ROWS)
 	add_child(atlas_viewport)
@@ -96,9 +102,12 @@ func ingest_sentence(sentence: String, rebuild: bool = true) -> void:
 	var normalized := sentence.replace("\n", " ").replace("\r", " ").replace("\t", " ").strip_edges()
 	if normalized.is_empty():
 		return
-	display_text = (display_text + " " + normalized).right(MAX_DISPLAY_CHARACTERS)
+	var chunk := " " + normalized
+	display_text = (display_text + chunk).right(MAX_DISPLAY_CHARACTERS)
+	pending_text += chunk
 	if rebuild:
-		rebuild_text_assets()
+		while not pending_text.is_empty():
+			write_pending_character()
 	pass
 
 
@@ -115,42 +124,70 @@ func refresh_chat_text() -> int:
 		ingest_sentence(sentence.text, false)
 		accepted += 1
 	if accepted > 0:
-		rebuild_text_assets()
+		pass
 	return accepted
+
+
+func glyph_slot(character: String) -> int:
+	if glyph_slots.has(character):
+		return int(glyph_slots[character])
+	if glyph_characters.size() >= MAX_GLYPHS or atlas_painter == null:
+		return 0
+	var slot := glyph_characters.size()
+	glyph_slots[character] = slot
+	glyph_characters.append(character)
+	atlas_painter.glyphs = glyph_characters
+	atlas_painter.queue_redraw()
+	atlas_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	return slot
+
+
+func upload_text_image() -> void:
+	if text_image == null or cloud_material == null:
+		return
+	if text_map_texture == null:
+		text_map_texture = ImageTexture.create_from_image(text_image)
+	else:
+		text_map_texture.update(text_image)
+	cloud_material.set_shader_parameter("text_map", text_map_texture)
+	pass
+
+
+## One character per frame. A refresh must not swap every visible cell in the same frame.
+func write_pending_character() -> void:
+	if pending_text.is_empty() or atlas_painter == null or cloud_material == null:
+		return
+	if text_image == null:
+		text_image = Image.create_empty(MAX_DISPLAY_CHARACTERS, 1, false, Image.FORMAT_R8)
+		text_image.fill(Color(float(glyph_slot(".")) / 255.0, 0.0, 0.0))
+	var character := pending_text.substr(0, 1)
+	pending_text = pending_text.substr(1)
+	text_image.set_pixel(ring_head, 0, Color(float(glyph_slot(character)) / 255.0, 0.0, 0.0))
+	ring_head = (ring_head + 1) % MAX_DISPLAY_CHARACTERS
+	upload_text_image()
+	pass
 
 
 func rebuild_text_assets() -> void:
 	if atlas_painter == null or cloud_material == null:
 		return
-	var glyphs := PackedStringArray([" "])
-	var slots: Dictionary[String, int] = {" ": 0}
-	for index in range(display_text.length()):
-		var character := display_text.substr(index, 1)
-		if slots.has(character) or glyphs.size() >= MAX_GLYPHS:
-			continue
-		slots[character] = glyphs.size()
-		glyphs.append(character)
-	atlas_painter.glyphs = glyphs
-	atlas_painter.queue_redraw()
-	atlas_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-	var image := Image.create_empty(MAX_DISPLAY_CHARACTERS, 1, false, Image.FORMAT_R8)
-	image.fill(Color.BLACK)
-	for index in range(display_text.length()):
-		var character := display_text.substr(index, 1)
-		var slot: int = slots.get(character, 0)
-		image.set_pixel(index, 0, Color(float(slot) / 255.0, 0.0, 0.0))
-	if text_map_texture == null:
-		text_map_texture = ImageTexture.create_from_image(image)
-	else:
-		text_map_texture.update(image)
-	cloud_material.set_shader_parameter("text_map", text_map_texture)
-	cloud_material.set_shader_parameter("text_length", float(maxi(display_text.length(), 1)))
+	pending_text = ""
+	ring_head = 0
+	text_image = Image.create_empty(MAX_DISPLAY_CHARACTERS, 1, false, Image.FORMAT_R8)
+	text_image.fill(Color(float(glyph_slot(".")) / 255.0, 0.0, 0.0))
+	upload_text_image()
 	pass
 
 
 func update_resolution() -> void:
-	if cloud_material != null:
-		cloud_material.set_shader_parameter("resolution", size)
+	if cloud_material == null or size.x < 2.0:
+		return
+	cloud_material.set_shader_parameter("resolution", size)
+	var scale := clampf(minf(size.x / 120.0, size.y / 60.0), 12.0, 18.0) / 16.0
+	var columns := maxf(floorf(size.x / (9.6 * scale)), 1.0)
+	if grid_columns == 0.0 or absf(columns - grid_columns) >= 4.0:
+		grid_columns = columns
+		cloud_material.set_shader_parameter("grid_columns", grid_columns)
 	pass
 
 
@@ -217,6 +254,7 @@ func _process(delta: float) -> void:
 	if chat_refresh_clock >= CHAT_REFRESH_SECONDS:
 		chat_refresh_clock = fmod(chat_refresh_clock, CHAT_REFRESH_SECONDS)
 		refresh_chat_text()
+	write_pending_character()
 	event_energy = move_toward(event_energy, 0.0, delta * 0.38)
 	apply_shader_state()
 	pass
