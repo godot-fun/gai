@@ -35,6 +35,7 @@ func _ready() -> void:
 	super._ready()
 	canvas = ColorRect.new()
 	canvas.name = "NoiseTerrainCanvas"
+	canvas.color = Color.TRANSPARENT
 	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shader_material = ShaderMaterial.new()

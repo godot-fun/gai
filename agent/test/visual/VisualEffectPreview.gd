@@ -81,6 +81,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 			{"type": VisualControl.Type.MURMURATION, "label": "Murmuration"},
 			{"type": VisualControl.Type.SAND_DUNES, "label": "Sand Dunes"},
 			{"type": VisualControl.Type.NOISE_TERRAIN, "label": "Noise Terrain"},
+			{"type": VisualControl.Type.PERLIN_LANDSCAPE, "label": "Perlin Landscape"},
 		],
 	},
 	{

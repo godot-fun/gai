@@ -321,7 +321,8 @@
       "visual_serval_life_coat": "薮猫皮毛",
       "visual_chrome_blob": "液态铬球",
       "visual_sand_dunes": "流动沙丘",
-      "visual_noise_terrain": "噪声地形"
+      "visual_noise_terrain": "噪声地形",
+      "visual_perlin_landscape": "柏林噪声地景"
     },
     "sidebar": {
       "new_session": "+ 新建智能体",

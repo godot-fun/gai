@@ -13,6 +13,7 @@ func shader_canvas_builds_test() -> void:
 	assert(effect.canvas != null)
 	assert(effect.shader_material != null)
 	assert(effect.shader_material.shader == NoiseTerrain.LANDSCAPE_SHADER)
+	assert(effect.canvas.color == Color.TRANSPARENT)
 	assert(effect.canvas.mouse_filter == Control.MOUSE_FILTER_IGNORE)
 	effect.on_agent_start(1)
 	assert(is_equal_approx(effect.response_energy, 0.0))
