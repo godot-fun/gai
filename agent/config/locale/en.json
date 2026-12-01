@@ -314,7 +314,8 @@
       "visual_prompt_vortex": "Prompt Vortex",
       "visual_black_rubiks_cube": "Black Rubik's Cube",
       "visual_vertical_line_glyph_dither": "Vertical-Line Glyph Dither",
-      "visual_warped_text_wall": "Warped Text Wall"
+      "visual_warped_text_wall": "Warped Text Wall",
+      "visual_ascii_cloud_banner": "ASCII Cloud Banner"
     },
     "sidebar": {
       "new_session": "+ New Agent",

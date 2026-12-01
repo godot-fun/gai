@@ -33,6 +33,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 			{"type": VisualControl.Type.PIANO_RHYTHM, "label": "Piano Rhythm"},
 			{"type": VisualControl.Type.PROMPT_VORTEX, "label": "Prompt Vortex"},
 			{"type": VisualControl.Type.WARPED_TEXT_WALL, "label": "Warped Text Wall"},
+			{"type": VisualControl.Type.ASCII_CLOUD_BANNER, "label": "ASCII Cloud Banner"},
 		],
 	},
 	{
