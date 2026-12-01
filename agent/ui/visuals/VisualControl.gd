@@ -72,6 +72,7 @@ enum Type {
 	SNAP_DISSOLVE,
 	PROMPT_VORTEX,
 	BLACK_RUBIKS_CUBE,
+	VERTICAL_LINE_GLYPH_DITHER,
 }
 
 
@@ -226,6 +227,8 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return PromptVortex.new()
 		Type.BLACK_RUBIKS_CUBE:
 			return BlackRubiksCube.new()
+		Type.VERTICAL_LINE_GLYPH_DITHER:
+			return VerticalLineGlyphDither.new()
 	return null
 
 func on_agent_start(session_id: int) -> void:

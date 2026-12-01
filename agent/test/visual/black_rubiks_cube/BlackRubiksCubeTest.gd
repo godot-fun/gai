@@ -6,13 +6,28 @@ static func visual_type_is_registered_test() -> void:
 
 
 static func finish_weights_match_reference_test() -> void:
-	assert(BlackRubiksCube.pick_finish(0.0) == 0)
-	assert(BlackRubiksCube.pick_finish(0.3) == 1)
-	assert(BlackRubiksCube.pick_finish(0.4) == 2)
-	assert(BlackRubiksCube.pick_finish(0.55) == 3)
-	assert(BlackRubiksCube.pick_finish(0.7) == 4)
-	assert(BlackRubiksCube.pick_finish(0.8) == 5)
-	assert(BlackRubiksCube.pick_finish(0.99) == 6)
+	var layout := BlackRubiksCube.make_finish_layout()
+	assert(layout.size() == 27)
+	for family: int in 7:
+		assert(layout.count(family) == [6, 5, 5, 3, 3, 3, 2][family])
+	assert(layout == BlackRubiksCube.make_finish_layout())
+	pass
+
+
+func every_cubie_has_a_unique_material_test() -> void:
+	var effect := BlackRubiksCube.new()
+	effect.build_effect()
+	assert(effect.finishes.size() == 27)
+	var material_ids: Dictionary[int, bool] = {}
+	var parameter_signatures: Dictionary[String, bool] = {}
+	for material: StandardMaterial3D in effect.finishes:
+		material_ids[material.get_instance_id()] = true
+		var signature := "%.4f|%.4f|%.4f" % [material.albedo_color.r, material.roughness, material.metallic]
+		parameter_signatures[signature] = true
+		assert(material.albedo_color.r >= 0.070 and material.albedo_color.r <= 0.110)
+	assert(material_ids.size() == 27)
+	assert(parameter_signatures.size() >= 20)
+	effect.free()
 	pass
 
 
@@ -31,14 +46,14 @@ static func layer_rotation_preserves_grid_test() -> void:
 
 
 static func rounded_mesh_has_all_six_faces_test() -> void:
-	var mesh := BlackRubiksCube.make_rounded_box_mesh(0.96, 0.1, 5)
+	var mesh := BlackRubiksCube.make_rounded_box_mesh(0.96, 0.045, 3)
 	assert(mesh.get_surface_count() == 1)
 	var arrays := mesh.surface_get_arrays(0)
 	var vertices := arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array
 	var normals := arrays[Mesh.ARRAY_NORMAL] as PackedVector3Array
 	var uvs := arrays[Mesh.ARRAY_TEX_UV] as PackedVector2Array
 	var indices := arrays[Mesh.ARRAY_INDEX] as PackedInt32Array
-	var side_vertices := 5 * 2 + 2
+	var side_vertices := 3 * 2 + 2
 	assert(vertices.size() == 6 * side_vertices * side_vertices)
 	assert(uvs.size() == vertices.size())
 	var uv_min := Vector2.ONE
@@ -69,16 +84,18 @@ func transparent_background_test() -> void:
 	assert(effect.environment.tonemap_mode == Environment.TONE_MAPPER_ACES)
 	assert(effect.environment.reflected_light_source == Environment.REFLECTION_SOURCE_SKY)
 	assert(effect.environment.sky != null)
+	assert(effect.environment.ssao_enabled)
 	assert(effect.get_child_count() == 1)
 	assert(effect.get_child(0) is SubViewportContainer)
+	assert(effect.container.material is ShaderMaterial)
+	var post_material := effect.container.material as ShaderMaterial
+	assert(post_material.shader.code.contains("texture(TEXTURE"))
+	assert(not post_material.shader.code.contains("texture(screen_texture"))
+	assert(not post_material.shader.code.contains("chromatic_shift"))
 	var directional_light_count := 0
-	var omni_light_count := 0
 	for child: Node in effect.viewport.get_children():
 		if child is DirectionalLight3D:
 			directional_light_count += 1
-		elif child is OmniLight3D:
-			omni_light_count += 1
 	assert(directional_light_count == 3)
-	assert(omni_light_count == 0)
 	effect.free()
 	pass

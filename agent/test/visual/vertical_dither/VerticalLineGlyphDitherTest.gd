@@ -1,0 +1,201 @@
+extends RefCounted
+
+## Pins the ported pipeline: the baked sprite strip, the distance field, and the layer composition
+## (cyber field behind, dither bars in front, no page background of its own).
+
+
+static func visual_type_is_registered_test() -> void:
+	var effect := VisualControl.create_effect(VisualControl.Type.VERTICAL_LINE_GLYPH_DITHER)
+	assert(effect is VerticalLineGlyphDither)
+	effect.free()
+	pass
+
+
+## The toolbar popup looks these keys up from the [VisualControl.Type] name, so a missing one shows
+## the raw key instead of the effect's name.
+static func translations_exist_test() -> void:
+	for locale_path: String in ["res://agent/config/locale/en.json", "res://agent/config/locale/zh.json"]:
+		var text := FileAccess.get_file_as_string(locale_path)
+		assert(text.contains("\"visual_vertical_line_glyph_dither\""), "missing visual_vertical_line_glyph_dither in %s" % locale_path)
+	pass
+
+
+## Their glyph strip decodes to nine 40px cells, each a centred bar 4px wider than the last.
+static func glyph_atlas_matches_the_sprite_strip_test() -> void:
+	var atlas := VerticalDitherSdf.glyph_atlas()
+	assert(atlas.get_width() == VerticalDitherSdf.ATLAS_CELL * VerticalDitherSdf.ATLAS_STEPS)
+	assert(atlas.get_height() == VerticalDitherSdf.ATLAS_CELL)
+	for step in range(VerticalDitherSdf.ATLAS_STEPS):
+		var bar_width := step * VerticalDitherSdf.ATLAS_BAR_STEP
+		var row := VerticalDitherSdf.ATLAS_CELL / 2
+		var filled := 0
+		for x in range(step * VerticalDitherSdf.ATLAS_CELL, (step + 1) * VerticalDitherSdf.ATLAS_CELL):
+			if atlas.get_pixel(x, row).r > 0.5:
+				filled += 1
+		assert(filled == bar_width)
+		# The bar is centred in its cell: the empty margins match on both sides.
+		if bar_width > 0:
+			var left := step * VerticalDitherSdf.ATLAS_CELL + (VerticalDitherSdf.ATLAS_CELL - bar_width) / 2
+			assert(atlas.get_pixel(left, row).r > 0.5)
+			assert(atlas.get_pixel(left - 1, row).r < 0.5)
+	pass
+
+
+static func distance_transform_of_one_source_test() -> void:
+	var side := 11
+	var mask := PackedByteArray()
+	mask.resize(side * side)
+	for index in range(side * side):
+		mask[index] = 0
+	mask[5 * side + 5] = 1
+	var field := VerticalDitherSdf.distance_field(mask, side)
+	assert(is_equal_approx(field[5 * side + 5], 0.0))
+	assert(is_equal_approx(field[5 * side + 6], 1.0))
+	assert(is_equal_approx(field[5 * side + 7], 2.0))
+	assert(is_equal_approx(field[6 * side + 6], sqrt(2.0)))
+	assert(is_equal_approx(field[0 * side + 5], 5.0))
+	pass
+
+
+## The field stores 0.5 on the silhouette edge, above it inside and below it outside.
+static func encoded_field_is_negative_inside_test() -> void:
+	var mask := Image.create(64, 64, false, Image.FORMAT_R8)
+	for y in range(16, 48):
+		for x in range(16, 48):
+			mask.set_pixel(x, y, Color.WHITE)
+	var field := VerticalDitherSdf.encode_mask(mask, 40.0)
+	# The transform works on pixel centres, so a border pixel sits one pixel inside the edge and
+	# each further pixel adds 1 / (2 * spread) to the stored value.
+	var tolerance := 1.0 / 255.0
+	assert(absf(field.get_pixel(16, 32).r - (0.5 + 1.0 / 80.0)) < tolerance)
+	assert(absf(field.get_pixel(26, 32).r - (0.5 + 11.0 / 80.0)) < tolerance)
+	assert(absf(field.get_pixel(32, 32).r - (0.5 + 16.0 / 80.0)) < tolerance)
+	# Outside the silhouette the stored value drops below the edge value.
+	assert(field.get_pixel(0, 0).r < 0.5)
+	assert(field.get_pixel(15, 32).r < 0.5)
+	# Deeper inside is a stronger "inside" than just behind the border.
+	assert(field.get_pixel(24, 32).r > field.get_pixel(20, 32).r)
+	pass
+
+
+static func cached_textures_are_shared_test() -> void:
+	assert(VerticalLineGlyphDither.glyph_atlas() == VerticalLineGlyphDither.glyph_atlas())
+	pass
+
+
+## The dither bars are the only ink: no page colour, no veil over the chat, and the alpha carries
+## the effect's fade so the CanvasItem modulate chain still works.
+static func dither_paints_only_its_own_bars_test() -> void:
+	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/vertical_dither/VerticalDitherGlyph.gdshader")
+	assert(source.contains("COLOR = vec4(ink, alpha)"))
+	assert(source.contains("float fade = COLOR.a;"))
+	assert(not source.contains("background"))
+	assert(not source.contains("vignette"))
+	# Grid density and origin come from their scene JSON.
+	var effect_source := FileAccess.get_file_as_string("res://agent/ui/visuals/vertical_dither/VerticalLineGlyphDither.gd")
+	assert(effect_source.contains("CyberAmbientOverlay.new()"), "the cyber field must be the backdrop")
+	pass
+
+
+static func raymarch_keeps_the_source_constants_test() -> void:
+	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/vertical_dither/VerticalDitherRaymarch.gdshader")
+	# Extrusion, spin speed 0.44 scaled by 0.7, and the 96-step march.
+	assert(source.contains("const int RAY_STEPS = 96;"))
+	assert(source.contains("const float SPIN_SPEED = 0.44;"))
+	assert(source.contains("const float SPIN_SCALE = 0.7;"))
+	assert(source.contains("float angle = sin(glyph_time * SPIN_SPEED * SPIN_SCALE) * SPIN_AMPLITUDE;"))
+	assert(source.contains("op_extrusion"))
+	pass
+
+
+## The mark is a short word, not the source's two-glyph "FX", so the bake has to shrink it until it
+## fits the square field — otherwise the outer letters are sliced off by the distance lookup.
+static func silhouette_fits_the_field_test() -> void:
+	var font := Fonts.bold()
+	var side := VerticalLineGlyphDither.SDF_SIZE
+	assert(VerticalLineGlyphDither.SILHOUETTE_TEXT == "GAI")
+	var width := font.get_string_size(VerticalLineGlyphDither.SILHOUETTE_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1,
+		VerticalLineGlyphDither.silhouette_font_size(font, VerticalLineGlyphDither.SILHOUETTE_TEXT, side)).x
+	assert(width <= float(side) * VerticalLineGlyphDither.SDF_MAX_WIDTH_RATIO + 1.0)
+	assert(width > float(side) * 0.6, "the mark should still fill the field")
+	# A single narrow glyph keeps the source's own ratio instead of being blown up.
+	assert(VerticalLineGlyphDither.silhouette_font_size(font, "F", side) == int(round(float(side) * VerticalLineGlyphDither.SDF_FONT_RATIO)))
+	pass
+
+
+## The dither square is centred, square, and reports its own aspect to the cell grid.
+func layers_compose_behind_the_bars_test() -> void:
+	var effect := VerticalLineGlyphDither.new()
+	var scene_tree := Engine.get_main_loop() as SceneTree
+	scene_tree.root.add_child.call_deferred(effect)
+	await scene_tree.process_frame
+	await scene_tree.process_frame
+	assert(effect.background is CyberAmbientOverlay)
+	assert(effect.background.get_parent() == effect)
+	assert(effect.scene_viewport != null)
+	assert(effect.raymarch_material != null)
+	assert(effect.raymarch_material.shader == VerticalLineGlyphDither.RAYMARCH_SHADER)
+	assert(effect.dither_rect != null)
+	assert(effect.dither_material.shader == VerticalLineGlyphDither.GLYPH_SHADER)
+	assert(effect.dither_material.get_shader_parameter("glyph_tex") != null)
+	var viewport_texture: ViewportTexture = effect.dither_material.get_shader_parameter("ray_tex")
+	assert(viewport_texture != null)
+	assert(effect.dither_rect.get_index() > effect.background.get_index(), "bars must paint over the field")
+	effect.queue_free()
+	await scene_tree.process_frame
+	pass
+
+
+func layout_centres_a_square_test() -> void:
+	var effect := VerticalLineGlyphDither.new()
+	effect.size = Vector2(1600.0, 1000.0)
+	effect.build_layers()
+	effect.layout_shape()
+	var side := 1000.0 * VerticalLineGlyphDither.SHAPE_SIDE_RATIO
+	assert(is_equal_approx(effect.dither_rect.size.x, side))
+	assert(is_equal_approx(effect.dither_rect.size.y, side))
+	assert(effect.dither_rect.position.is_equal_approx(Vector2(340.0, 40.0)))
+	assert((effect.dither_material.get_shader_parameter("resolution") as Vector2).is_equal_approx(Vector2(side, side)))
+	# A second call with the same surface is a no-op.
+	var previous := effect.dither_rect.position
+	effect.layout_shape()
+	assert(effect.dither_rect.position == previous)
+	effect.free()
+	pass
+
+
+func streaming_and_tools_brighten_the_bars_test() -> void:
+	var effect := VerticalLineGlyphDither.new()
+	effect.build_layers()
+	effect.step_field()
+	assert(is_equal_approx(effect.dither_material.get_shader_parameter("ink_opacity"), VerticalLineGlyphDither.INK_OPACITY))
+	effect.on_message_update(1, "an answer arrives", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(effect.pulse > 0.0)
+	effect.step_field()
+	var pulsed: float = effect.dither_material.get_shader_parameter("ink_opacity")
+	assert(pulsed > VerticalLineGlyphDither.INK_OPACITY)
+	effect.on_tool_execution_start(1, "call-1", "grep", {} as Dictionary[String, Variant])
+	assert(effect.pulse >= 0.5)
+	# The pulse settles back to the resting ink once nothing else happens.
+	for _step in range(200):
+		effect.step_field()
+	assert(effect.pulse == 0.0)
+	assert(is_equal_approx(effect.dither_material.get_shader_parameter("ink_opacity"), VerticalLineGlyphDither.INK_OPACITY))
+	effect.free()
+	pass
+
+
+func events_reach_the_backdrop_test() -> void:
+	var effect := VerticalLineGlyphDither.new()
+	effect.build_layers()
+	# The dither owns no events of its own: tools and turns are forwarded to the ambient field, so
+	# its ripples and tints keep meaning what they mean in the standalone effect.
+	assert(effect.background.bursts.is_empty())
+	effect.on_tool_execution_start(1, "call-1", "grep", {} as Dictionary[String, Variant])
+	assert(effect.background.bursts.size() == 1)
+	effect.on_tool_execution_end(1, "call-1", "grep", AgentToolResult.new("", true, {}))
+	assert(effect.background.bursts.size() == 2)
+	assert(effect.background.status_tint == Colors.error)
+	assert(effect.pulse >= 0.8)
+	effect.free()
+	pass

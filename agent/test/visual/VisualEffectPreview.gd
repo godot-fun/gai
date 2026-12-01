@@ -63,6 +63,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 			{"type": VisualControl.Type.KINTSUGI, "label": "Kintsugi"},
 			{"type": VisualControl.Type.HOLO_FOIL, "label": "Holo Foil"},
 			{"type": VisualControl.Type.STAINED_GLASS, "label": "Stained Glass"},
+			{"type": VisualControl.Type.VERTICAL_LINE_GLYPH_DITHER, "label": "Vertical-Line Glyph Dither"},
 		],
 	},
 	{
@@ -139,6 +140,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 @onready var background: ColorRect = $Background
 @onready var visual_control: VisualControl = $VisualOverlay/VisualControl
 @onready var title_label: Label = $UiLayer/Toolbar/Title
+@onready var language_button: Button = $UiLayer/Scroll/Ui/Run/Controls/Language
 @onready var hint_label: Label = $UiLayer/Scroll/Ui/Intro/Hint
 @onready var status_label: Label = $UiLayer/Scroll/Ui/Run/Status
 @onready var stop_button: Button = $UiLayer/Scroll/Ui/Run/Controls/Stop
@@ -171,8 +173,11 @@ func _ready() -> void:
 	setup_payload_buttons()
 	build_effect_buttons()
 	stop_button.pressed.connect(on_stop_pressed)
+	language_button.pressed.connect(on_language_pressed)
 	gdf.events.theme_changed.connect(apply_theme)
 	gdf.events.theme_color_changed.connect(apply_theme)
+	gdf.events.locale_changed.connect(apply_locale)
+	apply_locale()
 	apply_theme()
 	set_status("Pick an effect button to create an agent and stream simulated AgentEvents.")
 	pass
@@ -211,18 +216,34 @@ func build_effect_buttons() -> void:
 		buttons.add_theme_constant_override("separation", Margin.ma_2)
 		effect_groups.add_child(buttons)
 		for spec: Dictionary in group["effects"]:
-			var button := make_effect_button(str(spec["label"]), int(spec["type"]))
+			var button := make_effect_button(int(spec["type"]))
 			buttons.add_child(button)
 			play_buttons.append(button)
 	pass
 
 
-func make_effect_button(label: String, visual_type: int) -> Button:
+func make_effect_button(visual_type: int) -> Button:
 	var button := Button.new()
-	button.text = label
+	button.set_meta("visual_type", visual_type)
 	button.focus_mode = Control.FOCUS_NONE
 	button.pressed.connect(func() -> void: start_demo(visual_type as VisualControl.Type, selected_turn_count(), selected_large_payload()))
 	return button
+
+
+func apply_locale() -> void:
+	language_button.text = "English" if I18n.get_locale() == I18n.ZH else "中文"
+	language_button.tooltip_text = "Switch effect language"
+	for button: Button in play_buttons:
+		button.text = visual_type_label(int(button.get_meta("visual_type")))
+	apply_theme()
+	pass
+
+
+func on_language_pressed() -> void:
+	var locale := I18n.EN if I18n.get_locale() == I18n.ZH else I18n.ZH
+	var config: I18nHelper.LocaleConfig = I18nHelper.LOCALE_PATHS[locale]
+	I18n.set_locale(config.locale_path)
+	pass
 
 
 func selected_large_payload() -> bool:
@@ -248,6 +269,7 @@ func apply_theme() -> void:
 		label.add_theme_font_size_override("font_size", Typography.label_large)
 		label.add_theme_color_override("font_color", Colors.primary_text)
 	style_toolbar_button(stop_button)
+	style_toolbar_button(language_button)
 	for button: Button in play_buttons:
 		style_toolbar_button(button)
 	for button: Button in [small_payload_button, large_payload_button]:
@@ -325,8 +347,11 @@ func stop_demo(status_text: String, as_error: bool = false) -> void:
 
 func visual_label() -> String:
 	var visual_type := AgentSetting.get_visual_type()
-	for group: Dictionary in EFFECT_GROUPS:
-		for spec: Dictionary in group["effects"]:
-			if spec["type"] == visual_type:
-				return str(spec["label"])
-	return "None"
+	return visual_type_label(visual_type)
+
+
+func visual_type_label(visual_type: int) -> String:
+	var visual_name := str(VisualControl.Type.find_key(visual_type))
+	if visual_name.is_empty():
+		return I18n.t("agent.toolbar.visual_none")
+	return I18n.t("agent.toolbar.visual_" + visual_name.to_lower())

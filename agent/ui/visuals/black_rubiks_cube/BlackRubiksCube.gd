@@ -7,12 +7,12 @@ extends VisualEffect
 
 const CUBIE_SIZE := 0.96
 const CUBIE_GAP := 1.0
-const CORNER_RADIUS := 0.10
-const CORNER_SEGMENTS := 5
-const ROTATION_SPEED := 0.10
+const CORNER_RADIUS := 0.045
+const CORNER_SEGMENTS := 3
+const ROTATION_SPEED := 0.24
 const TURN_DURATION := 1.25
 const TURN_PAUSE := 0.45
-const CAMERA_POSITION := Vector3(7.2, 5.8, 9.6)
+const CAMERA_POSITION := Vector3(5.0, 4.05, 6.67)
 
 var container: SubViewportContainer
 var viewport: SubViewport
@@ -21,6 +21,7 @@ var cube: Node3D
 var turn_pivot: Node3D
 var cubie_mesh: ArrayMesh
 var finishes: Array[StandardMaterial3D] = []
+var finish_textures: Dictionary[int, ImageTexture] = {}
 var cubies: Array[MeshInstance3D] = []
 var cubie_coordinates: Dictionary[int, Vector3i] = {}
 var turning_cubies: Array[MeshInstance3D] = []
@@ -54,6 +55,9 @@ func build_effect() -> void:
 	container.name = "BlackRubiksCubeViewport"
 	container.stretch = true
 	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var post_material := ShaderMaterial.new()
+	post_material.shader = load("res://agent/ui/visuals/black_rubiks_cube/BlackRubiksPost.gdshader") as Shader
+	container.material = post_material
 	add_child(container)
 	container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
@@ -77,9 +81,13 @@ func build_environment() -> void:
 	environment.background_mode = Environment.BG_CLEAR_COLOR
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color.WHITE
-	environment.ambient_light_energy = 0.08
+	environment.ambient_light_energy = 0.35
 	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
-	environment.tonemap_exposure = 0.78
+	environment.tonemap_exposure = 1.18
+	environment.ssao_enabled = true
+	environment.ssao_radius = 1.25
+	environment.ssao_intensity = 1.35
+	environment.ssao_power = 1.55
 	# Three.js' RoomEnvironment is not a visible backdrop: PMREM only exposes its bright
 	# studio panels to metallic reflections. A procedural equirectangular Sky provides the
 	# same input while BG_CLEAR_COLOR keeps the SubViewport alpha transparent.
@@ -107,10 +115,11 @@ func build_camera() -> void:
 
 
 func build_lights() -> void:
-	# Preserve the source rig's ratio at Godot's lower photometric scale.
-	add_directional_light(Color.WHITE, 0.55, Vector3(5.0, 8.0, 6.0))
-	add_directional_light(Color.WHITE, 0.19, Vector3(-6.0, 1.0, 4.0))
-	add_directional_light(Color("bcd2ff"), 0.44, Vector3(-4.0, 3.0, -6.0))
+	# Match the reference's product-lighting rig: a strong neutral key across the top,
+	# a softer front fill, and a cool rear rim that separates the black silhouette.
+	add_directional_light(Color.WHITE, 2.0, Vector3(5.0, 8.0, 6.0))
+	add_directional_light(Color.WHITE, 0.7, Vector3(-6.0, 1.0, 4.0))
+	add_directional_light(Color("bcd2ff"), 1.6, Vector3(-4.0, 3.0, -6.0))
 	pass
 
 
@@ -124,38 +133,38 @@ func add_directional_light(color: Color, energy: float, position: Vector3) -> vo
 	pass
 
 
-## Dark room with large softboxes. Rough materials integrate the panels into a dim wash while
-## glossy cubies retain narrow white strips, reproducing RoomEnvironment's PMREM response.
+## Neutral studio dome with three broad softboxes. Large smooth sources keep highlights stable
+## while the cube rotates, avoiding the liquid/oil-film motion caused by narrow HDR strips.
 func make_studio_panorama() -> ImageTexture:
 	const WIDTH := 512
 	const HEIGHT := 256
 	var image := Image.create(WIDTH, HEIGHT, false, Image.FORMAT_RGBAF)
 	var panels: Array[Vector4] = [
-		Vector4(0.16, 0.30, 0.10, 0.18),
-		Vector4(0.43, 0.20, 0.16, 0.10),
-		Vector4(0.70, 0.34, 0.11, 0.22),
-		Vector4(0.91, 0.54, 0.07, 0.28),
+		Vector4(0.14, 0.30, 0.18, 0.24),
+		Vector4(0.52, 0.18, 0.22, 0.13),
+		Vector4(0.84, 0.42, 0.13, 0.28),
 	]
 	for y: int in HEIGHT:
 		var v := (float(y) + 0.5) / float(HEIGHT)
 		for x: int in WIDTH:
 			var u := (float(x) + 0.5) / float(WIDTH)
-			var light := 0.002
+			var horizon := exp(-pow((v - 0.48) / 0.38, 2.0)) * 0.018
+			var light := 0.014 + horizon
 			for panel: Vector4 in panels:
 				var du := absf(u - panel.x)
 				du = minf(du, 1.0 - du)
 				var dv := absf(v - panel.y)
 				var distance_squared := pow(du / panel.z, 4.0) + pow(dv / panel.w, 4.0)
-				light += exp(-distance_squared * 2.4) * 1.35
-			var cool := clampf(exp(-pow((u - 0.72) / 0.13, 2.0) - pow((v - 0.45) / 0.28, 2.0)), 0.0, 1.0)
-			image.set_pixel(x, y, Color(light * (1.0 - cool * 0.12), light * (1.0 - cool * 0.05), light, 1.0))
+				light += exp(-distance_squared * 2.1) * 0.34
+			image.set_pixel(x, y, Color(light * 1.005, light, light * 0.995, 1.0))
 	image.generate_mipmaps()
 	return ImageTexture.create_from_image(image)
 
 
 func build_cube() -> void:
 	cubie_mesh = make_rounded_box_mesh(CUBIE_SIZE, CORNER_RADIUS, CORNER_SEGMENTS)
-	finishes = make_materials()
+	finish_textures = make_finish_textures()
+	var finish_layout := make_finish_layout()
 	cube = Node3D.new()
 	cube.name = "Cube"
 	cube.rotation = Vector3(-0.32, 0.6, 0.0)
@@ -164,90 +173,91 @@ func build_cube() -> void:
 	turn_pivot.name = "TurnPivot"
 	cube.add_child(turn_pivot)
 
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 1337
+	var cubie_index := 0
 	for x: int in range(-1, 2):
 		for y: int in range(-1, 2):
 			for z: int in range(-1, 2):
+				var coordinate := Vector3i(x, y, z)
 				var cubie := MeshInstance3D.new()
 				cubie.name = "Cubie_%d_%d_%d" % [x, y, z]
 				cubie.mesh = cubie_mesh
 				cubie.position = Vector3(x, y, z) * CUBIE_GAP
-				cubie.material_override = finishes[pick_finish(rng.randf())]
+				var material := make_unique_material(coordinate, finish_layout[cubie_index])
+				finishes.append(material)
+				cubie.material_override = material
 				cube.add_child(cubie)
 				cubies.append(cubie)
-				cubie_coordinates[cubie.get_instance_id()] = Vector3i(x, y, z)
+				cubie_coordinates[cubie.get_instance_id()] = coordinate
+				cubie_index += 1
 	pass
 
 
-static func pick_finish(value: float) -> int:
-	if value < 0.20:
-		return 0
-	if value < 0.36:
-		return 1
-	if value < 0.50:
-		return 2
-	if value < 0.62:
-		return 3
-	if value < 0.76:
-		return 4
-	if value < 0.88:
-		return 5
-	return 6
+## Fixed family counts keep the cube visually balanced: glossy 6, satin 5, soft 5,
+## rubber 3, brushed 3, grain 3 and perforated 2. The seeded shuffle is stable.
+static func make_finish_layout() -> Array[int]:
+	var layout: Array[int] = []
+	var counts: Array[int] = [6, 5, 5, 3, 3, 3, 2]
+	for family: int in counts.size():
+		for count: int in counts[family]:
+			layout.append(family)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1337
+	for index: int in range(layout.size() - 1, 0, -1):
+		var swap_index := rng.randi_range(0, index)
+		var value := layout[index]
+		layout[index] = layout[swap_index]
+		layout[swap_index] = value
+	return layout
 
 
-func make_materials() -> Array[StandardMaterial3D]:
-	var result: Array[StandardMaterial3D] = []
-	var roughness_values: Array[float] = [0.16, 0.31, 0.48, 0.70, 0.90, 0.38, 0.62]
-	var metallic_values: Array[float] = [0.92, 0.72, 0.52, 0.28, 0.38, 0.78, 0.46]
-	for index: int in roughness_values.size():
-		var material := StandardMaterial3D.new()
-		material.albedo_color = Color("18181a")
-		material.roughness = roughness_values[index]
-		material.metallic = metallic_values[index]
-		if index == 2:
-			material.albedo_texture = make_surface_texture(0)
-		elif index == 3:
-			material.albedo_texture = make_surface_texture(1)
-		elif index == 4:
-			var honeycomb := make_surface_texture(2)
-			material.albedo_texture = honeycomb
-			material.roughness_texture = honeycomb
-			material.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
-		elif index == 5:
-			material.albedo_texture = make_surface_texture(3)
-		elif index == 6:
-			material.albedo_texture = make_surface_texture(4)
-		result.append(material)
-	return result
+## Every cubie receives its own material resource. Family values establish the finish,
+## while coordinate-seeded variation prevents repeated blocks from reflecting identically.
+func make_unique_material(coordinate: Vector3i, family: int) -> StandardMaterial3D:
+	var roughness_values: Array[float] = [0.19, 0.36, 0.56, 0.84, 0.42, 0.68, 0.90]
+	var metallic_values: Array[float] = [0.58, 0.44, 0.30, 0.08, 0.65, 0.20, 0.12]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = absi((coordinate.x + 2) * 73_856_093 ^ (coordinate.y + 2) * 19_349_663 ^ (coordinate.z + 2) * 83_492_791)
+	var material := StandardMaterial3D.new()
+	var black_level := clampf(0.090 + rng.randf_range(-0.014, 0.014), 0.070, 0.110)
+	material.albedo_color = Color(black_level, black_level, black_level * rng.randf_range(1.0, 1.025), 1.0)
+	material.roughness = clampf(roughness_values[family] + rng.randf_range(-0.035, 0.035), 0.12, 0.96)
+	material.metallic = clampf(metallic_values[family] + rng.randf_range(-0.045, 0.045), 0.0, 0.80)
+	if finish_textures.has(family):
+		material.roughness_texture = finish_textures[family]
+		material.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+		material.uv1_scale = Vector3.ONE * rng.randf_range(0.88, 1.18)
+		material.uv1_offset = Vector3(rng.randf(), rng.randf(), 0.0)
+	return material
 
 
-## Procedural close-up finishes visible in the original Spline render: grain, weave,
-## honeycomb perforation, brushed metal and sparse mineral speckle.
-func make_surface_texture(kind: int) -> ImageTexture:
+func make_finish_textures() -> Dictionary[int, ImageTexture]:
+	return {
+		4: make_finish_texture(0), # directional brushed metal
+		5: make_finish_texture(1), # powder-coated grain
+		6: make_finish_texture(2), # regular perforation field
+	}
+
+
+func make_finish_texture(kind: int) -> ImageTexture:
 	var image := Image.create(128, 128, false, Image.FORMAT_L8)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 8100 + kind
 	for y: int in 128:
 		for x: int in 128:
-			var value := 0.72
+			var grey := 0.7
 			match kind:
-				0: # fine powder-coated grain
-					value = 0.45 + rng.randf() * 0.26
-				1: # tightly woven carbon-like cloth
-					value = 0.38 + (0.23 if ((x / 3 + y / 3) as int) % 2 == 0 else 0.0)
-				2: # hexagonal perforation field
+				0:
+					grey = 0.44 + 0.14 * sin(float(x) * 1.35) + rng.randf_range(-0.035, 0.035)
+				1:
+					grey = 0.48 + rng.randf() * 0.28
+					if rng.randf() < 0.028:
+						grey = 0.92
+				2:
 					var row := y / 12
 					var center_x := posmod(x - (6 if int(row) % 2 else 0), 12) - 6
 					var center_y := posmod(y, 12) - 6
-					value = 0.06 if Vector2(center_x, center_y).length_squared() < 12.0 else 0.72
-				3: # directional brushed metal
-					value = 0.38 + 0.22 * sin(float(x) * 1.7) + rng.randf() * 0.08
-				4: # sparse stone/speckle finish
-					value = 0.42 + rng.randf() * 0.14
-					if rng.randf() < 0.035:
-						value = 0.90
-			var grey := clampf(value, 0.02, 1.0)
+					grey = 0.10 if Vector2(center_x, center_y).length_squared() < 10.5 else 0.96
+			grey = clampf(grey, 0.04, 1.0)
 			image.set_pixel(x, y, Color(grey, grey, grey))
 	image.generate_mipmaps()
 	return ImageTexture.create_from_image(image)

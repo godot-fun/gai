@@ -133,6 +133,11 @@ mouse_default_cursor_shape = 2
 layout_mode = 2
 tooltip_text = "Switch theme"
 
+[node name="Language" type="Button" parent="UiLayer/Scroll/Ui/Run/Controls"]
+layout_mode = 2
+focus_mode = 0
+text = "中文"
+
 [node name="Effects" type="VBoxContainer" parent="UiLayer/Scroll/Ui"]
 layout_mode = 2
 theme_override_constants/separation = 6

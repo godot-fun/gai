@@ -314,7 +314,8 @@
       "visual_orrery": "Orrery",
       "visual_solar_system": "Solar System",
       "visual_prompt_vortex": "Prompt Vortex",
-      "visual_black_rubiks_cube": "Black Rubik's Cube"
+      "visual_black_rubiks_cube": "Black Rubik's Cube",
+      "visual_vertical_line_glyph_dither": "Vertical-Line Glyph Dither"
     },
     "sidebar": {
       "new_session": "+ New Agent",
