@@ -315,7 +315,8 @@
       "visual_black_rubiks_cube": "Black Rubik's Cube",
       "visual_vertical_line_glyph_dither": "Vertical-Line Glyph Dither",
       "visual_warped_text_wall": "Warped Text Wall",
-      "visual_ascii_cloud_banner": "ASCII Cloud Banner"
+      "visual_ascii_cloud_banner": "ASCII Cloud Banner",
+      "visual_particle_assembly_art": "Particle Assembly Art"
     },
     "sidebar": {
       "new_session": "+ New Agent",

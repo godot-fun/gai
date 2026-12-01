@@ -39,6 +39,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 	{
 		"title": "SpaceX",
 		"effects": [
+			{"type": VisualControl.Type.PARTICLE_ASSEMBLY_ART, "label": "Particle Assembly Art"},
 			{"type": VisualControl.Type.NEURAL_AURORA, "label": "Neural Aurora"},
 			{"type": VisualControl.Type.SEMANTIC_BLACK_HOLE, "label": "Semantic Black Hole"},
 			{"type": VisualControl.Type.SOLAR_SYSTEM, "label": "Solar System"},

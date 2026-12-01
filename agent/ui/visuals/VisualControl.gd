@@ -73,6 +73,7 @@ enum Type {
 	VERTICAL_LINE_GLYPH_DITHER,
 	WARPED_TEXT_WALL,
 	ASCII_CLOUD_BANNER,
+	PARTICLE_ASSEMBLY_ART,
 }
 
 
@@ -229,6 +230,8 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return WarpedTextWall.new()
 		Type.ASCII_CLOUD_BANNER:
 			return AsciiCloudBanner.new()
+		Type.PARTICLE_ASSEMBLY_ART:
+			return ParticleAssemblyArt.new()
 	return null
 
 func on_agent_start(session_id: int) -> void:
