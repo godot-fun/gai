@@ -58,10 +58,12 @@ class StopResponse extends RefCounted:
 static func _static_init() -> void:
 	load_server_config()
 	gdf.events.application_end.connect(stop_process)
-	await ThreadUtils.async_sleep(30 * TimeUtils.MILLIS_PER_SECOND)
+	await ThreadUtils.async_sleep(3 * TimeUtils.MILLIS_PER_SECOND)
+	AgentEvents.events.proxy_address_changed.connect(on_proxy_address_changed)
 	if OSUtils.is_headless():
 		return
-	AgentEvents.events.proxy_address_changed.connect(on_proxy_address_changed)
+	if not OSUtils.get_cmdline_arg_value("--log-file").contains("gai.log"):
+		return
 	await async_start()
 	pass
 
