@@ -13,11 +13,11 @@ const MAX_REPLY_RAINS := 64
 ## Outer green columns stay the fastest layer; reply glyphs from the model stay slower and behind.
 const MIN_COLUMN_SPEED := 300.0
 const MAX_COLUMN_SPEED := 560.0
-const MIN_REPLY_RAIN_SPEED := 72.0
-const MAX_REPLY_RAIN_SPEED := 180.0
+const MIN_REPLY_RAIN_SPEED := 100.0
+const MAX_REPLY_RAIN_SPEED := 300.0
 ## Character count at which a reply sentence falls at [constant MAX_REPLY_RAIN_SPEED]; longer
 ## sentences keep that speed so a long reply does not crawl down the screen for many seconds.
-const REPLY_RAIN_FULL_SPEED_LENGTH := 60.0
+const REPLY_RAIN_FULL_SPEED_LENGTH := 48.0
 const END_DROP_SECONDS := 0.55
 const END_DROP_MIN_SPEED := 1200.0
 
@@ -226,11 +226,12 @@ func spawn_reply_rain(sentence: String) -> void:
 	pass
 
 
-## Longer sentences fall faster: speed ramps with character count and saturates at a comfortable cap.
+## Longer model sentences fall faster; short ones crawl. Ease-in keeps brief replies clearly slow.
 static func reply_rain_speed(character_count: int) -> float:
 	var length_factor := clampf(float(character_count) / REPLY_RAIN_FULL_SPEED_LENGTH, 0.0, 1.0)
+	length_factor = length_factor * length_factor
 	var base_speed := lerpf(MIN_REPLY_RAIN_SPEED, MAX_REPLY_RAIN_SPEED, length_factor)
-	return clampf(base_speed * randf_range(0.92, 1.1), MIN_REPLY_RAIN_SPEED, MAX_REPLY_RAIN_SPEED)
+	return clampf(base_speed * randf_range(0.92, 1.08), MIN_REPLY_RAIN_SPEED, MAX_REPLY_RAIN_SPEED)
 
 
 func ensure_columns() -> void:

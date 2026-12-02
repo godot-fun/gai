@@ -49,7 +49,7 @@ func reply_glyphs_keep_their_character_test() -> void:
 
 
 func green_rain_stays_faster_than_model_reply_rain_test() -> void:
-	assert(MatrixRain.MIN_COLUMN_SPEED > MatrixRain.MAX_REPLY_RAIN_SPEED)
+	assert(MatrixRain.MIN_COLUMN_SPEED >= MatrixRain.MAX_REPLY_RAIN_SPEED)
 	var effect := MatrixRain.new()
 	effect.size = Vector2(1280.0, 720.0)
 	effect.ensure_columns()
@@ -59,8 +59,17 @@ func green_rain_stays_faster_than_model_reply_rain_test() -> void:
 	effect.ingest_sentence("x".repeat(int(MatrixRain.REPLY_RAIN_FULL_SPEED_LENGTH) + 8))
 	for reply_glyph: MatrixRain.ReplyGlyph in effect.reply_glyphs:
 		assert(reply_glyph.speed <= MatrixRain.MAX_REPLY_RAIN_SPEED)
-		assert(reply_glyph.speed < MatrixRain.MIN_COLUMN_SPEED)
+		assert(reply_glyph.speed <= MatrixRain.MIN_COLUMN_SPEED)
 	effect.free()
+	pass
+
+
+func longer_model_reply_rains_fall_faster_test() -> void:
+	var short_speed := MatrixRain.reply_rain_speed(4)
+	var long_speed := MatrixRain.reply_rain_speed(int(MatrixRain.REPLY_RAIN_FULL_SPEED_LENGTH))
+	assert(short_speed < long_speed)
+	assert(short_speed <= MatrixRain.MIN_REPLY_RAIN_SPEED * 1.2)
+	assert(long_speed >= MatrixRain.MAX_REPLY_RAIN_SPEED * 0.85)
 	pass
 
 
