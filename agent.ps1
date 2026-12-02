@@ -86,6 +86,20 @@ if (-not (Test-Path -LiteralPath $Editor)) {
 	exit 1
 }
 
+# Run through a copy named gai so the process is identified as the application
+# instead of Godot. Reuse an up-to-date copy because Windows may keep the file
+# locked while another app instance is running.
+$EditorFile = Get-Item -LiteralPath $Editor
+$GaiEditor = Join-Path $EditorFile.DirectoryName ("gai" + $EditorFile.Extension)
+$CopyEditor = -not (Test-Path -LiteralPath $GaiEditor)
+if (-not $CopyEditor) {
+	$GaiEditorFile = Get-Item -LiteralPath $GaiEditor
+	$CopyEditor = $GaiEditorFile.Length -ne $EditorFile.Length -or $GaiEditorFile.LastWriteTimeUtc -ne $EditorFile.LastWriteTimeUtc
+}
+if ($CopyEditor) {
+	Copy-Item -LiteralPath $Editor -Destination $GaiEditor -Force
+}
+
 # ---------------------------------------------------------------------------
 # Update code from git
 # ---------------------------------------------------------------------------
@@ -141,7 +155,7 @@ Write-StepDone $PullStatus
 
 Write-Step "Refresh import cache (godot --headless --import)"
 
-$ImportProcess = Start-Process -FilePath $Editor -ArgumentList @("--headless", "--path", $Root, "--import") -WorkingDirectory $Root -NoNewWindow -Wait -PassThru
+$ImportProcess = Start-Process -FilePath $GaiEditor -ArgumentList @("--headless", "--path", $Root, "--import") -WorkingDirectory $Root -NoNewWindow -Wait -PassThru
 $ImportExit = $ImportProcess.ExitCode
 
 if ($ImportExit -gt 0) {
@@ -180,5 +194,5 @@ try {
 	[Win32.Kernel32Console]::FreeConsole() | Out-Null
 } catch {
 }
-Start-Process -FilePath $Editor -ArgumentList $ArgumentList -WorkingDirectory $Root
+Start-Process -FilePath $GaiEditor -ArgumentList $ArgumentList -WorkingDirectory $Root
 exit 0
