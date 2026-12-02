@@ -47,12 +47,6 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 		],
 	},
 	{
-		"title": "Companions",
-		"effects": [
-			{"type": VisualControl.Type.DESKTOP_CAT, "label": "Desktop Cat"},
-		],
-	},
-	{
 		"title": "Geometry",
 		"effects": [
 			{"type": VisualControl.Type.GEOMETRIC_GENESIS, "label": "Geometric Genesis"},
@@ -146,6 +140,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 		"title": "Game",
 		"effects": [
 			{"type": VisualControl.Type.RETRO_SHOOTER, "label": "Retro Shooter"},
+			{"type": VisualControl.Type.DESKTOP_CAT, "label": "Desktop Cat"},
 		],
 	},
 ]

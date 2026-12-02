@@ -1,7 +1,7 @@
 class_name GoBoard
 extends VisualEffect
 
-## 围棋 (Go): the run becomes a game on a faint goban laid over the interface. Every streamed
+## 围棋 (Go): the run becomes a game on a faint goban over a dual-layer neon starfield. Every streamed
 ## reasoning chunk tries a shadow stone where the search is looking, and a streamed answer promotes
 ## the oldest shadow into a real stone with a click. Each tool call opens a local fight: success
 ## captures the neighbouring group (the tool wins the fight), failure loses the local stones to a
@@ -108,10 +108,14 @@ var grid_color: Color = Color(0.6, 0.8, 1.0)
 var accent_color: Color = Color(0.55, 0.75, 1.0)
 var error_color: Color = Color(1.0, 0.35, 0.35)
 var rng := RandomNumberGenerator.new()
+var starfield: GoBoardStarfield
 
 
 func _ready() -> void:
 	super._ready()
+	starfield = GoBoardStarfield.new()
+	starfield.name = "Starfield"
+	add_child(starfield)
 	pass
 
 
@@ -143,6 +147,8 @@ func on_agent_start(_session_id: int) -> void:
 	turn_index = 0
 	clock = 0.0
 	sync_palette()
+	if starfield != null:
+		starfield.start_run()
 	pass
 
 
@@ -154,6 +160,8 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 		mark.cell = last_move
 		marks.append(mark)
 	start_scoring()
+	if starfield != null:
+		starfield.stop_run()
 	if not is_inside_tree():
 		score_reveal = 1.0
 		return
@@ -568,6 +576,8 @@ func sync_palette() -> void:
 	black_rim = Color(0.34, 0.38, 0.46)
 	white_fill = Color(0.84, 0.85, 0.85)
 	white_rim = Color(0.28, 0.31, 0.38)
+	if starfield != null:
+		starfield.sync_palette()
 	pass
 
 

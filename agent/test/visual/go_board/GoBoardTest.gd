@@ -139,6 +139,24 @@ func scoring_groups_empty_points_into_regions_test() -> void:
 	pass
 
 
+func starfield_background_is_attached_test() -> void:
+	var effect := GoBoard.new()
+	var tree := Engine.get_main_loop() as SceneTree
+	tree.root.add_child.call_deferred(effect)
+	await tree.process_frame
+	assert(effect.starfield != null)
+	assert(effect.starfield is GoBoardStarfield)
+	assert(effect.starfield.show_behind_parent)
+	assert(effect.starfield.cyan_stars != null)
+	assert(effect.starfield.magenta_stars != null)
+	assert(effect.starfield.cyan_stars.multimesh.instance_count == GoBoardStarfield.CYAN_COUNT)
+	effect.on_agent_start(1)
+	assert(is_equal_approx(effect.starfield.elapsed, 0.0))
+	effect.queue_free()
+	await tree.process_frame
+	pass
+
+
 func board_survives_a_full_event_sequence_in_tree_test() -> void:
 	var scene_tree := Engine.get_main_loop() as SceneTree
 	var effect := GoBoard.new()

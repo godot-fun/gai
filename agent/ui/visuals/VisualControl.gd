@@ -255,6 +255,7 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return RetroShooter.new()
 	return null
 
+
 func on_agent_start(session_id: int) -> void:
 	ChatEntryCursor.remove_session(session_id)
 	var effect := prepare_effect()
