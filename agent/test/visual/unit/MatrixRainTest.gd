@@ -16,34 +16,34 @@ func reasoning_accelerates_rain_test() -> void:
 	pass
 
 
-func answer_creates_reply_rains_without_evicting_old_glyphs_test() -> void:
+func answer_creates_reply_rains_without_evicting_old_sentences_test() -> void:
 	var effect := MatrixRain.new()
 	effect.size = Vector2(1280.0, 720.0)
 	effect.ensure_columns()
 	effect.ingest_sentence("The first reply rain must remain visible.")
-	var first_text := effect.reply_glyphs[0].text
+	var first_text := effect.reply_rains[1].text
 	for index in range(80):
 		effect.ingest_sentence("answer %d with enough characters to fill columns." % index)
 	assert(effect.active_reply_rain_count > MatrixRain.MAX_REPLY_RAINS)
-	assert(effect.reply_glyphs[0].text == first_text)
+	assert(effect.reply_rains[1].text == first_text)
 	effect.free()
 	pass
 
 
-func reply_glyphs_keep_their_character_test() -> void:
+func reply_rains_keep_one_speed_and_their_text_test() -> void:
 	var effect := MatrixRain.new()
 	effect.size = Vector2(1280.0, 720.0)
 	effect.ensure_columns()
 	effect.ingest_sentence("Stable reply rain speed across its characters.")
-	var first_text := effect.reply_glyphs[0].text
-	var first_rain_speed := effect.reply_glyphs[0].speed
-	for reply_glyph: MatrixRain.ReplyGlyph in effect.reply_glyphs:
-		assert(reply_glyph.speed >= MatrixRain.MIN_REPLY_RAIN_SPEED)
-		assert(reply_glyph.speed <= MatrixRain.MAX_REPLY_RAIN_SPEED)
-		assert(is_equal_approx(reply_glyph.speed, first_rain_speed))
+	var rain: MatrixRain.ReplyRain = effect.reply_rains[1]
+	assert(rain.text == "Stablereplyrainspeedacrossitscharacters.")
+	assert(rain.speed >= MatrixRain.MIN_REPLY_RAIN_SPEED)
+	assert(rain.speed <= MatrixRain.MAX_REPLY_RAIN_SPEED)
 	effect.visible = true
 	effect._process(0.5)
-	assert(effect.reply_glyphs[0].text == first_text)
+	assert(effect.reply_rains[1].text == rain.text)
+	assert(effect.reply_rains[1].live == rain.text.length())
+	assert(effect.reply_rains[1].speed == rain.speed)
 	effect.free()
 	pass
 
@@ -57,9 +57,9 @@ func green_rain_stays_faster_than_model_reply_rain_test() -> void:
 		assert(column.speed >= MatrixRain.MIN_COLUMN_SPEED)
 		assert(column.speed <= MatrixRain.MAX_COLUMN_SPEED)
 	effect.ingest_sentence("x".repeat(int(MatrixRain.REPLY_RAIN_FULL_SPEED_LENGTH) + 8))
-	for reply_glyph: MatrixRain.ReplyGlyph in effect.reply_glyphs:
-		assert(reply_glyph.speed <= MatrixRain.MAX_REPLY_RAIN_SPEED)
-		assert(reply_glyph.speed <= MatrixRain.MIN_COLUMN_SPEED)
+	for rain: MatrixRain.ReplyRain in effect.reply_rains.values():
+		assert(rain.speed <= MatrixRain.MAX_REPLY_RAIN_SPEED)
+		assert(rain.speed <= MatrixRain.MIN_COLUMN_SPEED)
 	effect.free()
 	pass
 
@@ -115,14 +115,14 @@ func agent_end_accelerates_rain_offscreen_test() -> void:
 	effect.on_agent_end(1, "")
 	for column: MatrixRain.RainColumn in effect.columns:
 		assert(column.speed >= MatrixRain.END_DROP_MIN_SPEED)
-	for reply_glyph: MatrixRain.ReplyGlyph in effect.reply_glyphs:
-		assert(reply_glyph.speed >= MatrixRain.END_DROP_MIN_SPEED)
+	for rain: MatrixRain.ReplyRain in effect.reply_rains.values():
+		assert(rain.speed >= MatrixRain.END_DROP_MIN_SPEED)
 	effect.visible = true
 	effect._process(MatrixRain.END_DROP_SECONDS)
 	for column: MatrixRain.RainColumn in effect.columns:
 		var tail_y := column.head_y - float(column.length - 1) * column.step_y
 		assert(tail_y > effect.size.y)
-	assert(effect.reply_glyphs.is_empty())
+	assert(effect.reply_rains.is_empty())
 	effect.free()
 	pass
 
@@ -133,21 +133,17 @@ func green_rain_is_one_shader_quad_per_column_test() -> void:
 	effect.create_rain_renderer()
 	effect.ensure_columns()
 	effect.update_instances()
-	assert(effect.rain_multimesh.instance_count == MatrixRain.MAX_COLUMNS)
+	assert(effect.rain_multimesh.instance_count == effect.columns.size())
+	assert(effect.instance_buffer.size() == effect.columns.size() * MatrixRain.INSTANCE_STRIDE)
 	assert(effect.rain_multimesh.transform_format == MultiMesh.TRANSFORM_2D)
 	assert(effect.rain_material.shader == MatrixRain.RAIN_SHADER)
 	assert(effect.rain_material.get_shader_parameter("glyph_atlas") == effect.glyph_texture)
-	var drawn := 0
-	for index in range(MatrixRain.MAX_COLUMNS):
+	for index in range(effect.columns.size()):
 		var offset := index * MatrixRain.INSTANCE_STRIDE
 		var basis_y := Vector2(effect.instance_buffer[offset + 1], effect.instance_buffer[offset + 5])
-		if basis_y.length() <= 0.0:
-			continue
-		drawn += 1
 		var column := effect.columns[index]
 		assert(is_equal_approx(basis_y.y, float(column.length) * column.step_y))
 		assert(is_equal_approx(effect.instance_buffer[offset + 12], float(column.length)))
-	assert(drawn == effect.columns.size())
 	effect.free()
 	pass
 
@@ -206,16 +202,159 @@ func reply_sentence_bakes_into_one_texture_test() -> void:
 	pass
 
 
-func reply_rain_texture_is_dropped_when_its_glyphs_exit_test() -> void:
+func reply_rain_texture_is_dropped_when_its_characters_exit_test() -> void:
 	var effect := MatrixRain.new()
 	effect.size = Vector2(1280.0, 720.0)
 	effect.ensure_columns()
 	effect.ingest_sentence("short rain")
 	assert(effect.reply_rains.size() == 1)
+	var rain: MatrixRain.ReplyRain = effect.reply_rains[1]
 	effect.on_agent_end(1, "")
 	effect.visible = true
 	effect._process(MatrixRain.END_DROP_SECONDS)
-	assert(effect.reply_glyphs.is_empty())
 	assert(effect.reply_rains.is_empty())
+	assert(effect.active_reply_rain_count == 0)
+	assert(rain.texture != null)
+	effect.free()
+	pass
+
+
+## A falling sentence drops its lowest characters one cell at a time, never the whole texture.
+func reply_rain_drops_characters_from_the_bottom_test() -> void:
+	var effect := MatrixRain.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.ensure_columns()
+	effect.ingest_sentence("abcdefghij")
+	var rain: MatrixRain.ReplyRain = effect.reply_rains[1]
+	# Two characters already passed the bottom edge; the rest keep falling as one column.
+	rain.speed = 0.0
+	rain.baseline_y = effect.size.y + 60.0
+	effect.visible = true
+	effect._process(0.0)
+	assert(rain.first_live == 2)
+	assert(rain.live == rain.text.length() - 2)
+	assert(effect.active_reply_rain_count == 1)
+	effect.free()
+	pass
+
+
+func reply_cell_rasterizes_every_character_test() -> void:
+	var cell := MatrixRain.reply_glyph_cell("A")
+	assert(cell.get_size() == Vector2i(MatrixRain.REPLY_CELL, MatrixRain.REPLY_CELL))
+	assert(cell.get_used_rect().size.y > 0)
+	# The same character is cached, so a second request returns the identical image.
+	assert(MatrixRain.reply_glyph_cell("A") == cell)
+	pass
+
+
+func run_on_sentences_are_capped_test() -> void:
+	var effect := MatrixRain.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.ensure_columns()
+	effect.ingest_sentence("x".repeat(MatrixRain.MAX_REPLY_CHARS + 40))
+	var rain: MatrixRain.ReplyRain = effect.reply_rains[1]
+	assert(rain.text.length() == MatrixRain.MAX_REPLY_CHARS)
+	assert(rain.live == MatrixRain.MAX_REPLY_CHARS)
+	# A bounded texture cannot exceed the largest safe column height.
+	assert(rain.texture.get_size().y == float(MatrixRain.REPLY_CELL * MatrixRain.MAX_REPLY_CHARS))
+	effect.free()
+	pass
+
+
+func tool_labels_draw_above_the_shader_rain_test() -> void:
+	var effect := MatrixRain.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.create_rain_renderer()
+	effect.ensure_columns()
+	assert(effect.tool_label_layer != null)
+	assert(effect.tool_label_layer.effect == effect)
+	# A parent's _draw runs before its children, so labels need a layer added after the rain.
+	assert(effect.tool_label_layer.get_index() > effect.rain.get_index())
+	assert(effect.tool_label_layer.get_index() == effect.get_child_count() - 1)
+	effect.free()
+	pass
+
+
+func character_at_the_bottom_edge_stays_until_it_passes_test() -> void:
+	var effect := MatrixRain.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.ensure_columns()
+	effect.ingest_sentence("abcdefghij")
+	var rain: MatrixRain.ReplyRain = effect.reply_rains[1]
+	# Exactly on the removal limit: still visible, so no character may be dropped yet.
+	rain.speed = 0.0
+	rain.baseline_y = effect.size.y + 32.0
+	effect.visible = true
+	effect._process(0.0)
+	assert(rain.first_live == 0)
+	assert(rain.live == rain.text.length())
+	rain.baseline_y += 1.0
+	effect._process(0.0)
+	assert(rain.first_live == 1)
+	effect.free()
+	pass
+
+
+func empty_sentence_bakes_nothing_test() -> void:
+	assert(MatrixRain.build_reply_texture("") == null)
+	var effect := MatrixRain.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.ensure_columns()
+	effect.ingest_sentence("   ")
+	assert(effect.reply_rains.is_empty())
+	effect.free()
+	pass
+
+
+func narrow_columns_pack_a_dense_curtain_test() -> void:
+	assert(MatrixRain.MIN_COLUMN_STEP <= 16.0)
+	var effect := MatrixRain.new()
+	effect.size = Vector2(1280.0, 900.0)
+	effect.ensure_columns()
+	assert(effect.columns.size() >= 80)
+	assert(effect.column_width <= MatrixRain.MIN_COLUMN_STEP * 1.2)
+	assert(effect.columns.size() <= MatrixRain.MAX_COLUMNS)
+	# Reply rain slots stay on the same grid as the columns and never share a slot within the cap.
+	assert(effect.columns.size() % 11 != 0 or effect.columns.size() >= MatrixRain.MAX_REPLY_RAINS)
+	effect.free()
+	pass
+
+
+func tool_feedback_is_capped_and_flashes_test() -> void:
+	var effect := MatrixRain.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.ensure_columns()
+	for index in range(MatrixRain.MAX_TOOL_COLUMNS + 3):
+		effect.on_tool_execution_start(1, "tool-%d" % index, "read_file", {})
+	var highlighted := 0
+	for column: MatrixRain.RainColumn in effect.columns:
+		if column.tool_state != MatrixRain.ToolState.NONE:
+			highlighted += 1
+	assert(highlighted == MatrixRain.MAX_TOOL_COLUMNS)
+	# A finished tool only flashes: the highlight has to fall back to the plain rain tint.
+	var column_index := effect.find_active_tool_column("tool-0")
+	var column := effect.columns[column_index]
+	effect.on_tool_execution_end(1, "tool-0", "read_file", AgentToolResult.ok("done"))
+	assert(column.highlight == 1.0)
+	effect.visible = true
+	effect._process(1.5)
+	assert(column.highlight == 0.0)
+	assert(column.tool_state == MatrixRain.ToolState.SUCCESS)
+	effect.free()
+	pass
+
+
+func reply_rains_never_overlap_on_the_narrow_column_grid_test() -> void:
+	var effect := MatrixRain.new()
+	effect.size = Vector2(2560.0, 1440.0)
+	effect.ensure_columns()
+	for index in range(MatrixRain.MAX_REPLY_RAINS):
+		effect.ingest_sentence("sentence %d with enough characters to occupy one slot." % index)
+	var cell := float(MatrixRain.reply_cell_size())
+	for rain: MatrixRain.ReplyRain in effect.reply_rains.values():
+		for other: MatrixRain.ReplyRain in effect.reply_rains.values():
+			if rain == other:
+				continue
+			assert(absf(rain.x - other.x) >= cell - 0.01)
 	effect.free()
 	pass
