@@ -157,19 +157,23 @@ func starfield_background_is_attached_test() -> void:
 	pass
 
 
-static func starfield_light_theme_uses_night_veil_test() -> void:
+static func starfield_stays_fully_transparent_without_veil_test() -> void:
 	var starfield := GoBoardStarfield.new()
 	starfield.build_scene()
 	var was_dark := ThemeColor.is_dark_theme()
 	ThemeColor.set_theme(ThemeColor.ThemeEnum.DARK)
 	starfield.sync_palette()
-	assert(not starfield.veil.visible)
-	var dark_cyan := starfield.cyan
+	assert(starfield.viewport.transparent_bg)
+	assert(starfield.environment.background_color.a == 0.0)
+	assert(starfield.environment.glow_enabled)
 	ThemeColor.set_theme(ThemeColor.ThemeEnum.LIGHT)
 	starfield.sync_palette()
-	assert(starfield.veil.visible)
-	assert(starfield.cyan.v >= dark_cyan.v * 0.9)
-	assert(float(starfield.veil_material.get_shader_parameter("strength")) > 0.0)
+	assert(starfield.viewport.transparent_bg)
+	assert(starfield.environment.background_color.a == 0.0)
+	assert(not starfield.environment.glow_enabled)
+	assert(starfield.get_node_or_null("NightVeil") == null)
+	var light_star: Color = starfield.cyan_material.get_shader_parameter("star_color")
+	assert(light_star.v <= VisualColor.LIGHT_INK_VALUE_MAX)
 	ThemeColor.set_theme(ThemeColor.ThemeEnum.DARK if was_dark else ThemeColor.ThemeEnum.LIGHT)
 	starfield.free()
 	pass

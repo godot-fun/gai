@@ -2,10 +2,9 @@ class_name GoBoardStarfield
 extends Control
 
 ## Soft dual-layer neon starfield used behind [GoBoard]. Real 3D MultiMesh point sprites
-## in a transparent SubViewport; two clouds rotate with mouse parallax and ambient spin.
+## in a fully transparent SubViewport — sparse points only, never a full-surface wash.
 
 const STAR_SHADER: Shader = preload("res://agent/ui/visuals/go_board/GoBoardStar.gdshader")
-const VEIL_SHADER: Shader = preload("res://agent/ui/visuals/go_board/GoBoardStarVeil.gdshader")
 const CYAN_COUNT := 2000
 const MAGENTA_COUNT := 2000
 const CYAN_SPREAD := 15.0
@@ -21,12 +20,8 @@ const MAGENTA_SPIN := 0.03
 const MOUSE_TO_RAD := 0.001
 const BASE_CYAN := Color("06b6d4")
 const BASE_MAGENTA := Color("d946ef")
-const LIGHT_VEIL_COLOR := Color("0a0c18")
-const LIGHT_VEIL_STRENGTH := 0.28
 
 
-var veil: ColorRect
-var veil_material: ShaderMaterial
 var container: SubViewportContainer
 var viewport: SubViewport
 var environment: Environment
@@ -88,16 +83,6 @@ func update_viewport_active() -> void:
 func build_scene() -> void:
 	if container != null:
 		return
-	veil_material = ShaderMaterial.new()
-	veil_material.shader = VEIL_SHADER
-	veil = ColorRect.new()
-	veil.name = "NightVeil"
-	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	veil.material = veil_material
-	veil.visible = false
-	add_child(veil)
-
 	container = SubViewportContainer.new()
 	container.name = "GoBoardStarfieldViewport"
 	container.stretch = true
@@ -119,7 +104,6 @@ func build_scene() -> void:
 	environment.background_color = Color(0.0, 0.0, 0.0, 0.0)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
 	environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
-	environment.glow_enabled = true
 	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	world.environment = environment
 	viewport.add_child(world)
@@ -213,36 +197,27 @@ func apply_layer_rotations() -> void:
 
 func sync_palette() -> void:
 	var dark := ThemeColor.is_dark_theme()
-	# Light chat gets a soft night veil so neon stars stay luminous instead of muddy ink spots.
-	var cyan_star: Color
-	var magenta_star: Color
-	if dark:
-		cyan_star = VisualColor.glow(BASE_CYAN, 0.88)
-		magenta_star = VisualColor.glow(BASE_MAGENTA, 0.55, 0.0, 1.05)
-	else:
-		cyan_star = VisualColor.stroke(VisualColor.neon_color(BASE_CYAN), 0.78)
-		magenta_star = VisualColor.stroke(VisualColor.neon_color(BASE_MAGENTA, 0.0, 1.05), 0.5)
+	# Sparse points only: [VisualColor.glow] keeps light-theme ink readable without a wash.
+	var cyan_star := VisualColor.glow(BASE_CYAN, 0.72 if dark else 0.55)
+	var magenta_star := VisualColor.glow(BASE_MAGENTA, 0.48 if dark else 0.38, 0.0, 1.05, 1.45, 0.5)
 	cyan = Color(cyan_star.r, cyan_star.g, cyan_star.b)
 	magenta = Color(magenta_star.r, magenta_star.g, magenta_star.b)
 	if cyan_material != null:
 		cyan_material.set_shader_parameter("star_color", cyan_star)
-		cyan_material.set_shader_parameter("core_boost", 1.8 if dark else 1.55)
-		cyan_material.set_shader_parameter("halo_strength", 0.38 if dark else 0.42)
+		cyan_material.set_shader_parameter("core_boost", 1.8 if dark else 1.2)
+		cyan_material.set_shader_parameter("halo_strength", 0.38 if dark else 0.28)
 	if magenta_material != null:
 		magenta_material.set_shader_parameter("star_color", magenta_star)
-		magenta_material.set_shader_parameter("core_boost", 1.7 if dark else 1.45)
-		magenta_material.set_shader_parameter("halo_strength", 0.4 if dark else 0.44)
+		magenta_material.set_shader_parameter("core_boost", 1.7 if dark else 1.15)
+		magenta_material.set_shader_parameter("halo_strength", 0.4 if dark else 0.3)
 	if environment != null:
-		environment.glow_intensity = 0.55 if dark else 0.4
-		environment.glow_strength = 0.85 if dark else 0.65
-		environment.glow_bloom = 0.08 if dark else 0.05
-		environment.glow_hdr_threshold = 0.6 if dark else 0.7
-	if veil != null:
-		veil.visible = not dark
-	if veil_material != null:
-		veil_material.set_shader_parameter("veil_color", LIGHT_VEIL_COLOR)
-		veil_material.set_shader_parameter("strength", 0.0 if dark else LIGHT_VEIL_STRENGTH)
-	apply_point_scale(1.0 if dark else 0.92)
+		# Glow on light chat blooms into a foggy wash; keep it dark-theme only.
+		environment.glow_enabled = dark
+		environment.glow_intensity = 0.55 if dark else 0.0
+		environment.glow_strength = 0.85 if dark else 0.0
+		environment.glow_bloom = 0.08 if dark else 0.0
+		environment.glow_hdr_threshold = 0.6
+	apply_point_scale(1.0 if dark else 0.78)
 	pass
 
 
