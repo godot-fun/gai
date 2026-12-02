@@ -12,30 +12,6 @@ param(
 $ErrorActionPreference = "Stop"
 
 # ---------------------------------------------------------------------------
-# Single-instance guard
-# ---------------------------------------------------------------------------
-# A named mutex makes the check atomic, unlike looking for an existing process.
-# Keep this PowerShell process alive for the lifetime of the app so it retains
-# the mutex until the app exits. Local\ limits the mutex to this logon session.
-
-$SingleInstanceMutex = New-Object System.Threading.Mutex($false, "Local\GAI.Agent.SingleInstance")
-$SingleInstanceMutexAcquired = $false
-
-try {
-	$SingleInstanceMutexAcquired = $SingleInstanceMutex.WaitOne(0, $false)
-} catch [System.Threading.AbandonedMutexException] {
-	# The previous launcher ended unexpectedly. Windows transfers ownership of
-	# its abandoned mutex to this process, so this launch can continue safely.
-	$SingleInstanceMutexAcquired = $true
-}
-
-if (-not $SingleInstanceMutexAcquired) {
-	Write-Host "GAI Agent is already running." -ForegroundColor Yellow
-	$SingleInstanceMutex.Dispose()
-	exit 0
-}
-
-# ---------------------------------------------------------------------------
 # Console step output
 # ---------------------------------------------------------------------------
 # Three visible steps: update code -> refresh import cache -> start the app.
@@ -122,6 +98,22 @@ if (-not $CopyEditor) {
 }
 if ($CopyEditor) {
 	Copy-Item -LiteralPath $Editor -Destination $GaiEditor -Force
+}
+
+# Do not keep this console launcher alive for the lifetime of the app. Detect
+# the copied executable instead so the launcher can exit after starting it.
+$GaiProcessName = [System.IO.Path]::GetFileNameWithoutExtension($GaiEditor)
+$RunningAgent = Get-Process -Name $GaiProcessName -ErrorAction SilentlyContinue | Where-Object {
+	try {
+		$_.Path -eq $GaiEditor
+	} catch {
+		$false
+	}
+} | Select-Object -First 1
+
+if ($null -ne $RunningAgent) {
+	Write-Host "GAI Agent is already running." -ForegroundColor Yellow
+	exit 0
 }
 
 # ---------------------------------------------------------------------------
@@ -219,21 +211,5 @@ try {
 } catch {
 }
 
-$AgentExitCode = 1
-$AgentProcess = $null
-
-try {
-	$AgentProcess = Start-Process -FilePath $GaiEditor -ArgumentList $ArgumentList -WorkingDirectory $Root -PassThru
-	$AgentProcess.WaitForExit()
-	$AgentExitCode = $AgentProcess.ExitCode
-} finally {
-	if ($null -ne $AgentProcess) {
-		$AgentProcess.Dispose()
-	}
-	if ($SingleInstanceMutexAcquired) {
-		$SingleInstanceMutex.ReleaseMutex()
-	}
-	$SingleInstanceMutex.Dispose()
-}
-
-exit $AgentExitCode
+Start-Process -FilePath $GaiEditor -ArgumentList $ArgumentList -WorkingDirectory $Root
+exit 0
