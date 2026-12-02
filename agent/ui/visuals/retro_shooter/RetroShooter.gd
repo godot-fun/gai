@@ -198,12 +198,12 @@ func _process(delta: float) -> void:
 	elapsed += step
 	shake = move_toward(shake, 0.0, step * 3.2)
 	flash = move_toward(flash, 0.0, step * 2.5)
-	shot_cooldown = move_toward(shot_cooldown, 0.0, step)
-	combo_timer = move_toward(combo_timer, 0.0, step)
-	ship_recovery = move_toward(ship_recovery, 0.0, step)
+	shot_cooldown = move_toward(shot_cooldown, 0.0, delta)
+	combo_timer = move_toward(combo_timer, 0.0, delta)
+	ship_recovery = move_toward(ship_recovery, 0.0, delta)
 	if combo_timer <= 0.0:
 		combo = 0
-	update_ship(step)
+	update_ship(step, delta)
 	update_stars(step)
 	update_bullets(step)
 	update_enemies(step)
@@ -233,17 +233,18 @@ func update_enemy_spawning(delta: float) -> void:
 	pass
 
 
-func update_ship(delta: float) -> void:
+func update_ship(delta: float, control_delta: float = -1.0) -> void:
 	retarget_ship()
 	var manual_direction := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
-	update_ship_motion(delta, manual_direction)
+	update_ship_motion(delta, manual_direction, delta if control_delta < 0.0 else control_delta)
 	trail.push_front(ship_position)
 	if trail.size() > TRAIL_COUNT:
 		trail.pop_back()
 	pass
 
 
-func update_ship_motion(delta: float, manual_direction: Vector2) -> void:
+func update_ship_motion(delta: float, manual_direction: Vector2, control_delta: float = -1.0) -> void:
+	var cooldown_delta := delta if control_delta < 0.0 else control_delta
 	if not manual_direction.is_zero_approx():
 		manual_control_active = true
 		manual_control_cooldown = AUTO_CONTROL_DELAY
@@ -251,7 +252,7 @@ func update_ship_motion(delta: float, manual_direction: Vector2) -> void:
 		ship_position.x = clampf(ship_position.x, SHIP_EDGE_MARGIN, maxf(SHIP_EDGE_MARGIN, size.x - SHIP_EDGE_MARGIN))
 		ship_position.y = clampf(ship_position.y, size.y * 0.5 + SHIP_HORIZON_MARGIN, maxf(size.y * 0.5 + SHIP_HORIZON_MARGIN, size.y - SHIP_BOTTOM_MARGIN))
 		return
-	manual_control_cooldown = move_toward(manual_control_cooldown, 0.0, delta)
+	manual_control_cooldown = move_toward(manual_control_cooldown, 0.0, cooldown_delta)
 	manual_control_active = manual_control_cooldown > 0.0
 	if manual_control_active:
 		return
@@ -453,9 +454,12 @@ func shoot() -> void:
 
 
 func fire_salvo(count: int) -> void:
+	var horizon := size.y * 0.5
+	var available_distance := maxf(ship_position.y - 24.0 - horizon - 24.0, 0.0)
+	var spacing := minf(BULLET_SPEED * FIRE_INTERVAL, available_distance / maxf(float(count - 1), 1.0))
 	for index in range(count):
 		var side := -1.0 if index % 2 == 0 else 1.0
-		var origin := Vector2(ship_position.x + side * 9.0, ship_position.y - 24.0 - float(index) * BULLET_SPEED * FIRE_INTERVAL)
+		var origin := Vector2(ship_position.x + side * 9.0, ship_position.y - 24.0 - float(index) * spacing)
 		append_straight_bullet(origin)
 	pass
 

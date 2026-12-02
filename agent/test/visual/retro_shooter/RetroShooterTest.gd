@@ -348,6 +348,32 @@ static func repeated_manual_input_resets_auto_control_delay_test() -> void:
 	pass
 
 
+static func auto_control_delay_uses_real_delta_when_movement_is_capped_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.ship_position = Vector2(640.0, 648.0)
+	effect.update_ship_motion(0.05, Vector2.RIGHT, 0.2)
+	for frame in range(14):
+		effect.update_ship_motion(0.05, Vector2.ZERO, 0.2)
+	assert(effect.manual_control_active)
+	effect.update_ship_motion(0.05, Vector2.ZERO, 0.2)
+	assert(not effect.manual_control_active)
+	effect.free()
+	pass
+
+
+static func ending_salvo_stays_below_horizon_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.ship_position = Vector2(640.0, 648.0)
+	effect.fire_salvo(5)
+	assert(effect.bullets.size() == 5)
+	for bullet: Dictionary in effect.bullets:
+		assert(float(bullet["y"]) >= effect.size.y * 0.5 + 24.0)
+	effect.free()
+	pass
+
+
 static func manual_control_stays_inside_combat_area_test() -> void:
 	var effect := RetroShooter.new()
 	effect.size = Vector2(1280.0, 720.0)
