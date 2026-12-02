@@ -4,10 +4,8 @@ render_mode unshaded, blend_mix;
 // Composite pass of [Pillars]: the twinkling star field plus one texture fetch of the gas, so it
 // can run at full window resolution while the nebula itself is rendered small.
 //
-// Dark themes add the nebula and the stars to the interface, which tints it but never paints over
-// it, and step the glow back where the screen is already lit so bright text keeps its contrast.
-// Light themes cannot be brightened, so the same nebula is blended in as ink instead and the stars
-// are left out: paper does not have a night sky.
+// Adds the nebula and stars to a dark interface, which tints it but never paints over it, and steps
+// the glow back where the screen is already lit so bright text keeps its contrast.
 //
 // This pass replaces the screen, so the fade of [VisualEffect] (modulate alpha) cannot come from
 // the output alpha and is folded into the blend by hand.
@@ -16,8 +14,6 @@ uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_l
 uniform sampler2D nebula_tex : repeat_disable, filter_linear;
 uniform vec2 render_size = vec2(1280.0, 720.0);
 uniform float glow_gain : hint_range(0.0, 2.0) = 1.0;
-uniform float ink_strength : hint_range(0.0, 1.0) = 0.6;
-uniform float light_mode : hint_range(0.0, 1.0) = 0.0;
 // Seconds since the run started: drives the twinkle of the star field.
 uniform float star_time = 0.0;
 uniform float star_seed = 3.0;
@@ -77,21 +73,22 @@ void fragment() {
 	float fade = clamp(COLOR.a, 0.0, 1.0);
 	vec4 nebula = texture(nebula_tex, UV);
 	vec3 screen = texture(screen_texture, SCREEN_UV).rgb;
-	if (light_mode > 0.5) {
-		COLOR = vec4(mix(screen, nebula.rgb, nebula.a * ink_strength * fade), 1.0);
-	} else {
-		// Dust and lit gas both swallow the stars behind them, as the reference's optical depth
-		// does. The falloff is steep because a coverage of 0.85 is dense dust: a linear remainder
-		// would leave a third of the stars alive inside the pillars, where a crowd of single
-		// pixels blinking at the far side of the columns reads as flicker instead of a night sky.
-		vec3 stars = starfield(UV) * (1.0 - smoothstep(0.15, 0.62, clamp(nebula.a, 0.0, 1.0)));
-		float lit = smoothstep(0.15, 0.75, dot(screen, vec3(0.299, 0.587, 0.114)));
-		// Unlike the reference, this gas fills the whole frame and sits above an interface. Thin gas
-		// is therefore pushed back towards the dark surface, where it only tints, while the dust,
-		// the ionised rims and the newborn stars keep their strength: the columns stay readable
-		// over text, and the screen keeps the contrast between the chat and the sky.
-		float presence = 0.35 + 0.65 * smoothstep(0.1, 0.65, clamp(nebula.a, 0.0, 1.0));
-		vec3 emission = (nebula.rgb * presence + stars) * (glow_gain * fade * (1.0 - 0.55 * lit));
-		COLOR = vec4(screen + emission, 1.0);
-	}
+	// Dust and lit gas both swallow the stars behind them, as the reference's optical depth
+	// does. The falloff is steep because a coverage of 0.85 is dense dust: a linear remainder
+	// would leave a third of the stars alive inside the pillars, where a crowd of single
+	// pixels blinking at the far side of the columns reads as flicker instead of a night sky.
+	vec3 stars = starfield(UV) * (1.0 - smoothstep(0.15, 0.62, clamp(nebula.a, 0.0, 1.0)));
+	float screen_luma = dot(screen, vec3(0.299, 0.587, 0.114));
+	float lit = smoothstep(0.15, 0.75, screen_luma);
+	// Unlike the reference, this gas fills the whole frame and sits above an interface. Thin gas
+	// is therefore pushed back towards the dark surface, where it only tints, while the dust,
+	// the ionised rims and the newborn stars keep their strength: the columns stay readable
+	// over text, and the screen keeps the contrast between the chat and the sky.
+	float presence = 0.35 + 0.65 * smoothstep(0.1, 0.65, clamp(nebula.a, 0.0, 1.0));
+	vec3 emission = (nebula.rgb * presence + stars) * (glow_gain * fade * (1.0 - 0.55 * lit));
+	// RGB is emission, so a dark pixel means "no added light", not black paint. Pure addition is
+	// therefore invisible over white. Let the same dust coverage absorb an already-bright screen;
+	// multiplying by screen luminance leaves the established black-background result untouched.
+	float absorption = clamp(nebula.a * screen_luma * 0.78 * fade, 0.0, 0.78);
+	COLOR = vec4(screen * (1.0 - absorption) + emission, 1.0);
 }

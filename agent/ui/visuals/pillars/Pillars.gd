@@ -65,15 +65,12 @@ const END_FLARE := 0.4
 ## The gas is added onto the screen, so the reference colours arrive at full strength while the
 ## interface underneath keeps all of its own contrast.
 const DARK_GLOW_GAIN := 1.0
-## Light themes cannot be brightened, so the same nebula is printed as ink instead, and the star
-## field is dropped: paper has no night sky.
-const LIGHT_INK_STRENGTH := 0.86
 ## Keep the additive sky subordinate to the nebula. Near-white subpixel stars at full strength
 ## produce much harsher local contrast than the broad, filtered gas underneath.
 const DARK_STAR_STRENGTH := 0.55
 const END_SETTLE_MSEC := 900
 const END_SETTLE_FLARE := 0.15
-## The reference palette, kept verbatim on dark themes.
+## The reference palette for the dark background.
 const AMBER_COLOR := Color(0.90, 0.48, 0.12)
 const TEAL_COLOR := Color(0.05, 0.50, 0.62)
 const CRIMSON_COLOR := Color(0.55, 0.06, 0.08)
@@ -140,20 +137,14 @@ func build_surface() -> void:
 	composite_material = ShaderMaterial.new()
 	composite_material.shader = COMPOSITE_SHADER
 	composite_material.set_shader_parameter("nebula_tex", nebula_viewport.get_texture())
-	# An effect is created for the current presentation and lives only for that run, so it does not
-	# subscribe to global theme changes. A later run gets a new effect with the then-current theme.
-	var dark := ThemeColor.is_dark_theme()
-	gas_material.set_shader_parameter("amber_tint", resolved_color(AMBER_COLOR))
-	gas_material.set_shader_parameter("teal_tint", resolved_color(TEAL_COLOR))
-	gas_material.set_shader_parameter("crimson_tint", resolved_color(CRIMSON_COLOR))
-	gas_material.set_shader_parameter("dust_tint", resolved_color(DUST_COLOR))
-	gas_material.set_shader_parameter("front_tint", resolved_color(FRONT_COLOR, 0.9))
+	gas_material.set_shader_parameter("amber_tint", AMBER_COLOR)
+	gas_material.set_shader_parameter("teal_tint", TEAL_COLOR)
+	gas_material.set_shader_parameter("crimson_tint", CRIMSON_COLOR)
+	gas_material.set_shader_parameter("dust_tint", DUST_COLOR)
+	gas_material.set_shader_parameter("front_tint", FRONT_COLOR)
 	gas_material.set_shader_parameter("failure_color", Colors.error)
-	gas_material.set_shader_parameter("light_mode", 0.0 if dark else 1.0)
-	composite_material.set_shader_parameter("light_mode", 0.0 if dark else 1.0)
 	composite_material.set_shader_parameter("glow_gain", DARK_GLOW_GAIN)
-	composite_material.set_shader_parameter("ink_strength", LIGHT_INK_STRENGTH)
-	composite_material.set_shader_parameter("star_strength", DARK_STAR_STRENGTH if dark else 0.0)
+	composite_material.set_shader_parameter("star_strength", DARK_STAR_STRENGTH)
 	composite_rect = ColorRect.new()
 	composite_rect.name = "PillarsComposite"
 	composite_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -328,10 +319,3 @@ func update_render_size() -> void:
 	composite_material.set_shader_parameter("render_size", size.max(Vector2.ONE))
 	render_nebula()
 	pass
-
-
-## A reference swatch on dark; the same hue compressed into the ink band on light themes.
-func resolved_color(authored: Color, light_value_scale: float = 0.68) -> Color:
-	if ThemeColor.is_dark_theme():
-		return authored
-	return VisualColor.ink_color(authored, 0.0, 1.2, light_value_scale)

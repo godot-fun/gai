@@ -46,7 +46,7 @@ static func shader_keeps_the_reference_rule_test() -> void:
 	pass
 
 
-## Dark themes keep the reference swatches untouched; a neon floor would pink the crimson.
+## The effect always uses the original dark-background swatches.
 func palette_matches_the_reference_test() -> void:
 	assert(Pillars.AMBER_COLOR == Color(0.90, 0.48, 0.12))
 	assert(Pillars.TEAL_COLOR == Color(0.05, 0.50, 0.62))
@@ -54,12 +54,8 @@ func palette_matches_the_reference_test() -> void:
 	assert(Pillars.DUST_COLOR == Color(0.30, 0.11, 0.05))
 	assert(Pillars.FRONT_COLOR == Color(1.0, 0.68, 0.38))
 	var effect := make_effect()
-	if ThemeColor.is_dark_theme():
-		assert(effect.gas_material.get_shader_parameter("amber_tint") == Pillars.AMBER_COLOR)
-		assert(effect.gas_material.get_shader_parameter("dust_tint") == Pillars.DUST_COLOR)
-	else:
-		# On paper the same swatches are compressed into the ink band instead.
-		assert(effect.gas_material.get_shader_parameter("amber_tint") == VisualColor.ink_color(Pillars.AMBER_COLOR, 0.0, 1.2, 0.68))
+	assert(effect.gas_material.get_shader_parameter("amber_tint") == Pillars.AMBER_COLOR)
+	assert(effect.gas_material.get_shader_parameter("dust_tint") == Pillars.DUST_COLOR)
 	effect.free()
 	pass
 
@@ -237,7 +233,7 @@ func star_clock_advances_and_resets_test() -> void:
 	pass
 
 
-## The composite receives the sky clock and seed every frame; light themes switch the sky off.
+## The composite receives the sky clock and seed every frame.
 func star_state_is_pushed_test() -> void:
 	var effect := make_effect()
 	effect.nebula_seed = 42.0
@@ -245,8 +241,7 @@ func star_state_is_pushed_test() -> void:
 	effect.apply_star_state()
 	assert(is_equal_approx(effect.composite_material.get_shader_parameter("star_time"), 12.5))
 	assert(is_equal_approx(effect.composite_material.get_shader_parameter("star_seed"), 42.0))
-	var expected := Pillars.DARK_STAR_STRENGTH if ThemeColor.is_dark_theme() else 0.0
-	assert(is_equal_approx(effect.composite_material.get_shader_parameter("star_strength"), expected))
+	assert(is_equal_approx(effect.composite_material.get_shader_parameter("star_strength"), Pillars.DARK_STAR_STRENGTH))
 	effect.free()
 	pass
 
@@ -260,27 +255,28 @@ static func thin_gas_only_tints_the_screen_test() -> void:
 	pass
 
 
-## The nebula is added over the screen on dark themes and blended in as ink on light ones.
-func theme_presentation_picks_the_blend_test() -> void:
+## The dark-background nebula keeps the screen and adds its emission after absorption.
+func dark_presentation_uses_emissive_blend_test() -> void:
 	var effect := make_effect()
 	assert(is_equal_approx(effect.composite_material.get_shader_parameter("glow_gain"), Pillars.DARK_GLOW_GAIN))
-	assert(is_equal_approx(effect.composite_material.get_shader_parameter("ink_strength"), Pillars.LIGHT_INK_STRENGTH))
 	var source: String = Pillars.COMPOSITE_SHADER.code
-	# The composite keeps the screen and only adds the emission, which keeps the chat legible.
+	# The composite keeps the screen and adds the emission, which keeps the chat legible.
 	assert(source.contains("hint_screen_texture"))
-	assert(source.contains("screen + emission"))
+	assert(source.contains("+ emission"))
 	assert(source.contains("nebula.rgb * presence + stars"))
-	assert(source.contains("mix(screen, nebula.rgb"))
+	assert(not source.contains("light_mode"))
+	assert(not source.contains("ink_strength"))
 	effect.free()
 	pass
 
 
-## The effect snapshots the current theme when it is built; its short lifetime does not warrant a
-## global signal subscription, and the next run will be built from the then-current theme.
-static func theme_is_not_observed_after_creation_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/pillars/Pillars.gd")
-	assert(not source.contains("theme_changed.connect"))
-	assert(not source.contains("func update_theme_presentation"))
+## Dark gas is zero emission rather than black paint. Its coverage must absorb a bright screen or
+## the whole effect mathematically disappears over white; luma gating preserves the black result.
+static func dust_absorbs_bright_backgrounds_test() -> void:
+	var source: String = Pillars.COMPOSITE_SHADER.code
+	assert(source.contains("float screen_luma = dot(screen"))
+	assert(source.contains("nebula.a * screen_luma * 0.78 * fade"))
+	assert(source.contains("screen * (1.0 - absorption) + emission"))
 	pass
 
 

@@ -19,8 +19,8 @@ render_mode unshaded, blend_disabled;
 // per pixel, so it runs at a fraction of the window resolution and a fraction of the frame rate,
 // while the cheap composite keeps the chat underneath perfectly sharp.
 //
-// Output: RGB is the emission (dark themes) or the ink wash (light themes), alpha is the coverage
-// used by the composite to hide the stars behind the gas. The star field is not rendered here: it
+// Output: RGB is the emission and alpha is the coverage used by the composite to hide the stars
+// behind the gas. The star field is not rendered here: it
 // lives in the composite pass, where it can stay sharp at the full window resolution.
 //
 // p5 renders in a texture space whose v runs upward, so the field is flipped into Godot's UV;
@@ -48,7 +48,6 @@ uniform float activity : hint_range(0.0, 1.0) = 0.0;
 // One-shot brightening of the ionised front, used by turns, finished messages and the end of a run.
 uniform float flare : hint_range(0.0, 1.0) = 0.0;
 uniform float failure_tint : hint_range(0.0, 1.0) = 0.0;
-uniform float light_mode : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 amber_tint : source_color = vec4(0.90, 0.48, 0.12, 1.0);
 uniform vec4 teal_tint : source_color = vec4(0.05, 0.50, 0.62, 1.0);
 uniform vec4 crimson_tint : source_color = vec4(0.55, 0.06, 0.08, 1.0);
@@ -202,15 +201,5 @@ void fragment() {
 	// The reference draws into an 8-bit canvas, so its tone-mapped emission clips at white. Keep
 	// that clip: without it the crowded front piles up past white and blooms into a grey disc.
 	emission = min(emission, vec3(1.0));
-	if (light_mode > 0.5) {
-		// Paper cannot be brightened, so the nebula is printed instead: the dust that keeps the
-		// pillars is the ink, and the ionised gas around it is left as bare paper. The glow
-		// becomes negative space, which is what a print of an emission nebula does.
-		float ink = clamp(dust * 1.05 + body * 0.2, 0.0, 1.0) * (1.0 - 0.4 * spot_light);
-		vec3 ink_color = dust_tint.rgb * (0.55 + 0.75 * gas);
-		ink_color = mix(ink_color, crimson_tint.rgb, smoothstep(0.55, 0.9, gas) * 0.45);
-		emission = clamp(ink_color, 0.0, 1.0);
-		coverage = clamp(ink * vignette, 0.0, 1.0);
-	}
 	COLOR = vec4(emission, coverage);
 }
