@@ -327,7 +327,15 @@
       "visual_matrix_rain_3d": "Matrix Rain 3D",
       "visual_shells": "Shells",
       "visual_pillars": "Pillars",
-      "visual_luar_do_sertao": "Luar do Sertão"
+      "visual_backlands_moonlight": "Backlands Moonlight",
+      "visual_moonlight_on_water": "Moonlight on Water",
+      "visual_golden_trumpet_tree": "Golden Trumpet Tree",
+      "visual_crimson_dusk": "Crimson Dusk",
+      "visual_snow_bus": "Snow Bus",
+      "visual_urban_sunset": "Urban Sunset",
+      "visual_golden_dawn": "Golden Dawn",
+      "visual_aurora_boreal": "Aurora Boreal",
+      "visual_drifting_clouds": "Drifting Clouds"
     },
     "sidebar": {
       "new_session": "+ New Agent",

@@ -69,7 +69,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 		],
 	},
 	{
-		"title": "Nature",
+		"title": "Physics",
 		"effects": [
 			{"type": VisualControl.Type.TAI_CHI, "label": "Tai Chi"},
 			{"type": VisualControl.Type.FERROFLUID, "label": "Ferrofluid"},
@@ -79,7 +79,20 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 			{"type": VisualControl.Type.SAND_DUNES, "label": "Sand Dunes"},
 			{"type": VisualControl.Type.NOISE_TERRAIN, "label": "Noise Terrain"},
 			{"type": VisualControl.Type.PERLIN_LANDSCAPE, "label": "Perlin Landscape"},
-			{"type": VisualControl.Type.LUAR_DO_SERTAO, "label": "Luar do Sertão"},
+		],
+	},
+	{
+		"title": "Nature",
+		"effects": [
+			{"type": VisualControl.Type.BACKLANDS_MOONLIGHT, "label": "Backlands Moonlight"},
+			{"type": VisualControl.Type.MOONLIGHT_ON_WATER, "label": "Moonlight on Water"},
+			{"type": VisualControl.Type.GOLDEN_TRUMPET_TREE, "label": "Golden Trumpet Tree"},
+			{"type": VisualControl.Type.CRIMSON_DUSK, "label": "Crimson Dusk"},
+			{"type": VisualControl.Type.SNOW_BUS, "label": "Snow Bus"},
+			{"type": VisualControl.Type.URBAN_SUNSET, "label": "Urban Sunset"},
+			{"type": VisualControl.Type.GOLDEN_DAWN, "label": "Golden Dawn"},
+			{"type": VisualControl.Type.AURORA_BOREAL, "label": "Aurora Boreal"},
+			{"type": VisualControl.Type.DRIFTING_CLOUDS, "label": "Drifting Clouds"},
 		],
 	},
 	{

@@ -84,7 +84,15 @@ enum Type {
 	MATRIX_RAIN_3D,
 	SHELLS,
 	PILLARS,
-	LUAR_DO_SERTAO,
+	BACKLANDS_MOONLIGHT,
+	MOONLIGHT_ON_WATER,
+	GOLDEN_TRUMPET_TREE,
+	CRIMSON_DUSK,
+	SNOW_BUS,
+	URBAN_SUNSET,
+	GOLDEN_DAWN,
+	AURORA_BOREAL,
+	DRIFTING_CLOUDS,
 }
 
 
@@ -263,8 +271,24 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return Shells.new()
 		Type.PILLARS:
 			return Pillars.new()
-		Type.LUAR_DO_SERTAO:
-			return LuarDoSertao.new()
+		Type.BACKLANDS_MOONLIGHT:
+			return BacklandsMoonlight.new()
+		Type.MOONLIGHT_ON_WATER:
+			return MoonlightOnWater.new()
+		Type.GOLDEN_TRUMPET_TREE:
+			return GoldenTrumpetTree.new()
+		Type.CRIMSON_DUSK:
+			return CrimsonDusk.new()
+		Type.SNOW_BUS:
+			return SnowBus.new()
+		Type.URBAN_SUNSET:
+			return UrbanSunset.new()
+		Type.GOLDEN_DAWN:
+			return GoldenDawn.new()
+		Type.AURORA_BOREAL:
+			return AuroraBoreal.new()
+		Type.DRIFTING_CLOUDS:
+			return DriftingClouds.new()
 	return null
 
 

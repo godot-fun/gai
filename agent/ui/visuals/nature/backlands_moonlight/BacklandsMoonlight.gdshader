@@ -4,7 +4,7 @@ render_mode unshaded, blend_mix;
 // A Godot canvas-shader port of amycardoso's MIT-licensed p5 sketch "Luar do Sertão":
 // https://github.com/amycardoso/creative-coding/tree/main/sketches/landscape/luar-do-sertao
 // The sky wash, stars, low moon, serra ridge, caatinga ground and vignette are analytic here;
-// the mandacaru cacti, windmill and fireflies are CPU drawn above this canvas by LuarDoSertao.gd.
+// the mandacaru cacti, windmill and fireflies are CPU drawn above this canvas by BacklandsMoonlight.gd.
 //
 // The p5 original paints a 800x800 still at full opacity. This overlay keeps the same palette
 // but stays translucent where chat text lives, so the authored wash never hides the transcript.

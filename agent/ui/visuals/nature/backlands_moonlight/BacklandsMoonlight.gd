@@ -1,4 +1,4 @@
-class_name LuarDoSertao
+class_name BacklandsMoonlight
 extends VisualEffect
 
 ## A Godot interpretation of amycardoso's MIT-licensed p5 sketch "Luar do Sertão":
@@ -9,7 +9,7 @@ extends VisualEffect
 ## drawn above it so the rotor can spin and the fireflies can answer agent activity. Every run
 ## reseeds the scene the way the source's "Regenerate" button does, so each render is unique.
 
-const SCENE_SHADER: Shader = preload("res://agent/ui/visuals/luar_do_sertao/LuarDoSertao.gdshader")
+const SCENE_SHADER: Shader = preload("res://agent/ui/visuals/nature/backlands_moonlight/BacklandsMoonlight.gdshader")
 ## The source composes on a 800x800 square; every silhouette size below is a fraction of the
 ## render height so the scene keeps its proportions on wide viewports.
 const HORIZON := 0.72
@@ -59,8 +59,8 @@ class Firefly extends RefCounted:
 
 ## Silhouettes and fireflies painted above the shader sky. One canvas item keeps the whole lit
 ## scene down to a single queue_redraw per frame.
-class SertaoLayer extends Control:
-	var host: LuarDoSertao
+class SilhouetteLayer extends Control:
+	var host: BacklandsMoonlight
 
 	func _draw() -> void:
 		if host != null:
@@ -70,7 +70,7 @@ class SertaoLayer extends Control:
 
 var canvas: ColorRect
 var shader_material: ShaderMaterial
-var layer: SertaoLayer
+var layer: SilhouetteLayer
 var cacti: Array[Cactus] = []
 var fireflies: Array[Firefly] = []
 ## Static caatinga tufts: x fraction, y fraction, height fraction.
@@ -100,15 +100,15 @@ var target_failure_pulse := 0.0
 func _ready() -> void:
 	super._ready()
 	canvas = ColorRect.new()
-	canvas.name = "LuarDoSertaoCanvas"
+	canvas.name = "BacklandsMoonlightCanvas"
 	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shader_material = ShaderMaterial.new()
 	shader_material.shader = SCENE_SHADER
 	canvas.material = shader_material
 	add_child(canvas)
-	layer = SertaoLayer.new()
-	layer.name = "LuarDoSertaoSilhouettes"
+	layer = SilhouetteLayer.new()
+	layer.name = "BacklandsMoonlightSilhouettes"
 	layer.host = self
 	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
