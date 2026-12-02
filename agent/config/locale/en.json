@@ -324,7 +324,9 @@
       "visual_noise_terrain": "Noise Terrain",
       "visual_perlin_landscape": "Perlin Landscape",
       "visual_retro_shooter": "Retro Shooter",
-      "visual_matrix_rain_3d": "Matrix Rain 3D"
+      "visual_matrix_rain_3d": "Matrix Rain 3D",
+      "visual_shells": "Shells",
+      "visual_pillars": "Pillars"
     },
     "sidebar": {
       "new_session": "+ New Agent",

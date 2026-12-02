@@ -82,6 +82,8 @@ enum Type {
 	PERLIN_LANDSCAPE,
 	RETRO_SHOOTER,
 	MATRIX_RAIN_3D,
+	SHELLS,
+	PILLARS,
 }
 
 
@@ -256,6 +258,10 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return RetroShooter.new()
 		Type.MATRIX_RAIN_3D:
 			return MatrixRain3D.new()
+		Type.SHELLS:
+			return Shells.new()
+		Type.PILLARS:
+			return Pillars.new()
 	return null
 
 
