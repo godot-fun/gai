@@ -85,10 +85,14 @@ void fragment() {
 	// the ionised rims and the newborn stars keep their strength: the columns stay readable
 	// over text, and the screen keeps the contrast between the chat and the sky.
 	float presence = 0.35 + 0.65 * smoothstep(0.1, 0.65, clamp(nebula.a, 0.0, 1.0));
-	vec3 emission = (nebula.rgb * presence + stars) * (glow_gain * fade * (1.0 - 0.55 * lit));
+	// A bright surface has no headroom for additive light. Suppress it more strongly there so it
+	// cannot wash the newly darkened dust back towards white; a black surface keeps full emission.
+	vec3 emission = (nebula.rgb * presence + stars) * (glow_gain * fade * (1.0 - 0.75 * lit));
 	// RGB is emission, so a dark pixel means "no added light", not black paint. Pure addition is
 	// therefore invisible over white. Let the same dust coverage absorb an already-bright screen;
 	// multiplying by screen luminance leaves the established black-background result untouched.
-	float absorption = clamp(nebula.a * screen_luma * 0.78 * fade, 0.0, 0.78);
+	// The sublinear coverage curve gives translucent smoke enough weight to remain legible on white.
+	float absorption_mask = pow(clamp(nebula.a, 0.0, 1.0), 0.65);
+	float absorption = clamp(absorption_mask * screen_luma * 0.9 * fade, 0.0, 0.9);
 	COLOR = vec4(screen * (1.0 - absorption) + emission, 1.0);
 }

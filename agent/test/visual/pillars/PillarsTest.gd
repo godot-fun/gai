@@ -275,7 +275,9 @@ func dark_presentation_uses_emissive_blend_test() -> void:
 static func dust_absorbs_bright_backgrounds_test() -> void:
 	var source: String = Pillars.COMPOSITE_SHADER.code
 	assert(source.contains("float screen_luma = dot(screen"))
-	assert(source.contains("nebula.a * screen_luma * 0.78 * fade"))
+	assert(source.contains("pow(clamp(nebula.a, 0.0, 1.0), 0.65)"))
+	assert(source.contains("absorption_mask * screen_luma * 0.9 * fade"))
+	assert(source.contains("1.0 - 0.75 * lit"))
 	assert(source.contains("screen * (1.0 - absorption) + emission"))
 	pass
 
