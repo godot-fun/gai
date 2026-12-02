@@ -7,7 +7,8 @@ extends VisualEffect
 ## fall past it. The CPU only moves and projects one quad per column into a single
 ## [MultiMeshInstance2D] buffer; [MatrixRain3D.gdshader] scrolls a katakana atlas along each quad.
 ## Reasoning speeds the fall, streamed answers brighten the heads, and each running tool claims a
-## near column in the accent color that turns success or error when the tool ends.
+## near column that turns success or error when the tool ends. Complete transcript sentences from
+## [ChatEntryCursor] fall as readable glyph columns between the rain.
 
 const RAIN_SHADER: Shader = preload("res://agent/ui/visuals/matrix_rain_3d/MatrixRain3D.gdshader")
 const COLUMN_COUNT := 700
@@ -34,10 +35,27 @@ const ATLAS_CELL := 64
 const ATLAS_FONT_SIZE := 44
 const ATLAS_SEED := 1999
 const GLYPHS := "ﾊﾐﾋｰｳｼﾅﾓﾆｻﾜﾂｵﾘｱﾎﾃﾏｹﾒｴｶｷﾑﾕﾗｾﾈｽﾀﾇﾍｦｲｸｺabcdef0123456789"
+const MAX_SENTENCE_STREAMS := 6
+const MAX_SENTENCE_CHARS := 48
+const SENTENCE_DEPTH_MIN := 18.0
+const SENTENCE_DEPTH_MAX := 40.0
+const SENTENCE_FALL_SPEED := 7.0
+const SENTENCE_FONT_SHARE := 0.78
 ## Floats per instance in [member MultiMesh.buffer]: Transform2D (8), color (4), custom (4).
 const INSTANCE_STRIDE := 16
 
 enum ToolState { NONE, RUNNING, SUCCESS, FAILED }
+
+
+## One transcript sentence hanging in world space; [member top_y] is its first glyph and each
+## later glyph sits one world unit lower, so the sentence reads downward and its end leads.
+class SentenceStream extends RefCounted:
+	var text: String = ""
+	var x: float = 0.0
+	var top_y: float = 0.0
+	var z: float = 0.0
+	var speed: float = 1.0
+	var color: Color = Color.WHITE
 
 var rain: MultiMeshInstance2D
 var rain_multimesh: MultiMesh
@@ -55,6 +73,9 @@ var highlights := PackedFloat32Array()
 var tool_states := PackedInt32Array()
 var release_pending := PackedByteArray()
 var tool_columns: Dictionary[String, int] = {}
+var sentences: Array[SentenceStream] = []
+var view_basis := Basis.IDENTITY
+var focal := 1.0
 var rng := RandomNumberGenerator.new()
 var scroll_time := 0.0
 var flicker_time := 0.0
@@ -103,6 +124,7 @@ func create_rain_renderer() -> void:
 	rain.name = "MatrixRain3DColumns"
 	rain.multimesh = rain_multimesh
 	rain.material = rain_material
+	rain.show_behind_parent = true
 	add_child(rain)
 	pass
 
@@ -177,6 +199,7 @@ func clear_tool_column(index: int) -> void:
 
 func on_agent_start(_session_id: int) -> void:
 	reset_columns()
+	sentences.clear()
 	ending = false
 	end_speed_scale = 1.0
 	reasoning_energy = 0.25
@@ -257,10 +280,36 @@ func _process(delta: float) -> void:
 	if not visible or rain_multimesh == null:
 		return
 	var frame_delta := minf(delta, 0.1)
+	if not ending and sentences.size() < MAX_SENTENCE_STREAMS and not RuntimeManager.runtimes.is_empty():
+		var sentence := ChatEntryCursor.take_next_sentence()
+		if not sentence.is_empty():
+			var kind := sentence.entry.kind if sentence.entry != null else ChatEntry.KIND_AGENT
+			spawn_sentence(sentence.text, ChatEntryCursor.color_for_entry_kind(kind))
 	advance(frame_delta)
 	update_camera(frame_delta, get_local_mouse_position())
 	update_instances()
 	apply_shader_state()
+	queue_redraw()
+	pass
+
+
+## Collapses whitespace so each glyph occupies one rain cell, and drops the sentence in just
+## above the frustum at a mid depth where its glyphs stay legible.
+func spawn_sentence(text: String, color: Color) -> void:
+	var glyphs := text.replace(" ", "").replace("\t", "").replace("\n", "").replace("\r", "").left(MAX_SENTENCE_CHARS)
+	if glyphs.is_empty() or sentences.size() >= MAX_SENTENCE_STREAMS:
+		return
+	var depth := rng.randf_range(SENTENCE_DEPTH_MIN, SENTENCE_DEPTH_MAX)
+	var half_height := tan(deg_to_rad(FOV_DEGREES * 0.5)) * depth
+	var aspect := size.x / size.y if size.y > 1.0 else 16.0 / 9.0
+	var stream := SentenceStream.new()
+	stream.text = glyphs
+	stream.x = rng.randf_range(-0.75, 0.75) * half_height * aspect
+	stream.top_y = half_height + float(glyphs.length())
+	stream.z = CAMERA_Z - depth
+	stream.speed = rng.randf_range(0.85, 1.25)
+	stream.color = color
+	sentences.append(stream)
 	pass
 
 
@@ -278,6 +327,13 @@ func advance(delta: float) -> void:
 		var state := tool_states[index]
 		if state == ToolState.SUCCESS or state == ToolState.FAILED:
 			highlights[index] = move_toward(highlights[index], 0.6, delta * 0.7)
+	var sentence_fall := SENTENCE_FALL_SPEED * (1.0 + reasoning_energy * 0.6) * end_speed_scale * delta
+	for index in range(sentences.size() - 1, -1, -1):
+		var stream := sentences[index]
+		stream.top_y -= stream.speed * sentence_fall
+		var bottom_edge := -tan(deg_to_rad(FOV_DEGREES * 0.5)) * (CAMERA_Z - stream.z) - 1.0
+		if stream.top_y < bottom_edge:
+			sentences.remove_at(index)
 	pass
 
 
@@ -297,9 +353,9 @@ func update_camera(delta: float, pointer: Vector2) -> void:
 func update_instances() -> void:
 	if size.x < 2.0 or size.y < 2.0 or xs.size() != COLUMN_COUNT:
 		return
-	var view_basis := Basis.from_euler(Vector3(pitch, yaw, 0.0)).transposed()
+	view_basis = Basis.from_euler(Vector3(pitch, yaw, 0.0)).transposed()
 	var center := size * 0.5
-	var focal := size.y * 0.5 / tan(deg_to_rad(FOV_DEGREES * 0.5))
+	focal = size.y * 0.5 / tan(deg_to_rad(FOV_DEGREES * 0.5))
 	var half_column := view_basis * Vector3(0.0, COLUMN_HEIGHT * 0.5, 0.0)
 	var base_tint := matrix_color.lerp(error_color, error_pulse * 0.6)
 	for index in range(COLUMN_COUNT):
@@ -344,6 +400,31 @@ func update_instances() -> void:
 	pass
 
 
+func _draw() -> void:
+	var center := size * 0.5
+	var font := Fonts.semibold()
+	var dark := ThemeColor.is_dark_theme()
+	for stream: SentenceStream in sentences:
+		var last := stream.text.length() - 1
+		for index in range(stream.text.length()):
+			var view_point := view_basis * Vector3(stream.x, stream.top_y - float(index), stream.z - CAMERA_Z)
+			var depth := -view_point.z
+			if depth <= NEAR_DEPTH * 2.0:
+				continue
+			var position := project(view_point, center, focal)
+			var font_size := clampi(roundi(focal / depth * SENTENCE_FONT_SHARE), 8, 72)
+			if position.y < -font_size or position.y > size.y + font_size:
+				continue
+			var fade := 1.0 - smoothstep(FADE_START_DISTANCE, FADE_END_DISTANCE, view_point.length())
+			var color := stream.color
+			var alpha := 0.82
+			if index == last:
+				color = stream.color.lerp(Color.WHITE, 0.7) if dark else stream.color
+				alpha = 1.0
+			draw_centered_text(position + Vector2(0.0, font_size * 0.36), stream.text.substr(index, 1), font, font_size, VisualColor.stroke(color, alpha * fade))
+	pass
+
+
 func hide_instance(offset: int) -> void:
 	for slot: int in range(INSTANCE_STRIDE):
 		instance_buffer[offset + slot] = 0.0
@@ -377,9 +458,9 @@ func apply_shader_state() -> void:
 
 
 func sync_palette() -> void:
-	var accent := ThemeColor.accent_theme_color()
-	matrix_color = VisualColor.appearance_color(ThemeColor.promote(BASE_MATRIX_COLOR.lerp(accent, 0.34)))
-	tool_color = VisualColor.appearance_color(accent)
+	## Keep the rain itself classic Matrix green; only dark/light intensity follows theme.
+	matrix_color = VisualColor.appearance_color(BASE_MATRIX_COLOR)
+	tool_color = VisualColor.appearance_color(BASE_MATRIX_COLOR)
 	success_color = VisualColor.appearance_color(Colors.success)
 	error_color = VisualColor.appearance_color(Colors.error)
 	if rain_material != null:

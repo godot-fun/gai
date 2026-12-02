@@ -136,6 +136,41 @@ func tools_claim_and_release_columns_test() -> void:
 	pass
 
 
+func sentences_spawn_fall_and_leave_test() -> void:
+	var effect := MatrixRain3D.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.reset_columns()
+	effect.spawn_sentence("Hello  world,\n真实 句子。", Color.GREEN)
+	assert(effect.sentences.size() == 1)
+	var stream := effect.sentences[0]
+	assert(stream.text == "Helloworld,真实句子。")
+	var depth := MatrixRain3D.CAMERA_Z - stream.z
+	assert(depth >= MatrixRain3D.SENTENCE_DEPTH_MIN and depth <= MatrixRain3D.SENTENCE_DEPTH_MAX)
+	var start_y := stream.top_y
+	effect.advance(0.1)
+	assert(stream.top_y < start_y)
+	stream.top_y = -1000.0
+	effect.advance(0.01)
+	assert(effect.sentences.is_empty())
+	effect.free()
+	pass
+
+
+func sentences_are_capped_test() -> void:
+	var effect := MatrixRain3D.new()
+	effect.spawn_sentence("   ", Color.GREEN)
+	assert(effect.sentences.is_empty())
+	effect.spawn_sentence("x".repeat(MatrixRain3D.MAX_SENTENCE_CHARS + 20), Color.GREEN)
+	assert(effect.sentences[0].text.length() == MatrixRain3D.MAX_SENTENCE_CHARS)
+	for index in range(MatrixRain3D.MAX_SENTENCE_STREAMS + 3):
+		effect.spawn_sentence("line %d." % index, Color.GREEN)
+	assert(effect.sentences.size() == MatrixRain3D.MAX_SENTENCE_STREAMS)
+	effect.on_agent_start(1)
+	assert(effect.sentences.is_empty())
+	effect.free()
+	pass
+
+
 func agent_end_drops_rain_test() -> void:
 	var effect := MatrixRain3D.new()
 	effect.reset_columns()
