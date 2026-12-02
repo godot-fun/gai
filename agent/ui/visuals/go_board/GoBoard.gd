@@ -571,11 +571,11 @@ func sync_palette() -> void:
 		black_rim = Color(0.7, 0.78, 0.92)
 		white_fill = Color(0.96, 0.97, 1.0)
 		white_rim = Color(1.0, 1.0, 1.0)
-		return
-	black_fill = Color(0.12, 0.13, 0.18)
-	black_rim = Color(0.34, 0.38, 0.46)
-	white_fill = Color(0.84, 0.85, 0.85)
-	white_rim = Color(0.28, 0.31, 0.38)
+	else:
+		black_fill = Color(0.12, 0.13, 0.18)
+		black_rim = Color(0.34, 0.38, 0.46)
+		white_fill = Color(0.84, 0.85, 0.85)
+		white_rim = Color(0.28, 0.31, 0.38)
 	if starfield != null:
 		starfield.sync_palette()
 	pass

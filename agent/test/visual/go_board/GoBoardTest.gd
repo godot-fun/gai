@@ -157,6 +157,24 @@ func starfield_background_is_attached_test() -> void:
 	pass
 
 
+static func starfield_light_theme_uses_night_veil_test() -> void:
+	var starfield := GoBoardStarfield.new()
+	starfield.build_scene()
+	var was_dark := ThemeColor.is_dark_theme()
+	ThemeColor.set_theme(ThemeColor.ThemeEnum.DARK)
+	starfield.sync_palette()
+	assert(not starfield.veil.visible)
+	var dark_cyan := starfield.cyan
+	ThemeColor.set_theme(ThemeColor.ThemeEnum.LIGHT)
+	starfield.sync_palette()
+	assert(starfield.veil.visible)
+	assert(starfield.cyan.v >= dark_cyan.v * 0.9)
+	assert(float(starfield.veil_material.get_shader_parameter("strength")) > 0.0)
+	ThemeColor.set_theme(ThemeColor.ThemeEnum.DARK if was_dark else ThemeColor.ThemeEnum.LIGHT)
+	starfield.free()
+	pass
+
+
 func board_survives_a_full_event_sequence_in_tree_test() -> void:
 	var scene_tree := Engine.get_main_loop() as SceneTree
 	var effect := GoBoard.new()
