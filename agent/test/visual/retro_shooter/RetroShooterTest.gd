@@ -15,7 +15,6 @@ static func agent_events_drive_combat_test() -> void:
 	assert(effect.shot_charge > 0.0)
 	assert(effect.enemies.size() == 1)
 	assert(StringUtils.is_not_blank(str(effect.enemies[0]["label"])))
-	assert(effect.active_tools.has("call-1"))
 	effect.free()
 	pass
 
@@ -66,7 +65,6 @@ static func swept_bullet_hit_destroys_enemy_test() -> void:
 	effect.update_bullets(0.1)
 	assert(effect.bullets.is_empty())
 	assert(effect.enemies.is_empty())
-	assert(effect.score == 100)
 	effect.free()
 	pass
 
@@ -174,5 +172,130 @@ static func enemy_ship_collision_uses_particle_explosion_test() -> void:
 	assert(effect.particles.any(func(particle: Dictionary) -> bool: return bool(particle["streak"])))
 	assert(is_equal_approx(effect.shake, 1.0))
 	assert(is_equal_approx(effect.flash, 1.0))
+	effect.free()
+	pass
+
+
+static func targeting_prioritizes_nearest_enemy_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.enemies.append({"id": "far", "label": "远", "x": 0.2, "depth": 0.2, "drift": 0.0, "color": Color.WHITE, "hit": 0.0})
+	effect.enemies.append({"id": "near", "label": "近", "x": 0.7, "depth": 0.8, "drift": 0.0, "color": Color.WHITE, "hit": 0.0})
+	effect.retarget_ship()
+	assert(effect.target_enemy_id == "near")
+	assert(is_equal_approx(effect.ship_target_x, effect.enemy_position(effect.enemies[1]).x / effect.size.x))
+	effect.free()
+	pass
+
+
+static func spawn_clearance_ignores_enemies_that_left_spawn_area_test() -> void:
+	var effect := RetroShooter.new()
+	effect.enemies.append({"id": "far", "label": "A", "x": 0.3, "depth": 0.2, "drift": 0.0, "color": Color.WHITE, "hit": 0.0})
+	effect.enemies.append({"id": "near", "label": "B", "x": 0.8, "depth": 0.7, "drift": 0.0, "color": Color.WHITE, "hit": 0.0})
+	assert(is_equal_approx(effect.spawn_clearance(0.32), 0.02))
+	assert(is_equal_approx(effect.spawn_clearance(0.8), 0.5))
+	effect.free()
+	pass
+
+
+static func ion_explosion_scales_with_enemy_depth_test() -> void:
+	var effect := RetroShooter.new()
+	effect.spawn_impact(Vector2.ZERO, Color.WHITE, 0.6)
+	effect.spawn_impact(Vector2.ZERO, Color.WHITE, 1.2)
+	assert(is_equal_approx(float(effect.impacts[0]["scale"]), 0.6))
+	assert(is_equal_approx(float(effect.impacts[1]["scale"]), 1.2))
+	effect.free()
+	pass
+
+
+static func consecutive_hits_build_combo_test() -> void:
+	var effect := RetroShooter.new()
+	effect.register_combo_hit()
+	assert(effect.combo == 1)
+	effect.register_combo_hit()
+	assert(effect.combo == 2)
+	effect.combo_timer = 0.0
+	effect.register_combo_hit()
+	assert(effect.combo == 1)
+	effect.free()
+	pass
+
+
+static func ship_recovery_blinks_without_hiding_ship_permanently_test() -> void:
+	var effect := RetroShooter.new()
+	effect.ship_recovery = RetroShooter.SHIP_RECOVERY_DURATION
+	var first_state := effect.should_draw_ship()
+	effect.ship_recovery -= 1.0 / 24.0
+	assert(effect.should_draw_ship() != first_state)
+	effect.ship_recovery = 0.0
+	assert(effect.should_draw_ship())
+	effect.free()
+	pass
+
+
+static func bullets_always_fire_straight_up_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.ship_position = Vector2(640.0, 648.0)
+	effect.enemies.append({"id": "far-left", "label": "远", "x": 0.2, "depth": 0.2, "drift": 0.0, "color": Color.WHITE, "hit": 0.0})
+	effect.enemies.append({"id": "near-right", "label": "近", "x": 0.75, "depth": 0.8, "drift": 0.0, "color": Color.WHITE, "hit": 0.0})
+	effect.append_straight_bullet(effect.ship_position)
+	var velocity := Vector2(float(effect.bullets[0]["vx"]), float(effect.bullets[0]["vy"]))
+	assert(velocity.is_equal_approx(Vector2.UP * RetroShooter.BULLET_SPEED))
+	assert(effect.bullets[0]["target_id"] == "near-right")
+	effect.free()
+	pass
+
+
+static func straight_bullet_never_changes_horizontal_position_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.ship_position = Vector2(640.0, 648.0)
+	effect.append_straight_bullet(effect.ship_position)
+	var original_x := float(effect.bullets[0]["x"])
+	for frame in range(10):
+		effect.update_bullets(1.0 / 60.0)
+		assert(is_equal_approx(float(effect.bullets[0]["x"]), original_x))
+	effect.free()
+	pass
+
+
+static func ship_moves_toward_target_at_constant_speed_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.ship_position = Vector2(300.0, 648.0)
+	effect.enemies.append({"id": "target", "label": "目标", "x": 0.8, "depth": 1.0, "drift": 0.0, "color": Color.WHITE, "hit": 0.0})
+	var first_x := effect.ship_position.x
+	effect.update_ship(0.1)
+	var first_distance := effect.ship_position.x - first_x
+	var second_x := effect.ship_position.x
+	effect.update_ship(0.1)
+	var second_distance := effect.ship_position.x - second_x
+	assert(is_equal_approx(first_distance, RetroShooter.SHIP_MOVE_SPEED * 0.1))
+	assert(is_equal_approx(second_distance, first_distance))
+	effect.free()
+	pass
+
+
+static func automatic_fire_waits_until_ship_is_aligned_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.ship_position = Vector2(200.0, 648.0)
+	var enemy := {"id": "target", "label": "long-target", "x": 0.75, "depth": 0.7, "drift": 0.0, "color": Color.WHITE, "hit": 0.0}
+	effect.enemies.append(enemy)
+	assert(not effect.can_fire_at_target())
+	effect.ship_position.x = effect.enemy_position(enemy).x
+	assert(effect.can_fire_at_target())
+	effect.enemies.clear()
+	assert(effect.can_fire_at_target())
+	effect.free()
+	pass
+
+
+static func enemy_hit_radius_uses_actual_font_width_test() -> void:
+	var effect := RetroShooter.new()
+	var narrow := {"label": "i", "depth": 0.7}
+	var wide := {"label": "internationalization", "depth": 0.7}
+	assert(effect.enemy_hit_radius(wide) > effect.enemy_hit_radius(narrow))
 	effect.free()
 	pass

@@ -9,8 +9,10 @@ const TRAIL_COUNT := 12
 const GRID_LANES := 15
 const GRID_ROWS := 14
 const SHIP_Y_SHARE := 0.9
-const SHIP_RESPONSE := 4.5
+const SHIP_MOVE_SPEED := 780.0
 const BULLET_SPEED := 760.0
+const LOCKED_HIT_PADDING := 5.0
+const MAX_SHOT_CHARGE := 6.0
 const ENEMY_APPROACH_SPEED := 0.22
 const ENEMY_SPAWN_INTERVAL := 0.6
 const ENEMY_SPAWN_RETRY := 0.18
@@ -20,6 +22,10 @@ const MAX_PARTICLES := 180
 const MAX_IMPACTS := 16
 const IMPACT_DURATION := 0.34
 const SHIP_HIT_RADIUS := 24.0
+const SPAWN_CLEARANCE := 0.16
+const SPAWN_CANDIDATES := 7
+const COMBO_WINDOW := 1.5
+const SHIP_RECOVERY_DURATION := 0.45
 
 var stars: Array[Vector3] = []
 var bullets: Array[Dictionary] = []
@@ -27,7 +33,6 @@ var enemies: Array[Dictionary] = []
 var particles: Array[Dictionary] = []
 var impacts: Array[Dictionary] = []
 var trail: Array[Vector2] = []
-var active_tools: Dictionary[String, bool] = {}
 var enemy_tokens: Dictionary[int, Array] = {}
 var ship_position := Vector2.ZERO
 var ship_target_x: float = 0.5
@@ -35,10 +40,13 @@ var elapsed: float = 0.0
 var shot_charge: float = 0.0
 var shake: float = 0.0
 var flash: float = 0.0
-var score: int = 0
 var session_id: int = 0
 var enemy_spawn_timer: float = 0.0
 var ambient_enemy_id: int = 0
+var target_enemy_id: String = ""
+var combo: int = 0
+var combo_timer: float = 0.0
+var ship_recovery: float = 0.0
 var running: bool = false
 var reasoning: bool = false
 
@@ -62,15 +70,17 @@ func on_agent_start(current_session_id: int) -> void:
 	shot_charge = 0.0
 	shake = 0.0
 	flash = 0.0
-	score = 0
 	enemy_spawn_timer = ENEMY_SPAWN_INTERVAL
 	ambient_enemy_id = 0
+	target_enemy_id = ""
+	combo = 0
+	combo_timer = 0.0
+	ship_recovery = 0.0
 	ship_target_x = 0.5
 	bullets.clear()
 	enemies.clear()
 	particles.clear()
 	impacts.clear()
-	active_tools.clear()
 	enemy_tokens.clear()
 	seed_stars()
 	ship_position = Vector2(size.x * 0.5, size.y * SHIP_Y_SHARE)
@@ -108,7 +118,7 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 	if chunk.is_empty():
 		return
 	reasoning = stream_kind == OpenAiClient.STREAM_KIND_REASONING
-	shot_charge += SimulationEffect.stream_energy_for_length(chunk.length()) * (2.0 if reasoning else 5.0)
+	shot_charge = minf(shot_charge + SimulationEffect.stream_energy_for_length(chunk.length()) * (2.0 if reasoning else 5.0), MAX_SHOT_CHARGE)
 	pass
 
 
@@ -124,7 +134,6 @@ func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: S
 	if label.is_empty():
 		label = ToolVisualDisplay.title_name(tool_name)
 	if append_enemy(tool_call_id, label, anchor.x):
-		active_tools[tool_call_id] = true
 		ship_target_x = clampf(anchor.x, 0.18, 0.82)
 	pass
 
@@ -160,12 +169,9 @@ func take_next_enemy_token(session_id: int) -> String:
 func on_tool_execution_end(_session_id: int, tool_call_id: String, _tool_name: String, result: AgentToolResult) -> void:
 	for enemy: Dictionary in enemies:
 		if str(enemy.get("id", "")) == tool_call_id:
-			enemy["resolved"] = true
-			enemy["result_error"] = result.is_error
 			if result.is_error:
 				enemy["color"] = Colors.error
 			break
-	active_tools.erase(tool_call_id)
 	retarget_ship()
 	pass
 
@@ -177,6 +183,10 @@ func _process(delta: float) -> void:
 	elapsed += step
 	shake = move_toward(shake, 0.0, step * 3.2)
 	flash = move_toward(flash, 0.0, step * 2.5)
+	combo_timer = move_toward(combo_timer, 0.0, step)
+	ship_recovery = move_toward(ship_recovery, 0.0, step)
+	if combo_timer <= 0.0:
+		combo = 0
 	update_ship(step)
 	update_stars(step)
 	update_bullets(step)
@@ -184,7 +194,7 @@ func _process(delta: float) -> void:
 	update_particles(step)
 	update_impacts(step)
 	update_enemy_spawning(step)
-	if running and shot_charge >= 1.0:
+	if running and shot_charge >= 1.0 and can_fire_at_target():
 		shoot()
 		shot_charge -= 1.0
 	queue_redraw()
@@ -202,7 +212,7 @@ func update_enemy_spawning(delta: float) -> void:
 		enemy_spawn_timer = ENEMY_SPAWN_RETRY
 		return
 	ambient_enemy_id += 1
-	append_enemy("ambient-%d" % ambient_enemy_id, label, randf_range(0.14, 0.86))
+	append_enemy("ambient-%d" % ambient_enemy_id, label, choose_spawn_x())
 	enemy_spawn_timer = ENEMY_SPAWN_INTERVAL
 	pass
 
@@ -210,7 +220,8 @@ func update_enemy_spawning(delta: float) -> void:
 func update_ship(delta: float) -> void:
 	retarget_ship()
 	var destination := Vector2(size.x * ship_target_x, size.y * SHIP_Y_SHARE)
-	ship_position = ship_position.lerp(destination, 1.0 - exp(-SHIP_RESPONSE * delta))
+	ship_position.x = move_toward(ship_position.x, destination.x, SHIP_MOVE_SPEED * delta)
+	ship_position.y = destination.y
 	trail.push_front(ship_position)
 	if trail.size() > TRAIL_COUNT:
 		trail.pop_back()
@@ -233,9 +244,11 @@ func update_bullets(delta: float) -> void:
 	for index in range(bullets.size() - 1, -1, -1):
 		var bullet: Dictionary = bullets[index]
 		var start := Vector2(float(bullet["x"]), float(bullet["y"]))
-		var finish := start - Vector2(0.0, BULLET_SPEED * delta)
+		var velocity := Vector2(float(bullet.get("vx", 0.0)), float(bullet.get("vy", -BULLET_SPEED)))
+		var finish := start + velocity * delta
+		bullet["x"] = finish.x
 		bullet["y"] = finish.y
-		var enemy_index := find_hit_enemy(start, finish)
+		var enemy_index := find_hit_enemy(start, finish, str(bullet.get("target_id", "")))
 		if enemy_index >= 0:
 			destroy_enemy(enemy_index)
 			bullets.remove_at(index)
@@ -253,15 +266,22 @@ func update_enemies(delta: float) -> void:
 		if enemy_hits_ship(enemy):
 			var collision_position := enemy_position(enemy).lerp(ship_position, 0.5)
 			spawn_collision_explosion(collision_position, enemy["color"] as Color)
-			active_tools.erase(str(enemy.get("id", "")))
 			enemies.remove_at(index)
 			retarget_ship()
-			shake = 1.0
-			flash = 1.0
+			combo = 0
+			combo_timer = 0.0
+			if ship_recovery <= 0.0:
+				shake = 1.0
+				flash = 1.0
+			else:
+				shake = maxf(shake, 0.35)
+				flash = maxf(flash, 0.25)
+			ship_recovery = SHIP_RECOVERY_DURATION
 		elif enemy_position(enemy).y - enemy_hit_radius(enemy) > size.y + 12.0:
-			active_tools.erase(str(enemy.get("id", "")))
 			enemies.remove_at(index)
 			retarget_ship()
+			combo = 0
+			combo_timer = 0.0
 	pass
 
 
@@ -269,51 +289,101 @@ func enemy_hits_ship(enemy: Dictionary) -> bool:
 	return enemy_position(enemy).distance_to(ship_position) <= enemy_hit_radius(enemy) + SHIP_HIT_RADIUS
 
 
-func find_hit_enemy(start: Vector2, finish: Vector2) -> int:
+func can_fire_at_target() -> bool:
+	if enemies.is_empty():
+		return true
+	var target := most_threatening_enemy()
+	var horizontal_error := absf(ship_position.x - enemy_position(target).x)
+	return horizontal_error <= maxf(14.0, enemy_hit_radius(target) * 0.55)
+
+
+func find_hit_enemy(start: Vector2, finish: Vector2, locked_enemy_id: String = "") -> int:
 	for index in range(enemies.size() - 1, -1, -1):
 		var enemy: Dictionary = enemies[index]
 		var position := enemy_position(enemy)
 		var closest := Geometry2D.get_closest_point_to_segment(position, start, finish)
-		if closest.distance_squared_to(position) <= enemy_hit_radius(enemy) ** 2:
+		var padding := LOCKED_HIT_PADDING if str(enemy.get("id", "")) == locked_enemy_id else 0.0
+		if closest.distance_squared_to(position) <= (enemy_hit_radius(enemy) + padding) ** 2:
 			return index
 	return -1
 
 
 func enemy_hit_radius(enemy: Dictionary) -> float:
 	var depth := float(enemy["depth"])
-	var label_width := float(str(enemy["label"]).length()) * lerpf(4.0, 8.0, depth)
-	return maxf(14.0, label_width * 0.5 + 6.0)
+	var font_size := clampi(int(lerpf(float(Typography.label_small), float(Typography.headline_small), depth)), Typography.label_small, Typography.headline_small)
+	var label_width := Fonts.code().get_string_size(str(enemy["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	return maxf(14.0, maxf(label_width * 0.5, float(font_size) * 0.55) + 5.0)
 
 
 func destroy_enemy(index: int) -> void:
 	var enemy: Dictionary = enemies[index]
 	var position := enemy_position(enemy)
 	var color: Color = enemy["color"]
-	spawn_impact(position, color)
+	var impact_scale := clampf(lerpf(0.55, 1.25, float(enemy["depth"])), 0.55, 1.25)
+	spawn_impact(position, color, impact_scale)
 	explode(position, color, 26)
 	explode(position, cyan, 14)
-	active_tools.erase(str(enemy.get("id", "")))
 	enemies.remove_at(index)
 	retarget_ship()
 	shake = 0.65
 	flash = 0.7
-	score += 100
+	register_combo_hit()
 	pass
 
 
-func spawn_impact(position: Vector2, color: Color) -> void:
+func register_combo_hit() -> void:
+	combo = combo + 1 if combo_timer > 0.0 else 1
+	combo_timer = COMBO_WINDOW
+	pass
+
+
+func spawn_impact(position: Vector2, color: Color, scale: float = 1.0) -> void:
 	if impacts.size() >= MAX_IMPACTS:
 		impacts.pop_front()
-	impacts.append({"position": position, "color": color, "age": 0.0, "seed": randf() * 1000.0})
+	impacts.append({"position": position, "color": color, "age": 0.0, "seed": randf() * 1000.0, "scale": scale})
 	pass
 
 
 func retarget_ship() -> void:
 	if enemies.is_empty() or size.x <= 0.0:
 		ship_target_x = 0.5
+		target_enemy_id = ""
 		return
-	ship_target_x = clampf(enemy_position(enemies[0]).x / size.x, 0.18, 0.82)
+	var target := most_threatening_enemy()
+	target_enemy_id = str(target.get("id", ""))
+	ship_target_x = clampf(enemy_position(target).x / size.x, 0.18, 0.82)
 	pass
+
+
+func most_threatening_enemy() -> Dictionary:
+	var target: Dictionary = enemies[0]
+	for enemy: Dictionary in enemies:
+		if float(enemy["depth"]) > float(target["depth"]):
+			target = enemy
+	return target
+
+
+func choose_spawn_x() -> float:
+	var best_x := randf_range(0.14, 0.86)
+	var best_clearance := spawn_clearance(best_x)
+	for candidate_index in range(1, SPAWN_CANDIDATES):
+		var candidate := randf_range(0.14, 0.86)
+		var clearance := spawn_clearance(candidate)
+		if clearance > best_clearance:
+			best_x = candidate
+			best_clearance = clearance
+		if best_clearance >= SPAWN_CLEARANCE:
+			break
+	return best_x
+
+
+func spawn_clearance(candidate_x: float) -> float:
+	var clearance := 1.0
+	for enemy: Dictionary in enemies:
+		if float(enemy["depth"]) > 0.38:
+			continue
+		clearance = minf(clearance, absf(candidate_x - float(enemy["x"])))
+	return clearance
 
 
 func update_particles(delta: float) -> void:
@@ -339,15 +409,23 @@ func update_impacts(delta: float) -> void:
 
 
 func shoot() -> void:
-	bullets.append({"x": ship_position.x - 9.0, "y": ship_position.y - 24.0})
-	bullets.append({"x": ship_position.x + 9.0, "y": ship_position.y - 24.0})
+	append_straight_bullet(ship_position + Vector2(-9.0, -24.0))
+	append_straight_bullet(ship_position + Vector2(9.0, -24.0))
 	shake = maxf(shake, 0.12)
 	pass
 
 
 func fire_salvo(count: int) -> void:
 	for index in range(count):
-		bullets.append({"x": ship_position.x + (float(index) - float(count - 1) * 0.5) * 8.0, "y": ship_position.y - 24.0 - float(index) * 14.0})
+		var origin := Vector2(ship_position.x + (float(index) - float(count - 1) * 0.5) * 8.0, ship_position.y - 24.0 - float(index) * 14.0)
+		append_straight_bullet(origin)
+	pass
+
+
+func append_straight_bullet(origin: Vector2) -> void:
+	var velocity := Vector2.UP * BULLET_SPEED
+	var locked_id := "" if enemies.is_empty() else str(most_threatening_enemy().get("id", ""))
+	bullets.append({"x": origin.x, "y": origin.y, "vx": velocity.x, "vy": velocity.y, "target_id": locked_id})
 	pass
 
 
@@ -412,13 +490,17 @@ func _draw() -> void:
 	draw_impacts()
 	draw_bullets()
 	draw_enemies()
-	if running:
+	if running and should_draw_ship():
 		draw_ship()
 	draw_hud()
 	if flash > 0.0:
 		draw_rect(Rect2(-jitter, size), VisualColor.stroke(cyan, flash * 0.08))
 	draw_set_transform(Vector2.ZERO)
 	pass
+
+
+func should_draw_ship() -> bool:
+	return ship_recovery <= 0.0 or int(ship_recovery * 24.0) % 2 == 0
 
 
 func draw_sun() -> void:
@@ -525,6 +607,22 @@ func draw_enemies() -> void:
 			draw_string(font, baseline - Vector2(offset, 0.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, glow_color)
 		draw_string(font, baseline, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, VisualColor.stroke(color, 0.92))
 		draw_line(position + Vector2(-text_width * 0.52, float(font_size) * 0.62), position + Vector2(text_width * 0.52, float(font_size) * 0.62), VisualColor.stroke(color, 0.3 + depth * 0.45), 1.0 + depth, true)
+		if str(enemy.get("id", "")) == target_enemy_id:
+			draw_target_lock(position, text_width, float(font_size), depth)
+	pass
+
+
+func draw_target_lock(position: Vector2, text_width: float, text_height: float, depth: float) -> void:
+	var pulse := 0.82 + sin(elapsed * 8.0) * 0.18
+	var half_width := maxf(18.0, text_width * 0.62) + 5.0
+	var half_height := maxf(12.0, text_height * 0.7) + 4.0
+	var corner := lerpf(5.0, 9.0, clampf(depth, 0.0, 1.0))
+	var lock_color := VisualColor.stroke(cyan, 0.62 * pulse)
+	for sx in [-1.0, 1.0]:
+		for sy in [-1.0, 1.0]:
+			var anchor := position + Vector2(half_width * sx, half_height * sy)
+			draw_line(anchor, anchor - Vector2(corner * sx, 0.0), lock_color, 1.4, true)
+			draw_line(anchor, anchor - Vector2(0.0, corner * sy), lock_color, 1.4, true)
 	pass
 
 
@@ -565,16 +663,17 @@ func draw_impacts() -> void:
 		var position: Vector2 = impact["position"]
 		var color: Color = impact["color"]
 		var seed := float(impact["seed"])
+		var impact_scale := float(impact.get("scale", 1.0))
 		var progress := clampf(float(impact["age"]) / IMPACT_DURATION, 0.0, 1.0)
 		var fade := 1.0 - progress
 		var eased := 1.0 - pow(1.0 - progress, 3.0)
-		var plasma_radius := lerpf(4.0, 34.0, eased) * fade
+		var plasma_radius := lerpf(4.0, 34.0, eased) * fade * impact_scale
 		# Layered additive-looking discs form a white-hot ion core and cyan/magenta plasma shell.
 		draw_circle(position, plasma_radius * 1.8, VisualColor.stroke(violet, fade * 0.08), true, -1.0, true)
 		draw_circle(position, plasma_radius * 1.35, VisualColor.stroke(cyan, fade * 0.14), true, -1.0, true)
 		draw_circle(position, plasma_radius, VisualColor.stroke(color, fade * 0.28), true, -1.0, true)
 		draw_circle(position, plasma_radius * 0.52, VisualColor.stroke(Color.WHITE, fade * 0.92), true, -1.0, true)
-		var arc_radius := lerpf(10.0, 58.0, eased)
+		var arc_radius := lerpf(10.0, 58.0, eased) * impact_scale
 		for arc_index in range(5):
 			var arc := ion_arc_points(position, arc_radius, seed, arc_index, progress)
 			draw_polyline(arc, VisualColor.stroke(cyan if arc_index % 2 == 0 else color, fade * 0.85), maxf(1.0, 2.6 * fade), true)
@@ -601,7 +700,9 @@ func ion_arc_points(center: Vector2, radius: float, seed: float, arc_index: int,
 
 func draw_hud() -> void:
 	var font := Fonts.semibold()
-	draw_string(font, Vector2(Margin.ma_6, Margin.ma_6 + Typography.title_large), "SCORE %06d" % score, HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.title_large, cyan)
-	var status := "THINKING" if reasoning else ("FLIGHT COMPLETE" if not running else "SYSTEM ONLINE")
-	draw_string(font, Vector2(Margin.ma_6, Margin.ma_6 + Typography.title_large + Typography.label_small + Margin.ma_2), status, HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.label_small, VisualColor.stroke(magenta, 0.78))
+	if combo > 1:
+		var combo_alpha := clampf(combo_timer / COMBO_WINDOW, 0.35, 1.0)
+		var combo_text := "COMBO ×%d" % combo
+		var combo_width := font.get_string_size(combo_text, HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.title_medium).x
+		draw_string(font, Vector2(size.x - Margin.ma_6 - combo_width, Margin.ma_6 + Typography.title_medium), combo_text, HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.title_medium, VisualColor.stroke(orange, combo_alpha))
 	pass
