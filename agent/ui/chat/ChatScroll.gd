@@ -190,8 +190,9 @@ func find_previous_entry_index(entry_indices: Array[int]) -> int:
 			target_slot = slot
 	if target_slot >= 0:
 		return entry_indices[target_slot]
-	# Nothing has scrolled out yet (the history fits the view): step back off the newest match.
-	return entry_indices[maxi(entry_indices.size() - 2, 0)]
+	# The viewport is already above the first match. Stay at the oldest one instead of wrapping
+	# around to a match near the end of the history.
+	return entry_indices[0]
 
 
 func entry_y_for_index(entry_index: int) -> float:

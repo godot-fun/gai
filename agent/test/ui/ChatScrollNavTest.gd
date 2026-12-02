@@ -76,12 +76,22 @@ func unreached_match_stays_ahead_test() -> void:
 	pass
 
 
-## A history shorter than the viewport has no scroll range, so every match parks at the top.
-func history_that_fits_the_view_counts_every_match_as_reached_test() -> void:
+## Repeated previous navigation at the top stays on the oldest match instead of wrapping to the end.
+func previous_at_top_stays_on_the_oldest_match_test() -> void:
+	var nav := build_history()
+	await settled()
+	nav.reveal_entry(0)
+	assert(nav.find_entry_nav_index(USER_ROWS, -1) == 0)
+	nav.chat_scroll.queue_free()
+	pass
+
+
+## A history shorter than the viewport has no scroll range; previous navigation remains at the top.
+func history_that_fits_the_view_keeps_previous_at_the_oldest_match_test() -> void:
 	var nav := build_history([40.0, 40.0, 40.0, 40.0, 40.0])
 	await settled()
 	assert(max_scroll(nav) <= 0.0)
-	assert(nav.find_entry_nav_index(USER_ROWS, -1) == 2)
+	assert(nav.find_entry_nav_index(USER_ROWS, -1) == 0)
 	assert(nav.find_entry_nav_index(USER_ROWS, 1) == 4)
 	nav.chat_scroll.queue_free()
 	pass
