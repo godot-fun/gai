@@ -125,3 +125,97 @@ func agent_end_accelerates_rain_offscreen_test() -> void:
 	assert(effect.reply_glyphs.is_empty())
 	effect.free()
 	pass
+
+
+func green_rain_is_one_shader_quad_per_column_test() -> void:
+	var effect := MatrixRain.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.create_rain_renderer()
+	effect.ensure_columns()
+	effect.update_instances()
+	assert(effect.rain_multimesh.instance_count == MatrixRain.MAX_COLUMNS)
+	assert(effect.rain_multimesh.transform_format == MultiMesh.TRANSFORM_2D)
+	assert(effect.rain_material.shader == MatrixRain.RAIN_SHADER)
+	assert(effect.rain_material.get_shader_parameter("glyph_atlas") == effect.glyph_texture)
+	var drawn := 0
+	for index in range(MatrixRain.MAX_COLUMNS):
+		var offset := index * MatrixRain.INSTANCE_STRIDE
+		var basis_y := Vector2(effect.instance_buffer[offset + 1], effect.instance_buffer[offset + 5])
+		if basis_y.length() <= 0.0:
+			continue
+		drawn += 1
+		var column := effect.columns[index]
+		assert(is_equal_approx(basis_y.y, float(column.length) * column.step_y))
+		assert(is_equal_approx(effect.instance_buffer[offset + 12], float(column.length)))
+	assert(drawn == effect.columns.size())
+	effect.free()
+	pass
+
+
+func tool_columns_feed_their_state_to_the_shader_test() -> void:
+	var effect := MatrixRain.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.create_rain_renderer()
+	effect.ensure_columns()
+	effect.on_tool_execution_start(1, "tool-1", "read_file", {})
+	effect.update_instances()
+	var column_index := effect.find_active_tool_column("tool-1")
+	var offset := column_index * MatrixRain.INSTANCE_STRIDE
+	assert(effect.instance_buffer[offset + 13] == 1.0)
+	assert(effect.instance_buffer[offset + 15] == float(MatrixRain.ToolState.RUNNING))
+	effect.on_tool_execution_end(1, "tool-1", "read_file", AgentToolResult.ok("done"))
+	effect.update_instances()
+	assert(effect.instance_buffer[offset + 15] == float(MatrixRain.ToolState.SUCCESS))
+	assert(effect.instance_buffer[offset + 9] == Colors.success.g)
+	effect.free()
+	pass
+
+
+func glyph_atlas_fills_every_cell_with_ink_test() -> void:
+	var image := GlyphAtlas.build(Fonts.medium(), RandomUtils.RANDOM_STRING_CHARS, MatrixRain.ATLAS_GRID, MatrixRain.ATLAS_CELL, MatrixRain.ATLAS_FONT_SIZE, MatrixRain.ATLAS_SEED)
+	assert(image.get_size() == Vector2i(MatrixRain.ATLAS_GRID * MatrixRain.ATLAS_CELL, MatrixRain.ATLAS_GRID * MatrixRain.ATLAS_CELL))
+	assert(image.has_mipmaps())
+	var inked := 0
+	for slot in range(MatrixRain.ATLAS_GRID * MatrixRain.ATLAS_GRID):
+		var origin := Vector2i((slot % MatrixRain.ATLAS_GRID) * MatrixRain.ATLAS_CELL, (slot / MatrixRain.ATLAS_GRID) * MatrixRain.ATLAS_CELL)
+		var region := image.get_region(Rect2i(origin, Vector2i(MatrixRain.ATLAS_CELL, MatrixRain.ATLAS_CELL)))
+		for y in range(0, MatrixRain.ATLAS_CELL, 2):
+			for x in range(0, MatrixRain.ATLAS_CELL, 2):
+				if region.get_pixel(x, y).a > 0.2:
+					inked += 1
+					break
+	# Sparse glyphs such as quotes and dots can miss the 2 px sampling grid, so allow a few gaps.
+	assert(inked >= MatrixRain.ATLAS_GRID * MatrixRain.ATLAS_GRID - 8)
+	pass
+
+
+func reply_sentence_bakes_into_one_texture_test() -> void:
+	var text := "matrix rain"
+	var texture := MatrixRain.build_reply_texture(text)
+	assert(texture.get_size() == Vector2(float(MatrixRain.REPLY_CELL), float(MatrixRain.REPLY_CELL * text.length())))
+	var image := texture.get_image()
+	var inked := 0
+	for y in range(0, image.get_height(), 2):
+		for x in range(0, image.get_width(), 2):
+			if image.get_pixel(x, y).a > 0.2:
+				inked += 1
+	assert(inked > text.length())
+	# Rows run upward: the first characters sit at the bottom of the texture.
+	var bottom_half := image.get_region(Rect2i(0, MatrixRain.REPLY_CELL * (text.length() / 2), MatrixRain.REPLY_CELL, MatrixRain.REPLY_CELL * (text.length() - text.length() / 2)))
+	assert(bottom_half.get_used_rect().size.y > 0)
+	pass
+
+
+func reply_rain_texture_is_dropped_when_its_glyphs_exit_test() -> void:
+	var effect := MatrixRain.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.ensure_columns()
+	effect.ingest_sentence("short rain")
+	assert(effect.reply_rains.size() == 1)
+	effect.on_agent_end(1, "")
+	effect.visible = true
+	effect._process(MatrixRain.END_DROP_SECONDS)
+	assert(effect.reply_glyphs.is_empty())
+	assert(effect.reply_rains.is_empty())
+	effect.free()
+	pass

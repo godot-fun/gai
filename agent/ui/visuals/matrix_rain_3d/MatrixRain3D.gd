@@ -496,65 +496,8 @@ func sync_palette() -> void:
 	pass
 
 
-## Rasterizes [param characters] once and scatters them over a 16 × 16 atlas like the source's
-## canvas texture, so the shader's random cell index lands on a varied glyph. Mipmaps double as
-## the bloom halo. Every glyph renders before any font page is copied, because rendering later
-## glyphs can still write into a page fetched earlier.
+## Shared atlas layout: [GlyphAtlas] scatters the glyph set over 16 × 16 cells and mipmaps the
+## result, so the shader's random cell index always lands on a varied glyph.
 static func build_glyph_atlas(font: Font, characters: String, seed_value: int) -> Image:
-	var image := Image.create_empty(ATLAS_GRID * ATLAS_CELL, ATLAS_GRID * ATLAS_CELL, false, Image.FORMAT_RGBA8)
-	var text_server := TextServerManager.get_primary_interface()
-	var size_key := Vector2i(ATLAS_FONT_SIZE, 0)
-	var glyphs: Array[Dictionary] = []
-	for index in range(characters.length()):
-		var glyph := render_glyph(font, characters.substr(index, 1), text_server, size_key)
-		if not glyph.is_empty():
-			glyphs.append(glyph)
-	var pages: Dictionary[String, Image] = {}
-	for glyph: Dictionary in glyphs:
-		var rid: RID = glyph["rid"]
-		var page_index: int = glyph["page"]
-		var key := "%d:%d" % [rid.get_id(), page_index]
-		if not pages.has(key):
-			var page := text_server.font_get_texture_image(rid, size_key, page_index)
-			if page != null and page.get_format() != Image.FORMAT_RGBA8:
-				page.convert(Image.FORMAT_RGBA8)
-			pages[key] = page
-		glyph["image"] = pages[key]
-	var picker := RandomNumberGenerator.new()
-	picker.seed = seed_value
-	for slot in range(ATLAS_GRID * ATLAS_GRID if not glyphs.is_empty() else 0):
-		var glyph := glyphs[picker.randi() % glyphs.size()]
-		var page: Image = glyph["image"]
-		if page == null:
-			continue
-		var uv: Rect2 = glyph["uv"]
-		var source := Rect2i(Vector2i(uv.position), Vector2i(mini(ceili(uv.size.x), ATLAS_CELL), mini(ceili(uv.size.y), ATLAS_CELL)))
-		source = source.intersection(Rect2i(Vector2i.ZERO, page.get_size()))
-		if source.size.x <= 0 or source.size.y <= 0:
-			continue
-		var origin := Vector2i((slot % ATLAS_GRID) * ATLAS_CELL, (slot / ATLAS_GRID) * ATLAS_CELL)
-		image.blit_rect(page, source, origin + (Vector2i(ATLAS_CELL, ATLAS_CELL) - source.size) / 2)
-	image.generate_mipmaps()
-	return image
-
-
-static func render_glyph(font: Font, character: String, text_server: TextServer, size_key: Vector2i) -> Dictionary:
-	var code := character.unicode_at(0)
-	var faces: Array[Font] = [font]
-	for fallback: Variant in font.fallbacks:
-		if fallback is Font:
-			faces.append(fallback)
-	for face: Font in faces:
-		if not face.has_char(code):
-			continue
-		face.get_string_size(character, HORIZONTAL_ALIGNMENT_LEFT, -1, ATLAS_FONT_SIZE)
-		for rid: RID in face.get_rids():
-			var glyph_index := text_server.font_get_glyph_index(rid, ATLAS_FONT_SIZE, code, 0)
-			if glyph_index == 0:
-				continue
-			text_server.font_render_glyph(rid, size_key, glyph_index)
-			var page_index := text_server.font_get_glyph_texture_idx(rid, size_key, glyph_index)
-			if page_index < 0:
-				continue
-			return {"rid": rid, "page": page_index, "uv": text_server.font_get_glyph_uv_rect(rid, size_key, glyph_index)}
-	return {}
+	return GlyphAtlas.build(font, characters, ATLAS_GRID, ATLAS_CELL, ATLAS_FONT_SIZE, seed_value)
+	pass
