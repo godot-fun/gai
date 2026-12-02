@@ -14,6 +14,9 @@ const SHIP_EDGE_MARGIN := 32.0
 const SHIP_BOTTOM_MARGIN := 48.0
 const SHIP_HORIZON_MARGIN := 50.0
 const AUTO_CONTROL_DELAY := 3.0
+const MUZZLE_FLASH_DURATION := 0.085
+const GRID_SHOCK_DURATION := 0.48
+const GRAZE_PADDING := 12.0
 const BULLET_SPEED := 760.0
 const LOCKED_HIT_PADDING := 5.0
 const MAX_SHOT_CHARGE := 6.0
@@ -39,6 +42,8 @@ var bullets: Array[Dictionary] = []
 var enemies: Array[Dictionary] = []
 var particles: Array[Dictionary] = []
 var impacts: Array[Dictionary] = []
+var muzzle_flashes: Array[Dictionary] = []
+var grid_shocks: Array[Dictionary] = []
 var trail: Array[Vector2] = []
 var enemy_tokens: Dictionary[int, Array] = {}
 var ship_position := Vector2.ZERO
@@ -58,6 +63,11 @@ var combo_timer: float = 0.0
 var ship_recovery: float = 0.0
 var manual_control_active: bool = false
 var manual_control_cooldown: float = 0.0
+var ship_velocity := Vector2.ZERO
+var ship_tilt: float = 0.0
+var recoil: float = 0.0
+var target_lock_age: float = 0.0
+var previous_target_enemy_id: String = ""
 var running: bool = false
 var reasoning: bool = false
 
@@ -91,11 +101,18 @@ func on_agent_start(current_session_id: int) -> void:
 	ship_recovery = 0.0
 	manual_control_active = false
 	manual_control_cooldown = 0.0
+	ship_velocity = Vector2.ZERO
+	ship_tilt = 0.0
+	recoil = 0.0
+	target_lock_age = 0.0
+	previous_target_enemy_id = ""
 	ship_target_x = 0.5
 	bullets.clear()
 	enemies.clear()
 	particles.clear()
 	impacts.clear()
+	muzzle_flashes.clear()
+	grid_shocks.clear()
 	enemy_tokens.clear()
 	seed_stars()
 	ship_position = Vector2(size.x * 0.5, size.y * SHIP_Y_SHARE)
@@ -165,6 +182,7 @@ func append_enemy(enemy_id: String, label: String, x: float) -> bool:
 		"drift": randf_range(-0.08, 0.08),
 		"color": enemy_color,
 		"hit": 0.0,
+		"spawn_age": 0.0,
 	})
 	return true
 
@@ -201,6 +219,8 @@ func _process(delta: float) -> void:
 	shot_cooldown = move_toward(shot_cooldown, 0.0, delta)
 	combo_timer = move_toward(combo_timer, 0.0, delta)
 	ship_recovery = move_toward(ship_recovery, 0.0, delta)
+	recoil = move_toward(recoil, 0.0, delta * 12.0)
+	target_lock_age += delta
 	if combo_timer <= 0.0:
 		combo = 0
 	update_ship(step, delta)
@@ -209,6 +229,8 @@ func _process(delta: float) -> void:
 	update_enemies(step)
 	update_particles(step)
 	update_impacts(step)
+	update_muzzle_flashes(delta)
+	update_grid_shocks(delta)
 	update_enemy_spawning(step)
 	if running and shot_charge >= 1.0 and shot_cooldown <= 0.0 and can_fire_at_target():
 		shoot()
@@ -236,7 +258,10 @@ func update_enemy_spawning(delta: float) -> void:
 func update_ship(delta: float, control_delta: float = -1.0) -> void:
 	retarget_ship()
 	var manual_direction := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+	var previous_position := ship_position
 	update_ship_motion(delta, manual_direction, delta if control_delta < 0.0 else control_delta)
+	ship_velocity = (ship_position - previous_position) / maxf(delta, 0.0001)
+	ship_tilt = move_toward(ship_tilt, clampf(ship_velocity.x / SHIP_MOVE_SPEED, -1.0, 1.0) * 0.34, delta * 3.8)
 	trail.push_front(ship_position)
 	if trail.size() > TRAIL_COUNT:
 		trail.pop_back()
@@ -287,20 +312,24 @@ func update_bullets(delta: float) -> void:
 		if enemy_index >= 0:
 			destroy_enemy(enemy_index)
 			bullets.remove_at(index)
-		elif finish.y <= size.y * 0.5:
-			bullets.remove_at(index)
+		else:
+			handle_bullet_grazes(start, finish, bullet)
+			if finish.y <= size.y * 0.5:
+				bullets.remove_at(index)
 	pass
 
 
 func update_enemies(delta: float) -> void:
 	for index in range(enemies.size() - 1, -1, -1):
 		var enemy: Dictionary = enemies[index]
+		enemy["spawn_age"] = float(enemy.get("spawn_age", 1.0)) + delta
 		enemy["depth"] = float(enemy["depth"]) + delta * ENEMY_APPROACH_SPEED
 		enemy["x"] = clampf(float(enemy["x"]) + float(enemy["drift"]) * delta, 0.08, 0.92)
 		enemy["hit"] = move_toward(float(enemy["hit"]), 0.0, delta * 4.0)
 		if enemy_hits_ship(enemy):
 			var collision_position := enemy_position(enemy).lerp(ship_position, 0.5)
 			spawn_collision_explosion(collision_position, enemy["color"] as Color)
+			grid_shocks.append({"position": collision_position, "age": 0.0, "color": enemy["color"]})
 			enemies.remove_at(index)
 			retarget_ship()
 			combo = 0
@@ -343,6 +372,33 @@ func find_hit_enemy(start: Vector2, finish: Vector2, locked_enemy_id: String = "
 		if closest.distance_squared_to(position) <= (enemy_hit_radius(enemy) + padding) ** 2:
 			return index
 	return -1
+
+
+func handle_bullet_grazes(start: Vector2, finish: Vector2, bullet: Dictionary) -> void:
+	var grazed_ids: Dictionary = bullet.get("grazed_ids", {})
+	for enemy: Dictionary in enemies:
+		var enemy_id := str(enemy.get("id", ""))
+		if grazed_ids.has(enemy_id):
+			continue
+		var position := enemy_position(enemy)
+		var closest := Geometry2D.get_closest_point_to_segment(position, start, finish)
+		var distance := closest.distance_to(position)
+		var hit_radius := enemy_hit_radius(enemy)
+		if distance > hit_radius and distance <= hit_radius + GRAZE_PADDING:
+			spawn_graze_sparks(closest, enemy["color"] as Color)
+			enemy["hit"] = 1.0
+			grazed_ids[enemy_id] = true
+	bullet["grazed_ids"] = grazed_ids
+	pass
+
+
+func spawn_graze_sparks(position: Vector2, color: Color) -> void:
+	for index in range(5):
+		if particles.size() >= MAX_PARTICLES:
+			particles.pop_front()
+		var direction := Vector2.from_angle(randf_range(-PI, 0.0))
+		particles.append({"position": position, "velocity": direction * randf_range(60.0, 145.0), "life": randf_range(0.2, 0.38), "size": randf_range(1.0, 2.2), "color": color, "streak": true})
+	pass
 
 
 func enemy_hit_radius(enemy: Dictionary) -> float:
@@ -388,6 +444,9 @@ func retarget_ship() -> void:
 		return
 	var target := most_threatening_enemy()
 	target_enemy_id = str(target.get("id", ""))
+	if target_enemy_id != previous_target_enemy_id:
+		target_lock_age = 0.0
+		previous_target_enemy_id = target_enemy_id
 	ship_target_x = clampf(enemy_position(target).x / size.x, 0.18, 0.82)
 	pass
 
@@ -445,10 +504,31 @@ func update_impacts(delta: float) -> void:
 	pass
 
 
+func update_muzzle_flashes(delta: float) -> void:
+	for index in range(muzzle_flashes.size() - 1, -1, -1):
+		var muzzle: Dictionary = muzzle_flashes[index]
+		muzzle["age"] = float(muzzle["age"]) + delta
+		if float(muzzle["age"]) >= MUZZLE_FLASH_DURATION:
+			muzzle_flashes.remove_at(index)
+	pass
+
+
+func update_grid_shocks(delta: float) -> void:
+	for index in range(grid_shocks.size() - 1, -1, -1):
+		var shock: Dictionary = grid_shocks[index]
+		shock["age"] = float(shock["age"]) + delta
+		if float(shock["age"]) >= GRID_SHOCK_DURATION:
+			grid_shocks.remove_at(index)
+	pass
+
+
 func shoot() -> void:
-	append_straight_bullet(ship_position + Vector2(float(next_cannon_side) * 9.0, -24.0))
+	var muzzle_position := ship_position + Vector2(float(next_cannon_side) * 9.0, -24.0)
+	append_straight_bullet(muzzle_position)
+	muzzle_flashes.append({"position": muzzle_position, "age": 0.0, "side": next_cannon_side})
 	next_cannon_side *= -1
 	shot_cooldown = FIRE_INTERVAL
+	recoil = 1.0
 	shake = maxf(shake, 0.12)
 	pass
 
@@ -530,13 +610,14 @@ func _draw() -> void:
 	draw_sun()
 	draw_stars()
 	draw_grid()
+	draw_grid_shocks()
 	draw_particles()
 	draw_impacts()
 	draw_bullets()
 	draw_enemies()
 	if running and should_draw_ship():
 		draw_ship()
-	draw_hud()
+	draw_muzzle_flashes()
 	if flash > 0.0:
 		draw_rect(Rect2(-jitter, size), VisualColor.stroke(cyan, flash * 0.08))
 	draw_set_transform(Vector2.ZERO)
@@ -548,45 +629,68 @@ func should_draw_ship() -> bool:
 
 
 func draw_sun() -> void:
-	var center := Vector2(size.x * 0.5, size.y * 0.34)
-	var radius := minf(size.x, size.y) * 0.13
+	var center := Vector2(size.x * 0.5, size.y * 0.345)
+	var radius := minf(size.x, size.y) * 0.135
 	draw_sun_glow(center, radius)
-	# Anti-aliased horizontal strokes give the circle a clean silhouette while
-	# preserving a vertical orange-to-magenta gradient without a full-screen shader.
-	var step := 1.5
+	# Thin anti-aliased strokes keep the disc circular and provide a much denser
+	# hot-core gradient than a handful of flat polygons can produce.
+	var step := 1.25
 	var local_y := -radius
 	while local_y <= radius:
 		var half_width := sqrt(maxf(radius * radius - local_y * local_y, 0.0))
 		var gradient := clampf((local_y + radius) / (radius * 2.0), 0.0, 1.0)
-		var color := Color("ff9a3d").lerp(magenta, gradient)
+		var color := sun_gradient_color(gradient)
+		var band_color := sun_band_color(gradient)
+		if band_color.a > 0.0:
+			color = color.lerp(band_color, band_color.a)
 		draw_line(Vector2(center.x - half_width, center.y + local_y), Vector2(center.x + half_width, center.y + local_y), color, step + 0.75, true)
 		local_y += step
-	# Classic synthwave shutters sit over the upper/middle sun. They deliberately
-	# extend beyond its silhouette, while the lower third remains a solid disc.
-	var stripe_color := Color(0.025, 0.0, 0.075, 0.96)
-	var stripe_width := radius * 2.18
-	for stripe in range(11):
-		var share := float(stripe) / 10.0
-		var y := center.y + lerpf(-radius * 0.9, radius * 0.3, share)
-		var stripe_height := lerpf(2.0, radius * 0.13, pow(share, 1.2))
-		draw_rect(Rect2(center.x - stripe_width * 0.5, y, stripe_width, stripe_height), stripe_color)
+	# Two fine rims add a bright photospheric edge without painting an opaque sky.
+	draw_arc(center, radius, 0.0, TAU, 128, VisualColor.stroke(Color("fff7a1"), 0.72), 1.4, true)
+	draw_arc(center, radius + 2.0, 0.0, TAU, 128, VisualColor.stroke(Color("ff5a2f"), 0.34), 2.2, true)
 	pass
 
 
+func sun_gradient_color(share: float) -> Color:
+	var value := clampf(share, 0.0, 1.0)
+	if value < 0.46:
+		return Color("fffbd0").lerp(Color("fff51c"), value / 0.46)
+	if value < 0.76:
+		return Color("fff51c").lerp(Color("ff4b1f"), (value - 0.46) / 0.30)
+	return Color("ff4b1f").lerp(Color("9d071b"), (value - 0.76) / 0.24)
+
+
+func sun_band_color(share: float) -> Color:
+	# Bands only occupy the lower half, grow toward the bottom, and remain inside
+	# the circular silhouette because they are selected per scanline.
+	var bands := [
+		Vector3(0.51, 0.59, 0.90),
+		Vector3(0.64, 0.70, 0.72),
+		Vector3(0.75, 0.82, 0.86),
+		Vector3(0.88, 0.95, 0.94),
+	]
+	for band: Vector3 in bands:
+		if share >= band.x and share <= band.y:
+			var edge := minf((share - band.x) / 0.018, (band.y - share) / 0.018)
+			var alpha := clampf(edge, 0.0, 1.0) * band.z
+			return Color(0.48, 0.005, 0.035, alpha)
+	return Color.TRANSPARENT
+
+
 func draw_sun_glow(center: Vector2, radius: float) -> void:
-	# Layered translucent discs approximate the broad bloom from the Canvas
-	# reference while keeping every pixel outside the halo fully transparent.
-	for ring in range(16, 0, -1):
-		var share := float(ring) / 16.0
-		var glow_radius := radius * lerpf(1.03, 1.52, share)
-		var alpha := lerpf(0.045, 0.002, pow(share, 0.72))
-		draw_circle(center, glow_radius, VisualColor.stroke(magenta, alpha), true, -1.0, true)
-	# A tighter hot rim makes the silhouette glow without washing out the stripes.
-	for ring in range(6, 0, -1):
-		var share := float(ring) / 6.0
-		var glow_radius := radius * lerpf(1.005, 1.09, share)
-		var alpha := lerpf(0.075, 0.012, share)
-		draw_circle(center, glow_radius, VisualColor.stroke(Color("ff176f"), alpha), true, -1.0, true)
+	# Warm bloom is strongest close to the limb and fades through orange/red. The
+	# low alpha keeps the containing Control fully transparent outside the halo.
+	for ring in range(24, 0, -1):
+		var share := float(ring) / 24.0
+		var glow_radius := radius * lerpf(1.015, 1.42, share)
+		var glow_color := Color("ffb128").lerp(Color("ff174f"), share)
+		var alpha := lerpf(0.075, 0.0015, pow(share, 0.62))
+		draw_circle(center, glow_radius, VisualColor.stroke(glow_color, alpha), true, -1.0, true)
+	for ring in range(8, 0, -1):
+		var share := float(ring) / 8.0
+		var glow_radius := radius * lerpf(1.003, 1.075, share)
+		var alpha := lerpf(0.12, 0.012, share)
+		draw_circle(center, glow_radius, VisualColor.stroke(Color("ff6a31"), alpha), true, -1.0, true)
 	pass
 
 
@@ -594,6 +698,7 @@ func draw_stars() -> void:
 	for star: Vector3 in stars:
 		var spread := 0.42 + star.z * 0.68
 		var point := Vector2(lerpf(size.x * 0.5, size.x * star.x, spread), lerpf(size.y * 0.5, size.y * star.y, spread))
+		point.x -= ship_velocity.x * star.z * 0.018
 		draw_circle(point, 0.7 + star.z * 1.6, VisualColor.stroke(Color.WHITE, 0.35 + star.z * 0.65))
 	pass
 
@@ -601,6 +706,7 @@ func draw_stars() -> void:
 func draw_grid() -> void:
 	var horizon := size.y * 0.5
 	var center_x := size.x * 0.5
+	var accent := visual_theme_color()
 	for lane in range(-GRID_LANES, GRID_LANES + 1):
 		var share := float(lane) / float(GRID_LANES)
 		draw_line(Vector2(center_x + share * size.x * 0.11, horizon), Vector2(center_x + share * size.x * 1.1, size.y), VisualColor.stroke(violet, 0.62), 1.0, true)
@@ -609,27 +715,67 @@ func draw_grid() -> void:
 		var z := fmod((float(row) + scroll) / float(GRID_ROWS), 1.0)
 		var y := horizon + pow(z, 2.2) * (size.y - horizon)
 		draw_line(Vector2(0.0, y), Vector2(size.x, y), VisualColor.stroke(violet, 0.35 + z * 0.45), 1.0 + z, true)
-	draw_line(Vector2(0.0, horizon), Vector2(size.x, horizon), cyan, 2.0, true)
+	draw_line(Vector2(0.0, horizon), Vector2(size.x, horizon), accent, 2.0, true)
+	pass
+
+
+func draw_grid_shocks() -> void:
+	for shock: Dictionary in grid_shocks:
+		var progress := clampf(float(shock["age"]) / GRID_SHOCK_DURATION, 0.0, 1.0)
+		var fade := 1.0 - progress
+		var center: Vector2 = shock["position"]
+		center.y = maxf(center.y, size.y * 0.5)
+		var radius := lerpf(8.0, 150.0, 1.0 - pow(1.0 - progress, 3.0))
+		var points := PackedVector2Array()
+		for point_index in range(49):
+			var angle := float(point_index) / 48.0 * TAU
+			points.append(center + Vector2(cos(angle) * radius, sin(angle) * radius * 0.28))
+		draw_polyline(points, VisualColor.stroke(shock["color"] as Color, fade * 0.65), maxf(1.0, 3.0 * fade), true)
 	pass
 
 
 func draw_ship() -> void:
+	var control_color := visual_theme_color()
 	for index in range(trail.size() - 1, 0, -1):
 		var alpha := (1.0 - float(index) / float(trail.size())) * 0.24
-		draw_line(trail[index], trail[index - 1], VisualColor.stroke(cyan, alpha), 5.0, true)
-	var tilt := clampf((size.x * ship_target_x - ship_position.x) / 180.0, -0.28, 0.28)
+		var tangent := trail[index - 1] - trail[index]
+		var right_offset := Vector2(6.0, 0.0) if tangent.is_zero_approx() else tangent.normalized().orthogonal() * 6.0
+		draw_line(trail[index] - right_offset, trail[index - 1] - right_offset, VisualColor.stroke(cyan, alpha), 2.8, true)
+		draw_line(trail[index] + right_offset, trail[index - 1] + right_offset, VisualColor.stroke(magenta, alpha * 0.85), 2.8, true)
+	var visual_position := ship_position + Vector2(0.0, recoil * 3.0)
+	var tilt := ship_tilt
 	var forward := Vector2(sin(tilt), -cos(tilt))
 	var right := Vector2(-forward.y, forward.x)
 	var points := PackedVector2Array([
-		ship_position + forward * 26.0,
-		ship_position + right * 19.0 - forward * 17.0,
-		ship_position - forward * 9.0,
-		ship_position - right * 19.0 - forward * 17.0,
+		visual_position + forward * 26.0,
+		visual_position + right * 19.0 - forward * 17.0,
+		visual_position - forward * 9.0,
+		visual_position - right * 19.0 - forward * 17.0,
 	])
 	draw_colored_polygon(points, Color(0.01, 0.0, 0.04, 0.92))
-	draw_polyline(PackedVector2Array([points[0], points[1], points[2], points[3], points[0]]), cyan, 2.2, true)
-	var flame_length := 17.0 + sin(elapsed * 31.0) * 6.0
-	draw_colored_polygon(PackedVector2Array([ship_position - right * 5.0 - forward * 13.0, ship_position - forward * (13.0 + flame_length), ship_position + right * 5.0 - forward * 13.0]), magenta)
+	draw_polyline(PackedVector2Array([points[0], points[1], points[2], points[3], points[0]]), control_color, 2.2 + minf(float(combo), 4.0) * 0.18, true)
+	var flame_boost := clampf(ship_velocity.length() / SHIP_MOVE_SPEED, 0.0, 1.0) * 8.0 + minf(float(combo), 5.0) * 1.2
+	var flame_length := 17.0 + sin(elapsed * 31.0) * 4.0 + flame_boost
+	for engine_side in [-1.0, 1.0]:
+		var engine_position: Vector2 = visual_position + right * float(engine_side) * 7.0 - forward * 13.0
+		var flame_direction: Vector2 = (-forward - Vector2(ship_velocity.x / SHIP_MOVE_SPEED, 0.0) * 0.22).normalized()
+		draw_colored_polygon(PackedVector2Array([engine_position - right * 3.0, engine_position + flame_direction * flame_length, engine_position + right * 3.0]), VisualColor.stroke(magenta if engine_side > 0.0 else cyan, 0.9))
+	pass
+
+
+func visual_theme_color() -> Color:
+	return VisualColor.appearance_color(ThemeColor.accent_theme_color())
+
+
+func draw_muzzle_flashes() -> void:
+	for muzzle: Dictionary in muzzle_flashes:
+		var progress := clampf(float(muzzle["age"]) / MUZZLE_FLASH_DURATION, 0.0, 1.0)
+		var fade := 1.0 - progress
+		var position: Vector2 = muzzle["position"]
+		var radius := lerpf(3.0, 11.0, progress)
+		draw_circle(position, radius * 1.8, VisualColor.stroke(magenta, fade * 0.16), true, -1.0, true)
+		draw_circle(position, radius, VisualColor.stroke(Color.WHITE, fade * 0.9), true, -1.0, true)
+		draw_line(position - Vector2(radius * 1.8, 0.0), position + Vector2(radius * 1.8, 0.0), VisualColor.stroke(cyan, fade * 0.65), 1.4, true)
 	pass
 
 
@@ -637,19 +783,30 @@ func draw_enemies() -> void:
 	for enemy: Dictionary in enemies:
 		var position := enemy_position(enemy)
 		var depth := float(enemy["depth"])
-		var color: Color = enemy["color"]
+		var color: Color = (enemy["color"] as Color).lerp(Color.WHITE, float(enemy.get("hit", 0.0)) * 0.7)
 		var label := str(enemy["label"])
+		var spawn_progress := clampf(float(enemy.get("spawn_age", 1.0)) / 0.25, 0.0, 1.0)
 		var font_size := clampi(int(lerpf(float(Typography.label_small), float(Typography.headline_small), depth)), Typography.label_small, Typography.headline_small)
 		var font := Fonts.code()
 		var text_width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 		var baseline := position + Vector2(-text_width * 0.5, float(font_size) * 0.35)
+		if depth > 0.62:
+			for echo_index in range(3, 0, -1):
+				var echo_offset := Vector2(-float(enemy["drift"]) * 90.0 * float(echo_index), -float(echo_index) * 4.0)
+				draw_string(font, baseline + echo_offset, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, VisualColor.stroke(color, (depth - 0.62) * 0.16 / float(echo_index)))
+		if spawn_progress < 1.0:
+			var split := (1.0 - spawn_progress) * 5.0
+			draw_string(font, baseline - Vector2(split, 0.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, VisualColor.stroke(cyan, spawn_progress * 0.45))
+			draw_string(font, baseline + Vector2(split, 0.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, VisualColor.stroke(magenta, spawn_progress * 0.45))
+			var scan_width := maxf(6.0, text_width * spawn_progress)
+			draw_line(position - Vector2(scan_width * 0.5, 0.0), position + Vector2(scan_width * 0.5, 0.0), VisualColor.stroke(Color.WHITE, 1.0 - spawn_progress), 1.4, true)
 		# Soft repeated strokes make the transcript sentence read like a neon target.
 		for glow in range(3, 0, -1):
 			var offset := float(glow) * (0.7 + depth)
 			var glow_color := VisualColor.stroke(color, 0.08 * float(4 - glow))
 			draw_string(font, baseline + Vector2(offset, 0.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, glow_color)
 			draw_string(font, baseline - Vector2(offset, 0.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, glow_color)
-		draw_string(font, baseline, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, VisualColor.stroke(color, 0.92))
+		draw_string(font, baseline, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, VisualColor.stroke(color, 0.92 * spawn_progress))
 		draw_line(position + Vector2(-text_width * 0.52, float(font_size) * 0.62), position + Vector2(text_width * 0.52, float(font_size) * 0.62), VisualColor.stroke(color, 0.3 + depth * 0.45), 1.0 + depth, true)
 		if str(enemy.get("id", "")) == target_enemy_id:
 			draw_target_lock(position, text_width, float(font_size), depth)
@@ -658,10 +815,13 @@ func draw_enemies() -> void:
 
 func draw_target_lock(position: Vector2, text_width: float, text_height: float, depth: float) -> void:
 	var pulse := 0.82 + sin(elapsed * 8.0) * 0.18
-	var half_width := maxf(18.0, text_width * 0.62) + 5.0
-	var half_height := maxf(12.0, text_height * 0.7) + 4.0
+	var acquire := clampf(target_lock_age / 0.22, 0.0, 1.0)
+	var half_width := (maxf(18.0, text_width * 0.62) + 5.0) * lerpf(1.65, 1.0, acquire)
+	var half_height := (maxf(12.0, text_height * 0.7) + 4.0) * lerpf(1.65, 1.0, acquire)
 	var corner := lerpf(5.0, 9.0, clampf(depth, 0.0, 1.0))
-	var lock_color := VisualColor.stroke(cyan, 0.62 * pulse)
+	var manual_fade := 0.35 if manual_control_active else 1.0
+	var alignment := 1.0 - clampf(absf(ship_position.x - position.x) / 80.0, 0.0, 1.0)
+	var lock_color := VisualColor.stroke(cyan.lerp(Color.WHITE, alignment * 0.7), 0.62 * pulse * acquire * manual_fade)
 	for sx in [-1.0, 1.0]:
 		for sy in [-1.0, 1.0]:
 			var anchor := position + Vector2(half_width * sx, half_height * sy)
@@ -671,18 +831,21 @@ func draw_target_lock(position: Vector2, text_width: float, text_height: float, 
 
 
 func draw_bullets() -> void:
+	var accent := visual_theme_color()
+	var core_color := accent.lightened(0.72) if ThemeColor.is_dark_theme() else accent.darkened(0.18)
 	for bullet: Dictionary in bullets:
 		var point := Vector2(float(bullet["x"]), float(bullet["y"]))
 		var perspective_scale := bullet_perspective_scale(point.y)
 		var visibility := bullet_visibility(point.y, float(bullet.get("age", 0.0)))
+		visibility *= 1.0 + minf(float(combo), 5.0) * 0.06
 		var head_radius := maxf(0.8, 2.4 * perspective_scale)
-		draw_circle(point, head_radius * 2.2, VisualColor.stroke(magenta, visibility * 0.18), true, -1.0, true)
-		draw_circle(point, head_radius, VisualColor.stroke(Color.WHITE, visibility * 0.95), true, -1.0, true)
+		draw_circle(point, head_radius * 2.2, VisualColor.stroke(accent, visibility * 0.18), true, -1.0, true)
+		draw_circle(point, head_radius, VisualColor.stroke(core_color, visibility * 0.95), true, -1.0, true)
 		for segment in range(4):
 			var segment_share := 1.0 - float(segment) / 4.0
 			var start_y := float(segment) * 6.0 * perspective_scale + head_radius
 			var end_y := start_y + 4.2 * perspective_scale
-			var tail_color := magenta.lerp(cyan, float(segment) * 0.12)
+			var tail_color := accent.lerp(core_color, float(segment) * 0.12)
 			draw_line(point + Vector2(0.0, start_y), point + Vector2(0.0, end_y), VisualColor.stroke(tail_color, visibility * segment_share * 0.72), maxf(0.8, 2.2 * perspective_scale * segment_share), true)
 	pass
 
@@ -729,7 +892,9 @@ func draw_impacts() -> void:
 		draw_circle(position, plasma_radius * 1.8, VisualColor.stroke(violet, fade * 0.08), true, -1.0, true)
 		draw_circle(position, plasma_radius * 1.35, VisualColor.stroke(cyan, fade * 0.14), true, -1.0, true)
 		draw_circle(position, plasma_radius, VisualColor.stroke(color, fade * 0.28), true, -1.0, true)
-		draw_circle(position, plasma_radius * 0.52, VisualColor.stroke(Color.WHITE, fade * 0.92), true, -1.0, true)
+		var negative_core := clampf(1.0 - progress * 8.0, 0.0, 1.0)
+		var core_color := Color(0.015, 0.0, 0.04).lerp(Color.WHITE, 1.0 - negative_core)
+		draw_circle(position, plasma_radius * 0.52, VisualColor.stroke(core_color, fade * 0.92), true, -1.0, true)
 		var arc_radius := lerpf(10.0, 58.0, eased) * impact_scale
 		for arc_index in range(5):
 			var arc := ion_arc_points(position, arc_radius, seed, arc_index, progress)
@@ -753,13 +918,3 @@ func ion_arc_points(center: Vector2, radius: float, seed: float, arc_index: int,
 		var jitter := sin(seed * 3.17 + float(arc_index * 19 + point_index * 7)) * radius * 0.11
 		points.append(center + Vector2.from_angle(angle) * (radius + jitter))
 	return points
-
-
-func draw_hud() -> void:
-	var font := Fonts.semibold()
-	if combo > 1:
-		var combo_alpha := clampf(combo_timer / COMBO_WINDOW, 0.35, 1.0)
-		var combo_text := "COMBO ×%d" % combo
-		var combo_width := font.get_string_size(combo_text, HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.title_medium).x
-		draw_string(font, Vector2(size.x - Margin.ma_6 - combo_width, Margin.ma_6 + Typography.title_medium), combo_text, HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.title_medium, VisualColor.stroke(orange, combo_alpha))
-	pass

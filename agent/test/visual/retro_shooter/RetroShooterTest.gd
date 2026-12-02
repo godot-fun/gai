@@ -410,3 +410,82 @@ static func enemy_hit_radius_uses_actual_font_width_test() -> void:
 	assert(effect.enemy_hit_radius(wide) > effect.enemy_hit_radius(narrow))
 	effect.free()
 	pass
+
+
+static func shooting_creates_muzzle_flash_and_recoil_test() -> void:
+	var effect := RetroShooter.new()
+	effect.ship_position = Vector2(500.0, 600.0)
+	effect.shoot()
+	assert(effect.muzzle_flashes.size() == 1)
+	assert(is_equal_approx(effect.recoil, 1.0))
+	effect.update_muzzle_flashes(RetroShooter.MUZZLE_FLASH_DURATION)
+	assert(effect.muzzle_flashes.is_empty())
+	effect.free()
+	pass
+
+
+static func enemy_spawn_and_target_lock_have_intro_timing_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.append_enemy("intro", "出现", 0.7)
+	assert(is_equal_approx(float(effect.enemies[0]["spawn_age"]), 0.0))
+	effect.update_enemies(0.1)
+	assert(is_equal_approx(float(effect.enemies[0]["spawn_age"]), 0.1))
+	effect.retarget_ship()
+	assert(effect.target_enemy_id == "intro")
+	assert(is_equal_approx(effect.target_lock_age, 0.0))
+	effect.free()
+	pass
+
+
+static func grazing_bullet_sparks_without_destroying_enemy_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	var enemy := {"id": "graze", "label": "擦", "x": 0.5, "depth": 0.5, "drift": 0.0, "color": Color.ORANGE, "hit": 0.0, "spawn_age": 1.0}
+	effect.enemies.append(enemy)
+	var position := effect.enemy_position(enemy)
+	var radius := effect.enemy_hit_radius(enemy)
+	var bullet := {"grazed_ids": {}}
+	effect.handle_bullet_grazes(Vector2(position.x + radius + 4.0, position.y + 30.0), Vector2(position.x + radius + 4.0, position.y - 30.0), bullet)
+	assert(effect.enemies.size() == 1)
+	assert(effect.particles.size() == 5)
+	assert(float(effect.enemies[0]["hit"]) > 0.0)
+	effect.free()
+	pass
+
+
+static func collision_creates_grid_shock_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.ship_position = Vector2(640.0, 648.0)
+	effect.enemies.append({"id": "ram", "label": "撞", "x": 0.5, "depth": 1.0, "drift": 0.0, "color": Color.ORANGE, "hit": 0.0, "spawn_age": 1.0})
+	effect.update_enemies(0.0)
+	assert(effect.grid_shocks.size() == 1)
+	effect.update_grid_shocks(RetroShooter.GRID_SHOCK_DURATION)
+	assert(effect.grid_shocks.is_empty())
+	effect.free()
+	pass
+
+
+static func control_state_changes_ship_color_without_hud_test() -> void:
+	var effect := RetroShooter.new()
+	effect.manual_control_active = false
+	assert(effect.ship_control_color().is_equal_approx(effect.cyan))
+	effect.manual_control_active = true
+	effect.manual_control_cooldown = RetroShooter.AUTO_CONTROL_DELAY
+	assert(effect.ship_control_color().is_equal_approx(effect.magenta))
+	effect.free()
+	pass
+
+
+static func sun_uses_hot_core_and_lower_shutter_bands_test() -> void:
+	var effect := RetroShooter.new()
+	var top := effect.sun_gradient_color(0.0)
+	var bottom := effect.sun_gradient_color(1.0)
+	assert(top.r > bottom.r)
+	assert(top.g > bottom.g)
+	assert(effect.sun_band_color(0.30).a == 0.0)
+	assert(effect.sun_band_color(0.55).a > 0.0)
+	assert(effect.sun_band_color(0.62).a == 0.0)
+	effect.free()
+	pass
