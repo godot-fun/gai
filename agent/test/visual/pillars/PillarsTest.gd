@@ -201,7 +201,8 @@ func star_field_lives_in_the_composite_test() -> void:
 	assert(source.contains("star_layer"))
 	assert(source.contains("star_time * rate"))
 	assert(source.contains("floor(1.0 + gate * 2.0) / LOOP_SECONDS"))
-	assert(source.contains("1.0 - twinkle_amount"))
+	assert(source.contains("if (twinkle_amount > 0.0)"))
+	assert(source.contains("twinkle -= twinkle_amount"))
 	# The three dense layers do not twinkle; only the sparse giants have a restrained 5% envelope.
 	assert(source.contains("150.0, 0.04, 0.8, 0.0"))
 	assert(source.contains("80.0, 0.05, 0.9, 0.0"))
@@ -274,11 +275,33 @@ func dark_presentation_uses_emissive_blend_test() -> void:
 ## the whole effect mathematically disappears over white; luma gating preserves the black result.
 static func dust_absorbs_bright_backgrounds_test() -> void:
 	var source: String = Pillars.COMPOSITE_SHADER.code
-	assert(source.contains("float screen_luma = dot(screen"))
-	assert(source.contains("pow(clamp(nebula.a, 0.0, 1.0), 0.65)"))
-	assert(source.contains("absorption_mask * screen_luma * 0.9 * fade"))
-	assert(source.contains("1.0 - 0.75 * lit"))
+	assert(source.contains("float background_luma = surrounding_luminance(SCREEN_UV)"))
+	assert(source.contains("ABSORPTION_COVERAGE_POWER"))
+	assert(source.contains("absorption_mask * background_luma * ABSORPTION_STRENGTH * fade"))
+	assert(source.contains("BRIGHT_EMISSION_REDUCTION * lit"))
 	assert(source.contains("screen * (1.0 - absorption) + emission"))
+	pass
+
+
+## The absorption response preserves black, vanishes with the effect fade and gives thin gas more
+## contrast than a linear alpha on white.
+static func absorption_response_is_safe_test() -> void:
+	assert(is_equal_approx(compute_absorption(1.0, 0.0, 1.0), 0.0))
+	assert(is_equal_approx(compute_absorption(1.0, 1.0, 0.0), 0.0))
+	assert(is_equal_approx(compute_absorption(1.0, 1.0, 1.0), 0.9))
+	assert(compute_absorption(0.2, 1.0, 1.0) > 0.2 * 0.9)
+	pass
+
+
+## Blend strength comes from the nearby surface, not each antialiased glyph pixel. A four-sample
+## cross preserves the font coverage ramp without needing a theme signal.
+static func text_uses_surrounding_background_luminance_test() -> void:
+	var source: String = Pillars.COMPOSITE_SHADER.code
+	assert(source.contains("const float BACKGROUND_SAMPLE_RADIUS = 4.0"))
+	assert(source.contains("float surrounding_luminance(vec2 uv)"))
+	assert(source.count("texture(screen_texture, uv") == 4)
+	assert(not source.contains("fwidth("))
+	assert(not source.contains("ui_preservation"))
 	pass
 
 
@@ -316,6 +339,11 @@ static func locale_has_the_label_test() -> void:
 	for locale_path: String in ["res://agent/config/locale/en.json", "res://agent/config/locale/zh.json"]:
 		assert(FileAccess.get_file_as_string(locale_path).contains("\"visual_pillars\""))
 	pass
+
+
+static func compute_absorption(coverage: float, screen_luma: float, fade: float) -> float:
+	var absorption_mask := pow(clampf(coverage, 0.0, 1.0), 0.65)
+	return clampf(absorption_mask * screen_luma * 0.9 * fade, 0.0, 0.9)
 
 
 func make_effect() -> Pillars:

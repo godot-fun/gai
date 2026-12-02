@@ -25,11 +25,38 @@ const float LOOP_SECONDS = 14.0;
 // The reference stretches its sky by 1.5 in y, which is what makes the star density read evenly on
 // a portrait frame.
 const float SKY_STRETCH = 1.5;
+// Bright surfaces have no headroom for additive light, while translucent dust needs a sublinear
+// response to stay visible on them. These values affect compositing only, never the authored sky.
+const float BRIGHT_EMISSION_REDUCTION = 0.75;
+const float ABSORPTION_COVERAGE_POWER = 0.65;
+const float ABSORPTION_STRENGTH = 0.9;
+const float MAX_ABSORPTION = 0.9;
+// Classify the surface around a pixel instead of the pixel itself. Text contains dark cores and
+// intermediate antialiasing coverage on a bright surface; driving the blend from those individual
+// values changes the font's coverage ramp and reads as blur or an outline.
+const float BACKGROUND_SAMPLE_RADIUS = 4.0;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 435.345) + star_seed * 0.1373);
 	p += dot(p, p + 34.23);
 	return fract(p.x * p.y);
+}
+
+float luminance(vec3 color) {
+	return dot(color, vec3(0.299, 0.587, 0.114));
+}
+
+// A small cross estimates the surface under text and control outlines. All pixels across a glyph
+// then receive nearly the same effect strength, preserving the renderer's original antialiasing.
+float surrounding_luminance(vec2 uv) {
+	vec2 texel = 1.0 / max(render_size, vec2(1.0));
+	vec2 horizontal = vec2(BACKGROUND_SAMPLE_RADIUS * texel.x, 0.0);
+	vec2 vertical = vec2(0.0, BACKGROUND_SAMPLE_RADIUS * texel.y);
+	float value = luminance(texture(screen_texture, uv + horizontal).rgb);
+	value += luminance(texture(screen_texture, uv - horizontal).rgb);
+	value += luminance(texture(screen_texture, uv + vertical).rgb);
+	value += luminance(texture(screen_texture, uv - vertical).rgb);
+	return value * 0.25;
 }
 
 // One depth layer of the reference star field: a soft point with a faint halo, gated by a density
@@ -48,10 +75,13 @@ vec3 star_layer(vec2 uv, float grid, float density, float pixel_radius, float tw
 	float radius = pixel_radius * grid * SKY_STRETCH / max(render_size.y, 1.0);
 	float glow = smoothstep(radius, 0.0, length(delta));
 	float halo = smoothstep(radius * 4.0, 0.0, length(delta)) * 0.08;
-	// One or two slow cycles per gas loop, with no upward gain: twinkle softly dims a giant instead
-	// of flashing an additive white point brighter than its authored value.
-	float rate = floor(1.0 + gate * 2.0) / LOOP_SECONDS;
-	float twinkle = 1.0 - twinkle_amount * (0.5 + 0.5 * sin(TAU * (star_time * rate) + gate * 6.28));
+	float twinkle = 1.0;
+	if (twinkle_amount > 0.0) {
+		// One or two slow cycles per gas loop, with no upward gain: twinkle softly dims a giant
+		// instead of flashing an additive white point brighter than its authored value.
+		float rate = floor(1.0 + gate * 2.0) / LOOP_SECONDS;
+		twinkle -= twinkle_amount * (0.5 + 0.5 * sin(TAU * (star_time * rate) + gate * 6.28));
+	}
 	float brightness = (0.4 + 0.6 * gate / density) * twinkle;
 	return mix(cool, warm, hash21(id + 300.0)) * (glow + halo) * brightness;
 }
@@ -78,8 +108,8 @@ void fragment() {
 	// would leave a third of the stars alive inside the pillars, where a crowd of single
 	// pixels blinking at the far side of the columns reads as flicker instead of a night sky.
 	vec3 stars = starfield(UV) * (1.0 - smoothstep(0.15, 0.62, clamp(nebula.a, 0.0, 1.0)));
-	float screen_luma = dot(screen, vec3(0.299, 0.587, 0.114));
-	float lit = smoothstep(0.15, 0.75, screen_luma);
+	float background_luma = surrounding_luminance(SCREEN_UV);
+	float lit = smoothstep(0.15, 0.75, background_luma);
 	// Unlike the reference, this gas fills the whole frame and sits above an interface. Thin gas
 	// is therefore pushed back towards the dark surface, where it only tints, while the dust,
 	// the ionised rims and the newborn stars keep their strength: the columns stay readable
@@ -87,12 +117,14 @@ void fragment() {
 	float presence = 0.35 + 0.65 * smoothstep(0.1, 0.65, clamp(nebula.a, 0.0, 1.0));
 	// A bright surface has no headroom for additive light. Suppress it more strongly there so it
 	// cannot wash the newly darkened dust back towards white; a black surface keeps full emission.
-	vec3 emission = (nebula.rgb * presence + stars) * (glow_gain * fade * (1.0 - 0.75 * lit));
+	vec3 emission = (nebula.rgb * presence + stars)
+		* (glow_gain * fade * (1.0 - BRIGHT_EMISSION_REDUCTION * lit));
 	// RGB is emission, so a dark pixel means "no added light", not black paint. Pure addition is
 	// therefore invisible over white. Let the same dust coverage absorb an already-bright screen;
 	// multiplying by screen luminance leaves the established black-background result untouched.
 	// The sublinear coverage curve gives translucent smoke enough weight to remain legible on white.
-	float absorption_mask = pow(clamp(nebula.a, 0.0, 1.0), 0.65);
-	float absorption = clamp(absorption_mask * screen_luma * 0.9 * fade, 0.0, 0.9);
+	float absorption_mask = pow(clamp(nebula.a, 0.0, 1.0), ABSORPTION_COVERAGE_POWER);
+	float absorption = clamp(absorption_mask * background_luma * ABSORPTION_STRENGTH * fade,
+		0.0, MAX_ABSORPTION);
 	COLOR = vec4(screen * (1.0 - absorption) + emission, 1.0);
 }
