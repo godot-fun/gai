@@ -277,6 +277,41 @@ static func ship_moves_toward_target_at_constant_speed_test() -> void:
 	pass
 
 
+static func firing_is_rate_limited_and_alternates_cannons_test() -> void:
+	var effect := RetroShooter.new()
+	effect.ship_position = Vector2(500.0, 600.0)
+	effect.shoot()
+	assert(effect.bullets.size() == 1)
+	assert(is_equal_approx(float(effect.bullets[0]["x"]), 491.0))
+	assert(is_equal_approx(effect.shot_cooldown, RetroShooter.FIRE_INTERVAL))
+	effect.shoot()
+	assert(effect.bullets.size() == 2)
+	assert(is_equal_approx(float(effect.bullets[1]["x"]), 509.0))
+	effect.free()
+	pass
+
+
+static func bullet_fades_before_reaching_horizon_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	var horizon := effect.size.y * 0.5
+	assert(is_equal_approx(effect.bullet_visibility(horizon, 1.0), 0.0))
+	assert(effect.bullet_visibility(horizon + RetroShooter.BULLET_HORIZON_FADE_DISTANCE * 0.5, 1.0) < 1.0)
+	assert(is_equal_approx(effect.bullet_visibility(horizon + RetroShooter.BULLET_HORIZON_FADE_DISTANCE, 1.0), 1.0))
+	assert(effect.bullet_visibility(horizon + 200.0, 0.01) < 1.0)
+	effect.free()
+	pass
+
+
+static func bullets_are_bounded_test() -> void:
+	var effect := RetroShooter.new()
+	for index in RetroShooter.MAX_BULLETS + 5:
+		effect.append_straight_bullet(Vector2(float(index), 600.0))
+	assert(effect.bullets.size() == RetroShooter.MAX_BULLETS)
+	effect.free()
+	pass
+
+
 static func automatic_fire_waits_until_ship_is_aligned_test() -> void:
 	var effect := RetroShooter.new()
 	effect.size = Vector2(1280.0, 720.0)

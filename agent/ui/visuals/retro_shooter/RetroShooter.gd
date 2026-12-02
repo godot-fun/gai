@@ -13,6 +13,9 @@ const SHIP_MOVE_SPEED := 780.0
 const BULLET_SPEED := 760.0
 const LOCKED_HIT_PADDING := 5.0
 const MAX_SHOT_CHARGE := 6.0
+const FIRE_INTERVAL := 0.14
+const MAX_BULLETS := 24
+const BULLET_HORIZON_FADE_DISTANCE := 92.0
 const ENEMY_APPROACH_SPEED := 0.22
 const ENEMY_SPAWN_INTERVAL := 0.6
 const ENEMY_SPAWN_RETRY := 0.18
@@ -38,6 +41,8 @@ var ship_position := Vector2.ZERO
 var ship_target_x: float = 0.5
 var elapsed: float = 0.0
 var shot_charge: float = 0.0
+var shot_cooldown: float = 0.0
+var next_cannon_side: int = -1
 var shake: float = 0.0
 var flash: float = 0.0
 var session_id: int = 0
@@ -68,6 +73,8 @@ func on_agent_start(current_session_id: int) -> void:
 	reasoning = false
 	elapsed = 0.0
 	shot_charge = 0.0
+	shot_cooldown = 0.0
+	next_cannon_side = -1
 	shake = 0.0
 	flash = 0.0
 	enemy_spawn_timer = ENEMY_SPAWN_INTERVAL
@@ -124,7 +131,7 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 
 func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
 	reasoning = false
-	fire_salvo(3)
+	shot_charge = minf(shot_charge + 3.0, MAX_SHOT_CHARGE)
 	pass
 
 
@@ -183,6 +190,7 @@ func _process(delta: float) -> void:
 	elapsed += step
 	shake = move_toward(shake, 0.0, step * 3.2)
 	flash = move_toward(flash, 0.0, step * 2.5)
+	shot_cooldown = move_toward(shot_cooldown, 0.0, step)
 	combo_timer = move_toward(combo_timer, 0.0, step)
 	ship_recovery = move_toward(ship_recovery, 0.0, step)
 	if combo_timer <= 0.0:
@@ -194,7 +202,7 @@ func _process(delta: float) -> void:
 	update_particles(step)
 	update_impacts(step)
 	update_enemy_spawning(step)
-	if running and shot_charge >= 1.0 and can_fire_at_target():
+	if running and shot_charge >= 1.0 and shot_cooldown <= 0.0 and can_fire_at_target():
 		shoot()
 		shot_charge -= 1.0
 	queue_redraw()
@@ -243,6 +251,7 @@ func update_stars(delta: float) -> void:
 func update_bullets(delta: float) -> void:
 	for index in range(bullets.size() - 1, -1, -1):
 		var bullet: Dictionary = bullets[index]
+		bullet["age"] = float(bullet.get("age", 0.0)) + delta
 		var start := Vector2(float(bullet["x"]), float(bullet["y"]))
 		var velocity := Vector2(float(bullet.get("vx", 0.0)), float(bullet.get("vy", -BULLET_SPEED)))
 		var finish := start + velocity * delta
@@ -409,23 +418,27 @@ func update_impacts(delta: float) -> void:
 
 
 func shoot() -> void:
-	append_straight_bullet(ship_position + Vector2(-9.0, -24.0))
-	append_straight_bullet(ship_position + Vector2(9.0, -24.0))
+	append_straight_bullet(ship_position + Vector2(float(next_cannon_side) * 9.0, -24.0))
+	next_cannon_side *= -1
+	shot_cooldown = FIRE_INTERVAL
 	shake = maxf(shake, 0.12)
 	pass
 
 
 func fire_salvo(count: int) -> void:
 	for index in range(count):
-		var origin := Vector2(ship_position.x + (float(index) - float(count - 1) * 0.5) * 8.0, ship_position.y - 24.0 - float(index) * 14.0)
+		var side := -1.0 if index % 2 == 0 else 1.0
+		var origin := Vector2(ship_position.x + side * 9.0, ship_position.y - 24.0 - float(index) * BULLET_SPEED * FIRE_INTERVAL)
 		append_straight_bullet(origin)
 	pass
 
 
 func append_straight_bullet(origin: Vector2) -> void:
+	if bullets.size() >= MAX_BULLETS:
+		bullets.pop_front()
 	var velocity := Vector2.UP * BULLET_SPEED
 	var locked_id := "" if enemies.is_empty() else str(most_threatening_enemy().get("id", ""))
-	bullets.append({"x": origin.x, "y": origin.y, "vx": velocity.x, "vy": velocity.y, "target_id": locked_id})
+	bullets.append({"x": origin.x, "y": origin.y, "vx": velocity.x, "vy": velocity.y, "target_id": locked_id, "age": 0.0})
 	pass
 
 
@@ -630,11 +643,24 @@ func draw_bullets() -> void:
 	for bullet: Dictionary in bullets:
 		var point := Vector2(float(bullet["x"]), float(bullet["y"]))
 		var perspective_scale := bullet_perspective_scale(point.y)
-		var glow_length := 18.0 * perspective_scale
-		var core_length := 15.0 * perspective_scale
-		draw_line(point, point + Vector2(0.0, glow_length), VisualColor.stroke(magenta, 0.25), 8.0 * perspective_scale, true)
-		draw_line(point, point + Vector2(0.0, core_length), magenta, 2.5 * perspective_scale, true)
+		var visibility := bullet_visibility(point.y, float(bullet.get("age", 0.0)))
+		var head_radius := maxf(0.8, 2.4 * perspective_scale)
+		draw_circle(point, head_radius * 2.2, VisualColor.stroke(magenta, visibility * 0.18), true, -1.0, true)
+		draw_circle(point, head_radius, VisualColor.stroke(Color.WHITE, visibility * 0.95), true, -1.0, true)
+		for segment in range(4):
+			var segment_share := 1.0 - float(segment) / 4.0
+			var start_y := float(segment) * 6.0 * perspective_scale + head_radius
+			var end_y := start_y + 4.2 * perspective_scale
+			var tail_color := magenta.lerp(cyan, float(segment) * 0.12)
+			draw_line(point + Vector2(0.0, start_y), point + Vector2(0.0, end_y), VisualColor.stroke(tail_color, visibility * segment_share * 0.72), maxf(0.8, 2.2 * perspective_scale * segment_share), true)
 	pass
+
+
+func bullet_visibility(y: float, age: float) -> float:
+	var horizon := size.y * 0.5
+	var horizon_fade := clampf((y - horizon) / BULLET_HORIZON_FADE_DISTANCE, 0.0, 1.0)
+	var muzzle_fade := clampf(age / 0.045, 0.0, 1.0)
+	return horizon_fade * muzzle_fade
 
 
 func bullet_perspective_scale(y: float) -> float:
