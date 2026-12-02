@@ -7,20 +7,22 @@ extends VisualEffect
 ## fall past it. The CPU only moves and projects one quad per column into a single
 ## [MultiMeshInstance2D] buffer; [MatrixRain3D.gdshader] scrolls a katakana atlas along each quad.
 ## Reasoning speeds the fall, streamed answers brighten the heads, and each running tool claims a
-## near column that turns success or error when the tool ends. Complete transcript sentences from
-## [ChatEntryCursor] fall as readable glyph columns between the rain.
+## near column that turns success or error when the tool ends. Near green rain is the fast outer
+## layer; complete transcript sentences from [ChatEntryCursor] fall deeper and slower behind it.
 
 const RAIN_SHADER: Shader = preload("res://agent/ui/visuals/matrix_rain_3d/MatrixRain3D.gdshader")
 const COLUMN_COUNT := 700
-const COLUMN_HEIGHT := 40.0
+const COLUMN_HEIGHT := 58.0
 const CAMERA_Z := 20.0
 const FOV_DEGREES := 70.0
 const NEAR_DEPTH := 1.0
 const FADE_START_DISTANCE := 10.0
 const FADE_END_DISTANCE := 100.0
-const FALL_SPEED := 16.0
+const FALL_SPEED := 24.0
 const BOTTOM_LIMIT := -60.0
 const TOP_RESET := 60.0
+const RAIN_DEPTH_MIN := 8.0
+const RAIN_DEPTH_MAX := 90.0
 const TOOL_DEPTH_MIN := 14.0
 const TOOL_DEPTH_MAX := 26.0
 const LOOK_RANGE := 0.35
@@ -37,14 +39,19 @@ const ATLAS_SEED := 1999
 const GLYPHS := "ﾊﾐﾋｰｳｼﾅﾓﾆｻﾜﾂｵﾘｱﾎﾃﾏｹﾒｴｶｷﾑﾕﾗｾﾈｽﾀﾇﾍｦｲｸｺabcdef0123456789"
 const MAX_SENTENCE_STREAMS := 6
 const MAX_SENTENCE_CHARS := 48
-const SENTENCE_DEPTH_MIN := 18.0
-const SENTENCE_DEPTH_MAX := 40.0
-const SENTENCE_FALL_SPEED := 7.0
+## Inner band only: model text stays behind the near green curtain and falls more slowly.
+const SENTENCE_DEPTH_MIN := 48.0
+const SENTENCE_DEPTH_MAX := 82.0
+const SENTENCE_FALL_SPEED := 5.4
 const SENTENCE_FONT_SHARE := 0.78
 ## Floats per instance in [member MultiMesh.buffer]: Transform2D (8), color (4), custom (4).
 const INSTANCE_STRIDE := 16
 
 enum ToolState { NONE, RUNNING, SUCCESS, FAILED }
+
+## Rasterizing the atlas stalls the main thread for tens of milliseconds and [VisualControl]
+## builds a fresh effect per run, so every instance shares one texture.
+static var shared_glyph_texture: ImageTexture
 
 
 ## One transcript sentence hanging in world space; [member top_y] is its first glyph and each
@@ -74,6 +81,7 @@ var tool_states := PackedInt32Array()
 var release_pending := PackedByteArray()
 var tool_columns: Dictionary[String, int] = {}
 var sentences: Array[SentenceStream] = []
+var had_sentences := false
 var view_basis := Basis.IDENTITY
 var focal := 1.0
 var rng := RandomNumberGenerator.new()
@@ -114,7 +122,9 @@ func create_rain_renderer() -> void:
 	rain_multimesh.mesh = column_mesh()
 	rain_multimesh.instance_count = COLUMN_COUNT
 	instance_buffer.resize(COLUMN_COUNT * INSTANCE_STRIDE)
-	glyph_texture = ImageTexture.create_from_image(build_glyph_atlas(Fonts.semibold(), GLYPHS, ATLAS_SEED))
+	if shared_glyph_texture == null:
+		shared_glyph_texture = ImageTexture.create_from_image(build_glyph_atlas(Fonts.semibold(), GLYPHS, ATLAS_SEED))
+	glyph_texture = shared_glyph_texture
 	rain_material = ShaderMaterial.new()
 	rain_material.shader = RAIN_SHADER
 	rain_material.set_shader_parameter("glyph_atlas", glyph_texture)
@@ -124,7 +134,7 @@ func create_rain_renderer() -> void:
 	rain.name = "MatrixRain3DColumns"
 	rain.multimesh = rain_multimesh
 	rain.material = rain_material
-	rain.show_behind_parent = true
+	# Child rain draws after parent _draw, so the fast green layer stays outside the model text.
 	add_child(rain)
 	pass
 
@@ -155,13 +165,11 @@ func reset_columns() -> void:
 	release_pending.resize(COLUMN_COUNT)
 	tool_columns.clear()
 	for index in range(COLUMN_COUNT):
-		xs[index] = rng.randf_range(-50.0, 50.0)
 		ys[index] = rng.randf_range(-50.0, 50.0)
-		zs[index] = rng.randf_range(-50.0, 50.0) - 50.0
-		speeds[index] = rng.randf_range(0.2, 1.8)
 		offsets[index] = rng.randf() * 100.0
 		brightness[index] = rng.randf_range(0.5, 1.0)
 		seeds[index] = rng.randf()
+		place_rain_column(index, rng.randf_range(-50.0, 50.0), false)
 		clear_tool_column(index)
 	pass
 
@@ -173,8 +181,19 @@ func respawn_column(index: int) -> void:
 		place_near_camera(index)
 		return
 	ys[index] = TOP_RESET
-	xs[index] = rng.randf_range(-60.0, 60.0)
-	zs[index] = rng.randf_range(-50.0, 50.0) - 40.0
+	place_rain_column(index, rng.randf_range(-60.0, 60.0), true)
+	pass
+
+
+## Near columns (outer) get the highest fall speeds; far columns stay slow so model text can read.
+func place_rain_column(index: int, x: float, bias_near: bool) -> void:
+	var depth_t := rng.randf()
+	if bias_near:
+		depth_t *= depth_t
+	var depth := lerpf(RAIN_DEPTH_MIN, RAIN_DEPTH_MAX, depth_t)
+	xs[index] = x
+	zs[index] = CAMERA_Z - depth
+	speeds[index] = rain_speed_for_depth(depth)
 	pass
 
 
@@ -186,8 +205,13 @@ func place_near_camera(index: int) -> void:
 	xs[index] = rng.randf_range(-0.6, 0.6) * half_height * aspect
 	ys[index] = half_height + COLUMN_HEIGHT * 0.5
 	zs[index] = CAMERA_Z - depth
-	speeds[index] = rng.randf_range(1.0, 1.4)
+	speeds[index] = rain_speed_for_depth(depth) * rng.randf_range(0.95, 1.1)
 	pass
+
+
+static func rain_speed_for_depth(depth: float) -> float:
+	var nearness := 1.0 - clampf(inverse_lerp(RAIN_DEPTH_MIN, RAIN_DEPTH_MAX, depth), 0.0, 1.0)
+	return lerpf(0.22, 1.85, nearness * nearness)
 
 
 func clear_tool_column(index: int) -> void:
@@ -289,12 +313,14 @@ func _process(delta: float) -> void:
 	update_camera(frame_delta, get_local_mouse_position())
 	update_instances()
 	apply_shader_state()
-	queue_redraw()
+	if not sentences.is_empty() or had_sentences:
+		queue_redraw()
+	had_sentences = not sentences.is_empty()
 	pass
 
 
-## Collapses whitespace so each glyph occupies one rain cell, and drops the sentence in just
-## above the frustum at a mid depth where its glyphs stay legible.
+## Collapses whitespace so each glyph occupies one rain cell, and drops the sentence in the
+## deeper inner band so the near green rain stays the fast outer curtain.
 func spawn_sentence(text: String, color: Color) -> void:
 	var glyphs := text.replace(" ", "").replace("\t", "").replace("\n", "").replace("\r", "").left(MAX_SENTENCE_CHARS)
 	if glyphs.is_empty() or sentences.size() >= MAX_SENTENCE_STREAMS:
@@ -307,7 +333,7 @@ func spawn_sentence(text: String, color: Color) -> void:
 	stream.x = rng.randf_range(-0.75, 0.75) * half_height * aspect
 	stream.top_y = half_height + float(glyphs.length())
 	stream.z = CAMERA_Z - depth
-	stream.speed = rng.randf_range(0.85, 1.25)
+	stream.speed = rng.randf_range(0.7, 1.0)
 	stream.color = color
 	sentences.append(stream)
 	pass
@@ -317,7 +343,7 @@ func advance(delta: float) -> void:
 	reasoning_energy = move_toward(reasoning_energy, 0.0, delta * 0.45)
 	content_energy = move_toward(content_energy, 0.0, delta * 0.6)
 	error_pulse = move_toward(error_pulse, 0.0, delta * 0.8)
-	scroll_time += delta * (1.0 + reasoning_energy * 0.8)
+	scroll_time += delta * (1.5 + reasoning_energy * 0.8)
 	flicker_time += delta
 	var fall := FALL_SPEED * (1.0 + reasoning_energy * 1.4) * end_speed_scale * delta
 	for index in range(xs.size()):

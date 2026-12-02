@@ -13,7 +13,7 @@ uniform float glow_strength = 0.75;
 uniform float light_mode : hint_range(0.0, 1.0) = 0.0;
 uniform float intensity = 1.0;
 
-const float STREAM_PERIOD = 42.0;
+const float STREAM_PERIOD = 64.0;
 const float GLYPH_LOD_GLOW = 2.5;
 
 varying flat float column_speed;
@@ -41,7 +41,8 @@ void fragment() {
 	float cell_id = floor(global_y);
 
 	// Integer streams: the lowest cell of each group is the falling head, older glyphs trail above.
-	float trail_length = mix(12.0, 28.0, column_seed) + column_highlight * 8.0;
+	// Faster near columns (higher column_speed) stretch a longer trail for the outer green curtain.
+	float trail_length = mix(18.0, 34.0, column_seed) + column_speed * 14.0 + column_highlight * 8.0;
 	float from_head = mod(cell_id, STREAM_PERIOD);
 	if (from_head >= trail_length) {
 		discard;

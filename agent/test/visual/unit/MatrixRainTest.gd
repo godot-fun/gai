@@ -48,6 +48,22 @@ func reply_glyphs_keep_their_character_test() -> void:
 	pass
 
 
+func green_rain_stays_faster_than_model_reply_rain_test() -> void:
+	assert(MatrixRain.MIN_COLUMN_SPEED > MatrixRain.MAX_REPLY_RAIN_SPEED)
+	var effect := MatrixRain.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.ensure_columns()
+	for column: MatrixRain.RainColumn in effect.columns:
+		assert(column.speed >= MatrixRain.MIN_COLUMN_SPEED)
+		assert(column.speed <= MatrixRain.MAX_COLUMN_SPEED)
+	effect.ingest_sentence("x".repeat(int(MatrixRain.REPLY_RAIN_FULL_SPEED_LENGTH) + 8))
+	for reply_glyph: MatrixRain.ReplyGlyph in effect.reply_glyphs:
+		assert(reply_glyph.speed <= MatrixRain.MAX_REPLY_RAIN_SPEED)
+		assert(reply_glyph.speed < MatrixRain.MIN_COLUMN_SPEED)
+	effect.free()
+	pass
+
+
 func full_reply_rain_capacity_stops_sentence_consumption_test() -> void:
 	var effect := MatrixRain.new()
 	effect.active_reply_rain_count = MatrixRain.MAX_REPLY_RAINS

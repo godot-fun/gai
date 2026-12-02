@@ -136,6 +136,14 @@ func tools_claim_and_release_columns_test() -> void:
 	pass
 
 
+func near_rain_is_faster_than_far_rain_test() -> void:
+	var near_speed := MatrixRain3D.rain_speed_for_depth(MatrixRain3D.RAIN_DEPTH_MIN)
+	var far_speed := MatrixRain3D.rain_speed_for_depth(MatrixRain3D.RAIN_DEPTH_MAX)
+	assert(near_speed > far_speed)
+	assert(near_speed > MatrixRain3D.rain_speed_for_depth(MatrixRain3D.SENTENCE_DEPTH_MIN))
+	pass
+
+
 func sentences_spawn_fall_and_leave_test() -> void:
 	var effect := MatrixRain3D.new()
 	effect.size = Vector2(1280.0, 720.0)
@@ -146,6 +154,7 @@ func sentences_spawn_fall_and_leave_test() -> void:
 	assert(stream.text == "Helloworld,真实句子。")
 	var depth := MatrixRain3D.CAMERA_Z - stream.z
 	assert(depth >= MatrixRain3D.SENTENCE_DEPTH_MIN and depth <= MatrixRain3D.SENTENCE_DEPTH_MAX)
+	assert(depth > MatrixRain3D.TOOL_DEPTH_MAX)
 	var start_y := stream.top_y
 	effect.advance(0.1)
 	assert(stream.top_y < start_y)

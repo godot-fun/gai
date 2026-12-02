@@ -2,15 +2,19 @@ class_name MatrixRain
 extends VisualEffect
 
 ## Event-driven code rain. Reasoning accelerates the fall, tools reserve highlighted
-## columns, and answer text falls as reply glyphs.
+## columns, and answer text falls as slower reply glyphs behind the green rain.
 
 const MIN_COLUMN_STEP := 22.0
 const MAX_COLUMNS := 112
-const MAX_TRAIL_LENGTH := 22
-const GLYPH_REFRESH_SECONDS := 0.075
+const MAX_TRAIL_LENGTH := 40
+const MIN_TRAIL_LENGTH := 16
+const GLYPH_REFRESH_SECONDS := 0.055
 const MAX_REPLY_RAINS := 64
-const MIN_REPLY_RAIN_SPEED := 80.0
-const MAX_REPLY_RAIN_SPEED := 420.0
+## Outer green columns stay the fastest layer; reply glyphs from the model stay slower and behind.
+const MIN_COLUMN_SPEED := 300.0
+const MAX_COLUMN_SPEED := 560.0
+const MIN_REPLY_RAIN_SPEED := 72.0
+const MAX_REPLY_RAIN_SPEED := 180.0
 ## Character count at which a reply sentence falls at [constant MAX_REPLY_RAIN_SPEED]; longer
 ## sentences keep that speed so a long reply does not crawl down the screen for many seconds.
 const REPLY_RAIN_FULL_SPEED_LENGTH := 60.0
@@ -226,7 +230,7 @@ func spawn_reply_rain(sentence: String) -> void:
 static func reply_rain_speed(character_count: int) -> float:
 	var length_factor := clampf(float(character_count) / REPLY_RAIN_FULL_SPEED_LENGTH, 0.0, 1.0)
 	var base_speed := lerpf(MIN_REPLY_RAIN_SPEED, MAX_REPLY_RAIN_SPEED, length_factor)
-	return base_speed * randf_range(0.92, 1.1)
+	return clampf(base_speed * randf_range(0.92, 1.1), MIN_REPLY_RAIN_SPEED, MAX_REPLY_RAIN_SPEED)
 
 
 func ensure_columns() -> void:
@@ -241,8 +245,10 @@ func ensure_columns() -> void:
 		var column := RainColumn.new()
 		column.x = (float(index) + 0.5) * spacing
 		column.head_y = -float(random_seed % 900)
-		column.speed = 74.0 + float(random_seed % 93)
-		column.length = 8 + random_seed % (MAX_TRAIL_LENGTH - 7)
+		var speed_t := float(random_seed % 1000) / 999.0
+		column.speed = lerpf(MIN_COLUMN_SPEED, MAX_COLUMN_SPEED, speed_t)
+		# Faster outer columns keep a longer green trail so the near rain reads denser.
+		column.length = MIN_TRAIL_LENGTH + int(round(speed_t * float(MAX_TRAIL_LENGTH - MIN_TRAIL_LENGTH)))
 		column.step_y = 18.0 + float(random_seed % 4)
 		column.random_seed = random_seed
 		columns.append(column)
@@ -273,10 +279,11 @@ func _draw() -> void:
 		return
 	# Rain overlays the chat surface, so paint no full-rect wash: a translucent film over the
 	# whole effect reads as a blur layer on the content below even without a blur shader.
-	for column: RainColumn in columns:
-		draw_column(column)
+	# Model reply glyphs sit behind the outer green rain so the fast layer stays classic Matrix.
 	for reply_glyph: ReplyGlyph in reply_glyphs:
 		draw_reply_glyph(reply_glyph)
+	for column: RainColumn in columns:
+		draw_column(column)
 	pass
 
 
@@ -287,7 +294,7 @@ func draw_reply_glyph(reply_glyph: ReplyGlyph) -> void:
 	var edge_fade: float = smoothstep(-24.0, 48.0, y) * (1.0 - smoothstep(size.y - 100.0, size.y + 24.0, y))
 	var position := Vector2(reply_glyph.x, y)
 	var color := ThemeColor.accent_theme_color()
-	draw_centered_text(position, reply_glyph.text, Fonts.semibold(), Typography.label_medium, Color(color, edge_fade * 0.92))
+	draw_centered_text(position, reply_glyph.text, Fonts.semibold(), Typography.label_small, Color(color, edge_fade * 0.72))
 	pass
 
 
