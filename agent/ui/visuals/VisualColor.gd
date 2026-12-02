@@ -17,6 +17,10 @@ extends Object
 ##   (e.g. [CyberCommandDeck] cyan/blue/
 ##   magenta): call [method neon_color] / [method ink_color] with hue offsets and per-channel
 ##   sat multipliers in that effect's `sync_palette`.
+## - **Soft particles / shader glow uniforms** (e.g. [GoBoardStarfield]): [method glow] with
+##   dark-desktop authored alphas. Prefer mix blending on light themes; additive neon washes out
+##   on white chat even after ink remapping. Never put a full-rect veil under particles — stay
+##   sparse and fully transparent per [VisualEffect].
 ## - Do not use for solid panel fills that should match [Colors.surface] — only strokes,
 ##   particles, and tinted glow layers. Fills stay on theme tokens or effect-local `palette_fill`.
 ## - Reads [member ThemeColor.current_theme] each call; no cache here. Effects may cache derived
@@ -74,3 +78,17 @@ static func appearance_color(base: Color, hue_offset: float = 0.0, dark_sat_mul:
 	if ThemeColor.is_dark_theme():
 		return neon_color(base, hue_offset, dark_sat_mul)
 	return ink_color(base, hue_offset, light_sat_mul)
+
+
+## Theme-aware particle / glow swatch for soft points and shader uniforms.
+## Author alphas for a dark desktop; light theme remaps into a darker ink band and scales alpha
+## through [method stroke]. Prefer this over hand-rolled neon/ink branches in `sync_palette`.
+## [param light_value_scale] defaults lower than [method ink_color] so sparse additive-looking
+## particles stay readable on white chat instead of washing out.
+static func glow(base: Color, alpha: float, hue_offset: float = 0.0, dark_sat_mul: float = 1.0, light_sat_mul: float = 1.35, light_value_scale: float = 0.52) -> Color:
+	var rgb: Color
+	if ThemeColor.is_dark_theme():
+		rgb = neon_color(base, hue_offset, dark_sat_mul)
+	else:
+		rgb = ink_color(base, hue_offset, light_sat_mul, light_value_scale)
+	return stroke(rgb, alpha)

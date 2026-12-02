@@ -323,7 +323,8 @@
       "visual_sand_dunes": "Sand Dunes",
       "visual_noise_terrain": "Noise Terrain",
       "visual_perlin_landscape": "Perlin Landscape",
-      "visual_retro_shooter": "Retro Shooter"
+      "visual_retro_shooter": "Retro Shooter",
+      "visual_matrix_rain_3d": "Matrix Rain 3D"
     },
     "sidebar": {
       "new_session": "+ New Agent",

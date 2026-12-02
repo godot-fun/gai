@@ -29,3 +29,20 @@ static func appearance_color_respects_theme_test() -> void:
 	assert(light.v > 0.52)
 	assert(stroked.a == 1.0)
 	pass
+
+
+static func glow_remaps_particle_swatches_for_light_theme_test() -> void:
+	var base := Color("06b6d4")
+	var original := ThemeColor.current_theme
+	ThemeColor.current_theme = ThemeColor.ThemeEnum.DARK
+	var dark := VisualColor.glow(base, 0.5)
+	ThemeColor.current_theme = ThemeColor.ThemeEnum.LIGHT
+	var light := VisualColor.glow(base, 0.5)
+	ThemeColor.current_theme = original
+	assert(dark.v >= VisualColor.NEON_VALUE_FLOOR)
+	assert(is_equal_approx(dark.a, 0.5))
+	assert(light.v < dark.v)
+	assert(light.v >= VisualColor.LIGHT_INK_VALUE_MIN)
+	assert(light.v <= VisualColor.LIGHT_INK_VALUE_MAX)
+	assert(is_equal_approx(light.a, 1.0))
+	pass
