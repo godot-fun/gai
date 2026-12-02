@@ -84,6 +84,7 @@ enum Type {
 	MATRIX_RAIN_3D,
 	SHELLS,
 	PILLARS,
+	LUAR_DO_SERTAO,
 }
 
 
@@ -262,6 +263,8 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return Shells.new()
 		Type.PILLARS:
 			return Pillars.new()
+		Type.LUAR_DO_SERTAO:
+			return LuarDoSertao.new()
 	return null
 
 
