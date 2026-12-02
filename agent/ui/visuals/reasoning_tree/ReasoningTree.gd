@@ -46,10 +46,19 @@ var completion_particles: GPUParticles2D
 var visual_time: float = 0.0
 var pulse_travel_distances: Array[float] = []
 var pulse_spawn_elapsed: float = 0.0
+var fluid_background: ReasoningTreeFluidBackground
 
 
 func _ready() -> void:
 	super._ready()
+	fluid_background = ReasoningTreeFluidBackground.new()
+	fluid_background.name = "FluidBackground"
+	fluid_background.z_index = -1
+	fluid_background.show_behind_parent = true
+	add_child(fluid_background)
+	# VisualEffect starts hidden because standalone effects fade themselves. This background
+	# inherits the tree's visibility instead and never owns a second fade lifecycle.
+	fluid_background.visible = true
 	build_completion_particles()
 	pass
 
@@ -63,6 +72,8 @@ func fade_out_seconds() -> float:
 
 
 func on_agent_start(_session_id: int) -> void:
+	if fluid_background != null:
+		fluid_background.on_agent_start(_session_id)
 	# Stay below the first turn tip so the trunk only grows forward once turns begin.
 	target_trunk_growth = trunk_growth_for_turn(1) * 0.5
 	queue_redraw()
@@ -70,6 +81,8 @@ func on_agent_start(_session_id: int) -> void:
 
 
 func on_agent_end(_session_id: int, error_message: String) -> void:
+	if fluid_background != null:
+		fluid_background.on_agent_end(_session_id, error_message)
 	if StringUtils.is_blank(error_message):
 		target_crown_growth = 1.0
 		play_completion_burst()
@@ -93,6 +106,8 @@ func on_turn_end(_session_id: int) -> void:
 
 
 func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> void:
+	if fluid_background != null:
+		fluid_background.on_message_update(_session_id, chunk, stream_kind)
 	if chunk.is_empty():
 		return
 	if stream_kind != OpenAiClient.STREAM_KIND_REASONING:
@@ -107,6 +122,8 @@ func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
 
 
 func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
+	if fluid_background != null:
+		fluid_background.on_tool_execution_start(_session_id, tool_call_id, tool_name, _args)
 	branches.append(make_branch(tool_call_id, tool_name, branch_sequence, trunk_growth))
 	branch_sequence += 1
 	active_tool_indices[tool_call_id] = branches.size() - 1
@@ -115,6 +132,8 @@ func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: 
 
 
 func on_tool_execution_end(_session_id: int, tool_call_id: String, tool_name: String, result: AgentToolResult) -> void:
+	if fluid_background != null:
+		fluid_background.on_tool_execution_end(_session_id, tool_call_id, tool_name, result)
 	if not active_tool_indices.has(tool_call_id):
 		return
 	var index: int = active_tool_indices[tool_call_id]

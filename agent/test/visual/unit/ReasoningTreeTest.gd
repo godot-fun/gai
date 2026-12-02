@@ -359,3 +359,27 @@ func completion_particle_texture_has_soft_center_test() -> void:
 	assert(image.get_pixel(8, 8).a > 0.8)
 	assert(image.get_pixel(0, 0).a == 0.0)
 	pass
+
+
+func fluid_background_is_integrated_test() -> void:
+	var tree := ReasoningTree.new()
+	tree._ready()
+	# The unit object is outside SceneTree, so its newly added child does not receive _ready automatically.
+	tree.fluid_background._ready()
+	assert(tree.fluid_background is ReasoningTreeFluidBackground)
+	assert(tree.fluid_background.get_parent() == tree)
+	assert(tree.fluid_background.show_behind_parent)
+	assert(tree.fluid_background.z_index < 0)
+	assert(tree.fluid_background.agent_chain.pass_count() == 2)
+	assert(tree.fluid_background.density_chain.pass_count() == 2)
+	assert(tree.fluid_background.particle_instances.multimesh.instance_count == ReasoningTreeFluidBackground.PARTICLE_COUNT)
+	tree.free()
+	pass
+
+
+func fluid_background_gpu_capacity_test() -> void:
+	assert(ReasoningTreeFluidBackground.AGENT_SIDE * ReasoningTreeFluidBackground.AGENT_SIDE >= ReasoningTreeFluidBackground.PARTICLE_COUNT)
+	var mesh := ReasoningTreeFluidBackground.build_point_mesh(ReasoningTreeFluidBackground.AGENT_SIDE)
+	assert(mesh.get_surface_count() == 1)
+	assert(mesh.surface_get_primitive_type(0) == Mesh.PRIMITIVE_POINTS)
+	pass
