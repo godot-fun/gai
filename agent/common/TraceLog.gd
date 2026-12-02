@@ -10,7 +10,7 @@ func setup() -> void:
 
 
 func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: String, args: Dictionary[String, Variant]) -> void:
-	Log.info("tool execution start session_id:[{}] tool_call_id:[{}] tool_name:[{}] args:[{}]", session_id, tool_call_id, tool_name, StringUtils.truncate(JSON.stringify(args)))
+	Log.info("tool execution start session_id:[{}] tool_call_id:[{}] tool_name:[{}] args:[{}]", session_id, tool_call_id, tool_name, ToolHelper.get_tool_call_summary(tool_name, args))
 	pass
 
 
