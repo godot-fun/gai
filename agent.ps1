@@ -12,6 +12,30 @@ param(
 $ErrorActionPreference = "Stop"
 
 # ---------------------------------------------------------------------------
+# Single-instance guard
+# ---------------------------------------------------------------------------
+# A named mutex makes the check atomic, unlike looking for an existing process.
+# Keep this PowerShell process alive for the lifetime of the app so it retains
+# the mutex until the app exits. Local\ limits the mutex to this logon session.
+
+$SingleInstanceMutex = New-Object System.Threading.Mutex($false, "Local\GAI.Agent.SingleInstance")
+$SingleInstanceMutexAcquired = $false
+
+try {
+	$SingleInstanceMutexAcquired = $SingleInstanceMutex.WaitOne(0, $false)
+} catch [System.Threading.AbandonedMutexException] {
+	# The previous launcher ended unexpectedly. Windows transfers ownership of
+	# its abandoned mutex to this process, so this launch can continue safely.
+	$SingleInstanceMutexAcquired = $true
+}
+
+if (-not $SingleInstanceMutexAcquired) {
+	Write-Host "GAI Agent is already running." -ForegroundColor Yellow
+	$SingleInstanceMutex.Dispose()
+	exit 0
+}
+
+# ---------------------------------------------------------------------------
 # Console step output
 # ---------------------------------------------------------------------------
 # Three visible steps: update code -> refresh import cache -> start the app.
@@ -194,5 +218,14 @@ try {
 	[Win32.Kernel32Console]::FreeConsole() | Out-Null
 } catch {
 }
-Start-Process -FilePath $GaiEditor -ArgumentList $ArgumentList -WorkingDirectory $Root
-exit 0
+
+try {
+	$AgentProcess = Start-Process -FilePath $GaiEditor -ArgumentList $ArgumentList -WorkingDirectory $Root -PassThru
+	$AgentProcess.WaitForExit()
+	exit $AgentProcess.ExitCode
+} finally {
+	if ($SingleInstanceMutexAcquired) {
+		$SingleInstanceMutex.ReleaseMutex()
+	}
+	$SingleInstanceMutex.Dispose()
+}
