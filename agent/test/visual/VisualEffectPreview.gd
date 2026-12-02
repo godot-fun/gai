@@ -142,6 +142,12 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 			{"type": VisualControl.Type.SNAP_DISSOLVE, "label": "Snap Dissolve"},
 		],
 	},
+	{
+		"title": "Game",
+		"effects": [
+			{"type": VisualControl.Type.RETRO_SHOOTER, "label": "Retro Shooter"},
+		],
+	},
 ]
 
 @onready var background: ColorRect = $Background

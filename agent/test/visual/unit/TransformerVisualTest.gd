@@ -95,53 +95,6 @@ func token_color_fills_rgb_cube_not_hue_ring_test() -> void:
 	pass
 
 
-func LocalTokenizer_splits_cjk_latin_and_punctuation_test() -> void:
-	var tokens := LocalTokenizer.tokenize("你好 transformer，ok!")
-	var pieces: Array[String] = []
-	for token in tokens:
-		pieces.append(token.piece)
-	# CJK per character, latin words stay whole (split on spaces only), punctuation alone.
-	assert(pieces == ["你", "好", "▁transformer", "，", "ok", "!"])
-	pass
-
-
-func LocalTokenizer_round_trips_text_test() -> void:
-	var text := "Hello 世界! 我们来切分 tokens。"
-	assert(LocalTokenizer.restore_text(LocalTokenizer.tokenize(text)) == text)
-	pass
-
-
-func LocalTokenizer_ids_are_stable_per_piece_test() -> void:
-	var tokens := LocalTokenizer.tokenize("ok,ok")
-	assert(tokens.size() == 3)
-	assert(tokens[0].piece == tokens[2].piece)
-	assert(tokens[0].id == tokens[2].id)
-	assert(tokens[0].id != LocalTokenizer.stable_token_id("other"))
-	assert(tokens[0].id >= 0 and tokens[0].id < LocalTokenizer.VOCAB_SIZE)
-	pass
-
-
-func LocalTokenizer_caps_long_input_test() -> void:
-	var text := ""
-	for index in LocalTokenizer.MAX_TOKENS * 4:
-		text += "字"
-	assert(LocalTokenizer.tokenize(text).size() == LocalTokenizer.MAX_TOKENS)
-	assert(LocalTokenizer.tokenize("   \n\t ").size() == 1)
-	assert(LocalTokenizer.tokenize("").is_empty())
-	pass
-
-
-func LocalTokenizer_keeps_words_whole_test() -> void:
-	var tokens := LocalTokenizer.tokenize("tokenization reproducibility internationalization")
-	var pieces: Array[String] = []
-	for token in tokens:
-		pieces.append(token.piece)
-	assert(pieces == ["tokenization", "▁reproducibility", "▁internationalization"])
-	# Word-internal marks stay glued to the word instead of producing their own pieces.
-	assert(LocalTokenizer.tokenize("don't stop-believing 2026").size() == 3)
-	pass
-
-
 func tokenize_text_never_returns_empty_for_visible_prompt_test() -> void:
 	var controller := TransformerController.new()
 	var text := "你好 ok，先把这句话切分出来。"

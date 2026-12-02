@@ -15,34 +15,53 @@ const SPACE_MARKER: String = "▁"
 const NEWLINE: String = "\n"
 
 
+## Splits text into lexical pieces: CJK ideographs per character, latin/digit
+## word runs kept whole, punctuation per character, and optional whitespace.
+## Whitespace is returned one codepoint at a time when included.
+static func split(text: String, include_whitespace: bool = false) -> PackedStringArray:
+	var pieces := PackedStringArray()
+	var index := 0
+	while index < text.length():
+		var codepoint := text.unicode_at(index)
+		var character := text.substr(index, 1)
+		if character.strip_edges().is_empty():
+			if include_whitespace:
+				pieces.append(character)
+			index += 1
+			continue
+		if is_cjk_ideograph(codepoint):
+			pieces.append(character)
+			index += 1
+			continue
+		if is_word_char(codepoint):
+			var end := index + 1
+			while end < text.length() and is_word_char(text.unicode_at(end)):
+				end += 1
+			pieces.append(text.substr(index, end - index))
+			index = end
+			continue
+		pieces.append(character)
+		index += 1
+	return pieces
+
+
 ## Splits text into pieces with deterministic IDs. Consecutive whitespace collapses into one marker.
 static func tokenize(text: String) -> Array[LlamaHelper.Token]:
 	var tokens: Array[LlamaHelper.Token] = []
 	var source := text.replace("\r\n", NEWLINE).replace("\r", NEWLINE)
-	var index := 0
 	var pending_space := false
-	while index < source.length() and tokens.size() < MAX_TOKENS:
-		var code := source.unicode_at(index)
-		if code == 32 or code == 9:
-			pending_space = true
-			index += 1
-			continue
-		if code == 10:
+	for piece in split(source, true):
+		if tokens.size() >= MAX_TOKENS:
+			break
+		if piece == NEWLINE:
 			append_token(tokens, NEWLINE)
 			pending_space = false
-			index += 1
 			continue
-		if is_word_char(code):
-			var end := index
-			while end < source.length() and is_word_char(source.unicode_at(end)):
-				end += 1
-			append_token(tokens, (SPACE_MARKER if pending_space else "") + source.substr(index, end - index))
-			pending_space = false
-			index = end
+		if piece.strip_edges().is_empty():
+			pending_space = true
 			continue
-		append_token(tokens, (SPACE_MARKER + source[index]) if pending_space else source[index])
+		append_token(tokens, (SPACE_MARKER if pending_space else "") + piece)
 		pending_space = false
-		index += 1
 	return tokens
 
 
@@ -62,15 +81,23 @@ static func stable_token_id(piece: String) -> int:
 	return int(value % VOCAB_SIZE)
 
 
-static func is_word_char(code: int) -> bool:
-	if code >= 48 and code <= 57:
+static func is_cjk_ideograph(codepoint: int) -> bool:
+	return (codepoint >= 0x3400 and codepoint <= 0x4DBF) \
+		or (codepoint >= 0x4E00 and codepoint <= 0x9FFF) \
+		or (codepoint >= 0xF900 and codepoint <= 0xFAFF) \
+		or (codepoint >= 0x20000 and codepoint <= 0x2EBEF) \
+		or (codepoint >= 0x30000 and codepoint <= 0x323AF)
+
+
+static func is_word_char(codepoint: int) -> bool:
+	if codepoint >= 48 and codepoint <= 57:
 		return true
-	if code >= 65 and code <= 90:
+	if codepoint >= 65 and codepoint <= 90:
 		return true
-	if code >= 97 and code <= 122:
+	if codepoint >= 97 and codepoint <= 122:
 		return true
-	# Keep common word-internal marks glued to their run: apostrophe, hyphen, underscore, accented latin.
-	return code == 39 or code == 45 or code == 95 or (code >= 0xC0 and code <= 0x24F)
+	# Keep common word-internal marks and accented latin glued to their run.
+	return codepoint == 39 or codepoint == 45 or codepoint == 95 or (codepoint >= 0xC0 and codepoint <= 0x24F)
 
 
 static func append_token(tokens: Array[LlamaHelper.Token], piece: String) -> void:

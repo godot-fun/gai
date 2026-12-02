@@ -1,0 +1,178 @@
+static func visual_type_is_registered_test() -> void:
+	var effect := VisualControl.create_effect(VisualControl.Type.RETRO_SHOOTER)
+	assert(effect is RetroShooter)
+	effect.free()
+	pass
+
+
+static func agent_events_drive_combat_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.on_agent_start(1)
+	effect.on_message_update(1, "A streamed response fires the cannons.", OpenAiClient.STREAM_KIND_CONTENT)
+	effect.on_tool_execution_start(1, "call-1", "read_file", {})
+	assert(effect.running)
+	assert(effect.shot_charge > 0.0)
+	assert(effect.enemies.size() == 1)
+	assert(StringUtils.is_not_blank(str(effect.enemies[0]["label"])))
+	assert(effect.active_tools.has("call-1"))
+	effect.free()
+	pass
+
+
+static func explosion_is_particle_bounded_test() -> void:
+	var effect := RetroShooter.new()
+	effect.explode(Vector2.ZERO, Color.WHITE, RetroShooter.MAX_PARTICLES + 50)
+	assert(effect.particles.size() == RetroShooter.MAX_PARTICLES)
+	effect.free()
+	pass
+
+
+static func enemy_tokens_are_owned_by_effect_test() -> void:
+	var effect := RetroShooter.new()
+	var tokens: Array = Array(LocalTokenizer.split("你好 retro shooter"))
+	effect.enemy_tokens[17] = tokens
+	assert(effect.enemy_tokens[17].pop_front() == "你")
+	assert(effect.enemy_tokens[17].pop_front() == "好")
+	assert(effect.enemy_tokens[17].pop_front() == "retro")
+	assert(effect.enemy_tokens[17].pop_front() == "shooter")
+	effect.free()
+	pass
+
+
+static func bullet_only_disappears_on_hit_or_at_horizon_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.enemies.append({"id": "miss", "label": "蚊子", "x": 0.8, "depth": 0.5, "drift": 0.0, "color": Color.WHITE, "hit": 0.0})
+	effect.bullets.append({"x": 120.0, "y": 500.0})
+	effect.update_bullets(0.1)
+	assert(effect.bullets.size() == 1)
+	assert(effect.enemies.size() == 1)
+	effect.bullets[0]["y"] = effect.size.y * 0.5 + 1.0
+	effect.update_bullets(0.1)
+	assert(effect.bullets.is_empty())
+	assert(effect.enemies.size() == 1)
+	effect.free()
+	pass
+
+
+static func swept_bullet_hit_destroys_enemy_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	var enemy := {"id": "hit", "label": "蚊子", "x": 0.5, "depth": 0.5, "drift": 0.0, "color": Color.WHITE, "hit": 0.0}
+	effect.enemies.append(enemy)
+	var position := effect.enemy_position(enemy)
+	effect.bullets.append({"x": position.x, "y": position.y + 50.0})
+	effect.update_bullets(0.1)
+	assert(effect.bullets.is_empty())
+	assert(effect.enemies.is_empty())
+	assert(effect.score == 100)
+	effect.free()
+	pass
+
+
+static func missed_enemy_continues_until_fully_offscreen_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.enemies.append({"id": "escaping", "label": "蚊子", "x": 0.5, "depth": 0.9, "drift": 0.0, "color": Color.WHITE, "hit": 0.0})
+	effect.update_enemies(0.1)
+	assert(effect.enemies.size() == 1)
+	assert(float(effect.enemies[0]["depth"]) > 0.9)
+	for frame in range(120):
+		effect.update_enemies(0.1)
+	assert(effect.enemies.is_empty())
+	effect.free()
+	pass
+
+
+static func ship_keeps_aiming_at_surviving_enemy_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	var enemy := {"id": "target", "label": "蚊子", "x": 0.72, "depth": 0.5, "drift": 0.0, "color": Color.WHITE, "hit": 0.0}
+	effect.enemies.append(enemy)
+	effect.retarget_ship()
+	assert(is_equal_approx(effect.ship_target_x, effect.enemy_position(enemy).x / effect.size.x))
+	enemy["depth"] = 0.8
+	effect.update_ship(0.1)
+	assert(is_equal_approx(effect.ship_target_x, effect.enemy_position(enemy).x / effect.size.x))
+	effect.enemies.clear()
+	effect.retarget_ship()
+	assert(is_equal_approx(effect.ship_target_x, 0.5))
+	effect.free()
+	pass
+
+
+static func ambient_enemies_are_frequent_but_bounded_test() -> void:
+	var effect := RetroShooter.new()
+	for index in RetroShooter.MAX_ENEMIES + 4:
+		effect.append_enemy("ambient-%d" % index, "字", 0.5)
+	assert(effect.enemies.size() == RetroShooter.MAX_ENEMIES)
+	effect.free()
+	pass
+
+
+static func bullets_shrink_toward_the_distance_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	var near_scale := effect.bullet_perspective_scale(effect.size.y * RetroShooter.SHIP_Y_SHARE)
+	var horizon_scale := effect.bullet_perspective_scale(effect.size.y * 0.5)
+	var far_scale := effect.bullet_perspective_scale(effect.size.y * 0.1)
+	assert(is_equal_approx(near_scale, 1.0))
+	assert(near_scale > horizon_scale)
+	assert(horizon_scale > far_scale)
+	assert(far_scale > 0.0)
+	effect.free()
+	pass
+
+
+static func ship_is_anchored_near_bottom_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.on_agent_start(1)
+	assert(is_equal_approx(effect.ship_position.y, effect.size.y * 0.9))
+	assert(effect.ship_position.y + 45.0 < effect.size.y)
+	effect.free()
+	pass
+
+
+static func enemy_hit_creates_bounded_transient_impact_test() -> void:
+	var effect := RetroShooter.new()
+	for index in RetroShooter.MAX_IMPACTS + 3:
+		effect.spawn_impact(Vector2(float(index), 20.0), Color.WHITE)
+	assert(effect.impacts.size() == RetroShooter.MAX_IMPACTS)
+	assert(effect.impacts[0].has("seed"))
+	effect.update_impacts(RetroShooter.IMPACT_DURATION * 0.5)
+	assert(effect.impacts.size() == RetroShooter.MAX_IMPACTS)
+	effect.update_impacts(RetroShooter.IMPACT_DURATION * 0.5)
+	assert(effect.impacts.is_empty())
+	effect.free()
+	pass
+
+
+static func ion_explosion_arc_is_jagged_and_deterministic_test() -> void:
+	var effect := RetroShooter.new()
+	var first := effect.ion_arc_points(Vector2(100.0, 100.0), 40.0, 12.5, 2, 0.4)
+	var second := effect.ion_arc_points(Vector2(100.0, 100.0), 40.0, 12.5, 2, 0.4)
+	assert(first.size() == 9)
+	assert(first == second)
+	assert(not is_equal_approx(first[1].distance_to(Vector2(100.0, 100.0)), first[2].distance_to(Vector2(100.0, 100.0))))
+	effect.free()
+	pass
+
+
+static func enemy_ship_collision_uses_particle_explosion_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.ship_position = Vector2(effect.size.x * 0.5, effect.size.y * RetroShooter.SHIP_Y_SHARE)
+	var enemy := {"id": "ram", "label": "撞击", "x": 0.5, "depth": 1.0, "drift": 0.0, "color": Color.ORANGE, "hit": 0.0}
+	assert(effect.enemy_hits_ship(enemy))
+	effect.enemies.append(enemy)
+	effect.update_enemies(0.0)
+	assert(effect.enemies.is_empty())
+	assert(effect.impacts.is_empty())
+	assert(effect.particles.size() == 72)
+	assert(effect.particles.any(func(particle: Dictionary) -> bool: return bool(particle["streak"])))
+	assert(is_equal_approx(effect.shake, 1.0))
+	assert(is_equal_approx(effect.flash, 1.0))
+	effect.free()
+	pass

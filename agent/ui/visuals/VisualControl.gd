@@ -80,6 +80,7 @@ enum Type {
 	SAND_DUNES,
 	NOISE_TERRAIN,
 	PERLIN_LANDSCAPE,
+	RETRO_SHOOTER,
 }
 
 
@@ -250,6 +251,8 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return NoiseTerrain.new()
 		Type.PERLIN_LANDSCAPE:
 			return PerlinLandscape.new()
+		Type.RETRO_SHOOTER:
+			return RetroShooter.new()
 	return null
 
 func on_agent_start(session_id: int) -> void:
