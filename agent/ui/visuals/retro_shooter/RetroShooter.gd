@@ -10,6 +10,10 @@ const GRID_LANES := 15
 const GRID_ROWS := 14
 const SHIP_Y_SHARE := 0.9
 const SHIP_MOVE_SPEED := 780.0
+const SHIP_EDGE_MARGIN := 32.0
+const SHIP_BOTTOM_MARGIN := 48.0
+const SHIP_HORIZON_MARGIN := 50.0
+const AUTO_CONTROL_DELAY := 3.0
 const BULLET_SPEED := 760.0
 const LOCKED_HIT_PADDING := 5.0
 const MAX_SHOT_CHARGE := 6.0
@@ -52,6 +56,8 @@ var target_enemy_id: String = ""
 var combo: int = 0
 var combo_timer: float = 0.0
 var ship_recovery: float = 0.0
+var manual_control_active: bool = false
+var manual_control_cooldown: float = 0.0
 var running: bool = false
 var reasoning: bool = false
 
@@ -83,6 +89,8 @@ func on_agent_start(current_session_id: int) -> void:
 	combo = 0
 	combo_timer = 0.0
 	ship_recovery = 0.0
+	manual_control_active = false
+	manual_control_cooldown = 0.0
 	ship_target_x = 0.5
 	bullets.clear()
 	enemies.clear()
@@ -227,12 +235,29 @@ func update_enemy_spawning(delta: float) -> void:
 
 func update_ship(delta: float) -> void:
 	retarget_ship()
-	var destination := Vector2(size.x * ship_target_x, size.y * SHIP_Y_SHARE)
-	ship_position.x = move_toward(ship_position.x, destination.x, SHIP_MOVE_SPEED * delta)
-	ship_position.y = destination.y
+	var manual_direction := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+	update_ship_motion(delta, manual_direction)
 	trail.push_front(ship_position)
 	if trail.size() > TRAIL_COUNT:
 		trail.pop_back()
+	pass
+
+
+func update_ship_motion(delta: float, manual_direction: Vector2) -> void:
+	if not manual_direction.is_zero_approx():
+		manual_control_active = true
+		manual_control_cooldown = AUTO_CONTROL_DELAY
+		ship_position += manual_direction.normalized() * SHIP_MOVE_SPEED * delta
+		ship_position.x = clampf(ship_position.x, SHIP_EDGE_MARGIN, maxf(SHIP_EDGE_MARGIN, size.x - SHIP_EDGE_MARGIN))
+		ship_position.y = clampf(ship_position.y, size.y * 0.5 + SHIP_HORIZON_MARGIN, maxf(size.y * 0.5 + SHIP_HORIZON_MARGIN, size.y - SHIP_BOTTOM_MARGIN))
+		return
+	manual_control_cooldown = move_toward(manual_control_cooldown, 0.0, delta)
+	manual_control_active = manual_control_cooldown > 0.0
+	if manual_control_active:
+		return
+	var destination := Vector2(size.x * ship_target_x, size.y * SHIP_Y_SHARE)
+	ship_position.x = move_toward(ship_position.x, destination.x, SHIP_MOVE_SPEED * delta)
+	ship_position.y = move_toward(ship_position.y, destination.y, SHIP_MOVE_SPEED * delta)
 	pass
 
 
@@ -299,6 +324,8 @@ func enemy_hits_ship(enemy: Dictionary) -> bool:
 
 
 func can_fire_at_target() -> bool:
+	if manual_control_active:
+		return true
 	if enemies.is_empty():
 		return true
 	var target := most_threatening_enemy()

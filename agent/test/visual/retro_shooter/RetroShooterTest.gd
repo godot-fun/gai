@@ -312,6 +312,56 @@ static func bullets_are_bounded_test() -> void:
 	pass
 
 
+static func manual_direction_overrides_automatic_targeting_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.ship_position = Vector2(640.0, 648.0)
+	effect.ship_target_x = 0.2
+	var start := effect.ship_position
+	effect.update_ship_motion(0.1, Vector2.RIGHT)
+	assert(effect.manual_control_active)
+	assert(effect.ship_position.x > start.x)
+	assert(is_equal_approx(effect.ship_position.y, start.y))
+	assert(effect.can_fire_at_target())
+	var released_position := effect.ship_position
+	effect.update_ship_motion(0.1, Vector2.ZERO)
+	assert(effect.manual_control_active)
+	assert(effect.ship_position.is_equal_approx(released_position))
+	assert(is_equal_approx(effect.manual_control_cooldown, RetroShooter.AUTO_CONTROL_DELAY - 0.1))
+	effect.update_ship_motion(RetroShooter.AUTO_CONTROL_DELAY - 0.1, Vector2.ZERO)
+	assert(not effect.manual_control_active)
+	assert(effect.ship_position.x < released_position.x)
+	effect.free()
+	pass
+
+
+static func repeated_manual_input_resets_auto_control_delay_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.ship_position = Vector2(640.0, 648.0)
+	effect.update_ship_motion(0.1, Vector2.LEFT)
+	effect.update_ship_motion(2.0, Vector2.ZERO)
+	assert(is_equal_approx(effect.manual_control_cooldown, 1.0))
+	effect.update_ship_motion(0.1, Vector2.RIGHT)
+	assert(is_equal_approx(effect.manual_control_cooldown, RetroShooter.AUTO_CONTROL_DELAY))
+	effect.free()
+	pass
+
+
+static func manual_control_stays_inside_combat_area_test() -> void:
+	var effect := RetroShooter.new()
+	effect.size = Vector2(1280.0, 720.0)
+	effect.ship_position = Vector2(10.0, 710.0)
+	effect.update_ship_motion(1.0, Vector2(-1.0, 1.0))
+	assert(is_equal_approx(effect.ship_position.x, RetroShooter.SHIP_EDGE_MARGIN))
+	assert(is_equal_approx(effect.ship_position.y, effect.size.y - RetroShooter.SHIP_BOTTOM_MARGIN))
+	effect.ship_position = Vector2(640.0, 400.0)
+	effect.update_ship_motion(1.0, Vector2.UP)
+	assert(is_equal_approx(effect.ship_position.y, effect.size.y * 0.5 + RetroShooter.SHIP_HORIZON_MARGIN))
+	effect.free()
+	pass
+
+
 static func automatic_fire_waits_until_ship_is_aligned_test() -> void:
 	var effect := RetroShooter.new()
 	effect.size = Vector2(1280.0, 720.0)
