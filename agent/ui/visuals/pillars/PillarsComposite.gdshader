@@ -18,6 +18,8 @@ uniform float glow_gain : hint_range(0.0, 2.0) = 1.0;
 uniform float star_time = 0.0;
 uniform float star_seed = 3.0;
 uniform float star_strength : hint_range(0.0, 2.0) = 1.0;
+// Composition mode only: the authored nebula palette stays identical on every background.
+uniform float bright_background : hint_range(0.0, 1.0) = 0.0;
 
 // The gas loop is 14 s; a star twinkles a whole number of times per loop, so the sky never jumps
 // when the nebula wraps.
@@ -31,32 +33,11 @@ const float BRIGHT_EMISSION_REDUCTION = 0.75;
 const float ABSORPTION_COVERAGE_POWER = 0.65;
 const float ABSORPTION_STRENGTH = 0.9;
 const float MAX_ABSORPTION = 0.9;
-// Classify the surface around a pixel instead of the pixel itself. Text contains dark cores and
-// intermediate antialiasing coverage on a bright surface; driving the blend from those individual
-// values changes the font's coverage ramp and reads as blur or an outline.
-const float BACKGROUND_SAMPLE_RADIUS = 4.0;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 435.345) + star_seed * 0.1373);
 	p += dot(p, p + 34.23);
 	return fract(p.x * p.y);
-}
-
-float luminance(vec3 color) {
-	return dot(color, vec3(0.299, 0.587, 0.114));
-}
-
-// A small cross estimates the surface under text and control outlines. All pixels across a glyph
-// then receive nearly the same effect strength, preserving the renderer's original antialiasing.
-float surrounding_luminance(vec2 uv) {
-	vec2 texel = 1.0 / max(render_size, vec2(1.0));
-	vec2 horizontal = vec2(BACKGROUND_SAMPLE_RADIUS * texel.x, 0.0);
-	vec2 vertical = vec2(0.0, BACKGROUND_SAMPLE_RADIUS * texel.y);
-	float value = luminance(texture(screen_texture, uv + horizontal).rgb);
-	value += luminance(texture(screen_texture, uv - horizontal).rgb);
-	value += luminance(texture(screen_texture, uv + vertical).rgb);
-	value += luminance(texture(screen_texture, uv - vertical).rgb);
-	return value * 0.25;
 }
 
 // One depth layer of the reference star field: a soft point with a faint halo, gated by a density
@@ -108,8 +89,9 @@ void fragment() {
 	// would leave a third of the stars alive inside the pillars, where a crowd of single
 	// pixels blinking at the far side of the columns reads as flicker instead of a night sky.
 	vec3 stars = starfield(UV) * (1.0 - smoothstep(0.15, 0.62, clamp(nebula.a, 0.0, 1.0)));
-	float background_luma = surrounding_luminance(SCREEN_UV);
-	float lit = smoothstep(0.15, 0.75, background_luma);
+	// One mode applies across the complete glyph, border and surface. Inferring this value from each
+	// screen pixel would classify a dark letter on white as a dark background and break antialiasing.
+	float lit = clamp(bright_background, 0.0, 1.0);
 	// Unlike the reference, this gas fills the whole frame and sits above an interface. Thin gas
 	// is therefore pushed back towards the dark surface, where it only tints, while the dust,
 	// the ionised rims and the newborn stars keep their strength: the columns stay readable
@@ -124,7 +106,7 @@ void fragment() {
 	// multiplying by screen luminance leaves the established black-background result untouched.
 	// The sublinear coverage curve gives translucent smoke enough weight to remain legible on white.
 	float absorption_mask = pow(clamp(nebula.a, 0.0, 1.0), ABSORPTION_COVERAGE_POWER);
-	float absorption = clamp(absorption_mask * background_luma * ABSORPTION_STRENGTH * fade,
+	float absorption = clamp(absorption_mask * bright_background * ABSORPTION_STRENGTH * fade,
 		0.0, MAX_ABSORPTION);
 	COLOR = vec4(screen * (1.0 - absorption) + emission, 1.0);
 }

@@ -145,6 +145,9 @@ func build_surface() -> void:
 	gas_material.set_shader_parameter("failure_color", Colors.error)
 	composite_material.set_shader_parameter("glow_gain", DARK_GLOW_GAIN)
 	composite_material.set_shader_parameter("star_strength", DARK_STAR_STRENGTH)
+	# This selects only the blend math. Both modes use the same authored dark nebula palette, and a
+	# new short-lived effect snapshots the current surface without subscribing to theme changes.
+	composite_material.set_shader_parameter("bright_background", 0.0 if ThemeColor.is_dark_theme() else 1.0)
 	composite_rect = ColorRect.new()
 	composite_rect.name = "PillarsComposite"
 	composite_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE

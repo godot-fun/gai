@@ -275,9 +275,9 @@ func dark_presentation_uses_emissive_blend_test() -> void:
 ## the whole effect mathematically disappears over white; luma gating preserves the black result.
 static func dust_absorbs_bright_backgrounds_test() -> void:
 	var source: String = Pillars.COMPOSITE_SHADER.code
-	assert(source.contains("float background_luma = surrounding_luminance(SCREEN_UV)"))
+	assert(source.contains("uniform float bright_background"))
 	assert(source.contains("ABSORPTION_COVERAGE_POWER"))
-	assert(source.contains("absorption_mask * background_luma * ABSORPTION_STRENGTH * fade"))
+	assert(source.contains("absorption_mask * bright_background * ABSORPTION_STRENGTH * fade"))
 	assert(source.contains("BRIGHT_EMISSION_REDUCTION * lit"))
 	assert(source.contains("screen * (1.0 - absorption) + emission"))
 	pass
@@ -293,15 +293,18 @@ static func absorption_response_is_safe_test() -> void:
 	pass
 
 
-## Blend strength comes from the nearby surface, not each antialiased glyph pixel. A four-sample
-## cross preserves the font coverage ramp without needing a theme signal.
-static func text_uses_surrounding_background_luminance_test() -> void:
+## One global composition mode preserves the relative coverage of glyph and border pixels. It is
+## selected once at construction and does not introduce a second palette or a theme listener.
+func text_uses_one_background_composition_mode_test() -> void:
 	var source: String = Pillars.COMPOSITE_SHADER.code
-	assert(source.contains("const float BACKGROUND_SAMPLE_RADIUS = 4.0"))
-	assert(source.contains("float surrounding_luminance(vec2 uv)"))
-	assert(source.count("texture(screen_texture, uv") == 4)
+	assert(not source.contains("surrounding_luminance"))
 	assert(not source.contains("fwidth("))
-	assert(not source.contains("ui_preservation"))
+	var effect := make_effect()
+	var expected := 0.0 if ThemeColor.is_dark_theme() else 1.0
+	assert(is_equal_approx(effect.composite_material.get_shader_parameter("bright_background"), expected))
+	var script_source := FileAccess.get_file_as_string("res://agent/ui/visuals/pillars/Pillars.gd")
+	assert(not script_source.contains("theme_changed.connect"))
+	effect.free()
 	pass
 
 
