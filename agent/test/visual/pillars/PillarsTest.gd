@@ -198,14 +198,20 @@ func shader_state_is_pushed_test() -> void:
 	pass
 
 
-## The sky is a full-resolution field in the composite, so the cheap gas pass stays sharp-free.
+## The sky is a full-resolution field in the composite. Fine stars remain static and at least close
+## to one pixel wide; only the sparse giants dim slightly, avoiding additive subpixel flashes.
 func star_field_lives_in_the_composite_test() -> void:
 	assert(not Pillars.PILLARS_SHADER.code.contains("starfield"))
 	var source: String = Pillars.COMPOSITE_SHADER.code
 	assert(source.contains("star_layer"))
 	assert(source.contains("star_time * rate"))
-	# A star twinkles a whole number of times per gas loop, so a wrap never jumps the sky.
-	assert(source.contains("floor(1.0 + gate * 8.0) / LOOP_SECONDS"))
+	assert(source.contains("floor(1.0 + gate * 2.0) / LOOP_SECONDS"))
+	assert(source.contains("1.0 - twinkle_amount"))
+	# The three dense layers do not twinkle; only the sparse giants have a restrained 5% envelope.
+	assert(source.contains("150.0, 0.04, 0.8, 0.0"))
+	assert(source.contains("80.0, 0.05, 0.9, 0.0"))
+	assert(source.contains("35.0, 0.06, 1.0, 0.0"))
+	assert(source.contains("15.0, 0.08, 1.15, 0.05"))
 	# Four layers of the reference, each at its own grid size.
 	for grid: String in ["150.0", "80.0", "35.0", "15.0"]:
 		assert(source.contains(grid))

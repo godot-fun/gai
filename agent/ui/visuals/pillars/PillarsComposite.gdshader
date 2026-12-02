@@ -37,8 +37,9 @@ float hash21(vec2 p) {
 }
 
 // One depth layer of the reference star field: a soft point with a faint halo, gated by a density
-// threshold and twinkling at its own loop-locked rate.
-vec3 star_layer(vec2 uv, float grid, float density, float pixel_radius, vec3 cool, vec3 warm) {
+// threshold. Fine stars stay still: animating a near-white subpixel point makes one physical pixel
+// pulse against the dark interface. Only the sparse giants receive a small twinkle amount.
+vec3 star_layer(vec2 uv, float grid, float density, float pixel_radius, float twinkle_amount, vec3 cool, vec3 warm) {
 	vec2 p = uv * vec2(1.0, SKY_STRETCH) * grid;
 	vec2 cell = fract(p) - 0.5;
 	vec2 id = floor(p) + vec2(star_seed * 1.37, star_seed * 0.71);
@@ -51,8 +52,10 @@ vec3 star_layer(vec2 uv, float grid, float density, float pixel_radius, vec3 coo
 	float radius = pixel_radius * grid * SKY_STRETCH / max(render_size.y, 1.0);
 	float glow = smoothstep(radius, 0.0, length(delta));
 	float halo = smoothstep(radius * 4.0, 0.0, length(delta)) * 0.08;
-	float rate = floor(1.0 + gate * 8.0) / LOOP_SECONDS;
-	float twinkle = 0.82 + 0.18 * sin(TAU * (star_time * rate) + gate * 6.28);
+	// One or two slow cycles per gas loop, with no upward gain: twinkle softly dims a giant instead
+	// of flashing an additive white point brighter than its authored value.
+	float rate = floor(1.0 + gate * 2.0) / LOOP_SECONDS;
+	float twinkle = 1.0 - twinkle_amount * (0.5 + 0.5 * sin(TAU * (star_time * rate) + gate * 6.28));
 	float brightness = (0.4 + 0.6 * gate / density) * twinkle;
 	return mix(cool, warm, hash21(id + 300.0)) * (glow + halo) * brightness;
 }
@@ -63,10 +66,10 @@ vec3 starfield(vec2 uv) {
 	vec3 cool = vec3(0.72, 0.82, 1.0);
 	vec3 warm = vec3(1.0, 0.88, 0.74);
 	vec3 field = vec3(0.0);
-	field += star_layer(uv, 150.0, 0.04, 0.45, cool, warm) * 0.25;
-	field += star_layer(uv, 80.0, 0.05, 0.55, cool, warm) * 0.5;
-	field += star_layer(uv, 35.0, 0.06, 0.7, cool, warm) * 0.8;
-	field += star_layer(uv, 15.0, 0.08, 0.9, cool, warm);
+	field += star_layer(uv, 150.0, 0.04, 0.8, 0.0, cool, warm) * 0.25;
+	field += star_layer(uv, 80.0, 0.05, 0.9, 0.0, cool, warm) * 0.5;
+	field += star_layer(uv, 35.0, 0.06, 1.0, 0.0, cool, warm) * 0.8;
+	field += star_layer(uv, 15.0, 0.08, 1.15, 0.05, cool, warm);
 	return field * star_strength;
 }
 

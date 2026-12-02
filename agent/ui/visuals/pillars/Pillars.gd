@@ -68,7 +68,9 @@ const DARK_GLOW_GAIN := 1.0
 ## Light themes cannot be brightened, so the same nebula is printed as ink instead, and the star
 ## field is dropped: paper has no night sky.
 const LIGHT_INK_STRENGTH := 0.86
-const DARK_STAR_STRENGTH := 1.0
+## Keep the additive sky subordinate to the nebula. Near-white subpixel stars at full strength
+## produce much harsher local contrast than the broad, filtered gas underneath.
+const DARK_STAR_STRENGTH := 0.55
 const END_SETTLE_MSEC := 900
 const END_SETTLE_FLARE := 0.15
 ## The reference palette, kept verbatim on dark themes.
