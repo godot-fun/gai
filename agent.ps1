@@ -219,13 +219,21 @@ try {
 } catch {
 }
 
+$AgentExitCode = 1
+$AgentProcess = $null
+
 try {
 	$AgentProcess = Start-Process -FilePath $GaiEditor -ArgumentList $ArgumentList -WorkingDirectory $Root -PassThru
 	$AgentProcess.WaitForExit()
-	exit $AgentProcess.ExitCode
+	$AgentExitCode = $AgentProcess.ExitCode
 } finally {
+	if ($null -ne $AgentProcess) {
+		$AgentProcess.Dispose()
+	}
 	if ($SingleInstanceMutexAcquired) {
 		$SingleInstanceMutex.ReleaseMutex()
 	}
 	$SingleInstanceMutex.Dispose()
 }
+
+exit $AgentExitCode
