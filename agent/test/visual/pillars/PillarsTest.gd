@@ -54,7 +54,6 @@ func palette_matches_the_reference_test() -> void:
 	assert(Pillars.DUST_COLOR == Color(0.30, 0.11, 0.05))
 	assert(Pillars.FRONT_COLOR == Color(1.0, 0.68, 0.38))
 	var effect := make_effect()
-	effect.update_theme_presentation()
 	if ThemeColor.is_dark_theme():
 		assert(effect.gas_material.get_shader_parameter("amber_tint") == Pillars.AMBER_COLOR)
 		assert(effect.gas_material.get_shader_parameter("dust_tint") == Pillars.DUST_COLOR)
@@ -246,7 +245,6 @@ func star_state_is_pushed_test() -> void:
 	effect.apply_star_state()
 	assert(is_equal_approx(effect.composite_material.get_shader_parameter("star_time"), 12.5))
 	assert(is_equal_approx(effect.composite_material.get_shader_parameter("star_seed"), 42.0))
-	effect.update_theme_presentation()
 	var expected := Pillars.DARK_STAR_STRENGTH if ThemeColor.is_dark_theme() else 0.0
 	assert(is_equal_approx(effect.composite_material.get_shader_parameter("star_strength"), expected))
 	effect.free()
@@ -265,7 +263,6 @@ static func thin_gas_only_tints_the_screen_test() -> void:
 ## The nebula is added over the screen on dark themes and blended in as ink on light ones.
 func theme_presentation_picks_the_blend_test() -> void:
 	var effect := make_effect()
-	effect.update_theme_presentation()
 	assert(is_equal_approx(effect.composite_material.get_shader_parameter("glow_gain"), Pillars.DARK_GLOW_GAIN))
 	assert(is_equal_approx(effect.composite_material.get_shader_parameter("ink_strength"), Pillars.LIGHT_INK_STRENGTH))
 	var source: String = Pillars.COMPOSITE_SHADER.code
@@ -275,6 +272,15 @@ func theme_presentation_picks_the_blend_test() -> void:
 	assert(source.contains("nebula.rgb * presence + stars"))
 	assert(source.contains("mix(screen, nebula.rgb"))
 	effect.free()
+	pass
+
+
+## The effect snapshots the current theme when it is built; its short lifetime does not warrant a
+## global signal subscription, and the next run will be built from the then-current theme.
+static func theme_is_not_observed_after_creation_test() -> void:
+	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/pillars/Pillars.gd")
+	assert(not source.contains("theme_changed.connect"))
+	assert(not source.contains("func update_theme_presentation"))
 	pass
 
 

@@ -116,8 +116,6 @@ func _ready() -> void:
 	build_surface()
 	update_render_size()
 	resized.connect(update_render_size)
-	gdf.events.theme_changed.connect(update_theme_presentation)
-	update_theme_presentation()
 	apply_star_state()
 	pass
 
@@ -142,6 +140,20 @@ func build_surface() -> void:
 	composite_material = ShaderMaterial.new()
 	composite_material.shader = COMPOSITE_SHADER
 	composite_material.set_shader_parameter("nebula_tex", nebula_viewport.get_texture())
+	# An effect is created for the current presentation and lives only for that run, so it does not
+	# subscribe to global theme changes. A later run gets a new effect with the then-current theme.
+	var dark := ThemeColor.is_dark_theme()
+	gas_material.set_shader_parameter("amber_tint", resolved_color(AMBER_COLOR))
+	gas_material.set_shader_parameter("teal_tint", resolved_color(TEAL_COLOR))
+	gas_material.set_shader_parameter("crimson_tint", resolved_color(CRIMSON_COLOR))
+	gas_material.set_shader_parameter("dust_tint", resolved_color(DUST_COLOR))
+	gas_material.set_shader_parameter("front_tint", resolved_color(FRONT_COLOR, 0.9))
+	gas_material.set_shader_parameter("failure_color", Colors.error)
+	gas_material.set_shader_parameter("light_mode", 0.0 if dark else 1.0)
+	composite_material.set_shader_parameter("light_mode", 0.0 if dark else 1.0)
+	composite_material.set_shader_parameter("glow_gain", DARK_GLOW_GAIN)
+	composite_material.set_shader_parameter("ink_strength", LIGHT_INK_STRENGTH)
+	composite_material.set_shader_parameter("star_strength", DARK_STAR_STRENGTH if dark else 0.0)
 	composite_rect = ColorRect.new()
 	composite_rect.name = "PillarsComposite"
 	composite_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -323,24 +335,3 @@ func resolved_color(authored: Color, light_value_scale: float = 0.68) -> Color:
 	if ThemeColor.is_dark_theme():
 		return authored
 	return VisualColor.ink_color(authored, 0.0, 1.2, light_value_scale)
-
-
-func update_theme_presentation() -> void:
-	if gas_material == null:
-		return
-	var dark := ThemeColor.is_dark_theme()
-	# Dark themes get the reference palette verbatim: it is already an emission nebula, so the neon
-	# value floor would only push its crimson towards pink.
-	gas_material.set_shader_parameter("amber_tint", resolved_color(AMBER_COLOR))
-	gas_material.set_shader_parameter("teal_tint", resolved_color(TEAL_COLOR))
-	gas_material.set_shader_parameter("crimson_tint", resolved_color(CRIMSON_COLOR))
-	gas_material.set_shader_parameter("dust_tint", resolved_color(DUST_COLOR))
-	gas_material.set_shader_parameter("front_tint", resolved_color(FRONT_COLOR, 0.9))
-	gas_material.set_shader_parameter("failure_color", Colors.error)
-	gas_material.set_shader_parameter("light_mode", 0.0 if dark else 1.0)
-	composite_material.set_shader_parameter("light_mode", 0.0 if dark else 1.0)
-	composite_material.set_shader_parameter("glow_gain", DARK_GLOW_GAIN)
-	composite_material.set_shader_parameter("ink_strength", LIGHT_INK_STRENGTH)
-	composite_material.set_shader_parameter("star_strength", DARK_STAR_STRENGTH if dark else 0.0)
-	render_nebula()
-	pass
