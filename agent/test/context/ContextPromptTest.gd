@@ -24,9 +24,6 @@ static func system_prompt_lists_core_dependencies_test() -> void:
 	assert(dependencies.begins_with("Dependencies:"))
 	assert(dependencies.contains("- python: "))
 	for runtime: String in SystemPrompt.CORE_DEPENDENCIES:
-		var entry := DependencyManifest.find_entry(runtime)
-		if entry == null or not entry.populated or StringUtils.is_blank(entry.bin):
-			continue
 		# Absolute, because the toolchain sits in the app dir and not in the workspace.
 		var bin := DependencyManifest.get_runtime_bin(runtime)
 		assert(bin.is_absolute_path())
@@ -34,6 +31,15 @@ static func system_prompt_lists_core_dependencies_test() -> void:
 	# Skill-only dependencies stay out of the prompt.
 	assert(not dependencies.contains("funasr"))
 	assert(not dependencies.contains("qwen3-vl"))
+	pass
+
+
+static func system_prompt_uses_manifest_godot_executable_test() -> void:
+	var context := SystemPrompt.build_godot_context()
+	assert(context.begins_with("Godot version: "))
+	var bin := DependencyManifest.get_runtime_bin("godot")
+	assert(bin.is_absolute_path())
+	assert(context.contains("Godot executable: " + bin))
 	pass
 
 

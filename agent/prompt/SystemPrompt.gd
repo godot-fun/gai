@@ -72,9 +72,9 @@ Workspace: {}
 static func build_godot_context() -> String:
 	var build := StringBuilder.new()
 	build.append(StringUtils.format("Godot version: {}", OSUtils.godot_version()))
-	var executable_path := OS.get_executable_path()
-	if StringUtils.is_not_blank(executable_path):
-		build.append(StringUtils.format("Godot executable: {}", executable_path))
+	var bin := DependencyManifest.get_runtime_bin("godot")
+	if StringUtils.is_not_blank(bin):
+		build.append(StringUtils.format("Godot executable: {}", bin))
 	return build.build_joined(FileUtils.NEWLINE_LF)
 
 
@@ -89,9 +89,6 @@ static func build_dependency_context() -> String:
 	var build := StringBuilder.new()
 	build.append("Dependencies:")
 	for runtime: String in CORE_DEPENDENCIES:
-		var entry := DependencyManifest.find_entry(runtime)
-		if entry == null or not entry.populated or StringUtils.is_blank(entry.bin):
-			continue
 		var bin := DependencyManifest.get_runtime_bin(runtime)
 		if StringUtils.is_not_blank(bin):
 			build.append(StringUtils.format("- {}: {}", runtime, bin))

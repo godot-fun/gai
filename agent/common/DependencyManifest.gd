@@ -40,13 +40,8 @@ static func read_entries() -> Dictionary[String, Entry]:
 	return entries
 
 
-## Row of [param runtime]; null when the manifest does not declare it.
-static func find_entry(runtime: String) -> Entry:
-	return read_entries().get(runtime, null)
-
-
 static func is_populated(runtime: String) -> bool:
-	var entry := find_entry(runtime)
+	var entry: Entry = read_entries().get(runtime, null)
 	return entry != null and entry.populated and not entry.bin.is_empty()
 
 
@@ -62,7 +57,7 @@ static func get_runtime_bin(runtime: String) -> String:
 			return shipped
 		normalized = normalized.trim_prefix(DEPENDENCY_DIR + "/").split("/")[0]
 
-	var entry := find_entry(normalized)
+	var entry: Entry = read_entries().get(normalized, null)
 	if entry == null:
 		Log.error("manifest entry missing runtime:[{}] manifest:[{}]", normalized, manifest_path())
 		return StringUtils.EMPTY
