@@ -95,6 +95,7 @@ enum Type {
 	GOLDEN_DAWN,
 	AURORA_BOREAL,
 	DRIFTING_CLOUDS,
+	OPEN_OCEAN,
 	STARRY_SWIRL,
 }
 
@@ -295,6 +296,8 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return AuroraBoreal.new()
 		Type.DRIFTING_CLOUDS:
 			return DriftingClouds.new()
+		Type.OPEN_OCEAN:
+			return OpenOcean.new()
 		Type.STARRY_SWIRL:
 			return StarrySwirl.new()
 	return null

@@ -4,17 +4,14 @@ render_mode unshaded, blend_mix;
 // A Godot canvas-shader port of amycardoso's MIT-licensed p5 sketch "Aurora Boreal":
 // https://github.com/amycardoso/creative-coding/tree/main/sketches/landscape/aurora-boreal
 //
-// The source is a 30fps animation on a 1080x1920 portrait canvas. Everything above the ridge is
-// ported here: the vertical sky ramp, the 300 twinkling stars, the green glow pooled 160px above
-// the horizon and the four aurora curtains. The curtains keep the source's own numbers - y centre,
-// height, fold amplitude, alpha ceiling, drift speed, noise scales - and the same 20 stacked
-// segments per column, so the banding reads the way the sketch does. The bloom the source builds by
-// shrinking the aurora buffer to a third, blurring it by four pixels and adding 0.18 of it back is
-// reproduced from the same curtain alpha, smoothed rather than blurred.
+// The source is a 30fps animation on a 1080x1920 portrait canvas. The sky, stars, horizon glow and
+// ridge remain source-inspired, but the aurora itself is rebuilt as four continuous ribbons. Each
+// ribbon has a slowly wandering top edge, soft vertical falloff, irregular light filaments and a
+// restrained colour bloom. Keeping the ribbon model continuous avoids the repeated rectangular
+// bands and dense vertical wall produced by the previous inverse-fold implementation.
 //
-// The source's noise() is a four-octave Perlin. The fold keeps all four octaves because its finest
-// detail is what crowds the strokes into the curtains' bright ribs; the wave uses three, which is
-// all its slowly undulating top edge needs. That keeps four layers affordable per pixel.
+// The source's noise() is approximated with value-noise fBm. The shader uses low-frequency noise
+// for the hanging edge and a separate warped sine/noise field for the fine filaments.
 //
 // The mountain ridges and their pines are CPU drawn above this canvas by AuroraBoreal.gd.
 
@@ -32,32 +29,25 @@ uniform float tool_pulse : hint_range(0.0, 1.0) = 0.0;
 uniform float success_pulse : hint_range(0.0, 1.0) = 0.0;
 uniform float failure_pulse : hint_range(0.0, 1.0) = 0.0;
 
+const float SOURCE_WIDTH = 1080.0;
 const float SOURCE_HEIGHT = 1920.0;
 const float HORIZON_Y = 1500.0;
-// The source stacks twenty segments down every curtain and steps its columns by two pixels.
-const float CURTAIN_SEGMENTS = 20.0;
-const float AURORA_STEP = 2.0;
-// The bloom pass came from a third-size copy blurred by four pixels, which is twelve source pixels.
-const float BLOOM_RADIUS = 12.0;
-const float BLOOM_STRENGTH = 0.18;
-// Value noise has a gentler slope than p5's Perlin, so the fold's two-pixel rise is stretched back
-// out to keep the curtains' bright ribs (and the dark gaps between them) at the same contrast.
-const float FOLD_GAIN = 2.0;
+const float BLOOM_STRENGTH = 0.10;
 // Stars keep at least this radius on screen, so they survive the shrink onto a landscape window.
 const float MIN_STAR_RADIUS = 0.6;
 const float STAR_CELL = 30.0;
 const float STAR_PRESENCE = 0.20;
 const float STAR_MAX_HEIGHT = HORIZON_Y * 0.85;
 
-// The source's auroraLayers table, in its own order: the loop paints the last one first.
+// Ribbon centres, heights, edge motion, and filament spacing are kept in source pixels.
 const int LAYER_COUNT = 4;
-const float LAYER_Y_CENTER[4] = {480.0, 600.0, 400.0, 720.0};
-const float LAYER_HEIGHT[4] = {600.0, 480.0, 670.0, 360.0};
-const float LAYER_FOLD_AMPLITUDE[4] = {70.0, 50.0, 95.0, 35.0};
-const float LAYER_ALPHA[4] = {0.45, 0.35, 0.25, 0.30};
-const float LAYER_SPEED[4] = {0.08, 0.06, 0.04, 0.10};
-const float LAYER_NOISE_SCALE[4] = {0.003, 0.004, 0.002, 0.005};
-const float LAYER_FOLD_SCALE[4] = {0.012, 0.010, 0.008, 0.015};
+const float LAYER_Y_CENTER[4] = {360.0, 520.0, 440.0, 650.0};
+const float LAYER_HEIGHT[4] = {520.0, 440.0, 620.0, 360.0};
+const float LAYER_EDGE_AMPLITUDE[4] = {90.0, 72.0, 112.0, 58.0};
+const float LAYER_ALPHA[4] = {0.24, 0.20, 0.17, 0.14};
+const float LAYER_SPEED[4] = {0.055, 0.045, 0.035, 0.070};
+const float LAYER_EDGE_SCALE[4] = {0.0028, 0.0035, 0.0022, 0.0045};
+const float LAYER_FILAMENT_SCALE[4] = {0.026, 0.032, 0.022, 0.040};
 
 float hash21(vec2 point) {
 	return fract(sin(dot(point, vec2(127.1, 311.7))) * 43758.5453123);
@@ -138,84 +128,68 @@ vec3 composite_glow(vec3 color, vec2 source_pos) {
 	return mix(color, glow_color, (1.0 - t) * 0.06);
 }
 
-// auroraColor(): hue and brightness run from violet at the curtain top to green at its foot.
+// Hue moves from violet at the upper edge to cyan and green toward the trailing edge.
 vec3 aurora_color(float segment, int layer) {
-	float shift = hue_cycle() + float(layer) * 8.0;
-	if (segment > 0.6) {
-		float t = (segment - 0.6) / 0.4;
-		return hsv_color(mod(130.0 + shift, 360.0), mix(0.75, 0.85, t), mix(0.70, 0.95, t));
-	}
-	if (segment > 0.25) {
-		float t = (segment - 0.25) / 0.35;
-		return hsv_color(mod(mix(170.0, 130.0, t) + shift, 360.0), mix(0.65, 0.75, t), mix(0.60, 0.70, t));
-	}
-	float t = segment / 0.25;
-	return hsv_color(mod(mix(280.0, 170.0, t) + shift, 360.0), mix(0.50, 0.65, t), mix(0.40, 0.60, t));
+	float shift = hue_cycle() + float(layer) * 7.0;
+	float upper = smoothstep(0.0, 0.34, segment);
+	float lower = smoothstep(0.34, 1.0, segment);
+	vec3 violet = hsv_color(mod(278.0 + shift, 360.0), 0.58, 0.62);
+	vec3 cyan = hsv_color(mod(178.0 + shift, 360.0), 0.66, 0.68);
+	vec3 green = hsv_color(mod(132.0 + shift, 360.0), 0.78, 0.78);
+	return mix(mix(violet, cyan, upper), green, lower);
 }
 
-// The source's vertical fade and its thin bright lip at the top of each curtain.
-float curtain_alpha(float segment, float alpha_max) {
-	if (segment <= 0.0 || segment >= 1.0) {
-		return 0.0;
-	}
-	float vertical_fade = pow(1.0 - segment, 0.6);
-	float edge_fade = segment < 0.1 ? segment / 0.1 : 1.0;
-	return alpha_max * vertical_fade * edge_fade;
+// A continuous ribbon: a soft entrance at the top, a broad body, and a long transparent tail.
+float ribbon_profile(float segment) {
+	float inside = smoothstep(0.0, 0.12, segment);
+	float tail = 1.0 - smoothstep(0.52, 1.0, segment);
+	float top_lip = exp(-pow((segment - 0.10) / 0.075, 2.0));
+	return inside * tail * (0.58 + top_lip * 0.42);
 }
 
-// The source's folded noise: a warp of up to the layer's fold amplitude either way.
-float fold_offset(float source_x, float fold_scale, float fold_time, float fold_amplitude) {
-	return (fbm_noise(vec2(source_x * fold_scale, fold_time), 4) - 0.5) * 2.0 * fold_amplitude;
+float signed_fbm(vec2 point, int octaves) {
+	return fbm_noise(point, octaves) * 2.0 - 1.0;
 }
 
-// drawAuroraLayer(), four times over: each column paints one vertical curtain, folded sideways and
-// brightest where the fold turns. [param bloom] collects the softened copy the bloom pass adds back.
+// Irregular vertical filaments. The slow noise bends their phase so they do not read as a grid.
+float filament_field(float source_x, float source_y, float time, float scale, int layer) {
+	float warp = signed_fbm(vec2(source_x * 0.006 + float(layer) * 9.0, time * 0.12 + float(layer) * 13.0), 3);
+	float fine = fbm_noise(vec2(source_x * 0.018 + float(layer) * 4.0, source_y * 0.0025), 3);
+	float phase = source_x * scale + warp * 4.6 + fine * 1.8 + time * (0.18 + float(layer) * 0.025);
+	float ridge = abs(sin(phase));
+	float filaments = smoothstep(0.70, 0.985, ridge);
+	float variation = mix(0.70, 1.0, fbm_noise(vec2(source_x * 0.010 + 19.0, time * 0.08 + float(layer) * 5.0), 2));
+	return mix(0.22, 0.92, filaments) * variation;
+}
+
+// Four overlapping ribbons form one coherent aurora. The result is smooth in y and only the
+// filament field supplies sharp structure, so the curtain never becomes a stack of hard blocks.
 vec4 aurora_curtains(vec2 source_pos, out vec3 bloom) {
 	vec4 result = vec4(0.0);
 	bloom = vec3(0.0);
-	float lift = 1.0 + response_energy * 0.50 + success_pulse * 0.25 + tool_pulse * 0.20 - failure_pulse * 0.45;
+	float lift = clamp(1.0 + response_energy * 0.25 + reasoning_energy * 0.18 + success_pulse * 0.12 + tool_pulse * 0.10 - failure_pulse * 0.18, 0.72, 1.35);
+	float time = aurora_time;
 	for (int layer = LAYER_COUNT - 1; layer >= 0; layer--) {
 		float height = LAYER_HEIGHT[layer];
-		float fold_amplitude = LAYER_FOLD_AMPLITUDE[layer];
-		float fold_scale = LAYER_FOLD_SCALE[layer];
-		// The source's frameCount * speed * 0.01 clock, converted to the seconds this shader gets.
-		float drift = aurora_time * LAYER_SPEED[layer] * 0.3;
-		float fold_time = drift * 1.5 + float(layer) * 50.0;
-		float wave_time = drift + float(layer) * 100.0;
-
-		// The stroke for column x is painted at x + fold(x), so step back through the fold once to
-		// find the column that actually lands on this pixel.
-		float fold_here = fold_offset(source_pos.x, fold_scale, fold_time, fold_amplitude);
-		float column = source_pos.x - fold_here;
-		float fold_next = fold_offset(column + AURORA_STEP, fold_scale, fold_time, fold_amplitude);
-		// A steep fold crowds the strokes together, which is where the curtain's bright ribs come from.
-		float fold_brightness = clamp(abs(fold_next - fold_here) * FOLD_GAIN / (fold_amplitude * 0.3), 0.3, 1.0);
-
-		float wave = fbm_noise(vec2(column * LAYER_NOISE_SCALE[layer], wave_time), 3);
-		float base_y = LAYER_Y_CENTER[layer] + wave * height - height * 0.5;
-		float curtain_top = base_y - height * 0.3;
-		float curtain_bottom = base_y + height * 0.7;
-		float segment = (source_pos.y - curtain_top) / (curtain_bottom - curtain_top);
-		if (segment <= -0.05 || segment >= 1.05) {
+		float drift = time * LAYER_SPEED[layer];
+		float edge_noise = signed_fbm(vec2(source_pos.x * LAYER_EDGE_SCALE[layer], drift + float(layer) * 17.0), 3);
+		float long_wave = sin(source_pos.x * 0.009 + drift * 0.8 + float(layer) * 1.9) * 0.35;
+		float center = LAYER_Y_CENTER[layer] + (edge_noise + long_wave) * LAYER_EDGE_AMPLITUDE[layer];
+		float top = center - height * 0.5;
+		float segment = (source_pos.y - top) / height;
+		if (segment <= 0.0 || segment >= 1.0) {
 			continue;
 		}
 
-		// The curtain itself is painted in the source's twenty flat segments.
-		float quantized = clamp(floor(segment * CURTAIN_SEGMENTS) / CURTAIN_SEGMENTS, 0.0, 1.0);
-		float alpha = curtain_alpha(quantized, LAYER_ALPHA[layer] * lift) * fold_brightness;
-		vec3 color = aurora_color(quantized, layer);
-		result = vec4(color * alpha + result.rgb * (1.0 - alpha), alpha + result.a * (1.0 - alpha));
+		float profile = ribbon_profile(segment);
+		float filaments = filament_field(source_pos.x, source_pos.y, time, LAYER_FILAMENT_SCALE[layer], layer);
+		float alpha = profile * filaments * LAYER_ALPHA[layer] * lift;
+		vec3 colour = aurora_color(segment, layer);
+		result.rgb = colour * alpha + result.rgb * (1.0 - alpha);
+		result.a = alpha + result.a * (1.0 - alpha);
 
-		// The bloom keeps the same curtain without the segment stair-stepping, and is widened in y
-		// by the radius the source's blur covered before it is added back.
-		vec3 bloom_color = vec3(0.0);
-		for (int tap = -1; tap <= 1; tap++) {
-			float tap_y = source_pos.y + float(tap) * BLOOM_RADIUS;
-			float tap_segment = clamp((tap_y - curtain_top) / (curtain_bottom - curtain_top), 0.0, 1.0);
-			bloom_color += aurora_color(tap_segment, layer) * curtain_alpha(tap_segment, LAYER_ALPHA[layer] * lift);
-		}
-		// The blur also smears the fold ribs, so they reach the bloom at a third of their contrast.
-		bloom += bloom_color * (fold_brightness * 0.35 + 0.65) / 3.0;
+		float glow = profile * (0.35 + filaments * 0.65) * LAYER_ALPHA[layer] * 0.34;
+		bloom += colour * glow;
 	}
 	return result;
 }
@@ -223,8 +197,13 @@ vec4 aurora_curtains(vec2 source_pos, out vec3 bloom) {
 void fragment() {
 	vec2 uv = UV;
 	vec2 frame_source = render_size / max(unit_scale, 0.0001);
-	// Source pixel coordinates: the 1920px tall frame is mapped onto the overlay height.
-	vec2 source_pos = vec2(uv.x * frame_source.x, uv.y * SOURCE_HEIGHT);
+	// Keep one source composition on wide overlays. A previous version expanded the noise field to
+	// the full viewport width, which exposed several extra repetitions and created a striped wall.
+	float visible_source_width = min(frame_source.x, SOURCE_WIDTH);
+	vec2 source_pos = vec2(
+		(uv.x - 0.5) * visible_source_width + SOURCE_WIDTH * 0.5,
+		uv.y * SOURCE_HEIGHT
+	);
 
 	vec3 color = sky_gradient(source_pos.y);
 	color = composite_stars(color, source_pos);
@@ -233,7 +212,6 @@ void fragment() {
 	vec3 bloom = vec3(0.0);
 	vec4 aurora = aurora_curtains(source_pos, bloom);
 	color = color * (1.0 - aurora.a) + aurora.rgb;
-	// The sketch adds a third-size blurred copy of the curtains back on top, at 0.18 of its colour.
 	color += bloom * BLOOM_STRENGTH;
 
 	COLOR = vec4(color, overlay_opacity);
