@@ -93,6 +93,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 			{"type": VisualControl.Type.GOLDEN_DAWN, "label": "Golden Dawn"},
 			{"type": VisualControl.Type.AURORA_BOREAL, "label": "Aurora Boreal"},
 			{"type": VisualControl.Type.DRIFTING_CLOUDS, "label": "Drifting Clouds"},
+			{"type": VisualControl.Type.STARRY_SWIRL, "label": "Starry Swirl"},
 		],
 	},
 	{

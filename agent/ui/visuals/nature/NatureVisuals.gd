@@ -10,6 +10,7 @@ const DARK_TYPES: Array[VisualControl.Type] = [
 	VisualControl.Type.GOLDEN_DAWN,
 	VisualControl.Type.CRIMSON_DUSK,
 	VisualControl.Type.GOLDEN_TRUMPET_TREE,
+	VisualControl.Type.STARRY_SWIRL,
 ]
 
 const LIGHT_TYPES: Array[VisualControl.Type] = [

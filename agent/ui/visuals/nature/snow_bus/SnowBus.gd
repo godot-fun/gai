@@ -29,10 +29,9 @@ const BUS_HEIGHT := 55.0
 const BUS_X := 0.55
 ## Painted on the bus flank. The source showed the vehicle's fleet number, which belonged to the
 ## real bus the sketch was about; a snow-covered bus in a generic valley gets a word instead.
-const BUS_LABEL := "SNOW"
+const BUS_LABEL := "GAI"
 ## The line that fades in as the valley thaws, replacing the source's Into the Wild quote. It has to
 ## stay short enough to read as one centred line at 17px in the source's 800px frame.
-const QUOTE_TEXT := "EVERY WINTER ENDS"
 const COLD_TREE_COLOR := Color(20.0 / 255.0, 40.0 / 255.0, 64.0 / 255.0)
 const WARM_TREE_COLOR := Color(106.0 / 255.0, 74.0 / 255.0, 48.0 / 255.0)
 const COLD_GROUND_COLOR := Color(26.0 / 255.0, 42.0 / 255.0, 68.0 / 255.0)
@@ -302,14 +301,13 @@ static func smooth_energy(current: float, target: float, delta: float, rise_spee
 	return lerpf(current, target, 1.0 - exp(-speed * delta))
 
 
-## Source draw order: treeline, ground, bus, figure, particles, then the quote.
+## Source draw order: treeline, ground, bus, figure, and particles.
 func draw_scene(target: CanvasItem) -> void:
 	draw_treeline(target)
 	draw_ground(target)
 	draw_bus(target)
 	draw_figure(target)
 	draw_particles(target)
-	draw_quote(target)
 	pass
 
 
@@ -403,16 +401,6 @@ func draw_particles(target: CanvasItem) -> void:
 	var size_scale := lerpf(1.0, 1.5, progress) * unit_scale()
 	for particle: Particle in particles:
 		target.draw_circle(Vector2(particle.position.x * size.x, particle.position.y * size.y), particle.size * size_scale * 0.5, color)
-	pass
-
-
-func draw_quote(target: CanvasItem) -> void:
-	if progress <= 0.7:
-		return
-	var alpha := clampf((progress - 0.7) / 0.2, 0.0, 1.0) * (220.0 / 255.0)
-	var color := Color(255.0 / 255.0, 255.0 / 255.0, 245.0 / 255.0, alpha)
-	var unit := unit_scale()
-	draw_centered(target, QUOTE_TEXT, Fonts.code(), maxi(roundi(17.0 * unit), 1), Vector2(size.x * 0.5, size.y * 0.2), color)
 	pass
 
 
