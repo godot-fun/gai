@@ -54,7 +54,7 @@ export class BrowserOpenApi implements ApiRoute {
     const body = requireObject(await readJsonBody(request));
     const sessionId = requireInteger(body.sessionId, "sessionId");
     const url = requireString(body.url, "url");
-    sendOk(response, await browserSessionManager.create(sessionId).open(url));
+    sendOk(response, await browserSessionManager.getOrCreate(sessionId).open(url));
   }
 }
 

@@ -16,8 +16,8 @@ export class BrowserSessionManager {
     return session;
   }
 
-  /** Creates the session explicitly; opening another URL reuses the existing session page. */
-  create(sessionId: number): BrowserSession {
+  /** Returns the existing session or creates it without opening a page yet. */
+  getOrCreate(sessionId: number): BrowserSession {
     const existing = this.sessions.get(sessionId);
     if (existing !== undefined) return existing;
 

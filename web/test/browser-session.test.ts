@@ -161,9 +161,9 @@ test("close releases the current page", async () => {
 
 test("session manager gives each session its own session object", () => {
   const manager = new BrowserSessionManager();
-  const first = manager.create(10);
-  const sameFirst = manager.create(10);
-  const second = manager.create(11);
+  const first = manager.getOrCreate(10);
+  const sameFirst = manager.getOrCreate(10);
+  const second = manager.getOrCreate(11);
   assert.equal(first, sameFirst);
   assert.notEqual(first, second);
 });
@@ -175,9 +175,9 @@ test("session manager reports a missing session instead of creating one", () => 
 
 test("session manager removes a closed session", async () => {
   const manager = new BrowserSessionManager();
-  const first = manager.create(12);
+  const first = manager.getOrCreate(12);
   await manager.close(12);
-  const reopened = manager.create(12);
+  const reopened = manager.getOrCreate(12);
   assert.notEqual(reopened, first);
 });
 
