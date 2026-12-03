@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_LIMITS, refFrame, refIndex, selectCandidates, type InteractiveCandidate } from "../src/services/interactive";
-import { formatSnapshot, type SnapshotNode } from "../src/services/snapshot";
+import { DEFAULT_LIMITS, refFrame, refIndex, selectCandidates, type InteractiveCandidate } from "../src/services/browser/interactive";
+import { formatSnapshot, type SnapshotNode } from "../src/services/browser/snapshot";
 
 function candidate(overrides: Partial<InteractiveCandidate> = {}): InteractiveCandidate {
   return { role: "link", name: "Docs", value: "", state: "", regionRole: "", regionName: "", rendered: true, enabled: true, ref: "e0", ...overrides };

@@ -4,8 +4,8 @@ import { createApiServer } from "./api/index";
 import { getApiRoutes } from "./api/route";
 import { config } from "./config";
 import { animationService } from "./services/animation-service";
-import { browserService } from "./services/browser-service";
-import { browserSessionManager } from "./services/browser-session-manager";
+import { browserService } from "./services/browser/browser-service";
+import { browserSessionManager } from "./services/browser/browser-session-manager";
 import { mcpService } from "./services/mcp-service";
 import { registerShutdownHandler, shutdown } from "./shutdown";
 

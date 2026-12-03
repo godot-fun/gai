@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { HttpStatus, sendJson } from "../http";
-import { browserService } from "../services/browser-service";
+import { browserService } from "../services/browser/browser-service";
 import { registerApi, type ApiRoute } from "./route";
 
 export class HealthyApi implements ApiRoute {

@@ -2,7 +2,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Page } from "playwright-core";
 import { HttpError, HttpStatus } from "../http";
-import { browserService } from "./browser-service";
+import { browserService } from "./browser/browser-service";
 
 /** The key that starts an animation page; every generated page stays paused until it arrives. */
 const START_KEY = "Space";

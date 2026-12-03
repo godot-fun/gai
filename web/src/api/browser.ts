@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { HttpError, HttpStatus, optionalString, readJsonBody, requireInteger, requireObject, requireString, sendOk } from "../http";
-import { BROWSER_OBSERVE_MODES, BROWSER_STEP_ACTIONS, type BrowserObserveMode, type BrowserStep, type BrowserStepAction } from "../services/browser-session";
-import { browserSessionManager } from "../services/browser-session-manager";
-import { validateScreenshotPath } from "../services/screenshot-service";
+import { BROWSER_OBSERVE_MODES, BROWSER_STEP_ACTIONS, type BrowserObserveMode, type BrowserStep, type BrowserStepAction } from "../services/browser/browser-types";
+import { browserSessionManager } from "../services/browser/browser-session-manager";
+import { validateScreenshotPath } from "../services/browser/screenshot-service";
 import { isBlank, isOneOf } from "../utils";
 import { registerApi, type ApiRoute } from "./route";
 

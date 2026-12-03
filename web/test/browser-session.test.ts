@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BrowserContext, Page } from "playwright-core";
-import { BrowserSession, normalizeKey, type BrowserStep } from "../src/services/browser-session";
-import { BrowserSessionManager } from "../src/services/browser-session-manager";
+import { BrowserSession, normalizeKey } from "../src/services/browser/browser-session";
+import { BrowserSessionManager } from "../src/services/browser/browser-session-manager";
+import type { BrowserStep } from "../src/services/browser/browser-types";
 
 const EMPTY_PAGE_SNAPSHOT = "(page has no readable or interactive content)";
 

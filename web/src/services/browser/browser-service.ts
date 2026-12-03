@@ -5,9 +5,9 @@ import { geoipDeps, getMmdbPath } from "camoufox/dist/geolocation.js";
 import { Defuddle, type DefuddleResponse } from "defuddle/node";
 import type { BrowserContext, Page } from "playwright-core";
 
-import { config, NAVIGATION_TIMEOUT_MS } from "../config";
-import { HttpError, HttpStatus } from "../http";
-import { isErrorNamed } from "../utils";
+import { config, NAVIGATION_TIMEOUT_MS } from "../../config";
+import { HttpError, HttpStatus } from "../../http";
+import { isErrorNamed } from "../../utils";
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Page reading

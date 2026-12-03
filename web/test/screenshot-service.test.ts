@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { HttpError } from "../src/http";
-import { captureScreenshot, validateScreenshotPath } from "../src/services/screenshot-service";
+import { captureScreenshot, validateScreenshotPath } from "../src/services/browser/screenshot-service";
 
 test("captureScreenshot skips blank paths", async () => {
   let called = false;

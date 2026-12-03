@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { sendOk } from "../http";
-import { browserService } from "../services/browser-service";
-import { browserSessionManager } from "../services/browser-session-manager";
+import { browserService } from "../services/browser/browser-service";
+import { browserSessionManager } from "../services/browser/browser-session-manager";
 import { mcpService } from "../services/mcp-service";
 import { shutdown } from "../shutdown";
 import { raceTimeout } from "../utils";

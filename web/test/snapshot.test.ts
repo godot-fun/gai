@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatSnapshot, MAX_SNAPSHOT_CHARS, SNAPSHOT_TRUNCATED_SUFFIX, truncateSnapshot, type SnapshotNode } from "../src/services/snapshot";
+import { formatSnapshot, MAX_SNAPSHOT_CHARS, SNAPSHOT_TRUNCATED_SUFFIX, truncateSnapshot, type SnapshotNode } from "../src/services/browser/snapshot";
 
 function node(overrides: Partial<SnapshotNode>): SnapshotNode {
   return { depth: 0, role: "button", name: "", value: "", state: "", ref: "", ...overrides };

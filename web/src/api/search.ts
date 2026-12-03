@@ -2,8 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Page } from "playwright-core";
 import { isProxyEnabled } from "../config";
 import { HttpError, HttpStatus, optionalString, readJsonBody, requireObject, requireString, sendOk } from "../http";
-import { browserService, pageFailure } from "../services/browser-service";
-import { captureScreenshot, validateScreenshotPath } from "../services/screenshot-service";
+import { browserService, pageFailure } from "../services/browser/browser-service";
+import { captureScreenshot, validateScreenshotPath } from "../services/browser/screenshot-service";
 import { isBlank, isOneOf, parseHttpUrl } from "../utils";
 import { registerApi, type ApiRoute } from "./route";
 

@@ -1,40 +1,11 @@
 import type { ElementHandle, Frame, Locator, Page } from "playwright-core";
-import { NAVIGATION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "../config";
-import { errorMessage, isBlank, isErrorNamed, requireHttpUrl, trimOrEmpty } from "../utils";
+import { NAVIGATION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "../../config";
+import { errorMessage, isBlank, isErrorNamed, requireHttpUrl, trimOrEmpty } from "../../utils";
 import { browserService, PAGE_SETTLE_TIMEOUT_MS } from "./browser-service";
+import { type BrowserObserveMode, type BrowserResult, type BrowserStep } from "./browser-types";
 import { collectInteractiveCandidates, elementForRef, refFrame, refIndex, selectCandidates, type InteractiveCandidate } from "./interactive";
 import { captureScreenshot } from "./screenshot-service";
 import { formatSnapshot } from "./snapshot";
-
-/** Supported mutations. Navigation and observation use separate operations. */
-export const BROWSER_STEP_ACTIONS = ["click", "type", "press", "hover", "select", "scroll", "back", "forward", "reload"] as const;
-export type BrowserStepAction = (typeof BROWSER_STEP_ACTIONS)[number];
-export const BROWSER_OBSERVE_MODES = ["elements", "markdown", "screenshot"] as const;
-export type BrowserObserveMode = (typeof BROWSER_OBSERVE_MODES)[number];
-
-export interface BrowserStep {
-  action: BrowserStepAction;
-  /** Handle printed by a previous snapshot, e.g. `e12`. */
-  ref?: string;
-  /** Playwright selector; used when `ref` is absent. */
-  selector?: string;
-  text?: string;
-  key?: string;
-  value?: string;
-  direction?: "up" | "down";
-}
-
-export interface BrowserResult {
-  ok: boolean;
-  url: string;
-  title: string;
-  error: string;
-  snapshot: string;
-  /** Readable Markdown of the live page; only a `markdown` step fills it. */
-  markdown: string;
-  screenshotPath: string;
-  screenshotError: string;
-}
 
 const DEFAULT_STEP_TIMEOUT_MS = 10_000;
 const MAX_ERROR_CHARS = 1_000;
