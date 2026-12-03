@@ -79,6 +79,13 @@ export function requireString(value: unknown, name: string): string {
   return value;
 }
 
+export function requireInteger(value: unknown, name: string): number {
+  if (typeof value !== "number" || !Number.isInteger(value)) {
+    throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", `${name} must be an integer`);
+  }
+  return value;
+}
+
 export function optionalString(value: unknown, name: string): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "string") throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", `${name} must be a string`);

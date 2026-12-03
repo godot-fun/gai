@@ -134,7 +134,7 @@ static func run_agent(session: AgentSession) -> void:
 	var ai_client := ModelSetting.get_client(session.model)
 	ai_client.reasoning_effort = session.reasoning_effort
 	ai_client.cancel_scope = runtime.cancel_scope
-	await AgentLoop.run(ai_client, session)
+	await AgentLoop.run(session, ai_client)
 	pass
 
 

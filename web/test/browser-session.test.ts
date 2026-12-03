@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BrowserContext, Page } from "playwright-core";
 import { BrowserSession, normalizeKey, type BrowserStep } from "../src/services/browser-session";
+import { BrowserSessionManager } from "../src/services/browser-session-manager";
 
 const EMPTY_PAGE_SNAPSHOT = "(page has no readable or interactive content)";
 
@@ -15,7 +16,7 @@ interface FakePageOptions {
   url?: string;
   popup?: Page;
   onClick?: () => void;
-  onClose?: () => void;
+  onClose?: () => void | Promise<void>;
 }
 
 /** Minimal stand-in for the agent page; only the calls the session actually makes are implemented. */
@@ -51,7 +52,7 @@ function createFakePage(options: FakePageOptions = {}): Page {
     content: async () => options.html ?? "<html><body><p>empty</p></body></html>",
     evaluate: options.evaluate ?? (async () => []),
     locator: () => locator,
-    close: async () => { options.onClose?.(); },
+    close: async () => { await options.onClose?.(); },
   };
   pages.push(page as unknown as Page);
   return page as unknown as Page;
@@ -139,6 +140,44 @@ test("open serializes concurrent requests over the shared page", async () => {
   // Interleaved requests would share one page and step on each other's refs; the queue keeps them apart.
   assert.equal(peak, 1);
   assert.ok(results.every((result) => result.ok));
+});
+
+test("close releases the current page", async () => {
+  let created = 0;
+  let closed = 0;
+  const session = new BrowserSession(async () => {
+    created += 1;
+    return createFakePage({
+      onClose: () => { closed += 1; },
+    });
+  });
+
+  await session.observe("markdown");
+  await session.close();
+  assert.equal(created, 1);
+  assert.equal(closed, 1);
+});
+
+test("session manager gives each session its own session object", () => {
+  const manager = new BrowserSessionManager();
+  const first = manager.create(10);
+  const sameFirst = manager.create(10);
+  const second = manager.create(11);
+  assert.equal(first, sameFirst);
+  assert.notEqual(first, second);
+});
+
+test("session manager reports a missing session instead of creating one", () => {
+  const manager = new BrowserSessionManager();
+  assert.throws(() => manager.get(99), /browser session not found/);
+});
+
+test("session manager removes a closed session", async () => {
+  const manager = new BrowserSessionManager();
+  const first = manager.create(12);
+  await manager.close(12);
+  const reopened = manager.create(12);
+  assert.notEqual(reopened, first);
 });
 
 test("open truncates a Playwright call log out of the error message", async () => {

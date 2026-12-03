@@ -58,8 +58,9 @@ class StopResponse extends RefCounted:
 static func _static_init() -> void:
 	load_server_config()
 	gdf.events.application_end.connect(stop_process)
-	await ThreadUtils.async_sleep(3 * TimeUtils.MILLIS_PER_SECOND)
 	AgentEvents.events.proxy_address_changed.connect(on_proxy_address_changed)
+	AgentEvents.events.agent_end.connect(on_agent_end)
+	await ThreadUtils.async_sleep(3 * TimeUtils.MILLIS_PER_SECOND)
 	if OSUtils.is_headless():
 		return
 	if not OSUtils.get_cmdline_arg_value("--log-file").contains("gai.log"):
@@ -91,6 +92,12 @@ static func async_restart() -> int:
 
 static func on_proxy_address_changed() -> void:
 	await async_restart()
+	pass
+
+
+## Releases the browser page as soon as an agent run completes, fails, or is cancelled.
+static func on_agent_end(session_id: int, _error_message: String) -> void:
+	await async_browser_close(session_id)
 	pass
 
 
@@ -226,24 +233,35 @@ static func async_fetch(url: String, screenshot_path: String, cancel_scope: Canc
 
 
 ## POST /browser/open. Navigates the shared browser; observation is a separate request.
-static func async_browser_open(url: String, cancel_scope: CancelScope) -> BrowserResult:
-	return await async_browser_request("/browser/open", {"url": url}, cancel_scope)
+static func async_browser_open(session_id: int, url: String, cancel_scope: CancelScope) -> BrowserResult:
+	return await async_browser_request("/browser/open", {"sessionId": session_id, "url": url}, cancel_scope)
 
 
 ## POST /browser/observe. Reads exactly one representation of the current page.
-static func async_browser_observe(mode: String, screenshot_path: String, cancel_scope: CancelScope) -> BrowserResult:
-	var payload := {"mode": mode}
+static func async_browser_observe(session_id: int, mode: String, screenshot_path: String, cancel_scope: CancelScope) -> BrowserResult:
+	var payload := {"sessionId": session_id, "mode": mode}
 	if StringUtils.is_not_blank(screenshot_path):
 		payload["screenshotPath"] = screenshot_path
 	return await async_browser_request("/browser/observe", payload, cancel_scope)
 
 
 ## POST /browser/action. Runs steps and always captures their final visual state.
-static func async_browser_action(steps: Array[BrowserStep], screenshot_path: String, cancel_scope: CancelScope) -> BrowserResult:
+static func async_browser_action(session_id: int, steps: Array[BrowserStep], screenshot_path: String, cancel_scope: CancelScope) -> BrowserResult:
 	if steps.is_empty():
 		Log.error("browser action steps are empty")
 		return null
-	return await async_browser_request("/browser/action", {"steps": steps, "screenshotPath": screenshot_path}, cancel_scope)
+	return await async_browser_request("/browser/action", {"sessionId": session_id, "steps": steps, "screenshotPath": screenshot_path}, cancel_scope)
+
+
+## Closes one agent session's browser page without stopping the shared browser process.
+static func async_browser_close(session_id: int) -> bool:
+	if not await async_health():
+		return true
+	var response := await HttpHelper.async_post(server_url() + "/browser/close", JsonUtils.object_to_json({"sessionId": session_id}), PackedStringArray(), REQUEST_TIMEOUT_MILLIS)
+	if not response.is_ok():
+		Log.error("web server browser session close failed session_id:[{}] code:[{}] error:[{}]", session_id, response.code, response.get_error_string())
+		return false
+	return true
 
 
 static func async_browser_request(path: String, payload: Dictionary, cancel_scope: CancelScope) -> BrowserResult:

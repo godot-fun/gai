@@ -41,7 +41,7 @@ class MemoryReadTool extends AgentTool:
 	func get_parameters() -> ToolParameters.Parameters:
 		return ToolParameters.Parameters.new().string_prop(ARG_FILE, "Filename listed under Memory Files, such as focus.md", true)
 
-	func async_execute(args: Dictionary[String, Variant], _cancel_scope: CancelScope) -> AgentToolResult:
+	func async_execute(_session: AgentSession, args: Dictionary[String, Variant], _cancel_scope: CancelScope) -> AgentToolResult:
 		var path := MemoryToolRegistry.resolve_file(str(args.get(ARG_FILE, "")))
 		if StringUtils.is_blank(path):
 			return AgentToolResult.error("error: unknown or invalid memory filename")
@@ -62,7 +62,7 @@ class MemoryWriteTool extends AgentTool:
 		params.string_prop(ARG_CONTENT, "Complete UTF-8 Markdown content, including the existing front matter", true)
 		return params
 
-	func async_execute(args: Dictionary[String, Variant], _cancel_scope: CancelScope) -> AgentToolResult:
+	func async_execute(_session: AgentSession, args: Dictionary[String, Variant], _cancel_scope: CancelScope) -> AgentToolResult:
 		var path := MemoryToolRegistry.resolve_file(str(args.get(ARG_FILE, "")))
 		if StringUtils.is_blank(path):
 			return AgentToolResult.error("error: unknown or invalid memory filename")

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { HttpError, HttpStatus, optionalString, readJsonBody, requireObject, requireString, sendOk } from "../http";
-import { BROWSER_OBSERVE_MODES, BROWSER_STEP_ACTIONS, browserSession, type BrowserObserveMode, type BrowserStep, type BrowserStepAction } from "../services/browser-session";
+import { HttpError, HttpStatus, optionalString, readJsonBody, requireInteger, requireObject, requireString, sendOk } from "../http";
+import { BROWSER_OBSERVE_MODES, BROWSER_STEP_ACTIONS, type BrowserObserveMode, type BrowserStep, type BrowserStepAction } from "../services/browser-session";
+import { browserSessionManager } from "../services/browser-session-manager";
 import { validateScreenshotPath } from "../services/screenshot-service";
 import { isBlank, isOneOf } from "../utils";
 import { registerApi, type ApiRoute } from "./route";
@@ -31,7 +32,7 @@ const REQUIRED: Readonly<Partial<Record<BrowserStepAction, StepField>>> = {
 /** Actions that require a ref or selector. */
 const NEEDS_TARGET: readonly BrowserStepAction[] = ["click", "type", "hover", "select"];
 
-/** Runs steps on the shared page. Step failures return `200` with `ok: false`; malformed requests return 4xx. */
+/** Runs steps on the session's page. Step failures return `200` with `ok: false`; malformed requests return 4xx. */
 export class BrowserActionApi implements ApiRoute {
   readonly method = "POST";
   readonly path = "/browser/action";
@@ -41,7 +42,7 @@ export class BrowserActionApi implements ApiRoute {
     const screenshotPath = requireString(body.screenshotPath, "screenshotPath");
     validateScreenshotPath(screenshotPath);
     const steps = readSteps(body.steps);
-    sendOk(response, await browserSession.act(steps, screenshotPath));
+    sendOk(response, await browserSessionManager.get(requireInteger(body.sessionId, "sessionId")).act(steps, screenshotPath));
   }
 }
 
@@ -51,7 +52,9 @@ export class BrowserOpenApi implements ApiRoute {
 
   async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const body = requireObject(await readJsonBody(request));
-    sendOk(response, await browserSession.open(requireString(body.url, "url")));
+    const sessionId = requireInteger(body.sessionId, "sessionId");
+    const url = requireString(body.url, "url");
+    sendOk(response, await browserSessionManager.create(sessionId).open(url));
   }
 }
 
@@ -64,7 +67,19 @@ export class BrowserObserveApi implements ApiRoute {
     const mode = readObserveMode(body.mode);
     const screenshotPath = mode === "screenshot" ? requireString(body.screenshotPath, "screenshotPath") : undefined;
     validateScreenshotPath(screenshotPath);
-    sendOk(response, await browserSession.observe(mode, screenshotPath));
+    sendOk(response, await browserSessionManager.get(requireInteger(body.sessionId, "sessionId")).observe(mode, screenshotPath));
+  }
+}
+
+export class BrowserCloseApi implements ApiRoute {
+  readonly method = "POST";
+  readonly path = "/browser/close";
+
+  async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const body = requireObject(await readJsonBody(request));
+    const sessionId = requireInteger(body.sessionId, "sessionId");
+    await browserSessionManager.close(sessionId);
+    sendOk(response, { status: "closed", sessionId });
   }
 }
 
@@ -112,3 +127,4 @@ function readStep(value: unknown, index: number): BrowserStep {
 registerApi(new BrowserActionApi());
 registerApi(new BrowserOpenApi());
 registerApi(new BrowserObserveApi());
+registerApi(new BrowserCloseApi());

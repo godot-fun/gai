@@ -146,7 +146,7 @@ export class BrowserSession {
     return task;
   }
 
-  /** Closes the agent page; the browser itself stays alive for `/fetch` and `/search`. */
+  /** Closes this session's agent page; the browser itself stays alive for `/fetch` and `/search`. */
   async close(): Promise<void> {
     const page = this.page;
     this.page = null;
@@ -359,8 +359,6 @@ export class BrowserSession {
     return candidates;
   }
 }
-
-export const browserSession = new BrowserSession();
 
 /** Page-side shim required by esbuild's `keepNames` transform. */
 const NAME_HELPER = "globalThis.__name = globalThis.__name || ((target) => target)";

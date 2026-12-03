@@ -8,7 +8,7 @@ extends RefCounted
 ## persist messages. The caller owns the temporary message array and consumes only the final
 ## completion; the memory files its tools rewrite are ordinary file edits.
 
-static func run(ai_client: OpenAiClient, messages: Array[ChatMessage]) -> OpenAiCompletion:
+static func run(session: AgentSession, ai_client: OpenAiClient, messages: Array[ChatMessage]) -> OpenAiCompletion:
 	for _turn in range(8):
 		var completion := await ai_client.async_chat_messages_stream(messages, MemoryToolRegistry.schemas, func(_chunk: String, _stream_kind: String) -> void: pass)
 		if completion.has_error() or completion.tool_calls.is_empty():
@@ -28,7 +28,7 @@ static func run(ai_client: OpenAiClient, messages: Array[ChatMessage]) -> OpenAi
 				if args.has(AgentTool.ARG_PARSE_ERROR):
 					result = AgentToolResult.error(str(args[AgentTool.ARG_PARSE_ERROR]))
 				else:
-					result = await tool.async_execute(args, ai_client.cancel_scope)
+					result = await tool.async_execute(session, args, ai_client.cancel_scope)
 			messages.append(ChatMessage.tool_result(tool_call.id, result.content))
 
 	return OpenAiCompletion.failure("memory agent max turns exceeded")

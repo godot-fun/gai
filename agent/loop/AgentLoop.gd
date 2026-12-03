@@ -2,7 +2,7 @@ class_name AgentLoop
 extends RefCounted
 
 ## Core agent loop: LLM call → tool execution → repeat until done.
-static func run(ai_client: OpenAiClient, session: AgentSession) -> void:
+static func run(session: AgentSession, ai_client: OpenAiClient) -> void:
 	var turn := 0
 	AgentEvents.events.agent_start.emit(session.id)
 	while turn < AgentSetting.get_max_turns():
@@ -53,7 +53,7 @@ static func run(ai_client: OpenAiClient, session: AgentSession) -> void:
 			if args.has(AgentTool.ARG_PARSE_ERROR):
 				agent_tool_result = AgentToolResult.error(str(args[AgentTool.ARG_PARSE_ERROR]))
 			else:
-				agent_tool_result = await tool.async_execute(args, ai_client.cancel_scope)
+				agent_tool_result = await tool.async_execute(session, args, ai_client.cancel_scope)
 			AgentEvents.events.tool_execution_end.emit(session.id, tool_call_id, tool_name, agent_tool_result)
 			session.messages.append(ChatMessage.tool_result(tool_call_id, agent_tool_result.content))
 			deferred_messages.append_array(agent_tool_result.deferred_messages)

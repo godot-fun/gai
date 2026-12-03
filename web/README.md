@@ -29,15 +29,17 @@ esbuild through `tsx`, and `verbatimModuleSyntax` makes TypeScript reject ambigu
 
 ## Browser control
 
-The three browser endpoints share one long-lived Camoufox page, preserving login state and scroll
-position. Navigation, observation, and mutation remain separate operations.
+The three browser endpoints share one Camoufox page for the active agent run identified by the integer
+`sessionId`, preserving login state and scroll position while that run is in progress. The page is
+automatically closed when the Agent run ends; the next run starts with a fresh page. Navigation,
+observation, and mutation remain separate operations. `sessionId` is required on every browser request.
 
 ### Open
 
-`POST /browser/open` navigates the shared page:
+`POST /browser/open` navigates the page belonging to a session:
 
 ```json
-{ "url": "https://example.com" }
+{ "sessionId": 123, "url": "https://example.com" }
 ```
 
 It returns page metadata but does not observe the page. Call `/browser/observe` afterwards when
@@ -70,10 +72,11 @@ changes, so observe elements again after navigation or a page-changing action.
 
 ### Action
 
-`POST /browser/action` mutates the current page and always captures its final visual state:
+`POST /browser/action` mutates the current page for that session and always captures its final visual state:
 
 ```json
 {
+  "sessionId": 123,
   "steps": [{ "action": "click", "ref": "e3" }],
   "screenshotPath": "C:/tmp/action.webp"
 }
@@ -95,6 +98,12 @@ All browser endpoints use the common response shape:
 ```
 
 Fields not produced by the selected operation are empty strings.
+
+`POST /browser/close` closes and forgets one session's page:
+
+```json
+{ "sessionId": 123 }
+```
 
 ## HTML animation playback
 

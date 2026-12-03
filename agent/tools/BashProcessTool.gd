@@ -21,7 +21,7 @@ func get_parameters() -> ToolParameters.Parameters:
 	return params
 
 
-func async_execute(args: Dictionary[String, Variant], _cancel_scope: CancelScope) -> AgentToolResult:
+func async_execute(_session: AgentSession, args: Dictionary[String, Variant], _cancel_scope: CancelScope) -> AgentToolResult:
 	var process_id := str(args.get(ARG_PROCESS_ID, "")).strip_edges()
 	if process_id.is_empty():
 		return AgentToolResult.error("error: process_id is required")
