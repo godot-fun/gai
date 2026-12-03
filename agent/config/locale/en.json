@@ -335,7 +335,8 @@
       "visual_urban_sunset": "Urban Sunset",
       "visual_golden_dawn": "Golden Dawn",
       "visual_aurora_boreal": "Aurora Boreal",
-      "visual_drifting_clouds": "Drifting Clouds"
+      "visual_drifting_clouds": "Drifting Clouds",
+      "visual_nature": "Nature (Theme matched)"
     },
     "sidebar": {
       "new_session": "+ New Agent",

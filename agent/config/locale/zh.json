@@ -335,7 +335,8 @@
       "visual_urban_sunset": "城市日落",
       "visual_golden_dawn": "金色黎明",
       "visual_aurora_boreal": "北极光",
-      "visual_drifting_clouds": "流云"
+      "visual_drifting_clouds": "流云",
+      "visual_nature": "自然（匹配主题）"
     },
     "sidebar": {
       "new_session": "+ 新建智能体",

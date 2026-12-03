@@ -9,6 +9,8 @@ extends Control
 enum Type {
 	NONE,
 	RANDOM,
+	## Nature bundle: chooses a nature scene that matches the current UI theme.
+	NATURE,
 	# Same order as the groups in VisualEffectPreview.gd.
 	JARVIS,
 	TRANSFORMER,
@@ -114,11 +116,14 @@ func _ready() -> void:
 
 
 static func create_effect(visual_type: Type) -> VisualEffect:
+	if visual_type == Type.NATURE:
+		visual_type = NatureVisuals.pick_type()
+		Log.info("VisualControl: nature effect:[{}] theme:[{}]", Type.keys()[visual_type], "dark" if ThemeColor.is_dark_theme() else "light")
 	if visual_type == Type.RANDOM:
 		var visual_types: Array[int] = []
 		for visual_name: String in Type:
 			var candidate: int = Type[visual_name]
-			if candidate != Type.NONE and candidate != Type.RANDOM:
+			if candidate != Type.NONE and candidate != Type.RANDOM and candidate != Type.NATURE:
 				visual_types.append(candidate)
 		visual_type = visual_types.pick_random() as Type
 		Log.info("VisualControl: random effect:[{}]", Type.keys()[visual_type])
