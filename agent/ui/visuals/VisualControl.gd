@@ -97,6 +97,7 @@ enum Type {
 	DRIFTING_CLOUDS,
 	OPEN_OCEAN,
 	STARRY_SWIRL,
+	EVENT_HORIZON,
 }
 
 
@@ -300,6 +301,8 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return OpenOcean.new()
 		Type.STARRY_SWIRL:
 			return StarrySwirl.new()
+		Type.EVENT_HORIZON:
+			return EventHorizon.new()
 	return null
 
 
