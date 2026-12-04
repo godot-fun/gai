@@ -23,6 +23,19 @@ const NEWLINE_CR: String = "\r"
 const NEWLINE_CRLF: String = "\r\n"
 
 
+## Converts a byte count to a human-readable binary size using B, KiB, MiB, GiB, and larger units.
+static func humanize_bytes(bytes: int) -> String:
+	var size := float(maxi(bytes, 0))
+	var units: Array[String] = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"]
+	var unit_index := 0
+	while size >= float(BYTES_PER_KB) and unit_index < units.size() - 1:
+		size /= float(BYTES_PER_KB)
+		unit_index += 1
+	if unit_index == 0:
+		return StringUtils.format("{} {}", int(size), units[unit_index])
+	return "%.2f %s" % [size, units[unit_index]]
+
+
 # ---------------------------------------------------------------------------
 # Line endings
 # ---------------------------------------------------------------------------

@@ -1,6 +1,16 @@
 ## FileUtils — file read, write, and directory helpers.
 
 
+func humanize_bytes_test() -> void:
+	assert(FileUtils.humanize_bytes(-1) == "0 B")
+	assert(FileUtils.humanize_bytes(512) == "512 B")
+	assert(FileUtils.humanize_bytes(FileUtils.BYTES_PER_KB) == "1.00 KiB")
+	assert(FileUtils.humanize_bytes(FileUtils.BYTES_PER_KB + FileUtils.BYTES_PER_KB / 2) == "1.50 KiB")
+	assert(FileUtils.humanize_bytes(FileUtils.BYTES_PER_MB) == "1.00 MiB")
+	assert(FileUtils.humanize_bytes(FileUtils.BYTES_PER_GB) == "1.00 GiB")
+	pass
+
+
 func FileUtils_globalize_writable_path_test() -> void:
 	var abs_user := FileUtils.globalize_writable_path("user://fileutils_abs_test.txt")
 	assert(not abs_user.begins_with("user://"))
