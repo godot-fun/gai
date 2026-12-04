@@ -29,6 +29,22 @@ static func preview_registers_effect_test() -> void:
 	pass
 
 
+static func stop_keeps_completion_film_test() -> void:
+	var effect_source := FileAccess.get_file_as_string(EFFECT_SCRIPT)
+	assert(effect_source.contains("film_pending = true"))
+	assert(effect_source.contains("func on_agent_end(_session_id: int, _error_message: String) -> void:"))
+	assert(effect_source.contains("var stop_requested := _error_message.strip_edges().begins_with(\"Stop\")"))
+	assert(effect_source.contains("snapshot_stale = not (stop_requested and snapshot_ready)"))
+	assert(effect_source.contains("var flash_k := 0.0 if gentle_film_start else"))
+	assert(effect_source.contains("var activation_exposure := 1.05 if gentle_film_start else 1.2"))
+	assert(effect_source.contains("pipeline.visible = pipeline_was_visible and view_wanted"))
+	assert(effect_source.contains("view_wanted = false"))
+	var preview_source := FileAccess.get_file_as_string("res://agent/test/visual/VisualEffectPreview.gd")
+	assert(preview_source.contains("AgentEvents.events.session_stop.emit(session_id, \"Stop.\")"))
+	assert(not preview_source.contains("AgentEvents.events.agent_end.emit(session_id, \"Stop.\")"))
+	pass
+
+
 static func no_audio_remains_test() -> void:
 	assert(not FileAccess.file_exists(AUDIO_SCRIPT))
 	var source := FileAccess.get_file_as_string(EFFECT_SCRIPT)

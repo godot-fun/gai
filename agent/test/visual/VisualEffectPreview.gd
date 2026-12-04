@@ -363,11 +363,14 @@ func select_visual(visual_type: VisualControl.Type) -> void:
 func stop_demo(status_text: String, as_error: bool = false) -> void:
 	demo_generation += 1
 	var session_ids := simulate_agent.active_session_ids.duplicate()
+	# The preview owns these synthetic runtimes, so remove them before publishing the
+	# terminal event. Emitting agent_end here lets RuntimeManager persist asynchronously and
+	# makes session_stop timing depend on persistence instead of the preview's stop button.
+	simulate_agent.delete_sessions(session_ids)
 	if as_error:
 		for session_id: int in session_ids:
 			if session_id != 0:
-				AgentEvents.events.agent_end.emit(session_id, "Stop.")
-	simulate_agent.delete_sessions(session_ids)
+				AgentEvents.events.session_stop.emit(session_id, "Stop.")
 	if StringUtils.is_not_blank(status_text):
 		set_status(status_text)
 	pass

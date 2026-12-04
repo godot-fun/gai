@@ -80,6 +80,8 @@ var view_wanted := false
 ## The film waits for the first fully rendered frames so the user sees the black hole first.
 var film_pending := false
 var film_pending_wait := 0.0
+## A manual stop still plays the film, but should enter it without the bright activation hit.
+var gentle_film_start := false
 var _last_frame_us := 0
 
 
@@ -117,8 +119,15 @@ func fade_in_seconds() -> float:
 
 
 func set_visual_visible(show: bool, animated: bool) -> void:
+	# Hide the render pipeline before starting the base fade. Otherwise a capture that
+	# completes in the same frame can briefly restore the last visible frame.
+	if not show:
+		view_wanted = false
+		if pipeline != null:
+			pipeline.visible = false
 	super.set_visual_visible(show, animated)
-	view_wanted = show
+	if show:
+		view_wanted = true
 	pass
 
 
@@ -190,7 +199,7 @@ func capture_snapshot(force := false) -> void:
 	await RenderingServer.frame_post_draw
 	var image := get_viewport().get_texture().get_image()
 	if pipeline != null and is_instance_valid(pipeline):
-		pipeline.visible = pipeline_was_visible
+		pipeline.visible = pipeline_was_visible and view_wanted
 	if image != null:
 		debris.set_snapshot(image)
 	snapshot_ready = true
@@ -231,6 +240,8 @@ func on_agent_start(_session_id: int) -> void:
 
 
 func on_agent_end(_session_id: int, _error_message: String) -> void:
+	var stop_requested := _error_message.strip_edges().begins_with("Stop")
+	gentle_film_start = stop_requested
 	# The page has finished drawing: now run the whole film. `film_pending` waits for the
 	# baked textures and the page snapshot, then plays DESTROY REALITY.
 	if phase == Phase.IDLE:
@@ -244,7 +255,10 @@ func on_agent_end(_session_id: int, _error_message: String) -> void:
 		debris.measure(site_root if site_root != null else get_tree().root, excluded_nodes, resting_bh())
 		# The answer is on screen now: the pieces must carry its pixels, not the page as
 		# it looked when the run started.
-		snapshot_stale = true
+		# A manual stop should finish the film without hiding the live pipeline for a fresh
+		# snapshot halfway through the transition. The existing snapshot is stable enough for
+		# the remaining animation; only a run that has never produced one may capture here.
+		snapshot_stale = not (stop_requested and snapshot_ready)
 		film_pending = true
 		film_pending_wait = 0.0
 	# Ride the film out instead of restoring the page mid-accretion, then rebuild reality.
@@ -471,6 +485,7 @@ func kill_timeline() -> void:
 
 func reset_instant() -> void:
 	kill_timeline()
+	gentle_film_start = false
 	if debris != null:
 		debris.clear_all()
 	params.reset()
@@ -530,7 +545,8 @@ func destroy() -> void:
 	film_clock = 0.0
 	last_film_clock = 0.0
 	var at := func(when: float, callback: Callable) -> void: master.call_at(when, callback)
-	var flash_k := 0.35 if reduced_motion else 1.0
+	var flash_k := 0.0 if gentle_film_start else (0.35 if reduced_motion else 1.0)
+	var activation_exposure := 1.05 if gentle_film_start else 1.2
 
 	# ---- ACTIVATING: the hole wakes up
 	master.set_value(params, {"ripple": 1.0, "ripple_r": 0.0}, 0.0)
@@ -540,7 +556,7 @@ func destroy() -> void:
 	master.property_tween(params, {"flash": 0.0}, 0.9, 0.06, "power2.out")
 	master.property_tween(params, {"shake": 0.55}, 0.08, 0.0)
 	master.property_tween(params, {"shake": 0.1}, 0.8, 0.08)
-	master.property_tween(params, {"exposure": 1.2}, 0.12, 0.0)
+	master.property_tween(params, {"exposure": activation_exposure}, 0.12, 0.0)
 	master.property_tween(params, {"exposure": 1.05}, 1.4, 0.12)
 	master.property_tween(params, {"disk_speed": 2.4, "disk_bright": 1.28, "ring_boost": 1.5, "waves": 0.7}, 3.0, 0.0, "power2.in")
 	master.pause_at(0.6, func() -> void:
