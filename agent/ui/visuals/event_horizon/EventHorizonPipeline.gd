@@ -59,6 +59,8 @@ var sky_b_texture: ImageTexture
 
 var debris: EventHorizonDebris
 var use_trail_a := true
+## The parallel-universe pass is a reserved epilogue and stays asleep during the main film.
+var universe_active := false
 ## 0 while the observatory keeps the page visible, 1 once the film covers the screen.
 var fullscreen_mix := 0.0
 var fullscreen_target := 0.0
@@ -124,6 +126,8 @@ func build() -> void:
 	uni_material = ShaderMaterial.new()
 	uni_material.shader = UNIVERSE_SHADER
 	uni_rect = _make_rect(uni_viewport, "UniverseRect", uni_material)
+	uni_rect.visible = false
+	uni_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_build_dust()
 
 	world_viewport = _make_viewport("World", world_size)
@@ -388,10 +392,12 @@ func render_frame(effect_params: EventHorizonParams, bh_camera: EventHorizonCame
 	var shadow_r := shadow_px / maxf(stage_size.y, 1.0)
 	if effect_params.bh > 0.002:
 		_update_blackhole(effect_params, bh_camera, bh_uv, aspect, time, disk_time, hot_pos)
-		uni_rect.visible = effect_params.uni > 0.002
-		_update_universe(effect_params, uni_camera, aspect, time, sky_angle)
+		set_universe_active(effect_params.uni > 0.002)
+		if universe_active:
+			_update_universe(effect_params, uni_camera, aspect, time, sky_angle)
 	else:
 		bh_rect.visible = false
+		set_universe_active(false)
 	world_material.set_shader_parameter("u_bh_mix", effect_params.bh if effect_params.bh > 0.002 else 0.0)
 	world_material.set_shader_parameter("u_uni_mix", effect_params.uni if effect_params.uni > 0.002 else 0.0)
 	world_material.set_shader_parameter("u_streak", effect_params.streak)
@@ -474,6 +480,17 @@ func render_frame(effect_params: EventHorizonParams, bh_camera: EventHorizonCame
 	final_material.set_shader_parameter("u_einstein", shadow_r * effect_params.einstein)
 	final_material.set_shader_parameter("u_shadow_r", shadow_r)
 	final_material.set_shader_parameter("u_mask_on", effect_params.lens_mask)
+	pass
+
+
+func set_universe_active(active: bool) -> void:
+	if universe_active == active:
+		return
+	universe_active = active
+	if uni_rect != null:
+		uni_rect.visible = active
+	if uni_viewport != null:
+		uni_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
 	pass
 
 

@@ -56,6 +56,9 @@ var last_film_clock := 0.0
 var snapshot_ready := false
 ## The page changed since the last capture, so the next film grabs it again.
 var snapshot_stale := true
+## A normal completion refreshes the page after the film is hidden, so capture never exposes
+## the live page for one frame immediately before the next film starts.
+var snapshot_refresh_pending := false
 var pending_resume := false
 var ready_to_play := false
 var reduced_motion := false
@@ -80,8 +83,6 @@ var view_wanted := false
 ## The film waits for the first fully rendered frames so the user sees the black hole first.
 var film_pending := false
 var film_pending_wait := 0.0
-## A manual stop still plays the film, but should enter it without the bright activation hit.
-var gentle_film_start := false
 var _last_frame_us := 0
 
 
@@ -241,7 +242,6 @@ func on_agent_start(_session_id: int) -> void:
 
 func on_agent_end(_session_id: int, _error_message: String) -> void:
 	var stop_requested := _error_message.strip_edges().begins_with("Stop")
-	gentle_film_start = stop_requested
 	# The page has finished drawing: now run the whole film. `film_pending` waits for the
 	# baked textures and the page snapshot, then plays DESTROY REALITY.
 	if phase == Phase.IDLE:
@@ -255,10 +255,11 @@ func on_agent_end(_session_id: int, _error_message: String) -> void:
 		debris.measure(site_root if site_root != null else get_tree().root, excluded_nodes, resting_bh())
 		# The answer is on screen now: the pieces must carry its pixels, not the page as
 		# it looked when the run started.
-		# A manual stop should finish the film without hiding the live pipeline for a fresh
-		# snapshot halfway through the transition. The existing snapshot is stable enough for
-		# the remaining animation; only a run that has never produced one may capture here.
-		snapshot_stale = not (stop_requested and snapshot_ready)
+		# A manual stop and a normal completion both use the stable current snapshot for this
+		# film. A normal completion refreshes it after the film is hidden; capturing it here
+		# would briefly reveal the live page and look like a blink before ACTIVATING starts.
+		snapshot_stale = not snapshot_ready
+		snapshot_refresh_pending = not stop_requested and snapshot_ready
 		film_pending = true
 		film_pending_wait = 0.0
 	# Ride the film out instead of restoring the page mid-accretion, then rebuild reality.
@@ -463,7 +464,7 @@ func _process(delta: float) -> void:
 	if pipeline != null:
 		var bh_uv := Vector2(bh_px.x / maxf(size.x, 1.0), bh_px.y / maxf(size.y, 1.0))
 		pipeline.render_frame(params, camera, universe_camera, bh_uv, shadow_px, hot_pos, time, disk_time, tunnel_travel, sky_angle, dt)
-		if quality_setting == "auto" and scaler.sample(delta):
+		if quality_setting == "auto" and scaler.sample(dt):
 			pipeline.set_world_scale(scaler.scale)
 	pass
 
@@ -485,15 +486,12 @@ func kill_timeline() -> void:
 
 func reset_instant() -> void:
 	kill_timeline()
-	gentle_film_start = false
 	if debris != null:
 		debris.clear_all()
 	params.reset()
 	params.cover = 0.0
 	uni_drift = 0.0
 	phase = Phase.IDLE
-	if debris != null:
-		debris.clear_all()
 	begin_intro()
 	pass
 
@@ -545,8 +543,11 @@ func destroy() -> void:
 	film_clock = 0.0
 	last_film_clock = 0.0
 	var at := func(when: float, callback: Callable) -> void: master.call_at(when, callback)
-	var flash_k := 0.0 if gentle_film_start else (0.35 if reduced_motion else 1.0)
-	var activation_exposure := 1.05 if gentle_film_start else 1.2
+	# Both a manual stop and a normal event completion enter the film softly. The page
+	# snapshot and the black-hole transition provide enough visual feedback; an extra
+	# white flash here is perceived as a rendering glitch rather than an authored beat.
+	var flash_k := 0.0
+	var activation_exposure := 1.05
 
 	# ---- ACTIVATING: the hole wakes up
 	master.set_value(params, {"ripple": 1.0, "ripple_r": 0.0}, 0.0)
@@ -676,6 +677,9 @@ func finish_film() -> void:
 	params.reset()
 	params.fade = 1.0
 	set_visual_visible(false, false)
+	if snapshot_refresh_pending:
+		snapshot_refresh_pending = false
+		capture_snapshot(true)
 	pass
 
 

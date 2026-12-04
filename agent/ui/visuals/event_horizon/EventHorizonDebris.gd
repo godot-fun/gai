@@ -167,7 +167,7 @@ func _add_particle_canvas(viewport: SubViewport) -> ShardCanvas:
 
 
 func configure(tier: EventHorizonQuality.TierSpec) -> void:
-	beam_cap = maxi(4200, tier.particles * 2)
+	beam_cap = maxi(1600, tier.particles * 2)
 	_allocate_beams()
 	pass
 

@@ -34,14 +34,31 @@ static func stop_keeps_completion_film_test() -> void:
 	assert(effect_source.contains("film_pending = true"))
 	assert(effect_source.contains("func on_agent_end(_session_id: int, _error_message: String) -> void:"))
 	assert(effect_source.contains("var stop_requested := _error_message.strip_edges().begins_with(\"Stop\")"))
-	assert(effect_source.contains("snapshot_stale = not (stop_requested and snapshot_ready)"))
-	assert(effect_source.contains("var flash_k := 0.0 if gentle_film_start else"))
-	assert(effect_source.contains("var activation_exposure := 1.05 if gentle_film_start else 1.2"))
+	assert(effect_source.contains("snapshot_stale = not snapshot_ready"))
+	assert(effect_source.contains("snapshot_refresh_pending = not stop_requested and snapshot_ready"))
+	assert(effect_source.contains("if snapshot_refresh_pending:"))
+	assert(effect_source.contains("capture_snapshot(true)"))
+	assert(effect_source.contains("var flash_k := 0.0"))
+	assert(effect_source.contains("var activation_exposure := 1.05"))
+	assert(not effect_source.contains("gentle_film_start"))
 	assert(effect_source.contains("pipeline.visible = pipeline_was_visible and view_wanted"))
 	assert(effect_source.contains("view_wanted = false"))
 	var preview_source := FileAccess.get_file_as_string("res://agent/test/visual/VisualEffectPreview.gd")
 	assert(preview_source.contains("AgentEvents.events.session_stop.emit(session_id, \"Stop.\")"))
 	assert(not preview_source.contains("AgentEvents.events.agent_end.emit(session_id, \"Stop.\")"))
+	pass
+
+
+static func render_quality_paths_are_bounded_test() -> void:
+	var effect_source := FileAccess.get_file_as_string(EFFECT_SCRIPT)
+	assert(effect_source.contains("scaler.sample(dt)"))
+	var pipeline_source := FileAccess.get_file_as_string(PIPELINE_SCRIPT)
+	assert(pipeline_source.contains("var universe_active := false"))
+	assert(pipeline_source.contains("uni_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED"))
+	assert(pipeline_source.contains("set_universe_active(effect_params.uni > 0.002)"))
+	assert(pipeline_source.contains("if universe_active:"))
+	var debris_source := FileAccess.get_file_as_string(DEBRIS_SCRIPT)
+	assert(debris_source.contains("beam_cap = maxi(1600, tier.particles * 2)"))
 	pass
 
 
@@ -318,7 +335,7 @@ static func snapshot_refreshes_with_the_answer_test() -> void:
 	assert(effect_source.contains("var snapshot_stale := true"))
 	assert(effect_source.contains("snapshot_stale = true"))
 	assert(effect_source.contains("if not snapshot_ready or snapshot_stale:"))
-	assert(effect_source.contains("capture_snapshot(true)"))
+	assert(effect_source.contains("var snapshot_refresh_pending := false"))
 	assert(effect_source.contains("snapshot_ready = false"))
 	pass
 
