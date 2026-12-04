@@ -1,8 +1,6 @@
 class_name UserChatMessage
 extends ChatMessage
 
-const REMOTE_IMAGE_MAX_SIZE := Vector2i(1300, 1300)
-
 var parts: Array[ChatUserPart] = []
 
 
@@ -67,34 +65,56 @@ static func async_from_image_path(caption: String, image_path: String) -> UserCh
 
 ## Reads, decodes, downscales, and re-encodes [param image_path] into a base64 data URL.
 ## Only touches thread-safe Godot APIs, so [method async_from_image_path] may run it on the worker pool.
-static func encode_image_path_to_data_url(image_path: String) -> String:
+## When the encoded image exceeds [param max_image_bytes], the longest edge is reduced and the image is
+## encoded again until it fits or reaches the minimum edge size.
+static func encode_image_path_to_data_url(image_path: String, max_image_bytes: int = 8 * 1024 * 1024) -> String:
+	if max_image_bytes <= 0:
+		return StringUtils.EMPTY
 	var image_bytes := FileUtils.read_file_to_byte_array(image_path)
 	if image_bytes.is_empty():
 		Log.info("UserChatMessage encode_image_path read failed or empty path:[{}]", image_path)
 		return StringUtils.EMPTY
-	# Signature sniffing picks the encoder without a full decode; exotic containers fall back to decoding.
+	var decoded_image := ImageHelper.decode_image(image_bytes)
+	if decoded_image == null or decoded_image.image == null or decoded_image.image.is_empty():
+		Log.info("UserChatMessage encode_image_path decode failed path:[{}]", image_path)
+		return StringUtils.EMPTY
+	# Signature sniffing picks the encoder; decoded_image.format handles exotic containers and unknown extensions.
 	var image_format := ImageHelper.detect_image_format(image_bytes)
 	if image_format.is_empty():
-		var decoded_image := ImageHelper.decode_image(image_bytes)
-		if decoded_image == null:
-			Log.info("UserChatMessage encode_image_path decode failed path:[{}]", image_path)
-			return StringUtils.EMPTY
 		image_format = decoded_image.format
-	var encoded_bytes: PackedByteArray
-	var mime_subtype: String
+	var mime_subtype := ImageHelper.png if image_format == ImageHelper.png or image_format == ImageHelper.svg else ImageHelper.webp if image_format == ImageHelper.webp else ImageHelper.jpeg
+	var initial_edge := 1300
+	var source_edge := maxi(decoded_image.image.get_width(), decoded_image.image.get_height())
+	var current_edge := mini(initial_edge, source_edge)
+	var original_bytes := image_bytes.size()
+	var can_reuse_original := image_format == ImageHelper.jpg or image_format == ImageHelper.png or image_format == ImageHelper.webp
+	if can_reuse_original and source_edge <= initial_edge and original_bytes <= max_image_bytes:
+		return StringUtils.format("data:image/{};base64,{}", mime_subtype, Marshalls.raw_to_base64(image_bytes))
+	for attempt in 8:
+		var candidate := decoded_image.image.duplicate() as Image
+		ImageHelper.resize_image_to_max_size(candidate, Vector2i(current_edge, current_edge))
+		var encoded_bytes := encode_image_candidate(candidate, image_format)
+		if not encoded_bytes.is_empty() and encoded_bytes.size() <= max_image_bytes:
+			Log.info("UserChatMessage image encoded path:[{}] original_bytes:[{}] encoded_bytes:[{}] edge:[{}] attempts:[{}]", image_path, original_bytes, encoded_bytes.size(), current_edge, attempt + 1)
+			return StringUtils.format("data:image/{};base64,{}", mime_subtype, Marshalls.raw_to_base64(encoded_bytes))
+		if current_edge <= 256:
+			break
+		var next_edge := maxi(256, floori(float(current_edge) * 0.8))
+		if next_edge >= current_edge:
+			break
+		current_edge = next_edge
+	Log.info("UserChatMessage encode_image_path size limit exceeded path:[{}] original_bytes:[{}] max_bytes:[{}] last_edge:[{}]", image_path, original_bytes, max_image_bytes, current_edge)
+	return StringUtils.EMPTY
+
+
+static func encode_image_candidate(image: Image, image_format: String) -> PackedByteArray:
+	if image == null or image.is_empty():
+		return PackedByteArray()
 	if image_format == ImageHelper.png or image_format == ImageHelper.svg:
-		encoded_bytes = ImageHelper.convert_to_png_with_max_size(image_bytes, REMOTE_IMAGE_MAX_SIZE)
-		mime_subtype = ImageHelper.png
-	elif image_format == ImageHelper.webp:
-		encoded_bytes = ImageHelper.convert_to_webp_with_max_size(image_bytes, REMOTE_IMAGE_MAX_SIZE)
-		mime_subtype = ImageHelper.webp
-	else:
-		encoded_bytes = ImageHelper.convert_to_jpg_with_max_size(image_bytes, REMOTE_IMAGE_MAX_SIZE)
-		mime_subtype = ImageHelper.jpeg
-	if encoded_bytes.is_empty():
-		Log.info("UserChatMessage encode_image_path encode failed path:[{}] format:[{}]", image_path, image_format)
-		return StringUtils.EMPTY
-	return StringUtils.format("data:image/{};base64,{}", mime_subtype, Marshalls.raw_to_base64(encoded_bytes))
+		return image.save_png_to_buffer()
+	if image_format == ImageHelper.webp:
+		return image.save_webp_to_buffer(0.90)
+	return image.save_jpg_to_buffer(0.90)
 
 
 static func from_dict(data: Dictionary) -> UserChatMessage:
