@@ -21,6 +21,32 @@ static func session_messages_save_shape_roundtrip_test() -> void:
 	pass
 
 
+static func request_messages_keep_only_newest_context_images_test() -> void:
+	var messages: Array[ChatMessage] = [
+		UserChatMessage.with_text_and_data_url("first", "data:image/png;base64,QQ=="),
+		ChatMessage.assistant("first reply"),
+		UserChatMessage.with_text_and_data_url("second", "data:image/png;base64,Qg=="),
+		ChatMessage.assistant("second reply"),
+		UserChatMessage.with_text_and_data_url("third", "data:image/png;base64,Qw=="),
+	]
+	var original_limit := AgentSetting.get_max_context_images()
+	AgentSetting.set_max_context_images(3)
+	var unchanged_messages := ChatHelper.limit_context_images(messages)
+	assert(unchanged_messages.size() == messages.size())
+	assert(unchanged_messages[0] == messages[0])
+	assert(unchanged_messages[2] == messages[2])
+	assert(unchanged_messages[4] == messages[4])
+	AgentSetting.set_max_context_images(2)
+	var request_messages := ChatHelper.limit_context_images(messages)
+	AgentSetting.set_max_context_images(original_limit)
+	assert(request_messages.size() == messages.size())
+	assert((messages[0] as UserChatMessage).first_image_data_url() == "data:image/png;base64,QQ==")
+	assert((request_messages[0] as UserChatMessage).first_image_data_url().is_empty())
+	assert((request_messages[2] as UserChatMessage).first_image_data_url() == "data:image/png;base64,Qg==")
+	assert((request_messages[4] as UserChatMessage).first_image_data_url() == "data:image/png;base64,Qw==")
+	pass
+
+
 static func session_queue_json_round_trip_test() -> void:
 	var session := AgentSession.new(42)
 	session.draft_text = "unfinished draft"

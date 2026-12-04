@@ -19,6 +19,49 @@ static func sanitize(messages: Array[ChatMessage]) -> void:
 	pass
 
 
+## Creates a request-only view of the session. The session keeps every original image for the UI and
+## persistence, while only the newest configured number of images is included in the model context.
+static func limit_context_images(messages: Array[ChatMessage]) -> Array[ChatMessage]:
+	var image_limit := AgentSetting.get_max_context_images()
+	var total_image_count := 0
+	for message: ChatMessage in messages:
+		if not message is UserChatMessage:
+			continue
+		for part: ChatUserPart in (message as UserChatMessage).parts:
+			if part is UserImageUrlPart:
+				total_image_count += 1
+	if total_image_count <= image_limit:
+		return messages
+
+	var images_to_skip := total_image_count - image_limit
+	var request_messages: Array[ChatMessage] = []
+	for message: ChatMessage in messages:
+		if not message is UserChatMessage:
+			request_messages.append(message)
+			continue
+		var user_message := message as UserChatMessage
+		var removed_image := false
+		var retained_parts: Array[ChatUserPart] = []
+		for part: ChatUserPart in user_message.parts:
+			if part is UserImageUrlPart and images_to_skip > 0:
+				images_to_skip -= 1
+				removed_image = true
+				continue
+			retained_parts.append(part)
+		if not removed_image:
+			request_messages.append(message)
+			continue
+
+		var parts: Array[ChatUserPart] = []
+		for part: ChatUserPart in retained_parts:
+			if part != null:
+				parts.append(part.deep_clone())
+		if parts.is_empty():
+			parts.append(ChatUserPart.text_part("Image omitted from the current context."))
+		request_messages.append(UserChatMessage.new(parts))
+	return request_messages
+
+
 ## Index of the first message that is not part of a valid turn pairing, or -1 when the whole history
 ## pairs up. An assistant turn counts as valid only when exactly one result per tool call follows it,
 ## in tool_calls order.

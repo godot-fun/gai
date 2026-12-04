@@ -5,6 +5,8 @@ var sandbox_toggle_button: CheckButton
 var sandbox_label: Label
 var max_turns_label: Label
 var max_turns_spin: SpinBox
+var max_context_images_label: Label
+var max_context_images_spin: SpinBox
 var external_editor_label: Label
 var external_editor_edit: LineEdit
 var external_editor_dialog: FileDialog
@@ -20,25 +22,40 @@ var restart_web_server_button: Button
 func set_up(p_ui: AgentSettingWindow, parent: VBoxContainer, window: Window) -> void:
 	super.set_up(p_ui, parent, window)
 	heading_label = ui.add_heading(parent, I18n.t("common.agent"))
-	var sandbox_parts := ui.make_setting_row(parent, 6)
+	var sandbox_parts := ui.make_setting_row(parent)
 	sandbox_label = ui.make_label(I18n.t("agent.settings.sandbox_mode"))
 	sandbox_parts[0].add_child(sandbox_label)
 	sandbox_toggle_button = ui.add_check_button(sandbox_parts[1], "", SandboxPolicy.is_enabled())
 	sandbox_toggle_button.tooltip_text = I18n.t("agent.settings.sandbox_mode_help")
 	sandbox_toggle_button.toggled.connect(on_sandbox_toggled)
+	var max_turns_parts := ui.make_setting_row(parent)
 	max_turns_label = ui.make_label(I18n.t("agent.settings.max_turns"))
 	max_turns_label.tooltip_text = I18n.t("agent.settings.max_turns_help")
-	sandbox_parts[2].add_child(max_turns_label)
+	max_turns_parts[0].add_child(max_turns_label)
 	max_turns_spin = SpinBox.new()
 	max_turns_spin.min_value = AgentSetting.MIN_MAX_TURNS
 	max_turns_spin.max_value = AgentSetting.MAX_MAX_TURNS
 	max_turns_spin.step = 1
-	max_turns_spin.custom_minimum_size = Vector2(0, ControlSize.md)
-	max_turns_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	max_turns_spin.custom_minimum_size = Vector2(220, ControlSize.md)
+	max_turns_spin.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	max_turns_spin.tooltip_text = I18n.t("agent.settings.max_turns_help")
 	max_turns_spin.value = AgentSetting.get_max_turns()
 	max_turns_spin.value_changed.connect(on_max_turns_changed)
-	sandbox_parts[3].add_child(max_turns_spin)
+	max_turns_parts[1].add_child(max_turns_spin)
+	max_context_images_label = ui.make_label(I18n.t("agent.settings.max_context_images"))
+	max_context_images_label.tooltip_text = I18n.t("agent.settings.max_context_images_help")
+	var context_image_parts := ui.make_setting_row(parent)
+	context_image_parts[0].add_child(max_context_images_label)
+	max_context_images_spin = SpinBox.new()
+	max_context_images_spin.min_value = AgentSetting.MIN_MAX_CONTEXT_IMAGES
+	max_context_images_spin.max_value = AgentSetting.MAX_MAX_CONTEXT_IMAGES
+	max_context_images_spin.step = 1
+	max_context_images_spin.custom_minimum_size = Vector2(220, ControlSize.md)
+	max_context_images_spin.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	max_context_images_spin.tooltip_text = I18n.t("agent.settings.max_context_images_help")
+	max_context_images_spin.value = AgentSetting.get_max_context_images()
+	max_context_images_spin.value_changed.connect(on_max_context_images_changed)
+	context_image_parts[1].add_child(max_context_images_spin)
 	var local_model_parts := ui.make_setting_row(parent, 6)
 	local_model_service_label = ui.make_label(I18n.t("agent.settings.local_model_service"))
 	style_browser_row_label(local_model_service_label)
@@ -121,6 +138,7 @@ func style_browser_row_label(label: Label) -> void:
 func refresh() -> void:
 	ui.refresh_check_button(sandbox_toggle_button, SandboxPolicy.is_enabled())
 	max_turns_spin.set_value_no_signal(AgentSetting.get_max_turns())
+	max_context_images_spin.set_value_no_signal(AgentSetting.get_max_context_images())
 	external_editor_edit.text = AgentSetting.get_custom_editor_path()
 	editor_field_typing = false
 	refresh_local_model_service_button()
@@ -140,6 +158,11 @@ func on_sandbox_toggled(enabled: bool) -> void:
 
 func on_max_turns_changed(turns: float) -> void:
 	AgentSetting.set_max_turns(roundi(turns))
+	pass
+
+
+func on_max_context_images_changed(images: float) -> void:
+	AgentSetting.set_max_context_images(roundi(images))
 	pass
 
 
@@ -252,6 +275,9 @@ func apply_locale() -> void:
 	max_turns_label.text = I18n.t("agent.settings.max_turns")
 	max_turns_label.tooltip_text = I18n.t("agent.settings.max_turns_help")
 	max_turns_spin.tooltip_text = I18n.t("agent.settings.max_turns_help")
+	max_context_images_label.text = I18n.t("agent.settings.max_context_images")
+	max_context_images_label.tooltip_text = I18n.t("agent.settings.max_context_images_help")
+	max_context_images_spin.tooltip_text = I18n.t("agent.settings.max_context_images_help")
 	external_editor_label.text = I18n.t("agent.settings.external_editor")
 	external_editor_label.tooltip_text = I18n.t("agent.settings.external_editor_help")
 	external_editor_edit.placeholder_text = I18n.t("agent.settings.external_editor_placeholder")
@@ -286,6 +312,8 @@ func apply_theme() -> void:
 	CheckButtonStyle.apply(sandbox_toggle_button)
 	ui.style_field_label(max_turns_label)
 	ui.style_spin_box(max_turns_spin)
+	ui.style_field_label(max_context_images_label)
+	ui.style_spin_box(max_context_images_spin)
 	ui.style_field_label(external_editor_label)
 	LineEditStyle.apply(external_editor_edit)
 	FileDialogStyle.apply(external_editor_dialog, I18nHelper.file_dialog_label_texts())

@@ -427,6 +427,8 @@
       "sandbox_mode_help": "文件工具仅限当前工作区；Bash 会拦截常见的高风险命令，但无法做到完全隔离。",
       "max_turns": "最大轮次",
       "max_turns_help": "单次智能体运行允许的最大模型与工具调用轮次，最多 256 轮。",
+      "max_context_images": "上下文图片数量上限",
+      "max_context_images_help": "每次请求最多携带的图片数量。较早的图片仍会保留在会话中，但不会发送给模型。",
       "local_model_service": "本地大模型服务",
       "local_model_service_help": "管理内置的本地大模型服务。服务启动后可供智能体调用；空闲一段时间后会自动停止。",
       "start_local_model_service": "启动服务",

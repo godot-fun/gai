@@ -71,3 +71,15 @@ static func notification_sound_volume_round_trip_test() -> void:
 	assert(AgentSetting.get_notification_sound_volume() == AgentSetting.MAX_SOUND_VOLUME)
 	AgentSetting.set_notification_sound_volume(original)
 	pass
+
+
+static func max_context_images_round_trip_test() -> void:
+	var original := AgentSetting.get_max_context_images()
+	AgentSetting.set_max_context_images(2)
+	assert(AgentSetting.get_max_context_images() == 2)
+	AgentSetting.set_max_context_images(AgentSetting.MAX_MAX_CONTEXT_IMAGES + 1)
+	assert(AgentSetting.get_max_context_images() == AgentSetting.MAX_MAX_CONTEXT_IMAGES)
+	AgentSetting.set_max_context_images(AgentSetting.MIN_MAX_CONTEXT_IMAGES - 1)
+	assert(AgentSetting.get_max_context_images() == AgentSetting.MIN_MAX_CONTEXT_IMAGES)
+	AgentSetting.set_max_context_images(original)
+	pass

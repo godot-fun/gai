@@ -180,6 +180,25 @@ static func set_max_turns(turns: int) -> void:
 	pass
 
 
+# ------------------------------------------- Context image limit ------------------------------------------------------
+
+const MAX_CONTEXT_IMAGES_KEY := "agent_max_context_images"
+const DEFAULT_MAX_CONTEXT_IMAGES := 3
+const MIN_MAX_CONTEXT_IMAGES := 1
+const MAX_MAX_CONTEXT_IMAGES := 20
+
+
+## Maximum number of images included in each model request. Stored session images are not deleted.
+static func get_max_context_images() -> int:
+	return clampi(Setting.get_int(MAX_CONTEXT_IMAGES_KEY, DEFAULT_MAX_CONTEXT_IMAGES), MIN_MAX_CONTEXT_IMAGES, MAX_MAX_CONTEXT_IMAGES)
+
+
+static func set_max_context_images(images: int) -> void:
+	Setting.set_int(MAX_CONTEXT_IMAGES_KEY, clampi(images, MIN_MAX_CONTEXT_IMAGES, MAX_MAX_CONTEXT_IMAGES))
+	Setting.save()
+	pass
+
+
 # ----------------------------------------------------------------------------------------------------------------------
 # Notifications
 # ----------------------------------------------------------------------------------------------------------------------
