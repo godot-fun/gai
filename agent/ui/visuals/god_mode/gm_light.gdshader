@@ -32,7 +32,7 @@ vec3 gm_bloom(vec2 uv) {
 		vec3 tap = textureLod(screen_texture, clamp(uv, vec2(0.002), vec2(0.998)), lod).rgb;
 		float luma = dot(tap, vec3(0.299, 0.587, 0.114));
 		float k = (1.0 + lod) * 0.35;
-		sum += max(tap - vec3(0.16 + luma * 0.35), vec3(0.0)) * k;
+		sum += max(tap - vec3(0.30 + luma * 0.45), vec3(0.0)) * k;
 		weight += k;
 	}
 	return sum / max(weight, 0.001);

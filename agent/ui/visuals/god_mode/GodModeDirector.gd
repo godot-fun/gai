@@ -31,10 +31,10 @@ const END_SECONDS := 2.8
 ## reads as its own camera set-up instead of the same frame with different particles.
 const SHOTS := {
 	Form.DUST: {"elevation": 0.58, "azimuth": -0.35, "distance": 3.6, "zoom": 0.78, "roll": 0.0, "shift": Vector2.ZERO},
-	Form.GALAXY: {"elevation": 0.42, "azimuth": -0.70, "distance": 2.00, "zoom": 1.15, "roll": -0.30, "shift": Vector2(0.03, 0.0)},
-	Form.NEBULA: {"elevation": 0.10, "azimuth": -0.15, "distance": 2.05, "zoom": 1.3, "roll": 0.12, "shift": Vector2(0.03, 0.0)},
+	Form.GALAXY: {"elevation": 0.42, "azimuth": -0.70, "distance": 2.35, "zoom": 1.15, "roll": -0.30, "shift": Vector2(0.01, 0.0)},
+	Form.NEBULA: {"elevation": 0.14, "azimuth": -0.15, "distance": 2.60, "zoom": 1.3, "roll": 0.12, "shift": Vector2(0.03, 0.0)},
 	Form.HELIX: {"elevation": 0.22, "azimuth": -1.25, "distance": 2.15, "zoom": 1.1, "roll": -0.18, "shift": Vector2(0.03, 0.0)},
-	Form.SINGULARITY: {"elevation": 0.60, "azimuth": 0.35, "distance": 1.95, "zoom": 1.25, "roll": -0.10, "shift": Vector2.ZERO},
+	Form.SINGULARITY: {"elevation": 0.60, "azimuth": 0.35, "distance": 2.75, "zoom": 1.25, "roll": -0.10, "shift": Vector2.ZERO},
 }
 
 
@@ -219,7 +219,7 @@ func enter_act(next: Act) -> void:
 			exposure_target = 1.12
 			collapse_target = 0.0
 		Act.DRIFT:
-			energy_target = 0.78
+			energy_target = 0.62
 			exposure_target = 1.0
 			collapse_target = 0.0
 		Act.SPIN:

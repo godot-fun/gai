@@ -26,9 +26,9 @@ const SKY_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_backdrop.
 const LIGHT_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_light.gdshader")
 const LENS_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_lens.gdshader")
 
-const STAR_COUNT_DESKTOP := 60000
-const STAR_COUNT_MOBILE := 14000
-const GAS_COUNT_DESKTOP := 6000
+const STAR_COUNT_DESKTOP := 42000
+const STAR_COUNT_MOBILE := 12000
+const GAS_COUNT_DESKTOP := 4200
 const GAS_COUNT_MOBILE := 2200
 const MOTE_COUNT_DESKTOP := 120
 const MOTE_COUNT_MOBILE := 70

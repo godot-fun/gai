@@ -86,7 +86,7 @@ vec3 gm_form_galaxy(vec3 s, out float clump) {
 
 vec3 gm_form_nebula(vec3 s, out float clump) {
 	vec3 dir = gm_rand_dir(s.x, s.y);
-	float radius = 0.5 + gm_fbm3(dir * 2.4 + vec3(seed * 1.7)) * 1.05;
+	float radius = 0.42 + gm_fbm3(dir * 2.4 + vec3(seed * 1.7)) * 0.78;
 	vec3 p = dir * radius;
 	p.y *= 0.55;
 	clump = gm_fbm3(p * 2.6 + vec3(seed + 5.0));
@@ -224,7 +224,7 @@ void vertex() {
 	}
 
 	// Brightness: many faint stars, a few brilliant ones, plus the arm clumps.
-	float lum = mix(0.022, 0.55, pow(r3, 3.0)) * mix(0.28, 2.0, clump);
+	float lum = mix(0.011, 0.28, pow(r3, 3.0)) * mix(0.28, 2.0, clump);
 	float heat = c * 0.85 + blast * 0.5;
 	float size_world = 0.0030 + pow(r4, 2.6) * 0.0060;
 	float soft = 0.0;
@@ -234,14 +234,14 @@ void vertex() {
 	if (layer == 2) {
 		// Gas: large, dim, and cold except where the collapse heats it.
 		size_world = 0.018 + r4 * 0.040;
-		lum = mix(0.0025, 0.012, pow(r3, 1.6)) * mix(0.30, 1.5, clump);
+		lum = mix(0.0016, 0.008, pow(r3, 1.6)) * mix(0.30, 1.5, clump);
 		soft = 0.85;
 		tint = mix(vec3(0.18, 0.40, 0.96), vec3(0.38, 0.34, 0.92), r4);
 		tint = mix(tint, vec3(1.0, 0.62, 0.42), heat * 0.8);
 	} else if (layer == 3) {
 		// Foreground bokeh: big, round, barely lit.
 		size_world = 0.028 + r4 * 0.062;
-		lum = mix(0.014, 0.055, pow(r3, 2.0));
+		lum = mix(0.008, 0.030, pow(r3, 2.0));
 		soft = 1.0;
 		tint = gm_star_tint(r4, 0.0);
 	} else {

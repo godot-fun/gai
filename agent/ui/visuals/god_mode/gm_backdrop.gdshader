@@ -53,15 +53,15 @@ void fragment() {
 	float dust = smoothstep(0.35, 0.85, cloud) * (0.35 + band * 0.9);
 	vec3 nebula = mix(vec3(0.03, 0.06, 0.16), vec3(0.10, 0.08, 0.15), cloud);
 	nebula += vec3(0.10, 0.12, 0.22) * band * 0.6;
-	light += nebula * dust * (0.6 + energy * 0.9);
+	light += nebula * dust * (0.35 + energy * 0.55);
 	light *= 1.0 - smoothstep(0.5, 0.8, lanes) * (0.35 + band * 0.4);
 
 	// Distant stars in two depths, the near run twinkling slowly.
 	float near = gm_sky_stars(dir + vec3(0.002, 0.001, 0.0) * time, 190.0, 0.86);
 	float far = gm_sky_stars(dir, 96.0, 0.72);
 	float twinkle = 0.75 + 0.25 * sin(time * 1.7 + near * 40.0);
-	light += vec3(0.80, 0.88, 1.0) * near * 1.5 * twinkle;
-	light += vec3(0.62, 0.72, 1.0) * far * 0.85;
+	light += vec3(0.80, 0.88, 1.0) * near * 0.95 * twinkle;
+	light += vec3(0.62, 0.72, 1.0) * far * 0.55;
 
 	// The collapse swallows the sky: all light falls toward the horizon.
 	light *= mix(1.0, 0.18, collapse * 0.85) * exposure * fade;
