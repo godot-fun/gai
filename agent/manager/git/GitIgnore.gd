@@ -152,8 +152,8 @@ const LARGE_FILE_EXCLUDE_RULES := """
 *.sqlite3
 """
 
-const IMAGE_EXCLUDE_RULES := """
-# Image outputs are not included in Agent shadow Git checkpoints or diffs.
+const MEDIA_EXCLUDE_RULES := """
+# Media outputs are not included in Agent shadow Git checkpoints or diffs.
 *.png
 *.png.import
 *.jpg
@@ -180,6 +180,32 @@ const IMAGE_EXCLUDE_RULES := """
 *.exr.import
 *.hdr
 *.hdr.import
+*.mp4
+*.mp4.import
+*.mov
+*.mov.import
+*.webm
+*.webm.import
+*.ogv
+*.ogv.import
+*.avi
+*.avi.import
+*.mkv
+*.mkv.import
+*.m4v
+*.m4v.import
+*.mpeg
+*.mpeg.import
+*.mpg
+*.mpg.import
+*.wmv
+*.wmv.import
+*.flv
+*.flv.import
+*.m2ts
+*.m2ts.import
+*.ts
+*.ts.import
 """
 
 const MANDATORY_EXCLUDE_RULES := """
@@ -214,7 +240,7 @@ static func refresh_ignore_rules() -> void:
 	var rules: Array[String] = []
 	append_rule_lines(rules, COMMON_EXCLUDE_RULES)
 	append_rule_lines(rules, LARGE_FILE_EXCLUDE_RULES)
-	append_rule_lines(rules, IMAGE_EXCLUDE_RULES)
+	append_rule_lines(rules, MEDIA_EXCLUDE_RULES)
 	append_rule_lines(rules, MANDATORY_EXCLUDE_RULES)
 	for file_name in WORKSPACE_IGNORE_FILES:
 		append_rule_lines(rules, FileUtils.read_file_to_string(Workspace.resolve_workspace_path(file_name)))
