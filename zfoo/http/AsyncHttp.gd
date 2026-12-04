@@ -136,7 +136,9 @@ func complete(task: HttpTask) -> void:
 	response.headers = client.get_response_headers_as_dictionary()
 	task.done = true
 	client.close()
-	Log.info("HTTP request successful url:[{}] code:[{}] body length:[{}]", task.url, response.code, response.body.size())
+	var response_body_bytes := response.body.size()
+	var response_body_size := FileUtils.humanize_bytes(response_body_bytes)
+	Log.info("HTTP request successful url:[{}] code:[{}] body_bytes:[{}] body_size:[{}]", task.url, response.code, response_body_bytes, response_body_size)
 	pass
 
 
