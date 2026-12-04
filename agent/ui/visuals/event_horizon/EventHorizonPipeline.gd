@@ -63,9 +63,7 @@ var use_trail_a := true
 var universe_active := false
 ## 0 while the observatory keeps the page visible, 1 once the film covers the screen.
 var fullscreen_mix := 0.0
-var fullscreen_target := 0.0
 var trail_energy := 0
-var frames_rendered := 0
 var black_texture: ImageTexture
 
 
@@ -387,7 +385,6 @@ func _bake(width: int, height: int, shader: Shader, uniforms: Dictionary) -> Ima
 # ---------------------------------------------------------------- frame
 
 func render_frame(effect_params: EventHorizonParams, bh_camera: EventHorizonCamera, uni_camera: EventHorizonCamera, bh_uv: Vector2, shadow_px: float, hot_pos: Vector3, time: float, disk_time: float, tunnel_travel: float, sky_angle: float, dt: float) -> void:
-	frames_rendered += 1
 	var aspect := stage_size.x / maxf(stage_size.y, 1.0)
 	var shadow_r := shadow_px / maxf(stage_size.y, 1.0)
 	if effect_params.bh > 0.002:
@@ -495,8 +492,8 @@ func set_universe_active(active: bool) -> void:
 
 
 func set_fullscreen(target: float, dt: float) -> void:
-	fullscreen_target = clampf(target, 0.0, 1.0)
-	fullscreen_mix += (fullscreen_target - fullscreen_mix) * (1.0 - exp(-dt * 6.0))
+	var target_mix := clampf(target, 0.0, 1.0)
+	fullscreen_mix += (target_mix - fullscreen_mix) * (1.0 - exp(-dt * 6.0))
 	pass
 
 

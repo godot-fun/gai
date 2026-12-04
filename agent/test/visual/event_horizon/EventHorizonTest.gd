@@ -34,13 +34,18 @@ static func stop_keeps_completion_film_test() -> void:
 	assert(effect_source.contains("film_pending = true"))
 	assert(effect_source.contains("func on_agent_end(_session_id: int, _error_message: String) -> void:"))
 	assert(effect_source.contains("var stop_requested := _error_message.strip_edges().begins_with(\"Stop\")"))
-	assert(effect_source.contains("snapshot_stale = not snapshot_ready"))
 	assert(effect_source.contains("snapshot_refresh_pending = not stop_requested and snapshot_ready"))
 	assert(effect_source.contains("if snapshot_refresh_pending:"))
 	assert(effect_source.contains("capture_snapshot(true)"))
-	assert(effect_source.contains("var flash_k := 0.0"))
-	assert(effect_source.contains("var activation_exposure := 1.05"))
-	assert(not effect_source.contains("gentle_film_start"))
+	assert(effect_source.contains("params.exposure = 1.05"))
+	assert(not effect_source.contains("flash_k"))
+	assert(not effect_source.contains("activation_exposure"))
+	assert(not effect_source.contains("func start_clock()"))
+	var end_start := effect_source.find("func on_agent_end(_session_id: int, _error_message: String) -> void:")
+	var end_end := effect_source.find("## Agent events never drive", end_start)
+	assert(end_start >= 0 and end_end > end_start)
+	var end_block := effect_source.substr(end_start, end_end - end_start)
+	assert(not end_block.contains("reset_instant()"))
 	assert(effect_source.contains("pipeline.visible = pipeline_was_visible and view_wanted"))
 	assert(effect_source.contains("view_wanted = false"))
 	var preview_source := FileAccess.get_file_as_string("res://agent/test/visual/VisualEffectPreview.gd")
@@ -331,12 +336,12 @@ static func page_reads_in_front_while_it_waits_test() -> void:
 
 static func snapshot_refreshes_with_the_answer_test() -> void:
 	var effect_source := FileAccess.get_file_as_string(EFFECT_SCRIPT)
-	# The pieces must carry the finished answer, not the page as it looked at boot.
-	assert(effect_source.contains("var snapshot_stale := true"))
-	assert(effect_source.contains("snapshot_stale = true"))
-	assert(effect_source.contains("if not snapshot_ready or snapshot_stale:"))
+	# Normal completion refreshes after the overlay is hidden, so the page never flashes
+	# between the agent event and the start of the film.
+	assert(effect_source.contains("if not snapshot_ready:"))
 	assert(effect_source.contains("var snapshot_refresh_pending := false"))
 	assert(effect_source.contains("snapshot_ready = false"))
+	assert(not effect_source.contains("snapshot_stale"))
 	pass
 
 

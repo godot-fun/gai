@@ -48,14 +48,11 @@ var bh_px := Vector2.ZERO
 var shadow_px := 100.0
 var shake := Vector2.ZERO
 var hot_pos := Vector3(8.0, 0.0, 0.0)
-var last_tears := 0
 ## Debris physics follows the film clock (not render frames) so page matter never lags
 ## behind the director when a frame runs long.
 var film_clock := 0.0
 var last_film_clock := 0.0
 var snapshot_ready := false
-## The page changed since the last capture, so the next film grabs it again.
-var snapshot_stale := true
 ## A normal completion refreshes the page after the film is hidden, so capture never exposes
 ## the live page for one frame immediately before the next film starts.
 var snapshot_refresh_pending := false
@@ -66,13 +63,8 @@ var reduced_motion := false
 var site_root: Node
 var excluded_nodes: Array[Node] = []
 var _last_stage_size := Vector2.ZERO
-var _sequence_start_us := 0
-var _paused_us := 0
-var _pause_mark_us := 0
 var _bake_started := false
-var _boot_time := 0.0
 var _capture_in_flight := false
-var _effects_connected := false
 var _pending_destroy := false
 ## Fade of the very first appearance, so a second reset cannot fight the first one.
 var intro_tween: Tween
@@ -157,7 +149,7 @@ func on_resized() -> void:
 	pipeline.resize_stage(size)
 	pipeline.size = size
 	debris.set_stage_size(size)
-	update_camera(0.0)
+	update_camera()
 	pass
 
 
@@ -166,19 +158,11 @@ func boot() -> void:
 		return
 	_bake_started = true
 	await pipeline.bake_textures()
-	_boot_time = Time.get_ticks_msec()
 	debris.set_noise_texture(pipeline.noise_texture)
 	# Freeze the pristine page now, while the observatory is still alone on screen: the
 	# snapshot is part of "painting finished", the film only starts afterwards.
 	await capture_snapshot()
 	ready_to_play = true
-	_baked_ready()
-	pass
-
-
-func _baked_ready() -> void:
-	if phase == Phase.IDLE and visible:
-		pass
 	pass
 
 
@@ -204,7 +188,6 @@ func capture_snapshot(force := false) -> void:
 	if image != null:
 		debris.set_snapshot(image)
 	snapshot_ready = true
-	snapshot_stale = false
 	_capture_in_flight = false
 	if pending_resume and timeline != null and timeline.is_paused():
 		pending_resume = false
@@ -221,8 +204,6 @@ func _ensure_boot() -> void:
 # ---------------------------------------------------------------- agent events
 
 func on_agent_start(_session_id: int) -> void:
-	if not _effects_connected:
-		_effects_connected = true
 	_ensure_boot()
 	site_root = get_tree().current_scene
 	excluded_nodes.clear()
@@ -234,7 +215,6 @@ func on_agent_start(_session_id: int) -> void:
 	reset_instant()
 	# While the agent is still drawing its answer the overlay shows the observatory alone:
 	# the page is not measured, torn or animated until the run is done.
-	snapshot_stale = true
 	film_pending = false
 	film_pending_wait = 0.0
 	pass
@@ -258,7 +238,6 @@ func on_agent_end(_session_id: int, _error_message: String) -> void:
 		# A manual stop and a normal completion both use the stable current snapshot for this
 		# film. A normal completion refreshes it after the film is hidden; capturing it here
 		# would briefly reveal the live page and look like a blink before ACTIVATING starts.
-		snapshot_stale = not snapshot_ready
 		snapshot_refresh_pending = not stop_requested and snapshot_ready
 		film_pending = true
 		film_pending_wait = 0.0
@@ -273,7 +252,6 @@ func on_agent_end(_session_id: int, _error_message: String) -> void:
 		var rebuild_deadline := float(Time.get_ticks_msec()) + 12000.0
 		while phase == Phase.REBUILDING and float(Time.get_ticks_msec()) < rebuild_deadline:
 			await get_tree().create_timer(0.1).timeout
-	reset_instant()
 	pass
 
 
@@ -348,7 +326,7 @@ func resting_bh() -> Vector2:
 	return Vector2((framing["shift_x"] + 1.0) * 0.5 * camera.width, (1.0 - framing["shift_y"]) * 0.5 * camera.height)
 
 
-func update_camera(_dt: float) -> void:
+func update_camera() -> void:
 	# A fixed observatory: the pointer never moves the hole or the disk. The camera only
 	# follows the authored lens/dolly/frame of the film.
 	var half := minf(atan(framing["tan_y"]) * params.fov_mul, 80.0 * PI / 180.0)
@@ -363,7 +341,7 @@ func update_camera(_dt: float) -> void:
 	pass
 
 
-func update_universe_camera(dt: float) -> void:
+func update_universe_camera() -> void:
 	var travel := params.uni_travel
 	var uni_pos := Vector3(sin(time * 0.05) * 7.0 + (1.0 - travel) * 18.0, 6.0 + sin(time * 0.07) * 3.0, 300.0 * (1.0 - travel) - uni_drift)
 	var uni_target := Vector3(sin(time * 0.031) * 25.0, 22.0 + sin(time * 0.043) * 8.0, -900.0)
@@ -435,9 +413,9 @@ func _process(delta: float) -> void:
 			# slow frames, and the debris then appears to hover outside the hole while
 			# the phases rush past it.
 			timeline.advance(dt)
-	update_camera(dt)
+	update_camera()
 	if params.uni > 0.001:
-		update_universe_camera(dt)
+		update_universe_camera()
 	# screen shake (coherent noise, never random per frame)
 	var amp := 0.0 if reduced_motion else (params.shake + params.kick) * 9.0
 	shake = Vector2(
@@ -460,19 +438,11 @@ func _process(delta: float) -> void:
 				debris_dt = dt
 		debris.update(debris_dt, params, camera, bh_px, shadow_px)
 		debris.render_frame(params, camera, bh_px, shadow_px)
-		last_tears = debris.shatter_events
 	if pipeline != null:
 		var bh_uv := Vector2(bh_px.x / maxf(size.x, 1.0), bh_px.y / maxf(size.y, 1.0))
 		pipeline.render_frame(params, camera, universe_camera, bh_uv, shadow_px, hot_pos, time, disk_time, tunnel_travel, sky_angle, dt)
 		if quality_setting == "auto" and scaler.sample(dt):
 			pipeline.set_world_scale(scaler.scale)
-	pass
-
-
-func start_clock() -> void:
-	_sequence_start_us = Time.get_ticks_usec()
-	_paused_us = 0
-	_pause_mark_us = 0
 	pass
 
 
@@ -525,7 +495,7 @@ func destroy() -> void:
 		return
 	if site_root == null:
 		site_root = get_tree().current_scene
-	if not snapshot_ready or snapshot_stale:
+	if not snapshot_ready:
 		_pending_destroy = true
 		_ensure_boot()
 		if not _capture_in_flight:
@@ -533,32 +503,22 @@ func destroy() -> void:
 		return
 	_pending_destroy = false
 	kill_timeline()
-	params.reset([&"exposure"])
-	params.exposure = 1.0
+	params.reset()
+	params.exposure = 1.05
 	debris.begin_destroy(site_root if site_root != null else get_tree().root, excluded_nodes, resting_bh())
 	phase = Phase.ACTIVATING
 	var master := EventHorizonTimeline.new()
 	timeline = master
-	start_clock()
 	film_clock = 0.0
 	last_film_clock = 0.0
 	var at := func(when: float, callback: Callable) -> void: master.call_at(when, callback)
-	# Both a manual stop and a normal event completion enter the film softly. The page
-	# snapshot and the black-hole transition provide enough visual feedback; an extra
-	# white flash here is perceived as a rendering glitch rather than an authored beat.
-	var flash_k := 0.0
-	var activation_exposure := 1.05
 
 	# ---- ACTIVATING: the hole wakes up
 	master.set_value(params, {"ripple": 1.0, "ripple_r": 0.0}, 0.0)
 	master.property_tween(params, {"ripple_r": 1.7}, 2.4, 0.0, "power2.out")
 	master.property_tween(params, {"ripple": 0.0}, 2.4, 0.0, "power1.in")
-	master.property_tween(params, {"flash": 0.2 * flash_k}, 0.06, 0.0)
-	master.property_tween(params, {"flash": 0.0}, 0.9, 0.06, "power2.out")
 	master.property_tween(params, {"shake": 0.55}, 0.08, 0.0)
 	master.property_tween(params, {"shake": 0.1}, 0.8, 0.08)
-	master.property_tween(params, {"exposure": activation_exposure}, 0.12, 0.0)
-	master.property_tween(params, {"exposure": 1.05}, 1.4, 0.12)
 	master.property_tween(params, {"disk_speed": 2.4, "disk_bright": 1.28, "ring_boost": 1.5, "waves": 0.7}, 3.0, 0.0, "power2.in")
 	master.pause_at(0.6, func() -> void:
 		if not snapshot_ready:
@@ -617,8 +577,6 @@ func destroy() -> void:
 	master.property_tween(params, {"streak": 1.0, "ca": 1.0}, 1.3, 15.5, "power3.in")
 	master.property_tween(params, {"shake": 0.5}, 1.1, 15.6, "power2.in")
 	master.property_tween(params, {"tunnel": 1.0}, 0.45, 16.45, "power1.out")
-	master.property_tween(params, {"flash": 0.5 * flash_k}, 0.05, 16.6)
-	master.property_tween(params, {"flash": 0.0}, 0.7, 16.65)
 	master.property_tween(params, {"bh": 0.0, "streak": 0.0}, 0.5, 16.65)
 	master.property_tween(params, {"shake": 0.16}, 0.6, 16.7)
 	master.set_value(params, {"tunnel_speed": 14.0}, 16.5)
@@ -688,7 +646,6 @@ func replay() -> void:
 	reset_instant()
 	var master := EventHorizonTimeline.new()
 	timeline = master
-	start_clock()
 	film_clock = 0.0
 	last_film_clock = 0.0
 	master.call_at(1.7, func() -> void: pass)
