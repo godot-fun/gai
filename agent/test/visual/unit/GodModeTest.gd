@@ -86,12 +86,23 @@ static func autopilot_plays_the_acts_test() -> void:
 	pass
 
 
+## Runs the director past the birth so a tool lands in a free act.
+static func settle_into_drift(director: GodModeDirector) -> void:
+	for step in range(80):
+		director.update(0.05)
+	for step in range(30):
+		director.update(0.05)
+	pass
+
+
 static func collapse_swallows_the_universe_test() -> void:
 	var director := GodModeDirector.new()
 	director.begin_run()
+	settle_into_drift(director)
+	assert(director.act == GodModeDirector.Act.DRIFT)
 	director.on_tool_start("shell")
 	assert(director.act == GodModeDirector.Act.COLLAPSE)
-	for step in range(120):
+	for step in range(70):
 		director.update(0.05)
 	assert(director.collapse > 0.9)
 	assert(director.hole_world_radius > 0.15)
@@ -103,6 +114,73 @@ static func collapse_swallows_the_universe_test() -> void:
 		director.update(0.05)
 	assert(director.blast < 0.5)
 	assert(director.shock_strength() == 0.0)
+	pass
+
+
+static func fast_tools_still_get_a_full_collapse_test() -> void:
+	# A tool that starts and ends inside one frame must not cut the collapse: the blast is owed
+	# and fires once the collapse has had its minimum screen time.
+	var director := GodModeDirector.new()
+	director.begin_run()
+	settle_into_drift(director)
+	director.on_tool_start("shell")
+	director.on_tool_end(false)
+	assert(director.act == GodModeDirector.Act.COLLAPSE)
+	assert(director.detonate_owed)
+	for step in range(40):
+		director.update(0.05)
+	assert(director.act == GodModeDirector.Act.COLLAPSE)
+	assert(director.collapse > 0.5)
+	for step in range(30):
+		director.update(0.05)
+	assert(director.act == GodModeDirector.Act.DETONATE)
+	assert(director.detonate_owed == false)
+	pass
+
+
+static func tool_burst_is_coalesced_not_dropped_test() -> void:
+	var director := GodModeDirector.new()
+	director.begin_run()
+	settle_into_drift(director)
+	# Three tools fire in a burst while the film is still free.
+	for index in range(3):
+		director.on_tool_start("shell")
+		director.on_tool_end(false)
+	assert(director.act == GodModeDirector.Act.COLLAPSE)
+	var collapse_steps := 0
+	var seen_blast := false
+	for step in range(240):
+		director.update(0.05)
+		if director.act == GodModeDirector.Act.COLLAPSE:
+			collapse_steps += 1
+		elif director.act == GodModeDirector.Act.DETONATE:
+			seen_blast = true
+	assert(collapse_steps * 0.05 >= GodModeDirector.minimum_seconds(GodModeDirector.Act.COLLAPSE))
+	assert(seen_blast)
+	pass
+
+
+static func morph_completes_before_the_next_act_test() -> void:
+	var director := GodModeDirector.new()
+	director.begin_run()
+	director.enter_act(GodModeDirector.Act.REFORM)
+	# A tool arrives while the universe is still morphing into the new form.
+	director.on_tool_start("shell")
+	var energy_at_switch := -1.0
+	for step in range(300):
+		director.update(0.05)
+		if director.act != GodModeDirector.Act.REFORM:
+			energy_at_switch = director.morph_energy
+			break
+	assert(energy_at_switch >= 0.0)
+	assert(energy_at_switch < 0.12)
+	pass
+
+
+static func minimum_act_time_covers_the_morph_test() -> void:
+	assert(GodModeDirector.minimum_seconds(GodModeDirector.Act.REFORM) >= 3.0)
+	assert(GodModeDirector.minimum_seconds(GodModeDirector.Act.COLLAPSE) >= 3.0)
+	assert(GodModeDirector.minimum_seconds(GodModeDirector.Act.DETONATE) >= 1.0)
 	pass
 
 

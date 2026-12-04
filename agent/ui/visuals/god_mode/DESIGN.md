@@ -56,9 +56,21 @@ forwards agent events into it:
 Each form has its own shot (`SHOTS`): lens, orbit angle, dutch tilt and off-axis lens shift,
 so GALAXY is a wide 3/4 hero, NEBULA is a close wide-angle, HELIX is a dutch-angle close-up
 and SINGULARITY looks down on the disk. Channels are critically damped springs, so shots
-blend instead of cutting. Acts resolve on their own timers so a burst of tool events cannot
-freeze the film; `COLLAPSE` holds while a tool is actually running, and a quiet app lets the
-field cool back to its baseline energy.
+blend instead of cutting.
+
+### Acts may not cut each other short
+
+Tool events arrive in bursts — a tool that takes three seconds in a real run finishes in
+milliseconds in a fast one — and an unguarded film would cut a collapse, a morph or a blast
+one frame in, leaving the particles chasing a target that just changed again.
+`ACT_MIN_SECONDS` gives every act a floor: neither the autopilot nor a tool may replace it
+before that time has passed. Requests that arrive inside the floor are remembered and
+coalesced (a collapse is queued, a blast is owed) and play once the current act is done, so a
+fast tool still gets its full collapse → detonation pair instead of a flicker. The floors also
+cover the form morph (`REFORM` 3.4 s against a ~2 s morph), so a morph always settles.
+
+Acts otherwise resolve on their own timers; `COLLAPSE` holds while a tool is running, and a
+quiet app lets the field cool back to its baseline energy.
 
 A run ending (`on_agent_end`) collapses everything into the horizon and holds for
 `END_SECONDS` before the base fade starts.

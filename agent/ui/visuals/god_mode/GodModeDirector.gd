@@ -24,6 +24,19 @@ const ACT_SECONDS := {
 	Act.REFORM: 5.0,
 }
 
+## The shortest time an act may appear on screen. Tool events arrive in bursts (a three-second
+## tool finishes in milliseconds in a fast run), and without this floor the film would cut a
+## collapse or a morph one frame in and the particles would never settle. Requests that arrive
+## inside the floor are coalesced and played once the current act has had its screen time.
+const ACT_MIN_SECONDS := {
+	Act.BIRTH: 2.8,
+	Act.DRIFT: 1.2,
+	Act.SPIN: 1.2,
+	Act.COLLAPSE: 3.2,
+	Act.DETONATE: 1.3,
+	Act.REFORM: 3.4,
+}
+
 const IDLE_SECONDS := 9.0
 const END_SECONDS := 2.8
 
@@ -69,6 +82,10 @@ var idle_time := 0.0
 
 var ending := false
 var viewport := Vector2(1280.0, 720.0)
+## Tool bursts that arrived while the current act still owns the screen. They are replayed in
+## order once that act has played its minimum time, so nothing is dropped — only delayed.
+var queued_collapse := false
+var detonate_owed := false
 
 var form_weights := PackedFloat32Array([1.0, 0.0, 0.0, 0.0, 0.0])
 var form_target := PackedFloat32Array([0.0, 1.0, 0.0, 0.0, 0.0])
@@ -133,6 +150,8 @@ func reset() -> void:
 	exposure = 1.0
 	exposure_target = 1.0
 	flash = 0.0
+	queued_collapse = false
+	detonate_owed = false
 	shots_snap(Form.GALAXY)
 	update_camera(0.0)
 	pass
@@ -161,14 +180,8 @@ func update(delta: float) -> void:
 	# A quiet app lets the field settle: the stream's heat bleeds back to the baseline.
 	if idle_time > IDLE_SECONDS and not ending:
 		energy_target = lerpf(energy_target, 0.78, 1.0 - exp(-0.6 * delta))
-	# Acts resolve on their own timers: a burst of tool events must not freeze the film
-	# mid-blast. COLLAPSE is the exception, it holds while a tool is actually running.
 	if not ending:
-		var duration := float(ACT_SECONDS[act])
-		if act == Act.COLLAPSE:
-			duration *= 2.5
-		if act_time > duration:
-			advance_autopilot()
+		resolve_next_act()
 
 	collapse = lerpf(collapse, collapse_target, 1.0 - exp(-2.4 * delta))
 	blast = lerpf(blast, 0.0, 1.0 - exp(-0.9 * delta))
@@ -188,6 +201,30 @@ func update(delta: float) -> void:
 		drift += absf(form_target[index] - form_weights[index])
 	morph_energy = clampf(drift, 0.0, 1.0)
 	update_camera(delta)
+	pass
+
+
+## Picks the next act, but never before the current one has had its minimum screen time. A
+## pending tool collapse wins over the autopilot; the owed blast follows the collapse, so a
+## tool that finishes in one frame still gets its full collapse and detonation.
+func resolve_next_act() -> void:
+	if act_time < minimum_seconds(act):
+		return
+	if queued_collapse and act != Act.COLLAPSE:
+		queued_collapse = false
+		enter_act(Act.COLLAPSE)
+		return
+	if detonate_owed:
+		detonate_owed = false
+		enter_act(Act.DETONATE)
+		return
+	if act == Act.COLLAPSE:
+		# No tool is holding the hole any more: let it bloom once the film has lingered.
+		if act_time > float(ACT_SECONDS[act]) * 2.5:
+			enter_act(Act.DETONATE)
+		return
+	if act_time > float(ACT_SECONDS[act]):
+		advance_autopilot()
 	pass
 
 
@@ -385,11 +422,16 @@ func on_message_complete() -> void:
 
 func on_tool_start(_tool_name: String) -> void:
 	idle_time = 0.0
-	# A second tool during a collapse only deepens it; anything else starts a fresh one.
+	energy_target = minf(energy_target + 0.12, 1.1)
+	spin_boost = minf(spin_boost + 0.18, 1.6)
+	# A second tool during a collapse only deepens it; anything else collapses from the start.
 	if act == Act.COLLAPSE:
 		collapse_target = 1.0
 		return
-	enter_act(Act.COLLAPSE)
+	queued_collapse = true
+	if act_time >= minimum_seconds(act):
+		queued_collapse = false
+		enter_act(Act.COLLAPSE)
 	pass
 
 
@@ -398,7 +440,17 @@ func on_tool_end(is_error: bool) -> void:
 	if is_error:
 		flash = 1.0
 		energy = 1.1
-	enter_act(Act.DETONATE)
+	# A blast is already on screen: the film does not need a second one for this tool.
+	if act == Act.DETONATE:
+		return
+	if act == Act.COLLAPSE and act_time >= minimum_seconds(Act.COLLAPSE):
+		enter_act(Act.DETONATE)
+		return
+	# The tool finished before its collapse had time to play, so the pair still has to happen:
+	# keep the collapse queued (if it never started) and owe the blast for after it.
+	detonate_owed = true
+	if act != Act.COLLAPSE:
+		queued_collapse = true
 	pass
 
 
@@ -416,6 +468,11 @@ func finish(_error_message: String) -> void:
 
 static func end_animation_seconds() -> float:
 	return END_SECONDS
+
+
+## The floor an act may be cut short to. See [constant ACT_MIN_SECONDS].
+static func minimum_seconds(act_value: Act) -> float:
+	return float(ACT_MIN_SECONDS[act_value])
 
 
 static func nearest_angle(from: float, to: float) -> float:
