@@ -152,6 +152,36 @@ const LARGE_FILE_EXCLUDE_RULES := """
 *.sqlite3
 """
 
+const IMAGE_EXCLUDE_RULES := """
+# Image outputs are not included in Agent shadow Git checkpoints or diffs.
+*.png
+*.png.import
+*.jpg
+*.jpg.import
+*.jpeg
+*.jpeg.import
+*.webp
+*.webp.import
+*.gif
+*.gif.import
+*.bmp
+*.bmp.import
+*.tga
+*.tga.import
+*.svg
+*.svg.import
+*.dds
+*.dds.import
+*.ktx
+*.ktx.import
+*.ktx2
+*.ktx2.import
+*.exr
+*.exr.import
+*.hdr
+*.hdr.import
+"""
+
 const MANDATORY_EXCLUDE_RULES := """
 .git/
 .godot/
@@ -184,6 +214,7 @@ static func refresh_ignore_rules() -> void:
 	var rules: Array[String] = []
 	append_rule_lines(rules, COMMON_EXCLUDE_RULES)
 	append_rule_lines(rules, LARGE_FILE_EXCLUDE_RULES)
+	append_rule_lines(rules, IMAGE_EXCLUDE_RULES)
 	append_rule_lines(rules, MANDATORY_EXCLUDE_RULES)
 	for file_name in WORKSPACE_IGNORE_FILES:
 		append_rule_lines(rules, FileUtils.read_file_to_string(Workspace.resolve_workspace_path(file_name)))
@@ -201,4 +232,3 @@ static func append_rule_lines(rules: Array[String], text: String) -> void:
 		if not rule.is_empty() and not rules.has(rule):
 			rules.append(rule)
 	pass
-
