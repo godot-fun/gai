@@ -122,3 +122,30 @@ func async_user_chat_message_missing_file_has_no_data_url_test() -> void:
 	assert(StringUtils.is_blank(message.first_image_data_url()))
 	assert((message.parts[0] as UserTextPart).text == "caption")
 	pass
+
+
+func image_encoding_reduces_edge_until_byte_limit_test() -> void:
+	var image := Image.create(1024, 1024, false, Image.FORMAT_RGBA8)
+	for y in image.get_height():
+		for x in image.get_width():
+			var value := (x * 31 + y * 17 + (x * y % 251)) % 256
+			image.set_pixel(x, y, Color8(value, (value * 3) % 256, (value * 7) % 256, 255))
+	var path := ProjectSettings.globalize_path("user://chat_message_size_limit_test.png")
+	assert(image.save_png(path) == OK)
+	var max_bytes := 300000
+	var data_url := UserChatMessage.encode_image_path_to_data_url(path, max_bytes)
+	assert(StringUtils.is_not_blank(data_url))
+	var encoded := Marshalls.base64_to_raw(data_url.get_slice(",", 1))
+	assert(encoded.size() <= max_bytes)
+	var decoded := ImageHelper.decode_image(encoded)
+	assert(decoded != null)
+	assert(decoded.image.get_width() < image.get_width())
+	assert(decoded.image.get_height() < image.get_height())
+	DirAccess.remove_absolute(path)
+	pass
+
+
+func image_encoding_rejects_unachievable_byte_limit_test() -> void:
+	var path := ProjectSettings.globalize_path("res://test/asset/explosion_animation.png")
+	assert(StringUtils.is_blank(UserChatMessage.encode_image_path_to_data_url(path, 1)))
+	pass
