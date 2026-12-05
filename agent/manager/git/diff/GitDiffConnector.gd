@@ -92,6 +92,7 @@ func set_revert_enabled(value: bool) -> void:
 	pass
 
 
+# ---------------------------------------------------------------- drawing
 func _draw() -> void:
 	revert_buttons.clear()
 	if left_edit == null or right_edit == null:
@@ -140,6 +141,7 @@ func revert_icon(color: Color) -> Texture2D:
 	return revert_icons[color]
 
 
+# ---------------------------------------------------------------- input
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var next_hover := button_at(event.position)
@@ -162,6 +164,8 @@ func button_at(position: Vector2) -> int:
 	return -1
 
 
+# ---------------------------------------------------------------- connectors
+## A filled band when the two blocks are nearly level.
 func draw_filled_connector(old_rect: LineBlock, new_rect: LineBlock, color: Color) -> void:
 	var right := size.x
 	var left := left_edge()

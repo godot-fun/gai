@@ -24,6 +24,7 @@ const FOLD_WAVE_LENGTH := 100
 ## Typing restarts this delay so a burst of keystrokes spawns one git process, not one per key.
 const LIVE_DIFF_DEBOUNCE_SECONDS := 0.2
 
+# ---------------------------------------------------------------- session
 var files: Array[GitDiffFile] = []
 var workspace: String = ""
 var selected_index := 0
@@ -35,6 +36,7 @@ var current_file_path := ""
 var suppress_text_changed := false
 ## Both scrollbars emit when assigned, so this guard prevents left/right signal recursion.
 var syncing_scroll := false
+# ---------------------------------------------------------------- live diff
 var displayed_changed := GitDiffParser.ChangedLines.new()
 ## True from an edit until its live diff lands; hunk line numbers are stale meanwhile, so hunk
 ## revert waits.
@@ -43,6 +45,7 @@ var live_diff_timer: Timer
 ## Tinted SVG rasters keyed by path + color; refresh paths run after every live diff.
 var icon_cache: Dictionary[String, Texture2D] = {}
 
+# ---------------------------------------------------------------- widgets
 var path_label: Label
 var position_label: Label
 var status_label: Label
@@ -64,6 +67,7 @@ var heading_labels: Array[Label] = []
 var left_heading_panel: PanelContainer
 var heading_spacer: PanelContainer
 var right_heading_panel: PanelContainer
+# ---------------------------------------------------------------- collapsed view
 var displayed_hunks: Array[GitDiffParser.DiffHunk] = []
 var selected_hunk := -1
 var collapse_unchanged := false
@@ -81,6 +85,7 @@ var collapsed_left_gaps: Dictionary[int, PackedStringArray] = {}
 var collapsed_right_gaps: Dictionary[int, PackedStringArray] = {}
 
 
+# ---------------------------------------------------------------- window
 func _init() -> void:
 	super()
 	title = I18n.t("git.title")
@@ -114,6 +119,7 @@ static func show_files(diff_files: Array[GitDiffFile], working_dir: String, sele
 	pass
 
 
+## Puts both carets and both scrollbars back at the first line.
 func reset_editor_view() -> void:
 	left_edit.set_caret_line(0)
 	right_edit.set_caret_line(0)
@@ -127,6 +133,8 @@ func reset_editor_view() -> void:
 	pass
 
 
+# ---------------------------------------------------------------- layout
+## Toolbar, pane headings, and the split that holds left editor | connector | right editor.
 func build_ui() -> void:
 	var root := VBoxContainer.new()
 	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -231,6 +239,7 @@ func build_ui() -> void:
 	pass
 
 
+## Rewrites every user-facing string; the window stays open across a locale change.
 func apply_locale() -> void:
 	title = I18n.t("git.title")
 	previous_button.tooltip_text = I18n.t("git.previous_file")
@@ -253,6 +262,7 @@ static func status_text(file: GitDiffFile) -> String:
 	return I18n.t("git.binary_file") if file.binary else I18n.t("git.status_" + file.status)
 
 
+## Applies the initial 45/55 split once the window has its real width.
 func reset_split() -> void:
 	# Split offset is relative to the center. Run after popup layout so the initial 45/55 balance
 	# uses the final window width; users can still drag the separator afterward.
@@ -266,6 +276,7 @@ static func initial_split_offset(split_width: float) -> int:
 	return roundi(split_width * (INITIAL_LEFT_PANE_RATIO - 0.5))
 
 
+## One heading cell. The label is kept so a locale change can rewrite it.
 func add_heading_panel(parent: Container, heading: String) -> PanelContainer:
 	var heading_panel := PanelContainer.new()
 	heading_panel.custom_minimum_size.y = ControlSize.md
@@ -283,6 +294,7 @@ func add_heading_panel(parent: Container, heading: String) -> PanelContainer:
 	return heading_panel
 
 
+## Keeps the heading row aligned with the editors underneath the split grabber.
 func sync_heading_widths() -> void:
 	# Mirror left edit | split separation + connector | right edit so "Current" starts on the
 	# right editor, not over the connector lane.
@@ -297,6 +309,7 @@ func sync_heading_widths() -> void:
 	pass
 
 
+## A diff pane: no current-line tint, plus a gutter overlay so changed-line colors cross the numbers.
 func make_code_edit(editable: bool) -> CodeEdit:
 	var edit := CodeEdit.new()
 	edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -322,6 +335,7 @@ func make_code_edit(editable: bool) -> CodeEdit:
 	return edit
 
 
+## Paints each changed line's background across the gutter, which TextEdit leaves uncolored.
 func draw_gutter_backgrounds(edit: CodeEdit, overlay: Control) -> void:
 	var gutter_width := float(edit.get_total_gutter_width())
 	var line_height := float(edit.get_line_height())
@@ -338,6 +352,7 @@ func draw_gutter_backgrounds(edit: CodeEdit, overlay: Control) -> void:
 	pass
 
 
+## Hides the left scrollbar; the right one drives both panes.
 func collapse_left_scroll_bar() -> void:
 	if left_edit == null:
 		return
@@ -352,6 +367,7 @@ func collapse_left_scroll_bar() -> void:
 	pass
 
 
+## Toolbar button with the shared label font; callers size it afterwards.
 func make_button(text: String, tooltip: String) -> Button:
 	var button := Button.new()
 	button.text = text
@@ -363,6 +379,7 @@ func make_button(text: String, tooltip: String) -> Button:
 	return button
 
 
+## Square footprint for a glyph button, so wide text padding cannot stretch it.
 func style_navigation_button_size(button: Button) -> void:
 	button.custom_minimum_size = ControlSize.square(ControlSize.sm)
 	button.alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -371,6 +388,8 @@ func style_navigation_button_size(button: Button) -> void:
 	pass
 
 
+# ---------------------------------------------------------------- file
+## Loads the selected snapshot. The right pane reads the live workspace file when one exists.
 func load_selected_file() -> void:
 	if files.is_empty():
 		return
@@ -415,6 +434,8 @@ func load_selected_file() -> void:
 	pass
 
 
+# ---------------------------------------------------------------- collapse
+## Flips the collapse mode and remembers the choice for the next viewer.
 func toggle_collapse_unchanged() -> void:
 	var enabled := not collapse_unchanged
 	if enabled and displayed_hunks.is_empty():
@@ -424,6 +445,7 @@ func toggle_collapse_unchanged() -> void:
 	pass
 
 
+## Switches between full text and the folded view, keeping the caret on the same source line.
 func set_collapse_unchanged(enabled: bool) -> void:
 	if enabled == collapse_unchanged:
 		return
@@ -503,6 +525,7 @@ func build_collapsed_view() -> void:
 	pass
 
 
+## One side's folded text: hunks plus a few context lines, with one marker line per hidden run.
 func build_collapsed_text(source_text: String, old_side: bool, gaps: Dictionary[int, PackedStringArray], markers: Dictionary[int, int]) -> String:
 	var source_lines := source_text.split(FileUtils.NEWLINE_LF, true)
 	var result := PackedStringArray()
@@ -524,6 +547,7 @@ func build_collapsed_text(source_text: String, old_side: bool, gaps: Dictionary[
 	return FileUtils.NEWLINE_LF.join(result)
 
 
+## Records one hidden run and appends its marker line.
 func append_collapsed_gap(result: PackedStringArray, gaps: Dictionary[int, PackedStringArray], markers: Dictionary[int, int], source_lines: PackedStringArray, gap_start: int, gap_end: int, gap_index: int) -> void:
 	markers[result.size()] = gap_index
 	gaps[gap_index] = source_lines.slice(gap_start, gap_end)
@@ -584,6 +608,7 @@ func collapsed_source_text(edit: CodeEdit, gaps: Dictionary[int, PackedStringArr
 	return FileUtils.NEWLINE_LF.join(lines)
 
 
+## Swaps the built-in line numbers for the custom gutter that knows about hidden lines.
 func show_source_line_gutter(collapsed: bool) -> void:
 	for edit in [left_edit, right_edit]:
 		edit.gutters_draw_line_numbers = not collapsed
@@ -591,10 +616,12 @@ func show_source_line_gutter(collapsed: bool) -> void:
 	pass
 
 
+## Full left text, including lines hidden behind markers.
 func left_source_text() -> String:
 	return collapsed_left_source if collapse_unchanged else left_edit.text
 
 
+## Full right text, including lines hidden behind markers.
 func right_source_text() -> String:
 	return collapsed_right_source if collapse_unchanged else right_edit.text
 
@@ -612,6 +639,7 @@ func expand_collapsed_gap(gap_index: int) -> void:
 	pass
 
 
+## Replaces one marker line with the source lines it was hiding.
 func expand_gap_in_edit(edit: CodeEdit, gaps: Dictionary[int, PackedStringArray], gap_index: int) -> void:
 	if not gaps.has(gap_index):
 		return
@@ -631,6 +659,7 @@ func expand_gap_in_edit(edit: CodeEdit, gaps: Dictionary[int, PackedStringArray]
 	pass
 
 
+## A click on a marker line expands that gap on both sides.
 func on_collapsed_edit_gui_input(event: InputEvent, edit: CodeEdit) -> void:
 	if not collapse_unchanged or not event is InputEventMouseButton:
 		return
@@ -674,6 +703,8 @@ func paint_changed_lines() -> void:
 	pass
 
 
+# ---------------------------------------------------------------- highlighting
+## Paints changed lines: blue where text was replaced, red for deletions, green for additions.
 func apply_changed_lines(changed: GitDiffParser.ChangedLines) -> void:
 	for line in left_edit.get_line_count():
 		left_edit.set_line_background_color(line, Color(0, 0, 0, 0))
@@ -767,6 +798,7 @@ static func source_to_display(line_map: Array[int], index: Dictionary[int, int],
 	return index[source_line] if index.has(source_line) else source_to_display_nearest(line_map, source_line)
 
 
+## Diffs the two full sources through git and republishes hunks, colors, and the connector.
 func run_current_git_diff() -> void:
 	if not is_inside_tree():
 		return
@@ -795,6 +827,8 @@ func run_current_git_diff() -> void:
 	pass
 
 
+# ---------------------------------------------------------------- navigation
+## Enables the difference buttons and writes "difference i / n".
 func refresh_hunk_controls() -> void:
 	var has_hunks := not displayed_hunks.is_empty()
 	previous_change_button.disabled = not has_hunks
@@ -805,6 +839,7 @@ func refresh_hunk_controls() -> void:
 	pass
 
 
+## Icon and tooltip follow the current collapse mode.
 func refresh_collapse_button() -> void:
 	if collapse_unchanged_button == null:
 		return
@@ -814,6 +849,7 @@ func refresh_collapse_button() -> void:
 	pass
 
 
+## Rasterizes an SVG once per path and color; the toolbar refreshes far more often than the theme.
 func tinted_icon(path: String, color: Color) -> Texture2D:
 	var key := path + "#" + color.to_html()
 	if not icon_cache.has(key):
@@ -821,6 +857,7 @@ func tinted_icon(path: String, color: Color) -> Texture2D:
 	return icon_cache[key]
 
 
+## Steps to the next or previous difference and scrolls both panes to it.
 func select_relative_hunk(offset: int) -> void:
 	if displayed_hunks.is_empty():
 		return
@@ -840,10 +877,12 @@ func select_relative_hunk(offset: int) -> void:
 	pass
 
 
+## The right pane differs from the text it was loaded with.
 func is_dirty() -> bool:
 	return right_source_text() != baseline_text
 
 
+## Enables revert only when there is something to restore, and open-in-editor only for a real file.
 func refresh_actions() -> void:
 	var editable := files[selected_index].can_edit()
 	revert_button.disabled = not editable or right_source_text() == left_source_text()
@@ -851,11 +890,13 @@ func refresh_actions() -> void:
 	pass
 
 
+## Hides the per-hunk revert buttons while a live diff is still in flight.
 func refresh_revert_enabled() -> void:
 	connector.set_revert_enabled(not files.is_empty() and files[selected_index].can_edit() and not diff_pending)
 	pass
 
 
+## An edit in the right pane: keep the collapsed map valid, then debounce a fresh diff.
 func on_right_text_changed() -> void:
 	if suppress_text_changed:
 		return
@@ -881,6 +922,7 @@ func on_right_text_changed() -> void:
 	pass
 
 
+## Saves the current file, then moves to the previous or next one.
 func select_relative(offset: int) -> void:
 	if save_current() != OK:
 		return
@@ -889,6 +931,8 @@ func select_relative(offset: int) -> void:
 	pass
 
 
+# ---------------------------------------------------------------- revert and save
+## Copies the whole left snapshot over the right pane.
 func revert_current() -> void:
 	replace_right_source(left_source_text(), 0)
 	pass
@@ -973,6 +1017,8 @@ func save_current() -> Error:
 	return OK
 
 
+# ---------------------------------------------------------------- scroll
+## Follows the other pane by source line, so a hunk stays level instead of a file percentage.
 func on_vertical_scroll_changed(value: float, source: CodeEdit, target: CodeEdit) -> void:
 	if syncing_scroll:
 		return
@@ -1006,6 +1052,8 @@ func map_diff_line(source_line: float, old_to_new: bool) -> float:
 	return maxf(source_line + delta, 0.0)
 
 
+# ---------------------------------------------------------------- close and theme
+## Saves, then closes. A failed save leaves the window open.
 func request_close() -> void:
 	if save_current() != OK:
 		return
@@ -1013,11 +1061,13 @@ func request_close() -> void:
 	pass
 
 
+## Title-bar close goes through the same save-then-close path as Escape.
 func on_close_requested() -> void:
 	request_close()
 	pass
 
 
+## Escape closes; Ctrl+S saves without closing.
 func on_window_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		request_close()
@@ -1067,6 +1117,7 @@ func apply_theme() -> void:
 	pass
 
 
+## A 1px clear grabber, so the split stays draggable without a visible handle.
 func make_transparent_grabber() -> ImageTexture:
 	# SplitContainer's stock grabber has its own minimum width. A 1px transparent icon leaves only
 	# the configured separation visible while preserving the native drag interaction.
@@ -1075,9 +1126,11 @@ func make_transparent_grabber() -> ImageTexture:
 	return ImageTexture.create_from_image(image)
 
 
+## Frame fill behind the window chrome.
 func window_background_color() -> Color:
 	return Colors.deep_surface
 
 
+## Title text on the window frame.
 func window_title_color() -> Color:
 	return Colors.primary_text
