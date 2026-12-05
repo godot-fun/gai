@@ -298,7 +298,30 @@ func make_code_edit(editable: bool) -> CodeEdit:
 	edit.set_gutter_name(SOURCE_LINE_GUTTER, "source_line")
 	edit.set_gutter_type(SOURCE_LINE_GUTTER, TextEdit.GUTTER_TYPE_STRING)
 	edit.set_gutter_draw(SOURCE_LINE_GUTTER, false)
+	# TextEdit paints line backgrounds only behind the text; this overlay extends them across the gutters.
+	var overlay := Control.new()
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.draw.connect(draw_gutter_backgrounds.bind(edit, overlay))
+	edit.add_child(overlay)
+	edit.draw.connect(overlay.queue_redraw)
 	return edit
+
+
+func draw_gutter_backgrounds(edit: CodeEdit, overlay: Control) -> void:
+	var gutter_width := float(edit.get_total_gutter_width())
+	var line_height := float(edit.get_line_height())
+	var first := edit.get_first_visible_line()
+	var last := mini(first + edit.get_visible_line_count() + 1, edit.get_line_count() - 1)
+	for line in range(first, last + 1):
+		var color := edit.get_line_background_color(line)
+		if color.a <= 0.0:
+			continue
+		var rect := edit.get_rect_at_line_column(line, 0)
+		if rect.position.x < 0:
+			continue
+		overlay.draw_rect(Rect2(0.0, rect.position.y, gutter_width, line_height), color)
+	pass
 
 
 func collapse_left_scroll_bar() -> void:

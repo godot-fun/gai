@@ -7,6 +7,8 @@ signal revert_requested(hunk_index: int)
 
 const BLOCK_ALPHA := 0.18
 const ACTIVE_ALPHA := 0.34
+## Must match GitDiffViewer.CHANGED_LINE_ALPHA so the fill blends into the right pane's changed-line background.
+const FILLED_ALPHA := 0.22
 const MAX_FILLED_OFFSET_LINES := 3.0
 const CURVE_SEGMENTS := 12
 const REVERT_ICON_PATH := "res://agent/asset/image/ui/keyboard_double_arrow_right.svg"
@@ -47,7 +49,7 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
 	tooltip_text = I18n.t("git.revert_change")
-	clip_contents = true
+	clip_contents = false
 	custom_minimum_size.x = ControlSize.lg
 	resized.connect(queue_redraw)
 	gdf.events.locale_changed.connect(apply_locale)
@@ -88,15 +90,13 @@ func _draw() -> void:
 		var new_rect := block_rect(right_edit, hunk.new_start, hunk.new_count)
 		if old_rect.end < 0.0 and new_rect.end < 0.0 or old_rect.start > size.y and new_rect.start > size.y:
 			continue
-		var alpha := ACTIVE_ALPHA if index == active_hunk else BLOCK_ALPHA
-		var color := Color(ThemeColor.accent_theme_color(), alpha)
 		var old_center: float = (old_rect.start + old_rect.end) * 0.5
 		var new_center: float = (new_rect.start + new_rect.end) * 0.5
 		var line_height := float(left_edit.get_line_height())
 		if absf(old_center - new_center) <= line_height * MAX_FILLED_OFFSET_LINES:
-			draw_filled_connector(old_rect, new_rect, color)
+			draw_filled_connector(old_rect, new_rect, Color(Colors.success, FILLED_ALPHA))
 		else:
-			draw_compact_connector(old_rect, new_rect, color, index == active_hunk)
+			draw_compact_connector(old_rect, new_rect, Color(Colors.success, ACTIVE_ALPHA if index == active_hunk else BLOCK_ALPHA), index == active_hunk)
 		if revert_enabled:
 			draw_revert_button(index, old_rect)
 	pass
@@ -150,15 +150,28 @@ func button_at(position: Vector2) -> int:
 
 
 func draw_filled_connector(old_rect: LineBlock, new_rect: LineBlock, color: Color) -> void:
-	var right := maxf(size.x - float(ControlSize.border_xs), 0.0)
+	var right := size.x
+	# The split container keeps its grabber width between the left edit and this lane; start the
+	# fill at the left edit's edge so no unfilled strip remains.
+	var left := minf(left_edit.global_position.x + left_edit.size.x - global_position.x, 0.0)
 	var points := PackedVector2Array([
-		Vector2(0.0, old_rect.start), Vector2(right, new_rect.start),
-		Vector2(right, new_rect.end), Vector2(0.0, old_rect.end),
+		Vector2(left, old_rect.start), Vector2(right, new_rect.start),
+		Vector2(right, new_rect.end), Vector2(left, old_rect.end),
 	])
-	draw_colored_polygon(points, color)
+	# clip_contents is off so the fill can reach left of this lane; clip vertically by hand.
+	var bounds := PackedVector2Array([Vector2(left, 0.0), Vector2(right, 0.0), Vector2(right, size.y), Vector2(left, size.y)])
+	for clipped: PackedVector2Array in Geometry2D.intersect_polygons(points, bounds):
+		draw_colored_polygon(clipped, color)
 	var edge_color := Color(color, minf(color.a + 0.18, 1.0))
-	draw_polyline(PackedVector2Array([points[0], points[1]]), edge_color, ControlSize.border_xs)
-	draw_polyline(PackedVector2Array([points[3], points[2]]), edge_color, ControlSize.border_xs)
+	draw_clipped_polyline(PackedVector2Array([points[0], points[1]]), edge_color, ControlSize.border_xs)
+	draw_clipped_polyline(PackedVector2Array([points[3], points[2]]), edge_color, ControlSize.border_xs)
+	pass
+
+
+func draw_clipped_polyline(points: PackedVector2Array, color: Color, width: float, antialiased: bool = false) -> void:
+	var bounds := PackedVector2Array([Vector2(-size.x, 0.0), Vector2(size.x * 2.0, 0.0), Vector2(size.x * 2.0, size.y), Vector2(-size.x, size.y)])
+	for clipped: PackedVector2Array in Geometry2D.intersect_polyline_with_polygon(points, bounds):
+		draw_polyline(clipped, color, width, antialiased)
 	pass
 
 
@@ -173,9 +186,9 @@ func draw_compact_connector(old_rect: LineBlock, new_rect: LineBlock, color: Col
 		var eased := progress * progress * (3.0 - 2.0 * progress)
 		points.append(Vector2(right * progress, lerpf(old_center, new_center, eased)))
 	var stroke := Color(color, minf(color.a + 0.28, 0.72))
-	draw_polyline(points, stroke, ControlSize.border_sm if active else ControlSize.border_xs, true)
-	draw_line(Vector2(0.0, old_rect.start), Vector2(0.0, old_rect.end), stroke, ControlSize.border_sm)
-	draw_line(Vector2(right, new_rect.start), Vector2(right, new_rect.end), stroke, ControlSize.border_sm)
+	draw_clipped_polyline(points, stroke, ControlSize.border_sm if active else ControlSize.border_xs, true)
+	draw_clipped_polyline(PackedVector2Array([Vector2(0.0, old_rect.start), Vector2(0.0, old_rect.end)]), stroke, ControlSize.border_sm)
+	draw_clipped_polyline(PackedVector2Array([Vector2(right, new_rect.start), Vector2(right, new_rect.end)]), stroke, ControlSize.border_sm)
 	pass
 
 
