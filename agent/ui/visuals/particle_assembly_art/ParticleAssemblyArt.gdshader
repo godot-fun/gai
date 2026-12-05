@@ -1,13 +1,13 @@
 shader_type canvas_item;
 render_mode unshaded, blend_add;
 
-uniform vec4 accent_color : source_color = vec4(0.28, 0.65, 1.0, 1.0);
-uniform vec4 state_color : source_color = vec4(0.55, 0.82, 1.0, 1.0);
+// Fixed palette written by ParticleAssemblyArt.gd; this field never follows the theme.
+uniform vec4 accent_color : source_color = vec4(0.231, 0.51, 0.965, 1.0);
+uniform vec4 state_color : source_color = vec4(0.145, 0.376, 0.769, 1.0);
 uniform float activity : hint_range(0.0, 1.0) = 0.3;
 uniform float morph : hint_range(0.0, 1.0) = 1.0;
 uniform float event_flash : hint_range(0.0, 1.0) = 0.0;
 uniform float form_id = 1.0;
-uniform float dark_theme = 1.0;
 uniform vec2 viewport_size = vec2(1280.0, 720.0);
 
 float hash21(vec2 p) {
@@ -56,9 +56,8 @@ void fragment() {
 	float glow = core * 0.24 + inner_halo * 0.07;
 	float structure = orbit_a * 0.15 + orbit_b * 0.11 + filament * 0.085;
 	float pulse = transition_wave * 0.18 + flash_wave * 0.2;
-	float theme_alpha = mix(0.42, 1.0, dark_theme);
 	vec3 color = accent_color.rgb * (glow + structure + dust * 0.16);
 	color += state_color.rgb * pulse;
-	float alpha = clamp((glow + structure + pulse + dust * 0.1) * theme_alpha, 0.0, 0.34);
+	float alpha = clamp(glow + structure + pulse + dust * 0.1, 0.0, 0.34);
 	COLOR = vec4(color, alpha);
 }

@@ -132,32 +132,40 @@ func brand_forms_face_the_camera_test() -> void:
 	pass
 
 
-## Light chat is white: additive light sums to nothing there, so every additive layer needs an ink
-## variant that spends the same brightness as alpha with mix blending. [VisualColor] explains why
-## remapping colours alone is not enough.
-func ink_variants_cover_every_additive_layer_test() -> void:
-	var layers: Array[Array] = [
-		[StellarField.PARTICLE_SHADER, StellarField.PARTICLE_INK_SHADER],
-		[StellarField.SKY_SHADER, StellarField.SKY_INK_SHADER],
-		[StellarField.LIGHT_SHADER, StellarField.LIGHT_INK_SHADER],
-	]
-	for pair: Array in layers:
-		var dark: Shader = pair[0]
-		var ink: Shader = pair[1]
-		assert(dark != ink, "each layer needs its own ink variant")
-		assert(ink.resource_path.ends_with("_ink.gdshader"), ink.resource_path)
-		var ink_source := FileAccess.get_file_as_string(ink.resource_path)
-		assert(ink_source.contains("#define SF_INK"), ink.resource_path)
-		assert(ink_source.contains("render_mode blend_mix"), ink.resource_path)
-		var dark_source := FileAccess.get_file_as_string(dark.resource_path)
-		assert(dark_source.contains("render_mode blend_add"), dark.resource_path)
-		# Both wrappers have to compile the same body, or the two themes drift apart.
-		var body_line := ""
-		for line: String in dark_source.split("\n"):
-			if line.contains("_body.gdshaderinc"):
-				body_line = line
-		assert(body_line != "", "%s includes no body" % dark.resource_path)
-		assert(ink_source.contains(body_line), "the ink wrapper must share the body")
+## Additive light is invisible on a white page, so the particle layer is drawn twice at once: an
+## ink pass (mix, near-black palette) under a light pass (add). Both run on every frame and nothing
+## in the effect reads the theme, which is what keeps it visible without ever jumping colour.
+func ink_pass_runs_under_the_light_pass_test() -> void:
+	var dark := StellarField.PARTICLE_SHADER
+	var ink := StellarField.PARTICLE_INK_SHADER
+	assert(dark != ink, "the particle layer needs both passes")
+	assert(ink.resource_path.ends_with("sf_particle_ink.gdshader"), ink.resource_path)
+	var ink_source := FileAccess.get_file_as_string(ink.resource_path)
+	assert(ink_source.contains("#define SF_INK"))
+	assert(ink_source.contains("render_mode blend_mix"))
+	var dark_source := FileAccess.get_file_as_string(dark.resource_path)
+	assert(dark_source.contains("render_mode blend_add"))
+	# Both wrappers compile the same body, or the two passes drift apart.
+	var body_line := ""
+	for line: String in dark_source.split("\n"):
+		if line.contains("_body.gdshaderinc"):
+			body_line = line
+	assert(body_line != "", "%s includes no body" % dark.resource_path)
+	assert(ink_source.contains(body_line), "the ink wrapper must share the body")
+	# Ink first, light on top: a light page sees the ink, a dark one sees the light.
+	var effect := FileAccess.get_file_as_string("res://agent/ui/visuals/stellar_field/StellarField.gd")
+	var ink_pass := effect.find("make_particle_pass(multimesh, layer, PARTICLE_INK_SHADER")
+	var light_pass := effect.find("return make_particle_pass(multimesh, layer, PARTICLE_SHADER")
+	assert(ink_pass > 0 and light_pass > ink_pass, "the ink pass has to be added first")
+	pass
+
+
+## The effect must not switch anything on the theme: one look for every page, by design.
+func effect_never_reads_the_theme_test() -> void:
+	var effect := FileAccess.get_file_as_string("res://agent/ui/visuals/stellar_field/StellarField.gd")
+	for banned: String in ["theme_changed", "ThemeColor", "is_dark_theme", "uses_ink"]:
+		assert(not effect.contains(banned), "%s must not decide how the effect looks" % banned)
+	assert(not effect.contains("visible = not"))
 	pass
 
 
@@ -170,12 +178,3 @@ func ink_palette_lives_in_the_shared_include_test() -> void:
 	pass
 
 
-## The effect follows the app theme: light theme runs the ink stack, dark theme the additive one.
-func theme_picks_the_ink_stack_test() -> void:
-	var was_dark := ThemeColor.is_dark_theme()
-	ThemeColor.set_theme(ThemeColor.ThemeEnum.LIGHT)
-	assert(StellarField.uses_ink())
-	ThemeColor.set_theme(ThemeColor.ThemeEnum.DARK)
-	assert(not StellarField.uses_ink())
-	ThemeColor.set_theme(ThemeColor.ThemeEnum.DARK if was_dark else ThemeColor.ThemeEnum.LIGHT)
-	pass

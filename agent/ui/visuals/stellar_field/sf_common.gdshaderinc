@@ -63,12 +63,15 @@ vec3 sf_rand_dir(float a, float b) {
 // values stay in the 0.10–0.45 band, which reads as specks on paper instead of white-on-white.
 #ifdef SF_INK
 vec3 sf_star_tint(float temperature, float heat) {
-	vec3 cool = vec3(0.12, 0.18, 0.40);
-	vec3 deep = vec3(0.17, 0.13, 0.33);
-	vec3 warm = vec3(0.44, 0.20, 0.09);
+	// Near-black graphite. The ink pass sits *under* the light pass with mix blending, so its tone has
+	// to stay below any page: on white it reads as dust, on a dark page it only deepens the black
+	// instead of veiling it. That is what lets both passes run on every background, unflagged.
+	vec3 cool = vec3(0.04, 0.04, 0.05);
+	vec3 deep = vec3(0.02, 0.02, 0.03);
+	vec3 warm = vec3(0.06, 0.04, 0.04);
 	vec3 tint = mix(cool, deep, smoothstep(0.15, 0.7, temperature));
 	tint = mix(tint, warm, smoothstep(0.72, 1.0, temperature) * 0.80);
-	return mix(tint, vec3(0.34, 0.16, 0.08), heat * 0.5);
+	return mix(tint, warm, heat * 0.5);
 }
 #else
 // Warm-to-cool stellar palette: blue-white, white, gold.
