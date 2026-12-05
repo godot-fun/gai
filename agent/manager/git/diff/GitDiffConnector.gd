@@ -7,7 +7,7 @@ signal revert_requested(hunk_index: int)
 
 const BLOCK_ALPHA := 0.18
 const ACTIVE_ALPHA := 0.34
-## Must match GitDiffViewer.CHANGED_LINE_ALPHA so the fill blends into the right pane's changed-line background.
+## Same as GitDiffViewer.CHANGED_LINE_ALPHA; the fill is then demoted so the lane reads as a link, not part of either pane.
 const FILLED_ALPHA := 0.22
 const MAX_FILLED_OFFSET_LINES := 3.0
 const CURVE_SEGMENTS := 12
@@ -94,7 +94,7 @@ func _draw() -> void:
 		var new_center: float = (new_rect.start + new_rect.end) * 0.5
 		var line_height := float(left_edit.get_line_height())
 		if absf(old_center - new_center) <= line_height * MAX_FILLED_OFFSET_LINES:
-			draw_filled_connector(old_rect, new_rect, Color(Colors.success, FILLED_ALPHA))
+			draw_filled_connector(old_rect, new_rect, ThemeColor.demote(Color(Colors.success, FILLED_ALPHA), Weights.w_8))
 		else:
 			draw_compact_connector(old_rect, new_rect, Color(Colors.success, ACTIVE_ALPHA if index == active_hunk else BLOCK_ALPHA), index == active_hunk)
 		if revert_enabled:
@@ -162,9 +162,6 @@ func draw_filled_connector(old_rect: LineBlock, new_rect: LineBlock, color: Colo
 	var bounds := PackedVector2Array([Vector2(left, 0.0), Vector2(right, 0.0), Vector2(right, size.y), Vector2(left, size.y)])
 	for clipped: PackedVector2Array in Geometry2D.intersect_polygons(points, bounds):
 		draw_colored_polygon(clipped, color)
-	var edge_color := Color(color, minf(color.a + 0.18, 1.0))
-	draw_clipped_polyline(PackedVector2Array([points[0], points[1]]), edge_color, ControlSize.border_xs)
-	draw_clipped_polyline(PackedVector2Array([points[3], points[2]]), edge_color, ControlSize.border_xs)
 	pass
 
 
