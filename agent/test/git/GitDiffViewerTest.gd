@@ -12,7 +12,10 @@ func builds_test() -> void:
 	assert(viewer.revert_button.custom_minimum_size.y == viewer.previous_change_button.custom_minimum_size.y)
 	assert((viewer.container.get_theme_stylebox("panel") as StyleBoxFlat).bg_color == Colors.chrome_surface)
 	assert((viewer.left_heading_panel.get_theme_stylebox("panel") as StyleBoxFlat).bg_color == Colors.chrome_surface)
-	assert((viewer.left_edit.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == Colors.surface)
+	assert((viewer.left_edit.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == Colors.deep_surface)
+	assert((viewer.left_edit.get_theme_stylebox("read_only") as StyleBoxFlat).bg_color == Colors.deep_surface)
+	assert(viewer.left_edit.get_theme_color("font_readonly_color") == Colors.primary_text)
+	assert((viewer.right_edit.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == Colors.surface)
 	# Toolbar buttons share the settings action-button chrome: filled surface, no outline.
 	var button_normal := viewer.revert_button.get_theme_stylebox("normal") as StyleBoxFlat
 	assert(button_normal.bg_color == Colors.blue_grey_surface)

@@ -186,7 +186,7 @@ func draw_fold_links() -> void:
 	var left_offset := left_edit.global_position.y - global_position.y
 	var right_offset := right_edit.global_position.y - global_position.y
 	var left := left_edge()
-	var color := Color(Colors.outline, Weights.w_8)
+	var color := ThemeColor.field_surface
 	for gap: int in left_fold_lines:
 		if not right_fold_lines.has(gap):
 			continue

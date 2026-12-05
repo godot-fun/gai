@@ -714,7 +714,7 @@ func apply_changed_lines(changed: GitDiffParser.ChangedLines) -> void:
 		for edit in [left_edit, right_edit]:
 			for line in edit.get_line_count():
 				if collapsed_gap_at(edit, line) >= 0:
-					edit.set_line_background_color(line, Colors.surface_container)
+					edit.set_line_background_color(line, ThemeColor.card_surface)
 	var left_index := invert_line_map(collapsed_left_line_map)
 	var right_index := invert_line_map(collapsed_right_line_map)
 	var modified_old := modified_lines(true)
@@ -1107,8 +1107,8 @@ func apply_theme() -> void:
 	collapse_unchanged_button.add_theme_constant_override("icon_max_height", ControlSize.icon_md)
 	refresh_collapse_button()
 	ButtonStyle.apply_action_button(revert_button)
-	for edit in [left_edit, right_edit]:
-		CodeEditStyle.apply_diff_editor(edit)
+	CodeEditStyle.apply_diff_editor(left_edit, ThemeColor.demote(Colors.surface, Weights.w_1))
+	CodeEditStyle.apply_diff_editor(right_edit)
 	collapse_left_scroll_bar()
 	if not files.is_empty():
 		apply_syntax_highlighting(files[selected_index].display_path())

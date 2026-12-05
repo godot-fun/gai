@@ -16,13 +16,15 @@ static func apply_base(edit: CodeEdit) -> void:
 	pass
 
 
-## Side-by-side diff panes: surface background, line numbers, and current-line tint.
-static func apply_diff_editor(edit: CodeEdit) -> void:
-	var editor_style := StyleBoxHelper.create_style_box_flat(Colors.surface, 0, 0, Margin.ma_2)
+## Side-by-side diff panes. The read-only side passes [param background] `Colors.deep_surface` so it
+## sits behind the editable side; its text stays primary because the pane is historical, not disabled.
+static func apply_diff_editor(edit: CodeEdit, background: Color = Colors.surface) -> void:
+	var editor_style := StyleBoxHelper.create_style_box_flat(background, 0, 0, Margin.ma_2)
 	for state in ["normal", "focus", "read_only"]:
 		edit.add_theme_stylebox_override(state, editor_style.duplicate())
-	edit.add_theme_color_override("background_color", Colors.surface)
+	edit.add_theme_color_override("background_color", background)
 	apply_base(edit)
+	edit.add_theme_color_override("font_readonly_color", Colors.primary_text)
 	edit.add_theme_color_override("line_number_color", Colors.secondary_text)
 	edit.add_theme_color_override("current_line_color", Color(ThemeColor.accent_theme_color(), 0.10))
 	pass
