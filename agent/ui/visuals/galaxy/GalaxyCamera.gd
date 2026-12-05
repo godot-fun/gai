@@ -1,4 +1,4 @@
-class_name GodModeCamera
+class_name GalaxyCamera
 extends RefCounted
 
 ## Per-form cinematography — port of `src/app/CameraRig.ts`.
@@ -11,9 +11,9 @@ extends RefCounted
 ## so the climax is carried by the dolly-zoom, the roll and the blast kick alone.
 
 const BASE_FOV := 50.0
-const FORM_COUNT := GodModeUniverse.FORM_COUNT
+const FORM_COUNT := GalaxyUniverse.FORM_COUNT
 
-## One shot per form, in [enum GodModeUniverse.Form] order.
+## One shot per form, in [enum GalaxyUniverse.Form] order.
 const SHOTS: Array[Dictionary] = [
 	# GALAXY — wide 3/4 hero, subject pushed right to balance the frame
 	{"dist": 1.0, "az": -0.18, "el": 0.36, "roll": -0.07, "fov": 44.0, "shift_x": 0.16, "shift_y": -0.05},
@@ -27,7 +27,7 @@ const SHOTS: Array[Dictionary] = [
 	{"dist": 1.0, "az": 0.0, "el": 0.0, "roll": 0.0, "fov": 34.0, "shift_x": 0.0, "shift_y": 0.0},
 	# PULSAR — close and slightly off the spin axis, so both beams cross the frame
 	{"dist": 0.86, "az": 0.24, "el": 0.2, "roll": -0.03, "fov": 36.0, "shift_x": -0.1, "shift_y": 0.02},
-	# PLANET RING — just above the ring plane: high enough to open the ring ellipse, low enough
+	# RINGS — just above the ring plane: high enough to open the ring ellipse, low enough
 	# that it stays an ellipse and not a disk
 	{"dist": 0.95, "az": -0.4, "el": 0.3, "roll": -0.05, "fov": 40.0, "shift_x": 0.1, "shift_y": -0.02},
 	# WORMHOLE — dead on the axis, a wide lens looking straight down the throat
@@ -44,11 +44,11 @@ const SHOTS: Array[Dictionary] = [
 	{"dist": 1.0, "az": 0.2, "el": 0.32, "roll": -0.1, "fov": 46.0, "shift_x": 0.0, "shift_y": 0.02},
 	# STELLAR STREAM — wide, rolled, so the ribbon cuts corner to corner
 	{"dist": 0.86, "az": 0.0, "el": 0.14, "roll": -0.16, "fov": 50.0, "shift_x": 0.0, "shift_y": 0.0},
-	# BIPOLAR NEBULA — 3/4 just above the waist, so both lobes open across the frame
+	# HOURGLASS — 3/4 just above the waist, so both lobes open across the frame
 	{"dist": 0.92, "az": 0.3, "el": 0.26, "roll": 0.05, "fov": 44.0, "shift_x": -0.06, "shift_y": 0.0},
-	# CORONA LOOPS — low over the limb and close, so the disc and the arches fill the frame
+	# CORONA — low over the limb and close, so the disc and the arches fill the frame
 	{"dist": 0.84, "az": 0.0, "el": 0.1, "roll": -0.06, "fov": 40.0, "shift_x": 0.0, "shift_y": -0.04},
-	# DARK NEBULA — flat on the sheet, wide and rolled, so the rift runs diagonally
+	# UMBRA — flat on the sheet, wide and rolled, so the rift runs diagonally
 	{"dist": 1.02, "az": 0.0, "el": 0.04, "roll": 0.1, "fov": 48.0, "shift_x": 0.0, "shift_y": 0.0},
 	# GAI — the brand mark: dead centre, square on, close enough to fill the height
 	{"dist": 0.6, "az": 0.0, "el": 0.0, "roll": 0.0, "fov": 40.0, "shift_x": 0.0, "shift_y": 0.0},
@@ -119,7 +119,7 @@ func spring(key: String) -> Spring:
 
 
 ## Critically damped blend of the shots of the forms currently on screen.
-func update(universe: GodModeUniverse, delta: float, time: float, fit: float, parallax: Vector2, portrait: bool) -> void:
+func update(universe: GalaxyUniverse, delta: float, time: float, fit: float, parallax: Vector2, portrait: bool) -> void:
 	var target: Dictionary = {}
 	for key: String in KEYS:
 		target[key] = 0.0

@@ -1,4 +1,4 @@
-class_name GodModeForms
+class_name GalaxyForms
 extends Control
 
 ## Text-free form indicator: one mark per universe form, the current form's mark wider and

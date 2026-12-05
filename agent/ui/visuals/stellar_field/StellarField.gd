@@ -8,20 +8,26 @@ extends VisualEffect
 ## shape. Particles never touch the CPU: every position, colour and glow is computed in the
 ## vertex shader from an INSTANCE_ID hash, and [StellarFieldDirector] only pushes scalars.
 ##
-## Every layer except the lens is additive, so the universe floats over the interface instead
-## of replacing it: buttons, text and the chat stay visible while the stars are in front.
+## The universe is drawn twice on every frame and both passes are always on, so no page is ever
+## left with nothing to look at: an ink pass lays dark pigment that reads on a light interface,
+## a glow pass adds light that reads on a dark one. Nothing here inspects the theme.
 ##
 ## Layers, bottom to top:
-##   1. deep-space light (distant stars, dust lanes)      — sf_backdrop.gdshader (additive)
-##   2. universe stars and nebula gas (the ten forms)   — sf_particle.gdshader (additive)
-##   3. foreground out-of-focus dust motes                — sf_particle.gdshader layer 3
-##   4. cinema light (bloom, ring, shockwave, flare)       — sf_light.gdshader (additive)
-##   5. gravitational lens and event horizon              — sf_lens.gdshader (masked)
+##   1. deep-space light (distant stars, dust lanes)       — sf_backdrop.gdshader (additive)
+##   2. ink under the particles (dark dust)                — sf_particle_ink.gdshader (mix)
+##   3. universe stars and nebula gas (the ten forms)      — sf_particle.gdshader (additive)
+##   4. foreground out-of-focus dust motes                 — sf_particle.gdshader layer 3
+##   5. cinema light (bloom, ring, shockwave, flare)       — sf_light.gdshader (additive)
+##   6. gravitational lens and event horizon               — sf_lens.gdshader (masked)
 ##
 ## The lens is the only pass that reads the frame, and it composites back only inside a soft
 ## disk around the horizon, so the rest of the interface is never touched.
 
-const PARTICLE_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_particle.gdshader")
+## Two particle shaders share one body: `blend_mix` on a near-black palette for the ink, `blend_add`
+## on the neon palette for the glow. Both run every frame, which is what makes any background show
+## something without the effect branching on the theme.
+const PARTICLE_GLOW_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_particle.gdshader")
+const PARTICLE_INK_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_particle_ink.gdshader")
 const SKY_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_backdrop.gdshader")
 const LIGHT_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_light.gdshader")
 const LENS_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_lens.gdshader")
@@ -38,12 +44,10 @@ var director := StellarFieldDirector.new()
 var sky: ColorRect
 var light: ColorRect
 var lens: ColorRect
-var star_layer: MultiMeshInstance2D
-var gas_layer: MultiMeshInstance2D
-var mote_layer: MultiMeshInstance2D
 var sky_material: ShaderMaterial
 var light_material: ShaderMaterial
 var lens_material: ShaderMaterial
+## Both passes of all three particle layers: the uniforms are identical, so they are pushed together.
 var particle_materials: Array[ShaderMaterial] = []
 var pointer := Vector2.ZERO
 var pointer_strength := 0.0
@@ -99,9 +103,9 @@ func build_layers() -> void:
 	light_material.shader = LIGHT_SHADER
 
 	var counts := particle_counts()
-	star_layer = make_particle_layer(int(counts["stars"]), 1)
-	gas_layer = make_particle_layer(int(counts["gas"]), 2)
-	mote_layer = make_particle_layer(int(counts["motes"]), 3)
+	make_particle_layer(int(counts["stars"]), 1)
+	make_particle_layer(int(counts["gas"]), 2)
+	make_particle_layer(int(counts["motes"]), 3)
 
 	light = make_surface("Light", light_material)
 	lens_material = ShaderMaterial.new()
@@ -127,7 +131,9 @@ func particle_counts() -> Dictionary:
 	return {"stars": STAR_COUNT_DESKTOP, "gas": GAS_COUNT_DESKTOP, "motes": MOTE_COUNT_DESKTOP}
 
 
-func make_particle_layer(instance_count: int, layer: int) -> MultiMeshInstance2D:
+## One layer, two passes over the same instances: the ink goes down first and the glow on top. The
+## multimesh is shared, so the second pass costs a draw call, not a second copy of the particles.
+func make_particle_layer(instance_count: int, layer: int) -> void:
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_2D
 	multimesh.use_colors = false
@@ -135,16 +141,23 @@ func make_particle_layer(instance_count: int, layer: int) -> MultiMeshInstance2D
 	multimesh.instance_count = maxi(instance_count, 1)
 	for index in range(multimesh.instance_count):
 		multimesh.set_instance_transform_2d(index, Transform2D.IDENTITY)
+	make_particle_pass(multimesh, layer, PARTICLE_INK_SHADER, "Ink")
+	make_particle_pass(multimesh, layer, PARTICLE_GLOW_SHADER, "Glow")
+	pass
+
+
+func make_particle_pass(multimesh: MultiMesh, layer: int, shader: Shader, node_name: String) -> void:
 	var material := ShaderMaterial.new()
-	material.shader = PARTICLE_SHADER
+	material.shader = shader
 	material.set_shader_parameter("layer", layer)
 	particle_materials.append(material)
 	var instance := MultiMeshInstance2D.new()
+	instance.name = "%s%d" % [node_name, layer]
 	instance.multimesh = multimesh
 	instance.material = material
 	instance.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	add_child(instance)
-	return instance
+	pass
 
 
 func on_resized_frame() -> void:

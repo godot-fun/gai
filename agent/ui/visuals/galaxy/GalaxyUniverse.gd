@@ -1,4 +1,4 @@
-class_name GodModeUniverse
+class_name GalaxyUniverse
 extends RefCounted
 
 ## Cosmic state machine — port of `src/app/Universe.ts`.
@@ -15,9 +15,9 @@ extends RefCounted
 ## show instead of jumping.
 
 ## Ids 0-4 are the original five. The fourteen after them extend the set with the same rules (one
-## procedural function per form, seeds in, no state): see `gm_shapes.gdshaderinc`. Form ids are
+## procedural function per form, seeds in, no state): see `galaxy_shapes.gdshaderinc`. Form ids are
 ## shader ids, so new forms are only ever appended.
-enum Form { GALAXY, BLACK_HOLE, DNA, NEBULA, SINGULARITY, PULSAR, PLANET_RING, WORMHOLE, SUPERNOVA, GLOBULAR_CLUSTER, COSMIC_WEB, COMET, GALAXY_MERGER, STELLAR_STREAM, BIPOLAR_NEBULA, CORONA_LOOPS, DARK_NEBULA, GAI, GAI_NAME }
+enum Form { GALAXY, BLACK_HOLE, DNA, NEBULA, SINGULARITY, PULSAR, RINGS, WORMHOLE, SUPERNOVA, GLOBULAR_CLUSTER, COSMIC_WEB, COMET, GALAXY_MERGER, STELLAR_STREAM, HOURGLASS, CORONA, UMBRA, GAI, GAI_NAME }
 
 const FORM_COUNT := 19
 const BLACK_HOLE := Form.BLACK_HOLE
@@ -28,14 +28,14 @@ const WORMHOLE := Form.WORMHOLE
 const FORM_ORDER: Array[int] = [
 	Form.GALAXY,
 	Form.COMET,
-	Form.DARK_NEBULA,
+	Form.UMBRA,
 	Form.BLACK_HOLE,
 	Form.DNA,
 	Form.PULSAR,
 	Form.NEBULA,
-	Form.BIPOLAR_NEBULA,
-	Form.PLANET_RING,
-	Form.CORONA_LOOPS,
+	Form.HOURGLASS,
+	Form.RINGS,
+	Form.CORONA,
 	Form.WORMHOLE,
 	Form.SUPERNOVA,
 	Form.GLOBULAR_CLUSTER,

@@ -45,7 +45,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 			{"type": VisualControl.Type.SEMANTIC_BLACK_HOLE, "label": "Semantic Black Hole"},
 			{"type": VisualControl.Type.EVENT_HORIZON, "label": "Event Horizon"},
 			{"type": VisualControl.Type.STELLAR_FIELD, "label": "Stellar Field"},
-			{"type": VisualControl.Type.GOD_MODE, "label": "God Mode"},
+			{"type": VisualControl.Type.GALAXY, "label": "Galaxy"},
 			{"type": VisualControl.Type.SOLAR_SYSTEM, "label": "Solar System"},
 			{"type": VisualControl.Type.SHELLS, "label": "Shells"},
 			{"type": VisualControl.Type.PILLARS, "label": "Pillars"},

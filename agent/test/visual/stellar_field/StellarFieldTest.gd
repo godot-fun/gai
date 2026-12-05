@@ -4,7 +4,9 @@ extends RefCounted
 ## call. These cover the contract between the director and sf_particle.gdshader: slot order,
 ## one-hot morphs, normalised weights and the shots every form needs.
 
-const SHADER_PATH := "res://agent/ui/visuals/stellar_field/sf_particle.gdshader"
+## The particle layer is split into one body plus a dark (additive) and an ink (mix) wrapper, so the
+## implementation is asserted once, in the body.
+const SHADER_PATH := "res://agent/ui/visuals/stellar_field/sf_particle_body.gdshaderinc"
 
 
 func make_director() -> StellarFieldDirector:
@@ -116,6 +118,7 @@ func shader_slots_match_the_director_test() -> void:
 ## XY plane) and the shader has to cancel the differential spin for both, or the letters turn
 ## edge-on within seconds. Asserted from source for the rotation half: shader code is not
 ## inspectable from a unit test.
+
 func brand_forms_face_the_camera_test() -> void:
 	for form: int in [StellarFieldDirector.Form.LOGO, StellarFieldDirector.Form.EMBLEM]:
 		var shot: Dictionary = StellarFieldDirector.SHOTS[form]
@@ -127,3 +130,51 @@ func brand_forms_face_the_camera_test() -> void:
 	assert(source.contains("sf_form_logo(s, k)"))
 	assert(source.contains("sf_form_emblem(s, k)"))
 	pass
+
+
+## Additive light is invisible on a white page, so the particle layer is drawn twice at once: an
+## ink pass (mix, near-black palette) under a glow pass (add). Both run on every frame and nothing
+## in the effect reads the theme, which is what keeps it visible without ever jumping colour.
+func ink_pass_runs_under_the_glow_pass_test() -> void:
+	var glow := StellarField.PARTICLE_GLOW_SHADER
+	var ink := StellarField.PARTICLE_INK_SHADER
+	assert(glow != ink, "the particle layer needs both passes")
+	assert(ink.resource_path.ends_with("sf_particle_ink.gdshader"), ink.resource_path)
+	var ink_source := FileAccess.get_file_as_string(ink.resource_path)
+	assert(ink_source.contains("#define SF_INK"))
+	assert(ink_source.contains("render_mode blend_mix"))
+	var glow_source := FileAccess.get_file_as_string(glow.resource_path)
+	assert(glow_source.contains("render_mode blend_add"))
+	# Both wrappers compile the same body, or the two passes drift apart.
+	var body_line := ""
+	for line: String in glow_source.split("\n"):
+		if line.contains("_body.gdshaderinc"):
+			body_line = line
+	assert(body_line != "", "%s includes no body" % glow.resource_path)
+	assert(ink_source.contains(body_line), "the ink wrapper must share the body")
+	# Ink first, glow on top: a light page sees the ink, a dark one sees the glow.
+	var effect := FileAccess.get_file_as_string("res://agent/ui/visuals/stellar_field/StellarField.gd")
+	var ink_pass := effect.find("make_particle_pass(multimesh, layer, PARTICLE_INK_SHADER")
+	var glow_pass := effect.find("make_particle_pass(multimesh, layer, PARTICLE_GLOW_SHADER")
+	assert(ink_pass > 0 and glow_pass > ink_pass, "the ink pass has to be added first")
+	pass
+
+
+## The effect must not switch anything on the theme: one look for every page, by design.
+func effect_never_reads_the_theme_test() -> void:
+	var effect := FileAccess.get_file_as_string("res://agent/ui/visuals/stellar_field/StellarField.gd")
+	for banned: String in ["theme_changed", "ThemeColor", "is_dark_theme", "uses_ink"]:
+		assert(not effect.contains(banned), "%s must not decide how the effect looks" % banned)
+	assert(not effect.contains("visible = not"))
+	pass
+
+
+## The ink palette lives beside the neon one in the shared include, so every layer inherits it.
+func ink_palette_lives_in_the_shared_include_test() -> void:
+	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/stellar_field/sf_common.gdshaderinc")
+	assert(source.contains("#ifdef SF_INK"))
+	assert(source.contains("vec3 sf_star_tint(float temperature, float heat) {"))
+	assert(source.count("vec3 sf_star_tint(") == 2, "one neon palette, one ink palette")
+	pass
+
+

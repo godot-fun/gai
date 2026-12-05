@@ -1,7 +1,7 @@
 ﻿shader_type canvas_item;
 render_mode blend_add, unshaded;
 
-// GOD MODE particle field — direct port of `src/shaders/particle.vert.glsl` and
+// GALAXY particle field — direct port of `src/shaders/particle.vert.glsl` and
 // `src/shaders/particle.frag.glsl`, with the GPGPU state folded into closed form.
 //
 // The WebGL original keeps velocity in a texture and integrates springs, collapse gravity,
@@ -10,7 +10,7 @@ render_mode blend_add, unshaded;
 // the turbulent flow field, the collapse pull and the blast impulse are evaluated per vertex,
 // which keeps every particle on the GPU and costs one draw call.
 //
-#include "res://agent/ui/visuals/god_mode/gm_shapes.gdshaderinc"
+#include "res://agent/ui/visuals/galaxy/galaxy_shapes.gdshaderinc"
 
 uniform float fade = 1.0;
 uniform float uBirth = 1.0;
@@ -72,12 +72,12 @@ void vertex() {
 		p += flow_noise(p * 0.32 + vec3(0.0, uTime * 0.06, uTime * 0.02)) * (turb * 0.22);
 	}
 	// a morph swirls the swarm before it settles
-	p = gm_rot_y(p, transition * 0.45);
+	p = galaxy_rot_y(p, transition * 0.45);
 
 	// ── birth: dust spirals in from the shell ──
 	float birth = smoothstep(b.y * 0.75, b.y * 0.75 + 0.25, uBirth);
 	if (uBirth < 0.999) {
-		vec3 shell = gm_rot_y(birth_shell(a, b), (1.0 - uBirth) * 2.2);
+		vec3 shell = galaxy_rot_y(birth_shell(a, b), (1.0 - uBirth) * 2.2);
 		p = mix(shell, p, birth);
 	}
 
@@ -102,7 +102,7 @@ void vertex() {
 	if (uBlast > 0.001) {
 		vec3 jitter = (vec3(a.z, b.y, a.y) - 0.5) * 0.8;
 		vec3 dir = normalize(p + jitter + 1e-4);
-		vec3 disk_normal = gm_rot_x(vec3(0.0, 1.0, 0.0), DISK_TILT);
+		vec3 disk_normal = galaxy_rot_x(vec3(0.0, 1.0, 0.0), DISK_TILT);
 		float planar = step(b.x, 0.55);
 		dir = normalize(mix(dir, dir - disk_normal * dot(dir, disk_normal) * 0.94, planar));
 		float rnd = hash11(a.w * 91.7 + b.x * 13.1);
