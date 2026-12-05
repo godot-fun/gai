@@ -19,8 +19,8 @@ const DARK_CONTROL_SURFACE := Color(0.11, 0.12, 0.15)
 const DARK_CHROME_SURFACE := Color(0.10, 0.11, 0.13)
 
 # Dark content surfaces -----------------------------------------------------------------------------------------------
-## Default dark content surface (#202124).
-const DARK_SURFACE := Color(0.13, 0.13, 0.14)
+## Default dark content surface, matching the IntelliJ IDEA New UI dark editor (#1E1F22).
+const DARK_SURFACE := Color(0.118, 0.122, 0.133)
 ## Material-style content layers. Each role sits one step further from [constant DARK_SURFACE], so a
 ## nested container is always lighter than the one it sits in. Solid colors keep that order exact:
 ## an alpha overlay would compound differently on every parent it happens to be drawn over.
