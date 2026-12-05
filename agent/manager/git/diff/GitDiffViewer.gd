@@ -7,7 +7,6 @@ extends CommonWindow
 const SCREEN_SIZE_RATIO := 0.80
 ## Give the editable current-file pane slightly more room than the read-only original pane.
 const INITIAL_LEFT_PANE_RATIO := 0.45
-const CHANGED_LINE_ALPHA := 0.22
 const COLLAPSED_CONTEXT_LINES := 3
 const OPEN_IN_EDITOR_ICON_PATH := "res://agent/asset/image/ui/open_in_new.svg"
 const COLLAPSE_UNCHANGED_ICON_PATH := "res://agent/asset/image/ui/unfold_less.svg"
@@ -22,7 +21,6 @@ const SOURCE_LINE_GUTTER := 0
 ## any realistic editor width.
 const FOLD_WAVE_TEXT := "⋯ ↕ "
 const FOLD_WAVE_LENGTH := 100
-const FOLD_LINE_ALPHA := 0.16
 
 var files: Array[GitDiffFile] = []
 var workspace: String = ""
@@ -684,17 +682,17 @@ func apply_changed_lines(changed: GitDiffParser.ChangedLines) -> void:
 		for edit in [left_edit, right_edit]:
 			for line in edit.get_line_count():
 				if collapsed_gap_at(edit, line) >= 0:
-					edit.set_line_background_color(line, Color(Colors.outline, FOLD_LINE_ALPHA))
+					edit.set_line_background_color(line, Colors.surface_container)
 	var left_index := invert_line_map(collapsed_left_line_map)
 	var right_index := invert_line_map(collapsed_right_line_map)
 	for line_number: int in changed.old_lines:
 		var index: int = left_index.get(line_number - 1, -1) if not collapsed_left_line_map.is_empty() else line_number - 1
 		if index >= 0 and index < left_edit.get_line_count():
-			left_edit.set_line_background_color(index, Color(Colors.error, CHANGED_LINE_ALPHA))
+			left_edit.set_line_background_color(index, Colors.error_surface)
 	for line_number: int in changed.new_lines:
 		var index: int = right_index.get(line_number - 1, -1) if not collapsed_right_line_map.is_empty() else line_number - 1
 		if index >= 0 and index < right_edit.get_line_count():
-			right_edit.set_line_background_color(index, Color(Colors.success, CHANGED_LINE_ALPHA))
+			right_edit.set_line_background_color(index, Colors.success_surface)
 	pass
 
 
@@ -834,7 +832,7 @@ func on_right_text_changed() -> void:
 		collapsed_right_source = collapsed_source_text(right_edit, collapsed_right_gaps)
 	var line := right_edit.get_caret_line()
 	if line >= 0 and line < right_edit.get_line_count():
-		right_edit.set_line_background_color(line, Color(Colors.success, CHANGED_LINE_ALPHA))
+		right_edit.set_line_background_color(line, Colors.success_surface)
 	refresh_actions()
 	run_current_git_diff()
 	pass

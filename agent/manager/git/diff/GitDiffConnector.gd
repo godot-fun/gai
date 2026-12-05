@@ -5,10 +5,6 @@ extends Control
 
 signal revert_requested(hunk_index: int)
 
-## Half of GitDiffViewer.CHANGED_LINE_ALPHA so the lane reads as a link, not part of either pane. Lower the
-## alpha rather than darkening the color: a darkened translucent fill turns darker than the background.
-const LANE_ALPHA := 0.11
-const FOLD_LINK_ALPHA := 0.5
 const MAX_FILLED_OFFSET_LINES := 3.0
 const CURVE_SEGMENTS := 12
 const REVERT_ICON_PATH := "res://agent/asset/image/ui/keyboard_double_arrow_right.svg"
@@ -97,9 +93,9 @@ func _draw() -> void:
 		var new_center: float = (new_rect.start + new_rect.end) * 0.5
 		var line_height := float(left_edit.get_line_height())
 		if absf(old_center - new_center) <= line_height * MAX_FILLED_OFFSET_LINES:
-			draw_filled_connector(old_rect, new_rect, Color(Colors.success, LANE_ALPHA))
+			draw_filled_connector(old_rect, new_rect, lane_color())
 		else:
-			draw_compact_connector(old_rect, new_rect, Color(Colors.success, LANE_ALPHA), index == active_hunk)
+			draw_compact_connector(old_rect, new_rect, lane_color(), index == active_hunk)
 		if revert_enabled:
 			draw_revert_button(index, old_rect)
 	pass
@@ -180,7 +176,7 @@ func draw_fold_links() -> void:
 	var left_offset := left_edit.global_position.y - global_position.y
 	var right_offset := right_edit.global_position.y - global_position.y
 	var left := minf(left_edit.global_position.x + left_edit.size.x - global_position.x, 0.0)
-	var color := Color(Colors.outline, FOLD_LINK_ALPHA)
+	var color := Color(Colors.outline, Weights.w_8)
 	for gap: int in left_lines:
 		if not right_lines.has(gap):
 			continue
@@ -188,6 +184,11 @@ func draw_fold_links() -> void:
 		var new_y := line_top(right_edit, right_lines[gap]) + right_offset + half_line
 		draw_clipped_polyline(curve_points(Vector2(left, old_y), Vector2(size.x, new_y)), color, ControlSize.border_xs, true)
 	pass
+
+
+## Halfway from the editor surface to the changed-line fill, so the lane stays lighter than either pane.
+func lane_color() -> Color:
+	return Colors.surface.lerp(Colors.success_surface, Weights.w_8)
 
 
 ## Smoothstep S-curve: leaves and enters horizontally.
