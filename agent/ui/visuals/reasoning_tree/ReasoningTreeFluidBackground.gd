@@ -8,6 +8,7 @@ const AGENT_SHADER: Shader = preload("res://agent/ui/visuals/reasoning_tree/Reas
 const DENSITY_SHADER: Shader = preload("res://agent/ui/visuals/reasoning_tree/ReasoningTreeFluidDensity.gdshader")
 const DEPOSIT_SHADER: Shader = preload("res://agent/ui/visuals/reasoning_tree/ReasoningTreeFluidDeposit.gdshader")
 const PARTICLE_SHADER: Shader = preload("res://agent/ui/visuals/reasoning_tree/ReasoningTreeFluidParticles.gdshader")
+const PARTICLE_INK_SHADER: Shader = preload("res://agent/ui/visuals/reasoning_tree/ReasoningTreeFluidParticlesInk.gdshader")
 const PARTICLE_COUNT := 3500
 const AGENT_SIDE := 64
 const AGENT_PASS_KINDS: PackedInt32Array = [0, 1]
@@ -198,6 +199,9 @@ func sync_simulation_size() -> void:
 func sync_palette() -> void:
 	if particle_material == null:
 		return
+	# Additive particles disappear against a white chat surface. Use the ink variant in the
+	# light theme while keeping the luminous additive pass for dark surfaces.
+	particle_material.shader = PARTICLE_SHADER if ThemeColor.is_dark_theme() else PARTICLE_INK_SHADER
 	particle_material.set_shader_parameter("slow_color", VisualColor.appearance_color(Color("1e3c64")))
 	particle_material.set_shader_parameter("middle_color", VisualColor.appearance_color(Color("00d9c0")))
 	particle_material.set_shader_parameter("fast_color", VisualColor.appearance_color(Color("fff09a")))

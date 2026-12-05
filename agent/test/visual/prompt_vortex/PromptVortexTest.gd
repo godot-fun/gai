@@ -32,6 +32,16 @@ static func vortex_paints_only_its_own_ink_test() -> void:
 	pass
 
 
+static func wordmark_uses_theme_ink_test() -> void:
+	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/prompt_vortex/PromptVortex.gdshader")
+	assert(source.contains("uniform vec4 logo_color"))
+	assert(source.contains("mix(ink_color.rgb, logo_color.rgb, logo_fade)"))
+	assert(source.contains("float logo_shimmer"))
+	assert(source.contains("sin(elapsed_ms"))
+	assert(not source.contains("mix(ink_color.rgb, vec3(1.0), logo_fade)"))
+	pass
+
+
 static func art_wall_keeps_every_prompt_row_test() -> void:
 	assert(PromptVortex.ART_LINES.size() == 65)
 	for line: String in PromptVortex.ART_LINES:

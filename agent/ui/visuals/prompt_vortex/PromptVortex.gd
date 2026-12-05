@@ -217,7 +217,10 @@ func _ready() -> void:
 	surface.material = vortex_material
 	add_child(surface)
 	build_textures()
+	gdf.events.theme_changed.connect(sync_theme_palette)
+	gdf.events.theme_color_changed.connect(sync_theme_palette)
 	rebuild_presentation()
+	sync_theme_palette()
 	pass
 
 
@@ -421,9 +424,20 @@ func rebuild_presentation() -> void:
 	vortex_material.set_shader_parameter("logo_cell_count", Vector2(logo_cells))
 	vortex_material.set_shader_parameter("logo_size_px", Vector2(logo_size))
 	vortex_material.set_shader_parameter("ink_color", TEXT_COLOR)
+	sync_theme_palette()
 	presentation_size = resolution
 	arm_render_targets()
 	apply_shader_state()
+	pass
+
+
+## Keep the central GAI wordmark legible on light surfaces while following the user's accent color.
+## [method VisualColor.appearance_color] turns bright accent colors into readable ink on light themes.
+func sync_theme_palette() -> void:
+	if vortex_material == null:
+		return
+	var logo_color := VisualColor.appearance_color(ThemeColor.accent_theme_color())
+	vortex_material.set_shader_parameter("logo_color", logo_color)
 	pass
 
 
