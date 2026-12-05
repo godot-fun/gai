@@ -16,6 +16,13 @@ class DiffHunk extends RefCounted:
 		new_count = p_new_count
 		pass
 
+	## Zero-based first line of the old block. An empty block (`-5,0`) sits after line 5, not on it.
+	func old_anchor() -> int:
+		return old_start - 1 if old_count > 0 else old_start
+
+	func new_anchor() -> int:
+		return new_start - 1 if new_count > 0 else new_start
+
 
 class ChangedLines extends RefCounted:
 	var old_lines: Array[int]
@@ -90,7 +97,10 @@ static func parse(file_patch: String) -> ParsedDiff:
 ## deletions, and renames where the two paths in the section header are not identical.
 static func extract_file_patch(patch: String, relative_path: String) -> String:
 	var normalized_path := relative_path.replace("\\", "/")
-	for section in FileUtils.normalize_line_endings_to_lf(patch).split("diff --git ", false):
+	# Split only on section headers at line start; file content may itself contain "diff --git ".
+	for section in (FileUtils.NEWLINE_LF + FileUtils.normalize_line_endings_to_lf(patch)).split(FileUtils.NEWLINE_LF + "diff --git ", false):
+		if not section.ends_with(FileUtils.NEWLINE_LF):
+			section += FileUtils.NEWLINE_LF
 		var candidate := "diff --git " + section
 		if candidate.begins_with("diff --git a/" + normalized_path + " b/" + normalized_path + FileUtils.NEWLINE_LF) \
 				or candidate.contains(FileUtils.NEWLINE_LF + "--- a/" + normalized_path + FileUtils.NEWLINE_LF) \

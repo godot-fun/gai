@@ -13,8 +13,9 @@ const REVERT_ICON_RASTER_SCALE := 2.0
 
 var left_edit: CodeEdit
 var right_edit: CodeEdit
-## (edit: CodeEdit, line: int) -> int; the collapsed-gap index on a marker row, or -1.
-var fold_gap_at: Callable
+## Collapsed-gap index -> marker row, per side; pushed by the viewer whenever the fold layout changes.
+var left_fold_lines: Dictionary[int, int] = {}
+var right_fold_lines: Dictionary[int, int] = {}
 class RevertButton:
 	var hunk_index: int
 	var rect: Rect2
@@ -46,16 +47,31 @@ var revert_icons: Dictionary[Color, Texture2D] = {}
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
-	tooltip_text = I18n.t("git.revert_change")
 	clip_contents = false
 	custom_minimum_size.x = ControlSize.lg
 	resized.connect(queue_redraw)
-	gdf.events.locale_changed.connect(apply_locale)
 	pass
 
 
-func apply_locale() -> void:
-	tooltip_text = I18n.t("git.revert_change")
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_MOUSE_EXIT and hovered_button >= 0:
+		hovered_button = -1
+		mouse_default_cursor_shape = Control.CURSOR_ARROW
+		queue_redraw()
+	pass
+
+
+## Only the revert buttons explain themselves; the empty lane shows no tooltip.
+func _get_tooltip(at_position: Vector2) -> String:
+	return I18n.t("git.revert_change") if button_at(at_position) >= 0 else StringUtils.EMPTY
+
+
+func set_fold_lines(left_side: bool, lines: Dictionary[int, int]) -> void:
+	if left_side:
+		left_fold_lines = lines
+	else:
+		right_fold_lines = lines
+	queue_redraw()
 	pass
 
 
@@ -85,8 +101,8 @@ func _draw() -> void:
 	draw_fold_links()
 	for index in hunks.size():
 		var hunk := hunks[index]
-		var old_rect := block_rect(left_edit, hunk.old_start, hunk.old_count)
-		var new_rect := block_rect(right_edit, hunk.new_start, hunk.new_count)
+		var old_rect := block_rect(left_edit, hunk.old_anchor(), hunk.old_count)
+		var new_rect := block_rect(right_edit, hunk.new_anchor(), hunk.new_count)
 		if old_rect.end < 0.0 and new_rect.end < 0.0 or old_rect.start > size.y and new_rect.start > size.y:
 			continue
 		var old_center: float = (old_rect.start + old_rect.end) * 0.5
@@ -166,12 +182,10 @@ func draw_filled_connector(old_rect: LineBlock, new_rect: LineBlock, color: Colo
 
 ## Links each collapsed-gap marker row on the left to the row with the same gap on the right.
 func draw_fold_links() -> void:
-	if not fold_gap_at.is_valid():
+	var left_lines := left_fold_lines
+	var right_lines := right_fold_lines
+	if left_lines.is_empty() or right_lines.is_empty():
 		return
-	var left_lines := fold_marker_lines(left_edit)
-	if left_lines.is_empty():
-		return
-	var right_lines := fold_marker_lines(right_edit)
 	var half_line := float(left_edit.get_line_height()) * 0.5
 	var left_offset := left_edit.global_position.y - global_position.y
 	var right_offset := right_edit.global_position.y - global_position.y
@@ -201,15 +215,6 @@ func curve_points(from: Vector2, to: Vector2) -> PackedVector2Array:
 	return points
 
 
-func fold_marker_lines(edit: CodeEdit) -> Dictionary[int, int]:
-	var result: Dictionary[int, int] = {}
-	for line in edit.get_line_count():
-		var gap: int = fold_gap_at.call(edit, line)
-		if gap >= 0:
-			result[gap] = line
-	return result
-
-
 func draw_clipped_polyline(points: PackedVector2Array, color: Color, width: float, antialiased: bool = false) -> void:
 	var bounds := PackedVector2Array([Vector2(-size.x, 0.0), Vector2(size.x * 2.0, 0.0), Vector2(size.x * 2.0, size.y), Vector2(-size.x, size.y)])
 	for clipped: PackedVector2Array in Geometry2D.intersect_polyline_with_polygon(points, bounds):
@@ -229,17 +234,21 @@ func draw_compact_connector(old_rect: LineBlock, new_rect: LineBlock, color: Col
 	pass
 
 
-func block_rect(edit: CodeEdit, one_based_start: int, line_count: int) -> LineBlock:
+## [param anchor] is the zero-based first row of the block; an empty block is a thin bar on the
+## boundary above that row (below the last row when it is past the end).
+func block_rect(edit: CodeEdit, anchor: int, line_count: int) -> LineBlock:
 	# Convert editor-local line Y into connector space (covers stylebox top margin + scroll).
 	var y_offset := edit.global_position.y - global_position.y
 	var line_height := float(edit.get_line_height())
 	var total_lines := edit.get_line_count()
 	if total_lines <= 0:
 		return LineBlock.new(y_offset, y_offset + line_height * 0.32)
-	var start_line := clampi(one_based_start - 1, 0, total_lines - 1)
-	var top := line_top(edit, start_line) + y_offset
 	if line_count <= 0:
-		return LineBlock.new(top, top + line_height * 0.32)
+		var boundary := line_top(edit, total_lines - 1) + line_height if anchor >= total_lines else line_top(edit, maxi(anchor, 0))
+		boundary += y_offset
+		return LineBlock.new(boundary - line_height * 0.16, boundary + line_height * 0.16)
+	var start_line := clampi(anchor, 0, total_lines - 1)
+	var top := line_top(edit, start_line) + y_offset
 	var end_line := clampi(start_line + line_count - 1, start_line, total_lines - 1)
 	return LineBlock.new(top, line_top(edit, end_line) + line_height + y_offset)
 

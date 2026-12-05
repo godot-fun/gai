@@ -93,6 +93,37 @@ func maps_lines_inside_expanded_and_collapsed_hunks_test() -> void:
 	pass
 
 
+func maps_lines_around_pure_insertion_test() -> void:
+	var viewer := GitDiffViewer.new()
+	# "-5,0 +6,2": two lines inserted after old line 5; old line 5 (index 4) is still before it.
+	viewer.displayed_hunks = [GitDiffParser.DiffHunk.new(5, 0, 6, 2)]
+	assert(viewer.map_diff_line(4.0, true) == 4.0)
+	assert(viewer.map_diff_line(5.0, true) == 7.0)
+	assert(viewer.map_diff_line(7.0, false) == 5.0)
+	viewer.free()
+	pass
+
+
+func pending_diff_blocks_hunk_revert_test() -> void:
+	var file := GitDiffFile.new()
+	file.old_path = "demo.gd"
+	file.new_path = "demo.gd"
+	file.old_text = "a\nold\nc"
+	file.new_text = "a\nnew\nc"
+	var viewer := GitDiffViewer.new()
+	viewer.files = [file]
+	viewer.load_selected_file()
+	viewer.displayed_hunks = [GitDiffParser.DiffHunk.new(2, 1, 2, 1)]
+	viewer.diff_pending = true
+	viewer.revert_hunk(0)
+	assert(viewer.right_edit.text == file.new_text)
+	viewer.diff_pending = false
+	viewer.revert_hunk(0)
+	assert(viewer.right_edit.text == file.old_text)
+	viewer.free()
+	pass
+
+
 func hunk_navigation_moves_caret_test() -> void:
 	var viewer := GitDiffViewer.new()
 	viewer.right_edit.text = "one\ntwo\nthree\nfour\nfive"

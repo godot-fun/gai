@@ -152,3 +152,15 @@ static func extract_file_patch_normalizes_windows_path_test() -> void:
 	var patch := "diff --git a/folder/demo.gd b/folder/demo.gd\n--- a/folder/demo.gd\n+++ b/folder/demo.gd\n@@ -1 +1 @@\n-old\n+new\n"
 	assert(GitDiffParser.extract_file_patch(patch, r"folder\demo.gd").contains("+new"))
 	pass
+
+
+static func extract_file_patch_ignores_header_text_inside_content_test() -> void:
+	var patch := "diff --git a/doc.md b/doc.md\n--- a/doc.md\n+++ b/doc.md\n@@ -1 +1,2 @@\n line\n+example: diff --git a/x b/x\n"
+	assert(GitDiffParser.extract_file_patch(patch, "doc.md").ends_with("+example: diff --git a/x b/x\n"))
+	pass
+
+
+static func hunk_anchor_test() -> void:
+	assert(GitDiffParser.DiffHunk.new(5, 2, 5, 0).old_anchor() == 4)
+	assert(GitDiffParser.DiffHunk.new(5, 2, 5, 0).new_anchor() == 5)
+	pass

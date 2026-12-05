@@ -21,6 +21,8 @@ const SOURCE_LINE_GUTTER := 0
 ## any realistic editor width.
 const FOLD_WAVE_TEXT := "⋯ ↕ "
 const FOLD_WAVE_LENGTH := 100
+## Typing restarts this delay so a burst of keystrokes spawns one git process, not one per key.
+const LIVE_DIFF_DEBOUNCE_SECONDS := 0.2
 
 var files: Array[GitDiffFile] = []
 var workspace: String = ""
@@ -34,6 +36,12 @@ var suppress_text_changed := false
 ## Both scrollbars emit when assigned, so this guard prevents left/right signal recursion.
 var syncing_scroll := false
 var displayed_changed := GitDiffParser.ChangedLines.new()
+## True from an edit until its live diff lands; hunk line numbers are stale meanwhile, so hunk
+## revert and hunk navigation wait.
+var diff_pending := false
+var live_diff_timer: Timer
+## Tinted SVG rasters keyed by path + color; refresh paths run after every live diff.
+var icon_cache: Dictionary[String, Texture2D] = {}
 
 var path_label: Label
 var position_label: Label
@@ -198,8 +206,12 @@ func build_ui() -> void:
 	right_edit = make_code_edit(true)
 	connector = GitDiffConnector.new()
 	connector.set_editors(left_edit, right_edit)
-	connector.fold_gap_at = collapsed_gap_at
 	connector.revert_requested.connect(revert_hunk)
+	live_diff_timer = Timer.new()
+	live_diff_timer.one_shot = true
+	live_diff_timer.wait_time = LIVE_DIFF_DEBOUNCE_SECONDS
+	live_diff_timer.timeout.connect(run_current_git_diff)
+	add_child(live_diff_timer)
 	left_edit.get_v_scroll_bar().value_changed.connect(on_left_scroll)
 	right_edit.get_v_scroll_bar().value_changed.connect(on_right_scroll)
 	right_edit.text_changed.connect(on_right_text_changed)
@@ -386,7 +398,9 @@ func load_selected_file() -> void:
 	suppress_text_changed = false
 	left_edit.editable = false
 	right_edit.editable = file.can_edit()
-	connector.set_revert_enabled(file.can_edit())
+	live_diff_timer.stop()
+	diff_pending = false
+	refresh_revert_enabled()
 	left_edit.scroll_vertical = 0
 	right_edit.scroll_vertical = 0
 	collapse_left_scroll_bar()
@@ -442,6 +456,8 @@ func set_collapse_unchanged(enabled: bool) -> void:
 		collapsed_right_line_map.clear()
 		collapsed_left_gaps.clear()
 		collapsed_right_gaps.clear()
+		connector.set_fold_lines(true, {})
+		connector.set_fold_lines(false, {})
 		show_source_line_gutter(false)
 		right_edit.set_caret_line(clampi(caret_source, 0, right_edit.get_line_count() - 1))
 		right_edit.set_caret_column(0)
@@ -499,7 +515,7 @@ func build_collapsed_text(source_text: String, old_side: bool, gaps: Dictionary[
 	var cursor := 0
 	for hunk_index in displayed_hunks.size():
 		var hunk := displayed_hunks[hunk_index]
-		var start := hunk.old_start - 1 if old_side else hunk.new_start - 1
+		var start := hunk.old_anchor() if old_side else hunk.new_anchor()
 		var count := hunk.old_count if old_side else hunk.new_count
 		var visible_start := clampi(start - COLLAPSED_CONTEXT_LINES, 0, source_lines.size())
 		var visible_end := clampi(start + maxi(count, 1) + COLLAPSED_CONTEXT_LINES, 0, source_lines.size())
@@ -517,12 +533,12 @@ func build_collapsed_text(source_text: String, old_side: bool, gaps: Dictionary[
 func append_collapsed_gap(result: PackedStringArray, gaps: Dictionary[int, PackedStringArray], markers: Dictionary[int, int], source_lines: PackedStringArray, gap_start: int, gap_end: int, gap_index: int) -> void:
 	markers[result.size()] = gap_index
 	gaps[gap_index] = source_lines.slice(gap_start, gap_end)
-	result.append(collapsed_gap_text(gap_end - gap_start))
+	result.append(collapsed_gap_text())
 	pass
 
 
 ## Every marker shares this text; gutter metadata, not the text, identifies which gap it hides.
-func collapsed_gap_text(_line_count: int) -> String:
+func collapsed_gap_text() -> String:
 	return FOLD_WAVE_TEXT.repeat(FOLD_WAVE_LENGTH)
 
 
@@ -536,7 +552,7 @@ func collapsed_gap_at(edit: CodeEdit, line: int) -> int:
 ## false when an edit damaged a marker line, so the caller can discard that edit.
 func refresh_collapsed_lines(edit: CodeEdit, gaps: Dictionary[int, PackedStringArray], line_map: Array[int]) -> bool:
 	line_map.clear()
-	var seen: Dictionary[int, bool] = {}
+	var seen: Dictionary[int, int] = {}
 	var source_line := 0
 	var number_color := edit.get_theme_color("line_number_color")
 	for line in edit.get_line_count():
@@ -547,16 +563,19 @@ func refresh_collapsed_lines(edit: CodeEdit, gaps: Dictionary[int, PackedStringA
 			edit.set_line_gutter_text(line, SOURCE_LINE_GUTTER, str(source_line + 1))
 			source_line += 1
 			continue
-		if seen.has(gap) or not gaps.has(gap) or edit.get_line(line) != collapsed_gap_text(gaps[gap].size()):
+		if seen.has(gap) or not gaps.has(gap) or edit.get_line(line) != collapsed_gap_text():
 			return false
-		seen[gap] = true
+		seen[gap] = line
 		line_map.append(-1)
 		edit.set_line_gutter_text(line, SOURCE_LINE_GUTTER, "⋯")
 		source_line += gaps[gap].size()
 	var font := edit.get_theme_font("font")
 	var digits := str(maxi(source_line, 1)).length()
 	edit.set_gutter_width(SOURCE_LINE_GUTTER, ceili(font.get_string_size("0".repeat(digits), HORIZONTAL_ALIGNMENT_LEFT, -1, edit.get_theme_font_size("font_size")).x) + Margin.ma_2)
-	return seen.size() == gaps.size()
+	if seen.size() != gaps.size():
+		return false
+	connector.set_fold_lines(edit == left_edit, seen)
+	return true
 
 
 ## Full source text of a collapsed pane: marker lines expand back to the lines they hide.
@@ -737,21 +756,31 @@ func display_hunks() -> Array[GitDiffParser.DiffHunk]:
 	if not collapse_unchanged:
 		return displayed_hunks
 	var result: Array[GitDiffParser.DiffHunk] = []
+	var left_index := invert_line_map(collapsed_left_line_map)
+	var right_index := invert_line_map(collapsed_right_line_map)
 	for hunk in displayed_hunks:
-		var old_start := source_to_display_nearest(collapsed_left_line_map, hunk.old_start - 1) + 1 if hunk.old_start > 0 else 0
-		var new_start := source_to_display_nearest(collapsed_right_line_map, hunk.new_start - 1) + 1 if hunk.new_start > 0 else 0
+		var old_start := source_to_display(collapsed_left_line_map, left_index, hunk.old_start - 1) + 1 if hunk.old_start > 0 else 0
+		var new_start := source_to_display(collapsed_right_line_map, right_index, hunk.new_start - 1) + 1 if hunk.new_start > 0 else 0
 		result.append(GitDiffParser.DiffHunk.new(old_start, hunk.old_count, new_start, hunk.new_count))
 	return result
+
+
+## Hunk starts are visible context lines, so the inverted map almost always answers in O(1).
+static func source_to_display(line_map: Array[int], index: Dictionary[int, int], source_line: int) -> int:
+	return index[source_line] if index.has(source_line) else source_to_display_nearest(line_map, source_line)
 
 
 func run_current_git_diff() -> void:
 	if not is_inside_tree():
 		return
+	live_diff_timer.stop()
 	var old_text := left_source_text()
 	var new_text := right_source_text()
 	var result := await GitHelper.async_diff_texts(old_text, new_text)
 	if not is_inside_tree() or old_text != left_source_text() or new_text != right_source_text():
 		return
+	diff_pending = false
+	refresh_revert_enabled()
 	if result.exit_code != 0 and result.exit_code != 1:
 		Log.error("live git diff failed exit:[{}] output:[{}]", result.exit_code, result.output.build_string())
 		return
@@ -784,12 +813,19 @@ func refresh_collapse_button() -> void:
 		return
 	collapse_unchanged_button.tooltip_text = I18n.t("git.expand_unchanged") if collapse_unchanged else I18n.t("git.collapse_unchanged")
 	var icon_path := EXPAND_UNCHANGED_ICON_PATH if collapse_unchanged else COLLAPSE_UNCHANGED_ICON_PATH
-	collapse_unchanged_button.icon = ImageHelper.tint_svg(icon_path, Colors.primary_text, ICON_RASTER_SCALE)
+	collapse_unchanged_button.icon = tinted_icon(icon_path, Colors.primary_text)
 	pass
 
 
+func tinted_icon(path: String, color: Color) -> Texture2D:
+	var key := path + "#" + color.to_html()
+	if not icon_cache.has(key):
+		icon_cache[key] = ImageHelper.tint_svg(path, color, ICON_RASTER_SCALE)
+	return icon_cache[key]
+
+
 func select_relative_hunk(offset: int) -> void:
-	if displayed_hunks.is_empty():
+	if displayed_hunks.is_empty() or diff_pending:
 		return
 	selected_hunk = posmod(selected_hunk + offset, displayed_hunks.size())
 	var hunk := displayed_hunks[selected_hunk]
@@ -818,6 +854,11 @@ func refresh_actions() -> void:
 	pass
 
 
+func refresh_revert_enabled() -> void:
+	connector.set_revert_enabled(not files.is_empty() and files[selected_index].can_edit() and not diff_pending)
+	pass
+
+
 func on_right_text_changed() -> void:
 	if suppress_text_changed:
 		return
@@ -834,7 +875,11 @@ func on_right_text_changed() -> void:
 	if line >= 0 and line < right_edit.get_line_count():
 		right_edit.set_line_background_color(line, Colors.success_surface)
 	refresh_actions()
-	run_current_git_diff()
+	if not diff_pending:
+		diff_pending = true
+		refresh_revert_enabled()
+	if live_diff_timer.is_inside_tree():
+		live_diff_timer.start()
 	pass
 
 
@@ -853,7 +898,7 @@ func revert_current() -> void:
 
 ## Restores only one right-side hunk from the immutable left snapshot.
 func revert_hunk(hunk_index: int) -> void:
-	if hunk_index < 0 or hunk_index >= displayed_hunks.size() or not files[selected_index].can_edit():
+	if diff_pending or hunk_index < 0 or hunk_index >= displayed_hunks.size() or not files[selected_index].can_edit():
 		return
 	var hunk := displayed_hunks[hunk_index]
 	replace_right_source(revert_hunk_text(left_source_text(), right_source_text(), hunk), hunk.new_start - 1)
@@ -885,8 +930,8 @@ static func revert_hunk_text(old_text: String, new_text: String, hunk: GitDiffPa
 	var new_lines := new_text.split(FileUtils.NEWLINE_LF, true)
 	var old_count := hunk.old_count
 	var new_count := hunk.new_count
-	var old_start := hunk.old_start - 1 if old_count > 0 else hunk.old_start
-	var new_start := hunk.new_start - 1 if new_count > 0 else hunk.new_start
+	var old_start := hunk.old_anchor()
+	var new_start := hunk.new_anchor()
 	var result := PackedStringArray()
 	for index in clampi(new_start, 0, new_lines.size()):
 		result.append(new_lines[index])
@@ -958,9 +1003,9 @@ func sync_vertical_scroll(source: CodeEdit, target: CodeEdit, value: float) -> v
 func map_diff_line(source_line: float, old_to_new: bool) -> float:
 	var delta := 0.0
 	for hunk: GitDiffParser.DiffHunk in displayed_hunks:
-		var source_start := float(hunk.old_start if old_to_new else hunk.new_start) - 1.0
+		var source_start := float(hunk.old_anchor() if old_to_new else hunk.new_anchor())
 		var source_count := float(hunk.old_count if old_to_new else hunk.new_count)
-		var target_start := float(hunk.new_start if old_to_new else hunk.old_start) - 1.0
+		var target_start := float(hunk.new_anchor() if old_to_new else hunk.old_anchor())
 		var target_count := float(hunk.new_count if old_to_new else hunk.old_count)
 		if source_line < source_start:
 			return maxf(source_line + delta, 0.0)
@@ -1009,7 +1054,7 @@ func apply_theme() -> void:
 		label.add_theme_font_override("font", Fonts.regular())
 	for label in heading_labels:
 		label.add_theme_color_override("font_color", Colors.secondary_text)
-	open_editor_button.icon = ImageHelper.tint_svg(OPEN_IN_EDITOR_ICON_PATH, Colors.primary_text, ICON_RASTER_SCALE)
+	open_editor_button.icon = tinted_icon(OPEN_IN_EDITOR_ICON_PATH, Colors.primary_text)
 	# The artwork fills ~70% of this SVG's 24px canvas, so icon_md lands between the too-thin
 	# icon_sm and the too-heavy icon_lg inside a sm button; the square texture means icon_max_width
 	# limits both edges.
@@ -1027,7 +1072,6 @@ func apply_theme() -> void:
 	collapse_left_scroll_bar()
 	if not files.is_empty():
 		apply_syntax_highlighting(files[selected_index].display_path())
-	if not files.is_empty():
 		apply_changed_lines(displayed_changed)
 	connector.queue_redraw()
 	pass
