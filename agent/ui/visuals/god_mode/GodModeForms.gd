@@ -54,6 +54,9 @@ func _draw() -> void:
 	for index in range(count):
 		var weight := clampf(weights[index], 0.0, 1.0)
 		var width := base_width + extra * weight
+		# a dark backing under every mark: the pale gold alone disappears on a white page, and
+		# on a dark one black-on-black is invisible, so this needs no theme lookup either
+		draw_rect(Rect2(x - 1.0, y - 1.5, width + 2.0, height + 3.0), Color(0.0, 0.0, 0.0, 0.26 * fade))
 		var color := TICK_COLOR
 		color.a = (0.14 + 0.66 * weight) * fade
 		draw_rect(Rect2(x, y, width, height), color)

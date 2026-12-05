@@ -9,6 +9,8 @@ const UNIVERSE_SCRIPT := "res://agent/ui/visuals/god_mode/GodModeUniverse.gd"
 const CAMERA_SCRIPT := "res://agent/ui/visuals/god_mode/GodModeCamera.gd"
 const FORMS_SCRIPT := "res://agent/ui/visuals/god_mode/GodModeForms.gd"
 const PARTICLE_SHADER := "res://agent/ui/visuals/god_mode/gm_particle.gdshader"
+const INK_SHADER := "res://agent/ui/visuals/god_mode/gm_ink.gdshader"
+const SWARM_SHADER := "res://agent/ui/visuals/god_mode/gm_swarm.gdshaderinc"
 const MOTE_SHADER := "res://agent/ui/visuals/god_mode/gm_motes.gdshader"
 const BACKDROP_SHADER := "res://agent/ui/visuals/god_mode/gm_backdrop.gdshader"
 const LIGHT_SHADER := "res://agent/ui/visuals/god_mode/gm_light.gdshader"
@@ -32,7 +34,7 @@ static func preview_registers_effect_test() -> void:
 
 
 static func shaders_exist_test() -> void:
-	for path: String in [PARTICLE_SHADER, MOTE_SHADER, BACKDROP_SHADER, LIGHT_SHADER, LENS_SHADER]:
+	for path: String in [PARTICLE_SHADER, INK_SHADER, MOTE_SHADER, BACKDROP_SHADER, LIGHT_SHADER, LENS_SHADER]:
 		assert(load(path) is Shader)
 	var effect := GodMode.new()
 	assert(effect.star_count() > 0)
@@ -46,10 +48,30 @@ static func shaders_exist_test() -> void:
 ## Every particle's position is generated on the GPU from its instance id: the CPU may never
 ## upload per-particle data. The shaders must therefore not sample a simulation texture.
 static func particles_are_pure_gpu_test() -> void:
-	var particle := FileAccess.get_file_as_string(PARTICLE_SHADER)
-	assert(particle.contains("uint id = uint(INSTANCE_ID) + 1u;"))
-	assert(not particle.contains("sampler2D"))
+	var swarm := FileAccess.get_file_as_string(SWARM_SHADER)
+	assert(swarm.contains("uint id = uint(INSTANCE_ID) + 1u;"))
+	assert(not swarm.contains("sampler2D"))
 	assert(FileAccess.get_file_as_string(UNIVERSE_SCRIPT).contains("static func smooth01("))
+	pass
+
+
+## One swarm, two blends: the additive pass and the subtracted pass share the same body, so
+## they can never drift into drawing two different pictures.
+static func one_swarm_two_blends_test() -> void:
+	for path: String in [PARTICLE_SHADER, INK_SHADER]:
+		assert(FileAccess.get_file_as_string(path).contains("gm_swarm.gdshaderinc"))
+	var particle := FileAccess.get_file_as_string(PARTICLE_SHADER)
+	var ink := FileAccess.get_file_as_string(INK_SHADER)
+	assert(particle.contains("render_mode blend_add"))
+	assert(ink.contains("render_mode blend_sub"))
+	# neither wrapper may carry its own copy of the swarm maths
+	assert(not particle.contains("INSTANCE_ID"))
+	assert(not ink.contains("INSTANCE_ID"))
+	# the body picks its blend from a uniform, and the ink pass is the stronger of the two
+	var swarm := FileAccess.get_file_as_string(SWARM_SHADER)
+	assert(swarm.contains("mix(light, ink, uInk)"))
+	assert(FileAccess.get_file_as_string(EFFECT_SCRIPT).contains("ink_material.set_shader_parameter(\"uInk\", 1.0)"))
+	assert(FileAccess.get_file_as_string(EFFECT_SCRIPT).contains("ink_layer = make_particle_layer(swarm_mesh, ink_material)"))
 	pass
 
 
@@ -238,10 +260,15 @@ static func blast_is_throttled_test() -> void:
 
 
 static func interface_stays_readable_test() -> void:
-	# The universe is light over the app, never a backdrop: every layer that paints matter
-	# only adds light. The lens is the one pass that replaces pixels, and only around the hole.
+	# The universe paints matter on two blends and never as an opaque backdrop: light is added
+	# (dark pages) and the same light is subtracted as ink (light pages). Additive light alone is
+	# invisible on white, and subtracted light alone is invisible on black; neither pass asks the
+	# theme which one is on screen. The lens is the only pass that replaces pixels.
 	for additive_path: String in [BACKDROP_SHADER, PARTICLE_SHADER, MOTE_SHADER, LIGHT_SHADER]:
 		assert(FileAccess.get_file_as_string(additive_path).contains("render_mode blend_add"))
+	assert(FileAccess.get_file_as_string(INK_SHADER).contains("render_mode blend_sub"))
+	# the effect must own a material for the ink pass, or the shader would never be drawn
+	assert(FileAccess.get_file_as_string(EFFECT_SCRIPT).contains("ink_material.shader = INK_SHADER"))
 	var lens := FileAccess.get_file_as_string(LENS_SHADER)
 	assert(lens.contains("hint_screen_texture"))
 	assert(not lens.contains("render_mode blend_add"))
@@ -260,7 +287,7 @@ static func no_text_no_audio_no_letterbox_test() -> void:
 		assert(not source.contains("uLetterbox"))
 		assert(not source.contains("AudioStream"))
 		assert(not source.contains("Audio."))
-	for path: String in [PARTICLE_SHADER, MOTE_SHADER, BACKDROP_SHADER, LIGHT_SHADER, LENS_SHADER]:
+	for path: String in [PARTICLE_SHADER, INK_SHADER, SWARM_SHADER, MOTE_SHADER, BACKDROP_SHADER, LIGHT_SHADER, LENS_SHADER]:
 		var source := FileAccess.get_file_as_string(path)
 		assert(not source.contains("font"))
 		assert(not source.contains("draw_string"))

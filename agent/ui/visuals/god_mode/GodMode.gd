@@ -3,11 +3,11 @@ extends VisualEffect
 
 ## GOD MODE — the particle universe from `space/god-mode`, running behind the agent.
 ##
-## Godot port of the WebGL piece: fourteen procedural forms (GALAXY, BLACK HOLE, DNA, NEBULA,
+## Godot port of the WebGL piece: procedural forms (GALAXY, BLACK HOLE, DNA, NEBULA,
 ## SINGULARITY from the original, plus PULSAR, PLANET_RING, WORMHOLE, SUPERNOVA,
-## GLOBULAR_CLUSTER, COSMIC_WEB, COMET, GALAXY_MERGER, STELLAR_STREAM) assembled from
-## per-particle seeds, framed by a per-form camera shot and lit by
-## a lens, a bloom pass and an anamorphic flare. **Every tool call advances the universe by one
+## GLOBULAR_CLUSTER, COSMIC_WEB, COMET, GALAXY_MERGER, STELLAR_STREAM, BIPOLAR_NEBULA,
+## CORONA_LOOPS, DARK_NEBULA) assembled from per-particle seeds, framed by a per-form camera
+## shot and lit by a lens, a bloom pass and an anamorphic flare. **Every tool call advances the universe by one
 ## form**, and a morph always finishes before the next one starts, so a burst of fast tools
 ## never makes the swarm jump between shapes.
 ##
@@ -15,19 +15,25 @@ extends VisualEffect
 ##   * text — no title, telemetry, hint, chapter cards, form labels or reticle labels;
 ##   * audio — the synthesized WebAudio score is not ported;
 ##   * letterbox — no cinemascope bars, the frame keeps its full height;
-##   * the global grade — an overlay on a live interface may add light but must not tint or
-##     darken the app, so bloom/flare/grain are additive and the lens composites back only
-##     inside the disk around the horizon.
+##   * the global grade — bloom/flare/grain are additive and the lens composites back only
+##     inside the disk around the horizon; nothing veils or tints the app.
+##
+## Light and dark pages: additive stars are invisible on white, so the swarm is drawn twice from
+## the same `MultiMesh` — subtracted (`gm_ink.gdshader`) under everything, added
+## (`gm_particle.gdshader`) above the backdrop. Each pass disappears where it cannot show. No
+## layer reads `ThemeColor` or `VisualColor`: one palette, one intensity, whatever the theme.
 ##
 ## Layers, bottom to top:
+##   0. the swarm as subtracted ink (light pages)         — gm_ink.gdshader       (subtractive)
 ##   1. deep space (dust gradient + far stars)            — gm_backdrop.gdshader  (additive)
-##   2. the swarm (procedural forms)                      — gm_particle.gdshader   (additive)
-##   3. foreground motes, always out of focus             — gm_particle.gdshader   (additive)
-##   4. bloom, photon ring, shockwave, flare, grain       — gm_light.gdshader      (additive)
-##   5. gravitational lens + event horizon                — gm_lens.gdshader       (masked)
-##   6. form indicator, one mark per form (no text)        — GodModeForms
+##   2. the swarm (procedural forms)                      — gm_particle.gdshader  (additive)
+##   3. foreground motes, always out of focus             — gm_motes.gdshader     (additive)
+##   4. bloom, photon ring, shockwave, flare, grain       — gm_light.gdshader     (additive)
+##   5. gravitational lens + event horizon                — gm_lens.gdshader      (masked)
+##   6. form indicator, one mark per form (no text)       — GodModeForms
 
 const PARTICLE_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_particle.gdshader")
+const INK_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_ink.gdshader")
 const BACKDROP_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_backdrop.gdshader")
 const MOTE_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_motes.gdshader")
 const LIGHT_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_light.gdshader")
@@ -41,6 +47,9 @@ const MOTE_COUNT_MOBILE := 10
 ## Reference particle count the original's alpha scale is normalized against (256²).
 const ALPHA_REFERENCE_COUNT := 65536
 const POINT_SIZE := 2.3
+## How hard the subtracted twin presses. Additive light is invisible on a white page, so on a
+## light theme this pass is the whole picture; on a dark one it clamps to black and disappears.
+const INK_SCALE := 1.0
 
 var universe := GodModeUniverse.new()
 var camera := GodModeCamera.new()
@@ -48,11 +57,13 @@ var forms := GodModeForms.new()
 
 var backdrop: ColorRect
 var star_layer: MultiMeshInstance2D
+var ink_layer: MultiMeshInstance2D
 var light: ColorRect
 var lens: ColorRect
 
 var backdrop_material: ShaderMaterial
 var particle_material: ShaderMaterial
+var ink_material: ShaderMaterial
 var mote_material: ShaderMaterial
 var light_material: ShaderMaterial
 var lens_material: ShaderMaterial
@@ -96,13 +107,22 @@ func _process(delta: float) -> void:
 ## ---------------------------------------------------------------- layers
 
 func build_layers() -> void:
+	# the ink twin comes first: it subtracts from whatever the app painted, so it sits under the
+	# backdrop and under the swarm's own light. Both layers share one MultiMesh: the same
+	# particles, drawn twice with opposite blends.
+	var swarm_mesh := build_multimesh(star_count())
+	ink_material = ShaderMaterial.new()
+	ink_material.shader = INK_SHADER
+	ink_layer = make_particle_layer(swarm_mesh, ink_material)
+	ink_layer.name = "Ink"
+
 	backdrop_material = ShaderMaterial.new()
 	backdrop_material.shader = BACKDROP_SHADER
 	backdrop = make_surface("Backdrop", backdrop_material)
 
 	particle_material = ShaderMaterial.new()
 	particle_material.shader = PARTICLE_SHADER
-	star_layer = make_particle_layer(star_count(), particle_material)
+	star_layer = make_particle_layer(swarm_mesh, particle_material)
 
 	mote_material = ShaderMaterial.new()
 	mote_material.shader = MOTE_SHADER
@@ -135,9 +155,9 @@ func make_surface(node_name: String, material: ShaderMaterial) -> ColorRect:
 	return surface
 
 
-func make_particle_layer(instance_count: int, material: ShaderMaterial) -> MultiMeshInstance2D:
+func make_particle_layer(swarm_mesh: MultiMesh, material: ShaderMaterial) -> MultiMeshInstance2D:
 	var instance := MultiMeshInstance2D.new()
-	instance.multimesh = build_multimesh(instance_count)
+	instance.multimesh = swarm_mesh
 	instance.material = material
 	instance.name = "Stars"
 	add_child(instance)
@@ -187,7 +207,7 @@ func push_uniforms() -> void:
 	var hole_weight := universe.form_weight(GodModeUniverse.BLACK_HOLE)
 	var wormhole_weight := universe.form_weight(GodModeUniverse.WORMHOLE)
 
-	var particle_materials: Array[ShaderMaterial] = [particle_material, mote_material]
+	var particle_materials: Array[ShaderMaterial] = [particle_material, mote_material, ink_material]
 	for material: ShaderMaterial in particle_materials:
 		material.set_shader_parameter("fade", fade)
 		material.set_shader_parameter("resolution", frame)
@@ -226,10 +246,19 @@ func push_uniforms() -> void:
 		material.set_shader_parameter("uSpikes", (1.0 - hole_weight) * (1.0 - universe.collapse) * universe.recover)
 		material.set_shader_parameter("uGaiFit", gai_fit)
 		material.set_shader_parameter("uIntensity", GodModeUniverse.smooth01(0.2, 1.0, universe.birth))
+		material.set_shader_parameter("uInk", 0.0)
+		material.set_shader_parameter("uInkScale", INK_SCALE)
 
 	# only the swarm consumes the shell kick: the supernova's ejecta keep travelling outward
-	# for a moment after a detonation instead of freezing with the rest of the frame
-	particle_material.set_shader_parameter("uShellKick", minf(universe.shock_amp, 1.2))
+	# for a moment after a detonation instead of freezing with the rest of the frame. The ink
+	# twin must move in lock step, or the two passes draw two different swarms.
+	var shell_kick := minf(universe.shock_amp, 1.2)
+	particle_material.set_shader_parameter("uShellKick", shell_kick)
+
+	ink_material.set_shader_parameter("fade", fade)
+	ink_material.set_shader_parameter("uShellKick", shell_kick)
+	ink_material.set_shader_parameter("uInk", 1.0)
+	ink_material.set_shader_parameter("uInkScale", INK_SCALE)
 
 	backdrop_material.set_shader_parameter("fade", fade)
 	backdrop_material.set_shader_parameter("resolution", frame)

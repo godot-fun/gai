@@ -15,7 +15,9 @@ what an overlay on a live interface cannot do (see [Deviations](#deviations)).
 |---|---|---|
 | `gm_common.gdshaderinc` | `shaders/noise.glsl` | simplex noise, flow field, hashing, gaussian scatter |
 | `gm_shapes.gdshaderinc` | `shaders/shapes.glsl` | the nineteen forms, as `Shape` records generated from 8 seeds per particle |
-| `gm_particle.gdshader` | `shaders/particle.vert.glsl`, `particle.frag.glsl` | the swarm: projection, morph, DOF/bokeh, diffraction spikes |
+| `gm_swarm.gdshaderinc` | `shaders/particle.vert.glsl`, `particle.frag.glsl` | the swarm body: projection, morph, DOF/bokeh, diffraction spikes |
+| `gm_particle.gdshader` | — | two-line wrapper: the body, blended `add` (light on dark pages) |
+| `gm_ink.gdshader` | — | two-line wrapper: the same body, blended `sub` (ink on light pages) |
 | `gm_motes.gdshader` | `gpu/DepthLayers.ts` (`Motes`) | foreground dust, always out of focus |
 | `gm_backdrop.gdshader` | `postShaders.ts` (`backdropFrag`), `gpu/Backdrop.ts` | deep-space dust and the far star field |
 | `gm_light.gdshader` | `gpu/PostFX.ts` (bloom, flare), `lensFrag` (photon ring) | additive light: bloom, photon ring, shockwave, anamorphic streak, grain |
@@ -162,16 +164,41 @@ as one blast, not a strobe.
 
 | Order | Node | Shader | Blend | What it paints |
 |---|---|---|---|---|
-| 1 | `ColorRect` backdrop | `gm_backdrop.gdshader` | add | deep-space dust along the view ray, far stars |
-| 2 | `MultiMeshInstance2D` swarm | `gm_particle.gdshader` | add | 65 536 stars, one draw call |
-| 3 | `MultiMeshInstance2D` motes | `gm_motes.gdshader` | add | 48 out-of-focus dust specks |
-| 4 | `ColorRect` light | `gm_light.gdshader` | add | bloom, photon ring, shockwave, flare, grain |
-| 5 | `ColorRect` lens | `gm_lens.gdshader` | mix, masked | gravitational lens and event-horizon shadow |
-| 6 | `Control` forms | `GodModeForms.gd` | — | one mark per form, no text |
+| 1 | `MultiMeshInstance2D` ink | `gm_ink.gdshader` | sub | the same 65 536 stars, as subtracted ink |
+| 2 | `ColorRect` backdrop | `gm_backdrop.gdshader` | add | deep-space dust along the view ray, far stars |
+| 3 | `MultiMeshInstance2D` swarm | `gm_particle.gdshader` | add | 65 536 stars, one draw call |
+| 4 | `MultiMeshInstance2D` motes | `gm_motes.gdshader` | add | 48 out-of-focus dust specks |
+| 5 | `ColorRect` light | `gm_light.gdshader` | add | bloom, photon ring, shockwave, flare, grain |
+| 6 | `ColorRect` lens | `gm_lens.gdshader` | mix, masked | gravitational lens and event-horizon shadow |
+| 7 | `Control` forms | `GodModeForms.gd` | — | one mark per form, no text |
 
 Nothing is uploaded per particle: `INSTANCE_ID` is hashed into the eight seeds the forms
 consume, and the vertex shader writes the quad position, size, colour and alpha. A frame costs
 one instanced draw call for the swarm.
+
+## Light and dark pages
+
+Additive light is invisible on a white page — white plus anything is still white — and that is
+exactly what this effect was: a swarm of `blend_add` points. It reads over a dark chat and
+disappears over a light one.
+
+The fix is a superposition, not a theme lookup: the swarm **body is shared** (one
+`gm_swarm.gdshaderinc`, two four-line wrappers) and drawn twice from one `MultiMesh` — once
+additively at layer 3, once subtractively at layer 1. On a dark page the subtraction clamps to
+black and vanishes; on a light page the addition clamps to white and the subtraction is the whole
+picture, a field of grey and tinted ink stars. Each pass is free where it does not apply, and
+neither asks `ThemeColor` what colour the interface is:
+
+* **no theme lookups, no `VisualColor`** — the effect keeps one authored palette and one
+  intensity, so a theme switch cannot repaint it mid-run;
+* the form indicator uses the same trick in miniature: a dark backing rect under every mark, so
+  the pale gold survives on white and the black backing is invisible on black;
+* the ink pass uses `uInkScale` instead of `uAlphaScale`, so the mobile swarm (20 000 points,
+  larger per-point alpha) is not also a fainter silhouette.
+
+Cost: one extra instanced draw of the same geometry, with the same vertex work (the two passes
+share the MultiMesh and the uniforms). The bloom/lens layers stay additive: they are light around
+the horizon, and on a white page an effect that cannot darken has nothing to add there anyway.
 
 ## Deviations
 
@@ -179,7 +206,7 @@ one instanced draw call for the swarm.
 |---|---|---|
 | GPGPU ping-pong (`position.glsl`, `velocity.glsl`) integrating springs, vortex, blast | the same motion in closed form per vertex: blended target, flow turbulence, collapse pull, blast impulse | a 2D canvas has no persistent compute texture; closed form keeps every particle on the GPU and one draw call |
 | UnrealBloom + anamorphic blur chain | bright-pass over the backbuffer's mip chain in `gm_light` | no render-target chain in a 2D overlay; the mip taps bloom the star field just as well |
-| Final ACES grade, vignette, grain over the whole frame | additive bloom/flare/grain; no global grade | an agent overlay may add light but must not tint or darken the interface behind it |
+| Final ACES grade, vignette, grain over the whole frame | additive bloom/flare/grain and no global grade; the swarm's twin ink pass subtracts only the stars themselves | an agent overlay may add and subtract points but must not veil or grade the interface behind it |
 | Letterbox bars (2.39:1) | none | requested |
 | Title, telemetry, hint, chapter cards, reticle, form labels | none | requested |
 | Synthesized WebAudio score | none | requested |
