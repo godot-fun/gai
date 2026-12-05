@@ -4,7 +4,7 @@ render_mode blend_add, unshaded;
 #include "res://agent/ui/visuals/stellar_field/sf_common.gdshaderinc"
 
 // STELLAR FIELD particle layer. Every particle position is computed here: the seeds come from
-// INSTANCE_ID, the five forms are generated procedurally, and the director's uniforms blend
+// INSTANCE_ID, the ten forms are generated procedurally, and the director's uniforms blend
 // them, spin them, drag them into the singularity and blow them apart. No per-particle data
 // is uploaded or updated from the CPU.
 //
@@ -23,8 +23,9 @@ uniform float focal = 640.0;
 uniform float time = 0.0;
 uniform float seed = 0.0;
 uniform float fade = 1.0;
-uniform vec4 form_weights = vec4(0.0, 1.0, 0.0, 0.0);
-uniform float form_weight_singularity = 0.0;
+// One slot per [enum StellarFieldDirector.Form], in enum order: append new forms at the end and
+// never reorder. The size is mirrored by StellarFieldDirector.FORM_COUNT.
+uniform float form_weights[10];
 uniform float morph_energy = 0.0;
 uniform float spin = 0.0;
 uniform float collapse = 0.0;
@@ -42,6 +43,14 @@ varying float v_spike;
 varying float v_soft;
 
 // ---------------------------------------------------------------- forms
+
+// Blends one form into the cloud. The caller guards on the weight, so a parked form costs one
+// compare per vertex and extra forms stay free until the morph brings them in.
+void sf_add_form(inout vec3 p, inout float clump_sum, inout float weight_sum, vec3 q, float clump, float weight) {
+	p += q * weight;
+	clump_sum += clump * weight;
+	weight_sum += weight;
+}
 
 vec3 sf_form_dust(vec3 s) {
 	vec3 dir = sf_rand_dir(s.x, s.y);
@@ -125,6 +134,178 @@ vec3 sf_form_singularity(vec3 s, out float clump) {
 	return p;
 }
 
+// KNOT — a trefoil ribbon. The strand loops through itself, so the silhouette reads as topology
+// instead of a cloud: the one form with a recognisable outline from every angle.
+vec3 sf_form_knot(vec3 s, out float clump) {
+	float t = s.x * TAU;
+	// (2, 3) torus knot: two laps around the ring while the strand winds three times.
+	float ring = 0.60 + 0.26 * cos(3.0 * t);
+	float ring_slope = -0.78 * sin(3.0 * t);
+	vec3 spine = vec3(ring * cos(2.0 * t), 0.42 * sin(3.0 * t), ring * sin(2.0 * t));
+	// Analytic tangent, so the tube has a stable frame and does not pinch at the crossings.
+	vec3 tangent = normalize(vec3(
+		ring_slope * cos(2.0 * t) - 2.0 * ring * sin(2.0 * t),
+		1.26 * cos(3.0 * t),
+		ring_slope * sin(2.0 * t) + 2.0 * ring * cos(2.0 * t)));
+	vec3 reference = abs(tangent.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+	vec3 side = normalize(cross(tangent, reference));
+	vec3 up = cross(tangent, side);
+	// Thin, and thicker where the noise says so: a ribbon, not a pipe, so the crossings read.
+	float tube = 0.028 + 0.020 * sf_noise3(vec3(t * 2.3, t * 5.1, seed));
+	float arc = s.y * TAU;
+	vec3 p = spine + (side * cos(arc) + up * sin(arc)) * tube * (0.35 + 0.65 * sqrt(s.z));
+	clump = 0.60 + 0.40 * s.z;
+	return p;
+}
+
+// LATTICE — a cut crystal. Stars are strung along the edges of an octahedron, with a second,
+// smaller shell inside it: the diamond silhouette is unmistakable, and hard edges are the
+// opposite of every organic form.
+vec3 sf_form_lattice(vec3 s, out float clump) {
+	float span = 0.70;
+	float shell = s.z < 0.16 ? 0.46 : 1.0;
+	// An octahedron has twelve edges, each joining two different axes with either sign.
+	float axis_a = min(floor(s.x * 3.0), 2.0);
+	float axis_b = mod(axis_a + 1.0 + floor(sf_hash11(s.z * 19.7 + seed) * 2.0), 3.0);
+	vec3 corner_a = vec3(0.0);
+	vec3 corner_b = vec3(0.0);
+	if (axis_a < 0.5) {
+		corner_a.x = 1.0;
+	} else if (axis_a < 1.5) {
+		corner_a.y = 1.0;
+	} else {
+		corner_a.z = 1.0;
+	}
+	if (axis_b < 0.5) {
+		corner_b.x = 1.0;
+	} else if (axis_b < 1.5) {
+		corner_b.y = 1.0;
+	} else {
+		corner_b.z = 1.0;
+	}
+	corner_a *= (s.y < 0.5 ? -1.0 : 1.0) * span * shell;
+	corner_b *= (sf_hash11(s.y * 47.1 + 2.0 + seed) < 0.5 ? -1.0 : 1.0) * span * shell;
+	float along = fract(s.x * 7.0 + seed);
+	vec3 p = mix(corner_a, corner_b, along);
+	// A deterministic offset keeps the edges from looking drawn with a ruler, and the facets read
+	// as broken crystal instead of a wireframe.
+	p += sf_rand_dir(sf_hash11(s.z * 17.0 + seed), sf_hash11(s.y * 29.0 + 5.0 + seed)) * 0.018;
+	// The corners where the edges meet carry the light; the middles stay dim so the cage reads.
+	clump = mix(0.38, 1.0, smoothstep(0.72, 1.0, abs(along * 2.0 - 1.0)));
+	return p;
+}
+
+// RING — a ringed star: a small dense core inside three razor-thin bands with clean lanes between
+// them. The only form whose structure is gaps, and the sharpest silhouette in the set.
+vec3 sf_form_ring(vec3 s, out float clump) {
+	// The star the bands orbit: dense, warm, and small enough to stay a point of light.
+	if (s.z < 0.06) {
+		vec3 core = sf_rand_dir(s.x, s.y) * pow(s.z / 0.06, 0.55) * 0.11;
+		core.y *= 0.92;
+		clump = 1.0;
+		return core;
+	}
+	// Three bands, each with air between it and the next: the gaps are the shape.
+	float band = floor(sf_hash11(s.z * 61.0 + seed) * 3.0);
+	float radius = mix(0.40, 0.53, s.x);
+	if (band > 0.5) {
+		radius = mix(0.58, 0.68, s.x);
+	}
+	if (band > 1.5) {
+		radius = mix(0.74, 0.92, s.x);
+	}
+	float angle = s.y * TAU;
+	float thin = (fract(s.z * 7.31) - 0.5) * 0.018;
+	vec3 p = vec3(cos(angle) * radius, thin, sin(angle) * radius);
+	p += sf_rand_dir(sf_hash11(s.x * 13.0 + seed), sf_hash11(s.y * 31.0 + seed)) * 0.008;
+	// The inner bands are hot, the outer one is cold dust.
+	clump = mix(0.90, 0.30, smoothstep(0.40, 0.92, radius));
+	return p;
+}
+
+// ---------------------------------------------------------------- GAI letterforms
+
+// One point on one stroke of the GAI letterforms. LOGO (the wordmark) and EMBLEM (the badge) share
+// this, so the brand is written down once: letters are 0.84 tall and centred on the origin.
+vec2 sf_gai_stroke(float letter, float pick, float along) {
+	if (letter < 0.5) {
+		if (pick < 0.857) {
+			// G: a ring open only on the right, so it does not read as a C, plus the bar into the gap.
+			float angle = 0.52 + along * 5.24;
+			return vec2(cos(angle), sin(angle)) * 0.40;
+		}
+		return mix(vec2(0.05, 0.0), vec2(0.40, 0.0), along);
+	}
+	if (letter < 1.5) {
+		if (pick < 0.41) {
+			return mix(vec2(-0.36, -0.42), vec2(0.0, 0.42), along);
+		}
+		if (pick < 0.83) {
+			return mix(vec2(0.36, -0.42), vec2(0.0, 0.42), along);
+		}
+		return mix(vec2(-0.19, -0.12), vec2(0.19, -0.12), along);
+	}
+	return mix(vec2(0.0, -0.42), vec2(0.0, 0.42), along);
+}
+
+// Which letter a star belongs to. The shares follow the stroke lengths (G 2.27, A 2.21, I 0.84), so
+// the single stroke of the I is not three times as dense as the A beside it.
+float sf_gai_letter(float pick) {
+	if (pick > 0.843) {
+		return 2.0;
+	}
+	return pick > 0.427 ? 1.0 : 0.0;
+}
+
+// One star of the mark: the stroke it sits on, the stroke's weight, and the letter's place in the
+// line (G at -0.52, A at 0.28, I at 0.90 before the scale). [param scale] makes the same letters a
+// wordmark at 1.0 or a badge at 0.58.
+vec3 sf_gai_point(vec3 s, float scale) {
+	float letter = sf_gai_letter(s.x);
+	float pick = fract(s.z * 4.7 + seed * 0.19);
+	float along = fract(s.y * 3.7 + seed * 0.31);
+	vec2 local = sf_gai_stroke(letter, pick, along);
+	// Stroke weight: a disc of jitter, so the line has body without a second uniform.
+	local += sf_rand_dir(sf_hash11(s.z * 71.0 + seed), sf_hash11(s.y * 23.0 + 4.0 + seed)).xy * 0.034;
+	float center_x = letter < 0.5 ? -0.52 : (letter < 1.5 ? 0.28 : 0.90);
+	float depth = (sf_hash11(s.x * 31.0 + seed) - 0.5) * 0.09;
+	return vec3(local.x + center_x, local.y, depth) * scale;
+}
+
+// LOGO — the GAI wordmark. The letters stand in a plane that faces the camera, so the name reads as
+// a signboard in space instead of as another cloud. A tenth of the stars are the haze behind it,
+// which is what keeps the letters floating rather than pasted on.
+vec3 sf_form_logo(vec3 s, out float clump) {
+	if (s.y > 0.88) {
+		// Haze: a wide, soft field behind the mark, dim enough to stay out of the letters' way.
+		clump = 0.12;
+		return vec3((s.x - 0.5) * 2.6, (s.z - 0.5) * 1.7, (fract(s.x * 7.7 + seed) - 0.5) * 0.8);
+	}
+	clump = 0.95;
+	return sf_gai_point(s, 1.0);
+}
+
+// EMBLEM — the app icon. The same wordmark at 58% inside two thin orbital rings, so the name reads
+// as a badge floating in space: the form to land on when the app wants to sign the frame.
+vec3 sf_form_emblem(vec3 s, out float clump) {
+	if (s.y > 0.88) {
+		// Halo behind the badge, dimmer than the wordmark's so the rings stay crisp.
+		clump = 0.10;
+		return vec3((s.x - 0.5) * 2.1, (s.z - 0.5) * 2.1, (fract(s.x * 5.3 + seed) - 0.5) * 0.6);
+	}
+	if (s.y > 0.58) {
+		// Two thin rings. The inner one is warm like the letters, the outer one is the thin accent
+		// line an icon frame needs.
+		bool inner = sf_hash11(s.z * 13.0 + seed) < 0.5;
+		float radius = (inner ? 0.70 : 0.82) + (fract(s.z * 5.3 + seed) - 0.5) * 0.006;
+		float angle = s.x * TAU + radius * 4.0;
+		clump = inner ? 0.88 : 0.48;
+		return vec3(cos(angle) * radius, sin(angle) * radius, (fract(s.y * 7.7 + seed) - 0.5) * 0.08);
+	}
+	clump = 0.90;
+	return sf_gai_point(s, 0.58);
+}
+
 // ---------------------------------------------------------------- vertex
 
 void vertex() {
@@ -149,40 +330,65 @@ void vertex() {
 	} else {
 		float weight_sum = 0.0;
 		float c = 0.0;
-		if (form_weights.x > 0.002) {
-			p += sf_form_dust(s) * form_weights.x;
-			c += 0.62 * form_weights.x;
-			weight_sum += form_weights.x;
+		if (form_weights[0] > 0.002) {
+			sf_add_form(p, c, weight_sum, sf_form_dust(s), 0.62, form_weights[0]);
 		}
-		if (form_weights.y > 0.002) {
-			float clump_galaxy;
-			p += sf_form_galaxy(s, clump_galaxy) * form_weights.y;
-			c += clump_galaxy * form_weights.y;
-			weight_sum += form_weights.y;
+		if (form_weights[1] > 0.002) {
+			float k = 0.0;
+			vec3 q = sf_form_galaxy(s, k);
+			sf_add_form(p, c, weight_sum, q, k, form_weights[1]);
 		}
-		if (form_weights.z > 0.002) {
-			float clump_nebula;
-			p += sf_form_nebula(s, clump_nebula) * form_weights.z;
-			c += clump_nebula * form_weights.z;
-			weight_sum += form_weights.z;
+		if (form_weights[2] > 0.002) {
+			float k = 0.0;
+			vec3 q = sf_form_nebula(s, k);
+			sf_add_form(p, c, weight_sum, q, k, form_weights[2]);
 		}
-		if (form_weights.w > 0.002) {
-			float clump_helix;
-			p += sf_form_helix(s, clump_helix) * form_weights.w;
-			c += clump_helix * form_weights.w;
-			weight_sum += form_weights.w;
+		if (form_weights[3] > 0.002) {
+			float k = 0.0;
+			vec3 q = sf_form_helix(s, k);
+			sf_add_form(p, c, weight_sum, q, k, form_weights[3]);
 		}
-		if (form_weight_singularity > 0.002) {
-			float clump_disk;
-			p += sf_form_singularity(s, clump_disk) * form_weight_singularity;
-			c += clump_disk * form_weight_singularity;
-			weight_sum += form_weight_singularity;
+		if (form_weights[4] > 0.002) {
+			float k = 0.0;
+			vec3 q = sf_form_singularity(s, k);
+			sf_add_form(p, c, weight_sum, q, k, form_weights[4]);
+		}
+		if (form_weights[5] > 0.002) {
+			float k = 0.0;
+			vec3 q = sf_form_knot(s, k);
+			sf_add_form(p, c, weight_sum, q, k, form_weights[5]);
+		}
+		if (form_weights[6] > 0.002) {
+			float k = 0.0;
+			vec3 q = sf_form_lattice(s, k);
+			sf_add_form(p, c, weight_sum, q, k, form_weights[6]);
+		}
+		if (form_weights[7] > 0.002) {
+			float k = 0.0;
+			vec3 q = sf_form_ring(s, k);
+			sf_add_form(p, c, weight_sum, q, k, form_weights[7]);
+		}
+		if (form_weights[8] > 0.002) {
+			float k = 0.0;
+			vec3 q = sf_form_logo(s, k);
+			sf_add_form(p, c, weight_sum, q, k, form_weights[8]);
+		}
+		if (form_weights[9] > 0.002) {
+			float k = 0.0;
+			vec3 q = sf_form_emblem(s, k);
+			sf_add_form(p, c, weight_sum, q, k, form_weights[9]);
 		}
 		clump = c / max(weight_sum, 0.001);
 
-		// Differential rotation: the inner orbits run laps around the rim.
+		// Differential rotation: the inner orbits run laps around the rim. The two brand forms are
+		// signboards, though: the full rotation would turn the letters edge-on within seconds, so
+		// they sway on the spot instead and only join the spin as the morph hands the cloud on.
 		float radius = length(p.xz);
-		p = sf_rot_y(p, spin * (0.45 + 0.95 / (0.35 + radius)));
+		float signboard = clamp(max(form_weights[8], form_weights[9]), 0.0, 1.0);
+		p = sf_rot_y(p, spin * (0.45 + 0.95 / (0.35 + radius)) * (1.0 - signboard));
+		if (signboard > 0.002) {
+			p = sf_rot_y(p, sin(time * 0.5 + seed) * 0.15 * signboard);
+		}
 
 		// Structure: a static per-particle offset so the cloud has grain, not noise.
 		p += sf_rand_dir(r3, r4) * turbulence * 0.075;
@@ -256,7 +462,7 @@ void vertex() {
 	// Behind the lens the particles fade instead of popping out.
 	intensity *= smoothstep(0.0, 0.35, view.z);
 	// Matter inside the photon sphere is gone: it leaves a dark hole in the disk.
-	float horizon = max(c, form_weight_singularity * 0.9);
+	float horizon = max(c, form_weights[4] * 0.9);
 	if (horizon > 0.002) {
 		float inner = length(p.xz);
 		intensity *= mix(1.0, smoothstep(0.16, 0.34, inner), horizon * 0.95);

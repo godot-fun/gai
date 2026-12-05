@@ -15,7 +15,17 @@ const TOOL_RETURN_DELAY := 0.58
 const MAX_SHOCKWAVES := 3
 const FIELD_SHADER: Shader = preload("res://agent/ui/visuals/particle_assembly_art/ParticleAssemblyArt.gdshader")
 
-enum Form { DUST, CORE, DNA, NEURAL, SEARCH, DOCUMENT, TERMINAL, BRANCH, COMPLETE, ERROR }
+## Sculptures the cloud can morph into. New values go at the end: [member shader_form_value] feeds
+## the raw ordinal to the shader's `form_id`, so inserting in the middle shifts every phase offset.
+## [constant IDLE_FORMS] cycles the calm shapes; the concrete ones answer agent and tool events.
+enum Form { DUST, CORE, DNA, NEURAL, SEARCH, DOCUMENT, TERMINAL, BRANCH, COMPLETE, ERROR, GEAR, RADAR, IMAGE, HOURGLASS, MEMORY, GLOBE, GAI, WORDMARK }
+
+## Long idle stretches rotate through these instead of ping-ponging CORE/DNA, which made the
+## rhythm obvious during a paused session.
+const IDLE_FORMS: Array[Form] = [Form.CORE, Form.DNA, Form.GLOBE, Form.GAI, Form.WORDMARK]
+
+## Tooth centers of the brand badge in degrees: five cogs across the top, round silhouette below.
+const GAI_TEETH_DEGREES: Array[float] = [8.0, 52.0, 90.0, 128.0, 172.0]
 
 
 class Speck extends RefCounted:
@@ -53,6 +63,10 @@ var frame_core_x_cos := 1.0
 var frame_core_x_sin := 0.0
 var frame_core_y_cos := 1.0
 var frame_core_y_sin := 0.0
+var frame_spin_cos := 1.0
+var frame_spin_sin := 0.0
+var frame_sweep_cos := 1.0
+var frame_sweep_sin := 0.0
 var redraw_accumulator := 0.0
 var pending_form := -1
 var core_return_timer := -1.0
@@ -83,11 +97,11 @@ func on_agent_start(_session_id: int) -> void:
 	ended_with_error = false
 	shader_flash = 0.35
 	shader_flash_target = 0.35
-	shader_form_value = float(Form.CORE)
+	shader_form_value = float(Form.WORDMARK)
 	current_form = Form.DUST
-	target_form = Form.CORE
+	target_form = Form.WORDMARK
 	morph = 0.0
-	set_targets(Form.DUST, Form.CORE)
+	set_targets(Form.DUST, Form.WORDMARK)
 	burst(0.25)
 	pass
 
@@ -179,7 +193,7 @@ func _process(delta: float) -> void:
 			current_form = target_form
 	try_start_pending_form()
 	if not ending and pending_form < 0 and form_hold > 5.8 and morph >= 1.0 and active_tools.is_empty():
-		request_form(Form.DNA if target_form == Form.CORE else Form.CORE)
+		request_form(next_idle_form())
 	for index in range(shockwaves.size() - 1, -1, -1):
 		var wave: Dictionary = shockwaves[index]
 		wave["age"] = float(wave["age"]) + delta
@@ -239,6 +253,13 @@ func cache_frame_rotation() -> void:
 	var core_y_angle := elapsed * 0.16
 	frame_core_y_cos = cos(core_y_angle)
 	frame_core_y_sin = sin(core_y_angle)
+	# GEAR turns in plane like a mechanism; RADAR sweeps faster so the beam reads as scanning.
+	var spin_angle := elapsed * 0.26
+	frame_spin_cos = cos(spin_angle)
+	frame_spin_sin = sin(spin_angle)
+	var sweep_angle := -elapsed * 0.9
+	frame_sweep_cos = cos(sweep_angle)
+	frame_sweep_sin = sin(sweep_angle)
 	pass
 
 
@@ -283,7 +304,7 @@ func change_form(form: Form, force: bool = false) -> void:
 	shader_palette_dirty = true
 	var targets: Array = forms[form]
 	for index in range(specks.size()):
-		var target_data: Dictionary = targets[index % targets.size()]
+		var target_data: Dictionary = targets[speck_target_index(index, targets.size())]
 		specks[index].to_target = target_data["point"]
 		specks[index].weight = target_data["weight"]
 	morph = 0.0
@@ -300,6 +321,14 @@ func request_form(form: Form, priority: bool = false) -> void:
 		pending_form = form
 	try_start_pending_form()
 	pass
+
+
+## Idle progression. Unknown current shape (a work form just ended) restarts the calm cycle at CORE.
+func next_idle_form() -> Form:
+	var index := IDLE_FORMS.find(target_form)
+	if index < 0:
+		return Form.CORE
+	return IDLE_FORMS[(index + 1) % IDLE_FORMS.size()] as Form
 
 
 func try_start_pending_form() -> void:
@@ -320,27 +349,38 @@ func set_targets(from: Form, to: Form) -> void:
 	var from_targets: Array = forms[from]
 	var to_targets: Array = forms[to]
 	for index in range(specks.size()):
-		var from_data: Dictionary = from_targets[index % from_targets.size()]
-		var to_data: Dictionary = to_targets[index % to_targets.size()]
+		var from_data: Dictionary = from_targets[speck_target_index(index, from_targets.size())]
+		var to_data: Dictionary = to_targets[speck_target_index(index, to_targets.size())]
 		specks[index].from_target = from_data["point"]
 		specks[index].to_target = to_data["point"]
 		specks[index].weight = to_data["weight"]
 	pass
 
 
+## Built-in tool names decide the sculpture first. Substring matching alone misfiled tools
+## (`memory_read` matched "read" and became DOCUMENT, `browser_open` matched "browser" and became a
+## magnifier); only the git workflow stays keyword-based because it arrives through bash, and any
+## remaining name — MCP servers, future registries — falls back to GEAR.
 func form_for_tool(tool_name: String) -> Form:
+	match tool_name:
+		ReadImageTool.NAME:
+			return Form.IMAGE
+		ReadTool.NAME, WriteTool.NAME, EditTool.NAME, DeleteTool.NAME:
+			return Form.DOCUMENT
+		GlobTool.NAME, GrepTool.NAME, ListDirTool.NAME:
+			return Form.RADAR
+		BashTool.NAME:
+			return Form.TERMINAL
+		BashProcessTool.NAME:
+			return Form.HOURGLASS
+		WebSearchTool.NAME, WebFetchTool.NAME, BrowserOpenTool.NAME, BrowserObserveTool.NAME, BrowserActTool.NAME:
+			return Form.SEARCH
+		MemoryToolRegistry.MemoryReadTool.NAME, MemoryToolRegistry.MemoryWriteTool.NAME:
+			return Form.MEMORY
 	var normalized := tool_name.to_lower()
-	if "search" in normalized or "web" in normalized or "browser" in normalized:
-		return Form.SEARCH
-	if "read" in normalized or "file" in normalized or "list" in normalized:
-		return Form.DOCUMENT
 	if "git" in normalized or "branch" in normalized or "commit" in normalized:
 		return Form.BRANCH
-	if "shell" in normalized or "exec" in normalized or "command" in normalized or "terminal" in normalized:
-		return Form.TERMINAL
-	if "write" in normalized or "patch" in normalized or "edit" in normalized:
-		return Form.DOCUMENT
-	return Form.CORE
+	return Form.GEAR
 
 
 func build_forms() -> void:
@@ -354,6 +394,14 @@ func build_forms() -> void:
 	forms[Form.BRANCH] = build_branch()
 	forms[Form.COMPLETE] = build_complete()
 	forms[Form.ERROR] = build_error()
+	forms[Form.GEAR] = build_gear()
+	forms[Form.RADAR] = build_radar()
+	forms[Form.IMAGE] = build_image()
+	forms[Form.HOURGLASS] = build_hourglass()
+	forms[Form.MEMORY] = build_memory()
+	forms[Form.GLOBE] = build_globe()
+	forms[Form.GAI] = build_gai()
+	forms[Form.WORDMARK] = build_wordmark()
 	pass
 
 
@@ -499,14 +547,265 @@ func build_error() -> Array:
 	return points
 
 
+## Fallback sculpture for tools this build does not know: MCP servers and future registries.
+## The silhouette is a toothed cog rather than a core so an unknown tool still reads as "something
+## external is running" instead of looking like idle.
+func build_gear() -> Array:
+	var points: Array = []
+	var teeth := 12
+	var tooth_samples := 16
+	var profile: Array[Vector3] = []
+	for index in range(teeth * tooth_samples):
+		var tooth_phase := fposmod(float(index) / float(tooth_samples), 1.0)
+		var radius := 0.56
+		if tooth_phase < 0.3:
+			radius = 0.8
+		elif tooth_phase < 0.45:
+			radius = lerpf(0.8, 0.56, (tooth_phase - 0.3) / 0.15)
+		elif tooth_phase < 0.85:
+			radius = 0.56
+		else:
+			radius = lerpf(0.56, 0.8, (tooth_phase - 0.85) / 0.15)
+		var angle := TAU * float(index) / float(teeth * tooth_samples)
+		profile.append(Vector3(cos(angle) * radius, sin(angle) * radius, 0.0))
+	for index in range(profile.size()):
+		append_line(points, profile[index], profile[(index + 1) % profile.size()], 9, 1.02)
+	append_ellipse(points, Vector3.ZERO, 0.24, 0.24, 300, 1.1)
+	append_ellipse(points, Vector3.ZERO, 0.12, 0.12, 160, 0.9)
+	for spoke in range(4):
+		var angle := TAU * float(spoke) / 4.0 + PI * 0.25
+		append_line(points, Vector3(cos(angle) * 0.24, sin(angle) * 0.24, 0.0), Vector3(cos(angle) * 0.56, sin(angle) * 0.56, 0.0), 90, 0.8)
+	return points
+
+
+## Explorer tools (grep / glob / list_dir). Distinct from SEARCH because a dial has no handle and
+## shows several nested rings; the beam spins through [method animate_point].
+func build_radar() -> Array:
+	var points: Array = []
+	for ring_index in range(4):
+		var radius := 0.26 + float(ring_index) * 0.19
+		append_arc(points, Vector3.ZERO, radius, radius, 0.0, TAU - 0.34, 300, 1.25 if ring_index == 0 else 0.82)
+	for tick in range(8):
+		var angle := TAU * float(tick) / 8.0
+		var inner := 0.86
+		var outer := 0.95 if tick % 2 == 0 else 0.9
+		append_line(points, Vector3(cos(angle) * inner, sin(angle) * inner, 0.0), Vector3(cos(angle) * outer, sin(angle) * outer, 0.0), 40, 0.7)
+	for beam in range(3):
+		var beam_angle := -0.6 - float(beam) * 0.16
+		var length := 0.83 - float(beam) * 0.12
+		append_line(points, Vector3.ZERO, Vector3(cos(beam_angle) * length, sin(beam_angle) * length, 0.0), 280 - beam * 70, 1.4 - float(beam) * 0.3)
+	var blips: Array[Vector3] = [Vector3(0.42, 0.34, 0.0), Vector3(-0.5, -0.26, 0.0), Vector3(0.16, -0.58, 0.0), Vector3(-0.22, 0.52, 0.0), Vector3(0.58, -0.06, 0.0)]
+	for blip: Vector3 in blips:
+		# Concentric rings read as a solid contact dot once the specks overlap.
+		for step in range(3):
+			append_ellipse(points, blip, 0.038 - float(step) * 0.012, 0.038 - float(step) * 0.012, 30, 1.45)
+	return points
+
+
+## Image reads: frame plus the classic sun-and-ridges pictogram, so it cannot be confused with the
+## folded-corner DOCUMENT used for text files.
+func build_image() -> Array:
+	var points: Array = []
+	var left := -0.92
+	var right := 0.92
+	var top := 0.68
+	var bottom := -0.68
+	append_line(points, Vector3(left, bottom, 0.0), Vector3(left, top, 0.0), 300, 1.15)
+	append_line(points, Vector3(left, top, 0.0), Vector3(right, top, 0.0), 340, 1.15)
+	append_line(points, Vector3(right, top, 0.0), Vector3(right, bottom, 0.0), 300, 1.15)
+	append_line(points, Vector3(right, bottom, 0.0), Vector3(left, bottom, 0.0), 340, 1.15)
+	append_ellipse(points, Vector3(0.5, 0.34, 0.0), 0.13, 0.13, 180, 1.3)
+	var ridges: Array[Vector3] = [Vector3(-0.78, -0.5, 0.0), Vector3(-0.3, 0.02, 0.0), Vector3(-0.02, -0.26, 0.0), Vector3(0.3, 0.16, 0.0), Vector3(0.62, -0.2, 0.0), Vector3(0.78, -0.5, 0.0)]
+	for index in range(ridges.size() - 1):
+		append_line(points, ridges[index], ridges[index + 1], 240, 1.05)
+	return points
+
+
+## Long waits: bash_process polling and any future backoff. Nothing else in the set says "still
+## running", and the falling sand gives the idle forms something to contrast against.
+func build_hourglass() -> Array:
+	var points: Array = []
+	var half_width := 0.46
+	var cap_y := 0.74
+	append_line(points, Vector3(-half_width, cap_y, 0.0), Vector3(half_width, cap_y, 0.0), 380, 1.4)
+	append_line(points, Vector3(-half_width, -cap_y, 0.0), Vector3(half_width, -cap_y, 0.0), 380, 1.4)
+	append_line(points, Vector3(-half_width, cap_y, 0.0), Vector3.ZERO, 460, 1.1)
+	append_line(points, Vector3(half_width, cap_y, 0.0), Vector3.ZERO, 460, 1.1)
+	append_line(points, Vector3(-half_width, -cap_y, 0.0), Vector3.ZERO, 460, 1.1)
+	append_line(points, Vector3(half_width, -cap_y, 0.0), Vector3.ZERO, 460, 1.1)
+	# Sand: the wedge left in the upper bulb, the falling stream, and the pile filling the lower one.
+	append_line(points, Vector3(-0.24, 0.52, 0.0), Vector3(0.24, 0.52, 0.0), 200, 0.72)
+	append_line(points, Vector3(-0.12, 0.4, 0.0), Vector3(0.12, 0.4, 0.0), 140, 0.66)
+	append_line(points, Vector3(0.0, 0.3, 0.0), Vector3(0.0, -0.26, 0.0), 220, 0.55)
+	append_line(points, Vector3(-0.12, -0.38, 0.0), Vector3(0.12, -0.38, 0.0), 140, 0.6)
+	append_line(points, Vector3(-0.22, -0.5, 0.0), Vector3(0.22, -0.5, 0.0), 180, 0.68)
+	append_line(points, Vector3(-0.34, -0.62, 0.0), Vector3(0.34, -0.62, 0.0), 220, 0.75)
+	return points
+
+
+## Durable memory tools: a stacked disk cylinder. Neutral color in [method form_color] keeps it
+## visually separate from the accent-colored work shapes.
+func build_memory() -> Array:
+	var points: Array = []
+	var radius_x := 0.7
+	var radius_y := 0.24
+	var tiers: Array[float] = [0.46, 0.0, -0.46]
+	for tier_index in range(tiers.size()):
+		append_ellipse(points, Vector3(0.0, tiers[tier_index], 0.0), radius_x, radius_y, 320, 1.35 if tier_index == 0 else 0.85)
+	append_line(points, Vector3(-radius_x, 0.46, 0.0), Vector3(-radius_x, -0.46, 0.0), 420, 1.05)
+	append_line(points, Vector3(radius_x, 0.46, 0.0), Vector3(radius_x, -0.46, 0.0), 420, 1.05)
+	append_ellipse(points, Vector3(0.0, 0.46, 0.0), 0.34, 0.12, 200, 1.15)
+	return points
+
+
+## Third idle shape: a wireframe globe spinning through [method animate_point] so a long pause no
+## longer alternates between only two silhouettes.
+func build_globe() -> Array:
+	var points: Array = []
+	var radius := 0.8
+	for latitude: float in [-60.0, -30.0, 0.0, 30.0, 60.0]:
+		var radians := deg_to_rad(latitude)
+		var ring_radius := radius * cos(radians)
+		append_ellipse(points, Vector3(0.0, radius * sin(radians), 0.0), ring_radius, ring_radius * 0.26, 280, 0.9)
+	for longitude in range(6):
+		var lon_radius := radius * absf(cos(PI * float(longitude) / 6.0))
+		if lon_radius < 0.02:
+			append_line(points, Vector3(0.0, -radius, 0.0), Vector3(0.0, radius, 0.0), 300, 0.8)
+			continue
+		append_ellipse(points, Vector3.ZERO, lon_radius, radius, 300, 1.0 if longitude == 0 else 0.8)
+	return points
+
+
+## Brand mark: the gear badge with its teeth across the top, the pixel "AI" lettering, the pill
+## separator, and the circuit traces. Letters carry the hot weight so the mark reads as a logo
+## before the badge outline resolves.
+func build_gai() -> Array:
+	var points: Array = []
+	var contour_samples := 200
+	for index in range(contour_samples):
+		var angle := TAU * float(index) / float(contour_samples)
+		var next_angle := TAU * float(index + 1) / float(contour_samples)
+		var from := Vector3(cos(angle), sin(angle), 0.0) * gai_outline_radius(angle)
+		var to := Vector3(cos(next_angle), sin(next_angle), 0.0) * gai_outline_radius(next_angle)
+		append_line(points, from, to, 7, 1.0)
+	append_gai_letters(points)
+	append_line(points, Vector3(0.18, -0.13, 0.0), Vector3(0.18, 0.13, 0.0), 80, 0.95)
+	append_ellipse(points, Vector3(0.18, 0.13, 0.0), 0.035, 0.035, 26, 0.95)
+	append_ellipse(points, Vector3(0.18, -0.13, 0.0), 0.035, 0.035, 26, 0.95)
+	var trace: Array[Vector3] = [Vector3(-0.72, -0.42, 0.0), Vector3(-0.38, -0.42, 0.0), Vector3(-0.28, -0.54, 0.0), Vector3(0.08, -0.54, 0.0), Vector3(0.18, -0.42, 0.0), Vector3(0.64, -0.42, 0.0)]
+	for index in range(trace.size() - 1):
+		append_line(points, trace[index], trace[index + 1], 65, 0.9)
+	# The two vents cut through the right edge, exactly like the logo's side traces.
+	append_line(points, Vector3(0.74, -0.06, 0.0), Vector3(0.98, -0.06, 0.0), 50, 0.9)
+	append_line(points, Vector3(0.74, -0.24, 0.0), Vector3(0.98, -0.24, 0.0), 50, 0.9)
+	return points
+
+
+## Full wordmark: the app name "GAI" spelled out in the same pixel lettering. Its width matches the
+## dust cloud's spread, so the session-start reveal lands on a stable silhouette.
+func build_wordmark() -> Array:
+	var points: Array = []
+	var glyphs: Array[Dictionary] = [
+		{"left": -1.125, "rows": ["01110", "10001", "10000", "10111", "01111"]},
+		{"left": -0.225, "rows": ["01110", "10001", "11111", "10001", "10001"]},
+		{"left": 0.675, "rows": ["111", "010", "010", "010", "111"]},
+	]
+	append_pixel_glyphs(points, glyphs, 0.15, 0.0, 1)
+	return points
+
+
+## Badge silhouette: cog teeth over the upper half, plain round edge underneath. Teeth are flat
+## plateaus with a short taper so the five bumps stay separate at particle resolution.
+func gai_outline_radius(angle: float) -> float:
+	var radius := 0.86
+	for tooth_degrees: float in GAI_TEETH_DEGREES:
+		var delta := absf(wrapf(angle - deg_to_rad(tooth_degrees), -PI, PI))
+		if delta > 0.34:
+			continue
+		if delta <= 0.19:
+			radius = maxf(radius, 1.0)
+		else:
+			radius = maxf(radius, lerpf(1.0, 0.86, (delta - 0.19) / 0.15))
+	return radius
+
+
+## Pixel "AI" of the logo. Weight above 1.25 routes the cells through the hot color in
+## [method _draw], so the lettering glows against the badge outline.
+func append_gai_letters(points: Array) -> void:
+	var glyphs: Array[Dictionary] = [
+		{"left": -0.62, "rows": ["01110", "10001", "11111", "10001", "10001"]},
+		{"left": 0.26, "rows": ["111", "010", "010", "010", "111"]},
+	]
+	append_pixel_glyphs(points, glyphs, 0.13, 0.02)
+	pass
+
+
+## Lays the pixel glyphs out left to right and draws every lit cell. Shared by the badge's compact
+## "AI" and the full GAI wordmark so both keep identical letterforms.
+func append_pixel_glyphs(points: Array, glyphs: Array[Dictionary], cell: float, center_y: float, rings: int = 2) -> void:
+	var half := cell * 0.5
+	for glyph: Dictionary in glyphs:
+		var rows: Array = glyph["rows"]
+		var left: float = glyph["left"]
+		var top := center_y + float(rows.size()) * half - half
+		for row_index in range(rows.size()):
+			var row: String = rows[row_index]
+			for column in range(row.length()):
+				if row[column] != "1":
+					continue
+				var cell_center := Vector3(left + float(column) * cell + half, top - float(row_index) * cell, 0.0)
+				append_pixel(points, cell_center, half * 0.94, rings)
+	pass
+
+
+## One block of the pixel lettering. [param rings] nested square outlines: two where the lettering
+## shares the speck budget with a larger mark (the badge), one where it is the whole sculpture.
+## With a fixed 3000 specks, a single bright ring reads bolder than two dim ones.
+func append_pixel(points: Array, center: Vector3, half: float, rings: int = 2) -> void:
+	for step in range(rings):
+		var h := half * (1.0 - 0.5 * float(step))
+		var corners: Array[Vector3] = [
+			Vector3(center.x - h, center.y - h, 0.0),
+			Vector3(center.x + h, center.y - h, 0.0),
+			Vector3(center.x + h, center.y + h, 0.0),
+			Vector3(center.x - h, center.y + h, 0.0),
+		]
+		for index in range(4):
+			append_line(points, corners[index], corners[(index + 1) % 4], 12 if rings == 1 else 8 - step * 2, 1.45)
+	pass
+
+
 func append_line(points: Array, from: Vector3, to: Vector3, count: int, weight: float) -> void:
 	for index in range(count):
 		points.append(point(from.lerp(to, float(index) / maxf(1.0, float(count - 1))), weight))
 	pass
 
 
+## Closed ring in the XY plane. Radii differ so one helper covers circles and flattened ellipses.
+func append_ellipse(points: Array, center: Vector3, radius_x: float, radius_y: float, count: int, weight: float) -> void:
+	for index in range(count):
+		var angle := TAU * float(index) / float(count)
+		points.append(point(center + Vector3(cos(angle) * radius_x, sin(angle) * radius_y, 0.0), weight))
+	pass
+
+
+## Open ring segment. Radar dials use it to leave the gap that separates them from the SEARCH lens.
+func append_arc(points: Array, center: Vector3, radius_x: float, radius_y: float, from_angle: float, to_angle: float, count: int, weight: float) -> void:
+	for index in range(count):
+		var angle := lerpf(from_angle, to_angle, float(index) / maxf(1.0, float(count - 1)))
+		points.append(point(center + Vector3(cos(angle) * radius_x, sin(angle) * radius_y, 0.0), weight))
+	pass
+
+
 func point(position: Vector3, weight: float) -> Dictionary:
 	return {"point": position, "weight": weight}
+
+
+## Spreads the fixed speck budget across the whole target list. The plain `index % size` mapping
+## dropped everything past index [constant PARTICLE_COUNT], which silently erased the tail of every
+## sculpture built from more points than there are specks (hourglass sand, last globe meridian).
+func speck_target_index(index: int, count: int) -> int:
+	return int(float(index) * float(count) / float(PARTICLE_COUNT))
 
 
 func particle_position(speck: Speck, amount: float, center: Vector2, scale: float, time: float) -> Vector2:
@@ -526,7 +825,11 @@ func animate_point(value: Vector3, form: Form, phase: float, time: float) -> Vec
 		point_value += Vector3(sin(time * 0.32 + phase) * 0.035, cos(time * 0.27 + phase * 1.3) * 0.04, 0.0)
 	elif form == Form.DNA:
 		point_value = rotate_x_frame(point_value, frame_dna_cos, frame_dna_sin)
-	elif form in [Form.CORE, Form.NEURAL]:
+	elif form == Form.GEAR:
+		point_value = rotate_z_frame(point_value, frame_spin_cos, frame_spin_sin)
+	elif form == Form.RADAR:
+		point_value = rotate_z_frame(point_value, frame_sweep_cos, frame_sweep_sin)
+	elif form in [Form.CORE, Form.NEURAL, Form.GLOBE]:
 		point_value = rotate_y_frame(rotate_x_frame(point_value, frame_core_x_cos, frame_core_x_sin), frame_core_y_cos, frame_core_y_sin)
 	elif form == Form.BRANCH:
 		point_value.z += sin(time * 1.1 + point_value.y * 4.0 + phase) * 0.055
@@ -548,7 +851,15 @@ func form_color() -> Color:
 		return VisualColor.appearance_color(Colors.error)
 	if target_form == Form.COMPLETE:
 		return VisualColor.appearance_color(Colors.success)
-	if target_form in [Form.SEARCH, Form.TERMINAL]:
+	if target_form == Form.HOURGLASS:
+		return VisualColor.appearance_color(Colors.warning)
+	if target_form == Form.MEMORY:
+		return VisualColor.appearance_color(Colors.secondary_text)
+	if target_form in [Form.GAI, Form.WORDMARK]:
+		return VisualColor.appearance_color(ThemeColor.accent_theme_color())
+	if target_form == Form.GEAR:
+		return VisualColor.appearance_color(ThemeColor.accent_theme_color(), 0.16)
+	if target_form in [Form.SEARCH, Form.TERMINAL, Form.RADAR]:
 		return VisualColor.appearance_color(ThemeColor.accent_theme_color(), 0.09)
 	return VisualColor.appearance_color(ThemeColor.accent_theme_color(), -0.06)
 
@@ -610,3 +921,7 @@ func rotate_x_frame(value: Vector3, cosine: float, sine: float) -> Vector3:
 
 func rotate_y_frame(value: Vector3, cosine: float, sine: float) -> Vector3:
 	return Vector3(value.x * cosine + value.z * sine, value.y, -value.x * sine + value.z * cosine)
+
+
+func rotate_z_frame(value: Vector3, cosine: float, sine: float) -> Vector3:
+	return Vector3(value.x * cosine - value.y * sine, value.x * sine + value.y * cosine, value.z)

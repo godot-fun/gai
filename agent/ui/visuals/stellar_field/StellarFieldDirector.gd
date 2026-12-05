@@ -10,10 +10,20 @@ extends RefCounted
 ## same acts directly, so the film and the app share one language.
 
 enum Act { BIRTH, DRIFT, SPIN, COLLAPSE, DETONATE, REFORM }
-enum Form { DUST, GALAXY, NEBULA, HELIX, SINGULARITY }
 
-## Forms the autopilot rotates through. DUST is the birth cloud, never a destination.
-const FORM_ORDER: Array[int] = [Form.GALAXY, Form.NEBULA, Form.HELIX, Form.SINGULARITY]
+## Universe forms. The order is the shader's `form_weights[]` slot order, so a new form is
+## appended here — never inserted — and its generator added at the matching slot in
+## sf_particle.gdshader.
+enum Form { DUST, GALAXY, NEBULA, HELIX, SINGULARITY, KNOT, LATTICE, RING, LOGO, EMBLEM }
+
+## Weight slots. This also sizes `uniform float form_weights[10]` in the particle shader; change
+## both together (the unit test reads the shader source to keep them in sync).
+const FORM_COUNT := 10
+
+## Forms the autopilot rotates through, ordered so organic and engineered shapes alternate and the
+## cycle lands on the hole, which is where the collapse act naturally takes over. DUST is the birth
+## cloud, never a destination.
+const FORM_ORDER: Array[int] = [Form.GALAXY, Form.KNOT, Form.NEBULA, Form.LATTICE, Form.HELIX, Form.RING, Form.LOGO, Form.EMBLEM, Form.SINGULARITY]
 
 const ACT_SECONDS := {
 	Act.BIRTH: 3.8,
@@ -48,6 +58,14 @@ const SHOTS := {
 	Form.NEBULA: {"elevation": 0.14, "azimuth": -0.15, "distance": 2.60, "zoom": 1.3, "roll": 0.12, "shift": Vector2(0.03, 0.0)},
 	Form.HELIX: {"elevation": 0.22, "azimuth": -1.25, "distance": 2.15, "zoom": 1.1, "roll": -0.18, "shift": Vector2(0.03, 0.0)},
 	Form.SINGULARITY: {"elevation": 0.60, "azimuth": 0.35, "distance": 2.75, "zoom": 1.25, "roll": -0.10, "shift": Vector2.ZERO},
+	Form.KNOT: {"elevation": 0.30, "azimuth": -0.85, "distance": 2.25, "zoom": 1.20, "roll": 0.20, "shift": Vector2(0.02, 0.0)},
+	Form.LATTICE: {"elevation": 0.46, "azimuth": -0.60, "distance": 2.45, "zoom": 1.10, "roll": -0.26, "shift": Vector2(0.0, 0.015)},
+	# High enough to see the lanes: a ring seen edge-on is a line.
+	Form.RING: {"elevation": 0.40, "azimuth": -0.45, "distance": 2.30, "zoom": 1.15, "roll": -0.14, "shift": Vector2(0.0, -0.01)},
+	# Square on the mark: the letters are built in the XY plane, so only a frontal camera reads them.
+	Form.LOGO: {"elevation": 0.03, "azimuth": 0.0, "distance": 2.15, "zoom": 1.20, "roll": 0.0, "shift": Vector2(0.04, 0.015)},
+	# The badge is a ring, so it needs a little more air around it than the wordmark does.
+	Form.EMBLEM: {"elevation": 0.02, "azimuth": 0.0, "distance": 2.20, "zoom": 1.20, "roll": 0.0, "shift": Vector2.ZERO},
 }
 
 
@@ -87,8 +105,8 @@ var viewport := Vector2(1280.0, 720.0)
 var queued_collapse := false
 var detonate_owed := false
 
-var form_weights := PackedFloat32Array([1.0, 0.0, 0.0, 0.0, 0.0])
-var form_target := PackedFloat32Array([0.0, 1.0, 0.0, 0.0, 0.0])
+var form_weights := PackedFloat32Array()
+var form_target := PackedFloat32Array()
 var form_index := 0
 var morph_energy := 0.0
 var form_seed := 1.0
@@ -134,8 +152,8 @@ func reset() -> void:
 	act_time = 0.0
 	idle_time = 0.0
 	ending = false
-	form_weights = PackedFloat32Array([0.0, 1.0, 0.0, 0.0, 0.0])
-	form_target = PackedFloat32Array([0.0, 1.0, 0.0, 0.0, 0.0])
+	form_weights = one_hot(Form.GALAXY)
+	form_target = form_weights.duplicate()
 	form_index = 0
 	morph_energy = 0.0
 	collapse = 0.0
@@ -161,8 +179,8 @@ func reset() -> void:
 func begin_run() -> void:
 	reset()
 	form_seed = randf_range(1.0, 40.0)
-	form_weights = PackedFloat32Array([1.0, 0.0, 0.0, 0.0, 0.0])
-	form_target = PackedFloat32Array([0.0, 1.0, 0.0, 0.0, 0.0])
+	form_weights = one_hot(Form.DUST)
+	form_target = one_hot(Form.GALAXY)
 	form_index = 0
 	channel_distance.snap(6.2)
 	channel_zoom.snap(0.52)
@@ -193,7 +211,7 @@ func update(delta: float) -> void:
 	spin_rate = lerpf(spin_rate, 0.16 + spin_boost + collapse * 2.8, 1.0 - exp(-2.2 * delta))
 	spin += spin_rate * delta
 	turbulence = 0.26 + energy * 0.30 + collapse * 0.55
-	hole_world_radius = 0.13 + collapse * 0.06 + form_weights[4] * 0.10
+	hole_world_radius = 0.13 + collapse * 0.06 + form_weights[Form.SINGULARITY] * 0.10
 
 	var drift := 0.0
 	for index in range(form_weights.size()):
@@ -301,10 +319,18 @@ func morph_next() -> void:
 
 
 func morph_to(form: Form) -> void:
-	form_target = PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0])
-	form_target[form] = 1.0
+	form_target = one_hot(form)
 	apply_shot(form)
 	pass
+
+
+## One-hot weight vector: the shader's whole input for "this form only". Everything else blends
+## two of these during a morph.
+static func one_hot(form: Form) -> PackedFloat32Array:
+	var weights := PackedFloat32Array()
+	weights.resize(FORM_COUNT)
+	weights[form] = 1.0
+	return weights
 
 
 func apply_shot(form: Form) -> void:

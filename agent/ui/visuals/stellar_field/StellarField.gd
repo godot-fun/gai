@@ -13,7 +13,7 @@ extends VisualEffect
 ##
 ## Layers, bottom to top:
 ##   1. deep-space light (distant stars, dust lanes)      — sf_backdrop.gdshader (additive)
-##   2. universe stars and nebula gas (the five forms)    — sf_particle.gdshader (additive)
+##   2. universe stars and nebula gas (the ten forms)   — sf_particle.gdshader (additive)
 ##   3. foreground out-of-focus dust motes                — sf_particle.gdshader layer 3
 ##   4. cinema light (bloom, ring, shockwave, flare)       — sf_light.gdshader (additive)
 ##   5. gravitational lens and event horizon              — sf_lens.gdshader (masked)
@@ -176,10 +176,7 @@ func push_uniforms() -> void:
 		material.set_shader_parameter("time", director.time)
 		material.set_shader_parameter("seed", director.form_seed)
 		material.set_shader_parameter("fade", fade)
-		material.set_shader_parameter("form_weights", Vector4(
-			director.form_weights[0], director.form_weights[1],
-			director.form_weights[2], director.form_weights[3]))
-		material.set_shader_parameter("form_weight_singularity", director.form_weights[4])
+		material.set_shader_parameter("form_weights", director.form_weights)
 		material.set_shader_parameter("morph_energy", director.morph_energy)
 		material.set_shader_parameter("spin", director.spin)
 		material.set_shader_parameter("collapse", director.collapse)
@@ -206,7 +203,7 @@ func push_uniforms() -> void:
 	sky_material.set_shader_parameter("shake", director.shake)
 
 	# The singularity form is a black hole in its own right, so the lens follows it too.
-	var horizon := maxf(director.collapse, director.form_weights[4] * 0.9)
+	var horizon := maxf(director.collapse, director.form_weights[StellarFieldDirector.Form.SINGULARITY] * 0.9)
 	var hole := director.project_origin(frame * 0.5 + director.screen_shift() * frame)
 	light_material.set_shader_parameter("resolution", frame)
 	light_material.set_shader_parameter("hole_center", hole / frame)

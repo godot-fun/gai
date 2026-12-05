@@ -181,6 +181,8 @@ func push_uniforms() -> void:
 	var hole_radius := camera.hole_radius_normalized(frame.y) * universe.horizon_radius() * 0.95
 	var shock_radius := camera.hole_radius_normalized(frame.y) * universe.shock_r
 	var hole_center := center / frame
+	# the word form is three letters wide: pull it back when the frame is too narrow for it
+	var gai_fit := gai_word_fit(frame)
 	var nebula_weight := universe.form_weight(GodModeUniverse.Form.NEBULA)
 	var hole_weight := universe.form_weight(GodModeUniverse.BLACK_HOLE)
 	var wormhole_weight := universe.form_weight(GodModeUniverse.WORMHOLE)
@@ -222,6 +224,7 @@ func push_uniforms() -> void:
 		# the wormhole stops down too: a blurred throat would read as a flat ring, not a tunnel
 		material.set_shader_parameter("uAperture", 1.0 + nebula_weight * 0.9 + universe.collapse * 0.5 - hole_weight * 0.45 - wormhole_weight * 0.35)
 		material.set_shader_parameter("uSpikes", (1.0 - hole_weight) * (1.0 - universe.collapse) * universe.recover)
+		material.set_shader_parameter("uGaiFit", gai_fit)
 		material.set_shader_parameter("uIntensity", GodModeUniverse.smooth01(0.2, 1.0, universe.birth))
 
 	# only the swarm consumes the shell kick: the supernova's ejecta keep travelling outward
@@ -269,6 +272,18 @@ func push_uniforms() -> void:
 	for form in range(GodModeUniverse.FORM_COUNT):
 		weights.append(universe.form_weight(form))
 	forms.show_weights(weights, fade)
+	pass
+
+
+## How much of the GAI word's width survives the current frame. The word is 1071 x 378 logo
+## units at [constant GAI_WORD_SCALE] in the shader, so its half extents are fixed here; a portrait
+## window can only show a little over half of it, and the shader shrinks the letters to match.
+func gai_word_fit(frame: Vector2) -> float:
+	var half_height := camera.distance * tan(deg_to_rad(maxf(camera.view_fov, 8.0) * 0.5))
+	var half_width := half_height * (frame.x / maxf(frame.y, 1.0))
+	var fit_width := half_width * 0.9 / 2.78
+	var fit_height := half_height * 0.75 / 0.98
+	return clampf(minf(fit_width, fit_height), 0.15, 1.0)
 	pass
 
 

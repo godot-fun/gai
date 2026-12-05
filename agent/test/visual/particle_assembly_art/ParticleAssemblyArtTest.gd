@@ -46,10 +46,81 @@ func particle_shader_runtime_test() -> void:
 func tool_semantic_form_test() -> void:
 	var effect := ParticleAssemblyArt.new()
 	assert(effect.form_for_tool("web_search") == ParticleAssemblyArt.Form.SEARCH)
-	assert(effect.form_for_tool("read_file") == ParticleAssemblyArt.Form.DOCUMENT)
-	assert(effect.form_for_tool("exec_command") == ParticleAssemblyArt.Form.TERMINAL)
+	assert(effect.form_for_tool("browser_act") == ParticleAssemblyArt.Form.SEARCH)
+	assert(effect.form_for_tool("read") == ParticleAssemblyArt.Form.DOCUMENT)
+	assert(effect.form_for_tool("edit") == ParticleAssemblyArt.Form.DOCUMENT)
+	assert(effect.form_for_tool("read_image") == ParticleAssemblyArt.Form.IMAGE)
+	assert(effect.form_for_tool("grep") == ParticleAssemblyArt.Form.RADAR)
+	assert(effect.form_for_tool("list_dir") == ParticleAssemblyArt.Form.RADAR)
+	assert(effect.form_for_tool("bash") == ParticleAssemblyArt.Form.TERMINAL)
+	assert(effect.form_for_tool("bash_process") == ParticleAssemblyArt.Form.HOURGLASS)
+	assert(effect.form_for_tool("memory_write") == ParticleAssemblyArt.Form.MEMORY)
 	assert(effect.form_for_tool("git_commit") == ParticleAssemblyArt.Form.BRANCH)
-	assert(effect.form_for_tool("unknown_tool") == ParticleAssemblyArt.Form.CORE)
+	assert(effect.form_for_tool("mcp__notes__create") == ParticleAssemblyArt.Form.GEAR)
+	effect.free()
+	pass
+
+
+func sculpture_geometry_test() -> void:
+	var effect := ParticleAssemblyArt.new()
+	effect.build_forms()
+	assert(effect.forms.size() == ParticleAssemblyArt.Form.size())
+	for form: ParticleAssemblyArt.Form in effect.forms.keys():
+		var targets: Array = effect.forms[form]
+		assert(not targets.is_empty())
+		for data: Dictionary in targets:
+			var position: Vector3 = data["point"]
+			# Authored shapes stay inside the draw box: COMPLETE reaches 1.08, DUST 1.28.
+			assert(absf(position.x) <= 1.35)
+			assert(absf(position.y) <= 1.15)
+			assert(float(data["weight"]) > 0.0)
+	effect.free()
+	pass
+
+
+func idle_form_rotation_test() -> void:
+	var effect := ParticleAssemblyArt.new()
+	effect.target_form = ParticleAssemblyArt.Form.CORE
+	assert(effect.next_idle_form() == ParticleAssemblyArt.Form.DNA)
+	effect.target_form = ParticleAssemblyArt.Form.DNA
+	assert(effect.next_idle_form() == ParticleAssemblyArt.Form.GLOBE)
+	effect.target_form = ParticleAssemblyArt.Form.GLOBE
+	assert(effect.next_idle_form() == ParticleAssemblyArt.Form.GAI)
+	effect.target_form = ParticleAssemblyArt.Form.GAI
+	assert(effect.next_idle_form() == ParticleAssemblyArt.Form.WORDMARK)
+	effect.target_form = ParticleAssemblyArt.Form.WORDMARK
+	assert(effect.next_idle_form() == ParticleAssemblyArt.Form.CORE)
+	# A work shape is not part of the calm cycle, so idle restarts at CORE instead of guessing.
+	effect.target_form = ParticleAssemblyArt.Form.TERMINAL
+	assert(effect.next_idle_form() == ParticleAssemblyArt.Form.CORE)
+	effect.free()
+	pass
+
+
+func brand_mark_test() -> void:
+	var effect := ParticleAssemblyArt.new()
+	effect.build_forms()
+	var targets: Array = effect.forms[ParticleAssemblyArt.Form.GAI]
+	assert(not targets.is_empty())
+	# Cog teeth over the top half, plain round badge underneath, as in the logo.
+	assert(effect.gai_outline_radius(deg_to_rad(90.0)) > effect.gai_outline_radius(deg_to_rad(270.0)))
+	assert(is_equal_approx(effect.gai_outline_radius(deg_to_rad(270.0)), 0.86))
+	var pixel_points := 0
+	for data: Dictionary in targets:
+		if float(data["weight"]) > 1.25:
+			pixel_points += 1
+	assert(pixel_points > 500)
+	var min_x := 1e9
+	var max_x := -1e9
+	var wordmark: Array = effect.forms[ParticleAssemblyArt.Form.WORDMARK]
+	for data: Dictionary in wordmark:
+		var position: Vector3 = data["point"]
+		min_x = minf(min_x, position.x)
+		max_x = maxf(max_x, position.x)
+	# The name spans the full width of the dust cloud and stays centred on the control.
+	assert(wordmark.size() > 1000)
+	assert(absf(min_x + max_x) < 0.001)
+	assert(max_x > 1.0)
 	effect.free()
 	pass
 

@@ -44,6 +44,16 @@ const SHOTS: Array[Dictionary] = [
 	{"dist": 1.0, "az": 0.2, "el": 0.32, "roll": -0.1, "fov": 46.0, "shift_x": 0.0, "shift_y": 0.02},
 	# STELLAR STREAM — wide, rolled, so the ribbon cuts corner to corner
 	{"dist": 0.86, "az": 0.0, "el": 0.14, "roll": -0.16, "fov": 50.0, "shift_x": 0.0, "shift_y": 0.0},
+	# BIPOLAR NEBULA — 3/4 just above the waist, so both lobes open across the frame
+	{"dist": 0.92, "az": 0.3, "el": 0.26, "roll": 0.05, "fov": 44.0, "shift_x": -0.06, "shift_y": 0.0},
+	# CORONA LOOPS — low over the limb and close, so the disc and the arches fill the frame
+	{"dist": 0.84, "az": 0.0, "el": 0.1, "roll": -0.06, "fov": 40.0, "shift_x": 0.0, "shift_y": -0.04},
+	# DARK NEBULA — flat on the sheet, wide and rolled, so the rift runs diagonally
+	{"dist": 1.02, "az": 0.0, "el": 0.04, "roll": 0.1, "fov": 48.0, "shift_x": 0.0, "shift_y": 0.0},
+	# GAI — the brand mark: dead centre, square on, close enough to fill the height
+	{"dist": 0.6, "az": 0.0, "el": 0.0, "roll": 0.0, "fov": 40.0, "shift_x": 0.0, "shift_y": 0.0},
+	# GAI NAME — the word is three letters wide, so the lens comes in until it spans the frame
+	{"dist": 0.4, "az": 0.0, "el": 0.0, "roll": 0.0, "fov": 40.0, "shift_x": 0.0, "shift_y": 0.0},
 ]
 
 const KEYS: Array[String] = ["dist", "az", "el", "roll", "fov", "shift_x", "shift_y"]

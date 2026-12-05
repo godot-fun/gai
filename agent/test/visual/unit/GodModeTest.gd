@@ -1,7 +1,7 @@
 class_name GodModeTest
 
 ## Contract checks for the GOD MODE visual effect: registration, the five source forms plus the
-## nine extensions, the tool-call → form-change queue that keeps a fast agent from making the
+## fourteen extensions, including the brand mark and its word, the tool-call → form-change queue that keeps a fast agent from making the
 ## swarm jump, and the presentation the port deliberately drops (text, audio, letterbox).
 
 const EFFECT_SCRIPT := "res://agent/ui/visuals/god_mode/GodMode.gd"
@@ -56,21 +56,25 @@ static func particles_are_pure_gpu_test() -> void:
 ## The first five are the source forms in source order; form ids are shader ids, so the nine
 ## extensions may only be appended.
 static func forms_match_the_source_test() -> void:
-	assert(GodModeUniverse.FORM_COUNT == 14)
-	var names := ["GALAXY", "BLACK_HOLE", "DNA", "NEBULA", "SINGULARITY", "PULSAR", "PLANET_RING", "WORMHOLE", "SUPERNOVA", "GLOBULAR_CLUSTER", "COSMIC_WEB", "COMET", "GALAXY_MERGER", "STELLAR_STREAM"]
+	assert(GodModeUniverse.FORM_COUNT == 19)
+	var names := ["GALAXY", "BLACK_HOLE", "DNA", "NEBULA", "SINGULARITY", "PULSAR", "PLANET_RING", "WORMHOLE", "SUPERNOVA", "GLOBULAR_CLUSTER", "COSMIC_WEB", "COMET", "GALAXY_MERGER", "STELLAR_STREAM", "BIPOLAR_NEBULA", "CORONA_LOOPS", "DARK_NEBULA", "GAI", "GAI_NAME"]
 	for index in range(names.size()):
 		assert(GodModeUniverse.Form.keys()[index] == names[index])
 	assert(GodModeUniverse.BLACK_HOLE == 1)
 	assert(GodModeUniverse.Form.WORMHOLE == 7)
 	assert(GodModeUniverse.Form.COSMIC_WEB == 10)
 	assert(GodModeUniverse.Form.STELLAR_STREAM == 13)
+	assert(GodModeUniverse.Form.BIPOLAR_NEBULA == 14)
+	assert(GodModeUniverse.Form.DARK_NEBULA == 16)
+	assert(GodModeUniverse.Form.GAI == 17)
+	assert(GodModeUniverse.Form.GAI_NAME == 18)
 	pass
 
 
 ## Every form is rendered by one function in the shape library, and the cycle visits all of them.
 static func every_form_has_a_shape_and_a_slot_test() -> void:
 	var shapes := FileAccess.get_file_as_string("res://agent/ui/visuals/god_mode/gm_shapes.gdshaderinc")
-	for name: String in ["galaxy_shape", "hole_shape", "dna_shape", "nebula_shape", "singularity_shape", "pulsar_shape", "planet_shape", "wormhole_shape", "supernova_shape", "cluster_shape", "web_shape", "comet_shape", "merger_shape", "stream_shape"]:
+	for name: String in ["galaxy_shape", "hole_shape", "dna_shape", "nebula_shape", "singularity_shape", "pulsar_shape", "planet_shape", "wormhole_shape", "supernova_shape", "cluster_shape", "web_shape", "comet_shape", "merger_shape", "stream_shape", "bipolar_shape", "corona_shape", "dark_nebula_shape", "gai_shape", "gai_name_shape"]:
 		assert(shapes.contains("Shape %s(" % name))
 	# the curated cycle holds each form exactly once, so no form is skipped or repeated
 	assert(GodModeUniverse.FORM_ORDER.size() == GodModeUniverse.FORM_COUNT)

@@ -16,6 +16,8 @@ uniform int uFormA = 0;
 uniform int uFormB = 0;
 // how hard the last detonation is still pushing the supernova shell outward
 uniform float uShellKick = 0.0;
+// how much of the GAI word's width fits the frame: 1.0 in a wide window, smaller in portrait
+uniform float uGaiFit = 1.0;
 
 const float GALAXY_TILT = 0.62;
 const float DISK_TILT = 0.17;
@@ -763,6 +765,417 @@ Shape stream_shape(vec4 a, vec4 b) {
 	return s;
 }
 
+// ── 14 · BIPOLAR NEBULA (pinched waist, two flaring lobes, polar jets) ────────
+Shape bipolar_shape(vec4 a, vec4 b) {
+	Shape s = Shape(vec3(0.0), vec3(0.0), 1.0, 1.0);
+	vec2 g1 = gauss2(b.xy);
+	vec2 g2 = gauss2(vec2(b.z, a.z));
+	float pick = seed_mix(a, b);
+	// one lobe reaches further than the other: a real bipolar nebula is never symmetric
+	float side = a.y < 0.5 ? -1.0 : 1.0;
+	float reach = side > 0.0 ? 3.25 : 2.55;
+	vec3 p;
+	vec3 col;
+	float size;
+	float alpha;
+	if (a.w < 0.05) {
+		// the central star: the engine of the outflow
+		vec3 n = normalize(vec3(g1, g2.x) + 1e-4);
+		p = n * pow(a.x, 3.0) * 0.1;
+		col = vec3(0.95, 0.98, 1.0) * 2.6;
+		size = 0.9;
+		alpha = 1.0;
+	} else if (a.w < 0.14) {
+		// the waist: the dusty torus that collimates the two lobes
+		float ang = seed_mix(b, a) * TAU + uTime * 0.22;
+		float r = 0.2 + 0.32 * seed_mix(a.wzyx, b);
+		p = vec3(cos(ang) * r, (seed_mix(b.wzyx, a) - 0.5) * 0.07, sin(ang) * r);
+		col = vec3(0.5, 1.0, 0.88) * (1.1 + 1.1 * (1.0 - r / 0.52));
+		size = 0.85;
+		alpha = 0.72;
+	} else if (a.w < 0.7) {
+		// the lobe wall: an hourglass shell, pinched at the waist and flaring outward
+		float t = pow(pick, 0.72);
+		float ang = seed_mix(b, a) * TAU + uTime * 0.3;
+		float r = (0.09 + 1.95 * pow(t, 1.5)) * (1.0 + 0.16 * sin(ang * 3.0 + t * 4.0));
+		p = vec3(cos(ang) * r, side * t * reach, sin(ang) * r);
+		p += vec3(g1.x, g2.x, g1.y) * (0.03 + 0.13 * t);
+		vec3 teal = vec3(0.28, 1.0, 0.86);
+		vec3 blue = vec3(0.42, 0.6, 1.0);
+		vec3 magenta = vec3(1.0, 0.3, 0.6);
+		col = mix(teal, blue, smoothstep(0.0, 0.42, t));
+		col = mix(col, magenta, smoothstep(0.42, 1.0, t));
+		col *= 0.6 + 1.9 * sin(t * PI);
+		size = 0.85;
+		alpha = 0.16 + 0.62 * sin(t * PI);
+	} else if (a.w < 0.9) {
+		// the gas the lobes swept up: dim, filled, warmer than the wall
+		float t = pow(pick, 1.15);
+		float fill = pow(seed_mix(b, a), 0.55);
+		float ang = seed_mix(a.wzyx, b) * TAU + uTime * 0.16;
+		float r = (0.09 + 1.5 * pow(t, 1.7)) * fill;
+		p = vec3(cos(ang) * r, side * t * reach * 0.96, sin(ang) * r);
+		col = mix(vec3(0.32, 0.86, 1.0), vec3(1.0, 0.45, 0.72), t) * 0.8;
+		size = 1.05;
+		alpha = 0.05 + 0.14 * sin(t * PI);
+	} else {
+		// polar jets: thin collimated streams running past the lobe tips
+		float t = seed_mix(a, b);
+		float ang = seed_mix(b, a) * TAU + uTime * 1.4;
+		float r = 0.03 + 0.1 * t;
+		p = vec3(cos(ang) * r, side * (reach * 0.6 + t * 2.3), sin(ang) * r);
+		float wave = pow(0.5 + 0.5 * sin(t * 15.0 - uTime * 4.5), 4.0);
+		col = vec3(0.62, 0.9, 1.0) * (1.2 + 2.4 * wave);
+		size = 0.6;
+		alpha = (1.0 - t) * (0.28 + 0.5 * wave);
+	}
+	// a fixed tilt and a slow turn, so the waist crosses the frame diagonally
+	s.pos = gm_rot_z(gm_rot_x(p, 0.34), 0.2);
+	s.pos = gm_rot_y(s.pos, uTime * 0.045);
+	s.color = col;
+	s.size = size;
+	s.alpha = alpha;
+	return s;
+}
+
+// ── 15 · CORONA LOOPS (arcs anchored on a star, prominences, wind) ────────────
+Shape corona_shape(vec4 a, vec4 b) {
+	Shape s = Shape(vec3(0.0), vec3(0.0), 1.0, 1.0);
+	vec2 g1 = gauss2(b.xy);
+	vec2 g2 = gauss2(vec2(b.z, a.z));
+	float pick = seed_mix(a, b);
+	float R0 = 0.82;
+	float spin = uTime * 0.18;
+	vec3 p;
+	vec3 col;
+	float size;
+	float alpha;
+	if (a.w < 0.16) {
+		// the star: a dense ball, granulated, brighter toward the limb
+		vec3 n = normalize(vec3(g1, g2.x) + 1e-4);
+		float r = R0 * (0.9 + 0.1 * pick);
+		p = n * r;
+		float gran = 0.8 + 0.45 * snoise(n * 5.5 + vec3(0.0, uTime * 0.3, 0.0));
+		col = vec3(1.0, 0.6, 0.24) * (0.9 + 0.7 * gran);
+		size = 1.5;
+		alpha = 0.8;
+	} else if (a.w < 0.86) {
+		// the loops: arcs that leave one footpoint on the surface and land on another
+		float k = floor(a.y * 9.0);
+		float t = pick;
+		float lat = (hash11(k * 2.3) < 0.5 ? -1.0 : 1.0) * (0.2 + 0.66 * hash11(k * 3.7));
+		float lon = hash11(k * 9.1) * TAU + spin;
+		float span = 0.4 + 0.55 * hash11(k * 5.3);
+		float height = 0.55 + 1.75 * hash11(k * 11.9);
+		vec3 f0 = vec3(cos(lon) * cos(lat), sin(lat), sin(lon) * cos(lat));
+		vec3 f1 = vec3(cos(lon + span) * cos(lat), sin(lat), sin(lon + span) * cos(lat));
+		vec3 base = normalize(mix(f0, f1, t)) * R0;
+		// lift the arc off the surface: tallest in the middle, anchored at both feet
+		p = base + normalize(base) * (sin(t * PI) * height * R0);
+		p += vec3(g1.x, g2.x, g1.y) * 0.05;
+		vec3 hot = vec3(1.0, 0.6, 0.22);
+		vec3 cool = vec3(0.72, 0.34, 1.0);
+		col = mix(hot, cool, sin(t * PI)) * (1.0 + 1.1 * (1.0 - sin(t * PI)));
+		size = 0.72;
+		alpha = 0.24 + 0.68 * sin(t * PI);
+	} else if (a.w < 0.95) {
+		// prominences: knots of plasma hanging over the footpoints
+		float k = floor(a.y * 9.0);
+		float lon = hash11(k * 9.1) * TAU + spin;
+		float lat = (hash11(k * 2.3) < 0.5 ? -1.0 : 1.0) * (0.2 + 0.66 * hash11(k * 3.7));
+		vec3 f = vec3(cos(lon) * cos(lat), sin(lat), sin(lon) * cos(lat));
+		p = f * (R0 + 0.04 + 0.28 * pow(seed_mix(b, a), 2.0));
+		p += vec3(g1, g2.x) * 0.05;
+		col = vec3(1.0, 0.48, 0.18) * 2.0;
+		size = 0.78;
+		alpha = 0.5;
+	} else {
+		// the wind: a thin, far, dim shell of escaping plasma
+		vec3 n = normalize(vec3(g1, g2.x) + 1e-4);
+		p = n * (R0 * (1.45 + 1.5 * pow(pick, 0.7)));
+		col = vec3(0.5, 0.62, 1.0) * 0.7;
+		size = 1.1;
+		alpha = 0.05;
+	}
+	s.pos = p;
+	s.color = col;
+	s.size = size;
+	s.alpha = alpha;
+	return s;
+}
+
+// ── 16 · DARK NEBULA (emission sheet, a carved rift, lit rims, stars) ─────────
+// The one form shaped by what is absent: the swarm leaves the dust lane empty, so the eye
+// reads a silhouette against the glowing gas instead of another cloud of points.
+Shape dark_nebula_shape(vec4 a, vec4 b) {
+	Shape s = Shape(vec3(0.0), vec3(0.0), 1.0, 1.0);
+	vec2 g1 = gauss2(b.xy);
+	vec2 g2 = gauss2(vec2(b.z, a.z));
+	if (a.w < 0.03) {
+		// stars behind the gas, so the sheet has something to occlude
+		vec3 n = normalize(vec3(g1, g2.x) + 1e-4);
+		float r = 3.9 * sqrt(seed_mix(a, b));
+		float bright = step(0.92, seed_mix(b, a));
+		s.pos = vec3(n.x * r * 1.15, n.y * r * 0.72, -1.75 + g2.y * 0.4);
+		s.color = vec3(0.92, 0.96, 1.0) * (1.3 + 3.2 * bright);
+		s.size = 0.7 + 1.2 * bright;
+		s.alpha = 0.5;
+		return s;
+	}
+	// the sheet: glowing gas seen face on, with a little depth so it is not paper
+	float x = (seed_mix(a, b.wzyx) - 0.5) * 7.6;
+	float y = (seed_mix(b, a.wzyx) - 0.5) * 5.2;
+	float z = -0.4 + g2.y * 0.55;
+	// the rift: a noisy canyon cut diagonally through the gas
+	float path = 0.62 * sin(x * 0.82 + 1.1) + 0.16 * x - 0.1;
+	float half_width = 0.22 + 0.2 * (0.5 + 0.5 * sin(x * 1.45 + 4.2));
+	float d = abs(y - path);
+	float carve = smoothstep(half_width, half_width + 0.34, d);
+	// a dark globule riding beside the rift, and a second bite out of the far side
+	carve *= smoothstep(0.5, 0.86, length(vec2(x, y) - vec2(2.0, -0.44)));
+	carve *= smoothstep(0.6, 0.94, length(vec2(x, y) - vec2(-2.62, 1.5)));
+	// the gas is a clumpy sheet, not a smooth wash
+	float clump = 0.55 + 0.45 * snoise(vec3(x * 0.55, y * 0.55, 1.7));
+	float falloff = 1.0 - smoothstep(2.3, 3.7, length(vec2(x * 0.75, y)));
+	float dens = carve * (0.42 + 0.95 * clump) * falloff;
+	// rim lighting: the dust at the very edge of the rift is lit from behind
+	float edge = (d - half_width - 0.14) / 0.17;
+	float rim = carve * exp(-edge * edge) * falloff;
+	vec3 gas = mix(vec3(0.1, 0.32, 0.95), vec3(0.26, 0.86, 1.0), smoothstep(0.1, 0.9, clump));
+	vec3 col = gas * (0.32 + 0.85 * dens);
+	col = mix(col, vec3(1.0, 0.78, 0.44) * 2.2, clamp(rim, 0.0, 1.0));
+	s.pos = gm_rot_y(vec3(x, y, z), uTime * 0.018);
+	s.color = col;
+	s.size = 1.25 + 0.6 * rim;
+	s.alpha = dens * (0.38 + 0.9 * dens) + rim * 1.0;
+	return s;
+}
+
+// ── 17 · GAI (the brand mark: gear badge, pixel AI, zipper, vents) ────────────
+// Additive light cannot draw the logo's black lettering, so the letters are left *empty* and a
+// bright rim is lit along their edge: the swarm fills the badge, the ink stays black, and the
+// stencil still reads. Every block below is the icon's own 1280-unit SVG geometry (icon.svg),
+// sampled as axis-aligned rectangles, so nothing is hand-drawn.
+const float GAI_SCALE = 0.0032;
+const vec2 GAI_CENTER = vec2(627.0, 630.0);
+
+// Signed distance to a rectangle: negative inside.
+float gai_rect_sd(vec2 p, vec4 r) {
+	vec2 c = vec2((r.x + r.z) * 0.5, (r.y + r.w) * 0.5);
+	vec2 d = abs(p - c) - vec2((r.z - r.x) * 0.5, (r.w - r.y) * 0.5);
+	return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+}
+
+// One of the four teeth on top of the badge: a trapezoid from the shoulder line to its tip.
+float gai_tooth(vec2 p, float cx, float tip_y, float half_tip, float half_base) {
+	float t = clamp((p.y - tip_y) / (527.0 - tip_y), 0.0, 1.0);
+	return step(abs(p.x - cx), mix(half_tip, half_base, t)) * step(tip_y, p.y) * step(p.y, 527.0);
+}
+
+// The badge silhouette: four teeth above the shoulder line, a slab, a rounded bottom cap.
+float gai_body(vec2 p) {
+	if (p.y > 527.0) {
+		if (p.y <= 889.0) {
+			return step(124.0, p.x) * step(p.x, 1131.0);
+		}
+		vec2 b = (p - vec2(641.0, 889.0)) / vec2(507.0, 278.0);
+		return step(dot(b, b), 1.0);
+	}
+	float teeth = gai_tooth(p, 172.0, 289.0, 92.0, 130.0);
+	teeth = max(teeth, gai_tooth(p, 464.0, 96.0, 96.0, 132.0));
+	teeth = max(teeth, gai_tooth(p, 820.0, 96.0, 96.0, 152.0));
+	teeth = max(teeth, gai_tooth(p, 1160.0, 289.0, 44.0, 66.0));
+	return teeth;
+}
+
+// The pixel A of the icon (with its counter and the notch between the legs), as a signed
+// distance so the edge can be lit. Coordinates are the icon's own, unchanged.
+float gai_a_sd(vec2 p) {
+	float a = gai_rect_sd(p, vec4(332.0, 411.0, 520.0, 454.0));
+	a = min(a, gai_rect_sd(p, vec4(299.0, 454.0, 332.0, 496.0)));
+	a = min(a, gai_rect_sd(p, vec4(520.0, 454.0, 550.0, 496.0)));
+	a = min(a, gai_rect_sd(p, vec4(269.0, 496.0, 299.0, 580.0)));
+	a = min(a, gai_rect_sd(p, vec4(550.0, 496.0, 580.0, 580.0)));
+	float foot = gai_rect_sd(p, vec4(239.0, 580.0, 580.0, 789.0));
+	foot = max(foot, -gai_rect_sd(p, vec4(359.0, 700.0, 473.0, 789.0)));
+	a = min(a, foot);
+	return max(a, -gai_rect_sd(p, vec4(389.0, 533.0, 461.0, 609.0)));
+}
+
+// The pixel I of the icon, same coordinates.
+float gai_i_sd(vec2 p) {
+	float i = gai_rect_sd(p, vec4(686.0, 411.0, 946.0, 521.0));
+	i = min(i, gai_rect_sd(p, vec4(764.0, 521.0, 881.0, 699.0)));
+	i = min(i, gai_rect_sd(p, vec4(695.0, 699.0, 949.0, 789.0)));
+	return i;
+}
+
+// The badge's ink: both letters, where the icon draws them.
+float gai_ink_sd(vec2 p) {
+	return min(gai_a_sd(p), gai_i_sd(p));
+}
+
+// The five white blocks, as data the dedicated white pass can sample inside.
+vec4 gai_block_rect(float k) {
+	if (k < 1.0) {
+		return vec4(92.0, 839.0, 312.0, 880.0);
+	}
+	if (k < 2.0) {
+		return vec4(300.0, 861.0, 340.0, 976.0);
+	}
+	if (k < 3.0) {
+		return vec4(332.0, 938.0, 520.0, 980.0);
+	}
+	if (k < 4.0) {
+		return vec4(500.0, 862.0, 545.0, 980.0);
+	}
+	if (k < 5.0) {
+		return vec4(530.0, 862.0, 725.0, 902.0);
+	}
+	if (k < 6.0) {
+		return vec4(710.0, 862.0, 755.0, 980.0);
+	}
+	if (k < 7.0) {
+		return vec4(740.0, 938.0, 935.0, 980.0);
+	}
+	if (k < 8.0) {
+		return vec4(915.0, 861.0, 955.0, 976.0);
+	}
+	if (k < 9.0) {
+		return vec4(940.0, 822.0, 1157.0, 880.0);
+	}
+	if (k < 10.0) {
+		return vec4(1005.0, 579.0, 1131.0, 649.0);
+	}
+	return vec4(1005.0, 715.0, 1131.0, 769.0);
+}
+
+// The two cyan pixel highlights the icon puts on the A and on the I.
+vec4 gai_highlight_rect(float k) {
+	if (k < 1.0) {
+		return vec4(286.0, 516.0, 321.0, 552.0);
+	}
+	if (k < 2.0) {
+		return vec4(321.0, 474.0, 359.0, 516.0);
+	}
+	if (k < 3.0) {
+		return vec4(359.0, 432.0, 399.0, 474.0);
+	}
+	if (k < 4.0) {
+		return vec4(703.0, 467.0, 739.0, 504.0);
+	}
+	return vec4(739.0, 431.0, 775.0, 467.0);
+}
+
+vec3 gai_world(vec2 p, float z) {
+	return vec3((p.x - GAI_CENTER.x) * GAI_SCALE, -(p.y - GAI_CENTER.y) * GAI_SCALE, z);
+}
+
+Shape gai_shape(vec4 a, vec4 b) {
+	Shape s = Shape(vec3(0.0), vec3(0.0), 1.0, 1.0);
+	vec2 g1 = gauss2(b.xy);
+	vec2 g2 = gauss2(vec2(b.z, a.z));
+	if (a.w < 0.9) {
+		// the badge: a blue field with the ink carved out, and a bright rim lit along the edge
+		vec2 p = vec2(mix(40.0, 1220.0, seed_mix(a, b.wzyx)), mix(70.0, 1180.0, seed_mix(b, a.wzyx)));
+		float body = gai_body(p);
+		float sd = gai_ink_sd(p);
+		float shade = 1.0 - 0.55 * clamp(length(p - vec2(700.0, 780.0)) / 640.0, 0.0, 1.0);
+		float rim = (1.0 - smoothstep(4.0, 26.0, sd)) * step(0.0, sd);
+		s.color = mix(vec3(0.2, 0.6, 0.95), vec3(0.55, 0.88, 1.0), shade);
+		s.color = mix(s.color, vec3(0.45, 0.95, 1.0) * 2.2, rim);
+		s.size = 1.55 + 0.4 * rim;
+		s.alpha = max(0.85, rim) * body * step(0.0, sd);
+		s.pos = gai_world(p, g2.y * 0.05);
+		return s;
+	}
+	if (a.w < 0.95) {
+		// the white pass gets its own density: sampled from the badge it would be a dotted line
+		vec4 r = gai_block_rect(floor(seed_mix(a, b) * 11.0));
+		vec2 q = vec2(mix(r.x, r.z, seed_mix(b, a)), mix(r.y, r.w, seed_mix(a.wzyx, b)));
+		s.pos = gai_world(q, g2.y * 0.05);
+		s.color = vec3(1.0) * 2.1;
+		s.size = 1.25;
+		s.alpha = 0.75;
+		return s;
+	}
+	if (a.w < 0.975) {
+		vec4 r = gai_highlight_rect(floor(seed_mix(a, b) * 5.0));
+		vec2 q = vec2(mix(r.x, r.z, seed_mix(b, a)), mix(r.y, r.w, seed_mix(a.wzyx, b)));
+		s.pos = gai_world(q, g2.y * 0.05);
+		s.color = vec3(0.1, 1.0, 1.0) * 3.2;
+		s.size = 1.5;
+		s.alpha = 1.0;
+		return s;
+	}
+	// stray dust the badge owns, so the mark sits inside the swarm instead of on top of it
+	float ang = seed_mix(a, b) * TAU + uTime * 0.25;
+	float rad = 2.05 + seed_mix(b, a) * 1.15;
+	s.pos = vec3(cos(ang) * rad, sin(ang) * rad * 0.78, (seed_mix(a.wzyx, b) - 0.5) * 0.7);
+	s.color = vec3(0.35, 0.7, 1.0) * 1.2;
+	s.size = 0.9;
+	s.alpha = 0.12;
+	return s;
+}
+
+// ── 18 · GAI NAME (the app name: pixel GAI, glowing, with a lit edge) ─────────
+// The letters are solid light rather than a stencil, so the name reads at a glance. G is drawn in
+// the icons's own pixel language (square strokes, one stepped corner); A and I are the icon's
+// own geometry, translated — the brand's letterforms, not a font's.
+const float GAI_WORD_SCALE = 0.0052;
+const vec2 GAI_WORD_CENTER = vec2(635.5, 600.0);
+
+float gai_g_sd(vec2 p) {
+	float g = gai_rect_sd(p, vec4(130.0, 411.0, 450.0, 483.0));
+	g = min(g, gai_rect_sd(p, vec4(100.0, 441.0, 130.0, 483.0)));
+	g = min(g, gai_rect_sd(p, vec4(100.0, 411.0, 172.0, 789.0)));
+	g = min(g, gai_rect_sd(p, vec4(100.0, 717.0, 450.0, 789.0)));
+	g = min(g, gai_rect_sd(p, vec4(378.0, 573.0, 450.0, 789.0)));
+	g = min(g, gai_rect_sd(p, vec4(250.0, 573.0, 450.0, 645.0)));
+	return g;
+}
+
+// The three letters laid out left to right, in the icon's 1280-unit space.
+float gai_word_sd(vec2 p) {
+	float d = gai_g_sd(p);
+	d = min(d, gai_a_sd(p - vec2(261.0, 0.0)));
+	d = min(d, gai_i_sd(p - vec2(225.0, 0.0)));
+	return d;
+}
+
+Shape gai_name_shape(vec4 a, vec4 b) {
+	Shape s = Shape(vec3(0.0), vec3(0.0), 1.0, 1.0);
+	vec2 g1 = gauss2(b.xy);
+	vec2 g2 = gauss2(vec2(b.z, a.z));
+	float fit = clamp(uGaiFit, 0.15, 1.0);
+	if (a.w < 0.93) {
+		// one sample over the whole word: inside a stroke it is letter, around it, glow
+		vec2 p = vec2(mix(70.0, 1200.0, seed_mix(a, b.wzyx)), mix(360.0, 840.0, seed_mix(b, a.wzyx)));
+		float sd = gai_word_sd(p);
+		float rim = 1.0 - smoothstep(-26.0, 0.0, sd);
+		float glow = 1.0 - smoothstep(0.0, 13.0, sd);
+		s.pos = vec3((p.x - GAI_WORD_CENTER.x) * GAI_WORD_SCALE * fit, -(p.y - GAI_WORD_CENTER.y) * GAI_WORD_SCALE * fit, g2.y * 0.04);
+		if (sd < 0.0) {
+			s.color = mix(vec3(0.32, 0.82, 1.0) * 1.3, vec3(1.0) * 2.3, rim);
+			s.size = 0.85 + 0.35 * rim;
+			s.alpha = 0.5 + 0.42 * rim;
+		} else {
+			s.color = vec3(0.28, 0.78, 1.0) * 1.15;
+			s.size = 1.1;
+			s.alpha = 0.2 * glow * glow;
+		}
+		return s;
+	}
+	// stray dust around the name, so the word sits inside the swarm and not on top of it
+	float ang = seed_mix(a, b) * TAU + uTime * 0.2;
+	float rad = 2.4 + seed_mix(b, a) * 1.6;
+	s.pos = vec3(cos(ang) * rad * fit, sin(ang) * rad * 0.55 * fit, (seed_mix(a.wzyx, b) - 0.5) * 0.8);
+	s.color = vec3(0.35, 0.7, 1.0) * 1.1;
+	s.size = 0.85;
+	s.alpha = 0.1;
+	return s;
+}
+
 Shape get_shape(int id, vec4 a, vec4 b) {
 	if (id == 0) {
 		return galaxy_shape(a, b);
@@ -803,7 +1216,22 @@ Shape get_shape(int id, vec4 a, vec4 b) {
 	if (id == 12) {
 		return merger_shape(a, b);
 	}
-	return stream_shape(a, b);
+	if (id == 13) {
+		return stream_shape(a, b);
+	}
+	if (id == 14) {
+		return bipolar_shape(a, b);
+	}
+	if (id == 15) {
+		return corona_shape(a, b);
+	}
+	if (id == 16) {
+		return dark_nebula_shape(a, b);
+	}
+	if (id == 17) {
+		return gai_shape(a, b);
+	}
+	return gai_name_shape(a, b);
 }
 
 // Per-particle staggered morph progress: transitions ripple through the swarm.

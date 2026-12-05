@@ -25,16 +25,38 @@ all of them.
 
 ## No per-particle data
 
-Nothing is uploaded per particle. `INSTANCE_ID` is hashed into per-particle seeds, and the
-five forms are generated procedurally from those seeds inside the vertex shader:
+Nothing is uploaded per particle. `INSTANCE_ID` is hashed into per-particle seeds, and
+the ten forms are generated procedurally from those seeds inside the vertex shader:
 
 - `DUST` — the birth cloud, a lumpy shell.
 - `GALAXY` — a two-arm density wave with an exponential disk haze and a dense bulge.
 - `NEBULA` — a fractal shell, wide and soft.
 - `HELIX` — a double helix with base pairs.
 - `SINGULARITY` — a thin accretion disk with polar jets.
+- `KNOT` — a trefoil ribbon: a tube around a (2, 3) torus-knot spine, so the outline reads as
+  topology from any angle instead of as a cloud.
+- `LATTICE` — a cut crystal: stars strung along the twelve edges of an octahedron with a smaller
+  shell inside it. Hard edges and bright corners, the opposite of the organic forms.
+- `RING` — a ringed star: a small dense core inside three razor-thin bands with clean lanes
+  between them. The only form whose structure is gaps.
+- `LOGO` — the GAI mark: G, A and I sampled along their strokes and standing in the XY plane, so
+  the brand reads head-on as a signboard in space. A tenth of the stars are the haze behind it.
+  Letters get stars in proportion to their stroke length (G 2.27, A 2.21, I 0.84), otherwise the
+  single stroke of the I would be three times as bright as the A beside it. The differential
+  rotation is cancelled by `form_weights[8]` and replaced with a slow yaw sway, because the full
+  spin turns the letters edge-on within seconds; the shot is frontal for the same reason.
+- `EMBLEM` — the app icon: the same wordmark at 58% inside two thin rings, so the name reads as a
+  badge floating in space instead of as a line of text. The strokes live in `sf_gai_stroke` /
+  `sf_gai_point`, shared with `LOGO`, so the brand is written down once; only the scale and the
+  frame differ. It is the most literal "this frame is signed by GAI" moment, which is why the
+  autopilot puts it right before the hole.
 
-The CPU only pushes scalars: `form_weights`, `collapse`, `blast`, `spin`, `turbulence`,
+The generators are one function each in `sf_particle.gdshader`
+(`vec3 sf_form_<name>(vec3 s, out float clump)`), and the weights arrive as
+`uniform float form_weights[10]`. That array is the contract with `StellarFieldDirector`: slot
+index is `enum Form` order, so a form is **appended** to the enum, to `FORM_COUNT` and to the
+uniform size, never inserted. `StellarFieldTest` reads the shader source to keep the three in
+sync. The CPU only pushes scalars: `form_weights`, `collapse`, `blast`, `spin`, `turbulence`,
 `energy`, `exposure`, the camera basis and the pointer. Positions, sizes, colours,
 diffraction spikes and the horizon swallow are all per-vertex work, so a frame costs one
 instanced draw call per layer no matter how many stars are alive.
@@ -54,9 +76,12 @@ forwards agent events into it:
 | `REFORM` | after a blast | The blast decays, the camera returns, the universe morphs to the next form. |
 
 Each form has its own shot (`SHOTS`): lens, orbit angle, dutch tilt and off-axis lens shift,
-so GALAXY is a wide 3/4 hero, NEBULA is a close wide-angle, HELIX is a dutch-angle close-up
-and SINGULARITY looks down on the disk. Channels are critically damped springs, so shots
-blend instead of cutting.
+so GALAXY is a wide 3/4 hero, NEBULA is a close wide-angle, HELIX is a dutch-angle close-up,
+KNOT is a closer 3/4 that keeps the crossings apart, LATTICE is a tilted cage, RING looks down
+far enough to show the lanes (edge-on it is just a line), LOGO is square on the mark, EMBLEM gets
+the extra air a ring needs and SINGULARITY looks down on the disk. The autopilot order
+alternates organic and engineered shapes and lands on the hole, which is where `COLLAPSE`
+takes over. Channels are critically damped springs, so shots blend instead of cutting.
 
 ### Acts may not cut each other short
 
