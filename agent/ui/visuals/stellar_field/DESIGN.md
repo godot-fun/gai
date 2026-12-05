@@ -20,8 +20,41 @@ horizon.
 | 5 | `ColorRect` light | `sf_light.gdshader` | add | Bloom, photon ring, detonation shockwave, anamorphic streak, white hit. |
 | 6 | `ColorRect` lens | `sf_lens.gdshader` | mix, masked | Gravitational lens, event horizon shadow, pointer micro-lens. Composited back only inside a soft disk around the hole. |
 
+Every `add` above has an `_ink` twin with the same body for the light theme — see **Light theme**.
+
 `sf_common.gdshaderinc` holds the hashing, value noise, rotation and star palette shared by
 all of them.
+
+## Light theme
+
+Additive light is invisible on white chat — adding light to white leaves white — so every
+additive layer ships two variants that compile the **same** body and differ only in
+`render_mode` and the `SF_INK` define:
+
+| Layer | Dark | Light |
+|---|---|---|
+| backdrop | `sf_backdrop.gdshader` (`blend_add`) | `sf_backdrop_ink.gdshader` (`blend_mix`) |
+| particles | `sf_particle.gdshader` (`blend_add`) | `sf_particle_ink.gdshader` (`blend_mix`) |
+| cinema light | `sf_light.gdshader` (`blend_add`) | `sf_light_ink.gdshader` (`blend_mix`) |
+
+What changes under `SF_INK`:
+
+- Brightness is spent as **alpha** over a dark hue instead of being summed into the colour, with
+  a per-layer gain (`layer == 2` is far dimmer when it was authored as light) and the dots keep
+  the same screen size, so the composition — arms, knot, letters, disk — is unchanged.
+- `sf_star_tint` has an ink palette beside the neon one: values in the 0.10–0.45 band, which is
+  what reads as specks on paper instead of white-on-white ([VisualColor] makes the same point for
+  `_draw` effects).
+- The backdrop drops most of its band and keeps faint dust. A dark wash over white chat reads as
+  a dirty screen, and the effect must never veil the interface.
+- The cinema light drops bloom, flare and the white hit (a bloom would grey the whole frame) and
+  keeps only the structures that still read as shapes: the photon ring, the hot rim and the
+  detonation shockwave.
+- The lens needs no variant: it is already `blend_mix` and composites only inside its disk, so on
+  white the horizon reads as a dark disk with a bent rim.
+
+`StellarField.on_theme_changed` swaps the shader on the existing materials when
+[gdf] `theme_changed` fires, so the multimeshes are never rebuilt.
 
 ## No per-particle data
 

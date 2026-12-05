@@ -21,9 +21,15 @@ extends VisualEffect
 ## The lens is the only pass that reads the frame, and it composites back only inside a soft
 ## disk around the horizon, so the rest of the interface is never touched.
 
+## Light and ink variants per layer. Additive light is invisible on white chat, so the light theme
+## swaps in the `_ink` shaders: same bodies, same uniforms, mix blending, and the brightness the
+## additive pass would have summed is spent as alpha over a dark palette ([VisualColor] ink band).
 const PARTICLE_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_particle.gdshader")
+const PARTICLE_INK_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_particle_ink.gdshader")
 const SKY_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_backdrop.gdshader")
+const SKY_INK_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_backdrop_ink.gdshader")
 const LIGHT_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_light.gdshader")
+const LIGHT_INK_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_light_ink.gdshader")
 const LENS_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_lens.gdshader")
 
 const STAR_COUNT_DESKTOP := 42000
@@ -54,8 +60,43 @@ var pointer_primed := false
 func _ready() -> void:
 	super()
 	build_layers()
+	gdf.events.theme_changed.connect(on_theme_changed)
 	resized.connect(on_resized_frame)
 	on_resized_frame()
+	pass
+
+
+## Light chat gets ink instead of light. `sf_particle_body.gdshaderinc` and friends branch on the
+## `SF_INK` define, so both themes share one implementation per layer.
+static func uses_ink() -> bool:
+	return not ThemeColor.is_dark_theme()
+
+
+func particle_shader() -> Shader:
+	return PARTICLE_INK_SHADER if uses_ink() else PARTICLE_SHADER
+
+
+func sky_shader() -> Shader:
+	return SKY_INK_SHADER if uses_ink() else SKY_SHADER
+
+
+func light_shader() -> Shader:
+	return LIGHT_INK_SHADER if uses_ink() else LIGHT_SHADER
+
+
+## Swapping the shader on the existing materials keeps the instanced layers alive: the multimeshes
+## are never rebuilt, so a theme switch costs two shader binds per material.
+func on_theme_changed() -> void:
+	apply_theme()
+	pass
+
+
+func apply_theme() -> void:
+	sky_material.shader = sky_shader()
+	light_material.shader = light_shader()
+	for material in particle_materials:
+		material.shader = particle_shader()
+	push_uniforms()
 	pass
 
 
@@ -93,10 +134,10 @@ func update_pointer(delta: float) -> void:
 
 func build_layers() -> void:
 	sky_material = ShaderMaterial.new()
-	sky_material.shader = SKY_SHADER
+	sky_material.shader = sky_shader()
 	sky = make_surface("Sky", sky_material)
 	light_material = ShaderMaterial.new()
-	light_material.shader = LIGHT_SHADER
+	light_material.shader = light_shader()
 
 	var counts := particle_counts()
 	star_layer = make_particle_layer(int(counts["stars"]), 1)
@@ -136,7 +177,7 @@ func make_particle_layer(instance_count: int, layer: int) -> MultiMeshInstance2D
 	for index in range(multimesh.instance_count):
 		multimesh.set_instance_transform_2d(index, Transform2D.IDENTITY)
 	var material := ShaderMaterial.new()
-	material.shader = PARTICLE_SHADER
+	material.shader = particle_shader()
 	material.set_shader_parameter("layer", layer)
 	particle_materials.append(material)
 	var instance := MultiMeshInstance2D.new()

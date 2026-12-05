@@ -4,7 +4,9 @@ extends RefCounted
 ## call. These cover the contract between the director and sf_particle.gdshader: slot order,
 ## one-hot morphs, normalised weights and the shots every form needs.
 
-const SHADER_PATH := "res://agent/ui/visuals/stellar_field/sf_particle.gdshader"
+## The particle layer is split into one body plus a dark (additive) and an ink (mix) wrapper, so the
+## implementation is asserted once, in the body.
+const SHADER_PATH := "res://agent/ui/visuals/stellar_field/sf_particle_body.gdshaderinc"
 
 
 func make_director() -> StellarFieldDirector:
@@ -116,6 +118,7 @@ func shader_slots_match_the_director_test() -> void:
 ## XY plane) and the shader has to cancel the differential spin for both, or the letters turn
 ## edge-on within seconds. Asserted from source for the rotation half: shader code is not
 ## inspectable from a unit test.
+
 func brand_forms_face_the_camera_test() -> void:
 	for form: int in [StellarFieldDirector.Form.LOGO, StellarFieldDirector.Form.EMBLEM]:
 		var shot: Dictionary = StellarFieldDirector.SHOTS[form]
@@ -126,4 +129,53 @@ func brand_forms_face_the_camera_test() -> void:
 	assert(source.contains("max(form_weights[8], form_weights[9])"), "both brand slots drive the signboard")
 	assert(source.contains("sf_form_logo(s, k)"))
 	assert(source.contains("sf_form_emblem(s, k)"))
+	pass
+
+
+## Light chat is white: additive light sums to nothing there, so every additive layer needs an ink
+## variant that spends the same brightness as alpha with mix blending. [VisualColor] explains why
+## remapping colours alone is not enough.
+func ink_variants_cover_every_additive_layer_test() -> void:
+	var layers: Array[Array] = [
+		[StellarField.PARTICLE_SHADER, StellarField.PARTICLE_INK_SHADER],
+		[StellarField.SKY_SHADER, StellarField.SKY_INK_SHADER],
+		[StellarField.LIGHT_SHADER, StellarField.LIGHT_INK_SHADER],
+	]
+	for pair: Array in layers:
+		var dark: Shader = pair[0]
+		var ink: Shader = pair[1]
+		assert(dark != ink, "each layer needs its own ink variant")
+		assert(ink.resource_path.ends_with("_ink.gdshader"), ink.resource_path)
+		var ink_source := FileAccess.get_file_as_string(ink.resource_path)
+		assert(ink_source.contains("#define SF_INK"), ink.resource_path)
+		assert(ink_source.contains("render_mode blend_mix"), ink.resource_path)
+		var dark_source := FileAccess.get_file_as_string(dark.resource_path)
+		assert(dark_source.contains("render_mode blend_add"), dark.resource_path)
+		# Both wrappers have to compile the same body, or the two themes drift apart.
+		var body_line := ""
+		for line: String in dark_source.split("\n"):
+			if line.contains("_body.gdshaderinc"):
+				body_line = line
+		assert(body_line != "", "%s includes no body" % dark.resource_path)
+		assert(ink_source.contains(body_line), "the ink wrapper must share the body")
+	pass
+
+
+## The ink palette lives beside the neon one in the shared include, so every layer inherits it.
+func ink_palette_lives_in_the_shared_include_test() -> void:
+	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/stellar_field/sf_common.gdshaderinc")
+	assert(source.contains("#ifdef SF_INK"))
+	assert(source.contains("vec3 sf_star_tint(float temperature, float heat) {"))
+	assert(source.count("vec3 sf_star_tint(") == 2, "one neon palette, one ink palette")
+	pass
+
+
+## The effect follows the app theme: light theme runs the ink stack, dark theme the additive one.
+func theme_picks_the_ink_stack_test() -> void:
+	var was_dark := ThemeColor.is_dark_theme()
+	ThemeColor.set_theme(ThemeColor.ThemeEnum.LIGHT)
+	assert(StellarField.uses_ink())
+	ThemeColor.set_theme(ThemeColor.ThemeEnum.DARK)
+	assert(not StellarField.uses_ink())
+	ThemeColor.set_theme(ThemeColor.ThemeEnum.DARK if was_dark else ThemeColor.ThemeEnum.LIGHT)
 	pass

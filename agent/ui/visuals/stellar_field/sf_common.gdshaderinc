@@ -58,6 +58,19 @@ vec3 sf_rand_dir(float a, float b) {
 	return vec3(r * cos(phi), z, r * sin(phi));
 }
 
+// Light theme. Additive light adds nothing to white chat, so the ink variants keep the same
+// composition and spend brightness as alpha instead. The palette therefore becomes dark ink:
+// values stay in the 0.10–0.45 band, which reads as specks on paper instead of white-on-white.
+#ifdef SF_INK
+vec3 sf_star_tint(float temperature, float heat) {
+	vec3 cool = vec3(0.12, 0.18, 0.40);
+	vec3 deep = vec3(0.17, 0.13, 0.33);
+	vec3 warm = vec3(0.44, 0.20, 0.09);
+	vec3 tint = mix(cool, deep, smoothstep(0.15, 0.7, temperature));
+	tint = mix(tint, warm, smoothstep(0.72, 1.0, temperature) * 0.80);
+	return mix(tint, vec3(0.34, 0.16, 0.08), heat * 0.5);
+}
+#else
 // Warm-to-cool stellar palette: blue-white, white, gold.
 vec3 sf_star_tint(float temperature, float heat) {
 	vec3 cool = vec3(0.44, 0.64, 1.0);
@@ -67,3 +80,4 @@ vec3 sf_star_tint(float temperature, float heat) {
 	tint = mix(tint, gold, smoothstep(0.72, 1.0, temperature) * 0.75);
 	return mix(tint, vec3(1.0, 0.88, 0.72), heat * 0.6);
 }
+#endif
