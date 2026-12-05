@@ -838,64 +838,64 @@ Shape bipolar_shape(vec4 a, vec4 b) {
 	return s;
 }
 
-// ── 15 · CORONA LOOPS (arcs anchored on a star, prominences, wind) ────────────
+// ── 15 · CORONA LOOPS (fine arcs spanning the star, prominences, wind) ────────
 Shape corona_shape(vec4 a, vec4 b) {
 	Shape s = Shape(vec3(0.0), vec3(0.0), 1.0, 1.0);
 	vec2 g1 = gauss2(b.xy);
 	vec2 g2 = gauss2(vec2(b.z, a.z));
 	float pick = seed_mix(a, b);
-	float R0 = 0.82;
-	float spin = uTime * 0.18;
+	float R0 = 0.92;
+	float spin = uTime * 0.16;
+	// one loop per slot: the slots rotate, so the crown turns slowly from any angle
+	float k = floor(a.y * 18.0);
+	float lon = hash11(k * 9.1) * TAU + spin;
+	float lat = -0.85 + 1.7 * hash11(k * 3.7);
+	float span = 0.3 + 0.55 * hash11(k * 5.3);
+	float height = 1.1 + 3.4 * hash11(k * 11.9);
 	vec3 p;
 	vec3 col;
 	float size;
 	float alpha;
-	if (a.w < 0.16) {
-		// the star: a dense ball, granulated, brighter toward the limb
+	if (a.w < 0.12) {
+		// the star: a granulated ball, hotter toward the limb
 		vec3 n = normalize(vec3(g1, g2.x) + 1e-4);
-		float r = R0 * (0.9 + 0.1 * pick);
+		float r = R0 * pow(pick, 0.3);
 		p = n * r;
-		float gran = 0.8 + 0.45 * snoise(n * 5.5 + vec3(0.0, uTime * 0.3, 0.0));
-		col = vec3(1.0, 0.6, 0.24) * (0.9 + 0.7 * gran);
-		size = 1.5;
-		alpha = 0.8;
-	} else if (a.w < 0.86) {
-		// the loops: arcs that leave one footpoint on the surface and land on another
-		float k = floor(a.y * 9.0);
-		float t = pick;
-		float lat = (hash11(k * 2.3) < 0.5 ? -1.0 : 1.0) * (0.2 + 0.66 * hash11(k * 3.7));
-		float lon = hash11(k * 9.1) * TAU + spin;
-		float span = 0.4 + 0.55 * hash11(k * 5.3);
-		float height = 0.55 + 1.75 * hash11(k * 11.9);
-		vec3 f0 = vec3(cos(lon) * cos(lat), sin(lat), sin(lon) * cos(lat));
-		vec3 f1 = vec3(cos(lon + span) * cos(lat), sin(lat), sin(lon + span) * cos(lat));
-		vec3 base = normalize(mix(f0, f1, t)) * R0;
-		// lift the arc off the surface: tallest in the middle, anchored at both feet
-		p = base + normalize(base) * (sin(t * PI) * height * R0);
-		p += vec3(g1.x, g2.x, g1.y) * 0.05;
-		vec3 hot = vec3(1.0, 0.6, 0.22);
-		vec3 cool = vec3(0.72, 0.34, 1.0);
-		col = mix(hot, cool, sin(t * PI)) * (1.0 + 1.1 * (1.0 - sin(t * PI)));
-		size = 0.72;
-		alpha = 0.24 + 0.68 * sin(t * PI);
-	} else if (a.w < 0.95) {
-		// prominences: knots of plasma hanging over the footpoints
-		float k = floor(a.y * 9.0);
-		float lon = hash11(k * 9.1) * TAU + spin;
-		float lat = (hash11(k * 2.3) < 0.5 ? -1.0 : 1.0) * (0.2 + 0.66 * hash11(k * 3.7));
-		vec3 f = vec3(cos(lon) * cos(lat), sin(lat), sin(lon) * cos(lat));
-		p = f * (R0 + 0.04 + 0.28 * pow(seed_mix(b, a), 2.0));
-		p += vec3(g1, g2.x) * 0.05;
-		col = vec3(1.0, 0.48, 0.18) * 2.0;
-		size = 0.78;
+		float gran = 0.82 + 0.35 * snoise(n * 6.0 + vec3(0.0, uTime * 0.3, 0.0));
+		col = vec3(1.0, 0.56, 0.22) * (0.9 + 1.5 * (1.0 - r / R0)) * gran;
+		size = 0.9;
 		alpha = 0.5;
+	} else if (a.w < 0.88) {
+		// the loops: a half circle standing on two footpoints. It is built in the plane that
+		// holds the two feet and the radial direction, so it arches *over* the surface instead
+		// of shooting out of it like a spine.
+		float t = pick;
+		float theta = PI * (1.0 - t);
+		vec3 mid = vec3(cos(lon) * cos(lat), sin(lat), sin(lon) * cos(lat));
+		vec3 tangent = normalize(vec3(-sin(lon) * cos(lat), 0.0, cos(lon) * cos(lat)) + 1e-4);
+		vec3 radial = normalize(cross(tangent, cross(mid, tangent)) + 1e-4);
+		float half_span = 0.5 * span * R0;
+		p = mid * R0 + tangent * (cos(theta) * half_span) + radial * (sin(theta) * half_span * height);
+		p += vec3(g1.x, g2.x, g1.y) * 0.016;
+		vec3 hot = vec3(1.0, 0.56, 0.2);
+		vec3 cool = vec3(0.78, 0.36, 1.0);
+		col = mix(hot, cool, pow(sin(theta), 3.0) * 0.5) * (1.7 + 1.2 * sin(theta));
+		size = 0.74;
+		alpha = 0.14 + 0.55 * sin(theta);
+	} else if (a.w < 0.96) {
+		// prominences: knots of plasma clinging to the heel of a loop
+		vec3 mid = vec3(cos(lon) * cos(lat), sin(lat), sin(lon) * cos(lat));
+		p = mid * (R0 + 0.02 + 0.16 * pow(seed_mix(b, a), 2.0)) + vec3(g1, g2.x) * 0.05;
+		col = vec3(1.0, 0.42, 0.14) * 2.1;
+		size = 0.7;
+		alpha = 0.55;
 	} else {
-		// the wind: a thin, far, dim shell of escaping plasma
+		// the wind: a thin, dim shell of escaping plasma
 		vec3 n = normalize(vec3(g1, g2.x) + 1e-4);
-		p = n * (R0 * (1.45 + 1.5 * pow(pick, 0.7)));
+		p = n * (R0 * (1.35 + 1.4 * pow(pick, 0.7)));
 		col = vec3(0.5, 0.62, 1.0) * 0.7;
-		size = 1.1;
-		alpha = 0.05;
+		size = 1.0;
+		alpha = 0.04;
 	}
 	s.pos = p;
 	s.color = col;
@@ -903,7 +903,6 @@ Shape corona_shape(vec4 a, vec4 b) {
 	s.alpha = alpha;
 	return s;
 }
-
 // ── 16 · DARK NEBULA (emission sheet, a carved rift, lit rims, stars) ─────────
 // The one form shaped by what is absent: the swarm leaves the dust lane empty, so the eye
 // reads a silhouette against the glowing gas instead of another cloud of points.
@@ -911,46 +910,44 @@ Shape dark_nebula_shape(vec4 a, vec4 b) {
 	Shape s = Shape(vec3(0.0), vec3(0.0), 1.0, 1.0);
 	vec2 g1 = gauss2(b.xy);
 	vec2 g2 = gauss2(vec2(b.z, a.z));
-	if (a.w < 0.03) {
+	if (a.w < 0.04) {
 		// stars behind the gas, so the sheet has something to occlude
 		vec3 n = normalize(vec3(g1, g2.x) + 1e-4);
-		float r = 3.9 * sqrt(seed_mix(a, b));
-		float bright = step(0.92, seed_mix(b, a));
-		s.pos = vec3(n.x * r * 1.15, n.y * r * 0.72, -1.75 + g2.y * 0.4);
-		s.color = vec3(0.92, 0.96, 1.0) * (1.3 + 3.2 * bright);
-		s.size = 0.7 + 1.2 * bright;
-		s.alpha = 0.5;
+		float r = 4.2 * sqrt(seed_mix(a, b));
+		float bright = step(0.94, seed_mix(b, a));
+		s.pos = vec3(n.x * r * 1.2, n.y * r * 0.78, -1.85 + g2.y * 0.4);
+		s.color = vec3(0.92, 0.96, 1.0) * (1.2 + 3.0 * bright);
+		s.size = 0.8 + 1.4 * bright;
+		s.alpha = 0.32;
 		return s;
 	}
 	// the sheet: glowing gas seen face on, with a little depth so it is not paper
-	float x = (seed_mix(a, b.wzyx) - 0.5) * 7.6;
-	float y = (seed_mix(b, a.wzyx) - 0.5) * 5.2;
+	float x = (seed_mix(a, b.wzyx) - 0.5) * 8.6;
+	float y = (seed_mix(b, a.wzyx) - 0.5) * 5.8;
 	float z = -0.4 + g2.y * 0.55;
 	// the rift: a noisy canyon cut diagonally through the gas
 	float path = 0.62 * sin(x * 0.82 + 1.1) + 0.16 * x - 0.1;
-	float half_width = 0.22 + 0.2 * (0.5 + 0.5 * sin(x * 1.45 + 4.2));
+	float half_width = 0.28 + 0.24 * (0.5 + 0.5 * sin(x * 1.45 + 4.2));
 	float d = abs(y - path);
 	float carve = smoothstep(half_width, half_width + 0.34, d);
 	// a dark globule riding beside the rift, and a second bite out of the far side
 	carve *= smoothstep(0.5, 0.86, length(vec2(x, y) - vec2(2.0, -0.44)));
 	carve *= smoothstep(0.6, 0.94, length(vec2(x, y) - vec2(-2.62, 1.5)));
 	// the gas is a clumpy sheet, not a smooth wash
-	float clump = 0.55 + 0.45 * snoise(vec3(x * 0.55, y * 0.55, 1.7));
-	float falloff = 1.0 - smoothstep(2.3, 3.7, length(vec2(x * 0.75, y)));
-	float dens = carve * (0.42 + 0.95 * clump) * falloff;
+	float clump = 0.62 + 0.38 * snoise(vec3(x * 0.55, y * 0.55, 1.7));
+	float dens = carve * (0.4 + 0.8 * clump);
 	// rim lighting: the dust at the very edge of the rift is lit from behind
-	float edge = (d - half_width - 0.14) / 0.17;
-	float rim = carve * exp(-edge * edge) * falloff;
-	vec3 gas = mix(vec3(0.1, 0.32, 0.95), vec3(0.26, 0.86, 1.0), smoothstep(0.1, 0.9, clump));
-	vec3 col = gas * (0.32 + 0.85 * dens);
-	col = mix(col, vec3(1.0, 0.78, 0.44) * 2.2, clamp(rim, 0.0, 1.0));
+	float edge = (d - half_width - 0.16) / 0.2;
+	float rim = carve * exp(-edge * edge);
+	vec3 gas = mix(vec3(0.18, 0.45, 1.0), vec3(0.46, 0.88, 0.98), smoothstep(0.1, 0.9, clump));
+	vec3 col = gas * (0.6 + 1.5 * dens);
+	col = mix(col, vec3(1.0, 0.78, 0.44) * 1.6, clamp(rim, 0.0, 1.0));
 	s.pos = gm_rot_y(vec3(x, y, z), uTime * 0.018);
 	s.color = col;
-	s.size = 1.25 + 0.6 * rim;
-	s.alpha = dens * (0.38 + 0.9 * dens) + rim * 1.0;
+	s.size = 0.95 + 0.5 * rim;
+	s.alpha = dens * (0.24 + 0.6 * dens) + rim * 0.55;
 	return s;
 }
-
 // ── 17 · GAI (the brand mark: gear badge, pixel AI, zipper, vents) ────────────
 // Additive light cannot draw the logo's black lettering, so the letters are left *empty* and a
 // bright rim is lit along their edge: the swarm fills the badge, the ink stays black, and the

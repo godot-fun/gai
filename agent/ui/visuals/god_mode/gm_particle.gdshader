@@ -145,16 +145,25 @@ void vertex() {
 		px = 1.3;
 	}
 
-	// the brightest in-focus stars catch the telescope's diffraction spikes
-	float spike = step(0.9984, hash11(a.y * 113.7 + b.z * 29.3)) * (1.0 - smoothstep(1.0, 4.0, coc)) * uSpikes;
+	// The brightest in-focus stars catch the telescope's diffraction spikes. Every term here has
+	// to be continuous: a hard threshold on the focus disc would make a spiked star pop in and
+	// out mid-morph, and those stars are the brightest thing on screen.
+	// the rank is a constant of the particle: a narrow ramp only softens the edge of the
+	// population, it never animates. What used to animate was the focus gate below.
+	float star_rank = smoothstep(0.9972, 0.9986, hash11(a.y * 113.7 + b.z * 29.3));
+	float focus_gate = 1.0 - smoothstep(1.5, 8.0, coc);
+	float spike = star_rank * focus_gate * uSpikes;
 	float total = sqrt(px * px + coc * coc);
 	// energy is conserved as the disc grows
-	alpha *= max((px * px) / (total * total), 0.035);
-	if (spike > 0.0) {
-		total = max(total, 26.0 * uPixelRatio * uViewScale);
-		alpha *= 5.0;
-		col *= 1.4;
+	float energy = (px * px) / (total * total);
+	if (spike > 0.001) {
+		// the halo swells into a spiked star, and its energy grows with it, both gradually
+		float star_total = max(26.0 * uPixelRatio * uViewScale, total);
+		total = mix(total, star_total, spike);
+		energy = mix(energy, max(energy * 5.0, 0.1), spike);
+		col *= 1.0 + 0.45 * spike;
 	}
+	alpha *= max(energy, 0.035);
 	total = min(total, 96.0);
 
 	alpha *= birth * (1.0 - consumed) * uAlphaScale * fade;
@@ -180,14 +189,16 @@ void fragment() {
 	float disc = (1.0 - smoothstep(0.82, 1.0, r)) * (0.7 + 0.7 * smoothstep(0.55, 0.95, r));
 	shape = mix(shape, disc * 0.6, v_bokeh);
 
-	if (v_spike > 0.0) {
-		// six-point diffraction spikes + a faint horizontal strut
+	if (v_spike > 0.001) {
+		// six-point diffraction spikes + a faint horizontal strut, faded in by the same weight
+		// the vertex shader used to swell the sprite
 		float fall = (1.0 - r) * (1.0 - r);
 		float sp = exp(-abs(c.x) * 80.0)
 			+ exp(-abs(dot(c, vec2(0.5, 0.8660254))) * 80.0)
 			+ exp(-abs(dot(c, vec2(0.5, -0.8660254))) * 80.0);
 		sp += exp(-abs(c.y) * 140.0) * 0.45;
-		shape = exp(-d * 110.0) * 7.0 + exp(-d * 22.0) * 0.6 + sp * fall * 0.9;
+		float star_shape = exp(-d * 110.0) * 7.0 + exp(-d * 22.0) * 0.6 + sp * fall * 0.9;
+		shape = mix(shape, star_shape, v_spike);
 	}
 	COLOR = vec4(v_color * shape * v_alpha, 1.0);
 }

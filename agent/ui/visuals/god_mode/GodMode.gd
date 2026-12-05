@@ -223,7 +223,7 @@ func push_uniforms() -> void:
 		# the long-lens black-hole shot stops down: an open aperture would smear its thin disk away
 		# the wormhole stops down too: a blurred throat would read as a flat ring, not a tunnel
 		material.set_shader_parameter("uAperture", 1.0 + nebula_weight * 0.9 + universe.collapse * 0.5 - hole_weight * 0.45 - wormhole_weight * 0.35)
-		material.set_shader_parameter("uSpikes", (1.0 - hole_weight) * (1.0 - universe.collapse) * universe.recover)
+		material.set_shader_parameter("uSpikes", universe.spike_strength())
 		material.set_shader_parameter("uGaiFit", gai_fit)
 		material.set_shader_parameter("uIntensity", GodModeUniverse.smooth01(0.2, 1.0, universe.birth))
 

@@ -77,6 +77,10 @@ var disk_time := 0.0
 var dna_angle := 0.0
 
 var birth := 1.0
+## How strongly the telescope's diffraction spikes are drawn. Smoothed, because it is built from
+## `recover`, which a detonation resets to zero: a hard cut makes the brightest stars in the frame
+## blink out on every tool call.
+var spike_level := 1.0
 var flash := 0.0
 var shake := 0.0
 var shock_r := 0.0
@@ -126,6 +130,7 @@ func reset() -> void:
 	energy_target = 0.55
 	exposure = 1.0
 	exposure_target = 1.0
+	spike_level = 1.0
 	ending = false
 	hole_kill = 0.0
 	slowmo = 0.0
@@ -172,6 +177,8 @@ func update(delta: float) -> void:
 
 	blast_age += dt
 	recover = smooth01(0.25, 3.4, blast_age)
+	# a blast may dim the spikes, never switch them off: they are the brightest thing on screen
+	spike_level = lerpf(spike_level, 0.5 + 0.5 * recover, 1.0 - exp(-3.5 * dt))
 	blast = maxf(0.0, blast_power * (1.0 - blast_age / 1.5))
 	if pending_blast and blast_age > BLAST_MIN_SECONDS:
 		pending_blast = false
@@ -222,6 +229,12 @@ func form_weight(form: int) -> float:
 	if form_b == form:
 		weight += m
 	return minf(1.0, weight)
+	pass
+
+
+## Diffraction-spike weight for the particle shader, continuous through a detonation.
+func spike_strength() -> float:
+	return spike_level * (1.0 - form_weight(BLACK_HOLE)) * (1.0 - collapse)
 	pass
 
 

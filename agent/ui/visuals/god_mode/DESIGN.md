@@ -141,6 +141,26 @@ A morph is a per-particle staggered blend (`morph_progress`) plus the original's
 `transition = sin(PI * mt)` turbulence, so the swarm ripples from one form into the next
 instead of cutting.
 
+### Nothing switches on or off, it only fades
+
+The brightest thing on screen is the diffraction-spiked stars, so every term that decides whether
+a star is spiked has to be continuous. Three things used to break that, and each one read as a
+bright star blinking:
+
+* `step()` on the focus disc (`1.0 - smoothstep(1.0, 4.0, coc)`) — a star passing through focus
+  mid-morph crossed the threshold in one frame;
+* `total = max(total, 26 px)` with `alpha *= 5` — a binary jump in sprite size and energy;
+* `uSpikes` multiplied by `recover`, which `detonate()` resets to zero, so every tool call
+  switched the whole population off for a few frames.
+
+Fixed by: `star_rank` is a constant of the particle (a narrow `smoothstep` only softens the edge of
+the population), the focus gate opens over `coc` 1.5–8 px, `GodModeUniverse.spike_strength()`
+smooths the blast term into `0.5 … 1` instead of `0`, and the shader blends one `spike` weight
+into sprite size, energy, colour and the fragment profile instead of branching on it.
+
+The same rule applies to any new form: a per-particle gate that depends on camera distance,
+morph progress or a blast is a blink waiting to happen.
+
 ## One tool call, one form — and never a jump
 
 Tool events arrive in bursts: a tool that takes three seconds in a human run finishes in
