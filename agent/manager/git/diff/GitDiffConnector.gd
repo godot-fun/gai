@@ -9,6 +9,9 @@ const BLOCK_ALPHA := 0.18
 const ACTIVE_ALPHA := 0.34
 const MAX_FILLED_OFFSET_LINES := 3.0
 const CURVE_SEGMENTS := 12
+const REVERT_ICON_PATH := "res://agent/asset/image/ui/keyboard_double_arrow_right.svg"
+## Rasterize oversized so the icon stays crisp when drawn down to the button size.
+const REVERT_ICON_RASTER_SCALE := 2.0
 
 var left_edit: CodeEdit
 var right_edit: CodeEdit
@@ -37,6 +40,7 @@ var active_hunk := -1
 var revert_enabled := false
 var revert_buttons: Array[RevertButton] = []
 var hovered_button := -1
+var revert_icons: Dictionary[Color, Texture2D] = {}
 
 
 func _init() -> void:
@@ -109,20 +113,18 @@ func draw_revert_button(index: int, old_rect: LineBlock) -> void:
 	var rect := Rect2(Vector2(ControlSize.border_xs, center_y - button_size * 0.5), Vector2(button_size, button_size))
 	revert_buttons.append(RevertButton.new(index, rect))
 	var hovered := hovered_button == index
-	var center := rect.get_center()
-	var radius := button_size * 0.5 - float(ControlSize.border_xs)
-	var background := ThemeColor.selected_surface if hovered else ThemeColor.card_surface
-	var border := Color(ThemeColor.accent_theme_color(), 0.72) if hovered else Color(ThemeColor.title_color, 0.22)
-	draw_circle(center + Vector2(0.0, 0.75), radius - 0.5, Color(Colors.deep_surface, 0.12), true, -1.0, true)
-	draw_circle(center, radius, background, true, -1.0, true)
-	draw_arc(center, radius, 0.0, TAU, 32, border, 0.65, true)
-	var half_arrow := float(Margin.ma_1) * 0.68
-	var arrow := PackedVector2Array([
-		center + Vector2(-half_arrow * 0.65, -half_arrow), center + Vector2(half_arrow * 0.65, 0.0),
-		center + Vector2(-half_arrow * 0.65, half_arrow),
-	])
-	draw_polyline(arrow, Color(ThemeColor.title_color, 0.82), 0.85, true)
+	if hovered:
+		draw_style_box(StyleBoxHelper.create_style_box_flat(ThemeColor.selected_surface, ControlSize.radius_sm), rect)
+	var icon_color := ThemeColor.accent_theme_color() if hovered else Color(ThemeColor.title_color, 0.82)
+	draw_texture_rect(revert_icon(icon_color), rect, false)
 	pass
+
+
+## IDEA-style "apply left block to the right" glyph; tinted rasters are cached per color.
+func revert_icon(color: Color) -> Texture2D:
+	if not revert_icons.has(color):
+		revert_icons[color] = ImageHelper.tint_svg(REVERT_ICON_PATH, color, REVERT_ICON_RASTER_SCALE)
+	return revert_icons[color]
 
 
 func _gui_input(event: InputEvent) -> void:
