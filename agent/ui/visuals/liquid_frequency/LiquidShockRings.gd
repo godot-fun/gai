@@ -34,7 +34,7 @@ func build() -> void:
 		states.append(state)
 		var material := ShaderMaterial.new()
 		material.shader = preload("res://agent/ui/visuals/liquid_frequency/LiquidShockRing.gdshader")
-		material.render_priority = 3
+		material.render_priority = 4
 		material.set_shader_parameter("u_color", RING_COLOR)
 		materials.append(material)
 		var mesh_instance := MeshInstance3D.new()
@@ -82,6 +82,7 @@ func advance(delta: float, engine: LiquidFrequencyEngine, camera: Camera3D) -> v
 		if not mesh_instance.visible:
 			continue
 		mesh_instance.scale = Vector3.ONE * state.base
+		engine.apply_uniforms(materials[index])
 		materials[index].set_shader_parameter("u_prog", progress)
 		materials[index].set_shader_parameter("u_str", state.strength)
 	pass

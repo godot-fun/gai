@@ -31,7 +31,7 @@ uniform mat3 u_rot;
 uniform vec3 u_mouse_obj = vec3(9.0, 9.0, 9.0);
 uniform float u_mouse_str = 0.0;
 // Radius of the ball the occlusion gate tests against; the body never reaches past it.
-uniform float u_occlude_gate = 1.75;
+uniform float u_occlude_gate = 2.4;
 // Set per frame by the effect: CAMERA_POSITION_WORLD is fragment-only, and this helper is compiled
 // for both stages because it lives outside fragment().
 uniform vec3 u_cam_pos = vec3(0.0, 0.0, 8.5);

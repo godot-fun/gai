@@ -104,11 +104,35 @@ available there, and each has a documented stand-in:
 The grading pass decodes the scene to linear, applies the reference's exposure flash, ACES fit, cool
 shadow grade, vignette and perceptual grain, and encodes again at the end.
 
+## Fidelity Audit
+
+Every reference module was re-read against this port. What the audit changed:
+
+| Issue found | Fix |
+|---|---|
+| `uRimDir` used `+basis.z`, the opposite of Three.js' `getWorldDirection()` | the rim light now points along the way the camera looks, so it sits behind the subject |
+| The orbit rings used `EULER_ORDER_YXZ`; Three's `rotation.set(x, y, z)` is XYZ | `EULER_ORDER_XYZ` |
+| Shock rings had no occlusion test — the reference hides them behind the liquid with the depth buffer it writes | `LiquidShockRing.gdshader` includes the SDF and discards where the body is in front; the rings get the shared uniforms each frame |
+| The occlusion gate radius (1.75) was smaller than MERCURY OCEAN's flung droplets and the outer heart satellites | raised to 2.4, matching where the SDF can actually reach |
+| The dust was drawn before the orbit rings | draw order now liquid → shards → orbit rings → dust → shock rings, as in the reference (opaque rings, then additive dust) |
+
+Everything else matched line for line: all four mode SDFs with every constant, the studio environment
+and the chrome BRDF, the raymarch (step budget, hit epsilon, closest-approach anti-aliasing, AO,
+second bounce, energy veins), the shard forces (spring, damping, swirl, cursor repulsion, impulses,
+speed clamp, scale easing, staggered mode switch), the analytic dust orbits and trails, the shock-ring
+profile, the orbit-ring table, the camera rig (aspect fit, inertia, elevation easing, shake, cursor
+proxy sphere), the adaptive quality thresholds, and the climax timings.
+
+Deliberately not ported: the audio pipeline (`AudioEngine`, `FeatureExtractor`, `DemoSynth`,
+`demoScore`, `DemoConductor`), every piece of interface (`HUD`, `Intro`, `Overlays`, `global.css`,
+the store's UI state), the keyboard and mobile gestures that only drive that interface (aspect
+framing, cinematic mode, per-mode keys), and the dev hooks (`__lf.bench`, `__lf.scrub`).
+
 ## Verification
 
 Unit tests: `godot --headless --path . res://agent/test/visual/liquid_frequency/LiquidFrequencyTest.tscn`
 (registration, event mapping, climax phases, camera fit, shard seeding, tiers, HDR round trip,
-occlusion wiring, "no audio, no text").
+occlusion wiring, transparent compositing, theme handoff, draw order, "no audio, no text").
 
 Visual checks were done by rendering the effect offscreen at 1600×900 and 2560×1440 through the four
 shapes, a full climax, and over both a light and a dark fake chat: the chrome reads correctly, shards

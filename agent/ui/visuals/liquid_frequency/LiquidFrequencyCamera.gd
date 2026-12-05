@@ -131,7 +131,8 @@ func update(camera: Camera3D, engine: LiquidFrequencyEngine, delta: float, view_
 	var forward := (target - position).normalized()
 	camera.transform = Transform3D(Basis.looking_at(forward, Vector3.UP), position)
 	update_pointer_ray(camera, engine, aspect)
-	engine.env_rim_dir = camera.transform.basis.z
+	# The rim light must sit behind the subject, so it points the way the camera looks (-Z).
+	engine.env_rim_dir = -camera.transform.basis.z
 	engine.camera_position = camera.transform.origin
 	pass
 

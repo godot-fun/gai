@@ -339,6 +339,46 @@ func light_theme_dims_the_studio_test() -> void:
 	pass
 
 
+## The reference puts its rim light behind the subject (`getWorldDirection`), i.e. along the way the
+## camera looks. The other sign would light the camera-facing side instead.
+func rim_light_sits_behind_the_subject_test() -> void:
+	assert(FileAccess.get_file_as_string(CAMERA_SCRIPT).contains("engine.env_rim_dir = -camera.transform.basis.z"))
+	var camera := Camera3D.new()
+	var rig := LiquidFrequencyCamera.new()
+	rig.configure(camera)
+	var engine := LiquidFrequencyEngine.new()
+	rig.update(camera, engine, 1.0 / 60.0, Vector2(1600.0, 900.0), false, true)
+	var forward := (Vector3(0.0, 0.0, 0.0) - camera.transform.origin).normalized()
+	assert(engine.env_rim_dir.dot(forward) > 0.99)
+	camera.free()
+	pass
+
+
+## Anything the liquid can cover asks the SDF instead of the depth buffer, shock rings included.
+func shock_rings_are_clipped_by_the_body_test() -> void:
+	var shader_source := FileAccess.get_file_as_string("res://agent/ui/visuals/liquid_frequency/LiquidShockRing.gdshader")
+	assert(shader_source.contains("LiquidSdf.gdshaderinc"))
+	assert(shader_source.contains("liquid_occludes(v_world)"))
+	var rings_source := FileAccess.get_file_as_string("res://agent/ui/visuals/liquid_frequency/LiquidShockRings.gd")
+	assert(rings_source.contains("engine.apply_uniforms(materials[index])"))
+	pass
+
+
+## Transparent draw order inside the effect follows the reference: liquid, shards, orbit rings, dust,
+## shock rings.
+func draw_order_matches_the_reference_test() -> void:
+	var liquid_order := LiquidFrequency.new()
+	var sculpture_priority := FileAccess.get_file_as_string("res://agent/ui/visuals/liquid_frequency/LiquidSculpture.gd")
+	var shards_priority := FileAccess.get_file_as_string(SHARDS_SCRIPT)
+	assert(sculpture_priority.contains("material.render_priority = 0"))
+	assert(shards_priority.contains("material.render_priority = 1"))
+	assert(FileAccess.get_file_as_string("res://agent/ui/visuals/liquid_frequency/LiquidOrbitRings.gd").contains("material.render_priority = 2"))
+	assert(FileAccess.get_file_as_string("res://agent/ui/visuals/liquid_frequency/LiquidDust.gd").contains("material.render_priority = 3"))
+	assert(FileAccess.get_file_as_string("res://agent/ui/visuals/liquid_frequency/LiquidShockRings.gd").contains("material.render_priority = 4"))
+	liquid_order.free()
+	pass
+
+
 ## The agent has no audio: nothing in the effect may read the reference's music pipeline.
 func no_audio_and_no_text_test() -> void:
 	for path: String in [EFFECT_SCRIPT, ENGINE_SCRIPT, SIGNALS_SCRIPT, CLIMAX_SCRIPT, CAMERA_SCRIPT, SHARDS_SCRIPT]:

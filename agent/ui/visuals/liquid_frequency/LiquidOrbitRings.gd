@@ -61,7 +61,7 @@ func advance(delta: float, engine: LiquidFrequencyEngine) -> void:
 		meshes[index].transform.basis = Basis.from_euler(Vector3(
 			tilt.x + spin[index].x,
 			spin[index].y * 2.0,
-			tilt.y + spin[index].y), EULER_ORDER_YXZ)
+			tilt.y + spin[index].y), EULER_ORDER_XYZ)
 		engine.apply_uniforms(materials[index])
 		materials[index].set_shader_parameter("u_glow", 0.3 + engine.energy * 1.2 + engine.kick * 1.5 + c.charge * 2.0)
 	pass

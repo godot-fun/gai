@@ -28,7 +28,9 @@ func build(dust_total: int) -> void:
 
 	material = ShaderMaterial.new()
 	material.shader = preload("res://agent/ui/visuals/liquid_frequency/LiquidDust.gdshader")
-	material.render_priority = 2
+	# Draw order inside the transparent pass follows the reference: liquid, shards, orbit rings,
+	# dust, shock rings.
+	material.render_priority = 3
 
 	instance_node = MultiMeshInstance3D.new()
 	instance_node.name = "DustInstances"
