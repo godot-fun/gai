@@ -226,7 +226,10 @@ func apply_theme() -> void:
 
 
 func style_text_edit() -> void:
-	var style := StyleBoxHelper.create_style_box_flat(Colors.surface, 0, Margin.ma_4, 0)
+	# Current-line highlight stops at the style box's right content margin, so that side stays 0
+	# and the tint reaches the pane edge. Left padding still insets the text.
+	var style := StyleBoxHelper.create_style_box_flat(Colors.surface, 0, 0, 0)
+	StyleBoxHelper.apply_margin(style, 0, 0, 0, Margin.ma_4)
 	text_edit.add_theme_stylebox_override("normal", style)
 	text_edit.add_theme_stylebox_override("focus", style.duplicate())
 	text_edit.add_theme_stylebox_override("read_only", style.duplicate())
