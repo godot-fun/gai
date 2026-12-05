@@ -3,9 +3,10 @@ extends VisualEffect
 
 ## GOD MODE — the particle universe from `space/god-mode`, running behind the agent.
 ##
-## Godot port of the WebGL piece: eight procedural forms (GALAXY, BLACK HOLE, DNA, NEBULA,
-## SINGULARITY from the original, plus PULSAR, PLANET_RING, WORMHOLE) assembled from per-particle
-## seeds, framed by a per-form camera shot and lit by
+## Godot port of the WebGL piece: eleven procedural forms (GALAXY, BLACK HOLE, DNA, NEBULA,
+## SINGULARITY from the original, plus PULSAR, PLANET_RING, WORMHOLE, SUPERNOVA,
+## GLOBULAR_CLUSTER, COSMIC_WEB) assembled from per-particle seeds, framed by a per-form camera
+## shot and lit by
 ## a lens, a bloom pass and an anamorphic flare. **Every tool call advances the universe by one
 ## form**, and a morph always finishes before the next one starts, so a burst of fast tools
 ## never makes the swarm jump between shapes.
@@ -20,7 +21,7 @@ extends VisualEffect
 ##
 ## Layers, bottom to top:
 ##   1. deep space (dust gradient + far stars)            — gm_backdrop.gdshader  (additive)
-##   2. the swarm (five forms)                            — gm_particle.gdshader   (additive)
+##   2. the swarm (procedural forms)                      — gm_particle.gdshader   (additive)
 ##   3. foreground motes, always out of focus             — gm_particle.gdshader   (additive)
 ##   4. bloom, photon ring, shockwave, flare, grain       — gm_light.gdshader      (additive)
 ##   5. gravitational lens + event horizon                — gm_lens.gdshader       (masked)
@@ -222,6 +223,10 @@ func push_uniforms() -> void:
 		material.set_shader_parameter("uAperture", 1.0 + nebula_weight * 0.9 + universe.collapse * 0.5 - hole_weight * 0.45 - wormhole_weight * 0.35)
 		material.set_shader_parameter("uSpikes", (1.0 - hole_weight) * (1.0 - universe.collapse) * universe.recover)
 		material.set_shader_parameter("uIntensity", GodModeUniverse.smooth01(0.2, 1.0, universe.birth))
+
+	# only the swarm consumes the shell kick: the supernova's ejecta keep travelling outward
+	# for a moment after a detonation instead of freezing with the rest of the frame
+	particle_material.set_shader_parameter("uShellKick", minf(universe.shock_amp, 1.2))
 
 	backdrop_material.set_shader_parameter("fade", fade)
 	backdrop_material.set_shader_parameter("resolution", frame)

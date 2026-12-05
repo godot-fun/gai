@@ -1,7 +1,7 @@
 # GOD MODE — port of `space/god-mode`
 
 Source-level port of the WebGL piece `AIDIY/space/god-mode` (three.js + GPGPU particles) to a
-Godot `VisualEffect`. The universe runs behind the agent: eight procedural forms, a per-form
+Godot `VisualEffect`. The universe runs behind the agent: eleven procedural forms, a per-form
 camera shot, a gravitational lens and a detonation, and **every tool call advances the swarm by
 one form**.
 
@@ -14,7 +14,7 @@ what an overlay on a live interface cannot do (see [Deviations](#deviations)).
 | File | Source | Role |
 |---|---|---|
 | `gm_common.gdshaderinc` | `shaders/noise.glsl` | simplex noise, flow field, hashing, gaussian scatter |
-| `gm_shapes.gdshaderinc` | `shaders/shapes.glsl` | the eight forms, as `Shape` records generated from 8 seeds per particle |
+| `gm_shapes.gdshaderinc` | `shaders/shapes.glsl` | the eleven forms, as `Shape` records generated from 8 seeds per particle |
 | `gm_particle.gdshader` | `shaders/particle.vert.glsl`, `particle.frag.glsl` | the swarm: projection, morph, DOF/bokeh, diffraction spikes |
 | `gm_motes.gdshader` | `gpu/DepthLayers.ts` (`Motes`) | foreground dust, always out of focus |
 | `gm_backdrop.gdshader` | `postShaders.ts` (`backdropFrag`), `gpu/Backdrop.ts` | deep-space dust and the far star field |
@@ -27,7 +27,7 @@ what an overlay on a live interface cannot do (see [Deviations](#deviations)).
 
 ## The forms
 
-Ids 0–4 are the original forms: same order, same procedural seeds, same colours. Ids 5–7 extend
+Ids 0–4 are the original forms: same order, same procedural seeds, same colours. Ids 5–10 extend
 the set with the same rules (one function per form, seeds in, nothing stored), because the form id
 is the shader id and appending cannot disturb the source forms.
 
@@ -41,19 +41,27 @@ is the shader id and appending cannot disturb the source forms.
 | 5 | `PULSAR` | close (`fov 36`), off the spin axis so both beams cross the frame | sparse, twin beams |
 | 6 | `PLANET_RING` | 3/4 just above the ring plane (`el 0.3`, `fov 40`) | compact, hard-edged |
 | 7 | `WORMHOLE` | dead on the axis (`fov 46`), straight down the throat | deep, perspective |
+| 8 | `SUPERNOVA` | 3/4 off-axis, close (`dist 0.84`, `fov 40`) | hollow shell |
+| 9 | `GLOBULAR_CLUSTER` | the tightest lens (`fov 30`), dead centre | dense ball, no plane |
+| 10 | `COSMIC_WEB` | the widest lens (`fov 52`), from above the web's plane | filaments, no centre |
 
 ### Order
 
 `advance_form()` walks `FORM_ORDER`, not the id order:
 
 ```
-GALAXY → BLACK_HOLE → DNA → PULSAR → NEBULA → PLANET_RING → WORMHOLE → SINGULARITY → …
+GALAXY → BLACK_HOLE → DNA → PULSAR → NEBULA → PLANET_RING → WORMHOLE
+       → SUPERNOVA → GLOBULAR_CLUSTER → COSMIC_WEB → SINGULARITY → (GALAXY)
 ```
 
-Neighbouring forms always differ in silhouette *and* density, so no morph blends a diffuse form
-into another diffuse form (which reads as a slow reshuffle rather than a change). The three
-extensions were placed to break the two weak pairs the source order had: `DNA → NEBULA` and
-`NEBULA → SINGULARITY`.
+Neighbouring forms always differ in silhouette, density *and* topology, so no morph blends a
+diffuse form into another diffuse form (which reads as a slow reshuffle rather than a change).
+The extensions were placed to break the two weak pairs the source order had
+(`DNA → NEBULA`, `NEBULA → SINGULARITY`) and to close the loop on a filled core: a run's finale
+collapses into the horizon, which reads better from `SINGULARITY` than from a wide web.
+
+The back half is a life cycle — `SUPERNOVA` (hollow shell) → `GLOBULAR_CLUSTER` (dense ball) →
+`COSMIC_WEB` (filaments between nodes) — every step changing topology, not just texture.
 
 ### Adding a form
 
@@ -74,6 +82,11 @@ not grow with the number of forms. What grows is the compiled shader (`get_shape
 branch chain) — shader compile time and register pressure, not frame time. Past roughly a dozen
 forms, split the library across two shader variants or move to a `uForms[N]` / `uWeights[N]`
 weight array, the way `chrome_blob` and `stellar_field` already do.
+
+One more rule learned the hard way: put per-form motion in `gm_shapes.gdshaderinc` itself rather
+than in a new global uniform when only one form needs it. `SUPERNOVA` reads `uShellKick`, which
+`GodMode` feeds from `universe.shock_amp`, so its ejecta keep travelling outward for a moment
+after a detonation while every other form freezes with the frame.
 
 A morph is a per-particle staggered blend (`morph_progress`) plus the original's
 `transition = sin(PI * mt)` turbulence, so the swarm ripples from one form into the next

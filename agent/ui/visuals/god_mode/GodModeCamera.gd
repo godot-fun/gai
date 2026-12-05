@@ -4,7 +4,7 @@ extends RefCounted
 ## Per-form cinematography — port of `src/app/CameraRig.ts`.
 ##
 ## A "shot" is how a cinematographer would frame one form: lens, distance, orbit angle, dutch
-## tilt and where the subject sits in the frame (lens shift). The five shots blend through
+## tilt and where the subject sits in the frame (lens shift). The shots blend through
 ## critically damped springs, so a morph moves the camera like a dolly instead of cutting.
 ##
 ## The WebGL piece also slides cinemascope bars in for the climax; this port has no letterbox,
@@ -32,6 +32,12 @@ const SHOTS: Array[Dictionary] = [
 	{"dist": 0.95, "az": -0.4, "el": 0.3, "roll": -0.05, "fov": 40.0, "shift_x": 0.1, "shift_y": -0.02},
 	# WORMHOLE — dead on the axis, a wide lens looking straight down the throat
 	{"dist": 1.04, "az": 0.0, "el": 0.0, "roll": 0.0, "fov": 46.0, "shift_x": 0.0, "shift_y": 0.0},
+	# SUPERNOVA — slightly above and off-axis, so the shell reads as a hollow sphere
+	{"dist": 0.84, "az": 0.26, "el": 0.2, "roll": 0.03, "fov": 40.0, "shift_x": -0.06, "shift_y": 0.02},
+	# GLOBULAR CLUSTER — long lens, dead centre, the crowd fills the frame
+	{"dist": 0.88, "az": 0.0, "el": 0.08, "roll": 0.0, "fov": 30.0, "shift_x": 0.0, "shift_y": 0.0},
+	# COSMIC WEB — the widest lens of the set, from above the web's plane
+	{"dist": 0.86, "az": -0.52, "el": 0.34, "roll": 0.05, "fov": 52.0, "shift_x": 0.05, "shift_y": 0.02},
 ]
 
 const KEYS: Array[String] = ["dist", "az", "el", "roll", "fov", "shift_x", "shift_y"]

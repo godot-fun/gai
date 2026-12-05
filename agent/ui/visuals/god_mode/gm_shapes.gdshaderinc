@@ -14,6 +14,8 @@ uniform float uDnaTilt = 1.2;
 uniform float uMorph = 1.0;
 uniform int uFormA = 0;
 uniform int uFormB = 0;
+// how hard the last detonation is still pushing the supernova shell outward
+uniform float uShellKick = 0.0;
 
 const float GALAXY_TILT = 0.62;
 const float DISK_TILT = 0.17;
@@ -438,6 +440,182 @@ Shape wormhole_shape(vec4 a, vec4 b) {
 	return s;
 }
 
+// ── 8 · SUPERNOVA (hollow expanding shell, radial filaments, neutron star) ────
+Shape supernova_shape(vec4 a, vec4 b) {
+	Shape s = Shape(vec3(0.0), vec3(0.0), 1.0, 1.0);
+	vec2 g1 = gauss2(b.xy);
+	vec2 g2 = gauss2(vec2(b.z, a.z));
+	vec3 dir = normalize(vec3(g1, g2.x) + 1e-4);
+	// the shell keeps travelling outward for a moment after a detonation, then relaxes
+	float radius = 2.35 + 1.0 * uShellKick;
+	if (a.w < 0.5) {
+		// the shell: a thin hollow sphere, so the middle of the frame stays empty
+		s.pos = dir * radius * (1.0 + 0.09 * (seed_mix(a, b) - 0.5));
+		// knots of denser ejecta, so the limb is not one uniform ring
+		float knot = pow(0.5 + 0.5 * sin(dir.x * 7.3 + dir.y * 5.1 + dir.z * 6.7 + uTime * 0.6), 3.0);
+		knot = 0.3 + 0.7 * knot;
+		vec3 oxygen = vec3(0.28, 1.0, 0.96);
+		vec3 hydrogen = vec3(1.0, 0.24, 0.3);
+		s.color = mix(hydrogen, oxygen, knot) * (0.9 + 1.5 * knot);
+		s.size = 0.85;
+		s.alpha = 0.26 + 0.66 * knot;
+		return s;
+	}
+	if (a.w < 0.68) {
+		// the reverse shock: an inner shell of hot gas, close in around the remnant
+		s.pos = dir * radius * (0.4 + 0.07 * (seed_mix(b, a) - 0.5));
+		s.color = vec3(0.72, 0.9, 1.0) * 1.7;
+		s.size = 0.7;
+		s.alpha = 0.3;
+		return s;
+	}
+	if (a.w < 0.87) {
+		// radial filaments: matter thrown out along a limited set of directions, the
+		// signature of a real remnant and the reason it does not read as a glowing ball
+		float k = floor(b.y * 11.0);
+		vec3 ray = normalize(vec3(hash11(k * 3.7), hash11(k * 7.1 + 0.3), hash11(k * 5.3 + 0.7)) - 0.5 + dir * 0.25);
+		float r = radius * (0.5 + 0.85 * pow(seed_mix(b, a), 0.75));
+		s.pos = ray * r;
+		float near_core = 1.0 - smoothstep(radius * 0.5, radius * 1.3, r);
+		s.color = mix(vec3(0.36, 0.9, 1.0), vec3(1.0, 0.5, 0.28), near_core) * (1.0 + 0.9 * near_core);
+		s.size = 0.7;
+		s.alpha = 0.16 + 0.55 * near_core;
+		return s;
+	}
+	// the remnant's heart: a tiny, violent neutron star
+	s.pos = dir * pow(a.x, 3.0) * 0.09;
+	s.color = vec3(0.92, 0.96, 1.0) * 3.4 * (1.0 + 0.3 * sin(uTime * 7.0));
+	s.size = 1.1;
+	s.alpha = 1.0;
+	return s;
+}
+
+// ── 9 · GLOBULAR CLUSTER (dense old core, tidal flattening, red giants) ───────
+Shape cluster_shape(vec4 a, vec4 b) {
+	Shape s = Shape(vec3(0.0), vec3(0.0), 1.0, 1.0);
+	vec2 g1 = gauss2(b.xy);
+	vec2 g2 = gauss2(vec2(b.z, a.z));
+	vec3 dir = normalize(vec3(g1, g2.x) + 1e-4);
+	// a power law in radius: the core is crowded, the halo is nearly empty
+	float pick = seed_mix(a, b);
+	float r = 2.05 * pow(pick, 2.0);
+	vec3 p = vec3(dir.x * r, dir.y * r * 0.86, dir.z * r);
+	p = gm_rot_y(p, pick * 0.12);
+	p = gm_rot_x(p, 0.24);
+	s.pos = p;
+	float core = 1.0 - smoothstep(0.0, 1.15, r);
+	// old stars are yellow-white; a handful of red giants carry the brightness
+	float giant = pow(hash11(b.w * 37.7 + a.z * 11.3), 22.0);
+	vec3 old = vec3(1.0, 0.93, 0.8);
+	vec3 red_giant = vec3(1.0, 0.55, 0.28);
+	s.color = mix(old, red_giant, giant) * (0.85 + 1.3 * core + 1.6 * giant);
+	s.size = 0.7 + 1.9 * giant;
+	s.alpha = 0.22 + 0.5 * core + 0.7 * giant;
+	return s;
+}
+
+// ── 10 · COSMIC WEB (nodes joined by filaments, voids left empty) ─────────────
+vec3 web_node(int i) {
+	if (i == 0) {
+		return vec3(-1.7, 0.5, -0.6);
+	}
+	if (i == 1) {
+		return vec3(1.6, 0.9, 0.3);
+	}
+	if (i == 2) {
+		return vec3(0.2, -1.5, -0.9);
+	}
+	if (i == 3) {
+		return vec3(1.15, -0.6, 1.35);
+	}
+	if (i == 4) {
+		return vec3(-1.2, -1.05, 0.9);
+	}
+	if (i == 5) {
+		return vec3(0.1, 1.7, 1.1);
+	}
+	return vec3(-0.6, -0.25, -1.7);
+}
+
+vec2 web_edge(int e) {
+	if (e == 0) {
+		return vec2(0.0, 1.0);
+	}
+	if (e == 1) {
+		return vec2(1.0, 3.0);
+	}
+	if (e == 2) {
+		return vec2(3.0, 5.0);
+	}
+	if (e == 3) {
+		return vec2(5.0, 0.0);
+	}
+	if (e == 4) {
+		return vec2(0.0, 2.0);
+	}
+	if (e == 5) {
+		return vec2(2.0, 4.0);
+	}
+	if (e == 6) {
+		return vec2(4.0, 6.0);
+	}
+	if (e == 7) {
+		return vec2(6.0, 5.0);
+	}
+	if (e == 8) {
+		return vec2(2.0, 3.0);
+	}
+	if (e == 9) {
+		return vec2(4.0, 0.0);
+	}
+	return vec2(6.0, 1.0);
+}
+
+Shape web_shape(vec4 a, vec4 b) {
+	Shape s = Shape(vec3(0.0), vec3(0.0), 1.0, 1.0);
+	vec2 g1 = gauss2(b.xy);
+	vec2 g2 = gauss2(vec2(b.z, a.z));
+	vec3 p = vec3(0.0);
+	vec3 col = vec3(0.0);
+	float size = 0.8;
+	float alpha = 0.5;
+	float t = seed_mix(a, b);
+	if (a.w < 0.6) {
+		// a filament: a thin gaussian tube along one edge, brightest where it meets a node
+		vec2 edge = web_edge(int(floor(b.x * 11.0)));
+		vec3 pa = web_node(int(edge.x));
+		vec3 pb = web_node(int(edge.y));
+		p = mix(pa, pb, t);
+		// thin along the span, fraying open where it joins the clusters
+		float thin = 0.035 + 0.11 * pow(abs(t - 0.5) * 2.0, 2.0);
+		p += vec3(g1, g2.x) * thin;
+		float ends = max(smoothstep(0.72, 1.0, t), 1.0 - smoothstep(0.0, 0.28, t));
+		col = mix(vec3(0.34, 0.5, 1.0), vec3(1.0, 0.76, 0.5), ends) * (0.85 + 1.1 * ends);
+		size = 0.7;
+		alpha = 0.24 + 0.55 * ends;
+	} else if (a.w < 0.82) {
+		// the nodes: galaxy clusters sitting at the joints of the web
+		vec3 node = web_node(int(floor(b.y * 7.0)));
+		p = node + vec3(g1, g2.x) * 0.24;
+		col = vec3(1.0, 0.87, 0.68) * 1.45;
+		size = 0.85;
+		alpha = 0.5;
+	} else {
+		// the voids: nearly empty, only distant field galaxies
+		vec3 dir = normalize(vec3(g1, g2.x) + 1e-4);
+		p = dir * (2.7 + seed_mix(b, a) * 1.7);
+		col = vec3(0.5, 0.6, 0.95) * 0.8;
+		size = 0.6;
+		alpha = 0.1;
+	}
+	// the whole web turns slowly around its own axis
+	s.pos = gm_rot_y(gm_rot_x(p, 0.26), uTime * 0.045);
+	s.color = col;
+	s.size = size;
+	s.alpha = alpha;
+	return s;
+}
+
 Shape get_shape(int id, vec4 a, vec4 b) {
 	if (id == 0) {
 		return galaxy_shape(a, b);
@@ -460,7 +638,16 @@ Shape get_shape(int id, vec4 a, vec4 b) {
 	if (id == 6) {
 		return planet_shape(a, b);
 	}
-	return wormhole_shape(a, b);
+	if (id == 7) {
+		return wormhole_shape(a, b);
+	}
+	if (id == 8) {
+		return supernova_shape(a, b);
+	}
+	if (id == 9) {
+		return cluster_shape(a, b);
+	}
+	return web_shape(a, b);
 }
 
 // Per-particle staggered morph progress: transitions ripple through the swarm.

@@ -14,11 +14,12 @@ extends RefCounted
 ## finishes before the next one starts, so the swarm travels through every form it is asked to
 ## show instead of jumping.
 
-## The last three extend the original five with the same rules (one procedural function per
-## form, seeds in, no state): see `gm_shapes.gdshaderinc`. Form ids are shader ids.
-enum Form { GALAXY, BLACK_HOLE, DNA, NEBULA, SINGULARITY, PULSAR, PLANET_RING, WORMHOLE }
+## Ids 0-4 are the original five. The six after them extend the set with the same rules (one
+## procedural function per form, seeds in, no state): see `gm_shapes.gdshaderinc`. Form ids are
+## shader ids, so new forms are only ever appended.
+enum Form { GALAXY, BLACK_HOLE, DNA, NEBULA, SINGULARITY, PULSAR, PLANET_RING, WORMHOLE, SUPERNOVA, GLOBULAR_CLUSTER, COSMIC_WEB }
 
-const FORM_COUNT := 8
+const FORM_COUNT := 11
 const BLACK_HOLE := Form.BLACK_HOLE
 const WORMHOLE := Form.WORMHOLE
 
@@ -32,6 +33,9 @@ const FORM_ORDER: Array[int] = [
 	Form.NEBULA,
 	Form.PLANET_RING,
 	Form.WORMHOLE,
+	Form.SUPERNOVA,
+	Form.GLOBULAR_CLUSTER,
+	Form.COSMIC_WEB,
 	Form.SINGULARITY,
 ]
 
@@ -39,7 +43,7 @@ const FORM_ORDER: Array[int] = [
 ## the new form to read sooner, and the morph is staggered per particle so it stays fluid.
 const MORPH_SECONDS := 1.7
 ## A burst of tools may not build an endless queue of form changes. Deliberately not
-## `FORM_COUNT`: eight queued morphs is already ten-plus seconds of backlog.
+## `FORM_COUNT`: five queued morphs is already close to ten seconds of backlog.
 const MAX_QUEUED_FORMS := 5
 ## Two blasts inside this window collapse into one: a fast tool burst must not strobe.
 const BLAST_MIN_SECONDS := 1.1
