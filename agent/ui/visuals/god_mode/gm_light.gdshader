@@ -1,9 +1,9 @@
 shader_type canvas_item;
 render_mode blend_add, unshaded;
 
-#include "res://agent/ui/visuals/ephemeris/ep_common.gdshaderinc"
+#include "res://agent/ui/visuals/god_mode/gm_common.gdshaderinc"
 
-// EPHEMERIS light — the additive half of `src/gpu/PostFX.ts` (anamorphic streak, bloom, white
+// GOD MODE light — the additive half of `src/gpu/PostFX.ts` (anamorphic streak, bloom, white
 // hit) together with the photon ring from `lensFrag`.
 //
 // The original renders its own opaque frame and grades it globally with ACES, vignette and

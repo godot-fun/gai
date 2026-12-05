@@ -1,4 +1,4 @@
-class_name EphemerisCamera
+class_name GodModeCamera
 extends RefCounted
 
 ## Per-form cinematography — port of `src/app/CameraRig.ts`.
@@ -11,9 +11,9 @@ extends RefCounted
 ## so the climax is carried by the dolly-zoom, the roll and the blast kick alone.
 
 const BASE_FOV := 50.0
-const FORM_COUNT := EphemerisUniverse.FORM_COUNT
+const FORM_COUNT := GodModeUniverse.FORM_COUNT
 
-## One shot per form, in [enum EphemerisUniverse.Form] order.
+## One shot per form, in [enum GodModeUniverse.Form] order.
 const SHOTS: Array[Dictionary] = [
 	# GALAXY — wide 3/4 hero, subject pushed right to balance the frame
 	{"dist": 1.0, "az": -0.18, "el": 0.36, "roll": -0.07, "fov": 44.0, "shift_x": 0.16, "shift_y": -0.05},
@@ -119,7 +119,7 @@ func spring(key: String) -> Spring:
 
 
 ## Critically damped blend of the shots of the forms currently on screen.
-func update(universe: EphemerisUniverse, delta: float, time: float, fit: float, parallax: Vector2, portrait: bool) -> void:
+func update(universe: GodModeUniverse, delta: float, time: float, fit: float, parallax: Vector2, portrait: bool) -> void:
 	var target: Dictionary = {}
 	for key: String in KEYS:
 		target[key] = 0.0

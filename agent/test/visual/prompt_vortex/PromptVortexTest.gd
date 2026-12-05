@@ -32,18 +32,6 @@ static func vortex_paints_only_its_own_ink_test() -> void:
 	pass
 
 
-static func logo_uses_live_theme_accent_test() -> void:
-	var script_source := FileAccess.get_file_as_string("res://agent/ui/visuals/prompt_vortex/PromptVortex.gd")
-	var shader_source := FileAccess.get_file_as_string("res://agent/ui/visuals/prompt_vortex/PromptVortex.gdshader")
-	assert(script_source.contains("gdf.events.theme_changed.connect(update_theme_presentation)"))
-	assert(script_source.contains("gdf.events.theme_color_changed.connect(update_theme_presentation)"))
-	assert(script_source.contains("VisualColor.appearance_color(ThemeColor.accent_theme_color())"))
-	assert(shader_source.contains("uniform vec4 logo_color"))
-	assert(shader_source.contains("logo_color.rgb * banner"))
-	assert(not shader_source.contains("mix(ink_color.rgb, vec3(1.0), logo_fade)"))
-	pass
-
-
 static func art_wall_keeps_every_prompt_row_test() -> void:
 	assert(PromptVortex.ART_LINES.size() == 65)
 	for line: String in PromptVortex.ART_LINES:

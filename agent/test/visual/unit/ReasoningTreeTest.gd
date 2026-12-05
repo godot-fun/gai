@@ -383,12 +383,3 @@ func fluid_background_gpu_capacity_test() -> void:
 	assert(mesh.get_surface_count() == 1)
 	assert(mesh.surface_get_primitive_type(0) == Mesh.PRIMITIVE_POINTS)
 	pass
-
-
-func fluid_background_keeps_particles_visible_on_light_theme_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/reasoning_tree/ReasoningTreeFluidParticles.gdshader")
-	assert(source.contains("render_mode unshaded, blend_mix"))
-	assert(source.contains("particle_color.a * mix"))
-	var background_source := FileAccess.get_file_as_string("res://agent/ui/visuals/reasoning_tree/ReasoningTreeFluidBackground.gd")
-	assert(background_source.contains("VisualColor.glow(Color(\"00d9c0\"), 0.62)"))
-	pass

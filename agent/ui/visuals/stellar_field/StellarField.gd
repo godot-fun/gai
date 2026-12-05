@@ -8,10 +8,8 @@ extends VisualEffect
 ## shape. Particles never touch the CPU: every position, colour and glow is computed in the
 ## vertex shader from an INSTANCE_ID hash, and [StellarFieldDirector] only pushes scalars.
 ##
-## The universe is drawn twice, in both directions at once: an additive pass that adds light on a
-## dark interface and an ink pass that puts dark dust on a light one. Both passes are always on and
-## nothing here asks the theme which one to use, so the effect never jumps when the app changes
-## colour — on a dark page the ink is invisible, on a light page the light is.
+## Every layer except the lens is additive, so the universe floats over the interface instead
+## of replacing it: buttons, text and the chat stay visible while the stars are in front.
 ##
 ## Layers, bottom to top:
 ##   1. deep-space light (distant stars, dust lanes)      — sf_backdrop.gdshader (additive)
@@ -23,11 +21,7 @@ extends VisualEffect
 ## The lens is the only pass that reads the frame, and it composites back only inside a soft
 ## disk around the horizon, so the rest of the interface is never touched.
 
-## Two particle shaders share one body: `blend_add` for the light and `blend_mix` with the ink palette
-## for the dust. Both run every frame, so any background keeps something to look at without the
-## effect ever branching on the theme.
 const PARTICLE_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_particle.gdshader")
-const PARTICLE_INK_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_particle_ink.gdshader")
 const SKY_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_backdrop.gdshader")
 const LIGHT_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_light.gdshader")
 const LENS_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_lens.gdshader")
@@ -133,8 +127,6 @@ func particle_counts() -> Dictionary:
 	return {"stars": STAR_COUNT_DESKTOP, "gas": GAS_COUNT_DESKTOP, "motes": MOTE_COUNT_DESKTOP}
 
 
-## One layer, two passes over the same instances: the ink goes down first and the light on top. The
-## multimesh is shared, so the gap is two draw calls, not two copies of the particle buffer.
 func make_particle_layer(instance_count: int, layer: int) -> MultiMeshInstance2D:
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_2D
@@ -143,17 +135,11 @@ func make_particle_layer(instance_count: int, layer: int) -> MultiMeshInstance2D
 	multimesh.instance_count = maxi(instance_count, 1)
 	for index in range(multimesh.instance_count):
 		multimesh.set_instance_transform_2d(index, Transform2D.IDENTITY)
-	make_particle_pass(multimesh, layer, PARTICLE_INK_SHADER, "Ink")
-	return make_particle_pass(multimesh, layer, PARTICLE_SHADER, "Light")
-
-
-func make_particle_pass(multimesh: MultiMesh, layer: int, shader: Shader, node_name: String) -> MultiMeshInstance2D:
 	var material := ShaderMaterial.new()
-	material.shader = shader
+	material.shader = PARTICLE_SHADER
 	material.set_shader_parameter("layer", layer)
 	particle_materials.append(material)
 	var instance := MultiMeshInstance2D.new()
-	instance.name = "%s%d" % [node_name, layer]
 	instance.multimesh = multimesh
 	instance.material = material
 	instance.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR

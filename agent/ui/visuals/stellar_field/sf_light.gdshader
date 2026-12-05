@@ -40,27 +40,6 @@ vec3 sf_bloom(vec2 uv) {
 
 void fragment() {
 	vec2 aspect = vec2(resolution.x / resolution.y, 1.0);
-#ifdef SF_INK
-	// Light theme: additive light adds nothing to white, and a bloom would only smear the frame
-	// grey. The cinema light therefore becomes ink and keeps the structures that still read as
-	// shapes: the photon ring, the hot rim and the detonation shockwave.
-	vec3 ink = vec3(0.0);
-	if (hole_strength > 0.001) {
-		vec2 d = (SCREEN_UV - hole_center) * aspect;
-		float r = length(d);
-		float rs = hole_radius;
-		float ring = exp(-pow((r - rs * 1.05) / (rs * 0.06), 2.0)) * 0.85;
-		float rim = exp(-pow((r - rs * 1.30) / (rs * 0.30), 2.0)) * 0.45;
-		ink += vec3(1.0, 0.74, 0.44) * (ring + rim) * ring_boost;
-	}
-	if (shock_strength > 0.001) {
-		float r = length((SCREEN_UV - hole_center) * aspect);
-		float shock = exp(-pow((r - shock_radius) / max(shock_radius * 0.16, 0.004), 2.0)) * shock_strength;
-		ink += vec3(1.0, 0.80, 0.55) * shock * 0.85;
-	}
-	vec3 hue = mix(vec3(0.24, 0.16, 0.30), vec3(0.36, 0.17, 0.09), clamp(shock_strength, 0.0, 1.0));
-	COLOR = vec4(hue, clamp(dot(ink, vec3(0.31, 0.45, 0.24)) * exposure * fade, 0.0, 0.85));
-#else
 	vec3 light = sf_bloom(SCREEN_UV) * bloom_strength;
 
 	// Photon ring and the hot rim of the disk.
@@ -92,5 +71,4 @@ void fragment() {
 
 	light += vec3(1.0, 0.97, 0.92) * flash * 0.30;
 	COLOR = vec4(light * exposure * fade, 1.0);
-#endif
 }

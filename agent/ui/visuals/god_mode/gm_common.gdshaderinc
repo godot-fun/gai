@@ -1,4 +1,4 @@
-// EPHEMERIS shared helpers — port of `src/shaders/noise.glsl` plus the integer hashing the
+// GOD MODE shared helpers — port of `src/shaders/noise.glsl` plus the integer hashing the
 // particle field needs to turn an instance id into the eight seeds the forms consume.
 
 // 3D simplex noise — Ian McEwan / Ashima Arts (MIT).

@@ -65,12 +65,5 @@ void fragment() {
 
 	// The collapse swallows the sky: all light falls toward the horizon.
 	light *= mix(1.0, 0.18, collapse * 0.85) * exposure * fade;
-#ifdef SF_INK
-	// Light theme: the sky can only be ink. The band is all but dropped — a dark wash over white
-	// chat reads as a dirty screen — so what is left is faint dust and the brighter specks.
-	float sky = dot(light, vec3(0.299, 0.587, 0.114));
-	COLOR = vec4(vec3(0.20, 0.24, 0.38), clamp(sky * 2.2, 0.0, 0.24));
-#else
 	COLOR = vec4(light, 1.0);
-#endif
 }

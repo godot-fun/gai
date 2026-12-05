@@ -13,18 +13,6 @@ const PARTICLE_FRAME_INTERVAL := 1.0 / 60.0
 const FORM_SETTLE_SECONDS := 0.18
 const TOOL_RETURN_DELAY := 0.58
 const MAX_SHOCKWAVES := 3
-## Fixed palette. This effect deliberately ignores theme and accent color: theme-following swatches
-## kept washing out on white chat, and a visual cannot be tuned per background. Every swatch is
-## pinned to a mid luminance that stays readable on the dark desktop and on white, and specks carry
-## their contrast through alpha instead of through theme remapping.
-const COLOR_PRIMARY := Color("#3b82f6")
-const COLOR_HOT := Color("#2560c4")
-const COLOR_NEUTRAL := Color("#6b7785")
-const COLOR_SUCCESS := Color("#1f9257")
-const COLOR_WARNING := Color("#b0731a")
-const COLOR_ERROR := Color("#d13b3b")
-## Lowest speck alpha. Tiny squares fade into white chat at low alpha no matter which hue they use.
-const SPECK_ALPHA_FLOOR := 0.8
 const FIELD_SHADER: Shader = preload("res://agent/ui/visuals/particle_assembly_art/ParticleAssemblyArt.gdshader")
 
 ## Sculptures the cloud can morph into. New values go at the end: [member shader_form_value] feeds
@@ -68,6 +56,7 @@ var field: ColorRect
 var field_material: ShaderMaterial
 var shader_flash := 0.0
 var shader_flash_target := 0.0
+var shader_palette_dirty := true
 var frame_dna_cos := 1.0
 var frame_dna_sin := 0.0
 var frame_core_x_cos := 1.0
@@ -90,6 +79,8 @@ func _ready() -> void:
 	setup_shader_field()
 	build_forms()
 	build_particles()
+	gdf.events.theme_changed.connect(on_visual_theme_changed)
+	gdf.events.theme_color_changed.connect(on_visual_theme_changed)
 	pass
 
 
@@ -233,13 +224,22 @@ func setup_shader_field() -> void:
 func update_shader_field() -> void:
 	if field_material == null:
 		return
-	field_material.set_shader_parameter("accent_color", COLOR_PRIMARY)
-	field_material.set_shader_parameter("state_color", form_color())
+	if shader_palette_dirty:
+		field_material.set_shader_parameter("accent_color", VisualColor.appearance_color(ThemeColor.accent_theme_color()))
+		field_material.set_shader_parameter("state_color", form_color())
+		field_material.set_shader_parameter("dark_theme", 1.0 if ThemeColor.is_dark_theme() else 0.0)
+		shader_palette_dirty = false
 	field_material.set_shader_parameter("activity", activity)
 	field_material.set_shader_parameter("morph", morph)
 	field_material.set_shader_parameter("event_flash", shader_flash)
 	field_material.set_shader_parameter("form_id", shader_form_value)
 	field_material.set_shader_parameter("viewport_size", size)
+	pass
+
+
+func on_visual_theme_changed() -> void:
+	shader_palette_dirty = true
+	queue_redraw()
 	pass
 
 
@@ -271,7 +271,7 @@ func _draw() -> void:
 	draw_ambient_dust(center, scale)
 	draw_shockwaves(center, scale)
 	var eased := ease_in_out_cubic(morph)
-	var base_color := COLOR_PRIMARY
+	var base_color := VisualColor.appearance_color(ThemeColor.accent_theme_color(), 0.0, 0.9, 1.12)
 	var hot_color := form_color()
 	for index in range(specks.size()):
 		var speck := specks[index]
@@ -279,17 +279,17 @@ func _draw() -> void:
 		var position := particle_position(speck, local_ease, center, scale, elapsed)
 		var depth := lerpf(speck.from_target.z, speck.to_target.z, local_ease)
 		var pulse := energy_pulse(index)
-		var alpha := clampf(SPECK_ALPHA_FLOOR + speck.depth * 0.2 + depth * 0.08 + pulse * 0.3, SPECK_ALPHA_FLOOR, 1.0)
-		var radius := clampf(0.72 + speck.depth * 0.65 + pulse * 0.9 + depth * 0.18, 0.7, 2.5)
+		var alpha := clampf((0.3 + speck.depth * 0.35 + depth * 0.12) * speck.weight + pulse * 0.28, 0.08, 1.0)
+		var radius := clampf(0.65 + speck.depth * 0.65 + pulse * 0.9 + depth * 0.18, 0.55, 2.45)
 		var color := hot_color if pulse > 0.28 or speck.weight > 1.25 else base_color
 		if index % TRAIL_STRIDE == 0 and morph < 0.96:
 			var previous_ease := maxf(0.0, local_ease - 0.035 - activity * 0.025)
 			var previous := particle_position(speck, previous_ease, center, scale, elapsed - 0.025)
-			draw_line(previous, position, Color(color, alpha * 0.28), maxf(0.55, radius * 0.46), true)
+			draw_line(previous, position, VisualColor.stroke(color, alpha * 0.26), maxf(0.55, radius * 0.46), true)
 		# Starfall's original canvas uses square specks. Rects also batch far more cheaply
 		# than thousands of tessellated circles while the transcript is repainting.
 		var speck_size := radius * 1.42
-		draw_rect(Rect2(position - Vector2.ONE * speck_size * 0.5, Vector2.ONE * speck_size), Color(color, alpha))
+		draw_rect(Rect2(position - Vector2.ONE * speck_size * 0.5, Vector2.ONE * speck_size), VisualColor.stroke(color, alpha))
 	pass
 
 
@@ -301,6 +301,7 @@ func change_form(form: Form, force: bool = false) -> void:
 		var speck := specks[index]
 		speck.from_target = speck.from_target.lerp(speck.to_target, eased)
 	target_form = form
+	shader_palette_dirty = true
 	var targets: Array = forms[form]
 	for index in range(specks.size()):
 		var target_data: Dictionary = targets[speck_target_index(index, targets.size())]
@@ -709,7 +710,7 @@ func build_wordmark() -> Array:
 		{"left": -0.225, "rows": ["01110", "10001", "11111", "10001", "10001"]},
 		{"left": 0.675, "rows": ["111", "010", "010", "010", "111"]},
 	]
-	append_pixel_glyphs(points, glyphs, 0.15, 0.0, 2)
+	append_pixel_glyphs(points, glyphs, 0.15, 0.0, 1)
 	return points
 
 
@@ -845,19 +846,22 @@ func energy_pulse(index: int) -> float:
 	return clampf(band * (0.34 + activity * 0.5) + stream_energy * 0.22, 0.0, 1.0)
 
 
-## State swatch for the hot specks and the shader field. Fixed colors, not theme colors: the same
-## agent event must look the same on any desktop, and these all sit in the mid-luminance band that
-## survives both a dark desktop and white chat.
 func form_color() -> Color:
 	if target_form == Form.ERROR:
-		return COLOR_ERROR
+		return VisualColor.appearance_color(Colors.error)
 	if target_form == Form.COMPLETE:
-		return COLOR_SUCCESS
+		return VisualColor.appearance_color(Colors.success)
 	if target_form == Form.HOURGLASS:
-		return COLOR_WARNING
+		return VisualColor.appearance_color(Colors.warning)
 	if target_form == Form.MEMORY:
-		return COLOR_NEUTRAL
-	return COLOR_HOT
+		return VisualColor.appearance_color(Colors.secondary_text)
+	if target_form in [Form.GAI, Form.WORDMARK]:
+		return VisualColor.appearance_color(ThemeColor.accent_theme_color())
+	if target_form == Form.GEAR:
+		return VisualColor.appearance_color(ThemeColor.accent_theme_color(), 0.16)
+	if target_form in [Form.SEARCH, Form.TERMINAL, Form.RADAR]:
+		return VisualColor.appearance_color(ThemeColor.accent_theme_color(), 0.09)
+	return VisualColor.appearance_color(ThemeColor.accent_theme_color(), -0.06)
 
 
 func burst(strength: float) -> void:
@@ -876,12 +880,12 @@ func draw_shockwaves(center: Vector2, scale: float) -> void:
 		var progress := float(wave["age"]) / 1.45
 		var strength := float(wave["strength"])
 		var color := form_color()
-		draw_arc(center, scale * (0.16 + progress * 1.5), 0.0, TAU, 128, Color(color, (1.0 - progress) * 0.32 * strength), 1.2, true)
+		draw_arc(center, scale * (0.16 + progress * 1.5), 0.0, TAU, 128, VisualColor.stroke(color, (1.0 - progress) * 0.32 * strength), 1.2, true)
 	pass
 
 
 func draw_ambient_dust(center: Vector2, scale: float) -> void:
-	var color := COLOR_PRIMARY
+	var color := VisualColor.appearance_color(ThemeColor.accent_theme_color(), 0.03)
 	for index in range(AMBIENT_DUST_COUNT):
 		var phase := float(index) * 2.399963
 		var orbit := 1.25 + fmod(float(index) * 0.173, 0.95)
@@ -889,7 +893,7 @@ func draw_ambient_dust(center: Vector2, scale: float) -> void:
 		var position := center + Vector2(cos(angle) * orbit, sin(angle) * orbit * 0.62) * scale
 		position += Vector2(sin(elapsed * 0.3 + phase), cos(elapsed * 0.26 + phase)) * 8.0
 		var twinkle := 0.5 + sin(elapsed * 1.3 + phase) * 0.5
-		draw_circle(position, 0.45 + twinkle * 0.55, Color(color, 0.12 + twinkle * 0.2))
+		draw_circle(position, 0.45 + twinkle * 0.55, VisualColor.stroke(color, 0.08 + twinkle * 0.16))
 	pass
 
 

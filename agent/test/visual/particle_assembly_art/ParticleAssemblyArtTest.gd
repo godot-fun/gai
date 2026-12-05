@@ -125,25 +125,6 @@ func brand_mark_test() -> void:
 	pass
 
 
-## The palette is fixed on purpose, so each swatch must carry its own contrast on both backgrounds.
-func palette_contrast_test() -> void:
-	var palette: Array[Color] = [
-		ParticleAssemblyArt.COLOR_PRIMARY,
-		ParticleAssemblyArt.COLOR_HOT,
-		ParticleAssemblyArt.COLOR_NEUTRAL,
-		ParticleAssemblyArt.COLOR_SUCCESS,
-		ParticleAssemblyArt.COLOR_WARNING,
-		ParticleAssemblyArt.COLOR_ERROR,
-	]
-	for color: Color in palette:
-		var luminance := 0.2126 * pow(color.r, 2.2) + 0.7152 * pow(color.g, 2.2) + 0.0722 * pow(color.b, 2.2)
-		# Mid band: at least ~3:1 contrast against white and against a near-black desktop.
-		assert(luminance >= 0.08 and luminance <= 0.26)
-	# Tiny squares fade into white at low alpha whatever the hue, so specks start high.
-	assert(ParticleAssemblyArt.SPECK_ALPHA_FLOOR >= 0.6)
-	pass
-
-
 func rapid_form_requests_are_coalesced_test() -> void:
 	var effect := ParticleAssemblyArt.new()
 	effect.build_forms()

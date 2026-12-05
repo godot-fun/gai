@@ -40,8 +40,6 @@ uniform vec2 logo_size_px = vec2(1.0);
 uniform float logo_fade = 0.0;
 // Prompt ink, and the strength of the moving scanlines that travel with the wall.
 uniform vec4 ink_color : source_color = vec4(0.235, 0.400, 0.760, 1.0);
-// Separate theme-aware wordmark ink; unlike the wall this must remain legible on light surfaces.
-uniform vec4 logo_color : source_color = vec4(0.0, 0.84, 0.68, 1.0);
 uniform float scanline_opacity : hint_range(0.0, 1.0) = 0.4;
 
 const float CURVATURE_DURATION_MS = 3000.0;
@@ -100,7 +98,7 @@ vec4 vortex_ink(vec2 point_px) {
 			float mask = texture(logo_mask, (logo_cell + vec2(0.5)) / logo_cell_count).r;
 			swirl *= 1.0 - mask * logo_fade;
 			float banner = max(regular, bold) * logo_fade;
-			wordmark = vec4(logo_color.rgb * banner, banner);
+			wordmark = vec4(mix(ink_color.rgb, vec3(1.0), logo_fade) * banner, banner);
 		}
 	}
 	return swirl + wordmark * (1.0 - swirl.a);

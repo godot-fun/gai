@@ -198,12 +198,9 @@ func sync_simulation_size() -> void:
 func sync_palette() -> void:
 	if particle_material == null:
 		return
-	# The particle shader uses mix blending, so keep the theme-aware alpha returned by glow.
-	# Additive blending makes the cyan/yellow end of this palette disappear into a white chat
-	# surface even after the RGB values have been remapped into the light-theme ink band.
-	particle_material.set_shader_parameter("slow_color", VisualColor.glow(Color("1e3c64"), 0.72))
-	particle_material.set_shader_parameter("middle_color", VisualColor.glow(Color("00d9c0"), 0.62))
-	particle_material.set_shader_parameter("fast_color", VisualColor.glow(Color("fff09a"), 0.52))
+	particle_material.set_shader_parameter("slow_color", VisualColor.appearance_color(Color("1e3c64")))
+	particle_material.set_shader_parameter("middle_color", VisualColor.appearance_color(Color("00d9c0")))
+	particle_material.set_shader_parameter("fast_color", VisualColor.appearance_color(Color("fff09a")))
 	pass
 
 

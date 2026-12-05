@@ -1,13 +1,9 @@
-# EPHEMERIS — port of `space/god-mode`
+# GOD MODE — port of `space/god-mode`
 
 Source-level port of the WebGL piece `AIDIY/space/god-mode` (three.js + GPGPU particles) to a
 Godot `VisualEffect`. The universe runs behind the agent: nineteen procedural forms, a per-form
 camera shot, a gravitational lens and a detonation, and **every tool call advances the swarm by
 one form**.
-
-The name is the mechanism: an *ephemeris* is the table that lists where each celestial body will
-be, in order, at every moment of the year. This effect is an ephemeris of the agent's run — one
-entry per tool call, each entry a different body, read out one after another.
 
 The port keeps the original's shader math line for line — `shapes.glsl`, `particle.vert/frag`,
 `backdropFrag`, `lensFrag`, the camera shots and the `Universe` state machine — and changes only
@@ -17,19 +13,17 @@ what an overlay on a live interface cannot do (see [Deviations](#deviations)).
 
 | File | Source | Role |
 |---|---|---|
-| `ep_common.gdshaderinc` | `shaders/noise.glsl` | simplex noise, flow field, hashing, gaussian scatter |
-| `ep_shapes.gdshaderinc` | `shaders/shapes.glsl` | the nineteen forms, as `Shape` records generated from 8 seeds per particle |
-| `ep_swarm.gdshaderinc` | `shaders/particle.vert.glsl`, `particle.frag.glsl` | the swarm body: projection, morph, DOF/bokeh, diffraction spikes |
-| `ep_particle.gdshader` | — | two-line wrapper: the body, blended `add` (light on dark pages) |
-| `ep_ink.gdshader` | — | two-line wrapper: the same body, blended `sub` (ink on light pages) |
-| `ep_motes.gdshader` | `gpu/DepthLayers.ts` (`Motes`) | foreground dust, always out of focus |
-| `ep_backdrop.gdshader` | `postShaders.ts` (`backdropFrag`), `gpu/Backdrop.ts` | deep-space dust and the far star field |
-| `ep_light.gdshader` | `gpu/PostFX.ts` (bloom, flare), `lensFrag` (photon ring) | additive light: bloom, photon ring, shockwave, anamorphic streak, grain |
-| `ep_lens.gdshader` | `postShaders.ts` (`lensFrag`) | Einstein deflection, event-horizon shadow, pointer micro-lens |
-| `EphemerisUniverse.gd` | `app/Universe.ts` | morph state, collapse, blast, birth, heartbeat, **form queue** |
-| `EphemerisCamera.gd` | `app/CameraRig.ts` | the five shots, damped springs, dolly-zoom, crane, handheld, blast kick |
-| `EphemerisForms.gd` | `ui/UI.ts` form list | text-free form indicator, one mark per form |
-| `Ephemeris.gd` | `app/App.ts` | layer stack, uniforms, agent-event wiring |
+| `gm_common.gdshaderinc` | `shaders/noise.glsl` | simplex noise, flow field, hashing, gaussian scatter |
+| `gm_shapes.gdshaderinc` | `shaders/shapes.glsl` | the nineteen forms, as `Shape` records generated from 8 seeds per particle |
+| `gm_particle.gdshader` | `shaders/particle.vert.glsl`, `particle.frag.glsl` | the swarm: projection, morph, DOF/bokeh, diffraction spikes |
+| `gm_motes.gdshader` | `gpu/DepthLayers.ts` (`Motes`) | foreground dust, always out of focus |
+| `gm_backdrop.gdshader` | `postShaders.ts` (`backdropFrag`), `gpu/Backdrop.ts` | deep-space dust and the far star field |
+| `gm_light.gdshader` | `gpu/PostFX.ts` (bloom, flare), `lensFrag` (photon ring) | additive light: bloom, photon ring, shockwave, anamorphic streak, grain |
+| `gm_lens.gdshader` | `postShaders.ts` (`lensFrag`) | Einstein deflection, event-horizon shadow, pointer micro-lens |
+| `GodModeUniverse.gd` | `app/Universe.ts` | morph state, collapse, blast, birth, heartbeat, **form queue** |
+| `GodModeCamera.gd` | `app/CameraRig.ts` | the five shots, damped springs, dolly-zoom, crane, handheld, blast kick |
+| `GodModeForms.gd` | `ui/UI.ts` form list | text-free form indicator, one mark per form |
+| `GodMode.gd` | `app/App.ts` | layer stack, uniforms, agent-event wiring |
 
 ## The forms
 
@@ -96,15 +90,15 @@ because it is the only asymmetric form: a run always starts with the widest cont
 
 Four places, all additive:
 
-1. `ep_shapes.gdshaderinc` — one `vec4 a, vec4 b → Shape` function plus an `if (id == N)` branch
+1. `gm_shapes.gdshaderinc` — one `vec4 a, vec4 b → Shape` function plus an `if (id == N)` branch
    in `get_shape()`. Keep the target inside the ~3.9 × 4.6 world frame. Radius/angle must come
    from `seed_mix(a, b)`, not from one seed lane: a lane holds only 256 values, so a radial
    structure built on one lane renders as a handful of dotted circles (moiré), not a sheet.
-2. `EphemerisUniverse` — append to `enum Form`, bump `FORM_COUNT`, slot it into `FORM_ORDER`.
+2. `GodModeUniverse` — append to `enum Form`, bump `FORM_COUNT`, slot it into `FORM_ORDER`.
    `MAX_QUEUED_FORMS` stays at 5: eight queued morphs is already ten-plus seconds of backlog.
-3. `EphemerisCamera.SHOTS` — one shot per form (`dist`, `az`, `el`, `roll`, `fov`, `shift_x`,
+3. `GodModeCamera.SHOTS` — one shot per form (`dist`, `az`, `el`, `roll`, `fov`, `shift_x`,
    `shift_y`). A form without its own lens reads as the previous form re-skinned.
-4. `agent/test/visual/unit/EphemerisTest.gd` — the form names, count and shots are asserted.
+4. `agent/test/visual/unit/GodModeTest.gd` — the form names, count and shots are asserted.
 
 Cost: the swarm still evaluates only the two forms currently blending, so per-particle work does
 not grow with the number of forms. What grows is the compiled shader (`get_shape` becomes a longer
@@ -138,9 +132,9 @@ blocks, `gai_ink_sd`): the stencil reads as ink without ever drawing black. The 
 are the icon's own `icon.svg` units (1280 × 1280, y down), so the shape is the brand's, not an
 approximation of it — never redraw a logo by eye when the source geometry is in the repo.
 
-One more rule learned the hard way: put per-form motion in `ep_shapes.gdshaderinc` itself rather
+One more rule learned the hard way: put per-form motion in `gm_shapes.gdshaderinc` itself rather
 than in a new global uniform when only one form needs it. `SUPERNOVA` reads `uShellKick`, which
-`Ephemeris` feeds from `universe.shock_amp`, so its ejecta keep travelling outward for a moment
+`GodMode` feeds from `universe.shock_amp`, so its ejecta keep travelling outward for a moment
 after a detonation while every other form freezes with the frame.
 
 A morph is a per-particle staggered blend (`morph_progress`) plus the original's
@@ -153,7 +147,7 @@ Tool events arrive in bursts: a tool that takes three seconds in a human run fin
 milliseconds in a fast one. In the browser a form change is a key press, so a new morph may cut
 the previous one in half; here that would make the swarm snap between shapes.
 
-`EphemerisUniverse.request_form_change()` therefore only *queues* a change. `update()` starts the
+`GodModeUniverse.request_form_change()` therefore only *queues* a change. `update()` starts the
 next morph only when `morph >= 1.0`, so:
 
 * every tool call is one form change (the queue holds at most `MAX_QUEUED_FORMS`, a full cycle);
@@ -168,49 +162,24 @@ as one blast, not a strobe.
 
 | Order | Node | Shader | Blend | What it paints |
 |---|---|---|---|---|
-| 1 | `MultiMeshInstance2D` ink | `ep_ink.gdshader` | sub | the same 65 536 stars, as subtracted ink |
-| 2 | `ColorRect` backdrop | `ep_backdrop.gdshader` | add | deep-space dust along the view ray, far stars |
-| 3 | `MultiMeshInstance2D` swarm | `ep_particle.gdshader` | add | 65 536 stars, one draw call |
-| 4 | `MultiMeshInstance2D` motes | `ep_motes.gdshader` | add | 48 out-of-focus dust specks |
-| 5 | `ColorRect` light | `ep_light.gdshader` | add | bloom, photon ring, shockwave, flare, grain |
-| 6 | `ColorRect` lens | `ep_lens.gdshader` | mix, masked | gravitational lens and event-horizon shadow |
-| 7 | `Control` forms | `EphemerisForms.gd` | — | one mark per form, no text |
+| 1 | `ColorRect` backdrop | `gm_backdrop.gdshader` | add | deep-space dust along the view ray, far stars |
+| 2 | `MultiMeshInstance2D` swarm | `gm_particle.gdshader` | add | 65 536 stars, one draw call |
+| 3 | `MultiMeshInstance2D` motes | `gm_motes.gdshader` | add | 48 out-of-focus dust specks |
+| 4 | `ColorRect` light | `gm_light.gdshader` | add | bloom, photon ring, shockwave, flare, grain |
+| 5 | `ColorRect` lens | `gm_lens.gdshader` | mix, masked | gravitational lens and event-horizon shadow |
+| 6 | `Control` forms | `GodModeForms.gd` | — | one mark per form, no text |
 
 Nothing is uploaded per particle: `INSTANCE_ID` is hashed into the eight seeds the forms
 consume, and the vertex shader writes the quad position, size, colour and alpha. A frame costs
 one instanced draw call for the swarm.
-
-## Light and dark pages
-
-Additive light is invisible on a white page — white plus anything is still white — and that is
-exactly what this effect was: a swarm of `blend_add` points. It reads over a dark chat and
-disappears over a light one.
-
-The fix is a superposition, not a theme lookup: the swarm **body is shared** (one
-`ep_swarm.gdshaderinc`, two four-line wrappers) and drawn twice from one `MultiMesh` — once
-additively at layer 3, once subtractively at layer 1. On a dark page the subtraction clamps to
-black and vanishes; on a light page the addition clamps to white and the subtraction is the whole
-picture, a field of grey and tinted ink stars. Each pass is free where it does not apply, and
-neither asks `ThemeColor` what colour the interface is:
-
-* **no theme lookups, no `VisualColor`** — the effect keeps one authored palette and one
-  intensity, so a theme switch cannot repaint it mid-run;
-* the form indicator uses the same trick in miniature: a dark backing rect under every mark, so
-  the pale gold survives on white and the black backing is invisible on black;
-* the ink pass uses `uInkScale` instead of `uAlphaScale`, so the mobile swarm (20 000 points,
-  larger per-point alpha) is not also a fainter silhouette.
-
-Cost: one extra instanced draw of the same geometry, with the same vertex work (the two passes
-share the MultiMesh and the uniforms). The bloom/lens layers stay additive: they are light around
-the horizon, and on a white page an effect that cannot darken has nothing to add there anyway.
 
 ## Deviations
 
 | Original | Port | Why |
 |---|---|---|
 | GPGPU ping-pong (`position.glsl`, `velocity.glsl`) integrating springs, vortex, blast | the same motion in closed form per vertex: blended target, flow turbulence, collapse pull, blast impulse | a 2D canvas has no persistent compute texture; closed form keeps every particle on the GPU and one draw call |
-| UnrealBloom + anamorphic blur chain | bright-pass over the backbuffer's mip chain in `ep_light` | no render-target chain in a 2D overlay; the mip taps bloom the star field just as well |
-| Final ACES grade, vignette, grain over the whole frame | additive bloom/flare/grain and no global grade; the swarm's twin ink pass subtracts only the stars themselves | an agent overlay may add and subtract points but must not veil or grade the interface behind it |
+| UnrealBloom + anamorphic blur chain | bright-pass over the backbuffer's mip chain in `gm_light` | no render-target chain in a 2D overlay; the mip taps bloom the star field just as well |
+| Final ACES grade, vignette, grain over the whole frame | additive bloom/flare/grain; no global grade | an agent overlay may add light but must not tint or darken the interface behind it |
 | Letterbox bars (2.39:1) | none | requested |
 | Title, telemetry, hint, chapter cards, reticle, form labels | none | requested |
 | Synthesized WebAudio score | none | requested |
@@ -219,7 +188,7 @@ the horizon, and on a white page an effect that cannot darken has nothing to add
 
 ## Direction
 
-`EphemerisUniverse` owns time: `on_agent_start` plays the big bang (`rebirth`), the stream raises
+`GodModeUniverse` owns time: `on_agent_start` plays the big bang (`rebirth`), the stream raises
 energy and spin, each tool start queues a form change, each tool end may detonate, and
 `on_agent_end` collapses everything into the horizon for `END_SECONDS` before the overlay fades.
 A quiet app cools the field back to its baseline heat.

@@ -1,8 +1,8 @@
 shader_type canvas_item;
 
-#include "res://agent/ui/visuals/ephemeris/ep_common.gdshaderinc"
+#include "res://agent/ui/visuals/god_mode/gm_common.gdshaderinc"
 
-// EPHEMERIS gravitational lens — port of the lens pass in `src/shaders/postShaders.ts`
+// GOD MODE gravitational lens — port of the lens pass in `src/shaders/postShaders.ts`
 // (`lensFrag`): an Einstein-ring deflection, the event-horizon shadow, the detonation
 // shockwave warp and the pointer's own micro-lens.
 //

@@ -1,6 +1,5 @@
 shader_type canvas_item;
-// Mix preserves the dark-theme particles while keeping light-theme ink visible on white.
-render_mode unshaded, blend_mix;
+render_mode unshaded, blend_add;
 
 uniform sampler2D agent_tex : repeat_disable, filter_nearest;
 uniform vec2 viewport_size = vec2(1280.0, 720.0);
@@ -29,6 +28,6 @@ void fragment() {
 	float radius = length(point);
 	float core = 1.0 - smoothstep(0.38, 0.72, radius);
 	float glow = (1.0 - smoothstep(0.32, 1.0, radius)) * mix(0.16, 0.42, particle_speed);
-	float alpha = particle_color.a * mix(0.46, 0.92, particle_speed) * (core + glow) * (1.0 - smoothstep(0.88, 1.0, radius));
+	float alpha = mix(0.46, 0.92, particle_speed) * (core + glow) * (1.0 - smoothstep(0.88, 1.0, radius));
 	COLOR = vec4(particle_color.rgb, alpha);
 }

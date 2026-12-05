@@ -218,9 +218,6 @@ func _ready() -> void:
 	add_child(surface)
 	build_textures()
 	rebuild_presentation()
-	gdf.events.theme_changed.connect(update_theme_presentation)
-	gdf.events.theme_color_changed.connect(update_theme_presentation)
-	update_theme_presentation()
 	pass
 
 
@@ -355,15 +352,6 @@ func apply_shader_state() -> void:
 		return
 	vortex_material.set_shader_parameter("elapsed_ms", elapsed_ms)
 	vortex_material.set_shader_parameter("logo_fade", logo_fade_for(elapsed_ms))
-	pass
-
-
-## Keeps the wall's blue ink stable while the central logo follows the active accent and contrast mode.
-func update_theme_presentation() -> void:
-	if vortex_material == null:
-		return
-	var logo_color := VisualColor.appearance_color(ThemeColor.accent_theme_color())
-	vortex_material.set_shader_parameter("logo_color", logo_color)
 	pass
 
 
