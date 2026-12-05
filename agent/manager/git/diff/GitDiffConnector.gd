@@ -164,9 +164,7 @@ func button_at(position: Vector2) -> int:
 
 func draw_filled_connector(old_rect: LineBlock, new_rect: LineBlock, color: Color) -> void:
 	var right := size.x
-	# The split container keeps its grabber width between the left edit and this lane; start the
-	# fill at the left edit's edge so no unfilled strip remains.
-	var left := minf(left_edit.global_position.x + left_edit.size.x - global_position.x, 0.0)
+	var left := left_edge()
 	var points := PackedVector2Array([
 		Vector2(left, old_rect.start), Vector2(right, new_rect.start),
 		Vector2(right, new_rect.end), Vector2(left, old_rect.end),
@@ -180,22 +178,24 @@ func draw_filled_connector(old_rect: LineBlock, new_rect: LineBlock, color: Colo
 
 ## Links each collapsed-gap marker row on the left to the row with the same gap on the right.
 func draw_fold_links() -> void:
-	var left_lines := left_fold_lines
-	var right_lines := right_fold_lines
-	if left_lines.is_empty() or right_lines.is_empty():
-		return
 	var half_line := float(left_edit.get_line_height()) * 0.5
 	var left_offset := left_edit.global_position.y - global_position.y
 	var right_offset := right_edit.global_position.y - global_position.y
-	var left := minf(left_edit.global_position.x + left_edit.size.x - global_position.x, 0.0)
+	var left := left_edge()
 	var color := Color(Colors.outline, Weights.w_8)
-	for gap: int in left_lines:
-		if not right_lines.has(gap):
+	for gap: int in left_fold_lines:
+		if not right_fold_lines.has(gap):
 			continue
-		var old_y := line_top(left_edit, left_lines[gap]) + left_offset + half_line
-		var new_y := line_top(right_edit, right_lines[gap]) + right_offset + half_line
+		var old_y := line_top(left_edit, left_fold_lines[gap]) + left_offset + half_line
+		var new_y := line_top(right_edit, right_fold_lines[gap]) + right_offset + half_line
 		draw_clipped_polyline(curve_points(Vector2(left, old_y), Vector2(size.x, new_y)), color, link_width(), true)
 	pass
+
+
+## The split container keeps its grabber width between the left edit and this lane; drawing from
+## the left edit's edge leaves no unfilled strip.
+func left_edge() -> float:
+	return minf(left_edit.global_position.x + left_edit.size.x - global_position.x, 0.0)
 
 
 ## One stroke for every lane line. Antialiased 1px strokes look thinner on steep curve segments
@@ -204,24 +204,15 @@ func link_width() -> float:
 	return float(ControlSize.border_xs) * 1.5
 
 
-## Halfway from the editor surface to the changed-line fill, so the lane stays lighter than either
-## pane. The fill matches the hunk kind: modified blue, deleted red, added green.
+## Halfway from the editor surface to the changed-line fill, so the lane stays lighter than either pane.
 func lane_color(hunk: GitDiffParser.DiffHunk) -> Color:
-	var fill := Colors.info_surface
-	if hunk.new_count <= 0:
-		fill = Colors.error_surface
-	elif hunk.old_count <= 0:
-		fill = Colors.success_surface
+	var fill := Colors.info_surface if hunk.is_modified() else Colors.error_surface if hunk.is_deleted() else Colors.success_surface
 	return Colors.surface.lerp(fill, Weights.w_8)
 
 
 ## Thin strokes need the saturated semantic hue; the muted fill tone reads as grey at line width.
 func stroke_color(hunk: GitDiffParser.DiffHunk) -> Color:
-	var hue := Colors.info
-	if hunk.new_count <= 0:
-		hue = Colors.error
-	elif hunk.old_count <= 0:
-		hue = Colors.success
+	var hue := Colors.info if hunk.is_modified() else Colors.error if hunk.is_deleted() else Colors.success
 	return Color(hue, Weights.w_9)
 
 

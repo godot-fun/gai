@@ -23,6 +23,13 @@ class DiffHunk extends RefCounted:
 	func new_anchor() -> int:
 		return new_start - 1 if new_count > 0 else new_start
 
+	## Replaced text on both sides, as opposed to a pure addition or deletion.
+	func is_modified() -> bool:
+		return old_count > 0 and new_count > 0
+
+	func is_deleted() -> bool:
+		return new_count <= 0
+
 
 class ChangedLines extends RefCounted:
 	var old_lines: Array[int]

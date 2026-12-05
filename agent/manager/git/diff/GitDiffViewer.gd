@@ -212,11 +212,11 @@ func build_ui() -> void:
 	live_diff_timer.wait_time = LIVE_DIFF_DEBOUNCE_SECONDS
 	live_diff_timer.timeout.connect(run_current_git_diff)
 	add_child(live_diff_timer)
-	left_edit.get_v_scroll_bar().value_changed.connect(on_left_scroll)
-	right_edit.get_v_scroll_bar().value_changed.connect(on_right_scroll)
+	left_edit.get_v_scroll_bar().value_changed.connect(on_vertical_scroll_changed.bind(left_edit, right_edit))
+	right_edit.get_v_scroll_bar().value_changed.connect(on_vertical_scroll_changed.bind(right_edit, left_edit))
 	right_edit.text_changed.connect(on_right_text_changed)
-	left_edit.gui_input.connect(on_left_edit_gui_input)
-	right_edit.gui_input.connect(on_right_edit_gui_input)
+	left_edit.gui_input.connect(on_collapsed_edit_gui_input.bind(left_edit))
+	right_edit.gui_input.connect(on_collapsed_edit_gui_input.bind(right_edit))
 	split_container.add_child(left_edit)
 	var right_side := HBoxContainer.new()
 	right_side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -244,10 +244,13 @@ func apply_locale() -> void:
 	heading_labels[0].text = I18n.t("git.original_read_only")
 	heading_labels[1].text = I18n.t("git.current_editable")
 	if not files.is_empty():
-		var file := files[selected_index]
-		status_label.text = I18n.t("git.binary_file") if file.binary else I18n.t("git.status_" + file.status)
+		status_label.text = status_text(files[selected_index])
 		refresh_hunk_controls()
 	pass
+
+
+static func status_text(file: GitDiffFile) -> String:
+	return I18n.t("git.binary_file") if file.binary else I18n.t("git.status_" + file.status)
 
 
 func reset_split() -> void:
@@ -390,25 +393,17 @@ func load_selected_file() -> void:
 	suppress_text_changed = true
 	left_edit.text = file.old_text
 	right_edit.text = current_text
-	left_edit.set_caret_line(0)
-	right_edit.set_caret_line(0)
-	left_edit.set_caret_column(0)
-	right_edit.set_caret_column(0)
 	baseline_text = current_text
 	suppress_text_changed = false
-	left_edit.editable = false
 	right_edit.editable = file.can_edit()
+	reset_editor_view()
 	live_diff_timer.stop()
 	diff_pending = false
 	refresh_revert_enabled()
-	left_edit.scroll_vertical = 0
-	right_edit.scroll_vertical = 0
 	collapse_left_scroll_bar()
 	path_label.text = file.old_path + " → " + file.new_path if file.old_path != file.new_path and not file.old_path.is_empty() and not file.new_path.is_empty() else file.display_path()
 	position_label.text = str(selected_index + 1) + " / " + str(files.size())
-	status_label.text = I18n.t("git.status_" + file.status)
-	if file.binary:
-		status_label.text = I18n.t("git.binary_file")
+	status_label.text = status_text(file)
 	previous_button.disabled = files.size() <= 1
 	next_button.disabled = files.size() <= 1
 	displayed_hunks.clear()
@@ -492,8 +487,6 @@ func build_collapsed_view() -> void:
 	# Undo must never resurrect a marker line without its metadata; it would be saved as code.
 	left_edit.clear_undo_history()
 	right_edit.clear_undo_history()
-	left_edit.editable = false
-	right_edit.editable = files[selected_index].can_edit()
 	refresh_collapsed_lines(left_edit, collapsed_left_gaps, collapsed_left_line_map)
 	refresh_collapsed_lines(right_edit, collapsed_right_gaps, collapsed_right_line_map)
 	show_source_line_gutter(true)
@@ -638,17 +631,7 @@ func expand_gap_in_edit(edit: CodeEdit, gaps: Dictionary[int, PackedStringArray]
 	pass
 
 
-func on_left_edit_gui_input(event: InputEvent) -> void:
-	on_collapsed_edit_gui_input(left_edit, event)
-	pass
-
-
-func on_right_edit_gui_input(event: InputEvent) -> void:
-	on_collapsed_edit_gui_input(right_edit, event)
-	pass
-
-
-func on_collapsed_edit_gui_input(edit: CodeEdit, event: InputEvent) -> void:
+func on_collapsed_edit_gui_input(event: InputEvent, edit: CodeEdit) -> void:
 	if not collapse_unchanged or not event is InputEventMouseButton:
 		return
 	var mouse_event := event as InputEventMouseButton
@@ -721,7 +704,7 @@ func apply_changed_lines(changed: GitDiffParser.ChangedLines) -> void:
 func modified_lines(old_side: bool) -> Dictionary[int, bool]:
 	var result: Dictionary[int, bool] = {}
 	for hunk in displayed_hunks:
-		if hunk.old_count <= 0 or hunk.new_count <= 0:
+		if not hunk.is_modified():
 			continue
 		var start := hunk.old_start if old_side else hunk.new_start
 		for offset in hunk.old_count if old_side else hunk.new_count:
@@ -990,17 +973,7 @@ func save_current() -> Error:
 	return OK
 
 
-func on_left_scroll(value: float) -> void:
-	sync_vertical_scroll(left_edit, right_edit, value)
-	pass
-
-
-func on_right_scroll(value: float) -> void:
-	sync_vertical_scroll(right_edit, left_edit, value)
-	pass
-
-
-func sync_vertical_scroll(source: CodeEdit, target: CodeEdit, value: float) -> void:
+func on_vertical_scroll_changed(value: float, source: CodeEdit, target: CodeEdit) -> void:
 	if syncing_scroll:
 		return
 	syncing_scroll = true
