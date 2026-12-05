@@ -1,4 +1,4 @@
-# GOD MODE — a GPU particle universe over the app
+# STELLAR FIELD — a GPU particle universe over the app
 
 Godot port of the WebGL piece `space/god-mode`. A universe of stars assembles out of a big
 bang, spins up, collapses into a black hole, detonates and re-forms as a new shape while the
@@ -13,14 +13,14 @@ horizon.
 
 | Order | Node | Shader | Blend | What it paints |
 |---|---|---|---|---|
-| 1 | `ColorRect` sky | `gm_backdrop.gdshader` | add | Distant stars sampled along the view ray, a galactic band and its absorbing dust lanes. Light only, no gradient or vignette. |
-| 2 | `MultiMeshInstance2D` stars | `gm_particle.gdshader` (layer 1) | add | The universe: one quad per star. |
-| 3 | `MultiMeshInstance2D` gas | `gm_particle.gdshader` (layer 2) | add | Nebula gas riding the same forms, large and dim. |
-| 4 | `MultiMeshInstance2D` motes | `gm_particle.gdshader` (layer 3) | add | Out-of-focus dust next to the lens, bokeh discs. |
-| 5 | `ColorRect` light | `gm_light.gdshader` | add | Bloom, photon ring, detonation shockwave, anamorphic streak, white hit. |
-| 6 | `ColorRect` lens | `gm_lens.gdshader` | mix, masked | Gravitational lens, event horizon shadow, pointer micro-lens. Composited back only inside a soft disk around the hole. |
+| 1 | `ColorRect` sky | `sf_backdrop.gdshader` | add | Distant stars sampled along the view ray, a galactic band and its absorbing dust lanes. Light only, no gradient or vignette. |
+| 2 | `MultiMeshInstance2D` stars | `sf_particle.gdshader` (layer 1) | add | The universe: one quad per star. |
+| 3 | `MultiMeshInstance2D` gas | `sf_particle.gdshader` (layer 2) | add | Nebula gas riding the same forms, large and dim. |
+| 4 | `MultiMeshInstance2D` motes | `sf_particle.gdshader` (layer 3) | add | Out-of-focus dust next to the lens, bokeh discs. |
+| 5 | `ColorRect` light | `sf_light.gdshader` | add | Bloom, photon ring, detonation shockwave, anamorphic streak, white hit. |
+| 6 | `ColorRect` lens | `sf_lens.gdshader` | mix, masked | Gravitational lens, event horizon shadow, pointer micro-lens. Composited back only inside a soft disk around the hole. |
 
-`gm_common.gdshaderinc` holds the hashing, value noise, rotation and star palette shared by
+`sf_common.gdshaderinc` holds the hashing, value noise, rotation and star palette shared by
 all of them.
 
 ## No per-particle data
@@ -41,7 +41,7 @@ instanced draw call per layer no matter how many stars are alive.
 
 ## Direction
 
-`GodModeDirector` owns time. It runs one act timeline and one camera rig, and the effect
+`StellarFieldDirector` owns time. It runs one act timeline and one camera rig, and the effect
 forwards agent events into it:
 
 | Act | Trigger | What the frame does |
@@ -83,6 +83,6 @@ and the push strength decays when the pointer stops.
 
 ## Budget
 
-`GodMode.particle_counts()` picks the star, gas and mote counts. Mobile
+`StellarField.particle_counts()` picks the star, gas and mote counts. Mobile
 (`OS.has_feature("mobile")`) gets about a quarter of the particles; the full pipeline still
 runs. Bloom uses the screen-texture mip chain, so there is no separate downsample ping-pong.

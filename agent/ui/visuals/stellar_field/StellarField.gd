@@ -1,30 +1,30 @@
-class_name GodMode
+class_name StellarField
 extends VisualEffect
 
-## GOD MODE — CONTROL THE UNIVERSE.
+## STELLAR FIELD — a GPU particle universe over the app.
 ##
 ## Godot port of the WebGL piece `space/god-mode`: a GPU particle universe that assembles out
 ## of a big bang, spins up, collapses into a black hole and detonates, then re-forms as a new
 ## shape. Particles never touch the CPU: every position, colour and glow is computed in the
-## vertex shader from an INSTANCE_ID hash, and [GodModeDirector] only pushes scalars.
+## vertex shader from an INSTANCE_ID hash, and [StellarFieldDirector] only pushes scalars.
 ##
 ## Every layer except the lens is additive, so the universe floats over the interface instead
 ## of replacing it: buttons, text and the chat stay visible while the stars are in front.
 ##
 ## Layers, bottom to top:
-##   1. deep-space light (distant stars, dust lanes)      — gm_backdrop.gdshader (additive)
-##   2. universe stars and nebula gas (the five forms)    — gm_particle.gdshader (additive)
-##   3. foreground out-of-focus dust motes                — gm_particle.gdshader layer 3
-##   4. cinema light (bloom, ring, shockwave, flare)       — gm_light.gdshader (additive)
-##   5. gravitational lens and event horizon              — gm_lens.gdshader (masked)
+##   1. deep-space light (distant stars, dust lanes)      — sf_backdrop.gdshader (additive)
+##   2. universe stars and nebula gas (the five forms)    — sf_particle.gdshader (additive)
+##   3. foreground out-of-focus dust motes                — sf_particle.gdshader layer 3
+##   4. cinema light (bloom, ring, shockwave, flare)       — sf_light.gdshader (additive)
+##   5. gravitational lens and event horizon              — sf_lens.gdshader (masked)
 ##
 ## The lens is the only pass that reads the frame, and it composites back only inside a soft
 ## disk around the horizon, so the rest of the interface is never touched.
 
-const PARTICLE_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_particle.gdshader")
-const SKY_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_backdrop.gdshader")
-const LIGHT_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_light.gdshader")
-const LENS_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_lens.gdshader")
+const PARTICLE_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_particle.gdshader")
+const SKY_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_backdrop.gdshader")
+const LIGHT_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_light.gdshader")
+const LENS_SHADER: Shader = preload("res://agent/ui/visuals/stellar_field/sf_lens.gdshader")
 
 const STAR_COUNT_DESKTOP := 42000
 const STAR_COUNT_MOBILE := 12000
@@ -34,7 +34,7 @@ const MOTE_COUNT_DESKTOP := 120
 const MOTE_COUNT_MOBILE := 70
 const POINTER_RADIUS_RATIO := 0.24
 
-var director := GodModeDirector.new()
+var director := StellarFieldDirector.new()
 var sky: ColorRect
 var light: ColorRect
 var lens: ColorRect
@@ -250,7 +250,7 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 	director.finish(error_message)
 	push_uniforms()
 	if is_inside_tree():
-		await get_tree().create_timer(GodModeDirector.end_animation_seconds()).timeout
+		await get_tree().create_timer(StellarFieldDirector.end_animation_seconds()).timeout
 	pass
 
 

@@ -1,8 +1,8 @@
 shader_type canvas_item;
 
-#include "res://agent/ui/visuals/god_mode/gm_common.gdshaderinc"
+#include "res://agent/ui/visuals/stellar_field/sf_common.gdshaderinc"
 
-// GOD MODE gravitational lens. It reads the frame and bends it around the horizon, then
+// STELLAR FIELD gravitational lens. It reads the frame and bends it around the horizon, then
 // composites the result back **only inside a soft disk around the hole**: the rest of the
 // frame (interface, buttons, text) is left untouched, so the black hole bends the universe
 // and the app around it without covering the app.
@@ -17,7 +17,7 @@ uniform vec2 pointer = vec2(0.5, 0.5);
 uniform float pointer_strength = 0.0;
 uniform float fade = 1.0;
 
-vec3 gm_sample(vec2 uv) {
+vec3 sf_sample(vec2 uv) {
 	return texture(screen_texture, clamp(uv, vec2(0.001), vec2(0.999))).rgb;
 }
 
@@ -53,9 +53,9 @@ void fragment() {
 	float aberration = 0.0016 * hole_strength;
 	vec2 offset = (uv - 0.5) * aberration;
 	vec3 col;
-	col.r = gm_sample(warped + offset).r;
-	col.g = gm_sample(warped).g;
-	col.b = gm_sample(warped - offset).b;
+	col.r = sf_sample(warped + offset).r;
+	col.g = sf_sample(warped).g;
+	col.b = sf_sample(warped - offset).b;
 
 	if (hole_strength > 0.001) {
 		vec2 d = (uv - hole_center) * aspect;

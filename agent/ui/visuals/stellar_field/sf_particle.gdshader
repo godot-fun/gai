@@ -1,9 +1,9 @@
 shader_type canvas_item;
 render_mode blend_add, unshaded;
 
-#include "res://agent/ui/visuals/god_mode/gm_common.gdshaderinc"
+#include "res://agent/ui/visuals/stellar_field/sf_common.gdshaderinc"
 
-// GOD MODE particle layer. Every particle position is computed here: the seeds come from
+// STELLAR FIELD particle layer. Every particle position is computed here: the seeds come from
 // INSTANCE_ID, the five forms are generated procedurally, and the director's uniforms blend
 // them, spin them, drag them into the singularity and blow them apart. No per-particle data
 // is uploaded or updated from the CPU.
@@ -43,57 +43,57 @@ varying float v_soft;
 
 // ---------------------------------------------------------------- forms
 
-vec3 gm_form_dust(vec3 s) {
-	vec3 dir = gm_rand_dir(s.x, s.y);
+vec3 sf_form_dust(vec3 s) {
+	vec3 dir = sf_rand_dir(s.x, s.y);
 	float radius = 0.5 + pow(s.z, 0.55) * 1.25;
 	vec3 p = dir * radius;
 	p.y *= 0.5;
-	float lump = gm_noise3(dir * 2.7 + vec3(seed * 3.0)) - 0.5;
-	p += gm_rand_dir(gm_hash11(s.z * 31.0 + seed), gm_hash11(s.x * 57.0 + 4.0 + seed)) * lump * 0.55;
+	float lump = sf_noise3(dir * 2.7 + vec3(seed * 3.0)) - 0.5;
+	p += sf_rand_dir(sf_hash11(s.z * 31.0 + seed), sf_hash11(s.x * 57.0 + 4.0 + seed)) * lump * 0.55;
 	return p;
 }
 
-vec3 gm_form_galaxy(vec3 s, out float clump) {
+vec3 sf_form_galaxy(vec3 s, out float clump) {
 	float arm = floor(s.y * 2.0);
 	float radial = pow(s.x, 0.55);
 	// Density wave: the arms trail outward and open as they go.
 	float angle = arm * PI + radial * 2.9 + arm * 0.12;
-	float scatter = gm_hash11(s.z * 91.7 + seed) - 0.5;
+	float scatter = sf_hash11(s.z * 91.7 + seed) - 0.5;
 	angle += scatter * mix(0.20, 1.30, radial);
-	float radius = radial * 1.30 + (gm_hash11(s.z * 37.3 + 2.0 + seed) - 0.5) * mix(0.05, 0.16, radial);
-	float thick = (gm_hash11(s.z * 13.1 + 5.0 + seed) - 0.5) * mix(0.22, 0.08, radial);
+	float radius = radial * 1.30 + (sf_hash11(s.z * 37.3 + 2.0 + seed) - 0.5) * mix(0.05, 0.16, radial);
+	float thick = (sf_hash11(s.z * 13.1 + 5.0 + seed) - 0.5) * mix(0.22, 0.08, radial);
 	vec3 p = vec3(cos(angle) * radius, thick, sin(angle) * radius);
 	// A little of the light fills a smooth exponential disk, so the arms sit in a haze.
 	if (s.z < 0.14) {
-		float disk_angle = gm_hash11(s.x * 71.0 + seed) * TAU;
-		float disk_radius = pow(gm_hash11(s.y * 53.0 + 3.0 + seed), 0.55) * 1.60;
-		float disk_thick = (gm_hash11(s.z * 23.0 + seed) - 0.5) * 0.055;
+		float disk_angle = sf_hash11(s.x * 71.0 + seed) * TAU;
+		float disk_radius = pow(sf_hash11(s.y * 53.0 + 3.0 + seed), 0.55) * 1.60;
+		float disk_thick = (sf_hash11(s.z * 23.0 + seed) - 0.5) * 0.055;
 		p = vec3(cos(disk_angle) * disk_radius, disk_thick, sin(disk_angle) * disk_radius);
 		clump = 0.10;
 		// A dense spherical bulge owns the centre.
 	} else if (s.z > 0.92) {
-		vec3 dir = gm_rand_dir(gm_hash11(s.x * 7.7 + seed), gm_hash11(s.y * 3.3 + 9.0 + seed));
-		p = dir * pow(gm_hash11(s.x * 11.3 + 4.0 + seed), 2.4) * 0.22;
+		vec3 dir = sf_rand_dir(sf_hash11(s.x * 7.7 + seed), sf_hash11(s.y * 3.3 + 9.0 + seed));
+		p = dir * pow(sf_hash11(s.x * 11.3 + 4.0 + seed), 2.4) * 0.22;
 		p.y *= 0.55;
 		clump = 1.0;
 	} else {
 		// Bright knots along the arms.
-		clump = clamp(gm_noise3(vec3(cos(angle) * 1.8, sin(angle) * 1.8, radius * 4.6)
+		clump = clamp(sf_noise3(vec3(cos(angle) * 1.8, sin(angle) * 1.8, radius * 4.6)
 			+ vec3(seed * 5.0, seed * 2.0, 0.0)) * 1.8, 0.0, 1.0);
 	}
 	return p;
 }
 
-vec3 gm_form_nebula(vec3 s, out float clump) {
-	vec3 dir = gm_rand_dir(s.x, s.y);
-	float radius = 0.42 + gm_fbm3(dir * 2.4 + vec3(seed * 1.7)) * 0.78;
+vec3 sf_form_nebula(vec3 s, out float clump) {
+	vec3 dir = sf_rand_dir(s.x, s.y);
+	float radius = 0.42 + sf_fbm3(dir * 2.4 + vec3(seed * 1.7)) * 0.78;
 	vec3 p = dir * radius;
 	p.y *= 0.55;
-	clump = gm_fbm3(p * 2.6 + vec3(seed + 5.0));
+	clump = sf_fbm3(p * 2.6 + vec3(seed + 5.0));
 	return p;
 }
 
-vec3 gm_form_helix(vec3 s, out float clump) {
+vec3 sf_form_helix(vec3 s, out float clump) {
 	float strand = floor(s.y * 2.0);
 	float axis = (s.z - 0.5) * 2.0;
 	float angle = axis * 4.2 + strand * PI;
@@ -109,14 +109,14 @@ vec3 gm_form_helix(vec3 s, out float clump) {
 	return p;
 }
 
-vec3 gm_form_singularity(vec3 s, out float clump) {
+vec3 sf_form_singularity(vec3 s, out float clump) {
 	float radius = mix(0.34, 1.0, pow(s.x, 1.6));
 	float angle = s.y * TAU + radius * 2.6;
 	float thick = (s.z - 0.5) * 0.018 / max(radius, 0.18);
 	vec3 p = vec3(cos(angle) * radius, thick, sin(angle) * radius);
 	// Polar jets: a thin share of the disk climbs the spin axis.
 	if (s.z > 0.965) {
-		float jet = (gm_hash11(s.x * 41.0 + seed) - 0.5) * 2.0;
+		float jet = (sf_hash11(s.x * 41.0 + seed) - 0.5) * 2.0;
 		float height = pow(abs(jet), 1.6) * 1.5;
 		float width = 0.02 + abs(jet) * 0.05;
 		p = vec3((s.y - 0.5) * width * 2.0, sign(jet) * height, (s.x - 0.5) * width * 2.0);
@@ -129,11 +129,11 @@ vec3 gm_form_singularity(vec3 s, out float clump) {
 
 void vertex() {
 	float id = floor(float(INSTANCE_ID) + 1.0);
-	float r0 = gm_hash11(id * 0.731 + seed * 13.13);
-	float r1 = gm_hash11(id * 1.913 + seed * 7.71 + 3.1);
-	float r2 = gm_hash11(id * 3.377 + seed * 2.31 + 8.4);
-	float r3 = gm_hash11(id * 5.117 + seed * 5.13 + 1.9);
-	float r4 = gm_hash11(id * 7.733 + seed * 9.37 + 6.2);
+	float r0 = sf_hash11(id * 0.731 + seed * 13.13);
+	float r1 = sf_hash11(id * 1.913 + seed * 7.71 + 3.1);
+	float r2 = sf_hash11(id * 3.377 + seed * 2.31 + 8.4);
+	float r3 = sf_hash11(id * 5.117 + seed * 5.13 + 1.9);
+	float r4 = sf_hash11(id * 7.733 + seed * 9.37 + 6.2);
 	vec3 s = vec3(r0, r1, r2);
 
 	float clump = 0.7;
@@ -150,31 +150,31 @@ void vertex() {
 		float weight_sum = 0.0;
 		float c = 0.0;
 		if (form_weights.x > 0.002) {
-			p += gm_form_dust(s) * form_weights.x;
+			p += sf_form_dust(s) * form_weights.x;
 			c += 0.62 * form_weights.x;
 			weight_sum += form_weights.x;
 		}
 		if (form_weights.y > 0.002) {
 			float clump_galaxy;
-			p += gm_form_galaxy(s, clump_galaxy) * form_weights.y;
+			p += sf_form_galaxy(s, clump_galaxy) * form_weights.y;
 			c += clump_galaxy * form_weights.y;
 			weight_sum += form_weights.y;
 		}
 		if (form_weights.z > 0.002) {
 			float clump_nebula;
-			p += gm_form_nebula(s, clump_nebula) * form_weights.z;
+			p += sf_form_nebula(s, clump_nebula) * form_weights.z;
 			c += clump_nebula * form_weights.z;
 			weight_sum += form_weights.z;
 		}
 		if (form_weights.w > 0.002) {
 			float clump_helix;
-			p += gm_form_helix(s, clump_helix) * form_weights.w;
+			p += sf_form_helix(s, clump_helix) * form_weights.w;
 			c += clump_helix * form_weights.w;
 			weight_sum += form_weights.w;
 		}
 		if (form_weight_singularity > 0.002) {
 			float clump_disk;
-			p += gm_form_singularity(s, clump_disk) * form_weight_singularity;
+			p += sf_form_singularity(s, clump_disk) * form_weight_singularity;
 			c += clump_disk * form_weight_singularity;
 			weight_sum += form_weight_singularity;
 		}
@@ -182,14 +182,14 @@ void vertex() {
 
 		// Differential rotation: the inner orbits run laps around the rim.
 		float radius = length(p.xz);
-		p = gm_rot_y(p, spin * (0.45 + 0.95 / (0.35 + radius)));
+		p = sf_rot_y(p, spin * (0.45 + 0.95 / (0.35 + radius)));
 
 		// Structure: a static per-particle offset so the cloud has grain, not noise.
-		p += gm_rand_dir(r3, r4) * turbulence * 0.075;
+		p += sf_rand_dir(r3, r4) * turbulence * 0.075;
 
 		// A morph smears the cloud before it settles into the next form.
 		if (morph_energy > 0.002) {
-			p += gm_rand_dir(r4, r1) * morph_energy * (0.10 + 0.55 * r2);
+			p += sf_rand_dir(r4, r1) * morph_energy * (0.10 + 0.55 * r2);
 		}
 	}
 
@@ -199,7 +199,7 @@ void vertex() {
 		float radius = length(p.xz);
 		p.xz *= mix(1.0, 0.32, c);
 		p.y *= mix(1.0, 0.26, c);
-		p = gm_rot_y(p, c * c * 9.0 / (0.45 + radius));
+		p = sf_rot_y(p, c * c * 9.0 / (0.45 + radius));
 	}
 
 	// Detonation: a radial impulse that decays back into the form targets.
@@ -229,7 +229,7 @@ void vertex() {
 	float size_world = 0.0030 + pow(r4, 2.6) * 0.0060;
 	float soft = 0.0;
 	float spike = 0.0;
-	vec3 tint = gm_star_tint(r4, heat);
+	vec3 tint = sf_star_tint(r4, heat);
 
 	if (layer == 2) {
 		// Gas: large, dim, and cold except where the collapse heats it.
@@ -243,7 +243,7 @@ void vertex() {
 		size_world = 0.028 + r4 * 0.062;
 		lum = mix(0.008, 0.030, pow(r3, 2.0));
 		soft = 1.0;
-		tint = gm_star_tint(r4, 0.0);
+		tint = sf_star_tint(r4, 0.0);
 	} else {
 		spike = smoothstep(0.80, 0.97, pow(r3, 1.2)) * 0.9;
 		// The knots along the arms carry the warm light, the field stays blue-white.

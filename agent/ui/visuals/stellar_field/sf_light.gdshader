@@ -1,9 +1,9 @@
 shader_type canvas_item;
 render_mode blend_add, unshaded;
 
-#include "res://agent/ui/visuals/god_mode/gm_common.gdshaderinc"
+#include "res://agent/ui/visuals/stellar_field/sf_common.gdshaderinc"
 
-// GOD MODE cinema *light*: bloom off the bright arms, the photon ring around the horizon, the
+// STELLAR FIELD cinema *light*: bloom off the bright arms, the photon ring around the horizon, the
 // detonation shockwave, the anamorphic streak and the white hit. It only ever adds light, so
 // the interface behind it keeps its contrast and stays readable.
 
@@ -24,7 +24,7 @@ uniform float fade = 1.0;
 
 // Cheap bloom: the backbuffer copy carries mipmaps, so a few wide taps give the glow the
 // additive particles would otherwise need a full down/up chain for.
-vec3 gm_bloom(vec2 uv) {
+vec3 sf_bloom(vec2 uv) {
 	vec3 sum = vec3(0.0);
 	float weight = 0.0;
 	for (int level = 2; level <= 6; level++) {
@@ -40,7 +40,7 @@ vec3 gm_bloom(vec2 uv) {
 
 void fragment() {
 	vec2 aspect = vec2(resolution.x / resolution.y, 1.0);
-	vec3 light = gm_bloom(SCREEN_UV) * bloom_strength;
+	vec3 light = sf_bloom(SCREEN_UV) * bloom_strength;
 
 	// Photon ring and the hot rim of the disk.
 	if (hole_strength > 0.001) {

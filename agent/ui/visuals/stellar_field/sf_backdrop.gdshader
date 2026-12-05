@@ -1,9 +1,9 @@
 shader_type canvas_item;
 render_mode blend_add, unshaded;
 
-#include "res://agent/ui/visuals/god_mode/gm_common.gdshaderinc"
+#include "res://agent/ui/visuals/stellar_field/sf_common.gdshaderinc"
 
-// Deep space *light* behind the GOD MODE particles: distant stars sampled along the view
+// Deep space *light* behind the STELLAR FIELD particles: distant stars sampled along the view
 // ray, a faint galactic band and its dust lanes. It adds light and paints no background, so
 // the interface underneath stays readable — only the stars and the gas sit in front of it.
 
@@ -21,19 +21,19 @@ uniform float collapse = 0.0;
 uniform float exposure = 1.0;
 uniform vec2 shake = vec2(0.0);
 
-float gm_sky_stars(vec3 dir, float density, float cutoff) {
+float sf_sky_stars(vec3 dir, float density, float cutoff) {
 	vec2 sky = vec2(atan(dir.z, dir.x), asin(clamp(dir.y, -1.0, 1.0)));
 	vec2 uv = sky * density;
 	vec2 cell = floor(uv);
 	vec2 local = fract(uv);
-	float h = gm_hash13(vec3(cell, density));
+	float h = sf_hash13(vec3(cell, density));
 	if (h < cutoff) {
 		return 0.0;
 	}
-	vec2 position = vec2(gm_hash13(vec3(cell, 3.1)), gm_hash13(vec3(cell, 7.7))) * 0.6 + 0.2;
+	vec2 position = vec2(sf_hash13(vec3(cell, 3.1)), sf_hash13(vec3(cell, 7.7))) * 0.6 + 0.2;
 	float d = length(local - position);
 	float lit = 1.0 - smoothstep(0.0, 0.045, d);
-	float brightness = pow(gm_hash13(vec3(cell, 11.3)), 2.2);
+	float brightness = pow(sf_hash13(vec3(cell, 11.3)), 2.2);
 	return lit * brightness;
 }
 
@@ -48,8 +48,8 @@ void fragment() {
 	vec3 light = vec3(0.0);
 
 	// Galactic band with absorbing dust lanes.
-	float cloud = gm_fbm3(dir * 2.4 + vec3(seed * 2.0, time * 0.006, 0.0));
-	float lanes = gm_fbm3(dir * 6.1 + vec3(seed + 13.0, -time * 0.004, 0.0));
+	float cloud = sf_fbm3(dir * 2.4 + vec3(seed * 2.0, time * 0.006, 0.0));
+	float lanes = sf_fbm3(dir * 6.1 + vec3(seed + 13.0, -time * 0.004, 0.0));
 	float dust = smoothstep(0.35, 0.85, cloud) * (0.35 + band * 0.9);
 	vec3 nebula = mix(vec3(0.03, 0.06, 0.16), vec3(0.10, 0.08, 0.15), cloud);
 	nebula += vec3(0.10, 0.12, 0.22) * band * 0.6;
@@ -57,8 +57,8 @@ void fragment() {
 	light *= 1.0 - smoothstep(0.5, 0.8, lanes) * (0.35 + band * 0.4);
 
 	// Distant stars in two depths, the near run twinkling slowly.
-	float near = gm_sky_stars(dir + vec3(0.002, 0.001, 0.0) * time, 190.0, 0.86);
-	float far = gm_sky_stars(dir, 96.0, 0.72);
+	float near = sf_sky_stars(dir + vec3(0.002, 0.001, 0.0) * time, 190.0, 0.86);
+	float far = sf_sky_stars(dir, 96.0, 0.72);
 	float twinkle = 0.75 + 0.25 * sin(time * 1.7 + near * 40.0);
 	light += vec3(0.80, 0.88, 1.0) * near * 0.95 * twinkle;
 	light += vec3(0.62, 0.72, 1.0) * far * 0.55;

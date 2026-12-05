@@ -1,7 +1,7 @@
-class_name GodModeDirector
+class_name StellarFieldDirector
 extends RefCounted
 
-## Authoring brain of [GodMode]: one act timeline, one camera rig, and the smoothed scalars
+## Authoring brain of [StellarField]: one act timeline, one camera rig, and the smoothed scalars
 ## that the shaders read as uniforms. The effect forwards agent events here and nothing else,
 ## so a run never fights the autopilot over the same value.
 ##
