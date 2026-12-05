@@ -4,58 +4,57 @@ Godot port of the WebGL piece `space/god-mode`. A universe of stars assembles ou
 bang, spins up, collapses into a black hole, detonates and re-forms as a new shape while the
 agent run streams, calls tools and finishes.
 
-The name is the medium, not the story: it is a *field of stars* that behaves like a universe. It
-has already been renamed twice in this repository (god mode → stellar field → ephemeris → back),
-and every rename costs the `VisualControl.Type` entry, both locales, two test suites and this
-document — so treat `Stellar Field` / 星野 as settled unless the effect's scope changes.
-
-The effect covers the frame but **draws no background**: the universe is light over a dark page
-and dark dust over a light one, and neither is opaque, so the buttons, the text and the chat
-behind it stay visible and readable while the stars float in front. The single pass that
-replaces pixels is the lens, and only inside the disk around the horizon.
+The effect covers the frame but **draws no background**: every layer only adds light, so the
+buttons, the text and the chat behind it stay visible and readable while the stars float in
+front. The single pass that replaces pixels is the lens, and only inside the disk around the
+horizon.
 
 ## Layers
 
 | Order | Node | Shader | Blend | What it paints |
 |---|---|---|---|---|
 | 1 | `ColorRect` sky | `sf_backdrop.gdshader` | add | Distant stars sampled along the view ray, a galactic band and its absorbing dust lanes. Light only, no gradient or vignette. |
-| 2 | `MultiMeshInstance2D` stars | `sf_particle.gdshader` (layer 1) | add, over an ink pass | The universe: one quad per star. |
-| 3 | `MultiMeshInstance2D` gas | `sf_particle.gdshader` (layer 2) | add, over an ink pass | Nebula gas riding the same forms, large and dim. |
-| 4 | `MultiMeshInstance2D` motes | `sf_particle.gdshader` (layer 3) | add, over an ink pass | Out-of-focus dust next to the lens, bokeh discs. |
+| 2 | `MultiMeshInstance2D` stars | `sf_particle.gdshader` (layer 1) | add | The universe: one quad per star. |
+| 3 | `MultiMeshInstance2D` gas | `sf_particle.gdshader` (layer 2) | add | Nebula gas riding the same forms, large and dim. |
+| 4 | `MultiMeshInstance2D` motes | `sf_particle.gdshader` (layer 3) | add | Out-of-focus dust next to the lens, bokeh discs. |
 | 5 | `ColorRect` light | `sf_light.gdshader` | add | Bloom, photon ring, detonation shockwave, anamorphic streak, white hit. |
 | 6 | `ColorRect` lens | `sf_lens.gdshader` | mix, masked | Gravitational lens, event horizon shadow, pointer micro-lens. Composited back only inside a soft disk around the hole. |
 
-See **Any background, two passes** for the ink pass that runs under every particle layer.
+Every `add` above has an `_ink` twin with the same body for the light theme — see **Light theme**.
 
 `sf_common.gdshaderinc` holds the hashing, value noise, rotation and star palette shared by
 all of them.
 
-## Any background, two passes
+## Light theme
 
-Additive light is invisible on a white page — adding light to white leaves white — so the particle
-layer is drawn **twice** on every frame: an ink pass and a glow pass over the same instances.
+Additive light is invisible on white chat — adding light to white leaves white — so every
+additive layer ships two variants that compile the **same** body and differ only in
+`render_mode` and the `SF_INK` define:
 
-| Pass | Shader | Blend | Reads |
-|---|---|---|---|
-| ink (under) | `sf_particle_ink.gdshader` + `#define SF_INK` | mix | Near-black graphite dust: visible on a light page, all but gone on a dark one. |
-| glow (over) | `sf_particle.gdshader` | add | The neon universe: visible on a dark page, nothing at all on white. |
+| Layer | Dark | Light |
+|---|---|---|
+| backdrop | `sf_backdrop.gdshader` (`blend_add`) | `sf_backdrop_ink.gdshader` (`blend_mix`) |
+| particles | `sf_particle.gdshader` (`blend_add`) | `sf_particle_ink.gdshader` (`blend_mix`) |
+| cinema light | `sf_light.gdshader` (`blend_add`) | `sf_light_ink.gdshader` (`blend_mix`) |
 
-Both consume `sf_particle_body.gdshaderinc`, so there is one implementation and no drift, and the
-`MultiMesh` is shared: the second pass costs a draw call, not a second particle buffer. Nothing in
-[StellarField] reads the theme, the accent or the background — on white the ink is what you see, on
-black the glow is, in between both — so the effect never re-tints itself when the app changes
-colour.
+What changes under `SF_INK`:
 
-Under `SF_INK` the fragment spends brightness as **alpha** over the ink palette
-(`COLOR = vec4(v_color.rgb, v_intensity * ink_gain * shape)`) with a per-layer gain, because the gas
-is authored far dimmer than the stars. The palette in `sf_common.gdshaderinc` is deliberately
-darker than any page: it has to read as dust on white and merely deepen the black on a dark page
-instead of veiling it with a grey wash.
+- Brightness is spent as **alpha** over a dark hue instead of being summed into the colour, with
+  a per-layer gain (`layer == 2` is far dimmer when it was authored as light) and the dots keep
+  the same screen size, so the composition — arms, knot, letters, disk — is unchanged.
+- `sf_star_tint` has an ink palette beside the neon one: values in the 0.10–0.45 band, which is
+  what reads as specks on paper instead of white-on-white ([VisualColor] makes the same point for
+  `_draw` effects).
+- The backdrop drops most of its band and keeps faint dust. A dark wash over white chat reads as
+  a dirty screen, and the effect must never veil the interface.
+- The cinema light drops bloom, flare and the white hit (a bloom would grey the whole frame) and
+  keeps only the structures that still read as shapes: the photon ring, the hot rim and the
+  detonation shockwave.
+- The lens needs no variant: it is already `blend_mix` and composites only inside its disk, so on
+  white the horizon reads as a dark disk with a bent rim.
 
-The backdrop and the cinema light (bloom, photon ring, flare) stay additive-only. They are pure
-light with no structure to read, so they simply do nothing on a white page — no second shader, no
-flag — while the lens keeps working everywhere: it is `blend_mix` and composites only inside its
-disk, so the horizon reads as a dark disk on white and as a shadowed hole on black.
+`StellarField.on_theme_changed` swaps the shader on the existing materials when
+[gdf] `theme_changed` fires, so the multimeshes are never rebuilt.
 
 ## No per-particle data
 

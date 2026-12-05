@@ -1,4 +1,4 @@
-
+﻿
 // STELLAR FIELD particle layer. Every particle position is computed here: the seeds come from
 // INSTANCE_ID, the ten forms are generated procedurally, and the director's uniforms blend
 // them, spin them, drag them into the singularity and blow them apart. No per-particle data
@@ -505,12 +505,11 @@ void fragment() {
 	float shape = mix(star, disc * 0.55, v_soft);
 	shape *= 1.0 - smoothstep(0.82, 1.0, r);
 #ifdef SF_INK
-	// The ink pass spends the brightness the glow pass would have summed as alpha over a near-black
-	// palette, so the same composition lands as dust on a white page. Each layer keeps its own gain
-	// because the gas is authored far dimmer than the stars.
+	// Light theme: the brightness the additive variant would have summed is spent as ink alpha, so
+	// the composition is unchanged and the particles land on white chat instead of vanishing into
+	// it. Each layer keeps its own gain because the gas is authored far dimmer than the stars.
 	float ink_gain = layer == 2 ? 15.0 : (layer == 3 ? 2.4 : 1.6);
-	float ink_alpha = clamp(v_intensity * ink_gain * shape, 0.0, 1.0) * 0.85;
-	COLOR = vec4(v_color.rgb, ink_alpha);
+	COLOR = vec4(v_color.rgb, clamp(v_intensity * ink_gain * shape, 0.0, 1.0));
 #else
 	COLOR = vec4(v_color.rgb * v_intensity * shape, 1.0);
 #endif

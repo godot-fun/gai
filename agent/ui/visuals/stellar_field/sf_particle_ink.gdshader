@@ -1,4 +1,4 @@
-shader_type canvas_item;
+﻿shader_type canvas_item;
 render_mode blend_mix, unshaded;
 
 #define SF_INK
