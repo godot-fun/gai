@@ -60,6 +60,29 @@ func common_editor_text_and_view_mode_test() -> void:
 	pass
 
 
+func common_editor_preview_follows_editor_scroll_test() -> void:
+	var editor := CommonEditor.new()
+	gdf.gdf_node.add_child(editor)
+	editor.set_document("# Hello\n\nbody\n", "md")
+	var source := editor.text_edit.get_v_scroll_bar()
+	var target := editor.markdown_label.get_v_scroll_bar()
+	source.min_value = 0.0
+	source.max_value = 100.0
+	source.page = 20.0
+	target.min_value = 0.0
+	target.max_value = 200.0
+	target.page = 40.0
+	source.value = 40.0
+	assert(is_equal_approx(target.value, 80.0))
+	source.value = 80.0
+	assert(is_equal_approx(target.value, 160.0))
+	editor.set_view_mode(CommonEditor.ViewMode.EDIT)
+	source.value = 0.0
+	assert(is_equal_approx(target.value, 160.0))
+	editor.free()
+	pass
+
+
 func common_editor_find_navigation_test() -> void:
 	I18nHelper.init_i18n()
 	var editor := CommonEditor.new()

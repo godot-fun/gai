@@ -141,6 +141,7 @@ func build_layout() -> void:
 	text_edit.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	text_edit.text_changed.connect(on_text_changed)
 	text_edit.caret_changed.connect(on_editor_caret_changed)
+	text_edit.get_v_scroll_bar().value_changed.connect(on_editor_scroll_changed)
 	split_container.add_child(text_edit)
 
 	preview_panel = PanelContainer.new()
@@ -335,6 +336,25 @@ func on_text_changed() -> void:
 func refresh_preview() -> void:
 	MarkdownHelper.update_rich_text_label_text(markdown_label, text_edit.text, true)
 	pass
+
+
+## Split view only. The preview is a different height from the source, so the scrollbar fraction is what lines the two panes up.
+func on_editor_scroll_changed(_value: float) -> void:
+	if not is_markdown() or view_mode != ViewMode.SPLIT:
+		return
+	var source := text_edit.get_v_scroll_bar()
+	var target := markdown_label.get_v_scroll_bar()
+	var source_span := scroll_bar_span(source)
+	var target_span := scroll_bar_span(target)
+	if source_span <= 0.0 or target_span <= 0.0:
+		return
+	var ratio := clampf((source.value - source.min_value) / source_span, 0.0, 1.0)
+	target.value = target.min_value + ratio * target_span
+	pass
+
+
+func scroll_bar_span(scroll_bar: ScrollBar) -> float:
+	return (scroll_bar.max_value - scroll_bar.page) - scroll_bar.min_value
 
 
 func on_split_dragged(_offset: int) -> void:
