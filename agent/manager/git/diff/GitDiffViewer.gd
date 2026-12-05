@@ -8,7 +8,10 @@ const SCREEN_SIZE_RATIO := 0.80
 ## Give the editable current-file pane slightly more room than the read-only original pane.
 const INITIAL_LEFT_PANE_RATIO := 0.45
 const CHANGED_LINE_ALPHA := 0.22
+const COLLAPSED_CONTEXT_LINES := 3
 const OPEN_IN_EDITOR_ICON_PATH := "res://agent/asset/image/ui/open_in_new.svg"
+const COLLAPSE_UNCHANGED_ICON_PATH := "res://agent/asset/image/ui/unfold_less.svg"
+const EXPAND_UNCHANGED_ICON_PATH := "res://agent/asset/image/ui/unfold_more.svg"
 ## Rasterize UI SVGs oversized; icon_max_width trims them back to the icon token so they stay crisp.
 const ICON_RASTER_SCALE := 2.0
 
@@ -32,6 +35,7 @@ var previous_button: Button
 var next_button: Button
 var previous_change_button: Button
 var next_change_button: Button
+var collapse_unchanged_button: Button
 var change_position_label: Label
 var revert_button: Button
 var open_editor_button: Button
@@ -47,6 +51,20 @@ var heading_spacer: PanelContainer
 var right_heading_panel: PanelContainer
 var displayed_hunks: Array[GitDiffParser.DiffHunk] = []
 var selected_hunk := -1
+var collapse_unchanged := false
+## Applied after the first live diff finishes so the initial state can be restored without
+## collapsing before the hunk list exists.
+var initial_collapse_pending := false
+var collapsed_left_source := ""
+var collapsed_right_source := ""
+var collapsed_left_line_map: Array[int] = []
+var collapsed_right_line_map: Array[int] = []
+## Display-line index to collapsed-gap index for the left editor.
+var collapsed_left_markers: Dictionary[int, int] = {}
+## Display-line index to collapsed-gap index for the right editor.
+var collapsed_right_markers: Dictionary[int, int] = {}
+## Set-like map of collapsed-gap indices that the user has expanded.
+var expanded_collapsed_gaps: Dictionary[int, bool] = {}
 
 
 func _init() -> void:
@@ -129,6 +147,10 @@ func build_ui() -> void:
 	style_navigation_button_size(next_change_button)
 	next_change_button.pressed.connect(select_relative_hunk.bind(1))
 	toolbar.add_child(next_change_button)
+	collapse_unchanged_button = make_button(StringUtils.EMPTY, I18n.t("git.collapse_unchanged"))
+	style_navigation_button_size(collapse_unchanged_button)
+	collapse_unchanged_button.pressed.connect(toggle_collapse_unchanged)
+	toolbar.add_child(collapse_unchanged_button)
 	change_position_label = Label.new()
 	toolbar.add_child(change_position_label)
 	status_label = Label.new()
@@ -174,6 +196,8 @@ func build_ui() -> void:
 	left_edit.get_v_scroll_bar().value_changed.connect(on_left_scroll)
 	right_edit.get_v_scroll_bar().value_changed.connect(on_right_scroll)
 	right_edit.text_changed.connect(on_right_text_changed)
+	left_edit.gui_input.connect(on_left_edit_gui_input)
+	right_edit.gui_input.connect(on_right_edit_gui_input)
 	split_container.add_child(left_edit)
 	var right_side := HBoxContainer.new()
 	right_side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -194,6 +218,7 @@ func apply_locale() -> void:
 	next_button.tooltip_text = I18n.t("git.next_file")
 	previous_change_button.tooltip_text = I18n.t("git.previous_difference")
 	next_change_button.tooltip_text = I18n.t("git.next_difference")
+	refresh_collapse_button()
 	revert_button.text = I18n.t("git.revert")
 	revert_button.tooltip_text = I18n.t("git.revert_file")
 	open_editor_button.tooltip_text = I18n.t("git.open_in_editor")
@@ -257,7 +282,9 @@ func make_code_edit(editable: bool) -> CodeEdit:
 	edit.editable = editable
 	edit.wrap_mode = TextEdit.LINE_WRAPPING_NONE
 	edit.gutters_draw_line_numbers = true
-	edit.highlight_current_line = editable
+	# Diff colors already identify changed lines; a caret-line tint would make the focused row
+	# look selected and compete with those colors in the editable pane.
+	edit.highlight_current_line = false
 	edit.caret_blink = editable
 	return edit
 
@@ -298,6 +325,9 @@ func style_navigation_button_size(button: Button) -> void:
 func load_selected_file() -> void:
 	if files.is_empty():
 		return
+	if collapse_unchanged:
+		set_collapse_unchanged(false)
+	initial_collapse_pending = GitSetting.get_collapse_unchanged()
 	var file := files[selected_index]
 	apply_syntax_highlighting(file.display_path())
 	current_file_path = resolve_current_path(file)
@@ -342,6 +372,150 @@ func load_selected_file() -> void:
 	pass
 
 
+func toggle_collapse_unchanged() -> void:
+	var enabled := not collapse_unchanged
+	if enabled and displayed_hunks.is_empty():
+		return
+	set_collapse_unchanged(enabled)
+	GitSetting.set_collapse_unchanged(enabled)
+	pass
+
+
+func set_collapse_unchanged(enabled: bool) -> void:
+	if enabled == collapse_unchanged:
+		return
+	if enabled and displayed_hunks.is_empty():
+		return
+	if enabled:
+		collapsed_left_source = left_edit.text
+		collapsed_right_source = right_edit.text
+		expanded_collapsed_gaps.clear()
+		collapse_unchanged = true
+		build_collapsed_view()
+	else:
+		collapse_unchanged = false
+		suppress_text_changed = true
+		left_edit.text = collapsed_left_source
+		right_edit.text = collapsed_right_source
+		suppress_text_changed = false
+		left_edit.editable = false
+		right_edit.editable = files[selected_index].can_edit()
+		collapsed_left_source = StringUtils.EMPTY
+		collapsed_right_source = StringUtils.EMPTY
+		collapsed_left_line_map.clear()
+		collapsed_right_line_map.clear()
+		collapsed_left_markers.clear()
+		collapsed_right_markers.clear()
+		expanded_collapsed_gaps.clear()
+		connector.visible = true
+		connector.custom_minimum_size.x = ControlSize.lg
+		apply_syntax_highlighting(files[selected_index].display_path())
+		paint_changed_lines()
+	connector.queue_redraw()
+	refresh_actions()
+	refresh_collapse_button()
+	sync_heading_widths()
+	pass
+
+
+func build_collapsed_view() -> void:
+	collapsed_left_line_map.clear()
+	collapsed_right_line_map.clear()
+	collapsed_left_markers.clear()
+	collapsed_right_markers.clear()
+	var left_text := build_collapsed_text(collapsed_left_source, true, collapsed_left_line_map, collapsed_left_markers)
+	var right_text := build_collapsed_text(collapsed_right_source, false, collapsed_right_line_map, collapsed_right_markers)
+	suppress_text_changed = true
+	left_edit.text = left_text
+	right_edit.text = right_text
+	suppress_text_changed = false
+	left_edit.editable = false
+	right_edit.editable = false
+	left_edit.scroll_vertical = 0.0
+	right_edit.scroll_vertical = 0.0
+	connector.visible = false
+	connector.custom_minimum_size.x = 0
+	apply_syntax_highlighting(files[selected_index].display_path())
+	paint_changed_lines()
+	refresh_actions()
+	refresh_collapse_button()
+	sync_heading_widths()
+	pass
+
+
+func build_collapsed_text(source_text: String, old_side: bool, line_map: Array[int], markers: Dictionary[int, int]) -> String:
+	var source_lines := source_text.split(FileUtils.NEWLINE_LF, true)
+	var result := PackedStringArray()
+	var cursor := 0
+	if displayed_hunks.is_empty():
+		if not source_lines.is_empty():
+			result.append(StringUtils.format(I18n.t("git.unchanged_fragment"), source_lines.size()))
+			line_map.append(-1)
+			markers[0] = 0
+		return FileUtils.NEWLINE_LF.join(result)
+	for hunk_index in displayed_hunks.size():
+		var hunk := displayed_hunks[hunk_index]
+		var start := hunk.old_start - 1 if old_side else hunk.new_start - 1
+		var count := hunk.old_count if old_side else hunk.new_count
+		var visible_start := clampi(start - COLLAPSED_CONTEXT_LINES, 0, source_lines.size())
+		var visible_end := clampi(start + maxi(count, 1) + COLLAPSED_CONTEXT_LINES, 0, source_lines.size())
+		if visible_start > cursor:
+			append_collapsed_gap(result, line_map, markers, source_lines, cursor, visible_start, hunk_index)
+		cursor = visible_start
+		for line_index in range(cursor, maxi(cursor, visible_end)):
+			result.append(source_lines[line_index])
+			line_map.append(line_index)
+		cursor = maxi(cursor, visible_end)
+	if cursor < source_lines.size():
+		append_collapsed_gap(result, line_map, markers, source_lines, cursor, source_lines.size(), displayed_hunks.size())
+	return FileUtils.NEWLINE_LF.join(result)
+
+
+func append_collapsed_gap(result: PackedStringArray, line_map: Array[int], markers: Dictionary[int, int], source_lines: PackedStringArray, gap_start: int, gap_end: int, gap_index: int) -> void:
+	if expanded_collapsed_gaps.has(gap_index):
+		for line_index in range(gap_start, gap_end):
+			result.append(source_lines[line_index])
+			line_map.append(line_index)
+		return
+	var display_line := result.size()
+	result.append(StringUtils.format(I18n.t("git.unchanged_fragment"), gap_end - gap_start))
+	line_map.append(-1)
+	markers[display_line] = gap_index
+	pass
+
+
+func expand_collapsed_gap(gap_index: int) -> void:
+	if not collapse_unchanged:
+		return
+	expanded_collapsed_gaps[gap_index] = true
+	build_collapsed_view()
+	pass
+
+
+func on_left_edit_gui_input(event: InputEvent) -> void:
+	on_collapsed_edit_gui_input(left_edit, event)
+	pass
+
+
+func on_right_edit_gui_input(event: InputEvent) -> void:
+	on_collapsed_edit_gui_input(right_edit, event)
+	pass
+
+
+func on_collapsed_edit_gui_input(edit: CodeEdit, event: InputEvent) -> void:
+	if not collapse_unchanged or not event is InputEventMouseButton:
+		return
+	var mouse_event := event as InputEventMouseButton
+	if not mouse_event.pressed or mouse_event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var line := edit.get_line_column_at_pos(Vector2i(mouse_event.position)).y
+	var markers: Dictionary[int, int] = collapsed_left_markers if edit == left_edit else collapsed_right_markers
+	if markers.has(line):
+		expand_collapsed_gap(int(markers[line]))
+		edit.accept_event()
+	pass
+
+
 ## Absolute workspace path of the right pane's file; empty when the diff has no such file on disk,
 ## which happens for deleted entries so "open in editor" stays disabled.
 func resolve_current_path(file: GitDiffFile) -> String:
@@ -364,7 +538,9 @@ func apply_syntax_highlighting(file_path: String) -> void:
 ## Full text snapshots are compared by Git; binary entries keep their cached changed-line metadata.
 func paint_changed_lines() -> void:
 	var file := files[selected_index]
-	if not file.binary:
+	if collapse_unchanged:
+		apply_changed_lines(displayed_changed)
+	elif not file.binary:
 		run_current_git_diff()
 	else:
 		displayed_changed = file.changed_lines
@@ -378,18 +554,27 @@ func apply_changed_lines(changed: GitDiffParser.ChangedLines) -> void:
 	for line in right_edit.get_line_count():
 		right_edit.set_line_background_color(line, Color(0, 0, 0, 0))
 	for line_number: int in changed.old_lines:
-		var index := line_number - 1
+		var index := source_to_display_line(collapsed_left_line_map, line_number - 1)
 		if index >= 0 and index < left_edit.get_line_count():
 			left_edit.set_line_background_color(index, Color(Colors.error, CHANGED_LINE_ALPHA))
 	for line_number: int in changed.new_lines:
-		var index := line_number - 1
+		var index := source_to_display_line(collapsed_right_line_map, line_number - 1)
 		if index >= 0 and index < right_edit.get_line_count():
 			right_edit.set_line_background_color(index, Color(Colors.success, CHANGED_LINE_ALPHA))
 	pass
 
 
+func source_to_display_line(line_map: Array[int], source_line: int) -> int:
+	if line_map.is_empty():
+		return source_line
+	for display_line in line_map.size():
+		if line_map[display_line] == source_line:
+			return display_line
+	return -1
+
+
 func run_current_git_diff() -> void:
-	if not is_inside_tree():
+	if not is_inside_tree() or collapse_unchanged:
 		return
 	var old_text := left_edit.text
 	var new_text := right_edit.text
@@ -406,6 +591,10 @@ func run_current_git_diff() -> void:
 	apply_changed_lines(displayed_changed)
 	refresh_hunk_controls()
 	connector.set_hunks(displayed_hunks, selected_hunk)
+	if initial_collapse_pending:
+		initial_collapse_pending = false
+		if GitSetting.get_collapse_unchanged():
+			set_collapse_unchanged(true)
 	pass
 
 
@@ -414,6 +603,17 @@ func refresh_hunk_controls() -> void:
 	previous_change_button.disabled = not has_hunks
 	next_change_button.disabled = not has_hunks
 	change_position_label.text = I18n.t("git.no_differences") if not has_hunks else StringUtils.format(I18n.t("git.difference_position"), selected_hunk + 1, displayed_hunks.size())
+	collapse_unchanged_button.disabled = not has_hunks
+	refresh_collapse_button()
+	pass
+
+
+func refresh_collapse_button() -> void:
+	if collapse_unchanged_button == null:
+		return
+	collapse_unchanged_button.tooltip_text = I18n.t("git.expand_unchanged") if collapse_unchanged else I18n.t("git.collapse_unchanged")
+	var icon_path := EXPAND_UNCHANGED_ICON_PATH if collapse_unchanged else COLLAPSE_UNCHANGED_ICON_PATH
+	collapse_unchanged_button.icon = ImageHelper.tint_svg(icon_path, Colors.primary_text, ICON_RASTER_SCALE)
 	pass
 
 
@@ -422,12 +622,12 @@ func select_relative_hunk(offset: int) -> void:
 		return
 	selected_hunk = posmod(selected_hunk + offset, displayed_hunks.size())
 	var hunk := displayed_hunks[selected_hunk]
-	var target_line := clampi(hunk.new_start - 1, 0, right_edit.get_line_count() - 1)
+	var target_line := clampi(source_to_display_line(collapsed_right_line_map, hunk.new_start - 1), 0, right_edit.get_line_count() - 1)
 	right_edit.set_caret_line(target_line)
 	right_edit.set_caret_column(0)
 	syncing_scroll = true
-	left_edit.scroll_vertical = maxf(float(hunk.old_start) - 3.0, 0.0)
-	right_edit.scroll_vertical = maxf(float(hunk.new_start) - 3.0, 0.0)
+	left_edit.scroll_vertical = maxf(float(source_to_display_line(collapsed_left_line_map, hunk.old_start - 1)) - 3.0, 0.0)
+	right_edit.scroll_vertical = maxf(float(target_line) - 3.0, 0.0)
 	syncing_scroll = false
 	refresh_hunk_controls()
 	connector.set_hunks(displayed_hunks, selected_hunk)
@@ -442,13 +642,13 @@ func is_dirty() -> bool:
 
 func refresh_actions() -> void:
 	var editable := files[selected_index].can_edit()
-	revert_button.disabled = not editable or right_edit.text == left_edit.text
+	revert_button.disabled = collapse_unchanged or not editable or right_edit.text == left_edit.text
 	open_editor_button.disabled = current_file_path.is_empty()
 	pass
 
 
 func on_right_text_changed() -> void:
-	if not suppress_text_changed:
+	if not suppress_text_changed and not collapse_unchanged:
 		var line := right_edit.get_caret_line()
 		if line >= 0 and line < right_edit.get_line_count():
 			right_edit.set_line_background_color(line, Color(Colors.success, CHANGED_LINE_ALPHA))
@@ -466,6 +666,8 @@ func select_relative(offset: int) -> void:
 
 
 func revert_current() -> void:
+	if collapse_unchanged:
+		set_collapse_unchanged(false)
 	suppress_text_changed = true
 	right_edit.text = left_edit.text
 	suppress_text_changed = false
@@ -478,6 +680,8 @@ func revert_current() -> void:
 func revert_hunk(hunk_index: int) -> void:
 	if hunk_index < 0 or hunk_index >= displayed_hunks.size() or not files[selected_index].can_edit():
 		return
+	if collapse_unchanged:
+		set_collapse_unchanged(false)
 	var hunk := displayed_hunks[hunk_index]
 	suppress_text_changed = true
 	right_edit.text = revert_hunk_text(left_edit.text, right_edit.text, hunk)
@@ -512,6 +716,8 @@ static func revert_hunk_text(old_text: String, new_text: String, hunk: GitDiffPa
 ## Writes the editable snapshot only when the workspace still matches the post-run cache. This is
 ## optimistic concurrency control: an older chat diff must never overwrite a later agent/user edit.
 func save_current() -> Error:
+	if collapse_unchanged:
+		set_collapse_unchanged(false)
 	var file := files[selected_index]
 	if not file.can_edit() or not is_dirty():
 		return OK
@@ -552,7 +758,7 @@ func sync_vertical_scroll(source: CodeEdit, target: CodeEdit, value: float) -> v
 	if syncing_scroll:
 		return
 	syncing_scroll = true
-	target.scroll_vertical = map_diff_line(value, source == left_edit)
+	target.scroll_vertical = value if collapse_unchanged else map_diff_line(value, source == left_edit)
 	syncing_scroll = false
 	connector.queue_redraw()
 	pass
@@ -619,8 +825,12 @@ func apply_theme() -> void:
 	# limits both edges.
 	open_editor_button.add_theme_constant_override("icon_max_width", ControlSize.icon_md)
 	# Glyph buttons keep their square footprint; only the text action button takes wide padding.
-	for button in [previous_button, next_button, previous_change_button, next_change_button, open_editor_button]:
+	for button in [previous_button, next_button, previous_change_button, next_change_button, collapse_unchanged_button, open_editor_button]:
 		ButtonStyle.apply_action_button(button, true)
+	collapse_unchanged_button.expand_icon = false
+	collapse_unchanged_button.add_theme_constant_override("icon_max_width", ControlSize.icon_md)
+	collapse_unchanged_button.add_theme_constant_override("icon_max_height", ControlSize.icon_md)
+	refresh_collapse_button()
 	ButtonStyle.apply_action_button(revert_button)
 	for edit in [left_edit, right_edit]:
 		CodeEditStyle.apply_diff_editor(edit)

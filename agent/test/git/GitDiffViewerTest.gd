@@ -24,6 +24,7 @@ func builds_test() -> void:
 	assert(nav_normal.content_margin_top == Margin.ma_1)
 	assert(button_normal.content_margin_left == Margin.ma_3)
 	assert(not viewer.left_edit.editable)
+	assert(not viewer.right_edit.highlight_current_line)
 	assert(viewer.left_edit.get_v_scroll_bar().custom_minimum_size.x == 0.0)
 	assert(viewer.left_edit.get_v_scroll_bar().get_theme_constant("width") == 0)
 	assert(viewer.right_edit.editable)
@@ -143,5 +144,33 @@ func revert_restores_left_snapshot_test() -> void:
 	viewer.revert_current()
 	assert(viewer.right_edit.text == file.old_text)
 	assert(viewer.revert_button.disabled)
+	viewer.free()
+	pass
+
+
+func collapses_unchanged_fragments_test() -> void:
+	var file := GitDiffFile.new()
+	file.old_path = "demo.gd"
+	file.new_path = "demo.gd"
+	file.old_text = "one\ntwo\nthree\nfour\nchanged\nsix\nseven\neight\nnine\nten\neleven"
+	file.new_text = "one\ntwo\nthree\nfour\nupdated\nsix\nseven\neight\nnine\nten\neleven"
+	var viewer := GitDiffViewer.new()
+	viewer.files = [file]
+	viewer.left_edit.text = file.old_text
+	viewer.right_edit.text = file.new_text
+	viewer.displayed_hunks = [GitDiffParser.DiffHunk.new(5, 1, 5, 1)]
+	viewer.displayed_changed = GitDiffParser.ChangedLines.new([5], [5])
+	viewer.set_collapse_unchanged(true)
+	assert(viewer.collapse_unchanged)
+	assert(viewer.left_edit.get_line_count() < file.old_text.split("\n", true).size())
+	assert(viewer.collapsed_left_line_map.has(-1))
+	assert(not viewer.right_edit.editable)
+	var collapsed_line_count := viewer.left_edit.get_line_count()
+	viewer.expand_collapsed_gap(0)
+	assert(viewer.left_edit.get_line_count() > collapsed_line_count)
+	viewer.set_collapse_unchanged(false)
+	assert(viewer.left_edit.text == file.old_text)
+	assert(viewer.right_edit.text == file.new_text)
+	assert(viewer.right_edit.editable)
 	viewer.free()
 	pass
