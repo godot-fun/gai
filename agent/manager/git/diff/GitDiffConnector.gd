@@ -5,10 +5,9 @@ extends Control
 
 signal revert_requested(hunk_index: int)
 
-const BLOCK_ALPHA := 0.18
-const ACTIVE_ALPHA := 0.34
-## Same as GitDiffViewer.CHANGED_LINE_ALPHA; the fill is then demoted so the lane reads as a link, not part of either pane.
-const FILLED_ALPHA := 0.22
+## Half of GitDiffViewer.CHANGED_LINE_ALPHA so the lane reads as a link, not part of either pane. Lower the
+## alpha rather than darkening the color: a darkened translucent fill turns darker than the background.
+const LANE_ALPHA := 0.11
 const MAX_FILLED_OFFSET_LINES := 3.0
 const CURVE_SEGMENTS := 12
 const REVERT_ICON_PATH := "res://agent/asset/image/ui/keyboard_double_arrow_right.svg"
@@ -94,9 +93,9 @@ func _draw() -> void:
 		var new_center: float = (new_rect.start + new_rect.end) * 0.5
 		var line_height := float(left_edit.get_line_height())
 		if absf(old_center - new_center) <= line_height * MAX_FILLED_OFFSET_LINES:
-			draw_filled_connector(old_rect, new_rect, ThemeColor.demote(Color(Colors.success, FILLED_ALPHA), Weights.w_8))
+			draw_filled_connector(old_rect, new_rect, Color(Colors.success, LANE_ALPHA))
 		else:
-			draw_compact_connector(old_rect, new_rect, Color(Colors.success, ACTIVE_ALPHA if index == active_hunk else BLOCK_ALPHA), index == active_hunk)
+			draw_compact_connector(old_rect, new_rect, Color(Colors.success, LANE_ALPHA), index == active_hunk)
 		if revert_enabled:
 			draw_revert_button(index, old_rect)
 	pass
@@ -182,10 +181,9 @@ func draw_compact_connector(old_rect: LineBlock, new_rect: LineBlock, color: Col
 		var progress := float(segment) / float(CURVE_SEGMENTS)
 		var eased := progress * progress * (3.0 - 2.0 * progress)
 		points.append(Vector2(right * progress, lerpf(old_center, new_center, eased)))
-	var stroke := Color(color, minf(color.a + 0.28, 0.72))
-	draw_clipped_polyline(points, stroke, ControlSize.border_sm if active else ControlSize.border_xs, true)
-	draw_clipped_polyline(PackedVector2Array([Vector2(0.0, old_rect.start), Vector2(0.0, old_rect.end)]), stroke, ControlSize.border_sm)
-	draw_clipped_polyline(PackedVector2Array([Vector2(right, new_rect.start), Vector2(right, new_rect.end)]), stroke, ControlSize.border_sm)
+	draw_clipped_polyline(points, color, ControlSize.border_sm if active else ControlSize.border_xs, true)
+	draw_clipped_polyline(PackedVector2Array([Vector2(0.0, old_rect.start), Vector2(0.0, old_rect.end)]), color, ControlSize.border_sm)
+	draw_clipped_polyline(PackedVector2Array([Vector2(right, new_rect.start), Vector2(right, new_rect.end)]), color, ControlSize.border_sm)
 	pass
 
 
