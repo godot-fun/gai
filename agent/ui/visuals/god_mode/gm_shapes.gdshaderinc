@@ -48,6 +48,14 @@ struct Shape {
 	float alpha;
 };
 
+// The eight seeds are byte lanes: each lane holds one of only 256 values, so any structure
+// built from a single lane lands on a lattice the eye sees as moire rings or spokes (a planet
+// ring built from one lane renders as a handful of dotted circles). Mixing all lanes gives a
+// value that behaves continuous.
+float seed_mix(vec4 a, vec4 b) {
+	return fract(dot(a, vec4(0.7213, 0.4137, 0.5311, 0.3941)) + dot(b, vec4(0.1273, 0.8317, 0.2213, 0.6473)));
+}
+
 // ── 0 · GALAXY ────────────────────────────────────────────────────────────────
 Shape galaxy_shape(vec4 a, vec4 b) {
 	Shape s = Shape(vec3(0.0), vec3(0.0), 1.0, 1.0);
@@ -258,6 +266,178 @@ Shape singularity_shape(vec4 a, vec4 b) {
 	return s;
 }
 
+// ── 5 · PULSAR (fast-spinning neutron star, swept beams, equatorial wind) ─────
+Shape pulsar_shape(vec4 a, vec4 b) {
+	Shape s = Shape(vec3(0.0), vec3(0.0), 1.0, 1.0);
+	vec2 g1 = gauss2(b.xy);
+	vec2 g2 = gauss2(vec2(b.z, a.z));
+	float spin = uTime * 3.4;
+	// the magnetic axis is tilted off the spin axis, so the beams sweep like a lighthouse
+	vec3 axis = gm_rot_y(gm_rot_x(vec3(0.0, 1.0, 0.0), 0.5), spin);
+	vec3 perp1 = normalize(cross(axis, vec3(0.0, 1.0, 0.0)));
+	vec3 perp2 = cross(axis, perp1);
+	if (a.w < 0.05) {
+		// the star itself: one impossibly bright point
+		vec3 n = normalize(vec3(g1, g2.x) + 1e-4);
+		s.pos = n * pow(a.x, 3.0) * 0.14;
+		s.color = vec3(0.88, 0.95, 1.0) * 3.6 * (1.0 + 0.35 * sin(uTime * 9.0));
+		s.size = 0.9;
+		s.alpha = 1.0;
+		return s;
+	}
+	if (a.w < 0.34) {
+		// twin beams: flaring cones of radiation running out along both poles
+		float side = a.y < 0.5 ? -1.0 : 1.0;
+		float t = pow(a.x, 0.8);
+		float ang = b.y * TAU + uTime * 11.0;
+		float rad = (0.02 + 0.85 * t) * (0.4 + 0.6 * b.x);
+		s.pos = axis * side * (0.25 + t * 3.6) + (perp1 * cos(ang) + perp2 * sin(ang)) * rad;
+		// a pulse of emission travelling down each beam
+		float wave = pow(0.5 + 0.5 * sin(t * 9.0 - uTime * 13.0), 4.0);
+		s.color = vec3(0.55, 0.8, 1.0) * (1.1 + 3.4 * wave);
+		s.size = 0.75;
+		s.alpha = pow(1.0 - t, 1.2) * 0.95;
+		return s;
+	}
+	if (a.w < 0.72) {
+		// the equatorial wind: thinner and much closer in than the black hole's disk
+		float r = 0.45 + pow(a.x, 0.7) * 2.1;
+		float ang = b.x * TAU + uTime * (1.4 + 1.6 / max(r, 0.5));
+		float h = g1.x * (0.008 + 0.014 * r);
+		s.pos = gm_rot_y(vec3(cos(ang) * r, h, sin(ang) * r), spin * 0.2);
+		float edge = 1.0 - smoothstep(0.9, 2.55, r);
+		s.color = mix(vec3(0.32, 0.56, 1.0), vec3(0.86, 0.94, 1.0), edge) * 0.9;
+		s.size = 0.75;
+		s.alpha = 0.12 + 0.6 * edge;
+		return s;
+	}
+	// the magnetosphere: a flattened halo of sparse plasma, a few sparks flaring in it.
+	// Deliberately not laid out on discrete field-line meridians: that reads as a wire cage.
+	vec3 n = normalize(vec3(g1, g2.x) + 1e-4);
+	float rr = 1.05 + pow(b.z, 0.7) * 1.95;
+	s.pos = gm_rot_y(vec3(n.x * rr, n.y * rr * 0.5, n.z * rr), spin * 0.5);
+	float spark = pow(hash11(b.w * 71.3 + a.y * 19.1), 7.0);
+	s.color = vec3(0.38, 0.62, 1.0) * (0.35 + 3.2 * spark);
+	s.size = 0.55;
+	s.alpha = 0.1 + 0.8 * spark;
+	return s;
+}
+
+// ── 6 · PLANET RING (banded giant, ringlets with a Cassini division) ──────────
+Shape planet_shape(vec4 a, vec4 b) {
+	Shape s = Shape(vec3(0.0), vec3(0.0), 1.0, 1.0);
+	if (a.w < 0.34) {
+		// the body: a solid sphere, lit from the upper left, faint latitude bands
+		vec3 n = normalize(vec3(gauss2(b.xy), gauss2(vec2(b.z, a.z)).x) + 1e-4);
+		// the seeds sit on a lattice; a per-particle jitter turns it into a surface
+		vec3 jitter = vec3(seed_mix(a, b.wzyx), seed_mix(b, a.wzyx), seed_mix(a.wzyx, b)) - 0.5;
+		n = normalize(n + jitter * 0.12);
+		vec3 light_dir = normalize(vec3(-0.55, 0.62, 0.56));
+		float lit = 0.22 + 0.78 * smoothstep(-0.45, 0.9, dot(n, light_dir));
+		float bands = 0.82 + 0.18 * sin(n.y * 11.0 + n.x * 2.4);
+		vec3 base = mix(vec3(0.66, 0.46, 0.26), vec3(1.0, 0.86, 0.64), bands);
+		// between area-uniform and volume-uniform: the centre stays filled, the limb keeps a
+		// little density, and the camera-facing side is what lights up
+		float facing = 0.4 + 0.6 * smoothstep(-0.25, 0.9, n.z);
+		s.pos = n * pow(seed_mix(b, a), 0.42) * 1.12;
+		s.color = base * lit * facing * 1.45;
+		s.size = 1.5;
+		s.alpha = 0.45 + 0.55 * lit;
+		return s;
+	}
+	if (a.w < 0.985) {
+		// the rings: fine ringlets, cut by a wide Cassini division. Radius and angle are
+		// mixed seeds, not single lanes: a lane puts every particle on a ring of one of 256
+		// radii, which renders as a few dotted circles instead of a sheet of ringlets.
+		float radius_seed = seed_mix(a, b);
+		float r = 1.36 + pow(radius_seed, 0.8) * 1.9;
+		float dens = 0.74 + 0.26 * sin(r * 63.0 + radius_seed * 6.0);
+		dens *= 0.74 + 0.26 * sin(r * 17.0 + 1.3);
+		dens *= 0.25 + 0.75 * smoothstep(0.015, 0.13, abs(r - 2.0));
+		// a thin bright outer edge, like the F ring
+		dens = max(dens, step(3.12, r) * 0.85);
+		float ang = seed_mix(b, a) * TAU + uTime * (0.5 + 0.3 / max(r, 0.6));
+		float h = (seed_mix(a.wzyx, b) - 0.5) * 0.02 * (1.0 + 0.35 * r);
+		s.pos = gm_rot_x(vec3(cos(ang) * r, h, sin(ang) * r), 0.44);
+		vec3 inner = vec3(0.98, 0.84, 0.62);
+		vec3 outer = vec3(0.6, 0.72, 1.0);
+		s.color = mix(inner, outer, smoothstep(1.35, 3.35, r)) * (0.55 + 0.75 * dens);
+		s.size = 1.1;
+		s.alpha = 0.12 + 0.78 * dens;
+		return s;
+	}
+	// shepherd moons: five bright points riding the ring plane. Each moon is a small clump,
+	// not a ring of particles: spreading one orbit over every particle draws dotted circles.
+	float idx = floor(a.y * 5.0);
+	float moon_r = 1.55 + hash11(idx * 13.7) * 1.75;
+	float moon_ang = hash11(idx * 7.3) * TAU + uTime * (0.45 + 0.35 / max(moon_r, 0.6));
+	vec3 center = vec3(cos(moon_ang) * moon_r, 0.0, sin(moon_ang) * moon_r);
+	center += vec3(seed_mix(a, b), seed_mix(b, a), seed_mix(a.wzyx, b.wzyx)) * 0.05 - 0.025;
+	s.pos = gm_rot_x(center, 0.44);
+	s.color = vec3(1.0, 0.95, 0.84) * 2.6;
+	s.size = 1.4;
+	s.alpha = 0.35;
+	return s;
+}
+
+// ── 7 · WORMHOLE (throat tunnel, infalling streams, bright far mouth) ─────────
+Shape wormhole_shape(vec4 a, vec4 b) {
+	Shape s = Shape(vec3(0.0), vec3(0.0), 1.0, 1.0);
+	vec2 g1 = gauss2(b.xy);
+	vec2 g2 = gauss2(vec2(b.z, a.z));
+	float spin = uTime * 0.9;
+	vec3 near_col = vec3(0.42, 0.66, 1.0);
+	vec3 far_col = vec3(1.0, 0.76, 0.46);
+	if (a.w < 0.62) {
+		// the throat wall: a stack of discrete ribs. Continuous depth smears into a halo;
+		// ribs give the perspective the eye needs to read a tunnel.
+		float rib = floor(a.x * 13.0);
+		float depth = (rib + a.z) / 13.0;
+		float ang = b.x * TAU + spin * (0.5 + 1.9 * depth) + rib * 0.6;
+		float r = 3.0 * (1.0 - 0.66 * depth) + g1.x * 0.05;
+		s.pos = vec3(cos(ang) * r, sin(ang) * r, 0.4 - depth * 3.8);
+		// each rib is lit unevenly, so the tube looks like matter rather than a wire frame
+		float uneven = 0.4 + 0.6 * hash11(rib * 5.7 + b.y * 3.1);
+		s.color = mix(near_col, far_col, depth) * (0.8 + 0.9 * uneven);
+		// far particles grow so depth of field cannot erase the tunnel
+		s.size = 1.2 + 1.5 * depth;
+		s.alpha = (0.8 + 0.4 * depth) * (0.6 + 0.4 * uneven);
+		return s;
+	}
+	if (a.w < 0.86) {
+		// infalling streams: fast spirals falling from the mouth to the far end
+		float t = fract(a.y - uTime * 0.12);
+		float ang = b.x * TAU + t * 6.0 + uTime * 2.8;
+		// the streams ride the wall: a wider spread fills the tube in and hides the ribs
+		float r = 3.0 * (1.0 - 0.66 * t) + g2.x * 0.06;
+		s.pos = vec3(cos(ang) * r, sin(ang) * r, 0.5 - t * 3.9);
+		s.color = mix(near_col, far_col, t) * (1.0 + 1.8 * smoothstep(0.65, 1.0, t));
+		s.size = 0.65 + 1.1 * t;
+		s.alpha = (0.15 + 0.5 * sin(t * PI)) * 0.55;
+		return s;
+	}
+	if (a.y < 0.55) {
+		// light at the end of the tunnel: a small disk of glow whose rim is the far mouth.
+		// A solid ring of particles would read as a donut; a glow reads as distance.
+		float ang = b.x * TAU + spin * 2.2;
+		float rr = pow(a.x, 0.7) * 0.8;
+		s.pos = vec3(cos(ang) * rr, sin(ang) * rr, -3.4);
+		float pulse = 1.0 + 0.3 * sin(uTime * 2.6 + ang * 3.0);
+		s.color = vec3(0.95, 0.97, 1.0) * 2.0 * pulse;
+		s.size = 1.2 + 1.2 * (1.0 - a.x);
+		s.alpha = 0.18 + 0.32 * (1.0 - a.x);
+		return s;
+	}
+	// dust drifting across the mouth, in front of everything
+	float ang = b.y * TAU + spin * 1.7;
+	float r = 3.3 + pow(a.x, 0.7) * 2.4;
+	s.pos = vec3(cos(ang) * r, sin(ang) * r, 1.0 + g2.y * 0.6);
+	s.color = near_col * 0.7;
+	s.size = 0.8;
+	s.alpha = 0.06;
+	return s;
+}
+
 Shape get_shape(int id, vec4 a, vec4 b) {
 	if (id == 0) {
 		return galaxy_shape(a, b);
@@ -271,7 +451,16 @@ Shape get_shape(int id, vec4 a, vec4 b) {
 	if (id == 3) {
 		return nebula_shape(a, b);
 	}
-	return singularity_shape(a, b);
+	if (id == 4) {
+		return singularity_shape(a, b);
+	}
+	if (id == 5) {
+		return pulsar_shape(a, b);
+	}
+	if (id == 6) {
+		return planet_shape(a, b);
+	}
+	return wormhole_shape(a, b);
 }
 
 // Per-particle staggered morph progress: transitions ripple through the swarm.

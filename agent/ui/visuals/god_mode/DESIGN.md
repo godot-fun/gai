@@ -1,7 +1,7 @@
 # GOD MODE — port of `space/god-mode`
 
 Source-level port of the WebGL piece `AIDIY/space/god-mode` (three.js + GPGPU particles) to a
-Godot `VisualEffect`. The universe runs behind the agent: five procedural forms, a per-form
+Godot `VisualEffect`. The universe runs behind the agent: eight procedural forms, a per-form
 camera shot, a gravitational lens and a detonation, and **every tool call advances the swarm by
 one form**.
 
@@ -14,7 +14,7 @@ what an overlay on a live interface cannot do (see [Deviations](#deviations)).
 | File | Source | Role |
 |---|---|---|
 | `gm_common.gdshaderinc` | `shaders/noise.glsl` | simplex noise, flow field, hashing, gaussian scatter |
-| `gm_shapes.gdshaderinc` | `shaders/shapes.glsl` | the five forms, as `Shape` records generated from 8 seeds per particle |
+| `gm_shapes.gdshaderinc` | `shaders/shapes.glsl` | the eight forms, as `Shape` records generated from 8 seeds per particle |
 | `gm_particle.gdshader` | `shaders/particle.vert.glsl`, `particle.frag.glsl` | the swarm: projection, morph, DOF/bokeh, diffraction spikes |
 | `gm_motes.gdshader` | `gpu/DepthLayers.ts` (`Motes`) | foreground dust, always out of focus |
 | `gm_backdrop.gdshader` | `postShaders.ts` (`backdropFrag`), `gpu/Backdrop.ts` | deep-space dust and the far star field |
@@ -25,17 +25,55 @@ what an overlay on a live interface cannot do (see [Deviations](#deviations)).
 | `GodModeForms.gd` | `ui/UI.ts` form list | text-free five-form indicator |
 | `GodMode.gd` | `app/App.ts` | layer stack, uniforms, agent-event wiring |
 
-## The five forms
+## The forms
 
-Same order, same procedural seeds, same colours as the original:
+Ids 0–4 are the original forms: same order, same procedural seeds, same colours. Ids 5–7 extend
+the set with the same rules (one function per form, seeds in, nothing stored), because the form id
+is the shader id and appending cannot disturb the source forms.
 
-| # | Form | Shot (`CameraRig.ts`) |
-|---|---|---|
-| 0 | `GALAXY` | wide 3/4 hero, `fov 44`, subject pushed right (`shift_x 0.16`) |
-| 1 | `BLACK_HOLE` | long lens (`fov 30`), near the disk plane, dead centre |
-| 2 | `DNA` | close, dutch tilt (`roll 0.16`), the helix cuts the frame diagonally |
-| 3 | `NEBULA` | wide-angle (`fov 58`) from inside the gas |
-| 4 | `SINGULARITY` | symmetrical telephoto (`fov 34`) |
+| # | Form | Shot | Family |
+|---|---|---|---|
+| 0 | `GALAXY` | wide 3/4 hero, `fov 44`, subject pushed right (`shift_x 0.16`) | diffuse, tilted disc |
+| 1 | `BLACK_HOLE` | long lens (`fov 30`), near the disk plane, dead centre | dense centre, thin disc |
+| 2 | `DNA` | close, dutch tilt (`roll 0.16`), the helix cuts the frame diagonally | sparse strands, vertical |
+| 3 | `NEBULA` | wide-angle (`fov 58`) from inside the gas | diffuse, no centre |
+| 4 | `SINGULARITY` | symmetrical telephoto (`fov 34`) | radial, symmetric |
+| 5 | `PULSAR` | close (`fov 36`), off the spin axis so both beams cross the frame | sparse, twin beams |
+| 6 | `PLANET_RING` | 3/4 just above the ring plane (`el 0.3`, `fov 40`) | compact, hard-edged |
+| 7 | `WORMHOLE` | dead on the axis (`fov 46`), straight down the throat | deep, perspective |
+
+### Order
+
+`advance_form()` walks `FORM_ORDER`, not the id order:
+
+```
+GALAXY → BLACK_HOLE → DNA → PULSAR → NEBULA → PLANET_RING → WORMHOLE → SINGULARITY → …
+```
+
+Neighbouring forms always differ in silhouette *and* density, so no morph blends a diffuse form
+into another diffuse form (which reads as a slow reshuffle rather than a change). The three
+extensions were placed to break the two weak pairs the source order had: `DNA → NEBULA` and
+`NEBULA → SINGULARITY`.
+
+### Adding a form
+
+Four places, all additive:
+
+1. `gm_shapes.gdshaderinc` — one `vec4 a, vec4 b → Shape` function plus an `if (id == N)` branch
+   in `get_shape()`. Keep the target inside the ~3.9 × 4.6 world frame. Radius/angle must come
+   from `seed_mix(a, b)`, not from one seed lane: a lane holds only 256 values, so a radial
+   structure built on one lane renders as a handful of dotted circles (moiré), not a sheet.
+2. `GodModeUniverse` — append to `enum Form`, bump `FORM_COUNT`, slot it into `FORM_ORDER`.
+   `MAX_QUEUED_FORMS` stays at 5: eight queued morphs is already ten-plus seconds of backlog.
+3. `GodModeCamera.SHOTS` — one shot per form (`dist`, `az`, `el`, `roll`, `fov`, `shift_x`,
+   `shift_y`). A form without its own lens reads as the previous form re-skinned.
+4. `agent/test/visual/unit/GodModeTest.gd` — the form names, count and shots are asserted.
+
+Cost: the swarm still evaluates only the two forms currently blending, so per-particle work does
+not grow with the number of forms. What grows is the compiled shader (`get_shape` becomes a longer
+branch chain) — shader compile time and register pressure, not frame time. Past roughly a dozen
+forms, split the library across two shader variants or move to a `uForms[N]` / `uWeights[N]`
+weight array, the way `chrome_blob` and `stellar_field` already do.
 
 A morph is a per-particle staggered blend (`morph_progress`) plus the original's
 `transition = sin(PI * mt)` turbulence, so the swarm ripples from one form into the next
@@ -67,7 +105,7 @@ as one blast, not a strobe.
 | 3 | `MultiMeshInstance2D` motes | `gm_motes.gdshader` | add | 48 out-of-focus dust specks |
 | 4 | `ColorRect` light | `gm_light.gdshader` | add | bloom, photon ring, shockwave, flare, grain |
 | 5 | `ColorRect` lens | `gm_lens.gdshader` | mix, masked | gravitational lens and event-horizon shadow |
-| 6 | `Control` forms | `GodModeForms.gd` | — | five marks, no text |
+| 6 | `Control` forms | `GodModeForms.gd` | — | one mark per form, no text |
 
 Nothing is uploaded per particle: `INSTANCE_ID` is hashed into the eight seeds the forms
 consume, and the vertex shader writes the quad position, size, colour and alpha. A frame costs

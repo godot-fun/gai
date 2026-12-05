@@ -3,8 +3,9 @@ extends VisualEffect
 
 ## GOD MODE — the particle universe from `space/god-mode`, running behind the agent.
 ##
-## Godot port of the WebGL piece: five procedural forms (GALAXY, BLACK HOLE, DNA, NEBULA,
-## SINGULARITY) assembled from per-particle seeds, framed by a per-form camera shot and lit by
+## Godot port of the WebGL piece: eight procedural forms (GALAXY, BLACK HOLE, DNA, NEBULA,
+## SINGULARITY from the original, plus PULSAR, PLANET_RING, WORMHOLE) assembled from per-particle
+## seeds, framed by a per-form camera shot and lit by
 ## a lens, a bloom pass and an anamorphic flare. **Every tool call advances the universe by one
 ## form**, and a morph always finishes before the next one starts, so a burst of fast tools
 ## never makes the swarm jump between shapes.
@@ -23,7 +24,7 @@ extends VisualEffect
 ##   3. foreground motes, always out of focus             — gm_particle.gdshader   (additive)
 ##   4. bloom, photon ring, shockwave, flare, grain       — gm_light.gdshader      (additive)
 ##   5. gravitational lens + event horizon                — gm_lens.gdshader       (masked)
-##   6. five-form indicator (no text)                     — GodModeForms
+##   6. form indicator, one mark per form (no text)        — GodModeForms
 
 const PARTICLE_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_particle.gdshader")
 const BACKDROP_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_backdrop.gdshader")
@@ -181,6 +182,7 @@ func push_uniforms() -> void:
 	var hole_center := center / frame
 	var nebula_weight := universe.form_weight(GodModeUniverse.Form.NEBULA)
 	var hole_weight := universe.form_weight(GodModeUniverse.BLACK_HOLE)
+	var wormhole_weight := universe.form_weight(GodModeUniverse.WORMHOLE)
 
 	var particle_materials: Array[ShaderMaterial] = [particle_material, mote_material]
 	for material: ShaderMaterial in particle_materials:
@@ -216,7 +218,8 @@ func push_uniforms() -> void:
 		material.set_shader_parameter("uHoleViewZ", camera.origin_view_z())
 		material.set_shader_parameter("uFocusDist", camera.cam_pos.length())
 		# the long-lens black-hole shot stops down: an open aperture would smear its thin disk away
-		material.set_shader_parameter("uAperture", 1.0 + nebula_weight * 0.9 + universe.collapse * 0.5 - hole_weight * 0.45)
+		# the wormhole stops down too: a blurred throat would read as a flat ring, not a tunnel
+		material.set_shader_parameter("uAperture", 1.0 + nebula_weight * 0.9 + universe.collapse * 0.5 - hole_weight * 0.45 - wormhole_weight * 0.35)
 		material.set_shader_parameter("uSpikes", (1.0 - hole_weight) * (1.0 - universe.collapse) * universe.recover)
 		material.set_shader_parameter("uIntensity", GodModeUniverse.smooth01(0.2, 1.0, universe.birth))
 

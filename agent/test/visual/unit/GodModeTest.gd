@@ -1,8 +1,8 @@
 class_name GodModeTest
 
-## Contract checks for the GOD MODE visual effect: registration, the five source forms, the
-## tool-call → form-change queue that keeps a fast agent from making the swarm jump, and the
-## presentation the port deliberately drops (text, audio, letterbox).
+## Contract checks for the GOD MODE visual effect: registration, the five source forms plus the
+## three extensions, the tool-call → form-change queue that keeps a fast agent from making the
+## swarm jump, and the presentation the port deliberately drops (text, audio, letterbox).
 
 const EFFECT_SCRIPT := "res://agent/ui/visuals/god_mode/GodMode.gd"
 const UNIVERSE_SCRIPT := "res://agent/ui/visuals/god_mode/GodModeUniverse.gd"
@@ -53,12 +53,32 @@ static func particles_are_pure_gpu_test() -> void:
 	pass
 
 
+## The first five are the source forms in source order; form ids are shader ids, so PULSAR,
+## PLANET_RING and WORMHOLE may only be appended.
 static func forms_match_the_source_test() -> void:
-	assert(GodModeUniverse.FORM_COUNT == 5)
-	var names := ["GALAXY", "BLACK_HOLE", "DNA", "NEBULA", "SINGULARITY"]
+	assert(GodModeUniverse.FORM_COUNT == 8)
+	var names := ["GALAXY", "BLACK_HOLE", "DNA", "NEBULA", "SINGULARITY", "PULSAR", "PLANET_RING", "WORMHOLE"]
 	for index in range(names.size()):
 		assert(GodModeUniverse.Form.keys()[index] == names[index])
 	assert(GodModeUniverse.BLACK_HOLE == 1)
+	assert(GodModeUniverse.WORMHOLE == 7)
+	pass
+
+
+## Every form is rendered by one function in the shape library, and the cycle visits all of them.
+static func every_form_has_a_shape_and_a_slot_test() -> void:
+	var shapes := FileAccess.get_file_as_string("res://agent/ui/visuals/god_mode/gm_shapes.gdshaderinc")
+	for name: String in ["galaxy_shape", "hole_shape", "dna_shape", "nebula_shape", "singularity_shape", "pulsar_shape", "planet_shape", "wormhole_shape"]:
+		assert(shapes.contains("Shape %s(" % name))
+	# the curated cycle holds each form exactly once, so no form is skipped or repeated
+	assert(GodModeUniverse.FORM_ORDER.size() == GodModeUniverse.FORM_COUNT)
+	var seen := {}
+	for form: int in GodModeUniverse.FORM_ORDER:
+		assert(form >= 0 and form < GodModeUniverse.FORM_COUNT)
+		assert(not seen.has(form))
+		seen[form] = true
+	for index in range(GodModeUniverse.FORM_COUNT):
+		assert(seen.has(index))
 	pass
 
 
@@ -74,6 +94,22 @@ static func shots_follow_the_source_test() -> void:
 	assert(is_equal_approx(float(hole["shift_x"]), 0.0))
 	# NEBULA: the wide-angle shot from inside the gas.
 	assert(is_equal_approx(float(GodModeCamera.SHOTS[GodModeUniverse.Form.NEBULA]["fov"]), 58.0))
+	# the extensions each get their own lens: a close beam-on view, a high ring-plane view,
+	# and a wide lens straight down the wormhole's axis
+	assert(is_equal_approx(float(GodModeCamera.SHOTS[GodModeUniverse.Form.PULSAR]["shift_x"]), -0.1))
+	# the ring shot sits just above the ring plane: high enough to open the ellipse, low enough
+	# that it does not flatten into a face-on disk
+	assert(float(GodModeCamera.SHOTS[GodModeUniverse.Form.PLANET_RING]["el"]) > 0.15)
+	assert(float(GodModeCamera.SHOTS[GodModeUniverse.Form.PLANET_RING]["el"]) < 0.6)
+	assert(is_equal_approx(float(GodModeCamera.SHOTS[GodModeUniverse.Form.WORMHOLE]["az"]), 0.0))
+	assert(is_equal_approx(float(GodModeCamera.SHOTS[GodModeUniverse.Form.WORMHOLE]["fov"]), 46.0))
+	# every shot is complete: a missing key would divide into NaN at runtime
+	for form in range(GodModeUniverse.FORM_COUNT):
+		for key: String in GodModeCamera.KEYS:
+			assert(GodModeCamera.SHOTS[form].has(key))
+		assert(float(GodModeCamera.SHOTS[form]["dist"]) > 0.0)
+		assert(float(GodModeCamera.SHOTS[form]["fov"]) >= 20.0)
+		assert(float(GodModeCamera.SHOTS[form]["fov"]) <= 70.0)
 	pass
 
 
@@ -103,7 +139,7 @@ static func a_tool_call_advances_one_form_test() -> void:
 		var before := universe.form_b
 		universe.request_form_change()
 		settle(universe, GodModeUniverse.MORPH_SECONDS + 0.4)
-		assert(universe.form_b == (before + 1) % GodModeUniverse.FORM_COUNT)
+		assert(universe.form_b == GodModeUniverse.next_form(before))
 		assert(universe.morph >= 1.0)
 	pass
 
@@ -131,7 +167,10 @@ static func fast_tool_burst_never_jumps_test() -> void:
 	for previous_morph: float in morph_at_change:
 		# a new morph may only start once the previous one has fully landed
 		assert(previous_morph >= 0.99)
-	assert(universe.form_b == (start + 3) % GodModeUniverse.FORM_COUNT)
+	var expected := start
+	for index in range(3):
+		expected = GodModeUniverse.next_form(expected)
+	assert(universe.form_b == expected)
 	assert(universe.pending_forms == 0)
 	pass
 

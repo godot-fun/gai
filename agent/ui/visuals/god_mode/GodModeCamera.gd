@@ -25,6 +25,13 @@ const SHOTS: Array[Dictionary] = [
 	{"dist": 0.82, "az": -0.7, "el": 0.22, "roll": -0.05, "fov": 58.0, "shift_x": 0.0, "shift_y": 0.04},
 	# SINGULARITY — perfectly symmetrical, telephoto, confrontational
 	{"dist": 1.0, "az": 0.0, "el": 0.0, "roll": 0.0, "fov": 34.0, "shift_x": 0.0, "shift_y": 0.0},
+	# PULSAR — close and slightly off the spin axis, so both beams cross the frame
+	{"dist": 0.86, "az": 0.24, "el": 0.2, "roll": -0.03, "fov": 36.0, "shift_x": -0.1, "shift_y": 0.02},
+	# PLANET RING — just above the ring plane: high enough to open the ring ellipse, low enough
+	# that it stays an ellipse and not a disk
+	{"dist": 0.95, "az": -0.4, "el": 0.3, "roll": -0.05, "fov": 40.0, "shift_x": 0.1, "shift_y": -0.02},
+	# WORMHOLE — dead on the axis, a wide lens looking straight down the throat
+	{"dist": 1.04, "az": 0.0, "el": 0.0, "roll": 0.0, "fov": 46.0, "shift_x": 0.0, "shift_y": 0.0},
 ]
 
 const KEYS: Array[String] = ["dist", "az", "el", "roll", "fov", "shift_x", "shift_y"]

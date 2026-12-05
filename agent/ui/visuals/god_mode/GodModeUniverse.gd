@@ -14,16 +14,33 @@ extends RefCounted
 ## finishes before the next one starts, so the swarm travels through every form it is asked to
 ## show instead of jumping.
 
-enum Form { GALAXY, BLACK_HOLE, DNA, NEBULA, SINGULARITY }
+## The last three extend the original five with the same rules (one procedural function per
+## form, seeds in, no state): see `gm_shapes.gdshaderinc`. Form ids are shader ids.
+enum Form { GALAXY, BLACK_HOLE, DNA, NEBULA, SINGULARITY, PULSAR, PLANET_RING, WORMHOLE }
 
-const FORM_COUNT := 5
+const FORM_COUNT := 8
 const BLACK_HOLE := Form.BLACK_HOLE
+const WORMHOLE := Form.WORMHOLE
+
+## The order the swarm visits forms in, not their id order: neighbours always differ in
+## silhouette and in density, so a run never blends a diffuse form into another diffuse form.
+const FORM_ORDER: Array[int] = [
+	Form.GALAXY,
+	Form.BLACK_HOLE,
+	Form.DNA,
+	Form.PULSAR,
+	Form.NEBULA,
+	Form.PLANET_RING,
+	Form.WORMHOLE,
+	Form.SINGULARITY,
+]
 
 ## Seconds a morph takes. The browser uses 2.8 s for a cinematic; an agent's tool calls need
 ## the new form to read sooner, and the morph is staggered per particle so it stays fluid.
 const MORPH_SECONDS := 1.7
-## A burst of tools may not build an endless queue of form changes.
-const MAX_QUEUED_FORMS := FORM_COUNT
+## A burst of tools may not build an endless queue of form changes. Deliberately not
+## `FORM_COUNT`: eight queued morphs is already ten-plus seconds of backlog.
+const MAX_QUEUED_FORMS := 5
 ## Two blasts inside this window collapse into one: a fast tool burst must not strobe.
 const BLAST_MIN_SECONDS := 1.1
 const END_SECONDS := 2.6
@@ -238,10 +255,19 @@ func request_form_change() -> void:
 
 func advance_form() -> void:
 	form_a = form_b
-	form_b = (form_b + 1) % FORM_COUNT
+	form_b = next_form(form_b)
 	morph = 0.0
 	spin_boost = minf(spin_boost + 0.5, 2.4)
 	energy_target = minf(energy_target + 0.12, 1.25)
+	pass
+
+
+## The form after [param form] in the curated [constant FORM_ORDER] cycle.
+static func next_form(form: int) -> int:
+	var index := FORM_ORDER.find(form)
+	if index < 0:
+		return FORM_ORDER[0]
+	return FORM_ORDER[(index + 1) % FORM_ORDER.size()]
 	pass
 
 
