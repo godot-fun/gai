@@ -262,6 +262,20 @@ func make_code_edit(editable: bool) -> CodeEdit:
 	return edit
 
 
+func collapse_left_scroll_bar() -> void:
+	if left_edit == null:
+		return
+	var scroll_bar := left_edit.get_v_scroll_bar()
+	# CodeEdit owns this internal bar, so removing the node breaks TextEdit layout updates.
+	# Collapse its width and replace every visual state with an empty style instead.
+	scroll_bar.custom_minimum_size.x = 0.0
+	scroll_bar.add_theme_constant_override("width", 0)
+	scroll_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for state in ["scroll", "scroll_focus", "grabber", "grabber_highlight", "grabber_pressed"]:
+		scroll_bar.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	pass
+
+
 func make_button(text: String, tooltip: String) -> Button:
 	var button := Button.new()
 	button.text = text
@@ -311,6 +325,7 @@ func load_selected_file() -> void:
 	connector.set_revert_enabled(file.can_edit())
 	left_edit.scroll_vertical = 0
 	right_edit.scroll_vertical = 0
+	collapse_left_scroll_bar()
 	path_label.text = file.old_path + " → " + file.new_path if file.old_path != file.new_path and not file.old_path.is_empty() and not file.new_path.is_empty() else file.display_path()
 	position_label.text = str(selected_index + 1) + " / " + str(files.size())
 	status_label.text = I18n.t("git.status_" + file.status)
@@ -609,6 +624,7 @@ func apply_theme() -> void:
 	ButtonStyle.apply_action_button(revert_button)
 	for edit in [left_edit, right_edit]:
 		CodeEditStyle.apply_diff_editor(edit)
+	collapse_left_scroll_bar()
 	if not files.is_empty():
 		apply_syntax_highlighting(files[selected_index].display_path())
 	if not files.is_empty():
@@ -631,4 +647,3 @@ func window_background_color() -> Color:
 
 func window_title_color() -> Color:
 	return Colors.primary_text
-

@@ -24,6 +24,8 @@ func builds_test() -> void:
 	assert(nav_normal.content_margin_top == Margin.ma_1)
 	assert(button_normal.content_margin_left == Margin.ma_3)
 	assert(not viewer.left_edit.editable)
+	assert(viewer.left_edit.get_v_scroll_bar().custom_minimum_size.x == 0.0)
+	assert(viewer.left_edit.get_v_scroll_bar().get_theme_constant("width") == 0)
 	assert(viewer.right_edit.editable)
 	assert(GitDiffViewer.initial_split_offset(1000.0) == -50)
 	assert(viewer.container.offset_left == 0.0)
@@ -45,6 +47,7 @@ func applies_file_highlighter_test() -> void:
 	viewer.load_selected_file()
 	assert(viewer.left_edit.syntax_highlighter is GdScriptHighlighter)
 	assert(viewer.right_edit.syntax_highlighter is GdScriptHighlighter)
+	assert(viewer.left_edit.get_v_scroll_bar().get_theme_stylebox("grabber") is StyleBoxEmpty)
 	assert(viewer.left_edit.syntax_highlighter != viewer.right_edit.syntax_highlighter)
 	viewer.free()
 	pass
