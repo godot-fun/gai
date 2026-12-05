@@ -10,9 +10,16 @@ const UNIVERSE_SCRIPT := "res://agent/ui/visuals/galaxy/GalaxyUniverse.gd"
 const CAMERA_SCRIPT := "res://agent/ui/visuals/galaxy/GalaxyCamera.gd"
 const FORMS_SCRIPT := "res://agent/ui/visuals/galaxy/GalaxyForms.gd"
 const PARTICLE_SHADER := "res://agent/ui/visuals/galaxy/galaxy_particle.gdshader"
+const PARTICLE_INK_SHADER := "res://agent/ui/visuals/galaxy/galaxy_particle_ink.gdshader"
+const PARTICLE_BODY := "res://agent/ui/visuals/galaxy/galaxy_particle_body.gdshaderinc"
 const MOTE_SHADER := "res://agent/ui/visuals/galaxy/galaxy_motes.gdshader"
+const MOTE_INK_SHADER := "res://agent/ui/visuals/galaxy/galaxy_motes_ink.gdshader"
+const MOTE_BODY := "res://agent/ui/visuals/galaxy/galaxy_motes_body.gdshaderinc"
 const BACKDROP_SHADER := "res://agent/ui/visuals/galaxy/galaxy_backdrop.gdshader"
+const BACKDROP_INK_SHADER := "res://agent/ui/visuals/galaxy/galaxy_backdrop_ink.gdshader"
+const BACKDROP_BODY := "res://agent/ui/visuals/galaxy/galaxy_backdrop_body.gdshaderinc"
 const LIGHT_SHADER := "res://agent/ui/visuals/galaxy/galaxy_light.gdshader"
+const LIGHT_INK_SHADER := "res://agent/ui/visuals/galaxy/galaxy_light_ink.gdshader"
 const LENS_SHADER := "res://agent/ui/visuals/galaxy/galaxy_lens.gdshader"
 
 const STEP := 1.0 / 60.0
@@ -33,7 +40,8 @@ static func preview_registers_effect_test() -> void:
 
 
 static func shaders_exist_test() -> void:
-	for path: String in [PARTICLE_SHADER, MOTE_SHADER, BACKDROP_SHADER, LIGHT_SHADER, LENS_SHADER]:
+	for path: String in [PARTICLE_SHADER, PARTICLE_INK_SHADER, MOTE_SHADER, MOTE_INK_SHADER,
+			BACKDROP_SHADER, BACKDROP_INK_SHADER, LIGHT_SHADER, LIGHT_INK_SHADER, LENS_SHADER]:
 		assert(load(path) is Shader)
 	var effect := Galaxy.new()
 	assert(effect.star_count() > 0)
@@ -47,7 +55,7 @@ static func shaders_exist_test() -> void:
 ## Every particle's position is generated on the GPU from its instance id: the CPU may never
 ## upload per-particle data. The shaders must therefore not sample a simulation texture.
 static func particles_are_pure_gpu_test() -> void:
-	var particle := FileAccess.get_file_as_string(PARTICLE_SHADER)
+	var particle := FileAccess.get_file_as_string(PARTICLE_BODY)
 	assert(particle.contains("uint id = uint(INSTANCE_ID) + 1u;"))
 	assert(not particle.contains("sampler2D"))
 	assert(FileAccess.get_file_as_string(UNIVERSE_SCRIPT).contains("static func smooth01("))
@@ -243,10 +251,54 @@ static func interface_stays_readable_test() -> void:
 	# only adds light. The lens is the one pass that replaces pixels, and only around the hole.
 	for additive_path: String in [BACKDROP_SHADER, PARTICLE_SHADER, MOTE_SHADER, LIGHT_SHADER]:
 		assert(FileAccess.get_file_as_string(additive_path).contains("render_mode blend_add"))
+	# The light-theme twins paint ink instead of light: `blend_mix`, so nothing is added to the
+	# white page and nothing is washed out.
+	for ink_path: String in [BACKDROP_INK_SHADER, PARTICLE_INK_SHADER, MOTE_INK_SHADER, LIGHT_INK_SHADER]:
+		assert(FileAccess.get_file_as_string(ink_path).contains("render_mode blend_mix"))
 	var lens := FileAccess.get_file_as_string(LENS_SHADER)
 	assert(lens.contains("hint_screen_texture"))
 	assert(not lens.contains("render_mode blend_add"))
 	assert(lens.contains("clamp(mask, 0.0, 1.0) * fade"))
+	pass
+
+
+## Additive light adds nothing to white chat, so every additive layer has an `_ink` twin that
+## compiles the same body with `blend_mix` and the `GALAXY_INK` define: the brightness the
+## additive pass would have summed is spent as alpha over the ink palette.
+static func light_theme_draws_ink_from_the_same_body_test() -> void:
+	for pair: Array in [[PARTICLE_SHADER, PARTICLE_INK_SHADER, PARTICLE_BODY],
+			[BACKDROP_SHADER, BACKDROP_INK_SHADER, BACKDROP_BODY],
+			[MOTE_SHADER, MOTE_INK_SHADER, MOTE_BODY]]:
+		var glow := FileAccess.get_file_as_string(pair[0])
+		var ink := FileAccess.get_file_as_string(pair[1])
+		var body_line := ""
+		for line: String in glow.split("\n"):
+			if line.contains("_body.gdshaderinc"):
+				body_line = line
+		assert(body_line != "", "%s includes no body" % pair[0])
+		assert(ink.contains(body_line), "%s must share the body of %s" % [pair[1], pair[0]])
+		assert(ink.contains("#define GALAXY_INK"))
+		assert(FileAccess.get_file_as_string(pair[2]).contains("#ifdef GALAXY_INK"))
+	var common := FileAccess.get_file_as_string("res://agent/ui/visuals/galaxy/galaxy_common.gdshaderinc")
+	assert(common.contains("vec3 galaxy_ink_tint("))
+	assert(common.contains("float galaxy_ink_level("))
+	# the light layer's ink pass keeps the structures that read as shapes (photon ring, shockwave,
+	# streak) and drops the bloom: a bloom taken off a white frame only smears it grey
+	var light_ink := FileAccess.get_file_as_string(LIGHT_INK_SHADER)
+	assert(not light_ink.contains("hint_screen_texture"))
+	assert(not light_ink.contains("textureLod"))
+	assert(light_ink.contains("ring"))
+	pass
+
+
+## The effect has to follow the page: a single additive look is invisible on a white one.
+static func effect_follows_the_theme_test() -> void:
+	var effect := FileAccess.get_file_as_string(EFFECT_SCRIPT)
+	assert(effect.contains("gdf.events.theme_changed.connect(on_theme_changed)"))
+	assert(effect.contains("static func uses_ink() -> bool:"))
+	assert(effect.contains("ThemeColor.is_dark_theme()"))
+	assert(effect.contains("particle_material.shader = particle_shader()"))
+	assert(effect.contains("forms.apply_theme("))
 	pass
 
 
@@ -261,7 +313,7 @@ static func no_text_no_audio_no_letterbox_test() -> void:
 		assert(not source.contains("uLetterbox"))
 		assert(not source.contains("AudioStream"))
 		assert(not source.contains("Audio."))
-	for path: String in [PARTICLE_SHADER, MOTE_SHADER, BACKDROP_SHADER, LIGHT_SHADER, LENS_SHADER]:
+	for path: String in [PARTICLE_BODY, MOTE_BODY, BACKDROP_BODY, LIGHT_SHADER, LENS_SHADER]:
 		var source := FileAccess.get_file_as_string(path)
 		assert(not source.contains("font"))
 		assert(not source.contains("draw_string"))

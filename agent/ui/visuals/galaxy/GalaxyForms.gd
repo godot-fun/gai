@@ -20,6 +20,16 @@ const TICK_COLOR := Color(1.0, 0.83, 0.56)
 
 var weights := PackedFloat32Array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
 var fade := 1.0
+## The bright warm tick reads as light on a dark page; on a white one it washes out, so the marks
+## switch to the same ink the swarm is drawn with.
+var tick_color := TICK_COLOR
+
+
+## Called by [Galaxy] on `gdf.events.theme_changed`, and once at build time.
+func apply_theme(dark: bool) -> void:
+	tick_color = TICK_COLOR if dark else VisualColor.ink_color(TICK_COLOR)
+	queue_redraw()
+	pass
 
 
 func _ready() -> void:
@@ -54,7 +64,7 @@ func _draw() -> void:
 	for index in range(count):
 		var weight := clampf(weights[index], 0.0, 1.0)
 		var width := base_width + extra * weight
-		var color := TICK_COLOR
+		var color := tick_color
 		color.a = (0.14 + 0.66 * weight) * fade
 		draw_rect(Rect2(x, y, width, height), color)
 		x += width + gap

@@ -15,15 +15,55 @@ what an overlay on a live interface cannot do (see [Deviations](#deviations)).
 |---|---|---|
 | `galaxy_common.gdshaderinc` | `shaders/noise.glsl` | simplex noise, flow field, hashing, gaussian scatter |
 | `galaxy_shapes.gdshaderinc` | `shaders/shapes.glsl` | the nineteen forms, as `Shape` records generated from 8 seeds per particle |
-| `galaxy_particle.gdshader` | `shaders/particle.vert.glsl`, `particle.frag.glsl` | the swarm: projection, morph, DOF/bokeh, diffraction spikes |
-| `galaxy_motes.gdshader` | `gpu/DepthLayers.ts` (`Motes`) | foreground dust, always out of focus |
-| `galaxy_backdrop.gdshader` | `postShaders.ts` (`backdropFrag`), `gpu/Backdrop.ts` | deep-space dust and the far star field |
+| `galaxy_particle_body.gdshaderinc` | `shaders/particle.vert.glsl`, `particle.frag.glsl` | the swarm: projection, morph, DOF/bokeh, diffraction spikes |
+| `galaxy_particle.gdshader` / `_ink` | — | the two wrappers of that body: `blend_add` (dark) and `blend_mix` (light) |
+| `galaxy_motes_body.gdshaderinc` | `gpu/DepthLayers.ts` (`Motes`) | foreground dust, always out of focus |
+| `galaxy_motes.gdshader` / `_ink` | — | the two wrappers of the mote body |
+| `galaxy_backdrop_body.gdshaderinc` | `postShaders.ts` (`backdropFrag`), `gpu/Backdrop.ts` | deep-space dust and the far star field |
+| `galaxy_backdrop.gdshader` / `_ink` | — | the two wrappers of the sky body |
 | `galaxy_light.gdshader` | `gpu/PostFX.ts` (bloom, flare), `lensFrag` (photon ring) | additive light: bloom, photon ring, shockwave, anamorphic streak, grain |
+| `galaxy_light_ink.gdshader` | the same passes, kept as shapes | light-theme ink: photon ring, shockwave, streak, hot core; **no bloom** |
 | `galaxy_lens.gdshader` | `postShaders.ts` (`lensFrag`) | Einstein deflection, event-horizon shadow, pointer micro-lens |
 | `GalaxyUniverse.gd` | `app/Universe.ts` | morph state, collapse, blast, birth, heartbeat, **form queue** |
 | `GalaxyCamera.gd` | `app/CameraRig.ts` | one shot per form, damped springs, dolly-zoom, crane, handheld, blast kick |
 | `GalaxyForms.gd` | `ui/UI.ts` form list | text-free form indicator, one mark per form |
 | `Galaxy.gd` | `app/App.ts` | layer stack, uniforms, agent-event wiring |
+
+## Light theme
+
+Additive light is invisible on white chat — adding light to white leaves white, which is why the
+effect reads as "nothing at all" on a light page. Every additive layer therefore has an `_ink`
+twin that compiles the **same body** and differs only in `render_mode` and the `GALAXY_INK`
+define:
+
+| Layer | Dark | Light |
+|---|---|---|
+| backdrop | `galaxy_backdrop.gdshader` (`blend_add`) | `galaxy_backdrop_ink.gdshader` (`blend_mix`) |
+| swarm | `galaxy_particle.gdshader` (`blend_add`) | `galaxy_particle_ink.gdshader` (`blend_mix`) |
+| motes | `galaxy_motes.gdshader` (`blend_add`) | `galaxy_motes_ink.gdshader` (`blend_mix`) |
+| cinema light | `galaxy_light.gdshader` (`blend_add`) | `galaxy_light_ink.gdshader` (`blend_mix`) |
+| lens | `galaxy_lens.gdshader` (`mix`, masked) | unchanged |
+
+What changes under `GALAXY_INK`:
+
+* **Brightness becomes coverage.** The additive pass writes `COLOR.a = 1` and sums light; the ink
+  pass spends that sum as alpha, so the composition — every form, every morph, every blast — is
+  unchanged and only the medium differs (`alpha ≈ luminance × vertex alpha × gain`). The two gains
+  live beside their bodies (`GALAXY_INK_GAIN`): the swarm is authored at a visible ~0.19, the motes
+  at a nearly invisible ~0.03, so each needs its own multiplier.
+* **The palette is ink, not neon.** `galaxy_ink_tint` in `galaxy_common.gdshaderinc` keeps the hue
+  of a star and drops its value into the 0.06–0.42 band; a near-white star loses its chroma and
+  falls back to slate, otherwise the white-hot cores of a collapse read as saturated green-blue.
+  Every form keeps the colour it was authored with, so `COMET` stays teal and `UMBRA` stays warm.
+* **The sky loses its dust.** A dark gradient wash over white chat reads as a dirty screen, so the
+  sky keeps only the far star field, as faint specks (`alpha ≤ 0.28`).
+* **The cinema light drops the bloom.** A bloom taken off a white frame only smears it grey; the
+  ring, the shockwave and the streak survive as ink, and the light pass no longer samples the
+  screen at all.
+* **The form marks follow.** `GalaxyForms.apply_theme` swaps the warm tick for the same ink band.
+
+`Galaxy.apply_theme` swaps the shaders on the existing materials on `gdf.events.theme_changed`, so
+the multimeshes are never rebuilt and a theme switch costs one shader bind per layer.
 
 ## The forms
 
@@ -189,6 +229,9 @@ as one blast, not a strobe.
 | 5 | `ColorRect` lens | `galaxy_lens.gdshader` | mix, masked | gravitational lens and event-horizon shadow |
 | 6 | `Control` forms | `GalaxyForms.gd` | — | one mark per form, no text |
 
+Layers 1–4 swap to their `_ink` twin on a light page (see **Light theme**); layer 5 already blends
+with `mix` and only composites inside the disk around the horizon, so it serves both themes.
+
 Nothing is uploaded per particle: `INSTANCE_ID` is hashed into the eight seeds the forms
 consume, and the vertex shader writes the quad position, size, colour and alpha. A frame costs
 one instanced draw call for the swarm.
@@ -200,6 +243,7 @@ one instanced draw call for the swarm.
 | GPGPU ping-pong (`position.glsl`, `velocity.glsl`) integrating springs, vortex, blast | the same motion in closed form per vertex: blended target, flow turbulence, collapse pull, blast impulse | a 2D canvas has no persistent compute texture; closed form keeps every particle on the GPU and one draw call |
 | UnrealBloom + anamorphic blur chain | bright-pass over the backbuffer's mip chain in `galaxy_light` | no render-target chain in a 2D overlay; the mip taps bloom the star field just as well |
 | Final ACES grade, vignette, grain over the whole frame | additive bloom/flare/grain; no global grade | an agent overlay may add light but must not tint or darken the interface behind it |
+| The original only ever runs on black | additive twins for the dark theme and `_ink` twins for the light one | an additive pass sums to nothing on a white page, so without the twins the effect is invisible there |
 | Letterbox bars (2.39:1) | none | requested |
 | Title, telemetry, hint, chapter cards, reticle, form labels | none | requested |
 | Synthesized WebAudio score | none | requested |

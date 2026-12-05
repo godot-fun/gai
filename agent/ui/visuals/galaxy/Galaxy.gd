@@ -22,15 +22,26 @@ extends VisualEffect
 ## Layers, bottom to top:
 ##   1. deep space (dust gradient + far stars)            — galaxy_backdrop.gdshader  (additive)
 ##   2. the swarm (procedural forms)                      — galaxy_particle.gdshader   (additive)
-##   3. foreground motes, always out of focus             — galaxy_particle.gdshader   (additive)
+##   3. foreground motes, always out of focus             — galaxy_motes.gdshader      (additive)
 ##   4. bloom, photon ring, shockwave, flare, grain       — galaxy_light.gdshader      (additive)
 ##   5. gravitational lens + event horizon                — galaxy_lens.gdshader       (masked)
 ##   6. form indicator, one mark per form (no text)        — GalaxyForms
+##
+## Additive light is invisible on white chat — adding light to white leaves white — so every
+## additive layer has an `_ink` twin that compiles **the same body** with `blend_mix` and the
+## `GALAXY_INK` define: the brightness the additive pass would have summed is spent as alpha over
+## the dark palette in `galaxy_common.gdshaderinc`. [method apply_theme] swaps them on
+## `gdf.events.theme_changed`, so the same composition reads as light on a dark page and as ink on
+## a white one.
 
 const PARTICLE_SHADER: Shader = preload("res://agent/ui/visuals/galaxy/galaxy_particle.gdshader")
+const PARTICLE_INK_SHADER: Shader = preload("res://agent/ui/visuals/galaxy/galaxy_particle_ink.gdshader")
 const BACKDROP_SHADER: Shader = preload("res://agent/ui/visuals/galaxy/galaxy_backdrop.gdshader")
+const BACKDROP_INK_SHADER: Shader = preload("res://agent/ui/visuals/galaxy/galaxy_backdrop_ink.gdshader")
 const MOTE_SHADER: Shader = preload("res://agent/ui/visuals/galaxy/galaxy_motes.gdshader")
+const MOTE_INK_SHADER: Shader = preload("res://agent/ui/visuals/galaxy/galaxy_motes_ink.gdshader")
 const LIGHT_SHADER: Shader = preload("res://agent/ui/visuals/galaxy/galaxy_light.gdshader")
+const LIGHT_INK_SHADER: Shader = preload("res://agent/ui/visuals/galaxy/galaxy_light_ink.gdshader")
 const LENS_SHADER: Shader = preload("res://agent/ui/visuals/galaxy/galaxy_lens.gdshader")
 
 const STAR_COUNT_DESKTOP := 65536
@@ -67,6 +78,49 @@ var pointer_primed := false
 func _ready() -> void:
 	super()
 	build_layers()
+	gdf.events.theme_changed.connect(on_theme_changed)
+	apply_theme()
+	pass
+
+
+## Light chat gets ink instead of light. The `_ink` wrappers compile the same bodies as the
+## additive shaders, so only `render_mode` and the palette differ and the two looks cannot drift.
+static func uses_ink() -> bool:
+	return not ThemeColor.is_dark_theme()
+
+
+func backdrop_shader() -> Shader:
+	return BACKDROP_INK_SHADER if uses_ink() else BACKDROP_SHADER
+
+
+func particle_shader() -> Shader:
+	return PARTICLE_INK_SHADER if uses_ink() else PARTICLE_SHADER
+
+
+func mote_shader() -> Shader:
+	return MOTE_INK_SHADER if uses_ink() else MOTE_SHADER
+
+
+func light_shader() -> Shader:
+	return LIGHT_INK_SHADER if uses_ink() else LIGHT_SHADER
+
+
+func on_theme_changed() -> void:
+	apply_theme()
+	pass
+
+
+## Swapping the shader on the existing materials keeps the instanced swarm alive: the multimeshes
+## are never rebuilt, so a theme switch costs one shader bind per layer plus the form marks.
+func apply_theme() -> void:
+	if backdrop_material == null:
+		return
+	backdrop_material.shader = backdrop_shader()
+	particle_material.shader = particle_shader()
+	mote_material.shader = mote_shader()
+	light_material.shader = light_shader()
+	forms.apply_theme(not uses_ink())
+	push_uniforms()
 	pass
 
 
@@ -97,15 +151,15 @@ func _process(delta: float) -> void:
 
 func build_layers() -> void:
 	backdrop_material = ShaderMaterial.new()
-	backdrop_material.shader = BACKDROP_SHADER
+	backdrop_material.shader = backdrop_shader()
 	backdrop = make_surface("Backdrop", backdrop_material)
 
 	particle_material = ShaderMaterial.new()
-	particle_material.shader = PARTICLE_SHADER
+	particle_material.shader = particle_shader()
 	star_layer = make_particle_layer(star_count(), particle_material)
 
 	mote_material = ShaderMaterial.new()
-	mote_material.shader = MOTE_SHADER
+	mote_material.shader = mote_shader()
 	var motes := MultiMeshInstance2D.new()
 	motes.multimesh = build_multimesh(mote_count())
 	motes.material = mote_material
@@ -113,7 +167,7 @@ func build_layers() -> void:
 	add_child(motes)
 
 	light_material = ShaderMaterial.new()
-	light_material.shader = LIGHT_SHADER
+	light_material.shader = light_shader()
 	light = make_surface("Light", light_material)
 
 	lens_material = ShaderMaterial.new()

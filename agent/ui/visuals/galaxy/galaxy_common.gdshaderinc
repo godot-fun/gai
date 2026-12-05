@@ -100,3 +100,24 @@ vec2 gauss2(vec2 u) {
 	return r * vec2(cos(a), sin(a));
 }
 
+// Light theme. Additive light adds nothing to white chat — adding light to white leaves white —
+// so the `_ink` variants compile the same bodies with `blend_mix` and spend the brightness the
+// additive pass would have summed as alpha instead. The palette therefore becomes dark ink: the
+// hue survives, the value drops into the 0.05–0.46 band, and the frame reads as ink on paper.
+#ifdef GALAXY_INK
+float galaxy_ink_level(vec3 light_col) {
+	return dot(light_col, vec3(0.299, 0.587, 0.114));
+}
+
+// A bright star colour becomes dark ink of the same hue, never brighter than the ink band. A
+// near-white star (most of the swarm) has no hue to keep, so its chroma fades the tint back to the
+// slate the page reads as ink — otherwise white-hot cores turn a saturated green-blue.
+vec3 galaxy_ink_tint(vec3 light_col) {
+	float peak = max(max(light_col.r, light_col.g), light_col.b);
+	float low = min(min(light_col.r, light_col.g), light_col.b);
+	vec3 hue = light_col / max(peak, 1e-4);
+	float chroma = clamp((peak - low) / max(peak, 1e-4) * 1.7, 0.0, 1.0);
+	vec3 ink = mix(vec3(0.15, 0.18, 0.30), hue, chroma * 0.85);
+	return clamp(ink * 0.62, vec3(0.06), vec3(0.42));
+}
+#endif
