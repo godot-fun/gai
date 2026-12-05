@@ -14,6 +14,9 @@ const COLLAPSE_UNCHANGED_ICON_PATH := "res://agent/asset/image/ui/unfold_less.sv
 const EXPAND_UNCHANGED_ICON_PATH := "res://agent/asset/image/ui/unfold_more.svg"
 ## Rasterize UI SVGs oversized; icon_max_width trims them back to the icon token so they stay crisp.
 const ICON_RASTER_SCALE := 2.0
+## Custom gutter showing real source line numbers while collapsed; marker lines carry their gap
+## index as gutter metadata, which TextEdit keeps attached to the line as text is edited around it.
+const SOURCE_LINE_GUTTER := 0
 
 var files: Array[GitDiffFile] = []
 var workspace: String = ""
@@ -55,16 +58,15 @@ var collapse_unchanged := false
 ## Applied after the first live diff finishes so the initial state can be restored without
 ## collapsing before the hunk list exists.
 var initial_collapse_pending := false
+## Full source text of each side while collapsed; the right one follows every valid edit.
 var collapsed_left_source := ""
 var collapsed_right_source := ""
+## Display line to zero-based source line; -1 for a collapsed marker line. Empty when not collapsed.
 var collapsed_left_line_map: Array[int] = []
 var collapsed_right_line_map: Array[int] = []
-## Display-line index to collapsed-gap index for the left editor.
-var collapsed_left_markers: Dictionary[int, int] = {}
-## Display-line index to collapsed-gap index for the right editor.
-var collapsed_right_markers: Dictionary[int, int] = {}
-## Set-like map of collapsed-gap indices that the user has expanded.
-var expanded_collapsed_gaps: Dictionary[int, bool] = {}
+## Hidden source lines of each still-collapsed gap, keyed by gap index.
+var collapsed_left_gaps: Dictionary[int, PackedStringArray] = {}
+var collapsed_right_gaps: Dictionary[int, PackedStringArray] = {}
 
 
 func _init() -> void:
@@ -286,6 +288,10 @@ func make_code_edit(editable: bool) -> CodeEdit:
 	# look selected and compete with those colors in the editable pane.
 	edit.highlight_current_line = false
 	edit.caret_blink = editable
+	edit.add_gutter(SOURCE_LINE_GUTTER)
+	edit.set_gutter_name(SOURCE_LINE_GUTTER, "source_line")
+	edit.set_gutter_type(SOURCE_LINE_GUTTER, TextEdit.GUTTER_TYPE_STRING)
+	edit.set_gutter_draw(SOURCE_LINE_GUTTER, false)
 	return edit
 
 
@@ -387,72 +393,82 @@ func set_collapse_unchanged(enabled: bool) -> void:
 	if enabled and displayed_hunks.is_empty():
 		return
 	if enabled:
+		var caret_source := right_edit.get_caret_line()
 		collapsed_left_source = left_edit.text
 		collapsed_right_source = right_edit.text
-		expanded_collapsed_gaps.clear()
 		collapse_unchanged = true
 		build_collapsed_view()
+		right_edit.set_caret_line(source_to_display_nearest(collapsed_right_line_map, caret_source))
+		right_edit.set_caret_column(0)
+		right_edit.adjust_viewport_to_caret()
 	else:
+		var caret_source := display_to_source_line(collapsed_right_line_map, right_edit.get_caret_line())
 		collapse_unchanged = false
 		suppress_text_changed = true
 		left_edit.text = collapsed_left_source
 		right_edit.text = collapsed_right_source
 		suppress_text_changed = false
-		left_edit.editable = false
-		right_edit.editable = files[selected_index].can_edit()
 		collapsed_left_source = StringUtils.EMPTY
 		collapsed_right_source = StringUtils.EMPTY
 		collapsed_left_line_map.clear()
 		collapsed_right_line_map.clear()
-		collapsed_left_markers.clear()
-		collapsed_right_markers.clear()
-		expanded_collapsed_gaps.clear()
-		connector.visible = true
-		connector.custom_minimum_size.x = ControlSize.lg
+		collapsed_left_gaps.clear()
+		collapsed_right_gaps.clear()
+		show_source_line_gutter(false)
+		right_edit.set_caret_line(clampi(caret_source, 0, right_edit.get_line_count() - 1))
+		right_edit.set_caret_column(0)
+		right_edit.adjust_viewport_to_caret()
 		apply_syntax_highlighting(files[selected_index].display_path())
 		paint_changed_lines()
-	connector.queue_redraw()
+	connector.set_hunks(display_hunks(), selected_hunk)
 	refresh_actions()
 	refresh_collapse_button()
 	sync_heading_widths()
 	pass
 
 
+## Rebuilds both panes from the full sources: changed regions plus context stay real, editable
+## lines; every other run of lines becomes one marker line that maps back to its hidden source.
 func build_collapsed_view() -> void:
-	collapsed_left_line_map.clear()
-	collapsed_right_line_map.clear()
-	collapsed_left_markers.clear()
-	collapsed_right_markers.clear()
-	var left_text := build_collapsed_text(collapsed_left_source, true, collapsed_left_line_map, collapsed_left_markers)
-	var right_text := build_collapsed_text(collapsed_right_source, false, collapsed_right_line_map, collapsed_right_markers)
+	collapsed_left_gaps.clear()
+	collapsed_right_gaps.clear()
+	var left_markers: Dictionary[int, int] = {}
+	var right_markers: Dictionary[int, int] = {}
+	var left_text := build_collapsed_text(collapsed_left_source, true, collapsed_left_gaps, left_markers)
+	var right_text := build_collapsed_text(collapsed_right_source, false, collapsed_right_gaps, right_markers)
 	suppress_text_changed = true
 	left_edit.text = left_text
 	right_edit.text = right_text
 	suppress_text_changed = false
+	for line: int in left_markers:
+		left_edit.set_line_gutter_metadata(line, SOURCE_LINE_GUTTER, left_markers[line])
+	for line: int in right_markers:
+		right_edit.set_line_gutter_metadata(line, SOURCE_LINE_GUTTER, right_markers[line])
+	# Undo must never resurrect a marker line without its metadata; it would be saved as code.
+	left_edit.clear_undo_history()
+	right_edit.clear_undo_history()
 	left_edit.editable = false
-	right_edit.editable = false
+	right_edit.editable = files[selected_index].can_edit()
+	refresh_collapsed_lines(left_edit, collapsed_left_gaps, collapsed_left_line_map)
+	refresh_collapsed_lines(right_edit, collapsed_right_gaps, collapsed_right_line_map)
+	show_source_line_gutter(true)
+	syncing_scroll = true
 	left_edit.scroll_vertical = 0.0
 	right_edit.scroll_vertical = 0.0
-	connector.visible = false
-	connector.custom_minimum_size.x = 0
+	syncing_scroll = false
 	apply_syntax_highlighting(files[selected_index].display_path())
 	paint_changed_lines()
+	connector.set_hunks(display_hunks(), selected_hunk)
 	refresh_actions()
 	refresh_collapse_button()
 	sync_heading_widths()
 	pass
 
 
-func build_collapsed_text(source_text: String, old_side: bool, line_map: Array[int], markers: Dictionary[int, int]) -> String:
+func build_collapsed_text(source_text: String, old_side: bool, gaps: Dictionary[int, PackedStringArray], markers: Dictionary[int, int]) -> String:
 	var source_lines := source_text.split(FileUtils.NEWLINE_LF, true)
 	var result := PackedStringArray()
 	var cursor := 0
-	if displayed_hunks.is_empty():
-		if not source_lines.is_empty():
-			result.append(StringUtils.format(I18n.t("git.unchanged_fragment"), source_lines.size()))
-			line_map.append(-1)
-			markers[0] = 0
-		return FileUtils.NEWLINE_LF.join(result)
 	for hunk_index in displayed_hunks.size():
 		var hunk := displayed_hunks[hunk_index]
 		var start := hunk.old_start - 1 if old_side else hunk.new_start - 1
@@ -460,35 +476,116 @@ func build_collapsed_text(source_text: String, old_side: bool, line_map: Array[i
 		var visible_start := clampi(start - COLLAPSED_CONTEXT_LINES, 0, source_lines.size())
 		var visible_end := clampi(start + maxi(count, 1) + COLLAPSED_CONTEXT_LINES, 0, source_lines.size())
 		if visible_start > cursor:
-			append_collapsed_gap(result, line_map, markers, source_lines, cursor, visible_start, hunk_index)
-		cursor = visible_start
+			append_collapsed_gap(result, gaps, markers, source_lines, cursor, visible_start, hunk_index)
+		cursor = maxi(cursor, visible_start)
 		for line_index in range(cursor, maxi(cursor, visible_end)):
 			result.append(source_lines[line_index])
-			line_map.append(line_index)
 		cursor = maxi(cursor, visible_end)
 	if cursor < source_lines.size():
-		append_collapsed_gap(result, line_map, markers, source_lines, cursor, source_lines.size(), displayed_hunks.size())
+		append_collapsed_gap(result, gaps, markers, source_lines, cursor, source_lines.size(), displayed_hunks.size())
 	return FileUtils.NEWLINE_LF.join(result)
 
 
-func append_collapsed_gap(result: PackedStringArray, line_map: Array[int], markers: Dictionary[int, int], source_lines: PackedStringArray, gap_start: int, gap_end: int, gap_index: int) -> void:
-	if expanded_collapsed_gaps.has(gap_index):
-		for line_index in range(gap_start, gap_end):
-			result.append(source_lines[line_index])
-			line_map.append(line_index)
-		return
-	var display_line := result.size()
-	result.append(StringUtils.format(I18n.t("git.unchanged_fragment"), gap_end - gap_start))
-	line_map.append(-1)
-	markers[display_line] = gap_index
+func append_collapsed_gap(result: PackedStringArray, gaps: Dictionary[int, PackedStringArray], markers: Dictionary[int, int], source_lines: PackedStringArray, gap_start: int, gap_end: int, gap_index: int) -> void:
+	markers[result.size()] = gap_index
+	gaps[gap_index] = source_lines.slice(gap_start, gap_end)
+	result.append(collapsed_gap_text(gap_end - gap_start))
 	pass
 
 
+func collapsed_gap_text(line_count: int) -> String:
+	return StringUtils.format(I18n.t("git.unchanged_fragment"), line_count)
+
+
+## Gap index stored on a marker line, or -1 for a real source line.
+func collapsed_gap_at(edit: CodeEdit, line: int) -> int:
+	var metadata: Variant = edit.get_line_gutter_metadata(line, SOURCE_LINE_GUTTER)
+	return metadata if typeof(metadata) == TYPE_INT else -1
+
+
+## Recomputes the display-to-source map and the source line-number gutter after any edit. Returns
+## false when an edit damaged a marker line, so the caller can discard that edit.
+func refresh_collapsed_lines(edit: CodeEdit, gaps: Dictionary[int, PackedStringArray], line_map: Array[int]) -> bool:
+	line_map.clear()
+	var seen: Dictionary[int, bool] = {}
+	var source_line := 0
+	var number_color := edit.get_theme_color("line_number_color")
+	for line in edit.get_line_count():
+		var gap := collapsed_gap_at(edit, line)
+		edit.set_line_gutter_item_color(line, SOURCE_LINE_GUTTER, number_color)
+		if gap < 0:
+			line_map.append(source_line)
+			edit.set_line_gutter_text(line, SOURCE_LINE_GUTTER, str(source_line + 1))
+			source_line += 1
+			continue
+		if seen.has(gap) or not gaps.has(gap) or edit.get_line(line) != collapsed_gap_text(gaps[gap].size()):
+			return false
+		seen[gap] = true
+		line_map.append(-1)
+		edit.set_line_gutter_text(line, SOURCE_LINE_GUTTER, "⋯")
+		source_line += gaps[gap].size()
+	var font := edit.get_theme_font("font")
+	var digits := str(maxi(source_line, 1)).length()
+	edit.set_gutter_width(SOURCE_LINE_GUTTER, ceili(font.get_string_size("0".repeat(digits), HORIZONTAL_ALIGNMENT_LEFT, -1, edit.get_theme_font_size("font_size")).x) + Margin.ma_2)
+	return seen.size() == gaps.size()
+
+
+## Full source text of a collapsed pane: marker lines expand back to the lines they hide.
+func collapsed_source_text(edit: CodeEdit, gaps: Dictionary[int, PackedStringArray]) -> String:
+	var lines := PackedStringArray()
+	for line in edit.get_line_count():
+		var gap := collapsed_gap_at(edit, line)
+		if gap >= 0:
+			lines.append_array(gaps[gap])
+		else:
+			lines.append(edit.get_line(line))
+	return FileUtils.NEWLINE_LF.join(lines)
+
+
+func show_source_line_gutter(collapsed: bool) -> void:
+	for edit in [left_edit, right_edit]:
+		edit.gutters_draw_line_numbers = not collapsed
+		edit.set_gutter_draw(SOURCE_LINE_GUTTER, collapsed)
+	pass
+
+
+func left_source_text() -> String:
+	return collapsed_left_source if collapse_unchanged else left_edit.text
+
+
+func right_source_text() -> String:
+	return collapsed_right_source if collapse_unchanged else right_edit.text
+
+
+## Expands one gap in place on both sides so edits and the caret survive.
 func expand_collapsed_gap(gap_index: int) -> void:
 	if not collapse_unchanged:
 		return
-	expanded_collapsed_gaps[gap_index] = true
-	build_collapsed_view()
+	expand_gap_in_edit(left_edit, collapsed_left_gaps, gap_index)
+	expand_gap_in_edit(right_edit, collapsed_right_gaps, gap_index)
+	refresh_collapsed_lines(left_edit, collapsed_left_gaps, collapsed_left_line_map)
+	refresh_collapsed_lines(right_edit, collapsed_right_gaps, collapsed_right_line_map)
+	apply_changed_lines(displayed_changed)
+	connector.set_hunks(display_hunks(), selected_hunk)
+	pass
+
+
+func expand_gap_in_edit(edit: CodeEdit, gaps: Dictionary[int, PackedStringArray], gap_index: int) -> void:
+	if not gaps.has(gap_index):
+		return
+	for line in edit.get_line_count():
+		if collapsed_gap_at(edit, line) != gap_index:
+			continue
+		var was_editable := edit.editable
+		edit.editable = true
+		suppress_text_changed = true
+		edit.set_line_gutter_metadata(line, SOURCE_LINE_GUTTER, null)
+		edit.set_line(line, FileUtils.NEWLINE_LF.join(gaps[gap_index]))
+		suppress_text_changed = false
+		edit.editable = was_editable
+		edit.clear_undo_history()
+		break
+	gaps.erase(gap_index)
 	pass
 
 
@@ -508,10 +605,9 @@ func on_collapsed_edit_gui_input(edit: CodeEdit, event: InputEvent) -> void:
 	var mouse_event := event as InputEventMouseButton
 	if not mouse_event.pressed or mouse_event.button_index != MOUSE_BUTTON_LEFT:
 		return
-	var line := edit.get_line_column_at_pos(Vector2i(mouse_event.position)).y
-	var markers: Dictionary[int, int] = collapsed_left_markers if edit == left_edit else collapsed_right_markers
-	if markers.has(line):
-		expand_collapsed_gap(int(markers[line]))
+	var gap := collapsed_gap_at(edit, edit.get_line_column_at_pos(Vector2i(mouse_event.position)).y)
+	if gap >= 0:
+		expand_collapsed_gap(gap)
 		edit.accept_event()
 	pass
 
@@ -538,13 +634,13 @@ func apply_syntax_highlighting(file_path: String) -> void:
 ## Full text snapshots are compared by Git; binary entries keep their cached changed-line metadata.
 func paint_changed_lines() -> void:
 	var file := files[selected_index]
-	if collapse_unchanged:
-		apply_changed_lines(displayed_changed)
-	elif not file.binary:
-		run_current_git_diff()
-	else:
+	if file.binary:
 		displayed_changed = file.changed_lines
 		apply_changed_lines(displayed_changed)
+		return
+	if collapse_unchanged:
+		apply_changed_lines(displayed_changed)
+	run_current_git_diff()
 	pass
 
 
@@ -553,33 +649,73 @@ func apply_changed_lines(changed: GitDiffParser.ChangedLines) -> void:
 		left_edit.set_line_background_color(line, Color(0, 0, 0, 0))
 	for line in right_edit.get_line_count():
 		right_edit.set_line_background_color(line, Color(0, 0, 0, 0))
+	var left_index := invert_line_map(collapsed_left_line_map)
+	var right_index := invert_line_map(collapsed_right_line_map)
 	for line_number: int in changed.old_lines:
-		var index := source_to_display_line(collapsed_left_line_map, line_number - 1)
+		var index: int = left_index.get(line_number - 1, -1) if not collapsed_left_line_map.is_empty() else line_number - 1
 		if index >= 0 and index < left_edit.get_line_count():
 			left_edit.set_line_background_color(index, Color(Colors.error, CHANGED_LINE_ALPHA))
 	for line_number: int in changed.new_lines:
-		var index := source_to_display_line(collapsed_right_line_map, line_number - 1)
+		var index: int = right_index.get(line_number - 1, -1) if not collapsed_right_line_map.is_empty() else line_number - 1
 		if index >= 0 and index < right_edit.get_line_count():
 			right_edit.set_line_background_color(index, Color(Colors.success, CHANGED_LINE_ALPHA))
 	pass
 
 
-func source_to_display_line(line_map: Array[int], source_line: int) -> int:
-	if line_map.is_empty():
-		return source_line
+static func invert_line_map(line_map: Array[int]) -> Dictionary[int, int]:
+	var result: Dictionary[int, int] = {}
 	for display_line in line_map.size():
-		if line_map[display_line] == source_line:
-			return display_line
-	return -1
+		if line_map[display_line] >= 0:
+			result[line_map[display_line]] = display_line
+	return result
+
+
+## Display line for a zero-based source line; a hidden line resolves to the marker hiding it.
+static func source_to_display_nearest(line_map: Array[int], source_line: int) -> int:
+	if line_map.is_empty():
+		return maxi(source_line, 0)
+	for display_line in line_map.size():
+		var mapped := line_map[display_line]
+		if mapped < 0 or mapped < source_line:
+			continue
+		if mapped > source_line and display_line > 0 and line_map[display_line - 1] < 0:
+			return display_line - 1
+		return display_line
+	return line_map.size() - 1
+
+
+## Zero-based source line for a display line; a marker resolves to the next visible source line.
+static func display_to_source_line(line_map: Array[int], display_line: int) -> int:
+	if line_map.is_empty():
+		return display_line
+	for index in range(clampi(display_line, 0, line_map.size() - 1), line_map.size()):
+		if line_map[index] >= 0:
+			return line_map[index]
+	for index in range(mini(display_line, line_map.size() - 1), -1, -1):
+		if line_map[index] >= 0:
+			return line_map[index]
+	return 0
+
+
+## Hunks in display-line space for the connector; identical to the source hunks when expanded.
+func display_hunks() -> Array[GitDiffParser.DiffHunk]:
+	if not collapse_unchanged:
+		return displayed_hunks
+	var result: Array[GitDiffParser.DiffHunk] = []
+	for hunk in displayed_hunks:
+		var old_start := source_to_display_nearest(collapsed_left_line_map, hunk.old_start - 1) + 1 if hunk.old_start > 0 else 0
+		var new_start := source_to_display_nearest(collapsed_right_line_map, hunk.new_start - 1) + 1 if hunk.new_start > 0 else 0
+		result.append(GitDiffParser.DiffHunk.new(old_start, hunk.old_count, new_start, hunk.new_count))
+	return result
 
 
 func run_current_git_diff() -> void:
-	if not is_inside_tree() or collapse_unchanged:
+	if not is_inside_tree():
 		return
-	var old_text := left_edit.text
-	var new_text := right_edit.text
+	var old_text := left_source_text()
+	var new_text := right_source_text()
 	var result := await GitHelper.async_diff_texts(old_text, new_text)
-	if not is_inside_tree() or old_text != left_edit.text or new_text != right_edit.text:
+	if not is_inside_tree() or old_text != left_source_text() or new_text != right_source_text():
 		return
 	if result.exit_code != 0 and result.exit_code != 1:
 		Log.error("live git diff failed exit:[{}] output:[{}]", result.exit_code, result.output.build_string())
@@ -590,7 +726,7 @@ func run_current_git_diff() -> void:
 	selected_hunk = -1 if displayed_hunks.is_empty() else clampi(selected_hunk, 0, displayed_hunks.size() - 1)
 	apply_changed_lines(displayed_changed)
 	refresh_hunk_controls()
-	connector.set_hunks(displayed_hunks, selected_hunk)
+	connector.set_hunks(display_hunks(), selected_hunk)
 	if initial_collapse_pending:
 		initial_collapse_pending = false
 		if GitSetting.get_collapse_unchanged():
@@ -622,38 +758,48 @@ func select_relative_hunk(offset: int) -> void:
 		return
 	selected_hunk = posmod(selected_hunk + offset, displayed_hunks.size())
 	var hunk := displayed_hunks[selected_hunk]
-	var target_line := clampi(source_to_display_line(collapsed_right_line_map, hunk.new_start - 1), 0, right_edit.get_line_count() - 1)
+	var target_line := clampi(source_to_display_nearest(collapsed_right_line_map, hunk.new_start - 1), 0, right_edit.get_line_count() - 1)
 	right_edit.set_caret_line(target_line)
 	right_edit.set_caret_column(0)
 	syncing_scroll = true
-	left_edit.scroll_vertical = maxf(float(source_to_display_line(collapsed_left_line_map, hunk.old_start - 1)) - 3.0, 0.0)
+	left_edit.scroll_vertical = maxf(float(source_to_display_nearest(collapsed_left_line_map, hunk.old_start - 1)) - 3.0, 0.0)
 	right_edit.scroll_vertical = maxf(float(target_line) - 3.0, 0.0)
 	syncing_scroll = false
 	refresh_hunk_controls()
-	connector.set_hunks(displayed_hunks, selected_hunk)
+	connector.set_hunks(display_hunks(), selected_hunk)
 	# Button clicks must hand keyboard input straight back to the editable pane.
 	right_edit.grab_focus.call_deferred()
 	pass
 
 
 func is_dirty() -> bool:
-	return right_edit.text != baseline_text
+	return right_source_text() != baseline_text
 
 
 func refresh_actions() -> void:
 	var editable := files[selected_index].can_edit()
-	revert_button.disabled = collapse_unchanged or not editable or right_edit.text == left_edit.text
+	revert_button.disabled = not editable or right_source_text() == left_source_text()
 	open_editor_button.disabled = current_file_path.is_empty()
 	pass
 
 
 func on_right_text_changed() -> void:
-	if not suppress_text_changed and not collapse_unchanged:
-		var line := right_edit.get_caret_line()
-		if line >= 0 and line < right_edit.get_line_count():
-			right_edit.set_line_background_color(line, Color(Colors.success, CHANGED_LINE_ALPHA))
-		refresh_actions()
-		run_current_git_diff()
+	if suppress_text_changed:
+		return
+	if collapse_unchanged:
+		if not refresh_collapsed_lines(right_edit, collapsed_right_gaps, collapsed_right_line_map):
+			# The edit touched a marker line; discard it by rebuilding from the last valid source.
+			var caret_source := display_to_source_line(collapsed_right_line_map, right_edit.get_caret_line())
+			build_collapsed_view()
+			right_edit.set_caret_line(source_to_display_nearest(collapsed_right_line_map, caret_source))
+			right_edit.adjust_viewport_to_caret()
+			return
+		collapsed_right_source = collapsed_source_text(right_edit, collapsed_right_gaps)
+	var line := right_edit.get_caret_line()
+	if line >= 0 and line < right_edit.get_line_count():
+		right_edit.set_line_background_color(line, Color(Colors.success, CHANGED_LINE_ALPHA))
+	refresh_actions()
+	run_current_git_diff()
 	pass
 
 
@@ -666,13 +812,7 @@ func select_relative(offset: int) -> void:
 
 
 func revert_current() -> void:
-	if collapse_unchanged:
-		set_collapse_unchanged(false)
-	suppress_text_changed = true
-	right_edit.text = left_edit.text
-	suppress_text_changed = false
-	refresh_actions()
-	paint_changed_lines()
+	replace_right_source(left_source_text(), 0)
 	pass
 
 
@@ -680,17 +820,28 @@ func revert_current() -> void:
 func revert_hunk(hunk_index: int) -> void:
 	if hunk_index < 0 or hunk_index >= displayed_hunks.size() or not files[selected_index].can_edit():
 		return
-	if collapse_unchanged:
-		set_collapse_unchanged(false)
 	var hunk := displayed_hunks[hunk_index]
+	replace_right_source(revert_hunk_text(left_source_text(), right_source_text(), hunk), hunk.new_start - 1)
+	pass
+
+
+## Replaces the whole right source; a collapsed view is rebuilt around the refreshed hunks.
+func replace_right_source(text: String, caret_source_line: int) -> void:
+	var was_collapsed := collapse_unchanged
+	if was_collapsed:
+		set_collapse_unchanged(false)
 	suppress_text_changed = true
-	right_edit.text = revert_hunk_text(left_edit.text, right_edit.text, hunk)
+	right_edit.text = text
 	suppress_text_changed = false
-	var caret_line := maxi(hunk.new_start - 1, 0)
-	right_edit.set_caret_line(mini(caret_line, right_edit.get_line_count() - 1))
+	right_edit.set_caret_line(clampi(caret_source_line, 0, right_edit.get_line_count() - 1))
 	right_edit.set_caret_column(0)
 	refresh_actions()
-	paint_changed_lines()
+	if not was_collapsed:
+		paint_changed_lines()
+		return
+	await run_current_git_diff()
+	if is_inside_tree() and not collapse_unchanged:
+		set_collapse_unchanged(true)
 	pass
 
 
@@ -716,8 +867,6 @@ static func revert_hunk_text(old_text: String, new_text: String, hunk: GitDiffPa
 ## Writes the editable snapshot only when the workspace still matches the post-run cache. This is
 ## optimistic concurrency control: an older chat diff must never overwrite a later agent/user edit.
 func save_current() -> Error:
-	if collapse_unchanged:
-		set_collapse_unchanged(false)
 	var file := files[selected_index]
 	if not file.can_edit() or not is_dirty():
 		return OK
@@ -730,11 +879,11 @@ func save_current() -> Error:
 	if exists_now != file.new_exists or current_text.sha256_text() != file.new_hash:
 		Alert.alert(I18n.t("git.save_conflict"), Colors.warning)
 		return ERR_BUSY
-	var write_error := FileUtils.write_string_to_file(target, right_edit.text)
+	var write_error := FileUtils.write_string_to_file(target, right_source_text())
 	if write_error != OK:
 		Alert.alert(StringUtils.format(I18n.t("git.save_failed"), file.new_path), Colors.error)
 		return write_error
-	baseline_text = right_edit.text
+	baseline_text = right_source_text()
 	file.new_text = baseline_text
 	file.new_hash = baseline_text.sha256_text()
 	file.new_exists = true
@@ -758,7 +907,13 @@ func sync_vertical_scroll(source: CodeEdit, target: CodeEdit, value: float) -> v
 	if syncing_scroll:
 		return
 	syncing_scroll = true
-	target.scroll_vertical = value if collapse_unchanged else map_diff_line(value, source == left_edit)
+	var from_left := source == left_edit
+	var source_map := collapsed_left_line_map if from_left else collapsed_right_line_map
+	var target_map := collapsed_right_line_map if from_left else collapsed_left_line_map
+	var fraction := value - floorf(value)
+	var source_line := float(display_to_source_line(source_map, floori(value))) + fraction
+	var target_line := map_diff_line(source_line, from_left)
+	target.scroll_vertical = float(source_to_display_nearest(target_map, floori(target_line))) + (target_line - floorf(target_line))
 	syncing_scroll = false
 	connector.queue_redraw()
 	pass
