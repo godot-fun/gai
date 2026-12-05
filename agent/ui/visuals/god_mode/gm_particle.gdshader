@@ -1,0 +1,193 @@
+shader_type canvas_item;
+render_mode blend_add, unshaded;
+
+// GOD MODE particle field — direct port of `src/shaders/particle.vert.glsl` and
+// `src/shaders/particle.frag.glsl`, with the GPGPU state folded into closed form.
+//
+// The WebGL original keeps velocity in a texture and integrates springs, collapse gravity,
+// vortex and blast impulses on the GPU. Godot's renderer has no ping-pong compute pass for a
+// 2D canvas, so this port expresses the same motion analytically: the blended form target,
+// the turbulent flow field, the collapse pull and the blast impulse are evaluated per vertex,
+// which keeps every particle on the GPU and costs one draw call.
+//
+#include "res://agent/ui/visuals/god_mode/gm_shapes.gdshaderinc"
+
+uniform float fade = 1.0;
+uniform float uBirth = 1.0;
+uniform float uCollapse = 0.0;
+uniform float uHorizon = 0.3;
+uniform float uConsume = 0.0;
+uniform float uBlast = 0.0;
+uniform float uBlastAge = 99.0;
+uniform float uEnergy = 0.0;
+uniform float uTurb = 0.15;
+uniform float uRecover = 1.0;
+
+uniform float uPointSize = 2.3;
+uniform float uPixelRatio = 1.0;
+uniform float uViewScale = 1.0;
+uniform float uAlphaScale = 0.14;
+uniform float uHoleViewZ = -9.0;
+uniform float uFocusDist = 9.0;
+uniform float uAperture = 1.3;
+uniform float uSpikes = 1.0;
+
+uniform vec3 cam_pos = vec3(0.0, 0.0, 8.0);
+uniform vec3 cam_right = vec3(1.0, 0.0, 0.0);
+uniform vec3 cam_up = vec3(0.0, 1.0, 0.0);
+uniform vec3 cam_forward = vec3(0.0, 0.0, -1.0);
+uniform vec2 frame_center = vec2(640.0, 360.0);
+uniform float focal = 640.0;
+
+varying vec3 v_color;
+varying float v_alpha;
+varying float v_bokeh;
+varying float v_spike;
+
+// A thin, enormous shell of primordial dust the swarm condenses out of.
+vec3 birth_shell(vec4 a, vec4 b) {
+	vec2 g1 = gauss2(b.xy);
+	vec2 g2 = gauss2(vec2(b.z, a.z));
+	vec3 dir = normalize(vec3(g1, g2.x) + 1e-5);
+	return dir * (7.0 + pow(hash11(a.z * 71.3 + b.x * 13.9), 0.6) * 12.0);
+}
+
+void vertex() {
+	uint id = uint(INSTANCE_ID) + 1u;
+	vec4 a = hash_seeds(hash_u(id * 0x9e3779b9u));
+	vec4 b = hash_seeds(hash_u(id * 0x85ebca6bu + 0x165667b1u));
+
+	// ── target from (blended) form ──
+	float mt = morph_progress(a, b);
+	Shape sh = mixed_shape(a, b);
+	vec3 p = sh.pos;
+	vec3 col = sh.color;
+	float size = sh.size;
+	float alpha = sh.alpha;
+	float transition = sin(PI * mt);
+
+	// ── turbulence: the same flow field the velocity pass samples ──
+	float turb = uTurb + transition * 2.2 + (1.0 - uRecover) * 2.6 + (1.0 - uBirth) * 1.5;
+	if (turb > 0.02) {
+		p += flow_noise(p * 0.32 + vec3(0.0, uTime * 0.06, uTime * 0.02)) * (turb * 0.22);
+	}
+	// a morph swirls the swarm before it settles
+	p = gm_rot_y(p, transition * 0.45);
+
+	// ── birth: dust spirals in from the shell ──
+	float birth = smoothstep(b.y * 0.75, b.y * 0.75 + 0.25, uBirth);
+	if (uBirth < 0.999) {
+		vec3 shell = gm_rot_y(birth_shell(a, b), (1.0 - uBirth) * 2.2);
+		p = mix(shell, p, birth);
+	}
+
+	// ── gravitational collapse: everything is pulled into a shrinking accretion disk ──
+	float cs = smoothstep(0.0, 0.55, uCollapse);
+	if (cs > 0.0) {
+		Shape hole = hole_shape(a, b, mix(1.0, 0.5, uCollapse));
+		p = mix(p, hole.pos, cs);
+		col = mix(col, hole.color, cs);
+		size = mix(size, hole.size, cs);
+		alpha = mix(alpha, hole.alpha, cs);
+		float heat = uCollapse * (1.0 - smoothstep(0.3, 2.6, length(p)));
+		col = mix(col, vec3(1.0, 0.62, 0.28) * 1.3, heat * 0.5);
+	}
+	// matter that fell through the horizon is gone; uConsume widens the band the hole eats
+	float band = uHorizon * (1.0 + uConsume * 1.6);
+	float consumed = smoothstep(0.02, 0.35, uCollapse) * (1.0 - smoothstep(uHorizon * 0.55, band, length(p)));
+	consumed *= 1.0 - smoothstep(0.001, 0.2, uBlast);
+
+	// ── detonation impulse (single frame in the original; integrated here) ──
+	float speed_now = 0.0;
+	if (uBlast > 0.001) {
+		vec3 jitter = (vec3(a.z, b.y, a.y) - 0.5) * 0.8;
+		vec3 dir = normalize(p + jitter + 1e-4);
+		vec3 disk_normal = gm_rot_x(vec3(0.0, 1.0, 0.0), DISK_TILT);
+		float planar = step(b.x, 0.55);
+		dir = normalize(mix(dir, dir - disk_normal * dot(dir, disk_normal) * 0.94, planar));
+		float rnd = hash11(a.w * 91.7 + b.x * 13.1);
+		float speed = uBlast * (4.0 + 17.0 * pow(rnd, 2.2));
+		float age = max(uBlastAge, 0.0);
+		// impulse speed, then the recovery spring hauls the matter back
+		speed_now = speed * exp(-age * 1.6);
+		p += dir * speed * (1.0 - exp(-age * 3.2)) / 3.2 * exp(-age * 1.1);
+	}
+
+	// ── stellar luminosity function: many faint stars, a handful of brilliant ones ──
+	float h1 = hash11(b.x * 71.3 + a.w * 17.9);
+	float lum = 0.62 + 2.4 * pow(h1, 7.0);
+	float tj = hash11(a.z * 53.1 + b.y * 9.7) - 0.5;
+	col *= lum * vec3(1.0 + tj * 0.28, 1.0 + tj * 0.04, 1.0 - tj * 0.32);
+
+	// kinetic energy → white-hot ice-blue streaks
+	float hot = smoothstep(3.0, 22.0, speed_now);
+	col = mix(col, vec3(0.78, 0.9, 1.0) * 1.5, hot * 0.55);
+	col *= 1.0 + transition * 0.7 + uEnergy;
+
+	// ── camera: perspective projection in pixels ──
+	vec3 d = p - cam_pos;
+	float depth = dot(d, cam_forward);
+	vec2 screen = frame_center + vec2(dot(d, cam_right), -dot(d, cam_up)) * (focal / max(depth, 0.08));
+	if (depth < 0.05) {
+		alpha = 0.0;
+	}
+
+	// ── optics: depth of field. Out-of-focus stars spread into dim discs. ──
+	float defocus = depth - uFocusDist;
+	float coc = abs(defocus) * uAperture * uViewScale * uPixelRatio;
+	// aerial perspective: the far side of a structure cools and recedes
+	col *= mix(vec3(1.0), vec3(0.62, 0.74, 1.0), smoothstep(1.5, 9.0, defocus) * 0.6);
+
+	float px = uPointSize * size * uPixelRatio * uViewScale * (9.0 / max(depth, 0.1));
+	px *= (1.0 + hot * 0.5) * (0.85 + 0.15 * lum);
+	if (px < 1.3) {
+		alpha *= px / 1.3;
+		px = 1.3;
+	}
+
+	// the brightest in-focus stars catch the telescope's diffraction spikes
+	float spike = step(0.9984, hash11(a.y * 113.7 + b.z * 29.3)) * (1.0 - smoothstep(1.0, 4.0, coc)) * uSpikes;
+	float total = sqrt(px * px + coc * coc);
+	// energy is conserved as the disc grows
+	alpha *= max((px * px) / (total * total), 0.035);
+	if (spike > 0.0) {
+		total = max(total, 26.0 * uPixelRatio * uViewScale);
+		alpha *= 5.0;
+		col *= 1.4;
+	}
+	total = min(total, 96.0);
+
+	alpha *= birth * (1.0 - consumed) * uAlphaScale * fade;
+
+	VERTEX = screen + (UV - 0.5) * total;
+	v_color = col;
+	v_alpha = alpha;
+	v_bokeh = smoothstep(3.0, 12.0, coc) * (1.0 - spike);
+	v_spike = spike;
+}
+
+void fragment() {
+	vec2 c = UV * 2.0 - 1.0;
+	float d = dot(c, c);
+	if (d > 1.0) {
+		discard;
+	}
+	float r = sqrt(d);
+
+	// in focus: hot core + soft halo
+	float shape = exp(-d * 5.5) + exp(-d * 1.8) * 0.18;
+	// defocused: a flat lens disc with a faintly brighter rim, like real bokeh
+	float disc = (1.0 - smoothstep(0.82, 1.0, r)) * (0.7 + 0.7 * smoothstep(0.55, 0.95, r));
+	shape = mix(shape, disc * 0.6, v_bokeh);
+
+	if (v_spike > 0.0) {
+		// six-point diffraction spikes + a faint horizontal strut
+		float fall = (1.0 - r) * (1.0 - r);
+		float sp = exp(-abs(c.x) * 80.0)
+			+ exp(-abs(dot(c, vec2(0.5, 0.8660254))) * 80.0)
+			+ exp(-abs(dot(c, vec2(0.5, -0.8660254))) * 80.0);
+		sp += exp(-abs(c.y) * 140.0) * 0.45;
+		shape = exp(-d * 110.0) * 7.0 + exp(-d * 22.0) * 0.6 + sp * fall * 0.9;
+	}
+	COLOR = vec4(v_color * shape * v_alpha, 1.0);
+}

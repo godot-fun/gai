@@ -1,0 +1,241 @@
+class_name GodModeTest
+
+## Contract checks for the GOD MODE visual effect: registration, the five source forms, the
+## tool-call → form-change queue that keeps a fast agent from making the swarm jump, and the
+## presentation the port deliberately drops (text, audio, letterbox).
+
+const EFFECT_SCRIPT := "res://agent/ui/visuals/god_mode/GodMode.gd"
+const UNIVERSE_SCRIPT := "res://agent/ui/visuals/god_mode/GodModeUniverse.gd"
+const CAMERA_SCRIPT := "res://agent/ui/visuals/god_mode/GodModeCamera.gd"
+const FORMS_SCRIPT := "res://agent/ui/visuals/god_mode/GodModeForms.gd"
+const PARTICLE_SHADER := "res://agent/ui/visuals/god_mode/gm_particle.gdshader"
+const MOTE_SHADER := "res://agent/ui/visuals/god_mode/gm_motes.gdshader"
+const BACKDROP_SHADER := "res://agent/ui/visuals/god_mode/gm_backdrop.gdshader"
+const LIGHT_SHADER := "res://agent/ui/visuals/god_mode/gm_light.gdshader"
+const LENS_SHADER := "res://agent/ui/visuals/god_mode/gm_lens.gdshader"
+
+const STEP := 1.0 / 60.0
+
+
+static func visual_type_is_registered_test() -> void:
+	var effect := VisualControl.create_effect(VisualControl.Type.GOD_MODE)
+	assert(effect != null)
+	assert(effect is GodMode)
+	effect.free()
+	pass
+
+
+static func preview_registers_effect_test() -> void:
+	var source := FileAccess.get_file_as_string("res://agent/test/visual/VisualEffectPreview.gd")
+	assert(source.contains("VisualControl.Type.GOD_MODE"))
+	pass
+
+
+static func shaders_exist_test() -> void:
+	for path: String in [PARTICLE_SHADER, MOTE_SHADER, BACKDROP_SHADER, LIGHT_SHADER, LENS_SHADER]:
+		assert(load(path) is Shader)
+	var effect := GodMode.new()
+	assert(effect.star_count() > 0)
+	assert(effect.star_count() <= 80000)
+	assert(effect.mote_count() > 0)
+	assert(effect.mote_count() < effect.star_count())
+	effect.free()
+	pass
+
+
+## Every particle's position is generated on the GPU from its instance id: the CPU may never
+## upload per-particle data. The shaders must therefore not sample a simulation texture.
+static func particles_are_pure_gpu_test() -> void:
+	var particle := FileAccess.get_file_as_string(PARTICLE_SHADER)
+	assert(particle.contains("uint id = uint(INSTANCE_ID) + 1u;"))
+	assert(not particle.contains("sampler2D"))
+	assert(FileAccess.get_file_as_string(UNIVERSE_SCRIPT).contains("static func smooth01("))
+	pass
+
+
+static func forms_match_the_source_test() -> void:
+	assert(GodModeUniverse.FORM_COUNT == 5)
+	var names := ["GALAXY", "BLACK_HOLE", "DNA", "NEBULA", "SINGULARITY"]
+	for index in range(names.size()):
+		assert(GodModeUniverse.Form.keys()[index] == names[index])
+	assert(GodModeUniverse.BLACK_HOLE == 1)
+	pass
+
+
+static func shots_follow_the_source_test() -> void:
+	assert(GodModeCamera.SHOTS.size() == GodModeUniverse.FORM_COUNT)
+	# GALAXY: wide 3/4 hero with the subject pushed right of centre.
+	var galaxy: Dictionary = GodModeCamera.SHOTS[GodModeUniverse.Form.GALAXY]
+	assert(is_equal_approx(float(galaxy["fov"]), 44.0))
+	assert(is_equal_approx(float(galaxy["shift_x"]), 0.16))
+	# BLACK HOLE: long lens, near the disk plane, dead centre.
+	var hole: Dictionary = GodModeCamera.SHOTS[GodModeUniverse.Form.BLACK_HOLE]
+	assert(is_equal_approx(float(hole["fov"]), 30.0))
+	assert(is_equal_approx(float(hole["shift_x"]), 0.0))
+	# NEBULA: the wide-angle shot from inside the gas.
+	assert(is_equal_approx(float(GodModeCamera.SHOTS[GodModeUniverse.Form.NEBULA]["fov"]), 58.0))
+	pass
+
+
+static func camera_projection_matches_the_shader_test() -> void:
+	var camera := GodModeCamera.new()
+	var universe := GodModeUniverse.new()
+	camera.snap_shot(GodModeUniverse.Form.GALAXY)
+	camera.update(universe, STEP, 0.0, GodModeCamera.fit_distance(16.0 / 9.0), Vector2.ZERO, false)
+	var frame := Vector2(2560.0, 1440.0)
+	assert(camera.focal(frame.y) > 100.0)
+	# the off-axis lens shift moves the subject, never the perspective
+	var center := camera.center(frame)
+	assert(center.x > frame.x * 0.5)
+	# the singularity is always in front of the camera
+	assert(camera.origin_view_z() < 0.0)
+	assert(camera.cam_forward.dot(-camera.cam_pos) > 0.0)
+	assert(camera.hole_radius_normalized(frame.y) > 0.0)
+	pass
+
+
+static func a_tool_call_advances_one_form_test() -> void:
+	var universe := GodModeUniverse.new()
+	universe.rebirth()
+	settle(universe, 3.0)
+	assert(universe.form_b == GodModeUniverse.Form.GALAXY)
+	for step in range(GodModeUniverse.FORM_COUNT):
+		var before := universe.form_b
+		universe.request_form_change()
+		settle(universe, GodModeUniverse.MORPH_SECONDS + 0.4)
+		assert(universe.form_b == (before + 1) % GodModeUniverse.FORM_COUNT)
+		assert(universe.morph >= 1.0)
+	pass
+
+
+## The whole point of the queue: a burst of tools must not restart a morph half-way. Every
+## change has to wait for the swarm to land on the previous form.
+static func fast_tool_burst_never_jumps_test() -> void:
+	var universe := GodModeUniverse.new()
+	universe.rebirth()
+	settle(universe, 3.0)
+	var start := universe.form_b
+	for index in range(3):
+		universe.request_form_change()
+	assert(universe.pending_forms == 3)
+	var changes := 0
+	var morph_at_change: Array[float] = []
+	for step in range(600):
+		var previous_form := universe.form_b
+		var previous_morph := universe.morph
+		universe.update(STEP)
+		if universe.form_b != previous_form:
+			changes += 1
+			morph_at_change.append(previous_morph)
+	assert(changes == 3)
+	for previous_morph: float in morph_at_change:
+		# a new morph may only start once the previous one has fully landed
+		assert(previous_morph >= 0.99)
+	assert(universe.form_b == (start + 3) % GodModeUniverse.FORM_COUNT)
+	assert(universe.pending_forms == 0)
+	pass
+
+
+static func morph_is_continuous_test() -> void:
+	var universe := GodModeUniverse.new()
+	universe.rebirth()
+	settle(universe, 3.0)
+	universe.request_form_change()
+	var previous := 0.0
+	for step in range(200):
+		universe.update(STEP)
+		assert(universe.morph >= previous)
+		# one frame at 60 fps may not skip a noticeable part of the morph
+		assert(universe.morph - previous <= 0.05)
+		if universe.morph >= 1.0:
+			break
+		previous = universe.morph
+	assert(universe.morph >= 1.0)
+	pass
+
+
+static func morph_duration_reads_quickly_test() -> void:
+	# long enough to read as a transformation, short enough for one tool call to feel answered
+	assert(GodModeUniverse.MORPH_SECONDS >= 0.8)
+	assert(GodModeUniverse.MORPH_SECONDS <= 2.0)
+	pass
+
+
+static func form_queue_is_bounded_test() -> void:
+	var universe := GodModeUniverse.new()
+	for index in range(40):
+		universe.request_form_change()
+	assert(universe.pending_forms == GodModeUniverse.MAX_QUEUED_FORMS)
+	pass
+
+
+static func blast_is_throttled_test() -> void:
+	var universe := GodModeUniverse.new()
+	universe.rebirth()
+	settle(universe, 3.0)
+	universe.request_blast()
+	assert(universe.blast > 0.0)
+	var first_age := universe.blast_age
+	universe.request_blast()
+	# a second tool finishing in the same breath does not strobe the frame
+	assert(universe.blast_age < first_age + 0.001)
+	pass
+
+
+static func interface_stays_readable_test() -> void:
+	# The universe is light over the app, never a backdrop: every layer that paints matter
+	# only adds light. The lens is the one pass that replaces pixels, and only around the hole.
+	for additive_path: String in [BACKDROP_SHADER, PARTICLE_SHADER, MOTE_SHADER, LIGHT_SHADER]:
+		assert(FileAccess.get_file_as_string(additive_path).contains("render_mode blend_add"))
+	var lens := FileAccess.get_file_as_string(LENS_SHADER)
+	assert(lens.contains("hint_screen_texture"))
+	assert(not lens.contains("render_mode blend_add"))
+	assert(lens.contains("clamp(mask, 0.0, 1.0) * fade"))
+	pass
+
+
+## The port drops every piece of text the original drew (title, telemetry, hint, chapter cards,
+## form labels, reticle) and the audio score, and it never letterboxes the frame.
+static func no_text_no_audio_no_letterbox_test() -> void:
+	for path: String in [EFFECT_SCRIPT, UNIVERSE_SCRIPT, CAMERA_SCRIPT, FORMS_SCRIPT]:
+		var source := FileAccess.get_file_as_string(path)
+		assert(not source.contains("draw_string"))
+		assert(not source.contains("Label"))
+		# the original letterboxed the frame and scored it; neither survives the port
+		assert(not source.contains("uLetterbox"))
+		assert(not source.contains("AudioStream"))
+		assert(not source.contains("Audio."))
+	for path: String in [PARTICLE_SHADER, MOTE_SHADER, BACKDROP_SHADER, LIGHT_SHADER, LENS_SHADER]:
+		var source := FileAccess.get_file_as_string(path)
+		assert(not source.contains("font"))
+		assert(not source.contains("draw_string"))
+		assert(not source.contains("letterbox"))
+	pass
+
+
+static func agent_events_drive_the_universe_test() -> void:
+	var effect_source := FileAccess.get_file_as_string(EFFECT_SCRIPT)
+	assert(effect_source.contains("universe.request_form_change()"))
+	assert(effect_source.contains("universe.request_blast()"))
+	assert(effect_source.contains("universe.rebirth()"))
+	assert(effect_source.contains("universe.finish()"))
+	pass
+
+
+static func finish_collapses_before_the_fade_test() -> void:
+	assert(FileAccess.get_file_as_string(EFFECT_SCRIPT).contains("await get_tree().create_timer(GodModeUniverse.end_animation_seconds()).timeout"))
+	var universe := GodModeUniverse.new()
+	universe.finish()
+	assert(universe.ending)
+	assert(universe.collapse_target == 1.0)
+	settle(universe, GodModeUniverse.end_animation_seconds())
+	assert(universe.collapse > 0.9)
+	pass
+
+
+## Runs the universe forward in fixed steps until [param seconds] have passed.
+static func settle(universe: GodModeUniverse, seconds: float) -> void:
+	var steps := int(seconds / STEP)
+	for step in range(steps):
+		universe.update(STEP)
+	pass
