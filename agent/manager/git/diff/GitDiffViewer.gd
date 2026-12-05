@@ -37,7 +37,7 @@ var suppress_text_changed := false
 var syncing_scroll := false
 var displayed_changed := GitDiffParser.ChangedLines.new()
 ## True from an edit until its live diff lands; hunk line numbers are stale meanwhile, so hunk
-## revert and hunk navigation wait.
+## revert waits.
 var diff_pending := false
 var live_diff_timer: Timer
 ## Tinted SVG rasters keyed by path + color; refresh paths run after every live diff.
@@ -414,7 +414,7 @@ func load_selected_file() -> void:
 	displayed_hunks.clear()
 	selected_hunk = -1
 	refresh_hunk_controls()
-	connector.set_hunks(displayed_hunks, selected_hunk)
+	connector.set_hunks(displayed_hunks)
 	refresh_actions()
 	paint_changed_lines()
 	pass
@@ -463,8 +463,9 @@ func set_collapse_unchanged(enabled: bool) -> void:
 		right_edit.set_caret_column(0)
 		right_edit.adjust_viewport_to_caret()
 		apply_syntax_highlighting(files[selected_index].display_path())
-		paint_changed_lines()
-	connector.set_hunks(display_hunks(), selected_hunk)
+		# Folding never changes the sources, so the current hunks stay valid; only repaint them.
+		apply_changed_lines(displayed_changed)
+	connector.set_hunks(display_hunks())
 	refresh_actions()
 	refresh_collapse_button()
 	sync_heading_widths()
@@ -501,8 +502,8 @@ func build_collapsed_view() -> void:
 	right_edit.scroll_vertical = 0.0
 	syncing_scroll = false
 	apply_syntax_highlighting(files[selected_index].display_path())
-	paint_changed_lines()
-	connector.set_hunks(display_hunks(), selected_hunk)
+	apply_changed_lines(displayed_changed)
+	connector.set_hunks(display_hunks())
 	refresh_actions()
 	refresh_collapse_button()
 	sync_heading_widths()
@@ -614,7 +615,7 @@ func expand_collapsed_gap(gap_index: int) -> void:
 	refresh_collapsed_lines(left_edit, collapsed_left_gaps, collapsed_left_line_map)
 	refresh_collapsed_lines(right_edit, collapsed_right_gaps, collapsed_right_line_map)
 	apply_changed_lines(displayed_changed)
-	connector.set_hunks(display_hunks(), selected_hunk)
+	connector.set_hunks(display_hunks())
 	pass
 
 
@@ -686,8 +687,6 @@ func paint_changed_lines() -> void:
 		displayed_changed = file.changed_lines
 		apply_changed_lines(displayed_changed)
 		return
-	if collapse_unchanged:
-		apply_changed_lines(displayed_changed)
 	run_current_git_diff()
 	pass
 
@@ -704,15 +703,30 @@ func apply_changed_lines(changed: GitDiffParser.ChangedLines) -> void:
 					edit.set_line_background_color(line, Colors.surface_container)
 	var left_index := invert_line_map(collapsed_left_line_map)
 	var right_index := invert_line_map(collapsed_right_line_map)
+	var modified_old := modified_lines(true)
+	var modified_new := modified_lines(false)
 	for line_number: int in changed.old_lines:
 		var index: int = left_index.get(line_number - 1, -1) if not collapsed_left_line_map.is_empty() else line_number - 1
 		if index >= 0 and index < left_edit.get_line_count():
-			left_edit.set_line_background_color(index, Colors.error_surface)
+			left_edit.set_line_background_color(index, Colors.info_surface if modified_old.has(line_number) else Colors.error_surface)
 	for line_number: int in changed.new_lines:
 		var index: int = right_index.get(line_number - 1, -1) if not collapsed_right_line_map.is_empty() else line_number - 1
 		if index >= 0 and index < right_edit.get_line_count():
-			right_edit.set_line_background_color(index, Colors.success_surface)
+			right_edit.set_line_background_color(index, Colors.info_surface if modified_new.has(line_number) else Colors.success_surface)
 	pass
+
+
+## One-based lines of hunks that replace text (both sides non-empty). The live diff runs with
+## `--unified=0`, so a hunk's range is exactly its changed lines.
+func modified_lines(old_side: bool) -> Dictionary[int, bool]:
+	var result: Dictionary[int, bool] = {}
+	for hunk in displayed_hunks:
+		if hunk.old_count <= 0 or hunk.new_count <= 0:
+			continue
+		var start := hunk.old_start if old_side else hunk.new_start
+		for offset in hunk.old_count if old_side else hunk.new_count:
+			result[start + offset] = true
+	return result
 
 
 static func invert_line_map(line_map: Array[int]) -> Dictionary[int, int]:
@@ -779,18 +793,18 @@ func run_current_git_diff() -> void:
 	var result := await GitHelper.async_diff_texts(old_text, new_text)
 	if not is_inside_tree() or old_text != left_source_text() or new_text != right_source_text():
 		return
-	diff_pending = false
-	refresh_revert_enabled()
 	if result.exit_code != 0 and result.exit_code != 1:
 		Log.error("live git diff failed exit:[{}] output:[{}]", result.exit_code, result.output.build_string())
 		return
+	diff_pending = false
+	refresh_revert_enabled()
 	var parsed_diff := GitDiffParser.parse(result.output.build_string())
 	displayed_changed = parsed_diff.changed_lines
 	displayed_hunks = parsed_diff.hunks
 	selected_hunk = -1 if displayed_hunks.is_empty() else clampi(selected_hunk, 0, displayed_hunks.size() - 1)
 	apply_changed_lines(displayed_changed)
 	refresh_hunk_controls()
-	connector.set_hunks(display_hunks(), selected_hunk)
+	connector.set_hunks(display_hunks())
 	if initial_collapse_pending:
 		initial_collapse_pending = false
 		if GitSetting.get_collapse_unchanged():
@@ -825,7 +839,7 @@ func tinted_icon(path: String, color: Color) -> Texture2D:
 
 
 func select_relative_hunk(offset: int) -> void:
-	if displayed_hunks.is_empty() or diff_pending:
+	if displayed_hunks.is_empty():
 		return
 	selected_hunk = posmod(selected_hunk + offset, displayed_hunks.size())
 	var hunk := displayed_hunks[selected_hunk]
@@ -837,7 +851,7 @@ func select_relative_hunk(offset: int) -> void:
 	right_edit.scroll_vertical = maxf(float(target_line) - 3.0, 0.0)
 	syncing_scroll = false
 	refresh_hunk_controls()
-	connector.set_hunks(display_hunks(), selected_hunk)
+	connector.set_hunks(display_hunks())
 	# Button clicks must hand keyboard input straight back to the editable pane.
 	right_edit.grab_focus.call_deferred()
 	pass
@@ -872,7 +886,8 @@ func on_right_text_changed() -> void:
 			return
 		collapsed_right_source = collapsed_source_text(right_edit, collapsed_right_gaps)
 	var line := right_edit.get_caret_line()
-	if line >= 0 and line < right_edit.get_line_count():
+	# Provisional tint until the live diff lands; keep a modified line blue instead of flashing green.
+	if line >= 0 and line < right_edit.get_line_count() and right_edit.get_line_background_color(line).a <= 0.0:
 		right_edit.set_line_background_color(line, Colors.success_surface)
 	refresh_actions()
 	if not diff_pending:
@@ -901,7 +916,7 @@ func revert_hunk(hunk_index: int) -> void:
 	if diff_pending or hunk_index < 0 or hunk_index >= displayed_hunks.size() or not files[selected_index].can_edit():
 		return
 	var hunk := displayed_hunks[hunk_index]
-	replace_right_source(revert_hunk_text(left_source_text(), right_source_text(), hunk), hunk.new_start - 1)
+	replace_right_source(revert_hunk_text(left_source_text(), right_source_text(), hunk), hunk.new_anchor())
 	pass
 
 
@@ -913,6 +928,8 @@ func replace_right_source(text: String, caret_source_line: int) -> void:
 	suppress_text_changed = true
 	right_edit.text = text
 	suppress_text_changed = false
+	diff_pending = true
+	refresh_revert_enabled()
 	right_edit.set_caret_line(clampi(caret_source_line, 0, right_edit.get_line_count() - 1))
 	right_edit.set_caret_column(0)
 	refresh_actions()

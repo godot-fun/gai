@@ -124,6 +124,25 @@ func pending_diff_blocks_hunk_revert_test() -> void:
 	pass
 
 
+func colors_lines_by_hunk_kind_test() -> void:
+	var viewer := GitDiffViewer.new()
+	viewer.left_edit.text = "a\nold\nc\ngone\ne"
+	viewer.right_edit.text = "a\nnew\nc\ne\nadded"
+	viewer.displayed_hunks = [
+		GitDiffParser.DiffHunk.new(2, 1, 2, 1),
+		GitDiffParser.DiffHunk.new(4, 1, 3, 0),
+		GitDiffParser.DiffHunk.new(5, 0, 5, 1),
+	]
+	viewer.apply_changed_lines(GitDiffParser.ChangedLines.new([2, 4], [2, 5]))
+	assert(viewer.left_edit.get_line_background_color(1) == Colors.info_surface)
+	assert(viewer.right_edit.get_line_background_color(1) == Colors.info_surface)
+	assert(viewer.left_edit.get_line_background_color(3) == Colors.error_surface)
+	assert(viewer.right_edit.get_line_background_color(4) == Colors.success_surface)
+	assert(viewer.left_edit.get_line_background_color(0).a == 0.0)
+	viewer.free()
+	pass
+
+
 func hunk_navigation_moves_caret_test() -> void:
 	var viewer := GitDiffViewer.new()
 	viewer.right_edit.text = "one\ntwo\nthree\nfour\nfive"

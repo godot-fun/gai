@@ -37,7 +37,6 @@ class LineBlock:
 
 
 var hunks: Array[GitDiffParser.DiffHunk] = []
-var active_hunk := -1
 var revert_enabled := false
 var revert_buttons: Array[RevertButton] = []
 var hovered_button := -1
@@ -81,9 +80,8 @@ func set_editors(left: CodeEdit, right: CodeEdit) -> void:
 	pass
 
 
-func set_hunks(value: Array[GitDiffParser.DiffHunk], active: int) -> void:
+func set_hunks(value: Array[GitDiffParser.DiffHunk]) -> void:
 	hunks = value
-	active_hunk = active
 	queue_redraw()
 	pass
 
@@ -109,9 +107,9 @@ func _draw() -> void:
 		var new_center: float = (new_rect.start + new_rect.end) * 0.5
 		var line_height := float(left_edit.get_line_height())
 		if absf(old_center - new_center) <= line_height * MAX_FILLED_OFFSET_LINES:
-			draw_filled_connector(old_rect, new_rect, lane_color())
+			draw_filled_connector(old_rect, new_rect, lane_color(hunk))
 		else:
-			draw_compact_connector(old_rect, new_rect, lane_color(), index == active_hunk)
+			draw_compact_connector(old_rect, new_rect, stroke_color(hunk))
 		if revert_enabled:
 			draw_revert_button(index, old_rect)
 	pass
@@ -196,13 +194,35 @@ func draw_fold_links() -> void:
 			continue
 		var old_y := line_top(left_edit, left_lines[gap]) + left_offset + half_line
 		var new_y := line_top(right_edit, right_lines[gap]) + right_offset + half_line
-		draw_clipped_polyline(curve_points(Vector2(left, old_y), Vector2(size.x, new_y)), color, ControlSize.border_xs, true)
+		draw_clipped_polyline(curve_points(Vector2(left, old_y), Vector2(size.x, new_y)), color, link_width(), true)
 	pass
 
 
-## Halfway from the editor surface to the changed-line fill, so the lane stays lighter than either pane.
-func lane_color() -> Color:
-	return Colors.surface.lerp(Colors.success_surface, Weights.w_8)
+## One stroke for every lane line. Antialiased 1px strokes look thinner on steep curve segments
+## than on flat ones, so the extra half pixel keeps the width visually even along a curve.
+func link_width() -> float:
+	return float(ControlSize.border_xs) * 1.5
+
+
+## Halfway from the editor surface to the changed-line fill, so the lane stays lighter than either
+## pane. The fill matches the hunk kind: modified blue, deleted red, added green.
+func lane_color(hunk: GitDiffParser.DiffHunk) -> Color:
+	var fill := Colors.info_surface
+	if hunk.new_count <= 0:
+		fill = Colors.error_surface
+	elif hunk.old_count <= 0:
+		fill = Colors.success_surface
+	return Colors.surface.lerp(fill, Weights.w_8)
+
+
+## Thin strokes need the saturated semantic hue; the muted fill tone reads as grey at line width.
+func stroke_color(hunk: GitDiffParser.DiffHunk) -> Color:
+	var hue := Colors.info
+	if hunk.new_count <= 0:
+		hue = Colors.error
+	elif hunk.old_count <= 0:
+		hue = Colors.success
+	return Color(hue, Weights.w_9)
 
 
 ## Smoothstep S-curve: leaves and enters horizontally.
@@ -223,14 +243,15 @@ func draw_clipped_polyline(points: PackedVector2Array, color: Color, width: floa
 
 
 ## Distant blocks use a thin S-curve instead of a giant filled triangle that dominates the editor.
-func draw_compact_connector(old_rect: LineBlock, new_rect: LineBlock, color: Color, active: bool) -> void:
+func draw_compact_connector(old_rect: LineBlock, new_rect: LineBlock, color: Color) -> void:
 	var old_center: float = (old_rect.start + old_rect.end) * 0.5
 	var new_center: float = (new_rect.start + new_rect.end) * 0.5
 	var right := maxf(size.x - float(ControlSize.border_xs), 0.0)
 	var points := curve_points(Vector2(0.0, old_center), Vector2(right, new_center))
-	draw_clipped_polyline(points, color, ControlSize.border_sm if active else ControlSize.border_xs, true)
-	draw_clipped_polyline(PackedVector2Array([Vector2(0.0, old_rect.start), Vector2(0.0, old_rect.end)]), color, ControlSize.border_sm)
-	draw_clipped_polyline(PackedVector2Array([Vector2(right, new_rect.start), Vector2(right, new_rect.end)]), color, ControlSize.border_sm)
+	var width := link_width()
+	draw_clipped_polyline(points, color, width, true)
+	draw_clipped_polyline(PackedVector2Array([Vector2(0.0, old_rect.start), Vector2(0.0, old_rect.end)]), color, width)
+	draw_clipped_polyline(PackedVector2Array([Vector2(right, new_rect.start), Vector2(right, new_rect.end)]), color, width)
 	pass
 
 
