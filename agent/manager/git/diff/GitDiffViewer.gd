@@ -200,6 +200,7 @@ func build_ui() -> void:
 	right_edit = make_code_edit(true)
 	connector = GitDiffConnector.new()
 	connector.set_editors(left_edit, right_edit)
+	connector.fold_gap_at = collapsed_gap_at
 	connector.revert_requested.connect(revert_hunk)
 	left_edit.get_v_scroll_bar().value_changed.connect(on_left_scroll)
 	right_edit.get_v_scroll_bar().value_changed.connect(on_right_scroll)
@@ -683,7 +684,7 @@ func apply_changed_lines(changed: GitDiffParser.ChangedLines) -> void:
 		for edit in [left_edit, right_edit]:
 			for line in edit.get_line_count():
 				if collapsed_gap_at(edit, line) >= 0:
-					edit.set_line_background_color(line, Color(Colors.info, FOLD_LINE_ALPHA))
+					edit.set_line_background_color(line, Color(Colors.outline, FOLD_LINE_ALPHA))
 	var left_index := invert_line_map(collapsed_left_line_map)
 	var right_index := invert_line_map(collapsed_right_line_map)
 	for line_number: int in changed.old_lines:

@@ -8,6 +8,7 @@ signal revert_requested(hunk_index: int)
 ## Half of GitDiffViewer.CHANGED_LINE_ALPHA so the lane reads as a link, not part of either pane. Lower the
 ## alpha rather than darkening the color: a darkened translucent fill turns darker than the background.
 const LANE_ALPHA := 0.11
+const FOLD_LINK_ALPHA := 0.5
 const MAX_FILLED_OFFSET_LINES := 3.0
 const CURVE_SEGMENTS := 12
 const REVERT_ICON_PATH := "res://agent/asset/image/ui/keyboard_double_arrow_right.svg"
@@ -16,6 +17,8 @@ const REVERT_ICON_RASTER_SCALE := 2.0
 
 var left_edit: CodeEdit
 var right_edit: CodeEdit
+## (edit: CodeEdit, line: int) -> int; the collapsed-gap index on a marker row, or -1.
+var fold_gap_at: Callable
 class RevertButton:
 	var hunk_index: int
 	var rect: Rect2
@@ -83,6 +86,7 @@ func _draw() -> void:
 	revert_buttons.clear()
 	if left_edit == null or right_edit == null:
 		return
+	draw_fold_links()
 	for index in hunks.size():
 		var hunk := hunks[index]
 		var old_rect := block_rect(left_edit, hunk.old_start, hunk.old_count)
@@ -164,6 +168,47 @@ func draw_filled_connector(old_rect: LineBlock, new_rect: LineBlock, color: Colo
 	pass
 
 
+## Links each collapsed-gap marker row on the left to the row with the same gap on the right.
+func draw_fold_links() -> void:
+	if not fold_gap_at.is_valid():
+		return
+	var left_lines := fold_marker_lines(left_edit)
+	if left_lines.is_empty():
+		return
+	var right_lines := fold_marker_lines(right_edit)
+	var half_line := float(left_edit.get_line_height()) * 0.5
+	var left_offset := left_edit.global_position.y - global_position.y
+	var right_offset := right_edit.global_position.y - global_position.y
+	var left := minf(left_edit.global_position.x + left_edit.size.x - global_position.x, 0.0)
+	var color := Color(Colors.outline, FOLD_LINK_ALPHA)
+	for gap: int in left_lines:
+		if not right_lines.has(gap):
+			continue
+		var old_y := line_top(left_edit, left_lines[gap]) + left_offset + half_line
+		var new_y := line_top(right_edit, right_lines[gap]) + right_offset + half_line
+		draw_clipped_polyline(curve_points(Vector2(left, old_y), Vector2(size.x, new_y)), color, ControlSize.border_xs, true)
+	pass
+
+
+## Smoothstep S-curve: leaves and enters horizontally.
+func curve_points(from: Vector2, to: Vector2) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	for segment in CURVE_SEGMENTS + 1:
+		var progress := float(segment) / float(CURVE_SEGMENTS)
+		var eased := progress * progress * (3.0 - 2.0 * progress)
+		points.append(Vector2(lerpf(from.x, to.x, progress), lerpf(from.y, to.y, eased)))
+	return points
+
+
+func fold_marker_lines(edit: CodeEdit) -> Dictionary[int, int]:
+	var result: Dictionary[int, int] = {}
+	for line in edit.get_line_count():
+		var gap: int = fold_gap_at.call(edit, line)
+		if gap >= 0:
+			result[gap] = line
+	return result
+
+
 func draw_clipped_polyline(points: PackedVector2Array, color: Color, width: float, antialiased: bool = false) -> void:
 	var bounds := PackedVector2Array([Vector2(-size.x, 0.0), Vector2(size.x * 2.0, 0.0), Vector2(size.x * 2.0, size.y), Vector2(-size.x, size.y)])
 	for clipped: PackedVector2Array in Geometry2D.intersect_polyline_with_polygon(points, bounds):
@@ -175,12 +220,8 @@ func draw_clipped_polyline(points: PackedVector2Array, color: Color, width: floa
 func draw_compact_connector(old_rect: LineBlock, new_rect: LineBlock, color: Color, active: bool) -> void:
 	var old_center: float = (old_rect.start + old_rect.end) * 0.5
 	var new_center: float = (new_rect.start + new_rect.end) * 0.5
-	var points := PackedVector2Array()
 	var right := maxf(size.x - float(ControlSize.border_xs), 0.0)
-	for segment in CURVE_SEGMENTS + 1:
-		var progress := float(segment) / float(CURVE_SEGMENTS)
-		var eased := progress * progress * (3.0 - 2.0 * progress)
-		points.append(Vector2(right * progress, lerpf(old_center, new_center, eased)))
+	var points := curve_points(Vector2(0.0, old_center), Vector2(right, new_center))
 	draw_clipped_polyline(points, color, ControlSize.border_sm if active else ControlSize.border_xs, true)
 	draw_clipped_polyline(PackedVector2Array([Vector2(0.0, old_rect.start), Vector2(0.0, old_rect.end)]), color, ControlSize.border_sm)
 	draw_clipped_polyline(PackedVector2Array([Vector2(right, new_rect.start), Vector2(right, new_rect.end)]), color, ControlSize.border_sm)
