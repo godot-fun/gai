@@ -48,6 +48,9 @@ func update_popup_items() -> void:
 	for visual_name: String in VisualControl.Type:
 		if visual_name == "NONE" or visual_name == "RANDOM":
 			continue
+		var visual_type: VisualControl.Type = VisualControl.Type[visual_name]
+		if NatureVisuals.is_nature_type(visual_type):
+			continue
 		add_visual_item(visual_name, selected_type)
 	pass
 
