@@ -1,7 +1,7 @@
 # GOD MODE — port of `space/god-mode`
 
 Source-level port of the WebGL piece `AIDIY/space/god-mode` (three.js + GPGPU particles) to a
-Godot `VisualEffect`. The universe runs behind the agent: eleven procedural forms, a per-form
+Godot `VisualEffect`. The universe runs behind the agent: fourteen procedural forms, a per-form
 camera shot, a gravitational lens and a detonation, and **every tool call advances the swarm by
 one form**.
 
@@ -14,7 +14,7 @@ what an overlay on a live interface cannot do (see [Deviations](#deviations)).
 | File | Source | Role |
 |---|---|---|
 | `gm_common.gdshaderinc` | `shaders/noise.glsl` | simplex noise, flow field, hashing, gaussian scatter |
-| `gm_shapes.gdshaderinc` | `shaders/shapes.glsl` | the eleven forms, as `Shape` records generated from 8 seeds per particle |
+| `gm_shapes.gdshaderinc` | `shaders/shapes.glsl` | the fourteen forms, as `Shape` records generated from 8 seeds per particle |
 | `gm_particle.gdshader` | `shaders/particle.vert.glsl`, `particle.frag.glsl` | the swarm: projection, morph, DOF/bokeh, diffraction spikes |
 | `gm_motes.gdshader` | `gpu/DepthLayers.ts` (`Motes`) | foreground dust, always out of focus |
 | `gm_backdrop.gdshader` | `postShaders.ts` (`backdropFrag`), `gpu/Backdrop.ts` | deep-space dust and the far star field |
@@ -27,7 +27,7 @@ what an overlay on a live interface cannot do (see [Deviations](#deviations)).
 
 ## The forms
 
-Ids 0–4 are the original forms: same order, same procedural seeds, same colours. Ids 5–10 extend
+Ids 0–4 are the original forms: same order, same procedural seeds, same colours. Ids 5–13 extend
 the set with the same rules (one function per form, seeds in, nothing stored), because the form id
 is the shader id and appending cannot disturb the source forms.
 
@@ -44,14 +44,18 @@ is the shader id and appending cannot disturb the source forms.
 | 8 | `SUPERNOVA` | 3/4 off-axis, close (`dist 0.84`, `fov 40`) | hollow shell |
 | 9 | `GLOBULAR_CLUSTER` | the tightest lens (`fov 30`), dead centre | dense ball, no plane |
 | 10 | `COSMIC_WEB` | the widest lens (`fov 52`), from above the web's plane | filaments, no centre |
+| 11 | `COMET` | near the orbital plane (`roll 0.06`, `fov 42`), nucleus left of centre | asymmetric head + two tails |
+| 12 | `GALAXY_MERGER` | 3/4 from above (`el 0.32`, `fov 46`), the pair on the diagonal | two centres |
+| 13 | `STELLAR_STREAM` | wide and rolled (`roll -0.16`, `fov 50`), the ribbon crosses the frame | one long band |
 
 ### Order
 
 `advance_form()` walks `FORM_ORDER`, not the id order:
 
 ```
-GALAXY → BLACK_HOLE → DNA → PULSAR → NEBULA → PLANET_RING → WORMHOLE
-       → SUPERNOVA → GLOBULAR_CLUSTER → COSMIC_WEB → SINGULARITY → (GALAXY)
+GALAXY → COMET → BLACK_HOLE → DNA → PULSAR → NEBULA → PLANET_RING → WORMHOLE
+       → SUPERNOVA → GLOBULAR_CLUSTER → COSMIC_WEB → GALAXY_MERGER
+       → STELLAR_STREAM → SINGULARITY → (GALAXY)
 ```
 
 Neighbouring forms always differ in silhouette, density *and* topology, so no morph blends a
@@ -61,7 +65,9 @@ The extensions were placed to break the two weak pairs the source order had
 collapses into the horizon, which reads better from `SINGULARITY` than from a wide web.
 
 The back half is a life cycle — `SUPERNOVA` (hollow shell) → `GLOBULAR_CLUSTER` (dense ball) →
-`COSMIC_WEB` (filaments between nodes) — every step changing topology, not just texture.
+`COSMIC_WEB` (filaments between nodes) → `GALAXY_MERGER` (two discs) → `STELLAR_STREAM` (one
+ribbon) — every step changing topology, not just texture. `COMET` sits right after `GALAXY`
+because it is the only asymmetric form: a run always starts with the widest contrast available.
 
 ### Adding a form
 
@@ -79,9 +85,15 @@ Four places, all additive:
 
 Cost: the swarm still evaluates only the two forms currently blending, so per-particle work does
 not grow with the number of forms. What grows is the compiled shader (`get_shape` becomes a longer
-branch chain) — shader compile time and register pressure, not frame time. Past roughly a dozen
-forms, split the library across two shader variants or move to a `uForms[N]` / `uWeights[N]`
-weight array, the way `chrome_blob` and `stellar_field` already do.
+branch chain) — compile time and register pressure, not frame time.
+
+Measured at 14 forms on a 4090 at 1280×720 (OpenGL compatibility): effect construction 0 ms,
+`add_child` 49 ms (the two multi-meshes), first frame 60 ms, first *draw* 14 ms with a warm driver
+shader cache, 4 ms on the second draw. The one-off cost is the cold shader pipeline compile, which
+took ~2.7 s the very first time these shaders were seen on this machine; warm starts are ~15 ms.
+That is a start-up cost, not a per-frame one — but it is the number to watch, and the reason to
+split the library across two shader variants (or move to a `uForms[N]` / `uWeights[N]` weight
+array, as `chrome_blob` and `stellar_field` already do) before adding many more forms.
 
 One more rule learned the hard way: put per-form motion in `gm_shapes.gdshaderinc` itself rather
 than in a new global uniform when only one form needs it. `SUPERNOVA` reads `uShellKick`, which

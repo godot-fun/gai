@@ -14,12 +14,12 @@ extends RefCounted
 ## finishes before the next one starts, so the swarm travels through every form it is asked to
 ## show instead of jumping.
 
-## Ids 0-4 are the original five. The six after them extend the set with the same rules (one
+## Ids 0-4 are the original five. The nine after them extend the set with the same rules (one
 ## procedural function per form, seeds in, no state): see `gm_shapes.gdshaderinc`. Form ids are
 ## shader ids, so new forms are only ever appended.
-enum Form { GALAXY, BLACK_HOLE, DNA, NEBULA, SINGULARITY, PULSAR, PLANET_RING, WORMHOLE, SUPERNOVA, GLOBULAR_CLUSTER, COSMIC_WEB }
+enum Form { GALAXY, BLACK_HOLE, DNA, NEBULA, SINGULARITY, PULSAR, PLANET_RING, WORMHOLE, SUPERNOVA, GLOBULAR_CLUSTER, COSMIC_WEB, COMET, GALAXY_MERGER, STELLAR_STREAM }
 
-const FORM_COUNT := 11
+const FORM_COUNT := 14
 const BLACK_HOLE := Form.BLACK_HOLE
 const WORMHOLE := Form.WORMHOLE
 
@@ -27,6 +27,7 @@ const WORMHOLE := Form.WORMHOLE
 ## silhouette and in density, so a run never blends a diffuse form into another diffuse form.
 const FORM_ORDER: Array[int] = [
 	Form.GALAXY,
+	Form.COMET,
 	Form.BLACK_HOLE,
 	Form.DNA,
 	Form.PULSAR,
@@ -36,6 +37,8 @@ const FORM_ORDER: Array[int] = [
 	Form.SUPERNOVA,
 	Form.GLOBULAR_CLUSTER,
 	Form.COSMIC_WEB,
+	Form.GALAXY_MERGER,
+	Form.STELLAR_STREAM,
 	Form.SINGULARITY,
 ]
 

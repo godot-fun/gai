@@ -1,7 +1,7 @@
 class_name GodModeTest
 
 ## Contract checks for the GOD MODE visual effect: registration, the five source forms plus the
-## six extensions, the tool-call → form-change queue that keeps a fast agent from making the
+## nine extensions, the tool-call → form-change queue that keeps a fast agent from making the
 ## swarm jump, and the presentation the port deliberately drops (text, audio, letterbox).
 
 const EFFECT_SCRIPT := "res://agent/ui/visuals/god_mode/GodMode.gd"
@@ -53,23 +53,24 @@ static func particles_are_pure_gpu_test() -> void:
 	pass
 
 
-## The first five are the source forms in source order; form ids are shader ids, so the six
+## The first five are the source forms in source order; form ids are shader ids, so the nine
 ## extensions may only be appended.
 static func forms_match_the_source_test() -> void:
-	assert(GodModeUniverse.FORM_COUNT == 11)
-	var names := ["GALAXY", "BLACK_HOLE", "DNA", "NEBULA", "SINGULARITY", "PULSAR", "PLANET_RING", "WORMHOLE", "SUPERNOVA", "GLOBULAR_CLUSTER", "COSMIC_WEB"]
+	assert(GodModeUniverse.FORM_COUNT == 14)
+	var names := ["GALAXY", "BLACK_HOLE", "DNA", "NEBULA", "SINGULARITY", "PULSAR", "PLANET_RING", "WORMHOLE", "SUPERNOVA", "GLOBULAR_CLUSTER", "COSMIC_WEB", "COMET", "GALAXY_MERGER", "STELLAR_STREAM"]
 	for index in range(names.size()):
 		assert(GodModeUniverse.Form.keys()[index] == names[index])
 	assert(GodModeUniverse.BLACK_HOLE == 1)
 	assert(GodModeUniverse.Form.WORMHOLE == 7)
 	assert(GodModeUniverse.Form.COSMIC_WEB == 10)
+	assert(GodModeUniverse.Form.STELLAR_STREAM == 13)
 	pass
 
 
 ## Every form is rendered by one function in the shape library, and the cycle visits all of them.
 static func every_form_has_a_shape_and_a_slot_test() -> void:
 	var shapes := FileAccess.get_file_as_string("res://agent/ui/visuals/god_mode/gm_shapes.gdshaderinc")
-	for name: String in ["galaxy_shape", "hole_shape", "dna_shape", "nebula_shape", "singularity_shape", "pulsar_shape", "planet_shape", "wormhole_shape", "supernova_shape", "cluster_shape", "web_shape"]:
+	for name: String in ["galaxy_shape", "hole_shape", "dna_shape", "nebula_shape", "singularity_shape", "pulsar_shape", "planet_shape", "wormhole_shape", "supernova_shape", "cluster_shape", "web_shape", "comet_shape", "merger_shape", "stream_shape"]:
 		assert(shapes.contains("Shape %s(" % name))
 	# the curated cycle holds each form exactly once, so no form is skipped or repeated
 	assert(GodModeUniverse.FORM_ORDER.size() == GodModeUniverse.FORM_COUNT)
@@ -109,6 +110,11 @@ static func shots_follow_the_source_test() -> void:
 	assert(float(GodModeCamera.SHOTS[GodModeUniverse.Form.SUPERNOVA]["az"]) != 0.0)
 	assert(is_equal_approx(float(GodModeCamera.SHOTS[GodModeUniverse.Form.GLOBULAR_CLUSTER]["fov"]), 30.0))
 	assert(is_equal_approx(float(GodModeCamera.SHOTS[GodModeUniverse.Form.COSMIC_WEB]["fov"]), 52.0))
+	# the third extension: a near-plane comet view, the merger from above on the diagonal, and
+	# the rolled wide shot that lets the stream cross the frame
+	assert(float(GodModeCamera.SHOTS[GodModeUniverse.Form.COMET]["roll"]) > 0.0)
+	assert(float(GodModeCamera.SHOTS[GodModeUniverse.Form.GALAXY_MERGER]["el"]) > 0.2)
+	assert(float(GodModeCamera.SHOTS[GodModeUniverse.Form.STELLAR_STREAM]["roll"]) < 0.0)
 	# every shot is complete: a missing key would divide into NaN at runtime
 	for form in range(GodModeUniverse.FORM_COUNT):
 		for key: String in GodModeCamera.KEYS:

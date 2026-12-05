@@ -3,10 +3,10 @@ extends VisualEffect
 
 ## GOD MODE — the particle universe from `space/god-mode`, running behind the agent.
 ##
-## Godot port of the WebGL piece: eleven procedural forms (GALAXY, BLACK HOLE, DNA, NEBULA,
+## Godot port of the WebGL piece: fourteen procedural forms (GALAXY, BLACK HOLE, DNA, NEBULA,
 ## SINGULARITY from the original, plus PULSAR, PLANET_RING, WORMHOLE, SUPERNOVA,
-## GLOBULAR_CLUSTER, COSMIC_WEB) assembled from per-particle seeds, framed by a per-form camera
-## shot and lit by
+## GLOBULAR_CLUSTER, COSMIC_WEB, COMET, GALAXY_MERGER, STELLAR_STREAM) assembled from
+## per-particle seeds, framed by a per-form camera shot and lit by
 ## a lens, a bloom pass and an anamorphic flare. **Every tool call advances the universe by one
 ## form**, and a morph always finishes before the next one starts, so a burst of fast tools
 ## never makes the swarm jump between shapes.

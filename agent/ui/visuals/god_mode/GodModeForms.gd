@@ -5,7 +5,7 @@ extends Control
 ## brighter, blended by the same weights the swarm uses so the change reads as a slide instead
 ## of a switch. The original interface labels these forms; this port deliberately draws no text.
 ##
-## Eleven forms make a long row and a portrait window is narrow, so the row shrinks as a whole
+## Fourteen forms make a long row and a portrait window is narrow, so the row shrinks as a whole
 ## to fit instead of overflowing. The scale is computed from the widest possible state, so
 ## the marks never jitter while the weights move.
 
@@ -18,7 +18,7 @@ const BOTTOM_MARGIN := 12.0
 const MAX_ROW_FRACTION := 0.6
 const TICK_COLOR := Color(1.0, 0.83, 0.56)
 
-var weights := PackedFloat32Array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+var weights := PackedFloat32Array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
 var fade := 1.0
 
 

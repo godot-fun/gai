@@ -616,6 +616,153 @@ Shape web_shape(vec4 a, vec4 b) {
 	return s;
 }
 
+// ── 11 · COMET (nucleus, green coma, curved dust tail, straight ion tail) ─────
+Shape comet_shape(vec4 a, vec4 b) {
+	Shape s = Shape(vec3(0.0), vec3(0.0), 1.0, 1.0);
+	vec2 g1 = gauss2(b.xy);
+	vec2 g2 = gauss2(vec2(b.z, a.z));
+	float pick = seed_mix(a, b);
+	// the nucleus sits left of centre, so the tail has the rest of the frame to run into
+	vec3 head = vec3(-1.05, 0.15, 0.0);
+	if (a.w < 0.05) {
+		// the nucleus: a small, hard, brilliant point
+		vec3 n = normalize(vec3(g1, g2.x) + 1e-4);
+		s.pos = head + n * pow(a.x, 3.0) * 0.12;
+		s.color = vec3(0.86, 0.95, 1.0) * 3.4;
+		s.size = 1.5;
+		s.alpha = 1.0;
+		return s;
+	}
+	if (a.w < 0.26) {
+		// the coma: the green cloud of vaporised ice around the nucleus
+		float r = pow(pick, 1.5) * 0.62;
+		s.pos = head + vec3(g1, g2.x) * r;
+		float dens = 1.0 - smoothstep(0.0, 0.62, r);
+		s.color = vec3(0.36, 1.0, 0.6) * (0.8 + 1.7 * dens);
+		s.size = 0.8;
+		s.alpha = 0.16 + 0.7 * dens;
+		return s;
+	}
+	if (a.w < 0.72) {
+		// the dust tail: broad, warm, and curved by the solar wind
+		float t = pow(pick, 0.72);
+		float width = 0.04 + 0.46 * t;
+		vec3 base = head + vec3(t * 3.6, 0.42 * t * t, 0.3 * sin(t * 2.4));
+		s.pos = base + vec3(g1, g2.x) * width;
+		float far = 1.0 - smoothstep(0.3, 1.0, t);
+		s.color = vec3(1.0, 0.86, 0.62) * (0.75 + 0.9 * far);
+		s.size = 0.75 + 0.45 * t;
+		s.alpha = 0.06 + 0.4 * far;
+		return s;
+	}
+	// the ion tail: straight, narrow, blue, and far longer than the dust
+	float t = pow(pick, 0.9);
+	float width = 0.03 + 0.11 * t;
+	s.pos = head + vec3(t * 4.4, 0.05 * t, 0.02 * sin(t * 1.5)) + vec3(g1, g2.x) * width;
+	float far = 1.0 - smoothstep(0.4, 1.0, t);
+	s.color = vec3(0.42, 0.72, 1.0) * (0.9 + 1.3 * far);
+	s.size = 0.6 + 0.4 * t;
+	s.alpha = 0.04 + 0.3 * far;
+	return s;
+}
+
+// One flattened spiral of the merger: the galaxy's arm math at a smaller scale, so the pair
+// still reads as two galaxies rather than one double-bulged blob.
+Shape merger_disk(vec4 a, vec4 b, vec3 center, float phase, float tilt, float scale, vec3 cool, vec3 warm) {
+	Shape s = Shape(vec3(0.0), vec3(0.0), 1.0, 1.0);
+	vec2 g1 = gauss2(b.xy);
+	vec2 g2 = gauss2(vec2(b.z, a.z));
+	float r = (0.18 - log(1.0 - a.x * 0.972) * 0.85) * scale;
+	float arm = floor(a.y * 2.0);
+	float in_arm = step(0.3, fract(a.y * 2.0));
+	float theta = arm * PI + 3.0 * log(r / (0.18 * scale) + 1.0) + phase;
+	theta += g1.x * mix(1.3, 0.25 + 0.06 * r / scale, in_arm);
+	float h = g1.y * 0.06 * exp(-r * 0.45);
+	vec3 p = vec3(cos(theta) * r, h, sin(theta) * r);
+	p += vec3(g2.x, 0.0, g2.y) * (0.04 + 0.02 * r);
+	s.pos = gm_rot_x(gm_rot_y(p, phase * 0.5), tilt) + center;
+	float hot = max(1.0 - smoothstep(0.35 * scale, 1.8 * scale, r), step(0.86, hash11(a.z * 431.0 + b.w * 17.0)) * 0.8);
+	s.color = mix(cool, warm, hot) * mix(0.7, 1.2, in_arm);
+	s.size = 0.95;
+	s.alpha = mix(0.4, 1.0, in_arm) * (0.18 + 0.82 * (1.0 - smoothstep(2.4 * scale, 4.4 * scale, r)));
+	return s;
+}
+
+// ── 12 · GALAXY MERGER (two spirals, a tidal bridge, debris) ───────────────────
+Shape merger_shape(vec4 a, vec4 b) {
+	Shape s = Shape(vec3(0.0), vec3(0.0), 1.0, 1.0);
+	vec3 near_disk = vec3(-1.15, -0.12, 0.25);
+	vec3 far_disk = vec3(1.15, 0.28, -0.2);
+	if (a.w < 0.44) {
+		return merger_disk(a, b, near_disk, uTime * 0.17, 0.56, 0.66, vec3(0.6, 0.78, 1.0), vec3(1.0, 0.9, 0.72));
+	}
+	if (a.w < 0.86) {
+		// the second disc is tilted the same way as the first: an opposite tilt puts its plane
+		// through the camera and the galaxy collapses into a bright edge-on line
+		return merger_disk(a, b, far_disk, uTime * 0.13 + 2.1, 0.2, 0.58, vec3(0.72, 0.8, 1.0), vec3(1.0, 0.6, 0.32));
+	}
+	// the tidal bridge: stars torn from one core and strung towards the other
+	vec2 g1 = gauss2(b.xy);
+	vec2 g2 = gauss2(vec2(b.z, a.z));
+	float t = seed_mix(a, b);
+	vec3 p = mix(near_disk, far_disk, t);
+	p += vec3(g1, g2.x) * (0.05 + 0.28 * sin(t * PI));
+	p.y += 0.3 * sin(t * PI);
+	s.pos = p;
+	s.color = vec3(1.0, 0.82, 0.6) * 1.15;
+	s.size = 0.75;
+	s.alpha = 0.45;
+	return s;
+}
+
+// ── 13 · STELLAR STREAM (a tidal ribbon carrying a surviving cluster) ─────────
+vec3 stream_point(float t) {
+	return vec3(-4.0 + t * 8.0, 1.0 * sin(t * 3.6 - 0.6) - 0.15, 0.9 * cos(t * 2.6 + 0.4));
+}
+
+Shape stream_shape(vec4 a, vec4 b) {
+	Shape s = Shape(vec3(0.0, 0.0, 0.0), vec3(0.0), 1.0, 1.0);
+	vec2 g1 = gauss2(b.xy);
+	vec2 g2 = gauss2(vec2(b.z, a.z));
+	vec3 p;
+	vec3 col;
+	float size;
+	float alpha;
+	if (a.w < 0.14) {
+		// the progenitor: a surviving cluster still riding the stream
+		vec3 knot = stream_point(0.34);
+		float r = 0.3 * pow(seed_mix(a, b), 1.6);
+		p = knot + vec3(g1.x, g1.y, g2.x) * r;
+		float core = 1.0 - smoothstep(0.0, 0.3, r);
+		col = vec3(1.0, 0.92, 0.78) * (1.1 + 1.2 * core);
+		size = 0.8;
+		alpha = 0.35 + 0.55 * core;
+	} else if (a.w < 0.9) {
+		// the ribbon: thin through the middle, fraying open at both tidal ends
+		float t = seed_mix(a, b);
+		float fray = 0.05 + 0.26 * pow(abs(t - 0.5) * 2.0, 1.8);
+		p = stream_point(t) + vec3(g1, g2.x) * fray;
+		// clumps: the stream is a chain of debris, not a smooth pipe
+		float clump = 0.55 + 0.45 * sin(t * 23.0 + 1.1) * sin(t * 7.0 + 0.4);
+		col = mix(vec3(1.0, 0.7, 0.4), vec3(0.5, 0.72, 1.0), t) * (0.7 + 0.9 * clump);
+		size = 0.7;
+		alpha = 0.16 + 0.6 * clump;
+	} else {
+		// the dispersed halo: the stars the stream already lost
+		float t = seed_mix(b, a);
+		p = stream_point(t) + vec3(g1, g2.x) * (0.3 + 0.5 * seed_mix(a.wzyx, b));
+		col = vec3(0.55, 0.7, 1.0) * 0.8;
+		size = 0.6;
+		alpha = 0.1;
+	}
+	// a slow turn, plus a fixed dutch angle so the ribbon cuts the frame diagonally
+	s.pos = gm_rot_y(gm_rot_z(p, 0.3), uTime * 0.03);
+	s.color = col;
+	s.size = size;
+	s.alpha = alpha;
+	return s;
+}
+
 Shape get_shape(int id, vec4 a, vec4 b) {
 	if (id == 0) {
 		return galaxy_shape(a, b);
@@ -647,7 +794,16 @@ Shape get_shape(int id, vec4 a, vec4 b) {
 	if (id == 9) {
 		return cluster_shape(a, b);
 	}
-	return web_shape(a, b);
+	if (id == 10) {
+		return web_shape(a, b);
+	}
+	if (id == 11) {
+		return comet_shape(a, b);
+	}
+	if (id == 12) {
+		return merger_shape(a, b);
+	}
+	return stream_shape(a, b);
 }
 
 // Per-particle staggered morph progress: transitions ripple through the swarm.

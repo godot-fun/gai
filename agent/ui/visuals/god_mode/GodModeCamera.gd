@@ -38,6 +38,12 @@ const SHOTS: Array[Dictionary] = [
 	{"dist": 0.88, "az": 0.0, "el": 0.08, "roll": 0.0, "fov": 30.0, "shift_x": 0.0, "shift_y": 0.0},
 	# COSMIC WEB — the widest lens of the set, from above the web's plane
 	{"dist": 0.86, "az": -0.52, "el": 0.34, "roll": 0.05, "fov": 52.0, "shift_x": 0.05, "shift_y": 0.02},
+	# COMET — near the orbital plane, slight dutch, so both tails run across the frame
+	{"dist": 0.9, "az": -0.14, "el": 0.1, "roll": 0.06, "fov": 42.0, "shift_x": 0.04, "shift_y": 0.0},
+	# GALAXY MERGER — 3/4 from above, the pair sits on the diagonal
+	{"dist": 1.0, "az": 0.2, "el": 0.32, "roll": -0.1, "fov": 46.0, "shift_x": 0.0, "shift_y": 0.02},
+	# STELLAR STREAM — wide, rolled, so the ribbon cuts corner to corner
+	{"dist": 0.86, "az": 0.0, "el": 0.14, "roll": -0.16, "fov": 50.0, "shift_x": 0.0, "shift_y": 0.0},
 ]
 
 const KEYS: Array[String] = ["dist", "az", "el", "roll", "fov", "shift_x", "shift_y"]
