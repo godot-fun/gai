@@ -79,6 +79,7 @@ enum Type {
 	CHROMA_FLUID_FIELD,
 	SERVAL_LIFE_COAT,
 	CHROME_BLOB,
+	LIQUID_FREQUENCY,
 	SAND_DUNES,
 	NOISE_TERRAIN,
 	PERLIN_LANDSCAPE,
@@ -267,6 +268,8 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return ServalLifeCoat.new()
 		Type.CHROME_BLOB:
 			return ChromeBlob.new()
+		Type.LIQUID_FREQUENCY:
+			return LiquidFrequency.new()
 		Type.SAND_DUNES:
 			return SandDunes.new()
 		Type.NOISE_TERRAIN:
