@@ -1,42 +1,42 @@
-class_name GodModeTest
+class_name EphemerisTest
 
-## Contract checks for the GOD MODE visual effect: registration, the five source forms plus the
+## Contract checks for the EPHEMERIS visual effect: registration, the five source forms plus the
 ## fourteen extensions, including the brand mark and its word, the tool-call → form-change queue that keeps a fast agent from making the
 ## swarm jump, and the presentation the port deliberately drops (text, audio, letterbox).
 
-const EFFECT_SCRIPT := "res://agent/ui/visuals/god_mode/GodMode.gd"
-const UNIVERSE_SCRIPT := "res://agent/ui/visuals/god_mode/GodModeUniverse.gd"
-const CAMERA_SCRIPT := "res://agent/ui/visuals/god_mode/GodModeCamera.gd"
-const FORMS_SCRIPT := "res://agent/ui/visuals/god_mode/GodModeForms.gd"
-const PARTICLE_SHADER := "res://agent/ui/visuals/god_mode/gm_particle.gdshader"
-const INK_SHADER := "res://agent/ui/visuals/god_mode/gm_ink.gdshader"
-const SWARM_SHADER := "res://agent/ui/visuals/god_mode/gm_swarm.gdshaderinc"
-const MOTE_SHADER := "res://agent/ui/visuals/god_mode/gm_motes.gdshader"
-const BACKDROP_SHADER := "res://agent/ui/visuals/god_mode/gm_backdrop.gdshader"
-const LIGHT_SHADER := "res://agent/ui/visuals/god_mode/gm_light.gdshader"
-const LENS_SHADER := "res://agent/ui/visuals/god_mode/gm_lens.gdshader"
+const EFFECT_SCRIPT := "res://agent/ui/visuals/ephemeris/Ephemeris.gd"
+const UNIVERSE_SCRIPT := "res://agent/ui/visuals/ephemeris/EphemerisUniverse.gd"
+const CAMERA_SCRIPT := "res://agent/ui/visuals/ephemeris/EphemerisCamera.gd"
+const FORMS_SCRIPT := "res://agent/ui/visuals/ephemeris/EphemerisForms.gd"
+const PARTICLE_SHADER := "res://agent/ui/visuals/ephemeris/ep_particle.gdshader"
+const INK_SHADER := "res://agent/ui/visuals/ephemeris/ep_ink.gdshader"
+const SWARM_SHADER := "res://agent/ui/visuals/ephemeris/ep_swarm.gdshaderinc"
+const MOTE_SHADER := "res://agent/ui/visuals/ephemeris/ep_motes.gdshader"
+const BACKDROP_SHADER := "res://agent/ui/visuals/ephemeris/ep_backdrop.gdshader"
+const LIGHT_SHADER := "res://agent/ui/visuals/ephemeris/ep_light.gdshader"
+const LENS_SHADER := "res://agent/ui/visuals/ephemeris/ep_lens.gdshader"
 
 const STEP := 1.0 / 60.0
 
 
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.GOD_MODE)
+	var effect := VisualControl.create_effect(VisualControl.Type.EPHEMERIS)
 	assert(effect != null)
-	assert(effect is GodMode)
+	assert(effect is Ephemeris)
 	effect.free()
 	pass
 
 
 static func preview_registers_effect_test() -> void:
 	var source := FileAccess.get_file_as_string("res://agent/test/visual/VisualEffectPreview.gd")
-	assert(source.contains("VisualControl.Type.GOD_MODE"))
+	assert(source.contains("VisualControl.Type.EPHEMERIS"))
 	pass
 
 
 static func shaders_exist_test() -> void:
 	for path: String in [PARTICLE_SHADER, INK_SHADER, MOTE_SHADER, BACKDROP_SHADER, LIGHT_SHADER, LENS_SHADER]:
 		assert(load(path) is Shader)
-	var effect := GodMode.new()
+	var effect := Ephemeris.new()
 	assert(effect.star_count() > 0)
 	assert(effect.star_count() <= 80000)
 	assert(effect.mote_count() > 0)
@@ -59,7 +59,7 @@ static func particles_are_pure_gpu_test() -> void:
 ## they can never drift into drawing two different pictures.
 static func one_swarm_two_blends_test() -> void:
 	for path: String in [PARTICLE_SHADER, INK_SHADER]:
-		assert(FileAccess.get_file_as_string(path).contains("gm_swarm.gdshaderinc"))
+		assert(FileAccess.get_file_as_string(path).contains("ep_swarm.gdshaderinc"))
 	var particle := FileAccess.get_file_as_string(PARTICLE_SHADER)
 	var ink := FileAccess.get_file_as_string(INK_SHADER)
 	assert(particle.contains("render_mode blend_add"))
@@ -78,84 +78,84 @@ static func one_swarm_two_blends_test() -> void:
 ## The first five are the source forms in source order; form ids are shader ids, so the nine
 ## extensions may only be appended.
 static func forms_match_the_source_test() -> void:
-	assert(GodModeUniverse.FORM_COUNT == 19)
+	assert(EphemerisUniverse.FORM_COUNT == 19)
 	var names := ["GALAXY", "BLACK_HOLE", "DNA", "NEBULA", "SINGULARITY", "PULSAR", "PLANET_RING", "WORMHOLE", "SUPERNOVA", "GLOBULAR_CLUSTER", "COSMIC_WEB", "COMET", "GALAXY_MERGER", "STELLAR_STREAM", "BIPOLAR_NEBULA", "CORONA_LOOPS", "DARK_NEBULA", "GAI", "GAI_NAME"]
 	for index in range(names.size()):
-		assert(GodModeUniverse.Form.keys()[index] == names[index])
-	assert(GodModeUniverse.BLACK_HOLE == 1)
-	assert(GodModeUniverse.Form.WORMHOLE == 7)
-	assert(GodModeUniverse.Form.COSMIC_WEB == 10)
-	assert(GodModeUniverse.Form.STELLAR_STREAM == 13)
-	assert(GodModeUniverse.Form.BIPOLAR_NEBULA == 14)
-	assert(GodModeUniverse.Form.DARK_NEBULA == 16)
-	assert(GodModeUniverse.Form.GAI == 17)
-	assert(GodModeUniverse.Form.GAI_NAME == 18)
+		assert(EphemerisUniverse.Form.keys()[index] == names[index])
+	assert(EphemerisUniverse.BLACK_HOLE == 1)
+	assert(EphemerisUniverse.Form.WORMHOLE == 7)
+	assert(EphemerisUniverse.Form.COSMIC_WEB == 10)
+	assert(EphemerisUniverse.Form.STELLAR_STREAM == 13)
+	assert(EphemerisUniverse.Form.BIPOLAR_NEBULA == 14)
+	assert(EphemerisUniverse.Form.DARK_NEBULA == 16)
+	assert(EphemerisUniverse.Form.GAI == 17)
+	assert(EphemerisUniverse.Form.GAI_NAME == 18)
 	pass
 
 
 ## Every form is rendered by one function in the shape library, and the cycle visits all of them.
 static func every_form_has_a_shape_and_a_slot_test() -> void:
-	var shapes := FileAccess.get_file_as_string("res://agent/ui/visuals/god_mode/gm_shapes.gdshaderinc")
+	var shapes := FileAccess.get_file_as_string("res://agent/ui/visuals/ephemeris/ep_shapes.gdshaderinc")
 	for name: String in ["galaxy_shape", "hole_shape", "dna_shape", "nebula_shape", "singularity_shape", "pulsar_shape", "planet_shape", "wormhole_shape", "supernova_shape", "cluster_shape", "web_shape", "comet_shape", "merger_shape", "stream_shape", "bipolar_shape", "corona_shape", "dark_nebula_shape", "gai_shape", "gai_name_shape"]:
 		assert(shapes.contains("Shape %s(" % name))
 	# the curated cycle holds each form exactly once, so no form is skipped or repeated
-	assert(GodModeUniverse.FORM_ORDER.size() == GodModeUniverse.FORM_COUNT)
+	assert(EphemerisUniverse.FORM_ORDER.size() == EphemerisUniverse.FORM_COUNT)
 	var seen := {}
-	for form: int in GodModeUniverse.FORM_ORDER:
-		assert(form >= 0 and form < GodModeUniverse.FORM_COUNT)
+	for form: int in EphemerisUniverse.FORM_ORDER:
+		assert(form >= 0 and form < EphemerisUniverse.FORM_COUNT)
 		assert(not seen.has(form))
 		seen[form] = true
-	for index in range(GodModeUniverse.FORM_COUNT):
+	for index in range(EphemerisUniverse.FORM_COUNT):
 		assert(seen.has(index))
 	pass
 
 
 static func shots_follow_the_source_test() -> void:
-	assert(GodModeCamera.SHOTS.size() == GodModeUniverse.FORM_COUNT)
+	assert(EphemerisCamera.SHOTS.size() == EphemerisUniverse.FORM_COUNT)
 	# GALAXY: wide 3/4 hero with the subject pushed right of centre.
-	var galaxy: Dictionary = GodModeCamera.SHOTS[GodModeUniverse.Form.GALAXY]
+	var galaxy: Dictionary = EphemerisCamera.SHOTS[EphemerisUniverse.Form.GALAXY]
 	assert(is_equal_approx(float(galaxy["fov"]), 44.0))
 	assert(is_equal_approx(float(galaxy["shift_x"]), 0.16))
 	# BLACK HOLE: long lens, near the disk plane, dead centre.
-	var hole: Dictionary = GodModeCamera.SHOTS[GodModeUniverse.Form.BLACK_HOLE]
+	var hole: Dictionary = EphemerisCamera.SHOTS[EphemerisUniverse.Form.BLACK_HOLE]
 	assert(is_equal_approx(float(hole["fov"]), 30.0))
 	assert(is_equal_approx(float(hole["shift_x"]), 0.0))
 	# NEBULA: the wide-angle shot from inside the gas.
-	assert(is_equal_approx(float(GodModeCamera.SHOTS[GodModeUniverse.Form.NEBULA]["fov"]), 58.0))
+	assert(is_equal_approx(float(EphemerisCamera.SHOTS[EphemerisUniverse.Form.NEBULA]["fov"]), 58.0))
 	# the extensions each get their own lens: a close beam-on view, a high ring-plane view,
 	# and a wide lens straight down the wormhole's axis
-	assert(is_equal_approx(float(GodModeCamera.SHOTS[GodModeUniverse.Form.PULSAR]["shift_x"]), -0.1))
+	assert(is_equal_approx(float(EphemerisCamera.SHOTS[EphemerisUniverse.Form.PULSAR]["shift_x"]), -0.1))
 	# the ring shot sits just above the ring plane: high enough to open the ellipse, low enough
 	# that it does not flatten into a face-on disk
-	assert(float(GodModeCamera.SHOTS[GodModeUniverse.Form.PLANET_RING]["el"]) > 0.15)
-	assert(float(GodModeCamera.SHOTS[GodModeUniverse.Form.PLANET_RING]["el"]) < 0.6)
-	assert(is_equal_approx(float(GodModeCamera.SHOTS[GodModeUniverse.Form.WORMHOLE]["az"]), 0.0))
-	assert(is_equal_approx(float(GodModeCamera.SHOTS[GodModeUniverse.Form.WORMHOLE]["fov"]), 46.0))
+	assert(float(EphemerisCamera.SHOTS[EphemerisUniverse.Form.PLANET_RING]["el"]) > 0.15)
+	assert(float(EphemerisCamera.SHOTS[EphemerisUniverse.Form.PLANET_RING]["el"]) < 0.6)
+	assert(is_equal_approx(float(EphemerisCamera.SHOTS[EphemerisUniverse.Form.WORMHOLE]["az"]), 0.0))
+	assert(is_equal_approx(float(EphemerisCamera.SHOTS[EphemerisUniverse.Form.WORMHOLE]["fov"]), 46.0))
 	# the second extension: a 3/4 shell view, the tightest lens of the set on the cluster,
 	# and the widest lens of the set on the web
-	assert(float(GodModeCamera.SHOTS[GodModeUniverse.Form.SUPERNOVA]["az"]) != 0.0)
-	assert(is_equal_approx(float(GodModeCamera.SHOTS[GodModeUniverse.Form.GLOBULAR_CLUSTER]["fov"]), 30.0))
-	assert(is_equal_approx(float(GodModeCamera.SHOTS[GodModeUniverse.Form.COSMIC_WEB]["fov"]), 52.0))
+	assert(float(EphemerisCamera.SHOTS[EphemerisUniverse.Form.SUPERNOVA]["az"]) != 0.0)
+	assert(is_equal_approx(float(EphemerisCamera.SHOTS[EphemerisUniverse.Form.GLOBULAR_CLUSTER]["fov"]), 30.0))
+	assert(is_equal_approx(float(EphemerisCamera.SHOTS[EphemerisUniverse.Form.COSMIC_WEB]["fov"]), 52.0))
 	# the third extension: a near-plane comet view, the merger from above on the diagonal, and
 	# the rolled wide shot that lets the stream cross the frame
-	assert(float(GodModeCamera.SHOTS[GodModeUniverse.Form.COMET]["roll"]) > 0.0)
-	assert(float(GodModeCamera.SHOTS[GodModeUniverse.Form.GALAXY_MERGER]["el"]) > 0.2)
-	assert(float(GodModeCamera.SHOTS[GodModeUniverse.Form.STELLAR_STREAM]["roll"]) < 0.0)
+	assert(float(EphemerisCamera.SHOTS[EphemerisUniverse.Form.COMET]["roll"]) > 0.0)
+	assert(float(EphemerisCamera.SHOTS[EphemerisUniverse.Form.GALAXY_MERGER]["el"]) > 0.2)
+	assert(float(EphemerisCamera.SHOTS[EphemerisUniverse.Form.STELLAR_STREAM]["roll"]) < 0.0)
 	# every shot is complete: a missing key would divide into NaN at runtime
-	for form in range(GodModeUniverse.FORM_COUNT):
-		for key: String in GodModeCamera.KEYS:
-			assert(GodModeCamera.SHOTS[form].has(key))
-		assert(float(GodModeCamera.SHOTS[form]["dist"]) > 0.0)
-		assert(float(GodModeCamera.SHOTS[form]["fov"]) >= 20.0)
-		assert(float(GodModeCamera.SHOTS[form]["fov"]) <= 70.0)
+	for form in range(EphemerisUniverse.FORM_COUNT):
+		for key: String in EphemerisCamera.KEYS:
+			assert(EphemerisCamera.SHOTS[form].has(key))
+		assert(float(EphemerisCamera.SHOTS[form]["dist"]) > 0.0)
+		assert(float(EphemerisCamera.SHOTS[form]["fov"]) >= 20.0)
+		assert(float(EphemerisCamera.SHOTS[form]["fov"]) <= 70.0)
 	pass
 
 
 static func camera_projection_matches_the_shader_test() -> void:
-	var camera := GodModeCamera.new()
-	var universe := GodModeUniverse.new()
-	camera.snap_shot(GodModeUniverse.Form.GALAXY)
-	camera.update(universe, STEP, 0.0, GodModeCamera.fit_distance(16.0 / 9.0), Vector2.ZERO, false)
+	var camera := EphemerisCamera.new()
+	var universe := EphemerisUniverse.new()
+	camera.snap_shot(EphemerisUniverse.Form.GALAXY)
+	camera.update(universe, STEP, 0.0, EphemerisCamera.fit_distance(16.0 / 9.0), Vector2.ZERO, false)
 	var frame := Vector2(2560.0, 1440.0)
 	assert(camera.focal(frame.y) > 100.0)
 	# the off-axis lens shift moves the subject, never the perspective
@@ -169,15 +169,15 @@ static func camera_projection_matches_the_shader_test() -> void:
 
 
 static func a_tool_call_advances_one_form_test() -> void:
-	var universe := GodModeUniverse.new()
+	var universe := EphemerisUniverse.new()
 	universe.rebirth()
 	settle(universe, 3.0)
-	assert(universe.form_b == GodModeUniverse.Form.GALAXY)
-	for step in range(GodModeUniverse.FORM_COUNT):
+	assert(universe.form_b == EphemerisUniverse.Form.GALAXY)
+	for step in range(EphemerisUniverse.FORM_COUNT):
 		var before := universe.form_b
 		universe.request_form_change()
-		settle(universe, GodModeUniverse.MORPH_SECONDS + 0.4)
-		assert(universe.form_b == GodModeUniverse.next_form(before))
+		settle(universe, EphemerisUniverse.MORPH_SECONDS + 0.4)
+		assert(universe.form_b == EphemerisUniverse.next_form(before))
 		assert(universe.morph >= 1.0)
 	pass
 
@@ -185,7 +185,7 @@ static func a_tool_call_advances_one_form_test() -> void:
 ## The whole point of the queue: a burst of tools must not restart a morph half-way. Every
 ## change has to wait for the swarm to land on the previous form.
 static func fast_tool_burst_never_jumps_test() -> void:
-	var universe := GodModeUniverse.new()
+	var universe := EphemerisUniverse.new()
 	universe.rebirth()
 	settle(universe, 3.0)
 	var start := universe.form_b
@@ -207,14 +207,14 @@ static func fast_tool_burst_never_jumps_test() -> void:
 		assert(previous_morph >= 0.99)
 	var expected := start
 	for index in range(3):
-		expected = GodModeUniverse.next_form(expected)
+		expected = EphemerisUniverse.next_form(expected)
 	assert(universe.form_b == expected)
 	assert(universe.pending_forms == 0)
 	pass
 
 
 static func morph_is_continuous_test() -> void:
-	var universe := GodModeUniverse.new()
+	var universe := EphemerisUniverse.new()
 	universe.rebirth()
 	settle(universe, 3.0)
 	universe.request_form_change()
@@ -233,21 +233,21 @@ static func morph_is_continuous_test() -> void:
 
 static func morph_duration_reads_quickly_test() -> void:
 	# long enough to read as a transformation, short enough for one tool call to feel answered
-	assert(GodModeUniverse.MORPH_SECONDS >= 0.8)
-	assert(GodModeUniverse.MORPH_SECONDS <= 2.0)
+	assert(EphemerisUniverse.MORPH_SECONDS >= 0.8)
+	assert(EphemerisUniverse.MORPH_SECONDS <= 2.0)
 	pass
 
 
 static func form_queue_is_bounded_test() -> void:
-	var universe := GodModeUniverse.new()
+	var universe := EphemerisUniverse.new()
 	for index in range(40):
 		universe.request_form_change()
-	assert(universe.pending_forms == GodModeUniverse.MAX_QUEUED_FORMS)
+	assert(universe.pending_forms == EphemerisUniverse.MAX_QUEUED_FORMS)
 	pass
 
 
 static func blast_is_throttled_test() -> void:
-	var universe := GodModeUniverse.new()
+	var universe := EphemerisUniverse.new()
 	universe.rebirth()
 	settle(universe, 3.0)
 	universe.request_blast()
@@ -305,18 +305,18 @@ static func agent_events_drive_the_universe_test() -> void:
 
 
 static func finish_collapses_before_the_fade_test() -> void:
-	assert(FileAccess.get_file_as_string(EFFECT_SCRIPT).contains("await get_tree().create_timer(GodModeUniverse.end_animation_seconds()).timeout"))
-	var universe := GodModeUniverse.new()
+	assert(FileAccess.get_file_as_string(EFFECT_SCRIPT).contains("await get_tree().create_timer(EphemerisUniverse.end_animation_seconds()).timeout"))
+	var universe := EphemerisUniverse.new()
 	universe.finish()
 	assert(universe.ending)
 	assert(universe.collapse_target == 1.0)
-	settle(universe, GodModeUniverse.end_animation_seconds())
+	settle(universe, EphemerisUniverse.end_animation_seconds())
 	assert(universe.collapse > 0.9)
 	pass
 
 
 ## Runs the universe forward in fixed steps until [param seconds] have passed.
-static func settle(universe: GodModeUniverse, seconds: float) -> void:
+static func settle(universe: EphemerisUniverse, seconds: float) -> void:
 	var steps := int(seconds / STEP)
 	for step in range(steps):
 		universe.update(STEP)

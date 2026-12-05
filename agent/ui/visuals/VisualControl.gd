@@ -99,7 +99,7 @@ enum Type {
 	STARRY_SWIRL,
 	EVENT_HORIZON,
 	STELLAR_FIELD,
-	GOD_MODE,
+	EPHEMERIS,
 }
 
 
@@ -307,8 +307,8 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return EventHorizon.new()
 		Type.STELLAR_FIELD:
 			return StellarField.new()
-		Type.GOD_MODE:
-			return GodMode.new()
+		Type.EPHEMERIS:
+			return Ephemeris.new()
 	return null
 
 

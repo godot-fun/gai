@@ -1,15 +1,18 @@
-class_name GodMode
+class_name Ephemeris
 extends VisualEffect
 
-## GOD MODE — the particle universe from `space/god-mode`, running behind the agent.
+## EPHEMERIS — the particle universe from `space/god-mode`, running behind the agent.
 ##
 ## Godot port of the WebGL piece: procedural forms (GALAXY, BLACK HOLE, DNA, NEBULA,
 ## SINGULARITY from the original, plus PULSAR, PLANET_RING, WORMHOLE, SUPERNOVA,
 ## GLOBULAR_CLUSTER, COSMIC_WEB, COMET, GALAXY_MERGER, STELLAR_STREAM, BIPOLAR_NEBULA,
 ## CORONA_LOOPS, DARK_NEBULA) assembled from per-particle seeds, framed by a per-form camera
-## shot and lit by a lens, a bloom pass and an anamorphic flare. **Every tool call advances the universe by one
-## form**, and a morph always finishes before the next one starts, so a burst of fast tools
-## never makes the swarm jump between shapes.
+## shot and lit by a lens, a bloom pass and an anamorphic flare.
+##
+## An ephemeris is a table of where each body will be, in order, at each moment; this effect is
+## that table for an agent run — **every tool call advances the universe by one form** — and a
+## morph always finishes before the next one starts, so a burst of fast tools never makes the
+## swarm jump between shapes.
 ##
 ## What the port drops, on purpose:
 ##   * text — no title, telemetry, hint, chapter cards, form labels or reticle labels;
@@ -19,25 +22,25 @@ extends VisualEffect
 ##     inside the disk around the horizon; nothing veils or tints the app.
 ##
 ## Light and dark pages: additive stars are invisible on white, so the swarm is drawn twice from
-## the same `MultiMesh` — subtracted (`gm_ink.gdshader`) under everything, added
-## (`gm_particle.gdshader`) above the backdrop. Each pass disappears where it cannot show. No
+## the same `MultiMesh` — subtracted (`ep_ink.gdshader`) under everything, added
+## (`ep_particle.gdshader`) above the backdrop. Each pass disappears where it cannot show. No
 ## layer reads `ThemeColor` or `VisualColor`: one palette, one intensity, whatever the theme.
 ##
 ## Layers, bottom to top:
-##   0. the swarm as subtracted ink (light pages)         — gm_ink.gdshader       (subtractive)
-##   1. deep space (dust gradient + far stars)            — gm_backdrop.gdshader  (additive)
-##   2. the swarm (procedural forms)                      — gm_particle.gdshader  (additive)
-##   3. foreground motes, always out of focus             — gm_motes.gdshader     (additive)
-##   4. bloom, photon ring, shockwave, flare, grain       — gm_light.gdshader     (additive)
-##   5. gravitational lens + event horizon                — gm_lens.gdshader      (masked)
-##   6. form indicator, one mark per form (no text)       — GodModeForms
+##   0. the swarm as subtracted ink (light pages)         — ep_ink.gdshader       (subtractive)
+##   1. deep space (dust gradient + far stars)            — ep_backdrop.gdshader  (additive)
+##   2. the swarm (procedural forms)                      — ep_particle.gdshader  (additive)
+##   3. foreground motes, always out of focus             — ep_motes.gdshader     (additive)
+##   4. bloom, photon ring, shockwave, flare, grain       — ep_light.gdshader     (additive)
+##   5. gravitational lens + event horizon                — ep_lens.gdshader      (masked)
+##   6. form indicator, one mark per form (no text)       — EphemerisForms
 
-const PARTICLE_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_particle.gdshader")
-const INK_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_ink.gdshader")
-const BACKDROP_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_backdrop.gdshader")
-const MOTE_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_motes.gdshader")
-const LIGHT_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_light.gdshader")
-const LENS_SHADER: Shader = preload("res://agent/ui/visuals/god_mode/gm_lens.gdshader")
+const PARTICLE_SHADER: Shader = preload("res://agent/ui/visuals/ephemeris/ep_particle.gdshader")
+const INK_SHADER: Shader = preload("res://agent/ui/visuals/ephemeris/ep_ink.gdshader")
+const BACKDROP_SHADER: Shader = preload("res://agent/ui/visuals/ephemeris/ep_backdrop.gdshader")
+const MOTE_SHADER: Shader = preload("res://agent/ui/visuals/ephemeris/ep_motes.gdshader")
+const LIGHT_SHADER: Shader = preload("res://agent/ui/visuals/ephemeris/ep_light.gdshader")
+const LENS_SHADER: Shader = preload("res://agent/ui/visuals/ephemeris/ep_lens.gdshader")
 
 const STAR_COUNT_DESKTOP := 65536
 const STAR_COUNT_MOBILE := 20000
@@ -51,9 +54,9 @@ const POINT_SIZE := 2.3
 ## light theme this pass is the whole picture; on a dark one it clamps to black and disappears.
 const INK_SCALE := 1.0
 
-var universe := GodModeUniverse.new()
-var camera := GodModeCamera.new()
-var forms := GodModeForms.new()
+var universe := EphemerisUniverse.new()
+var camera := EphemerisCamera.new()
+var forms := EphemerisForms.new()
 
 var backdrop: ColorRect
 var star_layer: MultiMeshInstance2D
@@ -99,7 +102,7 @@ func _process(delta: float) -> void:
 	universe.update(dt)
 	update_pointer(dt)
 	var aspect := frame.x / frame.y
-	camera.update(universe, dt, universe.time, GodModeCamera.fit_distance(aspect), pointer_parallax, aspect < 0.9)
+	camera.update(universe, dt, universe.time, EphemerisCamera.fit_distance(aspect), pointer_parallax, aspect < 0.9)
 	push_uniforms()
 	pass
 
@@ -203,9 +206,9 @@ func push_uniforms() -> void:
 	var hole_center := center / frame
 	# the word form is three letters wide: pull it back when the frame is too narrow for it
 	var gai_fit := gai_word_fit(frame)
-	var nebula_weight := universe.form_weight(GodModeUniverse.Form.NEBULA)
-	var hole_weight := universe.form_weight(GodModeUniverse.BLACK_HOLE)
-	var wormhole_weight := universe.form_weight(GodModeUniverse.WORMHOLE)
+	var nebula_weight := universe.form_weight(EphemerisUniverse.Form.NEBULA)
+	var hole_weight := universe.form_weight(EphemerisUniverse.BLACK_HOLE)
+	var wormhole_weight := universe.form_weight(EphemerisUniverse.WORMHOLE)
 
 	var particle_materials: Array[ShaderMaterial] = [particle_material, mote_material, ink_material]
 	for material: ShaderMaterial in particle_materials:
@@ -245,7 +248,7 @@ func push_uniforms() -> void:
 		material.set_shader_parameter("uAperture", 1.0 + nebula_weight * 0.9 + universe.collapse * 0.5 - hole_weight * 0.45 - wormhole_weight * 0.35)
 		material.set_shader_parameter("uSpikes", (1.0 - hole_weight) * (1.0 - universe.collapse) * universe.recover)
 		material.set_shader_parameter("uGaiFit", gai_fit)
-		material.set_shader_parameter("uIntensity", GodModeUniverse.smooth01(0.2, 1.0, universe.birth))
+		material.set_shader_parameter("uIntensity", EphemerisUniverse.smooth01(0.2, 1.0, universe.birth))
 		material.set_shader_parameter("uInk", 0.0)
 		material.set_shader_parameter("uInkScale", INK_SCALE)
 
@@ -298,7 +301,7 @@ func push_uniforms() -> void:
 	lens_material.set_shader_parameter("uTime", universe.time)
 
 	var weights := PackedFloat32Array()
-	for form in range(GodModeUniverse.FORM_COUNT):
+	for form in range(EphemerisUniverse.FORM_COUNT):
 		weights.append(universe.form_weight(form))
 	forms.show_weights(weights, fade)
 	pass
@@ -344,7 +347,7 @@ func update_pointer(delta: float) -> void:
 
 func on_agent_start(_session_id: int) -> void:
 	universe.rebirth()
-	camera.snap_shot(GodModeUniverse.Form.GALAXY)
+	camera.snap_shot(EphemerisUniverse.Form.GALAXY)
 	pointer_primed = false
 	push_uniforms()
 	pass
@@ -354,7 +357,7 @@ func on_agent_end(_session_id: int, _error_message: String) -> void:
 	universe.finish()
 	push_uniforms()
 	if is_inside_tree():
-		await get_tree().create_timer(GodModeUniverse.end_animation_seconds()).timeout
+		await get_tree().create_timer(EphemerisUniverse.end_animation_seconds()).timeout
 	pass
 
 

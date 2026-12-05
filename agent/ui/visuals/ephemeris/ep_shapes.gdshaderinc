@@ -1,10 +1,10 @@
-// GOD MODE forms — direct port of `src/shaders/shapes.glsl`.
+// EPHEMERIS forms — direct port of `src/shaders/shapes.glsl`.
 //
 // Every particle carries 8 random seeds (a, b); each form maps those seeds to a target
 // position + colour. Nothing is stored per form, so the swarm can blend between any two
 // shapes and every particle keeps its own identity across a morph.
 
-#include "res://agent/ui/visuals/god_mode/gm_common.gdshaderinc"
+#include "res://agent/ui/visuals/ephemeris/ep_common.gdshaderinc"
 
 uniform float uTime = 0.0;
 uniform float uGalaxyAngle = 0.0;
@@ -23,25 +23,25 @@ const float GALAXY_TILT = 0.62;
 const float DISK_TILT = 0.17;
 
 // three.js matrices are column-major: keep the rotation order the original shader applies.
-vec3 gm_rot_x(vec3 p, float a) {
+vec3 ep_rot_x(vec3 p, float a) {
 	float c = cos(a);
 	float s = sin(a);
 	return vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z);
 }
 
-vec3 gm_rot_y(vec3 p, float a) {
+vec3 ep_rot_y(vec3 p, float a) {
 	float c = cos(a);
 	float s = sin(a);
 	return vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z);
 }
 
-vec3 gm_rot_z(vec3 p, float a) {
+vec3 ep_rot_z(vec3 p, float a) {
 	float c = cos(a);
 	float s = sin(a);
 	return vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z);
 }
 
-vec3 gm_set_xz(vec3 p, vec2 xz) {
+vec3 ep_set_xz(vec3 p, vec2 xz) {
 	return vec3(xz.x, p.y, xz.y);
 }
 
@@ -69,7 +69,7 @@ Shape galaxy_shape(vec4 a, vec4 b) {
 		// bulge
 		vec3 p = vec3(g1.x, g1.y * 0.6, g2.x) * 0.38;
 		p *= 1.0 + 0.6 * pow(a.x, 3.0);
-		s.pos = gm_rot_x(gm_rot_y(p, uGalaxyAngle * 1.7), GALAXY_TILT);
+		s.pos = ep_rot_x(ep_rot_y(p, uGalaxyAngle * 1.7), GALAXY_TILT);
 		float k = clamp(length(p) / 0.9, 0.0, 1.0);
 		s.color = mix(vec3(1.0, 0.88, 0.66) * 2.3, vec3(1.0, 0.7, 0.38) * 1.1, k);
 		s.size = 0.9;
@@ -84,7 +84,7 @@ Shape galaxy_shape(vec4 a, vec4 b) {
 	float h = g1.y * 0.1 * exp(-r * 0.3);
 	vec3 p = vec3(cos(theta) * r, h, sin(theta) * r);
 	vec3 p_xz = p + vec3(g2.x * (0.05 + 0.03 * r), 0.0, g2.y * (0.05 + 0.03 * r));
-	s.pos = gm_rot_x(gm_rot_y(p_xz, uGalaxyAngle), GALAXY_TILT);
+	s.pos = ep_rot_x(ep_rot_y(p_xz, uGalaxyAngle), GALAXY_TILT);
 	float warm = 1.0 - smoothstep(0.5, 2.2, r);
 	float dust = step(0.8, hash11(a.z * 917.0 + b.w * 31.0));
 	vec3 blue = vec3(0.4, 0.64, 1.0);
@@ -110,7 +110,7 @@ Shape hole_shape(vec4 a, vec4 b, float scale) {
 		float rad = (0.05 + t * 0.38) * (0.35 + 0.65 * b.x);
 		float ang = b.y * TAU + uTime * 3.0;
 		vec3 p = vec3(cos(ang) * rad, side * (0.4 + t * 5.6), sin(ang) * rad);
-		s.pos = gm_rot_x(p * scale, DISK_TILT);
+		s.pos = ep_rot_x(p * scale, DISK_TILT);
 		float pulse = pow(0.5 + 0.5 * sin(t * 18.0 - uTime * 7.0), 6.0);
 		s.color = vec3(0.5, 0.75, 1.0) * (1.0 + 2.5 * pulse);
 		s.size = 0.8;
@@ -122,11 +122,11 @@ Shape hole_shape(vec4 a, vec4 b, float scale) {
 	float theta = b.x * TAU + uDiskTime * omega;
 	float h = g1.x * (0.012 + 0.018 * r);
 	vec3 local = vec3(cos(theta) * r, h, sin(theta) * r);
-	s.pos = gm_rot_x(local * scale, DISK_TILT);
+	s.pos = ep_rot_x(local * scale, DISK_TILT);
 	float T = pow(1.0 / r, 0.8);
 	vec3 col = mix(vec3(0.75, 0.24, 0.06) * 0.7, vec3(1.0, 0.68, 0.3) * 1.4, smoothstep(0.2, 0.6, T));
 	col = mix(col, vec3(1.0, 0.95, 0.86) * 2.6, smoothstep(0.62, 1.0, T));
-	vec3 vel = gm_rot_x(vec3(-sin(theta), 0.0, cos(theta)), DISK_TILT);
+	vec3 vel = ep_rot_x(vec3(-sin(theta), 0.0, cos(theta)), DISK_TILT);
 	float doppler = 1.0 + 0.6 * vel.z;
 	col *= doppler * (0.78 + 0.22 * sin(r * 13.0 + g1.y));
 	s.color = col;
@@ -175,7 +175,7 @@ Shape dna_shape(vec4 a, vec4 b) {
 		alpha = 0.45;
 		size = 0.9;
 	}
-	s.pos = gm_rot_z(p, uDnaTilt);
+	s.pos = ep_rot_z(p, uDnaTilt);
 	s.color = col;
 	s.size = size;
 	s.alpha = alpha;
@@ -213,7 +213,7 @@ Shape nebula_shape(vec4 a, vec4 b) {
 	p += 0.75 * vec3(sin(p.y * 1.25 + t * 1.7), sin(p.z * 1.05 + t * 1.3 + 1.7), sin(p.x * 1.15 + t * 1.5 + 3.1));
 	p += 0.32 * vec3(sin(p.z * 2.4 - t * 2.3), sin(p.x * 2.1 + t * 1.9), sin(p.y * 2.7 - t * 2.1 + 0.5));
 	float dens = exp(-dot(p - c, p - c) / (rad * rad));
-	s.pos = gm_rot_y(p - vec3(0.4, 0.15, 0.0), uTime * 0.035);
+	s.pos = ep_rot_y(p - vec3(0.4, 0.15, 0.0), uTime * 0.035);
 	vec3 deep = vec3(0.06, 0.16, 0.75);
 	vec3 ice = vec3(0.3, 0.72, 1.0);
 	vec3 gold = vec3(1.0, 0.6, 0.26);
@@ -250,8 +250,8 @@ Shape singularity_shape(vec4 a, vec4 b) {
 		float rr = 1.55 + idx * 0.5 + g2.y * 0.025;
 		float ang = a.x * TAU + uTime * (1.4 - idx * 0.35) * dir_sign;
 		vec3 p = vec3(cos(ang) * rr, g1.x * 0.02, sin(ang) * rr);
-		p = gm_rot_z(p, idx * 0.9 + uTime * 0.13);
-		p = gm_rot_x(p, 0.5 + idx * 1.1 + uTime * 0.21 * (idx + 1.0));
+		p = ep_rot_z(p, idx * 0.9 + uTime * 0.13);
+		p = ep_rot_x(p, 0.5 + idx * 1.1 + uTime * 0.21 * (idx + 1.0));
 		s.pos = p;
 		s.color = (dir_sign > 0.0 ? vec3(0.45, 0.72, 1.0) : vec3(1.0, 0.7, 0.36)) * 1.4;
 		s.size = 0.75;
@@ -277,7 +277,7 @@ Shape pulsar_shape(vec4 a, vec4 b) {
 	vec2 g2 = gauss2(vec2(b.z, a.z));
 	float spin = uTime * 3.4;
 	// the magnetic axis is tilted off the spin axis, so the beams sweep like a lighthouse
-	vec3 axis = gm_rot_y(gm_rot_x(vec3(0.0, 1.0, 0.0), 0.5), spin);
+	vec3 axis = ep_rot_y(ep_rot_x(vec3(0.0, 1.0, 0.0), 0.5), spin);
 	vec3 perp1 = normalize(cross(axis, vec3(0.0, 1.0, 0.0)));
 	vec3 perp2 = cross(axis, perp1);
 	if (a.w < 0.05) {
@@ -308,7 +308,7 @@ Shape pulsar_shape(vec4 a, vec4 b) {
 		float r = 0.45 + pow(a.x, 0.7) * 2.1;
 		float ang = b.x * TAU + uTime * (1.4 + 1.6 / max(r, 0.5));
 		float h = g1.x * (0.008 + 0.014 * r);
-		s.pos = gm_rot_y(vec3(cos(ang) * r, h, sin(ang) * r), spin * 0.2);
+		s.pos = ep_rot_y(vec3(cos(ang) * r, h, sin(ang) * r), spin * 0.2);
 		float edge = 1.0 - smoothstep(0.9, 2.55, r);
 		s.color = mix(vec3(0.32, 0.56, 1.0), vec3(0.86, 0.94, 1.0), edge) * 0.9;
 		s.size = 0.75;
@@ -319,7 +319,7 @@ Shape pulsar_shape(vec4 a, vec4 b) {
 	// Deliberately not laid out on discrete field-line meridians: that reads as a wire cage.
 	vec3 n = normalize(vec3(g1, g2.x) + 1e-4);
 	float rr = 1.05 + pow(b.z, 0.7) * 1.95;
-	s.pos = gm_rot_y(vec3(n.x * rr, n.y * rr * 0.5, n.z * rr), spin * 0.5);
+	s.pos = ep_rot_y(vec3(n.x * rr, n.y * rr * 0.5, n.z * rr), spin * 0.5);
 	float spark = pow(hash11(b.w * 71.3 + a.y * 19.1), 7.0);
 	s.color = vec3(0.38, 0.62, 1.0) * (0.35 + 3.2 * spark);
 	s.size = 0.55;
@@ -362,7 +362,7 @@ Shape planet_shape(vec4 a, vec4 b) {
 		dens = max(dens, step(3.12, r) * 0.85);
 		float ang = seed_mix(b, a) * TAU + uTime * (0.5 + 0.3 / max(r, 0.6));
 		float h = (seed_mix(a.wzyx, b) - 0.5) * 0.02 * (1.0 + 0.35 * r);
-		s.pos = gm_rot_x(vec3(cos(ang) * r, h, sin(ang) * r), 0.44);
+		s.pos = ep_rot_x(vec3(cos(ang) * r, h, sin(ang) * r), 0.44);
 		vec3 inner = vec3(0.98, 0.84, 0.62);
 		vec3 outer = vec3(0.6, 0.72, 1.0);
 		s.color = mix(inner, outer, smoothstep(1.35, 3.35, r)) * (0.55 + 0.75 * dens);
@@ -377,7 +377,7 @@ Shape planet_shape(vec4 a, vec4 b) {
 	float moon_ang = hash11(idx * 7.3) * TAU + uTime * (0.45 + 0.35 / max(moon_r, 0.6));
 	vec3 center = vec3(cos(moon_ang) * moon_r, 0.0, sin(moon_ang) * moon_r);
 	center += vec3(seed_mix(a, b), seed_mix(b, a), seed_mix(a.wzyx, b.wzyx)) * 0.05 - 0.025;
-	s.pos = gm_rot_x(center, 0.44);
+	s.pos = ep_rot_x(center, 0.44);
 	s.color = vec3(1.0, 0.95, 0.84) * 2.6;
 	s.size = 1.4;
 	s.alpha = 0.35;
@@ -502,8 +502,8 @@ Shape cluster_shape(vec4 a, vec4 b) {
 	float pick = seed_mix(a, b);
 	float r = 2.05 * pow(pick, 2.0);
 	vec3 p = vec3(dir.x * r, dir.y * r * 0.86, dir.z * r);
-	p = gm_rot_y(p, pick * 0.12);
-	p = gm_rot_x(p, 0.24);
+	p = ep_rot_y(p, pick * 0.12);
+	p = ep_rot_x(p, 0.24);
 	s.pos = p;
 	float core = 1.0 - smoothstep(0.0, 1.15, r);
 	// old stars are yellow-white; a handful of red giants carry the brightness
@@ -611,7 +611,7 @@ Shape web_shape(vec4 a, vec4 b) {
 		alpha = 0.1;
 	}
 	// the whole web turns slowly around its own axis
-	s.pos = gm_rot_y(gm_rot_x(p, 0.26), uTime * 0.045);
+	s.pos = ep_rot_y(ep_rot_x(p, 0.26), uTime * 0.045);
 	s.color = col;
 	s.size = size;
 	s.alpha = alpha;
@@ -682,7 +682,7 @@ Shape merger_disk(vec4 a, vec4 b, vec3 center, float phase, float tilt, float sc
 	float h = g1.y * 0.06 * exp(-r * 0.45);
 	vec3 p = vec3(cos(theta) * r, h, sin(theta) * r);
 	p += vec3(g2.x, 0.0, g2.y) * (0.04 + 0.02 * r);
-	s.pos = gm_rot_x(gm_rot_y(p, phase * 0.5), tilt) + center;
+	s.pos = ep_rot_x(ep_rot_y(p, phase * 0.5), tilt) + center;
 	float hot = max(1.0 - smoothstep(0.35 * scale, 1.8 * scale, r), step(0.86, hash11(a.z * 431.0 + b.w * 17.0)) * 0.8);
 	s.color = mix(cool, warm, hot) * mix(0.7, 1.2, in_arm);
 	s.size = 0.95;
@@ -758,7 +758,7 @@ Shape stream_shape(vec4 a, vec4 b) {
 		alpha = 0.1;
 	}
 	// a slow turn, plus a fixed dutch angle so the ribbon cuts the frame diagonally
-	s.pos = gm_rot_y(gm_rot_z(p, 0.3), uTime * 0.03);
+	s.pos = ep_rot_y(ep_rot_z(p, 0.3), uTime * 0.03);
 	s.color = col;
 	s.size = size;
 	s.alpha = alpha;
@@ -830,8 +830,8 @@ Shape bipolar_shape(vec4 a, vec4 b) {
 		alpha = (1.0 - t) * (0.28 + 0.5 * wave);
 	}
 	// a fixed tilt and a slow turn, so the waist crosses the frame diagonally
-	s.pos = gm_rot_z(gm_rot_x(p, 0.34), 0.2);
-	s.pos = gm_rot_y(s.pos, uTime * 0.045);
+	s.pos = ep_rot_z(ep_rot_x(p, 0.34), 0.2);
+	s.pos = ep_rot_y(s.pos, uTime * 0.045);
 	s.color = col;
 	s.size = size;
 	s.alpha = alpha;
@@ -944,7 +944,7 @@ Shape dark_nebula_shape(vec4 a, vec4 b) {
 	vec3 gas = mix(vec3(0.1, 0.32, 0.95), vec3(0.26, 0.86, 1.0), smoothstep(0.1, 0.9, clump));
 	vec3 col = gas * (0.32 + 0.85 * dens);
 	col = mix(col, vec3(1.0, 0.78, 0.44) * 2.2, clamp(rim, 0.0, 1.0));
-	s.pos = gm_rot_y(vec3(x, y, z), uTime * 0.018);
+	s.pos = ep_rot_y(vec3(x, y, z), uTime * 0.018);
 	s.color = col;
 	s.size = 1.25 + 0.6 * rim;
 	s.alpha = dens * (0.38 + 0.9 * dens) + rim * 1.0;

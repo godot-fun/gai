@@ -1,9 +1,9 @@
-// GOD MODE swarm body — direct port of `src/shaders/particle.vert.glsl` and
+// EPHEMERIS swarm body — direct port of `src/shaders/particle.vert.glsl` and
 // `src/shaders/particle.frag.glsl`, with the GPGPU state folded into closed form.
 //
 // The body is shared by two thin shaders that differ only in their blend mode:
-//   * `gm_particle.gdshader` — `blend_add`: light added over the app (dark backgrounds);
-//   * `gm_ink.gdshader`      — `blend_sub`: light subtracted (light backgrounds).
+//   * `ep_particle.gdshader` — `blend_add`: light added over the app (dark backgrounds);
+//   * `ep_ink.gdshader`      — `blend_sub`: light subtracted (light backgrounds).
 // Additive light cannot show up on a white page, and subtracting from a dark page is
 // invisible, so the two passes together are legible on any background without asking the
 // theme what colour the interface is.
@@ -14,7 +14,7 @@
 // the turbulent flow field, the collapse pull and the blast impulse are evaluated per vertex,
 // which keeps every particle on the GPU and costs one draw call.
 //
-#include "res://agent/ui/visuals/god_mode/gm_shapes.gdshaderinc"
+#include "res://agent/ui/visuals/ephemeris/ep_shapes.gdshaderinc"
 
 uniform float fade = 1.0;
 uniform float uBirth = 1.0;
@@ -83,12 +83,12 @@ void vertex() {
 		p += flow_noise(p * 0.32 + vec3(0.0, uTime * 0.06, uTime * 0.02)) * (turb * 0.22);
 	}
 	// a morph swirls the swarm before it settles
-	p = gm_rot_y(p, transition * 0.45);
+	p = ep_rot_y(p, transition * 0.45);
 
 	// ── birth: dust spirals in from the shell ──
 	float birth = smoothstep(b.y * 0.75, b.y * 0.75 + 0.25, uBirth);
 	if (uBirth < 0.999) {
-		vec3 shell = gm_rot_y(birth_shell(a, b), (1.0 - uBirth) * 2.2);
+		vec3 shell = ep_rot_y(birth_shell(a, b), (1.0 - uBirth) * 2.2);
 		p = mix(shell, p, birth);
 	}
 
@@ -113,7 +113,7 @@ void vertex() {
 	if (uBlast > 0.001) {
 		vec3 jitter = (vec3(a.z, b.y, a.y) - 0.5) * 0.8;
 		vec3 dir = normalize(p + jitter + 1e-4);
-		vec3 disk_normal = gm_rot_x(vec3(0.0, 1.0, 0.0), DISK_TILT);
+		vec3 disk_normal = ep_rot_x(vec3(0.0, 1.0, 0.0), DISK_TILT);
 		float planar = step(b.x, 0.55);
 		dir = normalize(mix(dir, dir - disk_normal * dot(dir, disk_normal) * 0.94, planar));
 		float rnd = hash11(a.w * 91.7 + b.x * 13.1);

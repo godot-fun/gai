@@ -1,14 +1,14 @@
 shader_type canvas_item;
 render_mode blend_add, unshaded;
 
-// GOD MODE foreground motes — port of `Motes` in `src/gpu/DepthLayers.ts`.
+// EPHEMERIS foreground motes — port of `Motes` in `src/gpu/DepthLayers.ts`.
 //
 // A few hundred specks of dust between the lens and the subject. Always out of focus, they
 // parallax hard against every camera move and are hurled past the lens by a detonation: the
 // strongest depth cue in the frame. The browser integrates their springs on the CPU; this
 // port evaluates the same drift and blast displacement per vertex.
 
-#include "res://agent/ui/visuals/god_mode/gm_common.gdshaderinc"
+#include "res://agent/ui/visuals/ephemeris/ep_common.gdshaderinc"
 
 uniform float uTime = 0.0;
 uniform float fade = 1.0;

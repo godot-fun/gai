@@ -1,4 +1,4 @@
-class_name GodModeUniverse
+class_name EphemerisUniverse
 extends RefCounted
 
 ## Cosmic state machine — port of `src/app/Universe.ts`.
@@ -15,7 +15,7 @@ extends RefCounted
 ## show instead of jumping.
 
 ## Ids 0-4 are the original five. The fourteen after them extend the set with the same rules (one
-## procedural function per form, seeds in, no state): see `gm_shapes.gdshaderinc`. Form ids are
+## procedural function per form, seeds in, no state): see `ep_shapes.gdshaderinc`. Form ids are
 ## shader ids, so new forms are only ever appended.
 enum Form { GALAXY, BLACK_HOLE, DNA, NEBULA, SINGULARITY, PULSAR, PLANET_RING, WORMHOLE, SUPERNOVA, GLOBULAR_CLUSTER, COSMIC_WEB, COMET, GALAXY_MERGER, STELLAR_STREAM, BIPOLAR_NEBULA, CORONA_LOOPS, DARK_NEBULA, GAI, GAI_NAME }
 

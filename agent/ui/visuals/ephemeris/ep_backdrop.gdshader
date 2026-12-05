@@ -1,13 +1,13 @@
 shader_type canvas_item;
 render_mode blend_add, unshaded;
 
-// GOD MODE deep space — port of the backdrop pass in `src/shaders/postShaders.ts`
+// EPHEMERIS deep space — port of the backdrop pass in `src/shaders/postShaders.ts`
 // (`backdropFrag`) plus the `Backdrop.ts` star field, folded into one full-screen pass.
 //
 // The original draws this on black; here it is additive over the app, so only light is added:
 // the faint dust gradient and the far stars, never a gradient that hides the interface.
 
-#include "res://agent/ui/visuals/god_mode/gm_common.gdshaderinc"
+#include "res://agent/ui/visuals/ephemeris/ep_common.gdshaderinc"
 
 uniform int octaves = 4;
 uniform float uTime = 0.0;
