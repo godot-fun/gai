@@ -17,6 +17,12 @@ const ICON_RASTER_SCALE := 2.0
 ## Custom gutter showing real source line numbers while collapsed; marker lines carry their gap
 ## index as gutter metadata, which TextEdit keeps attached to the line as text is edited around it.
 const SOURCE_LINE_GUTTER := 0
+## Collapsed rows repeat "hidden lines" (⋯) and "click to expand" (↕). Both glyphs ship in the
+## bundled JetBrains Mono, so no platform depends on a system emoji font. The repeat count spans
+## any realistic editor width.
+const FOLD_WAVE_TEXT := "⋯ ↕ "
+const FOLD_WAVE_LENGTH := 100
+const FOLD_LINE_ALPHA := 0.16
 
 var files: Array[GitDiffFile] = []
 var workspace: String = ""
@@ -493,8 +499,9 @@ func append_collapsed_gap(result: PackedStringArray, gaps: Dictionary[int, Packe
 	pass
 
 
-func collapsed_gap_text(line_count: int) -> String:
-	return StringUtils.format(I18n.t("git.unchanged_fragment"), line_count)
+## Every marker shares this text; gutter metadata, not the text, identifies which gap it hides.
+func collapsed_gap_text(_line_count: int) -> String:
+	return FOLD_WAVE_TEXT.repeat(FOLD_WAVE_LENGTH)
 
 
 ## Gap index stored on a marker line, or -1 for a real source line.
@@ -649,6 +656,11 @@ func apply_changed_lines(changed: GitDiffParser.ChangedLines) -> void:
 		left_edit.set_line_background_color(line, Color(0, 0, 0, 0))
 	for line in right_edit.get_line_count():
 		right_edit.set_line_background_color(line, Color(0, 0, 0, 0))
+	if collapse_unchanged:
+		for edit in [left_edit, right_edit]:
+			for line in edit.get_line_count():
+				if collapsed_gap_at(edit, line) >= 0:
+					edit.set_line_background_color(line, Color(Colors.info, FOLD_LINE_ALPHA))
 	var left_index := invert_line_map(collapsed_left_line_map)
 	var right_index := invert_line_map(collapsed_right_line_map)
 	for line_number: int in changed.old_lines:
@@ -674,6 +686,7 @@ static func invert_line_map(line_map: Array[int]) -> Dictionary[int, int]:
 static func source_to_display_nearest(line_map: Array[int], source_line: int) -> int:
 	if line_map.is_empty():
 		return maxi(source_line, 0)
+	
 	for display_line in line_map.size():
 		var mapped := line_map[display_line]
 		if mapped < 0 or mapped < source_line:
