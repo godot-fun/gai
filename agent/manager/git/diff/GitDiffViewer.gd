@@ -19,7 +19,7 @@ const SOURCE_LINE_GUTTER := 0
 ## Collapsed rows repeat "hidden lines" (⋯) and "click to expand" (↕). Both glyphs ship in the
 ## bundled JetBrains Mono, so no platform depends on a system emoji font. The repeat count spans
 ## any realistic editor width.
-const FOLD_WAVE_TEXT := "⋯ ↕ "
+const FOLD_WAVE_TEXT := "︵‿"
 const FOLD_WAVE_LENGTH := 100
 ## Typing restarts this delay so a burst of keystrokes spawns one git process, not one per key.
 const LIVE_DIFF_DEBOUNCE_SECONDS := 0.2
