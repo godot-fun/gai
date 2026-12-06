@@ -242,20 +242,20 @@ static func build_reasoning_chunks(turn_index: int, large: bool, session_tag: St
 static func build_content_chunks(turn_index: int, large: bool, is_final: bool, session_tag: String, visual_label: String) -> PackedStringArray:
 	var prefix := StringUtils.format("{} · ", session_tag) if StringUtils.is_not_blank(session_tag) else ""
 	if is_final:
-		var chunks := PackedStringArray([
+		var final_chunks := PackedStringArray([
 			StringUtils.format("{}Done.", prefix),
 			StringUtils.format("{}Turn {} was the last; agent_end should fire after this stream drains.", prefix, turn_index + 1),
 			StringUtils.format("{}Try another effect, or flip Large payload.", prefix),
 		])
 		if large:
-			chunks.append(StringUtils.format("{}Summary ({} turns):", prefix, turn_index + 1))
-			chunks.append(StringUtils.format("{}Tools.", prefix))
-			chunks.append(StringUtils.format("{}Reasoning tree and tool constellation saw start/end pairs, argument JSON blobs, and occasional AgentToolResult.error — all synthetic, but the timing matches production.", prefix))
-			chunks.append(StringUtils.format("{}Memory visuals ate mixed-length chunks.", prefix))
-			chunks.append(StringUtils.format("{}Prompt tokens climbed each message_complete; completion_tokens ticked up with turn_index so usage bars have something to draw.", prefix))
-			chunks.append(StringUtils.format("{}No real deletes. Fixtures only.", prefix))
-		chunks.append_array(chinese_content_chunks(turn_index, large, true))
-		return chunks
+			final_chunks.append(StringUtils.format("{}Summary ({} turns):", prefix, turn_index + 1))
+			final_chunks.append(StringUtils.format("{}Tools.", prefix))
+			final_chunks.append(StringUtils.format("{}Reasoning tree and tool constellation saw start/end pairs, argument JSON blobs, and occasional AgentToolResult.error — all synthetic, but the timing matches production.", prefix))
+			final_chunks.append(StringUtils.format("{}Memory visuals ate mixed-length chunks.", prefix))
+			final_chunks.append(StringUtils.format("{}Prompt tokens climbed each message_complete; completion_tokens ticked up with turn_index so usage bars have something to draw.", prefix))
+			final_chunks.append(StringUtils.format("{}No real deletes. Fixtures only.", prefix))
+		final_chunks.append_array(chinese_content_chunks(turn_index, large, true))
+		return final_chunks
 	var chunks := PackedStringArray([
 		StringUtils.format("{}Reply · turn {}.", prefix, turn_index + 1),
 		StringUtils.format("{}Small payload: fewer tools, slower pace — still multiple message_update slices so rain/river animations never idle.", prefix),
@@ -307,19 +307,19 @@ static func chinese_reasoning_chunks(turn_index: int, large: bool) -> PackedStri
 
 static func chinese_content_chunks(turn_index: int, large: bool, is_final: bool) -> PackedStringArray:
 	if is_final:
-		var chunks := PackedStringArray([
+		var final_chunks := PackedStringArray([
 			"【中文·收尾】好了。",
 			StringUtils.format("第 {} 轮结束，接下来应触发 agent_end。", turn_index + 1),
 			"可以换特效按钮，或切 Large。",
 		])
 		if large:
-			chunks.append(StringUtils.format("汇总：共 {} 轮模拟。", turn_index + 1))
-			chunks.append("工具链。")
-			chunks.append("推理树、工具星座会收到成对的 start/end，参数 JSON 和偶发的 AgentToolResult.error 都是 fixture，但时序与正式 AgentLoop 一致。")
-			chunks.append("记忆类视觉会吃到这些中文块。")
-			chunks.append("message_complete 里 prompt_tokens 逐轮抬高，completion_tokens 随 turn_index 增加，用量条才有变化。")
-			chunks.append("不会真删文件。")
-		return chunks
+			final_chunks.append(StringUtils.format("汇总：共 {} 轮模拟。", turn_index + 1))
+			final_chunks.append("工具链。")
+			final_chunks.append("推理树、工具星座会收到成对的 start/end，参数 JSON 和偶发的 AgentToolResult.error 都是 fixture，但时序与正式 AgentLoop 一致。")
+			final_chunks.append("记忆类视觉会吃到这些中文块。")
+			final_chunks.append("message_complete 里 prompt_tokens 逐轮抬高，completion_tokens 随 turn_index 增加，用量条才有变化。")
+			final_chunks.append("不会真删文件。")
+		return final_chunks
 	var chunks := PackedStringArray([
 		StringUtils.format("【中文·回复】turn {}。", turn_index + 1),
 		"Small 模式工具少、节奏慢，照样多段 message_update，动画不能停。",
