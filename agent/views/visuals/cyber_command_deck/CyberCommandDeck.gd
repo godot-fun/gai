@@ -264,19 +264,19 @@ func draw_live_telemetry(center: Vector2) -> void:
 		var seed := float(index * 41 + 17)
 		var angle := seed + elapsed * (0.08 + float(index % 3) * 0.035)
 		var distance := radius * (0.38 + fmod(seed * 0.173, 0.58))
-		var position := center + Vector2.from_angle(angle) * distance
+		var pos := center + Vector2.from_angle(angle) * distance
 		var blink := 0.35 + 0.65 * absf(sin(elapsed * (1.8 + index * 0.13) + seed))
 		var color := palette_magenta if index % 4 == 0 else palette_cyan
-		draw_circle(position, 7.0 + blink * 3.0, VisualColor.stroke(color, 0.025 * blink))
-		draw_circle(position, 1.8, VisualColor.stroke(color, 0.55 * blink))
-		draw_line(position - Vector2(5.0, 0.0), position - Vector2(10.0, 0.0), VisualColor.stroke(color, 0.35 * blink), 1.0)
-		draw_line(position + Vector2(5.0, 0.0), position + Vector2(10.0, 0.0), VisualColor.stroke(color, 0.35 * blink), 1.0)
+		draw_circle(pos, 7.0 + blink * 3.0, VisualColor.stroke(color, 0.025 * blink))
+		draw_circle(pos, 1.8, VisualColor.stroke(color, 0.55 * blink))
+		draw_line(pos - Vector2(5.0, 0.0), pos - Vector2(10.0, 0.0), VisualColor.stroke(color, 0.35 * blink), 1.0)
+		draw_line(pos + Vector2(5.0, 0.0), pos + Vector2(10.0, 0.0), VisualColor.stroke(color, 0.35 * blink), 1.0)
 	# Four rotating readout labels make the radar feel instrumented.
 	for index in range(4):
 		var angle := elapsed * -0.12 + float(index) * TAU / 4.0
-		var position := center + Vector2.from_angle(angle) * (radius + 37.0)
+		var pos := center + Vector2.from_angle(angle) * (radius + 37.0)
 		var label := "%02X:%03d" % [index * 19 + turn_index, int(fmod(elapsed * 37.0 + index * 113.0, 999.0))]
-		draw_string(Fonts.regular(), position, label, HORIZONTAL_ALIGNMENT_LEFT, 70.0, Typography.label_small, VisualColor.stroke(palette_cyan, 0.38))
+		draw_string(Fonts.regular(), pos, label, HORIZONTAL_ALIGNMENT_LEFT, 70.0, Typography.label_small, VisualColor.stroke(palette_cyan, 0.38))
 	pass
 
 
@@ -290,12 +290,12 @@ func draw_orbit_packets(center: Vector2) -> void:
 		var radius := CORE_RADIUS + 72.0 + lane * 25.0
 		var speed := 0.44 + lane * 0.17
 		var angle := elapsed * speed * (-1.0 if lane == 1 else 1.0) + float(index) * TAU / float(orbit_count)
-		var position := center + Vector2.from_angle(angle) * radius
+		var pos := center + Vector2.from_angle(angle) * radius
 		var tangent := Vector2.from_angle(angle + PI * 0.5)
 		var color := palette_magenta if index % 6 == 0 else palette_cyan
-		draw_line(position - tangent * 7.0, position + tangent * 7.0, VisualColor.stroke(color, signal_strength), 2.0, true)
+		draw_line(pos - tangent * 7.0, pos + tangent * 7.0, VisualColor.stroke(color, signal_strength), 2.0, true)
 		if index % 3 == 0:
-			draw_circle(position, 4.5, VisualColor.stroke(color, 0.07 + activity * 0.025))
+			draw_circle(pos, 4.5, VisualColor.stroke(color, 0.07 + activity * 0.025))
 	pass
 
 
@@ -433,9 +433,9 @@ func draw_core(center: Vector2) -> void:
 	# A restrained two-stage bus replaces the previous stack of competing rings.
 	for ring in range(2):
 		var bus_radius := radius + 58.0 + ring * 23.0
-		var rotation := elapsed * (0.18 + ring * 0.07) * (-1.0 if ring == 1 else 1.0)
+		var base_rotation := elapsed * (0.18 + ring * 0.07) * (-1.0 if ring == 1 else 1.0)
 		for segment in range(6):
-			var start := rotation + float(segment) * TAU / 6.0
+			var start := base_rotation + float(segment) * TAU / 6.0
 			var span := 0.34 if ring == 0 else 0.21
 			var ring_color := palette_magenta if ring == 1 and segment % 3 == 0 else palette_cyan
 			draw_arc(center, bus_radius, start, start + span, 10, VisualColor.stroke(ring_color, (0.22 + pulse * 0.07) * visibility), 1.8 if ring == 0 else 1.2, true)
@@ -443,10 +443,10 @@ func draw_core(center: Vector2) -> void:
 	for block in range(8):
 		var angle := -elapsed * 0.12 + float(block) * TAU / 8.0
 		var block_radius := radius + 38.0
-		var position := center + Vector2.from_angle(angle) * block_radius
+		var pos := center + Vector2.from_angle(angle) * block_radius
 		var tangent := Vector2.from_angle(angle + PI * 0.5)
 		var block_color := palette_magenta if block % 4 == 0 else palette_cyan
-		draw_line(position - tangent * 8.0, position + tangent * 8.0, VisualColor.stroke(block_color, (0.5 + pulse * 0.22) * visibility), 3.0, true)
+		draw_line(pos - tangent * 8.0, pos + tangent * 8.0, VisualColor.stroke(block_color, (0.5 + pulse * 0.22) * visibility), 3.0, true)
 	# Soft reactor bloom stays behind one stable frame instead of several rotating polygons.
 	for glow in range(7, 0, -1):
 		draw_circle(center, radius + glow * 9.0 + pulse * 3.0, VisualColor.stroke(palette_cyan, 0.006 * float(8 - glow) * visibility))
@@ -502,9 +502,9 @@ func draw_pod_link(pod: ToolPod, rect: Rect2, center: Vector2) -> void:
 	draw_polyline(path, VisualColor.stroke(color, 0.08 * open_amount), 8.0, true)
 	draw_polyline(path, VisualColor.stroke(color, 0.52 * open_amount), 1.2, true)
 	if state <= PodState.EXECUTING:
-		var position := polyline_point(path, fmod(elapsed * 0.72 + float(pod.slot) * 0.13, 1.0))
-		draw_circle(position, 6.0, VisualColor.stroke(color, 0.1))
-		draw_circle(position, 2.4, VisualColor.stroke(color, 0.95))
+		var pos := polyline_point(path, fmod(elapsed * 0.72 + float(pod.slot) * 0.13, 1.0))
+		draw_circle(pos, 6.0, VisualColor.stroke(color, 0.1))
+		draw_circle(pos, 2.4, VisualColor.stroke(color, 0.95))
 		var return_position := polyline_point(path, 1.0 - fmod(elapsed * 0.48 + float(pod.slot) * 0.19, 1.0))
 		draw_rect(Rect2(return_position - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), VisualColor.stroke(palette_magenta, 0.8), true)
 	pass

@@ -205,16 +205,16 @@ func ensure_scene() -> void:
 
 
 func create_star_material() -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.vertex_color_use_as_albedo = true
-	material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.albedo_color = Color.WHITE
-	material.emission_enabled = true
-	material.emission = Color.WHITE
-	material.emission_energy_multiplier = 1.35
-	return material
+	var base_material := StandardMaterial3D.new()
+	base_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	base_material.vertex_color_use_as_albedo = true
+	base_material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	base_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	base_material.albedo_color = Color.WHITE
+	base_material.emission_enabled = true
+	base_material.emission = Color.WHITE
+	base_material.emission_energy_multiplier = 1.35
+	return base_material
 
 
 func build_ambient_stars() -> MultiMeshInstance3D:
@@ -229,8 +229,8 @@ func build_ambient_stars() -> MultiMeshInstance3D:
 			direction = Vector3.FORWARD
 		direction = direction.normalized()
 		var radius := randf_range(AMBIENT_SPACE_SCALE * 0.55, AMBIENT_SPACE_SCALE)
-		var scale := randf_range(0.35, 1.0)
-		var transform := Transform3D.IDENTITY.scaled(Vector3.ONE * scale)
+		var base_scale := randf_range(0.35, 1.0)
+		var transform := Transform3D.IDENTITY.scaled(Vector3.ONE * base_scale)
 		transform.origin = direction * radius
 		multi.set_instance_transform(index, transform)
 		var dim := randf_range(0.28, 0.72)
@@ -257,13 +257,13 @@ func build_rgb_stars() -> MultiMeshInstance3D:
 	rgb_star_base_colors.resize(RGB_STAR_COUNT)
 	for index in RGB_STAR_COUNT:
 		var origin := Vector3(randf_range(-0.5, 0.5), randf_range(-0.5, 0.5), randf_range(-0.5, 0.5)) * SPACE_SCALE * 0.92
-		var scale := randf_range(0.55, 1.25)
-		var transform := Transform3D.IDENTITY.scaled(Vector3.ONE * scale)
+		var base_scale := randf_range(0.55, 1.25)
+		var transform := Transform3D.IDENTITY.scaled(Vector3.ONE * base_scale)
 		transform.origin = origin
 		multi.set_instance_transform(index, transform)
 		var color := TransformerTokenNode.neon_display_color(color_from_position(origin))
 		rgb_star_base_colors[index] = color
-		rgb_star_base_scales[index] = scale
+		rgb_star_base_scales[index] = base_scale
 		rgb_star_phases[index] = randf_range(0.0, TAU)
 		rgb_star_speeds[index] = randf_range(2.2, 4.8)
 		multi.set_instance_color(index, Color(color, 0.85))
@@ -285,16 +285,16 @@ func update_rgb_star_twinkle() -> void:
 		var brightness := clampf(pulse * (0.55 + flash * 0.9), 0.2, 1.35)
 		var base := rgb_star_base_colors[index]
 		multi.set_instance_color(index, Color(base.r * brightness, base.g * brightness, base.b * brightness, clampf(0.35 + brightness * 0.65, 0.25, 1.0)))
-		var scale := rgb_star_base_scales[index] * (0.72 + flash * 0.55)
-		var transform := Transform3D.IDENTITY.scaled(Vector3.ONE * scale)
+		var base_scale := rgb_star_base_scales[index] * (0.72 + flash * 0.55)
+		var transform := Transform3D.IDENTITY.scaled(Vector3.ONE * base_scale)
 		transform.origin = multi.get_instance_transform(index).origin
 		multi.set_instance_transform(index, transform)
 	pass
 
 
-func create_square_mesh(size: float) -> QuadMesh:
+func create_square_mesh(element_size: float) -> QuadMesh:
 	var mesh := QuadMesh.new()
-	mesh.size = Vector2(size, size)
+	mesh.size = Vector2(element_size, element_size)
 	return mesh
 
 
@@ -414,12 +414,12 @@ func create_token_chip(text: String, color: Color) -> Node3D:
 	var quad := QuadMesh.new()
 	quad.size = frame_size
 	frame.mesh = quad
-	var material := ShaderMaterial.new()
-	material.shader = frame_shader
-	material.set_shader_parameter("effect_color", Color(color, 0.95))
-	material.set_shader_parameter("intensity", 1.0)
-	material.set_shader_parameter("border", 0.14)
-	frame.material_override = material
+	var base_material := ShaderMaterial.new()
+	base_material.shader = frame_shader
+	base_material.set_shader_parameter("effect_color", Color(color, 0.95))
+	base_material.set_shader_parameter("intensity", 1.0)
+	base_material.set_shader_parameter("border", 0.14)
+	frame.material_override = base_material
 	root.add_child(frame)
 	return root
 
@@ -494,9 +494,9 @@ func spawn_trail_ghost(source: Node3D, direction: Vector3, generation: int) -> v
 			label.modulate.a = alpha
 			label.outline_modulate.a = alpha
 		var frame := ghost.get_node_or_null("Frame") as MeshInstance3D
-		var material := frame.material_override as ShaderMaterial if frame != null else null
-		if material != null:
-			material.set_shader_parameter("intensity", alpha)
+		var base_material := frame.material_override as ShaderMaterial if frame != null else null
+		if base_material != null:
+			base_material.set_shader_parameter("intensity", alpha)
 	, 0.55, 0.0, FLY_TRAIL_FADE).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	fade.chain().tween_callback(func() -> void:
 		if is_instance_valid(ghost):
@@ -521,13 +521,13 @@ func arrive_token_chip(chip: Node3D, frame: MeshInstance3D, label: Label3D, targ
 			chip.queue_free()
 		return
 
-	var material := frame.material_override as ShaderMaterial
+	var base_material := frame.material_override as ShaderMaterial
 	var expand := remember_tween(create_tween().set_parallel(true))
 	expand.tween_property(frame, "scale", Vector3.ONE * 2.4, frame_expand_duration).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	expand.tween_method(func(intensity: float) -> void:
-		if material == null or not is_instance_valid(frame):
+		if base_material == null or not is_instance_valid(frame):
 			return
-		material.set_shader_parameter("intensity", intensity)
+		base_material.set_shader_parameter("intensity", intensity)
 	, 1.0, 0.0, frame_expand_duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	expand.chain().tween_callback(func() -> void:
 		if is_instance_valid(chip):

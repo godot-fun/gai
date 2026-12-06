@@ -437,9 +437,9 @@ func _draw() -> void:
 			var depth := -view_point.z
 			if depth <= NEAR_DEPTH * 2.0:
 				continue
-			var position := project(view_point, center, focal)
+			var pos := project(view_point, center, focal)
 			var font_size := clampi(roundi(focal / depth * SENTENCE_FONT_SHARE), 8, 72)
-			if position.y < -font_size or position.y > size.y + font_size:
+			if pos.y < -font_size or pos.y > size.y + font_size:
 				continue
 			var fade := 1.0 - smoothstep(FADE_START_DISTANCE, FADE_END_DISTANCE, view_point.length())
 			var color := stream.color
@@ -447,7 +447,7 @@ func _draw() -> void:
 			if index == last:
 				color = stream.color.lerp(Color.WHITE, 0.7) if dark else stream.color
 				alpha = 1.0
-			draw_centered_text(position + Vector2(0.0, font_size * 0.36), stream.text.substr(index, 1), font, font_size, VisualColor.stroke(color, alpha * fade))
+			draw_centered_text(pos + Vector2(0.0, font_size * 0.36), stream.text.substr(index, 1), font, font_size, VisualColor.stroke(color, alpha * fade))
 	pass
 
 

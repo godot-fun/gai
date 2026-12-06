@@ -211,21 +211,21 @@ func create_matrix_gate(color: Color, layer_index: int) -> Node3D:
 	return gate
 
 
-func create_frame_edge(pos: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
+func create_frame_edge(pos: Vector3, element_size: Vector3, color: Color) -> MeshInstance3D:
 	var edge := MeshInstance3D.new()
 	edge.name = "FrameEdge"
 	var box := BoxMesh.new()
-	box.size = size
+	box.size = element_size
 	edge.mesh = box
 	edge.position = pos
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.albedo_color = Color(color, 0.88)
-	material.emission_enabled = true
-	material.emission = color
-	material.emission_energy_multiplier = 3.4
-	edge.material_override = material
+	var base_material := StandardMaterial3D.new()
+	base_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	base_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	base_material.albedo_color = Color(color, 0.88)
+	base_material.emission_enabled = true
+	base_material.emission = color
+	base_material.emission_energy_multiplier = 3.4
+	edge.material_override = base_material
 	return edge
 
 
@@ -243,8 +243,8 @@ func spawn_gate_afterimage(source: Node3D, color: Color, generation: int) -> voi
 		if not is_instance_valid(ghost):
 			return
 		var surface := ghost.get_node("Surface") as MeshInstance3D
-		var material := surface.material_override as ShaderMaterial
-		material.set_shader_parameter("intensity", intensity)
+		var base_material := surface.material_override as ShaderMaterial
+		base_material.set_shader_parameter("intensity", intensity)
 		for child in ghost.get_children():
 			var edge := child as MeshInstance3D
 			if edge == null or edge == surface:

@@ -315,9 +315,9 @@ func draw_orbits(center: Vector2) -> void:
 		if spread <= 0.001:
 			continue
 		var radius := orbit_radius(float(orbit_index)) * spread
-		var rotation := elapsed * (0.04 + orbit_index * 0.016) * (-1.0 if orbit_index % 2 else 1.0)
+		var base_rotation := elapsed * (0.04 + orbit_index * 0.016) * (-1.0 if orbit_index % 2 else 1.0)
 		for arc_index in range(3):
-			var start := rotation + float(arc_index) * TAU / 3.0 + orbit_index * 0.28
+			var start := base_rotation + float(arc_index) * TAU / 3.0 + orbit_index * 0.28
 			draw_arc(center, radius, start, start + 0.78, 30, VisualColor.stroke(accent, (0.16 - orbit_index * 0.03) * spread), 1.6, true)
 			draw_circle(center + Vector2.from_angle(start + 0.78) * radius, 2.4, VisualColor.stroke(accent, 0.42 * spread))
 	var tick_radius := base_radius + 28.0 * base_spread
@@ -346,12 +346,12 @@ func draw_radar_sweep(center: Vector2) -> void:
 func draw_star_field(center: Vector2) -> void:
 	var accent := visual_accent()
 	for index in range(STAR_COUNT):
-		var position := Vector2(fmod(float(index * 197 + 83), maxf(size.x, 1.0)), fmod(float(index * 113 + 47), maxf(size.y, 1.0)))
-		if position.distance_to(center) < CORE_RADIUS * display_scale() * 1.8:
+		var pos := Vector2(fmod(float(index * 197 + 83), maxf(size.x, 1.0)), fmod(float(index * 113 + 47), maxf(size.y, 1.0)))
+		if pos.distance_to(center) < CORE_RADIUS * display_scale() * 1.8:
 			continue
 		var twinkle := 0.5 + 0.5 * sin(elapsed * (0.7 + float(index % 5) * 0.13) + index)
 		var alpha := (0.05 + twinkle * 0.18) * (1.0 - completion * 0.7)
-		draw_circle(position, 0.6 + float(index % 4) * 0.35, VisualColor.stroke(accent, alpha))
+		draw_circle(pos, 0.6 + float(index % 4) * 0.35, VisualColor.stroke(accent, alpha))
 	pass
 
 
@@ -359,7 +359,7 @@ func draw_core(center: Vector2, fade: float) -> void:
 	# Render order is intentional: ambient glow and halo sit behind the opaque chassis;
 	# terminal content sits below scanlines and the edge vignette to read as CRT glass.
 	var accent := visual_accent()
-	var scale := display_scale()
+	var base_scale := display_scale()
 	var breath := (sin(elapsed * 2.4) + 1.0) * 0.5
 	var current_terminal_size := terminal_size()
 	var terminal_rect := Rect2(center - current_terminal_size * 0.5, current_terminal_size)
@@ -377,12 +377,12 @@ func draw_core(center: Vector2, fade: float) -> void:
 		draw_rect(terminal_rect.grow(8.0 + (1.0 - absorb_flash) * 12.0), Color(Colors.success, 0.26 * absorb_flash * fade), false, 2.0)
 	draw_rect(terminal_rect, Color(visual_fill(accent), 0.98 * fade))
 	draw_rect(terminal_rect, VisualColor.stroke(accent, (0.72 + breath * 0.18) * fade), false, 2.0)
-	var title_rect := Rect2(terminal_rect.position, Vector2(terminal_rect.size.x, TERMINAL_TITLE_HEIGHT * scale))
+	var title_rect := Rect2(terminal_rect.position, Vector2(terminal_rect.size.x, TERMINAL_TITLE_HEIGHT * base_scale))
 	draw_rect(title_rect, VisualColor.stroke(accent, 0.1 * fade))
 	draw_line(title_rect.position + Vector2(0.0, title_rect.size.y), title_rect.end, VisualColor.stroke(accent, 0.38 * fade), 1.0)
-	draw_string(Fonts.semibold(), title_rect.position + Vector2(14.0, 20.0) * scale, "AGENT://CORE  T%02d" % maxi(turn_index, 1), HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.label_medium, VisualColor.stroke(accent, 0.9 * fade))
+	draw_string(Fonts.semibold(), title_rect.position + Vector2(14.0, 20.0) * base_scale, "AGENT://CORE  T%02d" % maxi(turn_index, 1), HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.label_medium, VisualColor.stroke(accent, 0.9 * fade))
 	for light_index in range(3):
-		draw_circle(title_rect.position + Vector2(title_rect.size.x - (16.0 + light_index * 12.0) * scale, 15.0 * scale), 2.4 * scale, VisualColor.stroke(accent, (0.28 + light_index * 0.16) * fade))
+		draw_circle(title_rect.position + Vector2(title_rect.size.x - (16.0 + light_index * 12.0) * base_scale, 15.0 * base_scale), 2.4 * base_scale, VisualColor.stroke(accent, (0.28 + light_index * 0.16) * fade))
 	draw_terminal_content(terminal_rect, accent, fade, glitch_strength)
 	draw_crt_scanlines(terminal_rect, accent, fade)
 	draw_crt_vignette(terminal_rect, fade)
@@ -393,27 +393,27 @@ func draw_terminal_content(rect: Rect2, accent: Color, fade: float, glitch_stren
 	# The top half belongs to streamed reasoning/answer text. The lower command card mirrors
 	# playing_call, which remains populated during RESULT_HOLD_SECONDS so OK/ERR is readable.
 	var font := Fonts.regular()
-	var scale := display_scale()
+	var base_scale := display_scale()
 	var font_size := Typography.body_medium
-	var padding := TERMINAL_PADDING * scale
-	var text_origin := rect.position + Vector2(padding, 58.0 * scale)
+	var padding := TERMINAL_PADDING * base_scale
+	var text_origin := rect.position + Vector2(padding, 58.0 * base_scale)
 	var status := "THINK" if stream_kind == OpenAiClient.STREAM_KIND_REASONING else "STREAM"
 	# Thirty glyphs use the wider terminal without relying on Latin-width clipping.
 	var lines := terminal_display_lines(stream_buffer, 30, 2)
 	var cursor_on := fmod(elapsed, 0.8) < 0.52
 	draw_string(Fonts.semibold(), text_origin, "[%s]" % status, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, VisualColor.stroke(accent, 0.92 * fade))
-	draw_string(font, text_origin + Vector2(0.0, 22.0 * scale), lines[0], HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - padding * 2.0, font_size, VisualColor.stroke(accent, 0.76 * fade))
-	draw_string(font, text_origin + Vector2(0.0, 43.0 * scale), "%s%s" % [lines[1], "▋" if cursor_on else " "], HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - padding * 2.0, font_size, VisualColor.stroke(accent, 0.86 * fade))
-	var card_height := COMMAND_CARD_HEIGHT * scale
+	draw_string(font, text_origin + Vector2(0.0, 22.0 * base_scale), lines[0], HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - padding * 2.0, font_size, VisualColor.stroke(accent, 0.76 * fade))
+	draw_string(font, text_origin + Vector2(0.0, 43.0 * base_scale), "%s%s" % [lines[1], "▋" if cursor_on else " "], HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - padding * 2.0, font_size, VisualColor.stroke(accent, 0.86 * fade))
+	var card_height := COMMAND_CARD_HEIGHT * base_scale
 	var card_rect := Rect2(rect.position + Vector2(padding, rect.size.y - card_height - padding), Vector2(rect.size.x - padding * 2.0, card_height))
 	var card_color := Colors.error if glitch_strength > 0.0 else accent
 	draw_rect(card_rect, VisualColor.stroke(card_color, (0.08 + glitch_strength * 0.12) * fade))
 	draw_rect(card_rect, VisualColor.stroke(card_color, 0.48 * fade), false, 1.0)
-	var card_padding := COMMAND_CARD_PADDING * scale
-	draw_string(Fonts.semibold(), card_rect.position + Vector2(card_padding, 23.0 * scale), "$ %s" % current_tool_name(), HORIZONTAL_ALIGNMENT_LEFT, card_rect.size.x - 92.0 * scale, font_size, VisualColor.stroke(card_color, 0.92 * fade))
-	draw_string(Fonts.semibold(), card_rect.position + Vector2(-card_padding, 23.0 * scale), current_tool_status(), HORIZONTAL_ALIGNMENT_RIGHT, card_rect.size.x, font_size, VisualColor.stroke(card_color, 0.86 * fade))
-	draw_line(card_rect.position + Vector2(card_padding, 34.0 * scale), card_rect.position + Vector2(card_rect.size.x - card_padding, 34.0 * scale), VisualColor.stroke(card_color, 0.24 * fade), 1.0)
-	draw_string(font, card_rect.position + Vector2(card_padding, 59.0 * scale), current_command_arguments(), HORIZONTAL_ALIGNMENT_LEFT, card_rect.size.x - card_padding * 2.0, font_size, Color(Colors.primary_text, 0.82 * fade))
+	var card_padding := COMMAND_CARD_PADDING * base_scale
+	draw_string(Fonts.semibold(), card_rect.position + Vector2(card_padding, 23.0 * base_scale), "$ %s" % current_tool_name(), HORIZONTAL_ALIGNMENT_LEFT, card_rect.size.x - 92.0 * base_scale, font_size, VisualColor.stroke(card_color, 0.92 * fade))
+	draw_string(Fonts.semibold(), card_rect.position + Vector2(-card_padding, 23.0 * base_scale), current_tool_status(), HORIZONTAL_ALIGNMENT_RIGHT, card_rect.size.x, font_size, VisualColor.stroke(card_color, 0.86 * fade))
+	draw_line(card_rect.position + Vector2(card_padding, 34.0 * base_scale), card_rect.position + Vector2(card_rect.size.x - card_padding, 34.0 * base_scale), VisualColor.stroke(card_color, 0.24 * fade), 1.0)
+	draw_string(font, card_rect.position + Vector2(card_padding, 59.0 * base_scale), current_command_arguments(), HORIZONTAL_ALIGNMENT_LEFT, card_rect.size.x - card_padding * 2.0, font_size, Color(Colors.primary_text, 0.82 * fade))
 	if glitch_strength > 0.0:
 		# These deterministic moving slices mimic horizontal sync loss without introducing
 		# random state, which keeps previews and tests reproducible.
@@ -639,9 +639,9 @@ func draw_completion_dust(center: Vector2) -> void:
 	for index in range(DUST_COUNT):
 		var angle := float(index) * GOLDEN_ANGLE + elapsed * 0.2
 		var distance := (40.0 + float(index % 17) * 18.0) * (0.35 + ease * 1.4)
-		var position := center + Vector2.from_angle(angle) * distance
+		var pos := center + Vector2.from_angle(angle) * distance
 		var alpha := (1.0 - ease) * (0.15 + float(index % 4) * 0.08)
-		draw_circle(position, 1.2 + float(index % 3) * 0.7, VisualColor.stroke(accent, alpha))
+		draw_circle(pos, 1.2 + float(index % 3) * 0.7, VisualColor.stroke(accent, alpha))
 	for index in range(nodes.size()):
 		var node_pos := node_position(index, nodes.size(), center)
 		var outward := (node_pos - center).normalized()
@@ -677,12 +677,12 @@ func node_position(index: int, _count: int, center: Vector2) -> Vector2:
 
 func orbit_radius(orbit: float) -> float:
 	var available := minf(size.x, size.y)
-	var scale := display_scale()
+	var base_scale := display_scale()
 	# Terminal, node, and breathing room use the same scale. The proportional radius lets
 	# the field occupy large previews while the caps protect ordinary app windows.
-	var terminal_clearance := terminal_size().x * 0.5 + NODE_RADIUS * scale + 44.0 * scale
-	var inner := minf(maxf(available * 0.24, terminal_clearance), 300.0 * scale)
-	var step := minf(available * 0.145, 138.0 * scale)
+	var terminal_clearance := terminal_size().x * 0.5 + NODE_RADIUS * base_scale + 44.0 * base_scale
+	var inner := minf(maxf(available * 0.24, terminal_clearance), 300.0 * base_scale)
+	var step := minf(available * 0.145, 138.0 * base_scale)
 	return inner + orbit * step
 
 

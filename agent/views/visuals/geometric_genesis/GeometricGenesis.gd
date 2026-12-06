@@ -185,9 +185,9 @@ func _draw() -> void:
 	draw_origin(center)
 	prepare_formula_layout(center)
 	for index in range(seals.size()):
-		var position := seal_position(index, center)
-		draw_coordinate_projection(index, position, center)
-		draw_seal(seals[index], position, seal_radius(index))
+		var pos := seal_position(index, center)
+		draw_coordinate_projection(index, pos, center)
+		draw_seal(seals[index], pos, seal_radius(index))
 	if completing:
 		draw_completion_wave(center)
 	# Annotations are a dedicated top layer. Later geometry must never paint over an
@@ -203,9 +203,9 @@ func prepare_formula_layout(origin: Vector2) -> void:
 	# Reserve the complete deterministic construction field. A formula placed now will
 	# not be covered by a shape that appears many turns later.
 	for index in range(MAX_SEALS):
-		var position := seal_position(index, origin)
+		var pos := seal_position(index, origin)
 		var radius := seal_radius(index) * 1.28
-		geometry_zones.append(Rect2(position - Vector2(radius, radius), Vector2(radius, radius) * 2.0))
+		geometry_zones.append(Rect2(pos - Vector2(radius, radius), Vector2(radius, radius) * 2.0))
 	# Once assigned, an annotation is locked in place. Reflowing every historical label
 	# when one new turn arrives reads as a full-screen hitch even at a stable frame rate.
 	for key: int in formula_layout.keys():
@@ -216,8 +216,8 @@ func prepare_formula_layout(origin: Vector2) -> void:
 		var index := seal.index
 		if formula_layout.has(index):
 			continue
-		var position := seal_position(index, origin)
-		var rect := find_formula_rect(position, seal_radius(index), occupied, geometry_zones)
+		var pos := seal_position(index, origin)
+		var rect := find_formula_rect(pos, seal_radius(index), occupied, geometry_zones)
 		formula_layout[index] = rect
 		occupied.append(rect)
 	pass
@@ -255,8 +255,8 @@ func find_formula_rect(center: Vector2, radius: float, occupied: Array[Rect2], g
 func clamp_formula_rect(rect: Rect2) -> Rect2:
 	const SCREEN_MARGIN := 12.0
 	var maximum := Vector2(maxf(SCREEN_MARGIN, size.x - rect.size.x - SCREEN_MARGIN), maxf(SCREEN_MARGIN, size.y - rect.size.y - SCREEN_MARGIN))
-	var position := Vector2(clampf(rect.position.x, SCREEN_MARGIN, maximum.x), clampf(rect.position.y, SCREEN_MARGIN, maximum.y))
-	return Rect2(position, rect.size)
+	var pos := Vector2(clampf(rect.position.x, SCREEN_MARGIN, maximum.x), clampf(rect.position.y, SCREEN_MARGIN, maximum.y))
+	return Rect2(pos, rect.size)
 
 
 static func formula_rect_overlaps(rect: Rect2, occupied: Array[Rect2]) -> bool:
@@ -358,12 +358,12 @@ func draw_seal(seal: GeometrySeal, center: Vector2, radius: float) -> void:
 	var growth := seal.growth
 	var settle := seal.settle
 	var sides := seal.sides
-	var rotation := seal.rotation
+	var base_rotation := seal.rotation
 	var accent := ThemeColor.accent_theme_color()
 	var answer_energy := seal.answer_energy
 	var guide_alpha := (1.0 - settle * 0.82) * (0.12 + reasoning_energy * 0.12)
 	var guide_progress := clampf(growth * 1.35, 0.0, 1.0)
-	draw_arc(center, radius * 1.14, rotation, rotation + TAU * guide_progress, 48, Color(accent, guide_alpha), 1.0, true)
+	draw_arc(center, radius * 1.14, base_rotation, base_rotation + TAU * guide_progress, 48, Color(accent, guide_alpha), 1.0, true)
 	if growth < 0.12:
 		draw_circle(center, 2.5 + growth * 16.0, Color(accent, 0.7))
 		return
@@ -371,9 +371,9 @@ func draw_seal(seal: GeometrySeal, center: Vector2, radius: float) -> void:
 	if geometry_kind >= GeometryKind.ELLIPSE:
 		draw_analytic_geometry(seal, center, radius, smoothstep(0.12, 1.0, growth))
 		for motif: ToolMotif in seal.motifs:
-			draw_tool_motif(motif, center, radius, sides, rotation)
+			draw_tool_motif(motif, center, radius, sides, base_rotation)
 		return
-	var points := polygon_points(center, radius, sides, rotation)
+	var points := polygon_points(center, radius, sides, base_rotation)
 	var closed := PackedVector2Array(points)
 	closed.append(points[0])
 	var outline_growth := smoothstep(0.12, 0.82, growth)
@@ -395,15 +395,15 @@ func draw_seal(seal: GeometrySeal, center: Vector2, radius: float) -> void:
 		var fill := PackedColorArray([Color(accent, (0.012 + answer_energy * 0.018) * settle)])
 		draw_polygon(points, fill)
 	for motif: ToolMotif in seal.motifs:
-		draw_tool_motif(motif, center, radius, sides, rotation)
+		draw_tool_motif(motif, center, radius, sides, base_rotation)
 	pass
 
 
 func draw_analytic_geometry(seal: GeometrySeal, center: Vector2, radius: float, growth: float) -> void:
 	var kind := seal.geometry_kind
-	var rotation := seal.rotation
+	var base_rotation := seal.rotation
 	var variant := seal.index
-	var points := analytic_curve_points(kind, center, radius, rotation, growth, variant)
+	var points := analytic_curve_points(kind, center, radius, base_rotation, growth, variant)
 	if points.size() < 2:
 		return
 	var accent := ThemeColor.accent_theme_color()
@@ -415,15 +415,15 @@ func draw_analytic_geometry(seal: GeometrySeal, center: Vector2, radius: float, 
 	var construction_alpha := 0.18 * (1.0 - settle * 0.72)
 	match kind:
 		GeometryKind.ELLIPSE:
-			var axis := Vector2.from_angle(rotation)
+			var axis := Vector2.from_angle(base_rotation)
 			var focus_distance := radius * sqrt(1.0 - 0.62 * 0.62)
 			draw_dashed_segment(center - axis * focus_distance, center + axis * focus_distance, Color(accent, construction_alpha))
 			draw_circle(center - axis * focus_distance, 2.2, Color(accent, construction_alpha * 2.0))
 			draw_circle(center + axis * focus_distance, 2.2, Color(accent, construction_alpha * 2.0))
 		GeometryKind.PARABOLA:
-			var local_focus := Vector2(0.0, -radius * 0.22).rotated(rotation)
+			var local_focus := Vector2(0.0, -radius * 0.22).rotated(base_rotation)
 			draw_circle(center + local_focus, 2.4, Color(accent, construction_alpha * 2.0))
-			draw_dashed_segment(center + Vector2(-radius, radius * 0.42).rotated(rotation), center + Vector2(radius, radius * 0.42).rotated(rotation), Color(accent, construction_alpha))
+			draw_dashed_segment(center + Vector2(-radius, radius * 0.42).rotated(base_rotation), center + Vector2(radius, radius * 0.42).rotated(base_rotation), Color(accent, construction_alpha))
 		GeometryKind.ROSE, GeometryKind.LISSAJOUS, GeometryKind.SPIRAL:
 			draw_line(center - Vector2(radius * 0.18, 0.0), center + Vector2(radius * 0.18, 0.0), Color(accent, construction_alpha), 1.0)
 			draw_line(center - Vector2(0.0, radius * 0.18), center + Vector2(0.0, radius * 0.18), Color(accent, construction_alpha), 1.0)
@@ -442,7 +442,7 @@ func draw_dashed_segment(from: Vector2, to: Vector2, color: Color) -> void:
 	pass
 
 
-static func analytic_curve_points(kind: int, center: Vector2, radius: float, rotation: float, growth: float, variant: int) -> PackedVector2Array:
+static func analytic_curve_points(kind: int, center: Vector2, radius: float, base_rotation: float, growth: float, variant: int) -> PackedVector2Array:
 	var points := PackedVector2Array()
 	var steps := maxi(2, ceili(96.0 * clampf(growth, 0.0, 1.0)))
 	for step in range(steps):
@@ -467,7 +467,7 @@ static func analytic_curve_points(kind: int, center: Vector2, radius: float, rot
 			GeometryKind.SPIRAL:
 				var angle := amount * TAU * 3.4
 				local = Vector2.from_angle(angle) * radius * amount
-		points.append(center + local.rotated(rotation))
+		points.append(center + local.rotated(base_rotation))
 	return points
 
 
@@ -612,17 +612,17 @@ func draw_radial_geometry(center: Vector2, radius: float, points: PackedVector2A
 func draw_nested_geometry(seal: GeometrySeal, center: Vector2, radius: float, growth: float) -> void:
 	var accent := ThemeColor.accent_theme_color()
 	var sides := seal.sides
-	var rotation := seal.rotation
+	var base_rotation := seal.rotation
 	for layer in range(3):
 		var reveal := clampf(growth * 3.0 - float(layer), 0.0, 1.0)
 		if reveal <= 0.0:
 			continue
 		var layer_radius := radius * (0.72 - float(layer) * 0.19)
-		var layer_points := polygon_points(center, layer_radius, sides, rotation + float(layer) * PI / float(sides))
+		var layer_points := polygon_points(center, layer_radius, sides, base_rotation + float(layer) * PI / float(sides))
 		layer_points.append(layer_points[0])
-		var visible := partial_polyline(layer_points, reveal)
-		if visible.size() >= 2:
-			draw_polyline(visible, Color(accent, 0.19 + float(layer) * 0.07), 1.0, true)
+		var base_visible := partial_polyline(layer_points, reveal)
+		if base_visible.size() >= 2:
+			draw_polyline(base_visible, Color(accent, 0.19 + float(layer) * 0.07), 1.0, true)
 	pass
 
 
@@ -643,9 +643,9 @@ func draw_weave_geometry(center: Vector2, points: PackedVector2Array, growth: fl
 	pass
 
 
-func draw_tool_motif(motif: ToolMotif, center: Vector2, radius: float, sides: int, rotation: float) -> void:
+func draw_tool_motif(motif: ToolMotif, center: Vector2, radius: float, sides: int, base_rotation: float) -> void:
 	var slot := motif.slot
-	var angle := rotation + float(slot) * GOLDEN_ANGLE
+	var angle := base_rotation + float(slot) * GOLDEN_ANGLE
 	var edge := center + Vector2.from_angle(angle) * radius * 0.78
 	var growth := motif.growth
 	var state := motif.state
@@ -664,7 +664,7 @@ func draw_tool_motif(motif: ToolMotif, center: Vector2, radius: float, sides: in
 		var pulse := motif.pulse
 		draw_circle(edge, 2.6 + pulse * 5.0, Color(color, 0.72 - pulse * 0.25))
 		if state == ToolState.SUCCESS:
-			var next_angle := rotation + float((slot + 2) % sides) * TAU / float(sides)
+			var next_angle := base_rotation + float((slot + 2) % sides) * TAU / float(sides)
 			var chord_end := center + Vector2.from_angle(next_angle) * radius * 0.72
 			draw_line(edge, edge.lerp(chord_end, growth), Color(color, 0.24), 1.0, true)
 	pass
@@ -678,10 +678,10 @@ func draw_completion_wave(center: Vector2) -> void:
 	draw_arc(center, radius, 0.0, TAU, 96, Color(color, alpha), 2.2, true)
 	draw_arc(center, radius * 0.93, 0.0, TAU, 96, Color(color, alpha * 0.18), 12.0, true)
 	for index in range(seals.size()):
-		var position := seal_position(index, center)
-		var hit := clampf(1.0 - absf(position.distance_to(center) - radius) / 54.0, 0.0, 1.0)
+		var pos := seal_position(index, center)
+		var hit := clampf(1.0 - absf(pos.distance_to(center) - radius) / 54.0, 0.0, 1.0)
 		if hit > 0.0:
-			draw_circle(position, 4.0 + hit * 5.0, Color(color, hit * 0.44))
+			draw_circle(pos, 4.0 + hit * 5.0, Color(color, hit * 0.44))
 	pass
 
 

@@ -138,9 +138,9 @@ func build_canvas() -> void:
 
 
 static func additive_material() -> CanvasItemMaterial:
-	var material := CanvasItemMaterial.new()
-	material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	return material
+	var base_material := CanvasItemMaterial.new()
+	base_material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	return base_material
 
 
 func buffer_size() -> Vector2i:

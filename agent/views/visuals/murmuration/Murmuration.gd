@@ -179,9 +179,9 @@ func hatch_from_edge() -> void:
 	var top := float(AgentLayout.toolbar_height)
 	var y := rng.randf_range(top + 40.0, viewport.y - 40.0)
 	var from_left := rng.randf() < 0.5
-	var position := Vector2(-8.0 if from_left else viewport.x + 8.0, y)
+	var pos := Vector2(-8.0 if from_left else viewport.x + 8.0, y)
 	var heading := Vector2(1.0 if from_left else -1.0, rng.randf_range(-0.3, 0.3)).normalized()
-	hatch(position, heading * CRUISE_SPEED, rng.randf_range(0.35, 0.65))
+	hatch(pos, heading * CRUISE_SPEED, rng.randf_range(0.35, 0.65))
 	pass
 
 
@@ -279,12 +279,12 @@ func flock_centroid() -> Vector2:
 
 
 func flock_force(index: int, cohesion_weight: float) -> Vector2:
-	var position := positions[index]
+	var pos := positions[index]
 	var separation := Vector2.ZERO
 	var alignment := Vector2.ZERO
 	var cohesion := Vector2.ZERO
 	var neighbors := 0
-	var cell := grid_cell(position)
+	var cell := grid_cell(pos)
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
 			var cx := cell.x + dx
@@ -294,7 +294,7 @@ func flock_force(index: int, cohesion_weight: float) -> Vector2:
 			var other := grid_heads[cx + cy * grid_columns]
 			while other >= 0:
 				if other != index:
-					var offset := positions[other] - position
+					var offset := positions[other] - pos
 					var distance_squared := offset.length_squared()
 					if distance_squared < NEIGHBOR_RADIUS * NEIGHBOR_RADIUS:
 						neighbors += 1
@@ -307,7 +307,7 @@ func flock_force(index: int, cohesion_weight: float) -> Vector2:
 		return Vector2.ZERO
 	var velocity := velocities[index]
 	alignment = (alignment / float(neighbors)).normalized() * CRUISE_SPEED - velocity
-	cohesion = (cohesion / float(neighbors) - position).limit_length(NEIGHBOR_RADIUS) / NEIGHBOR_RADIUS * CRUISE_SPEED
+	cohesion = (cohesion / float(neighbors) - pos).limit_length(NEIGHBOR_RADIUS) / NEIGHBOR_RADIUS * CRUISE_SPEED
 	return separation * SEPARATION_WEIGHT * 60.0 + alignment * ALIGNMENT_WEIGHT + cohesion * cohesion_weight
 
 
@@ -315,15 +315,15 @@ func flock_force(index: int, cohesion_weight: float) -> Vector2:
 func roost_force(index: int) -> Vector2:
 	if roosts.is_empty():
 		return Vector2.ZERO
-	var position := positions[index]
+	var pos := positions[index]
 	var nearest := Vector2.ZERO
 	var best := INF
 	for roost: Vector3 in roosts.values():
-		var distance := position.distance_squared_to(Vector2(roost.x, roost.y))
+		var distance := pos.distance_squared_to(Vector2(roost.x, roost.y))
 		if distance < best:
 			best = distance
 			nearest = Vector2(roost.x, roost.y)
-	var offset := nearest - position
+	var offset := nearest - pos
 	var distance := maxf(offset.length(), 1.0)
 	var toward := offset / distance
 	var swirl := toward.orthogonal()
@@ -346,16 +346,16 @@ func edge_force(index: int) -> Vector2:
 		return Vector2.ZERO
 	var viewport := view_size()
 	var top := float(AgentLayout.toolbar_height)
-	var position := positions[index]
+	var pos := positions[index]
 	var force := Vector2.ZERO
-	if position.x < EDGE_MARGIN:
-		force.x += EDGE_FORCE * (1.0 - position.x / EDGE_MARGIN)
-	elif position.x > viewport.x - EDGE_MARGIN:
-		force.x -= EDGE_FORCE * (1.0 - (viewport.x - position.x) / EDGE_MARGIN)
-	if position.y < top + EDGE_MARGIN:
-		force.y += EDGE_FORCE * (1.0 - (position.y - top) / EDGE_MARGIN)
-	elif position.y > viewport.y - EDGE_MARGIN:
-		force.y -= EDGE_FORCE * (1.0 - (viewport.y - position.y) / EDGE_MARGIN)
+	if pos.x < EDGE_MARGIN:
+		force.x += EDGE_FORCE * (1.0 - pos.x / EDGE_MARGIN)
+	elif pos.x > viewport.x - EDGE_MARGIN:
+		force.x -= EDGE_FORCE * (1.0 - (viewport.x - pos.x) / EDGE_MARGIN)
+	if pos.y < top + EDGE_MARGIN:
+		force.y += EDGE_FORCE * (1.0 - (pos.y - top) / EDGE_MARGIN)
+	elif pos.y > viewport.y - EDGE_MARGIN:
+		force.y -= EDGE_FORCE * (1.0 - (viewport.y - pos.y) / EDGE_MARGIN)
 	return force
 
 
@@ -381,14 +381,14 @@ func grid_cell(pos: Vector2) -> Vector2i:
 
 func _draw() -> void:
 	for index in range(positions.size()):
-		var position := positions[index]
+		var pos := positions[index]
 		var heading := velocities[index].normalized()
 		var speed_share := clampf((velocities[index].length() - CRUISE_SPEED) / (STREAM_SPEED * 1.6 - CRUISE_SPEED), 0.0, 1.0)
 		if speed_share < 0.55:
 			continue
 		var color := bird_color(tags[index])
 		var depth := depths[index]
-		var tail := position - heading * BIRD_LENGTH * lerpf(0.25, 0.4, depth)
+		var tail := pos - heading * BIRD_LENGTH * lerpf(0.25, 0.4, depth)
 		var trail_length := lerpf(4.0, 8.0, speed_share) * lerpf(0.65, 1.0, depth)
 		var opacity := lerpf(0.04, 0.14, speed_share) * lerpf(0.5, 1.0, depth)
 		draw_line(tail, tail - heading * trail_length, VisualColor.stroke(color, opacity), lerpf(0.65, 1.0, depth), true)

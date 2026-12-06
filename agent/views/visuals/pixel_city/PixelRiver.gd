@@ -116,8 +116,8 @@ func draw_bridge_reflections() -> void:
 			var wave := sin(elapsed * 0.66 + float(row) * 0.91 + float(index) * 0.47)
 			var width := pixel * (1.0 + depth * 1.4)
 			var alpha := lerpf(0.13, 0.025, depth)
-			var position := Vector2(x + wave * pixel * (0.2 + depth * 0.45), road_y + pixel * (2.0 + float(row) * 4.0))
-			draw_rect(Rect2(position, Vector2(width, pixel)), Color(reflection_color, alpha))
+			var pos := Vector2(x + wave * pixel * (0.2 + depth * 0.45), road_y + pixel * (2.0 + float(row) * 4.0))
+			draw_rect(Rect2(pos, Vector2(width, pixel)), Color(reflection_color, alpha))
 	pass
 
 

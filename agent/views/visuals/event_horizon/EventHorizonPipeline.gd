@@ -101,12 +101,12 @@ func _make_viewport(node_name: String, resolution: Vector2i, transparent := true
 	return viewport
 
 
-func _make_rect(viewport: SubViewport, node_name: String, material: ShaderMaterial) -> ColorRect:
+func _make_rect(viewport: SubViewport, node_name: String, base_material: ShaderMaterial) -> ColorRect:
 	var rect := ColorRect.new()
 	rect.name = node_name
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-	rect.material = material
+	rect.material = base_material
 	viewport.add_child(rect)
 	return rect
 
@@ -199,22 +199,22 @@ func _build_bloom() -> void:
 	var height := maxi(2, world_size.y / 2)
 	for level in range(bloom_levels):
 		var viewport := _make_viewport("BloomDown%d" % level, Vector2i(width, height))
-		var material := ShaderMaterial.new()
-		material.shader = DOWN_SHADER
-		var rect := _make_rect(viewport, "Rect", material)
+		var base_material := ShaderMaterial.new()
+		base_material.shader = DOWN_SHADER
+		var rect := _make_rect(viewport, "Rect", base_material)
 		down_viewports.append(viewport)
 		down_rects.append(rect)
-		down_materials.append(material)
+		down_materials.append(base_material)
 		width = maxi(2, width / 2)
 		height = maxi(2, height / 2)
 	for level in range(maxi(0, bloom_levels - 1)):
 		var viewport := _make_viewport("BloomUp%d" % level, down_viewports[level].size)
-		var material := ShaderMaterial.new()
-		material.shader = UP_SHADER
-		var rect := _make_rect(viewport, "Rect", material)
+		var base_material := ShaderMaterial.new()
+		base_material.shader = UP_SHADER
+		var rect := _make_rect(viewport, "Rect", base_material)
 		up_viewports.append(viewport)
 		up_rects.append(rect)
-		up_materials.append(material)
+		up_materials.append(base_material)
 	_apply_bloom_sizes()
 	# Keep the final grade above the bloom aid nodes.
 	if final_rect != null:
@@ -247,9 +247,9 @@ func _build_dust() -> void:
 	quad.size = Vector2(2.0, 2.0)
 	multimesh.mesh = quad
 	dust_instance.multimesh = multimesh
-	var material := ShaderMaterial.new()
-	material.shader = DUST_SHADER
-	dust_instance.material = material
+	var base_material := ShaderMaterial.new()
+	base_material.shader = DUST_SHADER
+	dust_instance.material = base_material
 	dust_layer.add_child(dust_instance)
 	pass
 
@@ -364,13 +364,13 @@ func _bake(width: int, height: int, shader: Shader, uniforms: Dictionary) -> Ima
 	viewport.disable_3d = true
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(viewport)
-	var material := ShaderMaterial.new()
-	material.shader = shader
+	var base_material := ShaderMaterial.new()
+	base_material.shader = shader
 	for key: Variant in uniforms:
-		material.set_shader_parameter(key, uniforms[key])
+		base_material.set_shader_parameter(key, uniforms[key])
 	var rect := ColorRect.new()
 	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-	rect.material = material
+	rect.material = base_material
 	viewport.add_child(rect)
 	await RenderingServer.frame_post_draw
 	var image := viewport.get_texture().get_image()
@@ -433,24 +433,24 @@ func render_frame(effect_params: EventHorizonParams, bh_camera: EventHorizonCame
 
 	bloom_levels = maxi(1, down_viewports.size())
 	for level in range(bloom_levels):
-		var material := down_materials[level]
+		var base_material := down_materials[level]
 		if level == 0:
-			material.set_shader_parameter("src_tex", prefilter_viewport.get_texture())
-			material.set_shader_parameter("u_texel", Vector2(1.0 / float(prefilter_viewport.size.x), 1.0 / float(prefilter_viewport.size.y)))
+			base_material.set_shader_parameter("src_tex", prefilter_viewport.get_texture())
+			base_material.set_shader_parameter("u_texel", Vector2(1.0 / float(prefilter_viewport.size.x), 1.0 / float(prefilter_viewport.size.y)))
 		else:
-			material.set_shader_parameter("src_tex", down_viewports[level - 1].get_texture())
-			material.set_shader_parameter("u_texel", Vector2(1.0 / float(down_viewports[level - 1].size.x), 1.0 / float(down_viewports[level - 1].size.y)))
+			base_material.set_shader_parameter("src_tex", down_viewports[level - 1].get_texture())
+			base_material.set_shader_parameter("u_texel", Vector2(1.0 / float(down_viewports[level - 1].size.x), 1.0 / float(down_viewports[level - 1].size.y)))
 	for level in range(up_viewports.size()):
-		var material := up_materials[level]
-		material.set_shader_parameter("src_tex", down_viewports[level].get_texture())
-		material.set_shader_parameter("u_texel", Vector2(1.0 / float(down_viewports[level].size.x), 1.0 / float(down_viewports[level].size.y)))
+		var base_material := up_materials[level]
+		base_material.set_shader_parameter("src_tex", down_viewports[level].get_texture())
+		base_material.set_shader_parameter("u_texel", Vector2(1.0 / float(down_viewports[level].size.x), 1.0 / float(down_viewports[level].size.y)))
 		var low_texture: Texture2D
 		if level + 1 < up_viewports.size():
 			low_texture = up_viewports[level + 1].get_texture()
 		else:
 			low_texture = down_viewports[bloom_levels - 1].get_texture()
-		material.set_shader_parameter("low_tex", low_texture)
-		material.set_shader_parameter("u_weight", 0.9)
+		base_material.set_shader_parameter("low_tex", low_texture)
+		base_material.set_shader_parameter("u_weight", 0.9)
 	var bloom_texture: Texture2D = up_viewports[0].get_texture() if not up_viewports.is_empty() else down_viewports[0].get_texture()
 
 	final_material.set_shader_parameter("world_tex", world_viewport.get_texture())
@@ -543,15 +543,15 @@ func _update_universe(effect_params: EventHorizonParams, camera: EventHorizonCam
 	uni_material.set_shader_parameter("u_time", time)
 	uni_material.set_shader_parameter("u_gain", effect_params.uni_gain)
 	if dust_instance != null:
-		var material := dust_instance.material as ShaderMaterial
-		material.set_shader_parameter("u_cam_pos", camera.pos)
-		material.set_shader_parameter("u_fwd", camera.fwd)
-		material.set_shader_parameter("u_right", camera.right)
-		material.set_shader_parameter("u_up", camera.up)
-		material.set_shader_parameter("u_tan_half", Vector2(camera.tan_x, camera.tan_y))
-		material.set_shader_parameter("u_size", Vector2(world_size))
-		material.set_shader_parameter("u_time", time)
-		material.set_shader_parameter("u_px_scale", world_size.y / (2.0 * maxf(camera.tan_y, 0.001)))
+		var base_material := dust_instance.material as ShaderMaterial
+		base_material.set_shader_parameter("u_cam_pos", camera.pos)
+		base_material.set_shader_parameter("u_fwd", camera.fwd)
+		base_material.set_shader_parameter("u_right", camera.right)
+		base_material.set_shader_parameter("u_up", camera.up)
+		base_material.set_shader_parameter("u_tan_half", Vector2(camera.tan_x, camera.tan_y))
+		base_material.set_shader_parameter("u_size", Vector2(world_size))
+		base_material.set_shader_parameter("u_time", time)
+		base_material.set_shader_parameter("u_px_scale", world_size.y / (2.0 * maxf(camera.tan_y, 0.001)))
 	pass
 
 

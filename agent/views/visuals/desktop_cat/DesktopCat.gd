@@ -383,15 +383,15 @@ func draw_reach_particles(paw: Vector2, reach_amount: float) -> void:
 		var phase := fmod(elapsed * 1.65 + float(index) / 7.0, 1.0)
 		var angle := -2.75 + float(index) * 0.72 + sin(elapsed * 2.1 + float(index)) * 0.18
 		var radius := lerpf(7.0, 25.0, phase)
-		var position := paw + Vector2.from_angle(angle) * radius + Vector2(-phase * 5.0, -phase * 3.0)
+		var pos := paw + Vector2.from_angle(angle) * radius + Vector2(-phase * 5.0, -phase * 3.0)
 		var alpha := reach_particle_alpha(particle_amount, phase)
 		var particle_color := Color(accent, alpha * 0.82)
 		if index % 3 == 0:
 			var arm := Vector2.from_angle(angle + PI * 0.25) * (2.0 + particle_amount)
-			draw_line(position - arm, position + arm, particle_color, 1.4, true)
-			draw_line(position - arm.orthogonal(), position + arm.orthogonal(), particle_color, 1.4, true)
+			draw_line(pos - arm, pos + arm, particle_color, 1.4, true)
+			draw_line(pos - arm.orthogonal(), pos + arm.orthogonal(), particle_color, 1.4, true)
 		else:
-			draw_circle(position, lerpf(1.2, 2.4, 1.0 - phase) * particle_amount, particle_color)
+			draw_circle(pos, lerpf(1.2, 2.4, 1.0 - phase) * particle_amount, particle_color)
 	pass
 
 
@@ -435,8 +435,8 @@ func draw_sleep_marks() -> void:
 	var accent := ThemeColor.accent_theme_color()
 	for index in range(3):
 		var phase := fmod(elapsed * 0.32 + float(index) * 0.28, 1.0)
-		var position := Vector2(258.0 + phase * 35.0, 106.0 - phase * 54.0)
-		draw_paw_print(position, 0.18 + float(index) * 0.025, Color(accent, 0.65 * (1.0 - phase)), Color.TRANSPARENT, -0.2)
+		var pos := Vector2(258.0 + phase * 35.0, 106.0 - phase * 54.0)
+		draw_paw_print(pos, 0.18 + float(index) * 0.025, Color(accent, 0.65 * (1.0 - phase)), Color.TRANSPARENT, -0.2)
 	pass
 
 
@@ -444,8 +444,8 @@ func draw_reasoning_stream() -> void:
 	var accent := ThemeColor.accent_theme_color()
 	for index in range(5):
 		var phase := fmod(elapsed * 0.55 + float(index) / 5.0, 1.0)
-		var position := Vector2(74.0 + phase * 96.0, 68.0 + sin(phase * TAU + index) * 12.0)
-		draw_paw_print(position, 0.16 + phase * 0.06, Color(accent, 0.22 + phase * 0.55), Color.TRANSPARENT, phase * 0.5 - 0.25)
+		var pos := Vector2(74.0 + phase * 96.0, 68.0 + sin(phase * TAU + index) * 12.0)
+		draw_paw_print(pos, 0.16 + phase * 0.06, Color(accent, 0.22 + phase * 0.55), Color.TRANSPARENT, phase * 0.5 - 0.25)
 	pass
 
 
@@ -506,33 +506,33 @@ func draw_cancel_sweep() -> void:
 	var progress := clampf(state_seconds / 0.8, 0.0, 1.0)
 	for index in range(5):
 		var start := Vector2(50.0 + index * 27.0, 178.0 - float(index % 2) * 16.0)
-		var position := start + Vector2(-190.0 * progress, -45.0 * progress * progress + sin(float(index)) * 12.0)
-		draw_paw_print(position, 0.28, Color(Colors.control_surface, 0.88), Color(Colors.outline_variant, 0.7), -0.5 - progress)
+		var pos := start + Vector2(-190.0 * progress, -45.0 * progress * progress + sin(float(index)) * 12.0)
+		draw_paw_print(pos, 0.28, Color(Colors.control_surface, 0.88), Color(Colors.outline_variant, 0.7), -0.5 - progress)
 	draw_text(Vector2(42.0, 68.0), I18n.t("agent.visuals.clean_slate"), Fonts.semibold(), Typography.label_medium, Color(Colors.secondary_text, 1.0 - progress * 0.7))
 	pass
 
 
-func draw_paw_print(center: Vector2, scale: float, fill: Color, outline: Color, rotation: float = 0.0) -> void:
-	var main_center := center + Vector2(0.0, 7.0).rotated(rotation) * scale
+func draw_paw_print(center: Vector2, base_scale: float, fill: Color, outline: Color, base_rotation: float = 0.0) -> void:
+	var main_center := center + Vector2(0.0, 7.0).rotated(base_rotation) * base_scale
 	if outline.a > 0.0:
-		draw_rotated_oval(main_center, Vector2(22.5, 18.5) * scale, outline, rotation)
-	draw_rotated_oval(main_center, Vector2(19.0, 15.0) * scale, fill, rotation)
+		draw_rotated_oval(main_center, Vector2(22.5, 18.5) * base_scale, outline, base_rotation)
+	draw_rotated_oval(main_center, Vector2(19.0, 15.0) * base_scale, fill, base_rotation)
 	var toe_offsets := [Vector2(-18.0, -13.0), Vector2(-6.5, -22.0), Vector2(6.5, -22.0), Vector2(18.0, -13.0)]
 	var toe_rotations := [-0.38, -0.12, 0.12, 0.38]
 	for index in range(4):
-		var toe_center: Vector2 = center + toe_offsets[index].rotated(rotation) * scale
-		var toe_rotation: float = rotation + toe_rotations[index]
+		var toe_center: Vector2 = center + toe_offsets[index].rotated(base_rotation) * base_scale
+		var toe_rotation: float = base_rotation + toe_rotations[index]
 		if outline.a > 0.0:
-			draw_rotated_oval(toe_center, Vector2(7.0, 9.0) * scale, outline, toe_rotation)
-		draw_rotated_oval(toe_center, Vector2(4.5, 6.5) * scale, fill, toe_rotation)
+			draw_rotated_oval(toe_center, Vector2(7.0, 9.0) * base_scale, outline, toe_rotation)
+		draw_rotated_oval(toe_center, Vector2(4.5, 6.5) * base_scale, fill, toe_rotation)
 	pass
 
 
-func draw_rotated_oval(center: Vector2, radii: Vector2, color: Color, rotation: float) -> void:
+func draw_rotated_oval(center: Vector2, radii: Vector2, color: Color, base_rotation: float) -> void:
 	var points := PackedVector2Array()
 	for index in range(24):
 		var angle := float(index) * TAU / 24.0
-		points.append(center + Vector2(cos(angle) * radii.x, sin(angle) * radii.y).rotated(rotation))
+		points.append(center + Vector2(cos(angle) * radii.x, sin(angle) * radii.y).rotated(base_rotation))
 	draw_colored_polygon(points, color)
 	pass
 

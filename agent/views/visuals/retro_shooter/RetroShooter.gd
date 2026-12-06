@@ -366,10 +366,10 @@ func can_fire_at_target() -> bool:
 func find_hit_enemy(start: Vector2, finish: Vector2, locked_enemy_id: String = "") -> int:
 	for index in range(enemies.size() - 1, -1, -1):
 		var enemy: Dictionary = enemies[index]
-		var position := enemy_position(enemy)
-		var closest := Geometry2D.get_closest_point_to_segment(position, start, finish)
+		var pos := enemy_position(enemy)
+		var closest := Geometry2D.get_closest_point_to_segment(pos, start, finish)
 		var padding := LOCKED_HIT_PADDING if str(enemy.get("id", "")) == locked_enemy_id else 0.0
-		if closest.distance_squared_to(position) <= (enemy_hit_radius(enemy) + padding) ** 2:
+		if closest.distance_squared_to(pos) <= (enemy_hit_radius(enemy) + padding) ** 2:
 			return index
 	return -1
 
@@ -380,9 +380,9 @@ func handle_bullet_grazes(start: Vector2, finish: Vector2, bullet: Dictionary) -
 		var enemy_id := str(enemy.get("id", ""))
 		if grazed_ids.has(enemy_id):
 			continue
-		var position := enemy_position(enemy)
-		var closest := Geometry2D.get_closest_point_to_segment(position, start, finish)
-		var distance := closest.distance_to(position)
+		var pos := enemy_position(enemy)
+		var closest := Geometry2D.get_closest_point_to_segment(pos, start, finish)
+		var distance := closest.distance_to(pos)
 		var hit_radius := enemy_hit_radius(enemy)
 		if distance > hit_radius and distance <= hit_radius + GRAZE_PADDING:
 			spawn_graze_sparks(closest, enemy["color"] as Color)
@@ -410,12 +410,12 @@ func enemy_hit_radius(enemy: Dictionary) -> float:
 
 func destroy_enemy(index: int) -> void:
 	var enemy: Dictionary = enemies[index]
-	var position := enemy_position(enemy)
+	var pos := enemy_position(enemy)
 	var color: Color = enemy["color"]
 	var impact_scale := clampf(lerpf(0.55, 1.25, float(enemy["depth"])), 0.55, 1.25)
-	spawn_impact(position, color, impact_scale)
-	explode(position, color, 26)
-	explode(position, cyan, 14)
+	spawn_impact(pos, color, impact_scale)
+	explode(pos, color, 26)
+	explode(pos, cyan, 14)
 	enemies.remove_at(index)
 	retarget_ship()
 	shake = 0.65
@@ -430,10 +430,10 @@ func register_combo_hit() -> void:
 	pass
 
 
-func spawn_impact(pos: Vector2, color: Color, scale: float = 1.0) -> void:
+func spawn_impact(pos: Vector2, color: Color, base_scale: float = 1.0) -> void:
 	if impacts.size() >= MAX_IMPACTS:
 		impacts.pop_front()
-	impacts.append({"position": pos, "color": color, "age": 0.0, "seed": randf() * 1000.0, "scale": scale})
+	impacts.append({"position": pos, "color": color, "age": 0.0, "seed": randf() * 1000.0, "scale": base_scale})
 	pass
 
 
@@ -771,17 +771,17 @@ func draw_muzzle_flashes() -> void:
 	for muzzle: Dictionary in muzzle_flashes:
 		var progress := clampf(float(muzzle["age"]) / MUZZLE_FLASH_DURATION, 0.0, 1.0)
 		var fade := 1.0 - progress
-		var position: Vector2 = muzzle["position"]
+		var pos: Vector2 = muzzle["position"]
 		var radius := lerpf(3.0, 11.0, progress)
-		draw_circle(position, radius * 1.8, VisualColor.stroke(magenta, fade * 0.16), true, -1.0, true)
-		draw_circle(position, radius, VisualColor.stroke(Color.WHITE, fade * 0.9), true, -1.0, true)
-		draw_line(position - Vector2(radius * 1.8, 0.0), position + Vector2(radius * 1.8, 0.0), VisualColor.stroke(cyan, fade * 0.65), 1.4, true)
+		draw_circle(pos, radius * 1.8, VisualColor.stroke(magenta, fade * 0.16), true, -1.0, true)
+		draw_circle(pos, radius, VisualColor.stroke(Color.WHITE, fade * 0.9), true, -1.0, true)
+		draw_line(pos - Vector2(radius * 1.8, 0.0), pos + Vector2(radius * 1.8, 0.0), VisualColor.stroke(cyan, fade * 0.65), 1.4, true)
 	pass
 
 
 func draw_enemies() -> void:
 	for enemy: Dictionary in enemies:
-		var position := enemy_position(enemy)
+		var pos := enemy_position(enemy)
 		var depth := float(enemy["depth"])
 		var color: Color = (enemy["color"] as Color).lerp(Color.WHITE, float(enemy.get("hit", 0.0)) * 0.7)
 		var label := str(enemy["label"])
@@ -789,7 +789,7 @@ func draw_enemies() -> void:
 		var font_size := clampi(int(lerpf(float(Typography.label_small), float(Typography.headline_small), depth)), Typography.label_small, Typography.headline_small)
 		var font := Fonts.code()
 		var text_width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-		var baseline := position + Vector2(-text_width * 0.5, float(font_size) * 0.35)
+		var baseline := pos + Vector2(-text_width * 0.5, float(font_size) * 0.35)
 		if depth > 0.62:
 			for echo_index in range(3, 0, -1):
 				var echo_offset := Vector2(-float(enemy["drift"]) * 90.0 * float(echo_index), -float(echo_index) * 4.0)
@@ -799,7 +799,7 @@ func draw_enemies() -> void:
 			draw_string(font, baseline - Vector2(split, 0.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, VisualColor.stroke(cyan, spawn_progress * 0.45))
 			draw_string(font, baseline + Vector2(split, 0.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, VisualColor.stroke(magenta, spawn_progress * 0.45))
 			var scan_width := maxf(6.0, text_width * spawn_progress)
-			draw_line(position - Vector2(scan_width * 0.5, 0.0), position + Vector2(scan_width * 0.5, 0.0), VisualColor.stroke(Color.WHITE, 1.0 - spawn_progress), 1.4, true)
+			draw_line(pos - Vector2(scan_width * 0.5, 0.0), pos + Vector2(scan_width * 0.5, 0.0), VisualColor.stroke(Color.WHITE, 1.0 - spawn_progress), 1.4, true)
 		# Soft repeated strokes make the transcript sentence read like a neon target.
 		for glow in range(3, 0, -1):
 			var offset := float(glow) * (0.7 + depth)
@@ -807,9 +807,9 @@ func draw_enemies() -> void:
 			draw_string(font, baseline + Vector2(offset, 0.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, glow_color)
 			draw_string(font, baseline - Vector2(offset, 0.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, glow_color)
 		draw_string(font, baseline, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, VisualColor.stroke(color, 0.92 * spawn_progress))
-		draw_line(position + Vector2(-text_width * 0.52, float(font_size) * 0.62), position + Vector2(text_width * 0.52, float(font_size) * 0.62), VisualColor.stroke(color, 0.3 + depth * 0.45), 1.0 + depth, true)
+		draw_line(pos + Vector2(-text_width * 0.52, float(font_size) * 0.62), pos + Vector2(text_width * 0.52, float(font_size) * 0.62), VisualColor.stroke(color, 0.3 + depth * 0.45), 1.0 + depth, true)
 		if str(enemy.get("id", "")) == target_enemy_id:
-			draw_target_lock(position, text_width, float(font_size), depth)
+			draw_target_lock(pos, text_width, float(font_size), depth)
 	pass
 
 
@@ -869,18 +869,18 @@ func draw_particles() -> void:
 	for particle: Dictionary in particles:
 		var color: Color = particle["color"]
 		var life := float(particle["life"])
-		var position: Vector2 = particle["position"]
+		var pos: Vector2 = particle["position"]
 		if bool(particle.get("streak", false)):
 			var velocity: Vector2 = particle["velocity"]
 			var tail := velocity.normalized() * minf(velocity.length() * 0.045, 18.0)
-			draw_line(position, position - tail, VisualColor.stroke(color, life * 0.72), maxf(1.0, float(particle["size"]) * 0.7), true)
-		draw_circle(position, float(particle["size"]), VisualColor.stroke(color, life))
+			draw_line(pos, pos - tail, VisualColor.stroke(color, life * 0.72), maxf(1.0, float(particle["size"]) * 0.7), true)
+		draw_circle(pos, float(particle["size"]), VisualColor.stroke(color, life))
 	pass
 
 
 func draw_impacts() -> void:
 	for impact: Dictionary in impacts:
-		var position: Vector2 = impact["position"]
+		var pos: Vector2 = impact["position"]
 		var color: Color = impact["color"]
 		var seed := float(impact["seed"])
 		var impact_scale := float(impact.get("scale", 1.0))
@@ -889,22 +889,22 @@ func draw_impacts() -> void:
 		var eased := 1.0 - pow(1.0 - progress, 3.0)
 		var plasma_radius := lerpf(4.0, 34.0, eased) * fade * impact_scale
 		# Layered additive-looking discs form a white-hot ion core and cyan/magenta plasma shell.
-		draw_circle(position, plasma_radius * 1.8, VisualColor.stroke(violet, fade * 0.08), true, -1.0, true)
-		draw_circle(position, plasma_radius * 1.35, VisualColor.stroke(cyan, fade * 0.14), true, -1.0, true)
-		draw_circle(position, plasma_radius, VisualColor.stroke(color, fade * 0.28), true, -1.0, true)
+		draw_circle(pos, plasma_radius * 1.8, VisualColor.stroke(violet, fade * 0.08), true, -1.0, true)
+		draw_circle(pos, plasma_radius * 1.35, VisualColor.stroke(cyan, fade * 0.14), true, -1.0, true)
+		draw_circle(pos, plasma_radius, VisualColor.stroke(color, fade * 0.28), true, -1.0, true)
 		var negative_core := clampf(1.0 - progress * 8.0, 0.0, 1.0)
 		var core_color := Color(0.015, 0.0, 0.04).lerp(Color.WHITE, 1.0 - negative_core)
-		draw_circle(position, plasma_radius * 0.52, VisualColor.stroke(core_color, fade * 0.92), true, -1.0, true)
+		draw_circle(pos, plasma_radius * 0.52, VisualColor.stroke(core_color, fade * 0.92), true, -1.0, true)
 		var arc_radius := lerpf(10.0, 58.0, eased) * impact_scale
 		for arc_index in range(5):
-			var arc := ion_arc_points(position, arc_radius, seed, arc_index, progress)
+			var arc := ion_arc_points(pos, arc_radius, seed, arc_index, progress)
 			draw_polyline(arc, VisualColor.stroke(cyan if arc_index % 2 == 0 else color, fade * 0.85), maxf(1.0, 2.6 * fade), true)
 			draw_polyline(arc, VisualColor.stroke(Color.WHITE, fade * 0.45), maxf(0.7, 1.0 * fade), true)
 		for ray_index in range(8):
 			var angle := seed + float(ray_index) * TAU / 8.0
 			var direction := Vector2.from_angle(angle)
-			var ray_start := position + direction * plasma_radius * 0.45
-			var ray_end := position + direction * arc_radius * lerpf(0.65, 1.15, abs(sin(seed + float(ray_index) * 2.31)))
+			var ray_start := pos + direction * plasma_radius * 0.45
+			var ray_end := pos + direction * arc_radius * lerpf(0.65, 1.15, abs(sin(seed + float(ray_index) * 2.31)))
 			draw_line(ray_start, ray_end, VisualColor.stroke(cyan, fade * 0.38), maxf(0.8, 1.8 * fade), true)
 	pass
 

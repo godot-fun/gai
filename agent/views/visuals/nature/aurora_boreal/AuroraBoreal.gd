@@ -162,13 +162,13 @@ func _ready() -> void:
 
 ## The display shader that weights the painting's alpha by its own brightness.
 func create_overlay_material() -> ShaderMaterial:
-	var material := ShaderMaterial.new()
-	material.shader = OVERLAY_SHADER
-	material.set_shader_parameter("dark_alpha", NIGHT_OPACITY)
-	material.set_shader_parameter("bright_alpha", CURTAIN_OPACITY)
-	material.set_shader_parameter("dark_level", NIGHT_LEVEL)
-	material.set_shader_parameter("bright_level", CURTAIN_LEVEL)
-	return material
+	var base_material := ShaderMaterial.new()
+	base_material.shader = OVERLAY_SHADER
+	base_material.set_shader_parameter("dark_alpha", NIGHT_OPACITY)
+	base_material.set_shader_parameter("bright_alpha", CURTAIN_OPACITY)
+	base_material.set_shader_parameter("dark_level", NIGHT_LEVEL)
+	base_material.set_shader_parameter("bright_level", CURTAIN_LEVEL)
+	return base_material
 
 
 func _process(delta: float) -> void:

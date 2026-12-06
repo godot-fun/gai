@@ -266,9 +266,9 @@ func draw_qpu_core() -> void:
 	# Counter-rotating broken rings read as active hardware rather than a flat target.
 	for ring in range(7):
 		var radius := base_radius * (0.44 + ring * 0.13)
-		var rotation := elapsed * (0.22 + ring * 0.07) * (-1.0 if ring % 2 else 1.0)
+		var base_rotation := elapsed * (0.22 + ring * 0.07) * (-1.0 if ring % 2 else 1.0)
 		for segment in range(4):
-			var start := rotation + segment * TAU / 4.0
+			var start := base_rotation + segment * TAU / 4.0
 			var span := 0.38 + 0.18 * sin(elapsed + ring * 1.7 + segment)
 			draw_arc(center, radius, start, start + span, 18, VisualColor.stroke(circuit_tint if ring % 2 else core_color, 0.11 + ring * 0.026), 0.85 + ring * 0.2, true)
 	# A rotating wireframe polyhedron forms the processor's determinate-state chamber.

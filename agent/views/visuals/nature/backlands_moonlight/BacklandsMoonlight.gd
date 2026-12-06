@@ -434,15 +434,15 @@ func draw_fireflies(target: CanvasItem) -> void:
 		var brightness := firefly_brightness(firefly)
 		if brightness <= 0.01:
 			continue
-		var position := firefly_position(firefly, render)
+		var pos := firefly_position(firefly, render)
 		var radius := firefly.diameter * render.y * 0.5
 		for ring in range(6, 0, -1):
 			var glow := FIREFLY_GLOW_COLOR
 			glow.a = 0.045 * brightness
-			target.draw_circle(position, radius + float(ring) * render.y * 0.00425, glow)
+			target.draw_circle(pos, radius + float(ring) * render.y * 0.00425, glow)
 		var core := FIREFLY_CORE_COLOR
 		core.a = 0.95 * brightness
-		target.draw_circle(position, radius, core)
+		target.draw_circle(pos, radius, core)
 	pass
 
 

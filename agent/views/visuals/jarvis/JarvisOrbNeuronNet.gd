@@ -437,11 +437,11 @@ func update_neuron_motion(motion_delta: float) -> void:
 ## Keeps each population inside its visual volume and reflects velocity at the boundary.
 ## This is a container collision, not a spring: no anchor position is involved.
 func constrain_neuron_to_layer(index: int) -> void:
-	var position := neuron_positions[index]
-	var radius := position.length()
+	var pos := neuron_positions[index]
+	var radius := pos.length()
 	if radius <= 0.0001:
 		return
-	var normal := position / radius
+	var normal := pos / radius
 	var min_radius := 0.035 if neuron_layers[index] == LAYER_INNER else OrbVisualScale.OUTER_SHELL_RADIUS_CENTER - 0.09
 	var max_radius := INNER_CORE_RADIUS if neuron_layers[index] == LAYER_INNER else OrbVisualScale.OUTER_SHELL_RADIUS_CENTER + 0.09
 	if radius < min_radius or radius > max_radius:

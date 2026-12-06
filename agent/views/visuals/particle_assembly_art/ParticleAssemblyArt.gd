@@ -267,16 +267,16 @@ func _draw() -> void:
 	if size.x < 160.0 or size.y < 120.0:
 		return
 	var center := size * 0.5
-	var scale := minf(size.x, size.y) * 0.35
-	draw_ambient_dust(center, scale)
-	draw_shockwaves(center, scale)
+	var base_scale := minf(size.x, size.y) * 0.35
+	draw_ambient_dust(center, base_scale)
+	draw_shockwaves(center, base_scale)
 	var eased := ease_in_out_cubic(morph)
 	var base_color := VisualColor.appearance_color(ThemeColor.accent_theme_color(), 0.0, 0.9, 1.12)
 	var hot_color := form_color()
 	for index in range(specks.size()):
 		var speck := specks[index]
 		var local_ease := ease_in_out_cubic(clampf((eased - speck.delay * 0.22) / 0.78, 0.0, 1.0))
-		var position := particle_position(speck, local_ease, center, scale, elapsed)
+		var pos := particle_position(speck, local_ease, center, base_scale, elapsed)
 		var depth := lerpf(speck.from_target.z, speck.to_target.z, local_ease)
 		var pulse := energy_pulse(index)
 		var alpha := clampf((0.3 + speck.depth * 0.35 + depth * 0.12) * speck.weight + pulse * 0.28, 0.08, 1.0)
@@ -284,12 +284,12 @@ func _draw() -> void:
 		var color := hot_color if pulse > 0.28 or speck.weight > 1.25 else base_color
 		if index % TRAIL_STRIDE == 0 and morph < 0.96:
 			var previous_ease := maxf(0.0, local_ease - 0.035 - activity * 0.025)
-			var previous := particle_position(speck, previous_ease, center, scale, elapsed - 0.025)
-			draw_line(previous, position, VisualColor.stroke(color, alpha * 0.26), maxf(0.55, radius * 0.46), true)
+			var previous := particle_position(speck, previous_ease, center, base_scale, elapsed - 0.025)
+			draw_line(previous, pos, VisualColor.stroke(color, alpha * 0.26), maxf(0.55, radius * 0.46), true)
 		# Starfall's original canvas uses square specks. Rects also batch far more cheaply
 		# than thousands of tessellated circles while the transcript is repainting.
 		var speck_size := radius * 1.42
-		draw_rect(Rect2(position - Vector2.ONE * speck_size * 0.5, Vector2.ONE * speck_size), VisualColor.stroke(color, alpha))
+		draw_rect(Rect2(pos - Vector2.ONE * speck_size * 0.5, Vector2.ONE * speck_size), VisualColor.stroke(color, alpha))
 	pass
 
 
@@ -808,7 +808,7 @@ func speck_target_index(index: int, count: int) -> int:
 	return int(float(index) * float(count) / float(PARTICLE_COUNT))
 
 
-func particle_position(speck: Speck, amount: float, center: Vector2, scale: float, time: float) -> Vector2:
+func particle_position(speck: Speck, amount: float, center: Vector2, base_scale: float, time: float) -> Vector2:
 	var from_point := animate_point(speck.from_target, current_form, speck.phase, time)
 	var to_point := animate_point(speck.to_target, target_form, speck.phase, time)
 	var point_3d := from_point.lerp(to_point, amount)
@@ -816,7 +816,7 @@ func particle_position(speck: Speck, amount: float, center: Vector2, scale: floa
 	var delta := Vector2(to_point.x - from_point.x, -(to_point.y - from_point.y))
 	var projected := Vector2(point_3d.x, -point_3d.y)
 	projected += Vector2(-delta.y, delta.x) * swirl
-	return center + projected * scale * perspective(point_3d.z)
+	return center + projected * base_scale * perspective(point_3d.z)
 
 
 func animate_point(value: Vector3, form: Form, phase: float, time: float) -> Vector3:
@@ -875,25 +875,25 @@ func burst(strength: float) -> void:
 	pass
 
 
-func draw_shockwaves(center: Vector2, scale: float) -> void:
+func draw_shockwaves(center: Vector2, base_scale: float) -> void:
 	for wave: Dictionary in shockwaves:
 		var progress := float(wave["age"]) / 1.45
 		var strength := float(wave["strength"])
 		var color := form_color()
-		draw_arc(center, scale * (0.16 + progress * 1.5), 0.0, TAU, 128, VisualColor.stroke(color, (1.0 - progress) * 0.32 * strength), 1.2, true)
+		draw_arc(center, base_scale * (0.16 + progress * 1.5), 0.0, TAU, 128, VisualColor.stroke(color, (1.0 - progress) * 0.32 * strength), 1.2, true)
 	pass
 
 
-func draw_ambient_dust(center: Vector2, scale: float) -> void:
+func draw_ambient_dust(center: Vector2, base_scale: float) -> void:
 	var color := VisualColor.appearance_color(ThemeColor.accent_theme_color(), 0.03)
 	for index in range(AMBIENT_DUST_COUNT):
 		var phase := float(index) * 2.399963
 		var orbit := 1.25 + fmod(float(index) * 0.173, 0.95)
 		var angle := phase + elapsed * (0.018 + float(index % 7) * 0.004)
-		var position := center + Vector2(cos(angle) * orbit, sin(angle) * orbit * 0.62) * scale
-		position += Vector2(sin(elapsed * 0.3 + phase), cos(elapsed * 0.26 + phase)) * 8.0
+		var pos := center + Vector2(cos(angle) * orbit, sin(angle) * orbit * 0.62) * base_scale
+		pos += Vector2(sin(elapsed * 0.3 + phase), cos(elapsed * 0.26 + phase)) * 8.0
 		var twinkle := 0.5 + sin(elapsed * 1.3 + phase) * 0.5
-		draw_circle(position, 0.45 + twinkle * 0.55, VisualColor.stroke(color, 0.08 + twinkle * 0.16))
+		draw_circle(pos, 0.45 + twinkle * 0.55, VisualColor.stroke(color, 0.08 + twinkle * 0.16))
 	pass
 
 

@@ -590,16 +590,16 @@ func partial_trace_points(trace: Dictionary, progress: float) -> PackedVector2Ar
 	var points: PackedVector2Array = trace["points"]
 	var cumulative: PackedFloat32Array = trace["cumulative"]
 	var target_distance := float(trace["length"]) * clampf(progress, 0.0, 1.0)
-	var visible := PackedVector2Array([points[0]])
+	var base_visible := PackedVector2Array([points[0]])
 	for index in range(1, points.size()):
 		if cumulative[index] <= target_distance:
-			visible.append(points[index])
+			base_visible.append(points[index])
 			continue
 		var segment_length := maxf(cumulative[index] - cumulative[index - 1], 0.001)
 		var ratio := (target_distance - cumulative[index - 1]) / segment_length
-		visible.append(points[index - 1].lerp(points[index], clampf(ratio, 0.0, 1.0)))
+		base_visible.append(points[index - 1].lerp(points[index], clampf(ratio, 0.0, 1.0)))
 		break
-	return visible
+	return base_visible
 
 
 func draw_component(component: Dictionary) -> void:
@@ -699,14 +699,14 @@ func draw_holographic_core(rect: Rect2, color: Color, glow: float) -> void:
 		draw_line(neural_points[index], neural_points[(index + 2) % neural_points.size()], Color(color, 0.035 + glow * 0.05), 0.8, true)
 	for side: float in [-1.0, 1.0]:
 		var center := rect.get_center() + Vector2(rect.size.x * 0.34 * side, 0.0)
-		var rotation: float = elapsed * speed * side
-		var outer := polygon_points(center, radius, 6, rotation)
+		var base_rotation: float = elapsed * speed * side
+		var outer := polygon_points(center, radius, 6, base_rotation)
 		outer.append(outer[0])
-		var inner := polygon_points(center, radius * 0.56, 6, -rotation * 1.45)
+		var inner := polygon_points(center, radius * 0.56, 6, -base_rotation * 1.45)
 		inner.append(inner[0])
 		draw_polyline(outer, Color(color, 0.14 + glow * 0.18), 1.0, true)
 		draw_polyline(inner, Color(color, 0.20 + glow * 0.22), 1.0, true)
-		var orbit_position := center + Vector2.from_angle(rotation * 1.7) * radius * 0.78
+		var orbit_position := center + Vector2.from_angle(base_rotation * 1.7) * radius * 0.78
 		draw_circle(orbit_position, 1.7 + glow, Color(color, 0.46 + glow * 0.30))
 	pass
 
@@ -725,12 +725,12 @@ func draw_pulse(pulse: Dictionary) -> void:
 	var segment_to := trace_length - start_distance if inward else distance
 	var head_distance := trace_length - distance if inward else distance
 	draw_trace_segment(trace, segment_from, segment_to, head_distance, color)
-	var position := trace_position(trace, head_distance)
+	var pos := trace_position(trace, head_distance)
 	for radius in [44.0, 32.0, 22.0]:
-		draw_circle(position, radius, Color(color, 0.006 * (46.0 / radius)))
+		draw_circle(pos, radius, Color(color, 0.006 * (46.0 / radius)))
 	for radius in [16.0, 9.0, 4.0]:
-		draw_circle(position, radius, Color(color, 0.035 * (17.0 / radius)))
-	draw_circle(position, maxf(1.5, cell * 0.07), Color(color, 0.98))
+		draw_circle(pos, radius, Color(color, 0.035 * (17.0 / radius)))
+	draw_circle(pos, maxf(1.5, cell * 0.07), Color(color, 0.98))
 	for packet_index in range(1, 4):
 		var packet_travel := distance - float(packet_index) * cell * 0.58
 		if packet_travel < 0.0:

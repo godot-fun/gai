@@ -938,8 +938,8 @@ func build_belt() -> void:
 		var angle := rng.randf_range(0.0, TAU)
 		var distance := rng.randf_range(BELT_INNER, BELT_OUTER)
 		var height := rng.randf_range(-0.14, 0.14)
-		var size := rng.randf_range(0.008, 0.024)
-		var basis := Basis.from_euler(Vector3(rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU))).scaled(Vector3.ONE * size)
+		var element_size := rng.randf_range(0.008, 0.024)
+		var basis := Basis.from_euler(Vector3(rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU))).scaled(Vector3.ONE * element_size)
 		multimesh.set_instance_transform(index, Transform3D(basis, Vector3(cos(angle) * distance, height, sin(angle) * distance)))
 	belt_root = MultiMeshInstance3D.new()
 	belt_root.name = "AsteroidBelt"
@@ -963,60 +963,60 @@ func make_unit_sphere() -> SphereMesh:
 
 
 func make_body_material(preset: Dictionary) -> ShaderMaterial:
-	var material := ShaderMaterial.new()
-	material.shader = BODY_SHADER
+	var base_material := ShaderMaterial.new()
+	base_material.shader = BODY_SHADER
 	var colors: Array = preset["colors"]
 	var thresholds: Array = preset["thresholds"]
 	for index in range(colors.size()):
-		material.set_shader_parameter("color_%d" % (index + 1), colors[index])
-		material.set_shader_parameter("color_%d_treshold" % (index + 1), float(thresholds[index]))
-	material.set_shader_parameter("color_1_roughness", float(preset["roughness"]))
-	material.set_shader_parameter("color_1_emit", false)
-	material.set_shader_parameter("noise", preset["noise"])
-	material.set_shader_parameter("noise_scale", float(preset["noise_scale"]) * UPSTREAM_NOISE_SCALE)
-	material.set_shader_parameter("noise_gaseous", bool(preset["gaseous"]))
-	material.set_shader_parameter("noise_gaseous_speed", float(preset["gaseous_speed"]))
-	material.set_shader_parameter("emit", float(preset["emit"]))
-	return material
+		base_material.set_shader_parameter("color_%d" % (index + 1), colors[index])
+		base_material.set_shader_parameter("color_%d_treshold" % (index + 1), float(thresholds[index]))
+	base_material.set_shader_parameter("color_1_roughness", float(preset["roughness"]))
+	base_material.set_shader_parameter("color_1_emit", false)
+	base_material.set_shader_parameter("noise", preset["noise"])
+	base_material.set_shader_parameter("noise_scale", float(preset["noise_scale"]) * UPSTREAM_NOISE_SCALE)
+	base_material.set_shader_parameter("noise_gaseous", bool(preset["gaseous"]))
+	base_material.set_shader_parameter("noise_gaseous_speed", float(preset["gaseous_speed"]))
+	base_material.set_shader_parameter("emit", float(preset["emit"]))
+	return base_material
 
 
 func make_atmosphere_material(preset: Dictionary) -> ShaderMaterial:
-	var material := ShaderMaterial.new()
-	material.shader = ATMOSPHERE_SHADER
-	material.set_shader_parameter("color_1", preset["color_1"])
-	material.set_shader_parameter("color_2", preset["color_2"])
-	material.set_shader_parameter("alpha", float(preset["alpha"]))
-	material.set_shader_parameter("amount", float(preset["amount"]))
-	material.set_shader_parameter("intensity", float(preset["intensity"]))
-	material.set_shader_parameter("emit", bool(preset["emit"]))
-	material.render_priority = 1
-	return material
+	var base_material := ShaderMaterial.new()
+	base_material.shader = ATMOSPHERE_SHADER
+	base_material.set_shader_parameter("color_1", preset["color_1"])
+	base_material.set_shader_parameter("color_2", preset["color_2"])
+	base_material.set_shader_parameter("alpha", float(preset["alpha"]))
+	base_material.set_shader_parameter("amount", float(preset["amount"]))
+	base_material.set_shader_parameter("intensity", float(preset["intensity"]))
+	base_material.set_shader_parameter("emit", bool(preset["emit"]))
+	base_material.render_priority = 1
+	return base_material
 
 
 func make_cloud_material(preset: Dictionary) -> ShaderMaterial:
-	var material := ShaderMaterial.new()
-	material.shader = CLOUDS_SHADER
-	material.set_shader_parameter("noise_texture", preset["noise"])
-	material.set_shader_parameter("speed", float(preset["speed"]))
-	material.set_shader_parameter("brightness", float(preset["brightness"]))
-	material.set_shader_parameter("threshold", float(preset["threshold"]))
-	material.set_shader_parameter("fluffiness", float(preset["fluffiness"]))
-	material.render_priority = 2
-	return material
+	var base_material := ShaderMaterial.new()
+	base_material.shader = CLOUDS_SHADER
+	base_material.set_shader_parameter("noise_texture", preset["noise"])
+	base_material.set_shader_parameter("speed", float(preset["speed"]))
+	base_material.set_shader_parameter("brightness", float(preset["brightness"]))
+	base_material.set_shader_parameter("threshold", float(preset["threshold"]))
+	base_material.set_shader_parameter("fluffiness", float(preset["fluffiness"]))
+	base_material.render_priority = 2
+	return base_material
 
 
 func make_ring_material() -> ShaderMaterial:
-	var material := ShaderMaterial.new()
-	material.shader = RING_SHADER
-	material.set_shader_parameter("inner_color", Color(0.78, 0.71, 0.60))
-	material.set_shader_parameter("outer_color", Color(0.95, 0.91, 0.79))
-	material.set_shader_parameter("inner_radius", 0.56)
-	material.set_shader_parameter("outer_radius", 0.99)
-	material.set_shader_parameter("opacity", 0.72)
-	material.set_shader_parameter("band_frequency", 46.0)
-	material.set_shader_parameter("band_contrast", 0.6)
-	material.set_shader_parameter("brightness", 1.15)
-	return material
+	var base_material := ShaderMaterial.new()
+	base_material.shader = RING_SHADER
+	base_material.set_shader_parameter("inner_color", Color(0.78, 0.71, 0.60))
+	base_material.set_shader_parameter("outer_color", Color(0.95, 0.91, 0.79))
+	base_material.set_shader_parameter("inner_radius", 0.56)
+	base_material.set_shader_parameter("outer_radius", 0.99)
+	base_material.set_shader_parameter("opacity", 0.72)
+	base_material.set_shader_parameter("band_frequency", 46.0)
+	base_material.set_shader_parameter("band_contrast", 0.6)
+	base_material.set_shader_parameter("brightness", 1.15)
+	return base_material
 
 
 func make_ring(planet_radius: float) -> MeshInstance3D:
@@ -1066,11 +1066,11 @@ func make_glow_sprite(color: Color, world_size: float) -> Sprite3D:
 
 ## Soft white falloff used by the star glow, probes, trails and burst flashes.
 func make_radial_texture() -> ImageTexture:
-	var size := 128
-	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
-	var center := float(size) * 0.5
-	for y in range(size):
-		for x in range(size):
+	var element_size := 128
+	var image := Image.create(element_size, element_size, false, Image.FORMAT_RGBA8)
+	var center := float(element_size) * 0.5
+	for y in range(element_size):
+		for x in range(element_size):
 			var radius := Vector2(float(x) + 0.5 - center, float(y) + 0.5 - center).length() / center
 			var alpha := clampf(1.0 - radius, 0.0, 1.0)
 			alpha = alpha * alpha * (0.25 + 0.75 * alpha)

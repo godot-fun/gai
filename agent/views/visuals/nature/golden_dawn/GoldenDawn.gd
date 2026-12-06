@@ -215,13 +215,13 @@ func _ready() -> void:
 
 ## The display shader that weights the painting's alpha by its own brightness.
 func create_overlay_material() -> ShaderMaterial:
-	var material := ShaderMaterial.new()
-	material.shader = OVERLAY_SHADER
-	material.set_shader_parameter("dark_alpha", LAND_OPACITY)
-	material.set_shader_parameter("bright_alpha", SKY_OPACITY)
-	material.set_shader_parameter("dark_level", LAND_LEVEL)
-	material.set_shader_parameter("bright_level", SKY_LEVEL)
-	return material
+	var base_material := ShaderMaterial.new()
+	base_material.shader = OVERLAY_SHADER
+	base_material.set_shader_parameter("dark_alpha", LAND_OPACITY)
+	base_material.set_shader_parameter("bright_alpha", SKY_OPACITY)
+	base_material.set_shader_parameter("dark_level", LAND_LEVEL)
+	base_material.set_shader_parameter("bright_level", SKY_LEVEL)
+	return base_material
 
 
 func _process(delta: float) -> void:
@@ -470,10 +470,10 @@ func build_ridge() -> void:
 	var frame_width := frame_source_width()
 	ridge = PackedVector2Array()
 	for index in range(RIDGE_X_POINTS.size()):
-		var position := RIDGE_X_POINTS[index]
-		var base := lerpf(RIDGE_BASE_TOP, RIDGE_BASE_BOTTOM, position)
+		var pos := RIDGE_X_POINTS[index]
+		var base := lerpf(RIDGE_BASE_TOP, RIDGE_BASE_BOTTOM, pos)
 		var jitter := source_noise(terrain_noise, float(index) * 0.5) * RIDGE_JITTER - RIDGE_JITTER * 0.5
-		ridge.append(Vector2(position * frame_width, (base + jitter) * SOURCE_SIZE))
+		ridge.append(Vector2(pos * frame_width, (base + jitter) * SOURCE_SIZE))
 	pass
 
 
@@ -544,9 +544,9 @@ func draw_foreground(target: CanvasItem) -> void:
 	if band_height <= 0.0:
 		return
 	for index in range(FOREGROUND_BANDS):
-		var position := (float(index) + 0.5) / float(FOREGROUND_BANDS)
+		var pos := (float(index) + 0.5) / float(FOREGROUND_BANDS)
 		target.draw_rect(Rect2(0.0, top + float(index) * band_height, size.x, band_height + 1.0),
-			FOREGROUND_TOP.lerp(FOREGROUND_BOTTOM, position))
+			FOREGROUND_TOP.lerp(FOREGROUND_BOTTOM, pos))
 	pass
 
 

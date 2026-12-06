@@ -60,10 +60,10 @@ func draw_centered_text(pos: Vector2, text: String, font: Font, font_size: int, 
 
 
 ## Regular polygon in local draw space. [param rotation] is the first vertex angle in radians.
-static func polygon_points(center: Vector2, radius: float, sides: int, rotation: float) -> PackedVector2Array:
+static func polygon_points(center: Vector2, radius: float, sides: int, base_rotation: float) -> PackedVector2Array:
 	var points := PackedVector2Array()
 	for index in range(sides):
-		points.append(center + Vector2.from_angle(rotation + float(index) * TAU / float(sides)) * radius)
+		points.append(center + Vector2.from_angle(base_rotation + float(index) * TAU / float(sides)) * radius)
 	return points
 
 

@@ -246,10 +246,10 @@ func layout_scene() -> void:
 func update_static_uniforms() -> void:
 	if sky_material == null:
 		return
-	var scale := unit_scale()
-	var full_source := size.max(Vector2.ONE) / scale
+	var base_scale := unit_scale()
+	var full_source := size.max(Vector2.ONE) / base_scale
 	sky_material.set_shader_parameter("render_size", Vector2(sky_viewport.size))
-	sky_material.set_shader_parameter("unit_scale", scale)
+	sky_material.set_shader_parameter("unit_scale", base_scale)
 	sky_material.set_shader_parameter("seed", night_seed)
 	sky_material.set_shader_parameter("moon_x", moon_x)
 	sky_material.set_shader_parameter("moon_y", moon_y)

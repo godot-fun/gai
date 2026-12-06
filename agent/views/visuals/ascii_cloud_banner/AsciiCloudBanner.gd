@@ -189,8 +189,8 @@ func update_resolution() -> void:
 	if cloud_material == null or size.x < 2.0:
 		return
 	cloud_material.set_shader_parameter("resolution", size)
-	var scale := clampf(minf(size.x / 120.0, size.y / 60.0), 12.0, 18.0) / 16.0
-	var columns := maxf(floorf(size.x / (9.6 * scale)), 1.0)
+	var base_scale := clampf(minf(size.x / 120.0, size.y / 60.0), 12.0, 18.0) / 16.0
+	var columns := maxf(floorf(size.x / (9.6 * base_scale)), 1.0)
 	if grid_columns == 0.0 or absf(columns - grid_columns) >= 4.0:
 		grid_columns = columns
 		cloud_material.set_shader_parameter("grid_columns", grid_columns)

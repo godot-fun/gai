@@ -276,9 +276,9 @@ func update_decorative_motes(delta: float, center: Vector2) -> void:
 	for index in range(decorative_motes.size() - 1, -1, -1):
 		var mote := decorative_motes[index]
 		mote.progress = advance_input_progress(mote, center, input_travel_distance(mote, delta, center))
-		var position := item_position(mote.progress, mote, center)
+		var pos := item_position(mote.progress, mote, center)
 		cache_item_path(mote, center)
-		if position.x >= center.x:
+		if pos.x >= center.x:
 			add_absorption_effect(mote, false)
 			decorative_motes.remove_at(index)
 	pass
@@ -415,19 +415,19 @@ func draw_decorative_motes(center: Vector2) -> void:
 		var alpha := fade_in
 		var color := mote.stroke_color
 		var trail := PackedVector2Array()
-		var position := item_position(progress, mote, center)
+		var pos := item_position(progress, mote, center)
 		if mote.path_history.size() >= 2:
-			var current_distance := cached_current_distance(mote, position)
+			var current_distance := cached_current_distance(mote, pos)
 			for sample in range(DECORATIVE_TRAIL_SAMPLES, -1, -1):
-				trail.append(cached_point_at_distance(mote, position, current_distance, float(sample) * DECORATIVE_TRAIL_SAMPLE_STEP))
+				trail.append(cached_point_at_distance(mote, pos, current_distance, float(sample) * DECORATIVE_TRAIL_SAMPLE_STEP))
 		else:
-			trail.append(position)
+			trail.append(pos)
 		if trail.size() > 1:
 			draw_polyline(trail, VisualColor.stroke(color, alpha * 0.12), 1.0, true)
-		position = trail[trail.size() - 1]
+		pos = trail[trail.size() - 1]
 		var radius := 2.2 + float(mote.stream_type % 3) * 0.65
-		draw_circle(position, radius * 2.0, VisualColor.stroke(color, alpha * 0.055))
-		draw_circle(position, radius, VisualColor.stroke(color, alpha * 0.72))
+		draw_circle(pos, radius * 2.0, VisualColor.stroke(color, alpha * 0.055))
+		draw_circle(pos, radius, VisualColor.stroke(color, alpha * 0.72))
 	pass
 
 
@@ -446,13 +446,13 @@ func draw_absorption_ripples(center: Vector2) -> void:
 
 func draw_item(item: StreamItem, center: Vector2) -> void:
 	var progress := item.progress
-	var position := item_position(progress, item, center)
+	var pos := item_position(progress, item, center)
 	var color := item.stroke_color
 	# Incoming sources are semantic, so lay their real labels glyph-by-glyph on
 	# the cached path instead of drawing a rigid horizontal label.
 	var arrival_alpha := smoothstep(0.0, 0.04, progress)
 	var text_alpha := arrival_alpha * (0.76 + item.pulse * 0.18)
-	draw_text_on_path(item, position, item.label, VisualColor.stroke(color, text_alpha), VisualColor.stroke(color, arrival_alpha * 0.18), center.x)
+	draw_text_on_path(item, pos, item.label, VisualColor.stroke(color, text_alpha), VisualColor.stroke(color, arrival_alpha * 0.18), center.x)
 	pass
 
 
@@ -477,11 +477,11 @@ func draw_text_on_path(item: StreamItem, current: Vector2, text: String, color: 
 		var tangent := ahead_on_path - glyph_position
 		if tangent.length_squared() < 0.01:
 			tangent = Vector2.RIGHT
-		var rotation := clampf(tangent.angle(), -0.72, 0.72)
+		var base_rotation := clampf(tangent.angle(), -0.72, 0.72)
 		ahead_on_path = glyph_position
 		var glyph_color := color
 		glyph_color.a *= center_fade_alpha(glyph_position.x, center_x)
-		draw_set_transform(glyph_position, rotation)
+		draw_set_transform(glyph_position, base_rotation)
 		draw_string(font, Vector2(-advance * 0.5, baseline_offset), text[index], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, glyph_color)
 		distance_from_head += advance * 0.5
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -518,13 +518,13 @@ func cache_text_metrics(item: StreamItem) -> void:
 ## instead of resampling the complete Bézier curve for every glyph every frame.
 ## path_history and path_distances must always be appended and trimmed together.
 func cache_item_path(item: StreamItem, center: Vector2) -> void:
-	var position := item_position(item.progress, item, center)
-	if not item.path_history.is_empty() and item.path_history[item.path_history.size() - 1].distance_to(position) < PATH_HISTORY_STEP:
+	var pos := item_position(item.progress, item, center)
+	if not item.path_history.is_empty() and item.path_history[item.path_history.size() - 1].distance_to(pos) < PATH_HISTORY_STEP:
 		return
 	var path_distance := 0.0
 	if not item.path_history.is_empty():
-		path_distance = item.path_distances[item.path_distances.size() - 1] + item.path_history[item.path_history.size() - 1].distance_to(position)
-	item.path_history.append(position)
+		path_distance = item.path_distances[item.path_distances.size() - 1] + item.path_history[item.path_history.size() - 1].distance_to(pos)
+	item.path_history.append(pos)
 	item.path_distances.append(path_distance)
 	var text_point_count := ceili((item.label_width + TEXT_CENTER_FADE_DISTANCE + 48.0) / PATH_HISTORY_STEP)
 	var history_limit := mini(maxi(MAX_PATH_HISTORY_POINTS, text_point_count), MAX_TEXT_PATH_HISTORY_POINTS)
@@ -588,9 +588,9 @@ func item_position(progress: float, item: StreamItem, center: Vector2) -> Vector
 	var control_a := Vector2(center.x * 0.2, center.y + lane_offset * 1.28 + curve_direction * 96.0)
 	# End tangent aims right so the approach meets the through segment without a kink.
 	var control_b := Vector2(lerpf(center.x * 0.68, center.x - 44.0, pull), lerpf(center.y - lane_offset * 0.52 - curve_direction * 76.0, center.y, pull))
-	var position := cubic_bezier(input_start, control_a, control_b, center, approach_eased)
-	position.y += drift
-	return position
+	var pos := cubic_bezier(input_start, control_a, control_b, center, approach_eased)
+	pos.y += drift
+	return pos
 
 
 ## Advances by screen distance rather than raw Bezier time, keeping the visible
@@ -598,25 +598,25 @@ func item_position(progress: float, item: StreamItem, center: Vector2) -> Vector
 func advance_input_progress(item: StreamItem, center: Vector2, travel_distance: float) -> float:
 	var progress := item.progress
 	var remaining := maxf(travel_distance, 0.0)
-	var position := item_position(progress, item, center)
+	var pos := item_position(progress, item, center)
 	while remaining > 0.001 and progress < 1.0:
 		var probe := minf(progress + INPUT_PROGRESS_SAMPLE, 1.0)
 		var probe_position := item_position(probe, item, center)
-		var pixels_per_progress := position.distance_to(probe_position) / maxf(probe - progress, 0.0001)
+		var pixels_per_progress := pos.distance_to(probe_position) / maxf(probe - progress, 0.0001)
 		var progress_step := minf(remaining / maxf(pixels_per_progress, 0.001), INPUT_MAX_PROGRESS_STEP)
 		progress_step = minf(progress_step, 1.0 - progress)
 		var next_progress := progress + progress_step
 		var next_position := probe_position if is_equal_approx(next_progress, probe) else item_position(next_progress, item, center)
-		if position.distance_to(next_position) > remaining:
+		if pos.distance_to(next_position) > remaining:
 			# The straight pass covers far more screen distance per unit of progress
 			# than the approach, so a step estimated on the approach side would fling
 			# a wide phrase across the lens in a single frame. Fit the step to what is
 			# left of the frame budget instead of trusting the local estimate.
-			next_progress = fit_progress_to_distance(item, center, progress, position, next_progress, remaining)
+			next_progress = fit_progress_to_distance(item, center, progress, pos, next_progress, remaining)
 			next_position = item_position(next_progress, item, center)
 		progress = next_progress
-		remaining -= maxf(position.distance_to(next_position), 0.001)
-		position = next_position
+		remaining -= maxf(pos.distance_to(next_position), 0.001)
+		pos = next_position
 	return progress
 
 
@@ -715,10 +715,10 @@ func draw_output(center: Vector2) -> void:
 			var sample_progress := maxf(progress - sample_ratio * trail_progress, 0.0)
 			tail_points.append(output_spiral_position(sample_progress, mote.phase_offset, center))
 		draw_polyline(tail_points, VisualColor.stroke(mote.color, alpha * particle_fade * 0.16), lerpf(0.8, 1.5, depth), true)
-		var position := tail_points[tail_points.size() - 1]
+		var pos := tail_points[tail_points.size() - 1]
 		var radius := lerpf(2.0, 4.2 + output_activity, depth)
-		draw_circle(position, radius * 2.0, VisualColor.stroke(mote.color, alpha * particle_fade * 0.07))
-		draw_circle(position, radius, VisualColor.stroke(mote.color, alpha * particle_fade * lerpf(0.48, 1.0, depth)))
+		draw_circle(pos, radius * 2.0, VisualColor.stroke(mote.color, alpha * particle_fade * 0.07))
+		draw_circle(pos, radius, VisualColor.stroke(mote.color, alpha * particle_fade * lerpf(0.48, 1.0, depth)))
 	pass
 
 

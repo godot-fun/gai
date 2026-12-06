@@ -482,9 +482,9 @@ func compute_territory() -> Dictionary[Vector2i, int]:
 					region.append(next_cell)
 			if border_black == border_white:
 				continue
-			var owner := Stone.BLACK if border_black else Stone.WHITE
+			var base_owner := Stone.BLACK if border_black else Stone.WHITE
 			for member: Vector2i in region:
-				result[member] = owner
+				result[member] = base_owner
 	return result
 
 
@@ -550,11 +550,11 @@ func start_scoring() -> void:
 	pass
 
 
-func add_flash(cell: Vector2i, color: Color, scale: float) -> void:
+func add_flash(cell: Vector2i, color: Color, base_scale: float) -> void:
 	var flash := Flash.new()
 	flash.cell = cell
 	flash.color = color
-	flash.scale = scale
+	flash.scale = base_scale
 	flashes.append(flash)
 	pass
 

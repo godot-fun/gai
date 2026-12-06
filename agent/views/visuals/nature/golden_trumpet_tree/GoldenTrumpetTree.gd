@@ -356,10 +356,10 @@ func add_branch(from: Vector2, to: Vector2, width: float) -> void:
 	pass
 
 
-func add_blossom(pos: Vector2, scale: float) -> void:
+func add_blossom(pos: Vector2, base_scale: float) -> void:
 	var blossom := Blossom.new()
 	blossom.position = pos
-	blossom.scale = scale
+	blossom.scale = base_scale
 	blossoms.append(blossom)
 	pass
 

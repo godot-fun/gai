@@ -130,14 +130,14 @@ func build_scene() -> void:
 
 
 func make_star_material(color: Color, alpha: float) -> ShaderMaterial:
-	var material := ShaderMaterial.new()
-	material.shader = STAR_SHADER
-	material.render_priority = 1
-	material.set_shader_parameter("star_color", Color(color, alpha))
-	return material
+	var base_material := ShaderMaterial.new()
+	base_material.shader = STAR_SHADER
+	base_material.render_priority = 1
+	base_material.set_shader_parameter("star_color", Color(color, alpha))
+	return base_material
 
 
-func build_star_layer(parent: Node3D, layer_name: String, count: int, spread: float, point_size: float, material: ShaderMaterial) -> MultiMeshInstance3D:
+func build_star_layer(parent: Node3D, layer_name: String, count: int, spread: float, point_size: float, base_material: ShaderMaterial) -> MultiMeshInstance3D:
 	var mesh := QuadMesh.new()
 	mesh.size = Vector2(point_size, point_size)
 
@@ -147,13 +147,13 @@ func build_star_layer(parent: Node3D, layer_name: String, count: int, spread: fl
 	multi.mesh = mesh
 	multi.instance_count = count
 	for index in range(count):
-		var scale := randf_range(0.65, 1.35)
-		multi.set_instance_transform(index, Transform3D(Basis.from_scale(Vector3.ONE * scale), random_particle(spread)))
+		var base_scale := randf_range(0.65, 1.35)
+		multi.set_instance_transform(index, Transform3D(Basis.from_scale(Vector3.ONE * base_scale), random_particle(spread)))
 
 	var instance := MultiMeshInstance3D.new()
 	instance.name = layer_name
 	instance.multimesh = multi
-	instance.material_override = material
+	instance.material_override = base_material
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(instance)
 	return instance
@@ -221,9 +221,9 @@ func sync_palette() -> void:
 	pass
 
 
-func apply_point_scale(scale: float) -> void:
+func apply_point_scale(base_scale: float) -> void:
 	if cyan_stars != null and cyan_stars.multimesh != null and cyan_stars.multimesh.mesh is QuadMesh:
-		(cyan_stars.multimesh.mesh as QuadMesh).size = Vector2.ONE * CYAN_POINT_SIZE * scale
+		(cyan_stars.multimesh.mesh as QuadMesh).size = Vector2.ONE * CYAN_POINT_SIZE * base_scale
 	if magenta_stars != null and magenta_stars.multimesh != null and magenta_stars.multimesh.mesh is QuadMesh:
-		(magenta_stars.multimesh.mesh as QuadMesh).size = Vector2.ONE * MAGENTA_POINT_SIZE * scale
+		(magenta_stars.multimesh.mesh as QuadMesh).size = Vector2.ONE * MAGENTA_POINT_SIZE * base_scale
 	pass

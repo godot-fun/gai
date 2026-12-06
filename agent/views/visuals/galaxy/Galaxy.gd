@@ -178,21 +178,21 @@ func build_layers() -> void:
 	pass
 
 
-func make_surface(node_name: String, material: ShaderMaterial) -> ColorRect:
+func make_surface(node_name: String, base_material: ShaderMaterial) -> ColorRect:
 	var surface := ColorRect.new()
 	surface.name = node_name
 	surface.color = Color(1.0, 1.0, 1.0)
-	surface.material = material
+	surface.material = base_material
 	surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(surface)
 	return surface
 
 
-func make_particle_layer(instance_count: int, material: ShaderMaterial) -> MultiMeshInstance2D:
+func make_particle_layer(instance_count: int, base_material: ShaderMaterial) -> MultiMeshInstance2D:
 	var instance := MultiMeshInstance2D.new()
 	instance.multimesh = build_multimesh(instance_count)
-	instance.material = material
+	instance.material = base_material
 	instance.name = "Stars"
 	add_child(instance)
 	return instance

@@ -463,8 +463,8 @@ func draw_branch_label(tip: Vector2, direction: float, label: String, color: Col
 	var font := Fonts.medium()
 	var font_size := Typography.label_medium
 	var text_width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	var position := tip + Vector2(12.0 if direction > 0.0 else -text_width - 12.0, 5.0)
-	draw_string(font, position, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Colors.primary_text if ThemeColor.is_light_theme() else color)
+	var pos := tip + Vector2(12.0 if direction > 0.0 else -text_width - 12.0, 5.0)
+	draw_string(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Colors.primary_text if ThemeColor.is_light_theme() else color)
 	pass
 
 

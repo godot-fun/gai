@@ -498,10 +498,10 @@ func step_glyphs() -> void:
 		glyph.glow = glow
 		if glow < GLYPH_MIN_GLOW:
 			continue
-		var rotation := float(glyph.glyph_offset) + elapsed_ms / GLYPH_ROTATE_MS + glyph.drift * 4.0 \
+		var base_rotation := float(glyph.glyph_offset) + elapsed_ms / GLYPH_ROTATE_MS + glyph.drift * 4.0 \
 			+ last_distance * GLYPH_DISTANCE_HUE_GAIN + reference_radius * GLYPH_WAVE_RADIUS_HUE_GAIN \
 			+ glow * float(GLYPH_SET.length())
-		glyph.glyph_index = posmod(floori(rotation), GLYPH_SET.length())
+		glyph.glyph_index = posmod(floori(base_rotation), GLYPH_SET.length())
 		glyph.hue = fposmod(glyph.hue_offset + elapsed_ms * GLYPH_HUE_SPEED + glow * GLYPH_HUE_GLOW_SHIFT, 360.0)
 		push_trail(glyph)
 	pass

@@ -65,7 +65,7 @@ static func interface_stays_visible_test() -> void:
 	assert(lens_source.contains("clamp(mask, 0.0, 1.0) * fade"))
 	var effect_source := FileAccess.get_file_as_string(EFFECT_SCRIPT)
 	assert(not effect_source.contains("letterbox"))
-	assert(effect_source.contains("func make_surface(node_name: String, material: ShaderMaterial) -> ColorRect:"))
+	assert(effect_source.contains("func make_surface(node_name: String, base_material: ShaderMaterial) -> ColorRect:"))
 	pass
 
 

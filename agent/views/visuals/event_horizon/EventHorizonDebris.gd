@@ -564,8 +564,8 @@ func _update_shake(body: Dictionary, dt: float) -> void:
 		control.pivot_offset = control.size * 0.5
 		control.position = home_position + (body["screen"] - center)
 		control.rotation = float(body["quad_rotation"])
-		var scale := maxf(float(body["quad_scale"]), 0.2)
-		control.scale = Vector2(scale, 1.0 / sqrt(scale))
+		var base_scale := maxf(float(body["quad_scale"]), 0.2)
+		control.scale = Vector2(base_scale, 1.0 / sqrt(base_scale))
 	pass
 
 
@@ -683,7 +683,7 @@ func _gold_color() -> Color:
 	return Color(1.0, 0.5, 0.14).lerp(Color(1.0, 0.8, 0.42), randf_range(0.0, 0.75))
 
 
-func _spawn_beam(angle: float, radius: float, color: Color, size: float, life: float) -> void:
+func _spawn_beam(angle: float, radius: float, color: Color, element_size: float, life: float) -> void:
 	if beam_cap <= 0:
 		return
 	var index := beam_head
@@ -695,11 +695,11 @@ func _spawn_beam(angle: float, radius: float, color: Color, size: float, life: f
 	beam_radius[index] = radius
 	beam_prev_angle[index] = angle
 	beam_prev_radius[index] = radius
-	var position := bh_pos + Vector2(cos(angle), sin(angle)) * radius
-	beam_pos[index] = position
+	var pos := bh_pos + Vector2(cos(angle), sin(angle)) * radius
+	beam_pos[index] = pos
 	# Fireworks, not orbits: most sparks are flung outwards with a strong random component,
 	# so the field reads as a chaotic spray instead of a rotating ring of streaks.
-	var radial := (position - bh_pos).normalized()
+	var radial := (pos - bh_pos).normalized()
 	var tangent := Vector2(-radial.y, radial.x)
 	var spin_sign := 1.0 if randf() < 0.62 else -1.0
 	var burst := randf_range(120.0, 620.0)
@@ -709,7 +709,7 @@ func _spawn_beam(angle: float, radius: float, color: Color, size: float, life: f
 	# A short random delay makes the rays appear gradually instead of popping in as a group.
 	beam_life[index] = -randf_range(0.0, 0.5)
 	beam_max_life[index] = life
-	beam_size[index] = maxf(size, 0.35)
+	beam_size[index] = maxf(element_size, 0.35)
 	# Every filament gets its own orbital rate and arc length so the ring reads as a crowd
 	# of separate golden rays instead of a single rotating texture.
 	beam_rate[index] = randf_range(0.72, 1.35)
@@ -762,9 +762,9 @@ func _update_beams(dt: float) -> void:
 	for index in range(beam_high):
 		if beam_on[index] == 0:
 			continue
-		var position := beam_pos[index]
+		var pos := beam_pos[index]
 		var velocity := beam_vel[index]
-		var to_hole := bh_pos - position
+		var to_hole := bh_pos - pos
 		var distance := maxf(to_hole.length(), 1.0)
 		var unit := to_hole / distance
 		var tangent := Vector2(-unit.y, unit.x)
@@ -781,13 +781,13 @@ func _update_beams(dt: float) -> void:
 		# During the collapse the sparks are squeezed into a tightening vortex.
 		if collapse > 0.001:
 			velocity = velocity.lerp(unit * minf(velocity.dot(unit), 60.0), clampf(dt * 3.0 * collapse, 0.0, 0.9))
-		position += velocity * dt
-		beam_pos[index] = position
+		pos += velocity * dt
+		beam_pos[index] = pos
 		beam_vel[index] = velocity
 		beam_radial[index] = velocity.dot(unit)
 		beam_prev_angle[index] = beam_angle[index]
 		beam_prev_radius[index] = beam_radius[index]
-		beam_angle[index] = fposmod(atan2(position.y - bh_pos.y, position.x - bh_pos.x), TAU)
+		beam_angle[index] = fposmod(atan2(pos.y - bh_pos.y, pos.x - bh_pos.x), TAU)
 		beam_radius[index] = distance
 		beam_life[index] = beam_life[index] + dt
 		# Sparks are swallowed at the singularity, not at the rim: they keep falling across
@@ -881,8 +881,8 @@ func _build_piece_geometry() -> void:
 		# the piece has already become orbiting light.
 		if state == St.FLY and (screen - bh_pos).length() <= shadow_px * 1.005:
 			continue
-		var rotation := float(body.get("quad_rotation", 0.0))
-		var scale := float(body.get("quad_scale", 1.0))
+		var base_rotation := float(body.get("quad_rotation", 0.0))
+		var base_scale := float(body.get("quad_scale", 1.0))
 		var stretch := 1.0
 		var direction := Vector2(1.0, 0.0)
 		if state == St.FLY:
@@ -890,15 +890,15 @@ func _build_piece_geometry() -> void:
 			var motion := screen - previous
 			if motion.length() > 0.01:
 				direction = motion.normalized()
-			rotation = atan2(direction.y, direction.x)
+			base_rotation = atan2(direction.y, direction.x)
 			stretch = float(body["stretch"])
-			scale = float(body["scale"])
+			base_scale = float(body["scale"])
 		else:
 			# Shake keeps the element's own orientation; the lean already lives in rotation.
 			stretch = 1.0
-		var half := Vector2(float(body["hw"]), float(body["hh"])) * 0.5 * scale
+		var half := Vector2(float(body["hw"]), float(body["hh"])) * 0.5 * base_scale
 		var along := direction * (half.x * minf(stretch - 1.0, 1.6) * 0.5)
-		var axes := _rotation_axes(rotation)
+		var axes := _rotation_axes(base_rotation)
 		var axis_x: Vector2 = axes[0] * half.x
 		var axis_y: Vector2 = axes[1] * half.y
 		var corners := PackedVector2Array([
@@ -923,9 +923,9 @@ func _build_piece_geometry() -> void:
 	pass
 
 
-func _rotation_axes(rotation: float) -> Array[Vector2]:
-	var c := cos(rotation)
-	var s := sin(rotation)
+func _rotation_axes(base_rotation: float) -> Array[Vector2]:
+	var c := cos(base_rotation)
+	var s := sin(base_rotation)
 	return [Vector2(c, s), Vector2(-s, c)]
 
 
@@ -946,11 +946,11 @@ func _build_beam_geometry() -> void:
 		var direction := velocity / speed if speed > 0.5 else Vector2(1.0, 0.0)
 		# Length follows the spark's own speed (like the reference's particle streaks), so
 		# fast embers are long and slow ones are short — never a uniform ring of arcs.
-		var size := beam_size[index]
-		var length := clampf(size * 2.0 + speed * 0.075, 3.0, 92.0)
+		var element_size := beam_size[index]
+		var length := clampf(element_size * 2.0 + speed * 0.075, 3.0, 92.0)
 		var tail := point - direction * length
 		var normal := Vector2(-direction.y, direction.x)
-		var width := 1.1 + size * 0.85
+		var width := 1.1 + element_size * 0.85
 		var half_width := normal * (width * 0.5)
 		var corners := PackedVector2Array([
 			tail - half_width,

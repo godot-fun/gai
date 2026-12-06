@@ -168,16 +168,16 @@ func create_flow_line(color: Color) -> MeshInstance3D:
 	var line := MeshInstance3D.new()
 	line.name = "AttentionFlowLine"
 	line.mesh = ImmediateMesh.new()
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.vertex_color_use_as_albedo = true
-	material.albedo_color = Color.WHITE
-	material.emission_enabled = true
-	material.emission = color
-	material.emission_energy_multiplier = 3.8
-	line.material_override = material
+	var base_material := StandardMaterial3D.new()
+	base_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	base_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	base_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	base_material.vertex_color_use_as_albedo = true
+	base_material.albedo_color = Color.WHITE
+	base_material.emission_enabled = true
+	base_material.emission = color
+	base_material.emission_energy_multiplier = 3.8
+	line.material_override = base_material
 	return line
 
 
@@ -193,7 +193,7 @@ func update_flow_line(line: MeshInstance3D, curve: Curve3D, head_ratio: float, c
 	for segment_index in flow_line_segments + 1:
 		var amount := float(segment_index) / float(flow_line_segments)
 		var ratio := lerpf(tail_ratio, head_ratio, amount)
-		var position := curve.sample_baked(ratio * baked_length, true)
+		var pos := curve.sample_baked(ratio * baked_length, true)
 		var previous_ratio := maxf(tail_ratio, ratio - 0.005)
 		var next_ratio := minf(head_ratio, ratio + 0.005)
 		var previous := curve.sample_baked(previous_ratio * baked_length, true)
@@ -201,7 +201,7 @@ func update_flow_line(line: MeshInstance3D, curve: Curve3D, head_ratio: float, c
 		var direction := previous.direction_to(next)
 		if direction.length_squared() < 0.0001:
 			direction = Vector3.RIGHT
-		var view_direction := position.direction_to(camera_local)
+		var view_direction := pos.direction_to(camera_local)
 		var side := direction.cross(view_direction)
 		if side.length_squared() < 0.0001:
 			side = direction.cross(Vector3.UP)
@@ -209,10 +209,10 @@ func update_flow_line(line: MeshInstance3D, curve: Curve3D, head_ratio: float, c
 		var alpha := pow(amount, 1.35) * 0.88
 		immediate.surface_set_color(Color(color, alpha))
 		immediate.surface_set_uv(Vector2(amount, 0.0))
-		immediate.surface_add_vertex(position - side)
+		immediate.surface_add_vertex(pos - side)
 		immediate.surface_set_color(Color(color, alpha))
 		immediate.surface_set_uv(Vector2(amount, 1.0))
-		immediate.surface_add_vertex(position + side)
+		immediate.surface_add_vertex(pos + side)
 	immediate.surface_end()
 	pass
 
@@ -234,14 +234,14 @@ func pulse_token(label: Label3D, color: Color, generation: int) -> void:
 	embedding.connection_layer.add_child(halo)
 	halo.position = label.position
 	halo.scale = Vector3.ONE * 0.18
-	var material := halo.material_override as ShaderMaterial
+	var base_material := halo.material_override as ShaderMaterial
 	var pulse := remember_tween(create_tween().set_parallel(true))
 	pulse.tween_property(label, "scale", Vector3.ONE * pulse_scale, pulse_duration * 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	pulse.tween_property(label, "modulate", Color(1.35, 1.35, 1.35, 1.0), pulse_duration * 0.28)
 	pulse.tween_property(halo, "scale", Vector3.ONE * 1.8, pulse_duration).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	pulse.tween_method(func(intensity: float) -> void:
-		if material != null and is_instance_valid(halo):
-			material.set_shader_parameter("intensity", intensity)
+		if base_material != null and is_instance_valid(halo):
+			base_material.set_shader_parameter("intensity", intensity)
 	, 1.0, 0.0, pulse_duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	pulse.chain().tween_interval(pulse_duration * 0.22)
 	pulse.chain().tween_property(label, "scale", Vector3.ONE, pulse_duration * 0.46).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
@@ -258,11 +258,11 @@ func create_pulse_halo(color: Color) -> MeshInstance3D:
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.38, 0.38)
 	halo.mesh = quad
-	var material := ShaderMaterial.new()
-	material.shader = pulse_shader
-	material.set_shader_parameter("effect_color", Color(color, 0.9))
-	material.set_shader_parameter("intensity", 1.0)
-	halo.material_override = material
+	var base_material := ShaderMaterial.new()
+	base_material.shader = pulse_shader
+	base_material.set_shader_parameter("effect_color", Color(color, 0.9))
+	base_material.set_shader_parameter("intensity", 1.0)
+	halo.material_override = base_material
 	return halo
 
 

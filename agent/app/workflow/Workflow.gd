@@ -330,10 +330,10 @@ func open_workflow_at_path(path: String) -> void:
 	pass
 
 
-func set_workflow_name(name: String) -> void:
-	if StringUtils.is_blank(name):
+func set_workflow_name(base_name: String) -> void:
+	if StringUtils.is_blank(base_name):
 		return
-	WorkflowManager.workflow_name = name.strip_edges()
+	WorkflowManager.workflow_name = base_name.strip_edges()
 	var display_name: String = WorkflowManager.workflow_name
 	if display_name == "Untitled":
 		display_name = tr("workflow.untitled")
@@ -434,13 +434,13 @@ func apply_run_button_style(base_color: Color) -> void:
 	pass
 
 
-func make_play_icon(size: int, color: Color) -> ImageTexture:
-	var img: Image = Image.create(size, size, false, Image.FORMAT_RGBA8)
+func make_play_icon(element_size: int, color: Color) -> ImageTexture:
+	var img: Image = Image.create(element_size, element_size, false, Image.FORMAT_RGBA8)
 	img.fill(Color.TRANSPARENT)
-	var left: int = int(size * 0.25)
-	var right: int = int(size * 0.92)
-	var top: int = int(size * 0.18)
-	var bottom: int = int(size * 0.82)
+	var left: int = int(element_size * 0.25)
+	var right: int = int(element_size * 0.92)
+	var top: int = int(element_size * 0.18)
+	var bottom: int = int(element_size * 0.82)
 	var mid_y: int = (top + bottom) / 2
 	for y in range(top, bottom + 1):
 		var x_max: int
@@ -453,12 +453,12 @@ func make_play_icon(size: int, color: Color) -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 
-func make_stop_icon(size: int, color: Color) -> ImageTexture:
-	var img: Image = Image.create(size, size, false, Image.FORMAT_RGBA8)
+func make_stop_icon(element_size: int, color: Color) -> ImageTexture:
+	var img: Image = Image.create(element_size, element_size, false, Image.FORMAT_RGBA8)
 	img.fill(Color.TRANSPARENT)
-	var margin: int = int(size * 0.22)
-	for y in range(margin, size - margin):
-		for x in range(margin, size - margin):
+	var margin: int = int(element_size * 0.22)
+	for y in range(margin, element_size - margin):
+		for x in range(margin, element_size - margin):
 			img.set_pixel(x, y, color)
 	return ImageTexture.create_from_image(img)
 # ----------------------------------------------------------------------------------------------------------------------

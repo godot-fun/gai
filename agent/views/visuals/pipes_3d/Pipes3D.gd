@@ -261,7 +261,7 @@ static func cell_position(cell: Vector3i) -> Vector3:
 	return Vector3(float(cell.x) - float(GRID.x - 1) * 0.5, float(cell.y) - float(GRID.y - 1) * 0.5, float(cell.z))
 
 
-func add_item(kind: Item, from: Vector3, to: Vector3, scale: float, color: Color) -> void:
+func add_item(kind: Item, from: Vector3, to: Vector3, base_scale: float, color: Color) -> void:
 	# Farther items sort first; balls draw just in front of the segments that meet them.
 	var key := -((from.z + to.z) * 0.5) + (0.01 if kind == Item.BALL else 0.0)
 	var index := item_sort_keys.bsearch(key, false)
@@ -269,7 +269,7 @@ func add_item(kind: Item, from: Vector3, to: Vector3, scale: float, color: Color
 	item_kinds.insert(index, kind)
 	item_from.insert(index, from)
 	item_to.insert(index, to)
-	item_scales.insert(index, scale)
+	item_scales.insert(index, base_scale)
 	item_colors.insert(index, color)
 	pass
 
@@ -313,8 +313,8 @@ func project(point: Vector3) -> Vector2:
 	return size * 0.5 + Vector2(point.x, point.y) * focal_length() / (NEAR_DEPTH + point.z)
 
 
-func radius_at(point: Vector3, scale: float) -> float:
-	return PIPE_RADIUS * scale * focal_length() / (NEAR_DEPTH + point.z)
+func radius_at(point: Vector3, base_scale: float) -> float:
+	return PIPE_RADIUS * base_scale * focal_length() / (NEAR_DEPTH + point.z)
 
 
 func _draw() -> void:

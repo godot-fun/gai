@@ -100,19 +100,19 @@ func create_cloud_canvas() -> void:
 		canvas.color = Color.WHITE
 		canvas.show_behind_parent = true
 		canvas.z_index = layer_z[index]
-		var material := ShaderMaterial.new()
-		material.shader = load(CLOUD_SHADER_PATH)
-		material.set_shader_parameter("layer_index", float(index))
-		material.set_shader_parameter("cloud_color", cloud_color())
-		material.set_shader_parameter("ink_color", ink_color())
-		material.set_shader_parameter("dark_theme", 1.0 if ThemeColor.is_dark_theme() else 0.0)
+		var base_material := ShaderMaterial.new()
+		base_material.shader = load(CLOUD_SHADER_PATH)
+		base_material.set_shader_parameter("layer_index", float(index))
+		base_material.set_shader_parameter("cloud_color", cloud_color())
+		base_material.set_shader_parameter("ink_color", ink_color())
+		base_material.set_shader_parameter("dark_theme", 1.0 if ThemeColor.is_dark_theme() else 0.0)
 		var bounds := cloud_layer_bounds(index)
-		material.set_shader_parameter("uv_origin", bounds.position)
-		material.set_shader_parameter("uv_scale", bounds.size)
-		canvas.material = material
+		base_material.set_shader_parameter("uv_origin", bounds.position)
+		base_material.set_shader_parameter("uv_scale", bounds.size)
+		canvas.material = base_material
 		add_child(canvas)
 		cloud_canvases.append(canvas)
-		cloud_materials.append(material)
+		cloud_materials.append(base_material)
 	cloud_canvas = cloud_canvases[-1]
 	cloud_material = cloud_materials[-1]
 	pass
@@ -150,13 +150,13 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 
 func set_landscape_alpha(value: float) -> void:
 	exit_alpha = clampf(value, 0.0, 1.0)
-	for material: ShaderMaterial in cloud_materials:
+	for base_material: ShaderMaterial in cloud_materials:
 		# self_modulate is insufficient because InkCloud.gdshader assigns COLOR.
-		material.set_shader_parameter("fade_alpha", exit_alpha)
+		base_material.set_shader_parameter("fade_alpha", exit_alpha)
 	for mountain: MountainState in mountains:
-		var material := mountain.material
-		if material != null:
-			material.set_shader_parameter("fade_alpha", exit_alpha)
+		var base_material := mountain.material
+		if base_material != null:
+			base_material.set_shader_parameter("fade_alpha", exit_alpha)
 	queue_redraw()
 	pass
 
@@ -286,9 +286,9 @@ func _process(delta: float) -> void:
 	for mountain: MountainState in mountains:
 		var old_growth := mountain.growth
 		mountain.growth = move_toward(old_growth, 1.0, delta * (0.22 + reasoning_ink * 0.46))
-		var material := mountain.material
-		if material != null:
-			material.set_shader_parameter("growth", mountain.growth)
+		var base_material := mountain.material
+		if base_material != null:
+			base_material.set_shader_parameter("growth", mountain.growth)
 		changed = changed or old_growth != mountain.growth
 	var departed_birds: Array[BirdState] = []
 	for bird: BirdState in birds:
@@ -368,29 +368,29 @@ func mount_mountain(mountain: MountainState) -> void:
 	canvas.color = Color.WHITE
 	canvas.show_behind_parent = true
 	canvas.z_index = -90 + int(mountain.depth * 80.0)
-	var material := ShaderMaterial.new()
-	material.shader = load(MOUNTAIN_SHADER_PATH)
-	material.set_shader_parameter("ink_color", ink_color())
-	material.set_shader_parameter("background_color", Colors.app_background)
-	material.set_shader_parameter("center", mountain.center)
-	material.set_shader_parameter("mountain_width", mountain.width)
-	material.set_shader_parameter("mountain_height", mountain.height)
-	material.set_shader_parameter("base", mountain.base)
-	material.set_shader_parameter("strength", mountain.strength)
-	material.set_shader_parameter("softness", mountain.softness)
-	material.set_shader_parameter("depth", mountain.depth)
-	material.set_shader_parameter("shape", mountain.shape)
-	material.set_shader_parameter("seed", float(mountain.serial) * 1.137)
-	material.set_shader_parameter("growth", mountain.growth)
-	material.set_shader_parameter("dark_theme", 1.0 if ThemeColor.is_dark_theme() else 0.0)
-	material.set_shader_parameter("fade_alpha", exit_alpha)
+	var base_material := ShaderMaterial.new()
+	base_material.shader = load(MOUNTAIN_SHADER_PATH)
+	base_material.set_shader_parameter("ink_color", ink_color())
+	base_material.set_shader_parameter("background_color", Colors.app_background)
+	base_material.set_shader_parameter("center", mountain.center)
+	base_material.set_shader_parameter("mountain_width", mountain.width)
+	base_material.set_shader_parameter("mountain_height", mountain.height)
+	base_material.set_shader_parameter("base", mountain.base)
+	base_material.set_shader_parameter("strength", mountain.strength)
+	base_material.set_shader_parameter("softness", mountain.softness)
+	base_material.set_shader_parameter("depth", mountain.depth)
+	base_material.set_shader_parameter("shape", mountain.shape)
+	base_material.set_shader_parameter("seed", float(mountain.serial) * 1.137)
+	base_material.set_shader_parameter("growth", mountain.growth)
+	base_material.set_shader_parameter("dark_theme", 1.0 if ThemeColor.is_dark_theme() else 0.0)
+	base_material.set_shader_parameter("fade_alpha", exit_alpha)
 	var bounds := mountain_bounds(mountain)
-	material.set_shader_parameter("uv_origin", bounds.position)
-	material.set_shader_parameter("uv_scale", bounds.size)
-	canvas.material = material
+	base_material.set_shader_parameter("uv_origin", bounds.position)
+	base_material.set_shader_parameter("uv_scale", bounds.size)
+	canvas.material = base_material
 	add_child(canvas)
 	mountain.canvas = canvas
-	mountain.material = material
+	mountain.material = base_material
 	update_canvas_rect()
 	pass
 
@@ -464,29 +464,29 @@ func draw_tool_bird(bird: BirdState, field: Rect2) -> void:
 	var perspective := bird_perspective(position_ratio.y, bird_flies_down(serial))
 	var departure_scale := bird_departure_scale(departure)
 	var base_scale := (0.78 + seed * 0.38) * perspective.x * ease(growth, -1.2)
-	var scale := base_scale * departure_scale
+	var renamed_scale2 := base_scale * departure_scale
 	var flap := sin(bird.wing)
 	# Keep the final flap offset as the glide anchor. Removing it at the exact
 	# lock-frame causes a small but visible backward snap.
 	center += bird_body_flap_offset(bird.wing, base_scale)
-	var wing_lift := flap * 11.0 * scale
+	var wing_lift := flap * 11.0 * renamed_scale2
 	if phase == BirdPhase.DEPARTING and result == BirdResult.SUCCESS:
-		wing_lift = 3.0 * scale
+		wing_lift = 3.0 * renamed_scale2
 	var downstroke_phase := flap if wing_lift < 0.0 else 0.0
-	var span := (24.0 + seed * 11.0) * scale * bird_wing_span_scale(downstroke_phase)
+	var span := (24.0 + seed * 11.0) * renamed_scale2 * bird_wing_span_scale(downstroke_phase)
 	var ink := ink_color()
 	var departure_alpha := 1.0 - smoothstep(0.42, 1.0, departure)
 	var alpha := (0.56 if result == BirdResult.ERROR else 0.62) * departure_alpha * perspective.y * exit_alpha
 	# Layered strokes give each bird a soft ink belly and two calligraphic wings.
-	draw_circle(center, 4.2 * scale, VisualColor.stroke(ink, alpha * 0.42))
-	draw_circle(center + Vector2(3.0, 0.8) * scale, 2.4 * scale, VisualColor.stroke(ink, alpha * 0.58))
+	draw_circle(center, 4.2 * renamed_scale2, VisualColor.stroke(ink, alpha * 0.42))
+	draw_circle(center + Vector2(3.0, 0.8) * renamed_scale2, 2.4 * renamed_scale2, VisualColor.stroke(ink, alpha * 0.58))
 	var left_wing := bird_wing_curve(center, span, wing_lift, -1.0, 1.0)
 	var right_wing := bird_wing_curve(center, span, wing_lift, 1.0, 0.88)
-	draw_polyline(left_wing, VisualColor.stroke(ink, alpha * 0.18), 5.0 * scale, true)
-	draw_polyline(right_wing, VisualColor.stroke(ink, alpha * 0.18), 5.0 * scale, true)
-	draw_polyline(left_wing, VisualColor.stroke(ink, alpha), 1.45 * scale, true)
-	draw_polyline(right_wing, VisualColor.stroke(ink, alpha), 1.45 * scale, true)
-	draw_line(center + Vector2(3.5, 0.0) * scale, center + Vector2(7.0, -1.0) * scale, VisualColor.stroke(ink, alpha * 0.72), 1.0, true)
+	draw_polyline(left_wing, VisualColor.stroke(ink, alpha * 0.18), 5.0 * renamed_scale2, true)
+	draw_polyline(right_wing, VisualColor.stroke(ink, alpha * 0.18), 5.0 * renamed_scale2, true)
+	draw_polyline(left_wing, VisualColor.stroke(ink, alpha), 1.45 * renamed_scale2, true)
+	draw_polyline(right_wing, VisualColor.stroke(ink, alpha), 1.45 * renamed_scale2, true)
+	draw_line(center + Vector2(3.5, 0.0) * renamed_scale2, center + Vector2(7.0, -1.0) * renamed_scale2, VisualColor.stroke(ink, alpha * 0.72), 1.0, true)
 	pass
 
 
@@ -627,9 +627,9 @@ static func bird_wing_span_scale(wing_phase: float) -> float:
 	return lerpf(1.0, 0.78, downstroke)
 
 
-static func bird_body_flap_offset(wing_phase: float, scale: float) -> Vector2:
+static func bird_body_flap_offset(wing_phase: float, base_scale: float) -> Vector2:
 	# Vertical lift sells the wing stroke without ever reversing horizontal travel.
-	return Vector2(0.0, -sin(wing_phase) * 3.8 * scale)
+	return Vector2(0.0, -sin(wing_phase) * 3.8 * base_scale)
 
 
 static func bird_perspective(vertical_ratio: float, distant_only: bool = false) -> Vector2:

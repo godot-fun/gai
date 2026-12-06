@@ -182,9 +182,9 @@ func build_cube() -> void:
 				cubie.name = "Cubie_%d_%d_%d" % [x, y, z]
 				cubie.mesh = cubie_mesh
 				cubie.position = Vector3(x, y, z) * CUBIE_GAP
-				var material := make_unique_material(coordinate, finish_layout[cubie_index])
-				finishes.append(material)
-				cubie.material_override = material
+				var base_material := make_unique_material(coordinate, finish_layout[cubie_index])
+				finishes.append(base_material)
+				cubie.material_override = base_material
 				cube.add_child(cubie)
 				cubies.append(cubie)
 				cubie_coordinates[cubie.get_instance_id()] = coordinate
@@ -217,17 +217,17 @@ func make_unique_material(coordinate: Vector3i, family: int) -> StandardMaterial
 	var metallic_values: Array[float] = [0.58, 0.44, 0.30, 0.08, 0.65, 0.20, 0.12]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = absi((coordinate.x + 2) * 73_856_093 ^ (coordinate.y + 2) * 19_349_663 ^ (coordinate.z + 2) * 83_492_791)
-	var material := StandardMaterial3D.new()
+	var base_material := StandardMaterial3D.new()
 	var black_level := clampf(0.090 + rng.randf_range(-0.014, 0.014), 0.070, 0.110)
-	material.albedo_color = Color(black_level, black_level, black_level * rng.randf_range(1.0, 1.025), 1.0)
-	material.roughness = clampf(roughness_values[family] + rng.randf_range(-0.035, 0.035), 0.12, 0.96)
-	material.metallic = clampf(metallic_values[family] + rng.randf_range(-0.045, 0.045), 0.0, 0.80)
+	base_material.albedo_color = Color(black_level, black_level, black_level * rng.randf_range(1.0, 1.025), 1.0)
+	base_material.roughness = clampf(roughness_values[family] + rng.randf_range(-0.035, 0.035), 0.12, 0.96)
+	base_material.metallic = clampf(metallic_values[family] + rng.randf_range(-0.045, 0.045), 0.0, 0.80)
 	if finish_textures.has(family):
-		material.roughness_texture = finish_textures[family]
-		material.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
-		material.uv1_scale = Vector3.ONE * rng.randf_range(0.88, 1.18)
-		material.uv1_offset = Vector3(rng.randf(), rng.randf(), 0.0)
-	return material
+		base_material.roughness_texture = finish_textures[family]
+		base_material.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+		base_material.uv1_scale = Vector3.ONE * rng.randf_range(0.88, 1.18)
+		base_material.uv1_offset = Vector3(rng.randf(), rng.randf(), 0.0)
+	return base_material
 
 
 func make_finish_textures() -> Dictionary[int, ImageTexture]:
@@ -325,17 +325,17 @@ static func rotate_coordinate(coordinate: Vector3i, axis: Vector3i, direction: i
 
 
 ## Builds a shared bevelled cube by projecting subdivided box faces onto a rounded-box surface.
-static func make_rounded_box_mesh(size: float, radius: float, segments: int) -> ArrayMesh:
+static func make_rounded_box_mesh(element_size: float, radius: float, segments: int) -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var indices := PackedInt32Array()
-	append_rounded_face(vertices, normals, uvs, indices, Vector3.FORWARD, Vector3.RIGHT, Vector3.UP, size, radius, segments)
-	append_rounded_face(vertices, normals, uvs, indices, Vector3.BACK, Vector3.LEFT, Vector3.UP, size, radius, segments)
-	append_rounded_face(vertices, normals, uvs, indices, Vector3.RIGHT, Vector3.BACK, Vector3.UP, size, radius, segments)
-	append_rounded_face(vertices, normals, uvs, indices, Vector3.LEFT, Vector3.FORWARD, Vector3.UP, size, radius, segments)
-	append_rounded_face(vertices, normals, uvs, indices, Vector3.UP, Vector3.RIGHT, Vector3.BACK, size, radius, segments)
-	append_rounded_face(vertices, normals, uvs, indices, Vector3.DOWN, Vector3.RIGHT, Vector3.FORWARD, size, radius, segments)
+	append_rounded_face(vertices, normals, uvs, indices, Vector3.FORWARD, Vector3.RIGHT, Vector3.UP, element_size, radius, segments)
+	append_rounded_face(vertices, normals, uvs, indices, Vector3.BACK, Vector3.LEFT, Vector3.UP, element_size, radius, segments)
+	append_rounded_face(vertices, normals, uvs, indices, Vector3.RIGHT, Vector3.BACK, Vector3.UP, element_size, radius, segments)
+	append_rounded_face(vertices, normals, uvs, indices, Vector3.LEFT, Vector3.FORWARD, Vector3.UP, element_size, radius, segments)
+	append_rounded_face(vertices, normals, uvs, indices, Vector3.UP, Vector3.RIGHT, Vector3.BACK, element_size, radius, segments)
+	append_rounded_face(vertices, normals, uvs, indices, Vector3.DOWN, Vector3.RIGHT, Vector3.FORWARD, element_size, radius, segments)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
@@ -348,9 +348,9 @@ static func make_rounded_box_mesh(size: float, radius: float, segments: int) -> 
 
 
 static func append_rounded_face(vertices: PackedVector3Array, normals: PackedVector3Array, uvs: PackedVector2Array, indices: PackedInt32Array,
-		direction: Vector3, axis_u: Vector3, axis_v: Vector3, size: float, radius: float, segments: int) -> void:
+		direction: Vector3, axis_u: Vector3, axis_v: Vector3, element_size: float, radius: float, segments: int) -> void:
 	var start := vertices.size()
-	var half := size * 0.5
+	var half := element_size * 0.5
 	var inner := half - radius
 	var samples := rounded_axis_samples(half, inner, segments)
 	var side_vertices := samples.size()
@@ -363,7 +363,7 @@ static func append_rounded_face(vertices: PackedVector3Array, normals: PackedVec
 			var offset := box_point - core
 			vertices.append(core + offset.normalized() * radius)
 			normals.append(offset.normalized())
-			uvs.append(Vector2(u / size + 0.5, 0.5 - v / size))
+			uvs.append(Vector2(u / element_size + 0.5, 0.5 - v / element_size))
 	for row: int in range(side_vertices - 1):
 		for column: int in range(side_vertices - 1):
 			var a := start + row * side_vertices + column
