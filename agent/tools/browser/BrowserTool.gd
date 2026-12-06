@@ -1,3 +1,4 @@
+@abstract
 class_name BrowserTool
 extends AgentTool
 

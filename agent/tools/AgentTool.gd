@@ -1,3 +1,4 @@
+@abstract
 class_name AgentTool
 extends RefCounted
 
@@ -22,13 +23,13 @@ func get_schema() -> ToolDef:
 	return def
 
 
-func get_parameters() -> ToolParameters.Parameters:
-	return ToolParameters.Parameters.new()
+@abstract
+func get_parameters() -> ToolParameters.Parameters
 
 
+@abstract
 ## [param session] is runtime context, not a model-supplied tool argument. Tools that do not need session isolation may ignore it.
-func async_execute(_session: AgentSession, args: Dictionary[String, Variant], cancel_scope: CancelScope) -> AgentToolResult:
-	return AgentToolResult.error("not implemented")
+func async_execute(_session: AgentSession, args: Dictionary[String, Variant], cancel_scope: CancelScope) -> AgentToolResult
 
 
 func parse_args(raw: String) -> Dictionary[String, Variant]:
