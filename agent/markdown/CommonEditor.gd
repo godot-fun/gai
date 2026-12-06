@@ -271,11 +271,11 @@ func style_mode_buttons() -> void:
 
 
 func position_mode_bar() -> void:
-	var size := mode_bar.get_combined_minimum_size()
+	var bar_size := mode_bar.get_combined_minimum_size()
 	mode_bar.offset_top = Margin.ma_3
 	mode_bar.offset_right = -Margin.ma_8
-	mode_bar.offset_left = -Margin.ma_8 - size.x
-	mode_bar.offset_bottom = Margin.ma_3 + size.y
+	mode_bar.offset_left = -Margin.ma_8 - bar_size.x
+	mode_bar.offset_bottom = Margin.ma_3 + bar_size.y
 	pass
 
 

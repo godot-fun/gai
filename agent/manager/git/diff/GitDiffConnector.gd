@@ -157,9 +157,9 @@ func _gui_input(event: InputEvent) -> void:
 	pass
 
 
-func button_at(position: Vector2) -> int:
+func button_at(pos: Vector2) -> int:
 	for button: RevertButton in revert_buttons:
-		if button.rect.has_point(position):
+		if button.rect.has_point(pos):
 			return button.hunk_index
 	return -1
 

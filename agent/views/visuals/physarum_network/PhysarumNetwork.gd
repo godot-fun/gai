@@ -182,9 +182,9 @@ func on_tool_execution_end(_session_id: int, tool_call_id: String, tool_name: St
 
 
 ## Places food at [param position]; food already at that spot is refreshed in place.
-func place_food(key: String, position: Vector2) -> FoodSource:
+func place_food(key: String, pos: Vector2) -> FoodSource:
 	for source: FoodSource in food_sources:
-		if source.position.distance_to(position) < FOOD_MERGE_DISTANCE:
+		if source.position.distance_to(pos) < FOOD_MERGE_DISTANCE:
 			source.key = key
 			source.strength = 1.0
 			source.spoiled = false
@@ -192,7 +192,7 @@ func place_food(key: String, position: Vector2) -> FoodSource:
 	if food_sources.size() >= MAX_FOOD:
 		food_sources.pop_front()
 	var source := FoodSource.new()
-	source.position = position
+	source.position = pos
 	source.key = key
 	food_sources.append(source)
 	return source

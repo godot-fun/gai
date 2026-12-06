@@ -12,7 +12,6 @@ func set_up(p_ui: AgentSettingWindow, _parent: VBoxContainer, _window: Window) -
 
 func nav_scroll_anchor() -> Control:
 	return heading_label
-	pass
 
 
 func refresh() -> void:

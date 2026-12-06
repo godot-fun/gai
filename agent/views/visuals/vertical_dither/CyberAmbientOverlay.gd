@@ -660,18 +660,18 @@ func draw_glyph_trail(glyph: FieldGlyph) -> void:
 	pass
 
 
-func draw_glyph_sample(position: Vector2, glyph_index: int, hue: float, alpha: float, glow: float) -> void:
-	if alpha < TRAIL_MIN_ALPHA or position.y < -CELL_SIZE or position.y > size.y + CELL_SIZE:
+func draw_glyph_sample(pos: Vector2, glyph_index: int, hue: float, alpha: float, glow: float) -> void:
+	if alpha < TRAIL_MIN_ALPHA or pos.y < -CELL_SIZE or pos.y > size.y + CELL_SIZE:
 		return
 	var text := GLYPH_SET.substr(glyph_index, 1)
-	var baseline := position + Vector2(-glyph_half_advance, glyph_ascent)
+	var baseline := pos + Vector2(-glyph_half_advance, glyph_ascent)
 	var color: Color = hsl_color(hue, 1.0, GLYPH_LIGHTNESS_DARK if dark_theme else GLYPH_LIGHTNESS_LIGHT, alpha)
 	if status_tint_amount > 0.0:
 		color = color.lerp(Color(status_tint, alpha), status_tint_amount * TINT_MIX * maxf(glow, 0.35))
 	if glow > 0.0:
 		var shadow_lightness: float = GLYPH_SHADOW_LIGHTNESS_DARK if dark_theme else GLYPH_SHADOW_LIGHTNESS_LIGHT
 		var shadow_alpha := minf((GLYPH_SHADOW_BASE + glow * GLYPH_SHADOW_GAIN) * TRAIL_ACCUMULATION,
-			GLYPH_SHADOW_MAX_ALPHA) * bottom_mask(position.y, size.y) * CANVAS_OPACITY
+			GLYPH_SHADOW_MAX_ALPHA) * bottom_mask(pos.y, size.y) * CANVAS_OPACITY
 		var shadow_width := clampi(roundi(GLYPH_SHADOW_MIN_WIDTH + glow * GLYPH_SHADOW_WIDTH_GAIN), 1, GLYPH_SHADOW_MAX_WIDTH)
 		draw_string_outline(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, shadow_width,
 			hsl_color(hue, 1.0, shadow_lightness, shadow_alpha))

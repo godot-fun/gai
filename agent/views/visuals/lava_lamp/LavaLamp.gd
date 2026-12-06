@@ -157,10 +157,10 @@ func on_tool_execution_end(_session_id: int, tool_call_id: String, _tool_name: S
 	pass
 
 
-func add_blob(key: String, position: Vector2, radius: float, hue_tag: float) -> Blob:
+func add_blob(key: String, pos: Vector2, radius: float, hue_tag: float) -> Blob:
 	var blob := Blob.new()
 	blob.key = key
-	blob.position = position
+	blob.position = pos
 	blob.radius = radius
 	blob.hue_tag = hue_tag
 	blob.wander_seed = rng.randf() * TAU

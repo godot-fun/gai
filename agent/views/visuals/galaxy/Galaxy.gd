@@ -338,7 +338,6 @@ func gai_word_fit(frame: Vector2) -> float:
 	var fit_width := half_width * 0.9 / 2.78
 	var fit_height := half_height * 0.75 / 0.98
 	return clampf(minf(fit_width, fit_height), 0.15, 1.0)
-	pass
 
 
 func set_visual_visible(show: bool, animated: bool) -> void:

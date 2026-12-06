@@ -56,10 +56,10 @@ static func window_covers_usable(window_id: int = DisplayServer.MAIN_WINDOW_ID) 
 ## Clamp a window of [param size] into the usable area of [param screen] (below zero means
 ## [method active_screen]), keeping [param margin] away from its edges. When the window is larger than
 ## the usable area the low edge wins, so the top-left corner stays reachable.
-static func clamp_rect_to_usable(position: Vector2i, size: Vector2i, margin: int, screen: int = -1) -> Vector2i:
+static func clamp_rect_to_usable(pos: Vector2i, size: Vector2i, margin: int, screen: int = -1) -> Vector2i:
 	var usable := usable_rect(screen)
-	var x := clamp_axis(position.x, usable.position.x + margin, usable.end.x - size.x - margin)
-	var y := clamp_axis(position.y, usable.position.y + margin, usable.end.y - size.y - margin)
+	var x := clamp_axis(pos.x, usable.position.x + margin, usable.end.x - size.x - margin)
+	var y := clamp_axis(pos.y, usable.position.y + margin, usable.end.y - size.y - margin)
 	return Vector2i(x, y)
 
 

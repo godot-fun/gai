@@ -158,7 +158,6 @@ func trigger_climax(kind: String = "run") -> bool:
 	if triggered and kind == "manual":
 		manual_cooldown_until = time + 1.5
 	return triggered
-	pass
 
 
 func update(delta: float) -> void:
@@ -280,10 +279,8 @@ func apply_uniforms(material: ShaderMaterial) -> void:
 ## Radius of the sculpture in world units; the mesh that carries the raymarch is scaled by it.
 func liquid_scale() -> float:
 	return climax.liquid * (0.82 + 0.18 * reveal)
-	pass
 
 
 
 static func approach(rate: float, delta: float) -> float:
 	return 1.0 - exp(-rate * delta)
-	pass

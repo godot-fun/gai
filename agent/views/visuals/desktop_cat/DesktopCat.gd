@@ -546,8 +546,8 @@ func draw_oval(center: Vector2, radii: Vector2, color: Color) -> void:
 	pass
 
 
-func draw_text(position: Vector2, text: String, font: Font, font_size: int, color: Color) -> void:
-	draw_string(font, position, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+func draw_text(pos: Vector2, text: String, font: Font, font_size: int, color: Color) -> void:
+	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
 	pass
 
 

@@ -610,12 +610,12 @@ func click_outside_clears_selection_test() -> void:
 	pass
 
 
-func send_mouse_press(viewport: Viewport, position: Vector2) -> void:
+func send_mouse_press(viewport: Viewport, pos: Vector2) -> void:
 	for pressed in [true, false]:
 		var event := InputEventMouseButton.new()
 		event.button_index = MOUSE_BUTTON_LEFT
 		event.pressed = pressed
-		event.position = position
-		event.global_position = position
+		event.position = pos
+		event.global_position = pos
 		viewport.push_input(event, true)
 	pass

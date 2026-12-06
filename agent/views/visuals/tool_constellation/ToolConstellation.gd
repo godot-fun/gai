@@ -504,12 +504,12 @@ static func terminal_display_lines(text: String, line_length: int, line_count: i
 	return result
 
 
-func draw_connection(node: ConstellationNode, center: Vector2, position: Vector2, fade: float) -> void:
+func draw_connection(node: ConstellationNode, center: Vector2, pos: Vector2, fade: float) -> void:
 	var growth := node.growth
 	var state := node.state
 	var accent := visual_accent()
 	var color := accent if state == ExecutionState.RUNNING else (Colors.success if state == ExecutionState.SUCCESS else Colors.error)
-	var points := curved_path(center, position, node.sequence)
+	var points := curved_path(center, pos, node.sequence)
 	var visible_points := partial_path(points, growth)
 	if state == ExecutionState.RUNNING:
 		draw_polyline(visible_points, VisualColor.stroke(color, 0.04 * fade), 18.0, true)
@@ -542,7 +542,7 @@ func draw_packet_streak(points: PackedVector2Array, amount: float, color: Color,
 	pass
 
 
-func draw_tool_node(node: ConstellationNode, position: Vector2, _center: Vector2, fade: float) -> void:
+func draw_tool_node(node: ConstellationNode, pos: Vector2, _center: Vector2, fade: float) -> void:
 	var state := node.state
 	var accent := visual_accent()
 	var state_color := accent if state == ExecutionState.RUNNING else (Colors.success if state == ExecutionState.SUCCESS else Colors.error)
@@ -553,24 +553,24 @@ func draw_tool_node(node: ConstellationNode, position: Vector2, _center: Vector2
 	var shake := Vector2.ZERO
 	if state == ExecutionState.FAILED and node.settle < 0.45:
 		shake = Vector2(sin(elapsed * 38.0), cos(elapsed * 31.0)) * (1.0 - node.settle / 0.45) * 1.4
-	position += shake
+	pos += shake
 	var history_age := maxi(spawn_sequence - node.sequence - 1, 0)
 	var history_fade := clampf(1.0 - float(history_age) / float(MAX_NODES + 2), 0.34, 1.0)
 	var alpha := fade * history_fade * lerpf(1.0, 0.68, clampf(node.orbit * 0.35, 0.0, 1.0))
 	if state == ExecutionState.RUNNING:
-		draw_circle(position, node_radius + 11.0, VisualColor.stroke(state_color, 0.14 * alpha))
-		draw_circle(position, node_radius + 4.0, VisualColor.stroke(state_color, 0.08 * alpha))
-	var hex := hexagon_points(position, node_radius)
+		draw_circle(pos, node_radius + 11.0, VisualColor.stroke(state_color, 0.14 * alpha))
+		draw_circle(pos, node_radius + 4.0, VisualColor.stroke(state_color, 0.08 * alpha))
+	var hex := hexagon_points(pos, node_radius)
 	draw_colored_polygon(hex, Color(visual_fill(accent), 0.97 * alpha))
 	# Motif owns the hex interior; glyph sits above so letters and icons no longer fight.
-	draw_family_motif(position, node_radius * 0.78, node.family, state_color, alpha * 0.88)
+	draw_family_motif(pos, node_radius * 0.78, node.family, state_color, alpha * 0.88)
 	var outline := PackedVector2Array(hex)
 	outline.append(hex[0])
 	if state == ExecutionState.FAILED:
 		# Failure remains identifiable, but a settled historical failure no longer flashes
 		# or carries the same weight as the live execution.
 		draw_polyline(outline, VisualColor.stroke(state_color, 0.62 * alpha), 2.0, true)
-		draw_failure_mark(position, node_radius * 0.36, VisualColor.stroke(state_color, (0.72 if node.settle < 0.75 else 0.5) * alpha))
+		draw_failure_mark(pos, node_radius * 0.36, VisualColor.stroke(state_color, (0.72 if node.settle < 0.75 else 0.5) * alpha))
 	elif state == ExecutionState.RUNNING:
 		var pulse := 0.5 + 0.5 * sin(elapsed * 4.2)
 		draw_polyline(outline, VisualColor.stroke(state_color, (0.75 + pulse * 0.25) * alpha), 2.4 + pulse * 1.4, true)
@@ -579,8 +579,8 @@ func draw_tool_node(node: ConstellationNode, position: Vector2, _center: Vector2
 	if state == ExecutionState.RUNNING:
 		for satellite in range(3):
 			var satellite_angle := elapsed * 1.35 + float(satellite) * TAU / 3.0 + node.sequence
-			draw_circle(position + Vector2.from_angle(satellite_angle) * (node_radius + 15.0), 2.6, VisualColor.stroke(state_color, 0.85 * alpha))
-	var label_position := position + Vector2(0.0, node_radius + Margin.ma_5)
+			draw_circle(pos + Vector2.from_angle(satellite_angle) * (node_radius + 15.0), 2.6, VisualColor.stroke(state_color, 0.85 * alpha))
+	var label_position := pos + Vector2(0.0, node_radius + Margin.ma_5)
 	var show_label := state == ExecutionState.RUNNING or history_age < LABELED_HISTORY_COUNT
 	if show_label:
 		draw_centered_text(label_position, ToolVisualDisplay.title_name(node.name), Fonts.semibold(), Typography.label_medium, Color(Colors.primary_text, alpha))

@@ -84,8 +84,7 @@ func present(width_percent: int = 92, height_percent: int = 88) -> void:
 ## and does not reliably bring a covered or minimized native window to the front on Windows.
 func activate() -> void:
 	var window_id := get_window_id()
-	var mode := DisplayServer.window_get_mode(window_id)
-	if mode == DisplayServer.WINDOW_MODE_MINIMIZED:
+	if DisplayServer.window_get_mode(window_id) == DisplayServer.WINDOW_MODE_MINIMIZED:
 		var restored := DisplayServer.WINDOW_MODE_MAXIMIZED if ScreenUtils.window_covers_usable(window_id) else DisplayServer.WINDOW_MODE_WINDOWED
 		DisplayServer.window_set_mode(restored, window_id)
 	DisplayServer.window_move_to_foreground(window_id)

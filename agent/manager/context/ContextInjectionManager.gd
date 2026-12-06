@@ -36,7 +36,7 @@ static func append_system_prompt(session_id: int) -> void:
 	var session := AgentSessionStore.load_session(session_id)
 	if session == null or has_context_kind(session, ChatEntry.KIND_SYSTEM):
 		return
-	var prompt := SystemPrompt.build()
+	var prompt := SystemPrompt.build_context()
 	session.messages.append(ChatMessage.system(prompt))
 	AgentSessionManager.add_chat_entry(session_id, ChatEntry.KIND_SYSTEM, ChatEntry.TITLE_SYSTEM, prompt)
 	pass

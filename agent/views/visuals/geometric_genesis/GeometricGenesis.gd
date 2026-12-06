@@ -313,22 +313,22 @@ func draw_coordinate_plane(origin: Vector2) -> void:
 	pass
 
 
-func draw_coordinate_projection(index: int, position: Vector2, origin: Vector2) -> void:
+func draw_coordinate_projection(index: int, pos: Vector2, origin: Vector2) -> void:
 	if index == 0:
 		return
 	var accent := ThemeColor.accent_theme_color()
 	var is_active := active_seal != null and active_seal.index == index
 	var alpha := 0.16 if is_active else 0.045
-	var x_projection := Vector2(position.x, origin.y)
-	var y_projection := Vector2(origin.x, position.y)
-	draw_projection_dashes(position, x_projection, Color(accent, alpha))
-	draw_projection_dashes(position, y_projection, Color(accent, alpha))
+	var x_projection := Vector2(pos.x, origin.y)
+	var y_projection := Vector2(origin.x, pos.y)
+	draw_projection_dashes(pos, x_projection, Color(accent, alpha))
+	draw_projection_dashes(pos, y_projection, Color(accent, alpha))
 	draw_circle(x_projection, 2.0, Color(accent, alpha * 1.8))
 	draw_circle(y_projection, 2.0, Color(accent, alpha * 1.8))
 	if is_active or index < 4:
 		var unit := coordinate_spacing()
-		var coordinate := "P%d  (%+.1f, %+.1f)" % [index + 1, (position.x - origin.x) / unit, (origin.y - position.y) / unit]
-		draw_string(Fonts.regular(), position + Vector2(8.0, -8.0), coordinate, HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.label_small, Color(accent, 0.48 if is_active else 0.28))
+		var coordinate := "P%d  (%+.1f, %+.1f)" % [index + 1, (pos.x - origin.x) / unit, (origin.y - pos.y) / unit]
+		draw_string(Fonts.regular(), pos + Vector2(8.0, -8.0), coordinate, HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.label_small, Color(accent, 0.48 if is_active else 0.28))
 	pass
 
 

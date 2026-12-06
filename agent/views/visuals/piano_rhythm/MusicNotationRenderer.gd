@@ -318,7 +318,7 @@ static func draw_hollow_ellipse(canvas: CanvasItem, center: Vector2, radius: Vec
 	pass
 
 
-static func draw_centered_text(canvas: CanvasItem, position: Vector2, text: String, font: Font, font_size: int, color: Color) -> void:
+static func draw_centered_text(canvas: CanvasItem, pos: Vector2, text: String, font: Font, font_size: int, color: Color) -> void:
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	canvas.draw_string(font, position - Vector2(width * 0.5, 0.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+	canvas.draw_string(font, pos - Vector2(width * 0.5, 0.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
 	pass

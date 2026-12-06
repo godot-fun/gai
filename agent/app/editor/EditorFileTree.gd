@@ -34,8 +34,8 @@ func _ready() -> void:
 	pass
 
 
-func _get_drag_data(position: Vector2) -> Variant:
-	var item := get_item_at_position(position)
+func _get_drag_data(pos: Vector2) -> Variant:
+	var item := get_item_at_position(pos)
 	var paths := drag_paths_for_item(item)
 	if paths.is_empty():
 		return null

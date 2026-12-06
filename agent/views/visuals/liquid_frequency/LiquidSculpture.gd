@@ -55,4 +55,3 @@ static func pixel_size(camera: Camera3D, view_height: float) -> float:
 	if camera == null or view_height <= 1.0:
 		return 0.001
 	return (2.0 * tan(deg_to_rad(camera.fov) * 0.5)) / view_height
-	pass

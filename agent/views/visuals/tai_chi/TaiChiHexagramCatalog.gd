@@ -188,8 +188,8 @@ static func fuxi_position_from_value(value: int) -> int:
 	return HEXAGRAM_COUNT - 1 - value if value >= HEXAGRAM_HALF_COUNT else HEXAGRAM_HALF_COUNT + value
 
 
-static func value_from_fuxi_position(position: int) -> int:
-	return HEXAGRAM_COUNT - 1 - position if position < HEXAGRAM_HALF_COUNT else position - HEXAGRAM_HALF_COUNT
+static func value_from_fuxi_position(pos: int) -> int:
+	return HEXAGRAM_COUNT - 1 - pos if pos < HEXAGRAM_HALF_COUNT else pos - HEXAGRAM_HALF_COUNT
 
 
 static func entry_from_number(number: int) -> HexagramEntry:

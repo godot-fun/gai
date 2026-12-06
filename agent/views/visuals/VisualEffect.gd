@@ -53,9 +53,9 @@ func set_visual_visible(show: bool, animated: bool) -> void:
 	pass
 
 
-func draw_centered_text(position: Vector2, text: String, font: Font, font_size: int, color: Color) -> void:
+func draw_centered_text(pos: Vector2, text: String, font: Font, font_size: int, color: Color) -> void:
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	draw_string(font, position - Vector2(width * 0.5, 0.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+	draw_string(font, pos - Vector2(width * 0.5, 0.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
 	pass
 
 

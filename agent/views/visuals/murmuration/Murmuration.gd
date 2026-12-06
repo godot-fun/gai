@@ -163,10 +163,10 @@ func scare(point: Vector2, failed: bool) -> void:
 	pass
 
 
-func hatch(position: Vector2, velocity: Vector2, tag: float) -> bool:
+func hatch(pos: Vector2, velocity: Vector2, tag: float) -> bool:
 	if positions.size() >= MAX_BIRDS:
 		return false
-	positions.append(position)
+	positions.append(pos)
 	velocities.append(velocity)
 	tags.append(tag)
 	depths.append(rng.randf())
@@ -375,8 +375,8 @@ func build_grid() -> void:
 	pass
 
 
-func grid_cell(position: Vector2) -> Vector2i:
-	return Vector2i(clampi(floori(position.x / NEIGHBOR_RADIUS), 0, grid_columns - 1), clampi(floori(position.y / NEIGHBOR_RADIUS), 0, grid_rows - 1))
+func grid_cell(pos: Vector2) -> Vector2i:
+	return Vector2i(clampi(floori(pos.x / NEIGHBOR_RADIUS), 0, grid_columns - 1), clampi(floori(pos.y / NEIGHBOR_RADIUS), 0, grid_rows - 1))
 
 
 func _draw() -> void:

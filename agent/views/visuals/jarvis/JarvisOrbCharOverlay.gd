@@ -71,7 +71,6 @@ class FlyingSentence:
 		var fade := sin(path_t * PI)
 		label.modulate = Color(color.r, color.g, color.b, fade * 0.95)
 		return progress < 1.0
-		pass
 
 
 func _ready() -> void:
@@ -98,7 +97,6 @@ func enqueue_sentence(text: String) -> bool:
 		return false
 	char_queue.append(display)
 	return true
-	pass
 
 
 func can_accept_display_load() -> bool:

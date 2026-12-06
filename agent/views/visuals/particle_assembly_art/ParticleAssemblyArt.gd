@@ -797,8 +797,8 @@ func append_arc(points: Array, center: Vector3, radius_x: float, radius_y: float
 	pass
 
 
-func point(position: Vector3, weight: float) -> Dictionary:
-	return {"point": position, "weight": weight}
+func point(pos: Vector3, weight: float) -> Dictionary:
+	return {"point": pos, "weight": weight}
 
 
 ## Spreads the fixed speck budget across the whole target list. The plain `index % size` mapping

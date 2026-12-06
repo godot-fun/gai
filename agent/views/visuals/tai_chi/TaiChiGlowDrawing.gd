@@ -34,19 +34,19 @@ static func draw_text(canvas: Control, font: Font, baseline: Vector2, text: Stri
 	pass
 
 
-static func draw_centered_text(canvas: Control, font: Font, text: String, position: Vector2,
+static func draw_centered_text(canvas: Control, font: Font, text: String, pos: Vector2,
 		font_size: int, alpha: float, foreground: Color = Colors.primary_text) -> void:
 	var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
-	var baseline := position + Vector2(-text_size.x * 0.5, text_size.y * 0.34)
+	var baseline := pos + Vector2(-text_size.x * 0.5, text_size.y * 0.34)
 	draw_text(canvas, font, baseline, text, font_size, alpha, foreground)
 	pass
 
 
-static func draw_light_centered_text(canvas: Control, text: String, position: Vector2,
+static func draw_light_centered_text(canvas: Control, text: String, pos: Vector2,
 		font_size: int, alpha: float) -> void:
 	if alpha <= 0.0:
 		return
-	draw_centered_text(canvas, Fonts.light(), text, position, font_size, alpha)
+	draw_centered_text(canvas, Fonts.light(), text, pos, font_size, alpha)
 	pass
 
 

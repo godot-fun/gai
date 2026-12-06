@@ -52,7 +52,6 @@ var reseed_done := false
 
 func is_active() -> bool:
 	return phase != Phase.IDLE
-	pass
 
 
 ## Normalised progress through the whole sequence, for anything that wants to watch it.
@@ -60,7 +59,6 @@ func progress() -> float:
 	if phase == Phase.IDLE:
 		return 0.0
 	return minf(1.0, elapsed / maxf(pre + scatter + gather_seconds + reform, 0.001))
-	pass
 
 
 func trigger(p_pre: float, p_scatter: float, p_gather: float, p_reform: float) -> bool:
@@ -76,7 +74,6 @@ func trigger(p_pre: float, p_scatter: float, p_gather: float, p_reform: float) -
 	reseed_done = false
 	count += 1
 	return true
-	pass
 
 
 func update(delta: float) -> void:
@@ -167,7 +164,6 @@ func update(delta: float) -> void:
 static func smooth_step(edge_a: float, edge_b: float, x: float) -> float:
 	var t := clampf((x - edge_a) / (edge_b - edge_a), 0.0, 1.0)
 	return t * t * (3.0 - 2.0 * t)
-	pass
 
 
 static func elastic(x: float) -> float:
@@ -176,4 +172,3 @@ static func elastic(x: float) -> float:
 	if x >= 1.0:
 		return 1.0
 	return pow(2.0, -9.0 * x) * sin((x * 10.0 - 0.75) * (TAU / 3.0)) + 1.0
-	pass

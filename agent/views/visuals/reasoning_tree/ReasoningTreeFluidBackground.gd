@@ -134,8 +134,8 @@ func on_tool_execution_end(_session_id: int, _tool_call_id: String, tool_name: S
 	pass
 
 
-func set_burst(position: Vector2, strength: float) -> void:
-	pending_burst = Vector4(position.x, position.y, strength, 1.0)
+func set_burst(pos: Vector2, strength: float) -> void:
+	pending_burst = Vector4(pos.x, pos.y, strength, 1.0)
 	burst_frames = 2
 	pass
 

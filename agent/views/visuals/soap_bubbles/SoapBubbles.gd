@@ -158,7 +158,7 @@ func on_tool_execution_end(_session_id: int, tool_call_id: String, _tool_name: S
 
 
 ## Adds a bubble, bursting the oldest intact one when every slot is taken.
-func add_bubble(position: Vector2, radius: float, target_radius: float) -> Bubble:
+func add_bubble(pos: Vector2, radius: float, target_radius: float) -> Bubble:
 	if bubbles.size() >= MAX_BUBBLES:
 		var oldest := -1
 		for index in range(bubbles.size()):
@@ -167,7 +167,7 @@ func add_bubble(position: Vector2, radius: float, target_radius: float) -> Bubbl
 				break
 		bubbles.remove_at(maxi(oldest, 0))
 	var bubble := Bubble.new()
-	bubble.position = position
+	bubble.position = pos
 	bubble.radius = radius
 	bubble.target_radius = target_radius
 	bubble.noise_seed = rng.randf()

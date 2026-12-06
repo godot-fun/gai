@@ -133,8 +133,8 @@ static func position_from_color(color: Color) -> Vector3:
 	return Vector3((color.r - 0.5) * SPACE_SCALE, (color.g - 0.5) * SPACE_SCALE, (color.b - 0.5) * SPACE_SCALE)
 
 
-static func color_from_position(position: Vector3) -> Color:
-	return Color(clampf(position.x / SPACE_SCALE + 0.5, 0.0, 1.0), clampf(position.y / SPACE_SCALE + 0.5, 0.0, 1.0), clampf(position.z / SPACE_SCALE + 0.5, 0.0, 1.0))
+static func color_from_position(pos: Vector3) -> Color:
+	return Color(clampf(pos.x / SPACE_SCALE + 0.5, 0.0, 1.0), clampf(pos.y / SPACE_SCALE + 0.5, 0.0, 1.0), clampf(pos.z / SPACE_SCALE + 0.5, 0.0, 1.0))
 
 
 func ensure_scene() -> void:

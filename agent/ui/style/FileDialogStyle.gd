@@ -115,7 +115,7 @@ static func style_control(node: Node, label_texts: Dictionary[String, String] = 
 	if node is LineEdit:
 		var path_edit := node as LineEdit
 		LineEditStyle.apply(path_edit)
-		path_edit.custom_minimum_size.y = maxi(path_edit.custom_minimum_size.y, ControlSize.md)
+		path_edit.custom_minimum_size.y = maxi(int(path_edit.custom_minimum_size.y), ControlSize.md)
 	elif node is OptionButton:
 		ButtonStyle.apply_option_button(node as OptionButton)
 	elif node is PopupMenu:

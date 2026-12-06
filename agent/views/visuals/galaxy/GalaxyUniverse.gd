@@ -229,33 +229,28 @@ func form_weight(form: int) -> float:
 	if form_b == form:
 		weight += m
 	return minf(1.0, weight)
-	pass
 
 
 ## Diffraction-spike weight for the particle shader, continuous through a detonation.
 func spike_strength() -> float:
 	return spike_level * (1.0 - form_weight(BLACK_HOLE)) * (1.0 - collapse)
-	pass
 
 
 ## How strongly the black-hole lens and its shadow should be drawn.
 func hole_strength() -> float:
 	var from_form := form_weight(BLACK_HOLE) * (1.0 - hole_kill) * recover
 	return maxf(from_form, smooth01(0.12, 0.85, collapse))
-	pass
 
 
 ## Event horizon radius in world units.
 func horizon_radius() -> float:
 	var c := smooth01(0.12, 0.85, collapse)
 	return maxf(0.55 * form_weight(BLACK_HOLE), 0.18 + 0.42 * c)
-	pass
 
 
 ## Fraction of the swarm destined to fall through the horizon.
 func consume() -> float:
 	return smooth01(0.3, 1.0, collapse) * 0.78
-	pass
 
 
 ## Jump straight to a form (autopilot, tests, preview).
@@ -293,7 +288,6 @@ static func next_form(form: int) -> int:
 	if index < 0:
 		return FORM_ORDER[0]
 	return FORM_ORDER[(index + 1) % FORM_ORDER.size()]
-	pass
 
 
 ## Detonate: the last breath before a blast, then the blast itself.

@@ -488,7 +488,7 @@ func draw_decoherent_wire(left: float, right: float, y: float, amount: float, se
 	pass
 
 
-func draw_gate(gate: Dictionary, position: Vector2, decoherence: float) -> void:
+func draw_gate(gate: Dictionary, pos: Vector2, decoherence: float) -> void:
 	var state := int(gate["state"])
 	var kind := int(gate["kind"])
 	var arrival := clampf(float(gate["age"]) / GATE_TRAVEL_SECONDS, 0.0, 1.0)
@@ -497,63 +497,63 @@ func draw_gate(gate: Dictionary, position: Vector2, decoherence: float) -> void:
 	var spin := elapsed * (2.8 if state == GateState.RUNNING else 1.35) + float(gate["spin"])
 	var wake_length := 34.0 + minf(float(gate["age"]) * 16.0, 80.0)
 	for wake in range(3, 0, -1):
-		draw_line(position - Vector2(wake_length + wake * 9.0, 0.0), position - Vector2(radius, 0.0), VisualColor.stroke(color, 0.014 * (4 - wake)), float(wake) * 1.5, true)
+		draw_line(pos - Vector2(wake_length + wake * 9.0, 0.0), pos - Vector2(radius, 0.0), VisualColor.stroke(color, 0.014 * (4 - wake)), float(wake) * 1.5, true)
 	if kind == GateKind.TOOL:
-		draw_tool_control_column(position, radius, color, state)
+		draw_tool_control_column(pos, radius, color, state)
 	if state == GateState.MEASURED:
-		draw_measurement_flash(position, float(gate["event_age"]), color)
+		draw_measurement_flash(pos, float(gate["event_age"]), color)
 	if state == GateState.FAILED:
-		draw_noise(position, float(gate["event_age"]), decoherence)
+		draw_noise(pos, float(gate["event_age"]), decoherence)
 	for ring in range(2, 0, -1):
-		draw_circle(position, radius + ring * 4.0, VisualColor.stroke(color, 0.02 * (3 - ring)))
+		draw_circle(pos, radius + ring * 4.0, VisualColor.stroke(color, 0.02 * (3 - ring)))
 	var points := PackedVector2Array()
 	for corner in range(4):
-		points.append(position + Vector2.from_angle(spin + PI * 0.25 + corner * PI * 0.5) * radius)
+		points.append(pos + Vector2.from_angle(spin + PI * 0.25 + corner * PI * 0.5) * radius)
 	points.append(points[0])
 	draw_polyline(points, VisualColor.stroke(color, 0.35 if state == GateState.FAILED else 0.86), 1.25, true)
 	for satellite in range(3):
 		var satellite_angle := -spin * 0.7 + satellite * TAU / 3.0
-		var satellite_position := position + Vector2.from_angle(satellite_angle) * (radius + 11.0)
+		var satellite_position := pos + Vector2.from_angle(satellite_angle) * (radius + 11.0)
 		draw_circle(satellite_position, 1.6, VisualColor.stroke(color, 0.66))
 	var label := String(gate["label"]) if kind == GateKind.TOOL else gate_label(kind)
-	draw_centered_text(position + Vector2(0.0, 5.0), label, Fonts.semibold(), Typography.label_small, VisualColor.stroke(color, 0.92))
+	draw_centered_text(pos + Vector2(0.0, 5.0), label, Fonts.semibold(), Typography.label_small, VisualColor.stroke(color, 0.92))
 	pass
 
 
-func draw_tool_control_column(position: Vector2, radius: float, color: Color, state: int) -> void:
+func draw_tool_control_column(pos: Vector2, radius: float, color: Color, state: int) -> void:
 	# Tool operations are deliberately wider than a single wire: they temporarily couple
 	# the active qubit to the operating-system/tool plane.
 	var reach := 30.0 + 8.0 * sin(elapsed * 2.0)
-	draw_line(position - Vector2(0.0, radius + reach), position + Vector2(0.0, radius + reach), VisualColor.stroke(color, 0.1), 3.0, true)
-	draw_line(position - Vector2(0.0, radius + reach), position + Vector2(0.0, radius + reach), VisualColor.stroke(color, 0.52), 1.0, true)
+	draw_line(pos - Vector2(0.0, radius + reach), pos + Vector2(0.0, radius + reach), VisualColor.stroke(color, 0.1), 3.0, true)
+	draw_line(pos - Vector2(0.0, radius + reach), pos + Vector2(0.0, radius + reach), VisualColor.stroke(color, 0.52), 1.0, true)
 	for side: float in [-1.0, 1.0]:
-		var endpoint := position + Vector2(0.0, side * (radius + reach))
+		var endpoint := pos + Vector2(0.0, side * (radius + reach))
 		draw_circle(endpoint, 5.0, VisualColor.stroke(color, 0.065))
 		draw_arc(endpoint, 4.0, 0.0, TAU, 20, VisualColor.stroke(color, 0.68), 1.0, true)
 	var orbit_radius := radius + 17.0
-	draw_arc(position, orbit_radius, elapsed * 1.7, elapsed * 1.7 + PI * 1.3, 32, VisualColor.stroke(color, 0.46), 1.25, true)
+	draw_arc(pos, orbit_radius, elapsed * 1.7, elapsed * 1.7 + PI * 1.3, 32, VisualColor.stroke(color, 0.46), 1.25, true)
 	if state == GateState.RUNNING:
 		for index in range(6):
 			var angle := elapsed * 2.2 + index * TAU / 6.0
-			draw_circle(position + Vector2.from_angle(angle) * orbit_radius, 1.8, VisualColor.stroke(color, 0.86))
+			draw_circle(pos + Vector2.from_angle(angle) * orbit_radius, 1.8, VisualColor.stroke(color, 0.86))
 	pass
 
 
-func draw_measurement_flash(position: Vector2, age: float, color: Color) -> void:
+func draw_measurement_flash(pos: Vector2, age: float, color: Color) -> void:
 	var progress := clampf(age / MEASURE_SECONDS, 0.0, 1.0)
 	var radius := 18.0 + progress * 58.0
-	draw_arc(position, radius, 0.0, TAU, 48, VisualColor.stroke(color, (1.0 - progress) * 0.64), 1.5, true)
+	draw_arc(pos, radius, 0.0, TAU, 48, VisualColor.stroke(color, (1.0 - progress) * 0.64), 1.5, true)
 	for index in range(8):
 		var direction := Vector2.from_angle(index * TAU / 8.0)
-		draw_line(position + direction * 24.0, position + direction * radius, VisualColor.stroke(color, (1.0 - progress) * 0.56), 1.0, true)
+		draw_line(pos + direction * 24.0, pos + direction * radius, VisualColor.stroke(color, (1.0 - progress) * 0.56), 1.0, true)
 	pass
 
 
-func draw_noise(position: Vector2, age: float, amount: float) -> void:
+func draw_noise(pos: Vector2, age: float, amount: float) -> void:
 	for index in range(13):
 		var angle := index * 2.19 + elapsed * (2.0 + index % 3)
 		var radius := 18.0 + fmod(index * 17.0 + age * 48.0, 52.0)
-		var p := position + Vector2.from_angle(angle) * radius
+		var p := pos + Vector2.from_angle(angle) * radius
 		draw_line(p - Vector2(3.0, 0.0), p + Vector2(3.0 + amount * 5.0, 0.0), VisualColor.stroke(Colors.error, 0.5), 1.0)
 	pass
 
@@ -587,8 +587,8 @@ func draw_collapse(center_y: float) -> void:
 	pass
 
 
-func draw_ket(position: Vector2, text: String, color: Color) -> void:
-	draw_centered_text(position + Vector2(0.0, 5.0), text, Fonts.medium(), Typography.label_small, VisualColor.stroke(color, 0.72))
+func draw_ket(pos: Vector2, text: String, color: Color) -> void:
+	draw_centered_text(pos + Vector2(0.0, 5.0), text, Fonts.medium(), Typography.label_small, VisualColor.stroke(color, 0.72))
 	pass
 
 

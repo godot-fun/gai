@@ -604,7 +604,7 @@ func spawn_solar_spark(reasoning: bool) -> void:
 	pass
 
 
-func spawn_burst(position: Vector3, color: Color, world_size: float, duration: float) -> void:
+func spawn_burst(pos: Vector3, color: Color, world_size: float, duration: float) -> void:
 	if bursts.size() >= MAX_BURSTS:
 		var oldest: Burst = bursts.pop_front()
 		if is_instance_valid(oldest.sprite):
@@ -615,7 +615,7 @@ func spawn_burst(position: Vector3, color: Color, world_size: float, duration: f
 	burst.end_scale = 1.0 + world_size * 0.35
 	burst.start_scale = 0.35
 	burst.sprite = make_glow_sprite(color, world_size)
-	burst.sprite.position = position
+	burst.sprite.position = pos
 	effects_root.add_child(burst.sprite)
 	bursts.append(burst)
 	pass

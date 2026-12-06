@@ -311,7 +311,6 @@ func measure(root: Node, excluded: Array[Node], bh: Vector2) -> int:
 
 func _is_leaf_content(control: Control) -> bool:
 	return control is Label or control is RichTextLabel or control is Button or control is LineEdit or control is TextureRect
-	pass
 
 
 func _has_dominant_child(control: Control, rect: Rect2) -> bool:
@@ -682,7 +681,6 @@ func _absorb(body: Dictionary) -> void:
 ## Golden disk light, only a memory of the page colour it came from.
 func _gold_color() -> Color:
 	return Color(1.0, 0.5, 0.14).lerp(Color(1.0, 0.8, 0.42), randf_range(0.0, 0.75))
-	pass
 
 
 func _spawn_beam(angle: float, radius: float, color: Color, size: float, life: float) -> void:

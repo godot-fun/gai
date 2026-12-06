@@ -198,8 +198,8 @@ func advance_pour(delta: float) -> void:
 	pass
 
 
-func pour(position: Vector2, radius: float, density: float, tag: float) -> void:
-	if queue_impulse(position, radius, density, Vector4(Stamp.POUR, tag, 0.0, 0.0)):
+func pour(pos: Vector2, radius: float, density: float, tag: float) -> void:
+	if queue_impulse(pos, radius, density, Vector4(Stamp.POUR, tag, 0.0, 0.0)):
 		var cells := radius * float(field_cells.y)
 		estimated_grains += PI * cells * cells / POUR_SQUASH * density
 	pass

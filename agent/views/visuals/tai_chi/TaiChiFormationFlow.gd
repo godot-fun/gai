@@ -162,7 +162,7 @@ func draw_divider(canvas: Control, center: Vector2, radius: float, reveal: float
 	pass
 
 
-func draw_caption(canvas: Control, position: Vector2, reveal: float) -> void:
+func draw_caption(canvas: Control, pos: Vector2, reveal: float) -> void:
 	var title_reveal := smoothstep(0.62, 1.0, reveal)
 	if title_reveal <= 0.0:
 		return
@@ -179,12 +179,12 @@ func draw_caption(canvas: Control, position: Vector2, reveal: float) -> void:
 		var glyph := TITLE.substr(index, 1)
 		var glyph_size := font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 		var target_x := (float(index) - middle) * gap
-		var baseline := position + Vector2(target_x * ease(local, -1.5) - glyph_size.x * 0.5, glyph_size.y * 0.34)
+		var baseline := pos + Vector2(target_x * ease(local, -1.5) - glyph_size.x * 0.5, glyph_size.y * 0.34)
 		TaiChiGlowDrawing.draw_text(canvas, font, baseline, glyph, font_size, local * 0.72)
 	var subtitle_font := Fonts.medium()
 	var subtitle_size := clampi(int(canvas.size.y * 0.014), 10, 15)
 	var subtitle_width := subtitle_font.get_string_size(SUBTITLE, HORIZONTAL_ALIGNMENT_LEFT, -1, subtitle_size).x
 	TaiChiGlowDrawing.draw_text(canvas, subtitle_font,
-		position + Vector2(-subtitle_width * 0.5, font_size * 1.25), SUBTITLE, subtitle_size,
+		pos + Vector2(-subtitle_width * 0.5, font_size * 1.25), SUBTITLE, subtitle_size,
 		title_reveal * 0.58, Colors.secondary_text)
 	pass

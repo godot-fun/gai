@@ -187,7 +187,6 @@ func bloom_intensity() -> float:
 		return 0.0
 	var c := engine.climax
 	return 0.7 + engine.kick * 0.3 + c.flash * 1.2 + c.charge * 0.3 + engine.mode_w[LiquidFrequencyEngine.MODE_SINGULARITY] * 0.25
-	pass
 
 
 ## Adaptive render scale: the raymarch cost is linear in pixels, so dropping the viewport resolution
@@ -423,7 +422,6 @@ func update_pointer(global_position: Vector2, inside: bool) -> void:
 ## Because the container stretches, its own local space is exactly the viewport's pixel space.
 func to_view(global_position: Vector2) -> Vector2:
 	return container.get_global_transform_with_canvas().affine_inverse() * global_position
-	pass
 
 
 # ------------------------------------------------------------ agent events ----
@@ -528,4 +526,3 @@ func mode_for_tool(tool_name: String) -> int:
 	if "write" in normalized or "edit" in normalized or "patch" in normalized:
 		return LiquidFrequencyEngine.MODE_SHATTERED_REALITY
 	return LiquidFrequencyEngine.MODE_CHROME_HEART
-	pass

@@ -53,7 +53,6 @@ static func build(font: Font, characters: String, grid: int, cell: int, font_siz
 		image.blit_rect(page, source, origin + (Vector2i(cell, cell) - source.size) / 2)
 	image.generate_mipmaps()
 	return image
-	pass
 
 
 ## Renders one character and reports the font page, glyph texture index, and UV rect needed to
@@ -79,4 +78,3 @@ static func render_glyph(font: Font, character: String, text_server: TextServer,
 				continue
 			return {"rid": rid, "page": page_index, "uv": text_server.font_get_glyph_uv_rect(rid, size_key, glyph_index)}
 	return {}
-	pass

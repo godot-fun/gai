@@ -123,12 +123,12 @@ func build_lights() -> void:
 	pass
 
 
-func add_directional_light(color: Color, energy: float, position: Vector3) -> void:
+func add_directional_light(color: Color, energy: float, pos: Vector3) -> void:
 	var light := DirectionalLight3D.new()
 	light.light_color = color
 	light.light_energy = energy
 	light.shadow_enabled = false
-	light.transform = Transform3D(Basis.looking_at(-position.normalized(), Vector3.UP), position)
+	light.transform = Transform3D(Basis.looking_at(-pos.normalized(), Vector3.UP), pos)
 	viewport.add_child(light)
 	pass
 

@@ -623,12 +623,12 @@ func advance_input_progress(item: StreamItem, center: Vector2, travel_distance: 
 ## Narrows [param high_progress] down to the farthest progress whose position stays
 ## within [param budget] pixels of [param position]. Travel along the path grows
 ## monotonically with progress, so a fixed number of halvings converges.
-func fit_progress_to_distance(item: StreamItem, center: Vector2, low_progress: float, position: Vector2, high_progress: float, budget: float) -> float:
+func fit_progress_to_distance(item: StreamItem, center: Vector2, low_progress: float, pos: Vector2, high_progress: float, budget: float) -> float:
 	var low := low_progress
 	var high := high_progress
 	for _pass in range(INPUT_STEP_REFINE_PASSES):
 		var middle := (low + high) * 0.5
-		if position.distance_to(item_position(middle, item, center)) <= budget:
+		if pos.distance_to(item_position(middle, item, center)) <= budget:
 			low = middle
 		else:
 			high = middle

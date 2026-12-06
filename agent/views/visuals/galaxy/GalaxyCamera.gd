@@ -85,7 +85,6 @@ class Spring:
 		velocity = (velocity - omega * tmp) * decay
 		value = target + (offset + tmp) * decay
 		return value
-		pass
 
 
 var springs: Dictionary = {}
@@ -229,23 +228,19 @@ func snap_shot(form: int) -> void:
 ## Pixels per world unit at the subject, from the current vertical field of view.
 func focal(viewport_height: float) -> float:
 	return maxf(viewport_height * 0.5 / tan(deg_to_rad(maxf(view_fov, 8.0) * 0.5)), 60.0)
-	pass
 
 
 ## Screen-space centre of the projection: the frame centre plus the off-axis lens shift.
 func center(frame: Vector2) -> Vector2:
 	return frame * 0.5 + Vector2(shift.x, -shift.y) * frame * 0.5
-	pass
 
 
 ## How deep the singularity sits in view space (negative in front of the camera).
 func origin_view_z() -> float:
 	return -cam_pos.length()
-	pass
 
 
 ## Radius the post lens should draw, in the normalized units the lens shader works in.
 func hole_radius_normalized(viewport_height: float) -> float:
 	var tan_v := tan(deg_to_rad(maxf(view_fov, 8.0) * 0.5))
 	return 1.0 / (2.0 * maxf(cam_pos.length(), 0.05) * tan_v)
-	pass

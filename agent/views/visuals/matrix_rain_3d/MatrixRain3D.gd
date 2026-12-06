@@ -500,4 +500,3 @@ func sync_palette() -> void:
 ## result, so the shader's random cell index always lands on a varied glyph.
 static func build_glyph_atlas(font: Font, characters: String, seed_value: int) -> Image:
 	return GlyphAtlas.build(font, characters, ATLAS_GRID, ATLAS_CELL, ATLAS_FONT_SIZE, seed_value)
-	pass

@@ -3,7 +3,7 @@ static func system_prompt_uses_workspace_system_md_test() -> void:
 	var body := "custom system prompt"
 	SystemPrompt.system_context = body
 	assert(SystemPrompt.has_system_context())
-	assert(SystemPrompt.build() == body)
+	assert(SystemPrompt.build_context() == body)
 	SystemPrompt.system_context = previous_context
 	pass
 
@@ -12,7 +12,7 @@ static func system_prompt_falls_back_to_generated_prompt_test() -> void:
 	var previous_context := SystemPrompt.system_context
 	SystemPrompt.system_context = ""
 	assert(not SystemPrompt.has_system_context())
-	var prompt := SystemPrompt.build()
+	var prompt := SystemPrompt.build_context()
 	assert(prompt.begins_with("You are a coding agent in a Godot project workspace."))
 	assert(prompt.contains("Workspace: " + Workspace.get_workspace_dir()))
 	SystemPrompt.system_context = previous_context

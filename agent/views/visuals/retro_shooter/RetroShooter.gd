@@ -392,12 +392,12 @@ func handle_bullet_grazes(start: Vector2, finish: Vector2, bullet: Dictionary) -
 	pass
 
 
-func spawn_graze_sparks(position: Vector2, color: Color) -> void:
+func spawn_graze_sparks(pos: Vector2, color: Color) -> void:
 	for index in range(5):
 		if particles.size() >= MAX_PARTICLES:
 			particles.pop_front()
 		var direction := Vector2.from_angle(randf_range(-PI, 0.0))
-		particles.append({"position": position, "velocity": direction * randf_range(60.0, 145.0), "life": randf_range(0.2, 0.38), "size": randf_range(1.0, 2.2), "color": color, "streak": true})
+		particles.append({"position": pos, "velocity": direction * randf_range(60.0, 145.0), "life": randf_range(0.2, 0.38), "size": randf_range(1.0, 2.2), "color": color, "streak": true})
 	pass
 
 
@@ -430,10 +430,10 @@ func register_combo_hit() -> void:
 	pass
 
 
-func spawn_impact(position: Vector2, color: Color, scale: float = 1.0) -> void:
+func spawn_impact(pos: Vector2, color: Color, scale: float = 1.0) -> void:
 	if impacts.size() >= MAX_IMPACTS:
 		impacts.pop_front()
-	impacts.append({"position": position, "color": color, "age": 0.0, "seed": randf() * 1000.0, "scale": scale})
+	impacts.append({"position": pos, "color": color, "age": 0.0, "seed": randf() * 1000.0, "scale": scale})
 	pass
 
 
@@ -553,13 +553,13 @@ func append_straight_bullet(origin: Vector2) -> void:
 	pass
 
 
-func explode(position: Vector2, color: Color, count: int) -> void:
+func explode(pos: Vector2, color: Color, count: int) -> void:
 	for index in range(count):
 		if particles.size() >= MAX_PARTICLES:
 			particles.pop_front()
 		var direction := Vector2.from_angle(randf() * TAU)
 		particles.append({
-			"position": position,
+			"position": pos,
 			"velocity": direction * randf_range(55.0, 260.0),
 			"life": randf_range(0.45, 1.0),
 			"size": randf_range(1.5, 4.5),
@@ -569,7 +569,7 @@ func explode(position: Vector2, color: Color, count: int) -> void:
 	pass
 
 
-func spawn_collision_explosion(position: Vector2, enemy_color: Color) -> void:
+func spawn_collision_explosion(pos: Vector2, enemy_color: Color) -> void:
 	var palette: Array[Color] = [Color.WHITE, cyan, magenta, enemy_color]
 	for index in range(72):
 		if particles.size() >= MAX_PARTICLES:
@@ -577,7 +577,7 @@ func spawn_collision_explosion(position: Vector2, enemy_color: Color) -> void:
 		var direction := Vector2.from_angle(randf() * TAU)
 		var speed := randf_range(110.0, 430.0)
 		particles.append({
-			"position": position + direction * randf_range(0.0, 9.0),
+			"position": pos + direction * randf_range(0.0, 9.0),
 			"velocity": direction * speed + Vector2(randf_range(-35.0, 35.0), randf_range(-25.0, 25.0)),
 			"life": randf_range(0.55, 1.0),
 			"size": randf_range(1.8, 5.2),
@@ -813,18 +813,18 @@ func draw_enemies() -> void:
 	pass
 
 
-func draw_target_lock(position: Vector2, text_width: float, text_height: float, depth: float) -> void:
+func draw_target_lock(pos: Vector2, text_width: float, text_height: float, depth: float) -> void:
 	var pulse := 0.82 + sin(elapsed * 8.0) * 0.18
 	var acquire := clampf(target_lock_age / 0.22, 0.0, 1.0)
 	var half_width := (maxf(18.0, text_width * 0.62) + 5.0) * lerpf(1.65, 1.0, acquire)
 	var half_height := (maxf(12.0, text_height * 0.7) + 4.0) * lerpf(1.65, 1.0, acquire)
 	var corner := lerpf(5.0, 9.0, clampf(depth, 0.0, 1.0))
 	var manual_fade := 0.35 if manual_control_active else 1.0
-	var alignment := 1.0 - clampf(absf(ship_position.x - position.x) / 80.0, 0.0, 1.0)
+	var alignment := 1.0 - clampf(absf(ship_position.x - pos.x) / 80.0, 0.0, 1.0)
 	var lock_color := VisualColor.stroke(cyan.lerp(Color.WHITE, alignment * 0.7), 0.62 * pulse * acquire * manual_fade)
 	for sx in [-1.0, 1.0]:
 		for sy in [-1.0, 1.0]:
-			var anchor := position + Vector2(half_width * sx, half_height * sy)
+			var anchor := pos + Vector2(half_width * sx, half_height * sy)
 			draw_line(anchor, anchor - Vector2(corner * sx, 0.0), lock_color, 1.4, true)
 			draw_line(anchor, anchor - Vector2(0.0, corner * sy), lock_color, 1.4, true)
 	pass

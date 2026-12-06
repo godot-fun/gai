@@ -41,22 +41,18 @@ static func detect() -> Settings:
 	if cores >= 8:
 		return high()
 	return medium()
-	pass
 
 
 static func high() -> Settings:
 	return Settings.new("high", 1.0, 0.65, 96, true, 38, 9000)
-	pass
 
 
 static func medium() -> Settings:
 	return Settings.new("medium", 1.0, 0.6, 76, false, 28, 6000)
-	pass
 
 
 static func low() -> Settings:
 	return Settings.new("low", 1.0, 0.5, 56, false, 18, 3500)
-	pass
 
 
 static func for_tier(tier: Tier) -> Settings:
@@ -68,4 +64,3 @@ static func for_tier(tier: Tier) -> Settings:
 		_:
 			return low()
 	return high()
-	pass

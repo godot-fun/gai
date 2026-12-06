@@ -214,7 +214,7 @@ func draw_result(canvas: Control, center: Vector2) -> void:
 	pass
 
 
-func draw_wrapped_text(canvas: Control, text: String, position: Vector2, font_size: int,
+func draw_wrapped_text(canvas: Control, text: String, pos: Vector2, font_size: int,
 		alpha: float, max_width: float) -> void:
 	var font := Fonts.light()
 	var lines: Array[String] = []
@@ -230,5 +230,5 @@ func draw_wrapped_text(canvas: Control, text: String, position: Vector2, font_si
 		lines.append(current)
 	var line_height := float(font_size) * 1.55
 	for index in lines.size():
-		TaiChiGlowDrawing.draw_light_centered_text(canvas, lines[index], position + Vector2(0.0, float(index) * line_height), font_size, alpha)
+		TaiChiGlowDrawing.draw_light_centered_text(canvas, lines[index], pos + Vector2(0.0, float(index) * line_height), font_size, alpha)
 	pass

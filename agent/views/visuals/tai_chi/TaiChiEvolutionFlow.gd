@@ -218,7 +218,7 @@ func flying_position(canvas_size: Vector2, target: Vector2, local: float, index:
 	return start.lerp(target, settle) + curve
 
 
-func draw_flight_trail(canvas: Control, position: Vector2, local: float, index: int) -> void:
+func draw_flight_trail(canvas: Control, pos: Vector2, local: float, index: int) -> void:
 	# sin(0..PI) makes the trail invisible at launch and landing and strongest at
 	# mid-flight. Alternating slants keep adjacent symbols visually distinguishable.
 	var strength := sin(clampf(local, 0.0, 1.0) * PI)
@@ -226,7 +226,7 @@ func draw_flight_trail(canvas: Control, position: Vector2, local: float, index: 
 		return
 	var slant := -1.0 if index % 2 == 0 else 1.0
 	var tail := Vector2(slant * 18.0, -54.0) * strength
-	canvas.draw_line(position, position + tail, ThemeColor.alpha_theme_color(strength * 0.055), 2.0, true)
+	canvas.draw_line(pos, pos + tail, ThemeColor.alpha_theme_color(strength * 0.055), 2.0, true)
 	pass
 
 

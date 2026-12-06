@@ -76,7 +76,6 @@ func drag_end() -> void:
 ## True when the pointer travelled less than a few pixels, i.e. a click rather than a spin.
 func is_tap(local_position: Vector2) -> bool:
 	return Vector2(local_position.x - down_x, local_position.y - down_y).length() < 12.0
-	pass
 
 
 func zoom_by(amount: float) -> void:
@@ -157,4 +156,3 @@ func update_pointer_ray(camera: Camera3D, engine: LiquidFrequencyEngine, aspect:
 
 static func approach(rate: float, delta: float) -> float:
 	return 1.0 - exp(-rate * delta)
-	pass

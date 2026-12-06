@@ -29,7 +29,6 @@ class ChatEntrySentence:
 
 	func is_empty() -> bool:
 		return text.is_empty()
-		pass
 
 
 class SentenceParse:

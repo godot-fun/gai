@@ -271,7 +271,6 @@ static func make_repo(user_path: String, remote: String) -> String:
 	if StringUtils.is_not_blank(remote):
 		OSUtils.execute(PackedStringArray(["git", "-C", workspace, "remote", "add", "origin", remote]), false)
 	return FileUtils.normalize_path(workspace)
-	pass
 
 
 ## Waits for the cleanup [method AgentSessionScope._static_init] queued on the single-thread executor.

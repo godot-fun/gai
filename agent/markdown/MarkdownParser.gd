@@ -794,7 +794,6 @@ static func get_link_prefix(path: String) -> String:
 	# Everything else keeps the emoji marker and the color of its category.
 	var marker: String = CATEGORY_PREFIXES.get(category, FILE_PREFIX)
 	return format_link_prefix(marker, FileColors.color_for_category(category))
-	pass
 
 
 ## `[img]` sits on the baseline and keeps its own fill, so the icon prefix carries no `[color]`; the body

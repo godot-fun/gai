@@ -8,16 +8,6 @@ extends RefCounted
 
 
 # ---------------------------------------------------------------------------
-# Prompt selection
-# ---------------------------------------------------------------------------
-
-static func build() -> String:
-	if has_system_context():
-		return get_system_context()
-	return build_generated_prompt()
-
-
-# ---------------------------------------------------------------------------
 # SYSTEM.md override
 # ---------------------------------------------------------------------------
 
@@ -45,6 +35,18 @@ static func get_system_context() -> String:
 
 static func has_system_context() -> bool:
 	return StringUtils.is_not_blank(system_context)
+
+
+
+# ---------------------------------------------------------------------------
+# Prompt selection
+# ---------------------------------------------------------------------------
+
+static func build_context() -> String:
+	if has_system_context():
+		return get_system_context()
+	return build_generated_prompt()
+
 
 
 # ---------------------------------------------------------------------------

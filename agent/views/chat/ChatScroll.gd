@@ -245,7 +245,6 @@ func try_wheel_entry_navigate(mouse: InputEventMouseButton) -> bool:
 	if mouse.shift_pressed:
 		return navigate_reply(direction)
 	return navigate_user_message(direction)
-	pass
 
 
 static func wheel_direction(mouse: InputEventMouseButton) -> int:

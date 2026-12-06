@@ -418,7 +418,6 @@ func simulate(dt: float, engine: LiquidFrequencyEngine) -> void:
 static func knot(u: float) -> Vector3:
 	var r := 2.0 + cos(3.0 * u)
 	return Vector3(r * cos(2.0 * u), sin(3.0 * u) * 1.1, r * sin(2.0 * u)) * 0.52
-	pass
 
 
 ## GLSL's `mat2(c, -s, s, c) * v`, which rotates by -[param angle].
@@ -426,12 +425,10 @@ static func rot2(v: Vector2, angle: float) -> Vector2:
 	var c := cos(angle)
 	var s := sin(angle)
 	return Vector2(c * v.x + s * v.y, -s * v.x + c * v.y)
-	pass
 
 
 static func hash_unit(value: float) -> float:
 	return fposmod(sin(value * 12.9898) * 43758.5453, 1.0)
-	pass
 
 
 ## The octahedral crystal, merged with two satellites, as one flat-shaded mesh.
@@ -444,7 +441,6 @@ static func build_crystal_mesh() -> ArrayMesh:
 		append_crystal(surface, Basis(axis, satellite.w * TAU), Vector3(satellite.x, satellite.y, 0.0) * 0.55, satellite.w * 0.6)
 	surface.generate_normals()
 	return surface.commit()
-	pass
 
 
 static func append_crystal(surface: SurfaceTool, basis: Basis, offset: Vector3, size: float) -> void:

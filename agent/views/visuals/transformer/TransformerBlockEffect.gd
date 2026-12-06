@@ -175,11 +175,11 @@ func screen_edge_distance(center: Vector3) -> float:
 	return horizontal_extent + GATE_SIZE * 0.5 + 0.25
 
 
-func set_gate_world_transform(gate: Node3D, position: Vector3, roll: float) -> void:
+func set_gate_world_transform(gate: Node3D, pos: Vector3, roll: float) -> void:
 	var camera_basis := embedding.camera.global_transform.basis.orthonormalized()
 	var side_basis := camera_basis.rotated(camera_basis.y.normalized(), GATE_VIEW_YAW)
 	var rolled_basis := side_basis.rotated(side_basis.z.normalized(), roll)
-	gate.global_transform = Transform3D(rolled_basis, position)
+	gate.global_transform = Transform3D(rolled_basis, pos)
 	pass
 
 
@@ -211,13 +211,13 @@ func create_matrix_gate(color: Color, layer_index: int) -> Node3D:
 	return gate
 
 
-func create_frame_edge(position: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
+func create_frame_edge(pos: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
 	var edge := MeshInstance3D.new()
 	edge.name = "FrameEdge"
 	var box := BoxMesh.new()
 	box.size = size
 	edge.mesh = box
-	edge.position = position
+	edge.position = pos
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA

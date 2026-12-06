@@ -103,9 +103,9 @@ func on_tool_execution_end(_session_id: int, _tool_call_id: String, tool_name: S
 	pass
 
 
-func start_leak(position: Vector2) -> void:
+func start_leak(pos: Vector2) -> void:
 	leak = 1.0
-	leak_position = position
+	leak_position = pos
 	failure_tint = 1.0
 	pass
 

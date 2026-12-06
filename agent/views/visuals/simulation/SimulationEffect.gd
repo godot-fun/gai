@@ -153,10 +153,10 @@ func step_activity(delta: float) -> void:
 
 
 ## [param position] is in screen UV (y down); [param radius] is a fraction of screen height.
-func queue_impulse(position: Vector2, radius: float, amount: float, vector: Vector4 = Vector4.ZERO) -> bool:
+func queue_impulse(pos: Vector2, radius: float, amount: float, vector: Vector4 = Vector4.ZERO) -> bool:
 	if impulse_shapes.size() >= MAX_IMPULSES:
 		return false
-	impulse_shapes.append(Vector4(position.x, position.y, radius, amount))
+	impulse_shapes.append(Vector4(pos.x, pos.y, radius, amount))
 	impulse_vectors.append(vector)
 	return true
 
