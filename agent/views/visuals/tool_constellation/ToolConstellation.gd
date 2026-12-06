@@ -62,7 +62,7 @@ class ConstellationNode extends RefCounted:
 		id = call_id
 		name = tool_name
 		sequence = spawn_sequence
-		family = ToolConstellation.tool_family(tool_name)
+		family = ToolConstellation.tool_family(tool_name) as ToolFamily
 		pass
 
 

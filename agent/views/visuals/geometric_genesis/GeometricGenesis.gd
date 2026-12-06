@@ -52,7 +52,7 @@ class GeometrySeal extends RefCounted:
 		var sequence_index := index % SIDE_SEQUENCE.size()
 		complexity = GeometricGenesis.complexity_for_index(index)
 		sides = SIDE_SEQUENCE[sequence_index]
-		geometry_kind = GeometricGenesis.geometry_kind_for(index, complexity)
+		geometry_kind = GeometricGenesis.geometry_kind_for(index, complexity) as GeometryKind
 		rotation = -PI * 0.5 + fmod(float(turn) * GOLDEN_ANGLE, TAU)
 		phase = fmod(float(turn) * 0.61803398875, 1.0)
 		pass

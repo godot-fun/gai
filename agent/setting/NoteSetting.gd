@@ -40,9 +40,9 @@ static func set_open_on_startup(enabled: bool) -> void:
 
 
 static func get_view_mode() -> CommonEditor.ViewMode:
-	var mode: CommonEditor.ViewMode = Setting.get_int(VIEW_MODE_KEY, CommonEditor.ViewMode.SPLIT)
-	if mode == CommonEditor.ViewMode.EDIT or mode == CommonEditor.ViewMode.SPLIT or mode == CommonEditor.ViewMode.PREVIEW:
-		return mode
+	var view_mode := Setting.get_int(VIEW_MODE_KEY, CommonEditor.ViewMode.SPLIT)
+	if view_mode == CommonEditor.ViewMode.EDIT or view_mode == CommonEditor.ViewMode.SPLIT or view_mode == CommonEditor.ViewMode.PREVIEW:
+		return view_mode as CommonEditor.ViewMode
 	return CommonEditor.ViewMode.SPLIT
 
 

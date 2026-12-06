@@ -90,8 +90,8 @@ func style_open_on_startup() -> void:
 	pass
 
 
-func on_view_mode_changed(mode: CommonEditor.ViewMode) -> void:
-	NoteSetting.set_view_mode(mode)
+func on_view_mode_changed(view_mode: CommonEditor.ViewMode) -> void:
+	NoteSetting.set_view_mode(view_mode)
 	pass
 
 

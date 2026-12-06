@@ -355,10 +355,10 @@ func update_canvas_rect() -> void:
 
 
 func update_cloud_shader_state() -> void:
-	for material: ShaderMaterial in cloud_materials:
-		material.set_shader_parameter("elapsed", elapsed)
-		material.set_shader_parameter("presence", clampf(0.28 + float(mountains.size()) * 0.055, 0.28, 1.0))
-		material.set_shader_parameter("cloud_reveal", cloud_reveal)
+	for cloud_shader_material: ShaderMaterial in cloud_materials:
+		cloud_shader_material.set_shader_parameter("elapsed", elapsed)
+		cloud_shader_material.set_shader_parameter("presence", clampf(0.28 + float(mountains.size()) * 0.055, 0.28, 1.0))
+		cloud_shader_material.set_shader_parameter("cloud_reveal", cloud_reveal)
 	pass
 
 

@@ -60,8 +60,8 @@ static func type_from_string(type_name: String) -> int:
 			return TYPE_STRING
 
 
-static func type_to_string(port_type: int) -> String:
-	match port_type:
+static func type_to_string(port_type_value: int) -> String:
+	match port_type_value:
 		TYPE_AUDIO:
 			return TYPE_NAME_AUDIO
 		TYPE_IMAGE:

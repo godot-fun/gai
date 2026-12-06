@@ -271,8 +271,9 @@ func can_route_window_input() -> bool:
 
 
 ## Binding matched — consume the key even when there is nothing to jump to (avoids Page Up/Down fallthrough).
-func try_entry_nav_shortcut(key: InputEventKey, binding: Key, entry_kind: String, direction: int) -> bool:
-	if key.echo or key.get_keycode_with_modifiers() != binding:
+## `shortcut_binding` combines a key code with KEY_MASK_* modifier flags.
+func try_entry_nav_shortcut(key: InputEventKey, shortcut_binding: int, entry_kind: String, direction: int) -> bool:
+	if key.echo or key.get_keycode_with_modifiers() != shortcut_binding:
 		return false
 	if navigate_entry_kind(entry_kind, direction):
 		chat_scroll.get_viewport().set_input_as_handled()

@@ -76,8 +76,8 @@ func _process(delta: float) -> void:
 	pass
 
 
-func advance_flow(flow: Variant, ready: bool, delta: float, changed: bool) -> bool:
-	if ready and not flow.active:
+func advance_flow(flow: Variant, flow_ready: bool, delta: float, changed: bool) -> bool:
+	if flow_ready and not flow.active:
 		flow.begin()
 		changed = true
 	return flow.advance(delta) or changed

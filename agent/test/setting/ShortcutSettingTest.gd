@@ -2,15 +2,15 @@ extends RefCounted
 
 
 static func default_search_shortcut_test() -> void:
-	var ctrl_f: Key = KEY_F | KEY_MASK_CTRL
+	var ctrl_f: int = KEY_F | KEY_MASK_CTRL
 	assert(ShortcutSetting.DEFAULT_SEARCH_SHORTCUT == ctrl_f)
 	assert(OS.get_keycode_string(ctrl_f) == "Ctrl+F")
-	var ctrl_page_up: Key = KEY_PAGEUP | KEY_MASK_CTRL
-	var ctrl_page_down: Key = KEY_PAGEDOWN | KEY_MASK_CTRL
+	var ctrl_page_up: int = KEY_PAGEUP | KEY_MASK_CTRL
+	var ctrl_page_down: int = KEY_PAGEDOWN | KEY_MASK_CTRL
 	assert(ShortcutSetting.DEFAULT_PREV_USER_MESSAGE_SHORTCUT == ctrl_page_up)
 	assert(ShortcutSetting.DEFAULT_NEXT_USER_MESSAGE_SHORTCUT == ctrl_page_down)
-	var ctrl_shift_page_up: Key = KEY_PAGEUP | KEY_MASK_SHIFT | KEY_MASK_CTRL
-	var ctrl_shift_page_down: Key = KEY_PAGEDOWN | KEY_MASK_SHIFT | KEY_MASK_CTRL
+	var ctrl_shift_page_up: int = KEY_PAGEUP | KEY_MASK_SHIFT | KEY_MASK_CTRL
+	var ctrl_shift_page_down: int = KEY_PAGEDOWN | KEY_MASK_SHIFT | KEY_MASK_CTRL
 	assert(ShortcutSetting.DEFAULT_PREV_REPLY_SHORTCUT == ctrl_shift_page_up)
 	assert(ShortcutSetting.DEFAULT_NEXT_REPLY_SHORTCUT == ctrl_shift_page_down)
 	assert(ShortcutSetting.DEFAULT_SENSE_SHORTCUT == (KEY_Q | KEY_MASK_CTRL))
@@ -18,7 +18,7 @@ static func default_search_shortcut_test() -> void:
 
 
 static func is_search_shortcut_valid_test() -> void:
-	var ctrl_f: Key = KEY_F | KEY_MASK_CTRL
+	var ctrl_f: int = KEY_F | KEY_MASK_CTRL
 	assert(ShortcutSetting.is_search_shortcut_valid(ctrl_f))
 	assert(ShortcutSetting.is_search_shortcut_valid(KEY_K | KEY_MASK_ALT | KEY_MASK_SHIFT))
 	assert(not ShortcutSetting.is_search_shortcut_valid(KEY_F))
@@ -58,13 +58,13 @@ static func make_search_shortcut_test() -> void:
 
 
 static func set_search_shortcut_test() -> void:
-	var previous: Key = ShortcutSetting.get_search_shortcut()
-	var candidates: Array[Key] = [
+	var previous := ShortcutSetting.get_search_shortcut()
+	var candidates: Array[int] = [
 		KEY_K | KEY_MASK_CTRL | KEY_MASK_SHIFT,
 		KEY_J | KEY_MASK_CTRL | KEY_MASK_ALT,
 		KEY_P | KEY_MASK_CTRL | KEY_MASK_META,
 	]
-	var new_key: Key = KEY_NONE
+	var new_key: int = KEY_NONE
 	for candidate in candidates:
 		if candidate != previous:
 			new_key = candidate
@@ -84,8 +84,8 @@ static func set_search_shortcut_test() -> void:
 
 
 static func set_prev_user_message_shortcut_test() -> void:
-	var previous: Key = ShortcutSetting.get_prev_user_message_shortcut()
-	var new_key: Key = KEY_U | KEY_MASK_CTRL | KEY_MASK_SHIFT
+	var previous := ShortcutSetting.get_prev_user_message_shortcut()
+	var new_key: int = KEY_U | KEY_MASK_CTRL | KEY_MASK_SHIFT
 	var emit_count: Array[int] = [0]
 	var on_changed := func() -> void: emit_count[0] += 1
 	AgentEvents.events.prev_user_message_shortcut_changed.connect(on_changed)
@@ -99,8 +99,8 @@ static func set_prev_user_message_shortcut_test() -> void:
 
 
 static func set_next_user_message_shortcut_test() -> void:
-	var previous: Key = ShortcutSetting.get_next_user_message_shortcut()
-	var new_key: Key = KEY_J | KEY_MASK_CTRL | KEY_MASK_SHIFT
+	var previous := ShortcutSetting.get_next_user_message_shortcut()
+	var new_key: int = KEY_J | KEY_MASK_CTRL | KEY_MASK_SHIFT
 	var emit_count: Array[int] = [0]
 	var on_changed := func() -> void: emit_count[0] += 1
 	AgentEvents.events.next_user_message_shortcut_changed.connect(on_changed)
@@ -114,8 +114,8 @@ static func set_next_user_message_shortcut_test() -> void:
 
 
 static func set_prev_reply_shortcut_test() -> void:
-	var previous: Key = ShortcutSetting.get_prev_reply_shortcut()
-	var new_key: Key = KEY_R | KEY_MASK_CTRL | KEY_MASK_SHIFT
+	var previous := ShortcutSetting.get_prev_reply_shortcut()
+	var new_key: int = KEY_R | KEY_MASK_CTRL | KEY_MASK_SHIFT
 	var emit_count: Array[int] = [0]
 	var on_changed := func() -> void: emit_count[0] += 1
 	AgentEvents.events.prev_reply_shortcut_changed.connect(on_changed)
@@ -129,8 +129,8 @@ static func set_prev_reply_shortcut_test() -> void:
 
 
 static func set_next_reply_shortcut_test() -> void:
-	var previous: Key = ShortcutSetting.get_next_reply_shortcut()
-	var new_key: Key = KEY_T | KEY_MASK_CTRL | KEY_MASK_SHIFT
+	var previous := ShortcutSetting.get_next_reply_shortcut()
+	var new_key: int = KEY_T | KEY_MASK_CTRL | KEY_MASK_SHIFT
 	var emit_count: Array[int] = [0]
 	var on_changed := func() -> void: emit_count[0] += 1
 	AgentEvents.events.next_reply_shortcut_changed.connect(on_changed)
@@ -144,8 +144,8 @@ static func set_next_reply_shortcut_test() -> void:
 
 
 static func set_sense_shortcut_test() -> void:
-	var previous: Key = ShortcutSetting.get_sense_shortcut()
-	var new_key: Key = KEY_F9 | KEY_MASK_CTRL | KEY_MASK_SHIFT
+	var previous := ShortcutSetting.get_sense_shortcut()
+	var new_key: int = KEY_F9 | KEY_MASK_CTRL | KEY_MASK_SHIFT
 	var emit_count: Array[int] = [0]
 	var on_changed := func() -> void: emit_count[0] += 1
 	AgentEvents.events.sense_shortcut_changed.connect(on_changed)

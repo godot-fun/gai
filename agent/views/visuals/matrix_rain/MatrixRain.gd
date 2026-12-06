@@ -217,10 +217,10 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 		column.speed = maxf(END_DROP_MIN_SPEED, (column_exit_y - column.head_y) / END_DROP_SECONDS)
 	# A reply rain is one rigid texture, so one speed has to clear its highest character inside
 	# [constant END_DROP_SECONDS].
-	for rain: ReplyRain in reply_rains.values():
-		if rain.live <= 0:
+	for reply_rain: ReplyRain in reply_rains.values():
+		if reply_rain.live <= 0:
 			continue
-		rain.speed = maxf(END_DROP_MIN_SPEED, (size.y + 48.0 - rain.top_y()) / END_DROP_SECONDS)
+		reply_rain.speed = maxf(END_DROP_MIN_SPEED, (size.y + 48.0 - reply_rain.top_y()) / END_DROP_SECONDS)
 	reasoning_energy = 1.0 if StringUtils.is_not_blank(error_message) else 0.72
 	queue_redraw()
 	if not is_inside_tree():

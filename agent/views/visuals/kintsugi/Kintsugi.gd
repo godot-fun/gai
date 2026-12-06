@@ -313,14 +313,14 @@ func update_theme_presentation() -> void:
 	var highlight_mix := 0.52 if ThemeColor.is_dark_theme() else 0.20
 	var highlight := accent.lerp(Color.WHITE, highlight_mix)
 	var gap := shadow.darkened(0.62)
-	var crackle := VisualColor.appearance_color(ThemeColor.accent_theme_color(), -0.035, 0.82, 0.92)
+	var crackle_color := VisualColor.appearance_color(ThemeColor.accent_theme_color(), -0.035, 0.82, 0.92)
 	if ThemeColor.is_dark_theme():
 		kintsugi_material.set_shader_parameter("gap_color", gap)
 		kintsugi_material.set_shader_parameter("gold_shadow", shadow)
 		kintsugi_material.set_shader_parameter("gold_color", accent)
 		kintsugi_material.set_shader_parameter("gold_highlight", highlight)
 		kintsugi_material.set_shader_parameter("vermilion_color", Color(0.89, 0.24, 0.14))
-		kintsugi_material.set_shader_parameter("crackle_color", crackle)
+		kintsugi_material.set_shader_parameter("crackle_color", crackle_color)
 		kintsugi_material.set_shader_parameter("bloom_gain", 1.0)
 	else:
 		kintsugi_material.set_shader_parameter("gap_color", gap)
@@ -328,7 +328,7 @@ func update_theme_presentation() -> void:
 		kintsugi_material.set_shader_parameter("gold_color", accent)
 		kintsugi_material.set_shader_parameter("gold_highlight", highlight)
 		kintsugi_material.set_shader_parameter("vermilion_color", Color(0.78, 0.18, 0.10))
-		kintsugi_material.set_shader_parameter("crackle_color", crackle)
+		kintsugi_material.set_shader_parameter("crackle_color", crackle_color)
 		kintsugi_material.set_shader_parameter("bloom_gain", 0.35)
 	pass
 

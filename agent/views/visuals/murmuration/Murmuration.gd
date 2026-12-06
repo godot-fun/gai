@@ -192,8 +192,8 @@ func view_size() -> Vector2:
 func count_visible() -> int:
 	var viewport := view_size()
 	var count := 0
-	for position: Vector2 in positions:
-		if position.x > -20.0 and position.y > -20.0 and position.x < viewport.x + 20.0 and position.y < viewport.y + 20.0:
+	for bird_position: Vector2 in positions:
+		if bird_position.x > -20.0 and bird_position.y > -20.0 and bird_position.x < viewport.x + 20.0 and bird_position.y < viewport.y + 20.0:
 			count += 1
 	return count
 

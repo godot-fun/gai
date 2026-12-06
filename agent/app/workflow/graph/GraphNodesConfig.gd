@@ -154,12 +154,12 @@ static func sort_by_catalog_order(items: Array[GraphNodeDef], order: Array[Strin
 
 static func list_skills_in_category(category: String) -> Array[GraphNodeDef]:
 	if category == SOURCE_CATEGORY:
-		var result: Array[GraphNodeDef] = []
+		var source_result: Array[GraphNodeDef] = []
 		for def in sources:
-			result.append(def)
+			source_result.append(def)
 		for ctrl in controls:
-			result.append(ctrl)
-		return sort_by_catalog_order(result, SOURCE_NODE_ORDER)
+			source_result.append(ctrl)
+		return sort_by_catalog_order(source_result, SOURCE_NODE_ORDER)
 
 	var result: Array[GraphNodeDef] = []
 	for def in skills:

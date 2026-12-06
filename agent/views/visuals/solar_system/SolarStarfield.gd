@@ -25,8 +25,8 @@ class GlyphAtlasPainter extends Control:
 		if font == null:
 			return
 		for index in range(GLYPHS.size()):
-			var position := Vector2(float(index * ATLAS_CELL_SIZE.x), float(ATLAS_FONT_SIZE + 2))
-			draw_string(font, position, GLYPHS[index], HORIZONTAL_ALIGNMENT_CENTER, float(ATLAS_CELL_SIZE.x), ATLAS_FONT_SIZE, Color.WHITE)
+			var glyph_position := Vector2(float(index * ATLAS_CELL_SIZE.x), float(ATLAS_FONT_SIZE + 2))
+			draw_string(font, glyph_position, GLYPHS[index], HORIZONTAL_ALIGNMENT_CENTER, float(ATLAS_CELL_SIZE.x), ATLAS_FONT_SIZE, Color.WHITE)
 		pass
 
 

@@ -182,8 +182,8 @@ func load_document(doc: WorkflowDocument) -> void:
 	pass
 
 
-func _apply_connections(connections: Array[WorkflowConnection]) -> void:
-	for conn in connections:
+func _apply_connections(pending_connections: Array[WorkflowConnection]) -> void:
+	for conn in pending_connections:
 		if not skill_nodes.has(conn.from_node) or not skill_nodes.has(conn.to_node):
 			continue
 		if can_connect(conn.from_node, conn.from_port, conn.to_node, conn.to_port):
