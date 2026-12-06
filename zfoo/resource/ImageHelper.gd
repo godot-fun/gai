@@ -34,15 +34,15 @@ static func load_external_image(path: String) -> ImageTexture:
 ## A path with no fill gets one, and existing `#ffffff` paint is replaced, so Material icons and white strokes both take the color.
 ## [param scale] is the raster scale passed to [method Image.load_svg_from_string].
 static func tint_svg(path: String, color: Color, scale: float = 1.0) -> ImageTexture:
-	var svg := FileAccess.get_file_as_string(path)
-	if svg.is_empty():
+	var svg_image := FileAccess.get_file_as_string(path)
+	if svg_image.is_empty():
 		return ImageTexture.new()
 	var hex := "#" + color.to_html(false)
-	if not svg.contains("fill="):
-		svg = svg.replace("<path ", "<path fill=\"%s\" " % hex)
-	svg = svg.replace("#" + Color.WHITE.to_html(false), hex)
+	if not svg_image.contains("fill="):
+		svg_image = svg_image.replace("<path ", "<path fill=\"%s\" " % hex)
+	svg_image = svg_image.replace("#" + Color.WHITE.to_html(false), hex)
 	var image := Image.new()
-	if image.load_svg_from_string(svg, scale) != OK:
+	if image.load_svg_from_string(svg_image, scale) != OK:
 		return ImageTexture.new()
 	return ImageTexture.create_from_image(image)
 
@@ -239,9 +239,9 @@ static func create_placeholder_texture(width: int = 160, height: int = 90) -> Im
 		<path d="M65 56l10-10 7 7 5-5 8 8"/>
 	</g>
 	</svg>"""
-	var svg := StringUtils.format(svg_template, width, height, background, border, icon, icon)
+	var svg_image := StringUtils.format(svg_template, width, height, background, border, icon, icon)
 	var image := Image.new()
-	if image.load_svg_from_buffer(svg.to_utf8_buffer()) != OK:
+	if image.load_svg_from_buffer(svg_image.to_utf8_buffer()) != OK:
 		image = Image.create(width, height, false, Image.FORMAT_RGBA8)
 		image.fill(Colors.control_surface)
 	return ImageTexture.create_from_image(image)

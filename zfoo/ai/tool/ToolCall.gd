@@ -46,9 +46,9 @@ static func parse_list(raw: Variant) -> Array[ToolCall]:
 	if typeof(raw) != TYPE_ARRAY:
 		return result
 	for item: Variant in raw:
-		var call := parse(item)
-		if call != null:
-			result.append(call)
+		var tool_call := parse(item)
+		if tool_call != null:
+			result.append(tool_call)
 	return result
 
 

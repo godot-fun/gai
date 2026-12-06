@@ -88,7 +88,6 @@ static func category_for_path(path: String) -> Category:
 	if Fonts.EXTENSIONS.has(extension):
 		return Category.TEXT
 	return Category.GENERIC
-	pass
 
 
 static func color_for_category(category: Category) -> Color:
@@ -108,9 +107,7 @@ static func color_for_category(category: Category) -> Color:
 		Category.TEXT:
 			return text_color
 	return text_color
-	pass
 
 
 static func color_for_path(path: String) -> Color:
 	return color_for_category(category_for_path(path))
-	pass

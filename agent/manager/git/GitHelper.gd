@@ -37,13 +37,11 @@ class Git:
 			argv.append_array(OSUtils.split_command_line(config))
 		argv.append_array(command_args)
 		return argv
-		pass
 
 	## Synchronous twin of [method async_execute_args] — for callers on a path that cannot await,
 	## such as resolving a session file path.
 	func execute_args(command_args: PackedStringArray, include_work_tree: bool = true) -> OSUtils.ExecResult:
 		return OSUtils.execute(build_argv(command_args, include_work_tree), false)
-		pass
 
 	func async_execute(command: String, include_work_tree: bool = true) -> OSUtils.ExecResult:
 		return await async_execute_args(OSUtils.split_command_line(command), include_work_tree)
@@ -63,8 +61,8 @@ class Git:
 	func async_get_head() -> OSUtils.ExecResult:
 		return await async_execute("rev-parse --verify HEAD")
 
-	func async_has_staged_changes(reference: String = "HEAD") -> OSUtils.ExecResult:
-		return await async_execute(StringUtils.format("diff --cached --quiet {} --", reference))
+	func async_has_staged_changes(ref: String = "HEAD") -> OSUtils.ExecResult:
+		return await async_execute(StringUtils.format("diff --cached --quiet {} --", ref))
 
 	func async_commit(message: String) -> OSUtils.ExecResult:
 		return await async_execute_args(PackedStringArray(["commit", "--quiet", "-m", message]))
@@ -72,21 +70,21 @@ class Git:
 	func async_list_commits(max_count: int) -> OSUtils.ExecResult:
 		return await async_execute(StringUtils.format("rev-list --max-count={} HEAD", max_count))
 
-	func async_get_staged_name_status(reference: String) -> OSUtils.ExecResult:
-		return await async_execute(StringUtils.format("diff --cached --name-status {}", reference))
+	func async_get_staged_name_status(ref: String) -> OSUtils.ExecResult:
+		return await async_execute(StringUtils.format("diff --cached --name-status {}", ref))
 
-	func async_get_staged_numstat(reference: String) -> OSUtils.ExecResult:
+	func async_get_staged_numstat(ref: String) -> OSUtils.ExecResult:
 		# Treat renames as one deleted and one added path so every displayed path remains clickable.
-		return await async_execute(StringUtils.format("diff --cached --numstat --no-renames {} --", reference))
+		return await async_execute(StringUtils.format("diff --cached --numstat --no-renames {} --", ref))
 
-	func async_get_staged_diff(reference: String) -> OSUtils.ExecResult:
-		return await async_execute(StringUtils.format("diff --cached --binary {} --", reference))
+	func async_get_staged_diff(ref: String) -> OSUtils.ExecResult:
+		return await async_execute(StringUtils.format("diff --cached --binary {} --", ref))
 
-	func async_get_file_at_reference(reference: String, relative_path: String) -> OSUtils.ExecResult:
-		return await async_execute_args(PackedStringArray(["show", reference + ":" + relative_path]))
+	func async_get_file_at_reference(ref: String, relative_path: String) -> OSUtils.ExecResult:
+		return await async_execute_args(PackedStringArray(["show", ref + ":" + relative_path]))
 
-	func async_checkout_tree(reference: String) -> OSUtils.ExecResult:
-		return await async_execute(StringUtils.format("checkout {} -- :/", reference))
+	func async_checkout_tree(ref: String) -> OSUtils.ExecResult:
+		return await async_execute(StringUtils.format("checkout {} -- :/", ref))
 
 	func async_expire_reflogs() -> OSUtils.ExecResult:
 		return await async_execute("reflog expire --expire=now --all")
@@ -171,7 +169,6 @@ static func read_repo_info(work_tree: String) -> RepoInfo:
 		if StringUtils.is_blank(info.remote_url):
 			info.remote_url = parts[1]
 	return info
-	pass
 
 
 ## Cached positive probe — Git availability only changes across app restarts.
