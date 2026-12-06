@@ -304,10 +304,10 @@ static func get_all_directories_in_folder(folderPath: String, recursive: bool = 
 	if dir == null:
 		return dirs
 	for dir_name in dir.get_directories():
-		var abs := folderPath.path_join(dir_name)
-		dirs.append(abs)
+		var abs_folder := folderPath.path_join(dir_name)
+		dirs.append(abs_folder)
 		if recursive:
-			dirs.append_array(get_all_directories_in_folder(abs, true))
+			dirs.append_array(get_all_directories_in_folder(abs_folder, true))
 	return dirs
 
 

@@ -21,12 +21,12 @@ class ExecResult:
 
 # ----------------------------------------------------------------------------------------------------------------------
 # Public execution API
-static func execute(argv: PackedStringArray, log: bool = true) -> ExecResult:
+static func execute(argv: PackedStringArray, should_log: bool = true) -> ExecResult:
 	var result := ExecResult.new()
 	if argv.is_empty():
 		return result
 
-	if log:
+	if should_log:
 		Log.info("execute command:{}", JSON.stringify(argv))
 
 	var lines: Array = []
@@ -35,20 +35,20 @@ static func execute(argv: PackedStringArray, log: bool = true) -> ExecResult:
 	for line in lines:
 		builder.append(str(line))
 	append_output(result, builder.build_joined(FileUtils.NEWLINE_LF))
-	log_result(argv, result, log)
+	log_result(argv, result, should_log)
 	return result
 
 
-static func async_execute(argv: PackedStringArray, log: bool = true, timeout_millis: int = TimeUtils.MILLIS_PER_HOUR, cancel_scope: CancelScope = null) -> ExecResult:
+static func async_execute(argv: PackedStringArray, should_log: bool = true, timeout_millis: int = TimeUtils.MILLIS_PER_HOUR, cancel_scope: CancelScope = null) -> ExecResult:
 	var result := ExecResult.new()
 	if argv.is_empty():
 		return result
 
-	if log:
+	if should_log:
 		Log.info("async_execute command:{}", JSON.stringify(argv))
 
 	await ExecutorHelper.async_execute_pooled(run_process.bind(argv, result, timeout_millis, cancel_scope))
-	log_result(argv, result, log)
+	log_result(argv, result, should_log)
 	return result
 
 
@@ -97,7 +97,7 @@ static func execute_background(argv: PackedStringArray) -> int:
 static func kill_process(pid: int, wait_millis: int = 1000) -> int:
 	if pid <= 0 or not OS.is_process_running(pid):
 		return OK
-	var err := OK
+	var err: int = OK
 	if is_windows():
 		# OS.kill may leave descendants running, so taskkill handles the whole tree first.
 		err = OS.execute("taskkill.exe", PackedStringArray(["/PID", str(pid), "/T", "/F"]), [], true)
@@ -199,8 +199,8 @@ static func close_pipe(pipe: FileAccess) -> void:
 
 
 # ----------------------------------------------------------------------------------------------------------------------
-static func log_result(argv: PackedStringArray, result: ExecResult, log: bool) -> void:
-	if not log or argv.is_empty():
+static func log_result(argv: PackedStringArray, result: ExecResult, should_log: bool) -> void:
+	if not should_log or argv.is_empty():
 		return
 	var output := result.output.build_string()
 	if not output.is_empty():
