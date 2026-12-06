@@ -39,7 +39,7 @@ static func create(path_or_suffix: String) -> SyntaxHighlighter:
 	if extension.is_empty():
 		extension = file_name.trim_prefix(".")
 	if extension in MarkdownHighlighter.EXTENSIONS:
-		return MarkdownHighlighter.create()
+		return MarkdownHighlighter.new()
 	if extension == "gd":
 		return GdScriptHighlighter.create()
 	if extension in ["json", "jsonc", "json5"]:

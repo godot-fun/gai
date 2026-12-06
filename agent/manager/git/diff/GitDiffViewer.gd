@@ -687,8 +687,14 @@ func resolve_current_path(file: GitDiffFile) -> String:
 ## Both panes use independently-owned highlighters because a SyntaxHighlighter can belong to only
 ## one TextEdit. Rebuilding on theme changes also refreshes every syntax color.
 func apply_syntax_highlighting(file_path: String) -> void:
-	left_edit.syntax_highlighter = CommonHighlighter.create(file_path)
-	right_edit.syntax_highlighter = CommonHighlighter.create(file_path)
+	replace_syntax_highlighter(left_edit, CommonHighlighter.create(file_path))
+	replace_syntax_highlighter(right_edit, CommonHighlighter.create(file_path))
+	pass
+
+
+## Replaces a pane highlighter.
+func replace_syntax_highlighter(edit: CodeEdit, highlighter: SyntaxHighlighter) -> void:
+	edit.syntax_highlighter = highlighter
 	pass
 
 

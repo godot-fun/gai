@@ -9,10 +9,8 @@ extends SyntaxHighlighter
 ##
 ## Composer: line-leading `/skill` → [CodeColors.member]; `@path` → [FileColors] (same bounds as completion; skip `` ` ``).
 ##
-## Region rules run on [member region_highlighter]. [method sync_region_colors] copies the visible editor's
-## [code]font_color[/code] onto that scratch [CodeEdit] — it stays outside the tree, so the theme cache
-## updates only when [method CanvasItem.notification] is sent directly.
-## [CodeHighlighter] start keys must be symbol-only ([code]__[/code] and [code]][/code] are invalid).
+## Region rules are scanned directly from the current line. This keeps the highlighter independent
+## from an extra scratch [CodeEdit] and [CodeHighlighter] object for every Markdown editor.
 
 const EXTENSIONS := ["md", "markdown", "mdown", "mkd", "mdx", "mdc", "mmd", "qmd", "rmd"]
 const ALERT_KEYWORDS := [
@@ -20,82 +18,95 @@ const ALERT_KEYWORDS := [
 	"NOTE", "INFO", "TIP", "IMPORTANT", "WARNING", "CAUTION", "DANGER", "ERROR", "SUCCESS", "QUESTION", "EXAMPLE", "ABSTRACT",
 ]
 
-var region_edit: CodeEdit
-var region_highlighter: CodeHighlighter
+var composer_mode: bool = false
+
+func _init(enable_composer_tokens: bool = false) -> void:
+	composer_mode = enable_composer_tokens
+	pass
 
 
 func _get_line_syntax_highlighting(line: int) -> Dictionary:
 	var text_edit := get_text_edit()
-	if text_edit == null or region_highlighter == null or region_edit == null:
+	if text_edit == null:
 		return {}
 	var line_text := text_edit.get_line(line)
-	var base_color := prose_base_color()
-	sync_region_colors(base_color)
-	region_edit.set_text(line_text)
-	region_highlighter.clear_highlighting_cache()
-	var highlighting := region_highlighter.get_line_syntax_highlighting(0)
+	var base_color := text_edit.get_theme_color("font_color")
+	var highlighting := scan_regions(line_text, base_color)
 	highlight_file_link_destinations(line_text, highlighting, base_color)
-	highlight_composer_tokens(line_text, highlighting)
+	if composer_mode:
+		highlight_composer_tokens(line_text, highlighting)
 	highlighting.sort()
 	return highlighting
-	pass
+
+static func scan_regions(line: String, base_color: Color) -> Dictionary:
+	var highlighting: Dictionary = {0: {"color": base_color}}
+	var index := 0
+	while index < line.length():
+		var character := line[index]
+		if character == "<":
+			if line.substr(index, 4) == "<!--":
+				index = add_region(highlighting, line, index, "<!--", "-->", CodeColors.comment, base_color)
+			else:
+				index = add_region(highlighting, line, index, "<", ">", CodeColors.link, base_color)
+			continue
+		if character == "`" or character == "~":
+			var fence := line.substr(index, 3)
+			if fence == "```" or fence == "~~~":
+				index = add_region(highlighting, line, index, fence, fence, CodeColors.string, base_color)
+				continue
+		if character == '"' or character == "'":
+			index = add_region(highlighting, line, index, character, character, CodeColors.string, base_color)
+			continue
+		if character == "`":
+			index = add_region(highlighting, line, index, "`", "`", CodeColors.string, base_color)
+			continue
+		if character == "[":
+			index = add_region(highlighting, line, index, "[", "]", Colors.info, base_color)
+			continue
+		if character == "*" and line.substr(index, 2) == "**":
+			index = add_region(highlighting, line, index, "**", "**", CodeColors.keyword, base_color)
+			continue
+		if character == "~" and line.substr(index, 2) == "~~":
+			index = add_region(highlighting, line, index, "~~", "~~", CodeColors.comment, base_color)
+			continue
+		if character == "#":
+			highlighting[index] = {"color": CodeColors.declaration}
+			break
+		var alert_length := alert_keyword_length_at(line, index) if is_word_character(character) else 0
+		if alert_length > 0:
+			highlighting[index] = {"color": CodeColors.declaration}
+			highlighting[index + alert_length] = {"color": base_color}
+			index += alert_length
+			continue
+		index += 1
+	return highlighting
 
 
-func prose_base_color() -> Color:
-	var text_edit := get_text_edit()
-	if text_edit != null:
-		return text_edit.get_theme_color("font_color")
-	return Colors.primary_text
-	pass
+static func add_region(highlighting: Dictionary, line: String, start: int, opener: String, closer: String,
+		color: Color, base_color: Color) -> int:
+	var close_start := line.find(closer, start + opener.length())
+	var end := line.length() if close_start == -1 else close_start + closer.length()
+	highlighting[start] = {"color": color}
+	if end < line.length():
+		highlighting[end] = {"color": base_color}
+	return end
 
 
-func sync_region_colors(base_color: Color) -> void:
-	region_edit.add_theme_color_override("font_color", base_color)
-	region_edit.notification(Control.NOTIFICATION_THEME_CHANGED)
-	region_highlighter.number_color = base_color
-	region_highlighter.symbol_color = base_color
-	region_highlighter.function_color = base_color
-	region_highlighter.member_variable_color = base_color
-	region_highlighter.update_cache()
-	pass
+static func alert_keyword_length_at(line: String, start: int) -> int:
+	for keyword: String in ALERT_KEYWORDS:
+		if not line.substr(start, keyword.length()) == keyword:
+			continue
+		var before := line[start - 1] if start > 0 else ""
+		var after_index := start + keyword.length()
+		var after := line[after_index] if after_index < line.length() else ""
+		if is_word_character(before) or is_word_character(after):
+			continue
+		return keyword.length()
+	return 0
 
 
-# ---------------------------------------------------------------------------
-# Static
-# ---------------------------------------------------------------------------
-
-static func create() -> MarkdownHighlighter:
-	var highlighter := MarkdownHighlighter.new()
-	highlighter.region_edit = CodeEdit.new()
-	highlighter.region_highlighter = CodeHighlighter.new()
-	configure(highlighter.region_highlighter)
-	highlighter.region_edit.syntax_highlighter = highlighter.region_highlighter
-	highlighter.sync_region_colors(Colors.primary_text)
-	if not gdf.events.theme_changed.is_connected(highlighter.on_theme_changed):
-		gdf.events.theme_changed.connect(highlighter.on_theme_changed)
-	return highlighter
-
-
-func on_theme_changed() -> void:
-	clear_highlighting_cache()
-	pass
-
-
-static func configure(highlighter: CodeHighlighter) -> void:
-	highlighter.add_color_region('"', '"', CodeColors.string)
-	highlighter.add_color_region("'", "'", CodeColors.string)
-	for word in ALERT_KEYWORDS:
-		highlighter.add_keyword_color(word, CodeColors.declaration)
-	highlighter.add_color_region("```", "```", CodeColors.string)
-	highlighter.add_color_region("~~~", "~~~", CodeColors.string)
-	highlighter.add_color_region("`", "`", CodeColors.string)
-	highlighter.add_color_region("<!--", "-->", CodeColors.comment)
-	highlighter.add_color_region("[", "]", Colors.info)
-	highlighter.add_color_region("<", ">", CodeColors.link)
-	highlighter.add_color_region("#", "", CodeColors.declaration, true)
-	highlighter.add_color_region("**", "**", CodeColors.keyword)
-	highlighter.add_color_region("~~", "~~", CodeColors.comment)
-	pass
+static func is_word_character(character: String) -> bool:
+	return character == "_" or character.to_lower() != character.to_upper() or (character >= "0" and character <= "9")
 
 
 static func color_at_column(region: Dictionary, column: int, base_color: Color) -> Color:
@@ -107,7 +118,6 @@ static func color_at_column(region: Dictionary, column: int, base_color: Color) 
 	if best_key == -1:
 		return base_color
 	return region[best_key]["color"]
-	pass
 
 
 ## HTTP(S) uses a theme-aware promoted [Colors.info], [code]null[/code] keeps [CodeColors.link] for mailto,
@@ -119,43 +129,34 @@ static func syntax_color_for_link_destination(raw_destination: String) -> Varian
 	if path.to_lower().begins_with("mailto:"):
 		return null
 	return FileColors.color_for_path(path)
-	pass
 
 
 ## Paints `(…)` after `](` for inline links only; skips destinations inside `` ` ``.
 static func highlight_file_link_destinations(line: String, highlighting: Dictionary, base_color: Color) -> void:
-	var search_from := 0
-	while true:
-		var link_start := line.find("](", search_from)
-		if link_start == -1:
-			break
-		if is_inside_inline_code(line, link_start):
-			search_from = link_start + 2
+	var inline_code := false
+	var link_start := 0
+	while link_start < line.length():
+		if line[link_start] == "`":
+			inline_code = not inline_code
+			link_start += 1
+			continue
+		if inline_code or line[link_start] != "]" or link_start + 1 >= line.length() or line[link_start + 1] != "(":
+			link_start += 1
 			continue
 		var paren := link_start + 1
-		var dest_start := link_start + 2
+		var dest_start := paren + 1
 		var close := find_link_destination_close(line, dest_start)
 		if close == -1:
-			search_from = dest_start
+			link_start = dest_start
 			continue
 		var raw_destination := line.substr(dest_start, close - dest_start)
 		var destination_color: Variant = syntax_color_for_link_destination(raw_destination)
 		if destination_color == null:
 			destination_color = CodeColors.link
-		for column in range(paren, close + 1):
-			highlighting[column] = {"color": destination_color}
+		highlighting[paren] = {"color": destination_color}
 		if close + 1 < line.length():
 			highlighting[close + 1] = {"color": base_color}
-		search_from = close + 1
-	pass
-
-
-static func is_inside_inline_code(line: String, index: int) -> bool:
-	var tick_count := 0
-	for column in range(index):
-		if line[column] == "`":
-			tick_count += 1
-	return tick_count % 2 == 1
+		link_start = close + 1
 	pass
 
 
@@ -168,24 +169,33 @@ static func find_link_destination_close(line: String, dest_start: int) -> int:
 			return -1
 		return line.find(")", gt + 1)
 	return line.find(")", dest_start)
-	pass
 
 
 static func highlight_composer_tokens(line: String, highlighting: Dictionary) -> void:
 	var slash_start := line.length() - line.strip_edges(true, false).length()
+	var slash_end := slash_start
 	if slash_start < line.length() and line[slash_start] == "/":
-		var slash_end := slash_start + 1
+		slash_end += 1
 		while slash_end < line.length() and line[slash_end] != " " and line[slash_end] != "\t":
 			slash_end += 1
-		for column in range(slash_start, slash_end):
-			if not is_inside_inline_code(line, column):
-				highlighting[column] = {"color": CodeColors.member}
+	var inline_code := false
 	for column in range(line.length()):
-		if line[column] != "@" or ChatInputFileCompletion.mention_start(line.substr(0, column + 1)) != column:
+		var character := line[column]
+		if character == "`":
+			inline_code = not inline_code
+			continue
+		if inline_code:
+			continue
+		if column >= slash_start and column < slash_end:
+			highlighting[column] = {"color": CodeColors.member}
+		if character != "@" or ChatInputFileCompletion.mention_start(line.substr(0, column + 1)) != column:
 			continue
 		var mention_end := ChatInputFileCompletion.token_end(line, column + 1)
 		var mention_color := FileColors.color_for_path(line.substr(column + 1, mention_end - column - 1))
+		var mention_inline_code := false
 		for paint_at in range(column, mention_end):
-			if not is_inside_inline_code(line, paint_at):
+			if line[paint_at] == "`":
+				mention_inline_code = not mention_inline_code
+			elif not mention_inline_code:
 				highlighting[paint_at] = {"color": mention_color}
 	pass

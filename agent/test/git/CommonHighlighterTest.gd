@@ -14,8 +14,10 @@ static func palette_matches_godot_editor_test() -> void:
 static func recognizes_bare_suffix_test() -> void:
 	var script := CommonHighlighter.create("gd")
 	assert(script is GdScriptHighlighter)
-	assert(CommonHighlighter.create("md") is MarkdownHighlighter)
-	assert(CommonHighlighter.create(".md") is MarkdownHighlighter)
+	var markdown := CommonHighlighter.create("md") as MarkdownHighlighter
+	var dotted_markdown := CommonHighlighter.create(".md") as MarkdownHighlighter
+	assert(markdown != null)
+	assert(dotted_markdown != null)
 	var docker := CommonHighlighter.create("Dockerfile")
 	assert(docker.get_keyword_color("FROM") == CodeColors.declaration)
 	pass
@@ -79,18 +81,8 @@ static func recognizes_extended_languages_test() -> void:
 	assert(not typescript.has_color_region("#"))
 	var jsx := CommonHighlighter.create("Button.tsx")
 	assert(jsx.has_color_region("<"))
-	var markdown := MarkdownHighlighter.create()
-	var markdown_regions := markdown.region_highlighter
+	var markdown := MarkdownHighlighter.new(true)
 	assert(markdown is MarkdownHighlighter)
-	assert(markdown_regions.has_color_region("```"))
-	assert(markdown_regions.has_color_region("["))
-	assert(not markdown_regions.has_color_region("("))
-	assert(not markdown_regions.has_keyword_color("https://"))
-	assert(markdown_regions.has_color_region("#"))
-	assert(markdown_regions.has_color_region("**"))
-	assert(markdown_regions.has_color_region("~~"))
-	assert(markdown_regions.has_color_region("<"))
-	assert(markdown_regions.get_keyword_color("NOTE") == CodeColors.declaration)
 	var markdown_edit := CodeEdit.new()
 	CodeEditStyle.apply_base(markdown_edit)
 	assert(markdown_edit.get_theme_color("font_readonly_color") == Colors.disabled_text)
@@ -149,8 +141,7 @@ static func recognizes_extended_languages_test() -> void:
 	assert(MarkdownHighlighter.color_at_column(mention_line, mention_at, prose_color) == CodeColors.string)
 	markdown_edit.free()
 	var mdx := CommonHighlighter.create("docs/page.mdx") as MarkdownHighlighter
-	assert(mdx.region_highlighter.has_color_region("`"))
-	assert(mdx.region_highlighter.has_color_region("<"))
+	assert(mdx is MarkdownHighlighter)
 	var sconstruct := CommonHighlighter.create("SConstruct")
 	assert(sconstruct.get_keyword_color("lambda") == CodeColors.keyword)
 	assert(sconstruct.has_color_region("#"))
