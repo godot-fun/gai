@@ -142,9 +142,9 @@ func reset() -> void:
 
 ## Big bang: the swarm is scattered into a primordial shell and condenses into the galaxy.
 func rebirth() -> void:
-	var seed := galaxy_angle
+	var angular_seed := galaxy_angle
 	reset()
-	galaxy_angle = seed
+	galaxy_angle = angular_seed
 	birth = 0.0
 	birthing = true
 	flash = 1.0

@@ -119,10 +119,10 @@ func set_phase(phase: OrbPhase.Phase) -> void:
 
 
 func spawn_sentence(text: String) -> void:
-	var len := text.length()
-	var short := len <= SHORT_SENTENCE_LEN
-	var font_size := (34 if len <= 14 else 22) if short else (16 if len > 48 else 18)
-	var pixel_size := (0.0022 if len <= 14 else 0.0016) if short else (0.00135 if len > 48 else 0.00155)
+	var text_length := text.length()
+	var short := text_length <= SHORT_SENTENCE_LEN
+	var font_size := (34 if text_length <= 14 else 22) if short else (16 if text_length > 48 else 18)
+	var pixel_size := (0.0022 if text_length <= 14 else 0.0016) if short else (0.00135 if text_length > 48 else 0.00155)
 	var label := Label3D.new()
 	label.font = Fonts.regular()
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED

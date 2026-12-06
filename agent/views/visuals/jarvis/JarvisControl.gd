@@ -77,8 +77,8 @@ func build_scene() -> void:
 	pass
 
 
-func set_visual_visible(show: bool, animated: bool) -> void:
-	set_orb_visible(show, animated)
+func set_visual_visible(should_show: bool, animated: bool) -> void:
+	set_orb_visible(should_show, animated)
 	pass
 
 
@@ -141,8 +141,8 @@ func stop_orb_tween() -> void:
 	pass
 
 
-func set_orb_visible(show: bool, animated: bool) -> void:
-	if not show:
+func set_orb_visible(should_show: bool, animated: bool) -> void:
+	if not should_show:
 		if not visible:
 			return
 		stop_orb_tween()

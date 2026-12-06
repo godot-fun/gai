@@ -583,16 +583,16 @@ func draw_bead(center: Vector2, radius: float, color: Color, alpha: float) -> vo
 func draw_seal() -> void:
 	var rect := frame_rect()
 	var radius := bead_radius()
-	var element_size := radius * 2.7
-	var center := Vector2(rect.position.x - element_size * 0.15, rect.position.y + element_size * 0.25)
+	var seal_size := radius * 2.7
+	var center := Vector2(rect.position.x - seal_size * 0.15, rect.position.y + seal_size * 0.25)
 	var points := PackedVector2Array()
 	for index in range(4):
 		var heading := -0.07 + TAU * float(index) / 4.0 + PI * 0.25
-		points.append(center + Vector2.from_angle(heading) * element_size * 0.66)
+		points.append(center + Vector2.from_angle(heading) * seal_size * 0.66)
 	draw_colored_polygon(points, VisualColor.stroke(seal_color, 0.4 / VisualColor.ink_alpha()))
 	points.append(points[0])
 	draw_polyline(points, VisualColor.stroke(seal_color, 0.72), maxf(1.0, radius * 0.1), true)
-	var glyph_size := int(element_size * 0.74)
+	var glyph_size := int(seal_size * 0.74)
 	draw_centered_text(center + Vector2(0.0, glyph_size * 0.36), "算", Fonts.bold(), glyph_size,
 		VisualColor.stroke(paper_color, 0.88))
 	pass
@@ -601,12 +601,12 @@ func draw_seal() -> void:
 ## The count rides on a riveted plate above the frame, like a maker's tag on the instrument.
 func draw_value() -> void:
 	var rect := frame_rect()
-	var element_size := clampi(int(bead_radius() * 0.95), Typography.label_medium, Typography.headline_small)
+	var font_size := clampi(int(bead_radius() * 0.95), Typography.label_medium, Typography.headline_small)
 	var text := str(value)
 	var font := Fonts.bold()
-	var text_width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, element_size).x
+	var text_width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	var plate_width := maxf(text_width + bead_radius() * 3.4, rect.size.x * 0.12)
-	var plate_height := element_size * 1.95
+	var plate_height := font_size * 1.95
 	var plate := Rect2(Vector2(rect.position.x + rect.size.x * 0.5 - plate_width * 0.5,
 		rect.position.y - plate_height - bead_radius() * 0.5), Vector2(plate_width, plate_height))
 	draw_rect(plate, VisualColor.stroke(frame_color, 0.16 / VisualColor.ink_alpha()))
@@ -615,11 +615,11 @@ func draw_value() -> void:
 	for side: float in [-1.0, 1.0]:
 		draw_circle(Vector2(plate.get_center().x + side * (plate_width * 0.5 - plate_height * 0.3), plate.get_center().y), rivet,
 			VisualColor.stroke(frame_color.lightened(0.55), 0.5))
-	draw_centered_text(Vector2(plate.get_center().x, plate.get_center().y + element_size * 0.37), text, font, element_size,
+	draw_centered_text(Vector2(plate.get_center().x, plate.get_center().y + font_size * 0.37), text, font, font_size,
 		VisualColor.stroke(accent_color, 0.88))
 	if preview_value <= value or clearing:
 		return
 	var ghost := StringUtils.format(I18n.t("agent.visuals.abacus_preview"), preview_value - value)
-	draw_centered_text(Vector2(plate.get_center().x, plate.position.y - element_size * 0.5), ghost, Fonts.regular(), element_size - 2,
+	draw_centered_text(Vector2(plate.get_center().x, plate.position.y - font_size * 0.5), ghost, Fonts.regular(), font_size - 2,
 		VisualColor.stroke(accent_color, 0.42))
 	pass

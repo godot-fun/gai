@@ -244,7 +244,7 @@ func measure(root: Node, excluded: Array[Node], bh: Vector2) -> int:
 	var controls: Array[Control] = []
 	_collect_controls(root, excluded, controls)
 	var found: Array[Dictionary] = []
-	var seed := 7
+	var random_seed := 7
 	for control: Control in controls:
 		if not is_instance_valid(control) or control.is_queued_for_deletion():
 			continue
@@ -262,8 +262,8 @@ func measure(root: Node, excluded: Array[Node], bh: Vector2) -> int:
 		# children but at the container's rect, which shows the page twice at two scales.
 		if not _is_leaf_content(control):
 			continue
-		seed = (seed * 16807) % 2147483647
-		var rnd := float(seed) / 2147483647.0
+		random_seed = (random_seed * 16807) % 2147483647
+		var rnd := float(random_seed) / 2147483647.0
 		found.append({
 			"node": control,
 			"kind": Kind.LABEL if (control is Label or control is RichTextLabel) else Kind.BLOCK,
@@ -362,12 +362,12 @@ func begin_destroy(root: Node, excluded: Array[Node], bh: Vector2) -> void:
 ## Staggers the handover: the closest element goes first, the far ones follow.
 func begin_release() -> void:
 	releasing = true
-	var seed := 99
+	var random_seed := 99
 	for body: Dictionary in bodies:
 		if body["state"] != St.HOME:
 			continue
-		seed = (seed * 16807) % 2147483647
-		var rnd := float(seed) / 2147483647.0
+		random_seed = (random_seed * 16807) % 2147483647
+		var rnd := float(random_seed) / 2147483647.0
 		body["release_at"] = time + 0.75 + float(body["rank"]) * 4.2 + rnd * 0.3
 		body["fly_duration"] = 0.55 + rnd * 0.4
 		body["spin"] = randf_range(0.8, 1.9) * (1.0 if rnd > 0.5 else -1.0)
@@ -683,7 +683,7 @@ func _gold_color() -> Color:
 	return Color(1.0, 0.5, 0.14).lerp(Color(1.0, 0.8, 0.42), randf_range(0.0, 0.75))
 
 
-func _spawn_beam(angle: float, radius: float, color: Color, element_size: float, life: float) -> void:
+func _spawn_beam(angle: float, radius: float, color: Color, beam_scale: float, life: float) -> void:
 	if beam_cap <= 0:
 		return
 	var index := beam_head
@@ -709,7 +709,7 @@ func _spawn_beam(angle: float, radius: float, color: Color, element_size: float,
 	# A short random delay makes the rays appear gradually instead of popping in as a group.
 	beam_life[index] = -randf_range(0.0, 0.5)
 	beam_max_life[index] = life
-	beam_size[index] = maxf(element_size, 0.35)
+	beam_size[index] = maxf(beam_scale, 0.35)
 	# Every filament gets its own orbital rate and arc length so the ring reads as a crowd
 	# of separate golden rays instead of a single rotating texture.
 	beam_rate[index] = randf_range(0.72, 1.35)
@@ -946,11 +946,11 @@ func _build_beam_geometry() -> void:
 		var direction := velocity / speed if speed > 0.5 else Vector2(1.0, 0.0)
 		# Length follows the spark's own speed (like the reference's particle streaks), so
 		# fast embers are long and slow ones are short — never a uniform ring of arcs.
-		var element_size := beam_size[index]
-		var length := clampf(element_size * 2.0 + speed * 0.075, 3.0, 92.0)
+		var beam_scale := beam_size[index]
+		var length := clampf(beam_scale * 2.0 + speed * 0.075, 3.0, 92.0)
 		var tail := point - direction * length
 		var normal := Vector2(-direction.y, direction.x)
-		var width := 1.1 + element_size * 0.85
+		var width := 1.1 + beam_scale * 0.85
 		var half_width := normal * (width * 0.5)
 		var corners := PackedVector2Array([
 			tail - half_width,

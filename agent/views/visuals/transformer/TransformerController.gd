@@ -42,11 +42,11 @@ func _ready() -> void:
 	pass
 
 
-func set_visual_visible(show: bool, animated: bool) -> void:
+func set_visual_visible(should_show: bool, animated: bool) -> void:
 	if active_tween != null and active_tween.is_valid():
 		active_tween.kill()
 	active_tween = null
-	if show:
+	if should_show:
 		visible = true
 		modulate.a = 1.0
 		return

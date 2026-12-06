@@ -269,8 +269,8 @@ func push_uniforms() -> void:
 	pass
 
 
-func set_visual_visible(show: bool, animated: bool) -> void:
-	super.set_visual_visible(show, animated)
+func set_visual_visible(should_show: bool, animated: bool) -> void:
+	super.set_visual_visible(should_show, animated)
 	push_uniforms()
 	pass
 

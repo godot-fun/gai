@@ -475,8 +475,8 @@ func resolve_neuron_collisions(pairs: Array[Vector2i], collision_distance: float
 func neuron_instance_transform(index: int) -> Transform3D:
 	var is_inner := neuron_layers[index] == LAYER_INNER
 	var scale_factor := 0.78 + float(index % 5) * 0.035 if is_inner else 0.85 + float(index % 5) * 0.04
-	var basis := Basis.IDENTITY.scaled(Vector3.ONE * scale_factor)
-	return Transform3D(basis, neuron_positions[index])
+	var transform_basis := Basis.IDENTITY.scaled(Vector3.ONE * scale_factor)
+	return Transform3D(transform_basis, neuron_positions[index])
 
 
 func refresh_multimesh_transforms() -> void:

@@ -109,8 +109,8 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 		var playing_id := playing_call.id
 		if not pending_results.has(playing_id):
 			pending_results[playing_id] = fallback_result
-	for call: QueuedToolCall in pending_calls:
-		var pending_id := call.id
+	for pending_call: QueuedToolCall in pending_calls:
+		var pending_id := pending_call.id
 		if not pending_results.has(pending_id):
 			pending_results[pending_id] = fallback_result
 	core_pulse = 1.0
@@ -635,18 +635,18 @@ func draw_family_motif(center: Vector2, radius: float, family: int, color: Color
 
 func draw_completion_dust(center: Vector2) -> void:
 	var accent := visual_accent() if not ended_with_error else Colors.error
-	var ease := completion * completion
+	var easing := completion * completion
 	for index in range(DUST_COUNT):
 		var angle := float(index) * GOLDEN_ANGLE + elapsed * 0.2
-		var distance := (40.0 + float(index % 17) * 18.0) * (0.35 + ease * 1.4)
+		var distance := (40.0 + float(index % 17) * 18.0) * (0.35 + easing * 1.4)
 		var pos := center + Vector2.from_angle(angle) * distance
-		var alpha := (1.0 - ease) * (0.15 + float(index % 4) * 0.08)
+		var alpha := (1.0 - easing) * (0.15 + float(index % 4) * 0.08)
 		draw_circle(pos, 1.2 + float(index % 3) * 0.7, VisualColor.stroke(accent, alpha))
 	for index in range(nodes.size()):
 		var node_pos := node_position(index, nodes.size(), center)
 		var outward := (node_pos - center).normalized()
-		var dust_pos := node_pos + outward * ease * 48.0
-		draw_circle(dust_pos, 2.4 * (1.0 - ease), VisualColor.stroke(accent, (1.0 - ease) * 0.45))
+		var dust_pos := node_pos + outward * easing * 48.0
+		draw_circle(dust_pos, 2.4 * (1.0 - easing), VisualColor.stroke(accent, (1.0 - easing) * 0.45))
 	pass
 
 
@@ -695,12 +695,12 @@ func layer_spread(layer_from_inside: int, layer_count: int) -> float:
 	var span := slot * 1.12
 	if completing:
 		var collapse := 1.0 - field_spread
-		var start := float(layer_count - 1 - index) * slot
-		var done := clampf((collapse - start) / span, 0.0, 1.0)
+		var collapse_start := float(layer_count - 1 - index) * slot
+		var done := clampf((collapse - collapse_start) / span, 0.0, 1.0)
 		var remain := 1.0 - done
 		return remain * remain * (3.0 - 2.0 * remain)
-	var start := float(index) * slot
-	var local := clampf((field_spread - start) / span, 0.0, 1.0)
+	var expand_start := float(index) * slot
+	var local := clampf((field_spread - expand_start) / span, 0.0, 1.0)
 	return local * local * (3.0 - 2.0 * local)
 
 

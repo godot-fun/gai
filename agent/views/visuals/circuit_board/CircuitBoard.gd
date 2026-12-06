@@ -467,7 +467,7 @@ func bind_components() -> void:
 	pass
 
 
-func spawn_pulse(seed: int, inward: bool, color: Color, delay: float, key_event: bool = false) -> void:
+func spawn_pulse(seed_value: int, inward: bool, color: Color, delay: float, key_event: bool = false) -> void:
 	if traces.is_empty() or pulses.size() >= MAX_PULSES:
 		return
 	var candidates: Array[int] = []
@@ -476,7 +476,7 @@ func spawn_pulse(seed: int, inward: bool, color: Color, delay: float, key_event:
 			candidates.append(index)
 	if candidates.is_empty():
 		return
-	var trace_index := candidates[posmod(seed, candidates.size())]
+	var trace_index := candidates[posmod(seed_value, candidates.size())]
 	pulses.append({"trace": trace_index, "distance": -delay * 290.0, "inward": inward, "color": color, "key_event": key_event})
 	pass
 

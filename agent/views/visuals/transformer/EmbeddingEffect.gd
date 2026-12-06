@@ -292,9 +292,9 @@ func update_rgb_star_twinkle() -> void:
 	pass
 
 
-func create_square_mesh(element_size: float) -> QuadMesh:
+func create_square_mesh(square_size: float) -> QuadMesh:
 	var mesh := QuadMesh.new()
-	mesh.size = Vector2(element_size, element_size)
+	mesh.size = Vector2(square_size, square_size)
 	return mesh
 
 

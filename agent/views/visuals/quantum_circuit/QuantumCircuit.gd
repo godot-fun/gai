@@ -477,11 +477,11 @@ func lensed_wire_y(x: float, y: float) -> float:
 	return y + direction * influence * maxf(0.0, 1.0 - absf(vertical_distance) / radius) * 24.0
 
 
-func draw_decoherent_wire(left: float, right: float, y: float, amount: float, seed: int) -> void:
+func draw_decoherent_wire(left: float, right: float, y: float, amount: float, seed_value: int) -> void:
 	var previous := Vector2(left, y)
 	for index in range(1, 39):
 		var x := lerpf(left, right, float(index) / 38.0)
-		var current := Vector2(x, y + sin(index * 5.13 + seed * 2.7 + elapsed * 18.0) * amount * 7.0)
+		var current := Vector2(x, y + sin(index * 5.13 + seed_value * 2.7 + elapsed * 18.0) * amount * 7.0)
 		if index % 7 != 0:
 			draw_line(previous, current, VisualColor.stroke(Colors.error, 0.25 + amount * 0.5), 1.1, true)
 		previous = current

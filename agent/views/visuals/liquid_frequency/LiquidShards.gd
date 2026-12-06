@@ -204,8 +204,8 @@ func write_transforms() -> void:
 				drawn[index] = 0
 			continue
 		drawn[index] = 1
-		var basis := Basis(axes[index], spins[index] + spin_offsets[index]) * size
-		multimesh.set_instance_transform(index, Transform3D(basis, positions[index]))
+		var transform_basis := Basis(axes[index], spins[index] + spin_offsets[index]) * size
+		multimesh.set_instance_transform(index, Transform3D(transform_basis, positions[index]))
 	pass
 
 
@@ -443,16 +443,16 @@ static func build_crystal_mesh() -> ArrayMesh:
 	return surface.commit()
 
 
-static func append_crystal(surface: SurfaceTool, basis: Basis, offset: Vector3, size: float) -> void:
+static func append_crystal(surface: SurfaceTool, transform_basis: Basis, offset: Vector3, size: float) -> void:
 	var top := Vector3(0.0, 1.0, 0.0)
 	var bottom := Vector3(0.0, -1.0, 0.0)
 	for index in 4:
 		var a: Vector3 = RING[index]
 		var b: Vector3 = RING[(index + 1) % 4]
-		surface.add_vertex(offset + basis * (top * size))
-		surface.add_vertex(offset + basis * (a * size))
-		surface.add_vertex(offset + basis * (b * size))
-		surface.add_vertex(offset + basis * (bottom * size))
-		surface.add_vertex(offset + basis * (b * size))
-		surface.add_vertex(offset + basis * (a * size))
+		surface.add_vertex(offset + transform_basis * (top * size))
+		surface.add_vertex(offset + transform_basis * (a * size))
+		surface.add_vertex(offset + transform_basis * (b * size))
+		surface.add_vertex(offset + transform_basis * (bottom * size))
+		surface.add_vertex(offset + transform_basis * (b * size))
+		surface.add_vertex(offset + transform_basis * (a * size))
 	pass

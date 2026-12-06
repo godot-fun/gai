@@ -133,10 +133,10 @@ func apply_text_label_layout(label: Label) -> void:
 	pass
 
 
-func set_revealed(revealed: bool) -> void:
+func set_revealed(should_reveal: bool) -> void:
 	stop_reveal_tween()
-	self.revealed = revealed
-	if not revealed:
+	self.revealed = should_reveal
+	if not should_reveal:
 		apply_neon_colors(VisualColor.appearance_color(ThemeColor.accent_theme_color()))
 		id_label.text = str(token_id)
 		id_label.modulate.a = 0.0

@@ -105,8 +105,8 @@ static func window_breathing_is_sparse_and_bounded_test() -> void:
 	var building := PixelBuilding.new()
 	building.elapsed = 1.7
 	var breathing_count := 0
-	for seed in range(1000):
-		var pulse := building.window_light_pulse(seed)
+	for sample_seed in range(1000):
+		var pulse := building.window_light_pulse(sample_seed)
 		assert(pulse >= 0.78 and pulse <= 1.0)
 		if pulse < 0.999:
 			breathing_count += 1

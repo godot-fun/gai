@@ -111,15 +111,15 @@ func fade_in_seconds() -> float:
 	return 0.6
 
 
-func set_visual_visible(show: bool, animated: bool) -> void:
+func set_visual_visible(should_show: bool, animated: bool) -> void:
 	# Hide the render pipeline before starting the base fade. Otherwise a capture that
 	# completes in the same frame can briefly restore the last visible frame.
-	if not show:
+	if not should_show:
 		view_wanted = false
 		if pipeline != null:
 			pipeline.visible = false
-	super.set_visual_visible(show, animated)
-	if show:
+		super.set_visual_visible(should_show, animated)
+	if should_show:
 		view_wanted = true
 	pass
 

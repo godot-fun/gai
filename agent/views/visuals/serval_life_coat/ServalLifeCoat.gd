@@ -627,12 +627,12 @@ func update_life(delta: float, time: float) -> void:
 		var current := glow[blob]
 		var eased := current + (goal - current) * (rise if goal > current else fall)
 		glow[blob] = 0.0 if eased < 0.004 and goal <= 0.0 else eased
-	var ease := 1.0 - exp(-delta / FADE)
+	var easing := 1.0 - exp(-delta / FADE)
 	# hover breath: the 7.2 strength breathes ±20% at 2 rad/s.
 	var strength := (HOVER_STRENGTH * (1.0 + sin(time * 2.0) * 0.2)) * (1.0 + stream_energy * 0.35)
 	for active_index in range(active.size()):
 		var index := active[active_index]
-		var level := intensity[index] + (INK_LEVEL - intensity[index]) * ease
+		var level := intensity[index] + (INK_LEVEL - intensity[index]) * easing
 		intensity[index] = level
 		var value := level
 		var blob := ids[index]

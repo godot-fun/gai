@@ -122,7 +122,7 @@ func animate_gate_layer(tokens: Array[LlamaHelper.Token], labels: Array[Node], c
 		var label := labels[token_index] as Label3D
 		thresholds[token_index] = clampf((label.global_position - start).dot(sweep) / sweep_length_squared, 0.08, 0.92) if label != null else 1.0
 	var ghost_marks := [0.2, 0.43, 0.67]
-	var next_ghost := 0
+	var next_ghost: Array[int] = [0]
 	var surface := gate.get_node("Surface") as MeshInstance3D
 	var shader_material := surface.material_override as ShaderMaterial
 	var travel := remember_tween(create_tween())
@@ -133,9 +133,9 @@ func animate_gate_layer(tokens: Array[LlamaHelper.Token], labels: Array[Node], c
 		if shader_material != null:
 			shader_material.set_shader_parameter("progress", progress + float(layer_index) * 0.17)
 			shader_material.set_shader_parameter("intensity", 0.72 + sin(progress * PI) * 0.45)
-		while next_ghost < ghost_marks.size() and progress >= ghost_marks[next_ghost]:
+		while next_ghost[0] < ghost_marks.size() and progress >= ghost_marks[next_ghost[0]]:
 			spawn_gate_afterimage(gate, color, generation)
-			next_ghost += 1
+			next_ghost[0] += 1
 		for token_index in count:
 			if impacted[token_index] != 0 or progress < thresholds[token_index]:
 				continue
@@ -211,11 +211,11 @@ func create_matrix_gate(color: Color, layer_index: int) -> Node3D:
 	return gate
 
 
-func create_frame_edge(pos: Vector3, element_size: Vector3, color: Color) -> MeshInstance3D:
+func create_frame_edge(pos: Vector3, frame_size: Vector3, color: Color) -> MeshInstance3D:
 	var edge := MeshInstance3D.new()
 	edge.name = "FrameEdge"
 	var box := BoxMesh.new()
-	box.size = element_size
+	box.size = frame_size
 	edge.mesh = box
 	edge.position = pos
 	var base_material := StandardMaterial3D.new()

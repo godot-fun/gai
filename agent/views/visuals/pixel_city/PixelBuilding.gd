@@ -211,8 +211,8 @@ func draw_windows() -> void:
 		if profile != null and posmod(row, profile.dark_floor_period()) == profile.dark_floor_phase():
 			continue
 		for column in range(columns):
-			var seed := world_index * 101 + row * 17 + column
-			if PixelCity.stable_random(seed, 71) > window_lit_ratio():
+			var cell_seed := world_index * 101 + row * 17 + column
+			if PixelCity.stable_random(cell_seed, 71) > window_lit_ratio():
 				continue
 			var alpha := 0.16 + night_light * 0.42 + city_energy * 0.16
 			alpha *= clampf(body_opacity / 0.22, 0.55, 1.0)
@@ -222,7 +222,7 @@ func draw_windows() -> void:
 			var window_rect := Rect2(window_position, window_size)
 			if not body_contains(window_rect):
 				continue
-			alpha *= window_light_pulse(seed)
+			alpha *= window_light_pulse(cell_seed)
 			var window_color := window_light_color()
 			window_color.a = minf(alpha, 0.82)
 			draw_rect(window_rect, window_color)
@@ -258,9 +258,9 @@ func emits_window_light() -> bool:
 
 ## Only a small deterministic subset breathes, so the skyline feels inhabited
 ## without turning every window into a synchronized signboard.
-func window_light_pulse(seed: int) -> float:
-	if PixelCity.stable_random(seed, 97) > 0.07:
+func window_light_pulse(seed_value: int) -> float:
+	if PixelCity.stable_random(seed_value, 97) > 0.07:
 		return 1.0
-	var duration := lerpf(3.8, 6.4, PixelCity.stable_random(seed, 101))
-	var phase := elapsed * TAU / duration + PixelCity.stable_random(seed, 103) * TAU
+	var duration := lerpf(3.8, 6.4, PixelCity.stable_random(seed_value, 101))
+	var phase := elapsed * TAU / duration + PixelCity.stable_random(seed_value, 103) * TAU
 	return 0.78 + (0.5 + 0.5 * sin(phase)) * 0.22

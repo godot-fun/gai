@@ -340,9 +340,9 @@ func gai_word_fit(frame: Vector2) -> float:
 	return clampf(minf(fit_width, fit_height), 0.15, 1.0)
 
 
-func set_visual_visible(show: bool, animated: bool) -> void:
-	super.set_visual_visible(show, animated)
-	if show:
+func set_visual_visible(should_show: bool, animated: bool) -> void:
+	super.set_visual_visible(should_show, animated)
+	if should_show:
 		push_uniforms()
 	pass
 

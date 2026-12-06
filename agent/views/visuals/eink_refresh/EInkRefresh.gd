@@ -231,9 +231,9 @@ func step_panel(delta: float) -> void:
 	if fast_timer >= FAST_INTERVAL and pending_fast:
 		fast_timer = 0.0
 		pending_fast = false
-		var element_size := Vector2(rng.randf_range(0.08, 0.22), LINE_HEIGHT * rng.randf_range(1.0, 2.5))
-		var origin := Vector2(rng.randf_range(LINE_LEFT, LINE_RIGHT - element_size.x), clampf(caret.y + rng.randf_range(-0.12, 0.12), LINE_TOP, LINE_BOTTOM))
-		add_refresh(Rect2(origin, element_size), MODE_FAST, FAST_SECONDS)
+		var refresh_size := Vector2(rng.randf_range(0.08, 0.22), LINE_HEIGHT * rng.randf_range(1.0, 2.5))
+		var origin := Vector2(rng.randf_range(LINE_LEFT, LINE_RIGHT - refresh_size.x), clampf(caret.y + rng.randf_range(-0.12, 0.12), LINE_TOP, LINE_BOTTOM))
+		add_refresh(Rect2(origin, refresh_size), MODE_FAST, FAST_SECONDS)
 	for index in range(refreshes.size() - 1, -1, -1):
 		var refresh := refreshes[index]
 		refresh.progress += delta / refresh.duration

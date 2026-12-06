@@ -38,7 +38,7 @@ class FloatingBodyState extends RefCounted:
 	var rotation: float = 0.0
 	var angular_velocity: float = 0.0
 	var mass: float = 1.0
-	var seed: float = 0.5
+	var body_seed: float = 0.5
 	var is_sidebar: bool = false
 	var motion_scale: float = 1.0
 	var participation: float = 1.0
@@ -47,7 +47,7 @@ class FloatingBodyState extends RefCounted:
 	func _init(p_control: Control, p_mass: float, p_seed: float, p_is_sidebar: bool = false, p_motion_scale: float = 1.0) -> void:
 		control = p_control
 		mass = p_mass
-		seed = p_seed
+		body_seed = p_seed
 		is_sidebar = p_is_sidebar
 		motion_scale = p_motion_scale
 		pass
@@ -177,9 +177,9 @@ func pulse(strength: float, requested_direction: float = 0.0) -> void:
 	reaction_impulse += Vector2(lateral_impulse, gravity_direction * strength * 72.0)
 	for body: FloatingBodyState in bodies:
 		var membership := body.participation if body.is_sidebar else 1.0
-		var impulse_scale := (0.82 + body.seed * 0.36) * body.motion_scale * membership / body.mass
+		var impulse_scale := (0.82 + body.body_seed * 0.36) * body.motion_scale * membership / body.mass
 		body.velocity += reaction_impulse * impulse_scale * 0.22
-		body.angular_velocity += (body.seed - 0.5) * strength * 0.032 / body.mass
+		body.angular_velocity += (body.body_seed - 0.5) * strength * 0.032 / body.mass
 	pass
 
 
@@ -232,7 +232,7 @@ func step_bodies(delta: float) -> void:
 			body.velocity *= 0.72
 		var angular_attachment := lerpf(17.0, 2.4, released)
 		var angular_damping := lerpf(8.5, 1.1, released)
-		var torque := (body.seed - 0.5) * released * 0.025 * body.motion_scale
+		var torque := (body.body_seed - 0.5) * released * 0.025 * body.motion_scale
 		var angular_acceleration := (torque - body.rotation * angular_attachment - body.angular_velocity * angular_damping) / body.mass
 		body.angular_velocity += angular_acceleration * safe_delta
 		body.rotation = clampf(body.rotation + body.angular_velocity * safe_delta, -0.055, 0.055)
@@ -305,16 +305,16 @@ func refresh_bodies() -> void:
 	for control: Control in sidebar_rows:
 		var body := find_body_for_control(control)
 		if body == null:
-			var seed := instance_seed(control.get_instance_id())
-			body = FloatingBodyState.new(control, semantic_mass(control, control.get_global_rect()) * SIDEBAR_MASS_SCALE, seed, true, SIDEBAR_MOTION_SCALE)
+			var body_seed := instance_seed(control.get_instance_id())
+			body = FloatingBodyState.new(control, semantic_mass(control, control.get_global_rect()) * SIDEBAR_MASS_SCALE, body_seed, true, SIDEBAR_MOTION_SCALE)
 			body.participation = 0.0
 		body.target_participation = 1.0
 		retained.append(body)
 	for control: Control in visible_bubbles:
 		var body := find_body_for_control(control)
 		if body == null:
-			var seed := instance_seed(control.get_instance_id())
-			body = FloatingBodyState.new(control, semantic_mass(control, control.get_global_rect()), seed)
+			var body_seed := instance_seed(control.get_instance_id())
+			body = FloatingBodyState.new(control, semantic_mass(control, control.get_global_rect()), body_seed)
 		retained.append(body)
 	bodies = retained
 	update_body_rects()

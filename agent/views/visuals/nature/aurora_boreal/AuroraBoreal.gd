@@ -267,10 +267,10 @@ func layout_scene() -> void:
 	pass
 
 
-func set_visual_visible(show: bool, animated: bool) -> void:
-	super.set_visual_visible(show, animated)
+func set_visual_visible(should_show: bool, animated: bool) -> void:
+	super.set_visual_visible(should_show, animated)
 	if composite_viewport != null:
-		composite_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if show else SubViewport.UPDATE_DISABLED
+		composite_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if should_show else SubViewport.UPDATE_DISABLED
 	pass
 
 

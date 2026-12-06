@@ -196,10 +196,10 @@ func spawn_vehicle(tool_call_id: String, tool_name: String) -> void:
 	var vehicle := PixelVehicle.new()
 	vehicle.name = "Vehicle_%d" % absi(tool_call_id.hash())
 	vehicle.tool_call_id = tool_call_id
-	vehicle.seed = absi((tool_name + tool_call_id).hash())
-	vehicle.lane = vehicle.seed % 2
+	vehicle.vehicle_seed = absi((tool_name + tool_call_id).hash())
+	vehicle.lane = vehicle.vehicle_seed % 2
 	vehicle.progress = -0.08 - float(vehicles.size() % 3) * 0.06
-	vehicle.speed = 0.09 + stable_random(vehicle.seed, 3) * 0.055
+	vehicle.speed = 0.09 + stable_random(vehicle.vehicle_seed, 3) * 0.055
 	vehicle_layer.add_child(vehicle)
 	vehicles.append(vehicle)
 	pass
@@ -290,5 +290,5 @@ static func ambient_rain_at(environment_seconds: float) -> float:
 	return (1.0 - smoothstep(38.0, AMBIENT_WEATHER_SECONDS, phase)) * 0.62
 
 
-static func stable_random(seed: int, salt: int) -> float:
-	return fposmod(sin(float(seed * 92821 + salt * 68917)) * 43758.5453, 1.0)
+static func stable_random(seed_value: int, salt: int) -> float:
+	return fposmod(sin(float(seed_value * 92821 + salt * 68917)) * 43758.5453, 1.0)

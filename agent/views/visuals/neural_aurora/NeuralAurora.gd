@@ -117,8 +117,8 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 		var playing_id := String(playing_tool["id"])
 		if not pending_tool_results.has(playing_id):
 			pending_tool_results[playing_id] = fallback_result
-	for call: Dictionary in pending_tool_calls:
-		var pending_id := String(call["id"])
+	for pending_call: Dictionary in pending_tool_calls:
+		var pending_id := String(pending_call["id"])
 		if not pending_tool_results.has(pending_id):
 			pending_tool_results[pending_id] = fallback_result
 	target_energy = 1.0

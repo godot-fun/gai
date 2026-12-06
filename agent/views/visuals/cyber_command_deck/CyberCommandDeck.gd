@@ -261,11 +261,11 @@ func draw_live_telemetry(center: Vector2) -> void:
 	# Radar contacts come alive during reasoning and settle while responding.
 	var contact_count := 9 if phase == DeckPhase.REASONING else 5
 	for index in range(contact_count):
-		var seed := float(index * 41 + 17)
-		var angle := seed + elapsed * (0.08 + float(index % 3) * 0.035)
-		var distance := radius * (0.38 + fmod(seed * 0.173, 0.58))
+		var random_seed := float(index * 41 + 17)
+		var angle := random_seed + elapsed * (0.08 + float(index % 3) * 0.035)
+		var distance := radius * (0.38 + fmod(random_seed * 0.173, 0.58))
 		var pos := center + Vector2.from_angle(angle) * distance
-		var blink := 0.35 + 0.65 * absf(sin(elapsed * (1.8 + index * 0.13) + seed))
+		var blink := 0.35 + 0.65 * absf(sin(elapsed * (1.8 + index * 0.13) + random_seed))
 		var color := palette_magenta if index % 4 == 0 else palette_cyan
 		draw_circle(pos, 7.0 + blink * 3.0, VisualColor.stroke(color, 0.025 * blink))
 		draw_circle(pos, 1.8, VisualColor.stroke(color, 0.55 * blink))

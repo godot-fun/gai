@@ -30,10 +30,10 @@ func fade_out_seconds() -> float:
 	return 0.4
 
 
-func set_visual_visible(show: bool, animated: bool) -> void:
+func set_visual_visible(should_show: bool, animated: bool) -> void:
 	if fade_tween != null and fade_tween.is_valid():
 		fade_tween.kill()
-	if show:
+	if should_show:
 		visible = true
 		modulate.a = 0.0 if animated else 1.0
 		if animated:

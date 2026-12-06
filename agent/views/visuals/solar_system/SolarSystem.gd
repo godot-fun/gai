@@ -938,9 +938,9 @@ func build_belt() -> void:
 		var angle := rng.randf_range(0.0, TAU)
 		var distance := rng.randf_range(BELT_INNER, BELT_OUTER)
 		var height := rng.randf_range(-0.14, 0.14)
-		var element_size := rng.randf_range(0.008, 0.024)
-		var basis := Basis.from_euler(Vector3(rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU))).scaled(Vector3.ONE * element_size)
-		multimesh.set_instance_transform(index, Transform3D(basis, Vector3(cos(angle) * distance, height, sin(angle) * distance)))
+		var asteroid_scale := rng.randf_range(0.008, 0.024)
+		var transform_basis := Basis.from_euler(Vector3(rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU))).scaled(Vector3.ONE * asteroid_scale)
+		multimesh.set_instance_transform(index, Transform3D(transform_basis, Vector3(cos(angle) * distance, height, sin(angle) * distance)))
 	belt_root = MultiMeshInstance3D.new()
 	belt_root.name = "AsteroidBelt"
 	belt_root.multimesh = multimesh
@@ -1066,11 +1066,11 @@ func make_glow_sprite(color: Color, world_size: float) -> Sprite3D:
 
 ## Soft white falloff used by the star glow, probes, trails and burst flashes.
 func make_radial_texture() -> ImageTexture:
-	var element_size := 128
-	var image := Image.create(element_size, element_size, false, Image.FORMAT_RGBA8)
-	var center := float(element_size) * 0.5
-	for y in range(element_size):
-		for x in range(element_size):
+	var texture_size := 128
+	var image := Image.create(texture_size, texture_size, false, Image.FORMAT_RGBA8)
+	var center := float(texture_size) * 0.5
+	for y in range(texture_size):
+		for x in range(texture_size):
 			var radius := Vector2(float(x) + 0.5 - center, float(y) + 0.5 - center).length() / center
 			var alpha := clampf(1.0 - radius, 0.0, 1.0)
 			alpha = alpha * alpha * (0.25 + 0.75 * alpha)

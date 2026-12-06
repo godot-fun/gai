@@ -325,17 +325,17 @@ static func rotate_coordinate(coordinate: Vector3i, axis: Vector3i, direction: i
 
 
 ## Builds a shared bevelled cube by projecting subdivided box faces onto a rounded-box surface.
-static func make_rounded_box_mesh(element_size: float, radius: float, segments: int) -> ArrayMesh:
+static func make_rounded_box_mesh(cube_size: float, radius: float, segments: int) -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var indices := PackedInt32Array()
-	append_rounded_face(vertices, normals, uvs, indices, Vector3.FORWARD, Vector3.RIGHT, Vector3.UP, element_size, radius, segments)
-	append_rounded_face(vertices, normals, uvs, indices, Vector3.BACK, Vector3.LEFT, Vector3.UP, element_size, radius, segments)
-	append_rounded_face(vertices, normals, uvs, indices, Vector3.RIGHT, Vector3.BACK, Vector3.UP, element_size, radius, segments)
-	append_rounded_face(vertices, normals, uvs, indices, Vector3.LEFT, Vector3.FORWARD, Vector3.UP, element_size, radius, segments)
-	append_rounded_face(vertices, normals, uvs, indices, Vector3.UP, Vector3.RIGHT, Vector3.BACK, element_size, radius, segments)
-	append_rounded_face(vertices, normals, uvs, indices, Vector3.DOWN, Vector3.RIGHT, Vector3.FORWARD, element_size, radius, segments)
+	append_rounded_face(vertices, normals, uvs, indices, Vector3.FORWARD, Vector3.RIGHT, Vector3.UP, cube_size, radius, segments)
+	append_rounded_face(vertices, normals, uvs, indices, Vector3.BACK, Vector3.LEFT, Vector3.UP, cube_size, radius, segments)
+	append_rounded_face(vertices, normals, uvs, indices, Vector3.RIGHT, Vector3.BACK, Vector3.UP, cube_size, radius, segments)
+	append_rounded_face(vertices, normals, uvs, indices, Vector3.LEFT, Vector3.FORWARD, Vector3.UP, cube_size, radius, segments)
+	append_rounded_face(vertices, normals, uvs, indices, Vector3.UP, Vector3.RIGHT, Vector3.BACK, cube_size, radius, segments)
+	append_rounded_face(vertices, normals, uvs, indices, Vector3.DOWN, Vector3.RIGHT, Vector3.FORWARD, cube_size, radius, segments)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
@@ -348,9 +348,9 @@ static func make_rounded_box_mesh(element_size: float, radius: float, segments: 
 
 
 static func append_rounded_face(vertices: PackedVector3Array, normals: PackedVector3Array, uvs: PackedVector2Array, indices: PackedInt32Array,
-		direction: Vector3, axis_u: Vector3, axis_v: Vector3, element_size: float, radius: float, segments: int) -> void:
+		direction: Vector3, axis_u: Vector3, axis_v: Vector3, cube_size: float, radius: float, segments: int) -> void:
 	var start := vertices.size()
-	var half := element_size * 0.5
+	var half := cube_size * 0.5
 	var inner := half - radius
 	var samples := rounded_axis_samples(half, inner, segments)
 	var side_vertices := samples.size()
@@ -363,7 +363,7 @@ static func append_rounded_face(vertices: PackedVector3Array, normals: PackedVec
 			var offset := box_point - core
 			vertices.append(core + offset.normalized() * radius)
 			normals.append(offset.normalized())
-			uvs.append(Vector2(u / element_size + 0.5, 0.5 - v / element_size))
+			uvs.append(Vector2(u / cube_size + 0.5, 0.5 - v / cube_size))
 	for row: int in range(side_vertices - 1):
 		for column: int in range(side_vertices - 1):
 			var a := start + row * side_vertices + column

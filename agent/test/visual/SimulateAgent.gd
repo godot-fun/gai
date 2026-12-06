@@ -197,9 +197,9 @@ static func build_tool_calls(turn_index: int, turn_count: int, large: bool, cata
 		var catalog_start := large_catalog_start(turn_index, catalog_offset)
 		for offset in range(count):
 			var catalog: Dictionary = TOOL_CATALOG[(catalog_start + offset) % TOOL_CATALOG.size()]
-			var call := catalog.duplicate(true)
-			call["failed"] = (turn_index + offset + catalog_offset) % 7 == 0
-			calls.append(call)
+			var tool_call := catalog.duplicate(true)
+			tool_call["failed"] = (turn_index + offset + catalog_offset) % 7 == 0
+			calls.append(tool_call)
 		return calls
 	if turn_index % 4 == 3:
 		return calls

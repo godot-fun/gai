@@ -46,7 +46,7 @@ class BirdState extends RefCounted:
 	var departure: float = 0.0
 	var finish_phase: float = -1.0
 	var serial: int
-	var seed: float
+	var bird_seed: float
 	var target: Vector2
 	var spawn: Vector2
 	var control: Vector2
@@ -232,7 +232,7 @@ func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: 
 	bird.wing = float(birds.size()) * 0.83
 	bird.flap_rate = lerpf(0.82, 1.16, float(abs((tool_name + tool_call_id).hash()) % 1000) / 1000.0)
 	bird.serial = bird_serial
-	bird.seed = float(abs(tool_name.hash()) % 1000) / 1000.0
+	bird.bird_seed = float(abs(tool_name.hash()) % 1000) / 1000.0
 	initialize_bird_path(bird)
 	birds.append(bird)
 	reasoning_ink = minf(2.0, reasoning_ink + 0.36)
@@ -266,9 +266,9 @@ func request_bird_departure(bird: BirdState, result: BirdResult) -> void:
 
 
 func initialize_bird_path(bird: BirdState) -> void:
-	bird.target = bird_exit_position(bird.serial, bird.seed)
+	bird.target = bird_exit_position(bird.serial, bird.bird_seed)
 	bird.spawn = bird_spawn_position(bird.target.x, bird.serial)
-	bird.control = bird_entry_control(bird.spawn, bird.target, bird.serial, bird.seed)
+	bird.control = bird_entry_control(bird.spawn, bird.target, bird.serial, bird.bird_seed)
 	bird.entry_points = bird_entry_path(bird.spawn, bird.control, bird.target)
 	bird.entry_lengths = bird_path_lengths(bird.entry_points)
 	bird.entry_length = bird.entry_lengths[-1]
@@ -454,7 +454,7 @@ func draw_tool_bird(bird: BirdState, field: Rect2) -> void:
 	var phase := bird.phase
 	var result := bird.result
 	var serial := bird.serial
-	var seed := bird.seed
+	var bird_seed := bird.bird_seed
 	var departure := bird.departure
 	var entry := bird.entry
 	var position_ratio := bird_path_position(bird.entry_points, bird.entry_lengths, bird.entry_length, entry)
@@ -463,7 +463,7 @@ func draw_tool_bird(bird: BirdState, field: Rect2) -> void:
 	var center := field.position + field.size * position_ratio
 	var perspective := bird_perspective(position_ratio.y, bird_flies_down(serial))
 	var departure_scale := bird_departure_scale(departure)
-	var base_scale := (0.78 + seed * 0.38) * perspective.x * ease(growth, -1.2)
+	var base_scale := (0.78 + bird_seed * 0.38) * perspective.x * ease(growth, -1.2)
 	var renamed_scale2 := base_scale * departure_scale
 	var flap := sin(bird.wing)
 	# Keep the final flap offset as the glide anchor. Removing it at the exact
@@ -473,7 +473,7 @@ func draw_tool_bird(bird: BirdState, field: Rect2) -> void:
 	if phase == BirdPhase.DEPARTING and result == BirdResult.SUCCESS:
 		wing_lift = 3.0 * renamed_scale2
 	var downstroke_phase := flap if wing_lift < 0.0 else 0.0
-	var span := (24.0 + seed * 11.0) * renamed_scale2 * bird_wing_span_scale(downstroke_phase)
+	var span := (24.0 + bird_seed * 11.0) * renamed_scale2 * bird_wing_span_scale(downstroke_phase)
 	var ink := ink_color()
 	var departure_alpha := 1.0 - smoothstep(0.42, 1.0, departure)
 	var alpha := (0.56 if result == BirdResult.ERROR else 0.62) * departure_alpha * perspective.y * exit_alpha
@@ -517,15 +517,15 @@ func cloud_color() -> Color:
 	return Color(0.48, 0.51, 0.49, 1.0) if ThemeColor.is_dark_theme() else Color(0.74, 0.77, 0.75, 1.0)
 
 
-static func bird_position(serial: int, seed: float) -> Vector2:
+static func bird_position(serial: int, bird_seed: float) -> Vector2:
 	# Coprime low-discrepancy sequences keep repeated tool types spread across the sky.
-	var x := fmod(float(serial) * 0.61803398875 + seed * 0.07, 1.0)
-	var y := fmod(float(serial) * 0.41421356237 + seed * 0.05, 1.0)
+	var x := fmod(float(serial) * 0.61803398875 + bird_seed * 0.07, 1.0)
+	var y := fmod(float(serial) * 0.41421356237 + bird_seed * 0.05, 1.0)
 	return Vector2(lerpf(0.07, 0.93, x), lerpf(0.08, 0.82, y))
 
 
-static func bird_exit_position(serial: int, seed: float) -> Vector2:
-	var target := bird_position(serial, seed)
+static func bird_exit_position(serial: int, bird_seed: float) -> Vector2:
+	var target := bird_position(serial, bird_seed)
 	if bird_flies_down(serial):
 		# Birds entering from above may descend, but remain in the high, distant
 		# sky band instead of growing into foreground silhouettes.
@@ -544,8 +544,8 @@ static func bird_spawn_position(target_x: float, serial: int = 0) -> Vector2:
 	return Vector2(spawn_x, spawn_y)
 
 
-static func bird_entry_control(spawn: Vector2, target: Vector2, _serial: int, seed: float) -> Vector2:
-	var horizontal_progress := lerpf(0.42, 0.62, seed)
+static func bird_entry_control(spawn: Vector2, target: Vector2, _serial: int, bird_seed: float) -> Vector2:
+	var horizontal_progress := lerpf(0.42, 0.62, bird_seed)
 	return Vector2(lerpf(spawn.x, target.x, horizontal_progress), lerpf(spawn.y, target.y, 0.48))
 
 

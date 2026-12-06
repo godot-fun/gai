@@ -154,7 +154,7 @@ static func sync_layout(host: Control, panel: PanelContainer, moving_border: Mov
 	var panel_size: Vector2 = panel.size
 	if panel_size.x < 1.0 or panel_size.y < 1.0:
 		panel_size = panel.get_combined_minimum_size()
-	moving_border.layout_mode = 0
+	moving_border.set("layout_mode", 0)
 	moving_border.position = panel.position - Vector2(pad, pad)
 	moving_border.size = panel_size + Vector2(pad * 2.0, pad * 2.0)
 	moving_border.sync_geometry_uniforms()

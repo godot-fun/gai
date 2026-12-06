@@ -227,9 +227,9 @@ func _process(delta: float) -> void:
 	pass
 
 
-func set_visual_visible(show: bool, animated: bool) -> void:
-	super.set_visual_visible(show, animated)
-	var update_mode := SubViewport.UPDATE_ALWAYS if show else SubViewport.UPDATE_DISABLED
+func set_visual_visible(should_show: bool, animated: bool) -> void:
+	super.set_visual_visible(should_show, animated)
+	var update_mode := SubViewport.UPDATE_ALWAYS if should_show else SubViewport.UPDATE_DISABLED
 	if scene_viewport != null:
 		scene_viewport.render_target_update_mode = update_mode
 	if composite_viewport != null:

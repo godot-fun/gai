@@ -45,7 +45,7 @@ class Cactus extends RefCounted:
 	var height := 0.28
 	var width := 0.017
 	var arms := 3
-	var seed := 0
+	var random_seed := 0
 
 
 ## One drifting, blinking firefly. Position is a fraction of the render size.

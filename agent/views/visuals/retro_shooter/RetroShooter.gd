@@ -882,7 +882,7 @@ func draw_impacts() -> void:
 	for impact: Dictionary in impacts:
 		var pos: Vector2 = impact["position"]
 		var color: Color = impact["color"]
-		var seed := float(impact["seed"])
+		var impact_seed := float(impact["seed"])
 		var impact_scale := float(impact.get("scale", 1.0))
 		var progress := clampf(float(impact["age"]) / IMPACT_DURATION, 0.0, 1.0)
 		var fade := 1.0 - progress
@@ -897,24 +897,24 @@ func draw_impacts() -> void:
 		draw_circle(pos, plasma_radius * 0.52, VisualColor.stroke(core_color, fade * 0.92), true, -1.0, true)
 		var arc_radius := lerpf(10.0, 58.0, eased) * impact_scale
 		for arc_index in range(5):
-			var arc := ion_arc_points(pos, arc_radius, seed, arc_index, progress)
+			var arc := ion_arc_points(pos, arc_radius, impact_seed, arc_index, progress)
 			draw_polyline(arc, VisualColor.stroke(cyan if arc_index % 2 == 0 else color, fade * 0.85), maxf(1.0, 2.6 * fade), true)
 			draw_polyline(arc, VisualColor.stroke(Color.WHITE, fade * 0.45), maxf(0.7, 1.0 * fade), true)
 		for ray_index in range(8):
-			var angle := seed + float(ray_index) * TAU / 8.0
+			var angle := impact_seed + float(ray_index) * TAU / 8.0
 			var direction := Vector2.from_angle(angle)
 			var ray_start := pos + direction * plasma_radius * 0.45
-			var ray_end := pos + direction * arc_radius * lerpf(0.65, 1.15, abs(sin(seed + float(ray_index) * 2.31)))
+			var ray_end := pos + direction * arc_radius * lerpf(0.65, 1.15, abs(sin(impact_seed + float(ray_index) * 2.31)))
 			draw_line(ray_start, ray_end, VisualColor.stroke(cyan, fade * 0.38), maxf(0.8, 1.8 * fade), true)
 	pass
 
 
-func ion_arc_points(center: Vector2, radius: float, seed: float, arc_index: int, progress: float) -> PackedVector2Array:
+func ion_arc_points(center: Vector2, radius: float, seed_value: float, arc_index: int, progress: float) -> PackedVector2Array:
 	var points := PackedVector2Array()
-	var start_angle := seed + float(arc_index) * TAU / 5.0 + progress * (0.7 if arc_index % 2 == 0 else -0.55)
+	var start_angle := seed_value + float(arc_index) * TAU / 5.0 + progress * (0.7 if arc_index % 2 == 0 else -0.55)
 	for point_index in range(9):
 		var share := float(point_index) / 8.0
 		var angle := start_angle + lerpf(-0.48, 0.48, share)
-		var jitter := sin(seed * 3.17 + float(arc_index * 19 + point_index * 7)) * radius * 0.11
+		var jitter := sin(seed_value * 3.17 + float(arc_index * 19 + point_index * 7)) * radius * 0.11
 		points.append(center + Vector2.from_angle(angle) * (radius + jitter))
 	return points

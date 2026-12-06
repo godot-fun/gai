@@ -17,7 +17,7 @@ class Entry extends RefCounted:
 	var from_captured := false
 	var start := 0.0
 	var duration := 0.0
-	var ease := "linear"
+	var easing := "linear"
 	var order := 0
 
 
@@ -44,7 +44,7 @@ func duration() -> float:
 	return total
 
 
-func property_tween(target: Object, properties: Dictionary, seconds: float, at := -1.0, ease := "linear") -> void:
+func property_tween(target: Object, properties: Dictionary, seconds: float, at := -1.0, easing := "linear") -> void:
 	var start_time := at if at >= 0.0 else cursor
 	for key: Variant in properties:
 		var property := StringName(key)
@@ -55,7 +55,7 @@ func property_tween(target: Object, properties: Dictionary, seconds: float, at :
 		entry.to_value = properties[key]
 		entry.start = start_time
 		entry.duration = maxf(0.0, seconds)
-		entry.ease = ease
+		entry.easing = easing
 		entry.order = _order
 		_order += 1
 		_entries.append(entry)
@@ -157,7 +157,7 @@ func apply_values() -> void:
 			entry.from_value = entry.target.get(entry.property)
 			entry.from_captured = true
 		var k := clampf((time - entry.start) / entry.duration, 0.0, 1.0)
-		entry.target.set(entry.property, lerp_value(entry.from_value, entry.to_value, ease_value(entry.ease, k)))
+		entry.target.set(entry.property, lerp_value(entry.from_value, entry.to_value, ease_value(entry.easing, k)))
 	pass
 
 

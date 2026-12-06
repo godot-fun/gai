@@ -7,7 +7,7 @@ var progress: float = 0.0
 var speed: float = 0.0
 var result: int = PixelCity.VehicleResult.RUNNING
 var exiting: bool = false
-var seed: int = 0
+var vehicle_seed: int = 0
 var pixel: float = 4.0
 
 
@@ -27,7 +27,7 @@ func _draw() -> void:
 		color = Colors.success
 	elif result == PixelCity.VehicleResult.FAILED:
 		color = Colors.error
-	var length := pixel * (8.0 + float(seed % 5))
+	var length := pixel * (8.0 + float(vehicle_seed % 5))
 	draw_rect(Rect2(0.0, 0.0, length, pixel * 2.0), Color(color, 0.78))
 	draw_rect(Rect2(pixel * 2.0, -pixel, length * 0.48, pixel), Color(color, 0.50))
 	draw_rect(Rect2(length, 0.0, pixel * 2.0, pixel), Color(1.0, 0.82, 0.42, 0.68))

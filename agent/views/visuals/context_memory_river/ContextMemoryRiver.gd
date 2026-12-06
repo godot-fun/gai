@@ -436,9 +436,9 @@ func draw_absorption_ripples(center: Vector2) -> void:
 	for effect: AbsorptionEffect in absorption_effects:
 		var phase := clampf(effect.age / ABSORPTION_DURATION, 0.0, 1.0)
 		var ripple_phase := clampf(phase / 0.82, 0.0, 1.0)
-		var ease := ripple_phase * ripple_phase * (3.0 - 2.0 * ripple_phase)
+		var easing := ripple_phase * ripple_phase * (3.0 - 2.0 * ripple_phase)
 		var spread := absorption_ripple_spread(effect.source_width)
-		var radius := CONTEXT_RING_RADIUS + 2.0 + spread * ease
+		var radius := CONTEXT_RING_RADIUS + 2.0 + spread * easing
 		var fade := (1.0 - ripple_phase) * (1.0 - ripple_phase)
 		draw_arc(center, radius, 0.0, TAU, 72, absorption_ripple_stroke_color(effect.color, spread, fade), 1.5, true)
 	pass

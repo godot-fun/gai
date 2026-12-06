@@ -16,8 +16,8 @@ static func large_payload_covers_entire_catalog_in_one_session_test() -> void:
 	for catalog_offset in [0, 1]:
 		var seen: Dictionary[String, bool] = {}
 		for turn_index in range(SimulateAgent.LARGE_TURNS):
-			for call: Dictionary in SimulateAgent.build_tool_calls(turn_index, SimulateAgent.LARGE_TURNS, true, catalog_offset):
-				seen[str(call["name"])] = true
+			for tool_call: Dictionary in SimulateAgent.build_tool_calls(turn_index, SimulateAgent.LARGE_TURNS, true, catalog_offset):
+				seen[str(tool_call["name"])] = true
 		assert(seen.size() == SimulateAgent.TOOL_CATALOG.size(), "Large payload did not cover the entire tool catalog")
 	pass
 

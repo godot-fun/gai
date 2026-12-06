@@ -51,7 +51,7 @@ func repeated_tools_retire_old_birds_without_abrupt_removal_test() -> void:
 	assert(effect.bird_serial == 24)
 	var positions: Dictionary[Vector2, bool] = {}
 	for bird: InkLandscape.BirdState in effect.birds:
-		var position := InkLandscape.bird_position(bird.serial, bird.seed)
+		var position := InkLandscape.bird_position(bird.serial, bird.bird_seed)
 		positions[position] = true
 	assert(positions.size() == effect.birds.size())
 	assert(effect.birds.any(func(bird: InkLandscape.BirdState) -> bool: return bird.result != InkLandscape.BirdResult.ACTIVE))
@@ -79,13 +79,13 @@ func tool_birds_enter_from_both_screen_edges_test() -> void:
 	var effect := InkLandscape.new()
 	var args: Dictionary[String, Variant] = {}
 	effect.on_tool_execution_start(1, "top-bird", ReadTool.NAME, args)
-	var target := InkLandscape.bird_exit_position(1, float(effect.birds[0]["seed"]))
+	var target := InkLandscape.bird_exit_position(1, effect.birds[0].bird_seed)
 	var spawn := InkLandscape.bird_spawn_position(target.x, 1)
 	assert(spawn.y < 0.0)
 	assert(target.y > 0.0 and target.y < 1.0)
 	assert(spawn.x > target.x)
 	effect.on_tool_execution_start(1, "bottom-bird", ReadTool.NAME, args)
-	var second_target := InkLandscape.bird_exit_position(2, float(effect.birds[1]["seed"]))
+	var second_target := InkLandscape.bird_exit_position(2, effect.birds[1].bird_seed)
 	var second_spawn := InkLandscape.bird_spawn_position(second_target.x, 2)
 	assert(second_spawn.y > 1.0)
 	assert(second_spawn.x < second_target.x)
@@ -115,9 +115,9 @@ func tool_bird_crosses_and_exits_screen_test() -> void:
 	var args: Dictionary[String, Variant] = {}
 	effect.on_tool_execution_start(1, "cross-screen", ReadTool.NAME, args)
 	var bird: InkLandscape.BirdState = effect.birds[0]
-	var target := InkLandscape.bird_exit_position(bird.serial, bird.seed)
+	var target := InkLandscape.bird_exit_position(bird.serial, bird.bird_seed)
 	var spawn := InkLandscape.bird_spawn_position(target.x, bird.serial)
-	var control := InkLandscape.bird_entry_control(spawn, target, bird.serial, bird.seed)
+	var control := InkLandscape.bird_entry_control(spawn, target, bird.serial, bird.bird_seed)
 	var middle := InkLandscape.bird_entry_position(spawn, control, target, 0.5)
 	var finish := InkLandscape.bird_entry_position(spawn, control, target, 1.0)
 	assert(spawn.y < 0.0)

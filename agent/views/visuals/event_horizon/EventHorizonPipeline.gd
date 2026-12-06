@@ -268,22 +268,22 @@ func set_dust_count(target: int) -> void:
 		Color(1.0, 0.6, 0.85),
 		Color(0.6, 0.95, 1.0),
 	]
-	var seed := 1337
+	var random_seed := 1337
 	for index in range(multimesh.instance_count):
-		seed = (seed * 16807) % 2147483647
-		var rnd := float(seed) / 2147483647.0
+		random_seed = (random_seed * 16807) % 2147483647
+		var rnd := float(random_seed) / 2147483647.0
 		var z := 300.0 - pow(rnd, 0.9) * 700.0
 		var spread := 30.0 + (300.0 - z) * 0.32
-		seed = (seed * 16807) % 2147483647
-		var angle := float(seed) / 2147483647.0 * TAU
-		seed = (seed * 16807) % 2147483647
-		var radius := pow(float(seed) / 2147483647.0, 0.6) * spread
-		seed = (seed * 16807) % 2147483647
-		var jitter := (float(seed) / 2147483647.0 - 0.5) * 30.0
-		seed = (seed * 16807) % 2147483647
-		var palette_index := int(float(seed) / 2147483647.0 * float(palette.size())) % palette.size()
-		seed = (seed * 16807) % 2147483647
-		var brightness := 0.08 + pow(float(seed) / 2147483647.0, 4.0) * 1.1
+		random_seed = (random_seed * 16807) % 2147483647
+		var angle := float(random_seed) / 2147483647.0 * TAU
+		random_seed = (random_seed * 16807) % 2147483647
+		var radius := pow(float(random_seed) / 2147483647.0, 0.6) * spread
+		random_seed = (random_seed * 16807) % 2147483647
+		var jitter := (float(random_seed) / 2147483647.0 - 0.5) * 30.0
+		random_seed = (random_seed * 16807) % 2147483647
+		var palette_index := int(float(random_seed) / 2147483647.0 * float(palette.size())) % palette.size()
+		random_seed = (random_seed * 16807) % 2147483647
+		var brightness := 0.08 + pow(float(random_seed) / 2147483647.0, 4.0) * 1.1
 		var color := palette[palette_index]
 		multimesh.set_instance_transform_2d(index, Transform2D.IDENTITY)
 		multimesh.set_instance_custom_data(index, Color(cos(angle) * radius * 1.4, sin(angle) * radius * 0.8 + jitter, z, 0.6 + randf()))
