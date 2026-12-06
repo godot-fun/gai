@@ -467,13 +467,14 @@ static func collision_creates_grid_shock_test() -> void:
 	pass
 
 
-static func control_state_changes_ship_color_without_hud_test() -> void:
+static func ship_color_uses_theme_accent_without_hud_test() -> void:
 	var effect := RetroShooter.new()
+	var expected := VisualColor.appearance_color(ThemeColor.accent_theme_color())
 	effect.manual_control_active = false
-	assert(effect.ship_control_color().is_equal_approx(effect.cyan))
+	assert(effect.visual_theme_color().is_equal_approx(expected))
 	effect.manual_control_active = true
 	effect.manual_control_cooldown = RetroShooter.AUTO_CONTROL_DELAY
-	assert(effect.ship_control_color().is_equal_approx(effect.magenta))
+	assert(effect.visual_theme_color().is_equal_approx(expected))
 	effect.free()
 	pass
 

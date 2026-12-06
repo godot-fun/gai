@@ -187,8 +187,9 @@ func glyph_atlas_fills_every_cell_with_ink_test() -> void:
 
 func reply_sentence_bakes_into_one_texture_test() -> void:
 	var text := "matrix rain"
-	var texture := MatrixRain.build_reply_texture(text)
-	assert(texture.get_size() == Vector2(float(MatrixRain.REPLY_CELL), float(MatrixRain.REPLY_CELL * text.length())))
+	var cell := MatrixRain.reply_cell_size()
+	var texture := MatrixRain.build_reply_texture(text, cell)
+	assert(texture.get_size() == Vector2(float(cell), float(cell * text.length())))
 	var image := texture.get_image()
 	var inked := 0
 	for y in range(0, image.get_height(), 2):
@@ -197,7 +198,7 @@ func reply_sentence_bakes_into_one_texture_test() -> void:
 				inked += 1
 	assert(inked > text.length())
 	# Rows run upward: the first characters sit at the bottom of the texture.
-	var bottom_half := image.get_region(Rect2i(0, MatrixRain.REPLY_CELL * (text.length() / 2), MatrixRain.REPLY_CELL, MatrixRain.REPLY_CELL * (text.length() - text.length() / 2)))
+	var bottom_half := image.get_region(Rect2i(0, cell * (text.length() / 2), cell, cell * (text.length() - text.length() / 2)))
 	assert(bottom_half.get_used_rect().size.y > 0)
 	pass
 
@@ -226,9 +227,9 @@ func reply_rain_drops_characters_from_the_bottom_test() -> void:
 	effect.ensure_columns()
 	effect.ingest_sentence("abcdefghij")
 	var rain: MatrixRain.ReplyRain = effect.reply_rains[1]
-	# Two characters already passed the bottom edge; the rest keep falling as one column.
+	# Put exactly two cell widths past the removal limit; the rest keep falling as one column.
 	rain.speed = 0.0
-	rain.baseline_y = effect.size.y + 60.0
+	rain.baseline_y = effect.size.y + 32.0 + float(rain.cell) * 2.0 - 0.1
 	effect.visible = true
 	effect._process(0.0)
 	assert(rain.first_live == 2)
@@ -255,8 +256,8 @@ func run_on_sentences_are_capped_test() -> void:
 	var rain: MatrixRain.ReplyRain = effect.reply_rains[1]
 	assert(rain.text.length() == MatrixRain.MAX_REPLY_CHARS)
 	assert(rain.live == MatrixRain.MAX_REPLY_CHARS)
-	# A bounded texture cannot exceed the largest safe column height.
-	assert(rain.texture.get_size().y == float(MatrixRain.REPLY_CELL * MatrixRain.MAX_REPLY_CHARS))
+	# A bounded texture cannot exceed the largest safe column height, using the active cell size.
+	assert(rain.texture.get_size().y == float(rain.cell * MatrixRain.MAX_REPLY_CHARS))
 	effect.free()
 	pass
 

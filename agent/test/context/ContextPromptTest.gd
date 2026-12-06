@@ -66,8 +66,16 @@ static func skill_context_names_every_folder_test() -> void:
 	var context := SkillPrompt.build_skill_context()
 	assert(StringUtils.is_not_blank(context))
 	assert(context.begins_with("# Skills"))
-	for folder: String in SkillManager.find_skill_folders().values():
-		assert(context.contains(folder))
+	var folders := SkillManager.find_skill_folders()
+	var summaries := SkillManager.get_summaries()
+	for source: String in folders:
+		var has_skills := false
+		for summary: SkillSummary in summaries:
+			if summary.source == source:
+				has_skills = true
+				break
+		if has_skills:
+			assert(context.contains(folders[source]))
 	assert(context.contains("SKILL.md"))
 	pass
 
@@ -180,8 +188,16 @@ static func skill_index_lists_every_live_folder_test() -> void:
 	var index := SkillPrompt.build_skill_context()
 	assert(StringUtils.is_not_blank(index))
 	var folders := SkillManager.find_skill_folders()
+	var summaries := SkillManager.get_summaries()
 	for source: String in folders:
 		var folder: String = folders[source]
+		var has_skills := false
+		for summary: SkillSummary in summaries:
+			if summary.source == source:
+				has_skills = true
+				break
+		if not has_skills:
+			continue
 		assert(index.contains(folder))
 		var label := "Built-in Skills" if source == SkillSummary.SOURCE_BUILTIN else "Workspace Skills"
 		var folder_path := folder if folder.ends_with("/") else folder + "/"

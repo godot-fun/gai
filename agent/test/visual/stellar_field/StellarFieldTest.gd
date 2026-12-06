@@ -26,6 +26,7 @@ func every_form_is_playable_test() -> void:
 	pass
 
 
+
 ## The autopilot only ever lands on the seven destinations, each once per cycle, never on DUST.
 func autopilot_visits_every_destination_test() -> void:
 	var seen := {}
@@ -132,40 +133,37 @@ func brand_forms_face_the_camera_test() -> void:
 	pass
 
 
-## Additive light is invisible on a white page, so the particle layer is drawn twice at once: an
-## ink pass (mix, near-black palette) under a glow pass (add). Both run on every frame and nothing
-## in the effect reads the theme, which is what keeps it visible without ever jumping colour.
-func ink_pass_runs_under_the_glow_pass_test() -> void:
-	var glow := StellarField.PARTICLE_GLOW_SHADER
-	var ink := StellarField.PARTICLE_INK_SHADER
-	assert(glow != ink, "the particle layer needs both passes")
+## Both particle themes compile the same body, so changing the page theme changes only the wrapper
+## shader and cannot make the particle layers drift apart.
+func particle_shader_variants_share_the_body_test() -> void:
+	var glow: Shader = StellarField.PARTICLE_SHADER
+	var ink: Shader = StellarField.PARTICLE_INK_SHADER
+	assert(glow != ink, "the particle layer needs both theme variants")
 	assert(ink.resource_path.ends_with("sf_particle_ink.gdshader"), ink.resource_path)
 	var ink_source := FileAccess.get_file_as_string(ink.resource_path)
 	assert(ink_source.contains("#define SF_INK"))
 	assert(ink_source.contains("render_mode blend_mix"))
 	var glow_source := FileAccess.get_file_as_string(glow.resource_path)
 	assert(glow_source.contains("render_mode blend_add"))
-	# Both wrappers compile the same body, or the two passes drift apart.
 	var body_line := ""
 	for line: String in glow_source.split("\n"):
 		if line.contains("_body.gdshaderinc"):
 			body_line = line
 	assert(body_line != "", "%s includes no body" % glow.resource_path)
 	assert(ink_source.contains(body_line), "the ink wrapper must share the body")
-	# Ink first, glow on top: a light page sees the ink, a dark one sees the glow.
 	var effect := FileAccess.get_file_as_string("res://agent/views/visuals/stellar_field/StellarField.gd")
-	var ink_pass := effect.find("make_particle_pass(multimesh, layer, PARTICLE_INK_SHADER")
-	var glow_pass := effect.find("make_particle_pass(multimesh, layer, PARTICLE_GLOW_SHADER")
-	assert(ink_pass > 0 and glow_pass > ink_pass, "the ink pass has to be added first")
+	assert(effect.contains("return PARTICLE_INK_SHADER if uses_ink() else PARTICLE_SHADER"))
+	assert(effect.contains("material.shader = particle_shader()"))
 	pass
 
 
-## The effect must not switch anything on the theme: one look for every page, by design.
-func effect_never_reads_the_theme_test() -> void:
+## Theme changes replace shaders on the existing layers, preserving the director and multimeshes.
+func effect_selects_theme_shader_variants_test() -> void:
 	var effect := FileAccess.get_file_as_string("res://agent/views/visuals/stellar_field/StellarField.gd")
-	for banned: String in ["theme_changed", "ThemeColor", "is_dark_theme", "uses_ink"]:
-		assert(not effect.contains(banned), "%s must not decide how the effect looks" % banned)
-	assert(not effect.contains("visible = not"))
+	for required: String in ["theme_changed", "ThemeColor", "is_dark_theme", "uses_ink", "particle_shader()", "sky_shader()", "light_shader()"]:
+		assert(effect.contains(required), "%s must participate in theme selection" % required)
+	assert(effect.contains("func on_theme_changed()"))
+	assert(effect.contains("apply_theme()"))
 	pass
 
 
@@ -176,5 +174,3 @@ func ink_palette_lives_in_the_shared_include_test() -> void:
 	assert(source.contains("vec3 sf_star_tint(float temperature, float heat) {"))
 	assert(source.count("vec3 sf_star_tint(") == 2, "one neon palette, one ink palette")
 	pass
-
-

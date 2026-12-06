@@ -24,8 +24,8 @@ func mention_start_test() -> void:
 
 
 func token_end_test() -> void:
-	assert(ChatInputFileCompletion.token_end("@agent/views", 3) == 9)
-	assert(ChatInputFileCompletion.token_end("@agent/views 请看", 3) == 9)
+	assert(ChatInputFileCompletion.token_end("@agent/views", 3) == 12)
+	assert(ChatInputFileCompletion.token_end("@agent/views 请看", 3) == 12)
 	assert(ChatInputFileCompletion.token_end("(@a)", 2) == 3)
 	assert(ChatInputFileCompletion.token_end("@a，b", 2) == 2)
 	pass
@@ -48,11 +48,11 @@ func matching_entries_test() -> void:
 	assert(agent_rows[1].path == "agent/views/")
 	assert(agent_rows[2].path == "agent/views/ChatInputAttachment.gd")
 	# The folder name matches first, then the file that only contains the query in its path.
-	var ui: Array[MentionPath] = ChatInputFileCompletion.matching_entries(entries, "ui")
-	assert(ui.size() == 2)
-	assert(ui[0].path == "agent/views/")
-	assert(ui[1].path == "agent/views/ChatInputAttachment.gd")
-	assert(ChatInputFileCompletion.matching_entries(entries, "ui/chat")[0].path == "agent/views/ChatInputAttachment.gd")
+	var views: Array[MentionPath] = ChatInputFileCompletion.matching_entries(entries, "views")
+	assert(views.size() == 2)
+	assert(views[0].path == "agent/views/")
+	assert(views[1].path == "agent/views/ChatInputAttachment.gd")
+	assert(ChatInputFileCompletion.matching_entries(entries, "views/chat")[0].path == "agent/views/ChatInputAttachment.gd")
 	assert(ChatInputFileCompletion.matching_entries(entries, "notes")[0].path == "docs/notes.md")
 	# A typed Windows separator is the same query as a slash, and the shallower folder wins.
 	assert(ChatInputFileCompletion.matching_entries(entries, "agent\\views")[0].path == "agent/views/")
@@ -76,7 +76,7 @@ func matching_entries_test() -> void:
 func display_text_test() -> void:
 	assert(ChatInputFileCompletion.build_display_text(MentionPath.file("notes.md")) == "notes.md")
 	assert(ChatInputFileCompletion.build_display_text(MentionPath.folder("agent/views/"))
-		== "ui/" + ChatInputFileCompletion.DISPLAY_SEPARATOR + "agent/")
+		== "views/" + ChatInputFileCompletion.DISPLAY_SEPARATOR + "agent/")
 	assert(ChatInputFileCompletion.build_display_text(MentionPath.file("agent/views/ChatInputAttachment.gd"))
 		== "ChatInputAttachment.gd" + ChatInputFileCompletion.DISPLAY_SEPARATOR + "agent/views/")
 	pass
@@ -88,7 +88,7 @@ func insert_text_test() -> void:
 	var completion := ChatInputFileCompletion.new()
 	completion.indexed_workspace = "C:/repo"
 	assert(completion.build_insert_text(MentionPath.folder("agent/views/"), "agent") == "@agent/views/")
-	assert(completion.build_insert_text(MentionPath.folder("agent/views/"), "agent\\ui/") == "[ui/](<C:/repo/agent/views/>) ")
+	assert(completion.build_insert_text(MentionPath.folder("agent/views/"), "agent\\views/") == "[views/](<C:/repo/agent/views/>) ")
 	assert(completion.build_insert_text(MentionPath.folder("agent/views/"), "agent/views") == "@agent/views/")
 	# The query folds case, the inserted text keeps the spelling the index has.
 	assert(completion.build_insert_text(MentionPath.folder("Agent/Views/"), "agent") == "@Agent/Views/")
