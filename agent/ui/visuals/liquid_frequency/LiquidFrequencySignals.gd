@@ -47,6 +47,8 @@ const MID_FULL_RATE := 70.0
 ## A tool call this recent keeps the sculpture charged, which is the reference's build-up.
 const TENSION_PER_TOOL := 0.18
 const TENSION_STREAM := 0.02
+## Keeps the smoothed energy in the range a real spectrum analysis would report.
+const ENERGY_GAIN := 0.72
 
 var bass: float = 0.0
 var mid: float = 0.0
@@ -77,7 +79,6 @@ func hit_beat(strength: float) -> void:
 	beat_count += 1
 	kick = maxf(kick, clampf(strength, 0.0, 1.0))
 	onset = minf(1.0, onset + clampf(strength, 0.0, 1.0) * 0.55)
-	energy = minf(1.0, energy + 0.18 + strength * 0.22)
 	pass
 
 
@@ -151,7 +152,11 @@ func update(delta: float) -> void:
 	treble += (treble_target - treble) * (1.0 - exp(-delta * (TREBLE_RISE if treble_target > treble else TREBLE_FALL)))
 	mid += (mid_target - mid) * (1.0 - exp(-delta * (MID_RISE if mid_target > mid else MID_FALL)))
 
-	var activity := maxf(treble, maxf(bass, maxf(kick, onset * 0.8)))
+	# A tool call is this piece's kick, and a kick is loud: the raw impulse channels all peak at 1.0.
+	# The reference's `f.energy` is a normalised spectrum level that sits around 0.3-0.6 during a
+	# track and only reaches ~0.9 at a drop, so the channels are scaled to that range here instead of
+	# being handed to the visuals at full scale.
+	var activity := maxf(treble, maxf(bass * 0.8, maxf(kick * 0.85, onset * 0.6))) * ENERGY_GAIN
 	energy += (activity - energy) * (1.0 - exp(-delta * (ENERGY_RISE if activity > energy else ENERGY_FALL)))
 
 	# Tension is the reference's build-up: it only climbs while tool calls keep arriving.

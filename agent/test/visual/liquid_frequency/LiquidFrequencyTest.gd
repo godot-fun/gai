@@ -44,7 +44,10 @@ func agent_events_drive_the_feature_channels_test() -> void:
 	assert(signals.kick > 0.9)
 	assert(signals.bass > 0.4)
 	assert(signals.tension > 0.0)
+	# Energy is smoothed from the channels, not bumped directly, and it keeps a music-like ceiling.
+	signals.update(0.1)
 	assert(signals.energy > 0.0)
+	assert(signals.energy <= LiquidFrequencySignals.ENERGY_GAIN + 0.001)
 
 	signals.clear_impulses()
 	assert(not signals.beat)
@@ -400,4 +403,36 @@ func run_end_plays_the_climax_test() -> void:
 	assert(source.contains("func _input(event: InputEvent) -> void:"))
 	assert(source.contains("camera_rig.drag_start(to_view(button.position))"))
 	assert(source.contains("camera_rig.zoom_by(-0.09)"))
+	pass
+
+
+## A tool call is loud, but the smoothed energy has to stay in the range a spectrum analysis would
+## report — otherwise SHATTERED REALITY's cloud dissolves instead of holding its knot.
+func energy_stays_in_a_music_like_range_test() -> void:
+	var signals := LiquidFrequencySignals.new()
+	for index in 6:
+		signals.on_tool_start()
+		signals.update(0.05)
+	var peak := signals.energy
+	assert(peak > 0.2)
+	assert(peak <= LiquidFrequencySignals.ENERGY_GAIN + 0.001)
+	# Idle decays back to nothing.
+	for index in 200:
+		signals.update(0.05)
+	assert(signals.energy < 0.01)
+	pass
+
+
+## The effect must not stall when it appears: every pipeline is drawn once behind a hidden container
+## before the user sees anything, and the shard cloud integrates every frame instead of every other.
+func effect_prewarms_and_integrates_every_frame_test() -> void:
+	var effect_source := FileAccess.get_file_as_string(EFFECT_SCRIPT)
+	assert(effect_source.contains("prewarm()"))
+	assert(effect_source.contains("container.visible = false"))
+	assert(effect_source.contains("if viewport == null or prewarming:"))
+	assert(effect_source.contains("DisplayServer.screen_get_refresh_rate()"))
+	var shards_source := FileAccess.get_file_as_string(SHARDS_SCRIPT)
+	assert(shards_source.contains("simulate(minf(delta, MAX_STEP), engine)"))
+	assert(not shards_source.contains("accum"))
+	assert(shards_source.contains("seed_cos[index] = cos(seed_theta[index])"))
 	pass

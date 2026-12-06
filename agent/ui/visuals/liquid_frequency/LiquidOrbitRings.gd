@@ -63,5 +63,12 @@ func advance(delta: float, engine: LiquidFrequencyEngine) -> void:
 			spin[index].y * 2.0,
 			tilt.y + spin[index].y), EULER_ORDER_XYZ)
 		engine.apply_uniforms(materials[index])
-		materials[index].set_shader_parameter("u_glow", 0.3 + engine.energy * 1.2 + engine.kick * 1.5 + c.charge * 2.0)
+		apply_state(materials[index], 0.3 + engine.energy * 1.2 + engine.kick * 1.5 + c.charge * 2.0)
+	pass
+
+
+## Pushes one ring's running pulse; [method LiquidFrequency.prewarm] uses it to build the
+## orbit-ring pipelines with real values.
+func apply_state(material: ShaderMaterial, glow: float = 1.0) -> void:
+	material.set_shader_parameter("u_glow", glow)
 	pass

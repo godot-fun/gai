@@ -45,17 +45,17 @@ static func detect() -> Settings:
 
 
 static func high() -> Settings:
-	return Settings.new("high", 1.0, 0.65, 96, true, 36, 9000)
+	return Settings.new("high", 1.0, 0.65, 96, true, 38, 9000)
 	pass
 
 
 static func medium() -> Settings:
-	return Settings.new("medium", 1.0, 0.6, 76, false, 30, 6000)
+	return Settings.new("medium", 1.0, 0.6, 76, false, 28, 6000)
 	pass
 
 
 static func low() -> Settings:
-	return Settings.new("low", 1.0, 0.5, 56, false, 22, 3500)
+	return Settings.new("low", 1.0, 0.5, 56, false, 18, 3500)
 	pass
 
 

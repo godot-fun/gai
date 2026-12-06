@@ -56,6 +56,15 @@ var mode_t: float = 10.0
 var mode_w := PackedFloat32Array([1.0, 0.0, 0.0, 0.0])
 var seed_value: int = 0
 
+## The reference's fixed studio key direction and accent, hoisted so [method apply_uniforms] never
+## rebuilds them per material per frame.
+var key_dir := Vector3(0.45, 0.8, 0.4).normalized()
+var accent := Color(0.62, 0.74, 1.0)
+
+## Uniform payloads rebuilt in place every frame instead of allocated per material.
+var wave_vectors := PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
+var mode_weight := Vector4(1.0, 0.0, 0.0, 0.0)
+
 var bass: float = 0.0
 var mid: float = 0.0
 var treble: float = 0.0
@@ -170,6 +179,7 @@ func update(delta: float) -> void:
 	shard_shock = 0.0
 	for index in MODE_COUNT:
 		waves[index * 2] += dt
+		wave_vectors[index] = Vector2(waves[index * 2], waves[index * 2 + 1])
 	if signals.beat:
 		on_beat(signals.beat_strength)
 
@@ -191,6 +201,7 @@ func update(delta: float) -> void:
 		total += mode_w[index]
 	for index in MODE_COUNT:
 		mode_w[index] /= maxf(total, 1e-5)
+	mode_weight = Vector4(mode_w[0], mode_w[1], mode_w[2], mode_w[3])
 	mode_t += dt
 
 	flow += dt * (0.22 + mid * 0.85 + energy * 0.3 + c.twist * 1.6)
@@ -235,13 +246,14 @@ func advance_environment(delta: float) -> void:
 ## Push every shared uniform into one material: studio environment plus the liquid SDF inputs.
 ## Called once per frame for each surface, so all chrome in the scene reflects the same lights.
 func apply_uniforms(material: ShaderMaterial) -> void:
+	var scale := liquid_scale()
 	material.set_shader_parameter("u_env_rot", env_rot)
 	material.set_shader_parameter("u_env_i", env_intensity)
 	material.set_shader_parameter("u_env_flash", env_flash)
 	material.set_shader_parameter("u_env_phase", env_phase_value)
 	material.set_shader_parameter("u_rim_dir", env_rim_dir)
 	material.set_shader_parameter("u_rim_str", env_rim_strength)
-	material.set_shader_parameter("u_key_dir", Vector3(0.45, 0.8, 0.4).normalized())
+	material.set_shader_parameter("u_key_dir", key_dir)
 	material.set_shader_parameter("u_time", time)
 	material.set_shader_parameter("u_flow", flow)
 	material.set_shader_parameter("u_seed", float(seed_value))
@@ -251,19 +263,16 @@ func apply_uniforms(material: ShaderMaterial) -> void:
 	material.set_shader_parameter("u_energy", energy)
 	material.set_shader_parameter("u_kick", kick)
 	material.set_shader_parameter("u_breath", breath)
-	material.set_shader_parameter("u_waves", PackedVector2Array([
-		Vector2(waves[0], waves[1]), Vector2(waves[2], waves[3]),
-		Vector2(waves[4], waves[5]), Vector2(waves[6], waves[7])]))
-	material.set_shader_parameter("u_mode_w", Vector4(mode_w[0], mode_w[1], mode_w[2], mode_w[3]))
+	material.set_shader_parameter("u_waves", wave_vectors)
+	material.set_shader_parameter("u_mode_w", mode_weight)
 	material.set_shader_parameter("u_twist", climax.twist)
 	material.set_shader_parameter("u_charge", maxf(climax.charge, maxf(0.0, signals.tension - 0.7) * 0.25))
-	material.set_shader_parameter("u_scale", liquid_scale())
+	material.set_shader_parameter("u_scale", scale)
 	material.set_shader_parameter("u_collapse", climax.collapse * mode_w[MODE_SINGULARITY])
-	material.set_shader_parameter("u_heat", climax.heat)
-	material.set_shader_parameter("u_accent", Color(accent_color().x, accent_color().y, accent_color().z))
+	material.set_shader_parameter("u_accent", accent)
 	material.set_shader_parameter("u_rot", rot)
 	material.set_shader_parameter("u_cam_pos", camera_position)
-	material.set_shader_parameter("u_mouse_obj", rot_inv * mouse.world / maxf(liquid_scale(), 1e-3))
+	material.set_shader_parameter("u_mouse_obj", rot_inv * mouse.world / maxf(scale, 1e-3))
 	material.set_shader_parameter("u_mouse_str", mouse.strength * (1.0 - climax.explode))
 	pass
 
@@ -273,11 +282,6 @@ func liquid_scale() -> float:
 	return climax.liquid * (0.82 + 0.18 * reveal)
 	pass
 
-
-## Twists and accents, in the reference's 0.62/0.74/1.0 default.
-func accent_color() -> Vector3:
-	return Vector3(0.62, 0.74, 1.0)
-	pass
 
 
 static func approach(rate: float, delta: float) -> float:

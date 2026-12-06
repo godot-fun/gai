@@ -83,6 +83,13 @@ func advance(delta: float, engine: LiquidFrequencyEngine, camera: Camera3D) -> v
 			continue
 		mesh_instance.scale = Vector3.ONE * state.base
 		engine.apply_uniforms(materials[index])
-		materials[index].set_shader_parameter("u_prog", progress)
-		materials[index].set_shader_parameter("u_str", state.strength)
+		apply_state(materials[index], progress, state.strength)
+	pass
+
+
+## Pushes one ring's progress and strength; [method LiquidFrequency.prewarm] uses it to build the
+## shock-ring pipelines with real values.
+func apply_state(material: ShaderMaterial, progress: float, strength: float) -> void:
+	material.set_shader_parameter("u_prog", progress)
+	material.set_shader_parameter("u_str", strength)
 	pass

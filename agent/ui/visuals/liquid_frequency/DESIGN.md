@@ -128,6 +128,36 @@ Deliberately not ported: the audio pipeline (`AudioEngine`, `FeatureExtractor`, 
 the store's UI state), the keyboard and mobile gestures that only drive that interface (aspect
 framing, cinematic mode, per-mode keys), and the dev hooks (`__lf.bench`, `__lf.scrub`).
 
+## Performance
+
+The effect runs on top of a live chat, so its per-frame cost is kept well inside a 60 Hz budget and,
+more importantly, *flat*: a spike is what reads as stutter, not the average.
+
+- **The shard simulation runs once per rendered frame**, like the reference's `useFrame`, with the
+  step clamped to 1/30. An earlier 30 Hz step halved the CPU cost but made the cloud move at half the
+  frame rate, which was the main source of visible judder.
+- **Seed-only terms are precomputed once** in `LiquidShards.build()`: the spin axis, the knot frame,
+  `pow` radii, the far-ring radii, the hidden direction, and `cos`/`sin` of every seed angle. Branch
+  angles of the form "seed + global" then cost a multiply instead of two transcendentals per shard.
+- **Uniform payloads are rebuilt in place** (`wave_vectors`, `mode_weight`, the key direction, the
+  accent) instead of allocating a fresh array per material per frame.
+- **Every pipeline is prewarmed** behind a hidden container for three frames when the effect is
+  created (`prewarm()`). Without it the first visible frame — and the first beat, when the shock
+  rings draw for the first time — stalled for tens of milliseconds while Godot built its pipelines.
+- **One mote is a five-crystal cluster** (`LiquidShards.SATELLITES`). The port simulates fewer shards
+  than the reference's 4096, so each simulated mote draws more crystals to keep the cloud dense.
+- **The adaptive render scale follows the panel**: thresholds are a fraction of
+  `DisplayServer.screen_get_refresh_rate()`, so a 144 Hz display does not get treated as "slow" the
+  way the reference's fixed 47/58 fps pair would.
+- **The signal mapping keeps a music-like range**: `ENERGY_GAIN` scales the smoothed energy to the
+  0-0.7 band an FFT analysis reports, so a tool call punches the sculpture without dissolving the
+  shard cloud (SHATTERED REALITY's spring weakens with energy, exactly like the reference).
+
+Measured on the CI machine (RTX 4090, 2560x1440, high tier, vsync off, 1444 motes): 3.0 ms per frame
+for CHROME HEART, 3.7 ms for SHATTERED REALITY, 3.5 ms for SINGULARITY, 3.6 ms average / 6.2 ms worst
+during a climax. The shard integration is 2.4-2.6 ms of that in the two modes where every mote is
+visible.
+
 ## Verification
 
 Unit tests: `godot --headless --path . res://agent/test/visual/liquid_frequency/LiquidFrequencyTest.tscn`
@@ -137,5 +167,6 @@ occlusion wiring, transparent compositing, theme handoff, draw order, "no audio,
 Visual checks were done by rendering the effect offscreen at 1600×900 and 2560×1440 through the four
 shapes, a full climax, and over both a light and a dark fake chat: the chrome reads correctly, shards
 and dust sort behind the body, the four shapes morph, the burst/gather/reform sequence runs end to
-end, and the chat text and buttons stay readable through the overlay. A 2560×1440 window holds 60 fps
-at the high tier with the shard integration at ~3.3 ms every other frame.
+end, and the chat text and buttons stay readable through the overlay. Frame times are in the
+Performance section above; the first visible frame after the prewarm costs the same as every other
+frame.

@@ -13,12 +13,15 @@ extends Node3D
 ## out, and the gather phase spirals them home.
 
 const SHARD_SIZE := 0.05
-## The CPU integration runs at 30 Hz; the reference clamps its step to 1/30 for exactly this reason.
-const SIM_STEP := 1.0 / 30.0
+## Longest integration step: the reference clamps its own step to 1/30 so a slow frame cannot
+## explode the spring-damper. The simulation still runs once per rendered frame, like `useFrame`.
+const MAX_STEP := 1.0 / 30.0
 const EPSILON := 0.0001
 
 ## A jittered, flat-shaded octahedral crystal — the reference's one geometry for every shard, plus
-## two smaller satellites so a simulated mote reads as a cluster instead of a single speck.
+## four smaller satellites so a simulated mote reads as a cluster instead of a single speck. This
+## port simulates fewer motes than the reference (see [LiquidFrequencyQuality]), so each one carries
+## more crystals to keep the cloud's density.
 const RING: Array[Vector3] = [
 	Vector3(1.0, 0.05, 0.18),
 	Vector3(0.12, -0.08, 1.0),
@@ -28,6 +31,8 @@ const RING: Array[Vector3] = [
 const SATELLITES: Array[Vector4] = [
 	Vector4(0.42, 0.55, 0.30, 0.62),
 	Vector4(-0.38, -0.52, 0.34, 0.44),
+	Vector4(0.30, -0.44, -0.46, 0.38),
+	Vector4(-0.46, 0.36, -0.30, 0.52),
 ]
 
 var material: ShaderMaterial
@@ -44,13 +49,31 @@ var spins := PackedFloat32Array()
 var scales := PackedFloat32Array()
 var spin_dir := PackedFloat32Array()
 var drawn := PackedByteArray()
-## SHATTERED REALITY builds its tube around a trefoil knot; the frame only depends on the shard seed
-## and the knot shape, so it is built once instead of every simulation step.
+## Per-shard constants, all derived from the seed once: the spin axis and size, the direction a shard
+## hides in, the two impulse offsets, and the SHATTERED REALITY knot frame. Rebuilding any of them
+## per frame dominated the loop when this ran on the CPU.
+var axes := PackedVector3Array()
+var hidden_dirs := PackedVector3Array()
+var radial_offsets := PackedVector3Array()
+var burst_offsets := PackedVector3Array()
+var draw_sizes := PackedFloat32Array()
+var spin_offsets := PackedFloat32Array()
+## Seed-only terms the simulation would otherwise recompute every frame per shard.
+var seed_theta := PackedFloat32Array()
+## cos/sin of the seed angle, so a branch whose angle is "seed + global" pays one multiply instead
+## of two transcendentals per shard.
+var seed_cos := PackedFloat32Array()
+var seed_sin := PackedFloat32Array()
+var height := PackedFloat32Array()
+var knot_tubes := PackedFloat32Array()
+var far_radii := PackedFloat32Array()
+var polar_radii := PackedFloat32Array()
+var sing_radii := PackedFloat32Array()
+var sing_omegas := PackedFloat32Array()
 var knot_centers := PackedVector3Array()
 var knot_normals := PackedVector3Array()
 var knot_binormals := PackedVector3Array()
 
-var accum: float = 0.0
 var multimesh: MultiMesh
 var instance_node: MultiMeshInstance3D
 
@@ -75,6 +98,25 @@ func build(settings: LiquidFrequencyQuality.Settings) -> void:
 		scales[index] = 0.0
 		spin_dir[index] = 1.0 if hash_unit(float(index)) > 0.5 else -1.0
 		drawn[index] = 0
+		axes[index] = Vector3(
+			seed_y[index] * 2.0 - 1.0,
+			seed_z[index] * 2.0 - 1.0,
+			seed_w[index] * 2.0 - 1.0).normalized()
+		hidden_dirs[index] = direction.normalized() * 0.52
+		radial_offsets[index] = (Vector3(seed_x[index], seed_y[index], seed_z[index]) - Vector3(0.5, 0.5, 0.5)) * 0.3
+		burst_offsets[index] = (Vector3(seed_x[index], seed_y[index], seed_z[index]) - Vector3(0.5, 0.5, 0.5)) * 0.9
+		draw_sizes[index] = SHARD_SIZE * (0.55 + seed_x[index] * 1.1)
+		spin_offsets[index] = seed_x[index] * TAU
+		seed_theta[index] = seed_y[index] * TAU
+		seed_cos[index] = cos(seed_theta[index])
+		seed_sin[index] = sin(seed_theta[index])
+		height[index] = seed_z[index] - 0.5
+		knot_tubes[index] = 0.16 + 0.16 * seed_z[index]
+		far_radii[index] = 1.9 + seed_x[index] * 1.1
+		polar_radii[index] = 1.25 + seed_x[index] * 0.25
+		var sing_radius := 0.9 + pow(seed_x[index], 1.7) * 2.7
+		sing_radii[index] = sing_radius
+		sing_omegas[index] = 1.5 / pow(sing_radius, 1.5)
 		var knot_center := knot(seed_x[index] * TAU)
 		var tangent := (knot(seed_x[index] * TAU + 0.01) - knot_center).normalized()
 		var binormal := tangent.cross(Vector3.UP).normalized()
@@ -120,46 +162,59 @@ func _resize_state() -> void:
 	scales.resize(shard_count)
 	spin_dir.resize(shard_count)
 	drawn.resize(shard_count)
+	axes.resize(shard_count)
+	hidden_dirs.resize(shard_count)
+	radial_offsets.resize(shard_count)
+	burst_offsets.resize(shard_count)
+	draw_sizes.resize(shard_count)
+	spin_offsets.resize(shard_count)
+	seed_theta.resize(shard_count)
+	seed_cos.resize(shard_count)
+	seed_sin.resize(shard_count)
+	height.resize(shard_count)
+	knot_tubes.resize(shard_count)
+	far_radii.resize(shard_count)
+	polar_radii.resize(shard_count)
+	sing_radii.resize(shard_count)
+	sing_omegas.resize(shard_count)
 	knot_centers.resize(shard_count)
 	knot_normals.resize(shard_count)
 	knot_binormals.resize(shard_count)
 	pass
 
 
-## Advances the simulation at 30 Hz and pushes every visible shard's transform.
+## Advances the simulation once per rendered frame — the reference integrates in `useFrame`, and a
+## 30 Hz cloud inside a 60 Hz scene reads as judder — then pushes every visible shard's transform.
 func advance(delta: float, engine: LiquidFrequencyEngine) -> void:
 	if multimesh == null:
 		return
 	engine.apply_uniforms(material)
 	material.set_shader_parameter("u_heat", engine.climax.heat)
-	accum += delta
-	if accum >= SIM_STEP:
-		simulate(minf(accum, SIM_STEP), engine)
-		accum = 0.0
+	simulate(minf(delta, MAX_STEP), engine)
 	write_transforms()
 	pass
 
 
 func write_transforms() -> void:
 	for index in shard_count:
-		var size := scales[index] * SHARD_SIZE * (0.55 + seed_x[index] * 1.1)
+		var size := scales[index] * draw_sizes[index]
 		if size < 0.0004:
 			if drawn[index] == 1:
-				multimesh.set_instance_transform(index, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), positions[index]))
+				multimesh.set_instance_transform(index, Transform3D(Basis.IDENTITY, positions[index]))
 				drawn[index] = 0
 			continue
 		drawn[index] = 1
-		var axis := Vector3(
-			seed_y[index] * 2.0 - 1.0,
-			seed_z[index] * 2.0 - 1.0,
-			seed_w[index] * 2.0 - 1.0)
-		var angle := spins[index] + seed_x[index] * TAU
-		var basis := Basis(axis.normalized(), angle).scaled(Vector3.ONE * size)
+		var basis := Basis(axes[index], spins[index] + spin_offsets[index]) * size
 		multimesh.set_instance_transform(index, Transform3D(basis, positions[index]))
 	pass
 
 
 ## One simulation step. Mirrors `velocitySim` + `positionSim` force for force.
+##
+## These branches are the hot path of the whole effect at 60 Hz, so everything that only depends on a
+## shard's seed (`pow` terms, the knot frame, the ring radii) is precomputed in [method build], and
+## the 2×2 rotations the reference applies to a home position are written out instead of calling a
+## helper per shard.
 func simulate(dt: float, engine: LiquidFrequencyEngine) -> void:
 	var c := engine.climax
 	var free_base := c.explode * (1.0 - c.gather)
@@ -184,6 +239,37 @@ func simulate(dt: float, engine: LiquidFrequencyEngine) -> void:
 	var ray_d := engine.mouse.ray_d
 	var mouse_str := engine.mouse.strength
 	var damp_free := 1.5
+	var has_mouse := mouse_str > 0.001
+	var collapse_scale := 1.0 - 0.88 * collapse
+	var target_collapse := 1.0 - 0.3 * collapse
+	var heart_frac := 0.022
+	var mercury_frac := 0.014
+	var free_shock := 1.0 - 0.7 * free_base
+	var knot_flow := flow_value * 0.3
+	var knot_tube_gain := 1.0 + energy * 0.6
+	var knot_breathe := 1.0 + bass * 0.22 + kick * 0.12
+	var orbit_polar := orbit * 1.1
+	var knot_cf := cos(knot_flow)
+	var knot_sf := sin(knot_flow)
+	var polar_cf := cos(orbit_polar)
+	var polar_sf := sin(orbit_polar)
+	# The swirl field only depends on time through these six phases; hoisting them out of the loop
+	# removes six multiplies per shard.
+	var swirl_t1 := sim_time * 0.7
+	var swirl_t2 := sim_time * 0.5
+	var swirl_t3 := sim_time * 0.6
+	var swirl_t4 := sim_time * 0.4
+	var swirl_t5 := sim_time * 0.5
+	var swirl_t6 := sim_time * 0.7
+	# Constant angles the reference rotates a shard's home by.
+	var c_knot := cos(1.05)
+	var s_knot := sin(1.05)
+	var c_polar := cos(0.6)
+	var s_polar := sin(0.6)
+	var c_tilt := cos(0.32)
+	var s_tilt := sin(0.32)
+	var c_roll := cos(-0.18)
+	var s_roll := sin(-0.18)
 
 	for index in shard_count:
 		var sx := seed_x[index]
@@ -210,104 +296,108 @@ func simulate(dt: float, engine: LiquidFrequencyEngine) -> void:
 				sc = 0.45 + sy * 0.4
 				target = dir * (2.3 + sx * 0.9) * (1.0 + bass * 0.15)
 			else:
-				# The knot frame is static per shard, so it is built once in [method build].
+				var cv := seed_cos[index] * knot_cf - seed_sin[index] * knot_sf
+				var sv := seed_sin[index] * knot_cf + seed_cos[index] * knot_sf
+				var tube := knot_tubes[index] * knot_tube_gain
+				var ring := knot_normals[index]
+				var across := knot_binormals[index]
 				var center := knot_centers[index]
-				var v := sy * TAU + flow_value * 0.3
-				var tube := (0.16 + 0.16 * sz) * (1.0 + energy * 0.6)
-				var breathe := 1.0 + bass * 0.22 + kick * 0.12
 				sc = 0.42 + 0.3 * sz
-				var p := center * breathe + (knot_normals[index] * cos(v) + knot_binormals[index] * sin(v)) * tube
-				var yz := rot2(Vector2(p.y, p.z), 1.05)
-				p.y = yz.x
-				p.z = yz.y
-				target = obj_rot * p
+				var px := center.x * knot_breathe + (ring.x * cv + across.x * sv) * tube
+				var py := center.y * knot_breathe + (ring.y * cv + across.y * sv) * tube
+				var pz := center.z * knot_breathe + (ring.z * cv + across.z * sv) * tube
+				# `p.yz = rot2(1.05) * p.yz`
+				target = obj_rot * Vector3(px, c_knot * py + s_knot * pz, -s_knot * py + c_knot * pz)
 			k = 7.5 - energy * 3.5
 			damp = 3.0
 			shock_gain = 3.4
 			turb = energy * 2.6
 		elif mode == LiquidFrequencyEngine.MODE_SINGULARITY:
-			var collapse_scale := 1.0 - 0.88 * collapse
 			if sw < 0.18:
-				var radius := 1.25 + sx * 0.25
-				var theta := sy * TAU + orbit * 1.1
-				var p := Vector3(cos(theta) * radius, sin(theta) * radius, (sz - 0.5) * 0.06)
-				var xz := rot2(Vector2(p.x, p.z), 0.6)
-				p.x = xz.x
-				p.z = xz.y
+				var polar := polar_radii[index]
+				var ct := seed_cos[index] * polar_cf - seed_sin[index] * polar_sf
+				var st := seed_sin[index] * polar_cf + seed_cos[index] * polar_sf
+				var px := ct * polar
+				var pz := st * polar
 				sc = 0.4
-				target = p * collapse_scale
+				# `p.xz = rot2(0.6) * p.xz`
+				target = Vector3(c_polar * px + s_polar * pz, st * polar, -s_polar * px + c_polar * pz) * collapse_scale
 			else:
-				var radius := 0.9 + pow(sx, 1.7) * 2.7
-				var omega := 1.5 / pow(radius, 1.5)
-				var theta := sy * TAU + orbit * omega * 1.6
-				var p := Vector3(cos(theta) * radius, (sz - 0.5) * 0.05 * radius, sin(theta) * radius)
-				var yz := rot2(Vector2(p.y, p.z), 0.32)
-				var xy := rot2(Vector2(p.x, yz.x), -0.18)
-				p = Vector3(xy.x, xy.y, yz.y)
+				var radius := sing_radii[index]
+				var theta := seed_theta[index] + orbit * sing_omegas[index] * 1.6
+				var ct := cos(theta)
+				var st := sin(theta)
+				var px := ct * radius
+				var pz := st * radius
+				var py := height[index] * 0.05 * radius
+				# `p.yz = rot2(0.32) * p.yz` then `p.xy = rot2(-0.18) * p.xy`
+				var y1 := c_tilt * py + s_tilt * pz
+				var z1 := -s_tilt * py + c_tilt * pz
 				sc = 0.35 + (1.0 - sx) * 0.55
-				target = p * collapse_scale
+				target = Vector3(c_roll * px + s_roll * y1, -s_roll * px + c_roll * y1, z1) * collapse_scale
 			k = 30.0
 			damp = 7.5
 		else:
-			var float_frac := 0.022 if mode == LiquidFrequencyEngine.MODE_CHROME_HEART else 0.014
+			var float_frac := heart_frac if mode == LiquidFrequencyEngine.MODE_CHROME_HEART else mercury_frac
 			if sw < float_frac:
-				var radius := 1.9 + sx * 1.1
-				var theta := sy * TAU + orbit * (0.08 + 0.12 * sz)
-				var phi := (sz - 0.5) * 2.2
+				var radius := far_radii[index]
+				var theta := seed_theta[index] + orbit * (0.08 + 0.12 * sz)
+				var phi := height[index] * 2.2
 				sc = 0.6 + sx * 0.6
 				target = Vector3(cos(theta) * cos(phi), sin(phi) * 0.7, sin(theta) * cos(phi)) * radius
 			elif sw < float_frac + release:
 				var lane := floorf(sz * 3.0)
 				var radius := 1.45 + sx * 0.55 + lane * 0.14
-				var theta := sy * TAU + stream_value * (0.9 + 0.6 * sz) * (-1.0 if lane == 1.0 else 1.0)
+				var theta := seed_theta[index] + stream_value * (0.9 + 0.6 * sz) * (-1.0 if lane == 1.0 else 1.0)
 				var p := Vector3(cos(theta) * radius, (sx - 0.5) * 0.16, sin(theta) * radius)
 				var yz := rot2(Vector2(p.y, p.z), 0.5 + lane * 0.9)
 				var xy := rot2(Vector2(p.x, yz.x), lane * 1.1)
-				p = Vector3(xy.x, xy.y, yz.y)
 				sc = 0.4 + 0.25 * sx
-				target = p
+				target = Vector3(xy.x, xy.y, yz.y)
 			else:
-				var dir := Vector3(sx * 2.0 - 1.0, sy * 2.0 - 1.0, sz * 2.0 - 1.0 + EPSILON).normalized()
-				sc = 0.0
-				target = obj_rot * (dir * 0.52)
 				# A mote that is hidden inside the body and unexcited snaps straight home: none of
 				# its state is visible, and this spring solve is the expensive part of the loop. It
 				# wakes as soon as the stream releases it or the burst throws it out.
 				if scales[index] < 0.002 and explode <= 0.0:
-					positions[index] = target * (1.0 - 0.3 * collapse)
-					velocities[index] = Vector3.ZERO
-					scales[index] = 0.0
+					positions[index] = obj_rot * hidden_dirs[index] * target_collapse
 					spins[index] = fmod(spins[index] + dt * 0.3 * spin_dir[index], TAU)
 					continue
+				sc = 0.0
+				target = obj_rot * hidden_dirs[index]
 
-		target *= 1.0 - 0.3 * collapse
+		target *= target_collapse
 
 		var to_target := target - pos
-		var target_distance := to_target.length()
 		var free := free_base
 		var acc := to_target * k * (1.0 - free * 0.975)
 		if explode > 0.0:
 			var tangent := to_target.cross(Vector3.UP) + Vector3(EPSILON, 0.0, 0.0)
-			acc += tangent.normalized() * target_distance * 3.2 * gather * (1.0 - gather) * (0.5 + sx)
+			acc += tangent.normalized() * to_target.length() * 3.2 * gather * (1.0 - gather) * (0.5 + sx)
 			acc += to_target * 7.0 * gather * gather
 
-		var s := swirl(pos * 0.9, sim_time)
-		acc += s * (0.35 + energy * 1.4 + free * 1.1 + turb)
+		# `swirl(pos * 0.9, sim_time)`, inlined: this is the hottest line of the whole effect.
+		var sxp := pos.x * 0.9
+		var syp := pos.y * 0.9
+		var szp := pos.z * 0.9
+		var swirl_scale := (0.35 + energy * 1.4 + free * 1.1 + turb) * 0.5
+		acc.x += (sin(syp * 1.3 + swirl_t1) + sin(szp * 2.1 - swirl_t2)) * swirl_scale
+		acc.y += (sin(szp * 1.5 - swirl_t3) + sin(sxp * 1.9 + swirl_t4)) * swirl_scale
+		acc.z += (sin(sxp * 1.4 + swirl_t5) + sin(syp * 2.3 - swirl_t6)) * swirl_scale
 
 		# magnetic repulsion from the cursor ray
-		var w := pos - ray_o
-		var away := pos - (ray_o + ray_d * w.dot(ray_d))
-		var away_distance := away.length()
-		if mouse_str > 0.001:
+		if has_mouse:
+			var w := pos - ray_o
+			var away := pos - (ray_o + ray_d * w.dot(ray_d))
+			var away_distance := away.length()
 			acc += away / maxf(away_distance, 0.001) * mouse_str * 16.0 * exp(-away_distance * away_distance * 4.0)
 
 		vel += acc * dt
 
 		# one-frame impulses
-		var radial := (pos + Vector3(sx - 0.5, sy - 0.5, sz - 0.5) * 0.3 + Vector3(EPSILON, 0.0, 0.0)).normalized()
-		vel += radial * shock * shock_gain * (0.5 + sz) * (1.0 - 0.7 * free)
+		var radial := (pos + radial_offsets[index] + Vector3(EPSILON, 0.0, 0.0)).normalized()
+		vel += radial * shock * shock_gain * (0.5 + sz) * free_shock
 		if burst > 0.0:
-			var dir := (pos + Vector3(sx - 0.5, sy - 0.5, sz - 0.5) * 0.9 + Vector3(EPSILON, 0.0, 0.0)).normalized()
+			var dir := (pos + burst_offsets[index] + Vector3(EPSILON, 0.0, 0.0)).normalized()
 			vel += dir * burst * (2.2 + 5.0 * sz * sz)
 			vel += dir.cross(Vector3.UP).normalized() * burst * (sw - 0.5) * 3.0
 
@@ -325,20 +415,9 @@ func simulate(dt: float, engine: LiquidFrequencyEngine) -> void:
 		positions[index] = pos
 		velocities[index] = vel
 	pass
-
-
 static func knot(u: float) -> Vector3:
 	var r := 2.0 + cos(3.0 * u)
 	return Vector3(r * cos(2.0 * u), sin(3.0 * u) * 1.1, r * sin(2.0 * u)) * 0.52
-	pass
-
-
-## Divergence-free swirl field.
-static func swirl(p: Vector3, t: float) -> Vector3:
-	return Vector3(
-		sin(p.y * 1.3 + t * 0.7) + sin(p.z * 2.1 - t * 0.5),
-		sin(p.z * 1.5 - t * 0.6) + sin(p.x * 1.9 + t * 0.4),
-		sin(p.x * 1.4 + t * 0.5) + sin(p.y * 2.3 - t * 0.7)) * 0.5
 	pass
 
 

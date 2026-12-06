@@ -38,10 +38,15 @@ const POST_SHADER: Shader = preload("res://agent/ui/visuals/liquid_frequency/Liq
 const MODE_SETTLE_SECONDS := 6.0
 ## Frame budget used by the adaptive render scale.
 const FPS_WINDOW_SECONDS := 1.0
-const FPS_LOW := 47.0
-const FPS_HIGH := 58.0
+## Assumed panel refresh when the platform cannot report one.
+const FALLBACK_REFRESH := 60.0
 const SCALE_STEP := 0.85
-const WARMUP_SECONDS := 2.5
+const WARMUP_SECONDS := 1.5
+## Frames the effect renders while hidden so every shader pipeline exists before the user sees it.
+const PREWARM_FRAMES := 3
+## Fraction of the display refresh rate that counts as "keeping up" for the adaptive render scale.
+const FPS_LOW_RATIO := 0.85
+const FPS_HIGH_RATIO := 0.98
 const ACCENT := Vector3(0.62, 0.74, 1.0)
 ## A light interface needs a dimmer studio, or the chrome's highlights merge into the chat behind it.
 const LIGHT_CHROME_GAIN := 0.72
@@ -65,6 +70,7 @@ var dust: LiquidDust
 var shock_rings: LiquidShockRings
 var orbit_rings: LiquidOrbitRings
 
+var prewarming: bool = false
 var render_scale: float = 1.0
 var fps_frames: int = 0
 var fps_time: float = 0.0
@@ -86,11 +92,12 @@ func _ready() -> void:
 	apply_palette()
 	resized.connect(on_resized)
 	gdf.events.theme_changed.connect(on_theme_changed)
+	prewarm()
 	pass
 
 
 func _process(delta: float) -> void:
-	if viewport == null:
+	if viewport == null or prewarming:
 		return
 	var active := is_visible_in_tree()
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
@@ -98,6 +105,40 @@ func _process(delta: float) -> void:
 		return
 	advance(minf(delta, 0.1))
 	track_frame_rate(delta)
+	pass
+
+
+## Compiles every pipeline once behind a hidden container: the raymarch, the shards, the dust, both
+## ring families and the grading pass. Without this the first visible frame — and the first beat,
+## when the shock rings draw for the first time — stalls for tens of milliseconds while Godot builds
+## the pipelines, which reads as a stutter right when the effect appears.
+func prewarm() -> void:
+	if viewport == null or prewarming:
+		return
+	prewarming = true
+	# Every ring draws with real uniforms so nothing touches an uninitialised uniform while the
+	# pipelines are being built.
+	for material: ShaderMaterial in shock_rings.materials:
+		engine.apply_uniforms(material)
+		shock_rings.apply_state(material, 0.5, 1.0)
+	for material: ShaderMaterial in orbit_rings.materials:
+		engine.apply_uniforms(material)
+		orbit_rings.apply_state(material)
+	var container_was_visible := container.visible
+	container.visible = false
+	orbit_rings.visible = true
+	for mesh_instance: MeshInstance3D in shock_rings.meshes:
+		mesh_instance.visible = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	for frame in PREWARM_FRAMES:
+		await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	for mesh_instance: MeshInstance3D in shock_rings.meshes:
+		mesh_instance.visible = false
+	orbit_rings.visible = false
+	container.visible = container_was_visible
+	prewarming = false
 	pass
 
 
@@ -162,11 +203,16 @@ func track_frame_rate(delta: float) -> void:
 	fps_time = 0.0
 	if fps_warmup > 0.0:
 		return
+	# Thresholds follow the panel: a 144 Hz display reports "slow" at a different frame rate than a
+	# 60 Hz one, and the reference's fixed 47/58 fps pair only makes sense on 60 Hz.
+	var refresh := DisplayServer.screen_get_refresh_rate()
+	if refresh <= 1.0:
+		refresh = FALLBACK_REFRESH
 	var next_scale := render_scale
-	if fps < FPS_LOW:
+	if fps < refresh * FPS_LOW_RATIO:
 		next_scale = maxf(settings.scale_min, render_scale * SCALE_STEP)
 		fps_good = 0
-	elif fps > FPS_HIGH:
+	elif fps > refresh * FPS_HIGH_RATIO:
 		fps_good += 1
 		if fps_good >= 3 and render_scale < settings.scale_max:
 			next_scale = minf(settings.scale_max, render_scale / SCALE_STEP)
