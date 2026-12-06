@@ -407,11 +407,11 @@ func _input(event: InputEvent) -> void:
 
 ## Feeds the liquid's magnetic field. The reference keeps a 1.5 s tail after the last move so the
 ## bump relaxes instead of snapping away.
-func update_pointer(global_position: Vector2, inside: bool) -> void:
+func update_pointer(pointer_position: Vector2, inside: bool) -> void:
 	if not inside:
 		engine.mouse.inside = false
 		return
-	var local := to_view(global_position)
+	var local := to_view(pointer_position)
 	engine.mouse.x = (local.x / maxf(viewport.size.x, 1.0)) * 2.0 - 1.0
 	engine.mouse.y = -((local.y / maxf(viewport.size.y, 1.0)) * 2.0 - 1.0)
 	engine.mouse.inside = true
@@ -420,8 +420,8 @@ func update_pointer(global_position: Vector2, inside: bool) -> void:
 
 
 ## Because the container stretches, its own local space is exactly the viewport's pixel space.
-func to_view(global_position: Vector2) -> Vector2:
-	return container.get_global_transform_with_canvas().affine_inverse() * global_position
+func to_view(pointer_position: Vector2) -> Vector2:
+	return container.get_global_transform_with_canvas().affine_inverse() * pointer_position
 
 
 # ------------------------------------------------------------ agent events ----

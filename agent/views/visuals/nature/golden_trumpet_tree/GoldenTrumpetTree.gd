@@ -370,8 +370,8 @@ func reseed_contour() -> void:
 	contour.append(Vector2(0.0, 1.0))
 	contour.append(Vector2(0.0, 0.85))
 	var steps: Array[float] = [0.08, 0.20, 0.35, 0.50, 0.65, 0.78, 0.90]
-	for position: float in steps:
-		contour.append(Vector2(position, 0.82 + rng.randf_range(-0.025, 0.025)))
+	for contour_position: float in steps:
+		contour.append(Vector2(contour_position, 0.82 + rng.randf_range(-0.025, 0.025)))
 	contour.append(Vector2(1.0, 0.845))
 	contour.append(Vector2(1.0, 1.0))
 	pass

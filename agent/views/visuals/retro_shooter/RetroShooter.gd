@@ -160,9 +160,9 @@ func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
 	pass
 
 
-func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
+func on_tool_execution_start(event_session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
 	var anchor := SimulationEffect.tool_anchor(tool_name)
-	var label := take_next_enemy_token(session_id)
+	var label := take_next_enemy_token(event_session_id)
 	if label.is_empty():
 		label = ToolVisualDisplay.title_name(tool_name)
 	if append_enemy(tool_call_id, label, anchor.x):
@@ -187,15 +187,15 @@ func append_enemy(enemy_id: String, label: String, x: float) -> bool:
 	return true
 
 
-func take_next_enemy_token(session_id: int) -> String:
-	var session_tokens: Array = enemy_tokens.get(session_id, [])
+func take_next_enemy_token(token_session_id: int) -> String:
+	var session_tokens: Array = enemy_tokens.get(token_session_id, [])
 	while session_tokens.is_empty():
-		var sentence := ChatEntryCursor.take_next_sentence_from_session(session_id)
+		var sentence := ChatEntryCursor.take_next_sentence_from_session(token_session_id)
 		if sentence.is_empty():
 			return ""
 		for token in LocalTokenizer.split(sentence.text):
 			session_tokens.append(token)
-		enemy_tokens[session_id] = session_tokens
+		enemy_tokens[token_session_id] = session_tokens
 	return str(session_tokens.pop_front())
 
 

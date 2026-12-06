@@ -458,9 +458,9 @@ func hide_instance(offset: int) -> void:
 
 
 ## Pinhole projection matching three.js PerspectiveCamera: camera looks down -Z, y up.
-static func project(view_point: Vector3, center: Vector2, focal: float) -> Vector2:
+static func project(view_point: Vector3, center: Vector2, focal_length: float) -> Vector2:
 	var depth := maxf(-view_point.z, NEAR_DEPTH)
-	return center + Vector2(view_point.x, -view_point.y) * focal / depth
+	return center + Vector2(view_point.x, -view_point.y) * focal_length / depth
 
 
 func column_tint(state: int, base_tint: Color) -> Color:

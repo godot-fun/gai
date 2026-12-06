@@ -255,10 +255,10 @@ func update_static_uniforms() -> void:
 	sky_material.set_shader_parameter("moon_y", moon_y)
 	sky_material.set_shader_parameter("moon_radius", moon_radius)
 	sky_material.set_shader_parameter("crescent", crescent)
-	for material: ShaderMaterial in [mirror_material, water_material]:
-		material.set_shader_parameter("sky_texture", sky_viewport.get_texture())
-		material.set_shader_parameter("full_size", full_source)
-		material.set_shader_parameter("overlay_opacity", OVERLAY_OPACITY)
+	for surface_material: ShaderMaterial in [mirror_material, water_material]:
+		surface_material.set_shader_parameter("sky_texture", sky_viewport.get_texture())
+		surface_material.set_shader_parameter("full_size", full_source)
+		surface_material.set_shader_parameter("overlay_opacity", OVERLAY_OPACITY)
 	mirror_material.set_shader_parameter("uv_offset", Vector2.ZERO)
 	mirror_material.set_shader_parameter("uv_scale", Vector2(1.0, HORIZON))
 	water_material.set_shader_parameter("uv_offset", Vector2(0.0, HORIZON))
