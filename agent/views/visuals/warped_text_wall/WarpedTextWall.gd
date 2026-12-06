@@ -31,8 +31,8 @@ class AtlasPainter extends Control:
 		for glyph_index in range(glyphs.size()):
 			var column := glyph_index % ATLAS_COLUMNS
 			var row := glyph_index / ATLAS_COLUMNS
-			var position := Vector2(float(column) * cell_width, float(row + 1) * LINE_HEIGHT)
-			draw_string(font, position, glyphs[glyph_index], HORIZONTAL_ALIGNMENT_LEFT, cell_width, FONT_SIZE, Color.WHITE)
+			var glyph_position := Vector2(float(column) * cell_width, float(row + 1) * LINE_HEIGHT)
+			draw_string(font, glyph_position, glyphs[glyph_index], HORIZONTAL_ALIGNMENT_LEFT, cell_width, FONT_SIZE, Color.WHITE)
 		pass
 
 

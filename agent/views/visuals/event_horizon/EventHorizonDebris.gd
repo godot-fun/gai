@@ -750,8 +750,8 @@ func _update_beams(dt: float) -> void:
 		for burst_index in range(bursts):
 			var burst_angle := randf() * TAU
 			var burst_radius := shadow_px * randf_range(1.05, 1.6)
-			var count := randi_range(10, 28)
-			for ray_index in range(count):
+			var burst_count := randi_range(10, 28)
+			for ray_index in range(burst_count):
 				_spawn_beam(
 					burst_angle + randf_range(-0.28, 0.28),
 					burst_radius * randf_range(0.94, 1.16),
@@ -936,7 +936,6 @@ func _build_beam_geometry() -> void:
 	beam_indices = PackedInt32Array()
 	if beam_high == 0:
 		return
-	var quad_uvs := PackedVector2Array([Vector2(0.0, 0.0), Vector2(1.0, 0.0), Vector2(1.0, 1.0), Vector2(0.0, 1.0)])
 	for index in range(beam_high):
 		if beam_on[index] == 0:
 			continue

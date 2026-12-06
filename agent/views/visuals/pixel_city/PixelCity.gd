@@ -94,9 +94,9 @@ func build_layer_nodes() -> void:
 	var bridge := PixelBridgeLayer.new()
 	bridge.name = "BridgeLayer"
 	add_child(bridge)
-	var vehicle_layer := Node2D.new()
-	vehicle_layer.name = "VehicleLayer"
-	add_child(vehicle_layer)
+	var new_vehicle_layer := Node2D.new()
+	new_vehicle_layer.name = "VehicleLayer"
+	add_child(new_vehicle_layer)
 	var weather_node := PixelWeather.new()
 	weather_node.name = "Weather"
 	add_child(weather_node)

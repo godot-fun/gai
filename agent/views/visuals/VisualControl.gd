@@ -352,7 +352,7 @@ func on_session_stop(session_id: int, error_message: String) -> void:
 		return
 	var effect := current_effect
 	if is_instance_valid(effect):
-		await effect.on_agent_end(session_id, error_message)
+		effect.on_agent_end(session_id, error_message)
 	if not RuntimeManager.runtimes.is_empty():
 		return
 	if is_instance_valid(effect):

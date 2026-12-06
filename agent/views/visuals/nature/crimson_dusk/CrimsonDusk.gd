@@ -217,8 +217,8 @@ func reseed_terrain() -> void:
 	terrain.append(Vector2(0.0, 1.0))
 	terrain.append(Vector2(0.0, 0.92))
 	var steps: Array[float] = [0.08, 0.20, 0.35, 0.50, 0.65, 0.78, 0.90]
-	for position: float in steps:
-		terrain.append(Vector2(position, lerpf(0.845, 0.840, position) + rng.randf_range(-0.014, 0.014)))
+	for terrain_position: float in steps:
+		terrain.append(Vector2(terrain_position, lerpf(0.845, 0.840, terrain_position) + rng.randf_range(-0.014, 0.014)))
 	terrain.append(Vector2(1.0, 0.870))
 	terrain.append(Vector2(1.0, 1.0))
 	pass

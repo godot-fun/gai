@@ -63,4 +63,3 @@ static func for_tier(tier: Tier) -> Settings:
 			return medium()
 		_:
 			return low()
-	return high()

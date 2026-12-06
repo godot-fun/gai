@@ -352,7 +352,9 @@ func bake_textures() -> void:
 	noise_texture = await _bake(512, 512, NOISE_SHADER, {})
 	# The black hole paints no sky of its own: the live page behind the overlay is the
 	# background. Only the (unused by the film) parallel universe keeps a baked sky.
-	sky_b_texture = await _bake(int(tier.sky_res) if tier != null else 1024, int(tier.sky_res) * 0.5 if tier != null else 512, SKY_SHADER, {"u_variant": 1})
+	var sky_width := 1024 if tier == null else tier.sky_res
+	var sky_height := 512 if tier == null else int(tier.sky_res * 0.5)
+	sky_b_texture = await _bake(sky_width, sky_height, SKY_SHADER, {"u_variant": 1})
 	_bind_textures()
 	pass
 
@@ -414,7 +416,6 @@ func render_frame(effect_params: EventHorizonParams, bh_camera: EventHorizonCame
 	if trail_energy > 0:
 		trail_texture = trail_b.get_texture() if use_trail_a else trail_a.get_texture()
 	var glow_front: Texture2D = debris.front_glow.get_texture() if debris != null else null
-	var glow_back: Texture2D = debris.back_glow.get_texture() if debris != null else null
 	if debris != null:
 		final_material.set_shader_parameter("debris_back_tex", debris.back_color.get_texture())
 		final_material.set_shader_parameter("debris_front_tex", debris.front_color.get_texture())
@@ -570,11 +571,11 @@ func _update_trail(effect_params: EventHorizonParams, bh_uv: Vector2, aspect: fl
 	trail_b_material.set_shader_parameter("prev_tex", trail_a.get_texture())
 	trail_a_material.set_shader_parameter("glow_tex", debris.back_glow.get_texture() if debris != null else null)
 	trail_b_material.set_shader_parameter("glow_tex", debris.back_glow.get_texture() if debris != null else null)
-	for material: ShaderMaterial in [trail_a_material, trail_b_material]:
-		material.set_shader_parameter("u_center", bh_uv)
-		material.set_shader_parameter("u_aspect", aspect)
-		material.set_shader_parameter("u_decay", decay)
-		material.set_shader_parameter("u_spin", spin)
-		material.set_shader_parameter("u_inflow", inflow)
+	for trail_material: ShaderMaterial in [trail_a_material, trail_b_material]:
+		trail_material.set_shader_parameter("u_center", bh_uv)
+		trail_material.set_shader_parameter("u_aspect", aspect)
+		trail_material.set_shader_parameter("u_decay", decay)
+		trail_material.set_shader_parameter("u_spin", spin)
+		trail_material.set_shader_parameter("u_inflow", inflow)
 	use_trail_a = not use_trail_a
 	pass

@@ -249,7 +249,7 @@ static func phase_kick_for_tool(tool_name: String) -> float:
 
 
 static func beam_channels(phase: float, frequency_ratio: float, reasoning: float, content: float, beam: float) -> Vector2:
-	var bundle := maxf(maxi(reasoning, content), beam * 0.58)
+	var bundle := maxf(maxf(reasoning, content), beam * 0.58)
 	var x_ch := sin(phase) * reasoning + sin(phase * 2.0 + 0.4) * content * 0.62 + cos(phase) * bundle * 0.32
 	var y_ch := sin(phase * frequency_ratio + 0.72) * content + cos(phase * frequency_ratio * 0.5) * reasoning * 0.62 + sin(phase * 0.5) * bundle * 0.30
 	return Vector2(x_ch, y_ch)

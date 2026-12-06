@@ -542,8 +542,8 @@ func start_scoring() -> void:
 	regions = build_territory_regions()
 	black_score = count_side(Stone.BLACK)
 	white_score = float(count_side(Stone.WHITE)) + komi
-	for owner: int in territory.values():
-		if owner == Stone.BLACK:
+	for territory_owner: int in territory.values():
+		if territory_owner == Stone.BLACK:
 			black_score += 1
 		else:
 			white_score += 1.0

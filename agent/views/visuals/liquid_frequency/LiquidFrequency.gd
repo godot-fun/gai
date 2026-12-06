@@ -118,12 +118,12 @@ func prewarm() -> void:
 	prewarming = true
 	# Every ring draws with real uniforms so nothing touches an uninitialised uniform while the
 	# pipelines are being built.
-	for material: ShaderMaterial in shock_rings.materials:
-		engine.apply_uniforms(material)
-		shock_rings.apply_state(material, 0.5, 1.0)
-	for material: ShaderMaterial in orbit_rings.materials:
-		engine.apply_uniforms(material)
-		orbit_rings.apply_state(material)
+	for shock_material: ShaderMaterial in shock_rings.materials:
+		engine.apply_uniforms(shock_material)
+		shock_rings.apply_state(shock_material, 0.5, 1.0)
+	for orbit_material: ShaderMaterial in orbit_rings.materials:
+		engine.apply_uniforms(orbit_material)
+		orbit_rings.apply_state(orbit_material)
 	var container_was_visible := container.visible
 	container.visible = false
 	orbit_rings.visible = true

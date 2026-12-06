@@ -321,15 +321,15 @@ func _process(delta: float) -> void:
 func advance_reply_rains(delta: float) -> void:
 	var limit := size.y + 32.0
 	for rain_id: int in reply_rains.keys():
-		var rain: ReplyRain = reply_rains[rain_id]
-		rain.baseline_y += rain.speed * delta
-		var gone := ceili((rain.baseline_y - limit) / float(rain.cell)) - rain.first_live
+		var reply_rain: ReplyRain = reply_rains[rain_id]
+		reply_rain.baseline_y += reply_rain.speed * delta
+		var gone := ceili((reply_rain.baseline_y - limit) / float(reply_rain.cell)) - reply_rain.first_live
 		if gone <= 0:
 			continue
-		var dropped := mini(gone, rain.live)
-		rain.first_live += dropped
-		rain.live -= dropped
-		if rain.live <= 0:
+		var dropped := mini(gone, reply_rain.live)
+		reply_rain.first_live += dropped
+		reply_rain.live -= dropped
+		if reply_rain.live <= 0:
 			reply_rains.erase(rain_id)
 			active_reply_rain_count = maxi(active_reply_rain_count - 1, 0)
 	pass
@@ -420,16 +420,16 @@ func spawn_reply_rain(sentence: String) -> void:
 	var spacing := maxf(float(cell), size.x / float(maxi(columns.size(), 1)))
 	var first_slot: int = (reply_sentence_index * 11) % maxi(columns.size(), 1)
 	var rain_speed := reply_rain_speed(characters.length())
-	var rain := ReplyRain.new()
-	rain.text = characters
-	rain.x = (float(first_slot) + 0.5) * spacing
-	rain.cell = cell
-	rain.texture = build_reply_texture(characters, cell)
-	rain.baseline_y = -36.0
-	rain.speed = rain_speed
-	rain.first_live = 0
-	rain.live = characters.length()
-	reply_rains[reply_sentence_index] = rain
+	var reply_rain := ReplyRain.new()
+	reply_rain.text = characters
+	reply_rain.x = (float(first_slot) + 0.5) * spacing
+	reply_rain.cell = cell
+	reply_rain.texture = build_reply_texture(characters, cell)
+	reply_rain.baseline_y = -36.0
+	reply_rain.speed = rain_speed
+	reply_rain.first_live = 0
+	reply_rain.live = characters.length()
+	reply_rains[reply_sentence_index] = reply_rain
 	active_reply_rain_count += 1
 	pass
 
@@ -622,16 +622,16 @@ func draw_reply_rains() -> void:
 	if reply_rains.is_empty():
 		return
 	var accent := ThemeColor.accent_theme_color()
-	for rain: ReplyRain in reply_rains.values():
-		if rain.texture == null or rain.live <= 0:
+	for reply_rain: ReplyRain in reply_rains.values():
+		if reply_rain.texture == null or reply_rain.live <= 0:
 			continue
-		var top_y := rain.top_y()
-		var bottom_y := rain.bottom_y()
-		if bottom_y < -float(rain.cell) or top_y > size.y + float(rain.cell):
+		var top_y := reply_rain.top_y()
+		var bottom_y := reply_rain.bottom_y()
+		if bottom_y < -float(reply_rain.cell) or top_y > size.y + float(reply_rain.cell):
 			continue
-		var height := bottom_y - top_y + float(rain.cell)
-		var region := Rect2(0.0, 0.0, float(rain.cell), height)
-		draw_texture_rect_region(rain.texture, Rect2(rain.x - float(rain.cell) * 0.5, top_y - float(rain.cell) * 0.5, float(rain.cell), height), region, Color(accent, 0.72))
+		var height := bottom_y - top_y + float(reply_rain.cell)
+		var region := Rect2(0.0, 0.0, float(reply_rain.cell), height)
+		draw_texture_rect_region(reply_rain.texture, Rect2(reply_rain.x - float(reply_rain.cell) * 0.5, top_y - float(reply_rain.cell) * 0.5, float(reply_rain.cell), height), region, Color(accent, 0.72))
 	pass
 
 

@@ -94,8 +94,8 @@ func on_theme_changed() -> void:
 func apply_theme() -> void:
 	sky_material.shader = sky_shader()
 	light_material.shader = light_shader()
-	for material in particle_materials:
-		material.shader = particle_shader()
+	for particle_material_item in particle_materials:
+		particle_material_item.shader = particle_shader()
 	push_uniforms()
 	pass
 
@@ -206,28 +206,28 @@ func push_uniforms() -> void:
 	var focal_px := director.focal(frame.y)
 	var fade := modulate.a
 
-	for material in particle_materials:
-		material.set_shader_parameter("resolution", frame)
-		material.set_shader_parameter("cam_pos", director.cam_pos)
-		material.set_shader_parameter("cam_right", director.cam_right)
-		material.set_shader_parameter("cam_up", director.cam_up)
-		material.set_shader_parameter("cam_forward", director.cam_forward)
-		material.set_shader_parameter("center", center)
-		material.set_shader_parameter("focal", focal_px)
-		material.set_shader_parameter("time", director.time)
-		material.set_shader_parameter("seed", director.form_seed)
-		material.set_shader_parameter("fade", fade)
-		material.set_shader_parameter("form_weights", director.form_weights)
-		material.set_shader_parameter("morph_energy", director.morph_energy)
-		material.set_shader_parameter("spin", director.spin)
-		material.set_shader_parameter("collapse", director.collapse)
-		material.set_shader_parameter("blast", director.blast)
-		material.set_shader_parameter("turbulence", director.turbulence)
-		material.set_shader_parameter("energy", director.energy)
-		material.set_shader_parameter("exposure", director.exposure)
-		material.set_shader_parameter("pointer", pointer)
-		material.set_shader_parameter("pointer_strength", pointer_strength)
-		material.set_shader_parameter("pointer_radius", frame.y * POINTER_RADIUS_RATIO)
+	for particle_material_item in particle_materials:
+		particle_material_item.set_shader_parameter("resolution", frame)
+		particle_material_item.set_shader_parameter("cam_pos", director.cam_pos)
+		particle_material_item.set_shader_parameter("cam_right", director.cam_right)
+		particle_material_item.set_shader_parameter("cam_up", director.cam_up)
+		particle_material_item.set_shader_parameter("cam_forward", director.cam_forward)
+		particle_material_item.set_shader_parameter("center", center)
+		particle_material_item.set_shader_parameter("focal", focal_px)
+		particle_material_item.set_shader_parameter("time", director.time)
+		particle_material_item.set_shader_parameter("seed", director.form_seed)
+		particle_material_item.set_shader_parameter("fade", fade)
+		particle_material_item.set_shader_parameter("form_weights", director.form_weights)
+		particle_material_item.set_shader_parameter("morph_energy", director.morph_energy)
+		particle_material_item.set_shader_parameter("spin", director.spin)
+		particle_material_item.set_shader_parameter("collapse", director.collapse)
+		particle_material_item.set_shader_parameter("blast", director.blast)
+		particle_material_item.set_shader_parameter("turbulence", director.turbulence)
+		particle_material_item.set_shader_parameter("energy", director.energy)
+		particle_material_item.set_shader_parameter("exposure", director.exposure)
+		particle_material_item.set_shader_parameter("pointer", pointer)
+		particle_material_item.set_shader_parameter("pointer_strength", pointer_strength)
+		particle_material_item.set_shader_parameter("pointer_radius", frame.y * POINTER_RADIUS_RATIO)
 
 	sky_material.set_shader_parameter("resolution", frame)
 	sky_material.set_shader_parameter("cam_right", director.cam_right)

@@ -531,8 +531,8 @@ static func wordmark_cell_replaced(line: String, column: int) -> bool:
 
 
 ## The wordmark rises out of the swirl over the first two seconds: easeOutQuad on a clamped ramp.
-static func logo_fade_for(elapsed_ms: float) -> float:
-	var progress := clampf(elapsed_ms * LOGO_FADE_PER_MS, 0.0, 1.0)
+static func logo_fade_for(time_ms: float) -> float:
+	var progress := clampf(time_ms * LOGO_FADE_PER_MS, 0.0, 1.0)
 	return 1.0 - (1.0 - progress) * (1.0 - progress)
 
 

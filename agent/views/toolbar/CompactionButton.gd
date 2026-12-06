@@ -18,7 +18,7 @@ const THRESHOLD_CAUTION: float = 0.75
 const THRESHOLD_CRITICAL: float = 0.90
 const SPINNER_ARC: float = PI * 1.35
 
-var wrap: PanelContainer
+var wrap_panel: PanelContainer
 var label: Label
 var usage_ratio: float = 0.0
 var usage_color: Color
@@ -28,15 +28,15 @@ var spinner_tween: Tween = null
 
 
 func setup(p_wrap: PanelContainer) -> void:
-	wrap = p_wrap
-	label = wrap.get_child(0) as Label
-	wrap.mouse_filter = Control.MOUSE_FILTER_STOP
-	wrap.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	wrap.custom_minimum_size = ControlSize.square(ControlSize.sm)
+	wrap_panel = p_wrap
+	label = wrap_panel.get_child(0) as Label
+	wrap_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	wrap_panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	wrap_panel.custom_minimum_size = ControlSize.square(ControlSize.sm)
 	label.custom_minimum_size = ControlSize.square(ControlSize.sm)
 	label.text = ""
 	label.draw.connect(draw_ring)
-	wrap.gui_input.connect(on_gui_input)
+	wrap_panel.gui_input.connect(on_gui_input)
 	gdf.events.theme_changed.connect(apply_theme)
 	gdf.events.theme_color_changed.connect(apply_theme)
 	gdf.events.locale_changed.connect(apply_theme)
@@ -55,7 +55,7 @@ func on_message_complete(session_id: int, usage: OpenAiUsage) -> void:
 
 
 func refresh(_session_id: int = 0, _previous_session_id: int = 0) -> void:
-	if label == null or wrap == null:
+	if label == null or wrap_panel == null:
 		return
 	sync_compaction_state()
 	var session: AgentSession = AgentSessionStore.load_session(AgentSessionManager.active_session_id)
@@ -69,7 +69,7 @@ func refresh_usage(usage: OpenAiUsage) -> void:
 	var n: int = usage.prompt_tokens
 	usage_ratio = token_ratio(n)
 	usage_color = text_color_for_tokens(n)
-	wrap.tooltip_text = StringUtils.format(
+	wrap_panel.tooltip_text = StringUtils.format(
 		I18n.t("agent.tokens.tooltip"),
 		format_count(n),
 		int(round(usage_ratio * 100.0)),
@@ -77,7 +77,7 @@ func refresh_usage(usage: OpenAiUsage) -> void:
 		format_count(usage.total_tokens)
 	)
 	if compacting:
-		wrap.tooltip_text = I18n.t("agent.tokens.compacting")
+		wrap_panel.tooltip_text = I18n.t("agent.tokens.compacting")
 	label.queue_redraw()
 	pass
 
@@ -87,7 +87,7 @@ func sync_compaction_state() -> void:
 	if should_compact == compacting:
 		return
 	compacting = should_compact
-	wrap.mouse_default_cursor_shape = Control.CURSOR_ARROW if compacting else Control.CURSOR_POINTING_HAND
+	wrap_panel.mouse_default_cursor_shape = Control.CURSOR_ARROW if compacting else Control.CURSOR_POINTING_HAND
 	if compacting:
 		start_spinner()
 	else:
@@ -102,7 +102,7 @@ func on_gui_input(event: InputEvent) -> void:
 	if not mouse.pressed or mouse.button_index != MOUSE_BUTTON_LEFT:
 		return
 	CompactionManager.compact_session(AgentSessionManager.active_session_id)
-	wrap.get_viewport().set_input_as_handled()
+	wrap_panel.get_viewport().set_input_as_handled()
 	pass
 
 
@@ -110,8 +110,8 @@ func on_compaction_start(session_id: int) -> void:
 	if not AgentSessionManager.is_active(session_id):
 		return
 	compacting = true
-	wrap.mouse_default_cursor_shape = Control.CURSOR_ARROW
-	wrap.tooltip_text = I18n.t("agent.tokens.compacting")
+	wrap_panel.mouse_default_cursor_shape = Control.CURSOR_ARROW
+	wrap_panel.tooltip_text = I18n.t("agent.tokens.compacting")
 	start_spinner()
 	pass
 
@@ -128,7 +128,7 @@ func on_compaction_end(session_id: int, success: bool, error_code: String) -> vo
 	if not AgentSessionManager.is_active(session_id):
 		return
 	compacting = false
-	wrap.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	wrap_panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	stop_spinner()
 	refresh()
 	pass
@@ -138,7 +138,7 @@ func start_spinner() -> void:
 	if spinner_tween != null:
 		spinner_tween.kill()
 	spinner_angle = 0.0
-	spinner_tween = wrap.create_tween().set_loops()
+	spinner_tween = wrap_panel.create_tween().set_loops()
 	spinner_tween.tween_method(set_spinner_angle, 0.0, TAU, 0.8)
 	pass
 
@@ -163,7 +163,7 @@ func apply_theme() -> void:
 		return
 	var panel := StyleBoxEmpty.new()
 	panel.content_margin_right = Margin.ma_2
-	wrap.add_theme_stylebox_override("panel", panel)
+	wrap_panel.add_theme_stylebox_override("panel", panel)
 	label.add_theme_font_size_override("font_size", Typography.label_small)
 	refresh()
 	label.queue_redraw()

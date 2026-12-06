@@ -505,9 +505,9 @@ func draw_power_poles(target: CanvasItem) -> void:
 			(pole.ground_y - pole.crossbar_y - 3.0) * unit,
 			pole.crossbar_width * unit,
 			6.0 * unit), COFFEE_BEAN)
-		for position: float in INSULATOR_POSITIONS:
+		for insulator_position: float in INSULATOR_POSITIONS:
 			target.draw_rect(Rect2(
-				(pole.x + position * pole.crossbar_width - 2.0) * unit,
+				(pole.x + insulator_position * pole.crossbar_width - 2.0) * unit,
 				(pole.ground_y - pole.crossbar_y - 8.0) * unit,
 				4.0 * unit,
 				12.0 * unit), COFFEE_BEAN)

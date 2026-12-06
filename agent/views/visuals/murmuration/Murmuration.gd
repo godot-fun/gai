@@ -273,8 +273,8 @@ func flock_centroid() -> Vector2:
 	if positions.is_empty():
 		return view_size() * 0.5
 	var sum := Vector2.ZERO
-	for position in positions:
-		sum += position
+	for bird_position in positions:
+		sum += bird_position
 	return sum / float(positions.size())
 
 
@@ -319,15 +319,15 @@ func roost_force(index: int) -> Vector2:
 	var nearest := Vector2.ZERO
 	var best := INF
 	for roost: Vector3 in roosts.values():
-		var distance := pos.distance_squared_to(Vector2(roost.x, roost.y))
-		if distance < best:
-			best = distance
+		var roost_distance := pos.distance_squared_to(Vector2(roost.x, roost.y))
+		if roost_distance < best:
+			best = roost_distance
 			nearest = Vector2(roost.x, roost.y)
 	var offset := nearest - pos
-	var distance := maxf(offset.length(), 1.0)
-	var toward := offset / distance
+	var distance_to_roost := maxf(offset.length(), 1.0)
+	var toward := offset / distance_to_roost
 	var swirl := toward.orthogonal()
-	var pull := clampf((distance - 60.0) / 200.0, -0.4, 1.0)
+	var pull := clampf((distance_to_roost - 60.0) / 200.0, -0.4, 1.0)
 	return (toward * pull + swirl * ROOST_SWIRL) * CRUISE_SPEED * ROOST_WEIGHT
 
 
@@ -335,9 +335,9 @@ func hawk_force(index: int) -> Vector2:
 	var force := Vector2.ZERO
 	for hawk: Vector4 in hawks:
 		var offset := positions[index] - Vector2(hawk.x, hawk.y)
-		var distance := offset.length()
-		if distance < HAWK_RADIUS and distance > 0.001:
-			force += offset / distance * HAWK_FORCE * hawk.z * (1.0 - distance / HAWK_RADIUS)
+		var hawk_distance := offset.length()
+		if hawk_distance < HAWK_RADIUS and hawk_distance > 0.001:
+			force += offset / hawk_distance * HAWK_FORCE * hawk.z * (1.0 - hawk_distance / HAWK_RADIUS)
 	return force
 
 

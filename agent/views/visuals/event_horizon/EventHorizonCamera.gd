@@ -37,12 +37,12 @@ func set_lens(lens_tan_y: float, lens_shift_x := 0.0, lens_shift_y := 0.0) -> vo
 	pass
 
 
-func orbit(distance: float, elev: float, azim: float) -> void:
+func orbit(orbit_distance: float, elev: float, azim: float) -> void:
 	var ce := cos(elev)
 	pos = Vector3(
-		target.x + distance * sin(azim) * ce,
-		target.y + distance * sin(elev),
-		target.z + distance * cos(azim) * ce
+		target.x + orbit_distance * sin(azim) * ce,
+		target.y + orbit_distance * sin(elev),
+		target.z + orbit_distance * cos(azim) * ce
 	)
 	update_basis()
 	pass

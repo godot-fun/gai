@@ -66,11 +66,11 @@ static func idle() -> EventHorizonParams:
 
 ## Restores every field except the ones listed in [param except] to its idle value.
 func reset(except: Array[StringName] = []) -> void:
-	var idle_values := idle_values()
-	for key: StringName in idle_values:
+	var defaults := idle_values()
+	for key: StringName in defaults:
 		if except.has(key):
 			continue
-		set(key, idle_values[key])
+		set(key, defaults[key])
 	pass
 
 

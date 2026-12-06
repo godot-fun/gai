@@ -197,13 +197,13 @@ static func corner_position(window_size: Vector2i, corner: Corner = Corner.CORNE
 ## Bring the app window back: restore it when minimized, raise it when it is behind, then focus it.
 static func activate_main_window() -> void:
 	var window_id: int = DisplayServer.MAIN_WINDOW_ID
-	var mode: DisplayServer.WindowMode = DisplayServer.window_get_mode(window_id)
-	if mode != DisplayServer.WINDOW_MODE_WINDOWED:
+	var window_mode: DisplayServer.WindowMode = DisplayServer.window_get_mode(window_id)
+	if window_mode != DisplayServer.WINDOW_MODE_WINDOWED:
 		# `ShowWindow()` behind a mode change is what restores and activates a hidden window; a plain
 		# `window_move_to_foreground()` is refused by Windows while another app owns the foreground.
 		# Godot drops the maximized flag while minimized, so the cached size decides that case.
-		var restored: DisplayServer.WindowMode = mode
-		if mode == DisplayServer.WINDOW_MODE_MINIMIZED:
+		var restored: DisplayServer.WindowMode = window_mode
+		if window_mode == DisplayServer.WINDOW_MODE_MINIMIZED:
 			restored = DisplayServer.WINDOW_MODE_MAXIMIZED if ScreenUtils.window_covers_usable(window_id) else DisplayServer.WINDOW_MODE_WINDOWED
 		DisplayServer.window_set_mode(restored, window_id)
 	# Raising to the top works even when the foreground change is denied; drop the flag right after
