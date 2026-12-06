@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://c0yvla5ykanmi"
-path="res://.godot/imported/NotoSansSC-Light.woff2-9414bccd7dfb8c87428af7c2d7151370.fontdata"
+uid="uid://bcafx5s1lg3f6"
+path="res://.godot/imported/NotoSansSC-Regular.woff2-5e3d51d4e65a5b7ad721f831e6d3b8af.fontdata"
 
 [deps]
 
-source_file="res://zfoo/ui/font/NotoSansSC-Light.woff2"
-dest_files=["res://.godot/imported/NotoSansSC-Light.woff2-9414bccd7dfb8c87428af7c2d7151370.fontdata"]
+source_file="res://agent/ui/font/NotoSansSC-Regular.woff2"
+dest_files=["res://.godot/imported/NotoSansSC-Regular.woff2-5e3d51d4e65a5b7ad721f831e6d3b8af.fontdata"]
 
 [params]
 

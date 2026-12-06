@@ -1,4 +1,4 @@
-## Unit tests for [Alert]. Loaded with the other scripts in this folder by [code]test/feedback/FeedbackTest.tscn[/code] ([UnitTest]).
+## Unit tests for [Alert]. Loaded with the other scripts in this folder by [code]agent/test/ui/feedback/FeedbackTest.tscn[/code] ([UnitTest]).
 
 ## [method Alert.show_alert] builds a single-line card: accent-tinted surface, semantic stripe, app font.
 func Alert_create_card_test() -> void:

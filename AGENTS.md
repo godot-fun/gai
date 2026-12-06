@@ -307,7 +307,7 @@ Implement `IComponent` and call `start()` to receive `update()` every frame from
 
 # UI
 
-Shared typography, layout tokens, theming, feedback, and window chrome under `zfoo/ui/`. Listen on `gdf.events` when panels must refresh after global UI state changes.
+Shared typography, layout tokens, theming, feedback, and window chrome under `agent/ui/`. Listen on `gdf.events` when panels must refresh after global UI state changes.
 
 ## gdf.events — theme, locale, and scale
 

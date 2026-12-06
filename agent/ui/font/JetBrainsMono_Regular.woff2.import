@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://bjfcjaeb7yp51"
-path="res://.godot/imported/NotoSansSC-SemiBold.woff2-29f64561cb84911320c4772749a0421e.fontdata"
+uid="uid://yw5r8sd0krf3"
+path="res://.godot/imported/JetBrainsMono_Regular.woff2-8c31dd736e527c45264241b7b9aeaaa2.fontdata"
 
 [deps]
 
-source_file="res://zfoo/ui/font/NotoSansSC-SemiBold.woff2"
-dest_files=["res://.godot/imported/NotoSansSC-SemiBold.woff2-29f64561cb84911320c4772749a0421e.fontdata"]
+source_file="res://agent/ui/font/JetBrainsMono_Regular.woff2"
+dest_files=["res://.godot/imported/JetBrainsMono_Regular.woff2-8c31dd736e527c45264241b7b9aeaaa2.fontdata"]
 
 [params]
 

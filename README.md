@@ -115,7 +115,7 @@ The app is built on `zfoo/` — a standalone GDScript framework that ships in th
 | `zfoo/ai/` | OpenAI-compatible chat, streaming, tool definitions, tool calls |
 | `zfoo/net/` | TCP and WebSocket clients, router request/response |
 | `zfoo/concurrent/` | executors, thread-safe collections, LRU caches |
-| `zfoo/ui/` | theme tokens, typography, display scaling, alerts, toasts, popups |
+| `agent/ui/` | theme tokens, typography, display scaling, alerts, toasts, popups |
 | `zfoo/audio/` | music playlists, voice, sound effects, microphone recording |
 | `zfoo/resource/`, `zfoo/scene/` | async loading, fade and slide scene transitions |
 | `zfoo/hotupdate/` | PCK hot update |

@@ -5,12 +5,12 @@ const EXTENSIONS: PackedStringArray = ["ttf", "otf", "woff", "woff2"]
 
 ## Noto Sans SC (SIL Open Font License 1.1).
 
-const LIGHT_PATH := "res://zfoo/ui/font/NotoSansSC-Light.woff2"
-const REGULAR_PATH := "res://zfoo/ui/font/NotoSansSC-Regular.woff2"
-const MEDIUM_PATH := "res://zfoo/ui/font/NotoSansSC-Medium.woff2"
-const SEMIBOLD_PATH := "res://zfoo/ui/font/NotoSansSC-SemiBold.woff2"
-const BOLD_PATH := "res://zfoo/ui/font/NotoSansSC-Bold.woff2"
-const CODE_PATH := "res://zfoo/ui/font/JetBrainsMono_Regular.woff2"
+const LIGHT_PATH := "res://agent/ui/font/NotoSansSC-Light.woff2"
+const REGULAR_PATH := "res://agent/ui/font/NotoSansSC-Regular.woff2"
+const MEDIUM_PATH := "res://agent/ui/font/NotoSansSC-Medium.woff2"
+const SEMIBOLD_PATH := "res://agent/ui/font/NotoSansSC-SemiBold.woff2"
+const BOLD_PATH := "res://agent/ui/font/NotoSansSC-Bold.woff2"
+const CODE_PATH := "res://agent/ui/font/JetBrainsMono_Regular.woff2"
 
 static var light_font: Font
 static var regular_font: Font

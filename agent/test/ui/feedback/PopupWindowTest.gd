@@ -1,4 +1,4 @@
-## Unit tests for [PopupWindow]. Loaded with the other scripts in this folder by [code]test/feedback/FeedbackTest.tscn[/code] ([UnitTest]).
+## Unit tests for [PopupWindow]. Loaded with the other scripts in this folder by [code]agent/test/ui/feedback/FeedbackTest.tscn[/code] ([UnitTest]).
 
 class CloseTracker extends RefCounted:
 	var saved: bool = false
