@@ -220,7 +220,7 @@ func reseed_cacti() -> void:
 		spec.height = rng.randf_range(0.200, 0.356)
 		spec.width = rng.randf_range(0.0138, 0.0200)
 		spec.arms = rng.randi_range(2, 4)
-		spec.seed = rng.randi()
+		spec.random_seed = rng.randi()
 		cacti.append(spec)
 	pass
 
@@ -341,7 +341,7 @@ func draw_cactus(target: CanvasItem, spec: Cactus, render: Vector2) -> void:
 	var width := spec.width * render.y
 	draw_capsule(target, Vector2(center_x, ground_y), Vector2(center_x, ground_y - height), width, SILHOUETTE_COLOR)
 	var arm_rng := RandomNumberGenerator.new()
-	arm_rng.seed = spec.seed
+	arm_rng.seed = spec.random_seed
 	for index in range(spec.arms):
 		var side := 1.0 if index % 2 == 0 else -1.0
 		var arm_y := ground_y - height * arm_rng.randf_range(0.35, 0.72)
