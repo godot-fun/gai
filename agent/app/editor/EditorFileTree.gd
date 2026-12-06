@@ -454,8 +454,8 @@ func populate(parent: TreeItem, dir_path: String) -> void:
 			if relative.begins_with(root_prefix):
 				relative = relative.substr(root_prefix.length())
 			var is_directory := DirAccess.dir_exists_absolute(full_path)
-			var show := ignore.may_enter_dir(relative) if is_directory else not ignore.is_ignored(relative, false)
-			if show and (is_directory or (not entry_name.ends_with(".uid") and not entry_name.ends_with(".import"))):
+			var should_show := ignore.may_enter_dir(relative) if is_directory else not ignore.is_ignored(relative, false)
+			if should_show and (is_directory or (not entry_name.ends_with(".uid") and not entry_name.ends_with(".import"))):
 				names.append(entry_name)
 		entry_name = directory.get_next()
 	directory.list_dir_end()

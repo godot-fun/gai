@@ -65,8 +65,8 @@ static func show_window(path: String, i18n_title: String = "Image Preview") -> I
 		Log.error("failed to preview image path:[{}]", path)
 		Alert.alert(I18n.t("Unable to load image"), Colors.error)
 		return null
-	var title := StringUtils.format("{} - {}", path.get_file(), I18n.t(i18n_title))
-	return show_image(texture, title)
+	i18n_title = StringUtils.format("{} - {}", path.get_file(), I18n.t(i18n_title))
+	return show_image(texture, i18n_title)
 
 
 ## Open a centered preview using an image resource that is already loaded.

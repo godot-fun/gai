@@ -29,7 +29,7 @@ static func append_markdown_image(markdown_label: MarkdownRichTextLabel, markdow
 	markdown_label.push_meta(image_url, RichTextLabel.META_UNDERLINE_NEVER)
 	var placeholder := VideoHelper.create_placeholder_texture() if is_video else ImageHelper.create_placeholder_texture()
 	var image_tooltip := image_url if HttpUtils.is_valid_http_url(image_url) else FileUtils.normalize_path(image_url)
-	markdown_label.add_image(placeholder, 0, 0, Color.WHITE, 5, Rect2(), image_url, false, image_tooltip)
+	markdown_label.add_image(placeholder, 0, 0, Color.WHITE, INLINE_ALIGNMENT_CENTER, Rect2(), image_url, false, image_tooltip)
 	markdown_label.pop()
 	if is_video:
 		return

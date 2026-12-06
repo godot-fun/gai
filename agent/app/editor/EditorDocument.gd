@@ -51,8 +51,8 @@ static func same_path(a: String, b: String) -> bool:
 	return left == right
 
 
-static func read(path: String) -> EditorDocument:
-	var normalized := FileUtils.normalize_path(path)
+static func read(file_path: String) -> EditorDocument:
+	var normalized := FileUtils.normalize_path(file_path)
 	if not can_open(normalized):
 		return null
 	var file := EditorDocument.new()
@@ -65,8 +65,8 @@ static func read(path: String) -> EditorDocument:
 
 
 ## Text, config, and image files open. Audio and video do not. Other files require a text-like sample.
-static func can_open(path: String) -> bool:
-	var normalized := FileUtils.normalize_path(path)
+static func can_open(file_path: String) -> bool:
+	var normalized := FileUtils.normalize_path(file_path)
 	if normalized.is_empty() or not FileAccess.file_exists(normalized) or DirAccess.dir_exists_absolute(normalized):
 		return false
 	var category := FileColors.category_for_path(normalized)
@@ -75,8 +75,8 @@ static func can_open(path: String) -> bool:
 	if category == FileColors.Category.AUDIO or category == FileColors.Category.VIDEO:
 		return false
 	return not contains_nul(normalized)
-static func contains_nul(path: String) -> bool:
-	var file := FileAccess.open(path, FileAccess.READ)
+static func contains_nul(file_path: String) -> bool:
+	var file := FileAccess.open(file_path, FileAccess.READ)
 	if file == null:
 		return true
 	var length := mini(file.get_length(), SAMPLE_BYTES)
