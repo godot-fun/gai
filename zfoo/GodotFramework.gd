@@ -83,10 +83,6 @@ func call_deferred_callable(callable: Callable) -> void:
 
 ####################################################################################################
 static func shutdown(exit_code: int = 0) -> void:
-	shutdown_now(exit_code)
-	pass
-
-static func shutdown_now(exit_code: int = 0) -> void:
 	events.application_end.emit()
 	AudioRecorder.stop()
 	HttpHelper.stop_all()

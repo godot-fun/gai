@@ -102,7 +102,7 @@ func unit_test(script: Script) -> void:
 func check_unit(script: Script, method: String) -> void:
 	if error_occurred:
 		Log.error("❌ FAIL | [{}] | {}", script.resource_path, method)
-		await gdf.shutdown(1)
+		gdf.shutdown(1)
 		return
 	if enable_test_logging:
 		Log.info("🟢 PASS | [{}] | {}", script.resource_path, method)

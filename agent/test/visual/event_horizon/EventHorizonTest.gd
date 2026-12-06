@@ -113,7 +113,7 @@ static func sparks_scatter_on_random_velocities_test() -> void:
 	assert(source.contains("var burst := randf_range(120.0, 620.0)"))
 	assert(source.contains("beam_vel[index] = direction * burst"))
 	assert(source.contains("var direction := velocity / speed if speed > 0.5 else Vector2(1.0, 0.0)"))
-	assert(source.contains("var length := clampf(size * 2.0 + speed * 0.075, 3.0, 92.0)"))
+	assert(source.contains("var length := clampf(beam_scale * 2.0 + speed * 0.075, 3.0, 92.0)"))
 	# The swarm keeps filling the whole frame instead of hugging the photon ring.
 	assert(source.contains("shadow_px * (1.02 + pow(randf(), 1.25) * 7.0)"))
 	assert(source.contains("ambient_accum += dt * (14.0 + 2600.0 * pow(ring_energy, 2.0)) * (1.0 - collapse * 2.8)"))
@@ -221,7 +221,7 @@ static func gravity_field_pulls_inward_test() -> void:
 static func embers_are_short_and_thick_test() -> void:
 	var source := FileAccess.get_file_as_string(DEBRIS_SCRIPT)
 	# Sparks are drawn along their velocity with a real width, not as long thin orbit arcs.
-	assert(source.contains("var width := 1.1 + size * 0.85"))
+	assert(source.contains("var width := 1.1 + beam_scale * 0.85"))
 	assert(source.contains("beam_tail[index] = randf_range(0.045, 0.12)"))
 	pass
 
