@@ -65,7 +65,7 @@ static func parse(file_patch: String) -> ParsedDiff:
 	var hunks: Array[DiffHunk] = []
 	var old_changed_lines: Array[int] = []
 	var new_changed_lines: Array[int] = []
-	var current: DiffHunk
+	var current: DiffHunk = null
 	var old_line := 0
 	var new_line := 0
 	for raw_line in FileUtils.normalize_line_endings_to_lf(file_patch).split(FileUtils.NEWLINE_LF, true):

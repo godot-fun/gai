@@ -28,6 +28,7 @@ static func run(session: AgentSession, ai_client: OpenAiClient, messages: Array[
 				if args.has(AgentTool.ARG_PARSE_ERROR):
 					result = AgentToolResult.error(str(args[AgentTool.ARG_PARSE_ERROR]))
 				else:
+					@warning_ignore("redundant_await")
 					result = await tool.async_execute(session, args, ai_client.cancel_scope)
 			messages.append(ChatMessage.tool_result(tool_call.id, result.content))
 

@@ -117,17 +117,17 @@ static func is_token_break(code: int) -> bool:
 ## spells leads, so a fully typed path can still be accepted. Inside a bucket the shallowest path wins, so
 ## `@not` offers `notes.md` before `docs/notes.md`. Comparisons fold case without building a lower-cased
 ## copy of the row: the index is rescanned on every keystroke.
-static func matching_entries(entries: Array[MentionPath], query_text: String, limit: int = MAX_OPTIONS) -> Array[MentionPath]:
+static func matching_entries(paths: Array[MentionPath], query_text: String, limit: int = MAX_OPTIONS) -> Array[MentionPath]:
 	var needle := normalized_query(query_text)
 	if needle.is_empty():
 		# Browsing, not searching: the alphabetical index head is the top of the tree.
-		return entries.slice(0, limit)
+		return paths.slice(0, limit)
 	var name_needle := needle.substr(needle.rfind("/") + 1)
 	var exact_match: MentionPath = null
 	var prefix_matches: Array[MentionPath] = []
 	var name_matches: Array[MentionPath] = []
 	var loose_matches: Array[MentionPath] = []
-	for entry: MentionPath in entries:
+	for entry: MentionPath in paths:
 		var found_at := entry.path.findn(needle)
 		if found_at == 0 and entry.path.length() == needle.length():
 			exact_match = entry

@@ -45,8 +45,8 @@ static func parse_int(raw: Variant, default_value: int) -> int:
 ## Accepts bool, int, float and float text. Malformed and infinite / NaN values return default_value.
 static func parse_float(raw: Variant, default_value: float) -> float:
 	if typeof(raw) == TYPE_FLOAT:
-		var number := float(raw)
-		return number if is_finite(number) else default_value
+		var number_float := float(raw)
+		return number_float if is_finite(number_float) else default_value
 	if typeof(raw) == TYPE_INT or typeof(raw) == TYPE_BOOL:
 		return float(raw)
 	var text := str(raw).strip_edges()

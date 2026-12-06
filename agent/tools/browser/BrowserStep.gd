@@ -68,9 +68,9 @@ func to_dict() -> Dictionary[String, Variant]:
 
 ## A blank field means "not requested": the server reads a missing key that way, and a stray
 ## `ref: ""` would make it look for an element instead of typing into the focused one.
-static func set_if_not_blank(data: Dictionary[String, Variant], field: String, value: String) -> void:
-	if StringUtils.is_not_blank(value):
-		data[field] = value
+static func set_if_not_blank(data: Dictionary[String, Variant], field: String, field_value: String) -> void:
+	if StringUtils.is_not_blank(field_value):
+		data[field] = field_value
 	pass
 
 

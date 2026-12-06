@@ -54,6 +54,7 @@ static func run(session: AgentSession, ai_client: OpenAiClient) -> void:
 			if args.has(AgentTool.ARG_PARSE_ERROR):
 				agent_tool_result = AgentToolResult.error(str(args[AgentTool.ARG_PARSE_ERROR]))
 			else:
+				@warning_ignore("redundant_await")
 				agent_tool_result = await tool.async_execute(session, args, ai_client.cancel_scope)
 			AgentEvents.events.tool_execution_end.emit(session.id, tool_call_id, tool_name, agent_tool_result)
 			session.messages.append(ChatMessage.tool_result(tool_call_id, agent_tool_result.content))
