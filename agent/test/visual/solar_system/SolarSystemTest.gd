@@ -11,7 +11,7 @@ func new_effect() -> SolarSystem:
 ## Asserted from source for the same reason as [GoBoard] and [Orrery]: loading the factory script
 ## makes the headless runner crash at shutdown, so it is not instantiated here.
 static func visual_type_is_registered_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/VisualControl.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/VisualControl.gd")
 	assert(source.contains("\tSOLAR_SYSTEM,"))
 	assert(source.contains("Type.SOLAR_SYSTEM:"))
 	assert(source.contains("return SolarSystem.new()"))
@@ -26,7 +26,7 @@ static func translations_exist_test() -> void:
 
 
 static func terminal_starfield_is_not_a_standalone_visual_type_test() -> void:
-	var control_source := FileAccess.get_file_as_string("res://agent/ui/visuals/VisualControl.gd")
+	var control_source := FileAccess.get_file_as_string("res://agent/views/visuals/VisualControl.gd")
 	var preview_source := FileAccess.get_file_as_string("res://agent/test/visual/VisualEffectPreview.gd")
 	assert(not control_source.contains("TERMINAL_STAR_FIELD"))
 	assert(not preview_source.contains("Terminal Star Field"))
@@ -78,7 +78,7 @@ func solar_starfield_replaces_the_old_white_dot_background_test() -> void:
 	assert(effect.get_child(1) == effect.overlay)
 	assert(effect.starfield_background.mouse_filter == Control.MOUSE_FILTER_IGNORE)
 	assert(effect.viewport.get_node_or_null("Starfield") == null)
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/solar_system/SolarSystem.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/solar_system/SolarSystem.gd")
 	assert(not source.contains("SolarStarfield.gdshader"))
 	assert(not source.contains("build_starfield"))
 	assert(not source.contains("starfield_material"))

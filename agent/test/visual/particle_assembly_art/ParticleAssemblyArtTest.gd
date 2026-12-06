@@ -6,7 +6,7 @@ func particle_assembly_factory_test() -> void:
 
 
 func particle_assembly_source_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/particle_assembly_art/ParticleAssemblyArt.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/particle_assembly_art/ParticleAssemblyArt.gd")
 	assert(source.contains("const PARTICLE_COUNT := 3000"))
 	assert(source.contains("func build_helix() -> Array:"))
 	assert(source.contains("func build_neural() -> Array:"))
@@ -18,7 +18,7 @@ func particle_assembly_source_test() -> void:
 
 
 func particle_shader_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/particle_assembly_art/ParticleAssemblyArt.gdshader")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/particle_assembly_art/ParticleAssemblyArt.gdshader")
 	assert(source.contains("shader_type canvas_item"))
 	assert(source.contains("render_mode unshaded, blend_add"))
 	assert(source.contains("uniform float activity"))

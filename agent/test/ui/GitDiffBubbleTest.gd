@@ -54,7 +54,7 @@ func make_entry() -> ChatEntry:
 	var details: Dictionary[String, String] = {}
 	details[ChatEntry.DETAIL_CHECKPOINT] = "0".repeat(40)
 	details[ChatEntry.DETAIL_GIT_DIFF_PATCH] = "patch"
-	return ChatEntry.new(ChatEntry.KIND_GIT_DIFF, ChatEntry.TITLE_GIT_DIFF, "agent/ui/toolbar/EditorButton.gd\t12\t3", details)
+	return ChatEntry.new(ChatEntry.KIND_GIT_DIFF, ChatEntry.TITLE_GIT_DIFF, "agent/views/toolbar/EditorButton.gd\t12\t3", details)
 
 
 static func add_host() -> Control:

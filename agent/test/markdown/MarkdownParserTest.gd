@@ -380,13 +380,13 @@ func path_markdown_kind_test() -> void:
 	pass
 
 
-## Replies link workspace files without a prefix (`agent/ui/input/AgentChatInput.gd#L671`).
+## Replies link workspace files without a prefix (`agent/views/input/AgentChatInput.gd#L671`).
 ## Such a destination is a local path, not a domain, so it must resolve against the workspace
 ## root instead of falling into the `https://` guess that opened the browser.
 func local_link_resolution_test() -> void:
 	var previous_workspace := Workspace.get_workspace_dir()
 	assert(Workspace.set_workspace_dir(FileUtils.get_project_root_path()))
-	var relative := "agent/ui/input/AgentChatInput.gd"
+	var relative := "agent/views/input/AgentChatInput.gd"
 	var expected := Workspace.resolve_workspace_path(relative)
 	assert(relative in MarkdownParser.inline_to_bbcode("[AgentChatInput.gd:671](" + relative + "#L671)"))
 	assert(MarkdownHelper.resolve_local_link(relative) == expected)
@@ -421,7 +421,7 @@ func workspace_link_search_test() -> void:
 	# relative to the document: `markdown/MarkdownHelper.gd` from inside `agent/` is resolved by the search
 	# when the workspace root has no such folder. An absolute destination is taken as it is.
 	assert(await MarkdownHelper.async_search_link_file("markdown/MarkdownHelper.gd", reply_markdown) == Workspace.resolve_workspace_path("agent/markdown/MarkdownHelper.gd"))
-	assert(await MarkdownHelper.async_search_link_file("agent/ui/input/AgentChatInput.gd#L671", reply_markdown) == Workspace.resolve_workspace_path("agent/ui/input/AgentChatInput.gd"))
+	assert(await MarkdownHelper.async_search_link_file("agent/views/input/AgentChatInput.gd#L671", reply_markdown) == Workspace.resolve_workspace_path("agent/views/input/AgentChatInput.gd"))
 	assert(await MarkdownHelper.async_search_link_file("C:/no/such/folder/README.md", reply_markdown) == "C:/no/such/folder/README.md")
 	# Only a real file name is searched; a site path, an in-page anchor, and an unknown file keep falling
 	# through to the click handler's browser guess.

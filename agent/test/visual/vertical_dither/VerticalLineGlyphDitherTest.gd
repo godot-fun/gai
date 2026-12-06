@@ -86,19 +86,19 @@ static func cached_textures_are_shared_test() -> void:
 ## The dither bars are the only ink: no page colour, no veil over the chat, and the alpha carries
 ## the effect's fade so the CanvasItem modulate chain still works.
 static func dither_paints_only_its_own_bars_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/vertical_dither/VerticalDitherGlyph.gdshader")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/vertical_dither/VerticalDitherGlyph.gdshader")
 	assert(source.contains("COLOR = vec4(ink, alpha)"))
 	assert(source.contains("float fade = COLOR.a;"))
 	assert(not source.contains("background"))
 	assert(not source.contains("vignette"))
 	# Grid density and origin come from their scene JSON.
-	var effect_source := FileAccess.get_file_as_string("res://agent/ui/visuals/vertical_dither/VerticalLineGlyphDither.gd")
+	var effect_source := FileAccess.get_file_as_string("res://agent/views/visuals/vertical_dither/VerticalLineGlyphDither.gd")
 	assert(effect_source.contains("CyberAmbientOverlay.new()"), "the cyber field must be the backdrop")
 	pass
 
 
 static func raymarch_keeps_the_source_constants_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/vertical_dither/VerticalDitherRaymarch.gdshader")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/vertical_dither/VerticalDitherRaymarch.gdshader")
 	# Extrusion, spin speed 0.44 scaled by 0.7, and the 96-step march.
 	assert(source.contains("const int RAY_STEPS = 96;"))
 	assert(source.contains("const float SPIN_SPEED = 0.44;"))

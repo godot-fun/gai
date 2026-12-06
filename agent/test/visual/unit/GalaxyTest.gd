@@ -5,22 +5,22 @@ class_name GalaxyTest
 ## that keeps a fast agent from making the swarm jump, and the presentation the port deliberately
 ## drops (text, audio, letterbox).
 
-const EFFECT_SCRIPT := "res://agent/ui/visuals/galaxy/Galaxy.gd"
-const UNIVERSE_SCRIPT := "res://agent/ui/visuals/galaxy/GalaxyUniverse.gd"
-const CAMERA_SCRIPT := "res://agent/ui/visuals/galaxy/GalaxyCamera.gd"
-const FORMS_SCRIPT := "res://agent/ui/visuals/galaxy/GalaxyForms.gd"
-const PARTICLE_SHADER := "res://agent/ui/visuals/galaxy/galaxy_particle.gdshader"
-const PARTICLE_INK_SHADER := "res://agent/ui/visuals/galaxy/galaxy_particle_ink.gdshader"
-const PARTICLE_BODY := "res://agent/ui/visuals/galaxy/galaxy_particle_body.gdshaderinc"
-const MOTE_SHADER := "res://agent/ui/visuals/galaxy/galaxy_motes.gdshader"
-const MOTE_INK_SHADER := "res://agent/ui/visuals/galaxy/galaxy_motes_ink.gdshader"
-const MOTE_BODY := "res://agent/ui/visuals/galaxy/galaxy_motes_body.gdshaderinc"
-const BACKDROP_SHADER := "res://agent/ui/visuals/galaxy/galaxy_backdrop.gdshader"
-const BACKDROP_INK_SHADER := "res://agent/ui/visuals/galaxy/galaxy_backdrop_ink.gdshader"
-const BACKDROP_BODY := "res://agent/ui/visuals/galaxy/galaxy_backdrop_body.gdshaderinc"
-const LIGHT_SHADER := "res://agent/ui/visuals/galaxy/galaxy_light.gdshader"
-const LIGHT_INK_SHADER := "res://agent/ui/visuals/galaxy/galaxy_light_ink.gdshader"
-const LENS_SHADER := "res://agent/ui/visuals/galaxy/galaxy_lens.gdshader"
+const EFFECT_SCRIPT := "res://agent/views/visuals/galaxy/Galaxy.gd"
+const UNIVERSE_SCRIPT := "res://agent/views/visuals/galaxy/GalaxyUniverse.gd"
+const CAMERA_SCRIPT := "res://agent/views/visuals/galaxy/GalaxyCamera.gd"
+const FORMS_SCRIPT := "res://agent/views/visuals/galaxy/GalaxyForms.gd"
+const PARTICLE_SHADER := "res://agent/views/visuals/galaxy/galaxy_particle.gdshader"
+const PARTICLE_INK_SHADER := "res://agent/views/visuals/galaxy/galaxy_particle_ink.gdshader"
+const PARTICLE_BODY := "res://agent/views/visuals/galaxy/galaxy_particle_body.gdshaderinc"
+const MOTE_SHADER := "res://agent/views/visuals/galaxy/galaxy_motes.gdshader"
+const MOTE_INK_SHADER := "res://agent/views/visuals/galaxy/galaxy_motes_ink.gdshader"
+const MOTE_BODY := "res://agent/views/visuals/galaxy/galaxy_motes_body.gdshaderinc"
+const BACKDROP_SHADER := "res://agent/views/visuals/galaxy/galaxy_backdrop.gdshader"
+const BACKDROP_INK_SHADER := "res://agent/views/visuals/galaxy/galaxy_backdrop_ink.gdshader"
+const BACKDROP_BODY := "res://agent/views/visuals/galaxy/galaxy_backdrop_body.gdshaderinc"
+const LIGHT_SHADER := "res://agent/views/visuals/galaxy/galaxy_light.gdshader"
+const LIGHT_INK_SHADER := "res://agent/views/visuals/galaxy/galaxy_light_ink.gdshader"
+const LENS_SHADER := "res://agent/views/visuals/galaxy/galaxy_lens.gdshader"
 
 const STEP := 1.0 / 60.0
 
@@ -82,7 +82,7 @@ static func forms_match_the_source_test() -> void:
 
 ## Every form is rendered by one function in the shape library, and the cycle visits all of them.
 static func every_form_has_a_shape_and_a_slot_test() -> void:
-	var shapes := FileAccess.get_file_as_string("res://agent/ui/visuals/galaxy/galaxy_shapes.gdshaderinc")
+	var shapes := FileAccess.get_file_as_string("res://agent/views/visuals/galaxy/galaxy_shapes.gdshaderinc")
 	for name: String in ["galaxy_shape", "hole_shape", "dna_shape", "nebula_shape", "singularity_shape", "pulsar_shape", "rings_shape", "wormhole_shape", "supernova_shape", "cluster_shape", "web_shape", "comet_shape", "merger_shape", "stream_shape", "hourglass_shape", "corona_shape", "umbra_shape", "gai_shape", "gai_name_shape"]:
 		assert(shapes.contains("Shape %s(" % name))
 	# the curated cycle holds each form exactly once, so no form is skipped or repeated
@@ -279,7 +279,7 @@ static func light_theme_draws_ink_from_the_same_body_test() -> void:
 		assert(ink.contains(body_line), "%s must share the body of %s" % [pair[1], pair[0]])
 		assert(ink.contains("#define GALAXY_INK"))
 		assert(FileAccess.get_file_as_string(pair[2]).contains("#ifdef GALAXY_INK"))
-	var common := FileAccess.get_file_as_string("res://agent/ui/visuals/galaxy/galaxy_common.gdshaderinc")
+	var common := FileAccess.get_file_as_string("res://agent/views/visuals/galaxy/galaxy_common.gdshaderinc")
 	assert(common.contains("vec3 galaxy_ink_tint("))
 	assert(common.contains("float galaxy_ink_level("))
 	# the light layer's ink pass keeps the structures that read as shapes (photon ring, shockwave,

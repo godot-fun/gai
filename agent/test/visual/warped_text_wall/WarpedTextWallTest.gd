@@ -25,7 +25,7 @@ static func value_noise_is_deterministic_and_bounded_test() -> void:
 
 
 static func shader_displaces_once_per_character_cell_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/warped_text_wall/WarpedTextWall.gdshader")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/warped_text_wall/WarpedTextWall.gdshader")
 	assert(source.contains("vec2 cell_point"))
 	assert(source.contains("source_point = cell_point + displacement"))
 	assert(not source.contains("source_point = pixel + displacement"))
@@ -35,8 +35,8 @@ static func shader_displaces_once_per_character_cell_test() -> void:
 ## The reference animates source lookup, never the output lattice. Characters may morph in place,
 ## but their screen rows and the pixels inside each glyph cell cannot scroll or page.
 static func shader_animates_source_without_moving_output_rows_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/warped_text_wall/WarpedTextWall.gdshader")
-	var script_source := FileAccess.get_file_as_string("res://agent/ui/visuals/warped_text_wall/WarpedTextWall.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/warped_text_wall/WarpedTextWall.gdshader")
+	var script_source := FileAccess.get_file_as_string("res://agent/views/visuals/warped_text_wall/WarpedTextWall.gd")
 	assert(source.contains("cell_point.y / span * 3.0 - elapsed * 0.1"))
 	assert(source.contains("elapsed * 0.03"))
 	assert(source.contains("- elapsed * 0.08"))
@@ -51,7 +51,7 @@ static func shader_animates_source_without_moving_output_rows_test() -> void:
 ## The visual is an overlay above chat: empty character cells must reveal the transcript rather
 ## than reproduce Nell's opaque page background.
 static func shader_background_is_transparent_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/warped_text_wall/WarpedTextWall.gdshader")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/warped_text_wall/WarpedTextWall.gdshader")
 	assert(not source.contains("paper_color"))
 	assert(source.contains("COLOR = vec4(ink_color.rgb, alpha * ink_alpha)"))
 	assert(not source.contains("COLOR = vec4(color, 1.0)"))
@@ -74,7 +74,7 @@ static func answer_text_builds_dynamic_unicode_atlas_test() -> void:
 
 
 static func wall_contains_only_model_answer_text_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/warped_text_wall/WarpedTextWall.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/warped_text_wall/WarpedTextWall.gd")
 	assert(not source.contains("SOURCE_TEXT"))
 	assert(not source.contains("ToolVisualDisplay.upper_name"))
 	assert(source.contains("stream_kind == OpenAiClient.STREAM_KIND_CONTENT"))
@@ -83,7 +83,7 @@ static func wall_contains_only_model_answer_text_test() -> void:
 
 
 static func wall_ink_follows_theme_accent_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/warped_text_wall/WarpedTextWall.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/warped_text_wall/WarpedTextWall.gd")
 	assert(source.contains("ThemeColor.accent_theme_color()"))
 	assert(source.contains("VisualColor.appearance_color(accent)"))
 	assert(not source.contains("Color(\"ff5069\")"))
@@ -92,7 +92,7 @@ static func wall_ink_follows_theme_accent_test() -> void:
 
 static func streaming_character_map_rebuilds_are_coalesced_test() -> void:
 	assert(WarpedTextWall.STREAM_REBUILD_INTERVAL == 5.0)
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/warped_text_wall/WarpedTextWall.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/warped_text_wall/WarpedTextWall.gd")
 	assert(source.contains("rendered_revision != source_revision and rebuild_cooldown <= 0.0"))
 	assert(source.contains("rebuild_cooldown = STREAM_REBUILD_INTERVAL"))
 	assert(source.contains("Image.create_from_data"))

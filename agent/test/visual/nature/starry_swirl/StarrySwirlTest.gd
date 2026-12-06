@@ -7,7 +7,7 @@ func starry_swirl_factory_test() -> void:
 	pass
 
 func starry_swirl_shader_resource_test() -> void:
-	var shader := load("res://agent/ui/visuals/nature/starry_swirl/StarrySwirl.gdshader")
+	var shader := load("res://agent/views/visuals/nature/starry_swirl/StarrySwirl.gdshader")
 	assert(shader is Shader)
 	pass
 

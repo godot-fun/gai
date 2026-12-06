@@ -5,18 +5,18 @@ class_name LiquidFrequencyTest
 ## the sculpture in frame at any aspect, the shard cloud's seeded state, and the HDR round trip the
 ## Compatibility renderer forces on every metal shader.
 
-const EFFECT_SCRIPT := "res://agent/ui/visuals/liquid_frequency/LiquidFrequency.gd"
-const ENGINE_SCRIPT := "res://agent/ui/visuals/liquid_frequency/LiquidFrequencyEngine.gd"
-const SIGNALS_SCRIPT := "res://agent/ui/visuals/liquid_frequency/LiquidFrequencySignals.gd"
-const CLIMAX_SCRIPT := "res://agent/ui/visuals/liquid_frequency/LiquidFrequencyClimax.gd"
-const CAMERA_SCRIPT := "res://agent/ui/visuals/liquid_frequency/LiquidFrequencyCamera.gd"
-const SHARDS_SCRIPT := "res://agent/ui/visuals/liquid_frequency/LiquidShards.gd"
-const ENV_INCLUDE := "res://agent/ui/visuals/liquid_frequency/LiquidStudioEnv.gdshaderinc"
-const POST_SHADER := "res://agent/ui/visuals/liquid_frequency/LiquidFrequencyPost.gdshader"
+const EFFECT_SCRIPT := "res://agent/views/visuals/liquid_frequency/LiquidFrequency.gd"
+const ENGINE_SCRIPT := "res://agent/views/visuals/liquid_frequency/LiquidFrequencyEngine.gd"
+const SIGNALS_SCRIPT := "res://agent/views/visuals/liquid_frequency/LiquidFrequencySignals.gd"
+const CLIMAX_SCRIPT := "res://agent/views/visuals/liquid_frequency/LiquidFrequencyClimax.gd"
+const CAMERA_SCRIPT := "res://agent/views/visuals/liquid_frequency/LiquidFrequencyCamera.gd"
+const SHARDS_SCRIPT := "res://agent/views/visuals/liquid_frequency/LiquidShards.gd"
+const ENV_INCLUDE := "res://agent/views/visuals/liquid_frequency/LiquidStudioEnv.gdshaderinc"
+const POST_SHADER := "res://agent/views/visuals/liquid_frequency/LiquidFrequencyPost.gdshader"
 const METAL_SHADERS: Array[String] = [
-	"res://agent/ui/visuals/liquid_frequency/LiquidSculpture.gdshader",
-	"res://agent/ui/visuals/liquid_frequency/LiquidShard.gdshader",
-	"res://agent/ui/visuals/liquid_frequency/LiquidOrbitRing.gdshader",
+	"res://agent/views/visuals/liquid_frequency/LiquidSculpture.gdshader",
+	"res://agent/views/visuals/liquid_frequency/LiquidShard.gdshader",
+	"res://agent/views/visuals/liquid_frequency/LiquidOrbitRing.gdshader",
 ]
 
 
@@ -289,13 +289,13 @@ func hdr_round_trip_matches_the_include_test() -> void:
 ## Depth is the one thing the port cannot do like the reference: no custom fragment depth in the
 ## Compatibility renderer, so the surfaces that must fall behind the liquid test the SDF instead.
 func occlusion_replaces_the_depth_write_test() -> void:
-	var sdf_source := FileAccess.get_file_as_string("res://agent/ui/visuals/liquid_frequency/LiquidSdf.gdshaderinc")
+	var sdf_source := FileAccess.get_file_as_string("res://agent/views/visuals/liquid_frequency/LiquidSdf.gdshaderinc")
 	assert(sdf_source.contains("bool liquid_occludes(vec3 world_pos)"))
 	assert(sdf_source.contains("uniform vec3 u_cam_pos"))
 	for path: String in [
-		"res://agent/ui/visuals/liquid_frequency/LiquidShard.gdshader",
-		"res://agent/ui/visuals/liquid_frequency/LiquidDust.gdshader",
-		"res://agent/ui/visuals/liquid_frequency/LiquidOrbitRing.gdshader",
+		"res://agent/views/visuals/liquid_frequency/LiquidShard.gdshader",
+		"res://agent/views/visuals/liquid_frequency/LiquidDust.gdshader",
+		"res://agent/views/visuals/liquid_frequency/LiquidOrbitRing.gdshader",
 	]:
 		assert(FileAccess.get_file_as_string(path).contains("liquid_occludes(v_world)"))
 	var sculpture_source := FileAccess.get_file_as_string(METAL_SHADERS[0])
@@ -316,8 +316,8 @@ func overlay_stays_transparent_test() -> void:
 	assert(post_source.contains("const float HAZE_CORE_ALPHA = 0.24;"))
 	# A purely additive trail would contribute no coverage and disappear in the composite.
 	for path: String in [
-		"res://agent/ui/visuals/liquid_frequency/LiquidDust.gdshader",
-		"res://agent/ui/visuals/liquid_frequency/LiquidShockRing.gdshader",
+		"res://agent/views/visuals/liquid_frequency/LiquidDust.gdshader",
+		"res://agent/views/visuals/liquid_frequency/LiquidShockRing.gdshader",
 	]:
 		var source := FileAccess.get_file_as_string(path)
 		assert(source.contains("blend_mix"))
@@ -359,10 +359,10 @@ func rim_light_sits_behind_the_subject_test() -> void:
 
 ## Anything the liquid can cover asks the SDF instead of the depth buffer, shock rings included.
 func shock_rings_are_clipped_by_the_body_test() -> void:
-	var shader_source := FileAccess.get_file_as_string("res://agent/ui/visuals/liquid_frequency/LiquidShockRing.gdshader")
+	var shader_source := FileAccess.get_file_as_string("res://agent/views/visuals/liquid_frequency/LiquidShockRing.gdshader")
 	assert(shader_source.contains("LiquidSdf.gdshaderinc"))
 	assert(shader_source.contains("liquid_occludes(v_world)"))
-	var rings_source := FileAccess.get_file_as_string("res://agent/ui/visuals/liquid_frequency/LiquidShockRings.gd")
+	var rings_source := FileAccess.get_file_as_string("res://agent/views/visuals/liquid_frequency/LiquidShockRings.gd")
 	assert(rings_source.contains("engine.apply_uniforms(materials[index])"))
 	pass
 
@@ -371,13 +371,13 @@ func shock_rings_are_clipped_by_the_body_test() -> void:
 ## shock rings.
 func draw_order_matches_the_reference_test() -> void:
 	var liquid_order := LiquidFrequency.new()
-	var sculpture_priority := FileAccess.get_file_as_string("res://agent/ui/visuals/liquid_frequency/LiquidSculpture.gd")
+	var sculpture_priority := FileAccess.get_file_as_string("res://agent/views/visuals/liquid_frequency/LiquidSculpture.gd")
 	var shards_priority := FileAccess.get_file_as_string(SHARDS_SCRIPT)
 	assert(sculpture_priority.contains("material.render_priority = 0"))
 	assert(shards_priority.contains("material.render_priority = 1"))
-	assert(FileAccess.get_file_as_string("res://agent/ui/visuals/liquid_frequency/LiquidOrbitRings.gd").contains("material.render_priority = 2"))
-	assert(FileAccess.get_file_as_string("res://agent/ui/visuals/liquid_frequency/LiquidDust.gd").contains("material.render_priority = 3"))
-	assert(FileAccess.get_file_as_string("res://agent/ui/visuals/liquid_frequency/LiquidShockRings.gd").contains("material.render_priority = 4"))
+	assert(FileAccess.get_file_as_string("res://agent/views/visuals/liquid_frequency/LiquidOrbitRings.gd").contains("material.render_priority = 2"))
+	assert(FileAccess.get_file_as_string("res://agent/views/visuals/liquid_frequency/LiquidDust.gd").contains("material.render_priority = 3"))
+	assert(FileAccess.get_file_as_string("res://agent/views/visuals/liquid_frequency/LiquidShockRings.gd").contains("material.render_priority = 4"))
 	liquid_order.free()
 	pass
 

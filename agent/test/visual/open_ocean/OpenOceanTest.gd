@@ -7,7 +7,7 @@ static func visual_type_is_registered_test() -> void:
 
 
 static func source_shader_keeps_open_ocean_layers_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/nature/open_ocean/OpenOcean.gdshader")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/nature/open_ocean/OpenOcean.gdshader")
 	assert(source.contains("float ocean_waves"))
 	assert(source.contains("float wispy_clouds"))
 	assert(source.contains("float horizon_blend"))
@@ -18,7 +18,7 @@ static func source_shader_keeps_open_ocean_layers_test() -> void:
 
 
 static func overlay_is_not_opaque_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/nature/open_ocean/OpenOcean.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/nature/open_ocean/OpenOcean.gd")
 	assert(source.contains("const OVERLAY_OPACITY := 0.80"))
 	pass
 

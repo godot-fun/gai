@@ -237,8 +237,8 @@ func lightning_flow_field_pushes_energy_into_the_layer_test() -> void:
 
 
 static func lightning_flow_field_ports_the_source_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/tesla_lightning/FlowField.gd")
-	var shader_source := FileAccess.get_file_as_string("res://agent/ui/visuals/tesla_lightning/FlowFieldDisplay.gdshader")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/tesla_lightning/FlowField.gd")
+	var shader_source := FileAccess.get_file_as_string("res://agent/views/visuals/tesla_lightning/FlowFieldDisplay.gdshader")
 	assert(source.contains("https://github.com/aljazfrancic/generative-art-gallery"))
 	assert(source.contains("CLEAR_MODE_NEVER"))
 	assert(source.contains("const CELL_PX := 20.0"))

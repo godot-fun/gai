@@ -7,7 +7,7 @@ static func visual_type_is_registered_test() -> void:
 
 
 static func shader_owns_the_full_ascii_pipeline_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/ascii_cloud_banner/AsciiCloudBanner.gdshader")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/ascii_cloud_banner/AsciiCloudBanner.gdshader")
 	assert(source.contains("shader_type canvas_item"))
 	assert(source.contains("uniform sampler2D glyph_atlas"))
 	assert(source.contains("uniform sampler2D text_map"))
@@ -20,7 +20,7 @@ static func shader_owns_the_full_ascii_pipeline_test() -> void:
 
 
 static func cpu_only_rasterizes_the_real_ramp_once_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/ascii_cloud_banner/AsciiCloudBanner.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/ascii_cloud_banner/AsciiCloudBanner.gd")
 	assert(source.contains("ShaderMaterial.new()"))
 	assert(source.contains("const RAMP := \" .:-=+xX#8@\""))
 	assert(source.contains("set_shader_parameter(\"glyph_atlas\""))
@@ -59,7 +59,7 @@ static func event_energy_updates_without_render_rebuild_test() -> void:
 
 
 static func presentation_uses_live_theme_accent_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/ascii_cloud_banner/AsciiCloudBanner.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/ascii_cloud_banner/AsciiCloudBanner.gd")
 	assert(source.contains("VisualColor.appearance_color(ThemeColor.accent_theme_color())"))
 	assert(source.contains("gdf.events.theme_changed.connect(update_theme_presentation)"))
 	assert(source.contains("gdf.events.theme_color_changed.connect(update_theme_presentation)"))

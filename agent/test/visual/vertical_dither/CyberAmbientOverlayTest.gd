@@ -287,7 +287,7 @@ func bursts_expire_with_the_field_test() -> void:
 ## The overlay sits above the chat, so the fade trail must never be faked with a background node:
 ## the source's translucent surface rect would dim every message below it.
 func no_background_wash_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/vertical_dither/CyberAmbientOverlay.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/vertical_dither/CyberAmbientOverlay.gd")
 	assert(not source.contains("ColorRect"), "the field must paint only glyphs, never a surface rect")
 	assert(not source.contains("draw_rect(Rect2(Vector2.ZERO"), "no full-surface fill")
 	assert(source.contains("func _draw() -> void:"))

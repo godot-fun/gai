@@ -9,9 +9,9 @@ const MentionPath := ChatInputFileCompletion.MentionPath
 
 func mention_start_test() -> void:
 	assert(ChatInputFileCompletion.mention_start("@") == 0)
-	assert(ChatInputFileCompletion.mention_start("@agent/ui") == 0)
-	assert(ChatInputFileCompletion.mention_start("read @agent/ui") == 5)
-	assert(ChatInputFileCompletion.mention_start("read (@agent/ui") == 6)
+	assert(ChatInputFileCompletion.mention_start("@agent/views") == 0)
+	assert(ChatInputFileCompletion.mention_start("read @agent/views") == 5)
+	assert(ChatInputFileCompletion.mention_start("read (@agent/views") == 6)
 	# Chinese is typed without a blank before the reference, and CJK punctuation opens it too.
 	assert(ChatInputFileCompletion.mention_start("请看@agent/") == 2)
 	assert(ChatInputFileCompletion.mention_start("请看（@agent/") == 3)
@@ -24,8 +24,8 @@ func mention_start_test() -> void:
 
 
 func token_end_test() -> void:
-	assert(ChatInputFileCompletion.token_end("@agent/ui", 3) == 9)
-	assert(ChatInputFileCompletion.token_end("@agent/ui 请看", 3) == 9)
+	assert(ChatInputFileCompletion.token_end("@agent/views", 3) == 9)
+	assert(ChatInputFileCompletion.token_end("@agent/views 请看", 3) == 9)
 	assert(ChatInputFileCompletion.token_end("(@a)", 2) == 3)
 	assert(ChatInputFileCompletion.token_end("@a，b", 2) == 2)
 	pass
@@ -34,8 +34,8 @@ func token_end_test() -> void:
 func matching_entries_test() -> void:
 	var entries: Array[MentionPath] = [
 		MentionPath.folder("agent/"),
-		MentionPath.folder("agent/ui/"),
-		MentionPath.file("agent/ui/ChatInputAttachment.gd"),
+		MentionPath.folder("agent/views/"),
+		MentionPath.file("agent/views/ChatInputAttachment.gd"),
 		MentionPath.folder("docs/"),
 		MentionPath.file("docs/notes.md"),
 	]
@@ -45,22 +45,22 @@ func matching_entries_test() -> void:
 	var agent_rows: Array[MentionPath] = ChatInputFileCompletion.matching_entries(entries, "agent/")
 	assert(agent_rows.size() == 3)
 	assert(agent_rows[0].path == "agent/")
-	assert(agent_rows[1].path == "agent/ui/")
-	assert(agent_rows[2].path == "agent/ui/ChatInputAttachment.gd")
+	assert(agent_rows[1].path == "agent/views/")
+	assert(agent_rows[2].path == "agent/views/ChatInputAttachment.gd")
 	# The folder name matches first, then the file that only contains the query in its path.
 	var ui: Array[MentionPath] = ChatInputFileCompletion.matching_entries(entries, "ui")
 	assert(ui.size() == 2)
-	assert(ui[0].path == "agent/ui/")
-	assert(ui[1].path == "agent/ui/ChatInputAttachment.gd")
-	assert(ChatInputFileCompletion.matching_entries(entries, "ui/chat")[0].path == "agent/ui/ChatInputAttachment.gd")
+	assert(ui[0].path == "agent/views/")
+	assert(ui[1].path == "agent/views/ChatInputAttachment.gd")
+	assert(ChatInputFileCompletion.matching_entries(entries, "ui/chat")[0].path == "agent/views/ChatInputAttachment.gd")
 	assert(ChatInputFileCompletion.matching_entries(entries, "notes")[0].path == "docs/notes.md")
 	# A typed Windows separator is the same query as a slash, and the shallower folder wins.
-	assert(ChatInputFileCompletion.matching_entries(entries, "agent\\ui")[0].path == "agent/ui/")
+	assert(ChatInputFileCompletion.matching_entries(entries, "agent\\views")[0].path == "agent/views/")
 	# A fully typed path is still a row, so it can be accepted rather than vanishing from the list.
-	assert(ChatInputFileCompletion.matching_entries(entries, "agent/ui/")[0].path == "agent/ui/")
+	assert(ChatInputFileCompletion.matching_entries(entries, "agent/views/")[0].path == "agent/views/")
 	assert(ChatInputFileCompletion.matching_entries(entries, "docs/notes.md")[0].path == "docs/notes.md")
 	# Matching folds case without lower-casing the rows; the spelling stays whatever the disk has.
-	assert(ChatInputFileCompletion.matching_entries(entries, "AGENT/UI/")[0].path == "agent/ui/")
+	assert(ChatInputFileCompletion.matching_entries(entries, "AGENT/VIEWS/")[0].path == "agent/views/")
 	assert(ChatInputFileCompletion.matching_entries(entries, "NOTES")[0].path == "docs/notes.md")
 	assert(ChatInputFileCompletion.matching_entries(entries, "missing").is_empty())
 	assert(ChatInputFileCompletion.matching_entries(entries, "", 1).size() == 1)
@@ -75,10 +75,10 @@ func matching_entries_test() -> void:
 
 func display_text_test() -> void:
 	assert(ChatInputFileCompletion.build_display_text(MentionPath.file("notes.md")) == "notes.md")
-	assert(ChatInputFileCompletion.build_display_text(MentionPath.folder("agent/ui/"))
+	assert(ChatInputFileCompletion.build_display_text(MentionPath.folder("agent/views/"))
 		== "ui/" + ChatInputFileCompletion.DISPLAY_SEPARATOR + "agent/")
-	assert(ChatInputFileCompletion.build_display_text(MentionPath.file("agent/ui/ChatInputAttachment.gd"))
-		== "ChatInputAttachment.gd" + ChatInputFileCompletion.DISPLAY_SEPARATOR + "agent/ui/")
+	assert(ChatInputFileCompletion.build_display_text(MentionPath.file("agent/views/ChatInputAttachment.gd"))
+		== "ChatInputAttachment.gd" + ChatInputFileCompletion.DISPLAY_SEPARATOR + "agent/views/")
 	pass
 
 
@@ -87,14 +87,14 @@ func display_text_test() -> void:
 func insert_text_test() -> void:
 	var completion := ChatInputFileCompletion.new()
 	completion.indexed_workspace = "C:/repo"
-	assert(completion.build_insert_text(MentionPath.folder("agent/ui/"), "agent") == "@agent/ui/")
-	assert(completion.build_insert_text(MentionPath.folder("agent/ui/"), "agent\\ui/") == "[ui/](<C:/repo/agent/ui/>) ")
-	assert(completion.build_insert_text(MentionPath.folder("agent/ui/"), "agent/ui") == "@agent/ui/")
+	assert(completion.build_insert_text(MentionPath.folder("agent/views/"), "agent") == "@agent/views/")
+	assert(completion.build_insert_text(MentionPath.folder("agent/views/"), "agent\\ui/") == "[ui/](<C:/repo/agent/views/>) ")
+	assert(completion.build_insert_text(MentionPath.folder("agent/views/"), "agent/views") == "@agent/views/")
 	# The query folds case, the inserted text keeps the spelling the index has.
-	assert(completion.build_insert_text(MentionPath.folder("Agent/UI/"), "agent") == "@Agent/UI/")
-	assert(completion.build_insert_text(MentionPath.folder("Agent/UI/"), "agent/ui/") == "[UI/](<C:/repo/Agent/UI/>) ")
-	assert(completion.build_insert_text(MentionPath.file("agent/ui/ChatInputAttachment.gd"), "agent/ui")
-		== "[ChatInputAttachment.gd](<C:/repo/agent/ui/ChatInputAttachment.gd>) ")
+	assert(completion.build_insert_text(MentionPath.folder("Agent/Views/"), "agent") == "@Agent/Views/")
+	assert(completion.build_insert_text(MentionPath.folder("Agent/Views/"), "agent/views/") == "[Views/](<C:/repo/Agent/Views/>) ")
+	assert(completion.build_insert_text(MentionPath.file("agent/views/ChatInputAttachment.gd"), "agent/views")
+		== "[ChatInputAttachment.gd](<C:/repo/agent/views/ChatInputAttachment.gd>) ")
 	pass
 
 

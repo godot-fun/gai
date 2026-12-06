@@ -38,8 +38,8 @@ func visible_transparent_effect_draws_test() -> void:
 
 
 static func background_drawing_is_absent_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/perlin_landscape/PerlinLandscape.gd")
-	var shader_source := FileAccess.get_file_as_string("res://agent/ui/visuals/perlin_landscape/PerlinLandscape.gdshader")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/perlin_landscape/PerlinLandscape.gd")
+	var shader_source := FileAccess.get_file_as_string("res://agent/views/visuals/perlin_landscape/PerlinLandscape.gdshader")
 	assert(not source.contains("draw_rect("))
 	assert(shader_source.contains("float atmosphere ="))
 	assert(shader_source.contains("uniform vec3 atmosphere_color : source_color"))
@@ -55,7 +55,7 @@ static func background_drawing_is_absent_test() -> void:
 
 
 static func shader_uses_projected_quad_grid_without_diagonals_test() -> void:
-	var shader_source := FileAccess.get_file_as_string("res://agent/ui/visuals/perlin_landscape/PerlinLandscape.gdshader")
+	var shader_source := FileAccess.get_file_as_string("res://agent/views/visuals/perlin_landscape/PerlinLandscape.gdshader")
 	assert(shader_source.contains("float column ="))
 	assert(shader_source.contains("float row ="))
 	assert(shader_source.contains("max(line_mask.x, line_mask.y)"))

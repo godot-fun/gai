@@ -39,7 +39,7 @@ static func coat_constants_are_ported_verbatim_test() -> void:
 
 
 static func shader_keeps_the_halftone_math_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/serval_life_coat/ServalLifeCoat.gdshader")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/serval_life_coat/ServalLifeCoat.gdshader")
 	# Nearest grid point, sparkle gate, square dot coverage, and the four-stop ramp.
 	assert(source.contains("vec2 c = floor(p / spacing + 0.5) * spacing"))
 	assert(source.contains("float luma = clamp(texture(life_tex, uv).r * CONTRAST, 0.0, 1.0)"))
@@ -52,7 +52,7 @@ static func shader_keeps_the_halftone_math_test() -> void:
 
 
 static func wash_shader_draws_the_pointer_disc_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/serval_life_coat/ServalLifeCoatWash.gdshader")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/serval_life_coat/ServalLifeCoatWash.gdshader")
 	# A 30% mix is the screen blend of the source's dark disc, and the same mix over white in light.
 	assert(source.contains("render_mode blend_mix, unshaded"))
 	assert(source.contains("float disc = 1.0 - smoothstep(0.0, 1.0, distance_to_center)"))
@@ -301,7 +301,7 @@ func the_wash_appears_under_the_cursor_without_sliding_in_test() -> void:
 
 
 func palette_repaints_on_theme_or_accent_change_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/serval_life_coat/ServalLifeCoat.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/serval_life_coat/ServalLifeCoat.gd")
 	assert(source.contains("gdf.events.theme_changed.connect(update_theme_presentation)"))
 	assert(source.contains("gdf.events.theme_color_changed.connect(update_theme_presentation)"))
 	assert(source.contains("VisualColor.appearance_color(ThemeColor.accent_theme_color())"))

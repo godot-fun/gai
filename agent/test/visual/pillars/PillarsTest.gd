@@ -302,7 +302,7 @@ func text_uses_one_background_composition_mode_test() -> void:
 	var effect := make_effect()
 	var expected := 0.0 if ThemeColor.is_dark_theme() else 1.0
 	assert(is_equal_approx(effect.composite_material.get_shader_parameter("bright_background"), expected))
-	var script_source := FileAccess.get_file_as_string("res://agent/ui/visuals/pillars/Pillars.gd")
+	var script_source := FileAccess.get_file_as_string("res://agent/views/visuals/pillars/Pillars.gd")
 	assert(not script_source.contains("theme_changed.connect"))
 	effect.free()
 	pass
@@ -331,7 +331,7 @@ func gas_renders_every_frame_test() -> void:
 	effect.render_nebula()
 	assert(effect.nebula_viewport.render_target_update_mode == SubViewport.UPDATE_ONCE)
 	# Nothing in the effect throttles the gas pass any more.
-	var script: Script = load("res://agent/ui/visuals/pillars/Pillars.gd")
+	var script: Script = load("res://agent/views/visuals/pillars/Pillars.gd")
 	var constants: Dictionary = script.get_script_constant_map()
 	assert(not constants.has("NEBULA_FRAMES_PER_SECOND"))
 	effect.free()

@@ -10,7 +10,7 @@ func new_deck() -> Orrery:
 
 ## Asserted from source for the same reason as [GoBoard]: the factory script is not loaded here.
 func visual_type_is_registered_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/VisualControl.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/VisualControl.gd")
 	assert(source.contains("\tORRERY,"))
 	assert(source.contains("Type.ORRERY:"))
 	assert(source.contains("return Orrery.new()"))
@@ -30,7 +30,7 @@ func translations_exist_test() -> void:
 ## The end scan is parked on the top edge while `end_progress` is 0, so an ungated line draws a hard
 ## white bar across the whole effect at rest. Asserted from source: shader code is not inspectable here.
 func scan_line_stays_off_at_rest_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/orrery/OrreryProcedural.gdshader")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/orrery/OrreryProcedural.gdshader")
 	assert(source.contains("float scan_active = smoothstep(0.0, 0.05, end_progress) * (1.0 - end_progress)"))
 	assert(source.contains("stroke(abs(pixel.y - scan_y), 1.0) * 0.8 * scan_active"))
 	assert(not source.contains("* 0.8 * (1.0 - end_progress)"))

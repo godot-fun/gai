@@ -1,7 +1,7 @@
 [gd_scene load_steps=3 format=3 uid="uid://cvisualeffectprev01"]
 
 [ext_resource type="Script" path="res://agent/test/visual/VisualEffectPreview.gd" id="1_preview"]
-[ext_resource type="Script" path="res://agent/ui/visuals/VisualControl.gd" id="2_visual"]
+[ext_resource type="Script" path="res://agent/views/visuals/VisualControl.gd" id="2_visual"]
 
 [node name="VisualEffectPreview" type="Control"]
 layout_mode = 3

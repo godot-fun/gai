@@ -50,7 +50,7 @@ static func event_energy_changes_continuously_test() -> void:
 
 
 static func mouse_interaction_is_absent_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/noise_terrain/NoiseTerrain.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/noise_terrain/NoiseTerrain.gd")
 	assert(not source.contains("func _input("))
 	assert(not source.contains("InputEventMouse"))
 	assert(not source.contains("dragging"))
@@ -59,8 +59,8 @@ static func mouse_interaction_is_absent_test() -> void:
 
 
 static func full_screen_background_is_absent_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/noise_terrain/NoiseTerrain.gd")
-	var shader_source := FileAccess.get_file_as_string("res://agent/ui/visuals/noise_terrain/NoiseTerrain.gdshader")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/noise_terrain/NoiseTerrain.gd")
+	var shader_source := FileAccess.get_file_as_string("res://agent/views/visuals/noise_terrain/NoiseTerrain.gdshader")
 	assert(not source.contains("func draw_background("))
 	assert(not source.contains("draw_background()"))
 	assert(shader_source.contains("COLOR = vec4(0.0)"))

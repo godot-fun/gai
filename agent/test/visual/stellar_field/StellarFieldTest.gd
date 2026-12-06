@@ -6,7 +6,7 @@ extends RefCounted
 
 ## The particle layer is split into one body plus a dark (additive) and an ink (mix) wrapper, so the
 ## implementation is asserted once, in the body.
-const SHADER_PATH := "res://agent/ui/visuals/stellar_field/sf_particle_body.gdshaderinc"
+const SHADER_PATH := "res://agent/views/visuals/stellar_field/sf_particle_body.gdshaderinc"
 
 
 func make_director() -> StellarFieldDirector:
@@ -153,7 +153,7 @@ func ink_pass_runs_under_the_glow_pass_test() -> void:
 	assert(body_line != "", "%s includes no body" % glow.resource_path)
 	assert(ink_source.contains(body_line), "the ink wrapper must share the body")
 	# Ink first, glow on top: a light page sees the ink, a dark one sees the glow.
-	var effect := FileAccess.get_file_as_string("res://agent/ui/visuals/stellar_field/StellarField.gd")
+	var effect := FileAccess.get_file_as_string("res://agent/views/visuals/stellar_field/StellarField.gd")
 	var ink_pass := effect.find("make_particle_pass(multimesh, layer, PARTICLE_INK_SHADER")
 	var glow_pass := effect.find("make_particle_pass(multimesh, layer, PARTICLE_GLOW_SHADER")
 	assert(ink_pass > 0 and glow_pass > ink_pass, "the ink pass has to be added first")
@@ -162,7 +162,7 @@ func ink_pass_runs_under_the_glow_pass_test() -> void:
 
 ## The effect must not switch anything on the theme: one look for every page, by design.
 func effect_never_reads_the_theme_test() -> void:
-	var effect := FileAccess.get_file_as_string("res://agent/ui/visuals/stellar_field/StellarField.gd")
+	var effect := FileAccess.get_file_as_string("res://agent/views/visuals/stellar_field/StellarField.gd")
 	for banned: String in ["theme_changed", "ThemeColor", "is_dark_theme", "uses_ink"]:
 		assert(not effect.contains(banned), "%s must not decide how the effect looks" % banned)
 	assert(not effect.contains("visible = not"))
@@ -171,7 +171,7 @@ func effect_never_reads_the_theme_test() -> void:
 
 ## The ink palette lives beside the neon one in the shared include, so every layer inherits it.
 func ink_palette_lives_in_the_shared_include_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/stellar_field/sf_common.gdshaderinc")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/stellar_field/sf_common.gdshaderinc")
 	assert(source.contains("#ifdef SF_INK"))
 	assert(source.contains("vec3 sf_star_tint(float temperature, float heat) {"))
 	assert(source.count("vec3 sf_star_tint(") == 2, "one neon palette, one ink palette")

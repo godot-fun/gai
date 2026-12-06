@@ -227,7 +227,7 @@ func smoke_wisps_follow_the_sources_curves_test() -> void:
 func the_painting_has_no_vignette_ring_test() -> void:
 	# The source's stepped edge vignette is dropped: a full-window overlay must not darken the
 	# frame border, or the sidebar and toolbar icons behind it disappear.
-	var shader_code := FileAccess.get_file_as_string("res://agent/ui/visuals/nature/golden_dawn/GoldenDawnSky.gdshader")
+	var shader_code := FileAccess.get_file_as_string("res://agent/views/visuals/nature/golden_dawn/GoldenDawnSky.gdshader")
 	assert(not shader_code.contains("vignette"))
 	assert(not shader_code.contains("VIGNETTE"))
 	pass

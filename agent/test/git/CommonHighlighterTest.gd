@@ -134,7 +134,7 @@ static func recognizes_extended_languages_test() -> void:
 	assert(MarkdownHighlighter.color_at_column(markdown.get_line_syntax_highlighting(0), "hello /git".find("/"), prose_color) == prose_color)
 	markdown_edit.text = "   /git args\n"
 	assert(MarkdownHighlighter.color_at_column(markdown.get_line_syntax_highlighting(0), 3, prose_color) == CodeColors.member)
-	var inline_mention := "x `@agent/ui` y"
+	var inline_mention := "x `@agent/views` y"
 	markdown_edit.text = inline_mention + "\n"
 	var mention_line := markdown.get_line_syntax_highlighting(0)
 	var mention_at := inline_mention.find("@")

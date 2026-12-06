@@ -2,7 +2,7 @@ extends RefCounted
 
 
 func visual_type_is_registered_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/VisualControl.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/VisualControl.gd")
 	assert(source.contains("\tCIRCUIT_BOARD,"))
 	assert(source.contains("Type.CIRCUIT_BOARD:"))
 	assert(source.contains("return CircuitBoard.new()"))

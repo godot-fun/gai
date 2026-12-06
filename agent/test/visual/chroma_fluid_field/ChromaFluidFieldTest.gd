@@ -31,8 +31,8 @@ static func grid_points_sit_on_fourteen_pixel_spacing_test() -> void:
 
 
 static func shader_solves_the_same_navier_stokes_steps_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/chroma_fluid_field/ChromaFluidFieldSim.gdshader")
-	assert(source.contains("#include \"res://agent/ui/visuals/simulation/SimulationField.gdshaderinc\""))
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/chroma_fluid_field/ChromaFluidFieldSim.gdshader")
+	assert(source.contains("#include \"res://agent/views/visuals/simulation/SimulationField.gdshaderinc\""))
 	assert(source.contains("float capsule_falloff("))
 	assert(source.contains("state_at(UV - state.rg / screen_size)"))
 	assert(source.contains("0.5 * (east - west + north - south)"))
@@ -44,7 +44,7 @@ static func shader_solves_the_same_navier_stokes_steps_test() -> void:
 
 
 static func display_draws_one_line_per_point_from_the_field_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/chroma_fluid_field/ChromaFluidField.gdshader")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/chroma_fluid_field/ChromaFluidField.gdshader")
 	# The tip comes from a vertex-stage fetch at the grid point, the colour from a fragment-stage
 	# fetch under the line itself, exactly like the source effect's two shaders.
 	assert(source.contains("VERTEX = point + COLOR.r * texture(field_tex, UV).xy * vector_scale"))
@@ -66,7 +66,7 @@ static func solver_constants_are_ported_verbatim_test() -> void:
 
 
 static func theme_switches_rest_grey_and_palette_gain_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/chroma_fluid_field/ChromaFluidField.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/chroma_fluid_field/ChromaFluidField.gd")
 	assert(source.contains("ThemeColor.is_dark_theme()"))
 	assert(source.contains("REST_DARK if dark else REST_LIGHT"))
 	assert(source.contains("GAIN_DARK if dark else GAIN_LIGHT"))

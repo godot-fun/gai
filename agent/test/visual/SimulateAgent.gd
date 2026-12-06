@@ -15,7 +15,7 @@ const TOOL_CATALOG: Array[Dictionary] = [
 	{"name": BashProcessTool.NAME, "args": {"process_id": "bash_preview", "action": BashProcessTool.ACTION_POLL}},
 	{"name": GrepTool.NAME, "args": {"pattern": "class_name", "glob": "*.gd"}},
 	{"name": GlobTool.NAME, "args": {"pattern": "**/*.tscn"}},
-	{"name": ListDirTool.NAME, "args": {"path": "res://agent/ui/visuals", "recursive": false}},
+	{"name": ListDirTool.NAME, "args": {"path": "res://agent/views/visuals", "recursive": false}},
 	{"name": DeleteTool.NAME, "args": {"path": "res://agent/tmp_preview.gd"}},
 	{"name": ReadImageTool.NAME, "args": {"path": "res://icon.svg", "prompt": "Describe this icon briefly."}},
 	{"name": WebFetchTool.NAME, "args": {"url": "https://docs.godotengine.org", "max_chars": 2000}},

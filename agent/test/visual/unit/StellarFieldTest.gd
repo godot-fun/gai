@@ -3,12 +3,12 @@ class_name StellarFieldTest
 ## Contract checks for the STELLAR FIELD visual effect: registration, the act timeline the
 ## director runs, the run hooks that must reach it, and the bounded GPU budgets.
 
-const EFFECT_SCRIPT := "res://agent/ui/visuals/stellar_field/StellarField.gd"
-const DIRECTOR_SCRIPT := "res://agent/ui/visuals/stellar_field/StellarFieldDirector.gd"
-const PARTICLE_SHADER := "res://agent/ui/visuals/stellar_field/sf_particle.gdshader"
-const SKY_SHADER := "res://agent/ui/visuals/stellar_field/sf_backdrop.gdshader"
-const LIGHT_SHADER := "res://agent/ui/visuals/stellar_field/sf_light.gdshader"
-const LENS_SHADER := "res://agent/ui/visuals/stellar_field/sf_lens.gdshader"
+const EFFECT_SCRIPT := "res://agent/views/visuals/stellar_field/StellarField.gd"
+const DIRECTOR_SCRIPT := "res://agent/views/visuals/stellar_field/StellarFieldDirector.gd"
+const PARTICLE_SHADER := "res://agent/views/visuals/stellar_field/sf_particle.gdshader"
+const SKY_SHADER := "res://agent/views/visuals/stellar_field/sf_backdrop.gdshader"
+const LIGHT_SHADER := "res://agent/views/visuals/stellar_field/sf_light.gdshader"
+const LENS_SHADER := "res://agent/views/visuals/stellar_field/sf_lens.gdshader"
 
 
 static func visual_type_is_registered_test() -> void:

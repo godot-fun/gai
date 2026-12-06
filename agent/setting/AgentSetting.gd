@@ -4,7 +4,7 @@ extends RefCounted
 ## Persisted agent preferences — notification behavior for finished runs plus the toolbar toggles
 ## (Jarvis orb, Markdown rendering, skill index / memory / AGENTS.md prompts).
 ##
-## Behavior lives in [AgentNotification] and the matching `agent/ui/toolbar` toggle; the fields are
+## Behavior lives in [AgentNotification] and the matching `agent/views/toolbar` toggle; the fields are
 ## edited by [AgentSettingWindow].
 ##
 ## Setters that change an already rendered UI announce it on [AgentEvents].

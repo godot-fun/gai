@@ -4,14 +4,14 @@ class_name EventHorizonTest
 ## colours on torn pieces (no heat tint), audio removal, camera framing, the mini
 ## timeline and the Paczynski-Wiita pull direction.
 
-const EFFECT_SCRIPT := "res://agent/ui/visuals/event_horizon/EventHorizon.gd"
-const DEBRIS_SCRIPT := "res://agent/ui/visuals/event_horizon/EventHorizonDebris.gd"
-const SHARD_SHADER := "res://agent/ui/visuals/event_horizon/eh_shard.gdshader"
-const FINAL_SHADER := "res://agent/ui/visuals/event_horizon/eh_final.gdshader"
-const BLACKHOLE_SHADER := "res://agent/ui/visuals/event_horizon/eh_blackhole.gdshader"
-const PIPELINE_SCRIPT := "res://agent/ui/visuals/event_horizon/EventHorizonPipeline.gd"
-const BEAM_SHADER := "res://agent/ui/visuals/event_horizon/eh_beam.gdshader"
-const AUDIO_SCRIPT := "res://agent/ui/visuals/event_horizon/EventHorizonAudio.gd"
+const EFFECT_SCRIPT := "res://agent/views/visuals/event_horizon/EventHorizon.gd"
+const DEBRIS_SCRIPT := "res://agent/views/visuals/event_horizon/EventHorizonDebris.gd"
+const SHARD_SHADER := "res://agent/views/visuals/event_horizon/eh_shard.gdshader"
+const FINAL_SHADER := "res://agent/views/visuals/event_horizon/eh_final.gdshader"
+const BLACKHOLE_SHADER := "res://agent/views/visuals/event_horizon/eh_blackhole.gdshader"
+const PIPELINE_SCRIPT := "res://agent/views/visuals/event_horizon/EventHorizonPipeline.gd"
+const BEAM_SHADER := "res://agent/views/visuals/event_horizon/eh_beam.gdshader"
+const AUDIO_SCRIPT := "res://agent/views/visuals/event_horizon/EventHorizonAudio.gd"
 
 
 static func visual_type_is_registered_test() -> void:
@@ -227,7 +227,7 @@ static func embers_are_short_and_thick_test() -> void:
 
 
 static func disk_breaks_into_filaments_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/event_horizon/eh_blackhole.gdshader")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/event_horizon/eh_blackhole.gdshader")
 	assert(source.contains("float streamers = textureLod"))
 	assert(source.contains("float burst = u_burst"))
 	assert(source.contains("float tongue = pow"))
@@ -281,7 +281,7 @@ static func no_sky_no_stars_and_no_pointer_motion_test() -> void:
 	# No star field veil and no painted sky: the app page behind the overlay is the background.
 	assert(not effect_source.contains("eh_stars.gdshader"))
 	assert(not effect_source.contains("build_stars"))
-	assert(not FileAccess.file_exists("res://agent/ui/visuals/event_horizon/eh_stars.gdshader"))
+	assert(not FileAccess.file_exists("res://agent/views/visuals/event_horizon/eh_stars.gdshader"))
 	# The observatory is a fixed backdrop: nothing follows the pointer any more.
 	assert(not effect_source.contains("func _input(event: InputEvent) -> void:"))
 	assert(not effect_source.contains("mouse_position"))
@@ -318,7 +318,7 @@ static func page_matter_stays_in_front_of_the_hole_test() -> void:
 	# never behind it, so nothing of the app vanishes into the shadow.
 	assert(debris_source.contains("front_color_node.points = piece_points"))
 	assert(not debris_source.contains("back_color_node.points = piece_points"))
-	var final_source := FileAccess.get_file_as_string("res://agent/ui/visuals/event_horizon/eh_final.gdshader")
+	var final_source := FileAccess.get_file_as_string("res://agent/views/visuals/event_horizon/eh_final.gdshader")
 	assert(not final_source.contains("float debris_shadow = smoothstep(0.97, 1.07,"))
 	assert(final_source.contains("vec4 front = texture(debris_front_tex, UV);"))
 	pass

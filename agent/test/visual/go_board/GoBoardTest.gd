@@ -21,7 +21,7 @@ func surround_white_stone(effect: GoBoard) -> void:
 ## The factory is asserted from source: loading VisualControl pulls every effect script into the
 ## headless run, which crashes at engine shutdown in this build.
 func visual_type_is_registered_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/ui/visuals/VisualControl.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/VisualControl.gd")
 	assert(source.contains("\tGO_BOARD,"))
 	assert(source.contains("Type.GO_BOARD:"))
 	assert(source.contains("return GoBoard.new()"))
