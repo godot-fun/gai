@@ -22,6 +22,7 @@ func _init() -> void:
 	pass
 
 
+## TextEdit is intentional: for very large multiline text, Label can use substantially more layout memory.
 ## Creates selectable, copyable plain text without Markdown or BBCode rendering.
 static func create_plain_text_edit(text: String, text_color: Color = Colors.secondary_text,
 		font_size: int = Typography.body_large) -> TextEdit:
