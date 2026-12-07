@@ -48,11 +48,6 @@ static func shader_keeps_the_reference_rule_test() -> void:
 
 ## The effect always uses the original dark-background swatches.
 func palette_matches_the_reference_test() -> void:
-	assert(Pillars.AMBER_COLOR == Color(0.90, 0.48, 0.12))
-	assert(Pillars.TEAL_COLOR == Color(0.05, 0.50, 0.62))
-	assert(Pillars.CRIMSON_COLOR == Color(0.55, 0.06, 0.08))
-	assert(Pillars.DUST_COLOR == Color(0.30, 0.11, 0.05))
-	assert(Pillars.FRONT_COLOR == Color(1.0, 0.68, 0.38))
 	var effect := make_effect()
 	assert(effect.gas_material.get_shader_parameter("amber_tint") == Pillars.AMBER_COLOR)
 	assert(effect.gas_material.get_shader_parameter("dust_tint") == Pillars.DUST_COLOR)

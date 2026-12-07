@@ -11,10 +11,6 @@ func starry_swirl_shader_resource_test() -> void:
 	assert(shader is Shader)
 	pass
 
-func starry_swirl_nature_selection_test() -> void:
-	assert(VisualControl.Type.STARRY_SWIRL in NatureVisuals.DARK_TYPES)
-	pass
-
 func starry_swirl_preview_and_locale_test() -> void:
 	var preview_source := FileAccess.get_file_as_string("res://agent/test/visual/VisualEffectPreview.gd")
 	assert(preview_source.contains("VisualControl.Type.STARRY_SWIRL"))

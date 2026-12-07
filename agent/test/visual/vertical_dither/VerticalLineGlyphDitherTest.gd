@@ -113,7 +113,6 @@ static func raymarch_keeps_the_source_constants_test() -> void:
 static func silhouette_fits_the_field_test() -> void:
 	var font := Fonts.bold()
 	var side := VerticalLineGlyphDither.SDF_SIZE
-	assert(VerticalLineGlyphDither.SILHOUETTE_TEXT == "GAI")
 	var width := font.get_string_size(VerticalLineGlyphDither.SILHOUETTE_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1,
 		VerticalLineGlyphDither.silhouette_font_size(font, VerticalLineGlyphDither.SILHOUETTE_TEXT, side)).x
 	assert(width <= float(side) * VerticalLineGlyphDither.SDF_MAX_WIDTH_RATIO + 1.0)

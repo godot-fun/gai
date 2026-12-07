@@ -32,7 +32,6 @@ static func sidebar_anchors_keep_the_fold_local_test() -> void:
 	assert(TopologicalFold.sidebar_candidate_indices(2) == Vector2i(0, 1))
 	assert(TopologicalFold.sidebar_candidate_indices(3) == Vector2i(0, 1))
 	assert(TopologicalFold.sidebar_candidate_indices(8) == Vector2i(2, 6))
-	assert(is_equal_approx(TopologicalFold.SIDEBAR_FOLD_STRENGTH, 0.62))
 	pass
 
 

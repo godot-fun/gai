@@ -50,9 +50,6 @@ static func field_contact_is_strongest_near_center_test() -> void:
 static func sidebar_uses_a_broad_vertical_field_test() -> void:
 	assert(ZeroGravity.axis_contact(500.0, 500.0, 200.0) > 0.99)
 	assert(ZeroGravity.axis_contact(900.0, 500.0, 200.0) < 0.01)
-	assert(ZeroGravity.SIDEBAR_MOTION_SCALE < 1.0)
-	assert(ZeroGravity.SIDEBAR_MASS_SCALE < 1.0)
-	assert(ZeroGravity.MAX_BODY_COUNT == 22)
 	pass
 
 

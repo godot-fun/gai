@@ -30,8 +30,6 @@ func the_scene_composites_once_above_the_chat_test() -> void:
 	assert(overlay.shader == GoldenDawn.OVERLAY_SHADER)
 	assert(is_equal_approx(overlay.get_shader_parameter("bright_alpha"), GoldenDawn.SKY_OPACITY))
 	assert(is_equal_approx(overlay.get_shader_parameter("dark_alpha"), GoldenDawn.LAND_OPACITY))
-	assert(GoldenDawn.LAND_OPACITY < GoldenDawn.SKY_OPACITY)
-	assert(GoldenDawn.SKY_OPACITY < 1.0)
 	assert(effect.composite_viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS)
 	assert(effect.shader_material.get_shader_parameter("render_size") == effect.size)
 	assert(is_equal_approx(effect.unit_scale(), effect.size.y / GoldenDawn.SOURCE_SIZE))

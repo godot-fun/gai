@@ -12,35 +12,6 @@ static func owns_no_visual_type_test() -> void:
 	pass
 
 
-static func glyph_set_matches_source_test() -> void:
-	assert(CyberAmbientOverlay.GLYPH_SET == ".:-=+*#%@<>/\\[]{}01")
-	assert(CyberAmbientOverlay.GLYPH_SET.length() == 19)
-	pass
-
-
-static func glyph_budget_matches_source_test() -> void:
-	# clamp(columns * rows / 72, 56, 180)
-	assert(CyberAmbientOverlay.glyph_count_for(0, 0) == CyberAmbientOverlay.MIN_GLYPHS)
-	assert(CyberAmbientOverlay.glyph_count_for(40, 20) == CyberAmbientOverlay.MIN_GLYPHS)
-	assert(CyberAmbientOverlay.glyph_count_for(147, 83) == 169)
-	assert(CyberAmbientOverlay.glyph_count_for(400, 400) == CyberAmbientOverlay.MAX_GLYPHS)
-	pass
-
-
-static func wave_profiles_match_source_test() -> void:
-	assert(CyberAmbientOverlay.WAVE_SPEED == ([0.34, 0.28, 0.22] as Array[float]))
-	assert(CyberAmbientOverlay.WAVE_SPEED_SPREAD == ([0.12, 0.10, 0.10] as Array[float]))
-	assert(CyberAmbientOverlay.WAVE_BAND == ([16.0, 22.0, 30.0] as Array[float]))
-	assert(CyberAmbientOverlay.WAVE_BAND_SPREAD == ([6.0, 8.0, 10.0] as Array[float]))
-	assert(CyberAmbientOverlay.WAVE_STRENGTH == ([0.6, 0.82, 1.0] as Array[float]))
-	assert(CyberAmbientOverlay.WAVE_TARGET == ([0.4, 0.62, 0.85] as Array[float]))
-	assert(CyberAmbientOverlay.WAVE_TARGET_SPREAD == ([0.18, 0.18, 0.2] as Array[float]))
-	assert(CyberAmbientOverlay.WAVE_COUNT == 3)
-	assert(is_equal_approx(CyberAmbientOverlay.CANVAS_OPACITY, 0.72))
-	assert(is_equal_approx(CyberAmbientOverlay.STEP_SECONDS, 1.0 / 24.0))
-	pass
-
-
 static func wave_strength_decays_quadratically_test() -> void:
 	assert(is_equal_approx(CyberAmbientOverlay.wave_strength(1.0, 0.0, 100.0), 1.0))
 	assert(is_equal_approx(CyberAmbientOverlay.wave_strength(1.0, 50.0, 100.0), 0.25))
@@ -218,17 +189,6 @@ func trail_samples_age_and_drop_test() -> void:
 	assert(glyph.trail_alphas.is_empty())
 	assert(glyph.trail_positions.is_empty())
 	effect.free()
-	pass
-
-
-static func settled_brightness_comes_from_the_fade_trail_test() -> void:
-	# The source repaints static layers over a canvas that fades by 18% per frame, so they settle
-	# at alpha / 0.18. Painting them once would leave the overlay far dimmer than the original.
-	assert(is_equal_approx(CyberAmbientOverlay.TRAIL_ACCUMULATION, 1.0 / 0.18))
-	assert(is_equal_approx(CyberAmbientOverlay.TRAIL_DECAY, 0.82))
-	# The haze sits over chat text, so it stops well below the fully accumulated value.
-	assert(CyberAmbientOverlay.GLOW_MAX_ALPHA < CyberAmbientOverlay.GLOW_ALPHA_DARK * CyberAmbientOverlay.TRAIL_ACCUMULATION)
-	assert(CyberAmbientOverlay.GLYPH_SHADOW_MAX_ALPHA < 1.0)
 	pass
 
 

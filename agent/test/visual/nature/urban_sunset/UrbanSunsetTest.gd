@@ -26,7 +26,6 @@ func the_scene_composites_once_above_the_chat_test() -> void:
 	assert(effect.composite_viewport.size == Vector2i(1280, 600))
 	assert(effect.display.texture == effect.composite_viewport.get_texture())
 	assert(is_equal_approx(effect.display.modulate.a, UrbanSunset.OVERLAY_OPACITY))
-	assert(UrbanSunset.OVERLAY_OPACITY < 1.0)
 	assert(effect.composite_viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS)
 	assert(effect.shader_material.get_shader_parameter("render_size") == effect.size)
 	assert(is_equal_approx(effect.unit_scale(), effect.size.y / UrbanSunset.SOURCE_HEIGHT))

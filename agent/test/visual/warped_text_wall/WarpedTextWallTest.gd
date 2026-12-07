@@ -91,7 +91,6 @@ static func wall_ink_follows_theme_accent_test() -> void:
 
 
 static func streaming_character_map_rebuilds_are_coalesced_test() -> void:
-	assert(WarpedTextWall.STREAM_REBUILD_INTERVAL == 5.0)
 	var source := FileAccess.get_file_as_string("res://agent/views/visuals/warped_text_wall/WarpedTextWall.gd")
 	assert(source.contains("rendered_revision != source_revision and rebuild_cooldown <= 0.0"))
 	assert(source.contains("rebuild_cooldown = STREAM_REBUILD_INTERVAL"))

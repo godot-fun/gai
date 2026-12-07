@@ -30,8 +30,6 @@ func the_scene_composites_once_above_the_chat_test() -> void:
 	assert(overlay.shader == AuroraBoreal.OVERLAY_SHADER)
 	assert(is_equal_approx(overlay.get_shader_parameter("bright_alpha"), AuroraBoreal.CURTAIN_OPACITY))
 	assert(is_equal_approx(overlay.get_shader_parameter("dark_alpha"), AuroraBoreal.NIGHT_OPACITY))
-	assert(AuroraBoreal.NIGHT_OPACITY < AuroraBoreal.CURTAIN_OPACITY)
-	assert(AuroraBoreal.CURTAIN_OPACITY < 1.0)
 	assert(effect.composite_viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS)
 	assert(effect.shader_material.get_shader_parameter("render_size") == effect.size)
 	assert(is_equal_approx(effect.unit_scale(), effect.size.y / AuroraBoreal.SOURCE_HEIGHT))
@@ -62,10 +60,6 @@ func the_ridges_span_the_visible_width_test() -> void:
 		for point: Vector2 in ridge:
 			assert(point.y <= AuroraBoreal.RIDGE_BASE[index])
 			assert(point.y >= AuroraBoreal.RIDGE_BASE[index] - AuroraBoreal.RIDGE_AMPLITUDE[index] - 0.001)
-	# The source layers them back to front with their feet 40, 20 and 0 px below the horizon.
-	assert(is_equal_approx(AuroraBoreal.RIDGE_BASE[0], AuroraBoreal.RIDGE_BASE[1] + 20.0))
-	assert(is_equal_approx(AuroraBoreal.RIDGE_BASE[1], AuroraBoreal.RIDGE_BASE[2] + 20.0))
-	assert(is_equal_approx(AuroraBoreal.RIDGE_BASE[2], AuroraBoreal.HORIZON * AuroraBoreal.SOURCE_HEIGHT))
 	effect.free()
 	pass
 

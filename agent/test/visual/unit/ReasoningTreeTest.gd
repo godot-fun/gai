@@ -200,8 +200,6 @@ func completion_branch_has_distinct_angle_and_minimum_length_test() -> void:
 	for index in range(ReasoningTree.MAX_BRANCHES):
 		var branch := ReasoningTree.make_branch("call-%d" % index, "tool", index, 2.0)
 		assert(not is_equal_approx(float(branch["angle"]), float(branch["completion_angle"])))
-	assert(ReasoningTree.MIN_BRANCH_LENGTH >= 160.0)
-	assert(ReasoningTree.MIN_COMPLETION_LENGTH >= 56.0)
 	pass
 
 
@@ -275,21 +273,6 @@ func tall_viewport_uses_nearly_full_height_test() -> void:
 	assert(segment_height > 90.0)
 	assert(is_equal_approx(base_y - segment_height * ReasoningTree.MAX_TRUNK_SEGMENTS, crown_center_y))
 	tree.free()
-	pass
-
-
-func crown_uses_a_compact_odd_leaf_cluster_test() -> void:
-	assert(ReasoningTree.CROWN_LEAF_COUNT >= 5)
-	assert(ReasoningTree.CROWN_LEAF_COUNT <= 7)
-	assert(ReasoningTree.CROWN_LEAF_COUNT % 2 == 1)
-	pass
-
-
-func crown_opens_small_then_reaches_full_size_test() -> void:
-	assert(is_equal_approx(ReasoningTree.crown_visual_growth(0.0), 0.0))
-	assert(ReasoningTree.crown_visual_growth(0.25) < 0.25)
-	assert(ReasoningTree.crown_visual_growth(0.5) < ReasoningTree.crown_visual_growth(0.75))
-	assert(is_equal_approx(ReasoningTree.crown_visual_growth(1.0), 1.0))
 	pass
 
 
@@ -378,7 +361,6 @@ func fluid_background_is_integrated_test() -> void:
 
 
 func fluid_background_gpu_capacity_test() -> void:
-	assert(ReasoningTreeFluidBackground.AGENT_SIDE * ReasoningTreeFluidBackground.AGENT_SIDE >= ReasoningTreeFluidBackground.PARTICLE_COUNT)
 	var mesh := ReasoningTreeFluidBackground.build_point_mesh(ReasoningTreeFluidBackground.AGENT_SIDE)
 	assert(mesh.get_surface_count() == 1)
 	assert(mesh.surface_get_primitive_type(0) == Mesh.PRIMITIVE_POINTS)

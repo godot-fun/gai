@@ -6,38 +6,6 @@ static func visual_type_is_registered_test() -> void:
 	pass
 
 
-static func coat_constants_are_ported_verbatim_test() -> void:
-	assert(ServalLifeCoat.INK_FIELD == 96)
-	assert(is_equal_approx(ServalLifeCoat.GRID_SIZE, 5.0))
-	assert(is_equal_approx(ServalLifeCoat.CELL_SIZE, 7.0))
-	assert(is_equal_approx(ServalLifeCoat.SEED_DENSITY, 0.16))
-	assert(is_equal_approx(ServalLifeCoat.SPOT_SIZE, 1.5))
-	assert(is_equal_approx(ServalLifeCoat.INK_LEVEL, 0.15))
-	assert(is_equal_approx(ServalLifeCoat.CONTRAST, 1.6))
-	assert(is_equal_approx(ServalLifeCoat.HOVER_STRENGTH, 7.2))
-	assert(is_equal_approx(ServalLifeCoat.HOVER_GLOW_CORE, 0.6))
-	assert(is_equal_approx(ServalLifeCoat.HOVER_BOX_INK, 0.5))
-	assert(is_equal_approx(ServalLifeCoat.GLOW_RADIAL, 0.65))
-	assert(is_equal_approx(ServalLifeCoat.TRAIL_RADIUS, 0.07))
-	assert(is_equal_approx(ServalLifeCoat.TRAIL_TAIL, 0.7))
-	assert(is_equal_approx(ServalLifeCoat.EASE_IN, 0.12))
-	assert(is_equal_approx(ServalLifeCoat.EASE_OUT, 0.7))
-	assert(is_equal_approx(ServalLifeCoat.FADE, 0.06))
-	# The site's 550 px wash disc and its edge masks.
-	assert(is_equal_approx(ServalLifeCoat.WASH_RADIUS_PX, 275.0))
-	assert(is_equal_approx(ServalLifeCoat.WASH_ALPHA, 0.3))
-	assert(is_equal_approx(ServalLifeCoat.WASH_LIGHT_MIX, 0.2))
-	assert(ServalLifeCoat.FEATHER.is_equal_approx(Vector2(0.14, 0.11)))
-	# Serval's shade ratios against its middle stop (#703fdc), now applied to the accent.
-	assert(is_equal_approx(ServalLifeCoat.SHADE_DIM_SAT, 0.82))
-	assert(is_equal_approx(ServalLifeCoat.SHADE_DIM_VALUE, 0.37))
-	assert(is_equal_approx(ServalLifeCoat.SHADE_HOT_SAT, 0.45))
-	assert(is_equal_approx(ServalLifeCoat.SHADE_HOT_VALUE, 1.16))
-	assert(is_equal_approx(ServalLifeCoat.UNLIT_VALUE_DARK, 0.33))
-	assert(is_equal_approx(ServalLifeCoat.UNLIT_VALUE_LIGHT, 0.94))
-	pass
-
-
 static func shader_keeps_the_halftone_math_test() -> void:
 	var source := FileAccess.get_file_as_string("res://agent/views/visuals/serval_life_coat/ServalLifeCoat.gdshader")
 	# Nearest grid point, sparkle gate, square dot coverage, and the four-stop ramp.

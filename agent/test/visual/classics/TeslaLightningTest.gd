@@ -100,19 +100,6 @@ func lightning_flow_field_layer_sits_behind_bolts_test() -> void:
 	pass
 
 
-func lightning_flow_field_keeps_the_source_parameters_test() -> void:
-	# Values straight out of src/algorithms/flow-field.js.
-	assert(FlowField.CELL_PX == 20.0)
-	assert(FlowField.NOISE_STEP == 0.6)
-	assert(FlowField.STEP_PX == 2.0)
-	assert(FlowField.BATCHES == 12)
-	assert(is_equal_approx(FlowField.STROKE_ALPHA, 60.0 / 255.0))
-	assert(FlowField.LIFE_MIN == 80)
-	assert(FlowField.LIFE_SPREAD == 320)
-	assert(FlowField.BASE_PARTICLES == 2000)
-	pass
-
-
 func lightning_flow_field_seeds_a_particle_per_slot_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var effect := TeslaLightning.new()

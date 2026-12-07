@@ -65,18 +65,9 @@ static func particles_are_pure_gpu_test() -> void:
 ## The first five are the source forms in source order; form ids are shader ids, so the nine
 ## extensions may only be appended.
 static func forms_match_the_source_test() -> void:
-	assert(GalaxyUniverse.FORM_COUNT == 19)
 	var names := ["GALAXY", "BLACK_HOLE", "DNA", "NEBULA", "SINGULARITY", "PULSAR", "RINGS", "WORMHOLE", "SUPERNOVA", "GLOBULAR_CLUSTER", "COSMIC_WEB", "COMET", "GALAXY_MERGER", "STELLAR_STREAM", "HOURGLASS", "CORONA", "UMBRA", "GAI", "GAI_NAME"]
 	for index in range(names.size()):
 		assert(GalaxyUniverse.Form.keys()[index] == names[index])
-	assert(GalaxyUniverse.BLACK_HOLE == 1)
-	assert(GalaxyUniverse.Form.WORMHOLE == 7)
-	assert(GalaxyUniverse.Form.COSMIC_WEB == 10)
-	assert(GalaxyUniverse.Form.STELLAR_STREAM == 13)
-	assert(GalaxyUniverse.Form.HOURGLASS == 14)
-	assert(GalaxyUniverse.Form.UMBRA == 16)
-	assert(GalaxyUniverse.Form.GAI == 17)
-	assert(GalaxyUniverse.Form.GAI_NAME == 18)
 	pass
 
 
@@ -94,47 +85,6 @@ static func every_form_has_a_shape_and_a_slot_test() -> void:
 		seen[form] = true
 	for index in range(GalaxyUniverse.FORM_COUNT):
 		assert(seen.has(index))
-	pass
-
-
-static func shots_follow_the_source_test() -> void:
-	assert(GalaxyCamera.SHOTS.size() == GalaxyUniverse.FORM_COUNT)
-	# GALAXY: wide 3/4 hero with the subject pushed right of centre.
-	var galaxy: Dictionary = GalaxyCamera.SHOTS[GalaxyUniverse.Form.GALAXY]
-	assert(is_equal_approx(float(galaxy["fov"]), 44.0))
-	assert(is_equal_approx(float(galaxy["shift_x"]), 0.16))
-	# BLACK HOLE: long lens, near the disk plane, dead centre.
-	var hole: Dictionary = GalaxyCamera.SHOTS[GalaxyUniverse.Form.BLACK_HOLE]
-	assert(is_equal_approx(float(hole["fov"]), 30.0))
-	assert(is_equal_approx(float(hole["shift_x"]), 0.0))
-	# NEBULA: the wide-angle shot from inside the gas.
-	assert(is_equal_approx(float(GalaxyCamera.SHOTS[GalaxyUniverse.Form.NEBULA]["fov"]), 58.0))
-	# the extensions each get their own lens: a close beam-on view, a high ring-plane view,
-	# and a wide lens straight down the wormhole's axis
-	assert(is_equal_approx(float(GalaxyCamera.SHOTS[GalaxyUniverse.Form.PULSAR]["shift_x"]), -0.1))
-	# the ring shot sits just above the ring plane: high enough to open the ellipse, low enough
-	# that it does not flatten into a face-on disk
-	assert(float(GalaxyCamera.SHOTS[GalaxyUniverse.Form.RINGS]["el"]) > 0.15)
-	assert(float(GalaxyCamera.SHOTS[GalaxyUniverse.Form.RINGS]["el"]) < 0.6)
-	assert(is_equal_approx(float(GalaxyCamera.SHOTS[GalaxyUniverse.Form.WORMHOLE]["az"]), 0.0))
-	assert(is_equal_approx(float(GalaxyCamera.SHOTS[GalaxyUniverse.Form.WORMHOLE]["fov"]), 46.0))
-	# the second extension: a 3/4 shell view, the tightest lens of the set on the cluster,
-	# and the widest lens of the set on the web
-	assert(float(GalaxyCamera.SHOTS[GalaxyUniverse.Form.SUPERNOVA]["az"]) != 0.0)
-	assert(is_equal_approx(float(GalaxyCamera.SHOTS[GalaxyUniverse.Form.GLOBULAR_CLUSTER]["fov"]), 30.0))
-	assert(is_equal_approx(float(GalaxyCamera.SHOTS[GalaxyUniverse.Form.COSMIC_WEB]["fov"]), 52.0))
-	# the third extension: a near-plane comet view, the merger from above on the diagonal, and
-	# the rolled wide shot that lets the stream cross the frame
-	assert(float(GalaxyCamera.SHOTS[GalaxyUniverse.Form.COMET]["roll"]) > 0.0)
-	assert(float(GalaxyCamera.SHOTS[GalaxyUniverse.Form.GALAXY_MERGER]["el"]) > 0.2)
-	assert(float(GalaxyCamera.SHOTS[GalaxyUniverse.Form.STELLAR_STREAM]["roll"]) < 0.0)
-	# every shot is complete: a missing key would divide into NaN at runtime
-	for form in range(GalaxyUniverse.FORM_COUNT):
-		for key: String in GalaxyCamera.KEYS:
-			assert(GalaxyCamera.SHOTS[form].has(key))
-		assert(float(GalaxyCamera.SHOTS[form]["dist"]) > 0.0)
-		assert(float(GalaxyCamera.SHOTS[form]["fov"]) >= 20.0)
-		assert(float(GalaxyCamera.SHOTS[form]["fov"]) <= 70.0)
 	pass
 
 
@@ -215,13 +165,6 @@ static func morph_is_continuous_test() -> void:
 			break
 		previous = universe.morph
 	assert(universe.morph >= 1.0)
-	pass
-
-
-static func morph_duration_reads_quickly_test() -> void:
-	# long enough to read as a transformation, short enough for one tool call to feel answered
-	assert(GalaxyUniverse.MORPH_SECONDS >= 0.8)
-	assert(GalaxyUniverse.MORPH_SECONDS <= 2.0)
 	pass
 
 

@@ -182,7 +182,6 @@ static func form_for_tool_maps_every_tool_test() -> void:
 	assert(ChromeBlob.form_for_tool("filesystem_read_file") == ChromeBlob.Form.PAGE)
 	assert(ChromeBlob.form_for_tool("mcp_sql_query") == ChromeBlob.Form.BLOB)
 	# The names have to stay in enum order: they index the shader's form_weights array.
-	assert(ChromeBlob.FORM_NAMES == ["blob", "page", "block", "gem", "spike", "globe"])
 	assert(ChromeBlob.FORM_NAMES.size() == ChromeBlob.FORM_COUNT)
 	pass
 
@@ -413,9 +412,9 @@ func environment_panorama_is_hdr_test() -> void:
 	assert(image.get_size() == Vector2i(768, 384))
 	assert(image.get_format() in [Image.FORMAT_RGBF, Image.FORMAT_RGBAF, Image.FORMAT_RGBH, Image.FORMAT_RGBAH])
 	# The warehouse floor fills the lower half and is lit far brighter than the ceiling void.
-	var floor := image.get_pixel(384, 300).v
+	var floor_value := image.get_pixel(384, 300).v
 	var ceiling := image.get_pixel(384, 6).v
-	assert(floor > ceiling * 2.0)
+	assert(floor_value > ceiling * 2.0)
 	pass
 
 

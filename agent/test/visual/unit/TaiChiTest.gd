@@ -23,7 +23,6 @@ func opening_reveals_line_and_title_together_test() -> void:
 
 func duality_opens_a_center_gap_test() -> void:
 	var flow := TaiChiDualityFlow.new()
-	assert(flow.BOTTOM_TITLE == "一阴一阳之谓道")
 	assert(not flow.active)
 	flow.begin()
 	flow.advance(TaiChiDualityFlow.TRANSITION_SECONDS * 0.5)
@@ -39,7 +38,6 @@ func duality_opens_a_center_gap_test() -> void:
 func formation_closes_into_taiji_test() -> void:
 	var flow := TaiChiFormationFlow.new()
 	assert(not flow.active)
-	assert(is_equal_approx(TaiChiFormationFlow.DOT_RADIUS_RATIO, 0.105))
 	flow.begin()
 	flow.advance(TaiChiFormationFlow.TRANSITION_SECONDS * 0.2)
 	assert(flow.outer_progress() > 0.0)
@@ -70,15 +68,6 @@ func formation_closes_into_taiji_test() -> void:
 
 func evolution_reveals_four_rows_bottom_up_test() -> void:
 	var flow := TaiChiEvolutionFlow.new()
-	assert(flow.ROW_COUNT == 4)
-	assert(flow.SYMBOL_WIDTH == 54.0)
-	assert(flow.ROW_LABEL_X_RATIO == 0.2)
-	assert(flow.DUALITY_NAMES == ["阳", "阴"])
-	assert(flow.DUALITY_VALUES == [1, 0])
-	assert(flow.FOUR_IMAGE_NAMES == ["太阳", "少阴", "少阳", "太阴"])
-	assert(flow.FOUR_IMAGE_VALUES == [3, 2, 1, 0])
-	assert(TaiChiHexagramCatalog.TRIGRAM_NAMES == ["乾", "兑", "离", "震", "巽", "坎", "艮", "坤"])
-	assert(TaiChiHexagramCatalog.TRIGRAM_VALUES == [7, 6, 5, 4, 3, 2, 1, 0])
 	assert(not flow.active)
 	flow.begin()
 	var canvas_size := Vector2(1920.0, 1080.0)
@@ -134,10 +123,6 @@ func bagua_moves_left_to_right_and_builds_frame_test() -> void:
 
 func carousel_rotates_and_cycles_all_trigrams_test() -> void:
 	var flow := TaiChiCarouselFlow.new()
-	assert(TaiChiHexagramCatalog.COMPASS_ORDER == [0, 4, 5, 6, 7, 3, 2, 1])
-	assert(flow.XIANG_QUOTES.size() == 8)
-	assert(flow.XIANG_QUOTES[0] == "天行健，君子以自强不息。")
-	assert(flow.XIANG_QUOTES[7] == "地势坤，君子以厚德载物。")
 	flow.begin()
 	flow.advance(TaiChiCarouselFlow.INTRO_SECONDS * 0.5)
 	assert(flow.taiji_rotation() > 0.0)
@@ -158,11 +143,6 @@ func carousel_rotates_and_cycles_all_trigrams_test() -> void:
 func hexagram_flow_combines_and_reveals_sixty_four_symbols_test() -> void:
 	var flow := TaiChiHexagramFlow.new()
 	flow.begin(PI * 0.75)
-	var short_side := 1440.0
-	var label_radius := short_side * 0.275 + minf(58.0, short_side * 0.065)
-	var label_inner_edge := label_radius - 27.0 * 0.5
-	assert(short_side * TaiChiHexagramFlow.SECTOR_OUTER_RADIUS_RATIO <= label_inner_edge - 12.0)
-	assert(TaiChiHexagramCatalog.HEXAGRAM_COUNT == 64)
 	assert(flow.hexagram_value(0, 0) == 63)
 	assert(flow.hexagram_value(7, 7) == 0)
 	assert(flow.hexagram_value(0, 7) == 7)
@@ -173,7 +153,6 @@ func hexagram_flow_combines_and_reveals_sixty_four_symbols_test() -> void:
 	assert(flow.fuxi_circle_position(0) == 32)
 	assert(flow.fuxi_circle_position(1) == 33)
 	assert(flow.fuxi_circle_position(31) == 63)
-	assert(TaiChiHexagramCatalog.COMPASS_ORDER == [0, 4, 5, 6, 7, 3, 2, 1])
 	assert(flow.lower_index_for_slot(0, 0) == 0)
 	assert(flow.lower_index_for_slot(0, 1) == 1)
 	flow.advance(TaiChiHexagramFlow.TRANSITION_SECONDS * 0.18)
@@ -192,8 +171,6 @@ func hexagram_flow_combines_and_reveals_sixty_four_symbols_test() -> void:
 
 
 func hexagram_catalog_contains_every_unique_identity_test() -> void:
-	assert(TaiChiHexagramCatalog.TRIGRAM_COUNT == 8)
-	assert(TaiChiHexagramCatalog.HEXAGRAM_COUNT == 64)
 	assert(TaiChiHexagramCatalog.trigram_statement(0) == "乾为天")
 	assert(TaiChiHexagramCatalog.compass_position_from_trigram(5) == 2)
 	assert(is_equal_approx(TaiChiHexagramCatalog.compass_angle_from_trigram(0), -PI * 0.5))

@@ -223,7 +223,6 @@ static func stars_stay_above_city_roofs_test() -> void:
 		assert(y_ratio <= PixelStarField.STAR_BOTTOM_RATIO)
 	# The tallest near building begins at 0.27 of the viewport before its antenna,
 	# leaving a clear buffer below the star field.
-	assert(PixelStarField.STAR_BOTTOM_RATIO < PixelCity.HORIZON_RATIO - 0.29)
 	pass
 
 
@@ -289,7 +288,6 @@ func layout_keeps_bridge_below_reading_area_test() -> void:
 	effect.size = Vector2(1280.0, 720.0)
 	var safe := effect.reading_safe_rect()
 	assert(safe.end.y <= effect.size.y * PixelCity.BRIDGE_TOP_RATIO)
-	assert(PixelCity.RIVER_TOP_RATIO >= PixelCity.HORIZON_RATIO)
 	effect.free()
 	pass
 

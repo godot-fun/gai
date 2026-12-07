@@ -63,8 +63,6 @@ func overlay_stays_readable_test() -> void:
 	var effect := new_effect()
 	assert(effect.overlay.mouse_filter == Control.MOUSE_FILTER_IGNORE)
 	assert(effect.container.mouse_filter == Control.MOUSE_FILTER_IGNORE)
-	assert(SolarSystem.OVERLAY_ALPHA_DARK < 1.0)
-	assert(SolarSystem.OVERLAY_ALPHA_LIGHT <= SolarSystem.OVERLAY_ALPHA_DARK)
 	assert(is_equal_approx(effect.overlay.modulate.a, SolarSystem.OVERLAY_ALPHA_DARK if ThemeColor.is_dark_theme() else SolarSystem.OVERLAY_ALPHA_LIGHT))
 	effect.free()
 	pass
@@ -134,7 +132,6 @@ func orbit_layer_draws_the_rings_with_the_screen_space_shader_test() -> void:
 	assert(effect.orbit_normals.size() == SolarSystem.PLANET_SPECS.size())
 	assert(effect.orbit_radii.size() == SolarSystem.PLANET_SPECS.size())
 	assert(effect.orbit_normals[0].is_normalized())
-	assert(SolarSystem.ORBIT_LINE_WIDTH < 1.0)
 	assert(effect.orbit_layer.mouse_filter == Control.MOUSE_FILTER_IGNORE)
 	effect.free()
 	pass

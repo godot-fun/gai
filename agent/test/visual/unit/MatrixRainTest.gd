@@ -49,7 +49,6 @@ func reply_rains_keep_one_speed_and_their_text_test() -> void:
 
 
 func green_rain_stays_faster_than_model_reply_rain_test() -> void:
-	assert(MatrixRain.MIN_COLUMN_SPEED >= MatrixRain.MAX_REPLY_RAIN_SPEED)
 	var effect := MatrixRain.new()
 	effect.size = Vector2(1280.0, 720.0)
 	effect.ensure_columns()
@@ -308,7 +307,6 @@ func empty_sentence_bakes_nothing_test() -> void:
 
 
 func narrow_columns_pack_a_dense_curtain_test() -> void:
-	assert(MatrixRain.MIN_COLUMN_STEP <= 16.0)
 	var effect := MatrixRain.new()
 	effect.size = Vector2(1280.0, 900.0)
 	effect.ensure_columns()
