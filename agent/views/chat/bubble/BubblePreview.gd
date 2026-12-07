@@ -1,97 +1,57 @@
 class_name BubblePreview
 extends Object
 
-## Shared plain-text preview calculations for chat bubbles.
-## Result / Thinking keep the last PREVIEW_LINES, then the last PREVIEW_CHARS of that window.
+## Formats plain-text previews without owning Control layout state.
+## The receiving Label keeps its natural height; this class only decides what text to show.
 
 const PREVIEW_LINES := 6
 const PREVIEW_CHARS := 600
 
 
 static func hidden_line_count(body: String, visible_line_count: int) -> int:
-	if StringUtils.is_blank(body):
+	var normalized := normalize_body(body)
+	if StringUtils.is_blank(normalized):
 		return 0
-	return maxi(0, body.count(FileUtils.NEWLINE_LF) + 1 - visible_line_count)
+	return maxi(0, FileUtils.count_lines(normalized) - visible_line_count)
 
 
+## Applies a plain-text preview to a normal Label.
 static func apply(body_label: Label, view_button: Button, line_label: Label, body: String,
-		fixed_height_at_limit: bool = false, preview_lines: int = PREVIEW_LINES) -> void:
+		preview_lines: int = PREVIEW_LINES) -> void:
 	if not is_instance_valid(body_label):
 		return
-	apply_label(body_label, view_button, line_label, body, fixed_height_at_limit, preview_lines)
+	var normalized := normalize_body(body)
+	var text := preview_text(normalized, preview_lines)
+	var extra_lines := maxi(0, FileUtils.count_lines(normalized) - preview_lines)
+
+	body_label.text = text
+	body_label.visible = StringUtils.is_not_blank(text)
+	view_button.visible = text != body
+	line_label.visible = extra_lines > 0
+	line_label.text = more_lines_text(extra_lines)
 	pass
 
 
-# -----------------------------------------------------------------------------
-# Plain Label preview
-# -----------------------------------------------------------------------------
-
-static func apply_label(body_label: Label, view_button: Button, line_label: Label, body: String,
-		fixed_height_at_limit: bool, preview_lines: int) -> void:
-	var text := StringUtils.last_lines(body, preview_lines)
+## Returns the tail of a plain-text body without leaving a trailing blank line as the preview.
+static func preview_text(body: String, preview_lines: int = PREVIEW_LINES) -> String:
+	var normalized := normalize_body(body)
+	if StringUtils.is_blank(normalized):
+		return normalized
+	var text := StringUtils.last_lines(normalized, preview_lines)
 	if text.length() > PREVIEW_CHARS:
 		text = text.substr(text.length() - PREVIEW_CHARS)
-	view_button.visible = text != body
-	var extra_lines := 0 if StringUtils.is_empty(body) else maxi(0, body.count(FileUtils.NEWLINE_LF) + 1 - preview_lines)
-	line_label.visible = extra_lines > 0
-	if extra_lines > 0:
-		var line_key := "agent.chat.more_line" if extra_lines == 1 else "agent.chat.more_lines"
-		line_label.text = StringUtils.format(I18n.t(line_key), extra_lines)
-	body_label.text = text
-	body_label.visible = StringUtils.is_not_blank(body)
-	apply_height_limit(body_label, fixed_height_at_limit and extra_lines > 0, preview_lines)
-	pass
+	return text
 
 
-## Stay compact for short content; lock the preview window only once truncation starts.
-static func apply_height_limit(body_label: Label, limit_reached: bool, preview_lines: int = PREVIEW_LINES) -> void:
-	apply_label_height_limit(body_label, limit_reached, preview_lines)
-	pass
+static func normalize_body(body: String) -> String:
+	var normalized := FileUtils.normalize_line_endings_to_lf(body)
+	while normalized.ends_with(FileUtils.NEWLINE_LF):
+		normalized = normalized.trim_suffix(FileUtils.NEWLINE_LF)
+	return normalized
 
 
-# -----------------------------------------------------------------------------
-# Plain Label height and wrapping
-# -----------------------------------------------------------------------------
-
-static func apply_label_height_limit(body_label: Label, limit_reached: bool, preview_lines: int = PREVIEW_LINES) -> void:
-	if not limit_reached:
-		body_label.max_lines_visible = 0
-		body_label.lines_skipped = 0
-		body_label.custom_minimum_size.y = 0.0
-		return
-	apply_preview_height(body_label, preview_lines)
-	pass
-
-
-## Sizes the preview window to [param preview_lines] rendered lines.
-##
-## Label can skip rendered lines directly, which keeps the tail visible even when a long
-## plain-text line wraps to multiple display lines.
-static func apply_preview_height(body_label: Label, preview_lines: int) -> void:
-	if not body_label.is_inside_tree():
-		gdf.callable_deferred(func() -> void:
-			gdf.callable_deferred(func() -> void:
-				if is_instance_valid(body_label):
-					apply_preview_height(body_label, preview_lines)
-			)
-		)
-		return
-	var line_count := body_label.get_line_count()
-	if line_count <= 0 or body_label.get_line_height() <= 0:
-		if StringUtils.is_blank(body_label.text):
-			return
-		gdf.callable_deferred(func() -> void:
-			if is_instance_valid(body_label):
-				apply_preview_height(body_label, preview_lines)
-		)
-		return
-	body_label.max_lines_visible = preview_lines
-	body_label.lines_skipped = maxi(0, line_count - preview_lines)
-	# Label's natural line box includes the font's top/bottom padding, so use its measured
-	# minimum height after max_lines_visible is applied instead of multiplying line height.
-	body_label.custom_minimum_size.y = body_label.get_minimum_size().y
-	gdf.callable_deferred(func() -> void:
-		if is_instance_valid(body_label) and body_label.get_line_count() != line_count:
-			apply_preview_height(body_label, preview_lines)
-	)
-	pass
+static func more_lines_text(extra_lines: int) -> String:
+	if extra_lines <= 0:
+		return StringUtils.EMPTY
+	var line_key := "agent.chat.more_line" if extra_lines == 1 else "agent.chat.more_lines"
+	return StringUtils.format(I18n.t(line_key), extra_lines)

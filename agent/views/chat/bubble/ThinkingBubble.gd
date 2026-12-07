@@ -54,7 +54,7 @@ func apply(_session_id: int, entry: ChatEntry) -> void:
 func refresh(entry: ChatEntry) -> void:
 	if not is_instance_valid(body_label) or entry == null:
 		return
-	BubblePreview.apply(body_label, view_button, line_label, entry.body, true, PREVIEW_LINES)
+	BubblePreview.apply(body_label, view_button, line_label, entry.body, PREVIEW_LINES)
 	pass
 
 
