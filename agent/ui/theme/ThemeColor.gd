@@ -26,10 +26,12 @@ static func load_theme() -> ThemeEnum:
 
 
 static func set_theme(new_theme: ThemeEnum) -> void:
+	gdf.events.theme_changing.emit()
 	current_theme = new_theme
 	Setting.set_bool(THEME_SETTING_KEY, current_theme == ThemeEnum.DARK)
 	Setting.save()
 	refresh_derived_colors()
+	gdf.events.theme_change_prepared.emit()
 	gdf.events.theme_changed.emit()
 	pass
 
@@ -112,10 +114,12 @@ static func load_theme_color() -> Color:
 
 
 static func set_theme_color(color: Color) -> void:
+	gdf.events.theme_color_changing.emit()
 	theme_color = color
 	Setting.set_string(THEME_COLOR_SETTING_KEY, theme_color.to_html(true))
 	Setting.save()
 	refresh_derived_colors()
+	gdf.events.theme_color_change_prepared.emit()
 	gdf.events.theme_color_changed.emit()
 	pass
 

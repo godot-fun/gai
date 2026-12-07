@@ -111,12 +111,21 @@ class Events:
 	signal test_passed
 
 	## Theme ui
+	signal theme_changing
+	signal theme_change_prepared
 	signal theme_changed
+
+	signal theme_color_changing
+	signal theme_color_change_prepared
 	signal theme_color_changed
+
+	## User interface scale preset changed (see [method DisplayScale.set_ui_scale]).
+	signal ui_scale_changing(scale: float)
+	signal ui_scale_change_prepared(scale: float)
+	signal ui_scale_changed(scale: float)
+
 	## I18n locale
 	signal locale_changed
-	## User interface scale preset changed (see [method DisplayScale.set_ui_scale]).
-	signal ui_scale_changed(scale: float)
 	## Workspace switched (see [method Workspace.set_workspace_dir]); paths and sessions now resolve
 	## under the new workspace, so listeners reload their state.
 	signal workspace_changed(path: String)
