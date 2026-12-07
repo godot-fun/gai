@@ -6,7 +6,7 @@ extends Object
 func multiline_command_is_preserved_test() -> void:
 	var command := "git status --porcelain\necho ---\ngit log --oneline -5"
 	var bubble := build_bubble(command)
-	assert(bubble.body.text == command)
+	assert(bubble.markdown_label.text == command)
 	bubble.free()
 	pass
 
@@ -14,7 +14,7 @@ func multiline_command_is_preserved_test() -> void:
 func long_command_is_preserved_test() -> void:
 	var command := "echo " + "x".repeat(500)
 	var bubble := build_bubble(command)
-	assert(bubble.body.text == command)
+	assert(bubble.markdown_label.text == command)
 	bubble.free()
 	pass
 
@@ -23,7 +23,7 @@ func long_command_is_preserved_test() -> void:
 func workspace_cd_prefix_hides_test() -> void:
 	var args: Dictionary[String, Variant] = {BashTool.ARG_COMMAND: "cd -- '/c/github/gai' && git status --porcelain"}
 	var bubble := build_bubble(ToolHelper.get_tool_call_summary(BashTool.NAME, args))
-	assert(bubble.body.text == "git status --porcelain")
+	assert(bubble.markdown_label.text == "git status --porcelain")
 	bubble.free()
 	pass
 

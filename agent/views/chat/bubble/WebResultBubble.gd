@@ -3,7 +3,7 @@ extends BubbleContainer
 
 ## Web-tool result bubble with a text preview and an optional browser screenshot.
 
-var body: TextEdit
+var markdown_label: MarkdownRichTextLabel
 var view_button: Button
 var line_label: Label
 
@@ -41,8 +41,8 @@ func apply(_session_id: int, entry: ChatEntry) -> void:
 	header.add_child(line_label)
 	vbox.add_child(header)
 
-	body = create_plain_text_edit(StringUtils.EMPTY)
-	vbox.add_child(body)
+	markdown_label = MarkdownHelper.create_plain_rich_text_label(Colors.secondary_text)
+	vbox.add_child(markdown_label)
 	append_screenshot(vbox, entry)
 
 	refresh(entry)
@@ -50,9 +50,9 @@ func apply(_session_id: int, entry: ChatEntry) -> void:
 
 
 func refresh(entry: ChatEntry) -> void:
-	if not is_instance_valid(body) or entry == null:
+	if not is_instance_valid(markdown_label) or entry == null:
 		return
-	BubblePreview.apply(body, view_button, line_label, entry.body)
+	BubblePreview.apply(markdown_label, view_button, line_label, entry.body)
 	pass
 
 

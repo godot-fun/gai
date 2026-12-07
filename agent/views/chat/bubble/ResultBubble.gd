@@ -4,7 +4,7 @@ extends BubbleContainer
 ## Result bubble — plain text preview in chat.
 ## Full text lives on ChatEntry.body; the header ··· button opens it in PopupWindow.
 
-var body: TextEdit
+var markdown_label: MarkdownRichTextLabel
 var view_button: Button
 var line_label: Label
 
@@ -43,16 +43,16 @@ func apply(_session_id: int, entry: ChatEntry) -> void:
 
 	vbox.add_child(header)
 
-	body = create_plain_text_edit(StringUtils.EMPTY)
-	vbox.add_child(body)
+	markdown_label = MarkdownHelper.create_plain_rich_text_label(Colors.secondary_text)
+	vbox.add_child(markdown_label)
 	refresh(entry)
 	pass
 
 
 func refresh(entry: ChatEntry) -> void:
-	if not is_instance_valid(body) or entry == null:
+	if not is_instance_valid(markdown_label) or entry == null:
 		return
-	BubblePreview.apply(body, view_button, line_label, entry.body)
+	BubblePreview.apply(markdown_label, view_button, line_label, entry.body)
 	pass
 
 
