@@ -30,12 +30,8 @@ func refresh(_entry: ChatEntry) -> void:
 	pass
 
 
-static func create_body_label(body: String) -> Label:
-	var label := create_plain_text_label(body, Colors.secondary_text, Typography.label_medium)
-	label.tooltip_text = body
-	label.visible = StringUtils.is_not_blank(body)
-	label.clip_contents = true
-	label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	label.add_theme_color_override("font_outline_color", Color.TRANSPARENT)
-	return label
+static func create_body_label(body: String) -> LineEdit:
+	var edit := create_plain_text_line_edit(body)
+	edit.tooltip_text = body
+	edit.visible = StringUtils.is_not_blank(body)
+	return edit

@@ -1,8 +1,8 @@
 class_name BubblePreview
 extends Object
 
-## Formats plain-text previews without owning Control layout state.
-## The receiving Label keeps its natural height; this class only decides what text to show.
+## Formats plain-text previews without Markdown or RichText rendering.
+## The receiving TextEdit owns selection, copying, and its natural height.
 
 const PREVIEW_LINES := 6
 const PREVIEW_CHARS := 600
@@ -15,17 +15,17 @@ static func hidden_line_count(body: String, visible_line_count: int) -> int:
 	return maxi(0, FileUtils.count_lines(normalized) - visible_line_count)
 
 
-## Applies a plain-text preview to a normal Label.
-static func apply(body_label: Label, view_button: Button, line_label: Label, body: String,
+## Applies a plain-text preview to a read-only, selectable TextEdit.
+static func apply(body_control: TextEdit, view_button: Button, line_label: Label, body: String,
 		preview_lines: int = PREVIEW_LINES) -> void:
-	if not is_instance_valid(body_label):
+	if not is_instance_valid(body_control):
 		return
 	var normalized := normalize_body(body)
 	var text := preview_text(normalized, preview_lines)
 	var extra_lines := maxi(0, FileUtils.count_lines(normalized) - preview_lines)
 
-	body_label.text = text
-	body_label.visible = StringUtils.is_not_blank(text)
+	body_control.text = text
+	body_control.visible = StringUtils.is_not_blank(text)
 	view_button.visible = text != body
 	line_label.visible = extra_lines > 0
 	line_label.text = more_lines_text(extra_lines)

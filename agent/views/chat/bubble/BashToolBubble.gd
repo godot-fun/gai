@@ -3,7 +3,7 @@ extends BubbleContainer
 
 ## Bash tool-call bubble with compact rendering for process polling operations.
 
-var body_label: Label
+var body: TextEdit
 
 func panel_color() -> Color:
 	return Colors.success_surface
@@ -26,20 +26,20 @@ func apply(_session_id: int, entry: ChatEntry) -> void:
 	if compact:
 		return
 
-	body_label = create_plain_text_label(StringUtils.EMPTY, Colors.success)
-	vbox.add_child(body_label)
+	body = create_plain_text_edit(StringUtils.EMPTY, Colors.success)
+	vbox.add_child(body)
 	refresh(entry)
 	pass
 
 
 func refresh(entry: ChatEntry) -> void:
-	if not is_instance_valid(body_label) or entry == null:
+	if not is_instance_valid(body) or entry == null:
 		return
-	body_label.text = entry.body
-	body_label.visible = StringUtils.is_not_blank(entry.body)
+	body.text = entry.body
+	body.visible = StringUtils.is_not_blank(entry.body)
 	pass
 
 
 static func compact_title(entry: ChatEntry) -> String:
-	var body := entry.body.strip_edges()
-	return entry.title if body.is_empty() else StringUtils.format("{}  {}", entry.title, body)
+	var body_txt := entry.body.strip_edges()
+	return entry.title if body_txt.is_empty() else StringUtils.format("{}  {}", entry.title, body_txt)

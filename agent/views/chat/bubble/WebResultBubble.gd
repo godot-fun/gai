@@ -3,7 +3,7 @@ extends BubbleContainer
 
 ## Web-tool result bubble with a text preview and an optional browser screenshot.
 
-var body_label: Label
+var body: TextEdit
 var view_button: Button
 var line_label: Label
 
@@ -41,8 +41,8 @@ func apply(_session_id: int, entry: ChatEntry) -> void:
 	header.add_child(line_label)
 	vbox.add_child(header)
 
-	body_label = create_plain_text_label(StringUtils.EMPTY)
-	vbox.add_child(body_label)
+	body = create_plain_text_edit(StringUtils.EMPTY)
+	vbox.add_child(body)
 	append_screenshot(vbox, entry)
 
 	refresh(entry)
@@ -50,9 +50,9 @@ func apply(_session_id: int, entry: ChatEntry) -> void:
 
 
 func refresh(entry: ChatEntry) -> void:
-	if not is_instance_valid(body_label) or entry == null:
+	if not is_instance_valid(body) or entry == null:
 		return
-	BubblePreview.apply(body_label, view_button, line_label, entry.body)
+	BubblePreview.apply(body, view_button, line_label, entry.body)
 	pass
 
 

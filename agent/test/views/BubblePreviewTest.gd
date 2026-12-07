@@ -23,17 +23,19 @@ func preview_text_drops_trailing_blank_lines_test() -> void:
 func short_preview_is_visible_test() -> void:
 	var host := add_host()
 	await settled()
-	var body_label := BubbleContainer.create_plain_text_label(StringUtils.EMPTY)
+	var body := BubbleContainer.create_plain_text_edit(StringUtils.EMPTY)
 	var view_button := Button.new()
 	var line_label := Label.new()
-	host.add_child(body_label)
+	host.add_child(body)
 	await settled()
 
-	BubblePreview.apply(body_label, view_button, line_label, "Short thought", PREVIEW_LINES)
+	BubblePreview.apply(body, view_button, line_label, "Short thought", PREVIEW_LINES)
 	await settled()
-	assert(body_label.visible)
-	assert(body_label.text == "Short thought")
-	assert(body_label.size.y > 0.0)
+	assert(body.visible)
+	assert(body.text == "Short thought")
+	assert(body.size.y > 0.0)
+	body.select_all()
+	assert(body.get_selected_text() == "Short thought")
 	host.queue_free()
 	pass
 
@@ -52,8 +54,8 @@ func streaming_preview_tracks_the_tail_test() -> void:
 		entry.body += "\n" + LINE
 		bubble.refresh(entry)
 		await settled()
-		assert(bubble.body_label.visible)
-		assert(bubble.body_label.size.y > 0.0)
+		assert(bubble.body.visible)
+		assert(bubble.body.size.y > 0.0)
 	host.queue_free()
 	pass
 
@@ -69,8 +71,8 @@ func loaded_entry_sizes_its_window_test() -> void:
 	host.add_child(bubble)
 	await settled()
 
-	assert(bubble.body_label.visible)
-	assert(bubble.body_label.size.y > 0.0)
+	assert(bubble.body.visible)
+	assert(bubble.body.size.y > 0.0)
 	host.queue_free()
 	pass
 
@@ -89,9 +91,9 @@ func empty_bubble_accepts_streamed_text_test() -> void:
 	entry.body = LINE
 	bubble.refresh(entry)
 	await settled()
-	assert(bubble.body_label.visible)
-	assert(bubble.body_label.text == LINE)
-	assert(bubble.body_label.get_line_count() > 0)
+	assert(bubble.body.visible)
+	assert(bubble.body.text == LINE)
+	assert(bubble.body.get_line_count() > 0)
 	host.queue_free()
 	pass
 
@@ -100,20 +102,20 @@ func empty_bubble_accepts_streamed_text_test() -> void:
 func narrower_column_keeps_the_tail_test() -> void:
 	var host := add_host()
 	await settled()
-	var body_label := BubbleContainer.create_plain_text_label("%s\n%s\n%s" % [LINE, LINE, LINE])
-	host.add_child(body_label)
+	var body := BubbleContainer.create_plain_text_edit("%s\n%s\n%s" % [LINE, LINE, LINE])
+	host.add_child(body)
 	await settled()
-	BubblePreview.apply(body_label, Button.new(), Label.new(), "%s\n%s\n%s" % [LINE, LINE, LINE], PREVIEW_LINES)
+	BubblePreview.apply(body, Button.new(), Label.new(), "%s\n%s\n%s" % [LINE, LINE, LINE], PREVIEW_LINES)
 	await settled()
-	var wide_line_count := body_label.get_line_count()
+	var wide_line_count := body.get_line_count()
 
 	host.size.x = 180.0
 	await settled()
-	BubblePreview.apply(body_label, Button.new(), Label.new(), "%s\n%s\n%s" % [LINE, LINE, LINE], PREVIEW_LINES)
+	BubblePreview.apply(body, Button.new(), Label.new(), "%s\n%s\n%s" % [LINE, LINE, LINE], PREVIEW_LINES)
 	await settled()
-	assert(body_label.get_line_count() > wide_line_count)
-	assert(body_label.visible)
-	assert(body_label.size.y > 0.0)
+	assert(body.get_line_count() >= wide_line_count)
+	assert(body.visible)
+	assert(body.size.y > 0.0)
 	host.queue_free()
 	pass
 

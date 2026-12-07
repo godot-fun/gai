@@ -33,17 +33,11 @@ func refresh(_entry: ChatEntry) -> void:
 	pass
 
 
-static func create_body_label(body: String) -> Label:
-	var label := create_plain_text_label(body, Colors.secondary_text, Typography.label_medium)
-	label.tooltip_text = body
-	label.visible = StringUtils.is_not_blank(body)
-	# Let the HBox constrain long text to the chat bubble instead of using its
-	# full width as this control's minimum size.
-	label.clip_contents = true
-	label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	label.add_theme_color_override("font_outline_color", Color.TRANSPARENT)
-	return label
+static func create_body_label(body: String) -> LineEdit:
+	var edit := create_plain_text_line_edit(body)
+	edit.tooltip_text = body
+	edit.visible = StringUtils.is_not_blank(body)
+	return edit
 
 
 static func create_url_button(url: String) -> LinkButton:

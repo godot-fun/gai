@@ -4,7 +4,7 @@ extends BubbleContainer
 ## Thinking / reasoning bubble — plain text preview in chat.
 ## Full text lives on ChatEntry.body; the header ··· button opens it in PopupWindow.
 
-var body_label: Label
+var body: TextEdit
 var view_button: Button
 var line_label: Label
 
@@ -45,16 +45,16 @@ func apply(_session_id: int, entry: ChatEntry) -> void:
 
 	vbox.add_child(header)
 
-	body_label = create_plain_text_label("")
-	vbox.add_child(body_label)
+	body = create_plain_text_edit("")
+	vbox.add_child(body)
 	refresh(entry)
 	pass
 
 
 func refresh(entry: ChatEntry) -> void:
-	if not is_instance_valid(body_label) or entry == null:
+	if not is_instance_valid(body) or entry == null:
 		return
-	BubblePreview.apply(body_label, view_button, line_label, entry.body, PREVIEW_LINES)
+	BubblePreview.apply(body, view_button, line_label, entry.body, PREVIEW_LINES)
 	pass
 
 
