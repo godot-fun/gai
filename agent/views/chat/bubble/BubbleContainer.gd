@@ -61,7 +61,6 @@ static func create_plain_text_line_edit(text: String, text_color: Color = Colors
 	edit.shortcut_keys_enabled = true
 	edit.deselect_on_focus_loss_enabled = false
 	edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	edit.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	edit.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 	edit.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
 	edit.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
