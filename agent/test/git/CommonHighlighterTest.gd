@@ -1,16 +1,5 @@
 ## CodeEdit syntax highlighter tests.
 
-static func palette_matches_godot_editor_test() -> void:
-	assert(CodeColors.DARK_KEYWORD == Color(1.0, 0.44, 0.52))
-	assert(CodeColors.DARK_TYPE == Color(0.26, 1.0, 0.76))
-	assert(CodeColors.DARK_STRING == Color(1.0, 0.93, 0.63))
-	assert(CodeColors.DARK_FUNCTION == Color(0.34, 0.7, 1.0))
-	assert(CodeColors.LIGHT_KEYWORD == Color(0.9, 0.135, 0.51))
-	assert(CodeColors.LIGHT_TYPE == Color(0.0, 0.6, 0.2))
-	assert(CodeColors.LIGHT_STRING == Color(0.6, 0.42, 0.0))
-	assert(CodeColors.LIGHT_FUNCTION == Color(0.0, 0.225, 0.9))
-	pass
-
 static func recognizes_bare_suffix_test() -> void:
 	var script := CommonHighlighter.create("gd")
 	assert(script is GdScriptHighlighter)

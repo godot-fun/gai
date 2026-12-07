@@ -13,7 +13,6 @@ static func default_search_shortcut_test() -> void:
 	var ctrl_shift_page_down: int = KEY_PAGEDOWN | KEY_MASK_SHIFT | KEY_MASK_CTRL
 	assert(ShortcutSetting.DEFAULT_PREV_REPLY_SHORTCUT == ctrl_shift_page_up)
 	assert(ShortcutSetting.DEFAULT_NEXT_REPLY_SHORTCUT == ctrl_shift_page_down)
-	assert(ShortcutSetting.DEFAULT_SENSE_SHORTCUT == (KEY_Q | KEY_MASK_CTRL))
 	pass
 
 

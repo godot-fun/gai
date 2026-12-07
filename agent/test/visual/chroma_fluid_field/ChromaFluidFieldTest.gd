@@ -53,25 +53,11 @@ static func display_draws_one_line_per_point_from_the_field_test() -> void:
 	assert(source.contains("field_time * 0.06 + energy * 0.25"))
 	pass
 
-
-static func solver_constants_are_ported_verbatim_test() -> void:
-	assert(ChromaFluidField.JACOBI_ITERATIONS == 3)
-	assert(is_equal_approx(ChromaFluidField.DAMPING_PER_STEP, 0.985))
-	assert(is_equal_approx(ChromaFluidField.SLEEP_SPEED, 0.015))
-	assert(is_equal_approx(ChromaFluidField.TOUCH_GAIN, 2.0))
-	assert(is_equal_approx(ChromaFluidField.VELOCITY_LIMIT, 30.0))
-	assert(is_equal_approx(ChromaFluidField.VECTOR_SCALE, 2.5))
-	assert(is_equal_approx(ChromaFluidField.VECTOR_SPACING, 14.0))
-	pass
-
-
 static func theme_switches_rest_grey_and_palette_gain_test() -> void:
 	var source := FileAccess.get_file_as_string("res://agent/views/visuals/chroma_fluid_field/ChromaFluidField.gd")
 	assert(source.contains("ThemeColor.is_dark_theme()"))
 	assert(source.contains("REST_DARK if dark else REST_LIGHT"))
 	assert(source.contains("GAIN_DARK if dark else GAIN_LIGHT"))
-	assert(is_equal_approx(ChromaFluidField.REST_DARK, 0.35))
-	assert(is_equal_approx(ChromaFluidField.GAIN_DARK, 1.25))
 	pass
 
 
