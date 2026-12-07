@@ -22,6 +22,58 @@ func _init() -> void:
 	pass
 
 
+## Creates selectable, copyable plain text without Markdown or BBCode rendering.
+static func create_plain_text_edit(text: String, text_color: Color = Colors.secondary_text,
+		font_size: int = Typography.body_large) -> TextEdit:
+	var edit := TextEdit.new()
+	edit.text = text
+	edit.editable = false
+	edit.selecting_enabled = true
+	edit.context_menu_enabled = true
+	edit.shortcut_keys_enabled = true
+	edit.deselect_on_focus_loss_enabled = false
+	edit.scroll_fit_content_height = true
+	edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	edit.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	edit.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	edit.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	edit.add_theme_stylebox_override("read_only", StyleBoxEmpty.new())
+	edit.add_theme_color_override("background_color", Color.TRANSPARENT)
+	edit.add_theme_color_override("font_color", text_color)
+	edit.add_theme_color_override("font_readonly_color", text_color)
+	edit.add_theme_color_override("font_selected_color", ThemeColor.title_color)
+	edit.add_theme_color_override("selection_color", ThemeColor.selection_color)
+	edit.add_theme_color_override("caret_color", ThemeColor.accent_theme_color())
+	edit.add_theme_font_override("font", Fonts.regular())
+	edit.add_theme_font_size_override("font_size", font_size)
+	return edit
+
+
+## Creates a selectable, copyable one-line plain-text field for compact bubble headers.
+static func create_plain_text_line_edit(text: String, text_color: Color = Colors.secondary_text,
+		font_size: int = Typography.label_medium) -> LineEdit:
+	var edit := LineEdit.new()
+	edit.text = text
+	edit.editable = false
+	edit.selecting_enabled = true
+	edit.context_menu_enabled = true
+	edit.shortcut_keys_enabled = true
+	edit.deselect_on_focus_loss_enabled = false
+	edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	edit.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	edit.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+	edit.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	edit.add_theme_stylebox_override("read_only", StyleBoxEmpty.new())
+	edit.add_theme_color_override("font_color", text_color)
+	edit.add_theme_color_override("font_uneditable_color", text_color)
+	edit.add_theme_color_override("font_selected_color", ThemeColor.title_color)
+	edit.add_theme_color_override("selection_color", ThemeColor.selection_color)
+	edit.add_theme_font_override("font", Fonts.regular())
+	edit.add_theme_font_size_override("font_size", font_size)
+	return edit
+
+
 func apply_panel_style(bg_color: Color) -> void:
 	var key := StringName(StringUtils.format("agent.chat.bubble.panel:{}", bg_color.to_html(true)))
 	add_theme_stylebox_override("panel", StyleBoxCache.get_shared(key, create_panel_style.bind(bg_color)) as StyleBoxFlat)
