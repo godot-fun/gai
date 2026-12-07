@@ -4,7 +4,8 @@ extends Object
 ## Syntax palette for repository source shown in CodeEdit. The values mirror Godot's default
 ## text-editor highlighting palette so embedded code follows the editor in dark and light modes.
 ## Roles without a direct CodeHighlighter equivalent use the closest GDScript-specific color.
-## [method _static_init] connects [signal gdf.Events.theme_changed] to [method on_theme_changed].
+## [method _static_init] connects [signal gdf.Events.theme_change_ready] to
+## [method on_theme_changed].
 
 ## The dark palette also provides safe defaults before the class loads and [method on_theme_changed] runs.
 const DARK_KEYWORD := Color(1.0, 0.44, 0.52)
@@ -57,7 +58,7 @@ static var node_reference: Color = DARK_NODE_REFERENCE
 
 
 static func _static_init() -> void:
-	gdf.events.theme_changed.connect(on_theme_changed)
+	gdf.events.theme_change_ready.connect(on_theme_changed)
 	on_theme_changed()
 	pass
 

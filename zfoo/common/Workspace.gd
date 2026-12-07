@@ -78,8 +78,10 @@ static func set_workspace_dir(path: String) -> bool:
 		return false
 	if not DirAccess.dir_exists_absolute(normalized):
 		return false
+	gdf.events.workspace_changing.emit(normalized)
 	Setting.set_string(SETTING_KEY, normalized)
 	Setting.save()
+	gdf.events.workspace_change_ready.emit(normalized)
 	gdf.events.workspace_changed.emit(normalized)
 	return true
 

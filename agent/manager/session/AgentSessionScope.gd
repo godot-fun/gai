@@ -33,7 +33,7 @@ static var resolved_dir := StringUtils.EMPTY
 
 static func _static_init() -> void:
 	# A switch always changes the root, so it is the only thing that re-resolves the folder.
-	gdf.events.workspace_changed.connect(on_workspace_changed)
+	gdf.events.workspace_change_ready.connect(on_workspace_change_ready)
 	resolved_dir = resolve_dir()
 	# Deleting a folder of sessions takes a while, so the stale ones go on the background executor
 	# instead of blocking startup — queued rather than pooled, because ExecutorHelper drains its queue
@@ -42,9 +42,9 @@ static func _static_init() -> void:
 	pass
 
 
-## Re-resolves for the new workspace. The root has already changed when the event fires, so resolving
-## here keeps the folder current instead of leaving the first session lookup to discover it.
-static func on_workspace_changed(_path: String) -> void:
+## Re-resolves for the new workspace before the public changed notification, so UI listeners can
+## reload sessions without depending on signal connection order.
+static func on_workspace_change_ready(_path: String) -> void:
 	resolved_dir = resolve_dir()
 	pass
 
@@ -54,7 +54,7 @@ static func on_workspace_changed(_path: String) -> void:
 # ---------------------------------------------------------------------------
 
 ## The folder holding this workspace's sessions — read straight from [member resolved_dir], which
-## [method _static_init] and [method on_workspace_changed] keep current.
+## [method _static_init] and [method on_workspace_change_ready] keep current.
 static func get_dir() -> String:
 	return resolved_dir
 

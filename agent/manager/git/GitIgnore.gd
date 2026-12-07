@@ -224,13 +224,13 @@ static var ignore_rules: Array[String] = []
 
 static func _static_init() -> void:
 	# Rules follow the workspace root, so rebuild them whenever it is switched.
-	gdf.events.workspace_changed.connect(on_workspace_changed)
+	gdf.events.workspace_change_ready.connect(on_workspace_change_ready)
 	refresh_ignore_rules()
 	pass
 
 
 ## Reloads the rule list after a workspace switch.
-static func on_workspace_changed(_path: String) -> void:
+static func on_workspace_change_ready(_path: String) -> void:
 	refresh_ignore_rules()
 	pass
 

@@ -110,24 +110,34 @@ class Events:
 	## Emitted by a finished integration test scene so IntegrationTest can run the next one.
 	signal test_passed
 
-	## Theme ui
+	## Global state-change lifecycle:
+	## - changing: the state is about to mutate; readers still observe the old state.
+	## - change_ready: shared state, derived values and internal caches are ready.
+	## - changed: external consumers may refresh their presentation.
+	## Theme UI. Prepared is emitted after the derived palette and internal caches are ready.
 	signal theme_changing
-	signal theme_change_prepared
+	signal theme_change_ready
 	signal theme_changed
 
 	signal theme_color_changing
-	signal theme_color_change_prepared
+	## Prepared is emitted after accent-derived colors and internal caches are ready.
+	signal theme_color_change_ready
 	signal theme_color_changed
 
-	## User interface scale preset changed (see [method DisplayScale.set_ui_scale]).
+	## User interface scale preset changed (see [method DisplayScale.set_ui_scale]). Prepared is emitted
+	## after shared typography, spacing, control-size tokens and caches are ready.
 	signal ui_scale_changing(scale: float)
-	signal ui_scale_change_prepared(scale: float)
+	signal ui_scale_change_ready(scale: float)
 	signal ui_scale_changed(scale: float)
 
-	## I18n locale
+	## I18n locale. Prepared is emitted after the translation server and persisted locale are updated.
+	signal locale_changing(locale: String)
+	signal locale_change_ready(locale: String)
 	signal locale_changed
-	## Workspace switched (see [method Workspace.set_workspace_dir]); paths and sessions now resolve
-	## under the new workspace, so listeners reload their state.
+	## Workspace switched (see [method Workspace.set_workspace_dir]); ready is emitted after internal
+	## workspace-dependent indexes are rebuilt, so the changed event can be used by UI listeners.
+	signal workspace_changing(path: String)
+	signal workspace_change_ready(path: String)
 	signal workspace_changed(path: String)
 	## Emitted whenever the root window or a focused CommonWindow receives the ui_cancel action.
 	signal ui_cancel

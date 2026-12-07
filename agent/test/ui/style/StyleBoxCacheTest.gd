@@ -34,5 +34,24 @@ func ui_scale_change_clears_cache_test() -> void:
 	pass
 
 
+func theme_color_lifecycle_order_test() -> void:
+	var original := ThemeColor.theme_color
+	var alternate := Color("#ff5c8a") if original != Color("#ff5c8a") else Color("#35c2a0")
+	var phases: Array[String] = []
+	var on_changing := func() -> void: phases.append("changing")
+	var on_ready := func() -> void: phases.append("ready")
+	var on_changed := func() -> void: phases.append("changed")
+	gdf.events.theme_color_changing.connect(on_changing)
+	gdf.events.theme_color_change_ready.connect(on_ready)
+	gdf.events.theme_color_changed.connect(on_changed)
+	ThemeColor.set_theme_color(alternate)
+	gdf.events.theme_color_changing.disconnect(on_changing)
+	gdf.events.theme_color_change_ready.disconnect(on_ready)
+	gdf.events.theme_color_changed.disconnect(on_changed)
+	assert(phases == ["changing", "ready", "changed"])
+	ThemeColor.set_theme_color(original)
+	pass
+
+
 static func build_test_style() -> StyleBoxFlat:
 	return StyleBoxFlat.new()

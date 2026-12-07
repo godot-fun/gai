@@ -5,15 +5,15 @@ extends Object
 ##
 ## Values returned by [method get_shared] are shared by every caller and must not be modified
 ## directly. Callers that need to customize a box must duplicate it first. The cache listens to
-## prepared events and clears itself before the corresponding changed notification is handled.
+## ready events and clears itself before the corresponding changed notification is handled.
 
 static var boxes: Dictionary[StringName, StyleBoxFlat] = {}
 
 
 static func _static_init() -> void:
-	gdf.events.theme_change_prepared.connect(clear)
-	gdf.events.theme_color_change_prepared.connect(clear)
-	gdf.events.ui_scale_change_prepared.connect(on_ui_scale_change_prepared)
+	gdf.events.theme_change_ready.connect(clear)
+	gdf.events.theme_color_change_ready.connect(clear)
+	gdf.events.ui_scale_change_ready.connect(on_ui_scale_change_ready)
 	pass
 
 
@@ -28,7 +28,7 @@ static func get_shared(key: StringName, builder: Callable) -> StyleBoxFlat:
 	return value
 
 
-static func on_ui_scale_change_prepared(_scale: float) -> void:
+static func on_ui_scale_change_ready(_scale: float) -> void:
 	clear()
 	pass
 
