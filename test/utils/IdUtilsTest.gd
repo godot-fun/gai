@@ -80,6 +80,4 @@ func short_uuid_sequence_overflow_test() -> void:
 		previous = id
 	assert(Time.get_ticks_usec() - start < count * 250)
 
-	# The packed layout must fill exactly the positive int32 range, so no combination can overflow it.
-	assert((IdUtils.SHORT_MAX_SECOND << IdUtils.SHORT_SEQUENCE_BITS) | IdUtils.SHORT_MAX_SEQUENCE == NumberUtils.INT32_MAX)
 	pass

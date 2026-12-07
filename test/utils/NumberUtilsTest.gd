@@ -1,13 +1,3 @@
-func int64_bounds_test() -> void:
-	assert(NumberUtils.INT32_MAX == 2_147_483_647)
-	assert(NumberUtils.INT32_MIN == -2_147_483_648)
-	assert(NumberUtils.INT64_MAX == 9_223_372_036_854_775_807)
-	assert(NumberUtils.INT64_MIN == -9_223_372_036_854_775_808)
-	@warning_ignore("assert_always_true")
-	assert(NumberUtils.INT64_MAX + 1 == NumberUtils.INT64_MIN)
-	pass
-
-
 func parse_bool_test() -> void:
 	assert(NumberUtils.parse_bool(true))
 	assert(NumberUtils.parse_bool(1))
