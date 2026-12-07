@@ -109,10 +109,17 @@ static func style_expand_button(button: Button) -> void:
 	var theme_color := ThemeColor.accent_theme_color()
 	ButtonStyle.apply_font_colors(button, theme_color, ThemeColor.promote(theme_color, Weights.w_2), ThemeColor.demote(theme_color, Weights.w_2))
 
-	var normal := StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT, 0, Margin.ma_1, Margin.ma_0)
-	var hover := StyleBoxHelper.duplicate_with_bg_color(normal, ThemeColor.alpha_theme_color(0.12))
-	hover.set_corner_radius_all(ControlSize.radius_sm)
-
 	# Pressed looks exactly like hover here, so the two states share one box.
-	ButtonStyle.apply_style(button, normal, hover, hover)
+	apply_cached_button_style(button, &"agent.chat.context.expand", create_expand_normal_style,
+		create_expand_hover_style, create_expand_hover_style)
 	pass
+
+
+static func create_expand_normal_style() -> StyleBoxFlat:
+	return StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT, 0, Margin.ma_1, Margin.ma_0)
+
+
+static func create_expand_hover_style() -> StyleBoxFlat:
+	var style := StyleBoxHelper.duplicate_with_bg_color(create_expand_normal_style(), ThemeColor.alpha_theme_color(0.12))
+	style.set_corner_radius_all(ControlSize.radius_sm)
+	return style

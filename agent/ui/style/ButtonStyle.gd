@@ -55,16 +55,21 @@ static func theme_pressed_style() -> StyleBoxFlat:
 ##
 ## Style boxes default to [method theme_normal_style] and its paired hover / pressed states.
 ## Omitted [param hover] and [param pressed] are derived from the resolved [param normal].
-static func apply_style(button: BaseButton, normal: StyleBoxFlat = null, hover: StyleBoxFlat = null, pressed: StyleBoxFlat = null) -> void:
+static func apply_style(button: BaseButton, normal: StyleBoxFlat = null, hover: StyleBoxFlat = null,
+		pressed: StyleBoxFlat = null, focus: StyleBoxFlat = null, disabled: StyleBoxFlat = null,
+		hover_pressed: StyleBoxFlat = null) -> void:
 	var resolved_normal := normal if normal != null else theme_normal_style()
 	var resolved_hover := hover if hover != null else theme_hover_style_for(resolved_normal)
 	var resolved_pressed := pressed if pressed != null else theme_pressed_style_for(resolved_normal)
+	var resolved_focus := focus if focus != null else resolved_hover.duplicate() as StyleBoxFlat
+	var resolved_disabled := disabled if disabled != null else resolved_normal.duplicate() as StyleBoxFlat
+	var resolved_hover_pressed := hover_pressed if hover_pressed != null else resolved_pressed.duplicate() as StyleBoxFlat
 	button.add_theme_stylebox_override("normal", resolved_normal)
 	button.add_theme_stylebox_override("hover", resolved_hover)
 	button.add_theme_stylebox_override("pressed", resolved_pressed)
-	button.add_theme_stylebox_override("focus", resolved_hover.duplicate() as StyleBoxFlat)
-	button.add_theme_stylebox_override("disabled", resolved_normal.duplicate() as StyleBoxFlat)
-	button.add_theme_stylebox_override("hover_pressed", resolved_pressed.duplicate() as StyleBoxFlat)
+	button.add_theme_stylebox_override("focus", resolved_focus)
+	button.add_theme_stylebox_override("disabled", resolved_disabled)
+	button.add_theme_stylebox_override("hover_pressed", resolved_hover_pressed)
 	pass
 
 

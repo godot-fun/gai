@@ -69,9 +69,22 @@ static func style_view_button(button: Button) -> void:
 	button.add_theme_font_size_override("font_size", Typography.label_small)
 	ButtonStyle.apply_font_colors(button, Colors.secondary_text, ThemeColor.promote(Colors.primary_text, Weights.w_2), ThemeColor.demote(Colors.secondary_text, Weights.w_2))
 
-	var border := ThemeColor.demote(Colors.secondary_text, Weights.w_2)
-	var normal := StyleBoxHelper.create_style_box_flat(ThemeColor.promote(Colors.blue_grey_surface, Weights.w_2), ControlSize.radius_sm, Margin.ma_1, Margin.ma_0, border, ControlSize.border_xs)
-	ButtonStyle.apply_style(button, normal,
-		StyleBoxHelper.duplicate_with_bg_color(normal, ThemeColor.promote(Colors.blue_grey_surface, Weights.w_3), Colors.secondary_text),
-		StyleBoxHelper.duplicate_with_bg_color(normal, ThemeColor.demote(Colors.blue_grey_surface, Weights.w_2), Colors.secondary_text))
+	apply_cached_button_style(button, &"agent.chat.result.view", create_view_normal_style,
+		create_view_hover_style, create_view_pressed_style)
 	pass
+
+
+static func create_view_normal_style() -> StyleBoxFlat:
+	var border := ThemeColor.demote(Colors.secondary_text, Weights.w_2)
+	return StyleBoxHelper.create_style_box_flat(ThemeColor.promote(Colors.blue_grey_surface, Weights.w_2),
+		ControlSize.radius_sm, Margin.ma_1, Margin.ma_0, border, ControlSize.border_xs)
+
+
+static func create_view_hover_style() -> StyleBoxFlat:
+	return StyleBoxHelper.duplicate_with_bg_color(create_view_normal_style(),
+		ThemeColor.promote(Colors.blue_grey_surface, Weights.w_3), Colors.secondary_text)
+
+
+static func create_view_pressed_style() -> StyleBoxFlat:
+	return StyleBoxHelper.duplicate_with_bg_color(create_view_normal_style(),
+		ThemeColor.demote(Colors.blue_grey_surface, Weights.w_2), Colors.secondary_text)

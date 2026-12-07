@@ -84,10 +84,25 @@ static func style_resume_button(button: Button) -> void:
 	var theme_color := ThemeColor.accent_theme_color()
 	ButtonStyle.apply_font_colors(button, theme_color, ThemeColor.promote(theme_color, Weights.w_2), ThemeColor.demote(theme_color, Weights.w_2))
 
-	var normal := StyleBoxHelper.create_style_box_flat(ThemeColor.alpha_theme_color(0.08),5,
-		Margin.ma_3,Margin.ma_1,ThemeColor.alpha_theme_color(0.35),ControlSize.border_xs)
-	ButtonStyle.apply_style(button, normal,
-		StyleBoxHelper.duplicate_with_bg_color(normal, ThemeColor.alpha_theme_color(0.16), ThemeColor.alpha_theme_color(0.55)),
-		StyleBoxHelper.duplicate_with_bg_color(normal, ThemeColor.alpha_theme_color(0.22)))
-	button.add_theme_stylebox_override("disabled", StyleBoxHelper.duplicate_with_bg_color(normal, ThemeColor.alpha_theme_color(0.04), ThemeColor.alpha_theme_color(0.12)))
+	apply_cached_button_style(button, &"agent.chat.error.resume", create_resume_normal_style,
+		create_resume_hover_style, create_resume_pressed_style)
 	pass
+
+
+static func create_resume_normal_style() -> StyleBoxFlat:
+	return StyleBoxHelper.create_style_box_flat(ThemeColor.alpha_theme_color(0.08), 5,
+		Margin.ma_3, Margin.ma_1, ThemeColor.alpha_theme_color(0.35), ControlSize.border_xs)
+
+
+static func create_resume_hover_style() -> StyleBoxFlat:
+	return StyleBoxHelper.duplicate_with_bg_color(create_resume_normal_style(),
+		ThemeColor.alpha_theme_color(0.16), ThemeColor.alpha_theme_color(0.55))
+
+
+static func create_resume_pressed_style() -> StyleBoxFlat:
+	return StyleBoxHelper.duplicate_with_bg_color(create_resume_normal_style(), ThemeColor.alpha_theme_color(0.22))
+
+
+static func create_resume_disabled_style() -> StyleBoxFlat:
+	return StyleBoxHelper.duplicate_with_bg_color(create_resume_normal_style(),
+		ThemeColor.alpha_theme_color(0.04), ThemeColor.alpha_theme_color(0.12))

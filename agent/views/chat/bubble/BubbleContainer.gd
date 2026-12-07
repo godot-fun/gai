@@ -23,7 +23,8 @@ func _init() -> void:
 
 
 func apply_panel_style(bg_color: Color) -> void:
-	add_theme_stylebox_override("panel", create_panel_style(bg_color))
+	var key := StringName(StringUtils.format("agent.chat.bubble.panel:{}", bg_color.to_html(true)))
+	add_theme_stylebox_override("panel", StyleBoxCache.get_shared(key, create_panel_style.bind(bg_color)) as StyleBoxFlat)
 	pass
 
 
@@ -36,12 +37,31 @@ func flash_panel() -> PanelContainer:
 func flash_highlight() -> void:
 	var panel := flash_panel()
 	var base_color := panel_color()
-	var style := panel.get_theme_stylebox("panel") as StyleBoxFlat
+	var style := panel.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
+	panel.add_theme_stylebox_override("panel", style)
 	var apply_pulse := func(weight: float) -> void: style.bg_color = base_color.lerp(Colors.warning, weight)
 	var tween := panel.create_tween()
 	for _i in 4:
 		tween.tween_method(apply_pulse, 0.0, 0.6, 0.18).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		tween.tween_method(apply_pulse, 0.6, 0.0, 0.34).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	pass
+
+
+static func apply_cached_button_style(button: BaseButton, cache_key: StringName, normal_builder: Callable,
+		hover_builder: Callable, pressed_builder: Callable) -> void:
+	var normal := StyleBoxCache.get_shared(StringName(str(cache_key) + ".normal"), normal_builder) as StyleBoxFlat
+	var hover := StyleBoxCache.get_shared(StringName(str(cache_key) + ".hover"), hover_builder) as StyleBoxFlat
+	var pressed := StyleBoxCache.get_shared(StringName(str(cache_key) + ".pressed"), pressed_builder) as StyleBoxFlat
+	var focus := StyleBoxCache.get_shared(StringName(str(cache_key) + ".focus"), func() -> StyleBoxFlat:
+		return hover.duplicate() as StyleBoxFlat
+	) as StyleBoxFlat
+	var disabled := StyleBoxCache.get_shared(StringName(str(cache_key) + ".disabled"), func() -> StyleBoxFlat:
+		return normal.duplicate() as StyleBoxFlat
+	) as StyleBoxFlat
+	var hover_pressed := StyleBoxCache.get_shared(StringName(str(cache_key) + ".hover_pressed"), func() -> StyleBoxFlat:
+		return pressed.duplicate() as StyleBoxFlat
+	) as StyleBoxFlat
+	ButtonStyle.apply_style(button, normal, hover, pressed, focus, disabled, hover_pressed)
 	pass
 
 
@@ -66,6 +86,20 @@ static func style_header_button(button: Button, bubble_bg: Color, tooltip: Strin
 	var theme_color: Color = ThemeColor.accent_theme_color()
 	ButtonStyle.apply_font_colors(button, theme_color, ThemeColor.promote(theme_color, Weights.w_2), ThemeColor.demote(theme_color, Weights.w_2))
 
-	var normal := StyleBoxHelper.create_style_box_flat(bubble_bg, ControlSize.radius_sm, Margin.ma_2, Margin.ma_0, ThemeColor.alpha_theme_color(0.45), ControlSize.border_xs)
-	ButtonStyle.apply_style(button, normal)
+	var key := StringName("agent.chat.bubble.header:" + bubble_bg.to_html(true))
+	apply_cached_button_style(button, key, create_header_button_style.bind(bubble_bg),
+		create_header_button_hover_style.bind(bubble_bg), create_header_button_pressed_style.bind(bubble_bg))
 	pass
+
+
+static func create_header_button_style(bubble_bg: Color) -> StyleBoxFlat:
+	return StyleBoxHelper.create_style_box_flat(bubble_bg, ControlSize.radius_sm, Margin.ma_2, Margin.ma_0,
+		ThemeColor.alpha_theme_color(0.45), ControlSize.border_xs)
+
+
+static func create_header_button_hover_style(bubble_bg: Color) -> StyleBoxFlat:
+	return ButtonStyle.theme_hover_style_for(create_header_button_style(bubble_bg))
+
+
+static func create_header_button_pressed_style(bubble_bg: Color) -> StyleBoxFlat:
+	return ButtonStyle.theme_pressed_style_for(create_header_button_style(bubble_bg))

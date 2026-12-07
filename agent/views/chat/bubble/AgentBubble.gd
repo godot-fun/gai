@@ -34,7 +34,7 @@ func apply(_session_id: int, entry: ChatEntry) -> void:
 
 	var copy_button: Button = Button.new()
 	copy_button.text = I18n.t("common.copy")
-	style_copy_button(copy_button, Colors.surface)
+	style_header_button(copy_button, Colors.surface, I18n.t("agent.chat.copy_tooltip"), ControlSize.lg)
 	copy_button.pressed.connect(on_copy_pressed.bind(entry))
 	header.add_child(copy_button)
 
@@ -63,9 +63,4 @@ static func on_copy_pressed(entry: ChatEntry) -> void:
 		return
 	MarkdownHelper.copy_to_clipboard(entry.body)
 	Alert.alert(I18n.t("common.copied"), Colors.success)
-	pass
-
-
-static func style_copy_button(button: Button, bubble_bg: Color) -> void:
-	style_header_button(button, bubble_bg, I18n.t("agent.chat.copy_tooltip"), ControlSize.lg)
 	pass
