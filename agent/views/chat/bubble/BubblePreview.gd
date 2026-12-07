@@ -4,8 +4,8 @@ extends Object
 ## Formats plain-text previews without Markdown or RichText rendering.
 ## The receiving TextEdit owns selection, copying, and its natural height.
 
-const PREVIEW_LINES := 6
-const PREVIEW_CHARS := 600
+const PREVIEW_LINES := 3
+const PREVIEW_CHARS := 300
 
 
 static func hidden_line_count(body: String, visible_line_count: int) -> int:
@@ -20,9 +20,8 @@ static func apply(body_control: TextEdit, view_button: Button, line_label: Label
 		preview_lines: int = PREVIEW_LINES) -> void:
 	if not is_instance_valid(body_control):
 		return
-	var normalized := normalize_body(body)
-	var text := preview_text(normalized, preview_lines)
-	var extra_lines := maxi(0, FileUtils.count_lines(normalized) - preview_lines)
+	var text := preview_text(body, preview_lines)
+	var extra_lines := hidden_line_count(body, preview_lines)
 
 	body_control.text = text
 	body_control.visible = StringUtils.is_not_blank(text)
@@ -39,7 +38,7 @@ static func preview_text(body: String, preview_lines: int = PREVIEW_LINES) -> St
 		return normalized
 	var text := StringUtils.last_lines(normalized, preview_lines)
 	if text.length() > PREVIEW_CHARS:
-		text = text.substr(text.length() - PREVIEW_CHARS)
+		text = text.right(PREVIEW_CHARS)
 	return text
 
 
