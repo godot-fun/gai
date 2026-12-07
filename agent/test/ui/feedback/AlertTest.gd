@@ -53,7 +53,7 @@ func Alert_slide_to_test() -> void:
 	card.position = Vector2(100.0, 100.0)
 	card.slide_to(Vector2(100.0, 300.0))
 	assert(card.position == Vector2(100.0, 100.0))
-	await ThreadUtils.async_sleep(Alert.move_seconds * 1000.0 + 100.0)
+	await ThreadUtils.async_sleep(int(Alert.move_seconds * 1000.0 + 100.0))
 	assert(card.position.is_equal_approx(Vector2(100.0, 300.0)))
 	card.queue_free()
 	pass
@@ -69,7 +69,7 @@ func Alert_drop_in_test() -> void:
 	var viewport_size := card.get_viewport().get_visible_rect().size
 	assert(is_equal_approx(card.position.y, 0.0))
 	assert(is_equal_approx(card.position.x, (viewport_size.x - card.size.x) / 2.0))
-	await ThreadUtils.async_sleep(Alert.move_seconds * 1000.0 + 100.0)
+	await ThreadUtils.async_sleep(int(Alert.move_seconds * 1000.0 + 100.0))
 	assert(card.position.is_equal_approx(card.slot_position()))
 	# A short drop: the card settles at the top edge, not across the screen.
 	assert(is_equal_approx(card.position.y, Margin.ma_6))
@@ -91,13 +91,13 @@ func Alert_alert_test() -> void:
 	assert(is_equal_approx(card.modulate.a, 0.0))
 	assert(is_equal_approx(card.position.y, 0.0))
 	assert(is_equal_approx(card.position.x, (card.get_viewport().get_visible_rect().size.x - card.size.x) / 2.0))
-	await ThreadUtils.async_sleep(Alert.move_seconds * 1000.0 + 100.0)
+	await ThreadUtils.async_sleep(int(Alert.move_seconds * 1000.0 + 100.0))
 	var viewport_size := card.get_viewport().get_visible_rect().size
 	assert(card.position.is_equal_approx(card.slot_position()))
 	assert(is_equal_approx(card.position.x, (viewport_size.x - card.size.x) / 2.0))
 	assert(is_equal_approx(card.position.y, Margin.ma_6))
 	assert(is_equal_approx(card.modulate.a, 1.0))
-	await ThreadUtils.async_sleep(Alert.default_wait_time + Alert.exit_seconds * 1000.0 + 300.0)
+	await ThreadUtils.async_sleep(int(Alert.default_wait_time + Alert.exit_seconds * 1000.0 + 300.0))
 	await gdf.gdf_node.get_tree().process_frame
 	assert(!is_instance_valid(card))
 	pass
@@ -112,7 +112,7 @@ func Alert_interrupted_entry_test() -> void:
 	var second := top_alert()
 	assert(first != second)
 	assert(first.modulate.a < 1.0)
-	await ThreadUtils.async_sleep(Alert.move_seconds * 1000.0 + 100.0)
+	await ThreadUtils.async_sleep(int(Alert.move_seconds * 1000.0 + 100.0))
 	assert(is_equal_approx(first.modulate.a, 1.0))
 	await first.dismiss()
 	await second.dismiss()

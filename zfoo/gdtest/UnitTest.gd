@@ -83,7 +83,7 @@ func unit_test(script: Script) -> void:
 	
 	for method in static_test_methods:
 		await script.call(method)
-		await check_unit(script, method)
+		check_unit(script, method)
 	
 	if ArrayUtils.is_not_empty(test_methods):
 		if !script.can_instantiate():
@@ -93,7 +93,7 @@ func unit_test(script: Script) -> void:
 		var obj: Object= script.new()
 		for method in test_methods:
 			await obj.call(method)
-			await check_unit(script, method)
+			check_unit(script, method)
 	var test_unit := static_test_methods.size() + test_methods.size()
 	Log.info("✅ PASS | [{}] | Run test unit:[{}] | {} seconds", script.resource_path, test_unit, stop_watch.cost_seconds())
 	pass

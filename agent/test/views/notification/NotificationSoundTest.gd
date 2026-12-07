@@ -12,18 +12,18 @@ const CLIP_FOLDER := "res://test/asset/"
 func check_sound_notifications_stops_again_after_playlist_restart_test() -> void:
 	var original_folder := AgentSetting.get_notification_sound_folder()
 	AgentSetting.set_notification_sound_folder(CLIP_FOLDER)
-	var notification := AgentNotification.new()
-	notification.play_sound_notifications()
+	var agent_notification := AgentNotification.new()
+	agent_notification.play_sound_notifications()
 	await wait_playing()
-	notification.remaining_seconds = 0.0
-	notification.check_sound_notifications()
+	agent_notification.remaining_seconds = 0.0
+	agent_notification.check_sound_notifications()
 	await wait_seconds(0.8)
 	assert(Audio.is_music_paused())
 	# The cancelled fade leaves the same playlist playing again at full volume.
 	Audio.resume_musics(0.1, AgentSetting.get_notification_sound_volume_linear())
 	await wait_seconds(0.5)
 	assert(not Audio.is_music_paused())
-	notification.check_sound_notifications()
+	agent_notification.check_sound_notifications()
 	await wait_seconds(0.8)
 	assert(Audio.is_music_paused())
 	AgentSetting.set_notification_sound_folder(original_folder)
