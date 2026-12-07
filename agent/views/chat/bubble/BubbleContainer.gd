@@ -22,6 +22,19 @@ func _init() -> void:
 	pass
 
 
+## Creates a normal Label for bubble text that does not need Markdown or BBCode.
+static func create_plain_text_label(text: String, text_color: Color = Colors.secondary_text,
+		font_size: int = Typography.body_large) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_color_override("font_color", text_color)
+	label.add_theme_font_override("font", Fonts.regular())
+	label.add_theme_font_size_override("font_size", font_size)
+	return label
+
+
 func apply_panel_style(bg_color: Color) -> void:
 	var key := StringName(StringUtils.format("agent.chat.bubble.panel:{}", bg_color.to_html(true)))
 	add_theme_stylebox_override("panel", StyleBoxCache.get_shared(key, create_panel_style.bind(bg_color)) as StyleBoxFlat)

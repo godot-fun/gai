@@ -31,16 +31,11 @@ func refresh(_entry: ChatEntry) -> void:
 
 
 static func create_body_label(body: String) -> Label:
-	var label := Label.new()
-	label.text = body
+	var label := create_plain_text_label(body, Colors.secondary_text, Typography.label_medium)
 	label.tooltip_text = body
 	label.visible = StringUtils.is_not_blank(body)
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.clip_contents = true
 	label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	label.add_theme_color_override("font_color", Colors.secondary_text)
 	label.add_theme_color_override("font_outline_color", Color.TRANSPARENT)
-	label.add_theme_font_override("font", Fonts.regular())
-	label.add_theme_font_size_override("font_size", Typography.label_medium)
 	return label

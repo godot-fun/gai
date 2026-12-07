@@ -15,14 +15,13 @@ const LINE := "The default parameter values of glob.bind(a, b, true, 0.0, false,
 func preview_window_shows_the_tail_test() -> void:
 	var host := add_host()
 	await settled()
-	var markdown_label := MarkdownHelper.create_plain_rich_text_label(Colors.secondary_text)
-	markdown_label.text = LINE
-	host.add_child(markdown_label)
+	var body_label := BubbleContainer.create_plain_text_label(LINE)
+	host.add_child(body_label)
 	await settled()
 
-	BubblePreview.apply_height_limit(markdown_label, true, PREVIEW_LINES)
+	BubblePreview.apply_height_limit(body_label, true, PREVIEW_LINES)
 	await settled()
-	assert_window(markdown_label)
+	assert_window(body_label)
 	host.queue_free()
 	pass
 
@@ -41,7 +40,7 @@ func streaming_preview_tracks_the_tail_test() -> void:
 		entry.body += "\n" + LINE
 		bubble.refresh(entry)
 		await settled()
-		assert_window(bubble.markdown_label)
+		assert_window(bubble.body_label)
 	host.queue_free()
 	pass
 
@@ -57,8 +56,7 @@ func loaded_entry_sizes_its_window_test() -> void:
 	host.add_child(bubble)
 	await settled()
 
-	assert(not bubble.markdown_label.fit_content)
-	assert_window(bubble.markdown_label)
+	assert_window(bubble.body_label)
 	host.queue_free()
 	pass
 
@@ -67,33 +65,34 @@ func loaded_entry_sizes_its_window_test() -> void:
 func narrower_column_keeps_the_tail_test() -> void:
 	var host := add_host()
 	await settled()
-	var markdown_label := MarkdownHelper.create_plain_rich_text_label(Colors.secondary_text)
-	markdown_label.text = "%s\n%s\n%s" % [LINE, LINE, LINE]
-	host.add_child(markdown_label)
+	var body_label := BubbleContainer.create_plain_text_label("%s\n%s\n%s" % [LINE, LINE, LINE])
+	host.add_child(body_label)
 	await settled()
-	BubblePreview.apply_height_limit(markdown_label, true, PREVIEW_LINES)
+	BubblePreview.apply_height_limit(body_label, true, PREVIEW_LINES)
 	await settled()
-	var wide_line_count := markdown_label.get_line_count()
+	var wide_line_count := body_label.get_line_count()
 
 	host.size.x = 180.0
 	await settled()
-	assert(markdown_label.get_line_count() > wide_line_count)
-	assert_window(markdown_label)
+	BubblePreview.apply_height_limit(body_label, true, PREVIEW_LINES)
+	await settled()
+	assert(body_label.get_line_count() > wide_line_count)
+	assert_window(body_label)
 	host.queue_free()
 	pass
 
 
 func short_preview_releases_the_limit_test() -> void:
-	var markdown_label := MarkdownHelper.create_plain_rich_text_label(Colors.secondary_text)
-	markdown_label.fit_content = false
-	markdown_label.scroll_active = true
-	markdown_label.custom_minimum_size.y = 40.0
+	var body_label := BubbleContainer.create_plain_text_label(LINE)
+	body_label.max_lines_visible = PREVIEW_LINES
+	body_label.lines_skipped = 2
+	body_label.custom_minimum_size.y = 40.0
 
-	BubblePreview.apply_height_limit(markdown_label, false, PREVIEW_LINES)
-	assert(markdown_label.fit_content)
-	assert(not markdown_label.scroll_active)
-	assert(markdown_label.custom_minimum_size.y == 0.0)
-	markdown_label.free()
+	BubblePreview.apply_height_limit(body_label, false, PREVIEW_LINES)
+	assert(body_label.max_lines_visible == 0)
+	assert(body_label.lines_skipped == 0)
+	assert(body_label.custom_minimum_size.y == 0.0)
+	body_label.free()
 	pass
 
 
@@ -113,12 +112,12 @@ static func settled() -> void:
 
 ## Exactly [constant PREVIEW_LINES] rendered lines, scrolled to the end of the text, and
 ## starting on a line boundary so neither the first nor the last line is partly cut.
-static func assert_window(markdown_label: MarkdownRichTextLabel) -> void:
-	var line_height := markdown_label.get_line_offset(1) - markdown_label.get_line_offset(0)
-	var scroll := markdown_label.get_v_scroll_bar().value
-	assert(markdown_label.get_line_count() > PREVIEW_LINES)
-	assert(is_equal_approx(markdown_label.custom_minimum_size.y, line_height * PREVIEW_LINES))
-	assert(is_equal_approx(markdown_label.size.y, line_height * PREVIEW_LINES))
-	assert(is_equal_approx(scroll, markdown_label.get_content_height() - markdown_label.size.y))
-	assert(is_equal_approx(fmod(scroll, line_height), 0.0))
+static func assert_window(body_label: Label) -> void:
+	var line_height := body_label.get_line_height()
+	assert(body_label.get_line_count() > PREVIEW_LINES)
+	assert(body_label.max_lines_visible == PREVIEW_LINES)
+	assert(body_label.lines_skipped == body_label.get_line_count() - PREVIEW_LINES)
+	assert(body_label.custom_minimum_size.y >= line_height * PREVIEW_LINES)
+	assert(is_equal_approx(body_label.size.y, body_label.custom_minimum_size.y))
+	assert(body_label.get_visible_line_count() == PREVIEW_LINES)
 	pass
