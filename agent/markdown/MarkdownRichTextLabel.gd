@@ -19,6 +19,7 @@ var raw_text: String = ""
 func _init() -> void:
 	# selection_enabled already forces FOCUS_ALL; focus loss stays as the cheap path for clicks that do
 	# land on another focusable control.
+	mouse_default_cursor_shape = Control.CURSOR_IBEAM
 	selection_enabled = true
 	deselect_on_focus_loss_enabled = true
 	gui_input.connect(on_body_gui_input)
