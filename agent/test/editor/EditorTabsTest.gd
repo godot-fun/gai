@@ -206,18 +206,20 @@ static func editor_file_tree_lists_workspace_test() -> void:
 	gdf.gdf_node.add_child(tree)
 	tree.reload(root_path)
 	var top := child_names(tree.get_root())
-	assert(top.size() == 2)
-	assert(top[0] == "src")
-	assert(top[1] == "readme.md")
-	assert(not top.has(".git"))
-	assert(not top.has(Workspace.DEFAULT_DIR_NAME))
+	# Dot folders are listed like any other entry; folders sort before files.
+	assert(top.size() == 4)
+	assert(top[0] == Workspace.DEFAULT_DIR_NAME)
+	assert(top[1] == ".git")
+	assert(top[2] == "src")
+	assert(top[3] == "readme.md")
 
-	var src := tree.get_root().get_first_child()
+	var src := tree.get_root().get_child(2)
 	tree.ensure_loaded(src)
 	var nested := child_names(src)
-	assert(nested.size() == 2)
-	assert(nested[0] == "a.md")
-	assert(nested[1] == "b.txt")
+	assert(nested.size() == 3)
+	assert(nested[0] == ".godot")
+	assert(nested[1] == "a.md")
+	assert(nested[2] == "b.txt")
 	tree.free()
 	pass
 
@@ -441,7 +443,7 @@ static func editor_file_tree_delete_removes_selected_file_and_folder_test() -> v
 	pass
 
 
-static func editor_file_tree_respects_gitignore_test() -> void:
+static func editor_file_tree_lists_every_entry_test() -> void:
 	var root_path := FileUtils.normalize_path(ProjectSettings.globalize_path(TREE_DIR + "_ignore"))
 	DirAccess.make_dir_recursive_absolute(root_path.path_join("node_modules/pkg"))
 	DirAccess.make_dir_recursive_absolute(root_path.path_join("target/debug"))
@@ -455,8 +457,8 @@ static func editor_file_tree_respects_gitignore_test() -> void:
 	gdf.gdf_node.add_child(tree)
 	tree.reload(root_path)
 	var top := child_names(tree.get_root())
-	assert(top.size() == 1)
-	assert(top[0] == "visible.md")
+	# Folders first, then files — every entry is listed, ignore rules and sidecars included.
+	assert(top == ["node_modules", "target", "sprite.png.import", "visible.md", "visible.md.uid"])
 	tree.free()
 	pass
 

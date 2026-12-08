@@ -2,8 +2,8 @@ class_name EditorFileTree
 extends Tree
 
 ## Workspace file tree. Folders load their children the first time they expand.
-## Entries follow [member GitIgnore.ignore_rules] ([GlobUtils.GitIgnoreMatcher], same as glob / grep / completion),
-## and hide Godot `.uid` / `.import` sidecar files.
+## Every filesystem entry is listed — no ignore rules and no sidecar filtering — so the tree
+## always mirrors the workspace folder exactly.
 
 enum MenuAction { NEW_FILE, NEW_FOLDER, COPY, PASTE, DELETE }
 enum CreateKind { FILE, FOLDER }
@@ -440,23 +440,12 @@ func populate(parent: TreeItem, dir_path: String) -> void:
 	var directory := DirAccess.open(dir_path)
 	if directory == null:
 		return
-	var ignore := GlobUtils.GitIgnoreMatcher.from_lines(GitIgnore.ignore_rules)
-	var root_prefix := root_path
-	if not root_prefix.ends_with("/"):
-		root_prefix += "/"
 	var names: Array[String] = []
 	directory.list_dir_begin()
 	var entry_name := directory.get_next()
 	while not entry_name.is_empty():
 		if entry_name != "." and entry_name != "..":
-			var full_path := FileUtils.normalize_path(dir_path.path_join(entry_name))
-			var relative := full_path
-			if relative.begins_with(root_prefix):
-				relative = relative.substr(root_prefix.length())
-			var is_directory := DirAccess.dir_exists_absolute(full_path)
-			var should_show := ignore.may_enter_dir(relative) if is_directory else not ignore.is_ignored(relative, false)
-			if should_show and (is_directory or (not entry_name.ends_with(".uid") and not entry_name.ends_with(".import"))):
-				names.append(entry_name)
+			names.append(entry_name)
 		entry_name = directory.get_next()
 	directory.list_dir_end()
 	names.sort_custom(func(a: String, b: String) -> bool: return entry_before(dir_path, a, b))
