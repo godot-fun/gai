@@ -316,10 +316,6 @@ func make_code_edit(editable: bool) -> CodeEdit:
 	edit.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	edit.editable = editable
 	edit.wrap_mode = TextEdit.LINE_WRAPPING_NONE
-	# Keep a small scroll range after the final source line. Without this, the scrollbar stops as
-	# soon as the last line touches the viewport edge, which makes the right pane look clipped at
-	# the bottom and leaves the two synchronized panes with different end positions.
-	edit.scroll_past_end_of_file = true
 	edit.gutters_draw_line_numbers = true
 	# Diff colors already identify changed lines; a caret-line tint would make the focused row
 	# look selected and compete with those colors in the editable pane.

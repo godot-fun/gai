@@ -15,6 +15,9 @@ func builds_test() -> void:
 	var expected_left_background := ThemeColor.demote(Colors.surface, Weights.w_1)
 	assert((viewer.left_edit.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == expected_left_background)
 	assert((viewer.left_edit.get_theme_stylebox("read_only") as StyleBoxFlat).bg_color == expected_left_background)
+	var editor_style := viewer.right_edit.get_theme_stylebox("normal") as StyleBoxFlat
+	assert(editor_style.content_margin_top == Margin.ma_2)
+	assert(editor_style.content_margin_bottom == 0)
 	assert(viewer.left_edit.get_theme_color("font_readonly_color") == Colors.primary_text)
 	assert((viewer.right_edit.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == Colors.surface)
 	# Toolbar buttons share the settings action-button chrome: filled surface, no outline.
@@ -33,8 +36,6 @@ func builds_test() -> void:
 	assert(viewer.left_edit.get_v_scroll_bar().custom_minimum_size.x == 0.0)
 	assert(viewer.left_edit.get_v_scroll_bar().get_theme_constant("width") == 0)
 	assert(viewer.right_edit.editable)
-	assert(viewer.left_edit.scroll_past_end_of_file)
-	assert(viewer.right_edit.scroll_past_end_of_file)
 	assert(GitDiffViewer.initial_split_offset(1000.0) == -50)
 	assert(viewer.container.offset_left == 0.0)
 	assert(viewer.container.offset_top == 0.0)

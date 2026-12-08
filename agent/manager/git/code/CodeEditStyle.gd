@@ -20,6 +20,11 @@ static func apply_base(edit: CodeEdit) -> void:
 ## sits behind the editable side; its text stays primary because the pane is historical, not disabled.
 static func apply_diff_editor(edit: CodeEdit, background: Color = Colors.surface) -> void:
 	var editor_style := StyleBoxHelper.create_style_box_flat(background, 0, 0, Margin.ma_2)
+	# Keep text inset from the top and sides, but do not reserve bottom padding inside the editor.
+	# TextEdit places its scrollbars inside this style box; a bottom inset makes the vertical
+	# grabber stop above the horizontal bar, so the right Git diff scrollbar cannot visually reach
+	# the bottom of the pane.
+	StyleBoxHelper.apply_margin(editor_style, Margin.ma_0, Margin.ma_2, Margin.ma_0, Margin.ma_2)
 	for state in ["normal", "focus", "read_only"]:
 		edit.add_theme_stylebox_override(state, editor_style.duplicate())
 	edit.add_theme_color_override("background_color", background)
