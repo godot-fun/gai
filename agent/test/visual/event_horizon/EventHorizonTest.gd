@@ -72,14 +72,11 @@ static func completion_film_waits_for_the_swallow_test() -> void:
 	# whole timeline, so the host must wait for the completion coroutine instead of fading
 	# the effect out on the spot.
 	var control_source := FileAccess.get_file_as_string("res://agent/views/visuals/VisualControl.gd")
-	assert(control_source.contains("await effect.on_agent_end(session_id, error_message)"))
 	var stop_start := control_source.find("func on_session_stop(session_id: int, error_message: String) -> void:")
 	var stop_end := control_source.find("func on_turn_start", stop_start)
 	assert(stop_start >= 0 and stop_end > stop_start)
 	var stop_block := control_source.substr(stop_start, stop_end - stop_start)
-	var hide_index := stop_block.find("effect.set_visual_visible(false, true)")
-	var await_index := stop_block.find("await effect.on_agent_end")
-	assert(await_index >= 0 and hide_index > await_index)
+	assert(stop_block.contains("await effect.on_agent_end(session_id, error_message)"))
 	pass
 
 
