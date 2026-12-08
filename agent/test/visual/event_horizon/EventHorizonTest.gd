@@ -23,6 +23,19 @@ static func visual_type_is_registered_test() -> void:
 	pass
 
 
+static func showing_the_overlay_actually_shows_it_test() -> void:
+	# The override must hand the show/hide over to the base contract: when `super` was
+	# nested inside the hide branch, the overlay stayed invisible and the whole film never
+	# reached the screen.
+	var effect := VisualControl.create_effect(VisualControl.Type.EVENT_HORIZON)
+	effect.set_visual_visible(true, false)
+	assert(effect.visible)
+	effect.set_visual_visible(false, false)
+	assert(not effect.visible)
+	effect.free()
+	pass
+
+
 static func preview_registers_effect_test() -> void:
 	var source := FileAccess.get_file_as_string("res://agent/test/visual/VisualEffectPreview.gd")
 	assert(source.contains("VisualControl.Type.EVENT_HORIZON"))
@@ -51,6 +64,22 @@ static func stop_keeps_completion_film_test() -> void:
 	var preview_source := FileAccess.get_file_as_string("res://agent/test/visual/VisualEffectPreview.gd")
 	assert(preview_source.contains("AgentEvents.events.session_stop.emit(session_id, \"Stop.\")"))
 	assert(not preview_source.contains("AgentEvents.events.agent_end.emit(session_id, \"Stop.\")"))
+	pass
+
+
+static func completion_film_waits_for_the_swallow_test() -> void:
+	# The film runs to the end before the overlay is hidden: swallowing the page takes the
+	# whole timeline, so the host must wait for the completion coroutine instead of fading
+	# the effect out on the spot.
+	var control_source := FileAccess.get_file_as_string("res://agent/views/visuals/VisualControl.gd")
+	assert(control_source.contains("await effect.on_agent_end(session_id, error_message)"))
+	var stop_start := control_source.find("func on_session_stop(session_id: int, error_message: String) -> void:")
+	var stop_end := control_source.find("func on_turn_start", stop_start)
+	assert(stop_start >= 0 and stop_end > stop_start)
+	var stop_block := control_source.substr(stop_start, stop_end - stop_start)
+	var hide_index := stop_block.find("effect.set_visual_visible(false, true)")
+	var await_index := stop_block.find("await effect.on_agent_end")
+	assert(await_index >= 0 and hide_index > await_index)
 	pass
 
 

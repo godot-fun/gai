@@ -118,7 +118,7 @@ func set_visual_visible(should_show: bool, animated: bool) -> void:
 		view_wanted = false
 		if pipeline != null:
 			pipeline.visible = false
-		super.set_visual_visible(should_show, animated)
+	super.set_visual_visible(should_show, animated)
 	if should_show:
 		view_wanted = true
 	pass

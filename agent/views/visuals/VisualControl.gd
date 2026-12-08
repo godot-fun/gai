@@ -351,8 +351,12 @@ func on_session_stop(session_id: int, error_message: String) -> void:
 	if not RuntimeManager.runtimes.is_empty():
 		return
 	var effect := current_effect
+	var effect := current_effect
 	if is_instance_valid(effect):
-		effect.on_agent_end(session_id, error_message)
+		# The override is a coroutine that plays the completion film and hides the overlay
+		# itself, so fading out here without waiting cuts the film off on its first frame.
+		@warning_ignore("redundant_await")
+		await effect.on_agent_end(session_id, error_message)
 	if not RuntimeManager.runtimes.is_empty():
 		return
 	if is_instance_valid(effect):
