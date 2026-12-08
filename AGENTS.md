@@ -69,7 +69,7 @@ if gdf.is_ready():
 
 # Graceful exit — drains HTTP, subprocesses, and executors, then quits
 gdf.shutdown()
-# gdf.shutdown_now(exit_code) when you need an immediate exit code
+# gdf.shutdown(exit_code) to quit with a specific exit code
 ```
 
 **`gdf.events` — lifecycle**

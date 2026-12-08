@@ -464,29 +464,29 @@ func draw_tool_bird(bird: BirdState, field: Rect2) -> void:
 	var perspective := bird_perspective(position_ratio.y, bird_flies_down(serial))
 	var departure_scale := bird_departure_scale(departure)
 	var base_scale := (0.78 + bird_seed * 0.38) * perspective.x * ease(growth, -1.2)
-	var renamed_scale2 := base_scale * departure_scale
+	var bird_scale := base_scale * departure_scale
 	var flap := sin(bird.wing)
 	# Keep the final flap offset as the glide anchor. Removing it at the exact
 	# lock-frame causes a small but visible backward snap.
 	center += bird_body_flap_offset(bird.wing, base_scale)
-	var wing_lift := flap * 11.0 * renamed_scale2
+	var wing_lift := flap * 11.0 * bird_scale
 	if phase == BirdPhase.DEPARTING and result == BirdResult.SUCCESS:
-		wing_lift = 3.0 * renamed_scale2
+		wing_lift = 3.0 * bird_scale
 	var downstroke_phase := flap if wing_lift < 0.0 else 0.0
-	var span := (24.0 + bird_seed * 11.0) * renamed_scale2 * bird_wing_span_scale(downstroke_phase)
+	var span := (24.0 + bird_seed * 11.0) * bird_scale * bird_wing_span_scale(downstroke_phase)
 	var ink := ink_color()
 	var departure_alpha := 1.0 - smoothstep(0.42, 1.0, departure)
 	var alpha := (0.56 if result == BirdResult.ERROR else 0.62) * departure_alpha * perspective.y * exit_alpha
 	# Layered strokes give each bird a soft ink belly and two calligraphic wings.
-	draw_circle(center, 4.2 * renamed_scale2, VisualColor.stroke(ink, alpha * 0.42))
-	draw_circle(center + Vector2(3.0, 0.8) * renamed_scale2, 2.4 * renamed_scale2, VisualColor.stroke(ink, alpha * 0.58))
+	draw_circle(center, 4.2 * bird_scale, VisualColor.stroke(ink, alpha * 0.42))
+	draw_circle(center + Vector2(3.0, 0.8) * bird_scale, 2.4 * bird_scale, VisualColor.stroke(ink, alpha * 0.58))
 	var left_wing := bird_wing_curve(center, span, wing_lift, -1.0, 1.0)
 	var right_wing := bird_wing_curve(center, span, wing_lift, 1.0, 0.88)
-	draw_polyline(left_wing, VisualColor.stroke(ink, alpha * 0.18), 5.0 * renamed_scale2, true)
-	draw_polyline(right_wing, VisualColor.stroke(ink, alpha * 0.18), 5.0 * renamed_scale2, true)
-	draw_polyline(left_wing, VisualColor.stroke(ink, alpha), 1.45 * renamed_scale2, true)
-	draw_polyline(right_wing, VisualColor.stroke(ink, alpha), 1.45 * renamed_scale2, true)
-	draw_line(center + Vector2(3.5, 0.0) * renamed_scale2, center + Vector2(7.0, -1.0) * renamed_scale2, VisualColor.stroke(ink, alpha * 0.72), 1.0, true)
+	draw_polyline(left_wing, VisualColor.stroke(ink, alpha * 0.18), 5.0 * bird_scale, true)
+	draw_polyline(right_wing, VisualColor.stroke(ink, alpha * 0.18), 5.0 * bird_scale, true)
+	draw_polyline(left_wing, VisualColor.stroke(ink, alpha), 1.45 * bird_scale, true)
+	draw_polyline(right_wing, VisualColor.stroke(ink, alpha), 1.45 * bird_scale, true)
+	draw_line(center + Vector2(3.5, 0.0) * bird_scale, center + Vector2(7.0, -1.0) * bird_scale, VisualColor.stroke(ink, alpha * 0.72), 1.0, true)
 	pass
 
 
