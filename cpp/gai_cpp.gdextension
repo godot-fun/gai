@@ -2,7 +2,7 @@
 
 entry_symbol = "gai_cpp_library_init"
 compatibility_minimum = "4.6"
-reloadable = true
+reloadable = false
 
 [libraries]
 
