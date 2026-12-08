@@ -204,7 +204,7 @@ func show_selected_session(session_id: int) -> void:
 			vbar.value = vbar.max_value - vbar.page
 	vbar.changed.connect(keep_scroll_at_bottom)
 	for index: int in range(session.chat_entries.size() - 1, -1, -1):
-		if chat_list_cache.get_list(session.id) != chat_list:
+		if not is_instance_valid(chat_list) or chat_list_cache.get_list(session.id) != chat_list:
 			vbar.changed.disconnect(keep_scroll_at_bottom)
 			return
 		var bubble := ChatBubbleFactory.append(chat_list, session.id, session.chat_entries[index])

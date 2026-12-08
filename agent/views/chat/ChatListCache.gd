@@ -14,7 +14,15 @@ func has(session_id: int) -> bool:
 
 
 func get_list(session_id: int) -> VBoxContainer:
-	return chat_lists.get_value(session_id) as VBoxContainer
+	var chat_list := chat_lists.get_value(session_id) as VBoxContainer
+	if chat_list == null:
+		return null
+	if is_instance_valid(chat_list):
+		return chat_list
+	# A node can be queued for deletion before the cache operation that created the
+	# replacement gets a chance to run. Never hand a stale object to the view.
+	chat_lists.remove(session_id)
+	return null
 
 
 ## Returns the session chat list and makes it the only visible cached list.
@@ -43,6 +51,8 @@ func remove(session_id: int) -> void:
 
 
 func dispose_chat_list(chat_list: VBoxContainer) -> void:
+	if not is_instance_valid(chat_list):
+		return
 	chat_list.hide()
 	chat_list.queue_free()
 	pass
