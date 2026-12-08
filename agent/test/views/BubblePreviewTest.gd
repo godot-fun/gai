@@ -60,6 +60,45 @@ func streaming_preview_tracks_the_tail_test() -> void:
 	pass
 
 
+## The preview window is capped, never re-opened: a streaming body may only grow the bubble and a
+## body longer than the window stays pinned to exactly PREVIEW_LINES wrapped rows.
+func streaming_preview_height_only_grows_test() -> void:
+	var host := add_host()
+	await settled()
+	var entry := ChatEntry.new(ChatEntry.KIND_THINKING, ChatEntry.TITLE_THINKING, LINE)
+	var bubble := ThinkingBubble.new()
+	bubble.apply(1, entry)
+	host.add_child(bubble)
+	await settled()
+
+	var previous_height := 0.0
+	for i in 8:
+		entry.body += "\n" + LINE
+		bubble.refresh(entry)
+		await settled()
+		assert(bubble.body.size.y >= previous_height)
+		previous_height = bubble.body.size.y
+
+	assert(is_equal_approx(bubble.body.size.y, float(PREVIEW_LINES) * float(bubble.body.get_line_height())))
+	host.queue_free()
+	pass
+
+
+## A short thought has to keep its own height instead of reserving blank preview rows.
+func short_preview_has_no_blank_rows_test() -> void:
+	var host := add_host()
+	await settled()
+	var entry := ChatEntry.new(ChatEntry.KIND_THINKING, ChatEntry.TITLE_THINKING, "ok")
+	var bubble := ThinkingBubble.new()
+	bubble.apply(1, entry)
+	host.add_child(bubble)
+	await settled()
+
+	assert(is_equal_approx(bubble.body.size.y, float(bubble.body.get_line_height())))
+	host.queue_free()
+	pass
+
+
 ## Bubble kinds are built by the factory before they enter the tree; the plain Label still
 ## needs to get a natural layout after it is attached.
 func loaded_entry_sizes_its_window_test() -> void:
