@@ -20,7 +20,9 @@ static func on_web_server_started() -> void:
 
 static func async_reload_tools() -> void:
 	tools.clear()
-	for data: Dictionary in await McpGateway.async_list_tools():
+	var listed := await McpGateway.async_list_tools()
+	var skipped := 0
+	for data: Dictionary in listed:
 		var tool := McpTool.new()
 		tool.server = str(data.get("server", ""))
 		tool.remote_name = str(data.get("name", ""))
@@ -28,8 +30,11 @@ static func async_reload_tools() -> void:
 		tool.description = str(data.get("description", ""))
 		tool.parameters.assign(data.get("inputSchema", {}))
 		if not is_tool_name_usable(tool.name):
+			skipped += 1
 			continue
 		tools.append(tool)
+	if not tools.is_empty():
+		Log.info("MCP tools registered count:[{}] listed:[{}] skipped:[{}]", tools.size(), listed.size(), skipped)
 	AgentEvents.events.mcp_tools_changed.emit()
 	pass
 
