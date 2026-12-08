@@ -196,9 +196,12 @@ func show_selected_session(session_id: int) -> void:
 		chat_scroll.queue_restore_session_scroll_after_layout(session_id, has_cached_scroll)
 		return
 
+	# Newest first, so older bubbles are inserted above it one batch per frame.
 	var bubbles_per_frame := 32
 	var vbar: VScrollBar = chat_scroll_node.get_v_scroll_bar()
 	var batch_created_count := 0
+	# Bubbles this loop created; everything after that index at the end came from streaming.
+	var built_count := 0
 	var keep_scroll_at_bottom := func() -> void:
 		if AgentSessionManager.is_active(session.id):
 			vbar.value = vbar.max_value - vbar.page
@@ -207,8 +210,12 @@ func show_selected_session(session_id: int) -> void:
 		if not is_instance_valid(chat_list) or chat_list_cache.get_list(session.id) != chat_list:
 			vbar.changed.disconnect(keep_scroll_at_bottom)
 			return
-		var bubble := ChatBubbleFactory.append(chat_list, session.id, session.chat_entries[index])
-		chat_list.move_child(bubble, 0)
+		var entry: ChatEntry = session.chat_entries[index]
+		if not has_streamed_bubble(chat_list, entry, built_count):
+			var bubble := chat_list_cache.append_entry(session.id, entry)
+			if bubble != null:
+				chat_list.move_child(bubble, 0)
+				built_count += 1
 		batch_created_count += 1
 		if batch_created_count < bubbles_per_frame:
 			continue
@@ -223,6 +230,16 @@ func show_selected_session(session_id: int) -> void:
 	if has_cached_scroll and AgentSessionManager.is_active(session_id):
 		chat_scroll.queue_restore_session_scroll_after_layout(session_id, true)
 	pass
+
+
+## True when streaming already added a bubble for this entry; those sit at the end of the list.
+func has_streamed_bubble(chat_list: VBoxContainer, entry: ChatEntry, built_count: int) -> bool:
+	var child_count := chat_list.get_child_count()
+	for offset in range(child_count - built_count):
+		var bubble := chat_list.get_child(child_count - 1 - offset) as BubbleContainer
+		if bubble != null and bubble.chat_entry == entry:
+			return true
+	return false
 
 
 func rebuild(session_id: int) -> void:

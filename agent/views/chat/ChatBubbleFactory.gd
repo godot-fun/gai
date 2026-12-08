@@ -34,6 +34,7 @@ static func _static_init() -> void:
 static func append(chat_list: VBoxContainer, session_id: int, entry: ChatEntry) -> BubbleContainer:
 	var bubble_script: Script = bubble_types.get(entry.kind, DefaultBubble)
 	var bubble := bubble_script.new() as BubbleContainer
+	bubble.chat_entry = entry
 	bubble.apply(session_id, entry)
 	chat_list.add_child(bubble)
 	return bubble

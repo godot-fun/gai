@@ -4,6 +4,9 @@ extends PanelContainer
 
 ## Base control for chat bubbles. Subclasses own their UI and refresh behavior.
 
+## The chat entry this bubble renders; set by [method ChatBubbleFactory.append].
+var chat_entry: ChatEntry = null
+
 @abstract
 func apply(session_id: int, entry: ChatEntry) -> void
 

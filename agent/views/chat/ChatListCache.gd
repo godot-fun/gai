@@ -96,13 +96,14 @@ func remove_entries(session_id: int, entry_idx: int, delete_from_here: bool) -> 
 	pass
 
 
-## chat_entries index matches VBoxContainer child order.
+## Matched by entry, not child index: a list that is still filling has fewer children than entries.
+## Searched backwards because streaming refreshes the newest bubble.
 func get_bubble(session_id: int, entry: ChatEntry) -> BubbleContainer:
-	var session: AgentSession = AgentSessionStore.load_session(session_id)
 	var chat_list := get_list(session_id)
-	if session == null or chat_list == null:
+	if chat_list == null or entry == null:
 		return null
-	var index: int = session.chat_entries.find(entry)
-	if index < 0 or index >= chat_list.get_child_count():
-		return null
-	return chat_list.get_child(index) as BubbleContainer
+	for index in range(chat_list.get_child_count() - 1, -1, -1):
+		var bubble := chat_list.get_child(index) as BubbleContainer
+		if bubble != null and bubble.chat_entry == entry:
+			return bubble
+	return null
