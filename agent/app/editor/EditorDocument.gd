@@ -3,7 +3,7 @@ extends RefCounted
 
 ## One file open in the editor. Text files own a buffer; view-only files only use [member path].
 
-enum Kind { TEXT, IMAGE }
+enum Kind { TEXT, IMAGE, MODEL_3D }
 
 const SAMPLE_BYTES: int = 8192
 
@@ -22,7 +22,13 @@ func is_text() -> bool:
 
 
 func refresh_kind() -> void:
-	kind = Kind.IMAGE if FileColors.category_for_path(path) == FileColors.Category.IMAGE else Kind.TEXT
+	match FileColors.category_for_path(path):
+		FileColors.Category.IMAGE:
+			kind = Kind.IMAGE
+		FileColors.Category.MODEL_3D:
+			kind = Kind.MODEL_3D
+		_:
+			kind = Kind.TEXT
 	if not is_text():
 		text = ""
 		saved_text = ""
@@ -64,7 +70,8 @@ static func read(file_path: String) -> EditorDocument:
 	return file
 
 
-## Text, config, and image files open. Audio and video do not. Other files require a text-like sample.
+## Text, config, and image files open, plus the 3D formats [Model3DHelper] can read. Audio and video do
+## not. Other files require a text-like sample.
 static func can_open(file_path: String) -> bool:
 	var normalized := FileUtils.normalize_path(file_path)
 	if normalized.is_empty() or not FileAccess.file_exists(normalized) or DirAccess.dir_exists_absolute(normalized):
@@ -72,6 +79,8 @@ static func can_open(file_path: String) -> bool:
 	var category := FileColors.category_for_path(normalized)
 	if category == FileColors.Category.IMAGE:
 		return true
+	if category == FileColors.Category.MODEL_3D:
+		return Model3DHelper.is_model_path(normalized)
 	if category == FileColors.Category.AUDIO or category == FileColors.Category.VIDEO:
 		return false
 	return not contains_nul(normalized)

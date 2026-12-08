@@ -151,6 +151,16 @@ const EXTENSIONS: Dictionary[String, String] = {
 	"7z": "zip",
 	"rar": "zip",
 	"txt": "document",
+	"3ds": "3d",
+	"dae": "3d",
+	"fbx": "3d",
+	"glb": "3d",
+	"gltf": "3d",
+	"obj": "3d",
+	"ply": "3d",
+	"stl": "3d",
+	"vrm": "3d",
+	"blend": "blender",
 }
 
 static var present: Dictionary[String, bool] = {}

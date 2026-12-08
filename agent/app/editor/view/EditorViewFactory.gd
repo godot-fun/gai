@@ -9,4 +9,6 @@ static func create(document: EditorDocument) -> EditorView:
 			return EditorTextView.new()
 		EditorDocument.Kind.IMAGE:
 			return EditorImageView.new()
+		EditorDocument.Kind.MODEL_3D:
+			return EditorModel3DView.new()
 	return null

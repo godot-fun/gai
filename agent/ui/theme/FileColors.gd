@@ -1,4 +1,4 @@
-﻿class_name FileColors
+class_name FileColors
 extends Object
 
 ## Semantic colors for resource and file categories. The palette uses restrained jewel tones so
@@ -6,6 +6,7 @@ extends Object
 const DARK_AUDIO := Color(0.54, 0.42, 0.76)
 const DARK_IMAGE := Color(0.25, 0.58, 0.47)
 const DARK_VIDEO := Color(0.22, 0.50, 0.66)
+const DARK_MODEL_3D := Color(0.62, 0.40, 0.28)
 const DARK_CONFIG := Color(0.22, 0.50, 0.66)
 const DARK_GENERIC := Color(0.40, 0.49, 0.59)
 const DARK_TEXT := Color(0.40, 0.49, 0.59)
@@ -14,19 +15,25 @@ const DARK_FOLDER := Color(0.66, 0.52, 0.25)
 const LIGHT_AUDIO := Color(0.40, 0.27, 0.61)
 const LIGHT_IMAGE := Color(0.15, 0.42, 0.34)
 const LIGHT_VIDEO := Color(0.16, 0.37, 0.50)
+const LIGHT_MODEL_3D := Color(0.45, 0.26, 0.14)
 const LIGHT_CONFIG := Color(0.16, 0.37, 0.50)
 const LIGHT_GENERIC := Color(0.27, 0.36, 0.44)
 const LIGHT_TEXT := Color(0.27, 0.36, 0.44)
 const LIGHT_FOLDER := Color(0.49, 0.38, 0.15)
 
 ## Classifies local link destinations for `[label](path)` in the chat composer and in rendered markdown.
-## Audio / image / video extensions come from [ResourceHelper], [ImageHelper], and [VideoHelper]; [member CONFIG_EXTENSIONS]
-## and [member TEXT_DOCUMENT_EXTENSIONS] cover the rest. Installers, binaries, and shell scripts are not config — they
-## fall through to [constant Category.GENERIC]. [method category_for_path] and [method color_for_path] are shared by
-## [MarkdownHighlighter] (CodeEdit) and [MarkdownParser] (folder detection and its emoji fallback).
+## Audio / image / video extensions come from [ResourceHelper], [ImageHelper], and [VideoHelper]; [member CONFIG_EXTENSIONS],
+## [member MODEL_3D_EXTENSIONS], and [member TEXT_DOCUMENT_EXTENSIONS] cover the rest. Installers, binaries, and shell scripts
+## are not config — they fall through to [constant Category.GENERIC]. [method category_for_path] and
+## [method color_for_path] are shared by [MarkdownHighlighter] (CodeEdit) and [MarkdownParser] (folder detection and its
+## emoji fallback).
 const CONFIG_EXTENSIONS: PackedStringArray = [
 	"cfg", "cnf", "conf", "config", "env", "gdextension", "godot", "import", "ini", "json", "json5", "jsonc",
 	"lock", "plist", "properties", "toml", "tres", "tscn", "xml", "yaml", "yml",
+]
+## Every 3D format the file icons know; only [constant Model3DHelper.EXTENSIONS] can be viewed in the editor.
+const MODEL_3D_EXTENSIONS: PackedStringArray = [
+	"3ds", "blend", "dae", "fbx", "glb", "gltf", "obj", "ply", "stl", "vrm",
 ]
 const TEXT_DOCUMENT_EXTENSIONS: PackedStringArray = [
 	"adoc", "asciidoc", "bash", "c", "cpp", "cs", "css", "csv", "dart", "doc", "docx", "epub", "gd", "go", "h",
@@ -37,13 +44,14 @@ const TEXT_DOCUMENT_EXTENSIONS: PackedStringArray = [
 
 ## One [Category] per [code]*_color[/code] static below ([MarkdownParser.get_link_prefix] takes the folder test
 ## and the color of the emoji it falls back to from here; a known file shows its [FileIcon] instead).
-enum Category { GENERIC, FOLDER, AUDIO, IMAGE, VIDEO, CONFIG, TEXT }
+enum Category { GENERIC, FOLDER, AUDIO, IMAGE, VIDEO, CONFIG, TEXT, MODEL_3D }
 
 static var generic_color: Color = DARK_GENERIC
 static var folder_color: Color = DARK_FOLDER
 static var audio_color: Color = DARK_AUDIO
 static var image_color: Color = DARK_IMAGE
 static var video_color: Color = DARK_VIDEO
+static var model_3d_color: Color = DARK_MODEL_3D
 static var config_color: Color = DARK_CONFIG
 static var text_color: Color = DARK_TEXT
 
@@ -61,6 +69,7 @@ static func refresh() -> void:
 	audio_color = DARK_AUDIO if dark else LIGHT_AUDIO
 	image_color = DARK_IMAGE if dark else LIGHT_IMAGE
 	video_color = DARK_VIDEO if dark else LIGHT_VIDEO
+	model_3d_color = DARK_MODEL_3D if dark else LIGHT_MODEL_3D
 	config_color = DARK_CONFIG if dark else LIGHT_CONFIG
 	text_color = DARK_TEXT if dark else LIGHT_TEXT
 	pass
@@ -81,6 +90,8 @@ static func category_for_path(path: String) -> Category:
 		return Category.IMAGE
 	if VideoHelper.EXTENSIONS.has(extension):
 		return Category.VIDEO
+	if MODEL_3D_EXTENSIONS.has(extension):
+		return Category.MODEL_3D
 	if CONFIG_EXTENSIONS.has(extension):
 		return Category.CONFIG
 	if TEXT_DOCUMENT_EXTENSIONS.has(extension):
@@ -102,6 +113,8 @@ static func color_for_category(category: Category) -> Color:
 			return image_color
 		Category.VIDEO:
 			return video_color
+		Category.MODEL_3D:
+			return model_3d_color
 		Category.CONFIG:
 			return config_color
 		Category.TEXT:

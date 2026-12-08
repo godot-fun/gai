@@ -24,6 +24,10 @@ static func editor_file_icon_matches_name_and_extension_test() -> void:
 	assert(FileIcon.icon_path("notes.md").ends_with("markdown.svg"))
 	assert(FileIcon.icon_path("pic.png").ends_with("image.svg"))
 	assert(FileIcon.icon_path("data.json").ends_with("json.svg"))
+	assert(FileIcon.icon_path("tank_final.glb").ends_with("3d.svg"))
+	assert(FileIcon.icon_path("chair.blend").ends_with("blender.svg"))
+	assert(FileColors.category_for_path("tank_final.glb") == FileColors.Category.MODEL_3D)
+	assert(FileColors.color_for_path("tank_final.glb") == FileColors.model_3d_color)
 	assert(FileIcon.icon_path("unknown.zzz").ends_with("file.svg"))
 	pass
 
@@ -87,13 +91,76 @@ static func editor_view_factory_matches_document_kind_test() -> void:
 	text_document.kind = EditorDocument.Kind.TEXT
 	var image_document := EditorDocument.new()
 	image_document.kind = EditorDocument.Kind.IMAGE
+	var model_document := EditorDocument.new()
+	model_document.kind = EditorDocument.Kind.MODEL_3D
 	var text_view := EditorViewFactory.create(text_document)
 	var image_view := EditorViewFactory.create(image_document)
+	var model_view := EditorViewFactory.create(model_document)
 	assert(text_view is EditorTextView)
 	assert(image_view is EditorImageView)
+	assert(model_view is EditorModel3DView)
 	text_view.free()
 	image_view.free()
+	model_view.free()
 	pass
+
+
+## A glb written from a one-cube scene travels the same path as the tank model a user opens: the
+## loader returns a real node tree instead of a blank editor pane.
+static func editor_model_view_loads_glb_test() -> void:
+	var directory := FileUtils.normalize_path(ProjectSettings.globalize_path(FILES_DIR + "_model"))
+	var model_path := directory.path_join("cube.glb")
+	assert(write_glb(model_path))
+	assert(Model3DHelper.is_model_path(model_path))
+	assert(EditorDocument.can_open(model_path))
+	var document := EditorDocument.read(model_path)
+	assert(document != null)
+	assert(document.kind == EditorDocument.Kind.MODEL_3D)
+	assert(not document.is_text())
+	assert(document.text.is_empty())
+	var scene := await Model3DHelper.async_load_scene(model_path)
+	assert(scene != null)
+	# The scene the viewer gets holds real, renderable meshes — not import-time nodes.
+	assert(scene.find_children("*", "MeshInstance3D", true, false).size() == 1)
+	scene.free()
+	pass
+
+
+static func model_viewer_frames_loaded_glb_test() -> void:
+	var model_path := FileUtils.normalize_path(ProjectSettings.globalize_path(FILES_DIR + "_model/cube.glb"))
+	var scene := await Model3DHelper.async_load_scene(model_path)
+	assert(scene != null)
+	var viewer := Model3DViewer.new()
+	gdf.gdf_node.add_child(viewer)
+	viewer.show_model(scene)
+	assert(viewer.has_model())
+	var bounds := viewer.model_bounds()
+	assert(bounds.size.x > 0.0 and bounds.size.y > 0.0 and bounds.size.z > 0.0)
+	# Framing puts the camera on the default orbit, looking at the model center.
+	assert(viewer.distance > 0.0)
+	assert(viewer.camera.position.is_equal_approx(viewer.target + viewer.view_axes()[2] * viewer.distance))
+	# Zooming stays clamped and keeps aiming at the same target.
+	var wide := viewer.distance
+	viewer.zoom_by(0.5)
+	assert(viewer.distance < wide)
+	viewer.clear_model()
+	assert(not viewer.has_model())
+	viewer.free()
+	pass
+
+
+static func write_glb(path: String) -> bool:
+	var root := Node3D.new()
+	var mesh_instance := MeshInstance3D.new()
+	mesh_instance.mesh = BoxMesh.new()
+	root.add_child(mesh_instance)
+	var document := GLTFDocument.new()
+	var state := GLTFState.new()
+	var error := document.append_from_scene(root, state)
+	root.free()
+	if error != OK:
+		return false
+	return FileUtils.write_byte_array_to_file(path, document.generate_buffer(state)) == OK
 
 
 static func editor_tabs_close_under_folder_test() -> void:
