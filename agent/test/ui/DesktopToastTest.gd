@@ -1,4 +1,4 @@
-## Unit tests for [DesktopToast]. Loaded with the other scripts in this folder by [code]agent/test/ui/feedback/FeedbackTest.tscn[/code] ([UnitTest]).
+## Unit tests for [DesktopToast]. Loaded with the other UI scripts by [code]agent/test/ui/UiTest.tscn[/code] ([UnitTest]).
 
 ## [method DesktopToast.corner_position] pins the toast to the bottom-right of the usable screen area.
 func DesktopToast_corner_position_test() -> void:

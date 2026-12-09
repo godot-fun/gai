@@ -79,7 +79,6 @@ func _ready() -> void:
 	get_window().window_input.connect(on_window_input)
 	AgentEvents.events.theme_changed.connect(apply_theme)
 	AgentEvents.events.theme_color_changed.connect(apply_theme)
-	AgentEvents.events.locale_changed.connect(apply_theme)
 	AgentEvents.events.ui_scale_changed.connect(on_ui_scale_changed)
 	
 	agent_toolbar.setup(toolbar_panel, toolbar_logo, workspace_button_node)

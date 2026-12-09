@@ -1,4 +1,4 @@
-## Unit tests for [PopupWindow]. Loaded with the other scripts in this folder by [code]agent/test/ui/feedback/FeedbackTest.tscn[/code] ([UnitTest]).
+## Unit tests for [PopupWindow]. Loaded with the other UI scripts by [code]agent/test/ui/UiTest.tscn[/code] ([UnitTest]).
 
 class CloseTracker extends RefCounted:
 	var saved: bool = false
@@ -91,6 +91,7 @@ func PopupWindow_set_body_test() -> void:
 	assert(scroll_bar.max_value > 0.0)
 	assert(is_equal_approx(window.text_edit.scroll_vertical, scroll_bar.max_value - scroll_bar.page))
 	window.set_body("short body")
+	await gdf.gdf_node.get_tree().process_frame
 	assert(window.text_edit.text == "short body")
 	assert(window.text_edit.scroll_vertical == 0.0)
 	window.free()

@@ -4,9 +4,14 @@ extends RefCounted
 func logo_load_test() -> void:
 	var original_theme := ThemeColor.current_theme
 	ThemeColor.current_theme = ThemeColor.ThemeEnum.LIGHT
-	assert_logo_ai_color(LogoHelper.load_logo(), Color.BLACK)
+	var light_logo := LogoHelper.load_logo()
+	assert_logo_ai_color(light_logo, Color.BLACK)
+	assert(LogoHelper.load_logo().get_rid() == light_logo.get_rid())
 	ThemeColor.current_theme = ThemeColor.ThemeEnum.DARK
-	assert_logo_ai_color(LogoHelper.load_logo(), Color.WHITE)
+	var dark_logo := LogoHelper.load_logo()
+	assert_logo_ai_color(dark_logo, Color.WHITE)
+	assert(dark_logo.get_rid() != light_logo.get_rid())
+	assert(LogoHelper.load_logo().get_rid() == dark_logo.get_rid())
 	ThemeColor.current_theme = original_theme
 	pass
 
