@@ -25,7 +25,7 @@
 
 ## 🖼️ Look inside
 
-![GAI desktop coding agent](agent/asset/image/screenshot/gai_1.png)
+![GAI desktop coding agent](agent/asset/screenshot/gai_1.png)
 
 <p align="center"><i>Streaming tool calls, inline diffs, token usage — and one of 60 animated scenes painting over the transcript while it works.</i></p>
 
@@ -102,7 +102,7 @@ The agent also owns a library of **40 skills** (36 with bundled scripts) — aud
 .dependency/python/python .agents/skills/audio-to-wav/scripts/convert.py --audio path/to/audio.mp3
 ```
 
-![GAI workflow editor](agent/asset/image/screenshot/workflow_1.png)
+![GAI workflow editor](agent/asset/screenshot/workflow_1.png)
 
 Browse the [full catalog](.agents/skills/README.md); details are in [`agent/app/workflow/README.md`](agent/app/workflow/README.md).
 

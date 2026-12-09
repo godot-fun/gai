@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b7gimevvbnumc"
-path="res://.godot/imported/app_icon_1024.png-745caf440f32cccd61e6f58ae6c7e99b.ctex"
+uid="uid://cs0cdg2v73rmd"
+path="res://.godot/imported/gai_1.png-b47ec606e60a2fb4bc66fb591966a4de.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://agent/asset/image/logo/platform/apple/app_icon_1024.png"
-dest_files=["res://.godot/imported/app_icon_1024.png-745caf440f32cccd61e6f58ae6c7e99b.ctex"]
+source_file="res://agent/asset/screenshot/gai_1.png"
+dest_files=["res://.godot/imported/gai_1.png-b47ec606e60a2fb4bc66fb591966a4de.ctex"]
 
 [params]
 

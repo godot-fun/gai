@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://45870gwx2ng7"
-path="res://.godot/imported/logo_256.png-6a6e0d6a8e35d3378c7988132ed81260.ctex"
+uid="uid://bswuojxt222kk"
+path="res://.godot/imported/workflow_1.png-8e95442cc3f10efbaa3eb09434048a50.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://agent/asset/image/logo/logo_256.png"
-dest_files=["res://.godot/imported/logo_256.png-6a6e0d6a8e35d3378c7988132ed81260.ctex"]
+source_file="res://agent/asset/screenshot/workflow_1.png"
+dest_files=["res://.godot/imported/workflow_1.png-8e95442cc3f10efbaa3eb09434048a50.ctex"]
 
 [params]
 

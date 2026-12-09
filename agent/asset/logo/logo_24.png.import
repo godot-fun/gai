@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cf1f2x76ucr63"
-path="res://.godot/imported/maskable_512.png-5e019fe94a195281cdad8788b8b080c0.ctex"
+uid="uid://dmsvpw3ycqwjq"
+path="res://.godot/imported/logo_24.png-bdbd6855ede75294d4982226415eac5b.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://agent/asset/image/logo/platform/web/maskable_512.png"
-dest_files=["res://.godot/imported/maskable_512.png-5e019fe94a195281cdad8788b8b080c0.ctex"]
+source_file="res://agent/asset/logo/logo_24.png"
+dest_files=["res://.godot/imported/logo_24.png-bdbd6855ede75294d4982226415eac5b.ctex"]
 
 [params]
 

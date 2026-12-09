@@ -3,13 +3,13 @@ extends Object
 
 ## Loads the app logo with theme-aware AI lettering and accent colors.
 static func load_logo_image(
-	ai_color: Color,
 	scale: float = 1.0,
 	color_replacements: Dictionary = {}
 ) -> Image:
 	var svg_source := FileAccess.get_file_as_string("res://icon.svg")
 	if svg_source.is_empty():
 		return Image.new()
+	var ai_color := Color.WHITE if ThemeColor.is_dark_theme() else Color.BLACK
 	var colored_svg := svg_source.replace("#000000", "#" + ai_color.to_html(false))
 	var accent := ThemeColor.accent_theme_color()
 	var saturation := maxf(accent.s, 0.45)
@@ -34,7 +34,7 @@ static func load_logo_image(
 	return image
 
 
-## Loads the app logo as a texture using the caller-provided AI lettering color.
-static func load_logo(ai_color: Color) -> ImageTexture:
-	var image := load_logo_image(ai_color)
+## Loads the app logo as a texture using the active theme's AI lettering color.
+static func load_logo() -> ImageTexture:
+	var image := load_logo_image()
 	return ImageTexture.create_from_image(image) if not image.is_empty() else ImageTexture.new()

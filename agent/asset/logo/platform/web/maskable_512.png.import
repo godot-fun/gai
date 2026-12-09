@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://h3uc7dxablct"
-path="res://.godot/imported/play_store_512.png-fa653b6fb75c67d8ea783c3ebd9817f6.ctex"
+uid="uid://cf1f2x76ucr63"
+path="res://.godot/imported/maskable_512.png-0044c1d983ce04873f77f7e822003b7c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://agent/asset/image/logo/platform/google-play/play_store_512.png"
-dest_files=["res://.godot/imported/play_store_512.png-fa653b6fb75c67d8ea783c3ebd9817f6.ctex"]
+source_file="res://agent/asset/logo/platform/web/maskable_512.png"
+dest_files=["res://.godot/imported/maskable_512.png-0044c1d983ce04873f77f7e822003b7c.ctex"]
 
 [params]
 

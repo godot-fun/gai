@@ -153,8 +153,7 @@ func editor_icon(editor: EditorApplication) -> Texture2D:
 	var icon_path := editor.icon_path
 	var icon_size := ControlSize.icon_md
 	if icon_path == EditorDiscovery.CODE_ICON_PATH:
-		var ai_color := Color.WHITE if ThemeColor.is_dark_theme() else Color.BLACK
-		return IconStyle.square(LogoHelper.load_logo(ai_color), icon_size)
+		return IconStyle.square(LogoHelper.load_logo(), icon_size)
 	match icon_path.get_extension().to_lower():
 		"ico":
 			return IconStyle.square(ImageHelper.load_ico(icon_path, icon_size), icon_size)
