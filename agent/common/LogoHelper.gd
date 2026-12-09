@@ -4,9 +4,13 @@ extends Object
 const LOGO_SVG_PATH := "res://icon.svg"
 
 static var logo_svg_source: String = ""
-static var logo_svg_source_loaded: bool = false
-static var cached_logo_theme_key: String = ""
 static var cached_logo_texture: ImageTexture
+
+
+static func _static_init() -> void:
+	AgentEvents.events.theme_change_ready.connect(on_theme_change_ready)
+	AgentEvents.events.theme_color_change_ready.connect(on_theme_color_change_ready)
+	pass
 
 
 ## Loads the app logo with theme-aware AI lettering and accent colors.
@@ -56,21 +60,29 @@ static func load_logo_image_for_size(size: int) -> Image:
 
 
 static func load_logo_svg_source() -> String:
-	if logo_svg_source_loaded:
+	if not logo_svg_source.is_empty():
 		return logo_svg_source
 	logo_svg_source = FileUtils.read_file_to_string(LOGO_SVG_PATH)
-	logo_svg_source_loaded = true
 	return logo_svg_source
 
 
-## Loads the app logo as a texture using the active theme's AI lettering color.
+## Loads and returns the cached app logo texture using the active theme's colors.
 static func load_logo() -> ImageTexture:
-	var theme_key := "%d:%s" % [ThemeColor.current_theme, ThemeColor.accent_theme_color().to_html(false)]
-	if cached_logo_texture != null and cached_logo_theme_key == theme_key:
-		return cached_logo_texture
 	var image := load_logo_image()
 	if image == null:
 		return ImageTexture.new()
-	cached_logo_texture = ImageTexture.create_from_image(image)
-	cached_logo_theme_key = theme_key
+	if cached_logo_texture == null:
+		cached_logo_texture = ImageTexture.create_from_image(image)
+	else:
+		cached_logo_texture.update(image)
 	return cached_logo_texture
+
+
+static func on_theme_change_ready() -> void:
+	load_logo()
+	pass
+
+
+static func on_theme_color_change_ready() -> void:
+	load_logo()
+	pass
