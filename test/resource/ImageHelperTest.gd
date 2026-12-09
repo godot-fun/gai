@@ -18,6 +18,17 @@ func load_logo_test() -> void:
 	pass
 
 
+func load_logo_image_test() -> void:
+	var image := ImageHelper.load_logo_image(Color.WHITE, 0.25)
+	assert(not image.is_empty())
+	assert(image.get_size() == Vector2i(320, 320))
+	var recolored := ImageHelper.load_logo_image(Color.BLACK, 1.0, {"#23ffff": Color.RED, "#17dce9": Color.RED})
+	assert(not recolored.is_empty())
+	var pixel := recolored.get_pixel(300, 530)
+	assert(pixel.a > 0.8 and pixel.r > 0.8 and pixel.g < 0.2 and pixel.b < 0.2)
+	pass
+
+
 func create_placeholder_texture_test() -> void:
 	var texture := ImageHelper.create_placeholder_texture()
 	assert(texture != null)

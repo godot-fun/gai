@@ -147,6 +147,7 @@ func apply_theme() -> void:
 	app_theme.default_font = Fonts.regular()
 	app_theme.default_font_size = Typography.body_medium
 	theme = app_theme
+	apply_window_icon()
 	
 	chat_area_panel.add_theme_stylebox_override("panel", StyleBoxHelper.create_style_box_flat(Colors.app_background))
 	chat_area_panel.queue_redraw()
@@ -154,4 +155,15 @@ func apply_theme() -> void:
 	if OSUtils.is_windows():
 		NativeOS.apply_title_bar_dark_mode(DisplayServer.MAIN_WINDOW_ID, ThemeColor.is_dark_theme())
 		gdf.callable_deferred(apply_main_window_chrome)
+	pass
+
+
+func apply_window_icon() -> void:
+	var icon := ImageHelper.load_logo_image(
+		Color.WHITE if ThemeColor.is_dark_theme() else Color.BLACK,
+		0.25
+	)
+	if icon.is_empty():
+		return
+	DisplayServer.window_set_icon(icon, DisplayServer.MAIN_WINDOW_ID)
 	pass

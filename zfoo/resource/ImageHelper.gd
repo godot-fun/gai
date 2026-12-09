@@ -248,13 +248,46 @@ static func create_placeholder_texture(width: int = 160, height: int = 90) -> Im
 
 
 # ----------------------------------------------------------------------------------------------------------------------
-## Loads the app logo with theme-aware AI lettering. Pass [param ai_color] to override the theme default.
-static func load_logo(ai_color: Color = Color.WHITE if ThemeColor.is_dark_theme() else Color.BLACK) -> ImageTexture:
+## Loads the app logo as an Image with theme-aware AI lettering.
+## [param color_replacements] maps source SVG hex colors to replacement Color values.
+static func load_logo_image(
+	ai_color: Color = Color.WHITE if ThemeColor.is_dark_theme() else Color.BLACK,
+	scale: float = 1.0,
+	color_replacements: Dictionary = {}
+) -> Image:
 	var svg_source := FileAccess.get_file_as_string("res://icon.svg")
 	if svg_source.is_empty():
-		return ImageTexture.new()
+		return Image.new()
 	var colored_svg := svg_source.replace("#000000", "#" + ai_color.to_html(false))
+	var replacements := logo_theme_color_replacements()
+	for source_color in color_replacements:
+		replacements[String(source_color)] = color_replacements[source_color]
+	for source_color in replacements:
+		var target_color: Color = replacements[source_color]
+		colored_svg = colored_svg.replace(String(source_color), "#" + target_color.to_html(false))
 	var image := Image.new()
-	if image.load_svg_from_string(colored_svg) != OK:
-		return ImageTexture.new()
-	return ImageTexture.create_from_image(image)
+	if image.load_svg_from_string(colored_svg, maxf(scale, 0.01)) != OK:
+		return Image.new()
+	return image
+
+
+## Maps the SVG's original blue/cyan palette to the current application accent hue.
+static func logo_theme_color_replacements() -> Dictionary:
+	var accent := ThemeColor.accent_theme_color()
+	var saturation := maxf(accent.s, 0.45)
+	return {
+		"#3199df": Color.from_hsv(accent.h, clampf(saturation * 0.84, 0.0, 1.0), 0.90),
+		"#55a5dc": Color.from_hsv(accent.h, clampf(saturation * 0.70, 0.0, 1.0), 0.80),
+		"#2f8fd1": Color.from_hsv(accent.h, clampf(saturation * 0.94, 0.0, 1.0), 0.67),
+		"#9bd4f3": Color.from_hsv(accent.h, clampf(saturation * 0.36, 0.0, 1.0), 0.97),
+		"#5bafe5": Color.from_hsv(accent.h, clampf(saturation * 0.28, 0.0, 1.0), 0.84),
+		"#186eb2": Color.from_hsv(accent.h, clampf(saturation * 0.92, 0.0, 1.0), 0.48),
+		"#23ffff": Color.from_hsv(accent.h, clampf(saturation * 0.95, 0.0, 1.0), 1.0),
+		"#17dce9": Color.from_hsv(accent.h, clampf(saturation * 0.86, 0.0, 1.0), 0.90),
+	}
+
+
+## Loads the app logo as a texture with theme-aware AI lettering. Pass [param ai_color] to override the theme default.
+static func load_logo(ai_color: Color = Color.WHITE if ThemeColor.is_dark_theme() else Color.BLACK) -> ImageTexture:
+	var image := load_logo_image(ai_color)
+	return ImageTexture.create_from_image(image) if not image.is_empty() else ImageTexture.new()
