@@ -361,6 +361,8 @@
       "placeholder": "Search chat history",
       "global": "Global",
       "global_help": "Search all saved chats. Turn off to search only the current chat.",
+      "match_word": "Match whole words",
+      "match_word_help": "Only match complete words, ignoring hits inside longer words.",
       "hint": "Type to search saved chats",
       "loading": "Loading saved chats…",
       "empty": "No saved chats",
