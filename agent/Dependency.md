@@ -18,8 +18,8 @@ Install and register per [`.agents/skills/dependency-manager.md`](../.agents/ski
 
 1. Read the repository root `project.godot` as text.
 2. Under `[application]`, parse `config/features` (a `PackedStringArray`).
-3. The **engine feature version** is the first array element that looks like `MAJOR.MINOR` (digits and one dot, e.g. `4.6`). Ignore entries such as `GL Compatibility`.
-4. Download **Godot stable** for that line: choose the **latest stable patch release** whose version starts with that `MAJOR.MINOR` (same minor as the feature tag, not a newer minor).
+3. The **engine feature version** is the first array element that looks like `MAJOR.MINOR` (digits and one dot, e.g. `4.8`). Ignore entries such as `GL Compatibility`.
+4. Download **Godot stable** for that line: choose the **latest stable patch release** whose version starts with that `MAJOR.MINOR` (same minor as the feature tag, not a newer minor). If that feature line has not reached stable yet, use the latest official pre-release for the same line and replace it with the first stable patch when available.
 
 ### Install under `.dependency/`
 

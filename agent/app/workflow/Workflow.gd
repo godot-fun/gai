@@ -150,7 +150,7 @@ func style_palette_tree() -> void:
 	pass
 
 
-## Tree and GraphEdit expose their scroll bars as internal children in Godot 4.6.
+## Tree and GraphEdit expose their scroll bars as internal children in Godot 4.8.
 func style_internal_scroll_bars(node: Node) -> void:
 	for child: Node in node.get_children(true):
 		if child is ScrollBar:

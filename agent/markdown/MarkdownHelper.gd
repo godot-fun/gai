@@ -5,7 +5,7 @@ extends Object
 ##
 ## TODO
 ## ----
-## Transient substring highlight (e.g. chat search jump). Godot 4.6 stable only exposes
+## Transient substring highlight (e.g. chat search jump). Godot 4.8 only exposes
 ## [method RichTextLabel.select_all] and [method RichTextLabel.deselect] — no range
 ## [code]select(from, to)[/code]. Wait for engine PR godotengine/godot#84715 (proposal
 ## godotengine/godot-proposals#5517), then add:

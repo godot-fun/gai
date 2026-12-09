@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img alt="Godot 4.6" src="https://img.shields.io/badge/Godot-4.6-478cbf?logo=godotengine&logoColor=white">
+  <img alt="Godot 4.8" src="https://img.shields.io/badge/Godot-4.8-478cbf?logo=godotengine&logoColor=white">
   <img alt="GDExtension" src="https://img.shields.io/badge/GDExtension-godot--cpp-00599c?logo=cplusplus&logoColor=white">
   <img alt="Python 3.14" src="https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white">
   <img alt="Node.js 24" src="https://img.shields.io/badge/Node.js-24-5FA04E?logo=nodedotjs&logoColor=white">
@@ -51,7 +51,7 @@ Hand [`agent/Dependency.md`](agent/Dependency.md) to a coding agent — it provi
 
 | Way | How | Difference |
 | --- | --- | --- |
-| **Editor** (simplest) | Open the project in Godot 4.6, open `agent/Agent.tscn`, run the scene | No auto pull or re-import; `user://` stays with your OS profile and data goes to `.gai_temp/` |
+| **Editor** (simplest) | Open the project in Godot 4.8, open `agent/Agent.tscn`, run the scene | No auto pull or re-import; `user://` stays with your OS profile and data goes to `.gai_temp/` |
 | **Launcher** | `agent.bat` | Pulls, re-imports, starts; keeps `user://` and data inside `.gai/` |
 
 ## ✨ Why it feels different
@@ -108,7 +108,7 @@ Browse the [full catalog](.agents/skills/README.md); details are in [`agent/app/
 
 ## 🧱 The Godot framework
 
-The app is built on `zfoo/` — a standalone GDScript framework that ships in this repo, not vendored glue. It is usable outside GAI: copy or [sync](sync-godot-framework.ps1) it into any Godot 4.6 project.
+The app is built on `zfoo/` — a standalone GDScript framework that ships in this repo, not vendored glue. It is usable outside GAI: copy or [sync](sync-godot-framework.ps1) it into any Godot 4.8 project.
 
 | Module | What it gives you |
 | --- | --- |

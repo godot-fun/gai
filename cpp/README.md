@@ -1,6 +1,6 @@
 # C++ (godot-cpp)
 
-GAI supports [godot-cpp](https://github.com/godotengine/godot-cpp) GDExtensions for Godot 4.6. Native classes live under `cpp/` and are loaded through `gai_cpp.gdextension`.
+GAI supports [godot-cpp](https://github.com/godotengine/godot-cpp) GDExtensions for Godot 4.8. Native classes live under `cpp/` and are loaded through `gai_cpp.gdextension`.
 
 ## Layout
 
@@ -27,7 +27,7 @@ These are the pieces that wire godot-cpp into this Godot project. Business class
 | --- | --- |
 | [`.godot/extension_list.cfg`](../.godot/extension_list.cfg) | Tells Godot **which** `.gdextension` files to load at startup. One line: `res://cpp/gai_cpp.gdextension`. Committed so headless/CI work without opening the editor first. |
 | [`cpp/gai_cpp.gdextension`](gai_cpp.gdextension) | GDExtension manifest: `entry_symbol`, Godot version, and **per-platform library paths** under `bin/`. Godot reads this; it does not compile anything. |
-| [`cpp/SConstruct`](SConstruct) | SCons build entry. Points at `../.dependency/godot-cpp`, sets `api_version=4.6`, compiles `src/*.cpp`, writes `bin/<platform>/gai_cpp.*.dll\|so\|dylib`. |
+| [`cpp/SConstruct`](SConstruct) | SCons build entry. Points at `../.dependency/godot-cpp`, sets `api_version=4.8`, compiles `src/*.cpp`, writes `bin/<platform>/gai_cpp.*.dll\|so\|dylib`. |
 | [`cpp/src/register_types.cpp`](src/register_types.cpp) | C++ entry matching `entry_symbol` (`gai_cpp_library_init`). Registers classes with `ClassDB`, creates/destroys the `GlobalHotkey` and `NativeOS` Engine singletons on init/terminate. |
 | [`.dependency/godot-cpp/`](../.dependency/godot-cpp/) | Upstream bindings (not in git). Headers + static lib your extension links against. Clone once per machine. |
 | [`cpp/bin/<platform>/…`](bin/) | Built shared library that `[libraries]` in the `.gdextension` file points to. Without a matching binary, native classes never appear in GDScript. |
@@ -52,7 +52,7 @@ Build order when developing C++:
 
 ## Prerequisites
 
-- Godot **4.6+** (matches `compatibility_minimum` and `api_version=4.6`)
+- Godot **4.8+** (matches `compatibility_minimum` and `api_version=4.8`)
 - Visual Studio C++ toolset (Windows), or clang / gcc on other platforms
 - Default Python at `.dependency/python/` (manifest entry `python`)
 - SCons at `.dependency/scons/` — its `.venv` is created from `.dependency/python/`, not host Python
@@ -65,7 +65,7 @@ Always invoke the SCons binary under `.dependency/scons/.venv/` (see Build). Do 
 .dependency\python\python.exe -m venv .dependency\scons\.venv
 .dependency\scons\.venv\Scripts\python.exe -m pip install scons
 
-# godot-cpp: master + api_version=4.6 (see Build). Depth-1 clone is enough to compile.
+# godot-cpp: master + api_version=4.8 (see Build). Depth-1 clone is enough to compile.
 git clone --depth 1 https://github.com/godotengine/godot-cpp.git .dependency/godot-cpp
 ```
 
@@ -75,13 +75,13 @@ From `cpp/`, in a Visual Studio Developer shell (or after `vcvars64.bat`):
 
 ```bash
 cd cpp
-..\.dependency\scons\.venv\Scripts\scons.exe api_version=4.6 target=template_debug
+..\.dependency\scons\.venv\Scripts\scons.exe api_version=4.8 target=template_debug
 ```
 
 Release (needed for exported games; debug DLL alone is not enough):
 
 ```bash
-..\.dependency\scons\.venv\Scripts\scons.exe api_version=4.6 target=template_release
+..\.dependency\scons\.venv\Scripts\scons.exe api_version=4.8 target=template_release
 ```
 
 The Windows **debug** DLL under `cpp/bin/windows/` is committed so a fresh clone can run/tests without compiling. After changing C++ sources, rebuild and commit the updated DLL when you want others to pick it up without building.
