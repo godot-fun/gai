@@ -51,16 +51,29 @@ static func preview_text(body: String, preview_lines: int = PREVIEW_LINES) -> St
 	return text
 
 
-## Pins the window to the wrapped rows the tail needs, capped at [param preview_lines], so streaming
-## text can only grow the bubble, and scrolls to the end like `tail -f`. Before the first layout the
-## TextEdit counts logical lines — a lower bound — and clamps the scroll, so a body measured that
-## early shows the start of the tail text until the next refresh.
+## Pins the window to [param preview_lines] wrapped rows and scrolls to the end like `tail -f`, so
+## streaming text can only grow the bubble. The TextEdit fits its own content height and
+## [member Control.custom_maximum_size] caps that height, so no row counting happens here; the wheel
+## is passed on to the chat list because this window follows the tail by itself.
 static func pin_window(body_control: TextEdit, preview_lines: int) -> void:
-	var total_rows := body_control.get_total_visible_line_count()
-	body_control.scroll_fit_content_height = false
-	body_control.custom_minimum_size.y = float(clampi(total_rows, 1, preview_lines)) * row_height(body_control)
+	body_control.scroll_fit_content_height = true
+	body_control.custom_maximum_size.y = float(preview_lines) * row_height(body_control)
+	body_control.mouse_force_pass_scroll_events = true
 	# `scroll_vertical` counts wrapped rows, so the line count reaches the very end.
-	body_control.scroll_vertical = total_rows
+	body_control.scroll_vertical = body_control.get_total_visible_line_count()
+	hide_scroll_bar(body_control)
+	pass
+
+
+## The window pins itself to the tail, so a scrollbar would only blink in and out as the tail grows
+## past the cap; empty styleboxes leave the bar zero-width and unpainted at every theme change
+## instead of fighting its visibility, which the TextEdit re-decides on every text update.
+static func hide_scroll_bar(body_control: TextEdit) -> void:
+	var bar := body_control.get_v_scroll_bar()
+	if bar.has_theme_stylebox_override(&"grabber"):
+		return
+	for slot: StringName in [&"scroll", &"grabber", &"grabber_highlight", &"grabber_pressed"]:
+		bar.add_theme_stylebox_override(slot, StyleBoxCache.empty)
 	pass
 
 

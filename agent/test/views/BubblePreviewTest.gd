@@ -99,6 +99,43 @@ func short_preview_has_no_blank_rows_test() -> void:
 	pass
 
 
+## The window follows the tail by itself, so the mouse wheel has to keep scrolling the chat list, and
+## the pinned height comes from the maximum size rather than a hand-computed row count.
+func preview_window_leaves_scrolling_to_chat_test() -> void:
+	var host := add_host()
+	await settled()
+	var entry := ChatEntry.new(ChatEntry.KIND_THINKING, ChatEntry.TITLE_THINKING, "%s\n%s\n%s" % [LINE, LINE, LINE])
+	var bubble := ThinkingBubble.new()
+	bubble.apply(1, entry)
+	host.add_child(bubble)
+	await settled()
+
+	assert(bubble.body.scroll_fit_content_height)
+	assert(bubble.body.mouse_force_pass_scroll_events)
+	assert(is_equal_approx(bubble.body.custom_maximum_size.y,
+		float(PREVIEW_LINES) * BubblePreview.row_height(bubble.body)))
+	host.queue_free()
+	pass
+
+
+## The window pins itself to the tail, so its own scrollbar must stay hidden instead of blinking in
+## and out every time the streaming tail grows past the cap.
+func preview_window_hides_its_scrollbar_test() -> void:
+	var host := add_host()
+	await settled()
+	var entry := ChatEntry.new(ChatEntry.KIND_THINKING, ChatEntry.TITLE_THINKING, "%s\n%s\n%s" % [LINE, LINE, LINE])
+	var bubble := ThinkingBubble.new()
+	bubble.apply(1, entry)
+	host.add_child(bubble)
+	await settled()
+
+	var bar := bubble.body.get_v_scroll_bar()
+	assert(bar.has_theme_stylebox_override(&"grabber"))
+	assert(bar.size.x == 0.0)
+	host.queue_free()
+	pass
+
+
 ## Bubble kinds are built by the factory before they enter the tree; the plain Label still
 ## needs to get a natural layout after it is attached.
 func loaded_entry_sizes_its_window_test() -> void:
