@@ -167,8 +167,8 @@ func apply_main_window_chrome() -> void:
 
 
 func apply_window_icon() -> void:
-	var icon := LogoHelper.load_logo_image(0.25)
-	if icon.is_empty():
+	var icon := LogoHelper.load_logo_image_for_size(ControlSize.image_md)
+	if icon == null:
 		return
 	DisplayServer.window_set_icon(icon, DisplayServer.MAIN_WINDOW_ID)
 	pass

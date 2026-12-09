@@ -17,13 +17,12 @@ func logo_load_test() -> void:
 
 
 func logo_load_image_test() -> void:
-	var image := LogoHelper.load_logo_image(0.25)
-	assert(not image.is_empty())
+	var image := LogoHelper.load_logo_image_for_size(ControlSize.IMAGE_MD)
+	assert(image != null)
 	assert(image.get_size() == Vector2i(320, 320))
-	var recolored := LogoHelper.load_logo_image(1.0, {"#23ffff": Color.RED, "#17dce9": Color.RED})
-	assert(not recolored.is_empty())
-	var pixel := recolored.get_pixel(300, 530)
-	assert(pixel.a > 0.8 and pixel.r > 0.8 and pixel.g < 0.2 and pixel.b < 0.2)
+	var full_size_image := LogoHelper.load_logo_image()
+	assert(full_size_image != null)
+	assert(full_size_image.get_size() == Vector2i(1280, 1280))
 	pass
 func assert_logo_ai_color(texture: ImageTexture, expected: Color) -> void:
 	assert(texture != null)

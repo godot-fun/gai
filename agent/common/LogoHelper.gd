@@ -11,12 +11,11 @@ static var cached_logo_texture: ImageTexture
 
 ## Loads the app logo with theme-aware AI lettering and accent colors.
 static func load_logo_image(
-	scale: float = 1.0,
-	color_replacements: Dictionary = {}
+	scale: float = 1.0
 ) -> Image:
 	var svg_source := load_logo_svg_source()
 	if svg_source.is_empty():
-		return Image.new()
+		return null
 	var ai_color := Color.WHITE if ThemeColor.is_dark_theme() else Color.BLACK
 	var colored_svg := svg_source.replace("#000000", "#" + ai_color.to_html(false))
 	var accent := ThemeColor.accent_theme_color()
@@ -31,14 +30,28 @@ static func load_logo_image(
 		"#23ffff": Color.from_hsv(accent.h, clampf(saturation * 0.95, 0.0, 1.0), 1.0),
 		"#17dce9": Color.from_hsv(accent.h, clampf(saturation * 0.86, 0.0, 1.0), 0.90),
 	}
-	for source_color in color_replacements:
-		replacements[String(source_color)] = color_replacements[source_color]
 	for source_color in replacements:
 		var target_color: Color = replacements[source_color]
 		colored_svg = colored_svg.replace(String(source_color), "#" + target_color.to_html(false))
 	var image := Image.new()
 	if image.load_svg_from_string(colored_svg, maxf(scale, 0.01)) != OK:
-		return Image.new()
+		return null
+	return image
+
+
+## Loads the app logo rasterized to fit inside a square target size.
+static func load_logo_image_for_size(size: int) -> Image:
+	if size <= 0:
+		return null
+	var image := load_logo_image()
+	if image == null:
+		return null
+	var source_size := image.get_size()
+	var scale := minf(float(size) / source_size.x, float(size) / source_size.y)
+	var target_size := Vector2i(
+		maxi(1, roundi(float(source_size.x) * scale)),
+		maxi(1, roundi(float(source_size.y) * scale)))
+	image.resize(target_size.x, target_size.y, Image.INTERPOLATE_LANCZOS)
 	return image
 
 
@@ -56,7 +69,7 @@ static func load_logo() -> ImageTexture:
 	if cached_logo_texture != null and cached_logo_theme_key == theme_key:
 		return cached_logo_texture
 	var image := load_logo_image()
-	if image.is_empty():
+	if image == null:
 		return ImageTexture.new()
 	cached_logo_texture = ImageTexture.create_from_image(image)
 	cached_logo_theme_key = theme_key
