@@ -361,6 +361,8 @@
       "placeholder": "搜索聊天内容",
       "global": "全局",
       "global_help": "搜索所有已保存的聊天，关闭后只搜索当前会话",
+      "match_case": "匹配大小写",
+      "match_case_help": "区分大小写，只在大小写也完全一致时才命中",
       "match_word": "全词匹配",
       "match_word_help": "只匹配完整的单词，不再命中更长单词中的部分",
       "hint": "输入关键词搜索已保存的聊天",

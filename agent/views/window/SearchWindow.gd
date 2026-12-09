@@ -3,20 +3,24 @@ class_name SearchWindow
 extends CommonWindow
 
 const MAX_RESULTS := 100
+## Visible snippet length, and how much context to keep before the hit.
 const MAX_SNIPPET_LENGTH := 260
+const SNIPPET_LEAD := 48
 ## Typing pause before the scan runs — it walks every entry of every session, so per-keystroke is too heavy.
 const SEARCH_DEBOUNCE_MILLIS := 1000
 const QUERY_ICON_PATH := "res://agent/asset/image/ui/search.svg"
 const GLOBAL_ICON_PATH := "res://agent/asset/image/ui/public.svg"
 const MATCH_WORD_ICON_PATH := "res://agent/asset/image/ui/match_word.svg"
-## ASCII word characters for whole-word matching. The haystack is lowercased, so the uppercase half of `\w`
-## is not needed; anything else — punctuation, spaces, CJK — counts as a word boundary.
-const WORD_CHARACTERS := "abcdefghijklmnopqrstuvwxyz0123456789_"
+const MATCH_CASE_ICON_PATH := "res://agent/asset/image/ui/match_case.svg"
+## ASCII word characters for whole-word matching; anything else — punctuation, spaces, CJK — counts as a
+## word boundary.
+const WORD_CHARACTERS := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
 const GROUP_NAME: StringName = &"search_window"
 
 static var query: String = ""
 
 var query_input: PrefixLineEdit
+var match_case_button: Button
 var match_word_button: Button
 var global_search_button: Button
 var status_label: Label
@@ -64,9 +68,11 @@ func build_window() -> void:
 	var toggle_row := HBoxContainer.new()
 	toggle_row.add_theme_constant_override("separation", Margin.ma_0)
 	query_row.add_child(toggle_row)
-	match_word_button = make_search_toggle_button(SearchSetting.get_match_word(), on_match_word_toggled)
+	match_case_button = make_search_toggle_button(MATCH_CASE_ICON_PATH, SearchSetting.get_match_case(), on_match_case_toggled)
+	toggle_row.add_child(match_case_button)
+	match_word_button = make_search_toggle_button(MATCH_WORD_ICON_PATH, SearchSetting.get_match_word(), on_match_word_toggled)
 	toggle_row.add_child(match_word_button)
-	global_search_button = make_search_toggle_button(SearchSetting.get_global(), on_global_search_toggled)
+	global_search_button = make_search_toggle_button(GLOBAL_ICON_PATH, SearchSetting.get_global(), on_global_search_toggled)
 	toggle_row.add_child(global_search_button)
 	status_label = Label.new()
 	status_label.add_theme_font_size_override("font_size", Typography.label_small)
@@ -98,8 +104,9 @@ func apply_theme() -> void:
 	status_label.add_theme_color_override("font_color", Colors.secondary_text)
 	style_results_scroll()
 	query_input.apply_theme_style()
-	style_search_toggle_button(match_word_button, MATCH_WORD_ICON_PATH)
-	style_search_toggle_button(global_search_button, GLOBAL_ICON_PATH)
+	style_search_toggle_button(match_case_button)
+	style_search_toggle_button(match_word_button)
+	style_search_toggle_button(global_search_button)
 	pass
 
 
@@ -110,13 +117,20 @@ func style_content() -> void:
 
 
 ## Builds one of the bare icon switches beside the query field: a toggle with no card, no outline and no
-## fill in any state, so nothing but the glyph shows.
-func make_search_toggle_button(pressed: bool, on_toggled: Callable) -> Button:
+## fill in any state, so nothing but the glyph shows. The glyph is rasterized white once, here, and
+## recolored by the per-state overrides in [method style_search_toggle_button], so a theme change never
+## re-parses the SVG.
+func make_search_toggle_button(icon_path: String, pressed: bool, on_toggled: Callable) -> Button:
 	var button := Button.new()
 	button.toggle_mode = true
 	button.button_pressed = pressed
 	button.focus_mode = Control.FOCUS_NONE
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.icon = ImageHelper.tint_svg(icon_path, Color.WHITE, ButtonStyle.ICON_RASTER_SCALE)
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.expand_icon = false
+	button.add_theme_constant_override("icon_max_width", ControlSize.icon_lg)
+	button.add_theme_constant_override("icon_max_height", ControlSize.icon_lg)
 	button.toggled.connect(on_toggled)
 	return button
 
@@ -125,27 +139,25 @@ func make_search_toggle_button(pressed: bool, on_toggled: Callable) -> Button:
 ## while on — and a [member BaseButton.toggle_mode] button keeps the "pressed" state for as long as it
 ## stays on, so the engine already picks [code]icon_pressed_color[/code] without extra bookkeeping.
 ## The wording lives in the tooltip because the button has neither a label nor visible chrome.
-func style_search_toggle_button(button: Button, icon_path: String) -> void:
-	var accent := ThemeColor.accent_theme_color()
+func style_search_toggle_button(button: Button) -> void:
 	button.text = ""
 	button.flat = true
 	button.custom_minimum_size = ControlSize.square(ControlSize.md)
 	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	button.icon = ImageHelper.tint_svg(icon_path, Color.WHITE, ButtonStyle.ICON_RASTER_SCALE)
-	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	button.expand_icon = false
-	button.add_theme_constant_override("icon_max_width", ControlSize.icon_lg)
-	button.add_theme_constant_override("icon_max_height", ControlSize.icon_lg)
-	ButtonStyle.apply_icon_colors(button, Colors.secondary_text, Colors.primary_text, accent)
-	# Every state box stays empty: the button is only a hit area around the glyph, so no chrome may
-	# leak in from the default theme on hover, press, focus, or when disabled.
+	ButtonStyle.apply_icon_colors(button, Colors.secondary_text, Colors.primary_text, ThemeColor.accent_theme_color())
+	# The button is only a hit area around the glyph, so all six state boxes are the same empty box: no
+	# chrome may leak in from the default theme on hover, press, focus, or when disabled. Replaying one
+	# transparent resource across every state avoids five throwaway duplicates.
 	var chrome := StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT)
-	ButtonStyle.apply_style(button, chrome, chrome.duplicate(), chrome.duplicate(), chrome.duplicate(),
-		chrome.duplicate(), chrome.duplicate())
+	ButtonStyle.apply_style(button, chrome, chrome, chrome, chrome, chrome, chrome)
 	pass
 
 
 ## The buttons carry no text, so their tooltips name the switch as well as explaining what it does.
+func match_case_tooltip() -> String:
+	return I18n.t("agent.search.match_case") + " — " + I18n.t("agent.search.match_case_help")
+
+
 func match_word_tooltip() -> String:
 	return I18n.t("agent.search.match_word") + " — " + I18n.t("agent.search.match_word_help")
 
@@ -214,6 +226,7 @@ func style_result_labels(result: Button) -> void:
 func apply_locale() -> void:
 	title = I18n.t("agent.search.title")
 	query_input.line_edit.placeholder_text = I18n.t("agent.search.placeholder")
+	match_case_button.tooltip_text = match_case_tooltip()
 	match_word_button.tooltip_text = match_word_tooltip()
 	global_search_button.tooltip_text = global_search_tooltip()
 	if not query_input.line_edit.editable:
@@ -252,6 +265,12 @@ func on_global_search_toggled(pressed: bool) -> void:
 	pass
 
 
+func on_match_case_toggled(pressed: bool) -> void:
+	SearchSetting.set_match_case(pressed)
+	rerun_search()
+	pass
+
+
 func on_match_word_toggled(pressed: bool) -> void:
 	SearchSetting.set_match_word(pressed)
 	rerun_search()
@@ -266,7 +285,7 @@ func rerun_search() -> void:
 
 
 func search(raw_query: String) -> void:
-	var needle := raw_query.strip_edges().to_lower()
+	var needle := raw_query.strip_edges()
 	if needle.is_empty():
 		clear_results()
 		status_label.text = I18n.t("agent.search.hint")
@@ -296,6 +315,7 @@ func search(raw_query: String) -> void:
 		query_input.line_edit.grab_focus()
 	clear_results()
 	var whole_word := match_word_button.button_pressed
+	var match_case := match_case_button.button_pressed
 	var match_count := 0
 	for session_id: int in session_ids:
 		if match_count >= MAX_RESULTS:
@@ -305,9 +325,10 @@ func search(raw_query: String) -> void:
 			continue
 		for entry_index: int in session.chat_entries.size():
 			var entry: ChatEntry = session.chat_entries[entry_index]
-			if find_match(entry.body.to_lower(), needle, whole_word) < 0:
+			var match_index := find_match(entry.body, needle, whole_word, match_case)
+			if match_index < 0:
 				continue
-			append_result(session.id, entry_index, entry, needle, whole_word)
+			append_result(session.id, entry_index, entry, match_index)
 			match_count += 1
 			if match_count >= MAX_RESULTS:
 				break
@@ -316,24 +337,25 @@ func search(raw_query: String) -> void:
 	pass
 
 
-## Index of the first hit in [param haystack_lower], or -1. With [param whole_word] the hit also has to
-## stand alone: neither neighbour may be a word character, so "cat" stops matching "concatenate".
-## Non-ASCII neighbours count as boundaries, which leaves CJK queries — where words are not space
-## separated — as plain substring searches.
-static func find_match(haystack_lower: String, needle: String, whole_word: bool) -> int:
-	var index := haystack_lower.find(needle)
+## Index of the first hit in [param haystack], or -1. Case is ignored unless [param match_case] is set —
+## that is [method String.findn] versus [method String.find], so neither side is folded by hand. With
+## [param whole_word] the hit also has to stand alone: neither neighbour may be a word character, so
+## "cat" stops matching "concatenate". Non-ASCII neighbours count as boundaries, which leaves CJK
+## queries — where words are not space separated — as plain substring searches.
+static func find_match(haystack: String, needle: String, whole_word: bool, match_case: bool = false) -> int:
+	var index := haystack.find(needle) if match_case else haystack.findn(needle)
 	while whole_word and index >= 0:
 		var before := index - 1
 		var after := index + needle.length()
-		var starts_word := before >= 0 and WORD_CHARACTERS.contains(haystack_lower[before])
-		var ends_word := after < haystack_lower.length() and WORD_CHARACTERS.contains(haystack_lower[after])
+		var starts_word := before >= 0 and WORD_CHARACTERS.contains(haystack[before])
+		var ends_word := after < haystack.length() and WORD_CHARACTERS.contains(haystack[after])
 		if not starts_word and not ends_word:
 			break
-		index = haystack_lower.find(needle, index + 1)
+		index = haystack.find(needle, index + 1) if match_case else haystack.findn(needle, index + 1)
 	return index
 
 
-func append_result(session_id: int, entry_index: int, entry: ChatEntry, needle: String, whole_word: bool) -> void:
+func append_result(session_id: int, entry_index: int, entry: ChatEntry, match_index: int) -> void:
 	var result := Button.new()
 	result.custom_minimum_size = Vector2(0, ControlSize.xl)
 	var column := VBoxContainer.new()
@@ -353,7 +375,7 @@ func append_result(session_id: int, entry_index: int, entry: ChatEntry, needle: 
 	snippet_label.name = "Snippet"
 	snippet_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	snippet_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	snippet_label.text = make_snippet(entry.body, needle, whole_word)
+	snippet_label.text = make_snippet(entry.body, match_index)
 	column.add_child(snippet_label)
 	style_result_button(result)
 	result.pressed.connect(on_result_pressed.bind(session_id, entry_index))
@@ -361,11 +383,13 @@ func append_result(session_id: int, entry_index: int, entry: ChatEntry, needle: 
 	pass
 
 
-func make_snippet(body: String, needle: String, whole_word: bool) -> String:
-	var one_line := body.replace("\r", " ").replace("\n", " ").replace("\t", " ").strip_edges()
-	var match_index := find_match(one_line.to_lower(), needle, whole_word)
-	var start := maxi(0, match_index - 48)
-	return one_line.substr(start, MAX_SNIPPET_LENGTH)
+## Cuts a window around the hit, then collapses whitespace inside that window only. Collapsing the whole
+## entry first would run three full-string passes per row just to slice a few characters out of it, and
+## the hit is already located by the time a row is built.
+func make_snippet(body: String, match_index: int) -> String:
+	var start := maxi(0, match_index - SNIPPET_LEAD)
+	var one_line := body.substr(start, MAX_SNIPPET_LENGTH * 2).replace("\r", " ").replace("\n", " ").replace("\t", " ").strip_edges()
+	return one_line.substr(0, MAX_SNIPPET_LENGTH)
 
 
 func on_result_pressed(session_id: int, entry_index: int) -> void:
