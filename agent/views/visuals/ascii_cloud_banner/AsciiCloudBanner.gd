@@ -49,8 +49,8 @@ func _ready() -> void:
 	surface.material = cloud_material
 	add_child(surface)
 	resized.connect(update_resolution)
-	gdf.events.theme_changed.connect(update_theme_presentation)
-	gdf.events.theme_color_changed.connect(update_theme_presentation)
+	AgentEvents.events.theme_changed.connect(update_theme_presentation)
+	AgentEvents.events.theme_color_changed.connect(update_theme_presentation)
 	update_resolution()
 	update_theme_presentation()
 	apply_shader_state()

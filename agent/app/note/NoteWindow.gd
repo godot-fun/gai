@@ -15,7 +15,7 @@ var open_on_startup_check: CheckButton
 
 func _init() -> void:
 	super()
-	gdf.events.locale_changed.connect(apply_locale)
+	AgentEvents.events.locale_changed.connect(apply_locale)
 	gdf.events.application_end.connect(save_note)
 	build_layout()
 	apply_theme()

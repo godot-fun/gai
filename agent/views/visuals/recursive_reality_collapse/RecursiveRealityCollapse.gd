@@ -39,7 +39,7 @@ func _ready() -> void:
 	reality_material.set_shader_parameter("accent_color", ThemeColor.accent_theme_color())
 	screen_rect.material = reality_material
 	add_child(screen_rect)
-	gdf.events.theme_color_changed.connect(update_accent_color)
+	AgentEvents.events.theme_color_changed.connect(update_accent_color)
 	apply_shader_state()
 	pass
 

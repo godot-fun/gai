@@ -127,8 +127,8 @@ func _ready() -> void:
 	button_group = ButtonGroup.new()
 	build_ui()
 	build_sample_buttons()
-	gdf.events.theme_changed.connect(apply_theme)
-	gdf.events.theme_color_changed.connect(apply_theme)
+	AgentEvents.events.theme_changed.connect(apply_theme)
+	AgentEvents.events.theme_color_changed.connect(apply_theme)
 	select_sample(0)
 	apply_theme()
 	pass

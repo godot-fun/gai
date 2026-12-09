@@ -12,9 +12,9 @@ func _init() -> void:
 	ok_button_text = I18n.t("common.select")
 	get_cancel_button().text = I18n.t("common.cancel")
 	dir_selected.connect(on_dir_selected)
-	gdf.events.locale_changed.connect(apply_locale)
-	gdf.events.theme_changed.connect(apply_theme)
-	gdf.events.theme_color_changed.connect(apply_theme)
+	AgentEvents.events.locale_changed.connect(apply_locale)
+	AgentEvents.events.theme_changed.connect(apply_theme)
+	AgentEvents.events.theme_color_changed.connect(apply_theme)
 	apply_theme()
 	pass
 

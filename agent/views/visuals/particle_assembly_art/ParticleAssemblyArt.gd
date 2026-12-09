@@ -79,8 +79,8 @@ func _ready() -> void:
 	setup_shader_field()
 	build_forms()
 	build_particles()
-	gdf.events.theme_changed.connect(on_visual_theme_changed)
-	gdf.events.theme_color_changed.connect(on_visual_theme_changed)
+	AgentEvents.events.theme_changed.connect(on_visual_theme_changed)
+	AgentEvents.events.theme_color_changed.connect(on_visual_theme_changed)
 	pass
 
 

@@ -98,7 +98,7 @@ func _ready() -> void:
 	build_surface()
 	update_render_size()
 	resized.connect(update_render_size)
-	gdf.events.theme_changed.connect(update_theme_presentation)
+	AgentEvents.events.theme_changed.connect(update_theme_presentation)
 	update_theme_presentation()
 	apply_star_state()
 	pass

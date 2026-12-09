@@ -84,8 +84,8 @@ var target_flow_failure: float = 0.0
 func _ready() -> void:
 	super._ready()
 	build_flow_field()
-	gdf.events.theme_changed.connect(sync_flow_palette)
-	gdf.events.theme_color_changed.connect(sync_flow_palette)
+	AgentEvents.events.theme_changed.connect(sync_flow_palette)
+	AgentEvents.events.theme_color_changed.connect(sync_flow_palette)
 	pass
 
 

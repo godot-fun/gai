@@ -20,10 +20,10 @@ func build_node() -> void:
 		output_port_id = node_def.outputs[0].id
 
 	output_slot_indices[output_port_id] = get_child_count() - 1
-	if not gdf.events.theme_changed.is_connected(on_visual_theme_changed):
-		gdf.events.theme_changed.connect(on_visual_theme_changed)
-	if not gdf.events.theme_color_changed.is_connected(on_visual_theme_changed):
-		gdf.events.theme_color_changed.connect(on_visual_theme_changed)
+	if not AgentEvents.events.theme_changed.is_connected(on_visual_theme_changed):
+		AgentEvents.events.theme_changed.connect(on_visual_theme_changed)
+	if not AgentEvents.events.theme_color_changed.is_connected(on_visual_theme_changed):
+		AgentEvents.events.theme_color_changed.connect(on_visual_theme_changed)
 	call_deferred("refresh_output_slot", get_batch_item_type())
 	pass
 

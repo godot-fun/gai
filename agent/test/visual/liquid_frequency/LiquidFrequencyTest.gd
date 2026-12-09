@@ -330,7 +330,7 @@ func overlay_stays_transparent_test() -> void:
 func light_theme_dims_the_studio_test() -> void:
 	var effect_source := FileAccess.get_file_as_string(EFFECT_SCRIPT)
 	assert(effect_source.contains("const LIGHT_CHROME_GAIN := 0.72"))
-	assert(effect_source.contains("gdf.events.theme_changed.connect(on_theme_changed)"))
+	assert(effect_source.contains("AgentEvents.events.theme_changed.connect(on_theme_changed)"))
 	assert(effect_source.contains("engine.chrome_gain = 1.0 if ThemeColor.is_dark_theme() else LIGHT_CHROME_GAIN"))
 	var engine := LiquidFrequencyEngine.new()
 	engine.reveal = 1.0

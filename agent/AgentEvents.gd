@@ -6,8 +6,8 @@ extends RefCounted
 ## UI actions must call a manager's public command method directly. Managers must not
 ## subscribe to UI-originated events through this event bus.
 ##
-## Workspace root switches are not here either — they are framework lifecycle events, so
-## [signal gdf.events.workspace_changed] carries them.
+## Workspace root switches are framework lifecycle events, so [signal gdf.events.workspace_changed]
+## carries them.
 
 ## Pi agent-core event names. Multi-session: agent/turn signals include session_id.
 
@@ -50,6 +50,31 @@ class Events:
 	# ===========================================================================
 	# APPLICATION STATE NOTIFICATIONS — manager/common -> UI
 	# ===========================================================================
+
+	# UI lifecycle
+	## Theme UI. Prepared is emitted after the derived palette and internal caches are ready.
+	signal theme_changing
+	signal theme_change_ready
+	signal theme_changed
+
+	signal theme_color_changing
+	## Prepared is emitted after accent-derived colors and internal caches are ready.
+	signal theme_color_change_ready
+	signal theme_color_changed
+
+	## User interface scale preset changed. Prepared is emitted after shared typography, spacing,
+	## control-size tokens and caches are ready.
+	signal ui_scale_changing(scale: float)
+	signal ui_scale_change_ready(scale: float)
+	signal ui_scale_changed(scale: float)
+
+	## I18n locale. Prepared is emitted after the translation server and persisted locale are updated.
+	signal locale_changing(locale: String)
+	signal locale_change_ready(locale: String)
+	signal locale_changed
+
+	## Emitted whenever the root window or a focused CommonWindow receives the ui_cancel action.
+	signal ui_cancel
 
 	# Session management
 	signal session_added(session_id: int, title: String)

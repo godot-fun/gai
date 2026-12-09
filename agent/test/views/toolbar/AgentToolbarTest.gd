@@ -16,7 +16,7 @@ func AgentToolbar_accent_color_repaint_test() -> void:
 
 	var toolbar := AgentToolbar.new()
 	toolbar.setup(panel, logo, workspace)
-	assert(gdf.events.theme_color_changed.is_connected(toolbar.apply_theme))
+	assert(AgentEvents.events.theme_color_changed.is_connected(toolbar.apply_theme))
 
 	ThemeColor.set_theme_color(Color("#ff5c8a"))
 	assert(logo.get_theme_color("font_color") == expected_logo_color())

@@ -32,7 +32,7 @@ var debounce_timer: Timer
 func _init() -> void:
 	super()
 	add_to_group(GROUP_NAME)
-	gdf.events.locale_changed.connect(apply_locale)
+	AgentEvents.events.locale_changed.connect(apply_locale)
 	build_window()
 	apply_locale()
 	pass

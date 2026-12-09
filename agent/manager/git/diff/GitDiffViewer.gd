@@ -89,7 +89,7 @@ var collapsed_right_gaps: Dictionary[int, PackedStringArray] = {}
 func _init() -> void:
 	super()
 	title = I18n.t("git.title")
-	gdf.events.locale_changed.connect(apply_locale)
+	AgentEvents.events.locale_changed.connect(apply_locale)
 	build_ui()
 	pass
 

@@ -26,13 +26,13 @@ static func load_theme() -> ThemeEnum:
 
 
 static func set_theme(new_theme: ThemeEnum) -> void:
-	gdf.events.theme_changing.emit()
+	AgentEvents.events.theme_changing.emit()
 	current_theme = new_theme
 	Setting.set_bool(THEME_SETTING_KEY, current_theme == ThemeEnum.DARK)
 	Setting.save()
 	refresh_derived_colors()
-	gdf.events.theme_change_ready.emit()
-	gdf.events.theme_changed.emit()
+	AgentEvents.events.theme_change_ready.emit()
+	AgentEvents.events.theme_changed.emit()
 	pass
 
 
@@ -114,13 +114,13 @@ static func load_theme_color() -> Color:
 
 
 static func set_theme_color(color: Color) -> void:
-	gdf.events.theme_color_changing.emit()
+	AgentEvents.events.theme_color_changing.emit()
 	theme_color = color
 	Setting.set_string(THEME_COLOR_SETTING_KEY, theme_color.to_html(true))
 	Setting.save()
 	refresh_derived_colors()
-	gdf.events.theme_color_change_ready.emit()
-	gdf.events.theme_color_changed.emit()
+	AgentEvents.events.theme_color_change_ready.emit()
+	AgentEvents.events.theme_color_changed.emit()
 	pass
 
 
@@ -140,7 +140,7 @@ static func mix_with_theme_color(base: Color, weight: float) -> Color:
 
 ## Refresh every palette derived from the active appearance. Cards follow the accent hue; semantic
 ## and file colors select their hand-tuned dark or light variants. [CodeColors] listens for
-## [signal gdf.Events.theme_change_ready] instead of refreshing here.
+## [signal AgentEvents.events.theme_change_ready] instead of refreshing here.
 static func refresh_derived_colors() -> void:
 	refresh_theme_colors()
 	Colors.refresh()

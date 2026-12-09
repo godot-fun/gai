@@ -217,8 +217,8 @@ func _ready() -> void:
 	surface.material = vortex_material
 	add_child(surface)
 	build_textures()
-	gdf.events.theme_changed.connect(sync_theme_palette)
-	gdf.events.theme_color_changed.connect(sync_theme_palette)
+	AgentEvents.events.theme_changed.connect(sync_theme_palette)
+	AgentEvents.events.theme_color_changed.connect(sync_theme_palette)
 	rebuild_presentation()
 	sync_theme_palette()
 	pass

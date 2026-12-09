@@ -61,8 +61,8 @@ static func event_energy_updates_without_render_rebuild_test() -> void:
 static func presentation_uses_live_theme_accent_test() -> void:
 	var source := FileAccess.get_file_as_string("res://agent/views/visuals/ascii_cloud_banner/AsciiCloudBanner.gd")
 	assert(source.contains("VisualColor.appearance_color(ThemeColor.accent_theme_color())"))
-	assert(source.contains("gdf.events.theme_changed.connect(update_theme_presentation)"))
-	assert(source.contains("gdf.events.theme_color_changed.connect(update_theme_presentation)"))
+	assert(source.contains("AgentEvents.events.theme_changed.connect(update_theme_presentation)"))
+	assert(source.contains("AgentEvents.events.theme_color_changed.connect(update_theme_presentation)"))
 	assert(not source.contains("Color(\"f5654a\")"))
 	pass
 

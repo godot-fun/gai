@@ -178,16 +178,18 @@ func CommonWindow_parent_cancel_input_test() -> void:
 	show_test_window(window)
 	var cancel_signal_count: Array[int] = [0]
 	var count_cancel := func() -> void: cancel_signal_count[0] += 1
-	gdf.events.ui_cancel.connect(count_cancel)
+	AgentEvents.events.ui_cancel.connect(count_cancel)
 	var event := InputEventAction.new()
 	event.action = "ui_cancel"
 	event.pressed = true
-	(gdf.gdf_node as gdf).on_window_input(event)
+	var agent := Agent.new()
+	agent.on_window_input(event)
+	agent.free()
 	await gdf.gdf_node.get_tree().process_frame
 	assert(cancel_signal_count[0] == 1)
 	assert(tracker.saved)
 	assert(!is_instance_valid(window))
-	gdf.events.ui_cancel.disconnect(count_cancel)
+	AgentEvents.events.ui_cancel.disconnect(count_cancel)
 	pass
 
 
@@ -273,12 +275,12 @@ func PopupWindow_theme_change_test() -> void:
 	# Start from an accent this test picks: the palette statics are only as fresh as the last refresh.
 	ThemeColor.theme_color = Color(0.2, 0.45, 1.0)
 	ThemeColor.refresh_derived_colors()
-	gdf.events.theme_color_changed.emit()
+	AgentEvents.events.theme_color_changed.emit()
 	var painted := window.get_theme_stylebox("embedded_border") as StyleBoxFlat
 	assert(painted.bg_color == ThemeColor.accent_surface)
 	ThemeColor.theme_color = Color(1.0, 0.35, 0.05)
 	ThemeColor.refresh_derived_colors()
-	gdf.events.theme_color_changed.emit()
+	AgentEvents.events.theme_color_changed.emit()
 	var repainted := window.get_theme_stylebox("embedded_border") as StyleBoxFlat
 	assert(repainted.bg_color == ThemeColor.accent_surface)
 	assert(repainted.bg_color != painted.bg_color)
@@ -286,8 +288,8 @@ func PopupWindow_theme_change_test() -> void:
 	# Back to the accent the project was started with, so no other test sees a repaint.
 	ThemeColor.theme_color = original
 	ThemeColor.refresh_derived_colors()
-	gdf.events.theme_color_changed.emit()
-	gdf.events.theme_changed.emit()
+	AgentEvents.events.theme_color_changed.emit()
+	AgentEvents.events.theme_changed.emit()
 	assert(window.text_edit.get_theme_color("font_readonly_color") == ThemeColor.title_color)
 	# The frame is rebuilt from the engine box on every repaint, so the geometry the theme sets survives.
 	var final_border := window.get_theme_stylebox("embedded_border") as StyleBoxFlat

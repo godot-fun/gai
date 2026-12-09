@@ -31,7 +31,7 @@ extends VisualEffect
 ## additive layer has an `_ink` twin that compiles **the same body** with `blend_mix` and the
 ## `GALAXY_INK` define: the brightness the additive pass would have summed is spent as alpha over
 ## the dark palette in `galaxy_common.gdshaderinc`. [method apply_theme] swaps them on
-## `gdf.events.theme_changed`, so the same composition reads as light on a dark page and as ink on
+## `AgentEvents.events.theme_changed`, so the same composition reads as light on a dark page and as ink on
 ## a white one.
 
 const PARTICLE_SHADER: Shader = preload("res://agent/views/visuals/galaxy/galaxy_particle.gdshader")
@@ -78,7 +78,7 @@ var pointer_primed := false
 func _ready() -> void:
 	super()
 	build_layers()
-	gdf.events.theme_changed.connect(on_theme_changed)
+	AgentEvents.events.theme_changed.connect(on_theme_changed)
 	apply_theme()
 	pass
 

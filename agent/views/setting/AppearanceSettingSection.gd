@@ -56,7 +56,7 @@ func set_up(p_ui: AgentSettingWindow, parent: VBoxContainer, window: Window) -> 
 	markdown_toggle_button = ui.add_check_button(control, "", AgentSetting.get_markdown_enabled())
 	markdown_toggle_button.tooltip_text = I18n.t("markdown.render_help")
 	markdown_toggle_button.toggled.connect(on_markdown_toggled)
-	gdf.events.ui_scale_changed.connect(on_ui_scale_changed)
+	AgentEvents.events.ui_scale_changed.connect(on_ui_scale_changed)
 	select_current_language()
 	select_current_ui_scale()
 	pass

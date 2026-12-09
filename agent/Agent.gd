@@ -76,10 +76,11 @@ func _ready() -> void:
 	apply_layout()
 	apply_theme()
 	window_state.setup(get_window())
-	gdf.events.theme_changed.connect(apply_theme)
-	gdf.events.theme_color_changed.connect(apply_theme)
-	gdf.events.locale_changed.connect(apply_theme)
-	gdf.events.ui_scale_changed.connect(on_ui_scale_changed)
+	get_window().window_input.connect(on_window_input)
+	AgentEvents.events.theme_changed.connect(apply_theme)
+	AgentEvents.events.theme_color_changed.connect(apply_theme)
+	AgentEvents.events.locale_changed.connect(apply_theme)
+	AgentEvents.events.ui_scale_changed.connect(on_ui_scale_changed)
 	
 	agent_toolbar.setup(toolbar_panel, toolbar_logo, workspace_button_node)
 	trace_log.setup()
@@ -113,6 +114,13 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	sense_input.shutdown()
+	pass
+
+
+## Broadcast the root window's ui_cancel action; interested UI components own the response.
+func on_window_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		AgentEvents.events.ui_cancel.emit()
 	pass
 
 

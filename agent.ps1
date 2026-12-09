@@ -1,6 +1,6 @@
 # Launch the agent desktop app. Usage: .\agent.ps1  |  .\agent.ps1 --data-dir .gai3
 # The data folder defaults to .gai; pass --data-dir <relative path> to change it. The value is joined to
-# both the app dir and the workspace dir (see zfoo/common/Workspace.gd), so an absolute path does not work.
+# both the app dir and the workspace dir (see agent/setting/Workspace.gd), so an absolute path does not work.
 # Every launch first pulls the latest code, then syncs the import cache (~4 s), then starts the app.
 
 param(

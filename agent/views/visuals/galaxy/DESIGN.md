@@ -62,7 +62,7 @@ What changes under `GALAXY_INK`:
   screen at all.
 * **The form marks follow.** `GalaxyForms.apply_theme` swaps the warm tick for the same ink band.
 
-`Galaxy.apply_theme` swaps the shaders on the existing materials on `gdf.events.theme_changed`, so
+`Galaxy.apply_theme` swaps the shaders on the existing materials on `AgentEvents.events.theme_changed`, so
 the multimeshes are never rebuilt and a theme switch costs one shader bind per layer.
 
 ## The forms

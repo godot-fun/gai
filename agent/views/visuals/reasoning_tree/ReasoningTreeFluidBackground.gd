@@ -40,8 +40,8 @@ func _ready() -> void:
 	var viewport := get_viewport()
 	if viewport != null:
 		viewport.size_changed.connect(on_viewport_size_changed)
-	gdf.events.theme_changed.connect(sync_palette)
-	gdf.events.theme_color_changed.connect(sync_palette)
+	AgentEvents.events.theme_changed.connect(sync_palette)
+	AgentEvents.events.theme_color_changed.connect(sync_palette)
 	sync_palette()
 	pass
 

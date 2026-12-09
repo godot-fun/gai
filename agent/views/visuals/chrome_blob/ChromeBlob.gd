@@ -303,7 +303,7 @@ func _ready() -> void:
 	layout_stage()
 	apply_palette()
 	reset_forms()
-	gdf.events.theme_changed.connect(on_theme_changed)
+	AgentEvents.events.theme_changed.connect(on_theme_changed)
 	resized.connect(on_resized)
 	pass
 

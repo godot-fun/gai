@@ -29,8 +29,8 @@ var is_powershell := false
 static func create(extension: String) -> WindowsHighlighter:
 	var highlighter := WindowsHighlighter.new()
 	highlighter.is_powershell = extension in ["ps1", "psm1"]
-	if not gdf.events.theme_changed.is_connected(highlighter.on_theme_changed):
-		gdf.events.theme_changed.connect(highlighter.on_theme_changed)
+	if not AgentEvents.events.theme_changed.is_connected(highlighter.on_theme_changed):
+		AgentEvents.events.theme_changed.connect(highlighter.on_theme_changed)
 	return highlighter
 
 

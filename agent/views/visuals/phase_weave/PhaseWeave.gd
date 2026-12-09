@@ -35,7 +35,7 @@ func _ready() -> void:
 	screen_rect.material = weave_material
 	add_child(screen_rect)
 	resized.connect(update_slice_layout)
-	gdf.events.theme_color_changed.connect(update_accent_color)
+	AgentEvents.events.theme_color_changed.connect(update_accent_color)
 	update_slice_layout()
 	apply_shader_state()
 	pass

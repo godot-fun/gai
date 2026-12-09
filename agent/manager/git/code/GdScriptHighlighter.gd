@@ -47,8 +47,8 @@ const GLOBAL_FUNCTIONS := {
 
 static func create() -> GdScriptHighlighter:
 	var highlighter := GdScriptHighlighter.new()
-	if not gdf.events.theme_changed.is_connected(highlighter.on_theme_changed):
-		gdf.events.theme_changed.connect(highlighter.on_theme_changed)
+	if not AgentEvents.events.theme_changed.is_connected(highlighter.on_theme_changed):
+		AgentEvents.events.theme_changed.connect(highlighter.on_theme_changed)
 	return highlighter
 
 

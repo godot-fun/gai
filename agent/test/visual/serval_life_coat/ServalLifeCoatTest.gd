@@ -270,8 +270,8 @@ func the_wash_appears_under_the_cursor_without_sliding_in_test() -> void:
 
 func palette_repaints_on_theme_or_accent_change_test() -> void:
 	var source := FileAccess.get_file_as_string("res://agent/views/visuals/serval_life_coat/ServalLifeCoat.gd")
-	assert(source.contains("gdf.events.theme_changed.connect(update_theme_presentation)"))
-	assert(source.contains("gdf.events.theme_color_changed.connect(update_theme_presentation)"))
+	assert(source.contains("AgentEvents.events.theme_changed.connect(update_theme_presentation)"))
+	assert(source.contains("AgentEvents.events.theme_color_changed.connect(update_theme_presentation)"))
 	assert(source.contains("VisualColor.appearance_color(ThemeColor.accent_theme_color())"))
 	assert(source.contains("GRID_OPACITY * (1.1 if dark else 2.4)"))
 	pass

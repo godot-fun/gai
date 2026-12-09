@@ -39,8 +39,8 @@ func _ready() -> void:
 	theme = app_theme
 	save_dialog.add_theme_font_override("title_font", Fonts.regular())
 	load_dialog.add_theme_font_override("title_font", Fonts.regular())
-	gdf.events.theme_changed.connect(apply_theme)
-	gdf.events.theme_color_changed.connect(apply_theme)
+	AgentEvents.events.theme_changed.connect(apply_theme)
+	AgentEvents.events.theme_color_changed.connect(apply_theme)
 	configure_sidebar_layout()
 	configure_dialog_layout()
 	apply_theme()

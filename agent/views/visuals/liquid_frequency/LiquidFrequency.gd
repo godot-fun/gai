@@ -91,7 +91,7 @@ func _ready() -> void:
 	layout_stage()
 	apply_palette()
 	resized.connect(on_resized)
-	gdf.events.theme_changed.connect(on_theme_changed)
+	AgentEvents.events.theme_changed.connect(on_theme_changed)
 	prewarm()
 	pass
 

@@ -58,7 +58,7 @@ static var node_reference: Color = DARK_NODE_REFERENCE
 
 
 static func _static_init() -> void:
-	gdf.events.theme_change_ready.connect(on_theme_changed)
+	AgentEvents.events.theme_change_ready.connect(on_theme_changed)
 	on_theme_changed()
 	pass
 

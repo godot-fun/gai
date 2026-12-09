@@ -95,9 +95,9 @@ func _init() -> void:
 	apply_theme()
 	apply_locale()
 	set_view_mode(ViewMode.SPLIT)
-	gdf.events.locale_changed.connect(apply_locale)
-	gdf.events.theme_changed.connect(apply_theme)
-	gdf.events.theme_color_changed.connect(apply_theme)
+	AgentEvents.events.locale_changed.connect(apply_locale)
+	AgentEvents.events.theme_changed.connect(apply_theme)
+	AgentEvents.events.theme_color_changed.connect(apply_theme)
 	pass
 
 

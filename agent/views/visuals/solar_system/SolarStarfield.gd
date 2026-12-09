@@ -55,8 +55,8 @@ func _ready() -> void:
 	surface.material = star_material
 	add_child(surface)
 	resized.connect(update_resolution)
-	gdf.events.theme_changed.connect(sync_palette)
-	gdf.events.theme_color_changed.connect(sync_palette)
+	AgentEvents.events.theme_changed.connect(sync_palette)
+	AgentEvents.events.theme_color_changed.connect(sync_palette)
 	update_resolution()
 	sync_palette()
 	apply_presentation_strength()

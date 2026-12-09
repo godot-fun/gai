@@ -14,7 +14,7 @@ func setup(p_button: Button) -> void:
 	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	button.tooltip_text = workspace_tooltip()
 	button.pressed.connect(on_button_pressed)
-	gdf.events.locale_changed.connect(apply_locale)
+	AgentEvents.events.locale_changed.connect(apply_locale)
 	gdf.events.workspace_changed.connect(on_workspace_changed)
 	refresh()
 	pass

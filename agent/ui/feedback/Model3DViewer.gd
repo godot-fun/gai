@@ -76,8 +76,8 @@ func _ready() -> void:
 	if pending_frame:
 		pending_frame = false
 		frame_model()
-	if not gdf.events.theme_changed.is_connected(apply_theme):
-		gdf.events.theme_changed.connect(apply_theme)
+	if not AgentEvents.events.theme_changed.is_connected(apply_theme):
+		AgentEvents.events.theme_changed.connect(apply_theme)
 	pass
 
 

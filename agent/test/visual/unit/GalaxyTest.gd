@@ -237,7 +237,7 @@ static func light_theme_draws_ink_from_the_same_body_test() -> void:
 ## The effect has to follow the page: a single additive look is invisible on a white one.
 static func effect_follows_the_theme_test() -> void:
 	var effect := FileAccess.get_file_as_string(EFFECT_SCRIPT)
-	assert(effect.contains("gdf.events.theme_changed.connect(on_theme_changed)"))
+	assert(effect.contains("AgentEvents.events.theme_changed.connect(on_theme_changed)"))
 	assert(effect.contains("static func uses_ink() -> bool:"))
 	assert(effect.contains("ThemeColor.is_dark_theme()"))
 	assert(effect.contains("particle_material.shader = particle_shader()"))

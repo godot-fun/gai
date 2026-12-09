@@ -17,10 +17,10 @@ func setup(p_button: Button) -> void:
 	button.pressed.connect(on_pressed)
 	button.mouse_entered.connect(on_mouse_entered)
 	button.mouse_exited.connect(on_mouse_exited)
-	gdf.events.theme_changed.connect(on_ui_theme_changed)
-	gdf.events.theme_color_changed.connect(on_ui_theme_changed)
-	gdf.events.locale_changed.connect(apply_theme)
-	gdf.events.ui_scale_changed.connect(on_ui_scale_changed)
+	AgentEvents.events.theme_changed.connect(on_ui_theme_changed)
+	AgentEvents.events.theme_color_changed.connect(on_ui_theme_changed)
+	AgentEvents.events.locale_changed.connect(apply_theme)
+	AgentEvents.events.ui_scale_changed.connect(on_ui_scale_changed)
 	on_ui_theme_changed()
 	pass
 

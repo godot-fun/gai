@@ -20,8 +20,8 @@ func _ready() -> void:
 	clip_contents = false
 	color = Color(1.0, 1.0, 1.0, 0.0)
 	ensure_material()
-	gdf.events.theme_changed.connect(sync_style_uniforms)
-	gdf.events.theme_color_changed.connect(sync_style_uniforms)
+	AgentEvents.events.theme_changed.connect(sync_style_uniforms)
+	AgentEvents.events.theme_color_changed.connect(sync_style_uniforms)
 	if not resized.is_connected(sync_geometry_uniforms):
 		resized.connect(sync_geometry_uniforms)
 	sync_shader_uniforms()

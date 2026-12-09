@@ -55,15 +55,15 @@ static func set_locale(locale_path: String) -> void:
 	var locale_data := LocaleData.parse_json_file(locale_path)
 	if locale_data == null:
 		return
-	gdf.events.locale_changing.emit(locale_data.locale)
+	AgentEvents.events.locale_changing.emit(locale_data.locale)
 	remove_old_locale_translation()
 	if not TranslationServer.has_translation_for_locale(locale_data.locale, true):
 		TranslationServer.add_translation(create_translation(locale_data))
 	TranslationServer.set_locale(locale_data.locale)
 	Setting.set_string(LOCALE_SETTING_KEY, locale_data.locale)
 	Setting.save()
-	gdf.events.locale_change_ready.emit(locale_data.locale)
-	gdf.events.locale_changed.emit()
+	AgentEvents.events.locale_change_ready.emit(locale_data.locale)
+	AgentEvents.events.locale_changed.emit()
 	pass
 
 

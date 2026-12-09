@@ -12,9 +12,9 @@ static var empty: StyleBoxEmpty = StyleBoxEmpty.new()
 
 
 static func _static_init() -> void:
-	gdf.events.theme_change_ready.connect(clear)
-	gdf.events.theme_color_change_ready.connect(clear)
-	gdf.events.ui_scale_change_ready.connect(on_ui_scale_change_ready)
+	AgentEvents.events.theme_change_ready.connect(clear)
+	AgentEvents.events.theme_color_change_ready.connect(clear)
+	AgentEvents.events.ui_scale_change_ready.connect(on_ui_scale_change_ready)
 	pass
 
 

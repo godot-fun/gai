@@ -35,8 +35,8 @@ func _ready() -> void:
 	canvas.material = shader_material
 	add_child(canvas)
 	resized.connect(update_shader_uniforms)
-	gdf.events.theme_changed.connect(update_background_theme)
-	gdf.events.theme_color_changed.connect(update_background_theme)
+	AgentEvents.events.theme_changed.connect(update_background_theme)
+	AgentEvents.events.theme_color_changed.connect(update_background_theme)
 	update_background_theme()
 	update_shader_uniforms()
 	pass

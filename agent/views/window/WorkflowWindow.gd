@@ -15,9 +15,9 @@ func _init() -> void:
 	transient = false
 	min_size = AgentLayout.window_min_size
 	close_requested.connect(on_close_requested)
-	gdf.events.theme_changed.connect(apply_theme)
-	gdf.events.theme_color_changed.connect(apply_theme)
-	gdf.events.ui_scale_changed.connect(on_ui_scale_changed)
+	AgentEvents.events.theme_changed.connect(apply_theme)
+	AgentEvents.events.theme_color_changed.connect(apply_theme)
+	AgentEvents.events.ui_scale_changed.connect(on_ui_scale_changed)
 	add_to_group(GROUP_NAME)
 	workflow = WORKFLOW_SCENE.instantiate()
 	workflow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

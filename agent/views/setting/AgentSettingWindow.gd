@@ -29,8 +29,8 @@ var settings_scroll: ScrollContainer
 func _init() -> void:
 	super()
 	add_to_group(GROUP_NAME)
-	gdf.events.locale_changed.connect(apply_locale)
-	gdf.events.ui_scale_changed.connect(on_ui_scale_changed)
+	AgentEvents.events.locale_changed.connect(apply_locale)
+	AgentEvents.events.ui_scale_changed.connect(on_ui_scale_changed)
 	build_window()
 	apply_locale()
 	pass

@@ -104,8 +104,8 @@ func _ready() -> void:
 	super._ready()
 	create_rain_renderer()
 	reset_columns()
-	gdf.events.theme_changed.connect(sync_palette)
-	gdf.events.theme_color_changed.connect(sync_palette)
+	AgentEvents.events.theme_changed.connect(sync_palette)
+	AgentEvents.events.theme_color_changed.connect(sync_palette)
 	sync_palette()
 	pass
 

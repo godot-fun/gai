@@ -25,7 +25,7 @@ var fade := 1.0
 var tick_color := TICK_COLOR
 
 
-## Called by [Galaxy] on `gdf.events.theme_changed`, and once at build time.
+## Called by [Galaxy] on `AgentEvents.events.theme_changed`, and once at build time.
 func apply_theme(dark: bool) -> void:
 	tick_color = TICK_COLOR if dark else VisualColor.ink_color(TICK_COLOR)
 	queue_redraw()

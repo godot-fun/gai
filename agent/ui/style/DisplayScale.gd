@@ -72,15 +72,15 @@ static func set_ui_scale(scale: float) -> void:
 	var current := get_ui_scale()
 	if is_equal_approx(current, preset_scale):
 		return
-	gdf.events.ui_scale_changing.emit(preset_scale)
+	AgentEvents.events.ui_scale_changing.emit(preset_scale)
 	Setting.set_float(UI_SCALE_SETTING_KEY, preset_scale)
 	Setting.save()
 	apply_ui_scale()
-	gdf.events.ui_scale_change_ready.emit(preset_scale)
-	gdf.events.ui_scale_changed.emit(preset_scale)
+	AgentEvents.events.ui_scale_change_ready.emit(preset_scale)
+	AgentEvents.events.ui_scale_changed.emit(preset_scale)
 	# Existing controls have copied token values into theme overrides and StyleBoxes. Reapply those
 	# after the live tokens change; newly constructed controls read the scaled values directly.
-	gdf.events.theme_changed.emit()
+	AgentEvents.events.theme_changed.emit()
 	pass
 
 

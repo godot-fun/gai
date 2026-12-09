@@ -28,9 +28,9 @@ func _init() -> void:
 	add_child(container)
 	close_requested.connect(on_close_requested)
 	window_input.connect(on_window_input)
-	gdf.events.ui_cancel.connect(on_ui_cancel)
-	gdf.events.theme_changed.connect(apply_theme)
-	gdf.events.theme_color_changed.connect(apply_theme)
+	AgentEvents.events.ui_cancel.connect(on_ui_cancel)
+	AgentEvents.events.theme_changed.connect(apply_theme)
+	AgentEvents.events.theme_color_changed.connect(apply_theme)
 	pass
 
 

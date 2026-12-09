@@ -12,8 +12,8 @@ static func create(extension: String = "json") -> JsonHighlighter:
 	var highlighter := JsonHighlighter.new()
 	highlighter.allow_comments = extension in ["jsonc", "json5"]
 	highlighter.allow_single_quotes = extension == "json5"
-	if not gdf.events.theme_changed.is_connected(highlighter.on_theme_changed):
-		gdf.events.theme_changed.connect(highlighter.on_theme_changed)
+	if not AgentEvents.events.theme_changed.is_connected(highlighter.on_theme_changed):
+		AgentEvents.events.theme_changed.connect(highlighter.on_theme_changed)
 	return highlighter
 
 

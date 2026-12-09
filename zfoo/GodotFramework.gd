@@ -16,7 +16,6 @@ func _ready() -> void:
 		AudioRecorder.init()
 		LoggerHelper.init()
 		ExecutorHelper.init()
-		get_window().window_input.connect(on_window_input)
 		events.application_start.emit()
 	pass
 
@@ -28,13 +27,6 @@ func _process(_delta: float) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		shutdown()
-	pass
-
-
-## Broadcast the root window's ui_cancel action; interested UI components own the response.
-func on_window_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel"):
-		events.ui_cancel.emit()
 	pass
 
 
@@ -110,36 +102,11 @@ class Events:
 	## Emitted by a finished integration test scene so IntegrationTest can run the next one.
 	signal test_passed
 
-	## Global state-change lifecycle:
-	## - changing: the state is about to mutate; readers still observe the old state.
-	## - change_ready: shared state, derived values and internal caches are ready.
-	## - changed: external consumers may refresh their presentation.
-	## Theme UI. Prepared is emitted after the derived palette and internal caches are ready.
-	signal theme_changing
-	signal theme_change_ready
-	signal theme_changed
-
-	signal theme_color_changing
-	## Prepared is emitted after accent-derived colors and internal caches are ready.
-	signal theme_color_change_ready
-	signal theme_color_changed
-
-	## User interface scale preset changed (see [method DisplayScale.set_ui_scale]). Prepared is emitted
-	## after shared typography, spacing, control-size tokens and caches are ready.
-	signal ui_scale_changing(scale: float)
-	signal ui_scale_change_ready(scale: float)
-	signal ui_scale_changed(scale: float)
-
-	## I18n locale. Prepared is emitted after the translation server and persisted locale are updated.
-	signal locale_changing(locale: String)
-	signal locale_change_ready(locale: String)
-	signal locale_changed
 	## Workspace switched (see [method Workspace.set_workspace_dir]); ready is emitted after internal
-	## workspace-dependent indexes are rebuilt, so the changed event can be used by UI listeners.
+	## workspace-dependent indexes are rebuilt, so the changed event can be used by framework listeners.
 	signal workspace_changing(path: String)
 	signal workspace_change_ready(path: String)
 	signal workspace_changed(path: String)
-	## Emitted whenever the root window or a focused CommonWindow receives the ui_cancel action.
-	signal ui_cancel
+
 	pass
 ####################################################################################################

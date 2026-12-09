@@ -37,9 +37,9 @@ func setup(p_wrap: PanelContainer) -> void:
 	label.text = ""
 	label.draw.connect(draw_ring)
 	wrap_panel.gui_input.connect(on_gui_input)
-	gdf.events.theme_changed.connect(apply_theme)
-	gdf.events.theme_color_changed.connect(apply_theme)
-	gdf.events.locale_changed.connect(apply_theme)
+	AgentEvents.events.theme_changed.connect(apply_theme)
+	AgentEvents.events.theme_color_changed.connect(apply_theme)
+	AgentEvents.events.locale_changed.connect(apply_theme)
 	AgentEvents.events.session_selected.connect(refresh)
 	AgentEvents.events.message_complete.connect(on_message_complete)
 	AgentEvents.events.compaction_start.connect(on_compaction_start)

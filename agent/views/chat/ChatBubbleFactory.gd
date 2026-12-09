@@ -25,8 +25,8 @@ static var bubble_types: Dictionary[String, Script] = {
 
 
 static func _static_init() -> void:
-	gdf.events.theme_change_ready.connect(refresh_panel_colors)
-	gdf.events.theme_color_change_ready.connect(refresh_panel_colors)
+	AgentEvents.events.theme_change_ready.connect(refresh_panel_colors)
+	AgentEvents.events.theme_color_change_ready.connect(refresh_panel_colors)
 	refresh_panel_colors()
 	pass
 
