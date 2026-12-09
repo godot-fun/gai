@@ -3,7 +3,7 @@ extends Object
 
 ## Rasterizes monochrome Material glyphs with a theme color.
 ##
-## The SVGs under [code]res://agent/asset/image/ui[/code] carry no fill of their own, so callers pick
+## The SVGs under [code]res://agent/asset/mdi[/code] carry no fill of their own, so callers pick
 ## a color at load time. Textures are cached per glyph, size, and color, which means a new theme
 ## color misses the cache and every caller picks up the new tint on its next refresh — no explicit
 ## invalidation pass. This is shared by toolbar app icons and the editor file tree folders so both

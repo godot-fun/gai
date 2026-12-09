@@ -8,10 +8,10 @@ const MAX_SNIPPET_LENGTH := 260
 const SNIPPET_LEAD := 48
 ## Typing pause before the scan runs — it walks every entry of every session, so per-keystroke is too heavy.
 const SEARCH_DEBOUNCE_MILLIS := 1000
-const QUERY_ICON_PATH := "res://agent/asset/image/ui/search.svg"
-const GLOBAL_ICON_PATH := "res://agent/asset/image/ui/public.svg"
-const MATCH_WORD_ICON_PATH := "res://agent/asset/image/ui/match_word.svg"
-const MATCH_CASE_ICON_PATH := "res://agent/asset/image/ui/match_case.svg"
+const QUERY_ICON_PATH := "res://agent/asset/mdi/search.svg"
+const GLOBAL_ICON_PATH := "res://agent/asset/mdi/public.svg"
+const MATCH_WORD_ICON_PATH := "res://agent/asset/mdi/match_word.svg"
+const MATCH_CASE_ICON_PATH := "res://agent/asset/mdi/match_case.svg"
 ## ASCII word characters for whole-word matching; anything else — punctuation, spaces, CJK — counts as a
 ## word boundary.
 const WORD_CHARACTERS := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"

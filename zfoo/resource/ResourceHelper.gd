@@ -6,7 +6,7 @@ static var loader: AsyncResourceLoader = AsyncResourceLoader.new()
 ## Load a resource or a plain file by path. Project resources go through the threaded loader,
 ## a file that is not a resource (an OS folder, or a raw file under `user://`) through
 ## [method async_load_external_file]:
-##     var texture := await ResourceHelper.async_load("res://agent/asset/image/ui/settings.svg")
+##     var texture := await ResourceHelper.async_load("res://assets/image/settings.svg")
 ##     var clip := await ResourceHelper.async_load("C:/clips/notify.mp3") as AudioStream
 static func async_load(path: String) -> Resource:
 	if ResourceLoader.exists(path):
@@ -32,10 +32,6 @@ static func async_load_external_file(path: String) -> Resource:
 		var loaded: Variant = await ExecutorHelper.async_execute_pooled(func() -> Image: return Image.load_from_file(path))
 		var image := loaded as Image
 		return ImageTexture.create_from_image(image) if image != null and not image.is_empty() else null
-	if Fonts.EXTENSIONS.has(extension):
-		return await ExecutorHelper.async_execute_pooled(func() -> FontFile:
-			var font := FontFile.new()
-			return font if font.load_dynamic_font(path) == OK else null) as FontFile
 	Log.error("external file format not supported:[{}]", path)
 	return null
 

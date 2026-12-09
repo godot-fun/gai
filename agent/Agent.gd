@@ -168,7 +168,7 @@ func apply_main_window_chrome() -> void:
 
 
 func apply_window_icon() -> void:
-	var icon := ImageHelper.load_logo_image(
+	var icon := LogoHelper.load_logo_image(
 		Color.WHITE if ThemeColor.is_dark_theme() else Color.BLACK,
 		0.25
 	)

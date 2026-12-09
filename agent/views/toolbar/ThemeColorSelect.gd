@@ -3,7 +3,7 @@ extends RefCounted
 
 ## Circular toolbar button with an SVG paintbrush icon and ColorPicker popup.
 
-const BRUSH_ICON_PATH: String = "res://agent/asset/image/ui/brush.svg"
+const BRUSH_ICON_PATH: String = "res://agent/asset/mdi/brush.svg"
 
 var button: Button
 var popup: PopupPanel

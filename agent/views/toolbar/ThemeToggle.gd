@@ -3,8 +3,8 @@ extends RefCounted
 
 ## Circular toolbar button for switching dark / light color schemes.
 
-const SUN_ICON_PATH: String = "res://agent/asset/image/ui/light_mode.svg"
-const MOON_ICON_PATH: String = "res://agent/asset/image/ui/dark_mode.svg"
+const SUN_ICON_PATH: String = "res://agent/asset/mdi/light_mode.svg"
+const MOON_ICON_PATH: String = "res://agent/asset/mdi/dark_mode.svg"
 
 var button: Button
 

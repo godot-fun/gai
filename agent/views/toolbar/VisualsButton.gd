@@ -3,7 +3,7 @@ extends RefCounted
 
 ## Toolbar button for selecting the visual presentation used during agent runs.
 
-const SPARKLE_ICON_PATH: String = "res://agent/asset/image/ui/wand_stars.svg"
+const SPARKLE_ICON_PATH: String = "res://agent/asset/mdi/wand_stars.svg"
 var button: Button
 var popup: PopupMenu
 

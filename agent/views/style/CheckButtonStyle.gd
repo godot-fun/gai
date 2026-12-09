@@ -14,8 +14,8 @@ extends Object
 
 ## Material switch glyphs shared with the rest of the UI icon set. Both are single-color art on a
 ## square 48 px canvas, so they are re-rasterized per state and tinted through [method ImageHelper.tint_svg].
-const SWITCH_ON_PATH := "res://agent/asset/image/ui/toggle_on.svg"
-const SWITCH_OFF_PATH := "res://agent/asset/image/ui/toggle_off.svg"
+const SWITCH_ON_PATH := "res://agent/asset/mdi/toggle_on.svg"
+const SWITCH_OFF_PATH := "res://agent/asset/mdi/toggle_off.svg"
 ## Native canvas of the switch glyphs; the raster scale maps it onto the md control tier.
 const SWITCH_ART_SIZE := 48.0
 

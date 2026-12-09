@@ -2,6 +2,8 @@ class_name MarkdownRender
 extends Object
 
 const MAX_REMOTE_IMAGE_BYTES := 20 * FileUtils.BYTES_PER_MB
+const IMAGE_PLACEHOLDER_TEXTURE: Texture2D = preload("res://agent/asset/mdi/broken_image.svg")
+const VIDEO_PLACEHOLDER_TEXTURE: Texture2D = preload("res://agent/asset/mdi/video_file.svg")
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -27,7 +29,7 @@ static func append_markdown_image(markdown_label: MarkdownRichTextLabel, markdow
 	var image_url := markdown_image.image_url
 	var is_video := VideoHelper.is_video_path(image_url)
 	markdown_label.push_meta(image_url, RichTextLabel.META_UNDERLINE_NEVER)
-	var placeholder := VideoHelper.create_placeholder_texture() if is_video else ImageHelper.create_placeholder_texture()
+	var placeholder := VIDEO_PLACEHOLDER_TEXTURE if is_video else IMAGE_PLACEHOLDER_TEXTURE
 	var image_tooltip := image_url if HttpUtils.is_valid_http_url(image_url) else FileUtils.normalize_path(image_url)
 	markdown_label.add_image(placeholder, 0, 0, Color.WHITE, INLINE_ALIGNMENT_CENTER, Rect2(), image_url, false, image_tooltip)
 	markdown_label.pop()

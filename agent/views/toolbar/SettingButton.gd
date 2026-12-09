@@ -3,7 +3,7 @@ extends RefCounted
 
 ## Toolbar control that opens the agent settings window.
 
-const SETTINGS_ICON_PATH: String = "res://agent/asset/image/ui/settings.svg"
+const SETTINGS_ICON_PATH: String = "res://agent/asset/mdi/settings.svg"
 
 var button: Button
 

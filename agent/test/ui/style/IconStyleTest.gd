@@ -1,4 +1,4 @@
-const FOLDER_ICON := "res://agent/asset/image/ui/folder.svg"
+const FOLDER_ICON := "res://agent/asset/mdi/folder.svg"
 
 
 ## [method IconStyle.tinted] rasterizes the colorless Material glyph with the requested color.

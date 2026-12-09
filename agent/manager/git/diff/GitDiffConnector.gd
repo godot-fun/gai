@@ -7,7 +7,7 @@ signal revert_requested(hunk_index: int)
 
 const MAX_FILLED_OFFSET_LINES := 3.0
 const CURVE_SEGMENTS := 12
-const REVERT_ICON_PATH := "res://agent/asset/image/ui/keyboard_double_arrow_right.svg"
+const REVERT_ICON_PATH := "res://agent/asset/mdi/keyboard_double_arrow_right.svg"
 ## Rasterize oversized so the icon stays crisp when drawn down to the button size.
 const REVERT_ICON_RASTER_SCALE := 2.0
 

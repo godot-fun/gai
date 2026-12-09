@@ -481,7 +481,7 @@ func ButtonStyle_apply_icon_button_test() -> void:
 ## The factory returns a ready-to-add button: rasterized glyph, tooltip, accent icon, hover chrome.
 ## A caller that wants a different icon only swaps the path.
 func ButtonStyle_create_icon_button_test() -> void:
-	var button := ButtonStyle.create_icon_button("res://agent/asset/image/ui/help.svg", "help text")
+	var button := ButtonStyle.create_icon_button("res://agent/asset/mdi/help.svg", "help text")
 	assert(button.tooltip_text == "help text")
 	assert(button.icon != null and button.icon.get_width() > 0)
 	assert(button.get_theme_color("icon_normal_color") == ThemeColor.accent_theme_color())
@@ -489,7 +489,7 @@ func ButtonStyle_create_icon_button_test() -> void:
 	assert(button.custom_minimum_size == ControlSize.square(ControlSize.sm))
 
 	# Transparent is the "unset" sentinel; an explicit color wins.
-	var tinted := ButtonStyle.create_icon_button("res://agent/asset/image/ui/help.svg", "", ControlSize.xs, Color.RED)
+	var tinted := ButtonStyle.create_icon_button("res://agent/asset/mdi/help.svg", "", ControlSize.xs, Color.RED)
 	assert(tinted.get_theme_color("icon_normal_color") == Color.RED)
 	assert(tinted.custom_minimum_size == ControlSize.square(ControlSize.xs))
 	button.free()

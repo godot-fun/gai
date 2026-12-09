@@ -488,8 +488,8 @@ func markdown_video_preview_test() -> void:
 	assert(VideoHelper.is_video_path("C:/clips/demo.WEBM"))
 	assert(VideoHelper.is_video_path("https://example.com/demo.mp4?token=1"))
 	assert(not VideoHelper.is_video_path("C:/clips/demo.png"))
-	var placeholder := VideoHelper.create_placeholder_texture()
-	assert(placeholder.get_size() == Vector2(160, 90))
+	var placeholder := MarkdownRender.VIDEO_PLACEHOLDER_TEXTURE
+	assert(placeholder.get_size() == Vector2(24, 24))
 	pass
 
 

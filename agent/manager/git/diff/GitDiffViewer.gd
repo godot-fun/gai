@@ -8,9 +8,9 @@ const SCREEN_SIZE_RATIO := 0.80
 ## Give the editable current-file pane slightly more room than the read-only original pane.
 const INITIAL_LEFT_PANE_RATIO := 0.45
 const COLLAPSED_CONTEXT_LINES := 3
-const OPEN_IN_EDITOR_ICON_PATH := "res://agent/asset/image/ui/open_in_new.svg"
-const COLLAPSE_UNCHANGED_ICON_PATH := "res://agent/asset/image/ui/unfold_less.svg"
-const EXPAND_UNCHANGED_ICON_PATH := "res://agent/asset/image/ui/unfold_more.svg"
+const OPEN_IN_EDITOR_ICON_PATH := "res://agent/asset/mdi/open_in_new.svg"
+const COLLAPSE_UNCHANGED_ICON_PATH := "res://agent/asset/mdi/unfold_less.svg"
+const EXPAND_UNCHANGED_ICON_PATH := "res://agent/asset/mdi/unfold_more.svg"
 ## Rasterize UI SVGs oversized; icon_max_width trims them back to the icon token so they stay crisp.
 const ICON_RASTER_SCALE := 2.0
 ## Custom gutter showing real source line numbers while collapsed; marker lines carry their gap

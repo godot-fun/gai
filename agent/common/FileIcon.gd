@@ -1,17 +1,17 @@
 class_name FileIcon
 extends RefCounted
 
-## Resolves a workspace path to a Material icon in [code]res://agent/asset/image/file[/code].
+## Resolves a workspace path to a Material icon in [code]res://agent/asset/icon[/code].
 ## Names are matched in lowercase. [code].gd[/code] uses [code]godot.svg[/code], not a file named [code]gd.svg[/code].
-## Directories reuse the colorless Material Symbols folders from [code]res://agent/asset/image/ui[/code],
+## Directories reuse the colorless Material Symbols folders from [code]res://agent/asset/mdi[/code],
 ## tinted with the accent color so they follow the theme like the toolbar app icons.
 ##
 ## Shared by the editor file tree, the editor tabs, and the markdown link prefix
 ## ([method MarkdownParser.get_link_prefix]), so one path reads the same everywhere.
 
-const ICON_DIRECTORY := "res://agent/asset/image/file/"
-const FOLDER_ICON := "res://agent/asset/image/ui/folder.svg"
-const FOLDER_OPEN_ICON := "res://agent/asset/image/ui/folder_open.svg"
+const ICON_DIRECTORY := "res://agent/asset/icon/"
+const FOLDER_ICON := "res://agent/asset/mdi/folder.svg"
+const FOLDER_OPEN_ICON := "res://agent/asset/mdi/folder_open.svg"
 ## Glyph for a path the icon set does not know, and the answer of [method icon_stem] for it.
 const GENERIC_STEM := "file"
 

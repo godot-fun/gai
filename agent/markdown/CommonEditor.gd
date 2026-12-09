@@ -6,13 +6,13 @@
 class_name CommonEditor
 extends VBoxContainer
 
-const EDIT_ICON_PATH := "res://agent/asset/image/ui/edit.svg"
-const SPLIT_ICON_PATH := "res://agent/asset/image/ui/vertical_split.svg"
-const PREVIEW_ICON_PATH := "res://agent/asset/image/ui/visibility.svg"
-const FIND_PREVIOUS_ICON_PATH := "res://agent/asset/image/ui/keyboard_arrow_up.svg"
-const FIND_NEXT_ICON_PATH := "res://agent/asset/image/ui/keyboard_arrow_down.svg"
-const FIND_REPLACE_ICON_PATH := "res://agent/asset/image/ui/find_replace.svg"
-const FIND_REPLACE_ALL_ICON_PATH := "res://agent/asset/image/ui/done_all.svg"
+const EDIT_ICON_PATH := "res://agent/asset/mdi/edit.svg"
+const SPLIT_ICON_PATH := "res://agent/asset/mdi/vertical_split.svg"
+const PREVIEW_ICON_PATH := "res://agent/asset/mdi/visibility.svg"
+const FIND_PREVIOUS_ICON_PATH := "res://agent/asset/mdi/keyboard_arrow_up.svg"
+const FIND_NEXT_ICON_PATH := "res://agent/asset/mdi/keyboard_arrow_down.svg"
+const FIND_REPLACE_ICON_PATH := "res://agent/asset/mdi/find_replace.svg"
+const FIND_REPLACE_ALL_ICON_PATH := "res://agent/asset/mdi/done_all.svg"
 const DEFAULT_SPLIT_RATIO := 0.5
 
 enum ViewMode { EDIT, SPLIT, PREVIEW }

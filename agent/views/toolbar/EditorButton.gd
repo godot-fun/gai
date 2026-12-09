@@ -9,7 +9,7 @@ var workspace_button: Button
 var popup: PopupMenu
 var available_editors: Array[EditorApplication] = []
 
-const ARROW_ICON_PATH := "res://agent/asset/image/ui/keyboard_arrow_down.svg"
+const ARROW_ICON_PATH := "res://agent/asset/mdi/keyboard_arrow_down.svg"
 func setup(p_button: Button, p_select_button: Button, p_workspace_button: Button) -> void:
 	button = p_button
 	select_button = p_select_button
@@ -154,7 +154,7 @@ func editor_icon(editor: EditorApplication) -> Texture2D:
 	var icon_size := ControlSize.icon_md
 	if icon_path == EditorDiscovery.CODE_ICON_PATH:
 		var ai_color := Color.WHITE if ThemeColor.is_dark_theme() else Color.BLACK
-		return IconStyle.square(ImageHelper.load_logo(ai_color), icon_size)
+		return IconStyle.square(LogoHelper.load_logo(ai_color), icon_size)
 	match icon_path.get_extension().to_lower():
 		"ico":
 			return IconStyle.square(ImageHelper.load_ico(icon_path, icon_size), icon_size)

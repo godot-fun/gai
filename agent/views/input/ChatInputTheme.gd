@@ -3,8 +3,8 @@ extends Object
 
 ## Theme styling and generated icons for the floating chat input.
 
-const TRASH_ICON_PATH := "res://agent/asset/image/ui/delete.svg"
-const RESUME_ICON_PATH := "res://agent/asset/image/ui/resume.svg"
+const TRASH_ICON_PATH := "res://agent/asset/mdi/delete.svg"
+const RESUME_ICON_PATH := "res://agent/asset/mdi/resume.svg"
 static func apply_wrap(input_wrap: PanelContainer, expanded: bool) -> void:
 	input_wrap.add_theme_stylebox_override("panel", build_wrap_style(expanded))
 	pass

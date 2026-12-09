@@ -3,7 +3,7 @@ extends RefCounted
 
 ## Toolbar entry point for session chat search.
 
-const SEARCH_ICON_PATH := "res://agent/asset/image/ui/search.svg"
+const SEARCH_ICON_PATH := "res://agent/asset/mdi/search.svg"
 
 var button: Button
 

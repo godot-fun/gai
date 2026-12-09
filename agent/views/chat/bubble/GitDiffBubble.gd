@@ -3,7 +3,7 @@ extends BubbleContainer
 
 ## Git diff bubble appended after agent_end, listing files changed from the run checkpoint.
 
-const HELP_ICON_PATH := "res://agent/asset/image/ui/help.svg"
+const HELP_ICON_PATH := "res://agent/asset/mdi/help.svg"
 
 var markdown_label: MarkdownRichTextLabel
 
