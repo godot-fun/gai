@@ -192,9 +192,12 @@ func CommonWindow_parent_cancel_input_test() -> void:
 
 
 ## A fresh popup is a transient child window that stays hidden until [method PopupWindow.show_window] pops it.
+## It is not [member Window.exclusive]: the engine drops a window's close request while it owns an
+## exclusive embedded child, which left the main window unclosable while a popup was open.
 func PopupWindow_transient_test() -> void:
 	var window := PopupWindow.new()
 	assert(window.transient)
+	assert(not window.exclusive)
 	assert(!window.visible)
 	assert(window.text_edit.get_parent() == window.container)
 	assert(window.container.get_parent() == window)

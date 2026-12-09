@@ -23,11 +23,12 @@ static func apply(dialog: FileDialog, label_texts: Dictionary[String, String] = 
 		dialog.ready.connect(func() -> void: apply_control_styles(dialog, label_texts), CONNECT_ONE_SHOT)
 	pass
 ## FileDialog is reused by settings and workspace selection, so dismiss it by hiding rather than
-## freeing it. `exclusive` keeps the picker on top of and blocking its transient parent, so the
-## title-bar close button and Esc are the only dismissal paths (a popup would close on any outside
-## click, which loses in-progress navigation).
+## freeing it. The title-bar close button and Esc stay the dismissal paths (a popup would close on any
+## outside click, which loses in-progress navigation). It is deliberately not [member Window.exclusive]:
+## the engine drops a parent window's close request while it owns an exclusive embedded child, which
+## made the main window unclosable while a picker was open (see [CommonWindow]).
 static func apply_close(dialog: FileDialog) -> void:
-	dialog.exclusive = true
+	dialog.exclusive = false
 	var close_callable := hide_dialog.bind(dialog)
 	if not dialog.close_requested.is_connected(close_callable):
 		dialog.close_requested.connect(close_callable)

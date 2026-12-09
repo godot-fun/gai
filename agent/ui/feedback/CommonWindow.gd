@@ -2,6 +2,7 @@
 ##
 ## Subclasses own their content and may override the color methods or [method on_close_requested].
 ## Close overrides must call [code]super()[/code] so focused edits are committed and the window is freed.
+## Windows stay non-exclusive on purpose; see [method _init].
 class_name CommonWindow
 extends Window
 
@@ -10,7 +11,11 @@ var container: PanelContainer
 
 
 func _init() -> void:
-	exclusive = true
+	# Never `exclusive`: Godot drops a window's close request while it owns an exclusive embedded child
+	# (`Window::_event_callback`), so the main window stopped closing whenever an app window was open.
+	# Dropping the flag costs the engine's input blocking, which is why `dismiss_on_focus_out` closes
+	# most windows on an outside click instead.
+	exclusive = false
 	transient = true
 	visible = false
 	container = PanelContainer.new()

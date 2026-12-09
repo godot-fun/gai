@@ -513,9 +513,9 @@ func FileDialogStyle_apply_test() -> void:
 	assert(dialog.get_theme_color("file_disabled_color") == Colors.disabled_text)
 	assert(dialog.get_theme_color("title_color") == ThemeColor.title_color)
 	assert(dialog.transient)
-	# Exclusive dialogs block the parent window; Godot only sends outside-click close requests for
-	# non-exclusive popups, so the title-bar close button and Esc remain the dismissal paths.
-	assert(dialog.exclusive)
+	# Godot drops a parent window's close request while it owns an exclusive embedded child, which made
+	# the main window unclosable while a picker was open, so the dialog stays non-exclusive.
+	assert(not dialog.exclusive)
 	assert(not dialog.popup_window)
 	assert(dialog.close_requested.is_connected(FileDialogStyle.hide_dialog.bind(dialog)))
 	assert(dialog.window_input.is_connected(FileDialogStyle.on_dialog_window_input.bind(dialog)))

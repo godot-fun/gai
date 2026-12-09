@@ -16,6 +16,7 @@ var open_on_startup_check: CheckButton
 func _init() -> void:
 	super()
 	gdf.events.locale_changed.connect(apply_locale)
+	gdf.events.application_end.connect(save_note)
 	build_layout()
 	apply_theme()
 	apply_locale()
@@ -124,8 +125,16 @@ func present_centered(width_percent: int = 70, height_percent: int = 80) -> void
 
 func on_close_requested() -> void:
 	super()
-	var content := editor.text
-	if NoteSetting.set_note(content) != OK:
+	save_note()
+	pass
+
+
+## Persist the editor content. Also runs on application end, so quitting with the note open — which
+## the window's close button allows again — keeps the last edits.
+func save_note() -> void:
+	if editor == null:
+		return
+	if NoteSetting.set_note(editor.text) != OK:
 		Alert.alert(I18n.t("note.save_failed"), Colors.error)
 	pass
 
