@@ -45,6 +45,23 @@ static func layer_rotation_preserves_grid_test() -> void:
 	pass
 
 
+static func pointer_look_leans_the_cube_test() -> void:
+	var base := BlackRubiksCube.BASE_ROTATION
+	var right := BlackRubiksCube.pointer_target_rotation(Vector2(0.5, 0.0), 0.0)
+	var left := BlackRubiksCube.pointer_target_rotation(Vector2(-0.5, 0.0), 0.0)
+	var up := BlackRubiksCube.pointer_target_rotation(Vector2(0.0, -0.5), 0.0)
+	var down := BlackRubiksCube.pointer_target_rotation(Vector2(0.0, 0.5), 0.0)
+	assert(left.y > right.y)
+	assert(absf(left.y - base.y) <= BlackRubiksCube.POINTER_YAW_RANGE + 0.06)
+	assert(absf(right.y - base.y) <= BlackRubiksCube.POINTER_YAW_RANGE + 0.06)
+	assert(up.x > down.x)
+	assert(absf(up.x - base.x) <= BlackRubiksCube.POINTER_PITCH_RANGE + 0.05)
+	assert(absf(down.x - base.x) <= BlackRubiksCube.POINTER_PITCH_RANGE + 0.05)
+	assert(is_equal_approx(left.z, base.z))
+	assert(is_equal_approx(up.z, base.z))
+	pass
+
+
 static func rounded_mesh_has_all_six_faces_test() -> void:
 	var mesh := BlackRubiksCube.make_rounded_box_mesh(0.96, 0.045, 3)
 	assert(mesh.get_surface_count() == 1)

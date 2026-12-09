@@ -9,7 +9,10 @@ const CUBIE_SIZE := 0.96
 const CUBIE_GAP := 1.0
 const CORNER_RADIUS := 0.045
 const CORNER_SEGMENTS := 3
-const ROTATION_SPEED := 0.24
+const BASE_ROTATION := Vector3(-0.32, 0.6, 0.0)
+const POINTER_YAW_RANGE := 1.15
+const POINTER_PITCH_RANGE := 0.5
+const POINTER_DAMPING := 4.5
 const TURN_DURATION := 1.25
 const TURN_PAUSE := 0.45
 const CAMERA_POSITION := Vector3(7.4, 6.0, 9.88)
@@ -32,6 +35,9 @@ var turn_elapsed: float = 0.0
 var turn_index: int = 0
 var turn_active: bool = false
 var turn_cooldown: float = 0.7
+var pointer_yaw: float = BASE_ROTATION.y
+var pointer_pitch: float = BASE_ROTATION.x
+var drift_time: float = 0.0
 
 
 func _ready() -> void:
@@ -45,9 +51,31 @@ func _process(delta: float) -> void:
 		return
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
 	if is_visible_in_tree() and cube != null:
-		cube.rotation.y += minf(delta, 0.1) * ROTATION_SPEED
-		step_layer_turn(minf(delta, 0.1))
+		var step := minf(delta, 0.1)
+		update_pointer_rotation(step)
+		step_layer_turn(step)
 	pass
+
+
+## The cube leans toward the pointer and eases back with exponential damping; a slow sine drift
+## keeps the metal finishes reading even while the pointer rests over the chat.
+func update_pointer_rotation(delta: float) -> void:
+	drift_time += delta
+	var view := size.max(Vector2.ONE)
+	var look := ((get_local_mouse_position() - view * 0.5) / view).clamp(Vector2(-0.5, -0.5), Vector2(0.5, 0.5))
+	var target := pointer_target_rotation(look, drift_time)
+	var blend := 1.0 - exp(-POINTER_DAMPING * delta)
+	pointer_yaw = lerpf(pointer_yaw, target.y, blend)
+	pointer_pitch = lerpf(pointer_pitch, target.x, blend)
+	cube.rotation = Vector3(pointer_pitch, pointer_yaw, target.z)
+	pass
+
+
+## [param look] is the pointer offset from the overlay centre on a -0.5..0.5 scale.
+static func pointer_target_rotation(look: Vector2, drift: float) -> Vector3:
+	var yaw := BASE_ROTATION.y - look.x * 2.0 * POINTER_YAW_RANGE + sin(drift * 0.11) * 0.05
+	var pitch := BASE_ROTATION.x - look.y * 2.0 * POINTER_PITCH_RANGE + sin(drift * 0.07 + 1.1) * 0.035
+	return Vector3(pitch, yaw, BASE_ROTATION.z)
 
 
 func build_effect() -> void:
@@ -167,7 +195,7 @@ func build_cube() -> void:
 	var finish_layout := make_finish_layout()
 	cube = Node3D.new()
 	cube.name = "Cube"
-	cube.rotation = Vector3(-0.32, 0.6, 0.0)
+	cube.rotation = BASE_ROTATION
 	viewport.add_child(cube)
 	turn_pivot = Node3D.new()
 	turn_pivot.name = "TurnPivot"
