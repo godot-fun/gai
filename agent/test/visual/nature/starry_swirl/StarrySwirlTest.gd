@@ -14,8 +14,8 @@ func starry_swirl_shader_resource_test() -> void:
 func starry_swirl_preview_and_locale_test() -> void:
 	var preview_source := FileAccess.get_file_as_string("res://agent/test/visual/VisualEffectPreview.gd")
 	assert(preview_source.contains("VisualControl.Type.STARRY_SWIRL"))
-	var english_locale := FileAccess.get_file_as_string("res://agent/config/locale/en.json")
-	var chinese_locale := FileAccess.get_file_as_string("res://agent/config/locale/zh.json")
+	var english_locale := FileAccess.get_file_as_string("res://agent/i18n/locale/en.json")
+	var chinese_locale := FileAccess.get_file_as_string("res://agent/i18n/locale/zh.json")
 	assert(english_locale.contains("visual_starry_swirl"))
 	assert(chinese_locale.contains("visual_starry_swirl"))
 	pass

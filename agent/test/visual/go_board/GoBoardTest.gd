@@ -31,7 +31,7 @@ func visual_type_is_registered_test() -> void:
 
 
 func translations_exist_test() -> void:
-	for locale_path: String in ["res://agent/config/locale/en.json", "res://agent/config/locale/zh.json"]:
+	for locale_path: String in ["res://agent/i18n/locale/en.json", "res://agent/i18n/locale/zh.json"]:
 		var text := FileAccess.get_file_as_string(locale_path)
 		for key: String in ["visual_go_board", "go_move", "go_captures", "go_black", "go_white", "go_komi"]:
 			assert(text.contains("\"%s\"" % key), "missing key %s in %s" % [key, locale_path])

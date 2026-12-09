@@ -18,7 +18,7 @@ func visual_type_is_registered_test() -> void:
 
 
 func translations_exist_test() -> void:
-	for locale_path: String in ["res://agent/config/locale/en.json", "res://agent/config/locale/zh.json"]:
+	for locale_path: String in ["res://agent/i18n/locale/en.json", "res://agent/i18n/locale/zh.json"]:
 		var text := FileAccess.get_file_as_string(locale_path)
 		assert(text.contains("\"visual_abacus\""), "missing visual_abacus in %s" % locale_path)
 		assert(text.contains("\"abacus_preview\""), "missing abacus_preview in %s" % locale_path)

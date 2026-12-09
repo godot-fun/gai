@@ -84,8 +84,8 @@ Port types: `audio`, `image`, `video`, `text`, `folder`. Connections require mat
 
 | File | Role |
 |------|------|
-| `config/locale/zh.json` | Simplified Chinese (default) |
-| `config/locale/en.json` | English |
+| `i18n/locale/zh.json` | Simplified Chinese (default) |
+| `i18n/locale/en.json` | English |
 | `agent/i18n/I18n.gd` | Register JSON strings with Godot `TranslationServer` |
 
 String keys:

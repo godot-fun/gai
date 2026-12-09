@@ -14,7 +14,7 @@ static func visual_type_is_registered_test() -> void:
 ## The toolbar popup looks these keys up from the [VisualControl.Type] name, so a missing one shows
 ## the raw key instead of the effect's name.
 static func translations_exist_test() -> void:
-	for locale_path: String in ["res://agent/config/locale/en.json", "res://agent/config/locale/zh.json"]:
+	for locale_path: String in ["res://agent/i18n/locale/en.json", "res://agent/i18n/locale/zh.json"]:
 		var text := FileAccess.get_file_as_string(locale_path)
 		assert(text.contains("\"visual_vertical_line_glyph_dither\""), "missing visual_vertical_line_glyph_dither in %s" % locale_path)
 	pass

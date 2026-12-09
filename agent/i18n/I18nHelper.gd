@@ -13,8 +13,8 @@ class LocaleConfig:
 
 
 static var LOCALE_PATHS: Dictionary[String, LocaleConfig] = {
-	I18n.ZH: LocaleConfig.new("res://agent/config/locale/zh.json", "简体中文"),
-	I18n.EN: LocaleConfig.new("res://agent/config/locale/en.json", "English"),
+	I18n.ZH: LocaleConfig.new("res://agent/i18n/locale/zh.json", "简体中文"),
+	I18n.EN: LocaleConfig.new("res://agent/i18n/locale/en.json", "English"),
 }
 
 static func init_i18n() -> void:

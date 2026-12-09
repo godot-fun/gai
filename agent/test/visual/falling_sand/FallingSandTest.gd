@@ -2,7 +2,7 @@ extends RefCounted
 
 
 static func falling_sand_has_translations_test() -> void:
-	for locale_path: String in ["res://agent/config/locale/en.json", "res://agent/config/locale/zh.json"]:
+	for locale_path: String in ["res://agent/i18n/locale/en.json", "res://agent/i18n/locale/zh.json"]:
 		assert(FileAccess.get_file_as_string(locale_path).contains("\"visual_falling_sand\""))
 	pass
 

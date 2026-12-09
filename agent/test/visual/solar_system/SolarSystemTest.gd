@@ -19,7 +19,7 @@ static func visual_type_is_registered_test() -> void:
 
 
 static func translations_exist_test() -> void:
-	for locale_path: String in ["res://agent/config/locale/en.json", "res://agent/config/locale/zh.json"]:
+	for locale_path: String in ["res://agent/i18n/locale/en.json", "res://agent/i18n/locale/zh.json"]:
 		var text := FileAccess.get_file_as_string(locale_path)
 		assert(text.contains("\"visual_solar_system\""), "missing visual_solar_system in %s" % locale_path)
 	pass
@@ -30,7 +30,7 @@ static func terminal_starfield_is_not_a_standalone_visual_type_test() -> void:
 	var preview_source := FileAccess.get_file_as_string("res://agent/test/visual/VisualEffectPreview.gd")
 	assert(not control_source.contains("TERMINAL_STAR_FIELD"))
 	assert(not preview_source.contains("Terminal Star Field"))
-	for locale_path: String in ["res://agent/config/locale/en.json", "res://agent/config/locale/zh.json"]:
+	for locale_path: String in ["res://agent/i18n/locale/en.json", "res://agent/i18n/locale/zh.json"]:
 		assert(not FileAccess.get_file_as_string(locale_path).contains("visual_terminal_star_field"))
 	pass
 

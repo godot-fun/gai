@@ -62,7 +62,7 @@ static func theme_switches_rest_grey_and_palette_gain_test() -> void:
 
 
 static func locale_names_exist_test() -> void:
-	for locale_path in ["res://agent/config/locale/en.json", "res://agent/config/locale/zh.json"]:
+	for locale_path in ["res://agent/i18n/locale/en.json", "res://agent/i18n/locale/zh.json"]:
 		assert(FileAccess.get_file_as_string(locale_path).contains("\"visual_chroma_fluid_field\""))
 	pass
 

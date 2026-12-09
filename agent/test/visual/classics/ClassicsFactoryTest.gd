@@ -22,7 +22,7 @@ static func every_classic_type_creates_its_effect_test() -> void:
 
 
 static func every_classic_type_has_translations_test() -> void:
-	for locale_path: String in ["res://agent/config/locale/en.json", "res://agent/config/locale/zh.json"]:
+	for locale_path: String in ["res://agent/i18n/locale/en.json", "res://agent/i18n/locale/zh.json"]:
 		var text := FileAccess.get_file_as_string(locale_path)
 		for visual_name: String in ["warp_speed", "snap_dissolve", "game_of_life", "pipes_3d", "lava_lamp", "doom_fire", "fractal_zoom", "tesla_lightning", "murmuration"]:
 			assert(text.contains("\"visual_%s\"" % visual_name))

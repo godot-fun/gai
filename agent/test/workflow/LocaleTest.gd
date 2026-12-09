@@ -1,7 +1,7 @@
 ## Locale label tests for GraphNodesConfig node definitions.
 
-const LOCALE_PATH_EN := "res://agent/config/locale/en.json"
-const LOCALE_PATH_ZH := "res://agent/config/locale/zh.json"
+const LOCALE_PATH_EN := "res://agent/i18n/locale/en.json"
+const LOCALE_PATH_ZH := "res://agent/i18n/locale/zh.json"
 
 
 func ensure_translations() -> void:
