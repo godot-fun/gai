@@ -7,12 +7,13 @@ const MAX_SNIPPET_LENGTH := 260
 ## Typing pause before the scan runs — it walks every entry of every session, so per-keystroke is too heavy.
 const SEARCH_DEBOUNCE_MILLIS := 1000
 const QUERY_ICON_PATH := "res://agent/asset/image/ui/search.svg"
+const GLOBAL_ICON_PATH := "res://agent/asset/image/ui/public.svg"
 const GROUP_NAME: StringName = &"search_window"
 
 static var query: String = ""
 
 var query_input: PrefixLineEdit
-var global_search_toggle: CheckButton
+var global_search_button: Button
 var status_label: Label
 var results_scroll: ScrollContainer
 var results_list: VBoxContainer
@@ -53,11 +54,13 @@ func build_window() -> void:
 	query_input.line_edit.text_changed.connect(on_query_changed)
 	query_input.line_edit.text_submitted.connect(on_query_submitted)
 	query_row.add_child(query_input)
-	global_search_toggle = CheckButton.new()
-	global_search_toggle.text = I18n.t("agent.search.global")
-	global_search_toggle.button_pressed = true
-	global_search_toggle.toggled.connect(on_global_search_toggled)
-	query_row.add_child(global_search_toggle)
+	global_search_button = Button.new()
+	global_search_button.toggle_mode = true
+	global_search_button.button_pressed = SearchSetting.get_global()
+	global_search_button.focus_mode = Control.FOCUS_NONE
+	global_search_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	global_search_button.toggled.connect(on_global_search_toggled)
+	query_row.add_child(global_search_button)
 	status_label = Label.new()
 	status_label.add_theme_font_size_override("font_size", Typography.label_small)
 	content.add_child(status_label)
@@ -88,7 +91,7 @@ func apply_theme() -> void:
 	status_label.add_theme_color_override("font_color", Colors.secondary_text)
 	style_results_scroll()
 	query_input.apply_theme_style()
-	CheckButtonStyle.apply(global_search_toggle)
+	style_global_search_button()
 	pass
 
 
@@ -96,6 +99,35 @@ func apply_theme() -> void:
 func style_content() -> void:
 	container.add_theme_stylebox_override("panel", StyleBoxHelper.create_style_box_flat(ThemeColor.inset_surface))
 	pass
+
+
+## The global switch is a bare globe beside the query field: no card, no outline, no fill in any state.
+## On/off rides on the icon color alone — muted [member Colors.secondary_text] while off, the accent
+## while on — and a [member BaseButton.toggle_mode] button keeps the "pressed" state for as long as it
+## stays on, so the engine already picks [code]icon_pressed_color[/code] without extra bookkeeping.
+## The wording lives in the tooltip because the button has neither a label nor visible chrome.
+func style_global_search_button() -> void:
+	var accent := ThemeColor.accent_theme_color()
+	global_search_button.text = ""
+	global_search_button.flat = true
+	global_search_button.custom_minimum_size = ControlSize.square(ControlSize.lg)
+	global_search_button.icon = ImageHelper.tint_svg(GLOBAL_ICON_PATH, Color.WHITE, ButtonStyle.ICON_RASTER_SCALE)
+	global_search_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	global_search_button.expand_icon = false
+	global_search_button.add_theme_constant_override("icon_max_width", ControlSize.icon_lg)
+	global_search_button.add_theme_constant_override("icon_max_height", ControlSize.icon_lg)
+	ButtonStyle.apply_icon_colors(global_search_button, Colors.secondary_text, Colors.primary_text, accent)
+	# Every state box stays empty: the button is only a hit area around the glyph, so no chrome may
+	# leak in from the default theme on hover, press, focus, or when disabled.
+	var chrome := StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT)
+	ButtonStyle.apply_style(global_search_button, chrome, chrome.duplicate(), chrome.duplicate(), chrome.duplicate(),
+		chrome.duplicate(), chrome.duplicate())
+	pass
+
+
+## The button carries no text, so its tooltip names the switch as well as explaining what it does.
+func global_search_tooltip() -> String:
+	return I18n.t("agent.search.global") + " — " + I18n.t("agent.search.global_help")
 
 
 func dismiss_on_focus_out() -> bool:
@@ -158,8 +190,7 @@ func style_result_labels(result: Button) -> void:
 func apply_locale() -> void:
 	title = I18n.t("agent.search.title")
 	query_input.line_edit.placeholder_text = I18n.t("agent.search.placeholder")
-	global_search_toggle.text = I18n.t("agent.search.global")
-	global_search_toggle.tooltip_text = I18n.t("agent.search.global_help")
+	global_search_button.tooltip_text = global_search_tooltip()
 	if not query_input.line_edit.editable:
 		status_label.text = I18n.t("agent.search.loading")
 	elif StringUtils.is_blank(query_input.line_edit.text):
@@ -190,7 +221,8 @@ func on_debounce_timeout() -> void:
 	pass
 
 
-func on_global_search_toggled(_pressed: bool) -> void:
+func on_global_search_toggled(pressed: bool) -> void:
+	SearchSetting.set_global(pressed)
 	if StringUtils.is_not_blank(query_input.line_edit.text):
 		debounce_timer.stop()
 		search(query_input.line_edit.text)
@@ -204,7 +236,7 @@ func search(raw_query: String) -> void:
 		status_label.text = I18n.t("agent.search.hint")
 		return
 	var session_ids: Array[int] = []
-	if global_search_toggle.button_pressed:
+	if global_search_button.button_pressed:
 		var session_indexes := AgentSessionManager.session_indexes
 		session_ids = session_indexes.collect_session_ids()
 	else:
@@ -214,14 +246,14 @@ func search(raw_query: String) -> void:
 		status_label.text = I18n.t("agent.search.empty")
 		return
 	var active_index := session_ids.find(AgentSessionManager.active_session_id)
-	if global_search_toggle.button_pressed and active_index > 0:
+	if global_search_button.button_pressed and active_index > 0:
 		var active_session_id: int = session_ids[active_index]
 		session_ids.remove_at(active_index)
 		session_ids.push_front(active_session_id)
 	var restore_query_focus := query_input.line_edit.has_focus()
 	query_input.line_edit.editable = false
 	status_label.text = I18n.t("agent.search.loading")
-	if global_search_toggle.button_pressed:
+	if global_search_button.button_pressed:
 		await AgentSessionStore.async_load_sessions()
 	query_input.line_edit.editable = true
 	if restore_query_focus and visible:
