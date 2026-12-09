@@ -10,9 +10,9 @@ func external_image_test() -> void:
 func load_logo_test() -> void:
 	var original_theme := ThemeColor.current_theme
 	ThemeColor.current_theme = ThemeColor.ThemeEnum.LIGHT
-	assert_logo_ai_color(ImageHelper.load_logo(), Color.BLACK)
+	assert_logo_ai_color(ImageHelper.load_logo(Color.BLACK), Color.BLACK)
 	ThemeColor.current_theme = ThemeColor.ThemeEnum.DARK
-	assert_logo_ai_color(ImageHelper.load_logo(), Color.WHITE)
+	assert_logo_ai_color(ImageHelper.load_logo(Color.WHITE), Color.WHITE)
 	assert_logo_ai_color(ImageHelper.load_logo(Color.RED), Color.RED)
 	ThemeColor.current_theme = original_theme
 	pass

@@ -251,7 +251,7 @@ static func create_placeholder_texture(width: int = 160, height: int = 90) -> Im
 ## Loads the app logo as an Image with theme-aware AI lettering.
 ## [param color_replacements] maps source SVG hex colors to replacement Color values.
 static func load_logo_image(
-	ai_color: Color = Color.WHITE if ThemeColor.is_dark_theme() else Color.BLACK,
+	ai_color: Color,
 	scale: float = 1.0,
 	color_replacements: Dictionary = {}
 ) -> Image:
@@ -282,7 +282,7 @@ static func load_logo_image(
 	return image
 
 
-## Loads the app logo as a texture with theme-aware AI lettering. Pass [param ai_color] to override the theme default.
-static func load_logo(ai_color: Color = Color.WHITE if ThemeColor.is_dark_theme() else Color.BLACK) -> ImageTexture:
+## Loads the app logo as a texture using the caller-provided AI lettering color.
+static func load_logo(ai_color: Color) -> ImageTexture:
 	var image := load_logo_image(ai_color)
 	return ImageTexture.create_from_image(image) if not image.is_empty() else ImageTexture.new()

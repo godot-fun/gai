@@ -135,13 +135,6 @@ func apply_layout() -> void:
 	pass
 
 
-## Boot starts borderless (see project.godot) so the splash phase has no title bar.
-func apply_main_window_chrome() -> void:
-	var app_title := str(ProjectSettings.get_setting("application/config/name", TITLE))
-	DisplayServer.window_set_title(app_title, DisplayServer.MAIN_WINDOW_ID)
-	get_window().borderless = false
-	pass
-
 func apply_theme() -> void:
 	var app_theme := Theme.new()
 	app_theme.default_font = Fonts.regular()
@@ -155,6 +148,14 @@ func apply_theme() -> void:
 	if OSUtils.is_windows():
 		NativeOS.apply_title_bar_dark_mode(DisplayServer.MAIN_WINDOW_ID, ThemeColor.is_dark_theme())
 		gdf.callable_deferred(apply_main_window_chrome)
+	pass
+
+
+## Boot starts borderless (see project.godot) so the splash phase has no title bar.
+func apply_main_window_chrome() -> void:
+	var app_title := str(ProjectSettings.get_setting("application/config/name", TITLE))
+	DisplayServer.window_set_title(app_title, DisplayServer.MAIN_WINDOW_ID)
+	get_window().borderless = false
 	pass
 
 
