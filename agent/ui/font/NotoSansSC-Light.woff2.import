@@ -2,7 +2,7 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://c0yvla5ykanmi"
+uid="uid://dpegevr7rksxm"
 path="res://.godot/imported/NotoSansSC-Light.woff2-3f092aa8b69a6c3fc13e0060d2c09508.fontdata"
 
 [deps]
@@ -22,7 +22,7 @@ msdf_size=48
 allow_system_fallback=true
 force_autohinter=false
 modulate_color_glyphs=false
-hinting=1
+hinting=3
 subpixel_positioning=4
 keep_rounding_remainders=true
 oversampling=0.0

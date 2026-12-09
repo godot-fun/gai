@@ -2,7 +2,7 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b7o6q7p7g68d7"
+uid="uid://unq6wvun7w1w"
 path="res://.godot/imported/delete_forever.svg-f39fd8d33ba0e7c125faddb8e1aefdb6.ctex"
 metadata={
 "vram_texture": false
@@ -17,6 +17,7 @@ dest_files=["res://.godot/imported/delete_forever.svg-f39fd8d33ba0e7c125faddb8e1
 
 compress/mode=0
 compress/high_quality=false
+compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
@@ -25,6 +26,8 @@ compress/normal_map=0
 compress/channel_pack=0
 mipmaps/generate=false
 mipmaps/limit=-1
+mipmaps/preserve_alpha_test_coverage=false
+mipmaps/alpha_test_threshold=0.5
 roughness/mode=0
 roughness/src_normal=""
 process/channel_remap/red=0

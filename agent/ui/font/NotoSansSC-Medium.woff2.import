@@ -2,7 +2,7 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://dd063vmbqi7c8"
+uid="uid://ha80h0kts2o4"
 path="res://.godot/imported/NotoSansSC-Medium.woff2-79ee34acba4c74472346cb41c08f86c3.fontdata"
 
 [deps]
@@ -22,7 +22,7 @@ msdf_size=48
 allow_system_fallback=true
 force_autohinter=false
 modulate_color_glyphs=false
-hinting=1
+hinting=3
 subpixel_positioning=4
 keep_rounding_remainders=true
 oversampling=0.0

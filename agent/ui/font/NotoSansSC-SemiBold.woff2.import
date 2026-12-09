@@ -2,7 +2,7 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://bjfcjaeb7yp51"
+uid="uid://cvqegkforj8mg"
 path="res://.godot/imported/NotoSansSC-SemiBold.woff2-6bfd5f4f9c5ce384024d744d8565bb76.fontdata"
 
 [deps]
@@ -22,7 +22,7 @@ msdf_size=48
 allow_system_fallback=true
 force_autohinter=false
 modulate_color_glyphs=false
-hinting=1
+hinting=3
 subpixel_positioning=4
 keep_rounding_remainders=true
 oversampling=0.0

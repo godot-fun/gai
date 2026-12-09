@@ -2,7 +2,7 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://yw5r8sd0krf3"
+uid="uid://7tc7l0hw7ws5"
 path="res://.godot/imported/JetBrainsMono_Regular.woff2-8c31dd736e527c45264241b7b9aeaaa2.fontdata"
 
 [deps]
@@ -22,7 +22,7 @@ msdf_size=48
 allow_system_fallback=true
 force_autohinter=false
 modulate_color_glyphs=false
-hinting=1
+hinting=3
 subpixel_positioning=4
 keep_rounding_remainders=true
 oversampling=0.0
