@@ -124,9 +124,9 @@ void fragment() {
 	vec3 haze_color = vec3(0.58, 0.64, 0.74);
 	vec3 cloud_bright = vec3(0.76, 0.80, 0.86);
 	vec3 cloud_shadow = vec3(0.45, 0.52, 0.64);
-	vec3 ocean_deep = vec3(0.02, 0.06, 0.24);
-	vec3 ocean_middle = vec3(0.04, 0.13, 0.36);
-	vec3 ocean_horizon = vec3(0.22, 0.36, 0.58);
+	vec3 ocean_deep = vec3(0.025, 0.07, 0.27);
+	vec3 ocean_middle = vec3(0.045, 0.145, 0.39);
+	vec3 ocean_horizon = vec3(0.24, 0.39, 0.62);
 	vec3 sky_horizon = vec3(0.62, 0.68, 0.78);
 
 	if (uv.y < HORIZON) {

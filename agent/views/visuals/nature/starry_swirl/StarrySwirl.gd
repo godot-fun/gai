@@ -5,6 +5,11 @@ extends VisualEffect
 ## https://github.com/amycardoso/creative-coding/tree/main/sketches/landscape/starry-swirl
 
 const SWIRL_SHADER: Shader = preload("res://agent/views/visuals/nature/starry_swirl/StarrySwirl.gdshader")
+## Dark swirl regions fall back to this alpha so the transcript remains readable underneath.
+const DARK_ALPHA := 0.12
+const BRIGHT_ALPHA := 0.62
+const DARK_LEVEL := 0.10
+const BRIGHT_LEVEL := 0.42
 
 var canvas: ColorRect
 var swirl_material: ShaderMaterial
@@ -24,6 +29,10 @@ func _ready() -> void:
 	swirl_material = ShaderMaterial.new()
 	swirl_material.shader = SWIRL_SHADER
 	swirl_material.set_shader_parameter("aspect_ratio", 1.0)
+	swirl_material.set_shader_parameter("dark_alpha", DARK_ALPHA)
+	swirl_material.set_shader_parameter("bright_alpha", BRIGHT_ALPHA)
+	swirl_material.set_shader_parameter("dark_level", DARK_LEVEL)
+	swirl_material.set_shader_parameter("bright_level", BRIGHT_LEVEL)
 	canvas.material = swirl_material
 	add_child(canvas)
 	pass

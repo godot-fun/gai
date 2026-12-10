@@ -9,6 +9,11 @@ uniform float tool_pulse = 0.0;
 uniform float success_pulse = 0.0;
 uniform float failure_pulse = 0.0;
 uniform float aspect_ratio = 1.0;
+// Dark swirl regions stay translucent so the transcript remains readable underneath.
+uniform float dark_alpha : hint_range(0.0, 1.0) = 0.12;
+uniform float bright_alpha : hint_range(0.0, 1.0) = 0.62;
+uniform float dark_level : hint_range(0.0, 1.0) = 0.10;
+uniform float bright_level : hint_range(0.0, 1.0) = 0.42;
 
 float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
@@ -80,5 +85,8 @@ void fragment() {
 	col += vec3(0.55, 0.55, 0.45) * exp(-md * md * 50.0) * 0.3;
 	col += vec3(0.95, 0.92, 0.75) * exp(-md * md * 180.0) * 0.6;
 	col *= 1.0 - dot(base_uv - 0.5, base_uv - 0.5) * 0.35; col = pow(max(col, vec3(0.0)), vec3(0.95));
-	COLOR = vec4(col, 0.78);
+	// Keep bright stars and contours present while letting dark swirls reveal the transcript below.
+	float brightness = max(max(col.r, col.g), col.b);
+	float scene_alpha = mix(dark_alpha, bright_alpha, smoothstep(dark_level, bright_level, brightness));
+	COLOR = vec4(col, scene_alpha);
 }

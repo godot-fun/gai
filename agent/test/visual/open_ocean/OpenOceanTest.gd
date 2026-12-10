@@ -23,6 +23,12 @@ static func overlay_is_not_opaque_test() -> void:
 	pass
 
 
+static func nature_selector_keeps_open_ocean_on_light_backgrounds_test() -> void:
+	assert(VisualControl.Type.OPEN_OCEAN not in NatureVisuals.DARK_TYPES)
+	assert(VisualControl.Type.OPEN_OCEAN in NatureVisuals.LIGHT_TYPES)
+	pass
+
+
 func shader_enters_tree_and_receives_uniforms_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var effect := OpenOcean.new()

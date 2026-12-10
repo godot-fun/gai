@@ -7,7 +7,6 @@ const DARK_TYPES: Array[VisualControl.Type] = [
 	VisualControl.Type.AURORA_BOREAL,
 	VisualControl.Type.BACKLANDS_MOONLIGHT,
 	VisualControl.Type.MOONLIGHT_ON_WATER,
-	VisualControl.Type.OPEN_OCEAN,
 	VisualControl.Type.GOLDEN_DAWN,
 	VisualControl.Type.CRIMSON_DUSK,
 	VisualControl.Type.GOLDEN_TRUMPET_TREE,
