@@ -10,7 +10,7 @@ func panel_color() -> Color:
 	return Colors.warning_surface
 
 
-func apply(_session_id: int, entry: ChatEntry) -> void:
+func apply(session_id: int, entry: ChatEntry) -> void:
 	apply_panel_style(panel_color())
 
 	var vbox := VBoxContainer.new()
@@ -29,22 +29,37 @@ func apply(_session_id: int, entry: ChatEntry) -> void:
 	title_label.add_theme_font_size_override("font_size", Typography.label_medium)
 	header.add_child(title_label)
 
+	var file_message: String = entry.details.get(AgentToolResult.DETAIL_FILE_MESSAGE, "")
+	if StringUtils.is_not_blank(file_message):
+		header.add_child(FileBubble.create_file_detail_label(file_message, Colors.error))
+
 	var file_path: String = entry.details.get(AgentToolResult.DETAIL_FILE_PATH, "")
 	if StringUtils.is_not_blank(file_path):
 		header.add_child(FileBubble.create_file_path_button(file_path))
 
-	var preview := create_image_preview(file_path)
-	if preview != null:
-		vbox.add_child(preview)
-
-	var file_message: String = entry.details.get(AgentToolResult.DETAIL_FILE_MESSAGE, "")
-	if StringUtils.is_not_blank(file_message):
-		vbox.add_child(FileBubble.create_file_detail_label(file_message, Colors.error))
+	if should_show_image(session_id, file_path):
+		var preview := create_image_preview(file_path)
+		if preview != null:
+			vbox.add_child(preview)
 	pass
 
 
 func refresh(_entry: ChatEntry) -> void:
 	pass
+
+
+static func should_show_image(session_id: int, image_path: String) -> bool:
+	if StringUtils.is_blank(image_path) or not FileAccess.file_exists(image_path):
+		return false
+	var session := AgentSessionStore.load_session(session_id)
+	if session == null:
+		return true
+
+	for index in range(session.chat_entries.size() - 1, -1, -1):
+		var entry: ChatEntry = session.chat_entries[index]
+		if entry.kind == ChatEntry.KIND_USER:
+			return not FileUtils.text_contains_path(entry.body, image_path)
+	return true
 
 
 static func create_image_preview(file_path: String) -> TextureRect:
@@ -58,9 +73,9 @@ static func create_image_preview(file_path: String) -> TextureRect:
 	var texture := ImageTexture.create_from_image(image)
 	var preview := TextureRect.new()
 	var image_size := Vector2(image.get_size())
-	var scale := minf(1.0, minf(MAX_PREVIEW_SIZE.x / image_size.x, MAX_PREVIEW_SIZE.y / image_size.y))
+	var preview_scale := minf(1.0, minf(MAX_PREVIEW_SIZE.x / image_size.x, MAX_PREVIEW_SIZE.y / image_size.y))
 	preview.texture = texture
-	preview.custom_minimum_size = image_size * scale
+	preview.custom_minimum_size = image_size * preview_scale
 	preview.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED

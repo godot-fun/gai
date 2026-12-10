@@ -183,3 +183,13 @@ static func normalize_path_test() -> void:
 	assert(FileUtils.normalize_path(StringUtils.EMPTY) == StringUtils.EMPTY)
 	assert(FileUtils.normalize_path("res://zfoo/../zfoo") == FileUtils.get_project_root_path().path_join("zfoo").replace("\\", "/").simplify_path())
 	pass
+
+
+static func text_contains_path_test() -> void:
+	assert(FileUtils.text_contains_path("Read image: C:\\workspace\\image.png", "C:/workspace/image.png"))
+	assert(FileUtils.text_contains_path("Read image: C:/workspace/image.png", "c:/WORKSPACE/IMAGE.PNG") == OSUtils.is_windows())
+	assert(not FileUtils.text_contains_path("Read image: C:/workspace/other.png", "C:/workspace/image.png"))
+	assert(not FileUtils.text_contains_path(StringUtils.EMPTY, "C:/workspace/image.png"))
+	assert(not FileUtils.text_contains_path("Read image: C:/workspace/image.png", StringUtils.EMPTY))
+	assert(FileUtils.text_contains_path("Read image: C:/workspace/image.png", "  C:/workspace/image.png\n"))
+	pass

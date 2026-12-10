@@ -78,6 +78,20 @@ static func normalize_path(path: String) -> String:
 	return normalized.replace("\\", "/").simplify_path()
 
 
+## Returns whether [param text] contains [param path] as a path string.
+## Path separators are treated equivalently, path edges are trimmed, and Windows matching ignores case.
+## This is a lexical text check; it does not resolve relative paths or access the filesystem.
+static func text_contains_path(text: String, path: String) -> bool:
+	if StringUtils.is_blank(text) or StringUtils.is_blank(path):
+		return false
+	var normalized_text := text.replace("\\", "/")
+	var normalized_path := path.strip_edges().replace("\\", "/")
+	if OSUtils.is_windows():
+		normalized_text = normalized_text.to_lower()
+		normalized_path = normalized_path.to_lower()
+	return normalized_text.contains(normalized_path)
+
+
 ## Returns whether [param path] is [param base_path] itself or one of its descendants.
 ## Paths are simplified before comparison; Windows comparisons are case-insensitive.
 ## This is a lexical check and does not resolve symbolic links or directory junctions.
