@@ -359,8 +359,15 @@ PopupWindow.show_window("Details", "Full feedback message", 70, 80)
 
 # Shared window chrome; subclass CommonWindow or call apply_window_theme for one-off windows
 CommonWindow.apply_window_theme(window, background, title_color, border_color)
+
+# Media previews open in their own transient window; the embedded viewer owns zoom / orbit input
+ImagePreviewWindow.show_window(path)   # ImageViewer: wheel zoom, drag pan, double click actual size
 ImagePreviewWindow.show_image(texture)
+Model3DPreviewWindow.show_window(path) # Model3DViewer: drag orbit, right drag pan, wheel zoom
+Model3DPreviewWindow.show_model(scene)
 ```
+
+`ImageViewer` and `Model3DViewer` are the reusable controls; `EditorImageView` / `EditorModel3DView` embed them in an editor tab, and the preview windows wrap them in `CommonWindow` (with `is_open()` / `show_*()` static entry points).
 
 
 ---

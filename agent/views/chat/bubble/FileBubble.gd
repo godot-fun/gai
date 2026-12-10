@@ -45,6 +45,9 @@ static func open_file(path: String) -> void:
 	if StringUtils.is_not_blank(ImageHelper.get_image_format(path, StringUtils.EMPTY)):
 		await ImagePreviewWindow.show_window(path, I18n.t("common.image_preview"))
 		return
+	if Model3DHelper.is_model_path(path):
+		await Model3DPreviewWindow.show_window(path, I18n.t("common.model_preview"))
+		return
 	await EditorDiscovery.async_open_file(path)
 	pass
 
