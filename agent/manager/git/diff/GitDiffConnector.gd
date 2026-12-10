@@ -37,6 +37,9 @@ class LineBlock:
 		empty = p_empty
 		pass
 
+	func center() -> float:
+		return (start + end) * 0.5
+
 
 var hunks: Array[GitDiffParser.DiffHunk] = []
 var revert_enabled := false
@@ -100,18 +103,16 @@ func _draw() -> void:
 	if left_edit == null or right_edit == null:
 		return
 	draw_fold_links()
+	var line_height := float(left_edit.get_line_height())
 	for index in hunks.size():
 		var hunk := hunks[index]
 		var old_rect := block_rect(left_edit, hunk.old_anchor(), hunk.old_count)
 		var new_rect := block_rect(right_edit, hunk.new_anchor(), hunk.new_count)
 		if old_rect.end < 0.0 and new_rect.end < 0.0 or old_rect.start > size.y and new_rect.start > size.y:
 			continue
-		var old_center: float = (old_rect.start + old_rect.end) * 0.5
-		var new_center: float = (new_rect.start + new_rect.end) * 0.5
-		var line_height := float(left_edit.get_line_height())
 		if hunk.old_count <= 0 and hunk.new_count > 0:
-			draw_insertion_marker(old_center, lane_color(hunk))
-		if absf(old_center - new_center) <= line_height * MAX_FILLED_OFFSET_LINES:
+			draw_insertion_marker(old_rect.center(), lane_color(hunk))
+		if absf(old_rect.center() - new_rect.center()) <= line_height * MAX_FILLED_OFFSET_LINES:
 			draw_filled_connector(old_rect, new_rect, lane_color(hunk))
 		else:
 			draw_compact_connector(old_rect, new_rect, stroke_color(hunk))
@@ -173,25 +174,21 @@ func button_at(pos: Vector2) -> int:
 func draw_filled_connector(old_rect: LineBlock, new_rect: LineBlock, color: Color) -> void:
 	var right := size.x
 	var left := left_edge()
-	var old_is_empty := old_rect.empty
-	var new_is_empty := new_rect.empty
 	# A bare point tip thins to a hairline on steep slopes and detaches from the boundary stroke.
 	var tip := link_width()
 	var points := PackedVector2Array()
-	if old_is_empty and not new_is_empty:
+	if old_rect.empty and not new_rect.empty:
 		# An insertion has no source row. Use a narrow tip at the old-side boundary instead of
 		# leaving a short vertical strip that looks like a real source line.
-		var old_center := (old_rect.start + old_rect.end) * 0.5
 		points = PackedVector2Array([
-			Vector2(left, old_center - tip), Vector2(right, new_rect.start),
-			Vector2(right, new_rect.end), Vector2(left, old_center + tip),
+			Vector2(left, old_rect.center() - tip), Vector2(right, new_rect.start),
+			Vector2(right, new_rect.end), Vector2(left, old_rect.center() + tip),
 		])
-	elif new_is_empty and not old_is_empty:
+	elif new_rect.empty and not old_rect.empty:
 		# Keep the same visual language for a deletion with no current row.
-		var new_center := (new_rect.start + new_rect.end) * 0.5
 		points = PackedVector2Array([
-			Vector2(left, old_rect.start), Vector2(right, new_center - tip),
-			Vector2(right, new_center + tip), Vector2(left, old_rect.end),
+			Vector2(left, old_rect.start), Vector2(right, new_rect.center() - tip),
+			Vector2(right, new_rect.center() + tip), Vector2(left, old_rect.end),
 		])
 	else:
 		points = PackedVector2Array([
@@ -272,14 +269,11 @@ func draw_clipped_polyline(points: PackedVector2Array, color: Color, width: floa
 
 ## Distant blocks use a thin S-curve instead of a giant filled triangle that dominates the editor.
 func draw_compact_connector(old_rect: LineBlock, new_rect: LineBlock, color: Color) -> void:
-	var old_center: float = (old_rect.start + old_rect.end) * 0.5
-	var new_center: float = (new_rect.start + new_rect.end) * 0.5
-	var old_is_empty := old_rect.empty
 	var right := maxf(size.x - float(ControlSize.border_xs), 0.0)
-	var points := curve_points(Vector2(0.0, old_center), Vector2(right, new_center))
+	var points := curve_points(Vector2(0.0, old_rect.center()), Vector2(right, new_rect.center()))
 	var width := link_width()
 	draw_clipped_polyline(points, color, width, true)
-	if not old_is_empty:
+	if not old_rect.empty:
 		draw_clipped_polyline(PackedVector2Array([Vector2(0.0, old_rect.start), Vector2(0.0, old_rect.end)]), color, width)
 	draw_clipped_polyline(PackedVector2Array([Vector2(right, new_rect.start), Vector2(right, new_rect.end)]), color, width)
 	pass
