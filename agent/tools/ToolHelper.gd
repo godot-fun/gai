@@ -20,6 +20,10 @@ static func is_file_tool(tool_name: String) -> bool:
 	)
 
 
+static func is_image_file_tool(tool_name: String) -> bool:
+	return tool_name == ReadImageTool.NAME
+
+
 static func is_explorer_tool(tool_name: String) -> bool:
 	return (
 		tool_name == GlobTool.NAME

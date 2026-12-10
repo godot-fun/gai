@@ -24,6 +24,8 @@ static func tool_name_stream_types_test() -> void:
 	assert(ContextMemoryRiver.stream_type_for_tool_name(ReadTool.NAME) == ContextMemoryRiver.StreamType.FILE)
 	assert(ContextMemoryRiver.stream_type_for_tool_name(WebSearchTool.NAME) == ContextMemoryRiver.StreamType.WEB)
 	assert(ContextMemoryRiver.stream_type_for_tool_name(BashTool.NAME) == ContextMemoryRiver.StreamType.TOOL)
+	var image_entry := ChatEntry.new(ChatEntry.KIND_FILE_IMAGE_TOOL, ReadImageTool.NAME, "image.png")
+	assert(ContextMemoryRiver.stream_type_for_entry(image_entry) == ContextMemoryRiver.StreamType.FILE)
 	var web_entry := ChatEntry.new(ChatEntry.KIND_WEB_TOOL, WebFetchTool.NAME, "https://example.com")
 	assert(ContextMemoryRiver.stream_type_for_entry(web_entry) == ContextMemoryRiver.StreamType.WEB)
 	pass

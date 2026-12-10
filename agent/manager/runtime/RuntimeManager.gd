@@ -228,6 +228,10 @@ static func on_tool_execution_start(session_id: int, _tool_call_id: String, tool
 
 
 static func on_tool_execution_end(session_id: int, _tool_call_id: String, tool_name: String, agent_tool_result: AgentToolResult) -> void:
+	if ToolHelper.is_image_file_tool(tool_name):
+		var image_path: String = agent_tool_result.details.get(AgentToolResult.DETAIL_FILE_PATH, "")
+		AgentSessionManager.add_chat_entry(session_id, ChatEntry.KIND_FILE_IMAGE_TOOL, tool_name, image_path, agent_tool_result.details)
+		return
 	if ToolHelper.is_file_tool(tool_name):
 		var path: String = agent_tool_result.details.get(AgentToolResult.DETAIL_FILE_PATH, "")
 		AgentSessionManager.add_chat_entry(session_id, ChatEntry.KIND_FILE_TOOL, tool_name, path, agent_tool_result.details)

@@ -14,6 +14,8 @@ static func explorer_tool_classification_test() -> void:
 
 static func image_tool_is_a_file_tool_test() -> void:
 	assert(ToolHelper.is_file_tool(ReadImageTool.NAME))
+	assert(ToolHelper.is_image_file_tool(ReadImageTool.NAME))
+	assert(not ToolHelper.is_image_file_tool(ReadTool.NAME))
 	pass
 
 
