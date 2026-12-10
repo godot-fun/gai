@@ -49,7 +49,9 @@ func setup(p_wrap: PanelContainer) -> void:
 
 
 func on_message_complete(session_id: int, usage: OpenAiUsage) -> void:
-	if session_id == AgentSessionManager.active_session_id:
+	# A cancelled stream still emits message_complete, but its usage block is empty. Do not
+	# replace the last completed request's token count with zero when the user stops a run.
+	if session_id == AgentSessionManager.active_session_id and usage != null and usage.has_data():
 		refresh_usage(usage)
 	pass
 

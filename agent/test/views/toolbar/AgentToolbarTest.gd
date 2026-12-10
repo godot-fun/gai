@@ -31,6 +31,17 @@ func AgentToolbar_accent_color_repaint_test() -> void:
 	pass
 
 
+## A cancelled stream emits an empty usage block after a partial response; it must not clear the
+## token count from the last completed request.
+func CompactionButton_empty_usage_preserves_last_count_test() -> void:
+	var button := CompactionButton.new()
+	button.usage_ratio = 0.42
+	var empty_usage := OpenAiUsage.new()
+	button.on_message_complete(AgentSessionManager.active_session_id, empty_usage)
+	assert(is_equal_approx(button.usage_ratio, 0.42))
+	pass
+
+
 static func expected_logo_color() -> Color:
 	var accent := ThemeColor.accent_theme_color()
 	return accent if ThemeColor.is_dark_theme() else accent.darkened(0.08)
