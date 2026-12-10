@@ -237,6 +237,43 @@ func live_branch_starts_at_current_trunk_tip_test() -> void:
 	pass
 
 
+func first_turn_tool_completion_reaches_branch_anchor_test() -> void:
+	var tree := ReasoningTree.new()
+	tree.on_agent_start(1)
+	tree.on_turn_start(1)
+	tree.on_tool_execution_start(1, "first-turn", "read", {})
+	var anchor := ReasoningTree.branch_anchor_segment(tree.branches[0])
+	assert(tree.target_trunk_growth >= anchor)
+	for _frame in range(6):
+		tree._process(0.1)
+	assert(float(tree.branches[0]["growth"]) > 0.0)
+	tree.on_tool_execution_end(1, "first-turn", "read", AgentToolResult.ok("done"))
+	assert(tree.branches[0]["state"] == ReasoningTree.BranchState.SUCCESS)
+	assert(tree.branches[0]["label"] == ToolVisualDisplay.title_name("read", I18n.t("agent.visuals.tool")))
+	assert(tree.target_trunk_growth >= anchor)
+	for _frame in range(12):
+		tree._process(0.1)
+	assert(is_equal_approx(float(tree.branches[0]["growth"]), 1.0))
+	assert(float(tree.branches[0]["completion_growth"]) > 0.72)
+	assert(ReasoningTree.leaf_visual_growth(float(tree.branches[0]["completion_growth"])) > 0.0)
+	tree.free()
+	pass
+
+
+func trunk_progress_never_moves_backward_after_tool_event_test() -> void:
+	var tree := ReasoningTree.new()
+	tree.trunk_growth = 2.0
+	tree.target_trunk_growth = 4.0
+	tree._process(0.5)
+	var peak_growth := tree.trunk_growth
+	tree.target_trunk_growth = 1.0
+	tree._process(0.5)
+	assert(tree.target_trunk_growth >= peak_growth)
+	assert(tree.trunk_growth >= peak_growth)
+	tree.free()
+	pass
+
+
 func fractional_branch_anchor_lies_on_drawn_trunk_test() -> void:
 	var tree := ReasoningTree.new()
 	tree.size = Vector2(1920.0, 1080.0)

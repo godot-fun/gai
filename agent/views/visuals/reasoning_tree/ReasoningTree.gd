@@ -127,6 +127,9 @@ func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: 
 	branches.append(make_branch(tool_call_id, tool_name, branch_sequence, trunk_growth))
 	branch_sequence += 1
 	active_tool_indices[tool_call_id] = branches.size() - 1
+	# Start growing this branch as soon as the tool starts. The first turn's trunk target can be
+	# below ANCHOR_MIN, which otherwise leaves the newly-created branch invisible until tool end.
+	target_trunk_growth = maxf(target_trunk_growth, float(branches[-1]["anchor"]))
 	queue_redraw()
 	pass
 
@@ -138,10 +141,11 @@ func on_tool_execution_end(_session_id: int, tool_call_id: String, tool_name: St
 		return
 	var index: int = active_tool_indices[tool_call_id]
 	branches[index]["state"] = BranchState.FAILED if result.is_error else BranchState.SUCCESS
-	branches[index]["label"] = "%s · %s" % [ToolVisualDisplay.title_name(tool_name, I18n.t("agent.visuals.tool")), I18n.t("agent.visuals.failed") if result.is_error else I18n.t("agent.visuals.complete")]
+	branches[index]["label"] = ToolVisualDisplay.title_name(tool_name, I18n.t("agent.visuals.tool"))
 	active_tool_indices.erase(tool_call_id)
-	if not result.is_error:
-		target_trunk_growth = maxf(target_trunk_growth, trunk_growth_for_turn(turn_index))
+	# The first turn can target a trunk growth below ANCHOR_MIN. Once the tool finishes, still
+	# advance far enough to let this branch reach its elbow and grow the completion leaves/twig.
+	target_trunk_growth = maxf(target_trunk_growth, float(branches[index]["anchor"]))
 	queue_redraw()
 	pass
 
@@ -208,12 +212,15 @@ static func make_particle_texture() -> ImageTexture:
 
 
 func _process(delta: float) -> void:
+	# The trunk is a progress path. Tool events may arrive between turns, but they must never
+	# pull the crown back down after it has started moving upward.
+	target_trunk_growth = maxf(target_trunk_growth, trunk_growth)
 	var changed := not is_equal_approx(trunk_growth, target_trunk_growth) or not is_equal_approx(crown_growth, target_crown_growth)
 	if visible and trunk_growth > 0.0:
 		visual_time += delta
 		update_tree_pulses(delta)
 		changed = true
-	trunk_growth = move_toward(trunk_growth, target_trunk_growth, delta * 2.3)
+	trunk_growth = maxf(trunk_growth, move_toward(trunk_growth, target_trunk_growth, delta * 2.3))
 	crown_growth = move_toward(crown_growth, target_crown_growth, delta * 1.4)
 	for branch: Dictionary in branches:
 		if not can_branch_grow(trunk_growth, branch):
