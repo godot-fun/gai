@@ -68,8 +68,7 @@ enum Type {
 	PIPES_3D,
 	FRACTAL_ZOOM,
 	TESLA_LIGHTNING,
-	DISINTEGRATE,
-	SNAP_DISSOLVE,
+	EMBER_SNAP,
 	PROMPT_VORTEX,
 	BLACK_RUBIKS_CUBE,
 	VERTICAL_LINE_GLYPH_DITHER,
@@ -246,10 +245,8 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return FractalZoom.new()
 		Type.TESLA_LIGHTNING:
 			return TeslaLightning.new()
-		Type.DISINTEGRATE:
-			return Disintegrate.new()
-		Type.SNAP_DISSOLVE:
-			return SnapDissolve.new()
+		Type.EMBER_SNAP:
+			return EmberSnap.new()
 		Type.PROMPT_VORTEX:
 			return PromptVortex.new()
 		Type.BLACK_RUBIKS_CUBE:

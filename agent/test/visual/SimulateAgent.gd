@@ -6,19 +6,22 @@ extends RefCounted
 const SMALL_TURNS := 16
 const LARGE_TURNS := 64
 const MCP_FIXTURE_NAME := "mcp__demo__echo"
+const LONG_TOOL_WAIT_SECONDS := 3.0
 
 const TOOL_CATALOG: Array[Dictionary] = [
 	{"name": ReadTool.NAME, "args": {"path": "res://project.godot"}},
 	{"name": WriteTool.NAME, "args": {"path": "res://agent/tmp_preview.gd", "content": "extends Node\n"}},
 	{"name": EditTool.NAME, "args": {"path": "res://agent/tmp_preview.gd", "old_string": "extends Node", "new_string": "extends Control"}},
-	{"name": BashTool.NAME, "args": {"command": "echo visual-preview"}},
+	{"name": BashTool.NAME, "args": {"command": "echo visual-preview"}, "simulated_delay_seconds": LONG_TOOL_WAIT_SECONDS},
 	{"name": BashProcessTool.NAME, "args": {"process_id": "bash_preview", "action": BashProcessTool.ACTION_POLL}},
 	{"name": GrepTool.NAME, "args": {"pattern": "class_name", "glob": "*.gd"}},
 	{"name": GlobTool.NAME, "args": {"pattern": "**/*.tscn"}},
 	{"name": ListDirTool.NAME, "args": {"path": "res://agent/views/visuals", "recursive": false}},
 	{"name": DeleteTool.NAME, "args": {"path": "res://agent/tmp_preview.gd"}},
-	{"name": ReadImageTool.NAME, "args": {"path": "res://icon.svg", "prompt": "Describe this icon briefly."}},
-	{"name": WebFetchTool.NAME, "args": {"url": "https://docs.godotengine.org", "max_chars": 2000}},
+	# These fixtures deliberately pause after tool_execution_start so long-running tool visuals
+	# are visible in both the small and large preview payloads.
+	{"name": ReadImageTool.NAME, "args": {"path": "res://icon.svg", "prompt": "Describe this icon briefly."}, "simulated_delay_seconds": LONG_TOOL_WAIT_SECONDS},
+	{"name": WebFetchTool.NAME, "args": {"url": "https://docs.godotengine.org", "max_chars": 2000}, "simulated_delay_seconds": LONG_TOOL_WAIT_SECONDS},
 	{"name": WebSearchTool.NAME, "args": {"query": "godot visual effects"}},
 	{"name": BrowserOpenTool.NAME, "args": {"url": "https://docs.godotengine.org"}},
 	{"name": BrowserObserveTool.NAME, "args": {"mode": BrowserStepHelper.MODE_ELEMENTS}},
@@ -171,12 +174,20 @@ func play_tool(host: Node, session_id: int, tool_spec: Dictionary, large: bool, 
 	for key: Variant in raw_args.keys():
 		args[str(key)] = raw_args[key]
 	AgentEvents.events.tool_execution_start.emit(session_id, tool_id, tool_name, args)
-	if not await wait_step(host, pace(0.45, 0.16, large), is_active):
+	if not await wait_step(host, tool_wait_seconds(tool_spec, large), is_active):
 		return false
 	var failed := bool(tool_spec.get("failed", false))
 	var result := AgentToolResult.error("preview tool failure") if failed else AgentToolResult.ok(StringUtils.format("preview tool success for {}", tool_name))
 	AgentEvents.events.tool_execution_end.emit(session_id, tool_id, tool_name, result)
 	return await wait_step(host, pace(0.22, 0.08, large), is_active)
+
+
+## Returns the simulated wait between tool_execution_start and tool_execution_end.
+## Named slow fixtures stay long enough for an effect to show its in-progress state.
+static func tool_wait_seconds(tool_spec: Dictionary, large: bool) -> float:
+	var normal_wait := pace(0.45, 0.16, large)
+	var simulated_wait := float(tool_spec.get("simulated_delay_seconds", 0.0))
+	return maxf(normal_wait, simulated_wait)
 
 
 static func wait_step(host: Node, seconds: float, is_active: Callable) -> bool:

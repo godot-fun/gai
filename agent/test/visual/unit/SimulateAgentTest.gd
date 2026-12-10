@@ -22,6 +22,29 @@ static func large_payload_covers_entire_catalog_in_one_session_test() -> void:
 	pass
 
 
+static func long_running_fixtures_are_reachable_in_preview_test() -> void:
+	var delayed_names: Dictionary[String, bool] = {}
+	for tool: Dictionary in SimulateAgent.TOOL_CATALOG:
+		if tool.has("simulated_delay_seconds"):
+			delayed_names[str(tool["name"])] = true
+			assert(float(tool["simulated_delay_seconds"]) >= SimulateAgent.LONG_TOOL_WAIT_SECONDS)
+	assert(delayed_names.size() >= 3)
+
+	var small_seen: Dictionary[String, bool] = {}
+	for catalog_offset in [0, 1]:
+		for turn_index in range(SimulateAgent.SMALL_TURNS):
+			for tool_call: Dictionary in SimulateAgent.build_tool_calls(turn_index, SimulateAgent.SMALL_TURNS, false, catalog_offset):
+				if tool_call.has("simulated_delay_seconds"):
+					small_seen[str(tool_call["name"])] = true
+	assert(small_seen.has(ReadImageTool.NAME))
+	assert(small_seen.has(WebFetchTool.NAME))
+
+	var slow_fixture: Dictionary = SimulateAgent.TOOL_CATALOG[3]
+	assert(SimulateAgent.tool_wait_seconds(slow_fixture, false) == SimulateAgent.LONG_TOOL_WAIT_SECONDS)
+	assert(SimulateAgent.tool_wait_seconds(slow_fixture, true) == SimulateAgent.LONG_TOOL_WAIT_SECONDS)
+	pass
+
+
 static func catalog_tool_names() -> Dictionary[String, bool]:
 	var names: Dictionary[String, bool] = {}
 	for tool: Dictionary in SimulateAgent.TOOL_CATALOG:

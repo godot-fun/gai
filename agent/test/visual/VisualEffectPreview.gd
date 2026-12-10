@@ -150,13 +150,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 			{"type": VisualControl.Type.PIPES_3D, "label": "3D Pipes"},
 			{"type": VisualControl.Type.FRACTAL_ZOOM, "label": "Fractal Zoom"},
 			{"type": VisualControl.Type.TESLA_LIGHTNING, "label": "Tesla Lightning"},
-		],
-	},
-	{
-		"title": "Transitions",
-		"effects": [
-			{"type": VisualControl.Type.DISINTEGRATE, "label": "Disintegrate"},
-			{"type": VisualControl.Type.SNAP_DISSOLVE, "label": "Snap Dissolve"},
+			{"type": VisualControl.Type.EMBER_SNAP, "label": "Ember Snap"},
 		],
 	},
 	{

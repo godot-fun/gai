@@ -4,7 +4,6 @@ extends RefCounted
 static func every_classic_type_creates_its_effect_test() -> void:
 	var expected: Dictionary[VisualControl.Type, String] = {
 		VisualControl.Type.WARP_SPEED: "WarpSpeed",
-		VisualControl.Type.SNAP_DISSOLVE: "SnapDissolve",
 		VisualControl.Type.GAME_OF_LIFE: "GameOfLife",
 		VisualControl.Type.PIPES_3D: "Pipes3D",
 		VisualControl.Type.LAVA_LAMP: "LavaLamp",
@@ -24,14 +23,14 @@ static func every_classic_type_creates_its_effect_test() -> void:
 static func every_classic_type_has_translations_test() -> void:
 	for locale_path: String in ["res://agent/i18n/locale/en.json", "res://agent/i18n/locale/zh.json"]:
 		var text := FileAccess.get_file_as_string(locale_path)
-		for visual_name: String in ["warp_speed", "snap_dissolve", "game_of_life", "pipes_3d", "lava_lamp", "doom_fire", "fractal_zoom", "tesla_lightning", "murmuration"]:
+		for visual_name: String in ["warp_speed", "game_of_life", "pipes_3d", "lava_lamp", "doom_fire", "fractal_zoom", "tesla_lightning", "murmuration"]:
 			assert(text.contains("\"visual_%s\"" % visual_name))
 	pass
 
 
 func classic_effects_survive_a_full_event_sequence_in_tree_test() -> void:
 	var scene_tree := Engine.get_main_loop() as SceneTree
-	for visual_type: VisualControl.Type in [VisualControl.Type.WARP_SPEED, VisualControl.Type.SNAP_DISSOLVE, VisualControl.Type.GAME_OF_LIFE,
+	for visual_type: VisualControl.Type in [VisualControl.Type.WARP_SPEED, VisualControl.Type.GAME_OF_LIFE,
 			VisualControl.Type.PIPES_3D, VisualControl.Type.LAVA_LAMP, VisualControl.Type.DOOM_FIRE, VisualControl.Type.FRACTAL_ZOOM,
 			VisualControl.Type.TESLA_LIGHTNING, VisualControl.Type.MURMURATION]:
 		var effect := VisualControl.create_effect(visual_type)
