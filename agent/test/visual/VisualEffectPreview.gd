@@ -86,22 +86,6 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 		],
 	},
 	{
-		"title": "Nature",
-		"effects": [
-			{"type": VisualControl.Type.BACKLANDS_MOONLIGHT, "label": "Backlands Moonlight"},
-			{"type": VisualControl.Type.MOONLIGHT_ON_WATER, "label": "Moonlight on Water"},
-			{"type": VisualControl.Type.GOLDEN_TRUMPET_TREE, "label": "Golden Trumpet Tree"},
-			{"type": VisualControl.Type.CRIMSON_DUSK, "label": "Crimson Dusk"},
-			{"type": VisualControl.Type.SNOW_BUS, "label": "Snow Bus"},
-			{"type": VisualControl.Type.URBAN_SUNSET, "label": "Urban Sunset"},
-			{"type": VisualControl.Type.GOLDEN_DAWN, "label": "Golden Dawn"},
-			{"type": VisualControl.Type.AURORA_BOREAL, "label": "Aurora Boreal"},
-			{"type": VisualControl.Type.DRIFTING_CLOUDS, "label": "Drifting Clouds"},
-			{"type": VisualControl.Type.OPEN_OCEAN, "label": "Open Ocean"},
-			{"type": VisualControl.Type.STARRY_SWIRL, "label": "Starry Swirl"},
-		],
-	},
-	{
 		"title": "Instruments",
 		"effects": [
 			{"type": VisualControl.Type.GO_BOARD, "label": "Go Board"},
@@ -176,6 +160,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 @onready var large_payload_button: Button = $UiLayer/Scroll/Ui/Run/Payload/LargePayload
 @onready var effects_label: Label = $UiLayer/Scroll/Ui/Effects/Label
 @onready var effect_groups: VBoxContainer = $UiLayer/Scroll/Ui/Effects/Groups
+@onready var bottom_nature_group: VBoxContainer = $UiLayer/BottomNature
 var theme_toggle: ThemeToggle = ThemeToggle.new()
 var theme_color_select: ThemeColorSelect = ThemeColorSelect.new()
 
@@ -233,17 +218,44 @@ func on_payload_toggled(pressed: bool) -> void:
 
 func build_effect_buttons() -> void:
 	for group: Dictionary in EFFECT_GROUPS:
-		var heading := Label.new()
-		heading.text = str(group["title"])
-		section_labels.append(heading)
-		effect_groups.add_child(heading)
-		var buttons := HBoxContainer.new()
-		buttons.add_theme_constant_override("separation", Margin.ma_2)
-		effect_groups.add_child(buttons)
-		for spec: Dictionary in group["effects"]:
-			var button := make_effect_button(int(spec["type"]))
-			buttons.add_child(button)
-			play_buttons.append(button)
+		add_effect_group(effect_groups, group)
+	for group: Dictionary in nature_effect_groups():
+		add_effect_group(bottom_nature_group, group)
+	pass
+
+
+## NatureVisuals owns the theme-aware membership; the preview only supplies visible labels.
+func nature_effect_groups() -> Array[Dictionary]:
+	var dark_effects: Array[Dictionary] = []
+	var light_effects: Array[Dictionary] = []
+	var both_effects: Array[Dictionary] = []
+	for visual_type: VisualControl.Type in NatureVisuals.DARK_TYPES:
+		if NatureVisuals.LIGHT_TYPES.has(visual_type):
+			both_effects.append({"type": visual_type})
+		else:
+			dark_effects.append({"type": visual_type})
+	for visual_type: VisualControl.Type in NatureVisuals.LIGHT_TYPES:
+		if not NatureVisuals.DARK_TYPES.has(visual_type):
+			light_effects.append({"type": visual_type})
+	return [
+		{"title": "Nature · Dark background", "effects": dark_effects},
+		{"title": "Nature · Light background", "effects": light_effects},
+		{"title": "Nature · Both backgrounds", "effects": both_effects},
+	]
+
+
+func add_effect_group(target_group: VBoxContainer, group: Dictionary) -> void:
+	var heading := Label.new()
+	heading.text = str(group["title"])
+	section_labels.append(heading)
+	target_group.add_child(heading)
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", Margin.ma_2)
+	target_group.add_child(buttons)
+	for spec: Dictionary in group["effects"]:
+		var button := make_effect_button(int(spec["type"]))
+		buttons.add_child(button)
+		play_buttons.append(button)
 	pass
 
 

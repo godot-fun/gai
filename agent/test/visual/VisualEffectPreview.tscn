@@ -66,9 +66,22 @@ anchor_bottom = 1.0
 offset_left = 24.0
 offset_top = 56.0
 offset_right = -24.0
-offset_bottom = -24.0
+offset_bottom = -256.0
 grow_horizontal = 2
 grow_vertical = 2
+
+[node name="BottomNature" type="VBoxContainer" parent="UiLayer"]
+layout_mode = 1
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = -232.0
+offset_right = -24.0
+offset_bottom = -24.0
+grow_horizontal = 2
+grow_vertical = 0
+theme_override_constants/separation = 8
 
 [node name="Ui" type="VBoxContainer" parent="UiLayer/Scroll"]
 custom_minimum_size = Vector2(920, 0)
