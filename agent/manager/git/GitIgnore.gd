@@ -153,7 +153,8 @@ const LARGE_FILE_EXCLUDE_RULES := """
 """
 
 const MEDIA_EXCLUDE_RULES := """
-# Media outputs are not included in Agent shadow Git checkpoints or diffs.
+# Media and 3D assets are kept out of Agent shadow Git checkpoints and diffs: they are large and
+# binary, so Git would hash and compress them on every change while the viewer can only report them.
 *.png
 *.png.import
 *.jpg
@@ -206,6 +207,68 @@ const MEDIA_EXCLUDE_RULES := """
 *.m2ts.import
 *.ts
 *.ts.import
+
+# 3D models and interchange formats, plus the `.import` sidecars Godot writes next to them
+*.fbx
+*.fbx.import
+*.gltf
+*.gltf.import
+*.glb
+*.glb.import
+*.obj
+*.obj.import
+*.mtl
+*.dae
+*.dae.import
+*.blend
+*.blend.import
+*.blend1
+*.blend2
+*.3ds
+*.max
+*.ma
+*.mb
+*.c4d
+*.lxo
+*.lwo
+*.lws
+*.stl
+*.ply
+*.3mf
+*.amf
+*.x3d
+*.wrl
+*.smd
+*.md5mesh
+*.md5anim
+*.pc2
+*.bvh
+*.usd
+*.usda
+*.usdc
+*.usdz
+*.abc
+
+# Volume, point cloud, and photogrammetry data
+*.vdb
+*.bgeo
+*.bgeo.sc
+*.las
+*.laz
+*.e57
+
+# DCC and CAD project files
+*.hip
+*.hiplc
+*.ztl
+*.zpr
+*.sbs
+*.sbsar
+*.skp
+*.step
+*.stp
+*.iges
+*.igs
 """
 
 const MANDATORY_EXCLUDE_RULES := """
