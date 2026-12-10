@@ -38,9 +38,7 @@ func apply(session_id: int, entry: ChatEntry) -> void:
 		header.add_child(FileBubble.create_file_path_button(file_path))
 
 	if should_show_image(session_id, file_path):
-		var preview := create_image_preview(file_path)
-		if preview != null:
-			vbox.add_child(preview)
+		append_image_preview(vbox, file_path)
 	pass
 
 
@@ -62,17 +60,22 @@ static func should_show_image(session_id: int, image_path: String) -> bool:
 	return true
 
 
-static func create_image_preview(file_path: String) -> TextureRect:
-	if StringUtils.is_blank(file_path) or not FileAccess.file_exists(file_path):
-		return null
-	var image := Image.load_from_file(file_path)
-	if image == null or image.is_empty():
+## Decoding a full-size image on the main thread stalls the chat, so it happens on a worker thread and the
+## preview is dropped when the bubble is already gone.
+static func append_image_preview(parent: VBoxContainer, file_path: String) -> void:
+	var texture := await ResourceHelper.async_load(file_path) as Texture2D
+	if texture == null:
 		Log.error("failed to load read image path:[{}]", file_path)
-		return null
+		return
+	if not is_instance_valid(parent):
+		return
+	parent.add_child(create_image_preview(texture, file_path))
+	pass
 
-	var texture := ImageTexture.create_from_image(image)
+
+static func create_image_preview(texture: Texture2D, file_path: String) -> TextureRect:
 	var preview := TextureRect.new()
-	var image_size := Vector2(image.get_size())
+	var image_size := Vector2(texture.get_size())
 	var preview_scale := minf(1.0, minf(MAX_PREVIEW_SIZE.x / image_size.x, MAX_PREVIEW_SIZE.y / image_size.y))
 	preview.texture = texture
 	preview.custom_minimum_size = image_size * preview_scale

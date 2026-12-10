@@ -19,8 +19,8 @@ static func async_load(path: String) -> Resource:
 ## only opens resources, so a plain file needs the loader of its own format.
 const AUDIO_EXTENSIONS: PackedStringArray = ["wav", "mp3", "ogg"]
 
-## Godot has no format-agnostic loader for a file that is not a project resource, so the loader is
-## picked by extension. Images come back as an [Image], wrap them with [method ImageTexture.create_from_image].
+## Godot has no format-agnostic loader for a file that is not a project resource, so the loader is picked by
+## extension, and each format keeps its loader in the helper that owns it.
 static func async_load_external_file(path: String) -> Resource:
 	if not FileAccess.file_exists(path):
 		Log.error("external file not found:[{}]", path)
@@ -29,9 +29,7 @@ static func async_load_external_file(path: String) -> Resource:
 	if AUDIO_EXTENSIONS.has(extension):
 		return await ExecutorHelper.async_execute_pooled(load_external_audio.bind(extension, path)) as AudioStream
 	if ImageHelper.EXTENSIONS.has(extension):
-		var loaded: Variant = await ExecutorHelper.async_execute_pooled(func() -> Image: return Image.load_from_file(path))
-		var image := loaded as Image
-		return ImageTexture.create_from_image(image) if image != null and not image.is_empty() else null
+		return await ExecutorHelper.async_execute_pooled(ImageHelper.load_external_image.bind(path)) as ImageTexture
 	Log.error("external file format not supported:[{}]", path)
 	return null
 
