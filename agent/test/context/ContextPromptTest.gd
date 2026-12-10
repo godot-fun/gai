@@ -13,17 +13,16 @@ static func system_prompt_falls_back_to_generated_prompt_test() -> void:
 	SystemPrompt.system_context = ""
 	assert(not SystemPrompt.has_system_context())
 	var prompt := SystemPrompt.build_context()
-	assert(prompt.begins_with("You are a coding agent in a Godot project workspace."))
+	assert(prompt.begins_with("You are a coding agent."))
 	assert(prompt.contains("Workspace: " + Workspace.get_workspace_dir()))
 	SystemPrompt.system_context = previous_context
 	pass
 
 
-## Every runtime is resolved the same way — manifest `bin` plus a probed `--version` — so godot needs no
-## special case in the prompt, and the row names the file that exists rather than the one the manifest spelled.
+## Every runtime resolves the same way, and each row names a file that exists and a path that stays copyable.
 static func system_prompt_lists_core_runtimes_test() -> void:
 	var runtimes := SystemPrompt.build_runtime_context()
-	assert(runtimes.begins_with("Runtimes (absolute paths, not on PATH):"))
+	assert(runtimes.begins_with("Runtimes:"))
 	assert(SystemPrompt.CORE_RUNTIMES.has("godot"))
 	assert(SystemPrompt.CORE_RUNTIMES[0] == "godot")
 	for runtime: String in SystemPrompt.CORE_RUNTIMES:
@@ -46,10 +45,7 @@ static func system_prompt_lists_core_runtimes_test() -> void:
 	pass
 
 
-## A version is the half of a dependency row that decides which language features the agent may use, so it
-## is parsed out of the CLI banner instead of being left to the model to guess. Only major.minor survives:
-## a patch level and a release stage like `rc3` change nothing the agent may write, and keeping them would
-## only make the prompt move on every runtime reinstall.
+## Banners parse down to major.minor; the patch and the release stage are dropped.
 static func dependency_version_parses_cli_banners_test() -> void:
 	assert(DependencyManifest.parse_version("Python 3.14.7\n") == "3.14")
 	assert(DependencyManifest.parse_version("v24.22.0\n") == "24.22")
@@ -67,8 +63,7 @@ static func dependency_version_parses_cli_banners_test() -> void:
 	pass
 
 
-## Godot's row comes from the manifest binary like python and node, so the version describes the executable on
-## that same line — a rerun of the row must not spawn a second probe either.
+## Godot's version describes the binary on its own row, and the row reuses the cached probe.
 static func system_prompt_godot_row_reuses_the_probed_version_test() -> void:
 	var bin := DependencyManifest.get_runtime_bin("godot")
 	assert(bin.is_absolute_path())

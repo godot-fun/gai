@@ -53,37 +53,25 @@ static func build_context() -> String:
 # Generated prompt
 # ---------------------------------------------------------------------------
 
-## Sections are joined with one blank line and skipped when empty, so a missing block never leaves a hole.
+## Sections are joined with one blank line and skipped when empty.
 static func build_generated_prompt() -> String:
 	var build := StringBuilder.new()
-	build.append("You are a coding agent in a Godot project workspace.")
+	build.append("You are a coding agent.")
 	build.append(StringUtils.format("Workspace: {}", Workspace.get_workspace_dir()))
 	build.append_if_not_empty(build_runtime_context())
 	build.append_if_not_empty(build_os_context())
 	return build.build_joined("\n\n")
 
 
-## Runtimes the prompt always lists, godot first because it heads the whole workspace rather than backing one
-## skill. Every one of them is resolved the same way — manifest `bin` plus a probed `--version` — so the list
-## needs no special case. Skill-specific runtimes are resolved by their skills, so they stay out.
+## Runtimes the prompt lists, godot first as the engine of the workspace. Skill-specific runtimes are
+## resolved by their skills.
 const CORE_RUNTIMES: Array[String] = ["godot", "python", "node"]
 
 
-## One row per runtime: the absolute executable, annotated with its version in brackets.
-##
-## Absolute on purpose: the toolchain lives in the app dir while commands run inside the workspace, so a
-## repo-relative path would point at the wrong tree — usually at a workspace that has no `.dependency/` at
-## all. The version carries the more useful half of the fact: it decides which language features the agent
-## may use, and a wrong guess shows up as a parse error in the written script, not as a missing file.
-##
-## The version is a bracketed annotation rather than a word of the name: `python (3.14)` cannot be mistaken
-## for the executable `python3.14` that usually is not on PATH, and the path stays the last bare token of
-## the row, so anything copied out of it is runnable as-is. The header says the runtimes are off PATH
-## because that is the mistake the paths alone invite.
-##
-## Not a Markdown link like the skill and memory rows: those point at documents the agent opens, so
-## `[name](<path>)` matches the click and the read tool. This row is an argv — the run tool needs the bare
-## path, link brackets would only have to be stripped again, and a click in the UI would launch the binary.
+## One row per runtime: `name (version): absolute path`. Absolute because the toolchain lives in the app dir
+## while commands run in the workspace. The bracketed version keeps the name from reading as `python3.14`, and
+## the bare path stays last so it can be copied as-is; not a Markdown link, because this is an argv to run
+## rather than a document to open.
 static func build_runtime_context() -> String:
 	var rows := StringBuilder.new()
 	for runtime: String in CORE_RUNTIMES:
@@ -96,7 +84,7 @@ static func build_runtime_context() -> String:
 	if rows.is_empty():
 		return StringUtils.EMPTY
 	var build := StringBuilder.new()
-	build.append("Runtimes (absolute paths, not on PATH):")
+	build.append("Runtimes:")
 	build.append(rows.build_joined(FileUtils.NEWLINE_LF))
 	return build.build_joined(FileUtils.NEWLINE_LF)
 
