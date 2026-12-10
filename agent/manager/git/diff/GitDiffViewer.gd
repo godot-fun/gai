@@ -210,7 +210,7 @@ func build_ui() -> void:
 	# resized covers both window resize and split dragging once child sizes have settled.
 	split_container.resized.connect(sync_heading_widths)
 	root.add_child(split_container)
-	left_edit = make_code_edit(false)
+	left_edit = make_code_edit(false, true)
 	right_edit = make_code_edit(true)
 	connector = GitDiffConnector.new()
 	connector.set_editors(left_edit, right_edit)
@@ -311,7 +311,7 @@ func sync_heading_widths() -> void:
 
 ## A diff pane: no current-line tint, plus an overlay so changed-line colors reach both editor
 ## edges without drawing over the source text.
-func make_code_edit(editable: bool) -> CodeEdit:
+func make_code_edit(editable: bool, fill_trailing_margin: bool = false) -> CodeEdit:
 	var edit := CodeEdit.new()
 	edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	edit.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -326,37 +326,36 @@ func make_code_edit(editable: bool) -> CodeEdit:
 	edit.set_gutter_name(SOURCE_LINE_GUTTER, "source_line")
 	edit.set_gutter_type(SOURCE_LINE_GUTTER, TextEdit.GUTTER_TYPE_STRING)
 	edit.set_gutter_draw(SOURCE_LINE_GUTTER, false)
-	# TextEdit paints line backgrounds only behind the text. The overlay fills the areas on either
-	# side of the text, including the line-number gutter and the editor's right content margin.
+	# TextEdit paints line backgrounds across the content area but leaves the line-number gutter
+	# uncolored. The overlay fills only that gutter without drawing over the source text.
 	var overlay := Control.new()
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	overlay.draw.connect(draw_line_backgrounds.bind(edit, overlay))
+	overlay.draw.connect(draw_line_backgrounds.bind(edit, overlay, fill_trailing_margin))
 	edit.add_child(overlay)
 	edit.draw.connect(overlay.queue_redraw)
 	return edit
 
 
 ## Paints each changed line's background across the areas TextEdit leaves uncolored.
-func draw_line_backgrounds(edit: CodeEdit, overlay: Control) -> void:
+func draw_line_backgrounds(edit: CodeEdit, overlay: Control, fill_trailing_margin: bool) -> void:
 	var line_height := float(edit.get_line_height())
 	var first := edit.get_first_visible_line()
 	var last := mini(first + edit.get_visible_line_count() + 1, edit.get_line_count() - 1)
-	var right_edge := float(overlay.size.x)
-	var vertical_scroll_bar := edit.get_v_scroll_bar()
-	if vertical_scroll_bar.visible:
-		right_edge = minf(right_edge, float(vertical_scroll_bar.position.x))
+	var trailing_margin_start := float(overlay.size.x)
+	if fill_trailing_margin:
+		var style := edit.get_theme_stylebox("normal")
+		trailing_margin_start -= float(style.get_margin(SIDE_RIGHT)) if style != null else 0.0
 	for line in range(first, last + 1):
 		var color := edit.get_line_background_color(line)
 		if color.a <= 0.0:
 			continue
 		var rect := edit.get_rect_at_line_column(line, 0)
-		var text_start := clampf(float(rect.position.x), 0.0, right_edge)
-		var text_end := clampf(float(rect.position.x) + float(edit.get_line_width(line)), text_start, right_edge)
-		if text_start > 0.0:
-			overlay.draw_rect(Rect2(0.0, rect.position.y, text_start, line_height), color)
-		if text_end < right_edge:
-			overlay.draw_rect(Rect2(text_end, rect.position.y, right_edge - text_end, line_height), color)
+		if rect.position.x < 0 or rect.position.y < 0:
+			continue
+		overlay.draw_rect(Rect2(0.0, rect.position.y, rect.position.x, line_height), color)
+		if fill_trailing_margin and trailing_margin_start < overlay.size.x:
+			overlay.draw_rect(Rect2(trailing_margin_start, rect.position.y, overlay.size.x - trailing_margin_start, line_height), color)
 	pass
 
 
