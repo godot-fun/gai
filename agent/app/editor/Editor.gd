@@ -224,6 +224,9 @@ func on_file_deleted(path: String) -> void:
 func on_file_selected(path: String) -> void:
 	var existing := tabs.find_index(path)
 	if existing >= 0 and existing == tabs.active_index:
+		# The editor already shows this file, so only the sidebar can be out of sync: a second click on
+		# the same asset after the user selected another row.
+		file_tree.reveal_path(path)
 		return
 	if not EditorDocument.can_open(path):
 		FileUtils.open_file(path)
@@ -234,6 +237,9 @@ func on_file_selected(path: String) -> void:
 		FileUtils.open_file(path)
 		return
 	show_active(existing < 0, previous_index)
+	# A window that just opened has not laid its tree out yet, so the row is selected but not yet scrolled
+	# into view; repeating the reveal after the layout pass fixes that.
+	reveal_active_file.call_deferred()
 	pass
 
 
@@ -406,8 +412,20 @@ func show_active(rebuild_tab_cards: bool = false, previous_index: int = -1) -> v
 		rebuild_tabs()
 	else:
 		refresh_active_tab(previous_index, tabs.active_index)
+	reveal_active_file()
 	focus_active_editor()
 	SchedulerBus.schedule(tabs.save, 1000)
+	pass
+
+
+## Selects the sidebar row of the file the editor is showing, so the tree matches the active tab after
+## a tab switch, a close, or a session restored from disk. Revealing an already selected row only
+## scrolls it into view.
+func reveal_active_file() -> void:
+	var document := tabs.active()
+	if document == null:
+		return
+	file_tree.reveal_path(document.path)
 	pass
 
 

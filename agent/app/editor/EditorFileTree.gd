@@ -152,7 +152,13 @@ func refresh_directory(path: String) -> void:
 	var normalized := FileUtils.normalize_path(path)
 	if not DirAccess.dir_exists_absolute(normalized):
 		return
-	var item := get_root() if normalized == root_path else find_item_by_path(get_root(), normalized)
+	refresh_item(get_root() if normalized == root_path else find_item_by_path(get_root(), normalized), normalized)
+	pass
+
+
+## Re-reads the children of a folder row from [param path], keeping its expanded state. The root row
+## carries no path of its own, so the folder path comes from the caller.
+func refresh_item(item: TreeItem, path: String) -> void:
 	if item == null or not is_loaded(item):
 		return
 	var collapsed := item.collapsed
@@ -161,7 +167,7 @@ func refresh_directory(path: String) -> void:
 		var next := child.get_next()
 		child.free()
 		child = next
-	populate(item, normalized)
+	populate(item, path)
 	item.collapsed = collapsed
 	pass
 
@@ -172,7 +178,9 @@ func find_item_by_path(parent: TreeItem, path: String) -> TreeItem:
 	var child := parent.get_first_child()
 	while child != null:
 		if not is_placeholder(child):
-			if FileUtils.normalize_path(str(child.get_metadata(0))) == path:
+			# Compared through is_same_path, which also ignores case on Windows: callers pass plain
+			# filesystem paths, not paths this tree normalized itself.
+			if FileUtils.is_same_path(str(child.get_metadata(0)), path):
 				return child
 			var found := find_item_by_path(child, path)
 			if found != null:
@@ -188,13 +196,66 @@ func select_path(path: String) -> void:
 	pass
 
 
+## Selects the row for [param path] and scrolls it into view, expanding and loading the folders on the
+## way. [method select_path] only sees the rows that already exist, so it cannot reach a file below a
+## collapsed folder — a file opened from the chat or the OS has no row to select until it is revealed.
+## A folder read before the entry existed is re-read once on the way down, so an asset the agent just
+## wrote into the workspace still gets a row. Returns false when the path has no row to select.
+func reveal_path(path: String) -> bool:
+	var root := get_root()
+	var normalized := FileUtils.normalize_path(path)
+	if root == null or normalized.is_empty() or not FileUtils.is_relative_to(normalized, root_path):
+		return false
+	# The relative part is sliced by length, not by trim_prefix: is_relative_to ignores case on Windows,
+	# but trim_prefix does not, and a workspace path that differs only in case would lose its slice.
+	if normalized.length() <= root_path.length():
+		return false
+	var segments := normalized.substr(root_path.length()).split("/", false)
+	var current := root
+	var current_path := root_path
+	for index in segments.size():
+		current_path = current_path.path_join(segments[index])
+		var child := find_item_by_path(current, current_path)
+		if child == null:
+			# The row can be missing because this folder was read before the entry existed: the agent,
+			# a tool, or another program writes into the workspace while the tree stays open.
+			refresh_item(current, current_path.get_base_dir())
+			child = find_item_by_path(current, current_path)
+		if child == null:
+			return false
+		current = child
+		if index >= segments.size() - 1:
+			continue
+		# The next segment only has a row once this folder has loaded its children; [method on_item_collapsed]
+		# also loads deferred, which is too late for the walk.
+		current.collapsed = false
+		ensure_loaded(current)
+	# The tree selects multiple rows for batch copy / delete, but a file that just opened is the one
+	# the user is looking at, so it becomes the only selected row.
+	deselect_all()
+	current.select(0)
+	# Off center: a row that is already on screen stays where it is, and a deep row lands with its
+	# parent folders still visible around it.
+	scroll_to_item(current, false)
+	return true
+
+
 func on_item_collapsed(item: TreeItem) -> void:
 	if item == null or is_placeholder(item):
 		return
 	apply_icon(item)
-	# create_item() returns null while this signal is running, so load on the next frame.
+	# create_item() returns null while this signal is running, so load on the next frame. The row is
+	# found again by path then: a folder refresh in between frees this item, and a deferred call holding
+	# the freed row cannot even be made.
 	if not item.collapsed and not is_loaded(item):
-		ensure_loaded.call_deferred(item)
+		ensure_loaded_path.call_deferred(str(item.get_metadata(0)))
+	pass
+
+
+func ensure_loaded_path(path: String) -> void:
+	var item := find_item_by_path(get_root(), path)
+	if item != null:
+		ensure_loaded(item)
 	pass
 
 

@@ -25,10 +25,6 @@ func set_scene(scene: Node3D) -> void:
 	pass
 
 
-func get_scene() -> Node3D:
-	return model_viewer.model
-
-
 ## Show the window centered; the viewer frames whatever model it currently holds.
 func present_model() -> void:
 	present_centered(WIDTH_PERCENT, HEIGHT_PERCENT)

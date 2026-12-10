@@ -1,5 +1,7 @@
 ## Orbit viewer for a runtime-loaded 3D model: drag to rotate, right / middle drag (or Shift + drag)
-## to pan, wheel to zoom, double click to frame the model again.
+## to pan, wheel to zoom, double click to frame the model again. Until the user moves the camera, the
+## viewer keeps the model framed as it resizes — the fit distance depends on the viewport aspect, and
+## the view often gets its real size only after the model arrives (a preview window, an editor tab).
 class_name Model3DViewer
 extends SubViewportContainer
 
@@ -54,6 +56,9 @@ var distance: float = DEFAULT_DISTANCE
 var model_radius: float = 0.0
 var rotating: bool = false
 var panning: bool = false
+## Set once the user rotates, pans, or zooms: their framing wins over the automatic re-fit on resize,
+## and a double click or a new model hands the framing back.
+var user_adjusted: bool = false
 ## Set when a model arrived while the view was off screen; the frame waits for the tree so the
 ## model's world transform is final.
 var pending_frame: bool = false
@@ -98,6 +103,7 @@ func build_world() -> void:
 	viewport.msaa_3d = Viewport.MSAA_4X
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(viewport)
+	viewport.size_changed.connect(on_viewport_resized)
 
 	environment = Environment.new()
 	environment.background_mode = Environment.BG_COLOR
@@ -182,6 +188,15 @@ func has_model() -> bool:
 	return model != null
 
 
+## Keeps an untouched model framed while the view changes size. A framing the user chose is kept, since
+## resizing a window must not undo their zoom or orbit.
+func on_viewport_resized() -> void:
+	if model == null or user_adjusted:
+		return
+	frame_model()
+	pass
+
+
 ## Centers the model and backs the camera off far enough to fit its bounding box.
 func frame_model() -> void:
 	var bounds := model_bounds()
@@ -190,6 +205,7 @@ func frame_model() -> void:
 	yaw = DEFAULT_YAW
 	pitch = DEFAULT_PITCH
 	distance = clampf(compute_fit_distance(bounds) * FRAME_MARGIN, MIN_DISTANCE, MAX_DISTANCE)
+	user_adjusted = false
 	update_camera()
 	pass
 
@@ -263,6 +279,7 @@ func update_camera() -> void:
 
 func zoom_by(factor: float) -> void:
 	distance = clampf(distance * factor, MIN_DISTANCE, MAX_DISTANCE)
+	user_adjusted = true
 	update_camera()
 	pass
 
@@ -307,8 +324,10 @@ func on_mouse_motion(motion: InputEventMouseMotion) -> void:
 			yaw -= motion.relative.x * ROTATE_SPEED
 			pitch = clampf(pitch + motion.relative.y * ROTATE_SPEED, -PITCH_LIMIT, PITCH_LIMIT)
 			update_camera()
+		user_adjusted = true
 	elif panning:
 		pan_camera(motion.relative)
+		user_adjusted = true
 	accept_event()
 	pass
 

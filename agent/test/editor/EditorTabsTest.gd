@@ -149,6 +149,36 @@ static func model_viewer_frames_loaded_glb_test() -> void:
 	pass
 
 
+## The fit distance depends on the viewport aspect, and a preview window or an editor tab reaches its real
+## size only after the model is handed over, so an untouched model is re-framed whenever the view resizes.
+static func model_viewer_refits_on_resize_test() -> void:
+	var model_path := FileUtils.normalize_path(ProjectSettings.globalize_path(FILES_DIR + "_model/cube.glb"))
+	var scene := await Model3DHelper.async_load_scene(model_path)
+	assert(scene != null)
+	var viewer := Model3DViewer.new()
+	gdf.gdf_node.add_child(viewer)
+	# `stretch` hands the viewport size to the control, so resizing the viewer is what resizes the view.
+	viewer.size = Vector2(1600, 900)
+	viewer.show_model(scene)
+	var wide := viewer.distance
+	# A narrower view loses horizontal room, so the camera backs off to keep the same box in frame.
+	viewer.size = Vector2(800, 900)
+	assert(viewer.distance > wide)
+	# Rotating and zooming is the user's framing choice: resizing must not undo it.
+	viewer.zoom_by(0.5)
+	var zoomed := viewer.distance
+	viewer.size = Vector2(400, 900)
+	assert(is_equal_approx(viewer.distance, zoomed))
+	# Double click hands the framing back, so the next resize fits the model again.
+	viewer.reset_view()
+	var reset := viewer.distance
+	viewer.size = Vector2(1600, 900)
+	assert(viewer.distance < reset)
+	viewer.clear_model()
+	viewer.free()
+	pass
+
+
 static func write_glb(path: String) -> bool:
 	var root := Node3D.new()
 	var mesh_instance := MeshInstance3D.new()
@@ -261,6 +291,9 @@ static func editor_tabs_gai_load_clamps_active_index_test() -> void:
 
 static func editor_file_tree_lists_workspace_test() -> void:
 	var root_path := FileUtils.normalize_path(ProjectSettings.globalize_path(TREE_DIR))
+	# The folder outlives a run, so entries left behind by an earlier test would break the exact listing.
+	if DirAccess.dir_exists_absolute(root_path):
+		assert(FileUtils.delete_file_or_directory(root_path) == OK)
 	DirAccess.make_dir_recursive_absolute(root_path)
 	DirAccess.make_dir_recursive_absolute(root_path.path_join(".git"))
 	DirAccess.make_dir_recursive_absolute(root_path.path_join(Workspace.DEFAULT_DATA_DIR_NAME))
@@ -288,6 +321,98 @@ static func editor_file_tree_lists_workspace_test() -> void:
 	assert(nested[1] == "a.md")
 	assert(nested[2] == "b.txt")
 	tree.free()
+	pass
+
+
+## A file opened from outside the tree — a chat asset, the OS, the Git diff viewer — becomes the selected
+## row, which first expands and loads the folded folders on the way down to it.
+static func editor_file_tree_reveal_path_test() -> void:
+	var root_path := FileUtils.normalize_path(ProjectSettings.globalize_path(TREE_DIR + "_reveal"))
+	# The folder outlives a run, and this test asserts that a freshly written file has no row yet.
+	if DirAccess.dir_exists_absolute(root_path):
+		assert(FileUtils.delete_file_or_directory(root_path) == OK)
+	var deep_path := root_path.path_join("src/nested/deep.md")
+	DirAccess.make_dir_recursive_absolute(deep_path.get_base_dir())
+	assert(FileUtils.write_string_to_file(deep_path, "d") == OK)
+	assert(FileUtils.write_string_to_file(root_path.path_join("readme.md"), "r") == OK)
+
+	var tree := EditorFileTree.new()
+	gdf.gdf_node.add_child(tree)
+	tree.reload(root_path)
+	# Folders start folded, so the deep row does not exist yet and nothing is selected.
+	assert(tree.get_selected() == null)
+	assert(tree.find_item_by_path(tree.get_root(), deep_path) == null)
+
+	assert(tree.reveal_path(deep_path))
+	var selected := tree.get_selected()
+	assert(selected != null)
+	assert(FileUtils.is_same_path(str(selected.get_metadata(0)), deep_path))
+	# Every folder on the way stays expanded and shows the open glyph, so the row is on screen.
+	var src := tree.find_item_by_path(tree.get_root(), root_path.path_join("src"))
+	assert(src != null and not src.collapsed and src.get_icon(0) == FileIcon.folder_texture(true))
+	var nested := tree.find_item_by_path(src, root_path.path_join("src/nested"))
+	assert(nested != null and not nested.collapsed and nested.get_icon(0) == FileIcon.folder_texture(true))
+	assert(tree.find_item_by_path(nested, deep_path).is_selected(0))
+
+	# A second reveal of another file moves the selection instead of growing it.
+	var readme_path := root_path.path_join("readme.md")
+	assert(tree.reveal_path(readme_path))
+	assert(FileUtils.is_same_path(str(tree.get_selected().get_metadata(0)), readme_path))
+	assert(!selected.is_selected(0))
+	# A file that appeared after the tree read its folder — the agent writing a new asset, an external
+	# tool — has no row yet; the reveal re-reads the folder instead of giving up.
+	var fresh_path := root_path.path_join("src/fresh.md")
+	assert(FileUtils.write_string_to_file(fresh_path, "f") == OK)
+	assert(tree.find_item_by_path(tree.get_root(), fresh_path) == null)
+	assert(tree.reveal_path(fresh_path))
+	assert(FileUtils.is_same_path(str(tree.get_selected().get_metadata(0)), fresh_path))
+	# Same for a folder that did not exist when the tree was read.
+	var added_file := root_path.path_join("added/deep/entry.md")
+	DirAccess.make_dir_recursive_absolute(added_file.get_base_dir())
+	assert(FileUtils.write_string_to_file(added_file, "e") == OK)
+	assert(tree.reveal_path(added_file))
+	assert(FileUtils.is_same_path(str(tree.get_selected().get_metadata(0)), added_file))
+	# A case-insensitive path match still resolves the row: [method FileUtils.is_relative_to] ignores case
+	# on Windows, so the reveal cannot slice the workspace prefix with a case-sensitive trim.
+	if OSUtils.is_windows():
+		assert(tree.reveal_path(deep_path.to_upper()))
+		assert(FileUtils.is_same_path(str(tree.get_selected().get_metadata(0)), deep_path))
+	# Paths outside this tree's workspace have no row to select.
+	assert(!tree.reveal_path(FileUtils.normalize_path(ProjectSettings.globalize_path(TREE_DIR + "_elsewhere/note.md"))))
+	assert(!tree.reveal_path(root_path))
+	tree.free()
+	pass
+
+
+## Opening a file from outside the tree — a chat asset, the OS, the Git diff viewer — reaches the editor
+## through [signal AgentEvents.editor_file_selected]; the sidebar must select that file, unfolding the
+## folded folders above it, so the row the user is looking at is the one highlighted.
+static func editor_on_file_selected_reveals_in_file_tree_test() -> void:
+	var directory := FileUtils.normalize_path(ProjectSettings.globalize_path(FILES_DIR + "_reveal"))
+	var deep_path := directory.path_join("src/inner/note.md")
+	DirAccess.make_dir_recursive_absolute(deep_path.get_base_dir())
+	assert(FileUtils.write_string_to_file(deep_path, "x") == OK)
+	var other_path := directory.path_join("readme.md")
+	assert(FileUtils.write_string_to_file(other_path, "r") == OK)
+	var prior_workspace := Workspace.get_workspace_dir()
+	Workspace.set_workspace_dir(directory)
+	var editor: PanelContainer = load("res://agent/app/editor/Editor.tscn").instantiate()
+	gdf.gdf_node.add_child(editor)
+	AgentEvents.events.editor_file_selected.emit(deep_path)
+	await gdf.gdf_node.get_tree().process_frame
+	assert(editor.tabs.find_index(deep_path) >= 0)
+	var selected: TreeItem = editor.file_tree.get_selected()
+	assert(selected != null)
+	assert(FileUtils.is_same_path(str(selected.get_metadata(0)), deep_path))
+	# Switching tabs moves the sidebar selection with the shown file, not only opening does.
+	AgentEvents.events.editor_file_selected.emit(other_path)
+	await gdf.gdf_node.get_tree().process_frame
+	assert(FileUtils.is_same_path(str(editor.file_tree.get_selected().get_metadata(0)), other_path))
+	editor.activate_tab(editor.tabs.find_index(deep_path))
+	assert(FileUtils.is_same_path(str(editor.file_tree.get_selected().get_metadata(0)), deep_path))
+	editor.queue_free()
+	await gdf.gdf_node.get_tree().process_frame
+	Workspace.set_workspace_dir(prior_workspace)
 	pass
 
 
