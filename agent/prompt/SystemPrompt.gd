@@ -58,27 +58,18 @@ static func build_generated_prompt() -> String:
 	var build := StringBuilder.new()
 	build.append("You are a coding agent in a Godot project workspace.")
 	build.append(StringUtils.format("Workspace: {}", Workspace.get_workspace_dir()))
-	build.append_if_not_empty(build_godot_context())
-	build.append_if_not_empty(build_dependency_context())
+	build.append_if_not_empty(build_runtime_context())
 	build.append_if_not_empty(build_os_context())
 	return build.build_joined("\n\n")
 
 
-static func build_godot_context() -> String:
-	var build := StringBuilder.new()
-	build.append(StringUtils.format("Godot version: {}", OSUtils.godot_version()))
-	var bin := DependencyManifest.get_runtime_bin("godot")
-	if StringUtils.is_not_blank(bin):
-		build.append(StringUtils.format("Godot executable: {}", bin))
-	return build.build_joined(FileUtils.NEWLINE_LF)
+## Runtimes the prompt always lists, godot first because it heads the whole workspace rather than backing one
+## skill. Every one of them is resolved the same way — manifest `bin` plus a probed `--version` — so the list
+## needs no special case. Skill-specific runtimes are resolved by their skills, so they stay out.
+const CORE_RUNTIMES: Array[String] = ["godot", "python", "node"]
 
 
-## Core script runtimes exposed to the agent. Skill-specific runtimes are resolved by their skills.
-const CORE_DEPENDENCIES: Array[String] = ["python", "node"]
-
-
-## Installed core dependencies, one row per runtime: the absolute executable, annotated with its version.
-## Skill-only runtimes are resolved by their skills, so they stay out of here.
+## One row per runtime: the absolute executable, annotated with its version in brackets.
 ##
 ## Absolute on purpose: the toolchain lives in the app dir while commands run inside the workspace, so a
 ## repo-relative path would point at the wrong tree — usually at a workspace that has no `.dependency/` at
@@ -89,9 +80,13 @@ const CORE_DEPENDENCIES: Array[String] = ["python", "node"]
 ## for the executable `python3.14` that usually is not on PATH, and the path stays the last bare token of
 ## the row, so anything copied out of it is runnable as-is. The header says the runtimes are off PATH
 ## because that is the mistake the paths alone invite.
-static func build_dependency_context() -> String:
+##
+## Not a Markdown link like the skill and memory rows: those point at documents the agent opens, so
+## `[name](<path>)` matches the click and the read tool. This row is an argv — the run tool needs the bare
+## path, link brackets would only have to be stripped again, and a click in the UI would launch the binary.
+static func build_runtime_context() -> String:
 	var rows := StringBuilder.new()
-	for runtime: String in CORE_DEPENDENCIES:
+	for runtime: String in CORE_RUNTIMES:
 		var bin := DependencyManifest.get_runtime_bin(runtime)
 		if StringUtils.is_blank(bin):
 			continue
@@ -101,7 +96,7 @@ static func build_dependency_context() -> String:
 	if rows.is_empty():
 		return StringUtils.EMPTY
 	var build := StringBuilder.new()
-	build.append("Dependencies (absolute paths, not on PATH):")
+	build.append("Runtimes (absolute paths, not on PATH):")
 	build.append(rows.build_joined(FileUtils.NEWLINE_LF))
 	return build.build_joined(FileUtils.NEWLINE_LF)
 

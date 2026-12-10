@@ -106,12 +106,15 @@ static func get_runtime_version(runtime: String) -> String:
 	return version
 
 
-## Picks the version out of a CLI banner so python and node read the same way side by side:
-## `Python 3.14.7` → `3.14`, `v24.22.0` → `24.22`. Each whitespace-separated word is reduced to its leading
-## digits and dots, and only a dotted number counts, so banner words and copyright years never reach the
-## prompt. Only major and minor survive: language features and stdlib changes follow `3.14`, not `3.14.7`, so
-## dropping the patch and any prerelease suffix keeps a runtime reinstall from changing the prompt.
-## A manifest `version` bypasses this entirely — the escape hatch for a suffix that does matter (`4.8-rc3`).
+## Picks the version out of a CLI banner so every runtime reads the same way side by side:
+## `Python 3.14.7` → `3.14`, `v24.22.0` → `24.22`, `4.8.rc3.official.3977c58c2` → `4.8`. Each
+## whitespace-separated word is reduced to its leading digits and dots, and only a dotted number counts, so
+## banner words and copyright years never reach the prompt.
+##
+## Only major and minor survive, whatever follows them: language features and stdlib changes follow `3.14`,
+## not `3.14.7`, and a release stage like `4.8.rc3` does not change what the agent may write either — so a
+## patch or a prerelease suffix would only make the prompt change on reinstall without changing any answer.
+## A manifest `version` bypasses this entirely, for a runtime whose banner carries no usable version at all.
 static func parse_version(output: String) -> String:
 	for line: String in output.split("\n"):
 		for word: String in line.strip_edges().split(" ", false):

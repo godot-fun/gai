@@ -19,12 +19,14 @@ static func system_prompt_falls_back_to_generated_prompt_test() -> void:
 	pass
 
 
-## A manifest may name the binary without its extension; the prompt must still show the file that exists, so
-## every row names a path the agent can actually run and check.
-static func system_prompt_lists_core_dependencies_test() -> void:
-	var dependencies := SystemPrompt.build_dependency_context()
-	assert(dependencies.begins_with("Dependencies (absolute paths, not on PATH):"))
-	for runtime: String in SystemPrompt.CORE_DEPENDENCIES:
+## Every runtime is resolved the same way — manifest `bin` plus a probed `--version` — so godot needs no
+## special case in the prompt, and the row names the file that exists rather than the one the manifest spelled.
+static func system_prompt_lists_core_runtimes_test() -> void:
+	var runtimes := SystemPrompt.build_runtime_context()
+	assert(runtimes.begins_with("Runtimes (absolute paths, not on PATH):"))
+	assert(SystemPrompt.CORE_RUNTIMES.has("godot"))
+	assert(SystemPrompt.CORE_RUNTIMES[0] == "godot")
+	for runtime: String in SystemPrompt.CORE_RUNTIMES:
 		# Absolute, because the toolchain sits in the app dir and not in the workspace.
 		var bin := DependencyManifest.get_runtime_bin(runtime)
 		assert(bin.is_absolute_path())
@@ -33,20 +35,21 @@ static func system_prompt_lists_core_dependencies_test() -> void:
 		assert(StringUtils.is_not_blank(version))
 		assert(not version.begins_with("v"))
 		var row := "- %s (%s): %s" % [runtime, version, bin]
-		assert(dependencies.contains(row))
+		assert(runtimes.contains(row))
 		# The path is the last bare token, so anything copied from the row runs as-is.
 		assert(row.ends_with(bin))
 		# The bracketed version cannot be read as the executable name `python3.14`.
-		assert(not dependencies.contains(runtime + version))
-	# Skill-only dependencies stay out of the prompt.
-	assert(not dependencies.contains("funasr"))
-	assert(not dependencies.contains("qwen3-vl"))
+		assert(not runtimes.contains(runtime + version))
+	# Skill-only runtimes stay out of the prompt.
+	assert(not runtimes.contains("funasr"))
+	assert(not runtimes.contains("qwen3-vl"))
 	pass
 
 
 ## A version is the half of a dependency row that decides which language features the agent may use, so it
 ## is parsed out of the CLI banner instead of being left to the model to guess. Only major.minor survives:
-## the patch level decides nothing and would make the prompt change on every runtime reinstall.
+## a patch level and a release stage like `rc3` change nothing the agent may write, and keeping them would
+## only make the prompt move on every runtime reinstall.
 static func dependency_version_parses_cli_banners_test() -> void:
 	assert(DependencyManifest.parse_version("Python 3.14.7\n") == "3.14")
 	assert(DependencyManifest.parse_version("v24.22.0\n") == "24.22")
@@ -54,18 +57,27 @@ static func dependency_version_parses_cli_banners_test() -> void:
 	assert(DependencyManifest.parse_version("(v24.22.0)") == "24.22")
 	assert(DependencyManifest.parse_version("3.14.0,") == "3.14")
 	assert(DependencyManifest.parse_version("3.14") == "3.14")
+	# `godot --version` is dot-separated and variable length; the status is not part of the answer.
+	assert(DependencyManifest.parse_version("4.8.rc3.official.3977c58c2\r\n") == "4.8")
+	assert(DependencyManifest.parse_version("4.8.stable.official.3977c58c2") == "4.8")
+	assert(DependencyManifest.parse_version("4.0.1.stable.official.77dcf97d8") == "4.0")
 	# No dotted number means no version rather than a year or a flag.
 	assert(DependencyManifest.parse_version("Copyright (c) 2000-2024") == StringUtils.EMPTY)
 	assert(DependencyManifest.parse_version("") == StringUtils.EMPTY)
 	pass
 
 
-static func system_prompt_uses_manifest_godot_executable_test() -> void:
-	var context := SystemPrompt.build_godot_context()
-	assert(context.begins_with("Godot version: "))
+## Godot's row comes from the manifest binary like python and node, so the version describes the executable on
+## that same line — a rerun of the row must not spawn a second probe either.
+static func system_prompt_godot_row_reuses_the_probed_version_test() -> void:
 	var bin := DependencyManifest.get_runtime_bin("godot")
 	assert(bin.is_absolute_path())
-	assert(context.contains("Godot executable: " + bin))
+	var version := DependencyManifest.get_runtime_version("godot")
+	assert(StringUtils.is_not_blank(version))
+	# Cached, so the row and this check share one probe.
+	assert(DependencyManifest.get_runtime_version("godot") == version)
+	assert(DependencyManifest.version_cache.has("godot"))
+	assert(SystemPrompt.build_runtime_context().contains(StringUtils.format("- {} ({}): {}", "godot", version, bin)))
 	pass
 
 
