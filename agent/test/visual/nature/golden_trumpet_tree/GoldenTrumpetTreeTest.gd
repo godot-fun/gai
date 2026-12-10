@@ -15,15 +15,20 @@ func painted_scene_is_baked_above_the_sky_test() -> void:
 	effect.set_visual_visible(true, false)
 	await tree.process_frame
 	assert(effect.sky_material.shader == GoldenTrumpetTree.SKY_SHADER)
+	var overlay_material := effect.display.material as ShaderMaterial
+	assert(overlay_material != null)
+	assert(overlay_material.shader == GoldenTrumpetTree.OVERLAY_SHADER)
+	assert(is_equal_approx(overlay_material.get_shader_parameter("dark_alpha"), GoldenTrumpetTree.LAND_OPACITY))
+	assert(is_equal_approx(overlay_material.get_shader_parameter("bright_alpha"), GoldenTrumpetTree.SKY_OPACITY))
 	assert(effect.scene_viewport != null)
 	assert(effect.static_canvas.texture == effect.scene_viewport.get_texture())
-	# The painted buffer is opaque inside the composite; the composited result is drawn once, so the
-	# dark ground band can never become fully opaque over the transcript.
+	# The painted buffer is opaque inside the composite; the display shader makes its dark ground
+	# translucent so the transcript remains readable beneath it.
 	assert(is_equal_approx(effect.static_canvas.modulate.a, 1.0))
 	assert(is_equal_approx(effect.sky_material.get_shader_parameter("overlay_opacity"), GoldenTrumpetTree.BUFFER_OPACITY))
 	assert(effect.composite_viewport.size == Vector2i(1280, 720))
 	assert(effect.display.texture == effect.composite_viewport.get_texture())
-	assert(is_equal_approx(effect.display.modulate.a, GoldenTrumpetTree.OVERLAY_OPACITY))
+	assert(is_equal_approx(effect.display.modulate.a, 1.0))
 	assert(effect.sky_canvas.get_parent() == effect.composite_viewport)
 	assert(effect.animated_layer.get_parent() == effect.composite_viewport)
 	assert(effect.scene_viewport.size == Vector2i(1280, 720))

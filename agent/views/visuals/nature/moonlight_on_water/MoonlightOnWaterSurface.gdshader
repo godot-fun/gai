@@ -14,7 +14,7 @@ uniform float wobble_phase = 0.0;
 uniform float wobble_scale = 1.0;
 uniform vec2 uv_offset = vec2(0.0, 0.66);
 uniform vec2 uv_scale = vec2(1.0, 0.34);
-uniform float overlay_opacity : hint_range(0.0, 1.0) = 0.85;
+uniform float overlay_opacity : hint_range(0.0, 1.0) = 0.60;
 
 const float HORIZON_SOURCE = 528.0;
 const float WATER_SOURCE_HEIGHT = 272.0;

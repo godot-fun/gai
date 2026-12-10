@@ -21,7 +21,7 @@ uniform float response_energy : hint_range(0.0, 1.0) = 0.0;
 uniform float reasoning_energy : hint_range(0.0, 1.0) = 0.0;
 uniform float success_pulse : hint_range(0.0, 1.0) = 0.0;
 uniform float failure_pulse : hint_range(0.0, 1.0) = 0.0;
-uniform float overlay_opacity : hint_range(0.0, 1.0) = 0.88;
+uniform float overlay_opacity : hint_range(0.0, 1.0) = 0.60;
 
 const float SOURCE_HEIGHT = 800.0;
 const float HORIZON_SOURCE = 452.0;

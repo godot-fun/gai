@@ -11,7 +11,7 @@ uniform vec2 full_size = vec2(800.0, 800.0);
 // This rect inside the full effect, in UV units.
 uniform vec2 uv_offset = vec2(0.0, 0.0);
 uniform vec2 uv_scale = vec2(1.0, 0.66);
-uniform float overlay_opacity : hint_range(0.0, 1.0) = 0.85;
+uniform float overlay_opacity : hint_range(0.0, 1.0) = 0.60;
 
 void fragment() {
 	vec3 color = texture(sky_texture, UV).rgb;

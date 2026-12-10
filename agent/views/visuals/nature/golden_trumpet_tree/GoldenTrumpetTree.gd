@@ -18,10 +18,15 @@ const HORIZON := 0.74
 ## The trunk's foot sits at 0.855 of the canvas in the source.
 const TRUNK_BASE_Y := 0.855
 const GROUND_PETAL_Y := 0.86
-## The whole scene is composited into one buffer and drawn once at this alpha, so the dark ground
-## band never becomes fully opaque over the transcript behind it.
-const OVERLAY_OPACITY := 0.88
-## The composited buffer itself is opaque; the display rect applies [constant OVERLAY_OPACITY].
+## The whole scene is composited into one buffer. The display rect weights its alpha by brightness,
+## so the warm sky stays vivid while the dark ground remains see-through over the transcript.
+const OVERLAY_SHADER: Shader = preload("res://agent/views/visuals/LandscapeOverlay.gdshader")
+const SKY_OPACITY := 0.76
+const LAND_OPACITY := 0.34
+## Brightness at which the display is fully [constant LAND_OPACITY] and fully [constant SKY_OPACITY].
+const LAND_LEVEL := 0.02
+const SKY_LEVEL := 0.30
+## The composited buffer itself is opaque; the display shader weights that alpha by brightness.
 const BUFFER_OPACITY := 1.0
 const TRUNK_WIDTH := 15.0
 const CROWN_DEPTH := 6
@@ -198,7 +203,7 @@ func _ready() -> void:
 	display.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	display.stretch_mode = TextureRect.STRETCH_SCALE
 	display.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	display.modulate = Color(1.0, 1.0, 1.0, OVERLAY_OPACITY)
+	display.material = create_overlay_material()
 	display.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	display.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(display)
@@ -207,6 +212,17 @@ func _ready() -> void:
 	reseed_night()
 	layout_scene()
 	pass
+
+
+## The display shader reduces alpha for dark earth and tree silhouettes while preserving bright sky colour.
+func create_overlay_material() -> ShaderMaterial:
+	var overlay_material := ShaderMaterial.new()
+	overlay_material.shader = OVERLAY_SHADER
+	overlay_material.set_shader_parameter("dark_alpha", LAND_OPACITY)
+	overlay_material.set_shader_parameter("bright_alpha", SKY_OPACITY)
+	overlay_material.set_shader_parameter("dark_level", LAND_LEVEL)
+	overlay_material.set_shader_parameter("bright_level", SKY_LEVEL)
+	return overlay_material
 
 
 func _process(delta: float) -> void:

@@ -23,6 +23,11 @@ uniform float tool_pulse : hint_range(0.0, 1.0) = 0.0;
 uniform float success_pulse : hint_range(0.0, 1.0) = 0.0;
 uniform float failure_pulse : hint_range(0.0, 1.0) = 0.0;
 uniform float overlay_opacity : hint_range(0.0, 1.0) = 0.94;
+// Dark landscape areas stay translucent so the transcript remains readable underneath.
+uniform float dark_alpha : hint_range(0.0, 1.0) = 0.30;
+uniform float bright_alpha : hint_range(0.0, 1.0) = 0.76;
+uniform float dark_level : hint_range(0.0, 1.0) = 0.02;
+uniform float bright_level : hint_range(0.0, 1.0) = 0.30;
 
 const vec3 STAR_COLOR = vec3(0.839, 0.878, 0.957);
 const vec3 MOON_COLOR = vec3(0.925, 0.925, 0.863);
@@ -166,5 +171,9 @@ void fragment() {
 	float vignette_dither = (hash21(floor(pixel)) - 0.5) / 255.0;
 	source_over(color, coverage, VIGNETTE_COLOR, clamp(vignette * 0.30 + vignette_dither, 0.0, 0.6));
 
-	COLOR = vec4(color, clamp(coverage * overlay_opacity, 0.0, 1.0));
+	// Weight the final alpha by the scene brightness. This keeps the moonlit sky vivid while
+	// preventing the near-black ground from becoming an opaque panel over the transcript.
+	float brightness = max(max(color.r, color.g), color.b);
+	float scene_alpha = mix(dark_alpha, bright_alpha, smoothstep(dark_level, bright_level, brightness));
+	COLOR = vec4(color, clamp(scene_alpha * overlay_opacity, 0.0, 1.0));
 }

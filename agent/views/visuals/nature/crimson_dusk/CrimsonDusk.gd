@@ -18,7 +18,7 @@ const HORIZON := 0.565
 const OCEAN_BOTTOM := 0.82
 ## The whole scene is composited into one buffer and drawn once at this alpha, so nothing (the
 ## dark shore included) ever becomes fully opaque over the transcript behind it.
-const OVERLAY_OPACITY := 0.88
+const OVERLAY_OPACITY := 0.60
 ## The composited buffer itself is opaque; the display rect applies [constant OVERLAY_OPACITY].
 const BUFFER_OPACITY := 1.0
 const HULL_COLOR := Color(12.0 / 255.0, 4.0 / 255.0, 7.0 / 255.0)

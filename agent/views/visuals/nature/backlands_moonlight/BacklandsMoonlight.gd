@@ -15,6 +15,11 @@ const SCENE_SHADER: Shader = preload("res://agent/views/visuals/nature/backlands
 const HORIZON := 0.72
 ## Keep the transcript readable through the wash while the palette stays authored.
 const OVERLAY_OPACITY := 0.94
+## Dark ground falls back to this alpha so the transcript remains visible beneath the scene.
+const DARK_ALPHA := 0.30
+const BRIGHT_ALPHA := 0.76
+const DARK_LEVEL := 0.02
+const BRIGHT_LEVEL := 0.30
 const MOON_MIN_RADIUS := 0.090
 const MOON_MAX_RADIUS := 0.135
 const CACTUS_MIN_COUNT := 3
@@ -251,6 +256,10 @@ func update_static_uniforms() -> void:
 	shader_material.set_shader_parameter("render_size", size.max(Vector2.ONE))
 	shader_material.set_shader_parameter("horizon", HORIZON)
 	shader_material.set_shader_parameter("overlay_opacity", OVERLAY_OPACITY)
+	shader_material.set_shader_parameter("dark_alpha", DARK_ALPHA)
+	shader_material.set_shader_parameter("bright_alpha", BRIGHT_ALPHA)
+	shader_material.set_shader_parameter("dark_level", DARK_LEVEL)
+	shader_material.set_shader_parameter("bright_level", BRIGHT_LEVEL)
 	shader_material.set_shader_parameter("moon_center", moon_center)
 	shader_material.set_shader_parameter("moon_radius", moon_radius)
 	shader_material.set_shader_parameter("sky_seed", sky_seed)

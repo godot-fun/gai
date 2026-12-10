@@ -17,6 +17,8 @@ func canvas_and_silhouette_layer_use_the_scene_shader_test() -> void:
 	assert(effect.shader_material.shader == BacklandsMoonlight.SCENE_SHADER)
 	assert(effect.layer.host == effect)
 	assert(is_equal_approx(effect.shader_material.get_shader_parameter("overlay_opacity"), BacklandsMoonlight.OVERLAY_OPACITY))
+	assert(is_equal_approx(effect.shader_material.get_shader_parameter("dark_alpha"), BacklandsMoonlight.DARK_ALPHA))
+	assert(is_equal_approx(effect.shader_material.get_shader_parameter("bright_alpha"), BacklandsMoonlight.BRIGHT_ALPHA))
 	assert(is_equal_approx(effect.shader_material.get_shader_parameter("horizon"), BacklandsMoonlight.HORIZON))
 	assert(effect.shader_material.get_shader_parameter("render_size") == effect.size.max(Vector2.ONE))
 	effect.free()

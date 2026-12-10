@@ -19,7 +19,7 @@ const WATER_SHADER: Shader = preload("res://agent/views/visuals/nature/moonlight
 const SOURCE_SIZE := 800.0
 const HORIZON := 0.66
 ## Keep the transcript readable through the painting while the palette stays authored.
-const OVERLAY_OPACITY := 0.85
+const OVERLAY_OPACITY := 0.60
 const HEAD_UNIT_MIN := 25.0
 const HEAD_UNIT_MAX := 28.0
 const MOON_RADIUS_MIN := 48.0
