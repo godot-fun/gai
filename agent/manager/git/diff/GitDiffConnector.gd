@@ -297,7 +297,9 @@ func row_top(edit: CodeEdit, zero_based_line: int) -> float:
 	return line_top(edit, zero_based_line) + edit.global_position.y - global_position.y
 
 
-func line_top(edit: CodeEdit, zero_based_line: int) -> float:
+## Editor-local row top. TextEdit reports no rect for a row partly scrolled above the viewport, so
+## that row falls back to scroll math instead of being dropped.
+static func line_top(edit: CodeEdit, zero_based_line: int) -> float:
 	var rect := edit.get_rect_at_line_column(zero_based_line, 0)
 	if rect.position.y >= 0:
 		return float(rect.position.y)

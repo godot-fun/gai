@@ -330,6 +330,8 @@ func make_code_edit(editable: bool, fill_trailing_margin: bool = false) -> CodeE
 	# uncolored. The overlay fills only that gutter without drawing over the source text.
 	var overlay := Control.new()
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# The partly scrolled top row starts above the overlay; keep its fill out of the pane heading.
+	overlay.clip_contents = true
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.draw.connect(draw_line_backgrounds.bind(edit, overlay, fill_trailing_margin))
 	edit.add_child(overlay)
@@ -342,20 +344,20 @@ func draw_line_backgrounds(edit: CodeEdit, overlay: Control, fill_trailing_margi
 	var line_height := float(edit.get_line_height())
 	var first := edit.get_first_visible_line()
 	var last := mini(first + edit.get_visible_line_count() + 1, edit.get_line_count() - 1)
-	var trailing_margin_start := float(overlay.size.x)
-	if fill_trailing_margin:
-		var style := edit.get_theme_stylebox("normal")
-		trailing_margin_start -= float(style.get_margin(SIDE_RIGHT)) if style != null else 0.0
+	var style := edit.get_theme_stylebox("normal")
+	# From the gutter math, not the column-0 rect: that rect is missing for a partly scrolled top row
+	# and shifts with horizontal scroll, which left unpainted notches at both ends of the band.
+	var gutter_end := (style.get_margin(SIDE_LEFT) if style != null else 0.0) + float(edit.get_total_gutter_width())
+	var trailing_width := style.get_margin(SIDE_RIGHT) if fill_trailing_margin and style != null else 0.0
+	var trailing_start := overlay.size.x - trailing_width
 	for line in range(first, last + 1):
 		var color := edit.get_line_background_color(line)
 		if color.a <= 0.0:
 			continue
-		var rect := edit.get_rect_at_line_column(line, 0)
-		if rect.position.x < 0 or rect.position.y < 0:
-			continue
-		overlay.draw_rect(Rect2(0.0, rect.position.y, rect.position.x, line_height), color)
-		if fill_trailing_margin and trailing_margin_start < overlay.size.x:
-			overlay.draw_rect(Rect2(trailing_margin_start, rect.position.y, overlay.size.x - trailing_margin_start, line_height), color)
+		var top := GitDiffConnector.line_top(edit, line)
+		overlay.draw_rect(Rect2(0.0, top, gutter_end, line_height), color)
+		if trailing_width > 0.0:
+			overlay.draw_rect(Rect2(trailing_start, top, trailing_width, line_height), color)
 	pass
 
 
