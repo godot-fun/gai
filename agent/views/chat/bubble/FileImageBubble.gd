@@ -53,10 +53,14 @@ static func should_show_image(session_id: int, image_path: String) -> bool:
 	if session == null:
 		return true
 
-	for index in range(session.chat_entries.size() - 1, -1, -1):
-		var entry: ChatEntry = session.chat_entries[index]
-		if entry.kind == ChatEntry.KIND_USER:
-			return not FileUtils.text_contains_path(entry.body, image_path)
+	for index in range(session.messages.size() - 1, -1, -1):
+		var message: ChatMessage = session.messages[index]
+		if not message is UserChatMessage:
+			continue
+		var user_message := message as UserChatMessage
+		for part: ChatUserPart in user_message.parts:
+			if part is UserTextPart and FileUtils.text_contains_path((part as UserTextPart).text, image_path):
+				return false
 	return true
 
 
