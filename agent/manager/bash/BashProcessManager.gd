@@ -4,6 +4,10 @@ extends RefCounted
 const MAX_BUFFERED_OUTPUT_BYTES: int = FileUtils.BYTES_PER_KB * 128
 const FINISH_TIMEOUT: int = TimeUtils.MILLIS_PER_MINUTE * 5
 
+## Loopback and wildcard hosts stay direct so local servers remain reachable inside bash commands.
+const NO_PROXY_HOSTS: String = "localhost,127.0.0.1,::1,0.0.0.0"
+
+
 ## Owns Bash processes that may outlive one tool call.
 ## The worker thread continuously drains stdout/stderr to prevent pipe backpressure, while
 ## [method async_poll] returns and clears only the output accumulated since the previous poll.
@@ -20,11 +24,28 @@ static func build_argv(command: String) -> PackedStringArray:
 	if OSUtils.is_windows():
 		bash = GitHelper.find_windows_git_bash()
 	var working_directory := Workspace.get_workspace_dir()
-	var bash_command := StringUtils.format("cd -- '{}' && {}", working_directory, command)
+	var proxy_exports := build_proxy_exports(NetworkSetting.get_proxy_address())
+	var bash_command := StringUtils.format("{}cd -- '{}' && {}", proxy_exports, working_directory, command)
 	if OSUtils.is_windows():
 		var encoded_command := Marshalls.raw_to_base64(command.to_utf8_buffer())
-		bash_command = StringUtils.format("cd -- '{}' && /bin/bash --noprofile --norc <(printf %s {} | /usr/bin/base64 --decode)", working_directory, encoded_command)
+		bash_command = StringUtils.format("{}cd -- '{}' && /bin/bash --noprofile --norc <(printf %s {} | /usr/bin/base64 --decode)", proxy_exports, working_directory, encoded_command)
 	return PackedStringArray([bash, "--noprofile", "--norc", "-c", bash_command])
+
+
+## Child processes only inherit the app environment, which carries no proxy: the address lives in
+## [NetworkSetting] and is only ever handed to the HTTP clients. Export it for the Bash wrapper so
+## curl / npm / pip / git honor the configured proxy, without mutating the app's own environment.
+static func build_proxy_exports(proxy_address: String) -> String:
+	var proxy := proxy_address.strip_edges()
+	# The settings UI only accepts http(s) addresses; a quote would also break out of the shell literal.
+	if not HttpUtils.is_valid_http_url(proxy) or proxy.contains("'"):
+		return StringUtils.EMPTY
+	var assignments := PackedStringArray()
+	for key: String in ProxyUtils.ENV_KEYS:
+		assignments.append(StringUtils.format("{}='{}'", key, proxy))
+	for key: String in ["NO_PROXY", "no_proxy"]:
+		assignments.append(StringUtils.format("{}='{}'", key, NO_PROXY_HOSTS))
+	return StringUtils.format("export {}; ", " ".join(assignments))
 
 
 static func start(command: String, cancel_scope: CancelScope = null) -> String:

@@ -8,6 +8,40 @@ static func bash_tools_are_bash_tools_test() -> void:
 	pass
 
 
+static func empty_proxy_exports_nothing_test() -> void:
+	assert(BashProcessManager.build_proxy_exports(StringUtils.EMPTY) == StringUtils.EMPTY)
+	assert(BashProcessManager.build_proxy_exports("   ") == StringUtils.EMPTY)
+	# Only http(s) addresses reach this point; anything else runs without a proxy.
+	assert(BashProcessManager.build_proxy_exports("socks5://127.0.0.1:7890") == StringUtils.EMPTY)
+	assert(BashProcessManager.build_proxy_exports("http://127.0.0.1:1080/q'uote") == StringUtils.EMPTY)
+	pass
+
+
+static func proxy_exports_cover_every_env_key_test() -> void:
+	var exports := BashProcessManager.build_proxy_exports(" http://127.0.0.1:10809 ")
+	assert(exports.begins_with("export "))
+	assert(exports.ends_with("; "))
+	# Upper and lower case are both written: curl reads the lowercase pair, npm the uppercase one.
+	for key: String in ProxyUtils.ENV_KEYS:
+		assert(exports.contains(StringUtils.format("{}='http://127.0.0.1:10809'", key)))
+	# Loopback must stay direct so local dev servers keep working inside bash commands.
+	assert(exports.contains(StringUtils.format("NO_PROXY='{}'", BashProcessManager.NO_PROXY_HOSTS)))
+	assert(exports.contains(StringUtils.format("no_proxy='{}'", BashProcessManager.NO_PROXY_HOSTS)))
+	pass
+
+
+static func bash_environment_honors_proxy_test() -> void:
+	var original := NetworkSetting.get_proxy_address()
+	NetworkSetting.save_proxy_address("http://127.0.0.1:65001")
+	var process_id := BashProcessManager.start("printf %s \"$HTTPS_PROXY|$NO_PROXY\"")
+	var result := await BashProcessManager.async_poll(process_id, TimeUtils.MILLIS_PER_SECOND * 5)
+	assert(result.status == BashProcessResult.STATUS_EXITED)
+	assert(result.output.begins_with("http://127.0.0.1:65001|"))
+	assert(result.output.contains("127.0.0.1"))
+	NetworkSetting.save_proxy_address(original)
+	pass
+
+
 static func poll_completed_process_test() -> void:
 	var process_id := BashProcessManager.start("printf process-ok")
 	assert(process_id.begins_with("p_"))
