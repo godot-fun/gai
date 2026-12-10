@@ -169,9 +169,6 @@ func async_request(method: HTTPClient.Method, url: String, body: String = "", he
 		return HttpResponse.failure(invalid_message)
 	var host := HttpUtils.get_host_from_url(url)
 	var port := HttpUtils.get_port_from_url(url)
-	var request_body_bytes := body.to_utf8_buffer().size()
-	var request_body_size := FileUtils.humanize_bytes(request_body_bytes)
-	Log.info("Http request url:[{}] body_bytes:[{}] body_size:[{}]", url, request_body_bytes, request_body_size)
 	var client := HTTPClient.new()
 	if StringUtils.is_not_blank(proxy):
 		var proxy_host := HttpUtils.get_host_from_url(proxy)

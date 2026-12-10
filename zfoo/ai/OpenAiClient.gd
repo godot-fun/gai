@@ -112,6 +112,9 @@ func async_chat_messages_stream(messages: Array[ChatMessage], tools: Array[ToolD
 	request.tools = tools
 	request.reasoning_effort = reasoning_effort
 	var request_body: String = await ExecutorHelper.async_execute_pooled(request.to_json)
+	# Arrays log their sizes only; the full body is omitted so a long conversation cannot flood the log.
+	Log.info("OpenAI stream request url:[{}] model:[{}] stream:[{}] messages:[{}] tools:[{}] reasoning_effort:[{}] proxy:[{}]",
+			base_url, model, request.stream, messages.size(), tools.size(), reasoning_effort, proxy_address)
 	var pending_build := StringBuilder.new()
 	var utf8_decoder := Utf8StreamDecoder.new()
 	var on_chunk := func(chunk: PackedByteArray) -> void:
