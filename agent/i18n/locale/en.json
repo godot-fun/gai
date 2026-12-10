@@ -377,8 +377,8 @@
     },
     "reasoning_effort": {
       "low": "Low",
-      "high": "High",
-      "max": "Max"
+      "high": "Medium",
+      "max": "High"
     },
     "input": {
       "placeholder": "Ask gai Code Agent to read, edit, or run commands…  (Enter to send, Shift+Enter for newline, / for skills, @ for files, or drag files and folders in)",
