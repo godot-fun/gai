@@ -767,7 +767,7 @@ static func stream_type_for_entry(entry: ChatEntry) -> int:
 			return StreamType.WEB
 		ChatEntry.KIND_RESULT:
 			return StreamType.TOOL
-		ChatEntry.KIND_GIT_DIFF:
+		ChatEntry.KIND_GIT_DIFF, ChatEntry.KIND_ASSET_DIFF:
 			return StreamType.FILE
 		ChatEntry.KIND_THINKING:
 			return StreamType.THINKING

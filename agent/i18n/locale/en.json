@@ -96,6 +96,12 @@
     "save_failed": "Cannot save file: {}",
     "saved": "Saved successfully"
   },
+  "asset": {
+    "title": "Asset Changes",
+    "category_image": "Images",
+    "category_3d": "3D assets",
+    "category_resource": "Other assets"
+  },
   "note": {
     "title": "Note",
     "tooltip": "Open note",

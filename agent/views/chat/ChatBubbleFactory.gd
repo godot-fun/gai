@@ -19,6 +19,7 @@ static var bubble_types: Dictionary[String, Script] = {
 	ChatEntry.KIND_FILE_IMAGE_TOOL: FileImageBubble,
 	ChatEntry.KIND_EXPLORER_TOOL: ExplorerBubble,
 	ChatEntry.KIND_GIT_DIFF: GitDiffBubble,
+	ChatEntry.KIND_ASSET_DIFF: AssetBubble,
 	ChatEntry.KIND_RESULT: ResultBubble,
 	ChatEntry.KIND_WEB_RESULT: WebResultBubble,
 	ChatEntry.KIND_ERROR: ErrorBubble,

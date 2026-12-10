@@ -96,6 +96,12 @@
     "save_failed": "无法保存文件：{}",
     "saved": "保存成功"
   },
+  "asset": {
+    "title": "资源变化",
+    "category_image": "图片",
+    "category_3d": "3D 资源",
+    "category_resource": "其它资源"
+  },
   "note": {
     "title": "笔记",
     "tooltip": "打开笔记",

@@ -38,6 +38,10 @@ cpp/.sconsign.dblite.*
 # Godot GDExtension hot-reload temp copies (e.g. ~gai_cpp.windows....dll)
 cpp/bin/**/~*
 
+# Repository metadata. Git never ignores its own folder; the line is here so tools that walk the workspace
+# (asset tracking) can prune it with every other ignore rule.
+.git/
+
 # Godot 4+ specific ignores
 .godot/**
 !.godot/extension_list.cfg
@@ -53,10 +57,6 @@ export_credentials.cfg
 *.tmp.*
 *.temp
 *.temp.*
-.tmp*/
-tmp*/
-.temp*/
-temp*/
 *~
 ~$*
 *.crdownload
@@ -137,8 +137,7 @@ desktop.ini
 # Agent memory is per-machine user data: written from MemoryTemplate on first run, never shipped.
 .memory/
 .gai/
-.gai2/
-.gai_temp/
+.gai_data/
 .dependency/
 .cursor/
 .codex/

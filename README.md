@@ -51,7 +51,7 @@ Hand [`agent/Dependency.md`](agent/Dependency.md) to a coding agent — it provi
 
 | Way | How | Difference |
 | --- | --- | --- |
-| **Editor** (simplest) | Open the project in Godot 4.8, open `agent/Agent.tscn`, run the scene | No auto pull or re-import; `user://` stays with your OS profile and data goes to `.gai_temp/` |
+| **Editor** (simplest) | Open the project in Godot 4.8, open `agent/Agent.tscn`, run the scene | No auto pull or re-import; `user://` stays with your OS profile and data goes to `.gai_data/` |
 | **Launcher** | `agent.bat` | Pulls, re-imports, starts; keeps `user://` and data inside `.gai/` |
 
 ## ✨ Why it feels different
@@ -155,7 +155,7 @@ test/   zfoo tests                           agent/test/   app tests
 .gai/        launcher data dir. cloud/ is Steam Cloud synced (sessions, note, model profiles,
              setting.config); cache/ app-wide caches; checkpoints/ shadow git repos; Godot/ the
              portable user:// tree (logs)
-.gai_temp/   same, when the app is started from the Godot editor instead (agent.bat passes --data-dir .gai)
+.gai_data/   same, when the app is started from the Godot editor instead (agent.bat passes --data-dir .gai)
 ```
 
 ## 📄 License

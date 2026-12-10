@@ -29,7 +29,7 @@ const CLI_DIR_ARG := "--data-dir"
 
 ## Folder name used when no [constant CLI_DIR_ARG] is given. An application chooses it by passing
 ## `--data-dir`; the value here is this application's editor-mode default.
-const DEFAULT_DATA_DIR_NAME := ".gai_temp"
+const DEFAULT_DATA_DIR_NAME := ".gai_data"
 
 ## Subfolder of the shared data folder that Steam Cloud syncs. Keep it small and machine
 ## independent — sessions belong here, caches and checkpoints never do.
