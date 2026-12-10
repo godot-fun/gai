@@ -41,6 +41,8 @@ func apply_theme() -> void:
 # ---------------------------------------------------------------------------
 
 func on_pressed() -> void:
+	if RateLimitUtils.limit_second_3():
+		return
 	ThemeColor.toggle_theme()
 	pass
 
