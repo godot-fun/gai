@@ -263,7 +263,7 @@ static func editor_file_tree_lists_workspace_test() -> void:
 	var root_path := FileUtils.normalize_path(ProjectSettings.globalize_path(TREE_DIR))
 	DirAccess.make_dir_recursive_absolute(root_path)
 	DirAccess.make_dir_recursive_absolute(root_path.path_join(".git"))
-	DirAccess.make_dir_recursive_absolute(root_path.path_join(Workspace.DEFAULT_DIR_NAME))
+	DirAccess.make_dir_recursive_absolute(root_path.path_join(Workspace.DEFAULT_DATA_DIR_NAME))
 	DirAccess.make_dir_recursive_absolute(root_path.path_join("src/.godot"))
 	FileUtils.write_string_to_file(root_path.path_join("readme.md"), "r")
 	FileUtils.write_string_to_file(root_path.path_join("src/a.md"), "a")
@@ -275,7 +275,7 @@ static func editor_file_tree_lists_workspace_test() -> void:
 	var top := child_names(tree.get_root())
 	# Dot folders are listed like any other entry; folders sort before files.
 	assert(top.size() == 4)
-	assert(top[0] == Workspace.DEFAULT_DIR_NAME)
+	assert(top[0] == Workspace.DEFAULT_DATA_DIR_NAME)
 	assert(top[1] == ".git")
 	assert(top[2] == "src")
 	assert(top[3] == "readme.md")

@@ -7,7 +7,7 @@ static func data_dir_rules_test() -> void:
 	GitIgnore.refresh_ignore_rules()
 	# The active folder plus the default name, because another launch mode writes that one.
 	assert(GitIgnore.ignore_rules.has(Workspace.data_dir + "/"))
-	assert(GitIgnore.ignore_rules.has(Workspace.DEFAULT_DIR_NAME + "/"))
+	assert(GitIgnore.ignore_rules.has(Workspace.DEFAULT_DATA_DIR_NAME + "/"))
 	pass
 
 
