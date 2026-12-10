@@ -309,7 +309,8 @@ func sync_heading_widths() -> void:
 	pass
 
 
-## A diff pane: no current-line tint, plus a gutter overlay so changed-line colors cross the numbers.
+## A diff pane: no current-line tint, plus an overlay so changed-line colors reach both editor
+## edges without drawing over the source text.
 func make_code_edit(editable: bool) -> CodeEdit:
 	var edit := CodeEdit.new()
 	edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -325,30 +326,37 @@ func make_code_edit(editable: bool) -> CodeEdit:
 	edit.set_gutter_name(SOURCE_LINE_GUTTER, "source_line")
 	edit.set_gutter_type(SOURCE_LINE_GUTTER, TextEdit.GUTTER_TYPE_STRING)
 	edit.set_gutter_draw(SOURCE_LINE_GUTTER, false)
-	# TextEdit paints line backgrounds only behind the text; this overlay extends them across the gutters.
+	# TextEdit paints line backgrounds only behind the text. The overlay fills the areas on either
+	# side of the text, including the line-number gutter and the editor's right content margin.
 	var overlay := Control.new()
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	overlay.draw.connect(draw_gutter_backgrounds.bind(edit, overlay))
+	overlay.draw.connect(draw_line_backgrounds.bind(edit, overlay))
 	edit.add_child(overlay)
 	edit.draw.connect(overlay.queue_redraw)
 	return edit
 
 
-## Paints each changed line's background across the gutter, which TextEdit leaves uncolored.
-func draw_gutter_backgrounds(edit: CodeEdit, overlay: Control) -> void:
-	var gutter_width := float(edit.get_total_gutter_width())
+## Paints each changed line's background across the areas TextEdit leaves uncolored.
+func draw_line_backgrounds(edit: CodeEdit, overlay: Control) -> void:
 	var line_height := float(edit.get_line_height())
 	var first := edit.get_first_visible_line()
 	var last := mini(first + edit.get_visible_line_count() + 1, edit.get_line_count() - 1)
+	var right_edge := float(overlay.size.x)
+	var vertical_scroll_bar := edit.get_v_scroll_bar()
+	if vertical_scroll_bar.visible:
+		right_edge = minf(right_edge, float(vertical_scroll_bar.position.x))
 	for line in range(first, last + 1):
 		var color := edit.get_line_background_color(line)
 		if color.a <= 0.0:
 			continue
 		var rect := edit.get_rect_at_line_column(line, 0)
-		if rect.position.x < 0:
-			continue
-		overlay.draw_rect(Rect2(0.0, rect.position.y, gutter_width, line_height), color)
+		var text_start := clampf(float(rect.position.x), 0.0, right_edge)
+		var text_end := clampf(float(rect.position.x) + float(edit.get_line_width(line)), text_start, right_edge)
+		if text_start > 0.0:
+			overlay.draw_rect(Rect2(0.0, rect.position.y, text_start, line_height), color)
+		if text_end < right_edge:
+			overlay.draw_rect(Rect2(text_end, rect.position.y, right_edge - text_end, line_height), color)
 	pass
 
 
