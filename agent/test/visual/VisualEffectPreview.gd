@@ -226,22 +226,17 @@ func build_effect_buttons() -> void:
 
 ## NatureVisuals owns the theme-aware membership; the preview only supplies visible labels.
 func nature_effect_groups() -> Array[Dictionary]:
-	var dark_effects: Array[Dictionary] = []
-	var light_effects: Array[Dictionary] = []
-	var both_effects: Array[Dictionary] = []
-	for visual_type: VisualControl.Type in NatureVisuals.DARK_TYPES:
-		if NatureVisuals.LIGHT_TYPES.has(visual_type):
-			both_effects.append({"type": visual_type})
-		else:
-			dark_effects.append({"type": visual_type})
-	for visual_type: VisualControl.Type in NatureVisuals.LIGHT_TYPES:
-		if not NatureVisuals.DARK_TYPES.has(visual_type):
-			light_effects.append({"type": visual_type})
 	return [
-		{"title": "Nature · Dark background", "effects": dark_effects},
-		{"title": "Nature · Light background", "effects": light_effects},
-		{"title": "Nature · Both backgrounds", "effects": both_effects},
+		{"title": "Nature · Dark background", "effects": nature_effect_specs(NatureVisuals.DARK_TYPES)},
+		{"title": "Nature · Light background", "effects": nature_effect_specs(NatureVisuals.LIGHT_TYPES)},
 	]
+
+
+func nature_effect_specs(types: Array[VisualControl.Type]) -> Array[Dictionary]:
+	var effects: Array[Dictionary] = []
+	for visual_type: VisualControl.Type in types:
+		effects.append({"type": visual_type})
+	return effects
 
 
 func add_effect_group(target_group: VBoxContainer, group: Dictionary) -> void:

@@ -58,7 +58,7 @@ const WIRE_LEAD_SAG := 10.0
 const WIRE_SEGMENTS := 14
 ## The whole scene is composited into one buffer and drawn once at this alpha, so the dark
 ## skyline band never becomes fully opaque over the transcript behind it.
-const OVERLAY_OPACITY := 0.88
+const OVERLAY_OPACITY := 0.82
 ## The composited buffer itself is opaque; the display rect applies [constant OVERLAY_OPACITY].
 const BUFFER_OPACITY := 1.0
 const COFFEE_BEAN := Color(50.0 / 255.0, 33.0 / 255.0, 33.0 / 255.0)

@@ -19,7 +19,7 @@ const SOURCE_WIDTH := 800.0
 const HORIZON := 0.60
 ## The whole scene is composited into one buffer and drawn once at this alpha, so the dark ground
 ## band never becomes fully opaque over the transcript behind it.
-const OVERLAY_OPACITY := 0.88
+const OVERLAY_OPACITY := 0.82
 ## The composited buffer itself is opaque; the display rect applies [constant OVERLAY_OPACITY].
 const BUFFER_OPACITY := 1.0
 const PARTICLE_COUNT := 200
