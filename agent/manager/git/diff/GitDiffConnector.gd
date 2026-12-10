@@ -29,10 +29,12 @@ class RevertButton:
 class LineBlock:
 	var start: float
 	var end: float
+	var empty: bool
 
-	func _init(p_start: float, p_end: float) -> void:
+	func _init(p_start: float, p_end: float, p_empty: bool = false) -> void:
 		start = p_start
 		end = p_end
+		empty = p_empty
 		pass
 
 
@@ -171,22 +173,25 @@ func button_at(pos: Vector2) -> int:
 func draw_filled_connector(old_rect: LineBlock, new_rect: LineBlock, color: Color) -> void:
 	var right := size.x
 	var left := left_edge()
-	var line_height := float(left_edit.get_line_height())
-	var old_is_empty := old_rect.end - old_rect.start <= line_height * 0.32
-	var new_is_empty := new_rect.end - new_rect.start <= line_height * 0.32
+	var old_is_empty := old_rect.empty
+	var new_is_empty := new_rect.empty
+	# A bare point tip thins to a hairline on steep slopes and detaches from the boundary stroke.
+	var tip := link_width()
 	var points := PackedVector2Array()
 	if old_is_empty and not new_is_empty:
-		# An insertion has no source row. Use one point at the old-side boundary instead of
+		# An insertion has no source row. Use a narrow tip at the old-side boundary instead of
 		# leaving a short vertical strip that looks like a real source line.
 		var old_center := (old_rect.start + old_rect.end) * 0.5
 		points = PackedVector2Array([
-			Vector2(left, old_center), Vector2(right, new_rect.start), Vector2(right, new_rect.end),
+			Vector2(left, old_center - tip), Vector2(right, new_rect.start),
+			Vector2(right, new_rect.end), Vector2(left, old_center + tip),
 		])
 	elif new_is_empty and not old_is_empty:
 		# Keep the same visual language for a deletion with no current row.
 		var new_center := (new_rect.start + new_rect.end) * 0.5
 		points = PackedVector2Array([
-			Vector2(left, old_rect.start), Vector2(right, new_center), Vector2(left, old_rect.end),
+			Vector2(left, old_rect.start), Vector2(right, new_center - tip),
+			Vector2(right, new_center + tip), Vector2(left, old_rect.end),
 		])
 	else:
 		points = PackedVector2Array([
@@ -269,8 +274,7 @@ func draw_clipped_polyline(points: PackedVector2Array, color: Color, width: floa
 func draw_compact_connector(old_rect: LineBlock, new_rect: LineBlock, color: Color) -> void:
 	var old_center: float = (old_rect.start + old_rect.end) * 0.5
 	var new_center: float = (new_rect.start + new_rect.end) * 0.5
-	var line_height := float(left_edit.get_line_height())
-	var old_is_empty := old_rect.end - old_rect.start <= line_height * 0.32
+	var old_is_empty := old_rect.empty
 	var right := maxf(size.x - float(ControlSize.border_xs), 0.0)
 	var points := curve_points(Vector2(0.0, old_center), Vector2(right, new_center))
 	var width := link_width()
@@ -289,11 +293,11 @@ func block_rect(edit: CodeEdit, anchor: int, line_count: int) -> LineBlock:
 	var line_height := float(edit.get_line_height())
 	var total_lines := edit.get_line_count()
 	if total_lines <= 0:
-		return LineBlock.new(y_offset, y_offset + line_height * 0.32)
+		return LineBlock.new(y_offset, y_offset + line_height * 0.32, true)
 	if line_count <= 0:
 		var boundary := line_top(edit, total_lines - 1) + line_height if anchor >= total_lines else line_top(edit, maxi(anchor, 0))
 		boundary += y_offset
-		return LineBlock.new(boundary - line_height * 0.16, boundary + line_height * 0.16)
+		return LineBlock.new(boundary - line_height * 0.16, boundary + line_height * 0.16, true)
 	var start_line := clampi(anchor, 0, total_lines - 1)
 	var top := line_top(edit, start_line) + y_offset
 	var end_line := clampi(start_line + line_count - 1, start_line, total_lines - 1)
