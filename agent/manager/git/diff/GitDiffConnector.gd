@@ -7,6 +7,8 @@ signal revert_requested(hunk_index: int)
 
 const MAX_FILLED_OFFSET_LINES := 3.0
 const CURVE_SEGMENTS := 12
+## An empty block (pure insertion/deletion side) is a thin bar this many lines above and below its boundary.
+const EMPTY_BLOCK_HALF_LINES := 0.16
 const REVERT_ICON_PATH := "res://agent/asset/mdi/keyboard_double_arrow_right.svg"
 ## Rasterize oversized so the icon stays crisp when drawn down to the button size.
 const REVERT_ICON_RASTER_SCALE := 2.0
@@ -176,30 +178,27 @@ func draw_filled_connector(old_rect: LineBlock, new_rect: LineBlock, color: Colo
 	var left := left_edge()
 	# A bare point tip thins to a hairline on steep slopes and detaches from the boundary stroke.
 	var tip := link_width()
-	var points := PackedVector2Array()
-	if old_rect.empty and not new_rect.empty:
-		# An insertion has no source row. Use a narrow tip at the old-side boundary instead of
-		# leaving a short vertical strip that looks like a real source line.
-		points = PackedVector2Array([
-			Vector2(left, old_rect.center() - tip), Vector2(right, new_rect.start),
-			Vector2(right, new_rect.end), Vector2(left, old_rect.center() + tip),
-		])
-	elif new_rect.empty and not old_rect.empty:
-		# Keep the same visual language for a deletion with no current row.
-		points = PackedVector2Array([
-			Vector2(left, old_rect.start), Vector2(right, new_rect.center() - tip),
-			Vector2(right, new_rect.center() + tip), Vector2(left, old_rect.end),
-		])
-	else:
-		points = PackedVector2Array([
-			Vector2(left, old_rect.start), Vector2(right, new_rect.start),
-			Vector2(right, new_rect.end), Vector2(left, old_rect.end),
-		])
+	var old_span := band_span(old_rect, new_rect, tip)
+	var new_span := band_span(new_rect, old_rect, tip)
+	var points := PackedVector2Array([
+		Vector2(left, old_span.x), Vector2(right, new_span.x), Vector2(right, new_span.y), Vector2(left, old_span.y),
+	])
 	# clip_contents is off so the fill can reach left of this lane; clip vertically by hand.
-	var bounds := PackedVector2Array([Vector2(left, 0.0), Vector2(right, 0.0), Vector2(right, size.y), Vector2(left, size.y)])
-	for clipped: PackedVector2Array in Geometry2D.intersect_polygons(points, bounds):
+	for clipped: PackedVector2Array in Geometry2D.intersect_polygons(points, clip_bounds(left, right)):
 		draw_colored_polygon(clipped, color)
 	pass
+
+
+## Top/bottom of one band edge. An empty side facing a real block (insertion or deletion) narrows to
+## a tip rather than a short vertical strip that would look like a real row.
+func band_span(block: LineBlock, opposite: LineBlock, tip: float) -> Vector2:
+	if block.empty and not opposite.empty:
+		return Vector2(block.center() - tip, block.center() + tip)
+	return Vector2(block.start, block.end)
+
+
+func clip_bounds(left: float, right: float) -> PackedVector2Array:
+	return PackedVector2Array([Vector2(left, 0.0), Vector2(right, 0.0), Vector2(right, size.y), Vector2(left, size.y)])
 
 
 ## Shows the exact insertion boundary across the old editor, which has no row to color.
@@ -213,15 +212,13 @@ func draw_insertion_marker(center_y: float, color: Color) -> void:
 ## Links each collapsed-gap marker row on the left to the row with the same gap on the right.
 func draw_fold_links() -> void:
 	var half_line := float(left_edit.get_line_height()) * 0.5
-	var left_offset := left_edit.global_position.y - global_position.y
-	var right_offset := right_edit.global_position.y - global_position.y
 	var left := left_edge()
 	var color := Colors.surface_container_high
 	for gap: int in left_fold_lines:
 		if not right_fold_lines.has(gap):
 			continue
-		var old_y := line_top(left_edit, left_fold_lines[gap]) + left_offset + half_line
-		var new_y := line_top(right_edit, right_fold_lines[gap]) + right_offset + half_line
+		var old_y := row_top(left_edit, left_fold_lines[gap]) + half_line
+		var new_y := row_top(right_edit, right_fold_lines[gap]) + half_line
 		draw_clipped_polyline(curve_points(Vector2(left, old_y), Vector2(size.x, new_y)), color, link_width(), true)
 	pass
 
@@ -261,8 +258,7 @@ func curve_points(from: Vector2, to: Vector2) -> PackedVector2Array:
 
 
 func draw_clipped_polyline(points: PackedVector2Array, color: Color, width: float, antialiased: bool = false) -> void:
-	var bounds := PackedVector2Array([Vector2(-size.x, 0.0), Vector2(size.x * 2.0, 0.0), Vector2(size.x * 2.0, size.y), Vector2(-size.x, size.y)])
-	for clipped: PackedVector2Array in Geometry2D.intersect_polyline_with_polygon(points, bounds):
+	for clipped: PackedVector2Array in Geometry2D.intersect_polyline_with_polygon(points, clip_bounds(-size.x, size.x * 2.0)):
 		draw_polyline(clipped, color, width, antialiased)
 	pass
 
@@ -282,20 +278,23 @@ func draw_compact_connector(old_rect: LineBlock, new_rect: LineBlock, color: Col
 ## [param anchor] is the zero-based first row of the block; an empty block is a thin bar on the
 ## boundary above that row (below the last row when it is past the end).
 func block_rect(edit: CodeEdit, anchor: int, line_count: int) -> LineBlock:
-	# Convert editor-local line Y into connector space (covers stylebox top margin + scroll).
-	var y_offset := edit.global_position.y - global_position.y
 	var line_height := float(edit.get_line_height())
+	var half_bar := line_height * EMPTY_BLOCK_HALF_LINES
 	var total_lines := edit.get_line_count()
 	if total_lines <= 0:
-		return LineBlock.new(y_offset, y_offset + line_height * 0.32, true)
+		var origin := edit.global_position.y - global_position.y
+		return LineBlock.new(origin, origin + half_bar * 2.0, true)
 	if line_count <= 0:
-		var boundary := line_top(edit, total_lines - 1) + line_height if anchor >= total_lines else line_top(edit, maxi(anchor, 0))
-		boundary += y_offset
-		return LineBlock.new(boundary - line_height * 0.16, boundary + line_height * 0.16, true)
+		var boundary := row_top(edit, total_lines - 1) + line_height if anchor >= total_lines else row_top(edit, maxi(anchor, 0))
+		return LineBlock.new(boundary - half_bar, boundary + half_bar, true)
 	var start_line := clampi(anchor, 0, total_lines - 1)
-	var top := line_top(edit, start_line) + y_offset
 	var end_line := clampi(start_line + line_count - 1, start_line, total_lines - 1)
-	return LineBlock.new(top, line_top(edit, end_line) + line_height + y_offset)
+	return LineBlock.new(row_top(edit, start_line), row_top(edit, end_line) + line_height)
+
+
+## Row top in connector space: editor-local Y (stylebox margin + scroll) shifted by the editor's offset.
+func row_top(edit: CodeEdit, zero_based_line: int) -> float:
+	return line_top(edit, zero_based_line) + edit.global_position.y - global_position.y
 
 
 func line_top(edit: CodeEdit, zero_based_line: int) -> float:
