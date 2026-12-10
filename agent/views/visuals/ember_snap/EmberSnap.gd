@@ -1,9 +1,12 @@
 class_name EmberSnap
 extends VisualEffect
 
-## Ember Snap combines a local scorch with a wind-driven particle dissolve.
-## Tool zones stay hot while work is active, reform on success, and remain as
-## red embers after failure until the turn or run settles.
+## Ember Snap burns a hole through the screen wherever a tool works: a white-hot rim over dark
+## chat (a deep accent edge on light chat), licking flame tongues, glowing char cracks, rising
+## sparks and heat haze. The palette is derived from the theme accent, so the burn always
+## belongs to the active theme color.
+## Tool zones stay hot while work is active, bloom on success, and keep smoldering red embers
+## after failure until the turn or run settles.
 
 const EMBER_SNAP_SHADER: Shader = preload("res://agent/views/visuals/ember_snap/EmberSnap.gdshader")
 const MAX_ZONES := 6
@@ -16,10 +19,24 @@ const MIN_TOOL_DISPLAY_SECONDS := 0.75
 const RED_DECAY_PER_SECOND := 0.28
 const ACTIVITY_GAIN := 5.5
 const ACTIVITY_DECAY_PER_SECOND := 0.45
+## Ambient embers drift over the whole screen for the entire run, so the effect never blinks
+## out between tools; streamed answer text briefly thickens the drift.
+const AMBIENT_EMBERS := 0.09
+const AMBIENT_BOOST := 0.3
+const AMBIENT_RAMP_PER_SECOND := 0.35
 const END_PROGRESS_MAX := 0.95
 const END_SNAP_SECONDS := 1.65
 const ERROR_END_PROGRESS := 1.15
 const END_HOLD_MSEC := 180
+## How long a finished zone stays alive after reforming so its closing bloom can play.
+const COMPLETE_LINGER_SECONDS := 1.15
+## Ember hue follows the theme accent. On dark chat the core burns toward near-white; on a
+## light page a lighter line would vanish, so the core stays the deepest saturated accent and
+## the char cools to a desaturated one.
+const EMBER_HUE_OFFSET := 0.02
+const EMBER_CORE_MIX_DARK := 0.7
+const LIGHT_CORE_VALUE := 0.52
+const LIGHT_CORE_SAT_MUL := 1.15
 
 
 class Zone extends RefCounted:
@@ -36,12 +53,20 @@ class Zone extends RefCounted:
 	var completed: bool = false
 	var failed: bool = false
 	var red: float = 0.0
+	## Seconds since the tool ignited this zone; drives the flash and shock ring.
+	var ignite_seconds: float = 0.0
+	## Seconds since the tool finished, or -1 while it still runs; drives the closing bloom.
+	var complete_seconds: float = -1.0
 
 
 var surface_rect: ColorRect
 var snap_material: ShaderMaterial
 var zones: Array[Zone] = []
+## Sessions currently running; the ambient ember drift stays alive while any of them lasts.
+var run_sessions: Dictionary[int, bool] = {}
 var activity_energy: float = 0.0
+## Ember drift density handed to the shader: a steady floor plus a boost from streaming text.
+var ambient_embers: float = 0.0
 var end_progress: float = 0.0
 var end_target: float = 0.0
 var end_red: float = 0.0
@@ -70,10 +95,11 @@ func fade_in_seconds() -> float:
 
 
 func fade_out_seconds() -> float:
-	return 0.5
+	return 0.6
 
 
-func on_agent_start(_session_id: int) -> void:
+func on_agent_start(session_id: int) -> void:
+	run_sessions[session_id] = true
 	zones.clear()
 	activity_energy = 0.0
 	end_progress = 0.0
@@ -83,7 +109,8 @@ func on_agent_start(_session_id: int) -> void:
 	pass
 
 
-func on_agent_end(_session_id: int, error_message: String) -> void:
+func on_agent_end(session_id: int, error_message: String) -> void:
+	run_sessions.erase(session_id)
 	for zone: Zone in zones:
 		zone.target = 0.0
 		zone.active = false
@@ -135,6 +162,7 @@ func on_tool_execution_end(_session_id: int, tool_call_id: String, _tool_name: S
 	zone.active = false
 	zone.completed = true
 	zone.failed = result.is_error
+	zone.complete_seconds = 0.0
 	if result.is_error:
 		zone.target = 1.0
 		zone.red = 1.0
@@ -174,23 +202,36 @@ func _process(delta: float) -> void:
 func step_ember_snap(delta: float) -> void:
 	shader_time += delta
 	activity_energy = move_toward(activity_energy, 0.0, ACTIVITY_DECAY_PER_SECOND * delta)
+	var ambient_target := maxf(AMBIENT_EMBERS, activity_energy * AMBIENT_BOOST) if is_active() else 0.0
+	ambient_embers = move_toward(ambient_embers, ambient_target, AMBIENT_RAMP_PER_SECOND * delta)
 	for index in range(zones.size() - 1, -1, -1):
 		var zone := zones[index]
 		zone.display_seconds += delta
+		zone.ignite_seconds += delta
+		if zone.complete_seconds >= 0.0:
+			zone.complete_seconds += delta
 		if zone.completed and not zone.failed and zone.display_seconds >= MIN_TOOL_DISPLAY_SECONDS:
 			zone.target = 0.0
 		var rate := DISSOLVE_SPEED if zone.target > zone.progress else REFORM_SPEED
 		zone.progress = move_toward(zone.progress, zone.target, rate * delta)
 		if zone.target <= 0.0:
 			zone.red = move_toward(zone.red, 0.0, RED_DECAY_PER_SECOND * delta)
-		if zone.target <= 0.0 and zone.progress <= 0.0:
+		var cooled := zone.complete_seconds < 0.0 or zone.complete_seconds >= COMPLETE_LINGER_SECONDS
+		if zone.target <= 0.0 and zone.progress <= 0.0 and (cooled or zone.failed):
 			zones.remove_at(index)
 	end_progress = move_toward(end_progress, end_target, END_PROGRESS_MAX / END_SNAP_SECONDS * delta)
 	pass
 
 
+## The ambient drift lives for as long as a run does: [VisualControl] keeps this effect on
+## screen while any run lasts and fades it out only once the last one settles, so visibility is
+## the authoritative signal — concurrent sessions would otherwise end the drift early.
+func is_active() -> bool:
+	return visible or not run_sessions.is_empty()
+
+
 func has_work() -> bool:
-	return not zones.is_empty() or end_progress > 0.0 or activity_energy > 0.001
+	return is_active() or not zones.is_empty() or end_progress > 0.0 or ambient_embers > 0.001
 
 
 func apply_shader_state() -> void:
@@ -201,18 +242,22 @@ func apply_shader_state() -> void:
 		return
 	var shape_data := PackedVector4Array()
 	var effect_data := PackedVector4Array()
+	var stage_data := PackedVector4Array()
 	shape_data.resize(MAX_ZONES)
 	effect_data.resize(MAX_ZONES)
+	stage_data.resize(MAX_ZONES)
 	for index in range(mini(zones.size(), MAX_ZONES)):
 		var zone := zones[index]
 		shape_data[index] = Vector4(zone.center.x, zone.center.y, zone.radius, zone.progress)
 		effect_data[index] = Vector4(zone.red, zone.noise_seed, 1.0 if zone.active else 0.0, 1.0 if zone.failed else 0.0)
+		stage_data[index] = Vector4(zone.ignite_seconds, zone.complete_seconds, 0.0 if zone.failed else 1.0, 0.0)
 	snap_material.set_shader_parameter("zone_count", mini(zones.size(), MAX_ZONES))
 	snap_material.set_shader_parameter("zones", shape_data)
 	snap_material.set_shader_parameter("zone_fx", effect_data)
+	snap_material.set_shader_parameter("zone_fx2", stage_data)
 	snap_material.set_shader_parameter("end_progress", end_progress)
 	snap_material.set_shader_parameter("end_red", end_red)
-	snap_material.set_shader_parameter("activity_energy", activity_energy)
+	snap_material.set_shader_parameter("ambient_embers", ambient_embers)
 	snap_material.set_shader_parameter("time", shader_time)
 	pass
 
@@ -222,11 +267,13 @@ func update_theme_presentation() -> void:
 		return
 	var dark := ThemeColor.is_dark_theme()
 	var accent := ThemeColor.accent_theme_color()
-	var ember := VisualColor.appearance_color(accent, 0.02, 1.0, 1.08)
-	var ember_core := ember.lerp(Color.WHITE, 0.58 if dark else 0.32)
-	var ash := VisualColor.appearance_color(accent, 0.0, 0.48, 0.62)
-	ash = ash.lerp(Colors.secondary_text, 0.38 if dark else 0.22)
-	var scorch := VisualColor.ink_color(accent, -0.08, 1.0, 0.52 if dark else 0.64)
+	var ember := VisualColor.appearance_color(accent, EMBER_HUE_OFFSET, 1.0, 1.08)
+	var ember_core := ember.lerp(Color.WHITE, EMBER_CORE_MIX_DARK)
+	if not dark:
+		var core_hue := fposmod(accent.h + EMBER_HUE_OFFSET, 1.0)
+		ember_core = Color.from_hsv(core_hue, clampf(maxf(accent.s, 0.55) * LIGHT_CORE_SAT_MUL, 0.0, 1.0), LIGHT_CORE_VALUE)
+	var ash := VisualColor.appearance_color(accent, 0.0, 0.35, 0.55).lerp(Colors.secondary_text, 0.5 if dark else 0.25)
+	var scorch := Color.from_hsv(fposmod(accent.h - EMBER_HUE_OFFSET, 1.0), clampf(accent.s * 0.5, 0.0, 1.0), 0.08 if dark else 0.2)
 	snap_material.set_shader_parameter("bg_color", Colors.app_background)
 	snap_material.set_shader_parameter("light_mode", 0.0 if dark else 1.0)
 	snap_material.set_shader_parameter("ash_color", ash)
