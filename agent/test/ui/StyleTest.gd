@@ -53,6 +53,7 @@ func ColorBase_follow_theme_test() -> void:
 	assert(Colors.warning == Colors.DARK_WARNING)
 	assert(Colors.error == Colors.DARK_ERROR)
 	assert(Colors.purple == Colors.DARK_PURPLE)
+	assert(Colors.teal == Colors.DARK_TEAL)
 	assert(Colors.info_surface == Colors.DARK_INFO_SURFACE)
 	assert(Colors.success_surface == Colors.DARK_SUCCESS_SURFACE)
 	assert(Colors.warning_surface == Colors.DARK_WARNING_SURFACE)
@@ -60,7 +61,7 @@ func ColorBase_follow_theme_test() -> void:
 	assert(Colors.blue_grey_surface == Colors.DARK_BLUE_GREY_SURFACE)
 	assert(Colors.grey_surface == Colors.DARK_GREY_SURFACE)
 	assert(Colors.purple_surface == Colors.DARK_PURPLE_SURFACE)
-	assert(Colors.lime_surface == Colors.DARK_LIME_SURFACE)
+	assert(Colors.teal_surface == Colors.DARK_TEAL_SURFACE)
 	assert(ThemeColor.field_surface == ThemeColor.derive_theme_color(ThemeColor.FIELD_SATURATION_DARK, ThemeColor.FIELD_VALUE_DARK))
 	assert(ThemeColor.selected_surface == ThemeColor.DARK_SELECTED_SURFACE_BASE.lerp(ThemeColor.accent_theme_color(), ThemeColor.DARK_SELECTED_SURFACE_MIX))
 
@@ -84,6 +85,7 @@ func ColorBase_follow_theme_test() -> void:
 	assert(Colors.warning == Colors.LIGHT_WARNING)
 	assert(Colors.error == Colors.LIGHT_ERROR)
 	assert(Colors.purple == Colors.LIGHT_PURPLE)
+	assert(Colors.teal == Colors.LIGHT_TEAL)
 	assert(Colors.info_surface == Colors.LIGHT_INFO_SURFACE)
 	assert(Colors.success_surface == Colors.LIGHT_SUCCESS_SURFACE)
 	assert(Colors.warning_surface == Colors.LIGHT_WARNING_SURFACE)
@@ -91,7 +93,7 @@ func ColorBase_follow_theme_test() -> void:
 	assert(Colors.blue_grey_surface == Colors.LIGHT_BLUE_GREY_SURFACE)
 	assert(Colors.grey_surface == Colors.LIGHT_GREY_SURFACE)
 	assert(Colors.purple_surface == Colors.LIGHT_PURPLE_SURFACE)
-	assert(Colors.lime_surface == Colors.LIGHT_LIME_SURFACE)
+	assert(Colors.teal_surface == Colors.LIGHT_TEAL_SURFACE)
 	assert(ThemeColor.field_surface == ThemeColor.derive_theme_color(ThemeColor.FIELD_SATURATION_LIGHT, ThemeColor.FIELD_VALUE_LIGHT))
 	assert(ThemeColor.selected_surface == ThemeColor.LIGHT_SELECTED_SURFACE_BASE.lerp(ThemeColor.accent_theme_color(), ThemeColor.LIGHT_SELECTED_SURFACE_MIX))
 

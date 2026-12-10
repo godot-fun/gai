@@ -6,7 +6,7 @@ extends BubbleContainer
 var body: TextEdit
 
 func panel_color() -> Color:
-	return Colors.lime_surface
+	return Colors.teal_surface
 
 
 func apply(_session_id: int, entry: ChatEntry) -> void:
@@ -19,11 +19,11 @@ func apply(_session_id: int, entry: ChatEntry) -> void:
 
 	var title_label := Label.new()
 	title_label.text = entry.title
-	title_label.add_theme_color_override("font_color", Colors.success)
+	title_label.add_theme_color_override("font_color", Colors.teal)
 	title_label.add_theme_font_size_override("font_size", Typography.label_medium)
 	vbox.add_child(title_label)
 
-	body = create_plain_text_edit(StringUtils.EMPTY, Colors.success)
+	body = create_plain_text_edit(StringUtils.EMPTY, Colors.primary_text)
 	vbox.add_child(body)
 	refresh(entry)
 	pass
