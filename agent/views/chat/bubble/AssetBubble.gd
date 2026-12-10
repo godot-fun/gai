@@ -1,8 +1,9 @@
 class_name AssetBubble
 extends BubbleContainer
 
-## Per-run asset report: images, 3D models, and other media the agent added or removed.
-## Nothing here is editable or revertable — the bubble exists so those files stop being invisible.
+## Per-run list of the media the agent added or removed: one clickable path per line, like the Git Diff
+## bubble, with a single `+` or `-` mark instead of line counts. Records arrive ordered by
+## [member AssetTracker.CATEGORIES] — images first — so the bubble prints them as they come.
 
 var markdown_label: MarkdownRichTextLabel
 
@@ -26,6 +27,7 @@ func apply(_session_id: int, entry: ChatEntry) -> void:
 	vbox.add_child(title_label)
 
 	markdown_label = MarkdownHelper.create_plain_rich_text_label(Colors.secondary_text)
+	markdown_label.meta_clicked.connect(open_asset)
 	vbox.add_child(markdown_label)
 	refresh(entry)
 	pass
@@ -35,25 +37,34 @@ func refresh(entry: ChatEntry) -> void:
 	if not is_instance_valid(markdown_label) or entry == null:
 		return
 	markdown_label.clear()
-	var current_category := StringUtils.EMPTY
-	var rendered := false
-	for line in entry.body.split(FileUtils.NEWLINE_LF, false):
-		var parts := line.split("\t", false)
+	var records := entry.body.split(FileUtils.NEWLINE_LF, false)
+	for index in records.size():
+		var parts := records[index].split("\t", false)
 		if parts.size() < 3:
 			continue
-		if parts[0] != current_category or not rendered:
-			current_category = parts[0]
-			if rendered:
-				markdown_label.newline()
-			markdown_label.push_color(Colors.secondary_text)
-			markdown_label.add_text(I18n.t("asset.category_" + current_category))
-			markdown_label.pop()
-			rendered = true
 		var added := parts[1] == AssetTracker.ASSET_ADDED
-		markdown_label.newline()
+		markdown_label.push_meta(parts[2])
+		markdown_label.add_text(parts[2])
+		markdown_label.pop()
 		markdown_label.add_text("  ")
 		markdown_label.push_color(Colors.success if added else Colors.error)
-		markdown_label.add_text("+ " if added else "- ")
+		markdown_label.add_text("+" if added else "-")
 		markdown_label.pop()
-		markdown_label.add_text(parts[2])
+		if index < records.size() - 1:
+			markdown_label.newline()
+	pass
+
+
+## Opens the asset where the app can show it — images and glTF models get the editor's viewers — and hands
+## everything else to the OS. An asset the run removed no longer exists, so the bubble says so instead of
+## failing quietly.
+static func open_asset(meta: Variant) -> void:
+	var relative_path := str(meta)
+	var absolute := FileUtils.normalize_path(Workspace.get_workspace_dir().path_join(relative_path))
+	if not FileAccess.file_exists(absolute):
+		Alert.alert(StringUtils.format(I18n.t("asset.unavailable"), relative_path), Colors.error)
+		return
+	if EditorWindow.show_file(absolute):
+		return
+	FileUtils.open_file(absolute)
 	pass

@@ -1,18 +1,14 @@
 extends Object
 
-## AssetBubble — assets the run added or removed, grouped by kind.
+## AssetBubble — the media a run added or removed, one clickable path per line.
 
 const WIDTH := 440.0
 
 
-func renders_groups_in_report_order_test() -> void:
+func renders_one_clickable_line_per_asset_test() -> void:
 	var host := add_host()
 	await settled()
-	var records := PackedStringArray([
-		"image\tadded\tasset/hero.png",
-		"image\tremoved\tasset/player_old.png",
-		"3d\tadded\tasset/robot.glb",
-	])
+	var records := PackedStringArray(["image\tadded\tasset/hero.png", "3d\tremoved\tasset/robot.glb"])
 	var entry := ChatEntry.new(ChatEntry.KIND_ASSET_DIFF, ChatEntry.TITLE_ASSET_DIFF, FileUtils.NEWLINE_LF.join(records))
 	var bubble := AssetBubble.new()
 	bubble.apply(1, entry)
@@ -20,14 +16,16 @@ func renders_groups_in_report_order_test() -> void:
 	await settled()
 
 	assert(bubble.visible)
+	# Paths come straight from the record, with a `+` or `-` mark instead of line counts.
 	var text := bubble.markdown_label.get_parsed_text()
 	assert(text.contains("asset/hero.png"))
-	assert(text.contains("asset/player_old.png"))
 	assert(text.contains("asset/robot.glb"))
-	assert(text.contains(I18n.t("asset.category_image")))
-	assert(text.contains(I18n.t("asset.category_3d")))
-	assert(text.contains("+ "))
-	assert(text.contains("- "))
+	assert(text.contains("+"))
+	assert(text.contains("-"))
+	assert(not text.contains("image"))
+	assert(not text.contains("added"))
+	# Every path is a link, exactly like a file in the Git Diff bubble.
+	assert(bubble.markdown_label.meta_clicked.get_connections().size() == 1)
 	host.queue_free()
 	pass
 

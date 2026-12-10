@@ -98,9 +98,7 @@
   },
   "asset": {
     "title": "Asset Changes",
-    "category_image": "Images",
-    "category_3d": "3D assets",
-    "category_resource": "Other assets"
+    "unavailable": "Asset not found: {}"
   },
   "note": {
     "title": "Note",

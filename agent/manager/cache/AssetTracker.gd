@@ -8,21 +8,21 @@ extends Object
 ## This tracker watches the run lifecycle instead — it records the asset inventory when a run starts,
 ## compares it when the run stops, and appends a chat entry that names what appeared and disappeared.
 ##
-## That start inventory lives in memory only and is shared by every session: they all edit the same workspace, so
-## the first run to start takes the scan and the last run to leave reports. A run that outlives the
-## application reports nothing, which is the honest answer when the starting inventory is unknown.
+## That start inventory lives in memory only and is shared by every session: they all edit the same
+## workspace, so the first run to start takes the scan and the last run to leave reports. A run that
+## outlives the application reports nothing, which is the honest answer when the starting inventory is
+## unknown.
 
 const CATEGORY_IMAGE := "image"
 const CATEGORY_3D := "3d"
 const CATEGORY_RESOURCE := "resource"
 
-## Display order of [method async_build_report]; the bubble only has to watch for the category changing.
+## Report order: images first, then 3D, then every other asset.
 const CATEGORIES: Array[String] = [CATEGORY_IMAGE, CATEGORY_3D, CATEGORY_RESOURCE]
 
-## Second field of every report record.
+## Second field of every report record: which way the asset changed.
 const ASSET_ADDED := "added"
 const ASSET_REMOVED := "removed"
-
 
 const IMAGE_EXTENSIONS: Array[String] = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "tga", "svg", "dds", "ktx", "ktx2", "exr", "hdr"]
 
@@ -163,19 +163,19 @@ static func walk_folder(folder: String, relative_prefix: String, skip: GlobUtils
 # Comparison and report
 # ---------------------------------------------------------------------------
 
-## Compares [param before] with the workspace as it stands now and formats the chat entry body:
-## `category<TAB>added-or-removed<TAB>path` records ordered by [constant CATEGORIES], so the bubble prints one
-## header per group without sorting anything.
+## Compares [param before] with the workspace as it stands now and formats the chat entry body: one
+## `category<TAB>added-or-removed<TAB>path` record per asset, ordered by [constant CATEGORIES] and, inside
+## one category, additions before removals and each group sorted by path.
 static func async_build_report(before: Dictionary[String, String]) -> String:
 	var current := await async_scan()
 	var added: Array[String] = []
 	var removed: Array[String] = []
-	for path: String in before:
-		if not current.has(path):
-			removed.append(path)
 	for path: String in current:
 		if not before.has(path):
 			added.append(path)
+	for path: String in before:
+		if not current.has(path):
+			removed.append(path)
 	added.sort()
 	removed.sort()
 	var records := PackedStringArray()

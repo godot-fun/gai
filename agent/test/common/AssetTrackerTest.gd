@@ -35,7 +35,7 @@ static func run_reports_only_asset_changes_test() -> void:
 	FileUtils.write_string_to_file(workspace.path_join("main.gd"), "print(2)")
 	await AssetTracker.on_session_stop(session.id, StringUtils.EMPTY)
 
-	# Category order first, then additions before removals, each group sorted by path.
+	# Images first, then the other media; additions before removals inside one category.
 	var expected := PackedStringArray([
 		"image\tadded\tnew.png",
 		"image\tremoved\told.png",
@@ -46,7 +46,7 @@ static func run_reports_only_asset_changes_test() -> void:
 	assert(entry.kind == ChatEntry.KIND_ASSET_DIFF)
 	assert(entry.body == FileUtils.NEWLINE_LF.join(expected))
 	assert(AssetTracker.assets.is_empty())
-	close_workspace(session, workspace, previous_workspace)
+	close_workspace(session, previous_workspace)
 	pass
 
 
@@ -63,7 +63,7 @@ static func run_without_changes_or_start_inventory_adds_no_entry_test() -> void:
 
 	await AssetTracker.on_session_stop(session.id, "stopped")
 	assert(session.chat_entries.is_empty())
-	close_workspace(session, workspace, previous_workspace)
+	close_workspace(session, previous_workspace)
 	pass
 
 
@@ -75,10 +75,11 @@ static func open_workspace(dir: String) -> String:
 	return workspace
 
 
-static func close_workspace(session: AgentSession, workspace: String, previous_workspace: String) -> void:
+## Restores the workspace root but leaves the folder behind: app background work may still touch it, and a
+## deleted workspace races with it. The next test recreates it from scratch.
+static func close_workspace(session: AgentSession, previous_workspace: String) -> void:
 	AgentSessionStore.delete_session(session.id)
 	Workspace.set_workspace_dir(previous_workspace)
-	FileUtils.delete_file_or_directory(workspace)
 	pass
 
 
@@ -136,5 +137,5 @@ static func overlapping_runs_share_one_start_inventory_test() -> void:
 	assert(second.chat_entries.back().body.contains("3d\tadded\tshared.glb"))
 	assert(AssetTracker.assets.is_empty())
 	AgentSessionStore.delete_session(first.id)
-	close_workspace(second, workspace, previous_workspace)
+	close_workspace(second, previous_workspace)
 	pass

@@ -98,9 +98,7 @@
   },
   "asset": {
     "title": "资源变化",
-    "category_image": "图片",
-    "category_3d": "3D 资源",
-    "category_resource": "其它资源"
+    "unavailable": "资源不存在：{}"
   },
   "note": {
     "title": "笔记",
