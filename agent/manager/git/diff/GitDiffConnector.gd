@@ -107,6 +107,8 @@ func _draw() -> void:
 		var old_center: float = (old_rect.start + old_rect.end) * 0.5
 		var new_center: float = (new_rect.start + new_rect.end) * 0.5
 		var line_height := float(left_edit.get_line_height())
+		if hunk.old_count <= 0 and hunk.new_count > 0:
+			draw_insertion_marker(old_center, lane_color(hunk))
 		if absf(old_center - new_center) <= line_height * MAX_FILLED_OFFSET_LINES:
 			draw_filled_connector(old_rect, new_rect, lane_color(hunk))
 		else:
@@ -169,14 +171,40 @@ func button_at(pos: Vector2) -> int:
 func draw_filled_connector(old_rect: LineBlock, new_rect: LineBlock, color: Color) -> void:
 	var right := size.x
 	var left := left_edge()
-	var points := PackedVector2Array([
-		Vector2(left, old_rect.start), Vector2(right, new_rect.start),
-		Vector2(right, new_rect.end), Vector2(left, old_rect.end),
-	])
+	var line_height := float(left_edit.get_line_height())
+	var old_is_empty := old_rect.end - old_rect.start <= line_height * 0.32
+	var new_is_empty := new_rect.end - new_rect.start <= line_height * 0.32
+	var points := PackedVector2Array()
+	if old_is_empty and not new_is_empty:
+		# An insertion has no source row. Use one point at the old-side boundary instead of
+		# leaving a short vertical strip that looks like a real source line.
+		var old_center := (old_rect.start + old_rect.end) * 0.5
+		points = PackedVector2Array([
+			Vector2(left, old_center), Vector2(right, new_rect.start), Vector2(right, new_rect.end),
+		])
+	elif new_is_empty and not old_is_empty:
+		# Keep the same visual language for a deletion with no current row.
+		var new_center := (new_rect.start + new_rect.end) * 0.5
+		points = PackedVector2Array([
+			Vector2(left, old_rect.start), Vector2(right, new_center), Vector2(left, old_rect.end),
+		])
+	else:
+		points = PackedVector2Array([
+			Vector2(left, old_rect.start), Vector2(right, new_rect.start),
+			Vector2(right, new_rect.end), Vector2(left, old_rect.end),
+		])
 	# clip_contents is off so the fill can reach left of this lane; clip vertically by hand.
 	var bounds := PackedVector2Array([Vector2(left, 0.0), Vector2(right, 0.0), Vector2(right, size.y), Vector2(left, size.y)])
 	for clipped: PackedVector2Array in Geometry2D.intersect_polygons(points, bounds):
 		draw_colored_polygon(clipped, color)
+	pass
+
+
+## Shows the exact insertion boundary across the old editor, which has no row to color.
+func draw_insertion_marker(center_y: float, color: Color) -> void:
+	if center_y < 0.0 or center_y > size.y:
+		return
+	draw_line(Vector2(-left_edit.size.x, center_y), Vector2(left_edge(), center_y), color, link_width(), true)
 	pass
 
 
@@ -241,11 +269,14 @@ func draw_clipped_polyline(points: PackedVector2Array, color: Color, width: floa
 func draw_compact_connector(old_rect: LineBlock, new_rect: LineBlock, color: Color) -> void:
 	var old_center: float = (old_rect.start + old_rect.end) * 0.5
 	var new_center: float = (new_rect.start + new_rect.end) * 0.5
+	var line_height := float(left_edit.get_line_height())
+	var old_is_empty := old_rect.end - old_rect.start <= line_height * 0.32
 	var right := maxf(size.x - float(ControlSize.border_xs), 0.0)
 	var points := curve_points(Vector2(0.0, old_center), Vector2(right, new_center))
 	var width := link_width()
 	draw_clipped_polyline(points, color, width, true)
-	draw_clipped_polyline(PackedVector2Array([Vector2(0.0, old_rect.start), Vector2(0.0, old_rect.end)]), color, width)
+	if not old_is_empty:
+		draw_clipped_polyline(PackedVector2Array([Vector2(0.0, old_rect.start), Vector2(0.0, old_rect.end)]), color, width)
 	draw_clipped_polyline(PackedVector2Array([Vector2(right, new_rect.start), Vector2(right, new_rect.end)]), color, width)
 	pass
 
