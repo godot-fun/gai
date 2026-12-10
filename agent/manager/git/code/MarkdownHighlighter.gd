@@ -29,6 +29,11 @@ func _get_line_syntax_highlighting(line: int) -> Dictionary:
 	var text_edit := get_text_edit()
 	if text_edit == null:
 		return {}
+	if text_edit.text.is_empty():
+		# [TextEdit] paints its placeholder through the attached highlighter: any color entry here
+		# replaces [code]font_placeholder_color[/code] with [code]font_color[/code] and the hint
+		# reads as typed input. An empty map leaves the placeholder color untouched.
+		return {}
 	var line_text := text_edit.get_line(line)
 	var base_color := text_edit.get_theme_color("font_color")
 	var highlighting := scan_regions(line_text, base_color)

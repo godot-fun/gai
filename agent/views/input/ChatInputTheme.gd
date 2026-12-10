@@ -31,7 +31,9 @@ static func apply_field(input_field: CodeEdit) -> void:
 	input_field.add_theme_stylebox_override("focus", input_style.duplicate())
 	input_field.add_theme_stylebox_override("read_only", input_style.duplicate())
 	CodeEditStyle.apply_base(input_field)
-	input_field.add_theme_color_override("font_placeholder_color", Colors.secondary_text)
+	# Demoted secondary text, shared with [LineEditStyle] fields: the hint must stay clearly dimmer
+	# than the typed [member Colors.primary_text].
+	input_field.add_theme_color_override("font_placeholder_color", ThemeColor.demote(Colors.secondary_text, Weights.w_2))
 	input_field.add_theme_color_override("font_readonly_color", Colors.disabled_text)
 	input_field.add_theme_color_override("font_selected_color", ThemeColor.title_color)
 	input_field.syntax_highlighter = MarkdownHighlighter.new(true)
