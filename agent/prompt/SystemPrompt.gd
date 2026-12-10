@@ -53,22 +53,15 @@ static func build_context() -> String:
 # Generated prompt
 # ---------------------------------------------------------------------------
 
+## Sections are joined with one blank line and skipped when empty, so a missing block never leaves a hole.
 static func build_generated_prompt() -> String:
-	return StringUtils.format(
-		"""You are a coding agent in a Godot project workspace.
-
-Workspace: {}
-
-{}
-
-{}
-
-{}""",
-		Workspace.get_workspace_dir(),
-		build_godot_context(),
-		build_dependency_context(),
-		build_os_context()
-	)
+	var build := StringBuilder.new()
+	build.append("You are a coding agent in a Godot project workspace.")
+	build.append(StringUtils.format("Workspace: {}", Workspace.get_workspace_dir()))
+	build.append_if_not_empty(build_godot_context())
+	build.append_if_not_empty(build_dependency_context())
+	build.append_if_not_empty(build_os_context())
+	return build.build_joined("\n\n")
 
 
 static func build_godot_context() -> String:
@@ -84,16 +77,32 @@ static func build_godot_context() -> String:
 const CORE_DEPENDENCIES: Array[String] = ["python", "node"]
 
 
-## Installed core dependencies, one per line with the absolute executable of each. Absolute on purpose:
-## the toolchain lives in the app dir while commands run inside the workspace, so a repo-relative path
-## would point at the wrong tree — usually at a workspace that has no `.dependency/` at all.
+## Installed core dependencies, one row per runtime: the absolute executable, annotated with its version.
+## Skill-only runtimes are resolved by their skills, so they stay out of here.
+##
+## Absolute on purpose: the toolchain lives in the app dir while commands run inside the workspace, so a
+## repo-relative path would point at the wrong tree — usually at a workspace that has no `.dependency/` at
+## all. The version carries the more useful half of the fact: it decides which language features the agent
+## may use, and a wrong guess shows up as a parse error in the written script, not as a missing file.
+##
+## The version is a bracketed annotation rather than a word of the name: `python (3.14)` cannot be mistaken
+## for the executable `python3.14` that usually is not on PATH, and the path stays the last bare token of
+## the row, so anything copied out of it is runnable as-is. The header says the runtimes are off PATH
+## because that is the mistake the paths alone invite.
 static func build_dependency_context() -> String:
-	var build := StringBuilder.new()
-	build.append("Dependencies:")
+	var rows := StringBuilder.new()
 	for runtime: String in CORE_DEPENDENCIES:
 		var bin := DependencyManifest.get_runtime_bin(runtime)
-		if StringUtils.is_not_blank(bin):
-			build.append(StringUtils.format("- {}: {}", runtime, bin))
+		if StringUtils.is_blank(bin):
+			continue
+		var version := DependencyManifest.get_runtime_version(runtime)
+		var label := runtime if version.is_empty() else StringUtils.format("{} ({})", runtime, version)
+		rows.append(StringUtils.format("- {}: {}", label, bin))
+	if rows.is_empty():
+		return StringUtils.EMPTY
+	var build := StringBuilder.new()
+	build.append("Dependencies (absolute paths, not on PATH):")
+	build.append(rows.build_joined(FileUtils.NEWLINE_LF))
 	return build.build_joined(FileUtils.NEWLINE_LF)
 
 

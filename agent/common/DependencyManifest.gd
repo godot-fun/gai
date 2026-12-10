@@ -18,7 +18,15 @@ const PYTHON_INSTALL_PROMPT := (
 class Entry:
 	var populated: bool = false
 	var bin: String = ""
+	## Version the installer recorded for this runtime. Optional: a manifest written before this field
+	## existed just leaves it empty and [method get_runtime_version] probes the executable instead.
+	var version: String = ""
 	pass
+
+
+## Probed versions, keyed by runtime name. A probe starts a subprocess, so a runtime is asked at most once
+## per process; an answer that cannot be parsed caches the empty string rather than retrying forever.
+static var version_cache: Dictionary[String, String] = {}
 
 
 static func manifest_path() -> String:
@@ -64,4 +72,57 @@ static func get_runtime_bin(runtime: String) -> String:
 	if not entry.populated or entry.bin.is_empty():
 		Log.error("runtime not installed runtime:[{}] populated:[{}] bin:[{}]", normalized, entry.populated, entry.bin)
 		return StringUtils.EMPTY
-	return FileUtils.normalize_path(Workspace.get_app_dir().path_join(entry.bin))
+	var bin := FileUtils.normalize_path(Workspace.get_app_dir().path_join(entry.bin))
+	# A manifest may name the binary without its extension (`…/node/node`), which `CreateProcess` tolerates
+	# but `FileAccess` and a reader of the prompt do not — the prompt would name a path that does not exist.
+	if bin.get_extension() != "exe" and FileAccess.file_exists(bin + ".exe"):
+		return bin + ".exe"
+	return bin
+
+
+## Installed version of a runtime: the manifest's own `version` field when the installer recorded it,
+## otherwise one cached `--version` probe of the executable. Empty when the runtime is unknown, is not
+## installed, or answers with something that carries no version number.
+##
+## The version is what decides which language features an agent may use — a wrong guess surfaces as a parse
+## error in the written script rather than as a missing file, so it belongs in the prompt next to the path.
+static func get_runtime_version(runtime: String) -> String:
+	var entry: Entry = read_entries().get(runtime, null)
+	if entry != null and not entry.version.is_empty():
+		return entry.version
+	if version_cache.has(runtime):
+		return version_cache[runtime]
+
+	var version := StringUtils.EMPTY
+	var bin := get_runtime_bin(runtime)
+	if not bin.is_empty():
+		# Silent: the prompt reports the result, so the probe's own command line and banner are noise.
+		# ffmpeg is the odd one out with a single-dash flag.
+		var args := PackedStringArray([bin, "-version" if runtime == "ffmpeg" else "--version"])
+		var result := OSUtils.execute(args, false)
+		if result.exit_code == 0:
+			version = parse_version(result.output.build_string())
+	version_cache[runtime] = version
+	return version
+
+
+## Picks the version out of a CLI banner so python and node read the same way side by side:
+## `Python 3.14.7` → `3.14`, `v24.22.0` → `24.22`. Each whitespace-separated word is reduced to its leading
+## digits and dots, and only a dotted number counts, so banner words and copyright years never reach the
+## prompt. Only major and minor survive: language features and stdlib changes follow `3.14`, not `3.14.7`, so
+## dropping the patch and any prerelease suffix keeps a runtime reinstall from changing the prompt.
+## A manifest `version` bypasses this entirely — the escape hatch for a suffix that does matter (`4.8-rc3`).
+static func parse_version(output: String) -> String:
+	for line: String in output.split("\n"):
+		for word: String in line.strip_edges().split(" ", false):
+			var start := 0
+			while start < word.length() and not word[start].is_valid_int():
+				start += 1
+			var end := word.length()
+			while end > start and not word[end - 1].is_valid_int():
+				end -= 1
+			var parts := word.substr(start, end - start).split(".")
+			if parts.size() < 2 or not parts[0].is_valid_int():
+				continue
+			return StringUtils.format("{}.{}", parts[0], parts[1])
+	return StringUtils.EMPTY
