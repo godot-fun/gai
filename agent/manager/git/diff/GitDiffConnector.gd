@@ -113,7 +113,7 @@ func _draw() -> void:
 		if old_rect.end < 0.0 and new_rect.end < 0.0 or old_rect.start > size.y and new_rect.start > size.y:
 			continue
 		if hunk.old_count <= 0 and hunk.new_count > 0:
-			draw_insertion_marker(old_rect.center(), lane_color(hunk))
+			draw_insertion_marker(old_rect.center(), stroke_color(hunk))
 		if absf(old_rect.center() - new_rect.center()) <= line_height * MAX_FILLED_OFFSET_LINES:
 			draw_filled_connector(old_rect, new_rect, lane_color(hunk))
 		else:
@@ -205,7 +205,8 @@ func clip_bounds(left: float, right: float) -> PackedVector2Array:
 func draw_insertion_marker(center_y: float, color: Color) -> void:
 	if center_y < 0.0 or center_y > size.y:
 		return
-	draw_line(Vector2(-left_edit.size.x, center_y), Vector2(left_edge(), center_y), color, link_width(), true)
+	# Soft like GitHub's boundary: a hint across the code, not a rule that competes with the text.
+	draw_line(Vector2(-left_edit.size.x, center_y), Vector2(left_edge(), center_y), Color(color, Weights.w_6), link_width(), true)
 	pass
 
 
@@ -235,10 +236,11 @@ func link_width() -> float:
 	return float(ControlSize.border_xs) * 1.5
 
 
-## Halfway from the editor surface to the changed-line fill, so the lane stays lighter than either pane.
+## Dark theme: halfway from the editor surface to the changed-line fill, so the lane stays lighter than
+## either pane. Light fills are already near-white, so blending them further would wash the lane out.
 func lane_color(hunk: GitDiffParser.DiffHunk) -> Color:
 	var fill := Colors.info_surface if hunk.is_modified() else Colors.error_surface if hunk.is_deleted() else Colors.success_surface
-	return Colors.surface.lerp(fill, Weights.w_8)
+	return Colors.surface.lerp(fill, Weights.w_8) if ThemeColor.is_dark_theme() else fill
 
 
 ## Thin strokes need the saturated semantic hue; the muted fill tone reads as grey at line width.
