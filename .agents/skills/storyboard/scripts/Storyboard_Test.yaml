@@ -1,0 +1,9 @@
+- id: 1
+  emotion: afraid
+  weight: 0.7
+  text: "你听见了吗？"
+
+- id: 2
+  emotion: calm
+  weight: 0.6
+  text: "是门后的小猫。"
