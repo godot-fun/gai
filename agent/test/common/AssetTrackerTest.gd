@@ -10,6 +10,9 @@ static func classify_test() -> void:
 	assert(AssetTracker.classify("hero.glb") == AssetTracker.CATEGORY_3D)
 	assert(AssetTracker.classify("volume.bgeo.sc") == AssetTracker.CATEGORY_3D)
 	assert(AssetTracker.classify("boom.wav") == AssetTracker.CATEGORY_RESOURCE)
+	assert(AssetTracker.classify("voice.aiff") == AssetTracker.CATEGORY_RESOURCE)
+	assert(AssetTracker.classify("voice.caf") == AssetTracker.CATEGORY_RESOURCE)
+	assert(AssetTracker.classify("score.midi") == AssetTracker.CATEGORY_RESOURCE)
 	# Godot's sidecar belongs to the asset, and TypeScript is source code rather than MPEG-TS media.
 	assert(AssetTracker.classify("hero.png.import") == StringUtils.EMPTY)
 	assert(AssetTracker.classify("web/src/api.ts") == StringUtils.EMPTY)

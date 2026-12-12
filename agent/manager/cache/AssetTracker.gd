@@ -34,7 +34,7 @@ const MODEL_EXTENSIONS: Array[String] = [
 	]
 
 const RESOURCE_EXTENSIONS: Array[String] = [
-	"mp3", "wav", "ogg", "oga", "flac", "m4a", "aac", "opus", "wma",
+	"mp3", "wav", "ogg", "oga", "flac", "m4a", "aac", "opus", "wma", "aiff", "aif", "caf", "mid", "midi",
 	"mp4", "mov", "webm", "ogv", "avi", "mkv", "m4v", "mpeg", "mpg", "wmv", "flv", "m2ts",
 	"zip", "7z", "rar", "tar", "gz", "tgz",
 	]
@@ -103,6 +103,24 @@ static func classify(file_name: String) -> String:
 	if lower.ends_with(".bgeo.sc"):
 		return CATEGORY_3D
 	return extension_categories.get(lower.get_extension(), StringUtils.EMPTY)
+
+
+## Generates the wildcard rules used to keep tracked binary assets and their Godot sidecars out of
+## Agent shadow Git checkpoints. The extension tables above are the single source of truth.
+static func build_resource_ignore_rules() -> String:
+	var extensions: Array[String] = []
+	for source: Array[String] in [IMAGE_EXTENSIONS, MODEL_EXTENSIONS, RESOURCE_EXTENSIONS]:
+		for extension: String in source:
+			if not extensions.has(extension):
+				extensions.append(extension)
+	# `bgeo.sc` is a compound suffix and is handled before [method String.get_extension].
+	if not extensions.has("bgeo.sc"):
+		extensions.append("bgeo.sc")
+	var rules := PackedStringArray()
+	for extension: String in extensions:
+		rules.append("*." + extension)
+		rules.append("*." + extension + ".import")
+	return FileUtils.NEWLINE_LF.join(rules)
 
 
 # ---------------------------------------------------------------------------

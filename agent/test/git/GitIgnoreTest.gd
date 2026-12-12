@@ -17,10 +17,11 @@ static func data_dir_rules_are_unique_test() -> void:
 	pass
 
 
-## 3D assets and their Godot import sidecars are skipped like images and videos, so staging and
-## diffing never hash a model file.
-static func media_rules_cover_3d_assets_test() -> void:
+## Every classified asset extension and its Godot import sidecar rule comes from AssetTracker's tables.
+static func resource_rules_are_generated_from_asset_tracker_test() -> void:
 	GitIgnore.refresh_ignore_rules()
-	for rule: String in ["*.fbx", "*.fbx.import", "*.gltf", "*.glb", "*.glb.import", "*.obj", "*.obj.import", "*.blend", "*.usdz", "*.abc", "*.usd"]:
+	for rule: String in AssetTracker.build_resource_ignore_rules().split(FileUtils.NEWLINE_LF):
 		assert(GitIgnore.ignore_rules.has(rule))
+	assert(GitIgnore.ignore_rules.has("*.gz"))
+	assert(not GitIgnore.ignore_rules.has("*.ts"))
 	pass

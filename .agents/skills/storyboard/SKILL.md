@@ -18,8 +18,8 @@ requests them.
 ## Content
 
 - Use only facts supported by the user's materials. Do not invent facts, claims, or quotations.
+- Keep the user's wording word for word: only segment, time, and translate it. Never reword, reorder, or drop anything they wrote; rewrite only when they ask.
 - Write natural spoken language rather than literal translation. Keep the versions meaning-aligned, but let each sound native.
-- Preserve user-provided wording when the user asks to keep it verbatim.
 - Infer a reasonable tone and length from the materials. State one short assumption only when it materially affects the result.
 - Put the estimated spoken duration in every segment heading.
 - If the user requests one language, output only that language section.
@@ -30,7 +30,7 @@ For bilingual output:
 
 1. Write the complete Chinese section, then the complete English section. Never alternate Chinese and English line by line.
 2. Use matching numeric IDs and the same estimated duration for matching IDs.
-3. One line is one complete sentence. Never break a sentence across lines or join several sentences into one line.
+3. One line is one complete sentence. Never break a sentence across lines or join several sentences into one line. A long sentence from the user stays whole on one line.
 4. Line breaks pair one-to-one: a segment has the same number of lines in every language, and line N says the same thing in each. If a clause deserves its own line, it gets its own line in every language.
 5. No blank lines inside a segment; blank lines only separate segments.
 
@@ -39,7 +39,7 @@ For bilingual output:
 - If the user explicitly gives an output file, read it first and write the full
   script there as UTF-8. Replace it only when it is clearly an output or draft.
 - Treat briefs, scripts, transcripts, and reference documents as input unless
-  the user explicitly asks to overwrite them.
+  the user explicitly asks to overwrite them. Write the laid-out script beside such a file as `<name>-narration.md`.
 - Use `storyboard.md` as the default output filename.
 - If the user explicitly gives an output directory, create `storyboard.md` in it.
 - If no output destination is requested, return the full script in chat.
@@ -78,6 +78,7 @@ labels may follow the duration. Do not add empty language sections.
 - IDs are unique and ordered, with matching durations across languages.
 - Each segment has the same number of lines in every language, paired by index.
 - Every line is exactly one complete sentence, and no segment contains a blank line.
+- Every line the user wrote is kept word for word, and nothing they wrote is missing.
 - The wording is natural when read aloud.
 - Every factual statement traces to the supplied materials.
 - A requested output path received the full script.
