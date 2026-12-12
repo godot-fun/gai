@@ -43,7 +43,7 @@ project-root/
 - The skill directory name under `.agents/skills/` **must match** the skill name in `SKILL.md`.
 - Put scripts under `.agents/skills/<skill-name>/scripts/` — never next to `SKILL.md`.
 - Only `common/` and `fixtures/` are shared; every other directory under `.agents/skills/` must be a skill (contain `SKILL.md`).
-- Loose `.md` files at that level (`README.md`, `AGENTS.md`, `extensions.md`) are docs, not skills.
+- Loose `.md` files at that level (`README.md`, `AGENTS.md`) are docs, not skills.
 - **Default `python` skills:** include a test file named after the script (`convert.py` → `test_convert.py`). If a directory has several scripts, give each one a matching `test_<script>.py`.
 - **Every skill with scripts** gets a `CLI.md` next to `SKILL.md` — unit-test commands (when present) and manual CLI examples using the correct manifest `bin`. Write each command as **one line** (no `\` line breaks) so it pastes into the console as a single command.
 - **Non-default runtime** (a tool venv or `python-3.11`, etc.): tests are optional; when a script has one, run it with that skill's documented interpreter and list the command in `CLI.md`.
@@ -185,7 +185,13 @@ When a skill does **not** specify a Python version, assume **Python 3.14** as th
 - If a skill explicitly requires another version (e.g. `python-3.11`), use a separate manifest entry and install directory instead.
 - Install runtimes by extracting portable archives into `.dependency/<name>/`; never run interactive/system installers or modify the host environment.
 
-The `python` runtime is for **stdlib-only** skill scripts (e.g. audio wrappers, path/batch wrappers). Do **not** `pip install` into `.dependency/python/` itself.
+Run this command from the repository root so pip resolves all shared Agent dependencies together.
+
+```bash
+.dependency/python/python -m pip install PyYAML==6.0.3 Pillow==12.3.0 numpy==2.5.5 requests==2.34.2 beautifulsoup4==4.15.0 openpyxl==3.1.5 python-docx==1.2.0 pypdf==7.3.1
+```
+
+Keep skill-specific dependencies in the corresponding tool's `.venv`. A skill with its own interpreter must install its dependencies there even when the default runtime has the same packages.
 
 ### Node.js default version
 
@@ -248,7 +254,7 @@ When one CLI has separate CPU and GPU builds, register each build as its own dep
 
 ### Python third-party tools (`.venv`)
 
-When a skill depends on a Python package or a GitHub project with pip dependencies (e.g. rembg), follow this order:
+For skill-specific Python packages or GitHub projects with pip dependencies (e.g. rembg), follow this order:
 
 1. **Clone the upstream project** into `.dependency/<tool-name>/`:
 
