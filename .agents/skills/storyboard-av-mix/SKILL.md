@@ -82,5 +82,5 @@ counts; skipped pairs; and both language output folders.
 .dependency/python/python .agents/skills/storyboard-av-mix/scripts/test_mix.py
 ```
 
-Related: [storyboard-tts](../storyboard-tts/SKILL.md). Manual commands:
+Related: [storyboard-to-video](../storyboard-to-video/SKILL.md). Manual commands:
 [CLI.md](CLI.md).

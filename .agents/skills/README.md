@@ -142,9 +142,9 @@ Source video (Veo / Gemini generated)
 Video production pipeline: write bilingual narration, generate per-shot AI video first, then VO, then mux and merge into a final film.
 
 ```
-Materials / copy / images
+Dialogue / narration
     ↓
-① storyboard — markdown (CN+EN narration, video prompts, cover)
+① storyboard — Storyboard_<Language>.yaml (dialogue, emotion, weight)
     ├─ preview (optional)
     │     ↓
     │
@@ -162,7 +162,7 @@ Materials / copy / images
     │
     └─ audio branch
           ↓
-       ⑦ storyboard-tts → Chinese/ + English/ WAVs (0.4 s edge pad included)
+       ⑦ storyboard-to-video → Chinese/ + English/ WAVs (0.4 s edge pad included)
           ↓
        ⑧ audio-loudness-normalization
     ↓
@@ -177,10 +177,10 @@ Materials / copy / images
 
 | Skill | Purpose |
 |-------|---------|
-| [storyboard](storyboard/SKILL.md) | Materials → shot-by-shot storyboard (CN+EN narration, video prompts, cover) |
+| [storyboard](storyboard/SKILL.md) | Dialogue → one YAML storyboard per language with IndexTTS2 emotions |
 | [html-text-to-animation](html-text-to-animation/SKILL.md) | Text, scripts, or narration → self-contained styled HTML animation |
 | [html-animation-to-video](html-animation-to-video/SKILL.md) | HTML animation → MP4 (fullscreen screen capture + NVENC, no frame files) |
-| [storyboard-tts](storyboard-tts/SKILL.md) | Storyboard.md → bilingual VO WAVs (IndexTTS2 batch; Chinese/ + English/; 0.4 s edge pad) |
+| [storyboard-to-video](storyboard-to-video/SKILL.md) | Chinese or English storyboard files → VO WAVs (IndexTTS2 batch; Chinese/ + English/; 0.4 s edge pad) |
 | [storyboard-av-mix](storyboard-av-mix/SKILL.md) | Video/ + Chinese/ + English/ → Video-Chinese/ + Video-English/ (retime to VO) |
 
 ## Other

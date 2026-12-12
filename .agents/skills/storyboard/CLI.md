@@ -1,18 +1,25 @@
 # storyboard
 
-Agent-only skill — write narration with the complete Chinese section first and
-the complete English section second. No bundled script — this skill is agent-only.
-
-Delivery:
-
-| Mode | Behavior |
-|------|----------|
-| User explicitly gives an output file | Write the full narration markdown to that path |
-| User explicitly gives an output directory | Create `narration-script.md` there |
-| No output destination | Deliver the full narration in chat only |
-
-Downstream CLI (after storyboard exists):
+Run from the repository root with the default Python. If PyYAML is missing:
 
 ```bash
-.dependency/index-tts/.venv/Scripts/python.exe .agents/skills/storyboard-tts/scripts/synthesize.py --storyboard path/to/storyboard.md --voice .agents/skills/fixtures/audio/han.wav --fp16 --report
+.dependency/python/python -m pip install PyYAML==6.0.3
+```
+
+Unit tests:
+
+```bash
+.dependency/python/python .agents/skills/storyboard/scripts/test_validate_storyboard.py
+```
+
+Manual CLI (one generated storyboard):
+
+```bash
+.dependency/python/python .agents/skills/storyboard/scripts/validate_storyboard.py output/Storyboard_Chinese.yaml
+```
+
+Cross-language validation (list every expected file to catch missing translations):
+
+```bash
+.dependency/python/python .agents/skills/storyboard/scripts/validate_storyboard.py output/Storyboard_Chinese.yaml output/Storyboard_English.yaml
 ```

@@ -1,19 +1,6 @@
-#!/usr/bin/env python3
-"""
-Build one concatenated SRT per language from shot VO text + WAV durations.
-
-Run through default python from .dependency/manifest.json.
-Never use host python/py.
-
-Usage
------
-    .dependency/python/python .agents/skills/storyboard-tts/scripts/write_subtitles.py --audio-dir path/to/output --shots path/to/output/shots.json
-"""
-
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import sys
 from pathlib import Path
@@ -25,13 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from common.output_utils import configure_utf8_stdio  # noqa: E402
 from duration_report import audio_duration_seconds, find_audio  # noqa: E402
-from parse_storyboard import parse_storyboard  # noqa: E402
+from parse_storyboard import load_storyboard  # noqa: E402
 
-
-LANG_SPECS = (
-    ("chinese", "Chinese", "chinese", "chinese_skip", "Chinese.srt"),
-    ("english", "English", "english", "english_skip", "English.srt"),
-)
 
 _SENTENCE_END_RE = re.compile(
     r".+?(?:"
@@ -123,28 +105,10 @@ def cues_for_shot(text: str, shot_start: float, shot_dur: float) -> list[tuple[f
     return rows
 
 
-def load_shots(storyboard: Path | None, shots_json: Path | None) -> dict:
-    if shots_json is not None:
-        if not shots_json.is_file():
-            print(f"Shots JSON not found: {shots_json}", file=sys.stderr)
-            sys.exit(1)
-        return json.loads(shots_json.read_text(encoding="utf-8-sig"))
-    if storyboard is None or not storyboard.is_file():
-        print("Provide --shots or an existing --storyboard.", file=sys.stderr)
-        sys.exit(1)
-    data = parse_storyboard(storyboard.read_text(encoding="utf-8-sig"))
-    if data["shot_count"] == 0:
-        print(f"No shots found in {storyboard}", file=sys.stderr)
-        sys.exit(1)
-    return data
-
-
 def build_srt_for_lang(
     shots: list[dict],
     audio_dir: Path,
     lang_dir_name: str,
-    text_key: str,
-    skip_key: str,
 ) -> tuple[str, int, float]:
     lang_dir = audio_dir / lang_dir_name
     cues: list[str] = []
@@ -152,11 +116,7 @@ def build_srt_for_lang(
     index = 0
 
     for shot in shots:
-        if shot.get(skip_key):
-            continue
-        text = (shot.get(text_key) or "").strip()
-        if not text:
-            continue
+        text = shot["text"]
         path = find_audio(lang_dir, shot["id"])
         dur = audio_duration_seconds(path)
         if dur is None or dur <= 0:
@@ -185,80 +145,25 @@ def build_srt_for_lang(
     return body, index, cursor
 
 
-def write_subtitles(
-    data: dict,
-    audio_dir: Path,
-    languages: str = "both",
-) -> list[Path]:
-    written: list[Path] = []
-    do_zh = languages in ("both", "chinese")
-    do_en = languages in ("both", "english")
-    shots = data.get("shots", [])
-
-    for lang_flag, dir_name, text_key, skip_key, filename in LANG_SPECS:
-        if lang_flag == "chinese" and not do_zh:
-            continue
-        if lang_flag == "english" and not do_en:
-            continue
-        body, count, total = build_srt_for_lang(
-            shots, audio_dir, dir_name, text_key, skip_key
-        )
-        out = audio_dir / filename
-        if count == 0:
-            print(f"No subtitle cues for {filename} (skipped).", file=sys.stderr)
-            continue
-        out.write_text(body, encoding="utf-8")
-        print(f"Wrote {out} ({count} cues, {total:.3f} s)")
-        written.append(out)
-    return written
-
-
-def main(argv: list[str] | None = None) -> int:
-    configure_utf8_stdio()
-    parser = argparse.ArgumentParser(
-        description="Write concatenated Chinese.srt / English.srt from shot VO + WAV durations.",
-    )
-    parser.add_argument(
-        "--storyboard",
-        help="Storyboard markdown (used when --shots is omitted)",
-    )
-    parser.add_argument(
-        "--shots",
-        help="shots.json from parse_storyboard / synthesize",
-    )
-    parser.add_argument(
-        "--audio-dir",
-        required=True,
-        help="Directory containing Chinese/ and English/ WAV folders",
-    )
-    parser.add_argument(
-        "--lang",
-        choices=("both", "chinese", "english"),
-        default="both",
-        help="Which language SRT files to write (default: both)",
-    )
-    args = parser.parse_args(argv)
-
-    if not args.storyboard and not args.shots:
-        print("Provide --storyboard and/or --shots.", file=sys.stderr)
-        return 1
-
-    audio_dir = Path(args.audio_dir).expanduser()
-    if not audio_dir.is_dir():
-        print(f"Audio directory not found: {audio_dir}", file=sys.stderr)
-        return 1
-
-    storyboard = Path(args.storyboard).expanduser() if args.storyboard else None
-    shots_json = Path(args.shots).expanduser() if args.shots else None
-    if shots_json is None:
-        candidate = audio_dir / "shots.json"
-        if candidate.is_file():
-            shots_json = candidate
-
-    data = load_shots(storyboard, shots_json)
-    written = write_subtitles(data, audio_dir, args.lang)
-    return 0 if written else 1
+def write_subtitles(data: dict, audio_dir: Path) -> bool:
+    language = data["language"]
+    body, count, total = build_srt_for_lang(data["shots"], audio_dir, language)
+    if not count:
+        print(f"No subtitle cues for {language}", file=sys.stderr)
+        return False
+    out = audio_dir / f"{language}.srt"
+    out.write_text(body, encoding="utf-8")
+    print(f"Wrote {out} ({count} cues, {total:.3f} s)")
+    return True
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    configure_utf8_stdio()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--storyboard", required=True, type=Path)
+    parser.add_argument("--audio-dir", required=True, type=Path)
+    args = parser.parse_args()
+    if not args.audio_dir.is_dir():
+        raise SystemExit(f"Audio directory not found: {args.audio_dir}")
+    data = load_storyboard(args.storyboard)
+    raise SystemExit(0 if write_subtitles(data, args.audio_dir) else 1)

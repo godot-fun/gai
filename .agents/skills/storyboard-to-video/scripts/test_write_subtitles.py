@@ -18,11 +18,8 @@ if str(SKILLS_ROOT) not in sys.path:
     sys.path.insert(0, str(SKILLS_ROOT))
 
 import write_subtitles  # noqa: E402
-from common.dependency_utils import find_repo_root, resolve_tool_bin  # noqa: E402
-
-REPO_ROOT = find_repo_root(Path(__file__))
-assert REPO_ROOT is not None
-PYTHON_BIN = resolve_tool_bin(REPO_ROOT, "python")
+REPO_ROOT = SKILLS_ROOT.parents[1]
+PYTHON_BIN = sys.executable
 SUBS_SCRIPT = SCRIPT_DIR / "write_subtitles.py"
 
 
@@ -73,32 +70,11 @@ class WriteSubtitlesCliTest(unittest.TestCase):
             (root / "English").mkdir()
             write_silent_wav(root / "Chinese" / "01.wav", 2.0)
             write_silent_wav(root / "English" / "01.wav", 2.0)
-            shots = {
-                "title": "Demo",
-                "shot_count": 1,
-                "shots": [
-                    {
-                        "id": "01",
-                        "title": "Hook",
-                        "chinese": "Hello.",
-                        "english": "Hi.",
-                        "chinese_skip": False,
-                        "english_skip": False,
-                    }
-                ],
-            }
-            shots_path = root / "shots.json"
-            shots_path.write_text(
-                __import__("json").dumps(shots, ensure_ascii=False, indent=2) + "\n",
-                encoding="utf-8",
-            )
-            result = self.run_cli(
-                "--audio-dir",
-                str(root),
-                "--shots",
-                str(shots_path),
-            )
-            self.assertEqual(result.returncode, 0)
+            for lang in ("Chinese", "English"):
+                path = root / f"Storyboard_{lang}.yaml"
+                path.write_text("- id: 1\n  emotion: happy\n  text: Hello.", encoding="utf-8")
+                result = self.run_cli("--audio-dir", str(root), "--storyboard", str(path))
+                self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue((root / "Chinese.srt").is_file())
             self.assertTrue((root / "English.srt").is_file())
             zh = (root / "Chinese.srt").read_text(encoding="utf-8")
@@ -106,7 +82,7 @@ class WriteSubtitlesCliTest(unittest.TestCase):
             self.assertIn("-->", zh)
 
     def test_missing_audio_dir(self) -> None:
-        result = self.run_cli("--audio-dir", "missing-dir", "--shots", "missing.json")
+        result = self.run_cli("--audio-dir", "missing-dir", "--storyboard", "Storyboard_English.yaml")
         self.assertEqual(result.returncode, 1)
 
 
