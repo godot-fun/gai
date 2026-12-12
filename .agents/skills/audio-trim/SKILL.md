@@ -49,6 +49,7 @@ Originals are never modified. Input must be a single audio file (`--audio`), not
 2. **Looping BGM** — avoid end-trim; can break loop seams. Skip this skill or trim manually.
 3. Attack or reverb cut off → raise `-t` (e.g. `-45` or `-40`).
 4. FFmpeg filter details: [reference.md](reference.md)
+5. Need silence **added** at the boundaries instead of removed → use the `audio-pad` skill.
 
 ## CLI
 

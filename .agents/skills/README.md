@@ -34,21 +34,24 @@ Source audio
     ↓
 ③ audio-split — cut / splice (optional)
     ↓
-④ audio-denoise — denoise (optional)
+④ audio-pad — add lead-in / tail silence (optional)
     ↓
-⑤ audio-fade — fade in/out (optional)
+⑤ audio-denoise — denoise (optional)
     ↓
-⑥ audio-loudness-normalization  ·or·  audio-volume-adjust
+⑥ audio-fade — fade in/out (optional)
     ↓
-⑦ audio-sample-rate-standardize — 44100 / 48000 Hz WAV
+⑦ audio-loudness-normalization  ·or·  audio-volume-adjust
     ↓
-⑧ audio-to-ogg — export (BGM)  ·or·  keep WAV
+⑧ audio-sample-rate-standardize — 44100 / 48000 Hz WAV
+    ↓
+⑨ audio-to-ogg — export (BGM)  ·or·  keep WAV
 ```
 
 | Skill | Purpose |
 |-------|---------|
 | [audio-to-wav](audio-to-wav/SKILL.md) | Audio → WAV |
 | [audio-trim](audio-trim/SKILL.md) | Trim leading/trailing silence |
+| [audio-pad](audio-pad/SKILL.md) | Add leading/trailing silence (inverse of trim) |
 | [audio-split](audio-split/SKILL.md) | Split at a timestamp |
 | [audio-denoise](audio-denoise/SKILL.md) | Denoise |
 | [audio-fade](audio-fade/SKILL.md) | Fade in/out |

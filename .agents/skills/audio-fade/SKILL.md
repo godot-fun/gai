@@ -59,6 +59,7 @@ Fades use FFmpeg `afade` with the linear `tri` curve. The script probes clip dur
 
 - **Fade** shapes volume at clip boundaries without changing its duration.
 - **Trim** removes silence or crops boundaries; use the `audio-trim` skill.
+- **Pad** inserts silence at the boundaries and changes duration; use the `audio-pad` skill.
 - **Crossfade** overlaps two clips and is not performed by this skill.
 
 ## Agent Notes
