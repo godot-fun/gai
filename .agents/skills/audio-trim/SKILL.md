@@ -9,7 +9,7 @@ Remove leading/trailing silence via FFmpeg `silenceremove`.
 
 ## Rules
 
-When this skill applies, read and follow [dependency-manager](../dependency-manager.md) — run scripts as documented, install missing tools into `.dependency/`.
+When this skill applies, read and follow [AGENTS.md](../AGENTS.md) — run scripts as documented, install missing tools into `.dependency/`.
 
 ## Quick Start
 

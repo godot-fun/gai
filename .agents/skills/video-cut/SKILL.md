@@ -9,7 +9,7 @@ Split one video into **part 1** (start to split point) and **part 2** (split poi
 
 ## Rules
 
-Read and follow [dependency-manager](../dependency-manager.md). Run the bundled script as documented and install missing tools into `.dependency/`.
+Read and follow [AGENTS.md](../AGENTS.md). Run the bundled script as documented and install missing tools into `.dependency/`.
 
 ## Quick Start
 

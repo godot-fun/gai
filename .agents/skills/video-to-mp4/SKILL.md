@@ -15,7 +15,7 @@ Convert one supported video file to a broadly compatible MP4 via FFmpeg.
 
 ## Rules
 
-Read and follow [dependency-manager](../dependency-manager.md). Run the bundled script as documented and install missing tools into `.dependency/`.
+Read and follow [AGENTS.md](../AGENTS.md). Run the bundled script as documented and install missing tools into `.dependency/`.
 
 ## Quick Start
 
@@ -59,7 +59,7 @@ Never overwrite the source. Input must be one video file, not a directory. Suppo
 3. Do not resize or change frame rate.
 4. Use `--force-encode` only when the user explicitly wants re-encoding of an already compatible MP4.
 5. Tell the user where the `video-to-mp4/` output was written; do not replace the source.
-6. If Python or FFmpeg is missing, populate `.dependency/` per dependency-manager and retry.
+6. If Python or FFmpeg is missing, populate `.dependency/` per [AGENTS.md](../AGENTS.md) and retry.
 7. See [reference.md](reference.md) for the exact FFmpeg pipelines.
 
 ## Tests

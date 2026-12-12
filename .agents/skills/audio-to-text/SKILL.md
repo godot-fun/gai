@@ -9,7 +9,7 @@ Run the bundled standard-library Python wrapper, which validates input, invokes 
 
 ## Rules
 
-Read and follow [dependency-manager](../dependency-manager.md) before running commands.
+Read and follow [AGENTS.md](../AGENTS.md) before running commands.
 
 - Run `.agents/skills/audio-to-text/scripts/transcribe.py` through the default `python` manifest entry. Do not invoke the native binary by hand.
 - Let the wrapper try `funasr-llamacpp-gpu` first with the Vulkan backend and fall back to `funasr-llamacpp-cpu`. Do not use CUDA, FunASR Python, PyTorch, ONNX, or host tools.

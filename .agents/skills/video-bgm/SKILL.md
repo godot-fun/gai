@@ -9,7 +9,7 @@ Add background audio from one folder to a single video. Folder audio plays in na
 
 ## Rules
 
-When this skill applies, read and follow [dependency-manager](../dependency-manager.md) — run scripts as documented, install missing tools into `.dependency/`.
+When this skill applies, read and follow [AGENTS.md](../AGENTS.md) — run scripts as documented, install missing tools into `.dependency/`.
 
 - Run `add_bgm.py` through **`.dependency/python/python.exe`**. Never use host `python` / `ffmpeg`.
 - **Never overwrite sources.** Outputs go under `video-bgm/` by default.
@@ -63,7 +63,7 @@ assets/intro.mp4 + assets/calm.mp3
 2. Use numbered filenames such as `01_intro.mp3`, `02_main.ogg` to control folder playback order.
 3. The script uses fixed mixing defaults intentionally. Do not expose extra tuning flags.
 4. A silent video receives the BGM directly.
-5. Missing Python/FFmpeg → populate `.dependency/` per dependency-manager, then retry.
+5. Missing Python/FFmpeg → populate `.dependency/` per [AGENTS.md](../AGENTS.md), then retry.
 6. Tell the user where the `video-bgm/` output is; do not replace the source.
 7. Pipeline details: [reference.md](reference.md)
 

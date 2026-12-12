@@ -10,7 +10,7 @@ record the screen into a single MP4 once Space starts the timeline.
 
 ## Rules
 
-Read and follow [dependency-manager](../dependency-manager.md). Run the bundled script through the repository Python interpreter.
+Read and follow [AGENTS.md](../AGENTS.md). Run the bundled script through the repository Python interpreter.
 
 - Require one HTML file path. The output directory is optional and defaults to the directory that holds the HTML file.
 - Do not start the web service or the browser. Both must already be running; the script only asks the service to open the page and to press Space.

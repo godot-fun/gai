@@ -2,7 +2,7 @@
 
 Hand-written catalog of the skills in this directory — for people and other agents. The app builds its own index from the skill folders instead, grouped into `Workspace skills` then `Built-in skills`, so it never reads this file.
 
-Batch asset tools — run from repo root; use each skill's bundled script when it has one; never overwrite sources. Dependencies: [dependency-manager](dependency-manager.md). Behavior: each skill's `SKILL.md`; commands and flags: its `CLI.md`.
+Batch asset tools — run from repo root; use each skill's bundled script when it has one; never overwrite sources. Dependencies: [AGENTS.md](AGENTS.md). Behavior: each skill's `SKILL.md`; commands and flags: its `CLI.md`.
 
 ## Categories
 

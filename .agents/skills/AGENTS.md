@@ -43,7 +43,7 @@ project-root/
 - The skill directory name under `.agents/skills/` **must match** the skill name in `SKILL.md`.
 - Put scripts under `.agents/skills/<skill-name>/scripts/` — never next to `SKILL.md`.
 - Only `common/` and `fixtures/` are shared; every other directory under `.agents/skills/` must be a skill (contain `SKILL.md`).
-- Loose `.md` files at that level (`README.md`, `AGENTS.md`, `dependency-manager.md`, `extensions.md`) are docs, not skills.
+- Loose `.md` files at that level (`README.md`, `AGENTS.md`, `extensions.md`) are docs, not skills.
 - **Default `python` skills:** include a test file named after the script (`convert.py` → `test_convert.py`). If a directory has several scripts, give each one a matching `test_<script>.py`.
 - **Every skill with scripts** gets a `CLI.md` next to `SKILL.md` — unit-test commands (when present) and manual CLI examples using the correct manifest `bin`. Write each command as **one line** (no `\` line breaks) so it pastes into the console as a single command.
 - **Non-default runtime** (a tool venv or `python-3.11`, etc.): tests are optional; when a script has one, run it with that skill's documented interpreter and list the command in `CLI.md`.

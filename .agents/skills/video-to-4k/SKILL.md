@@ -31,7 +31,7 @@ Convert a supported video to a **unified 4K master**:
 
 ## Rules
 
-When this skill applies, read and follow [dependency-manager](../dependency-manager.md) — run scripts as documented, install missing tools into `.dependency/`.
+When this skill applies, read and follow [AGENTS.md](../AGENTS.md) — run scripts as documented, install missing tools into `.dependency/`.
 
 - Run `convert.py` through **`.dependency/python/python`**. Never use host `python` / `ffmpeg` / `video2x`.
 - **Never overwrite sources.** Outputs go under `video-to-4k/` (final) and `video-to-4k/upscaled/` (Video2X intermediate).
@@ -42,7 +42,7 @@ When this skill applies, read and follow [dependency-manager](../dependency-mana
 
 ### FFmpeg + Python
 
-Populate `ffmpeg` and `python` under `.dependency/` per dependency-manager.
+Populate `ffmpeg` and `python` under `.dependency/` per [AGENTS.md](../AGENTS.md).
 
 ### Video2X (CLI)
 

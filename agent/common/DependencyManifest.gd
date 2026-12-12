@@ -7,11 +7,11 @@ extends RefCounted
 
 const DEPENDENCY_DIR := ".dependency"
 const MANIFEST_REL_PATH := ".dependency/manifest.json"
-const SKILL_DEPENDENCY_MANAGER_PATH := ".agents/skills/dependency-manager.md"
+const SKILL_INSTRUCTIONS_PATH := ".agents/skills/AGENTS.md"
 const PYTHON := "python"
 const PYTHON_INSTALL_PROMPT := (
 	"The required Python runtime is not installed. Read and follow the dependency setup "
-	+ "instructions in " + SKILL_DEPENDENCY_MANAGER_PATH + " and install the Python runtime."
+	+ "instructions in " + SKILL_INSTRUCTIONS_PATH + " and install the Python runtime."
 )
 
 

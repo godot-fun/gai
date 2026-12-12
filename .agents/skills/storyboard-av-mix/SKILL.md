@@ -13,7 +13,7 @@ Pair Chinese video with Chinese VO and English video with English VO. Treat VO
 duration as immutable, retime video only, drop source video audio, and mux the
 matching narration.
 
-Read and follow [dependency-manager](../dependency-manager.md). Run batches only
+Read and follow [AGENTS.md](../AGENTS.md). Run batches only
 through `.agents/skills/storyboard-av-mix/scripts/mix.py`.
 
 ## Layout

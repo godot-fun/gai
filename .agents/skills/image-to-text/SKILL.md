@@ -14,7 +14,7 @@ Run the `ggml-org/Qwen3.8-27B-GGUF` Q4_K_M model locally with llama.cpp. Do not 
 
 ## Rules
 
-Read and follow [dependency-manager](../dependency-manager.md) before running commands.
+Read and follow [AGENTS.md](../AGENTS.md) before running commands.
 
 - Run `.agents/skills/image-to-text/scripts/image_to_text.py` through the default `python` manifest entry only.
 - Load the language model and multimodal projector only from `.dependency/qwen3.8-27b/model`.
