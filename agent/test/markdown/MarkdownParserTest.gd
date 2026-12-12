@@ -105,7 +105,9 @@ func code_fence_copy_test() -> void:
 	assert(result.code_blocks == [source, "partial"])
 	assert(result.bbcode.count("[table=2][cell shrink=false expand=1 ") == 2)
 	assert("⌨ Code" in result.bbcode)
-	assert('href="copy-code://0"' in result.bbcode and 'href="copy-code://1"' in result.bbcode)
+	assert(result.bbcode.count('href="copy-code://0"') == 2)
+	assert(result.bbcode.count('href="copy-code://1"') == 2)
+	assert("⌨ gdscript[/color][/url]" in result.bbcode and "⌨ Code[/color][/url]" in result.bbcode)
 	var links := MarkdownParser.to_bbcode("[link](copy-code://0) ![image](copy-code://1)")
 	assert("copy-code://" not in links.bbcode and links.images.is_empty())
 	pass

@@ -345,12 +345,16 @@ static func is_closing_fence(line: String, fence: String) -> bool:
 ## The code cell fills the label. The enclosing bubble supplies both side margins.
 static func format_code_fence_bbcode(code: String, language: String, index: int) -> String:
 	var title_color := to_bbcode_color(ThemeColor.accent_theme_color().lightened(Weights.w_3))
+	var copy_link := StringUtils.format(
+			"[url href=\"{}{}\" tooltip=\"{}\" underline=never]",
+			COPY_CODE_PREFIX, index, to_bbcode_option(I18n.t("common.copy_code"))
+	)
 	var title := StringUtils.format(
-			"[table=2][cell shrink=false expand=1 padding=0,0,12,0][color={}]{}{}[/color][/cell]" +
-			"[cell shrink=false][url href=\"{}{}\" tooltip=\"{}\" underline=never][color={}]⧉[/color][/url][/cell][/table]\n",
-			title_color, CODE_LANGUAGE_PREFIX,
+			"[table=2][cell shrink=false expand=1 padding=0,0,12,0]{}[color={}]{}{}[/color][/url][/cell]" +
+			"[cell shrink=false]{}[color={}]⧉[/color][/url][/cell][/table]\n",
+			copy_link, title_color, CODE_LANGUAGE_PREFIX,
 			escape_bbcode_literals(language) if not language.is_empty() else "Code",
-			COPY_CODE_PREFIX, index, to_bbcode_option(I18n.t("common.copy_code")), title_color
+			copy_link, title_color
 	)
 	return StringUtils.format(
 			"[table=1][cell shrink=false expand=1 bg={} padding={}]{}{}[/cell][/table]",
