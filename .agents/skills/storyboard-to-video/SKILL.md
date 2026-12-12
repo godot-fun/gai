@@ -1,7 +1,7 @@
 ---
 name: storyboard-to-video
 description: >-
-  Turn a storyboard-lines YAML and one voice sample into a narrated MP4 with visuals and music tailored to the dialogue.
+  Turn a storyboard-lines YAML and one voice sample into a narrated MP4 with synchronized visuals and an original AI-generated score.
   Use to convert storyboards into videos, add voice-overs to scripted dialogue, or time visuals to match narration.
 ---
 
@@ -41,16 +41,40 @@ Deliver a silent MP4 with no audio stream matching `total_duration`, including
 any titles and credits. If necessary, use [video-remove-audio](../video-remove-audio/SKILL.md).
 Fix timing in the visuals and preserve the narration.
 
-Use the user's requested music when supplied. Otherwise select or create music
-that suits the emotion and pacing, leaving room for speech. Pass the chosen
-track or playlist directory to `finish --bgm`. Use the built-in chord loop only
-when no suitable music is available. Keep the voice reference out of the score.
+## Score to picture
+
+Design the visuals and original AI score together on the narration timeline.
+Choose a few moments where sound can direct attention. Mark their absolute
+times in the rendered picture and decide what the viewer should feel at each.
+Listen to the actual delivery for pauses and stressed words.
+
+Shape musical phrases around the movement and emotional arc of the scene.
+A swell might follow a camera push, fall silent just before a reveal, then
+resolve as the subject comes into view. A rhythmic accent can land on an
+impact, while a sustained phrase can connect several cuts. Let quieter
+moments breathe. Avoid accenting every cut or restarting music at each line.
+Thin the arrangement under important words and let it open up in pauses.
+
+Compose through `total_duration` so the ending lands with the final visual
+gesture. Recheck musical cues against the rendered picture after timing edits.
+Choose the generation method freely, including writing an original composition
+and synthesizing it in code. Generate the sound from scratch. Do not search
+for, import, sample or adapt existing music, loops, recordings or prior scores.
+Use the voice reference only for speech.
+
+Write the generated music as `score.wav` beside the current `timeline.json`.
+Keep the generation source or prompt in the same run for review. If generation
+fails, try another original synthesis method. Never substitute an existing
+track or a preset fallback. Report any unresolved blocker before mixing.
 
 ## Finish and verify
 
 Run `finish` with the timeline and silent MP4. It checks video duration within
 one frame, adds [background music](../video-bgm/SKILL.md), mixes `voice.wav`
-and verifies the final streams. Review the opening, key cues and ending for
-sync and voice clarity. Return links to the final MP4, timeline, narration
-and available editable sources. Report duration, music choice and any
+and verifies the final streams. Watch and listen to the final mix at normal
+speed. Check whether each chosen accent lands on the intended action, the
+music supports emotional shifts and the narration stays clear. If a cue
+feels early, late or distracting, adjust the score or edit, remix and review.
+Return links to the final MP4, timeline, narration
+and available editable sources. Report duration, how the score was generated and any
 unverified steps.

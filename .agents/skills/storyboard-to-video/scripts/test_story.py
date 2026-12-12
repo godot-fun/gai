@@ -31,14 +31,6 @@ class StoryTest(unittest.TestCase):
             self.assertEqual(story.create_run_folder(source), project / "run-3")
             self.assertEqual(story.create_run_folder(root / "Storyboard_English.yaml"), root / "Storyboard_English")
 
-    def test_music_selection(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            playlist = story.music(root / "playlist")
-            self.assertEqual(story.music_directory(playlist, root), playlist)
-            with self.assertRaises(FileNotFoundError):
-                story.music_directory(root / "missing.wav", root)
-
     def test_pipeline(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -79,18 +71,24 @@ class StoryTest(unittest.TestCase):
                 self.assertEqual(voice.getnframes(), data["samples"])
                 self.assertEqual(voice.readframes(6000), bytes(12000))
 
-            theme = story.music(root / "music") / "bed.wav"
-            theme = theme.rename(theme.with_name("theme.wav"))
-            shutil.copy(out / "voice.wav", theme.parent / "unrelated.wav")
-            real_run(story.PYTHON, Path(story.__file__), "finish", timeline, silent, "--bgm", theme)
+            (root / "score.wav").touch()
+            (out / "unrelated.wav").touch()
+            with self.assertRaisesRegex(ValueError, "Generate a new original score"):
+                story.finish(timeline, silent)
+            self.assertFalse((out / "video-bgm").exists())
+            with wave.open(str(out / "score.wav"), "wb") as score:
+                score.setparams((1, 2, 24000, 0, "NONE", ""))
+                t = np.arange(round(duration * 24000)) / 24000
+                score.writeframes((8000 * np.sin(2 * np.pi * 220 * t)).astype("<i2").tobytes())
+            real_run(story.PYTHON, Path(story.__file__), "finish", timeline, silent)
             mix = out / "video-bgm"
-            self.assertEqual(list((mix / "score").iterdir()), [mix / "score/theme.wav"])
+            self.assertEqual(list((mix / "score").iterdir()), [mix / "score/score.wav"])
             self.assertTrue((mix / "final.mp4").is_file())
             with self.assertRaisesRegex(ValueError, "without audio streams"):
-                story.finish(timeline, mix / "final.mp4", None)
+                story.finish(timeline, mix / "final.mp4")
 
-            story.finish(timeline, silent, None)
-            self.assertTrue((out / "video-bgm-2/score/bed.wav").is_file())
+            story.finish(timeline, silent)
+            self.assertTrue((out / "video-bgm-2/score/score.wav").is_file())
             self.assertTrue((out / "video-bgm-2/final.mp4").is_file())
 
 

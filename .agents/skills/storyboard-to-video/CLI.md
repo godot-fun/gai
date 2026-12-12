@@ -14,19 +14,7 @@ Prepare beside the YAML in a folder named after its stem. If the folder already 
 
 Create a silent MP4 from `storyboard/Storyboard_Chinese/timeline.json` using the approach that best suits the narration. Use the actual video path in place of `storyboard/Storyboard_Chinese/video.mp4`. Keep `storyboard/Storyboard_Chinese/voice.wav` beside the timeline.
 
-Mix the selected track into the video along with the narration.
-
-```powershell
-.dependency/python/python.exe .agents/skills/storyboard-to-video/scripts/story.py finish storyboard/Storyboard_Chinese/timeline.json storyboard/Storyboard_Chinese/video.mp4 --bgm music/theme.wav
-```
-
-For a playlist, use a directory containing just the desired tracks in natural filename order.
-
-```powershell
-.dependency/python/python.exe .agents/skills/storyboard-to-video/scripts/story.py finish storyboard/Storyboard_Chinese/timeline.json storyboard/Storyboard_Chinese/video.mp4 --bgm storyboard/Storyboard_Chinese/score
-```
-
-When no suitable music is available, omit `--bgm` to generate a simple chord loop.
+Have the AI compose and synthesize a new score for this video. Save it as `score.wav` beside the current timeline. The mixer requires this file and accepts no external music path or playlist.
 
 ```powershell
 .dependency/python/python.exe .agents/skills/storyboard-to-video/scripts/story.py finish storyboard/Storyboard_Chinese/timeline.json storyboard/Storyboard_Chinese/video.mp4

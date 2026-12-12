@@ -4,7 +4,7 @@ Never use host python/py.
 Usage
 -----
 .dependency/python/python.exe .agents/skills/storyboard-to-video/scripts/story.py prepare Storyboard_Chinese.yaml voice.wav
-.dependency/python/python.exe .agents/skills/storyboard-to-video/scripts/story.py finish Storyboard_Chinese/timeline.json Storyboard_Chinese/video.mp4 --bgm theme.wav
+.dependency/python/python.exe .agents/skills/storyboard-to-video/scripts/story.py finish Storyboard_Chinese/timeline.json Storyboard_Chinese/video.mp4
 """
 import argparse
 import json
@@ -15,12 +15,9 @@ import wave
 from fractions import Fraction
 from pathlib import Path
 
-import numpy as np
-
 SKILLS = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SKILLS))
 sys.path.insert(0, str(SKILLS / "storyboard-lines/scripts"))
-from common.audio_utils import AUDIO_EXTENSIONS
 from common.cli_tools import resolve_ffmpeg, resolve_ffprobe
 from validate_storyboard import EMOTIONS, load_storyboard
 
@@ -94,34 +91,6 @@ def prepare(source, voice):
     print(timeline)
 
 
-def music(folder):
-    folder.mkdir()
-    t = np.arange(48000) / 24000
-    envelope = (1 - np.exp(-12*t)) * np.exp(-1.6*t) * np.minimum(1, (2-t)*10)
-    with wave.open(str(folder / "bed.wav"), "wb") as out:
-        out.setparams((1, 2, 24000, 0, "NONE", ""))
-        for chord in [(48,55,64,71), (45,52,60,67), (41,48,57,64), (43,50,57,62)]:
-            tones = sum(np.sin(2*np.pi*440*2**((n-69)/12)*t) for n in chord)
-            out.writeframes((tones*envelope*6200).astype("<i2").tobytes())
-    return folder
-
-
-def music_directory(bgm, work):
-    """Give video-bgm a folder containing only the selected music."""
-    if bgm is None:
-        return music(work / "score")
-    if bgm.is_dir():
-        return bgm
-    if not bgm.is_file():
-        raise FileNotFoundError(bgm)
-    if bgm.suffix.lower() not in AUDIO_EXTENSIONS:
-        raise ValueError(f"Unsupported music file: {bgm}")
-    score = work / "score"
-    score.mkdir()
-    shutil.copyfile(bgm, score / bgm.name)
-    return score
-
-
 def check_video(video, duration):
     streams = json.loads(subprocess.check_output([PROBE, "-v", "error",
         "-show_streams", "-of", "json", video]))["streams"]
@@ -133,20 +102,27 @@ def check_video(video, duration):
     return [s for s in streams if s["codec_type"] == "audio"]
 
 
-def finish(timeline, video, bgm):
+def finish(timeline, video):
     folder = timeline.parent
     duration = json.loads(timeline.read_text(encoding="utf8"))["total_duration"]
     if check_video(video, duration):
         raise ValueError("Expected a silent video without audio streams. Use video-remove-audio first.")
+    score = folder / "score.wav"
+    if not score.is_file() or score.is_symlink() or score.stat().st_nlink != 1:
+        raise ValueError(f"Generate a new original score for this run at {score}")
     work = folder / "video-bgm"
     index = 1
     while work.exists():
         index += 1
         work = folder / f"video-bgm-{index}"
     work.mkdir()
+    # video-bgm reads every track in its input directory. Isolate this run's score.
+    tracks = work / "score"
+    tracks.mkdir()
+    shutil.copyfile(score, tracks / score.name)
     bed = work / "music.mp4"
     run(PYTHON, SKILLS / "video-bgm/scripts/add_bgm.py", "--video", video,
-        "--audio", music_directory(bgm, work), "-o", bed)
+        "--audio", tracks, "-o", bed)
     final = work / "final.mp4"
     run(FF, "-v", "error", "-n", "-i", bed, "-i", folder / "voice.wav",
         "-filter_complex", "[1:a][0:a]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:level=0:latency=1[a]",
@@ -166,9 +142,8 @@ if __name__ == "__main__":
     last = commands.add_parser("finish")
     last.add_argument("timeline", type=Path)
     last.add_argument("video", type=Path, help="Silent MP4 matching the timeline duration")
-    last.add_argument("--bgm", type=Path, help="Selected track or playlist folder. Omit for a fallback chord loop.")
     args = parser.parse_args()
     if args.stage == "prepare":
         prepare(args.source, args.voice)
     else:
-        finish(args.timeline, args.video, args.bgm)
+        finish(args.timeline, args.video)
