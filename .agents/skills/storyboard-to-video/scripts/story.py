@@ -25,6 +25,7 @@ MANIFEST = json.loads(Path(".dependency/manifest.json").read_text(encoding="utf8
 PYTHON = MANIFEST["python"]["bin"]
 FF = resolve_ffmpeg(Path(__file__))
 PROBE = resolve_ffprobe(FF)
+TTS_EMOTION_SCALE = 0.3
 
 
 def run(*args):
@@ -38,8 +39,8 @@ def speech(row, voice, folder):
     emotion_args = []
     if row["emotion"] != "calm" and row["weight"] > 0:
         vector = ",".join(str(int(e == row["emotion"])) for e in EMOTIONS)
-        # Keep full narrative weights in the timeline and use only 10% for speech.
-        emotion_args = ["--emotion-vector", vector, "--emotion-weight", str(row["weight"] / 10)]
+        tts_weight = row["weight"] * TTS_EMOTION_SCALE
+        emotion_args = ["--emotion-vector", vector, "--emotion-weight", str(tts_weight)]
     run(MANIFEST["index-tts"]["bin"], SKILLS / "ai-text-to-speech/scripts/tts.py",
         "--voice", voice, "--text-file", script, *emotion_args, "--output", wav)
     run(PYTHON, SKILLS / "audio-trim/scripts/trim.py", "--audio", wav)

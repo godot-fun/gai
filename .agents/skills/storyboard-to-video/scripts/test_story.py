@@ -22,7 +22,7 @@ import story
 class StoryTest(unittest.TestCase):
     def test_voice_weights(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(story, "run") as run:
-            for emotion, weight, expected in [("calm", .9, None), ("sad", 0, None), ("happy", .6, .06), ("afraid", 1, .1)]:
+            for emotion, weight, expected in [("calm", .9, None), ("sad", 0, None), ("happy", .6, .18), ("afraid", 1, .3)]:
                 row = dict(id="01", text="Hello", emotion=emotion, weight=weight)
                 run.reset_mock()
                 story.speech(row, Path("voice.wav"), Path(tmp))

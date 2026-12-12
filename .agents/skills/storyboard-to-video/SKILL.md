@@ -25,7 +25,7 @@ end by 0.25 s, then joins the clips in order. Check the narration for clipped
 words and unnatural pauses. Keep `voice.wav` and `timeline.json` together.
 
 For voice consistency, calm or zero-weight lines use plain voice cloning.
-Other lines use 10% of the YAML weight for speech (maximum 0.10). Keep the
+Other lines use 30% of the YAML weight for speech (maximum 0.30). Keep the
 original weights in the timeline for visuals and music.
 
 ## Create the video
