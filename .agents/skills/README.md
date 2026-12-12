@@ -12,7 +12,7 @@ Batch asset tools — run from repo root; use each skill's bundled script when i
 | [Audio](#audio) | to-wav → trim → loudness → export / transcription | 10 skills |
 | [Image](#image) | to-png → inpaint → split → background → trim / resize | 9 skills |
 | [Video](#video) | mute / wav / split / BGM → 60fps → 4K → merge → compress / MP4 / OGV → publish | 13 skills |
-| [Storyboard](#storyboard) | Storyboard → HTML preview / video → mute / 60fps / 4K → merge → publish | 3 skills |
+| [Storyboard](#storyboard) | Storyboard → narrated video or external clips → post-production | 4 skills |
 | [Other](#other) | Naming, commits | 2 skills |
 
 ## AI
@@ -142,16 +142,14 @@ Source video (Veo / Gemini generated)
 
 ## Storyboard
 
-Video production pipeline: write bilingual narration, generate per-shot AI video, then merge and publish into a final film.
+Create a narrated video from a storyboard and voice sample, or process external clips individually before merging.
 
 ```
 Dialogue / narration
     ↓
 ① storyboard-lines — Storyboard_<Language>.yaml (dialogue, emotion, weight, one per language)
-    ├─ preview (optional)
-    │     ↓
-    │
-    └─ video branch
+    ├─ storyboard-to-video + voice sample → timed narration → visuals and music → final MP4
+    └─ external clips
           ↓
        ② Generate AI video (external; from prompts)
           ↓
@@ -173,6 +171,7 @@ Dialogue / narration
 | Skill | Purpose |
 |-------|---------|
 | [storyboard-lines](storyboard-lines/SKILL.md) | Dialogue → one YAML storyboard per language with IndexTTS2 emotions (multilingual lines) |
+| [storyboard-to-video](storyboard-to-video/SKILL.md) | YAML + voice sample → narration, JSON timeline and a video with synchronized visuals and music |
 | [html-text-to-animation](html-text-to-animation/SKILL.md) | Text, scripts, or narration → self-contained styled HTML animation |
 | [html-animation-to-video](html-animation-to-video/SKILL.md) | HTML animation → MP4 (fullscreen screen capture + NVENC, no frame files) |
 
