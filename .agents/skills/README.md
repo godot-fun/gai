@@ -144,7 +144,7 @@ Video production pipeline: write bilingual narration, generate per-shot AI video
 ```
 Dialogue / narration
     ↓
-① storyboard — Storyboard_<Language>.yaml (dialogue, emotion, weight)
+① storyboard-lines — Storyboard_<Language>.yaml (dialogue, emotion, weight, one per language)
     ├─ preview (optional)
     │     ↓
     │
@@ -169,7 +169,7 @@ Dialogue / narration
 
 | Skill | Purpose |
 |-------|---------|
-| [storyboard](storyboard/SKILL.md) | Dialogue → one YAML storyboard per language with IndexTTS2 emotions |
+| [storyboard-lines](storyboard-lines/SKILL.md) | Dialogue → one YAML storyboard per language with IndexTTS2 emotions (multilingual lines) |
 | [html-text-to-animation](html-text-to-animation/SKILL.md) | Text, scripts, or narration → self-contained styled HTML animation |
 | [html-animation-to-video](html-animation-to-video/SKILL.md) | HTML animation → MP4 (fullscreen screen capture + NVENC, no frame files) |
 

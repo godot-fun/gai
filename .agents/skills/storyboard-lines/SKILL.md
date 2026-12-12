@@ -1,11 +1,12 @@
 ---
-name: storyboard
+name: storyboard-lines
 description: >-
-  Splits dialogue into numbered shots with IndexTTS2 emotions, one YAML file per language.
-  Use for aligned storyboards from dialogue, narration or voice-over lines.
+  Splits dialogue into numbered storyboard lines with IndexTTS2 emotions, one YAML file per language.
+  Use for multilingual dialogue, narration or voice-over lines and aligned storyboard
+  shots per language.
 ---
 
-# Dialogue to storyboard
+# Dialogue to storyboard lines
 
 - Use requested languages, otherwise supplied parallel versions or Chinese and
   English by default. Translate only missing versions. Preserve wording and order.
@@ -17,7 +18,7 @@ description: >-
   and outputs exist, put the set in a new numbered subfolder.
 - For a video project, keep the set in a `storyboard/` folder so later steps
   read one place. Voice-over and video rendering are separate, external steps;
-  the boards carry only the spoken text, emotion and weight.
+  the lines carry only the spoken text, emotion and weight.
 
 ## Format
 

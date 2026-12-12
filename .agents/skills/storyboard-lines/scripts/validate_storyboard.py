@@ -5,9 +5,9 @@ Run from the repository root with the default Python and PyYAML.
 
 Usage
 -----
-    .dependency/python/python .agents/skills/storyboard/scripts/validate_storyboard.py output/Storyboard_Chinese.yaml
-    .dependency/python/python .agents/skills/storyboard/scripts/validate_storyboard.py output/Storyboard_Chinese.yaml output/Storyboard_English.yaml
-    .dependency/python/python .agents/skills/storyboard/scripts/validate_storyboard.py --help
+    .dependency/python/python .agents/skills/storyboard-lines/scripts/validate_storyboard.py output/Storyboard_Chinese.yaml
+    .dependency/python/python .agents/skills/storyboard-lines/scripts/validate_storyboard.py output/Storyboard_Chinese.yaml output/Storyboard_English.yaml
+    .dependency/python/python .agents/skills/storyboard-lines/scripts/validate_storyboard.py --help
 
 Checks
 ------
