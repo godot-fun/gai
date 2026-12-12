@@ -147,25 +147,23 @@ static func copy_to_clipboard(text: String) -> void:
 
 static func update_rich_text_label_text(markdown_label: MarkdownRichTextLabel, raw_text: String, markdown_enabled: bool) -> void:
 	markdown_label.raw_text = raw_text
-	if markdown_enabled:
-		var parse_result := MarkdownParser.to_bbcode(raw_text)
-		markdown_label.code_blocks = parse_result.code_blocks
-		# Enabling bbcode re-parses existing text; raw markdown may contain literal
-		# `[cell]` / `[table]` (e.g. in backticks) and crash RichTextLabel.
-		if parse_result.images.is_empty() and markdown_label.bbcode_enabled:
-			markdown_label.text = parse_result.bbcode
-		elif parse_result.images.is_empty():
-			markdown_label.bbcode_enabled = false
-			markdown_label.text = parse_result.bbcode
-			markdown_label.bbcode_enabled = true
-		else:
-			markdown_label.bbcode_enabled = true
-			MarkdownRender.render_markdown_with_images(markdown_label, parse_result)
-	else:
-		markdown_label.code_blocks = []
+	if not markdown_enabled:
+		markdown_label.code_blocks.clear()
 		if markdown_label.bbcode_enabled:
 			markdown_label.bbcode_enabled = false
 		markdown_label.text = raw_text
+		return
+
+	var result := MarkdownParser.to_bbcode(raw_text)
+	markdown_label.code_blocks = result.code_blocks
+	# Enabling BBCode reparses the current text. Replace raw Markdown first, as it
+	# may contain literal table tags that RichTextLabel cannot parse safely.
+	var has_images := not result.images.is_empty()
+	markdown_label.text = StringUtils.EMPTY if has_images else result.bbcode
+	if not markdown_label.bbcode_enabled:
+		markdown_label.bbcode_enabled = true
+	if has_images:
+		MarkdownRender.render_markdown_with_images(markdown_label, result)
 	pass
 
 ## Absolute path of the local file a Markdown link points at, or "" when the destination is not a
@@ -253,7 +251,7 @@ static func async_search_link_file(destination: String, markdown_body: MarkdownR
 ## files apart. [method create_rich_text_label] binds it, so every rendered body always passes one.
 static func handle_meta_clicked(meta: Variant, markdown_body: MarkdownRichTextLabel) -> void:
 	var url := str(meta).strip_edges()
-	if StringUtils.is_blank(url):
+	if url.is_empty():
 		return
 	if url.begins_with(MarkdownParser.COPY_CODE_PREFIX):
 		var suffix := url.trim_prefix(MarkdownParser.COPY_CODE_PREFIX)
