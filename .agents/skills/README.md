@@ -12,7 +12,7 @@ Batch asset tools — run from repo root; use each skill's bundled script when i
 | [Audio](#audio) | to-wav → trim → loudness → export / transcription | 10 skills |
 | [Image](#image) | to-png → inpaint → split → background → trim / resize | 9 skills |
 | [Video](#video) | mute / wav / split / BGM → 60fps → 4K → merge → compress / MP4 / OGV → publish | 13 skills |
-| [Storyboard](#storyboard) | Storyboard → HTML preview / video → VO → AV mix → merge → publish | 5 skills |
+| [Storyboard](#storyboard) | Storyboard → HTML preview / video → mute / 60fps / 4K → merge → publish | 3 skills |
 | [Other](#other) | Naming, commits | 2 skills |
 
 ## AI
@@ -139,7 +139,7 @@ Source video (Veo / Gemini generated)
 
 ## Storyboard
 
-Video production pipeline: write bilingual narration, generate per-shot AI video first, then VO, then mux and merge into a final film.
+Video production pipeline: write bilingual narration, generate per-shot AI video, then merge and publish into a final film.
 
 ```
 Dialogue / narration
@@ -148,31 +148,23 @@ Dialogue / narration
     ├─ preview (optional)
     │     ↓
     │
-    ├─ video branch
-    │     ↓
-    │  ② Generate AI video (external; from prompts)
-    │     ↓
-    │  ③ video-remove-audio — mute (drop source track before VO mux)
-    │     ↓
-    │  ④ video-to-60fps — RIFE interpolate to 60fps at source res (optional; skip if already 60)
-    │     ↓
-    │  ⑤ video-to-4k → Video/
-    │     ↓
-    │  ⑥ video-4k-normalization (optional)
-    │
-    └─ audio branch
+    └─ video branch
           ↓
-       ⑦ storyboard-to-video → Chinese/ + English/ WAVs (0.4 s edge pad included)
+       ② Generate AI video (external; from prompts)
           ↓
-       ⑧ audio-loudness-normalization
+       ③ video-remove-audio — mute (drop source track before mux)
+          ↓
+       ④ video-to-60fps — RIFE interpolate to 60fps at source res (optional; skip if already 60)
+          ↓
+       ⑤ video-to-4k → Video/
+          ↓
+       ⑥ video-4k-normalization (optional)
     ↓
-⑨ storyboard-av-mix — mux Video/ + Chinese|English/ → Video-Chinese/ + Video-English/
+⑦ video-merge ·or· video-merge-gpu → final film
     ↓
-⑩ video-merge ·or· video-merge-gpu → final film
+⑧ video-compress-to-size — re-encode under max size (optional)
     ↓
-⑪ video-compress-to-size — re-encode under max size (optional)
-    ↓
-⑫ video-publish — platform copy / covers
+⑨ video-publish — platform copy / covers
 ```
 
 | Skill | Purpose |
@@ -180,8 +172,6 @@ Dialogue / narration
 | [storyboard](storyboard/SKILL.md) | Dialogue → one YAML storyboard per language with IndexTTS2 emotions |
 | [html-text-to-animation](html-text-to-animation/SKILL.md) | Text, scripts, or narration → self-contained styled HTML animation |
 | [html-animation-to-video](html-animation-to-video/SKILL.md) | HTML animation → MP4 (fullscreen screen capture + NVENC, no frame files) |
-| [storyboard-to-video](storyboard-to-video/SKILL.md) | Chinese or English storyboard files → VO WAVs (IndexTTS2 batch; Chinese/ + English/; 0.4 s edge pad) |
-| [storyboard-av-mix](storyboard-av-mix/SKILL.md) | Video/ + Chinese/ + English/ → Video-Chinese/ + Video-English/ (retime to VO) |
 
 ## Other
 

@@ -15,6 +15,9 @@ description: >-
   English language names. Use the requested folder, otherwise the source folder
   or workspace for pasted lines. Preserve inputs. If replacement was not requested
   and outputs exist, put the set in a new numbered subfolder.
+- For a video project, keep the set in a `storyboard/` folder so later steps
+  read one place. Voice-over and video rendering are separate, external steps;
+  the boards carry only the spoken text, emotion and weight.
 
 ## Format
 
