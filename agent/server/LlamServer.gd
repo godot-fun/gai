@@ -2,6 +2,13 @@ class_name LlamServer
 extends Object
 
 ## Manages the built-in llama.cpp HTTP service used for local model capabilities.
+##
+## Windows GPU setup requires both the CUDA-enabled llama.cpp archive and its matching
+## runtime archive from the same release. For the CUDA 12 build, install
+## `cudart-llama-bin-win-cuda-12.4-x64.zip` beside `llama-server.exe` in
+## `.dependency/llama-cpp-gpu/`; the NVIDIA driver alone is not sufficient for this
+## portable build. Verify with `.dependency/llama-cpp-gpu/llama-server.exe --list-devices`.
+## If no CUDA device is reported, this class intentionally falls back to the CPU server.
 
 const SERVER_HOST: String = "127.0.0.1"
 const IDLE_TIMEOUT_SECONDS: int = 5 * 60
