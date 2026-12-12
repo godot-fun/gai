@@ -35,10 +35,13 @@ def speech(row, voice, folder):
     wav = folder / (row["id"] + ".wav")
     script = wav.with_suffix(".txt")
     script.write_text(row["text"], encoding="utf8")
-    vector = ",".join(str(int(e == row["emotion"])) for e in EMOTIONS)
+    emotion_args = []
+    if row["emotion"] != "calm" and row["weight"] > 0:
+        vector = ",".join(str(int(e == row["emotion"])) for e in EMOTIONS)
+        # Keep full narrative weights in the timeline and use only 10% for speech.
+        emotion_args = ["--emotion-vector", vector, "--emotion-weight", str(row["weight"] / 10)]
     run(MANIFEST["index-tts"]["bin"], SKILLS / "ai-text-to-speech/scripts/tts.py",
-        "--voice", voice, "--text-file", script, "--emotion-vector", vector,
-        "--emotion-weight", str(row["weight"]), "--output", wav)
+        "--voice", voice, "--text-file", script, *emotion_args, "--output", wav)
     run(PYTHON, SKILLS / "audio-trim/scripts/trim.py", "--audio", wav)
     trimmed = folder / "audio-trim" / wav.name
     run(PYTHON, SKILLS / "audio-pad/scripts/pad.py", "--audio", trimmed, "-p", "0.25")

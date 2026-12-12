@@ -20,6 +20,20 @@ import story
 
 
 class StoryTest(unittest.TestCase):
+    def test_voice_weights(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(story, "run") as run:
+            for emotion, weight, expected in [("calm", .9, None), ("sad", 0, None), ("happy", .6, .06), ("afraid", 1, .1)]:
+                row = dict(id="01", text="Hello", emotion=emotion, weight=weight)
+                run.reset_mock()
+                story.speech(row, Path("voice.wav"), Path(tmp))
+                args = run.call_args_list[0].args
+                self.assertEqual(row["weight"], weight)
+                if expected is None:
+                    self.assertNotIn("--emotion-vector", args)
+                    self.assertNotIn("--emotion-weight", args)
+                else:
+                    self.assertAlmostEqual(float(args[args.index("--emotion-weight") + 1]), expected)
+
     def test_project_folders(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
