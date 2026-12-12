@@ -64,19 +64,19 @@ $env:APPDATA = Join-Path $Root $DataDir
 # ---------------------------------------------------------------------------
 # Resolve Godot editor from dependency manifest
 # ---------------------------------------------------------------------------
-# Binary path: .dependency/manifest.json -> godot.bin (setup: agent/Dependency.md).
+# Binary path: .dependency/manifest.json -> godot.bin (setup: Dependency.md).
 
 $ManifestPath = Join-Path $Root ".dependency\manifest.json"
 
 if (-not (Test-Path -LiteralPath $ManifestPath)) {
-	Write-Host "Missing .dependency/manifest.json. See agent/Dependency.md" -ForegroundColor Red
+	Write-Host "Missing .dependency/manifest.json. See Dependency.md" -ForegroundColor Red
 	exit 1
 }
 
 $Manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
 $GodotEntry = $Manifest.godot
 if ($null -eq $GodotEntry -or -not $GodotEntry.populated) {
-	Write-Host "godot is not populated in .dependency/manifest.json. See agent/Dependency.md" -ForegroundColor Red
+	Write-Host "godot is not populated in .dependency/manifest.json. See Dependency.md" -ForegroundColor Red
 	exit 1
 }
 

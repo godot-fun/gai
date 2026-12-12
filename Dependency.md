@@ -6,11 +6,11 @@ Install additional tools when a skill needs them; each skill's `SKILL.md` descri
 
 ## Python
 
-Install and register per [`.agents/skills/dependency-manager.md`](../.agents/skills/dependency-manager.md).
+Install and register per [`.agents/skills/dependency-manager.md`](.agents/skills/dependency-manager.md).
 
 ## Node.js
 
-Install and register per [`.agents/skills/dependency-manager.md`](../.agents/skills/dependency-manager.md).
+Install and register per [`.agents/skills/dependency-manager.md`](.agents/skills/dependency-manager.md).
 
 ## Godot
 

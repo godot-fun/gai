@@ -41,7 +41,7 @@ git clone https://github.com/godot-fun/gai.git && cd gai
 
 **2. Dependencies**
 
-Hand [`agent/Dependency.md`](agent/Dependency.md) to a coding agent — it provisions Godot, Python, and Node.js into `.dependency/`. Then install the browser service:
+Hand [`Dependency.md`](Dependency.md) to a coding agent — it provisions Godot, Python, and Node.js into `.dependency/`. Then install the browser service:
 
 ```bash
 .dependency/node/npm.cmd install --prefix web
