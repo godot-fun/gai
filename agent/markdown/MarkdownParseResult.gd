@@ -3,6 +3,7 @@ extends RefCounted
 
 
 var bbcode: String = ""
+var code_blocks: Array[String] = []
 var images: Array[MarkdownImage] = []
 
 

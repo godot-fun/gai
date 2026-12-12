@@ -2,6 +2,7 @@
   "locale": "en",
   "common": {
     "copy": "Copy",
+    "copy_code": "Copy code",
     "copied": "Copied",
     "delete": "Delete",
     "resume": "Resume",

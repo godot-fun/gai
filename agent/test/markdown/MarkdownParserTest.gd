@@ -99,6 +99,36 @@ func blank_lines_preserved_test() -> void:
 	pass
 
 
+func code_fence_copy_test() -> void:
+	var source := "    [b]literal[/b]  \n\n\tend "
+	var result := MarkdownParser.to_bbcode("~~~gdscript\n" + source + "\n~~~\n~~~\npartial")
+	assert(result.code_blocks == [source, "partial"])
+	assert(result.bbcode.count("[table=2][cell shrink=false expand=1 ") == 2)
+	assert("⌨ Code" in result.bbcode)
+	assert('href="copy-code://0"' in result.bbcode and 'href="copy-code://1"' in result.bbcode)
+	var links := MarkdownParser.to_bbcode("[link](copy-code://0) ![image](copy-code://1)")
+	assert("copy-code://" not in links.bbcode and links.images.is_empty())
+	pass
+
+
+func code_fence_stream_update_test() -> void:
+	var label := MarkdownRichTextLabel.new()
+	MarkdownHelper.update_rich_text_label_text(label, "~~~\npart", true)
+	assert(label.code_blocks == ["part"])
+	MarkdownHelper.update_rich_text_label_text(label, "~~~\npartial\n~~~", true)
+	assert(label.code_blocks == ["partial"])
+	var visible_text := label.get_parsed_text()
+	assert("partial" in visible_text and "⧉" in visible_text)
+	var title_color := MarkdownParser.to_bbcode_color(ThemeColor.accent_theme_color().lightened(Weights.w_3))
+	assert("[color=" + title_color + "]⧉[/color]" in label.text)
+	assert(I18n.t("common.copy_code") not in visible_text)
+	assert('tooltip="' + I18n.t("common.copy_code") + '"' in label.text)
+	MarkdownHelper.update_rich_text_label_text(label, "plain", false)
+	assert(label.code_blocks.is_empty())
+	label.free()
+	pass
+
+
 func code_fence_blank_lines_test() -> void:
 	var bbcode := MarkdownParser.to_bbcode("```\nline1\n\nline2\n```").bbcode
 	assert("[table=1]" in bbcode)
@@ -117,9 +147,9 @@ func code_block_bg_themed_test() -> void:
 	pass
 
 
-func code_fence_right_gutter_test() -> void:
+func code_fence_full_width_test() -> void:
 	var bbcode := MarkdownParser.to_bbcode("```\nx\n```").bbcode
-	assert(bbcode.begins_with("[table=1][cell padding=" + MarkdownParser.CODE_BLOCK_RIGHT_GUTTER + "]"))
+	assert(bbcode.begins_with("[table=1][cell shrink=false expand=1 bg="))
 	assert(bbcode.ends_with("[/cell][/table]"))
 	pass
 

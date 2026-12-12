@@ -14,6 +14,7 @@ extends RichTextLabel
 ## Markdown this body was rendered from. Two files can share a name, and a link click has to know which
 ## one holds this very text; the rendered text itself has already lost its markers.
 var raw_text: String = ""
+var code_blocks: Array[String] = []
 
 
 func _init() -> void:

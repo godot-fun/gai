@@ -149,6 +149,7 @@ static func update_rich_text_label_text(markdown_label: MarkdownRichTextLabel, r
 	markdown_label.raw_text = raw_text
 	if markdown_enabled:
 		var parse_result := MarkdownParser.to_bbcode(raw_text)
+		markdown_label.code_blocks = parse_result.code_blocks
 		# Enabling bbcode re-parses existing text; raw markdown may contain literal
 		# `[cell]` / `[table]` (e.g. in backticks) and crash RichTextLabel.
 		if parse_result.images.is_empty() and markdown_label.bbcode_enabled:
@@ -161,6 +162,7 @@ static func update_rich_text_label_text(markdown_label: MarkdownRichTextLabel, r
 			markdown_label.bbcode_enabled = true
 			MarkdownRender.render_markdown_with_images(markdown_label, parse_result)
 	else:
+		markdown_label.code_blocks = []
 		if markdown_label.bbcode_enabled:
 			markdown_label.bbcode_enabled = false
 		markdown_label.text = raw_text
@@ -252,6 +254,13 @@ static func async_search_link_file(destination: String, markdown_body: MarkdownR
 static func handle_meta_clicked(meta: Variant, markdown_body: MarkdownRichTextLabel) -> void:
 	var url := str(meta).strip_edges()
 	if StringUtils.is_blank(url):
+		return
+	if url.begins_with(MarkdownParser.COPY_CODE_PREFIX):
+		var suffix := url.trim_prefix(MarkdownParser.COPY_CODE_PREFIX)
+		var index := suffix.to_int()
+		if suffix == str(index) and index >= 0 and index < markdown_body.code_blocks.size():
+			DisplayServer.clipboard_set(markdown_body.code_blocks[index])
+			Alert.alert(I18n.t("common.copied"), Colors.success)
 		return
 	var lower := url.to_lower()
 	if lower.begins_with("javascript:") or lower.begins_with("data:"):

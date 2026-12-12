@@ -93,16 +93,11 @@ const CATEGORY_PREFIXES := {
 ## Language label at the top of a fenced block. It stays a text glyph: the fence is one colored cell,
 ## and a file icon there would say nothing about the language.
 const CODE_LANGUAGE_PREFIX := "⌨ "
+const COPY_CODE_PREFIX := "copy-code://"
 const TABLE_CELL_PADDING := "0,4,0,4"
 const CODE_BLOCK_PADDING := "6,6,6,6"
 const BLOCKQUOTE_BAR_PADDING := "2,0,0,0"
 const BLOCKQUOTE_BODY_PADDING := "6,0,0,0"
-# RichTextLabel paints a `[cell]` background `padding + table_h_separation` wider than
-# the column it sits in (`RichTextLabel::_set_table_size`), so a one-column `expand=1`
-# cell runs past the label's right edge and the fill lands under the bubble's right
-# margin while the left one stays visible. Padding here is left, top, right, bottom:
-# the gutter reserves that spill so the fill ends on the label box.
-const CODE_BLOCK_RIGHT_GUTTER := "0,0,16,0"
 # Thin spaces either side of the chip, *outside* its box: the box reaches
 # [constant ControlSize.border_md] past the glyphs, which eats the space markdown authors
 # type around the backticks, so the code ends up glued to the prose. This is what gives the
@@ -177,7 +172,9 @@ static func to_bbcode(markdown: String) -> MarkdownParseResult:
 				i += 1
 			if i < lines.size():
 				i += 1
-			out.append(format_code_fence_bbcode(FileUtils.NEWLINE_LF.join(code_lines), language))
+			var code := FileUtils.NEWLINE_LF.join(code_lines)
+			out.append(format_code_fence_bbcode(code, language, result.code_blocks.size()))
+			result.code_blocks.append(code)
 			continue
 
 		# --- / *** / ___  →  [hr width=100% …]
@@ -345,25 +342,22 @@ static func is_closing_fence(line: String, fence: String) -> bool:
 	return true
 
 
-## One full-width code cell wrapped in an outer gutter-preserving cell.
-static func format_code_fence_bbcode(code: String, language: String = StringUtils.EMPTY) -> String:
-	var title := StringUtils.EMPTY
-	if StringUtils.is_not_empty(language):
-		title = StringUtils.format(
-				"[color={}]{}{}[/color]\n",
-				to_bbcode_color(ThemeColor.accent_theme_color().lightened(Weights.w_3)), CODE_LANGUAGE_PREFIX, escape_bbcode_literals(language)
-		)
-	var block := StringUtils.format(
+## The code cell fills the label. The enclosing bubble supplies both side margins.
+static func format_code_fence_bbcode(code: String, language: String, index: int) -> String:
+	var title_color := to_bbcode_color(ThemeColor.accent_theme_color().lightened(Weights.w_3))
+	var title := StringUtils.format(
+			"[table=2][cell shrink=false expand=1 padding=0,0,12,0][color={}]{}{}[/color][/cell]" +
+			"[cell shrink=false][url href=\"{}{}\" tooltip=\"{}\" underline=never][color={}]⧉[/color][/url][/cell][/table]\n",
+			title_color, CODE_LANGUAGE_PREFIX,
+			escape_bbcode_literals(language) if not language.is_empty() else "Code",
+			COPY_CODE_PREFIX, index, to_bbcode_option(I18n.t("common.copy_code")), title_color
+	)
+	return StringUtils.format(
 			"[table=1][cell shrink=false expand=1 bg={} padding={}]{}{}[/cell][/table]",
 			to_bbcode_color(Colors.surface_container_high),
 			CODE_BLOCK_PADDING,
 			title,
 			wrap_code(code)
-	)
-	return StringUtils.format(
-			"[table=1][cell padding={}]{}[/cell][/table]",
-			CODE_BLOCK_RIGHT_GUTTER,
-			block
 	)
 
 
@@ -744,11 +738,15 @@ static func replace_inline_match(
 		InlineReplacement.IMAGE:
 			var alt_text := match.get_string(1)
 			var image_url := parse_link_destination(match.get_string(2))
+			if image_url.begins_with(COPY_CODE_PREFIX):
+				return protect(parts, escape_bbcode_literals(alt_text))
 			var url := escape_bbcode_literals(image_url)
 			result.images.append(MarkdownParseResult.MarkdownImage.new(alt_text, image_url))
 			return protect(parts, StringUtils.format("[img]{}[/img]", url))
 		InlineReplacement.LINK:
 			var link_destination := parse_link_destination(match.get_string(2))
+			if link_destination.begins_with(COPY_CODE_PREFIX):
+				return protect(parts, escape_bbcode_literals(match.get_string(1)))
 			var label := get_link_prefix(link_destination) + inline_body(match.get_string(1), parts, result)
 			var destination := to_bbcode_option(link_destination)
 			return protect(parts, StringUtils.format(
