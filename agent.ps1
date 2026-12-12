@@ -121,14 +121,14 @@ if ($null -ne $RunningAgent) {
 # ---------------------------------------------------------------------------
 # Runs before the import step so assets and scripts pulled in this launch are
 # imported by the same run. Never blocks startup: a missing git, a dirty tree,
-# a detached HEAD, or an unreachable remote only prints a warning and the app
-# starts from the local checkout. Fast-forward only — a diverged branch is left
-# alone instead of creating a merge commit or overwriting local work.
+# a detached HEAD, or an unreachable remote skips the update and the app starts
+# from the local checkout. Fast-forward only — a diverged branch is left alone
+# instead of creating a merge commit or overwriting local work.
 
 Write-Step "Update code (git pull --ff-only)"
 
 # Only a successful fast-forward counts as "done"; every other outcome starts the
-# app from the local checkout and reports itself as "skipped" with a note above.
+# app from the local checkout and reports itself as "skipped".
 $PullStatus = "skipped"
 
 $Git = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -137,17 +137,13 @@ if ($null -eq $Git) {
 } else {
 	# GIT_TERMINAL_PROMPT=0 keeps a private remote from blocking on a credential
 	# prompt: it fails fast and the app starts from the local checkout.
-	# No dirty-tree check: --ff-only already aborts (leaving files untouched)
-	# when incoming commits would overwrite local edits. Not a repo, detached
-	# HEAD, offline, or a diverged branch fail the same way.
+	# stderr is discarded so a failed pull skips without printing git errors.
 	$PreviousPrompt = $env:GIT_TERMINAL_PROMPT
 	$env:GIT_TERMINAL_PROMPT = "0"
 	try {
-		& $Git.Source -C $Root pull --ff-only
+		& $Git.Source -C $Root pull --ff-only 2>$null
 		if ($LASTEXITCODE -eq 0) {
 			$PullStatus = "done"
-		} else {
-			Write-StepNote "git pull failed, starting from local code"
 		}
 	} finally {
 		$env:GIT_TERMINAL_PROMPT = $PreviousPrompt
