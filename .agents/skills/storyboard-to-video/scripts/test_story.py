@@ -20,6 +20,17 @@ import story
 
 
 class StoryTest(unittest.TestCase):
+    def test_project_folders(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "Storyboard_Chinese.yaml"
+            project = story.create_run_folder(source)
+            self.assertEqual(project, root / "Storyboard_Chinese")
+            (project / "voice.wav").touch()
+            self.assertEqual(story.create_run_folder(source), project / "run-2")
+            self.assertEqual(story.create_run_folder(source), project / "run-3")
+            self.assertEqual(story.create_run_folder(root / "Storyboard_English.yaml"), root / "Storyboard_English")
+
     def test_music_selection(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -41,7 +52,7 @@ class StoryTest(unittest.TestCase):
                 "-select_streams", "v:0", "-show_entries", "stream=duration", "-of", "csv=p=0", silent]))
             with self.assertRaisesRegex(ValueError, "more than one frame"):
                 story.check_video(silent, duration + 1)
-            out = root / "out"
+            out = root / "Storyboard_English"
             real_run = story.run
 
             def simulate_tts(*args):
@@ -56,7 +67,7 @@ class StoryTest(unittest.TestCase):
                     wav.writeframes(bytes(4800) + tone.tobytes() + bytes(4800))
 
             with patch.object(story, "run", simulate_tts):
-                story.prepare(source, story.SKILLS / "fixtures/audio/han.wav", out)
+                story.prepare(source, story.SKILLS / "fixtures/audio/han.wav")
             timeline = out / "timeline.json"
             data = json.loads(timeline.read_text())
             a, b = data["shots"]

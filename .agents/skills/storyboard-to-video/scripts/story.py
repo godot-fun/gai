@@ -4,7 +4,7 @@ Never use host python/py.
 Usage
 -----
 .dependency/python/python.exe .agents/skills/storyboard-to-video/scripts/story.py prepare Storyboard_Chinese.yaml voice.wav
-.dependency/python/python.exe .agents/skills/storyboard-to-video/scripts/story.py finish storyboard-to-video/timeline.json video.mp4 --bgm theme.wav
+.dependency/python/python.exe .agents/skills/storyboard-to-video/scripts/story.py finish Storyboard_Chinese/timeline.json Storyboard_Chinese/video.mp4 --bgm theme.wav
 """
 import argparse
 import json
@@ -48,11 +48,24 @@ def speech(row, voice, folder):
     return trimmed.parent / "audio-pad" / wav.name
 
 
-def prepare(source, voice, folder):
+def create_run_folder(source):
+    project = source.with_suffix("")
+    project.mkdir(exist_ok=True)
+    if not any(project.iterdir()):
+        return project
+    index = 2
+    while (project / f"run-{index}").exists():
+        index += 1
+    folder = project / f"run-{index}"
+    folder.mkdir()
+    return folder
+
+
+def prepare(source, voice):
     data = load_storyboard(source)
     if not voice.is_file():
         raise FileNotFoundError(voice)
-    folder.mkdir(parents=True)
+    folder = create_run_folder(source)
     raw = folder / "ai-text-to-speech"
     raw.mkdir()
     cursor = 0
@@ -150,13 +163,12 @@ if __name__ == "__main__":
     first = commands.add_parser("prepare")
     first.add_argument("source", type=Path)
     first.add_argument("voice", type=Path)
-    first.add_argument("--output", type=Path)
     last = commands.add_parser("finish")
     last.add_argument("timeline", type=Path)
     last.add_argument("video", type=Path, help="Silent MP4 matching the timeline duration")
     last.add_argument("--bgm", type=Path, help="Selected track or playlist folder. Omit for a fallback chord loop.")
     args = parser.parse_args()
     if args.stage == "prepare":
-        prepare(args.source, args.voice, args.output or args.source.parent / "storyboard-to-video")
+        prepare(args.source, args.voice)
     else:
         finish(args.timeline, args.video, args.bgm)

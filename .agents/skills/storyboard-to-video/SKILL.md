@@ -13,7 +13,12 @@ voice sample per language. Follow [repository rules](../AGENTS.md) and the
 
 ## Prepare the narration
 
-Run `prepare` in a fresh output folder. It validates the YAML, generates one
+Run `prepare`. The project folder sits beside the YAML and uses its filename
+without the extension. If nonempty, a new run goes under `run-2`, `run-3`, etc.
+Use the printed timeline's parent for all generated assets, editable sources,
+renders, music and mixes. Leave input files in place.
+
+The script validates the YAML, generates one
 [voice clip](../ai-text-to-speech/SKILL.md) per ID using its emotion and weight,
 [trims](../audio-trim/SKILL.md) both ends, [pads](../audio-pad/SKILL.md) each
 end by 0.25 s, then joins the clips in order. Check the narration for clipped
