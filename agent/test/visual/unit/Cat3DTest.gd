@@ -1,6 +1,96 @@
 extends RefCounted
 
 
+const Stories := Cat3D.Actor.Stories
+
+
+static func story_schedule_test() -> void:
+	var story := Stories.new()
+	story.rng.seed = 42
+	story.advance(36.0, true, false, false, -1.0)
+	assert(story.beat == Stories.Beat.NONE)
+	story.advance(0.1, false, true, true, -1.0)
+	assert(story.beat == Stories.Beat.BREAK)
+	assert(story.effort == 0.0 and story.break_due > story.clock + 90.0)
+	story.advance(0.45, true, false, false, -1.0)
+	assert(story.beat == Stories.Beat.NONE)
+	story.start(Stories.Beat.BUTTERFLY)
+	for i in 100:
+		assert(story.choose() in [Stories.Beat.NOTE, Stories.Beat.FIREFLY])
+	story.clock = story.rare_due
+	var fish := false
+	for i in 100:
+		var choice := story.choose()
+		assert(choice != Stories.Beat.BUTTERFLY)
+		fish = fish or choice == Stories.Beat.FISH
+	assert(fish)
+	story.start(Stories.Beat.FISH)
+	story.start(Stories.Beat.FIREFLY)
+	assert(story.choose() == Stories.Beat.NOTE)
+	pass
+
+
+static func story_session_cooldown_test() -> void:
+	var last_time := Stories.next_rare_ms
+	var last_event := Stories.recent_rare
+	var last_prop := Stories.recent_prop
+	var first := Stories.new()
+	first.begin_session()
+	first.start(Stories.Beat.FISH)
+	var second := Stories.new()
+	second.begin_session()
+	var remaining := second.rare_due
+	var recent := second.last_rare
+	Stories.next_rare_ms = last_time
+	Stories.recent_rare = last_event
+	Stories.recent_prop = last_prop
+	assert(remaining > 179.0 and remaining <= 180.0)
+	assert(recent == Stories.Beat.FISH)
+	pass
+
+
+static func work_break_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	const STEP := 1.0 / 60.0
+	actor.story.effort = 35.0
+	var cleaned := false
+	var groomed := false
+	var pressed := Vector2i.ZERO
+	for i in 300:
+		actor.pose(Cat3D.Mood.THINK, i * STEP, 5.0 + i * STEP, STEP)
+		if actor.story.rub > 0.9:
+			cleaned = cleaned or actor.lids[1].visible
+		if actor.story.comb > 0.9:
+			groomed = groomed or actor.paws[0].rotation.x < -2.5
+		for j in 2:
+			if actor.keys[actor.key_targets[j]].position.y < 0.46:
+				pressed[j] += 1
+	assert(cleaned and groomed and pressed.x > 0 and pressed.y > 0)
+	assert(actor.story.beat == Stories.Beat.NONE)
+	actor.free()
+	pass
+
+
+static func story_interruption_test() -> void:
+	const STEP := 1.0 / 60.0
+	for kind in [Stories.Beat.NOTE, Stories.Beat.FIREFLY, Stories.Beat.FISH, Stories.Beat.BUTTERFLY, Stories.Beat.BREAK]:
+		var actor := Cat3D.Actor.new()
+		actor._ready()
+		actor.story.start(kind)
+		for i in 125:
+			actor.pose(Cat3D.Mood.REST, i * STEP, i * STEP, STEP)
+		assert(actor.story.weight > 0.95)
+		for i in 24:
+			var last := actor.paws[1].rotation
+			actor.pose(Cat3D.Mood.TYPE, (125 + i) * STEP, i * STEP, STEP)
+			assert(actor.paws[1].rotation.distance_to(last) < 0.15)
+		assert(actor.story.weight == 0.0 and actor.story.beat == Stories.Beat.NONE)
+		assert(actor.story.taps == Vector2.ZERO and actor.story.swat == 0.0)
+		actor.free()
+	pass
+
+
 static func independent_cat_test() -> void:
 	var cat := VisualControl.create_effect(VisualControl.Type.CAT_3D) as Cat3D
 	assert(cat != null)

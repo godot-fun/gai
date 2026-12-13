@@ -7,6 +7,8 @@ const SPEEDS := [0.25, 0.5, 1.0, 2.0]
 const TOOLS := ["Read", "Glob", "Grep", "Write", "Edit", "Bash", "WebSearch", "WebFetch", "ReadImage", "Audio"]
 const RAPID := ["Read", "Glob", "Grep", "Edit", "Bash", "Read"]
 const DURATIONS := [3, 2, 6, 9, 5, 2]
+const Beat := Cat3D.Actor.Stories.Beat
+const STORIES := {"Break": Beat.BREAK, "Note": Beat.NOTE, "Firefly": Beat.FIREFLY, "Butterfly": Beat.BUTTERFLY, "Fish": Beat.FISH}
 const IDLE := {"Tail watch": 21.0, "Bell": 39.9, "Mouse play": 25.35, "Knead": 12.8, "Wash": 30.9, "Stretch": 48.8, "Yawn": 67.8, "Sleep": 176.0}
 const ENDINGS := ["Quick", "Long", "Relief", "Proud"]
 const STEP := 1.0 / 60.0
@@ -54,7 +56,7 @@ func _ready() -> void:
 	layout.add_child(heading)
 	var controls := HFlowContainer.new()
 	layout.add_child(controls)
-	for item in Mood.keys() + TOOLS + IDLE.keys() + ENDINGS + ["Workday", "Review", "Fast retry", "Parallel", "Stream", "Rapid", "Stress", "Retry", "Repeated failure", "Cover", "Wake", "Insight", "Long wait"]:
+	for item in Mood.keys() + TOOLS + STORIES.keys() + ["Overtime", "Interrupt"] + IDLE.keys() + ENDINGS + ["Workday", "Review", "Fast retry", "Parallel", "Stream", "Rapid", "Stress", "Retry", "Repeated failure", "Cover", "Wake", "Insight", "Long wait"]:
 		choice.add_item(item)
 	for value in SPEEDS:
 		speed.add_item(str(value) + "x")
@@ -162,6 +164,8 @@ func restart() -> void:
 	view.add_child(cat)
 	cat.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	cat.actor.random.seed = 42
+	cat.actor.story.rng.seed = 42
+	cat.actor.story.due = INF
 	cat.set_visual_visible(true, false)
 	cat.layout_stage()
 	cat.set_process(false)
@@ -176,6 +180,11 @@ func restart() -> void:
 	head_pixel_step = 0.0
 	if scenario in TOOLS or scenario == "Long wait":
 		cat.on_tool_execution_start(1, "preview", "Read" if scenario == "Long wait" else scenario, {})
+	elif STORIES.has(scenario) or scenario == "Interrupt":
+		cat.actor.story.start(STORIES.get(scenario, Beat.FIREFLY))
+	elif scenario == "Overtime":
+		cat.task_started = -65.0
+		cat.react(Mood.CELEBRATE)
 	elif IDLE.has(scenario):
 		cat.age = IDLE[scenario]
 	elif scenario in ENDINGS:
@@ -251,6 +260,8 @@ func advance_workday() -> void:
 func advance_frame() -> void:
 	if scenario == "Workday":
 		advance_workday()
+	elif scenario == "Interrupt" and frame == 137:
+		cat.on_tool_execution_start(1, "new", "Edit", {})
 	elif scenario == "Review":
 		match frame:
 			0: cat.on_tool_execution_start(1, "doc", "Read", {})
@@ -358,7 +369,7 @@ func check_frames() -> void:
 	play.button_pressed = true
 	var errors := 0
 	var count := 0
-	var cases := {"Workday": 1050, "Review": 360, "Tail watch": 144, "Bell": 144, "Mouse play": 192, "Fast retry": 144, "Parallel": 360, "Stream": 240, "Stress": 300, "ReadImage": 60, "Audio": 60, "Insight": 240, "Retry": 240, "Rapid": 120, "Grep": 180, "Read": 300, "THINK": 390, "Cover": 60, "Proud": 120, "Wake": 120}
+	var cases := {"Break": 300, "Note": 270, "Firefly": 282, "Butterfly": 282, "Fish": 270, "Interrupt": 240, "Overtime": 120, "Workday": 1050, "Review": 360, "Tail watch": 144, "Bell": 144, "Mouse play": 192, "Fast retry": 144, "Parallel": 360, "Stream": 240, "Stress": 300, "ReadImage": 60, "Audio": 60, "Insight": 240, "Retry": 240, "Rapid": 120, "Grep": 180, "Read": 300, "THINK": 390, "Cover": 60, "Proud": 120, "Wake": 120}
 	for resolution in SIZES:
 		view.size = resolution
 		for i in choice.item_count:

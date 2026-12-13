@@ -7,6 +7,7 @@ const MIN_STAGE_WIDTH := 144.0
 const CAMERA_SIZE := 4.25
 const RENDER_SUPERSAMPLING := 2.0
 const Actor := preload("res://agent/views/visuals/cat_3d/CatActor.gd")
+const StoryLayer := preload("res://agent/views/visuals/cat_3d/CatStoryLayer.gd")
 const Bubble := preload("res://agent/views/visuals/cat_3d/CatBubble.gd")
 const Effects = preload("res://agent/views/visuals/cat_3d/CatEffects.gd")
 
@@ -59,6 +60,7 @@ var rapid_count := 0
 var success_at := -10.0
 var burst_until := -10.0
 var target_rate := 30.0
+var story_layer: StoryLayer
 
 
 func _ready() -> void:
@@ -75,6 +77,8 @@ func _ready() -> void:
 	screen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	screen.texture = stage.get_texture()
 	add_child(screen)
+	story_layer = StoryLayer.new()
+	screen.add_child(story_layer)
 	bubble = Bubble.new()
 	bubble.design_width = STAGE_SIZE.x
 	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -122,6 +126,7 @@ func react(next: Actor.Mood) -> void:
 		effects.paw_trail = duration >= 15.0
 		if actor != null:
 			actor.celebration_strength = clampf(0.67 + 0.022 * duration + 0.048 * successes, 0.68, 1.05)
+			actor.story.finish_rub = duration >= 45.0 and failures == 0
 			actor.ending = Actor.Ending.NORMAL
 			if failures > 0:
 				actor.ending = Actor.Ending.RELIEF
@@ -151,6 +156,8 @@ func on_agent_start(_session_id: int) -> void:
 	if actor != null:
 		actor.failure_streak = 0
 		actor.retry_at = -10.0
+		actor.story.begin_session()
+		actor.story.finish_rub = false
 	failed_tool = ""
 	result_failed = false
 	recovered_result = false
@@ -358,6 +365,18 @@ func _process(delta: float) -> void:
 		effects.impact_age = actor.impact_age
 		effects.present(pose, elapsed, age, elapsed - last_pose_time, actor.sleep_depth)
 		frame_camera(elapsed - last_pose_time)
+		var pin := Vector2.ZERO
+		match actor.story.beat:
+			Actor.Stories.Beat.BREAK:
+				for i in 2:
+					story_layer.contacts[i] = project(actor.keys[actor.key_targets[i]].global_position)
+			Actor.Stories.Beat.NOTE: pin = project(actor.tuft.global_position) - Vector2(0, 10)
+			Actor.Stories.Beat.FIREFLY: pin = project(actor.wrists[1].to_global(Vector3(0, -0.15, 0))) - Vector2(0, 30)
+			Actor.Stories.Beat.BUTTERFLY: pin = project(actor.head.to_global(Vector3(0, -0.11, 0.89)))
+			Actor.Stories.Beat.FISH:
+				story_layer.monitor = project(actor.display.global_position)
+				pin = project(actor.wrists[1].to_global(Vector3(0, -0.15, 0))) - Vector2(0, 34)
+		story_layer.present(actor.story, pin, effects.unit)
 		var face := project(actor.head.global_position)
 		var overlap := 1.0 - smoothstep(283.0, 346.0, face.x)
 		bubble.clearance = lerpf(bubble.clearance, maxf(overlap, actor.inspect), 1.0 - exp(-(elapsed - last_pose_time) * 19.0))
