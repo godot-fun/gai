@@ -183,7 +183,7 @@ static func set_max_turns(turns: int) -> void:
 # ------------------------------------------- Context image limit ------------------------------------------------------
 
 const MAX_CONTEXT_IMAGES_KEY := "agent_max_context_images"
-const DEFAULT_MAX_CONTEXT_IMAGES := 3
+const DEFAULT_MAX_CONTEXT_IMAGES := 6
 const MIN_MAX_CONTEXT_IMAGES := 1
 const MAX_MAX_CONTEXT_IMAGES := 20
 
