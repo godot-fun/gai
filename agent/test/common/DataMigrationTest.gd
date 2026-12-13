@@ -2,8 +2,8 @@ extends RefCounted
 
 ## DataMigrationManager — marker record, source validation, the copy and the replace.
 ##
-## Every test works inside `user://data_migration_test/`; tests that settle the marker or the shared
-## data folder snapshot them first, so the machine's real migration state is never touched.
+## Every test works inside `user://data_migration_test/`; the marker record and the shared data folder
+## are repointed there, so this machine's real migration state is never touched.
 
 const TEST_ROOT := "user://data_migration_test"
 
@@ -14,26 +14,30 @@ static func create_temp_dir(name: String) -> String:
 	return path
 
 
+## Throwaway record path inside the test folder, so a test can settle the marker without touching
+## this machine's real record.
+static func temp_marker_path() -> String:
+	return FileUtils.globalize_writable_path(TEST_ROOT.path_join("marker_" + str(IdUtils.uuid()) + ".json"))
+
+
 static func write_file(path: String, content: String) -> void:
 	var error := FileUtils.write_string_to_file(path, content)
 	assert(error == OK)
 	pass
 
 
-## Runs [param body] with an empty cached marker; the real `user://` record is snapshotted and
-## restored, so no test ever touches the machine's real migration state.
+## Runs [param body] with an empty cached marker whose record file points into the test folder, so no
+## test ever touches this machine's real migration state.
 static func with_empty_marker(body: Callable) -> void:
 	var real_marker := DataMigrationManager.marker
-	var marker_path := DataMigrationMarker.FILE_PATH
-	var had_marker := FileAccess.file_exists(marker_path)
-	var backup := FileUtils.read_file_to_string(marker_path) if had_marker else StringUtils.EMPTY
+	var real_file_path := DataMigrationMarker.file_path
+	var marker_path := temp_marker_path()
+	DataMigrationMarker.file_path = marker_path
 	DataMigrationManager.marker = DataMigrationMarker.new()
 	body.call()
+	FileUtils.delete_file_or_directory(marker_path)
+	DataMigrationMarker.file_path = real_file_path
 	DataMigrationManager.marker = real_marker
-	if had_marker:
-		FileUtils.write_string_to_file(marker_path, backup)
-	else:
-		FileUtils.delete_file_or_directory(marker_path)
 	pass
 
 
@@ -93,9 +97,23 @@ static func marker_round_trip_test() -> void:
 		assert(loaded.current == "C:/gai-old")
 		assert(loaded.rejected == "C:/gai-older")
 		# A missing record falls back to an empty one instead of failing the startup.
-		FileUtils.delete_file_or_directory(DataMigrationMarker.FILE_PATH)
+		FileUtils.delete_file_or_directory(DataMigrationMarker.file_path)
 		assert(DataMigrationMarker.load().current.is_empty())
 		)
+	pass
+
+
+static func marker_file_path_is_machine_local_test() -> void:
+	# Without a user profile in the environment there is no machine-anchored path to check.
+	var app_data_dir := OSUtils.get_app_data_dir()
+	if StringUtils.is_blank(app_data_dir):
+		return
+	var path := DataMigrationMarker.file_path
+	assert(path == OSUtils.get_app_data_dir(DataMigrationMarker.FILE_NAME))
+	# The record must not travel with the app folder: the launcher redirects `user://` into it, so a
+	# record under the app dir or its data folder would describe the installation that just moved.
+	assert(not FileUtils.is_relative_to(path, Workspace.get_app_dir()))
+	assert(not FileUtils.is_relative_to(path, Workspace.get_shared_data_dir()))
 	pass
 
 
@@ -117,9 +135,8 @@ func stage_replaces_test() -> void:
 	write_file(source_data.path_join("cloud").path_join("note.md"), "old note")
 	write_file(source_data.path_join("cache").path_join("diff.bin"), "cache")
 	# The migration always targets the shared data folder, so point it at a throwaway one for the run.
-	var marker_path := DataMigrationMarker.FILE_PATH
-	var had_marker := FileAccess.file_exists(marker_path)
-	var marker_backup := FileUtils.read_file_to_string(marker_path) if had_marker else StringUtils.EMPTY
+	var real_file_path := DataMigrationMarker.file_path
+	DataMigrationMarker.file_path = temp_marker_path()
 	var real_data_dir := Workspace.data_dir
 	Workspace.data_dir = real_data_dir.path_join("migration_test_" + str(IdUtils.uuid()))
 	var target_data := Workspace.get_shared_data_dir()
@@ -136,10 +153,8 @@ func stage_replaces_test() -> void:
 		assert(not folder_name.contains(DataMigrationManager.TEMP_REPLACED_SUFFIX))
 	FileUtils.delete_file_or_directory(target_data)
 	Workspace.data_dir = real_data_dir
-	if had_marker:
-		FileUtils.write_string_to_file(marker_path, marker_backup)
-	else:
-		FileUtils.delete_file_or_directory(marker_path)
+	FileUtils.delete_file_or_directory(DataMigrationMarker.file_path)
+	DataMigrationMarker.file_path = real_file_path
 	FileUtils.delete_file_or_directory(source_app)
 	pass
 

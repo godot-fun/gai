@@ -5,9 +5,10 @@ extends RefCounted
 ##
 ## The shared data folder ([method Workspace.get_shared_data_dir]) is anchored to the app directory,
 ## so moving the application loses `cloud/`. Caches and checkpoints rebuild themselves and stay
-## behind. This class remembers the previous app directory in `user://`, asks once, copies
-## `cloud/` next to its target as `cloud.gai_copied`, replaces the target with it and restarts, so
-## the next process reads the migrated settings instead of the empty ones loaded at startup.
+## behind. This class remembers the previous app directory in a machine-level record
+## ([DataMigrationMarker]), asks once, copies `cloud/` next to its target as `cloud.gai_copied`,
+## replaces the target with it and restarts, so the next process reads the migrated settings instead
+## of the empty ones loaded at startup.
 ##
 ## A finished copy only outlives a crash between copying and replacing; [method bootstrap] finishes
 ## that replace before [I18n] / [Setting] touch the new data folder.

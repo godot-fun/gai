@@ -18,6 +18,22 @@ static func OSUtils_is_headless_test() -> void:
 	pass
 
 
+## The folder is either a usable one under the user profile or nothing at all — never a path relative
+## to the working directory, which an unset environment variable would otherwise produce.
+static func OSUtils_get_app_data_dir_test() -> void:
+	var dir := OSUtils.get_app_data_dir()
+	if StringUtils.is_blank(dir):
+		# No user profile in this environment: there is nothing left to check.
+		return
+	assert(dir.is_absolute_path())
+	assert(not dir.contains("\\"))
+	# Named after the project, the way `user://` names it, and sub paths hang off it.
+	var app_name := str(ProjectSettings.get_setting("application/config/name", "gai"))
+	assert(dir.get_file() == FileUtils.sanitize_filename(app_name))
+	assert(OSUtils.get_app_data_dir("record.json") == dir.path_join("record.json"))
+	pass
+
+
 static func OSUtils_is_china_test() -> void:
 	assert(typeof(OSUtils.is_china()) == TYPE_BOOL)
 	pass

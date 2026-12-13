@@ -235,6 +235,37 @@ static func is_headless() -> bool:
 	return DisplayServer.get_name() == "headless"
 
 
+## This app's data folder outside the app folder itself — `<user data root>/<project name>`, so state
+## kept there survives moving or reinstalling the app. Named after the project the way `user://` names
+## it, but anchored to the user profile: `%LOCALAPPDATA%` on Windows (deliberately never `APPDATA`,
+## which a launcher may repoint at the app folder), `~/Library/Application Support` on macOS, and
+## `$XDG_DATA_HOME` / `~/.local/share` elsewhere. Empty [param subdir] returns the folder.
+## An empty result means the environment exposes no user profile — never a path relative to the
+## working directory.
+static func get_app_data_dir(subdir: String = "") -> String:
+	var candidates: Array[String] = []
+	if is_windows():
+		var profile := OS.get_environment("USERPROFILE")
+		candidates = [OS.get_environment("LOCALAPPDATA"), profile.path_join("AppData/Local")]
+	elif is_mac():
+		candidates = [OS.get_environment("HOME").path_join("Library/Application Support")]
+	else:
+		var home := OS.get_environment("HOME")
+		candidates = [OS.get_environment("XDG_DATA_HOME"), home.path_join(".local/share")]
+	var root := StringUtils.EMPTY
+	for candidate: String in candidates:
+		var path := FileUtils.normalize_path(candidate)
+		if path.is_absolute_path():
+			root = path
+			break
+	if root.is_empty():
+		return StringUtils.EMPTY
+	var app_name := str(ProjectSettings.get_setting("application/config/name", "gai"))
+	var dir := root.path_join(FileUtils.sanitize_filename(app_name))
+	var path := subdir.strip_edges()
+	return dir if path.is_empty() else dir.path_join(path)
+
+
 ## Returns whether local system settings identify mainland China as the country or region.
 static func is_china() -> bool:
 	var raw_locale := OS.get_locale()
