@@ -70,6 +70,7 @@ var window_state: WindowState = WindowState.new()
 
 
 func _ready() -> void:
+	DataMigrationManager.bootstrap()
 	I18nHelper.init_i18n()
 	DisplayScale.apply_ui_scale()
 	AgentLayout.refresh()

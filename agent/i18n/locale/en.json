@@ -491,6 +491,26 @@
       "shortcut_capture": "Press a shortcut…",
       "shortcut_invalid": "Include Ctrl, Alt, Shift, or Meta",
       "tooltip": "Settings"
+    },
+    "data_migration": {
+      "title": "Data Migration",
+      "source_placeholder": "Previous app folder or its data folder",
+      "browse": "Browse",
+      "detected": "Data folder: {}",
+      "source_missing": "Source folder not found",
+      "summary": "Migrating cloud/ — {} files, {}",
+      "summary_empty": "This folder has no cloud data",
+      "target": "Target: {}",
+      "start": "Start migration",
+      "reject": "Don't migrate",
+      "copying": "Copying files…",
+      "error_no_source": "Source folder does not exist",
+      "error_no_items": "There is no cloud data to migrate",
+      "error_same_path": "The source and target folders are the same",
+      "error_nested": "The source and target folders overlap",
+      "error_copy": "Failed to copy files",
+      "error_replace": "Failed to put the migrated data in place",
+      "hint": "Closing this window keeps asking next start; \"Don't migrate\" stops asking automatically."
     }
   },
   "workflow": {

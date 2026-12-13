@@ -1,6 +1,23 @@
 ## FileUtils — file read, write, and directory helpers.
 
 
+## Recursive walk shared by the migration summary and the copy progress.
+static func get_file_count_and_size_test() -> void:
+	var root := ProjectSettings.globalize_path("user://fileutils_stats_" + str(TimeUtils.now()) + "_" + str(randi()))
+	DirAccess.make_dir_recursive_absolute(root.path_join("cloud/config"))
+	assert(FileUtils.write_string_to_file(root.path_join("cloud/note.md"), "hello") == OK)
+	assert(FileUtils.write_string_to_file(root.path_join("cloud/config/setting.config"), "abc") == OK)
+	var stats := FileUtils.get_file_count_and_size(root.path_join("cloud"))
+	assert(stats.key == 2)
+	assert(stats.value == 8)
+	# Missing folders are reported as empty instead of failing.
+	var missing := FileUtils.get_file_count_and_size(root.path_join("absent"))
+	assert(missing.key == 0)
+	assert(missing.value == 0)
+	FileUtils.delete_file_or_directory(root)
+	pass
+
+
 func humanize_bytes_test() -> void:
 	assert(FileUtils.humanize_bytes(-1) == "0 B")
 	assert(FileUtils.humanize_bytes(512) == "512 B")

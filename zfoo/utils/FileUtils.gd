@@ -326,6 +326,21 @@ static func get_all_directories_in_folder(folderPath: String, recursive: bool = 
 
 
 # ---------------------------------------------------------------------------
+# Folder queries
+# ---------------------------------------------------------------------------
+
+
+## Recursive file count and summed size of the folder [param path]; a missing folder yields `(0, 0)`.
+## [code]key[/code] is the file count, [code]value[/code] the size in bytes.
+static func get_file_count_and_size(path: String) -> PairInt:
+	var files := get_all_files_in_folder(path, true)
+	var bytes := 0
+	for file_path in files:
+		bytes += FileAccess.get_size(file_path)
+	return PairInt.new(files.size(), bytes)
+
+
+# ---------------------------------------------------------------------------
 # Folder file queries
 # ---------------------------------------------------------------------------
 
