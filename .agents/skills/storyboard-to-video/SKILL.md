@@ -30,6 +30,10 @@ original weights in the timeline for visuals and music.
 
 ## Create the video
 
+Do not draw playback progress bars anywhere in the video, including
+decorative lines that fill as the video plays. Remove any such bars from
+reused animations before rendering. Leave playback progress to the player.
+
 Default to **4K UHD (3840 × 2160, 16:9) at 60 fps** for both the silent
 render and the final MP4. Honor user-specified dimensions, aspect ratio and
 frame rate. For vertical 9:16 video, default to 2160 × 3840 at 60 fps.
@@ -82,6 +86,9 @@ fails, try another original synthesis method. Never substitute an existing
 track or a preset fallback. Report any unresolved blocker before mixing.
 
 ## Finish and verify
+
+Check the beginning, middle and end of the rendered video for embedded
+playback progress bars. If one appears, remove it and render again.
 
 Probe the silent MP4 before mixing and the final MP4 after mixing. Verify
 that both match the target dimensions and frame rate. Report the measured

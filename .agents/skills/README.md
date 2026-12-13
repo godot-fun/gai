@@ -181,3 +181,4 @@ Dialogue / narration
 |-------|---------------------------------------------|
 | [file-naming-normalization](file-naming-normalization/SKILL.md) | Filename → kebab-case                       |
 | [git-commit-message](git-commit-message/SKILL.md) | Commit message                              |
+| [github-release-notes](github-release-notes/SKILL.md) | Release notes from the previous GitHub release to HEAD |
