@@ -3,6 +3,7 @@ render_mode unshaded;
 
 uniform int mode;
 uniform float clock_sec;
+uniform float sleep_depth;
 const vec3 mint = vec3(0.49, 0.97, 0.85);
 const vec3 gold = vec3(1.0, 0.82, 0.36);
 const vec3 coral = vec3(1.0, 0.44, 0.48);
@@ -61,6 +62,7 @@ void fragment() {
 		vec3 ink = mode == 2 ? vec3(0.32,0.44,0.61) : (mod(i,3.0)==0.0 ? gold : mint);
 		c = mix(c, ink, mark(bar)*mark(abs(q.y)-0.32)*smoothstep(0.0,0.02,w));
 	}
+	c *= 1.0 - 0.48 * sleep_depth;
 	ALBEDO = mix(c/12.92, pow((c+0.055)/1.055,vec3(2.4)),step(vec3(0.04045),c));
 	if (OUTPUT_IS_SRGB) { ALBEDO = c; }
 }

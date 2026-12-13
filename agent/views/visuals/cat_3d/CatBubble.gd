@@ -15,6 +15,7 @@ var mood := Mood.REST
 var tool := ""
 var clock := 0.0
 var started := 0.0
+var sleeping := false
 var panel := StyleBoxFlat.new()
 
 
@@ -25,19 +26,30 @@ func _ready() -> void:
 	pass
 
 
-func present(next: int, name_text: String, seconds: float) -> void:
+func present(next: int, name_text: String, seconds: float, sleep_depth: float = 0.0) -> void:
 	if LABELS.get(next) != LABELS.get(mood):
 		started = seconds
 	mood = next
 	tool = name_text
 	clock = seconds
-	visible = LABELS.has(mood)
+	sleeping = mood == Mood.REST and sleep_depth > 0.8
+	visible = sleeping or LABELS.has(mood)
 	if visible:
 		queue_redraw()
 	pass
 
 
 func _draw() -> void:
+	if sleeping:
+		var ratio := size.x / design_width
+		for i in 3:
+			var phase := fmod(clock * 0.32 + i / 3.0, 1.0)
+			var pos := Vector2(227 - phase * 66, 194 - phase * 108) * ratio
+			var pixels := maxi(1, roundi((20 + phase * 18) * ratio))
+			var fade := sin(phase * PI)
+			draw_string_outline(Fonts.bold(), pos, "Z", HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, maxi(1, roundi(4 * ratio)), Color(INK, fade))
+			draw_string(Fonts.bold(), pos, "Z", HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, Color(PAPER, fade))
+		return
 	if not LABELS.has(mood):
 		return
 	var age := clock - started

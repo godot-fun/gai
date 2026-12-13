@@ -85,6 +85,25 @@ static func rapid_calls_share_gesture_test() -> void:
 	pass
 
 
+static func idle_wake_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.pose(Cat3D.Mood.REST, 32, 32, 1)
+	assert(actor.groom > 0.9)
+	actor.pose(Cat3D.Mood.REST, 69, 69, 1)
+	assert(actor.gasp.visible)
+	actor.pose(Cat3D.Mood.REST, 181, 181, 1)
+	assert(actor.sleep_depth == 1.0 and actor.lids[0].visible)
+	actor.pose(Cat3D.Mood.PRESS, 181.04, 0.04, 0.04)
+	assert(actor.sleep_depth > 0.0 and actor.sleep_depth < 1.0)
+	actor.pose(Cat3D.Mood.WAIT, 181.5, 0.5, 0.46)
+	assert(is_zero_approx(actor.sleep_depth))
+	actor.pose(Cat3D.Mood.WAIT, 400, 218, 1)
+	assert(is_zero_approx(actor.sleep_depth))
+	actor.free()
+	pass
+
+
 static func monitor_test() -> void:
 	var actor := Cat3D.Actor.new()
 	actor._ready()

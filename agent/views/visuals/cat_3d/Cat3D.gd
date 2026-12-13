@@ -188,7 +188,7 @@ func _process(delta: float) -> void:
 		actor.update_monitor(status_mood(), status_tool(), elapsed - last_pose_time)
 		actor.pose(pose, elapsed, age, elapsed - last_pose_time)
 		last_pose_time = elapsed
-		bubble.present(status_mood(), status_tool(), elapsed)
+		bubble.present(status_mood(), status_tool(), elapsed, actor.sleep_depth)
 		frame_time = fmod(frame_time, interval)
 		stage.render_target_update_mode = SubViewport.UPDATE_ONCE
 	pass

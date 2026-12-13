@@ -38,6 +38,29 @@ var joy := 0.0
 var surprise := 0.0
 var typing_phase := 0.0
 var enter_press := 0.0
+var sleep_depth := 0.0
+var drowsy := 0.0
+var yawn := 0.0
+var groom := 0.0
+var stretch := 0.0
+
+
+## Keep idle gestures independent of the agent state machine. A new task can
+## interrupt even deep sleep without waiting for a gesture to finish.
+func animate_idle(mood: Mood, age: float, delta: float) -> void:
+	var idle := age if mood == Mood.REST else 0.0
+	var blend := 1.0 - exp(-delta * 9.0)
+	var wash := smoothstep(31.0, 31.6, idle) * (1.0 - smoothstep(33.4, 34.0, idle))
+	groom = lerpf(groom, wash, blend)
+	var reach := smoothstep(49.0, 50.0, idle) * (1.0 - smoothstep(51.0, 52.0, idle))
+	stretch = lerpf(stretch, reach, blend)
+	var gape := smoothstep(68.0, 69.0, idle) * (1.0 - smoothstep(70.0, 71.0, idle))
+	yawn = lerpf(yawn, gape, blend)
+	var nod := pow(maxf(0.0, sin(idle * 1.4)), 4.0) * smoothstep(120.0, 135.0, idle)
+	drowsy = lerpf(drowsy, smoothstep(65.0, 120.0, idle) * 0.48 + nod * 0.52, blend)
+	sleep_depth = move_toward(sleep_depth, smoothstep(177.0, 180.0, idle), delta * 2.6)
+	monitor.set_shader_parameter("sleep_depth", sleep_depth)
+	pass
 var paw_lift := 0.0
 var bell: Node3D
 var swing_speed := 0.0
@@ -264,6 +287,7 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 	var shock := mood in [Mood.STARTLED, Mood.CANCEL]
 	var thinking := mood in [Mood.THINK, Mood.CANCEL]
 	var working := mood in [Mood.TYPE, Mood.PRESS, Mood.WAIT]
+	animate_idle(mood, age, delta)
 	# Blend from the currently displayed pose, including interruptions mid-gesture.
 	var blend := 1.0 - exp(-delta * 14.0)
 	focus = lerpf(focus, 1.0 if working else 0.0, blend)
@@ -280,11 +304,15 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 	keys[8].position.y = 0.49 - enter_press * 0.04
 	var leap := sin(PI * clampf((age - 0.12) / 0.72, 0.0, 1.0)) if mood == Mood.CELEBRATE else 0.0
 	var blink := animate_attention(mood, time, delta)
+	var nap := sleep_depth
+	var sleepy := lerpf(drowsy, 1.0, nap)
+	gaze *= 1.0 - sleepy
 	var follow := 1.0 - exp(-delta * 6.0)
 	droop = lerpf(droop, 1.0 if sad else 0.0, follow)
 	var previous := body.position
 	body.position.x = lerpf(body.position.x, 0.38 + gaze.x * 0.055, follow)
-	body.position.y = sin(time * 2.9) * 0.025 + leap * 0.29 - droop * 0.06
+	body.position.y = lerpf(sin(time * 2.9), sin(time * 1.65), nap) * 0.025 + leap * 0.29 - droop * 0.06
+	head.position = Vector3(-0.105 * groom, 2.35 - 0.82 * nap - 0.12 * groom, 0.69 * nap)
 	body.rotation.x = lerpf(body.rotation.x, 0.044 * focus - 0.04 * surprise, follow)
 	animate_bell(delta, (previous.x - body.position.x) * 38.0 + (body.position.y - previous.y) * 9.0)
 	head.rotation.y = lerpf(head.rotation.y, -0.22 * focus + gaze.x * 0.115 + 0.035 * sin(time * 1.8), 1.0 - exp(-delta * 9.0))
@@ -298,15 +326,17 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 		pitch -= 0.22 * exp(-age * 4)
 	elif mood == Mood.THINK:
 		pitch -= 0.11 + 0.04 * sin(time * 3)
-	head.rotation.z = lerpf(head.rotation.z, roll, blend)
-	head.rotation.x = lerpf(head.rotation.x, pitch, blend)
-	gasp.visible = surprise > 0.25
-	gasp.scale.y = 0.105 * maxf(0.01, surprise)
+	head.rotation.z = lerpf(head.rotation.z, lerpf(roll, -0.09, nap) + groom * 0.14, blend)
+	pitch += drowsy * 0.32 - 0.23 * (yawn + stretch)
+	head.rotation.x = lerpf(head.rotation.x, lerpf(pitch, 0.04, nap), blend)
+	gasp.visible = maxf(surprise, yawn) > 0.25
+	gasp.scale.y = 0.105 * maxf(0.01, maxf(surprise, yawn))
 	smile.visible = not gasp.visible
 	smile.scale.y = -1.0 if sad else 1.0
 	for i in 2:
 		var side := i * 2.0 - 1.0
-		var openness := blink * (1.0 - joy)
+		var openness := blink * (1.0 - joy) * (1.0 - maxf(sleepy, maxf(yawn, maxf(stretch, groom))))
+		lids[i].rotation.z = PI if sleepy > 0.5 else 0.0
 		lids[i].visible = openness < 0.25
 		eyes[i].visible = not lids[i].visible
 		eyes[i].position = Vector3(side * 0.445 + gaze.x * 0.049, 0.025 + gaze.y * 0.042, 0.803 - side * gaze.x * 0.015)
@@ -314,20 +344,25 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 		eyes[i].rotation.z = side * (-0.23 * joy + 0.26 * droop)
 		var flick := sin(PI * clampf((time - twitch_time) / 0.32, 0, 1)) if i == twitch_ear else 0.0
 		ears[i].rotation.z = -side * (0.32 + 0.65 * droop + 0.23 * flick - 0.14 * surprise - 0.08 * joy)
+		ears[i].rotation.z -= side * 0.32 * sleepy
 		var tap := side * sin(typing_phase) * typing
 		var lift := paw_lift if i == 1 else 0.0
 		var press := enter_press if i == 1 else 0.0
-		paws[i].position.x = side * 0.52 + press * 0.27
+		var wash := groom if i == 0 else 0.0
+		paws[i].position.x = side * (0.52 + nap * 0.28) + press * 0.27
 		paws[i].rotation.x = -0.66 - 0.20 * focus - tap * 0.15 - lift - leap * 1.44 + press * 0.14
 		paws[i].rotation.z = side * (0.12 + leap * 0.68)
+		paws[i].rotation.x -= stretch * 1.82 + wash * (1.74 + 0.19 * sin(time * 8.0))
+		paws[i].rotation.z += side * stretch * 0.66 + wash * 0.22
 		keys[2 + i * 5].position.y = 0.49 - smoothstep(0.48, 0.95, -tap) * 0.038
 		paw_height[i] = (body.transform * paws[i].transform * Vector3(0, -0.77, 0)).y
 	for paint in key_materials:
 		paint.set_shader_parameter("paw_height", paw_height)
 	for paint in lit_materials:
 		paint.set_shader_parameter("screen_light", focus)
-	tail.rotation.z = lerpf(tail.rotation.z, 0.09 * sin(time * 2.1) - 0.36 * droop + 0.08 * joy, follow)
-	tail.rotation.y = 0.22 * sin(time * 1.75)
+	var sway := 0.09 * sin(time * 2.1) - 0.36 * droop + 0.08 * joy
+	tail.rotation.z = lerpf(tail.rotation.z, lerpf(sway, 0.08 + 0.018 * sin(time), nap), follow)
+	tail.rotation.y = 0.22 * sin(time * 1.75) * (1.0 - 0.88 * nap)
 	for i in sparks.size():
 		sparks[i].visible = joy > 0.05
 		var a := i * TAU / sparks.size() + time * 0.4
