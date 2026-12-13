@@ -71,6 +71,11 @@ func on_agent_start(_session_id: int) -> void:
 	pass
 
 
+## Drop state for one stopped session while other sessions keep the overlay alive.
+func on_session_detached(_session_id: int) -> void:
+	pass
+
+
 ## Runs the effect's optional completion animation before [VisualControl] fades it out.
 func on_agent_end(_session_id: int, _error_message: String) -> void:
 	pass

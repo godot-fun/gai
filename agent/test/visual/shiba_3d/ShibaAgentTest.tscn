@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://agent/test/visual/shiba_3d/ShibaAgentTest.gd" id="1"]
+
+[node name="ShibaAgentTest" type="Node"]
+script = ExtResource("1")

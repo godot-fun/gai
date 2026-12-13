@@ -1,0 +1,95 @@
+extends RefCounted
+
+## GPU-only regression capture. The outer viewport includes the same TextureRect and
+## supersampling pass used in the chat overlay, irrespective of desktop DPI and window size.
+const SHOTS := {
+	"smug": Vector3(-0.59, 0.42, 1.0),
+	"neutral": Vector3(-0.59, 0.42, 0.0),
+	"front": Vector3(-0.23, 0.42, 0.0),
+	"side": Vector3(-PI/2, 0.42, 1.0),
+	"back": Vector3(PI, 0.42, 0.0),
+	"other": Vector3(0.82, 1.16, 1.0),
+	"blink": Vector3(-0.59, 2.60, 0.0),
+	"half": Vector3(-0.59, 1.20, 0.5),
+	"turn": Vector3(-2.36, 1.15, 0.0),
+	"rest": Vector3(-0.59, 4.80, 0.0),
+	"listen": Vector3(-0.59, 6.90, 0.0),
+	"grin": Vector3(-0.59, 8.75, 1.0),
+}
+
+
+static func run(parent: Node, dog: Shiba3D, folder: String) -> bool:
+	var viewport := SubViewport.new()
+	viewport.transparent_bg = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	viewport.size = Vector2i(1024, Shiba3D.DISPLAY_EDGE + 2 * Margin.ma_4)
+	parent.add_child(viewport)
+	viewport.add_child(dog)
+	dog.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dog.set_visual_visible(true, false)
+	dog.set_process(false)
+	if DirAccess.make_dir_recursive_absolute(folder) != OK:
+		push_error("Cannot create Shiba capture directory")
+		return false
+	if "--motions" in OS.get_cmdline_user_args():
+		return await preload("ShibaMotionCapture.gd").run(viewport, dog, folder)
+	for key: String in SHOTS:
+		var pose: Vector3 = SHOTS[key]
+		dog.actor.rotation.y = pose.x
+		dog.actor.pose(pose.y, pose.z)
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+		var frame := viewport.get_texture().get_image()
+		var shot := frame.get_region(Rect2i(dog.screen.get_rect()))
+		if shot.is_empty() or shot.get_used_rect().size.y < shot.get_height()/2:
+			push_error("Empty Shiba capture " + key)
+			return false
+		if shot.save_png(folder.path_join(key + ".png")) != OK:
+			push_error("Cannot save Shiba capture " + key)
+			return false
+	print("SHIBA_CAPTURE_OK ", SHOTS.size())
+	if "--sweep-shiba" in OS.get_cmdline_user_args():
+		return await sweep(viewport, dog, folder)
+	return true
+
+
+## Sample the full orbit at different points in the idle animation. Save the tightest
+## frame per display size to make clipping failures reproducible.
+static func sweep(viewport: SubViewport, dog: Shiba3D, folder: String) -> bool:
+	var ok := true
+	for edge: int in [Shiba3D.DISPLAY_EDGE, 448, 288, 160, 96, 80]:
+		dog.set_visual_visible(false, false)
+		viewport.size = Vector2i.ONE * (edge + 2 * Margin.ma_4)
+		await RenderingServer.frame_post_draw
+		dog.set_visual_visible(true, false)
+		dog.set_process(false)
+		# Let UPDATE_WHEN_VISIBLE allocate the resized texture before sampling frame zero.
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+		if dog.screen.size != Vector2.ONE * edge:
+			push_error("Unexpected capture dimensions")
+			return false
+		var clearance := edge
+		var worst := -1
+		var clipped := 0
+		for i in 144:
+			var t := i / 12.0
+			dog.actor.rotation.y = TAU * (i % 48) / 48.0
+			dog.actor.pose(t, 1.0 if i < 48 else 0.0)
+			await RenderingServer.frame_post_draw
+			var frame := viewport.get_texture().get_image().get_region(Rect2i(dog.screen.get_rect()))
+			var rect := frame.get_used_rect()
+			var gap := mini(mini(rect.position.x, rect.position.y), edge - maxi(rect.end.x, rect.end.y))
+			if gap <= 0 or rect.size.y < edge / 2:
+				clipped += 1
+				ok = false
+			if gap < clearance:
+				clearance = gap
+				worst = i
+				if frame.save_png(folder.path_join("tightest_%d.png" % edge)) != OK:
+					return false
+			if i == 43:
+				if frame.save_png(folder.path_join("small_%d.png" % edge)) != OK:
+					return false
+		print("SHIBA_SWEEP size=%d min_gap=%d frame=%d clipped=%d/144" % [edge, clearance, worst, clipped])
+	return ok

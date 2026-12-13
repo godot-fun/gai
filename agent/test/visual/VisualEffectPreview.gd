@@ -142,6 +142,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 		"effects": [
 			{"type": VisualControl.Type.RETRO_SHOOTER, "label": "Retro Shooter"},
 			{"type": VisualControl.Type.CAT_3D, "label": "3D Cat"},
+			{"type": VisualControl.Type.SHIBA_3D, "label": "3D Shiba Inu"},
 		],
 	},
 ]

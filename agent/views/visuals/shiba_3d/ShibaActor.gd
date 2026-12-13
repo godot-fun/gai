@@ -1,0 +1,299 @@
+extends Node3D
+
+## Values are shared with Coat.gdshader.
+enum Part { HEAD, BODY, EAR, PAW, NOSE, TAIL, THIGH, FORELEG, UPPER_LEG }
+const Motion := preload("ShibaMotion.gd")
+const COAT := preload("Coat.gdshader")
+const INK := preload("Ink.gdshader")
+const CHEST_WIDTH := 0.65
+const CHEST_RADIUS_Y := 0.755
+const CHEST_DEPTH := 0.72
+const CHEST_HEIGHT := 0.755
+const HEAD_HEIGHT := 1.62
+const EAR_X := 0.626
+const EAR_Y := 0.674
+const EAR_Z := -0.04
+const EAR_TILT := 0.29
+const LISTEN_PERIOD := 7.7
+
+var rig := Node3D.new()
+var chest: MeshInstance3D
+var listening_ear: Node3D
+var ears: Array[MeshInstance3D] = []
+var head := Node3D.new()
+var muzzle: MeshInstance3D
+var tail := Node3D.new()
+var paws: Array[MeshInstance3D] = []
+var upper_legs: Array[MeshInstance3D] = []
+var lower_legs: Array[MeshInstance3D] = []
+var materials: Dictionary[int, ShaderMaterial] = {}
+var meshes: Dictionary[int, Mesh] = {}
+var support_points: Dictionary[Mesh, PackedVector3Array] = {}
+var outline := ShaderMaterial.new()
+var idle := Motion.Pose.new()
+
+
+func _init() -> void:
+	outline.shader = INK
+	add_child(rig)
+	rig.add_child(head)
+	rig.add_child(tail)
+	chest = part(rig, Part.BODY, Vector3.ZERO, Vector3.ONE)
+	muzzle = part(head, Part.HEAD, Vector3.ZERO, Vector3(1.0, 0.81, 0.8))
+	part(head, Part.NOSE, Vector3(0, -0.14, 0.996), Vector3(0.126, 0.086, 0.081))
+	part(tail, Part.TAIL, Vector3.ZERO, Vector3.ONE)
+	for i in 2:
+		ears.append(part(head, Part.EAR, Vector3.ZERO, Vector3(0.39, 0.515, 0.237)))
+	listening_ear = ears[1]
+	for i in Motion.PAWS:
+		upper_legs.append(part(rig, Part.UPPER_LEG if i < 2 else Part.THIGH, Vector3.ZERO, Vector3.ONE))
+		lower_legs.append(part(rig, Part.FORELEG, Vector3.ZERO, Vector3.ONE))
+		var radius := Vector3(0.203, Motion.FRONT_PAD, 0.247) if i < 2 else Vector3(0.189, Motion.REAR_PAD, 0.23)
+		paws.append(part(rig, Part.PAW, Vector3.ZERO, radius))
+	pose(0.0, 0.0)
+	pass
+
+
+## Keep the preview orbit independent of the animated spine and roll pivot.
+func pose(time: float, smug: float, motion: Motion.Pose = null) -> void:
+	var p := idle if motion == null else motion
+	var turn := Basis(Vector3.UP, p.yaw)
+	var roll := Basis(Vector3.BACK, p.roll)
+	var pivot := Vector3.UP*0.89
+	var folded := smoothstep(0.08, 0.68, 0.5 - 0.5*cos(p.roll))
+	rig.transform = Transform3D(turn*roll, pivot + Vector3.UP*p.lift - turn*roll*pivot)
+	var breath := sin(time * 2.5)
+	var sit := 1.0 - p.stand
+	var seated_size := Vector3(CHEST_WIDTH + 0.022*breath, CHEST_RADIUS_Y + 0.028*breath, CHEST_DEPTH + 0.014*breath)
+	var standing_size := Vector3(0.59, 0.55, 0.91).lerp(Vector3(0.62, 0.43, 0.94), p.down)
+	chest.scale = seated_size.lerp(standing_size, p.stand)
+	chest.position = Vector3(0, CHEST_HEIGHT + 0.028*breath, -0.12).lerp(Vector3(0, 0.94, -0.12), p.stand)
+	chest.position += p.body - Vector3.UP*(0.5 - 0.12*sit)*p.down
+	chest.rotation = p.tilt
+	for i in Motion.PAWS:
+		solve_leg(i, p)
+	head.position = Vector3(0, HEAD_HEIGHT + breath*0.016, 0.31).lerp(Vector3(0, 1.48, 0.52), p.stand)
+	head.position += p.head + Vector3(0.0, -0.34*p.down - 0.23*p.asleep, 0.085*p.down)
+
+	# Start the head tilt before the ear flick. Wrap far from the peak of the pulse.
+	var cue := fposmod(time - 6.9 + LISTEN_PERIOD / 2, LISTEN_PERIOD) - LISTEN_PERIOD / 2
+	var curious := exp(-3.3 * pow(cue + 0.12, 2)) * (1.0 - smug)*sit
+	var tilt := -0.13*smug + 0.28*curious + sin(time*1.6)*0.023*sit
+	head.rotation = Vector3(-0.11 - 0.064*curious, 0.23 + 0.24*curious, tilt) + p.look
+	var flick := exp(-48.0*cue*cue) - 0.28*exp(-82.0*pow(cue - 0.26, 2))
+	for i in 2:
+		var side := -1.0 if i == 0 else 1.0
+		var perk := flick*sit if i == 1 else 0.0
+		ears[i].rotation = Vector3(-0.4*p.ears, 0, -(EAR_TILT + p.ears + 0.48*perk)*side)
+		ears[i].position = Vector3((EAR_X + 0.196*p.ears + 0.094*perk)*side, EAR_Y - 0.115*p.ears - 0.055*perk, EAR_Z)
+		if folded > 0.0:
+			ears[i].rotation = ears[i].rotation.lerp(Vector3(-1.17, 0.0, -0.73*side), folded)
+			ears[i].position = ears[i].position.lerp(Vector3(0.64*side, 0.6, -0.025), folded)
+	if absf(p.roll) > 0.0001:
+		rig.position += turn*Vector3.LEFT*(0.18*sin(p.roll))
+		ground_roll()
+	var wag := time*4.2 + 0.72*sin(time*1.24) + 0.7*p.wag*sin(time*6.2)
+	var amplitude := 1.0 + (0.9 - 0.55*sit)*p.wag - 0.66*p.down - 0.26*p.asleep - 0.82*p.worry
+	tail.position = Vector3(0.265, 0.42, -0.61).lerp(Vector3(0.08, 0.77, -0.435), p.stand)
+	tail.position += p.body + p.tail_offset + Vector3(0.0, 0.48*p.tilt.x - 0.45*p.down, 0.0)
+	tail.rotation = Vector3(0.0, Motion.STANDING_TAIL_YAW*p.stand + sin(wag)*(0.145 + 0.07*smug)*amplitude, -0.105 + 0.135*cos(wag-0.6)*amplitude + 0.12*smug) + p.tail
+	var blink := 1.0 - smoothstep(0.0, 0.105, absf(fmod(time, 3.7) - 2.6))
+	var pant := exp(-4.8*pow(fposmod(time + 1.2, 12.0) - 6.0, 2))*sit
+	materials[Part.HEAD].set_shader_parameter("pant", maxf(pant, p.pant) * (1.0 - smug))
+	materials[Part.HEAD].set_shader_parameter("blink", maxf(blink, p.shut))
+	materials[Part.HEAD].set_shader_parameter("sleeping", p.asleep)
+	materials[Part.HEAD].set_shader_parameter("worry", p.worry)
+	materials[Part.HEAD].set_shader_parameter("smug", smug)
+	pass
+
+
+## As the dog turns over, support passes from paws to flank to the folded
+## ears. Project the sculpted silhouettes on world up to find contact.
+func ground_roll() -> void:
+	var up := rig.basis.transposed().y
+	var face := head.transform * muzzle.transform
+	var low := minf(bottom(up, face, muzzle.mesh), bottom(up, chest.transform, chest.mesh))
+	var levels := Vector4.ZERO
+	for i in Motion.PAWS:
+		levels[i] = bottom(up, paws[i].transform, paws[i].mesh)
+	var reach := maxf(0.0, low - levels[levels.min_axis_index()])
+	var blend := minf(1.0, reach/0.24)
+	low -= reach*blend*(2.0 - blend)
+	# A bent ankle may touch before the compressed paw pad.
+	for leg in lower_legs:
+		if leg.visible:
+			low = minf(low, bottom(up, leg.transform, leg.mesh))
+	for i in Motion.PAWS:
+		paws[i].position += up*maxf(0.0, low - levels[i])
+	# Soft ear tips yield under load so the head rolls over its cheeks.
+	var local_up := head.basis.transposed()*up
+	var left := bottom(up, head.transform*ears[0].transform, ears[0].mesh)
+	var right := bottom(up, head.transform*ears[1].transform, ears[1].mesh)
+	var load_depth := low - minf(left, right)
+	low -= 0.13*smoothstep(0.0, 0.26, load_depth)
+	ears[0].position += local_up*maxf(0.0, low - left)
+	ears[1].position += local_up*maxf(0.0, low - right)
+	rig.position.y = -low
+	pass
+
+
+func bottom(up: Vector3, piece: Transform3D, mesh: Mesh) -> float:
+	if not support_points.has(mesh):
+		support_points[mesh] = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var axis := piece.basis.transposed()*up
+	var low := INF
+	for pt in support_points[mesh]:
+		low = minf(low, axis.dot(pt))
+	return up.dot(piece.origin) + low
+
+
+## Solve a pair of equal-length links in the sagittal plane. The elbows
+## point back, the knees forward. A short overlap hides the joint seam.
+func solve_leg(i: int, p: Motion.Pose) -> void:
+	var side := -1.0 if i % 2 == 0 else 1.0
+	var front := i < 2
+	var seated_paw := Motion.seated_paw(i)
+	var standing_paw := Motion.standing_paw(i)
+	var resting_paw := Vector3(0.42*side, Motion.FRONT_PAD, 1.17) if front else Vector3(0.49*side, Motion.REAR_PAD, -0.31)
+	var reach := p.down
+	if p.down > 0.0 and p.down < 1.0:
+		# Spread the slides across the whole eased lie-down. Front feet
+		# take the weight before the hind pair folds underneath.
+		var phase := acos(1.0 - 2.0*p.down)/PI
+		var offset := (0.0 if front else 0.44) + (0.04 if i % 2 else 0.0)
+		reach = smoothstep(offset, offset + 0.52, phase)
+	var foot := standing_paw.lerp(resting_paw, reach) + p.paws[i]
+	foot.y += (0.33 if front else 0.215)*reach*(1.0 - reach)
+	var joint := Vector3(0.33*side, 0.015, 0.5) if front else Vector3(0.35*side, 0.0, -0.54)
+	var anchor := chest.position + Basis.from_euler(p.tilt)*joint
+	var span := foot - anchor
+	var bend := Vector3(0.0, span.z, -span.y).normalized()
+	var length := 0.455 if front else 0.47
+	# A hard square-root cutoff snaps the knee straight near full reach.
+	var flex := length*length - 0.25*span.length_squared()
+	var depth := sqrt(flex) if flex >= 0.04 else 0.2*exp((flex - 0.04)/0.08)
+	var knee := anchor.lerp(foot, 0.5) + bend*(depth*(-1.0 if front else 1.0))
+	if front and p.down > 0.0:
+		knee.y = maxf(knee.y, 0.222)
+	paws[i].position = seated_paw.lerp(foot, p.stand)
+	paws[i].rotation = Vector3(p.toes[i], side*0.16*p.down, 0.0)
+	var upper := upper_legs[i]
+	var lower := lower_legs[i]
+	var thigh := Vector3(0.485*side, 0.39, -0.195)
+	var leg := Vector3(0.252*side, 0.52, 0.46)
+	upper.visible = not front or p.stand > 0.001
+	lower.visible = front or p.stand > 0.001
+	var rest := leg if front else thigh
+	var upper_size := Vector3.ONE*0.11 if front else Vector3(0.32, 0.39, 0.456)
+	var lower_size := Vector3(0.18, 0.46, 0.19) if front else Vector3.ONE*0.12
+	link(upper, anchor, knee, 0.19 if front else 0.26, p.stand, rest, upper_size, 0.0)
+	link(lower, knee, foot.lerp(knee, 0.105), 0.164, p.stand, rest, lower_size, -0.19 if front else 0.0)
+	pass
+
+
+func link(piece: MeshInstance3D, start: Vector3, end: Vector3, radius: float, weight: float, origin: Vector3, size: Vector3, pitch: float) -> void:
+	if weight == 0.0:
+		piece.position = origin
+		piece.scale = size
+		piece.rotation = Vector3(pitch, 0.0, 0.0)
+		return
+	var delta := start - end
+	piece.position = origin.lerp(start.lerp(end, 0.5), weight)
+	piece.quaternion = Quaternion(Vector3.RIGHT, pitch).slerp(Quaternion(Vector3.UP, delta.normalized()), weight)
+	piece.scale = size.lerp(Vector3(radius, delta.length()*0.5 + radius*0.7, radius*1.06), weight)
+	pass
+
+
+func part(parent: Node3D, kind: Part, pos: Vector3, radii: Vector3) -> MeshInstance3D:
+	if not meshes.has(kind):
+		meshes[kind] = spiral() if kind == Part.TAIL else sculpt(kind)
+		var coat := ShaderMaterial.new()
+		coat.shader = COAT
+		coat.set_shader_parameter("part", kind)
+		if kind == Part.FORELEG or kind == Part.TAIL:
+			var detail_ink := outline.duplicate() as ShaderMaterial
+			detail_ink.set_shader_parameter("foreleg" if kind == Part.FORELEG else "tail", true)
+			coat.next_pass = detail_ink
+		elif kind != Part.NOSE:
+			coat.next_pass = outline
+		materials[kind] = coat
+	var piece := MeshInstance3D.new()
+	piece.mesh = meshes[kind]
+	piece.material_override = materials[kind]
+	piece.position = pos
+	piece.scale = radii
+	parent.add_child(piece)
+	return piece
+
+
+## Sculpt a continuous muzzle and broad cheeks so the ink pass only traces the silhouette.
+func sculpt(kind: Part) -> Mesh:
+	var ball := SphereMesh.new()
+	ball.radius = 1.0
+	ball.height = 2.0
+	ball.radial_segments = 64 if kind == Part.HEAD else 28
+	ball.rings = 40 if kind == Part.HEAD else 16
+	if kind == Part.THIGH:
+		return ball
+	var arrays := ball.get_mesh_arrays()
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	for i in points.size():
+		var p := points[i]
+		match kind:
+			Part.HEAD:
+				p.x *= 1.0 - 0.17*p.y + 0.055*exp(-18.0*pow(p.y+0.24, 2))
+				p.z += maxf(p.z, 0.0)*0.305*exp(-9.2*Vector2(p.x, p.y+0.23).length_squared())
+			Part.EAR:
+				p.x *= 0.91 - 0.49*p.y
+			Part.NOSE:
+				p.x *= 1.0 + 0.39*p.y
+			Part.PAW:
+				if p.y < 0.0:
+					p.x *= 1.0 - 0.17*p.y
+					p.y = -1.0 + pow(1.0+p.y, 1.85)
+			Part.FORELEG:
+				var taper := 0.95 - 0.08*p.y + 0.36*p.y*p.y
+				p.x *= taper
+				p.z *= taper
+			Part.BODY:
+				p.x *= 1.0 - 0.17*p.y
+		points[i] = p
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for index: int in arrays[Mesh.ARRAY_INDEX]:
+		surface.add_vertex(points[index])
+	surface.generate_normals()
+	surface.index()
+	return surface.commit()
+
+
+## Sweep a tube along the coil. The last eighth of the rings stay at the tip
+## while their normals turn toward the tangent, closing the hemisphere.
+func spiral() -> Mesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const STEPS := 64
+	const SIDES := 18
+	for i in STEPS+1:
+		var t := float(i)/STEPS
+		var cap := maxf(0.0, (t - 0.875)*8.0)*PI/2
+		var u := minf(t/0.875, 1.0)
+		var angle := -2.57 + 7.52*u
+		var radial := Vector3(cos(angle), sin(angle), 0)
+		var orbit := 0.565 - 0.427*u
+		var center := Vector3(0.4, 0.58, -0.12*smoothstep(0.0, 0.25, u) - 0.175*smoothstep(0.55, 1.0, u)) + radial*orbit
+		var tangent := (Vector3(-radial.y, radial.x, 0)*orbit*7.52 - radial*0.427).normalized()
+		var outward := tangent.cross(Vector3.BACK)
+		var radius := (0.184 + 0.039*sin(PI*u) - 0.047*smoothstep(0.67, 1.0, u))*sqrt(minf(1.0, 16.0*u))
+		for j in SIDES:
+			var a := TAU*j/SIDES
+			var normal := (outward*cos(a) + Vector3.BACK*sin(a))*cos(cap) + tangent*sin(cap)
+			surface.set_normal(normal)
+			surface.set_uv(Vector2(t, 0.5+0.5*cos(a)))
+			surface.add_vertex(center + normal*radius*Vector3(1.0, 1.0, 1.24))
+			if i > 0:
+				var k := i*SIDES+j
+				var n := i*SIDES+(j+1)%SIDES
+				for index: int in [k-SIDES, n-SIDES, k, k, n-SIDES, n]:
+					surface.add_index(index)
+	return surface.commit()

@@ -1,0 +1,112 @@
+extends Node
+
+## Replay the actual AgentEvents -> VisualControl bridge with transient
+## runtimes. No sessions are saved and no model or tool is invoked.
+const Action := Shiba3D.Action
+const FIRST := -31001
+const SECOND := -31002
+const QUEUED := -31003
+var bridge := VisualControl.new()
+var dog: Shiba3D
+var events := AgentEvents.events
+
+
+func _ready() -> void:
+	add_child(bridge)
+	bridge.size = Vector2(1024, 720)
+	await get_tree().process_frame
+	var ok := await run_scenario()
+	for session_id: int in [FIRST, SECOND, QUEUED]:
+		RuntimeManager.remove_runtime(session_id)
+	if not ok:
+		Log.error("Shiba Agent signal replay failed")
+		return
+	Log.info("Shiba Agent signal replay passed")
+	gdf.events.test_passed.emit()
+	pass
+
+
+func start_session(id: int) -> void:
+	RuntimeManager.get_or_create_runtime(id)
+	# Limit the preferred visual to this synchronous dispatch, without saving.
+	var previous := AgentSetting.get_visual_type()
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.SHIBA_3D)
+	events.agent_start.emit(id)
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, previous)
+	events.turn_start.emit(id)
+	pass
+
+
+func stop_session(id: int, message: String) -> void:
+	RuntimeManager.remove_runtime(id)
+	events.session_stop.emit(id, message)
+	pass
+
+
+func check_action(next: Action) -> bool:
+	if dog == null or not dog.visible or not dog.is_processing() or dog.motion.action != next:
+		Log.error("Shiba did not show {} through VisualControl", Action.keys()[next])
+		return false
+	return true
+
+
+func run_scenario() -> bool:
+	start_session(FIRST)
+	dog = bridge.current_effect as Shiba3D
+	if not check_action(Action.THINK):
+		return false
+	events.message_update.emit(FIRST, "a", OpenAiClient.STREAM_KIND_CONTENT)
+	if not check_action(Action.SPEAK):
+		return false
+	events.message_complete.emit(FIRST, OpenAiUsage.new())
+	var args: Dictionary[String, Variant] = {}
+	events.tool_execution_start.emit(FIRST, "id", ReadTool.NAME, args)
+	if not check_action(Action.WALK):
+		return false
+	var home := dog.screen.position.x
+	await get_tree().create_timer(0.44).timeout
+	if dog.screen.position.x >= home or dog.screen.position.x < Margin.ma_4:
+		Log.error("Shiba walk did not stay in its patrol area")
+		return false
+	start_session(SECOND)
+	events.tool_execution_start.emit(SECOND, "id", BashTool.NAME, args)
+	if dog != bridge.current_effect or not check_action(Action.RUN):
+		return false
+	stop_session(SECOND, "Stop.")
+	events.tool_execution_end.emit(SECOND, "id", BashTool.NAME, AgentToolResult.error("stale"))
+	if not check_action(Action.WALK):
+		return false
+	events.tool_execution_end.emit(FIRST, "id", ReadTool.NAME, AgentToolResult.ok("ok"))
+	events.turn_end.emit(FIRST, 1)
+	stop_session(FIRST, "")
+	if not check_action(Action.ROLL):
+		return false
+
+	# Start during the old film. The two completion timers overlap with
+	# no runtimes left when the old timer fires.
+	start_session(QUEUED)
+	if not check_action(Action.THINK):
+		return false
+	await get_tree().create_timer(1.55).timeout
+	stop_session(QUEUED, "connection lost")
+	if not check_action(Action.SAD):
+		return false
+	await get_tree().create_timer(0.96).timeout
+	if not check_action(Action.SAD) or dog.modulate.a < 0.99:
+		Log.error("Old completion hid a newer run")
+		return false
+
+	# Start again during the fade. Its completion callback must be cancelled.
+	await get_tree().create_timer(0.33).timeout
+	start_session(FIRST)
+	await get_tree().create_timer(0.45).timeout
+	if dog != bridge.current_effect or not check_action(Action.THINK):
+		return false
+	stop_session(FIRST, "Stop...")
+	if not check_action(Action.LIE):
+		return false
+	await get_tree().create_timer(1.7).timeout
+	if dog.visible or dog.is_processing():
+		Log.error("Finished Shiba overlay remained active")
+		return false
+	return true

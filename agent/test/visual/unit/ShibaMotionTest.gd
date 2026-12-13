@@ -1,0 +1,465 @@
+extends RefCounted
+
+const Action := Shiba3D.Action
+const Motion := Shiba3D.Motion
+const Director := Shiba3D.Director
+
+
+static func shiba_gaits_test() -> void:
+	for action: int in [Action.WALK, Action.RUN]:
+		var motion := Motion.new()
+		motion.play(action)
+		var period := Motion.WALK_PERIOD if action == Action.WALK else Motion.RUN_PERIOD
+		motion.advance(period)
+		var first := motion.frame.paws.duplicate()
+		var planted := [false, false, false, false]
+		var raised := [false, false, false, false]
+		var suspended := 0
+		for frame in 96:
+			motion.advance(period/96.0)
+			var contacts := 0
+			for i in 4:
+				var height := motion.frame.paws[i].y + motion.frame.lift
+				assert(height >= -0.00001)
+				if is_zero_approx(height):
+					contacts += 1
+					planted[i] = true
+				if height > 0.12:
+					raised[i] = true
+			if contacts == 0:
+				suspended += 1
+			if action == Action.WALK:
+				assert(contacts >= 2)
+		assert(not planted.has(false) and not raised.has(false))
+		assert((suspended > 0) == (action == Action.RUN))
+		for i in 4:
+			assert(motion.frame.paws[i].is_equal_approx(first[i]))
+	pass
+
+
+static func shiba_jump_and_roll_test() -> void:
+	var motion := Motion.new()
+	var actor := Shiba3D.Actor.new()
+	motion.play(Action.JUMP)
+	motion.advance(0.18)
+	assert(motion.frame.body.y < -0.17)
+	motion.advance(0.41)
+	actor.pose(motion.age, 0.0, motion.frame)
+	assert(motion.frame.lift > 0.55)
+	for paw in actor.paws:
+		assert((actor.rig.transform * paw.position).y > 0.75)
+	motion.advance(0.35)
+	assert(is_zero_approx(motion.frame.lift) and motion.frame.body.y < -0.15)
+	motion.advance(0.25)
+	assert(not motion.committed())
+	motion.play(Action.ROLL)
+	motion.advance(0.915)
+	actor.pose(motion.age, 0.0, motion.frame)
+	assert(actor.rig.basis.y.y < -0.99)
+	assert((actor.rig.transform * actor.paws[0].position).y > 1.0)
+	motion.advance(1.0)
+	actor.pose(motion.age, 0.0, motion.frame)
+	assert(actor.rig.basis.is_equal_approx(Basis.IDENTITY))
+	assert(actor.scale == Vector3.ONE)
+	assert(is_zero_approx(actor.rig.position.y))
+	actor.free()
+	pass
+
+
+static func shiba_dig_and_chase_test() -> void:
+	var motion := Motion.new()
+	motion.play(Action.DIG)
+	motion.advance(Motion.DIG_PERIOD*1.25)
+	assert(motion.frame.paws[0].y > 0.21 and is_zero_approx(motion.frame.paws[1].y))
+	motion.advance(Motion.DIG_PERIOD*0.5)
+	assert(motion.frame.paws[1].y > 0.21 and is_zero_approx(motion.frame.paws[0].y))
+	assert(motion.frame.paws[2] == Vector3.ZERO and motion.frame.paws[3] == Vector3.ZERO)
+	motion.play(Action.CHASE)
+	motion.advance(0.26)
+	var rotation := 0.0
+	var previous := motion.frame.yaw
+	for i in 180:
+		motion.advance(1.0/60)
+		rotation += angle_difference(previous, motion.frame.yaw)
+		previous = motion.frame.yaw
+		if i == 75:
+			assert(motion.frame.look.y > PI/2)
+	assert(is_equal_approx(rotation, 2.0*TAU))
+	assert(is_zero_approx(motion.frame.look.y))
+	pass
+
+
+## Interrupt both revolutions, including angles close to the +/-PI wrap.
+static func shiba_chase_interruption_test() -> void:
+	var actor := Shiba3D.Actor.new()
+	for i in 16:
+		var motion := Motion.new()
+		motion.play(Action.CHASE)
+		motion.advance(0.42 + i*0.15)
+		actor.pose(motion.age, 0.0, motion.frame)
+		var previous := (actor.rig.basis*actor.head.basis).get_rotation_quaternion()
+		motion.play(Action.RUN)
+		for j in 44:
+			var heading := 1.15*sin(float(j)/11.0 + i)
+			motion.advance(1.0/60, heading)
+			actor.pose(motion.age, 0.0, motion.frame)
+			var next := (actor.rig.basis*actor.head.basis).get_rotation_quaternion()
+			assert(previous.angle_to(next) < 0.24)
+			previous = next
+	actor.free()
+	pass
+
+
+static func shiba_stream_and_inactivity_test() -> void:
+	var dog := Shiba3D.new()
+	dog.on_agent_start(1)
+	dog.on_turn_start(1)
+	dog.on_message_update(1, "a", OpenAiClient.STREAM_KIND_REASONING)
+	assert(dog.motion.action == Action.THINK)
+	dog.on_message_update(1, "b", OpenAiClient.STREAM_KIND_CONTENT)
+	dog.advance_animation(0.4)
+	dog.on_message_update(1, "c", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(dog.motion.action == Action.SPEAK and dog.motion.age > 0.39)
+	dog.advance_animation(Director.CHASE_AFTER)
+	assert(dog.motion.action == Action.CHASE)
+	dog.advance_animation(Motion.CHASE_SECONDS)
+	assert(dog.motion.action == Action.SIT)
+	dog.advance_animation(Director.LIE_AFTER - dog.director.quiet + 0.1)
+	assert(dog.motion.action == Action.LIE)
+	dog.advance_animation(Director.SLEEP_AFTER - dog.director.quiet + 0.1)
+	dog.advance_animation(0.8)
+	assert(dog.motion.action == Action.SLEEP and is_equal_approx(dog.motion.frame.shut, 1.0))
+	var chest_y := dog.motion.frame.body.y
+	dog.advance_animation(1.0)
+	assert(not is_equal_approx(chest_y, dog.motion.frame.body.y))
+	dog.on_message_update(1, "d", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(dog.motion.action == Action.SPEAK)
+	dog.advance_animation(0.5)
+	assert(is_zero_approx(dog.motion.frame.shut) and is_zero_approx(dog.smug))
+	dog.free()
+	pass
+
+
+static func shiba_interleaved_jobs_test() -> void:
+	var dog := Shiba3D.new()
+	dog.on_agent_start(1)
+	dog.on_tool_execution_start(1, "call", ReadTool.NAME, {})
+	dog.on_tool_execution_start(2, "call", BashTool.NAME, {})
+	dog.on_tool_execution_start(2, "call", EditTool.NAME, {})
+	assert(dog.director.jobs.size() == 2 and dog.motion.action == Action.RUN)
+	dog.on_message_update(1, "a", OpenAiClient.STREAM_KIND_CONTENT)
+	dog.advance_animation(24.0)
+	assert(dog.motion.action == Action.RUN)
+	dog.on_tool_execution_end(2, "missing", BashTool.NAME, AgentToolResult.error("failed"))
+	assert(dog.director.failures.is_empty())
+	dog.on_session_detached(2)
+	assert(dog.director.jobs.size() == 1 and dog.motion.action == Action.WALK)
+	dog.on_tool_execution_end(1, "call", ReadTool.NAME, AgentToolResult.ok("ok"))
+	assert(dog.motion.action == Action.NOD)
+	dog.on_tool_execution_start(1, "b", WriteTool.NAME, {})
+	assert(dog.motion.action == Action.DIG)
+	dog.on_tool_execution_end(1, "b", WriteTool.NAME, AgentToolResult.ok("done"))
+	dog.on_turn_end(1)
+	dog.on_turn_start(1)
+	dog.advance_animation(0.3)
+	assert(dog.motion.action == Action.DIG)
+	dog.advance_animation(0.4)
+	assert(dog.motion.action == Action.NOD)
+	dog.advance_animation(0.65)
+	assert(dog.motion.action == Action.THINK)
+	dog.free()
+	pass
+
+
+static func shiba_failure_and_retry_test() -> void:
+	var dog := Shiba3D.new()
+	dog.on_agent_start(1)
+	dog.on_tool_execution_start(1, "a", EditTool.NAME, {})
+	dog.on_tool_execution_end(1, "a", EditTool.NAME, AgentToolResult.error("failed"))
+	dog.advance_animation(0.7)
+	assert(dog.motion.action == Action.ALERT)
+	dog.advance_animation(0.8)
+	dog.on_tool_execution_start(2, "a", EditTool.NAME, {})
+	dog.on_tool_execution_end(2, "a", EditTool.NAME, AgentToolResult.ok("ok"))
+	dog.advance_animation(0.7)
+	assert(dog.motion.action == Action.NOD)
+	dog.on_tool_execution_start(1, "b", EditTool.NAME, {})
+	dog.advance_animation(0.7)
+	dog.on_tool_execution_end(1, "b", EditTool.NAME, AgentToolResult.ok("fixed"))
+	assert(dog.motion.action == Action.JUMP and dog.director.failures.is_empty())
+	dog.on_turn_start(1)
+	dog.advance_animation(0.5)
+	assert(dog.motion.action == Action.JUMP)
+	dog.advance_animation(0.75)
+	assert(dog.motion.action == Action.THINK)
+	dog.on_agent_end(1, "")
+	assert(dog.motion.action == Action.ROLL)
+	dog.free()
+	pass
+
+
+static func shiba_terminal_actions_test() -> void:
+	for message: String in ["", "  Stop... ", "network unavailable"]:
+		var dog := Shiba3D.new()
+		dog.on_agent_start(1)
+		dog.on_message_complete(1, null)
+		dog.on_agent_end(1, message)
+		var expected := Action.JUMP if message.is_empty() else (Action.LIE if message.contains("Stop") else Action.SAD)
+		assert(dog.motion.action == expected)
+		dog.advance_animation(2.0)
+		assert(dog.motion.action == expected and is_zero_approx(dog.smug))
+		dog.on_agent_start(2)
+		dog.on_turn_start(2)
+		assert(dog.motion.action == Action.THINK and dog.director.running)
+		dog.free()
+	pass
+
+
+## Measure sole travel in the rendered floor plane, including the fractional
+## camera offset. A stationary preview and a full patrol have different arcs.
+static func shiba_support_points_test() -> void:
+	var dog := Shiba3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(dog)
+	dog.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	for width: int in [328, 544]:
+		for action: int in [Action.WALK, Action.RUN]:
+			for fps: int in [30, 60]:
+				dog.size = Vector2(width, 328)
+				dog.set_visual_visible(true, false)
+				dog.set_process(false)
+				assert((dog.travel > 0.0) == (width > 328))
+				dog.motion.play(action, true)
+				check_floor_travel(dog, fps)
+	dog.free()
+	pass
+
+
+static func check_floor_travel(dog: Shiba3D, fps: int) -> void:
+	var previous: Array[Vector3] = []
+	var slide := 0.0
+	var count := 0
+	var pixels := dog.screen.size.x/dog.camera.size
+	for frame in 5*fps:
+		dog.advance_animation(1.0/fps)
+		assert(dog.screen.position == dog.screen.position.round())
+		assert(absf(dog.camera.h_offset)*pixels <= 0.501)
+		var translation := dog.screen.position.x/pixels - dog.camera.h_offset
+		for i in Motion.PAWS:
+			var sole := dog.actor.paws[i].global_transform*Vector3.DOWN + Vector3.RIGHT*translation
+			if frame == 0:
+				previous.append(sole)
+			if frame > fps*0.4 and sole.y < 0.001 and previous[i].y < 0.001:
+				var change := sole - previous[i]
+				slide += Vector2(change.x, change.z).length()
+				count += 1
+			for j in i:
+				assert(previous[j].distance_to(sole) > 0.41)
+			previous[i] = sole
+	assert(count > fps*2)
+	# Average drift per second of load, normalized to the width of the dog viewport.
+	assert(slide*fps/count < 0.06*dog.camera.size)
+	pass
+
+
+static func shiba_jump_transfer_test() -> void:
+	var motion := Motion.new()
+	motion.play(Action.JUMP)
+	motion.advance(0.25)
+	assert(motion.frame.paws[0].y > 0.05 and is_zero_approx(motion.frame.paws[2].y))
+	motion.advance(0.66)
+	assert(is_zero_approx(motion.frame.lift))
+	assert(is_zero_approx(motion.frame.paws[0].y) and motion.frame.paws[2].y > 0.05)
+	motion.advance(0.1)
+	for offset in motion.frame.paws:
+		assert(offset.is_zero_approx())
+	pass
+
+
+## Test the actual support geometry through both side contacts, including
+## the compressed ear tips and the instant the feet leave the ground.
+static func shiba_rolling_support_test() -> void:
+	var actor := Shiba3D.Actor.new()
+	var motion := Motion.new()
+	motion.play(Action.ROLL)
+	for i in 112:
+		motion.advance(1.0/60)
+		actor.pose(motion.age, 0.0, motion.frame)
+		var root := actor.rig.transform
+		var face := root*actor.head.transform
+		var low := actor.bottom(Vector3.UP, face*actor.muzzle.transform, actor.muzzle.mesh)
+		for ear in actor.ears:
+			low = minf(low, actor.bottom(Vector3.UP, face*ear.transform, ear.mesh))
+		for j in Motion.PAWS:
+			var paw := actor.paws[j]
+			var leg := actor.lower_legs[j]
+			low = minf(low, actor.bottom(Vector3.UP, root*paw.transform, paw.mesh))
+			low = minf(low, actor.bottom(Vector3.UP, root*leg.transform, leg.mesh))
+		assert(absf(low) < 0.003)
+	actor.free()
+	pass
+
+
+static func shiba_lie_support_test() -> void:
+	var actor := Shiba3D.Actor.new()
+	var motion := Motion.new()
+	motion.play(Action.STAND)
+	motion.advance(0.7)
+	for action: int in [Action.LIE, Action.SLEEP, Action.STAND]:
+		motion.play(action)
+		for i in 60:
+			motion.advance(1.0/60)
+			actor.pose(motion.age, 0.0, motion.frame)
+			var support := 0
+			for paw in actor.paws:
+				if (paw.transform*Vector3.DOWN).y < 0.012:
+					support += 1
+			assert(support > 0)
+			assert(actor.chest.position.y - actor.chest.scale.y > -0.001)
+			for leg in actor.lower_legs:
+				assert(actor.bottom(Vector3.UP, leg.transform, leg.mesh) > -0.003)
+	actor.free()
+	pass
+
+
+static func shiba_tool_posture_test() -> void:
+	var motion := Motion.new()
+	motion.play(Action.WALK)
+	motion.advance(0.8, 1.15)
+	motion.play(Action.DIG)
+	motion.advance(0.4)
+	assert(motion.frame.yaw + Motion.VIEW_YAW > 0.9)
+	for action: int in [Action.NOD, Action.ALERT]:
+		motion.play(action)
+		motion.advance(0.3)
+		assert(is_equal_approx(motion.frame.stand, 1.0))
+	motion.play(Action.SIT)
+	motion.advance(0.6)
+	assert(is_zero_approx(motion.frame.stand))
+	motion.play(Action.NOD)
+	motion.advance(0.3)
+	assert(is_zero_approx(motion.frame.stand))
+	pass
+
+
+## The moving patrol target crosses the +/-PI branch during this interruption.
+static func shiba_chase_to_patrol_test() -> void:
+	var motion := Motion.new()
+	motion.play(Action.CHASE)
+	motion.advance(32.0/30)
+	var previous := motion.frame.yaw
+	motion.play(Action.RUN)
+	var rate := 0.0
+	var phase := 0.0
+	for i in 14:
+		var next := move_toward(rate, Motion.RUN_RATE, 9.0/30)
+		phase += (rate + next)/60.0
+		rate = next
+		motion.advance(1.0/30, Motion.route_heading(phase))
+		var step := angle_difference(previous, motion.frame.yaw)
+		assert(step >= -0.001 and step <= Motion.MAX_TURN_SPEED/30.0 + 0.001)
+		previous = motion.frame.yaw
+	pass
+
+
+## The rear pair must reach the ground before the forelegs release. At
+## video frame rates a short gap between the two contacts can be missed.
+static func shiba_rising_support_test() -> void:
+	var actor := Shiba3D.Actor.new()
+	for action: int in [Action.STAND, Action.JUMP]:
+		var motion := Motion.new()
+		motion.play(action)
+		var hind_peak := 0.0
+		for j in (67 if action == Action.JUMP else 90):
+			motion.advance(1.0/240)
+			actor.pose(motion.age, 0.0, motion.frame)
+			var lowest := INF
+			for i in Motion.PAWS:
+				var foot := actor.rig.transform * actor.paws[i].transform * Vector3.DOWN
+				lowest = minf(lowest, foot.y)
+				if i >= 2:
+					hind_peak = maxf(hind_peak, foot.y)
+				elif motion.age < 0.19:
+					var start := Motion.seated_paw(i)
+					assert(Vector2(foot.x - start.x, foot.z - start.z).length() < 0.001)
+			assert(absf(lowest) < 0.001)
+		assert(hind_peak > 0.05)
+	actor.free()
+	pass
+
+
+## Include the far side of the patrol. A paw held in world space must
+## not cross its neighbour when the first step turns through a large yaw.
+static func shiba_first_stride_test() -> void:
+	var actor := Shiba3D.Actor.new()
+	for action: int in [Action.WALK, Action.RUN]:
+		for start in 12:
+			var motion := Motion.new()
+			motion.travel = 3.74*0.55
+			motion.patrol = TAU*start/12.0
+			motion.play(Action.STAND)
+			motion.advance(0.6)
+			motion.play(action)
+			var rate := 0.0
+			for j in 24:
+				var target := Motion.RUN_RATE if action == Action.RUN else Motion.WALK_RATE
+				var next := move_toward(rate, target, Motion.PATROL_ACCEL/60)
+				motion.patrol += (next + rate)/120
+				rate = next
+				motion.advance(1.0/60, Motion.route_heading(motion.patrol))
+				actor.pose(motion.age, 0.0, motion.frame)
+				var distance := actor.paws[0].position.distance_to(actor.paws[1].position)
+				assert(distance > 0.41)
+	actor.free()
+	pass
+
+
+## Exercise actual tool completion on both the aerial and support beats
+## of a gallop. Include the last fraction of canvas travel while braking.
+static func shiba_tool_stop_test() -> void:
+	var dog := Shiba3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(dog)
+	dog.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	dog.size = Vector2(544, 328)
+	for failed: bool in [false, true]:
+		for steps: int in [40, 48, 54, 58]:
+			dog.set_visual_visible(true, false)
+			dog.set_process(false)
+			dog.on_agent_start(1)
+			dog.on_tool_execution_start(1, "job", BashTool.NAME, {})
+			for i in steps:
+				dog.advance_animation(1.0/60)
+			var in_air := dog.motion.frame.lift > 0.0
+			var result := AgentToolResult.error("failed") if failed else AgentToolResult.ok("done")
+			dog.on_tool_execution_end(1, "job", BashTool.NAME, result)
+			assert(dog.motion.action == (Action.ALERT if failed else Action.NOD))
+			check_tool_landing(dog, in_air)
+	dog.free()
+	pass
+
+
+static func check_tool_landing(dog: Shiba3D, in_air: bool) -> void:
+	var previous: Array[Vector3] = []
+	var slip := 0.0
+	var contacts := 0
+	var air := 0
+	for j in 24:
+		dog.advance_animation(1.0/60)
+		var translation := dog.screen.position.x*dog.camera.size/dog.screen.size.x - dog.camera.h_offset
+		var support := 0
+		for i in Motion.PAWS:
+			var foot := dog.actor.paws[i].global_transform*Vector3.DOWN + Vector3.RIGHT*translation
+			if j == 0:
+				previous.append(foot)
+			if foot.y < 0.012:
+				support += 1
+				if j > 0 and previous[i].y < 0.012:
+					var step := foot - previous[i]
+					slip += Vector2(step.x, step.z).length()
+					contacts += 1
+			previous[i] = foot
+		if support == 0:
+			air += 1
+	assert(air <= (5 if in_air else 0))
+	assert(contacts > 12 and slip/contacts < 0.002)
+	assert(is_zero_approx(dog.patrol_rate))
+	pass

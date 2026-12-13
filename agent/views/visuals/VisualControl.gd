@@ -104,10 +104,13 @@ enum Type {
 	STELLAR_FIELD,
 	GALAXY,
 	CAT_3D,
+	SHIBA_3D,
 }
 
 
 var current_effect: VisualEffect
+var run_id := 0
+var finishing := false
 
 
 func _ready() -> void:
@@ -313,6 +316,8 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return Galaxy.new()
 		Type.CAT_3D:
 			return Cat3D.new()
+		Type.SHIBA_3D:
+			return Shiba3D.new()
 	return null
 
 
@@ -321,10 +326,13 @@ func on_agent_start(session_id: int) -> void:
 	var effect := prepare_effect()
 	# A visible effect already represents another active run. Its later events are still
 	# forwarded below, but it is deliberately not reset for each concurrent session.
-	if effect == null or effect.visible:
+	if effect == null or (effect.visible and not finishing):
 		return
+	# A queued run may start during the last run's completion animation or fade.
+	run_id += 1
+	finishing = false
 	effect.on_agent_start(session_id)
-	effect.set_visual_visible(true, true)
+	effect.set_visual_visible(true, not effect.visible)
 	pass
 
 
@@ -349,15 +357,19 @@ func prepare_effect() -> VisualEffect:
 func on_session_stop(session_id: int, error_message: String) -> void:
 	ChatEntryCursor.remove_session(session_id)
 	# Keep the global overlay alive while any other session is still running.
-	if not RuntimeManager.runtimes.is_empty():
-		return
 	var effect := current_effect
+	if not RuntimeManager.runtimes.is_empty():
+		if is_instance_valid(effect):
+			effect.on_session_detached(session_id)
+		return
+	var completed_run := run_id
+	finishing = true
 	if is_instance_valid(effect):
 		# The override is a coroutine that plays the completion film and hides the overlay
 		# itself, so fading out here without waiting cuts the film off on its first frame.
 		@warning_ignore("redundant_await")
 		await effect.on_agent_end(session_id, error_message)
-	if not RuntimeManager.runtimes.is_empty():
+	if completed_run != run_id or not RuntimeManager.runtimes.is_empty():
 		return
 	if is_instance_valid(effect):
 		effect.set_visual_visible(false, true)
