@@ -13,6 +13,7 @@ var halo := GradientTexture2D.new()
 var bounds := Vector2.ZERO
 var origin := Vector2.ZERO
 var unit := 1.0
+var drift := 0.0
 var clock := 0.0
 var age := 0.0
 var mood := Mood.REST
@@ -45,7 +46,8 @@ func present(next: int, seconds: float, pose_age: float, delta: float, sleep: fl
 	mood = next
 	clock = seconds
 	age = pose_age
-	var target := Color("ffb35c", 0.075 * (1.0 - sleep))
+	drift += delta * (1.0 - 0.83 * sleep)
+	var target := Color("ffb35c", 0.075).lerp(Color(VIOLET, 0.042), sleep)
 	var rim := 0.0
 	match mood:
 		Mood.THINK:
@@ -82,18 +84,33 @@ func _draw() -> void:
 		else:
 			draw_burst()
 	draw_set_transform(origin, 0.0, Vector2.ONE * unit)
-	var radius := 328.0 + 13.0 * sin(clock * 1.7)
-	draw_texture_rect(halo, Rect2(Vector2(337, 225) - Vector2.ONE * radius, Vector2.ONE * radius * 2), false, light)
-	for i in 14:
-		var phase := fmod(clock * 0.13 + i * 0.37, 1.0)
-		var p := Vector2(304 + 264 * sin(i * 7.6 + phase * 0.32), 430 - 398 * phase)
-		draw_circle(p, 1.2 + i % 3 * 0.55, Color(PAPER, light.a * 2.0 * sin(phase * PI)), true, -1, true)
+	var radius := 269.0 + 10.0 * sin(drift * 1.7)
+	var center := Vector2(344, 218)
+	draw_texture_rect(halo, Rect2(center - Vector2.ONE * radius, Vector2.ONE * radius * 2), false, light)
+	draw_texture_rect(halo, Rect2(35, 185, 330, 255), false, Color(light, light.a * 0.62))
+	draw_dust()
 	if ideas > 0.01:
 		for i in 6:
 			var angle := clock * 0.9 + i * TAU / 6.0
 			var p := Vector2(353 + 156 * cos(angle), 98 + 70 * sin(angle))
 			draw_star(p, 3.8 + sin(angle * 3.0), Color(PAPER, ideas * 0.8))
 	draw_symbol()
+	pass
+
+
+## Keep the brighter motes outside the face and the text bubble.
+func draw_dust() -> void:
+	for i in 12:
+		var layer := i % 3
+		var phase := fposmod(drift * (0.067 + 0.034 * layer) + i * 0.38197, 1.0)
+		var p := Vector2(305 + 267 * sin(i * 7.6 + phase * 0.52), 445 - 420 * phase)
+		var alpha := sin(phase * PI) * light.a
+		if layer == 0:
+			draw_circle(p, 1.35, Color(PAPER, alpha * 1.75), true, -1, true)
+		elif layer == 1:
+			draw_star(p, 2.7 + sin(drift * 2.3 + i), Color(PAPER, alpha * 2.45))
+		else:
+			draw_texture_rect(halo, Rect2(p - Vector2.ONE * 8, Vector2.ONE * 16), false, Color(light, alpha * 1.24))
 	pass
 
 

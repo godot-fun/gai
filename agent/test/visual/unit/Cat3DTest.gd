@@ -384,3 +384,47 @@ static func long_task_wave_test() -> void:
 	actor.free()
 	cat.free()
 	pass
+
+
+static func staggered_wake_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.pose(Cat3D.Mood.REST, 181, 181, 1)
+	actor.pose(Cat3D.Mood.PRESS, 181.16, 0.16, 0.16)
+	assert(actor.eyes[0].visible and actor.lids[1].visible)
+	actor.pose(Cat3D.Mood.WAIT, 181.46, 0.04, 0.30)
+	assert(actor.lids[0].visible and actor.lids[1].visible)
+	actor.pose(Cat3D.Mood.TYPE, 181.86, 0.1, 0.4)
+	assert(actor.eyes[0].visible and actor.eyes[1].visible)
+	actor.free()
+	pass
+
+
+static func work_release_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	for i in 5:
+		actor.pose(Cat3D.Mood.TYPE, i + 1.0, i + 1.0, 1.0)
+	actor.pose(Cat3D.Mood.NOD, 5.4, 0.4, 0.4)
+	assert(actor.work_energy > 0.9 and is_zero_approx(actor.release))
+	actor.pose(Cat3D.Mood.REST, 5.9, 0.5, 0.5)
+	assert(actor.release > 0.5)
+	actor.pose(Cat3D.Mood.REST, 8.9, 3.5, 3.0)
+	assert(is_zero_approx(actor.work_energy) and actor.release < 0.001)
+	actor.free()
+	pass
+
+
+static func key_wave_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.pose(Cat3D.Mood.PRESS, 0.4, 0.4, 0.4)
+	assert(actor.key_waves.y == actor.keys[8].position.x and is_zero_approx(actor.key_waves.w))
+	actor.pose(Cat3D.Mood.CELEBRATE, 0.9, 0.5, 0.5)
+	for paint in actor.key_materials:
+		assert(absf(paint.get_shader_parameter("sweep_x")) < 0.5)
+	actor.pose(Cat3D.Mood.TYPE, 1.0, 0.1, 0.1)
+	for paint in actor.key_materials:
+		assert(paint.get_shader_parameter("sweep_x") < -1.0)
+	actor.free()
+	pass

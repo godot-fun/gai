@@ -6,7 +6,12 @@ uniform bool tail = false;
 
 #include "Tail.gdshaderinc"
 
+#include "Paw.gdshaderinc"
+
 void vertex() {
+	if (soft_pad) {
+		compress_pad(VERTEX, MODEL_MATRIX);
+	}
 	if (tail) {
 		curve_tail(VERTEX, NORMAL);
 	}

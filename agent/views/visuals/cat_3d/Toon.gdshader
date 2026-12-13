@@ -9,12 +9,20 @@ uniform vec2 look;
 uniform float lid_drop;
 uniform float blush = 0.0;
 uniform vec4 paw_contacts;
+uniform vec4 key_waves;
+uniform float sweep_x = -2.0;
+uniform vec2 reflection;
 varying vec3 stage_pos;
 varying vec3 local;
 
 #include "Tail.gdshaderinc"
 
+#include "Paw.gdshaderinc"
+
 void vertex() {
+	if (soft_pad) {
+		compress_pad(VERTEX, MODEL_MATRIX);
+	}
 	local = VERTEX;
 	stage_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (pattern == 3) {
@@ -72,8 +80,11 @@ void fragment() {
 	}
 	if (pattern == 5) {
 		float grain = sin(local.y * 29.0 + sin(local.x * 7.0) + 0.65 * sin(local.x * 15.0));
-		c *= 0.91 + 0.025 * grain + 0.18 * smoothstep(0.72, 0.93, local.y);
+		c *= 0.91 + 0.041 * grain + 0.18 * smoothstep(0.72, 0.93, local.y);
 		c *= 0.84 + 0.16 * smoothstep(-0.96, -0.76, local.y);
+		float lip = 1.0 - smoothstep(0.025, 0.13, abs(local.y - 0.81));
+		c *= 1.0 - 0.12 * local.x * local.x;
+		c += vec3(0.16, 0.10, 0.055) * lip;
 	}
 	if (pattern == 5 && NORMAL.y > 0.5) {
 		vec2 d = abs(stage_pos.xz - vec2(0.38, 1.24)) - vec2(1.0, 0.32);
@@ -87,15 +98,22 @@ void fragment() {
 		float press = smoothstep(0.002, 0.035, 0.49 - MODEL_MATRIX[3].y);
 		c = mix(c, vec3(1.0, 0.65, 0.22), press * 0.55);
 		vec2 dx = abs(vec2(stage_pos.x) - paw_contacts.xy);
-		vec2 contact = (1.0 - smoothstep(vec2(0.66), vec2(1.02), paw_contacts.zw))
-			* (1.0 - smoothstep(vec2(0.08), vec2(0.36), dx));
-		c *= 1.0 - 0.32 * max(contact.x, contact.y);
+		vec2 lift = smoothstep(vec2(0.56), vec2(1.04), paw_contacts.zw);
+		vec2 contact = (1.0 - lift) * (1.0 - smoothstep(vec2(0.08), vec2(0.31) + lift * 0.19, dx));
+		c *= 1.0 - 0.42 * max(contact.x, contact.y);
+		vec2 distance_x = abs(vec2(MODEL_MATRIX[3].x) - key_waves.xy);
+		vec2 wave = (1.0 - smoothstep(vec2(0.0), vec2(0.17), abs(distance_x - key_waves.zw * 2.2)))
+			* (1.0 - smoothstep(vec2(0.04), vec2(0.25), key_waves.zw));
+		float sweep = 1.0 - smoothstep(0.03, 0.32, abs(stage_pos.x - sweep_x));
+		c = mix(c, vec3(1.0, 0.63, 0.16), max(wave.x, wave.y) * 0.34);
+		c = mix(c, vec3(0.38, 1.0, 0.81), sweep * 0.83);
 	}
 	vec3 sheen = vec3(0.09, 0.055, 0.025) * smoothstep(0.94, 0.96, light);
-	if (pattern >= 1 && pattern <= 4) {
+	if ((pattern >= 1 && pattern <= 4) || pattern == 8) {
 		vec3 n = normalize(NORMAL);
 		tint *= mix(vec3(0.99, 0.89, 0.82), vec3(1.0), smoothstep(0.43, 0.48, light));
-		sheen += vec3(0.19, 0.13, 0.07) * (1.0 - smoothstep(0.08, 0.38, n.z));
+		float rim = (1.0 - smoothstep(0.10, 0.48, n.z)) * smoothstep(-0.22, 0.64, light);
+		sheen += mix(vec3(0.37, 0.23, 0.09), vec3(0.26, 0.24, 0.20), c.b) * rim;
 	}
 	if (pattern == 1) {
 		float chin = smoothstep(0.47, 0.92, -local.y);
@@ -105,12 +123,16 @@ void fragment() {
 		float arm = length((vec2(abs(local.x), local.y) - vec2(0.77, -0.14)) * vec2(3.4, 1.8));
 		c *= 0.77 + 0.23 * smoothstep(0.28, 1.0, arm);
 	}
-	if (pattern == 1 || pattern == 2 || (pattern >= 4 && pattern <= 6)) {
+	if (pattern == 1 || pattern == 2 || (pattern >= 4 && pattern <= 6) || pattern == 8) {
 		vec3 to_panel = vec3(-1.49, 1.15, 1.35) - stage_pos;
 		vec3 incoming = mat3(VIEW_MATRIX) * normalize(to_panel);
 		float bounce = max(dot(normalize(NORMAL), incoming), 0.0);
 		float falloff = 1.0 - smoothstep(1.3, 3.2, length(to_panel));
 		float pool = bounce * falloff;
+		if (pattern == 5 && NORMAL.y > 0.35) {
+			float stripe = abs(stage_pos.x + 1.49 - 0.3 * (stage_pos.z - 0.9));
+			pool += 0.58 * (1.0 - smoothstep(0.04, 0.73, stripe));
+		}
 		c *= 1.0 - 0.45 * length(screen_light) * pool;
 		sheen += screen_light * pool * 1.4;
 	}
@@ -124,7 +146,9 @@ void fragment() {
 		float iris = smoothstep(pupil, pupil + 0.1, length(uv)) * (1.0 - smoothstep(0.83, 0.94, length(local.xy)));
 		float amber = smoothstep(-0.12, 0.83, -local.y);
 		c = mix(vec3(0.029, 0.012, 0.028), mix(pigment, vec3(0.74, 0.28, 0.055), amber), iris);
-		sheen = screen_light * iris * amber * 0.62;
+		float crescent = (1.0 - smoothstep(0.02, 0.105, abs(length(uv) - 0.74))) * iris * amber;
+		sheen = vec3(0.55, 0.32, 0.08) * crescent + screen_light * iris * amber * 0.85;
+		uv = local.xy - look * 0.54 - reflection;
 		float glint = 1.0 - smoothstep(0.21, 0.28, length((uv - vec2(-0.29, 0.32)) * vec2(1.0, 1.35)));
 		glint += 1.0 - smoothstep(0.072, 0.14, length((uv - vec2(0.34, -0.29)) * vec2(1.0, 1.35)));
 		c = mix(c, vec3(1.0, 0.96, 0.9), glint) * (1.0 - smoothstep(lid - 0.14, lid, local.y));
