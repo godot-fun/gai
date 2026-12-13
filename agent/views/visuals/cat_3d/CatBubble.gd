@@ -43,60 +43,60 @@ func _draw() -> void:
 	var age := clock - started
 	# Fit geometry and rasterize text at the actual pixel size in compact windows.
 	var unit := size.x / design_width
-	var rise := 8 * exp(-age * 12) * cos(age * 22)
-	var center := Vector2(82 * unit, (98 + rise + 3 * sin(clock * 3)) * unit).round()
+	var rise := 10 * exp(-age * 12) * cos(age * 22)
+	var center := Vector2(107 * unit, (127 + rise + 4 * sin(clock * 3)) * unit).round()
 	draw_set_transform(center, 0)
-	var height := (38.0 if not tool.is_empty() else 29.0) * unit
-	var border := maxi(1, roundi(ControlSize.BORDER_MD * unit))
+	var height := (49.0 if not tool.is_empty() else 38.0) * unit
+	var border := maxi(1, roundi(ControlSize.BORDER_LG * unit))
 	panel.set_border_width_all(border)
-	panel.set_corner_radius_all(roundi(24 * unit))
+	panel.set_corner_radius_all(roundi(31 * unit))
 	for i in 2:
-		var point := Vector2(59, 4) if i == 0 else Vector2(75, 17)
+		var point := Vector2(77, 5) if i == 0 else Vector2(98, 22)
 		point = point * unit + Vector2.DOWN * height
-		var radius := (8.0 if i == 0 else 4.5) * unit
+		var radius := (10.5 if i == 0 else 6.0) * unit
 		draw_circle(point, radius + border, INK, true, -1, true)
 		draw_circle(point, radius, PAPER, true, -1, true)
-	draw_style_box(panel, Rect2(-76 * unit, -height, 152 * unit, height * 2))
-	var y := -10 * unit if not tool.is_empty() else 0.0
-	draw_icon(Vector2(-48 * unit, y), unit)
+	draw_style_box(panel, Rect2(-99 * unit, -height, 198 * unit, height * 2))
+	var y := -13 * unit if not tool.is_empty() else 0.0
+	draw_icon(Vector2(-62 * unit, y), unit)
 	var title := I18n.t("agent.visuals.cat_" + LABELS[mood])
 	var font := Fonts.bold()
-	var pixels := roundi(20 * unit)
-	var width := 95 * unit
-	while pixels > roundi(Typography.LABEL_SMALL * unit) and font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width:
+	var pixels := roundi(26 * unit)
+	var width := 124 * unit
+	while pixels > roundi(Typography.LABEL_LARGE * unit) and font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width:
 		pixels -= 1
-	draw_string(font, Vector2(-26 * unit, y + pixels * 0.35).round(), title, HORIZONTAL_ALIGNMENT_CENTER, width, pixels, INK)
+	draw_string(font, Vector2(-34 * unit, y + pixels * 0.35).round(), title, HORIZONTAL_ALIGNMENT_CENTER, width, pixels, INK)
 	if not tool.is_empty():
 		var detail := tool if tool.length() <= 24 else tool.left(23) + "…"
 		var small := Fonts.medium()
-		var detail_size := roundi(Typography.BODY_LARGE * unit)
-		while detail.length() > 1 and small.get_string_size(detail, HORIZONTAL_ALIGNMENT_LEFT, -1, detail_size).x > 128 * unit:
+		var detail_size := roundi(21 * unit)
+		while detail.length() > 1 and small.get_string_size(detail, HORIZONTAL_ALIGNMENT_LEFT, -1, detail_size).x > 166 * unit:
 			detail = detail.left(detail.length() - 2) + "…"
-		draw_string(small, (Vector2(-65, 22) * unit).round(), detail, HORIZONTAL_ALIGNMENT_CENTER, 130 * unit, detail_size, Color("705364"))
+		draw_string(small, (Vector2(-85, 29) * unit).round(), detail, HORIZONTAL_ALIGNMENT_CENTER, 170 * unit, detail_size, Color("705364"))
 	pass
 
 
 func draw_icon(p: Vector2, unit: float) -> void:
-	var radius := 17 * unit
-	var stroke := ControlSize.BORDER_XL * unit
+	var radius := 22 * unit
+	var stroke := ControlSize.BORDER_XXL * unit
 	match mood:
 		Mood.THINK:
 			draw_circle(p, radius, Color("7354b5"), true, -1, true)
 			for i in 3:
-				var offset := Vector2((i - 1) * 8, -4 * maxf(0, sin(clock * 7 - i)))
-				draw_circle(p + offset * unit, 2.6 * unit, Color.WHITE, true, -1, true)
+				var offset := Vector2((i - 1) * 10, -5 * maxf(0, sin(clock * 7 - i)))
+				draw_circle(p + offset * unit, 3.4 * unit, Color.WHITE, true, -1, true)
 		Mood.PRESS, Mood.WAIT:
-			draw_circle(p, 14 * unit, Color("b9dbee"), false, stroke, true)
-			draw_arc(p, 14 * unit, clock * 5, clock * 5 + 4.4, 28, Color("206aaf"), stroke, true)
+			draw_circle(p, 18 * unit, Color("b9dbee"), false, stroke, true)
+			draw_arc(p, 18 * unit, clock * 5, clock * 5 + 4.4, 28, Color("206aaf"), stroke, true)
 		Mood.NOD, Mood.CELEBRATE:
 			draw_circle(p, radius, Color("098354"), true, -1, true)
-			var check := PackedVector2Array([p + Vector2(-9, 0) * unit, p + Vector2(-3, 7) * unit, p + Vector2(9, -7) * unit])
-			draw_polyline(check, Color.WHITE, 4.5 * unit, true)
+			var check := PackedVector2Array([p + Vector2(-12, 0) * unit, p + Vector2(-4, 9) * unit, p + Vector2(12, -9) * unit])
+			draw_polyline(check, Color.WHITE, 6.0 * unit, true)
 		Mood.STARTLED, Mood.SAD:
 			draw_circle(p, radius, Color("d73644"), true, -1, true)
-			draw_line(p + Vector2.UP * 10 * unit, p + Vector2.DOWN * 3 * unit, Color.WHITE, stroke, true)
-			draw_circle(p + Vector2.DOWN * 8 * unit, 2.6 * unit, Color.WHITE, true, -1, true)
+			draw_line(p + Vector2.UP * 13 * unit, p + Vector2.DOWN * 4 * unit, Color.WHITE, stroke, true)
+			draw_circle(p + Vector2.DOWN * 10 * unit, 3.4 * unit, Color.WHITE, true, -1, true)
 		Mood.CANCEL:
 			draw_circle(p, radius, INK, true, -1, true)
-			draw_rect(Rect2(p - Vector2.ONE * 7 * unit, Vector2.ONE * 14 * unit), PAPER)
+			draw_rect(Rect2(p - Vector2.ONE * 9 * unit, Vector2.ONE * 18 * unit), PAPER)
 	pass

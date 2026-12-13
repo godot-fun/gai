@@ -2,7 +2,7 @@ class_name Cat3D
 extends VisualEffect
 
 ## A small transparent, independently rendered stage on the right of the chat.
-const STAGE_SIZE := Vector2(468, 364)
+const STAGE_SIZE := Vector2(608, 473)
 const MIN_STAGE_WIDTH := 144.0
 const CAMERA_SIZE := 4.25
 const RENDER_SUPERSAMPLING := 2.0
