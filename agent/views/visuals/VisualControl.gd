@@ -26,7 +26,6 @@ enum Type {
 	NEURAL_AURORA,
 	SEMANTIC_BLACK_HOLE,
 	SOLAR_SYSTEM,
-	DESKTOP_CAT,
 	GEOMETRIC_GENESIS,
 	INK_LANDSCAPE,
 	PIXEL_CITY,
@@ -162,8 +161,6 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return SemanticBlackHole.new()
 		Type.SOLAR_SYSTEM:
 			return SolarSystem.new()
-		Type.DESKTOP_CAT:
-			return DesktopCat.new()
 		Type.GEOMETRIC_GENESIS:
 			return GeometricGenesis.new()
 		Type.INK_LANDSCAPE:
