@@ -59,6 +59,8 @@ static func resolve_source_root_test() -> void:
 	assert(DataMigrationManager.resolve_source_root(app_dir) == data_root)
 	assert(DataMigrationManager.resolve_source_root(data_root) == data_root)
 	assert(DataMigrationManager.resolve_source_root(app_dir.path_join("missing")).is_empty())
+	# A cleared field arrives empty; the current folder must not stand in for it.
+	assert(DataMigrationManager.resolve_source_root(StringUtils.EMPTY).is_empty())
 	FileUtils.delete_file_or_directory(app_dir)
 	pass
 
@@ -171,6 +173,8 @@ static func temp_dirs_cleanup_test() -> void:
 
 func window_builds_test() -> void:
 	var window := DataMigrationWindow.new()
+	# The window owns the app's input, so clicks behind it cannot reach the toolbar.
+	assert(window.exclusive)
 	assert(window.source_edit != null)
 	assert(window.summary_label != null)
 	assert(window.start_button != null)

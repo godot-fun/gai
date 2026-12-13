@@ -319,7 +319,7 @@ func refresh_send_button() -> void:
 	var session_id := AgentSessionManager.active_session_id
 	var running := RuntimeManager.is_running(session_id)
 	var compacting := CompactionManager.is_compacting(session_id)
-	var show_activity := compacting or (not expanded and running)
+	var show_activity := not expanded and (running or compacting)
 	var stop_action := is_stop_action()
 	var effect_state: int = SendEffectState.ACTIVE if show_activity else (
 		SendEffectState.STOP if stop_action else SendEffectState.READY)
@@ -633,8 +633,6 @@ func is_stop_action() -> bool:
 func on_input_action_pressed() -> void:
 	var session: AgentSession = AgentSessionStore.load_session(AgentSessionManager.active_session_id)
 	if session == null:
-		return
-	if CompactionManager.is_compacting(session.id):
 		return
 	if is_stop_action():
 		RuntimeManager.request_stop(session.id)

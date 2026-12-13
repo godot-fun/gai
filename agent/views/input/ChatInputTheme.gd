@@ -75,7 +75,7 @@ static func apply_send_button(send_button: Button, stop_action: bool, show_activ
 	send_button.add_theme_stylebox_override("disabled", StyleBoxHelper.duplicate_with_bg_color(normal, base_color.darkened(0.25)))
 	send_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	send_button.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	send_button.disabled = compacting
+	send_button.disabled = false
 	if show_activity:
 		send_button.text = ""
 		send_button.tooltip_text = I18n.t("agent.tokens.compacting") if compacting else I18n.t("agent.visuals.running")

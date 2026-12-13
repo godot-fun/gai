@@ -510,7 +510,7 @@
       "error_nested": "The source and target folders overlap",
       "error_copy": "Failed to copy files",
       "error_replace": "Failed to put the migrated data in place",
-      "hint": "Closing this window keeps asking next start; \"Don't migrate\" stops asking automatically."
+      "hint": "Closing this window keeps asking next start; \"Don't migrate\" stops asking automatically. The app closes once the migration is done."
     }
   },
   "workflow": {

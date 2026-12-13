@@ -71,7 +71,8 @@ static func cleanup_temp_dirs(target_data_dir: String) -> void:
 ## app folder or its data folder.
 static func resolve_source_root(raw: String) -> String:
 	var path := FileUtils.normalize_path(raw)
-	if not FileUtils.exists(path):
+	# `DirAccess` treats an empty path as the current folder, so a cleared field must not resolve.
+	if path.is_empty() or not FileUtils.exists(path):
 		return StringUtils.EMPTY
 	var nested := path.path_join(Workspace.data_dir)
 	return nested if FileUtils.exists(nested) else path

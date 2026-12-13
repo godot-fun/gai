@@ -32,6 +32,9 @@ var migrating := false
 func _init() -> void:
 	super()
 	add_to_group(GROUP_NAME)
+	# The only application window that owns its input: the question decides which data folder the app
+	# uses, so the toolbar behind it must not react to clicks meant for the window.
+	exclusive = true
 	AgentEvents.events.locale_changed.connect(apply_locale)
 	build_window()
 	apply_locale()
