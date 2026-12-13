@@ -79,6 +79,8 @@ func _draw() -> void:
 	if edge > 0.002:
 		draw_rim()
 	if burst >= 0.0 and burst < 1.0:
+		if burst < 0.5:
+			draw_sweep(burst * 2.0)
 		if paw_trail:
 			draw_tracks()
 		else:
@@ -181,6 +183,22 @@ func draw_burst() -> void:
 	pass
 
 
+## A single soft diagonal highlight behind the stage, clipped to its bounds.
+func draw_sweep(progress: float) -> void:
+	var width := bounds.x * 0.19
+	var center := lerpf(width, bounds.x - width, progress)
+	var tilt := width * 0.52 * sin(PI * progress)
+	var clear := Color(PAPER, 0.0)
+	var peak := Color(PAPER, 0.052 * sin(PI * progress))
+	for side in [-1.0, 1.0]:
+		var top := Vector2(center + tilt, 0.0)
+		var bottom := Vector2(center - tilt, bounds.y)
+		var offset: Vector2 = Vector2.RIGHT * (width - tilt * 0.5) * side
+		var points := PackedVector2Array([top, top + offset, bottom + offset, bottom])
+		draw_polygon(points, PackedColorArray([peak, clear, clear, peak]))
+	pass
+
+
 func draw_symbol() -> void:
 	var p := Vector2(509, 65 + 4 * sin(clock * 4))
 	var flash := clock - insight_at
@@ -202,11 +220,20 @@ func draw_symbol() -> void:
 		draw_line(p + Vector2(5, 8), p + Vector2(0, 16), c, 5, true)
 		draw_circle(p + Vector2(0, 25), 3, c)
 	elif mood == Mood.STARTLED:
+		if age < 0.23:
+			for i in 2:
+				var direction := Vector2.UP.rotated(0.38 + 0.63 * i)
+				var start := Vector2(475, 83) + direction * (12 + 34 * age)
+				draw_line(start, start + direction * 18, Color(CORAL, 1.0 - age / 0.23), 5, true)
 		p.y += 42 * age
 		var c := Color(BLUE, sin(PI * clampf(age / 0.65, 0, 1)))
 		draw_colored_polygon(PackedVector2Array([p + Vector2.UP * 22, p + Vector2(-9, -3), p + Vector2(9, -3)]), c)
 		draw_circle(p, 9, c, true, -1, true)
 		draw_circle(p + Vector2(-3, -2), 2.5, Color(PAPER, c.a))
+	elif mood == Mood.SAD:
+		for i in 3:
+			var start := p + Vector2(i * 10, i * 4)
+			draw_line(start, start + Vector2.DOWN * (23 - i * 4), Color(VIOLET, 0.8), 4, true)
 	elif mood == Mood.PRESS:
 		for i in 3:
 			var ray := Vector2.UP.rotated(0.45 + i * 0.5)

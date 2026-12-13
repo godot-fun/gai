@@ -19,9 +19,17 @@ varying vec3 local;
 
 #include "Paw.gdshaderinc"
 
+#include "Cheeks.gdshaderinc"
+
 void vertex() {
+	if (cheek_fur) {
+		shape_cheeks(VERTEX);
+	}
 	if (soft_pad) {
 		compress_pad(VERTEX, MODEL_MATRIX);
+	}
+	if (pattern == 9) {
+		VERTEX.x *= 0.93 + 0.54 * VERTEX.y;
 	}
 	local = VERTEX;
 	stage_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -149,10 +157,17 @@ void fragment() {
 		float crescent = (1.0 - smoothstep(0.02, 0.105, abs(length(uv) - 0.74))) * iris * amber;
 		sheen = vec3(0.55, 0.32, 0.08) * crescent + screen_light * iris * amber * 0.85;
 		uv = local.xy - look * 0.54 - reflection;
+		float compact = 1.0 - smoothstep(380.0, 850.0, VIEWPORT_SIZE.y);
+		uv *= 1.0 - 0.075 * compact;
 		float glint = 1.0 - smoothstep(0.21, 0.28, length((uv - vec2(-0.29, 0.32)) * vec2(1.0, 1.35)));
 		glint += 1.0 - smoothstep(0.072, 0.14, length((uv - vec2(0.34, -0.29)) * vec2(1.0, 1.35)));
 		c = mix(c, vec3(1.0, 0.96, 0.9), glint) * (1.0 - smoothstep(lid - 0.14, lid, local.y));
 		tint = vec3(1.0);
+	}
+	if (pattern == 10) {
+		c *= 0.74 + 0.26 * smoothstep(-0.19, -0.12, local.y);
+		c *= 1.0 - 0.54 * (1.0 - smoothstep(0.02, 0.09, abs(local.y - 0.08)));
+		sheen += vec3(0.29, 0.21, 0.08) * smoothstep(0.33, 0.44, local.y);
 	}
 	ALBEDO = c * tint + sheen;
 }

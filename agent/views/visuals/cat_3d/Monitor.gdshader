@@ -15,7 +15,7 @@ float mark(float d) {
 
 float stroke(vec2 p, vec2 a, vec2 b, float r) {
 	vec2 v = b - a;
-	return mark(length(p - a - v * clamp(dot(p - a, v) / dot(v, v), 0.0, 1.0)) - r);
+	return mark(length(p - a - v * clamp(dot(p - a, v) / max(0.00001, dot(v, v)), 0.0, 1.0)) - r);
 }
 
 void fragment() {
@@ -43,10 +43,17 @@ void fragment() {
 	} else if (mode >= 6) {
 		vec3 accent = mode == 6 ? mint : coral;
 		c = mix(c, accent, 0.16 * mark(length(p)-0.39));
-		float icon = mode == 6 ?
-			max(stroke(p, vec2(-0.24,0), vec2(-0.07,0.17), 0.055), stroke(p, vec2(-0.07,0.17), vec2(0.25,-0.18), 0.055)) :
-			stroke(abs(p), vec2(0), vec2(0.18), 0.055);
-		c = mix(c, accent, icon);
+		bool success = mode == 6;
+		vec2 start = success ? vec2(-0.24, 0.0) : vec2(-0.18);
+		vec2 end = success ? vec2(-0.07, 0.17) : vec2(0.18);
+		vec2 next = success ? end : vec2(-0.18, 0.18);
+		vec2 finish = success ? vec2(0.25, -0.18) : vec2(0.18, -0.18);
+		float first = smoothstep(0.0, 0.095, t);
+		float second = smoothstep(0.085, 0.225, t);
+		float icon = stroke(p, start, mix(start, end, first), 0.055);
+		icon = max(icon, stroke(p, next, mix(next, finish, second), 0.055) * min(1.0, second * 8.0));
+		float glint = 1.0 - smoothstep(0.0, 0.115, abs(p.x - (t - 0.36) * 3.2));
+		c = mix(c, mix(accent, vec3(1.0), glint * 0.55), icon);
 	} else {
 		// Synthetic document, editor and terminal. No user content enters the texture.
 		if (mode == 2) {

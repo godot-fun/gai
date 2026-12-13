@@ -195,7 +195,7 @@ func status_tool() -> String:
 func _process(delta: float) -> void:
 	advance(delta)
 	frame_time += delta
-	var interval := 1.0 / (18.0 if mood in [Mood.REST, Mood.WAIT] and age > 0.3 else 30.0)
+	var interval := 1.0 / actor.frame_rate(mood, age, elapsed)
 	if frame_time >= interval:
 		var pose := Mood.REST if mood == Mood.NOD and status_mood() == Mood.STARTLED else mood
 		var mouse := get_local_mouse_position()
@@ -205,6 +205,7 @@ func _process(delta: float) -> void:
 		effects.present(pose, elapsed, age, elapsed - last_pose_time, actor.sleep_depth)
 		frame_camera(elapsed - last_pose_time)
 		last_pose_time = elapsed
+		bubble.clearance = actor.inspect
 		bubble.present(status_mood(), status_tool(), elapsed, actor.sleep_depth)
 		frame_time = fmod(frame_time, interval)
 		stage.render_target_update_mode = SubViewport.UPDATE_ONCE

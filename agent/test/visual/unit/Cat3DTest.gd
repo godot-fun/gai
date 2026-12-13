@@ -428,3 +428,60 @@ static func key_wave_test() -> void:
 		assert(paint.get_shader_parameter("sweep_x") < -1.0)
 	actor.free()
 	pass
+
+
+static func gesture_cadence_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	assert(actor.frame_rate(Cat3D.Mood.REST, 1, 1) == 18.0)
+	actor.pose(Cat3D.Mood.REST, 15, 15, 1)
+	assert(actor.knead > 0.9 and actor.frame_rate(Cat3D.Mood.REST, 15, 15) == 30.0)
+	actor.pose(Cat3D.Mood.REST, 32.1, 32.1, 1)
+	assert(actor.wipe > 0.9 and actor.knead < 0.01)
+	actor.pose(Cat3D.Mood.REST, 181, 181, 1)
+	assert(actor.frame_rate(Cat3D.Mood.REST, 181, 181) == 12.0)
+	actor.free()
+	pass
+
+
+static func wait_interruption_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.update_monitor(Cat3D.Mood.WAIT, "Read", 0.5)
+	actor.pose(Cat3D.Mood.WAIT, 2, 2, 0.5)
+	assert(actor.inspect > 0.9 and actor.brows[0].visible)
+	actor.pose(Cat3D.Mood.WAIT, 13, 13, 1)
+	assert(actor.lounge > 0.9 and actor.inspect < 0.01)
+	var lowered := actor.head.position.y
+	actor.pose(Cat3D.Mood.TYPE, 13.03, 0.03, 0.03)
+	assert(actor.head.position.y > lowered and actor.head.position.y - lowered < 0.12)
+	actor.pose(Cat3D.Mood.TYPE, 14, 1, 0.97)
+	assert(actor.lounge < 0.01)
+	actor.free()
+	pass
+
+
+static func expressive_tail_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.pose(Cat3D.Mood.THINK, 1, 1, 1)
+	assert(actor.tail_pose.x > 0.9)
+	actor.pose(Cat3D.Mood.STARTLED, 1.1, 0.1, 0.1)
+	assert(actor.tail_pose.z > 0.7)
+	actor.pose(Cat3D.Mood.PRESS, 1.8, 0.3, 0.7)
+	actor.pose(Cat3D.Mood.STARTLED, 1.9, 0.1, 0.1)
+	assert(actor.tail_pose.z < 0.01)
+	actor.free()
+	pass
+
+
+static func compact_detail_test() -> void:
+	var bubble := Cat3D.Bubble.new()
+	bubble.size = Vector2(208, 160)
+	bubble.present(Cat3D.Mood.WAIT, "Read", 1)
+	assert(is_zero_approx(bubble.detail_weight) and bubble.tool == "Read")
+	bubble.size = Vector2(608, 473)
+	bubble.present(Cat3D.Mood.WAIT, "Read", 2)
+	assert(bubble.detail_weight > 0.99)
+	bubble.free()
+	pass
