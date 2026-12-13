@@ -30,6 +30,16 @@ original weights in the timeline for visuals and music.
 
 ## Create the video
 
+Default to **4K UHD (3840 × 2160, 16:9) at 60 fps** for both the silent
+render and the final MP4. Honor user-specified dimensions, aspect ratio and
+frame rate. For vertical 9:16 video, default to 2160 × 3840 at 60 fps.
+
+Render editable visuals, text and animation directly at the target resolution
+and frame rate. Lower-resolution or lower-frame-rate previews are fine for
+review. Render the final video from the sources instead of upscaling a preview
+or duplicating frames. If the target is unattainable, explain the blocker and
+ask before lowering the delivery quality.
+
 Read the complete timeline and listen to the narration. Honor the user's
 creative direction. Decide the visual style, assets, shot structure, camera
 movement, transitions, captions, tools and rendering method based on the
@@ -72,6 +82,10 @@ fails, try another original synthesis method. Never substitute an existing
 track or a preset fallback. Report any unresolved blocker before mixing.
 
 ## Finish and verify
+
+Probe the silent MP4 before mixing and the final MP4 after mixing. Verify
+that both match the target dimensions and frame rate. Report the measured
+resolution and frame rate with the duration.
 
 Run `finish` with the timeline and silent MP4. It checks video duration within
 one frame, adds [background music](../video-bgm/SKILL.md), mixes `voice.wav`
