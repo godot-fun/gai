@@ -296,3 +296,49 @@ static func key_contact_test() -> void:
 		assert(is_equal_approx(key.position.y, 0.49))
 	actor.free()
 	pass
+
+
+static func pointer_attention_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.observe_pointer(Vector2(345, 165), true, 0.0)
+	actor.observe_pointer(Vector2(545, 165), true, 0.1)
+	actor.pose(Cat3D.Mood.REST, 0.5, 0.5, 0.4)
+	assert(actor.gaze.x > 0.6)
+	actor.pose(Cat3D.Mood.REST, 1.95, 1.95, 1.45)
+	assert(actor.curiosity < 0.01)
+	actor.observe_pointer(Vector2(145, 165), true, 2.0)
+	assert(actor.attention_until < 2.0)
+	actor.free()
+	pass
+
+
+static func insight_and_return_test() -> void:
+	var effects := Cat3D.Effects.new()
+	effects.present(Cat3D.Mood.THINK, 2.4, 2.4, 2.4, 0.0)
+	effects.present(Cat3D.Mood.TYPE, 2.5, 0.1, 0.1, 0.0)
+	assert(effects.insight_at == 2.5)
+	effects.present(Cat3D.Mood.THINK, 5.0, 2.5, 2.5, 0.0)
+	effects.present(Cat3D.Mood.PRESS, 5.1, 0.1, 0.1, 0.0)
+	assert(effects.insight_at == 2.5)
+	effects.free()
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.pose(Cat3D.Mood.CELEBRATE, 0.5, 0.5, 0.5)
+	assert(actor.lids[0].visible and actor.tail_bend > 0.15)
+	actor.pose(Cat3D.Mood.CELEBRATE, 1.8, 1.8, 1.3)
+	assert(actor.eyes[0].visible and actor.head.rotation.z > 0.09)
+	actor.free()
+	pass
+
+
+static func bubble_burst_test() -> void:
+	var bubble := Cat3D.Bubble.new()
+	bubble.present(Cat3D.Mood.THINK, "", 1.0)
+	bubble.present(Cat3D.Mood.PRESS, "Read", 1.5)
+	bubble.present(Cat3D.Mood.NOD, "Read", 1.55)
+	bubble.present(Cat3D.Mood.NOD, "Glob", 1.6)
+	assert(bubble.tool == "Glob" and bubble.changed_at == 1.5)
+	assert(bubble.started == 1.0 and bubble.previous_mood == Cat3D.Mood.THINK)
+	bubble.free()
+	pass

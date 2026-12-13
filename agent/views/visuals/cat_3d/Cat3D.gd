@@ -8,6 +8,7 @@ const CAMERA_SIZE := 4.25
 const RENDER_SUPERSAMPLING := 2.0
 const Actor := preload("res://agent/views/visuals/cat_3d/CatActor.gd")
 const Bubble := preload("res://agent/views/visuals/cat_3d/CatBubble.gd")
+const Effects = preload("res://agent/views/visuals/cat_3d/CatEffects.gd")
 
 const Mood := Actor.Mood
 const PRESS_SECONDS := 0.42
@@ -25,7 +26,6 @@ var last_pose_time := 0.0
 var bubble: Bubble
 var stream_mood := Mood.REST
 var screen: TextureRect
-const Effects := preload("res://agent/views/visuals/cat_3d/CatEffects.gd")
 var effects: Effects
 var camera: Camera3D
 var stage: SubViewport
@@ -194,6 +194,8 @@ func _process(delta: float) -> void:
 	var interval := 1.0 / (18.0 if mood in [Mood.REST, Mood.WAIT] and age > 0.3 else 30.0)
 	if frame_time >= interval:
 		var pose := Mood.REST if mood == Mood.NOD and status_mood() == Mood.STARTLED else mood
+		var mouse := get_local_mouse_position()
+		actor.observe_pointer((mouse - screen.position) / effects.unit, Rect2(Vector2.ZERO, size).has_point(mouse), elapsed)
 		actor.update_monitor(status_mood(), status_tool(), elapsed - last_pose_time)
 		actor.pose(pose, elapsed, age, elapsed - last_pose_time)
 		effects.present(pose, elapsed, age, elapsed - last_pose_time, actor.sleep_depth)

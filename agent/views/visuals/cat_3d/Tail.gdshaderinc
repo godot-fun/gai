@@ -1,3 +1,5 @@
+uniform float tip_bend = 0.0;
+
 // Both passes sweep the sphere rings along the same arc with rounded end caps.
 float curve_tail(inout vec3 point, inout vec3 normal) {
 	float u = asin(clamp(point.y, -1.0, 1.0)) / PI + 0.5;
@@ -9,5 +11,10 @@ float curve_tail(inout vec3 point, inout vec3 normal) {
 	vec2 ring = point.xz / max(length(point.xz), 0.0001);
 	normal = cos(cap) * (radial * ring.x + vec3(0, 0, ring.y)) + tangent * sin(cap);
 	point = (radial + vec3(0, 1, 0)) * 1.36 + normal * 0.185;
+	float curl = tip_bend * smoothstep(0.56, 1.0, t);
+	mat2 turn = mat2(vec2(cos(curl), sin(curl)), vec2(-sin(curl), cos(curl)));
+	vec2 pivot = vec2(1.26, 0.85);
+	point.xy = pivot + turn * (point.xy - pivot);
+	normal.xy = turn * normal.xy;
 	return t;
 }

@@ -19,6 +19,7 @@ var mood := Mood.REST
 var light := Color("ffb35c", 0.0)
 var edge := 0.0
 var ideas := 0.0
+var insight_at := -10.0
 var burst := -1.0
 
 
@@ -38,6 +39,8 @@ func _ready() -> void:
 
 
 func present(next: int, seconds: float, pose_age: float, delta: float, sleep: float) -> void:
+	if mood == Mood.THINK and age >= 2.0 and next in [Mood.TYPE, Mood.PRESS, Mood.WAIT] and seconds - insight_at > 8.0:
+		insight_at = seconds
 	mood = next
 	clock = seconds
 	age = pose_age
@@ -135,7 +138,20 @@ func draw_burst() -> void:
 
 func draw_symbol() -> void:
 	var p := Vector2(509, 65 + 4 * sin(clock * 4))
-	if mood == Mood.THINK and age > 1.6:
+	var flash := clock - insight_at
+	if flash < 0.76 and mood in [Mood.TYPE, Mood.PRESS, Mood.WAIT, Mood.NOD]:
+		var fade := 1.0 - smoothstep(0.46, 0.76, flash)
+		var gold := Color(GOLD, fade)
+		p.y -= 20.0 * flash
+		var r := 13.0 * (1.0 - exp(-flash * 16.0) * cos(flash * 26.0))
+		draw_texture_rect(halo, Rect2(p - Vector2.ONE * 43, Vector2.ONE * 86), false, Color(GOLD, fade * 0.4))
+		draw_circle(p, r, gold, true, -1, true)
+		draw_line(p, p + Vector2.DOWN * r * 1.19, gold, 12.0, true)
+		draw_line(p + Vector2(-5, 20), p + Vector2(5, 20), Color(PAPER, fade), 4.0, true)
+		for i in 5:
+			var ray := Vector2.LEFT.rotated(i * PI / 4)
+			draw_line(p + ray * 19, p + ray * 26, gold, 3, true)
+	elif mood == Mood.THINK and age > 1.6:
 		var c := Color(GOLD, ideas)
 		draw_arc(p, 10, -PI, 1.1, 22, c, 5, true)
 		draw_line(p + Vector2(5, 8), p + Vector2(0, 16), c, 5, true)

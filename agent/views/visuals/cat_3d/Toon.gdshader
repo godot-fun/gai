@@ -59,9 +59,16 @@ void fragment() {
 		c *= 0.68 + 0.32 * smoothstep(0.32, 1.0, bell);
 	}
 	if (pattern == 4) {
+		// Palm pads rotate into view when the forepaws turn outward.
+		vec2 palm = vec2(abs(local.x), local.z);
+		float pad = length((palm - vec2(0.0, -0.23)) * vec2(0.84, 1.0)) - 0.28;
+		pad = min(pad, length(palm - vec2(0.18, 0.27)) - 0.14);
+		pad = min(pad, length(palm - vec2(0.49, 0.12)) - 0.13);
+		float reveal = smoothstep(0.0, 0.35, -normalize(MODEL_MATRIX[1].xyz).y);
+		c = mix(c, vec3(1.0, 0.43, 0.41), reveal * (1.0 - smoothstep(-0.025, 0.015, pad)) * smoothstep(0.35, 0.58, -local.y));
 		float crease = abs(abs(local.x) - 0.30 + 0.09 * local.y);
 		float toes = (1.0 - smoothstep(0.012, 0.085, crease)) * smoothstep(0.74, 0.92, -local.y);
-		c = mix(c, vec3(0.53, 0.27, 0.17), toes * 0.54);
+		c = mix(c, vec3(0.53, 0.27, 0.17), toes * 0.54 * (1.0 - reveal));
 	}
 	if (pattern == 5) {
 		float grain = sin(local.y * 29.0 + sin(local.x * 7.0) + 0.65 * sin(local.x * 15.0));
@@ -90,7 +97,15 @@ void fragment() {
 		tint *= mix(vec3(0.99, 0.89, 0.82), vec3(1.0), smoothstep(0.43, 0.48, light));
 		sheen += vec3(0.19, 0.13, 0.07) * (1.0 - smoothstep(0.08, 0.38, n.z));
 	}
-	if (pattern == 1 || pattern == 4) {
+	if (pattern == 1) {
+		float chin = smoothstep(0.47, 0.92, -local.y);
+		c *= mix(vec3(1.0), vec3(0.96, 0.81, 0.74), chin);
+	}
+	if (pattern == 2) {
+		float arm = length((vec2(abs(local.x), local.y) - vec2(0.77, -0.14)) * vec2(3.4, 1.8));
+		c *= 0.77 + 0.23 * smoothstep(0.28, 1.0, arm);
+	}
+	if (pattern == 1 || pattern == 2 || (pattern >= 4 && pattern <= 6)) {
 		vec3 to_panel = vec3(-1.49, 1.15, 1.35) - stage_pos;
 		vec3 incoming = mat3(VIEW_MATRIX) * normalize(to_panel);
 		float bounce = max(dot(normalize(NORMAL), incoming), 0.0);

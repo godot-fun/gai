@@ -53,6 +53,20 @@ var confidence := 0.0
 var attitude := 0.0
 var last_mood := Mood.REST
 var chin_rest := 0.0
+var tuft: Node3D
+var tail_paint: ShaderMaterial
+var tail_bend := 0.0
+var pointer := Vector2.INF
+var curiosity := 0.0
+var pointer_target := Vector2.ZERO
+var attention_until := -5.0
+var thought_style := -1
+var work_style := 0
+var next_style := 0.0
+var inspect := 0.0
+var cradle := 0.0
+var solo := 0.0
+var pace := 1.0
 var peek := 0.0
 var ear_tilt := 0.0
 var head_velocity := Vector3.ZERO
@@ -149,7 +163,7 @@ func part(parent: Node3D, pos: Vector3, radii: Vector3, color: Color, outline: b
 		paints[key] = paint
 		if pattern == 6:
 			key_materials.append(paint)
-		elif pattern in [1, 4, 7]:
+		if pattern in [1, 2, 4, 5, 6, 7]:
 			lit_materials.append(paint)
 	node.material_override = paints[key]
 	parent.add_child(node)
@@ -176,6 +190,11 @@ func _ready() -> void:
 	for side in [-1.0, 1.0]:
 		build_side(side)
 	build_face()
+	tuft = joint(head, Vector3(-0.04, 0.83, 0.0))
+	var lock := part(tuft, Vector3(0.045, 0.062, 0), Vector3(0.064, 0.137, 0.06), ORANGE)
+	lock.rotation.z = -0.72
+	var tip := part(tuft, Vector3(0.135, 0.132, 0), Vector3(0.088, 0.034, 0.04), ORANGE, false)
+	tip.rotation.z = 0.16
 	tail = part(body, Vector3(0.52, 0.48, -0.44), Vector3.ONE, ORANGE, true, 3)
 	var tube := SphereMesh.new()
 	tube.radius = 1.0
@@ -183,6 +202,7 @@ func _ready() -> void:
 	tube.radial_segments = 16
 	tube.rings = 56
 	tail.mesh = tube
+	tail_paint = tail.material_override as ShaderMaterial
 	build_desk()
 	for i in 8:
 		var star := joint(self, Vector3.ZERO)
@@ -302,8 +322,29 @@ func update_monitor(status: Mood, tool: String, delta: float) -> void:
 		paint.set_shader_parameter("screen_light", screen_light)
 	pass
 
+## Sample movement only during a short glance, then leave the cursor alone.
+func observe_pointer(pos: Vector2, inside: bool, time: float) -> void:
+	if not inside:
+		pointer = Vector2.INF
+		attention_until = minf(attention_until, time)
+		return
+	if pointer.is_finite() and pos.distance_to(pointer) > 3.0 and time > attention_until + 3.5:
+		attention_until = time + 1.55
+	if not pointer.is_finite() or pos.distance_to(pointer) > 3.0:
+		pointer = pos
+	if time < attention_until:
+		pointer_target = ((pos - Vector2(345, 165)) * Vector2(1, -1) / 155.0).limit_length()
+	pass
+
+
 ## Count visible reactions once per burst. Let the expression linger across turns.
 func animate_work(mood: Mood, age: float, delta: float) -> void:
+	if mood != last_mood or age >= next_style:
+		next_style = age + random.randf_range(6.5, 9.0)
+		if mood == Mood.THINK:
+			thought_style = (thought_style + random.randi_range(1, 3)) % 4 if thought_style >= 0 else 0
+		elif mood in [Mood.TYPE, Mood.WAIT]:
+			work_style = (work_style + random.randi_range(1, 2)) % 3
 	if mood != last_mood:
 		recovered = mood == Mood.NOD and confidence < 0.0
 		if mood == Mood.STARTLED:
@@ -315,15 +356,20 @@ func animate_work(mood: Mood, age: float, delta: float) -> void:
 		last_mood = mood
 	confidence = move_toward(confidence, 0.0, delta * 0.085)
 	attitude = lerpf(attitude, confidence, 1.0 - exp(-delta * 5.0))
-	var pondering := mood == Mood.THINK and absf(fmod(age, 9.0) - 3.4) < 1.8
+	var pondering := mood == Mood.THINK and thought_style in [0, 1] and age > 1.55
+	var ease := 1.0 - exp(-delta * 6.0)
+	cradle = lerpf(cradle, 1.0 if pondering and thought_style == 1 else 0.0, ease)
+	inspect = lerpf(inspect, 1.0 if mood == Mood.THINK and thought_style == 2 else 0.0, ease)
 	chin_rest = move_toward(chin_rest, 1.0 if pondering else 0.0, delta * (1.9 if pondering else 2.8))
 	var look := mood in [Mood.TYPE, Mood.WAIT] and absf(fmod(age, 13.0) - 5.45) < 0.45
 	peek = lerpf(peek, 1.0 if look else 0.0, 1.0 - exp(-delta * 10.0))
 	var writing := mood == Mood.TYPE or (mood == Mood.WAIT and screen_mode == Screen.CODE)
 	var pause := smoothstep(0.68, 0.96, sin(typing_phase * 0.16) + 0.16 * sin(typing_phase * 0.37))
+	solo = lerpf(solo, 1.0 if writing and work_style == 1 else 0.0, ease)
+	pace = lerpf(pace, 1.24 if writing and work_style == 2 else 1.0, ease)
 	var rhythm := (1.0 - pause) * (1.0 - peek) if writing else 0.0
 	typing = lerpf(typing, rhythm, 1.0 - exp(-delta * 14.0))
-	typing_phase += delta * (16.0 + 3.0 * sin(typing_phase * 0.23) + 2.0 * attitude) * (1.0 - 0.68 * peek)
+	typing_phase += delta * pace * (16.0 + 3.0 * sin(typing_phase * 0.23) + 2.0 * attitude) * (1.0 - 0.68 * peek)
 	pass
 
 
@@ -346,7 +392,17 @@ func animate_attention(mood: Mood, age: float, time: float, delta: float) -> flo
 		Mood.PRESS, Mood.WAIT: target = Vector2(-1, -0.55)
 		Mood.STARTLED: target = Vector2(-1.0, -0.6) * smoothstep(0.12, 0.36, age)
 		Mood.SAD, Mood.CANCEL: target = Vector2(0, -0.8)
-	target = target.lerp(Vector2(0, 0.22), peek)
+	target = target.lerp(Vector2(-0.95, -0.55), inspect)
+	var weight := 0.0
+	match mood:
+		Mood.REST: weight = 0.75
+		Mood.WAIT: weight = 0.35
+		Mood.THINK: weight = 0.15
+		Mood.TYPE: weight = 0.05
+		Mood.CELEBRATE: weight = smoothstep(0.85, 1.18, age) * 0.7
+	curiosity = lerpf(curiosity, weight * smoothstep(0.0, 0.45, attention_until - time), 1.0 - exp(-delta * 9.0))
+	target = target.lerp(pointer_target, curiosity)
+	target = target.lerp(Vector2(0, 0.22) + pointer_target * curiosity, peek)
 	gaze = gaze.lerp(target, 1.0 - exp(-delta * 23.0))
 	return smoothstep(0.012, 0.115, absf(time - next_blink))
 
@@ -374,7 +430,8 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 	# Blend from the currently displayed pose, including interruptions mid-gesture.
 	var blend := 1.0 - exp(-delta * 14.0)
 	focus = lerpf(focus, 1.0 if working else 0.0, blend)
-	joy = lerpf(joy, 1.0 if happy else 0.0, blend)
+	var finish := smoothstep(0.75, 1.08, age) if mood == Mood.CELEBRATE else 0.0
+	joy = lerpf(joy, 1.0 - finish if happy else 0.0, blend)
 	var warmth := 0.0
 	if mood == Mood.CELEBRATE:
 		warmth = 1.0 - smoothstep(0.7, 1.45, age)
@@ -386,7 +443,7 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 	surprise = lerpf(surprise, startle, 1.0 - exp(-delta * 25.0))
 	var excitement := 0.0
 	if mood == Mood.CELEBRATE:
-		excitement = 1.0
+		excitement = 1.0 - finish
 	elif mood == Mood.NOD:
 		excitement = 0.86 if recovered else 0.64 * smoothstep(0.38, 0.62, confidence)
 	delight = lerpf(delight, excitement, blend)
@@ -400,6 +457,9 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 	var taps := Vector2.ZERO
 	var leap := sin(PI * clampf((age - 0.12) / 0.72, 0.0, 1.0)) if mood == Mood.CELEBRATE else 0.0
 	var blink := animate_attention(mood, age, time, delta)
+	var peek_blink := absf(fmod(age, 13.0) - 5.63)
+	blink *= lerpf(1.0, smoothstep(0.02, 0.15, peek_blink), peek)
+	blink *= lerpf(1.0, smoothstep(0.04, 0.22, absf(age - 1.48)), finish)
 	var nap := sleep_depth
 	var sleepy := lerpf(drowsy, 1.0, nap)
 	gaze *= 1.0 - sleepy
@@ -409,8 +469,8 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 	body.position.x = lerpf(body.position.x, 0.38 + gaze.x * 0.055, follow)
 	body.position.y = lerpf(sin(time * 2.9), sin(time * 1.65), nap) * 0.025 + leap * 0.29 - droop * 0.06
 	var lean := smoothstep(0.0, 1.0, chin_rest)
-	head.position = Vector3(-0.105 * groom - 0.11 * lean, 2.35 - 0.82 * nap - 0.12 * groom - 0.1 * lean, 0.69 * nap)
-	body.rotation.x = lerpf(body.rotation.x, 0.044 * focus + 0.025 * typing - 0.04 * surprise - 0.07 * joy * attitude, follow)
+	head.position = Vector3(-0.105 * groom - 0.11 * lean * (1.0 - cradle) - 0.11 * inspect, 2.35 - 0.82 * nap - 0.12 * groom - 0.1 * lean, 0.69 * nap)
+	body.rotation.x = lerpf(body.rotation.x, 0.044 * focus + 0.025 * typing + 0.1 * (pace - 1.0) - 0.04 * surprise - 0.07 * joy * attitude, follow)
 	animate_bell(delta, (previous.x - body.position.x) * 38.0 + (body.position.y - previous.y) * 9.0)
 	var turn := -0.22 * focus + gaze.x * 0.115 + 0.035 * sin(time * 1.8)
 	var roll := 0.19 if thinking else 0.034 * sin(time * 2.3)
@@ -430,7 +490,10 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 	roll = lerpf(roll, 0.26, lean) + groom * 0.14
 	pitch += drowsy * 0.32 - 0.23 * (yawn + stretch) + lean * 0.16
 	var target := Vector3(lerpf(pitch, 0.04, nap), turn, lerpf(roll, -0.09, nap))
-	target = target.lerp(Vector3(-0.22, 0, 0.09), peek)
+	target = target.lerp(Vector3(0.12, -0.39, -0.09), inspect)
+	target.z += 0.16 * finish - 0.22 * cradle
+	target = target.lerp(Vector3(-0.16, 0.03, 0.12), peek)
+	target.x -= 0.09 * gaze.y * curiosity
 	# Exact critically damped spring, retaining velocity when a gesture is interrupted.
 	var offset := head.rotation - target
 	var drift := head_velocity + offset * 21.0
@@ -441,6 +504,8 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 	for i in 2:
 		var side := i * 2.0 - 1.0
 		var tap := side * sin(typing_phase + 0.12 * side) * typing
+		if i == 0:
+			tap *= 1.0 - solo
 		var lift := paw_lift if i == 1 else 0.0
 		var press := enter_press if i == 1 else 0.0
 		var wash := groom if i == 0 else 0.0
@@ -452,6 +517,9 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 		if i == 0:
 			paws[i].rotation.x = lerpf(paws[i].rotation.x, -2.19, lean)
 			paws[i].rotation.z += 0.27 * lean
+		else:
+			paws[i].rotation.x = lerpf(paws[i].rotation.x, -2.19, cradle)
+			paws[i].rotation.z -= 0.27 * cradle
 		taps[i] = smoothstep(0.35, 0.95, -tap)
 		var pad := body.transform * paws[i].transform * Vector3(0, -0.77, 0)
 		paw_contacts[i] = pad.x
@@ -468,6 +536,13 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 	var sway := 0.09 * sin(time * 2.1) - 0.36 * droop + 0.08 * joy + 0.18 * attitude
 	tail.rotation.z = lerpf(tail.rotation.z, lerpf(sway, 0.08 + 0.018 * sin(time), nap), follow)
 	tail.rotation.y = 0.22 * sin(time * 1.75) * (1.0 - 0.88 * nap)
+	var flick := pow(maxf(0.0, sin(time * 2.6)), 6.0) * sin(time * 15.0)
+	var bend := 0.055 * sin(time * 3.1) + flick * (0.14 - 0.09 * focus) + 0.28 * joy - 0.17 * surprise
+	tail_bend = lerpf(tail_bend, bend * (1.0 - nap), blend)
+	tail_paint.set_shader_parameter("tip_bend", tail_bend)
+	(tail_paint.next_pass as ShaderMaterial).set_shader_parameter("tip_bend", tail_bend)
+	var tilt := 0.1 * sin(time * 3.0) + 0.7 * surprise - 0.5 * (droop + nap) + 0.3 * joy
+	tuft.rotation.z = lerpf(tuft.rotation.z, tilt - 0.06 * head_velocity.z, 1.0 - exp(-delta * 9.0))
 	for i in sparks.size():
 		sparks[i].visible = sparkle > 0.05 and (i % 4 == 0 or sparkle > 0.9 or (i % 2 == 0 and sparkle > 0.75))
 		var a := i * TAU / sparks.size() + time * 0.4
