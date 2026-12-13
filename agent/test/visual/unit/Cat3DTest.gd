@@ -433,7 +433,7 @@ static func key_wave_test() -> void:
 static func gesture_cadence_test() -> void:
 	var actor := Cat3D.Actor.new()
 	actor._ready()
-	assert(actor.frame_rate(Cat3D.Mood.REST, 1, 1) == 18.0)
+	assert(actor.frame_rate(Cat3D.Mood.REST, 1, 1) == 20.0)
 	actor.pose(Cat3D.Mood.REST, 15, 15, 1)
 	assert(actor.knead > 0.9 and actor.frame_rate(Cat3D.Mood.REST, 15, 15) == 30.0)
 	actor.pose(Cat3D.Mood.REST, 32.1, 32.1, 1)
@@ -538,5 +538,55 @@ static func ending_history_test() -> void:
 	cat.advance(16)
 	cat.on_agent_end(3, "")
 	assert(cat.actor.ending == Cat3D.Actor.Ending.LONG and not cat.effects.quiet_finish)
+	cat.free()
+	pass
+
+
+static func arm_reach_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	for i in 2:
+		actor.place_wrist(i, Vector3(0.04, -1.2, 0.12))
+		var wrist := actor.wrists[i].position
+		var elbow: Vector3 = actor.arm_paints[i].get_shader_parameter("elbow")
+		assert(wrist.length() < 0.644)
+		assert(is_equal_approx(elbow.length(), 0.322))
+		assert(is_equal_approx(wrist.distance_to(elbow), 0.322))
+		assert((actor.arm_paints[i].next_pass as ShaderMaterial).get_shader_parameter("wrist") == wrist)
+	assert(actor.arm_paints[0] != actor.arm_paints[1])
+	actor.free()
+	pass
+
+
+static func reading_return_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.update_monitor(Cat3D.Mood.WAIT, "Read", 0.1)
+	actor.pose(Cat3D.Mood.WAIT, 3.6, 3.6, 3.6)
+	var previous := actor.head.position
+	for i in 36:
+		var age := 3.8 + i / 60.0
+		actor.pose(Cat3D.Mood.WAIT, age, age, 1.0 / 60)
+		assert(previous.distance_to(actor.head.position) < 0.032)
+		if i < 12:
+			assert(actor.frame_rate(Cat3D.Mood.WAIT, age, age) == 60.0)
+		previous = actor.head.position
+	assert(actor.inspect < 0.04)
+	assert(Cat3D.Actor.blink_curve(-0.065) > Cat3D.Actor.blink_curve(0.065))
+	actor.free()
+	pass
+
+
+static func burst_priority_test() -> void:
+	var cat := Cat3D.new()
+	cat.on_agent_start(1)
+	cat.on_tool_execution_start(1, "a", "Read", {})
+	cat.advance(0.09)
+	cat.on_tool_execution_start(1, "b", "Grep", {})
+	assert(cat.continuing_work(cat.mood))
+	cat.on_tool_execution_end(1, "b", "Grep", AgentToolResult.error("failed"))
+	assert(not cat.continuing_work(cat.mood))
+	cat.on_agent_start(2)
+	assert(not cat.continuing_work(Cat3D.Mood.PRESS))
 	cat.free()
 	pass

@@ -9,7 +9,7 @@ const RAPID := ["Read", "Glob", "Grep", "Edit", "Bash", "Read"]
 const DURATIONS := [3, 2, 6, 9, 5, 2]
 const IDLE := {"Knead": 12.8, "Wash": 30.9, "Stretch": 48.8, "Yawn": 67.8, "Sleep": 176.0}
 const ENDINGS := ["Quick", "Long", "Relief", "Proud"]
-const STEP := 1.0 / 30.0
+const STEP := 1.0 / 60.0
 var view := SubViewport.new()
 var output := TextureRect.new()
 var backdrop := ColorRect.new()
@@ -19,6 +19,10 @@ var sizes := OptionButton.new()
 var background := OptionButton.new()
 var timeline := HSlider.new()
 var status := Label.new()
+var metrics := Label.new()
+var pose_ms := 0.0
+var cpu_us := 0
+var head_pixel_step := 0.0
 var play := Button.new()
 var cat: Cat3D
 var frame := 0
@@ -84,6 +88,10 @@ func _ready() -> void:
 	layout.add_child(output)
 	layout.add_child(timeline)
 	layout.add_child(status)
+	metrics.add_theme_font_override("font", Fonts.medium())
+	metrics.add_theme_font_size_override("font_size", 14)
+	metrics.modulate = Color("a7cfe3")
+	layout.add_child(metrics)
 	timeline.min_value = 1
 	timeline.step = 1
 	timeline.value_changed.connect(seek)
@@ -140,7 +148,9 @@ func restart() -> void:
 	scenario = choice.get_item_text(choice.selected)
 	frame = 0
 	accumulated = 0.0
-	timeline.max_value = 1200 if scenario in ["THINK", "Long wait"] else 180
+	timeline.max_value = 2400 if scenario in ["THINK", "Long wait"] else 360
+	pose_ms = 0.0
+	head_pixel_step = 0.0
 	if scenario in TOOLS or scenario == "Long wait":
 		cat.on_tool_execution_start(1, "preview", "Read" if scenario == "Long wait" else scenario, {})
 	elif IDLE.has(scenario):
@@ -162,6 +172,10 @@ func restart() -> void:
 
 
 func _process(delta: float) -> void:
+	var draws := cat.stage.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)
+	var triangles := cat.stage.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)
+	metrics.text = "目标 %d Hz    间隔 %.1f ms    头部 Δ %.2f px    CPU %d μs    绘制 %d    图元 %d    %d × %d" % [
+		cat.target_rate, pose_ms, head_pixel_step, cpu_us, draws, triangles, cat.stage.size.x, cat.stage.size.y]
 	if play.button_pressed:
 		return
 	accumulated += minf(delta, 0.12) * SPEEDS[speed.selected]
@@ -198,18 +212,26 @@ func advance_frame() -> void:
 		for i in RAPID.size():
 			if frame == start:
 				cat.on_tool_execution_start(1, str(i), RAPID[i], {})
-			start += DURATIONS[i]
+			start += DURATIONS[i] * 2
 			if frame == start:
 				cat.on_tool_execution_end(1, str(i), RAPID[i], AgentToolResult.ok(""))
 	elif scenario in ["Retry", "Repeated failure"]:
-		if frame in [0, 60]:
+		if frame in [0, 120]:
 			cat.on_tool_execution_start(1, "tool", "Bash", {})
-		elif frame in [18, 78]:
-			var failed := frame == 18 or scenario == "Repeated failure"
+		elif frame in [36, 156]:
+			var failed := frame == 36 or scenario == "Repeated failure"
 			cat.on_tool_execution_end(1, "tool", "Bash", AgentToolResult.error("preview") if failed else AgentToolResult.ok(""))
-	elif (scenario == "Wake" and frame == 30) or (scenario == "Insight" and frame == 100):
+	elif (scenario == "Wake" and frame == 60) or (scenario == "Insight" and frame == 200):
 		cat.react(Mood.TYPE)
+	var previous := cat.last_pose_time
+	var before := cat.camera.unproject_position(cat.actor.head.global_position)
+	var started := Time.get_ticks_usec()
 	cat._process(STEP)
+	if cat.last_pose_time > previous:
+		cpu_us = Time.get_ticks_usec() - started
+		pose_ms = (cat.last_pose_time - previous) * 1000.0
+		var after := cat.camera.unproject_position(cat.actor.head.global_position)
+		head_pixel_step = before.distance_to(after) / Cat3D.RENDER_SUPERSAMPLING
 	frame += 1
 	timeline.set_value_no_signal(frame)
 	status.text = "%s    %.2f s    #%d" % [scenario, frame * STEP, frame]

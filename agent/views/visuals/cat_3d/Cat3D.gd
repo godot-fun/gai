@@ -34,6 +34,9 @@ var camera: Camera3D
 var stage: SubViewport
 var actor: Actor
 var frame_time := 0.0
+var last_tool_at := -10.0
+var burst_until := -10.0
+var target_rate := 30.0
 
 
 func _ready() -> void:
@@ -113,6 +116,8 @@ func react(next: Actor.Mood) -> void:
 
 func on_agent_start(_session_id: int) -> void:
 	task_started = elapsed
+	last_tool_at = -10.0
+	burst_until = -10.0
 	failures = 0
 	successes = 0
 	active_tools.clear()
@@ -146,6 +151,9 @@ func set_stream(next: Actor.Mood) -> void:
 
 
 func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
+	if elapsed - last_tool_at < 0.35:
+		burst_until = elapsed + 0.38
+	last_tool_at = elapsed
 	active_tools[str(session_id) + "/" + tool_call_id] = ToolVisualDisplay.title_name(tool_name)
 	if mood not in [Mood.PRESS, Mood.NOD, Mood.STARTLED]:
 		react(Mood.PRESS)
@@ -212,15 +220,26 @@ func status_tool() -> String:
 	return "" if active_tools.is_empty() else active_tools.values().back()
 
 
+func continuing_work(pose: Actor.Mood) -> bool:
+	return elapsed < burst_until and status_mood() != Mood.STARTLED and pose in [Mood.NOD, Mood.WAIT, Mood.PRESS, Mood.TYPE]
+
+
 func _process(delta: float) -> void:
 	advance(delta)
 	frame_time += delta
-	var interval := 1.0 / actor.frame_rate(mood, age, elapsed)
-	if frame_time >= interval:
+	var rate := actor.frame_rate(mood, age, elapsed)
+	# Carry time within a cadence, never carry a partial fast tick into a slower one.
+	if rate < target_rate:
+		frame_time = elapsed - last_pose_time
+	target_rate = rate
+	var interval := 1.0 / rate
+	if frame_time + 0.000001 >= interval:
 		var pose := Mood.REST if mood == Mood.NOD and status_mood() == Mood.STARTLED else mood
 		var mouse := get_local_mouse_position()
 		actor.observe_pointer((mouse - screen.position) / effects.unit, Rect2(Vector2.ZERO, size).has_point(mouse), elapsed)
 		actor.update_monitor(status_mood(), status_tool(), elapsed - last_pose_time)
+		var ongoing := continuing_work(pose)
+		actor.burst_work = move_toward(actor.burst_work, 1.0 if ongoing else 0.0, (elapsed - last_pose_time) * 6.0)
 		actor.pose(pose, elapsed, age, elapsed - last_pose_time)
 		effects.relief = actor.relief
 		effects.present(pose, elapsed, age, elapsed - last_pose_time, actor.sleep_depth)
@@ -228,7 +247,7 @@ func _process(delta: float) -> void:
 		last_pose_time = elapsed
 		bubble.clearance = actor.inspect
 		bubble.present(status_mood(), status_tool(), elapsed, actor.sleep_depth)
-		frame_time = fmod(frame_time, interval)
+		frame_time = fmod(maxf(0.0, frame_time - interval), interval)
 		stage.render_target_update_mode = SubViewport.UPDATE_ONCE
 	pass
 

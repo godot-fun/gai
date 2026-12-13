@@ -10,6 +10,8 @@ uniform float lid_drop;
 uniform float lower_lid;
 uniform float star_eye;
 uniform vec2 bell_center = vec2(0.0, 0.45);
+uniform vec3 pad_left;
+uniform vec3 pad_right;
 uniform float blush = 0.0;
 uniform vec4 paw_contacts;
 uniform vec4 key_waves;
@@ -24,7 +26,12 @@ varying vec3 local;
 
 #include "Cheeks.gdshaderinc"
 
+#include "Arm.gdshaderinc"
+
 void vertex() {
+	if (wrist.y < 0.0) {
+		bend_arm(VERTEX, NORMAL);
+	}
 	if (cheek_fur) {
 		shape_cheeks(VERTEX);
 	}
@@ -56,6 +63,10 @@ void fragment() {
 		bib += smoothstep(0.32, 0.58, p.x) * 0.034 * sin(46.0 * p.x + 12.0 * p.y);
 		c = mix(c, vec3(1.0, 0.65, 0.19), 0.36 * smoothstep(0.22, 0.87, p.y));
 		c = mix(vec3(1.0, 0.91, 0.74), c, smoothstep(0.89, 0.91, bib));
+		float arc = abs(p.y - 0.716 + p.x * p.x * 0.49);
+		float lock = (1.0 - smoothstep(0.008, 0.041, arc)) * smoothstep(0.41, 0.47, p.x)
+			* (1.0 - smoothstep(0.59, 0.69, p.x)) * smoothstep(0.36, 0.65, local.z);
+		c = mix(c, vec3(1.0, 0.78, 0.36), lock * 0.58);
 		float cheek_dist = length((p - vec2(0.57, -0.19)) * vec2(5.2, 8.8));
 		c = mix(c, vec3(1.0, 0.27, 0.35), blush * 0.78 * (1.0 - smoothstep(0.22, 1.0, cheek_dist)));
 		float streak = min(length(vec2(p.x * 12.0, (p.y - 0.95) * 1.83)),
@@ -136,11 +147,17 @@ void fragment() {
 	vec3 sheen = vec3(0.09, 0.055, 0.025) * smoothstep(0.94, 0.96, light);
 	if ((pattern >= 1 && pattern <= 4) || pattern == 8) {
 		vec3 n = normalize(NORMAL);
+		float bounce_band = 1.0 - smoothstep(-0.65, -0.26, light);
+		tint *= mix(vec3(1.0), vec3(0.85, 0.78, 0.88), bounce_band);
+		tint += vec3(0.052, 0.038, 0.025) * smoothstep(0.72, 0.78, light);
 		tint *= mix(vec3(0.99, 0.89, 0.82), vec3(1.0), smoothstep(0.43, 0.48, light));
 		float rim = (1.0 - smoothstep(0.10, 0.48, n.z)) * smoothstep(-0.22, 0.64, light);
 		sheen += mix(vec3(0.37, 0.23, 0.09), vec3(0.26, 0.24, 0.20), c.b) * rim;
 	}
 	if (pattern == 1) {
+		float pad_distance = min(distance(stage_pos, pad_left), distance(stage_pos, pad_right));
+		float occlusion = 1.0 - smoothstep(0.21, 0.42, pad_distance);
+		c *= mix(vec3(1.0), vec3(0.85, 0.67, 0.61), occlusion);
 		float chin = smoothstep(0.47, 0.92, -local.y);
 		c *= mix(vec3(1.0), vec3(0.96, 0.81, 0.74), chin);
 	}
