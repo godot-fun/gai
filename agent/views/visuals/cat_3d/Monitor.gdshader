@@ -77,19 +77,24 @@ void fragment() {
 			c = mix(c, mint, stroke(vec2(p.x,abs(p.y)),vec2(-0.56,0.12),vec2(-0.42,0),0.035));
 			q.x -= 0.13;
 		}
-		float row = (q.y+0.35)*7.0 + (mode == 3 ? 0.0 : t*2.0);
+		// Scroll only on a line break. Keep completed lines on screen during pauses.
+		float line = 3.0 + code_time * 2.65;
+		float scroll = floor(line) - 3.0 + smoothstep(0.8, 1.0, fract(line));
+		float row = (q.y+0.35)*7.0 + (mode == 3 ? scroll : t*2.0);
 		float i = floor(row);
 		if (mode == 2) {
 			float highlight = mark(max(abs(p.x)-0.312, abs(fract(row)-0.5)*0.14-0.058));
 			c = mix(c, gold, 0.74 * highlight * (1.0 - smoothstep(0.07, 0.18, abs(q.y))));
 		}
 		float w = 0.58 + 0.29*sin(3.4*i+0.6);
-		float progress = mod(code_time*3.6,5.0) - i;
+		float progress = line - i;
 		if (mode == 3) { w *= clamp(progress,0.0,1.0); }
 		float x = mode == 2 ? q.x*2.0+0.5 : q.x+0.39;
 		if (mode == 3) {
 			x += 0.16 - mod(i,3.0)*0.09;
 			if (progress >= 0.0 && progress < 1.0) {
+				float active = mark(max(abs(p.x)-0.61, abs(fract(row)-0.5)*0.14-0.061));
+				c = mix(c, mint, active * 0.115);
 				c = mix(c, gold, mark(max(abs(x-w-0.042)-0.014, abs(fract(row)-0.5)*0.14-0.044)));
 			}
 		}

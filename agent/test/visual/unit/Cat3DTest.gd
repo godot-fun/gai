@@ -643,6 +643,41 @@ static func output_drive_test() -> void:
 	pass
 
 
+static func cheek_to_enter_test() -> void:
+	for fps: int in [30, 60, 120]:
+		var actor := Cat3D.Actor.new()
+		actor._ready()
+		actor.random.seed = 42
+		actor.pose(Cat3D.Mood.THINK, 6.2, 6.2, 1.0)
+		var step := 1.0 / fps
+		var last := actor.paws[1].transform * actor.wrists[1].transform * Vector3(0, -0.15, 0)
+		var impacts := 0
+		for i in fps:
+			var age := (i + 1) * step
+			var pressing := age < Cat3D.PRESS_SECONDS
+			actor.pose(Cat3D.Mood.PRESS if pressing else Cat3D.Mood.WAIT, 6.2 + age, age if pressing else age - Cat3D.PRESS_SECONDS, step)
+			var pad := actor.paws[1].transform * actor.wrists[1].transform * Vector3(0, -0.15, 0)
+			assert(last.distance_to(pad) < 11.0 * step)
+			last = pad
+			if is_zero_approx(actor.impact_age):
+				impacts += 1
+		assert(impacts == 1 and is_equal_approx(actor.keys[8].position.y, 0.49))
+		actor.free()
+	pass
+
+
+static func closing_gestures_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.ending = Cat3D.Actor.Ending.PROUD
+	actor.pose(Cat3D.Mood.CELEBRATE, 1.31, 1.31, 1.31)
+	assert(actor.eyes[0].visible and actor.lids[1].visible)
+	actor.pose(Cat3D.Mood.CELEBRATE, 1.95, 1.95, 0.64)
+	assert(actor.eyes[1].visible and is_zero_approx(actor.high_five))
+	actor.free()
+	pass
+
+
 static func idle_contact_test() -> void:
 	var actor := Cat3D.Actor.new()
 	actor._ready()

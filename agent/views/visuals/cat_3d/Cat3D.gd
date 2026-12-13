@@ -150,6 +150,7 @@ func on_agent_start(_session_id: int) -> void:
 	burst_until = -10.0
 	if actor != null:
 		actor.failure_streak = 0
+		actor.retry_at = -10.0
 	failed_tool = ""
 	result_failed = false
 	recovered_result = false
@@ -202,6 +203,8 @@ func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: S
 		tool.retry_of = failures
 	active_tools[str(session_id) + "/" + tool_call_id] = tool
 	if tool.retry_of >= 0:
+		if actor != null and mood != Mood.PRESS:
+			actor.retry_at = maxf(elapsed, failure_at + 0.32)
 		result_left = minf(result_left, maxf(0.0, failure_at + 0.32 - elapsed))
 		if mood == Mood.STARTLED:
 			react(Mood.WAIT)
@@ -237,6 +240,8 @@ func on_tool_execution_end(session_id: int, tool_call_id: String, _tool_name: St
 		result_failed = result.is_error
 		result_left = 1.65 if result_failed else 1.15
 	active_tools.erase(key)
+	if actor != null and tool.retry_of >= 0:
+		actor.retry_at = -10.0
 	if recovered:
 		failed_tool = ""
 		pending_result = false

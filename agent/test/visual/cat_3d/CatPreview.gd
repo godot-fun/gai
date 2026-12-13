@@ -168,7 +168,10 @@ func restart() -> void:
 	scenario = choice.get_item_text(choice.selected)
 	frame = 0
 	accumulated = 0.0
-	timeline.max_value = 2400 if scenario in ["THINK", "Long wait", "Workday"] else 360
+	# Clamp the old playhead silently before lowering the range, or Range emits
+	# value_changed and seeks into the newly selected shot during restart.
+	timeline.set_value_no_signal(0)
+	timeline.max_value = 1050 if scenario == "Workday" else (2400 if scenario in ["THINK", "Long wait"] else 360)
 	pose_ms = 0.0
 	head_pixel_step = 0.0
 	if scenario in TOOLS or scenario == "Long wait":
@@ -359,6 +362,10 @@ func check_frames() -> void:
 			for j in cases[scenario]:
 				if j > 0:
 					advance_frame()
+				if frame != j + 1:
+					print("CAT CHECK unexpected playhead ", scenario, " ", frame)
+					errors += 1
+					break
 				if j > 0 and (not is_finite(head_pixel_step) or head_pixel_step > cat.screen.size.x * 0.035):
 					print("CAT CHECK motion ", scenario, " ", frame, " ", head_pixel_step)
 					errors += 1
