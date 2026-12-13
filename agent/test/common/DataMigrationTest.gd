@@ -159,15 +159,18 @@ func stage_replaces_test() -> void:
 	pass
 
 
-func crash_recovery_test() -> void:
+## A crash between the copy and the replace leaves a staged duplicate. The next start drops it instead
+## of applying it: this process already loaded the pre-migration settings and would write them back
+## over the migrated file, while the source it was copied from is still there to ask about again.
+func interrupted_replace_drops_the_copy_test() -> void:
 	with_temp_shared_data(func() -> void:
 		var target_data := Workspace.get_shared_data_dir()
 		write_file(target_data.path_join("cloud").path_join("setting.config"), "new setting")
-		# Simulate a crash after the copy but before the replace.
 		write_file(DataMigrationManager.copied_path(target_data).path_join("note.md"), "old note")
-		DataMigrationManager.finish_migration()
-		assert(FileUtils.read_file_to_string(target_data.path_join("cloud").path_join("note.md")) == "old note")
-		assert(not FileAccess.file_exists(target_data.path_join("cloud").path_join("setting.config")))
+		# What bootstrap does on the next start.
+		DataMigrationManager.cleanup_temp_dirs(target_data)
+		assert(FileUtils.read_file_to_string(target_data.path_join("cloud").path_join("setting.config")) == "new setting")
+		assert(not FileAccess.file_exists(target_data.path_join("cloud").path_join("note.md")))
 		assert(not DirAccess.dir_exists_absolute(DataMigrationManager.copied_path(target_data)))
 		)
 	pass

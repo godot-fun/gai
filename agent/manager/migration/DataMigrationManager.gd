@@ -10,8 +10,10 @@ extends RefCounted
 ## replaces the target with it and restarts, so the next process reads the migrated settings instead
 ## of the empty ones loaded at startup.
 ##
-## A finished copy only outlives a crash between copying and replacing; [method bootstrap] finishes
-## that replace before [I18n] / [Setting] touch the new data folder.
+## Nothing staged is ever applied by a later start: this process already loaded [Setting] from the
+## pre-migration folder and would save that state back over the migrated one. The source is only
+## copied, never moved, so [method bootstrap] throws a staged copy away and asks again instead —
+## one more click is cheaper than trusting a copy across a crash.
 
 const ERROR_COPY := "agent.data_migration.error_copy"
 const ERROR_REPLACE := "agent.data_migration.error_replace"
@@ -52,8 +54,8 @@ static func replaced_path(target_data_dir: String) -> String:
 	return cloud_path.get_base_dir().path_join(name)
 
 
-## Removes every [constant TEMP_SUFFIXES] folder under [param target_data_dir]; only called when no
-## copied folder is waiting to replace its target.
+## Removes every [constant TEMP_SUFFIXES] folder under [param target_data_dir]. A staged copy is
+## always a duplicate of a source that still exists, so dropping it costs a re-copy, never data.
 static func cleanup_temp_dirs(target_data_dir: String) -> void:
 	for path: String in FileUtils.get_all_directories_in_folder(target_data_dir, true):
 		for suffix: String in TEMP_SUFFIXES:
@@ -97,7 +99,7 @@ static func async_migrate(source: String) -> String:
 	# The suffix is the readiness flag, so a half-copied folder never gets the copied name.
 	var promoted: bool = copy_result == OK and DirAccess.rename_absolute(copying_dir, copied_dir) == OK
 	if promoted:
-		# A failed replace leaves the copied folder in place; the next start finishes it.
+		# A failed replace leaves nothing behind that a later start would pick up.
 		return finish_migration()
 	Log.error("data migration copy failed error:[{}]", copy_result)
 	FileUtils.delete_file_or_directory(copying_dir)
@@ -106,12 +108,12 @@ static func async_migrate(source: String) -> String:
 
 
 ## Puts the copied `cloud/` in place of the shared data folder's own and settles the marker, so the
-## next start neither asks again nor restarts. No copy waiting makes it a no-op, so [method bootstrap]
-## can call it on every start; returns an error key, empty when the target is in place.
+## next start neither asks again nor restarts. The caller quits right after, which is what keeps the
+## pre-migration state in memory from reaching the migrated folder. Returns an error key, empty when
+## the target is in place.
 static func finish_migration() -> String:
 	var copied_dir := copied_path(Workspace.get_shared_data_dir())
 	if not FileUtils.exists(copied_dir):
-		# Nothing is waiting, so [method bootstrap] can call this on every start.
 		return StringUtils.EMPTY
 	var cloud_dir := Workspace.get_shared_data_dir().path_join(Workspace.CLOUD_SUBDIR)
 	# 1. Move the live folder aside; an older copy gets a fresh name.
@@ -142,14 +144,13 @@ static func finish_migration() -> String:
 # ---------------------------------------------------------------------------
 
 ## Settles what the last run left behind, then decides whether to ask about a migration. Runs first
-## thing in [method Agent._ready], before [I18n] and [Setting] read the new data folder; only the
-## window itself is delayed, so startup carries on while it waits.
+## thing in [method Agent._ready]; only the window itself is delayed, so startup carries on while it
+## waits.
 static func bootstrap() -> void:
 	if Engine.is_editor_hint() or DisplayServer.get_name() == "headless":
 		return
-	# A crash can leave a finished copy waiting to be put in place; finishing it records this app in
-	# the marker, so the check below then asks nothing.
-	finish_migration()
+	# A crashed run leaves only staged copies behind, and every one of them duplicates a source that
+	# still exists, so dropping them costs a re-copy while applying them costs the migrated settings.
 	cleanup_temp_dirs(Workspace.get_shared_data_dir())
 	# The app folder that ran last is worth offering while it holds data and was not rejected; until
 	# this start records the running app, [member DataMigrationMarker.current] is that folder.
