@@ -85,6 +85,23 @@ static func rapid_calls_share_gesture_test() -> void:
 	pass
 
 
+static func attention_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	var step := 1.0 / 30.0
+	for frame in 15:
+		actor.pose(Cat3D.Mood.THINK, frame * step, frame * step, step)
+	assert(actor.head.rotation.x < 0 and actor.gaze.y > 0)
+	actor.pose(Cat3D.Mood.WAIT, 0.5, 0, step)
+	assert(actor.gaze.x < 0 and actor.head.rotation.y > 0)
+	for frame in 30:
+		actor.pose(Cat3D.Mood.WAIT, 0.5 + (frame + 1) * step, frame * step, step)
+	assert(actor.head.rotation.x > 0 and actor.head.rotation.y < 0)
+	assert(absf(actor.bell.rotation.z) < 0.03)
+	actor.free()
+	pass
+
+
 static func pose_continuity_test() -> void:
 	var actor := Cat3D.Actor.new()
 	actor._ready()

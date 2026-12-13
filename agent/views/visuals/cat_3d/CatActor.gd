@@ -35,6 +35,19 @@ var joy := 0.0
 var surprise := 0.0
 var line_phase := 0.0
 var paw_lift := 0.0
+var bell: Node3D
+var swing_speed := 0.0
+var gaze := Vector2.ZERO
+var glance := Vector2.ZERO
+var random := RandomNumberGenerator.new()
+var next_glance := 2.0
+var next_blink := 2.7
+var twitch_time := 1.6
+var twitch_ear := 0
+var droop := 0.0
+var paw_height := Vector2.ONE
+var key_materials: Array[ShaderMaterial] = []
+var lit_materials: Array[ShaderMaterial] = []
 
 
 func joint(parent: Node3D, pos: Vector3) -> Node3D:
@@ -60,6 +73,10 @@ func part(parent: Node3D, pos: Vector3, radii: Vector3, color: Color, outline: b
 				tail_ink.set_shader_parameter("tail", true)
 				paint.next_pass = tail_ink
 		paints[key] = paint
+		if pattern == 6:
+			key_materials.append(paint)
+		elif pattern == 1 or pattern == 4:
+			lit_materials.append(paint)
 	node.material_override = paints[key]
 	parent.add_child(node)
 	node.position = pos
@@ -77,8 +94,10 @@ func _ready() -> void:
 	body = joint(self, Vector3(0.38, 0, 0))
 	part(body, Vector3(0, 1.01, 0), Vector3(0.82, 0.95, 0.65), ORANGE, true, 2)
 	part(body, Vector3(0, 1.58, 0), Vector3(0.74, 0.18, 0.63), RED)
-	part(body, Vector3(0, 1.48, 0.66), Vector3.ONE * 0.145, GOLD)
-	part(body, Vector3(0, 1.46, 0.8), Vector3.ONE * 0.034, DARK, false)
+	bell = joint(body, Vector3(0, 1.63, 0.66))
+	part(bell, Vector3(0, -0.15, 0), Vector3.ONE * 0.145, GOLD)
+	part(bell, Vector3(0, -0.17, 0.14), Vector3.ONE * 0.034, DARK, false)
+	part(bell, Vector3(-0.055, -0.085, 0.116), Vector3(0.038, 0.021, 0.012), MILK, false)
 	head = joint(body, Vector3(0, 2.35, 0))
 	part(head, Vector3.ZERO, Vector3(1.18, 0.88, 0.86), ORANGE, true, 1)
 	for side in [-1.0, 1.0]:
@@ -138,7 +157,7 @@ func build_side(side: float) -> void:
 	var paw := joint(body, Vector3(side * 0.52, 1.22, 0.34))
 	paws.append(paw)
 	part(paw, Vector3(0, -0.35, 0), Vector3(0.208, 0.46, 0.213), ORANGE)
-	part(paw, Vector3(0, -0.77, 0), Vector3(0.238, 0.24, 0.255), MILK)
+	part(paw, Vector3(0, -0.77, 0), Vector3(0.238, 0.24, 0.255), MILK, true, 4)
 	part(body, Vector3(side * 0.55, 0.33, 0.28), Vector3(0.34, 0.29, 0.39), MILK)
 	pass
 
@@ -156,10 +175,11 @@ func build_face() -> void:
 
 
 func build_desk() -> void:
-	part(self, Vector3(0, 0.26, 1.15), Vector3(2.2, 0.09, 0.64), Color("df9568"), true, 0, true)
+	part(self, Vector3(0, 0.26, 1.15), Vector3(2.2, 0.09, 0.64), Color("df9568"), true, 5, true)
+	part(self, Vector3(-1.49, 0.37, 0.9), Vector3(0.35, 0.025, 0.24), NAVY, false, 0, true)
 	part(self, Vector3(0.38, 0.4, 1.24), Vector3(1.0, 0.055, 0.32), NAVY, true, 0, true)
 	for i in 9:
-		keys.append(part(self, Vector3(-0.49 + i * 0.216, 0.49, 1.24), Vector3(0.095, 0.048, 0.24), RED if i == 8 else MILK, false, 0, true))
+		keys.append(part(self, Vector3(-0.49 + i * 0.216, 0.49, 1.24), Vector3(0.095, 0.048, 0.24), RED if i == 8 else MILK, false, 6, true))
 	display = joint(self, Vector3(-1.49, 1.15, 0.86))
 	display.rotation.y = 0.37
 	part(display, Vector3(0, -0.55, 0), Vector3(0.1, 0.26, 0.1), NAVY, true, 0, true)
@@ -168,6 +188,39 @@ func build_desk() -> void:
 	for i in 5:
 		lines.append(part(display, Vector3(-0.2, 0.28 - i * 0.137, 0.1), Vector3(0.3, 0.027, 0.01), GOLD if i % 3 == 0 else Color("92f5dd"), false, 0, true))
 	pass
+
+## Glances and blinks use the actor clock so tool events never restart them.
+func animate_attention(mood: Mood, time: float, delta: float) -> float:
+	if time >= next_glance:
+		glance = Vector2(random.randf_range(-0.85, 0.85), random.randf_range(-0.4, 0.55)) if glance == Vector2.ZERO else Vector2.ZERO
+		next_glance = time + (random.randf_range(2.0, 4.5) if glance == Vector2.ZERO else random.randf_range(0.6, 1.4))
+	if time > twitch_time + 0.32:
+		twitch_time = time + random.randf_range(2.4, 6.0)
+		twitch_ear = random.randi_range(0, 1)
+	if time > next_blink + 0.12:
+		next_blink = time + random.randf_range(2.2, 5.6)
+	var target := Vector2.ZERO
+	match mood:
+		Mood.REST: target = glance
+		Mood.THINK: target = Vector2(0.55, 0.85)
+		Mood.TYPE: target = Vector2(-0.25, -1) if fmod(time, 2.6) < 0.85 else Vector2(-1, -0.4)
+		Mood.PRESS, Mood.WAIT: target = Vector2(-1, -0.55)
+		Mood.SAD, Mood.CANCEL: target = Vector2(0, -0.8)
+	gaze = gaze.lerp(target, 1.0 - exp(-delta * 23.0))
+	return smoothstep(0.012, 0.115, absf(time - next_blink))
+
+
+## A damped pendulum follows changes in posture. Bound the integration after pauses.
+func animate_bell(delta: float, impulse: float) -> void:
+	swing_speed += impulse
+	var remaining := minf(delta, 0.2)
+	while remaining > 0.0:
+		var step := minf(remaining, 0.008)
+		swing_speed -= (bell.rotation.z * 145.0 + swing_speed * 6.5) * step
+		bell.rotation.z += swing_speed * step
+		remaining -= step
+	pass
+
 
 func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 	var happy := mood in [Mood.CELEBRATE, Mood.NOD]
@@ -185,38 +238,52 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 	var lift_target := 0.52 * pow(sin(age * 7.4), 2) if mood == Mood.PRESS else 0.0
 	paw_lift = lerpf(paw_lift, lift_target, 1.0 - exp(-delta * 24.0))
 	var leap := sin(PI * clampf((age - 0.12) / 0.72, 0.0, 1.0)) if mood == Mood.CELEBRATE else 0.0
-	body.position.y = sin(time * 2.9) * 0.025 + leap * 0.29
-	head.rotation.y = -0.32 * focus + 0.06 * sin(time * 1.8)
+	var blink := animate_attention(mood, time, delta)
+	var follow := 1.0 - exp(-delta * 6.0)
+	droop = lerpf(droop, 1.0 if sad else 0.0, follow)
+	var previous := body.position
+	body.position.x = lerpf(body.position.x, 0.38 + gaze.x * 0.055, follow)
+	body.position.y = sin(time * 2.9) * 0.025 + leap * 0.29 - droop * 0.06
+	body.rotation.x = lerpf(body.rotation.x, 0.044 * focus - 0.04 * surprise, follow)
+	animate_bell(delta, (previous.x - body.position.x) * 38.0 + (body.position.y - previous.y) * 9.0)
+	head.rotation.y = lerpf(head.rotation.y, -0.22 * focus + gaze.x * 0.115 + 0.035 * sin(time * 1.8), 1.0 - exp(-delta * 9.0))
 	var roll := 0.19 if thinking else 0.034 * sin(time * 2.3)
-	var pitch := -0.28 if sad else 0.09 - focus * 0.18
+	# The face points along +Z, so positive X rotation looks down.
+	var pitch := 0.23 if sad else -0.08 + focus * 0.15
 	if mood == Mood.NOD:
-		pitch -= 0.32 * sin(age * 9)
+		pitch += 0.26 * sin(age * 9)
 	elif mood == Mood.STARTLED:
 		roll = 0.15 * sin(age * 24) * exp(-age * 5)
-		pitch += 0.22 * exp(-age * 4)
+		pitch -= 0.22 * exp(-age * 4)
 	elif mood == Mood.THINK:
-		pitch += 0.12 + 0.06 * sin(time * 3)
+		pitch -= 0.11 + 0.04 * sin(time * 3)
 	head.rotation.z = lerpf(head.rotation.z, roll, blend)
 	head.rotation.x = lerpf(head.rotation.x, pitch, blend)
 	gasp.visible = surprise > 0.25
 	gasp.scale.y = 0.105 * maxf(0.01, surprise)
 	smile.visible = not gasp.visible
 	smile.scale.y = -1.0 if sad else 1.0
-	var blink := smoothstep(0.0, 0.105, absf(fmod(time, 3.8) - 3.55))
 	for i in 2:
 		var side := i * 2.0 - 1.0
 		var openness := blink * (1.0 - joy)
 		lids[i].visible = openness < 0.25
 		eyes[i].visible = not lids[i].visible
-		eyes[i].scale.y = maxf(0.09, openness * (0.58 if sad else 1.0 + 0.32 * surprise))
-		eyes[i].rotation.z = side * (-0.23 if happy else 0.26 if sad else 0.0)
-		ears[i].rotation.z = -side * (0.97 if sad else 0.32 + 0.18 * pow(maxf(0, sin(time * 4 + i)), 16))
+		eyes[i].position = Vector3(side * 0.445 + gaze.x * 0.049, 0.025 + gaze.y * 0.042, 0.803 - side * gaze.x * 0.015)
+		eyes[i].scale.y = maxf(0.09, openness * (1.0 - 0.42 * droop + 0.32 * surprise))
+		eyes[i].rotation.z = side * (-0.23 * joy + 0.26 * droop)
+		var flick := sin(PI * clampf((time - twitch_time) / 0.32, 0, 1)) if i == twitch_ear else 0.0
+		ears[i].rotation.z = -side * (0.32 + 0.65 * droop + 0.23 * flick - 0.14 * surprise - 0.08 * joy)
 		var tap := side * sin(time * 19) * typing
 		var lift := paw_lift if i == 1 else 0.0
 		paws[i].rotation.x = -0.66 - 0.20 * focus - tap * 0.15 - lift - leap * 1.44
 		paws[i].rotation.z = side * (0.12 + leap * 0.68)
 		keys[2 + i * 5].position.y = 0.49 + minf(0, tap) * 0.042
-	tail.rotation.z = 0.09 * sin(time * 2.1) - (0.36 if sad else 0.0)
+		paw_height[i] = (body.transform * paws[i].transform * Vector3(0, -0.77, 0)).y
+	for paint in key_materials:
+		paint.set_shader_parameter("paw_height", paw_height)
+	for paint in lit_materials:
+		paint.set_shader_parameter("screen_light", focus)
+	tail.rotation.z = lerpf(tail.rotation.z, 0.09 * sin(time * 2.1) - 0.36 * droop + 0.08 * joy, follow)
 	tail.rotation.y = 0.22 * sin(time * 1.75)
 	for i in sparks.size():
 		sparks[i].visible = joy > 0.05
