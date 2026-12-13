@@ -37,9 +37,9 @@ static func resolve_workspace_path_test() -> void:
 
 static func data_dir_anchors_test() -> void:
 	# Per-workspace data follows the workspace dir.
-	var data_dir := Workspace.get_data_dir()
+	var data_dir := Workspace.get_workspace_data_dir()
 	assert(data_dir == Workspace.get_workspace_dir().path_join(Workspace.data_dir))
-	assert(Workspace.get_data_dir("checkpoints") == data_dir.path_join("checkpoints"))
+	assert(Workspace.get_workspace_data_dir("checkpoints") == data_dir.path_join("checkpoints"))
 	# Shared data is anchored at the application root instead, so switching workspace cannot
 	# duplicate it.
 	var shared_dir := Workspace.get_shared_data_dir()

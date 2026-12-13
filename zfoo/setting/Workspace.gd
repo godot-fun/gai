@@ -4,14 +4,14 @@ extends RefCounted
 ## The open workspace — its root path plus where the agent keeps data for it.
 ##
 ## Three folders share the same name so all stay discoverable, and each is anchored differently:
-## `<workspace root>/<data dir>` holds state that belongs to one workspace (checkpoints, editor tabs)
-## — [method get_data_dir]; `<app dir>/<data dir>` holds state shared by every workspace (caches),
-## so switching workspace never duplicates it — [method get_shared_data_dir]; and
-## `<app dir>/<data dir>/cloud` is the folder Steam Cloud syncs, so it only ever holds small,
+## `<workspace root>/<data dir>` holds state that belongs to one workspace (checkpoints, editor
+## tabs) — [method get_workspace_data_dir]; `<app dir>/<data dir>` holds state shared by every
+## workspace (caches), so switching workspace never duplicates it — [method get_shared_data_dir];
+## and `<app dir>/<data dir>/cloud` is the folder Steam Cloud syncs, so it only ever holds small,
 ## machine-independent state — [method get_cloud_data_dir].
 ##
-## This is the only script naming the folder: consumers call [method get_data_dir] or one of its
-## qualified siblings, and the application derives its ignore rules from [member data_dir].
+## This is the only script naming the folder: consumers call [method get_workspace_data_dir] or one
+## of its qualified siblings, and the application derives its ignore rules from [member data_dir].
 
 
 # ---------------------------------------------------------------------------
@@ -23,8 +23,8 @@ const SETTING_KEY := "workspace_root"
 
 ## Command-line argument that overrides the folder: `--data-dir <path>` or `--data-dir=<path>`.
 ## The value stays relative — it is joined to the root that anchors it, the workspace for
-## [method get_data_dir] and the app dir for the shared and cloud folders. User args after `--` win
-## over engine args.
+## [method get_workspace_data_dir] and the app dir for the shared and cloud folders. User args after
+## `--` win over engine args.
 const CLI_DIR_ARG := "--data-dir"
 
 ## Folder name used when no [constant CLI_DIR_ARG] is given. An application chooses it by passing
@@ -40,7 +40,7 @@ const CLOUD_SUBDIR := "cloud"
 # State and init
 # ---------------------------------------------------------------------------
 
-## The data folder name from [constant CLI_DIR_ARG] (or [constant DEFAULT_DIR_NAME]); it may carry
+## The data folder name from [constant CLI_DIR_ARG] (or [constant DEFAULT_DATA_DIR_NAME]); it may carry
 ## extra segments, so it is a path relative to whichever root anchors it. Resolved once at startup.
 static var data_dir := ""
 
@@ -107,7 +107,7 @@ static func resolve_workspace_path(raw: String) -> String:
 
 ## This workspace's data folder — the unqualified scope, so it follows the workspace root;
 ## empty [param subdir] returns the folder.
-static func get_data_dir(subdir: String = "") -> String:
+static func get_workspace_data_dir(subdir: String = "") -> String:
 	var dir := get_workspace_dir().path_join(data_dir)
 	var path := subdir.strip_edges()
 	return dir if path.is_empty() else dir.path_join(path)
