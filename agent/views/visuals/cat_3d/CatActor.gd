@@ -26,11 +26,15 @@ var lids: Array[Node3D] = []
 var keys: Array[Node3D] = []
 var smile: Node3D
 var gasp: Node3D
-var dots: Array[Node3D] = []
 var sparks: Array[Node3D] = []
 var display: Node3D
 var lines: Array[MeshInstance3D] = []
 var focus := 0.0
+var typing := 0.0
+var joy := 0.0
+var surprise := 0.0
+var line_phase := 0.0
+var paw_lift := 0.0
 
 
 func joint(parent: Node3D, pos: Vector3) -> Node3D:
@@ -88,8 +92,6 @@ func _ready() -> void:
 	tube.rings = 56
 	tail.mesh = tube
 	build_desk()
-	for i in 3:
-		dots.append(part(self, Vector3(-1.58 + 0.24 * i, 3, 0), Vector3.ONE * 0.08, MILK))
 	for i in 8:
 		var star := joint(self, Vector3.ZERO)
 		part(star, Vector3.ZERO, Vector3(0.04, 0.16, 0.04), GOLD, false)
@@ -173,42 +175,56 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 	var shock := mood in [Mood.STARTLED, Mood.CANCEL]
 	var thinking := mood in [Mood.THINK, Mood.CANCEL]
 	var working := mood in [Mood.TYPE, Mood.PRESS, Mood.WAIT]
-	focus = move_toward(focus, 1.0 if working else 0.0, delta * 4)
+	# Blend from the currently displayed pose, including interruptions mid-gesture.
+	var blend := 1.0 - exp(-delta * 14.0)
+	focus = lerpf(focus, 1.0 if working else 0.0, blend)
+	typing = lerpf(typing, 1.0 if mood == Mood.TYPE else 0.0, blend)
+	joy = lerpf(joy, 1.0 if happy else 0.0, blend)
+	surprise = lerpf(surprise, 1.0 if shock else 0.0, blend)
+	line_phase += delta * 3 * focus
+	var lift_target := 0.52 * pow(sin(age * 7.4), 2) if mood == Mood.PRESS else 0.0
+	paw_lift = lerpf(paw_lift, lift_target, 1.0 - exp(-delta * 24.0))
 	var leap := sin(PI * clampf((age - 0.12) / 0.72, 0.0, 1.0)) if mood == Mood.CELEBRATE else 0.0
 	body.position.y = sin(time * 2.9) * 0.025 + leap * 0.29
 	head.rotation.y = -0.32 * focus + 0.06 * sin(time * 1.8)
-	head.rotation.z = 0.19 if thinking else 0.034 * sin(time * 2.3)
-	head.rotation.x = -0.28 if sad else 0.09 - focus * 0.18
+	var roll := 0.19 if thinking else 0.034 * sin(time * 2.3)
+	var pitch := -0.28 if sad else 0.09 - focus * 0.18
 	if mood == Mood.NOD:
-		head.rotation.x -= 0.25 * sin(age * 9)
-	gasp.visible = shock
-	smile.visible = not shock
+		pitch -= 0.32 * sin(age * 9)
+	elif mood == Mood.STARTLED:
+		roll = 0.15 * sin(age * 24) * exp(-age * 5)
+		pitch += 0.22 * exp(-age * 4)
+	elif mood == Mood.THINK:
+		pitch += 0.12 + 0.06 * sin(time * 3)
+	head.rotation.z = lerpf(head.rotation.z, roll, blend)
+	head.rotation.x = lerpf(head.rotation.x, pitch, blend)
+	gasp.visible = surprise > 0.25
+	gasp.scale.y = 0.105 * maxf(0.01, surprise)
+	smile.visible = not gasp.visible
 	smile.scale.y = -1.0 if sad else 1.0
 	var blink := smoothstep(0.0, 0.105, absf(fmod(time, 3.8) - 3.55))
 	for i in 2:
 		var side := i * 2.0 - 1.0
-		lids[i].visible = happy or blink < 0.22
+		var openness := blink * (1.0 - joy)
+		lids[i].visible = openness < 0.25
 		eyes[i].visible = not lids[i].visible
-		eyes[i].scale.y = maxf(0.09, blink * (1.32 if shock else 0.58 if sad else 1.0))
+		eyes[i].scale.y = maxf(0.09, openness * (0.58 if sad else 1.0 + 0.32 * surprise))
 		eyes[i].rotation.z = side * (-0.23 if happy else 0.26 if sad else 0.0)
 		ears[i].rotation.z = -side * (0.97 if sad else 0.32 + 0.18 * pow(maxf(0, sin(time * 4 + i)), 16))
-		var tap := side * sin(time * 19) if mood == Mood.TYPE else 0.0
-		var lift := 0.52 * sin(age * 7.4) if mood == Mood.PRESS and i == 1 else 0.0
+		var tap := side * sin(time * 19) * typing
+		var lift := paw_lift if i == 1 else 0.0
 		paws[i].rotation.x = -0.66 - 0.20 * focus - tap * 0.15 - lift - leap * 1.44
 		paws[i].rotation.z = side * (0.12 + leap * 0.68)
 		keys[2 + i * 5].position.y = 0.49 + minf(0, tap) * 0.042
 	tail.rotation.z = 0.09 * sin(time * 2.1) - (0.36 if sad else 0.0)
 	tail.rotation.y = 0.22 * sin(time * 1.75)
-	for i in dots.size():
-		dots[i].visible = thinking or mood == Mood.WAIT
-		dots[i].position.y = 2.8 + 0.1 * sin(time * 5 - i)
 	for i in sparks.size():
-		sparks[i].visible = happy
+		sparks[i].visible = joy > 0.05
 		var a := i * TAU / sparks.size() + time * 0.4
 		sparks[i].position = Vector3(0.3 + 1.91 * cos(a), 2.32 + 1.31 * sin(a), 0.95)
-		sparks[i].scale = Vector3.ONE * (0.73 + 0.32 * sin(time * 8 + i))
+		sparks[i].scale = Vector3.ONE * (0.73 + 0.32 * sin(time * 8 + i)) * maxf(0.01, joy)
 	for i in lines.size():
-		var width := 0.18 + 0.24 * absf(sin(i * 4.1 + (time * 3 if working else 0.0)))
+		var width := 0.18 + 0.24 * absf(sin(i * 4.1 + line_phase))
 		lines[i].scale.x = width
 		lines[i].position.x = width - 0.48
 	pass

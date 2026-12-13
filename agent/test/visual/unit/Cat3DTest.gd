@@ -27,3 +27,80 @@ static func independent_cat_test() -> void:
 	assert(cat.mood == Cat3D.Mood.CANCEL)
 	cat.free()
 	pass
+
+
+static func tool_bubble_priority_test() -> void:
+	var cat := Cat3D.new()
+	cat.on_agent_start(1)
+	assert(cat.status_mood() == Cat3D.Mood.THINK)
+	cat.on_tool_execution_start(1, "a", "read_file", {})
+	cat.on_tool_execution_end(1, "a", "", AgentToolResult.ok("ok"))
+	cat.on_tool_execution_start(1, "b", "write_file", {})
+	assert(cat.status_mood() == Cat3D.Mood.NOD)
+	assert(cat.status_tool() == "Read File")
+	cat.on_tool_execution_end(1, "b", "", AgentToolResult.error("failed"))
+	cat.on_tool_execution_start(2, "a", "search", {})
+	cat.on_tool_execution_end(2, "a", "", AgentToolResult.ok("ok"))
+	cat.advance(0.8)
+	assert(cat.status_mood() == Cat3D.Mood.STARTLED)
+	assert(cat.status_tool() == "Write File")
+	cat.on_tool_execution_start(1, "c", "search", {})
+	cat.advance(1.0)
+	assert(cat.status_mood() == Cat3D.Mood.WAIT)
+	assert(cat.status_tool() == "Search")
+	cat.on_tool_execution_end(1, "c", "", AgentToolResult.ok("ok"))
+	cat.on_agent_end(1, "")
+	assert(cat.status_mood() == Cat3D.Mood.CELEBRATE)
+	assert(cat.status_tool().is_empty())
+	cat.free()
+	pass
+
+
+static func rapid_calls_share_gesture_test() -> void:
+	var cat := Cat3D.new()
+	cat.on_agent_start(1)
+	for i in 8:
+		cat.on_tool_execution_start(1, str(i), "read_file", {})
+		cat.on_tool_execution_end(1, str(i), "", AgentToolResult.ok("ok"))
+		cat.advance(0.05)
+		assert(cat.mood == Cat3D.Mood.PRESS)
+		assert(cat.status_mood() == Cat3D.Mood.NOD)
+	cat.advance(0.05)
+	assert(cat.mood == Cat3D.Mood.NOD)
+	for i in 6:
+		cat.on_tool_execution_start(1, str(i), "search", {})
+		cat.on_tool_execution_end(1, str(i), "", AgentToolResult.ok("ok"))
+		cat.advance(0.1)
+		assert(cat.mood == Cat3D.Mood.NOD)
+	cat.advance(0.05)
+	assert(cat.mood == Cat3D.Mood.THINK)
+	cat.on_tool_execution_start(1, "last", "search", {})
+	cat.on_tool_execution_end(1, "last", "", AgentToolResult.error("failed"))
+	cat.advance(0.45)
+	assert(cat.mood == Cat3D.Mood.STARTLED)
+	cat.on_agent_end(1, "")
+	cat.advance(1.0)
+	assert(cat.mood == Cat3D.Mood.CELEBRATE)
+	cat.free()
+	pass
+
+
+static func pose_continuity_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	var step := 1.0 / 30.0
+	var peak := 0.0
+	var elapsed := 0.0
+	for mood in [Cat3D.Mood.THINK, Cat3D.Mood.PRESS, Cat3D.Mood.NOD, Cat3D.Mood.STARTLED, Cat3D.Mood.TYPE]:
+		for frame in (13 if mood == Cat3D.Mood.PRESS else 20):
+			var head := actor.head.rotation
+			var paw := actor.paws[1].rotation
+			elapsed += step
+			actor.pose(mood, elapsed, frame * step, step)
+			peak = maxf(peak, actor.paw_lift)
+			assert(actor.head.rotation.distance_to(head) < 0.2)
+			assert(actor.paws[1].rotation.distance_to(paw) < 0.2)
+	assert(peak > 0.4)
+	assert(actor.paw_lift < 0.01)
+	actor.free()
+	pass

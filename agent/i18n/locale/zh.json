@@ -177,6 +177,13 @@
       "more_lines": "+{} 行"
     },
     "visuals": {
+      "cat_thinking": "思考中",
+      "cat_running": "执行中",
+      "cat_success": "执行成功",
+      "cat_failure": "执行失败",
+      "cat_done": "任务完成",
+      "cat_failed": "任务失败",
+      "cat_stopped": "已停止",
       "error": "错误",
       "answer": "回答",
       "thought": "思考",

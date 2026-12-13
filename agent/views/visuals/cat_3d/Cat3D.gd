@@ -2,15 +2,27 @@ class_name Cat3D
 extends VisualEffect
 
 ## A small transparent, independently rendered stage on the right of the chat.
-const STAGE := Vector2(360, 280)
+const STAGE_SIZE := Vector2(468, 364)
+const MIN_STAGE_WIDTH := 144.0
+const CAMERA_SIZE := 4.25
+const RENDER_SUPERSAMPLING := 2.0
 const Actor := preload("res://agent/views/visuals/cat_3d/CatActor.gd")
+const Bubble := preload("res://agent/views/visuals/cat_3d/CatBubble.gd")
 
 const Mood := Actor.Mood
+const PRESS_SECONDS := 0.42
+const REACTION_SECONDS := 0.65
 
 var mood := Mood.REST
 var elapsed := 0.0
 var age := 0.0
-var active_tools: Dictionary[String, bool] = {}
+var active_tools: Dictionary[String, String] = {}
+var result_name := ""
+var result_left := 0.0
+var result_failed := false
+var pending_result := false
+var last_pose_time := 0.0
+var bubble: Bubble
 var stream_mood := Mood.REST
 var screen: TextureRect
 var stage: SubViewport
@@ -30,9 +42,13 @@ func _ready() -> void:
 	screen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	screen.texture = stage.get_texture()
 	add_child(screen)
+	bubble = Bubble.new()
+	bubble.design_width = STAGE_SIZE.x
+	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen.add_child(bubble)
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 4.25
+	camera.size = CAMERA_SIZE
 	stage.add_child(camera)
 	camera.position = Vector3(0, 3.55, 10)
 	camera.look_at(Vector3(0, 1.84, 0))
@@ -46,14 +62,17 @@ func _ready() -> void:
 
 func layout_stage() -> void:
 	var inset := float(Margin.ma_4)
-	var ratio := clampf(minf((size.x - inset * 2) / STAGE.x, (size.y - inset * 2) / STAGE.y), 0.0, 1.0)
-	screen.size = STAGE * ratio
+	var available := (size - Vector2.ONE * inset * 2).max(Vector2.ZERO)
+	var aspect := STAGE_SIZE.aspect()
+	var width := minf(STAGE_SIZE.x, minf(available.x, available.y * aspect))
+	screen.size = Vector2(width, width / aspect).round()
+	bubble.size = screen.size
 	screen.position = Vector2(size.x - screen.size.x - inset, (size.y - screen.size.y) * 0.5).round()
-	screen.visible = ratio >= 0.4
+	screen.visible = screen.size.x >= MIN_STAGE_WIDTH
 	var active := is_visible_in_tree() and screen.visible
 	set_process(active)
 	if active:
-		stage.size = Vector2i((screen.size * 2.0).round())
+		stage.size = Vector2i((screen.size * RENDER_SUPERSAMPLING).round())
 		frame_time = 1.0
 	else:
 		stage.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -68,6 +87,8 @@ func react(next: Actor.Mood) -> void:
 
 func on_agent_start(_session_id: int) -> void:
 	active_tools.clear()
+	pending_result = false
+	result_left = 0.0
 	stream_mood = Mood.THINK
 	react(stream_mood)
 	pass
@@ -95,20 +116,34 @@ func set_stream(next: Actor.Mood) -> void:
 	pass
 
 
-func on_tool_execution_start(session_id: int, tool_call_id: String, _tool_name: String, _args: Dictionary[String, Variant]) -> void:
-	active_tools[str(session_id) + "/" + tool_call_id] = true
-	react(Mood.PRESS)
+func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
+	active_tools[str(session_id) + "/" + tool_call_id] = ToolVisualDisplay.title_name(tool_name)
+	if mood not in [Mood.PRESS, Mood.NOD, Mood.STARTLED]:
+		react(Mood.PRESS)
 	pass
 
 
 func on_tool_execution_end(session_id: int, tool_call_id: String, _tool_name: String, result: AgentToolResult) -> void:
-	if active_tools.erase(str(session_id) + "/" + tool_call_id):
+	var key := str(session_id) + "/" + tool_call_id
+	if not active_tools.has(key):
+		return
+	# Update the bubble immediately, even when the paw is still in motion.
+	if result_left <= 0.0 or not result_failed or result.is_error:
+		result_name = active_tools[key]
+		result_failed = result.is_error
+		result_left = 1.65 if result_failed else 1.15
+	active_tools.erase(key)
+	if mood == Mood.PRESS:
+		pending_result = true
+	elif mood != Mood.STARTLED and (result.is_error or mood != Mood.NOD):
 		react(Mood.STARTLED if result.is_error else Mood.NOD)
 	pass
 
 
 func on_agent_end(_session_id: int, error_message: String) -> void:
 	active_tools.clear()
+	pending_result = false
+	result_left = 0.0
 	var message := error_message.strip_edges().to_lower()
 	react(Mood.CELEBRATE if message.is_empty() else (Mood.CANCEL if message.begins_with("stop") else Mood.SAD))
 	if is_inside_tree():
@@ -117,21 +152,42 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 
 
 func advance(delta: float) -> void:
+	result_left = maxf(0.0, result_left - delta)
 	elapsed += delta
 	age += delta
-	if mood == Mood.PRESS and age >= 0.42:
-		react(Mood.WAIT)
-	elif mood in [Mood.NOD, Mood.STARTLED] and age >= 0.65:
+	# Finish one press per burst. Never enqueue a backlog of stale gestures.
+	if mood == Mood.PRESS and age >= PRESS_SECONDS:
+		age -= PRESS_SECONDS
+		mood = Mood.WAIT
+		if pending_result:
+			mood = Mood.STARTLED if result_failed else Mood.NOD
+			pending_result = false
+	if mood in [Mood.NOD, Mood.STARTLED] and age >= REACTION_SECONDS:
 		react(stream_mood if active_tools.is_empty() else Mood.WAIT)
 	pass
+
+
+func status_mood() -> Actor.Mood:
+	if result_left > 0.0:
+		return Mood.STARTLED if result_failed else Mood.NOD
+	return mood
+
+
+func status_tool() -> String:
+	if result_left > 0.0:
+		return result_name
+	return "" if active_tools.is_empty() else active_tools.values().back()
 
 
 func _process(delta: float) -> void:
 	advance(delta)
 	frame_time += delta
-	var interval := 1.0 / (18.0 if mood in [Mood.REST, Mood.WAIT] else 30.0)
+	var interval := 1.0 / (18.0 if mood in [Mood.REST, Mood.WAIT] and age > 0.3 else 30.0)
 	if frame_time >= interval:
-		actor.pose(mood, elapsed, age, frame_time)
+		var pose := Mood.REST if mood == Mood.NOD and status_mood() == Mood.STARTLED else mood
+		actor.pose(pose, elapsed, age, elapsed - last_pose_time)
+		last_pose_time = elapsed
+		bubble.present(status_mood(), status_tool(), elapsed)
 		frame_time = fmod(frame_time, interval)
 		stage.render_target_update_mode = SubViewport.UPDATE_ONCE
 	pass

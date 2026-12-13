@@ -177,6 +177,13 @@
       "more_lines": "+{} lines"
     },
     "visuals": {
+      "cat_thinking": "Thinking",
+      "cat_running": "Running",
+      "cat_success": "Success",
+      "cat_failure": "Failed",
+      "cat_done": "All done",
+      "cat_failed": "Task failed",
+      "cat_stopped": "Stopped",
       "error": "ERROR",
       "answer": "ANSWER",
       "thought": "THOUGHT",
