@@ -4,6 +4,10 @@ extends Control
 ## Single global event bridge for the visual overlay. All active sessions feed one shared
 ## effect, so their animation events may interleave. The overlay begins with the first
 ## active run and finishes only after the last run stops; it is not a per-session view.
+##
+## Lay out effects once when shown. Keep that layout for the run, even if the window
+## changes size or a parent is hidden and shown. Do not connect resized or
+## visibility_changed to layout callbacks.
 
 ## Visual presentation selected for an agent run.
 enum Type {

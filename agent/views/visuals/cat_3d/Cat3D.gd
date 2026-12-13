@@ -91,9 +91,24 @@ func _ready() -> void:
 	camera.look_at(Vector3(0, 1.84, 0))
 	actor = Actor.new()
 	stage.add_child(actor)
-	resized.connect(layout_stage)
-	visibility_changed.connect(layout_stage)
-	layout_stage()
+	set_process(false)
+	pass
+
+
+func set_visual_visible(should_show: bool, animated: bool) -> void:
+	super.set_visual_visible(should_show, animated)
+	if should_show:
+		layout_stage()
+	elif animated:
+		fade_tween.tween_callback(stop_stage)
+	else:
+		stop_stage()
+	pass
+
+
+func stop_stage() -> void:
+	set_process(false)
+	stage.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	pass
 
 
@@ -106,7 +121,7 @@ func layout_stage() -> void:
 	bubble.size = screen.size
 	screen.position = Vector2(size.x - screen.size.x - inset, (size.y - screen.size.y) * 0.5).round()
 	screen.visible = screen.size.x >= MIN_STAGE_WIDTH
-	var active := is_visible_in_tree() and screen.visible
+	var active := screen.visible
 	effects.visible = active
 	effects.origin = screen.position
 	effects.bounds = size

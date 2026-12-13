@@ -167,7 +167,6 @@ func restart() -> void:
 	cat.actor.story.rng.seed = 42
 	cat.actor.story.due = INF
 	cat.set_visual_visible(true, false)
-	cat.layout_stage()
 	cat.set_process(false)
 	scenario = choice.get_item_text(choice.selected)
 	frame = 0
