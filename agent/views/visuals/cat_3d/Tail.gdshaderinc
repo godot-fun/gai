@@ -1,0 +1,13 @@
+// Both passes sweep the sphere rings along the same arc with rounded end caps.
+float curve_tail(inout vec3 point, inout vec3 normal) {
+	float u = asin(clamp(point.y, -1.0, 1.0)) / PI + 0.5;
+	float t = clamp((u - 0.1) / 0.8, 0.0, 1.0);
+	float cap = (u - 0.1 - 0.8 * t) * PI * 5.0;
+	float a = t * 2.04;
+	vec3 radial = vec3(sin(a), -cos(a), 0.0);
+	vec3 tangent = vec3(cos(a), sin(a), 0.0);
+	vec2 ring = point.xz / max(length(point.xz), 0.0001);
+	normal = cos(cap) * (radial * ring.x + vec3(0, 0, ring.y)) + tangent * sin(cap);
+	point = (radial + vec3(0, 1, 0)) * 1.36 + normal * 0.185;
+	return t;
+}

@@ -100,6 +100,7 @@ enum Type {
 	EVENT_HORIZON,
 	STELLAR_FIELD,
 	GALAXY,
+	CAT_3D,
 }
 
 
@@ -309,6 +310,8 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return StellarField.new()
 		Type.GALAXY:
 			return Galaxy.new()
+		Type.CAT_3D:
+			return Cat3D.new()
 	return null
 
 
