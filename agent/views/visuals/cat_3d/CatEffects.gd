@@ -19,10 +19,12 @@ var age := 0.0
 var mood := Mood.REST
 var light := Color("ffb35c", 0.0)
 var edge := 0.0
+var relief := 0.0
 var ideas := 0.0
 var insight_at := -10.0
 var burst := -1.0
 var paw_trail := false
+var quiet_finish := false
 
 
 func _ready() -> void:
@@ -78,7 +80,7 @@ func _draw() -> void:
 		return
 	if edge > 0.002:
 		draw_rim()
-	if burst >= 0.0 and burst < 1.0:
+	if burst >= 0.0 and burst < 1.0 and not quiet_finish:
 		if burst < 0.5:
 			draw_sweep(burst * 2.0)
 		if paw_trail:
@@ -90,12 +92,23 @@ func _draw() -> void:
 	var center := Vector2(344, 218)
 	draw_texture_rect(halo, Rect2(center - Vector2.ONE * radius, Vector2.ONE * radius * 2), false, light)
 	draw_texture_rect(halo, Rect2(35, 185, 330, 255), false, Color(light, light.a * 0.62))
+	draw_texture_rect(halo, Rect2(46, 427, 518, 45), false, Color("281727", 0.31))
 	draw_dust()
-	if ideas > 0.01:
+	if relief > 0.02:
+		for i in 3:
+			var breath := Vector2(211 - 13 * i, 244 - 7 * i - 14 * minf(age, 0.7))
+			draw_circle(breath, 10 - 2 * i, Color(PAPER, relief * 0.72), true, -1, true)
+	var flash := clock - insight_at
+	if ideas > 0.01 or flash < 0.37:
+		var merge := smoothstep(0.0, 0.37, flash) if flash < 0.37 else 0.0
+		var previous := Vector2.ZERO
 		for i in 6:
-			var angle := clock * 0.9 + i * TAU / 6.0
-			var p := Vector2(353 + 156 * cos(angle), 98 + 70 * sin(angle))
-			draw_star(p, 3.8 + sin(angle * 3.0), Color(PAPER, ideas * 0.8))
+			var p := Vector2(213 + 57 * i, 34 + 18 * sin(clock * 1.4 + i * 2.4))
+			p = p.lerp(Vector2(509, 65), merge)
+			if i > 0:
+				draw_line(previous, p, Color(VIOLET, 0.49 * ideas * smoothstep(1.7, 2.7, age)), 1.5, true)
+			draw_star(p, 4.4 + sin(clock * 2.0 + i), Color(PAPER, maxf(ideas, sin(PI * merge)) * 0.8))
+			previous = p
 	draw_symbol()
 	pass
 

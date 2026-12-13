@@ -1,4 +1,5 @@
 uniform vec3 tail_pose; // hook, lowered arc, startled fur
+uniform float mid_bend = 0.0;
 uniform float tip_bend = 0.0;
 
 // Both passes sweep the sphere rings along the same arc with rounded end caps.
@@ -15,7 +16,7 @@ float curve_tail(inout vec3 point, inout vec3 normal) {
 	point = (radial + vec3(0, 1, 0)) * 1.36 + normal * (0.185 * (1.0 + fluff));
 	point.y -= tail_pose.y * smoothstep(0.12, 1.0, t) * 0.61;
 	point.x -= tail_pose.x * sin(t * PI) * 0.072;
-	float curl = tip_bend * smoothstep(0.56, 1.0, t) + tail_pose.x * smoothstep(0.76, 1.0, t) * 0.41;
+	float curl = mid_bend * smoothstep(0.22, 0.72, t) + tip_bend * smoothstep(0.56, 1.0, t) + tail_pose.x * smoothstep(0.76, 1.0, t) * 0.41;
 	mat2 turn = mat2(vec2(cos(curl), sin(curl)), vec2(-sin(curl), cos(curl)));
 	vec2 pivot = vec2(1.26, 0.85);
 	point.xy = pivot + turn * (point.xy - pivot);

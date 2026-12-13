@@ -16,6 +16,8 @@ const REACTION_SECONDS := 0.65
 
 var mood := Mood.REST
 var elapsed := 0.0
+var failures := 0
+var successes := 0
 var task_started := 0.0
 var age := 0.0
 var active_tools: Dictionary[String, String] = {}
@@ -91,7 +93,19 @@ func layout_stage() -> void:
 
 func react(next: Actor.Mood) -> void:
 	if next == Mood.CELEBRATE and effects != null:
-		effects.paw_trail = elapsed - task_started >= 15.0
+		var duration := elapsed - task_started
+		effects.paw_trail = duration >= 15.0
+		if actor != null:
+			actor.ending = Actor.Ending.NORMAL
+			if failures > 0:
+				actor.ending = Actor.Ending.RELIEF
+			elif duration >= 15.0:
+				actor.ending = Actor.Ending.LONG
+			elif successes >= 4:
+				actor.ending = Actor.Ending.PROUD
+			elif duration < 3.0:
+				actor.ending = Actor.Ending.QUICK
+			effects.quiet_finish = actor.ending in [Actor.Ending.QUICK, Actor.Ending.RELIEF]
 	mood = next
 	age = 0.0
 	pass
@@ -99,6 +113,8 @@ func react(next: Actor.Mood) -> void:
 
 func on_agent_start(_session_id: int) -> void:
 	task_started = elapsed
+	failures = 0
+	successes = 0
 	active_tools.clear()
 	pending_result = false
 	result_left = 0.0
@@ -140,6 +156,10 @@ func on_tool_execution_end(session_id: int, tool_call_id: String, _tool_name: St
 	var key := str(session_id) + "/" + tool_call_id
 	if not active_tools.has(key):
 		return
+	if result.is_error:
+		failures += 1
+	else:
+		successes += 1
 	# Update the bubble immediately, even when the paw is still in motion.
 	if result_left <= 0.0 or not result_failed or result.is_error:
 		result_name = active_tools[key]
@@ -202,6 +222,7 @@ func _process(delta: float) -> void:
 		actor.observe_pointer((mouse - screen.position) / effects.unit, Rect2(Vector2.ZERO, size).has_point(mouse), elapsed)
 		actor.update_monitor(status_mood(), status_tool(), elapsed - last_pose_time)
 		actor.pose(pose, elapsed, age, elapsed - last_pose_time)
+		effects.relief = actor.relief
 		effects.present(pose, elapsed, age, elapsed - last_pose_time, actor.sleep_depth)
 		frame_camera(elapsed - last_pose_time)
 		last_pose_time = elapsed

@@ -7,6 +7,9 @@ uniform vec3 screen_light = vec3(0.0);
 uniform float pupil = 0.51;
 uniform vec2 look;
 uniform float lid_drop;
+uniform float lower_lid;
+uniform float star_eye;
+uniform vec2 bell_center = vec2(0.0, 0.45);
 uniform float blush = 0.0;
 uniform vec4 paw_contacts;
 uniform vec4 key_waves;
@@ -39,6 +42,11 @@ void vertex() {
 }
 
 // The markings stay attached to the rounded head as it tilts.
+float fur_mark(vec2 p, float slope) {
+	p.y += p.x * slope;
+	return 1.0 - smoothstep(0.42, 1.0, length(p * vec2(14.0, 58.0)));
+}
+
 void fragment() {
 	vec3 c = pigment;
 	if (pattern == 1) {
@@ -56,7 +64,8 @@ void fragment() {
 		c = mix(vec3(0.68, 0.135, 0.042), c, smoothstep(0.91, 1.04, min(streak, cheek)));
 	}
 	if (pattern == 2) {
-		c = mix(c, vec3(1.0, 0.91, 0.74), smoothstep(0.48, 0.51, local.z - local.y * 0.38));
+		c = mix(c, vec3(1.0, 0.91, 0.74), smoothstep(0.48, 0.51, local.z - local.y * 0.38
+			+ 0.049 * sin(26.0 * local.x + local.y * 9.0) * smoothstep(0.03, 0.37, local.y)));
 	}
 	if (pattern == 3) {
 		if (local.y > 0.81) {
@@ -65,13 +74,21 @@ void fragment() {
 			c = vec3(0.68, 0.135, 0.042);
 		}
 	}
+	// Sparse, model-space strokes fade away on compact stages.
+	if (pattern == 1 || pattern == 2) {
+		vec2 p = vec2(abs(local.x), local.y);
+		vec2 origin = pattern == 1 ? vec2(0.69, 0.28) : vec2(0.51, 0.14);
+		vec2 d = p - origin;
+		float fur = fur_mark(d, 0.39) + fur_mark(d - vec2(0.028, -0.042), 0.52);
+		c = mix(c, vec3(1.0, 0.85, 0.58), 0.37 * fur * smoothstep(410.0, 860.0, VIEWPORT_SIZE.y));
+	}
 	float light = dot(normalize(NORMAL), normalize(vec3(-0.48, 0.78, 0.53)));
 	float shade = smoothstep(-0.09, -0.045, light);
 	vec3 tint = mix(vec3(0.87, 0.61, 0.63), vec3(1.0), shade);
 	if (pattern == 2) {
 		// Collar and chin occlusion on the chest.
 		c *= mix(vec3(1.0), vec3(0.79, 0.60, 0.55), smoothstep(0.23, 0.53, local.y));
-		float bell = length((local.xy - vec2(0.0, 0.45)) * vec2(3.9, 4.2));
+		float bell = length((local.xy - bell_center) * vec2(3.9, 4.2));
 		c *= 0.68 + 0.32 * smoothstep(0.32, 1.0, bell);
 	}
 	if (pattern == 4) {
@@ -147,7 +164,8 @@ void fragment() {
 	if (pattern == 7) {
 		// Keep catchlights inside the moving upper lid.
 		float lid = 1.03 - lid_drop - 0.23 * local.x * local.x;
-		if (local.y > lid) {
+		float bottom = -1.03 + lower_lid + 0.17 * local.x * local.x;
+		if (local.y > lid || local.y < bottom) {
 			discard;
 		}
 		vec2 uv = local.xy - look;
@@ -162,6 +180,9 @@ void fragment() {
 		float glint = 1.0 - smoothstep(0.21, 0.28, length((uv - vec2(-0.29, 0.32)) * vec2(1.0, 1.35)));
 		glint += 1.0 - smoothstep(0.072, 0.14, length((uv - vec2(0.34, -0.29)) * vec2(1.0, 1.35)));
 		c = mix(c, vec3(1.0, 0.96, 0.9), glint) * (1.0 - smoothstep(lid - 0.14, lid, local.y));
+		vec2 ray = abs(uv);
+		float star = dot(sqrt(ray), vec2(1.0));
+		c = mix(c, vec3(1.0, 0.89, 0.45), star_eye * (1.0 - smoothstep(0.65, 0.77, star)));
 		tint = vec3(1.0);
 	}
 	if (pattern == 10) {

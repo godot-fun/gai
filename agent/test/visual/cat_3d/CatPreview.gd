@@ -1,0 +1,227 @@
+extends Control
+
+## Isolated animation player. Simulated calls go only to this preview's cat.
+const Mood = Cat3D.Mood
+const SIZES := [Vector2i(240, 200), Vector2i(400, 320), Vector2i(640, 510)]
+const SPEEDS := [0.25, 0.5, 1.0, 2.0]
+const TOOLS := ["Read", "Glob", "Grep", "Write", "Edit", "Bash", "WebSearch", "WebFetch", "ReadImage", "Audio"]
+const RAPID := ["Read", "Glob", "Grep", "Edit", "Bash", "Read"]
+const DURATIONS := [3, 2, 6, 9, 5, 2]
+const IDLE := {"Knead": 12.8, "Wash": 30.9, "Stretch": 48.8, "Yawn": 67.8, "Sleep": 176.0}
+const ENDINGS := ["Quick", "Long", "Relief", "Proud"]
+const STEP := 1.0 / 30.0
+var view := SubViewport.new()
+var output := TextureRect.new()
+var backdrop := ColorRect.new()
+var choice := OptionButton.new()
+var speed := OptionButton.new()
+var sizes := OptionButton.new()
+var background := OptionButton.new()
+var timeline := HSlider.new()
+var status := Label.new()
+var play := Button.new()
+var cat: Cat3D
+var frame := 0
+var accumulated := 0.0
+var scenario := ""
+
+
+func _ready() -> void:
+	var locale := LocaleData.parse_json_file(I18nHelper.LOCALE_PATHS[I18n.ZH].locale_path)
+	TranslationServer.add_translation(I18n.create_translation(locale))
+	TranslationServer.set_locale(locale.locale)
+	var canvas := ColorRect.new()
+	canvas.color = Color("181b23")
+	add_child(canvas)
+	canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var layout := VBoxContainer.new()
+	layout.custom_minimum_size.x = 780
+	layout.add_theme_constant_override("separation", Margin.ma_4)
+	center.add_child(layout)
+	var heading := Label.new()
+	heading.text = "CAT 3D    /    动画预览"
+	heading.add_theme_font_override("font", Fonts.bold())
+	heading.add_theme_font_size_override("font_size", 22)
+	layout.add_child(heading)
+	var controls := HFlowContainer.new()
+	layout.add_child(controls)
+	for item in Mood.keys() + TOOLS + IDLE.keys() + ENDINGS + ["Rapid", "Retry", "Repeated failure", "Wake", "Insight", "Long wait"]:
+		choice.add_item(item)
+	for value in SPEEDS:
+		speed.add_item(str(value) + "x")
+	for value in SIZES:
+		sizes.add_item("%d x %d" % [value.x, value.y])
+	for item in ["深色", "浅色", "棋盘格"]:
+		background.add_item(item)
+	speed.select(2)
+	sizes.select(2)
+	background.get_popup().add_theme_font_override("font", Fonts.medium())
+	choice.select(1)
+	for control in [choice, speed, sizes, background, play]:
+		controls.add_child(control)
+		control.add_theme_font_override("font", Fonts.medium())
+	play.toggle_mode = true
+	play.text = "暂停"
+	play.toggled.connect(func(paused: bool) -> void: play.text = "播放" if paused else "暂停")
+	add_button(controls, "重播", replay)
+	add_button(controls, "逐帧", single_step)
+	add_button(controls, "保存 PNG", save_frame)
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	view.transparent_bg = true
+	view.size = SIZES[sizes.selected]
+	add_child(view)
+	view.add_child(backdrop)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.draw.connect(draw_grid)
+	output.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	output.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	output.custom_minimum_size.y = 510
+	output.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	output.texture = view.get_texture()
+	layout.add_child(output)
+	layout.add_child(timeline)
+	layout.add_child(status)
+	timeline.min_value = 1
+	timeline.step = 1
+	timeline.value_changed.connect(seek)
+	choice.item_selected.connect(func(_index: int) -> void: restart())
+	sizes.item_selected.connect(func(index: int) -> void:
+		view.size = SIZES[index]
+		restart())
+	background.item_selected.connect(change_background)
+	change_background(0)
+	restart()
+	pass
+
+
+func add_button(parent: Control, title: String, action: Callable) -> void:
+	var button := Button.new()
+	button.add_theme_font_override("font", Fonts.medium())
+	button.text = title
+	button.pressed.connect(action)
+	parent.add_child(button)
+	pass
+
+
+func change_background(index: int) -> void:
+	backdrop.color = Color("131519") if index == 0 else Color("e7e7ed")
+	backdrop.queue_redraw()
+	pass
+
+
+func draw_grid() -> void:
+	if background.selected == 2:
+		for y in range(0, view.size.y, 16):
+			for x in range(0, view.size.x, 16):
+				if (x + y) % 32 == 0:
+					backdrop.draw_rect(Rect2(x, y, 16, 16), Color("bcbcc4"))
+	pass
+
+
+func replay() -> void:
+	play.button_pressed = false
+	restart()
+	pass
+
+
+func restart() -> void:
+	if is_instance_valid(cat):
+		cat.free()
+	cat = Cat3D.new()
+	view.add_child(cat)
+	cat.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cat.actor.random.seed = 42
+	cat.set_visual_visible(true, false)
+	cat.layout_stage()
+	cat.set_process(false)
+	scenario = choice.get_item_text(choice.selected)
+	frame = 0
+	accumulated = 0.0
+	timeline.max_value = 1200 if scenario in ["THINK", "Long wait"] else 180
+	if scenario in TOOLS or scenario == "Long wait":
+		cat.on_tool_execution_start(1, "preview", "Read" if scenario == "Long wait" else scenario, {})
+	elif IDLE.has(scenario):
+		cat.age = IDLE[scenario]
+	elif scenario in ENDINGS:
+		cat.task_started = -20.0 if scenario == "Long" else (-1.0 if scenario == "Quick" else -6.0)
+		cat.failures = 1 if scenario == "Relief" else 0
+		cat.successes = 5 if scenario == "Proud" else 1
+		cat.react(Mood.CELEBRATE)
+	elif scenario == "Wake":
+		cat.age = 181.0
+	elif scenario == "Insight":
+		cat.react(Mood.THINK)
+	elif Mood.has(scenario):
+		cat.task_started = -6.0
+		cat.react(Mood[scenario])
+	advance_frame()
+	pass
+
+
+func _process(delta: float) -> void:
+	if play.button_pressed:
+		return
+	accumulated += minf(delta, 0.12) * SPEEDS[speed.selected]
+	while accumulated >= STEP:
+		accumulated -= STEP
+		if frame >= timeline.max_value:
+			restart()
+		else:
+			advance_frame()
+	pass
+
+
+func single_step() -> void:
+	play.button_pressed = true
+	if frame >= timeline.max_value:
+		restart()
+	else:
+		advance_frame()
+	pass
+
+
+func seek(value: float) -> void:
+	play.button_pressed = true
+	if value < frame:
+		restart()
+	while frame < int(value):
+		advance_frame()
+	pass
+
+
+func advance_frame() -> void:
+	if scenario == "Rapid":
+		var start := 0
+		for i in RAPID.size():
+			if frame == start:
+				cat.on_tool_execution_start(1, str(i), RAPID[i], {})
+			start += DURATIONS[i]
+			if frame == start:
+				cat.on_tool_execution_end(1, str(i), RAPID[i], AgentToolResult.ok(""))
+	elif scenario in ["Retry", "Repeated failure"]:
+		if frame in [0, 60]:
+			cat.on_tool_execution_start(1, "tool", "Bash", {})
+		elif frame in [18, 78]:
+			var failed := frame == 18 or scenario == "Repeated failure"
+			cat.on_tool_execution_end(1, "tool", "Bash", AgentToolResult.error("preview") if failed else AgentToolResult.ok(""))
+	elif (scenario == "Wake" and frame == 30) or (scenario == "Insight" and frame == 100):
+		cat.react(Mood.TYPE)
+	cat._process(STEP)
+	frame += 1
+	timeline.set_value_no_signal(frame)
+	status.text = "%s    %.2f s    #%d" % [scenario, frame * STEP, frame]
+	pass
+
+
+func save_frame() -> void:
+	play.button_pressed = true
+	await RenderingServer.frame_post_draw
+	var folder := Workspace.get_workspace_data_dir("cat_preview")
+	DirAccess.make_dir_recursive_absolute(folder)
+	var path := folder.path_join("%s_%d_%d.png" % [scenario, frame, Time.get_ticks_usec()])
+	var error := view.get_texture().get_image().save_png(path)
+	status.text = path if error == OK else error_string(error)
+	pass

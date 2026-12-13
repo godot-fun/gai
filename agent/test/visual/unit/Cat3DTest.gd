@@ -485,3 +485,58 @@ static func compact_detail_test() -> void:
 	assert(bubble.detail_weight > 0.99)
 	bubble.free()
 	pass
+
+
+static func wrist_contact_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.pose(Cat3D.Mood.CELEBRATE, 1.1, 1.1, 1.1)
+	assert(absf(actor.wrists[1].rotation.z) > 0.1)
+	actor.pose(Cat3D.Mood.PRESS, 1.14, 0.4, 0.04)
+	assert(actor.enter_press > 0.45 and actor.paw_contacts.w > 0.9)
+	assert(is_equal_approx(actor.keys[8].position.y, 0.49))
+	actor.free()
+	pass
+
+
+static func tool_pose_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.update_monitor(Cat3D.Mood.WAIT, "Read", 0.1)
+	actor.pose(Cat3D.Mood.WAIT, 0.1, 0.1, 0.1)
+	var left := actor.gaze.x
+	actor.pose(Cat3D.Mood.WAIT, 0.65, 0.65, 0.55)
+	assert(actor.gaze.x > left + 0.2)
+	actor.pose(Cat3D.Mood.WAIT, 36, 36, 1)
+	assert(actor.groom > 0.95)
+	actor.update_monitor(Cat3D.Mood.WAIT, "Write", 0.1)
+	actor.pose(Cat3D.Mood.WAIT, 37, 37, 1)
+	assert(actor.groom < 0.01)
+	actor.pose(Cat3D.Mood.THINK, 43, 6, 1)
+	assert(actor.cradle > 0.9)
+	actor.pose(Cat3D.Mood.THINK, 48, 11, 1)
+	assert(actor.thought_style == 3 and actor.cradle < 0.01)
+	actor.free()
+	pass
+
+
+static func ending_history_test() -> void:
+	var cat := Cat3D.new()
+	cat.actor = Cat3D.Actor.new()
+	cat.effects = Cat3D.Effects.new()
+	cat.add_child(cat.actor)
+	cat.add_child(cat.effects)
+	cat.on_agent_start(1)
+	cat.on_tool_execution_start(1, "a", "Bash", {})
+	cat.on_tool_execution_end(1, "a", "Bash", AgentToolResult.error("failed"))
+	cat.on_agent_end(1, "")
+	assert(cat.actor.ending == Cat3D.Actor.Ending.RELIEF and cat.effects.quiet_finish)
+	cat.on_agent_start(2)
+	cat.on_agent_end(2, "")
+	assert(cat.actor.ending == Cat3D.Actor.Ending.QUICK)
+	cat.on_agent_start(3)
+	cat.advance(16)
+	cat.on_agent_end(3, "")
+	assert(cat.actor.ending == Cat3D.Actor.Ending.LONG and not cat.effects.quiet_finish)
+	cat.free()
+	pass
