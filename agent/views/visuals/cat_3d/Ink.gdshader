@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded, cull_front;
 
+uniform vec3 ink_color : source_color;
 uniform bool tail = false;
 
 #include "Tail.gdshaderinc"
@@ -14,5 +15,5 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = vec3(0.106, 0.038, 0.039);
+	ALBEDO = ink_color;
 }

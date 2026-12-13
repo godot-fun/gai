@@ -14,7 +14,14 @@ enum Mood { REST, THINK, TYPE, PRESS, WAIT, NOD, STARTLED, CELEBRATE, SAD, CANCE
 
 var sphere := SphereMesh.new()
 var cube := BoxMesh.new()
-var ink := ShaderMaterial.new()
+var eye_paint: ShaderMaterial
+var whiskers: Array[Node3D] = []
+var lid_drop := 0.0
+var pupil := 0.5
+var whisker_angle := 0.0
+var recovered := false
+var delight := 0.0
+var sparkle := 0.0
 var paints: Dictionary[String, ShaderMaterial] = {}
 var body: Node3D
 var head: Node3D
@@ -26,6 +33,7 @@ var lids: Array[Node3D] = []
 var keys: Array[Node3D] = []
 var smile: Node3D
 var gasp: Node3D
+var tongue: Node3D
 var sparks: Array[Node3D] = []
 var display: Node3D
 enum Screen { IDLE, DOTS, DOCUMENT, CODE, SEARCH, TERMINAL, SUCCESS, FAILURE }
@@ -104,11 +112,12 @@ func part(parent: Node3D, pos: Vector3, radii: Vector3, color: Color, outline: b
 		paint.set_shader_parameter("pigment", color)
 		paint.set_shader_parameter("pattern", pattern)
 		if outline:
+			var ink := ShaderMaterial.new()
+			ink.shader = INK
+			var inks := {ORANGE: Color("743627"), MILK: Color("86553c"), RED: Color("782337"), GOLD: Color("874821"), NAVY: Color("22253e")}
+			ink.set_shader_parameter("ink_color", inks.get(color, Color("63392e")))
+			ink.set_shader_parameter("tail", pattern == 3)
 			paint.next_pass = ink
-			if pattern == 3:
-				var tail_ink := ink.duplicate() as ShaderMaterial
-				tail_ink.set_shader_parameter("tail", true)
-				paint.next_pass = tail_ink
 		paints[key] = paint
 		if pattern == 6:
 			key_materials.append(paint)
@@ -127,7 +136,6 @@ func _ready() -> void:
 	sphere.radial_segments = 32
 	sphere.rings = 18
 	cube.size = Vector3.ONE * 2
-	ink.shader = INK
 	body = joint(self, Vector3(0.38, 0, 0))
 	part(body, Vector3(0, 1.01, 0), Vector3(0.82, 0.95, 0.65), ORANGE, true, 2)
 	part(body, Vector3(0, 1.58, 0), Vector3(0.74, 0.18, 0.63), RED)
@@ -183,12 +191,11 @@ func build_side(side: float) -> void:
 		var stroke := part(lid, Vector3(x, 0.04 - 4.4 * x * x, 0), Vector3(0.049, 0.02, 0.018), DARK, false)
 		stroke.rotation.z = atan(-8.8 * x)
 	eye.rotation.y = side * 0.29
-	part(eye, Vector3.ZERO, Vector3(0.143, 0.197, 0.062), DARK, false, 7)
-	part(eye, Vector3(-0.044, 0.077, 0.058), Vector3.ONE * 0.042, Color.WHITE, false)
-	part(eye, Vector3(0.052, -0.058, 0.062), Vector3.ONE * 0.018, Color.WHITE, false)
+	var iris := part(eye, Vector3.ZERO, Vector3(0.143, 0.197, 0.062), DARK, false, 7)
+	eye_paint = iris.material_override as ShaderMaterial
 	for j in 2:
 		var whisker := part(head, Vector3(side * 1.045, -0.19 - j * 0.135, 0.586), Vector3(0.24, 0.015, 0.016), DARK, false)
-		whisker.rotation.z = side * (0.08 - j * 0.35)
+		whiskers.append(whisker)
 	var paw := joint(body, Vector3(side * 0.52, 1.22, 0.34))
 	paws.append(paw)
 	part(paw, Vector3(0, -0.35, 0), Vector3(0.208, 0.46, 0.213), ORANGE)
@@ -207,6 +214,7 @@ func build_face() -> void:
 			var lip := part(smile, Vector3(side * (1.0 - cos(angle)) * 0.081, -sin(angle) * 0.068, -0.013), Vector3(0.031, 0.016, 0.018), DARK, false)
 			lip.rotation.z = side * (angle - PI / 2)
 	gasp = part(head, Vector3(0, -0.235, 0.84), Vector3(0.085, 0.105, 0.038), DARK, false)
+	tongue = part(gasp, Vector3(0, -0.42, 0.92), Vector3(0.62, 0.34, 0.12), PINK, false)
 	pass
 
 
@@ -270,6 +278,7 @@ func update_monitor(status: Mood, tool: String, delta: float) -> void:
 ## Count visible reactions once per burst. Let the expression linger across turns.
 func animate_work(mood: Mood, age: float, delta: float) -> void:
 	if mood != last_mood:
+		recovered = mood == Mood.NOD and confidence < 0.0
 		if mood == Mood.STARTLED:
 			confidence = maxf(-1.0, minf(confidence, 0.0) - 0.48)
 		elif mood == Mood.NOD:
@@ -291,7 +300,7 @@ func animate_work(mood: Mood, age: float, delta: float) -> void:
 	pass
 
 
-func animate_attention(mood: Mood, time: float, delta: float) -> float:
+func animate_attention(mood: Mood, age: float, time: float, delta: float) -> float:
 	if time >= next_glance:
 		glance = Vector2(random.randf_range(-0.85, 0.85), random.randf_range(-0.4, 0.55)) if glance == Vector2.ZERO else Vector2.ZERO
 		next_glance = time + (random.randf_range(2.0, 4.5) if glance == Vector2.ZERO else random.randf_range(0.6, 1.4))
@@ -308,6 +317,7 @@ func animate_attention(mood: Mood, time: float, delta: float) -> float:
 			var scan := smoothstep(0.1, 0.85, fmod(time, 1.15))
 			target = Vector2(-1.0 + 0.7 * scan, -0.35 - 0.6 * typing)
 		Mood.PRESS, Mood.WAIT: target = Vector2(-1, -0.55)
+		Mood.STARTLED: target = Vector2(-1.0, -0.6) * smoothstep(0.12, 0.36, age)
 		Mood.SAD, Mood.CANCEL: target = Vector2(0, -0.8)
 	target = target.lerp(Vector2(0, 0.22), peek)
 	gaze = gaze.lerp(target, 1.0 - exp(-delta * 23.0))
@@ -345,14 +355,22 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 		warmth = 0.75 * smoothstep(0.38, 0.62, confidence) * (1.0 - smoothstep(0.35, 0.65, age))
 	blush = move_toward(blush, warmth, delta * 4.0)
 	face_paint.set_shader_parameter("blush", blush)
-	surprise = lerpf(surprise, 1.0 if shock else 0.0, blend)
+	var startle := 1.0 - smoothstep(0.14, 0.39, age) if shock else 0.0
+	surprise = lerpf(surprise, startle, 1.0 - exp(-delta * 25.0))
+	var excitement := 0.0
+	if mood == Mood.CELEBRATE:
+		excitement = 1.0
+	elif mood == Mood.NOD:
+		excitement = 0.86 if recovered else 0.64 * smoothstep(0.38, 0.62, confidence)
+	delight = lerpf(delight, excitement, blend)
+	sparkle = lerpf(sparkle, excitement * (1.0 - smoothstep(0.55, 1.22, age)), blend)
 	var lift_target := 0.52 * pow(sin(age * 7.4), 2) if mood == Mood.PRESS else 0.0
 	paw_lift = lerpf(paw_lift, lift_target, 1.0 - exp(-delta * 24.0))
 	var strike := smoothstep(0.27, 0.37, age) if mood == Mood.PRESS else 0.0
 	enter_press = lerpf(enter_press, strike, 1.0 - exp(-delta * 28.0))
 	keys[8].position.y = 0.49 - enter_press * 0.04
 	var leap := sin(PI * clampf((age - 0.12) / 0.72, 0.0, 1.0)) if mood == Mood.CELEBRATE else 0.0
-	var blink := animate_attention(mood, time, delta)
+	var blink := animate_attention(mood, age, time, delta)
 	var nap := sleep_depth
 	var sleepy := lerpf(drowsy, 1.0, nap)
 	gaze *= 1.0 - sleepy
@@ -370,11 +388,14 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 	# The face points along +Z, so positive X rotation looks down.
 	var pitch := 0.23 if sad else -0.08 + focus * 0.15
 	if mood == Mood.NOD:
-		pitch += 0.26 * sin(age * 9) - 0.13 * attitude
+		pitch += 0.22 * sin(PI * clampf(age / 0.52, 0.0, 1.0)) - 0.1 * attitude + 0.12 * blush
 		roll -= 0.14 * attitude
 	elif mood == Mood.STARTLED:
 		roll = 0.15 * sin(age * 24) * exp(-age * 5)
-		pitch -= 0.22 * exp(-age * 4)
+		var check := smoothstep(0.16, 0.46, age)
+		turn -= 0.28 * check
+		roll += 0.18 * check
+		pitch += 0.21 * check - 0.22 * exp(-age * 4)
 	elif mood == Mood.THINK:
 		pitch -= 0.11 + 0.04 * sin(time * 3)
 	roll = lerpf(roll, 0.26, lean) + groom * 0.14
@@ -387,25 +408,9 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 	var decay := exp(-21.0 * delta)
 	head.rotation = target + (offset + drift * delta) * decay
 	head_velocity = (head_velocity - drift * 21.0 * delta) * decay
-	var puzzled := maxf(0.0, -attitude)
-	ear_tilt = lerpf(ear_tilt, 0.65 * droop - 0.14 * surprise - 0.08 * joy - 0.23 * attitude, follow)
-	gasp.visible = maxf(surprise, yawn) > 0.25
-	gasp.scale.y = 0.105 * maxf(0.01, maxf(surprise, yawn))
-	smile.visible = not gasp.visible
-	smile.scale.y = -1.0 if sad else 1.0
+	animate_face(mood, time, age, delta, blink, sleepy)
 	for i in 2:
 		var side := i * 2.0 - 1.0
-		var openness := blink * (1.0 - joy) * (1.0 - maxf(sleepy, maxf(yawn, maxf(stretch, groom))))
-		lids[i].rotation.z = PI if sleepy > 0.5 else 0.0
-		lids[i].visible = openness < 0.25
-		eyes[i].visible = not lids[i].visible
-		eyes[i].position = Vector3(side * 0.445 + gaze.x * 0.049, 0.025 + gaze.y * 0.042, 0.803 - side * gaze.x * 0.015)
-		eyes[i].scale.x = 1.0 - 0.1 * focus + 0.18 * surprise + 0.15 * peek
-		eyes[i].scale.y = maxf(0.09, openness * (1.0 - 0.42 * droop + 0.32 * surprise - 0.14 * typing + side * 0.16 * puzzled))
-		eyes[i].rotation.z = side * (-0.23 * joy + 0.26 * droop)
-		var flick := sin(PI * clampf((time - twitch_time) / 0.32, 0, 1)) if i == twitch_ear else 0.0
-		ears[i].rotation.z = -side * (0.32 + ear_tilt + 0.23 * flick) - 0.022 * head_velocity.z
-		ears[i].rotation.z -= side * 0.32 * sleepy
 		var tap := side * sin(typing_phase + 0.12 * side) * typing
 		var lift := paw_lift if i == 1 else 0.0
 		var press := enter_press if i == 1 else 0.0
@@ -428,8 +433,53 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 	tail.rotation.z = lerpf(tail.rotation.z, lerpf(sway, 0.08 + 0.018 * sin(time), nap), follow)
 	tail.rotation.y = 0.22 * sin(time * 1.75) * (1.0 - 0.88 * nap)
 	for i in sparks.size():
-		sparks[i].visible = joy > 0.05
+		sparks[i].visible = sparkle > 0.05 and (i % 4 == 0 or sparkle > 0.9 or (i % 2 == 0 and sparkle > 0.75))
 		var a := i * TAU / sparks.size() + time * 0.4
 		sparks[i].position = Vector3(0.3 + 1.91 * cos(a), 2.32 + 1.31 * sin(a), 0.95)
-		sparks[i].scale = Vector3.ONE * (0.73 + 0.32 * sin(time * 8 + i)) * maxf(0.01, joy)
+		sparks[i].scale = Vector3.ONE * (0.73 + 0.32 * sin(time * 8 + i)) * maxf(0.01, sparkle)
+	pass
+
+
+## Eyes lead the head. Ears settle next, then the whiskers follow the turn.
+func animate_face(mood: Mood, time: float, age: float, delta: float, blink: float, sleepy: float) -> void:
+	var puzzled := maxf(0.0, -attitude)
+	var study := 1.0 if mood == Mood.THINK else 0.0
+	var doubt := smoothstep(0.18, 0.48, age) if mood == Mood.STARTLED else 0.0
+	var settle := 1.0 - exp(-delta * 12.0)
+	lid_drop = lerpf(lid_drop, (0.38 * focus + 0.27 * study + 0.48 * doubt) * (1.0 - peek), settle)
+	pupil = lerpf(pupil, 0.51 + 0.12 * peek + 0.08 * joy - 0.24 * surprise - 0.06 * focus, 1.0 - exp(-delta * 28.0))
+	eye_paint.set_shader_parameter("pupil", pupil)
+	eye_paint.set_shader_parameter("look", gaze * 0.21)
+	eye_paint.set_shader_parameter("lid_drop", lid_drop)
+	var gape := maxf(maxf(surprise, yawn), smoothstep(0.89, 1.0, delight) * 0.78)
+	gasp.visible = gape > 0.25
+	gasp.scale.y = 0.105 * maxf(0.01, gape)
+	gasp.scale.x = 0.085 + 0.025 * delight
+	tongue.visible = delight > 0.89
+	smile.visible = not gasp.visible or tongue.visible
+	smile.scale.x = 1.0 + 0.14 * joy - 0.12 * focus
+	smile.scale.y = lerpf(smile.scale.y, 1.0 - 1.85 * droop - 0.45 * focus - 0.52 * study - 0.72 * doubt + 0.2 * joy, settle)
+	var squint := clampf(0.32 * joy + 0.85 * delight, 0.0, 1.0)
+	ear_tilt = lerpf(ear_tilt, 0.62 * droop + 0.46 * surprise - 0.08 * joy - 0.18 * attitude + 0.32 * sleepy, settle)
+	var sweep := 0.13 * joy - 0.16 * droop - 0.12 * surprise + 0.05 * focus
+	whisker_angle = lerpf(whisker_angle, sweep - 0.024 * head_velocity.x, 1.0 - exp(-delta * 8.0))
+	for i in 2:
+		var side := i * 2.0 - 1.0
+		var openness := blink * (1.0 - squint) * (1.0 - maxf(sleepy, maxf(yawn, maxf(stretch, groom))))
+		lids[i].rotation.z = PI if sleepy > 0.5 else 0.0
+		lids[i].visible = openness < 0.25
+		eyes[i].visible = not lids[i].visible
+		eyes[i].position = Vector3(side * 0.445 + gaze.x * 0.026, 0.025 + gaze.y * 0.022, 0.803 - side * gaze.x * 0.009)
+		eyes[i].scale.x = 1.0 - 0.1 * focus + 0.18 * surprise + 0.15 * peek
+		eyes[i].scale.y = maxf(0.09, openness * (1.0 - 0.42 * droop + 0.32 * surprise + side * 0.16 * puzzled))
+		eyes[i].rotation.z = side * (-0.23 * joy + 0.26 * droop)
+		var flick := sin(PI * clampf((time - twitch_time) / 0.32, 0, 1)) if i == twitch_ear else 0.0
+		var bounce := sin(PI * clampf((age - i * 0.065) / 0.27, 0.0, 1.0)) if mood in [Mood.NOD, Mood.CELEBRATE] else 0.0
+		var tilt := ear_tilt + 0.23 * flick - 0.15 * bounce + i * (0.24 * study + 0.21 * doubt)
+		ears[i].rotation.z = lerpf(ears[i].rotation.z, -side * (0.32 + tilt) - 0.022 * head_velocity.z, 1.0 - exp(-delta * 22.0))
+		ears[i].rotation.x = 0.17 * focus - 0.13 * surprise
+		for j in 2:
+			var whisker := whiskers[i * 2 + j]
+			whisker.rotation.z = side * (0.08 - j * 0.35 + whisker_angle)
+			whisker.rotation.y = -side * 0.18 * focus - 0.03 * head_velocity.y
 	pass

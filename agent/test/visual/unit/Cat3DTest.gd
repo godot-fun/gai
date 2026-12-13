@@ -229,3 +229,35 @@ static func happy_blush_test() -> void:
 	assert(is_zero_approx(actor.blush))
 	actor.free()
 	pass
+
+
+static func startled_recheck_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.pose(Cat3D.Mood.STARTLED, 0.12, 0.12, 0.12)
+	assert(actor.gasp.visible and actor.pupil < 0.35)
+	assert(actor.ears[0].rotation.z > 0.5)
+	actor.pose(Cat3D.Mood.STARTLED, 0.55, 0.55, 0.43)
+	assert(not actor.gasp.visible and actor.gaze.x < -0.9)
+	assert(actor.lid_drop > 0.4 and actor.head.rotation.y < -0.2)
+	actor.pose(Cat3D.Mood.NOD, 0.85, 0.3, 0.3)
+	assert(actor.recovered and actor.blush > 0.5 and actor.lids[0].visible)
+	assert(actor.sparks[2].visible and not actor.sparks[1].visible)
+	actor.free()
+	pass
+
+
+static func graded_joy_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.pose(Cat3D.Mood.NOD, 0.3, 0.3, 0.3)
+	assert(actor.eyes[0].visible and not actor.sparks[0].visible)
+	actor.pose(Cat3D.Mood.PRESS, 0.8, 0.4, 0.5)
+	actor.pose(Cat3D.Mood.NOD, 1.1, 0.3, 0.3)
+	assert(not actor.recovered and actor.sparks[0].visible and not actor.sparks[2].visible)
+	actor.pose(Cat3D.Mood.CELEBRATE, 1.5, 0.4, 0.4)
+	assert(actor.tongue.visible and actor.sparks[1].visible)
+	actor.pose(Cat3D.Mood.CELEBRATE, 3.0, 1.9, 1.5)
+	assert(not actor.sparks[0].visible and is_zero_approx(actor.blush))
+	actor.free()
+	pass

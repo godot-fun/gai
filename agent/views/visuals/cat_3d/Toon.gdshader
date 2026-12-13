@@ -4,6 +4,9 @@ render_mode unshaded;
 uniform vec3 pigment : source_color;
 uniform int pattern = 0;
 uniform vec3 screen_light = vec3(0.0);
+uniform float pupil = 0.51;
+uniform vec2 look;
+uniform float lid_drop;
 uniform float blush = 0.0;
 uniform vec4 paw_contacts;
 varying vec3 stage_pos;
@@ -88,12 +91,19 @@ void fragment() {
 		sheen += screen_light * pool * 1.4;
 	}
 	if (pattern == 7) {
-		// Amber iris under a dark upper lid, with two raised catchlights.
-		float radius = length(local.xy);
-		float iris = smoothstep(0.48, 0.61, radius) * (1.0 - smoothstep(0.83, 0.94, radius));
+		// Keep catchlights inside the moving upper lid.
+		float lid = 1.03 - lid_drop - 0.23 * local.x * local.x;
+		if (local.y > lid) {
+			discard;
+		}
+		vec2 uv = local.xy - look;
+		float iris = smoothstep(pupil, pupil + 0.1, length(uv)) * (1.0 - smoothstep(0.83, 0.94, length(local.xy)));
 		float amber = smoothstep(-0.12, 0.83, -local.y);
 		c = mix(vec3(0.029, 0.012, 0.028), mix(pigment, vec3(0.74, 0.28, 0.055), amber), iris);
 		sheen = screen_light * iris * amber * 0.62;
+		float glint = 1.0 - smoothstep(0.21, 0.28, length((uv - vec2(-0.29, 0.32)) * vec2(1.0, 1.35)));
+		glint += 1.0 - smoothstep(0.072, 0.14, length((uv - vec2(0.34, -0.29)) * vec2(1.0, 1.35)));
+		c = mix(c, vec3(1.0, 0.96, 0.9), glint) * (1.0 - smoothstep(lid - 0.14, lid, local.y));
 		tint = vec3(1.0);
 	}
 	ALBEDO = c * tint + sheen;
