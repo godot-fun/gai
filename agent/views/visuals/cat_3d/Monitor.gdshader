@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode unshaded;
 
 uniform bool transition;
+uniform bool editing;
+uniform vec4 pointer;
 uniform int mode;
 uniform float clock_sec;
 uniform vec2 search_target;
@@ -19,6 +21,29 @@ float mark(float d) {
 float stroke(vec2 p, vec2 a, vec2 b, float r) {
 	vec2 v = b - a;
 	return mark(length(p - a - v * clamp(dot(p - a, v) / max(0.00001, dot(v, v)), 0.0, 1.0)) - r);
+}
+
+// Window controls stay large enough to read on the desktop-sized monitor.
+vec3 window_bar(vec3 color, vec2 p) {
+	vec3 bar = vec3(0.29, 0.36, 0.54);
+	for (int j = 0; j < 3; j++) {
+		vec3 dot_color = j == 0 ? coral : (j == 1 ? gold : mint);
+		bar = mix(bar, dot_color, mark(length(p - vec2(-0.57 + 0.11 * float(j), -0.426)) - 0.032));
+	}
+	bar = mix(bar, vec3(0.64, 0.72, 0.88), stroke(p, vec2(0.36, -0.426), vec2(0.56, -0.426), 0.014));
+	return mix(color, bar, mark(p.y + 0.36));
+}
+
+vec3 mouse_pointer(vec3 color, vec2 p) {
+	vec2 q = p - pointer.xy;
+	float ring = abs(length(q) - (0.16 - 0.065 * pointer.w));
+	color = mix(color, gold, mark(ring - 0.016) * pointer.w);
+	float arrow = max(max(-q.x + 0.23 * q.y, q.x - 1.15 * q.y), q.y + 0.38 * q.x - 0.135);
+	vec2 stem = vec2(0.024, 0.034);
+	vec2 base = q - vec2(0.09, 0.14);
+	arrow = min(arrow, length(base - stem * clamp(dot(base, stem) / dot(stem, stem), -1.0, 1.0)) - 0.018);
+	color = mix(color, vec3(0.055, 0.08, 0.18), mark(arrow - 0.024));
+	return mix(color, vec3(1.0), mark(arrow));
 }
 
 void fragment() {
@@ -80,18 +105,32 @@ void fragment() {
 		// Scroll only on a line break. Keep completed lines on screen during pauses.
 		float line = 3.0 + code_time * 2.65;
 		float scroll = floor(line) - 3.0 + smoothstep(0.8, 1.0, fract(line));
-		float row = (q.y+0.35)*7.0 + (mode == 3 ? scroll : t*2.0);
+		float page = max(0.0, t - 1.44) / 1.44;
+		float wheel = 2.0 * (floor(page) + smoothstep(0.0, 0.21, fract(page)));
+		float row = (q.y+0.35)*7.0 + (mode == 3 ? scroll : (mode == 2 ? wheel : t*2.0));
 		float i = floor(row);
 		if (mode == 2) {
 			float highlight = mark(max(abs(p.x)-0.312, abs(fract(row)-0.5)*0.14-0.058));
-			c = mix(c, gold, 0.74 * highlight * (1.0 - smoothstep(0.07, 0.18, abs(q.y))));
+			c = mix(c, gold, (0.62 + 0.36 * pointer.w) * highlight * (1.0 - smoothstep(0.07, 0.18, abs(q.y - pointer.y * pointer.z))));
 		}
 		float w = 0.58 + 0.29*sin(3.4*i+0.6);
 		float progress = line - i;
 		if (mode == 3) { w *= clamp(progress,0.0,1.0); }
 		float x = mode == 2 ? q.x*2.0+0.5 : q.x+0.39;
 		if (mode == 3) {
-			x += 0.16 - mod(i,3.0)*0.09;
+			x += 0.015 - mod(i,3.0)*0.066;
+			float band = abs(fract(row)-0.5)*0.14;
+			bool removed = mod(i, 4.0) == 1.0;
+			bool changed = editing && progress > 0.0 && (removed || mod(i, 4.0) == 2.0);
+			vec3 accent = removed ? coral : mint;
+			if (changed) {
+				c = mix(c, accent, 0.26 * mark(band - 0.064));
+			}
+			float gutter = abs(p.x + 0.55);
+			float icon = max(gutter - 0.047, band - 0.012);
+			if (!removed) { icon = min(icon, max(gutter - 0.012, band - 0.048)); }
+			c = mix(c, changed ? accent : vec3(0.42, 0.53, 0.72), mark(changed ? icon : length(vec2(gutter, band)) - 0.017));
+			w = min(w, 0.95 - mod(i,3.0)*0.066);
 			if (progress >= 0.0 && progress < 1.0) {
 				float active = mark(max(abs(p.x)-0.61, abs(fract(row)-0.5)*0.14-0.061));
 				c = mix(c, mint, active * 0.115);
@@ -106,6 +145,8 @@ void fragment() {
 		}
 		c = mix(c, ink, mark(bar)*mark(abs(q.y)-0.32)*smoothstep(0.0,0.02,w));
 	}
+	if (mode == 3 || mode == 5) { c = window_bar(c, p); }
+	if (mode == 2 || mode == 8) { c = mix(c, mouse_pointer(c, p), pointer.z); }
 	vec2 edge = abs(UV - 0.5);
 	c *= 1.0 - 0.22 * smoothstep(0.41, 0.51, max(edge.x, edge.y));
 	float glass = 1.0 - smoothstep(0.0,0.21,abs(UV.x + UV.y*0.48 - 0.42));

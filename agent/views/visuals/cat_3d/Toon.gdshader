@@ -7,6 +7,7 @@ uniform vec3 screen_light = vec3(0.0);
 uniform float concentration;
 uniform float whisker_flex;
 uniform vec3 body_shadow;
+uniform vec2 mouse_center;
 uniform float pupil = 0.51;
 uniform vec2 look;
 uniform float lid_drop;
@@ -16,6 +17,8 @@ uniform float smile_bend = 1.0;
 uniform float lower_lid;
 uniform float star_eye;
 uniform vec2 bell_center = vec2(0.0, 0.45);
+uniform vec3 elbow_left;
+uniform vec3 elbow_right;
 uniform vec3 pad_left;
 uniform vec3 pad_right;
 uniform float blush = 0.0;
@@ -25,6 +28,7 @@ uniform float sweep_x = -2.0;
 uniform vec2 reflection;
 varying vec3 stage_pos;
 varying vec3 local;
+varying vec3 face_key;
 
 #include "Tail.gdshaderinc"
 
@@ -43,6 +47,7 @@ void vertex() {
 	}
 	if (cheek_fur) {
 		shape_cheeks(VERTEX);
+		face_key = vec3(-0.48, 0.78, 0.53) * mat3(MODELVIEW_MATRIX);
 	}
 	if (soft_pad) {
 		compress_pad(VERTEX, MODEL_MATRIX);
@@ -106,9 +111,18 @@ void fragment() {
 	if (pattern == 2) {
 		c = mix(c, vec3(1.0, 0.91, 0.74), smoothstep(0.48, 0.51, local.z - local.y * 0.38
 			+ 0.049 * sin(26.0 * local.x + local.y * 9.0) * smoothstep(0.03, 0.37, local.y)));
+		// Layered cream ruff. The two outer tips sit higher than the centre.
+		float x = abs(local.x);
+		float cut = min(0.84 * x - 0.14, 0.99 * abs(x - 0.215) - 0.055);
+		float seam = local.y - cut;
+		float front = smoothstep(0.68, 0.88, local.z) * (1.0 - smoothstep(0.32, 0.49, x));
+		c *= mix(vec3(1.0), vec3(0.97, 0.76, 0.63), front * smoothstep(-0.11, 0.0, seam));
+		c = mix(c, vec3(1.0, 0.956, 0.812), front * smoothstep(-0.009, 0.013, seam));
 	}
 	if (pattern == 3) {
-		if (local.y > 0.81) {
+		float split = abs(local.x);
+		float fringe = 0.023 * smoothstep(0.12, 0.42, split) - 0.016 * smoothstep(0.46, 0.61, split);
+		if (local.y > 0.724 + fringe) {
 			c = vec3(1.0, 0.91, 0.74);
 		} else if (fract(local.y * 4.0) > 0.63) {
 			c = vec3(0.68, 0.135, 0.042);
@@ -127,6 +141,13 @@ void fragment() {
 	if (pattern == 1 || pattern == 2) {
 		// A few stationary brush strokes break up the terminator on the fur.
 		light += detail * 0.021 * sin(26.0 * local.x + 7.0 * local.y) * sin(18.0 * local.y);
+	}
+	if (pattern == 1) {
+		// Keep the terminator off the muzzle while the head rolls and turns.
+		vec3 key = face_key;
+		float boundary = dot(local.xy, normalize(key.xy)) + 0.42 + 0.43 * key.z;
+		boundary += 0.11 * (1.0 - smoothstep(0.12, 0.48, length(local.xy + vec2(0.0, 0.22))));
+		light = mix(light, boundary, 0.73 * smoothstep(0.16, 0.65, local.z));
 	}
 	float shade = smoothstep(-0.11, -0.026, light);
 	vec3 tint = mix(vec3(0.87, 0.61, 0.63), vec3(1.0), shade);
@@ -168,6 +189,8 @@ void fragment() {
 			length(stage_pos.xz - pad_right.xz) + pad_right.y * 0.23);
 		c *= 1.0 - (0.33 - airborne * 0.23) * (1.0 - smoothstep(0.25, 1.1, shadow));
 		c *= 0.8 + 0.2 * smoothstep(0.17, 0.59, pads);
+		float mouse_dist = length((stage_pos.xz - mouse_center) * vec2(1.25, 0.86));
+		c *= 0.49 + 0.51 * smoothstep(0.12, 0.34, mouse_dist);
 		float keyboard = length(max(d, vec2(0.0)));
 		float stand = length((stage_pos.xz - vec2(-1.49, 0.9)) * vec2(0.7, 1.0));
 		c *= 0.62 + 0.38 * smoothstep(0.0, 0.21, min(keyboard, stand - 0.21));
@@ -207,6 +230,8 @@ void fragment() {
 	if (pattern == 1) {
 		float mask = (1.0 - smoothstep(0.33, 0.78, length(local.xy * vec2(1.0, 1.45)))) * smoothstep(0.25, 0.7, local.z);
 		tint = mix(tint, vec3(1.0, 0.96, 0.93), mask * 0.38);
+		float edge_band = 1.0 - smoothstep(0.08, 0.31, NORMAL.z);
+		sheen += vec3(0.21, 0.092, 0.036) * edge_band * (1.0 - shade);
 		float root = length((vec2(abs(local.x), local.y) - vec2(0.64, 0.74)) * vec2(4.1, 6.4));
 		c *= 0.84 + 0.16 * smoothstep(0.13, 1.0, root);
 		float pad_distance = min(distance(stage_pos, pad_left), distance(stage_pos, pad_right));
@@ -218,8 +243,8 @@ void fragment() {
 	if (pattern == 2) {
 		float touch = min(distance(stage_pos, pad_left), distance(stage_pos, pad_right));
 		c *= 0.78 + 0.22 * smoothstep(0.24, 0.52, touch);
-		float arm = length((vec2(abs(local.x), local.y) - vec2(0.77, -0.14)) * vec2(3.4, 1.8));
-		c *= 0.77 + 0.23 * smoothstep(0.28, 1.0, arm);
+		float arm = min(distance(stage_pos, elbow_left), distance(stage_pos, elbow_right));
+		c *= mix(vec3(0.74, 0.55, 0.49), vec3(1.0), smoothstep(0.17, 0.46, arm));
 	}
 	if (pattern == 1 || pattern == 2 || (pattern >= 4 && pattern <= 6) || pattern == 8) {
 		vec3 to_panel = vec3(-1.49, 1.15, 1.35) - stage_pos;
@@ -262,6 +287,11 @@ void fragment() {
 		c *= 1.0 - 0.26 * smoothstep(lid - 0.38, lid, local.y);
 		float liner = (1.0 - smoothstep(0.022, 0.112 + compact * 0.04, lid - local.y)) * (1.0 - smoothstep(0.68, 1.0, abs(local.x)));
 		c = mix(c, vec3(0.045, 0.012, 0.022), liner);
+		// Cool translucent reflection above the pupil and a fine wet lower edge.
+		float dome = smoothstep(0.04, 0.14, uv.y - 0.26 * uv.x * uv.x);
+		float film = 1.0 - smoothstep(0.014, 0.072, abs(length(local.xy) - 0.86));
+		sheen += vec3(0.048, 0.052, 0.098) * dome * smoothstep(0.06, 0.64, NORMAL.z);
+		sheen += vec3(0.47, 0.28, 0.17) * film * smoothstep(0.56, 0.84, -local.y) * detail;
 		sheen *= 1.0 - liner;
 		vec2 ray = abs(uv);
 		float star = dot(sqrt(ray), vec2(1.0));
@@ -269,9 +299,14 @@ void fragment() {
 		tint = vec3(1.0);
 	}
 	if (pattern == 12) {
-		float tip = smoothstep(-0.26, 0.39, local.y);
-		c = mix(vec3(0.77, 0.12, 0.145), vec3(1.0, 0.47, 0.29), tip);
-		sheen += vec3(0.26, 0.105, 0.06) * tip * (0.5 + abs(NORMAL.x));
+		float tip = smoothstep(-0.06, 0.47, local.y);
+		float lip = length(vec2(local.x, max(0.0, local.y - 0.35))) + 0.49 * local.y - 0.246;
+		float inner = (1.0 - smoothstep(-0.009, 0.01, lip)) * smoothstep(0.016, 0.065, local.z);
+		vec3 rose = mix(vec3(0.64, 0.065, 0.084), vec3(1.0, 0.37, 0.28), tip);
+		rose *= 1.0 - 0.25 * smoothstep(-0.053, 0.0, lip);
+		c = mix(c, rose, inner);
+		tint = mix(tint, vec3(1.0), inner * 0.87);
+		sheen += vec3(0.23, 0.13, 0.044) * tip * smoothstep(0.0, 0.035, lip);
 	}
 	if (pattern == 13) {
 		// The LED and inset lip are part of the bezel, with no extra meshes.

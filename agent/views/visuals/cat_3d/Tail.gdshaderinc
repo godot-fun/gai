@@ -14,6 +14,10 @@ float curve_tail(inout vec3 point, inout vec3 normal) {
 	vec2 ring = point.xz / max(length(point.xz), 0.0001);
 	normal = cos(cap) * (radial * ring.x + vec3(0, 0, ring.y)) + tangent * sin(cap);
 	float fluff = tail_pose.z * (0.16 + 0.055 * sin(78.0 * t));
+	// Let the cream tip fan out in two tufts, then taper into the end cap.
+	float lock = smoothstep(0.74, 0.81, t) * (1.0 - smoothstep(0.81, 0.86, t));
+	float tip = smoothstep(0.57, 0.94, t);
+	fluff += 0.14 * tip + 0.13 * lock * ring.x * ring.x - 0.11 * smoothstep(0.95, 1.0, t);
 	point = (radial + vec3(0, 1, 0)) * 1.36 + normal * (0.185 * (1.0 + fluff));
 	point.y -= tail_pose.y * smoothstep(0.12, 1.0, t) * 0.61;
 	point.x -= tail_pose.x * sin(t * PI) * 0.072;

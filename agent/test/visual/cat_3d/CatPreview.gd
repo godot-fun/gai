@@ -7,7 +7,7 @@ const SPEEDS := [0.25, 0.5, 1.0, 2.0]
 const TOOLS := ["Read", "Glob", "Grep", "Write", "Edit", "Bash", "WebSearch", "WebFetch", "ReadImage", "Audio"]
 const RAPID := ["Read", "Glob", "Grep", "Edit", "Bash", "Read"]
 const DURATIONS := [3, 2, 6, 9, 5, 2]
-const IDLE := {"Tail watch": 21.0, "Bell": 39.9, "Knead": 12.8, "Wash": 30.9, "Stretch": 48.8, "Yawn": 67.8, "Sleep": 176.0}
+const IDLE := {"Tail watch": 21.0, "Bell": 39.9, "Mouse play": 25.35, "Knead": 12.8, "Wash": 30.9, "Stretch": 48.8, "Yawn": 67.8, "Sleep": 176.0}
 const ENDINGS := ["Quick", "Long", "Relief", "Proud"]
 const STEP := 1.0 / 60.0
 var view := SubViewport.new()
@@ -54,7 +54,7 @@ func _ready() -> void:
 	layout.add_child(heading)
 	var controls := HFlowContainer.new()
 	layout.add_child(controls)
-	for item in Mood.keys() + TOOLS + IDLE.keys() + ENDINGS + ["Workday", "Fast retry", "Parallel", "Stream", "Rapid", "Stress", "Retry", "Repeated failure", "Cover", "Wake", "Insight", "Long wait"]:
+	for item in Mood.keys() + TOOLS + IDLE.keys() + ENDINGS + ["Workday", "Review", "Fast retry", "Parallel", "Stream", "Rapid", "Stress", "Retry", "Repeated failure", "Cover", "Wake", "Insight", "Long wait"]:
 		choice.add_item(item)
 	for value in SPEEDS:
 		speed.add_item(str(value) + "x")
@@ -251,6 +251,13 @@ func advance_workday() -> void:
 func advance_frame() -> void:
 	if scenario == "Workday":
 		advance_workday()
+	elif scenario == "Review":
+		match frame:
+			0: cat.on_tool_execution_start(1, "doc", "Read", {})
+			132: cat.on_tool_execution_end(1, "doc", "", AgentToolResult.ok(""))
+			140: cat.on_tool_execution_start(1, "patch", "Edit", {})
+			252: cat.on_tool_execution_end(1, "patch", "", AgentToolResult.ok(""))
+			291: cat.on_agent_end(1, "")
 	elif scenario == "Fast retry":
 		if frame in [0, 42]:
 			cat.on_tool_execution_start(1, str(frame), "Bash", {})
@@ -351,7 +358,7 @@ func check_frames() -> void:
 	play.button_pressed = true
 	var errors := 0
 	var count := 0
-	var cases := {"Workday": 1050, "Tail watch": 144, "Bell": 144, "Fast retry": 144, "Parallel": 360, "Stream": 240, "Stress": 300, "ReadImage": 60, "Audio": 60, "Insight": 240, "Retry": 240, "Rapid": 120, "Grep": 180, "Read": 300, "THINK": 390, "Cover": 60, "Proud": 120, "Wake": 120}
+	var cases := {"Workday": 1050, "Review": 360, "Tail watch": 144, "Bell": 144, "Mouse play": 192, "Fast retry": 144, "Parallel": 360, "Stream": 240, "Stress": 300, "ReadImage": 60, "Audio": 60, "Insight": 240, "Retry": 240, "Rapid": 120, "Grep": 180, "Read": 300, "THINK": 390, "Cover": 60, "Proud": 120, "Wake": 120}
 	for resolution in SIZES:
 		view.size = resolution
 		for i in choice.item_count:

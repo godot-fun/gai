@@ -558,6 +558,85 @@ static func arm_reach_test() -> void:
 	pass
 
 
+static func idle_mouse_interruption_test() -> void:
+	for seed_value in range(12):
+		check_mouse_interruption(seed_value)
+	pass
+
+
+static func check_mouse_interruption(seed_value: int) -> void:
+	var actor := Cat3D.Actor.new()
+	actor.random.seed = seed_value
+	actor._ready()
+	const STEP := 1.0 / 60.0
+	for i in 90:
+		actor.pose(Cat3D.Mood.REST, i * STEP, 25.35 + i * STEP, STEP)
+	assert(actor.mouse_reach == 1.0 and actor.mouse.position.x > 1.69)
+	assert(actor.gaze.x > 0.5 and actor.gaze.y < -0.5 and is_zero_approx(actor.click))
+	var last := actor.body.transform * actor.paws[1].transform * actor.wrists[1].transform * Vector3(0, -0.15, 0)
+	for i in 36:
+		actor.update_monitor(Cat3D.Mood.TYPE, "", STEP)
+		actor.pose(Cat3D.Mood.TYPE, (90 + i) * STEP, i * STEP, STEP)
+		var pad := actor.body.transform * actor.paws[1].transform * actor.wrists[1].transform * Vector3(0, -0.15, 0)
+		assert(pad.distance_to(last) < 0.16)
+		last = pad
+	assert(actor.mouse_reach == 0.0 and actor.play_mouse < 0.01)
+	actor.free()
+	pass
+
+
+static func landing_follow_through_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	const STEP := 1.0 / 60.0
+	for style in [Cat3D.Actor.Ending.NORMAL, Cat3D.Actor.Ending.QUICK]:
+		actor.ending = style
+		var peak := 0.0
+		var rebound := 0.0
+		for i in 100:
+			actor.pose(Cat3D.Mood.CELEBRATE, i * STEP, i * STEP, STEP)
+			peak = maxf(peak, actor.recoil)
+			rebound = minf(rebound, actor.recoil)
+			assert(actor.chest.get_shader_parameter("squash") == (actor.chest.next_pass as ShaderMaterial).get_shader_parameter("squash"))
+		if style == Cat3D.Actor.Ending.NORMAL:
+			assert(peak > 0.67 and rebound < -0.29)
+		else:
+			assert(peak < 0.01 and rebound > -0.01)
+		assert(absf(actor.recoil) < 0.001)
+	actor.free()
+	pass
+
+
+static func mouse_read_and_release_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	const STEP := 1.0 / 60.0
+	var peak := 0.0
+	var previous := Vector3.ZERO
+	for frame in 152:
+		var reading := frame < 120
+		actor.update_monitor(Cat3D.Mood.WAIT, "Read" if reading else "Edit", STEP)
+		actor.pose(Cat3D.Mood.WAIT, frame * STEP, (frame if reading else frame - 120) * STEP, STEP)
+		var pad := actor.body.transform * actor.paws[1].transform * actor.wrists[1].transform * Vector3(0, -0.15, 0)
+		if frame < 24:
+			assert(is_zero_approx(actor.mouse_reach))
+		if frame >= 60 and reading:
+			var offset := pad - actor.mouse.position
+			assert(absf(offset.x + 0.034) < 0.015 and absf(offset.z + 0.135) < 0.015)
+			assert(absf(offset.y - 0.32 + 0.023 * actor.click) < 0.015)
+			peak = maxf(peak, actor.click)
+		if frame >= 120:
+			assert(pad.distance_to(previous) < 0.135)
+		previous = pad
+	assert(peak > 0.7 and is_zero_approx(actor.mouse_reach))
+	assert(actor.monitor.get_shader_parameter("pointer") == Vector4.ZERO)
+	assert(actor.monitor.get_shader_parameter("editing"))
+	actor.update_monitor(Cat3D.Mood.WAIT, "Write", STEP)
+	assert(not actor.monitor.get_shader_parameter("editing"))
+	actor.free()
+	pass
+
+
 static func reading_return_test() -> void:
 	var actor := Cat3D.Actor.new()
 	actor._ready()
