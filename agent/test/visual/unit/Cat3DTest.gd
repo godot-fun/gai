@@ -85,6 +85,23 @@ static func rapid_calls_share_gesture_test() -> void:
 	pass
 
 
+static func monitor_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.update_monitor(Cat3D.Mood.WAIT, ToolVisualDisplay.title_name(WebSearchTool.NAME), 0.1)
+	assert(actor.screen_mode == Cat3D.Actor.Screen.SEARCH)
+	actor.update_monitor(Cat3D.Mood.PRESS, "Bash", 0.1)
+	assert(actor.screen_mode == Cat3D.Actor.Screen.TERMINAL)
+	actor.pose(Cat3D.Mood.PRESS, 0.4, 0.4, 0.1)
+	assert(actor.keys[8].position.y < 0.46)
+	actor.update_monitor(Cat3D.Mood.STARTLED, "Bash", 0.1)
+	assert(actor.screen_mode == Cat3D.Actor.Screen.FAILURE)
+	actor.pose(Cat3D.Mood.STARTLED, 0.6, 0.2, 0.2)
+	assert(actor.keys[8].position.y > 0.489)
+	actor.free()
+	pass
+
+
 static func attention_test() -> void:
 	var actor := Cat3D.Actor.new()
 	actor._ready()

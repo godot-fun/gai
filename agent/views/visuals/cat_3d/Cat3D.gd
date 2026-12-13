@@ -185,6 +185,7 @@ func _process(delta: float) -> void:
 	var interval := 1.0 / (18.0 if mood in [Mood.REST, Mood.WAIT] and age > 0.3 else 30.0)
 	if frame_time >= interval:
 		var pose := Mood.REST if mood == Mood.NOD and status_mood() == Mood.STARTLED else mood
+		actor.update_monitor(status_mood(), status_tool(), elapsed - last_pose_time)
 		actor.pose(pose, elapsed, age, elapsed - last_pose_time)
 		last_pose_time = elapsed
 		bubble.present(status_mood(), status_tool(), elapsed)

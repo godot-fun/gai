@@ -28,12 +28,16 @@ var smile: Node3D
 var gasp: Node3D
 var sparks: Array[Node3D] = []
 var display: Node3D
-var lines: Array[MeshInstance3D] = []
+enum Screen { IDLE, DOTS, DOCUMENT, CODE, SEARCH, TERMINAL, SUCCESS, FAILURE }
+var monitor := ShaderMaterial.new()
+var screen_mode := Screen.IDLE
+var screen_age := 0.0
 var focus := 0.0
 var typing := 0.0
 var joy := 0.0
 var surprise := 0.0
-var line_phase := 0.0
+var typing_phase := 0.0
+var enter_press := 0.0
 var paw_lift := 0.0
 var bell: Node3D
 var swing_speed := 0.0
@@ -182,11 +186,43 @@ func build_desk() -> void:
 		keys.append(part(self, Vector3(-0.49 + i * 0.216, 0.49, 1.24), Vector3(0.095, 0.048, 0.24), RED if i == 8 else MILK, false, 6, true))
 	display = joint(self, Vector3(-1.49, 1.15, 0.86))
 	display.rotation.y = 0.37
-	part(display, Vector3(0, -0.55, 0), Vector3(0.1, 0.26, 0.1), NAVY, true, 0, true)
+	part(display, Vector3(0, -0.55, -0.10), Vector3(0.1, 0.26, 0.1), NAVY, true, 0, true)
 	part(display, Vector3.ZERO, Vector3(0.69, 0.51, 0.06), MILK, true, 0, true)
-	part(display, Vector3(0, 0, 0.07), Vector3(0.61, 0.425, 0.02), NAVY, false, 0, true)
-	for i in 5:
-		lines.append(part(display, Vector3(-0.2, 0.28 - i * 0.137, 0.1), Vector3(0.3, 0.027, 0.01), GOLD if i % 3 == 0 else Color("92f5dd"), false, 0, true))
+	var panel := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.22, 0.85)
+	panel.mesh = quad
+	panel.position.z = 0.09
+	monitor.shader = preload("res://agent/views/visuals/cat_3d/Monitor.gdshader")
+	panel.material_override = monitor
+	display.add_child(panel)
+	pass
+
+
+static func monitor_mode(status: Mood, tool: String) -> Screen:
+	match status:
+		Mood.NOD, Mood.CELEBRATE: return Screen.SUCCESS
+		Mood.STARTLED, Mood.SAD: return Screen.FAILURE
+		Mood.THINK: return Screen.DOTS
+		Mood.TYPE: return Screen.CODE
+		Mood.PRESS, Mood.WAIT:
+			match tool.to_lower().replace(" ", ""):
+				"read", "readfile", "readimage", "listdir", "webfetch": return Screen.DOCUMENT
+				"write", "writefile", "edit", "editfile": return Screen.CODE
+				"glob", "grep", "search", "websearch": return Screen.SEARCH
+				"bash", "bashprocess", "shell", "terminal": return Screen.TERMINAL
+			return Screen.DOTS
+	return Screen.IDLE
+
+
+func update_monitor(status: Mood, tool: String, delta: float) -> void:
+	var next := monitor_mode(status, tool)
+	if next != screen_mode:
+		screen_mode = next
+		screen_age = 0.0
+		monitor.set_shader_parameter("mode", screen_mode)
+	screen_age += delta
+	monitor.set_shader_parameter("clock_sec", screen_age)
 	pass
 
 ## Glances and blinks use the actor clock so tool events never restart them.
@@ -231,12 +267,17 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 	# Blend from the currently displayed pose, including interruptions mid-gesture.
 	var blend := 1.0 - exp(-delta * 14.0)
 	focus = lerpf(focus, 1.0 if working else 0.0, blend)
-	typing = lerpf(typing, 1.0 if mood == Mood.TYPE else 0.0, blend)
+	var writing := mood == Mood.TYPE or (mood == Mood.WAIT and screen_mode == Screen.CODE)
+	var pause := smoothstep(0.79, 0.98, sin(time * 3.1))
+	typing = lerpf(typing, 1.0 - pause if writing else 0.0, blend)
 	joy = lerpf(joy, 1.0 if happy else 0.0, blend)
 	surprise = lerpf(surprise, 1.0 if shock else 0.0, blend)
-	line_phase += delta * 3 * focus
+	typing_phase += delta * (18.0 + 3.0 * sin(time * 4.5))
 	var lift_target := 0.52 * pow(sin(age * 7.4), 2) if mood == Mood.PRESS else 0.0
 	paw_lift = lerpf(paw_lift, lift_target, 1.0 - exp(-delta * 24.0))
+	var strike := smoothstep(0.27, 0.37, age) if mood == Mood.PRESS else 0.0
+	enter_press = lerpf(enter_press, strike, 1.0 - exp(-delta * 28.0))
+	keys[8].position.y = 0.49 - enter_press * 0.04
 	var leap := sin(PI * clampf((age - 0.12) / 0.72, 0.0, 1.0)) if mood == Mood.CELEBRATE else 0.0
 	var blink := animate_attention(mood, time, delta)
 	var follow := 1.0 - exp(-delta * 6.0)
@@ -273,11 +314,13 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 		eyes[i].rotation.z = side * (-0.23 * joy + 0.26 * droop)
 		var flick := sin(PI * clampf((time - twitch_time) / 0.32, 0, 1)) if i == twitch_ear else 0.0
 		ears[i].rotation.z = -side * (0.32 + 0.65 * droop + 0.23 * flick - 0.14 * surprise - 0.08 * joy)
-		var tap := side * sin(time * 19) * typing
+		var tap := side * sin(typing_phase) * typing
 		var lift := paw_lift if i == 1 else 0.0
-		paws[i].rotation.x = -0.66 - 0.20 * focus - tap * 0.15 - lift - leap * 1.44
+		var press := enter_press if i == 1 else 0.0
+		paws[i].position.x = side * 0.52 + press * 0.27
+		paws[i].rotation.x = -0.66 - 0.20 * focus - tap * 0.15 - lift - leap * 1.44 + press * 0.14
 		paws[i].rotation.z = side * (0.12 + leap * 0.68)
-		keys[2 + i * 5].position.y = 0.49 + minf(0, tap) * 0.042
+		keys[2 + i * 5].position.y = 0.49 - smoothstep(0.48, 0.95, -tap) * 0.038
 		paw_height[i] = (body.transform * paws[i].transform * Vector3(0, -0.77, 0)).y
 	for paint in key_materials:
 		paint.set_shader_parameter("paw_height", paw_height)
@@ -290,8 +333,4 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 		var a := i * TAU / sparks.size() + time * 0.4
 		sparks[i].position = Vector3(0.3 + 1.91 * cos(a), 2.32 + 1.31 * sin(a), 0.95)
 		sparks[i].scale = Vector3.ONE * (0.73 + 0.32 * sin(time * 8 + i)) * maxf(0.01, joy)
-	for i in lines.size():
-		var width := 0.18 + 0.24 * absf(sin(i * 4.1 + line_phase))
-		lines[i].scale.x = width
-		lines[i].position.x = width - 0.48
 	pass
