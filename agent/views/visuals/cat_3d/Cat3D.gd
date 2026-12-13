@@ -35,6 +35,8 @@ var stage: SubViewport
 var actor: Actor
 var frame_time := 0.0
 var last_tool_at := -10.0
+var rapid_count := 0
+var success_at := -10.0
 var burst_until := -10.0
 var target_rate := 30.0
 
@@ -117,6 +119,8 @@ func react(next: Actor.Mood) -> void:
 func on_agent_start(_session_id: int) -> void:
 	task_started = elapsed
 	last_tool_at = -10.0
+	rapid_count = 0
+	success_at = -10.0
 	burst_until = -10.0
 	if actor != null:
 		actor.failure_streak = 0
@@ -153,12 +157,17 @@ func set_stream(next: Actor.Mood) -> void:
 
 
 func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
-	if elapsed - last_tool_at < 0.35:
-		burst_until = elapsed + 0.38
+	rapid_count = mini(6, rapid_count + 1) if elapsed - last_tool_at < 0.35 else 1
+	if rapid_count > 1:
+		burst_until = elapsed + 0.3 + 0.04 * rapid_count
 	last_tool_at = elapsed
 	active_tools[str(session_id) + "/" + tool_call_id] = ToolVisualDisplay.title_name(tool_name)
 	if mood not in [Mood.PRESS, Mood.NOD, Mood.STARTLED]:
-		react(Mood.PRESS)
+		if rapid_count >= 3:
+			if mood != Mood.WAIT:
+				react(Mood.WAIT)
+		else:
+			react(Mood.PRESS)
 	pass
 
 
@@ -170,6 +179,7 @@ func on_tool_execution_end(session_id: int, tool_call_id: String, _tool_name: St
 		failures += 1
 	else:
 		successes += 1
+		success_at = elapsed
 	# Update the bubble immediately, even when the paw is still in motion.
 	if result_left <= 0.0 or not result_failed or result.is_error:
 		result_name = active_tools[key]
@@ -226,6 +236,14 @@ func status_tool() -> String:
 	return "" if active_tools.is_empty() else active_tools.values().back()
 
 
+## Keep the running indicator through tiny gaps, never delay an error or final result.
+func display_mood() -> Actor.Mood:
+	var status := status_mood()
+	if status == Mood.NOD and rapid_count >= 2 and elapsed < burst_until and elapsed - success_at < 0.105:
+		return Mood.WAIT
+	return status
+
+
 func continuing_work(pose: Actor.Mood) -> bool:
 	return elapsed < burst_until and status_mood() != Mood.STARTLED and pose in [Mood.NOD, Mood.WAIT, Mood.PRESS, Mood.TYPE]
 
@@ -240,16 +258,19 @@ func _process(delta: float) -> void:
 	target_rate = rate
 	var interval := 1.0 / rate
 	if frame_time + 0.000001 >= interval:
-		var pose := Mood.REST if mood == Mood.NOD and status_mood() == Mood.STARTLED else mood
-		if mood == Mood.NOD and not active_tools.is_empty():
+		var status := display_mood()
+		var tool := status_tool()
+		var pose := Mood.REST if mood == Mood.NOD and status == Mood.STARTLED else mood
+		if status == Mood.WAIT and (mood == Mood.NOD or (rapid_count >= 3 and elapsed < burst_until and mood in [Mood.THINK, Mood.TYPE])):
 			pose = Mood.WAIT
 		var mouse := get_local_mouse_position()
 		actor.observe_pointer((mouse - screen.position) / effects.unit, Rect2(Vector2.ZERO, size).has_point(mouse), elapsed)
-		actor.update_monitor(status_mood(), status_tool(), elapsed - last_pose_time)
+		actor.update_monitor(status, tool, elapsed - last_pose_time)
 		var ongoing := continuing_work(pose)
 		actor.burst_work = move_toward(actor.burst_work, 1.0 if ongoing else 0.0, (elapsed - last_pose_time) * 6.0)
 		actor.pose(pose, elapsed, age, elapsed - last_pose_time)
 		effects.relief = actor.relief
+		effects.impact_age = actor.impact_age
 		effects.present(pose, elapsed, age, elapsed - last_pose_time, actor.sleep_depth)
 		frame_camera(elapsed - last_pose_time)
 		var face := project(actor.head.global_position)
@@ -257,8 +278,11 @@ func _process(delta: float) -> void:
 		bubble.clearance = lerpf(bubble.clearance, maxf(overlap, actor.inspect), 1.0 - exp(-(elapsed - last_pose_time) * 19.0))
 		last_pose_time = elapsed
 		effects.paw = project(actor.wrists[1].global_position)
+		if actor.impact_age < 0.2:
+			effects.key_position = project(actor.keys[8].global_position)
 		effects.hit = actor.high_five
-		bubble.present(status_mood(), status_tool(), elapsed, actor.sleep_depth)
+		var compact_burst := rapid_count >= 3 and elapsed < burst_until and status in [Mood.PRESS, Mood.WAIT]
+		bubble.present(status, "" if compact_burst else tool, elapsed, actor.sleep_depth)
 		frame_time = fmod(maxf(0.0, frame_time - interval), interval)
 		stage.render_target_update_mode = SubViewport.UPDATE_ONCE
 	pass
@@ -274,10 +298,10 @@ func frame_camera(delta: float) -> void:
 	if mood == Mood.THINK:
 		zoom = -0.065
 	elif mood == Mood.CELEBRATE:
-		zoom = 0.11
+		zoom = 0.11 - actor.high_five * 0.085
 	elif mood == Mood.STARTLED:
 		zoom = 0.065
 	camera.size = lerpf(camera.size, CAMERA_SIZE + zoom, blend)
 	camera.position.x = lerpf(camera.position.x, 0.063 * actor.focus + 0.068 * maxf(0.0, actor.tail_pose.x), blend)
-	camera.position.y = lerpf(camera.position.y, 3.55 - 0.047 * actor.enter_press, blend)
+	camera.position.y = lerpf(camera.position.y, 3.55 - 0.022 * actor.enter_press + 0.33 * (camera.size - CAMERA_SIZE), blend)
 	pass

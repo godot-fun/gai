@@ -13,6 +13,8 @@ var halo := GradientTexture2D.new()
 var bounds := Vector2.ZERO
 var origin := Vector2.ZERO
 var paw := Vector2.ZERO
+var impact_age := 1.0
+var key_position := Vector2.ZERO
 var hit := 0.0
 var unit := 1.0
 var drift := 0.0
@@ -97,6 +99,8 @@ func _draw() -> void:
 	draw_texture_rect(halo, Rect2(46, 427, 518, 45), false, Color("281727", 0.31))
 	draw_dust()
 	if relief > 0.02:
+		var ring := 0.5 + 0.5 * relief
+		draw_texture_rect(halo, Rect2(Vector2(345, 201) - Vector2.ONE * 212 * ring, Vector2.ONE * 424 * ring), false, Color(MINT, relief * 0.24))
 		for i in 3:
 			var breath := Vector2(211 - 13 * i, 244 - 7 * i - 14 * minf(age, 0.7))
 			draw_circle(breath, 10 - 2 * i, Color(PAPER, relief * 0.72), true, -1, true)
@@ -261,9 +265,10 @@ func draw_symbol() -> void:
 		for i in 3:
 			var start := p + Vector2(i * 10, i * 4)
 			draw_line(start, start + Vector2.DOWN * (23 - i * 4), Color(VIOLET, 0.8), 4, true)
-	elif mood == Mood.PRESS:
+	if impact_age < 0.2:
+		var progress := impact_age / 0.2
 		for i in 3:
 			var ray := Vector2.UP.rotated(0.45 + i * 0.5)
-			var base := Vector2(491, 413) + ray * 36
-			draw_line(base, base + ray * 15, Color(GOLD, smoothstep(0.26, 0.34, age)), 3, true)
+			var base := key_position + ray * (27 + 18 * progress)
+			draw_line(base, base + ray * 14, Color(GOLD, 1.0 - progress), 3, true)
 	pass

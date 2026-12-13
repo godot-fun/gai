@@ -3,6 +3,8 @@ render_mode unshaded;
 
 uniform int mode;
 uniform float clock_sec;
+uniform vec2 search_target;
+uniform float selection;
 uniform float code_time;
 uniform float sleep_depth;
 const vec3 mint = vec3(0.49, 0.97, 0.85);
@@ -34,13 +36,23 @@ void fragment() {
 			c = mix(c, mix(mint, gold, h), mark(length(p - vec2(float(i-1)*0.29, 0.06-h*0.15)) - 0.086));
 		}
 	} else if (mode == 4) {
-		vec2 lens = vec2(sin(t*2.1)*0.28, cos(t*3.0)*0.16);
+		vec2 lens = search_target;
+		c = mix(c, gold, 0.24 * selection * mark(max(abs(p.x) - 0.59, abs(p.y - lens.y) - 0.084)));
 		float lines = mark(abs(fract((p.y+0.05)*5.0)-0.5)-0.07) * mark(abs(p.x)-0.49);
 		c = mix(c, mix(vec3(0.48,0.56,0.73), gold, 1.0-smoothstep(0.05,0.25,length(p-lens))), lines);
 		p -= lens;
 		c = mix(c, mint, mark(abs(length(p+0.065)-0.21)-0.04));
 		c = mix(c, gold, stroke(p, vec2(0.1), vec2(0.31), 0.052));
-	} else if (mode >= 6) {
+	} else if (mode == 8) {
+		float horizon = min(abs(p.x + 0.2) * 0.88 - 0.14, abs(p.x - 0.24) * 0.86 - 0.01);
+		c = mix(c, mint, mark(max(max(abs(p.x)-0.51, abs(p.y)-0.32), horizon-p.y)));
+		c = mix(c, gold, mark(length(p - vec2(0.24, -0.19)) - 0.087));
+	} else if (mode == 9) {
+		float column = floor(p.x * 10.0 + 0.5);
+		float wave = 0.055 + 0.25 * abs(sin(t*4.4 + column*0.73) * cos(column*0.35 - t));
+		float bar = max(abs(p.y)-wave, abs(p.x - column*0.1) - 0.031);
+		c = mix(c, mix(mint, gold, wave*2.6), mark(max(bar, abs(column)-5.0)));
+	} else if (mode == 6 || mode == 7) {
 		vec3 accent = mode == 6 ? mint : coral;
 		c = mix(c, accent, 0.16 * mark(length(p)-0.39));
 		bool success = mode == 6;
@@ -66,6 +78,10 @@ void fragment() {
 		}
 		float row = (q.y+0.35)*7.0 + (mode == 3 ? 0.0 : t*2.0);
 		float i = floor(row);
+		if (mode == 2) {
+			float highlight = mark(max(abs(p.x)-0.312, abs(fract(row)-0.5)*0.14-0.058));
+			c = mix(c, gold, 0.74 * highlight * (1.0 - smoothstep(0.07, 0.18, abs(q.y))));
+		}
 		float w = 0.58 + 0.29*sin(3.4*i+0.6);
 		float progress = mod(code_time*3.6,5.0) - i;
 		if (mode == 3) { w *= clamp(progress,0.0,1.0); }
@@ -84,6 +100,8 @@ void fragment() {
 		}
 		c = mix(c, ink, mark(bar)*mark(abs(q.y)-0.32)*smoothstep(0.0,0.02,w));
 	}
+	vec2 edge = abs(UV - 0.5);
+	c *= 1.0 - 0.22 * smoothstep(0.41, 0.51, max(edge.x, edge.y));
 	float glass = 1.0 - smoothstep(0.0,0.21,abs(UV.x + UV.y*0.48 - 0.42));
 	c = mix(c, vec3(1.0), glass*0.065);
 	if (length(max(abs((UV - 0.5) * vec2(1.435,1.0)) - vec2(0.65,0.433),vec2(0.0))) > 0.068) { discard; }

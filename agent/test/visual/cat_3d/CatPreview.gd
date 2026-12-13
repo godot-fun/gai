@@ -54,7 +54,7 @@ func _ready() -> void:
 	layout.add_child(heading)
 	var controls := HFlowContainer.new()
 	layout.add_child(controls)
-	for item in Mood.keys() + TOOLS + IDLE.keys() + ENDINGS + ["Rapid", "Retry", "Repeated failure", "Cover", "Wake", "Insight", "Long wait"]:
+	for item in Mood.keys() + TOOLS + IDLE.keys() + ENDINGS + ["Rapid", "Stress", "Retry", "Repeated failure", "Cover", "Wake", "Insight", "Long wait"]:
 		choice.add_item(item)
 	for value in SPEEDS:
 		speed.add_item(str(value) + "x")
@@ -228,7 +228,13 @@ func seek(value: float) -> void:
 
 
 func advance_frame() -> void:
-	if scenario == "Rapid":
+	if scenario == "Stress":
+		var call := str(frame / 6)
+		if frame % 6 == 0:
+			cat.on_tool_execution_start(1, call, RAPID[(frame / 6) % RAPID.size()], {})
+		elif frame % 6 == 3:
+			cat.on_tool_execution_end(1, call, "", AgentToolResult.ok(""))
+	elif scenario == "Rapid":
 		var start := 0
 		for i in RAPID.size():
 			if frame == start:
@@ -279,7 +285,7 @@ func check_frames() -> void:
 	play.button_pressed = true
 	var errors := 0
 	var count := 0
-	var cases := {"Rapid": 120, "Grep": 180, "Read": 300, "THINK": 390, "Cover": 60, "Proud": 120, "Wake": 120}
+	var cases := {"Stress": 300, "ReadImage": 60, "Audio": 60, "Insight": 240, "Retry": 240, "Rapid": 120, "Grep": 180, "Read": 300, "THINK": 390, "Cover": 60, "Proud": 120, "Wake": 120}
 	for resolution in SIZES:
 		view.size = resolution
 		for i in choice.item_count:
@@ -290,7 +296,10 @@ func check_frames() -> void:
 			for j in cases[scenario]:
 				if j > 0:
 					advance_frame()
-				if scenario == "Rapid" and not cat.active_tools.is_empty() and cat.bubble.mood == Mood.NOD:
+				if j > 0 and (not is_finite(head_pixel_step) or head_pixel_step > cat.screen.size.x * 0.035):
+					print("CAT CHECK motion ", scenario, " ", frame, " ", head_pixel_step)
+					errors += 1
+				if scenario in ["Stress", "Rapid"] and not cat.active_tools.is_empty() and cat.bubble.mood == Mood.NOD:
 					errors += 1
 				if j % 12 != 0:
 					continue
@@ -299,7 +308,13 @@ func check_frames() -> void:
 				var bounds := Rect2i(Vector2i.ZERO, image.get_size()).grow(-1)
 				var area := image.get_used_rect()
 				var clipped := not area.has_area() or not bounds.encloses(area)
-				if clipped or not Rect2(Vector2.ZERO, cat.bubble.size).encloses(cat.bubble.panel_rect):
+				var occluded := false
+				if cat.bubble.visible and not cat.bubble.sleeping:
+					var panel := cat.bubble.panel_rect.grow(cat.screen.size.x * 0.024)
+					for eye in cat.actor.eyes:
+						var pixel := cat.camera.unproject_position(eye.global_position) / Cat3D.RENDER_SUPERSAMPLING
+						occluded = occluded or panel.has_point(pixel)
+				if clipped or occluded or not Rect2(Vector2.ZERO, cat.bubble.size).encloses(cat.bubble.panel_rect):
 					print("CAT CHECK failed ", resolution, " ", scenario, " ", frame, " ", area, " ", cat.bubble.panel_rect)
 					errors += 1
 				count += 1

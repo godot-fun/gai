@@ -592,14 +592,58 @@ static func burst_priority_test() -> void:
 	pass
 
 
+static func burst_display_test() -> void:
+	var cat := Cat3D.new()
+	cat.on_agent_start(1)
+	for i in 50:
+		cat.on_tool_execution_start(1, str(i), "Read", {})
+		cat.advance(0.05)
+		cat.on_tool_execution_end(1, str(i), "", AgentToolResult.ok(""))
+		cat.advance(0.05)
+		assert(cat.status_mood() == Cat3D.Mood.NOD)
+		if i > 0:
+			assert(cat.display_mood() == Cat3D.Mood.WAIT)
+	cat.advance(0.08)
+	assert(cat.display_mood() == Cat3D.Mood.NOD)
+	cat.on_tool_execution_start(1, "failure", "Grep", {})
+	cat.on_tool_execution_end(1, "failure", "", AgentToolResult.error("failed"))
+	assert(cat.display_mood() == Cat3D.Mood.STARTLED)
+	cat.free()
+	pass
+
+
+static func monitor_focus_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.update_monitor(Cat3D.Mood.WAIT, "Read Image", 0.1)
+	assert(actor.screen_mode == Cat3D.Actor.Screen.IMAGE)
+	actor.update_monitor(Cat3D.Mood.WAIT, "Audio", 0.1)
+	assert(actor.screen_mode == Cat3D.Actor.Screen.AUDIO)
+	actor.update_monitor(Cat3D.Mood.WAIT, "Grep", 2.0)
+	actor.update_monitor(Cat3D.Mood.WAIT, "Glob", 0.1)
+	actor.pose(Cat3D.Mood.WAIT, 2.3, 2.3, 0.1)
+	assert(is_zero_approx(actor.pointing))
+	assert(actor.frame_rate(Cat3D.Mood.REST, 2.7, actor.next_blink) == 60.0)
+	actor.free()
+	pass
+
+
 static func expressive_gestures_test() -> void:
 	var actor := Cat3D.Actor.new()
 	actor._ready()
+	for frame in 120:
+		var elapsed := (frame + 1) / 60.0
+		actor.update_monitor(Cat3D.Mood.WAIT, "Grep", 1.0 / 60.0)
+		actor.pose(Cat3D.Mood.WAIT, elapsed, elapsed, 1.0 / 60.0)
+		if frame == 90:
+			assert(is_zero_approx(actor.pointing))
+	var locked := actor.search_target
 	actor.update_monitor(Cat3D.Mood.WAIT, "Grep", 0.1)
-	actor.pose(Cat3D.Mood.WAIT, 1.9, 1.9, 0.4)
+	actor.pose(Cat3D.Mood.WAIT, 2.1, 2.1, 0.1)
+	assert(locked.is_equal_approx(actor.search_target))
 	assert(actor.pointing > 0.9)
 	for i in 3:
-		actor.pose(Cat3D.Mood.PRESS, 2.0 + i, 0.1, 0.3)
+		actor.pose(Cat3D.Mood.PRESS, 2.2 + i, 0.1, 0.1)
 		actor.pose(Cat3D.Mood.STARTLED, 2.4 + i, 0.4, 0.4)
 		assert((actor.cover > 0.9) == (i == 2))
 	assert(is_zero_approx(actor.pointing))

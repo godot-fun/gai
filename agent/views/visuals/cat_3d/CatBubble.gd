@@ -28,6 +28,7 @@ func _ready() -> void:
 	panel.bg_color = PAPER
 	panel.border_color = INK
 	panel.anti_aliasing = true
+	panel.shadow_color = Color(INK, 0.23)
 	pass
 
 
@@ -68,11 +69,13 @@ func _draw() -> void:
 	# Fit geometry and rasterize text at the actual pixel size in compact windows.
 	var unit := size.x / design_width
 	var rise := 10 * exp(-age * 12) * cos(age * 22)
-	var center := Vector2((107 - 4 * clearance) * unit, (112 - 44 * clearance + rise + 4 * sin(clock * 3)) * unit).round()
+	var center := Vector2((107 - 4 * clearance) * unit, (112 - 44 * clearance + rise + 2 * sin(clock * 3)) * unit).round()
 	draw_set_transform(center, 0)
 	var height := (38.0 + 11.0 * detail_weight) * unit
 	var border := maxi(1, roundi(ControlSize.BORDER_LG * unit))
 	panel.set_border_width_all(border)
+	panel.shadow_size = maxi(1, roundi(3 * unit))
+	panel.shadow_offset = Vector2(0, 3 * unit)
 	var corner := 39.0 if mood == Mood.THINK else (19.0 if mood in [Mood.STARTLED, Mood.SAD] else 31.0)
 	panel.set_corner_radius_all(roundi(corner * unit))
 	for i in 2:
@@ -97,7 +100,7 @@ func _draw() -> void:
 	draw_icon(Vector2(-62 * unit, y), unit * pulse, mood, 1.0)
 	var title := I18n.t("agent.visuals.cat_" + LABELS[mood])
 	var font := Fonts.bold()
-	var pixels := maxi(9, roundi(26 * unit))
+	var pixels := maxi(9, roundi(lerpf(28.0, 26.0, smoothstep(0.4, 0.8, unit)) * unit))
 	var width := 124 * unit
 	while pixels > roundi(Typography.LABEL_LARGE * unit) and font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width:
 		pixels -= 1

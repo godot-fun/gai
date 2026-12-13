@@ -11,6 +11,9 @@ void bend_arm(inout vec3 point, inout vec3 normal) {
 	vec3 radial = right * point.x + front * point.z;
 	vec3 center = mix(control * t, mix(control, wrist, t), t);
 	float cap = (0.5 - point.y * 0.75 - t) * 0.62;
-	point = center + radial * mix(0.226, 0.205, t) + tangent * cap;
+	// Round the shoulder, taper at the wrist and ease into the cream cuff.
+	float radius = mix(0.24, 0.19, smoothstep(0.14, 0.88, t));
+	radius += 0.016 * smoothstep(0.84, 1.0, t);
+	point = center + radial * radius + tangent * cap;
 	normal = normalize(radial + tangent * (cap * 8.0 - normal.y * 0.27));
 }
