@@ -342,3 +342,45 @@ static func bubble_burst_test() -> void:
 	assert(bubble.started == 1.0 and bubble.previous_mood == Cat3D.Mood.THINK)
 	bubble.free()
 	pass
+
+
+static func interrupted_gestures_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.pose(Cat3D.Mood.STARTLED, 0.5, 0.5, 0.5)
+	assert(is_zero_approx(actor.cheek_rub))
+	actor.pose(Cat3D.Mood.THINK, 0.7, 0.2, 0.2)
+	actor.pose(Cat3D.Mood.STARTLED, 1.2, 0.5, 0.5)
+	assert(actor.cheek_rub > 0.9)
+	actor.pose(Cat3D.Mood.WAIT, 25.2, 24.0, 24.0)
+	assert(actor.stretch > 0.95 and actor.gasp.visible)
+	var raised := actor.paws[1].rotation
+	actor.pose(Cat3D.Mood.TYPE, 25.23, 0.03, 0.03)
+	assert(raised.distance_to(actor.paws[1].rotation) < 0.2)
+	actor.pose(Cat3D.Mood.TYPE, 26.0, 0.8, 0.77)
+	assert(actor.stretch < 0.01 and actor.paws[1].rotation.x > -1.1)
+	actor.free()
+	pass
+
+
+static func long_task_wave_test() -> void:
+	var cat := Cat3D.new()
+	cat.effects = Cat3D.Effects.new()
+	cat.add_child(cat.effects)
+	cat.on_agent_start(1)
+	cat.advance(16.0)
+	cat.react(Cat3D.Mood.CELEBRATE)
+	assert(cat.effects.paw_trail)
+	cat.on_agent_start(2)
+	cat.advance(2.0)
+	cat.react(Cat3D.Mood.CELEBRATE)
+	assert(not cat.effects.paw_trail)
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.pose(Cat3D.Mood.CELEBRATE, 1.1, 1.1, 1.1)
+	assert(actor.wave > 0.95 and actor.paws[1].rotation.x < -2.0)
+	actor.pose(Cat3D.Mood.CELEBRATE, 1.9, 1.9, 0.8)
+	assert(is_zero_approx(actor.wave))
+	actor.free()
+	cat.free()
+	pass

@@ -76,6 +76,8 @@ var drowsy := 0.0
 var yawn := 0.0
 var groom := 0.0
 var stretch := 0.0
+var cheek_rub := 0.0
+var wave := 0.0
 
 
 ## Keep idle gestures independent of the agent state machine. A new task can
@@ -86,9 +88,13 @@ func animate_idle(mood: Mood, age: float, delta: float) -> void:
 	var wash := smoothstep(31.0, 31.6, idle) * (1.0 - smoothstep(33.4, 34.0, idle))
 	groom = lerpf(groom, wash, blend)
 	var reach := smoothstep(49.0, 50.0, idle) * (1.0 - smoothstep(51.0, 52.0, idle))
+	# Take a break only while waiting, never in the middle of typing.
+	if mood == Mood.WAIT and screen_mode != Screen.CODE:
+		var pause_age := fmod(age, 45.0)
+		reach = smoothstep(23.0, 23.6, pause_age) * (1.0 - smoothstep(24.1, 24.8, pause_age))
 	stretch = lerpf(stretch, reach, blend)
 	var gape := smoothstep(68.0, 69.0, idle) * (1.0 - smoothstep(70.0, 71.0, idle))
-	yawn = lerpf(yawn, gape, blend)
+	yawn = lerpf(yawn, maxf(gape, reach * 0.83), blend)
 	var nod := pow(maxf(0.0, sin(idle * 1.4)), 4.0) * smoothstep(120.0, 135.0, idle)
 	drowsy = lerpf(drowsy, smoothstep(65.0, 120.0, idle) * 0.48 + nod * 0.52, blend)
 	sleep_depth = move_toward(sleep_depth, smoothstep(177.0, 180.0, idle), delta * 2.6)
@@ -244,6 +250,7 @@ func build_side(side: float) -> void:
 		var whisker := part(head, Vector3(side * 1.045, -0.19 - j * 0.135, 0.586), Vector3(0.24, 0.015, 0.016), DARK, false)
 		whiskers.append(whisker)
 	var paw := joint(body, Vector3(side * 0.52, 1.22, 0.34))
+	paw.rotation = Vector3(-0.66, 0, side * 0.12)
 	paws.append(paw)
 	part(paw, Vector3(0, -0.35, 0), Vector3(0.208, 0.46, 0.213), ORANGE)
 	part(paw, Vector3(0, -0.77, 0), Vector3(0.238, 0.24, 0.255), MILK, true, 4)
@@ -361,7 +368,7 @@ func animate_work(mood: Mood, age: float, delta: float) -> void:
 	cradle = lerpf(cradle, 1.0 if pondering and thought_style == 1 else 0.0, ease)
 	inspect = lerpf(inspect, 1.0 if mood == Mood.THINK and thought_style == 2 else 0.0, ease)
 	chin_rest = move_toward(chin_rest, 1.0 if pondering else 0.0, delta * (1.9 if pondering else 2.8))
-	var look := mood in [Mood.TYPE, Mood.WAIT] and absf(fmod(age, 13.0) - 5.45) < 0.45
+	var look := stretch < 0.1 and mood in [Mood.TYPE, Mood.WAIT] and absf(fmod(age, 13.0) - 5.45) < 0.45
 	peek = lerpf(peek, 1.0 if look else 0.0, 1.0 - exp(-delta * 10.0))
 	var writing := mood == Mood.TYPE or (mood == Mood.WAIT and screen_mode == Screen.CODE)
 	var pause := smoothstep(0.68, 0.96, sin(typing_phase * 0.16) + 0.16 * sin(typing_phase * 0.37))
@@ -456,6 +463,10 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 	monitor.set_shader_parameter("code_time", code_time)
 	var taps := Vector2.ZERO
 	var leap := sin(PI * clampf((age - 0.12) / 0.72, 0.0, 1.0)) if mood == Mood.CELEBRATE else 0.0
+	var rub := smoothstep(0.11, 0.4, age) if mood == Mood.STARTLED and confidence < -0.55 else 0.0
+	cheek_rub = move_toward(cheek_rub, rub, delta * 3.6)
+	var hello := smoothstep(0.49, 0.86, age) * (1.0 - smoothstep(1.28, 1.75, age)) if mood == Mood.CELEBRATE else 0.0
+	wave = move_toward(wave, hello, delta * 3.5)
 	var blink := animate_attention(mood, age, time, delta)
 	var peek_blink := absf(fmod(age, 13.0) - 5.63)
 	blink *= lerpf(1.0, smoothstep(0.02, 0.15, peek_blink), peek)
@@ -483,7 +494,7 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 		roll = 0.15 * sin(age * 24) * exp(-age * 5)
 		var check := smoothstep(0.16, 0.46, age)
 		turn -= 0.28 * check
-		roll += 0.18 * check
+		roll += 0.18 * check - 0.38 * cheek_rub
 		pitch += 0.21 * check - 0.22 * exp(-age * 4)
 	elif mood == Mood.THINK:
 		pitch -= 0.11 + 0.04 * sin(time * 3)
@@ -502,6 +513,7 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 	head_velocity = (head_velocity - drift * 21.0 * delta) * decay
 	animate_face(mood, time, age, delta, blink, sleepy)
 	for i in 2:
+		var previous_arm := paws[i].rotation
 		var side := i * 2.0 - 1.0
 		var tap := side * sin(typing_phase + 0.12 * side) * typing
 		if i == 0:
@@ -520,7 +532,14 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 		else:
 			paws[i].rotation.x = lerpf(paws[i].rotation.x, -2.19, cradle)
 			paws[i].rotation.z -= 0.27 * cradle
-		taps[i] = smoothstep(0.35, 0.95, -tap)
+			var rub_angle := -2.6 + 0.12 * sin(time * 22.0)
+			paws[i].rotation.x = lerpf(paws[i].rotation.x, rub_angle, cheek_rub)
+			paws[i].rotation.z = lerpf(paws[i].rotation.z, 0.39, cheek_rub)
+			paws[i].rotation.x = lerpf(paws[i].rotation.x, -2.38, wave)
+			paws[i].rotation.z = lerpf(paws[i].rotation.z, 0.82 + 0.25 * sin(time * 16.0), wave)
+		# Carry the arm back from an interrupted gesture without snapping to the keys.
+		paws[i].rotation = previous_arm.move_toward(paws[i].rotation, delta * 5.9)
+		taps[i] = smoothstep(0.35, 0.95, -tap) * smoothstep(-1.1, -0.85, paws[i].rotation.x)
 		var pad := body.transform * paws[i].transform * Vector3(0, -0.77, 0)
 		paw_contacts[i] = pad.x
 		paw_contacts[i + 2] = pad.y
@@ -577,7 +596,7 @@ func animate_face(mood: Mood, time: float, age: float, delta: float, blink: floa
 	for i in 2:
 		var side := i * 2.0 - 1.0
 		var openness := blink * (1.0 - squint) * (1.0 - maxf(sleepy, maxf(yawn, maxf(stretch, groom))))
-		lids[i].rotation.z = PI if sleepy > 0.5 else 0.0
+		lids[i].rotation.z = PI if maxf(sleepy, yawn) > 0.5 else 0.0
 		lids[i].visible = openness < 0.25
 		eyes[i].visible = not lids[i].visible
 		eyes[i].position = Vector3(side * 0.445 + gaze.x * 0.026, 0.025 + gaze.y * 0.022, 0.803 - side * gaze.x * 0.009)

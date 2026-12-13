@@ -16,6 +16,7 @@ const REACTION_SECONDS := 0.65
 
 var mood := Mood.REST
 var elapsed := 0.0
+var task_started := 0.0
 var age := 0.0
 var active_tools: Dictionary[String, String] = {}
 var result_name := ""
@@ -89,12 +90,15 @@ func layout_stage() -> void:
 
 
 func react(next: Actor.Mood) -> void:
+	if next == Mood.CELEBRATE and effects != null:
+		effects.paw_trail = elapsed - task_started >= 15.0
 	mood = next
 	age = 0.0
 	pass
 
 
 func on_agent_start(_session_id: int) -> void:
+	task_started = elapsed
 	active_tools.clear()
 	pending_result = false
 	result_left = 0.0

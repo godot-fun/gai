@@ -21,6 +21,7 @@ var edge := 0.0
 var ideas := 0.0
 var insight_at := -10.0
 var burst := -1.0
+var paw_trail := false
 
 
 func _ready() -> void:
@@ -76,7 +77,10 @@ func _draw() -> void:
 	if edge > 0.002:
 		draw_rim()
 	if burst >= 0.0 and burst < 1.0:
-		draw_burst()
+		if paw_trail:
+			draw_tracks()
+		else:
+			draw_burst()
 	draw_set_transform(origin, 0.0, Vector2.ONE * unit)
 	var radius := 328.0 + 13.0 * sin(clock * 1.7)
 	draw_texture_rect(halo, Rect2(Vector2(337, 225) - Vector2.ONE * radius, Vector2.ONE * radius * 2), false, light)
@@ -116,6 +120,30 @@ func draw_star(p: Vector2, r: float, color: Color) -> void:
 	for i in 8:
 		points.append(p + Vector2.RIGHT.rotated(i * PI / 4) * (r if i % 2 == 0 else r * 0.32))
 	draw_colored_polygon(points, color)
+	pass
+
+
+## Follow a shallow arc above the bubble, alternating left and right prints.
+func draw_tracks() -> void:
+	var start := origin + Vector2(305, 52) * unit
+	var end := Vector2(bounds.x * 0.07, bounds.y * 0.18)
+	var count := clampi(roundi(start.distance_to(end) / (59.0 * unit)), 5, 12)
+	for i in count:
+		var u := float(i) / (count - 1)
+		var t := (burst - 0.61 * u) / 0.39
+		if t <= 0.0 or t >= 1.0:
+			continue
+		var side := 1.0 if i % 2 == 0 else -1.0
+		var p := start.lerp(end, u)
+		p.y += unit * (side * 10.0 - 20.0 * sin(PI * u))
+		var fade := smoothstep(0.0, 0.13, t) * (1.0 - smoothstep(0.42, 1.0, t))
+		var ink := Color(GOLD.lerp(PAPER, 0.35), fade * 0.64)
+		var r := unit * (0.74 + 0.26 * smoothstep(0.0, 0.13, t))
+		draw_set_transform(p, (end - start).angle() + PI * 0.5 + side * 0.16, Vector2.ONE * r)
+		draw_circle(Vector2(0, 4), 7.0, ink, true, -1, true)
+		for toe in 4:
+			var angle := (toe - 1.5) * 0.67
+			draw_circle(Vector2.UP.rotated(angle) * 12, 3.4, ink, true, -1, true)
 	pass
 
 
