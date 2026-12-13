@@ -59,7 +59,7 @@ func build_window() -> void:
 	source_edit = LineEdit.new()
 	source_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	source_edit.custom_minimum_size.y = ControlSize.md
-	source_edit.text_submitted.connect(on_source_submitted)
+	source_edit.text_submitted.connect(refresh_source)
 	source_row.add_child(source_edit)
 	browse_button = Button.new()
 	browse_button.custom_minimum_size.y = ControlSize.md
@@ -175,11 +175,6 @@ func refresh_source(raw: String) -> void:
 	pass
 
 
-func on_source_submitted(text: String) -> void:
-	refresh_source(text)
-	pass
-
-
 func on_browse_pressed() -> void:
 	var start_dir := DataMigrationManager.resolve_source_root(source_edit.text)
 	if start_dir.is_empty():
@@ -199,7 +194,7 @@ func on_picker_selected(path: String) -> void:
 # State
 # ---------------------------------------------------------------------------
 
-## Keeps the buttons and the status line in sync with the running copy.
+## Keeps the buttons and the status line in sync with the running migration.
 func refresh_state() -> void:
 	start_button.visible = not migrating
 	reject_button.visible = not migrating

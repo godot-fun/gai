@@ -2,8 +2,8 @@ extends RefCounted
 
 ## DataMigrationManager — marker record, source validation, the copy and the replace.
 ##
-## Every test works inside `user://data_migration_test/` and passes a temporary marker path, so the
-## real `user://data_migration.json` is never touched.
+## Every test works inside `user://data_migration_test/`; tests that settle the marker or the shared
+## data folder snapshot them first, so the machine's real migration state is never touched.
 
 const TEST_ROOT := "user://data_migration_test"
 

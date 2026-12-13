@@ -94,11 +94,11 @@ static func async_migrate(source: String) -> String:
 	var copy_result: Variant = await ExecutorHelper.async_execute_pooled(func() -> Error: return FileUtils.copy(source_dir, copying_dir))
 	# The suffix is the readiness flag, so a half-copied folder never gets the copied name.
 	var promoted: bool = copy_result == OK and DirAccess.rename_absolute(copying_dir, copied_dir) == OK
-	FileUtils.delete_file_or_directory(copying_dir)
 	if promoted:
 		# A failed replace leaves the copied folder in place; the next start finishes it.
 		return finish_migration()
 	Log.error("data migration copy failed error:[{}]", copy_result)
+	FileUtils.delete_file_or_directory(copying_dir)
 	FileUtils.delete_file_or_directory(copied_dir)
 	return ERROR_COPY
 
@@ -149,16 +149,15 @@ static func bootstrap() -> void:
 	# the marker, so the check below then asks nothing.
 	finish_migration()
 	cleanup_temp_dirs(Workspace.get_shared_data_dir())
-	# The app folder that ran last is only worth offering while it holds data and was not rejected;
-	# until this start records the running app, [member DataMigrationMarker.current] is that folder.
-	if (marker.current.is_empty() or FileUtils.is_same_path(marker.current, Workspace.get_app_dir())
-			or FileUtils.is_same_path(marker.current, marker.rejected)):
-		marker.current = Workspace.get_app_dir()
-		marker.save()
-		return
-	var cloud_files := FileUtils.get_all_files_in_folder(
-		marker.current.path_join(Workspace.data_dir).path_join(Workspace.CLOUD_SUBDIR), true)
-	if cloud_files.is_empty():
+	# The app folder that ran last is worth offering while it holds data and was not rejected; until
+	# this start records the running app, [member DataMigrationMarker.current] is that folder.
+	var source := marker.current
+	var cloud_dir := source.path_join(Workspace.data_dir).path_join(Workspace.CLOUD_SUBDIR)
+	var worth_asking := (not source.is_empty()
+			and not FileUtils.is_same_path(source, Workspace.get_app_dir())
+			and not FileUtils.is_same_path(source, marker.rejected)
+			and not FileUtils.get_all_files_in_folder(cloud_dir, true).is_empty())
+	if not worth_asking:
 		marker.current = Workspace.get_app_dir()
 		marker.save()
 		return
