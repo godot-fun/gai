@@ -114,10 +114,18 @@ var puff_at := -10.0
 var knead := 0.0
 var lounge := 0.0
 var wipe := 0.0
+var dart := Vector2.ZERO
+var next_dart := 0.6
 var slow_blink := 0.0
 var groom := 0.0
 var stretch := 0.0
 var cheek_rub := 0.0
+var failure_streak := 0
+var cover := 0.0
+var pointing := 0.0
+var high_five := 0.0
+var lip_paint: ShaderMaterial
+var bend_lips := 1.0
 var wave := 0.0
 
 
@@ -340,6 +348,37 @@ func _ready() -> void:
 	pass
 
 
+## Rounded Bézier strokes share one surface per expression, including the two
+## mirrored lobes of the smile. Normals follow the curve in the face plane.
+func face_stroke(mouth: bool) -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var paths := 2 if mouth else 1
+	for path in paths:
+		var side := -1.0 if path == 0 else 1.0
+		var a := Vector2.ZERO if mouth else Vector2(-0.123, -0.022)
+		var b := Vector2(side * 0.012, -0.088) if mouth else Vector2(-0.068, 0.061)
+		var c := Vector2(side * 0.151, -0.084) if mouth else Vector2(0.068, 0.061)
+		var d := Vector2(side * 0.165, 0.0) if mouth else Vector2(0.123, -0.022)
+		for j in 17:
+			var t := j / 16.0
+			var p := a.bezier_interpolate(b, c, d, t)
+			var normal := a.bezier_derivative(b, c, d, t).normalized().orthogonal()
+			for k in 8:
+				var angle := k * TAU / 8.0
+				var n := Vector3(normal.x * cos(angle), normal.y * cos(angle), sin(angle))
+				var width := 0.016 if mouth else 0.021
+				var z := -0.006 - 0.24 * p.x * p.x if mouth else 0.0
+				surface.set_normal(n)
+				surface.add_vertex(Vector3(p.x, p.y, z) + n * width)
+				if j > 0:
+					var v := path * 136 + j * 8 + k
+					var w := path * 136 + j * 8 + (k + 1) % 8
+					for index in [v - 8, w - 8, v, v, w - 8, w]:
+						surface.add_index(index)
+	return surface.commit()
+
+
 func build_side(side: float) -> void:
 	var ear := joint(head, Vector3(side * 0.74, 0.5, 0))
 	ears.append(ear)
@@ -366,10 +405,8 @@ func build_side(side: float) -> void:
 	var lid := joint(head, eye.position + Vector3(0, 0, 0.025))
 	lids.append(lid)
 	lid.rotation.y = side * 0.29
-	for j in 5:
-		var x := (j - 2) * 0.056
-		var stroke := part(lid, Vector3(x, 0.04 - 4.4 * x * x, 0), Vector3(0.049, 0.02, 0.018), DARK, false)
-		stroke.rotation.z = atan(-8.8 * x)
+	var stroke := part(lid, Vector3.ZERO, Vector3.ONE, DARK, false)
+	stroke.mesh = face_stroke(false)
 	eye.rotation.y = side * 0.29
 	var iris := part(eye, Vector3.ZERO, Vector3(0.143, 0.197, 0.062), DARK, false, 7)
 	eye_paint = iris.material_override as ShaderMaterial
@@ -398,11 +435,11 @@ func build_face() -> void:
 	part(head, Vector3(0, -0.084, 0.865), Vector3(0.086, 0.064, 0.038), Color("a44543"), false, 9)
 	part(head, Vector3(-0.022, -0.064, 0.899), Vector3(0.025, 0.011, 0.008), Color("ffd6bd"), false)
 	smile = joint(head, Vector3(0, -0.153, 0.86))
-	for side in [-1.0, 1.0]:
-		for j in 6:
-			var angle := (j + 0.5) * PI / 6.0
-			var lip := part(smile, Vector3(side * (1.0 - cos(angle)) * 0.081, -sin(angle) * 0.068, -0.013), Vector3(0.031, 0.016, 0.018), DARK, false)
-			lip.rotation.z = side * (angle - PI / 2)
+	var lips := part(smile, Vector3.ZERO, Vector3.ONE, DARK, false)
+	lip_paint = (lips.material_override as ShaderMaterial).duplicate() as ShaderMaterial
+	lips.material_override = lip_paint
+	lip_paint.set_shader_parameter("pattern", 11)
+	lips.mesh = face_stroke(true)
 	gasp = part(head, Vector3(0, -0.235, 0.84), Vector3(0.085, 0.105, 0.038), DARK, false)
 	fang = part(gasp, Vector3(0.49, 0.43, 0.97), Vector3(0.19, 0.38, 0.14), MILK, false, 9)
 	tongue = part(gasp, Vector3(0, -0.42, 0.92), Vector3(0.62, 0.34, 0.12), PINK, false)
@@ -491,6 +528,10 @@ func animate_work(mood: Mood, age: float, delta: float) -> void:
 		elif mood in [Mood.TYPE, Mood.WAIT]:
 			work_style = (work_style + random.randi_range(1, 2)) % 3
 	if mood != last_mood:
+		if mood == Mood.STARTLED:
+			failure_streak += 1
+		elif mood in [Mood.NOD, Mood.SAD, Mood.CANCEL, Mood.CELEBRATE]:
+			failure_streak = 0
 		recovered = mood == Mood.NOD and confidence < 0.0
 		if mood == Mood.STARTLED:
 			confidence = maxf(-1.0, minf(confidence, 0.0) - 0.48)
@@ -603,6 +644,11 @@ func animate_attention(mood: Mood, age: float, time: float, delta: float) -> flo
 	curiosity = lerpf(curiosity, weight * smoothstep(0.0, 0.45, attention_until - time), 1.0 - exp(-delta * 9.0))
 	target = target.lerp(pointer_target, curiosity)
 	target = target.lerp(Vector2(0, 0.22) + pointer_target * curiosity, peek)
+	if time >= next_dart:
+		next_dart = time + random.randf_range(0.42, 1.18)
+		dart = Vector2(random.randf_range(-0.11, 0.11), random.randf_range(-0.06, 0.06))
+	if mood in [Mood.THINK, Mood.WAIT, Mood.TYPE]:
+		target += dart * (1.0 - curiosity)
 	gaze_goal = target.lerp(Vector2(-0.92, -0.65), burst_work)
 	gaze = gaze.lerp(gaze_goal, 1.0 - exp(-delta * 23.0))
 	var friendly := mood == Mood.REST and pointer.distance_to(Vector2(345, 165)) < 135.0
@@ -699,7 +745,13 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 			Ending.LONG: leap *= 0.64
 			Ending.RELIEF: leap *= 0.36
 			Ending.PROUD: leap *= 1.08
-	var rub := smoothstep(0.11, 0.4, age) if mood == Mood.STARTLED and confidence < -0.55 else 0.0
+	var hide := mood == Mood.STARTLED and failure_streak >= 3
+	cover = move_toward(cover, smoothstep(0.08, 0.31, age) * (1.0 - smoothstep(0.52, 0.83, age)) if hide else 0.0, delta * 5.0)
+	var point := mood == Mood.WAIT and screen_mode == Screen.SEARCH and age > 1.32 and age < 2.65
+	pointing = move_toward(pointing, 1.0 if point else 0.0, delta * 3.8)
+	var proud := mood == Mood.CELEBRATE and ending == Ending.PROUD and age > 0.82 and age < 1.45
+	high_five = move_toward(high_five, 1.0 if proud else 0.0, delta * 5.0)
+	var rub := smoothstep(0.11, 0.4, age) if mood == Mood.STARTLED and not hide and confidence < -0.55 else 0.0
 	cheek_rub = move_toward(cheek_rub, rub, delta * 3.6)
 	var hello := smoothstep(0.49, 0.86, age) * (1.0 - smoothstep(1.28, 1.75, age)) if mood == Mood.CELEBRATE else 0.0
 	wave = move_toward(wave, hello, delta * 3.5)
@@ -794,6 +846,9 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 		paws[i].position.z = 0.34 + 0.16 * press + 0.28 * wash
 		paws[i].position.y = 1.22 - 0.055 * press + 0.16 * wash + 0.057 * pad_press + 0.054 * shoulder - 0.024 * release + 0.021 * tap
 		paws[i].position.x = side * (0.52 + nap * 0.28) + press * 0.27 + (0.61 * (wash - wipe) if i == 0 else 0.0)
+		var gesture := pointing if i == 0 else high_five
+		paws[i].position += Vector3(-0.28 - side * 0.12, 0.47, 0.23) * cover + Vector3(0, 0.15, 0.12) * cradle
+		paws[i].position += (Vector3(-0.21, 0.09, 0.08) if i == 0 else Vector3(-0.14, 0.09, 0.39)) * gesture
 		paws[i].position = shoulders[i].step(previous_origin, paws[i].position, 52.0 if press > 0.01 else 27.0, delta)
 		paws[i].rotation.x = -0.66 - 0.20 * focus - tap * 0.15 - lift - leap * 1.44 + press * 0.14
 		paws[i].rotation.z = side * (0.12 + leap * 0.68)
@@ -810,6 +865,10 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 			paws[i].rotation.z = lerpf(paws[i].rotation.z, 0.39, cheek_rub)
 			paws[i].rotation.x = lerpf(paws[i].rotation.x, -2.38, wave)
 			paws[i].rotation.z = lerpf(paws[i].rotation.z, 0.82 + 0.14 * sin(time * 16.0), wave)
+		paws[i].rotation.x = lerpf(paws[i].rotation.x, -2.47, cover)
+		paws[i].rotation.z = lerpf(paws[i].rotation.z, 0.0, cover)
+		paws[i].rotation.x = lerpf(paws[i].rotation.x, -1.12 if i == 0 else -2.34, gesture)
+		paws[i].rotation.z = lerpf(paws[i].rotation.z, -1.18 if i == 0 else 0.32, gesture)
 		# Carry the arm back from an interrupted gesture without snapping to the keys.
 		paws[i].rotation = arms[i].step(previous_arm, paws[i].rotation, 70.0 if typing + lift + press > 0.04 else 34.0, delta, 5.9)
 		var wrist := wrists[i]
@@ -855,7 +914,10 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 		paint.set_shader_parameter("paw_contacts", paw_contacts)
 		paint.set_shader_parameter("key_waves", key_waves)
 		paint.set_shader_parameter("sweep_x", sweep_x)
-	var expression := Vector3(joy, maxf(yawn, surprise), nap)
+	var expression := Vector3(joy, maxf(yawn, surprise), maxf(nap, cradle))
+	var fur_offset := clampf(-head_velocity.z * 0.017, -0.04, 0.04)
+	face_paint.set_shader_parameter("fur_sway", fur_offset)
+	(face_paint.next_pass as ShaderMaterial).set_shader_parameter("fur_sway", fur_offset)
 	face_paint.set_shader_parameter("expression", expression)
 	(face_paint.next_pass as ShaderMaterial).set_shader_parameter("expression", expression)
 	face_paint.set_shader_parameter("pad_left", body.transform * paws[0].transform * wrists[0].transform * Vector3(0, -0.15, 0))
@@ -895,6 +957,7 @@ func animate_face(mood: Mood, time: float, age: float, delta: float, blink: floa
 	var settle := 1.0 - exp(-delta * 12.0)
 	lid_drop = lerpf(lid_drop, (0.38 * focus + 0.27 * study + 0.48 * doubt) * (1.0 - peek), settle)
 	pupil = lerpf(pupil, 0.51 + 0.12 * peek + 0.08 * joy - 0.24 * surprise - 0.06 * focus, 1.0 - exp(-delta * 28.0))
+	eye_paint.set_shader_parameter("lid_curve", -1.0 if maxf(sleepy, yawn) > 0.5 else 1.0)
 	eye_paint.set_shader_parameter("reflection", Vector2(-head.rotation.y, head.rotation.x) * 0.31)
 	eye_paint.set_shader_parameter("pupil", pupil)
 	eye_paint.set_shader_parameter("look", gaze * 0.21)
@@ -912,7 +975,8 @@ func animate_face(mood: Mood, time: float, age: float, delta: float, blink: floa
 	tongue.visible = delight > 0.89 or lick > 0.52
 	smile.visible = not gasp.visible or tongue.visible
 	smile.scale.x = 1.0 + 0.14 * joy - 0.18 * focus - 0.21 * doubt
-	smile.scale.y = lerpf(smile.scale.y, 1.0 - 1.85 * droop - 0.45 * focus - 0.52 * study - 1.21 * doubt - 0.52 * puzzled + 0.2 * joy, settle)
+	bend_lips = lerpf(bend_lips, 1.0 - 1.85 * droop - 0.45 * focus - 0.52 * study - 1.21 * doubt - 0.52 * puzzled + 0.2 * joy, settle)
+	lip_paint.set_shader_parameter("smile_bend", bend_lips)
 	smile.rotation.z = lerpf(smile.rotation.z, 0.12 * attitude - 0.09 * study, settle)
 	var squint := clampf(0.32 * joy + 0.85 * delight + 0.88 * knead + 0.29 * lounge, 0.0, 1.0)
 	ear_tilt = lerpf(ear_tilt, 0.62 * droop + 0.46 * surprise - 0.08 * joy - 0.18 * attitude + 0.32 * sleepy, settle)
@@ -929,12 +993,14 @@ func animate_face(mood: Mood, time: float, age: float, delta: float, blink: floa
 		if wake_age < 0.4 and wake_age > 0.0:
 			openness = blink * smoothstep(0.055 + 0.11 * i, 0.28 + 0.11 * i, wake_age)
 		lids[i].rotation.z = PI if maxf(sleepy, yawn) > 0.5 else 0.0
-		lids[i].visible = openness < 0.34
+		var close := 1.0 - smoothstep(0.08, 0.55, openness)
+		lids[i].visible = openness < 0.14
 		eyes[i].visible = not lids[i].visible
-		eyes[i].position = Vector3(side * 0.445 + gaze.x * 0.026, 0.025 + gaze.y * 0.022, 0.803 - side * gaze.x * 0.009)
+		eyes[i].position = Vector3(side * 0.445 + gaze.x * 0.026, 0.025 + gaze.y * 0.022, 0.803 - side * gaze.x * 0.009 + close * 0.023)
 		eyes[i].scale.x = 1.0 - 0.1 * focus + 0.18 * surprise + 0.15 * peek
 		eyes[i].scale.y = maxf(0.09, openness * (1.0 - 0.42 * droop - 0.27 * inspect - 0.25 * doubt * puzzled + 0.32 * surprise + side * (0.16 * puzzled + 0.12 * study)))
-		eyes[i].rotation.z = side * (-0.23 * joy + 0.26 * droop)
+		eyes[i].rotation.z = side * (-0.23 * joy + 0.26 * droop) * (1.0 - close)
+		lids[i].position = eyes[i].position + Vector3(0, 0, 0.005)
 		var flick := sin(PI * clampf((time - twitch_time) / 0.32, 0, 1)) if i == twitch_ear else 0.0
 		var bounce := sin(PI * clampf((age - i * 0.065) / 0.27, 0.0, 1.0)) if mood in [Mood.NOD, Mood.CELEBRATE] else 0.0
 		var tilt := ear_tilt + 0.23 * flick - 0.15 * bounce + i * (0.24 * study + 0.21 * doubt)

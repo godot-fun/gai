@@ -1,5 +1,6 @@
 // Deform only the side silhouette so the eyes and mouth remain seated.
 uniform vec3 expression; // smile, open jaw, resting on paws
+uniform float fur_sway;
 uniform bool cheek_fur = false;
 
 void shape_cheeks(inout vec3 point) {
@@ -8,6 +9,7 @@ void shape_cheeks(inout vec3 point) {
 	float chin = smoothstep(0.45, 0.98, -point.y);
 	point.y += 0.054 * expression.x * cheek * side + chin * (0.07 * expression.z - 0.038 * expression.y);
 	point.x *= 1.0 + 0.028 * expression.z * chin;
+	point.y += fur_sway * point.x * side * cheek;
 	float tuft = max(0.0, cos((point.y + 0.16 + 0.016 * point.x) * 26.0));
 	point.x *= 1.0 + side * cheek * (0.032 + (0.034 - 0.016 * point.y) * tuft * tuft);
 }

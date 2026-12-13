@@ -12,6 +12,8 @@ const PALETTE := [GOLD, MINT, PAPER, CORAL]
 var halo := GradientTexture2D.new()
 var bounds := Vector2.ZERO
 var origin := Vector2.ZERO
+var paw := Vector2.ZERO
+var hit := 0.0
 var unit := 1.0
 var drift := 0.0
 var clock := 0.0
@@ -109,6 +111,18 @@ func _draw() -> void:
 				draw_line(previous, p, Color(VIOLET, 0.49 * ideas * smoothstep(1.7, 2.7, age)), 1.5, true)
 			draw_star(p, 4.4 + sin(clock * 2.0 + i), Color(PAPER, maxf(ideas, sin(PI * merge)) * 0.8))
 			previous = p
+	if hit > 0.05:
+		for i in 3:
+			var ray := Vector2.RIGHT.rotated(-0.58 + i * 0.52)
+			draw_line(paw + ray * 44, paw + ray * (45 + 14 * hit), Color(GOLD, hit), 3.0, true)
+	if mood in [Mood.WAIT, Mood.TYPE] and age > 0.8:
+		var t := fmod(age - 0.8, 3.6)
+		for i in 3:
+			var u := t - i * 0.14
+			if u > 0.0 and u < 1.0:
+				var p := Vector2(127, 273).lerp(Vector2(212, 228), u if mood == Mood.WAIT else 1.0 - u)
+				p.y -= sin(PI * u) * 22
+				draw_circle(p, 3.2 - i * 0.55, Color(PAPER, sin(PI * u) * 0.78), true, -1, true)
 	draw_symbol()
 	pass
 

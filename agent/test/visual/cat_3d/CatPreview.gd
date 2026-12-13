@@ -19,6 +19,8 @@ var sizes := OptionButton.new()
 var background := OptionButton.new()
 var timeline := HSlider.new()
 var status := Label.new()
+var plot := Control.new()
+var samples := PackedFloat32Array()
 var metrics := Label.new()
 var pose_ms := 0.0
 var cpu_us := 0
@@ -52,7 +54,7 @@ func _ready() -> void:
 	layout.add_child(heading)
 	var controls := HFlowContainer.new()
 	layout.add_child(controls)
-	for item in Mood.keys() + TOOLS + IDLE.keys() + ENDINGS + ["Rapid", "Retry", "Repeated failure", "Wake", "Insight", "Long wait"]:
+	for item in Mood.keys() + TOOLS + IDLE.keys() + ENDINGS + ["Rapid", "Retry", "Repeated failure", "Cover", "Wake", "Insight", "Long wait"]:
 		choice.add_item(item)
 	for value in SPEEDS:
 		speed.add_item(str(value) + "x")
@@ -92,6 +94,9 @@ func _ready() -> void:
 	metrics.add_theme_font_size_override("font_size", 14)
 	metrics.modulate = Color("a7cfe3")
 	layout.add_child(metrics)
+	plot.custom_minimum_size.y = 24
+	plot.draw.connect(draw_motion)
+	layout.add_child(plot)
 	timeline.min_value = 1
 	timeline.step = 1
 	timeline.value_changed.connect(seek)
@@ -102,6 +107,8 @@ func _ready() -> void:
 	background.item_selected.connect(change_background)
 	change_background(0)
 	restart()
+	if "--check-cat" in OS.get_cmdline_user_args():
+		check_frames.call_deferred()
 	pass
 
 
@@ -135,7 +142,18 @@ func replay() -> void:
 	pass
 
 
+func draw_motion() -> void:
+	var points := PackedVector2Array()
+	for i in samples.size():
+		points.append(Vector2(plot.size.x * i / 119.0, 23 - minf(22, samples[i] * 3)))
+	if points.size() > 1:
+		plot.draw_polyline(points, metrics.modulate, 1.5, true)
+	pass
+
+
 func restart() -> void:
+	samples.clear()
+	plot.queue_redraw()
 	if is_instance_valid(cat):
 		cat.free()
 	cat = Cat3D.new()
@@ -160,6 +178,9 @@ func restart() -> void:
 		cat.failures = 1 if scenario == "Relief" else 0
 		cat.successes = 5 if scenario == "Proud" else 1
 		cat.react(Mood.CELEBRATE)
+	elif scenario == "Cover":
+		cat.actor.failure_streak = 2
+		cat.react(Mood.STARTLED)
 	elif scenario == "Wake":
 		cat.age = 181.0
 	elif scenario == "Insight":
@@ -232,6 +253,10 @@ func advance_frame() -> void:
 		pose_ms = (cat.last_pose_time - previous) * 1000.0
 		var after := cat.camera.unproject_position(cat.actor.head.global_position)
 		head_pixel_step = before.distance_to(after) / Cat3D.RENDER_SUPERSAMPLING
+		samples.append(head_pixel_step)
+		if samples.size() > 120:
+			samples.remove_at(0)
+		plot.queue_redraw()
 	frame += 1
 	timeline.set_value_no_signal(frame)
 	status.text = "%s    %.2f s    #%d" % [scenario, frame * STEP, frame]
@@ -246,4 +271,38 @@ func save_frame() -> void:
 	var path := folder.path_join("%s_%d_%d.png" % [scenario, frame, Time.get_ticks_usec()])
 	var error := view.get_texture().get_image().save_png(path)
 	status.text = path if error == OK else error_string(error)
+	pass
+
+
+## Run with a GPU and -- --check-cat. Texture readback stays out of normal playback.
+func check_frames() -> void:
+	play.button_pressed = true
+	var errors := 0
+	var count := 0
+	var cases := {"Rapid": 120, "Grep": 180, "Read": 300, "THINK": 390, "Cover": 60, "Proud": 120, "Wake": 120}
+	for resolution in SIZES:
+		view.size = resolution
+		for i in choice.item_count:
+			if not cases.has(choice.get_item_text(i)):
+				continue
+			choice.select(i)
+			restart()
+			for j in cases[scenario]:
+				if j > 0:
+					advance_frame()
+				if scenario == "Rapid" and not cat.active_tools.is_empty() and cat.bubble.mood == Mood.NOD:
+					errors += 1
+				if j % 12 != 0:
+					continue
+				await RenderingServer.frame_post_draw
+				var image := cat.stage.get_texture().get_image()
+				var bounds := Rect2i(Vector2i.ZERO, image.get_size()).grow(-1)
+				var area := image.get_used_rect()
+				var clipped := not area.has_area() or not bounds.encloses(area)
+				if clipped or not Rect2(Vector2.ZERO, cat.bubble.size).encloses(cat.bubble.panel_rect):
+					print("CAT CHECK failed ", resolution, " ", scenario, " ", frame, " ", area, " ", cat.bubble.panel_rect)
+					errors += 1
+				count += 1
+	print("CAT CHECK frames=", count, " errors=", errors)
+	gdf.shutdown(1 if errors else 0)
 	pass

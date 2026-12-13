@@ -7,6 +7,8 @@ uniform vec3 screen_light = vec3(0.0);
 uniform float pupil = 0.51;
 uniform vec2 look;
 uniform float lid_drop;
+uniform float lid_curve = 1.0;
+uniform float smile_bend = 1.0;
 uniform float lower_lid;
 uniform float star_eye;
 uniform vec2 bell_center = vec2(0.0, 0.45);
@@ -42,6 +44,13 @@ void vertex() {
 		VERTEX.x *= 0.93 + 0.54 * VERTEX.y;
 	}
 	local = VERTEX;
+	if (pattern == 11) {
+		VERTEX.y += (smile_bend - 1.0) * (VERTEX.y - NORMAL.y * 0.016);
+	}
+	if (pattern == 7) {
+		float height = max(0.016, length(MODEL_MATRIX[1].xyz));
+		VERTEX.y += (1.0 - smoothstep(0.026, 0.10, height)) * lid_curve * (0.031 - 0.058 * local.x * local.x) / height;
+	}
 	stage_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (pattern == 3) {
 		local.y = curve_tail(VERTEX, NORMAL);
@@ -155,6 +164,8 @@ void fragment() {
 		sheen += mix(vec3(0.37, 0.23, 0.09), vec3(0.26, 0.24, 0.20), c.b) * rim;
 	}
 	if (pattern == 1) {
+		float mask = (1.0 - smoothstep(0.33, 0.78, length(local.xy * vec2(1.0, 1.45)))) * smoothstep(0.25, 0.7, local.z);
+		tint = mix(tint, vec3(1.0, 0.96, 0.93), mask * 0.38);
 		float pad_distance = min(distance(stage_pos, pad_left), distance(stage_pos, pad_right));
 		float occlusion = 1.0 - smoothstep(0.21, 0.42, pad_distance);
 		c *= mix(vec3(1.0), vec3(0.85, 0.67, 0.61), occlusion);
@@ -197,6 +208,8 @@ void fragment() {
 		float glint = 1.0 - smoothstep(0.21, 0.28, length((uv - vec2(-0.29, 0.32)) * vec2(1.0, 1.35)));
 		glint += 1.0 - smoothstep(0.072, 0.14, length((uv - vec2(0.34, -0.29)) * vec2(1.0, 1.35)));
 		c = mix(c, vec3(1.0, 0.96, 0.9), glint) * (1.0 - smoothstep(lid - 0.14, lid, local.y));
+		sheen += screen_light * (1.0 - smoothstep(0.04, 0.16, abs(length(uv) - 0.73))) * smoothstep(0.1, 0.6, -uv.x);
+		c *= 1.0 - 0.26 * smoothstep(lid - 0.38, lid, local.y);
 		vec2 ray = abs(uv);
 		float star = dot(sqrt(ray), vec2(1.0));
 		c = mix(c, vec3(1.0, 0.89, 0.45), star_eye * (1.0 - smoothstep(0.65, 0.77, star)));

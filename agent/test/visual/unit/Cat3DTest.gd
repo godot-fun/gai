@@ -36,8 +36,8 @@ static func tool_bubble_priority_test() -> void:
 	cat.on_tool_execution_start(1, "a", "read_file", {})
 	cat.on_tool_execution_end(1, "a", "", AgentToolResult.ok("ok"))
 	cat.on_tool_execution_start(1, "b", "write_file", {})
-	assert(cat.status_mood() == Cat3D.Mood.NOD)
-	assert(cat.status_tool() == "Read File")
+	assert(cat.status_mood() == Cat3D.Mood.PRESS)
+	assert(cat.status_tool() == "Write File")
 	cat.on_tool_execution_end(1, "b", "", AgentToolResult.error("failed"))
 	cat.on_tool_execution_start(2, "a", "search", {})
 	cat.on_tool_execution_end(2, "a", "", AgentToolResult.ok("ok"))
@@ -338,8 +338,8 @@ static func bubble_burst_test() -> void:
 	bubble.present(Cat3D.Mood.PRESS, "Read", 1.5)
 	bubble.present(Cat3D.Mood.NOD, "Read", 1.55)
 	bubble.present(Cat3D.Mood.NOD, "Glob", 1.6)
-	assert(bubble.tool == "Glob" and bubble.changed_at == 1.5)
-	assert(bubble.started == 1.0 and bubble.previous_mood == Cat3D.Mood.THINK)
+	assert(bubble.tool == "Glob" and bubble.detail_at == 1.6)
+	assert(bubble.started == 1.0 and bubble.title_at == 1.55)
 	bubble.free()
 	pass
 
@@ -589,4 +589,24 @@ static func burst_priority_test() -> void:
 	cat.on_agent_start(2)
 	assert(not cat.continuing_work(Cat3D.Mood.PRESS))
 	cat.free()
+	pass
+
+
+static func expressive_gestures_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.update_monitor(Cat3D.Mood.WAIT, "Grep", 0.1)
+	actor.pose(Cat3D.Mood.WAIT, 1.9, 1.9, 0.4)
+	assert(actor.pointing > 0.9)
+	for i in 3:
+		actor.pose(Cat3D.Mood.PRESS, 2.0 + i, 0.1, 0.3)
+		actor.pose(Cat3D.Mood.STARTLED, 2.4 + i, 0.4, 0.4)
+		assert((actor.cover > 0.9) == (i == 2))
+	assert(is_zero_approx(actor.pointing))
+	actor.pose(Cat3D.Mood.NOD, 5.0, 0.3, 0.3)
+	assert(actor.failure_streak == 0 and is_zero_approx(actor.cover))
+	actor.ending = Cat3D.Actor.Ending.PROUD
+	actor.pose(Cat3D.Mood.CELEBRATE, 6.1, 1.1, 0.3)
+	assert(actor.high_five > 0.9)
+	actor.free()
 	pass

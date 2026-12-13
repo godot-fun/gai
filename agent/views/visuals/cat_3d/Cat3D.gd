@@ -118,6 +118,8 @@ func on_agent_start(_session_id: int) -> void:
 	task_started = elapsed
 	last_tool_at = -10.0
 	burst_until = -10.0
+	if actor != null:
+		actor.failure_streak = 0
 	failures = 0
 	successes = 0
 	active_tools.clear()
@@ -209,13 +211,17 @@ func advance(delta: float) -> void:
 
 
 func status_mood() -> Actor.Mood:
+	if result_left > 0.0 and result_failed:
+		return Mood.STARTLED
+	if not active_tools.is_empty():
+		return Mood.PRESS if mood == Mood.PRESS else Mood.WAIT
 	if result_left > 0.0:
-		return Mood.STARTLED if result_failed else Mood.NOD
+		return Mood.NOD
 	return mood
 
 
 func status_tool() -> String:
-	if result_left > 0.0:
+	if result_left > 0.0 and (result_failed or active_tools.is_empty()):
 		return result_name
 	return "" if active_tools.is_empty() else active_tools.values().back()
 
@@ -229,12 +235,14 @@ func _process(delta: float) -> void:
 	frame_time += delta
 	var rate := actor.frame_rate(mood, age, elapsed)
 	# Carry time within a cadence, never carry a partial fast tick into a slower one.
-	if rate < target_rate:
+	if rate < target_rate and last_pose_time > 0.0:
 		frame_time = elapsed - last_pose_time
 	target_rate = rate
 	var interval := 1.0 / rate
 	if frame_time + 0.000001 >= interval:
 		var pose := Mood.REST if mood == Mood.NOD and status_mood() == Mood.STARTLED else mood
+		if mood == Mood.NOD and not active_tools.is_empty():
+			pose = Mood.WAIT
 		var mouse := get_local_mouse_position()
 		actor.observe_pointer((mouse - screen.position) / effects.unit, Rect2(Vector2.ZERO, size).has_point(mouse), elapsed)
 		actor.update_monitor(status_mood(), status_tool(), elapsed - last_pose_time)
@@ -244,12 +252,20 @@ func _process(delta: float) -> void:
 		effects.relief = actor.relief
 		effects.present(pose, elapsed, age, elapsed - last_pose_time, actor.sleep_depth)
 		frame_camera(elapsed - last_pose_time)
+		var face := project(actor.head.global_position)
+		var overlap := 1.0 - smoothstep(283.0, 346.0, face.x)
+		bubble.clearance = lerpf(bubble.clearance, maxf(overlap, actor.inspect), 1.0 - exp(-(elapsed - last_pose_time) * 19.0))
 		last_pose_time = elapsed
-		bubble.clearance = actor.inspect
+		effects.paw = project(actor.wrists[1].global_position)
+		effects.hit = actor.high_five
 		bubble.present(status_mood(), status_tool(), elapsed, actor.sleep_depth)
 		frame_time = fmod(maxf(0.0, frame_time - interval), interval)
 		stage.render_target_update_mode = SubViewport.UPDATE_ONCE
 	pass
+
+
+func project(point: Vector3) -> Vector2:
+	return camera.unproject_position(point) * STAGE_SIZE / Vector2(stage.size)
 
 
 func frame_camera(delta: float) -> void:
@@ -262,6 +278,6 @@ func frame_camera(delta: float) -> void:
 	elif mood == Mood.STARTLED:
 		zoom = 0.065
 	camera.size = lerpf(camera.size, CAMERA_SIZE + zoom, blend)
-	camera.position.x = lerpf(camera.position.x, -0.032 * actor.focus, blend)
+	camera.position.x = lerpf(camera.position.x, 0.063 * actor.focus + 0.068 * maxf(0.0, actor.tail_pose.x), blend)
 	camera.position.y = lerpf(camera.position.y, 3.55 - 0.047 * actor.enter_press, blend)
 	pass

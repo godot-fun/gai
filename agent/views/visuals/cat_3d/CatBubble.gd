@@ -15,10 +15,10 @@ var mood := Mood.REST
 var tool := ""
 var clock := 0.0
 var started := 0.0
-var previous_mood := Mood.REST
-var previous_tool := ""
-var changed_at := -1.0
+var title_at := -1.0
+var detail_at := -1.0
 var clearance := 0.0
+var panel_rect := Rect2()
 var detail_weight := 0.0
 var sleeping := false
 var panel := StyleBoxFlat.new()
@@ -32,13 +32,13 @@ func _ready() -> void:
 
 
 func present(next: int, name_text: String, seconds: float, sleep_depth: float = 0.0) -> void:
-	if LABELS.get(next) != LABELS.get(mood) or name_text != tool:
+	# Paint exactly one label per row, even on consecutive tool changes.
+	if LABELS.get(next) != LABELS.get(mood):
+		title_at = seconds
 		if not LABELS.has(mood):
 			started = seconds
-		if seconds - changed_at >= 0.16 or not LABELS.has(previous_mood) or not LABELS.has(mood):
-			previous_mood = mood
-			previous_tool = tool
-			changed_at = seconds
+	if name_text != tool:
+		detail_at = seconds
 	var weight := 0.0 if name_text.is_empty() else smoothstep(230.0, 320.0, size.x)
 	detail_weight = lerpf(detail_weight, weight, 1.0 - exp(-18.0 * (seconds - clock)))
 	mood = next
@@ -68,7 +68,7 @@ func _draw() -> void:
 	# Fit geometry and rasterize text at the actual pixel size in compact windows.
 	var unit := size.x / design_width
 	var rise := 10 * exp(-age * 12) * cos(age * 22)
-	var center := Vector2((107 - 6 * clearance) * unit, (112 - 37 * clearance + rise + 4 * sin(clock * 3)) * unit).round()
+	var center := Vector2((107 - 4 * clearance) * unit, (112 - 44 * clearance + rise + 4 * sin(clock * 3)) * unit).round()
 	draw_set_transform(center, 0)
 	var height := (38.0 + 11.0 * detail_weight) * unit
 	var border := maxi(1, roundi(ControlSize.BORDER_LG * unit))
@@ -83,38 +83,33 @@ func _draw() -> void:
 		draw_circle(point, radius + border, INK, true, -1, true)
 		draw_circle(point, radius, PAPER, true, -1, true)
 	var half_width := (91.0 + 8.0 * detail_weight) * unit
-	draw_style_box(panel, Rect2(-half_width, -height, half_width * 2, height * 2))
+	var extent := Vector2(half_width, height)
+	panel_rect = Rect2(center - extent, 2 * extent)
+	draw_style_box(panel, Rect2(-extent, 2 * extent))
 	if mood == Mood.CELEBRATE:
 		var star := Vector2(half_width - 10 * unit, -height + 4 * unit)
 		var points := PackedVector2Array()
 		for i in 8:
 			points.append(star + Vector2.UP.rotated(i * PI / 4.0) * (14 if i % 2 == 0 else 4) * unit)
 		draw_colored_polygon(points, Color("ffb432"))
-	var fade := smoothstep(0.0, 0.16, clock - changed_at) if LABELS.has(previous_mood) else 1.0
-	if fade < 1.0:
-		draw_content(previous_mood, previous_tool, unit, 1.0 - fade, -5 * fade)
-	draw_content(mood, tool, unit, fade, 5 * (1.0 - fade))
-	pass
-
-
-func draw_content(state: int, name_text: String, unit: float, alpha: float, shift: float) -> void:
-	var y := (shift - 13.0 * detail_weight) * unit
-	if alpha > 0.0:
-		draw_icon(Vector2(-62 * unit, y), unit, state, alpha)
-	var title := I18n.t("agent.visuals.cat_" + LABELS[state])
+	var y := -13.0 * detail_weight * unit
+	var pulse := 1.0 + 0.08 * sin(PI * clampf((clock - title_at) / 0.19, 0.0, 1.0))
+	draw_icon(Vector2(-62 * unit, y), unit * pulse, mood, 1.0)
+	var title := I18n.t("agent.visuals.cat_" + LABELS[mood])
 	var font := Fonts.bold()
 	var pixels := maxi(9, roundi(26 * unit))
 	var width := 124 * unit
 	while pixels > roundi(Typography.LABEL_LARGE * unit) and font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width:
 		pixels -= 1
-	draw_string(font, Vector2(-34 * unit, y + pixels * 0.35).round(), title, HORIZONTAL_ALIGNMENT_CENTER, width, pixels, Color(INK, alpha))
-	if not name_text.is_empty() and detail_weight > 0.56:
-		var detail := name_text if name_text.length() <= 24 else name_text.left(23) + "…"
+	draw_string(font, Vector2(-34 * unit, y + pixels * 0.35).round(), title, HORIZONTAL_ALIGNMENT_CENTER, width, pixels, INK)
+	if not tool.is_empty() and detail_weight > 0.56:
+		var shift := 3.0 * (1.0 - smoothstep(0.0, 0.11, clock - detail_at))
+		var detail := tool if tool.length() <= 24 else tool.left(23) + "…"
 		var small := Fonts.medium()
 		var detail_size := maxi(9, roundi(21 * unit))
 		while detail.length() > 1 and small.get_string_size(detail, HORIZONTAL_ALIGNMENT_LEFT, -1, detail_size).x > 166 * unit:
 			detail = detail.left(detail.length() - 2) + "…"
-		draw_string(small, (Vector2(-85, 29 + shift) * unit).round(), detail, HORIZONTAL_ALIGNMENT_CENTER, 170 * unit, detail_size, Color("705364", alpha * smoothstep(0.56, 1.0, detail_weight)))
+		draw_string(small, (Vector2(-85, 29 + shift) * unit).round(), detail, HORIZONTAL_ALIGNMENT_CENTER, 170 * unit, detail_size, Color("705364", smoothstep(0.56, 1.0, detail_weight)))
 	pass
 
 
