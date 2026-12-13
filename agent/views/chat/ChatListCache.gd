@@ -3,7 +3,7 @@ extends RefCounted
 
 ## Retains one chat-list control tree per recently viewed session.
 
-const MAX_SIZE: int = 8
+const MAX_SIZE: int = 4
 
 
 var chat_lists: LruCacheInt = LruCacheInt.new(MAX_SIZE)
