@@ -157,3 +157,75 @@ static func pose_continuity_test() -> void:
 	assert(actor.paw_lift < 0.01)
 	actor.free()
 	pass
+
+
+static func work_gestures_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	var step := 1.0 / 30.0
+	actor.pose(Cat3D.Mood.THINK, 2.5, 2.5, 0.8)
+	assert(actor.paws[0].rotation.x < -2.0)
+	for i in 12:
+		var age := (i + 1) * step
+		actor.pose(Cat3D.Mood.PRESS, 2.5 + age, age, step)
+	assert(actor.keys[8].position.y < 0.46 and is_zero_approx(actor.chin_rest))
+	actor.pose(Cat3D.Mood.TYPE, 8.4, 5.5, 0.5)
+	assert(actor.peek > 0.95 and actor.typing < 0.05)
+	actor.pose(Cat3D.Mood.TYPE, 9.4, 6.5, 0.5)
+	assert(actor.peek < 0.05)
+	actor.free()
+	pass
+
+
+static func reaction_memory_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	for i in 6:
+		actor.pose(Cat3D.Mood.STARTLED, i * 0.1, i * 0.1, 0.1)
+	assert(actor.attitude < -0.3 and actor.confidence > -0.5)
+	actor.pose(Cat3D.Mood.WAIT, 0.8, 0.2, 0.2)
+	actor.pose(Cat3D.Mood.STARTLED, 1.0, 0.2, 0.2)
+	assert(actor.confidence < -0.8)
+	actor.pose(Cat3D.Mood.NOD, 1.5, 0.5, 0.5)
+	assert(actor.attitude > 0.6)
+	actor.pose(Cat3D.Mood.REST, 15.0, 13.5, 13.5)
+	assert(is_zero_approx(actor.attitude))
+	actor.free()
+	pass
+
+
+static func monitor_light_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.update_monitor(Cat3D.Mood.NOD, "", 0.1)
+	var mint := actor.screen_light
+	assert(mint.y > mint.x and mint.y > mint.z)
+	actor.update_monitor(Cat3D.Mood.STARTLED, "", 0.01)
+	assert(actor.screen_light.y > actor.screen_light.x)
+	actor.update_monitor(Cat3D.Mood.STARTLED, "", 0.15)
+	assert(actor.screen_light.x > actor.screen_light.y)
+	var peak := actor.screen_light.length()
+	actor.update_monitor(Cat3D.Mood.STARTLED, "", 1.5)
+	assert(actor.screen_light.length() < peak * 0.2)
+	actor.update_monitor(Cat3D.Mood.REST, "", 1.0)
+	assert(actor.screen_light.is_zero_approx())
+	actor.free()
+	pass
+
+
+static func happy_blush_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	actor.pose(Cat3D.Mood.NOD, 0.3, 0.3, 0.3)
+	assert(is_zero_approx(actor.blush))
+	actor.pose(Cat3D.Mood.PRESS, 0.8, 0.4, 0.5)
+	actor.pose(Cat3D.Mood.NOD, 1.1, 0.3, 0.3)
+	assert(actor.blush > 0.4)
+	actor.pose(Cat3D.Mood.STARTLED, 1.4, 0.3, 0.3)
+	assert(is_zero_approx(actor.blush))
+	actor.pose(Cat3D.Mood.CELEBRATE, 1.8, 0.4, 0.4)
+	assert(actor.blush == 1.0)
+	actor.pose(Cat3D.Mood.CELEBRATE, 3.0, 1.6, 1.2)
+	assert(is_zero_approx(actor.blush))
+	actor.free()
+	pass

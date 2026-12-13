@@ -3,8 +3,9 @@ render_mode unshaded;
 
 uniform vec3 pigment : source_color;
 uniform int pattern = 0;
-uniform float screen_light = 0.0;
-uniform vec2 paw_height;
+uniform vec3 screen_light = vec3(0.0);
+uniform float blush = 0.0;
+uniform vec4 paw_contacts;
 varying vec3 stage_pos;
 varying vec3 local;
 
@@ -24,7 +25,12 @@ void fragment() {
 	if (pattern == 1) {
 		vec2 p = vec2(abs(local.x), local.y);
 		float bib = length(vec2(p.x, (p.y + 0.96) * 1.12));
+		// Short tufts along the cream cheek boundary.
+		bib += smoothstep(0.32, 0.58, p.x) * 0.034 * sin(46.0 * p.x + 12.0 * p.y);
+		c = mix(c, vec3(1.0, 0.65, 0.19), 0.36 * smoothstep(0.22, 0.87, p.y));
 		c = mix(vec3(1.0, 0.91, 0.74), c, smoothstep(0.89, 0.91, bib));
+		float cheek_dist = length((p - vec2(0.57, -0.19)) * vec2(5.2, 8.8));
+		c = mix(c, vec3(1.0, 0.27, 0.35), blush * 0.78 * (1.0 - smoothstep(0.22, 1.0, cheek_dist)));
 		float streak = min(length(vec2(p.x * 12.0, (p.y - 0.95) * 1.83)),
 			length(vec2((p.x - 0.21 - p.y * 0.12) * 13.0, (p.y - 0.96) * 2.2)));
 		float cheek = length(vec2((p.x - 1.0) * 4.7, (abs(p.y + 0.02) - 0.14) * 17.0));
@@ -46,6 +52,13 @@ void fragment() {
 	if (pattern == 2) {
 		// Collar and chin occlusion on the chest.
 		c *= mix(vec3(1.0), vec3(0.79, 0.60, 0.55), smoothstep(0.23, 0.53, local.y));
+		float bell = length((local.xy - vec2(0.0, 0.45)) * vec2(3.9, 4.2));
+		c *= 0.68 + 0.32 * smoothstep(0.32, 1.0, bell);
+	}
+	if (pattern == 4) {
+		float crease = abs(abs(local.x) - 0.30 + 0.09 * local.y);
+		float toes = (1.0 - smoothstep(0.012, 0.085, crease)) * smoothstep(0.74, 0.92, -local.y);
+		c = mix(c, vec3(0.53, 0.27, 0.17), toes * 0.54);
 	}
 	if (pattern == 5 && NORMAL.y > 0.5) {
 		vec2 d = abs(stage_pos.xz - vec2(0.38, 1.24)) - vec2(1.0, 0.32);
@@ -54,8 +67,8 @@ void fragment() {
 		c *= 0.62 + 0.38 * smoothstep(0.0, 0.21, min(keyboard, stand - 0.21));
 	}
 	if (pattern == 6) {
-		vec2 dx = abs(vec2(stage_pos.x) - vec2(-0.14, 0.90));
-		vec2 contact = (1.0 - smoothstep(vec2(0.66), vec2(1.02), paw_height))
+		vec2 dx = abs(vec2(stage_pos.x) - paw_contacts.xy);
+		vec2 contact = (1.0 - smoothstep(vec2(0.66), vec2(1.02), paw_contacts.zw))
 			* (1.0 - smoothstep(vec2(0.08), vec2(0.36), dx));
 		c *= 1.0 - 0.32 * max(contact.x, contact.y);
 	}
@@ -64,8 +77,24 @@ void fragment() {
 		vec3 n = normalize(NORMAL);
 		tint *= mix(vec3(0.99, 0.89, 0.82), vec3(1.0), smoothstep(0.43, 0.48, light));
 		sheen += vec3(0.19, 0.13, 0.07) * (1.0 - smoothstep(0.08, 0.38, n.z));
-		float bounce = max(dot(n, normalize(vec3(-0.75, -0.52, 0.4))), 0.0);
-		sheen += vec3(0.008, 0.07, 0.16) * screen_light * bounce * bounce;
+	}
+	if (pattern == 1 || pattern == 4) {
+		vec3 to_panel = vec3(-1.49, 1.15, 1.35) - stage_pos;
+		vec3 incoming = mat3(VIEW_MATRIX) * normalize(to_panel);
+		float bounce = max(dot(normalize(NORMAL), incoming), 0.0);
+		float falloff = 1.0 - smoothstep(1.3, 3.2, length(to_panel));
+		float pool = bounce * falloff;
+		c *= 1.0 - 0.45 * length(screen_light) * pool;
+		sheen += screen_light * pool * 1.4;
+	}
+	if (pattern == 7) {
+		// Amber iris under a dark upper lid, with two raised catchlights.
+		float radius = length(local.xy);
+		float iris = smoothstep(0.48, 0.61, radius) * (1.0 - smoothstep(0.83, 0.94, radius));
+		float amber = smoothstep(-0.12, 0.83, -local.y);
+		c = mix(vec3(0.029, 0.012, 0.028), mix(pigment, vec3(0.74, 0.28, 0.055), amber), iris);
+		sheen = screen_light * iris * amber * 0.62;
+		tint = vec3(1.0);
 	}
 	ALBEDO = c * tint + sheen;
 }
