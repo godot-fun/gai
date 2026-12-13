@@ -178,6 +178,7 @@
     },
     "visuals": {
       "cat_thinking": "思考中",
+      "cat_parallel": "%d 个工具",
       "cat_running": "执行中",
       "cat_success": "执行成功",
       "cat_failure": "执行失败",

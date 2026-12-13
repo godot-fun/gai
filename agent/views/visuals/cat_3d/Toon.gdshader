@@ -4,6 +4,9 @@ render_mode unshaded;
 uniform vec3 pigment : source_color;
 uniform int pattern = 0;
 uniform vec3 screen_light = vec3(0.0);
+uniform float concentration;
+uniform float whisker_flex;
+uniform vec3 body_shadow;
 uniform float pupil = 0.51;
 uniform vec2 look;
 uniform float lid_drop;
@@ -47,12 +50,20 @@ void vertex() {
 	if (pattern == 9) {
 		VERTEX.x *= 0.93 + 0.54 * VERTEX.y;
 	}
+	float compact = 1.0 - smoothstep(400.0, 800.0, VIEWPORT_SIZE.y);
+	if (pattern == 14 || pattern == 15) {
+		float tip = 0.5 + (pattern == 14 ? -0.5 : 0.5) * VERTEX.x;
+		VERTEX.y *= (1.25 - 0.78 * tip) * (1.0 + 0.26 * compact);
+		VERTEX.y += tip * tip * (whisker_flex - 1.82);
+	}
 	local = VERTEX;
 	if (pattern == 11) {
+		VERTEX.xy += NORMAL.xy * (0.005 * compact);
 		VERTEX.y += smirk * local.x * abs(local.x);
 		VERTEX.y += (smile_bend - 1.0) * (VERTEX.y - NORMAL.y * 0.016);
 	}
 	if (pattern == 7) {
+		VERTEX.xy *= 1.0 + 0.058 * compact;
 		float height = max(0.016, length(MODEL_MATRIX[1].xyz));
 		VERTEX.y += (1.0 - smoothstep(0.026, 0.10, height)) * lid_curve * (0.031 - 0.058 * local.x * local.x) / height;
 	}
@@ -77,6 +88,10 @@ void fragment() {
 		bib += smoothstep(0.32, 0.58, p.x) * 0.034 * sin(46.0 * p.x + 12.0 * p.y);
 		c = mix(c, vec3(1.0, 0.65, 0.19), 0.36 * smoothstep(0.22, 0.87, p.y));
 		c = mix(vec3(1.0, 0.91, 0.74), c, smoothstep(0.89, 0.91, bib));
+		float muzzle = length((p - vec2(0.081, -0.205)) * vec2(6.9, 8.8));
+		c = mix(c, vec3(1.0, 0.97, 0.84), 0.64 * (1.0 - smoothstep(0.46, 1.0, muzzle)));
+		float nose = length((p - vec2(0.0, -0.119)) * vec2(10.8, 23.0));
+		c *= 0.83 + 0.17 * smoothstep(0.04, 1.0, nose);
 		float arc = abs(p.y - 0.716 + p.x * p.x * 0.49);
 		float lock = (1.0 - smoothstep(0.008, 0.041, arc)) * smoothstep(0.41, 0.47, p.x)
 			* (1.0 - smoothstep(0.59, 0.69, p.x)) * smoothstep(0.36, 0.65, local.z);
@@ -84,7 +99,7 @@ void fragment() {
 		float cheek_dist = length((p - vec2(0.57, -0.19)) * vec2(5.2, 8.8));
 		c = mix(c, vec3(1.0, 0.27, 0.35), blush * 0.78 * (1.0 - smoothstep(0.22, 1.0, cheek_dist)));
 		float streak = min(length(vec2(p.x * 12.0, (p.y - 0.95) * 1.83)),
-			length(vec2((p.x - 0.21 - p.y * 0.12) * 13.0, (p.y - 0.96) * 2.2)));
+			length(vec2((p.x - 0.21 - p.y * 0.12 + 0.022 * sin(p.y * 6.1)) * 13.0, (p.y - 0.96) * 2.2)));
 		float cheek = length(vec2((p.x - 1.0) * 4.7, (abs(p.y + 0.02) - 0.14) * 17.0));
 		c = mix(vec3(0.68, 0.135, 0.042), c, smoothstep(0.91, 1.04, min(streak, cheek)));
 	}
@@ -129,6 +144,8 @@ void fragment() {
 		pad = min(pad, length(palm - vec2(0.49, 0.12)) - 0.13);
 		float reveal = smoothstep(0.0, 0.35, -normalize(MODEL_MATRIX[1].xyz).y);
 		c = mix(c, vec3(1.0, 0.43, 0.41), reveal * (1.0 - smoothstep(-0.025, 0.015, pad)) * smoothstep(0.35, 0.58, -local.y));
+		float pad_edge = smoothstep(-0.14, -0.02, pad) * (1.0 - smoothstep(-0.02, 0.04, pad));
+		c *= 1.0 - 0.18 * pad_edge * reveal * smoothstep(0.35, 0.58, -local.y);
 		float crease = abs(abs(local.x) - 0.30 + 0.09 * local.y);
 		float toes = (1.0 - smoothstep(0.012, 0.085, crease)) * smoothstep(0.74, 0.92, -local.y);
 		c = mix(c, vec3(0.53, 0.27, 0.17), toes * 0.54 * (1.0 - reveal));
@@ -144,6 +161,13 @@ void fragment() {
 	}
 	if (pattern == 5 && NORMAL.y > 0.5) {
 		vec2 d = abs(stage_pos.xz - vec2(0.38, 1.24)) - vec2(1.0, 0.32);
+		float airborne = smoothstep(0.0, 0.27, body_shadow.y);
+		vec2 offset = stage_pos.xz - vec2(body_shadow.x + 0.12, 0.53);
+		float shadow = length(offset * vec2(0.87, 1.61));
+		float pads = min(length(stage_pos.xz - pad_left.xz) + pad_left.y * 0.23,
+			length(stage_pos.xz - pad_right.xz) + pad_right.y * 0.23);
+		c *= 1.0 - (0.33 - airborne * 0.23) * (1.0 - smoothstep(0.25, 1.1, shadow));
+		c *= 0.8 + 0.2 * smoothstep(0.17, 0.59, pads);
 		float keyboard = length(max(d, vec2(0.0)));
 		float stand = length((stage_pos.xz - vec2(-1.49, 0.9)) * vec2(0.7, 1.0));
 		c *= 0.62 + 0.38 * smoothstep(0.0, 0.21, min(keyboard, stand - 0.21));
@@ -212,13 +236,13 @@ void fragment() {
 	}
 	if (pattern == 7) {
 		// Keep catchlights inside the moving upper lid.
-		float lid = 1.03 - lid_drop - 0.23 * local.x * local.x;
+		float lid = 1.03 - lid_drop - (0.29 + concentration * 0.074) * local.x * local.x;
 		float bottom = -1.03 + lower_lid + 0.17 * local.x * local.x;
 		if (local.y > lid || local.y < bottom) {
 			discard;
 		}
 		vec2 uv = local.xy - look;
-		float iris = smoothstep(pupil, pupil + 0.1, length(uv)) * (1.0 - smoothstep(0.83, 0.94, length(local.xy)));
+		float iris = smoothstep(pupil, pupil + 0.1, length(uv * vec2(1.0 + 0.27 * concentration, 1.0 - 0.12 * concentration))) * (1.0 - smoothstep(0.83, 0.94, length(local.xy)));
 		float amber = smoothstep(-0.12, 0.83, -local.y);
 		c = mix(vec3(0.029, 0.012, 0.028), mix(pigment, vec3(0.74, 0.28, 0.055), amber), iris);
 		float honey = smoothstep(0.28, 0.75, -uv.y) * iris;
@@ -236,6 +260,9 @@ void fragment() {
 		c = mix(c, vec3(1.0, 0.96, 0.9), glint) * (1.0 - smoothstep(lid - 0.14, lid, local.y));
 		sheen += screen_light * (1.0 - smoothstep(0.04, 0.16, abs(length(uv) - 0.73))) * smoothstep(0.1, 0.6, -uv.x);
 		c *= 1.0 - 0.26 * smoothstep(lid - 0.38, lid, local.y);
+		float liner = (1.0 - smoothstep(0.022, 0.112 + compact * 0.04, lid - local.y)) * (1.0 - smoothstep(0.68, 1.0, abs(local.x)));
+		c = mix(c, vec3(0.045, 0.012, 0.022), liner);
+		sheen *= 1.0 - liner;
 		vec2 ray = abs(uv);
 		float star = dot(sqrt(ray), vec2(1.0));
 		c = mix(c, vec3(1.0, 0.89, 0.45), star_eye * (1.0 - smoothstep(0.65, 0.77, star)));

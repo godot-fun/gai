@@ -1,4 +1,5 @@
 uniform vec3 tail_pose; // hook, lowered arc, startled fur
+uniform float wave_offset;
 uniform float mid_bend = 0.0;
 uniform float tip_bend = 0.0;
 
@@ -20,6 +21,7 @@ float curve_tail(inout vec3 point, inout vec3 normal) {
 	mat2 turn = mat2(vec2(cos(curl), sin(curl)), vec2(-sin(curl), cos(curl)));
 	vec2 pivot = vec2(1.26, 0.85);
 	point.xy = pivot + turn * (point.xy - pivot);
+	point.xy += radial.xy * wave_offset * smoothstep(0.38, 1.0, t) * cos(4.8 * (1.0 - t));
 	point.xy += vec2(0.48, 0.21) * tail_pose.x * smoothstep(0.52, 1.0, t);
 	normal.xy = turn * normal.xy;
 	return t;

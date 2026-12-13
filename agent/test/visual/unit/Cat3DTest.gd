@@ -592,6 +592,92 @@ static func burst_priority_test() -> void:
 	pass
 
 
+static func immediate_retry_test() -> void:
+	var cat := Cat3D.new()
+	cat.on_agent_start(1)
+	cat.on_tool_execution_start(1, "a", "Bash", {})
+	cat.advance(0.5)
+	cat.on_tool_execution_end(1, "a", "", AgentToolResult.error("failed"))
+	cat.advance(0.2)
+	cat.on_tool_execution_start(1, "b", "Bash", {})
+	assert(cat.display_mood() == Cat3D.Mood.STARTLED)
+	cat.advance(0.2)
+	assert(cat.display_mood() == Cat3D.Mood.WAIT)
+	cat.on_tool_execution_end(1, "b", "", AgentToolResult.ok(""))
+	assert(cat.display_mood() == Cat3D.Mood.NOD and cat.status_tool() == "Bash")
+	cat.free()
+	pass
+
+
+static func parallel_identity_test() -> void:
+	var cat := Cat3D.new()
+	cat.on_agent_start(1)
+	cat.on_tool_execution_start(1, "a", "Bash", {})
+	cat.on_tool_execution_start(1, "b", "Bash", {})
+	cat.advance(0.6)
+	assert(cat.bubble_detail(cat.status_mood(), cat.status_tool()).contains("2"))
+	cat.on_tool_execution_end(1, "a", "", AgentToolResult.error("failed"))
+	cat.on_tool_execution_start(2, "c", "Bash", {})
+	for i in [1, 2]:
+		cat.on_tool_execution_end(i, "b" if i == 1 else "c", "", AgentToolResult.ok(""))
+		assert(cat.status_mood() == Cat3D.Mood.STARTLED)
+	cat.advance(2.0)
+	cat.on_tool_execution_start(1, "d", "Read", {})
+	cat.advance(65.1)
+	assert(cat.bubble_detail(cat.status_mood(), cat.status_tool()) == "Read · 01:05")
+	cat.free()
+	pass
+
+
+static func output_drive_test() -> void:
+	var cat := Cat3D.new()
+	cat.on_agent_start(1)
+	cat.on_message_update(1, "thinking", OpenAiClient.STREAM_KIND_REASONING)
+	assert(is_zero_approx(cat.output_activity))
+	for i in 20:
+		cat.on_message_update(1, "hello", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(cat.output_activity == 1.0)
+	cat.advance(1.0)
+	assert(cat.output_activity < 0.03)
+	cat.free()
+	pass
+
+
+static func idle_contact_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	var touched := false
+	for i in 180:
+		var t := (i + 1) / 60.0
+		actor.pose(Cat3D.Mood.REST, t, 39.9 + t, 1.0 / 60.0)
+		if actor.bell_contact:
+			assert(actor.bell_watch > 0.5)
+			touched = true
+	assert(touched and not actor.bell_contact)
+	actor.pose(Cat3D.Mood.TYPE, 3.3, 0.3, 0.3)
+	assert(actor.bell_watch < 0.01 and actor.tail_watch < 0.01)
+	actor.free()
+	pass
+
+
+static func cadence_consistency_test() -> void:
+	for fps: int in [30, 60, 90, 120, 144]:
+		var actor := Cat3D.Actor.new()
+		actor._ready()
+		actor.random.seed = 42
+		var step := 1.0 / fps
+		var peak := 0.0
+		for frame in 2 * fps:
+			var t := (frame + 1) * step
+			actor.stream_drive = 1.0 if t <= 1.0 else 0.0
+			actor.pose(Cat3D.Mood.TYPE, t, t, step)
+			peak = maxf(peak, actor.typing)
+			assert(actor.head.position.is_finite() and actor.wrists[0].position.is_finite())
+		assert(peak > 0.8 and actor.typing < 0.01)
+		actor.free()
+	pass
+
+
 static func burst_display_test() -> void:
 	var cat := Cat3D.new()
 	cat.on_agent_start(1)

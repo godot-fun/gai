@@ -7,7 +7,7 @@ const SPEEDS := [0.25, 0.5, 1.0, 2.0]
 const TOOLS := ["Read", "Glob", "Grep", "Write", "Edit", "Bash", "WebSearch", "WebFetch", "ReadImage", "Audio"]
 const RAPID := ["Read", "Glob", "Grep", "Edit", "Bash", "Read"]
 const DURATIONS := [3, 2, 6, 9, 5, 2]
-const IDLE := {"Knead": 12.8, "Wash": 30.9, "Stretch": 48.8, "Yawn": 67.8, "Sleep": 176.0}
+const IDLE := {"Tail watch": 21.0, "Bell": 39.9, "Knead": 12.8, "Wash": 30.9, "Stretch": 48.8, "Yawn": 67.8, "Sleep": 176.0}
 const ENDINGS := ["Quick", "Long", "Relief", "Proud"]
 const STEP := 1.0 / 60.0
 var view := SubViewport.new()
@@ -54,7 +54,7 @@ func _ready() -> void:
 	layout.add_child(heading)
 	var controls := HFlowContainer.new()
 	layout.add_child(controls)
-	for item in Mood.keys() + TOOLS + IDLE.keys() + ENDINGS + ["Rapid", "Stress", "Retry", "Repeated failure", "Cover", "Wake", "Insight", "Long wait"]:
+	for item in Mood.keys() + TOOLS + IDLE.keys() + ENDINGS + ["Workday", "Fast retry", "Parallel", "Stream", "Rapid", "Stress", "Retry", "Repeated failure", "Cover", "Wake", "Insight", "Long wait"]:
 		choice.add_item(item)
 	for value in SPEEDS:
 		speed.add_item(str(value) + "x")
@@ -107,7 +107,9 @@ func _ready() -> void:
 	background.item_selected.connect(change_background)
 	change_background(0)
 	restart()
-	if "--check-cat" in OS.get_cmdline_user_args():
+	if "--capture-cat" in OS.get_cmdline_user_args():
+		capture_frames.call_deferred()
+	elif "--check-cat" in OS.get_cmdline_user_args():
 		check_frames.call_deferred()
 	pass
 
@@ -166,7 +168,7 @@ func restart() -> void:
 	scenario = choice.get_item_text(choice.selected)
 	frame = 0
 	accumulated = 0.0
-	timeline.max_value = 2400 if scenario in ["THINK", "Long wait"] else 360
+	timeline.max_value = 2400 if scenario in ["THINK", "Long wait", "Workday"] else 360
 	pose_ms = 0.0
 	head_pixel_step = 0.0
 	if scenario in TOOLS or scenario == "Long wait":
@@ -227,11 +229,45 @@ func seek(value: float) -> void:
 	pass
 
 
+## One uninterrupted timeline exercises transitions the isolated poses cannot show.
+func advance_workday() -> void:
+	match frame:
+		0: cat.on_agent_start(1)
+		372: cat.on_tool_execution_start(1, "find", "Grep", {})
+		567: cat.on_tool_execution_end(1, "find", "", AgentToolResult.ok(""))
+		608: cat.on_tool_execution_start(1, "check", "Bash", {})
+		650: cat.on_tool_execution_end(1, "check", "", AgentToolResult.error("preview"))
+		675: cat.on_tool_execution_start(1, "retry", "Bash", {})
+		739: cat.on_tool_execution_end(1, "retry", "", AgentToolResult.ok(""))
+		930: cat.on_agent_end(1, "")
+	if (frame >= 777 and frame < 902 and frame % 5 == 0) or (frame >= 812 and frame < 873 and frame % 3 == 0):
+		cat.on_message_update(1, "preview", OpenAiClient.STREAM_KIND_CONTENT)
+	pass
+
+
 func advance_frame() -> void:
-	if scenario == "Stress":
-		var call := str(frame / 6)
+	if scenario == "Workday":
+		advance_workday()
+	elif scenario == "Fast retry":
+		if frame in [0, 42]:
+			cat.on_tool_execution_start(1, str(frame), "Bash", {})
+		elif frame == 30:
+			cat.on_tool_execution_end(1, "0", "", AgentToolResult.error("preview"))
+		elif frame == 60:
+			cat.on_tool_execution_end(1, "42", "", AgentToolResult.ok(""))
+	elif scenario == "Parallel":
+		if frame in [0, 12, 24]:
+			cat.on_tool_execution_start(1, str(frame), RAPID[floori(frame / 12.0)], {})
+		elif frame in [81, 120, 335]:
+			cat.on_tool_execution_end(1, {81: "24", 120: "12", 335: "0"}[frame], "", AgentToolResult.ok(""))
+	elif scenario == "Stream":
+		if (frame < 90 and frame % 4 == 0) or (frame >= 150 and frame % 10 == 0):
+			cat.on_message_update(1, "preview", OpenAiClient.STREAM_KIND_CONTENT)
+	elif scenario == "Stress":
+		var slot := floori(frame / 6.0)
+		var call := str(slot)
 		if frame % 6 == 0:
-			cat.on_tool_execution_start(1, call, RAPID[(frame / 6) % RAPID.size()], {})
+			cat.on_tool_execution_start(1, call, RAPID[slot % RAPID.size()], {})
 		elif frame % 6 == 3:
 			cat.on_tool_execution_end(1, call, "", AgentToolResult.ok(""))
 	elif scenario == "Rapid":
@@ -280,12 +316,39 @@ func save_frame() -> void:
 	pass
 
 
+## -- --capture-cat writes fixed-seed, fixed-frame references for side-by-side review.
+func capture_frames() -> void:
+	play.button_pressed = true
+	var folder := Workspace.get_workspace_data_dir("cat_preview").path_join(str(Time.get_ticks_usec()))
+	if DirAccess.make_dir_recursive_absolute(folder) != OK:
+		gdf.shutdown(1)
+		return
+	var shots := {"Grep": 118, "Proud": 68, "THINK": 360, "Fast retry": 78, "Parallel": 60, "Bell": 66, "Tail watch": 62, "Cover": 28, "Sleep": 288, "Long wait": 340}
+	for resolution in SIZES:
+		view.size = resolution
+		for index in choice.item_count:
+			if not shots.has(choice.get_item_text(index)):
+				continue
+			choice.select(index)
+			restart()
+			seek(shots[scenario])
+			await RenderingServer.frame_post_draw
+			await RenderingServer.frame_post_draw
+			var file := "%s_%d_%d.png" % [scenario, resolution.x, frame]
+			if view.get_texture().get_image().save_png(folder.path_join(file)) != OK:
+				gdf.shutdown(1)
+				return
+	print("CAT CAPTURE ", folder)
+	gdf.shutdown()
+	pass
+
+
 ## Run with a GPU and -- --check-cat. Texture readback stays out of normal playback.
 func check_frames() -> void:
 	play.button_pressed = true
 	var errors := 0
 	var count := 0
-	var cases := {"Stress": 300, "ReadImage": 60, "Audio": 60, "Insight": 240, "Retry": 240, "Rapid": 120, "Grep": 180, "Read": 300, "THINK": 390, "Cover": 60, "Proud": 120, "Wake": 120}
+	var cases := {"Workday": 1050, "Tail watch": 144, "Bell": 144, "Fast retry": 144, "Parallel": 360, "Stream": 240, "Stress": 300, "ReadImage": 60, "Audio": 60, "Insight": 240, "Retry": 240, "Rapid": 120, "Grep": 180, "Read": 300, "THINK": 390, "Cover": 60, "Proud": 120, "Wake": 120}
 	for resolution in SIZES:
 		view.size = resolution
 		for i in choice.item_count:
@@ -300,6 +363,9 @@ func check_frames() -> void:
 					print("CAT CHECK motion ", scenario, " ", frame, " ", head_pixel_step)
 					errors += 1
 				if scenario in ["Stress", "Rapid"] and not cat.active_tools.is_empty() and cat.bubble.mood == Mood.NOD:
+					errors += 1
+				if scenario == "Fast retry" and j in [36, 54, 78] and cat.bubble.mood != {36: Mood.STARTLED, 54: Mood.WAIT, 78: Mood.NOD}[j]:
+					print("CAT CHECK retry ", frame, " ", cat.bubble.mood)
 					errors += 1
 				if j % 12 != 0:
 					continue

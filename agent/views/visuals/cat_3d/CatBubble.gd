@@ -17,6 +17,7 @@ var clock := 0.0
 var started := 0.0
 var title_at := -1.0
 var detail_at := -1.0
+var anchor := Vector2(345, 165)
 var clearance := 0.0
 var panel_rect := Rect2()
 var detail_weight := 0.0
@@ -81,6 +82,7 @@ func _draw() -> void:
 	for i in 2:
 		var point := Vector2(77, 5) if i == 0 else Vector2(98, 22)
 		point.x -= (18 + 9 * i) * clearance
+		point += (anchor - Vector2(345, 165)).limit_length(72.0) * (0.06 if i == 0 else 0.17)
 		point = point * unit + Vector2.DOWN * height
 		var radius := (10.5 if i == 0 else 6.0) * unit
 		draw_circle(point, radius + border, INK, true, -1, true)

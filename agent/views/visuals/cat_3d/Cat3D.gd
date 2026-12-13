@@ -20,7 +20,27 @@ var failures := 0
 var successes := 0
 var task_started := 0.0
 var age := 0.0
-var active_tools: Dictionary[String, String] = {}
+class RunningTool:
+	var title: String
+	var identity: String
+	var started: float
+	var retry_of := -1
+
+	func _init(session_id: int, name: String, now: float) -> void:
+		title = ToolVisualDisplay.title_name(name)
+		identity = str(session_id) + "/" + name.to_lower()
+		started = now
+		pass
+
+
+var active_tools: Dictionary[String, RunningTool] = {}
+var failed_tool := ""
+var failure_at := -10.0
+var output_activity := 0.0
+var last_output := -10.0
+var fast_until := 0.0
+var recovered_result := false
+var last_celebration := -30.0
 var result_name := ""
 var result_left := 0.0
 var result_failed := false
@@ -101,6 +121,7 @@ func react(next: Actor.Mood) -> void:
 		var duration := elapsed - task_started
 		effects.paw_trail = duration >= 15.0
 		if actor != null:
+			actor.celebration_strength = clampf(0.67 + 0.022 * duration + 0.048 * successes, 0.68, 1.05)
 			actor.ending = Actor.Ending.NORMAL
 			if failures > 0:
 				actor.ending = Actor.Ending.RELIEF
@@ -111,6 +132,11 @@ func react(next: Actor.Mood) -> void:
 			elif duration < 3.0:
 				actor.ending = Actor.Ending.QUICK
 			effects.quiet_finish = actor.ending in [Actor.Ending.QUICK, Actor.Ending.RELIEF]
+			if elapsed - last_celebration < 6.0:
+				actor.celebration_strength *= 0.62
+				effects.quiet_finish = true
+			elif not effects.quiet_finish:
+				last_celebration = elapsed
 	mood = next
 	age = 0.0
 	pass
@@ -124,6 +150,11 @@ func on_agent_start(_session_id: int) -> void:
 	burst_until = -10.0
 	if actor != null:
 		actor.failure_streak = 0
+	failed_tool = ""
+	result_failed = false
+	recovered_result = false
+	output_activity = 0.0
+	last_output = -10.0
 	failures = 0
 	successes = 0
 	active_tools.clear()
@@ -144,7 +175,11 @@ func on_turn_end(_session_id: int) -> void:
 	pass
 
 
-func on_message_update(_session_id: int, _chunk: String, stream_kind: String) -> void:
+func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> void:
+	# Retain only a bounded activity signal, never the text.
+	if stream_kind == OpenAiClient.STREAM_KIND_CONTENT and not chunk.is_empty():
+		output_activity = minf(1.0, output_activity + minf(0.48, 0.13 + 0.027 * chunk.length()))
+		last_output = elapsed
 	set_stream(Mood.THINK if stream_kind == OpenAiClient.STREAM_KIND_REASONING else Mood.TYPE)
 	pass
 
@@ -161,7 +196,18 @@ func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: S
 	if rapid_count > 1:
 		burst_until = elapsed + 0.3 + 0.04 * rapid_count
 	last_tool_at = elapsed
-	active_tools[str(session_id) + "/" + tool_call_id] = ToolVisualDisplay.title_name(tool_name)
+	var tool := RunningTool.new(session_id, tool_name, elapsed)
+	# A call already in progress when the error arrived cannot be a retry.
+	if result_failed and result_left > 0.0 and failed_tool == tool.identity:
+		tool.retry_of = failures
+	active_tools[str(session_id) + "/" + tool_call_id] = tool
+	if tool.retry_of >= 0:
+		result_left = minf(result_left, maxf(0.0, failure_at + 0.32 - elapsed))
+		if mood == Mood.STARTLED:
+			react(Mood.WAIT)
+		elif mood == Mood.PRESS:
+			pending_result = false
+		return
 	if mood not in [Mood.PRESS, Mood.NOD, Mood.STARTLED]:
 		if rapid_count >= 3:
 			if mood != Mood.WAIT:
@@ -175,18 +221,27 @@ func on_tool_execution_end(session_id: int, tool_call_id: String, _tool_name: St
 	var key := str(session_id) + "/" + tool_call_id
 	if not active_tools.has(key):
 		return
+	var tool := active_tools[key]
+	var recovered := tool.retry_of == failures and failed_tool == tool.identity and not result.is_error
 	if result.is_error:
+		failed_tool = tool.identity
+		failure_at = elapsed
 		failures += 1
 	else:
 		successes += 1
 		success_at = elapsed
 	# Update the bubble immediately, even when the paw is still in motion.
-	if result_left <= 0.0 or not result_failed or result.is_error:
-		result_name = active_tools[key]
+	if recovered or result_left <= 0.0 or not result_failed or result.is_error:
+		recovered_result = recovered
+		result_name = tool.title
 		result_failed = result.is_error
 		result_left = 1.65 if result_failed else 1.15
 	active_tools.erase(key)
-	if mood == Mood.PRESS:
+	if recovered:
+		failed_tool = ""
+		pending_result = false
+		react(Mood.NOD)
+	elif mood == Mood.PRESS:
 		pending_result = true
 	elif mood != Mood.STARTLED and (result.is_error or mood != Mood.NOD):
 		react(Mood.STARTLED if result.is_error else Mood.NOD)
@@ -206,6 +261,7 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 
 func advance(delta: float) -> void:
 	result_left = maxf(0.0, result_left - delta)
+	output_activity *= exp(-delta * 3.8)
 	elapsed += delta
 	age += delta
 	# Finish one press per burst. Never enqueue a backlog of stale gestures.
@@ -233,13 +289,32 @@ func status_mood() -> Actor.Mood:
 func status_tool() -> String:
 	if result_left > 0.0 and (result_failed or active_tools.is_empty()):
 		return result_name
-	return "" if active_tools.is_empty() else active_tools.values().back()
+	return "" if active_tools.is_empty() else active_tools.values().back().title
+
+
+## The screen always gets the actual tool name. Only the label is abbreviated.
+func bubble_detail(status: Actor.Mood, tool: String) -> String:
+	if status not in [Mood.PRESS, Mood.WAIT]:
+		return tool
+	if active_tools.size() > 1:
+		var label := I18n.t("agent.visuals.cat_parallel")
+		return label % active_tools.size() if label.contains("%d") else "×%d" % active_tools.size()
+	if rapid_count >= 3 and elapsed < burst_until:
+		return ""
+	if active_tools.is_empty():
+		return tool
+	var running: RunningTool = active_tools.values().back()
+	var seconds := floori(elapsed - running.started)
+	if seconds < 5:
+		return tool
+	var timer := "%02d:%02d" % [floori(seconds / 60.0), seconds % 60]
+	return timer if tool.length() > 7 else tool + " · " + timer
 
 
 ## Keep the running indicator through tiny gaps, never delay an error or final result.
 func display_mood() -> Actor.Mood:
 	var status := status_mood()
-	if status == Mood.NOD and rapid_count >= 2 and elapsed < burst_until and elapsed - success_at < 0.105:
+	if status == Mood.NOD and not recovered_result and rapid_count >= 2 and elapsed < burst_until and elapsed - success_at < 0.105:
 		return Mood.WAIT
 	return status
 
@@ -252,6 +327,10 @@ func _process(delta: float) -> void:
 	advance(delta)
 	frame_time += delta
 	var rate := actor.frame_rate(mood, age, elapsed)
+	if rate >= 60.0:
+		fast_until = elapsed + 0.15
+	elif elapsed < fast_until and actor.sleep_depth < 0.9:
+		rate = 60.0
 	# Carry time within a cadence, never carry a partial fast tick into a slower one.
 	if rate < target_rate and last_pose_time > 0.0:
 		frame_time = elapsed - last_pose_time
@@ -268,6 +347,7 @@ func _process(delta: float) -> void:
 		actor.update_monitor(status, tool, elapsed - last_pose_time)
 		var ongoing := continuing_work(pose)
 		actor.burst_work = move_toward(actor.burst_work, 1.0 if ongoing else 0.0, (elapsed - last_pose_time) * 6.0)
+		actor.stream_drive = clampf(output_activity * 1.6, 0.0, 1.0) if last_output >= 0.0 else 1.0
 		actor.pose(pose, elapsed, age, elapsed - last_pose_time)
 		effects.relief = actor.relief
 		effects.impact_age = actor.impact_age
@@ -276,13 +356,13 @@ func _process(delta: float) -> void:
 		var face := project(actor.head.global_position)
 		var overlap := 1.0 - smoothstep(283.0, 346.0, face.x)
 		bubble.clearance = lerpf(bubble.clearance, maxf(overlap, actor.inspect), 1.0 - exp(-(elapsed - last_pose_time) * 19.0))
-		last_pose_time = elapsed
 		effects.paw = project(actor.wrists[1].global_position)
 		if actor.impact_age < 0.2:
 			effects.key_position = project(actor.keys[8].global_position)
 		effects.hit = actor.high_five
-		var compact_burst := rapid_count >= 3 and elapsed < burst_until and status in [Mood.PRESS, Mood.WAIT]
-		bubble.present(status, "" if compact_burst else tool, elapsed, actor.sleep_depth)
+		bubble.anchor = bubble.anchor.lerp(face, 1.0 - exp(-10.0 * (elapsed - last_pose_time)))
+		bubble.present(status, bubble_detail(status, tool), elapsed, actor.sleep_depth)
+		last_pose_time = elapsed
 		frame_time = fmod(maxf(0.0, frame_time - interval), interval)
 		stage.render_target_update_mode = SubViewport.UPDATE_ONCE
 	pass

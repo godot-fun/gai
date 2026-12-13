@@ -13,6 +13,9 @@ uniform bool cheek_fur = false;
 void shape_cheeks(inout vec3 point) {
 	float cheek = 1.0 - smoothstep(0.08, 0.47, abs(point.y + 0.23));
 	float side = smoothstep(0.62, 0.95, abs(point.x));
+	// Keep the eye sockets fixed while narrowing the crown and rounding the jaw.
+	float crown = smoothstep(0.32, 0.92, point.y);
+	point.x *= 1.0 + 0.037 * side * cheek - 0.038 * crown - 0.052 * smoothstep(0.46, 0.96, -point.y);
 	float chin = smoothstep(0.45, 0.98, -point.y);
 	point.y += 0.054 * expression.x * cheek * side + chin * (0.07 * expression.z - 0.038 * expression.y);
 	point.x *= 1.0 + 0.028 * expression.z * chin;

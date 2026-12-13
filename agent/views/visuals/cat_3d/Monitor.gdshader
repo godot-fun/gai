@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded;
 
+uniform bool transition;
 uniform int mode;
 uniform float clock_sec;
 uniform vec2 search_target;
@@ -105,6 +106,9 @@ void fragment() {
 	float glass = 1.0 - smoothstep(0.0,0.21,abs(UV.x + UV.y*0.48 - 0.42));
 	c = mix(c, vec3(1.0), glass*0.065);
 	if (length(max(abs((UV - 0.5) * vec2(1.435,1.0)) - vec2(0.65,0.433),vec2(0.0))) > 0.068) { discard; }
+	if (transition) {
+		c *= 0.78 + 0.22 * smoothstep(0.0, 0.135, t);
+	}
 	c *= 1.0 - 0.48 * sleep_depth;
 	ALBEDO = mix(c/12.92, pow((c+0.055)/1.055,vec3(2.4)),step(vec3(0.04045),c));
 	if (OUTPUT_IS_SRGB) { ALBEDO = c; }

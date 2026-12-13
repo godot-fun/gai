@@ -178,6 +178,7 @@
     },
     "visuals": {
       "cat_thinking": "Thinking",
+      "cat_parallel": "%d tools",
       "cat_running": "Running",
       "cat_success": "Success",
       "cat_failure": "Failed",

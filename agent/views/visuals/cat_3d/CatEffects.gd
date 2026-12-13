@@ -98,6 +98,13 @@ func _draw() -> void:
 	draw_texture_rect(halo, Rect2(35, 185, 330, 255), false, Color(light, light.a * 0.62))
 	draw_texture_rect(halo, Rect2(46, 427, 518, 45), false, Color("281727", 0.31))
 	draw_dust()
+	if mood == Mood.CELEBRATE and not quiet_finish and age > 0.76 and age < 1.19:
+		var landing := (age - 0.76) / 0.43
+		var fade := sin(PI * landing) * 0.62
+		for side in [-1.0, 1.0]:
+			var p := Vector2(347 + side * (117 + 79 * landing), 409 - 21 * sin(PI * landing))
+			draw_star(p, 7.0 * fade, Color(GOLD, fade))
+			draw_line(p + Vector2(7 * side, 10), p + Vector2(22 * side, 6), Color(PAPER, fade), 2.4, true)
 	if relief > 0.02:
 		var ring := 0.5 + 0.5 * relief
 		draw_texture_rect(halo, Rect2(Vector2(345, 201) - Vector2.ONE * 212 * ring, Vector2.ONE * 424 * ring), false, Color(MINT, relief * 0.24))
