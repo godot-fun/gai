@@ -63,6 +63,11 @@ void fragment() {
 		float toes = (1.0 - smoothstep(0.012, 0.085, crease)) * smoothstep(0.74, 0.92, -local.y);
 		c = mix(c, vec3(0.53, 0.27, 0.17), toes * 0.54);
 	}
+	if (pattern == 5) {
+		float grain = sin(local.y * 29.0 + sin(local.x * 7.0) + 0.65 * sin(local.x * 15.0));
+		c *= 0.91 + 0.025 * grain + 0.18 * smoothstep(0.72, 0.93, local.y);
+		c *= 0.84 + 0.16 * smoothstep(-0.96, -0.76, local.y);
+	}
 	if (pattern == 5 && NORMAL.y > 0.5) {
 		vec2 d = abs(stage_pos.xz - vec2(0.38, 1.24)) - vec2(1.0, 0.32);
 		float keyboard = length(max(d, vec2(0.0)));
@@ -70,6 +75,10 @@ void fragment() {
 		c *= 0.62 + 0.38 * smoothstep(0.0, 0.21, min(keyboard, stand - 0.21));
 	}
 	if (pattern == 6) {
+		float bevel = smoothstep(0.73, 0.97, max(abs(local.x), abs(local.z)));
+		c *= 0.82 + 0.18 * smoothstep(-0.8, 0.7, local.y) - bevel * 0.07;
+		float press = smoothstep(0.002, 0.035, 0.49 - MODEL_MATRIX[3].y);
+		c = mix(c, vec3(1.0, 0.65, 0.22), press * 0.55);
 		vec2 dx = abs(vec2(stage_pos.x) - paw_contacts.xy);
 		vec2 contact = (1.0 - smoothstep(vec2(0.66), vec2(1.02), paw_contacts.zw))
 			* (1.0 - smoothstep(vec2(0.08), vec2(0.36), dx));

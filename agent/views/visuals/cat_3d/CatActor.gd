@@ -13,7 +13,7 @@ const NAVY := Color("384464")
 enum Mood { REST, THINK, TYPE, PRESS, WAIT, NOD, STARTLED, CELEBRATE, SAD, CANCEL }
 
 var sphere := SphereMesh.new()
-var cube := BoxMesh.new()
+var boxes: Dictionary[Vector3, ArrayMesh] = {}
 var eye_paint: ShaderMaterial
 var whiskers: Array[Node3D] = []
 var lid_drop := 0.0
@@ -47,6 +47,7 @@ var joy := 0.0
 var blush := 0.0
 var face_paint: ShaderMaterial
 var surprise := 0.0
+var code_time := 0.0
 var typing_phase := 0.0
 var confidence := 0.0
 var attitude := 0.0
@@ -102,9 +103,36 @@ func joint(parent: Node3D, pos: Vector3) -> Node3D:
 	return pivot
 
 
+## Bake bevels once per size. Keep unit coordinates for the wood and key shaders.
+func rounded_box(radii: Vector3) -> ArrayMesh:
+	if boxes.has(radii):
+		return boxes[radii]
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE * 2
+	box.subdivide_width = 3
+	box.subdivide_height = 3
+	box.subdivide_depth = 3
+	var arrays := box.get_mesh_arrays()
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var radius := minf(radii[radii.min_axis_index()] * 0.65, 0.085)
+	for i in vertices.size():
+		var v := vertices[i]
+		var center := v.sign() * (radii - Vector3.ONE * radius)
+		var normal := (v * 2.0 - v.sign()).normalized()
+		vertices[i] = (center + normal * radius) / radii
+		normals[i] = (normal * radii).normalized()
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	boxes[radii] = mesh
+	return mesh
+
+
 func part(parent: Node3D, pos: Vector3, radii: Vector3, color: Color, outline: bool = true, pattern: int = 0, box: bool = false) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
-	node.mesh = cube if box else sphere
+	node.mesh = rounded_box(radii) if box else sphere
 	var key := color.to_html() + str(outline) + str(pattern)
 	if not paints.has(key):
 		var paint := ShaderMaterial.new()
@@ -135,7 +163,6 @@ func _ready() -> void:
 	sphere.height = 2.0
 	sphere.radial_segments = 32
 	sphere.rings = 18
-	cube.size = Vector3.ONE * 2
 	body = joint(self, Vector3(0.38, 0, 0))
 	part(body, Vector3(0, 1.01, 0), Vector3(0.82, 0.95, 0.65), ORANGE, true, 2)
 	part(body, Vector3(0, 1.58, 0), Vector3(0.74, 0.18, 0.63), RED)
@@ -219,11 +246,11 @@ func build_face() -> void:
 
 
 func build_desk() -> void:
-	part(self, Vector3(0, 0.26, 1.15), Vector3(2.2, 0.09, 0.64), Color("df9568"), true, 5, true)
+	part(self, Vector3(0, 0.26, 1.15), Vector3(2.2, 0.105, 0.64), Color("df9568"), true, 5, true)
 	part(self, Vector3(-1.49, 0.37, 0.9), Vector3(0.35, 0.025, 0.24), NAVY, false, 0, true)
 	part(self, Vector3(0.38, 0.4, 1.24), Vector3(1.0, 0.055, 0.32), NAVY, true, 0, true)
 	for i in 9:
-		keys.append(part(self, Vector3(-0.49 + i * 0.216, 0.49, 1.24), Vector3(0.095, 0.048, 0.24), RED if i == 8 else MILK, false, 6, true))
+		keys.append(part(self, Vector3(-0.49 + i * 0.216, 0.49, 1.24), Vector3(0.1, 0.052, 0.24), RED if i == 8 else MILK, false, 6, true))
 	display = joint(self, Vector3(-1.49, 1.15, 0.86))
 	display.rotation.y = 0.37
 	part(display, Vector3(0, -0.55, -0.10), Vector3(0.1, 0.26, 0.1), NAVY, true, 0, true)
@@ -368,7 +395,9 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 	paw_lift = lerpf(paw_lift, lift_target, 1.0 - exp(-delta * 24.0))
 	var strike := smoothstep(0.27, 0.37, age) if mood == Mood.PRESS else 0.0
 	enter_press = lerpf(enter_press, strike, 1.0 - exp(-delta * 28.0))
-	keys[8].position.y = 0.49 - enter_press * 0.04
+	code_time += delta * typing
+	monitor.set_shader_parameter("code_time", code_time)
+	var taps := Vector2.ZERO
 	var leap := sin(PI * clampf((age - 0.12) / 0.72, 0.0, 1.0)) if mood == Mood.CELEBRATE else 0.0
 	var blink := animate_attention(mood, age, time, delta)
 	var nap := sleep_depth
@@ -423,10 +452,17 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 		if i == 0:
 			paws[i].rotation.x = lerpf(paws[i].rotation.x, -2.19, lean)
 			paws[i].rotation.z += 0.27 * lean
-		keys[2 + i * 5].position.y = 0.49 - smoothstep(0.48, 0.95, -tap) * 0.038
+		taps[i] = smoothstep(0.35, 0.95, -tap)
 		var pad := body.transform * paws[i].transform * Vector3(0, -0.77, 0)
 		paw_contacts[i] = pad.x
 		paw_contacts[i + 2] = pad.y
+	# Weight neighboring keys by distance to the animated pads.
+	for i in keys.size():
+		var key := keys[i]
+		var left := taps.x * (1.0 - smoothstep(0.06, 0.32, absf(key.position.x - paw_contacts.x)))
+		var right := taps.y * (1.0 - smoothstep(0.06, 0.32, absf(key.position.x - paw_contacts.y)))
+		var depth := enter_press if i == 8 else maxf(left, right)
+		key.position.y = 0.49 - 0.04 * depth
 	for paint in key_materials:
 		paint.set_shader_parameter("paw_contacts", paw_contacts)
 	var sway := 0.09 * sin(time * 2.1) - 0.36 * droop + 0.08 * joy + 0.18 * attitude

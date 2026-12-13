@@ -25,6 +25,9 @@ var last_pose_time := 0.0
 var bubble: Bubble
 var stream_mood := Mood.REST
 var screen: TextureRect
+const Effects := preload("res://agent/views/visuals/cat_3d/CatEffects.gd")
+var effects: Effects
+var camera: Camera3D
 var stage: SubViewport
 var actor: Actor
 var frame_time := 0.0
@@ -32,6 +35,8 @@ var frame_time := 0.0
 
 func _ready() -> void:
 	super._ready()
+	effects = Effects.new()
+	add_child(effects)
 	stage = SubViewport.new()
 	stage.transparent_bg = true
 	stage.own_world_3d = true
@@ -46,7 +51,7 @@ func _ready() -> void:
 	bubble.design_width = STAGE_SIZE.x
 	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen.add_child(bubble)
-	var camera := Camera3D.new()
+	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = CAMERA_SIZE
 	stage.add_child(camera)
@@ -70,6 +75,10 @@ func layout_stage() -> void:
 	screen.position = Vector2(size.x - screen.size.x - inset, (size.y - screen.size.y) * 0.5).round()
 	screen.visible = screen.size.x >= MIN_STAGE_WIDTH
 	var active := is_visible_in_tree() and screen.visible
+	effects.visible = active
+	effects.origin = screen.position
+	effects.bounds = size
+	effects.unit = screen.size.x / STAGE_SIZE.x
 	set_process(active)
 	if active:
 		stage.size = Vector2i((screen.size * RENDER_SUPERSAMPLING).round())
@@ -187,8 +196,25 @@ func _process(delta: float) -> void:
 		var pose := Mood.REST if mood == Mood.NOD and status_mood() == Mood.STARTLED else mood
 		actor.update_monitor(status_mood(), status_tool(), elapsed - last_pose_time)
 		actor.pose(pose, elapsed, age, elapsed - last_pose_time)
+		effects.present(pose, elapsed, age, elapsed - last_pose_time, actor.sleep_depth)
+		frame_camera(elapsed - last_pose_time)
 		last_pose_time = elapsed
 		bubble.present(status_mood(), status_tool(), elapsed, actor.sleep_depth)
 		frame_time = fmod(frame_time, interval)
 		stage.render_target_update_mode = SubViewport.UPDATE_ONCE
+	pass
+
+
+func frame_camera(delta: float) -> void:
+	var blend := 1.0 - exp(-delta * 4.5)
+	var zoom := 0.0
+	if mood == Mood.THINK:
+		zoom = -0.065
+	elif mood == Mood.CELEBRATE:
+		zoom = 0.11
+	elif mood == Mood.STARTLED:
+		zoom = 0.065
+	camera.size = lerpf(camera.size, CAMERA_SIZE + zoom, blend)
+	camera.position.x = lerpf(camera.position.x, -0.032 * actor.focus, blend)
+	camera.position.y = lerpf(camera.position.y, 3.55 - 0.047 * actor.enter_press, blend)
 	pass

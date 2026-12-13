@@ -3,6 +3,7 @@ render_mode unshaded;
 
 uniform int mode;
 uniform float clock_sec;
+uniform float code_time;
 uniform float sleep_depth;
 const vec3 mint = vec3(0.49, 0.97, 0.85);
 const vec3 gold = vec3(1.0, 0.82, 0.36);
@@ -33,7 +34,10 @@ void fragment() {
 			c = mix(c, mix(mint, gold, h), mark(length(p - vec2(float(i-1)*0.29, 0.06-h*0.15)) - 0.086));
 		}
 	} else if (mode == 4) {
-		p -= vec2(sin(t*3.0), cos(t*3.0))*0.084;
+		vec2 lens = vec2(sin(t*2.1)*0.28, cos(t*3.0)*0.16);
+		float lines = mark(abs(fract((p.y+0.05)*5.0)-0.5)-0.07) * mark(abs(p.x)-0.49);
+		c = mix(c, mix(vec3(0.48,0.56,0.73), gold, 1.0-smoothstep(0.05,0.25,length(p-lens))), lines);
+		p -= lens;
 		c = mix(c, mint, mark(abs(length(p+0.065)-0.21)-0.04));
 		c = mix(c, gold, stroke(p, vec2(0.1), vec2(0.31), 0.052));
 	} else if (mode >= 6) {
@@ -56,12 +60,26 @@ void fragment() {
 		float row = (q.y+0.35)*7.0 + (mode == 3 ? 0.0 : t*2.0);
 		float i = floor(row);
 		float w = 0.58 + 0.29*sin(3.4*i+0.6);
-		if (mode == 3) { w *= clamp(mod(t*4.0,6.0)+1.0-i,0.0,1.0); }
+		float progress = mod(code_time*3.6,5.0) - i;
+		if (mode == 3) { w *= clamp(progress,0.0,1.0); }
 		float x = mode == 2 ? q.x*2.0+0.5 : q.x+0.39;
+		if (mode == 3) {
+			x += 0.16 - mod(i,3.0)*0.09;
+			if (progress >= 0.0 && progress < 1.0) {
+				c = mix(c, gold, mark(max(abs(x-w-0.042)-0.014, abs(fract(row)-0.5)*0.14-0.044)));
+			}
+		}
 		float bar = max(max(-x,x-w),abs(fract(row)-0.5)*0.14-0.021);
 		vec3 ink = mode == 2 ? vec3(0.32,0.44,0.61) : (mod(i,3.0)==0.0 ? gold : mint);
+		if (mode == 3) {
+			if (x < 0.18) { ink = vec3(0.82,0.65,1.0); }
+			bar = max(bar, 0.024-abs(x-0.2));
+		}
 		c = mix(c, ink, mark(bar)*mark(abs(q.y)-0.32)*smoothstep(0.0,0.02,w));
 	}
+	float glass = 1.0 - smoothstep(0.0,0.21,abs(UV.x + UV.y*0.48 - 0.42));
+	c = mix(c, vec3(1.0), glass*0.065);
+	if (length(max(abs((UV - 0.5) * vec2(1.435,1.0)) - vec2(0.65,0.433),vec2(0.0))) > 0.068) { discard; }
 	c *= 1.0 - 0.48 * sleep_depth;
 	ALBEDO = mix(c/12.92, pow((c+0.055)/1.055,vec3(2.4)),step(vec3(0.04045),c));
 	if (OUTPUT_IS_SRGB) { ALBEDO = c; }

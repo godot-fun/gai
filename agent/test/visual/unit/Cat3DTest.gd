@@ -261,3 +261,38 @@ static func graded_joy_test() -> void:
 	assert(not actor.sparks[0].visible and is_zero_approx(actor.blush))
 	actor.free()
 	pass
+
+
+static func celebration_scope_test() -> void:
+	var effects := Cat3D.Effects.new()
+	effects._ready()
+	for mood in [Cat3D.Mood.NOD, Cat3D.Mood.SAD, Cat3D.Mood.CANCEL, Cat3D.Mood.STARTLED]:
+		effects.present(mood, 0.4, 0.4, 0.4, 0.0)
+		assert(effects.burst < 0.0)
+	effects.present(Cat3D.Mood.CELEBRATE, 0.5, 0.5, 0.1, 0.0)
+	assert(effects.burst > 0.0 and effects.burst < 1.0)
+	effects.present(Cat3D.Mood.CELEBRATE, 1.95, 1.95, 1.45, 0.0)
+	assert(effects.burst >= 1.0)
+	effects.present(Cat3D.Mood.THINK, 4.0, 2.0, 2.0, 0.0)
+	assert(effects.ideas > 0.9 and effects.burst < 0.0)
+	effects.free()
+	pass
+
+
+static func key_contact_test() -> void:
+	var actor := Cat3D.Actor.new()
+	actor._ready()
+	var pressed := false
+	for i in 30:
+		actor.pose(Cat3D.Mood.TYPE, i / 30.0, i / 30.0, 1.0 / 30)
+		for key in actor.keys:
+			if key.position.y < 0.47:
+				var x := key.position.x
+				assert(minf(absf(x - actor.paw_contacts.x), absf(x - actor.paw_contacts.y)) < 0.2)
+				pressed = true
+	assert(pressed and actor.code_time > 0.0)
+	actor.pose(Cat3D.Mood.REST, 2.0, 1.0, 1.0)
+	for key in actor.keys:
+		assert(is_equal_approx(key.position.y, 0.49))
+	actor.free()
+	pass
