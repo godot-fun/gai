@@ -68,12 +68,18 @@ static func shiba_stream_rhythm_test() -> void:
 	assert(widest > 0.89 and dog.bubble.cue == "reply")
 	dog.advance_animation(0.62)
 	assert(dog.motion.action == Action.SPEAK and is_zero_approx(dog.motion.frame.speech))
+	assert(is_zero_approx(dog.actor.face.jaw))
 	dog.on_message_update(1, "好吗？”", OpenAiClient.STREAM_KIND_CONTENT)
 	dog.advance_animation(0.23)
 	assert(dog.motion.frame.look.z < -0.2)
+	assert(dog.actor.face.eye_open.y < 0.7 and dog.actor.face.mouth_tilt < 0.0)
+	var before := dog.actor.face.eye_open
 	dog.on_message_update(1, "OK!", OpenAiClient.STREAM_KIND_CONTENT)
-	dog.advance_animation(0.23)
+	dog.advance_animation(0.01)
+	assert(dog.actor.face.eye_open.distance_to(before) < 0.05)
+	dog.advance_animation(0.22)
 	assert(dog.motion.frame.look.z > -0.09 and dog.motion.frame.head.y > 0.0)
+	assert(dog.actor.face.stars > 0.9 and is_zero_approx(dog.actor.face.jaw))
 	dog.free()
 	pass
 
@@ -204,13 +210,16 @@ static func shiba_progress_hover_test() -> void:
 	dog.advance_animation(Shiba3D.Director.SLEEP_AFTER)
 	dog.advance_animation(1.0)
 	assert(dog.motion.frame.asleep == 1.0)
+	assert(dog.actor.face.eye_open.x < 0.25)
 	dog.observe_pointer(Vector2.ZERO, 0.05)
 	dog.observe_pointer(dog.face*dog.screen.size, 0.5)
 	dog.advance_animation(0.5)
 	assert(dog.bubble.counts == Vector2i(1,0) and dog.motion.frame.asleep < 0.1)
+	assert(dog.actor.face.eye_open == Vector2.ONE and dog.actor.face.eye_size > 1.0)
 	dog.observe_pointer(Vector2.ZERO, 0.5)
 	dog.advance_animation(1.5)
 	assert(not dog.bubble.visible and dog.motion.frame.asleep == 1.0)
+	assert(dog.actor.face.eye_open.x < 0.25)
 	dog.free()
 	pass
 

@@ -3,6 +3,7 @@ extends Node3D
 ## Values are shared with Coat.gdshader.
 enum Part { HEAD, BODY, EAR, PAW, NOSE, TAIL, THIGH, FORELEG, UPPER_LEG }
 const Motion := preload("ShibaMotion.gd")
+const Expressions := Motion.Expressions
 const Tail := preload("ShibaTail.gd")
 const COAT := preload("Coat.gdshader")
 const INK := preload("Ink.gdshader")
@@ -32,6 +33,7 @@ var meshes: Dictionary[int, Mesh] = {}
 var support_points: Dictionary[Mesh, PackedVector3Array] = {}
 var outline := ShaderMaterial.new()
 var idle := Motion.Pose.new()
+var face := Expressions.Face.new()
 
 
 func _init() -> void:
@@ -101,14 +103,18 @@ func pose(time: float, smug: float, motion: Motion.Pose = null) -> void:
 	pose_tail(time, smug, curious, p)
 	var blink := 1.0 - smoothstep(0.0, 0.105, absf(fmod(time, 3.7) - 2.6))
 	var pant := exp(-4.8*pow(fposmod(time + 1.2, 12.0) - 6.0, 2))*idle_weight
-	materials[Part.HEAD].set_shader_parameter("glance", p.glance)
-	materials[Part.HEAD].set_shader_parameter("speech", p.speech*(1.0 - smug))
-	materials[Part.HEAD].set_shader_parameter("grip", p.grip)
-	materials[Part.HEAD].set_shader_parameter("pant", maxf(pant, p.pant) * (1.0 - smug))
-	materials[Part.HEAD].set_shader_parameter("blink", maxf(blink, p.shut))
-	materials[Part.HEAD].set_shader_parameter("sleeping", p.asleep)
-	materials[Part.HEAD].set_shader_parameter("worry", p.worry)
-	materials[Part.HEAD].set_shader_parameter("smug", smug)
+	# Layer the idle ear cue and the temporary completion grin over the
+	# current motion without modifying the pose used by the next crossfade.
+	face.mix_from(p.face, Expressions.presets[Expressions.Emotion.CURIOUS], curious)
+	face.mix_from(face, Expressions.presets[Expressions.Emotion.SMUG], smug*(1.0 - clampf(p.shut, 0.0, 1.0)))
+	var coat := materials[Part.HEAD]
+	face.apply(coat)
+	coat.set_shader_parameter("glance", p.glance)
+	coat.set_shader_parameter("speech", p.speech*(1.0 - face.smug))
+	coat.set_shader_parameter("grip", p.grip)
+	coat.set_shader_parameter("pant", maxf(pant, p.pant) * (1.0 - face.smug))
+	coat.set_shader_parameter("blink", clampf(maxf(blink, p.shut), 0.0, 1.0))
+	coat.set_shader_parameter("sleeping", p.asleep)
 	pass
 
 

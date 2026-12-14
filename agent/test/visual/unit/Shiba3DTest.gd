@@ -1,5 +1,8 @@
 extends RefCounted
 
+const Motion := Shiba3D.Motion
+const Emotion := Motion.Emotion
+
 
 static func shiba_stage_test() -> void:
 	var dog := VisualControl.create_effect(VisualControl.Type.SHIBA_3D) as Shiba3D
@@ -61,6 +64,68 @@ static func shiba_expression_test() -> void:
 	assert(is_zero_approx(face.get_shader_parameter("pant")))
 	assert(is_equal_approx(face.get_shader_parameter("smug"), 1.0))
 	actor.free()
+	pass
+
+
+## A blink or completion overlay must not change the underlying wink
+## or another actor's preset. The same pose is reused after both.
+static func shiba_face_layers_test() -> void:
+	var actor := Shiba3D.Actor.new()
+	var coat := actor.materials[Shiba3D.Actor.Part.HEAD]
+	var pose := Motion.Pose.new()
+	pose.attentive = 1.0
+	pose.emote(Emotion.WINK)
+	actor.pose(2.6, 0.0, pose)
+	assert(is_equal_approx(coat.get_shader_parameter("blink"), 1.0))
+	actor.pose(0.42, 1.0, pose)
+	assert(is_equal_approx(coat.get_shader_parameter("smug"), 1.0))
+	actor.pose(0.42, 0.0, pose)
+	assert(coat.get_shader_parameter("eye_open") == Vector2(1, 0))
+	assert(is_zero_approx(coat.get_shader_parameter("blink")))
+	assert(actor.face.brow_height.x > actor.face.brow_height.y)
+	pose.face.eye_open = Vector2.ZERO
+	var other := Motion.Pose.new()
+	other.emote(Emotion.WINK)
+	assert(other.face.eye_open == Vector2(1, 0))
+	actor.free()
+	pass
+
+
+static func shiba_interrupted_expression_test() -> void:
+	var motion := Motion.new()
+	motion.play(Motion.Action.THINK)
+	motion.advance(0.4)
+	assert(motion.frame.face.eye_open.x < motion.frame.face.eye_open.y)
+	assert(motion.frame.face.brow_height.x < motion.frame.face.brow_height.y)
+	motion.play(Motion.Action.NOD)
+	motion.advance(motion.transition*0.5)
+	var eyes := motion.frame.face.eye_open
+	var mouth := motion.frame.face.jaw
+	assert(eyes.y > 0.0 and eyes.y < 0.9 and mouth > 0.0 and mouth < 0.9)
+	motion.play(Motion.Action.SAD)
+	motion.advance(0.0)
+	assert(motion.frame.face.eye_open.is_equal_approx(eyes))
+	assert(is_equal_approx(motion.frame.face.jaw, mouth))
+	motion.advance(0.8)
+	assert(motion.frame.face.smile < 0.0 and motion.frame.glance.y > 0.0)
+	assert(is_zero_approx(motion.frame.face.jaw))
+	motion.play(Motion.Action.SIT)
+	motion.advance(0.4)
+	assert(motion.frame.face.eye_open == Vector2.ONE)
+	assert(motion.frame.face.brow_height.is_zero_approx())
+	assert(is_zero_approx(motion.frame.face.blush))
+	pass
+
+
+static func shiba_delivery_expression_test() -> void:
+	var motion := Motion.new()
+	motion.play(Motion.Action.DELIVER)
+	motion.advance(1.68)
+	assert(is_equal_approx(motion.frame.grip, 1.0))
+	assert(motion.frame.face.eye_open == Vector2(1, 0))
+	assert(is_zero_approx(motion.frame.face.jaw))
+	motion.advance(Motion.DELIVERY_SECONDS - motion.age)
+	assert(motion.frame.face.eye_open == Vector2.ONE)
 	pass
 
 

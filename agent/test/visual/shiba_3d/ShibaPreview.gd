@@ -3,7 +3,9 @@ extends Control
 ## Drag or A/D to orbit, Space plays the cheek blush, R resets the view.
 ## Use 1–9 to play a motion, 0 to sit, or P to start/stop the full tour.
 ## I plays an isolated Agent interaction demo. Hover over the head for progress.
+## E / Shift+E step through facial expressions. Press 0 to return to idle.
 const Action := Shiba3D.Action
+const Emotion := Shiba3D.Motion.Emotion
 const KEYS := [
 	Action.SIT, Action.WALK, Action.RUN, Action.JUMP, Action.ROLL,
 	Action.DIG, Action.CHASE, Action.LIE, Action.SLEEP, Action.STAND,
@@ -18,6 +20,8 @@ const TOUR := [
 ]
 var dog := Shiba3D.new()
 var index := -1
+var expression_index := -1
+var original_title: String
 var remaining := 0.0
 var replay: Tween
 
@@ -37,6 +41,7 @@ func _ready() -> void:
 		gdf.shutdown(0 if ok else 1)
 		return
 	dog.preview = true
+	original_title = get_window().title
 	add_child(dog)
 	dog.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await get_tree().process_frame
@@ -69,6 +74,10 @@ func next_clip() -> void:
 func select_motion(next: Action) -> void:
 	set_process(false)
 	index = -1
+	if expression_index >= 0:
+		expression_index = -1
+		dog.motion.neutral = Shiba3D.Motion.Pose.new()
+		get_window().title = original_title
 	if replay != null:
 		replay.kill()
 		replay = null
@@ -78,6 +87,17 @@ func select_motion(next: Action) -> void:
 		dog.motion.attention = 0.0
 		dog.expression_until = 0.0
 	dog.motion.play(next, true)
+	pass
+
+
+func step_expression(direction: int) -> void:
+	var next := posmod(maxi(0, expression_index) + direction, Emotion.size())
+	select_motion(Action.SIT)
+	dog.expression_until = 0.0
+	expression_index = next
+	dog.motion.neutral.attentive = 1.0
+	dog.motion.neutral.emote(Emotion.values()[next])
+	get_window().title = original_title + " · " + Emotion.keys()[next]
 	pass
 
 
@@ -132,6 +152,8 @@ func _input(event: InputEvent) -> void:
 		if event.keycode >= KEY_0 and event.keycode <= KEY_9:
 			select_motion(KEYS[event.keycode - KEY_0])
 		match event.keycode:
+			KEY_E:
+				step_expression(-1 if event.shift_pressed else 1)
 			KEY_I:
 				if replay == null:
 					play_interactions()
@@ -141,7 +163,7 @@ func _input(event: InputEvent) -> void:
 				if index >= 0:
 					select_motion(Action.SIT)
 				else:
-					if replay != null:
+					if replay != null or expression_index >= 0:
 						select_motion(Action.SIT)
 					next_clip()
 			KEY_SPACE:

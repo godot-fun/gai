@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Emotion := Shiba3D.Motion.Emotion
+
 ## GPU-only regression capture. The outer viewport includes the same TextureRect and
 ## supersampling pass used in the chat overlay, irrespective of desktop DPI and window size.
 const SHOTS := {
@@ -33,6 +35,8 @@ static func run(parent: Node, dog: Shiba3D, folder: String) -> bool:
 		return false
 	if "--motions" in OS.get_cmdline_user_args():
 		return await preload("ShibaMotionCapture.gd").run(viewport, dog, folder)
+	if "--expressions" in OS.get_cmdline_user_args():
+		return await capture_expressions(viewport, dog, folder)
 	for key: String in SHOTS:
 		var pose: Vector3 = SHOTS[key]
 		dog.actor.rotation.y = pose.x
@@ -50,6 +54,46 @@ static func run(parent: Node, dog: Shiba3D, folder: String) -> bool:
 	print("SHIBA_CAPTURE_OK ", SHOTS.size())
 	if "--sweep-shiba" in OS.get_cmdline_user_args():
 		return await sweep(viewport, dog, folder)
+	return true
+
+
+## --capture-shiba <dir> --expressions. Hold the body, lighting and gaze
+## fixed so two identical renders indicate a lost expression, even at 80px.
+static func capture_expressions(viewport: SubViewport, dog: Shiba3D, folder: String) -> bool:
+	const COLUMNS := 4
+	var pose := Shiba3D.Motion.Pose.new()
+	pose.attentive = 1.0
+	for edge: int in [Shiba3D.DISPLAY_EDGE, 160, 80]:
+		dog.set_visual_visible(false, false)
+		viewport.size = Vector2i.ONE * (edge + 2 * Margin.ma_4)
+		await RenderingServer.frame_post_draw
+		dog.set_visual_visible(true, false)
+		dog.set_process(false)
+		var rows := ceili(float(Emotion.size())/COLUMNS)
+		var sheet := Image.create_empty(edge*COLUMNS, edge*rows, false, Image.FORMAT_RGBA8)
+		var seen: Dictionary[int, String] = {}
+		var cell := Vector2i.ZERO
+		for emotion: Emotion in Emotion.values():
+			pose.emote(emotion)
+			dog.actor.pose(0.42, 0.0, pose)
+			await RenderingServer.frame_post_draw
+			await RenderingServer.frame_post_draw
+			var shot := viewport.get_texture().get_image().get_region(Rect2i(dog.screen.get_rect()))
+			var label: String = Emotion.keys()[emotion].to_lower()
+			var signature := hash(shot.get_data())
+			if shot.get_used_rect().size.y < edge/2 or seen.has(signature):
+				push_error("Empty or duplicate expression %s at %dpx (previous: %s)" % [label, edge, seen.get(signature, "")])
+				return false
+			seen[signature] = label
+			if edge == Shiba3D.DISPLAY_EDGE and shot.save_png(folder.path_join("face_" + label + ".png")) != OK:
+				return false
+			sheet.blit_rect(shot, Rect2i(Vector2i.ZERO, shot.get_size()), cell*edge)
+			cell.x += 1
+			if cell.x == COLUMNS:
+				cell = Vector2i(0, cell.y + 1)
+		if sheet.save_png(folder.path_join("expressions_%d.png" % edge)) != OK:
+			return false
+		print("SHIBA_EXPRESSIONS size=%d unique=%d" % [edge, seen.size()])
 	return true
 
 

@@ -6,6 +6,8 @@ extends RefCounted
 enum Action { SIT, WALK, RUN, JUMP, ROLL, DIG, CHASE, LIE, SLEEP, THINK, SPEAK, NOD, ALERT, SAD, STAND, DELIVER }
 enum Work { NONE, READ, PHOTO, SEARCH, WEB, WRITE, ERASE, COMMAND, TOOL }
 
+const Expressions := preload("ShibaExpression.gd")
+const Emotion := Expressions.Emotion
 const JUMP_SECONDS := 1.18
 const ROLL_SECONDS := 1.86
 const CHASE_SECONDS := 3.15
@@ -55,8 +57,13 @@ class Pose:
 	var speech := 0.0
 	var grip := 0.0
 	var glance := Vector2.ZERO
+	var face := Expressions.Face.new()
 	var paws: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 	var toes := Vector4.ZERO
+
+	func emote(emotion: Emotion, weight: float = 1.0) -> void:
+		face.mix_from(face, Expressions.presets[emotion], weight)
+		pass
 
 	func mix_from(a: Pose, b: Pose, weight: float, tail_weight: float = -1.0) -> void:
 		if tail_weight < 0.0:
@@ -85,6 +92,7 @@ class Pose:
 		speech = lerpf(a.speech, b.speech, weight)
 		grip = lerpf(a.grip, b.grip, weight)
 		glance = a.glance.lerp(b.glance, weight)
+		face.mix_from(a.face, b.face, weight)
 		toes = a.toes.lerp(b.toes, weight)
 		for i in PAWS:
 			paws[i] = a.paws[i].lerp(b.paws[i], weight)
@@ -130,6 +138,7 @@ var syllable := 0.0
 var phrase_age := INF
 var question := false
 var emphatic := false
+var intonation := Vector2.ZERO
 
 
 func reset_speech() -> void:
@@ -137,6 +146,7 @@ func reset_speech() -> void:
 	streamed = false
 	syllable = 0.0
 	phrase_age = INF
+	intonation = Vector2.ZERO
 	pass
 
 
@@ -238,26 +248,33 @@ func advance(delta: float, heading: float = -SIDE_YAW) -> void:
 					target.paws[i] = source.paws[i]
 		Action.WALK, Action.RUN:
 			gait(age, action == Action.RUN, heading)
+			target.emote(Emotion.FOCUSED, 0.78 if action == Action.RUN else 1.0)
 		Action.JUMP:
 			jump(age)
 		Action.ROLL:
 			roll_over(age)
 		Action.DIG:
 			dig(age)
+			target.emote(Emotion.FOCUSED)
 		Action.CHASE:
 			chase(age)
 		Action.LIE, Action.SLEEP:
 			lie_down(age, action == Action.SLEEP)
+			target.emote(Emotion.SLEEPY)
 		Action.THINK:
+			target.attentive = 1.0
+			target.emote(Emotion.THINKING)
 			target.look = Vector3(-0.14 + 0.08*sin(2.7*age), 0.14*sin(1.82*age), 0.29*cos(1.82*age))
 			target.ears = -0.12 * sin(age*4.0)
 			target.tail_open = 0.49 + 0.18*sin(2.7*age - 0.6)
 			target.glance = Vector2(0.055*sin(1.82*age + 0.65), 0.036)
 		Action.SPEAK:
-			reply()
+			reply(delta)
 		Action.DELIVER:
 			deliver(age)
 		Action.NOD:
+			target.attentive = 1.0
+			target.emote(Emotion.HAPPY)
 			if standing_reply:
 				target.stand = 1.0
 				target.yaw = lerp_angle(source.yaw, 0.0, 0.25)
@@ -266,6 +283,8 @@ func advance(delta: float, heading: float = -SIDE_YAW) -> void:
 			target.wag = 0.9
 			target.tail_open = 0.84 - 0.52*smoothstep(0.32, 0.7, age)
 		Action.ALERT:
+			target.attentive = 1.0
+			target.emote(Emotion.SURPRISED)
 			if standing_reply:
 				target.stand = 1.0
 				target.yaw = lerp_angle(source.yaw, 0.0, 0.35)
@@ -275,13 +294,15 @@ func advance(delta: float, heading: float = -SIDE_YAW) -> void:
 			target.worry = 0.5
 			target.tail_open = 1.0
 		Action.SAD:
+			target.attentive = 1.0
+			target.emote(Emotion.SAD)
 			target.look = Vector3(0.34, -0.12, -0.14)
 			target.head.y = -0.12
 			target.ears = 0.68
 			target.tail.y = 0.06
 			target.tail_open = 1.0
 			target.tail_drop = 1.0
-			target.shut = 0.24
+			target.glance.y = 0.055*smoothstep(0.28, 0.65, age)
 			target.worry = 1.0
 	if action == Action.WALK:
 		inspect_work(delta)
@@ -289,6 +310,10 @@ func advance(delta: float, heading: float = -SIDE_YAW) -> void:
 		work_look = Vector3.ZERO
 	if greeting_age < GREETING_SECONDS:
 		greet(greeting_age)
+	if action == Action.SPEAK:
+		# A greeting or an exclamation can brighten the eyes during a
+		# pause, but only the stream should open the mouth.
+		target.face.jaw = 0.0
 	if attention > 0.0 and action in [Action.SIT, Action.SPEAK, Action.THINK, Action.WALK, Action.RUN, Action.LIE, Action.SLEEP, Action.DIG]:
 		look_back()
 	target.tail.y += TAIL_SWEEP*target.stand
@@ -302,6 +327,7 @@ func look_back() -> void:
 	var moving := action in [Action.WALK, Action.RUN, Action.DIG]
 	var weight := attention*(0.35 if moving else 0.78)
 	target.attentive = maxf(target.attentive, attention)
+	target.emote(Emotion.CURIOUS, attention)
 	target.asleep *= 1.0 - attention
 	target.shut *= 1.0 - attention
 	target.ears = lerpf(target.ears, -0.1, weight)
@@ -320,6 +346,7 @@ func greet(t: float) -> void:
 		return
 	var perk := smoothstep(0.0, 0.18, t)*(1.0 - smoothstep(0.59, GREETING_SECONDS, t))
 	var nod := sin(TAU*smoothstep(0.05, 0.72, t))
+	target.emote(Emotion.EXCITED, 0.78*perk)
 	target.ears -= 0.15*perk
 	target.wag += 0.72*perk
 	if target.stand > 0.0:
@@ -337,7 +364,7 @@ func greet(t: float) -> void:
 	pass
 
 
-func reply() -> void:
+func reply(delta: float) -> void:
 	# Standalone motion previews have no stream to drive the mouth.
 	var beat := 0.5 - 0.5*cos(syllable if streamed else 12.0*age)
 	# The jaw follows syllables. The neck moves on a slower phrase rhythm.
@@ -347,8 +374,16 @@ func reply() -> void:
 		stress = smoothstep(0.0, 0.24, phrase_age)*(1.0 - smoothstep(0.38, 0.96, phrase_age))
 	var lift := stress if emphatic else 0.0
 	var tilt := stress if question else 0.0
-	target.attentive = 1.0
 	target.speech = (0.32 + 0.68*beat)*(smoothstep(0.09, 0.56, voice) if streamed else 1.0)
+	# A question and an exclamation can arrive in consecutive chunks.
+	# Carry the last inflection through the restart of the phrase clock.
+	intonation = intonation.move_toward(Vector2(tilt, lift), 6.5*delta)
+	target.face.brow_height = Vector2(0.042, 0.024)*stress
+	target.face.sparkle = 0.56
+	target.face.mouth_width = 1.09
+	target.emote(Emotion.CONFUSED, intonation.x)
+	target.emote(Emotion.EXCITED, intonation.y)
+	target.attentive = 1.0
 	target.look = Vector3(sway + 0.078*stress - 0.16*tilt - 0.13*lift, 0.21 + 0.11*tilt, -0.065*cos(2.2*age) - 0.27*tilt)
 	target.head.y = 0.042*lift - 0.025*stress
 	target.ears = -0.15*tilt + 0.09*stress
@@ -391,6 +426,7 @@ func deliver(t: float) -> void:
 	var rise := smoothstep(0.86, 1.45, t)
 	var bow := reach - rise
 	var proud := exp(-35.0*pow(t-1.43, 2))
+	target.emote(Emotion.WINK, smoothstep(1.38, 1.62, t)*(1.0 - smoothstep(1.81, 2.1, t)))
 	target.grip = smoothstep(0.71, 0.83, t)
 	target.stand = 1.0
 	target.yaw = 0.19
@@ -670,6 +706,7 @@ func jump(t: float) -> void:
 		var soft := edge*blend*(2.0 - blend)
 		flight = soft if flight < 0.5 else 1.0 - soft
 	var tuck := sin(PI*flight)
+	target.emote(Emotion.EXCITED, tuck)
 	var squat := exp(-86.0*pow(t-0.17, 2)) + 0.87*exp(-102.0*pow(t-0.965, 2))
 	var nod := exp(-77.0*pow(t-0.19, 2)) + 0.82*exp(-86.0*pow(t-0.99, 2))
 	target.lift = 0.58*4.0*flight*(1.0-flight)
@@ -706,6 +743,7 @@ func jump(t: float) -> void:
 func roll_over(t: float) -> void:
 	target.stand = 1.0
 	var tuck := smoothstep(0.0, 0.39, t) * (1.0 - smoothstep(1.45, ROLL_SECONDS, t))
+	target.emote(Emotion.HAPPY, tuck)
 	var turn := smoothstep(0.24, 1.59, t)
 	target.roll = TAU*turn + 0.21*sin(TAU*turn)
 	target.yaw = 0.17*tuck

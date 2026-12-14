@@ -19,7 +19,18 @@ uniform float grip;
 uniform vec2 glance;
 uniform float smug;
 uniform float sleeping;
-uniform float worry;
+uniform vec2 eye_open = vec2(1.0);
+uniform float eye_size = 1.0;
+uniform float eye_curve = 1.0;
+uniform float sparkle;
+uniform float stars;
+uniform vec2 brow_height;
+uniform vec2 brow_slope;
+uniform float mouth_width = 1.0;
+uniform float mouth_tilt;
+uniform float smile = 1.0;
+uniform float jaw;
+uniform float blush;
 uniform float seated;
 uniform float unfurled;
 uniform mat4 thigh_to_body;
@@ -56,55 +67,75 @@ float mask(float d) {
 // The two eyes are mirrored in q. Restore the sign for the gaze and catchlight
 // so both pupils look in the same direction through the expression change.
 vec3 eyes(vec3 c, vec2 q, float compact) {
-	vec2 brow = q-vec2(0.335,0.335+0.067*sign(p.x)*smug);
-	brow.y -= (0.06-0.36*smug*sign(p.x)-0.58*worry)*brow.x;
+	float side = step(0.0,p.x);
+	vec2 brow = q-vec2(0.335,0.335+mix(brow_height.x,brow_height.y,side));
+	brow.y -= mix(brow_slope.x,brow_slope.y,side)*brow.x;
 	c = mix(c,milk,mask(length(brow*vec2(0.73,1.0))-0.089));
+	float shut = 1.0-mix(eye_open.x,eye_open.y,side)*(1.0-blink);
 	vec2 eye = q-vec2(0.435,0.052);
-	eye -= vec2(sign(p.x),1.0)*glance*(1.0-blink)*(1.0-smug);
+	eye -= vec2(sign(p.x),1.0)*glance*(1.0-shut)*(1.0-smug);
 	eye.y -= smug*0.32*eye.x;
-	float h = mix(0.12,0.073+0.023*compact,smug)*(1.0-blink)+0.016+0.015*blink;
-	float x = eye.x/mix(mix(0.107,0.217,smug),0.162,blink);
-	float upper = eye.y+(0.071*x*x-0.023)*blink*(1.0-2.0*sleeping);
-	float lid = mix(length(vec2(x*h,upper))-h,abs(upper)-h*(1.0-x*x*x*x),max(smug,blink));
-	c = mix(c,ink,mask(max(lid,abs(x)-1.05)));
+	float h = mix(mix(0.136*eye_size,0.089+0.023*compact,smug),0.031,shut);
+	float x = eye.x/mix(mix(0.107*eye_size,0.217,smug),0.162,shut);
+	float upper = eye.y+(0.071*x*x-0.023)*shut*mix(eye_curve,-1.0,sleeping);
+	float lid = mix(length(vec2(x*h,upper))-h,abs(upper)-h*(1.0-x*x*x*x),max(smug,shut));
+	float inside = mask(max(lid,abs(x)-1.05));
+	c = mix(c,ink,inside);
 	float white = mask(max(lid+0.025+0.011*smoothstep(-0.04,0.04,upper),abs(x)-0.87));
-	white *= smoothstep(0.01,0.16,smug);
+	white *= smoothstep(0.01,0.4,smug)*(1.0-shut);
 	vec2 gaze = vec2((0.071*sign(p.x)-0.012)*smug,-0.006*smug);
 	float pupil = length(eye-gaze);
 	c = mix(c,vec3(1.0),white*(1.0-mask(pupil-mix(0.163,0.101,smug))));
-	float shine = length(eye-gaze-vec2(-0.025*sign(p.x),0.042-0.023*smug));
-	return mix(c,vec3(1.0),mask(shine-0.026-0.016*compact)*(1.0-blink));
+	// Keep both reflections inside the pupil as the eyelid closes.
+	vec2 lens = (eye-gaze)*vec2(sign(p.x),1.0)/eye_size;
+	vec2 shine = abs(lens-vec2(-0.025,0.042-0.023*smug));
+	float star = shine.x+shine.y+24.0*shine.x*shine.y-0.081;
+	float glint = mask(mix(length(shine)-0.026-0.014*sparkle-0.016*compact,star,stars*(1.0-compact)));
+	float small = mask(length(lens-vec2(0.043,-0.026))-0.019-0.007*compact);
+	float light = inside*(1.0-smoothstep(0.32,0.81,shut));
+	c = mix(c,vec3(0.76,0.36,0.135),smoothstep(0.022,0.145,-lens.y)*sparkle*light);
+	float glisten = mask(abs(length(lens*vec2(1.24,1.0))-0.109)-0.012)*smoothstep(0.066,0.105,-lens.y);
+	c = mix(c,milk,glisten*max(-eye_curve,0.0)*sparkle*light);
+	return mix(c,vec3(1.0),max(glint,small*sparkle)*light);
 }
 
 vec3 muzzle(vec3 c, vec2 q) {
-	float width = 0.21 + smug*(0.02+0.07*sign(p.x));
+	float width = 0.21*mouth_width + smug*(0.02+0.07*sign(p.x));
 	float u = min(q.x/width,1.0);
-	float smile = q.y+0.302+0.084*4.0*u*(1.0-u)-smug*0.059*u*u;
+	q.y -= mouth_tilt*sign(p.x)*u*u;
+	float depth = 0.336*clamp(smile,0.0,1.0);
+	float bend = depth + 0.059*smug + 0.16*max(smile-1.0,0.0) + 0.106*min(smile,0.0);
+	float seam = q.y+0.302+depth*u-bend*u*u;
 	// Project onto the smile curve, including its round end caps.
 	float t = u;
-	float bend = 0.336 + 0.059*smug;
 	for (int i = 0; i < 2; i++) {
-		vec2 offset = q - vec2(width*t, -0.302 - 0.336*t + bend*t*t);
-		vec2 slope = vec2(width, -0.336 + 2.0*bend*t);
+		vec2 offset = q - vec2(width*t, -0.302 - depth*t + bend*t*t);
+		vec2 slope = vec2(width, -depth + 2.0*bend*t);
 		t = clamp(t + dot(offset,slope)/dot(slope,slope),0.0,1.0);
 	}
-	float lip = distance(q, vec2(width*t, -0.302 - 0.336*t + bend*t*t))-0.028;
-	float sad = length(vec2(max(q.x-0.148,0.0),q.y+0.32+2.8*min(q.x*q.x,0.022)))-0.026;
-	lip = mix(lip,sad,worry);
+	float lip = distance(q, vec2(width*t, -0.302 - depth*t + bend*t*t))-0.028;
 	// Close the corners of the smile around the seam of the envelope.
 	lip = max(lip,q.x-mix(0.36,0.09,grip));
-	vec2 tip = vec2(q.x, min(0.0, q.y+0.32+0.178*pant));
-	float tongue = length(tip) - 0.115*pant;
-	float mouth = mask(smile)*smoothstep(0.08,0.28,pant);
+	// A narrow mouth rounds into an O. Speech and panting share the same
+	// upper lip, and the envelope takes priority over all jaw motion.
+	float amount = max(speech,jaw)*(1.0-grip);
+	float roundness = (1.0-smoothstep(0.46,0.71,mouth_width))*smoothstep(0.0,0.55,amount);
+	vec2 throat = vec2(q.x, q.y+0.302+mix(0.088,0.162,roundness)*amount);
+	float radius = mix(0.154,0.116,roundness)*amount;
+	float jaw_width = mix(1.06,0.58,roundness);
+	float opening = length(throat*vec2(jaw_width/mouth_width,1.0))-radius;
+	float open = mask(max(opening,seam))*smoothstep(0.0,0.18,amount);
+	c = mix(c,ink,open);
+	float tongue_tip = length((throat+vec2(0.0,1.24*radius))*vec2(0.91/mouth_width,1.0));
+	c = mix(c,rose,mask(max(opening+0.019,tongue_tip-0.87*radius))*open*(1.0-roundness));
+	float extension = pant*(1.0-grip);
+	vec2 tip = vec2(q.x, min(0.0, q.y+0.32+0.178*extension));
+	float tongue = length(tip) - 0.115*extension;
+	float mouth = mask(seam)*smoothstep(0.08,0.28,extension);
 	c = mix(c,ink,mask(tongue-0.024)*mouth);
 	c = mix(c,rose,mask(tongue)*mouth);
-	// Speech opens the jaw behind the smile. A pant extends the tongue.
-	vec2 jaw = vec2(q.x, q.y+0.337);
-	float open = mask(length(jaw*vec2(0.55+0.42*speech, 1.0))-0.186*speech)*mask(smile);
-	open *= smoothstep(0.0,0.21,speech);
-	c = mix(c, ink, open);
-	c = mix(c, rose, open*mask(length(jaw+vec2(0.0,0.218*speech))-0.116*speech));
-	return mix(c,ink,mask(min(lip,max(q.x-0.023,abs(q.y+0.237)-0.08))));
+	float bridge = max(q.x-0.023,abs(q.y+0.237)-0.08);
+	return mix(c,ink,mask(max(min(lip,bridge),q.x-width*(1.25-1.45*roundness))));
 }
 
 vec3 face(vec3 c, float compact) {
@@ -113,12 +144,12 @@ vec3 face(vec3 c, float compact) {
 	c = mix(c,milk,mask(bib));
 	vec2 cheek = q-vec2(0.675,-0.225);
 	// The tint and the three strokes share the expression envelope.
-	float pink = mask(length(cheek*vec2(0.76,1.0))-0.134) * smoothstep(0.0,1.0,smug);
+	float pink = mask(length(cheek*vec2(0.76,1.0))-0.134) * smoothstep(0.0,1.0,blush);
 	c = mix(c,rose,pink*0.74);
 	vec2 hatch = vec2(abs(cheek.x-0.46*cheek.y),cheek.y);
 	hatch.x = min(hatch.x, abs(hatch.x-0.077));
 	hatch.y = max(0.0,abs(hatch.y)-0.054);
-	c = mix(c,vec3(0.92,0.268,0.23),mask(length(hatch)-0.016)*pink);
+	c = mix(c,vec3(0.92,0.268,0.23),mask(length(hatch)-0.016)*pink*smug);
 	return muzzle(eyes(c,q,compact),q);
 }
 
