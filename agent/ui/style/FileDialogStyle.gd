@@ -206,6 +206,7 @@ static func style_button(button: Button) -> void:
 
 static func style_tree(tree: Tree) -> void:
 	apply_browser_font_colors(tree)
+	apply_browser_font_size(tree)
 	tree.add_theme_stylebox_override("panel", make_file_list_style())
 	TreeStyle.apply_full_width_rows(tree)
 	var selected_focus := TreeStyle.make_full_width_row(ThemeColor.selected_surface)
@@ -217,6 +218,7 @@ static func style_tree(tree: Tree) -> void:
 
 static func style_item_list(list: ItemList) -> void:
 	apply_browser_font_colors(list)
+	apply_browser_font_size(list)
 	list.add_theme_color_override("font_hovered_selected_color", ThemeColor.title_color)
 	list.add_theme_stylebox_override("panel", make_file_list_style())
 	list.add_theme_stylebox_override("hovered", make_file_list_hover_style())
@@ -233,6 +235,13 @@ static func apply_browser_font_colors(control: Control) -> void:
 	control.add_theme_color_override("font_color", ThemeColor.title_color)
 	control.add_theme_color_override("font_hovered_color", ThemeColor.title_color)
 	control.add_theme_color_override("font_selected_color", ThemeColor.title_color)
+	pass
+
+
+## File, shortcut, and tree rows all read at one size: a dialog is scanned as a whole, and enlarging
+## only some of its lists made the others look shrunken beside them.
+static func apply_browser_font_size(control: Control) -> void:
+	control.add_theme_font_size_override("font_size", Typography.title_large)
 	pass
 
 
