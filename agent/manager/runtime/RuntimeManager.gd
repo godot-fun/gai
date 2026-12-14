@@ -229,17 +229,34 @@ static func on_tool_execution_start(session_id: int, _tool_call_id: String, tool
 
 static func on_tool_execution_end(session_id: int, _tool_call_id: String, tool_name: String, agent_tool_result: AgentToolResult) -> void:
 	if ToolHelper.is_image_file_tool(tool_name):
-		var image_path: String = agent_tool_result.details.get(AgentToolResult.DETAIL_FILE_PATH, "")
-		AgentSessionManager.add_chat_entry(session_id, ChatEntry.KIND_FILE_IMAGE_TOOL, tool_name, image_path, agent_tool_result.details)
+		add_image_chat_entry(session_id, tool_name, agent_tool_result)
 		return
 	if ToolHelper.is_file_tool(tool_name):
-		var path: String = agent_tool_result.details.get(AgentToolResult.DETAIL_FILE_PATH, "")
+		var path: String = agent_tool_result.details.get(ChatEntry.DETAIL_FILE_PATH, "")
 		AgentSessionManager.add_chat_entry(session_id, ChatEntry.KIND_FILE_TOOL, tool_name, path, agent_tool_result.details)
 		return
-	var title: String = agent_tool_result.details.get(AgentToolResult.DETAIL_TITLE, "")
-	var body: String = agent_tool_result.details.get(AgentToolResult.DETAIL_BODY, "")
+	var title: String = agent_tool_result.details.get(ChatEntry.DETAIL_TITLE, "")
+	var body: String = agent_tool_result.details.get(ChatEntry.DETAIL_BODY, "")
 	var kind := ChatEntry.KIND_WEB_RESULT if ToolHelper.is_web_tool(tool_name) else ChatEntry.KIND_RESULT
 	AgentSessionManager.add_chat_entry(session_id, kind, title, body, agent_tool_result.details)
+	pass
+
+
+## Images read one after another in the same tool round share an entry, and with it one bubble. Entries are only
+## ever appended and the grid shows them in whatever order they arrived, so the new image simply joins the last
+## entry — the only neighbour a fresh read has. Only the bubble's header badge comes from the entry, so reads
+## that failed for a different reason stay apart instead of lending their message to the others.
+static func add_image_chat_entry(session_id: int, tool_name: String, agent_tool_result: AgentToolResult) -> void:
+	var image_path: String = agent_tool_result.details.get(ChatEntry.DETAIL_FILE_PATH, "")
+	var message: String = agent_tool_result.details.get(ChatEntry.DETAIL_FILE_MESSAGE, "")
+	var session := AgentSessionStore.load_session(session_id)
+	var previous: ChatEntry = session.chat_entries.back() if session != null and not session.chat_entries.is_empty() else null
+	if previous != null and previous.kind == ChatEntry.KIND_FILE_IMAGE_TOOL and previous.title == tool_name:
+		if previous.details.get(ChatEntry.DETAIL_FILE_MESSAGE, "") == message and previous.append_image_path(image_path):
+			# The bubble picks the new image up through the usual refresh.
+			AgentEvents.events.chat_entry_update.emit(session_id, previous, StringUtils.EMPTY)
+			return
+	AgentSessionManager.add_chat_entry(session_id, ChatEntry.KIND_FILE_IMAGE_TOOL, tool_name, image_path, agent_tool_result.details)
 	pass
 
 

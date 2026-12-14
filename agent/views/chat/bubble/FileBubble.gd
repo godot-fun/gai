@@ -22,10 +22,10 @@ func apply(_session_id: int, entry: ChatEntry) -> void:
 	title_label.add_theme_font_size_override("font_size", Typography.label_medium)
 	header.add_child(title_label)
 
-	var file_path: String = entry.details.get(AgentToolResult.DETAIL_FILE_PATH, "")
-	var file_lines_added: int = int(entry.details.get(AgentToolResult.DETAIL_FILE_LINES_ADDED, "0"))
-	var file_lines_removed: int = int(entry.details.get(AgentToolResult.DETAIL_FILE_LINES_REMOVED, "0"))
-	var file_message: String = entry.details.get(AgentToolResult.DETAIL_FILE_MESSAGE, "")
+	var file_path: String = entry.details.get(ChatEntry.DETAIL_FILE_PATH, "")
+	var file_lines_added: int = int(entry.details.get(ChatEntry.DETAIL_FILE_LINES_ADDED, "0"))
+	var file_lines_removed: int = int(entry.details.get(ChatEntry.DETAIL_FILE_LINES_REMOVED, "0"))
+	var file_message: String = entry.details.get(ChatEntry.DETAIL_FILE_MESSAGE, "")
 	if file_lines_added > 0:
 		header.add_child(create_file_detail_label(StringUtils.format("+{}", file_lines_added), Colors.success))
 	if file_lines_removed > 0:
