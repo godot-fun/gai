@@ -80,6 +80,9 @@ func start() -> void:
 	stroke = null
 	stroke_left = 0.0
 	response_left = 0.0
+	# A new request can skip the bonus hop until its paws start lifting.
+	if motion.double_jump and motion.age < Motion.REBOUND_START:
+		motion.double_jump = false
 	# A queued run can arrive before the previous celebration even took off.
 	if motion.age < 0.24:
 		motion.play(Action.STAND)
@@ -230,7 +233,7 @@ func finish(message: String, session_id: int = 0) -> float:
 		duration = Motion.DELIVERY_SECONDS
 	elif message.is_empty():
 		ending = Action.ROLL if successes > 0 else Action.JUMP
-		duration = Motion.ROLL_SECONDS if successes > 0 else Motion.JUMP_SECONDS
+		duration = Motion.ROLL_SECONDS if successes > 0 else Motion.CHEER_SECONDS
 	elif message.begins_with("stop"):
 		ending = Action.LIE
 	else:
@@ -238,7 +241,7 @@ func finish(message: String, session_id: int = 0) -> float:
 	diffs.clear()
 	# A retry or a queued run can finish during an earlier jump or roll.
 	if motion.action in [Action.JUMP, Action.ROLL] and motion.committed():
-		var length := Motion.JUMP_SECONDS if motion.action == Action.JUMP else Motion.ROLL_SECONDS
+		var length := motion.jump_duration() if motion.action == Action.JUMP else Motion.ROLL_SECONDS
 		duration = length - motion.age + (0.0 if ending == motion.action else duration)
 	select_action()
 	return duration + 0.18
@@ -263,7 +266,9 @@ func select_action() -> void:
 	focus = null
 	if motion.committed() and motion.action != Action.CHASE:
 		return
-	if ending != Action.SIT:
+	if ending == Action.JUMP and motion.action != Action.JUMP:
+		motion.cheer()
+	elif ending != Action.SIT:
 		motion.play(ending)
 	elif not running:
 		# Preview one-shots return to the default pose after their landing.
@@ -283,6 +288,8 @@ func select_action() -> void:
 		motion.play(Action.LIE)
 	elif quiet >= CHASE_AFTER and quiet < CHASE_AFTER + Motion.CHASE_SECONDS:
 		motion.play(Action.CHASE)
+	elif quiet >= LIE_AFTER - Motion.WAIT_SECONDS:
+		motion.play(Action.WAIT)
 	elif quiet > 2.0:
 		motion.play(Action.SIT)
 	else:

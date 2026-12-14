@@ -139,4 +139,20 @@ func run_scenario() -> bool:
 	if dog.visible or dog.is_processing():
 		Log.error("Shiba delivery did not finish")
 		return false
+
+	# A final reply and the session stop often arrive in the same frame.
+	# Keep the second landing fully visible, then let the overlay fade.
+	start_session(FIRST)
+	dog = bridge.current_effect as Shiba3D
+	events.message_update.emit(FIRST, "done!", OpenAiClient.STREAM_KIND_CONTENT)
+	events.message_complete.emit(FIRST, OpenAiUsage.new())
+	stop_session(FIRST, "")
+	await get_tree().create_timer(Shiba3D.Motion.CHEER_SECONDS - 0.1).timeout
+	if not check_action(Action.JUMP) or not dog.motion.double_jump or dog.modulate.a < 0.99 or dog.smug > 0.0:
+		Log.error("Shiba cut the final celebration short")
+		return false
+	await get_tree().create_timer(0.9).timeout
+	if dog.visible or dog.is_processing():
+		Log.error("Shiba celebration did not finish")
+		return false
 	return true

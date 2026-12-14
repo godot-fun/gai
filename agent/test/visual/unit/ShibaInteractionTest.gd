@@ -33,6 +33,30 @@ static func shiba_greeting_test() -> void:
 	pass
 
 
+## A message arriving mid-stroke should turn the raised paw into a wave.
+static func shiba_greeting_during_rub_test() -> void:
+	var dog := create_dog()
+	dog.actor.idle.reset(421)
+	dog.advance_animation(2.2)
+	dog.advance_animation(0.33)
+	dog.actor.idle.play(Shiba3D.Idle.Gesture.RUB)
+	dog.advance_animation(0.89)
+	var paw := dog.actor.paws[1]
+	assert(paw.position.y > 0.8)
+	dog.director.queue_changed(1, 0)
+	dog.director.queue_changed(1, 1)
+	for i in 26:
+		var previous := paw.position
+		dog.advance_animation(1.0/60)
+		assert(paw.position.y > 0.42 and previous.distance_to(paw.position) < 0.13)
+		assert(dog.actor.paws[0].position.is_equal_approx(Motion.seated_paw(0)))
+	assert(dog.actor.idle.gesture == Shiba3D.Idle.Gesture.NONE and dog.motion.frame.wave > 0.9)
+	dog.advance_animation(0.7)
+	assert(paw.position.is_equal_approx(Motion.seated_paw(1)))
+	dog.free()
+	pass
+
+
 static func shiba_greeting_after_landing_test() -> void:
 	for action: Action in [Action.ROLL, Action.JUMP]:
 		var dog := create_dog()
@@ -183,6 +207,31 @@ static func shiba_tool_gap_test() -> void:
 		assert(dog.bubble.cue == "fixed" and dog.bubble.below)
 	dog.advance_animation(0.32)
 	assert(dog.bubble.cue == "think" and not dog.bubble.below)
+	dog.free()
+	pass
+
+
+static func shiba_pointer_gaze_leads_head_test() -> void:
+	var dog := create_dog()
+	dog.advance_animation(1.3)
+	dog.director.activity(Action.SIT)
+	dog.advance_animation(0.45)
+	var aim := dog.face*dog.screen.size
+	dog.observe_pointer(Vector2.ZERO, 0.02)
+	dog.observe_pointer(aim + Vector2(0.19, 0.0)*dog.screen.size, 0.07)
+	dog.advance_animation(0.07)
+	assert(dog.motion.frame.glance.x > 0.035)
+	assert(dog.motion.frame.look.is_zero_approx() and is_zero_approx(dog.report_until))
+	assert(dog.actor.idle.flick_ear == 1)
+	dog.observe_pointer(aim + Vector2(0.19, 0.0)*dog.screen.size, 0.35)
+	dog.advance_animation(0.35)
+	assert(dog.motion.frame.look.y > 0.3 and dog.report_until > dog.elapsed)
+	var edge := (dog.face + Vector2(0.28, 0.0))*dog.screen.size
+	dog.observe_pointer(edge, 0.1)
+	assert(dog.hover > dog.HOVER_SECONDS)
+	dog.observe_pointer(Vector2.ZERO, 0.12)
+	dog.observe_pointer(edge, 0.1)
+	assert(is_zero_approx(dog.hover))
 	dog.free()
 	pass
 

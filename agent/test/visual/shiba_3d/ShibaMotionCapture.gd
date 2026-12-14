@@ -9,10 +9,11 @@ const SAMPLES := {
 	Action.STAND: 1.4,
 	Action.WALK: 1.24,
 	Action.RUN: 0.92,
-	Action.JUMP: Motion.JUMP_SECONDS,
+	Action.JUMP: Motion.CHEER_SECONDS,
 	Action.ROLL: Motion.ROLL_SECONDS,
 	Action.DIG: 1.04,
 	Action.CHASE: Motion.CHASE_SECONDS,
+	Action.WAIT: Motion.WAIT_SECONDS,
 	Action.LIE: 1.4,
 	Action.SLEEP: 2.4,
 	Action.THINK: 2.2,
@@ -22,6 +23,16 @@ const SAMPLES := {
 	Action.SAD: 1.3,
 	Action.DELIVER: Motion.DELIVERY_SECONDS,
 }
+
+
+static func start_sample(dog: Shiba3D, action: Action) -> void:
+	dog.motion.play(Action.SIT, true)
+	dog.advance_animation(0.8)
+	if action == Action.JUMP:
+		dog.motion.cheer()
+	else:
+		dog.motion.play(action, true)
+	pass
 
 
 static func run(viewport: SubViewport, dog: Shiba3D, folder: String) -> bool:
@@ -35,9 +46,7 @@ static func run(viewport: SubViewport, dog: Shiba3D, folder: String) -> bool:
 	await RenderingServer.frame_post_draw
 	var clipped := 0
 	for action: int in SAMPLES:
-		dog.motion.play(Action.SIT, true)
-		dog.advance_animation(0.8)
-		dog.motion.play(action, true)
+		start_sample(dog, action)
 		var label: String = Action.keys()[action].to_lower()
 		var gap := Shiba3D.DISPLAY_EDGE
 		for i in 8:
@@ -69,9 +78,7 @@ static func sweep(viewport: SubViewport, dog: Shiba3D, folder: String, edge: int
 	const PHASES := 16
 	var total := 0
 	for action: int in SAMPLES:
-		dog.motion.play(Action.SIT, true)
-		dog.advance_animation(0.8)
-		dog.motion.play(action, true)
+		start_sample(dog, action)
 		var label: String = Action.keys()[action].to_lower()
 		var gap := edge
 		var clipped := 0
@@ -80,6 +87,9 @@ static func sweep(viewport: SubViewport, dog: Shiba3D, folder: String, edge: int
 			dog.advance_animation(SAMPLES[action]/PHASES)
 			for j in ANGLES:
 				dog.actor.rotation.y = Motion.VIEW_YAW + TAU*j/ANGLES
+				if action == Action.WAIT:
+					# Project the breath from the new angle, holding the same pose.
+					dog.accents.advance(dog.motion, dog.actor.head, dog.camera)
 				await RenderingServer.frame_post_draw
 				var image := viewport.get_texture().get_image().get_region(Rect2i(dog.screen.get_rect()))
 				var margin := clearance(image)

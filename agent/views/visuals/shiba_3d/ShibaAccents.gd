@@ -15,6 +15,9 @@ var ink := ShaderMaterial.new()
 var action := Action.SIT
 var age := 0.0
 var strength := 0.0
+var rebound := false
+var mouth := Vector2.ZERO
+var drift := 0.0
 
 
 func _init(rig: Node3D) -> void:
@@ -45,13 +48,18 @@ func _init(rig: Node3D) -> void:
 	pass
 
 
-func advance(motion: Motion) -> void:
+func advance(motion: Motion, head: Node3D, camera: Camera3D) -> void:
 	var redraw := action != motion.action
 	action = motion.action
 	age = motion.age
+	rebound = motion.double_jump and age > Motion.REBOUND_START
 	strength = smoothstep(0.15, 0.39, age)
 	if action == Action.SLEEP:
 		strength *= motion.frame.asleep
+	elif action == Action.WAIT:
+		mouth = camera.unproject_position(head.global_transform*Vector3(0, -0.31, 0.95))
+		drift = clampf(5.5*camera.global_basis.x.dot(head.global_basis.z), -1.0, 1.0)
+		strength *= (1.0-motion.attention)*smoothstep(-0.07, 0.3, camera.global_basis.z.dot(head.global_basis.z))
 	paper.visible = action == Action.DIG and motion.work == Motion.Work.WRITE
 	if paper.visible:
 		dust.visible_instance_count = 0
@@ -59,10 +67,31 @@ func advance(motion: Motion) -> void:
 		ink.set_shader_parameter("cycle", age/Motion.DIG_PERIOD)
 	elif action in [Action.DIG, Action.RUN, Action.CHASE]:
 		scatter()
+	elif action == Action.JUMP:
+		landing_dust(motion.frame.lift)
 	elif dust.visible_instance_count > 0:
 		dust.visible_instance_count = 0
-	if redraw or action in [Action.SLEEP, Action.JUMP, Action.ROLL, Action.ALERT, Action.CHASE, Action.DELIVER]:
+	if redraw or action in [Action.SLEEP, Action.JUMP, Action.ROLL, Action.ALERT, Action.CHASE, Action.DELIVER, Action.WAIT]:
 		queue_redraw()
+	pass
+
+
+## The particles share the moving rig. Subtract its lift so the dust
+## from the first contact stays on the floor during the rebound.
+func landing_dust(lift: float) -> void:
+	var second := rebound and age >= Motion.REBOUND_TAKEOFF + Motion.REBOUND_FLIGHT
+	var contact := Motion.REBOUND_TAKEOFF + Motion.REBOUND_FLIGHT if second else Motion.TAKEOFF + Motion.FLIGHT_SECONDS
+	var t := (age-contact)/(0.19 if second else 0.26)
+	dust.visible_instance_count = 6 if t > 0.0 and t < 1.0 else 0
+	for i in dust.visible_instance_count:
+		var j := i % 3
+		var side := 1.0 if i < 3 else -1.0
+		var u := 1.0 - (1.0-t)*(1.0-t)
+		var radius := (0.105-0.023*j)*sin(PI*t)*(0.69 if second else 1.0)
+		var pos := Vector3(side*(0.45+u*(0.34+0.19*j)), 0.04 + (0.34+0.21*j)*t*(1.0-t)-lift, 0.60-0.08*j)
+		var basis := Basis(Vector3.BACK, side*t).scaled_local(Vector3(1.4, 0.76, 1.0)*maxf(0.001, radius))
+		dust.set_instance_transform(i, Transform3D(basis, pos))
+		dust.set_instance_color(i, SAND[j])
 	pass
 
 
@@ -94,6 +123,8 @@ func scatter() -> void:
 func _draw() -> void:
 	var edge := get_viewport_rect().size.x
 	match action:
+		Action.WAIT:
+			sigh(edge)
 		Action.SLEEP:
 			for i in 3:
 				var t := fposmod(age/2.35 + i/3.0, 1.0)
@@ -116,17 +147,40 @@ func _draw() -> void:
 					draw_circle(pos - axis*2.3, width, color, true, -1, true)
 		Action.JUMP, Action.ROLL, Action.CHASE, Action.DELIVER:
 			var cue := 0.26
-			if action in [Action.ROLL, Action.DELIVER]:
+			if rebound:
+				cue = Motion.REBOUND_TAKEOFF
+			elif action in [Action.ROLL, Action.DELIVER]:
 				cue = 1.32
 			elif action == Action.CHASE:
 				cue = 2.56
-			for i in 3:
-				var t := clampf((age - cue - 0.07*i)/0.52, 0.0, 1.0)
+			for i in (2 if rebound else 3):
+				var t := clampf((age - cue - 0.07*i)/(0.36 if rebound else 0.52), 0.0, 1.0)
 				var pos := Vector2(0.857, 0.234) if i == 0 else (Vector2(0.092, 0.344) if i == 1 else Vector2(0.928, 0.5))
 				pos.y -= 0.122*t
 				var radius := (0.062 - 0.009*i)*sin(PI*t)
+				if rebound:
+					pos = Vector2(1.0-pos.x, pos.y+0.09)
+					radius *= 0.75
 				if radius > 0.008:
 					spark(pos*edge, radius*edge, t*0.42 - 0.24)
+	pass
+
+
+## One small, outlined breath, projected from the moving lower lip.
+func sigh(edge: float) -> void:
+	var t := clampf((age-1.19)/0.78, 0.0, 1.0)
+	var radius := edge*0.036*strength*sin(PI*t)
+	if radius < edge*0.006:
+		return
+	var center := mouth + edge*Vector2(drift*(0.035+0.21*t), 0.016 + 0.08*t)
+	center.x = clampf(center.x, 0.09*edge, 0.91*edge)
+	var trail := center.lerp(mouth, 0.55)
+	for color: Color in [Color("48697b"), Color("e9f9ff")]:
+		var rim := 0.18*radius if color == Color("48697b") else 0.0
+		draw_circle(center + Vector2(-0.65,0.12)*radius, 0.69*radius+rim, color, true, -1, true)
+		draw_circle(center + Vector2(0.67,0.11)*radius, 0.61*radius+rim, color, true, -1, true)
+		draw_circle(center + Vector2(0,-0.16)*radius, radius+rim, color, true, -1, true)
+		draw_circle(trail, 0.30*radius+rim, color, true, -1, true)
 	pass
 
 

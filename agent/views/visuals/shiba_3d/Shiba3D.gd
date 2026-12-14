@@ -2,6 +2,7 @@ class_name Shiba3D
 extends VisualEffect
 
 const Actor := preload("ShibaActor.gd")
+const Idle := Actor.Idle
 const Accents := preload("ShibaAccents.gd")
 const Letter := preload("ShibaLetter.gd")
 const Bubble := preload("ShibaBubble.gd")
@@ -122,7 +123,7 @@ func _process(delta: float) -> void:
 ## A dwell over the projected head asks for progress. Never consume
 ## the mouse event or interrupt the Agent's action to show it.
 func observe_pointer(point: Vector2, delta: float) -> void:
-	if not director.running or screen.size.x <= 0.0:
+	if not (director.running or (preview and actor.idle.automatic)) or screen.size.x <= 0.0:
 		return
 	# Use canvas coordinates to tell real pointer motion from the dog
 	# simply patrolling underneath an unattended cursor.
@@ -134,13 +135,19 @@ func observe_pointer(point: Vector2, delta: float) -> void:
 		last_cursor = cursor
 	cursor_idle += delta
 	var offset := (point/screen.size - face)/Vector2(0.26, 0.21)
-	var near := cursor_idle < 2.4 and offset.length_squared() <= 1.0
+	# The projected head moves as the dog wakes. Retain an established
+	# hover across that lift without enlarging the initial hit area.
+	var radius := 1.2 if hover > 0.0 else 1.0
+	var near := cursor_idle < 2.4 and offset.length_squared() <= radius*radius and motion.neutral.attentive == 0.0
 	var previous := hover
 	hover = hover + delta if near else 0.0
-	if previous < HOVER_SECONDS and hover >= HOVER_SECONDS:
+	if director.running and previous < HOVER_SECONDS and hover >= HOVER_SECONDS:
 		report_until = elapsed + 1.5
+	motion.eye_attention = move_toward(motion.eye_attention, 1.0 if near else 0.0, 12.0*delta)
 	motion.attention = move_toward(motion.attention, smoothstep(0.08, HOVER_SECONDS, hover), 4.0*delta)
-	motion.pointer = motion.pointer.lerp(offset.limit_length(), 1.0 - exp(-12.0*delta))
+	if near:
+		motion.pointer = motion.pointer.lerp(offset.limit_length(), 1.0 - exp(-36.0*delta))
+	motion.neck_pointer = motion.neck_pointer.lerp(motion.pointer, 1.0 - exp(-9.0*delta))
 	pass
 
 
@@ -150,12 +157,13 @@ func advance_animation(delta: float) -> void:
 	smug = move_toward(smug, target, 3.5 * delta)
 	director.advance(delta, advance_patrol(delta))
 	if actor != null:
-		actor.pose(elapsed, smug, motion.frame)
+		actor.idle.advance(delta, motion, smug)
+		actor.pose(elapsed, smug, motion.frame, delta)
 		letter.present(motion, actor.head.transform)
 		face = camera.unproject_position(actor.head.global_position)/Vector2(stage.size)
 		bubble.present(director, elapsed, face, elapsed < report_until)
-		accents.advance(motion)
-		shade.set_shader_parameter("airborne", clampf(motion.frame.lift/0.58, 0.0, 1.0))
+		accents.advance(motion, actor.head, camera)
+		shade.set_shader_parameter("airborne", clampf(motion.frame.lift/Motion.JUMP_HEIGHT, 0.0, 1.0))
 	pass
 
 
@@ -199,6 +207,9 @@ func on_agent_start(_session_id: int) -> void:
 	last_cursor = Vector2.INF
 	cursor_idle = INF
 	motion.attention = 0.0
+	motion.eye_attention = 0.0
+	motion.pointer = Vector2.ZERO
+	motion.neck_pointer = Vector2.ZERO
 	director.start()
 	pass
 
@@ -237,7 +248,7 @@ func on_chat_entry_add(session_id: int, entry: ChatEntry) -> void:
 
 func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
 	director.activity(Action.SIT)
-	if director.jobs.is_empty():
+	if director.jobs.is_empty() and director.response_left <= 0.0:
 		play_expression()
 	pass
 
@@ -260,8 +271,8 @@ func on_session_detached(session_id: int) -> void:
 
 func on_agent_end(session_id: int, error_message: String) -> void:
 	var message := error_message.strip_edges().to_lower()
-	if not message.is_empty() or director.diffs.has(session_id):
-		expression_until = 0.0
+	# A final message can complete on the same frame as the celebration.
+	expression_until = 0.0
 	var seconds := director.finish(message, session_id)
 	if is_inside_tree() and is_visible_in_tree() and is_processing():
 		await get_tree().create_timer(seconds).timeout

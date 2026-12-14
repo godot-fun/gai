@@ -10,6 +10,7 @@ const int NOSE = 4;
 const int TAIL = 5;
 const int THIGH = 6;
 const int FORELEG = 7;
+const int TONGUE = 9;
 
 uniform int part;
 uniform float blink;
@@ -118,7 +119,9 @@ vec3 muzzle(vec3 c, vec2 q) {
 	lip = max(lip,q.x-mix(0.36,0.09,grip));
 	// A narrow mouth rounds into an O. Speech and panting share the same
 	// upper lip, and the envelope takes priority over all jaw motion.
-	float amount = max(speech,jaw)*(1.0-grip);
+	// Hand off the tongue to the open jaw only once as a grin becomes a pant.
+	float extension = pant*(1.0-grip)*(1.0-smoothstep(0.0,0.16,speech));
+	float amount = max(speech,jaw*(1.0-smoothstep(0.0,0.24,extension)))*(1.0-grip);
 	float roundness = (1.0-smoothstep(0.46,0.71,mouth_width))*smoothstep(0.0,0.55,amount);
 	vec2 throat = vec2(q.x, q.y+0.302+mix(0.088,0.162,roundness)*amount);
 	float radius = mix(0.154,0.116,roundness)*amount;
@@ -128,7 +131,6 @@ vec3 muzzle(vec3 c, vec2 q) {
 	c = mix(c,ink,open);
 	float tongue_tip = length((throat+vec2(0.0,1.24*radius))*vec2(0.91/mouth_width,1.0));
 	c = mix(c,rose,mask(max(opening+0.019,tongue_tip-0.87*radius))*open*(1.0-roundness));
-	float extension = pant*(1.0-grip);
 	vec2 tip = vec2(q.x, min(0.0, q.y+0.32+0.178*extension));
 	float tongue = length(tip) - 0.115*extension;
 	float mouth = mask(seam)*smoothstep(0.08,0.28,extension);
@@ -188,6 +190,9 @@ void fragment() {
 			float bean = min(length(sole-vec2(0.0,0.44)),length(sole-vec2(0.45,0.27)))-0.161;
 			c = mix(c,rose,mask(min(pad,bean))*sole_visibility);
 		}
+	} else if (part == TONGUE) {
+		float groove = mask(abs(p.x)-0.052)*smoothstep(0.68,0.98,p.z);
+		c = mix(rose,vec3(0.74,0.18,0.16),0.56*groove);
 	} else if (part == NOSE) {
 		float bridge = smoothstep(0.13,0.58,NORMAL.y);
 		vec2 glint = p.xy - vec2(-0.18,0.38);

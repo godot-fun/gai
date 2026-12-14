@@ -4,22 +4,33 @@ extends Control
 ## Use 1–9 to play a motion, 0 to sit, or P to start/stop the full tour.
 ## I plays an isolated Agent interaction demo. Hover over the head for progress.
 ## E / Shift+E step through facial expressions. Press 0 to return to idle.
+## M toggles the micro-motion tour. The regular idle reacts to the pointer.
+## F plays the feedback poses. Press 3 for the double jump on its own.
 const Action := Shiba3D.Action
 const Emotion := Shiba3D.Motion.Emotion
+const Idle := Shiba3D.Idle
+const Gesture := Idle.Gesture
 const KEYS := [
 	Action.SIT, Action.WALK, Action.RUN, Action.JUMP, Action.ROLL,
 	Action.DIG, Action.CHASE, Action.LIE, Action.SLEEP, Action.STAND,
 ]
 const TOUR := [
 	[Action.THINK, 1.5], [Action.WALK, 3.0], [Action.RUN, 4.6],
-	[Action.JUMP, Shiba3D.Motion.JUMP_SECONDS], [Action.ROLL, Shiba3D.Motion.ROLL_SECONDS],
+	[Action.JUMP, Shiba3D.Motion.CHEER_SECONDS], [Action.ROLL, Shiba3D.Motion.ROLL_SECONDS],
 	[Action.DIG, 2.2], [Action.CHASE, Shiba3D.Motion.CHASE_SECONDS],
-	[Action.LIE, 1.5], [Action.SLEEP, 3.6], [Action.STAND, 1.2],
+	[Action.WAIT, Shiba3D.Motion.WAIT_SECONDS], [Action.LIE, 1.5], [Action.SLEEP, 3.6], [Action.STAND, 1.2],
 	[Action.SPEAK, 1.6], [Action.NOD, 0.6], [Action.ALERT, 0.7], [Action.SAD, 1.35],
 	[Action.DELIVER, Shiba3D.Motion.DELIVERY_SECONDS],
 ]
+const FEEDBACK := [
+	[Action.WAIT, Shiba3D.Motion.WAIT_SECONDS], [Action.DIG, 1.04], [Action.ALERT, 0.85],
+	[Action.DIG, 1.04], [Action.NOD, 0.65], [Action.SPEAK, 0.87],
+	[Action.JUMP, Shiba3D.Motion.CHEER_SECONDS], [Action.THINK, 1.1], [Action.SAD, 1.55],
+]
 var dog := Shiba3D.new()
+var clips := TOUR
 var index := -1
+var idle_tour := false
 var expression_index := -1
 var original_title: String
 var remaining := 0.0
@@ -46,7 +57,11 @@ func _ready() -> void:
 	dog.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await get_tree().process_frame
 	dog.set_visual_visible(true, false)
-	if "--demo-shiba-agent" in args:
+	if "--demo-shiba-idle" in args:
+		play_idle()
+	elif "--demo-shiba-feedback" in args:
+		toggle_tour(FEEDBACK)
+	elif "--demo-shiba-agent" in args:
 		play_interactions()
 	elif "--demo-shiba" in args:
 		next_clip()
@@ -60,24 +75,80 @@ func _process(delta: float) -> void:
 	pass
 
 
+func toggle_tour(tour: Array) -> void:
+	var stop := index >= 0 and not idle_tour and clips == tour
+	select_motion(Action.SIT)
+	if not stop:
+		clips = tour
+		next_clip()
+	pass
+
+
 func next_clip() -> void:
 	index += 1
-	if index >= TOUR.size():
+	if idle_tour:
+		next_gesture()
+		return
+	if index >= clips.size():
 		select_motion(Action.SIT)
 		return
-	dog.motion.play(TOUR[index][0], true)
-	remaining = TOUR[index][1]
+	var action: Action = clips[index][0]
+	play_motion(action)
+	remaining = clips[index][1]
+	get_window().title = original_title + " · " + Action.keys()[action]
 	set_process(true)
+	pass
+
+
+func play_idle() -> void:
+	select_motion(Action.SIT)
+	dog.expression_until = 0.0
+	dog.motion.attention = 0.0
+	dog.motion.eye_attention = 0.0
+	dog.actor.idle.automatic = false
+	idle_tour = true
+	next_clip()
+	set_process(true)
+	pass
+
+
+func next_gesture() -> void:
+	if index >= Gesture.size():
+		select_motion(Action.SIT)
+		return
+	var idle := dog.actor.idle
+	var gesture: Gesture = Gesture.values()[index]
+	if gesture == Gesture.NONE:
+		idle.play(Gesture.NONE)
+		idle.blink_at = idle.clock + 0.54
+		idle.twice = true
+		idle.flick_at = idle.clock + 1.14
+		idle.flick_ear = 1
+		remaining = 1.87
+		get_window().title = original_title + " · BLINK"
+		return
+	var delay := 0.18
+	if gesture == Gesture.STRETCH:
+		dog.motion.play(Action.LIE)
+		delay = 0.92
+	idle.play(gesture, -1.0 if gesture == Gesture.GLANCE else 1.0)
+	idle.started += delay
+	remaining = delay + Idle.DURATION[gesture] + 0.31
+	get_window().title = original_title + " · " + Gesture.keys()[index]
 	pass
 
 
 func select_motion(next: Action) -> void:
 	set_process(false)
 	index = -1
+	clips = TOUR
+	get_window().title = original_title
+	if idle_tour:
+		idle_tour = false
+		dog.actor.idle = Idle.new()
 	if expression_index >= 0:
 		expression_index = -1
 		dog.motion.neutral = Shiba3D.Motion.Pose.new()
-		get_window().title = original_title
 	if replay != null:
 		replay.kill()
 		replay = null
@@ -86,7 +157,15 @@ func select_motion(next: Action) -> void:
 		dog.motion.reset_speech()
 		dog.motion.attention = 0.0
 		dog.expression_until = 0.0
-	dog.motion.play(next, true)
+	play_motion(next)
+	pass
+
+
+func play_motion(action: Action) -> void:
+	if action == Action.JUMP:
+		dog.motion.cheer()
+	else:
+		dog.motion.play(action, true)
 	pass
 
 
@@ -152,6 +231,11 @@ func _input(event: InputEvent) -> void:
 		if event.keycode >= KEY_0 and event.keycode <= KEY_9:
 			select_motion(KEYS[event.keycode - KEY_0])
 		match event.keycode:
+			KEY_M:
+				if idle_tour:
+					select_motion(Action.SIT)
+				else:
+					play_idle()
 			KEY_E:
 				step_expression(-1 if event.shift_pressed else 1)
 			KEY_I:
@@ -159,13 +243,10 @@ func _input(event: InputEvent) -> void:
 					play_interactions()
 				else:
 					select_motion(Action.SIT)
+			KEY_F:
+				toggle_tour(FEEDBACK)
 			KEY_P:
-				if index >= 0:
-					select_motion(Action.SIT)
-				else:
-					if replay != null or expression_index >= 0:
-						select_motion(Action.SIT)
-					next_clip()
+				toggle_tour(TOUR)
 			KEY_SPACE:
 				dog.play_expression()
 			KEY_R:

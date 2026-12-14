@@ -122,9 +122,12 @@ static func shiba_tail_posture_test() -> void:
 	actor.pose(motion.age, 0.0, motion.frame)
 	var curled := tail_vertices(actor)[-1]
 	assert(curled.length() < 0.65)
-	# The head listens on the actor clock, even if idle just restarted.
-	actor.pose(6.9, 0.0, motion.frame)
+	# The listening gesture has a separate clock from the seated posture.
+	actor.idle.play(Shiba3D.Idle.Gesture.LISTEN)
+	actor.idle.clock = 0.72
+	actor.pose(motion.age, 0.0, motion.frame)
 	assert(tail_vertices(actor)[-1].y > 0.80)
+	actor.idle.clock += 1.9
 	motion.advance(1.9)
 	actor.pose(motion.age, 0.0, motion.frame)
 	assert(tail_vertices(actor)[-1].x > curled.x + 0.35)
@@ -179,8 +182,9 @@ static func shiba_tail_clearance_test() -> void:
 	for action: int in [Action.SIT, Action.DIG, Action.WALK, Action.RUN, Action.ROLL, Action.CHASE, Action.LIE, Action.SLEEP, Action.SAD, Action.SIT]:
 		motion.play(action)
 		for i in 32:
-			motion.advance(1.0/30 if action != Action.ROLL else Motion.ROLL_SECONDS/32)
-			actor.pose(motion.age, 0.0, motion.frame)
+			var delta := 1.0/30 if action != Action.ROLL else Motion.ROLL_SECONDS/32
+			motion.advance(delta)
+			actor.pose(motion.age, 0.0, motion.frame, delta)
 			var dock := actor.chest.transform.affine_inverse()*actor.tail.position
 			dock.x /= 1.0 - 0.17*dock.y
 			assert(dock.length() < 0.99)

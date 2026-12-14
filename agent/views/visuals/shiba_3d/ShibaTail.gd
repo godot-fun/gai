@@ -10,10 +10,13 @@ const SIDES := 24
 var spine := PackedVector3Array()
 var coil := PackedVector3Array()
 var open_angles := PackedVector3Array()
+var heading := NAN
+var velocity := 0.0
+var lag := 0.0
 
 
 func _init() -> void:
-	var heading := 0.0
+	var tangent_angle := 0.0
 	for i in STEPS+1:
 		add_bone("Tail%d" % i)
 		spine.append(rest_point(float(i)/STEPS))
@@ -23,8 +26,8 @@ func _init() -> void:
 		var plane := Vector2(link.x, link.y)
 		# Unwrap the tangent through the full turn. Blending positions
 		# directly would pinch the loop shut halfway through a gesture.
-		heading += angle_difference(heading, plane.angle())
-		coil.append(Vector3(heading, plane.length(), link.z))
+		tangent_angle += angle_difference(tangent_angle, plane.angle())
+		coil.append(Vector3(tangent_angle, plane.length(), link.z))
 		var u := (i - 0.5)/STEPS
 		var raised := 0.15 + 1.12*smoothstep(0.0, 0.68, u) + 0.68*smoothstep(0.60, 1.0, u)
 		var trailing := 0.14 + 0.55*sin(TAU*u) + 0.83*u
@@ -52,6 +55,28 @@ func section(i: int) -> Transform3D:
 	return Transform3D(Basis(tangent, inward, tangent.cross(inward)), spine[i])
 
 
+## Exact damped spring for the tuft relative to the moving dock.
+## Zero-delta stills must not advance the spring during an orbit capture.
+func follow_turn(target: float, delta: float) -> void:
+	if delta <= 0.0:
+		return
+	if is_nan(heading) or delta > 0.25:
+		heading = target
+		velocity = 0.0
+		lag = 0.0
+		return
+	const DECAY := 11.0
+	const RATE := 15.0
+	var offset := clampf(lag + angle_difference(target, heading), -0.42, 0.42)
+	heading = target
+	var a := cos(RATE*delta)
+	var b := sin(RATE*delta)/RATE
+	var damping := exp(-DECAY*delta)
+	lag = damping*(offset*a + (velocity + DECAY*offset)*b)
+	velocity = damping*(velocity*a - (DECAY*velocity + (RATE*RATE+DECAY*DECAY)*offset)*b)
+	pass
+
+
 ## Integrate the bend from the hip outwards. A wave of flex reaches
 ## the pale tuft after the root has already changed direction.
 func bend(open: float, drop: float, phase: float, energy: float) -> void:
@@ -72,7 +97,8 @@ func bend(open: float, drop: float, phase: float, energy: float) -> void:
 		angle += 0.27*release*energy*u*sin(wave)
 		var length := lerpf(link.y, reach, release)
 		var side := lerpf(link.z, (-0.06 - 0.15*posture.x + 0.21*energy*u*cos(wave))/STEPS, release)
-		spine[i+1] = spine[i] + Vector3(cos(angle)*length, sin(angle)*length, side)
+		var segment := Vector3(cos(angle)*length, sin(angle)*length, side)
+		spine[i+1] = spine[i] + segment.rotated(Vector3.UP, lag*u*u*(1.0-0.8*drop))
 	for i in STEPS+1:
 		set_bone_pose(i, section(i))
 	pass

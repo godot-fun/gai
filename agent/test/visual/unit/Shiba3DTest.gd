@@ -2,6 +2,8 @@ extends RefCounted
 
 const Motion := Shiba3D.Motion
 const Emotion := Motion.Emotion
+const Idle := Shiba3D.Idle
+const Gesture := Idle.Gesture
 
 
 static func shiba_stage_test() -> void:
@@ -56,11 +58,15 @@ static func shiba_expression_test() -> void:
 	var actor := Shiba3D.Actor.new()
 	var face: ShaderMaterial = actor.materials[Shiba3D.Actor.Part.HEAD]
 	assert(is_zero_approx(face.get_shader_parameter("smug")))
-	actor.pose(2.6, 0.0)
+	actor.idle.blink_at = 0.0
+	actor.idle.clock = 0.08
+	actor.pose(0.08, 0.0)
 	assert(is_equal_approx(face.get_shader_parameter("blink"), 1.0))
-	actor.pose(4.8, 0.0)
+	actor.idle.play(Gesture.PANT)
+	actor.idle.clock += 2.5*PI/13.0
+	actor.pose(actor.idle.clock, 0.0)
 	assert(is_equal_approx(face.get_shader_parameter("pant"), 1.0))
-	actor.pose(4.8, 1.0)
+	actor.pose(actor.idle.clock, 1.0)
 	assert(is_zero_approx(face.get_shader_parameter("pant")))
 	assert(is_equal_approx(face.get_shader_parameter("smug"), 1.0))
 	actor.free()
@@ -75,8 +81,11 @@ static func shiba_face_layers_test() -> void:
 	var pose := Motion.Pose.new()
 	pose.attentive = 1.0
 	pose.emote(Emotion.WINK)
-	actor.pose(2.6, 0.0, pose)
+	actor.idle.blink_at = 0.0
+	actor.idle.clock = 0.08
+	actor.pose(0.08, 0.0, pose)
 	assert(is_equal_approx(coat.get_shader_parameter("blink"), 1.0))
+	actor.idle.clock = 0.58
 	actor.pose(0.42, 1.0, pose)
 	assert(is_equal_approx(coat.get_shader_parameter("smug"), 1.0))
 	actor.pose(0.42, 0.0, pose)
@@ -131,20 +140,27 @@ static func shiba_delivery_expression_test() -> void:
 
 static func shiba_idle_motion_test() -> void:
 	var actor := Shiba3D.Actor.new()
-	actor.pose(6.9, 0.0)
+	actor.idle.play(Gesture.LISTEN)
+	actor.idle.clock = 0.17
+	actor.pose(0.17, 0.0)
+	assert(actor.ears[1].rotation.z < -0.65)
+	assert(is_equal_approx(actor.ears[0].rotation.z, actor.EAR_TILT))
+	actor.idle.clock = 0.75
+	actor.pose(0.75, 0.0)
 	var tilt := actor.head.transform
-	var ear := actor.listening_ear.transform
+	var ear := actor.ears[1].transform
 	var base := actor.chest.position.y - actor.chest.scale.y
 	assert(actor.head.rotation.z > 0.2)
-	assert(actor.listening_ear.rotation.z < -0.65)
 	var previous := actor.head.quaternion
 	for i in range(1, 721):
-		actor.pose(6.9 + i / 60.0, 0.0)
+		actor.idle.clock = 0.75 + i / 60.0
+		actor.pose(actor.idle.clock, 0.0)
 		assert(is_equal_approx(actor.chest.position.y - actor.chest.scale.y, base))
 		assert(actor.head.quaternion.angle_to(previous) < 0.03)
 		previous = actor.head.quaternion
-	actor.pose(6.9, 0.0)
+	actor.idle.clock = 0.75
+	actor.pose(0.75, 0.0)
 	assert(actor.head.transform.is_equal_approx(tilt))
-	assert(actor.listening_ear.transform.is_equal_approx(ear))
+	assert(actor.ears[1].transform.is_equal_approx(ear))
 	actor.free()
 	pass

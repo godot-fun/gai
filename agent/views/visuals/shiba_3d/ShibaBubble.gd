@@ -95,7 +95,7 @@ func describe(d: Director, report: bool) -> String:
 		return "hello"
 	if action == Action.THINK:
 		return "think"
-	if action == Action.SIT and d.stream != Action.SIT and d.quiet < Director.CHASE_AFTER:
+	if action == Action.WAIT or (action == Action.SIT and d.stream != Action.SIT and d.quiet < Director.CHASE_AFTER):
 		return "wait"
 	return ""
 

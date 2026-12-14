@@ -1,6 +1,8 @@
 extends RefCounted
 
 const Emotion := Shiba3D.Motion.Emotion
+const Idle := Shiba3D.Idle
+const Gesture := Idle.Gesture
 
 ## GPU-only regression capture. The outer viewport includes the same TextureRect and
 ## supersampling pass used in the chat overlay, irrespective of desktop DPI and window size.
@@ -30,6 +32,7 @@ static func run(parent: Node, dog: Shiba3D, folder: String) -> bool:
 	dog.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dog.set_visual_visible(true, false)
 	dog.set_process(false)
+	dog.actor.idle.reset(421)
 	if DirAccess.make_dir_recursive_absolute(folder) != OK:
 		push_error("Cannot create Shiba capture directory")
 		return false
@@ -37,8 +40,21 @@ static func run(parent: Node, dog: Shiba3D, folder: String) -> bool:
 		return await preload("ShibaMotionCapture.gd").run(viewport, dog, folder)
 	if "--expressions" in OS.get_cmdline_user_args():
 		return await capture_expressions(viewport, dog, folder)
+	if "--idle" in OS.get_cmdline_user_args():
+		return await capture_idle(viewport, dog, folder)
 	for key: String in SHOTS:
 		var pose: Vector3 = SHOTS[key]
+		var idle := dog.actor.idle
+		idle.reset(421)
+		match key:
+			"blink":
+				idle.blink_at = -0.08
+			"rest":
+				idle.play(Gesture.PANT)
+				idle.clock = 0.59
+			"listen":
+				idle.play(Gesture.LISTEN)
+				idle.clock = 0.78
 		dog.actor.rotation.y = pose.x
 		dog.actor.pose(pose.y, pose.z)
 		await RenderingServer.frame_post_draw
@@ -54,6 +70,39 @@ static func run(parent: Node, dog: Shiba3D, folder: String) -> bool:
 	print("SHIBA_CAPTURE_OK ", SHOTS.size())
 	if "--sweep-shiba" in OS.get_cmdline_user_args():
 		return await sweep(viewport, dog, folder)
+	return true
+
+
+## --capture-shiba <dir> --idle. Replay identical gestures from two
+## angles, including the instant the tongue travels across the nose.
+static func capture_idle(viewport: SubViewport, dog: Shiba3D, folder: String) -> bool:
+	var idle := dog.actor.idle
+	idle.automatic = false
+	idle.blink_at = INF
+	idle.flick_at = INF
+	var count := 0
+	for gesture: Gesture in Gesture.values():
+		if gesture == Gesture.NONE:
+			continue
+		var prone := gesture in [Gesture.STRETCH, Gesture.YAWN]
+		dog.motion.play(Shiba3D.Action.LIE if prone else Shiba3D.Action.SIT, true)
+		dog.motion.advance(1.0)
+		idle.play(gesture)
+		for i in 12:
+			idle.clock = idle.started + Idle.DURATION[gesture]*(i+1)/13.0
+			var name: String = Gesture.keys()[gesture].to_lower()
+			for view: int in 2:
+				dog.actor.rotation.y = Shiba3D.Motion.VIEW_YAW if view == 0 else -PI/2 - 0.23
+				dog.actor.pose(idle.clock, 0.0, dog.motion.frame)
+				await RenderingServer.frame_post_draw
+				await RenderingServer.frame_post_draw
+				var shot := viewport.get_texture().get_image().get_region(Rect2i(dog.screen.get_rect()))
+				var path := folder.path_join("%s_%d_%d.png" % [name, view, i])
+				if preload("ShibaMotionCapture.gd").clearance(shot) <= 0 or shot.save_png(path) != OK:
+					push_error("Invalid idle capture " + path)
+					return false
+				count += 1
+	print("SHIBA_IDLE samples=", count)
 	return true
 
 
@@ -116,10 +165,16 @@ static func sweep(viewport: SubViewport, dog: Shiba3D, folder: String) -> bool:
 		var clearance := edge
 		var worst := -1
 		var clipped := 0
+		dog.actor.idle.reset(421)
+		var motion := Shiba3D.Motion.new()
 		for i in 144:
 			var t := i / 12.0
+			var delta := 1.0/12 if i > 0 else 0.0
+			var smug := 1.0 if i < 48 else 0.0
+			motion.advance(delta)
+			dog.actor.idle.advance(delta, motion, smug)
 			dog.actor.rotation.y = TAU * (i % 48) / 48.0
-			dog.actor.pose(t, 1.0 if i < 48 else 0.0)
+			dog.actor.pose(t, smug, motion.frame)
 			await RenderingServer.frame_post_draw
 			var frame := viewport.get_texture().get_image().get_region(Rect2i(dog.screen.get_rect()))
 			var rect := frame.get_used_rect()

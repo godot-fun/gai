@@ -3,12 +3,20 @@ extends RefCounted
 ## Motion in the dog's own coordinates. +Z is the nose, +Y is up, and the
 ## first pair of paw targets is the front pair. Blend targets before solving
 ## the legs so that a planted foot stays on the ground during a transition.
-enum Action { SIT, WALK, RUN, JUMP, ROLL, DIG, CHASE, LIE, SLEEP, THINK, SPEAK, NOD, ALERT, SAD, STAND, DELIVER }
+enum Action { SIT, WALK, RUN, JUMP, ROLL, DIG, CHASE, LIE, SLEEP, THINK, SPEAK, NOD, ALERT, SAD, STAND, DELIVER, WAIT }
 enum Work { NONE, READ, PHOTO, SEARCH, WEB, WRITE, ERASE, COMMAND, TOOL }
 
 const Expressions := preload("ShibaExpression.gd")
 const Emotion := Expressions.Emotion
 const JUMP_SECONDS := 1.18
+const TAKEOFF := 0.28
+const FLIGHT_SECONDS := 0.62
+const JUMP_HEIGHT := 0.58
+const REBOUND_START := 1.03
+const REBOUND_TAKEOFF := 1.10
+const REBOUND_FLIGHT := 0.39
+const CHEER_SECONDS := 1.70
+const WAIT_SECONDS := 2.22
 const ROLL_SECONDS := 1.86
 const CHASE_SECONDS := 3.15
 const DELIVERY_SECONDS := 2.18
@@ -38,6 +46,7 @@ class Pose:
 	var roll := 0.0
 	var lift := 0.0
 	var body := Vector3.ZERO
+	var compression := 0.0
 	var tilt := Vector3.ZERO
 	var head := Vector3.ZERO
 	var look := Vector3.ZERO
@@ -48,6 +57,7 @@ class Pose:
 	var tail_open := 0.0
 	var tail_drop := 0.0
 	var ears := 0.0
+	var ear_bias := 0.0
 	var wag := 0.0
 	var pant := 0.0
 	var shut := 0.0
@@ -75,6 +85,7 @@ class Pose:
 		roll = lerp_angle(a.roll, b.roll, weight)
 		lift = lerpf(a.lift, b.lift, weight)
 		body = a.body.lerp(b.body, weight)
+		compression = lerpf(a.compression, b.compression, weight)
 		tilt = a.tilt.lerp(b.tilt, weight)
 		head = a.head.lerp(b.head, weight)
 		look = a.look.lerp(b.look, weight)
@@ -83,6 +94,7 @@ class Pose:
 		tail_open = lerpf(a.tail_open, b.tail_open, tail_weight)
 		tail_drop = lerpf(a.tail_drop, b.tail_drop, tail_weight)
 		ears = lerpf(a.ears, b.ears, weight)
+		ear_bias = lerpf(a.ear_bias, b.ear_bias, weight)
 		wag = lerpf(a.wag, b.wag, weight)
 		pant = lerpf(a.pant, b.pant, weight)
 		shut = lerpf(a.shut, b.shut, weight)
@@ -118,6 +130,7 @@ var landing_paw := -1
 var travel := 0.0
 var dig_right := false
 var standing_reply := false
+var double_jump := false
 var action := Action.SIT
 var age := 0.0
 var frame := Pose.new()
@@ -131,7 +144,9 @@ var work := Work.NONE
 var work_look := Vector3.ZERO
 var greeting_age := INF
 var attention := 0.0
+var eye_attention := 0.0
 var pointer := Vector2.ZERO
+var neck_pointer := Vector2.ZERO
 var voice := 0.0
 var streamed := false
 var syllable := 0.0
@@ -172,6 +187,7 @@ func speak(chunk: String) -> void:
 func play(next: Action, restart: bool = false) -> void:
 	if next == action and not restart:
 		return
+	double_jump = false
 	first_stride = next in [Action.WALK, Action.RUN] and (frame.stand < 0.001 or action == Action.STAND)
 	start_patrol = patrol
 	start_travel = travel
@@ -210,12 +226,24 @@ func play(next: Action, restart: bool = false) -> void:
 	pass
 
 
+## A completed answer gets a second, smaller hop. A fixed tool call
+## uses the single jump so work can resume on the original schedule.
+func cheer() -> void:
+	play(Action.JUMP, true)
+	double_jump = true
+	pass
+
+
+func jump_duration() -> float:
+	return CHEER_SECONDS if double_jump else JUMP_SECONDS
+
+
 ## One-shots finish on all four feet. Let an airborne dog land and a rolling
 ## dog right itself before a new event takes control.
 func committed() -> bool:
 	match action:
 		Action.JUMP:
-			return age < JUMP_SECONDS
+			return age < jump_duration()
 		Action.ROLL:
 			return age < ROLL_SECONDS
 		Action.CHASE:
@@ -270,40 +298,16 @@ func advance(delta: float, heading: float = -SIDE_YAW) -> void:
 			target.glance = Vector2(0.055*sin(1.82*age + 0.65), 0.036)
 		Action.SPEAK:
 			reply(delta)
+		Action.WAIT:
+			wait_for_reply(age)
 		Action.DELIVER:
 			deliver(age)
 		Action.NOD:
-			target.attentive = 1.0
-			target.emote(Emotion.HAPPY)
-			if standing_reply:
-				target.stand = 1.0
-				target.yaw = lerp_angle(source.yaw, 0.0, 0.25)
-				target.look.y = -0.42 if sin(target.yaw + VIEW_YAW) > 0.0 else 0.14
-			target.look.x = 0.34*sin(PI*clampf(age/0.52, 0.0, 1.0))
-			target.wag = 0.9
-			target.tail_open = 0.84 - 0.52*smoothstep(0.32, 0.7, age)
+			acknowledge(age)
 		Action.ALERT:
-			target.attentive = 1.0
-			target.emote(Emotion.SURPRISED)
-			if standing_reply:
-				target.stand = 1.0
-				target.yaw = lerp_angle(source.yaw, 0.0, 0.35)
-			target.head.y = 0.11*exp(-6.0*pow(age-0.18, 2))
-			target.look = Vector3(-0.09, 0.04, -0.2)
-			target.ears = 0.48
-			target.worry = 0.5
-			target.tail_open = 1.0
+			startle(age)
 		Action.SAD:
-			target.attentive = 1.0
-			target.emote(Emotion.SAD)
-			target.look = Vector3(0.34, -0.12, -0.14)
-			target.head.y = -0.12
-			target.ears = 0.68
-			target.tail.y = 0.06
-			target.tail_open = 1.0
-			target.tail_drop = 1.0
-			target.glance.y = 0.055*smoothstep(0.28, 0.65, age)
-			target.worry = 1.0
+			disappointed(age)
 	if action == Action.WALK:
 		inspect_work(delta)
 	else:
@@ -314,10 +318,118 @@ func advance(delta: float, heading: float = -SIDE_YAW) -> void:
 		# A greeting or an exclamation can brighten the eyes during a
 		# pause, but only the stream should open the mouth.
 		target.face.jaw = 0.0
-	if attention > 0.0 and action in [Action.SIT, Action.SPEAK, Action.THINK, Action.WALK, Action.RUN, Action.LIE, Action.SLEEP, Action.DIG]:
+	if maxf(eye_attention, attention) > 0.0 and action in [Action.SIT, Action.WAIT, Action.SPEAK, Action.THINK, Action.WALK, Action.RUN, Action.LIE, Action.SLEEP, Action.DIG]:
 		look_back()
 	target.tail.y += TAIL_SWEEP*target.stand
 	blend_pose(delta)
+	pass
+
+
+## The chin dips after the shoulders. Open the eyes again on the upbeat
+## so the smile survives the transition back to work.
+func acknowledge(t: float) -> void:
+	var dip := exp(-74.0*pow(t-0.265, 2))
+	var rise := exp(-123.0*pow(t-0.45, 2))
+	var smile := 1.0 - 0.74*smoothstep(0.30, 0.51, t)
+	target.attentive = 1.0
+	target.emote(Emotion.HAPPY, smile)
+	target.face.sparkle = 0.84
+	target.face.blush = 0.62
+	target.look = Vector3(0.42*dip - 0.14*rise, 0.26*rise, 0.12*rise)
+	target.head = Vector3(0.0, -0.126*dip + 0.076*rise, 0.057*dip)
+	target.compression = 0.54*dip - 0.35*rise
+	if standing_reply:
+		target.stand = 1.0
+		target.yaw = lerp_angle(source.yaw, 0.0, 0.25)
+		target.look.y = -0.42 if sin(target.yaw + VIEW_YAW) > 0.0 else 0.14
+		target.body.y = -0.064*dip + 0.035*rise
+	target.ears = 0.32*exp(-94.0*pow(t-0.33, 2)) - 0.12*rise
+	target.wag = 0.44 + 0.91*rise
+	target.tail_open = 0.86 - 0.38*smoothstep(0.38, 0.7, t)
+	pass
+
+
+## A recoverable tool failure first startles the dog, then it looks
+## back towards the work with one ear still up.
+func startle(t: float) -> void:
+	var recoil := exp(-66.0*pow(t-0.21, 2))
+	var puzzle := smoothstep(0.28, 0.59, t)
+	target.attentive = 1.0
+	if standing_reply:
+		target.stand = 1.0
+		target.yaw = lerp_angle(source.yaw, 0.0, 0.35)
+		target.body.y = 0.05*recoil - 0.056*puzzle
+	target.emote(Emotion.SURPRISED)
+	target.emote(Emotion.CONFUSED, puzzle)
+	target.glance = Vector2(-0.05, -0.04)*smoothstep(0.29, 0.43, t)
+	target.body.z = -0.10*recoil
+	target.compression = -0.52*recoil + 0.24*puzzle
+	target.head = Vector3(0.06*puzzle, 0.115*recoil - 0.08*puzzle, -0.18*recoil)
+	var turn := clampf(angle_difference(target.yaw, -VIEW_YAW-0.23), -0.68, 0.68)
+	target.look = Vector3(-0.16*recoil + 0.19*puzzle, turn*(0.86 - 0.24*puzzle), -0.11*recoil + 0.30*puzzle)
+	target.ears = -0.13*recoil + 0.47*puzzle
+	target.ear_bias = 0.35*puzzle
+	target.worry = 0.83
+	target.tail_open = 1.0
+	pass
+
+
+## A terminal error has a longer downbeat. The ears fold one at a time,
+## the tail sinks last, and only the eyes look up before the fade.
+func disappointed(t: float) -> void:
+	var catch := exp(-89.0*pow(t-0.18, 2))
+	var sink := smoothstep(0.21, 0.62, t)
+	var sag := exp(-85.0*pow(t-0.58, 2))
+	var glance_up := smoothstep(0.60, 0.81, t)
+	var near := smoothstep(0.22, 0.49, t)
+	var far := smoothstep(0.32, 0.65, t)
+	target.attentive = 1.0
+	target.emote(Emotion.SURPRISED)
+	target.emote(Emotion.SAD, smoothstep(0.15, 0.42, t))
+	target.face.mouth_tilt = 0.022*sin(32.0*t)*sag
+	target.glance = Vector2(0.037*glance_up, 0.117*glance_up - 0.041*sink)
+	target.shut = 0.83*exp(-252.0*pow(t-0.42, 2))
+	target.head = Vector3(-0.048*sink, 0.051*catch - 0.205*sink - 0.042*sag, -0.075*catch + 0.056*sink)
+	target.look = Vector3(-0.08*catch + 0.40*sink - 0.12*glance_up, 0.14*sink, -0.17*sink)
+	target.compression = 0.79*sink
+	target.ears = 0.72*(near + far) - 0.12*catch
+	target.ear_bias = 0.72*(near - far) + 0.08*sag
+	target.tail.y = 0.06
+	target.tail_open = 1.0
+	target.tail_drop = smoothstep(0.28, 0.78, t)
+	target.worry = 1.0
+	pass
+
+
+## Between chasing the tail and lying down, tap twice, look aside and
+## let out a long breath. A hover can perk the dog up mid-sigh.
+func wait_for_reply(t: float) -> void:
+	var bored := 1.0 - attention
+	var tap := exp(-102.0*pow(t-0.33, 2)) + 0.72*exp(-122.0*pow(t-0.68, 2))
+	var aside := smoothstep(0.08, 0.35, t)*(1.0 - smoothstep(0.83, 1.19, t))
+	var inhale := exp(-17.0*pow(t-1.01, 2))
+	var sigh := smoothstep(1.05, 1.55, t)
+	var exhale := smoothstep(1.04, 1.31, t)*(1.0 - smoothstep(1.54, 1.94, t))
+	target.yaw = source.yaw
+	target.wave = 0.25*tap*bored
+	target.body.x = -0.051*bored
+	target.compression = (0.2 - 0.66*inhale + 0.68*sigh)*bored
+	target.head = Vector3(-0.084, -0.05 + 0.095*inhale - 0.173*sigh, 0.074*sigh)*bored
+	target.look = Vector3(0.08 - 0.20*inhale + 0.22*sigh, 0.14 + 0.25*aside, -0.22 + 0.09*inhale)*bored
+	target.glance = Vector2(0.083*aside, 0.043*aside - 0.045*sigh)
+	target.face.eye_open = Vector2(0.61, 0.50) - Vector2.ONE*0.23*sigh
+	target.face.eye_curve = -0.23
+	target.face.brow_height = Vector2(0.034, -0.048)
+	target.face.brow_slope = Vector2(-0.36, 0.1)
+	target.face.smile = -0.24
+	target.face.mouth_width = 0.78 - 0.28*exhale
+	target.face.jaw = 0.79*exhale*bored
+	target.shut = 0.97*exhale
+	target.ears = 0.28 + 0.39*sigh
+	target.ear_bias = -0.21*aside*bored
+	target.tail_open = 0.85
+	target.tail_drop = 0.56 + 0.41*sigh
+	target.worry = 0.67*bored
 	pass
 
 
@@ -333,9 +445,9 @@ func look_back() -> void:
 	target.ears = lerpf(target.ears, -0.1, weight)
 	target.wag += 0.42*attention
 	var turn := wrapf(-target.yaw - VIEW_YAW - 0.23, -PI, PI)
-	var look := Vector3(pointer.y*0.17, clampf(turn, -0.88, 0.68) + pointer.x*0.21, -0.15 + 0.10*pointer.x)
+	var look := Vector3(neck_pointer.y*0.17, clampf(turn, -0.88, 0.68) + neck_pointer.x*0.21, -0.15 + 0.10*neck_pointer.x)
 	target.look = target.look.lerp(look, weight)
-	target.glance = target.glance.lerp(pointer*Vector2(0.055,-0.055), attention)
+	target.glance = target.glance.lerp(pointer*Vector2(0.077,-0.055), maxf(eye_attention, attention))
 	pass
 
 
@@ -426,20 +538,27 @@ func deliver(t: float) -> void:
 	var rise := smoothstep(0.86, 1.45, t)
 	var bow := reach - rise
 	var proud := exp(-35.0*pow(t-1.43, 2))
-	target.emote(Emotion.WINK, smoothstep(1.38, 1.62, t)*(1.0 - smoothstep(1.81, 2.1, t)))
+	var wink := smoothstep(1.38, 1.62, t)*(1.0 - smoothstep(1.81, 2.1, t))
+	target.emote(Emotion.WINK, wink)
+	target.face.blush = maxf(target.face.blush, 0.46*rise)
+	target.face.sparkle = maxf(target.face.sparkle, 0.86*rise)
+	target.glance.y = -0.064*smoothstep(0.0, 0.18, t)*(1.0 - smoothstep(0.49, 0.78, t))
 	target.grip = smoothstep(0.71, 0.83, t)
 	target.stand = 1.0
 	target.yaw = 0.19
 	target.body.y = -0.12*bow
+	target.compression = 0.45*bow - 0.32*proud
 	target.tilt.x = 0.32*bow
 	# Draw the chin back as the lower edge leaves the floor, then offer
 	# the envelope forward once it hangs vertically.
 	var tuck := 0.23*smoothstep(0.83,1.20,t) - 0.11*smoothstep(1.30,1.56,t)
-	target.head = Vector3(0, -0.548*bow + 0.09*proud, 0.09*reach - tuck)
-	target.look = Vector3(0.865*bow - 0.079*proud, -0.23*bow + 0.12*rise, -0.14*rise)
+	target.head = Vector3(0, -0.548*bow + 0.09*proud, 0.09*reach - tuck + 0.021*wink)
+	target.look = Vector3(0.865*bow - 0.079*proud, -0.23*bow + 0.12*rise, -0.08*rise - 0.16*wink)
 	target.ears = 0.28*bow - 0.08*proud
+	target.ear_bias = 0.20*wink
 	target.shut = smoothstep(0.86, 1.0, bow) + 0.95*proud
 	target.wag = 0.48 + 0.63*rise
+	target.tail.y = -0.64*rise
 	target.tail_open = 0.64 + 0.32*sin(5.5*t)
 	target.tail_drop = 0.11*bow
 	pass
@@ -695,40 +814,65 @@ func separate_feet() -> void:
 	pass
 
 
-func jump(t: float) -> void:
-	target.stand = 1.0
-	target.yaw = lerp_angle(source.yaw, 0.0, smoothstep(0.28, 0.87, t))
-	var flight := clampf((t-0.28)/0.62, 0.0, 1.0)
-	# Match takeoff and landing velocity to the squat at either end.
+## Round the ends of each parabola into the takeoff and landing poses.
+static func flight_phase(t: float, launch: float, duration: float) -> float:
+	var flight := clampf((t-launch)/duration, 0.0, 1.0)
 	var edge := minf(flight, 1.0 - flight)
 	if edge < 0.18:
 		var blend := edge/0.18
 		var soft := edge*blend*(2.0 - blend)
 		flight = soft if flight < 0.5 else 1.0 - soft
-	var tuck := sin(PI*flight)
-	target.emote(Emotion.EXCITED, tuck)
-	var squat := exp(-86.0*pow(t-0.17, 2)) + 0.87*exp(-102.0*pow(t-0.965, 2))
+	return flight
+
+
+## The first landing supplies the crouch for the second hop. Scale its
+## height with flight time squared to keep both arcs under one gravity.
+func jump(t: float) -> void:
+	target.stand = 1.0
+	target.yaw = lerp_angle(source.yaw, 0.0, smoothstep(TAKEOFF, 0.87, t))
+	var flight := flight_phase(t, TAKEOFF, FLIGHT_SECONDS)
+	var hop := flight_phase(t, REBOUND_TAKEOFF, REBOUND_FLIGHT) if double_jump else 0.0
+	var ratio := REBOUND_FLIGHT/FLIGHT_SECONDS
+	var tuck := sin(PI*flight) + ratio*sin(PI*hop)
+	target.lift = 4.0*JUMP_HEIGHT*(flight*(1.0-flight) + ratio*ratio*hop*(1.0-hop))
+	var load := exp(-100.0*pow(t-0.17, 2))
+	var land := exp(-125.0*pow(t-0.965, 2))
+	var squat := load + 0.87*land
 	var nod := exp(-77.0*pow(t-0.19, 2)) + 0.82*exp(-86.0*pow(t-0.99, 2))
-	target.lift = 0.58*4.0*flight*(1.0-flight)
-	target.body.y = -0.24*squat
-	target.tilt.x = -0.26*sin(TAU*flight)
-	target.head.y = -0.265*nod - 0.18*tuck
-	target.look.x = -0.17*tuck + 0.17*nod
+	var release := smoothstep(0.20, 0.30, t)*(1.0 - smoothstep(0.30, 0.49, t))
+	var follow := smoothstep(0.7, 0.88, t)*(1.0 - smoothstep(0.88, 0.98, t))
 	var flick := exp(-125.0*pow(t-0.32, 2)) + exp(-119.0*pow(t-1.0, 2))
-	target.ears = 0.23*nod + 0.31*tuck + 0.26*flick
-	target.pant = tuck
-	target.shut = smoothstep(0.6, 0.86, tuck)
-	target.wag = 0.75
+	if double_jump and t > REBOUND_START:
+		var settle := exp(-196.0*pow(t-1.54, 2))
+		squat += 0.60*settle
+		nod += 0.53*exp(-166.0*pow(t-1.565, 2))
+		flick += 0.8*exp(-218.0*pow(t-1.58, 2))
+		release += 0.68*smoothstep(REBOUND_START, 1.13, t)*(1.0 - smoothstep(1.13, 1.26, t))
+		follow += 0.61*smoothstep(1.36, 1.48, t)*(1.0 - smoothstep(1.48, 1.56, t))
+	target.compression = squat - 0.53*release - 0.23*tuck
+	target.body = Vector3(0.0, -0.255*squat, -0.088*load + 0.046*land)
+	target.tilt.x = 0.13*load - 0.26*(sin(TAU*flight) + ratio*sin(TAU*hop))
+	target.head.y = -0.29*nod - 0.18*tuck
+	target.head.z = -0.066*load + 0.067*land
+	target.look = Vector3(-0.17*tuck + 0.21*nod, 0.20*tuck, 0.12*sin(PI*flight) - 0.19*sin(PI*hop))
+	target.ears = 0.41*nod + 0.31*tuck + 0.26*flick
+	target.ear_bias = 0.105*(release-follow)
+	var joy := smoothstep(0.06, 0.34, t)
+	target.emote(Emotion.EXCITED, joy)
+	target.emote(Emotion.HAPPY, smoothstep(0.45, 0.93, sin(PI*flight)))
+	target.shut = 0.84*load + 0.63*land
+	target.pant = 0.82*sin(PI*flight)
+	target.face.jaw *= 1.0 - 0.85*squat
+	target.wag = 0.75 + 0.52*joy
 	var float_tail := smoothstep(0.18, 0.55, t)*(1.0 - smoothstep(0.66, 1.13, t))
 	target.tail_open = 0.38 + 0.62*float_tail
 	target.tail_drop = 0.40*float_tail
-	var release := smoothstep(0.20, 0.30, t)*(1.0 - smoothstep(0.30, 0.49, t))
-	var follow := smoothstep(0.7, 0.88, t)*(1.0 - smoothstep(0.88, 0.98, t))
 	for i in PAWS:
 		var front := i < 2
 		var side := -1.0 if i % 2 == 0 else 1.0
-		target.paws[i] = Vector3(0.09*side, 0.22 if front else 0.19, 0.32 if front else -0.16)*tuck
+		target.paws[i] = Vector3(0.12*side, 0.26 if front else 0.19, 0.32 if front else -0.16)*tuck
 		if front:
+			target.paws[i].y += 0.07*side*sin(PI*hop)
 			# Keep the current support under the shoulders until the spring releases.
 			var start := source.paws[i]
 			start.y = 0.0
@@ -745,22 +889,33 @@ func roll_over(t: float) -> void:
 	var tuck := smoothstep(0.0, 0.39, t) * (1.0 - smoothstep(1.45, ROLL_SECONDS, t))
 	target.emote(Emotion.HAPPY, tuck)
 	var turn := smoothstep(0.24, 1.59, t)
+	# Toss the head on getting up. The loose ear tips catch up later.
+	var up := smoothstep(1.50, 1.80, t)
+	var shake := smoothstep(1.44, 1.6, t)*(1.0-smoothstep(1.68, ROLL_SECONDS, t))
+	var phase := 23.0*(t-1.47)
 	target.roll = TAU*turn + 0.21*sin(TAU*turn)
 	target.yaw = 0.17*tuck
 	target.body.y = -0.24*tuck
 	target.head = Vector3(0.0, -0.45, -0.13)*tuck
 	target.look = Vector3(0.05, -0.15, 0.095*sin(target.roll))*tuck
+	target.look += Vector3(-0.07*up, 0.25*up, 0.13*up + 0.22*shake*sin(phase))
 	target.tail = Vector3(0.12, 0.16, -0.31)*tuck
 	target.ears = 0.7*tuck
+	target.ear_bias = -0.21*shake*sin(phase-1.1)
 	target.shut = tuck
-	target.pant = 0.53*tuck
+	target.pant = 0.76*up
+	target.face.blush += 0.54*up
+	target.face.sparkle += 0.72*up
+	target.face.eye_size += 0.10*up
+	target.tail_open = 0.72*up
+	target.wag = 1.17*up
 	var back := 0.5 - 0.5*cos(target.roll)
 	target.body.y += 0.32*back
 	target.tail_offset = Vector3(0.0, -0.40, 0.05)*back
 	for i in PAWS:
 		var front := i < 2
-		var phase := 16.0*t - (0.0 if front else 1.45)
-		var kick := (1.0 if i % 2 else -1.0)*sin(phase)*back
+		var kick_phase := 16.0*t - (0.0 if front else 1.45)
+		var kick := (1.0 if i % 2 else -1.0)*sin(kick_phase)*back
 		var reach := 0.235*tuck + 0.33*back if front else 0.15*back
 		target.paws[i] = Vector3(0.0, 0.09*back + 0.1*kick, reach + 0.07*kick)
 		target.toes[i] = -1.05*back if front else -0.35*back + 0.33*kick
@@ -839,9 +994,10 @@ func lie_down(t: float, sleeping: bool) -> void:
 	var heading := wrapf(source.yaw + VIEW_YAW, -PI, PI)
 	target.yaw = clampf(heading, -1.05, 0.62) - VIEW_YAW
 	target.asleep = 1.0 if sleeping else 0.0
-	var breath := sin(t*1.85)
+	var phase := t*1.85 + 0.33*sin(t*0.97)
+	var breath := sin(phase)
 	target.body.y = 0.01 + 0.014*breath
-	target.head.y = 0.01 + (0.005 if sleeping else 0.014)*sin(t*1.85 - 0.38)
+	target.head.y = 0.01 + (0.005 if sleeping else 0.014)*sin(phase - 0.38)
 	target.look = Vector3(0.18, 0.08, -0.1) if sleeping else Vector3(-0.05, 0.13, 0.18)
 	target.look.y -= 0.46*smoothstep(-0.3, 0.6, heading)
 	target.ears = 0.41 if sleeping else 0.16
