@@ -8,7 +8,7 @@ extends Control
 
 const EFFECT_GROUPS: Array[Dictionary] = [
 	{
-		"title": "Agent core",
+		"title": "Core",
 		"effects": [
 			{"type": VisualControl.Type.JARVIS, "label": "Jarvis"},
 			{"type": VisualControl.Type.TRANSFORMER, "label": "Transformer"},
@@ -38,7 +38,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 		],
 	},
 	{
-		"title": "SpaceX",
+		"title": "Space",
 		"effects": [
 			{"type": VisualControl.Type.PARTICLE_ASSEMBLY_ART, "label": "Particle Assembly Art"},
 			{"type": VisualControl.Type.NEURAL_AURORA, "label": "Neural Aurora"},
@@ -93,7 +93,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 		],
 	},
 	{
-		"title": "Screen Effects",
+		"title": "Screen",
 		"effects": [
 			{"type": VisualControl.Type.FILTER_CAROUSEL, "label": "Filter Carousel"},
 			{"type": VisualControl.Type.ELECTRONIC_CONTOURS, "label": "Electronic Contours"},
@@ -110,7 +110,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 		],
 	},
 	{
-		"title": "Simulation framework",
+		"title": "Simulation",
 		"effects": [
 			{"type": VisualControl.Type.RIPPLE_SURFACE, "label": "Ripple Surface"},
 			{"type": VisualControl.Type.TURING_BLOOM, "label": "Turing Bloom"},
@@ -226,10 +226,11 @@ func build_effect_buttons() -> void:
 
 
 ## NatureVisuals owns the theme-aware membership; the preview only supplies visible labels.
+## Night holds the dark-background visuals and Day the light-background ones.
 func nature_effect_groups() -> Array[Dictionary]:
 	return [
-		{"title": "Nature · Dark background", "effects": nature_effect_specs(NatureVisuals.DARK_TYPES)},
-		{"title": "Nature · Light background", "effects": nature_effect_specs(NatureVisuals.LIGHT_TYPES)},
+		{"title": "Night", "effects": nature_effect_specs(NatureVisuals.DARK_TYPES)},
+		{"title": "Day", "effects": nature_effect_specs(NatureVisuals.LIGHT_TYPES)},
 	]
 
 
@@ -240,17 +241,28 @@ func nature_effect_specs(types: Array[VisualControl.Type]) -> Array[Dictionary]:
 	return effects
 
 
+## A category is one table row: a fixed title column on the left, then its effect buttons,
+## which wrap inside the button area so every line keeps the same columns.
 func add_effect_group(target_group: VBoxContainer, group: Dictionary) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", Margin.ma_2)
+	target_group.add_child(row)
 	var heading := Label.new()
-	heading.text = str(group["title"])
+	heading.text = "%s：" % str(group["title"])
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# Keep the title the height of one button row so it centers on the first line, not the block.
+	heading.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	section_labels.append(heading)
-	target_group.add_child(heading)
-	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", Margin.ma_2)
-	target_group.add_child(buttons)
+	row.add_child(heading)
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", Margin.ma_2)
+	flow.add_theme_constant_override("v_separation", Margin.ma_4)
+	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(flow)
 	for spec: Dictionary in group["effects"]:
 		var button := make_effect_button(int(spec["type"]))
-		buttons.add_child(button)
+		flow.add_child(button)
 		play_buttons.append(button)
 	pass
 
@@ -307,7 +319,33 @@ func apply_theme() -> void:
 		style_toolbar_button(button)
 	for button: Button in [small_payload_button, large_payload_button]:
 		style_payload_button(button)
+	align_effect_columns()
 	pass
+
+
+## Table alignment: one shared title column and one shared button width, so titles end at the
+## same x and every button column lines up across categories.
+func align_effect_columns() -> void:
+	var font := Fonts.medium()
+	var font_size := Typography.label_large
+	var title_column := 0.0
+	for label: Label in section_labels:
+		title_column = maxf(title_column, text_width(font, font_size, label.text))
+	var button_column := 0.0
+	var button_height := 0.0
+	for button: Button in play_buttons:
+		var padding: Vector2 = button.get_theme_stylebox("normal").get_minimum_size()
+		button_column = maxf(button_column, text_width(font, font_size, button.text) + padding.x)
+		button_height = maxf(button_height, font.get_height(font_size) + padding.y)
+	for button: Button in play_buttons:
+		button.custom_minimum_size.x = button_column
+	for label: Label in section_labels:
+		label.custom_minimum_size = Vector2(title_column, button_height)
+	pass
+
+
+func text_width(font: Font, font_size: int, text: String) -> float:
+	return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 
 
 func style_toolbar_button(button: Button) -> void:

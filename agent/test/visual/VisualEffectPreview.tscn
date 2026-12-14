@@ -81,7 +81,7 @@ offset_right = -24.0
 offset_bottom = -24.0
 grow_horizontal = 2
 grow_vertical = 0
-theme_override_constants/separation = 8
+theme_override_constants/separation = 20
 
 [node name="Ui" type="VBoxContainer" parent="UiLayer/Scroll"]
 custom_minimum_size = Vector2(920, 0)
@@ -162,4 +162,8 @@ text = "Effects by category — one button per visual type."
 
 [node name="Groups" type="VBoxContainer" parent="UiLayer/Scroll/Ui/Effects"]
 layout_mode = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 20
+
+[node name="BottomSpacer" type="Control" parent="UiLayer/Scroll/Ui"]
+custom_minimum_size = Vector2(0, 20)
+layout_mode = 2
