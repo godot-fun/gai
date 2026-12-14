@@ -126,8 +126,8 @@ func load_texture(tile: TextureRect, image_path: String) -> void:
 	if not is_instance_valid(tile):
 		return
 	if texture == null:
+		# The tile stays in [member tiles] and hidden: a later refresh must not hand a freed node to a row.
 		Log.error("failed to load read image path:[{}]", image_path)
-		tile.queue_free()
 		return
 	tile.texture = texture
 	tile.visible = true
