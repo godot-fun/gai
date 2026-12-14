@@ -2,6 +2,7 @@ extends RefCounted
 
 const Profile := Shiba3D.Profile
 const Member := Profile.Member
+const Coat := Profile.Coat
 const Motion := Shiba3D.Motion
 const Action := Motion.Action
 const Gesture := Shiba3D.Idle.Gesture
@@ -28,6 +29,33 @@ static func shiba_family_rotation_test() -> void:
 	assert(preview.actor.profile.member == Member.RED)
 	preview.free()
 	Fixtures.reset_history()
+	pass
+
+
+static func shiba_puppy_coats_test() -> void:
+	var puppy := Profile.new(Member.PUPPY)
+	var actor := Shiba3D.Actor.new(puppy)
+	var head := actor.muzzle.mesh
+	for color: Coat in Coat.values():
+		puppy.coat_color = color
+		actor.apply_profile(puppy)
+		assert(actor.muzzle.mesh == head and actor.profile.member == Member.PUPPY)
+		for material: ShaderMaterial in actor.coats:
+			assert(material.get_shader_parameter("puppy"))
+			assert(material.get_shader_parameter("black_tan") == (color == Coat.BLACK))
+			assert(material.get_shader_parameter("cream_coat") == (color == Coat.CREAM))
+			assert(material.get_shader_parameter("sesame_coat") == (color == Coat.SESAME))
+			if material.next_pass != null:
+				assert(material.next_pass.get_shader_parameter("dark_coat") == (color == Coat.BLACK))
+	actor.free()
+	var previous := Profile.last_puppy_coat
+	for adult: Coat in [Coat.RED, Coat.BLACK, Coat.CREAM]:
+		for i in 12:
+			var last := Profile.last_puppy_coat
+			puppy.choose_puppy_coat(adult)
+			assert(puppy.coat_color != adult and puppy.coat_color != last)
+			assert(Profile.last_puppy_coat == puppy.coat_color)
+	Profile.last_puppy_coat = previous
 	pass
 
 

@@ -431,23 +431,28 @@ func draw_butterfly(radius: float) -> void:
 
 
 func draw_ball(radius: float) -> void:
-	var light := clampf(bounce/0.205,0.0,1.0)
-	var ground := Vector2(point.x,viewport.position.y + edge*0.864)
-	draw_set_transform(ground,0.0,Vector2(1.24+0.24*light,0.233))
-	draw_circle(Vector2.ZERO,radius,Color(INK, (0.34-0.23*light)*opacity),true,-1,true)
+	paint_ball(self, point, viewport.position.y + edge*0.864, radius, ball_spin, bounce, impact, opacity)
+	pass
+
+
+static func paint_ball(canvas: CanvasItem, center_point: Vector2, floor_y: float, radius: float, spin: float, height: float, squash_hit: float, alpha: float) -> void:
+	var light := clampf(height/0.205,0.0,1.0)
+	var ground := Vector2(center_point.x,floor_y)
+	canvas.draw_set_transform(ground,0.0,Vector2(1.24+0.24*light,0.233))
+	canvas.draw_circle(Vector2.ZERO,radius,Color(INK, (0.34-0.23*light)*alpha),true,-1,true)
 	# Compress against the floor, keeping the lowest point fixed.
-	var squash := 0.14*impact
-	var center := point+Vector2.DOWN*1.22*radius*squash
-	draw_set_transform(center,0.0,Vector2(1.0+squash*0.7,1.0-squash))
-	draw_circle(Vector2.ZERO,1.22*radius,Color(CREAM,opacity),true,-1,true)
-	draw_circle(Vector2.ZERO,1.12*radius,Color(INK,opacity),true,-1,true)
-	draw_circle(Vector2.ZERO,radius,Color("d33738",opacity),true,-1,true)
-	draw_circle(Vector2(-0.06,-0.12)*radius,radius*0.87,Color(PEACH,opacity),true,-1,true)
+	var squash := 0.14*squash_hit
+	var center := center_point+Vector2.DOWN*1.22*radius*squash
+	canvas.draw_set_transform(center,0.0,Vector2(1.0+squash*0.7,1.0-squash))
+	canvas.draw_circle(Vector2.ZERO,1.22*radius,Color(CREAM,alpha),true,-1,true)
+	canvas.draw_circle(Vector2.ZERO,1.12*radius,Color(INK,alpha),true,-1,true)
+	canvas.draw_circle(Vector2.ZERO,radius,Color("d33738",alpha),true,-1,true)
+	canvas.draw_circle(Vector2(-0.06,-0.12)*radius,radius*0.87,Color(PEACH,alpha),true,-1,true)
 	for i in 2:
-		var angle := ball_spin+i*PI
-		draw_arc(Vector2.from_angle(angle)*radius*1.20,radius*0.87,angle+PI-0.866,angle+PI+0.866,24,Color(HONEY,opacity),0.185*radius,true)
-	draw_circle(Vector2(-0.38,-0.47)*radius, 0.188*radius, Color(CREAM,opacity),true,-1,true)
-	draw_circle(Vector2(-0.06,-0.68)*radius, 0.061*radius, Color(CREAM,opacity),true,-1,true)
+		var angle := spin+i*PI
+		canvas.draw_arc(Vector2.from_angle(angle)*radius*1.20,radius*0.87,angle+PI-0.866,angle+PI+0.866,24,Color(HONEY,alpha),0.185*radius,true)
+	canvas.draw_circle(Vector2(-0.38,-0.47)*radius, 0.188*radius, Color(CREAM,alpha),true,-1,true)
+	canvas.draw_circle(Vector2(-0.06,-0.68)*radius, 0.061*radius, Color(CREAM,alpha),true,-1,true)
 	pass
 
 

@@ -48,6 +48,28 @@ var face := Expressions.Face.new()
 var glow := Vector3.ZERO
 
 
+## The companion uses the same projection, outlines and transparent
+## ground as the lead. Its render target can be much smaller.
+func mount(stage: SubViewport, camera: Camera3D, screen: TextureRect) -> void:
+	stage.transparent_bg = true
+	stage.own_world_3d = true
+	stage.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	screen.texture = stage.get_texture()
+	var sticker := ShaderMaterial.new()
+	sticker.shader = preload("Sticker.gdshader")
+	screen.material = sticker
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 3.74
+	stage.add_child(camera)
+	camera.position = Vector3(0, 2.6, 8)
+	camera.look_at(Vector3(0, 1.36, 0))
+	stage.add_child(self)
+	rotation.y = Motion.VIEW_YAW
+	pass
+
+
 func set_glow(light: Vector3) -> void:
 	if glow == light:
 		return
@@ -65,7 +87,10 @@ func apply_light(night: float, sunset: float, light_theme: bool) -> void:
 	pass
 
 
-func _init(appearance: Profile = Profile.new()) -> void:
+## Body meshes are immutable. A second dog can reuse the sculpt and
+## skin weights, with its own skeleton, materials and contact shadows.
+func _init(appearance: Profile = Profile.new(), geometry: Dictionary[int, Mesh] = {}) -> void:
+	meshes = geometry
 	outline.shader = INK
 	# Orbit with the actor, but stay on the floor as the rig leaps or rolls.
 	var plane := PlaneMesh.new()
@@ -116,7 +141,7 @@ func pose(time: float, smug: float, motion: Motion.Pose = null, delta: float = 0
 	dynamics.advance(p, delta)
 	var turn := Basis(Vector3.UP, p.yaw)
 	var roll := Basis(Vector3.BACK, p.roll)
-	var pivot := Vector3.UP*0.89
+	var pivot := Vector3.UP*p.roll_pivot
 	var folded := smoothstep(0.08, 0.68, 0.5 - 0.5*cos(p.roll))
 	rig.transform = Transform3D(turn*roll, pivot + Vector3.UP*p.lift - turn*roll*pivot)
 	# The chin follows the ribs a little late. Slow the exhale and vary
@@ -153,6 +178,9 @@ func pose(time: float, smug: float, motion: Motion.Pose = null, delta: float = 0
 	var soft := dynamics.squash
 	muzzle.scale = Vector3(1.0 + 0.67*soft, 0.81*(1.0-soft), 0.8*(1.0+0.27*soft))
 	muzzle.scale *= Vector3(profile.cheeks.x, profile.cheeks.y, 1.0)
+	# Compress the stroked side while the opposite cheek stays in place.
+	muzzle.position.x = -p.cheek
+	muzzle.scale.x -= absf(p.cheek)
 	nose.position = Vector3(0, -0.14*(1.0-soft) + 0.018*p.sniff, 0.996 + soft*0.22 - 0.012*p.sniff)
 	nose.scale = NOSE_SIZE*Vector3(1.0+0.14*p.sniff, 1.0-0.11*p.sniff, 1.0-0.19*p.sniff)
 	if idle.rub > 0.0:
@@ -442,6 +470,7 @@ func part(parent: Node3D, kind: Part, pos: Vector3, radii: Vector3) -> MeshInsta
 	var separate_coat := kind == Part.THIGH and materials.has(kind)
 	if not meshes.has(kind):
 		meshes[kind] = tail.build_mesh() if kind == Part.TAIL else sculpt(kind)
+	if not materials.has(kind):
 		var coat := ShaderMaterial.new()
 		coat.shader = COAT
 		coat.set_shader_parameter("part", kind)

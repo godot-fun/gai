@@ -16,6 +16,7 @@ const vec3 KEY_LIGHT = vec3(-0.51,0.78,0.63);
 uniform int part;
 uniform bool black_tan;
 uniform bool cream_coat;
+uniform bool sesame_coat;
 uniform bool puppy;
 uniform float blink;
 uniform float pant;
@@ -97,6 +98,11 @@ float mask(float d) {
 vec3 guard_hair() {
 	if (black_tan) {
 		return puppy ? vec3(0.197,0.166,0.224) : vec3(0.135,0.125,0.165);
+	}
+	if (sesame_coat) {
+		// Dark guard hairs along the spine, with copper legs and flanks.
+		float mantle = smoothstep(-0.48,0.67,p.y-0.27*p.z);
+		return mix(vec3(0.835,0.419,0.185),vec3(0.272,0.199,0.208),mantle);
 	}
 	return cream_coat ? vec3(0.967,0.857,0.721) : ginger;
 }
@@ -272,14 +278,9 @@ vec3 head_coat(float detail) {
 		c += vec3(0.082,0.103,0.161)*crown;
 		float tan = 1.0-smoothstep(0.012,0.153,bib+0.076*cos(9.2*x));
 		c = mix(c,vec3(0.96,0.517,0.185),tan*0.91);
-		if (puppy) {
-			// A white blaze tapers up the bridge between the eyebrows.
-			float width = 0.048 + 0.18*(1.0-smoothstep(-0.091,0.215,p.y));
-			width += 0.021*sin(8.6*p.y);
-			float blaze = length(vec2(p.x+0.021*sin(8.1*p.y),max(0.0,p.y-0.35)))-width;
-			float tip = lock(p.xy,vec2(-0.016,0.29),vec2(0.032,0.445),0.024);
-			c = mix(c,milk,max(mask(blaze),tip)*smoothstep(0.54,0.83,p.z));
-		}
+	} else if (sesame_coat) {
+		float cap = smoothstep(0.02,0.61,p.y+0.22*(1.0-p.z)+0.06*cos(8.0*x));
+		c = mix(vec3(0.918,0.498,0.219),vec3(0.308,0.223,0.235),cap);
 	} else if (cream_coat) {
 		c = mix(c,vec3(1.0,0.94,0.81),0.86*crown);
 		c = mix(c,vec3(1.0,0.889,0.75),0.49*(1.0-smoothstep(0.0,0.23,bib)));
@@ -287,6 +288,14 @@ vec3 head_coat(float detail) {
 		c = mix(c,vec3(1.0,0.64,0.254),smoothstep(0.20,0.98,p.y)*0.76);
 		c = mix(c,vec3(1.0,0.72,0.31),0.55*crown);
 		c = mix(c,vec3(1.0,0.724,0.38),0.40*(1.0-smoothstep(0.0,0.165,bib)));
+	}
+	if (puppy) {
+		// A white blaze tapers up the bridge between the eyebrows.
+		float width = 0.048 + 0.18*(1.0-smoothstep(-0.091,0.215,p.y));
+		width += 0.021*sin(8.6*p.y);
+		float blaze = length(vec2(p.x+0.021*sin(8.1*p.y),max(0.0,p.y-0.35)))-width;
+		float tip = lock(p.xy,vec2(-0.016,0.29),vec2(0.032,0.445),0.024);
+		c = mix(c,milk,max(mask(blaze),tip)*smoothstep(0.54,0.83,p.z));
 	}
 	float flick = lock(p.zy,vec2(0.37,-0.064),vec2(0.21,0.052),0.022);
 	flick = max(flick, lock(p.zy,vec2(0.24,-0.066),vec2(0.13,0.01),0.018));
@@ -307,6 +316,9 @@ vec3 head_coat(float detail) {
 
 vec3 ear_coat(float detail, vec3 n) {
 	vec3 tip = black_tan ? vec3(0.26,0.269,0.36) : (cream_coat ? vec3(0.968,0.651,0.425) : vec3(1.0,0.628,0.247));
+	if (sesame_coat) {
+		tip = vec3(0.244,0.171,0.193);
+	}
 	vec3 c = mix(guard_hair(),tip,smoothstep(-0.04,0.98,p.y));
 	if (p.z > 0.0) {
 		vec2 v = vec2(abs(p.x),p.y-0.53);
@@ -458,6 +470,9 @@ void fragment() {
 		float stripe = mix(0.52, 0.26, unfurled);
 		float inner = stripe*smoothstep(0.07,0.225,UV.x) + (1.07-stripe)*smoothstep(0.64,0.85,UV.x);
 		float border = UV.y-inner-0.15*tufts;
+		if (sesame_coat) {
+			c = mix(vec3(0.835,0.419,0.185),vec3(0.272,0.199,0.208),smoothstep(0.0,0.35,border));
+		}
 		vec3 fringe = black_tan ? vec3(0.86,0.43,0.17) : (cream_coat ? vec3(1.0,0.91,0.74) : vec3(1.0,0.68,0.26));
 		c = mix(c,fringe,0.71*(1.0-smoothstep(0.0,0.23,border)));
 		c = mix(c,milk,mask(border));

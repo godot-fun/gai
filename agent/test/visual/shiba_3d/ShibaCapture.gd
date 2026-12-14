@@ -29,7 +29,7 @@ static func run(parent: Node, dog: Shiba3D, folder: String) -> bool:
 	viewport.size = Vector2i(1024, Shiba3D.DISPLAY_EDGE + 2 * Margin.ma_4)
 	parent.add_child(viewport)
 	var args := OS.get_cmdline_user_args()
-	dog.preview = "--life" in args or "--edges" in args or "--shiba-member" in args
+	dog.preview = "--life" in args or "--edges" in args or "--pair" in args or "--interface" in args or "--shiba-member" in args
 	viewport.add_child(dog)
 	dog.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dog.set_visual_visible(true, false)
@@ -38,6 +38,10 @@ static func run(parent: Node, dog: Shiba3D, folder: String) -> bool:
 	if DirAccess.make_dir_recursive_absolute(folder) != OK:
 		push_error("Cannot create Shiba capture directory")
 		return false
+	if "--interface" in args:
+		return await capture_interface(viewport, dog, folder)
+	if "--pair" in args:
+		return await capture_pair(viewport, dog, folder)
 	if "--edges" in args:
 		return await capture_edges(viewport, dog, folder)
 	if "--motions" in args:
@@ -80,6 +84,77 @@ static func run(parent: Node, dog: Shiba3D, folder: String) -> bool:
 		if not await shadow_passes(viewport, dog):
 			return false
 		return await sweep(viewport, dog, folder)
+	return true
+
+
+static func capture_interface(viewport: SubViewport, dog: Shiba3D, folder: String) -> bool:
+	const Tour := preload("ShibaInterfaceTour.gd")
+	var tour := Tour.new()
+	var seen := {}
+	await RenderingServer.frame_post_draw
+	for tick in roundi(30*Tour.DURATION):
+		tour.advance(dog, 1.0/30.0)
+		if dog.desk.weight > 0.95:
+			seen[Shiba3D.Desk.Place.keys()[dog.desk.place]] = true
+		if dog.bubble.grip > 0.95:
+			seen["HOLD"] = true
+		if dog.companion.reply == Shiba3D.Companion.Reply.NUZZLE:
+			seen["STROKE"] = true
+		if dog.hunt.phase != Shiba3D.Hunt.Phase.NONE:
+			seen[Shiba3D.Hunt.Phase.keys()[dog.hunt.phase]] = true
+		if tick % 9 != 0:
+			continue
+		await RenderingServer.frame_post_draw
+		var shot := viewport.get_texture().get_image()
+		var name := "interface_%03d.png" % tick
+		if not shot.get_used_rect().has_area() or shot.save_png(folder.path_join(name)) != OK:
+			push_error("Invalid Shiba capture " + name)
+			return false
+	tour.stop(dog)
+	print("SHIBA_INTERFACE seen=", seen.keys())
+	return seen.has_all(["RIM", "HOLD", "STROKE", "LOST", "CORNER", "STALK", "POUNCE"])
+
+
+static func capture_pair(viewport: SubViewport, dog: Shiba3D, folder: String) -> bool:
+	const Tour := preload("ShibaPairTour.gd")
+	var count := 0
+	for game: Tour.Act in Tour.Pair.GAMES:
+		var tour := Tour.new()
+		tour.start(dog, game)
+		var visit := dog.pair
+		if visit == null:
+			return false
+		var seen: Array[int] = []
+		await RenderingServer.frame_post_draw
+		for tick in 360:
+			var done := tour.advance(dog, 1.0/30.0)
+			var phase := "solo"
+			if dog.pair != null:
+				if dog.pair != visit or dog.screen.get_rect().intersects(visit.partner.get_rect()):
+					push_error("Shiba pair overlapped or restarted at tick %d" % tick)
+					return false
+				if seen.is_empty() or seen.back() != visit.act:
+					seen.append(visit.act)
+				phase = Tour.Act.keys()[visit.act].to_lower()
+			if done:
+				break
+			if tick % 6 != 0:
+				continue
+			await RenderingServer.frame_post_draw
+			var shot := viewport.get_texture().get_image()
+			var name := "pair_%d_%03d_%s.png" % [game, tick, phase]
+			var area := shot.get_used_rect()
+			if not area.has_area() or area.position.y == 0 or area.end.y == viewport.size.y:
+				push_error("Unexpected silhouette in %s at %s" % [name, area])
+				return false
+			if shot.save_png(folder.path_join(name)) != OK:
+				return false
+			count += 1
+		if dog.pair != null or seen != [Tour.Act.ARRIVE, game, Tour.Act.LEAVE]:
+			push_error("Unexpected Shiba visit sequence %s" % [seen])
+			return false
+		tour.stop(dog)
+	print("SHIBA_VISITS poses=", count, " visits=", Tour.Pair.GAMES.size())
 	return true
 
 

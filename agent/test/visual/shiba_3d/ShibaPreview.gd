@@ -13,10 +13,15 @@ extends Control
 ## forth, pause on the nose or hold over a front paw and follow it up.
 ## L or --demo-shiba-life plays the complete companion rehearsal.
 ## H or --demo-shiba-edges visits the window edges and settles in a corner.
+## V plays one visit. Subsequent visits cycle through the three gestures.
+## --demo-shiba-pair plays the first. Use --capture-shiba <dir> --pair to capture all three.
+## K or --demo-shiba-interface rehearses the composer and pointer. Capture with --interface.
 ## --capture-shiba <absolute directory> --edges saves the clipped poses.
 ## --capture-shiba <absolute directory> --life saves transparent key poses.
 const LifeTour := preload("ShibaLifeTour.gd")
 const EdgeTour := preload("ShibaEdgeTour.gd")
+const PairTour := preload("ShibaPairTour.gd")
+const InterfaceTour := preload("ShibaInterfaceTour.gd")
 const CompanionTour := preload("ShibaCompanionTour.gd")
 const Action := Shiba3D.Action
 const Emotion := Shiba3D.Motion.Emotion
@@ -51,6 +56,9 @@ var replay: Tween
 var guide: CompanionTour
 var life: LifeTour
 var edges: EdgeTour
+var pair: PairTour
+var next_visit := 0
+var interface_tour: InterfaceTour
 
 
 func _ready() -> void:
@@ -73,7 +81,7 @@ func _ready() -> void:
 			gdf.shutdown(1)
 			return
 		set_process_input(false)
-		if "--life" in args or "--edges" in args:
+		if "--life" in args or "--edges" in args or "--pair" in args or "--interface" in args:
 			prepare_locale()
 		var ok := await preload("ShibaCapture.gd").run(self, dog, args[capture + 1])
 		gdf.shutdown(0 if ok else 1)
@@ -84,7 +92,11 @@ func _ready() -> void:
 	dog.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await get_tree().process_frame
 	dog.set_visual_visible(true, false)
-	if "--demo-shiba-edges" in args:
+	if "--demo-shiba-interface" in args:
+		toggle_interface()
+	elif "--demo-shiba-pair" in args:
+		toggle_pair()
+	elif "--demo-shiba-edges" in args:
 		toggle_edges()
 	elif "--demo-shiba-life" in args:
 		toggle_life()
@@ -104,6 +116,15 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if interface_tour != null:
+		interface_tour.advance(dog, delta)
+		if interface_tour.time >= InterfaceTour.DURATION:
+			select_motion(Action.SIT)
+		return
+	if pair != null:
+		if pair.advance(dog, delta):
+			select_motion(Action.SIT)
+		return
 	if edges != null:
 		edges.advance(dog, delta)
 		if edges.time >= EdgeTour.DURATION:
@@ -122,6 +143,32 @@ func _process(delta: float) -> void:
 	remaining -= delta
 	if remaining <= 0.0:
 		next_clip()
+	pass
+
+
+func toggle_interface() -> void:
+	var stop := interface_tour != null
+	select_motion(Action.SIT)
+	if not stop:
+		prepare_locale()
+		dog.set_process(false)
+		interface_tour = InterfaceTour.new()
+		get_window().title = original_title + " · SHIBA INTERFACE"
+		set_process(true)
+	pass
+
+
+func toggle_pair() -> void:
+	var stop := pair != null
+	select_motion(Action.SIT)
+	if not stop:
+		prepare_locale()
+		dog.set_process(false)
+		pair = PairTour.new()
+		pair.start(dog, Shiba3D.Pair.GAMES[next_visit])
+		next_visit = (next_visit+1) % Shiba3D.Pair.GAMES.size()
+		get_window().title = original_title + " · SHIBA VISIT"
+		set_process(true)
 	pass
 
 
@@ -231,6 +278,12 @@ func next_gesture() -> void:
 
 func select_motion(next: Action) -> void:
 	set_process(false)
+	if interface_tour != null:
+		interface_tour.stop(dog)
+		interface_tour = null
+	if pair != null:
+		pair.stop(dog)
+		pair = null
 	if edges != null:
 		edges.stop(dog)
 		edges = null
@@ -347,23 +400,30 @@ func play_interactions(dialogue: bool = false) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	var guided := guide != null or edges != null or pair != null or interface_tour != null
 	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
-		if guide != null or edges != null:
+		if guided:
 			select_motion(Action.SIT)
 		dog.actor.rotation.y += event.relative.x*0.012
 	if event is InputEventKey and event.pressed and not event.echo:
-		if (guide != null or edges != null) and event.keycode in [KEY_A, KEY_D, KEY_R, KEY_SPACE]:
+		if guided and event.keycode in [KEY_A, KEY_D, KEY_R, KEY_SPACE]:
 			select_motion(Action.SIT)
 		if event.keycode >= KEY_0 and event.keycode <= KEY_9:
 			select_motion(KEYS[event.keycode - KEY_0])
 		match event.keycode:
 			KEY_B:
+				if pair != null or interface_tour != null:
+					select_motion(Action.SIT)
 				var next := posmod(dog.motion.profile.member + (-1 if event.shift_pressed else 1), Member.size())
 				dog.motion.profile = Shiba3D.Profile.new(Member.values()[next])
 				dog.actor.apply_profile(dog.motion.profile)
 				get_window().title = original_title + " · " + Member.keys()[next]
 			KEY_H:
 				toggle_edges()
+			KEY_V:
+				toggle_pair()
+			KEY_K:
+				toggle_interface()
 			KEY_L:
 				toggle_life()
 			KEY_C:

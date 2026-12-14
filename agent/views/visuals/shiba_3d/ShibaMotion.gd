@@ -50,6 +50,7 @@ class Pose:
 	var asleep := 0.0
 	var yaw := 0.0
 	var roll := 0.0
+	var roll_pivot := 0.89
 	var lift := 0.0
 	var body := Vector3.ZERO
 	var compression := 0.0
@@ -73,6 +74,7 @@ class Pose:
 	var wave := 0.0
 	var wave_turn := 0.0
 	var sniff := 0.0
+	var cheek := 0.0
 	var offer := Vector2.ZERO
 	var lick := Vector2.ZERO
 	var attentive := 0.0
@@ -98,6 +100,7 @@ class Pose:
 		asleep = lerpf(a.asleep, b.asleep, weight)
 		yaw = lerp_angle(a.yaw, b.yaw, weight)
 		roll = lerp_angle(a.roll, b.roll, weight)
+		roll_pivot = lerpf(a.roll_pivot, b.roll_pivot, weight)
 		lift = lerpf(a.lift, b.lift, weight)
 		body = a.body.lerp(b.body, weight)
 		compression = lerpf(a.compression, b.compression, weight)
@@ -118,6 +121,7 @@ class Pose:
 		wave = lerpf(a.wave, b.wave, weight)
 		wave_turn = lerpf(a.wave_turn, b.wave_turn, weight)
 		sniff = lerpf(a.sniff, b.sniff, weight)
+		cheek = lerpf(a.cheek, b.cheek, weight)
 		offer = a.offer.lerp(b.offer, weight)
 		lick = a.lick.lerp(b.lick, weight)
 		attentive = lerpf(a.attentive, b.attentive, weight)

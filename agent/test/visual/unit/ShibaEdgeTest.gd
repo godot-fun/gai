@@ -13,7 +13,7 @@ const Mind := Shiba3D.Mind
 
 ## Match VisualControl's order. A direct, unanimated preview keeps its
 ## normal greeting and does not spend a visit or enter from offscreen.
-static func enter(visit: int, right: bool) -> Shiba3D:
+static func enter(visit: int, right: bool, visit_seed: int = 0) -> Shiba3D:
 	Fixtures.reset_history()
 	Mind.completed = visit
 	Mind.home = 1.0 if right else 0.0
@@ -22,6 +22,8 @@ static func enter(visit: int, right: bool) -> Shiba3D:
 	dog.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	dog.size = Vector2(1160, 800)
 	dog.on_agent_start(1)
+	# Seed 0 invites a guest. Seed 2 keeps the leader solo.
+	dog.navigation.rng.seed = visit_seed
 	dog.set_visual_visible(true, true)
 	dog.on_turn_start(1)
 	dog.set_process(false)
