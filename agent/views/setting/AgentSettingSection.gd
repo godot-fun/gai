@@ -199,7 +199,7 @@ func open_external_editor_dialog() -> void:
 	var path := external_editor_edit.text.strip_edges()
 	if FileAccess.file_exists(path):
 		external_editor_dialog.current_path = path
-	FileDialogStyle.present_centered(external_editor_dialog, 60, 70, I18nHelper.file_dialog_label_texts())
+	FileDialogStyle.present_center_percent(external_editor_dialog, 60, 70, I18nHelper.file_dialog_label_texts())
 	pass
 
 

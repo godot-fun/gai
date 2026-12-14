@@ -198,5 +198,9 @@ static func apply_action_button(button: Button, icon_only: bool = false) -> void
 	var normal := StyleBoxHelper.create_style_box_flat(Colors.blue_grey_surface, ControlSize.radius_lg, margin_x, Margin.ma_1)
 	var hover := StyleBoxHelper.duplicate_with_bg_color(normal, Colors.hover(Colors.blue_grey_surface))
 	var pressed := StyleBoxHelper.duplicate_with_bg_color(normal, ThemeColor.promote(Colors.blue_grey_surface, Weights.w_2))
-	apply_style(button, normal, hover, pressed)
+	# A disabled primary action must not keep the enabled fill: dimming only the label still reads as
+	# clickable, so the surface fades with it.
+	var disabled := StyleBoxHelper.duplicate_with_bg_color(normal, Color(Colors.blue_grey_surface, Weights.w_8),
+		Color(Colors.outline_variant, Weights.w_8))
+	apply_style(button, normal, hover, pressed, null, disabled)
 	pass

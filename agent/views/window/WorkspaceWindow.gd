@@ -23,7 +23,7 @@ func _init() -> void:
 
 func open() -> void:
 	current_dir = Workspace.get_workspace_dir()
-	FileDialogStyle.present_centered(self, 60, 70, I18nHelper.file_dialog_label_texts())
+	FileDialogStyle.present_center_percent(self, 60, 70, I18nHelper.file_dialog_label_texts())
 	# FileDialog builds and fills its shortcuts panel once it is in the tree, so the list is looked up
 	# after the popup has laid itself out rather than inside open().
 	wire_recent_double_click.call_deferred()

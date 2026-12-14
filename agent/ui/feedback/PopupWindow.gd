@@ -57,7 +57,7 @@ func style_text_edit() -> void:
 
 
 ## Center, apply embedded-window font oversampling, then focus the text area.
-func present_centered(width_percent: int = 70, height_percent: int = 80) -> void:
+func present_center_percent(width_percent: int = 70, height_percent: int = 80) -> void:
 	super(width_percent, height_percent)
 	# Keep keyboard navigation inside the popup instead of the previously focused
 	# control in the parent window.
@@ -87,5 +87,5 @@ static func show_window(i18n_title: String, i18n_text: String, width_percent: in
 	window.title = I18n.t(i18n_title)
 	gdf.gdf_node.add_child(window)
 	window.set_body(I18n.t(i18n_text))
-	window.present_centered(width_percent, height_percent)
+	window.present_center_percent(width_percent, height_percent)
 	return window

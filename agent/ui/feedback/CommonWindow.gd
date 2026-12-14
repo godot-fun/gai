@@ -51,9 +51,43 @@ func window_background_color() -> Color:
 func window_title_color() -> Color:
 	return ThemeColor.title_color
 
-## Center the window and apply embedded-window font oversampling.
-func present_centered(width_percent: int = 70, height_percent: int = 80) -> void:
+## Center the window at a size given as percentages of the screen, then apply embedded-window font
+## oversampling. Use [method present_center_and_fit] when the content, not the percentage, should
+## decide the height.
+func present_center_percent(width_percent: int = 70, height_percent: int = 80) -> void:
 	size = size_from_viewport_percent(width_percent, height_percent)
+	popup_centered()
+	oversampling_override = DisplayScale.compute_ui_scale()
+	pass
+
+
+## Center and fit: the width stays a percentage of the viewport so path fields and wrapped text have
+## room, while the height comes from [member container] instead of the shared percentage — a dialog with
+## three lines of text no longer floats inside an empty box, and scaled fonts or a hint that wraps to
+## more lines grow the window rather than pushing the footer buttons out of view.
+##
+## Async, because containers only settle once the window has a viewport of its final width. The window
+## is made visible off-screen for that measurement pass: nothing is drawn out there, and the centered
+## popup below never flashes a wrong size ([method Window.popup] would clamp the position back on screen).
+## The window must already be in the tree.
+func present_center_and_fit(width_percent: int = 70) -> void:
+	var viewport := gdf.gdf_node.get_tree().root.get_visible_rect().size
+	var width := int(viewport.x * clampf(width_percent, 1.0, 100.0) / 100.0)
+	size = Vector2i(width, int(viewport.y * 0.95))
+	position = Vector2i(-size.x * 2, -size.y * 2)
+	visible = true
+	await get_tree().process_frame
+	await get_tree().process_frame
+	# [member Window.size] is the client area: the embedded title bar is painted in the frame's expand
+	# margins, outside it, so the content height is exactly the height to set. A minimum wider than the
+	# percentage (an unwrapped path, a long word) widens the window instead of clipping it.
+	var content_min := container.get_combined_minimum_size()
+	var fitted := Vector2i(
+		clampi(maxi(width, ceili(content_min.x)), ControlSize.md, int(viewport.x * 0.95)),
+		mini(ceili(content_min.y), int(viewport.y * 0.95)),
+	)
+	min_size = fitted
+	size = fitted
 	popup_centered()
 	oversampling_override = DisplayScale.compute_ui_scale()
 	pass

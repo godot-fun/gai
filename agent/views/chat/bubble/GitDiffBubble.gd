@@ -121,7 +121,7 @@ static func on_help_pressed() -> void:
 	window.set_body(I18n.t("git.rollback_help_detail"))
 	# set_body parks the view at the tail for streamed text; this help must open at the top.
 	window.text_edit.scroll_vertical = 0
-	window.present_centered(60, 70)
+	window.present_center_percent(60, 70)
 	pass
 
 

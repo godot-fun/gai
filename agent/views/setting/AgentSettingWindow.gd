@@ -288,7 +288,7 @@ func refresh_check_button(check: CheckButton, enabled: bool) -> void:
 func open() -> void:
 	for section in sections:
 		section.refresh()
-	present_centered(44, 70)
+	present_center_percent(44, 70)
 	if nav_buttons.size() > 0:
 		nav_buttons[0].button_pressed = true
 	pass

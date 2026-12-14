@@ -112,11 +112,11 @@ static func show_note(width_percent: int = 60, height_percent: int = 80) -> void
 	var window := NoteWindow.new()
 	gdf.gdf_node.add_child(window)
 	window.editor.text = NoteSetting.get_note()
-	window.present_centered(width_percent, height_percent)
+	window.present_center_percent(width_percent, height_percent)
 	pass
 
 
-func present_centered(width_percent: int = 70, height_percent: int = 80) -> void:
+func present_center_percent(width_percent: int = 70, height_percent: int = 80) -> void:
 	super(width_percent, height_percent)
 	editor.reset_split.call_deferred()
 	editor.focus_editor()

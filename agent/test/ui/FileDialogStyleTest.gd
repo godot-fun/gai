@@ -4,6 +4,11 @@
 ## Every list and tree the dialog builds takes the same enlarged size, so the file grid and the
 ## shortcuts panel never look shrunken beside each other.
 func FileDialogStyle_list_font_size_test() -> void:
+	# The engine lists are process-wide and closing a dialog writes the machine-local record, so the test
+	# takes both over and hands them back, the record included.
+	var original_recent := FileDialog.get_recent_list()
+	var original_favorite := FileDialog.get_favorite_list()
+	var original_stored := FileUtils.read_file_to_string(OSUtils.get_app_data_dir(FileDialogHelper.FILE_NAME))
 	var dialog := FileDialog.new()
 	dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
 	dialog.access = FileDialog.ACCESS_FILESYSTEM
@@ -23,6 +28,13 @@ func FileDialogStyle_list_font_size_test() -> void:
 	dialog.visible = false
 	Engine.get_main_loop().current_scene.remove_child(dialog)
 	dialog.free()
+	FileDialog.set_recent_list(original_recent)
+	FileDialog.set_favorite_list(original_favorite)
+	var record_path := OSUtils.get_app_data_dir(FileDialogHelper.FILE_NAME)
+	if StringUtils.is_blank(original_stored):
+		FileUtils.delete_file_or_directory(record_path)
+	else:
+		FileUtils.write_string_to_file(record_path, original_stored)
 	pass
 
 

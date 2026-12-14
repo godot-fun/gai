@@ -533,9 +533,6 @@
       "browse": "浏览",
       "detected": "数据目录：{}",
       "source_missing": "源目录不存在",
-      "summary": "将迁移 cloud/ — {} 个文件，{}",
-      "summary_empty": "这个目录里没有 cloud 数据",
-      "target": "目标：{}",
       "start": "开始迁移",
       "reject": "不再迁移",
       "copying": "正在复制文件…",
@@ -545,7 +542,12 @@
       "error_nested": "源目录和目标目录相互包含",
       "error_copy": "复制文件失败",
       "error_replace": "迁移数据替换失败",
-      "hint": "关闭窗口会在下次启动继续询问；点“不再迁移”可停止自动提示。迁移完成后程序会自动关闭。"
+      "hint": "关闭窗口会在下次启动继续询问；点“不再迁移”可停止自动提示。迁移完成后程序会自动关闭。",
+      "subtitle": "从旧安装位置导入 cloud/ 数据，迁移完成后程序自动关闭。",
+      "source_section": "旧安装位置",
+      "stat_files_caption": "个文件",
+      "stat_size_caption": "总大小",
+      "target_caption": "迁移到"
     }
   },
   "workflow": {

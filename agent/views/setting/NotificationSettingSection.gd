@@ -217,7 +217,7 @@ func open_sound_folder_dialog() -> void:
 	var folder := AgentSetting.get_notification_sound_folder()
 	if not folder.begins_with("res://") and not folder.begins_with("user://") and DirAccess.dir_exists_absolute(folder):
 		sound_folder_dialog.current_dir = folder
-	FileDialogStyle.present_centered(sound_folder_dialog, 60, 70, I18nHelper.file_dialog_label_texts())
+	FileDialogStyle.present_center_percent(sound_folder_dialog, 60, 70, I18nHelper.file_dialog_label_texts())
 	pass
 
 

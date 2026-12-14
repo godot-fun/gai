@@ -1,6 +1,7 @@
 ﻿## Unit tests for [WorkspaceWindow]'s Recent-list double click. Loaded with the other view scripts by
 ## [code]agent/test/views/UiTest.tscn[/code] ([UnitTest]).
 
+## Closing a dialog writes the machine-local record, so a test points it at a throwaway file.
 ## The Recent caption is matched on its stem, so the English source and the localized text both answer
 ## while Favorites stays a different list.
 func WorkspaceWindow_recent_caption_test() -> void:
@@ -17,6 +18,7 @@ func WorkspaceWindow_recent_caption_test() -> void:
 ## FileDialog keeps only the folder name as item text, so the absolute path has to come from the item
 ## metadata — that is what a double click switches to.
 func WorkspaceWindow_recent_path_test() -> void:
+	var snapshot := snapshot_lists()
 	var window := WorkspaceWindow.new()
 	Engine.get_main_loop().current_scene.add_child(window)
 	var app_dir := Workspace.get_app_dir()
@@ -39,12 +41,14 @@ func WorkspaceWindow_recent_path_test() -> void:
 	window.visible = false
 	Engine.get_main_loop().current_scene.remove_child(window)
 	window.free()
+	restore_lists(snapshot)
 	pass
 
 
 ## Wiring is idempotent: reopening the picker keeps one connection instead of stacking a handler per
 ## open, and the reference-counted connect is what makes that safe.
 func WorkspaceWindow_wire_recent_test() -> void:
+	var snapshot := snapshot_lists()
 	var window := WorkspaceWindow.new()
 	Engine.get_main_loop().current_scene.add_child(window)
 	FileDialog.set_recent_list(PackedStringArray([Workspace.get_app_dir()]))
@@ -61,4 +65,25 @@ func WorkspaceWindow_wire_recent_test() -> void:
 	window.visible = false
 	Engine.get_main_loop().current_scene.remove_child(window)
 	window.free()
+	restore_lists(snapshot)
+	pass
+
+## The engine lists are process-wide and closing a dialog saves them, so a test that opens one hands both
+## lists back instead of leaving its own folders in the user's picker.
+func snapshot_lists() -> Dictionary:
+	return {
+		"recent": FileDialog.get_recent_list(),
+		"favorite": FileDialog.get_favorite_list(),
+		"stored": FileUtils.read_file_to_string(OSUtils.get_app_data_dir(FileDialogHelper.FILE_NAME)),
+	}
+
+
+func restore_lists(snapshot: Dictionary) -> void:
+	FileDialog.set_recent_list(snapshot["recent"])
+	FileDialog.set_favorite_list(snapshot["favorite"])
+	var record_path := OSUtils.get_app_data_dir(FileDialogHelper.FILE_NAME)
+	if StringUtils.is_blank(snapshot["stored"]):
+		FileUtils.delete_file_or_directory(record_path)
+	else:
+		FileUtils.write_string_to_file(record_path, snapshot["stored"])
 	pass

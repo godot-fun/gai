@@ -533,9 +533,6 @@
       "browse": "Browse",
       "detected": "Data folder: {}",
       "source_missing": "Source folder not found",
-      "summary": "Migrating cloud/ — {} files, {}",
-      "summary_empty": "This folder has no cloud data",
-      "target": "Target: {}",
       "start": "Start migration",
       "reject": "Don't migrate",
       "copying": "Copying files…",
@@ -545,7 +542,12 @@
       "error_nested": "The source and target folders overlap",
       "error_copy": "Failed to copy files",
       "error_replace": "Failed to put the migrated data in place",
-      "hint": "Closing this window keeps asking next start; \"Don't migrate\" stops asking automatically. The app closes once the migration is done."
+      "hint": "Closing this window keeps asking next start; \"Don't migrate\" stops asking automatically. The app closes once the migration is done.",
+      "subtitle": "Imports cloud/ data from a previous installation. The app closes when done.",
+      "source_section": "Previous installation",
+      "stat_files_caption": "Files",
+      "stat_size_caption": "Total size",
+      "target_caption": "Destination"
     }
   },
   "workflow": {

@@ -86,7 +86,7 @@ static func apply_dialog_style(dialog: FileDialog) -> void:
 
 
 ## Open a centered FileDialog at the same viewport-relative size convention as CommonWindow.
-static func present_centered(dialog: FileDialog, width_percent: int = 60, height_percent: int = 70, label_texts: Dictionary[String, String] = {}) -> void:
+static func present_center_percent(dialog: FileDialog, width_percent: int = 60, height_percent: int = 70, label_texts: Dictionary[String, String] = {}) -> void:
 	dialog.size = CommonWindow.size_from_viewport_percent(width_percent, height_percent)
 	apply(dialog, label_texts)
 	dialog.popup_centered()
