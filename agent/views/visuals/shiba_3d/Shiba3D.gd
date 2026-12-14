@@ -3,17 +3,22 @@ extends VisualEffect
 
 const Actor := preload("ShibaActor.gd")
 const Accents := preload("ShibaAccents.gd")
+const Letter := preload("ShibaLetter.gd")
+const Bubble := preload("ShibaBubble.gd")
 const Motion := preload("ShibaMotion.gd")
 const Action := Motion.Action
 const Director := preload("ShibaDirector.gd")
 const DISPLAY_EDGE := 576
 const SUPERSAMPLING := 2
 const EXPRESSION_SECONDS := 1.5
+const HOVER_SECONDS := 0.38
 
 var director := Director.new()
 var motion := director.motion
 var actor: Actor
 var accents: Accents
+var letter: Letter
+var bubble: Bubble
 var shade: ShaderMaterial
 var home_x := 0.0
 var travel := 0.0
@@ -26,6 +31,11 @@ var preview := false
 var elapsed := 0.0
 var smug := 0.0
 var expression_until := 0.0
+var face := Vector2(0.45, 0.42)
+var hover := 0.0
+var report_until := 0.0
+var last_cursor := Vector2.INF
+var cursor_idle := INF
 
 
 func _ready() -> void:
@@ -44,6 +54,9 @@ func _ready() -> void:
 	sticker.shader = preload("Sticker.gdshader")
 	screen.material = sticker
 	add_child(screen)
+	bubble = Bubble.new()
+	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen.add_child(bubble)
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 3.74
@@ -59,6 +72,8 @@ func _ready() -> void:
 	shadow.material_override = shade
 	stage.add_child(shadow)
 	stage.add_child(actor)
+	letter = Letter.new()
+	actor.rig.add_child(letter)
 	accents = Accents.new(actor.rig)
 	stage.add_child(accents)
 	actor.rotation.y = Motion.VIEW_YAW
@@ -74,6 +89,7 @@ func set_visual_visible(should_show: bool, animated: bool) -> void:
 		if not preview:
 			edge = mini(edge, DISPLAY_EDGE)
 		screen.size = Vector2.ONE * edge
+		bubble.size = screen.size
 		screen.position = ((size - screen.size) * 0.5).round()
 		if not preview:
 			screen.position.x = size.x - edge - inset
@@ -98,7 +114,33 @@ func set_visual_visible(should_show: bool, animated: bool) -> void:
 
 func _process(delta: float) -> void:
 	if is_visible_in_tree():
+		observe_pointer(screen.get_local_mouse_position(), delta)
 		advance_animation(delta)
+	pass
+
+
+## A dwell over the projected head asks for progress. Never consume
+## the mouse event or interrupt the Agent's action to show it.
+func observe_pointer(point: Vector2, delta: float) -> void:
+	if not director.running or screen.size.x <= 0.0:
+		return
+	# Use canvas coordinates to tell real pointer motion from the dog
+	# simply patrolling underneath an unattended cursor.
+	var cursor := point + screen.position
+	if not last_cursor.is_finite():
+		last_cursor = cursor
+	elif cursor.distance_squared_to(last_cursor) >= 1.0:
+		cursor_idle = 0.0
+		last_cursor = cursor
+	cursor_idle += delta
+	var offset := (point/screen.size - face)/Vector2(0.26, 0.21)
+	var near := cursor_idle < 2.4 and offset.length_squared() <= 1.0
+	var previous := hover
+	hover = hover + delta if near else 0.0
+	if previous < HOVER_SECONDS and hover >= HOVER_SECONDS:
+		report_until = elapsed + 1.5
+	motion.attention = move_toward(motion.attention, smoothstep(0.08, HOVER_SECONDS, hover), 4.0*delta)
+	motion.pointer = motion.pointer.lerp(offset.limit_length(), 1.0 - exp(-12.0*delta))
 	pass
 
 
@@ -109,6 +151,9 @@ func advance_animation(delta: float) -> void:
 	director.advance(delta, advance_patrol(delta))
 	if actor != null:
 		actor.pose(elapsed, smug, motion.frame)
+		letter.present(motion, actor.head.transform)
+		face = camera.unproject_position(actor.head.global_position)/Vector2(stage.size)
+		bubble.present(director, elapsed, face, elapsed < report_until)
 		accents.advance(motion)
 		shade.set_shader_parameter("airborne", clampf(motion.frame.lift/0.58, 0.0, 1.0))
 	pass
@@ -149,13 +194,27 @@ func play_expression() -> void:
 func on_agent_start(_session_id: int) -> void:
 	expression_until = 0.0
 	smug = 0.0
+	hover = 0.0
+	report_until = 0.0
+	last_cursor = Vector2.INF
+	cursor_idle = INF
+	motion.attention = 0.0
 	director.start()
 	pass
 
 
-func on_turn_start(_session_id: int) -> void:
+func on_session_queue_changed(session_id: int) -> void:
+	var session := AgentSessionStore.load_session(session_id)
+	if session != null:
+		director.queue_changed(session_id, session.pending_messages.size())
+	pass
+
+
+func on_turn_start(session_id: int) -> void:
 	expression_until = 0.0
-	director.activity(Action.THINK)
+	if not director.pending.has(session_id) and RuntimeManager.is_running(session_id):
+		on_session_queue_changed(session_id)
+	director.turn_start()
 	pass
 
 
@@ -165,8 +224,14 @@ func on_turn_end(_session_id: int) -> void:
 
 
 func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> void:
-	if not chunk.is_empty():
-		director.activity(Action.THINK if stream_kind == OpenAiClient.STREAM_KIND_REASONING else Action.SPEAK)
+	director.message(chunk, stream_kind == OpenAiClient.STREAM_KIND_REASONING)
+	pass
+
+
+func on_chat_entry_add(session_id: int, entry: ChatEntry) -> void:
+	if director.running and entry.kind == ChatEntry.KIND_GIT_DIFF:
+		# GitDiffManager emits one line per file. Keep just the count.
+		director.diffs[session_id] = entry.body.split(FileUtils.NEWLINE_LF, false).size()
 	pass
 
 
@@ -193,11 +258,11 @@ func on_session_detached(session_id: int) -> void:
 	pass
 
 
-func on_agent_end(_session_id: int, error_message: String) -> void:
+func on_agent_end(session_id: int, error_message: String) -> void:
 	var message := error_message.strip_edges().to_lower()
-	if not message.is_empty():
+	if not message.is_empty() or director.diffs.has(session_id):
 		expression_until = 0.0
-	var seconds := director.finish(message)
+	var seconds := director.finish(message, session_id)
 	if is_inside_tree() and is_visible_in_tree() and is_processing():
 		await get_tree().create_timer(seconds).timeout
 	pass

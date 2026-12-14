@@ -117,6 +117,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	AgentEvents.events.agent_start.connect(on_agent_start)
 	AgentEvents.events.session_stop.connect(on_session_stop)
+	AgentEvents.events.session_queue_changed.connect(on_session_queue_changed)
 	AgentEvents.events.turn_start.connect(on_turn_start)
 	AgentEvents.events.turn_end.connect(on_turn_end)
 	AgentEvents.events.message_update.connect(on_message_update)
@@ -373,6 +374,13 @@ func on_session_stop(session_id: int, error_message: String) -> void:
 		return
 	if is_instance_valid(effect):
 		effect.set_visual_visible(false, true)
+	pass
+
+
+func on_session_queue_changed(session_id: int) -> void:
+	var effect := get_running_effect(session_id)
+	if effect != null:
+		effect.on_session_queue_changed(session_id)
 	pass
 
 

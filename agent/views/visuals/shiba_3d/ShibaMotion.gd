@@ -3,11 +3,14 @@ extends RefCounted
 ## Motion in the dog's own coordinates. +Z is the nose, +Y is up, and the
 ## first pair of paw targets is the front pair. Blend targets before solving
 ## the legs so that a planted foot stays on the ground during a transition.
-enum Action { SIT, WALK, RUN, JUMP, ROLL, DIG, CHASE, LIE, SLEEP, THINK, SPEAK, NOD, ALERT, SAD, STAND }
+enum Action { SIT, WALK, RUN, JUMP, ROLL, DIG, CHASE, LIE, SLEEP, THINK, SPEAK, NOD, ALERT, SAD, STAND, DELIVER }
+enum Work { NONE, READ, PHOTO, SEARCH, WEB, WRITE, ERASE, COMMAND, TOOL }
 
 const JUMP_SECONDS := 1.18
 const ROLL_SECONDS := 1.86
 const CHASE_SECONDS := 3.15
+const DELIVERY_SECONDS := 2.18
+const GREETING_SECONDS := 1.08
 const WALK_RATE := 1.05
 const WALK_PERIOD := 0.86
 const RUN_DELAY := Vector4(0.0, 0.08, 0.50, 0.59)
@@ -47,6 +50,11 @@ class Pose:
 	var pant := 0.0
 	var shut := 0.0
 	var worry := 0.0
+	var wave := 0.0
+	var attentive := 0.0
+	var speech := 0.0
+	var grip := 0.0
+	var glance := Vector2.ZERO
 	var paws: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 	var toes := Vector4.ZERO
 
@@ -72,6 +80,11 @@ class Pose:
 		pant = lerpf(a.pant, b.pant, weight)
 		shut = lerpf(a.shut, b.shut, weight)
 		worry = lerpf(a.worry, b.worry, weight)
+		wave = lerpf(a.wave, b.wave, weight)
+		attentive = lerpf(a.attentive, b.attentive, weight)
+		speech = lerpf(a.speech, b.speech, weight)
+		grip = lerpf(a.grip, b.grip, weight)
+		glance = a.glance.lerp(b.glance, weight)
 		toes = a.toes.lerp(b.toes, weight)
 		for i in PAWS:
 			paws[i] = a.paws[i].lerp(b.paws[i], weight)
@@ -106,6 +119,44 @@ var neutral := Pose.new()
 var transition := 0.0
 var leaving_chase := false
 var exit_turn := 0.0
+var work := Work.NONE
+var work_look := Vector3.ZERO
+var greeting_age := INF
+var attention := 0.0
+var pointer := Vector2.ZERO
+var voice := 0.0
+var streamed := false
+var syllable := 0.0
+var phrase_age := INF
+var question := false
+var emphatic := false
+
+
+func reset_speech() -> void:
+	voice = 0.0
+	streamed = false
+	syllable = 0.0
+	phrase_age = INF
+	pass
+
+
+## Reduce the stream immediately. Several chunks arriving in one frame
+## feed one bounded pulse, and a gap lets the mouth close by itself.
+func speak(chunk: String) -> void:
+	streamed = true
+	voice = minf(1.0, voice + minf(0.93, 0.46 + chunk.length()*0.06))
+	var end := chunk.right(8).strip_edges()
+	if not StringUtils.is_sentence_end(end):
+		return
+	var asks := end.contains("?") or end.contains("？")
+	var exclaims := end.contains("!") or end.contains("！")
+	# Let the current nod settle through short sentences and split punctuation.
+	if phrase_age < 1.2 and not ((asks and not question) or (exclaims and not emphatic)):
+		return
+	phrase_age = 0.0
+	question = asks
+	emphatic = exclaims
+	pass
 
 
 func play(next: Action, restart: bool = false) -> void:
@@ -164,6 +215,13 @@ func committed() -> bool:
 
 func advance(delta: float, heading: float = -SIDE_YAW) -> void:
 	age += delta
+	# A new request can arrive halfway through the previous celebration.
+	# Acknowledge it right away in the bubble, then wave after landing.
+	if greeting_age > 0.0 or action not in [Action.JUMP, Action.ROLL]:
+		greeting_age += delta
+	phrase_age += delta
+	syllable += delta*(12.0 + 10.0*voice)
+	voice *= exp(-delta*4.8)
 	target.mix_from(neutral, neutral, 1.0)
 	match action:
 		Action.SIT:
@@ -194,14 +252,11 @@ func advance(delta: float, heading: float = -SIDE_YAW) -> void:
 			target.look = Vector3(-0.14 + 0.08*sin(2.7*age), 0.14*sin(1.82*age), 0.29*cos(1.82*age))
 			target.ears = -0.12 * sin(age*4.0)
 			target.tail_open = 0.49 + 0.18*sin(2.7*age - 0.6)
+			target.glance = Vector2(0.055*sin(1.82*age + 0.65), 0.036)
 		Action.SPEAK:
-			var beat := 0.5 - 0.5*cos(12.0*age)
-			target.look = Vector3(0.085*beat, 0.13, -0.065*cos(3.0*age))
-			target.pant = 0.28 + 0.55*beat
-			target.tail.y = 0.14
-			target.wag = 0.8
-			target.tail_open = 0.62 + 0.19*sin(3.0*age - 0.3)
-			target.tail_drop = 0.19 + 0.10*sin(6.0*age)
+			reply()
+		Action.DELIVER:
+			deliver(age)
 		Action.NOD:
 			if standing_reply:
 				target.stand = 1.0
@@ -228,8 +283,129 @@ func advance(delta: float, heading: float = -SIDE_YAW) -> void:
 			target.tail_drop = 1.0
 			target.shut = 0.24
 			target.worry = 1.0
+	if action == Action.WALK:
+		inspect_work(delta)
+	else:
+		work_look = Vector3.ZERO
+	if greeting_age < GREETING_SECONDS:
+		greet(greeting_age)
+	if attention > 0.0 and action in [Action.SIT, Action.SPEAK, Action.THINK, Action.WALK, Action.RUN, Action.LIE, Action.SLEEP, Action.DIG]:
+		look_back()
 	target.tail.y += TAIL_SWEEP*target.stand
 	blend_pose(delta)
+	pass
+
+
+## Look back at the reader without turning the planted feet. A sleeping
+## dog only raises its chin and opens its eyes until the pointer leaves.
+func look_back() -> void:
+	var moving := action in [Action.WALK, Action.RUN, Action.DIG]
+	var weight := attention*(0.35 if moving else 0.78)
+	target.attentive = maxf(target.attentive, attention)
+	target.asleep *= 1.0 - attention
+	target.shut *= 1.0 - attention
+	target.ears = lerpf(target.ears, -0.1, weight)
+	target.wag += 0.42*attention
+	var turn := wrapf(-target.yaw - VIEW_YAW - 0.23, -PI, PI)
+	var look := Vector3(pointer.y*0.17, clampf(turn, -0.88, 0.68) + pointer.x*0.21, -0.15 + 0.10*pointer.x)
+	target.look = target.look.lerp(look, weight)
+	target.glance = target.glance.lerp(pointer*Vector2(0.055,-0.055), attention)
+	pass
+
+
+## Acknowledge incoming mail with the near paw. During a tool call the
+## feet keep their current contacts and only the head and ears respond.
+func greet(t: float) -> void:
+	if action not in [Action.THINK, Action.SPEAK, Action.SIT, Action.STAND, Action.WALK, Action.RUN, Action.DIG]:
+		return
+	var perk := smoothstep(0.0, 0.18, t)*(1.0 - smoothstep(0.59, GREETING_SECONDS, t))
+	var nod := sin(TAU*smoothstep(0.05, 0.72, t))
+	target.ears -= 0.15*perk
+	target.wag += 0.72*perk
+	if target.stand > 0.0:
+		target.look.z += 0.14*perk
+		target.look.x -= 0.14*perk
+		return
+	var wave := smoothstep(0.09, 0.41, t)*(1.0 - smoothstep(0.69, 1.01, t))
+	target.wave = wave*(1.0 - 0.11*exp(-108.0*pow(t-0.55, 2)))
+	target.body.x -= 0.045*target.wave
+	target.head += Vector3(-0.055, 0.042 - 0.046*nod, 0.0)*perk
+	target.look = target.look.lerp(Vector3(0.15*nod, 0.34, 0.14 - 0.11*nod), perk)
+	target.glance *= 1.0 - perk
+	target.attentive = maxf(target.attentive, perk)
+	target.tail_open = lerpf(target.tail_open, 0.91, perk)
+	pass
+
+
+func reply() -> void:
+	# Standalone motion previews have no stream to drive the mouth.
+	var beat := 0.5 - 0.5*cos(syllable if streamed else 12.0*age)
+	# The jaw follows syllables. The neck moves on a slower phrase rhythm.
+	var sway := 0.016*(1.0 - cos(3.2*age + 0.30*sin(1.7*age)))
+	var stress := smoothstep(0.0, 0.39, phrase_age)*(1.0 - smoothstep(0.46, 1.06, phrase_age))
+	if question or emphatic:
+		stress = smoothstep(0.0, 0.24, phrase_age)*(1.0 - smoothstep(0.38, 0.96, phrase_age))
+	var lift := stress if emphatic else 0.0
+	var tilt := stress if question else 0.0
+	target.attentive = 1.0
+	target.speech = (0.32 + 0.68*beat)*(smoothstep(0.09, 0.56, voice) if streamed else 1.0)
+	target.look = Vector3(sway + 0.078*stress - 0.16*tilt - 0.13*lift, 0.21 + 0.11*tilt, -0.065*cos(2.2*age) - 0.27*tilt)
+	target.head.y = 0.042*lift - 0.025*stress
+	target.ears = -0.15*tilt + 0.09*stress
+	target.tail.y = 0.14
+	target.wag = 0.26 + 0.66*voice + 0.35*lift
+	target.tail_open = 0.62 + 0.19*sin(3.0*age - 0.3) + 0.15*lift
+	target.tail_drop = 0.19 + 0.10*sin(6.0*age)
+	pass
+
+
+## Keep the same walking foot solver while the nose follows a scent,
+## eyes scan a page, or the dog studies a picture. A different tool can
+## take over mid-stride, so the neck has its own short transition.
+func inspect_work(delta: float) -> void:
+	var aim := Vector3.ZERO
+	match work:
+		Work.SEARCH:
+			var sniff := sin(12.0*age + 0.6*sin(4.8*age))
+			aim = Vector3(0.50 + 0.084*sniff, 0.17*sin(4.8*age), 0.02)
+		Work.READ:
+			var line := fposmod(age, 0.93)
+			var scan := smoothstep(0.0, 0.71, line) - smoothstep(0.71, 0.93, line)
+			aim = Vector3(0.20 + 0.03*scan, 0.32*scan - 0.16, -0.06)
+		Work.PHOTO:
+			aim = Vector3(-0.04, 0.14*sin(2.1*age), 0.32*sin(2.7*age))
+		Work.WEB:
+			aim = Vector3(-0.12 + 0.07*sin(3.0*age), 0.20*cos(3.1*age), 0.07)
+	work_look = work_look.lerp(aim, 1.0 - exp(-14.0*delta))
+	target.look += work_look
+	target.head.y -= 0.34*work_look.x
+	target.glance = Vector2(0.31*work_look.y, -0.10*work_look.x)
+	target.pant *= 1.0 - smoothstep(0.0, 0.15, work_look.x)
+	pass
+
+
+## Retrieve the change report, then look up to hand it over. The envelope
+## attaches to the muzzle at the bottom of the bow.
+func deliver(t: float) -> void:
+	var reach := smoothstep(0.22, 0.78, t)
+	var rise := smoothstep(0.86, 1.45, t)
+	var bow := reach - rise
+	var proud := exp(-35.0*pow(t-1.43, 2))
+	target.grip = smoothstep(0.71, 0.83, t)
+	target.stand = 1.0
+	target.yaw = 0.19
+	target.body.y = -0.12*bow
+	target.tilt.x = 0.32*bow
+	# Draw the chin back as the lower edge leaves the floor, then offer
+	# the envelope forward once it hangs vertically.
+	var tuck := 0.23*smoothstep(0.83,1.20,t) - 0.11*smoothstep(1.30,1.56,t)
+	target.head = Vector3(0, -0.548*bow + 0.09*proud, 0.09*reach - tuck)
+	target.look = Vector3(0.865*bow - 0.079*proud, -0.23*bow + 0.12*rise, -0.14*rise)
+	target.ears = 0.28*bow - 0.08*proud
+	target.shut = smoothstep(0.86, 1.0, bow) + 0.95*proud
+	target.wag = 0.48 + 0.63*rise
+	target.tail_open = 0.64 + 0.32*sin(5.5*t)
+	target.tail_drop = 0.11*bow
 	pass
 
 

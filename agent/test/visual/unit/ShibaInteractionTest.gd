@@ -1,0 +1,303 @@
+extends RefCounted
+
+const Action := Shiba3D.Action
+const Motion := Shiba3D.Motion
+
+
+static func create_dog(parent: Node = null) -> Shiba3D:
+	var dog := Shiba3D.new()
+	if parent == null:
+		parent = (Engine.get_main_loop() as SceneTree).root
+	parent.add_child(dog)
+	dog.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	dog.size = Vector2(1024, 720)
+	dog.set_visual_visible(true, false)
+	dog.set_process(false)
+	dog.on_agent_start(1)
+	dog.on_turn_start(1)
+	return dog
+
+
+static func shiba_greeting_test() -> void:
+	var dog := create_dog()
+	dog.advance_animation(0.43)
+	assert(dog.motion.action == Action.THINK and dog.bubble.cue == "hello")
+	assert(dog.actor.paws[1].position.y > 0.5)
+	assert(dog.actor.paws[0].position.is_equal_approx(Motion.seated_paw(0)))
+	dog.advance_animation(0.74)
+	assert(dog.actor.paws[1].position.is_equal_approx(Motion.seated_paw(1)))
+	dog.on_turn_start(1)
+	dog.advance_animation(0.43)
+	assert(dog.bubble.cue == "think" and is_zero_approx(dog.motion.frame.wave))
+	dog.free()
+	pass
+
+
+static func shiba_greeting_after_landing_test() -> void:
+	for action: Action in [Action.ROLL, Action.JUMP]:
+		var dog := create_dog()
+		dog.director.successes = 1 if action == Action.ROLL else 0
+		dog.on_agent_end(1, "")
+		dog.advance_animation(0.46)
+		dog.on_agent_start(2)
+		dog.on_turn_start(2)
+		dog.advance_animation(0.12)
+		assert(dog.motion.action == action and is_zero_approx(dog.motion.frame.wave))
+		assert(dog.bubble.cue == "hello" and dog.bubble.below == (action == Action.JUMP))
+		for i in 125:
+			if dog.motion.action == Action.THINK:
+				break
+			dog.advance_animation(1.0/60)
+		dog.advance_animation(0.43)
+		assert(dog.motion.action == Action.THINK and dog.motion.frame.wave > 0.9)
+		dog.free()
+	pass
+
+
+static func shiba_stream_rhythm_test() -> void:
+	var dog := create_dog()
+	dog.advance_animation(1.2)
+	dog.on_message_update(1, "…", OpenAiClient.STREAM_KIND_REASONING)
+	dog.advance_animation(0.3)
+	assert(is_zero_approx(dog.motion.frame.speech))
+	var widest := 0.0
+	for i in 36:
+		dog.on_message_update(1, "hi", OpenAiClient.STREAM_KIND_CONTENT)
+		dog.advance_animation(1.0/60)
+		widest = maxf(widest, dog.motion.frame.speech)
+	assert(widest > 0.89 and dog.bubble.cue == "reply")
+	dog.advance_animation(0.62)
+	assert(dog.motion.action == Action.SPEAK and is_zero_approx(dog.motion.frame.speech))
+	dog.on_message_update(1, "好吗？”", OpenAiClient.STREAM_KIND_CONTENT)
+	dog.advance_animation(0.23)
+	assert(dog.motion.frame.look.z < -0.2)
+	dog.on_message_update(1, "OK!", OpenAiClient.STREAM_KIND_CONTENT)
+	dog.advance_animation(0.23)
+	assert(dog.motion.frame.look.z > -0.09 and dog.motion.frame.head.y > 0.0)
+	dog.free()
+	pass
+
+
+static func shiba_reply_nod_test() -> void:
+	var dog := create_dog()
+	dog.advance_animation(1.4)
+	var previous := 0.0
+	var fastest := 0.0
+	for i in 240:
+		dog.on_message_update(1, "好", OpenAiClient.STREAM_KIND_CONTENT)
+		dog.advance_animation(1.0/60)
+		var pitch := dog.motion.frame.look.x
+		if i >= 30:
+			fastest = maxf(fastest, absf(pitch - previous)*60.0)
+		previous = pitch
+	assert(fastest > 0.02 and fastest < 0.07)
+	for i in 60:
+		dog.on_message_update(1, "。", OpenAiClient.STREAM_KIND_CONTENT)
+		dog.advance_animation(1.0/60)
+		if i == 25:
+			assert(dog.motion.frame.head.y < -0.02)
+	assert(absf(dog.motion.frame.head.y) < 0.002)
+	dog.free()
+	pass
+
+
+static func shiba_tool_cues_test() -> void:
+	var dog := create_dog()
+	var samples := {
+		ReadTool.NAME: "read", GrepTool.NAME: "search", ReadImageTool.NAME: "photo",
+		WebSearchTool.NAME: "web", BrowserActTool.NAME: "web", BashTool.NAME: "command",
+		EditTool.NAME: "write", DeleteTool.NAME: "erase", "mcp__demo__echo": "tool",
+	}
+	var read_pitch := 0.0
+	for tool: String in samples:
+		dog.on_tool_execution_start(1, tool, tool, {})
+		dog.on_tool_execution_start(1, tool, "duplicate", {})
+		dog.advance_animation(0.72)
+		assert(dog.bubble.cue == samples[tool])
+		assert(dog.accents.paper.visible == (tool == EditTool.NAME))
+		if tool == ReadTool.NAME:
+			read_pitch = dog.motion.frame.look.x
+		if tool == GrepTool.NAME:
+			assert(dog.motion.frame.look.x > read_pitch + 0.12)
+		if tool == EditTool.NAME:
+			assert(dog.accents.dust.visible_instance_count == 0)
+		dog.on_tool_execution_end(1, tool, tool, AgentToolResult.ok("ok"))
+		dog.advance_animation(0.36)
+		assert(dog.bubble.cue == "ok" and not dog.accents.paper.visible)
+	assert(dog.director.calls == samples.size())
+	dog.free()
+	pass
+
+
+static func shiba_retry_and_parallel_test() -> void:
+	var dog := create_dog()
+	dog.on_tool_execution_start(1, "a", BashTool.NAME, {})
+	dog.advance_animation(5.1)
+	assert(dog.bubble.detail == "00:05")
+	dog.on_tool_execution_start(2, "a", ReadTool.NAME, {})
+	dog.advance_animation(0.7)
+	assert(dog.bubble.cue == "parallel" and dog.bubble.detail == "2")
+	dog.on_session_detached(2)
+	dog.advance_animation(0.3)
+	assert(dog.bubble.cue == "command" and dog.bubble.detail == "00:06")
+	dog.on_tool_execution_end(1, "a", BashTool.NAME, AgentToolResult.error("failed"))
+	dog.advance_animation(0.16)
+	assert(dog.bubble.cue == "oops")
+	dog.on_tool_execution_start(1, "b", BashTool.NAME, {})
+	dog.advance_animation(0.75)
+	assert(dog.bubble.cue == "retry" and dog.motion.action == Action.RUN)
+	dog.on_tool_execution_end(1, "b", BashTool.NAME, AgentToolResult.ok("ok"))
+	dog.advance_animation(0.2)
+	assert(dog.bubble.cue == "fixed" and dog.motion.action == Action.JUMP)
+	dog.free()
+	pass
+
+
+## A turn boundary immediately before a retry should not flash a
+## thinking sticker. A genuine pause should still show it.
+static func shiba_tool_gap_test() -> void:
+	var dog := create_dog()
+	dog.advance_animation(1.2)
+	dog.on_tool_execution_start(1, "a", EditTool.NAME, {})
+	dog.advance_animation(0.8)
+	dog.on_tool_execution_end(1, "a", EditTool.NAME, AgentToolResult.error("failed"))
+	dog.on_turn_end(1)
+	dog.on_turn_start(1)
+	for i in 48:
+		dog.advance_animation(1.0/60)
+		assert(dog.bubble.cue == "oops")
+	assert(dog.motion.action == Action.THINK)
+	dog.on_tool_execution_start(1, "b", EditTool.NAME, {})
+	dog.advance_animation(1.0/60)
+	assert(dog.bubble.cue == "retry")
+	dog.advance_animation(0.7)
+	dog.on_tool_execution_end(1, "b", EditTool.NAME, AgentToolResult.ok("ok"))
+	for i in 78:
+		dog.advance_animation(1.0/60)
+		assert(dog.bubble.cue == "fixed" and dog.bubble.below)
+	dog.advance_animation(0.32)
+	assert(dog.bubble.cue == "think" and not dog.bubble.below)
+	dog.free()
+	pass
+
+
+static func shiba_progress_hover_test() -> void:
+	var dog := create_dog()
+	dog.on_tool_execution_start(1, "a", ReadTool.NAME, {})
+	dog.advance_animation(0.7)
+	assert(dog.bubble.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	var parked := dog.screen.position + dog.face*dog.screen.size
+	for i in 30:
+		dog.observe_pointer(parked - dog.screen.position, 1.0/60)
+		dog.advance_animation(1.0/60)
+	assert(dog.bubble.cue == "read" and is_zero_approx(dog.motion.attention))
+	for i in 40:
+		dog.observe_pointer(dog.face*dog.screen.size, 1.0/60)
+		dog.advance_animation(1.0/60)
+	assert(dog.bubble.cue == "progress" and dog.bubble.counts == Vector2i(1,1))
+	assert(dog.motion.action == Action.WALK and dog.motion.age > 1.3)
+	dog.observe_pointer(Vector2.ZERO, 0.45)
+	dog.advance_animation(1.5)
+	assert(dog.bubble.cue == "read" and is_zero_approx(dog.motion.attention))
+	dog.on_agent_start(2)
+	dog.on_turn_start(2)
+	dog.advance_animation(Shiba3D.Director.SLEEP_AFTER)
+	dog.advance_animation(1.0)
+	assert(dog.motion.frame.asleep == 1.0)
+	dog.observe_pointer(Vector2.ZERO, 0.05)
+	dog.observe_pointer(dog.face*dog.screen.size, 0.5)
+	dog.advance_animation(0.5)
+	assert(dog.bubble.counts == Vector2i(1,0) and dog.motion.frame.asleep < 0.1)
+	dog.observe_pointer(Vector2.ZERO, 0.5)
+	dog.advance_animation(1.5)
+	assert(not dog.bubble.visible and dog.motion.frame.asleep == 1.0)
+	dog.free()
+	pass
+
+
+## Exercise the same local mouse projection as the overlay. A click on
+## the dog's face must still reach the chat control underneath it.
+static func shiba_pointer_input_test() -> void:
+	var view := SubViewport.new()
+	view.size = Vector2i(1024, 720)
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	var button := Button.new()
+	button.size = view.size
+	view.add_child(button)
+	var dog := create_dog(view)
+	dog._process(1.2)
+	var move := InputEventMouseMotion.new()
+	move.position = dog.screen.position + dog.face*dog.screen.size
+	view.push_input(move, true)
+	for i in 27:
+		dog._process(1.0/60)
+	assert(dog.bubble.cue == "progress")
+	var click := InputEventMouseButton.new()
+	click.position = move.position
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	view.push_input(click, true)
+	assert(button.button_pressed)
+	click.pressed = false
+	view.push_input(click, true)
+	assert(not button.button_pressed)
+	view.free()
+	pass
+
+
+static func shiba_queue_withdrawal_test() -> void:
+	var dog := create_dog()
+	dog.advance_animation(1.5)
+	dog.director.queue_changed(1, 1)
+	dog.advance_animation(0.2)
+	assert(dog.bubble.cue == "think")
+	dog.director.queue_changed(1, 2)
+	dog.advance_animation(0.42)
+	assert(dog.bubble.cue == "queued" and dog.bubble.detail == "2")
+	var paw := dog.actor.paws[1].position
+	dog.director.queue_changed(1, 3)
+	dog.advance_animation(1.0/60)
+	assert(dog.bubble.detail == "3" and dog.actor.paws[1].position.distance_to(paw) < 0.04)
+	dog.director.queue_changed(1, 0)
+	dog.advance_animation(1.0/60)
+	assert(dog.bubble.cue == "think" and dog.actor.paws[1].position.y > 0.5)
+	dog.free()
+	pass
+
+
+## A final diff can arrive after a long quiet period while the paws are
+## still extended. Keep the envelope above the floor and clear of the pads.
+static func shiba_delivery_test() -> void:
+	var dog := create_dog()
+	var report := ChatEntry.new(ChatEntry.KIND_GIT_DIFF, ChatEntry.TITLE_GIT_DIFF, "a.gd\t1\t3\nb.gd\t7\t2\n")
+	dog.advance_animation(Shiba3D.Director.SLEEP_AFTER)
+	dog.advance_animation(1.0)
+	dog.on_chat_entry_add(1, report)
+	dog.on_agent_end(1, "")
+	var vertices: PackedVector3Array = dog.letter.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	for i in 132:
+		dog.advance_animation(1.0/60)
+		assert(dog.motion.action == Action.DELIVER and dog.bubble.cue == "deliver")
+		assert(dog.bubble.detail == "2")
+		if dog.motion.age >= 0.84:
+			assert(dog.motion.frame.grip == 1.0)
+			assert(dog.letter.visible and dog.letter.position.is_equal_approx(dog.actor.head.transform*Shiba3D.Letter.BITE))
+		if not dog.letter.visible:
+			continue
+		var left := dog.actor.paws[0].transform.affine_inverse()
+		var right := dog.actor.paws[1].transform.affine_inverse()
+		for vertex in vertices:
+			vertex.z -= 0.13*vertex.x*vertex.x
+			var point := dog.letter.transform*vertex
+			assert(point.y > 0.0 and Vector2(point.x,point.z).length() < 1.80)
+			assert((left*point).length() > 1.0 and (right*point).length() > 1.0)
+	dog.on_agent_start(2)
+	dog.on_turn_start(2)
+	dog.advance_animation(0.1)
+	assert(not dog.letter.visible and dog.director.diffs.is_empty() and dog.director.delivered_files == 0)
+	dog.on_chat_entry_add(2, report)
+	dog.on_agent_end(2, "failed")
+	dog.advance_animation(0.5)
+	assert(not dog.letter.visible and dog.bubble.cue == "error" and dog.bubble.detail.is_empty())
+	dog.free()
+	pass

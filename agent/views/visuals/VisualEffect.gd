@@ -76,6 +76,11 @@ func on_session_detached(_session_id: int) -> void:
 	pass
 
 
+## May also fire when a queued item is withdrawn or consumed.
+func on_session_queue_changed(_session_id: int) -> void:
+	pass
+
+
 ## Runs the effect's optional completion animation before [VisualControl] fades it out.
 func on_agent_end(_session_id: int, _error_message: String) -> void:
 	pass

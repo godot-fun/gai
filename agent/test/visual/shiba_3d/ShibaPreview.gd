@@ -2,6 +2,7 @@ extends Control
 
 ## Drag or A/D to orbit, Space plays the cheek blush, R resets the view.
 ## Use 1–9 to play a motion, 0 to sit, or P to start/stop the full tour.
+## I plays an isolated Agent interaction demo. Hover over the head for progress.
 const Action := Shiba3D.Action
 const KEYS := [
 	Action.SIT, Action.WALK, Action.RUN, Action.JUMP, Action.ROLL,
@@ -13,10 +14,12 @@ const TOUR := [
 	[Action.DIG, 2.2], [Action.CHASE, Shiba3D.Motion.CHASE_SECONDS],
 	[Action.LIE, 1.5], [Action.SLEEP, 3.6], [Action.STAND, 1.2],
 	[Action.SPEAK, 1.6], [Action.NOD, 0.6], [Action.ALERT, 0.7], [Action.SAD, 1.35],
+	[Action.DELIVER, Shiba3D.Motion.DELIVERY_SECONDS],
 ]
 var dog := Shiba3D.new()
 var index := -1
 var remaining := 0.0
+var replay: Tween
 
 
 func _ready() -> void:
@@ -38,7 +41,9 @@ func _ready() -> void:
 	dog.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await get_tree().process_frame
 	dog.set_visual_visible(true, false)
-	if "--demo-shiba" in args:
+	if "--demo-shiba-agent" in args:
+		play_interactions()
+	elif "--demo-shiba" in args:
 		next_clip()
 	pass
 
@@ -64,7 +69,59 @@ func next_clip() -> void:
 func select_motion(next: Action) -> void:
 	set_process(false)
 	index = -1
+	if replay != null:
+		replay.kill()
+		replay = null
+		dog.director.finish("stop")
+		dog.director.ending = Action.SIT
+		dog.motion.reset_speech()
+		dog.motion.attention = 0.0
+		dog.expression_until = 0.0
 	dog.motion.play(next, true)
+	pass
+
+
+## Dispatch only to this dog. No runtime, persisted sessions, model or tools.
+func play_interactions() -> void:
+	select_motion(Action.SIT)
+	if not TranslationServer.has_translation_for_locale(TranslationServer.get_locale(), true):
+		var lang := I18n.get_locale().get_slice("_", 0)
+		var config: I18nHelper.LocaleConfig = I18nHelper.LOCALE_PATHS.get(lang, I18nHelper.LOCALE_PATHS[I18n.EN])
+		var locale := LocaleData.parse_json_file(config.locale_path)
+		TranslationServer.add_translation(I18n.create_translation(locale))
+		TranslationServer.set_locale(locale.locale)
+	const SESSION := -31009
+	dog.on_agent_start(SESSION)
+	dog.on_turn_start(SESSION)
+	dog.director.queue_changed(SESSION, 0)
+	replay = create_tween()
+	replay.tween_interval(1.85)
+	var tools := [GrepTool.NAME, ReadTool.NAME, EditTool.NAME, EditTool.NAME, BashTool.NAME]
+	var args: Dictionary[String, Variant] = {}
+	for i in tools.size():
+		var tool: String = tools[i]
+		replay.tween_callback(dog.on_message_complete.bind(SESSION, null))
+		replay.tween_callback(dog.on_tool_execution_start.bind(SESSION, str(i), tool, args))
+		if tool == BashTool.NAME:
+			replay.tween_interval(1.1)
+			replay.tween_callback(dog.director.queue_changed.bind(SESSION, 1))
+			replay.tween_interval(4.9)
+		else:
+			replay.tween_interval(1.35)
+		var result := AgentToolResult.error("retry") if i == 2 else AgentToolResult.ok("ok")
+		replay.tween_callback(dog.on_tool_execution_end.bind(SESSION, str(i), tool, result))
+		replay.tween_callback(dog.on_turn_end.bind(SESSION))
+		replay.tween_callback(dog.on_turn_start.bind(SESSION))
+		replay.tween_interval(1.3 if i == 3 else 0.8)
+	for i in 14:
+		replay.tween_callback(dog.on_message_update.bind(SESSION, "OK!" if i == 13 else "…", OpenAiClient.STREAM_KIND_CONTENT))
+		replay.tween_interval(0.12)
+	replay.tween_callback(dog.on_message_complete.bind(SESSION, null))
+	var diff := ChatEntry.new(ChatEntry.KIND_GIT_DIFF, ChatEntry.TITLE_GIT_DIFF, "demo.gd\t9\t1\ndemo.tscn\t1\t0")
+	replay.tween_callback(dog.on_chat_entry_add.bind(SESSION, diff))
+	replay.tween_callback(dog.on_agent_end.bind(SESSION, ""))
+	replay.tween_interval(Shiba3D.Motion.DELIVERY_SECONDS + 0.2)
+	replay.tween_callback(select_motion.bind(Action.SIT))
 	pass
 
 
@@ -75,10 +132,17 @@ func _input(event: InputEvent) -> void:
 		if event.keycode >= KEY_0 and event.keycode <= KEY_9:
 			select_motion(KEYS[event.keycode - KEY_0])
 		match event.keycode:
+			KEY_I:
+				if replay == null:
+					play_interactions()
+				else:
+					select_motion(Action.SIT)
 			KEY_P:
 				if index >= 0:
 					select_motion(Action.SIT)
 				else:
+					if replay != null:
+						select_motion(Action.SIT)
 					next_clip()
 			KEY_SPACE:
 				dog.play_expression()

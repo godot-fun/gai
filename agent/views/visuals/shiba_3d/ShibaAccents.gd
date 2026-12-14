@@ -10,6 +10,8 @@ const SOIL := [Color("ac6031"), Color("dd944c"), Color("824326")]
 const SAND := [Color("ffdca5"), Color("f9bc77"), Color("ffe6b8")]
 
 var dust := MultiMesh.new()
+var paper := MeshInstance3D.new()
+var ink := ShaderMaterial.new()
 var action := Action.SIT
 var age := 0.0
 var strength := 0.0
@@ -33,6 +35,13 @@ func _init(rig: Node3D) -> void:
 	var burst := MultiMeshInstance3D.new()
 	burst.multimesh = dust
 	rig.add_child(burst)
+	var page := PlaneMesh.new()
+	page.size = Vector2(1.42, 1.40)
+	ink.shader = preload("Paper.gdshader")
+	page.material = ink
+	paper.mesh = page
+	paper.visible = false
+	rig.add_child(paper)
 	pass
 
 
@@ -41,11 +50,18 @@ func advance(motion: Motion) -> void:
 	action = motion.action
 	age = motion.age
 	strength = smoothstep(0.15, 0.39, age)
-	if action in [Action.DIG, Action.RUN, Action.CHASE]:
+	if action == Action.SLEEP:
+		strength *= motion.frame.asleep
+	paper.visible = action == Action.DIG and motion.work == Motion.Work.WRITE
+	if paper.visible:
+		dust.visible_instance_count = 0
+		paper.position = Vector3(0, 0.006, 0.78 + 0.14*(1.0 - smoothstep(0.0, 0.25, age)))
+		ink.set_shader_parameter("cycle", age/Motion.DIG_PERIOD)
+	elif action in [Action.DIG, Action.RUN, Action.CHASE]:
 		scatter()
 	elif dust.visible_instance_count > 0:
 		dust.visible_instance_count = 0
-	if redraw or action in [Action.SLEEP, Action.JUMP, Action.ROLL, Action.ALERT, Action.CHASE]:
+	if redraw or action in [Action.SLEEP, Action.JUMP, Action.ROLL, Action.ALERT, Action.CHASE, Action.DELIVER]:
 		queue_redraw()
 	pass
 
@@ -83,7 +99,7 @@ func _draw() -> void:
 				var t := fposmod(age/2.35 + i/3.0, 1.0)
 				var pos := Vector2(0.44 + 0.37*t + 0.012*sin(TAU*t), 0.346 - 0.24*t)
 				var size := 0.029*(0.6 + t)*smoothstep(0.0, 0.18, t)*(1.0-smoothstep(0.78, 1.0, t))
-				size *= smoothstep(0.45, 0.9, age)
+				size *= smoothstep(0.45, 0.9, age)*strength
 				if size > 0.009:
 					sleep_mark(pos*edge, size*edge, -0.23 + 0.36*sin(TAU*t))
 		Action.ALERT:
@@ -98,9 +114,9 @@ func _draw() -> void:
 					draw_circle(pos + axis*2.7, width, color, true, -1, true)
 					draw_circle(pos, width, color, true, -1, true)
 					draw_circle(pos - axis*2.3, width, color, true, -1, true)
-		Action.JUMP, Action.ROLL, Action.CHASE:
+		Action.JUMP, Action.ROLL, Action.CHASE, Action.DELIVER:
 			var cue := 0.26
-			if action == Action.ROLL:
+			if action in [Action.ROLL, Action.DELIVER]:
 				cue = 1.32
 			elif action == Action.CHASE:
 				cue = 2.56

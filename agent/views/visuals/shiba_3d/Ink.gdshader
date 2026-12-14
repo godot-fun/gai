@@ -15,6 +15,8 @@ void vertex() {
 	}
 	vec3 offset = n * width;
 	if (foreleg) {
+		// Let the pad outline take over when the paw points at the camera.
+		offset.xy *= 1.0 - 0.85*smoothstep(0.44,0.78,-normalize(MODELVIEW_MATRIX[1].xyz).z);
 		offset.z -= 0.24 * smoothstep(-0.86, -0.48, VERTEX.y);
 	} else if (thigh) {
 		offset.z -= 0.28 * smoothstep(-0.54, 0.35, VERTEX.y);

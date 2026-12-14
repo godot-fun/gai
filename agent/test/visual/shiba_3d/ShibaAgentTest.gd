@@ -16,6 +16,7 @@ func _ready() -> void:
 	bridge.size = Vector2(1024, 720)
 	await get_tree().process_frame
 	var ok := await run_scenario()
+	AgentSessionStore.sessions.remove(FIRST)
 	for session_id: int in [FIRST, SECOND, QUEUED]:
 		RuntimeManager.remove_runtime(session_id)
 	if not ok:
@@ -51,6 +52,9 @@ func check_action(next: Action) -> bool:
 
 
 func run_scenario() -> bool:
+	var session := AgentSession.new(FIRST)
+	session.pending_messages.append("already queued")
+	AgentSessionStore.sessions.put(FIRST, session)
 	start_session(FIRST)
 	dog = bridge.current_effect as Shiba3D
 	if not check_action(Action.THINK):
@@ -68,10 +72,19 @@ func run_scenario() -> bool:
 	if dog.screen.position.x >= home or dog.screen.position.x < Margin.ma_4:
 		Log.error("Shiba walk did not stay in its patrol area")
 		return false
+	session.pending_messages.append("another message")
+	events.session_queue_changed.emit(FIRST)
+	await get_tree().create_timer(0.08).timeout
+	if not check_action(Action.WALK) or dog.bubble.cue != "queued" or dog.bubble.detail != "2":
+		Log.error("A queued message should be acknowledged during the active tool")
+		return false
+	session.pending_messages.clear()
+	events.session_queue_changed.emit(FIRST)
 	start_session(SECOND)
 	events.tool_execution_start.emit(SECOND, "id", BashTool.NAME, args)
 	if dog != bridge.current_effect or not check_action(Action.RUN):
 		return false
+	events.chat_entry_add.emit(SECOND, ChatEntry.new(ChatEntry.KIND_GIT_DIFF))
 	stop_session(SECOND, "Stop.")
 	events.tool_execution_end.emit(SECOND, "id", BashTool.NAME, AgentToolResult.error("stale"))
 	if not check_action(Action.WALK):
@@ -108,5 +121,22 @@ func run_scenario() -> bool:
 	await get_tree().create_timer(1.7).timeout
 	if dog.visible or dog.is_processing():
 		Log.error("Finished Shiba overlay remained active")
+		return false
+
+	# A diff is emitted before the final session_stop. A later queue event
+	# without a running session must not steal the delivery animation.
+	start_session(FIRST)
+	dog = bridge.current_effect as Shiba3D
+	var diff := ChatEntry.new(ChatEntry.KIND_GIT_DIFF, ChatEntry.TITLE_GIT_DIFF, "test.gd\t4\t2")
+	events.chat_entry_add.emit(FIRST, diff)
+	stop_session(FIRST, "")
+	events.session_queue_changed.emit(FIRST)
+	await get_tree().create_timer(1.6).timeout
+	if not check_action(Action.DELIVER) or not dog.letter.visible or dog.bubble.cue != "deliver" or dog.bubble.detail != "1":
+		Log.error("Shiba missed the final Git change report")
+		return false
+	await get_tree().create_timer(1.4).timeout
+	if dog.visible or dog.is_processing():
+		Log.error("Shiba delivery did not finish")
 		return false
 	return true

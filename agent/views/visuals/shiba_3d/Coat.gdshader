@@ -14,6 +14,9 @@ const int FORELEG = 7;
 uniform int part;
 uniform float blink;
 uniform float pant;
+uniform float speech;
+uniform float grip;
+uniform vec2 glance;
 uniform float smug;
 uniform float sleeping;
 uniform float worry;
@@ -26,6 +29,7 @@ uniform vec3 ink : source_color = vec3(0.215,0.085,0.055);
 uniform vec3 rose : source_color = vec3(1.0,0.49,0.43);
 varying vec3 p;
 varying float sole_visibility;
+varying float wrist_view;
 
 void vertex() {
 	p = VERTEX;
@@ -39,7 +43,9 @@ void vertex() {
 		NORMAL = normalize(mix(NORMAL, normalize(transpose(mat3(thigh_to_body))*n), blend));
 	}
 	// The pads only come into view when the sole tilts toward the camera.
-	sole_visibility = part == PAW ? smoothstep(-0.04,0.16,-normalize(MODELVIEW_MATRIX[1].xyz).z) : 0.0;
+	float facing = -normalize(MODELVIEW_MATRIX[1].xyz).z;
+	sole_visibility = part == PAW ? smoothstep(-0.04,0.16,facing) : 0.0;
+	wrist_view = part == FORELEG ? smoothstep(0.44,0.78,facing) : 0.0;
 }
 
 float mask(float d) {
@@ -54,6 +60,7 @@ vec3 eyes(vec3 c, vec2 q, float compact) {
 	brow.y -= (0.06-0.36*smug*sign(p.x)-0.58*worry)*brow.x;
 	c = mix(c,milk,mask(length(brow*vec2(0.73,1.0))-0.089));
 	vec2 eye = q-vec2(0.435,0.052);
+	eye -= vec2(sign(p.x),1.0)*glance*(1.0-blink)*(1.0-smug);
 	eye.y -= smug*0.32*eye.x;
 	float h = mix(0.12,0.073+0.023*compact,smug)*(1.0-blink)+0.016+0.015*blink;
 	float x = eye.x/mix(mix(0.107,0.217,smug),0.162,blink);
@@ -84,11 +91,19 @@ vec3 muzzle(vec3 c, vec2 q) {
 	float lip = distance(q, vec2(width*t, -0.302 - 0.336*t + bend*t*t))-0.028;
 	float sad = length(vec2(max(q.x-0.148,0.0),q.y+0.32+2.8*min(q.x*q.x,0.022)))-0.026;
 	lip = mix(lip,sad,worry);
+	// Close the corners of the smile around the seam of the envelope.
+	lip = max(lip,q.x-mix(0.36,0.09,grip));
 	vec2 tip = vec2(q.x, min(0.0, q.y+0.32+0.178*pant));
 	float tongue = length(tip) - 0.115*pant;
 	float mouth = mask(smile)*smoothstep(0.08,0.28,pant);
 	c = mix(c,ink,mask(tongue-0.024)*mouth);
 	c = mix(c,rose,mask(tongue)*mouth);
+	// Speech opens the jaw behind the smile. A pant extends the tongue.
+	vec2 jaw = vec2(q.x, q.y+0.337);
+	float open = mask(length(jaw*vec2(0.55+0.42*speech, 1.0))-0.186*speech)*mask(smile);
+	open *= smoothstep(0.0,0.21,speech);
+	c = mix(c, ink, open);
+	c = mix(c, rose, open*mask(length(jaw+vec2(0.0,0.218*speech))-0.116*speech));
 	return mix(c,ink,mask(min(lip,max(q.x-0.023,abs(q.y+0.237)-0.08))));
 }
 
@@ -155,7 +170,8 @@ void fragment() {
 		c = mix(c,ink,0.74*fold*step(0.0,p.z)*smoothstep(0.3,1.0,seated));
 	} else if (part == FORELEG) {
 		c = mix(c,milk,mask(p.y+0.43+0.07*p.x*p.x));
-		float seam = 1.0-smoothstep(0.46,0.56,NORMAL.z);
+		// Avoid a dark ring around a foreshortened wrist during a wave.
+		float seam = 1.0-smoothstep(0.46,0.56,NORMAL.z+0.4*wrist_view);
 		c = mix(c,ink,0.88*seam*(1.0-smoothstep(0.16,0.6,p.y)));
 	} else if (part == TAIL) {
 		float tufts = max(0.0,1.0-abs(UV.x-0.296)*64.0) + max(0.0,1.0-abs(UV.x-0.334)*56.0);

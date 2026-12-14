@@ -20,6 +20,7 @@ const SAMPLES := {
 	Action.NOD: 0.6,
 	Action.ALERT: 0.85,
 	Action.SAD: 1.3,
+	Action.DELIVER: Motion.DELIVERY_SECONDS,
 }
 
 

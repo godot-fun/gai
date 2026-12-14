@@ -82,13 +82,14 @@ func pose(time: float, smug: float, motion: Motion.Pose = null) -> void:
 
 	# Start the head tilt before the ear flick. Wrap far from the peak of the pulse.
 	var cue := fposmod(time - 6.9 + LISTEN_PERIOD / 2, LISTEN_PERIOD) - LISTEN_PERIOD / 2
-	var curious := exp(-3.3 * pow(cue + 0.12, 2)) * (1.0 - smug)*sit
+	var idle_weight := sit*(1.0 - p.attentive)
+	var curious := exp(-3.3 * pow(cue + 0.12, 2)) * (1.0 - smug)*idle_weight
 	var tilt := -0.13*smug + 0.28*curious + sin(time*1.6)*0.023*sit
 	head.rotation = Vector3(-0.11 - 0.064*curious, 0.23 + 0.24*curious, tilt) + p.look
 	var flick := exp(-48.0*cue*cue) - 0.28*exp(-82.0*pow(cue - 0.26, 2))
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
-		var perk := flick*sit if i == 1 else 0.0
+		var perk := flick*idle_weight if i == 1 else 0.0
 		ears[i].rotation = Vector3(-0.4*p.ears, 0, -(EAR_TILT + p.ears + 0.48*perk)*side)
 		ears[i].position = Vector3((EAR_X + 0.196*p.ears + 0.094*perk)*side, EAR_Y - 0.115*p.ears - 0.055*perk, EAR_Z)
 		if folded > 0.0:
@@ -99,7 +100,10 @@ func pose(time: float, smug: float, motion: Motion.Pose = null) -> void:
 		ground_roll()
 	pose_tail(time, smug, curious, p)
 	var blink := 1.0 - smoothstep(0.0, 0.105, absf(fmod(time, 3.7) - 2.6))
-	var pant := exp(-4.8*pow(fposmod(time + 1.2, 12.0) - 6.0, 2))*sit
+	var pant := exp(-4.8*pow(fposmod(time + 1.2, 12.0) - 6.0, 2))*idle_weight
+	materials[Part.HEAD].set_shader_parameter("glance", p.glance)
+	materials[Part.HEAD].set_shader_parameter("speech", p.speech*(1.0 - smug))
+	materials[Part.HEAD].set_shader_parameter("grip", p.grip)
 	materials[Part.HEAD].set_shader_parameter("pant", maxf(pant, p.pant) * (1.0 - smug))
 	materials[Part.HEAD].set_shader_parameter("blink", maxf(blink, p.shut))
 	materials[Part.HEAD].set_shader_parameter("sleeping", p.asleep)
@@ -212,10 +216,27 @@ func solve_leg(i: int, p: Motion.Pose) -> void:
 	var lower_size := Vector3(0.18, 0.46, 0.19) if front else Vector3.ONE*0.12
 	link(upper, anchor, knee, 0.19 if front else 0.26, p.stand, rest, upper_size, 0.0)
 	link(lower, knee, foot.lerp(knee, 0.105), 0.164, p.stand, rest, lower_size, -0.19 if front else 0.0)
+	if i == 1 and p.wave > 0.0:
+		offer_paw(paws[i], lower, p.wave)
 	if not front:
 		var coat := upper.material_override as ShaderMaterial
 		coat.set_shader_parameter("thigh_to_body", chest.transform.affine_inverse()*upper.transform)
 		coat.set_shader_parameter("seated", 1.0 - p.stand)
+	pass
+
+
+## The seated foreleg is a single tapered piece. Turn the pink pads
+## toward the viewer and keep the wrist behind them as the paw lifts.
+func offer_paw(paw: MeshInstance3D, leg: MeshInstance3D, weight: float) -> void:
+	var arc := sin(PI*weight)
+	paw.position += Vector3(0.56, 0.42, 0.29)*weight + Vector3(0, 0.03, 0.16)*arc
+	paw.rotation = paw.rotation.lerp(Vector3(-1.39, 0.67, -0.22), weight)
+	var shoulder := Vector3(0.26, 0.78, 0.41)
+	var wrist := paw.position + Vector3(-0.11*weight, 0.07, -0.09)
+	var arm := wrist - shoulder
+	leg.position = leg.position.lerp((shoulder + wrist)*0.5, weight)
+	leg.quaternion = leg.quaternion.slerp(Quaternion(Vector3.DOWN, arm.normalized()), weight)
+	leg.scale.y = lerpf(leg.scale.y, 0.5*arm.length() + 0.10, weight)
 	pass
 
 
