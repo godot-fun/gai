@@ -24,6 +24,12 @@ func _init() -> void:
 func present(motion: Motion, head: Transform3D) -> void:
 	# A sleeping dog has both front paws where the letter will land.
 	var ready_at := minf(0.4, motion.transition*0.87)
+	if motion.action == Motion.Action.WAIT:
+		var touch := smoothstep(0.0, 0.30, motion.age)
+		visible = touch > 0.02
+		position = Vector3(0.54 + 0.27*(1.0-touch), 0.048, 0.92 + 0.096*motion.frame.wave)
+		rotation = Vector3(-1.56, -0.14, 0)
+		return
 	visible = motion.action == Motion.Action.DELIVER and motion.age >= ready_at
 	if not visible:
 		return
@@ -35,5 +41,12 @@ func present(motion: Motion, head: Transform3D) -> void:
 	position = ground.lerp(head*BITE, motion.frame.grip)
 	var pitch := -1.56 - 0.17*arrive + 0.19*sin(PI*arrive) + 1.32*hang
 	pitch += 0.30*sin(11.0*swing)*exp(-3.3*swing)
+	if t > Motion.SET_DOWN:
+		var offer := t - Motion.SET_DOWN
+		hang *= 1.0 - smoothstep(0.0, 0.29, offer)
+		pitch = lerpf(-1.56, pitch, hang)
+		var slide := smoothstep(0.38, 0.62, offer)
+		ground = Vector3(0.0, 0.049, 0.947 + 0.183*slide)
+		position = ground.lerp(head*BITE, motion.frame.grip)
 	rotation = Vector3(pitch, -0.2*arrive + head.basis.get_euler().y*hang, -0.11*hang)
 	pass

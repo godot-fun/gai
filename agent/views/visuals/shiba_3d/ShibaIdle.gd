@@ -31,6 +31,7 @@ var last_action := Action.SIT
 var waking := false
 var noticed := false
 var automatic := true
+var occupied := false
 var frame := Motion.Pose.new()
 var blink := 0.0
 var ears := Vector2.ZERO
@@ -135,7 +136,7 @@ func advance(delta: float, motion: Motion, smug: float) -> void:
 		elif changed and action == Action.LIE:
 			next_at = clock + rng.randf_range(1.05, 2.45)
 	var awake := action == Action.SLEEP and motion.attention > 0.55
-	var idle := action in [Action.SIT, Action.LIE] and motion.greeting_age >= Motion.GREETING_SECONDS
+	var idle := not occupied and action in [Action.SIT, Action.LIE] and motion.greeting_age >= Motion.GREETING_SECONDS
 	idle = idle and not motion.interacting and maxf(motion.eye_attention, motion.attention) < 0.05 and motion.neutral.attentive == 0.0 and smug < 0.01
 	if gesture != Gesture.NONE:
 		# Let an interrupted gesture settle without feeding its offsets

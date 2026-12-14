@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 
 uniform float cycle;
+uniform bool reading;
 
 float fill(float d) {
 	float aa = max(fwidth(d)*0.65,0.003);
@@ -21,7 +22,7 @@ void fragment() {
 	vec3 c = mix(ink,vec3(0.97,0.40,0.108),fill(border+0.026));
 	c = mix(c, paper, fill(border+0.062));
 	// Each claw starts a new line as the paw plants at the far end.
-	float lines = mod(max(cycle*2.0-0.14,0.0),6.0);
+	float lines = reading ? 5.0 : mod(max(cycle*2.0-0.14,0.0),6.0);
 	for (int j=0; j<5; j++) {
 		float n = float(j);
 		float progress = smoothstep(n,n+0.86,lines);
@@ -29,7 +30,16 @@ void fragment() {
 		float x = (1.0 - 2.0*mod(n,2.0))*(0.28-0.14*floor(n*0.5));
 		float line = length(vec2(p.x-x,p.y-clamp(p.y,end,0.27)))-0.03;
 		float fade = 1.0-smoothstep(5.4,6.0,lines);
-		c = mix(c,vec3(0.035,0.20,0.42),fill(line)*smoothstep(0.0,0.08,progress)*fade);
+		float scan = reading ? 1.0-smoothstep(0.0,0.93,abs(n-mod(cycle*3.3,5.0))) : 0.0;
+		c = mix(c,mix(vec3(0.035,0.20,0.42),vec3(0.99,0.27,0.054),scan),fill(line)*smoothstep(0.0,0.08,progress)*fade);
+	}
+	if (!reading) {
+		float stamp = smoothstep(4.51,5.04,lines)*(1.0-smoothstep(5.61,6.0,lines));
+		vec2 paw = p - vec2(0.21,-0.20);
+		float pad = length((paw-vec2(0.0,0.045))*vec2(0.85,1.0))-0.060;
+		float toes = min(length(paw+vec2(0.0,0.076)),length(vec2(abs(paw.x)-0.083,paw.y+0.041)))-0.034;
+		c = mix(c,paper,stamp*fill(length(paw)-0.164));
+		c = mix(c,vec3(0.90,0.088,0.038),stamp*fill(min(pad,toes)));
 	}
 	float rings = abs(fract(p.x*6.0+0.5)-0.5)/6.0;
 	float tab = length(vec2(rings,max(0.0,abs(p.y-0.42)-0.031)));

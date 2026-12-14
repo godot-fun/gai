@@ -9,6 +9,9 @@ extends Control
 ## F plays the feedback poses. Press 3 for the double jump on its own.
 ## C shows how to interact without clicking. Stroke the forehead back and
 ## forth, pause on the nose or hold over a front paw and follow it up.
+## L or --demo-shiba-life plays the complete companion rehearsal.
+## --capture-shiba <absolute directory> --life saves transparent key poses.
+const LifeTour := preload("ShibaLifeTour.gd")
 const CompanionTour := preload("ShibaCompanionTour.gd")
 const Action := Shiba3D.Action
 const Emotion := Shiba3D.Motion.Emotion
@@ -40,6 +43,7 @@ var original_title: String
 var remaining := 0.0
 var replay: Tween
 var guide: CompanionTour
+var life: LifeTour
 
 
 func _ready() -> void:
@@ -53,6 +57,8 @@ func _ready() -> void:
 			gdf.shutdown(1)
 			return
 		set_process_input(false)
+		if "--life" in args:
+			prepare_locale()
 		var ok := await preload("ShibaCapture.gd").run(self, dog, args[capture + 1])
 		gdf.shutdown(0 if ok else 1)
 		return
@@ -62,7 +68,9 @@ func _ready() -> void:
 	dog.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await get_tree().process_frame
 	dog.set_visual_visible(true, false)
-	if "--demo-shiba-companion" in args:
+	if "--demo-shiba-life" in args:
+		toggle_life()
+	elif "--demo-shiba-companion" in args:
 		toggle_companion()
 	elif "--demo-shiba-idle" in args:
 		play_idle()
@@ -78,6 +86,11 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if life != null:
+		life.advance(dog, delta)
+		if life.time >= LifeTour.DURATION:
+			select_motion(Action.SIT)
+		return
 	if guide != null:
 		guide.advance(dog, delta)
 		if guide.time >= CompanionTour.DURATION:
@@ -86,6 +99,19 @@ func _process(delta: float) -> void:
 	remaining -= delta
 	if remaining <= 0.0:
 		next_clip()
+	pass
+
+
+func toggle_life() -> void:
+	var stop := life != null
+	select_motion(Action.SIT)
+	if not stop:
+		prepare_locale()
+		dog.actor.rotation.y = Shiba3D.Motion.VIEW_YAW
+		dog.set_process(false)
+		life = LifeTour.new()
+		get_window().title = original_title + " · SHIBA LIFE"
+		set_process(true)
 	pass
 
 
@@ -170,6 +196,9 @@ func next_gesture() -> void:
 
 func select_motion(next: Action) -> void:
 	set_process(false)
+	if life != null:
+		life.stop(dog)
+		life = null
 	if guide != null:
 		guide.queue_free()
 		guide = null
@@ -187,10 +216,8 @@ func select_motion(next: Action) -> void:
 	if replay != null:
 		replay.kill()
 		replay = null
-		dog.director.finish("stop")
-		dog.director.ending = Action.SIT
+		dog.director.stop()
 		dog.motion.reset_speech()
-		dog.motion.attention = 0.0
 		dog.expression_until = 0.0
 	play_motion(next)
 	pass
@@ -215,16 +242,21 @@ func step_expression(direction: int) -> void:
 	pass
 
 
-## Dispatch only to this dog. No runtime, persisted sessions, model or tools.
-func play_interactions(dialogue: bool = false) -> void:
-	select_motion(Action.SIT)
+func prepare_locale() -> void:
 	if not TranslationServer.has_translation_for_locale(TranslationServer.get_locale(), true):
 		var lang := I18n.get_locale().get_slice("_", 0)
 		var config: I18nHelper.LocaleConfig = I18nHelper.LOCALE_PATHS.get(lang, I18nHelper.LOCALE_PATHS[I18n.EN])
 		var locale := LocaleData.parse_json_file(config.locale_path)
 		TranslationServer.add_translation(I18n.create_translation(locale))
 		TranslationServer.set_locale(locale.locale)
+	pass
+
+
+## Dispatch only to this dog. No runtime, persisted sessions, model or tools.
+func play_interactions(dialogue: bool = false) -> void:
+	select_motion(Action.SIT)
 	const SESSION := -31009
+	prepare_locale()
 	dog.on_agent_start(SESSION)
 	dog.on_turn_start(SESSION)
 	dog.director.queue_changed(SESSION, 0)
@@ -283,6 +315,8 @@ func _input(event: InputEvent) -> void:
 		if event.keycode >= KEY_0 and event.keycode <= KEY_9:
 			select_motion(KEYS[event.keycode - KEY_0])
 		match event.keycode:
+			KEY_L:
+				toggle_life()
 			KEY_C:
 				toggle_companion()
 			KEY_M:

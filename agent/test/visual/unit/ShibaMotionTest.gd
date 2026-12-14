@@ -3,6 +3,7 @@ extends RefCounted
 const Action := Shiba3D.Action
 const Motion := Shiba3D.Motion
 const Director := Shiba3D.Director
+const Fixtures := preload("ShibaInteractionTest.gd")
 
 
 static func shiba_gaits_test() -> void:
@@ -243,9 +244,18 @@ static func shiba_chase_interruption_test() -> void:
 	pass
 
 
-static func shiba_stream_and_inactivity_test() -> void:
-	var dog := Shiba3D.new()
+## Keep the route at zero for event tests that exercise actions in place.
+static func start_stationary_dog() -> Shiba3D:
+	Fixtures.reset_history()
+	var dog := Fixtures.mount_dog()
+	dog.size = Vector2(512, 512)
+	dog.fit_patrol(true)
 	dog.on_agent_start(1)
+	return dog
+
+
+static func shiba_stream_and_inactivity_test() -> void:
+	var dog := start_stationary_dog()
 	dog.on_turn_start(1)
 	dog.on_message_update(1, "a", OpenAiClient.STREAM_KIND_REASONING)
 	assert(dog.motion.action == Action.THINK)
@@ -276,8 +286,7 @@ static func shiba_stream_and_inactivity_test() -> void:
 
 
 static func shiba_interleaved_jobs_test() -> void:
-	var dog := Shiba3D.new()
-	dog.on_agent_start(1)
+	var dog := start_stationary_dog()
 	dog.on_tool_execution_start(1, "call", ReadTool.NAME, {})
 	dog.on_tool_execution_start(2, "call", BashTool.NAME, {})
 	dog.on_tool_execution_start(2, "call", EditTool.NAME, {})
@@ -307,8 +316,7 @@ static func shiba_interleaved_jobs_test() -> void:
 
 
 static func shiba_failure_and_retry_test() -> void:
-	var dog := Shiba3D.new()
-	dog.on_agent_start(1)
+	var dog := start_stationary_dog()
 	dog.on_tool_execution_start(1, "a", EditTool.NAME, {})
 	dog.on_tool_execution_end(1, "a", EditTool.NAME, AgentToolResult.error("failed"))
 	dog.advance_animation(0.7)
@@ -335,8 +343,7 @@ static func shiba_failure_and_retry_test() -> void:
 
 static func shiba_terminal_actions_test() -> void:
 	for message: String in ["", "  Stop... ", "network unavailable"]:
-		var dog := Shiba3D.new()
-		dog.on_agent_start(1)
+		var dog := start_stationary_dog()
 		dog.on_message_complete(1, null)
 		dog.on_agent_end(1, message)
 		var expected := Action.JUMP if message.is_empty() else (Action.LIE if message.contains("Stop") else Action.SAD)
@@ -388,7 +395,7 @@ static func shiba_full_width_patrol_test() -> void:
 ## An idle stroll uses the same path as tools. Replies interrupt it
 ## immediately, and the next pause still has the original tail chase.
 static func shiba_idle_stroll_test() -> void:
-	var dog := preload("ShibaInteractionTest.gd").create_dog()
+	var dog := Fixtures.create_dog()
 	dog.advance_animation(Director.CHASE_AFTER)
 	assert(dog.motion.action == Action.WALK and dog.director.focus == null)
 	var first := dog.screen.position.x
@@ -398,7 +405,7 @@ static func shiba_idle_stroll_test() -> void:
 	dog.on_message_update(1, "hi", OpenAiClient.STREAM_KIND_CONTENT)
 	assert(dog.motion.action == Action.SPEAK)
 	dog.advance_animation(0.24)
-	assert(dog.motion.frame.speech > 0.0 and is_zero_approx(dog.patrol_rate))
+	assert(dog.motion.frame.speech > 0.0 and is_zero_approx(dog.navigation.rate))
 	var stop := dog.screen.position.x
 	dog.advance_animation(Director.CHASE_AFTER)
 	assert(dog.motion.action == Action.CHASE and dog.screen.position.x == stop)
@@ -797,5 +804,5 @@ static func check_tool_landing(dog: Shiba3D, in_air: bool) -> void:
 			air += 1
 	assert(air <= (5 if in_air else 0))
 	assert(contacts > 12 and slip/contacts < 0.002)
-	assert(is_zero_approx(dog.patrol_rate))
+	assert(is_zero_approx(dog.navigation.rate))
 	pass

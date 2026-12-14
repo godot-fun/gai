@@ -139,7 +139,11 @@ func run_scenario() -> bool:
 	if not check_action(Action.DELIVER) or not dog.letter.visible or dog.bubble.cue != "deliver" or dog.bubble.detail != "1":
 		Log.error("Shiba missed the final Git change report")
 		return false
-	await get_tree().create_timer(1.4).timeout
+	await get_tree().create_timer(Shiba3D.Motion.DELIVERY_SECONDS - 1.6).timeout
+	if not dog.letter.visible or dog.motion.frame.grip > 0.01 or dog.letter.position.y > 0.09:
+		Log.error("Shiba failed to set the envelope down")
+		return false
+	await get_tree().create_timer(0.8).timeout
 	if dog.visible or dog.is_processing():
 		Log.error("Shiba delivery did not finish")
 		return false

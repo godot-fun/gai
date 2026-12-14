@@ -28,6 +28,7 @@ static func run(parent: Node, dog: Shiba3D, folder: String) -> bool:
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	viewport.size = Vector2i(1024, Shiba3D.DISPLAY_EDGE + 2 * Margin.ma_4)
 	parent.add_child(viewport)
+	dog.preview = "--life" in OS.get_cmdline_user_args()
 	viewport.add_child(dog)
 	dog.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dog.set_visual_visible(true, false)
@@ -44,6 +45,8 @@ static func run(parent: Node, dog: Shiba3D, folder: String) -> bool:
 		return await capture_idle(viewport, dog, folder)
 	if "--companion" in OS.get_cmdline_user_args():
 		return await capture_companion(viewport, dog, folder)
+	if "--life" in OS.get_cmdline_user_args():
+		return await capture_life(viewport, dog, folder)
 	for key: String in SHOTS:
 		var pose: Vector3 = SHOTS[key]
 		var idle := dog.actor.idle
@@ -106,6 +109,40 @@ static func capture_companion(viewport: SubViewport, dog: Shiba3D, folder: Strin
 		count += 1
 	print("SHIBA_COMPANION frames=", count, " responses=", seen)
 	return paws == [0, 1] and seen == [Reply.NUZZLE, Reply.BOOP, Reply.OFFER, Reply.FIVE, Reply.OFFER, Reply.FIVE, Reply.WELCOME]
+
+
+## Preserve the whole transparent overlay so footprints, visitors and the
+## garden remain visible outside the actor's own supersampled viewport.
+static func capture_life(viewport: SubViewport, dog: Shiba3D, folder: String) -> bool:
+	const Tour := preload("ShibaLifeTour.gd")
+	const FRAMES := {
+		14: "welcome", 165: "leaf", 242: "inspect", 335: "run",
+		464: "shake", 521: "sneeze", 586: "scratch", 666: "bow",
+		731: "refuse", 798: "cuddle", 885: "rest", 948: "peek",
+		1035: "dream", 1185: "butterfly", 1296: "ball", 1430: "fireflies",
+		1592: "search", 1698: "read", 1760: "write", 1797: "oops",
+		1828: "retry", 1946: "carry", 1975: "offer", 1999: "garden",
+	}
+	var tour := Tour.new()
+	# Allocate the nested 3D texture before the first composited snapshot.
+	await RenderingServer.frame_post_draw
+	for frame in roundi(30*Tour.DURATION):
+		tour.advance(dog, 1.0/30)
+		if not FRAMES.has(frame):
+			continue
+		await RenderingServer.frame_post_draw
+		var image := viewport.get_texture().get_image()
+		var area := image.get_used_rect()
+		var name := "life_%04d_%s.png" % [frame, FRAMES[frame]]
+		var center := image.get_region(Rect2i(dog.screen.get_rect().grow(-dog.display_edge*0.25)))
+		if center.get_used_rect().size.y < dog.display_edge/6 or not Rect2i(Vector2i.ZERO, image.get_size()).grow(-1).encloses(area):
+			push_error("Empty or clipped Shiba capture " + name)
+			return false
+		if image.save_png(folder.path_join(name)) != OK:
+			push_error("Cannot save Shiba capture " + name)
+			return false
+	print("SHIBA_LIFE_OK ", FRAMES.size())
+	return true
 
 
 ## Inspect the final composited shadow in isolation. Keep the paw's screen X

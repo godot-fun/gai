@@ -4,8 +4,17 @@ const Action := Shiba3D.Action
 const Motion := Shiba3D.Motion
 
 
-static func create_dog(parent: Node = null) -> Shiba3D:
+static func reset_history() -> void:
+	Shiba3D.Mind.completed = 0
+	Shiba3D.Mind.home = 1.0
+	Shiba3D.Mind.last_visit = -1.0
+	Shiba3D.Mind.total_pats = 0
+	pass
+
+
+static func mount_dog(parent: Node = null, preview: bool = false) -> Shiba3D:
 	var dog := Shiba3D.new()
+	dog.preview = preview
 	if parent == null:
 		parent = (Engine.get_main_loop() as SceneTree).root
 	parent.add_child(dog)
@@ -13,6 +22,12 @@ static func create_dog(parent: Node = null) -> Shiba3D:
 	dog.size = Vector2(1024, 720)
 	dog.set_visual_visible(true, false)
 	dog.set_process(false)
+	return dog
+
+
+static func create_dog(parent: Node = null) -> Shiba3D:
+	reset_history()
+	var dog := mount_dog(parent)
 	dog.on_agent_start(1)
 	dog.on_turn_start(1)
 	return dog
@@ -245,6 +260,7 @@ static func shiba_tool_cues_test() -> void:
 		dog.advance_animation(0.72)
 		assert(dog.bubble.cue == samples[tool])
 		assert(dog.accents.paper.visible == (tool == EditTool.NAME))
+		assert(dog.accents.reading.visible == (tool == ReadTool.NAME))
 		if tool == ReadTool.NAME:
 			read_pitch = dog.motion.frame.look.x
 		if tool == GrepTool.NAME:
@@ -254,6 +270,11 @@ static func shiba_tool_cues_test() -> void:
 		dog.on_tool_execution_end(1, tool, tool, AgentToolResult.ok("ok"))
 		dog.advance_animation(0.36)
 		assert(dog.bubble.cue == "ok" and not dog.accents.paper.visible)
+		assert(not dog.accents.reading.visible)
+		if tool == EditTool.NAME:
+			assert(dog.story.cue == Shiba3D.Story.Cue.STAMP)
+		elif tool in [GrepTool.NAME, WebSearchTool.NAME]:
+			assert(dog.story.cue == Shiba3D.Story.Cue.FOUND)
 	assert(dog.director.calls == samples.size())
 	dog.free()
 	pass
@@ -433,13 +454,19 @@ static func shiba_delivery_test() -> void:
 	dog.on_chat_entry_add(1, report)
 	dog.on_agent_end(1, "")
 	var vertices: PackedVector3Array = dog.letter.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	for i in 132:
+	var pushed := false
+	for i in ceili(Motion.DELIVERY_SECONDS*60):
 		dog.advance_animation(1.0/60)
 		assert(dog.motion.action == Action.DELIVER and dog.bubble.cue == "deliver")
 		assert(dog.bubble.detail == "2")
-		if dog.motion.age >= 0.84:
+		if dog.motion.age >= 0.84 and dog.motion.age <= Motion.SET_DOWN:
 			assert(dog.motion.frame.grip == 1.0)
 			assert(dog.letter.visible and dog.letter.position.is_equal_approx(dog.actor.head.transform*Shiba3D.Letter.BITE))
+		if dog.motion.age >= Motion.SET_DOWN+0.43:
+			assert(dog.letter.visible and is_zero_approx(dog.motion.frame.grip))
+			assert(dog.letter.position.y < 0.06)
+			if dog.letter.position.z >= 1.12:
+				pushed = true
 		if not dog.letter.visible:
 			continue
 		var left := dog.actor.paws[0].transform.affine_inverse()
@@ -449,6 +476,7 @@ static func shiba_delivery_test() -> void:
 			var point := dog.letter.transform*vertex
 			assert(point.y > 0.0 and Vector2(point.x,point.z).length() < 1.80)
 			assert((left*point).length() > 1.0 and (right*point).length() > 1.0)
+	assert(pushed and is_zero_approx(dog.motion.frame.stand))
 	dog.on_agent_start(2)
 	dog.on_turn_start(2)
 	dog.advance_animation(0.1)

@@ -18,6 +18,7 @@ const SPARK_RAY := [
 
 var dust := MultiMesh.new()
 var paper := MeshInstance3D.new()
+var reading := MeshInstance3D.new()
 var ink := ShaderMaterial.new()
 var action := Action.SIT
 var age := 0.0
@@ -55,6 +56,15 @@ func _init(rig: Node3D) -> void:
 	paper.mesh = page
 	paper.visible = false
 	rig.add_child(paper)
+	var note := PlaneMesh.new()
+	note.size = Vector2(1.01, 0.72)
+	var print_ink := ShaderMaterial.new()
+	print_ink.shader = ink.shader
+	print_ink.set_shader_parameter("reading", true)
+	note.material = print_ink
+	reading.mesh = note
+	reading.visible = false
+	rig.add_child(reading)
 	pass
 
 
@@ -82,6 +92,15 @@ func advance(motion: Motion, head: Node3D, camera: Camera3D, companion: Companio
 		drift = clampf(5.5*camera.global_basis.x.dot(head.global_basis.z), -1.0, 1.0)
 		strength *= (1.0-motion.attention)*smoothstep(-0.07, 0.3, camera.global_basis.z.dot(head.global_basis.z))
 	paper.visible = action == Action.DIG and motion.work == Motion.Work.WRITE
+	reading.visible = motion.work == Motion.Work.READ and action in [Action.WALK, Action.STAND]
+	if reading.visible:
+		var ease := smoothstep(0.0, 0.42, age)
+		var study := ease if action == Action.STAND else 0.0
+		var yaw := motion.frame.yaw + Motion.VIEW_YAW
+		reading.position = Vector3(0.0, 0.402 + 0.022*sin(5.0*age) - 0.23*study, 1.26)
+		reading.rotation = Vector3(0.75 - 0.49*study, -0.69*yaw, 0.084*sin(4.1*age))
+		reading.scale = Vector3.ONE*lerpf(0.72,0.93,ease)
+		(reading.mesh.material as ShaderMaterial).set_shader_parameter("cycle", age)
 	if paper.visible:
 		dust.visible_instance_count = 0
 		paper.position = Vector3(0, 0.006, 0.78 + 0.14*(1.0 - smoothstep(0.0, 0.25, age)))

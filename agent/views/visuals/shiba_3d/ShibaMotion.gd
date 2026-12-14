@@ -19,7 +19,8 @@ const CHEER_SECONDS := 1.70
 const WAIT_SECONDS := 2.22
 const ROLL_SECONDS := 1.86
 const CHASE_SECONDS := 3.15
-const DELIVERY_SECONDS := 2.18
+const DELIVERY_SECONDS := 3.36
+const SET_DOWN := 2.21
 const GREETING_SECONDS := 1.08
 const WALK_RATE := 1.05
 const WALK_PERIOD := 0.86
@@ -168,6 +169,7 @@ var phrase_age := INF
 var question := false
 var emphatic := false
 var intonation := Vector2.ZERO
+var rest_style := 0
 
 
 func reset_speech() -> void:
@@ -218,8 +220,10 @@ func play(next: Action, restart: bool = false) -> void:
 	first_stride = next in [Action.WALK, Action.RUN] and (frame.stand < 0.001 or action == Action.STAND)
 	start_patrol = patrol
 	landing_paw = -1
-	if action == Action.RUN and frame.stand > 0.5 and next in [Action.NOD, Action.ALERT]:
+	if action == Action.RUN and frame.stand > 0.5 and next in [Action.NOD, Action.ALERT, Action.STAND]:
 		landing_paw = 2 if fposmod(age/RUN_PERIOD, 1.0) < 0.5 else 0
+	elif action == Action.WALK and frame.stand > 0.5 and next == Action.STAND:
+		landing_paw = 0
 	leaving_chase = action == Action.CHASE and committed()
 	transition = 0.24
 	if next == Action.SLEEP or next == Action.LIE:
@@ -294,6 +298,15 @@ func advance(delta: float, heading: float = -SIDE_YAW) -> void:
 				target.look.y = -target.yaw*0.7
 		Action.STAND:
 			target.stand = 1.0
+			if source.stride > 0.0:
+				target.yaw = source.yaw
+				var brake := exp(-86.0*pow(age-0.206, 2)) - 0.21*exp(-94.0*pow(age-0.45, 2))
+				target.compression = 0.58*brake
+				target.body = Vector3(0, -0.089, 0.085)*brake
+				target.tilt.x = 0.125*brake
+				target.head = Vector3(0, -0.12, 0.074)*brake
+				target.ears = 0.32*brake
+				target.tail.z = 0.16*brake
 			target.wag = 0.45
 			target.tail_open = 0.35 + 0.24*sin(2.5*age)
 		Action.WALK, Action.RUN:
@@ -325,6 +338,8 @@ func advance(delta: float, heading: float = -SIDE_YAW) -> void:
 			startle(age)
 		Action.SAD:
 			disappointed(age)
+	if rest_style != 0 and action in [Action.SIT, Action.LIE, Action.SLEEP]:
+		relax()
 	if action == Action.WALK:
 		inspect_work(delta)
 	else:
@@ -645,6 +660,48 @@ func deliver(t: float) -> void:
 	target.tail.y = -0.64*rise
 	target.tail_open = 0.64 + 0.32*sin(5.5*t)
 	target.tail_drop = 0.11*bow
+	# Take two small steps toward the reader while carrying the report.
+	var approach := smoothstep(1.22, 2.03, t)
+	var step := sin(TAU*approach)
+	target.body.x += 0.064*step
+	target.head.y += 0.049*step*step
+	for i in PAWS:
+		var beat := maxf(0.0, step if i in [0, 3] else -step)
+		target.paws[i].y += 0.123*beat*beat
+		target.paws[i].z += 0.105*beat
+	if t > SET_DOWN:
+		offer_letter(t-SET_DOWN)
+	pass
+
+
+## Tip the lower edge away first, set the envelope down, nudge it
+## forward with the nose, and transfer weight to the haunches.
+func offer_letter(t: float) -> void:
+	var lower := smoothstep(0.0, 0.36, t)
+	var raise_chin := smoothstep(0.58, 1.06, t)
+	var bow := lower - raise_chin
+	var nudge := smoothstep(0.38, 0.59, t) - smoothstep(0.63, 0.87, t)
+	var sit := smoothstep(0.51, 1.04, t)
+	target.stand = 1.0 - sit
+	target.stride = bow*(1.0-sit)
+	target.grip = 1.0 - smoothstep(0.28, 0.42, t)
+	target.head += Vector3(0.0, -0.51*bow + 0.073*raise_chin, 0.14*nudge - 0.067*bow)
+	# Draw the muzzle back while the bottom corners sweep outward.
+	target.head.z -= 0.165*sin(PI*lower)
+	target.body.y -= 0.10*bow
+	target.tilt.x += 0.31*bow
+	target.look += Vector3(0.82*bow - 0.115*raise_chin, -0.14*bow, 0.21*raise_chin)
+	target.ears += 0.29*bow - 0.14*raise_chin
+	target.wag += 0.56*raise_chin
+	target.tail.y *= 1.0-sit
+	target.glance.y += -0.053*bow + 0.052*raise_chin
+	target.face.blush += 0.29*raise_chin
+	target.face.smile += 0.36*raise_chin
+	target.face.eye_size += 0.14*raise_chin
+	for i in [2, 3]:
+		var fold := smoothstep(0.51+0.08*(i-2), 0.93+0.08*(i-2), t)
+		target.paws[i] = (seated_paw(i)-standing_paw(i))*(fold-sit)
+		target.paws[i].y = 0.098*sin(PI*fold)
 	pass
 
 
@@ -953,7 +1010,53 @@ func gait(t: float, running: bool, heading: float) -> void:
 		target.pant = 0.36
 	if travel > 0.0:
 		separate_feet()
+		# Nose and inside shoulder lead the planted feet through the turn.
+		var turn := route(patrol + 0.22).y - heading
+		target.look.y += 0.62*turn
+		target.tilt.z -= 0.24*turn
+		target.ear_bias += 0.26*turn
+		target.tail.z += 0.20*turn
+	if first_stride:
+		var gather := exp(-98.0*pow(t-0.135, 2))
+		target.body += Vector3(0.0, -0.092, -0.074)*gather
+		target.head += Vector3(0.0, -0.125, 0.042)*gather
+		target.compression += 0.65*gather
+		target.ears += 0.21*gather
 	target.look.y -= 0.46*smoothstep(-0.7, 0.7, heading)
+	pass
+
+
+## Settle only after the original four-foot transfer has finished. Lift
+## the moving pad over its neighbour before laying it on the other wrist.
+func relax() -> void:
+	var t := age - transition
+	var weight := smoothstep(0.05, 0.86, t)
+	var side := 1.0 if rest_style == 1 else -1.0
+	if action == Action.SIT:
+		var foot := 3 if side > 0 else 2
+		target.body.x += 0.065*side*weight
+		target.look.z += 0.091*side*weight
+		target.head.x += 0.077*side*weight
+		target.paws[foot] += Vector3(0.088*side*weight, 0.072*sin(PI*weight), 0.205*weight)
+		target.toes[foot] -= 0.16*weight
+		return
+	if source.down > 0.99:
+		weight = 1.0
+	if rest_style == 1:
+		target.paws[0].x += 0.33*weight
+		target.paws[0].z -= 0.075*weight
+		target.paws[1] += Vector3(-0.56*weight, 0.22*weight + 0.19*sin(PI*weight), 0.18*weight)
+		target.head.x -= 0.097*weight
+		target.look.z += 0.115*weight
+	else:
+		target.tilt.z -= 0.27*weight
+		target.body += Vector3(0.09, 0.033, 0.0)*weight
+		target.head += Vector3(0.174, -0.091*(1.0-target.asleep), 0.048)*weight
+		target.look.z -= 0.25*weight
+		target.paws[0].z -= 0.36*weight
+		target.paws[1].z += 0.10*weight
+		target.paws[2].z += 0.20*weight
+		target.tail_offset.x += 0.11*weight
 	pass
 
 

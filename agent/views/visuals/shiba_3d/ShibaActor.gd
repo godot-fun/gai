@@ -36,8 +36,30 @@ var outline := ShaderMaterial.new()
 var shadow := ShaderMaterial.new()
 var contacts := PackedVector3Array()
 var idle := Idle.new()
+var behavior := preload("ShibaBehavior.gd").new()
+var dynamics := preload("ShibaDynamics.gd").new()
 var seated := Motion.Pose.new()
 var face := Expressions.Face.new()
+var glow := Vector3.ZERO
+
+
+func set_glow(light: Vector3) -> void:
+	if glow == light:
+		return
+	glow = light
+	for coat in materials.values():
+		coat.set_shader_parameter("visitor_light", glow)
+	(upper_legs[3].material_override as ShaderMaterial).set_shader_parameter("visitor_light", glow)
+	pass
+
+
+func apply_light(night: float, sunset: float, light_theme: bool) -> void:
+	var tint := Vector2(night, sunset)
+	for coat in materials.values():
+		coat.set_shader_parameter("daylight", tint)
+	(upper_legs[3].material_override as ShaderMaterial).set_shader_parameter("daylight", tint)
+	shadow.set_shader_parameter("light_theme", light_theme)
+	pass
 
 
 func _init() -> void:
@@ -68,8 +90,7 @@ func _init() -> void:
 	for i in Motion.PAWS:
 		upper_legs.append(part(rig, Part.UPPER_LEG if i < 2 else Part.THIGH, Vector3.ZERO, Vector3.ONE))
 		lower_legs.append(part(rig, Part.FORELEG, Vector3.ZERO, Vector3.ONE))
-		var radius := Vector3(0.203, Motion.FRONT_PAD, 0.247) if i < 2 else Vector3(0.189, Motion.REAR_PAD, 0.23)
-		paws.append(part(rig, Part.PAW, Vector3.ZERO, radius))
+		paws.append(part(rig, Part.PAW, Vector3.ZERO, Vector3.ONE))
 	pose(0.0, 0.0)
 	pass
 
@@ -79,6 +100,7 @@ func pose(time: float, smug: float, motion: Motion.Pose = null, delta: float = 0
 	if motion == null:
 		seated.rest_tail(time)
 	var p := idle.compose(seated if motion == null else motion, smug)
+	dynamics.advance(p, delta)
 	var turn := Basis(Vector3.UP, p.yaw)
 	var roll := Basis(Vector3.BACK, p.roll)
 	var pivot := Vector3.UP*0.89
@@ -101,18 +123,25 @@ func pose(time: float, smug: float, motion: Motion.Pose = null, delta: float = 0
 	chest.rotation = p.tilt
 	for i in Motion.PAWS:
 		solve_leg(i, p)
+		dynamics.press_pad(paws[i], i, p)
 	head.position = Vector3(0, HEAD_HEIGHT + sin(phase-0.32)*0.018, 0.31).lerp(Vector3(0, 1.48, 0.52), p.stand)
 	head.position += p.head + Vector3(0.0, -0.34*p.down - 0.23*p.asleep, 0.085*p.down)
 
 	var tilt := -0.13*smug + sin(time*1.6)*0.023*sit
 	head.rotation = Vector3(-0.11, 0.23, tilt) + p.look
+	var soft := dynamics.squash
+	muzzle.scale = Vector3(1.0 + 0.67*soft, 0.81*(1.0-soft), 0.8*(1.0+0.27*soft))
+	nose.position = Vector3(0, -0.14*(1.0-soft), 0.996 + soft*0.22)
 	if idle.rub > 0.0:
 		rub_cheek(idle.rub, idle.stroke)
+	if behavior.scratch > 0.0:
+		scratch_cheek(behavior.scratch, behavior.kick)
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var perk := idle.ears[i]
 		var droop := p.ears + side*p.ear_bias
 		ears[i].rotation = Vector3(-0.4*droop, 0, -(EAR_TILT + droop + 0.48*perk)*side)
+		ears[i].rotation += Vector3(0.74*dynamics.lag.x - 0.23*side*dynamics.lag.z, 0.39*dynamics.lag.z, 0.72*dynamics.lag.y - 0.62*side*dynamics.lag.x)
 		ears[i].position = Vector3((EAR_X + 0.196*droop + 0.094*perk)*side, EAR_Y - 0.115*droop - 0.055*perk, EAR_Z)
 		if folded > 0.0:
 			ears[i].rotation = ears[i].rotation.lerp(Vector3(-1.17, 0.0, -0.73*side), folded)
@@ -144,6 +173,8 @@ static func contact_point(piece: Transform3D) -> Vector3:
 func update_shadow(lift: float) -> void:
 	var skull := head.transform*muzzle.transform
 	materials[Part.BODY].set_shader_parameter("body_to_head", skull.affine_inverse()*chest.transform)
+	materials[Part.BODY].set_shader_parameter("left_arm", lower_legs[0].transform.affine_inverse()*chest.transform)
+	materials[Part.BODY].set_shader_parameter("right_arm", lower_legs[1].transform.affine_inverse()*chest.transform)
 	var root := global_transform if is_inside_tree() else transform
 	materials[Part.FORELEG].set_shader_parameter("world_to_head", (root*rig.transform*skull).affine_inverse())
 	for i in Motion.PAWS:
@@ -326,6 +357,21 @@ func rub_cheek(weight: float, stroke: float) -> void:
 	paw.quaternion = paw.quaternion.slerp(pad.get_rotation_quaternion(), weight)
 	var wrist := paw.position - 0.17*pad.z
 	reach_paw(lower_legs[1], Vector3(0.245, 0.54, 0.53), wrist, weight)
+	pass
+
+
+## The near hind foot swings outside the seated knee, then oscillates
+## along the cheek just under the ear. Keep the hock joined to the thigh.
+func scratch_cheek(weight: float, beat: float) -> void:
+	var paw := paws[3]
+	var goal := head.transform*Vector3(1.003, 0.19 + 0.088*beat, 0.07)
+	paw.position = paw.position.lerp(goal, weight) + Vector3(0.32, 0.13, 0.08)*sin(PI*weight)
+	paw.quaternion = paw.quaternion.slerp(Quaternion.from_euler(Vector3(-1.04, -0.11, -0.60)), weight)
+	var hip := Vector3(0.44, 0.48, -0.31)
+	var knee := Vector3(0.61, 0.43, 0.04).lerp(Vector3(0.88, 0.80, -0.08), weight)
+	link(upper_legs[3], hip, knee, 0.26, weight, upper_legs[3].position, upper_legs[3].scale)
+	lower_legs[3].visible = true
+	link(lower_legs[3], knee, paw.position, 0.157)
 	pass
 
 

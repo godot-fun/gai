@@ -19,6 +19,10 @@ uniform float pant;
 uniform float speech;
 uniform float grip;
 uniform vec2 glance;
+uniform vec3 visitor_light;
+uniform vec2 daylight;
+uniform mat4 left_arm;
+uniform mat4 right_arm;
 uniform float smug;
 uniform float sleeping;
 uniform vec2 eye_open = vec2(1.0);
@@ -48,6 +52,7 @@ varying float wrist_view;
 varying float chin_shade;
 varying float height;
 varying vec2 reflection;
+varying float under_arm;
 
 void vertex() {
 	p = VERTEX;
@@ -56,6 +61,10 @@ void vertex() {
 	// non-uniform scale of the muzzle when finding the light direction.
 	vec3 light = normalize(KEY_LIGHT);
 	reflection = vec2(dot(normalize(MODELVIEW_MATRIX[0].xyz),light),dot(normalize(MODELVIEW_MATRIX[1].xyz),light));
+	if (part == BODY) {
+		float d = min(length((left_arm*vec4(p,1.0)).xyz),length((right_arm*vec4(p,1.0)).xyz));
+		under_arm = 1.0 - smoothstep(0.97,1.67,d);
+	}
 	if (part == THIGH) {
 		// Blend into the tapered torso where the hip enters the coat.
 		vec3 q = (thigh_to_body * vec4(p, 1.0)).xyz;
@@ -90,6 +99,7 @@ vec3 eyes(vec3 c, vec2 q, float compact) {
 	float shut = 1.0-mix(eye_open.x,eye_open.y,side)*(1.0-blink);
 	vec2 eye = q-vec2(0.435,0.052);
 	eye -= vec2(sign(p.x),1.0)*glance*(1.0-shut)*(1.0-smug);
+	eye *= 1.0-0.095*compact;
 	eye.y -= smug*0.32*eye.x;
 	float h = mix(mix(0.136*eye_size,0.089+0.023*compact,smug),0.031,shut);
 	float x = eye.x/mix(mix(0.107*eye_size,0.217,smug),0.162,shut);
@@ -105,6 +115,7 @@ vec3 eyes(vec3 c, vec2 q, float compact) {
 	// Keep both reflections inside the pupil as the eyelid closes.
 	vec2 lens = (eye-gaze)*vec2(sign(p.x),1.0)/eye_size;
 	vec2 gleam = vec2(-0.017,0.009) + reflection*vec2(0.037,0.053);
+	gleam -= glance*vec2(0.16,0.20);
 	gleam = mix(gleam,vec2(-0.025,0.042),compact);
 	gleam.y *= 1.0-0.56*smug;
 	vec2 shine = abs(lens-gleam);
@@ -120,6 +131,11 @@ vec3 eyes(vec3 c, vec2 q, float compact) {
 	iris *= 1.0-smoothstep(0.099,0.134,radius);
 	vec3 amber = mix(vec3(0.61,0.245,0.065),vec3(0.92,0.49,0.13),sparkle);
 	vec3 pool = mix(vec3(0.148,0.054,0.063),amber,iris);
+	float pupil_edge = 0.062+0.014*sparkle;
+	float pupil_core = 1.0-smoothstep(pupil_edge-0.012,pupil_edge+0.004,radius);
+	pool = mix(pool,vec3(0.070,0.024,0.038),0.54*pupil_core);
+	float water = exp(-6800.0*pow(abs(radius-0.092),2.0))*smoothstep(0.048,0.091,-lens.y);
+	pool += water*vec3(0.48,0.33,0.17)*(0.21+0.79*sparkle);
 	float sky = 1.0-smoothstep(0.043,0.087,length(shine*vec2(0.80,1.0)));
 	pool = mix(pool,vec3(0.68,0.50,0.50),0.30*sky);
 	c = mix(c,pool,glass*light);
@@ -303,6 +319,7 @@ void fragment() {
 		c = mix(c,vec3(1.0,0.97,0.87),front*mask(-fringe));
 		float chin = 1.0 - smoothstep(0.98,1.54,length((body_to_head*vec4(p,1.0)).xyz));
 		c *= mix(vec3(1.0),vec3(0.83,0.59,0.51),chin);
+		c *= mix(vec3(1.0),vec3(0.87,0.68,0.58),under_arm);
 		c += 0.079*detail*fibers(vec2(p.y*8.0,atan(p.x,p.z+0.0001)*19.0));
 	} else if (part == EAR) {
 		c = ear_coat(detail,NORMAL);
@@ -355,4 +372,14 @@ void fragment() {
 		c += 0.10*detail*fibers(UV*vec2(20.0,9.0));
 	}
 	ALBEDO = part == NOSE ? c : coat_light(c, normalize(NORMAL));
+	// Keep warm cream in the shade and cool only the rim after dusk.
+	float rim = pow(1.0-clamp(NORMAL.z,0.0,1.0),2.0);
+	ALBEDO *= vec3(1.0) - daylight.x*vec3(0.096,0.087,0.021);
+	ALBEDO += daylight.x*rim*vec3(0.058,0.096,0.164);
+	ALBEDO += daylight.y*vec3(0.103,0.036,0.002)*smoothstep(-0.25,1.0,NORMAL.x);
+	if (visitor_light.z > 0.0) {
+		vec2 delta = SCREEN_UV - visitor_light.xy;
+		float warmth = exp(-26.0*dot(delta,delta))*visitor_light.z;
+		ALBEDO += vec3(0.37,0.23,0.059)*warmth;
+	}
 }

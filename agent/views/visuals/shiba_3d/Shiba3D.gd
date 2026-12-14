@@ -10,7 +10,14 @@ const Motion := preload("ShibaMotion.gd")
 const Action := Motion.Action
 const Director := preload("ShibaDirector.gd")
 const Companion := preload("ShibaCompanion.gd")
+const Mind := preload("ShibaMind.gd")
+const Navigation := Director.Navigation
+const Trip := Navigation.Trip
+const World := preload("ShibaEnvironment.gd")
+const Story := preload("ShibaStory.gd")
+const Garden := preload("ShibaGarden.gd")
 const DISPLAY_EDGE := 576
+const MIN_EDGE := 80
 const SUPERSAMPLING := 2
 const EXPRESSION_SECONDS := 1.5
 const HOVER_SECONDS := 0.38
@@ -18,18 +25,13 @@ const LOOK_AWAY_SECONDS := 2.4
 
 var director := Director.new()
 var motion := director.motion
+var mind := director.mind
+var navigation := director.navigation
 var companion := Companion.new()
-var actor: Actor
-var accents: Accents
-var letter: Letter
-var bubble: Bubble
+var refresh_at := 0.0
 var display_edge := 0
-var patrol_size := Vector2i.ZERO
+var layout_dirty := false
 var travel := 0.0
-var patrol_rate := 0.0
-var camera: Camera3D
-var stage: SubViewport
-var screen: TextureRect
 var preview := false
 var elapsed := 0.0
 var smug := 0.0
@@ -45,11 +47,20 @@ var dwell_origin := Vector2.INF
 var dwell_time := 0.0
 
 
+@onready var actor := Actor.new()
+@onready var accents := Accents.new(actor.rig)
+@onready var environment := World.new()
+@onready var story := Story.new()
+@onready var garden := Garden.new()
+@onready var letter := Letter.new()
+@onready var bubble := Bubble.new()
+@onready var camera := Camera3D.new()
+@onready var stage := SubViewport.new()
+@onready var screen := TextureRect.new()
+
+
 func _ready() -> void:
 	super._ready()
-	actor = Actor.new()
-	stage = SubViewport.new()
-	screen = TextureRect.new()
 	stage.transparent_bg = true
 	stage.own_world_3d = true
 	stage.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
@@ -60,23 +71,38 @@ func _ready() -> void:
 	var sticker := ShaderMaterial.new()
 	sticker.shader = preload("Sticker.gdshader")
 	screen.material = sticker
+	screen.z_index = 1
 	add_child(screen)
-	bubble = Bubble.new()
+	add_child(environment)
+	add_child(story)
+	add_child(garden)
+	if not preview:
+		navigation.visits = Mind.completed
+		navigation.previous = Mind.home
 	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen.add_child(bubble)
-	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 3.74
 	stage.add_child(camera)
 	camera.position = Vector3(0, 2.6, 8)
 	camera.look_at(Vector3(0, 1.36, 0))
 	stage.add_child(actor)
-	letter = Letter.new()
 	actor.rig.add_child(letter)
-	accents = Accents.new(actor.rig)
 	stage.add_child(accents)
 	actor.rotation.y = Motion.VIEW_YAW
+	refresh_climate()
+	AgentEvents.events.theme_changed.connect(refresh_climate)
+	resized.connect(on_canvas_resized)
 	set_process(false)
+	pass
+
+
+func refresh_climate() -> void:
+	var now := Time.get_datetime_dict_from_system()
+	environment.climate(now.hour + now.minute/60.0, now.month)
+	mind.night = environment.night
+	actor.apply_light(environment.night, environment.warmth, ThemeColor.is_light_theme())
+	refresh_at = elapsed + 60.0
 	pass
 
 
@@ -84,18 +110,37 @@ func set_visual_visible(should_show: bool, animated: bool) -> void:
 	# A queued run can interrupt the previous farewell while still on screen.
 	var continuing := visible and director.running
 	super.set_visual_visible(should_show, animated)
-	reset_pointer()
+	if not continuing:
+		environment.clear()
+		actor.set_glow(Vector3.ZERO)
 	if should_show:
-		display_edge = maxi(0, floori(minf(size.x, size.y)) - 2 * Margin.ma_4)
-		if not preview:
-			display_edge = mini(display_edge, DISPLAY_EDGE)
-		fit_patrol(not continuing)
-		stage.size = Vector2i.ONE * clampi(display_edge * SUPERSAMPLING, 2, 1536)
-		set_process(screen.visible)
+		size_stage(not continuing)
 	elif animated:
 		fade_tween.tween_callback(set_process.bind(false))
 	else:
 		set_process(false)
+	pass
+
+
+## A run can start before the parent has a usable rectangle. There is
+## no process callback to recover from that first hidden frame.
+func on_canvas_resized() -> void:
+	if not visible:
+		return
+	if display_edge >= MIN_EDGE:
+		layout_dirty = true
+	elif minf(size.x, size.y) >= MIN_EDGE + 2*Margin.ma_4:
+		size_stage(true)
+	pass
+
+
+func size_stage(reset: bool) -> void:
+	display_edge = maxi(0, floori(minf(size.x, size.y)) - 2 * Margin.ma_4)
+	if not preview:
+		display_edge = mini(display_edge, DISPLAY_EDGE)
+	fit_patrol(reset)
+	stage.size = Vector2i.ONE * clampi(display_edge * SUPERSAMPLING, 2, 1536)
+	set_process(screen.visible)
 	pass
 
 
@@ -104,8 +149,30 @@ func _process(delta: float) -> void:
 		# Let selecting text, dragging a file and orbiting in the preview
 		# pass without accidentally petting the dog.
 		var available := app_active and Input.get_mouse_button_mask() == 0 and not get_viewport().gui_is_dragging()
+		if app_active and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			reserve_space(get_local_mouse_position(), 1.4)
 		observe_pointer(screen.get_local_mouse_position() if available else Vector2.INF, delta)
 		advance_animation(delta)
+	pass
+
+
+## Look at geometry only. Neither dragging nor typing is consumed by the overlay.
+func _input(event: InputEvent) -> void:
+	if is_processing() and director.running and event is InputEventKey and event.pressed:
+		var editor := get_viewport().gui_get_focus_owner()
+		if editor is TextEdit or editor is LineEdit:
+			var point := editor.size*0.5
+			if editor is TextEdit:
+				point = editor.get_caret_draw_pos()
+			reserve_space(get_global_transform_with_canvas().affine_inverse()*(editor.get_global_transform_with_canvas()*point), 2.4)
+	pass
+
+
+func reserve_space(point: Vector2, seconds: float) -> void:
+	if travel <= 0.0 or absf(point.y - screen.get_rect().get_center().y) > 0.5*screen.size.y:
+		return
+	var center := (point.x - Margin.ma_4 - screen.size.x*0.5)/travel
+	navigation.reserve(center, screen.size.x*0.42/travel, seconds)
 	pass
 
 
@@ -113,6 +180,7 @@ func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_FOCUS_OUT]:
 		app_active = what == NOTIFICATION_APPLICATION_FOCUS_IN
 	if what in [NOTIFICATION_WM_MOUSE_EXIT, NOTIFICATION_APPLICATION_FOCUS_OUT]:
+		navigation.avoid_left = 0.0
 		last_cursor = Vector2.INF
 		cursor_idle = INF
 		nearby = false
@@ -163,10 +231,17 @@ func observe_pointer(point: Vector2, delta: float) -> void:
 	var uv := point/screen.size.x
 	var offset := (uv - face)/Vector2(0.26, 0.21)
 	var near := follow_pointer(offset, delta)
+	if not nearby and cursor_idle >= 0.64 and cursor_idle < LOOK_AWAY_SECONDS and navigation.avoid_left < 0.25:
+		reserve_space(cursor, 1.8)
 	if cursor_idle < LOOK_AWAY_SECONDS:
 		if cursor_idle >= HOVER_SECONDS:
 			companion.end_stroke()
+		var previous := companion.reply
 		companion.observe(delta, uv, shift, uv-face if near else Vector2.INF, actor, camera, motion)
+		if companion.reply != previous and companion.reply in [Companion.Reply.NUZZLE, Companion.Reply.FIVE, Companion.Reply.BOOP]:
+			mind.pet()
+			if not preview:
+				Mind.total_pats += 1
 	else:
 		companion.clear_trace()
 	if director.running:
@@ -222,23 +297,47 @@ func advance_animation(delta: float) -> void:
 	var target := 1.0 if elapsed < expression_until else 0.0
 	smug = move_toward(smug, target, 3.5 * delta)
 	director.advance(delta, advance_patrol(delta))
-	if actor != null:
-		actor.idle.advance(delta, motion, smug)
-		actor.pose(elapsed, smug, companion.compose(motion), delta)
-		letter.present(motion, actor.head.transform)
-		face = camera.unproject_position(actor.head.global_position)/Vector2(stage.size)
-		bubble.present(director, elapsed, face, elapsed < report_until)
-		accents.advance(motion, actor.head, camera, companion)
+	if elapsed >= refresh_at:
+		refresh_climate()
+	var rect := screen.get_rect()
+	garden.advance(delta, rect, size)
+	var idle := director.running and director.focus == null
+	environment.advance(delta, rect, size, motion, navigation, screen.visible and idle and director.quiet > Director.IDLE_AFTER)
+	var occupied := navigation.trip != Trip.NONE or environment.visitor != World.Visitor.NONE
+	actor.behavior.advance(delta, motion, actor.idle, mind, idle and not occupied and smug < 0.01)
+	actor.idle.occupied = occupied or actor.behavior.act != actor.behavior.Act.NONE
+	actor.idle.advance(delta, motion, smug)
+	pose_actor(delta)
+	pass
+
+
+## Apply the pose once, then project the actual head and paw positions for the overlays.
+func pose_actor(delta: float) -> void:
+	var pose := companion.compose(motion)
+	pose = navigation.compose(pose, motion)
+	pose = environment.compose(pose)
+	pose = story.compose(pose, director)
+	actor.pose(elapsed, smug, actor.behavior.compose(pose, mind), delta)
+	environment.present(actor, camera, motion, navigation.trip == Trip.EXPLORE or not environment.automatic)
+	story.present(director, actor, camera, environment)
+	actor.set_glow(environment.light)
+	letter.present(motion, actor.head.transform)
+	face = camera.unproject_position(actor.head.global_position)/Vector2(stage.size)
+	bubble.present(director, elapsed, face, elapsed < report_until)
+	accents.advance(motion, actor.head, camera, companion)
 	pass
 
 
 ## Keep the 3D render target fixed for the run. The horizontal limits
 ## follow the available canvas, with room for the whole sticker at each end.
 func fit_patrol(reset: bool) -> void:
-	patrol_size = Vector2i(size)
-	var available := (patrol_size - Vector2i.ONE*(2*Margin.ma_4)).maxi(0)
+	layout_dirty = false
+	var available := (Vector2i(size) - Vector2i.ONE*(2*Margin.ma_4)).maxi(0)
 	var edge := mini(display_edge, mini(available.x, available.y))
-	screen.visible = edge >= 80
+	screen.visible = edge >= MIN_EDGE
+	environment.visible = screen.visible
+	garden.visible = screen.visible
+	story.visible = screen.visible
 	screen.size = Vector2.ONE*edge
 	bubble.size = screen.size
 	screen.position.y = roundf((size.y - edge)*0.5)
@@ -246,14 +345,15 @@ func fit_patrol(reset: bool) -> void:
 	var previous := motion.half_route()
 	motion.travel = travel*camera.size/maxi(edge, 1)
 	if reset:
-		motion.patrol = 0.5*motion.half_route() if preview else 0.0
+		var start := 0.5 if preview else 1.0 - Mind.home
+		motion.patrol = start*motion.half_route()
 		motion.start_patrol = motion.patrol
 	else:
 		var ratio := motion.half_route()/previous
 		motion.patrol *= ratio
 		motion.start_patrol *= ratio
 	if reset or travel <= 0.0:
-		patrol_rate = 0.0
+		navigation.rate = 0.0
 	place_on_route(motion.route(motion.patrol).x)
 	pass
 
@@ -269,29 +369,11 @@ func place_on_route(offset: float) -> void:
 
 
 func advance_patrol(delta: float) -> float:
-	motion.coast = 0.0
-	if screen == null:
-		return -Motion.SIDE_YAW
-	if Vector2i(size) != patrol_size:
+	if layout_dirty:
 		fit_patrol(false)
-	var requested := 0.0
-	if motion.action in [Action.WALK, Action.RUN]:
-		requested = Motion.RUN_RATE if motion.action == Action.RUN else Motion.WALK_RATE
-	if travel <= 0.0:
-		motion.travel = 0.0
+	if not navigation.step(motion, delta):
 		return -Motion.SIDE_YAW
-	if requested == 0.0 and patrol_rate == 0.0:
-		return -Motion.SIDE_YAW
-	var previous := patrol_rate
-	patrol_rate = move_toward(patrol_rate, requested, Motion.PATROL_ACCEL*delta)
-	# Only the accelerating part of this frame uses the average speed.
-	var ramp := absf(patrol_rate - previous)/Motion.PATROL_ACCEL
-	var step := delta*patrol_rate + 0.5*ramp*(previous - patrol_rate)
-	motion.patrol = fposmod(motion.patrol + step, 2.0*motion.half_route())
 	var point := motion.route(motion.patrol)
-	if requested == 0.0:
-		var remaining := patrol_rate*patrol_rate/(2.0*Motion.PATROL_ACCEL)
-		motion.coast = motion.route(motion.patrol + remaining).x - point.x
 	place_on_route(point.x)
 	return point.y
 
@@ -306,7 +388,11 @@ func on_agent_start(_session_id: int) -> void:
 	expression_until = 0.0
 	smug = 0.0
 	reset_pointer()
+	actor.behavior.play(actor.behavior.Act.NONE)
 	director.start()
+	if not preview:
+		mind.greet(Time.get_ticks_msec()/1000.0)
+		garden.show_flowers(Mind.completed)
 	pass
 
 
@@ -370,7 +456,11 @@ func on_agent_end(session_id: int, error_message: String) -> void:
 	# A final message can complete on the same frame as the celebration.
 	expression_until = 0.0
 	reset_pointer(true)
+	if message.is_empty() and director.has_result(session_id):
+		if not preview:
+			Mind.complete(Navigation.position(motion))
+		garden.show_flowers(garden.flowers + 1, true)
 	var seconds := director.finish(message, session_id)
-	if is_inside_tree() and is_visible_in_tree() and is_processing():
+	if is_visible_in_tree() and is_processing():
 		await get_tree().create_timer(seconds).timeout
 	pass

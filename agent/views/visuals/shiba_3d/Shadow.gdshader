@@ -6,6 +6,7 @@ uniform vec3 pads[4];
 uniform vec3 belly;
 uniform vec3 chin;
 uniform float airborne;
+uniform bool light_theme;
 varying vec2 ground;
 
 void vertex() {
@@ -24,9 +25,11 @@ void fragment() {
 	float soft = 1.0 - smoothstep(0.14, 1.48 + 0.16*airborne, spread);
 	float shade = max(contact(belly, 1.03, 0.66), contact(chin, 0.84, 0.52))*0.34;
 	for (int i = 0; i < 4; i++) {
-		shade = max(shade, 0.42*contact(pads[i], 0.43, 0.26));
+		float pad = 0.30*contact(pads[i], 0.48, 0.27) + 0.12*contact(pads[i], 0.29, 0.09);
+		shade = max(shade, pad);
 	}
 	ALBEDO = vec3(0.185, 0.085, 0.095);
 	// Peak opacity is 0.66, below the sticker's opaque silhouette cutoff.
 	ALPHA = (mix(0.24, 0.11, airborne)*soft + shade)*(1.0 - smoothstep(1.47, 1.73, length(ground)));
+	ALPHA *= light_theme ? 0.71 : 1.0;
 }
