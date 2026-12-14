@@ -5,6 +5,7 @@ extends MeshInstance3D
 const Motion := preload("ShibaMotion.gd")
 const SIZE := Vector2(0.90, 0.56)
 const BITE := Vector3(0.0, -0.222, 0.978)
+const SEAL := Vector3(0.0, -SIZE.y*0.56, 0.0)
 
 
 func _init() -> void:
@@ -27,8 +28,11 @@ func present(motion: Motion, head: Transform3D) -> void:
 	if motion.action == Motion.Action.WAIT:
 		var touch := smoothstep(0.0, 0.30, motion.age)
 		visible = touch > 0.02
-		position = Vector3(0.54 + 0.27*(1.0-touch), 0.048, 0.92 + 0.096*motion.frame.wave)
-		rotation = Vector3(-1.56, -0.14, 0)
+		# Slide diagonally under the paw so the far corner stays inside
+		# the sticker as the camera passes behind the dog.
+		var slide := 1.0-touch
+		position = Vector3(0.51 + 0.27*slide, 0.048, 0.87 - 0.21*slide + 0.096*motion.frame.wave)
+		rotation = Vector3(-1.56, -0.14 - 0.17*slide, 0)
 		return
 	visible = motion.action == Motion.Action.DELIVER and motion.age >= ready_at
 	if not visible:
@@ -48,5 +52,6 @@ func present(motion: Motion, head: Transform3D) -> void:
 		var slide := smoothstep(0.38, 0.62, offer)
 		ground = Vector3(0.0, 0.049, 0.947 + 0.183*slide)
 		position = ground.lerp(head*BITE, motion.frame.grip)
-	rotation = Vector3(pitch, -0.2*arrive + head.basis.get_euler().y*hang, -0.11*hang)
+	var step := sin(TAU*smoothstep(1.32, 2.14, t))
+	rotation = Vector3(pitch, -0.2*arrive + head.basis.get_euler().y*hang, (-0.11 + 0.074*step)*hang)
 	pass

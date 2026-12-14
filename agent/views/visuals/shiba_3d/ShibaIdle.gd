@@ -217,6 +217,7 @@ func compose(base: Motion.Pose, smug: float) -> Motion.Pose:
 		Gesture.SNIFF:
 			var lower := pulse(t, 0.0, 0.48, 1.03, 1.62)*weight
 			var sniff := lower*sin(17.0*t)
+			frame.sniff = 0.5*(lower+sniff)
 			frame.head += Vector3(0.055*side, -0.14, 0.11)*lower
 			frame.head.z += 0.025*sniff
 			frame.look += Vector3(0.35, 0.18*side, -0.046*side)*lower

@@ -8,6 +8,7 @@ const Action := Director.Action
 const Work := Director.Work
 const Actor := preload("ShibaActor.gd")
 const World := preload("ShibaEnvironment.gd")
+const Garden := preload("ShibaGarden.gd")
 const Idle := Actor.Idle
 enum Cue { NONE, SCENT, FOUND, STAMP, SPEED }
 
@@ -22,9 +23,20 @@ var bounds := Vector2.ZERO
 var frame := Motion.Pose.new()
 
 
-func compose(base: Motion.Pose, d: Director) -> Motion.Pose:
+func compose(base: Motion.Pose, d: Director, garden: Garden) -> Motion.Pose:
 	var motion := d.motion
 	var t := motion.age
+	if motion.action == Action.DELIVER and garden.growing and garden.alpha > 0.0:
+		# Follow the seed with the eyes first. Look up to the reader again
+		# as the petals open. The envelope has already left the jaw.
+		var glance := smoothstep(0.04, 0.54, garden.flight)*(1.0-smoothstep(0.16, 0.88, garden.growth))
+		var turn := smoothstep(0.32, 0.98, garden.flight)*(1.0-smoothstep(0.26, 0.94, garden.growth))
+		var direction := signf(garden.plot.x-garden.anchor_x)
+		frame.mix_from(base, base, 1.0)
+		frame.glance += Vector2(0.086*direction, -0.018)*glance
+		frame.look += Vector3(0.061, 0.31*direction, -0.14*direction)*turn
+		frame.ear_bias -= 0.21*direction*turn
+		return frame
 	if d.focus == null and motion.action not in [Action.NOD, Action.ALERT, Action.WAIT]:
 		return base
 	frame.mix_from(base, base, 1.0)
@@ -52,12 +64,20 @@ func compose(base: Motion.Pose, d: Director) -> Motion.Pose:
 			frame.face.smile -= 0.22*w
 		if motion.action == Action.STAND:
 			var inspect := Idle.pulse(t, 0.18, 0.50, d.navigation.duration-0.32, d.navigation.duration)*w
-			if d.focus.work == Work.READ:
-				var scan := sin(t*6.75)
-				frame.head.y -= 0.22*inspect
-				frame.look.x += 0.44*inspect
+			if d.focus.work in [Work.READ, Work.PHOTO]:
+				var photo := d.focus.work == Work.PHOTO
+				var scan := sin(motion.page_time*3.4) if photo else 2.0*motion.scan_page()-1.0
+				# Turn in towards the page instead of stacking a route glance
+				# on top of the reading pose when the dog reaches an edge.
+				frame.head.y = lerpf(frame.head.y, -0.192, inspect)
+				frame.look = frame.look.lerp(Vector3(0.51, -0.21 + 0.145*scan, 0.0), inspect)
 				frame.glance = frame.glance.lerp(Vector2(0.069*scan, -0.05), inspect)
-				frame.paws[1] += Vector3(0,0.18,0.39)*inspect
+				var paw := 1 if sin(frame.yaw + Motion.VIEW_YAW) < 0 else 0
+				frame.paws[paw] += Vector3(0, 0.16, 0.062)*inspect
+				if photo:
+					frame.look.z += 0.26*scan*inspect
+					frame.emote(Motion.Emotion.CURIOUS, inspect)
+					frame.ear_bias += 0.37*inspect
 			elif d.focus.work == Work.COMMAND:
 				frame.pant = inspect
 				frame.head.y += 0.029*sin(13.0*t)*inspect
@@ -105,7 +125,10 @@ func present(d: Director, actor: Actor, camera: Camera3D, world: World) -> void:
 
 
 func glint(at: Vector2, radius: float) -> void:
-	if radius < 0.5 or not Rect2(Vector2.ZERO,bounds).grow(-radius-2.0).has_point(at):
+	# Taper at the edge, leaving room for each pointed stroke join.
+	var clearance := at.min(bounds-at)
+	radius = minf(radius, (minf(clearance.x, clearance.y)-4.0)*0.72)
+	if radius < 0.5:
 		return
 	var points := PackedVector2Array()
 	for i in 8:

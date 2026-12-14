@@ -5,6 +5,7 @@ extends Node2D
 const Motion := preload("ShibaMotion.gd")
 const Action := Motion.Action
 const Companion := preload("ShibaCompanion.gd")
+const Actor := Companion.Actor
 const Reply := Companion.Reply
 const INK := Color("632e22")
 const GOLD := Color("ffda59")
@@ -20,6 +21,7 @@ var dust := MultiMesh.new()
 var paper := MeshInstance3D.new()
 var reading := MeshInstance3D.new()
 var ink := ShaderMaterial.new()
+var print_ink := ShaderMaterial.new()
 var action := Action.SIT
 var age := 0.0
 var strength := 0.0
@@ -29,6 +31,7 @@ var drift := 0.0
 var reply := Reply.NONE
 var reply_age := 0.0
 var contact := Vector2.ZERO
+var paw_side := 1.0
 
 
 func _init(rig: Node3D) -> void:
@@ -58,7 +61,8 @@ func _init(rig: Node3D) -> void:
 	rig.add_child(paper)
 	var note := PlaneMesh.new()
 	note.size = Vector2(1.01, 0.72)
-	var print_ink := ShaderMaterial.new()
+	note.subdivide_width = 12
+	note.subdivide_depth = 6
 	print_ink.shader = ink.shader
 	print_ink.set_shader_parameter("reading", true)
 	note.material = print_ink
@@ -68,14 +72,18 @@ func _init(rig: Node3D) -> void:
 	pass
 
 
-func advance(motion: Motion, head: Node3D, camera: Camera3D, companion: Companion = null) -> void:
+func advance(motion: Motion, actor: Actor, camera: Camera3D, companion: Companion) -> void:
+	var head := actor.head
 	var redraw := action != motion.action
 	var previous := reply
-	reply = companion.reply if companion != null and companion.release >= 1.0 else Reply.NONE
-	if reply == Reply.NUZZLE or reply == Reply.FIVE:
-		redraw = redraw or reply_age < 1.05
+	reply = companion.reply if companion.release >= 1.0 else Reply.NONE
+	if reply in [Reply.NUZZLE, Reply.FIVE, Reply.OFFER, Reply.BOOP]:
+		redraw = redraw or reply_age < 1.05 or reply == Reply.OFFER
 		reply_age = companion.age
-		if reply == Reply.FIVE:
+		if reply == Reply.OFFER:
+			paw_side = companion.side
+			contact = Companion.project(actor.paws[companion.paw], camera)
+		elif reply in [Reply.FIVE, Reply.BOOP]:
 			contact = companion.contact
 		elif previous != reply:
 			var face := Companion.project(head, camera)
@@ -92,15 +100,9 @@ func advance(motion: Motion, head: Node3D, camera: Camera3D, companion: Companio
 		drift = clampf(5.5*camera.global_basis.x.dot(head.global_basis.z), -1.0, 1.0)
 		strength *= (1.0-motion.attention)*smoothstep(-0.07, 0.3, camera.global_basis.z.dot(head.global_basis.z))
 	paper.visible = action == Action.DIG and motion.work == Motion.Work.WRITE
-	reading.visible = motion.work == Motion.Work.READ and action in [Action.WALK, Action.STAND]
+	reading.visible = motion.work in [Motion.Work.READ, Motion.Work.PHOTO] and action in [Action.WALK, Action.STAND]
 	if reading.visible:
-		var ease := smoothstep(0.0, 0.42, age)
-		var study := ease if action == Action.STAND else 0.0
-		var yaw := motion.frame.yaw + Motion.VIEW_YAW
-		reading.position = Vector3(0.0, 0.402 + 0.022*sin(5.0*age) - 0.23*study, 1.26)
-		reading.rotation = Vector3(0.75 - 0.49*study, -0.69*yaw, 0.084*sin(4.1*age))
-		reading.scale = Vector3.ONE*lerpf(0.72,0.93,ease)
-		(reading.mesh.material as ShaderMaterial).set_shader_parameter("cycle", age)
+		show_page(motion)
 	if paper.visible:
 		dust.visible_instance_count = 0
 		paper.position = Vector3(0, 0.006, 0.78 + 0.14*(1.0 - smoothstep(0.0, 0.25, age)))
@@ -113,6 +115,26 @@ func advance(motion: Motion, head: Node3D, camera: Camera3D, companion: Companio
 		dust.visible_instance_count = 0
 	if redraw or action in [Action.SLEEP, Action.JUMP, Action.ROLL, Action.ALERT, Action.CHASE, Action.DELIVER, Action.WAIT]:
 		queue_redraw()
+	pass
+
+
+## One bent sheet for both the notebook and the photo. Its travel follows
+## the same uninterrupted clock as the eyes across a stop or a turn.
+func show_page(motion: Motion) -> void:
+	var t := motion.page_time
+	var reveal := smoothstep(0.0, 0.28, t)
+	var study := 1.0 - motion.frame.stride
+	var yaw := wrapf(motion.frame.yaw + Motion.VIEW_YAW, -PI, PI)
+	var photo := motion.work == Motion.Work.PHOTO
+	var turn := 0.105*sin(2.7*t) if photo else 0.035*sin(4.1*t)
+	reading.rotation = Vector3(0.93 - 0.28*study, -0.68*yaw, turn - 0.18*(1.0-reveal))
+	reading.scale = Vector3.ONE*maxf(0.01, 0.89*reveal + 0.04*sin(PI*reveal))
+	# The near edge settles on the floor while the dog leans in.
+	var bottom := 0.36*absf(reading.basis.z.y) + 0.505*absf(reading.basis.x.y)
+	var carry := (0.088 + 0.022*sin(5.0*t))*(1.0-study)
+	reading.position = Vector3(0.0, bottom+0.034+carry, 1.25)
+	print_ink.set_shader_parameter("photo", photo)
+	print_ink.set_shader_parameter("cycle", t/0.93)
 	pass
 
 
@@ -164,6 +186,14 @@ func _draw() -> void:
 	var edge := get_viewport_rect().size.x
 	if reply == Reply.NUZZLE:
 		heart(edge)
+	elif reply == Reply.OFFER:
+		invite(edge)
+	elif reply == Reply.BOOP:
+		var t := clampf(reply_age/0.32, 0.0, 1.0)
+		var size := edge*0.028*sin(PI*t)
+		if size > 1.0:
+			for side in [-1, 1]:
+				spark((contact + Vector2(side*0.098, 0.038)*sqrt(t))*edge, size, 0.57*t)
 	elif reply == Reply.FIVE:
 		high_five(edge)
 	match action:
@@ -230,6 +260,27 @@ func heart(edge: float) -> void:
 	draw_colored_polygon(points, Color("ff6572"))
 	draw_circle(Vector2(-0.52,-0.51), 0.16, Color("fff4dd"))
 	draw_set_transform(Vector2.ZERO)
+	pass
+
+
+## A short fan of marks follows the actual pad while a high five is
+## possible. Leave the pad itself clear for the second contact.
+func invite(edge: float) -> void:
+	var pulse := Companion.Idle.pulse(reply_age, 0.32, 0.49, 1.22, 1.51)
+	if pulse <= 0.01:
+		return
+	var beat := 0.5 + 0.5*cos(10.0*(reply_age-0.51))
+	for i in 3:
+		var ray := Vector2.from_angle(-0.83 + i*0.54)*Vector2(paw_side, 1.0)
+		var a := contact + ray*(0.094+0.009*beat)
+		var b := a + ray*pulse*(0.028+0.017*beat)*(1.2 if i == 1 else 0.83)
+		if not Rect2(0.032,0.032,0.936,0.936).has_point(b):
+			continue
+		for color: Color in [INK, GOLD]:
+			var radius := edge*pulse*(0.010 if color == INK else 0.006)
+			draw_line(a*edge, b*edge, color, 2.0*radius, true)
+			draw_circle(a*edge, radius, color, true, -1, true)
+			draw_circle(b*edge, radius, color, true, -1, true)
 	pass
 
 

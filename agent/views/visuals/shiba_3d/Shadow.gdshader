@@ -28,7 +28,8 @@ void fragment() {
 		float pad = 0.30*contact(pads[i], 0.48, 0.27) + 0.12*contact(pads[i], 0.29, 0.09);
 		shade = max(shade, pad);
 	}
-	ALBEDO = vec3(0.185, 0.085, 0.095);
+	// Keep the floor warm on paper and cool on a dark chat surface.
+	ALBEDO = light_theme ? vec3(0.185, 0.085, 0.095) : vec3(0.028, 0.017, 0.045);
 	// Peak opacity is 0.66, below the sticker's opaque silhouette cutoff.
 	ALPHA = (mix(0.24, 0.11, airborne)*soft + shade)*(1.0 - smoothstep(1.47, 1.73, length(ground)));
 	ALPHA *= light_theme ? 0.71 : 1.0;

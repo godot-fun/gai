@@ -275,7 +275,8 @@ func play_interactions(dialogue: bool = false) -> void:
 		replay.tween_callback(select_motion.bind(Action.SIT))
 		return
 	replay.tween_interval(1.85)
-	var tools := [GrepTool.NAME, ReadTool.NAME, EditTool.NAME, EditTool.NAME, BashTool.NAME]
+	var tools := [GrepTool.NAME, ReadTool.NAME, ReadImageTool.NAME, EditTool.NAME, EditTool.NAME, BashTool.NAME]
+	var failed_edit := false
 	var args: Dictionary[String, Variant] = {}
 	for i in tools.size():
 		var tool: String = tools[i]
@@ -287,11 +288,14 @@ func play_interactions(dialogue: bool = false) -> void:
 			replay.tween_interval(4.9)
 		else:
 			replay.tween_interval(1.35)
-		var result := AgentToolResult.error("retry") if i == 2 else AgentToolResult.ok("ok")
+		var result := AgentToolResult.ok("ok")
+		if tool == EditTool.NAME and not failed_edit:
+			failed_edit = true
+			result = AgentToolResult.error("retry")
 		replay.tween_callback(dog.on_tool_execution_end.bind(SESSION, str(i), tool, result))
 		replay.tween_callback(dog.on_turn_end.bind(SESSION))
 		replay.tween_callback(dog.on_turn_start.bind(SESSION))
-		replay.tween_interval(1.3 if i == 3 else 0.8)
+		replay.tween_interval(1.3 if tool == EditTool.NAME and not result.is_error else 0.8)
 	for i in 14:
 		replay.tween_callback(dog.on_message_update.bind(SESSION, "OK!" if i == 13 else "…", OpenAiClient.STREAM_KIND_CONTENT))
 		replay.tween_interval(0.12)

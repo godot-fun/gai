@@ -97,8 +97,12 @@ func advance(dog: Shiba3D, delta: float) -> void:
 		dog.on_tool_execution_end(SESSION, "find", GrepTool.NAME, AgentToolResult.ok("ok"))
 	if crossed(55.22):
 		dog.on_tool_execution_start(SESSION,"note",ReadTool.NAME,{})
-	if crossed(57.50):
+	if crossed(56.74):
 		dog.on_tool_execution_end(SESSION,"note",ReadTool.NAME, AgentToolResult.ok("ok"))
+	if crossed(56.91):
+		dog.on_tool_execution_start(SESSION,"picture",ReadImageTool.NAME,{})
+	if crossed(57.92):
+		dog.on_tool_execution_end(SESSION,"picture",ReadImageTool.NAME, AgentToolResult.ok("ok"))
 	if crossed(58.08):
 		dog.on_tool_execution_start(SESSION,"edit",EditTool.NAME,{})
 	if crossed(59.61):

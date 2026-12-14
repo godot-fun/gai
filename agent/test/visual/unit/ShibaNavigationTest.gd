@@ -71,6 +71,33 @@ static func shiba_protect_input_test() -> void:
 	pass
 
 
+## With no room to walk away, scrolling over the sticker should still
+## reveal the text. Preserve the run's own fade and ignore distant input.
+static func shiba_scroll_clearance_test() -> void:
+	var dog := Fixtures.create_dog()
+	dog.size = Vector2(256, 480)
+	dog.fit_patrol(true)
+	dog.set_process(true)
+	dog.modulate.a = 0.7
+	var wheel := InputEventMouseButton.new()
+	wheel.pressed = true
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.position = Vector2(12, 12)
+	dog._input(wheel)
+	dog.advance_animation(0.2)
+	assert(dog.travel == 0.0 and dog.screen.modulate.a == 1.0)
+	wheel.position = dog.screen.position + dog.bubble.bounds.get_center()
+	dog._input(wheel)
+	dog.advance_animation(0.12)
+	assert(dog.screen.modulate.a < 0.2 and is_equal_approx(dog.modulate.a, 0.7))
+	for layer: CanvasItem in [dog.environment, dog.garden, dog.story]:
+		assert(layer.modulate.a == dog.screen.modulate.a)
+	dog.advance_animation(0.52)
+	assert(dog.screen.modulate.a == 1.0 and is_equal_approx(dog.modulate.a, 0.7))
+	dog.free()
+	pass
+
+
 static func shiba_work_stops_test() -> void:
 	var dog := Fixtures.create_dog()
 	dog.size = Vector2(1610, 720)

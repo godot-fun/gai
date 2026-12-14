@@ -230,6 +230,7 @@ func compose(motion: Motion) -> Motion.Pose:
 			var flinch := Idle.pulse(t, 0.0, 0.093, 0.12, 0.32)*weight
 			var smile := Idle.pulse(t, 0.22, 0.43, 0.66, 1.12)*weight
 			frame.emote(Emotion.SURPRISED, flinch)
+			frame.sniff = flinch
 			frame.head.z -= 0.146*flinch
 			frame.ears += 0.43*flinch
 			frame.look.z += 0.21*side*smile

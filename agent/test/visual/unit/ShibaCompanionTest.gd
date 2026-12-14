@@ -37,7 +37,7 @@ static func stroke(dog: Shiba3D, fps: int = 60, speed: float = 6.3) -> void:
 
 ## The actual pixel path, including rounding on a small desktop icon.
 static func shiba_stroke_test() -> void:
-	for edge: int in [80, 160, 576]:
+	for edge: int in [80, 152, 160, 576]:
 		for fps: int in [30, 120]:
 			var dog := seated(edge)
 			stroke(dog, fps, 3.7 if fps == 30 else 12.0)
@@ -296,6 +296,10 @@ static func shiba_passive_overlay_test() -> void:
 			view.push_input(move, true)
 			dog._process(STEP)
 		assert(dog.companion.reply == (Reply.NUZZLE if phase == 2 else Reply.NONE))
+		if phase == 1:
+			assert(dog.screen.modulate.a < 0.2 and dog.navigation.trip == Shiba3D.Trip.NONE)
+		else:
+			assert(is_equal_approx(dog.screen.modulate.a, 1.0))
 	var click := InputEventMouseButton.new()
 	click.position = move.position
 	click.button_index = MOUSE_BUTTON_LEFT

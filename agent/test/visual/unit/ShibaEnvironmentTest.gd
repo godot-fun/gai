@@ -57,6 +57,41 @@ static func shiba_environment_release_test() -> void:
 	pass
 
 
+static func shiba_ball_release_test() -> void:
+	var dog := Fixtures.create_dog()
+	var world := dog.environment
+	world.automatic = false
+	world.play(Visitor.BALL)
+	var rect := dog.screen.get_rect()
+	world.advance(1.70, rect, dog.size, dog.motion, dog.navigation, true)
+	world.present(dog.actor, dog.camera, dog.motion, false)
+	var nose := world.point
+	var base := Shiba3D.Motion.Pose.new()
+	var bow := world.compose(base).head.y
+	assert(bow < -0.42)
+	world.advance(0.36, rect, dog.size, dog.motion, dog.navigation, true)
+	var first := world.point
+	var peak := world.bounce
+	assert(first.x < nose.x and peak > 0.19)
+	rect.position.x -= 140.0
+	world.advance(0.0, rect, dog.size, dog.motion, dog.navigation, true)
+	assert(world.point.is_equal_approx(first))
+	world.advance(0.31, rect, dog.size, dog.motion, dog.navigation, true)
+	assert(world.impact > 0.95 and is_zero_approx(world.bounce))
+	world.advance(0.20, rect, dog.size, dog.motion, dog.navigation, true)
+	assert(world.bounce > 0.05 and world.bounce < peak*0.5)
+	world.play(Visitor.BALL)
+	world.advance(1.70, rect, dog.size, dog.motion, dog.navigation, true)
+	world.automatic = true
+	world.advance(0.08, rect, dog.size, dog.motion, dog.navigation, false)
+	var releasing := world.compose(base).head.y
+	assert(releasing > bow and releasing < 0.0)
+	world.advance(0.10, rect, dog.size, dog.motion, dog.navigation, false)
+	assert(world.compose(base) == base)
+	dog.free()
+	pass
+
+
 static func shiba_footprint_decay_test() -> void:
 	var dog := Fixtures.create_dog()
 	dog.advance_animation(6.05)

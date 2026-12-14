@@ -120,8 +120,9 @@ static func capture_life(viewport: SubViewport, dog: Shiba3D, folder: String) ->
 		464: "shake", 521: "sneeze", 586: "scratch", 666: "bow",
 		731: "refuse", 798: "cuddle", 885: "rest", 948: "peek",
 		1035: "dream", 1185: "butterfly", 1296: "ball", 1430: "fireflies",
-		1592: "search", 1698: "read", 1760: "write", 1797: "oops",
-		1828: "retry", 1946: "carry", 1975: "offer", 1999: "garden",
+		1592: "search", 1698: "read", 1729: "photo", 1760: "write",
+		1797: "oops", 1828: "retry", 1946: "carry", 1964: "set_down",
+		1975: "offer", 1982: "bud", 1999: "garden",
 	}
 	var tour := Tour.new()
 	# Allocate the nested 3D texture before the first composited snapshot.

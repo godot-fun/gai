@@ -260,7 +260,9 @@ static func shiba_tool_cues_test() -> void:
 		dog.advance_animation(0.72)
 		assert(dog.bubble.cue == samples[tool])
 		assert(dog.accents.paper.visible == (tool == EditTool.NAME))
-		assert(dog.accents.reading.visible == (tool == ReadTool.NAME))
+		assert(dog.accents.reading.visible == (tool in [ReadTool.NAME, ReadImageTool.NAME]))
+		if dog.accents.reading.visible:
+			assert(dog.accents.print_ink.get_shader_parameter("photo") == (tool == ReadImageTool.NAME))
 		if tool == ReadTool.NAME:
 			read_pitch = dog.motion.frame.look.x
 		if tool == GrepTool.NAME:
@@ -277,6 +279,66 @@ static func shiba_tool_cues_test() -> void:
 			assert(dog.story.cue == Shiba3D.Story.Cue.FOUND)
 	assert(dog.director.calls == samples.size())
 	dog.free()
+	pass
+
+
+## A turn or an inspection stop must not restart the page entrance or
+## run the sheet through the floor or either of the moving front pads.
+static func shiba_page_travel_test() -> void:
+	for tool: String in [ReadTool.NAME, ReadImageTool.NAME]:
+		var dog := create_dog()
+		dog.navigation.rng.seed = 421
+		dog.advance_animation(1.4)
+		dog.on_tool_execution_start(1, tool, tool, {})
+		var page := dog.accents.reading
+		var vertices: PackedVector3Array = page.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var walking := false
+		var stopped := false
+		for i in 300:
+			dog.advance_animation(1.0/30)
+			walking = walking or dog.motion.action == Action.WALK
+			stopped = stopped or dog.motion.action == Action.STAND
+			assert(page.visible and is_equal_approx(dog.motion.page_time, (i+1)/30.0))
+			if i >= 9:
+				assert(page.scale.x > 0.85)
+			var left := dog.actor.paws[0].transform.affine_inverse()
+			var right := dog.actor.paws[1].transform.affine_inverse()
+			for vertex in vertices:
+				var point := page.transform*vertex
+				assert(point.y > 0.0)
+				assert((left*point).length_squared() > 1.0 and (right*point).length_squared() > 1.0)
+		assert(walking and stopped)
+		dog.on_tool_execution_end(1, tool, tool, AgentToolResult.ok("ok"))
+		dog.advance_animation(0.1)
+		assert(not page.visible)
+		dog.free()
+	pass
+
+
+## Reflow the same live job. A tick must not shift the label, and a
+## compact icon must expand into the current title and time on resize.
+static func shiba_caption_resize_test() -> void:
+	var words := Translation.new()
+	words.locale = TranslationServer.get_locale()
+	words.add_message("agent.visuals.shiba.command", "Running")
+	TranslationServer.add_translation(words)
+	var dog := create_dog()
+	dog.on_tool_execution_start(1, "run", BashTool.NAME, {})
+	dog.advance_animation(5.1)
+	var badge := dog.bubble
+	var full := badge.bounds.size
+	assert(not badge.title.is_empty() and badge.timer == "00:05")
+	dog.advance_animation(1.0)
+	assert(badge.timer == "00:06" and badge.bounds.size == full)
+	for edge: int in [80, 152, 160, 224, 576]:
+		dog.size = Vector2.ONE*(edge + 2*Margin.ma_4)
+		dog.advance_animation(1.0/30)
+		var card := Rect2(dog.screen.position + badge.bounds.position, badge.bounds.size)
+		assert(Rect2(Vector2.ZERO, dog.size).grow(-2.0).encloses(card))
+		assert(badge.title.is_empty() == (edge < badge.COMPACT_EDGE))
+	assert(badge.bounds.size == full and badge.timer == "00:06")
+	dog.free()
+	TranslationServer.remove_translation(words)
 	pass
 
 

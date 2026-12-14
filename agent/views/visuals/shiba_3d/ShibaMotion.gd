@@ -67,6 +67,8 @@ class Pose:
 	var shut := 0.0
 	var worry := 0.0
 	var wave := 0.0
+	var wave_turn := 0.0
+	var sniff := 0.0
 	var offer := Vector2.ZERO
 	var lick := Vector2.ZERO
 	var attentive := 0.0
@@ -108,6 +110,8 @@ class Pose:
 		shut = lerpf(a.shut, b.shut, weight)
 		worry = lerpf(a.worry, b.worry, weight)
 		wave = lerpf(a.wave, b.wave, weight)
+		wave_turn = lerpf(a.wave_turn, b.wave_turn, weight)
+		sniff = lerpf(a.sniff, b.sniff, weight)
 		offer = a.offer.lerp(b.offer, weight)
 		lick = a.lick.lerp(b.lick, weight)
 		attentive = lerpf(a.attentive, b.attentive, weight)
@@ -152,7 +156,12 @@ var seat_turn := 0.0
 var transition := 0.0
 var leaving_chase := false
 var exit_turn := 0.0
-var work := Work.NONE
+var work := Work.NONE:
+	set(value):
+		if work != value:
+			page_time = 0.0
+			work = value
+var page_time := 0.0
 var work_look := Vector3.ZERO
 var greeting_age := INF
 var thought_delay := 0.0
@@ -282,6 +291,8 @@ func committed() -> bool:
 
 func advance(delta: float, heading: float = -SIDE_YAW) -> void:
 	age += delta
+	if work in [Work.READ, Work.PHOTO]:
+		page_time += delta
 	# A new request can arrive halfway through the previous celebration.
 	# Acknowledge it right away in the bubble, then wave after landing.
 	if greeting_age > 0.0 or action not in [Action.JUMP, Action.ROLL]:
@@ -499,10 +510,19 @@ func greet(t: float) -> void:
 		target.look.x -= 0.14*perk
 		return
 	var wave := smoothstep(0.09, 0.41, t)*(1.0 - smoothstep(0.69, 1.01, t))
-	target.wave = wave*(1.0 - 0.11*exp(-108.0*pow(t-0.55, 2)))
+	# The elbow leads a pair of waves. Let the wrist follow through
+	# before the paw returns to its original print.
+	var arc := smoothstep(0.24, 0.42, t)*(1.0-smoothstep(0.74, 0.93, t))
+	var beat := (t-0.32)*18.6
+	var swing := sin(beat)*arc
+	target.wave = wave*(1.0 - 0.07*exp(-108.0*pow(t-0.55, 2)))
+	target.wave_turn = 0.29*sin(beat-0.72)*arc
+	target.paws[1] += Vector3(0.106*swing, 0.057*arc-0.038*swing*swing, 0.03*arc)
 	target.body.x -= 0.045*target.wave
 	target.head += Vector3(-0.055, 0.042 - 0.046*nod, 0.0)*perk
 	target.look = target.look.lerp(Vector3(0.15*nod, 0.34, 0.14 - 0.11*nod), perk)
+	target.look.z -= 0.036*swing
+	target.ear_bias += 0.10*sin(beat-1.07)*arc
 	target.glance *= 1.0 - perk
 	target.attentive = maxf(target.attentive, perk)
 	target.tail_open = lerpf(target.tail_open, 0.91, perk)
@@ -604,6 +624,13 @@ func reply(delta: float) -> void:
 	pass
 
 
+## Read left to right, dart back to the margin and continue on the next
+## line. Stopping to study the page must not rewind it under the eyes.
+func scan_page() -> float:
+	var line := fposmod(page_time, 0.93)
+	return smoothstep(0.0, 0.71, line) - smoothstep(0.71, 0.93, line)
+
+
 ## Keep the same walking foot solver while the nose follows a scent,
 ## eyes scan a page, or the dog studies a picture. A different tool can
 ## take over mid-stride, so the neck has its own short transition.
@@ -613,18 +640,24 @@ func inspect_work(delta: float) -> void:
 		Work.SEARCH:
 			var sniff := sin(12.0*age + 0.6*sin(4.8*age))
 			aim = Vector3(0.50 + 0.084*sniff, 0.17*sin(4.8*age), 0.02)
+			target.sniff = (0.5+0.5*sniff)*smoothstep(0.0,0.25,age)
 		Work.READ:
-			var line := fposmod(age, 0.93)
-			var scan := smoothstep(0.0, 0.71, line) - smoothstep(0.71, 0.93, line)
-			aim = Vector3(0.20 + 0.03*scan, 0.32*scan - 0.16, -0.06)
+			var scan := scan_page()
+			aim = Vector3(0.29 + 0.035*scan, 0.32*scan - 0.16, -0.06)
+			target.face.brow_slope *= 0.65
+			target.face.eye_open += Vector2.ONE*0.14
 		Work.PHOTO:
-			aim = Vector3(-0.04, 0.14*sin(2.1*age), 0.32*sin(2.7*age))
+			var tilt := sin(2.7*page_time)
+			aim = Vector3(0.31 + 0.064*tilt, 0.13*sin(2.1*page_time), 0.26*tilt)
+			target.emote(Emotion.CURIOUS, 0.82*smoothstep(0.0,0.30,page_time))
 		Work.WEB:
 			aim = Vector3(-0.12 + 0.07*sin(3.0*age), 0.20*cos(3.1*age), 0.07)
 	work_look = work_look.lerp(aim, 1.0 - exp(-14.0*delta))
 	target.look += work_look
 	target.head.y -= 0.34*work_look.x
 	target.glance = Vector2(0.31*work_look.y, -0.10*work_look.x)
+	if work in [Work.READ, Work.PHOTO]:
+		target.glance.y -= 0.036*smoothstep(0.0,0.23,page_time)
 	target.pant *= 1.0 - smoothstep(0.0, 0.15, work_look.x)
 	pass
 

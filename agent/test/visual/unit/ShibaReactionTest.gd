@@ -171,6 +171,10 @@ static func shiba_waiting_taps_test() -> void:
 	for i in 102:
 		dog.advance_animation(1.0/60)
 		assert(dog.bubble.cue == "wait" and dog.actor.idle.gesture == Shiba3D.Idle.Gesture.NONE)
+		if dog.letter.visible:
+			var size := Shiba3D.Letter.SIZE
+			var corner := dog.letter.transform*Vector3(0.5*size.x, -size.y, 0)
+			assert(Vector2(corner.x, corner.z).length() < dog.camera.size*0.47)
 		var lifted := dog.actor.paws[1].position.y > Motion.FRONT_PAD + 0.05
 		if lifted and not raised:
 			taps += 1

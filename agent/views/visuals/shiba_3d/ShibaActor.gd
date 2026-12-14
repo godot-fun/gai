@@ -13,6 +13,7 @@ const CHEST_RADIUS_Y := 0.755
 const CHEST_DEPTH := 0.72
 const CHEST_HEIGHT := 0.755
 const HEAD_HEIGHT := 1.62
+const NOSE_SIZE := Vector3(0.126, 0.086, 0.081)
 const EAR_X := 0.626
 const EAR_Y := 0.674
 const EAR_Z := -0.04
@@ -80,7 +81,7 @@ func _init() -> void:
 	rig.add_child(tail)
 	chest = part(rig, Part.BODY, Vector3.ZERO, Vector3.ONE)
 	muzzle = part(head, Part.HEAD, Vector3.ZERO, Vector3(1.0, 0.81, 0.8))
-	nose = part(head, Part.NOSE, Vector3(0, -0.14, 0.996), Vector3(0.126, 0.086, 0.081))
+	nose = part(head, Part.NOSE, Vector3.ZERO, NOSE_SIZE)
 	tongue = part(head, Part.TONGUE, Vector3.ZERO, Vector3.ONE)
 	var plume := part(tail, Part.TAIL, Vector3.ZERO, Vector3.ONE)
 	plume.skeleton = ^".."
@@ -131,7 +132,8 @@ func pose(time: float, smug: float, motion: Motion.Pose = null, delta: float = 0
 	head.rotation = Vector3(-0.11, 0.23, tilt) + p.look
 	var soft := dynamics.squash
 	muzzle.scale = Vector3(1.0 + 0.67*soft, 0.81*(1.0-soft), 0.8*(1.0+0.27*soft))
-	nose.position = Vector3(0, -0.14*(1.0-soft), 0.996 + soft*0.22)
+	nose.position = Vector3(0, -0.14*(1.0-soft) + 0.018*p.sniff, 0.996 + soft*0.22 - 0.012*p.sniff)
+	nose.scale = NOSE_SIZE*Vector3(1.0+0.14*p.sniff, 1.0-0.11*p.sniff, 1.0-0.19*p.sniff)
 	if idle.rub > 0.0:
 		rub_cheek(idle.rub, idle.stroke)
 	if behavior.scratch > 0.0:
@@ -315,7 +317,7 @@ func solve_leg(i: int, p: Motion.Pose) -> void:
 		link(lower, elbow, end, lerpf(0.19, 0.164, p.stride))
 		var raised := maxf(p.wave if i == 1 else 0.0, p.offer[i])
 		if raised > 0.0:
-			offer_paw(paws[i], lower, raised, side, p.offer[i])
+			offer_paw(i, p, raised, side)
 	else:
 		# The trailing leg stays extended until that paw comes forward.
 		var thigh := Vector3(0.485*side, 0.39, -0.195)
@@ -333,14 +335,17 @@ func solve_leg(i: int, p: Motion.Pose) -> void:
 
 ## The seated foreleg is a single tapered piece. Turn the pink pads
 ## toward the viewer and keep the wrist behind them as the paw lifts.
-func offer_paw(paw: MeshInstance3D, leg: MeshInstance3D, weight: float, side: float, reach: float) -> void:
+func offer_paw(i: int, p: Motion.Pose, weight: float, side: float) -> void:
+	var paw := paws[i]
 	var arc := sin(PI*weight)
 	paw.position += Vector3(0.56*side, 0.42, 0.29)*weight + Vector3(0, 0.03, 0.16)*arc
-	paw.position += Vector3(0.10, 0.15, 0.065)*reach
+	paw.position += Vector3(0.10, 0.15, 0.065)*p.offer[i]
 	paw.rotation = paw.rotation.lerp(Vector3(-1.39, 0.67, -0.22*side), weight)
+	if i == 1:
+		paw.rotate_object_local(Vector3.UP, p.wave_turn)
 	var shoulder := Vector3(0.26*side, 0.78, 0.41)
-	var wrist := paw.position + Vector3(-0.11*weight*side, 0.07, -0.09)
-	reach_paw(leg, shoulder, wrist, weight)
+	var wrist := paw.position + Vector3(-0.11*weight*side, 0.07, -0.09-0.12*weight)
+	reach_paw(lower_legs[i], shoulder, wrist, weight)
 	pass
 
 

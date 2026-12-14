@@ -22,6 +22,7 @@ const SUPERSAMPLING := 2
 const EXPRESSION_SECONDS := 1.5
 const HOVER_SECONDS := 0.38
 const LOOK_AWAY_SECONDS := 2.4
+const SCROLL_BUTTONS := [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]
 
 var director := Director.new()
 var motion := director.motion
@@ -41,9 +42,10 @@ var hover := 0.0
 var report_until := 0.0
 var last_cursor := Vector2.INF
 var cursor_idle := INF
+var clear_until := 0.0
 var nearby := false
 var app_active := true
-var dwell_origin := Vector2.INF
+var dwell_area := Rect2()
 var dwell_time := 0.0
 
 
@@ -149,8 +151,8 @@ func _process(delta: float) -> void:
 		# Let selecting text, dragging a file and orbiting in the preview
 		# pass without accidentally petting the dog.
 		var available := app_active and Input.get_mouse_button_mask() == 0 and not get_viewport().gui_is_dragging()
-		if app_active and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-			reserve_space(get_local_mouse_position(), 1.4)
+		if app_active and not preview and (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or get_viewport().gui_is_dragging()):
+			make_room(get_local_mouse_position(), 1.4)
 		observe_pointer(screen.get_local_mouse_position() if available else Vector2.INF, delta)
 		advance_animation(delta)
 	pass
@@ -158,13 +160,43 @@ func _process(delta: float) -> void:
 
 ## Look at geometry only. Neither dragging nor typing is consumed by the overlay.
 func _input(event: InputEvent) -> void:
-	if is_processing() and director.running and event is InputEventKey and event.pressed:
+	if preview or not is_processing() or not director.running:
+		return
+	if event is InputEventPanGesture or (event is InputEventMouseButton and event.pressed and event.button_index in SCROLL_BUTTONS):
+		make_room(get_global_transform_with_canvas().affine_inverse()*event.position, 1.1)
+	elif event is InputEventKey and event.pressed:
 		var editor := get_viewport().gui_get_focus_owner()
 		if editor is TextEdit or editor is LineEdit:
 			var point := editor.size*0.5
 			if editor is TextEdit:
 				point = editor.get_caret_draw_pos()
-			reserve_space(get_global_transform_with_canvas().affine_inverse()*(editor.get_global_transform_with_canvas()*point), 2.4)
+			make_room(get_global_transform_with_canvas().affine_inverse()*(editor.get_global_transform_with_canvas()*point), 2.4)
+	pass
+
+
+## The route can take time to clear, or be too short to move at all.
+## Reveal text immediately under a selection, scroll gesture or caret.
+func make_room(point: Vector2, seconds: float) -> void:
+	# Passing drags reveal the text without changing the walking route.
+	if not get_viewport().gui_is_dragging():
+		reserve_space(point, seconds)
+	var local := point-screen.position
+	var under_caption := bubble.visible and bubble.bounds.grow(Margin.ma_2).has_point(local)
+	if under_caption or screen.get_rect().grow(-0.055*screen.size.x).has_point(point):
+		clear_until = maxf(clear_until, elapsed + 0.5*seconds)
+	pass
+
+
+func update_opacity(delta: float) -> void:
+	var clearing := elapsed < clear_until
+	var alpha := move_toward(screen.modulate.a, 0.14 if clearing else 1.0, delta*(9.0 if clearing else 2.8))
+	if screen.modulate.a == alpha:
+		return
+	# The parent owns the run's entrance and exit fades.
+	screen.modulate.a = alpha
+	environment.modulate.a = alpha
+	garden.modulate.a = alpha
+	story.modulate.a = alpha
 	pass
 
 
@@ -191,7 +223,7 @@ func _notification(what: int) -> void:
 func reset_pointer(settle: bool = false) -> void:
 	hover = 0.0
 	dwell_time = 0.0
-	dwell_origin = Vector2.INF
+	dwell_area = Rect2()
 	report_until = 0.0
 	last_cursor = Vector2.INF
 	cursor_idle = INF
@@ -271,17 +303,25 @@ func follow_pointer(offset: Vector2, delta: float) -> bool:
 
 
 ## A deliberate rub should not open the progress bubble halfway through.
-## Measure stillness relative to the head so a moving dog can be followed.
+## Measure the whole excursion relative to the head. A slow reversal
+## passes through its starting point, even though the hand is moving.
 func update_progress_hover(near: bool, offset: Vector2, moved: bool, delta: float) -> void:
 	if companion.reply != Companion.Reply.NONE:
 		report_until = 0.0
-		dwell_time = HOVER_SECONDS
-		dwell_origin = offset
+		dwell_time = HOVER_SECONDS if near else 0.0
+		dwell_area = Rect2(offset, Vector2.ZERO) if near else Rect2()
 		return
-	if not near or (moved and offset.distance_to(dwell_origin) > 0.105):
-		dwell_origin = offset
+	if not near:
 		dwell_time = 0.0
-	if near and dwell_time < HOVER_SECONDS:
+		return
+	if dwell_time == 0.0:
+		dwell_area = Rect2(offset, Vector2.ZERO)
+	elif moved:
+		dwell_area = dwell_area.expand(offset)
+	if dwell_area.size.length() > 0.105:
+		dwell_area = Rect2(offset, Vector2.ZERO)
+		dwell_time = 0.0
+	if dwell_time < HOVER_SECONDS:
 		dwell_time += delta
 		if dwell_time >= HOVER_SECONDS:
 			report_until = elapsed + 1.5
@@ -290,6 +330,7 @@ func update_progress_hover(near: bool, offset: Vector2, moved: bool, delta: floa
 
 func advance_animation(delta: float) -> void:
 	elapsed += delta
+	update_opacity(delta)
 	companion.advance(delta, motion, nearby)
 	motion.interacting = companion.reply != Companion.Reply.NONE and not companion.withdrawing
 	if motion.interacting:
@@ -300,7 +341,9 @@ func advance_animation(delta: float) -> void:
 	if elapsed >= refresh_at:
 		refresh_climate()
 	var rect := screen.get_rect()
-	garden.advance(delta, rect, size)
+	var delivering := director.ending == Action.DELIVER
+	var delivery_age := motion.age if motion.action == Action.DELIVER else 0.0
+	garden.advance(delta, rect, size, delivery_age if delivering else -1.0)
 	var idle := director.running and director.focus == null
 	environment.advance(delta, rect, size, motion, navigation, screen.visible and idle and director.quiet > Director.IDLE_AFTER)
 	var occupied := navigation.trip != Trip.NONE or environment.visitor != World.Visitor.NONE
@@ -316,15 +359,17 @@ func pose_actor(delta: float) -> void:
 	var pose := companion.compose(motion)
 	pose = navigation.compose(pose, motion)
 	pose = environment.compose(pose)
-	pose = story.compose(pose, director)
+	pose = story.compose(pose, director, garden)
 	actor.pose(elapsed, smug, actor.behavior.compose(pose, mind), delta)
 	environment.present(actor, camera, motion, navigation.trip == Trip.EXPLORE or not environment.automatic)
 	story.present(director, actor, camera, environment)
 	actor.set_glow(environment.light)
 	letter.present(motion, actor.head.transform)
+	if garden.seed.visible:
+		garden.seal = environment.project(letter.global_transform*Letter.SEAL, camera)
 	face = camera.unproject_position(actor.head.global_position)/Vector2(stage.size)
-	bubble.present(director, elapsed, face, elapsed < report_until)
-	accents.advance(motion, actor.head, camera, companion)
+	bubble.present(director, elapsed, face, elapsed < report_until, actor.ears, camera)
+	accents.advance(motion, actor, camera, companion)
 	pass
 
 
@@ -339,7 +384,7 @@ func fit_patrol(reset: bool) -> void:
 	garden.visible = screen.visible
 	story.visible = screen.visible
 	screen.size = Vector2.ONE*edge
-	bubble.size = screen.size
+	bubble.fit(screen.size, size)
 	screen.position.y = roundf((size.y - edge)*0.5)
 	travel = available.x - edge
 	var previous := motion.half_route()

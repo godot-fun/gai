@@ -46,6 +46,42 @@ static func shiba_garden_position_test() -> void:
 	pass
 
 
+static func shiba_flower_clearance_test() -> void:
+	var garden := Garden.new()
+	for edge: int in [80, 128, 159, 160, 216, 576]:
+		var bounds := Vector2.ONE*(edge + 2*Margin.ma_4)
+		for count in range(1, Garden.MAX_FLOWERS+2):
+			garden.show_flowers(count)
+			garden.advance(0.45, Rect2(Vector2.ONE*Margin.ma_4, Vector2.ONE*edge), bounds)
+			assert(garden.visible_count > 0 and garden.visible_count <= count and garden.alpha > 0.9)
+			var flower := garden.flower_base(0)
+			assert(flower.x - garden.unit*Garden.HALF_WIDTH >= 2.99)
+			assert(garden.flower_base(garden.visible_count-1).x >= flower.x)
+	garden.free()
+	pass
+
+
+static func shiba_seed_handoff_test() -> void:
+	var dog := Fixtures.create_dog()
+	dog.director.diffs[1] = 3
+	dog.on_agent_end(1, "")
+	var flew := false
+	for i in 107:
+		dog.advance_animation(1.0/30)
+		if dog.garden.seed.visible:
+			flew = true
+			assert(dog.letter.visible and is_zero_approx(dog.motion.frame.grip))
+			assert(dog.garden.seal.is_finite() and is_zero_approx(dog.garden.growth))
+		if dog.garden.growth > 0.0:
+			assert(flew and not dog.garden.seed.visible)
+	assert(dog.garden.growth == 1.0 and dog.garden.flowers == 1)
+	dog.on_agent_start(2)
+	assert(not dog.garden.seed.visible and not dog.garden.growing)
+	dog.free()
+	Fixtures.reset_history()
+	pass
+
+
 static func shiba_garden_lifecycle_test() -> void:
 	for msg: String in ["", "Stop.", "connection failure"]:
 		var dog := Fixtures.create_dog()
