@@ -3,21 +3,17 @@ extends BubbleContainer
 
 ## Image-file result bubble with the source paths and their previews.
 ##
-## A tool round that reads several images shares one entry, so the bubble draws them as a wrapped grid instead
-## of stacking a full-size preview per image. A single image keeps the full preview.
+## A tool round that reads several images shares one entry, so the bubble draws them in rows of shared height
+## instead of stacking a full-size preview per image: the images of a row split the row width by their own aspect,
+## so mixed portrait and landscape images fill the bubble without being cropped or padded. A single image keeps
+## the plain preview.
 
-## Largest single-image preview; a bigger image is scaled down to this box, and a gallery row never gets wider.
-const MAX_PREVIEW_SIZE := Vector2(1024.0, 768.0)
-## A gallery adds one column per image up to this many, then starts a new row.
+## Images a row holds before the next image starts a new one.
 const GALLERY_COLUMNS := 6
-## Cell aspect before the first image has loaded; that image's own aspect replaces it.
-const GALLERY_CELL_ASPECT := 0.75
 
 var session_id: int = -1
-var gallery: GridContainer = null
+var gallery: VBoxContainer = null
 var path_button: LinkButton = null
-## Images the bubble currently draws; picks the single-preview or the gallery cell size.
-var image_count: int = 0
 ## Tile per path, so a refresh only loads the images that arrived since.
 var tiles: Dictionary[String, TextureRect] = {}
 
@@ -55,10 +51,9 @@ func apply(p_session_id: int, entry: ChatEntry) -> void:
 		path_button = FileBubble.create_file_path_button(file_path)
 		header.add_child(path_button)
 
-	gallery = GridContainer.new()
+	gallery = VBoxContainer.new()
 	gallery.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	gallery.add_theme_constant_override("h_separation", Margin.ma_2)
-	gallery.add_theme_constant_override("v_separation", Margin.ma_2)
+	gallery.add_theme_constant_override("separation", Margin.ma_2)
 	gallery.resized.connect(resize_tiles)
 	vbox.add_child(gallery)
 
@@ -71,37 +66,36 @@ func refresh(entry: ChatEntry) -> void:
 	var session := AgentSessionStore.load_session(session_id)
 	var image_paths: Array[String] = []
 	for image_path: String in entry.get_image_paths():
-		# A tile that already holds its texture stays: the grid, its column count and the tile sizes must agree with
-		# the tiles that are really in it, even when the file behind one of them is gone by now.
+		# A tile that already holds its texture stays: the rows and the tile sizes must agree with the tiles that
+		# are really in them, even when the file behind one of them is gone by now.
 		if tiles.has(image_path) or is_visible_image(session, image_path):
 			image_paths.append(image_path)
-	image_count = image_paths.size()
-	gallery.columns = clampi(image_count, 1, GALLERY_COLUMNS)
 	# Each tile tooltips its own path, so the header keeps its path only while it holds a single image.
-	if is_instance_valid(path_button):
-		path_button.visible = image_count <= 1
-	for index in image_paths.size():
-		var image_path := image_paths[index]
+	if path_button != null:
+		path_button.visible = image_paths.size() <= 1
+	for image_path: String in image_paths:
 		if tiles.has(image_path):
 			continue
-		# The node is in the grid right away so the tiles keep read order while the texture is still decoding on a
-		# worker thread.
-		var tile := TextureRect.new()
-		tile.visible = false
-		tile.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		tile.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-		tile.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		tile.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		tile.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-		tile.tooltip_text = image_path
-		tile.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		tile.gui_input.connect(func(event: InputEvent) -> void:
-			var mouse := event as InputEventMouseButton
-			if mouse != null and mouse.pressed and mouse.button_index == MOUSE_BUTTON_LEFT:
-				FileBubble.open_file(image_path))
-		tiles[image_path] = tile
-		gallery.add_child(tile)
-		load_texture(tile, image_path)
+		tiles[image_path] = create_tile(image_path)
+		load_texture(tiles[image_path], image_path)
+	build_rows(image_paths)
+	pass
+
+
+## Splits [param image_paths] into rows of at most [constant GALLERY_COLUMNS]. The tiles survive a rebuild, so this
+## only moves them into their row.
+func build_rows(image_paths: Array[String]) -> void:
+	for row: Node in gallery.get_children():
+		for child: Node in row.get_children():
+			row.remove_child(child)
+		gallery.remove_child(row)
+		row.queue_free()
+	for start in range(0, image_paths.size(), GALLERY_COLUMNS):
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", Margin.ma_2)
+		gallery.add_child(row)
+		for index in range(start, mini(start + GALLERY_COLUMNS, image_paths.size())):
+			row.add_child(tiles[image_paths[index]])
 	resize_tiles()
 	pass
 
@@ -142,31 +136,63 @@ func load_texture(tile: TextureRect, image_path: String) -> void:
 
 
 func resize_tiles() -> void:
-	var gallery_cell := Vector2.ZERO
-	if image_count > 1:
-		# Gallery tiles share one cell: the row is the width the bubble actually got and follows the first image's
-		# aspect, so a round of screenshots spreads over the bubble instead of leaving its right side empty. A tile
-		# is never taller than a full-size preview, which keeps two portrait images from growing the bubble forever.
-		var columns := gallery.columns
-		var gap := float(gallery.get_theme_constant("h_separation"))
-		var cell_aspect := GALLERY_CELL_ASPECT
-		var first_tile := gallery.get_child(0) as TextureRect
-		if first_tile != null and first_tile.texture != null:
-			var first_size := Vector2(first_tile.texture.get_size())
-			cell_aspect = first_size.y / maxf(first_size.x, 1.0)
-		var row_width := gallery.size.x if gallery.size.x > 0.0 else MAX_PREVIEW_SIZE.x
-		var column_width := floorf((row_width - gap * float(columns - 1)) / float(columns))
-		var cell_width := minf(column_width, MAX_PREVIEW_SIZE.y / cell_aspect)
-		gallery_cell = Vector2(cell_width, cell_width * cell_aspect)
-	for child in gallery.get_children():
-		var tile := child as TextureRect
-		if tile == null or tile.texture == null:
-			continue
-		if image_count <= 1:
-			# A single image keeps its own aspect inside the full preview box.
-			var image_size := Vector2(tile.texture.get_size())
-			var preview_scale := minf(1.0, minf(MAX_PREVIEW_SIZE.x / maxf(image_size.x, 1.0), MAX_PREVIEW_SIZE.y / maxf(image_size.y, 1.0)))
-			tile.custom_minimum_size = image_size * preview_scale
-		else:
-			tile.custom_minimum_size = gallery_cell
+	# The row is as wide as the bubble actually got; the widest image tier stands in before the first layout pass.
+	var row_width := gallery.size.x if gallery.size.x > 0.0 else float(ControlSize.image_xxl)
+	for row: HBoxContainer in gallery.get_children():
+		resize_row(row, row_width)
 	pass
+
+
+## A single image keeps its own preview size. A row of them shares one height and splits the row width by each
+## image's aspect, so the row fills the bubble exactly, rounded down to whole pixels.
+func resize_row(row: HBoxContainer, row_width: float) -> void:
+	# Only the tiles that have their texture are on screen, so only they take part in the row.
+	var loaded: Array[TextureRect] = []
+	for child in row.get_children():
+		var tile := child as TextureRect
+		if tile != null and tile.texture != null:
+			loaded.append(tile)
+	if loaded.is_empty():
+		return
+	if loaded.size() == 1:
+		# One image keeps its own pixels, scaled down only until its longer side fits the widest image tier.
+		var image_size := Vector2(loaded[0].texture.get_size())
+		loaded[0].custom_minimum_size = image_size * minf(1.0, float(ControlSize.image_xxl) / maxf(maxf(image_size.x, image_size.y), 1.0))
+		return
+	var aspect_sum := 0.0
+	for tile: TextureRect in loaded:
+		aspect_sum += tile_aspect(tile)
+	var gaps := float(row.get_theme_constant("separation")) * float(loaded.size() - 1)
+	var row_height := minf(floorf((row_width - gaps) / aspect_sum), float(ControlSize.image_xxl))
+	for tile: TextureRect in loaded:
+		tile.custom_minimum_size = Vector2(floorf(row_height * tile_aspect(tile)), row_height)
+	pass
+
+
+## Width / height of the tile's image.
+static func tile_aspect(tile: TextureRect) -> float:
+	var image_size := Vector2(tile.texture.get_size())
+	return maxf(image_size.x, 1.0) / maxf(image_size.y, 1.0)
+
+
+static func create_tile(image_path: String) -> TextureRect:
+	var tile := TextureRect.new()
+	tile.visible = false
+	tile.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	tile.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	tile.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tile.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tile.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	tile.tooltip_text = image_path
+	tile.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	tile.gui_input.connect(on_tile_input.bind(image_path))
+	return tile
+
+
+static func on_tile_input(event: InputEvent, image_path: String) -> void:
+	var mouse := event as InputEventMouseButton
+	if mouse != null and mouse.pressed and mouse.button_index == MOUSE_BUTTON_LEFT:
+		FileBubble.open_file(image_path)
+	pass
+
+

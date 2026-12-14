@@ -1,7 +1,7 @@
 ﻿extends RefCounted
 
-## FileImageBubble — one image keeps the full preview, while the images one entry carries draw as a wrapped grid
-## instead of stacking a full-size preview per image.
+## FileImageBubble — one image keeps the plain preview, while the images one entry carries draw as rows of shared
+## height that fill the bubble without cropping or padding.
 
 const TEST_SESSION_ID := 987654321
 const IMAGE_DIR := "user://file_image_bubble_test"
@@ -15,13 +15,13 @@ static func single_image_keeps_full_preview_test() -> void:
 	var tiles := visible_tiles(bubble)
 	assert(tiles.size() == 1)
 	assert(tiles[0].custom_minimum_size == Vector2(400.0, 300.0))
-	assert(bubble.gallery.columns == 1)
+	assert(bubble.gallery.get_child_count() == 1)
 	assert(bubble.path_button.visible)
 	teardown(host)
 	pass
 
 
-static func round_of_images_draws_one_grid_test() -> void:
+static func round_of_images_draws_one_row_test() -> void:
 	clear_images()
 	var host := add_host()
 	var image_paths: Array[String] = [
@@ -32,20 +32,46 @@ static func round_of_images_draws_one_grid_test() -> void:
 	var bubble := append_entry(host, create_round_entry(image_paths))
 	await wait_for_images(bubble, 3)
 
-	# One bubble for the whole round.
+	# One bubble for the whole round, one row for its three images.
 	assert(host.get_child_count() == 1)
 	var tiles := visible_tiles(bubble)
 	assert(tiles.size() == 3)
-	assert(bubble.gallery.columns == 3)
-	# Three equal cells of one row, following the first image's aspect.
-	var gallery_cell := tiles[0].custom_minimum_size
+	assert(bubble.gallery.get_child_count() == 1)
+	# Same height, widths by each image's own aspect: 4:3 images share the row evenly and it fills the bubble.
+	var row_height := tiles[0].custom_minimum_size.y
 	for tile: TextureRect in tiles:
-		assert(tile.custom_minimum_size == gallery_cell)
-	assert(is_equal_approx(gallery_cell.y / gallery_cell.x, 600.0 / 800.0))
-	# The row fills the bubble instead of stopping at one preview width and leaving the right side empty.
-	assert_row_fills(bubble, gallery_cell, 3)
+		assert(tile.custom_minimum_size.y == row_height)
+		assert(absf(tile.custom_minimum_size.x - row_height * 800.0 / 600.0) < 1.5)
+	assert_row_fills(bubble)
 	# Each tile tooltips its own path, so the header path would only repeat one of them.
 	assert(not bubble.path_button.visible)
+	teardown(host)
+	pass
+
+
+## Mixed portrait and landscape images share one row height and still fill the bubble: the portrait ones get narrow
+## tiles, the landscape ones wide, and nothing is cropped or padded.
+static func mixed_aspect_row_fills_without_padding_test() -> void:
+	clear_images()
+	var host := add_host()
+	var image_paths: Array[String] = [
+		write_image("portrait.png", Vector2i(600, 1100)),
+		write_image("landscape.png", Vector2i(1280, 800)),
+		write_image("portrait_2.png", Vector2i(600, 1100)),
+	]
+	var bubble := append_entry(host, create_round_entry(image_paths))
+	await wait_for_images(bubble, 3)
+
+	var tiles := visible_tiles(bubble)
+	assert(tiles.size() == 3)
+	var row_height := tiles[0].custom_minimum_size.y
+	for tile: TextureRect in tiles:
+		assert(tile.custom_minimum_size.y == row_height)
+	# Each tile keeps its image's aspect, so its rect is exactly what its image is drawn at.
+	assert(absf(tiles[0].custom_minimum_size.x - row_height * 600.0 / 1100.0) < 1.5)
+	assert(absf(tiles[1].custom_minimum_size.x - row_height * 1280.0 / 800.0) < 1.5)
+	assert(tiles[1].custom_minimum_size.x > tiles[0].custom_minimum_size.x)
+	assert_row_fills(bubble)
 	teardown(host)
 	pass
 
@@ -62,16 +88,18 @@ static func refresh_adds_only_the_new_image_test() -> void:
 	entry.append_image_path(write_image("second.png", Vector2i(800, 600)))
 	bubble.refresh(entry)
 	await wait_for_images(bubble, 2)
-	assert(bubble.gallery.get_child_count() == 2)
-	assert(bubble.gallery.columns == 2)
-	# The single preview shrinks into its gallery cell once a second image joins it.
-	assert(visible_tiles(bubble)[0].custom_minimum_size == visible_tiles(bubble)[1].custom_minimum_size)
+	var tiles := visible_tiles(bubble)
+	assert(tiles.size() == 2)
+	assert(bubble.gallery.get_child_count() == 1)
+	# The single preview shrinks into its row once a second image joins it.
+	assert(tiles[0].custom_minimum_size == tiles[1].custom_minimum_size)
+	assert_row_fills(bubble)
 	assert(not bubble.path_button.visible)
 	teardown(host)
 	pass
 
 
-static func gallery_widens_to_six_columns_test() -> void:
+static func a_row_holds_six_images_test() -> void:
 	clear_images()
 	var host := add_host()
 	var image_paths: Array[String] = []
@@ -79,10 +107,18 @@ static func gallery_widens_to_six_columns_test() -> void:
 		image_paths.append(write_image("run_%d.png" % index, Vector2i(800, 600)))
 	var bubble := append_entry(host, create_round_entry(image_paths))
 	await wait_for_images(bubble, 8)
-	# One column per image up to six; the seventh and eighth image share the second row.
-	assert(bubble.gallery.columns == 6)
+	# Six images fill the first row, the seventh and eighth start a second one.
+	var rows := bubble.gallery.get_children()
+	assert(rows.size() == 2)
+	assert(rows[0].get_child_count() == 6)
+	assert(rows[1].get_child_count() == 2)
 	assert(visible_tiles(bubble).size() == 8)
-	assert_row_fills(bubble, visible_tiles(bubble)[0].custom_minimum_size, 6)
+	# Each row fills the width on its own: fewer images share it, so the second row is the taller one.
+	var first_row_height := (rows[0].get_child(0) as TextureRect).custom_minimum_size.y
+	var second_row_height := (rows[1].get_child(0) as TextureRect).custom_minimum_size.y
+	assert(second_row_height > first_row_height)
+	for row: Node in rows:
+		assert_row_fills(bubble, row as HBoxContainer)
 	teardown(host)
 	pass
 
@@ -149,19 +185,18 @@ static func tile_stays_when_its_file_is_gone_test() -> void:
 	var entry := create_round_entry(image_paths)
 	var bubble := append_entry(host, entry)
 	await wait_for_images(bubble, 3)
-	var gallery_cell := visible_tiles(bubble)[0].custom_minimum_size
-	assert(bubble.gallery.columns == 3)
+	assert(bubble.gallery.get_child_count() == 1)
+	assert(visible_tiles(bubble).size() == 3)
 
 	for image_path: String in image_paths:
 		DirAccess.remove_absolute(image_path)
 	bubble.refresh(entry)
 	await settled()
 
-	# One column and single-preview sizes would stack the three tiles at full width — the broken layout.
-	assert(bubble.gallery.columns == 3)
+	# The tiles keep their row; losing the files must not turn the bubble back into single previews.
+	assert(bubble.gallery.get_child_count() == 1)
 	assert(visible_tiles(bubble).size() == 3)
-	for tile: TextureRect in visible_tiles(bubble):
-		assert(tile.custom_minimum_size == gallery_cell)
+	assert_row_fills(bubble)
 	teardown(host)
 	pass
 
@@ -178,7 +213,7 @@ static func repeated_path_is_kept_once_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	assert(visible_tiles(bubble).size() == 1)
-	assert(bubble.gallery.columns == 1)
+	assert(bubble.gallery.get_child_count() == 1)
 	teardown(host)
 	pass
 
@@ -200,10 +235,13 @@ static func create_round_entry(image_paths: Array[String]) -> ChatEntry:
 	return entry
 
 
+## A fixed-width chat list, so a row has a real width to fill instead of shrinking to its own minimum.
 static func add_host() -> Control:
 	var host := VBoxContainer.new()
 	host.add_theme_constant_override("separation", Margin.ma_3)
+	host.custom_minimum_size.x = 1200.0
 	(Engine.get_main_loop() as SceneTree).root.add_child(host)
+	host.size = Vector2(1200.0, 0.0)
 	return host
 
 
@@ -213,10 +251,11 @@ static func append_entry(host: Control, entry: ChatEntry, session_id: int = TEST
 
 static func visible_tiles(bubble: FileImageBubble) -> Array[TextureRect]:
 	var tiles: Array[TextureRect] = []
-	for child in bubble.gallery.get_children():
-		var tile := child as TextureRect
-		if tile != null and tile.texture != null:
-			tiles.append(tile)
+	for row: Node in bubble.gallery.get_children():
+		for child in row.get_children():
+			var tile := child as TextureRect
+			if tile != null and tile.texture != null:
+				tiles.append(tile)
 	return tiles
 
 
@@ -231,11 +270,14 @@ static func wait_for_images(bubble: FileImageBubble, expected: int) -> void:
 	pass
 
 
-## A gallery row takes the whole width the bubble got, gaps included, rounded down to whole pixels.
-static func assert_row_fills(bubble: FileImageBubble, gallery_cell: Vector2, columns: int) -> void:
-	var row_width := gallery_cell.x * float(columns) + float(Margin.ma_2) * float(columns - 1)
+## A row takes the whole width the bubble got, gaps included, rounded down to whole pixels.
+static func assert_row_fills(bubble: FileImageBubble, row: HBoxContainer = null) -> void:
+	var target := row if row != null else bubble.gallery.get_child(0) as HBoxContainer
+	var row_width := float(Margin.ma_2) * float(target.get_child_count() - 1)
+	for child in target.get_children():
+		row_width += (child as TextureRect).custom_minimum_size.x
 	assert(row_width <= bubble.gallery.size.x)
-	assert(row_width + float(columns) > bubble.gallery.size.x)
+	assert(row_width + float(target.get_child_count()) > bubble.gallery.size.x)
 	pass
 
 
