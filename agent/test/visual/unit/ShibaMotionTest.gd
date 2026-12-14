@@ -89,6 +89,135 @@ static func shiba_dig_and_chase_test() -> void:
 	pass
 
 
+## Reproduce the one-bone skinning outside the renderer. Mesh.get_faces()
+## alone would always test the tightly curled rest pose.
+static func tail_vertices(actor: Shiba3D.Actor) -> PackedVector3Array:
+	var piece := actor.tail.get_child(0) as MeshInstance3D
+	assert(piece.get_node(piece.skeleton) == actor.tail)
+	var arrays := piece.mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+	var previous := -1
+	var deform := Transform3D.IDENTITY
+	for i in points.size():
+		var bind := bones[i*4]
+		assert(weights[i*4] == 1.0)
+		if bind != previous:
+			# The detached test actor has no scene-tree skeleton update.
+			var bone := piece.skin.get_bind_bone(bind)
+			assert(actor.tail.get_bone_parent(bone) == -1)
+			deform = actor.tail.get_bone_pose(bone)*piece.skin.get_bind_pose(bind)
+			previous = bind
+		points[i] = deform*points[i]
+	return points
+
+
+## Compare the actual end of the cap in tail space. Rotating the entire
+## tail around the hip cannot satisfy these posture changes.
+static func shiba_tail_posture_test() -> void:
+	var actor := Shiba3D.Actor.new()
+	var motion := Motion.new()
+	motion.advance(0.7)
+	actor.pose(motion.age, 0.0, motion.frame)
+	var curled := tail_vertices(actor)[-1]
+	assert(curled.length() < 0.65)
+	# The head listens on the actor clock, even if idle just restarted.
+	actor.pose(6.9, 0.0, motion.frame)
+	assert(tail_vertices(actor)[-1].y > 0.80)
+	motion.advance(1.9)
+	actor.pose(motion.age, 0.0, motion.frame)
+	assert(tail_vertices(actor)[-1].x > curled.x + 0.35)
+	for action in [Action.ALERT, Action.RUN, Action.SAD, Action.LIE, Action.SLEEP, Action.CHASE]:
+		motion.play(action)
+		motion.advance(1.1)
+		actor.pose(motion.age, 0.0, motion.frame)
+		var tip := tail_vertices(actor)[-1]
+		match action:
+			Action.ALERT:
+				assert(tip.y > 0.8)
+			Action.RUN:
+				assert(tip.x > 0.75 and tip.y < 0.55)
+			Action.SAD, Action.SLEEP:
+				assert(tip.y < -0.20)
+			Action.LIE:
+				assert(tip.y > -0.20 and tip.y < 0.25)
+			Action.CHASE:
+				assert(tip.distance_to(curled) < 0.01)
+	actor.free()
+	pass
+
+
+## Starting a new action midway through another gesture must use the
+## displayed shape as its source, even if the new action also gets cut short.
+static func shiba_tail_interruption_test() -> void:
+	var actor := Shiba3D.Actor.new()
+	var motion := Motion.new()
+	var time := 2.8
+	motion.advance(time)
+	actor.pose(time, 0.0, motion.frame)
+	var tip := tail_vertices(actor)[-1]
+	for action in [Action.SLEEP, Action.THINK, Action.ALERT, Action.RUN, Action.SAD, Action.SPEAK]:
+		motion.play(action)
+		for i in 24:
+			var delta := 0.0 if i == 0 else 1.0/60
+			time += delta
+			motion.advance(delta)
+			actor.pose(time, 0.0, motion.frame)
+			var next := tail_vertices(actor)[-1]
+			assert(next.distance_to(tip) < (0.0001 if i == 0 else 0.16))
+			tip = next
+	actor.free()
+	pass
+
+
+## The dock stays inside the torso while the whole tail clears both thighs.
+## The thigh meshes are unit spheres before the leg solver stretches them.
+static func shiba_tail_clearance_test() -> void:
+	var actor := Shiba3D.Actor.new()
+	var motion := Motion.new()
+	for action: int in [Action.SIT, Action.DIG, Action.WALK, Action.RUN, Action.ROLL, Action.CHASE, Action.LIE, Action.SLEEP, Action.SAD, Action.SIT]:
+		motion.play(action)
+		for i in 32:
+			motion.advance(1.0/30 if action != Action.ROLL else Motion.ROLL_SECONDS/32)
+			actor.pose(motion.age, 0.0, motion.frame)
+			var dock := actor.chest.transform.affine_inverse()*actor.tail.position
+			dock.x /= 1.0 - 0.17*dock.y
+			assert(dock.length() < 0.99)
+			var tail := actor.tail.transform
+			var points := tail_vertices(actor)
+			for point in actor.rig.transform*tail*points:
+				assert(point.y >= 0.0)
+			for j in [2, 3]:
+				var local := actor.upper_legs[j].transform.affine_inverse()*tail
+				for point in points:
+					assert((local*point).length_squared() > 1.0)
+	actor.free()
+	pass
+
+
+## Interrupt a tight turn as the listening tilt starts. Test the actual
+## triangle edges as the cheek passes the returning curl.
+static func shiba_chase_to_think_test() -> void:
+	var actor := Shiba3D.Actor.new()
+	var cheek := actor.muzzle.mesh.generate_triangle_mesh()
+	var indices: PackedInt32Array = actor.meshes[Shiba3D.Actor.Part.TAIL].surface_get_arrays(0)[Mesh.ARRAY_INDEX]
+	var motion := Motion.new()
+	motion.play(Action.CHASE)
+	motion.advance(1.32)
+	motion.play(Action.THINK)
+	for i in 32:
+		motion.advance(1.0/60)
+		actor.pose(6.68 + motion.age, 0.0, motion.frame)
+		var face := actor.head.transform*actor.muzzle.transform
+		var points := face.affine_inverse()*actor.tail.transform*tail_vertices(actor)
+		for j in range(0, indices.size(), 3):
+			for k in 3:
+				assert(cheek.intersect_segment(points[indices[j+k]], points[indices[j+(k+1)%3]]).is_empty())
+	actor.free()
+	pass
+
+
 ## Interrupt both revolutions, including angles close to the +/-PI wrap.
 static func shiba_chase_interruption_test() -> void:
 	var actor := Shiba3D.Actor.new()
@@ -129,6 +258,7 @@ static func shiba_stream_and_inactivity_test() -> void:
 	dog.advance_animation(Director.SLEEP_AFTER - dog.director.quiet + 0.1)
 	dog.advance_animation(0.8)
 	assert(dog.motion.action == Action.SLEEP and is_equal_approx(dog.motion.frame.shut, 1.0))
+	assert(dog.motion.frame.tail_open > 0.99 and dog.motion.frame.tail_drop > 0.99)
 	var chest_y := dog.motion.frame.body.y
 	dog.advance_animation(1.0)
 	assert(not is_equal_approx(chest_y, dog.motion.frame.body.y))
@@ -136,6 +266,7 @@ static func shiba_stream_and_inactivity_test() -> void:
 	assert(dog.motion.action == Action.SPEAK)
 	dog.advance_animation(0.5)
 	assert(is_zero_approx(dog.motion.frame.shut) and is_zero_approx(dog.smug))
+	assert(dog.motion.frame.tail_drop < 0.3)
 	dog.free()
 	pass
 

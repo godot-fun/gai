@@ -3,6 +3,7 @@ extends Node3D
 ## Values are shared with Coat.gdshader.
 enum Part { HEAD, BODY, EAR, PAW, NOSE, TAIL, THIGH, FORELEG, UPPER_LEG }
 const Motion := preload("ShibaMotion.gd")
+const Tail := preload("ShibaTail.gd")
 const COAT := preload("Coat.gdshader")
 const INK := preload("Ink.gdshader")
 const CHEST_WIDTH := 0.65
@@ -22,7 +23,7 @@ var listening_ear: Node3D
 var ears: Array[MeshInstance3D] = []
 var head := Node3D.new()
 var muzzle: MeshInstance3D
-var tail := Node3D.new()
+var tail := Tail.new()
 var paws: Array[MeshInstance3D] = []
 var upper_legs: Array[MeshInstance3D] = []
 var lower_legs: Array[MeshInstance3D] = []
@@ -41,7 +42,9 @@ func _init() -> void:
 	chest = part(rig, Part.BODY, Vector3.ZERO, Vector3.ONE)
 	muzzle = part(head, Part.HEAD, Vector3.ZERO, Vector3(1.0, 0.81, 0.8))
 	part(head, Part.NOSE, Vector3(0, -0.14, 0.996), Vector3(0.126, 0.086, 0.081))
-	part(tail, Part.TAIL, Vector3.ZERO, Vector3.ONE)
+	var plume := part(tail, Part.TAIL, Vector3.ZERO, Vector3.ONE)
+	plume.skeleton = ^".."
+	plume.skin = tail.create_skin_from_rest_transforms()
 	for i in 2:
 		ears.append(part(head, Part.EAR, Vector3.ZERO, Vector3(0.39, 0.515, 0.237)))
 	listening_ear = ears[1]
@@ -57,6 +60,8 @@ func _init() -> void:
 ## Keep the preview orbit independent of the animated spine and roll pivot.
 func pose(time: float, smug: float, motion: Motion.Pose = null) -> void:
 	var p := idle if motion == null else motion
+	if motion == null:
+		idle.rest_tail(time)
 	var turn := Basis(Vector3.UP, p.yaw)
 	var roll := Basis(Vector3.BACK, p.roll)
 	var pivot := Vector3.UP*0.89
@@ -92,11 +97,7 @@ func pose(time: float, smug: float, motion: Motion.Pose = null) -> void:
 	if absf(p.roll) > 0.0001:
 		rig.position += turn*Vector3.LEFT*(0.18*sin(p.roll))
 		ground_roll()
-	var wag := time*4.2 + 0.72*sin(time*1.24) + 0.7*p.wag*sin(time*6.2)
-	var amplitude := 1.0 + (0.9 - 0.55*sit)*p.wag - 0.66*p.down - 0.26*p.asleep - 0.82*p.worry
-	tail.position = Vector3(0.265, 0.42, -0.61).lerp(Vector3(0.08, 0.77, -0.435), p.stand)
-	tail.position += p.body + p.tail_offset + Vector3(0.0, 0.48*p.tilt.x - 0.45*p.down, 0.0)
-	tail.rotation = Vector3(0.0, Motion.STANDING_TAIL_YAW*p.stand + sin(wag)*(0.145 + 0.07*smug)*amplitude, -0.105 + 0.135*cos(wag-0.6)*amplitude + 0.12*smug) + p.tail
+	pose_tail(time, smug, curious, p)
 	var blink := 1.0 - smoothstep(0.0, 0.105, absf(fmod(time, 3.7) - 2.6))
 	var pant := exp(-4.8*pow(fposmod(time + 1.2, 12.0) - 6.0, 2))*sit
 	materials[Part.HEAD].set_shader_parameter("pant", maxf(pant, p.pant) * (1.0 - smug))
@@ -104,6 +105,29 @@ func pose(time: float, smug: float, motion: Motion.Pose = null) -> void:
 	materials[Part.HEAD].set_shader_parameter("sleeping", p.asleep)
 	materials[Part.HEAD].set_shader_parameter("worry", p.worry)
 	materials[Part.HEAD].set_shader_parameter("smug", smug)
+	pass
+
+
+## Anchor the narrow end inside the rump. Offsets use the torso's local
+## coordinates so the tail follows the arch of the back through a dig.
+func pose_tail(time: float, smug: float, curious: float, p: Motion.Pose) -> void:
+	var dock := Vector3(0.38, -0.10, -0.875).lerp(Vector3(0.0, 0.425, -0.72), p.stand)
+	tail.position = chest.transform*(dock + p.tail_offset)
+	var wag := time*4.6 + 0.86*sin(time*1.24) + 0.55*p.wag*sin(time*5.2)
+	var burst := smoothstep(-0.68, 0.88, sin(time*2.13 + sin(time*0.95)))
+	var energy := (0.12 + 0.72*burst + 0.88*p.wag + 0.34*smug)*(1.0 - 0.84*p.worry)
+	energy *= (1.0 - 0.60*p.down)*(1.0 - 0.94*p.asleep)
+	var swing := 0.16*sin(wag)*energy
+	var bounce := lerpf(0.138, 0.068, p.stand)*cos(wag-0.6)*energy
+	tail.rotation = Vector3(0.0, 0.24 + swing, -0.105 + bounce + 0.12*smug) + p.tail
+	# Listen on the same clock as the ear flick, even after a tool call
+	# has reset the action timer. A dejected dog keeps its tail low.
+	var listen := curious*(1.0 - p.worry)
+	var open := lerpf(p.tail_open, 0.94, listen)
+	tail.bend(open, p.tail_drop*(1.0 - listen), wag, energy)
+	var unfurled := smoothstep(0.15, 0.50, open)
+	materials[Part.TAIL].set_shader_parameter("unfurled", unfurled)
+	materials[Part.TAIL].next_pass.set_shader_parameter("unfurled", unfurled)
 	pass
 
 
@@ -188,6 +212,10 @@ func solve_leg(i: int, p: Motion.Pose) -> void:
 	var lower_size := Vector3(0.18, 0.46, 0.19) if front else Vector3.ONE*0.12
 	link(upper, anchor, knee, 0.19 if front else 0.26, p.stand, rest, upper_size, 0.0)
 	link(lower, knee, foot.lerp(knee, 0.105), 0.164, p.stand, rest, lower_size, -0.19 if front else 0.0)
+	if not front:
+		var coat := upper.material_override as ShaderMaterial
+		coat.set_shader_parameter("thigh_to_body", chest.transform.affine_inverse()*upper.transform)
+		coat.set_shader_parameter("seated", 1.0 - p.stand)
 	pass
 
 
@@ -205,21 +233,23 @@ func link(piece: MeshInstance3D, start: Vector3, end: Vector3, radius: float, we
 
 
 func part(parent: Node3D, kind: Part, pos: Vector3, radii: Vector3) -> MeshInstance3D:
+	# Each hip supplies its own transform to the coat shader.
+	var separate_coat := kind == Part.THIGH and materials.has(kind)
 	if not meshes.has(kind):
-		meshes[kind] = spiral() if kind == Part.TAIL else sculpt(kind)
+		meshes[kind] = tail.build_mesh() if kind == Part.TAIL else sculpt(kind)
 		var coat := ShaderMaterial.new()
 		coat.shader = COAT
 		coat.set_shader_parameter("part", kind)
-		if kind == Part.FORELEG or kind == Part.TAIL:
+		if kind in [Part.FORELEG, Part.THIGH, Part.TAIL]:
 			var detail_ink := outline.duplicate() as ShaderMaterial
-			detail_ink.set_shader_parameter("foreleg" if kind == Part.FORELEG else "tail", true)
+			detail_ink.set_shader_parameter(Part.keys()[kind].to_lower(), true)
 			coat.next_pass = detail_ink
 		elif kind != Part.NOSE:
 			coat.next_pass = outline
 		materials[kind] = coat
 	var piece := MeshInstance3D.new()
 	piece.mesh = meshes[kind]
-	piece.material_override = materials[kind]
+	piece.material_override = materials[kind].duplicate() if separate_coat else materials[kind]
 	piece.position = pos
 	piece.scale = radii
 	parent.add_child(piece)
@@ -264,36 +294,4 @@ func sculpt(kind: Part) -> Mesh:
 		surface.add_vertex(points[index])
 	surface.generate_normals()
 	surface.index()
-	return surface.commit()
-
-
-## Sweep a tube along the coil. The last eighth of the rings stay at the tip
-## while their normals turn toward the tangent, closing the hemisphere.
-func spiral() -> Mesh:
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	const STEPS := 64
-	const SIDES := 18
-	for i in STEPS+1:
-		var t := float(i)/STEPS
-		var cap := maxf(0.0, (t - 0.875)*8.0)*PI/2
-		var u := minf(t/0.875, 1.0)
-		var angle := -2.57 + 7.52*u
-		var radial := Vector3(cos(angle), sin(angle), 0)
-		var orbit := 0.565 - 0.427*u
-		var center := Vector3(0.4, 0.58, -0.12*smoothstep(0.0, 0.25, u) - 0.175*smoothstep(0.55, 1.0, u)) + radial*orbit
-		var tangent := (Vector3(-radial.y, radial.x, 0)*orbit*7.52 - radial*0.427).normalized()
-		var outward := tangent.cross(Vector3.BACK)
-		var radius := (0.184 + 0.039*sin(PI*u) - 0.047*smoothstep(0.67, 1.0, u))*sqrt(minf(1.0, 16.0*u))
-		for j in SIDES:
-			var a := TAU*j/SIDES
-			var normal := (outward*cos(a) + Vector3.BACK*sin(a))*cos(cap) + tangent*sin(cap)
-			surface.set_normal(normal)
-			surface.set_uv(Vector2(t, 0.5+0.5*cos(a)))
-			surface.add_vertex(center + normal*radius*Vector3(1.0, 1.0, 1.24))
-			if i > 0:
-				var k := i*SIDES+j
-				var n := i*SIDES+(j+1)%SIDES
-				for index: int in [k-SIDES, n-SIDES, k, k, n-SIDES, n]:
-					surface.add_index(index)
 	return surface.commit()

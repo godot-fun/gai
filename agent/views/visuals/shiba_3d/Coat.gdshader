@@ -17,6 +17,9 @@ uniform float pant;
 uniform float smug;
 uniform float sleeping;
 uniform float worry;
+uniform float seated;
+uniform float unfurled;
+uniform mat4 thigh_to_body;
 uniform vec3 ginger : source_color = vec3(0.975,0.478,0.147);
 uniform vec3 milk : source_color = vec3(1.0,0.94,0.805);
 uniform vec3 ink : source_color = vec3(0.215,0.085,0.055);
@@ -26,6 +29,15 @@ varying float sole_visibility;
 
 void vertex() {
 	p = VERTEX;
+	if (part == THIGH) {
+		// Blend into the tapered torso where the hip enters the coat.
+		vec3 q = (thigh_to_body * vec4(p, 1.0)).xyz;
+		float width = 1.0 - 0.17*q.y;
+		q.x /= width;
+		vec3 n = vec3(q.x/width, q.y + 0.17*q.x*q.x/width, q.z);
+		float blend = (1.0-seated)*smoothstep(-0.42, 0.24, p.y)*(1.0-smoothstep(0.98, 1.23, length(q)));
+		NORMAL = normalize(mix(NORMAL, normalize(transpose(mat3(thigh_to_body))*n), blend));
+	}
 	// The pads only come into view when the sole tilts toward the camera.
 	sole_visibility = part == PAW ? smoothstep(-0.04,0.16,-normalize(MODELVIEW_MATRIX[1].xyz).z) : 0.0;
 }
@@ -140,7 +152,7 @@ void fragment() {
 		vec2 knee = vec2(abs(p.x), p.y);
 		float line = length((knee - vec2(0.94,-0.19))*vec2(1.34,0.91))-0.57;
 		float fold = mask(abs(line)-0.041)*smoothstep(0.0,0.18,p.y)*(1.0-smoothstep(0.7,0.93,knee.x));
-		c = mix(c,ink,0.74*fold*step(0.0,p.z));
+		c = mix(c,ink,0.74*fold*step(0.0,p.z)*smoothstep(0.3,1.0,seated));
 	} else if (part == FORELEG) {
 		c = mix(c,milk,mask(p.y+0.43+0.07*p.x*p.x));
 		float seam = 1.0-smoothstep(0.46,0.56,NORMAL.z);
@@ -148,7 +160,9 @@ void fragment() {
 	} else if (part == TAIL) {
 		float tufts = max(0.0,1.0-abs(UV.x-0.296)*64.0) + max(0.0,1.0-abs(UV.x-0.334)*56.0);
 		tufts += max(0.0,1.0-abs(UV.x-0.588)*44.0);
-		c = mix(c,milk,mask(UV.y-0.54-0.52*smoothstep(0.71,0.91,UV.x)-0.19*tufts));
+		float stripe = mix(0.52, 0.26, unfurled);
+		float inner = stripe*smoothstep(0.07,0.225,UV.x) + (1.07-stripe)*smoothstep(0.64,0.85,UV.x);
+		c = mix(c,milk,mask(UV.y-inner-0.15*tufts));
 	}
 	float key = dot(normalize(NORMAL),normalize(vec3(-0.5,0.78,0.63)));
 	if (part == HEAD) {

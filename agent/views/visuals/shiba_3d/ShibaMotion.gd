@@ -21,7 +21,7 @@ const FRONT_PAD := 0.145
 const REAR_PAD := 0.131
 const SIDE_YAW := 1.15
 const VIEW_YAW := -0.59
-const STANDING_TAIL_YAW := 1.24
+const TAIL_SWEEP := 1.0
 const MAX_TURN_SPEED := 5.8
 
 
@@ -37,7 +37,11 @@ class Pose:
 	var head := Vector3.ZERO
 	var look := Vector3.ZERO
 	var tail := Vector3.ZERO
+	## Relative to the torso's radii and axes, before the tail swings.
 	var tail_offset := Vector3.ZERO
+	## Unwinding and lowering are independent. An open tail can still stand tall.
+	var tail_open := 0.0
+	var tail_drop := 0.0
 	var ears := 0.0
 	var wag := 0.0
 	var pant := 0.0
@@ -46,7 +50,9 @@ class Pose:
 	var paws: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 	var toes := Vector4.ZERO
 
-	func mix_from(a: Pose, b: Pose, weight: float) -> void:
+	func mix_from(a: Pose, b: Pose, weight: float, tail_weight: float = -1.0) -> void:
+		if tail_weight < 0.0:
+			tail_weight = weight
 		stand = lerpf(a.stand, b.stand, weight)
 		down = lerpf(a.down, b.down, weight)
 		asleep = lerpf(a.asleep, b.asleep, weight)
@@ -59,6 +65,8 @@ class Pose:
 		look = a.look.lerp(b.look, weight)
 		tail = a.tail.lerp(b.tail, weight)
 		tail_offset = a.tail_offset.lerp(b.tail_offset, weight)
+		tail_open = lerpf(a.tail_open, b.tail_open, tail_weight)
+		tail_drop = lerpf(a.tail_drop, b.tail_drop, tail_weight)
 		ears = lerpf(a.ears, b.ears, weight)
 		wag = lerpf(a.wag, b.wag, weight)
 		pant = lerpf(a.pant, b.pant, weight)
@@ -67,6 +75,15 @@ class Pose:
 		toes = a.toes.lerp(b.toes, weight)
 		for i in PAWS:
 			paws[i] = a.paws[i].lerp(b.paws[i], weight)
+		pass
+
+	## Loosen the curl beside the haunch. Vary both the length of the
+	## pause and how far each sweep settles toward the floor.
+	func rest_tail(time: float) -> void:
+		var sweep := 0.5 - 0.5*cos(0.79*time + 0.74*sin(0.58*time))
+		var relax := smoothstep(-0.86, 0.93, sin(1.93*time - 0.69))
+		tail_open = smoothstep(0.37, 0.96, sweep)
+		tail_drop = (0.40 + 0.46*relax)*smoothstep(0.50, 1.0, sweep)
 		pass
 
 
@@ -150,12 +167,14 @@ func advance(delta: float, heading: float = -SIDE_YAW) -> void:
 	target.mix_from(neutral, neutral, 1.0)
 	match action:
 		Action.SIT:
+			target.rest_tail(age)
 			if source.stand > 0.5:
 				target.yaw = clampf(angle_difference(0.0, source.yaw)*0.6, -0.09, 0.42)
 				target.look.y = -target.yaw*0.7
 		Action.STAND:
 			target.stand = 1.0
 			target.wag = 0.45
+			target.tail_open = 0.35 + 0.24*sin(2.5*age)
 			if source.stand < 0.001:
 				for i in 2:
 					target.paws[i] = source.paws[i]
@@ -174,12 +193,15 @@ func advance(delta: float, heading: float = -SIDE_YAW) -> void:
 		Action.THINK:
 			target.look = Vector3(-0.14 + 0.08*sin(2.7*age), 0.14*sin(1.82*age), 0.29*cos(1.82*age))
 			target.ears = -0.12 * sin(age*4.0)
+			target.tail_open = 0.49 + 0.18*sin(2.7*age - 0.6)
 		Action.SPEAK:
 			var beat := 0.5 - 0.5*cos(12.0*age)
 			target.look = Vector3(0.085*beat, 0.13, -0.065*cos(3.0*age))
 			target.pant = 0.28 + 0.55*beat
 			target.tail.y = 0.14
 			target.wag = 0.8
+			target.tail_open = 0.62 + 0.19*sin(3.0*age - 0.3)
+			target.tail_drop = 0.19 + 0.10*sin(6.0*age)
 		Action.NOD:
 			if standing_reply:
 				target.stand = 1.0
@@ -187,6 +209,7 @@ func advance(delta: float, heading: float = -SIDE_YAW) -> void:
 				target.look.y = -0.42 if sin(target.yaw + VIEW_YAW) > 0.0 else 0.14
 			target.look.x = 0.34*sin(PI*clampf(age/0.52, 0.0, 1.0))
 			target.wag = 0.9
+			target.tail_open = 0.84 - 0.52*smoothstep(0.32, 0.7, age)
 		Action.ALERT:
 			if standing_reply:
 				target.stand = 1.0
@@ -195,13 +218,17 @@ func advance(delta: float, heading: float = -SIDE_YAW) -> void:
 			target.look = Vector3(-0.09, 0.04, -0.2)
 			target.ears = 0.48
 			target.worry = 0.5
+			target.tail_open = 1.0
 		Action.SAD:
 			target.look = Vector3(0.34, -0.12, -0.14)
 			target.head.y = -0.12
 			target.ears = 0.68
-			target.tail.z = -0.18
+			target.tail.y = 0.06
+			target.tail_open = 1.0
+			target.tail_drop = 1.0
 			target.shut = 0.24
 			target.worry = 1.0
+	target.tail.y += TAIL_SWEEP*target.stand
 	blend_pose(delta)
 	pass
 
@@ -215,7 +242,13 @@ func blend_pose(delta: float) -> void:
 	var yaw := frame.yaw
 	var neck := frame.look.y
 	var tail := frame.tail.y
-	frame.mix_from(source, target, weight)
+	# The tuft finishes the gesture after the hips settle. Tuck it early
+	# before rolling onto the back or turning the muzzle toward the tail.
+	var unfurl := 0.43 if action in [Action.ROLL, Action.CHASE, Action.ALERT] else 0.56
+	if action == Action.SAD:
+		unfurl = 0.68
+	var tail_weight := smoothstep(0.0, maxf(transition, unfurl), age)
+	frame.mix_from(source, target, weight, tail_weight)
 	settle_feet(weight)
 	if leaving_chase and age < transition:
 		# Keep following the same arc even if a moving heading crosses PI.
@@ -229,6 +262,13 @@ func blend_pose(delta: float) -> void:
 		var step := delta*MAX_TURN_SPEED
 		frame.yaw = rotate_toward(yaw, frame.yaw, step)
 		frame.look.y = move_toward(neck, frame.look.y, step)
+		# Let the tail follow the rising hips. On an interrupted chase,
+		# free the muzzle before the head turns back over the shoulder.
+		if source.stand < 0.001 and action in [Action.WALK, Action.RUN, Action.DIG, Action.JUMP]:
+			frame.tail.y = lerpf(source.tail.y, target.tail.y, smoothstep(0.0, 0.38, age))
+		elif source.stand > 0.5 and target.stand < 0.001:
+			var settle := 0.26 if leaving_chase else 0.40
+			frame.tail.y = lerpf(source.tail.y, target.tail.y, smoothstep(0.0, settle, age))
 		frame.tail.y = move_toward(tail, frame.tail.y, step)
 	if first_stride and travel > 0.0 and age < 0.30:
 		push_off()
@@ -305,11 +345,6 @@ func settle_feet(weight: float) -> void:
 		# Push up on the front paws while bringing the hocks back under the hips.
 		for i in [2, 3]:
 			frame.paws[i].y += 0.31*(1.0 - weight)
-	if source.stand < 0.001 and action in [Action.WALK, Action.RUN, Action.DIG, Action.JUMP] and age < 0.38:
-		# The coil follows the rising hips. Move it back while it passes the cheek.
-		var lag := frame.stand - smoothstep(0.0, 0.38, age)
-		frame.tail.y -= lag*STANDING_TAIL_YAW
-		frame.tail_offset.z -= 0.32*lag*(1.0 - smoothstep(0.07, 0.15, age))
 	if action == Action.SIT and source.stand > 0.5 and age < transition:
 		# Catch the stop with the forelegs before folding the hocks forward.
 		var land := smoothstep(0.0, 0.105, age)
@@ -320,10 +355,6 @@ func settle_feet(weight: float) -> void:
 			frame.paws[i].y = source.paws[i].y*(1.0 - land)
 			frame.toes[i] = source.toes[i]*(1.0 - land)
 			frame.paws[i+2].y += 0.14*fold
-	if action == Action.SIT and source.stand > 0.5 and age < 0.40:
-		var initial := source.tail.y + source.stand*STANDING_TAIL_YAW
-		frame.tail.y = lerpf(initial, target.tail.y, smoothstep(0.0, 0.40, age)) - frame.stand*STANDING_TAIL_YAW
-		frame.tail_offset.x -= 0.115*pow(sin(PI*age/0.40), 2)
 	var settle := action in [Action.LIE, Action.SLEEP] and source.stand > 0.5
 	if (settle or (action == Action.JUMP and source.lift > 0.0)) and age < transition:
 		var plant := smoothstep(0.0, 0.18 if settle else 0.145, age)
@@ -410,7 +441,9 @@ func gait(t: float, running: bool, heading: float) -> void:
 		target.tilt.x = 0.18*sin(a + 0.35)
 		target.head.y = -0.095 - 0.085*sin(a) + 0.029*spring - target.lift
 		target.head.z = 0.075*cos(a)
-		target.tail_offset.z = -0.048*(1.0 - cos(a))
+		target.tail.z = -0.076*cos(a)
+		target.tail_open = 1.0
+		target.tail_drop = 0.49 + 0.065*cos(a - 0.9)
 		target.look = Vector3(0.055*sin(a), -0.12, 0.025*cos(a))
 		target.ears = 0.24 + 0.18*cos(a)
 		target.pant = 0.94
@@ -425,6 +458,7 @@ func gait(t: float, running: bool, heading: float) -> void:
 				target.paws[i].z = target.paws[i].y*(1.4*swing - 0.32 if i < 2 else 1.4*swing - 1.08)
 		target.body = Vector3(-0.066*sin(a), 0.033*cos(a*2.0), 0.0)
 		target.tilt = Vector3(0.042*cos(2.0*a), -0.082*sin(a), 0.046*sin(a))
+		target.tail_open = 0.46 + 0.11*sin(a - 0.85)
 		target.head = Vector3(-0.024*sin(a - 0.32), -0.032 + 0.027*cos(a*2.0-0.9), 0.02*sin(a))
 		target.look = Vector3(0.031*cos(2.0*a-0.79), 0.08*sin(a), 0.054*sin(a-0.6))
 		target.pant = 0.36
@@ -472,6 +506,9 @@ func jump(t: float) -> void:
 	target.pant = tuck
 	target.shut = smoothstep(0.6, 0.86, tuck)
 	target.wag = 0.75
+	var float_tail := smoothstep(0.18, 0.55, t)*(1.0 - smoothstep(0.66, 1.13, t))
+	target.tail_open = 0.38 + 0.62*float_tail
+	target.tail_drop = 0.40*float_tail
 	var release := smoothstep(0.20, 0.30, t)*(1.0 - smoothstep(0.30, 0.49, t))
 	var follow := smoothstep(0.7, 0.88, t)*(1.0 - smoothstep(0.88, 0.98, t))
 	for i in PAWS:
@@ -505,7 +542,7 @@ func roll_over(t: float) -> void:
 	target.pant = 0.53*tuck
 	var back := 0.5 - 0.5*cos(target.roll)
 	target.body.y += 0.32*back
-	target.tail_offset = Vector3(0.0, -0.12, -0.053)*back
+	target.tail_offset = Vector3(0.0, -0.40, 0.05)*back
 	for i in PAWS:
 		var front := i < 2
 		var phase := 16.0*t - (0.0 if front else 1.45)
@@ -525,7 +562,8 @@ func dig(t: float) -> void:
 	target.tilt = Vector3(0.43, 0.0, -0.09*sin(TAU*cycle))
 	target.head = Vector3(0.025*sin(TAU*cycle), -0.196 + 0.045*beat, 0.02)
 	target.look = Vector3(0.54 + 0.018*beat, -0.51 if dig_right else 0.05, 0.045*sin(TAU*cycle))
-	target.tail.z = 0.15
+	target.tail.z = 0.07
+	target.tail_open = 0.50 + 0.19*sin(TAU*cycle*0.5 - 1.35)
 	target.ears = 0.24 - 0.11*beat
 	target.wag = 1.0
 	for i in 2:
@@ -561,7 +599,7 @@ func chase(t: float) -> void:
 	target.head = Vector3(0.213, -0.064 - 0.029*cos(6.0*turn), 0.055)*curl
 	target.look = Vector3(0.22, 1.97 + 0.12*sin(2.0*turn), -0.21)*curl
 	target.tail = Vector3(0.0, -1.46, 0.02)*curl
-	target.tail_offset = Vector3(0.153, 0.22, -0.326)*curl
+	target.tail_offset = Vector3(0.16, 0.11, 0.0)*curl
 	target.ears = 0.33*curl
 	target.wag = 0.94
 	target.pant = curl
@@ -593,6 +631,10 @@ func lie_down(t: float, sleeping: bool) -> void:
 	target.look = Vector3(0.18, 0.08, -0.1) if sleeping else Vector3(-0.05, 0.13, 0.18)
 	target.look.y -= 0.46*smoothstep(-0.3, 0.6, heading)
 	target.ears = 0.41 if sleeping else 0.16
-	target.tail = Vector3(0.0, -0.61, -0.22)
+	target.tail.y = -0.50
+	target.tail.z = -0.075*target.asleep
+	target.tail_open = 1.0
+	target.tail_drop = 1.0 if sleeping else 0.79 + 0.05*sin(2.25*t)
+	target.tail_offset.y = 0.155
 	target.shut = target.asleep
 	pass
