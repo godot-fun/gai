@@ -59,7 +59,7 @@ func refresh(entry: ChatEntry) -> void:
 ## A browser screenshot is large, so it is decoded on a worker thread and attached when it arrives — unless
 ## the bubble is gone by then.
 static func append_screenshot(parent: VBoxContainer, entry: ChatEntry) -> void:
-	var screenshot_path: String = entry.details.get(AgentToolResult.DETAIL_SCREENSHOT_PATH, "")
+	var screenshot_path: String = entry.details.get(ChatEntry.DETAIL_SCREENSHOT_PATH, "")
 	if StringUtils.is_blank(screenshot_path) or not FileAccess.file_exists(screenshot_path):
 		return
 	var preview_texture := await ResourceHelper.async_load(screenshot_path) as Texture2D

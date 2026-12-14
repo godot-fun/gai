@@ -6,26 +6,10 @@ extends RefCounted
 ## Two independent payloads travel together here:
 ## - [member content] — the raw text handed back to the LLM as the tool message body.
 ## - [member details] — presentation-only data used by the UI to render the result bubble
-##   (optional file changed-line counts, file path, custom title/body).
+##   (optional file changed-line counts, file path, custom title/body). It is handed straight to
+##   [member ChatEntry.details], so the keys themselves are declared by [ChatEntry].
 ##
 ## Tools should always be built through [method ok] / [method error] so both payloads stay consistent.
-
-
-# ---------------------------------------------------------------------------
-# Detail keys — dictionary keys of [member details]
-# ---------------------------------------------------------------------------
-
-## Bubble title; defaults to [constant ChatEntry.TITLE_RESULT].
-const DETAIL_TITLE := "title"
-## Bubble body text; usually mirrors [member content] but may be shorter/different for display.
-const DETAIL_BODY := "body"
-const DETAIL_SCREENSHOT_PATH := "screenshot_path"
-
-## For tool call
-const DETAIL_FILE_LINES_ADDED := "file_lines_added"
-const DETAIL_FILE_LINES_REMOVED := "file_lines_removed"
-const DETAIL_FILE_PATH := "file_path"
-const DETAIL_FILE_MESSAGE := "file_message"
 
 
 # ---------------------------------------------------------------------------
@@ -36,7 +20,8 @@ const DETAIL_FILE_MESSAGE := "file_message"
 var content: String = ""
 ## True when the tool failed; the loop surfaces this back to the model as a failed tool call.
 var is_error: bool = false
-## UI-only metadata keyed by the DETAIL_* constants above. Values are strings because every entry is display text.
+## UI-only metadata keyed by [constant ChatEntry.DETAIL_TITLE] and the other entry detail keys.
+## Values are strings because every entry is display text.
 var details: Dictionary[String, String] = {}
 ## Messages injected after every tool result from the assistant turn has been appended.
 ## Image tools use this to return model-readable user image blocks without nesting an LLM call.
@@ -57,15 +42,15 @@ func _init(_content: String = "", _is_error: bool = false, _details: Dictionary[
 ## Generic bubble: custom title plus a body copy of the tool output.
 static func ui_details(title: String, body: String = StringUtils.EMPTY) -> Dictionary[String, String]:
 	return {
-		DETAIL_TITLE: title,
-		DETAIL_BODY: body,
+		ChatEntry.DETAIL_TITLE: title,
+		ChatEntry.DETAIL_BODY: body,
 	}
 
 
 static func ui_web_details(title: String, body: String, screenshot_path: String) -> Dictionary[String, String]:
 	var result := ui_details(title, body)
 	if StringUtils.is_not_blank(screenshot_path):
-		result[DETAIL_SCREENSHOT_PATH] = screenshot_path
+		result[ChatEntry.DETAIL_SCREENSHOT_PATH] = screenshot_path
 	return result
 
 
@@ -74,22 +59,22 @@ static func ui_web_details(title: String, body: String, screenshot_path: String)
 static func ui_file_change_details(lines_added: int, lines_removed: int, path: String = StringUtils.EMPTY, message: String = StringUtils.EMPTY) -> Dictionary[String, String]:
 	var result := ui_details(ChatEntry.TITLE_RESULT)
 	if lines_added >= 0:
-		result[DETAIL_FILE_LINES_ADDED] = str(lines_added)
+		result[ChatEntry.DETAIL_FILE_LINES_ADDED] = str(lines_added)
 	if lines_removed >= 0:
-		result[DETAIL_FILE_LINES_REMOVED] = str(lines_removed)
+		result[ChatEntry.DETAIL_FILE_LINES_REMOVED] = str(lines_removed)
 	if StringUtils.is_not_blank(path):
-		result[DETAIL_FILE_PATH] = path
+		result[ChatEntry.DETAIL_FILE_PATH] = path
 	if StringUtils.is_not_blank(message):
-		result[DETAIL_FILE_MESSAGE] = message
+		result[ChatEntry.DETAIL_FILE_MESSAGE] = message
 	return result
 
 ## File bubble without change counts, such as reads and file-related errors.
 static func ui_file_details(path: String = StringUtils.EMPTY, message: String = StringUtils.EMPTY) -> Dictionary[String, String]:
 	var result := ui_details(ChatEntry.TITLE_RESULT)
 	if StringUtils.is_not_blank(path):
-		result[DETAIL_FILE_PATH] = path
+		result[ChatEntry.DETAIL_FILE_PATH] = path
 	if StringUtils.is_not_blank(message):
-		result[DETAIL_FILE_MESSAGE] = message
+		result[ChatEntry.DETAIL_FILE_MESSAGE] = message
 	return result
 
 # ---------------------------------------------------------------------------

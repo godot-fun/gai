@@ -34,6 +34,22 @@ const TITLE_ASSET_DIFF := "Asset Changes"
 const TITLE_ERROR := "Error"
 const TITLE_COMPACTION := "Context Summary"
 
+# ---------------------------------------------------------------------------
+# [member details] — presentation-only keys, persisted with the entry
+# ---------------------------------------------------------------------------
+
+## Title and body of the original tool output; the entry keeps the same values in [member title] and
+## [member body].
+const DETAIL_TITLE := "title"
+const DETAIL_BODY := "body"
+const DETAIL_SCREENSHOT_PATH := "screenshot_path"
+
+## File and image results: change counts, path, and the badge text shown when the tool failed.
+const DETAIL_FILE_LINES_ADDED := "file_lines_added"
+const DETAIL_FILE_LINES_REMOVED := "file_lines_removed"
+const DETAIL_FILE_PATH := "file_path"
+const DETAIL_FILE_MESSAGE := "file_message"
+
 const DETAIL_CHECKPOINT := "checkpoint"
 const DETAIL_GIT_DIFF_PATCH := "git_diff_patch"
 const DETAIL_GIT_DIFF_REVERTED := "git_diff_reverted"
@@ -60,6 +76,23 @@ func _init(
 	body = _body
 	details = _details
 	pass
+
+
+## Images an image-tool entry shows: its [member body] holds one path per line, since a tool round that reads
+## several images shares one entry — and one bubble — instead of opening one per image.
+func get_image_paths() -> Array[String]:
+	var image_paths: Array[String] = []
+	image_paths.assign(body.split(FileUtils.NEWLINE_LF, false))
+	return image_paths
+
+
+## Adds another image of the same round to this entry's paths; false when it is blank or already there. A path
+## carries its whole folder and extension, so a plain substring test is the same file twice.
+func append_image_path(image_path: String) -> bool:
+	if StringUtils.is_blank(image_path) or body.contains(image_path):
+		return false
+	body = image_path if StringUtils.is_blank(body) else body + FileUtils.NEWLINE_LF + image_path
+	return true
 
 
 func open_full_view() -> void:
