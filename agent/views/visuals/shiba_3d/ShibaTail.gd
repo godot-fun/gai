@@ -6,10 +6,12 @@ const STEPS := 56
 const CAP_RINGS := 8
 const LAST_RING := STEPS + CAP_RINGS
 const SIDES := 24
+const WRAP_TIP := Vector3(1.73, -0.16, 0.66)
 
 var spine := PackedVector3Array()
 var coil := PackedVector3Array()
 var open_angles := PackedVector3Array()
+var wrap_links := PackedVector3Array()
 var heading := NAN
 var velocity := 0.0
 var lag := 0.0
@@ -17,6 +19,7 @@ var lag := 0.0
 
 func _init() -> void:
 	var tangent_angle := 0.0
+	var last := Vector3.ZERO
 	for i in STEPS+1:
 		add_bone("Tail%d" % i)
 		spine.append(rest_point(float(i)/STEPS))
@@ -33,6 +36,11 @@ func _init() -> void:
 		var trailing := 0.14 + 0.55*sin(TAU*u) + 0.83*u
 		var low := 0.12 - 1.22*smoothstep(0.015, 0.46, u) + 1.42*smoothstep(0.50, 0.94, u)
 		open_angles.append(Vector3(raised, trailing, low))
+		# The resting plume rounds the haunch, dips to the floor, then
+		# curls back under the chin. Cache each link in dock coordinates.
+		var point := Vector3.ZERO.bezier_interpolate(Vector3(0.05, -0.34, 0.98), Vector3(1.21, -0.55, 1.34), WRAP_TIP, float(i)/STEPS)
+		wrap_links.append(point - last)
+		last = point
 	for i in STEPS+1:
 		var frame := section(i)
 		set_bone_rest(i, frame)
@@ -79,7 +87,7 @@ func follow_turn(target: float, delta: float) -> void:
 
 ## Integrate the bend from the hip outwards. A wave of flex reaches
 ## the pale tuft after the root has already changed direction.
-func bend(open: float, drop: float, phase: float, energy: float) -> void:
+func bend(open: float, drop: float, phase: float, energy: float, wrap: float = 0.0, chin: Vector3 = Vector3.ZERO) -> void:
 	# Quadratic interpolation keeps the tip's velocity continuous through
 	# horizontal, particularly as a running dog settles down to sleep.
 	var up := 1.0 - drop
@@ -89,6 +97,8 @@ func bend(open: float, drop: float, phase: float, energy: float) -> void:
 	# clearing the haunch so the first few rings stay above the knee.
 	var release := open*(2.0 - open)
 	var arc := 0.94*release*(1.0 - release)
+	var mirror := Vector3(1.0, 1.0, -signf(wrap))
+	var offset := chin - WRAP_TIP*mirror
 	for i in STEPS:
 		var u := (i+0.5)/STEPS
 		var link := coil[i]
@@ -98,7 +108,13 @@ func bend(open: float, drop: float, phase: float, energy: float) -> void:
 		var length := lerpf(link.y, reach, release)
 		var side := lerpf(link.z, (-0.06 - 0.15*posture.x + 0.21*energy*u*cos(wave))/STEPS, release)
 		var segment := Vector3(cos(angle)*length, sin(angle)*length, side)
-		spine[i+1] = spine[i] + segment.rotated(Vector3.UP, lag*u*u*(1.0-0.8*drop))
+		segment = segment.rotated(Vector3.UP, lag*u*u*(1.0-0.8*drop))
+		if wrap != 0.0:
+			# Distribute the chin correction along the curve with the
+			# derivative of smoothstep, keeping both end tangents intact.
+			var curled := wrap_links[i]*mirror + offset*(6.0*u*(1.0-u)/STEPS)
+			segment = segment.lerp(curled, absf(wrap))
+		spine[i+1] = spine[i] + segment
 	for i in STEPS+1:
 		set_bone_pose(i, section(i))
 	pass

@@ -7,8 +7,11 @@ const Accents := preload("ShibaAccents.gd")
 const Letter := preload("ShibaLetter.gd")
 const Bubble := preload("ShibaBubble.gd")
 const Motion := preload("ShibaMotion.gd")
+const Profile := Motion.Profile
+const Member := Profile.Member
 const Action := Motion.Action
 const Director := preload("ShibaDirector.gd")
+const Edge := preload("ShibaEdge.gd")
 const Companion := preload("ShibaCompanion.gd")
 const Mind := preload("ShibaMind.gd")
 const Navigation := Director.Navigation
@@ -17,17 +20,20 @@ const World := preload("ShibaEnvironment.gd")
 const Story := preload("ShibaStory.gd")
 const Garden := preload("ShibaGarden.gd")
 const DISPLAY_EDGE := 576
-const MIN_EDGE := 80
+const MIN_EDGE := Edge.MIN_EDGE
 const SUPERSAMPLING := 2
 const EXPRESSION_SECONDS := 1.5
 const HOVER_SECONDS := 0.38
 const LOOK_AWAY_SECONDS := 2.4
+const HEAD_RADIUS := Vector2(0.26, 0.21)
 const SCROLL_BUTTONS := [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]
 
 var director := Director.new()
 var motion := director.motion
 var mind := director.mind
 var navigation := director.navigation
+var edge_act := Edge.new()
+var patrol_rect := Rect2()
 var companion := Companion.new()
 var refresh_at := 0.0
 var display_edge := 0
@@ -47,10 +53,10 @@ var nearby := false
 var app_active := true
 var dwell_area := Rect2()
 var dwell_time := 0.0
+var actor: Actor
+var accents: Accents
 
 
-@onready var actor := Actor.new()
-@onready var accents := Accents.new(actor.rig)
 @onready var environment := World.new()
 @onready var story := Story.new()
 @onready var garden := Garden.new()
@@ -63,6 +69,7 @@ var dwell_time := 0.0
 
 func _ready() -> void:
 	super._ready()
+	clip_contents = true
 	stage.transparent_bg = true
 	stage.own_world_3d = true
 	stage.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
@@ -79,8 +86,13 @@ func _ready() -> void:
 	add_child(story)
 	add_child(garden)
 	if not preview:
+		# Choose only on creation. A queued turn can interrupt a farewell
+		# and must keep the same character, proportions and route.
+		motion.profile = Profile.new(Profile.for_visit(Mind.completed))
 		navigation.visits = Mind.completed
 		navigation.previous = Mind.home
+	actor = Actor.new(motion.profile)
+	accents = Accents.new(actor.rig)
 	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen.add_child(bubble)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -116,6 +128,10 @@ func set_visual_visible(should_show: bool, animated: bool) -> void:
 		environment.clear()
 		actor.set_glow(Vector3.ZERO)
 	if should_show:
+		if not continuing and animated and director.running and not preview:
+			edge_act.arrive(Mind.completed, Mind.home > 0.5)
+		elif not continuing:
+			edge_act.start(Edge.Kind.NONE, false)
 		size_stage(not continuing)
 	elif animated:
 		fade_tween.tween_callback(set_process.bind(false))
@@ -138,8 +154,8 @@ func on_canvas_resized() -> void:
 
 func size_stage(reset: bool) -> void:
 	display_edge = maxi(0, floori(minf(size.x, size.y)) - 2 * Margin.ma_4)
-	if not preview:
-		display_edge = mini(display_edge, DISPLAY_EDGE)
+	if not preview and display_edge >= MIN_EDGE:
+		display_edge = maxi(MIN_EDGE, roundi(mini(display_edge, DISPLAY_EDGE)*motion.profile.display_scale))
 	fit_patrol(reset)
 	stage.size = Vector2i.ONE * clampi(display_edge * SUPERSAMPLING, 2, 1536)
 	set_process(screen.visible)
@@ -203,7 +219,7 @@ func update_opacity(delta: float) -> void:
 func reserve_space(point: Vector2, seconds: float) -> void:
 	if travel <= 0.0 or absf(point.y - screen.get_rect().get_center().y) > 0.5*screen.size.y:
 		return
-	var center := (point.x - Margin.ma_4 - screen.size.x*0.5)/travel
+	var center := (point.x - Margin.ma_4 - patrol_rect.size.x*0.5)/travel
 	navigation.reserve(center, screen.size.x*0.42/travel, seconds)
 	pass
 
@@ -261,7 +277,12 @@ func observe_pointer(point: Vector2, delta: float) -> void:
 		last_cursor = cursor
 	cursor_idle += delta
 	var uv := point/screen.size.x
-	var offset := (uv - face)/Vector2(0.26, 0.21)
+	var offset := uv - face
+	if edge_act.kind != Edge.Kind.NONE:
+		var aim := offset.rotated(-edge_act.roll())/HEAD_RADIUS if cursor_idle < LOOK_AWAY_SECONDS else Vector2.INF
+		edge_act.observe(aim, not shift.is_zero_approx(), delta, motion.profile)
+		return
+	offset /= HEAD_RADIUS
 	var near := follow_pointer(offset, delta)
 	if not nearby and cursor_idle >= 0.64 and cursor_idle < LOOK_AWAY_SECONDS and navigation.avoid_left < 0.25:
 		reserve_space(cursor, 1.8)
@@ -298,7 +319,7 @@ func follow_pointer(offset: Vector2, delta: float) -> bool:
 	motion.attention = move_toward(motion.attention, focus, 4.0*delta)
 	if near or glance > 0.0:
 		motion.pointer = motion.pointer.lerp(offset.limit_length(), 1.0 - exp(-36.0*delta))
-	motion.neck_pointer = motion.neck_pointer.lerp(motion.pointer, 1.0 - exp(-9.0*delta))
+	motion.neck_pointer = motion.neck_pointer.lerp(motion.pointer, 1.0 - exp(-motion.profile.neck_rate*delta))
 	return near
 
 
@@ -338,15 +359,17 @@ func advance_animation(delta: float) -> void:
 	var target := 1.0 if elapsed < expression_until else 0.0
 	smug = move_toward(smug, target, 3.5 * delta)
 	director.advance(delta, advance_patrol(delta))
+	if edge_act.advance(delta, director):
+		present_stage()
 	if elapsed >= refresh_at:
 		refresh_climate()
 	var rect := screen.get_rect()
 	var delivering := director.ending == Action.DELIVER
 	var delivery_age := motion.age if motion.action == Action.DELIVER else 0.0
 	garden.advance(delta, rect, size, delivery_age if delivering else -1.0)
-	var idle := director.running and director.focus == null
+	var idle := director.running and director.focus == null and edge_act.kind == Edge.Kind.NONE
 	environment.advance(delta, rect, size, motion, navigation, screen.visible and idle and director.quiet > Director.IDLE_AFTER)
-	var occupied := navigation.trip != Trip.NONE or environment.visitor != World.Visitor.NONE
+	var occupied := navigation.trip != Trip.NONE or environment.visitor != World.Visitor.NONE or edge_act.kind != Edge.Kind.NONE
 	actor.behavior.advance(delta, motion, actor.idle, mind, idle and not occupied and smug < 0.01)
 	actor.idle.occupied = occupied or actor.behavior.act != actor.behavior.Act.NONE
 	actor.idle.advance(delta, motion, smug)
@@ -360,14 +383,17 @@ func pose_actor(delta: float) -> void:
 	pose = navigation.compose(pose, motion)
 	pose = environment.compose(pose)
 	pose = story.compose(pose, director, garden)
-	actor.pose(elapsed, smug, actor.behavior.compose(pose, mind), delta)
+	pose = actor.behavior.compose(pose, mind)
+	actor.pose(elapsed, smug, edge_act.compose(pose, motion, camera), delta)
+	face = camera.unproject_position(actor.head.global_position)/Vector2(stage.size)
+	if edge_act.airborne():
+		return
 	environment.present(actor, camera, motion, navigation.trip == Trip.EXPLORE or not environment.automatic)
 	story.present(director, actor, camera, environment)
 	actor.set_glow(environment.light)
 	letter.present(motion, actor.head.transform)
 	if garden.seed.visible:
 		garden.seal = environment.project(letter.global_transform*Letter.SEAL, camera)
-	face = camera.unproject_position(actor.head.global_position)/Vector2(stage.size)
 	bubble.present(director, elapsed, face, elapsed < report_until, actor.ears, camera)
 	accents.advance(motion, actor, camera, companion)
 	pass
@@ -380,12 +406,8 @@ func fit_patrol(reset: bool) -> void:
 	var available := (Vector2i(size) - Vector2i.ONE*(2*Margin.ma_4)).maxi(0)
 	var edge := mini(display_edge, mini(available.x, available.y))
 	screen.visible = edge >= MIN_EDGE
-	environment.visible = screen.visible
-	garden.visible = screen.visible
-	story.visible = screen.visible
-	screen.size = Vector2.ONE*edge
-	bubble.fit(screen.size, size)
-	screen.position.y = roundf((size.y - edge)*0.5)
+	patrol_rect.size = Vector2.ONE*edge
+	patrol_rect.position.y = roundf((size.y - edge)*0.5)
 	travel = available.x - edge
 	var previous := motion.half_route()
 	motion.travel = travel*camera.size/maxi(edge, 1)
@@ -400,16 +422,40 @@ func fit_patrol(reset: bool) -> void:
 	if reset or travel <= 0.0:
 		navigation.rate = 0.0
 	place_on_route(motion.route(motion.patrol).x)
+	present_stage()
 	pass
 
 
 ## Keep the canvas rect integral. Restore the subpixel part in the
 ## orthographic projection before supersampling the surface.
 func place_on_route(offset: float) -> void:
-	var pixels := screen.size.x/camera.size
+	var pixels := patrol_rect.size.x/camera.size
 	var x := Margin.ma_4 + clampf(travel + offset*pixels, 0.0, travel)
-	screen.position.x = roundf(x)
-	camera.h_offset = (screen.position.x - x)/pixels if pixels > 0.0 else 0.0
+	patrol_rect.position.x = roundf(x)
+	camera.h_offset = (patrol_rect.position.x - x)/pixels if pixels > 0.0 else 0.0
+	if edge_act.kind == Edge.Kind.NONE and edge_act.rest == 0.0:
+		screen.position = patrol_rect.position
+	pass
+
+
+## Keep the normal gait and supersampled target independent of temporary
+## offsets. Overlay geometry and pointer hits use the actual visible square.
+func present_stage() -> void:
+	var rect := edge_act.place(patrol_rect, size)
+	screen.position = rect.position
+	if screen.size != rect.size or bubble.canvas != size:
+		screen.size = rect.size
+		bubble.fit(rect.size, size)
+	camera.rotation.z = edge_act.roll()
+	actor.ground.visible = not edge_act.airborne()
+	environment.visible = screen.visible and actor.ground.visible
+	garden.visible = environment.visible
+	story.visible = environment.visible
+	accents.visible = environment.visible
+	if edge_act.airborne():
+		bubble.visible = false
+		letter.visible = false
+		accents.clear_props()
 	pass
 
 
@@ -420,6 +466,8 @@ func advance_patrol(delta: float) -> float:
 		return -Motion.SIDE_YAW
 	var point := motion.route(motion.patrol)
 	place_on_route(point.x)
+	if edge_act.rest > 0.0:
+		present_stage()
 	return point.y
 
 

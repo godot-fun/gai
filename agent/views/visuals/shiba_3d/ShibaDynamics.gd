@@ -46,7 +46,10 @@ func advance(p: Motion.Pose, delta: float) -> void:
 func press_pad(paw: MeshInstance3D, i: int, p: Motion.Pose) -> void:
 	var load := pads[i]*(1.0-p.wave)*(1.0-p.offer[i % 2])
 	var size := Vector3(0.203, Motion.FRONT_PAD, 0.247) if i < 2 else Vector3(0.189, Motion.REAR_PAD, 0.23)
-	var press := 0.095*load
+	# Clasping a ledge compresses the pad about its centre. Only the
+	# normal stance needs a vertical correction about the planted sole.
+	var planted := 0.095*load
+	var press := planted + (0.12*p.paw_load[i] if i < 2 else 0.0)
 	paw.scale = size*Vector3(1.0 + 0.58*press, 1.0 - press, 1.0 + 0.45*press)
-	paw.position.y -= size.y*press
+	paw.position.y -= size.y*planted
 	pass

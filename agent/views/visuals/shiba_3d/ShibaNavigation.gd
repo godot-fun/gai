@@ -4,7 +4,7 @@ extends RefCounted
 ## Reuse the gait's curved route at both ends, including its foot predictions.
 const Motion := preload("ShibaMotion.gd")
 const Action := Motion.Action
-enum Trip { NONE, EXPLORE, WORK, YIELD }
+enum Trip { NONE, EXPLORE, WORK, YIELD, REST }
 enum Phase { NOTICE, TRAVEL, INSPECT }
 
 var rng := RandomNumberGenerator.new()
@@ -91,6 +91,8 @@ func choose(motion: Motion, kind: Trip) -> float:
 	var room := safe_side(x)
 	if avoid.x <= 0.0 and avoid.y >= 1.0:
 		return x
+	if kind == Trip.REST:
+		return room.x if room.y < 1.0 or (room.x == 0.0 and x < 0.5) else room.y
 	if kind == Trip.YIELD or blocked(x):
 		return room.x if room.x == 0.0 else room.y
 	# A quick retry can arrive while the previous run is still coasting.

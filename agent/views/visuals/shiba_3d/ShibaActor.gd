@@ -3,6 +3,8 @@ extends Node3D
 ## Values are shared with Coat.gdshader.
 enum Part { HEAD, BODY, EAR, PAW, NOSE, TAIL, THIGH, FORELEG, UPPER_LEG, TONGUE }
 const Motion := preload("ShibaMotion.gd")
+const Profile := Motion.Profile
+const Member := Profile.Member
 const Idle := preload("ShibaIdle.gd")
 const Expressions := Motion.Expressions
 const Tail := preload("ShibaTail.gd")
@@ -17,9 +19,9 @@ const NOSE_SIZE := Vector3(0.126, 0.086, 0.081)
 const EAR_X := 0.626
 const EAR_Y := 0.674
 const EAR_Z := -0.04
-const EAR_TILT := 0.29
 
 var rig := Node3D.new()
+var ground := MeshInstance3D.new()
 var chest: MeshInstance3D
 var ears: Array[MeshInstance3D] = []
 var head := Node3D.new()
@@ -31,6 +33,8 @@ var paws: Array[MeshInstance3D] = []
 var upper_legs: Array[MeshInstance3D] = []
 var lower_legs: Array[MeshInstance3D] = []
 var materials: Dictionary[int, ShaderMaterial] = {}
+var coats: Array[ShaderMaterial] = []
+var profile: Profile
 var meshes: Dictionary[int, Mesh] = {}
 var support_points: Dictionary[Mesh, PackedVector3Array] = {}
 var outline := ShaderMaterial.new()
@@ -48,25 +52,22 @@ func set_glow(light: Vector3) -> void:
 	if glow == light:
 		return
 	glow = light
-	for coat in materials.values():
+	for coat in coats:
 		coat.set_shader_parameter("visitor_light", glow)
-	(upper_legs[3].material_override as ShaderMaterial).set_shader_parameter("visitor_light", glow)
 	pass
 
 
 func apply_light(night: float, sunset: float, light_theme: bool) -> void:
 	var tint := Vector2(night, sunset)
-	for coat in materials.values():
+	for coat in coats:
 		coat.set_shader_parameter("daylight", tint)
-	(upper_legs[3].material_override as ShaderMaterial).set_shader_parameter("daylight", tint)
 	shadow.set_shader_parameter("light_theme", light_theme)
 	pass
 
 
-func _init() -> void:
+func _init(appearance: Profile = Profile.new()) -> void:
 	outline.shader = INK
 	# Orbit with the actor, but stay on the floor as the rig leaps or rolls.
-	var ground := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(3.5, 3.5)
 	shadow.shader = preload("Shadow.gdshader")
@@ -87,12 +88,23 @@ func _init() -> void:
 	plume.skeleton = ^".."
 	plume.skin = tail.create_skin_from_rest_transforms()
 	for i in 2:
-		ears.append(part(head, Part.EAR, Vector3.ZERO, Vector3(0.39, 0.515, 0.237)))
+		ears.append(part(head, Part.EAR, Vector3.ZERO, Vector3.ONE))
 	for i in Motion.PAWS:
 		upper_legs.append(part(rig, Part.UPPER_LEG if i < 2 else Part.THIGH, Vector3.ZERO, Vector3.ONE))
 		lower_legs.append(part(rig, Part.FORELEG, Vector3.ZERO, Vector3.ONE))
 		paws.append(part(rig, Part.PAW, Vector3.ZERO, Vector3.ONE))
+	apply_profile(appearance)
 	pose(0.0, 0.0)
+	pass
+
+
+func apply_profile(appearance: Profile) -> void:
+	profile = appearance
+	for coat in coats:
+		profile.apply_coat(coat)
+	for ear in ears:
+		ear.scale = profile.ears
+	tail.scale = Vector3.ONE*profile.tail_scale
 	pass
 
 
@@ -109,29 +121,38 @@ func pose(time: float, smug: float, motion: Motion.Pose = null, delta: float = 0
 	rig.transform = Transform3D(turn*roll, pivot + Vector3.UP*p.lift - turn*roll*pivot)
 	# The chin follows the ribs a little late. Slow the exhale and vary
 	# the depth of successive breaths without moving the seated base.
-	var phase := time*2.38 + 0.36*sin(time*0.91) + 0.19*sin(time*0.43)
+	var phase := time*2.38*profile.breathing + 0.36*sin(time*0.91) + 0.19*sin(time*0.43)
 	var breath := sin(phase + 0.19*sin(phase))*(0.86 + 0.14*cos(time*0.71))
 	var sit := 1.0 - p.stand
 	var seated_size := Vector3(CHEST_WIDTH + 0.022*breath, CHEST_RADIUS_Y + 0.028*breath, CHEST_DEPTH + 0.014*breath)
 	var standing_size := Vector3(0.59, 0.55, 0.91).lerp(Vector3(0.62, 0.43, 0.94), p.down)
-	chest.scale = seated_size.lerp(standing_size, p.stand)
+	chest.scale = seated_size.lerp(standing_size, p.stand)*profile.build
 	# Compress the rib cage around the seated base. Keep the head, paws
 	# and leg solver in world units, even at maximum landing compression.
 	chest.scale *= Vector3(1.0 + 0.055*p.compression, 1.0 - 0.09*p.compression, 1.0 + 0.04*p.compression)
 	chest.position = Vector3(0, CHEST_HEIGHT + 0.028*breath, -0.12).lerp(Vector3(0, 0.94, -0.12), p.stand)
 	chest.position.y -= 0.09*p.compression*seated_size.y*sit
 	chest.position += p.body - Vector3.UP*(0.5 - 0.12*sit)*p.down
+	if profile.member == Member.PUPPY:
+		# Shorten the reach from the shoulders, never move a planted foot.
+		chest.position.y -= 0.04*sit + 0.123*(p.stand-p.down) + 0.024*p.down
 	chest.rotation = p.tilt
 	for i in Motion.PAWS:
 		solve_leg(i, p)
 		dynamics.press_pad(paws[i], i, p)
+		paws[i].scale *= Vector3(profile.leg_width, 1.0, profile.leg_width)
 	head.position = Vector3(0, HEAD_HEIGHT + sin(phase-0.32)*0.018, 0.31).lerp(Vector3(0, 1.48, 0.52), p.stand)
 	head.position += p.head + Vector3(0.0, -0.34*p.down - 0.23*p.asleep, 0.085*p.down)
+	if profile.member == Member.PUPPY:
+		# Give back the room under the chin on a deep bow. The nose
+		# and the letter's bite point still meet at the usual height.
+		head.position.y -= 0.13*smoothstep(1.03, 1.42, head.position.y)
 
 	var tilt := -0.13*smug + sin(time*1.6)*0.023*sit
 	head.rotation = Vector3(-0.11, 0.23, tilt) + p.look
 	var soft := dynamics.squash
 	muzzle.scale = Vector3(1.0 + 0.67*soft, 0.81*(1.0-soft), 0.8*(1.0+0.27*soft))
+	muzzle.scale *= Vector3(profile.cheeks.x, profile.cheeks.y, 1.0)
 	nose.position = Vector3(0, -0.14*(1.0-soft) + 0.018*p.sniff, 0.996 + soft*0.22 - 0.012*p.sniff)
 	nose.scale = NOSE_SIZE*Vector3(1.0+0.14*p.sniff, 1.0-0.11*p.sniff, 1.0-0.19*p.sniff)
 	if idle.rub > 0.0:
@@ -142,7 +163,7 @@ func pose(time: float, smug: float, motion: Motion.Pose = null, delta: float = 0
 		var side := -1.0 if i == 0 else 1.0
 		var perk := idle.ears[i]
 		var droop := p.ears + side*p.ear_bias
-		ears[i].rotation = Vector3(-0.4*droop, 0, -(EAR_TILT + droop + 0.48*perk)*side)
+		ears[i].rotation = Vector3(-0.4*droop, 0, -(profile.ear_tilt + droop + 0.48*perk)*side)
 		ears[i].rotation += Vector3(0.74*dynamics.lag.x - 0.23*side*dynamics.lag.z, 0.39*dynamics.lag.z, 0.72*dynamics.lag.y - 0.62*side*dynamics.lag.x)
 		ears[i].position = Vector3((EAR_X + 0.196*droop + 0.094*perk)*side, EAR_Y - 0.115*droop - 0.055*perk, EAR_Z)
 		if folded > 0.0:
@@ -155,6 +176,7 @@ func pose(time: float, smug: float, motion: Motion.Pose = null, delta: float = 0
 	pose_tongue(p.lick, p)
 	update_shadow(p.lift)
 	face.mix_from(p.face, Expressions.presets[Expressions.Emotion.SMUG], smug*(1.0 - clampf(p.shut, 0.0, 1.0)))
+	face.eye_size *= profile.eye_scale
 	var coat := materials[Part.HEAD]
 	face.apply(coat)
 	coat.set_shader_parameter("glance", p.glance)
@@ -193,15 +215,26 @@ func update_shadow(lift: float) -> void:
 func pose_tail(time: float, smug: float, p: Motion.Pose, delta: float) -> void:
 	var dock := Vector3(0.38, -0.10, -0.875).lerp(Vector3(0.0, 0.425, -0.72), p.stand)
 	tail.position = chest.transform*(dock + p.tail_offset)
-	var wag := time*4.6 + 0.86*sin(time*1.24) + 0.55*p.wag*sin(time*5.2)
+	var wag := time*4.6*profile.wag_rate + 0.86*sin(time*1.24) + 0.55*p.wag*sin(time*5.2)
 	var burst := smoothstep(-0.68, 0.88, sin(time*2.13 + sin(time*0.95)))
 	var energy := (0.12 + 0.72*burst + 0.88*p.wag + 0.34*smug)*(1.0 - 0.84*p.worry)
 	energy *= (1.0 - 0.60*p.down)*(1.0 - 0.94*p.asleep)
 	var swing := 0.16*sin(wag)*energy
 	var bounce := lerpf(0.138, 0.068, p.stand)*cos(wag-0.6)*energy
 	tail.rotation = Vector3(0.0, 0.24 + swing, -0.105 + bounce + 0.12*smug) + p.tail
+	var chin := Vector3.ZERO
+	if p.tail_wrap != 0.0:
+		# Curve forward along the near flank. A tipped rib cage must
+		# not tip the resting tuft through the floor or across the eyes.
+		var wrap := absf(p.tail_wrap)
+		var side := signf(p.tail_wrap)
+		var hip := Vector3(0.31*side, chest.position.y + 0.118, -0.56)
+		var under_nose := head.transform*nose.position + Vector3(0.16*side, -0.26, -0.04)
+		chin = (under_nose-hip).rotated(Vector3.UP, PI*0.5)/profile.tail_scale
+		tail.position = tail.position.lerp(hip, wrap)
+		tail.rotation = tail.rotation.lerp(Vector3(0.0, -PI*0.5, 0.0), wrap)
 	tail.follow_turn(p.yaw + tail.rotation.y, delta)
-	tail.bend(p.tail_open, p.tail_drop, wag, energy)
+	tail.bend(p.tail_open, p.tail_drop, wag, energy, p.tail_wrap, chin)
 	var unfurled := smoothstep(0.15, 0.50, p.tail_open)
 	materials[Part.TAIL].set_shader_parameter("unfurled", unfurled)
 	materials[Part.TAIL].next_pass.set_shader_parameter("unfurled", unfurled)
@@ -296,6 +329,8 @@ func solve_leg(i: int, p: Motion.Pose) -> void:
 	var span := foot - anchor
 	var bend := Vector3(0.0, span.z, -span.y).normalized()
 	var length := 0.455 if front else 0.47
+	if profile.member == Member.PUPPY:
+		length -= 0.054
 	# A hard square-root cutoff snaps the knee straight near full reach.
 	var flex := length*length - 0.25*span.length_squared()
 	var depth := sqrt(flex) if flex >= 0.04 else 0.2*exp((flex - 0.04)/0.08)
@@ -314,7 +349,7 @@ func solve_leg(i: int, p: Motion.Pose) -> void:
 			link(upper, anchor, knee, 0.19, p.stride, anchor, Vector3.ONE*0.11)
 		var elbow := shoulder.lerp(knee, p.stride)
 		var end := wrist.lerp(foot.lerp(knee, 0.105), p.stride)
-		link(lower, elbow, end, lerpf(0.19, 0.164, p.stride))
+		link(lower, elbow, end, lerpf(0.19, 0.164, p.stride)*profile.leg_width)
 		var raised := maxf(p.wave if i == 1 else 0.0, p.offer[i])
 		if raised > 0.0:
 			offer_paw(i, p, raised, side)
@@ -326,10 +361,15 @@ func solve_leg(i: int, p: Motion.Pose) -> void:
 		lower.visible = p.stand > 0.001
 		if lower.visible:
 			var hock := (thigh + Vector3(0, -0.092, 0)).lerp(knee, support)
-			link(lower, hock, foot.lerp(hock, 0.105), lerpf(0.101, 0.164, support))
+			link(lower, hock, foot.lerp(hock, 0.105), lerpf(0.101, 0.164, support)*profile.leg_width)
 		var coat := upper.material_override as ShaderMaterial
 		coat.set_shader_parameter("thigh_to_body", chest.transform.affine_inverse()*upper.transform)
 		coat.set_shader_parameter("seated", 1.0 - support)
+	if lower.visible and profile.leg_width > 1.0:
+		# A thick wrist can reach the ground before the pad when folded.
+		# Lift only the overlap inside the paw, leaving its sole fixed.
+		var clearance := lower.position.y - lower.basis.transposed().y.length()
+		lower.position.y += maxf(0.0, 0.026-clearance)
 	pass
 
 
@@ -356,7 +396,8 @@ func rub_cheek(weight: float, stroke: float) -> void:
 	var normal := Vector3(0.64, -0.42, 0.67).normalized()
 	var toes := Vector3.UP.slide(normal).normalized()
 	var contact := Vector3(0.735, -0.324, 0.507) + 0.106*stroke*toes
-	var goal := head.transform*(contact + 0.126*normal)
+	contact *= Vector3(profile.cheeks.x, profile.cheeks.y, 1.0)
+	var goal := head.transform*(contact + 0.126*profile.leg_width*normal)
 	paw.position = paw.position.lerp(goal, weight) + Vector3(0.17, 0.052, 0.30)*sin(PI*weight)
 	var pad := head.basis*Basis(normal.cross(toes), normal, toes)
 	paw.quaternion = paw.quaternion.slerp(pad.get_rotation_quaternion(), weight)
@@ -369,7 +410,7 @@ func rub_cheek(weight: float, stroke: float) -> void:
 ## along the cheek just under the ear. Keep the hock joined to the thigh.
 func scratch_cheek(weight: float, beat: float) -> void:
 	var paw := paws[3]
-	var goal := head.transform*Vector3(1.003, 0.19 + 0.088*beat, 0.07)
+	var goal := head.transform*Vector3(1.003*profile.cheeks.x, 0.19 + 0.088*beat, 0.07)
 	paw.position = paw.position.lerp(goal, weight) + Vector3(0.32, 0.13, 0.08)*sin(PI*weight)
 	paw.quaternion = paw.quaternion.slerp(Quaternion.from_euler(Vector3(-1.04, -0.11, -0.60)), weight)
 	var hip := Vector3(0.44, 0.48, -0.31)
@@ -411,9 +452,14 @@ func part(parent: Node3D, kind: Part, pos: Vector3, radii: Vector3) -> MeshInsta
 		elif kind != Part.NOSE:
 			coat.next_pass = outline
 		materials[kind] = coat
+		coats.append(coat)
 	var piece := MeshInstance3D.new()
 	piece.mesh = meshes[kind]
-	piece.material_override = materials[kind].duplicate() if separate_coat else materials[kind]
+	var material := materials[kind]
+	if separate_coat:
+		material = material.duplicate() as ShaderMaterial
+		coats.append(material)
+	piece.material_override = material
 	piece.position = pos
 	piece.scale = radii
 	parent.add_child(piece)

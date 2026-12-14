@@ -3,6 +3,8 @@ extends Node
 ## Replay the actual AgentEvents -> VisualControl bridge with transient
 ## runtimes. No sessions are saved and no model or tool is invoked.
 const Action := Shiba3D.Action
+const Kind := Shiba3D.Edge.Kind
+const Member := Shiba3D.Member
 const FIRST := -31001
 const SECOND := -31002
 const QUEUED := -31003
@@ -59,6 +61,9 @@ func run_scenario() -> bool:
 	dog = bridge.current_effect as Shiba3D
 	if not check_action(Action.THINK):
 		return false
+	if dog.edge_act.kind != Kind.SIDE or dog.actor.ground.visible:
+		Log.error("First animated arrival missed the side of the window")
+		return false
 	events.message_update.emit(FIRST, "a", OpenAiClient.STREAM_KIND_CONTENT)
 	if not check_action(Action.SPEAK):
 		return false
@@ -67,9 +72,9 @@ func run_scenario() -> bool:
 	events.tool_execution_start.emit(FIRST, "id", ReadTool.NAME, args)
 	if not check_action(Action.WALK):
 		return false
-	var home := dog.screen.position.x
+	var home := dog.patrol_rect.position.x
 	await get_tree().create_timer(0.44).timeout
-	if dog.screen.position.x >= home or dog.screen.position.x < Margin.ma_4:
+	if dog.edge_act.kind != Kind.NONE or dog.screen.position.x >= home or dog.screen.position.x < Margin.ma_4:
 		Log.error("Shiba walk did not stay in its patrol area")
 		return false
 	session.pending_messages.append("another message")
@@ -99,8 +104,8 @@ func run_scenario() -> bool:
 	# no runtimes left when the old timer fires.
 	var stopped_at := dog.screen.position
 	start_session(QUEUED)
-	if dog.screen.position != stopped_at:
-		Log.error("Queued Shiba run moved the dog back to the edge")
+	if dog.screen.position != stopped_at or dog.actor.profile.member != Member.RED:
+		Log.error("Queued Shiba run moved or replaced the dog during its farewell")
 		return false
 	if not check_action(Action.THINK):
 		return false
@@ -131,6 +136,13 @@ func run_scenario() -> bool:
 	# without a running session must not steal the delivery animation.
 	start_session(FIRST)
 	dog = bridge.current_effect as Shiba3D
+	if dog.actor.profile.member != Member.BLACK or dog.edge_act.kind != Kind.TOP:
+		Log.error("First completed visit did not hand over to the hanging black Shiba")
+		return false
+	await get_tree().create_timer(0.96).timeout
+	if dog.screen.position.y >= 0.0 or dog.actor.ground.visible or dog.bubble.visible:
+		Log.error("Top entrance did not hide the ground and caption during the hang")
+		return false
 	var diff := ChatEntry.new(ChatEntry.KIND_GIT_DIFF, ChatEntry.TITLE_GIT_DIFF, "test.gd\t4\t2")
 	events.chat_entry_add.emit(FIRST, diff)
 	stop_session(FIRST, "")
@@ -138,6 +150,9 @@ func run_scenario() -> bool:
 	await get_tree().create_timer(1.6).timeout
 	if not check_action(Action.DELIVER) or not dog.letter.visible or dog.bubble.cue != "deliver" or dog.bubble.detail != "1":
 		Log.error("Shiba missed the final Git change report")
+		return false
+	if dog.edge_act.kind != Kind.NONE or not is_zero_approx(dog.camera.rotation.z):
+		Log.error("Delivery inherited a hanging camera")
 		return false
 	await get_tree().create_timer(Shiba3D.Motion.DELIVERY_SECONDS - 1.6).timeout
 	if not dog.letter.visible or dog.motion.frame.grip > 0.01 or dog.letter.position.y > 0.09:
@@ -152,6 +167,9 @@ func run_scenario() -> bool:
 	# Keep the second landing fully visible, then let the overlay fade.
 	start_session(FIRST)
 	dog = bridge.current_effect as Shiba3D
+	if dog.actor.profile.member != Member.CREAM or dog.edge_act.kind != Kind.CLIMB:
+		Log.error("Second completed visit did not hand over to the climbing cream Shiba")
+		return false
 	events.message_update.emit(FIRST, "done!", OpenAiClient.STREAM_KIND_CONTENT)
 	events.message_complete.emit(FIRST, OpenAiUsage.new())
 	stop_session(FIRST, "")
@@ -162,5 +180,20 @@ func run_scenario() -> bool:
 	await get_tree().create_timer(0.9).timeout
 	if dog.visible or dog.is_processing():
 		Log.error("Shiba celebration did not finish")
+		return false
+
+	start_session(FIRST)
+	dog = bridge.current_effect as Shiba3D
+	if not check_action(Action.THINK) or dog.actor.profile.member != Member.PUPPY or dog.display_edge >= Shiba3D.DISPLAY_EDGE:
+		Log.error("Third completed visit did not hand over to the smaller puppy")
+		return false
+	await get_tree().create_timer(1.05).timeout
+	if dog.edge_act.kind != Kind.SIDE or Rect2(Vector2.ZERO, dog.size).encloses(dog.screen.get_rect()):
+		Log.error("Puppy did not peek in from the edge")
+		return false
+	stop_session(FIRST, "Stop.")
+	await get_tree().create_timer(1.7).timeout
+	if dog.visible or dog.is_processing() or Shiba3D.Mind.completed != 3:
+		Log.error("Cancelling the puppy's run should hide it without advancing the family")
 		return false
 	return true

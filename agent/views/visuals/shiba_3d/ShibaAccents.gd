@@ -72,6 +72,14 @@ func _init(rig: Node3D) -> void:
 	pass
 
 
+## These meshes belong to the actor's rig, outside the 2D accent layer.
+func clear_props() -> void:
+	paper.visible = false
+	reading.visible = false
+	dust.visible_instance_count = 0
+	pass
+
+
 func advance(motion: Motion, actor: Actor, camera: Camera3D, companion: Companion) -> void:
 	var head := actor.head
 	var redraw := action != motion.action
@@ -108,7 +116,7 @@ func advance(motion: Motion, actor: Actor, camera: Camera3D, companion: Companio
 		paper.position = Vector3(0, 0.006, 0.78 + 0.14*(1.0 - smoothstep(0.0, 0.25, age)))
 		ink.set_shader_parameter("cycle", age/Motion.DIG_PERIOD)
 	elif action in [Action.DIG, Action.RUN, Action.CHASE]:
-		scatter()
+		scatter(motion)
 	elif action == Action.JUMP:
 		landing_dust(motion.frame.lift)
 	elif dust.visible_instance_count > 0:
@@ -157,9 +165,9 @@ func landing_dust(lift: float) -> void:
 	pass
 
 
-func scatter() -> void:
+func scatter(motion: Motion) -> void:
 	var digging := action == Action.DIG
-	var period := Motion.DIG_PERIOD if digging else Motion.RUN_PERIOD
+	var period := Motion.DIG_PERIOD if digging else motion.run_period()
 	var start := 0.71 if digging else 0.82
 	var colors := SOIL if digging else SAND
 	var weight := strength

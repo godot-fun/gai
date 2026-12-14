@@ -5,18 +5,24 @@ extends Control
 ## I plays an isolated Agent interaction demo. Hover over the head for progress.
 ## T replays just the greeting, a sustained thought and the first reply.
 ## E / Shift+E step through facial expressions. Press 0 to return to idle.
+## B / Shift+B cycle the family in place. Use --shiba-member followed by
+## red, black, cream or puppy to rehearse or capture a specific character.
 ## M toggles the micro-motion tour. The regular idle reacts to the pointer.
 ## F plays the feedback poses. Press 3 for the double jump on its own.
 ## C shows how to interact without clicking. Stroke the forehead back and
 ## forth, pause on the nose or hold over a front paw and follow it up.
 ## L or --demo-shiba-life plays the complete companion rehearsal.
+## H or --demo-shiba-edges visits the window edges and settles in a corner.
+## --capture-shiba <absolute directory> --edges saves the clipped poses.
 ## --capture-shiba <absolute directory> --life saves transparent key poses.
 const LifeTour := preload("ShibaLifeTour.gd")
+const EdgeTour := preload("ShibaEdgeTour.gd")
 const CompanionTour := preload("ShibaCompanionTour.gd")
 const Action := Shiba3D.Action
 const Emotion := Shiba3D.Motion.Emotion
 const Idle := Shiba3D.Idle
 const Gesture := Idle.Gesture
+const Member := Shiba3D.Member
 const KEYS := [
 	Action.SIT, Action.WALK, Action.RUN, Action.JUMP, Action.ROLL,
 	Action.DIG, Action.CHASE, Action.LIE, Action.SLEEP, Action.STAND,
@@ -44,11 +50,21 @@ var remaining := 0.0
 var replay: Tween
 var guide: CompanionTour
 var life: LifeTour
+var edges: EdgeTour
 
 
 func _ready() -> void:
 	set_process(false)
 	var args := OS.get_cmdline_user_args()
+	var option := args.find("--shiba-member")
+	if option >= 0:
+		var member := args[option+1].to_upper() if option+1 < args.size() else ""
+		if not Member.has(member):
+			push_error("Unknown Shiba member. Choose from " + str(Member.keys()))
+			dog.free()
+			gdf.shutdown(1)
+			return
+		dog.motion.profile = Shiba3D.Profile.new(Member[member])
 	var capture := args.find("--capture-shiba")
 	if capture >= 0:
 		if capture + 1 >= args.size() or not args[capture + 1].is_absolute_path():
@@ -57,7 +73,7 @@ func _ready() -> void:
 			gdf.shutdown(1)
 			return
 		set_process_input(false)
-		if "--life" in args:
+		if "--life" in args or "--edges" in args:
 			prepare_locale()
 		var ok := await preload("ShibaCapture.gd").run(self, dog, args[capture + 1])
 		gdf.shutdown(0 if ok else 1)
@@ -68,7 +84,9 @@ func _ready() -> void:
 	dog.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await get_tree().process_frame
 	dog.set_visual_visible(true, false)
-	if "--demo-shiba-life" in args:
+	if "--demo-shiba-edges" in args:
+		toggle_edges()
+	elif "--demo-shiba-life" in args:
 		toggle_life()
 	elif "--demo-shiba-companion" in args:
 		toggle_companion()
@@ -86,6 +104,11 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if edges != null:
+		edges.advance(dog, delta)
+		if edges.time >= EdgeTour.DURATION:
+			select_motion(Action.SIT)
+		return
 	if life != null:
 		life.advance(dog, delta)
 		if life.time >= LifeTour.DURATION:
@@ -99,6 +122,18 @@ func _process(delta: float) -> void:
 	remaining -= delta
 	if remaining <= 0.0:
 		next_clip()
+	pass
+
+
+func toggle_edges() -> void:
+	var stop := edges != null
+	select_motion(Action.SIT)
+	if not stop:
+		prepare_locale()
+		dog.set_process(false)
+		edges = EdgeTour.new()
+		get_window().title = original_title + " · SHIBA EDGES"
+		set_process(true)
 	pass
 
 
@@ -196,6 +231,9 @@ func next_gesture() -> void:
 
 func select_motion(next: Action) -> void:
 	set_process(false)
+	if edges != null:
+		edges.stop(dog)
+		edges = null
 	if life != null:
 		life.stop(dog)
 		life = null
@@ -310,15 +348,22 @@ func play_interactions(dialogue: bool = false) -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
-		if guide != null:
+		if guide != null or edges != null:
 			select_motion(Action.SIT)
 		dog.actor.rotation.y += event.relative.x*0.012
 	if event is InputEventKey and event.pressed and not event.echo:
-		if guide != null and event.keycode in [KEY_A, KEY_D, KEY_R, KEY_SPACE]:
+		if (guide != null or edges != null) and event.keycode in [KEY_A, KEY_D, KEY_R, KEY_SPACE]:
 			select_motion(Action.SIT)
 		if event.keycode >= KEY_0 and event.keycode <= KEY_9:
 			select_motion(KEYS[event.keycode - KEY_0])
 		match event.keycode:
+			KEY_B:
+				var next := posmod(dog.motion.profile.member + (-1 if event.shift_pressed else 1), Member.size())
+				dog.motion.profile = Shiba3D.Profile.new(Member.values()[next])
+				dog.actor.apply_profile(dog.motion.profile)
+				get_window().title = original_title + " · " + Member.keys()[next]
+			KEY_H:
+				toggle_edges()
 			KEY_L:
 				toggle_life()
 			KEY_C:

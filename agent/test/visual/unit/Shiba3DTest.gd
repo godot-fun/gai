@@ -144,7 +144,7 @@ static func shiba_idle_motion_test() -> void:
 	actor.idle.clock = 0.17
 	actor.pose(0.17, 0.0)
 	assert(actor.ears[1].rotation.z < -0.65)
-	assert(is_equal_approx(actor.ears[0].rotation.z, actor.EAR_TILT))
+	assert(is_equal_approx(actor.ears[0].rotation.z, actor.profile.ear_tilt))
 	actor.idle.clock = 0.75
 	actor.pose(0.75, 0.0)
 	var tilt := actor.head.transform

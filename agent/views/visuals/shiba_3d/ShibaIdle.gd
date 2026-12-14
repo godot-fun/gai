@@ -83,7 +83,17 @@ func play(next: Gesture, direction: float = 1.0) -> void:
 	pass
 
 
-func choose_seated() -> Gesture:
+func choose_seated(member: Motion.Member) -> Gesture:
+	# Give the first quiet moment its own character. Subsequent choices
+	# come from the usual bag, excluding the gesture just seen.
+	if previous == Gesture.NONE:
+		match member:
+			Motion.Member.BLACK:
+				return Gesture.GLANCE
+			Motion.Member.CREAM:
+				return Gesture.YAWN
+			Motion.Member.PUPPY:
+				return Gesture.LISTEN
 	if clock >= maxf(first_seated_yawn, yawn_after):
 		return Gesture.YAWN
 	if clock >= rub_after:
@@ -156,7 +166,7 @@ func advance(delta: float, motion: Motion, smug: float) -> void:
 			play(Gesture.STRETCH)
 		elif idle and clock >= next_at and motion.age > motion.transition and blink_at - clock > 0.27:
 			if action == Action.SIT:
-				play(choose_seated(), -1.0 if rng.randf() < 0.5 else 1.0)
+				play(choose_seated(motion.profile.member), -1.0 if rng.randf() < 0.5 else 1.0)
 			elif clock >= yawn_after:
 				play(Gesture.YAWN)
 	waking = awake

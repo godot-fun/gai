@@ -7,6 +7,8 @@ enum Action { SIT, WALK, RUN, JUMP, ROLL, DIG, CHASE, LIE, SLEEP, THINK, SPEAK, 
 enum Work { NONE, READ, PHOTO, SEARCH, WEB, WRITE, ERASE, COMMAND, TOOL }
 
 const Expressions := preload("ShibaExpression.gd")
+const Profile := preload("ShibaProfile.gd")
+const Member := Profile.Member
 const Emotion := Expressions.Emotion
 const JUMP_SECONDS := 1.18
 const TAKEOFF := 0.28
@@ -60,6 +62,8 @@ class Pose:
 	## Unwinding and lowering are independent. An open tail can still stand tall.
 	var tail_open := 0.0
 	var tail_drop := 0.0
+	## Signed side of the flank the tuft wraps around when curled up.
+	var tail_wrap := 0.0
 	var ears := 0.0
 	var ear_bias := 0.0
 	var wag := 0.0
@@ -78,6 +82,7 @@ class Pose:
 	var face := Expressions.Face.new()
 	## Offsets from the current stance, in rig units regardless of stand.
 	var paws: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+	var paw_load := Vector2.ZERO
 	var toes := Vector4.ZERO
 
 	func emote(emotion: Emotion, weight: float = 1.0) -> void:
@@ -103,6 +108,7 @@ class Pose:
 		tail_offset = a.tail_offset.lerp(b.tail_offset, weight)
 		tail_open = lerpf(a.tail_open, b.tail_open, tail_weight)
 		tail_drop = lerpf(a.tail_drop, b.tail_drop, tail_weight)
+		tail_wrap = lerpf(a.tail_wrap, b.tail_wrap, tail_weight)
 		ears = lerpf(a.ears, b.ears, weight)
 		ear_bias = lerpf(a.ear_bias, b.ear_bias, weight)
 		wag = lerpf(a.wag, b.wag, weight)
@@ -119,6 +125,7 @@ class Pose:
 		grip = lerpf(a.grip, b.grip, weight)
 		glance = a.glance.lerp(b.glance, weight)
 		face.mix_from(a.face, b.face, weight)
+		paw_load = a.paw_load.lerp(b.paw_load, weight)
 		toes = a.toes.lerp(b.toes, weight)
 		for i in PAWS:
 			paws[i] = a.paws[i].lerp(b.paws[i], weight)
@@ -134,6 +141,7 @@ class Pose:
 		pass
 
 
+var profile := Profile.new()
 ## Patrol phase runs through two turns and a straight stretch each way.
 ## Travel is the full horizontal span in orthographic units.
 var patrol := 0.0
@@ -230,7 +238,7 @@ func play(next: Action, restart: bool = false) -> void:
 	start_patrol = patrol
 	landing_paw = -1
 	if action == Action.RUN and frame.stand > 0.5 and next in [Action.NOD, Action.ALERT, Action.STAND]:
-		landing_paw = 2 if fposmod(age/RUN_PERIOD, 1.0) < 0.5 else 0
+		landing_paw = 2 if fposmod(age/run_period(), 1.0) < 0.5 else 0
 	elif action == Action.WALK and frame.stand > 0.5 and next == Action.STAND:
 		landing_paw = 0
 	leaving_chase = action == Action.CHASE and committed()
@@ -490,6 +498,18 @@ func look_back() -> void:
 	target.wag += 0.42*attention
 	var turn := wrapf(-target.yaw - VIEW_YAW - 0.23, -PI, PI)
 	var look := Vector3(neck_pointer.y*0.17, clampf(turn, -0.88, 0.68) + neck_pointer.x*0.21, -0.15 + 0.10*neck_pointer.x)
+	if not busy:
+		match profile.member:
+			Member.BLACK:
+				weight *= 0.58
+				target.face.eye_open *= 1.0 - 0.17*attention
+				target.face.brow_height.y += 0.075*attention
+			Member.CREAM:
+				look.z *= 0.46
+				target.face.blush = maxf(target.face.blush, 0.38*attention)
+			Member.PUPPY:
+				look.z *= 1.85
+				target.wag += 0.43*attention
 	target.look = target.look.lerp(look, weight)
 	target.glance = target.glance.lerp(pointer*Vector2(0.077,-0.055), maxf(eye_attention, attention))
 	pass
@@ -526,6 +546,28 @@ func greet(t: float) -> void:
 	target.glance *= 1.0 - perk
 	target.attentive = maxf(target.attentive, perk)
 	target.tail_open = lerpf(target.tail_open, 0.91, perk)
+	# Share the same greeting window and planted paw. Only the
+	# expression and follow-through differ between family members.
+	match profile.member:
+		Member.BLACK:
+			var glance := perk*(1.0-smoothstep(0.26, 0.69, t))
+			target.glance.x -= 0.083*glance
+			target.look.y -= 0.39*glance
+			target.face.eye_open *= 1.0-0.27*glance
+			target.face.brow_height.y += 0.075*glance
+			target.wave_turn *= 0.55
+			target.wag *= 1.0-0.78*glance
+		Member.CREAM:
+			var smile := smoothstep(0.12, 0.35, t)*(1.0-smoothstep(0.54, 0.89, t))
+			target.emote(Emotion.HAPPY, smile)
+			target.look.z -= 0.28*smile
+			target.ears += 0.32*smile
+			target.wave_turn *= 0.60
+		Member.PUPPY:
+			target.look.z += 0.24*perk
+			target.head.y += 0.071*swing
+			target.wag += 0.49*perk
+			target.ear_bias += 0.17*swing
 	pass
 
 
@@ -884,6 +926,12 @@ func sit_down() -> void:
 		frame.body.z += 0.068*shift
 		frame.head += Vector3(0, -0.062*load, 0.048*shift)
 		frame.compression += 0.32*load
+		if profile.member == Member.PUPPY:
+			# The haunches settle first. The chin catches up a beat later.
+			var settle := sin(TAU*smoothstep(0.46, 1.0, t))
+			frame.body.y -= 0.046*settle
+			frame.head.y -= 0.074*sin(TAU*smoothstep(0.55, 1.0, t))
+			frame.compression += 0.22*settle
 	if transition > 0.24:
 		# A reply can start speaking before the hind feet have landed.
 		var talk := smoothstep(0.0, 0.24, age)
@@ -992,12 +1040,19 @@ func step_paw(index: int, phase: float, contact: float, height: float) -> float:
 	return swing
 
 
+func run_period() -> float:
+	return RUN_PERIOD*profile.step_time
+
+
 func gait(t: float, running: bool, heading: float) -> void:
 	target.stand = 1.0
 	target.stride = 1.0
 	target.yaw = heading - VIEW_YAW
 	target.wag = 0.6
-	var cycle := t / (RUN_PERIOD if running else WALK_PERIOD)
+	# A shorter step covers proportionally less ground at the same
+	# patrol speed. Use that period for both the swing and the support.
+	var period := run_period() if running else WALK_PERIOD*profile.step_time
+	var cycle := t / period
 	var a := cycle*TAU
 	if running:
 		# A gallop has staggered fore and hind contacts, then suspension.
@@ -1006,7 +1061,7 @@ func gait(t: float, running: bool, heading: float) -> void:
 			var contact := 0.25 if i < 2 else 0.24
 			var swing := step_paw(i, phase, contact, 0.29 if i < 2 else 0.25)
 			if travel > 0.0:
-				track_step(i, phase, contact, RUN_PERIOD*RUN_RATE)
+				track_step(i, phase, contact, period*RUN_RATE)
 			var stride := 0.34 if travel > 0.0 else 0.54
 			if first_stride and i < 2 and travel > 0.0:
 				stride *= smoothstep(0.20, 0.55, t)
@@ -1032,7 +1087,7 @@ func gait(t: float, running: bool, heading: float) -> void:
 			var phase := cycle + 0.5*(i % 2) + (0.22 if i >= 2 else 0.0)
 			var swing := step_paw(i, phase, 0.63, 0.17)
 			if travel > 0.0:
-				track_step(i, phase, 0.63, WALK_PERIOD*WALK_RATE)
+				track_step(i, phase, 0.63, period*WALK_RATE)
 			else:
 				target.paws[i].z = target.paws[i].y*(1.4*swing - 0.32 if i < 2 else 1.4*swing - 1.08)
 		target.body = Vector3(-0.066*sin(a), 0.033*cos(a*2.0), 0.0)
@@ -1041,6 +1096,12 @@ func gait(t: float, running: bool, heading: float) -> void:
 		target.head = Vector3(-0.024*sin(a - 0.32), -0.032 + 0.027*cos(a*2.0-0.9), 0.02*sin(a))
 		target.look = Vector3(0.031*cos(2.0*a-0.79), 0.08*sin(a), 0.054*sin(a-0.6))
 		target.pant = 0.36
+	if profile.member == Member.PUPPY:
+		var bob := -cos(2.0*a-2.1) if running else cos(2.0*a)
+		target.body.y += 0.022*bob
+		target.head.y += 0.034*bob
+		target.tilt.z += 0.058*sin(a)
+		target.look.z += 0.049*sin(a-0.46)
 	if travel > 0.0:
 		separate_feet()
 		# Nose and inside shoulder lead the planted feet through the turn.
@@ -1260,11 +1321,14 @@ func chase(t: float) -> void:
 	target.stand = 1.0
 	target.stride = curl
 	target.yaw = turn
-	target.body = Vector3(-0.16, 0.048*sin(6.0*turn), -0.04)*curl
+	# Bring the whole spine back by the extra cheek radius. Keep the
+	# distance to the returning tail without zooming the camera mid-turn.
+	var tuck := 1.25*(profile.cheeks.x-1.0)
+	target.body = Vector3(-0.16, 0.048*sin(6.0*turn), -0.04-tuck)*curl
 	target.tilt.z = -0.21*curl
 	# Keep the cheeks ahead of the wagging coil. The muzzle sweeps
 	# back toward its outer edge as the spine bends into the turn.
-	target.head = Vector3(0.213, -0.064 - 0.029*cos(6.0*turn), 0.055)*curl
+	target.head = Vector3(0.213, -0.064 - 0.029*cos(6.0*turn), 0.055-tuck)*curl
 	target.look = Vector3(0.22, 1.97 + 0.12*sin(2.0*turn), -0.21)*curl
 	target.tail = Vector3(0.0, -1.46, 0.02)*curl
 	target.tail_offset = Vector3(0.16, 0.11, 0.0)*curl

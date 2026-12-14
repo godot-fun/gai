@@ -138,7 +138,7 @@ func describe(d: Director, report: bool) -> String:
 		return "ok"
 	if action == Action.SPEAK:
 		return "reply"
-	if d.time < Director.GREETING_SECONDS:
+	if d.time < d.hello_until:
 		return "hello"
 	if action == Action.THINK:
 		return "think"

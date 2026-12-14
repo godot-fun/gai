@@ -28,7 +28,8 @@ static func run(parent: Node, dog: Shiba3D, folder: String) -> bool:
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	viewport.size = Vector2i(1024, Shiba3D.DISPLAY_EDGE + 2 * Margin.ma_4)
 	parent.add_child(viewport)
-	dog.preview = "--life" in OS.get_cmdline_user_args()
+	var args := OS.get_cmdline_user_args()
+	dog.preview = "--life" in args or "--edges" in args or "--shiba-member" in args
 	viewport.add_child(dog)
 	dog.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dog.set_visual_visible(true, false)
@@ -37,15 +38,17 @@ static func run(parent: Node, dog: Shiba3D, folder: String) -> bool:
 	if DirAccess.make_dir_recursive_absolute(folder) != OK:
 		push_error("Cannot create Shiba capture directory")
 		return false
-	if "--motions" in OS.get_cmdline_user_args():
+	if "--edges" in args:
+		return await capture_edges(viewport, dog, folder)
+	if "--motions" in args:
 		return await preload("ShibaMotionCapture.gd").run(viewport, dog, folder)
-	if "--expressions" in OS.get_cmdline_user_args():
+	if "--expressions" in args:
 		return await capture_expressions(viewport, dog, folder)
-	if "--idle" in OS.get_cmdline_user_args():
+	if "--idle" in args:
 		return await capture_idle(viewport, dog, folder)
-	if "--companion" in OS.get_cmdline_user_args():
+	if "--companion" in args:
 		return await capture_companion(viewport, dog, folder)
-	if "--life" in OS.get_cmdline_user_args():
+	if "--life" in args:
 		return await capture_life(viewport, dog, folder)
 	for key: String in SHOTS:
 		var pose: Vector3 = SHOTS[key]
@@ -73,10 +76,45 @@ static func run(parent: Node, dog: Shiba3D, folder: String) -> bool:
 			push_error("Cannot save Shiba capture " + key)
 			return false
 	print("SHIBA_CAPTURE_OK ", SHOTS.size())
-	if "--sweep-shiba" in OS.get_cmdline_user_args():
+	if "--sweep-shiba" in args:
 		if not await shadow_passes(viewport, dog):
 			return false
 		return await sweep(viewport, dog, folder)
+	return true
+
+
+## Contact intentionally crosses one boundary. A clipped tail elsewhere,
+## a stray shadow or a detached pair of paws should fail the capture.
+static func capture_edges(viewport: SubViewport, dog: Shiba3D, folder: String) -> bool:
+	const Tour := preload("ShibaEdgeTour.gd")
+	const FRAMES := {
+		10: "side_ear", 19: "side_eye", 32: "side_grip", 61: "side_return", 74: "side_leap",
+		122: "top_paws", 142: "top_watch", 151: "top_slip", 164: "top_recover",
+		224: "climb_paws", 238: "climb_eyes", 249: "climb_pull", 258: "climb_brace",
+		278: "landing", 288: "shake", 350: "corner", 402: "sleep", 437: "peek", 486: "work",
+	}
+	var tour := Tour.new()
+	await RenderingServer.frame_post_draw
+	for tick in roundi(30*Tour.DURATION):
+		tour.advance(dog, 1.0/30)
+		if not FRAMES.has(tick):
+			continue
+		await RenderingServer.frame_post_draw
+		var shot := viewport.get_texture().get_image()
+		var area := shot.get_used_rect()
+		var name := "edge_%03d_%s.png" % [tick, FRAMES[tick]]
+		var borders := [area.position.x == 0, area.position.y == 0, area.end.x == viewport.size.x, area.end.y == viewport.size.y]
+		var expected := [false, tick >= 122 and tick <= 164, tick <= 61, tick >= 224 and tick <= 258]
+		if tick == 74:
+			# During takeoff the rump may still be behind the right edge.
+			expected[2] = borders[2]
+		if not area.has_area() or borders != expected:
+			push_error("Unexpected silhouette in %s at %s" % [name, area])
+			return false
+		if shot.save_png(folder.path_join(name)) != OK:
+			return false
+	tour.stop(dog)
+	print("SHIBA_EDGES_OK ", FRAMES.size())
 	return true
 
 

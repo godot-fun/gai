@@ -6,6 +6,7 @@ uniform bool tail = false;
 uniform bool tongue = false;
 uniform bool ear = false;
 uniform bool head = false;
+uniform bool dark_coat = false;
 uniform float unfurled;
 uniform vec3 ink : source_color = vec3(0.26,0.105,0.065);
 varying float highlight;
@@ -48,5 +49,5 @@ void vertex() {
 	POSITION = PROJECTION_MATRIX * (MODELVIEW_MATRIX * vec4(VERTEX,1.0) + vec4(offset,0.0));
 }
 void fragment() {
-	ALBEDO = mix(ink, vec3(0.50,0.205,0.093), highlight);
+	ALBEDO = dark_coat ? mix(vec3(0.074,0.048,0.087),vec3(0.225,0.214,0.32),highlight) : mix(ink,vec3(0.50,0.205,0.093),highlight);
 }

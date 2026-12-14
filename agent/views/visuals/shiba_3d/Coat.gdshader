@@ -14,6 +14,9 @@ const int TONGUE = 9;
 const vec3 KEY_LIGHT = vec3(-0.51,0.78,0.63);
 
 uniform int part;
+uniform bool black_tan;
+uniform bool cream_coat;
+uniform bool puppy;
 uniform float blink;
 uniform float pant;
 uniform float speech;
@@ -89,6 +92,15 @@ float mask(float d) {
 	return 1.0-smoothstep(-aa,aa,d);
 }
 
+// The black-and-tan coat has a cool mantle and a warm undercoat.
+// Use the same roots at shoulders, thighs, ears and the base of the curl.
+vec3 guard_hair() {
+	if (black_tan) {
+		return puppy ? vec3(0.197,0.166,0.224) : vec3(0.135,0.125,0.165);
+	}
+	return cream_coat ? vec3(0.967,0.857,0.721) : ginger;
+}
+
 // The two eyes are mirrored in q. Restore the sign for the gaze and catchlight
 // so both pupils look in the same direction through the expression change.
 vec3 eyes(vec3 c, vec2 q, float compact) {
@@ -98,7 +110,13 @@ vec3 eyes(vec3 c, vec2 q, float compact) {
 	brow.y += 0.67*brow.x*brow.x;
 	float brow_edge = length(brow*vec2(0.73,1.0))-0.089;
 	c *= vec3(1.0) - vec3(0.012,0.082,0.09)*(1.0-smoothstep(0.0,0.072,brow_edge))*smoothstep(0.0,0.07,-brow.y);
-	c = mix(c,milk,mask(brow_edge));
+	vec3 brow_hair = milk;
+	if (black_tan) {
+		brow_hair = mix(vec3(1.0,0.59,0.235),milk,smoothstep(-0.059,0.12,brow.y));
+	} else if (cream_coat) {
+		brow_hair = mix(vec3(0.79,0.467,0.278),vec3(0.96,0.742,0.513),smoothstep(-0.085,0.11,brow.y));
+	}
+	c = mix(c,brow_hair,mask(brow_edge));
 	float shut = 1.0-mix(eye_open.x,eye_open.y,side)*(1.0-blink);
 	vec2 eye = q-vec2(0.435,0.052);
 	eye -= vec2(sign(p.x),1.0)*glance*(1.0-shut)*(1.0-smug);
@@ -112,7 +130,13 @@ vec3 eyes(vec3 c, vec2 q, float compact) {
 	// A warm lower rim meets the lid, leaving the expression legible
 	// against both the dark coat and the pale part of the muzzle.
 	float rim = (1.0-smoothstep(0.0,0.042,lid))*(1.0-smoothstep(0.94,1.23,abs(x)));
-	c = mix(c,vec3(1.0,0.78,0.41),rim*0.62*(1.0-compact)*(1.0-shut));
+	if (black_tan) {
+		// Leave a little reflected light on the lid even when shut.
+		float lower = 1.0-smoothstep(-0.045,0.06,upper);
+		c = mix(c,vec3(0.98,0.64,0.35),rim*(0.28+0.51*lower));
+	} else {
+		c = mix(c,vec3(1.0,0.78,0.41),rim*0.62*(1.0-compact)*(1.0-shut));
+	}
 	c = mix(c,ink,inside);
 	float white = mask(max(lid+0.025+0.011*smoothstep(-0.04,0.04,upper),abs(x)-0.87));
 	white *= smoothstep(0.01,0.4,smug)*(1.0-shut);
@@ -137,6 +161,10 @@ vec3 eyes(vec3 c, vec2 q, float compact) {
 	float iris = smoothstep(0.01,0.116,-lens.y+0.26*abs(lens.x));
 	iris *= 1.0-smoothstep(0.099,0.134,radius);
 	vec3 amber = mix(vec3(0.61,0.245,0.065),vec3(0.92,0.49,0.13),sparkle);
+	if (black_tan) {
+		amber = mix(amber,vec3(1.0,0.62,0.19),0.60);
+		glass = max(glass,0.74*(1.0-smug));
+	}
 	vec3 pool = mix(vec3(0.148,0.054,0.063),amber,iris);
 	float pupil_edge = 0.062+0.014*sparkle;
 	float pupil_core = 1.0-smoothstep(pupil_edge-0.012,pupil_edge+0.004,radius);
@@ -238,11 +266,28 @@ vec3 head_coat(float detail) {
 	tuft = max(tuft,lock(p.zy,vec2(0.36,-0.29),vec2(-0.109,-0.145),0.086));
 	tuft = max(tuft,lock(p.zy,vec2(0.09,-0.39),vec2(-0.226,-0.31),0.074));
 	float cream = max(mask(bib),tuft);
-	vec3 c = mix(ginger,vec3(1.0,0.64,0.254),smoothstep(0.20,0.98,p.y)*0.76);
-	// Broad golden guard hairs follow the forehead around the ears.
 	float crown = smoothstep(0.42,0.89,p.y+0.056*cos(7.0*p.x));
-	c = mix(c,vec3(1.0,0.72,0.31),0.55*crown);
-	c = mix(c,vec3(1.0,0.724,0.38),0.40*(1.0-smoothstep(0.0,0.165,bib)));
+	vec3 c = guard_hair();
+	if (black_tan) {
+		c += vec3(0.082,0.103,0.161)*crown;
+		float tan = 1.0-smoothstep(0.012,0.153,bib+0.076*cos(9.2*x));
+		c = mix(c,vec3(0.96,0.517,0.185),tan*0.91);
+		if (puppy) {
+			// A white blaze tapers up the bridge between the eyebrows.
+			float width = 0.048 + 0.18*(1.0-smoothstep(-0.091,0.215,p.y));
+			width += 0.021*sin(8.6*p.y);
+			float blaze = length(vec2(p.x+0.021*sin(8.1*p.y),max(0.0,p.y-0.35)))-width;
+			float tip = lock(p.xy,vec2(-0.016,0.29),vec2(0.032,0.445),0.024);
+			c = mix(c,milk,max(mask(blaze),tip)*smoothstep(0.54,0.83,p.z));
+		}
+	} else if (cream_coat) {
+		c = mix(c,vec3(1.0,0.94,0.81),0.86*crown);
+		c = mix(c,vec3(1.0,0.889,0.75),0.49*(1.0-smoothstep(0.0,0.23,bib)));
+	} else {
+		c = mix(c,vec3(1.0,0.64,0.254),smoothstep(0.20,0.98,p.y)*0.76);
+		c = mix(c,vec3(1.0,0.72,0.31),0.55*crown);
+		c = mix(c,vec3(1.0,0.724,0.38),0.40*(1.0-smoothstep(0.0,0.165,bib)));
+	}
 	float flick = lock(p.zy,vec2(0.37,-0.064),vec2(0.21,0.052),0.022);
 	flick = max(flick, lock(p.zy,vec2(0.24,-0.066),vec2(0.13,0.01),0.018));
 	c = mix(c,milk,0.53*flick*detail);
@@ -261,7 +306,8 @@ vec3 head_coat(float detail) {
 }
 
 vec3 ear_coat(float detail, vec3 n) {
-	vec3 c = mix(ginger,vec3(1.0,0.628,0.247),smoothstep(-0.04,0.98,p.y));
+	vec3 tip = black_tan ? vec3(0.26,0.269,0.36) : (cream_coat ? vec3(0.968,0.651,0.425) : vec3(1.0,0.628,0.247));
+	vec3 c = mix(guard_hair(),tip,smoothstep(-0.04,0.98,p.y));
 	if (p.z > 0.0) {
 		vec2 v = vec2(abs(p.x),p.y-0.53);
 		vec2 edge = vec2(0.50,-0.89);
@@ -276,7 +322,8 @@ vec3 ear_coat(float detail, vec3 n) {
 		float fluff = max(tuft,0.084-1.14*abs(abs(p.x+0.11)-0.31));
 		inner = mix(inner,milk,0.49*mask(p.y-fluff-0.042)*smoothstep(0.0,0.1,-d));
 		inner = mix(inner,milk,mask(p.y-tuft+0.04)*smoothstep(0.0,0.07,-d));
-		c = mix(c,vec3(1.0,0.76,0.34),glow*0.57*(1.0-smoothstep(0.0,0.13,d)));
+		vec3 fringe = black_tan ? vec3(0.77,0.48,0.36) : vec3(1.0,0.76,0.34);
+		c = mix(c,fringe,glow*0.57*(1.0-smoothstep(0.0,0.13,d)));
 		c = mix(c,inner,mask(max(d,-p.y-0.50)));
 	}
 	return c + 0.069*detail*fibers(p.yx*vec2(6.0,13.0));
@@ -288,7 +335,7 @@ vec3 face(vec3 c, float compact) {
 	// The tint and the three strokes share the expression envelope.
 	float r = length(cheek*vec2(0.76,1.0));
 	float pink = mix(mask(r-0.134),1.0-smoothstep(0.055,0.196,r),0.74-0.46*compact);
-	float warmth = 0.13*(1.0-sleeping)*(1.0-compact);
+	float warmth = (cream_coat || puppy ? 0.31 : 0.13)*(1.0-sleeping)*(1.0-compact);
 	pink *= mix(warmth,1.0,smoothstep(0.0,1.0,blush));
 	c = mix(c,rose,pink*0.81);
 	float glimmer = mask(length((cheek-vec2(-0.059,0.037))*vec2(0.58,1.0))-0.019);
@@ -318,6 +365,11 @@ vec3 coat_light(vec3 c, vec3 n) {
 	float rim = 1.0 - smoothstep(0.03,0.44,n.z);
 	float sun = smoothstep(-0.48,0.83,key);
 	vec3 edge = mix(vec3(0.095,0.085,0.095),vec3(0.23,0.29,0.17),sun);
+	if (black_tan) {
+		float dark = 1.0-smoothstep(0.26,0.62,c.r);
+		edge = mix(edge,vec3(0.16,0.239,0.38),dark);
+		shade = mix(shade,vec3(0.66,0.71,0.89)+0.32*sun,dark);
+	}
 	c = c*shade + vec3(0.083,0.087,0.048)*spot + edge*rim;
 	c += vec3(0.053,0.043,0.048)*smoothstep(0.63,1.0,-n.y);
 	float floor_shade = 1.0 - smoothstep(0.0,0.18,height);
@@ -325,7 +377,7 @@ vec3 coat_light(vec3 c, vec3 n) {
 }
 
 void fragment() {
-	vec3 c = ginger;
+	vec3 c = guard_hair();
 	float detail = smoothstep(220.0,650.0,VIEWPORT_SIZE.x);
 	if (part == HEAD) {
 		c = head_coat(detail);
@@ -333,7 +385,11 @@ void fragment() {
 			c = face(c,1.0-smoothstep(195.0,425.0,VIEWPORT_SIZE.x));
 		}
 	} else if (part == BODY) {
-		c = mix(c,milk,mask(0.51-p.z+0.26*p.y));
+		float bib = 0.51-p.z+0.26*p.y;
+		if (black_tan) {
+			c = mix(c,vec3(0.88,0.419,0.14),1.0-smoothstep(0.10,0.25,bib));
+		}
+		c = mix(c,milk,mask(bib));
 		float x = abs(p.x);
 		float locks = min(1.38*x-0.35, min(1.48*abs(x-0.181)-0.226,1.03*abs(x-0.403)-0.075));
 		float fringe = p.y-locks+0.017*sin(19.0*x);
@@ -369,18 +425,27 @@ void fragment() {
 		vec2 glint = p.xy - vec2(-0.13,0.14) - reflection*vec2(0.46,0.40);
 		glint.y += 0.58*glint.x*glint.x;
 		c = mix(vec3(0.16,0.058,0.055),vec3(0.47,0.24,0.16),bridge);
+		if (cream_coat) {
+			c += vec3(0.153,0.086,0.057);
+		}
 		c += vec3(0.13,0.065,0.048)*(1.0-smoothstep(0.05,0.40,NORMAL.z));
 		float nostril = length((vec2(abs(p.x),p.y)-vec2(0.56,0.02))*vec2(0.94,1.36));
 		c *= 1.0 - 0.43*(1.0-smoothstep(0.06,0.27,nostril))*detail;
 		c = mix(c,vec3(1.0,0.77,0.56),mask(length(glint*vec2(0.52,1.0))-0.147)*step(0.0,p.z));
 		c += vec3(0.61,0.34,0.19)*mask(length(glint-vec2(0.47,-0.03))-0.067)*detail*step(0.0,p.z);
 	} else if (part == THIGH) {
+		if (black_tan) {
+			c = mix(c,vec3(0.925,0.485,0.148),1.0-smoothstep(-0.62,-0.27,p.y-0.19*p.z));
+		}
 		vec2 knee = vec2(abs(p.x), p.y);
 		float line = length((knee - vec2(0.94,-0.19))*vec2(1.34,0.91))-0.57;
 		float fold = mask(abs(line)-0.041)*smoothstep(0.0,0.18,p.y)*(1.0-smoothstep(0.7,0.93,knee.x));
 		c += 0.072*detail*fibers(vec2(p.z-0.66*p.y,p.y+0.4*p.z)*vec2(3.7,11.0));
 		c = mix(c,ink,0.74*fold*step(0.0,p.z)*smoothstep(0.3,1.0,seated));
 	} else if (part == FORELEG) {
+		if (black_tan) {
+			c = mix(c,vec3(0.956,0.534,0.175),1.0-smoothstep(0.06,0.49,p.y+0.105*p.x*p.x));
+		}
 		c = mix(c,milk,mask(p.y+0.40+0.07*p.x*p.x));
 		c += 0.058*detail*fibers(vec2(p.y*6.0, p.x*12.0));
 		c *= mix(vec3(1.0),vec3(0.80,0.53,0.43),chin_shade);
@@ -393,7 +458,8 @@ void fragment() {
 		float stripe = mix(0.52, 0.26, unfurled);
 		float inner = stripe*smoothstep(0.07,0.225,UV.x) + (1.07-stripe)*smoothstep(0.64,0.85,UV.x);
 		float border = UV.y-inner-0.15*tufts;
-		c = mix(c,vec3(1.0,0.68,0.26),0.71*(1.0-smoothstep(0.0,0.23,border)));
+		vec3 fringe = black_tan ? vec3(0.86,0.43,0.17) : (cream_coat ? vec3(1.0,0.91,0.74) : vec3(1.0,0.68,0.26));
+		c = mix(c,fringe,0.71*(1.0-smoothstep(0.0,0.23,border)));
 		c = mix(c,milk,mask(border));
 		c += 0.10*detail*fibers(UV*vec2(20.0,9.0));
 	}

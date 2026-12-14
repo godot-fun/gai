@@ -53,6 +53,7 @@ var delivered_files := 0
 var noticed_session := 0
 var noticed_count := 0
 var notice_until := 0.0
+var hello_until := 0.0
 var time := 0.0
 var turns := 0
 var calls := 0
@@ -95,7 +96,7 @@ func start() -> void:
 	turns = 0
 	calls = 0
 	successes = 0
-	motion.greeting_age = 0.0
+	greet()
 	motion.reset_speech()
 	running = true
 	ending = Action.SIT
@@ -106,6 +107,14 @@ func start() -> void:
 	if motion.age < 0.24:
 		motion.play(Action.STAND)
 	activity(Action.STAND)
+	pass
+
+
+## A wave at a queued message can outlive the message itself. Only an
+## arrival should open the hello caption, including a delayed landing.
+func greet(age: float = 0.0) -> void:
+	motion.greeting_age = age
+	hello_until = time + GREETING_SECONDS - age
 	pass
 
 
@@ -374,8 +383,19 @@ func explore() -> bool:
 			navigation.begin(motion, Trip.YIELD, destination, 0.23)
 		elif not played_together and explore_next and quiet >= CHASE_AFTER - 0.68 and quiet < CHASE_AFTER + Motion.CHASE_SECONDS:
 			navigation.begin(motion, Trip.EXPLORE, -1.0, maxf(0.0, CHASE_AFTER - quiet))
+		elif quiet >= LIE_AFTER and motion.action not in [Action.LIE, Action.SLEEP]:
+			var corner := navigation.choose(motion, Trip.REST)
+			if absf(corner-x)*motion.travel < 0.18:
+				return false
+			navigation.begin(motion, Trip.REST, corner, 0.18)
 		else:
 			return false
+	if navigation.trip == Trip.REST and navigation.phase == Phase.INSPECT:
+		if navigation.rate > 0.0:
+			motion.play(Action.STAND)
+			return true
+		navigation.cancel()
+		return false
 	if navigation.phase == Phase.INSPECT and navigation.age >= navigation.duration:
 		navigation.cancel()
 		played_together = true
