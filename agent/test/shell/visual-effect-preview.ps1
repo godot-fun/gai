@@ -1,4 +1,6 @@
-﻿# Run the visual effect preview scene directly. Usage: .\visual-preview.ps1  |  .\visual-preview.ps1 --data-dir .gai3
+# Run the visual effect preview scene (res://agent/test/visual/VisualEffectPreview.tscn) directly.
+# Usage, from anywhere (the project root is derived from this file):
+#   ./agent/test/shell/visual-effect-preview.ps1  |  ./agent/test/shell/visual-effect-preview.ps1 --data-dir .gai3
 # Same launch shape as agent.ps1: refresh the import cache, then start Godot on the scene.
 # Extra arguments are forwarded to Godot as user args (after `--`).
 
@@ -64,7 +66,9 @@ function Write-StepDone([string]$Status = "done", [string]$Detail = "") {
 # resolve the same user:// folder. Godot has no CLI flag for user://, so point APPDATA at the repo
 # like agent.ps1 does; a preview then keeps its settings instead of scattering them over %APPDATA%.
 
-$Root = $PSScriptRoot
+# This script lives in <root>/agent/test/shell, so the project root is three folders up. Resolving it
+# keeps the script runnable from any working directory.
+$Root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..\..\..")).Path
 $Scene = "res://agent/test/visual/VisualEffectPreview.tscn"
 $DataDir = ".gai"
 $env:APPDATA = Join-Path $Root $DataDir
