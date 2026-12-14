@@ -5,6 +5,7 @@ extends Node2D
 const Motion := preload("ShibaMotion.gd")
 const Action := Motion.Action
 const Companion := preload("ShibaCompanion.gd")
+const Hunt := preload("ShibaHunt.gd")
 const Actor := Companion.Actor
 const Reply := Companion.Reply
 const INK := Color("632e22")
@@ -32,6 +33,7 @@ var reply := Reply.NONE
 var reply_age := 0.0
 var contact := Vector2.ZERO
 var paw_side := 1.0
+var puzzled := 0.0
 
 
 func _init(rig: Node3D) -> void:
@@ -80,9 +82,10 @@ func clear_props() -> void:
 	pass
 
 
-func advance(motion: Motion, actor: Actor, camera: Camera3D, companion: Companion) -> void:
+func advance(motion: Motion, actor: Actor, camera: Camera3D, companion: Companion, hunt: Hunt) -> void:
 	var head := actor.head
-	var redraw := action != motion.action
+	var redraw := action != motion.action or puzzled != 0.0 or hunt.phase == Hunt.Phase.LOST
+	puzzled = hunt.side*Actor.Idle.pulse(hunt.age, 0.04, 0.22, 0.58, 0.93) if hunt.phase == Hunt.Phase.LOST else 0.0
 	var previous := reply
 	reply = companion.reply if companion.release >= 1.0 else Reply.NONE
 	if reply in [Reply.NUZZLE, Reply.FIVE, Reply.OFFER, Reply.BOOP]:
@@ -118,7 +121,11 @@ func advance(motion: Motion, actor: Actor, camera: Camera3D, companion: Companio
 	elif action in [Action.DIG, Action.RUN, Action.CHASE]:
 		scatter(motion)
 	elif action == Action.JUMP:
-		landing_dust(motion.frame.lift)
+		var second := rebound and age >= Motion.REBOUND_TAKEOFF + Motion.REBOUND_FLIGHT
+		var contact := Motion.REBOUND_TAKEOFF + Motion.REBOUND_FLIGHT if second else Motion.TAKEOFF + Motion.FLIGHT_SECONDS
+		landing_dust(motion.frame.lift, age-contact, second)
+	elif hunt.phase == Hunt.Phase.POUNCE and hunt.age >= Hunt.LAND:
+		landing_dust(0.0, hunt.age-Hunt.LAND)
 	elif dust.visible_instance_count > 0:
 		dust.visible_instance_count = 0
 	if redraw or action in [Action.SLEEP, Action.JUMP, Action.ROLL, Action.ALERT, Action.CHASE, Action.DELIVER, Action.WAIT]:
@@ -148,10 +155,8 @@ func show_page(motion: Motion) -> void:
 
 ## The particles share the moving rig. Subtract its lift so the dust
 ## from the first contact stays on the floor during the rebound.
-func landing_dust(lift: float) -> void:
-	var second := rebound and age >= Motion.REBOUND_TAKEOFF + Motion.REBOUND_FLIGHT
-	var contact := Motion.REBOUND_TAKEOFF + Motion.REBOUND_FLIGHT if second else Motion.TAKEOFF + Motion.FLIGHT_SECONDS
-	var t := (age-contact)/(0.19 if second else 0.26)
+func landing_dust(lift: float, since_landing: float, second: bool = false) -> void:
+	var t := since_landing/(0.19 if second else 0.26)
 	dust.visible_instance_count = 6 if t > 0.0 and t < 1.0 else 0
 	for i in dust.visible_instance_count:
 		var j := i % 3
@@ -192,6 +197,8 @@ func scatter(motion: Motion) -> void:
 
 func _draw() -> void:
 	var edge := get_viewport_rect().size.x
+	if not is_zero_approx(puzzled):
+		question(edge)
 	if reply == Reply.NUZZLE:
 		heart(edge)
 	elif reply == Reply.OFFER:
@@ -248,26 +255,50 @@ func _draw() -> void:
 	pass
 
 
+## A curved question mark on the side where the pointer disappeared.
+func question(edge: float) -> void:
+	var radius := 0.042*edge*absf(puzzled)
+	if radius < 1.0:
+		return
+	var center := edge*Vector2(0.5+0.4*signf(puzzled), 0.204-0.054*absf(puzzled))
+	var hook := PackedVector2Array()
+	for i in 16:
+		var angle := lerpf(-2.95, 1.22, i/15.0)
+		hook.append(center+radius*Vector2.from_angle(angle))
+	hook.append(center+radius*Vector2(0.08, 1.45))
+	for color: Color in [INK, GOLD]:
+		var width := radius*(0.49 if color == INK else 0.30)
+		draw_polyline(hook, color, width*2, true)
+		draw_circle(hook[0], width, color, true, -1, true)
+		draw_circle(hook[-1], width, color, true, -1, true)
+		draw_circle(center+radius*Vector2(0.08, 2.66), width*1.14, color, true, -1, true)
+	pass
+
+
 ## One little heart drifts up beside the ear, leaving the face and the
 ## progress sticker clear. Keep the same white border as the 3D silhouette.
 func heart(edge: float) -> void:
-	var t := clampf((reply_age-0.09)/0.91, 0.0, 1.0)
+	paint_heart(self, contact*edge, edge, clampf((reply_age-0.09)/0.91, 0.0, 1.0))
+	pass
+
+
+static func paint_heart(canvas: CanvasItem, origin: Vector2, edge: float, t: float) -> void:
 	var size := 0.055*smoothstep(0.0, 0.2, t)*(1.0-smoothstep(0.71, 1.0, t))
 	if size < 0.009:
 		return
-	var center := contact + Vector2(0.018*sin(PI*t), -0.14*t)
+	var center := origin + Vector2(0.018*sin(PI*t), -0.14*t)*edge
 	var radius := edge*size*(1.0+0.19*sin(TAU*t*1.9))
-	draw_set_transform(center*edge, 0.21-0.31*t, Vector2.ONE*radius)
+	canvas.draw_set_transform(center, 0.21-0.31*t, Vector2.ONE*radius)
 	var points := PackedVector2Array()
 	for i in 48:
 		var a := TAU*i/48.0
 		var x := sin(a)
 		points.append(Vector2(x*x*x, 0.0625*(-13*cos(a)+5*cos(2*a)+2*cos(3*a)+cos(4*a))-0.12))
-	draw_colored_polygon(points, INK)
-	draw_set_transform(center*edge, 0.21-0.31*t, Vector2.ONE*radius*0.86)
-	draw_colored_polygon(points, Color("ff6572"))
-	draw_circle(Vector2(-0.52,-0.51), 0.16, Color("fff4dd"))
-	draw_set_transform(Vector2.ZERO)
+	canvas.draw_colored_polygon(points, INK)
+	canvas.draw_set_transform(center, 0.21-0.31*t, Vector2.ONE*radius*0.86)
+	canvas.draw_colored_polygon(points, Color("ff6572"))
+	canvas.draw_circle(Vector2(-0.52,-0.51), 0.16, Color("fff4dd"))
+	canvas.draw_set_transform(Vector2.ZERO)
 	pass
 
 

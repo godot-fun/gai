@@ -89,7 +89,7 @@ static func sweep(viewport: SubViewport, dog: Shiba3D, folder: String, edge: int
 				dog.actor.rotation.y = Motion.VIEW_YAW + TAU*j/ANGLES
 				if action == Action.WAIT:
 					# Project the breath from the new angle, holding the same pose.
-					dog.accents.advance(dog.motion, dog.actor, dog.camera, dog.companion)
+					dog.accents.advance(dog.motion, dog.actor, dog.camera, dog.companion, dog.hunt)
 				await RenderingServer.frame_post_draw
 				var image := viewport.get_texture().get_image().get_region(Rect2i(dog.screen.get_rect()))
 				var margin := clearance(image)

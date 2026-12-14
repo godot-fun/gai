@@ -3,6 +3,7 @@ extends Control
 ## A single speech sticker travels with the dog. Keep type at canvas
 ## resolution and leave the 3D silhouette and its ink pass untouched.
 const Director := preload("ShibaDirector.gd")
+const Motion := Director.Motion
 const Action := Director.Action
 const Work := Director.Work
 const TOOLS := {
@@ -39,6 +40,16 @@ var tail := Vector2.ZERO
 var accent := CORAL
 var locale := ""
 var canvas := Vector2.ZERO
+var holding := false
+var hold := 0.0
+var grip := 0.0
+var span := 0.0
+var lifted_at := 0.0
+var frame := Motion.Pose.new()
+var carry := Motion.Pose.new()
+var entered := false
+var follow := 0.0
+var dirty := false
 
 
 func fit(square: Vector2, area: Vector2) -> void:
@@ -48,14 +59,17 @@ func fit(square: Vector2, area: Vector2) -> void:
 	pass
 
 
-func present(d: Director, time: float, face: Vector2, report: bool, ears: Array[MeshInstance3D], camera: Camera3D) -> void:
+## Measure once before posing. The width of the actual localized label
+## sets the distance between the wrists. Work and long labels stay overhead.
+func prepare(d: Director, time: float, report: bool, can_hold: bool) -> void:
 	var old_detail := detail
 	var old_counts := counts
 	var was_below := below
 	var next := describe(d, report)
 	counts = Vector2i(d.turns, d.calls)
 	speech = d.motion.frame.speech
-	var dt := time-clock
+	var dt := maxf(time-clock, 0.0)
+	follow = 1.0-exp(-7.0*dt)
 	clock = time
 	# A new turn often produces another tool almost immediately. Keep
 	# the result legible through the short gap without delaying the tool.
@@ -66,21 +80,64 @@ func present(d: Director, time: float, face: Vector2, report: bool, ears: Array[
 		# clearance along the floor, even when another run starts mid-roll.
 		below = d.motion.action == Action.JUMP
 	var changed := next != cue
-	var entering := cue.is_empty()
+	entered = cue.is_empty()
 	if changed:
 		since = time
 		cue = next
 	visible = not cue.is_empty() and size.x > 0.0
+	var measure := changed or was_below != below or old_detail != detail or (cue == "progress" and counts != old_counts)
+	measure = measure or locale != TranslationServer.get_locale()
+	if visible and measure:
+		locale = TranslationServer.get_locale()
+		measure_caption()
+	var was_held := holding
+	holding = can_hold and visible and cue in ["progress", "wait"] and not title.is_empty()
+	holding = holding and bounds.size.x < size.x*0.52 and bounds.size.y < size.y*0.126
+	if holding and not was_held:
+		lifted_at = time
+	if holding:
+		var width := clampf(bounds.size.x*1.70/size.x, 0.36, 0.73)
+		span = lerpf(span, width, 1.0-exp(-18.0*dt)) if grip > 0.0 else width
+	hold = move_toward(hold, 1.0 if holding else 0.0, dt*(3.2 if holding else 4.9))
+	grip = smoothstep(0.0, 1.0, hold)
+	dirty = measure or was_held != holding
+	pass
+
+
+## Hold the sign at chest height. The ears lag the weight and rebound
+## as the paws arrive. Keep the line of text level even while tilting.
+func compose(base: Motion.Pose) -> Motion.Pose:
+	if grip <= 0.0:
+		return base
+	var t := clock-lifted_at
+	var squeeze := exp(-84.0*pow(t-0.24, 2.0))
+	var rebound := sin(24.0*(t-0.25))*exp(-6.0*maxf(0.0, t-0.25))*smoothstep(0.17, 0.29, t)
+	carry.yaw = -Motion.VIEW_YAW
+	carry.head = Vector3(0.0, 0.14-0.10*squeeze+0.043*rebound, 0.01)
+	carry.look = Vector3(0.08*rebound-0.042, -0.23, 0.12*sin(3.1*t))
+	carry.glance = base.glance - Vector2(0, 0.088*squeeze)
+	carry.ears = 0.22*squeeze + 0.18*rebound - (0.36*sin(PI*grip) if not holding else 0.0)
+	carry.ear_bias = 0.12*sin(5.0*t)
+	carry.compression = 0.68*squeeze
+	carry.body.y = -0.045*squeeze
+	carry.wag = 0.79
+	carry.emote(Motion.Emotion.CURIOUS)
+	carry.emote(Motion.Emotion.HAPPY, smoothstep(0.22, 0.61, t)*0.77)
+	for i in 2:
+		var wrist := Vector3((-span if i == 0 else span), 0.50 - 0.045*squeeze, 1.07)
+		carry.paws[i] = wrist - Motion.seated_paw(i)
+		carry.toes[i] = -0.99 + 0.14*rebound
+		carry.paw_load[i] = 0.6*squeeze
+	frame.mix_from(base, carry, grip)
+	return frame
+
+
+func present(face: Vector2, ears: Array[MeshInstance3D], camera: Camera3D) -> void:
 	if not visible:
 		return
 	var screen := get_parent_control()
 	var previous := bounds
 	var old_tail := tail
-	var measure := changed or was_below != below or old_detail != detail or (cue == "progress" and counts != old_counts)
-	measure = measure or locale != TranslationServer.get_locale()
-	if measure:
-		locale = TranslationServer.get_locale()
-		measure_caption()
 	# Follow the high ear, even during a tilt. A change of tool shouldn't
 	# flip the balloon from one side to the other in the middle of a walk.
 	# A deep bow exposes the tail behind the ears. Leave it a clear lane.
@@ -88,13 +145,18 @@ func present(d: Director, time: float, face: Vector2, report: bool, ears: Array[
 	for ear in ears:
 		top = minf(top, camera.unproject_position(ear.global_transform*Vector3.UP).y/camera.get_viewport().size.y)
 	var aim := Vector2(0.5 + 0.80*(face.x-0.5), top - 0.24*maxf(0.0, top-0.095))
-	if entering:
+	if entered:
 		side = -1.0 if screen.get_rect().get_center().x >= canvas.x*0.5 else 1.0
 		anchor = aim
-	anchor = anchor.lerp(aim, 1.0 - exp(-8.5*dt))
+	anchor = anchor.lerp(aim, follow)
 	anchor.y = minf(anchor.y, top + 0.012)
-	place(screen.position, 1.0 if entering else 1.0-exp(-7.0*dt))
-	if measure or previous != bounds or old_tail != tail or clock-since < 0.4 or cue in ["think", "wait", "reply", "search", "retry", "write", "command", "read"]:
+	if holding:
+		var bottom := size.y*(0.835-0.086*grip+0.013*carry.compression)
+		bounds.position = Vector2((size.x-bounds.size.x)*0.5, bottom-bounds.size.y).round()
+		tail = Vector2.ZERO
+	else:
+		place(screen.position, 1.0 if entered else follow)
+	if dirty or previous != bounds or old_tail != tail or clock-since < 0.4 or cue in ["think", "wait", "reply", "search", "retry", "write", "command", "read"]:
 		queue_redraw()
 	pass
 
@@ -143,7 +205,7 @@ func describe(d: Director, report: bool) -> String:
 	if action == Action.THINK:
 		return "think"
 	if action == Action.WAIT or (action == Action.SIT and d.stream != Action.SIT and d.quiet < Director.CHASE_AFTER):
-		return "wait"
+		return "" if d.motion.interacting else "wait"
 	return ""
 
 

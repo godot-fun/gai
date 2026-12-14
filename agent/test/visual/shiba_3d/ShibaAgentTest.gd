@@ -187,13 +187,38 @@ func run_scenario() -> bool:
 	if not check_action(Action.THINK) or dog.actor.profile.member != Member.PUPPY or dog.display_edge >= Shiba3D.DISPLAY_EDGE:
 		Log.error("Third completed visit did not hand over to the smaller puppy")
 		return false
+	# Exercise the invited branch regardless of the live entrance draw.
+	dog.pair_after = dog.elapsed + Shiba3D.Pair.DELAY
 	await get_tree().create_timer(1.05).timeout
 	if dog.edge_act.kind != Kind.SIDE or Rect2(Vector2.ZERO, dog.size).encloses(dog.screen.get_rect()):
 		Log.error("Puppy did not peek in from the edge")
 		return false
+	# Advance the quiet interval without waiting for a real tool or model.
+	for tick in 255:
+		dog.advance_animation(1.0/30.0)
+		if dog.pair != null and dog.pair.act == Shiba3D.Pair.Act.NOSE and dog.pair.age > 0.7:
+			break
+	if dog.pair == null or dog.pair.partner.actor.profile.member != Member.RED or dog.pair.act != Shiba3D.Pair.Act.NOSE:
+		Log.error("Puppy did not meet the red Shiba during a quiet run")
+		return false
+	var guest := dog.pair.partner
+	events.tool_execution_start.emit(FIRST, "look", ReadImageTool.NAME, args)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if dog.pair == null or dog.pair.act != Shiba3D.Pair.Act.LEAVE or dog.pair.partner != guest or dog.director.calls != 1 or not check_action(Action.WALK):
+		Log.error("Reading an image should interrupt the duet and keep one task")
+		return false
+	var stage := guest.stage
+	for tick in 100:
+		dog.advance_animation(1.0/30.0)
+	await get_tree().process_frame
+	if dog.pair != null or is_instance_valid(guest) or is_instance_valid(stage) or not dog.director.running:
+		Log.error("The guest should leave and release its viewport while the puppy keeps working")
+		return false
+	events.tool_execution_end.emit(FIRST, "look", ReadImageTool.NAME, AgentToolResult.ok("ok"))
 	stop_session(FIRST, "Stop.")
 	await get_tree().create_timer(1.7).timeout
-	if dog.visible or dog.is_processing() or Shiba3D.Mind.completed != 3:
+	if dog.visible or dog.is_processing() or dog.pair != null or is_instance_valid(guest) or Shiba3D.Mind.completed != 3:
 		Log.error("Cancelling the puppy's run should hide it without advancing the family")
 		return false
 	return true

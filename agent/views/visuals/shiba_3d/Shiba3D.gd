@@ -12,6 +12,9 @@ const Member := Profile.Member
 const Action := Motion.Action
 const Director := preload("ShibaDirector.gd")
 const Edge := preload("ShibaEdge.gd")
+const Pair := preload("ShibaPair.gd")
+const Desk := preload("ShibaDesk.gd")
+const Hunt := preload("ShibaHunt.gd")
 const Companion := preload("ShibaCompanion.gd")
 const Mind := preload("ShibaMind.gd")
 const Navigation := Director.Navigation
@@ -33,6 +36,10 @@ var motion := director.motion
 var mind := director.mind
 var navigation := director.navigation
 var edge_act := Edge.new()
+var desk := Desk.new()
+var hunt := Hunt.new()
+var pair: Pair
+var pair_after := INF
 var patrol_rect := Rect2()
 var companion := Companion.new()
 var refresh_at := 0.0
@@ -70,16 +77,7 @@ var accents: Accents
 func _ready() -> void:
 	super._ready()
 	clip_contents = true
-	stage.transparent_bg = true
-	stage.own_world_3d = true
-	stage.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	add_child(stage)
-	screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	screen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	screen.texture = stage.get_texture()
-	var sticker := ShaderMaterial.new()
-	sticker.shader = preload("Sticker.gdshader")
-	screen.material = sticker
 	screen.z_index = 1
 	add_child(screen)
 	add_child(environment)
@@ -89,21 +87,17 @@ func _ready() -> void:
 		# Choose only on creation. A queued turn can interrupt a farewell
 		# and must keep the same character, proportions and route.
 		motion.profile = Profile.new(Profile.for_visit(Mind.completed))
+		if motion.profile.member == Member.PUPPY:
+			motion.profile.choose_puppy_coat(Profile.Coat.RED)
 		navigation.visits = Mind.completed
 		navigation.previous = Mind.home
 	actor = Actor.new(motion.profile)
+	actor.mount(stage, camera, screen)
 	accents = Accents.new(actor.rig)
 	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen.add_child(bubble)
-	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 3.74
-	stage.add_child(camera)
-	camera.position = Vector3(0, 2.6, 8)
-	camera.look_at(Vector3(0, 1.36, 0))
-	stage.add_child(actor)
 	actor.rig.add_child(letter)
 	stage.add_child(accents)
-	actor.rotation.y = Motion.VIEW_YAW
 	refresh_climate()
 	AgentEvents.events.theme_changed.connect(refresh_climate)
 	resized.connect(on_canvas_resized)
@@ -116,6 +110,8 @@ func refresh_climate() -> void:
 	environment.climate(now.hour + now.minute/60.0, now.month)
 	mind.night = environment.night
 	actor.apply_light(environment.night, environment.warmth, ThemeColor.is_light_theme())
+	if pair != null:
+		pair.partner.actor.apply_light(environment.night, environment.warmth, ThemeColor.is_light_theme())
 	refresh_at = elapsed + 60.0
 	pass
 
@@ -130,13 +126,45 @@ func set_visual_visible(should_show: bool, animated: bool) -> void:
 	if should_show:
 		if not continuing and animated and director.running and not preview:
 			edge_act.arrive(Mind.completed, Mind.home > 0.5)
+			# Roll once on entry. Waiting for room or a quiet moment never rerolls.
+			pair_after = elapsed + Pair.DELAY if navigation.rng.randf() < Pair.VISIT_CHANCE else INF
 		elif not continuing:
 			edge_act.start(Edge.Kind.NONE, false)
 		size_stage(not continuing)
 	elif animated:
-		fade_tween.tween_callback(set_process.bind(false))
+		fade_tween.tween_callback(stop_visual)
 	else:
-		set_process(false)
+		stop_visual()
+	pass
+
+
+func stop_visual() -> void:
+	set_process(false)
+	hunt.stop()
+	desk.clear(true)
+	pair_after = INF
+	hide_pair()
+	pass
+
+
+## Spend the invitation once. A busy or crowded overlay can wait for
+## an opening, but leaving or resizing must never summon a second guest.
+func show_pair(game: Pair.Act) -> void:
+	if pair != null or not Pair.can_visit(self, game):
+		return
+	pair_after = INF
+	director.played_together = true
+	pair = Pair.new()
+	pair.game = game
+	add_child(pair)
+	pass
+
+
+func hide_pair() -> void:
+	if pair != null:
+		pair.hide()
+		pair.queue_free()
+		pair = null
 	pass
 
 
@@ -167,8 +195,10 @@ func _process(delta: float) -> void:
 		# Let selecting text, dragging a file and orbiting in the preview
 		# pass without accidentally petting the dog.
 		var available := app_active and Input.get_mouse_button_mask() == 0 and not get_viewport().gui_is_dragging()
+		if not preview:
+			desk.watch(self)
 		if app_active and not preview and (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or get_viewport().gui_is_dragging()):
-			make_room(get_local_mouse_position(), 1.4)
+			make_room(get_local_mouse_position(), 1.4, true)
 		observe_pointer(screen.get_local_mouse_position() if available else Vector2.INF, delta)
 		advance_animation(delta)
 	pass
@@ -182,30 +212,48 @@ func _input(event: InputEvent) -> void:
 		make_room(get_global_transform_with_canvas().affine_inverse()*event.position, 1.1)
 	elif event is InputEventKey and event.pressed:
 		var editor := get_viewport().gui_get_focus_owner()
+		if editor is ChatInputEdit:
+			desk.bind_field(editor)
 		if editor is TextEdit or editor is LineEdit:
 			var point := editor.size*0.5
 			if editor is TextEdit:
 				point = editor.get_caret_draw_pos()
-			make_room(get_global_transform_with_canvas().affine_inverse()*(editor.get_global_transform_with_canvas()*point), 2.4)
+			var caret := get_global_transform_with_canvas().affine_inverse()*(editor.get_global_transform_with_canvas()*point)
+			if not editor is ChatInputEdit:
+				make_room(caret, 2.4)
+			elif screen.get_rect().has_point(caret) and desk.weight < 0.9:
+				var fits := desk.can_perch(patrol_rect.size.x)
+				if not fits:
+					reserve_space(caret, 1.8)
+				clear_until = maxf(clear_until, elapsed + (0.24 if fits else 0.74))
 	pass
 
 
 ## The route can take time to clear, or be too short to move at all.
 ## Reveal text immediately under a selection, scroll gesture or caret.
-func make_room(point: Vector2, seconds: float) -> void:
+func make_room(point: Vector2, seconds: float, dragging: bool = false) -> void:
+	hunt.stop(0.64)
 	# Passing drags reveal the text without changing the walking route.
-	if not get_viewport().gui_is_dragging():
+	if not dragging and not get_viewport().gui_is_dragging():
 		reserve_space(point, seconds)
 	var local := point-screen.position
 	var under_caption := bubble.visible and bubble.bounds.grow(Margin.ma_2).has_point(local)
-	if under_caption or screen.get_rect().grow(-0.055*screen.size.x).has_point(point):
+	if pair != null and pair.partner.get_rect().has_point(point):
+		pair.clear_until = elapsed + 0.5*seconds
+	var overlap := under_caption or screen.get_rect().grow(-0.055*screen.size.x).has_point(point)
+	var approaching := dragging and screen.get_rect().grow(0.055*screen.size.x).has_point(point)
+	desk.yield_to(point, overlap or approaching, dragging)
+	if overlap:
 		clear_until = maxf(clear_until, elapsed + 0.5*seconds)
 	pass
 
 
 func update_opacity(delta: float) -> void:
 	var clearing := elapsed < clear_until
-	var alpha := move_toward(screen.modulate.a, 0.14 if clearing else 1.0, delta*(9.0 if clearing else 2.8))
+	var clear_corner := desk.place == Desk.Place.CORNER and not screen.get_rect().has_point(desk.avoid) and desk.duck <= 0.0
+	clearing = clearing and not clear_corner
+	var fade_rate := 9.0 if clearing else (6.0 if clear_corner else 2.8)
+	var alpha := move_toward(screen.modulate.a, 0.14 if clearing else 1.0, delta*fade_rate)
 	if screen.modulate.a == alpha:
 		return
 	# The parent owns the run's entrance and exit fades.
@@ -228,6 +276,13 @@ func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_FOCUS_OUT]:
 		app_active = what == NOTIFICATION_APPLICATION_FOCUS_IN
 	if what in [NOTIFICATION_WM_MOUSE_EXIT, NOTIFICATION_APPLICATION_FOCUS_OUT]:
+		# A scripted preview supplies its own cursor. Only live mouse
+		# sampling depends on which OS window currently has focus.
+		if preview and not is_processing():
+			return
+		hunt.stop()
+		if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+			desk.clear()
 		navigation.avoid_left = 0.0
 		last_cursor = Vector2.INF
 		cursor_idle = INF
@@ -237,6 +292,7 @@ func _notification(what: int) -> void:
 
 
 func reset_pointer(settle: bool = false) -> void:
+	hunt.stop()
 	hover = 0.0
 	dwell_time = 0.0
 	dwell_area = Rect2()
@@ -258,11 +314,23 @@ func reset_pointer(settle: bool = false) -> void:
 	pass
 
 
+func accepts_pointer() -> bool:
+	var rehearsing := preview and actor.idle.automatic and director.ending == Action.SIT
+	return (director.running or rehearsing) and screen.visible and screen.size.x > 0.0
+
+
+## Never replace a live job, its pending response or a greeting with
+## a voluntary change of position.
+func can_reposition() -> bool:
+	return director.focus == null and director.jobs.is_empty() and director.stroke == null and director.response_left <= 0.0 \
+		and edge_act.kind == Edge.Kind.NONE and motion.greeting_age >= Motion.GREETING_SECONDS \
+		and companion.reply == Companion.Reply.NONE and not companion.withdrawing
+
+
 ## Sample the pointer without consuming the chat's mouse events. The
 ## gesture recognizer works in fractions of the displayed square.
 func observe_pointer(point: Vector2, delta: float) -> void:
-	var rehearsing := preview and actor.idle.automatic and director.ending == Action.SIT
-	if not (director.running or rehearsing) or not screen.visible or screen.size.x <= 0.0:
+	if not accepts_pointer():
 		return
 	# Use canvas coordinates to tell real pointer motion from the dog
 	# simply patrolling underneath an unattended cursor.
@@ -278,12 +346,21 @@ func observe_pointer(point: Vector2, delta: float) -> void:
 	cursor_idle += delta
 	var uv := point/screen.size.x
 	var offset := uv - face
+	if desk.active():
+		companion.clear_trace()
+		follow_pointer(Vector2.INF, delta)
+		return
 	if edge_act.kind != Edge.Kind.NONE:
 		var aim := offset.rotated(-edge_act.roll())/HEAD_RADIUS if cursor_idle < LOOK_AWAY_SECONDS else Vector2.INF
 		edge_act.observe(aim, not shift.is_zero_approx(), delta, motion.profile)
 		return
 	offset /= HEAD_RADIUS
 	var near := follow_pointer(offset, delta)
+	hunt.observe(self, uv, shift, delta)
+	if hunt.phase != Hunt.Phase.NONE:
+		dwell_time = 0.0
+		companion.clear_trace()
+		return
 	if not nearby and cursor_idle >= 0.64 and cursor_idle < LOOK_AWAY_SECONDS and navigation.avoid_left < 0.25:
 		reserve_space(cursor, 1.8)
 	if cursor_idle < LOOK_AWAY_SECONDS:
@@ -353,23 +430,35 @@ func advance_animation(delta: float) -> void:
 	elapsed += delta
 	update_opacity(delta)
 	companion.advance(delta, motion, nearby)
-	motion.interacting = companion.reply != Companion.Reply.NONE and not companion.withdrawing
+	var moving_desk := desk.advance(delta, self)
+	hunt.advance(delta, self)
+	var playing := hunt.phase != Hunt.Phase.NONE
+	motion.interacting = desk.active() or playing or (companion.reply != Companion.Reply.NONE and not companion.withdrawing)
 	if motion.interacting:
 		expression_until = 0.0
 	var target := 1.0 if elapsed < expression_until else 0.0
 	smug = move_toward(smug, target, 3.5 * delta)
 	director.advance(delta, advance_patrol(delta))
-	if edge_act.advance(delta, director):
+	if edge_act.advance(delta, director) or moving_desk:
 		present_stage()
 	if elapsed >= refresh_at:
 		refresh_climate()
+	if elapsed >= pair_after:
+		show_pair(Pair.GAMES[Mind.completed % Pair.GAMES.size()])
+	if pair != null and pair.advance(delta):
+		hide_pair()
 	var rect := screen.get_rect()
 	var delivering := director.ending == Action.DELIVER
 	var delivery_age := motion.age if motion.action == Action.DELIVER else 0.0
 	garden.advance(delta, rect, size, delivery_age if delivering else -1.0)
 	var idle := director.running and director.focus == null and edge_act.kind == Edge.Kind.NONE
-	environment.advance(delta, rect, size, motion, navigation, screen.visible and idle and director.quiet > Director.IDLE_AFTER)
-	var occupied := navigation.trip != Trip.NONE or environment.visitor != World.Visitor.NONE or edge_act.kind != Edge.Kind.NONE
+	var together := desk.active() or playing or (pair != null and pair.occupied())
+	environment.advance(delta, rect, size, motion, navigation, screen.visible and idle and not together and director.quiet > Director.IDLE_AFTER)
+	var occupied := together or navigation.trip != Trip.NONE or environment.visitor != World.Visitor.NONE or edge_act.kind != Edge.Kind.NONE
+	var hands_free := not occupied and not motion.interacting and motion.greeting_age >= Motion.GREETING_SECONDS and motion.action in [Action.SIT, Action.THINK]
+	if not edge_act.airborne():
+		bubble.prepare(director, elapsed, elapsed < report_until, hands_free)
+		occupied = occupied or bubble.grip > 0.0
 	actor.behavior.advance(delta, motion, actor.idle, mind, idle and not occupied and smug < 0.01)
 	actor.idle.occupied = occupied or actor.behavior.act != actor.behavior.Act.NONE
 	actor.idle.advance(delta, motion, smug)
@@ -384,7 +473,15 @@ func pose_actor(delta: float) -> void:
 	pose = environment.compose(pose)
 	pose = story.compose(pose, director, garden)
 	pose = actor.behavior.compose(pose, mind)
-	actor.pose(elapsed, smug, edge_act.compose(pose, motion, camera), delta)
+	pose = bubble.compose(pose)
+	pose = edge_act.compose(pose, motion, camera)
+	if pair != null:
+		pose = pair.compose(pose)
+	pose = hunt.compose(pose)
+	pose = desk.compose(pose, motion)
+	actor.pose(elapsed, smug, pose, delta)
+	if pair != null:
+		pair.present(delta)
 	face = camera.unproject_position(actor.head.global_position)/Vector2(stage.size)
 	if edge_act.airborne():
 		return
@@ -394,21 +491,21 @@ func pose_actor(delta: float) -> void:
 	letter.present(motion, actor.head.transform)
 	if garden.seed.visible:
 		garden.seal = environment.project(letter.global_transform*Letter.SEAL, camera)
-	bubble.present(director, elapsed, face, elapsed < report_until, actor.ears, camera)
-	accents.advance(motion, actor, camera, companion)
+	bubble.present(face, actor.ears, camera)
+	accents.advance(motion, actor, camera, companion, hunt)
 	pass
 
 
 ## Keep the 3D render target fixed for the run. The horizontal limits
 ## follow the available canvas, with room for the whole sticker at each end.
 func fit_patrol(reset: bool) -> void:
-	layout_dirty = false
 	var available := (Vector2i(size) - Vector2i.ONE*(2*Margin.ma_4)).maxi(0)
 	var edge := mini(display_edge, mini(available.x, available.y))
 	screen.visible = edge >= MIN_EDGE
+	travel = available.x - edge
+	layout_dirty = false
 	patrol_rect.size = Vector2.ONE*edge
 	patrol_rect.position.y = roundf((size.y - edge)*0.5)
-	travel = available.x - edge
 	var previous := motion.half_route()
 	motion.travel = travel*camera.size/maxi(edge, 1)
 	if reset:
@@ -433,7 +530,7 @@ func place_on_route(offset: float) -> void:
 	var x := Margin.ma_4 + clampf(travel + offset*pixels, 0.0, travel)
 	patrol_rect.position.x = roundf(x)
 	camera.h_offset = (patrol_rect.position.x - x)/pixels if pixels > 0.0 else 0.0
-	if edge_act.kind == Edge.Kind.NONE and edge_act.rest == 0.0:
+	if edge_act.kind == Edge.Kind.NONE and edge_act.rest == 0.0 and desk.weight <= 0.0:
 		screen.position = patrol_rect.position
 	pass
 
@@ -442,12 +539,14 @@ func place_on_route(offset: float) -> void:
 ## offsets. Overlay geometry and pointer hits use the actual visible square.
 func present_stage() -> void:
 	var rect := edge_act.place(patrol_rect, size)
+	if desk.weight > 0.0:
+		rect = desk.place_on(rect, size)
 	screen.position = rect.position
 	if screen.size != rect.size or bubble.canvas != size:
 		screen.size = rect.size
 		bubble.fit(rect.size, size)
 	camera.rotation.z = edge_act.roll()
-	actor.ground.visible = not edge_act.airborne()
+	actor.ground.visible = not edge_act.airborne() and not (desk.place == Desk.Place.RIM and desk.weight > 0.65)
 	environment.visible = screen.visible and actor.ground.visible
 	garden.visible = environment.visible
 	story.visible = environment.visible
@@ -554,6 +653,8 @@ func on_agent_end(session_id: int, error_message: String) -> void:
 			Mind.complete(Navigation.position(motion))
 		garden.show_flowers(garden.flowers + 1, true)
 	var seconds := director.finish(message, session_id)
+	if pair != null:
+		pair.finish(seconds)
 	if is_visible_in_tree() and is_processing():
 		await get_tree().create_timer(seconds).timeout
 	pass

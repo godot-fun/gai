@@ -8,11 +8,13 @@ const Motion := Actor.Motion
 const Action := Motion.Action
 const Emotion := Motion.Emotion
 enum Reply { NONE, NUZZLE, BOOP, OFFER, FIVE, WELCOME, PERK }
+enum Touch { NONE, FOREHEAD, CHEEK, CHIN, EAR, BACK, BELLY, TAIL, HAUNCH }
 const LENGTH: Array[float] = [0.0, 1.04, 1.12, 1.92, 1.15, 1.09, 0.92]
 const MEMORY := 24.0
 const NOSE := 2
 
 var reply := Reply.NONE
+var touch := Touch.NONE
 var age := 0.0
 var release := 1.0
 var frame := Motion.Pose.new()
@@ -49,6 +51,8 @@ static func reserved(motion: Motion) -> bool:
 
 func respond(next: Reply) -> void:
 	reply = next
+	if next != Reply.NUZZLE:
+		touch = Touch.NONE
 	age = 0.0
 	release = 1.0
 	withdrawing = false
@@ -78,6 +82,34 @@ func end_stroke() -> void:
 
 static func project(part: Node3D, camera: Camera3D) -> Vector2:
 	return camera.unproject_position(part.global_position)/Vector2(camera.get_viewport().size)
+
+
+## Use the actual projected ear bases, chest and curling tail. Classify
+## the middle of the stroke so a return pass cannot switch cheeks.
+static func region(uv: Vector2, actor: Actor, camera: Camera3D, seated: bool) -> Touch:
+	var offset := uv-project(actor.head, camera)
+	if offset.y < -0.15:
+		for ear in actor.ears:
+			var center := camera.unproject_position(ear.global_transform*(Vector3.UP*0.25))/Vector2(camera.get_viewport().size)
+			if uv.distance_to(center) < 0.128:
+				return Touch.EAR
+	if (offset/Shiba3D.HEAD_RADIUS).length_squared() <= 1.0:
+		if offset.y > 0.111 and absf(offset.x) < 0.14:
+			return Touch.CHIN
+		return Touch.CHEEK if offset.y > -0.015 and absf(offset.x) > 0.085 else Touch.FOREHEAD
+	if not seated:
+		return Touch.NONE
+	var body := uv-project(actor.chest, camera)
+	if (body/Vector2(0.184, 0.133)).length_squared() <= 1.0:
+		if body.x < 0.041:
+			return Touch.BELLY
+		return Touch.HAUNCH if body.y > 0.023 else Touch.BACK
+	var tail := actor.tail
+	for bone in range(8, tail.STEPS+1, 8):
+		var center := camera.unproject_position(tail.global_transform*tail.spine[bone])/Vector2(camera.get_viewport().size)
+		if uv.distance_to(center) < 0.078:
+			return Touch.TAIL
+	return Touch.NONE
 
 
 ## Require real hand travel on the canvas AND a reversal relative to the
@@ -116,18 +148,25 @@ func observe(delta: float, uv: Vector2, shift: Vector2, offset: Vector2, actor: 
 			respond(Reply.FIVE)
 		return
 	var near := offset.is_finite()
-	if not near:
+	var seated := motion.action in [Action.SIT, Action.THINK] and motion.frame.stand < 0.1
+	var touching := near
+	if not near and uv.is_finite() and not shift.is_zero_approx() and Rect2(Vector2.ZERO, Vector2.ONE).has_point(uv):
+		touching = region(uv, actor, camera, seated) != Touch.NONE
+		offset = uv-project(actor.head, camera)
+	if not touching and not shift.is_zero_approx():
 		end_stroke()
 	if reply == Reply.NUZZLE:
-		if near and stroke(shift, offset, delta):
+		if touching and stroke(shift, offset, delta):
 			since_stroke = 0.0
 			warmth = MEMORY
 			clear_trace()
 		return
 	if reply not in [Reply.NONE, Reply.WELCOME] or cooldown > 0.0:
 		return
-	if near and stroke(shift, offset, delta):
-		side = 1.0 if motion.pointer.x >= 0.0 else -1.0
+	if touching and stroke(shift, offset, delta):
+		var center := origin+0.5*outward
+		touch = region(project(actor.head, camera)+center, actor, camera, seated)
+		side = 1.0 if center.x >= 0.0 else -1.0
 		since_stroke = 0.0
 		respond(Reply.PERK if busy(motion) else Reply.NUZZLE)
 		return
@@ -226,11 +265,13 @@ func compose(motion: Motion) -> Motion.Pose:
 			frame.ear_bias = lerpf(frame.ear_bias, 0.24*lean, pet)
 			frame.tail_drop *= 1.0-pet
 			frame.wag += 0.96*pet
+			pet_region(pet, press)
 		Reply.BOOP:
 			var flinch := Idle.pulse(t, 0.0, 0.093, 0.12, 0.32)*weight
 			var smile := Idle.pulse(t, 0.22, 0.43, 0.66, 1.12)*weight
 			frame.emote(Emotion.SURPRISED, flinch)
 			frame.sniff = flinch
+			frame.shut = maxf(frame.shut, 0.86*Idle.pulse(t, 0.08, 0.15, 0.17, 0.28)*weight)
 			frame.head.z -= 0.146*flinch
 			frame.ears += 0.43*flinch
 			frame.look.z += 0.21*side*smile
@@ -256,6 +297,53 @@ func compose(motion: Motion) -> Motion.Pose:
 			frame.face.blush = lerpf(frame.face.blush, 0.68, perk)
 			frame.wag += 0.57*perk
 	return frame
+
+
+func pet_region(pet: float, press: float) -> void:
+	match touch:
+		Touch.FOREHEAD:
+			frame.head.y += 0.125*pet
+		Touch.CHEEK:
+			frame.cheek = side*(0.024+0.038*press)*pet
+			frame.look.z -= side*0.19*pet
+		Touch.CHIN:
+			frame.head.y += 0.13*pet
+			frame.look.x -= 0.24*pet
+			frame.face.jaw += 0.23*pet
+		Touch.EAR:
+			var fold := 0.44*Idle.flick(age*0.61)*release
+			frame.ear_bias = side*(0.16*pet+fold)
+			frame.ears = 0.26*pet+fold
+		Touch.BACK:
+			frame.body.y -= 0.11*pet
+			frame.compression += 0.68*pet
+			frame.wag += 0.61*pet
+		Touch.BELLY:
+			# Unfold the seated hips before rolling onto the flank. The
+			# lower paws tuck in and the upper hind leg kicks independently.
+			var kick := sin(24.0*age)
+			frame.stand = lerpf(frame.stand, 1.0, pet)
+			frame.stride = lerpf(frame.stride, 1.0, pet)
+			frame.body.y -= 0.19*pet
+			frame.head += Vector3(0.052, -0.35, -0.15)*pet
+			frame.yaw = lerp_angle(frame.yaw, 0.25, pet)
+			frame.look = frame.look.lerp(Vector3(0.39, 0.04, -0.16), pet)
+			frame.roll = 1.27*pet
+			frame.roll_pivot = 1.21
+			frame.tail_offset.y -= 0.25*pet
+			for i in Motion.PAWS:
+				frame.paws[i].y += (0.21 if i % 2 == 0 else 0.09)*pet
+				frame.toes[i] -= 0.53*pet
+			frame.paws[3] += Vector3(0.0, 0.20+0.115*kick, 0.14+0.10*kick)*pet
+			frame.toes[3] += 0.31*kick*pet
+		Touch.TAIL, Touch.HAUNCH:
+			var glance := smoothstep(0.12, 0.5, age)*pet
+			frame.look.y += 0.83*side*glance
+			frame.glance.x = 0.076*side*glance
+			frame.emote(Emotion.CURIOUS, glance)
+			if touch == Touch.HAUNCH:
+				frame.lift = 0.136*Idle.pulse(age, 0.03, 0.17, 0.18, 0.33)*release
+	pass
 
 
 func high_five(t: float, weight: float) -> void:
