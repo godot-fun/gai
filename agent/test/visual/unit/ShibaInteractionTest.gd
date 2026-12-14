@@ -85,6 +85,99 @@ static func shiba_greeting_after_landing_test() -> void:
 	pass
 
 
+## A new chunk keeps the current gesture. The gaze returns before the
+## muzzle, then the head settles while the tail picks up the response.
+static func shiba_first_reply_test() -> void:
+	var dog := create_dog()
+	var motion := dog.motion
+	for i in 3:
+		dog.on_message_update(1, "…", OpenAiClient.STREAM_KIND_REASONING)
+		dog.advance_animation(1.2)
+	assert(motion.frame.glance.x > 0.04 and motion.frame.look.z > 0.22)
+	var idle := dog.actor.idle
+	idle.blink_at = idle.clock + 0.09
+	idle.twice = false
+	dog.on_message_update(1, "hi", OpenAiClient.STREAM_KIND_CONTENT)
+	dog.advance_animation(0.1)
+	assert(motion.frame.glance.is_zero_approx() and motion.frame.look.z > 0.1)
+	assert(is_zero_approx(idle.blink) and motion.frame.speech > 0.0)
+	dog.on_message_update(1, "hi", OpenAiClient.STREAM_KIND_CONTENT)
+	dog.advance_animation(0.14)
+	assert(dog.actor.face.eye_size > 1.15 and motion.frame.head.y > 0.06)
+	var wag := motion.frame.wag
+	dog.advance_animation(0.17)
+	assert(motion.frame.head.y < -0.04 and motion.frame.wag > wag)
+	dog.advance_animation(0.10)
+	assert(idle.blink > 0.9)
+	for i in 12:
+		dog.on_message_update(1, "hi", OpenAiClient.STREAM_KIND_CONTENT)
+		dog.advance_animation(0.1)
+		assert(is_equal_approx(dog.actor.face.eye_size, 1.0))
+	assert(is_zero_approx(dog.actor.face.blush) and dog.bubble.cue == "reply")
+	dog.free()
+	pass
+
+
+## A short turn has no time for a full nod. A long gap before the first
+## word is different from a network pause in the middle of a sentence.
+static func shiba_reply_timing_test() -> void:
+	var dog := create_dog()
+	var motion := dog.motion
+	dog.advance_animation(1.12)
+	dog.on_turn_end(1)
+	dog.on_turn_start(1)
+	dog.advance_animation(0.04)
+	dog.on_message_update(1, "hi", OpenAiClient.STREAM_KIND_CONTENT)
+	dog.advance_animation(0.24)
+	assert(is_equal_approx(motion.frame.face.eye_size, 1.0))
+	assert(is_zero_approx(motion.frame.head.y) and motion.frame.speech > 0.0)
+	dog.on_turn_start(1)
+	for first: bool in [true, false]:
+		dog.advance_animation(2.1)
+		dog.advance_animation(0.36)
+		assert(motion.action == Action.SIT)
+		dog.on_message_update(1, "hi", OpenAiClient.STREAM_KIND_CONTENT)
+		dog.advance_animation(0.24)
+		assert((motion.frame.face.eye_size > 1.10) == first)
+		assert(motion.frame.speech > 0.0)
+	dog.free()
+	pass
+
+
+## The first chunk can be a whole sentence. Keep its question or
+## exclamation readable even when a look back would normally peak.
+static func shiba_first_reply_intonation_test() -> void:
+	for word: String in ["好吗？", "好！"]:
+		var motion := Motion.new()
+		motion.play(Action.THINK)
+		motion.advance(1.6)
+		motion.speak(word)
+		motion.play(Action.SPEAK)
+		motion.advance(0.24)
+		var pose := motion.frame
+		if word.ends_with("？"):
+			assert(pose.look.z < -0.2 and pose.head.y < 0.0)
+		else:
+			assert(pose.face.stars > 0.9 and pose.head.y > 0.0 and pose.head.y < 0.05)
+	pass
+
+
+## Let a blink in progress finish without closing the eyes a second time.
+static func shiba_reply_during_blink_test() -> void:
+	var dog := create_dog()
+	dog.advance_animation(1.3)
+	var idle := dog.actor.idle
+	idle.blink_at = idle.clock - 0.05
+	idle.twice = true
+	dog.on_message_update(1, "hi", OpenAiClient.STREAM_KIND_CONTENT)
+	dog.advance_animation(0.02)
+	assert(idle.blink > 0.95)
+	dog.advance_animation(0.25)
+	assert(is_zero_approx(idle.blink))
+	dog.free()
+	pass
+
+
 static func shiba_stream_rhythm_test() -> void:
 	var dog := create_dog()
 	dog.advance_animation(1.2)

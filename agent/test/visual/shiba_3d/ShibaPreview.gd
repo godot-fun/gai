@@ -3,6 +3,7 @@ extends Control
 ## Drag or A/D to orbit, Space plays the cheek blush, R resets the view.
 ## Use 1–9 to play a motion, 0 to sit, or P to start/stop the full tour.
 ## I plays an isolated Agent interaction demo. Hover over the head for progress.
+## T replays just the greeting, a sustained thought and the first reply.
 ## E / Shift+E step through facial expressions. Press 0 to return to idle.
 ## M toggles the micro-motion tour. The regular idle reacts to the pointer.
 ## F plays the feedback poses. Press 3 for the double jump on its own.
@@ -67,6 +68,8 @@ func _ready() -> void:
 		play_idle()
 	elif "--demo-shiba-feedback" in args:
 		toggle_tour(FEEDBACK)
+	elif "--demo-shiba-dialogue" in args:
+		play_interactions(true)
 	elif "--demo-shiba-agent" in args:
 		play_interactions()
 	elif "--demo-shiba" in args:
@@ -213,7 +216,7 @@ func step_expression(direction: int) -> void:
 
 
 ## Dispatch only to this dog. No runtime, persisted sessions, model or tools.
-func play_interactions() -> void:
+func play_interactions(dialogue: bool = false) -> void:
 	select_motion(Action.SIT)
 	if not TranslationServer.has_translation_for_locale(TranslationServer.get_locale(), true):
 		var lang := I18n.get_locale().get_slice("_", 0)
@@ -226,6 +229,19 @@ func play_interactions() -> void:
 	dog.on_turn_start(SESSION)
 	dog.director.queue_changed(SESSION, 0)
 	replay = create_tween()
+	if dialogue:
+		get_window().title = original_title + " · DIALOGUE"
+		for i in 4:
+			replay.tween_callback(dog.on_message_update.bind(SESSION, "…", OpenAiClient.STREAM_KIND_REASONING))
+			replay.tween_interval(0.99)
+		for i in 10:
+			replay.tween_callback(dog.on_message_update.bind(SESSION, "." if i == 9 else "hi", OpenAiClient.STREAM_KIND_CONTENT))
+			replay.tween_interval(0.16)
+		replay.tween_interval(0.36)
+		replay.tween_callback(dog.on_turn_end.bind(SESSION))
+		replay.tween_interval(0.55)
+		replay.tween_callback(select_motion.bind(Action.SIT))
+		return
 	replay.tween_interval(1.85)
 	var tools := [GrepTool.NAME, ReadTool.NAME, EditTool.NAME, EditTool.NAME, BashTool.NAME]
 	var args: Dictionary[String, Variant] = {}
@@ -276,9 +292,9 @@ func _input(event: InputEvent) -> void:
 					play_idle()
 			KEY_E:
 				step_expression(-1 if event.shift_pressed else 1)
-			KEY_I:
+			KEY_I, KEY_T:
 				if replay == null:
-					play_interactions()
+					play_interactions(event.keycode == KEY_T)
 				else:
 					select_motion(Action.SIT)
 			KEY_F:
