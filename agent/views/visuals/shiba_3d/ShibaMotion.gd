@@ -153,6 +153,8 @@ var exit_turn := 0.0
 var work := Work.NONE
 var work_look := Vector3.ZERO
 var greeting_age := INF
+var thought_delay := 0.0
+var answer_strength := 0.0
 var attention := 0.0
 var eye_attention := 0.0
 var interacting := false
@@ -170,6 +172,7 @@ var intonation := Vector2.ZERO
 func reset_speech() -> void:
 	voice = 0.0
 	streamed = false
+	answer_strength = 0.0
 	syllable = 0.0
 	phrase_age = INF
 	intonation = Vector2.ZERO
@@ -179,6 +182,13 @@ func reset_speech() -> void:
 ## Reduce the stream immediately. Several chunks arriving in one frame
 ## feed one bounded pulse, and a gap lets the mouth close by itself.
 func speak(chunk: String) -> void:
+	# Only the first content chunk gets a look back. A quiet model can
+	# leave the dog sitting before the first word of the turn arrives.
+	if not streamed:
+		if action == Action.THINK:
+			answer_strength = smoothstep(0.08, 0.46, age - thought_delay)
+		elif action in [Action.SIT, Action.WAIT]:
+			answer_strength = 0.72
 	streamed = true
 	voice = minf(1.0, voice + minf(0.93, 0.46 + chunk.length()*0.06))
 	var end := chunk.right(8).strip_edges()
@@ -198,6 +208,11 @@ func speak(chunk: String) -> void:
 func play(next: Action, restart: bool = false) -> void:
 	if next == action and not restart:
 		return
+	if next != Action.SPEAK:
+		answer_strength = 0.0
+	if next == Action.THINK:
+		# Start looking away just as the waving paw comes down.
+		thought_delay = maxf(0.0, 0.83 - greeting_age)
 	double_jump = false
 	first_stride = next in [Action.WALK, Action.RUN] and (frame.stand < 0.001 or action == Action.STAND)
 	start_patrol = patrol
@@ -297,12 +312,7 @@ func advance(delta: float, heading: float = -SIDE_YAW) -> void:
 			lie_down(age, action == Action.SLEEP)
 			target.emote(Emotion.SLEEPY)
 		Action.THINK:
-			target.attentive = 1.0
-			target.emote(Emotion.THINKING)
-			target.look = Vector3(-0.14 + 0.08*sin(2.7*age), 0.14*sin(1.82*age), 0.29*cos(1.82*age))
-			target.ears = -0.12 * sin(age*4.0)
-			target.tail_open = 0.49 + 0.18*sin(2.7*age - 0.6)
-			target.glance = Vector2(0.055*sin(1.82*age + 0.65), 0.036)
+			think(age - thought_delay)
 		Action.SPEAK:
 			reply(delta)
 		Action.WAIT:
@@ -484,6 +494,69 @@ func greet(t: float) -> void:
 	pass
 
 
+## Weights for looking up, studying a detail, then holding a head tilt.
+## The eyes reach each point first. During a long stream, revisit the
+## points more quietly, with uneven pauses and no repeated opening squint.
+static func thought_poses(t: float, eyes: bool) -> Vector3:
+	var clock := t + (0.09 if eyes else 0.0)
+	var ease := 0.11 if eyes else 0.40
+	var up := smoothstep(0.11, 0.11 + ease, clock)
+	var study := smoothstep(0.84, 0.84 + ease, clock)
+	var tilt := smoothstep(1.79, 1.79 + ease, clock)
+	if clock <= 3.1:
+		return Vector3(up - study, study - tilt, tilt)
+	var wait := clock - 3.1
+	var phase := fposmod(wait + 0.38*sin(wait*1.34), 7.6)
+	up = smoothstep(0.12, 0.12 + ease, phase) - smoothstep(1.62, 1.62 + ease, phase)
+	study = smoothstep(3.27, 3.27 + ease, phase) - smoothstep(4.36, 4.36 + ease, phase)
+	var rest := 1.0 - 0.49*smoothstep(0.0, 0.55, wait)
+	return Vector3(0.65*up, 0.71*study, rest*(1.0 - up - study))
+
+
+func think(t: float) -> void:
+	var gaze := thought_poses(t, true)
+	var pose := thought_poses(t, false)
+	var gather := smoothstep(0.0, 0.31, t)
+	var squint := smoothstep(0.94, 1.21, t) - smoothstep(1.28, 1.61, t)
+	target.attentive = 1.0
+	target.glance = Vector2(-0.066, 0.042)*gaze.x + Vector2(0.034, -0.022)*gaze.y + Vector2(0.060, 0.042)*gaze.z
+	target.emote(Emotion.CURIOUS, 0.63*pose.x + 0.36*pose.z)
+	target.emote(Emotion.THINKING, 0.26*gather + 0.22*pose.y + 0.49*squint)
+	target.face.eye_open.x += 0.18*pose.x
+	target.face.brow_height.x -= 0.055*pose.y
+	target.face.mouth_width *= 1.0 - 0.26*gather
+	target.face.smile -= 0.43*gather + 0.05*pose.y
+	target.face.mouth_tilt -= 0.047*pose.z + 0.026*pose.y
+	target.look = Vector3(-0.13, -0.14, -0.23)*pose.x + Vector3(0.16, 0.11, -0.065)*pose.y + Vector3(-0.15, 0.35, 0.28)*pose.z
+	target.head = Vector3(-0.041, 0.033, 0.024)*pose.x + Vector3(0.013, -0.073, 0.053)*pose.y + Vector3(0.062, 0.037, 0.03)*pose.z
+	# Let the nearer ear move with the gaze, then settle with the head.
+	target.ears = -0.12*pose.x + 0.23*pose.y + 0.12*pose.z
+	target.ear_bias = 0.18*gaze.x - 0.29*gaze.z
+	target.tail_open = 0.27 + 0.19*pose.x + 0.065*sin(2.7*t - 0.6)
+	target.wag = 0.15*pose.x
+	pass
+
+
+## A short lift when the answer arrives, then a small nod. Leave the
+## syllables to the stream and yield to a question or exclamation.
+func meet_eyes(t: float, strength: float) -> void:
+	var perk := (smoothstep(0.0, 0.15, t) - smoothstep(0.23, 0.43, t))*strength
+	var settle := (smoothstep(0.25, 0.39, t) - smoothstep(0.40, 0.70, t))*strength
+	var warm := (smoothstep(0.07, 0.34, t) - smoothstep(0.77, 1.52, t))*strength
+	target.face.eye_size += 0.205*perk
+	target.face.sparkle = lerpf(target.face.sparkle, 1.0, perk)
+	target.face.brow_height += Vector2(0.088, 0.06)*perk
+	target.face.blush = maxf(target.face.blush, 0.41*warm)
+	target.face.smile += 0.29*warm
+	target.ears -= 0.186*perk
+	target.ear_bias += 0.15*settle
+	target.look.y += 0.155*warm
+	target.look.x -= 0.07*perk
+	target.head.y += 0.082*perk - 0.053*settle
+	target.wag += 0.82*strength*(smoothstep(0.15, 0.39, t) - smoothstep(0.69, 1.36, t))
+	pass
+
+
 func reply(delta: float) -> void:
 	# Standalone motion previews have no stream to drive the mouth.
 	var beat := 0.5 - 0.5*cos(syllable if streamed else 12.0*age)
@@ -511,6 +584,8 @@ func reply(delta: float) -> void:
 	target.wag = 0.26 + 0.66*voice + 0.35*lift
 	target.tail_open = 0.62 + 0.19*sin(3.0*age - 0.3) + 0.15*lift
 	target.tail_drop = 0.19 + 0.10*sin(6.0*age)
+	if answer_strength > 0.0 and age < 1.52:
+		meet_eyes(age, answer_strength*(1.0-stress))
 	pass
 
 
@@ -589,6 +664,8 @@ func blend_pose(delta: float) -> void:
 		unfurl = 0.68
 	var tail_weight := smoothstep(0.0, maxf(transition, unfurl), age)
 	frame.mix_from(source, target, weight, tail_weight)
+	if action in [Action.THINK, Action.SPEAK] and age < transition:
+		frame.glance = source.glance.lerp(target.glance, smoothstep(0.0, 0.10, age))
 	if leaving_chase and age < transition:
 		# Keep following the same arc even if a moving heading crosses PI.
 		var aim := target.yaw - source.yaw

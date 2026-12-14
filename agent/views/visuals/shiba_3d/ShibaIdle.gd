@@ -119,6 +119,14 @@ func advance(delta: float, motion: Motion, smug: float) -> void:
 	var changed := action != last_action
 	last_action = action
 	if automatic:
+		# Keep the first look back at the reader visible. Finish any
+		# blink already in flight instead of opening the lids mid-blink.
+		if changed and action == Action.SPEAK and motion.answer_strength > 0.0:
+			var start := clock - motion.age
+			if blink_at >= start:
+				blink_at = maxf(blink_at, start + 0.44)
+			elif blink_at + DOUBLE_GAP >= start:
+				twice = false
 		schedule_reflexes(motion)
 		if motion.interacting:
 			next_at = maxf(next_at, clock + 1.25)

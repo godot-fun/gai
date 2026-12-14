@@ -7,6 +7,54 @@ const Interaction := preload("ShibaInteractionTest.gd")
 const Geometry := preload("ShibaMotionTest.gd")
 
 
+static func shiba_thought_poses_test() -> void:
+	var motion := Motion.new()
+	motion.play(Action.THINK)
+	motion.advance(0.105)
+	assert(motion.frame.glance.x < -0.04 and motion.frame.look.is_zero_approx())
+	motion.advance(0.48)
+	assert(motion.frame.look.z < -0.18 and motion.frame.face.eye_open.x > 0.8)
+	motion.advance(0.66)
+	assert(motion.frame.head.y < -0.05 and motion.frame.face.eye_open.x < 0.25)
+	motion.advance(1.1)
+	assert(motion.frame.look.z > 0.22 and motion.frame.face.eye_open.x > 0.7)
+	assert(motion.frame.glance.x > 0.04 and motion.frame.ear_bias < -0.20)
+	pass
+
+
+## Reasoning chunks may keep a thought alive for many seconds. The initial
+## squint happens once, and the quieter poses must meet at each loop seam.
+static func shiba_sustained_thought_test() -> void:
+	var director := Director.new()
+	var motion := director.motion
+	director.start()
+	director.turn_start()
+	var squints := 0
+	var narrowed := false
+	var left := false
+	var right := false
+	for i in 60*21:
+		if i % 23 == 0:
+			director.message("…", true)
+		var before := motion.frame.look
+		director.advance(1.0/60, Motion.VIEW_YAW)
+		assert(motion.action == Action.THINK and is_zero_approx(motion.frame.speech))
+		if i < 60:
+			continue
+		var p := motion.frame
+		if p.face.eye_open.x < 0.3 and not narrowed:
+			squints += 1
+		narrowed = p.face.eye_open.x < 0.3
+		if i > 60*5:
+			assert(p.look.distance_to(before) < 0.08 and is_zero_approx(p.face.jaw))
+			left = left or p.glance.x < -0.03
+			right = right or p.glance.x > 0.025
+	assert(squints == 1 and left and right)
+	director.advance(2.1, Motion.VIEW_YAW)
+	assert(motion.action == Action.SIT)
+	pass
+
+
 ## Count launches from actual pad clearance. A compression of the body
 ## alone must not register as a hop or sink the loaded paw underground.
 static func shiba_celebration_arcs_test() -> void:
