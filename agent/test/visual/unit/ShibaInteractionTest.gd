@@ -72,7 +72,14 @@ static func shiba_greeting_after_landing_test() -> void:
 			if dog.motion.action == Action.THINK:
 				break
 			dog.advance_animation(1.0/60)
-		dog.advance_animation(0.43)
+		# Do not balance on one foreleg while both hind feet tuck in.
+		for i in 26:
+			dog.advance_animation(1.0/60)
+			var supports := 0
+			for paw in dog.actor.paws:
+				if (paw.transform*Vector3.DOWN).y < 0.001:
+					supports += 1
+			assert(supports >= 2)
 		assert(dog.motion.action == Action.THINK and dog.motion.frame.wave > 0.9)
 		dog.free()
 	pass

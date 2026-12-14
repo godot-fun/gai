@@ -4,10 +4,17 @@ extends Node2D
 ## behind the body. Only the comic punctuation faces the viewer.
 const Motion := preload("ShibaMotion.gd")
 const Action := Motion.Action
+const Companion := preload("ShibaCompanion.gd")
+const Reply := Companion.Reply
 const INK := Color("632e22")
 const GOLD := Color("ffda59")
 const SOIL := [Color("ac6031"), Color("dd944c"), Color("824326")]
 const SAND := [Color("ffdca5"), Color("f9bc77"), Color("ffe6b8")]
+## Round the tips but retain a sharp inner corner between the rays.
+const SPARK_RAY := [
+	Vector2(0.886, -0.07), Vector2(0.945, -0.047), Vector2(0.961, 0.0),
+	Vector2(0.945, 0.047), Vector2(0.886, 0.07), Vector2(0.24, 0.24),
+]
 
 var dust := MultiMesh.new()
 var paper := MeshInstance3D.new()
@@ -18,6 +25,9 @@ var strength := 0.0
 var rebound := false
 var mouth := Vector2.ZERO
 var drift := 0.0
+var reply := Reply.NONE
+var reply_age := 0.0
+var contact := Vector2.ZERO
 
 
 func _init(rig: Node3D) -> void:
@@ -48,8 +58,19 @@ func _init(rig: Node3D) -> void:
 	pass
 
 
-func advance(motion: Motion, head: Node3D, camera: Camera3D) -> void:
+func advance(motion: Motion, head: Node3D, camera: Camera3D, companion: Companion = null) -> void:
 	var redraw := action != motion.action
+	var previous := reply
+	reply = companion.reply if companion != null and companion.release >= 1.0 else Reply.NONE
+	if reply == Reply.NUZZLE or reply == Reply.FIVE:
+		redraw = redraw or reply_age < 1.05
+		reply_age = companion.age
+		if reply == Reply.FIVE:
+			contact = companion.contact
+		elif previous != reply:
+			var face := Companion.project(head, camera)
+			contact = Vector2(clampf(face.x + 0.36, 0.814, 0.866), clampf(face.y - 0.16, 0.25, 0.346))
+	redraw = redraw or previous != reply
 	action = motion.action
 	age = motion.age
 	rebound = motion.double_jump and age > Motion.REBOUND_START
@@ -122,6 +143,10 @@ func scatter() -> void:
 
 func _draw() -> void:
 	var edge := get_viewport_rect().size.x
+	if reply == Reply.NUZZLE:
+		heart(edge)
+	elif reply == Reply.FIVE:
+		high_five(edge)
 	match action:
 		Action.WAIT:
 			sigh(edge)
@@ -166,6 +191,42 @@ func _draw() -> void:
 	pass
 
 
+## One little heart drifts up beside the ear, leaving the face and the
+## progress sticker clear. Keep the same white border as the 3D silhouette.
+func heart(edge: float) -> void:
+	var t := clampf((reply_age-0.09)/0.91, 0.0, 1.0)
+	var size := 0.055*smoothstep(0.0, 0.2, t)*(1.0-smoothstep(0.71, 1.0, t))
+	if size < 0.009:
+		return
+	var center := contact + Vector2(0.018*sin(PI*t), -0.14*t)
+	var radius := edge*size*(1.0+0.19*sin(TAU*t*1.9))
+	draw_set_transform(center*edge, 0.21-0.31*t, Vector2.ONE*radius)
+	var points := PackedVector2Array()
+	for i in 48:
+		var a := TAU*i/48.0
+		var x := sin(a)
+		points.append(Vector2(x*x*x, 0.0625*(-13*cos(a)+5*cos(2*a)+2*cos(3*a)+cos(4*a))-0.12))
+	draw_colored_polygon(points, INK)
+	draw_set_transform(center*edge, 0.21-0.31*t, Vector2.ONE*radius*0.86)
+	draw_colored_polygon(points, Color("ff6572"))
+	draw_circle(Vector2(-0.52,-0.51), 0.16, Color("fff4dd"))
+	draw_set_transform(Vector2.ZERO)
+	pass
+
+
+func high_five(edge: float) -> void:
+	for i in 5:
+		var t := clampf((reply_age-i*0.024)/0.44, 0.0, 1.0)
+		var radius := (0.035 if i%2 == 0 else 0.023)*sin(PI*t)
+		if radius < 0.008:
+			continue
+		var ray := Vector2.from_angle(TAU*i/5.0-1.34)
+		var pos := contact + (0.04+0.097*sqrt(t))*ray
+		pos = pos.clamp(Vector2.ONE*0.062, Vector2.ONE*0.938)
+		spark(pos*edge, radius*edge, 0.68*t - 0.36)
+	pass
+
+
 ## One small, outlined breath, projected from the moving lower lip.
 func sigh(edge: float) -> void:
 	var t := clampf((age-1.19)/0.78, 0.0, 1.0)
@@ -201,11 +262,10 @@ func sleep_mark(center: Vector2, size: float, tilt: float) -> void:
 func spark(center: Vector2, radius: float, tilt: float) -> void:
 	for color: Color in [INK, GOLD]:
 		var points := PackedVector2Array()
-		for j in 8:
-			var length := radius if j % 2 == 0 else radius*0.34
-			if color == GOLD:
-				length *= 0.68
-			var ray := Vector2.from_angle(PI*j/4.0)*Vector2(0.76, 1.0)
-			points.append(center + ray.rotated(tilt)*length)
+		var size := Vector2(0.76, 1.0)*radius*(1.0 if color == INK else 0.65)
+		for j in 4:
+			for point: Vector2 in SPARK_RAY:
+				var ray := point.rotated(PI*j/2.0)
+				points.append(center + (ray*size).rotated(tilt))
 		draw_colored_polygon(points, color)
 	pass

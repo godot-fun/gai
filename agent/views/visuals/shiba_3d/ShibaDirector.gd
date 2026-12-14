@@ -52,6 +52,7 @@ var running := false
 var successes := 0
 var stream := Action.SIT
 var quiet := 0.0
+var played_together := false
 var stroke: Job
 var focus: Job
 var stroke_left := 0.0
@@ -106,6 +107,7 @@ func queue_changed(session_id: int, count: int) -> void:
 		if quiet > 2.0 and jobs.is_empty():
 			stream = Action.SIT
 		quiet = 0.0
+		played_together = false
 		select_action()
 	elif count < previous and session_id == noticed_session:
 		noticed_count = count
@@ -131,6 +133,7 @@ func message(chunk: String, reasoning: bool) -> void:
 func activity(next: Action) -> void:
 	stream = next
 	quiet = 0.0
+	played_together = false
 	select_action()
 	pass
 
@@ -250,6 +253,8 @@ func finish(message: String, session_id: int = 0) -> float:
 func advance(delta: float, heading: float) -> void:
 	time += delta
 	quiet += delta
+	if motion.interacting:
+		played_together = true
 	if stroke_left > 0.0:
 		stroke_left -= delta
 		if stroke_left <= 0.0:
@@ -282,13 +287,19 @@ func select_action() -> void:
 	elif not jobs.is_empty():
 		focus = jobs.values().back()
 		motion.play(focus.action)
+	elif motion.interacting and quiet > 2.0 and motion.action in [Action.SIT, Action.WAIT, Action.LIE, Action.SLEEP]:
+		# Finish the contact before a voluntary chase or nap. Agent time
+		# keeps advancing and a new message or tool always takes priority.
+		return
 	elif quiet >= SLEEP_AFTER:
 		motion.play(Action.SLEEP)
 	elif quiet >= LIE_AFTER:
 		motion.play(Action.LIE)
-	elif quiet >= CHASE_AFTER and quiet < CHASE_AFTER + Motion.CHASE_SECONDS:
+	# Playing with the reader replaces the tail chase and impatient taps for
+	# this pause. Don't start a shortened chase as soon as the paw comes down.
+	elif not played_together and quiet >= CHASE_AFTER and quiet < CHASE_AFTER + Motion.CHASE_SECONDS:
 		motion.play(Action.CHASE)
-	elif quiet >= LIE_AFTER - Motion.WAIT_SECONDS:
+	elif not played_together and quiet >= LIE_AFTER - Motion.WAIT_SECONDS:
 		motion.play(Action.WAIT)
 	elif quiet > 2.0:
 		motion.play(Action.SIT)

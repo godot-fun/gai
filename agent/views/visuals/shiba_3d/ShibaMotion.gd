@@ -40,6 +40,8 @@ const MAX_TURN_SPEED := 5.8
 
 class Pose:
 	var stand := 0.0
+	## Straight, weight-bearing forelegs at 0, free elbows at 1.
+	var stride := 0.0
 	var down := 0.0
 	var asleep := 0.0
 	var yaw := 0.0
@@ -63,11 +65,14 @@ class Pose:
 	var shut := 0.0
 	var worry := 0.0
 	var wave := 0.0
+	var offer := Vector2.ZERO
+	var lick := Vector2.ZERO
 	var attentive := 0.0
 	var speech := 0.0
 	var grip := 0.0
 	var glance := Vector2.ZERO
 	var face := Expressions.Face.new()
+	## Offsets from the current stance, in rig units regardless of stand.
 	var paws: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 	var toes := Vector4.ZERO
 
@@ -79,6 +84,7 @@ class Pose:
 		if tail_weight < 0.0:
 			tail_weight = weight
 		stand = lerpf(a.stand, b.stand, weight)
+		stride = lerpf(a.stride, b.stride, weight)
 		down = lerpf(a.down, b.down, weight)
 		asleep = lerpf(a.asleep, b.asleep, weight)
 		yaw = lerp_angle(a.yaw, b.yaw, weight)
@@ -100,6 +106,8 @@ class Pose:
 		shut = lerpf(a.shut, b.shut, weight)
 		worry = lerpf(a.worry, b.worry, weight)
 		wave = lerpf(a.wave, b.wave, weight)
+		offer = a.offer.lerp(b.offer, weight)
+		lick = a.lick.lerp(b.lick, weight)
 		attentive = lerpf(a.attentive, b.attentive, weight)
 		speech = lerpf(a.speech, b.speech, weight)
 		grip = lerpf(a.grip, b.grip, weight)
@@ -137,6 +145,8 @@ var frame := Pose.new()
 var source := Pose.new()
 var target := Pose.new()
 var neutral := Pose.new()
+var seat_origin: Pose
+var seat_turn := 0.0
 var transition := 0.0
 var leaving_chase := false
 var exit_turn := 0.0
@@ -145,6 +155,7 @@ var work_look := Vector3.ZERO
 var greeting_age := INF
 var attention := 0.0
 var eye_attention := 0.0
+var interacting := false
 var pointer := Vector2.ZERO
 var neck_pointer := Vector2.ZERO
 var voice := 0.0
@@ -206,6 +217,9 @@ func play(next: Action, restart: bool = false) -> void:
 		transition = 0.52
 	elif action == Action.SLEEP or action == Action.LIE:
 		transition = 0.56 if next in [Action.WALK, Action.RUN] else 0.38
+	elif frame.stand > 0.0 and next in [Action.SIT, Action.THINK, Action.SPEAK, Action.WAIT, Action.SAD]:
+		var swivel := smoothstep(0.24, 1.35, absf(angle_difference(frame.yaw, 0.0)))
+		transition = maxf(transition, (0.44 + 0.14*swivel)*frame.stand)
 	elif landing_paw >= 0 and frame.lift == 0.0:
 		transition = 0.31
 	elif next == Action.ALERT:
@@ -215,10 +229,6 @@ func play(next: Action, restart: bool = false) -> void:
 	if next in [Action.NOD, Action.ALERT]:
 		standing_reply = frame.stand > 0.5 and frame.down < 0.5
 	source = frame
-	if source.stand < 0.001 and next in [Action.STAND, Action.JUMP]:
-		# Express the seated contacts in the standing leg solver's coordinates.
-		for i in 2:
-			source.paws[i] = seated_paw(i) - standing_paw(i)
 	frame = Pose.new()
 	frame.mix_from(source, source, 1.0)
 	action = next
@@ -271,9 +281,6 @@ func advance(delta: float, heading: float = -SIDE_YAW) -> void:
 			target.stand = 1.0
 			target.wag = 0.45
 			target.tail_open = 0.35 + 0.24*sin(2.5*age)
-			if source.stand < 0.001:
-				for i in 2:
-					target.paws[i] = source.paws[i]
 		Action.WALK, Action.RUN:
 			gait(age, action == Action.RUN, heading)
 			target.emote(Emotion.FOCUSED, 0.78 if action == Action.RUN else 1.0)
@@ -437,9 +444,10 @@ func wait_for_reply(t: float) -> void:
 ## dog only raises its chin and opens its eyes until the pointer leaves.
 func look_back() -> void:
 	var moving := action in [Action.WALK, Action.RUN, Action.DIG]
-	var weight := attention*(0.35 if moving else 0.78)
+	var busy := moving or action == Action.SPEAK or greeting_age < GREETING_SECONDS
+	var weight := attention*(0.35 if busy else 0.78)
 	target.attentive = maxf(target.attentive, attention)
-	target.emote(Emotion.CURIOUS, attention)
+	target.emote(Emotion.CURIOUS, attention*(0.34 if busy else 1.0))
 	target.asleep *= 1.0 - attention
 	target.shut *= 1.0 - attention
 	target.ears = lerpf(target.ears, -0.1, weight)
@@ -545,6 +553,7 @@ func deliver(t: float) -> void:
 	target.glance.y = -0.064*smoothstep(0.0, 0.18, t)*(1.0 - smoothstep(0.49, 0.78, t))
 	target.grip = smoothstep(0.71, 0.83, t)
 	target.stand = 1.0
+	target.stride = bow
 	target.yaw = 0.19
 	target.body.y = -0.12*bow
 	target.compression = 0.45*bow - 0.32*proud
@@ -580,7 +589,6 @@ func blend_pose(delta: float) -> void:
 		unfurl = 0.68
 	var tail_weight := smoothstep(0.0, maxf(transition, unfurl), age)
 	frame.mix_from(source, target, weight, tail_weight)
-	settle_feet(weight)
 	if leaving_chase and age < transition:
 		# Keep following the same arc even if a moving heading crosses PI.
 		var aim := target.yaw - source.yaw
@@ -601,6 +609,7 @@ func blend_pose(delta: float) -> void:
 			var settle := 0.26 if leaving_chase else 0.40
 			frame.tail.y = lerpf(source.tail.y, target.tail.y, smoothstep(0.0, settle, age))
 		frame.tail.y = move_toward(tail, frame.tail.y, step)
+	settle_feet(weight)
 	if first_stride and travel > 0.0 and age < 0.30:
 		push_off()
 	if landing_paw >= 0:
@@ -654,12 +663,11 @@ func push_off() -> void:
 	for i in 2:
 		if action == Action.WALK and i == 0:
 			continue
-		var seated := seated_paw(i)
 		var standing := standing_paw(i)
-		var paw := seated.lerp(standing + source.paws[i], source.stand)
+		var paw := standing + source.paws[i]
 		var fixed := shift + paw.rotated(Vector3.UP, source.yaw + VIEW_YAW)
 		var local := fixed.rotated(Vector3.UP, -frame.yaw - VIEW_YAW)
-		var correction := (local - seated.lerp(standing, frame.stand))/maxf(0.001, frame.stand)
+		var correction := local - standing
 		correction.y = 0.0
 		var release := smoothstep(0.12, 0.30, age)
 		var next := correction.limit_length(0.42)
@@ -675,17 +683,11 @@ func settle_feet(weight: float) -> void:
 	if source.stand < 0.001 and target.stand > 0.99 and target.down == 0.0 and age < transition:
 		# Push up on the front paws while bringing the hocks back under the hips.
 		for i in [2, 3]:
-			frame.paws[i].y += 0.31*(1.0 - weight)
-	if action == Action.SIT and source.stand > 0.5 and age < transition:
-		# Catch the stop with the forelegs before folding the hocks forward.
-		var land := smoothstep(0.0, 0.105, age)
-		var planted := source.lift + minf(source.paws[0].y, source.paws[1].y) < 0.005
-		var fold := (1.0 if planted else smoothstep(0.09, 0.15, age))*sin(PI*weight)
-		frame.lift = source.lift*(1.0 - land)
-		for i in 2:
-			frame.paws[i].y = source.paws[i].y*(1.0 - land)
-			frame.toes[i] = source.toes[i]*(1.0 - land)
-			frame.paws[i+2].y += 0.14*fold
+			frame.paws[i].y += 0.31*weight*(1.0 - weight)
+	if target.stand > 0.0 or source.down > 0.0 or age >= transition:
+		seat_origin = null
+	elif seat_origin != null or source.stand > 0.5:
+		sit_down()
 	var settle := action in [Action.LIE, Action.SLEEP] and source.stand > 0.5
 	if (settle or (action == Action.JUMP and source.lift > 0.0)) and age < transition:
 		var plant := smoothstep(0.0, 0.18 if settle else 0.145, age)
@@ -696,9 +698,66 @@ func settle_feet(weight: float) -> void:
 	pass
 
 
+## Returning to thought or speech after a tool uses the same support as
+## sitting. Let the shoulders take the weight before the hips roll back.
+func sit_down() -> void:
+	if seat_origin == null:
+		seat_origin = source
+		# Only compensate one step of a spin. The rest follows the rig.
+		var turn := exit_turn if leaving_chase else angle_difference(source.yaw, target.yaw)
+		seat_turn = clampf(turn, -1.35, 1.35)
+	# A new speech chunk can replace THINK with SPEAK partway down.
+	# Recover the same foot phase from hip height, not the new action age.
+	var weight := clampf(1.0 - frame.stand/seat_origin.stand, 0.0, 1.0)
+	var t := acos(1.0 - 2.0*weight)/PI
+	if seat_origin == source:
+		var shift := sin(TAU*weight)
+		var load := sin(PI*weight)
+		frame.tilt.x -= 0.085*load
+		frame.body.z += 0.068*shift
+		frame.head += Vector3(0, -0.062*load, 0.048*shift)
+		frame.compression += 0.32*load
+	if transition > 0.24:
+		# A reply can start speaking before the hind feet have landed.
+		var talk := smoothstep(0.0, 0.24, age)
+		frame.speech = lerpf(source.speech, target.speech, talk)
+		frame.face.mix_from(source.face, target.face, talk)
+	var remaining := 1.0 - smoothstep(0.0, 0.22, t)
+	frame.lift = seat_origin.lift*remaining
+	# Finish the last stride before starting a second step.
+	var brake := 0.22*seat_origin.stride
+	t = maxf(0.0, (t-brake)/(1.0-brake))
+	# A greeting queued during a jump may lift a forepaw only once the
+	# first hind paw has planted. The eyes and ears can respond right away.
+	frame.wave = minf(frame.wave, smoothstep(0.64, 0.98, t))
+	for i in PAWS:
+		var front := i < 2
+		var lead := i % 2 == (1 if seat_turn >= 0.0 else 0)
+		# Both forefeet are down while support changes sides at the rear.
+		var span := Vector2(0.0, 0.41) if lead else Vector2(0.55, 0.96)
+		if not front:
+			span = Vector2(0.06, 0.55) if lead else Vector2(0.41, 0.96)
+			if is_zero_approx(seat_turn):
+				span = Vector2(0.07, 0.64) if lead else Vector2(0.17, 0.77)
+		var step := smoothstep(span.x + 0.032, span.y - 0.032, t)
+		var arc := sin(PI*smoothstep(span.x, span.y, t))
+		var seated := seated_paw(i)
+		var stance := standing_paw(i)
+		var origin := seated.lerp(stance, seat_origin.stand)
+		# Rotate each paw during its own swing, holding both endpoints on
+		# the floor as the body turns. A straight sit needs no front step.
+		var bearing := (step-weight)*seat_turn
+		var point := origin.lerp(seated, step).rotated(Vector3.UP, bearing)
+		var lift := minf(0.105, 0.22*absf(seat_turn) + 0.4*seat_origin.paws[i].length()) if front else 0.087
+		point.y += lift*arc
+		frame.paws[i] = point - seated.lerp(stance, frame.stand) + seat_origin.paws[i]*remaining
+		frame.toes[i] = seat_origin.toes[i]*remaining + lift*arc*(1.0-2.0*step)
+	pass
+
+
 static func seated_paw(i: int) -> Vector3:
-	var side := -1.0 if i % 2 == 0 else 1.0
-	return Vector3(0.25*side, FRONT_PAD, 0.625) if i < 2 else Vector3(0.54*side, REAR_PAD, 0.18)
+	# Front pads stay planted as the hips rise or fold.
+	return standing_paw(i) if i < 2 else Vector3(-0.56 if i == 2 else 0.56, REAR_PAD, 0.078)
 
 
 static func standing_paw(i: int) -> Vector3:
@@ -747,6 +806,7 @@ func step_paw(index: int, phase: float, contact: float, height: float) -> float:
 
 func gait(t: float, running: bool, heading: float) -> void:
 	target.stand = 1.0
+	target.stride = 1.0
 	target.yaw = heading - VIEW_YAW
 	target.wag = 0.6
 	var cycle := t / (RUN_PERIOD if running else WALK_PERIOD)
@@ -829,6 +889,8 @@ static func flight_phase(t: float, launch: float, duration: float) -> float:
 ## height with flight time squared to keep both arcs under one gravity.
 func jump(t: float) -> void:
 	target.stand = 1.0
+	# Straighten the forelegs as the shoulders recover from landing.
+	target.stride = 1.0 - smoothstep(jump_duration() - 0.20, jump_duration(), t)
 	target.yaw = lerp_angle(source.yaw, 0.0, smoothstep(TAKEOFF, 0.87, t))
 	var flight := flight_phase(t, TAKEOFF, FLIGHT_SECONDS)
 	var hop := flight_phase(t, REBOUND_TAKEOFF, REBOUND_FLIGHT) if double_jump else 0.0
@@ -887,6 +949,7 @@ func jump(t: float) -> void:
 func roll_over(t: float) -> void:
 	target.stand = 1.0
 	var tuck := smoothstep(0.0, 0.39, t) * (1.0 - smoothstep(1.45, ROLL_SECONDS, t))
+	target.stride = tuck
 	target.emote(Emotion.HAPPY, tuck)
 	var turn := smoothstep(0.24, 1.59, t)
 	# Toss the head on getting up. The loose ear tips catch up later.
@@ -926,6 +989,7 @@ func dig(t: float) -> void:
 	var cycle := t/DIG_PERIOD
 	var beat := -cos(TAU*cycle*2.0)
 	target.stand = 1.0
+	target.stride = 1.0
 	target.yaw = (SIDE_YAW if dig_right else -SIDE_YAW) - VIEW_YAW
 	target.body = Vector3(0.045*sin(TAU*cycle), -0.05 + 0.035*beat, -0.07)
 	target.tilt = Vector3(0.43, 0.0, -0.09*sin(TAU*cycle))
@@ -960,6 +1024,7 @@ func chase(t: float) -> void:
 	var curl := smoothstep(0.0, 0.52, t)*(1.0 - smoothstep(2.52, CHASE_SECONDS, t))
 	var turn := chase_progress(t)*TAU*2.0
 	target.stand = 1.0
+	target.stride = curl
 	target.yaw = turn
 	target.body = Vector3(-0.16, 0.048*sin(6.0*turn), -0.04)*curl
 	target.tilt.z = -0.21*curl
@@ -990,6 +1055,7 @@ func chase(t: float) -> void:
 
 func lie_down(t: float, sleeping: bool) -> void:
 	target.stand = 1.0
+	target.stride = 1.0
 	target.down = 1.0
 	var heading := wrapf(source.yaw + VIEW_YAW, -PI, PI)
 	target.yaw = clampf(heading, -1.05, 0.62) - VIEW_YAW

@@ -522,6 +522,121 @@ static func shiba_rising_support_test() -> void:
 	pass
 
 
+## The usual return to a seated pose after a tool is NOD -> THINK.
+## Both front feet carry the weight while each hind paw takes one step.
+static func shiba_sitting_support_test() -> void:
+	var actor := Shiba3D.Actor.new()
+	for action: Action in [Action.SIT, Action.THINK, Action.SPEAK, Action.SAD]:
+		var motion := Motion.new()
+		motion.play(Action.RUN)
+		motion.advance(1.3, Motion.VIEW_YAW)
+		motion.play(Action.NOD)
+		motion.advance(0.6)
+		motion.play(action)
+		check_sitting_support(actor, motion)
+	# A jump, roll and chase also finish in a planted stance.
+	var durations := {Action.JUMP: Motion.JUMP_SECONDS, Action.ROLL: Motion.ROLL_SECONDS, Action.CHASE: Motion.CHASE_SECONDS}
+	for action: Action in durations:
+		var motion := Motion.new()
+		motion.play(action)
+		motion.advance(durations[action])
+		motion.play(Action.SIT)
+		check_sitting_support(actor, motion)
+	actor.free()
+	pass
+
+
+static func check_sitting_support(actor: Shiba3D.Actor, motion: Motion) -> void:
+	var lifted := [false, false]
+	var steps := Vector2i.ZERO
+	var last := Vector2(Motion.standing_paw(2).z, Motion.standing_paw(3).z)
+	for j in 80:
+		motion.advance(1.0/120)
+		actor.pose(motion.age, 0.0, motion.frame)
+		for i in 2:
+			var paw := actor.paws[i]
+			var leg := actor.lower_legs[i].transform
+			assert((actor.rig.transform*paw.position).is_equal_approx(Motion.standing_paw(i)))
+			# Wrist stays inside the pad and the shoulder never recedes
+			# into the middle of the bib as the chest comes down.
+			assert((paw.transform.affine_inverse()*leg*Vector3.DOWN).length() < 1.0)
+			assert((leg*Vector3.UP).y > 0.85)
+			var rear := actor.paws[i+2].position
+			var up := rear.y > Motion.REAR_PAD + 0.001
+			if up and not lifted[i]:
+				steps[i] += 1
+			if not up and not lifted[i]:
+				assert(absf(rear.z-last[i]) < 0.001)
+			assert(rear.z >= last[i]-0.0001)
+			last[i] = rear.z
+			lifted[i] = up
+	assert(steps == Vector2i.ONE)
+	for i in Motion.PAWS:
+		assert(actor.paws[i].position.is_equal_approx(Motion.seated_paw(i)))
+	pass
+
+
+## Measure planted contact in the floor plane as the dog turns. Incoming
+## speech must finish the same step, even if a rear paw has already landed.
+static func shiba_sitting_turn_test() -> void:
+	var actor := Shiba3D.Actor.new()
+	for heading: float in [-Motion.SIDE_YAW, Motion.SIDE_YAW]:
+		for cut in [0, 12, 29, 41]:
+			var motion := Motion.new()
+			motion.play(Action.WALK)
+			motion.advance(1.4, heading)
+			motion.play(Action.NOD)
+			motion.advance(0.6)
+			motion.play(Action.THINK)
+			var previous: Array[Vector3] = []
+			for j in 96:
+				if j == cut and cut > 0:
+					motion.play(Action.SPEAK)
+				motion.advance(1.0/120)
+				actor.pose(j/120.0, 0.0, motion.frame)
+				var support := 0
+				for i in Motion.PAWS:
+					var pad := actor.rig.transform*actor.paws[i].position
+					pad.y -= Motion.FRONT_PAD if i < 2 else Motion.REAR_PAD
+					if j == 0:
+						previous.append(pad)
+					if pad.y < 0.001:
+						support += 1
+						if previous[i].y < 0.001:
+							assert(pad.distance_to(previous[i]) < 0.002)
+					for k in i:
+						assert(pad.distance_to(previous[k]) > 0.41)
+					previous[i] = pad
+				assert(support >= 2)
+			assert(is_zero_approx(motion.frame.stand))
+	actor.free()
+	pass
+
+
+## Get up from a nap without visiting the fully extended standing stance.
+static func shiba_sitting_from_sleep_test() -> void:
+	var actor := Shiba3D.Actor.new()
+	var motion := Motion.new()
+	motion.play(Action.SLEEP)
+	motion.advance(1.0)
+	actor.pose(1.0, 0.0, motion.frame)
+	motion.play(Action.THINK)
+	for j in 52:
+		var last := Vector2(actor.paws[2].position.z, actor.paws[3].position.z)
+		motion.advance(1.0/120)
+		actor.pose(motion.age, 0.0, motion.frame)
+		var support := 0
+		for i in Motion.PAWS:
+			var paw := actor.paws[i]
+			if (paw.transform*Vector3.DOWN).y < 0.001:
+				support += 1
+			if i >= 2:
+				assert(paw.position.z >= last[i-2]-0.0001)
+		assert(support >= 2)
+	actor.free()
+	pass
+
+
 ## Include the far side of the patrol. A paw held in world space must
 ## not cross its neighbour when the first step turns through a large yaw.
 static func shiba_first_stride_test() -> void:

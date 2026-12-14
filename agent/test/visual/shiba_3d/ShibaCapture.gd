@@ -42,6 +42,8 @@ static func run(parent: Node, dog: Shiba3D, folder: String) -> bool:
 		return await capture_expressions(viewport, dog, folder)
 	if "--idle" in OS.get_cmdline_user_args():
 		return await capture_idle(viewport, dog, folder)
+	if "--companion" in OS.get_cmdline_user_args():
+		return await capture_companion(viewport, dog, folder)
 	for key: String in SHOTS:
 		var pose: Vector3 = SHOTS[key]
 		var idle := dog.actor.idle
@@ -69,7 +71,67 @@ static func run(parent: Node, dog: Shiba3D, folder: String) -> bool:
 			return false
 	print("SHIBA_CAPTURE_OK ", SHOTS.size())
 	if "--sweep-shiba" in OS.get_cmdline_user_args():
+		if not await shadow_passes(viewport, dog):
+			return false
 		return await sweep(viewport, dog, folder)
+	return true
+
+
+## Capture the same hands-free rehearsal as C in the Shiba preview.
+## Check both halves of the high five and the return after a quiet pause.
+static func capture_companion(viewport: SubViewport, dog: Shiba3D, folder: String) -> bool:
+	const Tour := preload("ShibaCompanionTour.gd")
+	const Reply := Shiba3D.Companion.Reply
+	var guide := Tour.new()
+	dog.preview = true
+	dog.screen.add_child(guide)
+	var seen: Array[int] = []
+	var paws: Array[int] = []
+	var previous := Reply.NONE
+	var count := 0
+	while guide.time < Tour.DURATION:
+		guide.advance(dog, 1.0/30)
+		var reply := dog.companion.reply
+		if reply != previous and reply != Reply.NONE:
+			seen.append(reply)
+			if reply == Reply.FIVE:
+				paws.append(dog.companion.paw)
+			print("SHIBA_CONTACT frame=%d reply=%s" % [count, Reply.keys()[reply]])
+		previous = reply
+		await RenderingServer.frame_post_draw
+		if count in [65, 162, 235, 249, 335, 350, 475]:
+			var shot := viewport.get_texture().get_image().get_region(Rect2i(dog.screen.get_rect()))
+			if shot.get_used_rect().size.y < shot.get_height()/2 or shot.save_png(folder.path_join("contact_%03d.png" % count)) != OK:
+				return false
+		count += 1
+	print("SHIBA_COMPANION frames=", count, " responses=", seen)
+	return paws == [0, 1] and seen == [Reply.NUZZLE, Reply.BOOP, Reply.OFFER, Reply.FIVE, Reply.OFFER, Reply.FIVE, Reply.WELCOME]
+
+
+## Inspect the final composited shadow in isolation. Keep the paw's screen X
+## fixed and sample the strongest contact along that column as the dog lifts.
+static func shadow_passes(viewport: SubViewport, dog: Shiba3D) -> bool:
+	var pose := Shiba3D.Motion.Pose.new()
+	pose.stand = 1.0
+	dog.actor.rotation.y = -0.78
+	dog.actor.rig.visible = false
+	var peaks := Vector3.ZERO
+	for i in 3:
+		pose.paws[0].y = 0.32 if i == 1 else 0.0
+		pose.lift = Shiba3D.Motion.JUMP_HEIGHT if i == 2 else 0.0
+		dog.actor.pose(0.0, 0.0, pose)
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+		var shot := viewport.get_texture().get_image().get_region(Rect2i(dog.screen.get_rect()))
+		var paw := dog.camera.unproject_position(dog.actor.paws[0].global_position)
+		var x := floori(paw.x*shot.get_width()/dog.stage.size.x)
+		for y in shot.get_height():
+			peaks[i] = maxf(peaks[i], shot.get_pixel(x, y).a)
+	dog.actor.rig.visible = true
+	print("SHIBA_SHADOW planted,raised,jump=", peaks)
+	if peaks.x >= 0.68 or peaks.x < peaks.y + 0.2 or peaks.y < peaks.z + 0.04 or peaks.z <= 0.0:
+		push_error("Missing foot contact, opaque sticker on shadow or missing airborne penumbra")
+		return false
 	return true
 
 

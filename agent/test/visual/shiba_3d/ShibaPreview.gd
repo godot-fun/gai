@@ -6,6 +6,9 @@ extends Control
 ## E / Shift+E step through facial expressions. Press 0 to return to idle.
 ## M toggles the micro-motion tour. The regular idle reacts to the pointer.
 ## F plays the feedback poses. Press 3 for the double jump on its own.
+## C shows how to interact without clicking. Stroke the forehead back and
+## forth, pause on the nose or hold over a front paw and follow it up.
+const CompanionTour := preload("ShibaCompanionTour.gd")
 const Action := Shiba3D.Action
 const Emotion := Shiba3D.Motion.Emotion
 const Idle := Shiba3D.Idle
@@ -35,6 +38,7 @@ var expression_index := -1
 var original_title: String
 var remaining := 0.0
 var replay: Tween
+var guide: CompanionTour
 
 
 func _ready() -> void:
@@ -57,7 +61,9 @@ func _ready() -> void:
 	dog.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await get_tree().process_frame
 	dog.set_visual_visible(true, false)
-	if "--demo-shiba-idle" in args:
+	if "--demo-shiba-companion" in args:
+		toggle_companion()
+	elif "--demo-shiba-idle" in args:
 		play_idle()
 	elif "--demo-shiba-feedback" in args:
 		toggle_tour(FEEDBACK)
@@ -69,9 +75,30 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if guide != null:
+		guide.advance(dog, delta)
+		if guide.time >= CompanionTour.DURATION:
+			select_motion(Action.SIT)
+		return
 	remaining -= delta
 	if remaining <= 0.0:
 		next_clip()
+	pass
+
+
+func toggle_companion() -> void:
+	var stop := guide != null
+	select_motion(Action.SIT)
+	if stop:
+		return
+	dog.set_process(false)
+	dog.expression_until = 0.0
+	dog.actor.rotation.y = Shiba3D.Motion.VIEW_YAW
+	dog.actor.idle.reset(421)
+	guide = CompanionTour.new()
+	dog.screen.add_child(guide)
+	get_window().title = original_title + " · COMPANION"
+	set_process(true)
 	pass
 
 
@@ -140,6 +167,11 @@ func next_gesture() -> void:
 
 func select_motion(next: Action) -> void:
 	set_process(false)
+	if guide != null:
+		guide.queue_free()
+		guide = null
+		dog.set_process(dog.screen.visible)
+	dog.reset_pointer()
 	index = -1
 	clips = TOUR
 	get_window().title = original_title
@@ -226,11 +258,17 @@ func play_interactions() -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		if guide != null:
+			select_motion(Action.SIT)
 		dog.actor.rotation.y += event.relative.x*0.012
 	if event is InputEventKey and event.pressed and not event.echo:
+		if guide != null and event.keycode in [KEY_A, KEY_D, KEY_R, KEY_SPACE]:
+			select_motion(Action.SIT)
 		if event.keycode >= KEY_0 and event.keycode <= KEY_9:
 			select_motion(KEYS[event.keycode - KEY_0])
 		match event.keycode:
+			KEY_C:
+				toggle_companion()
 			KEY_M:
 				if idle_tour:
 					select_motion(Action.SIT)

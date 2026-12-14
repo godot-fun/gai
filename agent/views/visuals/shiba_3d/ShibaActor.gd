@@ -23,6 +23,7 @@ var chest: MeshInstance3D
 var ears: Array[MeshInstance3D] = []
 var head := Node3D.new()
 var muzzle: MeshInstance3D
+var nose: MeshInstance3D
 var tongue: MeshInstance3D
 var tail := Tail.new()
 var paws: Array[MeshInstance3D] = []
@@ -32,6 +33,8 @@ var materials: Dictionary[int, ShaderMaterial] = {}
 var meshes: Dictionary[int, Mesh] = {}
 var support_points: Dictionary[Mesh, PackedVector3Array] = {}
 var outline := ShaderMaterial.new()
+var shadow := ShaderMaterial.new()
+var contacts := PackedVector3Array()
 var idle := Idle.new()
 var seated := Motion.Pose.new()
 var face := Expressions.Face.new()
@@ -39,12 +42,23 @@ var face := Expressions.Face.new()
 
 func _init() -> void:
 	outline.shader = INK
+	# Orbit with the actor, but stay on the floor as the rig leaps or rolls.
+	var ground := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(3.5, 3.5)
+	shadow.shader = preload("Shadow.gdshader")
+	ground.mesh = plane
+	ground.material_override = shadow
+	# Allow for the ink and sticker extending below the actual sole.
+	ground.position.y = -0.075
+	add_child(ground)
+	contacts.resize(Motion.PAWS)
 	add_child(rig)
 	rig.add_child(head)
 	rig.add_child(tail)
 	chest = part(rig, Part.BODY, Vector3.ZERO, Vector3.ONE)
 	muzzle = part(head, Part.HEAD, Vector3.ZERO, Vector3(1.0, 0.81, 0.8))
-	part(head, Part.NOSE, Vector3(0, -0.14, 0.996), Vector3(0.126, 0.086, 0.081))
+	nose = part(head, Part.NOSE, Vector3(0, -0.14, 0.996), Vector3(0.126, 0.086, 0.081))
 	tongue = part(head, Part.TONGUE, Vector3.ZERO, Vector3.ONE)
 	var plume := part(tail, Part.TAIL, Vector3.ZERO, Vector3.ONE)
 	plume.skeleton = ^".."
@@ -107,7 +121,8 @@ func pose(time: float, smug: float, motion: Motion.Pose = null, delta: float = 0
 		rig.position += turn*Vector3.LEFT*(0.18*sin(p.roll))
 		ground_roll()
 	pose_tail(time, smug, p, delta)
-	pose_tongue(idle.lick, p)
+	pose_tongue(p.lick, p)
+	update_shadow(p.lift)
 	face.mix_from(p.face, Expressions.presets[Expressions.Emotion.SMUG], smug*(1.0 - clampf(p.shut, 0.0, 1.0)))
 	var coat := materials[Part.HEAD]
 	face.apply(coat)
@@ -117,6 +132,26 @@ func pose(time: float, smug: float, motion: Motion.Pose = null, delta: float = 0
 	coat.set_shader_parameter("pant", p.pant*(1.0-face.smug))
 	coat.set_shader_parameter("blink", clampf(maxf(idle.blink, p.shut), 0.0, 1.0))
 	coat.set_shader_parameter("sleeping", p.asleep)
+	pass
+
+
+## The low point of each ellipsoid follows its orientation, including the
+## pad tipping onto its toes. No mesh readback is needed for the soft shadow.
+static func contact_point(piece: Transform3D) -> Vector3:
+	return piece * -piece.basis.transposed().y.normalized()
+
+
+func update_shadow(lift: float) -> void:
+	var skull := head.transform*muzzle.transform
+	materials[Part.BODY].set_shader_parameter("body_to_head", skull.affine_inverse()*chest.transform)
+	var root := global_transform if is_inside_tree() else transform
+	materials[Part.FORELEG].set_shader_parameter("world_to_head", (root*rig.transform*skull).affine_inverse())
+	for i in Motion.PAWS:
+		contacts[i] = contact_point(rig.transform*paws[i].transform)
+	shadow.set_shader_parameter("pads", contacts)
+	shadow.set_shader_parameter("belly", contact_point(rig.transform*chest.transform))
+	shadow.set_shader_parameter("chin", contact_point(rig.transform*skull))
+	shadow.set_shader_parameter("airborne", clampf(lift/Motion.JUMP_HEIGHT, 0.0, 1.0))
 	pass
 
 
@@ -194,25 +229,37 @@ func bottom(up: Vector3, piece: Transform3D, mesh: Mesh) -> float:
 	return up.dot(piece.origin) + low
 
 
+## Resolve the pad once. The wrist, knee and contact shadow all need the
+## same endpoint, including a step taken halfway between two postures.
+static func paw_target(i: int, p: Motion.Pose, side: float) -> Vector3:
+	var upright := Motion.standing_paw(i)
+	var seated := Motion.seated_paw(i)
+	if p.down <= 0.0:
+		return seated.lerp(upright, p.stand) + p.paws[i]
+	var front := i < 2
+	var prone := Vector3(0.42*side, Motion.FRONT_PAD, 1.17) if front else Vector3(0.49*side, Motion.REAR_PAD, -0.31)
+	# Lying down from a sit must not send a hind paw back through its
+	# standing position. Finish planting one pair before folding the other.
+	var rise := (p.stand-p.down)/(1.0-p.down) if p.down < 1.0 else 0.0
+	var phase := acos(1.0 - 2.0*p.down)/PI
+	var offset := (0.0 if front else 0.5) + 0.04*(i % 2)
+	var reach := smoothstep(offset, offset + 0.46, phase)
+	var foot := seated.lerp(upright, rise).lerp(prone, reach)
+	foot.y += (0.33 if front else 0.215)*reach*(1.0 - reach)
+	return foot + p.paws[i]
+
+
 ## Solve a pair of equal-length links in the sagittal plane. The elbows
 ## point back, the knees forward. A short overlap hides the joint seam.
 func solve_leg(i: int, p: Motion.Pose) -> void:
 	var side := -1.0 if i % 2 == 0 else 1.0
 	var front := i < 2
-	var seated_paw := Motion.seated_paw(i)
-	var standing_paw := Motion.standing_paw(i)
-	var resting_paw := Vector3(0.42*side, Motion.FRONT_PAD, 1.17) if front else Vector3(0.49*side, Motion.REAR_PAD, -0.31)
-	var reach := p.down
-	if p.down > 0.0 and p.down < 1.0:
-		# Spread the slides across the whole eased lie-down. Front feet
-		# take the weight before the hind pair folds underneath.
-		var phase := acos(1.0 - 2.0*p.down)/PI
-		var offset := (0.0 if front else 0.44) + (0.04 if i % 2 else 0.0)
-		reach = smoothstep(offset, offset + 0.52, phase)
-	var foot := standing_paw.lerp(resting_paw, reach) + p.paws[i]
-	foot.y += (0.33 if front else 0.215)*reach*(1.0 - reach)
+	var foot := paw_target(i, p, side)
+	paws[i].position = foot
+	paws[i].rotation = Vector3(p.toes[i], side*0.16*p.down, 0.0)
 	var joint := Vector3(0.33*side, 0.015, 0.5) if front else Vector3(0.35*side, 0.0, -0.54)
-	var anchor := chest.position + Basis.from_euler(p.tilt)*joint
+	var posture := Basis.from_euler(p.tilt)
+	var anchor := chest.position + posture*joint
 	var span := foot - anchor
 	var bend := Vector3(0.0, span.z, -span.y).normalized()
 	var length := 0.455 if front else 0.47
@@ -222,36 +269,46 @@ func solve_leg(i: int, p: Motion.Pose) -> void:
 	var knee := anchor.lerp(foot, 0.5) + bend*(depth*(-1.0 if front else 1.0))
 	if front and p.down > 0.0:
 		knee.y = maxf(knee.y, 0.222)
-	paws[i].position = seated_paw.lerp(foot, p.stand)
-	paws[i].rotation = Vector3(p.toes[i], side*0.16*p.down, 0.0)
 	var upper := upper_legs[i]
 	var lower := lower_legs[i]
-	var thigh := Vector3(0.485*side, 0.39, -0.195)
-	var leg := Vector3(0.252*side, 0.52, 0.46)
-	upper.visible = not front or p.stand > 0.001
-	lower.visible = front or p.stand > 0.001
-	var rest := leg if front else thigh
-	var upper_size := Vector3.ONE*0.11 if front else Vector3(0.32, 0.39, 0.456)
-	var lower_size := Vector3(0.18, 0.46, 0.19) if front else Vector3.ONE*0.12
-	link(upper, anchor, knee, 0.19 if front else 0.26, p.stand, rest, upper_size, 0.0)
-	link(lower, knee, foot.lerp(knee, 0.105), 0.164, p.stand, rest, lower_size, -0.19 if front else 0.0)
-	if i == 1 and p.wave > 0.0:
-		offer_paw(paws[i], lower, p.wave)
-	if not front:
+	if front:
+		# Loaded forelegs reach from just under the cheeks to the planted
+		# wrist. Only expose the elbow as the dog breaks into a stride.
+		var shoulder := chest.position + posture*Vector3(0.37*side, lerpf(0.126, -0.042, p.stand), 0.45)
+		var wrist := foot + Vector3(-0.014*side, 0.051, -0.044)
+		upper.visible = p.stride > 0.001
+		if upper.visible:
+			link(upper, anchor, knee, 0.19, p.stride, anchor, Vector3.ONE*0.11)
+		var elbow := shoulder.lerp(knee, p.stride)
+		var end := wrist.lerp(foot.lerp(knee, 0.105), p.stride)
+		link(lower, elbow, end, lerpf(0.19, 0.164, p.stride))
+		var raised := maxf(p.wave if i == 1 else 0.0, p.offer[i])
+		if raised > 0.0:
+			offer_paw(paws[i], lower, raised, side, p.offer[i])
+	else:
+		# The trailing leg stays extended until that paw comes forward.
+		var thigh := Vector3(0.485*side, 0.39, -0.195)
+		var support := lerpf(p.stand, 1.0, smoothstep(0.0, 0.38, -p.paws[i].z))
+		link(upper, anchor, knee, 0.26, support, thigh, Vector3(0.32, 0.39, 0.456))
+		lower.visible = p.stand > 0.001
+		if lower.visible:
+			var hock := (thigh + Vector3(0, -0.092, 0)).lerp(knee, support)
+			link(lower, hock, foot.lerp(hock, 0.105), lerpf(0.101, 0.164, support))
 		var coat := upper.material_override as ShaderMaterial
 		coat.set_shader_parameter("thigh_to_body", chest.transform.affine_inverse()*upper.transform)
-		coat.set_shader_parameter("seated", 1.0 - p.stand)
+		coat.set_shader_parameter("seated", 1.0 - support)
 	pass
 
 
 ## The seated foreleg is a single tapered piece. Turn the pink pads
 ## toward the viewer and keep the wrist behind them as the paw lifts.
-func offer_paw(paw: MeshInstance3D, leg: MeshInstance3D, weight: float) -> void:
+func offer_paw(paw: MeshInstance3D, leg: MeshInstance3D, weight: float, side: float, reach: float) -> void:
 	var arc := sin(PI*weight)
-	paw.position += Vector3(0.56, 0.42, 0.29)*weight + Vector3(0, 0.03, 0.16)*arc
-	paw.rotation = paw.rotation.lerp(Vector3(-1.39, 0.67, -0.22), weight)
-	var shoulder := Vector3(0.26, 0.78, 0.41)
-	var wrist := paw.position + Vector3(-0.11*weight, 0.07, -0.09)
+	paw.position += Vector3(0.56*side, 0.42, 0.29)*weight + Vector3(0, 0.03, 0.16)*arc
+	paw.position += Vector3(0.10, 0.15, 0.065)*reach
+	paw.rotation = paw.rotation.lerp(Vector3(-1.39, 0.67, -0.22*side), weight)
+	var shoulder := Vector3(0.26*side, 0.78, 0.41)
+	var wrist := paw.position + Vector3(-0.11*weight*side, 0.07, -0.09)
 	reach_paw(leg, shoulder, wrist, weight)
 	pass
 
@@ -280,15 +337,10 @@ func reach_paw(leg: MeshInstance3D, shoulder: Vector3, wrist: Vector3, weight: f
 	pass
 
 
-func link(piece: MeshInstance3D, start: Vector3, end: Vector3, radius: float, weight: float, origin: Vector3, size: Vector3, pitch: float) -> void:
-	if weight == 0.0:
-		piece.position = origin
-		piece.scale = size
-		piece.rotation = Vector3(pitch, 0.0, 0.0)
-		return
+func link(piece: MeshInstance3D, start: Vector3, end: Vector3, radius: float, weight: float = 1.0, origin: Vector3 = Vector3.ZERO, size: Vector3 = Vector3.ONE) -> void:
 	var delta := start - end
 	piece.position = origin.lerp(start.lerp(end, 0.5), weight)
-	piece.quaternion = Quaternion(Vector3.RIGHT, pitch).slerp(Quaternion(Vector3.UP, delta.normalized()), weight)
+	piece.quaternion = Quaternion.IDENTITY.slerp(Quaternion(Vector3.UP, delta.normalized()), weight)
 	piece.scale = size.lerp(Vector3(radius, delta.length()*0.5 + radius*0.7, radius*1.06), weight)
 	pass
 
@@ -301,7 +353,7 @@ func part(parent: Node3D, kind: Part, pos: Vector3, radii: Vector3) -> MeshInsta
 		var coat := ShaderMaterial.new()
 		coat.shader = COAT
 		coat.set_shader_parameter("part", kind)
-		if kind in [Part.FORELEG, Part.THIGH, Part.TAIL, Part.TONGUE]:
+		if kind in [Part.HEAD, Part.EAR, Part.FORELEG, Part.THIGH, Part.TAIL, Part.TONGUE]:
 			var detail_ink := outline.duplicate() as ShaderMaterial
 			detail_ink.set_shader_parameter(Part.keys()[kind].to_lower(), true)
 			coat.next_pass = detail_ink
@@ -323,7 +375,10 @@ func sculpt(kind: Part) -> Mesh:
 	ball.radius = 1.0
 	ball.height = 2.0
 	ball.radial_segments = 64 if kind == Part.HEAD else 28
-	ball.rings = 40 if kind == Part.HEAD else 16
+	ball.rings = 64 if kind == Part.HEAD else 16
+	if kind == Part.EAR:
+		ball.radial_segments = 40
+		ball.rings = 28
 	if kind == Part.THIGH:
 		return ball
 	var arrays := ball.get_mesh_arrays()
@@ -332,9 +387,15 @@ func sculpt(kind: Part) -> Mesh:
 		var p := points[i]
 		match kind:
 			Part.HEAD:
+				var cheek := smoothstep(0.65, 0.96, absf(p.x))*smoothstep(-0.74, -0.10, p.z)
 				p.x *= 1.0 - 0.17*p.y + 0.055*exp(-18.0*pow(p.y+0.24, 2))
+				var tufts := 0.033*exp(-107.0*pow(p.y+0.074, 2)) + 0.042*exp(-106.0*pow(p.y+0.316, 2))
+				p.x += signf(p.x)*cheek*tufts
 				p.z += maxf(p.z, 0.0)*0.305*exp(-9.2*Vector2(p.x, p.y+0.23).length_squared())
 			Part.EAR:
+				# Hollow the front while keeping a full, rounded outer rim.
+				var hollow := 1.0 - smoothstep(0.08, 0.62, absf(p.x) + 0.42*absf(p.y-0.12))
+				p.z -= 0.36*maxf(p.z, 0.0)*hollow
 				p.x *= 0.91 - 0.49*p.y
 			Part.NOSE:
 				p.x *= 1.0 + 0.39*p.y

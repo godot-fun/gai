@@ -9,18 +9,20 @@ const Bubble := preload("ShibaBubble.gd")
 const Motion := preload("ShibaMotion.gd")
 const Action := Motion.Action
 const Director := preload("ShibaDirector.gd")
+const Companion := preload("ShibaCompanion.gd")
 const DISPLAY_EDGE := 576
 const SUPERSAMPLING := 2
 const EXPRESSION_SECONDS := 1.5
 const HOVER_SECONDS := 0.38
+const LOOK_AWAY_SECONDS := 2.4
 
 var director := Director.new()
 var motion := director.motion
+var companion := Companion.new()
 var actor: Actor
 var accents: Accents
 var letter: Letter
 var bubble: Bubble
-var shade: ShaderMaterial
 var home_x := 0.0
 var travel := 0.0
 var patrol := 0.0
@@ -37,6 +39,10 @@ var hover := 0.0
 var report_until := 0.0
 var last_cursor := Vector2.INF
 var cursor_idle := INF
+var nearby := false
+var app_active := true
+var dwell_origin := Vector2.INF
+var dwell_time := 0.0
 
 
 func _ready() -> void:
@@ -64,14 +70,6 @@ func _ready() -> void:
 	stage.add_child(camera)
 	camera.position = Vector3(0, 2.6, 8)
 	camera.look_at(Vector3(0, 1.36, 0))
-	var shadow := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(3.22, 3.08)
-	shadow.mesh = plane
-	shade = ShaderMaterial.new()
-	shade.shader = preload("Shadow.gdshader")
-	shadow.material_override = shade
-	stage.add_child(shadow)
 	stage.add_child(actor)
 	letter = Letter.new()
 	actor.rig.add_child(letter)
@@ -84,6 +82,7 @@ func _ready() -> void:
 
 func set_visual_visible(should_show: bool, animated: bool) -> void:
 	super.set_visual_visible(should_show, animated)
+	reset_pointer()
 	if should_show:
 		var inset := Margin.ma_4
 		var edge := maxi(0, floori(minf(size.x, size.y)) - 2 * inset)
@@ -115,55 +114,134 @@ func set_visual_visible(should_show: bool, animated: bool) -> void:
 
 func _process(delta: float) -> void:
 	if is_visible_in_tree():
-		observe_pointer(screen.get_local_mouse_position(), delta)
+		# Let selecting text, dragging a file and orbiting in the preview
+		# pass without accidentally petting the dog.
+		var available := app_active and Input.get_mouse_button_mask() == 0 and not get_viewport().gui_is_dragging()
+		observe_pointer(screen.get_local_mouse_position() if available else Vector2.INF, delta)
 		advance_animation(delta)
 	pass
 
 
-## A dwell over the projected head asks for progress. Never consume
-## the mouse event or interrupt the Agent's action to show it.
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_FOCUS_OUT]:
+		app_active = what == NOTIFICATION_APPLICATION_FOCUS_IN
+	if what in [NOTIFICATION_WM_MOUSE_EXIT, NOTIFICATION_APPLICATION_FOCUS_OUT]:
+		last_cursor = Vector2.INF
+		cursor_idle = INF
+		nearby = false
+		companion.clear_trace()
+	pass
+
+
+func reset_pointer(settle: bool = false) -> void:
+	hover = 0.0
+	dwell_time = 0.0
+	dwell_origin = Vector2.INF
+	report_until = 0.0
+	last_cursor = Vector2.INF
+	cursor_idle = INF
+	nearby = false
+	motion.interacting = false
+	motion.attention = 0.0
+	motion.eye_attention = 0.0
+	motion.pointer = Vector2.ZERO
+	motion.neck_pointer = Vector2.ZERO
+	if settle:
+		companion.warmth = 0.0
+		companion.withdrawing = true
+		companion.clear_trace()
+	else:
+		companion = Companion.new()
+	pass
+
+
+## Sample the pointer without consuming the chat's mouse events. The
+## gesture recognizer works in fractions of the displayed square.
 func observe_pointer(point: Vector2, delta: float) -> void:
-	if not (director.running or (preview and actor.idle.automatic)) or screen.size.x <= 0.0:
+	var rehearsing := preview and actor.idle.automatic and director.ending == Action.SIT
+	if not (director.running or rehearsing) or not screen.visible or screen.size.x <= 0.0:
 		return
 	# Use canvas coordinates to tell real pointer motion from the dog
 	# simply patrolling underneath an unattended cursor.
 	var cursor := point + screen.position
-	if not last_cursor.is_finite():
+	var shift := Vector2.ZERO
+	if not cursor.is_finite() or not last_cursor.is_finite():
 		last_cursor = cursor
+		cursor_idle = INF
 	elif cursor.distance_squared_to(last_cursor) >= 1.0:
 		cursor_idle = 0.0
+		shift = (cursor-last_cursor)/screen.size.x
 		last_cursor = cursor
 	cursor_idle += delta
-	var offset := (point/screen.size - face)/Vector2(0.26, 0.21)
+	var uv := point/screen.size.x
+	var offset := (uv - face)/Vector2(0.26, 0.21)
+	var near := follow_pointer(offset, delta)
+	if cursor_idle < LOOK_AWAY_SECONDS:
+		if cursor_idle >= HOVER_SECONDS:
+			companion.end_stroke()
+		companion.observe(delta, uv, shift, uv-face if near else Vector2.INF, actor, camera, motion)
+	else:
+		companion.clear_trace()
+	if director.running:
+		update_progress_hover(near, offset, not shift.is_zero_approx(), delta)
+	pass
+
+
+func follow_pointer(offset: Vector2, delta: float) -> bool:
 	# The projected head moves as the dog wakes. Retain an established
 	# hover across that lift without enlarging the initial hit area.
 	var radius := 1.2 if hover > 0.0 else 1.0
-	var near := cursor_idle < 2.4 and offset.length_squared() <= radius*radius and motion.neutral.attentive == 0.0
-	var previous := hover
+	# A still hand loses the dog's gaze, but it hasn't actually left.
+	nearby = offset.length_squared() <= radius*radius
+	var near := cursor_idle < LOOK_AWAY_SECONDS and nearby and motion.neutral.attentive == 0.0
 	hover = hover + delta if near else 0.0
-	if director.running and previous < HOVER_SECONDS and hover >= HOVER_SECONDS:
-		report_until = elapsed + 1.5
-	motion.eye_attention = move_toward(motion.eye_attention, 1.0 if near else 0.0, 12.0*delta)
-	motion.attention = move_toward(motion.attention, smoothstep(0.08, HOVER_SECONDS, hover), 4.0*delta)
-	if near:
+	# A passing pointer can catch the eyes before the head turns.
+	var approaching := cursor_idle < 0.32 and motion.action in [Action.SIT, Action.THINK] and motion.neutral.attentive == 0.0
+	var glance := 0.66*(1.0-smoothstep(1.0, 1.68, offset.length())) if approaching else 0.0
+	motion.eye_attention = move_toward(motion.eye_attention, 1.0 if near else glance, 12.0*delta)
+	var waking := motion.action == Action.SLEEP and motion.interacting
+	var focus := 1.0 if waking else smoothstep(0.08, HOVER_SECONDS, hover)
+	motion.attention = move_toward(motion.attention, focus, 4.0*delta)
+	if near or glance > 0.0:
 		motion.pointer = motion.pointer.lerp(offset.limit_length(), 1.0 - exp(-36.0*delta))
 	motion.neck_pointer = motion.neck_pointer.lerp(motion.pointer, 1.0 - exp(-9.0*delta))
+	return near
+
+
+## A deliberate rub should not open the progress bubble halfway through.
+## Measure stillness relative to the head so a moving dog can be followed.
+func update_progress_hover(near: bool, offset: Vector2, moved: bool, delta: float) -> void:
+	if companion.reply != Companion.Reply.NONE:
+		report_until = 0.0
+		dwell_time = HOVER_SECONDS
+		dwell_origin = offset
+		return
+	if not near or (moved and offset.distance_to(dwell_origin) > 0.105):
+		dwell_origin = offset
+		dwell_time = 0.0
+	if near and dwell_time < HOVER_SECONDS:
+		dwell_time += delta
+		if dwell_time >= HOVER_SECONDS:
+			report_until = elapsed + 1.5
 	pass
 
 
 func advance_animation(delta: float) -> void:
 	elapsed += delta
+	companion.advance(delta, motion, nearby)
+	motion.interacting = companion.reply != Companion.Reply.NONE and not companion.withdrawing
+	if motion.interacting:
+		expression_until = 0.0
 	var target := 1.0 if elapsed < expression_until else 0.0
 	smug = move_toward(smug, target, 3.5 * delta)
 	director.advance(delta, advance_patrol(delta))
 	if actor != null:
 		actor.idle.advance(delta, motion, smug)
-		actor.pose(elapsed, smug, motion.frame, delta)
+		actor.pose(elapsed, smug, companion.compose(motion), delta)
 		letter.present(motion, actor.head.transform)
 		face = camera.unproject_position(actor.head.global_position)/Vector2(stage.size)
 		bubble.present(director, elapsed, face, elapsed < report_until)
-		accents.advance(motion, actor.head, camera)
-		shade.set_shader_parameter("airborne", clampf(motion.frame.lift/Motion.JUMP_HEIGHT, 0.0, 1.0))
+		accents.advance(motion, actor.head, camera, companion)
 	pass
 
 
@@ -202,14 +280,7 @@ func play_expression() -> void:
 func on_agent_start(_session_id: int) -> void:
 	expression_until = 0.0
 	smug = 0.0
-	hover = 0.0
-	report_until = 0.0
-	last_cursor = Vector2.INF
-	cursor_idle = INF
-	motion.attention = 0.0
-	motion.eye_attention = 0.0
-	motion.pointer = Vector2.ZERO
-	motion.neck_pointer = Vector2.ZERO
+	reset_pointer()
 	director.start()
 	pass
 
@@ -273,6 +344,7 @@ func on_agent_end(session_id: int, error_message: String) -> void:
 	var message := error_message.strip_edges().to_lower()
 	# A final message can complete on the same frame as the celebration.
 	expression_until = 0.0
+	reset_pointer(true)
 	var seconds := director.finish(message, session_id)
 	if is_inside_tree() and is_visible_in_tree() and is_processing():
 		await get_tree().create_timer(seconds).timeout

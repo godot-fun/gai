@@ -164,3 +164,61 @@ static func shiba_idle_motion_test() -> void:
 	assert(actor.ears[1].transform.is_equal_approx(ear))
 	actor.free()
 	pass
+
+
+## Read the material inputs, including the foot raised after the leg solver
+## runs. Turning the preview must rotate the contacts exactly once.
+static func shiba_shadow_contacts_test() -> void:
+	var actor := Shiba3D.Actor.new()
+	var pose := Motion.Pose.new()
+	pose.wave = 1.0
+	pose.yaw = 0.83
+	actor.rotation.y = -1.3
+	actor.pose(0.5, 0.0, pose)
+	var pads: PackedVector3Array = actor.shadow.get_shader_parameter("pads")
+	assert(pads.size() == Motion.PAWS)
+	for i in Motion.PAWS:
+		var paw := actor.paws[i]
+		var support := actor.rig.transform*paw.transform
+		var low := actor.bottom(Vector3.UP, support, paw.mesh)
+		assert(absf(pads[i].y-low) < 0.02)
+		if i == 1:
+			assert(pads[i].y > 0.26)
+		else:
+			assert(is_zero_approx(pads[i].y))
+			assert(pads[i].is_equal_approx(support*Vector3.DOWN))
+	actor.free()
+	pass
+
+
+static func shiba_shadow_transfer_test() -> void:
+	var actor := Shiba3D.Actor.new()
+	var motion := Motion.new()
+	motion.cheer()
+	motion.advance(Motion.TAKEOFF + 0.5*Motion.FLIGHT_SECONDS)
+	actor.pose(motion.age, 0.0, motion.frame)
+	assert(is_equal_approx(actor.shadow.get_shader_parameter("airborne"), 1.0))
+	var pads: PackedVector3Array = actor.shadow.get_shader_parameter("pads")
+	for pad in pads:
+		assert(pad.y > 0.26)
+	motion.advance(Motion.CHEER_SECONDS-motion.age)
+	actor.pose(motion.age, 0.0, motion.frame)
+	assert(is_zero_approx(actor.shadow.get_shader_parameter("airborne")))
+	pads = actor.shadow.get_shader_parameter("pads")
+	for pad in pads:
+		assert(is_zero_approx(pad.y))
+	motion.play(Motion.Action.ROLL)
+	motion.advance(0.915)
+	actor.pose(motion.age, 0.0, motion.frame)
+	pads = actor.shadow.get_shader_parameter("pads")
+	for pad in pads:
+		assert(pad.y > 0.9)
+	var chin: Vector3 = actor.shadow.get_shader_parameter("chin")
+	var belly: Vector3 = actor.shadow.get_shader_parameter("belly")
+	assert(minf(chin.y, belly.y) < 0.18)
+	var coat := actor.materials[Shiba3D.Actor.Part.BODY]
+	var body_to_head: Transform3D = coat.get_shader_parameter("body_to_head")
+	var head := actor.head.transform*actor.muzzle.transform
+	assert((head*body_to_head).is_equal_approx(actor.chest.transform))
+	actor.free()
+	pass

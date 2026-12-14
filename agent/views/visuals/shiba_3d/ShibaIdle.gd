@@ -34,7 +34,6 @@ var automatic := true
 var frame := Motion.Pose.new()
 var blink := 0.0
 var ears := Vector2.ZERO
-var lick := Vector2.ZERO
 var rub := 0.0
 var stroke := 0.0
 
@@ -121,17 +120,19 @@ func advance(delta: float, motion: Motion, smug: float) -> void:
 	last_action = action
 	if automatic:
 		schedule_reflexes(motion)
-		if changed and action == Action.SIT:
+		if motion.interacting:
+			next_at = maxf(next_at, clock + 1.25)
+		elif changed and action == Action.SIT:
 			next_at = clock + rng.randf_range(0.65, 1.55)
 		elif changed and action == Action.LIE:
 			next_at = clock + rng.randf_range(1.05, 2.45)
 	var awake := action == Action.SLEEP and motion.attention > 0.55
 	var idle := action in [Action.SIT, Action.LIE] and motion.greeting_age >= Motion.GREETING_SECONDS
-	idle = idle and maxf(motion.eye_attention, motion.attention) < 0.05 and motion.neutral.attentive == 0.0 and smug < 0.01
+	idle = idle and not motion.interacting and maxf(motion.eye_attention, motion.attention) < 0.05 and motion.neutral.attentive == 0.0 and smug < 0.01
 	if gesture != Gesture.NONE:
 		# Let an interrupted gesture settle without feeding its offsets
 		# back into the gait solver or delaying an incoming Agent event.
-		var allowed := idle or (awake and gesture == Gesture.STRETCH)
+		var allowed := idle or (awake and gesture == Gesture.STRETCH and not motion.interacting)
 		if automatic and (changed or release < 1.0 or not allowed):
 			# Blend straight from cheek to greeting without planting the paw in between.
 			var greeting := gesture == Gesture.RUB and motion.greeting_age < Motion.GREETING_SECONDS
@@ -142,7 +143,7 @@ func advance(delta: float, motion: Motion, smug: float) -> void:
 			if next_at <= clock:
 				next_at = clock + rng.randf_range(2.1, 5.3)
 	if automatic and gesture == Gesture.NONE:
-		if awake and not waking and clock >= stretch_after:
+		if awake and not waking and not motion.interacting and clock >= stretch_after:
 			play(Gesture.STRETCH)
 		elif idle and clock >= next_at and motion.age > motion.transition and blink_at - clock > 0.27:
 			if action == Action.SIT:
@@ -172,7 +173,6 @@ func compose(base: Motion.Pose, smug: float) -> Motion.Pose:
 	if twice:
 		blink = maxf(blink, blink_curve(since - DOUBLE_GAP))
 	ears = Vector2.ZERO
-	lick = Vector2.ZERO
 	rub = 0.0
 	stroke = 0.0
 	# Keep an intentional starry look or worried glance readable.
@@ -215,10 +215,7 @@ func compose(base: Motion.Pose, smug: float) -> Motion.Pose:
 			frame.glance.y -= 0.05*pulse(t, 0.0, 0.13, 0.94, 1.33)*weight
 			frame.face.smile = lerpf(frame.face.smile, 0.26, lower)
 		Gesture.LICK:
-			var lift := pulse(t, 0.075, 0.24, 0.33, 0.52)*weight
-			lick = Vector2(side*lerpf(-0.45, 0.92, smoothstep(0.16, 0.47, t)), lift)
-			frame.look.x -= 0.11*pulse(t, 0.0, 0.25, 0.34, 0.68)*weight
-			frame.shut = maxf(frame.shut, 0.84*pulse(t, 0.12, 0.23, 0.28, 0.46)*weight)
+			lick_nose(frame, t, side, weight)
 		Gesture.PANT:
 			var pant := pulse(t, 0.0, 0.28, 1.22, 1.64)*weight
 			frame.pant = maxf(base.pant, pant*(0.91 + 0.09*sin(13.0*t)))
@@ -240,6 +237,14 @@ func compose(base: Motion.Pose, smug: float) -> Motion.Pose:
 		Gesture.YAWN:
 			yawn(t, weight)
 	return frame
+
+
+static func lick_nose(pose: Motion.Pose, t: float, direction: float, weight: float) -> void:
+	var lift := pulse(t, 0.075, 0.24, 0.33, 0.52)*weight
+	pose.lick = Vector2(direction*lerpf(-0.45, 0.92, smoothstep(0.16, 0.47, t)), lift)
+	pose.look.x -= 0.11*pulse(t, 0.0, 0.25, 0.34, 0.68)*weight
+	pose.shut = maxf(pose.shut, 0.84*pulse(t, 0.12, 0.23, 0.28, 0.46)*weight)
+	pass
 
 
 func stretch(t: float, weight: float) -> void:
