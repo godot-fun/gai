@@ -10,7 +10,7 @@ const Actor := preload("ShibaActor.gd")
 const World := preload("ShibaEnvironment.gd")
 const Garden := preload("ShibaGarden.gd")
 const Idle := Actor.Idle
-enum Cue { NONE, SCENT, FOUND, STAMP, SPEED }
+enum Cue { NONE, SCENT, FOUND, STAMP }
 
 var cue := Cue.NONE
 var strength := 0.0
@@ -108,15 +108,10 @@ func present(d: Director, actor: Actor, camera: Camera3D, world: World) -> void:
 			cue = Cue.FOUND
 			anchor = world.project(actor.nose.global_position, camera)
 			strength = Idle.pulse(age, 0.0, 0.16, 0.36, 0.58)
-	elif d.focus != null:
-		if motion.action == Action.RUN:
-			cue = Cue.SPEED
-			strength *= smoothstep(0.3, Motion.RUN_RATE, d.navigation.rate)
-			anchor = world.project(actor.chest.global_position, camera)
-		elif d.focus.work in [Work.SEARCH, Work.WEB]:
-			cue = Cue.SCENT
-			anchor = world.project(actor.nose.global_position, camera)
-			origin = world.viewport.position
+	elif motion.action != Action.RUN and d.focus != null and d.focus.work in [Work.SEARCH, Work.WEB]:
+		cue = Cue.SCENT
+		anchor = world.project(actor.nose.global_position, camera)
+		origin = world.viewport.position
 	if previous != cue:
 		z_index = 2 if cue in [Cue.STAMP, Cue.FOUND] else 0
 	if cue != Cue.NONE or previous != Cue.NONE:
@@ -160,12 +155,4 @@ func _draw() -> void:
 			for i in 3:
 				var offset := Vector2((i-1)*0.39, -0.38+0.13*abs(i-1))
 				draw_circle(pos + offset*radius,radius*0.157,Color(World.PEACH,strength),true,-1,true)
-		Cue.SPEED:
-			for i in 3:
-				var phase := fposmod(age*1.73+i*0.32,1.0)
-				var at := anchor + Vector2(-side*(0.29+0.21*phase),0.075*(i-1))*edge
-				var tint := Color(World.FOOT,strength*0.66*sin(PI*phase))
-				var line_end := at-Vector2.RIGHT*side*edge*0.113
-				if Rect2(Vector2.ZERO,bounds).grow(-4.0).has_point(line_end):
-					draw_line(at,line_end,tint,maxf(1.1,0.008*edge),true)
 	pass
