@@ -97,7 +97,11 @@ func run_scenario() -> bool:
 
 	# Start during the old film. The two completion timers overlap with
 	# no runtimes left when the old timer fires.
+	var stopped_at := dog.screen.position
 	start_session(QUEUED)
+	if dog.screen.position != stopped_at:
+		Log.error("Queued Shiba run moved the dog back to the edge")
+		return false
 	if not check_action(Action.THINK):
 		return false
 	await get_tree().create_timer(1.55).timeout

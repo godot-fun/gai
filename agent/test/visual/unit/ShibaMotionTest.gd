@@ -350,13 +350,99 @@ static func shiba_terminal_actions_test() -> void:
 	pass
 
 
+## Cover both edges in order, including the return leg. A wider canvas
+## should add walking time without speeding up the feet in the middle.
+static func shiba_full_width_patrol_test() -> void:
+	var dog := Shiba3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(dog)
+	dog.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	for width: int in [361, 1920, 3440]:
+		dog.size = Vector2(width, 328 if width == 361 else 1080)
+		for action: Action in [Action.WALK, Action.RUN]:
+			dog.set_visual_visible(true, false)
+			dog.set_process(false)
+			var left := Margin.ma_4
+			var right := width - left - dog.screen.size.x
+			var start := dog.screen.position
+			assert(start.x == right and dog.travel == right - left)
+			dog.motion.play(action, true)
+			var arrived := false
+			var previous := start.x
+			var limit := dog.screen.size.x*(0.30 if action == Action.WALK else 0.57)/30.0
+			for i in 42*30:
+				dog.advance_patrol(1.0/30)
+				var x := dog.screen.position.x
+				assert(x >= left and x <= right and dog.screen.position.y == start.y)
+				assert(absf(x - previous) <= limit + 1.0)
+				assert(x >= previous if arrived else x <= previous)
+				previous = x
+				if x == left:
+					arrived = true
+				if arrived and x == right:
+					break
+			assert(arrived and dog.screen.position.x == right)
+	dog.free()
+	pass
+
+
+## An idle stroll uses the same path as tools. Replies interrupt it
+## immediately, and the next pause still has the original tail chase.
+static func shiba_idle_stroll_test() -> void:
+	var dog := preload("ShibaInteractionTest.gd").create_dog()
+	dog.advance_animation(Director.CHASE_AFTER)
+	assert(dog.motion.action == Action.WALK and dog.director.focus == null)
+	var first := dog.screen.position.x
+	for i in 48:
+		dog.advance_animation(1.0/60)
+	assert(dog.screen.position.x < first and dog.director.calls == 0)
+	dog.on_message_update(1, "hi", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(dog.motion.action == Action.SPEAK)
+	dog.advance_animation(0.24)
+	assert(dog.motion.frame.speech > 0.0 and is_zero_approx(dog.patrol_rate))
+	var stop := dog.screen.position.x
+	dog.advance_animation(Director.CHASE_AFTER)
+	assert(dog.motion.action == Action.CHASE and dog.screen.position.x == stop)
+	dog.free()
+	pass
+
+
+static func shiba_preview_patrol_test() -> void:
+	var dog := Shiba3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(dog)
+	dog.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	dog.preview = true
+	dog.size = Vector2(1280, 720)
+	dog.set_visual_visible(true, false)
+	dog.set_process(false)
+	var center := dog.screen.position.x
+	var original := dog.screen.size
+	var resolution := dog.stage.size
+	assert(center*2.0 + dog.screen.size.x == dog.size.x)
+	dog.motion.play(Action.RUN)
+	var low := center
+	var high := center
+	for i in 240:
+		dog.advance_patrol(1.0/60)
+		low = minf(low, dog.screen.position.x)
+		high = maxf(high, dog.screen.position.x)
+	assert(low == Margin.ma_4 and high == dog.size.x - dog.screen.size.x - Margin.ma_4)
+	for bounds: Vector2 in [Vector2(860, 720), Vector2(520, 720), Vector2(900, 460), Vector2(1720, 720)]:
+		dog.size = bounds
+		dog.advance_animation(1.0/60)
+		assert(Rect2(Vector2.ZERO, bounds).grow(-Margin.ma_4).encloses(dog.screen.get_rect()))
+		assert(dog.bubble.size == dog.screen.size and dog.stage.size == resolution)
+	assert(dog.screen.size == original and dog.travel == dog.size.x - original.x - 2*Margin.ma_4)
+	dog.free()
+	pass
+
+
 ## Measure sole travel in the rendered floor plane, including the fractional
 ## camera offset. A stationary preview and a full patrol have different arcs.
 static func shiba_support_points_test() -> void:
 	var dog := Shiba3D.new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(dog)
 	dog.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	for width: int in [328, 544]:
+	for width: int in [328, 544, 1600]:
 		for action: int in [Action.WALK, Action.RUN]:
 			for fps: int in [30, 60]:
 				dog.size = Vector2(width, 328)

@@ -26,6 +26,7 @@ const WALK_PERIOD := 0.86
 const RUN_DELAY := Vector4(0.0, 0.08, 0.50, 0.59)
 const RUN_RATE := 2.04
 const PATROL_ACCEL := 9.0
+const TURN_RADIUS := 1.03
 const RUN_PERIOD := 0.48
 const DIG_PERIOD := 0.52
 const PAWS := 4
@@ -128,11 +129,11 @@ class Pose:
 		pass
 
 
-## Path angle in radians and horizontal span in orthographic units.
+## Patrol phase runs through two turns and a straight stretch each way.
+## Travel is the full horizontal span in orthographic units.
 var patrol := 0.0
 var first_stride := false
 var start_patrol := 0.0
-var start_travel := 0.0
 var coast := 0.0
 var landing_paw := -1
 var travel := 0.0
@@ -187,7 +188,7 @@ func speak(chunk: String) -> void:
 	if not streamed:
 		if action == Action.THINK:
 			answer_strength = smoothstep(0.08, 0.46, age - thought_delay)
-		elif action in [Action.SIT, Action.WAIT]:
+		elif action in [Action.SIT, Action.WAIT] or (action == Action.WALK and work == Work.NONE):
 			answer_strength = 0.72
 	streamed = true
 	voice = minf(1.0, voice + minf(0.93, 0.46 + chunk.length()*0.06))
@@ -216,7 +217,6 @@ func play(next: Action, restart: bool = false) -> void:
 	double_jump = false
 	first_stride = next in [Action.WALK, Action.RUN] and (frame.stand < 0.001 or action == Action.STAND)
 	start_patrol = patrol
-	start_travel = travel
 	landing_paw = -1
 	if action == Action.RUN and frame.stand > 0.5 and next in [Action.NOD, Action.ALERT]:
 		landing_paw = 2 if fposmod(age/RUN_PERIOD, 1.0) < 0.5 else 0
@@ -703,7 +703,7 @@ func land_from_run() -> void:
 	if age >= end:
 		return
 	frame.lift = source.lift*(1.0 - smoothstep(0.0, 0.105, age))
-	var shift := Vector3.RIGHT*(0.5*start_travel*(cos(start_patrol) - cos(patrol)))
+	var shift := Vector3.RIGHT*(route(start_patrol).x - route(patrol).x)
 	for i in PAWS:
 		var first := (i < 2) == (landing_paw < 2)
 		var foot := standing_paw(i)
@@ -736,7 +736,7 @@ func land_from_run() -> void:
 ## The first stride has no preceding swing. Support starts at the actual
 ## seated or standing paw position, not the patrol's mid-stance prediction.
 func push_off() -> void:
-	var shift := Vector3.RIGHT*(0.5*travel*(cos(start_patrol) - cos(patrol)))
+	var shift := Vector3.RIGHT*(route(start_patrol).x - route(patrol).x)
 	for i in 2:
 		if action == Action.WALK and i == 0:
 			continue
@@ -847,14 +847,35 @@ static func route_heading(phase: float) -> float:
 	return -SIDE_YAW*tangent*(1.5 - 0.5*tangent*tangent)
 
 
+func half_route() -> float:
+	return PI + maxf(0.0, travel/TURN_RADIUS - 2.0)
+
+
+## Sample the root's X offset from the right edge and its yaw. Extend the
+## middle of the cosine at peak speed so wider windows add strides without
+## stretching them. The feet sample past and future phases across both ends.
+func route(phase: float) -> Vector2:
+	var half := half_route()
+	var along := fposmod(phase, 2.0*half)
+	var returning := along >= half
+	if returning:
+		along -= half
+	var straight := clampf(along - PI*0.5, 0.0, half - PI)
+	var angle := along - straight
+	var distance := minf(TURN_RADIUS, travel*0.5)*(1.0 - cos(angle) + straight)
+	var heading := route_heading(angle)
+	return Vector2(distance - travel, -heading) if returning else Vector2(-distance, heading)
+
+
 ## Pick one floor point at mid-stance. Invert the predicted translation
 ## and turn so the same paw stays there until the next recovery stroke.
 func floor_offset(index: int, phase: float) -> Vector3:
 	var paw := standing_paw(index)
-	var here := route_heading(patrol)
-	var offset := Vector3.RIGHT*(0.5*travel*(cos(phase)-cos(patrol)))
-	offset += paw.rotated(Vector3.UP, route_heading(phase))
-	var local := offset.rotated(Vector3.UP, -here) - paw
+	var here := route(patrol)
+	var plant := route(phase)
+	var offset := Vector3.RIGHT*(plant.x - here.x)
+	offset += paw.rotated(Vector3.UP, plant.y)
+	var local := offset.rotated(Vector3.UP, -here.y) - paw
 	return local if action == Action.RUN else local.limit_length(0.33)
 
 

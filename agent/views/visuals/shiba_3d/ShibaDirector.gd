@@ -53,6 +53,7 @@ var successes := 0
 var stream := Action.SIT
 var quiet := 0.0
 var played_together := false
+var last_outing := Action.CHASE
 var stroke: Job
 var focus: Job
 var stroke_left := 0.0
@@ -295,10 +296,13 @@ func select_action() -> void:
 		motion.play(Action.SLEEP)
 	elif quiet >= LIE_AFTER:
 		motion.play(Action.LIE)
-	# Playing with the reader replaces the tail chase and impatient taps for
-	# this pause. Don't start a shortened chase as soon as the paw comes down.
+	# Alternate a short stroll with chasing the tail during long pauses.
+	# Decide once per outing and give a hand on the dog priority over both.
 	elif not played_together and quiet >= CHASE_AFTER and quiet < CHASE_AFTER + Motion.CHASE_SECONDS:
-		motion.play(Action.CHASE)
+		if motion.action not in [Action.WALK, Action.CHASE]:
+			var room := motion.travel >= Motion.TURN_RADIUS
+			last_outing = Action.WALK if room and last_outing == Action.CHASE else Action.CHASE
+		motion.play(last_outing)
 	elif not played_together and quiet >= LIE_AFTER - Motion.WAIT_SECONDS:
 		motion.play(Action.WAIT)
 	elif quiet > 2.0:

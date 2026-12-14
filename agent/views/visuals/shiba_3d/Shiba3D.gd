@@ -23,9 +23,9 @@ var actor: Actor
 var accents: Accents
 var letter: Letter
 var bubble: Bubble
-var home_x := 0.0
+var display_edge := 0
+var patrol_size := Vector2i.ZERO
 var travel := 0.0
-var patrol := 0.0
 var patrol_rate := 0.0
 var camera: Camera3D
 var stage: SubViewport
@@ -81,29 +81,16 @@ func _ready() -> void:
 
 
 func set_visual_visible(should_show: bool, animated: bool) -> void:
+	# A queued run can interrupt the previous farewell while still on screen.
+	var continuing := visible and director.running
 	super.set_visual_visible(should_show, animated)
 	reset_pointer()
 	if should_show:
-		var inset := Margin.ma_4
-		var edge := maxi(0, floori(minf(size.x, size.y)) - 2 * inset)
+		display_edge = maxi(0, floori(minf(size.x, size.y)) - 2 * Margin.ma_4)
 		if not preview:
-			edge = mini(edge, DISPLAY_EDGE)
-		screen.size = Vector2.ONE * edge
-		bubble.size = screen.size
-		screen.position = ((size - screen.size) * 0.5).round()
-		if not preview:
-			screen.position.x = size.x - edge - inset
-		camera.h_offset = 0.0
-		home_x = screen.position.x
-		travel = minf(edge*0.55, home_x - inset)
-		if travel < edge*0.25:
-			travel = 0.0
-		patrol = 0.0
-		motion.patrol = patrol
-		patrol_rate = 0.0
-		screen.visible = edge >= 80
-		# Draw the geometry at the requested resolution with the same supersampling as before.
-		stage.size = Vector2i.ONE * clampi(edge * SUPERSAMPLING, 2, 1536)
+			display_edge = mini(display_edge, DISPLAY_EDGE)
+		fit_patrol(not continuing)
+		stage.size = Vector2i.ONE * clampi(display_edge * SUPERSAMPLING, 2, 1536)
 		set_process(screen.visible)
 	elif animated:
 		fade_tween.tween_callback(set_process.bind(false))
@@ -245,30 +232,68 @@ func advance_animation(delta: float) -> void:
 	pass
 
 
-## Patrol distance is in canvas pixels. Share the same path in camera
-## units with the leg solver, including the remainder of a braking step.
+## Keep the 3D render target fixed for the run. The horizontal limits
+## follow the available canvas, with room for the whole sticker at each end.
+func fit_patrol(reset: bool) -> void:
+	patrol_size = Vector2i(size)
+	var available := (patrol_size - Vector2i.ONE*(2*Margin.ma_4)).maxi(0)
+	var edge := mini(display_edge, mini(available.x, available.y))
+	screen.visible = edge >= 80
+	screen.size = Vector2.ONE*edge
+	bubble.size = screen.size
+	screen.position.y = roundf((size.y - edge)*0.5)
+	travel = available.x - edge
+	var previous := motion.half_route()
+	motion.travel = travel*camera.size/maxi(edge, 1)
+	if reset:
+		motion.patrol = 0.5*motion.half_route() if preview else 0.0
+		motion.start_patrol = motion.patrol
+	else:
+		var ratio := motion.half_route()/previous
+		motion.patrol *= ratio
+		motion.start_patrol *= ratio
+	if reset or travel <= 0.0:
+		patrol_rate = 0.0
+	place_on_route(motion.route(motion.patrol).x)
+	pass
+
+
+## Keep the canvas rect integral. Restore the subpixel part in the
+## orthographic projection before supersampling the surface.
+func place_on_route(offset: float) -> void:
+	var pixels := screen.size.x/camera.size
+	var x := Margin.ma_4 + clampf(travel + offset*pixels, 0.0, travel)
+	screen.position.x = roundf(x)
+	camera.h_offset = (screen.position.x - x)/pixels if pixels > 0.0 else 0.0
+	pass
+
+
 func advance_patrol(delta: float) -> float:
-	motion.travel = 0.0
 	motion.coast = 0.0
+	if screen == null:
+		return -Motion.SIDE_YAW
+	if Vector2i(size) != patrol_size:
+		fit_patrol(false)
 	var requested := 0.0
 	if motion.action in [Action.WALK, Action.RUN]:
 		requested = Motion.RUN_RATE if motion.action == Action.RUN else Motion.WALK_RATE
-	if travel <= 0.0 or screen == null or (requested == 0.0 and patrol_rate == 0.0):
+	if travel <= 0.0:
+		motion.travel = 0.0
+		return -Motion.SIDE_YAW
+	if requested == 0.0 and patrol_rate == 0.0:
 		return -Motion.SIDE_YAW
 	var previous := patrol_rate
 	patrol_rate = move_toward(patrol_rate, requested, Motion.PATROL_ACCEL*delta)
-	patrol = fposmod(patrol + delta*0.5*(previous + patrol_rate), TAU)
-	motion.patrol = patrol
-	motion.travel = travel*camera.size/screen.size.x
+	# Only the accelerating part of this frame uses the average speed.
+	var ramp := absf(patrol_rate - previous)/Motion.PATROL_ACCEL
+	var step := delta*patrol_rate + 0.5*ramp*(previous - patrol_rate)
+	motion.patrol = fposmod(motion.patrol + step, 2.0*motion.half_route())
+	var point := motion.route(motion.patrol)
 	if requested == 0.0:
 		var remaining := patrol_rate*patrol_rate/(2.0*Motion.PATROL_ACCEL)
-		motion.coast = 0.5*motion.travel*(cos(patrol + remaining) - cos(patrol))
-	# Keep the canvas rect integral. Restore the subpixel part in the
-	# orthographic projection before supersampling the surface.
-	var origin := Vector2(home_x - travel*(0.5 - 0.5*cos(patrol)), screen.position.y)
-	screen.position = origin.round()
-	camera.h_offset = (screen.position.x - origin.x)*camera.size/screen.size.x
-	return Motion.route_heading(patrol)
+		motion.coast = motion.route(motion.patrol + remaining).x - point.x
+	place_on_route(point.x)
+	return point.y
 
 
 ## Let the reaction settle even if no subsequent turn arrives.
