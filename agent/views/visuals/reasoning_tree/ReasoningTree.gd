@@ -8,14 +8,19 @@ const Geometry := preload("ReasoningTreeGeometry.gd")
 const MOON := preload("Moon.gdshader")
 const FILAMENTS := preload("Filaments.gdshader")
 const PETALS := preload("Petals.gdshader")
+const PHOENIX := preload("Phoenix.gdshader")
 const OVERLAY := preload("Overlay.gdshader")
 const REFLECTION := preload("Reflection.gdshader")
-const INTRO_SPEED := 0.71
+const LANDING_TIME := 0.34
+const INTRO_SPEED := 0.82
+const CLOSING_SPEED := 1.7
 const TOOL_GROWTH := 1.05
+const MIN_TOOL_TIME := 0.49
 const LABEL_LIFETIME := 1.47
-const BLOOM_SECONDS := 1.48
+const BLOOM_SECONDS := 3.58
 const MAX_LABELS := 3
 const MOON_MARKS := 120
+const MAX_WAKES := 8
 
 enum BranchState { EMPTY, RUNNING, SUCCESS, FAILED }
 
@@ -47,10 +52,17 @@ var wave_clock := 0.0
 var launch := 1.0
 var pointer := Vector2.INF
 var gust := Vector2.ZERO
+var gaze := Vector2.ZERO
+var wakes := PackedVector4Array()
+var next_wake := 0
+var last_wake := -1.0
 var finish := -1.0
+var settle := 0.0
 
+var water: ShaderMaterial
 var moon: ShaderMaterial
 var petals: ShaderMaterial
+var phoenix: MeshInstance2D
 var stage: SubViewport
 var image: TextureRect
 var framed_area: Rect2
@@ -65,6 +77,7 @@ func _init() -> void:
 	flights.resize(Geometry.BOUGH_COUNT)
 	moon_marks.resize(MOON_MARKS)
 	mark_sessions.resize(MOON_MARKS)
+	wakes.resize(MAX_WAKES)
 	pass
 
 
@@ -91,7 +104,9 @@ func build_stage() -> void:
 	var wood := add_mesh(art, FILAMENTS)
 	var foliage := add_mesh(art, PETALS)
 	petals = foliage.material as ShaderMaterial
-	add_plane(art, REFLECTION)
+	phoenix = add_mesh(art, PHOENIX)
+	phoenix.visible = false
+	water = add_plane(art, REFLECTION)
 	image = TextureRect.new()
 	image.name = "Tree"
 	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -109,6 +124,7 @@ func build_stage() -> void:
 	flowers = geometry.flowers
 	wood.mesh = geometry.wood.bake()
 	foliage.mesh = geometry.foliage.bake()
+	phoenix.mesh = geometry.phoenix.bake()
 	update_paints()
 	queue_redraw()
 	pass
@@ -143,6 +159,7 @@ func add_mesh(parent: Node2D, shader: Shader) -> MeshInstance2D:
 func make_paint(shader: Shader) -> ShaderMaterial:
 	var paint := ShaderMaterial.new()
 	paint.shader = shader
+	paint.set_shader_parameter("landing", LANDING_TIME)
 	paints.append(paint)
 	return paint
 
@@ -188,7 +205,14 @@ func on_agent_start(_session_id: int) -> void:
 	launch = 1.0
 	pointer = Vector2.INF
 	gust = Vector2.ZERO
+	gaze = Vector2.ZERO
+	wakes.fill(Vector4.ZERO)
+	next_wake = 0
+	last_wake = -1.0
+	if water != null:
+		water.set_shader_parameter("wakes", wakes)
 	finish = -1.0
+	settle = 0.0
 	framed_area = fit_area(size)
 	if stage != null:
 		image.position = framed_area.position
@@ -316,7 +340,7 @@ func on_tool_execution_end(session_id: int, tool_call_id: String, tool_name: Str
 		return
 	active_tools.erase(key)
 	branch.state = BranchState.FAILED if result.is_error else BranchState.SUCCESS
-	branch.finished_at = maxf(branch.started_at + 0.49, branch_time)
+	branch.finished_at = maxf(branch.started_at + MIN_TOOL_TIME, branch_time)
 	branch.label = tool_label(tool_name)
 	if not branches.has(branch):
 		show_branch(branch)
@@ -355,9 +379,17 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 	if not StringUtils.is_blank(error_message):
 		finish = -1.0
 		return
+	# During an immediate completion, let the opening and first pendant finish
+	# before handing the leaves over to the wings.
+	var last_result := branch_time
+	for branch in branches:
+		if branch != null:
+			last_result = maxf(last_result, branch.finished_at)
+	settle = maxf(0.0, LANDING_TIME - visual_time) + maxf(0.0, (TOOL_GROWTH - growth) / CLOSING_SPEED)
+	settle += last_result - branch_time
 	finish = 0.0
 	if is_inside_tree():
-		await get_tree().create_timer(BLOOM_SECONDS).timeout
+		await get_tree().create_timer(settle + BLOOM_SECONDS).timeout
 	pass
 
 
@@ -370,6 +402,7 @@ func _process(delta: float) -> void:
 		return
 	if is_inside_tree() and framed_area.has_area():
 		update_gust(get_local_mouse_position(), delta)
+	var growth_delta := maxf(0.0, delta - maxf(0.0, LANDING_TIME - visual_time))
 	visual_time += delta
 	launch = minf(1.0, launch + delta)
 	if finish >= 0.0:
@@ -380,9 +413,9 @@ func _process(delta: float) -> void:
 	season = move_toward(season, target_season, delta * 0.48)
 	# Hold the pendant clock until the branches are in place. A very short run
 	# accelerates the opening, so even an immediate result blooms before fade-out.
-	var speed := 1.7 if finish >= 0.0 else INTRO_SPEED
-	branch_time += maxf(0.0, delta - maxf(0.0, (TOOL_GROWTH - growth) / speed))
-	growth = minf(1.55, growth + delta * speed)
+	var speed := CLOSING_SPEED if finish >= 0.0 else INTRO_SPEED
+	branch_time += maxf(0.0, growth_delta - maxf(0.0, (TOOL_GROWTH - growth) / speed))
+	growth = minf(1.55, growth + growth_delta * speed)
 	promote_waiting_tool()
 	update_paints()
 	pass
@@ -391,24 +424,35 @@ func _process(delta: float) -> void:
 ## Observe the pointer without taking input from the chat. A local gust decays
 ## when the pointer rests. Entering the window does not cause a spurious gust.
 func update_gust(position_in_view: Vector2, delta: float) -> void:
-	var local := (position_in_view - framed_area.position) / framed_area.size * Geometry.SPAN - Geometry.ROOT
-	var velocity := Vector2.ZERO
+	var follow := 1.0 - exp(-delta * 3.4)
 	if not framed_area.has_point(position_in_view):
 		pointer = Vector2.INF
 		gust = Vector2.ZERO
+		gaze = gaze.lerp(Vector2.ZERO, follow)
 		return
+	var uv := (position_in_view - framed_area.position) / framed_area.size
+	gaze = gaze.lerp(uv * 2.0 - Vector2.ONE, follow)
+	var local := uv * Geometry.SPAN - Geometry.ROOT
+	var velocity := Vector2.ZERO
 	if pointer.is_finite():
 		velocity = ((local - pointer) / maxf(0.001, delta * 1000.0)).limit_length()
 	pointer = local
 	gust = gust.lerp(velocity, 1.0 - exp(-delta * 8.0))
+	# Each wake survives the pointer leaving the pond. Eight slots cover the
+	# lifetime of the waves even under a continuous, fast stroke.
+	if local.y > -72.0 and local.y < 154.0 and velocity.length() > 0.05 and visual_time - last_wake >= 0.17:
+		wakes[next_wake] = Vector4(local.x, local.y, visual_time, 0.29 + 0.58 * velocity.length())
+		next_wake = (next_wake + 1) % MAX_WAKES
+		last_wake = visual_time
+		if water != null:
+			water.set_shader_parameter("wakes", wakes)
 	pass
 
 
 func update_paints() -> void:
-	if flowers.is_empty():
-		return
+	var ascent := finish - settle
 	var show_names := false
-	for i in range(branches.size()):
+	for i in range(mini(branches.size(), flowers.size())):
 		var branch := branches[i]
 		if branch == null:
 			call_states[i] = Vector4.ZERO
@@ -420,17 +464,21 @@ func update_paints() -> void:
 		show_names = show_names or (age > 0.25 and since_result < LABEL_LIFETIME)
 	# The meshes animate entirely on the GPU. Only names need a canvas redraw,
 	# including one last pass to clear the final label.
+	show_names = show_names and ascent < 1.0
 	if show_names or labels_visible:
 		queue_redraw()
 	labels_visible = show_names
+	if phoenix != null:
+		phoenix.visible = ascent >= 0.54
 	var wind := Vector4(pointer.x, pointer.y, gust.x, gust.y) if pointer.is_finite() else Vector4.ZERO
 	for paint in paints:
 		paint.set_shader_parameter("wind", wind)
+		paint.set_shader_parameter("gaze", gaze)
 		paint.set_shader_parameter("seconds", visual_time)
 		paint.set_shader_parameter("growth", growth)
 		paint.set_shader_parameter("launch", launch)
 		paint.set_shader_parameter("activity", Vector4(reasoning, content, season, wave_clock))
-		paint.set_shader_parameter("finish", finish)
+		paint.set_shader_parameter("finish", ascent)
 		paint.set_shader_parameter("calls", call_states)
 	pass
 
@@ -449,6 +497,7 @@ func draw_tool_names() -> void:
 	for i: int in labels:
 		var state := call_states[i]
 		var opacity := smoothstep(0.25, 0.48, state.y) * (1.0 - smoothstep(0.76, LABEL_LIFETIME, state.z))
+		opacity *= 1.0 - smoothstep(0.64, 1.0, finish - settle)
 		var color := VisualColor.appearance_color(ThemeColor.accent_theme_color())
 		if state.x == BranchState.SUCCESS:
 			color = VisualColor.appearance_color(Color("ffd383"))
@@ -478,13 +527,14 @@ func label_positions(font: Font, font_size: int) -> Dictionary[int, Rect2]:
 	for i in candidates:
 		var extent := font.get_string_size(branches[i].label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 		var point := pendant_position(i)
-		point.x = clampf(point.x - extent.x * 0.5, 0.0, maxf(0.0, size.x - extent.x))
+		point.x = clampf(point.x - extent.x * 0.5, Margin.ma_1, maxf(Margin.ma_1, size.x - extent.x - Margin.ma_1))
 		point.y += framed_area.size.y * 0.032
 		var rect := Rect2(point, extent)
 		if not Rect2(Vector2.ZERO, size).encloses(rect) or occupied.any(func(other: Rect2) -> bool: return other.intersects(rect)):
 			continue
 		labels[i] = rect
-		occupied.append(rect.grow(Margin.ma_1))
+		# Leave room for both outlines and a clear gap between long names.
+		occupied.append(rect.grow(Margin.ma_1 + 2 * ControlSize.border_lg))
 		if labels.size() >= MAX_LABELS:
 			break
 	return labels

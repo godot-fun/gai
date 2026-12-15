@@ -15,47 +15,13 @@ const SPINE: Array[Vector2] = [
 ]
 
 enum Stroke { BARK, SILK, TWIG, THREAD, PENDANT, WISP }
-enum Motif { LEAF, SPARK, HAZE, PETAL, BUD, MOTE, GEM, SHOWER, POLLEN, BEACON, DROP, TRAIL }
+enum Motif { LEAF, SPARK, HAZE, PETAL, BUD, MOTE, GEM, SHOWER, POLLEN, BEACON, DROP, TRAIL, SPLASH }
 
 
-## One indexed surface per material. UV describes the cross-section or sprite quad,
-## COLOR packs style/tint/seed/opacity, CUSTOM0 holds the continuous animation data.
-class Batch:
-	var points := PackedVector2Array()
-	var uvs := PackedVector2Array()
-	var colors := PackedColorArray()
-	var parameters := PackedVector4Array()
-	var indices := PackedInt32Array()
+const Batch := preload("TreeMesh.gd")
+const Plumage := preload("PhoenixPlumage.gd")
 
-	func push(point: Vector2, uv: Vector2, color: Color, data: Vector4) -> void:
-		points.append(point)
-		uvs.append(uv)
-		colors.append(color)
-		parameters.append(data)
-		pass
-
-	func quad(index: int) -> void:
-		indices.append(index)
-		indices.append(index + 1)
-		indices.append(index + 2)
-		indices.append(index + 2)
-		indices.append(index + 1)
-		indices.append(index + 3)
-		pass
-
-	func bake() -> ArrayMesh:
-		var arrays := []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = points
-		arrays[Mesh.ARRAY_TEX_UV] = uvs
-		arrays[Mesh.ARRAY_COLOR] = colors
-		arrays[Mesh.ARRAY_CUSTOM0] = parameters.to_byte_array().to_float32_array()
-		arrays[Mesh.ARRAY_INDEX] = indices
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
-		return mesh
-
-
+var phoenix := Plumage.new()
 var wood := Batch.new()
 var foliage := Batch.new()
 var rng := RandomNumberGenerator.new()
@@ -86,12 +52,108 @@ func grow() -> void:
 	spray(SPINE[-2], Vector2(-115, -42), 0.75, -1, 1.0)
 	atmosphere()
 	currents()
+	phoenix.build()
 	# Draw the traveling lights last so they remain visible across the canopy.
 	for id in range(flowers.size()):
 		for i in range(36, -1, -1):
 			var t := float(i) / 36.0
 			var radius := 32.0 if i == 0 else lerpf(14.0, 2.0, t)
 			mark(flowers[id], Motif.TRAIL, radius, t, 1.0, id, 1.0, 1.0 - t)
+	# Use the same impact point for the droplet, short returning arcs and crest.
+	for id in range(-1, flowers.size()):
+		var x := 0.0 if id < 0 else flowers[id].x
+		for j in range(34 if id < 0 else 12):
+			var speed := rng.randf_range(-164.0, 164.0)
+			mark(Vector2(x, 0.0), Motif.SPLASH, rng.randf_range(3.7, 9.2), speed, 0.0, id, 1.0, 1.0)
+	shade_canopy()
+	match_leaves_to_feathers()
+	pass
+
+
+## Bake broad light and shadow from a small height field of the actual crown.
+## This runs once on the worker. A leaf stores the local gradient, its depth
+## and the density between it and the moon. Bucket ordering keeps one draw call.
+func shade_canopy() -> void:
+	const CELL := 16.0
+	const STRIDE := 108
+	var mass := PackedFloat32Array()
+	mass.resize(STRIDE * 72)
+	var cells := PackedInt32Array()
+	cells.resize(foliage.points.size() >> 2)
+	for i in range(0, foliage.points.size(), 4):
+		if roundi(foliage.colors[i].r * 255.0) != Motif.LEAF:
+			continue
+		var p := (foliage.points[i] + ROOT) / CELL
+		var cell := clampi(floori(p.y) + 4, 3, 68) * STRIDE + clampi(floori(p.x) + 4, 3, STRIDE - 4)
+		cells[i >> 2] = cell
+		var weight := foliage.parameters[i].x * 0.13
+		var u := fposmod(p.x, 1.0)
+		var v := fposmod(p.y, 1.0)
+		mass[cell] += (1.0 - u) * (1.0 - v) * weight
+		mass[cell + 1] += u * (1.0 - v) * weight
+		mass[cell + STRIDE] += (1.0 - u) * v * weight
+		mass[cell + STRIDE + 1] += u * v * weight
+	var layers: Array[PackedInt32Array] = []
+	for i in range(11):
+		layers.append(PackedInt32Array())
+	for i in range(0, foliage.points.size(), 4):
+		var motif := roundi(foliage.colors[i].r * 255.0)
+		var layer := 10
+		if motif == Motif.LEAF:
+			var n := cells[i >> 2]
+			var dx := mass[n - 1] - mass[n + 1]
+			var dy := mass[n - STRIDE] - mass[n + STRIDE]
+			var normal := Vector3(dx, dy, 5.0).normalized()
+			var shade := mass[n - STRIDE + 1] + 0.58 * (mass[n - STRIDE] + mass[n + 1]) + 0.42 * mass[n - STRIDE * 2 + 2]
+			var occlusion := 1.0 - exp(-shade * 0.072)
+			var z := clampf((foliage.colors[i].a - 0.5) * 1.48 + mass[n] * 0.033, 0.0, 1.0)
+			# CanvasItem exposes only CUSTOM0 and CUSTOM1. The signs of UV are
+			# still the quad corners. Pack three bits of depth and five of shadow.
+			var relief := Vector2(2.0 + normal.x, 2.0 + normal.y)
+			var pigment := foliage.colors[i]
+			pigment.a = float(roundi(z * 7.0) * 32 + roundi(occlusion * 31.0)) / 255.0
+			for j in range(4):
+				foliage.uvs[i + j] *= relief
+				foliage.colors[i + j] = pigment
+			layer = 1 + mini(6, int(z * 7.0))
+		elif motif == Motif.HAZE or motif == Motif.SPARK or motif == Motif.MOTE:
+			layer = 0
+		elif motif == Motif.BEACON:
+			layer = 5
+		elif motif == Motif.BUD or motif == Motif.PETAL:
+			layer = 8
+		elif motif == Motif.SHOWER:
+			layer = 9
+		layers[layer].append(i)
+	for layer in layers:
+		for i in layer:
+			foliage.quad(i)
+	pass
+
+
+## Store a point on a real shaft for each leaf. The two shaders share the
+## same articulated pose, so a moving feather and its last sparks stay aligned.
+func match_leaves_to_feathers() -> void:
+	var left := PackedVector4Array()
+	var right := PackedVector4Array()
+	for i in range(0, phoenix.points.size(), 2):
+		var p := (phoenix.points[i] + phoenix.points[i + 1]) * 0.5
+		var rig := phoenix.parameters[i]
+		# The integer is the body part. Its fraction carries the phase of this
+		# particular feather, so a tail plume and its falling leaves move together.
+		var anchor := Vector4(p.x, p.y, rig.x + rig.w * 0.5, rig.y)
+		if p.x < 0:
+			left.append(anchor)
+		else:
+			right.append(anchor)
+	foliage.destinations.resize(foliage.points.size())
+	for i in range(0, foliage.points.size(), 4):
+		if roundi(foliage.colors[i].r * 255.0) != Motif.LEAF:
+			continue
+		var anchors := left if foliage.points[i].x < 0 else right
+		var target := anchors[rng.randi_range(0, anchors.size() - 1)]
+		for j in range(4):
+			foliage.destinations[i + j] = target
 	pass
 
 
@@ -162,21 +224,33 @@ func limb(knots: Array[Vector2], width: float, start: float, end: float, id: int
 			mark(p, Motif.BEACON, rng.randf_range(9.0, 23.0), axis.angle(), lerpf(start, end, t), id, 1.0, rng.randf_range(0.6, 1.0))
 		rng.state = saved
 	stroke(line, width, 0.8, start, end, id, Stroke.BARK, 0.12, 0.79)
+	var profile := PackedFloat32Array()
+	for i in range(line.size()):
+		profile.append(swell(start, id, float(i) / float(line.size() - 1)))
 	var count := clampi(roundi(width * 0.46), 4, 32)
 	for j in range(count):
 		var phase := rng.randf_range(0.0, TAU)
 		var twists := rng.randf_range(5.0, 9.0) if width < 40.0 else rng.randf_range(10.0, 16.0)
 		var radius := rng.randf_range(0.21, 0.62) if j > 2 else 0.86
 		var strand := PackedVector2Array()
+		var depths := PackedFloat32Array()
 		for i in range(line.size()):
 			var t := float(i) / float(line.size() - 1)
 			var axis := (line[mini(i + 1, line.size() - 1)] - line[maxi(0, i - 1)]).normalized()
-			var offset := radius * sin(t * twists + phase) + 0.06 * sin(23.0 * t + phase)
+			var angle := t * twists + phase
+			var offset := radius * sin(angle) + 0.06 * sin(23.0 * t + phase)
+			depths.append(cos(angle))
 			var fork := smoothstep(0.0, 0.21, t) if start > 0.0 else 1.0
-			strand.append(line[i] + axis.orthogonal() * width * fork * offset * (1.0 - t))
+			strand.append(line[i] + axis.orthogonal() * width * profile[i] * fork * offset * (1.0 - t))
 		var gold := rng.randf() > 0.36
-		stroke(strand, rng.randf_range(0.9, 2.8), 0.27, start, end, id, Stroke.SILK, 1.0 if gold else 0.0, rng.randf_range(0.45, 0.98))
+		stroke(strand, rng.randf_range(0.9, 2.8), 0.27, start, end, id, Stroke.SILK, 1.0 if gold else 0.0, rng.randf_range(0.52, 0.99), depths, line)
 	pass
+
+
+static func swell(start: float, id: int, t: float) -> float:
+	if start == 0.0:
+		return 1.24 + 0.123 * sin(21.0 * t) + 0.37 * exp(-16.0 * t)
+	return 1.14 + 0.09 * cos(t * 15.0) if id >= 0 else 1.0
 
 
 ## Fan out from each twig in a few uneven sprays. Leaves turn with the twig,
@@ -241,15 +315,14 @@ func atmosphere() -> void:
 	pass
 
 
-## Thin traveling strands wrap the lower trunk. Their phase is applied to all
-## vertices of a strand in the shader, so the lines move as continuous paths.
+## One ribbon for reasoning and one for the response. The shader wraps them
+## around this axis and extrudes a cross-section wide enough for the light spill.
 func currents() -> void:
-	for i in range(3):
-		var curve := PackedVector2Array()
-		for j in range(141):
-			var t := float(j) / 140.0
-			curve.append(Vector2(-9.0 - 39.0 * sin(6.8 * t), 5.0 - 471.0 * t))
-		stroke(curve, 1.3, 0.36, 0.04, 0.59, -1, Stroke.WISP, i * 0.39, 0.87)
+	var axis := PackedVector2Array()
+	for j in range(161):
+		axis.append(Vector2(0, 2.0 - 488.0 * float(j) / 160.0))
+	for i in range(2):
+		stroke(axis, 26.0, 13.0, 0.04, 0.59, -1, Stroke.WISP, float(i), 1.0)
 	pass
 
 
@@ -261,16 +334,26 @@ static func arc(a: Vector2, b: Vector2, c: Vector2) -> PackedVector2Array:
 	return path
 
 
-func stroke(path: PackedVector2Array, width: float, taper: float, start: float, end: float, id: int, style: Stroke, tint: float, alpha: float) -> void:
+func stroke(path: PackedVector2Array, width: float, taper: float, start: float, end: float, id: int, style: Stroke, tint: float, alpha: float, depths: PackedFloat32Array = PackedFloat32Array(), core: PackedVector2Array = PackedVector2Array()) -> void:
 	var color := Color(float(style) / 255.0, tint, rng.randf(), alpha)
 	var count := path.size() - 1
 	for i in range(count + 1):
 		var normal := (path[mini(i + 1, count)] - path[maxi(i - 1, 0)]).normalized().orthogonal()
 		var t := float(i) / float(count)
 		var radius := lerpf(width, taper, t) * 0.5
-		if style == Stroke.BARK and start > 0.0:
-			radius *= smoothstep(0.0, 0.21, t)
-		var data := Vector4(radius, start, lerpf(start, end, t), id)
+		if style == Stroke.BARK:
+			radius *= swell(start, id, t)
+			if start > 0.0:
+				radius *= smoothstep(0.0, 0.21, t)
+		if (style == Stroke.BARK or style == Stroke.SILK) and start > 0.0:
+			color.a = alpha * (smoothstep(0.09, 0.57, t) if id < 0 else smoothstep(0.01, 0.24, t))
+		var depth := start if depths.is_empty() else depths[i]
+		var data := Vector4(radius, depth, lerpf(start, end, t), id)
+		# Collapse each growing tip onto the exact centerline of its parent spline.
+		var center := path[i] if core.is_empty() else core[i]
+		var anchor := Vector4(center.x, center.y, 0.0, 0.0)
+		wood.destinations.append(anchor)
+		wood.destinations.append(anchor)
 		var offset := normal * (radius + 1.4)
 		if i < count:
 			wood.quad(wood.points.size())
@@ -282,7 +365,6 @@ func stroke(path: PackedVector2Array, width: float, taper: float, start: float, 
 func mark(point: Vector2, kind: Motif, radius: float, angle: float, birth: float, id: int, tint: float, alpha: float) -> void:
 	var data := Vector4(radius, angle, birth, id)
 	var color := Color(float(kind) / 255.0, tint, rng.randf(), alpha)
-	foliage.quad(foliage.points.size())
 	foliage.push(point, Vector2(-1, -1), color, data)
 	foliage.push(point, Vector2(1, -1), color, data)
 	foliage.push(point, Vector2(-1, 1), color, data)

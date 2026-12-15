@@ -65,6 +65,37 @@ vec4 moonlight(vec2 p, float complete) {
 	return vec4(tint, clamp(brightness, 0.0, 1.0));
 }
 
+// Low, layered mist stays close to the far surface of the pond. The bands
+// turn around each other at different speeds rather than following the tree.
+float vapor(vec2 p) {
+	float t = seconds * 0.17;
+	float x = 0.0097 * p.x;
+	float y = -0.021 * p.y;
+	float bend = sin(t + x + 0.52 * sin(y)) + 0.57 * cos(x * 1.76 - t * 0.54 + y);
+	float fog = 0.67 * bell(1.54 * (y - 1.13 - 0.52 * bend));
+	fog += 0.39 * bell(3.18 * (y - 0.82 - 0.27 * bend - 0.21 * sin(x * 3.86 - t * 2.1)));
+	fog += 0.46 * bell(0.83 * (y - 1.64 + 0.54 * cos(x * 1.43 - t * 0.68 + y * 0.4)));
+	fog *= smoothstep(0.0, 0.57, y) * (1.0 - smoothstep(425.0, 758.0, abs(p.x)));
+	return fog * smoothstep(0.0, 0.65, growth) * (night ? 0.066 : 0.042);
+}
+
+// A single seed falls into the pond. The crown, roots and the first wave
+// all use the same landing time, even when the run finishes immediately.
+float seed_light(vec2 p) {
+	float age = seconds - landing;
+	float h = 1.0 - pow(min(seconds / landing, 1.0), 2.0);
+	vec2 q = p - vec2(44.0 * h * sin(5.4 * h), -392.0 * h);
+	float above = max(0.0, -q.y);
+	float path = h + above / 392.0;
+	float bend = p.x - 44.0 * path * sin(5.4 * path);
+	float curl = 22.0 * sin(above * 0.037) * smoothstep(0.0, 64.0, above);
+	float tail = (bell(bend * 0.24) + 0.68 * bell((abs(bend) - abs(curl)) * 0.65)) * step(q.y, 0.0);
+	tail *= bell(above / 88.0) * (1.0 - smoothstep(0.0, 0.13, age));
+	float drop = star(q * vec2(0.86, 0.48)) * (1.0 - smoothstep(0.0, 0.24, age));
+	float strike = bell(age / 0.13) * exp2(-abs(p.x) * 0.013 - abs(p.y) * 0.079);
+	return 0.75 * tail + 1.25 * drop + 2.3 * strike;
+}
+
 void fragment() {
 	vec2 p = UV * vec2(1600.0, 1000.0) - vec2(800.0, 812.0);
 	vec2 center = p + vec2(0.0, 374.0);
@@ -79,8 +110,33 @@ void fragment() {
 	float complete = smoothstep(0.13, 1.0, finish);
 	orbit *= reveal * smoothstep(0.0, 90.0, -p.y);
 	orbit += ring(d, 362.0 + 190.0 * complete, 0.4) * sin(complete * PI) * 0.51;
-	vec2 m = p - MOON_CENTER;
-	vec4 moon = moonlight(m * vec2(aspect_scale, 1.0), complete);
+	orbit *= 1.0 - smoothstep(2.50, 3.24, finish);
+	vec2 m = (p - moon_center()) * vec2(aspect_scale, 1.0) * moon_scale();
+	vec4 moon = moonlight(m, complete);
+	if (finish > 3.04) {
+		// The bird meets its own reflection in the gold leaf. A wave leaves the rim.
+		float t = finish - 3.04;
+		float r = length(m);
+		float arrival = bell((t - 0.44) * 5.4);
+		float rays = pow(0.5 + 0.5 * cos(14.0 * atan(m.x, m.y + 0.001) + 0.78 * t), 9.0);
+		float glow = arrival * (0.88 + rays) * exp2(-dot(m, m) * 0.000045);
+		glow += ring(r, 70.0 + 284.0 * t * t, 0.7) * 0.62 * arrival;
+		moon.rgb = mix(moon.rgb, gold(1.0), min(1.0, glow));
+		moon.a += glow;
+	}
 	moon.a *= smoothstep(0.10, 0.73, growth);
-	COLOR = vec4(mix(gold(0.77), moon.rgb, step(0.01, moon.a)), min(1.0, moon.a + orbit));
+	if (seconds < landing + 0.56 && abs(p.x) < 532.0) {
+		float seed = seed_light(p);
+		moon.rgb = mix(moon.rgb, gold(0.99), min(1.0, 2.7 * seed));
+		moon.a += seed;
+	}
+	vec3 ink = mix(gold(0.77), moon.rgb, step(0.01, moon.a));
+	float alpha = min(1.0, moon.a + orbit);
+	if (p.y < 0.0 && p.y > -260.0) {
+		float fog = vapor(p) * (1.0 - alpha);
+		vec3 mist = mix(jade(0.79), gold(0.83), smoothstep(130.0, 625.0, p.x));
+		ink = mix(ink, mist, fog / max(0.001, alpha + fog));
+		alpha += fog;
+	}
+	COLOR = vec4(ink, alpha);
 }

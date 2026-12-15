@@ -1,9 +1,11 @@
 // Design units are relative to the foot of the tree. Identical displacement on
 // coincident points keeps stems, tassels and the tips of branches joined.
 uniform float seconds;
+uniform float landing;
 uniform float growth;
 uniform float launch;
 uniform float aspect_scale = 1.0;
+uniform vec2 gaze; // damped pointer relative to the center, in [-1, 1]
 uniform vec4 wind; // pointer in design units, filtered velocity
 uniform vec4 activity; // reasoning, content, season, wave clock
 uniform float finish = -1.0;
@@ -16,6 +18,20 @@ const float FLIGHT_TIME = 0.84;
 const vec2 MOON_CENTER = vec2(488.0, -635.0);
 const float INNER_RING = 98.0;
 const float OUTER_RING = 112.0;
+
+// Lift the moon clear of the right wing, then bring it back to meet the flight.
+float moon_rise() {
+	return smoothstep(0.46, 1.52, finish) * (1.0 - smoothstep(2.07, 3.23, finish));
+}
+
+vec2 moon_center() {
+	vec2 shift = gaze * vec2(17.0, 8.0) * (1.0 - smoothstep(0.0, 0.93, finish));
+	return MOON_CENTER + shift + vec2(174.0, -73.0) * moon_rise();
+}
+
+float moon_scale() {
+	return 1.0 + 0.46 * moon_rise();
+}
 
 vec3 jade(float t) {
 	vec3 deep = night ? vec3(0.023, 0.108, 0.262) : vec3(0.026, 0.14, 0.23);

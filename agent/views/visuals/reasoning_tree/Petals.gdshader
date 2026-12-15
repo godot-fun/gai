@@ -1,6 +1,7 @@
 shader_type canvas_item;
 render_mode unshaded;
 #include "Canopy.gdshaderinc"
+#include "Flight.gdshaderinc"
 
 // The vertex style matches Motif in ReasoningTreeGeometry.gd.
 const int LEAF = 0;
@@ -15,6 +16,7 @@ const int POLLEN = 8;
 const int BEACON = 9;
 const int DROP = 10;
 const int TRAIL = 11;
+const int SPLASH = 12;
 
 uniform vec2 flights[12]; // signed launch time and target mark on the moon
 
@@ -24,9 +26,11 @@ varying flat vec4 event;
 varying flat float seed;
 varying flat float opacity;
 varying flat float light;
+varying flat vec2 incidence;
 
 void vertex() {
 	kind = int(COLOR.r * 255.0 + 0.5);
+	incidence = vec2(0.0);
 	seed = COLOR.b;
 	float tint = COLOR.g;
 	float size = CUSTOM0.x;
@@ -61,7 +65,54 @@ void vertex() {
 		angle += 0.32 * wave + draft * sin(phase + seconds * 4.0);
 		extent *= open * (0.67 + activity.z * 0.26 + activity.y * 0.10 + bloom * 0.055);
 		extent.y *= 0.12 + 0.42 * abs(sin(phase + seconds * 0.98 + point.x * 0.019));
-		if (kind == PETAL) {
+		if (kind == LEAF) {
+			// Thin laminae take a cold sky reflection and amber rim light. The
+			// gradient belongs to the whole spray, the twist to this leaf alone.
+			vec2 gradient = abs(UV) - 2.0;
+			UV = sign(UV);
+			float relief = floor(COLOR.a * 255.0 + 0.5);
+			float z = floor(relief / 32.0) / 7.0;
+			float shadow = mod(relief, 32.0) / 31.0 * (1.0 - z * 0.54);
+			float roll = sin(phase + seconds * 0.98 + point.x * 0.019);
+			vec2 axis = vec2(cos(angle), sin(angle));
+			vec2 slope = gradient + vec2(-axis.y, axis.x) * roll * 0.68 + axis * (seed - 0.51);
+			vec3 normal = normalize(vec3(slope, 0.75));
+			vec3 lamp = normalize(vec3(moon_center() - point, 362.0));
+			vec3 half_ray = normalize(lamp + vec3(0.0, 0.0, 1.0));
+			float sun = max(0.0, dot(normal, lamp));
+			float flash = pow(max(0.0, dot(normal, half_ray)), 34.0);
+			float key = 0.058 + 0.26 * z + 0.31 * seed + 0.23 * tint + 0.29 * sun - shadow * 0.40;
+			key += 0.19 * light + 0.07 * bloom + 0.05 * wave;
+			incidence = vec2(dot(axis, lamp.xy), (0.29 + 0.71 * sun) * (1.0 - 0.73 * shadow));
+			dye = mix(jade(key), gold(key + 0.11), warmth);
+			dye = mix(dye, gold(0.99), flash * (0.80 - 0.43 * shadow));
+			opacity = open * (0.60 + 0.28 * z + 0.09 * sun);
+			extent *= 0.80 + 0.44 * z;
+			point += (z - 0.44) * (vec2(9.0 * wave + 5.0 * sin(point.x * 0.023 + seconds), 4.9 * roll) - gaze * vec2(12.0, 6.0));
+		}
+		if (kind == LEAF && finish > 0.43) {
+			// The crown is drawn into the wings. A few leaves stay on their shafts
+			// until the power stroke, then drift away in its wake.
+			float ticket = fract(seed * 27.71 + birth * 4.08 + VERTEX.x * 0.007);
+			float turn_at = 0.43 + 0.31 * seed + 0.10 * birth;
+			float gather = smoothstep(0.0, 0.62, finish - turn_at);
+			float release = 1.22 + ticket * 1.78;
+			vec4 traits = vec4(floor(CUSTOM1.z), CUSTOM1.w, sign(CUSTOM1.x), 2.0 * fract(CUSTOM1.z));
+			vec2 perch = project_plume(CUSTOM1.xy, traits, min(finish, release)).xy;
+			vec2 eddy = vec2(155.0 * sign(point.x) * sin(2.7 * gather + ticket), -82.0 + 84.0 * sin(phase + gather * 5.2));
+			point = mix(point, perch, gather) + sin(gather * PI) * eddy;
+			angle += gather * (4.6 + 2.0 * seed);
+			extent *= 1.0 - 0.57 * gather;
+			dye = mix(dye, gold(0.74 + 0.24 * seed), gather);
+			if (seed < 0.88) {
+				opacity *= 1.0 - smoothstep(0.52, 0.99, gather);
+			} else {
+				float drift = max(0.0, finish - release);
+				point += vec2(154.0 * sin(ticket * 83.0 + drift * 1.84), -34.0 + 202.0 * drift) * drift;
+				angle += 6.2 * drift;
+				opacity *= smoothstep(0.0, 28.0, -point.y) * (1.0 - smoothstep(0.46, 1.57, drift));
+			}
+		} else if (kind == PETAL) {
 			float t = fract(seconds * (0.087 + seed * 0.13) + seed * 19.0 + VERTEX.x * 0.005);
 			point += vec2(132.0 * t + 28.0 * sin(phase + t * 12.0), t * -point.y);
 			angle += t * 9.6;
@@ -77,11 +128,19 @@ void vertex() {
 		}
 	} else if (kind == BUD) {
 		float opening = max(bloom, smoothstep(0.16, 0.78, finish));
-		extent *= 0.90 + opening * 0.58;
-		dye = mix(dye, gold(0.96), opening);
-		opacity *= 0.84 + 0.16 * wave;
+		float tilt = 0.58 + 0.41 * abs(cos(phase + wave * 0.26));
+		angle = phase * 2.76 + 0.27 * wave;
+		extent *= vec2(1.0, tilt) * (0.68 + 0.61 * seed + opening * 0.45);
+		dye = mix(dye, gold(0.70 + 0.28 * seed), opening);
+		opacity *= 0.61 + 0.17 * wave + 0.19 * seed;
 	} else if (kind == MOTE) {
+		// Near dust lags behind the eye and softens into out-of-focus discs.
+		float near_lens = smoothstep(0.89, 0.99, seed);
+		point += gaze * vec2(1.0, 0.56) * (14.0 - 34.0 * seed - 21.0 * near_lens);
+		extent *= 1.0 + 1.94 * near_lens;
 		point += 0.85 * draft * vec2(point.y - wind.y, wind.x - point.x);
+		float gust = smoothstep(1.1, 1.93, finish) - smoothstep(2.23, 3.47, finish);
+		point += gust * vec2(102.0 * sin(point.y * 0.012 + phase), -69.0 + 24.0 * sin(phase));
 		point += vec2(21.0 * sin(age * 0.71 + angle), 30.0 * cos(phase + seconds * 0.58));
 		opacity *= (0.15 + 0.84 * pow(0.5 + 0.5 * wave, 3.0)) * smoothstep(-12.0, 37.0, -point.y);
 		angle = 0.0;
@@ -109,6 +168,19 @@ void vertex() {
 		extent *= vec2(0.60, 0.64 + 0.54 * t);
 		opacity *= smoothstep(0.0, 0.14, t) * (1.0 - step(DROP_TIME, event.z));
 		dye = event.x > 2.5 ? ember() : gold(1.0);
+	} else if (kind == SPLASH) {
+		float t = limb < 0 ? seconds - landing : event.z - DROP_TIME;
+		float speed = (111.0 + 148.0 * seed) * (limb < 0 ? 1.34 : 1.0);
+		float airborne = speed / 542.0;
+		if (t < 0.0 || t > airborne) {
+			extent = vec2(0.0);
+		} else {
+			point += vec2(angle * t, (542.0 * t - speed) * t);
+			angle = atan(1084.0 * t - speed, angle);
+			extent.y *= 0.57;
+			opacity = 1.0 - smoothstep(0.61, 1.0, t / airborne);
+			dye = event.x > 2.5 ? ember() : gold(0.96);
+		}
 	} else if (kind == TRAIL) {
 		// A retiring pendant releases a comet. All points follow the same curve,
 		// delayed along its tail. The leading point lands as the inlay appears.
@@ -119,7 +191,8 @@ void vertex() {
 		} else {
 			bool outer = flight.y >= 60.0;
 			float a = flight.y * TAU / (outer ? -60.0 : 60.0);
-			vec2 target = MOON_CENTER + vec2(sin(a) / aspect_scale, -cos(a)) * (outer ? OUTER_RING : INNER_RING);
+			float r = (outer ? OUTER_RING : INNER_RING) / moon_scale();
+			vec2 target = moon_center() + vec2(sin(a) / aspect_scale, -cos(a)) * r;
 			point.x += swing(CUSTOM0.w);
 			float u = smoothstep(0.0, 1.0, t);
 			vec2 bend = (point + target) * 0.5 + vec2(184.0, 230.0);
@@ -133,12 +206,22 @@ void vertex() {
 	} else if (kind == BEACON) {
 		float twinkle = pow(0.5 + 0.5 * wave, 12.0);
 		float peak = min(light, 1.0);
-		opacity *= 0.52 * twinkle + 1.37 * peak * (0.4 + seed);
-		extent *= 0.44 + 0.74 * peak + 0.23 * twinkle;
+		opacity *= 0.49 * twinkle + 1.02 * peak * (0.38 + seed);
+		extent *= 0.39 + 0.58 * peak + 0.26 * twinkle;
 		dye = gold(0.97);
 		angle = 0.0;
 	} else if (kind == SPARK || kind == HAZE) {
 		opacity *= 0.83 + 0.17 * wave;
+		if (kind == SPARK && finish > 2.28) {
+			float t = smoothstep(2.28 + seed * 0.52, 3.58 + seed * 0.28, finish);
+			vec2 center = vec2(0.0, -374.0);
+			vec2 orbit = turn(t * (2.6 + seed)) * (point - center);
+			point = mix(center, MOON_CENTER, t) + orbit * (1.0 - t * (0.54 + seed * 0.28));
+			opacity *= 1.0 - smoothstep(0.92, 1.0, t);
+		}
+	}
+	if (kind != LEAF && kind != MOTE && kind != SHOWER && kind != SPARK) {
+		opacity *= 1.0 - smoothstep(0.50, 1.10, finish - seed * 0.12);
 	}
 	VERTEX = point + mat2(vec2(cos(angle), sin(angle)), vec2(-sin(angle), cos(angle))) * (UV * extent);
 }
@@ -193,8 +276,12 @@ void fragment() {
 		float leaf = abs(midrib) + pow(abs(p.x), 1.47);
 		float aa = max(0.035, fwidth(leaf) * 0.55);
 		paint.a = (1.0 - smoothstep(0.92 - aa, 0.92 + aa, leaf)) * (0.82 + 0.18 * p.x);
-		paint.rgb = mix(dye, jade(1.0), 0.14 * smoothstep(0.0, aa, midrib));
-		paint.rgb = mix(paint.rgb, gold(1.0), min(0.9, 0.09 * line(midrib, 0.02, aa) + 0.27 * light));
+		float ridge = line(midrib, 0.025, aa);
+		float lip = smoothstep(0.55, 0.88, leaf) * max(0.0, 0.32 + p.x * incidence.x);
+		paint.rgb = dye * (0.78 + 0.23 * smoothstep(-aa, aa, midrib));
+		paint.rgb = mix(paint.rgb, jade(0.95), 0.11 * smoothstep(0.0, aa, midrib));
+		float glint = incidence.y * (0.44 * lip + 0.09 * ridge);
+		paint.rgb = mix(paint.rgb, gold(1.0), min(0.9, glint + 0.075 * ridge + 0.23 * light));
 	} else if (kind == HAZE) {
 		paint.a = 0.38 * exp2(-d * d * 6.4);
 	} else if (kind == GEM) {
@@ -202,16 +289,23 @@ void fragment() {
 	} else {
 		float flash = pow(0.5 + 0.5 * sin(3.0 * seconds + seed * 91.0), 8.0);
 		paint.a = glint(p) * (0.6 + 0.55 * flash + 0.32 * light);
-		if (kind == BUD && (event.x == 2.0 || finish >= 0.0)) {
-			float petal = 0.5 + 0.5 * cos(5.0 * atan(p.y, p.x + 0.001) + seed * TAU + seconds * 0.32);
-			float open = smoothstep(0.04, 0.82, max(event.z, finish));
-			float outline = (0.14 + 0.22 * petal) * open;
-			paint.a += 0.68 * (1.0 - smoothstep(outline, outline + 0.06, d));
-		} else if (kind == BEACON) {
-			paint.a += 0.7 * exp2(-d * d * 39.0) + 0.47 * exp2(-d * d * 5.0);
-		}
 		paint.rgb = mix(dye, gold(1.0), 0.45 + 0.45 * flash);
-		if (kind == TRAIL) {
+		if (kind == MOTE && seed > 0.89) {
+			float soft = 0.14 * bell(d * 2.2) + 0.04 * bell((d - 0.48) * 11.0);
+			paint.a = mix(paint.a, soft, smoothstep(0.89, 0.99, seed));
+		} else if (kind == BUD && (event.x == 2.0 || finish >= 0.0)) {
+			float angle = atan(p.y, p.x + 0.001);
+			float petal = 0.5 + 0.5 * cos(5.0 * angle + seed * TAU);
+			float open = smoothstep(0.04, 0.76, max(event.z, finish) - 0.16 * seed);
+			float outline = (0.11 + 0.25 * pow(petal, 0.47)) * open;
+			float edge = 1.0 - smoothstep(outline, outline + max(0.041, fwidth(d) * 0.58), d);
+			paint.a = mix(paint.a, 0.72 * edge + 0.41 * glint(p), open);
+			paint.rgb = mix(dye, gold(1.0), 0.79 * edge + 0.21 * flash);
+			paint.rgb = mix(paint.rgb, gold(0.56), open * bell(d * 7.6));
+		} else if (kind == BEACON) {
+			paint.a += 0.56 * exp2(-d * d * 39.0) + 0.21 * exp2(-d * d * 5.0);
+		}
+		if (kind == TRAIL || kind == SPLASH) {
 			paint.rgb = dye;
 		} else if ((kind == POLLEN || kind == DROP) && event.x > 2.5) {
 			paint.rgb = ember();
