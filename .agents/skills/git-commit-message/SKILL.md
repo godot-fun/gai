@@ -9,11 +9,11 @@ description: Generate single-line Conventional Commits messages by analyzing git
 
 When inspecting changes for commit messages or change summaries:
 
-- **Only** `git diff HEAD` defines what changed (all local changes vs last commit)
+- Use `git diff HEAD` for tracked changes. For a workspace-wide commit, also inspect each non-ignored untracked file listed by `git status -suall`.
 - Never run `git diff --staged`, `git diff --cached`, or `git diff HEAD --cached`
 - Never infer changes from `git status` "Changes to be committed"
 - Never warn about or analyze index vs working-tree mismatches from the staged list
-- If `git diff HEAD` is empty, there is nothing to commit — stop
+- Stop if the diff is empty and there are no new files in scope.
 
 ## Quick Start
 
@@ -38,7 +38,7 @@ Single line only — **no body**:
 |------|-------|
 | **type** | Required. One of: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`, `ci`, `build`, `style`, `revert` |
 | **scope** | Optional. Module or area in square brackets (e.g. `[auth]`, `[api]`, `[ui]`). Omit brackets entirely if unclear |
-| **subject** | Imperative mood, lowercase, no trailing period, ≤72 chars. Must stand alone — pack intent into this line |
+| **subject** | Imperative mood, lowercase initial verb, no trailing period, ≤72 chars. Must stand alone — pack intent into this line |
 
 **Never** add a blank line or body paragraph after the subject.
 
