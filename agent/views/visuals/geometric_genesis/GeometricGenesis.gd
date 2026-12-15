@@ -1,93 +1,160 @@
 class_name GeometricGenesis
 extends VisualEffect
 
-## Builds one persistent compass-and-straightedge seal per agent turn. Seals use a
-## golden-angle layout, so short runs remain sparse while long runs fill the viewport.
-
+## The live construction fills the compass. Each finished turn leaves a smaller
+## impression at a fixed location on one of the two wings.
+const Drawing := preload("GenesisDrawing.gd")
 const MAX_SEALS := 64
+const MAX_MOTIFS := 12
 const GOLDEN_ANGLE := 2.399963229728653
-const DRAW_SPEED := 1.18
-const SETTLE_SPEED := 2.4
-const COMPLETION_SECONDS := 1.35
-const COORDINATE_REVEAL_SECONDS := 2.8
+const COMPLETION_SECONDS := 1.65
+const DRAW_RATE := 0.86
+const LANDING := 0.85
+const COORDINATE_REVEAL_SECONDS := 1.0
 const SIDE_SEQUENCE: Array[int] = [3, 4, 5, 4, 5, 6, 5, 6, 7, 6, 7, 8, 7, 8, 9, 8]
+# Coprime wheel speeds, indexed by side count. Their difference is the rotational order.
+const WINDINGS: Array[int] = [2, 3, 3, 5, 4, 5, 5]
+const ALTERNATE_WINDINGS: Array[int] = [2, 3, 4, 5, 5, 3, 7]
+const WEAVES: Array[int] = [1, 0, 4, 2, 3, 5, 2, 4, 0, 3, 2, 1, 4, 0, 5, 2]
 
 enum SealState { CONSTRUCTING, COMPLETE }
-enum ToolState { RUNNING, SUCCESS, FAILED }
+enum ToolState { RUNNING, SUCCESS, FAILED, STOPPED }
 enum GeometryKind { STAR, ROSETTE, RADIAL, NESTED, WEAVE, ELLIPSE, PARABOLA, ROSE, LISSAJOUS, SPIRAL }
 
 
-class ToolMotif extends RefCounted:
-	var id: String
-	var name: String
-	var state: ToolState = ToolState.RUNNING
-	var growth: float = 0.0
-	var pulse: float = 1.0
+class ToolMotif:
+	var key: String
+	var session: int
 	var slot: int
+	var bearing: float
+	var state := ToolState.RUNNING
+	var age := 0.0
+	var pulse := 0.0
 
-	func _init(tool_call_id: String, tool_name: String, motif_slot: int) -> void:
-		id = tool_call_id
-		name = tool_name
-		slot = motif_slot
-		pass
+	func extension(growth: float) -> float:
+		return smoothstep(0.0, 0.42, age) * smoothstep(0.0, 0.54, growth)
+
+	func angle_at(progress: float) -> float:
+		return bearing - (1.0 - progress) * 1.35
+
+	func intensity() -> float:
+		return 0.68 + 0.24*sin(age*6.0) if state == ToolState.RUNNING else pulse
 
 
-class GeometrySeal extends RefCounted:
+class GeometrySeal:
 	var turn: int
 	var index: int
+	var session: int
 	var sides: int
 	var complexity: int
 	var geometry_kind: GeometryKind
-	var rotation: float
-	var growth: float = 0.0
-	var settle: float = 0.0
-	var phase: float
-	var answer_energy: float = 0.0
-	var state: SealState = SealState.CONSTRUCTING
+	var form: Vector4
+	var growth := 0.0
+	var state := SealState.CONSTRUCTING
 	var motifs: Array[ToolMotif] = []
-
-	func _init(turn_index: int, seal_index: int) -> void:
-		turn = turn_index
-		index = seal_index
-		var sequence_index := index % SIDE_SEQUENCE.size()
-		complexity = GeometricGenesis.complexity_for_index(index)
-		sides = SIDE_SEQUENCE[sequence_index]
-		geometry_kind = GeometricGenesis.geometry_kind_for(index, complexity) as GeometryKind
-		rotation = -PI * 0.5 + fmod(float(turn) * GOLDEN_ANGLE, TAU)
-		phase = fmod(float(turn) * 0.61803398875, 1.0)
-		pass
+	var tool_count := 0
+	var paths: Array[PackedVector2Array] = []
 
 
 var seals: Array[GeometrySeal] = []
 var active_seal: GeometrySeal
+var focus: GeometrySeal
+var outgoing: GeometrySeal
+var queued: GeometrySeal
+var draw_rate := DRAW_RATE
 var active_tools: Dictionary[String, ToolMotif] = {}
-var elapsed: float = 0.0
-var reasoning_energy: float = 0.0
-var completion: float = 0.0
-var completing: bool = false
-var ended_with_error: bool = false
-var turn_serial: int = 0
-var coordinate_reveal: float = 0.0
+var turn_serial := 0
+var elapsed := 0.0
+var motion := 0.0
+var coordinate_reveal := 0.0
+var reasoning_energy := 0.0
+var answer_energy := 0.0
+var tool_energy := 0.0
+var response := Vector3.ZERO
+var completing := false
+var completion := 0.0
+var ended_with_error := false
+var tilt := Vector2.ZERO
+var inspected: GeometrySeal
+var inspection := 0.0
+var hover_time := 0.0
+
+var board_size := Vector2.ZERO
+var compass_radius := 0.0
+var caption_area := Rect2()
+var positions := PackedVector2Array()
+var radii := PackedFloat32Array()
 var formula_layout: Dictionary[int, Rect2] = {}
+var drawing: Drawing
+
+
+func _ready() -> void:
+	super._ready()
+	drawing = Drawing.new()
+	drawing.setup(self)
+	AgentEvents.events.theme_changed.connect(drawing.sync_palette)
+	AgentEvents.events.theme_color_changed.connect(drawing.sync_palette)
+	pass
 
 
 func fade_in_seconds() -> float:
-	return 0.35
+	return 0.25
 
 
 func fade_out_seconds() -> float:
-	return 0.5
+	return 0.52
+
+
+## VisualControl keeps the last hidden effect until the next run. Release
+## its full-size render targets when the fade actually finishes.
+func set_visual_visible(should_show: bool, animated: bool) -> void:
+	super.set_visual_visible(should_show, animated)
+	if drawing == null:
+		return
+	if should_show:
+		if board_size != Vector2.ZERO and not drawing.sheet.visible:
+			drawing.fit_board()
+	elif animated:
+		fade_tween.tween_callback(drawing.release_surfaces)
+	else:
+		drawing.release_surfaces()
+	pass
 
 
 func on_agent_start(_session_id: int) -> void:
+	# VisualControl can reuse us while a previous finish is still fading.
+	seals.clear()
+	active_tools.clear()
+	active_seal = null
+	focus = null
+	outgoing = null
+	queued = null
+	draw_rate = DRAW_RATE
+	turn_serial = 0
+	elapsed = 0.0
+	motion = 0.0
+	coordinate_reveal = 0.0
 	reasoning_energy = 0.35
-	queue_redraw()
+	answer_energy = 0.0
+	tool_energy = 0.0
+	response = Vector3(reasoning_energy, 0.0, 0.0)
+	completing = false
+	completion = 0.0
+	ended_with_error = false
+	tilt = Vector2.ZERO
+	inspected = null
+	inspection = 0.0
+	hover_time = 0.0
+	board_size = Vector2.ZERO
+	formula_layout.clear()
+	if drawing != null:
+		drawing.reset()
 	pass
 
 
 func on_agent_end(_session_id: int, error_message: String) -> void:
-	if active_seal != null:
-		finish_active_seal()
+	finish_active_seal()
+	stop_tools()
 	ended_with_error = StringUtils.is_not_blank(error_message)
 	completing = true
 	if is_inside_tree():
@@ -95,58 +162,129 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 	pass
 
 
-func on_turn_start(_session_id: int) -> void:
-	if active_seal != null:
-		finish_active_seal()
-	if seals.size() >= MAX_SEALS:
-		active_seal = null
-		return
-	turn_serial += 1
-	active_seal = make_seal(turn_serial, seals.size())
-	seals.append(active_seal)
-	reasoning_energy = 1.0
-	queue_redraw()
-	pass
-
-
-func on_turn_end(_session_id: int) -> void:
+func on_turn_start(session_id: int) -> void:
 	finish_active_seal()
-	pass
-
-
-func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> void:
-	ensure_seal()
-	if chunk.is_empty() or active_seal == null:
-		return
-	if stream_kind == OpenAiClient.STREAM_KIND_REASONING:
-		reasoning_energy = minf(1.0, reasoning_energy + float(chunk.length()) / 180.0)
-		active_seal.phase = fmod(active_seal.phase + float(chunk.length()) * 0.004, 1.0)
+	var slot := turn_serial % MAX_SEALS
+	turn_serial += 1
+	active_seal = make_seal(turn_serial, slot)
+	active_seal.session = session_id
+	if slot == seals.size():
+		seals.append(active_seal)
 	else:
-		active_seal.answer_energy = minf(1.0, active_seal.answer_energy + 0.08)
-	queue_redraw()
-	pass
-
-
-func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
-	ensure_seal()
-	if active_seal == null:
-		return
-	var motif := ToolMotif.new(tool_call_id, tool_name, active_seal.motifs.size())
-	active_seal.motifs.append(motif)
-	active_tools[tool_call_id] = motif
+		if inspected == seals[slot]:
+			inspected = null
+			inspection = 0.0
+		for motif in seals[slot].motifs:
+			if active_tools.get(motif.key) == motif:
+				active_tools.erase(motif.key)
+		seals[slot] = active_seal
 	reasoning_energy = 1.0
-	queue_redraw()
+	# A burst may finish several turns before a single flight has landed.
+	# Events belong to the newest turn immediately. Only the presentation
+	# waits, with one pending knot regardless of how many turns arrive.
+	if focus == null or focus.growth >= LANDING or (focus.growth == 0.0 and outgoing == null):
+		present(active_seal)
+	else:
+		queued = active_seal
 	pass
 
 
-func on_tool_execution_end(_session_id: int, tool_call_id: String, _tool_name: String, result: AgentToolResult) -> void:
-	if not active_tools.has(tool_call_id):
+func present(seal: GeometrySeal) -> void:
+	outgoing = focus if focus != null and focus.growth > 0.0 else null
+	focus = seal
+	queued = null
+	if drawing != null:
+		drawing.change_form()
+	pass
+
+
+func on_turn_end(session_id: int) -> void:
+	if active_seal != null and active_seal.session == session_id:
+		finish_active_seal()
+	pass
+
+
+func finish_active_seal() -> void:
+	if active_seal != null:
+		active_seal.state = SealState.COMPLETE
+		active_seal = null
+	pass
+
+
+func on_message_update(session_id: int, chunk: String, stream_kind: String) -> void:
+	if chunk.is_empty() or completing:
 		return
-	var motif := active_tools[tool_call_id]
+	if active_seal == null:
+		on_turn_start(session_id)
+	if stream_kind == OpenAiClient.STREAM_KIND_REASONING:
+		reasoning_energy = minf(1.0, reasoning_energy + 0.14 + float(chunk.length()) / 180.0)
+	else:
+		answer_energy = minf(1.0, answer_energy + 0.24 + float(chunk.length()) / 160.0)
+	pass
+
+
+func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
+	answer_energy = 1.0
+	pass
+
+
+func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
+	var key := "%d/%s" % [session_id, tool_call_id]
+	if completing or active_tools.has(key):
+		return
+	if active_seal == null:
+		on_turn_start(session_id)
+	var motif := ToolMotif.new()
+	motif.session = session_id
+	motif.slot = active_seal.index
+	motif.key = key
+	var motifs := active_seal.motifs
+	if motifs.size() == MAX_MOTIFS:
+		var oldest: ToolMotif = motifs.pop_front()
+		if active_tools.get(oldest.key) == oldest:
+			active_tools.erase(oldest.key)
+	var angle := active_seal.form.w + float(tool_name.hash() % 24) * 0.043
+	motif.bearing = fposmod(angle + float(active_seal.tool_count) * GOLDEN_ANGLE, TAU)
+	active_seal.tool_count += 1
+	motifs.append(motif)
+	active_tools[key] = motif
+	tool_energy = 1.0
+	pass
+
+
+func on_tool_execution_end(session_id: int, tool_call_id: String, _tool_name: String, result: AgentToolResult) -> void:
+	var key := "%d/%s" % [session_id, tool_call_id]
+	if not active_tools.has(key):
+		return
+	var motif := active_tools[key]
 	motif.state = ToolState.FAILED if result.is_error else ToolState.SUCCESS
 	motif.pulse = 1.0
-	active_tools.erase(tool_call_id)
-	queue_redraw()
+	active_tools.erase(key)
+	tool_energy = 1.0
+	if drawing != null and in_history(seals[motif.slot]):
+		drawing.archive.invalidate(motif.slot)
+		drawing.archive.refresh()
+	pass
+
+
+func on_session_detached(session_id: int) -> void:
+	on_turn_end(session_id)
+	stop_tools(session_id)
+	pass
+
+
+func stop_tools(session_id: int = -1) -> void:
+	var changed := false
+	for motif: ToolMotif in active_tools.values():
+		if session_id == -1 or motif.session == session_id:
+			motif.pulse = motif.intensity()
+			motif.state = ToolState.STOPPED
+			active_tools.erase(motif.key)
+			if drawing != null and in_history(seals[motif.slot]):
+				drawing.archive.invalidate(motif.slot)
+				changed = true
+	if changed:
+		drawing.archive.refresh()
 	pass
 
 
@@ -154,579 +292,90 @@ func _process(delta: float) -> void:
 	if not visible:
 		return
 	elapsed += delta
-	coordinate_reveal = minf(1.0, coordinate_reveal + delta / COORDINATE_REVEAL_SECONDS)
-	reasoning_energy = move_toward(reasoning_energy, 0.12, delta * 0.55)
-	var changed := completing
-	for seal: GeometrySeal in seals:
-		var old_growth := seal.growth
-		if coordinate_reveal >= 0.52:
-			seal.growth = move_toward(old_growth, 1.0, delta * DRAW_SPEED)
-		var old_settle := seal.settle
-		var settle_target := 1.0 if seal.state == SealState.COMPLETE else 0.0
-		seal.settle = move_toward(old_settle, settle_target, delta * SETTLE_SPEED)
-		changed = changed or old_growth != seal.growth or old_settle != seal.settle
-		for motif: ToolMotif in seal.motifs:
-			var old_motif_growth := motif.growth
-			motif.growth = move_toward(old_motif_growth, 1.0, delta * 2.1)
-			motif.pulse = move_toward(motif.pulse, 0.0, delta * 1.6)
-			changed = changed or old_motif_growth != motif.growth
+	var previous := coordinate_reveal
+	var reveal_seconds := COORDINATE_REVEAL_SECONDS * (0.42 if completing else 1.0)
+	coordinate_reveal = minf(1.0, coordinate_reveal + delta / reveal_seconds)
+	reasoning_energy = move_toward(reasoning_energy, 0.0, delta * 0.73)
+	answer_energy = move_toward(answer_energy, 0.0, delta * 0.85)
+	tool_energy = move_toward(tool_energy, 0.0, delta * 1.55)
+	# Message chunks arrive in bursts. Ease the actual deformation and tempo
+	# so that a single token cannot displace the surface between frames.
+	var impulse := Vector3(reasoning_energy, answer_energy, tool_energy)
+	response = response.lerp(impulse, 1.0 - exp(-delta * 8.5))
+	motion += delta * (0.77 + response.dot(Vector3(0.64, 0.34, 0.22)))
 	if completing:
 		completion = minf(1.0, completion + delta / COMPLETION_SECONDS)
-	if changed or reasoning_energy > 0.13 or coordinate_reveal < 1.0:
-		queue_redraw()
+	if focus != null:
+		var draw_time := maxf(0.0, delta - maxf(0.0, 0.48 - previous) * reveal_seconds)
+		advance_construction(draw_time)
+		for motif in focus.motifs:
+			motif.age += delta
+			if motif.state == ToolState.RUNNING:
+				motif.bearing = fposmod(motif.bearing + delta * 0.92, TAU)
+			else:
+				var decay := 2.8 if motif.state == ToolState.STOPPED else 1.25
+				motif.pulse = move_toward(motif.pulse, 0.0, decay * delta)
+		if outgoing != null and focus.growth >= LANDING:
+			outgoing = null
+			if drawing != null:
+				drawing.archive.queue_redraw()
+	if drawing == null:
+		return
+	if board_size == Vector2.ZERO:
+		if minf(size.x, size.y) < 160.0:
+			return
+		prepare_formula_layout(size * 0.5)
+		drawing.fit_board()
+	var pointer := get_local_mouse_position()
+	var cursor := (pointer - board_size * 0.5) / compass_radius
+	var target := cursor.limit_length(1.0) * (1.0 - smoothstep(0.95, 1.6, cursor.length()))
+	tilt = tilt.lerp(target, 1.0 - exp(-delta * 4.6))
+	update_inspection(pointer, delta)
+	drawing.advance()
 	pass
 
 
-func _draw() -> void:
-	if size.x < 160.0 or size.y < 160.0:
-		return
-	var center := size * 0.5
-	draw_coordinate_plane(center)
-	draw_origin(center)
-	prepare_formula_layout(center)
-	for index in range(seals.size()):
-		var pos := seal_position(index, center)
-		draw_coordinate_projection(index, pos, center)
-		draw_seal(seals[index], pos, seal_radius(index))
+## Keep the flight continuous across frame boundaries. Later turns in a
+## burst are stamped together, without replaying a backlog of animations.
+func advance_construction(delta: float) -> void:
+	var target := 2.18 if queued != null else DRAW_RATE
+	draw_rate = move_toward(draw_rate, target, 5.2 * delta)
 	if completing:
-		draw_completion_wave(center)
-	# Annotations are a dedicated top layer. Later geometry must never paint over an
-	# earlier proof, and keeping layout separate avoids moving already placed formulas.
-	for index in range(seals.size()):
-		draw_construction_formula(seals[index], seal_position(index, center), seal_radius(index))
+		draw_rate = 2.65 if queued != null else 1.9
+	var travel := delta * draw_rate
+	if queued != null and focus.growth + travel >= LANDING:
+		travel -= LANDING - focus.growth
+		focus.growth = LANDING
+		present(queued)
+	focus.growth = minf(1.0, focus.growth + travel)
 	pass
 
 
-func prepare_formula_layout(origin: Vector2) -> void:
-	var occupied: Array[Rect2] = []
-	var geometry_zones: Array[Rect2] = []
-	# Reserve the complete deterministic construction field. A formula placed now will
-	# not be covered by a shape that appears many turns later.
-	for index in range(MAX_SEALS):
-		var pos := seal_position(index, origin)
-		var radius := seal_radius(index) * 1.28
-		geometry_zones.append(Rect2(pos - Vector2(radius, radius), Vector2(radius, radius) * 2.0))
-	# Once assigned, an annotation is locked in place. Reflowing every historical label
-	# when one new turn arrives reads as a full-screen hitch even at a stable frame rate.
-	for key: int in formula_layout.keys():
-		var stable_rect := clamp_formula_rect(formula_layout[key])
-		formula_layout[key] = stable_rect
-		occupied.append(stable_rect)
-	for seal: GeometrySeal in seals:
-		var index := seal.index
-		if formula_layout.has(index):
-			continue
-		var pos := seal_position(index, origin)
-		var rect := find_formula_rect(pos, seal_radius(index), occupied, geometry_zones)
-		formula_layout[index] = rect
-		occupied.append(rect)
-	pass
-
-
-func find_formula_rect(center: Vector2, radius: float, occupied: Array[Rect2], geometry_zones: Array[Rect2] = []) -> Rect2:
-	const FORMULA_SIZE := Vector2(330.0, 25.0)
-	const GAP := 52.0
-	var candidates: Array[Vector2] = [
-		center + Vector2(radius + GAP, -FORMULA_SIZE.y * 0.5),
-		center + Vector2(-radius - GAP - FORMULA_SIZE.x, -FORMULA_SIZE.y * 0.5),
-		center + Vector2(-FORMULA_SIZE.x * 0.5, -radius - GAP - FORMULA_SIZE.y),
-		center + Vector2(-FORMULA_SIZE.x * 0.5, radius + GAP),
-	]
-	for candidate: Vector2 in candidates:
-		var rect := clamp_formula_rect(Rect2(candidate, FORMULA_SIZE))
-		if not formula_rect_overlaps(rect, occupied) and not formula_rect_overlaps(rect, geometry_zones):
-			return rect
-	# Search concentric rings around the owner. The angular offset prevents every label
-	# from preferring the same four diagonals when the canvas becomes dense.
-	for ring in range(1, 15):
-		var distance := radius + 36.0 + float(ring) * 38.0
-		for slot in range(16):
-			var angle := float(slot) * TAU / 16.0 + float(ring % 2) * TAU / 32.0
-			var anchor := center + Vector2.from_angle(angle) * distance
-			var candidate := anchor - FORMULA_SIZE * 0.5
-			var rect := clamp_formula_rect(Rect2(candidate, FORMULA_SIZE))
-			if not formula_rect_overlaps(rect, occupied) and not formula_rect_overlaps(rect, geometry_zones):
-				return rect
-	# A completely saturated canvas still keeps the annotation on-screen. Overlap is
-	# preferable to deleting mathematical history.
-	return clamp_formula_rect(Rect2(candidates[0], FORMULA_SIZE))
-
-
-func clamp_formula_rect(rect: Rect2) -> Rect2:
-	const SCREEN_MARGIN := 12.0
-	var maximum := Vector2(maxf(SCREEN_MARGIN, size.x - rect.size.x - SCREEN_MARGIN), maxf(SCREEN_MARGIN, size.y - rect.size.y - SCREEN_MARGIN))
-	var pos := Vector2(clampf(rect.position.x, SCREEN_MARGIN, maximum.x), clampf(rect.position.y, SCREEN_MARGIN, maximum.y))
-	return Rect2(pos, rect.size)
-
-
-static func formula_rect_overlaps(rect: Rect2, occupied: Array[Rect2]) -> bool:
-	for other: Rect2 in occupied:
-		if rect.grow(4.0).intersects(other):
-			return true
-	return false
-
-
-func draw_coordinate_plane(origin: Vector2) -> void:
-	var accent := ThemeColor.accent_theme_color()
-	var spacing := coordinate_spacing()
-	var horizontal_steps := ceili(size.x / spacing * 0.5) + 1
-	var vertical_steps := ceili(size.y / spacing * 0.5) + 1
-	var reveal := smoothstep(0.0, 1.0, coordinate_reveal)
-	for step in range(-horizontal_steps, horizontal_steps + 1):
-		if step == 0:
-			continue
-		var distance_ratio := absf(float(step)) / float(horizontal_steps)
-		var line_reveal := smoothstep(distance_ratio * 0.72, distance_ratio * 0.72 + 0.28, reveal)
-		if line_reveal <= 0.0:
-			continue
-		var x := origin.x + float(step) * spacing
-		var major := step % 4 == 0
-		var tick_height := 8.0 if major else 4.0
-		draw_line(Vector2(x, origin.y - tick_height * line_reveal), Vector2(x, origin.y + tick_height * line_reveal), Color(accent, (0.20 if major else 0.10) * line_reveal), 1.0)
-	for step in range(-vertical_steps, vertical_steps + 1):
-		if step == 0:
-			continue
-		var distance_ratio := absf(float(step)) / float(vertical_steps)
-		var line_reveal := smoothstep(distance_ratio * 0.72, distance_ratio * 0.72 + 0.28, reveal)
-		if line_reveal <= 0.0:
-			continue
-		var y := origin.y + float(step) * spacing
-		var major := step % 4 == 0
-		var tick_width := 8.0 if major else 4.0
-		draw_line(Vector2(origin.x - tick_width * line_reveal, y), Vector2(origin.x + tick_width * line_reveal, y), Color(accent, (0.20 if major else 0.10) * line_reveal), 1.0)
-	# Axes are the stable reference frame; arrowheads keep them legible without a UI panel.
-	var left := origin.lerp(Vector2(18.0, origin.y), reveal)
-	var right := origin.lerp(Vector2(size.x - 18.0, origin.y), reveal)
-	var bottom := origin.lerp(Vector2(origin.x, size.y - 18.0), reveal)
-	var top := origin.lerp(Vector2(origin.x, 18.0), reveal)
-	draw_line(left, right, Color(accent, 0.22), 1.4, true)
-	draw_line(bottom, top, Color(accent, 0.22), 1.4, true)
-	var finish_reveal := smoothstep(0.78, 1.0, reveal)
-	if finish_reveal > 0.0:
-		draw_line(right, right + Vector2(-10.0, -5.0), Color(accent, 0.30 * finish_reveal), 1.4, true)
-		draw_line(right, right + Vector2(-10.0, 5.0), Color(accent, 0.30 * finish_reveal), 1.4, true)
-		draw_line(top, top + Vector2(-5.0, 10.0), Color(accent, 0.30 * finish_reveal), 1.4, true)
-		draw_line(top, top + Vector2(5.0, 10.0), Color(accent, 0.30 * finish_reveal), 1.4, true)
-		draw_string(Fonts.medium(), Vector2(size.x - 39.0, origin.y - 10.0), "X", HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.label_small, Color(accent, 0.48 * finish_reveal))
-		draw_string(Fonts.medium(), Vector2(origin.x + 10.0, 34.0), "Y", HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.label_small, Color(accent, 0.48 * finish_reveal))
-		draw_string(Fonts.regular(), origin + Vector2(7.0, 17.0), "0", HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.label_small, Color(accent, 0.34 * finish_reveal))
-	pass
-
-
-func draw_coordinate_projection(index: int, pos: Vector2, origin: Vector2) -> void:
-	if index == 0:
-		return
-	var accent := ThemeColor.accent_theme_color()
-	var is_active := active_seal != null and active_seal.index == index
-	var alpha := 0.16 if is_active else 0.045
-	var x_projection := Vector2(pos.x, origin.y)
-	var y_projection := Vector2(origin.x, pos.y)
-	draw_projection_dashes(pos, x_projection, Color(accent, alpha))
-	draw_projection_dashes(pos, y_projection, Color(accent, alpha))
-	draw_circle(x_projection, 2.0, Color(accent, alpha * 1.8))
-	draw_circle(y_projection, 2.0, Color(accent, alpha * 1.8))
-	if is_active or index < 4:
-		var unit := coordinate_spacing()
-		var coordinate := "P%d  (%+.1f, %+.1f)" % [index + 1, (pos.x - origin.x) / unit, (origin.y - pos.y) / unit]
-		draw_string(Fonts.regular(), pos + Vector2(8.0, -8.0), coordinate, HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.label_small, Color(accent, 0.48 if is_active else 0.28))
-	pass
-
-
-func draw_projection_dashes(from: Vector2, to: Vector2, color: Color) -> void:
-	var distance := from.distance_to(to)
-	if distance <= 0.1:
-		return
-	var direction := (to - from) / distance
-	var cursor := 0.0
-	while cursor < distance:
-		var segment_end := minf(cursor + 6.0, distance)
-		draw_line(from + direction * cursor, from + direction * segment_end, color, 1.0, true)
-		cursor += 12.0
-	pass
-
-
-func draw_origin(center: Vector2) -> void:
-	if seals.is_empty():
-		var breath := 0.5 + 0.5 * sin(elapsed * 2.2)
-		var accent := ThemeColor.accent_theme_color()
-		draw_circle(center, 2.0 + breath * 1.5, Color(accent, 0.65))
-		draw_arc(center, 10.0 + breath * 5.0, 0.0, TAU, 32, Color(accent, 0.10), 1.0, true)
-	pass
-
-
-func draw_seal(seal: GeometrySeal, center: Vector2, radius: float) -> void:
-	var growth := seal.growth
-	var settle := seal.settle
-	var sides := seal.sides
-	var base_rotation := seal.rotation
-	var accent := ThemeColor.accent_theme_color()
-	var answer_energy := seal.answer_energy
-	var guide_alpha := (1.0 - settle * 0.82) * (0.12 + reasoning_energy * 0.12)
-	var guide_progress := clampf(growth * 1.35, 0.0, 1.0)
-	draw_arc(center, radius * 1.14, base_rotation, base_rotation + TAU * guide_progress, 48, Color(accent, guide_alpha), 1.0, true)
-	if growth < 0.12:
-		draw_circle(center, 2.5 + growth * 16.0, Color(accent, 0.7))
-		return
-	var geometry_kind := seal.geometry_kind
-	if geometry_kind >= GeometryKind.ELLIPSE:
-		draw_analytic_geometry(seal, center, radius, smoothstep(0.12, 1.0, growth))
-		for motif: ToolMotif in seal.motifs:
-			draw_tool_motif(motif, center, radius, sides, base_rotation)
-		return
-	var points := polygon_points(center, radius, sides, base_rotation)
-	var closed := PackedVector2Array(points)
-	closed.append(points[0])
-	var outline_growth := smoothstep(0.12, 0.82, growth)
-	var visible_outline := partial_polyline(closed, outline_growth)
-	if visible_outline.size() >= 2:
-		draw_polyline(visible_outline, Color(accent, 0.028), 4.5, true)
-		draw_polyline(visible_outline, Color(accent, 0.62 + settle * 0.16), 1.2, true)
-	for vertex_index in range(points.size()):
-		var reveal := clampf(outline_growth * float(sides) - float(vertex_index), 0.0, 1.0)
-		if reveal > 0.0:
-			draw_circle(points[vertex_index], 1.35 + reveal * 0.9, Color(accent, 0.58 * reveal))
-	var complexity := seal.complexity
-	if complexity > 0 and growth > 0.58:
-		draw_inner_geometry(seal, center, radius, points, smoothstep(0.58, 1.0, growth))
-	elif complexity == 0 and growth > 0.72:
-		var center_growth := smoothstep(0.72, 1.0, growth)
-		draw_circle(center, 2.2 + center_growth * 1.8, Color(accent, 0.46 * center_growth))
-	if settle > 0.0:
-		var fill := PackedColorArray([Color(accent, (0.012 + answer_energy * 0.018) * settle)])
-		draw_polygon(points, fill)
-	for motif: ToolMotif in seal.motifs:
-		draw_tool_motif(motif, center, radius, sides, base_rotation)
-	pass
-
-
-func draw_analytic_geometry(seal: GeometrySeal, center: Vector2, radius: float, growth: float) -> void:
-	var kind := seal.geometry_kind
-	var base_rotation := seal.rotation
-	var variant := seal.index
-	var points := analytic_curve_points(kind, center, radius, base_rotation, growth, variant)
-	if points.size() < 2:
-		return
-	var accent := ThemeColor.accent_theme_color()
-	draw_polyline(points, Color(accent, 0.028), 4.5, true)
-	draw_polyline(points, Color(accent, 0.74), 1.2, true)
-	var head := points[points.size() - 1]
-	draw_circle(head, 2.2, Color(accent, 0.76))
-	var settle := seal.settle
-	var construction_alpha := 0.18 * (1.0 - settle * 0.72)
-	match kind:
-		GeometryKind.ELLIPSE:
-			var axis := Vector2.from_angle(base_rotation)
-			var focus_distance := radius * sqrt(1.0 - 0.62 * 0.62)
-			draw_dashed_segment(center - axis * focus_distance, center + axis * focus_distance, Color(accent, construction_alpha))
-			draw_circle(center - axis * focus_distance, 2.2, Color(accent, construction_alpha * 2.0))
-			draw_circle(center + axis * focus_distance, 2.2, Color(accent, construction_alpha * 2.0))
-		GeometryKind.PARABOLA:
-			var local_focus := Vector2(0.0, -radius * 0.22).rotated(base_rotation)
-			draw_circle(center + local_focus, 2.4, Color(accent, construction_alpha * 2.0))
-			draw_dashed_segment(center + Vector2(-radius, radius * 0.42).rotated(base_rotation), center + Vector2(radius, radius * 0.42).rotated(base_rotation), Color(accent, construction_alpha))
-		GeometryKind.ROSE, GeometryKind.LISSAJOUS, GeometryKind.SPIRAL:
-			draw_line(center - Vector2(radius * 0.18, 0.0), center + Vector2(radius * 0.18, 0.0), Color(accent, construction_alpha), 1.0)
-			draw_line(center - Vector2(0.0, radius * 0.18), center + Vector2(0.0, radius * 0.18), Color(accent, construction_alpha), 1.0)
-	pass
-
-
-func draw_dashed_segment(from: Vector2, to: Vector2, color: Color) -> void:
-	var distance := from.distance_to(to)
-	if distance <= 0.1:
-		return
-	var direction := (to - from) / distance
-	for start in range(0, ceili(distance), 9):
-		var segment_start := float(start)
-		var segment_end := minf(segment_start + 4.5, distance)
-		draw_line(from + direction * segment_start, from + direction * segment_end, color, 1.0, true)
-	pass
-
-
-static func analytic_curve_points(kind: int, center: Vector2, radius: float, base_rotation: float, growth: float, variant: int) -> PackedVector2Array:
-	var points := PackedVector2Array()
-	var steps := maxi(2, ceili(96.0 * clampf(growth, 0.0, 1.0)))
-	for step in range(steps):
-		var amount := float(step) / 95.0
-		var local := Vector2.ZERO
-		match kind:
-			GeometryKind.ELLIPSE:
-				var angle := amount * TAU
-				local = Vector2(cos(angle) * radius, sin(angle) * radius * 0.62)
-			GeometryKind.PARABOLA:
-				var u := lerpf(-1.0, 1.0, amount)
-				local = Vector2(u * radius, (u * u - 0.46) * radius * 0.72)
-			GeometryKind.ROSE:
-				var angle := amount * TAU
-				var petals := 3.0 + float(variant % 4)
-				local = Vector2.from_angle(angle) * radius * cos(petals * angle)
-			GeometryKind.LISSAJOUS:
-				var time := amount * TAU
-				var frequency_x := 2.0 + float(variant % 3)
-				var frequency_y := 3.0 + float((variant + 1) % 4)
-				local = Vector2(sin(frequency_x * time + PI * 0.5), sin(frequency_y * time)) * radius * 0.82
-			GeometryKind.SPIRAL:
-				var angle := amount * TAU * 3.4
-				local = Vector2.from_angle(angle) * radius * amount
-		points.append(center + local.rotated(base_rotation))
-	return points
-
-
-func draw_construction_formula(seal: GeometrySeal, center: Vector2, radius: float) -> void:
-	var growth := seal.growth
-	if growth <= 0.0:
-		return
-	var settle := seal.settle
-	# Completed formulas remain as quiet proof annotations instead of disappearing.
-	var fade := lerpf(1.0, 0.38, smoothstep(0.05, 0.72, settle))
-	var index := seal.index
-	var sides := seal.sides
-	var shape_formula := geometry_formula(seal.geometry_kind, sides)
-	var shape_reveal := clampf(growth / 0.82, 0.0, 1.0)
-	var shape_text := reveal_formula(shape_formula, shape_reveal)
-	var formula_width := 330.0
-	var rect: Rect2 = formula_layout.get(index, Rect2(center + Vector2(radius + 12.0, -12.5), Vector2(formula_width, 25.0)))
-	var x := rect.position.x + 7.0
-	var y := rect.position.y + 17.0
-	var accent := ThemeColor.accent_theme_color()
-	var label_anchor := Vector2(clampf(center.x, rect.position.x, rect.end.x), clampf(center.y, rect.position.y, rect.end.y))
-	var to_label := label_anchor - center
-	if to_label.length() > radius + 8.0:
-		var leader_start := center + to_label.normalized() * radius
-		draw_line(leader_start, label_anchor, Color(accent, 0.14 * fade), 0.7, true)
-		draw_circle(label_anchor, 1.5, Color(accent, 0.30 * fade))
-	draw_line(Vector2(x - 7.0, y - 17.0), Vector2(x - 7.0, y + 8.0), Color(accent, 0.42 * fade), 1.0)
-	if not shape_text.is_empty():
-		draw_string(Fonts.medium(), Vector2(x, y), shape_text, HORIZONTAL_ALIGNMENT_LEFT, formula_width, Typography.label_small, Color(accent, 0.82 * fade))
-	pass
-
-
-static func reveal_formula(formula: String, amount: float) -> String:
-	var count := clampi(int(ceil(float(formula.length()) * amount)), 0, formula.length())
-	if count == 0:
-		return ""
-	return formula.substr(0, count) + ("_" if count < formula.length() else "")
-
-
-static func geometry_formula(kind: int, sides: int) -> String:
-	match kind:
-		GeometryKind.STAR:
-			var step := 2 if sides % 2 == 1 else maxi(2, sides / 2 - 1)
-			return "{%d/%d}:  k -> (k + %d) mod %d" % [sides, step, step, sides]
-		GeometryKind.ROSETTE:
-			return "(x - a_k)^2 + (y - b_k)^2 = (r / 2)^2"
-		GeometryKind.RADIAL:
-			return "L_k(t) = (1 - t) P_n + t v_k"
-		GeometryKind.NESTED:
-			return "v_(k,j) = P_n + lambda_j (v_k - P_n)"
-		GeometryKind.WEAVE:
-			return "C_k = segment(v_k, v_((k+s) mod %d))" % sides
-		GeometryKind.ELLIPSE:
-			return "f(θ) = P + (a cos(θ), b sin(θ))"
-		GeometryKind.PARABOLA:
-			return "f(x) = a x^2 + b x + c"
-		GeometryKind.ROSE:
-			return "r(θ) = a cos(kθ)"
-		GeometryKind.LISSAJOUS:
-			return "x = A sin(a t + delta),  y = B sin(b t)"
-		GeometryKind.SPIRAL:
-			return "r(θ) = a + bθ"
-	return "v_k = P_n + r (cos(2πk / m), sin(2πk / m))"
-
-
-func draw_inner_geometry(seal: GeometrySeal, center: Vector2, radius: float, points: PackedVector2Array, growth: float) -> void:
-	match seal.geometry_kind:
-		GeometryKind.STAR:
-			draw_star_geometry(seal, center, radius, points, growth)
-		GeometryKind.ROSETTE:
-			draw_rosette_geometry(center, radius, points, growth)
-		GeometryKind.RADIAL:
-			draw_radial_geometry(center, radius, points, growth)
-		GeometryKind.NESTED:
-			draw_nested_geometry(seal, center, radius, growth)
-		GeometryKind.WEAVE:
-			draw_weave_geometry(center, points, growth)
-	var complexity := seal.complexity
-	var accent := ThemeColor.accent_theme_color()
-	if complexity >= 3:
-		var secondary_growth := smoothstep(0.28, 1.0, growth)
-		draw_arc(center, radius * 0.34, seal.rotation, seal.rotation + TAU * secondary_growth, 32, Color(accent, 0.24), 1.0, true)
-	if complexity >= 4:
-		# Mature seals combine two construction grammars instead of merely adding more sides.
-		draw_radial_geometry(center, radius * 0.72, points, smoothstep(0.42, 1.0, growth))
-		var core := polygon_points(center, radius * 0.26, maxi(3, seal.sides - 2), -seal.rotation * 0.5)
-		core.append(core[0])
-		var visible_core := partial_polyline(core, smoothstep(0.55, 1.0, growth))
-		if visible_core.size() >= 2:
-			draw_polyline(visible_core, Color(accent, 0.42), 1.1, true)
-	pass
-
-
-func draw_star_geometry(seal: GeometrySeal, center: Vector2, radius: float, points: PackedVector2Array, growth: float) -> void:
-	var accent := ThemeColor.accent_theme_color()
-	var sides := seal.sides
-	var step := 2 if sides % 2 == 1 else maxi(2, sides / 2 - 1)
-	var star := PackedVector2Array()
-	var cursor := 0
-	var visited: Dictionary[int, bool] = {}
-	while not visited.has(cursor):
-		visited[cursor] = true
-		star.append(points[cursor])
-		cursor = (cursor + step) % sides
-	star.append(star[0])
-	var visible_star := partial_polyline(star, growth)
-	if visible_star.size() >= 2:
-		draw_polyline(visible_star, Color(accent, 0.035), 6.0, true)
-		draw_polyline(visible_star, Color(accent, 0.32), 1.0, true)
-	var inner_radius := radius * (0.24 + 0.07 * sin(seal.phase * TAU))
-	draw_arc(center, inner_radius, 0.0, TAU * growth, 32, Color(accent, 0.34), 1.2, true)
-	pass
-
-
-func draw_rosette_geometry(center: Vector2, radius: float, points: PackedVector2Array, growth: float) -> void:
-	var accent := ThemeColor.accent_theme_color()
-	var petal_radius := radius * 0.48
-	for index in range(points.size()):
-		var reveal := clampf(growth * float(points.size()) - float(index), 0.0, 1.0)
-		if reveal <= 0.0:
-			continue
-		var petal_center := center.lerp(points[index], 0.48)
-		draw_arc(petal_center, petal_radius, 0.0, TAU * reveal, 28, Color(accent, 0.24 + reveal * 0.12), 1.0, true)
-	draw_arc(center, radius * 0.21, 0.0, TAU * growth, 28, Color(accent, 0.48), 1.4, true)
-	pass
-
-
-func draw_radial_geometry(center: Vector2, radius: float, points: PackedVector2Array, growth: float) -> void:
-	var accent := ThemeColor.accent_theme_color()
-	for index in range(points.size()):
-		var reveal := clampf(growth * float(points.size()) - float(index), 0.0, 1.0)
-		if reveal <= 0.0:
-			continue
-		var inner := center + (points[index] - center) * 0.24
-		draw_line(inner, inner.lerp(points[index], reveal), Color(accent, 0.30), 1.1, true)
-		var next := points[(index + 2) % points.size()]
-		draw_line(inner, inner.lerp(next, reveal * 0.62), Color(accent, 0.16), 1.0, true)
-	draw_circle(center, radius * 0.085 * growth, Color(accent, 0.54))
-	pass
-
-
-func draw_nested_geometry(seal: GeometrySeal, center: Vector2, radius: float, growth: float) -> void:
-	var accent := ThemeColor.accent_theme_color()
-	var sides := seal.sides
-	var base_rotation := seal.rotation
-	for layer in range(3):
-		var reveal := clampf(growth * 3.0 - float(layer), 0.0, 1.0)
-		if reveal <= 0.0:
-			continue
-		var layer_radius := radius * (0.72 - float(layer) * 0.19)
-		var layer_points := polygon_points(center, layer_radius, sides, base_rotation + float(layer) * PI / float(sides))
-		layer_points.append(layer_points[0])
-		var base_visible := partial_polyline(layer_points, reveal)
-		if base_visible.size() >= 2:
-			draw_polyline(base_visible, Color(accent, 0.19 + float(layer) * 0.07), 1.0, true)
-	pass
-
-
-func draw_weave_geometry(center: Vector2, points: PackedVector2Array, growth: float) -> void:
-	var accent := ThemeColor.accent_theme_color()
-	var chord_count := points.size() * 2
-	for chord in range(chord_count):
-		var reveal := clampf(growth * float(chord_count) - float(chord), 0.0, 1.0)
-		if reveal <= 0.0:
-			continue
-		var from := points[chord % points.size()]
-		var offset := 2 + chord % maxi(2, points.size() - 3)
-		var to := points[(chord + offset) % points.size()]
-		var midpoint := from.lerp(to, 0.5).lerp(center, 0.18 if chord % 2 == 0 else -0.12)
-		draw_line(from, from.lerp(midpoint, minf(reveal * 2.0, 1.0)), Color(accent, 0.20), 1.0, true)
-		if reveal > 0.5:
-			draw_line(midpoint, midpoint.lerp(to, (reveal - 0.5) * 2.0), Color(accent, 0.30), 1.0, true)
-	pass
-
-
-func draw_tool_motif(motif: ToolMotif, center: Vector2, radius: float, sides: int, base_rotation: float) -> void:
-	var slot := motif.slot
-	var angle := base_rotation + float(slot) * GOLDEN_ANGLE
-	var edge := center + Vector2.from_angle(angle) * radius * 0.78
-	var growth := motif.growth
-	var state := motif.state
-	var color := ThemeColor.accent_theme_color() if state != ToolState.FAILED else Colors.error
-	var from := center.lerp(edge, growth)
-	if state == ToolState.FAILED:
-		var normal := (edge - center).normalized().orthogonal() * radius * 0.08
-		draw_line(center, center.lerp(edge, growth * 0.46), Color(color, 0.50), 1.3, true)
-		draw_line(center.lerp(edge, growth * 0.58) + normal, from, Color(color, 0.62), 1.3, true)
-		if growth > 0.8:
-			draw_line(edge - Vector2(3.5, 3.5), edge + Vector2(3.5, 3.5), color, 1.4, true)
-			draw_line(edge + Vector2(-3.5, 3.5), edge + Vector2(3.5, -3.5), color, 1.4, true)
-		return
-	draw_line(center, from, Color(color, 0.30 if state == ToolState.SUCCESS else 0.52), 1.2, true)
-	if growth > 0.82:
-		var pulse := motif.pulse
-		draw_circle(edge, 2.6 + pulse * 5.0, Color(color, 0.72 - pulse * 0.25))
-		if state == ToolState.SUCCESS:
-			var next_angle := base_rotation + float((slot + 2) % sides) * TAU / float(sides)
-			var chord_end := center + Vector2.from_angle(next_angle) * radius * 0.72
-			draw_line(edge, edge.lerp(chord_end, growth), Color(color, 0.24), 1.0, true)
-	pass
-
-
-func draw_completion_wave(center: Vector2) -> void:
-	var color := Colors.error if ended_with_error else ThemeColor.accent_theme_color()
-	var max_radius := center.length()
-	var radius := max_radius * completion
-	var alpha := sin(completion * PI) * 0.48
-	draw_arc(center, radius, 0.0, TAU, 96, Color(color, alpha), 2.2, true)
-	draw_arc(center, radius * 0.93, 0.0, TAU, 96, Color(color, alpha * 0.18), 12.0, true)
-	for index in range(seals.size()):
-		var pos := seal_position(index, center)
-		var hit := clampf(1.0 - absf(pos.distance_to(center) - radius) / 54.0, 0.0, 1.0)
-		if hit > 0.0:
-			draw_circle(pos, 4.0 + hit * 5.0, Color(color, hit * 0.44))
-	pass
-
-
-func finish_active_seal() -> void:
-	if active_seal == null:
-		return
-	active_seal.state = SealState.COMPLETE
-	for motif: ToolMotif in active_seal.motifs:
-		if motif.state == ToolState.RUNNING:
-			motif.state = ToolState.SUCCESS
-	active_seal = null
-	active_tools.clear()
-	queue_redraw()
-	pass
-
-
-func ensure_seal() -> void:
-	if active_seal == null and seals.size() < MAX_SEALS:
-		on_turn_start(0)
-	pass
-
-
-func seal_position(index: int, center: Vector2) -> Vector2:
-	if index == 0:
-		return center
-	var min_dimension := minf(size.x, size.y)
-	var normalized := sqrt(float(index) / float(MAX_SEALS - 1))
-	var radius := normalized * min_dimension * 0.47
-	var angle := -PI * 0.5 + float(index) * GOLDEN_ANGLE
-	var squash := clampf(size.y / maxf(size.x, 1.0) * 1.18, 0.68, 1.0)
-	return center + Vector2(cos(angle) * radius / squash, sin(angle) * radius * squash)
-
-
-func seal_radius(index: int) -> float:
-	var min_dimension := minf(size.x, size.y)
-	var base := clampf(min_dimension * 0.052, 25.0, 62.0)
-	return base * (1.12 if index == 0 else 1.0 - minf(float(index), 48.0) * 0.0025)
-
-
-func coordinate_spacing() -> float:
-	return clampf(minf(size.x, size.y) * 0.072, 44.0, 76.0)
+func in_history(seal: GeometrySeal) -> bool:
+	return focus != null and seal.turn < focus.turn
 
 
 static func make_seal(turn: int, index: int) -> GeometrySeal:
-	return GeometrySeal.new(turn, index)
+	var seal := GeometrySeal.new()
+	seal.turn = turn
+	seal.index = index
+	var ordinal := turn - 1
+	var cycle := ordinal / SIDE_SEQUENCE.size()
+	var phase := (ordinal + 5 * cycle) % SIDE_SEQUENCE.size()
+	seal.sides = SIDE_SEQUENCE[phase]
+	seal.complexity = complexity_for_index(ordinal)
+	seal.geometry_kind = geometry_kind_for(ordinal)
+	if seal.geometry_kind == GeometryKind.STAR and seal.sides < 5:
+		seal.geometry_kind = GeometryKind.RADIAL
+	var windings := ALTERNATE_WINDINGS if cycle % 2 == 1 else WINDINGS
+	var p := windings[seal.sides - 3]
+	var weave := (WEAVES[phase] + cycle) % 6
+	if weave in [2, 3] and p > 2:
+		p = seal.sides - p
+	var rotation := -PI * 0.5 + fmod(float(ordinal) * GOLDEN_ANGLE, TAU)
+	seal.form = Vector4(p, p - seal.sides, weave, rotation)
+	seal.paths = Drawing.Curves.construction_paths(seal.geometry_kind, seal.sides)
+	return seal
 
 
 static func complexity_for_index(index: int) -> int:
@@ -736,35 +385,135 @@ static func complexity_for_index(index: int) -> int:
 		return 1
 	if index < 16:
 		return 2
-	if index < 32:
-		return 3
-	return 4
+	return 3 if index < 32 else 4
 
 
-static func geometry_kind_for(index: int, complexity: int) -> int:
-	match complexity:
-		0:
-			return GeometryKind.RADIAL
-		1:
-			return GeometryKind.RADIAL if index % 2 == 0 else GeometryKind.NESTED
-		2:
-			const DEVELOPING_KINDS: Array[int] = [GeometryKind.ELLIPSE, GeometryKind.STAR, GeometryKind.PARABOLA, GeometryKind.NESTED]
-			return DEVELOPING_KINDS[index % DEVELOPING_KINDS.size()]
-		3:
-			const PARAMETRIC_KINDS: Array[int] = [GeometryKind.ROSE, GeometryKind.LISSAJOUS, GeometryKind.SPIRAL, GeometryKind.WEAVE, GeometryKind.ROSETTE]
-			return PARAMETRIC_KINDS[index % PARAMETRIC_KINDS.size()]
-	const MATURE_KINDS: Array[int] = [GeometryKind.ELLIPSE, GeometryKind.PARABOLA, GeometryKind.ROSE, GeometryKind.LISSAJOUS, GeometryKind.SPIRAL]
-	return MATURE_KINDS[index % MATURE_KINDS.size()]
+static func geometry_kind_for(index: int) -> GeometryKind:
+	const K := GeometryKind
+	const SEQUENCE: Array[GeometryKind] = [
+		K.RADIAL, K.NESTED, K.STAR, K.ROSETTE, K.WEAVE, K.NESTED, K.ROSE, K.LISSAJOUS,
+		K.ELLIPSE, K.STAR, K.PARABOLA, K.SPIRAL, K.RADIAL, K.WEAVE, K.ROSETTE, K.ROSE,
+	]
+	var cycle := index / SEQUENCE.size()
+	return SEQUENCE[(index + 3 * cycle) % SEQUENCE.size()]
 
 
-static func partial_polyline(points: PackedVector2Array, amount: float) -> PackedVector2Array:
-	if points.size() < 2 or amount <= 0.0:
-		return PackedVector2Array()
-	var scaled := clampf(amount, 0.0, 1.0) * float(points.size() - 1)
-	var complete_segments := mini(int(floor(scaled)), points.size() - 1)
-	var result := PackedVector2Array()
-	for index in range(complete_segments + 1):
-		result.append(points[index])
-	if complete_segments < points.size() - 1:
-		result.append(points[complete_segments].lerp(points[complete_segments + 1], scaled - float(complete_segments)))
-	return result
+static func geometry_formula(kind: int, sides: int) -> String:
+	match kind:
+		GeometryKind.STAR:
+			return "{%d / 2}" % sides
+		GeometryKind.ROSETTE:
+			return "ρ = r/2"
+		GeometryKind.RADIAL:
+			return "Δθ = 2π/%d" % sides
+		GeometryKind.NESTED:
+			return "rₖ = r · qᵏ"
+		GeometryKind.WEAVE:
+			return "θ = −%dφ" % (sides - 1)
+		GeometryKind.ELLIPSE:
+			return "x²/a² + y²/b² = 1"
+		GeometryKind.PARABOLA:
+			return "y = ax² + c"
+		GeometryKind.ROSE:
+			return "r = cos(%dθ)" % sides
+		GeometryKind.LISSAJOUS:
+			return "a : b = %d : %d" % [sides - 1, sides]
+		GeometryKind.SPIRAL:
+			return "r = bθ"
+	return ""
+
+
+## Reserve each impression and caption on the first frame. The two wings
+## run vertically in a portrait window. New turns never move an older proof.
+func prepare_formula_layout(origin: Vector2) -> void:
+	if board_size != Vector2.ZERO:
+		return
+	board_size = size
+	var portrait := size.y > size.x
+	var span := minf(size.x, size.y)
+	var length := maxf(size.x, size.y)
+	var arrow_margin := clampf(length * 0.035, 20.0, 76.0)
+	var extent := minf(maxf(length * 0.46, length * 0.5 - arrow_margin), span * 1.06)
+	compass_radius = minf(0.368 * span, extent * 0.59)
+	var caption_size := Vector2(2.05 * compass_radius, 1.6 * Typography.title_small)
+	caption_area = Rect2(origin + Vector2.DOWN * compass_radius * 1.19 - caption_size * 0.5, caption_size)
+	var inside := compass_radius * (1.30 if portrait else 1.12)
+	var space := extent - inside
+	positions.resize(MAX_SEALS)
+	radii.resize(MAX_SEALS)
+	var widths: Array[float] = [0.34, 0.28, 0.22, 0.16]
+	var rows: Array[int] = [3, 5, 9, 15]
+	var index := 0
+	var label_widths := PackedFloat32Array()
+	for tier in rows.size():
+		var width := space * widths[tier]
+		var stride := span * 0.89 / float(rows[tier])
+		var radius := minf(width * 0.344, stride * 0.299)
+		for row in rows[tier]:
+			var offset := float((row + 1) / 2) * stride * (-1.0 if row % 2 == 0 else 1.0)
+			var bow := space * (0.26 - 0.048 * tier) * pow(offset / (span * 0.45), 2)
+			for direction: float in [-1.0, 1.0]:
+				var along := (inside + width * 0.5 - bow) * direction
+				var across := offset * direction
+				var pos := origin + (Vector2(across, along) if portrait else Vector2(along, across))
+				positions[index] = pos
+				radii[index] = radius
+				label_widths.append((stride if portrait else width) * 0.94)
+				index += 1
+		inside += width
+	var occupied: Array[Rect2] = []
+	for slot in MAX_SEALS:
+		var label := find_formula_rect(positions[slot], radii[slot], occupied, label_widths[slot])
+		formula_layout[slot] = label
+		if label.has_area():
+			occupied.append(label)
+	pass
+
+
+func find_formula_rect(center: Vector2, radius: float, occupied: Array[Rect2], width: float = 140.0) -> Rect2:
+	var height := float(Typography.label_small) * 1.55
+	var extent := Vector2(minf(width, size.x), minf(height, size.y))
+	var distance := radius * 1.23 + height * 0.70
+	var offset := Vector2(0.0, distance)
+	for anchor: Vector2 in [center + offset, center - offset]:
+		var pos := (anchor - extent * 0.5).clamp(Vector2.ZERO, size - extent)
+		var candidate := Rect2(pos, extent)
+		var clear := not overlaps_construction(candidate)
+		for other in occupied:
+			if candidate.intersects(other):
+				clear = false
+				break
+		if clear:
+			return candidate
+	return Rect2(center, Vector2.ZERO)
+
+
+func overlaps_construction(rect: Rect2) -> bool:
+	var origin := board_size * 0.5
+	if caption_area.intersects(rect) or origin.clamp(rect.position, rect.end).distance_to(origin) < compass_radius * 1.08:
+		return true
+	for i in positions.size():
+		var nearest := positions[i].clamp(rect.position, rect.end)
+		if nearest.distance_to(positions[i]) < radii[i] * 1.17 + 2.0:
+			return true
+	return false
+
+
+## Inspect a small proof without taking mouse events away from the chat.
+func update_inspection(pointer: Vector2, delta: float) -> void:
+	var candidate: GeometrySeal
+	if not completing and pointer.distance_to(board_size * 0.5) > compass_radius:
+		for seal in seals:
+			if in_history(seal) and seal != outgoing and pointer.distance_to(positions[seal.index]) < radii[seal.index] * 1.18:
+				candidate = seal
+				break
+	if candidate == null or candidate != inspected:
+		hover_time = 0.0
+		inspection = move_toward(inspection, 0.0, delta * 6.0)
+		if inspection == 0.0:
+			inspected = candidate
+	else:
+		hover_time += delta
+		if hover_time > 0.22:
+			inspection = move_toward(inspection, 1.0, delta * 4.0)
+	pass

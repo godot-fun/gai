@@ -1,0 +1,109 @@
+﻿extends Sprite2D
+
+## One orthographic depth buffer for the live knot. On handoff the old knot
+## narrows into gold wire. The 2D pen carries that wire to its impression,
+## freeing the same mesh for the next knot before its petals open.
+const SILK := preload("Silk.gdshader")
+const OCCLUSION := preload("Occlusion.gdshader")
+const VEIL := preload("Veil.gdshader")
+const MAX_SAMPLES := 2304
+const FIELD := 2.16
+const HANDOFF := 0.31
+
+var world := SubViewport.new()
+var loom := MeshInstance3D.new()
+var camera := Camera3D.new()
+var veil := ShaderMaterial.new()
+var occlusion := ShaderMaterial.new()
+var current: ShaderMaterial
+var previous: ShaderMaterial
+
+
+func setup(stage: SubViewport, active: ShaderMaterial, departing: ShaderMaterial) -> void:
+	current = active
+	previous = departing
+	world.own_world_3d = true
+	world.transparent_bg = true
+	world.gui_disable_input = true
+	world.handle_input_locally = false
+	world.size = Vector2i(2, 2)
+	world.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	stage.add_child(world)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.position.z = 4.0
+	camera.size = FIELD
+	camera.near = 2.6
+	camera.far = 5.4
+	world.add_child(camera)
+	var grid := PlaneMesh.new()
+	grid.subdivide_width = 863
+	grid.subdivide_depth = 31
+	loom.mesh = grid
+	loom.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	loom.custom_aabb = AABB(-Vector3.ONE * 1.2, Vector3.ONE * 2.4)
+	world.add_child(loom)
+
+	# Shade only the crossings inside the resolved silhouette.
+	occlusion.shader = OCCLUSION
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2, 2)
+	var shade := MeshInstance3D.new()
+	shade.mesh = quad
+	shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shade.material_override = occlusion
+	shade.custom_aabb = loom.custom_aabb
+	world.add_child(shade)
+	veil.shader = VEIL
+	material = veil
+	texture = world.get_texture()
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	show_behind_parent = true
+	pass
+
+
+func sync_palette(night: bool) -> void:
+	veil.set_shader_parameter("night", night)
+	occlusion.set_shader_parameter("strength", 1.0 if night else 0.62)
+	pass
+
+
+func reset() -> void:
+	visible = false
+	world.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	world.size = Vector2i(2, 2)
+	pass
+
+
+## Align four texture samples with each screen pixel. Fractional downscales
+## make fine parallel threads shimmer, especially on slow camera moves.
+func fit(radius: float) -> void:
+	var span := ceili(radius * FIELD * 0.5) * 2
+	var samples := 2 if span * 2 <= MAX_SAMPLES else 1
+	world.msaa_3d = Viewport.MSAA_2X if samples == 2 else Viewport.MSAA_4X
+	world.size = Vector2i.ONE * mini(span * samples, MAX_SAMPLES)
+	camera.size = float(span) / radius
+	veil.set_shader_parameter("field", camera.size)
+	pass
+
+
+func advance(center: Vector2, radius: float, growth: float, lens: float, finish: float,
+		flight: MultiMeshInstance2D, old_radius: float) -> void:
+	var departing := flight.visible and growth < HANDOFF
+	var show_silk := departing or (growth >= HANDOFF and finish < 0.61)
+	if visible != show_silk:
+		visible = show_silk
+		world.render_target_update_mode = SubViewport.UPDATE_ALWAYS if visible else SubViewport.UPDATE_DISABLED
+	if not visible:
+		return
+	var ink := previous if departing else current
+	if loom.material_override != ink:
+		loom.material_override = ink
+	var collapse := smoothstep(0.0, HANDOFF, growth) if departing else 0.0
+	var opening := smoothstep(HANDOFF, 0.57, growth)
+	var fade := 1.0 - collapse if departing else opening
+	position = flight.position if departing else center
+	scale = Vector2.ONE * camera.size * (old_radius if departing else radius) / world.size.x
+	ink.set_shader_parameter("release", collapse)
+	veil.set_shader_parameter("aperture", 0.148 + 0.18*lens)
+	veil.set_shader_parameter("opacity", fade * (1.0 - smoothstep(0.37, 0.61, finish)))
+	pass

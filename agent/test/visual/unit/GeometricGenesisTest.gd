@@ -42,6 +42,10 @@ func seal_count_is_bounded_test() -> void:
 		effect.on_turn_start(1)
 		effect.on_turn_end(1)
 	assert(effect.seals.size() == GeometricGenesis.MAX_SEALS)
+	assert(effect.turn_serial == GeometricGenesis.MAX_SEALS + 8)
+	assert(effect.seals[0].turn == GeometricGenesis.MAX_SEALS + 1)
+	assert(effect.focus == effect.seals[7])
+	assert(effect.seals[8].turn == 9)
 	effect.free()
 	pass
 
@@ -81,13 +85,30 @@ func coordinate_plane_reveals_before_geometry_test() -> void:
 	assert(effect.seals[0].growth == 0.0)
 	effect._process(GeometricGenesis.COORDINATE_REVEAL_SECONDS * 0.2)
 	assert(effect.seals[0].growth > 0.0)
+	var single_step := GeometricGenesis.new()
+	single_step.on_turn_start(1)
+	single_step._process(GeometricGenesis.COORDINATE_REVEAL_SECONDS * 0.6)
+	assert(is_equal_approx(single_step.focus.growth, effect.focus.growth))
+	single_step.free()
 	effect.free()
 	pass
 
 
 func completed_formula_remains_visible_test() -> void:
-	var settled_fade := lerpf(1.0, 0.38, smoothstep(0.05, 0.72, 1.0))
-	assert(settled_fade > 0.0)
+	var effect := GeometricGenesis.new()
+	effect.size = Vector2(1920, 1080)
+	effect.prepare_formula_layout(effect.size * 0.5)
+	effect.on_turn_start(1)
+	var first := effect.focus
+	effect.on_turn_end(1)
+	effect.on_turn_start(1)
+	effect._process(2.0)
+	var label := effect.formula_layout[first.index]
+	var formula := GeometricGenesis.geometry_formula(first.geometry_kind, first.sides)
+	var text_width := Fonts.code().get_string_size(formula, HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.label_small).x
+	assert(label.has_area() and label.size.x >= text_width)
+	assert(effect.outgoing == null and effect.seals[first.index] == first)
+	effect.free()
 	pass
 
 
@@ -114,5 +135,343 @@ func existing_formula_layout_stays_stable_test() -> void:
 	effect.prepare_formula_layout(effect.size * 0.5)
 	assert(effect.formula_layout[0] == first_rect)
 	assert(effect.formula_layout.has(1))
+	effect.free()
+	pass
+
+
+func tools_in_different_sessions_can_share_ids_test() -> void:
+	var effect := GeometricGenesis.new()
+	effect.on_tool_execution_start(1, "same", "read", {})
+	var first := effect.focus.motifs[0]
+	effect.on_turn_start(2)
+	effect.on_tool_execution_start(2, "same", "read", {})
+	effect.on_tool_execution_start(2, "same", "read", {})
+	var second := effect.focus.motifs[0]
+	assert(effect.focus.motifs.size() == 1 and effect.active_tools.size() == 2)
+	effect.on_tool_execution_end(1, "same", "read", AgentToolResult.error("late"))
+	assert(first.state == GeometricGenesis.ToolState.FAILED)
+	assert(second.state == GeometricGenesis.ToolState.RUNNING)
+	effect.on_session_detached(1)
+	assert(effect.active_seal == effect.focus)
+	effect.on_session_detached(2)
+	assert(second.state == GeometricGenesis.ToolState.STOPPED)
+	assert(effect.active_tools.is_empty() and effect.active_seal == null)
+	assert(second.intensity() > 0.0)
+	effect._process(0.5)
+	assert(second.intensity() == 0.0)
+	effect.free()
+	pass
+
+
+func evicted_tools_no_longer_receive_results_test() -> void:
+	var effect := GeometricGenesis.new()
+	effect.on_turn_start(1)
+	for i in GeometricGenesis.MAX_MOTIFS + 4:
+		effect.on_tool_execution_start(1, str(i), "read", {})
+	var motifs := effect.focus.motifs
+	assert(motifs.size() == GeometricGenesis.MAX_MOTIFS)
+	assert(effect.active_tools.size() == motifs.size())
+	assert(not is_equal_approx(motifs[-1].bearing, motifs[-2].bearing))
+	for i in GeometricGenesis.MAX_SEALS:
+		effect.on_turn_start(1)
+	assert(effect.active_tools.is_empty())
+	effect.on_tool_execution_end(1, "5", "read", AgentToolResult.ok("late"))
+	assert(effect.focus.motifs.is_empty())
+	effect.free()
+	pass
+
+
+func new_agent_can_interrupt_completion_test() -> void:
+	var effect := GeometricGenesis.new()
+	effect.on_message_update(1, "", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(effect.seals.is_empty())
+	effect.on_message_update(1, "a", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(effect.answer_energy > 0.0)
+	await effect.on_agent_end(1, "cancelled")
+	effect._process(GeometricGenesis.COMPLETION_SECONDS * 0.5)
+	assert(effect.ended_with_error and is_equal_approx(effect.completion, 0.5))
+	assert(effect.focus.growth > 0.0)
+	effect.on_agent_start(2)
+	assert(effect.seals.is_empty() and effect.focus == null and effect.outgoing == null)
+	assert(not effect.completing and not effect.ended_with_error and effect.completion == 0.0)
+	effect.on_turn_start(2)
+	assert(effect.focus.turn == 1 and effect.focus.index == 0)
+	effect.free()
+	pass
+
+
+func winding_and_construction_geometry_test() -> void:
+	for i in GeometricGenesis.MAX_SEALS * 2:
+		var seal := GeometricGenesis.make_seal(i + 1, i % GeometricGenesis.MAX_SEALS)
+		var p := int(seal.form.x)
+		var q := -int(seal.form.y)
+		assert(p > 0 and q > 0 and p + q == seal.sides)
+		for divisor in range(2, mini(p, q) + 1):
+			assert(p % divisor != 0 or q % divisor != 0)
+		assert(not seal.paths.is_empty())
+		for path in seal.paths:
+			assert(path.size() >= 2)
+			for point in path:
+				assert(point.is_finite() and point.length() <= 1.04)
+	pass
+
+
+func wings_and_formulas_stay_clear_test() -> void:
+	for bounds: Vector2 in [Vector2(1920, 1080), Vector2(720, 1280), Vector2(832, 832), Vector2(3440, 1440)]:
+		var effect := GeometricGenesis.new()
+		effect.size = bounds
+		effect.prepare_formula_layout(bounds * 0.5)
+		var labels: Array[Rect2] = []
+		for i in GeometricGenesis.MAX_SEALS:
+			var pos := effect.positions[i]
+			var r := effect.radii[i] * 1.16
+			assert(Rect2(Vector2.ZERO, bounds).grow(-r).has_point(pos))
+			assert(pos.distance_to(bounds * 0.5) > effect.compass_radius * 1.05 + r)
+			for j in i:
+				assert(pos.distance_to(effect.positions[j]) > r + effect.radii[j] * 1.16)
+			var label := effect.formula_layout[i]
+			if not label.has_area():
+				continue
+			assert(Rect2(Vector2.ZERO, bounds).encloses(label))
+			assert(not effect.overlaps_construction(label))
+			for other in labels:
+				assert(not other.intersects(label))
+			labels.append(label)
+		effect.free()
+	pass
+
+
+func inspection_only_opens_for_a_settled_seal_test() -> void:
+	var effect := GeometricGenesis.new()
+	effect.size = Vector2(1280, 720)
+	effect.prepare_formula_layout(effect.size * 0.5)
+	effect.on_turn_start(1)
+	effect._process(2.0)
+	effect.on_turn_start(1)
+	var pos := effect.positions[0]
+	effect.update_inspection(pos, 0.3)
+	assert(effect.outgoing == effect.seals[0] and effect.inspected == null)
+	effect._process(1.2)
+	effect.update_inspection(pos, 0.1)
+	effect.update_inspection(pos, 0.1)
+	assert(effect.inspection == 0.0)
+	effect.update_inspection(pos, 0.3)
+	assert(effect.inspected == effect.seals[0] and effect.inspection == 1.0)
+	assert(effect.focus == effect.seals[1])
+	effect.update_inspection(effect.size * 0.5, 0.3)
+	assert(effect.inspected == null and effect.inspection == 0.0)
+	effect.free()
+	pass
+
+
+func portrait_overlay_passes_clicks_and_releases_buffers_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var view := SubViewport.new()
+	view.size = Vector2i(720, 1280)
+	tree.root.add_child(view)
+	var button := Button.new()
+	button.toggle_mode = true
+	button.size = view.size
+	view.add_child(button)
+	var effect := GeometricGenesis.new()
+	view.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.on_agent_start(7)
+	effect.set_visual_visible(true, false)
+	effect.on_turn_start(7)
+	effect._process(2.0)
+	var drawing := effect.drawing
+	assert(drawing.stage.size == view.size)
+	assert(drawing.center.y + drawing.trace_from.y > effect.caption_area.end.y)
+	for down: bool in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.position = drawing.center
+		event.global_position = event.position
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = down
+		view.push_input(event, true)
+	assert(button.button_pressed)
+	effect.set_visual_visible(false, false)
+	assert(not drawing.sheet.visible)
+	assert(drawing.stage.size == Vector2i(2, 2) and drawing.archive.paper.size == Vector2i(2, 2))
+	view.free()
+	pass
+
+
+func star_circuits_and_miniatures_close_test() -> void:
+	const Curves := GeometricGenesis.Drawing.Curves
+	for sides in range(5, 10):
+		var paths := Curves.construction_paths(GeometricGenesis.GeometryKind.STAR, sides)
+		assert(paths.size() == (1 if sides % 2 == 1 else 2))
+		var edges := 0
+		for path in paths:
+			assert(path[0].is_equal_approx(path[-1]))
+			edges += path.size() - 1
+			for i in path.size() - 1:
+				assert(is_equal_approx(path[i].angle_to(path[i+1]), 2.0 * TAU / sides))
+		assert(edges == sides)
+	for turn in range(1, GeometricGenesis.MAX_SEALS + 1):
+		var form := GeometricGenesis.make_seal(turn, turn - 1).form
+		assert(form.z >= 0.0 and form.z < Curves.LOBES.size())
+		for line in Curves.winding_paths(form):
+			assert(line[0].distance_to(line[-1]) < 0.0001)
+			for point in line:
+				assert(point.is_finite() and point.length() < 1.09)
+	pass
+
+
+func impulses_do_not_teleport_the_knot_test() -> void:
+	var effect := GeometricGenesis.new()
+	effect.on_agent_start(1)
+	effect.on_turn_start(1)
+	effect._process(2.0)
+	effect.on_message_complete(1, null)
+	effect.on_tool_execution_start(1, "a", "read", {})
+	var hand := effect.focus.motifs[0]
+	assert(hand.extension(effect.focus.growth) == 0.0)
+	assert(effect.response.z == 0.0)
+	effect._process(1.0 / 60.0)
+	assert(effect.response.y > 0.0 and effect.response.y < effect.answer_energy)
+	assert(effect.response.z > 0.0 and effect.response.z < effect.tool_energy)
+	effect._process(0.45)
+	assert(hand.extension(effect.focus.growth) == 1.0)
+	assert(is_equal_approx(hand.angle_at(1.0), hand.bearing))
+	effect.on_tool_execution_end(1, "a", "read", AgentToolResult.ok("ok"))
+	assert(hand.intensity() == 1.0)
+	effect._process(1.1)
+	assert(hand.intensity() == 0.0)
+	effect.on_agent_start(2)
+	assert(effect.response.y == 0.0 and effect.response.z == 0.0)
+	effect.free()
+	pass
+
+
+func one_depth_buffer_serves_both_turns_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var view := SubViewport.new()
+	view.size = Vector2i(1600, 900)
+	view.disable_3d = true
+	tree.root.add_child(view)
+	var effect := GeometricGenesis.new()
+	view.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.set_process(false)
+	effect.on_agent_start(5)
+	effect.set_visual_visible(true, false)
+	effect.on_turn_start(5)
+	effect._process(0.25)
+	var silk := effect.drawing.silk
+	assert(not silk.visible and silk.world.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	assert(effect.drawing.archive.modulate.a == 0.0)
+	effect._process(1.8)
+	assert(effect.drawing.archive.modulate.a == 1.0)
+	assert(silk.visible and silk.loom.material_override == silk.current)
+	assert(silk.world.transparent_bg and silk.world.own_world_3d)
+	assert(silk.world.size.x == silk.world.size.y and silk.world.size.x > effect.compass_radius * 2.0)
+	# Allow initial redraws to drain before history becomes necessary.
+	var archive := effect.drawing.archive
+	await tree.process_frame
+	await tree.process_frame
+	assert(archive.paper.size == Vector2i(2, 2))
+	var surface := silk.world
+	var grid := silk.loom.mesh
+	effect.on_turn_start(5)
+	effect._process(0.15)
+	assert(archive.paper.size.x > 2 and archive.paper.size.y > 2)
+	assert(silk.loom.material_override == silk.previous)
+	assert(silk.position.is_equal_approx(effect.drawing.transfer.position))
+	effect._process(0.32)
+	assert(silk.loom.material_override == silk.current)
+	assert(silk.position.is_equal_approx(effect.drawing.center))
+	assert(silk.world == surface and silk.loom.mesh == grid)
+	effect.set_visual_visible(false, false)
+	assert(not silk.visible and silk.world.size == Vector2i(2, 2))
+	assert(silk.world.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	assert(archive.paper.size == Vector2i(2, 2) and archive.cells.is_empty())
+	effect.set_visual_visible(true, false)
+	effect._process(0.5)
+	assert(archive.paper.size.x > 2 and archive.pending.has(0))
+	assert(silk.visible and silk.world == surface)
+	view.free()
+	pass
+
+
+func archive_cells_fit_each_proof_and_formula_test() -> void:
+	var effect := GeometricGenesis.new()
+	var archive := GeometricGenesis.Drawing.Archive.new()
+	var stage := SubViewport.new()
+	archive.setup(effect, stage)
+	for viewport_size: Vector2 in [Vector2(3840, 2160), Vector2(640, 960), Vector2(160, 160)]:
+		effect.on_agent_start(1)
+		effect.size = viewport_size
+		effect.prepare_formula_layout(viewport_size * 0.5)
+		archive.fit()
+		assert(archive.cells.size() == GeometricGenesis.MAX_SEALS)
+		var page := Rect2(Vector2.ZERO, archive.extent)
+		for i in archive.cells.size():
+			var cell := archive.cells[i]
+			assert(page.encloses(cell))
+			assert(cell.size.x > effect.radii[i] * 3.12 and cell.size.y > effect.radii[i] * 3.12)
+			var label := effect.formula_layout[i]
+			if label.has_area():
+				label.position += cell.get_center() - effect.positions[i]
+				assert(cell.encloses(label))
+			for j in i:
+				assert(not cell.intersects(archive.cells[j]))
+	archive.free()
+	stage.free()
+	effect.free()
+	pass
+
+
+func rapid_turns_complete_the_current_flight_test() -> void:
+	var effect := GeometricGenesis.new()
+	effect.on_agent_start(7)
+	effect.on_turn_start(7)
+	effect._process(2.0)
+	effect.on_turn_start(7)
+	effect._process(4.0 / 60.0)
+	var opening := effect.focus
+	var progress := opening.growth
+	for session in range(8, 11):
+		effect.on_turn_start(session)
+		effect.on_tool_execution_start(session, "lookup", "read", {})
+		effect.on_turn_end(session)
+	assert(effect.focus == opening and effect.outgoing == effect.seals[0])
+	assert(effect.queued == effect.seals[4] and effect.active_seal == null)
+	effect.on_tool_execution_end(8, "lookup", "read", AgentToolResult.error("late"))
+	assert(effect.seals[2].motifs[0].state == GeometricGenesis.ToolState.FAILED)
+	assert(effect.seals[4].motifs[0].state == GeometricGenesis.ToolState.RUNNING)
+	assert(not effect.in_history(effect.seals[2]))
+	effect._process(0.1)
+	assert(effect.focus == opening and opening.growth > progress)
+	effect._process(0.34)
+	assert(effect.focus == effect.seals[4] and effect.outgoing == opening)
+	assert(effect.queued == null and effect.focus.growth > 0.0)
+	assert(effect.in_history(effect.seals[2]) and effect.in_history(effect.seals[3]))
+	assert(not effect.in_history(effect.focus))
+	effect._process(1.3)
+	assert(effect.outgoing == null and effect.focus.growth == 1.0)
+	effect.free()
+	pass
+
+
+func completion_after_a_burst_keeps_the_latest_formula_test() -> void:
+	var effect := GeometricGenesis.new()
+	effect.on_turn_start(1)
+	effect._process(2.0)
+	effect.on_turn_start(1)
+	for i in GeometricGenesis.MAX_SEALS + 3:
+		effect.on_turn_start(1)
+	var newest := effect.active_seal
+	await effect.on_agent_end(1, "")
+	effect._process(GeometricGenesis.COMPLETION_SECONDS)
+	assert(effect.focus == newest and effect.focus.growth == 1.0)
+	assert(effect.queued == null and effect.outgoing == null)
+	assert(effect.seals.size() == GeometricGenesis.MAX_SEALS)
+	effect.on_agent_start(2)
+	assert(effect.queued == null and effect.draw_rate == GeometricGenesis.DRAW_RATE)
 	effect.free()
 	pass
