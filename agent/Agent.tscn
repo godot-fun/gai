@@ -259,6 +259,18 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
 
+[node name="PinnedPlaceholder" type="PanelContainer" parent="Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList" unique_id=884521906]
+layout_mode = 2
+mouse_filter = 1
+
+[node name="PlaceholderLabel" type="Label" parent="Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList/PinnedPlaceholder" unique_id=884521907]
+layout_mode = 2
+mouse_filter = 2
+text = "Drag a chat here to pin"
+horizontal_alignment = 1
+vertical_alignment = 1
+text_overrun_behavior = 3
+
 [node name="PinnedSeparator" type="HSeparator" parent="Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList" unique_id=884521903]
 layout_mode = 2
 

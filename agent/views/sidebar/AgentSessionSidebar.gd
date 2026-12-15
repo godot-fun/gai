@@ -9,6 +9,9 @@ extends RefCounted
 
 var pinned_header: Label
 var pinned_list: VBoxContainer
+## Hollow slot shown while nothing is pinned; also the drop target for pinning a row.
+var pinned_placeholder: PanelContainer
+var pinned_placeholder_label: Label
 var pinned_separator: HSeparator
 var unpinned_header: Label
 var unpinned_list: VBoxContainer
@@ -32,7 +35,8 @@ func setup(
 	p_unpinned_list: VBoxContainer,
 	p_session_list_scroll: ScrollContainer,
 	p_new_session_button: Button,
-	p_sidebar_panel: PanelContainer
+	p_sidebar_panel: PanelContainer,
+	p_pinned_placeholder: PanelContainer
 ) -> void:
 	pinned_header = p_pinned_header
 	pinned_list = p_pinned_list
@@ -42,6 +46,8 @@ func setup(
 	session_list_scroll = p_session_list_scroll
 	new_session_button = p_new_session_button
 	sidebar_panel = p_sidebar_panel
+	pinned_placeholder = p_pinned_placeholder
+	pinned_placeholder_label = pinned_placeholder.get_node(^"PlaceholderLabel") as Label
 	session_row_drag.setup(session_rows, pinned_list, unpinned_list)
 
 	new_session_button.pressed.connect(on_new_session_pressed)
@@ -66,6 +72,7 @@ func setup(
 	unpinned_header.mouse_filter = Control.MOUSE_FILTER_PASS
 	session_row_drag.bind_list(pinned_list, true)
 	session_row_drag.bind_list(pinned_header, true)
+	session_row_drag.bind_list(pinned_placeholder, true)
 	session_row_drag.bind_list(unpinned_list, false)
 	session_row_drag.bind_list(unpinned_header, false)
 
@@ -120,6 +127,7 @@ func apply_theme() -> void:
 	pinned_header.add_theme_color_override("font_color", Colors.secondary_text)
 	unpinned_header.add_theme_color_override("font_color", Colors.secondary_text)
 	pinned_separator.add_theme_stylebox_override("separator", SessionSidebarTheme.pinned_separator())
+	SessionSidebarTheme.apply_pinned_placeholder(pinned_placeholder, pinned_placeholder_label)
 	# Keep the dense session list quieter than the main chat history.
 	ScrollBarStyle.apply(session_list_scroll.get_v_scroll_bar(), ScrollBarStyle.Thickness.LG)
 	SessionSidebarTheme.apply_new_session_button(new_session_button)
@@ -132,6 +140,7 @@ func apply_locale() -> void:
 	pinned_header.text = I18n.t("agent.sidebar.pinned")
 	unpinned_header.text = I18n.t("agent.sidebar.chats")
 	new_session_button.text = I18n.t("agent.sidebar.new_session")
+	pinned_placeholder_label.text = I18n.t("agent.sidebar.pinned_placeholder")
 	for row: SessionRow in session_rows.values():
 		row.apply_locale()
 	pass
@@ -157,6 +166,8 @@ func reload_sessions() -> void:
 	for session_index: AgentSessionIndexes.SessionIndex in AgentSessionManager.session_indexes.indexes:
 		append_row(session_index.id, session_index.title, false)
 	select_item(AgentSessionManager.active_session_id)
+	# A workspace without any row fires no child signal, so settle the sections here as well.
+	sync_sections()
 	pass
 
 
@@ -209,6 +220,9 @@ func sync_sections() -> void:
 	var has_pinned := pinned_list.get_child_count() > 0
 	var has_unpinned := unpinned_list.get_child_count() > 0
 	pinned_separator.visible = has_pinned and has_unpinned
+	# An empty Pinned section has no row to drop on — the placeholder slot stands in for one.
+	pinned_placeholder.visible = not has_pinned
+	pinned_placeholder.custom_minimum_size = Vector2(0, ControlSize.lg)
 	# An empty Chats list has no row hit target — keep a small drop pad when unpinning is possible.
 	unpinned_list.custom_minimum_size = Vector2(0, ControlSize.lg) if has_pinned and not has_unpinned else Vector2.ZERO
 	pass

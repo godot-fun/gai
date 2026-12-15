@@ -18,6 +18,14 @@ static func pinned_separator() -> StyleBoxLine:
 	return line
 
 
+## Empty Pinned slot: only the muted hint text — no frame, so it reads as a slot of the list.
+static func apply_pinned_placeholder(panel: PanelContainer, label: Label) -> void:
+	panel.add_theme_stylebox_override("panel", StyleBoxCache.empty)
+	label.add_theme_font_size_override("font_size", Typography.label_medium)
+	label.add_theme_color_override("font_color", Colors.secondary_text)
+	pass
+
+
 ## "New Agent" outlined in the theme color, filled while hovered / pressed.
 static func apply_new_session_button(button: Button) -> void:
 	var theme_color: Color = ThemeColor.accent_theme_color()

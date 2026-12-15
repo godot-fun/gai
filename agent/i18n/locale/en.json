@@ -391,6 +391,7 @@
       "new_session": "+ New Agent",
       "default_title": "New Chat",
       "pinned": "Pinned",
+      "pinned_placeholder": "Drag a chat here to pin",
       "chats": "Chats",
       "delete_chat": "Delete chat",
       "chat_title": "Chat title"

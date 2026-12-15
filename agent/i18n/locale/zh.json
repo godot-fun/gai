@@ -391,6 +391,7 @@
       "new_session": "+ 新建智能体",
       "default_title": "新对话",
       "pinned": "已固定",
+      "pinned_placeholder": "拖动对话到此处固定",
       "chats": "对话",
       "delete_chat": "删除对话",
       "chat_title": "对话标题"

@@ -14,6 +14,7 @@ const SUBTITLE: String = "GAI Code Agent"
 @onready var chat_area_panel: Panel = $Root/Body/ChatArea
 @onready var pinned_header: Label = $Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList/PinnedHeader
 @onready var pinned_list: VBoxContainer = $Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList/PinnedList
+@onready var pinned_placeholder: PanelContainer = $Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList/PinnedPlaceholder
 @onready var pinned_separator: HSeparator = $Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList/PinnedSeparator
 @onready var unpinned_header: Label = $Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList/UnpinnedHeader
 @onready var unpinned_list: VBoxContainer = $Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList/UnpinnedList
@@ -86,7 +87,8 @@ func _ready() -> void:
 	trace_log.setup()
 	agent_notification.setup()
 	agent_session_sidebar.setup(pinned_header, pinned_list, pinned_separator,
-			unpinned_header, unpinned_list, session_list_scroll, new_session_button, sidebar_panel)
+			unpinned_header, unpinned_list, session_list_scroll, new_session_button, sidebar_panel,
+			pinned_placeholder)
 	compaction_button.setup(token_usage_wrap)
 	memory_toggle.setup(memory_toggle_button)
 	visuals_button.setup(visuals_button_node)
