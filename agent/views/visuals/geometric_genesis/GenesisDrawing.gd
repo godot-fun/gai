@@ -1,10 +1,12 @@
-﻿extends Node2D
+extends Node2D
 
 ## All ink is drawn into a transparent sheet before compositing over the chat.
 ## Only the moving compass and nib redraw each frame. The wings are retained.
 const Curves := preload("GenesisCurves.gd")
 const Silk := preload("GenesisSilk.gd")
 const Archive := preload("GenesisArchive.gd")
+const RELAY := preload("Relay.gdshader")
+const BLUEPRINT := preload("Blueprint.gdshader")
 const RIBBON := preload("Filigree.gdshader")
 const ORBIT := preload("Orbit.gdshader")
 const TRACERS := preload("Tracers.gdshader")
@@ -18,14 +20,17 @@ const K := GeometricGenesis.GeometryKind
 const DYES: Array[Color] = [
 	Color("1cffe9"), Color("afa0ff"), Color("ff417d"), Color("2bc7ff"),
 	Color("c750ff"), Color("ffbe4a"), Color("57ff9e"),
+	Color("f875df"), Color("b0ecff"), Color("ff653e"), Color("8c68ff"),
 ]
 const SHADOWS: Array[Color] = [
 	Color("783aff"), Color("3b1bcc"), Color("8f12be"), Color("0b45cf"),
 	Color("3723d4"), Color("c81753"), Color("053199"),
+	Color("4632c8"), Color("1644ac"), Color("b1124c"), Color("291ec2"),
 ]
 const GLAZES: Array[Color] = [
 	Color("134fff"), Color("158cf8"), Color("ff6d53"), Color("1b7aff"),
 	Color("dc347e"), Color("ff6726"), Color("0de784"),
+	Color("ff6551"), Color("0bb1d6"), Color("ffb832"), Color("ff64d4"),
 ]
 
 var effect: GeometricGenesis
@@ -38,6 +43,8 @@ var compass := ColorRect.new()
 var orbit_back := ColorRect.new()
 var orbit_front := ColorRect.new()
 var bloom := ColorRect.new()
+var relay: MultiMeshInstance2D
+var blueprint: MultiMeshInstance2D
 var ribbon: MultiMeshInstance2D
 var transfer: MultiMeshInstance2D
 var dust: MultiMeshInstance2D
@@ -82,11 +89,21 @@ func setup(owner_effect: GeometricGenesis) -> void:
 	add_child(orbit_back)
 	add_child(archive)
 	var strip := strip_mesh()
+	blueprint = instances(strip, 30, BLUEPRINT)
 	ribbon = instances(strip, STRANDS, RIBBON)
 	transfer = instances(strip, STRANDS, RIBBON)
 	add_child(silk)
 	add_child(orbit_front)
-	dust = instances(QuadMesh.new(), 2200, TRACERS)
+	var mote := QuadMesh.new()
+	# One batch for fibres, sparks, pen tips and highlights. Each spoke
+	# can carry two tips and two highlights, including both star circuits.
+	var pairs := 2 * int(GeometricGenesis.SIDE_SEQUENCE.max())
+	var fibres := 1600
+	var sparks := 780
+	var groups := Vector3i(fibres, fibres + sparks, fibres + sparks + pairs)
+	relay = instances(mote, groups.z + pairs, RELAY)
+	(relay.material as ShaderMaterial).set_shader_parameter("group_ends", groups)
+	dust = instances(mote, 2200, TRACERS)
 	live_dust = dust.material as ShaderMaterial
 	old_dust = paint(TRACERS)
 
@@ -121,6 +138,8 @@ func setup(owner_effect: GeometricGenesis) -> void:
 func reset() -> void:
 	sheet.visible = false
 	silk.reset()
+	relay.visible = false
+	blueprint.visible = false
 	ribbon.visible = false
 	dust.visible = false
 	transfer.visible = false
@@ -155,7 +174,7 @@ func instances(mesh: Mesh, count: int, shader: Shader) -> MultiMeshInstance2D:
 	layer.show_behind_parent = true
 	layer.multimesh = batch
 	layer.material = paint(shader)
-	if shader == RIBBON:
+	if shader == RIBBON or shader == BLUEPRINT:
 		(layer.material as ShaderMaterial).set_shader_parameter("strands", float(count))
 	add_child(layer)
 	return layer
@@ -201,10 +220,14 @@ func fit_board() -> void:
 	sheet.visible = true
 	compass.size = bounds
 	bloom.size = bounds
+	(bloom.material as ShaderMaterial).set_shader_parameter("span", bounds / radius)
+	(bloom.material as ShaderMaterial).set_shader_parameter("stroke_scale", stroke_scale)
 	silk.fit(radius)
 	for arc: ColorRect in [orbit_back, orbit_front]:
 		arc.size = Vector2(2.56, 2.06) * radius
 		arc.position = center - arc.size * 0.5
+	relay.position = center
+	blueprint.position = center
 	ribbon.position = center
 	dust.position = center
 	for mat in paints:
@@ -240,15 +263,23 @@ func sync_palette() -> void:
 	pass
 
 
+## Offset the eleven inks at the midpoint of the archive so the same
+## polygon and dye do not coincide again within the opening 64 turns.
+static func palette_index(turn: int) -> int:
+	var ordinal := turn - 1
+	return (ordinal + ordinal / (GeometricGenesis.MAX_SEALS / 2)) % DYES.size()
+
+
 func dye_for(seal: GeometricGenesis.GeometrySeal) -> Color:
-	var palette := (seal.turn - 1) % DYES.size()
+	var palette := palette_index(seal.turn)
 	var dye := VisualColor.appearance_color(DYES[palette], 0.0, 1.0, 1.4)
 	return dye.lerp(jade, 0.32 if palette == 0 else 0.07)
 
 
 func set_ink(mat: ShaderMaterial, seal: GeometricGenesis.GeometrySeal) -> void:
-	var palette := (seal.turn - 1) % DYES.size()
+	var palette := palette_index(seal.turn)
 	mat.set_shader_parameter("form", seal.form)
+	mat.set_shader_parameter("entrance", seal.entrance)
 	mat.set_shader_parameter("lobes", Curves.LOBES[int(seal.form.z)])
 	mat.set_shader_parameter("dye", dye_for(seal))
 	mat.set_shader_parameter("shadow", VisualColor.appearance_color(SHADOWS[palette]))
@@ -262,6 +293,21 @@ func refresh_ink() -> void:
 		# The coordinate plane can open before the first turn arrives.
 		next = GeometricGenesis.make_seal(1, 0)
 	var last := effect.outgoing if effect.outgoing != null else next
+	var scatter := bloom.material as ShaderMaterial
+	scatter.set_shader_parameter("dye", dye_for(next))
+	scatter.set_shader_parameter("last_dye", dye_for(last))
+	var handoff := relay.material as ShaderMaterial
+	set_ink(handoff, next)
+	handoff.set_shader_parameter("has_previous", effect.outgoing != null)
+	handoff.set_shader_parameter("last_form", last.form)
+	handoff.set_shader_parameter("last_lobes", Curves.LOBES[int(last.form.z)])
+	handoff.set_shader_parameter("last_dye", dye_for(last))
+	var guide := blueprint.material as ShaderMaterial
+	set_ink(guide, next)
+	guide.set_shader_parameter("inverse_winding", float(next.inverse_winding))
+	# Align sharp corners and extrema with actual vertices of the strip.
+	var intervals := SEGMENTS - SEGMENTS % (4 * next.sides)
+	guide.set_shader_parameter("arc_scale", float(SEGMENTS) / intervals)
 	set_ink(silk.current, next)
 	set_ink(live_dust, next)
 	set_ink(ribbon.material as ShaderMaterial, next)
@@ -311,10 +357,12 @@ func reserve_wings() -> void:
 
 func advance() -> void:
 	var focus := effect.focus
-	var growth := focus.growth if focus != null else 0.0
+	var growth := focus.reveal() if focus != null else 0.0
 	# Multiple sessions may emit turns before the compass opens.
 	var developed := smoothstep(0.54, 0.98, effect.coordinate_reveal)
 	archive.modulate = Color(developed, developed, developed, developed)
+	relay.visible = growth > 0.0 and growth < 0.84 and effect.completion < 0.37
+	blueprint.visible = growth > 0.0 and growth < 0.722 and effect.completion < 0.36
 	ribbon.visible = growth > 0.0
 	transfer.visible = effect.outgoing != null
 	dust.visible = growth > 0.0 or transfer.visible or effect.coordinate_reveal < 1.0
@@ -337,6 +385,9 @@ func advance() -> void:
 		mat.set_shader_parameter("finish", effect.completion)
 		mat.set_shader_parameter("wave_radius", wave_radius)
 		mat.set_shader_parameter("finish_color", finish_color)
+	var scatter := bloom.material as ShaderMaterial
+	scatter.set_shader_parameter("travel", growth)
+	scatter.set_shader_parameter("finish", effect.completion)
 	var dial := compass.material as ShaderMaterial
 	dial.set_shader_parameter("reveal", effect.coordinate_reveal)
 	dial.set_shader_parameter("failed", effect.ended_with_error)
@@ -347,19 +398,26 @@ func advance() -> void:
 	dial.set_shader_parameter("stops", trace_from.lerp(trace_to, smoothstep(0.16, 0.66, growth)))
 	var old_radius := radius
 	if transfer.visible:
-		if growth > 0.54:
+		if growth > 0.54 or (focus.turn > effect.outgoing.turn + 1 and focus.growth > 0.32):
 			archive.queue_redraw()
 		var slot := effect.outgoing.index
-		var arrival := smoothstep(0.10, GeometricGenesis.LANDING, growth)
+		var arrival := focus.flight()
 		transfer.position = transfer_point(slot, arrival)
 		var previous := transfer.material as ShaderMaterial
 		energy.x = effect.outgoing.growth
+		var gesture := focus.entrance
+		gesture.w = growth
 		previous.set_shader_parameter("activity", energy)
+		previous.set_shader_parameter("parting", gesture)
 		silk.previous.set_shader_parameter("activity", energy)
-		old_radius = lerpf(radius, effect.radii[slot], smoothstep(0.0, 0.57, growth))
+		silk.previous.set_shader_parameter("parting", gesture)
+		old_dust.set_shader_parameter("parting", gesture)
+		var lift := 1.0 + 0.036 * sin(PI * smoothstep(0.0, 0.148, growth))
+		old_radius = lerpf(radius * lift, effect.radii[slot], smoothstep(0.043, 0.32, growth))
 		previous.set_shader_parameter("radius", old_radius)
-		previous.set_shader_parameter("release", smoothstep(0.03, 0.49, growth))
-		previous.set_shader_parameter("opacity", 1.0 - smoothstep(0.18, GeometricGenesis.LANDING, growth))
+		previous.set_shader_parameter("release", smoothstep(0.035, 0.30, growth))
+		var dim := 1.0 - 0.85 * smoothstep(0.12, 0.265, growth)
+		previous.set_shader_parameter("opacity", dim * (1.0 - smoothstep(0.52, GeometricGenesis.LANDING, growth)))
 	if transfer.visible and growth < Silk.HANDOFF:
 		dust.material = old_dust
 		dust.position = transfer.position
@@ -538,7 +596,13 @@ func _draw() -> void:
 		var live := growth * (1.0 - smoothstep(0.0, 0.52, lens))
 		var seal := smoothstep(0.41, 0.86, effect.completion)
 		draw_proof(self, focus, center, radius * (0.123 + 0.145 * seal), live)
-		draw_caption(focus, live)
+		# In a tall window the descending seal crosses the formula. Let
+		# it pass before inking the caption below the compass.
+		var caption := live
+		var portrait := effect.board_size.y > effect.board_size.x
+		if portrait and effect.outgoing != null and effect.positions[effect.outgoing.index].y > center.y:
+			caption *= smoothstep(0.625, 0.80, focus.growth)
+		draw_caption(focus, caption)
 		if lens > 0.0 and effect.inspected != null:
 			draw_inspection(effect.inspected)
 		for motif in focus.motifs:
@@ -546,7 +610,7 @@ func _draw() -> void:
 				draw_tool(motif, focus.growth)
 	if effect.outgoing != null:
 		var last := effect.outgoing
-		var remaining := 1.0 - smoothstep(0.0, Silk.HANDOFF, focus.growth)
+		var remaining := 1.0 - smoothstep(0.0, Silk.HANDOFF, focus.reveal())
 		if remaining > 0.0:
 			draw_dividers(last, remaining)
 			var alpha := remaining * smoothstep(0.20, 0.67, last.growth) * (1.0 - lens)
@@ -554,7 +618,9 @@ func _draw() -> void:
 			draw_caption(last, alpha)
 			for motif in last.motifs:
 				draw_tool(motif, last.growth, remaining)
-		draw_transfer(last.index, smoothstep(0.10, GeometricGenesis.LANDING, focus.growth))
+		draw_transfer(last, focus.growth)
+		if focus.turn - last.turn > 1:
+			draw_queued_proofs(last.turn, focus)
 	if effect.completing:
 		draw_finish()
 	pass
@@ -576,24 +642,81 @@ func draw_inspection(seal: GeometricGenesis.GeometrySeal) -> void:
 	pass
 
 
-func draw_transfer(slot: int, arrival: float) -> void:
-	var light := sin(PI * arrival)
-	if light <= 0.01:
-		return
-	var tail := PackedVector2Array()
-	var shades := PackedColorArray()
-	for i in 28:
-		var t := float(i) / 27.0
-		tail.append(transfer_point(slot, arrival * (0.48 + 0.52*t)))
-		shades.append(Color(gold, light*t*t))
-	draw_polyline_colors(tail, shades, 1.44 * px, true)
-	star_at(tail[-1], 10.0 * px, Color(gold, light))
-	var r := effect.radii[slot]
+## Turns that arrived together each get a short construction at their
+## own station. Trace in time order, even across the end of the atlas.
+func draw_queued_proofs(last: int, focus: GeometricGenesis.GeometrySeal) -> void:
+	var count := focus.turn - last
+	var strength := minf(1.0, sqrt(6.0 / count))
+	for seal in effect.seals:
+		if seal.turn <= last or seal.turn >= focus.turn:
+			continue
+		var t := Archive.arrival(last, seal.turn, focus)
+		if t <= 0.0 or t >= 1.0:
+			continue
+		var point := effect.positions[seal.index]
+		var r := effect.radii[seal.index]
+		var alpha := sin(PI*t)*strength
+		var size := smoothstep(0.0, 0.68, t)
+		halo(self, point, r*1.58, Color(dye_for(seal), 0.43*alpha))
+		var ring := r*(0.53 + 0.63*size)
+		draw_arc(point, ring, 0.0, TAU, 48, Color(gold, 0.89*alpha), px, true)
+		var ray := Vector2.from_angle(seal.form.w + t*PI*seal.entrance.y)
+		star_at(point + ring*ray, minf(5.1*px, r*0.27), Color(ice, alpha))
+	pass
+
+
+## A small braid follows the old knot. Its strands converge on the actual
+## archive position, then send one last glint through the engraved rim.
+func draw_transfer(seal: GeometricGenesis.GeometrySeal, progress: float) -> void:
+	var slot := seal.index
+	var arrival := effect.focus.flight()
+	var light := smoothstep(0.16, 0.43, arrival) * (1.0 - smoothstep(0.79, 1.0, arrival))
+	var ink := dye_for(seal)
 	var point := effect.positions[slot]
-	var pulse := smoothstep(0.70, 0.91, arrival) * (1.0 - smoothstep(0.91, 1.0, arrival))
-	if pulse > 0.0:
-		halo(self, point, 1.8*r, Color(gold, 0.34*pulse))
-		draw_arc(point, r * (0.65 + 0.6*arrival), 0.0, TAU, 72, Color(gold, pulse), px, true)
+	var r := effect.radii[slot]
+	if light > 0.0:
+		var tail := PackedVector2Array()
+		var shades := PackedColorArray()
+		var crossing := (point - center).normalized().orthogonal()
+		var nib := transfer_point(slot, arrival)
+		for strand in range(-3, 4):
+			var lane := float(strand) / 3.0
+			var accent := strand == 0
+			tail.clear()
+			shades.clear()
+			for i in 21:
+				var t := float(i) * 0.05
+				var step := arrival * (0.46 + 0.54*t)
+				var pos := transfer_point(slot, step)
+				var roll := sin(12.0*step + lane*1.17 + seal.form.w)
+				var lift := sin(PI*t)*minf(r*0.71, radius*0.073)
+				pos += crossing * lift * lane * roll
+				tail.append(pos)
+				var tint := gold.lerp(ice, t*t) if accent else ink.lerp(gold, 0.43 + 0.39*lane)
+				var strength := 0.95 if accent else 0.31 + 0.23*roll
+				shades.append(Color(tint, light*strength*t))
+			draw_polyline_colors(tail, shades, px * (1.62 if accent else 0.75), true)
+			if strand == -2 or strand == 2:
+				var spark := tail[12+strand]
+				halo(self, spark, 9.0*px, Color(ink, light*0.43))
+				draw_circle(spark, 1.26*px, Color(ice, light), true, -1, true)
+		star_at(nib, 11.0*px, Color(gold, light))
+
+	var hit := smoothstep(0.554, 0.726, progress)
+	var impulse := hit * (1.0 - smoothstep(0.726, GeometricGenesis.LANDING, progress))
+	if impulse <= 0.0:
+		return
+	var open := smoothstep(0.59, GeometricGenesis.LANDING, progress)
+	var rim := r * (0.63 + open)
+	halo(self, point, r*1.75, Color(ink, 0.43*impulse))
+	draw_arc(point, rim, 0.0, TAU, 72, Color(gold, 0.92*impulse), 1.23*px, true)
+	draw_arc(point, rim*1.13, 0.0, TAU, 72, Color(ice, 0.45*impulse), px*0.78, true)
+	for i in seal.sides:
+		var ray := Vector2.from_angle(-PI*0.5 + TAU*i/seal.sides)
+		var start := point + ray*rim
+		var end := start + ray*r*0.52*impulse
+		draw_line(start, end, Color(gold, 0.79*impulse), px, true)
+		diamond(self, end, minf(2.66*px, 0.14*r), Color(ice, impulse))
 	pass
 
 

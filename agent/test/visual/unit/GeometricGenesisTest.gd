@@ -347,6 +347,66 @@ func impulses_do_not_teleport_the_knot_test() -> void:
 	pass
 
 
+func each_construction_has_a_distinct_entrance_test() -> void:
+	var first_page: Dictionary[Vector3i, bool] = {}
+	var effect := GeometricGenesis.new()
+	for i in GeometricGenesis.MAX_SEALS * 2:
+		var seal := GeometricGenesis.make_seal(i + 1, i % GeometricGenesis.MAX_SEALS)
+		var palette := GeometricGenesis.Drawing.palette_index(seal.turn)
+		var key := Vector3i(seal.geometry_kind, seal.sides, palette)
+		if i < GeometricGenesis.MAX_SEALS:
+			assert(not first_page.has(key))
+			first_page[key] = true
+		# The phase and brush are attached to the turn, independent of the slot.
+		var alternate := GeometricGenesis.make_seal(i + 1, 0)
+		assert(seal.entrance == alternate.entrance and seal.form == alternate.form)
+		assert(seal.entrance.x == seal.geometry_kind and absf(seal.entrance.y) == 1.0)
+		assert(seal.entrance.z >= 0.0 and seal.entrance.z < 1.0)
+		assert((int(seal.form.x) * seal.inverse_winding) % seal.sides == 1)
+		effect.motion = i * 2.145
+		effect.present(seal)
+		var start := seal.form.w + 0.092*effect.motion + seal.entrance.w
+		var sector := (start + PI*0.5) * seal.sides / TAU
+		assert(absf(sector - roundf(sector)) < 0.0001)
+		assert(absf(seal.entrance.w) <= PI / seal.sides + 0.0001)
+	effect.free()
+	pass
+
+
+func pen_and_flight_progress_are_monotonic_test() -> void:
+	for i in GeometricGenesis.MAX_SEALS:
+		var seal := GeometricGenesis.make_seal(i + 1, i)
+		var stroke := seal.reveal()
+		var flight := seal.flight()
+		assert(stroke == 0.0 and flight == 0.0)
+		for step in range(1, 201):
+			seal.growth = step * 0.005
+			assert(stroke <= seal.reveal() and flight <= seal.flight())
+			stroke = seal.reveal()
+			flight = seal.flight()
+			if seal.growth >= GeometricGenesis.LANDING:
+				assert(flight == 1.0 and is_equal_approx(stroke, seal.growth))
+		assert(stroke == 1.0)
+	pass
+
+
+func queued_proofs_arrive_in_turn_order_across_the_wrap_test() -> void:
+	const Archive := GeometricGenesis.Drawing.Archive
+	var last := GeometricGenesis.MAX_SEALS - 2
+	var focus := GeometricGenesis.make_seal(last + 5, 2)
+	var prior: Array[float] = [0.0, 0.0, 0.0, 0.0]
+	for step in 86:
+		focus.growth = step * 0.01
+		var earlier := 1.0
+		for i in prior.size():
+			var arrival := Archive.arrival(last, last + i + 1, focus)
+			assert(arrival >= prior[i] and arrival <= earlier)
+			prior[i] = arrival
+			earlier = arrival
+	assert(prior[-1] == 1.0)
+	pass
+
+
 func one_depth_buffer_serves_both_turns_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
@@ -363,11 +423,16 @@ func one_depth_buffer_serves_both_turns_test() -> void:
 	effect.on_turn_start(5)
 	effect._process(0.25)
 	var silk := effect.drawing.silk
+	var guide := effect.drawing.blueprint
+	var relay := effect.drawing.relay
+	assert(not guide.visible and not relay.visible)
 	assert(not silk.visible and silk.world.render_target_update_mode == SubViewport.UPDATE_DISABLED)
 	assert(effect.drawing.archive.modulate.a == 0.0)
 	effect._process(1.8)
 	assert(effect.drawing.archive.modulate.a == 1.0)
 	assert(silk.visible and silk.loom.material_override == silk.current)
+	assert(not guide.visible and not relay.visible)
+	assert(not (relay.material as ShaderMaterial).get_shader_parameter("has_previous"))
 	assert(silk.world.transparent_bg and silk.world.own_world_3d)
 	assert(silk.world.size.x == silk.world.size.y and silk.world.size.x > effect.compass_radius * 2.0)
 	# Allow initial redraws to drain before history becomes necessary.
@@ -381,6 +446,15 @@ func one_depth_buffer_serves_both_turns_test() -> void:
 	effect._process(0.15)
 	assert(archive.paper.size.x > 2 and archive.paper.size.y > 2)
 	assert(silk.loom.material_override == silk.previous)
+	assert(guide.visible and relay.visible)
+	var handoff := relay.material as ShaderMaterial
+	assert(handoff.get_shader_parameter("has_previous"))
+	assert(handoff.get_shader_parameter("last_form") == effect.outgoing.form)
+	assert(handoff.get_shader_parameter("form") == effect.focus.form)
+	assert(handoff.get_shader_parameter("entrance") == effect.focus.entrance)
+	assert((guide.material as ShaderMaterial).get_shader_parameter("inverse_winding") == effect.focus.inverse_winding)
+	var gesture: Vector4 = silk.previous.get_shader_parameter("parting")
+	assert(gesture.x == effect.focus.geometry_kind and is_equal_approx(gesture.w, effect.focus.reveal()))
 	assert(silk.position.is_equal_approx(effect.drawing.transfer.position))
 	effect._process(0.32)
 	assert(silk.loom.material_override == silk.current)
@@ -394,6 +468,9 @@ func one_depth_buffer_serves_both_turns_test() -> void:
 	effect._process(0.5)
 	assert(archive.paper.size.x > 2 and archive.pending.has(0))
 	assert(silk.visible and silk.world == surface)
+	effect._process(0.35)
+	assert(not guide.visible and not relay.visible)
+	assert(not effect.drawing.transfer.visible)
 	view.free()
 	pass
 

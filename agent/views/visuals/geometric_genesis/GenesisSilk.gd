@@ -1,4 +1,4 @@
-﻿extends Sprite2D
+extends Sprite2D
 
 ## One orthographic depth buffer for the live knot. On handoff the old knot
 ## narrows into gold wire. The 2D pen carries that wire to its impression,
@@ -8,7 +8,7 @@ const OCCLUSION := preload("Occlusion.gdshader")
 const VEIL := preload("Veil.gdshader")
 const MAX_SAMPLES := 2304
 const FIELD := 2.16
-const HANDOFF := 0.31
+const HANDOFF := 0.267
 
 var world := SubViewport.new()
 var loom := MeshInstance3D.new()
@@ -98,8 +98,8 @@ func advance(center: Vector2, radius: float, growth: float, lens: float, finish:
 	var ink := previous if departing else current
 	if loom.material_override != ink:
 		loom.material_override = ink
-	var collapse := smoothstep(0.0, HANDOFF, growth) if departing else 0.0
-	var opening := smoothstep(HANDOFF, 0.57, growth)
+	var collapse := smoothstep(0.04, HANDOFF, growth) if departing else 0.0
+	var opening := smoothstep(HANDOFF, 0.464, growth)
 	var fade := 1.0 - collapse if departing else opening
 	position = flight.position if departing else center
 	scale = Vector2.ONE * camera.size * (old_radius if departing else radius) / world.size.x

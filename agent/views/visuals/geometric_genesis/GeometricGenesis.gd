@@ -8,7 +8,7 @@ const MAX_SEALS := 64
 const MAX_MOTIFS := 12
 const GOLDEN_ANGLE := 2.399963229728653
 const COMPLETION_SECONDS := 1.65
-const DRAW_RATE := 0.86
+const DRAW_RATE := 0.735
 const LANDING := 0.85
 const COORDINATE_REVEAL_SECONDS := 1.0
 const SIDE_SEQUENCE: Array[int] = [3, 4, 5, 4, 5, 6, 5, 6, 7, 6, 7, 8, 7, 8, 9, 8]
@@ -49,11 +49,24 @@ class GeometrySeal:
 	var complexity: int
 	var geometry_kind: GeometryKind
 	var form: Vector4
+	var entrance: Vector4
+	var inverse_winding := 1
 	var growth := 0.0
 	var state := SealState.CONSTRUCTING
 	var motifs: Array[ToolMotif] = []
 	var tool_count := 0
 	var paths: Array[PackedVector2Array] = []
+
+	## Linger just long enough to read the construction. Vary the accent
+	## with each turn, but keep the flight to the archive on a steady clock.
+	func reveal() -> float:
+		var beat := lerpf(0.279, 0.368, entrance.z)
+		var weight := 0.70 if geometry_kind in [GeometryKind.NESTED, GeometryKind.STAR, GeometryKind.ELLIPSE] else 0.59
+		var hold := 1.0 - smoothstep(0.0, 0.238, absf(growth - beat))
+		return lerpf(growth, 0.314, hold * weight)
+
+	func flight() -> float:
+		return smoothstep(0.066, 0.725, growth)
 
 
 var seals: Array[GeometrySeal] = []
@@ -193,6 +206,10 @@ func present(seal: GeometrySeal) -> void:
 	outgoing = focus if focus != null and focus.growth > 0.0 else null
 	focus = seal
 	queued = null
+	# Align the first lobe with the top pen. Latch the closest equivalent
+	# angle so a spinning dial cannot switch sectors in mid-flight.
+	var half_step := PI / seal.sides
+	seal.entrance.w = wrapf(-PI * 0.5 - seal.form.w - motion * 0.092, -half_step, half_step)
 	if drawing != null:
 		drawing.change_form()
 	pass
@@ -372,8 +389,20 @@ static func make_seal(turn: int, index: int) -> GeometrySeal:
 	var weave := (WEAVES[phase] + cycle) % 6
 	if weave in [2, 3] and p > 2:
 		p = seal.sides - p
+	# Coprime wheels visit each vertex once. Find the step which takes a
+	# drawing nib to the neighbouring lobe of the three-dimensional knot.
+	for step in range(1, seal.sides):
+		if step * p % seal.sides == 1:
+			seal.inverse_winding = step
+			break
 	var rotation := -PI * 0.5 + fmod(float(ordinal) * GOLDEN_ANGLE, TAU)
 	seal.form = Vector4(p, p - seal.sides, weave, rotation)
+	# Keep the entrance independent of frame time and of the recycled archive slot.
+	# The family chooses the construction, the other components control handedness,
+	# depth and the direction from which its first light approaches.
+	var spin := 1.0 if ordinal % 2 == 0 else -1.0
+	var depth := fposmod(0.236 + float(ordinal) * (sqrt(2.0) - 1.0), 1.0)
+	seal.entrance = Vector4(seal.geometry_kind, spin, depth, 0.0)
 	seal.paths = Drawing.Curves.construction_paths(seal.geometry_kind, seal.sides)
 	return seal
 

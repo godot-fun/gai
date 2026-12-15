@@ -1,4 +1,4 @@
-﻿shader_type spatial;
+shader_type spatial;
 render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled;
 #include "Harmonics.gdshaderinc"
 
@@ -14,7 +14,7 @@ varying vec3 facing;
 void vertex() {
 	float t = UV.x * TAU;
 	float lane = UV.y * 2.0 - 1.0;
-	float width = (0.18 + 0.82*smoothstep(0.21, 0.78, activity.x)) * (1.0 - 0.98*release);
+	float width = (0.27 + 0.73*smoothstep(0.275, 0.65, activity.x)) * (1.0 - 0.98*release);
 	lane *= width;
 	surface = thread_at(t, lane);
 	vec3 tangent = thread_at(t + 0.001, lane) - thread_at(t - 0.001, lane);
@@ -44,7 +44,7 @@ void fragment() {
 	vec3 reflection = reflect(vec3(0.0, 0.0, -1.0), n);
 	float high = smoothstep(-0.39, 0.35, surface.z);
 	float diffuse = smoothstep(-0.65, 1.0, dot(n, normalize(vec3(-0.75, -0.5, 0.71))));
-	float rim = pow(1.0 - n.z, 3.2);
+	float rim = pow(max(0.0, 1.0 - n.z), 3.2);
 	float flute = 0.5 + 0.5*cos(5.21*s + k + 1.1*sin(0.7*motion));
 	float phase = 0.5 + 0.5*cos(1.2 + s*4.27 + reflection.y*1.1 - 0.70*n.x);
 
@@ -80,6 +80,17 @@ void fragment() {
 	float inlay = filament(2.0*s + 0.12*sin(4.0*k - motion), 0.69)*0.24;
 	color = mix(color, gold, clamp(edge + pair*0.84 + inlay, 0.0, 1.0));
 
+	// The same moving front as the dial, reflected in the crown of
+	// the strip. Individual threads catch the light at different angles.
+	if (activity.x > 0.42 && activity.x < 0.78 && finish < 0.32) {
+		float distance = contact_at(atan(surface.y, surface.x+1e-6)).x - length(surface.xy);
+		float fleck = bell(distance*32.0 + 0.92*sin(k + 5.0*s));
+		float glow = bell(distance*7.2);
+		float spec = 0.44*thread + 0.39*strip + 0.62*edge + 0.11;
+		float light = (0.71*fleck + 0.51*glow)*spec;
+		vec3 light_color = mix(mix(dye, snow, 0.42), gold, 0.68*flute);
+		color += light_color*light*(1.0 - smoothstep(0.06,0.32,finish));
+	}
 	if (hand.w > 0.0) {
 		float distance_along = dot(surface.xy, hand.xy);
 		float across = dot(surface.xy, vec2(-hand.y, hand.x));
@@ -94,7 +105,12 @@ void fragment() {
 	float gate = smoothstep(0.626, 0.764, abs(s)) * (1.0-smoothstep(0.84, 0.93, abs(s)));
 	color *= 1.0 - gate * 0.72 * (1.0 - thread);
 	color += gold * bell((margin - 0.324 + 0.037*cos(2.0*k - s - motion))/max(0.008, thick)) * 0.63;
-	color = mix(color, gold, 0.82*release);
+	if (release > 0.0) {
+		float gap_to_light = 0.962 - 0.81*release - length(surface.xy);
+		float sheen = bell(10.0*gap_to_light + 0.47*sin(k + 2.0*s));
+		color = mix(color, gold, 0.82*release);
+		color += mix(dye, snow, 0.51)*sheen*(0.29 + 0.54*thread + 0.45*edge)*sin(PI*release);
+	}
 	vec3 foil = finish_color * (0.14 + 0.53*thread + 0.34*strip + 0.44*height);
 	foil += snow * (0.29*edge_light + 0.45*rim + 0.23*key);
 	color = mix(color, foil, smoothstep(-0.01, 0.17, gap)*0.82);

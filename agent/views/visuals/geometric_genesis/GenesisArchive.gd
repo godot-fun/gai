@@ -1,4 +1,4 @@
-﻿extends Node2D
+extends Node2D
 
 ## A single texture holds the historical seals. The ink and the erase pass
 ## share a list of dirty cells so a late result updates only its own proof.
@@ -121,13 +121,22 @@ func print_cells() -> void:
 	pass
 
 
-func draw_stamp(slot: int, alpha: float) -> void:
+## Stagger the small constructions in a burst without delaying the
+## newest turn. Both the impression and its glint follow the same clock.
+static func arrival(last: int, turn: int, focus: GeometricGenesis.GeometrySeal) -> float:
+	var order := float(turn - last) / (focus.turn - last)
+	var start := 0.32 + 0.29*order
+	return clampf((focus.growth - start) / 0.24, 0.0, 1.0)
+
+
+func draw_stamp(slot: int, alpha: float, growth: float) -> void:
 	var source := cells[slot]
 	var scale_factor := Vector2(paper.size) / extent
-	var pos := effect.positions[slot].round() - source.size * 0.5
+	var extent_on_sheet := source.size * growth
+	var pos := effect.positions[slot].round() - extent_on_sheet * 0.5
 	var tint := Color(alpha, alpha, alpha, alpha)
 	var pixels := Rect2(source.position * scale_factor, source.size * scale_factor)
-	draw_texture_rect_region(paper.get_texture(), Rect2(pos, source.size), pixels, tint)
+	draw_texture_rect_region(paper.get_texture(), Rect2(pos, extent_on_sheet), pixels, tint)
 	pass
 
 
@@ -138,10 +147,13 @@ func _draw() -> void:
 		if not effect.in_history(seal):
 			continue
 		var fade := 1.0
-		if effect.outgoing != null and seal.turn >= effect.outgoing.turn:
-			# Skipped turns arrive like successive impressions on the wings.
-			var delay := (seal.turn - effect.outgoing.turn) / float(effect.focus.turn - effect.outgoing.turn)
-			fade = smoothstep(0.54 + 0.14 * delay, GeometricGenesis.LANDING, effect.focus.growth)
+		var growth := 1.0
+		if seal == effect.outgoing:
+			fade = smoothstep(0.54, GeometricGenesis.LANDING, effect.focus.growth)
+		elif effect.outgoing != null and seal.turn > effect.outgoing.turn:
+			var t := arrival(effect.outgoing.turn, seal.turn, effect.focus)
+			fade = smoothstep(0.01, 0.75, t)
+			growth = lerpf(0.31, 1.0, smoothstep(0.0, 0.74, t))
 		if fade > 0.0:
-			draw_stamp(seal.index, fade)
+			draw_stamp(seal.index, fade, growth)
 	pass

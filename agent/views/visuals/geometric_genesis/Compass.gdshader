@@ -1,4 +1,4 @@
-﻿shader_type canvas_item;
+shader_type canvas_item;
 render_mode unshaded;
 #include "Harmonics.gdshaderinc"
 
@@ -36,7 +36,9 @@ vec4 projection(vec2 p, float extent, float width, float opening) {
 	vec3 shade = mix(last_shadow, shadow, blend);
 	float petals = mix(last_form.x - last_form.y, form.x - form.y, blend);
 	float amplitude = min(radius * (0.275 + 0.046*beat), span_x * 0.285);
-	float envelope = sin(PI*t)*amplitude;
+	float impulse = bell((activity.x - 0.619 - 0.177*t)*24.0);
+	impulse *= 1.0-smoothstep(0.75,0.845,activity.x);
+	float envelope = sin(PI*t)*amplitude*(1.0 + 0.39*impulse);
 	float rate = clamp(span_x*(9.8 + 0.62*petals)/radius, 5.0, 16.8);
 	float phase = t*rate - time + side*0.63;
 	float warp = cos(0.52*phase - 0.41*time + side*0.84);
@@ -69,6 +71,9 @@ vec4 projection(vec2 p, float extent, float width, float opening) {
 	float glint = flare + pulse*bell(tip/15.0)*bell(dist/(10.0*width));
 	color += loose*mix(hue, accent, 0.52) + glint*pearl();
 	alpha += loose + glint;
+	float spark = impulse * (0.64*bell(inner*0.086) + 0.57*stroke(inner,1.0));
+	color += impulse*color*0.62 + spark*mix(hue,pearl(),0.44);
+	alpha += impulse*alpha*0.62 + spark;
 	float amount = fade * smoothstep(0.0, 0.16, opening - t*0.8);
 	amount *= smoothstep(0.15, 0.63, span_x/radius) * (1.0 - 0.8*finish);
 	return vec4(color, alpha) * amount;
@@ -121,6 +126,44 @@ vec4 corona(float u, float angle, float opening) {
 	veil *= smoothstep(0.34, 0.98, opening) * (night ? 0.82 : 0.32) * (1.0 - finish);
 	vec3 mist = mix(0.62*mix(last_shadow, shadow, blend), 0.32*mix(last_dye, dye, blend), lobe);
 	return vec4(gold*metal + fog*mist, gold + fog) * veil;
+}
+
+// Nested ripples cross where the new hem locks into the instrument.
+// An echo contracts towards the first reflection at each lobe.
+vec4 resonance(float u, float angle, float px) {
+	float g = activity.x;
+	float peak = smoothstep(0.426,0.575,g)*(1.0 - smoothstep(0.647,0.744,g));
+	peak *= smoothstep(0.17,0.35,u)*(1.0-smoothstep(1.05,1.37,u));
+	peak *= (1.0-smoothstep(0.0,0.32,finish))*stroke_scale;
+	float n = form.x-form.y;
+	float phase = n*(angle-form.w-0.092*motion);
+	vec2 contact = contact_at(angle);
+	float lobe = contact.y;
+	float sharp = pow(lobe, 6.0);
+	float gap = u-contact.x;
+	float d = gap * radius / px;
+	float spread = 0.14 - 0.13*lobe;
+	if (entrance.x == ELLIPSE || entrance.x == NESTED || entrance.x == SPIRAL) {
+		spread = 2.0*(contact.x - 0.165 - (g - 0.427)*3.55);
+	}
+	float echo = (gap+spread)*radius/px;
+	float caustic = (gap+0.55*spread)*radius/px;
+	float points = 0.5 + 0.5*cos(phase*11.0 + g*36.0);
+	float gold = (0.39+0.62*lobe)*stroke(d,0.9) + 0.49*stroke(echo,0.48);
+	gold += 0.23*bell(d*0.068)*(0.42+0.58*sharp);
+	float silk = (0.25+0.16*points)*stroke(caustic,0.54);
+	silk += bell(d/34.0)*(0.05+0.27*lobe + 0.054*points);
+	float shine = sharp*(0.95*bell(d/2.9) + 0.36*bell(d/21.0));
+	float strike = bell((u-0.99)*27.0)*bell((g-0.665)*20.0);
+	gold += strike*(0.41 + 0.51*sharp)*stroke((u-0.977)*radius/px,1.16);
+	silk += strike*(0.12 + 0.27*lobe);
+	vec3 tint = mix(dye, glaze, 1.0-lobe);
+	if (!night) {
+		silk *= 0.48;
+		shine *= 0.42;
+		gold *= 0.76;
+	}
+	return vec4(metal*gold + tint*silk + pearl()*shine, gold+silk+shine)*peak;
 }
 
 // The opening construction shares one compass span. Fold the polar angle
@@ -208,6 +251,9 @@ void fragment() {
 		}
 		flash += bell(r/(3.2*px)) + 0.22*bell(r/(18.0*px));
 		flash += bell(p.y/px)*bell(p.x/(31.0*px))*0.68 + bell(p.x/px)*bell(p.y/(16.0*px))*0.48;
+	}
+	if (activity.x > 0.426 && activity.x < 0.744 && u < 1.37) {
+		frame += resonance(u, angle, px)*clear_caption(p/radius);
 	}
 	vec2 plane = span.x >= span.y ? p : p.yx;
 	float extent = max(span.x,span.y)*0.48;
