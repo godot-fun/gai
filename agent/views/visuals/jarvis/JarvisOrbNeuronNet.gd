@@ -8,6 +8,7 @@ const SHELL_SITES := OrbGrowth.SHELL_SITES
 const INNER_SITES := OrbGrowth.INNER_SITES
 const HUBS := 12
 const CHILD_LINKS := 3
+const STRANDS := 7
 
 var rng := RandomNumberGenerator.new()
 var sites := PackedVector3Array()
@@ -15,6 +16,12 @@ var pairs: Array[Vector2i] = []
 var node_instances: MultiMesh
 var corona_instances: MultiMesh
 var link_instances: MultiMesh
+var conduit_instances: MultiMesh
+var hub_seeds := PackedFloat32Array()
+var route_materials: Array[ShaderMaterial] = []
+var route_load := PackedInt32Array()
+var route_light := PackedFloat32Array()
+var routes_changing := false
 var growth := 0.0
 var target_growth := 0.0
 var base_link_count := 0
@@ -22,6 +29,8 @@ var base_link_count := 0
 
 func build(palette: OrbColorController) -> void:
 	rng.seed = 3812
+	route_load.resize(HUBS)
+	route_light.resize(HUBS)
 	var faces := icosahedron()
 	faces = subdivide(faces)
 	add_edges(faces, SHELL_SITES)
@@ -42,6 +51,7 @@ func build(palette: OrbColorController) -> void:
 	add_buds(faces)
 	build_nodes(palette)
 	build_links(palette)
+	build_conduits(palette)
 	reset_growth()
 	pass
 
@@ -119,10 +129,13 @@ func build_nodes(palette: OrbColorController) -> void:
 	sphere.height = 2.0
 	sphere.radial_segments = 20
 	sphere.rings = 12
-	node_instances = make_instances("Neurons", sphere, palette.make_material(preload("jarvis_neuron.gdshader")), sites.size())
+	var solid := palette.make_material(preload("jarvis_neuron.gdshader"))
+	route_materials.append(solid)
+	node_instances = make_instances("Neurons", sphere, solid, sites.size())
 	# Only the solid bodies need tessellation. A pair of triangles behind each
 	# sphere carries the surrounding light, sharing the same placement and seed.
 	var corona := palette.make_material(preload("jarvis_corona.gdshader"), -4)
+	route_materials.append(corona)
 	corona_instances = make_instances("Coronas", QuadMesh.new(), corona, sites.size())
 	for i in sites.size():
 		var inner := i >= SHELL_SITES and i < OrbGrowth.NEURON_MIN
@@ -137,7 +150,12 @@ func build_nodes(palette: OrbColorController) -> void:
 		node_instances.set_instance_transform(i, pose)
 		corona_instances.set_instance_transform(i, pose)
 		if i < OrbGrowth.NEURON_MIN:
-			set_site_data(i, Color(rank, rng.randf(), 0.0, float(inner)))
+			var seed_value := rng.randf()
+			if i < HUBS:
+				hub_seeds.append(seed_value)
+			elif inner and hub:
+				seed_value = hub_seeds[i - SHELL_SITES]
+			set_site_data(i, Color(rank, seed_value, 0.0, float(inner)))
 	pass
 
 
@@ -153,13 +171,32 @@ func build_links(palette: OrbColorController) -> void:
 	link_instances = make_instances("Synapses", QuadMesh.new(), palette.make_material(preload("jarvis_filament.gdshader"), -6), pairs.size())
 	for i in pairs.size():
 		var pair := pairs[i]
-		var a := sites[pair.x]
-		var span := sites[pair.y] - a
-		var orientation := Basis(Quaternion(Vector3.RIGHT, span.normalized())).scaled(Vector3.ONE * span.length())
-		link_instances.set_instance_transform(i, Transform3D(orientation, a))
+		link_instances.set_instance_transform(i, span_transform(sites[pair.x], sites[pair.y]))
 		if i < base_link_count:
 			var radial := pair.x < SHELL_SITES and pair.y >= SHELL_SITES
 			link_instances.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), 0.0, float(radial)))
+	pass
+
+
+func span_transform(a: Vector3, b: Vector3) -> Transform3D:
+	var span := b - a
+	var orientation := Basis(Quaternion(Vector3.RIGHT, span.normalized())).scaled(Vector3.ONE * span.length())
+	return Transform3D(orientation, a)
+
+
+## Each signal and its six satellite strands share two moving endpoints.
+func build_conduits(palette: OrbColorController) -> void:
+	var ribbon := JarvisOrbRings3D.make_ribbon(64)
+	var material := palette.make_material(preload("jarvis_conduit.gdshader"), -3)
+	route_materials.append(material)
+	conduit_instances = make_instances("Conduits", ribbon, material, HUBS * STRANDS)
+	for i in HUBS:
+		var span := span_transform(sites[SHELL_SITES + i], sites[i])
+		for j in STRANDS:
+			var index := i * STRANDS + j
+			var lane := float(j) / (STRANDS - 1)
+			conduit_instances.set_instance_transform(index, span)
+			conduit_instances.set_instance_custom_data(index, Color(lane, hub_seeds[i], rng.randf(), float(i)))
 	pass
 
 
@@ -184,15 +221,69 @@ func apply_growth(char_count: int) -> void:
 	pass
 
 
+## Choose a lightly loaded hub, then maximize angular separation in the tool
+## disk. A route stays on that physical hub until its call returns.
+func open_route(tool_name: String) -> int:
+	var preferred := tool_name.hash() % HUBS
+	var route := preferred
+	var axis := OrbVisualScale.tool_axis()
+	var widest := -1.0
+	for i in HUBS:
+		var candidate := (preferred + i) % HUBS
+		if route_load[candidate] > route_load[route]:
+			continue
+		var position_on_shell := basis * sites[candidate]
+		var planar := position_on_shell.slide(axis)
+		var direction := planar.normalized()
+		# Penalize sites close to the axis, where the core would hide the light.
+		var spacing := minf(2.0, planar.length_squared() * 3.4)
+		for j in HUBS:
+			if route_load[j] > route_load[candidate]:
+				var other := (basis * sites[j]).slide(axis).normalized()
+				spacing = minf(spacing, 1.0 - direction.dot(other))
+		# Favor the near side when two sectors leave a similar gap.
+		spacing *= 0.55 + 0.45 * smoothstep(-0.8, 0.24, position_on_shell.z)
+		if route_load[candidate] < route_load[route] or spacing > widest:
+			route = candidate
+			widest = spacing
+	route_load[route] += 1
+	route_light[route] = maxf(route_light[route], 0.7)
+	routes_changing = true
+	return route
+
+
+func close_route(route: int) -> void:
+	route_load[route] -= 1
+	routes_changing = true
+	pass
+
+
+## Leave a short afterglow even for a call that ends within a single frame.
+func update_routes(delta: float) -> void:
+	routes_changing = false
+	for i in HUBS:
+		var target := 1.0 if route_load[i] > 0 else 0.0
+		route_light[i] = move_toward(route_light[i], target, delta * 2.8)
+		routes_changing = routes_changing or route_light[i] != target
+	for material in route_materials:
+		material.set_shader_parameter(&"routes", route_light)
+	pass
+
+
 func reset_growth() -> void:
 	target_growth = 0.0
 	growth = 0.0
 	rng.seed = 3813
+	route_load.fill(0)
+	route_light.fill(0.0)
+	update_routes(0.0)
 	set_visible_buds(0)
 	pass
 
 
 func advance(delta: float, elapsed: float, signal_time: float) -> void:
+	if routes_changing:
+		update_routes(delta)
 	rotation = Vector3(0.24 + sin(elapsed * 0.23) * 0.14, 0.37 + elapsed * 0.12, -0.32 + sin(signal_time * 0.14) * 0.09)
 	if growth < target_growth:
 		growth = move_toward(growth, target_growth, delta * 0.28)

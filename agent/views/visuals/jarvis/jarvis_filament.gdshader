@@ -52,5 +52,6 @@ void fragment() {
 	float halo = exp2(-1.5 * sq(dist / max(half_width, 0.1)));
 	vec3 flash = link.y > 0.84 ? signal_color.rgb : mix(primary.rgb, vec3(1.0), 0.7);
 	ALBEDO = mix(tint, flash, min(1.0, pulse));
-	ALPHA = min(1.0, (strength + pulse * 0.78) * band + halo * 0.06) * clearance(location) * link.w;
+	float opacity = min(1.0, (strength + pulse * 0.78) * band + halo * 0.06);
+	ALPHA = opacity * clearance(location) * link.w * (1.0 - 0.79 * link.z);
 }

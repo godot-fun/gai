@@ -14,6 +14,8 @@ func make_material(shader: Shader, priority: int = 0) -> ShaderMaterial:
 	material.shader = shader
 	material.render_priority = priority
 	material.set_shader_parameter(&"camera_distance", OrbVisualScale.CAMERA_DISTANCE)
+	material.set_shader_parameter(&"core_radius", OrbVisualScale.CORE_RADIUS)
+	material.set_shader_parameter(&"tool_axis", OrbVisualScale.tool_axis())
 	materials.append(material)
 	return material
 
@@ -46,8 +48,10 @@ func blend_color(current: Color, target: Color, amount: float) -> Color:
 	return target if current.is_equal_approx(target) or amount >= 1.0 else current.lerp(target, amount)
 
 
-func animate(motion: Vector3, wave: Vector4) -> void:
+func animate(motion: Vector4, wave: Vector4, form: Vector4, activity: Vector4) -> void:
 	for material in materials:
 		material.set_shader_parameter(&"motion", motion)
 		material.set_shader_parameter(&"wave", wave)
+		material.set_shader_parameter(&"form", form)
+		material.set_shader_parameter(&"activity", activity)
 	pass

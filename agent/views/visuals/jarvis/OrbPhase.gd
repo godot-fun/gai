@@ -9,6 +9,19 @@ static func is_terminal(phase: Phase) -> bool:
 	return phase == Phase.SUCCESS or phase == Phase.ERROR
 
 
+## Weights of the twisted, streaming and flattened forms, respectively.
+static func form(phase: Phase) -> Vector3:
+	match phase:
+		Phase.REASONING:
+			return Vector3.RIGHT
+		Phase.GENERATING:
+			return Vector3.UP
+		Phase.TOOL_EXEC:
+			return Vector3.BACK
+		_:
+			return Vector3.ZERO
+
+
 static func intensity(phase: Phase) -> float:
 	match phase:
 		Phase.REASONING:
