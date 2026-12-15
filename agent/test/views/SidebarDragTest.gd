@@ -112,15 +112,14 @@ func drag_across_sections_follows_the_cursor_test() -> void:
 	pass
 
 
-## Hiding the dragged row makes its pressed button emit `pressed`, so a drag also reports a click
-## on the row it just picked up. The sidebar has to ignore that click — on the open chat it opened a
-## rename mid-drag (the field never got parented, leaving the row blank) and on any other row it
+## Picking a row up also reports a click on it, so the sidebar has to ignore row actions while a
+## drag is in flight — on the open chat that opened a rename mid-drag, on any other row it
 ## re-selected it, and the same press out of the close button deleted the session.
 func row_clicks_are_ignored_while_a_row_is_dragged_test() -> void:
 	var saved_dir := AgentSessionScope.resolved_dir
 	var saved_indexes := AgentSessionManager.session_indexes
 	var saved_active := AgentSessionManager.active_session_id
-	AgentSessionScope.resolved_dir = "user://drag_slot_press"
+	AgentSessionScope.resolved_dir = "user://drag_press"
 	DirAccess.make_dir_recursive_absolute(AgentSessionScope.resolved_dir)
 	AgentSessionManager.session_indexes = AgentSessionIndexes.new()
 	for session_id: int in [301, 302]:
@@ -159,25 +158,6 @@ func row_clicks_are_ignored_while_a_row_is_dragged_test() -> void:
 	pass
 
 
-## The empty Pinned slot has to be exactly as tall as a chat row, so it measures a live row.
-func pinned_slot_matches_the_row_height_test() -> void:
-	var rig := await build_rig("row_height")
-	var sidebar := AgentSessionSidebar.new()
-	sidebar.pinned_list = rig["pinned_list"]
-	sidebar.unpinned_list = rig["unpinned_list"]
-	var rows: Array[SessionRow] = rig["rows"]
-	var row_height := int(round(rows[0].get_combined_minimum_size().y))
-	assert(row_height > 0)
-	assert(sidebar.row_slot_height() == row_height)
-
-	# No rows at all falls back to a control tier rather than collapsing the slot to zero.
-	sidebar.pinned_list = VBoxContainer.new()
-	sidebar.unpinned_list = VBoxContainer.new()
-	assert(sidebar.row_slot_height() == ControlSize.lg)
-	await cleanup(rig)
-	pass
-
-
 func build_rig(tag: String) -> Dictionary:
 	var tree := Engine.get_main_loop() as SceneTree
 	var rig := {
@@ -185,7 +165,7 @@ func build_rig(tag: String) -> Dictionary:
 		"saved_indexes": AgentSessionManager.session_indexes,
 		"session_rows": {} as Dictionary[int, SessionRow],
 	}
-	AgentSessionScope.resolved_dir = "user://drag_slot_" + tag
+	AgentSessionScope.resolved_dir = "user://drag_" + tag
 	DirAccess.make_dir_recursive_absolute(AgentSessionScope.resolved_dir)
 	AgentSessionManager.session_indexes = AgentSessionIndexes.new()
 
@@ -214,7 +194,7 @@ func build_rig(tag: String) -> Dictionary:
 		drag.bind_row(row)
 	rig["rows"] = rows
 
-	# Laid-out rows carry the rects the slot boundary is derived from.
+	# Laid-out rows carry the rects the cursor boundary is derived from.
 	for _frame in 20:
 		await settled()
 		if rows[2].size.y > 0.0:

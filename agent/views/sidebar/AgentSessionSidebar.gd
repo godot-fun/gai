@@ -65,14 +65,14 @@ func setup(
 	AgentEvents.events.compaction_end.connect(on_compaction_end)
 	gdf.events.workspace_changed.connect(on_workspace_changed)
 
-	# Lists and headers are drop targets — the padding between rows has to accept a drop too.
+	# Lists, headers and the Pinned pad are drop targets — the padding between rows has to accept a
+	# drop too.
 	pinned_header.mouse_filter = Control.MOUSE_FILTER_PASS
 	unpinned_header.mouse_filter = Control.MOUSE_FILTER_PASS
-	session_row_drag.bind_list(pinned_list, true)
-	session_row_drag.bind_list(pinned_header, true)
-	session_row_drag.bind_list(pinned_placeholder, true)
-	session_row_drag.bind_list(unpinned_list, false)
-	session_row_drag.bind_list(unpinned_header, false)
+	for host: Control in [pinned_list, pinned_header, pinned_placeholder]:
+		session_row_drag.bind_list(host, true)
+	for host: Control in [unpinned_list, unpinned_header]:
+		session_row_drag.bind_list(host, false)
 
 	# Rows are appended, moved between sections and freed from several places, so the separator and
 	# the unpin drop pad follow the lists themselves instead of every caller remembering to ask.
@@ -218,23 +218,12 @@ func sync_sections() -> void:
 	var has_pinned := pinned_list.get_child_count() > 0
 	var has_unpinned := unpinned_list.get_child_count() > 0
 	pinned_separator.visible = has_pinned and has_unpinned
-	# An empty Pinned section has no row to drop on — the placeholder slot stands in for one.
+	# An empty section has no row hit target — a drop pad of one control tier keeps both sections
+	# droppable while they are empty, and the Pinned pad carries the hint text.
 	pinned_placeholder.visible = not has_pinned
-	pinned_placeholder.custom_minimum_size = Vector2(0, row_slot_height())
-	# An empty Chats list has no row hit target — keep a small drop pad when unpinning is possible.
+	pinned_placeholder.custom_minimum_size = Vector2(0, ControlSize.lg)
 	unpinned_list.custom_minimum_size = Vector2(0, ControlSize.lg) if has_pinned and not has_unpinned else Vector2.ZERO
 	pass
-
-
-## Height of a chat row, so the empty Pinned slot is exactly as tall as the rows it stands in for.
-## Measured from a live row instead of restating its font + padding metrics here; falls back to a
-## control tier while no row exists yet.
-func row_slot_height() -> int:
-	for list: VBoxContainer in [pinned_list, unpinned_list]:
-		for child in list.get_children():
-			if child is SessionRow:
-				return int(round((child as SessionRow).get_combined_minimum_size().y))
-	return ControlSize.lg
 
 
 # ---------------------------------------------------------------------------
@@ -256,7 +245,7 @@ func remove_row(session_id: int) -> void:
 	var row: SessionRow = session_rows.get(session_id)
 	if row == null:
 		return
-	# A deleted row can be the one in flight — release the drag slot before it is freed.
+	# A deleted row can be the one in flight — cancel the drag before it is freed.
 	if row == session_row_drag.dragged_row:
 		session_row_drag.end_drag()
 	row.queue_free()
@@ -291,9 +280,8 @@ func on_new_session_pressed() -> void:
 
 
 func on_session_row_pressed(session_id: int) -> void:
-	# Hiding the dragged row at drag start makes its pressed button emit `pressed` — a drag is not a
-	# click, so the row it just picked up must neither be renamed nor re-selected.
-	if session_row_drag.is_dragging():
+	# A drag in flight must not also act as a click on the row it grabbed.
+	if session_row_drag.dragged_row != null:
 		return
 	# Clicking the chat that is already open starts renaming it instead of re-opening it.
 	if AgentSessionManager.is_active(session_id):
@@ -304,9 +292,8 @@ func on_session_row_pressed(session_id: int) -> void:
 
 
 func on_session_delete_pressed(session_id: int) -> void:
-	# Same reason as [method on_session_row_pressed]: dragging out of the close button must not
-	# delete the session.
-	if session_row_drag.is_dragging():
+	# Dragging out of the close button must not delete the session.
+	if session_row_drag.dragged_row != null:
 		return
 	AgentSessionManager.delete_session(session_id)
 	pass

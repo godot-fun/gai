@@ -158,7 +158,7 @@ class Events:
 	signal session_select_pressed(session_id: int)
 	## User clicked the session row delete button.
 	signal session_delete_pressed(session_id: int)
-	## The engine ended a row's drag (dropped anywhere or cancelled) — [SessionRowDrag] releases its slot.
+	## The engine ended a row's drag (dropped anywhere or cancelled) — [SessionRowDrag] cancels it.
 	signal session_drag_ended(session_id: int)
 
 	# ===========================================================================

@@ -13,9 +13,10 @@ const DRAGGED_ALPHA: float = 0.45
 var pinned_list: VBoxContainer
 var unpinned_list: VBoxContainer
 
-## Row in flight. Null while idle.
+## Row in flight. Null while idle; the mouse press that picked it up also arrives as a click on the
+## row, so the sidebar asks this to tell a drag apart from a click.
 var dragged_row: SessionRow
-## Where the row was picked up, so a cancelled drag can put it back.
+## Where the row was picked up, so a cancelled drag can put it back. Only valid while dragging.
 var origin_list: VBoxContainer
 var origin_index: int = 0
 
@@ -23,19 +24,12 @@ var origin_index: int = 0
 func setup(p_pinned_list: VBoxContainer, p_unpinned_list: VBoxContainer) -> void:
 	pinned_list = p_pinned_list
 	unpinned_list = p_unpinned_list
-	AgentEvents.events.session_drag_ended.connect(on_session_drag_ended)
+	AgentEvents.events.session_drag_ended.connect(end_drag)
 	pass
 
 
 func list_for_pinned(pinned: bool) -> VBoxContainer:
 	return pinned_list if pinned else unpinned_list
-
-
-## True from the moment a row is picked up until it lands or the drag is cancelled. The mouse press
-## that started the drag also arrives as a click on the row, so the sidebar asks this to tell a
-## drag apart from a click.
-func is_dragging() -> bool:
-	return dragged_row != null
 
 
 ## Whole row (padding, title, close button) is a drag handle and a drop target.
@@ -53,11 +47,6 @@ func bind_list(host: Control, pinned: bool) -> void:
 		drop_on_list.bind(pinned)
 	)
 	pass
-
-
-## The drag payload is the session id of the dragged row; anything else is not ours.
-func is_our_drag(data: Variant) -> bool:
-	return dragged_row != null and typeof(data) == TYPE_INT and data == dragged_row.session_id
 
 
 func get_row_drag_data(_at_position: Vector2, row: SessionRow) -> Variant:
@@ -90,45 +79,34 @@ func place_at_cursor(list: VBoxContainer, cursor_y: float) -> void:
 		dragged_row.reparent(list)
 	var index := 0
 	for child in list.get_children():
-		if child == dragged_row:
-			continue
-		if (child as SessionRow).get_global_rect().get_center().y < cursor_y:
+		if child != dragged_row and (child as SessionRow).get_global_rect().get_center().y < cursor_y:
 			index += 1
-	if dragged_row.get_index() != index:
-		list.move_child(dragged_row, index)
+	list.move_child(dragged_row, index)
 	pass
 
 
 # ---------------------------------------------------------------------------
-# Hover — query only, the landing is applied in the drop handlers
+# Hover & drop — the hover query places the row, a drop lands it there
 # ---------------------------------------------------------------------------
 
-func can_drop_on_row(_at_position: Vector2, data: Variant, target: SessionRow) -> bool:
-	if not is_our_drag(data) or target == null or target == dragged_row:
-		return false
-	place_at_cursor(target.get_parent() as VBoxContainer, target.get_global_mouse_position().y)
-	return true
-
-
-func drop_on_row(_at_position: Vector2, data: Variant, target: SessionRow) -> bool:
-	if not can_drop_on_row(_at_position, data, target):
-		return false
-	commit_drop()
-	return true
-
-
+## The drag payload is the session id of the dragged row; anything else is not ours.
 func can_drop_on_list(_at_position: Vector2, data: Variant, pinned: bool) -> bool:
-	if not is_our_drag(data):
+	if dragged_row == null or data != dragged_row.session_id:
 		return false
 	place_at_cursor(list_for_pinned(pinned), pinned_list.get_global_mouse_position().y)
 	return true
 
 
-func drop_on_list(_at_position: Vector2, data: Variant, pinned: bool) -> bool:
-	if not can_drop_on_list(_at_position, data, pinned):
-		return false
-	commit_drop()
-	return true
+func drop_on_list(at_position: Vector2, data: Variant, pinned: bool) -> bool:
+	return can_drop_on_list(at_position, data, pinned) and commit_drop()
+
+
+func can_drop_on_row(_at_position: Vector2, data: Variant, target: SessionRow) -> bool:
+	return target != null and can_drop_on_list(_at_position, data, target.get_parent() == pinned_list)
+
+
+func drop_on_row(at_position: Vector2, data: Variant, target: SessionRow) -> bool:
+	return can_drop_on_row(at_position, data, target) and commit_drop()
 
 
 # ---------------------------------------------------------------------------
@@ -136,48 +114,34 @@ func drop_on_list(_at_position: Vector2, data: Variant, pinned: bool) -> bool:
 # ---------------------------------------------------------------------------
 
 ## The row already sits at the landing spot, so a drop only mirrors the move into the index.
-func commit_drop() -> void:
+func commit_drop() -> bool:
 	if dragged_row == null:
-		return
+		return false
 	var row := dragged_row
 	var to_pinned := row.get_parent() == pinned_list
 	var to_index := row.get_index()
-	var section_changed := (origin_list == pinned_list) != to_pinned
-	var moved := section_changed or to_index != origin_index
-	clear_drag()
-	if not moved:
-		return
-	if section_changed:
+	if (origin_list == pinned_list) != to_pinned:
 		AgentSessionManager.transfer_session_index(row.session_id, to_pinned, to_index)
-	else:
+	elif to_index != origin_index:
 		AgentSessionManager.move_index_in_list(row.session_id, to_index, to_pinned)
-	pass
+	clear_drag()
+	return true
 
 
-## A drag that ended without a drop puts the row back where it was picked up.
-func end_drag() -> void:
-	if dragged_row == null:
+## Cancels the drag in flight and puts the row back where it was picked up. Every row reports the
+## engine's drag end, so a [param session_id] other than the row in flight is ignored.
+func end_drag(session_id: int = 0) -> void:
+	if dragged_row == null or (session_id != 0 and dragged_row.session_id != session_id):
 		return
 	var row := dragged_row
-	var list := origin_list
-	var index := origin_index
 	clear_drag()
-	if row.get_parent() != list:
-		row.reparent(list)
-	list.move_child(row, index)
+	if row.get_parent() != origin_list:
+		row.reparent(origin_list)
+	origin_list.move_child(row, origin_index)
 	pass
 
 
 func clear_drag() -> void:
 	dragged_row.modulate.a = 1.0
 	dragged_row = null
-	origin_list = null
-	origin_index = 0
-	pass
-
-
-## Every row reports the engine's drag end, so only the one in flight cancels the drag.
-func on_session_drag_ended(session_id: int) -> void:
-	if dragged_row != null and dragged_row.session_id == session_id:
-		end_drag()
 	pass
