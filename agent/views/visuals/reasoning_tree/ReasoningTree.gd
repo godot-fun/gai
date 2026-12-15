@@ -1,685 +1,503 @@
 class_name ReasoningTree
 extends VisualEffect
 
-## Visualizes public run state. Reasoning text drives growth but is deliberately never rendered.
+## A single tree for the global overlay. Only public tool names and event timing
+## enter the picture. Streams excite the fibers without advancing the turn clock.
 
-const MAX_TRUNK_SEGMENTS := 9
-const MAX_BRANCHES := 12
-const ANCHOR_MIN := 0.2
-const ANCHOR_MAX := float(MAX_TRUNK_SEGMENTS) - 0.25
-const CROWN_HEIGHT_RATIO := 0.13
-const CROWN_WIDTH_RATIO := 0.12
-const MAX_CROWN_RADIUS := 180.0
-const CROWN_LEAF_COUNT := 7
-const MIN_BRANCH_LENGTH := 170.0
-const MAX_BRANCH_WIDTH_RATIO := 0.30
-const BRANCH_LENGTH_PER_SEGMENT := 3.5
-const BOTTOM_BRANCH_LENGTH_RATIO := 0.45
-const BRANCH_LENGTH_EASE_POWER := 1.10
-const MIN_COMPLETION_LENGTH := 64.0
-const COMPLETION_PARTICLE_COUNT := 96
-const TRUNK_ALPHA_MIN := 0.16
-const TRUNK_ALPHA_MAX := 0.34
-const BRANCH_ALPHA_RUNNING := 0.28
-const BRANCH_ALPHA_SUCCESS := 0.34
-const BRANCH_ALPHA_FAILED := 0.20
-const COMPLETION_BRANCH_ALPHA := 0.34
-const TRUNK_GROWTH_EASE_POWER := 1.25
-const BRANCH_CURVE_SEGMENTS := 18
-const BRANCH_CURVE_RATIO := 0.10
-const TREE_PULSE_SPEED := 230.0
-const TREE_PULSE_INTERVAL := 2.0
-const LEAF_PULSE_RADIUS := 52.0
-const LEAF_PAIR_SPREAD := 0.72
+const Geometry := preload("ReasoningTreeGeometry.gd")
+const MOON := preload("Moon.gdshader")
+const FILAMENTS := preload("Filaments.gdshader")
+const PETALS := preload("Petals.gdshader")
+const OVERLAY := preload("Overlay.gdshader")
+const REFLECTION := preload("Reflection.gdshader")
+const INTRO_SPEED := 0.71
+const TOOL_GROWTH := 1.05
+const LABEL_LIFETIME := 1.47
+const BLOOM_SECONDS := 1.48
+const MAX_LABELS := 3
+const MOON_MARKS := 120
 
-enum BranchState { RUNNING, SUCCESS, FAILED }
+enum BranchState { EMPTY, RUNNING, SUCCESS, FAILED }
 
-var trunk_growth: float = 0.0
-var target_trunk_growth: float = 0.0
-var crown_growth: float = 0.0
-var target_crown_growth: float = 0.0
-var turn_index: int = 0
-var branch_sequence: int = 0
-var branches: Array[Dictionary] = []
-var active_tool_indices: Dictionary[String, int] = {}
-var completion_particles: GPUParticles2D
-var visual_time: float = 0.0
-var pulse_travel_distances: Array[float] = []
-var pulse_spawn_elapsed: float = 0.0
-var fluid_background: ReasoningTreeFluidBackground
+
+class Branch:
+	var session_id: int
+	var label: String
+	var state := BranchState.RUNNING
+	var started_at: float
+	var finished_at := -1.0
+
+
+var branches: Array[Branch] = []
+var active_tools: Dictionary[String, Branch] = {}
+var next_branch := 0
+var moon_marks := PackedFloat32Array()
+var flights := PackedVector2Array()
+var mark_sessions := PackedInt64Array()
+var next_mark := 0
+var turn_index := 0
+var visual_time := 0.0
+var branch_time := 0.0
+var growth := 0.0
+var reasoning := 0.0
+var content := 0.0
+var target_season := 0.0
+var season := 0.0
+var wave_clock := 0.0
+var launch := 1.0
+var pointer := Vector2.INF
+var gust := Vector2.ZERO
+var finish := -1.0
+
+var moon: ShaderMaterial
+var petals: ShaderMaterial
+var stage: SubViewport
+var image: TextureRect
+var framed_area: Rect2
+var flowers := PackedVector2Array()
+var paints: Array[ShaderMaterial] = []
+var call_states := PackedVector4Array()
+var labels_visible := false
+
+
+func _init() -> void:
+	call_states.resize(Geometry.BOUGH_COUNT)
+	flights.resize(Geometry.BOUGH_COUNT)
+	moon_marks.resize(MOON_MARKS)
+	mark_sessions.resize(MOON_MARKS)
+	pass
 
 
 func _ready() -> void:
 	super._ready()
-	fluid_background = ReasoningTreeFluidBackground.new()
-	fluid_background.name = "FluidBackground"
-	fluid_background.z_index = -1
-	fluid_background.show_behind_parent = true
-	add_child(fluid_background)
-	# VisualEffect starts hidden because standalone effects fade themselves. This background
-	# inherits the tree's visibility instead and never owns a second fade lifecycle.
-	fluid_background.visible = true
-	build_completion_particles()
+	build_stage()
+	AgentEvents.events.theme_changed.connect(sync_palette)
+	AgentEvents.events.theme_color_changed.connect(sync_palette)
+	sync_palette()
 	pass
 
 
-func fade_in_seconds() -> float:
-	return 0.35
+func build_stage() -> void:
+	stage = SubViewport.new()
+	stage.name = "Mirror"
+	stage.transparent_bg = true
+	stage.disable_3d = true
+	stage.handle_input_locally = false
+	stage.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	add_child(stage)
+	var art := Node2D.new()
+	stage.add_child(art)
+	moon = add_plane(art, MOON)
+	var wood := add_mesh(art, FILAMENTS)
+	var foliage := add_mesh(art, PETALS)
+	petals = foliage.material as ShaderMaterial
+	add_plane(art, REFLECTION)
+	image = TextureRect.new()
+	image.name = "Tree"
+	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	image.show_behind_parent = true
+	image.texture = stage.get_texture()
+	var overlay := ShaderMaterial.new()
+	overlay.shader = OVERLAY
+	image.material = overlay
+	add_child(image)
+
+	var geometry := await ExecutorHelper.async_execute_pooled(ReasoningTree.grow_tree) as Geometry
+	if geometry == null or not is_inside_tree() or is_queued_for_deletion():
+		return
+	flowers = geometry.flowers
+	wood.mesh = geometry.wood.bake()
+	foliage.mesh = geometry.foliage.bake()
+	update_paints()
+	queue_redraw()
+	pass
 
 
-func fade_out_seconds() -> float:
-	return 0.45
+## Keep the worker independent of the node's lifetime. The view can be closed
+## before the pool starts the job. Only the main thread uploads the meshes.
+static func grow_tree() -> Geometry:
+	var geometry := Geometry.new()
+	geometry.grow()
+	return geometry
+
+
+func add_plane(parent: Node2D, shader: Shader) -> ShaderMaterial:
+	var plane := ColorRect.new()
+	plane.position = -Geometry.ROOT
+	plane.size = Geometry.SPAN
+	plane.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var paint := make_paint(shader)
+	plane.material = paint
+	parent.add_child(plane)
+	return paint
+
+
+func add_mesh(parent: Node2D, shader: Shader) -> MeshInstance2D:
+	var layer := MeshInstance2D.new()
+	layer.material = make_paint(shader)
+	parent.add_child(layer)
+	return layer
+
+
+func make_paint(shader: Shader) -> ShaderMaterial:
+	var paint := ShaderMaterial.new()
+	paint.shader = shader
+	paints.append(paint)
+	return paint
+
+
+func sync_palette() -> void:
+	(image.material as ShaderMaterial).set_shader_parameter("night", ThemeColor.is_dark_theme())
+	var accent := VisualColor.appearance_color(ThemeColor.accent_theme_color())
+	for paint in paints:
+		paint.set_shader_parameter("night", ThemeColor.is_dark_theme())
+		paint.set_shader_parameter("accent", accent)
+	queue_redraw()
+	pass
+
+
+## Fit once per run. Narrow windows compress the empty spaces between boughs
+## before reducing height. Bound the offscreen render cost on high-DPI displays.
+static func fit_area(bounds: Vector2) -> Rect2:
+	var height := maxf(1.0, minf(bounds.y, bounds.x / 1.23))
+	var extent := Vector2(minf(bounds.x, height * Geometry.SPAN.aspect()), height)
+	return Rect2((bounds - extent) * 0.5, extent)
 
 
 func on_agent_start(_session_id: int) -> void:
-	if fluid_background != null:
-		fluid_background.on_agent_start(_session_id)
-	# Stay below the first turn tip so the trunk only grows forward once turns begin.
-	target_trunk_growth = trunk_growth_for_turn(1) * 0.5
+	branches.clear()
+	active_tools.clear()
+	call_states.fill(Vector4.ZERO)
+	labels_visible = false
+	next_branch = 0
+	moon_marks.fill(0.0)
+	flights.fill(Vector2.ZERO)
+	mark_sessions.fill(0)
+	next_mark = 0
+	sync_history()
+	turn_index = 0
+	visual_time = 0.0
+	branch_time = 0.0
+	growth = 0.0
+	reasoning = 0.0
+	content = 0.0
+	target_season = 0.0
+	season = 0.0
+	wave_clock = 0.0
+	launch = 1.0
+	pointer = Vector2.INF
+	gust = Vector2.ZERO
+	finish = -1.0
+	framed_area = fit_area(size)
+	if stage != null:
+		image.position = framed_area.position
+		image.size = framed_area.size
+		var resolution := clampf(framed_area.size.y / Geometry.SPAN.y, 0.90, 1.60)
+		stage.size = Vector2i(Geometry.SPAN * resolution)
+		var scale_factor := Vector2(stage.size) / Geometry.SPAN
+		stage.canvas_transform = Transform2D(0.0, scale_factor, 0.0, Geometry.ROOT * scale_factor)
+		for paint in paints:
+			paint.set_shader_parameter("aspect_scale", framed_area.size.aspect() / Geometry.SPAN.aspect())
+		update_paints()
 	queue_redraw()
-	pass
-
-
-func on_agent_end(_session_id: int, error_message: String) -> void:
-	if fluid_background != null:
-		fluid_background.on_agent_end(_session_id, error_message)
-	if StringUtils.is_blank(error_message):
-		target_crown_growth = 1.0
-		play_completion_burst()
-	queue_redraw()
-	if is_inside_tree():
-		await get_tree().create_timer(0.9).timeout
 	pass
 
 
 func on_turn_start(_session_id: int) -> void:
 	turn_index += 1
-	# Map turns across the full trunk using the configured limit so late tools do not pile at the tip.
-	target_trunk_growth = trunk_growth_for_turn(turn_index, AgentSetting.get_max_turns())
-	queue_redraw()
-	pass
-
-
-func on_turn_end(_session_id: int) -> void:
-	queue_redraw()
+	var progress := clampf(float(turn_index) / float(AgentSetting.get_max_turns()), 0.0, 1.0)
+	target_season = maxf(target_season, sqrt(progress))
+	reasoning = 1.0
 	pass
 
 
 func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> void:
-	if fluid_background != null:
-		fluid_background.on_message_update(_session_id, chunk, stream_kind)
 	if chunk.is_empty():
 		return
-	if stream_kind != OpenAiClient.STREAM_KIND_REASONING:
-		target_crown_growth = minf(0.82, target_crown_growth + 0.035)
-	queue_redraw()
+	if stream_kind == OpenAiClient.STREAM_KIND_REASONING:
+		reasoning = minf(1.0, reasoning + 0.32)
+	else:
+		content = minf(1.0, content + 0.38)
 	pass
 
 
 func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
-	queue_redraw()
+	content = 1.0
 	pass
 
 
-func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
-	if fluid_background != null:
-		fluid_background.on_tool_execution_start(_session_id, tool_call_id, tool_name, _args)
-	branches.append(make_branch(tool_call_id, tool_name, branch_sequence, trunk_growth))
-	branch_sequence += 1
-	active_tool_indices[tool_call_id] = branches.size() - 1
-	# Start growing this branch as soon as the tool starts. The first turn's trunk target can be
-	# below ANCHOR_MIN, which otherwise leaves the newly-created branch invisible until tool end.
-	target_trunk_growth = maxf(target_trunk_growth, float(branches[-1]["anchor"]))
-	queue_redraw()
-	pass
-
-
-func on_tool_execution_end(_session_id: int, tool_call_id: String, tool_name: String, result: AgentToolResult) -> void:
-	if fluid_background != null:
-		fluid_background.on_tool_execution_end(_session_id, tool_call_id, tool_name, result)
-	if not active_tool_indices.has(tool_call_id):
+func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
+	var key := tool_key(session_id, tool_call_id)
+	if active_tools.has(key):
 		return
-	var index: int = active_tool_indices[tool_call_id]
-	branches[index]["state"] = BranchState.FAILED if result.is_error else BranchState.SUCCESS
-	branches[index]["label"] = ToolVisualDisplay.title_name(tool_name, I18n.t("agent.visuals.tool"))
-	active_tool_indices.erase(tool_call_id)
-	# The first turn can target a trunk growth below ANCHOR_MIN. Once the tool finishes, still
-	# advance far enough to let this branch reach its elbow and grow the completion leaves/twig.
-	target_trunk_growth = maxf(target_trunk_growth, float(branches[index]["anchor"]))
-	queue_redraw()
+	var branch := Branch.new()
+	branch.session_id = session_id
+	launch = 0.0
+	branch.started_at = branch_time
+	branch.label = tool_label(tool_name)
+	active_tools[key] = branch
+	show_branch(branch)
 	pass
 
 
-func build_completion_particles() -> void:
-	completion_particles = GPUParticles2D.new()
-	completion_particles.name = "CompletionBurst"
-	completion_particles.amount = COMPLETION_PARTICLE_COUNT
-	completion_particles.lifetime = 1.45
-	completion_particles.one_shot = true
-	completion_particles.explosiveness = 0.96
-	completion_particles.randomness = 0.42
-	completion_particles.emitting = false
-	completion_particles.texture = make_particle_texture()
-	var particle_material := ParticleProcessMaterial.new()
-	particle_material.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-	particle_material.emission_sphere_radius = 7.0
-	particle_material.direction = Vector3(0.0, -1.0, 0.0)
-	particle_material.spread = 180.0
-	particle_material.initial_velocity_min = 95.0
-	particle_material.initial_velocity_max = 260.0
-	particle_material.gravity = Vector3(0.0, 85.0, 0.0)
-	particle_material.scale_min = 0.45
-	particle_material.scale_max = 1.35
-	particle_material.damping_min = 12.0
-	particle_material.damping_max = 34.0
-	var gradient := Gradient.new()
-	gradient.offsets = PackedFloat32Array([0.0, 0.32, 0.72, 1.0])
-	gradient.colors = PackedColorArray([
-		Color(Colors.primary_text, 0.95),
-		Color(ThemeColor.accent_theme_color(), 0.92),
-		Color(Colors.success, 0.72),
-		Color(Colors.success, 0.0),
-	])
-	var color_ramp := GradientTexture1D.new()
-	color_ramp.gradient = gradient
-	particle_material.color_ramp = color_ramp
-	completion_particles.process_material = particle_material
-	add_child(completion_particles)
-	pass
-
-
-func play_completion_burst() -> void:
-	if completion_particles == null or not is_inside_tree():
+## Keep live tools on their own branches even during a burst of calls.
+## Overflow stays in active_tools until a tip is available.
+func show_branch(branch: Branch) -> void:
+	var empty := branches.find(null)
+	if empty >= 0:
+		branches[empty] = branch
 		return
-	var base := Vector2(size.x * 0.5, size.y - Margin.ma_8)
-	var segment_height := get_segment_height()
-	completion_particles.position = trunk_point(base, segment_height, crown_anchor_segment())
-	completion_particles.restart()
-	completion_particles.emitting = true
+	if branches.size() < Geometry.BOUGH_COUNT:
+		branches.append(branch)
+		return
+	for offset in range(Geometry.BOUGH_COUNT):
+		var index := (next_branch + offset) % Geometry.BOUGH_COUNT
+		if branches[index].state != BranchState.RUNNING:
+			archive_result(branches[index], index)
+			branches[index] = branch
+			next_branch = (index + 1) % Geometry.BOUGH_COUNT
+			return
+	# An overflow call can finish while every visible tip is still in use.
+	if branch.state != BranchState.RUNNING:
+		archive_result(branch)
 	pass
 
 
-static func make_particle_texture() -> ImageTexture:
-	const TEXTURE_SIZE := 16
-	var image := Image.create(TEXTURE_SIZE, TEXTURE_SIZE, false, Image.FORMAT_RGBA8)
-	var center := Vector2(TEXTURE_SIZE - 1, TEXTURE_SIZE - 1) * 0.5
-	for y in range(TEXTURE_SIZE):
-		for x in range(TEXTURE_SIZE):
-			var distance := Vector2(x, y).distance_to(center) / (float(TEXTURE_SIZE) * 0.5)
-			var alpha := pow(clampf(1.0 - distance, 0.0, 1.0), 1.8)
-			image.set_pixel(x, y, Color(1.0, 1.0, 1.0, alpha))
-	return ImageTexture.create_from_image(image)
+## Two rings of sixty engraved marks preserve the results of retired pendants.
+## The sign is the outcome, the magnitude is the reveal time. Zero means empty.
+func archive_result(branch: Branch, slot: int = -1) -> void:
+	if branch == null:
+		return
+	moon_marks[next_mark] = (visual_time + 1.0) * (-1.0 if branch.state == BranchState.FAILED else 1.0)
+	mark_sessions[next_mark] = branch.session_id
+	if slot >= 0:
+		flights[slot] = Vector2(moon_marks[next_mark], next_mark)
+	next_mark = (next_mark + 1) % MOON_MARKS
+	sync_history()
+	pass
+
+
+func sync_history() -> void:
+	if moon != null:
+		moon.set_shader_parameter("marks", moon_marks)
+		petals.set_shader_parameter("flights", flights)
+	pass
+
+
+## Admit a waiting tool once the previous result has had time to bloom.
+func promote_waiting_tool() -> void:
+	if branches.size() < Geometry.BOUGH_COUNT or active_tools.is_empty():
+		return
+	var slot := -1
+	var running := 0
+	for i in range(branches.size()):
+		var branch := branches[i]
+		if branch == null:
+			slot = i
+		elif branch.state == BranchState.RUNNING:
+			running += 1
+		elif slot < 0 and branch_time - branch.finished_at > LABEL_LIFETIME:
+			slot = i
+	if slot >= 0 and active_tools.size() > running:
+		for branch: Branch in active_tools.values():
+			if not branches.has(branch):
+				archive_result(branches[slot], slot)
+				branches[slot] = branch
+				branch.started_at = branch_time
+				break
+	pass
+
+
+func on_tool_execution_end(session_id: int, tool_call_id: String, tool_name: String, result: AgentToolResult) -> void:
+	var key := tool_key(session_id, tool_call_id)
+	var branch: Branch = active_tools.get(key)
+	if branch == null:
+		return
+	active_tools.erase(key)
+	branch.state = BranchState.FAILED if result.is_error else BranchState.SUCCESS
+	branch.finished_at = maxf(branch.started_at + 0.49, branch_time)
+	branch.label = tool_label(tool_name)
+	if not branches.has(branch):
+		show_branch(branch)
+	content = 1.0
+	pass
+
+
+func on_session_detached(session_id: int) -> void:
+	for key: String in active_tools.keys():
+		if active_tools[key].session_id == session_id:
+			active_tools.erase(key)
+	for i in range(branches.size()):
+		if branches[i] != null and branches[i].session_id == session_id:
+			branches[i] = null
+	for i in range(flights.size()):
+		if mark_sessions[int(flights[i].y)] == session_id:
+			flights[i] = Vector2.ZERO
+	for i in range(MOON_MARKS):
+		if mark_sessions[i] == session_id:
+			moon_marks[i] = 0.0
+			mark_sessions[i] = 0
+	sync_history()
+	pass
+
+
+static func tool_key(session_id: int, tool_call_id: String) -> String:
+	return str(session_id) + "/" + tool_call_id
+
+
+static func tool_label(tool_name: String) -> String:
+	var title := ToolVisualDisplay.title_name(tool_name, I18n.t("agent.visuals.tool"))
+	return title if title.length() <= 20 else title.left(19) + "…"
+
+
+func on_agent_end(_session_id: int, error_message: String) -> void:
+	if not StringUtils.is_blank(error_message):
+		finish = -1.0
+		return
+	finish = 0.0
+	if is_inside_tree():
+		await get_tree().create_timer(BLOOM_SECONDS).timeout
+	pass
+
+
+func fade_out_seconds() -> float:
+	return 0.52
 
 
 func _process(delta: float) -> void:
-	# The trunk is a progress path. Tool events may arrive between turns, but they must never
-	# pull the crown back down after it has started moving upward.
-	target_trunk_growth = maxf(target_trunk_growth, trunk_growth)
-	var changed := not is_equal_approx(trunk_growth, target_trunk_growth) or not is_equal_approx(crown_growth, target_crown_growth)
-	if visible and trunk_growth > 0.0:
-		visual_time += delta
-		update_tree_pulses(delta)
-		changed = true
-	trunk_growth = maxf(trunk_growth, move_toward(trunk_growth, target_trunk_growth, delta * 2.3))
-	crown_growth = move_toward(crown_growth, target_crown_growth, delta * 1.4)
-	for branch: Dictionary in branches:
-		if not can_branch_grow(trunk_growth, branch):
+	if not visible:
+		return
+	if is_inside_tree() and framed_area.has_area():
+		update_gust(get_local_mouse_position(), delta)
+	visual_time += delta
+	launch = minf(1.0, launch + delta)
+	if finish >= 0.0:
+		finish += delta
+	reasoning = move_toward(reasoning, 0.0, delta * 1.15)
+	content = move_toward(content, 0.0, delta * 0.78)
+	wave_clock = fmod(wave_clock + delta * (0.70 + reasoning * 0.67), 2.0)
+	season = move_toward(season, target_season, delta * 0.48)
+	# Hold the pendant clock until the branches are in place. A very short run
+	# accelerates the opening, so even an immediate result blooms before fade-out.
+	var speed := 1.7 if finish >= 0.0 else INTRO_SPEED
+	branch_time += maxf(0.0, delta - maxf(0.0, (TOOL_GROWTH - growth) / speed))
+	growth = minf(1.55, growth + delta * speed)
+	promote_waiting_tool()
+	update_paints()
+	pass
+
+
+## Observe the pointer without taking input from the chat. A local gust decays
+## when the pointer rests. Entering the window does not cause a spurious gust.
+func update_gust(position_in_view: Vector2, delta: float) -> void:
+	var local := (position_in_view - framed_area.position) / framed_area.size * Geometry.SPAN - Geometry.ROOT
+	var velocity := Vector2.ZERO
+	if not framed_area.has_point(position_in_view):
+		pointer = Vector2.INF
+		gust = Vector2.ZERO
+		return
+	if pointer.is_finite():
+		velocity = ((local - pointer) / maxf(0.001, delta * 1000.0)).limit_length()
+	pointer = local
+	gust = gust.lerp(velocity, 1.0 - exp(-delta * 8.0))
+	pass
+
+
+func update_paints() -> void:
+	if flowers.is_empty():
+		return
+	var show_names := false
+	for i in range(branches.size()):
+		var branch := branches[i]
+		if branch == null:
+			call_states[i] = Vector4.ZERO
 			continue
-		var old_growth: float = branch["growth"]
-		branch["growth"] = move_toward(old_growth, 1.0, delta * 2.8)
-		changed = changed or old_growth != branch["growth"]
-		if int(branch["state"]) != BranchState.RUNNING and is_equal_approx(float(branch["growth"]), 1.0):
-			var old_completion_growth: float = branch["completion_growth"]
-			branch["completion_growth"] = move_toward(old_completion_growth, 1.0, delta * 3.2)
-			changed = changed or old_completion_growth != branch["completion_growth"]
-	if changed:
+		var age := branch_time - branch.started_at
+		var since_result := maxf(0.0, branch_time - branch.finished_at) if branch.finished_at >= 0.0 else 0.0
+		var state := BranchState.RUNNING if branch_time < branch.finished_at else branch.state
+		call_states[i] = Vector4(state, age, since_result, flowers[i].x)
+		show_names = show_names or (age > 0.25 and since_result < LABEL_LIFETIME)
+	# The meshes animate entirely on the GPU. Only names need a canvas redraw,
+	# including one last pass to clear the final label.
+	if show_names or labels_visible:
 		queue_redraw()
+	labels_visible = show_names
+	var wind := Vector4(pointer.x, pointer.y, gust.x, gust.y) if pointer.is_finite() else Vector4.ZERO
+	for paint in paints:
+		paint.set_shader_parameter("wind", wind)
+		paint.set_shader_parameter("seconds", visual_time)
+		paint.set_shader_parameter("growth", growth)
+		paint.set_shader_parameter("launch", launch)
+		paint.set_shader_parameter("activity", Vector4(reasoning, content, season, wave_clock))
+		paint.set_shader_parameter("finish", finish)
+		paint.set_shader_parameter("calls", call_states)
 	pass
 
 
 func _draw() -> void:
-	if size.x < 120.0 or size.y < 120.0:
+	if not labels_visible or not framed_area.has_area():
 		return
-	var base := Vector2(size.x * 0.5, size.y - Margin.ma_8)
-	var segment_height := get_segment_height()
-	var accent := contrast_color(ThemeColor.accent_theme_color())
-	# Render branches below the trunk so their flat start caps disappear beneath the trunk stroke.
-	# This produces a clean fork without a gap or a visible circular junction marker.
-	for branch: Dictionary in branches:
-		draw_branch(branch, base, segment_height)
-	draw_trunk(base, segment_height, accent)
-	draw_tree_pulses(base, segment_height, accent)
-	draw_crown(base, segment_height, accent)
+	draw_tool_names()
 	pass
 
 
-func draw_trunk(base: Vector2, segment_height: float, accent: Color) -> void:
-	for index in range(mini(int(ceil(trunk_growth)), MAX_TRUNK_SEGMENTS)):
-		var amount := clampf(trunk_growth - index, 0.0, 1.0)
-		var from := trunk_point(base, segment_height, float(index))
-		var to := from.lerp(trunk_point(base, segment_height, float(index + 1)), amount)
-		draw_line(from, to, Color(accent, visual_alpha(lerpf(TRUNK_ALPHA_MIN, TRUNK_ALPHA_MAX, amount))), visual_stroke_width(3.0 + amount * 2.0), true)
-	pass
-
-
-func draw_branch(branch: Dictionary, base: Vector2, segment_height: float) -> void:
-	var anchor_segment := float(branch["anchor"])
-	var anchor := trunk_point(base, segment_height, anchor_segment)
-	var direction: float = branch["direction"]
-	var growth: float = branch["growth"]
-	var branch_length := get_branch_length(segment_height, anchor_segment)
-	var branch_vector := Vector2.from_angle(float(branch["angle"])) * branch_length
-	var parent_control := branch_curve_control(anchor, anchor + branch_vector, branch_length)
-	var parent_curve := quadratic_curve_points(anchor, parent_control, anchor + branch_vector, growth)
-	var elbow := parent_curve[-1]
-	var state: int = branch["state"]
-	var accent := contrast_color(ThemeColor.accent_theme_color())
-	var color := accent if state == BranchState.RUNNING else contrast_color(Colors.success if state == BranchState.SUCCESS else Colors.error)
-	# The tool's parent branch keeps one identity color throughout execution. Completion state is
-	# communicated by the child twig and its tip instead of repainting the whole branch.
-	var parent_color := contrast_color(Colors.secondary_text) if state == BranchState.FAILED else accent
-	var parent_alpha := BRANCH_ALPHA_FAILED if state == BranchState.FAILED else (BRANCH_ALPHA_SUCCESS if state == BranchState.SUCCESS else BRANCH_ALPHA_RUNNING)
-	var pulse := running_pulse(visual_time, float(branch["animation_phase"])) if state == BranchState.RUNNING else 1.0
-	var parent_width := visual_stroke_width((2.5 if state == BranchState.FAILED else 3.0) + (pulse - 1.0))
-	if state == BranchState.RUNNING:
-		draw_polyline(parent_curve, Color(parent_color, visual_alpha(parent_alpha * 0.22 * pulse)), visual_stroke_width(8.0 + pulse * 2.0), true)
-	draw_polyline(parent_curve, Color(parent_color, visual_alpha(parent_alpha * pulse)), parent_width, true)
-	if state == BranchState.RUNNING:
-		if growth > 0.72:
-			draw_branch_tip(elbow, direction, state, color, pulse)
-			draw_branch_label(elbow, direction, String(branch["label"]), Color(color, clampf(0.72 + pulse * 0.22, 0.0, 1.0)))
-		return
-	var completion_growth: float = branch["completion_growth"]
-	var completion_length := get_completion_length(branch_length)
-	var completion_vector := get_completion_vector(branch, state, completion_length)
-	var tip := elbow + completion_vector * completion_growth
-	if state == BranchState.FAILED:
-		draw_failed_twig(elbow, tip, completion_growth, color)
-	else:
-		var completion_control := branch_curve_control(elbow, elbow + completion_vector, completion_length * 0.45)
-		var completion_curve := quadratic_curve_points(elbow, completion_control, elbow + completion_vector, completion_growth)
-		draw_polyline(completion_curve, Color(color, visual_alpha(COMPLETION_BRANCH_ALPHA)), visual_stroke_width(3.0), true)
-	if completion_growth > 0.72:
-		if state == BranchState.SUCCESS:
-			var leaf_glow := get_leaf_pulse_intensity(branch, segment_height, branch_length, completion_length)
-			draw_success_leaves(tip, direction, branch, completion_growth, leaf_glow)
-		else:
-			draw_branch_tip(tip, direction, state, color)
-		draw_branch_label(tip, direction, String(branch["label"]), color)
-	pass
-
-
-func draw_failed_twig(elbow: Vector2, tip: Vector2, completion_growth: float, color: Color) -> void:
-	if completion_growth <= 0.0:
-		return
-	var axis := tip - elbow
-	var perpendicular := axis.normalized().orthogonal() * 5.0
-	var first_break := elbow.lerp(tip, 0.58)
-	var second_break := elbow.lerp(tip, 0.70)
-	var fracture := PackedVector2Array([elbow, first_break, first_break + perpendicular, second_break - perpendicular, second_break, tip])
-	draw_polyline(fracture, Color(color, visual_alpha(BRANCH_ALPHA_FAILED)), visual_stroke_width(2.5), true)
-	pass
-
-
-func draw_branch_tip(tip: Vector2, direction: float, state: int, color: Color, pulse: float = 1.0) -> void:
-	if state == BranchState.RUNNING:
-		draw_circle(tip, 11.0 * pulse, Color(color, visual_alpha(0.06 * pulse)))
-		draw_arc(tip, 8.0 * pulse, 0.0, TAU * 0.78, 18, Color(color, visual_alpha(0.72 + pulse * 0.20)), visual_stroke_width(2.0), true)
-	else:
-		draw_line(tip - Vector2(5.0, 5.0), tip + Vector2(5.0, 5.0), color, visual_stroke_width(2.0), true)
-		draw_line(tip + Vector2(-5.0, 5.0), tip + Vector2(5.0, -5.0), color, visual_stroke_width(2.0), true)
-	pass
-
-
-func draw_success_leaves(tip: Vector2, direction: float, branch: Dictionary, completion_growth: float, pulse_glow: float) -> void:
-	var growth := leaf_visual_growth(completion_growth)
-	if growth <= 0.0:
-		return
-	var variant: int = branch["leaf_variant"]
-	var phase: float = branch["animation_phase"]
-	var sway := sin(visual_time * 1.35 + phase * TAU) * 0.075
-	var accent := contrast_color(ThemeColor.accent_theme_color())
-	var leaf_color := contrast_color(Colors.success).lerp(accent, 0.08 + float(variant) * 0.055)
-	if pulse_glow > 0.0:
-		draw_circle(tip, 18.0 + pulse_glow * 9.0, Color(leaf_color, visual_alpha(pulse_glow * 0.12)))
-		draw_circle(tip, 9.0 + pulse_glow * 4.0, Color(leaf_color, visual_alpha(pulse_glow * 0.20)))
-	var leaf_length := (17.0 + float(variant) * 2.5) * growth
-	var leaf_width := (7.0 + float((variant + 1) % 3)) * growth
-	var leaf_count: int = branch["leaf_count"]
-	if leaf_count == 1:
-		var leaf_angle := -PI * 0.5 + direction * 0.58 + sway
-		draw_leaf(tip, leaf_angle, leaf_length, leaf_width, leaf_color, 0.72 + pulse_glow * 0.25)
-	else:
-		# Lift leaf clusters onto a short stem and fan them apart. Larger clusters use narrower
-		# leaves so three- and four-leaf variants stay readable instead of merging into one shape.
-		var stem_tip := tip + Vector2(0.0, -5.0 * growth)
-		draw_line(tip, stem_tip, Color(leaf_color, visual_alpha(0.72)), visual_stroke_width(1.6), true)
-		var cluster_width := leaf_width * lerpf(0.72, 0.58, float(leaf_count - 2))
-		for leaf_index in range(leaf_count):
-			var fan_angle := leaf_fan_angle(leaf_index, leaf_count)
-			var leaf_sway := sway * (1.0 if leaf_index % 2 == 0 else -0.8)
-			var length_scale := 0.84 + float((leaf_index + variant) % 3) * 0.055
-			var variant_color := leaf_color.lerp(accent, float(leaf_index) * 0.035)
-			draw_leaf(stem_tip, -PI * 0.5 + fan_angle + leaf_sway, leaf_length * length_scale, cluster_width,
-				variant_color, 0.69 + pulse_glow * 0.26)
-	pass
-
-
-func draw_leaf(origin: Vector2, angle: float, length: float, width: float, color: Color, alpha: float) -> void:
-	# A leaf starts at zero scale. Skip the degenerate opening frames because Godot cannot
-	# triangulate a polygon whose vertices all collapse onto the same point.
-	if length < 0.5 or width < 0.25:
-		return
-	var polygon := make_leaf_polygon(origin, angle, length, width)
-	draw_colored_polygon(polygon, Color(color, clampf(alpha, 0.0, 1.0)))
-	var outline := polygon.duplicate()
-	outline.append(polygon[0])
-	draw_polyline(outline, Color(color.lightened(0.22), visual_alpha(clampf(alpha + 0.08, 0.0, 1.0))), visual_stroke_width(1.2), true)
-	var vein_end := origin + Vector2.from_angle(angle) * length * 0.82
-	draw_line(origin, vein_end, Color(color.lightened(0.30), visual_alpha(clampf(alpha * 0.62, 0.0, 1.0))), visual_stroke_width(1.0), true)
-	pass
-
-
-func get_leaf_pulse_intensity(branch: Dictionary, segment_height: float, branch_length: float, completion_length: float) -> float:
-	var leaf_distance := branch_anchor_segment(branch) * segment_height + branch_length + completion_length
-	var closest_distance := INF
-	for pulse_distance in pulse_travel_distances:
-		closest_distance = minf(closest_distance, absf(pulse_distance - leaf_distance))
-	return clampf(1.0 - closest_distance / LEAF_PULSE_RADIUS, 0.0, 1.0)
-
-
-## Emit one wavefront from the root. Once it passes an anchor, the same wave spreads through
-## that branch while the original continues climbing the trunk.
-func draw_tree_pulses(base: Vector2, segment_height: float, color: Color) -> void:
-	if trunk_growth <= 0.0:
-		return
-	var trunk_length := trunk_growth * segment_height
-	for pulse_distance in pulse_travel_distances:
-		draw_tree_pulse_at_distance(base, segment_height, color, pulse_distance, trunk_length)
-	pass
-
-
-func draw_tree_pulse_at_distance(base: Vector2, segment_height: float, color: Color, pulse_distance: float,
-		trunk_length: float) -> void:
-	if pulse_distance <= trunk_length:
-		var trunk_segment := pulse_distance / segment_height
-		draw_pulse_light(trunk_point(base, segment_height, trunk_segment), color)
-	for branch: Dictionary in branches:
-		var anchor_segment := branch_anchor_segment(branch)
-		var distance_after_anchor := pulse_distance - anchor_segment * segment_height
-		if distance_after_anchor < 0.0:
-			continue
-		var branch_length := get_branch_length(segment_height, anchor_segment)
-		var completion_length := get_completion_length(branch_length)
-		var anchor := trunk_point(base, segment_height, anchor_segment)
-		var growth: float = branch["growth"]
-		var branch_vector := Vector2.from_angle(float(branch["angle"])) * branch_length
-		var parent_control := branch_curve_control(anchor, anchor + branch_vector, branch_length)
-		if distance_after_anchor <= branch_length * growth:
-			var parent_progress := distance_after_anchor / branch_length
-			draw_pulse_light(quadratic_curve_point(anchor, parent_control, anchor + branch_vector, parent_progress), color)
-			continue
-		var completion_growth: float = branch["completion_growth"]
-		if completion_growth <= 0.0:
-			continue
-		var completion_distance := distance_after_anchor - branch_length
-		if completion_distance < 0.0 or completion_distance > completion_length * completion_growth:
-			continue
-		var elbow := anchor + branch_vector
-		var state: int = branch["state"]
-		var completion_vector := get_completion_vector(branch, state, completion_length)
-		var completion_control := branch_curve_control(elbow, elbow + completion_vector, completion_length * 0.45)
-		var completion_progress := completion_distance / completion_length
-		var pulse_color := contrast_color(Colors.error if state == BranchState.FAILED else Colors.success)
-		draw_pulse_light(quadratic_curve_point(elbow, completion_control, elbow + completion_vector, completion_progress), pulse_color)
-	pass
-
-
-func get_tree_pulse_path_length() -> float:
-	var segment_height := get_segment_height()
-	var longest_branch := get_branch_length(segment_height, ANCHOR_MAX)
-	return trunk_growth * segment_height + longest_branch + get_completion_length(longest_branch)
-
-
-func update_tree_pulses(delta: float) -> void:
-	if pulse_travel_distances.is_empty():
-		pulse_travel_distances.append(0.0)
-	var travel_step := maxf(delta, 0.0) * TREE_PULSE_SPEED
-	for index in range(pulse_travel_distances.size()):
-		pulse_travel_distances[index] += travel_step
-	var path_length := get_tree_pulse_path_length()
-	for index in range(pulse_travel_distances.size() - 1, -1, -1):
-		if pulse_travel_distances[index] > path_length:
-			pulse_travel_distances.remove_at(index)
-	pulse_spawn_elapsed += maxf(delta, 0.0)
-	while pulse_spawn_elapsed >= TREE_PULSE_INTERVAL:
-		pulse_spawn_elapsed -= TREE_PULSE_INTERVAL
-		pulse_travel_distances.append(0.0)
-	pass
-
-
-func draw_pulse_light(point: Vector2, color: Color) -> void:
-	draw_circle(point, 15.0, Color(color, visual_alpha(0.045)))
-	draw_circle(point, 8.0, Color(color, visual_alpha(0.12)))
-	draw_circle(point, 4.0, Color(color, visual_alpha(0.34)))
-	draw_circle(point, 2.0, Color(color, 0.96))
-	pass
-
-
-func draw_branch_label(tip: Vector2, direction: float, label: String, color: Color) -> void:
+func draw_tool_names() -> void:
 	var font := Fonts.medium()
-	var font_size := Typography.label_medium
-	var text_width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	var pos := tip + Vector2(12.0 if direction > 0.0 else -text_width - 12.0, 5.0)
-	draw_string(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Colors.primary_text if ThemeColor.is_light_theme() else color)
+	var font_size := Typography.label_large
+	var labels := label_positions(font, font_size)
+	for i: int in labels:
+		var state := call_states[i]
+		var opacity := smoothstep(0.25, 0.48, state.y) * (1.0 - smoothstep(0.76, LABEL_LIFETIME, state.z))
+		var color := VisualColor.appearance_color(ThemeColor.accent_theme_color())
+		if state.x == BranchState.SUCCESS:
+			color = VisualColor.appearance_color(Color("ffd383"))
+		elif state.x == BranchState.FAILED:
+			color = Colors.error
+		var origin := labels[i].position + Vector2.DOWN * font.get_ascent(font_size)
+		var label := branches[i].label
+		draw_string_outline(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ControlSize.border_lg, Color(Colors.app_background, opacity * 0.75))
+		draw_string(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(color, opacity))
 	pass
 
 
-func draw_crown(base: Vector2, segment_height: float, accent: Color) -> void:
-	if crown_growth <= 0.0:
-		return
-	# Keep the crown attached to the current trunk tip while both grow into their final shape.
-	var center := trunk_point(base, segment_height, crown_anchor_segment())
-	var visual_growth := crown_visual_growth(crown_growth)
-	var radius := get_crown_radius() * visual_growth
-	if radius < 1.5:
-		return
-	var pulse_glow := get_crown_pulse_intensity(segment_height)
-	var crown_color := contrast_color(Colors.success).lerp(accent, 0.18)
-	if ThemeColor.is_light_theme():
-		draw_circle(center, radius * 0.92, Color(crown_color, 0.08))
-	if pulse_glow > 0.0:
-		draw_circle(center, radius * 0.48 + pulse_glow * 14.0, Color(crown_color, visual_alpha(pulse_glow * 0.07)))
-	# A compact seven-leaf terminal bud replaces the old bubble cloud. Outer leaves establish the
-	# silhouette while alternating lengths keep the crown organic and readable at small sizes.
-	for index in range(CROWN_LEAF_COUNT):
-		var normalized := float(index) / float(CROWN_LEAF_COUNT - 1)
-		var angle := lerpf(-PI * 0.88, -PI * 0.12, normalized)
-		var sway := sin(visual_time * 0.72 + float(index) * 1.17) * 0.035
-		var length_scale := 0.78 + float(index % 3) * 0.10
-		var leaf_length := radius * 0.46 * length_scale
-		var leaf_width := radius * (0.105 + float((index + 1) % 2) * 0.018)
-		var stem_end := center + Vector2.from_angle(angle + sway) * radius * 0.13
-		draw_line(center, stem_end, Color(crown_color, visual_alpha(0.38 + visual_growth * 0.28)), visual_stroke_width(1.5), true)
-		var leaf_color := crown_color.lerp(accent, float(index % 3) * 0.055)
-		draw_leaf(stem_end, angle + sway, leaf_length, leaf_width, leaf_color,
-			0.48 + visual_growth * 0.32 + pulse_glow * 0.18)
-	var core_radius := (3.0 + visual_growth * 4.0) * (1.0 + pulse_glow * 0.22)
-	draw_circle(center, core_radius * 2.2, Color(accent, visual_alpha(0.07 + pulse_glow * 0.08)))
-	draw_circle(center, core_radius, Color(accent, 0.72 + pulse_glow * 0.24))
-	pass
+## Reserve the pendants' swing arcs so a long name cannot cover its neighbors.
+func label_positions(font: Font, font_size: int) -> Dictionary[int, Rect2]:
+	var candidates: Array[int] = []
+	var occupied: Array[Rect2] = []
+	var labels: Dictionary[int, Rect2] = {}
+	var radius := Vector2(0.042, 0.029) * framed_area.size.y
+	for i in range(branches.size()):
+		var state := call_states[i]
+		if branches[i] == null or state.y <= 0.25:
+			continue
+		occupied.append(Rect2(pendant_position(i) - radius, radius * 2.0))
+		if state.z < LABEL_LIFETIME:
+			candidates.append(i)
+	candidates.sort_custom(label_priority)
+	for i in candidates:
+		var extent := font.get_string_size(branches[i].label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+		var point := pendant_position(i)
+		point.x = clampf(point.x - extent.x * 0.5, 0.0, maxf(0.0, size.x - extent.x))
+		point.y += framed_area.size.y * 0.032
+		var rect := Rect2(point, extent)
+		if not Rect2(Vector2.ZERO, size).encloses(rect) or occupied.any(func(other: Rect2) -> bool: return other.intersects(rect)):
+			continue
+		labels[i] = rect
+		occupied.append(rect.grow(Margin.ma_1))
+		if labels.size() >= MAX_LABELS:
+			break
+	return labels
 
 
-func contrast_color(color: Color) -> Color:
-	return ThemeColor.promote(color, Weights.w_3) if ThemeColor.is_light_theme() else color
+func pendant_position(index: int) -> Vector2:
+	return framed_area.position + (flowers[index] + Geometry.ROOT) / Geometry.SPAN * framed_area.size
 
 
-func visual_alpha(alpha: float) -> float:
-	return minf(alpha * 1.55, 1.0) if ThemeColor.is_light_theme() else alpha
-
-
-func visual_stroke_width(width: float) -> float:
-	return width + 0.8 if ThemeColor.is_light_theme() else width
-
-
-func crown_anchor_segment() -> float:
-	return clampf(trunk_growth, 0.0, float(MAX_TRUNK_SEGMENTS))
-
-
-func get_crown_pulse_intensity(segment_height: float) -> float:
-	var crown_distance := trunk_growth * segment_height
-	var closest_distance := INF
-	for pulse_distance in pulse_travel_distances:
-		closest_distance = minf(closest_distance, absf(pulse_distance - crown_distance))
-	return clampf(1.0 - closest_distance / LEAF_PULSE_RADIUS, 0.0, 1.0)
-
-
-func trunk_point(base: Vector2, segment_height: float, segment: float) -> Vector2:
-	# The trunk is rendered as straight lines between integer segment points. Interpolate those
-	# same endpoints so fractional branch anchors sit exactly on the visible trunk.
-	var lower_segment := floorf(segment)
-	var segment_fraction := segment - lower_segment
-	var lower_sway := sin(lower_segment * 1.35)
-	var upper_sway := sin((lower_segment + 1.0) * 1.35)
-	var sway := lerpf(lower_sway, upper_sway, segment_fraction) * minf(28.0, size.x * 0.022)
-	return base + Vector2(sway, -segment * segment_height)
-
-
-func get_crown_radius() -> float:
-	return minf(minf(size.x * CROWN_WIDTH_RATIO, size.y * CROWN_HEIGHT_RATIO), MAX_CROWN_RADIUS)
-
-
-func get_segment_height() -> float:
-	var base_y := size.y - Margin.ma_8
-	var crown_center_y := Margin.ma_8 + get_crown_radius()
-	return maxf(12.0, (base_y - crown_center_y) / float(MAX_TRUNK_SEGMENTS))
-
-
-func get_branch_length(segment_height: float, anchor_segment: float) -> float:
-	var longest_length := minf(size.x * MAX_BRANCH_WIDTH_RATIO, maxf(MIN_BRANCH_LENGTH, segment_height * BRANCH_LENGTH_PER_SEGMENT))
-	var height_ratio := clampf(anchor_segment / ANCHOR_MAX, 0.0, 1.0)
-	var length_ratio := lerpf(BOTTOM_BRANCH_LENGTH_RATIO, 1.0, pow(height_ratio, BRANCH_LENGTH_EASE_POWER))
-	return maxf(MIN_BRANCH_LENGTH, longest_length * length_ratio)
-
-
-static func get_completion_length(branch_length: float) -> float:
-	return maxf(MIN_COMPLETION_LENGTH, branch_length * 0.38)
-
-
-## Keep the first blooms compact, then let them open progressively toward full size.
-static func crown_visual_growth(growth: float) -> float:
-	var normalized_growth := clampf(growth, 0.0, 1.0)
-	return normalized_growth * normalized_growth
-
-
-static func make_branch(tool_call_id: String, tool_name: String, branch_index: int, growth: float) -> Dictionary:
-	var direction := -1.0 if branch_index % 2 == 0 else 1.0
-	return {
-		"id": tool_call_id,
-		"label": ToolVisualDisplay.title_name(tool_name, I18n.t("agent.visuals.tool")),
-		"state": BranchState.RUNNING,
-		"anchor": clampf(growth, ANCHOR_MIN, ANCHOR_MAX),
-		"direction": direction,
-		"angle": branch_angle(branch_index),
-		"completion_angle": completion_angle(branch_index),
-		"animation_phase": fmod(float(branch_index) * 0.37, 1.0),
-		"leaf_variant": absi(tool_name.hash()) % 3,
-		"leaf_count": 1 + absi((tool_call_id + ":" + str(branch_index)).hash()) % 3,
-		"growth": 0.0,
-		"completion_growth": 0.0,
-	}
-
-
-static func branch_curve_control(from: Vector2, to: Vector2, curve_length: float) -> Vector2:
-	return from.lerp(to, 0.5) + Vector2(0.0, -curve_length * BRANCH_CURVE_RATIO)
-
-
-static func quadratic_curve_points(from: Vector2, control: Vector2, to: Vector2, progress: float) -> PackedVector2Array:
-	var points := PackedVector2Array()
-	var visible_progress := clampf(progress, 0.0, 1.0)
-	for index in range(BRANCH_CURVE_SEGMENTS + 1):
-		var t := visible_progress * float(index) / float(BRANCH_CURVE_SEGMENTS)
-		var inverse := 1.0 - t
-		points.append(inverse * inverse * from + 2.0 * inverse * t * control + t * t * to)
-	return points
-
-
-static func quadratic_curve_point(from: Vector2, control: Vector2, to: Vector2, progress: float) -> Vector2:
-	var t := clampf(progress, 0.0, 1.0)
-	var inverse := 1.0 - t
-	return inverse * inverse * from + 2.0 * inverse * t * control + t * t * to
-
-
-static func leaf_visual_growth(completion_growth: float) -> float:
-	var growth := clampf((completion_growth - 0.58) / 0.42, 0.0, 1.0)
-	return 1.0 - pow(1.0 - growth, 3.0)
-
-
-static func make_leaf_polygon(origin: Vector2, angle: float, length: float, width: float) -> PackedVector2Array:
-	var forward := Vector2.from_angle(angle)
-	var normal := forward.orthogonal()
-	var points := PackedVector2Array()
-	const STEPS := 6
-	for index in range(STEPS + 1):
-		var t := float(index) / float(STEPS)
-		points.append(origin + forward * length * t + normal * sin(t * PI) * width)
-	for index in range(STEPS, -1, -1):
-		var t := float(index) / float(STEPS)
-		points.append(origin + forward * length * t - normal * sin(t * PI) * width)
-	return points
-
-
-static func leaf_fan_angle(leaf_index: int, leaf_count: int) -> float:
-	if leaf_count <= 1:
-		return 0.0
-	var half_span := LEAF_PAIR_SPREAD + float(leaf_count - 2) * 0.17
-	return lerpf(-half_span, half_span, float(leaf_index) / float(leaf_count - 1))
-
-
-static func running_pulse(time: float, phase: float) -> float:
-	return 0.92 + sin((time + phase) * TAU * 0.75) * 0.08
-
-
-## Grow more of the trunk in early turns, then ease gently toward the crown.
-static func trunk_growth_for_turn(turn: int, max_turns: int = AgentSetting.DEFAULT_MAX_TURNS) -> float:
-	var turn_progress := clampf(float(turn) / float(max_turns), 0.0, 1.0)
-	var eased_progress := 1.0 - pow(1.0 - turn_progress, TRUNK_GROWTH_EASE_POWER)
-	return eased_progress * float(MAX_TRUNK_SEGMENTS)
-
-
-## Alternate sides while raising every later branch tip above the previous one.
-static func branch_angle(branch_index: int) -> float:
-	var elevation_degrees := branch_elevation_degrees(branch_index)
-	return deg_to_rad(180.0 + elevation_degrees) if branch_index % 2 == 0 else deg_to_rad(-elevation_degrees)
-
-
-## Tool completion grows as a connected child branch with its own visible bend.
-static func completion_angle(branch_index: int) -> float:
-	var parent_angle := branch_angle(branch_index)
-	# Bend farther upward, not back toward the horizontal. This keeps completed branch tips in
-	# the same bottom-to-top order as their parent tips.
-	var direction := 1.0 if branch_index % 2 == 0 else -1.0
-	var bend_degrees := 8.0
-	return parent_angle + deg_to_rad(direction * bend_degrees)
-
-
-## Start nearly horizontal and rise slowly so large tool runs fan out instead of clustering upright.
-static func branch_elevation_degrees(branch_index: int) -> float:
-	return 10.0 + 52.0 * (1.0 - pow(0.94, branch_index))
-
-
-static func branch_anchor_segment(branch: Dictionary) -> float:
-	return float(branch["anchor"])
-
-
-static func can_branch_grow(current_trunk_growth: float, branch: Dictionary) -> bool:
-	return current_trunk_growth + 0.001 >= branch_anchor_segment(branch)
-
-
-## Failed completion growth bends down under its own weight while preserving its full length.
-static func get_completion_vector(branch: Dictionary, state: int, length: float) -> Vector2:
-	var vector := Vector2.from_angle(float(branch["completion_angle"])) * length
-	if state != BranchState.FAILED:
-		return vector
-	vector.y = maxf(absf(vector.y) * 0.35, length * 0.18)
-	return vector.normalized() * length
+## Prefer live calls, then the newest result. Never move a pendant to fit a name.
+func label_priority(a: int, b: int) -> bool:
+	var first := call_states[a]
+	var second := call_states[b]
+	if first.x == BranchState.RUNNING:
+		return second.x != BranchState.RUNNING or first.y < second.y
+	return second.x != BranchState.RUNNING and first.z < second.z

@@ -1,404 +1,442 @@
-extends Node
+extends RefCounted
+
+const Geometry := preload("res://agent/views/visuals/reasoning_tree/ReasoningTreeGeometry.gd")
 
 
 func visual_type_is_registered_test() -> void:
-	var effect := ReasoningTree.new()
+	var effect := VisualControl.create_effect(VisualControl.Type.REASONING_TREE)
+	assert(effect is ReasoningTree)
 	effect.free()
 	pass
 
 
-func branch_defaults_to_running_test() -> void:
-	var branch := ReasoningTree.make_branch("call-1", "read_file", 0, 2.8)
-	assert(branch["state"] == ReasoningTree.BranchState.RUNNING)
-	assert(is_equal_approx(float(branch["anchor"]), 2.8))
-	assert(branch["direction"] == -1.0)
-	assert(branch["label"] == "Read File")
-	assert(int(branch["leaf_count"]) >= 1 and int(branch["leaf_count"]) <= 3)
+func layout_is_centered_and_fits_test() -> void:
+	for bounds: Vector2 in [Vector2(360, 720), Vector2(800, 600), Vector2(1600, 1000), Vector2(3840, 2160), Vector2(5120, 1440)]:
+		var area := ReasoningTree.fit_area(bounds)
+		assert(area.has_area())
+		assert(area.get_center().is_equal_approx(bounds * 0.5))
+		assert(area.size.x <= bounds.x and area.size.y <= bounds.y)
+		assert(area.size.aspect() >= 1.22 and area.size.aspect() <= Geometry.SPAN.aspect() + 0.001)
+		assert(is_equal_approx(area.size.x, bounds.x) or is_equal_approx(area.size.y, bounds.y))
 	pass
 
 
-func branches_alternate_direction_test() -> void:
-	var left := ReasoningTree.make_branch("a", "read", 0, 1.0)
-	var right := ReasoningTree.make_branch("b", "write", 1, 1.0)
-	assert(left["direction"] == -1.0)
-	assert(right["direction"] == 1.0)
-	assert(left["angle"] != right["angle"])
+func geometry_has_valid_interleaved_attributes_test() -> void:
+	var geometry := Geometry.new()
+	geometry.grow()
+	for batch: Geometry.Batch in [geometry.wood, geometry.foliage]:
+		var count := batch.points.size()
+		assert(count > 0)
+		assert(batch.colors.size() == count)
+		assert(batch.parameters.size() == count)
+		assert(batch.uvs.size() == count)
+		assert(batch.indices.size() % 3 == 0)
+		for index in batch.indices:
+			assert(index >= 0 and index < count)
+		for i in range(count):
+			assert(batch.points[i].is_finite() and batch.uvs[i].is_finite())
+			var data := batch.parameters[i]
+			assert(data.is_finite() and data.x >= 0.0)
+			assert(data.z >= 0.0 and data.z <= 1.55)
+			assert(data.w >= -1.0 and data.w < Geometry.BOUGH_COUNT)
+		var mesh := batch.bake()
+		assert(mesh.get_surface_count() == 1)
+		assert(mesh.surface_get_primitive_type(0) == Mesh.PRIMITIVE_TRIANGLES)
 	pass
 
 
-func visible_branch_angles_are_unique_test() -> void:
-	var angles: Dictionary[float, bool] = {}
-	for index in range(ReasoningTree.MAX_BRANCHES):
-		var angle := ReasoningTree.branch_angle(index + 20)
-		assert(not angles.has(angle))
-		angles[angle] = true
+func every_branch_has_a_matching_pendant_and_drop_test() -> void:
+	var geometry := Geometry.new()
+	geometry.grow()
+	assert(geometry.flowers.size() == Geometry.BOUGH_COUNT)
+	var buds := {}
+	var drops := {}
+	for i in range(0, geometry.foliage.points.size(), 4):
+		var data := geometry.foliage.parameters[i]
+		var kind := roundi(geometry.foliage.colors[i].r * 255.0)
+		if kind == Geometry.Motif.GEM:
+			buds[int(data.w)] = geometry.foliage.points[i]
+		if kind == Geometry.Motif.DROP:
+			drops[int(data.w)] = geometry.foliage.points[i]
+	assert(buds.size() == Geometry.BOUGH_COUNT and drops.size() == Geometry.BOUGH_COUNT)
+	for i in range(geometry.flowers.size()):
+		var tip := geometry.flowers[i]
+		assert(buds[i] == tip and drops[i] == tip)
+		assert(tip.y < 0.0 and Rect2(Vector2.ZERO, Geometry.SPAN).has_point(tip + Geometry.ROOT))
+		assert((tip.x < 0) == (i % 2 == 0))
+		for j in range(i):
+			assert(tip.distance_to(geometry.flowers[j]) > 64.0)
 	pass
 
 
-func later_branch_tips_are_always_higher_test() -> void:
-	const BRANCH_LENGTH := 180.0
-	const COMPLETION_LENGTH := 64.0
-	const SEGMENT_HEIGHT := 96.0
-	var previous_parent_y := INF
-	var previous_completed_y := INF
-	for index in range(ReasoningTree.MAX_BRANCHES * 2):
-		var turn_growth := ReasoningTree.trunk_growth_for_turn(mini(index / 3 + 1, AgentSetting.DEFAULT_MAX_TURNS))
-		var branch := ReasoningTree.make_branch("call-%d" % index, "tool", index, turn_growth)
-		var anchor_y := -ReasoningTree.branch_anchor_segment(branch) * SEGMENT_HEIGHT
-		var parent_y := anchor_y + Vector2.from_angle(float(branch["angle"])).y * BRANCH_LENGTH
-		var completed_y := parent_y + Vector2.from_angle(float(branch["completion_angle"])).y * COMPLETION_LENGTH
-		assert(parent_y < previous_parent_y)
-		assert(completed_y < previous_completed_y)
-		previous_parent_y = parent_y
-		previous_completed_y = completed_y
-	pass
-
-
-func branch_elevation_starts_shallow_and_opens_slowly_test() -> void:
-	assert(ReasoningTree.branch_elevation_degrees(0) <= 12.0)
-	assert(ReasoningTree.branch_elevation_degrees(12) < 40.0)
-	assert(ReasoningTree.branch_elevation_degrees(24) < 52.0)
-	assert(ReasoningTree.branch_elevation_degrees(36) < 58.0)
-	pass
-
-
-func upper_branches_are_longer_than_lower_branches_test() -> void:
-	var tree := ReasoningTree.new()
-	tree.size = Vector2(1920.0, 1080.0)
-	var segment_height := tree.get_segment_height()
-	var lower_length := tree.get_branch_length(segment_height, ReasoningTree.ANCHOR_MIN)
-	var upper_length := tree.get_branch_length(segment_height, ReasoningTree.ANCHOR_MAX)
-	assert(lower_length < upper_length)
-	assert(is_equal_approx(upper_length, minf(tree.size.x * ReasoningTree.MAX_BRANCH_WIDTH_RATIO,
-		maxf(ReasoningTree.MIN_BRANCH_LENGTH, segment_height * ReasoningTree.BRANCH_LENGTH_PER_SEGMENT))))
-	tree.free()
-	pass
-
-
-func curved_branch_preserves_endpoints_and_bows_upward_test() -> void:
-	var from := Vector2(100.0, 300.0)
-	var to := Vector2(300.0, 180.0)
-	var control := ReasoningTree.branch_curve_control(from, to, 200.0)
-	var points := ReasoningTree.quadratic_curve_points(from, control, to, 1.0)
-	assert(points[0].is_equal_approx(from))
-	assert(points[-1].is_equal_approx(to))
-	assert(control.y < from.lerp(to, 0.5).y)
-	pass
-
-
-func running_pulse_is_subtle_and_changes_over_time_test() -> void:
-	var first := ReasoningTree.running_pulse(0.0, 0.0)
-	var second := ReasoningTree.running_pulse(0.25, 0.0)
-	assert(first >= 0.84 and first <= 1.0)
-	assert(second >= 0.84 and second <= 1.0)
-	assert(not is_equal_approx(first, second))
-	pass
-
-
-func growing_tree_does_not_move_pulse_backward_test() -> void:
-	var tree := ReasoningTree.new()
-	tree.size = Vector2(1920.0, 1080.0)
-	tree.trunk_growth = 2.0
-	tree.update_tree_pulses(0.1)
-	var distance := tree.pulse_travel_distances[0]
-	tree.trunk_growth = 6.0
-	tree.update_tree_pulses(0.1)
-	assert(tree.pulse_travel_distances[0] > distance)
-	tree.free()
-	pass
-
-
-func tree_emits_overlapping_pulses_every_two_seconds_test() -> void:
-	var tree := ReasoningTree.new()
-	tree.size = Vector2(1920.0, 1080.0)
-	tree.trunk_growth = 5.0
-	tree.update_tree_pulses(0.1)
-	assert(tree.pulse_travel_distances.size() == 1)
-	tree.update_tree_pulses(ReasoningTree.TREE_PULSE_INTERVAL)
-	assert(tree.pulse_travel_distances.size() == 2)
-	assert(tree.pulse_travel_distances[0] > tree.pulse_travel_distances[1])
-	tree.free()
-	pass
-
-
-func pulse_path_keeps_full_length_budget_when_lower_branches_are_short_test() -> void:
-	var tree := ReasoningTree.new()
-	tree.size = Vector2(1920.0, 1080.0)
-	tree.trunk_growth = 1.0
-	var segment_height := tree.get_segment_height()
-	var longest_branch := tree.get_branch_length(segment_height, ReasoningTree.ANCHOR_MAX)
-	var expected_length := tree.trunk_growth * segment_height + longest_branch + ReasoningTree.get_completion_length(longest_branch)
-	assert(is_equal_approx(tree.get_tree_pulse_path_length(), expected_length))
-	tree.free()
-	pass
-
-
-func single_curve_point_matches_sampled_curve_test() -> void:
-	var from := Vector2(20.0, 80.0)
-	var control := Vector2(50.0, 20.0)
-	var to := Vector2(100.0, 40.0)
-	var points := ReasoningTree.quadratic_curve_points(from, control, to, 0.5)
-	assert(points[-1].is_equal_approx(ReasoningTree.quadratic_curve_point(from, control, to, 0.5)))
-	pass
-
-
-func success_leaf_opens_late_and_reaches_full_size_test() -> void:
-	assert(is_equal_approx(ReasoningTree.leaf_visual_growth(0.5), 0.0))
-	assert(ReasoningTree.leaf_visual_growth(0.75) > 0.0)
-	assert(ReasoningTree.leaf_visual_growth(0.75) < 1.0)
-	assert(is_equal_approx(ReasoningTree.leaf_visual_growth(1.0), 1.0))
-	pass
-
-
-func leaf_polygon_has_pointed_base_and_tip_test() -> void:
-	var origin := Vector2(30.0, 50.0)
-	var length := 20.0
-	var polygon := ReasoningTree.make_leaf_polygon(origin, 0.0, length, 8.0)
-	assert(polygon[0].is_equal_approx(origin))
-	assert(polygon[6].is_equal_approx(origin + Vector2(length, 0.0)))
-	assert(polygon.size() == 14)
-	pass
-
-
-func zero_scale_leaf_can_be_skipped_without_drawing_error_test() -> void:
-	var tree := ReasoningTree.new()
-	tree.draw_leaf(Vector2.ZERO, 0.0, 0.0, 0.0, Color.WHITE, 1.0)
-	tree.free()
-	pass
-
-
-func paired_leaves_have_a_wide_v_shaped_gap_test() -> void:
-	var left := ReasoningTree.leaf_fan_angle(0, 2)
-	var right := ReasoningTree.leaf_fan_angle(1, 2)
-	assert(right - left > 1.2)
-	assert(right - left < PI)
-	pass
-
-
-func one_to_three_leaf_clusters_are_evenly_fanned_test() -> void:
-	assert(is_equal_approx(ReasoningTree.leaf_fan_angle(0, 1), 0.0))
-	for leaf_count in range(2, 4):
-		var previous_angle := -INF
-		for leaf_index in range(leaf_count):
-			var angle := ReasoningTree.leaf_fan_angle(leaf_index, leaf_count)
-			assert(angle > previous_angle)
-			previous_angle = angle
-	pass
-
-
-func branches_are_never_discarded_test() -> void:
-	var tree := ReasoningTree.new()
-	for index in range(ReasoningTree.MAX_BRANCHES + 3):
-		tree.on_tool_execution_start(1, "call-%d" % index, "read", {})
-	assert(tree.branches.size() == ReasoningTree.MAX_BRANCHES + 3)
-	assert(String(tree.branches[0]["id"]) == "call-0")
-	tree.free()
-	pass
-
-
-func completion_branch_has_distinct_angle_and_minimum_length_test() -> void:
-	for index in range(ReasoningTree.MAX_BRANCHES):
-		var branch := ReasoningTree.make_branch("call-%d" % index, "tool", index, 2.0)
-		assert(not is_equal_approx(float(branch["angle"]), float(branch["completion_angle"])))
-	pass
-
-
-func failed_completion_droops_and_stays_full_length_test() -> void:
-	var branch := ReasoningTree.make_branch("failed", "read", 3, 2.0)
-	var vector := ReasoningTree.get_completion_vector(branch, ReasoningTree.BranchState.FAILED, 80.0)
-	assert(vector.y > 0.0)
-	assert(is_equal_approx(vector.length(), 80.0))
-	pass
-
-
-func branch_anchor_matches_growth_origin_test() -> void:
-	var branch := ReasoningTree.make_branch("call", "tool", 3, 2.4)
-	assert(is_equal_approx(ReasoningTree.branch_anchor_segment(branch), 2.4))
-	pass
-
-
-func branch_waits_until_trunk_reaches_anchor_test() -> void:
-	var branch := ReasoningTree.make_branch("waiting", "read", 1, 3.0)
-	var anchor := ReasoningTree.branch_anchor_segment(branch)
-	assert(not ReasoningTree.can_branch_grow(anchor - 0.01, branch))
-	assert(ReasoningTree.can_branch_grow(anchor, branch))
-	assert(ReasoningTree.can_branch_grow(anchor + 0.01, branch))
-	pass
-
-
-func live_branch_starts_at_current_trunk_tip_test() -> void:
-	var tree := ReasoningTree.new()
-	tree.trunk_growth = 2.4
-	tree.target_trunk_growth = 5.8
-	tree.on_tool_execution_start(1, "live", "read", {})
-	assert(tree.branches.size() == 1)
-	assert(is_equal_approx(ReasoningTree.branch_anchor_segment(tree.branches[0]), tree.trunk_growth))
-	tree.free()
-	pass
-
-
-func first_turn_tool_completion_reaches_branch_anchor_test() -> void:
+func first_turn_unfurls_without_tools_test() -> void:
 	var tree := ReasoningTree.new()
 	tree.on_agent_start(1)
 	tree.on_turn_start(1)
-	tree.on_tool_execution_start(1, "first-turn", "read", {})
-	var anchor := ReasoningTree.branch_anchor_segment(tree.branches[0])
-	assert(tree.target_trunk_growth >= anchor)
-	for _frame in range(6):
-		tree._process(0.1)
-	assert(float(tree.branches[0]["growth"]) > 0.0)
-	tree.on_tool_execution_end(1, "first-turn", "read", AgentToolResult.ok("done"))
-	assert(tree.branches[0]["state"] == ReasoningTree.BranchState.SUCCESS)
-	assert(tree.branches[0]["label"] == ToolVisualDisplay.title_name("read", I18n.t("agent.visuals.tool")))
-	assert(tree.target_trunk_growth >= anchor)
-	for _frame in range(12):
-		tree._process(0.1)
-	assert(is_equal_approx(float(tree.branches[0]["growth"]), 1.0))
-	assert(float(tree.branches[0]["completion_growth"]) > 0.72)
-	assert(ReasoningTree.leaf_visual_growth(float(tree.branches[0]["completion_growth"])) > 0.0)
+	tree._process(0.45)
+	var early := tree.growth
+	assert(early > 0.0 and early < 1.0)
+	tree._process(2.0)
+	assert(tree.growth > 1.0 and tree.branches.is_empty())
+	assert(is_equal_approx(tree.season, sqrt(1.0 / AgentSetting.get_max_turns())))
 	tree.free()
 	pass
 
 
-func trunk_progress_never_moves_backward_after_tool_event_test() -> void:
+func configured_turn_progress_is_monotone_and_bounded_test() -> void:
 	var tree := ReasoningTree.new()
-	tree.trunk_growth = 2.0
-	tree.target_trunk_growth = 4.0
-	tree._process(0.5)
-	var peak_growth := tree.trunk_growth
-	tree.target_trunk_growth = 1.0
-	tree._process(0.5)
-	assert(tree.target_trunk_growth >= peak_growth)
-	assert(tree.trunk_growth >= peak_growth)
+	tree.on_agent_start(1)
+	var limit := AgentSetting.get_max_turns()
+	for index in range(limit + 2):
+		var previous := tree.target_season
+		tree.on_turn_start(1)
+		assert(tree.target_season >= previous and tree.target_season <= 1.0)
+		if index + 1 < limit:
+			assert(tree.target_season < 1.0)
+	assert(tree.target_season == 1.0)
+	tree._process(3.0)
+	assert(tree.season == 1.0)
 	tree.free()
 	pass
 
 
-func fractional_branch_anchor_lies_on_drawn_trunk_test() -> void:
+func streams_change_energy_without_advancing_turns_test() -> void:
 	var tree := ReasoningTree.new()
-	tree.size = Vector2(1920.0, 1080.0)
-	var base := Vector2(960.0, 1048.0)
-	var segment_height := 96.0
-	var fractional_segment := 2.4
-	var anchor := tree.trunk_point(base, segment_height, fractional_segment)
-	var segment_start := tree.trunk_point(base, segment_height, 2.0)
-	var segment_end := tree.trunk_point(base, segment_height, 3.0)
-	assert(anchor.is_equal_approx(segment_start.lerp(segment_end, 0.4)))
+	tree.on_agent_start(1)
+	tree.on_turn_start(1)
+	tree._process(2.0)
+	var target := tree.target_season
+	var growth := tree.growth
+	tree.on_message_update(1, "", OpenAiClient.STREAM_KIND_REASONING)
+	assert(tree.reasoning == 0.0)
+	for i in range(100):
+		tree.on_message_update(1, "chunk", OpenAiClient.STREAM_KIND_REASONING)
+	assert(tree.reasoning == 1.0 and tree.content == 0.0)
+	tree.on_message_update(1, "answer", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(tree.content > 0.0)
+	tree.on_message_complete(1, null)
+	assert(tree.content == 1.0)
+	assert(tree.turn_index == 1 and tree.target_season == target and tree.growth == growth)
+	tree._process(2.0)
+	assert(tree.reasoning == 0.0 and tree.content == 0.0)
 	tree.free()
-	pass
-
-
-func branch_anchor_stays_on_visible_trunk_test() -> void:
-	assert(is_equal_approx(float(ReasoningTree.make_branch("low", "read", 0, -2.0)["anchor"]), ReasoningTree.ANCHOR_MIN))
-	assert(is_equal_approx(float(ReasoningTree.make_branch("high", "read", 0, 99.0)["anchor"]), ReasoningTree.ANCHOR_MAX))
 	pass
 
 
 func public_tool_name_does_not_expose_arguments_test() -> void:
-	assert(ToolVisualDisplay.title_name(WebSearchTool.NAME, "工具") == "Web Search")
-	assert(ToolVisualDisplay.title_name("", "工具") == "工具")
-	pass
-
-
-func tall_viewport_uses_nearly_full_height_test() -> void:
 	var tree := ReasoningTree.new()
-	tree.size = Vector2(1920.0, 1080.0)
-	var radius := tree.get_crown_radius()
-	var base_y := tree.size.y - Margin.ma_8
-	var crown_center_y := Margin.ma_8 + radius
-	var segment_height := (base_y - crown_center_y) / float(ReasoningTree.MAX_TRUNK_SEGMENTS)
-	assert(segment_height > 90.0)
-	assert(is_equal_approx(base_y - segment_height * ReasoningTree.MAX_TRUNK_SEGMENTS, crown_center_y))
+	tree.on_agent_start(1)
+	tree.on_tool_execution_start(1, "private-id", "read_file", {"path": "secret"})
+	var branch := tree.branches[0]
+	assert(branch.state == ReasoningTree.BranchState.RUNNING)
+	assert(branch.label == "Read File")
+	tree.on_tool_execution_end(1, "private-id", "read_file", AgentToolResult.ok("secret result"))
+	assert(branch.label == "Read File" and branch.state == ReasoningTree.BranchState.SUCCESS)
+	assert(ReasoningTree.tool_label(WebSearchTool.NAME) == "Web Search")
+	assert(ReasoningTree.tool_label("mcp__" + "long_tool_name".repeat(10)).length() <= 20)
+	assert(not ReasoningTree.tool_label("").is_empty())
 	tree.free()
 	pass
 
 
-func crown_stays_anchored_to_current_trunk_tip_test() -> void:
+func fast_result_waits_for_the_opening_branch_test() -> void:
 	var tree := ReasoningTree.new()
-	tree.trunk_growth = 0.12
-	assert(is_equal_approx(tree.crown_anchor_segment(), tree.trunk_growth))
-	tree.trunk_growth = float(ReasoningTree.MAX_TRUNK_SEGMENTS) + 1.0
-	assert(is_equal_approx(tree.crown_anchor_segment(), float(ReasoningTree.MAX_TRUNK_SEGMENTS)))
+	tree.on_agent_start(1)
+	tree.on_tool_execution_start(1, "fast", "read", {})
+	tree.on_tool_execution_end(1, "fast", "read", AgentToolResult.ok("done"))
+	var branch := tree.branches[0]
+	assert(branch.finished_at > branch.started_at)
+	assert(tree.active_tools.is_empty())
+	tree._process(1.0)
+	assert(tree.branch_time == 0.0 and tree.growth < ReasoningTree.TOOL_GROWTH)
+	tree._process(1.2)
+	assert(tree.branch_time > branch.finished_at)
 	tree.free()
 	pass
 
 
-func reasoning_chunks_do_not_accumulate_tree_height_test() -> void:
+func instant_run_finishes_blooming_before_fade_test() -> void:
+	var tree := ReasoningTree.new()
+	tree.on_agent_start(1)
+	tree.on_tool_execution_start(1, "fast", "edit", {})
+	tree.on_tool_execution_end(1, "fast", "edit", AgentToolResult.ok("done"))
+	tree.on_agent_end(1, "")
+	for i in range(floori(ReasoningTree.BLOOM_SECONDS * 60)):
+		tree._process(1.0 / 60.0)
+	assert(tree.branch_time > tree.branches[0].finished_at + 0.34)
+	assert(tree.finish > 0.0)
+	tree.free()
+	pass
+
+
+func gust_tracks_motion_then_decays_without_an_entry_jump_test() -> void:
+	var tree := ReasoningTree.new()
+	tree.size = Vector2(1600, 1000)
+	tree.on_agent_start(1)
+	tree.update_gust(Geometry.ROOT, 0.02)
+	assert(tree.pointer == Vector2.ZERO and tree.gust == Vector2.ZERO)
+	tree.update_gust(Geometry.ROOT + Vector2(130, 0), 0.02)
+	assert(tree.gust.x > 0.0 and tree.gust.length() <= 1.0)
+	tree.update_gust(Geometry.ROOT + Vector2(130, 0), 1.1)
+	assert(tree.gust.length() < 0.001)
+	tree.update_gust(Vector2(-1.0, -1.0), 0.02)
+	assert(not tree.pointer.is_finite() and tree.gust == Vector2.ZERO)
+	tree.update_gust(Vector2(300.0, 400.0), 0.02)
+	assert(tree.gust == Vector2.ZERO)
+	tree.free()
+	pass
+
+
+func duplicate_start_and_late_results_are_idempotent_test() -> void:
+	var tree := ReasoningTree.new()
+	tree.on_agent_start(1)
+	tree.on_tool_execution_start(1, "tool", "grep", {})
+	tree.on_tool_execution_start(1, "tool", "edit", {})
+	assert(tree.branches.size() == 1 and tree.branches[0].label == "Grep")
+	tree.on_tool_execution_end(1, "unknown", "grep", AgentToolResult.ok("done"))
+	assert(tree.branches[0].state == ReasoningTree.BranchState.RUNNING)
+	tree.on_tool_execution_end(1, "tool", "grep", AgentToolResult.error("failed"))
+	tree.on_tool_execution_end(1, "tool", "grep", AgentToolResult.ok("late"))
+	assert(tree.branches[0].state == ReasoningTree.BranchState.FAILED)
+	assert(tree.active_tools.is_empty())
+	tree.free()
+	pass
+
+
+func concurrent_sessions_with_the_same_call_id_are_independent_test() -> void:
+	var tree := ReasoningTree.new()
+	tree.on_agent_start(11)
+	tree.on_tool_execution_start(11, "shared", "read", {})
+	tree.on_tool_execution_start(12, "shared", "write", {})
+	tree.on_tool_execution_end(12, "shared", "write", AgentToolResult.error("denied"))
+	assert(tree.branches[0].state == ReasoningTree.BranchState.RUNNING)
+	assert(tree.branches[1].state == ReasoningTree.BranchState.FAILED)
+	tree.on_tool_execution_end(11, "shared", "read", AgentToolResult.ok("done"))
+	assert(tree.branches[0].state == ReasoningTree.BranchState.SUCCESS)
+	assert(tree.active_tools.is_empty())
+	tree.free()
+	pass
+
+
+func detaching_a_session_only_removes_its_own_tips_test() -> void:
+	var tree := ReasoningTree.new()
+	tree.on_agent_start(1)
+	tree.on_tool_execution_start(1, "a", "read", {})
+	tree.on_tool_execution_start(2, "b", "edit", {})
+	tree.on_tool_execution_start(1, "b", "glob", {})
+	tree.on_session_detached(1)
+	assert(tree.active_tools.size() == 1 and tree.branches[0] == null and tree.branches[2] == null)
+	tree.on_tool_execution_end(1, "b", "glob", AgentToolResult.error("late"))
+	tree.on_tool_execution_end(2, "b", "edit", AgentToolResult.ok("done"))
+	assert(tree.branches[1].state == ReasoningTree.BranchState.SUCCESS)
+	tree.on_tool_execution_start(2, "new", "read", {})
+	assert(tree.branches.size() == 3 and tree.branches[0].session_id == 2 and tree.next_mark == 0)
+	tree.free()
+	pass
+
+
+func sequential_calls_reuse_tips_but_preserve_a_running_tool_test() -> void:
+	var tree := ReasoningTree.new()
+	tree.on_agent_start(1)
+	tree.on_tool_execution_start(1, "slow", "bash", {})
+	var running := tree.branches[0]
+	for index in range(160):
+		tree.on_tool_execution_start(2, str(index), "grep", {})
+		tree.on_tool_execution_end(2, str(index), "grep", AgentToolResult.ok("done"))
+	assert(tree.branches.size() == Geometry.BOUGH_COUNT)
+	assert(tree.active_tools.size() == 1 and tree.branches[0] == running)
+	assert(tree.moon_marks.size() == ReasoningTree.MOON_MARKS and tree.moon_marks.count(0.0) == 0)
+	assert(tree.next_mark == (161 - Geometry.BOUGH_COUNT) % ReasoningTree.MOON_MARKS)
+	tree.on_tool_execution_end(1, "slow", "bash", AgentToolResult.ok("done"))
+	assert(running.state == ReasoningTree.BranchState.SUCCESS)
+	tree.free()
+	pass
+
+
+func concurrent_calls_beyond_visible_tips_still_match_results_test() -> void:
+	var tree := ReasoningTree.new()
+	tree.on_agent_start(1)
+	var count := Geometry.BOUGH_COUNT + 5
+	for index in range(count):
+		tree.on_tool_execution_start(1, str(index), "read", {})
+	assert(tree.active_tools.size() == count)
+	assert(tree.branches.size() == Geometry.BOUGH_COUNT)
+	var last := tree.active_tools[ReasoningTree.tool_key(1, str(count - 1))]
+	for index in range(count):
+		tree.on_tool_execution_end(1, str(index), "read", AgentToolResult.ok("done"))
+	assert(tree.active_tools.is_empty())
+	assert(last in tree.branches and last.state == ReasoningTree.BranchState.SUCCESS)
+	tree.free()
+	pass
+
+
+func retired_pendants_leave_session_scoped_marks_test() -> void:
+	var tree := ReasoningTree.new()
+	tree.on_agent_start(1)
+	tree._process(2.0)
+	for i in range(Geometry.BOUGH_COUNT + 2):
+		var session := 1 if i == 0 else 2
+		tree.on_tool_execution_start(session, str(i), "read", {})
+		var result := AgentToolResult.error("failed") if i == 0 else AgentToolResult.ok("done")
+		tree.on_tool_execution_end(session, str(i), "read", result)
+		tree._process(2.0)
+	assert(tree.next_mark == 2)
+	assert(tree.moon_marks[0] < 0.0 and tree.moon_marks[1] > 0.0)
+	assert(tree.flights[0] == Vector2(tree.moon_marks[0], 0))
+	assert(tree.flights[1] == Vector2(tree.moon_marks[1], 1))
+	tree.on_session_detached(1)
+	assert(tree.moon_marks[0] == 0.0 and tree.flights[0] == Vector2.ZERO)
+	assert(tree.moon_marks[1] > 0.0 and tree.flights[1] != Vector2.ZERO)
+	tree.on_agent_start(3)
+	assert(tree.next_mark == 0 and tree.moon_marks.count(0.0) == ReasoningTree.MOON_MARKS)
+	assert(tree.flights.count(Vector2.ZERO) == Geometry.BOUGH_COUNT)
+	tree.free()
+	pass
+
+
+func overflow_result_reaches_the_moon_when_all_tips_are_running_test() -> void:
+	var tree := ReasoningTree.new()
+	tree.on_agent_start(1)
+	for i in range(Geometry.BOUGH_COUNT + 1):
+		tree.on_tool_execution_start(1, str(i), "read", {})
+	tree.on_tool_execution_end(1, str(Geometry.BOUGH_COUNT), "read", AgentToolResult.error("failed"))
+	assert(tree.active_tools.size() == Geometry.BOUGH_COUNT)
+	for branch in tree.branches:
+		assert(branch.state == ReasoningTree.BranchState.RUNNING)
+	assert(tree.next_mark == 1 and tree.moon_marks[0] < 0.0)
+	assert(tree.flights.count(Vector2.ZERO) == Geometry.BOUGH_COUNT)
+	tree.free()
+	pass
+
+
+func waiting_tools_take_vacated_tips_after_bloom_or_detach_test() -> void:
+	var tree := ReasoningTree.new()
+	tree.on_agent_start(1)
+	tree._process(2.0)
+	for index in range(Geometry.BOUGH_COUNT):
+		tree.on_tool_execution_start(index + 1, str(index), "read", {})
+	tree.on_tool_execution_start(101, "a", "edit", {})
+	tree.on_tool_execution_start(102, "b", "write", {})
+	var first := tree.active_tools[ReasoningTree.tool_key(101, "a")]
+	var second := tree.active_tools[ReasoningTree.tool_key(102, "b")]
+	assert(first not in tree.branches and second not in tree.branches)
+	tree.on_session_detached(1)
+	tree._process(0.1)
+	assert(tree.branches[0] == first and first.started_at == tree.branch_time)
+	tree.on_tool_execution_end(2, "1", "read", AgentToolResult.ok("done"))
+	tree._process(1.0)
+	assert(tree.branches[1].state == ReasoningTree.BranchState.SUCCESS)
+	tree._process(1.1)
+	assert(tree.branches[1] == second and second.started_at == tree.branch_time)
+	assert(tree.active_tools.size() == Geometry.BOUGH_COUNT)
+	tree.free()
+	pass
+
+
+func restart_clears_old_state_and_ignores_a_late_result_test() -> void:
 	var tree := ReasoningTree.new()
 	tree.on_agent_start(1)
 	tree.on_turn_start(1)
-	var turn_height := tree.target_trunk_growth
-	for index in range(100):
-		tree.on_message_update(1, "chunk %d" % index, OpenAiClient.STREAM_KIND_REASONING)
-	assert(tree.target_trunk_growth == turn_height)
-	# The tree maps turns with the configured limit, not the default one.
-	assert(is_equal_approx(tree.target_trunk_growth, ReasoningTree.trunk_growth_for_turn(1, AgentSetting.get_max_turns())))
+	tree.on_tool_execution_start(1, "one", "read", {})
+	tree._process(1.0)
+	tree.on_agent_end(1, "")
+	tree._process(0.5)
+	assert(tree.finish > 0.0)
+	tree.on_agent_start(2)
+	tree.on_tool_execution_end(1, "one", "read", AgentToolResult.ok("late"))
+	assert(tree.active_tools.is_empty() and tree.branches.is_empty())
+	assert(tree.finish < 0.0 and tree.visual_time == 0.0 and tree.branch_time == 0.0 and tree.growth == 0.0)
+	assert(tree.turn_index == 0 and tree.season == 0.0 and tree.reasoning == 0.0)
+	for state in tree.call_states:
+		assert(state == Vector4.ZERO)
 	tree.free()
 	pass
 
 
-func turns_ease_out_across_trunk_test() -> void:
-	var max_turns := AgentSetting.DEFAULT_MAX_TURNS
-	assert(is_equal_approx(ReasoningTree.trunk_growth_for_turn(0), 0.0))
-	assert(is_equal_approx(ReasoningTree.trunk_growth_for_turn(max_turns), float(ReasoningTree.MAX_TRUNK_SEGMENTS)))
-	var midpoint := ReasoningTree.trunk_growth_for_turn(max_turns / 2)
-	assert(midpoint > float(ReasoningTree.MAX_TRUNK_SEGMENTS) * 0.5)
-	assert(midpoint < float(ReasoningTree.MAX_TRUNK_SEGMENTS) * 0.65)
-	var early_step := ReasoningTree.trunk_growth_for_turn(2) - ReasoningTree.trunk_growth_for_turn(1)
-	var late_step := ReasoningTree.trunk_growth_for_turn(max_turns) - ReasoningTree.trunk_growth_for_turn(max_turns - 1)
-	assert(early_step > late_step)
+func hidden_effect_stops_advancing_test() -> void:
 	var tree := ReasoningTree.new()
 	tree.on_agent_start(1)
-	var previous_growth := 0.0
-	for expected_turn in range(1, 5):
-		tree.on_turn_start(1)
-		assert(is_equal_approx(tree.target_trunk_growth, ReasoningTree.trunk_growth_for_turn(expected_turn, AgentSetting.get_max_turns())))
-		assert(tree.target_trunk_growth > previous_growth)
-		assert(tree.target_trunk_growth <= float(ReasoningTree.MAX_TRUNK_SEGMENTS))
-		previous_growth = tree.target_trunk_growth
+	tree.set_visual_visible(false, false)
+	tree._process(3.0)
+	assert(tree.visual_time == 0.0 and tree.growth == 0.0)
 	tree.free()
 	pass
 
 
-func late_turn_branches_stay_below_tip_until_max_turns_test() -> void:
-	var max_turns := AgentSetting.DEFAULT_MAX_TURNS
-	var mid := ReasoningTree.trunk_growth_for_turn(max_turns / 2)
-	var late := ReasoningTree.trunk_growth_for_turn(max_turns - 1)
-	assert(mid < float(ReasoningTree.MAX_TRUNK_SEGMENTS) * 0.65)
-	assert(late < float(ReasoningTree.MAX_TRUNK_SEGMENTS))
-	assert(late > mid)
-	var branch := ReasoningTree.make_branch("mid", "read", 0, mid)
-	assert(is_equal_approx(float(branch["anchor"]), mid))
-	pass
-
-
-func completion_particle_texture_has_soft_center_test() -> void:
-	var texture := ReasoningTree.make_particle_texture()
-	var image := texture.get_image()
-	assert(image.get_width() == 16)
-	assert(image.get_pixel(8, 8).a > 0.8)
-	assert(image.get_pixel(0, 0).a == 0.0)
-	pass
-
-
-func fluid_background_is_integrated_test() -> void:
+func tool_labels_avoid_other_names_and_pendants_test() -> void:
 	var tree := ReasoningTree.new()
-	tree._ready()
-	# The unit object is outside SceneTree, so its newly added child does not receive _ready automatically.
-	tree.fluid_background._ready()
-	assert(tree.fluid_background is ReasoningTreeFluidBackground)
-	assert(tree.fluid_background.get_parent() == tree)
-	assert(tree.fluid_background.show_behind_parent)
-	assert(tree.fluid_background.z_index < 0)
-	assert(tree.fluid_background.agent_chain.pass_count() == 2)
-	assert(tree.fluid_background.density_chain.pass_count() == 2)
-	assert(tree.fluid_background.particle_instances.multimesh.instance_count == ReasoningTreeFluidBackground.PARTICLE_COUNT)
+	tree.flowers = ReasoningTree.grow_tree().flowers
+	for bounds: Vector2 in [Vector2(640, 480), Vector2(1000, 800), Vector2(1920, 1080)]:
+		tree.size = bounds
+		tree.on_agent_start(1)
+		tree._process(2.0)
+		for i in range(Geometry.BOUGH_COUNT):
+			tree.on_tool_execution_start(1, str(i), "mcp__very_long_service_name", {})
+			tree._process(0.05)
+		tree._process(0.6)
+		assert(tree.labels_visible)
+		var labels := tree.label_positions(Fonts.medium(), Typography.label_large)
+		assert(not labels.is_empty() and labels.size() <= ReasoningTree.MAX_LABELS)
+		for i: int in labels:
+			assert(Rect2(Vector2.ZERO, bounds).encloses(labels[i]))
+			for j: int in labels:
+				assert(i == j or not labels[i].intersects(labels[j]))
+			for j in range(Geometry.BOUGH_COUNT):
+				assert(not labels[i].has_point(tree.pendant_position(j)))
+		for i in range(Geometry.BOUGH_COUNT):
+			tree.on_tool_execution_end(1, str(i), "read", AgentToolResult.ok("done"))
+		tree._process(2.5)
+		assert(not tree.labels_visible and tree.label_positions(Fonts.medium(), Typography.label_large).is_empty())
 	tree.free()
 	pass
 
 
-func fluid_background_gpu_capacity_test() -> void:
-	var mesh := ReasoningTreeFluidBackground.build_point_mesh(ReasoningTreeFluidBackground.AGENT_SIDE)
-	assert(mesh.get_surface_count() == 1)
-	assert(mesh.surface_get_primitive_type(0) == Mesh.PRIMITIVE_POINTS)
+func closing_during_mesh_construction_releases_the_view_test() -> void:
+	var scene := Engine.get_main_loop() as SceneTree
+	var tree := ReasoningTree.new()
+	var ref: WeakRef = weakref(tree)
+	scene.root.add_child.call_deferred(tree)
+	tree.queue_free.call_deferred()
+	await scene.process_frame
+	await scene.process_frame
+	assert(ref.get_ref() == null)
+	pass
+
+
+func stage_handles_events_during_mesh_construction_test() -> void:
+	var scene := Engine.get_main_loop() as SceneTree
+	var tree := VisualControl.create_effect(VisualControl.Type.REASONING_TREE) as ReasoningTree
+	scene.root.add_child.call_deferred(tree)
+	await scene.process_frame
+	tree.set_process(false)
+	assert(tree.mouse_filter == Control.MOUSE_FILTER_IGNORE and tree.image.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(tree.stage.transparent_bg and tree.stage.disable_3d)
+	assert(tree.stage.render_target_update_mode == SubViewport.UPDATE_WHEN_VISIBLE)
+	tree.size = Vector2(3840.0, 2160.0)
+	tree.on_agent_start(1)
+	tree.set_visual_visible(true, false)
+	tree.on_turn_start(1)
+	tree.on_tool_execution_start(1, "a", "read", {})
+	tree.on_tool_execution_end(1, "a", "read", AgentToolResult.error("failed"))
+	var deadline := Time.get_ticks_msec() + 5000
+	while tree.flowers.is_empty() and Time.get_ticks_msec() < deadline:
+		await scene.process_frame
+	assert(tree.flowers.size() == Geometry.BOUGH_COUNT)
+	assert(tree.stage.size.x <= 2560 and tree.stage.size.y <= 1600)
+	assert(tree.image.texture == tree.stage.get_texture())
+	tree._process(0.05)
+	assert(tree.call_states[0].x == ReasoningTree.BranchState.RUNNING)
+	tree._process(2.4)
+	assert(tree.call_states[0].x == ReasoningTree.BranchState.FAILED)
+	assert(tree.call_states[0].z > 0.0 and tree.call_states[0].w == tree.flowers[0].x)
+	var area := tree.framed_area
+	tree.size = Vector2(640.0, 480.0)
+	assert(tree.framed_area == area)
+	tree.on_agent_start(2)
+	assert(tree.framed_area != area and tree.call_states[0] == Vector4.ZERO)
+	assert(tree.image.get_rect() == tree.framed_area)
+	await tree.on_agent_end(2, "Stopped")
+	assert(tree.finish < 0.0)
+	tree.queue_free()
+	await scene.process_frame
 	pass
