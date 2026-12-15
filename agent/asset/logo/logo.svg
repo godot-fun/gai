@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1280" role="img" aria-labelledby="title desc">
+  <title id="title">AI gear logo</title>
+  <desc id="desc">A blue gear-shaped robot badge with pixel-style AI lettering and transparent facial cutouts.</desc>
+  <defs>
+    <linearGradient id="body" x1="190" y1="150" x2="1030" y2="1100" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3199df"/>
+      <stop offset="0.48" stop-color="#55a5dc"/>
+      <stop offset="1" stop-color="#2f8fd1"/>
+    </linearGradient>
+    <radialGradient id="bodyGlow" cx="0" cy="0" r="1" gradientTransform="translate(652 605) rotate(90) scale(572 596)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#9bd4f3" stop-opacity=".3"/>
+      <stop offset=".58" stop-color="#5bafe5" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#186eb2" stop-opacity=".18"/>
+    </radialGradient>
+    <linearGradient id="ink" x1="330" y1="410" x2="892" y2="790" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#000000"/>
+      <stop offset="1" stop-color="#000000"/>
+    </linearGradient>
+    <linearGradient id="cyan" x1="286" y1="430" x2="398" y2="552" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#23ffff"/>
+      <stop offset="1" stop-color="#17dce9"/>
+    </linearGradient>
+    <linearGradient id="whiteLine" x1="125" y1="823" x2="1131" y2="984" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff"/>
+      <stop offset=".55" stop-color="#f7f7f7"/>
+      <stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+    <filter id="soft" x="-12%" y="-12%" width="124%" height="124%">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
+    <clipPath id="bodyClip">
+      <path d="M56 424 91 369 159 289 263 348 309 307 365 271 358 149Q430 108 513 92L558 177 571 201Q627 195 683 201L742 92Q824 111 898 149L891 271Q947 304 992 348L1095 289Q1159 356 1198 424L1131 527V579H1025Q1005 579 1005 600V629Q1005 649 1025 649H1132V715H1025Q1005 715 1005 735V769Q1005 789 1025 789H1131V889Q1131 1020 1027 1088 912 1167 641 1167 368 1167 251 1088 124 1004 124 889V527Z"/>
+    </clipPath>
+    <mask id="faceCutouts" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="1280">
+      <rect width="1280" height="1280" fill="#fff"/>
+      <rect x="613" y="602" width="55" height="141" rx="28" fill="#000"/>
+      <path d="M92 839 312 861 319 961 516 976 530 881H725L739 976 935 961 943 861 1157 842" fill="none" stroke="#000" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+
+  <!-- Main gear / robot silhouette -->
+  <g mask="url(#faceCutouts)">
+    <path fill="url(#body)" d="M56 424 91 369 159 289 263 348 309 307 365 271 358 149Q430 108 513 92L558 177 571 201Q627 195 683 201L742 92Q824 111 898 149L891 271Q947 304 992 348L1095 289Q1159 356 1198 424L1131 527V579H1025Q1005 579 1005 600V629Q1005 649 1025 649H1132V715H1025Q1005 715 1005 735V769Q1005 789 1025 789H1131V889Q1131 1020 1027 1088 912 1167 641 1167 368 1167 251 1088 124 1004 124 889V527Z"/>
+    <path fill="url(#bodyGlow)" d="M56 424 91 369 159 289 263 348 309 307 365 271 358 149Q430 108 513 92L558 177 571 201Q627 195 683 201L742 92Q824 111 898 149L891 271Q947 304 992 348L1095 289Q1159 356 1198 424L1131 527V579H1025Q1005 579 1005 600V629Q1005 649 1025 649H1132V715H1025Q1005 715 1005 735V769Q1005 789 1025 789H1131V889Q1131 1020 1027 1088 912 1167 641 1167 368 1167 251 1088 124 1004 124 889V527Z"/>
+    <ellipse cx="643" cy="783" rx="475" ry="315" fill="#bfe8ff" opacity=".08" filter="url(#soft)" clip-path="url(#bodyClip)"/>
+  </g>
+
+  <!-- Pixel-style A -->
+  <path fill="url(#ink)" fill-rule="evenodd" d="M239 580H269V496H299V454H332V411H520V454H550V496H580V789H473V700H359V789H239ZM389 533V609H461V533Z"/>
+  <!-- Pixel highlights on A -->
+  <path fill="url(#cyan)" d="M286 516H321V552H286ZM321 474H359V516H321ZM359 432H399V474H359Z"/>
+
+  <!-- Pixel-style I -->
+  <path fill="url(#ink)" d="M686 411H946V521H881V699H949V789H695V699H764V521H686Z"/>
+  <!-- Pixel highlights on I -->
+  <path fill="url(#cyan)" d="M703 467H739V504H703ZM739 431H775V467H739Z"/>
+
+</svg>
