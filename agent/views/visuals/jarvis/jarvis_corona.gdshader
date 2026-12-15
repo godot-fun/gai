@@ -47,7 +47,8 @@ void fragment() {
 	float core = exp2(-6.2 * r);
 	float beam = stripe(local.y, 0.011) * ray * (1.0 - smoothstep(0.09, 0.984, r));
 	float glow = energy * (0.21 * envelope + 0.48 * core + 0.93 * beam);
-	float limit = 1.0 - smoothstep(1.21, 1.376, length(aperture));
+	float radius = length(aperture);
+	float limit = smoothstep(optics.x * 0.71, optics.x, radius) * (1.0 - smoothstep(1.21, 1.376, radius));
 	ALBEDO = light_theme ? tint * 0.51 : mix(tint, vec3(1.0), 0.61 * beam);
 	ALPHA = saturate(glow * limit * (light_theme ? 0.58 : 1.0));
 }

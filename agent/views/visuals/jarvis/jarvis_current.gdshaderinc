@@ -45,11 +45,23 @@ vec3 path(int id, float a, vec2 offset) {
 		z = (0.16 * sin(a * 3.0 + 0.26 * t) + 0.04 * sin(6.0 * a)) * (1.0 - form.z) * free;
 	}
 	// The three independent tracks interlock around a six-lobed seal.
-	if (form.w > 0.0 && behavior.z > 0.0) {
+	if (form.w > 0.0 && behavior.z > 0.5) {
 		float phase = a * 3.0 + float(id) * TAU / 3.0;
 		float lock = smoothstep(0.18, 1.0, form.w);
 		radial = mix(radial, 1.038 + 0.178 * cos(phase), lock);
 		z = mix(z, 0.092 * sin(phase), lock);
+	} else if (form.w > 0.0 && behavior.z < -0.5) {
+		// Three pieces of the outer track slip out of register on a fault.
+		float fault = smoothstep(0.13, 0.86, form.w);
+		float split = 3.0 * a + float(id) * 0.42;
+		radial -= (0.091 + 0.078 * sin(split)) * fault;
+		z += 0.173 * cos(split) * fault;
+	} else if (form.w > 0.0) {
+		// Stop the three rails in sequence, nest them around the iris.
+		float start = float(id) * 0.13;
+		float brake = smoothstep(start, start + 0.74, form.w);
+		radial = mix(radial, 0.714 + 0.075 * float(id), brake);
+		z *= 1.0 - brake;
 	}
 	float unfold = assemble(id);
 	vec3 p = vec3((radial + offset.x) * polar(a + 1.7 * (1.0 - unfold)), z + offset.y);
@@ -57,7 +69,14 @@ vec3 path(int id, float a, vec2 offset) {
 	float r = length(p);
 	float over = max(r - 1.245, 0.0);
 	p *= 1.0 - sq(over) / ((over + 0.081) * max(0.001, r));
-	return p * max(0.0001, unfold);
+	p *= max(0.0001, unfold);
+	// A steeply inclined track may pass in front of the shutter, never
+	// across its pupil. Ease it around the projected rim in camera space.
+	float rho = length(p.xy);
+	float radius = 0.93 * optics.x * (1.0 - p.z / camera_distance);
+	float overlap = max(0.0, radius + 0.052 - rho);
+	p.xy *= 1.0 + smoothstep(0.1, 0.36, p.z) * sq(overlap) / ((overlap + 0.052) * max(0.001, rho));
+	return p;
 }
 
 float crest(int id, float a) {

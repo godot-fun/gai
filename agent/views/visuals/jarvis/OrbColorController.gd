@@ -3,6 +3,24 @@ extends RefCounted
 
 ## Titanium and cobalt stay cool when a tool starts. Gold is reserved for
 ## action paths, their reflections and a few inlaid details.
+class Layer:
+	const PREPARE_LEAD := 0.014
+
+	var instance: GeometryInstance3D
+	var material: ShaderMaterial
+	var program: Shader
+	var threshold: float
+
+	func unfold(progress: float) -> void:
+		# Let the renderer prepare the shader before the first visible draw.
+		if progress >= threshold - PREPARE_LEAD and material.shader == null:
+			material.shader = program
+		instance.visible = progress >= threshold
+		pass
+
+
+var layers: Array[Layer] = []
+var deployment := 1.0
 var materials: Array[ShaderMaterial] = []
 var display_color := Color.TRANSPARENT
 var light_theme := false
@@ -18,6 +36,34 @@ func make_material(shader: Shader, priority: int = 0) -> ShaderMaterial:
 	material.set_shader_parameter(&"detail", detail)
 	materials.append(material)
 	return material
+
+
+## A first shader bind is expensive in Compatibility. Stage the bindings
+## across the entrance, just before each mesh can reach the screen. All
+## uniforms are already populated, including on an instantaneous open.
+func stage(parent: Node3D, label: String, mesh: Mesh, program: Shader, count: int, threshold: float, priority: int = 0) -> MultiMeshInstance3D:
+	var instance := JarvisGeometry.batch(parent, label, mesh, make_material(null, priority), count)
+	stage_shader(instance, program, threshold)
+	return instance
+
+
+func stage_shader(instance: GeometryInstance3D, program: Shader, threshold: float) -> void:
+	var layer := Layer.new()
+	layer.program = program
+	layer.threshold = threshold
+	layer.material = instance.material_override as ShaderMaterial
+	layer.instance = instance
+	layer.unfold(deployment)
+	layers.append(layer)
+	pass
+
+
+func set_deployment(progress: float) -> void:
+	deployment = progress
+	for layer in layers:
+		layer.unfold(progress)
+	broadcast(&"deployment", progress)
+	pass
 
 
 func broadcast(key: StringName, value: Variant) -> void:

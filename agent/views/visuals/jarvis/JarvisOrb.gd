@@ -27,6 +27,7 @@ var quiet_time := 0.0
 var spin := 0.13
 var lock_angle := 0.0
 var breath := 0.0
+var breath_phase := 0.0
 var waiting := 0.0
 var depth := 0.0
 var radius := OrbVisualScale.CORE_RADIUS
@@ -35,6 +36,7 @@ var last_flash := 0.0
 
 
 func _ready() -> void:
+	palette.set_deployment(deployment)
 	add_child(neuron_net)
 	neuron_net.build(palette)
 	add_child(rings)
@@ -49,16 +51,12 @@ func _ready() -> void:
 	pass
 
 
-func _process(delta: float) -> void:
-	advance(delta)
-	pass
-
-
 func set_detail(short_side: float) -> void:
 	var detail := OrbVisualScale.detail(short_side)
 	palette.set_detail(detail)
 	neuron_net.set_detail(short_side)
 	rings.set_detail(short_side)
+	reactor.set_detail(short_side)
 	pass
 
 
@@ -83,6 +81,7 @@ func advance(delta: float) -> void:
 	spin += delta * (0.12 + 0.15 * form.x - 0.28 * form.y - 0.04 * form.z) * drive * (1.0 - rings.alignment)
 	flow_time += delta * (0.22 - 1.06 * form.x + 0.66 * form.y + 0.58 * form.z) * (1.0 + stream_level * 0.48)
 	breath = 0.73 * sin(1.66 * elapsed + 0.48 * sin(0.67 * elapsed)) + 0.27 * sin(3.1 * elapsed)
+	breath_phase = 1.07 * elapsed + 0.36 * sin(0.51 * elapsed)
 	var traffic := neuron_net.traffic
 	traffic.advance(delta, deployment, neuron_net.image)
 	rings.advance(delta, self)
@@ -100,9 +99,16 @@ func advance(delta: float) -> void:
 	var activity := Vector4(attention.x, attention.y, attention.z, stream_level)
 	var outcome := 1.0 if seal == OrbPhase.Phase.SUCCESS else (-1.0 if seal == OrbPhase.Phase.ERROR else 0.0)
 	var behavior := Vector4(depth, waiting, outcome, phase_age)
-	var optics := Vector4(radius, aperture, last_flash, breath)
+	var optics := Vector4(radius, aperture, last_flash, breath_phase)
 	palette.animate(Vector4(elapsed, signal_time, energy, flow_time), wave, shape, activity, behavior, optics)
 	pass
+
+
+## The resting motion travels from the eye to the rails. Match rest_lift()
+## in the shared shader. No packets or activity events are generated.
+func rest_lift(distance: float) -> float:
+	var lift := 0.5 - 0.5 * cos(breath_phase - 1.47 * distance)
+	return lift * lift * waiting * (1.0 - attention.z) * (1.0 - rings.alignment)
 
 
 func advance_optics(delta: float) -> void:
@@ -110,13 +116,15 @@ func advance_optics(delta: float) -> void:
 	var flash := exp(-6.3 * wave.w)
 	var kick := sin(10.6 * phase_age) * exp(-4.6 * phase_age)
 	var awake := 1.0 - form.x - form.y - form.z
+	var lift := rest_lift(0.0)
 	var aperture_goal := 0.72 - 0.34 * form.x + 0.054 * form.y + 0.058 * form.z
 	aperture_goal += 0.071 * breath - 0.15 * attention.z + 0.21 * absf(last_flash) + 0.14 * kick
-	aperture_goal += 0.084 * sin(signal_time * 4.17) * energy - 0.21 * waiting
+	aperture_goal += 0.084 * sin(signal_time * 4.17) * energy - 0.21 * waiting + 0.265 * lift
 	aperture = lerpf(aperture, clampf(lerpf(aperture_goal, 0.87, terminal), 0.1, 0.96), 1.0 - exp(-10.0 * delta))
-	var target := 0.366 + 0.031 * awake - 0.024 * form.y + 0.024 * form.z - 0.042 * waiting
-	var ordered := 0.415 if seal == OrbPhase.Phase.SUCCESS else 0.32
-	target = lerpf(target, ordered, terminal) + 0.005 * breath + 0.012 * flash
+	var compact := 1.0 - palette.detail
+	var target := 0.406 + 0.019 * awake - 0.011 * form.y + 0.009 * form.z - 0.038 * waiting + 0.041 * lift
+	var ordered := 0.437 if seal == OrbPhase.Phase.SUCCESS else 0.341
+	target = lerpf(target, ordered, terminal) + 0.009 * breath + 0.012 * flash + 0.039 * compact
 	var opening := smoothstep(0.022, 0.346, deployment)
 	target *= opening * (1.0 + 0.105 * sin(opening * PI) + 0.024 * absf(last_flash))
 	radius = maxf(0.0001, target)
@@ -131,7 +139,7 @@ func point_at(normalized_position: Vector2) -> void:
 
 func set_deployment(value: float) -> void:
 	deployment = clampf(value, 0.0, 1.0)
-	palette.broadcast(&"deployment", deployment)
+	palette.set_deployment(deployment)
 	visible = deployment > 0.0
 	pass
 

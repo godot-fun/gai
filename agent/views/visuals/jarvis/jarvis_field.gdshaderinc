@@ -15,7 +15,7 @@ uniform vec4 form;
 uniform vec4 activity;
 // Deep reasoning, waiting, signed outcome and seconds since the phase changed.
 uniform vec4 behavior;
-// Radius, aperture, signed return impulse and breathing displacement.
+// Radius, aperture, signed return impulse and breathing phase.
 uniform vec4 optics = vec4(0.345, 0.54, 0.0, 0.0);
 
 const vec3 COBALT = vec3(0.067, 0.285, 1.0);
@@ -24,10 +24,17 @@ const vec3 GOLD = vec3(1.0, 0.546, 0.125);
 const vec3 CHAMPAGNE = vec3(1.0, 0.865, 0.56);
 const vec3 FAULT = vec3(1.0, 0.16, 0.063);
 const vec3 NIGHT = vec3(0.014, 0.028, 0.058);
+// Shared by the movable lens and the shutter that rides over its surface.
+const float LENS_RADIUS = 0.61;
+const float LENS_OFFSET = 0.126;
 
 float sq(float x) { return x * x; }
 float saturate(float x) { return clamp(x, 0.0, 1.0); }
 float bell(float x) { return exp2(-x * x); }
+float rest_lift(float distance_out) {
+	float lift = 0.5 - 0.5 * cos(optics.w - 1.47 * distance_out);
+	return sq(lift) * behavior.y * (1.0 - activity.z) * (1.0 - form.w);
+}
 vec2 polar(float a) { return vec2(cos(a), sin(a)); }
 mat2 turn(float a) {
 	vec2 t = polar(a);
@@ -55,7 +62,7 @@ float attention(vec3 p) {
 }
 
 float depth_light(vec3 p) {
-	return smoothstep(-0.77, 0.64, p.z);
+	return smoothstep(-0.56, 0.54, p.z);
 }
 
 float charge(vec3 p) {
@@ -68,4 +75,12 @@ vec3 finish_light(vec3 c) {
 	vec3 above = max(c - 0.76, vec3(0.0));
 	vec3 shoulder = min(c, vec3(0.76)) + 0.24 * above / (0.24 + above);
 	return shoulder + (1.0 - shoulder) * (1.0 - exp2(-0.27 * max(0.0, max(c.r, max(c.g, c.b)) - 1.2)));
+}
+
+// Air perspective is a shift of surface pigment, with full depth coverage.
+// The frontmost sockets and active tool paths always retain their contrast.
+vec3 aerial(vec3 light, vec3 p, float priority) {
+	float haze = (1.0 - smoothstep(-0.68, 0.16, p.z)) * (1.0 - priority);
+	vec3 fog = light_theme ? vec3(0.61, 0.726, 0.86) : vec3(0.037, 0.121, 0.254);
+	return mix(finish_light(light), fog, haze * (light_theme ? 0.36 : 0.25));
 }

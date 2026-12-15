@@ -25,7 +25,7 @@ void vertex() {
 	vec4 bond = micro ? wiring(int(INSTANCE_CUSTOM.w)) : vec4(0.0);
 	center = micro ? bud(parent, bond, seed) : anchor(id);
 	float depth = depth_light(center);
-	float start = size_at(bond.w);
+	float start = micro ? size_at(bond.w) : (primary_site ? 1.0 : size_at(route(id).w));
 	float near_light = charge(center);
 	activation = 0.66 * near_light + source.w + 0.17 * sq(sin(motion.y * 1.14 + seed * 25.0));
 	activation += 2.2 * start * (1.0 - start);
@@ -40,10 +40,10 @@ void vertex() {
 	}
 	r *= start * aperture_clearance(center);
 	r *= smoothstep(0.33, 0.64, deployment - 0.15 * (1.0 - rank));
-	r *= 1.0 - 0.44 * form.w * (1.0 - rank);
+	if (micro) { r *= 1.0 - smoothstep(0.32, 0.82, form.w); }
 	local = primary_site ? transpose(port_basis(id, center)) * VERTEX : VERTEX;
 	VERTEX = center + VERTEX * r;
-	cover = 0.48 + 0.52 * depth;
+	cover = 0.39 + 0.61 * depth;
 	lamp = illumination(center, hub);
 	lamp += illumination(center, (hub + 1) % HUBS) * 0.77;
 	float copper = 0.66 * step(0.94, seed) * (1.0 - rank);
@@ -84,5 +84,5 @@ void fragment() {
 		color += highlight * (0.42 * rim + 1.65 * pupil + 0.29 * face * bell(d / 0.31));
 		color += ceramic * (0.55 * activation + 0.49 * tool) * bell((d - open) * 5.1);
 	}
-	ALBEDO = finish_light(color * mix(cover, 1.0, tool));
+	ALBEDO = aerial(color * mix(cover, 1.0, tool), center, tool);
 }

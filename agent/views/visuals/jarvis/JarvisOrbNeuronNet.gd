@@ -19,14 +19,15 @@ var node_instances: MultiMesh
 var port_instances: MultiMesh
 var link_instances: MultiMesh
 var conduit_instances: MultiMesh
-var mercury: MultiMeshInstance3D
+var fins: MultiMesh
+var mercury: MultiMesh
 var branch_instances: MultiMesh
 var packet_instances: MultiMesh
 var grains: MultiMesh
 var growth := 0.0
 var target_growth := 0.0
-var primary_budget := OrbGrowth.ANCHORS
-var budget := OrbGrowth.NEURON_MAX
+var seed_count := OrbGrowth.NEURON_MIN
+var capacity := OrbGrowth.NEURON_MAX
 var data := PackedColorArray()
 var rewire_elapsed := 0.0
 var candidate := 0
@@ -44,30 +45,25 @@ func build(palette: OrbColorController) -> void:
 	pass
 
 
-func surface(palette: OrbColorController, shader: Shader, priority: int = 0) -> ShaderMaterial:
-	var material := palette.make_material(shader, priority)
-	material.set_shader_parameter(&"lattice", atlas)
-	return material
+func layer(palette: OrbColorController, label: String, mesh: Mesh, shader: Shader, count: int, at: float, priority: int = 0) -> MultiMeshInstance3D:
+	var batch := palette.stage(self, label, mesh, shader, count, at, priority)
+	(batch.material_override as ShaderMaterial).set_shader_parameter(&"lattice", atlas)
+	return batch
 
 
 func build_anchors(palette: OrbColorController) -> void:
-	var body := surface(palette, preload("jarvis_neuron.gdshader"))
-	node_instances = JarvisGeometry.batch(self, "Neurons", JarvisGeometry.sphere(20, 11), body, OrbGrowth.NEURON_MAX)
+	node_instances = layer(palette, "Neurons", JarvisGeometry.sphere(20, 11), preload("jarvis_neuron.gdshader"), OrbGrowth.NEURON_MAX, 0.157).multimesh
 	for i in OrbGrowth.ANCHORS:
 		node_instances.set_instance_custom_data(i, Color(i, i, rng.randf(), 0.0))
 	# Three nested plates and two independent gimbals on each major hub.
-	var port := surface(palette, preload("jarvis_port.gdshader"))
-	port_instances = JarvisGeometry.batch(self, "Satellites", JarvisGeometry.grid(56, 12), port, HUBS * 5)
+	port_instances = layer(palette, "Satellites", JarvisGeometry.grid(56, 12), preload("jarvis_port.gdshader"), HUBS * 5, 0.197).multimesh
 	for i in HUBS:
 		var seed_value := rng.randf()
 		for part in 5:
 			port_instances.set_instance_custom_data(i + part * HUBS, Color(i, part, seed_value, 0.0))
-	var packet := surface(palette, preload("jarvis_packet.gdshader"))
-	packet_instances = JarvisGeometry.batch(self, "Packets", JarvisGeometry.sphere(20, 10), packet, 2 * HUBS)
-	var radiance := surface(palette, preload("jarvis_corona.gdshader"), -4)
-	JarvisGeometry.batch(self, "ScatteredLight", QuadMesh.new(), radiance, 3 * HUBS)
-	var dust := surface(palette, preload("jarvis_flux.gdshader"))
-	grains = JarvisGeometry.batch(self, "Flux", JarvisGeometry.sphere(6, 2), dust, 120 * HUBS)
+	packet_instances = layer(palette, "Packets", JarvisGeometry.sphere(20, 10), preload("jarvis_packet.gdshader"), 2 * HUBS, 0.316).multimesh
+	layer(palette, "ScatteredLight", QuadMesh.new(), preload("jarvis_corona.gdshader"), 3 * HUBS, 0.408, -4)
+	grains = layer(palette, "Flux", JarvisGeometry.sphere(6, 2), preload("jarvis_flux.gdshader"), 120 * HUBS, 0.443).multimesh
 	var scatter := RandomNumberGenerator.new()
 	scatter.seed = 7721
 	for i in grains.instance_count:
@@ -76,14 +72,13 @@ func build_anchors(palette: OrbColorController) -> void:
 
 
 func build_cables(palette: OrbColorController) -> void:
-	var trunk := surface(palette, preload("jarvis_conduit.gdshader"))
-	var branch := surface(palette, preload("jarvis_conduit.gdshader"))
-	var fluid := surface(palette, preload("jarvis_mercury.gdshader"))
-	JarvisGeometry.batch(self, "Mantle", JarvisGeometry.grid(56, 11), fluid, HUBS)
-	mercury = get_node("Mantle") as MultiMeshInstance3D
-	branch.set_shader_parameter(&"secondary", true)
-	conduit_instances = JarvisGeometry.batch(self, "MainNerves", JarvisGeometry.grid(54, 9), trunk, STRANDS * HUBS)
-	branch_instances = JarvisGeometry.batch(self, "Forks", JarvisGeometry.grid(17, 6), branch, (BRANCHES + 1) * HUBS)
+	var cable := preload("jarvis_conduit.gdshader")
+	conduit_instances = layer(palette, "MainNerves", JarvisGeometry.grid(54, 9), cable, STRANDS * HUBS, 0.085).multimesh
+	var forks := layer(palette, "Forks", JarvisGeometry.grid(17, 6), cable, (BRANCHES + 1) * HUBS, 0.335)
+	(forks.material_override as ShaderMaterial).set_shader_parameter(&"secondary", true)
+	branch_instances = forks.multimesh
+	fins = layer(palette, "Fins", JarvisGeometry.grid(64, 20), preload("jarvis_fin.gdshader"), HUBS, 0.291).multimesh
+	mercury = layer(palette, "Mantle", JarvisGeometry.grid(56, 11), preload("jarvis_mercury.gdshader"), HUBS, 0.233).multimesh
 	for i in HUBS:
 		for j in STRANDS:
 			conduit_instances.set_instance_custom_data(i + j * HUBS, Color(i, i, j, rng.randf()))
@@ -97,9 +92,8 @@ func build_cables(palette: OrbColorController) -> void:
 
 
 func build_buds(palette: OrbColorController) -> void:
-	var fine := surface(palette, preload("jarvis_filament.gdshader"), -5)
-	var count := OrbGrowth.NEURON_MAX - OrbGrowth.ANCHORS
-	link_instances = JarvisGeometry.batch(self, "Synapses", JarvisGeometry.grid(9, 1), fine, CHILD_LINKS * count)
+	var count := OrbGrowth.BUD_COUNT
+	link_instances = layer(palette, "Synapses", JarvisGeometry.grid(9, 1), preload("jarvis_filament.gdshader"), CHILD_LINKS * count, 0.352, -5).multimesh
 	for i in count:
 		var hub := i % HUBS
 		var a := rng.randi_range(0, BRANCHES - 1)
@@ -172,23 +166,39 @@ func set_detail(side: float) -> void:
 	port_instances.mesh = JarvisGeometry.grid(28, 8) if compact else JarvisGeometry.grid(56, 12)
 	conduit_instances.mesh = JarvisGeometry.grid(34, 6) if compact else JarvisGeometry.grid(54, 9)
 	packet_instances.mesh = JarvisGeometry.sphere(12, 6) if compact else JarvisGeometry.sphere(20, 10)
-	mercury.visible = side >= 420.0
+	fins.mesh = JarvisGeometry.grid(32, 10) if compact else JarvisGeometry.grid(64, 20)
+	mercury.visible_instance_count = HUBS if side >= 420.0 else 0
 	grains.visible_instance_count = roundi(grains.instance_count * smoothstep(304.0, 1210.0, side))
-	var forks := clampi(floori((side - 110.0) / 57.0), 1, BRANCHES)
-	primary_budget = HUBS * (1 + forks)
-	branch_instances.visible_instance_count = HUBS * forks + (HUBS if forks == BRANCHES else 0)
-	budget = OrbGrowth.ANCHORS + roundi((OrbGrowth.NEURON_MIN - OrbGrowth.ANCHORS) * smoothstep(509.0, 740.0, side))
-	budget += roundi(OrbGrowth.BUD_COUNT * smoothstep(533.0, 965.0, side))
+	# Reserve room for growth at every size. On a small dial the moving
+	# tips themselves sprout first. Add synapses only after all tips exist.
+	seed_count = roundi(lerpf(HUBS * 2, OrbGrowth.ANCHORS, smoothstep(203.0, 500.0, side)))
+	seed_count += roundi((OrbGrowth.NEURON_MIN - OrbGrowth.ANCHORS) * smoothstep(500.0, 640.0, side))
+	capacity = roundi(lerpf(HUBS * 2, OrbGrowth.ANCHORS, smoothstep(124.0, 420.0, side)))
+	capacity += roundi(OrbGrowth.BUD_COUNT * smoothstep(420.0, 940.0, side))
 	conduit_instances.visible_instance_count = HUBS * (STRANDS if side >= 470.0 else 3)
 	display_growth()
 	pass
 
 
-func display_growth() -> void:
-	var visible_sites := mini(budget, OrbGrowth.NEURON_MIN + floori(growth * OrbGrowth.BUD_COUNT))
-	var buds := visible_sites - OrbGrowth.ANCHORS
-	node_instances.visible_instance_count = primary_budget + buds
-	link_instances.visible_instance_count = buds * CHILD_LINKS
+func display_growth(elapsed: float = 0.0) -> void:
+	var old := node_instances.visible_instance_count
+	var count := seed_count + floori(growth * (capacity - seed_count))
+	if count == old:
+		return
+	# Resizing changes the level of detail immediately. Only actual stream
+	# growth timestamps a birth, using the unused cells beside the routes.
+	if elapsed > 0.0:
+		for i in range(old, count):
+			if i < OrbGrowth.ANCHORS:
+				image.set_pixel(i, 1, Color(0.0, 0.0, 0.0, elapsed))
+			else:
+				var index := i - OrbGrowth.ANCHORS
+				var bond := read_bud(index)
+				bond.a = elapsed
+				record_bud(index, bond)
+	node_instances.visible_instance_count = count
+	branch_instances.visible_instance_count = count - HUBS if count < OrbGrowth.ANCHORS else branch_instances.instance_count
+	link_instances.visible_instance_count = maxi(0, count - OrbGrowth.ANCHORS) * CHILD_LINKS
 	pass
 
 
@@ -197,6 +207,7 @@ func reset_growth() -> void:
 	target_growth = 0.0
 	rewire_elapsed = 0.0
 	candidate = 0
+	image.fill(Color.TRANSPARENT)
 	for i in data.size():
 		record_bud(i, Color(data[i].g, data[i].g, 0.0, 0.0))
 	field.reset()
@@ -206,16 +217,17 @@ func reset_growth() -> void:
 
 
 func advance(delta: float, orb: JarvisOrb) -> void:
+	# The last two port shells and the entire return lane are only needed
+	# for tools. Keep the shared meshes but skip their idle vertices.
+	port_instances.visible_instance_count = HUBS * (3 if traffic.extension.count(0.0) == HUBS else 5)
+	var lanes := 2
+	if traffic.response.count(Vector4.ZERO) == HUBS:
+		lanes = 0 if traffic.request.count(Vector4.ZERO) == HUBS else 1
+	packet_instances.visible_instance_count = lanes * HUBS
 	field.advance(orb, traffic, delta, image)
 	rewire(orb, delta)
 	if growth < target_growth:
-		var old := floori(growth * OrbGrowth.BUD_COUNT)
 		growth = move_toward(growth, target_growth, delta * 0.28)
-		var count := floori(growth * OrbGrowth.BUD_COUNT)
-		for i in range(old, count):
-			var index := i + OrbGrowth.NEURON_MIN - OrbGrowth.ANCHORS
-			record_bud(index, Color(data[index].g, data[index].g, 0.0, maxf(0.001, orb.elapsed)))
-		if old != count:
-			display_growth()
+		display_growth(orb.elapsed)
 	atlas.update(image)
 	pass

@@ -19,6 +19,7 @@ func build(view: SubViewport, output: ShaderMaterial) -> void:
 	var input := source
 	for i in LEVELS:
 		var layer := SubViewport.new()
+		layer.size = Vector2i(2, 2)
 		layer.disable_3d = true
 		layer.name = "Bloom%d" % i
 		layer.render_target_update_mode = SubViewport.UPDATE_DISABLED

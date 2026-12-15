@@ -37,6 +37,9 @@ void vertex() {
 	float end = min(joint, 1.0 - joint);
 	float open = id == 1 ? (0.073 + 0.045 * behavior.y) : (0.079 + 0.097 * form.z);
 	float cap = id == 0 ? 1.0 : smoothstep(open, open + 0.058, end);
+	float fault = smoothstep(0.21, 0.89, form.w) * max(0.0, -behavior.z);
+	float crack = abs(sin(angle * 1.5 + 0.47 * float(id)));
+	cap *= 1.0 - smoothstep(0.21, 0.86, fault) * (1.0 - smoothstep(0.09, 0.29, crack));
 	cap = mix(cap, 1.0, smoothstep(0.37, 1.0, form.w) * max(0.0, behavior.z));
 	float scale = cap * (1.0 - (id == 0 ? 0.3 * form.z : 0.0)) * (0.86 + 0.26 * detail) * smoothstep(0.07, 0.67, assemble(id));
 	float echo = stream(u - t * 0.026);
@@ -50,7 +53,7 @@ void vertex() {
 	color = track_color(id, angle);
 	segment = id == 0 ? u : run;
 	band = float(id);
-	response = echo + attention(point);
+	response = echo + attention(point) + 0.57 * rest_lift(1.0) * glint;
 	progress = cap;
 }
 
@@ -78,6 +81,8 @@ void fragment() {
 		beam += CHAMPAGNE * lock * 0.52 + ICE * glint * side * 0.72;
 	}
 	beam += response * (color * 0.57 + ICE * 0.36) * (0.19 + 0.86 * inlay);
+	float fault = smoothstep(0.27, 0.84, form.w) * max(0.0, -behavior.z);
 	beam += color * form.w * (0.19 + 0.63 * inlay + side * 0.5);
-	ALBEDO = finish_light((paint + beam) * (0.39 + 0.61 * near_side));
+	beam = mix(beam, FAULT * (0.44 + 0.64 * side + 0.71 * inlay) + CHAMPAGNE * lock * 1.52, fault);
+	ALBEDO = aerial((paint + beam) * (0.32 + 0.68 * near_side), point, max(form.z * step(1.5, band), form.w));
 }

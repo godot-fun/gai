@@ -19,7 +19,13 @@ void vertex() {
 	int second = int(attached < 0.5 ? bond.x : bond.y);
 	int id = fixed_end ? first : second;
 	float reach = fixed_end ? 1.0 : smoothstep(0.11, 0.5, abs(attached - 0.5));
-	vec3 a = mix(p, anchor(id), reach);
+	vec3 tip = anchor(id);
+	// A distant partner releases its end instead of drawing a chord
+	// through the neighboring plume. Its permanent tether stays intact.
+	if (!fixed_end) {
+		reach *= 1.0 - smoothstep(0.42, 0.79, length(tip - p));
+	}
+	vec3 a = mix(p, tip, reach);
 	float sprout = size_at(bond.w);
 	float u = UV.x * sprout;
 	vec3 bend = safe_unit(a + p) * sin(seed * TAU + motion.x * 0.54) * length(p - a) * 0.226;
@@ -40,10 +46,10 @@ void vertex() {
 	tint = mix(COBALT, primary.rgb, 0.52 + 0.41 * seed);
 	tint = mix(tint, GOLD, 0.67 * route(id % HUBS).y);
 	float awake = smoothstep(-0.48, 0.78, cos(motion.x * 0.67 + seed * 47.0));
-	float depth = 0.36 + 0.64 * depth_light(position);
-	power = (0.12 + 0.18 * awake + 0.27 * head + 0.19 * firing) * depth;
+	float depth = 0.15 + 0.77 * depth_light(position);
+	power = (0.092 + 0.165 * awake + 0.23 * head + 0.17 * firing) * depth;
 	power *= aperture_clearance(position) * smoothstep(0.43, 0.81, deployment) * sprout * reach;
-	power *= (1.0 - 0.57 * form.w) * (light_theme ? 1.27 : 1.0);
+	power *= (1.0 - smoothstep(0.34, 0.81, form.w)) * (light_theme ? 1.27 : 1.0);
 }
 
 void fragment() {

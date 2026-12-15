@@ -86,10 +86,14 @@ vec3 bud(int parent, vec4 bond, float seed) {
 	float t = motion.x * (0.31 + seed * 0.27);
 	float renewal = 0.5 + 0.5 * sin(motion.x * 0.124 + q);
 	float s = 0.28 + 0.44 * sin(q + 0.4 * cos(t)) + 0.24 * renewal;
-	vec3 stem = mix(a, b, s);
+	// On a stretched connection the bud stays attached to its own arm.
+	// Bound its reach before adding local drift, even if the neighbor
+	// moves to the far side of the volume during a change of shape.
+	float span = length(b - a);
+	vec3 stem = mix(a, b, s * min(1.0, 0.48 / max(0.001, span)));
 	vec3 offset = vec3(sin(q * 3.7 + t), cos(q * 5.1 + 0.86 * t), sin(t + 16.0 * q));
 	offset += 0.29 * sin(a.zxy * 5.0 + motion.y + offset.yzx);
-	stem += offset * (0.085 + seed * 0.082) * (1.0 - 0.74 * form.w) * (1.0 - 0.47 * form.z);
+	stem += offset * (0.071 + seed * 0.071) * (1.0 - 0.74 * form.w) * (1.0 - 0.47 * form.z);
 	return clamp_site(deploy(stem, 0.115 + 0.045 * seed));
 }
 

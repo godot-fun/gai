@@ -37,15 +37,22 @@ vec3 part_position(vec2 uv, float id) {
 	float z;
 	if (piece == 0) {
 		// One end of each overlapping blade slides on the inner cam.
-		float aperture = 0.338 + optics.y * 0.189;
+		float closing = smoothstep(0.19, 0.94, form.w) * (1.0 - abs(behavior.z));
+		closing = max(closing, 1.0 - smoothstep(0.104, 0.356, deployment));
+		float aperture = mix(0.396 + optics.y * 0.166, 0.043, closing);
 		radius = mix(aperture, 0.765, u);
 		angle += (0.014 + 1.20 * v) * pitch - t * 0.22 + optics.y * 0.49;
 		angle += 0.87 * u - 0.28 * u * u + 0.11 * u * (1.0 - optics.y);
 		z = 0.574 - 0.244 * u * u + 0.043 * v + 0.014 * crown(v);
 		z -= 0.035 * bell((u - 1.0) * 20.0) + 0.014 * bell(u * 33.0);
+		// Ride above the convex lens as a manual stop closes the shutter.
+		float glass = LENS_OFFSET + 0.014 + sqrt(max(0.0, sq(LENS_RADIUS) - sq(radius)));
+		z = max(z, glass + 0.048 * v);
 	} else if (piece == 1) {
 		float deploy = smoothstep(0.19, 0.53, deployment);
 		float open = idle * (0.21 + 0.15 * sin(t * 1.8 + 2.0 * pitch * id) + 0.51 * form.z);
+		float fault = smoothstep(0.21, 0.88, form.w) * max(0.0, -behavior.z);
+		open += fault * (0.41 + 1.06 * sq(sin(3.0 * angle)));
 		open += 0.83 * (1.0 - deploy) + 0.15 * activity.w + 0.34 * abs(optics.z);
 		float b = 0.73 - u * 1.48;
 		float span = 0.925 - 0.12 * open - 0.23 * sq(2.0 * u - 1.0);

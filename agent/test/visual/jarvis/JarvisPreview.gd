@@ -1,7 +1,8 @@
 extends Control
 
 ## F6 to view a simulated 30-second run without an account or external calls.
-## Space pauses, R replays, B toggles optics and T switches theme.
+## Space pauses, W holds incoming events, R replays, B toggles optics and T switches theme.
+## 1, 2 and 3 end the current run with success, failure or a manual stop.
 ## Pass --once after -- to quit at the end of the sequence.
 const PERIOD := 30.0
 const ACTIONS := [2.1, 8.7, 10.2, 10.4, 11.1, 11.8, 15.65, 16.7, 17.76, 18.55, 19.24, 19.5, 26.68, 26.85, 27.43]
@@ -12,6 +13,7 @@ var next_token := 0.0
 var stream := ""
 var generation := 0
 var optics := true
+var hold_events := false
 var rng := RandomNumberGenerator.new()
 var background := ColorRect.new()
 var effect: JarvisControl
@@ -37,11 +39,16 @@ func set_light(light: bool) -> void:
 	ThemeColor.current_theme = ThemeColor.ThemeEnum.LIGHT if light else ThemeColor.ThemeEnum.DARK
 	ThemeColor.refresh_derived_colors()
 	background.color = Colors.app_background
+	if is_instance_valid(effect):
+		# Keep a paused frame still while comparing themes.
+		effect.bloom.sync_appearance()
+		effect.jarvis_orb.palette.sync_palette(effect.jarvis_orb.phase, 0.0)
 	pass
 
 
 func replay() -> void:
 	generation += 1
+	hold_events = false
 	get_tree().paused = false
 	elapsed = 0.0
 	next_token = 0.0
@@ -67,6 +74,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	match event.keycode:
 		KEY_SPACE:
 			get_tree().paused = not get_tree().paused
+		KEY_W:
+			if effect.visible and not OrbPhase.is_terminal(effect.jarvis_orb.phase):
+				hold_events = not hold_events
 		KEY_R:
 			replay()
 		KEY_B:
@@ -74,6 +84,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			sync_lens()
 		KEY_T:
 			set_light(ThemeColor.is_dark_theme())
+		KEY_1:
+			end_preview("")
+		KEY_2:
+			end_preview("Error")
+		KEY_3:
+			end_preview("Stop.")
 		KEY_ESCAPE:
 			get_tree().paused = false
 			gdf.shutdown()
@@ -81,7 +97,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
-	if get_tree().paused:
+	if get_tree().paused or hold_events:
 		return
 	elapsed += delta
 	while cue < ACTIONS.size() and elapsed >= ACTIONS[cue]:
@@ -125,8 +141,20 @@ func run_cue(index: int) -> void:
 	pass
 
 
-func finish(run: int) -> void:
-	await effect.on_agent_end(1, "")
+func end_preview(message: String) -> void:
+	if not effect.visible or OrbPhase.is_terminal(effect.jarvis_orb.phase):
+		return
+	hold_events = false
+	get_tree().paused = false
+	cue = ACTIONS.size()
+	elapsed = ACTIONS[-1]
+	stream = ""
+	finish(generation, message)
+	pass
+
+
+func finish(run: int, message: String = "") -> void:
+	await effect.on_agent_end(1, message)
 	if run == generation:
 		effect.set_visual_visible(false, true)
 	pass

@@ -63,6 +63,7 @@ func advance(orb: JarvisOrb, traffic: JarvisTraffic, delta: float, image: Image)
 	var tilt := 0.22 * sin(time * 0.41) - 0.12
 	var focus := 1.0 - 0.67 * orb.waiting
 	var radius := 0.85 + 0.028 * orb.breath + 0.05 * orb.energy
+	var lift := orb.rest_lift(0.61) * (1.0 - shape.z)
 	var cursor := Vector2(gaze.x, gaze.y)
 	for i in HUBS:
 		var seed := seeds[i]
@@ -75,23 +76,26 @@ func advance(orb: JarvisOrb, traffic: JarvisTraffic, delta: float, image: Image)
 		rest.z = z
 		# Two opposing inward curls during reasoning, three plumes on output.
 		var twist := float(i % 6) / 5.0
-		var curl_angle := angle + 0.32 - twist * 0.77 + 0.13 * sin(seed + time)
-		var curl_r := 0.56 + 0.53 * twist + 0.055 * sin(2.7 * drive - twist * 5.0)
+		var curl_angle := angle + 0.28 - twist * 0.61 + 0.058 * sin(seed + time)
+		var curl_r := 0.611 + 0.465 * twist + 0.054 * sin(2.7 * drive - twist * 5.0)
 		# The two leading hubs take turns passing in front of the outer
 		# shutter. Preserve a clear line of sight to the central lens.
 		var approach := 0.0
 		if i % 6 == 0:
 			approach = orb.depth * smoothstep(0.53, 0.99, cos(drive * 0.76 + base - 0.95))
 			curl_r = lerpf(curl_r, 0.314, approach)
-			curl_angle += 0.31 * approach
+			curl_angle += 0.124 * approach
 		var curl := Vector3(cos(curl_angle), sin(curl_angle), 0.0) * curl_r
 		curl.z = lerpf(0.55 * cos(PI * twist + drive * 0.59) + tilt, 0.756, approach)
 		curl.y *= 1.10
 		var ray := float(i % 4) / 3.0
-		var plume_angle := angle + 0.54 - 0.96 * ray + 0.055 * sin(time + seed)
-		var plume_r := 0.565 + ray * 0.58 + 0.055 * sin(drive * 3.1 - ray * 5.4)
+		# Each arm fans out in projection. A wave runs from the inner
+		# socket to the tip, so that neighbors never bunch up at a crest.
+		var push := sin(3.1 * drive - ray * 4.2 + floorf(i / 4.0) * TAU / 3.0)
+		var plume_angle := angle + 0.322 - 0.485 * ray + 0.041 * push + 0.027 * sin(time + seed)
+		var plume_r := 0.626 + ray * 0.49 + 0.043 * push
 		var plume := Vector3(cos(plume_angle), sin(plume_angle), 0.0) * plume_r
-		plume.z = 0.46 * sin(ray * 3.6 - 0.71 * drive + i * 0.14)
+		plume.z = (0.52 - 0.21 * ray) * sin(ray * 4.1 - 0.71 * drive + i * 0.14)
 		var extend := smoothstep(0.0, 1.0, traffic.extension[i])
 		var ring_r := lerpf(0.82 + 0.061 * cos(seed), 1.174, extend)
 		var disk := axis * Vector3(cos(angle) * ring_r, sin(angle) * ring_r, 0.042 * sin(time + seed))
@@ -105,6 +109,10 @@ func advance(orb: JarvisOrb, traffic: JarvisTraffic, delta: float, image: Image)
 			ignite(i)
 		p.z += 0.11 * notice
 		p *= 1.0 + 0.014 * sin(seed + time * 2.6) + 0.034 * charge[i] + 0.017 * orb.stream_level
+		# The six large sockets rise first. Smaller sockets recede in the gaps.
+		var side := 1.0 if i % 2 == 0 else -1.0
+		p *= 1.0 + lift * (0.035 + 0.077 * side)
+		p.z += 0.121 * lift * side
 		# Keep the tool ports out of the aperture at the far edge of the disk.
 		var projected_radius := Vector2(p.x, p.y).length()
 		var minimum := (0.52 + extend * 0.086 - 0.14 * approach * shape.x) * (1.0 - p.z / OrbVisualScale.CAMERA_DISTANCE)
@@ -116,7 +124,7 @@ func advance(orb: JarvisOrb, traffic: JarvisTraffic, delta: float, image: Image)
 		var ordered := Vector3(cos(base), sin(base), 0.0) * ordered_r
 		var undo := orb.lock_angle - orb.spin
 		if orb.seal == OrbPhase.Phase.ERROR and i in [1, 2, 3]:
-			ordered += Vector3(0.09, -0.21, 0.12) * sin(orb.phase_age * 7.6)
+			ordered += Vector3(0.08, -0.18, 0.12) * sin(locked * 4.55)
 		elif orb.seal == OrbPhase.Phase.STOPPED:
 			ordered *= 0.74
 		# Preserve the winding while locking into a twelve-fold rosette.
@@ -149,7 +157,9 @@ func fork(hub: int, time: float, focus: float, shape: Vector3, locked: float, di
 		tangent = tangent.lerp(along, shape.z)
 		side = side.lerp(disk.z, shape.z)
 	var layer := -1.0 if hub % 2 == 0 else 1.0
-	var width := (1.0 - 0.34 * shape.y) * (1.0 - 0.22 * shape.z)
+	var width := 1.0 - 0.26 * shape.y - 0.15 * shape.x - 0.18 * shape.z
+	# Seat the small joints inside the large ones as the seal closes.
+	var spread := 1.0 - 0.92 * smoothstep(0.35, 0.94, locked)
 	for j in OrbGrowth.BRANCHES:
 		var i := OrbGrowth.branch(hub, j)
 		var seed := seeds[i]
@@ -158,13 +168,16 @@ func fork(hub: int, time: float, focus: float, shape: Vector3, locked: float, di
 		var angle := j * 2.39996 + seed * 0.31 + 0.39 * sin(time * 0.63 + seed)
 		var offset := Vector3(0.208 * cos(angle), 0.25 * sin(angle), 0.26 * layer * cos(j * 1.78 + time * 0.43))
 		offset += branches[i] + Vector3(roll * 0.34, 0.055 * wobble, roll) * focus
-		offset.y += (0.13 * shape.x - 0.15 * shape.y) * (1.0 - cos(angle))
+		# Shear the forks along the local spiral instead of pushing every
+		# tip into the following hub. Leave a gap around the primary lens.
+		offset.y += (0.081 * shape.x - 0.078 * shape.y) * (1.0 - cos(angle))
+		offset.y += offset.x * (0.51 * shape.x - 0.66 * shape.y)
 		offset *= width
 		if shape.z > 0.0:
 			offset.x -= 0.13 * shape.z
 		var lobe := j * TAU / OrbGrowth.BRANCHES
 		var order := Vector3(0.152 * cos(lobe), 0.14 * sin(lobe), 0.06 * cos(lobe * 2.0))
-		offset = offset.lerp(order, locked)
+		offset = offset.lerp(order * spread, locked)
 		var goal := p + radial * offset.x + tangent * offset.y + side * offset.z
 		goal.z *= 1.0 - 0.38 * orb.waiting * (1.0 - shape.z)
 		goals[i] = goal.limit_length(1.224)

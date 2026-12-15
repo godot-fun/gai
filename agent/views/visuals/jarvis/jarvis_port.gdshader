@@ -83,5 +83,5 @@ void fragment() {
 		color += GOLD * (0.32 + 0.32 * pulse + 0.26 * stripe(sin(24.0 * PI * u), 0.23));
 		color += CHAMPAGNE * (0.19 + 0.95 * pulse_arc + 0.23 * active);
 	}
-	ALBEDO = finish_light(color * mix(0.56 + 0.44 * depth_light(center), 1.0, arm));
+	ALBEDO = aerial(color * mix(0.39 + 0.61 * depth_light(center), 1.0, arm), center, arm);
 }

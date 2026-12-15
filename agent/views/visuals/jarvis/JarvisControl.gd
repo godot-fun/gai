@@ -62,6 +62,9 @@ func _process(delta: float) -> void:
 		sync_visibility()
 	if suspended:
 		return
+	# Evaluate the body before sampling its lens and caption tint. A child
+	# _process would deliver the impact flash one rendered frame too late.
+	jarvis_orb.advance(delta)
 	char_overlay.display_color = jarvis_orb.palette.display_color
 	char_overlay.modulate.a = smoothstep(0.78, 1.0, jarvis_orb.deployment)
 	bloom.sync_appearance()
@@ -98,6 +101,7 @@ func build_scene() -> void:
 	viewport_container.size = Vector2(2, 2)
 
 	sub_viewport = SubViewport.new()
+	sub_viewport.size = Vector2i(2, 2)
 	sub_viewport.transparent_bg = true
 	sub_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	sub_viewport.own_world_3d = true

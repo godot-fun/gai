@@ -16,7 +16,11 @@ varying float seed;
 vec3 branch(vec3 a, vec3 b, float t, float phase) {
 	vec3 normal = safe_unit(cross(b - a, a + vec3(0.0, 0.0, 0.14)));
 	vec3 curl = normal * sin(phase + 1.43 * t) + safe_unit(a + b) * 0.35;
-	return mix(a, b, t) + curl * (0.27 * length(b - a) * sin(PI * t));
+	float length_ab = length(b - a);
+	float bow = sin(PI * t) * length_ab;
+	vec3 arc = safe_unit(a + b) * (0.21 * smoothstep(0.44, 1.2, length_ab));
+	vec3 p = mix(a, b, t) + (curl * 0.27 + arc) * bow;
+	return mix(p, clamp_site(p), sin(PI * t));
 }
 
 void vertex() {
@@ -51,12 +55,15 @@ void vertex() {
 		vec3 direction = side * cos(helix) + up * sin(helix);
 		float width = r + (0.013 + 0.015 * seed + 0.012 * work) * sleeve;
 		point += direction * width * smoothstep(0.0, 0.075, min(u, 1.0 - u));
-		r *= 0.246 + 0.095 * seed;
+		r *= (0.246 + 0.095 * seed) * (1.0 - smoothstep(0.4, 0.94, form.w));
 	}
 	r *= (1.0 + 0.21 * work + 0.14 * activity.w) * (1.0 + 0.13 * (1.0 - detail));
 	r *= smoothstep(0.26, 0.53, deployment - (secondary ? 0.11 : 0.0));
 	if (secondary) {
-		r *= aperture_clearance(point);
+		r *= aperture_clearance(point) * size_at(route(tip).w);
+		r *= 1.0 - 0.87 * smoothstep(0.41, 0.93, length(b - a));
+		r *= 1.0 - smoothstep(0.31, 0.89, form.w);
+		if (root >= HUBS) { r *= size_at(route(root).w); }
 	} else {
 		// Taper the unseen segment inside the mantle.
 		r *= smoothstep(optics.x * 0.48, optics.x * 0.89, length(point));
@@ -65,7 +72,7 @@ void vertex() {
 	r *= 1.0 + 0.32 * collar;
 	NORMAL = safe_unit(side * cos(TAU * UV.y) + up * sin(TAU * UV.y));
 	VERTEX = point + NORMAL * r;
-	depth = 0.36 + 0.64 * depth_light(point);
+	depth = 0.27 + 0.73 * depth_light(point);
 	if (secondary) {
 		float s = sin(phase - 2.1 * motion.w + 3.2 * u);
 		firing = 0.09 * smoothstep(0.36, 0.99, s);
@@ -118,5 +125,5 @@ void fragment() {
 	float ao = smoothstep(0.006, 0.114, min(1.0 - u, u));
 	color *= (0.53 + 0.47 * ao) * mix(depth, 1.0, work);
 	color += source_light * (0.24 + 0.27 * core) + vec3(0.051 * firing * firing);
-	ALBEDO = finish_light(color);
+	ALBEDO = aerial(color, point, work);
 }

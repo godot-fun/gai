@@ -26,6 +26,7 @@ class Caption:
 	var text_width := 0.0
 	var tint := Color.TRANSPARENT
 	var background := Color.TRANSPARENT
+	var plate := StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT, ControlSize.radius_sm)
 
 
 func _ready() -> void:
@@ -70,6 +71,9 @@ func enqueue_sentence(text: String) -> void:
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if caption.lane.x < 0.0 else HORIZONTAL_ALIGNMENT_LEFT
 	label.add_theme_font_override("font", Fonts.medium())
 	label.add_theme_constant_override("outline_size", ControlSize.border_sm)
+	caption.plate.set_expand_margin_all(Margin.ma_1)
+	caption.plate.shadow_size = Margin.ma_2
+	label.add_theme_stylebox_override("normal", caption.plate)
 	add_child(label)
 	caption.label = label
 	captions.append(caption)
@@ -109,6 +113,8 @@ func position_caption(caption: Caption) -> void:
 	if caption.tint != display_color or caption.background != Colors.app_background:
 		caption.tint = display_color
 		caption.background = Colors.app_background
+		caption.plate.bg_color = Color(caption.background, 0.974)
+		caption.plate.shadow_color = Color(caption.background, 0.82)
 		label.add_theme_color_override("font_color", display_color.lerp(Colors.primary_text, 0.44))
 		label.add_theme_color_override("font_outline_color", Colors.app_background)
 	pass
@@ -119,9 +125,6 @@ func _draw() -> void:
 	for caption in captions:
 		if not caption.label.visible:
 			continue
-		# Keep streamed text readable where it crosses another line of chat.
-		var backdrop := Color(caption.background, caption.label.modulate.a * 0.84)
-		draw_rect(caption.label.get_rect().grow(Margin.ma_1), backdrop)
 		var tint := Color(display_color, caption.opacity)
 		draw_circle(caption.anchor, 3.0 * scale_px, tint, true, -1.0, true)
 		draw_arc(caption.anchor, 6.0 * scale_px, 0.0, TAU, 24, tint * Color(1, 1, 1, 0.6), scale_px, true)

@@ -64,5 +64,5 @@ void fragment() {
 	float vein = stripe(flow - 0.49, 0.063) + 0.47 * stripe(flow - 0.29, 0.026);
 	vec3 liquid = chrome * 0.61 + tint * (0.075 + 0.29 * vein + 0.44 * head);
 	liquid += mix(ICE, CHAMPAGNE, warm) * (0.29 * vein + 0.23 * heat) * (0.81 + head);
-	ALBEDO = finish_light(liquid * (0.72 + 0.28 * depth_light(point)));
+	ALBEDO = aerial(liquid * (0.54 + 0.46 * depth_light(point)), point, warm);
 }

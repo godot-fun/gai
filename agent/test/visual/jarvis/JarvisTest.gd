@@ -24,6 +24,7 @@ func connected_layers_test() -> void:
 	assert(net.image.get_size() == Vector2i(OrbGrowth.ANCHORS, net.ROUTE_ROWS + net.BUD_ROWS))
 	assert(net.image.get_format() == Image.FORMAT_RGBAF)
 	assert(net.conduit_instances.instance_count == net.HUBS * net.STRANDS)
+	assert(net.fins.instance_count == net.HUBS)
 	assert(net.branch_instances.instance_count == OrbGrowth.ANCHORS)
 	assert(net.packet_instances.instance_count == net.HUBS * 2)
 	assert(net.node_instances.instance_count == OrbGrowth.NEURON_MAX)
@@ -82,6 +83,39 @@ func growth_reuses_meshes_and_retains_endpoints_test() -> void:
 	pass
 
 
+## The smallest layouts sprout real branch tips before the denser layer
+## is affordable. A birth must never reveal a link with no visible endpoint.
+func compact_growth_and_birth_test() -> void:
+	var stage := await make_stage()
+	var control := stage.get_child(0) as JarvisControl
+	control.set_visual_visible(true, false)
+	var orb := control.jarvis_orb
+	var net := orb.neuron_net
+	for side: int in [215, 320, 420, 520, 600, 640, 810]:
+		orb.set_detail(side)
+		orb.reset_growth()
+		var initial := net.node_instances.visible_instance_count
+		assert(initial >= 2 * OrbGrowth.HUBS and initial < net.capacity)
+		orb.receive_chunk("光".repeat(7000))
+		orb.advance(1.6)
+		var half := net.node_instances.visible_instance_count
+		assert(initial < half and half < net.capacity)
+		for i in range(initial, half):
+			if i < OrbGrowth.ANCHORS:
+				assert(is_equal_approx(net.image.get_pixel(i, 1).a, 1.6))
+			else:
+				assert(is_equal_approx(net.read_bud(i - OrbGrowth.ANCHORS).a, 1.6))
+		orb.advance(2.5)
+		assert(net.node_instances.visible_instance_count == net.capacity)
+		assert(net.link_instances.visible_instance_count == maxi(0, net.capacity - OrbGrowth.ANCHORS) * net.CHILD_LINKS)
+		orb.reset_growth()
+		assert(net.node_instances.visible_instance_count == initial)
+		assert(net.image.get_pixel(OrbGrowth.HUBS * 2, 1).a == 0.0)
+		assert(net.read_bud(0).a == 0.0)
+	stage.free()
+	pass
+
+
 func concurrent_tool_routes_test() -> void:
 	var stage := await make_stage()
 	var control := stage.get_child(0) as JarvisControl
@@ -117,17 +151,23 @@ func return_trip_and_detach_test() -> void:
 	var control := stage.get_child(0) as JarvisControl
 	control.set_visual_visible(true, false)
 	var orb := control.jarvis_orb
-	var traffic := orb.neuron_net.traffic
+	var net := orb.neuron_net
+	var traffic := net.traffic
 	for failed in [false, true]:
+		assert(net.port_instances.visible_instance_count == 3 * net.HUBS)
+		assert(net.packet_instances.visible_instance_count == 0)
 		control.on_tool_execution_start(2, "1", "read", {} as Dictionary[String, Variant])
 		var id: int = control.active_tools[2]["1"]
 		var result := AgentToolResult.error("failed") if failed else AgentToolResult.ok("done")
 		control.on_tool_execution_end(2, "1", "read", result)
 		orb.advance(0.016)
 		assert(traffic.extension[id] > 0.0 and traffic.response[id].w == 0.0)
+		assert(net.port_instances.visible_instance_count == 5 * net.HUBS)
+		assert(net.packet_instances.visible_instance_count == net.HUBS)
 		for frame in 18:
 			orb.advance(1.0 / 60.0)
 		var first := traffic.response[id]
+		assert(net.packet_instances.visible_instance_count == 2 * net.HUBS)
 		assert(first.x > 0.8 and first.y < 0.0 and first.w == 1.0)
 		assert(first.z == (-1.0 if failed else 1.0))
 		control.on_message_update(2, "更多文字", OpenAiClient.STREAM_KIND_CONTENT)
@@ -143,6 +183,24 @@ func return_trip_and_detach_test() -> void:
 	control.on_session_detached(3)
 	orb.advance(0.64)
 	assert(traffic.last_arrival == -1 and traffic.response.count(Vector4.ZERO) == traffic.HUBS)
+	stage.free()
+	pass
+
+
+## The packet landing and the optical impulse must share a rendered frame.
+func same_frame_return_flash_test() -> void:
+	var stage := await make_stage()
+	var control := stage.get_child(0) as JarvisControl
+	control.set_visual_visible(true, false)
+	var orb := control.jarvis_orb
+	control.on_tool_execution_start(1, "read", "read", {} as Dictionary[String, Variant])
+	control.on_tool_execution_end(1, "read", "read", AgentToolResult.ok("done"))
+	control._process(0.30)
+	control._process(JarvisTraffic.TRANSIT)
+	var lens := control.bloom.composite.get_shader_parameter(&"lens") as Vector4
+	assert(orb.last_flash == 1.0 and lens.y == 1.0)
+	assert(is_equal_approx(lens.x, orb.radius * OrbVisualScale.projected_shell_radius(1.0)))
+	assert(control.char_overlay.display_color == orb.palette.display_color)
 	stage.free()
 	pass
 
@@ -244,6 +302,35 @@ func coupled_motion_and_deep_reasoning_test() -> void:
 	pass
 
 
+## Waiting opens the eye, then the rails. This motion must never synthesize
+## text activity, touch the stream history or launch a tool request.
+func resting_motion_and_reengagement_test() -> void:
+	var stage := await make_stage()
+	var control := stage.get_child(0) as JarvisControl
+	control.on_agent_start(1)
+	control.set_visual_visible(true, false)
+	var orb := control.jarvis_orb
+	orb.advance(5.5)
+	var eye_open := false
+	var rails_open := false
+	for frame in 360:
+		orb.advance(1.0 / 60.0)
+		if orb.rest_lift(0.0) > 0.97 and orb.rest_lift(1.0) < 0.5:
+			eye_open = true
+		if orb.rest_lift(1.0) > 0.97 and orb.rest_lift(0.0) < 0.5:
+			assert(eye_open and orb.rings.axes[0].x < 0.5)
+			rails_open = true
+		assert(orb.neuron_net.packet_instances.visible_instance_count == 0)
+	assert(eye_open and rails_open)
+	assert(orb.rings.sample_index == 0 and orb.stream_char_total == 0)
+	control.on_message_update(1, "恢复", OpenAiClient.STREAM_KIND_CONTENT)
+	orb.advance(0.7)
+	assert(orb.phase == OrbPhase.Phase.GENERATING and orb.waiting < 0.05)
+	assert(orb.rest_lift(0.0) < 0.05 and orb.rest_lift(1.0) < 0.05)
+	stage.free()
+	pass
+
+
 func stream_history_and_form_test() -> void:
 	var stage := await make_stage()
 	var control := stage.get_child(0) as JarvisControl
@@ -273,6 +360,34 @@ func stream_history_and_form_test() -> void:
 	control.set_visual_visible(false, false)
 	assert(rings.sample_index == 0 and rings.pending_chars == 0 and orb.stream_level == 0.0)
 	assert(orb.form == Vector3.ZERO and orb.flow_time == 0.0)
+	stage.free()
+	pass
+
+
+func tool_gaze_and_pointer_priority_test() -> void:
+	var stage := await make_stage()
+	var control := stage.get_child(0) as JarvisControl
+	control.set_visual_visible(true, false)
+	var orb := control.jarvis_orb
+	control.on_tool_execution_start(4, "id", "read", {} as Dictionary[String, Variant])
+	var port: int = control.active_tools[4]["id"]
+	for frame in 18:
+		orb.advance(1.0 / 60.0)
+	var site := orb.neuron_net.field.sites[port]
+	var bearing := Vector2(site.x, site.y).normalized()
+	assert(orb.reactor.aim.dot(bearing) > 0.26)
+	# Aim the pointer directly away from the active tool. Its response
+	# should still land, without stealing the gaze back from the user.
+	orb.point_at(-bearing * 0.71)
+	control.on_tool_execution_end(4, "id", "read", AgentToolResult.ok("done"))
+	for frame in 31:
+		orb.advance(1.0 / 60.0)
+	assert(orb.last_flash > 0.7)
+	assert(orb.reactor.aim.dot(bearing) < -0.24)
+	orb.set_phase(OrbPhase.Phase.SUCCESS)
+	orb.advance(1.0)
+	assert(orb.reactor.aim.length() < 0.001)
+	assert(orb.reactor.aperture.rotation.length() < 0.001)
 	stage.free()
 	pass
 
@@ -351,6 +466,43 @@ func pointer_passes_through_to_controls_test() -> void:
 		click.pressed = pressed
 		stage.push_input(click, true)
 	assert(button.button_pressed)
+	stage.free()
+	pass
+
+
+## A partial open can reverse at any point. Geometry must never appear with
+## a fallback shader, and staged materials must retain their earlier uniforms.
+func staged_layers_survive_reversal_test() -> void:
+	var stage := await make_stage(Vector2i(480, 480))
+	var control := stage.get_child(0) as JarvisControl
+	var orb := control.jarvis_orb
+	var layers := orb.palette.layers
+	assert(not layers.is_empty())
+	for layer in layers:
+		assert(not layer.instance.visible and layer.material.shader == null)
+	control.on_agent_start(1)
+	control.set_visual_visible(true, true)
+	orb.set_deployment(0.21)
+	var prepared := 0
+	for layer in layers:
+		assert(layer.instance.visible == (layer.threshold <= orb.deployment))
+		if layer.instance.visible:
+			assert(layer.material.shader == layer.program)
+			prepared += 1
+	assert(prepared > 0 and prepared < layers.size())
+	orb.set_deployment(0.01)
+	for layer in layers:
+		assert(not layer.instance.visible)
+		if layer.threshold <= 0.21:
+			assert(layer.material.shader == layer.program)
+	control.set_visual_visible(true, false)
+	for layer in layers:
+		assert(layer.instance.visible and layer.material.shader == layer.program)
+		assert(layer.material.get_shader_parameter(&"deployment") == 1.0)
+		assert(is_equal_approx(layer.material.get_shader_parameter(&"detail"), OrbVisualScale.detail(480.0)))
+	control.set_visual_visible(false, false)
+	for layer in layers:
+		assert(not layer.instance.visible and layer.material.shader == layer.program)
 	stage.free()
 	pass
 
@@ -543,6 +695,53 @@ func control_reset(effect: JarvisControl) -> void:
 	pass
 
 
+## Compare two draws of exactly the same moving eye. The frontal tracks,
+## fins and lights must leave the central disk clear even in a tight spiral.
+func unobstructed_lens_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var stage := await make_stage(Vector2i(480, 480))
+	var control := stage.get_child(0) as JarvisControl
+	control.set_visual_visible(true, false)
+	control.process_mode = Node.PROCESS_MODE_DISABLED
+	var orb := control.jarvis_orb
+	var view := control.sub_viewport
+	orb.set_phase(OrbPhase.Phase.AWAKE)
+	orb.receive_chunk("光".repeat(9000))
+	for i in 26:
+		if i == 8:
+			orb.set_phase(OrbPhase.Phase.REASONING)
+		if i == 24:
+			orb.set_phase(OrbPhase.Phase.GENERATING)
+		orb.point_at(Vector2.from_angle(i * 0.241) * 0.86)
+		for step in 16:
+			if step % 8 == 0:
+				orb.receive_chunk("流".repeat(60), i < 24)
+			orb.advance(1.0 / 60.0)
+		if i not in [6, 9, 23, 25]:
+			continue
+		await RenderingServer.frame_post_draw
+		var full := view.get_texture().get_image()
+		orb.rings.hide()
+		orb.neuron_net.hide()
+		await RenderingServer.frame_post_draw
+		var lens := view.get_texture().get_image()
+		orb.rings.show()
+		orb.neuron_net.show()
+		var axis := orb.reactor.aperture.transform.basis.z
+		var center := Vector2i(control.camera.unproject_position(axis * orb.radius * 0.126))
+		var radius := floori(orb.radius * OrbVisualScale.projected_shell_radius(view.size.x) * 0.52)
+		assert(radius > 24 and full.get_pixelv(center).a == 1.0)
+		assert(full.get_data() != lens.get_data())
+		for x in range(-radius, radius + 1, 2):
+			for y in range(-radius, radius + 1, 2):
+				if x * x + y * y <= radius * radius:
+					var pixel := center + Vector2i(x, y)
+					assert(full.get_pixelv(pixel) == lens.get_pixelv(pixel))
+	stage.free()
+	pass
+
+
 ## Read both the 3D and final framebuffers with all halos and captions
 ## excluded. A bar at z=0 must occlude only the far sample, never the near one.
 func opaque_near_and_far_spheres_test() -> void:
@@ -557,7 +756,7 @@ func opaque_near_and_far_spheres_test() -> void:
 	assert(control.sub_viewport.transparent_bg)
 	assert(net.node_instances.mesh is SphereMesh and net.packet_instances.mesh is SphereMesh)
 	assert(orb.rings.motes.mesh is SphereMesh and net.grains.mesh is SphereMesh)
-	for path in ["Neurons", "Satellites", "MainNerves", "Forks", "Packets", "Flux", "Mantle"]:
+	for path in ["Neurons", "Satellites", "MainNerves", "Forks", "Packets", "Flux", "Mantle", "Fins"]:
 		var body := net.get_node(path) as MultiMeshInstance3D
 		var material := body.material_override as ShaderMaterial
 		assert(not material.shader.code.contains("ALPHA"))

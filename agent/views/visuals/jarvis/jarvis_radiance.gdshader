@@ -37,30 +37,56 @@ vec4 ignition(float radius, float angle, float t) {
 	return vec4(mix(tint, hot, saturate(shell + beam)), saturate(energy) * fade);
 }
 
-// Light grazes the rotating folds of gas between the fiber bundles. Keep the
-// filaments mostly dark, with a higher density close to the horizon.
-vec3 gas(float radius, float angle) {
-	float distance_to_iris = max(0.0, radius - optics.x);
-	float t = motion.y;
-	float spiral = 3.0 * angle + 6.4 * radius + t * 0.56;
-	float phi = spiral + 1.32 * sin(2.0 * angle - t * 0.43 + radius * 3.1);
-	float n = 0.5 + 0.5 * cos(phi + 0.54 * sin(3.0 * phi + t) + 0.21 * sin(13.0 * angle - t));
-	float stream = 0.5 + 0.5 * cos(13.0 * angle + 1.42 * sin(7.0 * angle + radius * 6.0 + t));
-	float fire = sq(n) * (0.36 + 0.32 * stream + 0.21 * sq(stream));
-	float mantle = exp2(-12.0 * distance_to_iris);
-	float fog = exp2(-4.4 * distance_to_iris);
-	float pulse = 1.0 + 0.083 * sin(t * 3.0) + 0.24 * exp2(-4.1 * wave.w);
-	float echo = bell(28.0 * (distance_to_iris - wave.w * 1.04)) * (1.0 - smoothstep(0.63, 1.22, radius));
-	float bounce = bell(distance_to_iris * 9.6) * (0.53 + 0.43 * sin(12.0 * angle + 0.9 * t));
-	vec3 deep = mix(COBALT, primary.rgb, 0.35 + 0.34 * sin(spiral - 0.84 * radius));
-	vec3 tint = mix(deep, primary.rgb, 0.65 * mantle);
-	float ambient = 0.14 * exp2(-2.05 * radius) + 0.039 * bell(6.1 * (radius - 0.857));
-	vec3 light = deep * (ambient + fog * (0.066 + 0.30 * fire));
-	light += tint * (0.29 * mantle + 0.21 * bounce + 0.14 * echo) * pulse;
-	light += ICE * mantle * (0.07 + 0.14 * n);
+// Two counter-moving sheets of gas wind into a common throat. Sampling
+// in a rotating Cartesian frame keeps the polar seam invisible.
+float cloud(vec2 st) {
+	vec2 cell = floor(st);
+	vec2 f = fract(st);
+	f = f * f * (3.0 - 2.0 * f);
+	vec4 h = vec4(cell.x, cell.x + 1.0, cell.x, cell.x + 1.0);
+	h += vec4(cell.yy, cell.yy + 1.0) * 71.0;
+	h = fract(h * 0.1031);
+	h *= h + 33.33;
+	h = fract((h + h) * h);
+	vec2 row = mix(h.xz, h.yw, f.x);
+	return mix(row.x, row.y, f.y);
+}
+
+vec3 gas(float r, float angle) {
+	float x = max(0.0, r - optics.x);
+	float t = motion.y * 0.37;
+	float spin = 1.0 - 1.68 * form.y;
+	float twist = spin * (3.4 * x - 1.27 * x * x) - motion.w * 0.24;
+	vec2 point = r * polar(angle + twist);
+	float swirl = cloud(point * 3.9 + vec2(0.07 * t, 2.8));
+	vec2 q = turn(1.24 + 0.38 * swirl) * point;
+	float n = cloud(q * 9.0 - vec2(0.13 * t, 0.0));
+	float fine = cloud(q * 21.0 + n * 0.76 + vec2(0.0, 0.24 * t));
+	float density = 0.63 * swirl + 0.24 * n + 0.13 * fine;
+	float theta = angle + twist + density * 0.96;
+	float eddy = sin(3.0 * theta + 0.29 * t + 1.04 * sin(2.0 * theta - t * 0.66));
+	float cloud_edge = eddy + 0.31 * n - 0.59;
+	float filament = bell(5.8 * cloud_edge) + 0.39 * bell(10.9 * (cloud_edge + 0.28));
+	float slices = 0.5 + 0.5 * cos(12.0 * angle - 0.48 * t + 0.95 * eddy);
+	float shadow = 0.29 + 0.71 * sq(slices);
+	float curtain = sq(0.5 + 0.5 * eddy) * (0.34 + 0.61 * density);
+	float fade = exp2(-5.1 * x);
+	float bounce = exp2(-12.0 * x);
+	float cloud_light = fade * (0.14 + 0.65 * curtain + 0.42 * filament) * (0.26 + 1.24 * density);
+	float rays = fade * shadow * (0.36 + 0.48 * n);
+	float echo = bell(23.0 * (x - wave.w * 1.05)) * (1.0 - smoothstep(0.57, 1.21, r));
+	float lift = rest_lift(1.13 * x);
+	float quiet = 1.0 - 0.43 * behavior.y + 0.42 * lift;
+	float energy = 0.86 + 0.23 * activity.w + 0.23 * exp2(-4.1 * wave.w);
+	vec3 deep = mix(vec3(0.082, 0.12, 0.65), primary.rgb, 0.16 + 0.43 * (1.0 - density));
+	vec3 tint = mix(deep, primary.rgb, 0.26 + 0.63 * bounce);
+	vec3 light = deep * (0.036 + 0.117 * density + 0.046 * exp2(-11.0 * abs(r - 0.93)));
+	light += tint * (0.64 * cloud_light + 0.42 * rays + 0.23 * echo) * energy;
+	light += (primary.rgb + 0.46 * ICE) * bounce * (0.092 + 0.36 * density + 0.23 * shadow);
+	light += tint * lift * fade * (0.33 + 0.52 * filament + 0.31 * eddy);
 	vec3 impact = mix(CHAMPAGNE, FAULT, step(optics.z, -0.01));
-	light += impact * abs(optics.z) * (0.51 * bounce + 0.25 * echo);
-	return light;
+	light += impact * abs(optics.z) * (0.52 * bounce + 0.29 * echo);
+	return light * quiet;
 }
 
 void fragment() {
@@ -68,16 +94,19 @@ void fragment() {
 	float angle = atan(plane.y, plane.x + 0.00001);
 	float r = radius / max(0.0001, smoothstep(0.0, 0.81, deployment));
 	float glare = exp2(-171.0 * abs(plane.y) - 3.6 * abs(plane.x));
-	float backlight = exp2(-9.1 * abs(r - 0.88));
-	float shade = 0.956 * (1.0 - smoothstep(0.93, 1.37, r));
+	float edge = exp2(-10.6 * abs(r - 1.14));
+	// Match the quiet area behind the outer rail to the tilted tool disk.
+	// The offscreen compositor restores the remaining 4.4% after bloom.
+	float silhouette = r * (1.0 + 0.129 * form.z * sq(sin(angle - 0.36)));
+	float shade = 0.956 * (1.0 - smoothstep(1.178, 1.379, silhouette));
 	float gain = smoothstep(0.0, 0.27, deployment);
 	vec3 light = gas(r, angle);
 	light += (0.32 + 0.81 * abs(optics.z)) * glare * primary.rgb;
-	light += COBALT * (0.027 * backlight);
-	float mask = gain * (1.0 - smoothstep(1.1, 1.37, r));
-	vec3 ground = light_theme ? vec3(0.865, 0.91, 0.966) : NIGHT * 0.58;
+	light += COBALT * (0.047 * edge);
+	float mask = gain * (1.0 - smoothstep(1.1, 1.37, silhouette));
+	vec3 ground = light_theme ? vec3(0.938, 0.965, 0.993) : NIGHT * 0.47;
 	float a = shade * gain;
-	vec3 scattered = light_theme ? -light.bgr * vec3(0.36, 0.23, 0.096) : light;
+	vec3 scattered = light_theme ? -light.bgr * vec3(0.44, 0.31, 0.163) : light;
 	vec4 result = vec4(ground * a + scattered * mask, a);
 	if (deployment < 1.0 || (form.w > 0.0 && form.w < 1.0 && behavior.z != 0.0)) {
 		float t = deployment < 1.0 ? deployment : smoothstep(0.48, 1.0, form.w);
