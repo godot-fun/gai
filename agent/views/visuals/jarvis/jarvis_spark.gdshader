@@ -4,44 +4,59 @@ render_mode unshaded, cull_back, depth_draw_opaque;
 #include "jarvis_current.gdshaderinc"
 
 varying vec3 tint;
+varying float strength;
 
 void vertex() {
-	vec4 seed = INSTANCE_CUSTOM;
-	float launch = smoothstep(0.035 + seed.z * 0.09, 0.50 + seed.y * 0.34, deployment);
-	float scatter = sin(PI * launch);
-	float a = TAU * seed.x + direction * motion.y * (0.24 + 0.32 * seed.y);
-	a += direction * 1.5 * (1.0 - launch);
-	vec3 p = orbit_position(a, seed.yz);
-	float spread = sq(seed.w) * (1.0 - 0.79 * form.z) * (1.0 - 0.88 * form.w);
-	p += (seed.yzw - 0.5) * spread * vec3(0.14, 0.14, 0.23);
-	p *= launch * (1.0 + 0.64 * (1.0 - launch));
-	bool leader = INSTANCE_ID < 2;
-	if (leader) {
-		a = direction * (motion.y * 0.62 - 0.31) + PI * float(INSTANCE_ID);
-		p = orbit_position(a, vec2(0.0, 0.2)) * smoothstep(0.20, 0.86, deployment);
+	int id = int(INSTANCE_CUSTOM.x);
+	vec3 seed = INSTANCE_CUSTOM.yzw;
+	float u = seed.x;
+	float time = motion.y;
+	float scale = max(0.81, min(VIEWPORT_SIZE.x, VIEWPORT_SIZE.y) / 900.0);
+	float pixel = (2.0 * camera_distance / PROJECTION_MATRIX[1][1]) / VIEWPORT_SIZE.y;
+	float a = u * TAU;
+	vec3 p;
+	float head;
+	vec3 tangent;
+	float size;
+	float tail;
+	if (id == 3) {
+		// A deep, sparse shell of grit. Its velocity and parallax depend on
+		// distance. The leading few specks pass close to the objective.
+		float z = 1.84 * seed.y - 1.0;
+		a += time * (0.052 + 0.079 * seed.z) * sign(z);
+		float r = 0.49 + 0.74 * sqrt(seed.z);
+		p = vec3(polar(a) * r, z);
+		p.xy *= 1.0 - z * 0.204;
+		p.xy += activity.xy * 0.049 * z;
+		head = sq(0.5 + 0.5 * sin(seed.z * 67.0 + motion.x * 1.74));
+		size = (0.29 + 0.67 * seed.y * head) * smoothstep(0.26, 0.95, deployment);
+		tail = 0.1;
+		tangent = vec3(-sin(a), cos(a), 0.0);
+		tint = mix(COBALT, ICE, 0.31 + seed.y * 0.51);
+		strength = (0.22 + 0.45 * head) * (0.26 + 0.67 * seed.y);
+	} else {
+		float speed = id == 0 ? 0.72 : (id == 1 ? -0.46 : -0.86);
+		a = a * (id == 0 ? 2.0 : 1.0) + time * speed * (0.72 + 0.41 * seed.z);
+		vec2 lane = wake(id, a, seed.yz);
+		float spread = 0.67 + 1.14 * seed.z;
+		p = path(id, a, lane * spread);
+		vec3 ahead = path(id, a + 0.004, wake(id, a + 0.004, seed.yz) * spread);
+		tangent = safe_unit(ahead - p);
+		head = crest(id, a + seed.y * 0.5);
+		float reveal = assemble(id);
+		float twinkle = 0.5 + 0.5 * sin(17.0 * a + 21.0 * seed.y + 2.5 * time);
+		size = (0.41 + 0.74 * pow(seed.y, 5.0) + 0.34 * head) * smoothstep(0.28, 0.92, reveal);
+		size *= 0.74 + 0.36 * twinkle;
+		tail = (0.084 + 0.56 * head) * scale + 8.5 * (1.0 - reveal);
+		tint = mix(track_color(id, a), GOLD, smoothstep(0.84, 0.96, seed.z));
+		strength = (0.61 + 0.37 * twinkle + head) * (0.4 + 0.61 * depth_light(p));
 	}
-	p = orbit_bounds(p);
-	float crest = current_strength(a);
-	float z = (MODEL_MATRIX * vec4(p, 1.0)).z;
-	float front = smoothstep(-1.0, 1.0, z);
-	float radius = mix(0.00064, 0.00228, seed.z) * (0.4 + crest + 0.68 * front + scatter);
-	float size = radius * smoothstep(0.0, 0.23, launch);
-	// Stretch along the launch spiral, returning to round motes on the rail.
-	vec3 axis = vec3(cos(a), sin(a), 0.0);
-	axis = normalize(axis - direction * launch * vec3(-axis.y, axis.x, 0.0));
-	vec3 shape = VERTEX + axis * dot(VERTEX, axis) * 5.6 * scatter;
-	float peak = sq(seed.y) * crest;
-	vec3 white = light_theme ? primary.rgb * 0.52 : vec3(1.0);
-	tint = mix(current_hue(a, seed.w), white, min(0.93, 0.78 * peak + 0.46 * scatter));
-	tint *= (0.32 + 0.52 * front + 0.29 * crest + 0.24 * scatter);
-	if (leader) {
-		shape = VERTEX;
-		size = 0.0106 * smoothstep(0.41, 0.76, deployment);
-		tint = mix(direction > 0.0 ? signal_color.rgb : primary.rgb, white, 0.69 * front + 0.22);
-	}
-	VERTEX = p + shape * size;
+	size *= scale * pixel * (1.0 - 0.5 * form.w);
+	VERTEX = p + (VERTEX + tangent * (tail * dot(tangent, VERTEX))) * size;
 }
 
 void fragment() {
-	ALBEDO = tint;
+	float glint = sq(saturate(dot(normalize(NORMAL), VIEW)));
+	vec3 color = tint * (0.78 + 0.39 * glint) + ICE * (0.36 * glint);
+	ALBEDO = light_theme ? tint * (0.21 + 0.35 * strength) : finish_light(color * strength);
 }

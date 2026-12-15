@@ -4,12 +4,13 @@ extends Node
 ## Only the orb's own premultiplied color enters the bloom pyramid. The chat
 ## underneath is never sampled. Limit the extra render targets to a center square.
 const LEVELS := 4
-const MAX_RESOLUTION := 832
+const MAX_RESOLUTION := 1080
 
 var layers: Array[SubViewport] = []
 var source: SubViewport
 var composite: ShaderMaterial
 var light_theme := false
+var adaptation := 0.0
 
 
 func build(view: SubViewport, output: ShaderMaterial) -> void:
@@ -51,8 +52,25 @@ func sync_size() -> void:
 
 func set_active(active: bool) -> void:
 	sync_appearance()
+	if not active:
+		adaptation = 0.0
 	for layer in layers:
 		layer.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
+	pass
+
+
+## Transient glare, chromatic dispersion and refraction stay on the orb's
+## own texture. Closing it never changes the brightness of the desktop.
+func focus(orb: JarvisOrb, delta: float) -> void:
+	var ignition := exp(-pow((orb.deployment - 0.218) / 0.14, 2.0))
+	var release := 0.0
+	if orb.phase == OrbPhase.Phase.SUCCESS:
+		release = exp(-pow((orb.phase_age - 0.56) / 0.136, 2.0))
+	var flash := maxf(maxf(ignition, release), absf(orb.last_flash))
+	adaptation = lerpf(adaptation, flash, 1.0 - exp(-delta * (12.0 if adaptation < flash else 3.8)))
+	var scale := OrbVisualScale.projected_shell_radius(1.0)
+	var lens := Vector4(orb.radius * scale, flash, adaptation, orb.deployment)
+	composite.set_shader_parameter(&"lens", lens)
 	pass
 
 

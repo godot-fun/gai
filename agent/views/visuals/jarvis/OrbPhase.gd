@@ -1,15 +1,15 @@
 class_name OrbPhase
 extends RefCounted
 
-## Agent events drive the palette and signal speed independently of the frame rate.
-enum Phase { IDLE, AWAKE, REASONING, GENERATING, TOOL_EXEC, TURN_COOLDOWN, SUCCESS, ERROR }
+## Driven only by the event bridge. Extended thinking and waiting are visual
+## envelopes within a phase, never inferred progress or additional agent events.
+enum Phase { IDLE, AWAKE, REASONING, GENERATING, TOOL_EXEC, TURN_COOLDOWN, SUCCESS, ERROR, STOPPED }
 
 
 static func is_terminal(phase: Phase) -> bool:
-	return phase == Phase.SUCCESS or phase == Phase.ERROR
+	return phase == Phase.SUCCESS or phase == Phase.ERROR or phase == Phase.STOPPED
 
 
-## Weights of the twisted, streaming and flattened forms, respectively.
 static func form(phase: Phase) -> Vector3:
 	match phase:
 		Phase.REASONING:
@@ -27,32 +27,28 @@ static func intensity(phase: Phase) -> float:
 		Phase.REASONING:
 			return 1.0
 		Phase.GENERATING:
-			return 0.64
+			return 0.76
 		Phase.TOOL_EXEC:
 			return 0.86
-		Phase.ERROR, Phase.SUCCESS:
-			return 0.36
+		Phase.AWAKE:
+			return 0.38
+		Phase.SUCCESS, Phase.ERROR:
+			return 0.24
 		_:
-			return 0.16
+			return 0.12
 
 
 static func color_for(phase: Phase) -> Color:
-	var base := ThemeColor.accent_theme_color()
-	var offset := 0.025
 	match phase:
 		Phase.REASONING:
-			offset = 0.075
+			return Color("3e9bff")
 		Phase.GENERATING:
-			offset = 0.0
-		Phase.TOOL_EXEC:
-			offset = -0.34
+			return Color("00effa")
 		Phase.SUCCESS:
-			base = Colors.success
-			offset = 0.0
+			return Color("48ffcb")
 		Phase.ERROR:
-			base = Colors.error
-			offset = 0.0
-	# Preserve a chromatic edge even with a very pale or dark user accent.
-	base.s = clampf(base.s, 0.58, 1.0)
-	base.v = 1.0
-	return VisualColor.appearance_color(base, offset)
+			return Color("ff643e")
+		Phase.STOPPED:
+			return Color("89b4db")
+		_:
+			return Color("14d5ff")

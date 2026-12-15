@@ -1,76 +1,122 @@
 shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never, blend_mix;
+render_mode unshaded, depth_draw_opaque, cull_disabled;
 
-#include "jarvis_field.gdshaderinc"
+#include "jarvis_sites.gdshaderinc"
 
-varying vec3 hue;
+uniform bool secondary;
 varying vec3 point;
-varying float brightness;
-varying vec3 beam;
-varying float hot;
+varying vec3 source_light;
+varying float depth;
+varying float work;
+varying float firing;
+varying float strand;
+varying float station;
+varying float seed;
 
-// Wind around the magnetic axis, keeping the first and last points fixed.
-// The satellite strands corkscrew in the local cross section of the bundle.
-vec3 path(vec3 a, vec3 b, vec3 across, vec3 up, float u, vec3 fiber) {
-	float taper = sin(PI * u);
-	float phi = motion.y * 1.17 + TAU * fiber.y;
-	vec3 axis = normalize(mix(vec3(0.08, 0.19, 1.0), tool_axis, form.z));
-	vec3 p = mix(a, b, u);
-	float curve = 0.27 + 0.23 * form.x + 0.39 * form.y + 0.19 * form.z;
-	float bend = -curve * (0.85 + 0.31 * sin(phi + u * 3.0));
-	float corkscrew = u * (5.1 + fiber.z * 3.2) + TAU * fiber.x - phi * 1.4;
-	float radius = step(0.01, fiber.x) * (0.012 + 0.065 * fiber.z);
-	p += taper * radius * (across * cos(corkscrew) + up * sin(corkscrew));
-	return spin_about(p, axis, bend * taper);
+vec3 branch(vec3 a, vec3 b, float t, float phase) {
+	vec3 normal = safe_unit(cross(b - a, a + vec3(0.0, 0.0, 0.14)));
+	vec3 curl = normal * sin(phase + 1.43 * t) + safe_unit(a + b) * 0.35;
+	return mix(a, b, t) + curl * (0.27 * length(b - a) * sin(PI * t));
 }
 
 void vertex() {
-	vec3 a = site_position(MODEL_MATRIX[3].xyz);
-	vec3 b = site_position(MODEL_MATRIX[3].xyz + MODEL_MATRIX[0].xyz);
-	vec3 fiber = INSTANCE_CUSTOM.xyz;
-	float routed = routes[int(INSTANCE_CUSTOM.w)];
-	float primary_lane = 1.0 - step(0.01, fiber.x);
-	float delta = packet_position(fiber.y) - UV.x;
-	float pulse = exp2(-62.0 * delta * delta);
-	float head = exp2(-860.0 * delta * delta);
-	// Transport the strand frame with its hub. Switching between fixed world
-	// axes would flip the winding every time the bond crosses a pole.
-	vec3 rest = normalize(MODEL_MATRIX[0].xyz);
-	vec3 unit = normalize(b - a);
-	vec3 swing = cross(rest, unit);
-	vec3 across = normalize(MODEL_MATRIX[1].xyz);
-	vec3 v = cross(swing, across);
-	across += v + cross(swing, v) / max(0.0001, 1.0 + dot(rest, unit));
-	vec3 up = cross(unit, across);
-	point = path(a, b, across, up, UV.x, fiber);
-	vec3 ahead = path(a, b, across, up, UV.x + 0.002, fiber);
-	vec4 clip = PROJECTION_MATRIX * VIEW_MATRIX * vec4(point, 1.0);
-	vec4 tangent = PROJECTION_MATRIX * VIEW_MATRIX * vec4(ahead - point, 0.0);
-	vec2 dir = (tangent.xy * clip.w - clip.xy * tangent.w) * VIEWPORT_SIZE;
-	vec2 normal = vec2(dir.y, -dir.x) / max(0.00001, length(dir));
-	float scale_px = max(0.74, min(VIEWPORT_SIZE.x, VIEWPORT_SIZE.y) / 850.0);
-	float width = 0.30 + 0.22 * fiber.z + primary_lane * 0.36 + routed * (0.21 + 0.55 * primary_lane);
-	float extent = (2.0 + 6.5 * primary_lane) * scale_px;
-	clip.xy += normal * UV.y * extent * 2.0 / VIEWPORT_SIZE * clip.w;
-	POSITION = clip;
-
-	float alive = 0.5 + 0.5 * sin(TAU * fiber.y + motion.y * 1.3);
-	float light = 0.36 + 0.64 * depth_light(point);
-	brightness = (0.14 + 0.55 * sq(alive) + 0.44 * pulse + 0.24 * primary_lane) * light;
-	brightness *= (0.47 + 0.53 * primary_lane) * (0.74 + 0.26 * motion.z);
-	brightness += (0.48 + primary_lane * 0.61) * routed;
-	brightness *= smoothstep(0.37, 0.68, deployment);
-	hot = pulse * 0.56 + head;
-	beam = vec3(UV.y * extent, width * scale_px * (1.0 + 1.9 * head), primary_lane);
-	hue = mix(site_tint(point, fiber.z), signal_color.rgb, max(routed, 0.9 * step(0.82, fiber.y)));
+	int root = int(INSTANCE_CUSTOM.x);
+	int tip = int(INSTANCE_CUSTOM.y);
+	int hub = root % HUBS;
+	seed = INSTANCE_CUSTOM.w;
+	strand = INSTANCE_CUSTOM.z;
+	float u = UV.x;
+	vec3 a = anchor(root);
+	vec3 b = anchor(tip);
+	vec4 port = route(hub);
+	vec4 outflow = signal_at(hub, 0);
+	vec4 back = signal_at(hub, 1);
+	float phase = TAU * seed + 0.57 * motion.y;
+	if (secondary) {
+		point = branch(a, b, u, phase);
+	} else {
+		point = nerve(a, root, u);
+	}
+	vec3 ahead = secondary ? branch(a, b, u + 0.002, phase) : nerve(a, root, u + 0.002);
+	vec3 axis = safe_unit(ahead - point);
+	vec3 radial = safe_unit(vec3(point.xy, 0.0));
+	vec3 side = safe_unit(cross(axis, secondary ? vec3(0.0, 0.0, 1.0) : vec3(radial.xy * 0.08, 1.0)));
+	vec3 up = cross(axis, side);
+	float helix = motion.y * 0.88 + u * 16.0 + strand * TAU * 0.25 + 0.33 * sin(7.1 * u + phase);
+	float sleeve = sin(PI * u);
+	float taper = 0.79 + 0.49 * (1.0 - u);
+	float r = secondary ? (0.0029 + 0.0043 * seed) : (0.0174 + 0.0043 * cos(phase)) * taper;
+	work = port.y;
+	if (strand > 0.5) {
+		vec3 direction = side * cos(helix) + up * sin(helix);
+		float width = r + (0.013 + 0.015 * seed + 0.012 * work) * sleeve;
+		point += direction * width * smoothstep(0.0, 0.075, min(u, 1.0 - u));
+		r *= 0.246 + 0.095 * seed;
+	}
+	r *= (1.0 + 0.21 * work + 0.14 * activity.w) * (1.0 + 0.13 * (1.0 - detail));
+	r *= smoothstep(0.26, 0.53, deployment - (secondary ? 0.11 : 0.0));
+	if (secondary) {
+		r *= aperture_clearance(point);
+	} else {
+		// Taper the unseen segment inside the mantle.
+		r *= smoothstep(optics.x * 0.48, optics.x * 0.89, length(point));
+	}
+	float collar = secondary ? 0.0 : (bell((u - 0.82) * 38.0) + bell((u - 0.19) * 33.0));
+	r *= 1.0 + 0.32 * collar;
+	NORMAL = safe_unit(side * cos(TAU * UV.y) + up * sin(TAU * UV.y));
+	VERTEX = point + NORMAL * r;
+	depth = 0.36 + 0.64 * depth_light(point);
+	if (secondary) {
+		float s = sin(phase - 2.1 * motion.w + 3.2 * u);
+		firing = 0.09 * smoothstep(0.36, 0.99, s);
+		firing += read_site(tip).w * u + (1.0 - u) * read_site(root).w;
+		source_light = illumination(point, hub) * 0.63;
+	} else {
+		float outgoing = packet_light(u, outflow);
+		float incoming = packet_light(u, back);
+		firing = outgoing + incoming;
+		source_light = packet_color(outflow) * outgoing + packet_color(back) * incoming;
+	}
+	station = collar;
 }
 
 void fragment() {
-	float y = abs(beam.x);
-	float line = 1.0 - smoothstep(max(0.0, beam.y - 0.56), beam.y + 0.56, y);
-	float halo = exp2(-1.08 * y / beam.y);
-	float glint = min(1.0, hot + beam.z * 0.18);
-	vec3 white = light_theme ? hue * 0.46 : vec3(1.0);
-	ALBEDO = mix(hue, white, glint * line);
-	ALPHA = min(1.0, brightness * (line + (0.38 + hot) * halo)) * clearance(point);
+	float u = UV.x;
+	float v = UV.y;
+	float t = motion.w;
+	vec3 n = normalize(NORMAL);
+	if (dot(n, VIEW) < 0.0) { n = -n; }
+	float helix = sin(TAU * (v + 2.27 * u - 0.27 * t) * 2.0 + seed * 4.7);
+	float core = stripe(helix, 0.19);
+	float rib = stripe(sin(94.25 * u - TAU * v), 0.38);
+	float curl = 0.5 + 0.5 * cos(TAU * (u * 1.67 - t * 0.77) + seed * 14.0);
+	float sparkle = sq(sq(curl));
+	vec3 tint = mix(COBALT, primary.rgb, 0.45 + 0.48 * seed);
+	tint = mix(tint, GOLD, work);
+	float brass = max(station, 0.67 * work);
+	vec3 color = metal(n, VIEW, point, 0.18, brass);
+	if (secondary) {
+		color = color * 0.62 + tint * (0.11 + 0.17 * sparkle + 0.49 * firing);
+		color += tint * (0.14 + 0.16 * firing) * core;
+	} else if (strand > 0.5) {
+		float trace = smoothstep(0.18, 1.0, strand * 0.25);
+		color *= 0.72;
+		color += tint * (0.095 + trace * 0.24 + sparkle * (0.21 + 0.11 * motion.z));
+		color += mix(tint, ICE, 0.41) * (0.21 + sparkle * 0.31) * core;
+	} else {
+		color *= (0.83 - 0.27 * rib * detail) * (0.62 + 0.38 * smoothstep(0.12, 0.3, u));
+		color += tint * (0.10 + 0.69 * core + 0.11 * sparkle);
+		color += CHAMPAGNE * station * (0.27 + 0.28 * rib);
+		color += tint * core * (0.37 * sparkle + 0.83 * work + 0.33 * motion.z);
+	}
+	float ret = bell((u - (1.0 - 1.46 * form.w)) * 8.0) * smoothstep(0.0, 0.14, form.w);
+	color += (ICE + primary.rgb) * ret * 0.84;
+	float seal = form.w * form.w;
+	if (!secondary) {
+		color += primary.rgb * seal * (0.28 + 0.57 * core);
+	}
+	float ao = smoothstep(0.006, 0.114, min(1.0 - u, u));
+	color *= (0.53 + 0.47 * ao) * mix(depth, 1.0, work);
+	color += source_light * (0.24 + 0.27 * core) + vec3(0.051 * firing * firing);
+	ALBEDO = finish_light(color);
 }

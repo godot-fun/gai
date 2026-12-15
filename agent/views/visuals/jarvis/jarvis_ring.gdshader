@@ -1,92 +1,83 @@
 shader_type spatial;
-render_mode unshaded, cull_disabled, blend_mix, depth_draw_never;
+render_mode unshaded, cull_disabled, depth_draw_opaque;
 
-#include "jarvis_field.gdshaderinc"
+#include "jarvis_current.gdshaderinc"
 
-uniform int style;
-uniform float speed;
 uniform float history[64];
 uniform float history_head;
-varying float depth;
-varying float offset_px;
+
+varying vec3 point;
+varying vec3 color;
+varying float glint;
+varying float segment;
+varying float band;
+varying float response;
+varying float progress;
+
+float stream(float u) {
+	float index = mod(64.0 + history_head - fract(u) * 63.0, 64.0);
+	int j = int(floor(index));
+	return mix(history[j % 64], history[(j + 1) % 64], fract(index));
+}
+
+vec3 sweep(int id, float a, float v, float scale) {
+	float width = id == 0 ? 0.035 : (id == 1 ? 0.013 : 0.019);
+	float thickness = id == 0 ? 0.006 : 0.009;
+	vec2 section = vec2(width, thickness) * polar(v * TAU);
+	return path(id, a, section * scale);
+}
 
 void vertex() {
-	float start = style == 2 ? 0.08 : 0.22;
-	float unfold = smoothstep(start, start + 0.72, deployment);
-	VERTEX *= max(0.01, unfold);
-	vec4 clip = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
-	vec4 tangent = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(-VERTEX.y, VERTEX.x, 0.0, 0.0);
-	vec2 dir = (tangent.xy * clip.w - clip.xy * tangent.w) * VIEWPORT_SIZE;
-	vec2 normal = normalize(vec2(dir.y, -dir.x));
-	float dpi = max(0.72, min(VIEWPORT_SIZE.x, VIEWPORT_SIZE.y) / 850.0);
-	offset_px = UV.y * (style == 0 ? 40.0 : 7.0);
-	clip.xy += normal * offset_px * dpi * 2.0 / VIEWPORT_SIZE * clip.w;
-	POSITION = clip;
-	depth = (MODEL_MATRIX * vec4(VERTEX, 1.0)).z;
-}
-
-float stroke(float y, float width, float aa) {
-	return 1.0 - smoothstep(max(0.0, width - aa), width + aa, abs(y));
-}
-
-float angular_cut(float a, float width, float aa) {
-	return 1.0 - smoothstep(width - aa, width + aa, abs(fract(a + 0.5) - 0.5));
+	int id = INSTANCE_ID;
+	float u = UV.x;
+	float angle = TAU * u;
+	float t = motion.y;
+	float run = u + ((id == 1 ? -0.023 : 0.019) * t);
+	float joint = fract(run * (id == 1 ? 3.0 : 12.0));
+	float end = min(joint, 1.0 - joint);
+	float open = id == 1 ? (0.073 + 0.045 * behavior.y) : (0.079 + 0.097 * form.z);
+	float cap = id == 0 ? 1.0 : smoothstep(open, open + 0.058, end);
+	cap = mix(cap, 1.0, smoothstep(0.37, 1.0, form.w) * max(0.0, behavior.z));
+	float scale = cap * (1.0 - (id == 0 ? 0.3 * form.z : 0.0)) * (0.86 + 0.26 * detail) * smoothstep(0.07, 0.67, assemble(id));
+	float echo = stream(u - t * 0.026);
+	float slice = id == 1 ? 1.0 + 0.74 * echo : 1.0;
+	point = sweep(id, angle, UV.y, scale * slice);
+	vec3 du = sweep(id, angle + 0.001, UV.y, scale * slice) - point;
+	vec3 dv = sweep(id, angle, UV.y + 0.001, scale * slice) - point;
+	NORMAL = safe_unit(cross(du, dv) * 1e6);
+	VERTEX = point;
+	glint = crest(id, angle);
+	color = track_color(id, angle);
+	segment = id == 0 ? u : run;
+	band = float(id);
+	response = echo + attention(point);
+	progress = cap;
 }
 
 void fragment() {
-	float u = UV.x;
-	float a = u + motion.y * speed;
-	float y = offset_px;
-	float aa = max(0.25, 0.52 * fwidth(y));
-	float du = max(fwidth(a), 0.00001);
-	float facing = smoothstep(-0.6, 0.65, depth);
-	float shine = 0.5 + 0.5 * sin(TAU * (a * 3.0 + 0.11 * motion.x));
-	vec3 color = mix(secondary.rgb, primary.rgb, 0.25 + 0.63 * shine);
-	float alpha;
-	if (style == 0) {
-		float segment = angular_cut(a * 8.0, 0.42, du * 8.0);
-		float fine = angular_cut(a * 240.0, 0.078, du * 120.0);
-		float major = angular_cut(a * 24.0, 0.015, du * 12.0);
-		float dial = stroke(y, 0.63, aa) * (0.34 + 0.55 * shine) * segment;
-		float ticks = fine * stroke(y - 4.2, 2.0, aa) * 0.58 + major * stroke(y - 6.0, 4.5, aa) * 0.92;
-		float rim = stroke(y + 4.8, 1.75, aa) * angular_cut(a * 4.0 + 0.14, 0.134, du * 4.0);
-		float inner = stroke(y + 9.0, 0.48, aa) * angular_cut((u - 0.025 * motion.x) * 6.0, 0.3, du * 6.0);
-		float arc = angular_cut((u - 0.012 * motion.y) * 4.0, 0.25, du * 4.0);
-		float slots = angular_cut(u * 192.0 + 0.08 * y - 2.3 * motion.y, 0.28, du * 96.0);
-		float tape = stroke(y + 15.2, 2.55, aa) * arc * slots;
-		float sweep = exp2(-12.0 * fract((u - motion.y * 0.088) * 3.0));
-		float scan = stroke(y - 12.7, 0.9, aa) * sweep;
-		float marker = angular_cut(a * 8.0, 0.018, du * 4.0) * stroke(y - 13.1, 1.6, aa);
-		// A moving read head decouples the sampling clock from the tick marks.
-		float slot = fract(2.0 * u - 0.356) * 144.0;
-		float bin = floor(slot);
-		float index = mod(history_head - bin, 64.0);
-		int previous = int(index) % 64;
-		float value = mix(history[previous], history[(previous + 1) % 64], fract(index));
-		float envelope = smoothstep(0.0, 3.0, bin) * (1.0 - smoothstep(52.0, 63.0, bin));
-		float room = smoothstep(370.0, 590.0, min(VIEWPORT_SIZE.x, VIEWPORT_SIZE.y));
-		float h = (1.2 + value * 14.0) * envelope * room;
-		float bars = angular_cut(slot - 0.5, 0.245, du * 144.0) * stroke(y + 20.0 + h * 0.5, h * 0.5, aa);
-		bars *= min(1.0, 5.0 * value) * envelope * room;
-		float cap = bars * smoothstep(18.1 + h, 20.0 + h, -y);
-		alpha = dial + ticks * (0.53 + shine * 0.46) + rim * (0.48 + 0.47 * shine) + inner * 0.44;
-		alpha += tape * (0.26 + 0.36 * shine) + scan + marker + bars * 0.88;
-		color = mix(color, signal_color.rgb, min(1.0, major * step(1.0, y) + marker));
-		color = mix(color, signal_color.rgb, cap);
+	vec3 n = normalize(NORMAL);
+	if (dot(n, VIEW) < 0.0) { n = -n; }
+	float u = segment;
+	float v = UV.y;
+	float side = stripe(sin(TAU * v), 0.28);
+	float inlay = stripe(cos(TAU * v), 0.22);
+	float filament = stripe(abs(sin(TAU * v)) - 0.61, 0.127);
+	float lock = 1.0 - smoothstep(0.46, 0.89, progress);
+	float ticks = stripe(sin(156.0 * PI * u), 0.24) * detail;
+	float trim = stripe(sin(12.0 * PI * u), 0.31);
+	float near_side = depth_light(point);
+	vec3 paint = metal(n, VIEW, point, 0.26, max(lock, 0.32 * trim));
+	vec3 beam;
+	if (band < 0.5) {
+		paint *= 0.39 + 0.11 * ticks + 0.1 * inlay;
+		beam = color * (0.036 + 0.46 * side + 0.25 * filament + 0.12 * inlay);
+		beam += glint * mix(color, ICE, 0.51) * (0.099 + 0.46 * side + 0.24 * filament);
 	} else {
-		float gyro = float(style == 2);
-		float segment = angular_cut(a * 3.0, 0.39, du * 3.0);
-		float orbit = stroke(y, 0.74 + 0.55 * gyro, aa);
-		float twin = stroke(y - 3.0, 0.44, aa) * angular_cut(a * 5.0, 0.17, du * 5.0);
-		float trail = fract(a * 2.0 * sign(speed));
-		float tail = exp2(-7.0 * trail);
-		float head = exp2(-sq(min(trail, 1.0 - trail) / (du * 4.6)) - sq(y / 2.35));
-		alpha = orbit * (0.26 + segment * 0.38 + tail * 0.82) + twin * 0.46;
-		alpha *= 0.5 + 0.5 * facing + 0.25 * gyro;
-		alpha += 1.45 * head + 0.36 * tail * exp2(-1.4 * abs(y));
-		vec3 hot = speed > 0.0 ? signal_color.rgb : mix(primary.rgb, vec3(1.0), 0.75);
-		color = mix(color, hot, min(1.0, tail + head));
+		paint *= 0.61 + 0.34 * trim;
+		beam = color * (side * 0.58 + inlay * 0.49 + glint * 0.43 + 0.13 * ticks);
+		beam += CHAMPAGNE * lock * 0.52 + ICE * glint * side * 0.72;
 	}
-	ALBEDO = color;
-	ALPHA = min(1.0, alpha) * (style == 2 ? smoothstep(0.45, 0.72, deployment) : smoothstep(0.39, 0.78, deployment));
+	beam += response * (color * 0.57 + ICE * 0.36) * (0.19 + 0.86 * inlay);
+	beam += color * form.w * (0.19 + 0.63 * inlay + side * 0.5);
+	ALBEDO = finish_light((paint + beam) * (0.39 + 0.61 * near_side));
 }

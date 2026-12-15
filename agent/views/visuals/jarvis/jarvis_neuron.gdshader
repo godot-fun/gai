@@ -1,49 +1,88 @@
 shader_type spatial;
-render_mode unshaded, cull_back, depth_draw_opaque, world_vertex_coords;
+render_mode unshaded, depth_draw_opaque, cull_back;
 
-#include "jarvis_field.gdshaderinc"
+#include "jarvis_sites.gdshaderinc"
 
-varying vec3 tint;
-varying float energy;
-varying float depth_gain;
-varying vec3 from_core;
+varying vec3 center;
+varying vec3 lamp;
+varying vec3 ceramic;
+varying float activation;
+varying float rank;
+varying float seed;
+varying float tool;
+varying float cover;
+varying vec3 local;
 
 void vertex() {
-	vec3 site = MODEL_MATRIX[3].xyz;
-	float seed = INSTANCE_CUSTOM.y;
-	float rank = INSTANCE_CUSTOM.x;
-	vec3 p = site_position(site);
-	float sprout = growth_scale(INSTANCE_CUSTOM.z);
-	float routed = hub_light(INSTANCE_ID);
-	energy = charge(p) + 0.25 * sq(sin(motion.y * 1.65 + 30.0 * seed));
-	energy += 2.4 * sprout * (1.0 - sprout);
-	energy += 0.84 * arrival(seed, rank, INSTANCE_CUSTOM.w);
-	depth_gain = depth_light(p);
-	from_core = -normalize(p);
-	tint = mix(neuron_tint(p, seed, rank), signal_color.rgb, routed);
-	float size = sprout * (1.0 + 0.22 * energy + 0.27 * routed);
-	size *= clearance(p);
-	VERTEX = p + (VERTEX - site) * size;
+	int id = INSTANCE_ID;
+	bool primary_site = id < HUBS;
+	bool micro = id >= ANCHORS;
+	int parent = micro ? int(INSTANCE_CUSTOM.x) : id;
+	int hub = parent % HUBS;
+	seed = INSTANCE_CUSTOM.z;
+	vec4 port = route(hub);
+	vec4 source = read_site(parent);
+	vec4 bond = micro ? wiring(int(INSTANCE_CUSTOM.w)) : vec4(0.0);
+	center = micro ? bud(parent, bond, seed) : anchor(id);
+	float depth = depth_light(center);
+	float start = size_at(bond.w);
+	float near_light = charge(center);
+	activation = 0.66 * near_light + source.w + 0.17 * sq(sin(motion.y * 1.14 + seed * 25.0));
+	activation += 2.2 * start * (1.0 - start);
+	rank = primary_site ? 1.0 : (micro ? 0.0 : 0.5);
+	tool = primary_site ? port.y : 0.0;
+	float r = primary_site ? hub_radius(id, tool) : mix(0.014, 0.030, seed);
+	if (micro) {
+		r = mix(0.0058, 0.015, seed);
+	}
+	if (!primary_site) {
+		r *= (1.0 + 0.16 * activation * (1.0 - rank)) * (1.0 + (1.0 - detail) * 0.21);
+	}
+	r *= start * aperture_clearance(center);
+	r *= smoothstep(0.33, 0.64, deployment - 0.15 * (1.0 - rank));
+	r *= 1.0 - 0.44 * form.w * (1.0 - rank);
+	local = primary_site ? transpose(port_basis(id, center)) * VERTEX : VERTEX;
+	VERTEX = center + VERTEX * r;
+	cover = 0.48 + 0.52 * depth;
+	lamp = illumination(center, hub);
+	lamp += illumination(center, (hub + 1) % HUBS) * 0.77;
+	float copper = 0.66 * step(0.94, seed) * (1.0 - rank);
+	ceramic = mix(COBALT, primary.rgb, 0.34 + 0.19 * seed + 0.25 * depth + 0.13 * activation);
+	ceramic = mix(ceramic, GOLD, max(copper, tool));
 }
 
 void fragment() {
-	// The two studio lights and core reflection follow the view vector.
-	// Keep the lower hemisphere solid even on a small, backlit sphere.
 	vec3 n = normalize(NORMAL);
-	vec3 refl = reflect(-VIEW, n);
-	vec3 lamp = normalize(vec3(-0.55, 0.74, 0.43));
-	float facing = clamp(dot(n, VIEW), 0.0, 1.0);
-	float diffuse = smoothstep(-0.7, 0.87, dot(n, lamp));
-	float sky = smoothstep(-0.32, 0.94, refl.y + 0.18 * refl.x);
-	float softbox = pow(max(0.0, dot(refl, lamp)), 3.2);
-	float glint = pow(max(0.0, dot(refl, lamp)), 25.0);
-	float edge = sq(1.0 - facing);
-	float lip = pow(max(0.0, dot(refl, normalize(vec3(0.26, -0.84, -0.62)))), 5.0);
-	float bounce = pow(max(0.0, dot(refl, from_core)), 9.0);
-	vec3 body = tint * (0.21 + 0.58 * diffuse + 0.21 * facing + 0.12 * sky + 0.2 * energy);
-	body += tint * (0.18 * softbox + 0.46 * edge + 0.38 * lip);
-	body += mix(tint, vec3(1.0), 0.42) * (0.10 * sky + 0.15 * lip);
-	body += mix(primary.rgb, vec3(1.0), 0.51) * bounce * (0.56 + 0.21 * motion.z);
-	body += vec3(0.17 * softbox + 1.25 * glint + 0.18 * edge + 0.2 * energy);
-	ALBEDO = body * mix(0.58, 1.0, depth_gain);
+	vec3 r = reflect(-VIEW, n);
+	float ndv = saturate(dot(n, VIEW));
+	float key = saturate(dot(n, normalize(vec3(-0.42, 0.71, 0.55))));
+	float accent = pow(saturate(dot(r, normalize(vec3(-0.47, 0.72, 0.52)))), 12.0);
+	float lip = pow(saturate(dot(r, normalize(vec3(0.57, -0.74, -0.53)))), 5.0);
+	vec3 paint = metal(n, VIEW, center, 0.19, tool * 0.73);
+	vec3 highlight = mix(ICE, CHAMPAGNE, tool);
+	float lit = 0.071 + 0.54 * key + 0.26 * lip;
+	vec3 color = paint * (0.83 - rank * 0.16) + ceramic * (lit + 0.21 * activation) * (1.0 - rank * 0.77);
+	color += highlight * (1.07 * accent + lip * 0.19);
+	color += lamp * (0.09 + 0.39 * sq(1.0 - ndv) + 0.32 * accent);
+	if (rank > 0.9) {
+		// A second, miniature optic lives behind the split shell of each hub.
+		float t = motion.y * (0.72 + seed * 0.36);
+		vec2 xy = turn(t + seed * TAU) * local.xy;
+		float d = length(xy);
+		float a = atan(xy.y, xy.x + 0.00001);
+		float open = 0.32 + 0.05 * activation + 0.15 * tool;
+		float rim = stripe(d - open, 0.037);
+		float curl = cos(4.0 * a - 5.0 * d + t);
+		float pupil = bell(d / (0.103 + 0.054 * tool));
+		float orbit = stripe(d - 0.58 - 0.029 * curl, 0.017);
+		float face = smoothstep(0.32, 0.74, local.z);
+		rim *= face;
+		pupil *= face;
+		orbit *= face;
+		color *= 1.0 - 0.78 * face * (1.0 - smoothstep(open, open + 0.12, d));
+		color += ceramic * face * (0.17 * (0.5 + 0.5 * curl) + rim * 0.72 + 0.49 * orbit);
+		color += highlight * (0.42 * rim + 1.65 * pupil + 0.29 * face * bell(d / 0.31));
+		color += ceramic * (0.55 * activation + 0.49 * tool) * bell((d - open) * 5.1);
+	}
+	ALBEDO = finish_light(color * mix(cover, 1.0, tool));
 }

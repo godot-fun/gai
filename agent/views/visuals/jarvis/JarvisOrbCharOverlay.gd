@@ -22,6 +22,7 @@ class Caption:
 	var elbow := Vector2.ZERO
 	var tip := Vector2.ZERO
 	var opacity := 0.0
+	var point_size := 0
 	var text_width := 0.0
 	var tint := Color.TRANSPARENT
 	var background := Color.TRANSPARENT
@@ -67,11 +68,7 @@ func enqueue_sentence(text: String) -> void:
 	label.clip_text = true
 	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if caption.lane.x < 0.0 else HORIZONTAL_ALIGNMENT_LEFT
-	var font := Fonts.medium()
-	var pixels := clampi(roundi(minf(size.x, size.y) * 0.018), Typography.label_medium, Typography.headline_small)
-	caption.text_width = font.get_string_size(excerpt, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x + Margin.ma_1
-	label.add_theme_font_override("font", font)
-	label.add_theme_font_size_override("font_size", pixels)
+	label.add_theme_font_override("font", Fonts.medium())
 	label.add_theme_constant_override("outline_size", ControlSize.border_sm)
 	add_child(label)
 	caption.label = label
@@ -86,6 +83,11 @@ func position_caption(caption: Caption) -> void:
 	label.visible = unit >= MIN_SHORT_SIDE
 	if not label.visible:
 		return
+	var pixels := clampi(roundi(unit * 0.018), Typography.label_medium, Typography.headline_small)
+	if caption.point_size != pixels:
+		caption.point_size = pixels
+		caption.text_width = Fonts.medium().get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x + Margin.ma_1
+		label.add_theme_font_size_override("font_size", pixels)
 	var t := caption.age / LIFETIME
 	var entrance := smoothstep(0.0, 0.13, t)
 	var fade := 1.0 - smoothstep(0.77, 1.0, t)

@@ -1,109 +1,82 @@
 shader_type spatial;
-render_mode unshaded, depth_draw_opaque, cull_back;
+render_mode unshaded, cull_back, depth_draw_opaque;
 
 #include "jarvis_field.gdshaderinc"
 
-uniform int result;
-varying vec3 shell;
+varying vec3 local;
+varying vec3 local_eye;
 
 void vertex() {
-	shell = NORMAL;
-	VERTEX *= smoothstep(0.0, 0.32, deployment);
-	VERTEX *= 1.0 + 0.021 * sin(motion.y * 3.0) + 0.06 * exp2(-5.0 * wave.w);
+	local = VERTEX;
+	local_eye = transpose(mat3(MODEL_MATRIX)) * (CAMERA_POSITION_WORLD - MODEL_MATRIX[3].xyz);
+	float r = optics.x * 0.556;
+	local_eye = (local_eye - vec3(0.0, 0.0, optics.x * 0.121)) / max(r, 0.0001);
+	VERTEX = VERTEX * r + vec3(0.0, 0.0, optics.x * 0.121);
 }
 
-// Trace the view ray through the ball. The twisting torus emits light along
-// the magnetic folds. Their different depths are resolved front to back.
-vec3 plasma(vec3 mid, vec3 ray, float half_chord, float t) {
-	vec3 light = vec3(0.0);
-	float transmittance = 1.0;
-	float step_size = half_chord * (2.0 / 14.0);
-	vec3 p = mid - ray * (half_chord - step_size * 0.5);
-	for (int i = 0; i < 14; i++) {
-		float radius = length(p.xy);
-		float angle = atan(p.y, p.x + 0.00001);
-		float spin = angle * 3.0 + 5.8 * radius + 0.82 * p.z - t;
-		float pitch = sin(spin) * 0.157 + cos(spin * 2.0 - t * 0.31) * 0.04;
-		float r = radius - (0.615 + 0.115 * cos(spin + p.z * 1.65));
-		float z = p.z - pitch;
-		float ring = exp2(-16.0 * r * r - 7.5 * z * z);
-		float w = spin + 1.4 * sin(spin + z * 3.2) + t * 0.42;
-		float phase = 10.4 * r + w + 1.2 * sin(4.0 * z - spin);
-		// Integrate subpixel threads over the pixel footprint, preserving their energy.
-		vec2 cyclic = vec2(sin(phase), cos(phase));
-		vec2 footprint = fwidth(cyclic);
-		float width = sqrt(0.036 + 0.24 * dot(footprint, footprint));
-		float fire = exp2(-sq(cyclic.x / width)) * 0.19 / width;
-		float density = ring * (0.64 + 8.2 * fire);
-		float alpha = 1.0 - exp2(-density * step_size);
-		vec3 tint = mix(secondary.rgb, primary.rgb, 0.5 + 0.5 * cos(spin - r * 4.0));
-		light += transmittance * alpha * (tint * (0.52 + 1.1 * fire) + vec3(0.48 * sq(fire)));
-		transmittance *= 1.0 - alpha;
-		p += ray * step_size;
-	}
-	return light;
+// Evaluate the turbulent density in disk coordinates. Advect the inner
+// material faster than the outer edge and filter the last octave in screen space.
+float turbulence(float distance, vec2 direction, float time) {
+	float radial = distance * 23.0;
+	float drift = time / (1.2 + abs(distance));
+	vec2 q = turn(drift) * direction;
+	float curl = 1.8 * q.x + sin(radial * 0.4 - drift + q.y * 3.2);
+	float phase = radial + 1.3 * curl + 0.43 * sin(3.2 * radial + 7.0 * q.y - time);
+	float filament = stripe(sin(phase * 1.63 + q.x * 6.3), 0.21);
+	float fibers = stripe(sin(phase * 2.63 + curl * 3.1), 0.14);
+	float eddy = 0.46 + 0.29 * sin(phase) + 0.21 * cos(phase * 1.8 + q.y * 4.5);
+	return 0.27 + eddy + 0.92 * filament + 0.68 * fibers * detail;
 }
 
-float draw_segment(vec2 p, vec2 begin, vec2 end, float progress) {
-	vec2 span = end - begin;
-	float u = dot(p - begin, span) / dot(span, span);
-	return length(p - begin - span * clamp(u, 0.0, clamp(progress, 0.0, 1.0)));
-}
-
-// The iris opens briefly to trace the outcome with the same light as the vortex.
-// Interruptions leave the iris unmarked, even when the rings come to rest.
-vec3 trace_result(vec3 plasma_color, vec2 p) {
-	float u = smoothstep(0.13, 0.76, form.w);
+vec3 accretion(vec2 xy, float radius, float t) {
+	vec2 p = turn(-0.26 - 0.13 * sin(t * 0.44) + 0.3 * form.z) * xy;
 	float r = length(p);
-	float d;
-	if (result > 0) {
-		vec2 elbow = vec2(-0.135, -0.345);
-		float first = draw_segment(p, vec2(-0.48, 0.0), elbow, u / 0.35);
-		float last = draw_segment(p, elbow, vec2(0.49, 0.32), (u - 0.35) / 0.65);
-		d = u < 0.35 ? first : min(first, last);
-	} else {
-		float first = draw_segment(p, vec2(-0.35, 0.35), vec2(0.35, -0.35), u / 0.58);
-		float last = draw_segment(p, vec2(0.35, 0.35), vec2(-0.35, -0.35), (u - 0.42) / 0.58);
-		d = u < 0.42 ? first : min(first, last);
-	}
-	float aa = max(0.002, fwidth(d) * 0.60);
-	float line = 1.0 - smoothstep(0.059 - aa, 0.059 + aa, d);
-	float rim = exp2(-1100.0 * sq(r - 0.7));
-	float open = smoothstep(0.03, 0.40, form.w) * smoothstep(0.19, 0.57, deployment);
-	vec3 under = plasma_color * (0.13 + 0.87 * smoothstep(0.55, 0.82, r));
-	under += primary.rgb * (0.45 * rim + 0.68 * exp2(-11.0 * d));
-	under += line * (vec3(1.0) + 0.45 * primary.rgb);
-	return mix(plasma_color, under, open);
+	float x = r - radius;
+	vec2 unit = p / max(r, 0.001);
+	float bend = sq(radius / max(r, radius));
+	// The near edge sweeps across the lower third of the shadow. The far
+	// edge is mapped onto an Einstein arc above and below the aperture.
+	float y = p.y + 0.175 + 0.019 * sin(p.x * 4.6 - t * 0.42);
+	float u = y * (3.9 + 0.46 * sin(t * 0.72)) / (0.69 + sq(p.x));
+	float v = x * (3.2 - 1.97 * abs(unit.x)) + 0.16 * unit.y * sin(2.4 * unit.x - t);
+	float brightness = 0.77 - 0.42 * p.x;
+	float body = turbulence(v, unit, t * 2.1);
+	float near_edge = turbulence(u, vec2(p.x, 0.71), t);
+	float skirt = exp2(-max(0.0, v) * 3.5) * smoothstep(-0.12, 0.03, x);
+	float disk = exp2(-4.2 * abs(u)) * (0.25 + 0.75 * smoothstep(0.0, 0.67, abs(p.x)));
+	float dust = bell(u * 2.32 - 0.06) * (0.47 + 0.81 * near_edge);
+	float bridge = stripe(u - 0.04 * sin(p.x * 5.5 + t), 0.039) + 0.54 * stripe(u - 0.095, 0.019);
+	vec3 gas = mix(COBALT, primary.rgb, 0.4 + 0.4 * bend);
+	gas = mix(gas, CHAMPAGNE, 0.64 * smoothstep(0.09, 0.81, p.x));
+	vec3 edge = mix(ICE, CHAMPAGNE, smoothstep(-0.17, 0.86, p.x));
+	vec3 plume = body * skirt * (gas * 0.85 + 0.27 * ICE * bend);
+	return brightness * (plume + gas * (disk + 0.51 * dust) + edge * (1.27 * bridge + 0.75 * disk * near_edge));
 }
 
 void fragment() {
-	vec3 skin = normalize(shell);
-	vec3 ray = -VIEW;
-	float chord = clamp(-dot(skin, ray), 0.0, 1.0);
-	vec3 mid = skin + ray * chord;
-	float t = motion.y * 1.52;
-	vec3 axis = normalize(vec3(0.76, 0.53, 0.0));
-	float tilt = 0.27 * sin(t * 0.26) + 0.41 * form.z;
-	vec3 light = plasma(spin_about(mid, axis, tilt), spin_about(ray, axis, tilt), chord, t);
-	vec2 eye = mid.xy - activity.xy * 0.11;
-	float r = length(eye);
-	float a = atan(eye.y, eye.x + 0.00001);
-	float beat = exp2(-6.0 * wave.w);
-	float spiral = r * 4.9 + a - 0.28 * t;
-	float folds = 0.5 + 0.5 * sin(spiral * 7.0 + 2.1 * sin(a * 3.0 + t - 5.0 * r));
-	float iris = exp2(-610.0 * sq(r - 0.37 - 0.033 * folds));
-	float hot = exp2(-58.0 * sq(r));
-	float edge = exp2(-6.0 * chord);
-	float rim = exp2(-245.0 * sq(chord - 0.32));
-	vec3 blue = mix(secondary.rgb, primary.rgb, 0.22);
-	vec3 color = blue * 0.046 + light * (0.67 + 0.56 * folds) * smoothstep(0.23, 0.52, r);
-	color += (vec3(1.0) + primary.rgb) * hot * (1.28 + beat);
-	color += primary.rgb * (0.36 * exp2(-6.0 * r) + 0.44 * iris + 0.52 * rim + 1.62 * edge);
-	color += vec3(0.78 * edge + 0.35 * iris + 0.14 * rim);
-	color += mix(primary.rgb, vec3(1.0), 0.45) * exp2(-65.0 * abs(eye.y) - 3.0 * abs(eye.x));
-	color *= 1.0 + 0.42 * beat + 0.11 * activity.w;
-	if (result != 0 && form.w > 0.0) {
-		color = trace_result(color, mid.xy);
-	}
-	ALBEDO = color;
+	vec3 ray = normalize(local - local_eye);
+	vec3 closest = local - dot(local, ray) * ray;
+	vec2 p = closest.xy;
+	float t = motion.y;
+	float r = length(p);
+	float a = atan(p.y, p.x + 0.00001);
+	float pulse = exp2(-6.0 * wave.w) + abs(optics.z);
+	float radius = 0.357 + optics.y * 0.112 + 0.012 * sin(t * 2.7);
+	float x = r - radius;
+	float caustic = 0.5 + 0.5 * sin(a * 3.0 - 0.55 * t + sin(2.0 * a + 0.28 * t));
+	float rim = stripe(x, 0.014) + 0.34 * stripe(x - 0.048, 0.007);
+	vec3 tint = mix(COBALT, primary.rgb, 0.59 + 0.39 * sin(a * 2.0 - 0.48 * t));
+	vec3 light = accretion(p, radius, t);
+	light += tint * (0.41 * bell(x / 0.074) + 0.13 * bell((x + 0.051) / 0.066));
+	light += (ICE + primary.rgb * 0.66) * rim * (1.24 + 0.82 * caustic + pulse);
+	light += mix(COBALT, primary.rgb, 0.76) * stripe(x + 0.047, 0.006) * 0.6;
+	light += vec3(0.1, 0.41, 0.95) * (0.24 * bell(r * 6.0));
+	float star = bell(r / (0.041 + 0.014 * pulse + 0.008 * optics.w));
+	float beam = stripe(p.y, 0.006) * exp2(-5.4 * abs(p.x));
+	float crossbeam = stripe(p.x, 0.005) * exp2(-11.0 * abs(p.y));
+	light += (vec3(1.7) + ICE * 1.55) * star;
+	light += (beam + 0.72 * crossbeam) * (0.83 + pulse * 0.55) * ICE;
+	light += primary.rgb * (0.52 + 0.64 * pulse) * exp2(-14.0 * r);
+	light += mix(CHAMPAGNE, FAULT, step(optics.z, -0.001)) * abs(optics.z) * exp2(-5.0 * abs(x));
+	ALBEDO = finish_light(light + NIGHT * 0.22);
 }

@@ -7,7 +7,10 @@ uniform bool prefilter;
 vec3 emission(vec2 uv) {
 	vec3 color = texture(image, uv).rgb;
 	float peak = max(color.r, max(color.g, color.b));
-	return color * smoothstep(0.24, 0.94, peak);
+	// Separate specular highlights from the blue shadows before blurring.
+	float luma = dot(color, vec3(0.21, 0.71, 0.08));
+	float gain = smoothstep(0.39, 1.09, peak) * (0.41 + 1.09 * luma);
+	return color * gain;
 }
 
 void fragment() {

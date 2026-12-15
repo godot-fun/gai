@@ -1,107 +1,84 @@
 extends RefCounted
 
 
-func connected_layers_test() -> void:
-	var net := JarvisOrbNeuronNet.new()
-	net.build(OrbColorController.new())
-	assert(net.sites.size() == OrbGrowth.NEURON_MAX)
-	var degree := PackedInt32Array()
-	degree.resize(net.sites.size())
-	var seen: Dictionary[Vector2i, bool] = {}
-	var bridges := 0
-	for pair in net.pairs:
-		assert(pair.x >= 0 and pair.x < pair.y and pair.y < net.sites.size())
-		assert(not seen.has(pair))
-		seen[pair] = true
-		degree[pair.x] += 1
-		degree[pair.y] += 1
-		if pair.x < net.SHELL_SITES and pair.y >= net.SHELL_SITES and pair.y < OrbGrowth.NEURON_MIN:
-			bridges += 1
-	assert(bridges == net.HUBS)
-	for i in degree.size():
-		if i < OrbGrowth.NEURON_MIN:
-			assert(degree[i] >= 5)
-		else:
-			assert(degree[i] == net.CHILD_LINKS)
-	net.free()
-	pass
-
-
-func growth_reuses_meshes_and_retains_endpoints_test() -> void:
-	var net := JarvisOrbNeuronNet.new()
-	net.build(OrbColorController.new())
-	var nodes := net.node_instances
-	var links := net.link_instances
-	assert(nodes.visible_instance_count == OrbGrowth.NEURON_MIN)
-	assert(links.visible_instance_count == net.base_link_count)
-	net.apply_growth(24)
-	net.advance(0.5, 0.5, 0.4)
-	assert(nodes.visible_instance_count == OrbGrowth.NEURON_MIN + 1)
-	assert(net.corona_instances.visible_instance_count == nodes.visible_instance_count)
-	net.apply_growth(99999)
-	net.advance(0.5, 1.0, 0.8)
-	assert(nodes.visible_instance_count > OrbGrowth.NEURON_MIN and nodes.visible_instance_count < OrbGrowth.NEURON_MAX)
-	assert(links.visible_instance_count == net.base_link_count + (nodes.visible_instance_count - OrbGrowth.NEURON_MIN) * net.CHILD_LINKS)
-	net.apply_growth(1)
-	net.advance(4.0, 5.0, 4.0)
-	assert(net.node_instances == nodes and net.link_instances == links)
-	assert(nodes.visible_instance_count == OrbGrowth.NEURON_MAX)
-	assert(net.corona_instances.visible_instance_count == nodes.visible_instance_count)
-	assert(links.visible_instance_count == net.pairs.size())
-	if DisplayServer.get_name() != "headless":
-		assert(nodes.get_instance_custom_data(OrbGrowth.NEURON_MIN).b == 0.5)
-		assert(nodes.get_instance_custom_data(OrbGrowth.NEURON_MAX - 1).b == 5.0)
-		for i in net.pairs.size():
-			var pair := net.pairs[i]
-			var pose := links.get_instance_transform(i)
-			assert(pose.origin.distance_to(net.sites[pair.x]) < 0.0001)
-			assert((pose.origin + pose.basis.x).distance_to(net.sites[pair.y]) < 0.0001)
-			var start := nodes.get_instance_custom_data(pair.y).b
-			assert(links.get_instance_custom_data(i).b == start)
-			assert(net.corona_instances.get_instance_custom_data(pair.y).b == start)
-	net.reset_growth()
-	assert(nodes.visible_instance_count == OrbGrowth.NEURON_MIN)
-	assert(net.corona_instances.visible_instance_count == nodes.visible_instance_count)
-	assert(links.visible_instance_count == net.base_link_count)
-	net.free()
-	pass
-
-
-func make_stage() -> SubViewport:
+func make_stage(size: Vector2i = Vector2i(960, 640)) -> SubViewport:
 	var stage := SubViewport.new()
-	stage.size = Vector2i(960, 640)
+	stage.size = size
 	stage.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	var effect := JarvisControl.new()
 	stage.add_child(effect)
 	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var tree := Engine.get_main_loop() as SceneTree
 	tree.root.add_child.call_deferred(stage)
+	await stage.ready
 	await tree.process_frame
 	return stage
 
 
-func conduit_endpoints_and_packet_seeds_test() -> void:
+## A packet, the hub's solid body, its shell and five coiled fibers all look
+## up the same physical site. The graph must reach every fork exactly once.
+func connected_layers_test() -> void:
 	var net := JarvisOrbNeuronNet.new()
 	net.build(OrbColorController.new())
-	var fibers := net.conduit_instances
-	assert(fibers.instance_count == net.HUBS * net.STRANDS)
-	assert(net.hub_seeds.size() == net.HUBS)
+	assert(net.field.sites.size() == OrbGrowth.ANCHORS)
+	assert(net.image.get_size() == Vector2i(OrbGrowth.ANCHORS, net.ROUTE_ROWS + net.BUD_ROWS))
+	assert(net.image.get_format() == Image.FORMAT_RGBAF)
+	assert(net.conduit_instances.instance_count == net.HUBS * net.STRANDS)
+	assert(net.branch_instances.instance_count == OrbGrowth.ANCHORS)
+	assert(net.packet_instances.instance_count == net.HUBS * 2)
+	assert(net.node_instances.instance_count == OrbGrowth.NEURON_MAX)
+	for batch: MultiMeshInstance3D in net.get_children():
+		var material := batch.material_override as ShaderMaterial
+		assert(material.get_shader_parameter(&"lattice") == net.atlas)
+		assert(not material.shader.code.contains("depth_test_disabled"))
 	if DisplayServer.get_name() != "headless":
-		for hub in net.HUBS:
-			var inner := net.SHELL_SITES + hub
-			# Compatibility stores instance data at half precision. The transmitted
-			# phase must still be bit-identical at both sites and on every fiber.
-			var transmitted := net.node_instances.get_instance_custom_data(hub).g
-			assert(absf(transmitted - net.hub_seeds[hub]) <= 1.0 / 2048.0)
-			assert(net.node_instances.get_instance_custom_data(inner).g == transmitted)
-			for strand in net.STRANDS:
-				var index := hub * net.STRANDS + strand
-				var pose := fibers.get_instance_transform(index)
-				var data := fibers.get_instance_custom_data(index)
-				assert(data.g == transmitted and data.a == float(hub))
-				assert(pose.origin.distance_to(net.sites[inner]) < 0.0001)
-				assert((pose.origin + pose.basis.x).distance_to(net.sites[hub]) < 0.0001)
+		var reachable := PackedByteArray()
+		reachable.resize(OrbGrowth.ANCHORS)
+		for i in net.HUBS:
+			reachable[i] = 1
+			for j in net.STRANDS:
+				var lane := net.conduit_instances.get_instance_custom_data(j * net.HUBS + i)
+				assert(lane.r == i and lane.g == i and lane.b == j)
+		for i in net.HUBS * net.BRANCHES:
+			var fork := net.branch_instances.get_instance_custom_data(i)
+			assert(reachable[int(fork.r)] == 1 and reachable[int(fork.g)] == 0)
+			assert(int(fork.r) % net.HUBS == int(fork.g) % net.HUBS)
+			reachable[int(fork.g)] = 1
+		assert(reachable.count(1) == OrbGrowth.ANCHORS)
 	net.free()
+	pass
+
+
+func growth_reuses_meshes_and_retains_endpoints_test() -> void:
+	var stage := await make_stage(Vector2i(1600, 1040))
+	var control := stage.get_child(0) as JarvisControl
+	control.set_visual_visible(true, false)
+	var orb := control.jarvis_orb
+	var net := orb.neuron_net
+	var nodes := net.node_instances
+	var links := net.link_instances
+	assert(nodes.visible_instance_count == OrbGrowth.NEURON_MIN)
+	orb.receive_chunk("a".repeat(24))
+	orb.advance(0.5)
+	assert(nodes.visible_instance_count == OrbGrowth.NEURON_MIN + 1)
+	orb.receive_chunk("x".repeat(9999))
+	orb.advance(0.5)
+	assert(nodes.visible_instance_count > OrbGrowth.NEURON_MIN and nodes.visible_instance_count < OrbGrowth.NEURON_MAX)
+	assert(links.visible_instance_count == (nodes.visible_instance_count - OrbGrowth.ANCHORS) * net.CHILD_LINKS)
+	orb.advance(4.0)
+	assert(net.node_instances == nodes and net.link_instances == links)
+	assert(nodes.visible_instance_count == OrbGrowth.NEURON_MAX)
+	assert(links.visible_instance_count == links.instance_count)
+	if DisplayServer.get_name() != "headless":
+		for i in net.data.size():
+			var site := nodes.get_instance_custom_data(OrbGrowth.ANCHORS + i)
+			assert(site.r != site.g and site.r < OrbGrowth.ANCHORS and site.g < OrbGrowth.ANCHORS)
+			for j in net.CHILD_LINKS:
+				assert(site == links.get_instance_custom_data(net.CHILD_LINKS * i + j))
+		assert(net.read_bud(OrbGrowth.NEURON_MIN - OrbGrowth.ANCHORS).a == 0.5)
+	control.set_visual_visible(false, false)
+	assert(nodes.visible_instance_count == OrbGrowth.NEURON_MIN)
+	stage.free()
 	pass
 
 
@@ -109,34 +86,160 @@ func concurrent_tool_routes_test() -> void:
 	var stage := await make_stage()
 	var control := stage.get_child(0) as JarvisControl
 	var orb := control.jarvis_orb
-	var net := orb.neuron_net
+	var traffic := orb.neuron_net.traffic
 	control.set_visual_visible(true, false)
 	var args: Dictionary[String, Variant] = {}
-	for i in net.HUBS:
+	for i in traffic.HUBS:
 		control.on_tool_execution_start(1, str(i), "read", args)
 	control.on_tool_execution_start(1, "0", "read", args)
-	assert(net.route_load.count(1) == net.HUBS)
+	assert(traffic.load_count.count(1) == traffic.HUBS)
 	control.on_tool_execution_start(2, "0", "read", args)
 	orb.advance(0.5)
-	assert(net.route_load.count(2) == 1 and net.route_light.count(1.0) == net.HUBS)
+	assert(traffic.load_count.count(2) == 1 and traffic.light.count(1.0) == traffic.HUBS)
 	control.on_message_update(2, "思考", OpenAiClient.STREAM_KIND_REASONING)
 	control.on_tool_execution_end(1, "0", "read", AgentToolResult.ok("done"))
 	control.on_tool_execution_end(1, "0", "read", AgentToolResult.ok("duplicate"))
-	assert(net.route_load.count(1) == net.HUBS and orb.phase == OrbPhase.Phase.TOOL_EXEC)
+	assert(traffic.load_count.count(1) == traffic.HUBS and orb.phase == OrbPhase.Phase.TOOL_EXEC)
 	control.on_session_detached(1)
 	orb.advance(0.5)
-	assert(net.route_load.count(1) == 1 and net.route_light.count(1.0) == 1)
+	assert(traffic.load_count.count(1) == 1 and traffic.load_count.count(0) == traffic.HUBS - 1 and traffic.light.count(1.0) == 1)
 	assert(orb.phase == OrbPhase.Phase.TOOL_EXEC)
 	control.on_tool_execution_end(2, "0", "read", AgentToolResult.ok("done"))
 	assert(orb.phase == OrbPhase.Phase.REASONING and control.active_tools.is_empty())
-	orb.advance(0.5)
-	assert(net.route_light.count(0.0) == net.HUBS)
-	control.on_tool_execution_start(2, "1", "read", args)
-	control.on_tool_execution_end(2, "1", "read", AgentToolResult.ok("done"))
-	orb.advance(0.016)
-	assert(net.route_light.count(0.0) == net.HUBS - 1)
 	control.set_visual_visible(false, false)
-	assert(net.route_load.count(0) == net.HUBS and net.route_light.count(0.0) == net.HUBS)
+	assert(traffic.load_count.count(0) == traffic.HUBS and traffic.light.count(0.0) == traffic.HUBS)
+	stage.free()
+	pass
+
+
+func return_trip_and_detach_test() -> void:
+	var stage := await make_stage()
+	var control := stage.get_child(0) as JarvisControl
+	control.set_visual_visible(true, false)
+	var orb := control.jarvis_orb
+	var traffic := orb.neuron_net.traffic
+	for failed in [false, true]:
+		control.on_tool_execution_start(2, "1", "read", {} as Dictionary[String, Variant])
+		var id: int = control.active_tools[2]["1"]
+		var result := AgentToolResult.error("failed") if failed else AgentToolResult.ok("done")
+		control.on_tool_execution_end(2, "1", "read", result)
+		orb.advance(0.016)
+		assert(traffic.extension[id] > 0.0 and traffic.response[id].w == 0.0)
+		for frame in 18:
+			orb.advance(1.0 / 60.0)
+		var first := traffic.response[id]
+		assert(first.x > 0.8 and first.y < 0.0 and first.w == 1.0)
+		assert(first.z == (-1.0 if failed else 1.0))
+		control.on_message_update(2, "更多文字", OpenAiClient.STREAM_KIND_CONTENT)
+		orb.advance(0.13)
+		assert(traffic.response[id].x < first.x and traffic.response[id].x > 0.0)
+		assert(traffic.last_arrival == -1)
+		orb.advance(0.36)
+		assert(traffic.last_arrival == id and traffic.flash == first.z)
+		assert(orb.last_flash == first.z and orb.wave.w == 0.0)
+		orb.advance(1.54)
+		assert(traffic.extension[id] == 0.0 and absf(orb.last_flash) < 0.001)
+	control.on_tool_execution_start(3, "gone", "write", {} as Dictionary[String, Variant])
+	control.on_session_detached(3)
+	orb.advance(0.64)
+	assert(traffic.last_arrival == -1 and traffic.response.count(Vector4.ZERO) == traffic.HUBS)
+	stage.free()
+	pass
+
+
+func spring_rewiring_without_teleport_test() -> void:
+	var stage := await make_stage(Vector2i(1280, 900))
+	var control := stage.get_child(0) as JarvisControl
+	control.set_visual_visible(true, false)
+	var orb := control.jarvis_orb
+	var net := orb.neuron_net
+	orb.set_phase(OrbPhase.Phase.REASONING)
+	orb.advance(0.98)
+	var changed := false
+	for i in 30:
+		orb.advance(0.11)
+		var index := net.candidate
+		var bond := net.read_bud(index)
+		if bond.r != bond.g:
+			assert(is_equal_approx(bond.b, orb.elapsed))
+			assert(bond.a == 0.0 and bond.g != net.data[index].r)
+			assert(bond.r == net.data[index].g)
+			orb.reset_growth()
+			assert(net.read_bud(index) == Color(bond.r, bond.r, 0.0, 0.0))
+			changed = true
+			break
+	assert(changed)
+	stage.free()
+	pass
+
+
+func shared_hub_delivers_multiple_results_test() -> void:
+	var traffic := JarvisTraffic.new()
+	var image := Image.create_empty(OrbGrowth.ANCHORS, 4, false, Image.FORMAT_RGBAF)
+	for i in traffic.HUBS * 2:
+		traffic.open("read", 0.0)
+	assert(traffic.load_count.count(2) == traffic.HUBS)
+	traffic.close(3, false)
+	traffic.close(3, true)
+	var arrivals: Array[float] = []
+	for i in 105:
+		traffic.advance(1.0 / 60.0, 1.0, image)
+		if traffic.last_arrival == 3:
+			arrivals.append(traffic.flash)
+	assert(arrivals == [1.0, -1.0])
+	assert(traffic.load_count[3] == 0 and traffic.load_count.count(2) == traffic.HUBS - 1)
+	pass
+
+
+func simultaneous_return_prioritizes_failure_test() -> void:
+	var traffic := JarvisTraffic.new()
+	var image := Image.create_empty(OrbGrowth.ANCHORS, 4, false, Image.FORMAT_RGBAF)
+	var a := traffic.open("read", 0.7)
+	var b := traffic.open("write", 0.7)
+	assert(a != b)
+	traffic.close(mini(a, b), true)
+	traffic.close(maxi(a, b), false)
+	for i in 48:
+		traffic.advance(1.0 / 60.0, 1.0, image)
+		if traffic.last_arrival >= 0:
+			break
+	assert(traffic.last_arrival == mini(a, b) and traffic.flash == JarvisTraffic.KIND_ERROR)
+	assert(traffic.load_count.count(0) == traffic.HUBS and traffic.response.count(Vector4.ZERO) == traffic.HUBS)
+	pass
+
+
+func coupled_motion_and_deep_reasoning_test() -> void:
+	var stage := await make_stage()
+	var effect := stage.get_child(0) as JarvisControl
+	effect.set_visual_visible(true, false)
+	var orb := effect.jarvis_orb
+	var field := orb.neuron_net.field
+	orb.set_phase(OrbPhase.Phase.REASONING)
+	var previous := field.sites.duplicate()
+	for i in 312:
+		if i % 7 == 0:
+			orb.receive_chunk("深度推理", true)
+		orb.advance(1.0 / 60.0)
+		for j in OrbGrowth.ANCHORS:
+			assert(field.sites[j].is_finite() and field.sites[j].length() <= 1.222)
+			assert(previous[j].distance_to(field.sites[j]) < 0.09)
+			previous[j] = field.sites[j]
+	assert(orb.depth > 0.98 and orb.rings.fold.visible and orb.waiting < 0.01)
+	assert((orb.rings.fold.get_node("Corners") as MultiMeshInstance3D).multimesh.instance_count == 16)
+	assert((orb.rings.fold.get_node("Edges") as MultiMeshInstance3D).multimesh.instance_count == 32)
+	var target := 4
+	field.recovery[target] = 0.0
+	field.ignite(target)
+	orb.advance(0.08)
+	orb.advance(0.016)
+	assert(field.charge[target] > 0.5)
+	assert(field.charge[OrbGrowth.branch(target, 0)] > 0.7)
+	assert(field.sites[target] != field.goals[target])
+	orb.advance(5.0)
+	assert(orb.waiting > 0.99 and orb.energy < 0.4)
+	orb.receive_chunk("继续", true)
+	orb.advance(0.6)
+	assert(orb.waiting < 0.1 and orb.energy > 0.9)
 	stage.free()
 	pass
 
@@ -205,8 +308,13 @@ func pointer_falloff_and_bloom_test() -> void:
 	assert(layers[0].render_target_update_mode == SubViewport.UPDATE_ALWAYS)
 	control.set_visual_visible(false, false)
 	assert(not control.is_processing_input() and orb.attention == Vector3.ZERO)
+	assert(control.sub_viewport.size == Vector2i(2, 2))
 	for layer in layers:
 		assert(layer.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+		assert(layer.size == Vector2i(2, 2))
+	control.set_visual_visible(true, false)
+	assert(control.sub_viewport.size == Vector2i(431, 431))
+	assert(layers[0].size == Vector2i(216, 216))
 	stage.free()
 	pass
 
@@ -285,28 +393,63 @@ func run_events_and_interrupted_close_test() -> void:
 	pass
 
 
+## A real queued run arrives with animated=false while the old control is
+## still visible. Reverse its in-flight collapse and unwind the existing seal.
+func queued_run_unwinds_previous_seal_test() -> void:
+	var stage := await make_stage()
+	var control := stage.get_child(0) as JarvisControl
+	var orb := control.jarvis_orb
+	control.set_visual_visible(true, false)
+	control.char_overlay.enqueue_sentence("上一轮内容")
+	control.on_tool_execution_start(1, "1", "read", {} as Dictionary[String, Variant])
+	control.on_tool_execution_end(1, "1", "read", AgentToolResult.error("failure"))
+	orb.set_phase(OrbPhase.Phase.SUCCESS)
+	orb.advance(0.84)
+	control.set_visual_visible(false, true)
+	control.orb_tween.custom_step(0.27)
+	var progress := orb.deployment
+	assert(progress > 0.0 and progress < 1.0)
+	control.on_agent_start(2)
+	control.set_visual_visible(true, false)
+	assert(is_equal_approx(orb.deployment, progress) and control.orb_tween.is_valid())
+	assert(control.char_overlay.captions.is_empty() and orb.neuron_net.traffic.flash == 0.0)
+	orb.advance(0.016)
+	assert(orb.phase == OrbPhase.Phase.AWAKE and orb.seal == OrbPhase.Phase.SUCCESS)
+	assert(orb.rings.alignment > 0.95 and orb.radius > 0.4)
+	control.orb_tween.custom_step(0.62)
+	orb.advance(0.86)
+	assert(orb.deployment == 1.0 and orb.seal == OrbPhase.Phase.IDLE)
+	assert(control.visible and orb.rings.alignment == 0.0)
+	stage.free()
+	pass
+
+
 func completion_brings_orbits_into_alignment_test() -> void:
 	var stage := await make_stage()
 	var control := stage.get_child(0) as JarvisControl
 	var orb := control.jarvis_orb
 	control.set_visual_visible(true, false)
-	for terminal in [OrbPhase.Phase.SUCCESS, OrbPhase.Phase.ERROR]:
+	for terminal in [OrbPhase.Phase.SUCCESS, OrbPhase.Phase.ERROR, OrbPhase.Phase.STOPPED]:
 		orb.set_phase(OrbPhase.Phase.REASONING)
 		orb.advance(0.1)
 		orb.set_phase(terminal)
 		assert(orb.wave.w == 0.0)
-		assert(orb.nucleus.get_shader_parameter(&"result") == (1 if terminal == OrbPhase.Phase.SUCCESS else -1))
-		orb.advance(0.7)
+		orb.advance(0.8)
 		assert(orb.rings.alignment == 1.0)
-		for band in orb.rings.bands:
-			assert(band.basis.z.normalized().is_equal_approx(Vector3.BACK))
+		var material := orb.reactor.lens.material_override as ShaderMaterial
+		var behavior := material.get_shader_parameter(&"behavior") as Vector4
+		assert(behavior.z == (1.0 if terminal == OrbPhase.Phase.SUCCESS else (-1.0 if terminal == OrbPhase.Phase.ERROR else 0.0)))
+		for axis in orb.rings.axes:
+			assert(axis == Vector3.ZERO)
+		var tissue := orb.neuron_net
+		if terminal == OrbPhase.Phase.SUCCESS:
+			for i in OrbGrowth.HUBS:
+				var site := tissue.field.sites[i]
+				assert(absf(site.z) < 0.001)
+				assert(is_equal_approx(site.length(), 0.897 if i % 2 == 0 else 0.643))
 		orb.set_phase(OrbPhase.Phase.AWAKE)
-		assert(orb.nucleus.get_shader_parameter(&"result") == 0)
-		orb.advance(0.7)
-		assert(orb.rings.alignment == 0.0)
-		assert(orb.rings.bands[1].rotation.x > 1.0)
-	orb.set_phase(OrbPhase.Phase.SUCCESS, true)
-	assert(orb.nucleus.get_shader_parameter(&"result") == 0)
+		orb.advance(0.9)
+		assert(orb.rings.alignment == 0.0 and orb.rings.axes[0].x > 0.7)
 	stage.free()
 	pass
 
@@ -315,7 +458,7 @@ func excerpt_lanes_fit_and_reset_test() -> void:
 	var stage := await make_stage()
 	var control := stage.get_child(0) as JarvisControl
 	control.set_visual_visible(true, false)
-	var overlay := control.jarvis_orb.char_overlay
+	var overlay := control.char_overlay
 	for i in overlay.LANES.size():
 		assert(overlay.can_accept_display_load())
 		overlay.enqueue_sentence("这是会被截断的长句。A long sentence.".repeat(30))
@@ -339,79 +482,131 @@ func portrait_and_small_window_test() -> void:
 	var stage := await make_stage()
 	var control := stage.get_child(0) as JarvisControl
 	control.set_visual_visible(true, false)
-	var overlay := control.jarvis_orb.char_overlay
+	var overlay := control.char_overlay
 	overlay.enqueue_sentence("Changing the viewport while a message is visible.")
 	assert(control.camera.keep_aspect == Camera3D.KEEP_HEIGHT)
 	var tree := stage.get_tree()
-	for viewport_size: Vector2i in [Vector2i(420, 740), Vector2i(250, 480), Vector2i(640, 480)]:
+	for viewport_size: Vector2i in [Vector2i(420, 740), Vector2i(250, 480), Vector2i(1536, 1024), Vector2i(640, 480)]:
 		stage.size = viewport_size
 		await tree.process_frame
 		overlay._process(0.1)
-		assert(control.sub_viewport.size == viewport_size)
-		var portrait := viewport_size.x < viewport_size.y
-		assert(control.camera.keep_aspect == (Camera3D.KEEP_WIDTH if portrait else Camera3D.KEEP_HEIGHT))
+		var side := mini(viewport_size.x, viewport_size.y)
+		assert(control.sub_viewport.size == Vector2i.ONE * side)
+		assert(control.viewport_container.get_global_rect().get_center().distance_to(control.size * 0.5) < 1.0)
+		assert(overlay.size == Vector2(viewport_size))
 		var label := overlay.captions[0].label
 		assert(label.visible == (viewport_size.x >= overlay.MIN_SHORT_SIDE))
 		if label.visible:
+			var pixels := clampi(roundi(side * 0.018), Typography.label_medium, Typography.headline_small)
+			assert(label.get_theme_font_size("font_size") == pixels)
 			assert(Rect2(Vector2.ZERO, overlay.size).encloses(label.get_rect()))
 	stage.free()
 	pass
 
 
-## With a graphics device this also reads the actual transparent framebuffer.
-## Two enlarged sample spheres leave enough pixels to exclude the MSAA silhouette.
+func detail_and_reset_test() -> void:
+	var stage := await make_stage()
+	var effect := stage.get_child(0) as JarvisControl
+	effect.set_visual_visible(true, false)
+	var orb := effect.jarvis_orb
+	var net := orb.neuron_net
+	orb.receive_chunk("星".repeat(8800))
+	orb.advance(4.0)
+	var detailed := net.node_instances.mesh
+	var previous := -1
+	for side: int in [128, 215, 256, 320, 420, 510, 640, 880, 1024, 2160]:
+		orb.set_detail(side)
+		var count := net.node_instances.visible_instance_count
+		assert(count >= previous and count <= OrbGrowth.NEURON_MAX)
+		previous = count
+		var compact := side < OrbVisualScale.COMPACT_SIDE
+		assert((net.node_instances.mesh != detailed) == compact)
+		if side < 420:
+			assert(net.link_instances.visible_instance_count == 0)
+		if count < OrbGrowth.ANCHORS:
+			assert(net.branch_instances.visible_instance_count + OrbGrowth.HUBS == count)
+		else:
+			assert(net.link_instances.visible_instance_count == (count - OrbGrowth.ANCHORS) * net.CHILD_LINKS)
+	assert(previous == OrbGrowth.NEURON_MAX)
+	control_reset(effect)
+	stage.free()
+	pass
+
+
+func control_reset(effect: JarvisControl) -> void:
+	effect.set_visual_visible(false, false)
+	var orb := effect.jarvis_orb
+	assert(orb.neuron_net.node_instances.visible_instance_count == OrbGrowth.NEURON_MIN)
+	assert(orb.neuron_net.traffic.load_count.count(0) == OrbGrowth.HUBS and orb.neuron_net.traffic.credit == 0.0)
+	assert(orb.rings.pending_chars == 0 and orb.depth == 0.0 and orb.waiting == 0.0)
+	assert(orb.phase == OrbPhase.Phase.IDLE and orb.stream_char_total == 0)
+	pass
+
+
+## Read both the 3D and final framebuffers with all halos and captions
+## excluded. A bar at z=0 must occlude only the far sample, never the near one.
 func opaque_near_and_far_spheres_test() -> void:
 	var stage := await make_stage()
 	stage.transparent_bg = true
 	var control := stage.get_child(0) as JarvisControl
 	control.set_visual_visible(true, false)
 	control.process_mode = Node.PROCESS_MODE_DISABLED
-	var net := control.jarvis_orb.neuron_net
+	var orb := control.jarvis_orb
+	var net := orb.neuron_net
+	orb.advance(0.016)
 	assert(control.sub_viewport.transparent_bg)
-	assert(net.node_instances.mesh is SphereMesh)
-	var bodies: Array[GeometryInstance3D] = [net.get_node("Neurons"), control.jarvis_orb.get_node("Nucleus")]
-	for band in control.jarvis_orb.rings.bands:
-		for swarm: MultiMeshInstance3D in band.get_children():
-			if swarm.multimesh.mesh is SphereMesh:
-				bodies.append(swarm)
-	assert(bodies.size() == 4)
-	for body in bodies:
+	assert(net.node_instances.mesh is SphereMesh and net.packet_instances.mesh is SphereMesh)
+	assert(orb.rings.motes.mesh is SphereMesh and net.grains.mesh is SphereMesh)
+	for path in ["Neurons", "Satellites", "MainNerves", "Forks", "Packets", "Flux", "Mantle"]:
+		var body := net.get_node(path) as MultiMeshInstance3D
 		var material := body.material_override as ShaderMaterial
 		assert(not material.shader.code.contains("ALPHA"))
 		assert(material.shader.code.contains("depth_draw_opaque"))
-	var filament := (net.get_node("Synapses") as MultiMeshInstance3D).material_override as ShaderMaterial
-	assert(not filament.shader.code.contains("depth_test_disabled"))
+	for path in ["Tracks", "Stardust", "Tesseract/Corners", "Tesseract/Edges"]:
+		var body := orb.rings.get_node(path) as MultiMeshInstance3D
+		var material := body.material_override as ShaderMaterial
+		assert(not material.shader.code.contains("ALPHA"))
+		assert(material.shader.code.contains("depth_draw_opaque"))
+	for node in orb.reactor.find_children("*", "GeometryInstance3D"):
+		var material := (node as GeometryInstance3D).material_override as ShaderMaterial
+		assert(material.shader.code.contains("depth_draw_opaque"))
+		assert(not material.shader.code.contains("ALPHA"))
 	if DisplayServer.get_name() != "headless":
-		var sites: Array[Vector3] = [Vector3(-0.57, 0.05, 0.81), Vector3(0.57, 0.05, -0.81)]
-		net.rotation = Vector3.ZERO
-		net.node_instances.visible_instance_count = sites.size()
-		net.corona_instances.visible_instance_count = sites.size()
-		net.link_instances.visible_instance_count = 0
-		net.conduit_instances.visible_instance_count = 0
-		control.jarvis_orb.rings.visible = false
+		orb.reactor.hide()
+		orb.rings.hide()
+		orb.get_node("Radiance").hide()
+		for batch: MultiMeshInstance3D in net.get_children():
+			batch.visible = batch.name == "Neurons"
+		net.node_instances.visible_instance_count = 2
+		var sites: Array[Vector3] = [Vector3(-0.68, 0.0, 0.63), Vector3(0.68, 0.0, -0.63)]
 		for i in sites.size():
-			var pose := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.13), sites[i])
-			net.node_instances.set_instance_transform(i, pose)
-			net.corona_instances.set_instance_transform(i, pose)
+			var p := sites[i]
+			net.image.set_pixel(i, 0, Color(p.x, p.y, p.z, 0.0))
+		net.atlas.update(net.image)
 		await RenderingServer.frame_post_draw
 		await RenderingServer.frame_post_draw
 		var image := control.sub_viewport.get_texture().get_image()
 		var final_image := stage.get_texture().get_image()
+		var margin := Vector2i(control.viewport_container.get_global_rect().position)
 		assert(image.get_pixel(0, 0).a == 0.0 and final_image.get_pixel(0, 0).a == 0.0)
-		# A link crossing at z = 0 should paint over the rear sphere only.
-		net.link_instances.set_instance_transform(0, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 2.4), Vector3(-1.2, 0.027, 0.0)))
-		net.link_instances.set_instance_custom_data(0, Color(0.0, 1.0, 0.0, 1.0))
-		net.link_instances.visible_instance_count = 1
+		var bar := MeshInstance3D.new()
+		var strip := QuadMesh.new()
+		strip.size = Vector2(2.0, 0.025)
+		var paint := StandardMaterial3D.new()
+		paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		paint.albedo_color = Color.MAGENTA
+		bar.mesh = strip
+		bar.material_override = paint
+		orb.add_child(bar)
 		await RenderingServer.frame_post_draw
 		var crossed := control.sub_viewport.get_texture().get_image()
 		for site in sites:
 			var center := Vector2i(control.camera.unproject_position(site).round())
 			var changed := 0
-			for dx in range(-6, 7):
-				for dy in range(-6, 7):
+			for dx in range(-4, 5):
+				for dy in range(-4, 5):
 					var pixel := center + Vector2i(dx, dy)
-					assert(image.get_pixelv(pixel).a == 1.0)
-					assert(final_image.get_pixelv(pixel).a == 1.0)
+					assert(image.get_pixelv(pixel).a == 1.0 and final_image.get_pixelv(pixel + margin).a == 1.0)
 					if image.get_pixelv(pixel) != crossed.get_pixelv(pixel):
 						changed += 1
 			assert(changed == 0 if site.z > 0 else changed > 0)
