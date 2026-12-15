@@ -1,14 +1,10 @@
 ---
 name: git-commit-message
-description: Draft a single-line English commit message from local changes and Git history.
+description: Draft a one-line English commit message.
 ---
 
-Review `git status -suall`, `git diff HEAD` and new files in scope. Use the HEAD diff for tracked changes, never the staged diff. Stop if nothing changed or secrets are present.
+Review `git status -suall`, `git diff HEAD` and new files in scope. Stop on secrets or no changes. Check [history](CLI.md) only if style is unclear. Commit only on request.
 
-Follow `git log --oneline -15` for style. Return one line describing the primary change. Only commit when explicitly requested.
+Summarize the main change as `type[scope]: subject`. Omit uncertain scopes. Start with a lowercase imperative verb. Limit the subject to 72 characters without a final period.
 
-- Format: `type[scope]: subject`. Omit unclear scopes.
-- Type: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`, `ci`, `build`, `style`, `revert`.
-- Subject: start with a lowercase imperative verb, use up to 72 characters and omit the final period.
-
-[Examples](examples.md) · [Commands](CLI.md)
+Types: feat, fix, refactor, docs, test, chore, perf, ci, build, style, revert. [Examples](examples.md)

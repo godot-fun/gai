@@ -1,10 +1,8 @@
 ---
 name: github-commit-push
-description: Commit and push the open workspace to GitHub when both actions are requested.
+description: Commit and push all workspace changes to GitHub on request.
 ---
 
-Keep this workflow Git-only. Skip tests, builds, linting and formatting unless explicitly requested.
+Git only. Check the destination and [draft the subject](../git-commit-message/SKILL.md). Stop for sensitive or unrelated changes. Run the [script](CLI.md) once from the open workspace.
 
-1. Check the destination and use [git-commit-message](../git-commit-message/SKILL.md) to draft the message. The script commits the whole repository, so stop for sensitive or unrelated changes.
-2. From the open workspace, run [commit_push.py](scripts/commit_push.py) once with `--message` as shown in [CLI.md](CLI.md).
-3. Report the commit link and push result, or stop and report the error.
+One English line, no narration. Verified push → exact plain-text subject only. Empty → `No changes`. Failure → step, cause and any local commit.
