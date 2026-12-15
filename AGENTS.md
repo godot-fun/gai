@@ -375,6 +375,8 @@ Model3DPreviewWindow.show_model(scene)
 
 # Testing
 
+These requirements apply to code changes. For Git-only requests involving existing changes, skip tests and builds unless explicitly requested.
+
 Run the unit test scene relevant to the changed code before reporting the task complete. A test run passes only when Godot exits with code `0`; do not report completion when the command fails, hangs, or prints a GDScript parse error.
 
 ## Run tests from the command line
