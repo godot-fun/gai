@@ -6,6 +6,8 @@ extends VisualEffect
 
 const Geometry := preload("ReasoningTreeGeometry.gd")
 const MOON := preload("Moon.gdshader")
+const KOI := preload("Koi.gdshader")
+const LANDSCAPE := preload("Landscape.gdshader")
 const FILAMENTS := preload("Filaments.gdshader")
 const PETALS := preload("Petals.gdshader")
 const PHOENIX := preload("Phoenix.gdshader")
@@ -13,9 +15,14 @@ const OVERLAY := preload("Overlay.gdshader")
 const REFLECTION := preload("Reflection.gdshader")
 const LANDING_TIME := 0.34
 const INTRO_SPEED := 0.82
+const SEASON_SECONDS := 9.5
 const CLOSING_SPEED := 1.7
 const TOOL_GROWTH := 1.05
 const MIN_TOOL_TIME := 0.49
+const DROP_TIME := 0.63
+const LEAP_TIME := 1.14
+const LEAP_INTERVAL := 4.6
+const SPLASH_TIME := 0.74 # Last spray delay plus its time in the air.
 const LABEL_LIFETIME := 1.47
 const BLOOM_SECONDS := 3.58
 const MAX_LABELS := 3
@@ -46,8 +53,10 @@ var branch_time := 0.0
 var growth := 0.0
 var reasoning := 0.0
 var content := 0.0
+# The moon follows turn progress. The foliage has its own seasonal clock.
 var target_season := 0.0
 var season := 0.0
+var year_phase := 0.0
 var wave_clock := 0.0
 var launch := 1.0
 var pointer := Vector2.INF
@@ -59,6 +68,18 @@ var last_wake := -1.0
 var finish := -1.0
 var settle := 0.0
 
+# Store the last crossing for throttling even after the splash has faded.
+var leap := Vector4.ZERO:
+	set(value):
+		leap = value
+		if water != null:
+			(koi.material as ShaderMaterial).set_shader_parameter("leap", value)
+			water.set_shader_parameter("leap", value)
+			if value.w == 0.0:
+				koi.visible = false
+
+var koi_session := 0
+var koi: MeshInstance2D
 var water: ShaderMaterial
 var moon: ShaderMaterial
 var petals: ShaderMaterial
@@ -101,7 +122,10 @@ func build_stage() -> void:
 	var art := Node2D.new()
 	stage.add_child(art)
 	moon = add_plane(art, MOON)
+	var hills := add_mesh(art, LANDSCAPE)
 	var wood := add_mesh(art, FILAMENTS)
+	koi = add_mesh(art, KOI)
+	koi.visible = false
 	var foliage := add_mesh(art, PETALS)
 	petals = foliage.material as ShaderMaterial
 	phoenix = add_mesh(art, PHOENIX)
@@ -122,7 +146,9 @@ func build_stage() -> void:
 	if geometry == null or not is_inside_tree() or is_queued_for_deletion():
 		return
 	flowers = geometry.flowers
+	hills.mesh = geometry.landscape.bake()
 	wood.mesh = geometry.wood.bake()
+	koi.mesh = geometry.koi.bake()
 	foliage.mesh = geometry.foliage.bake()
 	phoenix.mesh = geometry.phoenix.bake()
 	update_paints()
@@ -160,12 +186,16 @@ func make_paint(shader: Shader) -> ShaderMaterial:
 	var paint := ShaderMaterial.new()
 	paint.shader = shader
 	paint.set_shader_parameter("landing", LANDING_TIME)
+	paint.set_shader_parameter("drop_time", DROP_TIME)
+	paint.set_shader_parameter("leap_time", LEAP_TIME)
 	paints.append(paint)
 	return paint
 
 
 func sync_palette() -> void:
-	(image.material as ShaderMaterial).set_shader_parameter("night", ThemeColor.is_dark_theme())
+	var overlay := image.material as ShaderMaterial
+	overlay.set_shader_parameter("night", ThemeColor.is_dark_theme())
+	overlay.set_shader_parameter("paper", Colors.app_background)
 	var accent := VisualColor.appearance_color(ThemeColor.accent_theme_color())
 	for paint in paints:
 		paint.set_shader_parameter("night", ThemeColor.is_dark_theme())
@@ -201,6 +231,7 @@ func on_agent_start(_session_id: int) -> void:
 	content = 0.0
 	target_season = 0.0
 	season = 0.0
+	year_phase = 0.0
 	wave_clock = 0.0
 	launch = 1.0
 	pointer = Vector2.INF
@@ -209,6 +240,8 @@ func on_agent_start(_session_id: int) -> void:
 	wakes.fill(Vector4.ZERO)
 	next_wake = 0
 	last_wake = -1.0
+	leap = Vector4.ZERO
+	koi_session = 0
 	if water != null:
 		water.set_shader_parameter("wakes", wakes)
 	finish = -1.0
@@ -349,6 +382,9 @@ func on_tool_execution_end(session_id: int, tool_call_id: String, tool_name: Str
 
 
 func on_session_detached(session_id: int) -> void:
+	if koi_session == session_id:
+		leap = Vector4.ZERO
+		koi_session = 0
 	for key: String in active_tools.keys():
 		if active_tools[key].session_id == session_id:
 			active_tools.erase(key)
@@ -407,6 +443,9 @@ func _process(delta: float) -> void:
 	launch = minf(1.0, launch + delta)
 	if finish >= 0.0:
 		finish += delta
+	else:
+		# Seasons pass even on a single, long turn. The moon still tracks actual turns.
+		year_phase = fmod(year_phase + growth_delta / SEASON_SECONDS, 4.0)
 	reasoning = move_toward(reasoning, 0.0, delta * 1.15)
 	content = move_toward(content, 0.0, delta * 0.78)
 	wave_clock = fmod(wave_clock + delta * (0.70 + reasoning * 0.67), 2.0)
@@ -414,10 +453,38 @@ func _process(delta: float) -> void:
 	# Hold the pendant clock until the branches are in place. A very short run
 	# accelerates the opening, so even an immediate result blooms before fade-out.
 	var speed := CLOSING_SPEED if finish >= 0.0 else INTRO_SPEED
+	var previous_time := branch_time
 	branch_time += maxf(0.0, growth_delta - maxf(0.0, (TOOL_GROWTH - growth) / speed))
 	growth = minf(1.55, growth + growth_delta * speed)
+	check_impact(previous_time)
 	promote_waiting_tool()
 	update_paints()
+	pass
+
+
+## The pearl and the fish share one impact clock. Only crossings in this frame
+## can launch a jump. A burst of completions cannot queue a school of late fish.
+func check_impact(previous_time: float) -> void:
+	if finish >= 0.0 or branch_time <= previous_time:
+		return
+	for i in range(mini(branches.size(), flowers.size())):
+		var branch := branches[i]
+		if branch == null or branch.state != BranchState.SUCCESS:
+			continue
+		var hit := branch.finished_at + DROP_TIME
+		if hit <= previous_time or hit > branch_time:
+			continue
+		var when := visual_time - (branch_time - hit)
+		if leap.w != 0.0 and when - leap.x < LEAP_INTERVAL:
+			continue
+		# An outer branch sends a fish inwards, inner branches send it out.
+		# Keep both splashes clear of the trunk, even in a narrow window.
+		var x := flowers[i].x
+		var reach := absf(x)
+		var destination := reach - 306.0 if reach > 388.0 else reach + 301.0
+		leap = Vector4(when, x, signf(x) * destination, -1.0 if leap.w > 0.0 else 1.0)
+		koi_session = branch.session_id
+		break
 	pass
 
 
@@ -470,6 +537,8 @@ func update_paints() -> void:
 	labels_visible = show_names
 	if phoenix != null:
 		phoenix.visible = ascent >= 0.54
+	if koi != null:
+		koi.visible = leap.w != 0.0 and visual_time - leap.x < LEAP_TIME + SPLASH_TIME and ascent < 0.60
 	var wind := Vector4(pointer.x, pointer.y, gust.x, gust.y) if pointer.is_finite() else Vector4.ZERO
 	for paint in paints:
 		paint.set_shader_parameter("wind", wind)
@@ -477,6 +546,7 @@ func update_paints() -> void:
 		paint.set_shader_parameter("seconds", visual_time)
 		paint.set_shader_parameter("growth", growth)
 		paint.set_shader_parameter("launch", launch)
+		paint.set_shader_parameter("year_phase", year_phase)
 		paint.set_shader_parameter("activity", Vector4(reasoning, content, season, wave_clock))
 		paint.set_shader_parameter("finish", ascent)
 		paint.set_shader_parameter("calls", call_states)

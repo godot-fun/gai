@@ -14,13 +14,17 @@ const SPINE: Array[Vector2] = [
 	Vector2(102, -593), Vector2(116, -646),
 ]
 
-enum Stroke { BARK, SILK, TWIG, THREAD, PENDANT, WISP }
-enum Motif { LEAF, SPARK, HAZE, PETAL, BUD, MOTE, GEM, SHOWER, POLLEN, BEACON, DROP, TRAIL, SPLASH }
+enum Stroke { BARK, SILK, TWIG, THREAD, PENDANT, WISP, SNOW }
+enum Motif { LEAF, SPARK, HAZE, PETAL, BUD, MOTE, GEM, SHOWER, POLLEN, BEACON, DROP, TRAIL, SPLASH, FLURRY, WISTERIA, FIREFLY }
 
 
 const Batch := preload("TreeMesh.gd")
 const Plumage := preload("PhoenixPlumage.gd")
+const Landscape := preload("InkLandscape.gd")
+const Koi := preload("InkKoi.gd")
 
+var landscape := Landscape.new()
+var koi := Koi.new()
 var phoenix := Plumage.new()
 var wood := Batch.new()
 var foliage := Batch.new()
@@ -52,6 +56,8 @@ func grow() -> void:
 	spray(SPINE[-2], Vector2(-115, -42), 0.75, -1, 1.0)
 	atmosphere()
 	currents()
+	landscape.build()
+	koi.build()
 	phoenix.build()
 	# Draw the traveling lights last so they remain visible across the canopy.
 	for id in range(flowers.size()):
@@ -65,6 +71,15 @@ func grow() -> void:
 		for j in range(34 if id < 0 else 12):
 			var speed := rng.randf_range(-164.0, 164.0)
 			mark(Vector2(x, 0.0), Motif.SPLASH, rng.randf_range(3.7, 9.2), speed, 0.0, id, 1.0, 1.0)
+	# Far snow is behind the tree, a much thinner layer crosses in front.
+	for i in range(560):
+		var point := Vector2(rng.randf_range(-751, 751), rng.randf_range(-798, -12))
+		var depth := rng.randf()
+		var radius := 1.0 + 1.8 * depth + 11.8 * pow(depth, 26.0)
+		mark(point, Motif.FLURRY, radius, rng.randf() * TAU, 0.41, -1, rng.randf(), depth)
+	for i in range(68):
+		var point := Vector2(rng.randf_range(-678.0, 678.0), rng.randf_range(-156.0, -32.0))
+		mark(point, Motif.FIREFLY, rng.randf_range(8.0, 21.0), rng.randf() * TAU, 0.68, -1, rng.randf(), 0.83)
 	shade_canopy()
 	match_leaves_to_feathers()
 	pass
@@ -118,11 +133,16 @@ func shade_canopy() -> void:
 			layer = 1 + mini(6, int(z * 7.0))
 		elif motif == Motif.HAZE or motif == Motif.SPARK or motif == Motif.MOTE:
 			layer = 0
+		elif motif == Motif.FLURRY:
+			layer = 9 if foliage.colors[i].a > 0.82 else 0
 		elif motif == Motif.BEACON:
 			layer = 5
+		elif motif == Motif.WISTERIA:
+			var t := absf(foliage.parameters[i].y)
+			layer = 1 + mini(7, int(4.0 * foliage.colors[i].g + 6.1 * t))
 		elif motif == Motif.BUD or motif == Motif.PETAL:
 			layer = 8
-		elif motif == Motif.SHOWER:
+		elif motif == Motif.SHOWER or motif == Motif.FIREFLY:
 			layer = 9
 		layers[layer].append(i)
 	for layer in layers:
@@ -136,7 +156,7 @@ func shade_canopy() -> void:
 func match_leaves_to_feathers() -> void:
 	var left := PackedVector4Array()
 	var right := PackedVector4Array()
-	for i in range(0, phoenix.points.size(), 2):
+	for i in range(0, phoenix.vane_vertices, 2):
 		var p := (phoenix.points[i] + phoenix.points[i + 1]) * 0.5
 		var rig := phoenix.parameters[i]
 		# The integer is the body part. Its fraction carries the phase of this
@@ -244,6 +264,34 @@ func limb(knots: Array[Vector2], width: float, start: float, end: float, id: int
 			strand.append(line[i] + axis.orthogonal() * width * profile[i] * fork * offset * (1.0 - t))
 		var gold := rng.randf() > 0.36
 		stroke(strand, rng.randf_range(0.9, 2.8), 0.27, start, end, id, Stroke.SILK, 1.0 if gold else 0.0, rng.randf_range(0.52, 0.99), depths, line)
+	if id >= 0:
+		snow_ridge(line, width, start, end, id)
+	pass
+
+
+## Lay a separate strip on the upward-facing part of each bough. It shares
+## the bark's knots and age. The same winter front moves through both layers.
+func snow_ridge(path: PackedVector2Array, width: float, start: float, end: float, id: int) -> void:
+	var last := path.size() - 1
+	for i in range(last + 1):
+		var t := float(i) / float(last)
+		var normal := (path[mini(i + 1, last)] - path[maxi(i - 1, 0)]).normalized().orthogonal()
+		if normal.y > 0.0:
+			normal = -normal
+		var exposure := smoothstep(0.46, 0.88, -normal.y) * smoothstep(0.12, 0.32, t)
+		var bark := 0.5 * lerpf(width, 0.8, t) * swell(start, id, t) * smoothstep(0.0, 0.21, t)
+		var top := path[i] + normal * bark
+		var drift := 0.74 + 0.18 * cos(top.x * 0.118 + id) + 0.08 * sin(top.x * 0.43)
+		var radius := drift * (2.35 + 0.15 * bark) * exposure
+		var color := Color(float(Stroke.SNOW) / 255.0, 0.0, t, exposure)
+		var data := Vector4(radius, 0.0, lerpf(start, end, t), id)
+		var anchor := Vector4(top.x, top.y, 0.0, 0.0)
+		wood.destinations.append(anchor)
+		wood.destinations.append(anchor)
+		if i < last:
+			wood.quad(wood.points.size())
+		wood.push(top + Vector2.UP * (radius * 1.58 + 1.4), Vector2(-radius - 1.4, t), color, data)
+		wood.push(top + Vector2.DOWN * (radius * 0.42 + 1.4), Vector2(radius + 1.4, t), color, data)
 	pass
 
 
@@ -294,6 +342,28 @@ func tassel(origin: Vector2, length: float, start: float, id: int, tint: float) 
 		var point := path[roundi(t * 8.0)] + Vector2(rng.randfn(0.0, 4.0), rng.randf_range(-4.0, 4.0))
 		mark(point, Motif.LEAF, (1.0 - t) * 6.5 + 1.5, rng.randf_range(0.65, 2.65), start + t * 0.14, id, tint, 0.78)
 	mark(end, Motif.BUD, 9.0, 0.0, start + 0.14, id, 1.0, 0.7)
+	if length > 69.0 and absf(origin.x) > 81.0 and end.y < -249.0:
+		wisteria(path, length, start, id)
+	pass
+
+
+## Alternate blossoms on an existing tassel. Emit from the tip up to the
+## bough so each overhanging pair shades the smaller buds immediately below.
+func wisteria(path: PackedVector2Array, length: float, start: float, id: int) -> void:
+	var saved := rng.state
+	var tone := rng.randf()
+	var count := roundi(length / 4.6)
+	for j in range(count, 0, -1):
+		var t := (j - rng.randf_range(0.0, 0.65)) / count
+		var span := t * float(path.size() - 1)
+		var k := mini(path.size() - 2, floori(span))
+		var p := path[k].lerp(path[k + 1], span - k)
+		var side := -1.0 if j % 2 == 0 else 1.0
+		var fullness := 0.77 + 0.28 * sin(t * PI) - 0.49 * t
+		var size := rng.randf_range(5.9, 11.3) * fullness * (0.81 + 0.30 * tone)
+		p.x += side * size * rng.randf_range(0.15, 1.13)
+		mark(p, Motif.WISTERIA, size, side * t, start + t * 0.14, id, tone, 0.96)
+	rng.state = saved
 	pass
 
 

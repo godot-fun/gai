@@ -14,6 +14,8 @@ const int TWIG = 2;
 const int THREAD = 3;
 const int PENDANT = 4;
 const int WISP = 5;
+const int SNOW = 6;
+varying vec4 foliage_cycle;
 
 varying flat int kind;
 varying vec3 dye;
@@ -37,6 +39,7 @@ void vertex() {
 	int limb = int(CUSTOM0.w);
 	event = limb < 0 ? vec4(-1.0) : calls[max(0, limb)];
 	light = signal_at(arrival, event);
+	foliage_cycle = seasons(season_delay(CUSTOM1.xy)) * (1.0 - smoothstep(0.0, 0.76, finish));
 	if (growth < arrival + 0.123 && (kind == BARK || kind == SILK || kind == TWIG)) {
 		float span = limb < 0 ? 0.121 : 0.072;
 		float thicken = smoothstep(-0.008, span, growth - arrival);
@@ -50,6 +53,12 @@ void vertex() {
 		VERTEX = path.xy + vec2(-tangent.y, tangent.x) * UV.x;
 		depth = path.z;
 		dye.z *= smoothstep(-0.81, -0.36, depth) * smoothstep(0.0, 0.10, UV.y) * (1.0 - smoothstep(0.66, 1.0, UV.y));
+	} else if (kind == SNOW) {
+		float cover = smoothstep(0.16, 0.98, foliage_cycle.w) * smoothstep(0.06, 0.19, growth - arrival);
+		VERTEX = mix(CUSTOM1.xy, VERTEX, cover);
+		radius *= cover;
+		UV.x *= cover;
+		dye.z *= cover;
 	} else if (kind == PENDANT) {
 		VERTEX.x += swing(CUSTOM0.w) * UV.y;
 	}
@@ -119,8 +128,20 @@ void fragment() {
 		color = mix(jade(value), gold(value), dye.x);
 		color = mix(color, gold(1.0), energy * (0.28 * pulse + 0.65 * bead));
 		ink *= (0.24 + 0.55 * energy) * (thread + glimmer + spill * (0.24 + 0.68 * pulse) + bead * spill);
+	} else if (kind == SNOW) {
+		float top = 1.0 - smoothstep(-0.62, 0.84, UV.x / (radius + 0.01));
+		float glint = pow(0.5 + 0.5 * sin(surface.x * 1.7 - surface.y * 3.3 + seconds), 18.0);
+		vec3 ice = night ? vec3(0.29, 0.55, 0.77) : vec3(0.17, 0.36, 0.57);
+		color = mix(ice, vec3(0.92, 0.99, 1.0), min(1.0, 0.91 * top + 0.55 * glint));
 	} else if (kind == THREAD) {
 		ink *= 0.86 + 0.14 * cos(UV.y * 32.0 - seconds * 3.0);
+	}
+	if (kind <= THREAD) {
+		vec3 cold = mix(vec3(0.069, 0.19, 0.40), vec3(0.72, 0.96, 1.0), clamp(shine, 0.0, 1.0));
+		color = mix(color, cold, foliage_cycle.w * (kind == TWIG ? 0.87 : 0.47));
+		vec3 russet = color * vec3(1.08, 0.62, 0.48) + vec3(0.28, 0.034, 0.016);
+		color = mix(color, russet, foliage_cycle.z * 0.63);
+		color = mix(color, color.bgr * vec3(1.18, 0.62, 1.04) + vec3(0.12, 0.07, 0.17), foliage_cycle.x * 0.32);
 	}
 	if (growth < 1.32) {
 		float tip = bell((growth - arrival - 0.036) * 19.0);

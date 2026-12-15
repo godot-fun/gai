@@ -5,7 +5,7 @@ extends "TreeMesh.gd"
 ## shader articulates this one surface at the shoulders, elbows and wrists.
 
 enum Part { BODY, WING, TAIL, CREST }
-enum Ink { PRIMARY, COVERT, PLUME, SILK, BLADE, JEWEL, FACE, EYE, IRIS }
+enum Ink { PRIMARY, COVERT, PLUME, SILK, BLADE, JEWEL, FACE, EYE, IRIS, WAKE }
 
 const FINGERS := [
 	Vector2(480, 338), Vector2(552, 321), Vector2(608, 287), Vector2(644, 240),
@@ -18,6 +18,8 @@ var rng := RandomNumberGenerator.new()
 var part := Part.BODY
 var side := 1.0
 var depth := 0.0
+var tips := PackedInt32Array()
+var vane_vertices := 0
 
 
 func build() -> void:
@@ -30,6 +32,8 @@ func build() -> void:
 	side = 1.0
 	body()
 	head()
+	vane_vertices = points.size()
+	draw_wakes()
 	pass
 
 
@@ -45,6 +49,8 @@ func wing() -> void:
 		var tip := end - Vector2(94.0, 142.0 - 160.0 * t)
 		var heat := 0.7 if i % 4 == 0 else 0.11 + 0.45 * (1.0 - t)
 		vane(origin, bend, tip, end, 21.5 + sin(t * PI) * 10.0, Ink.PRIMARY, heat, 24)
+		if i in [0, 2, 4, 7, 11]:
+			tips.append(points.size() - 2)
 		if i < 6:
 			vane(origin, bend + Vector2(0, 19), tip + Vector2(-20, 0), end + Vector2(28, 28), 1.2, Ink.SILK, 0.93, 26)
 	for i in range(13, -1, -1):
@@ -102,6 +108,8 @@ func tail() -> void:
 			var a := Vector2(274.0 - 208.0 * t, -111.0 + 40.0 * sin(i * 7.6))
 			var b := Vector2(29.0 + 113.0 * cos(i * 1.7), -449.0 + 158.0 * t)
 			vane(origin, a, b, end, 11.0 + t * 5.0, Ink.PLUME, 0.19 if i % 3 != 0 else 0.73, 40)
+			if i in [0, 3, 6]:
+				tips.append(points.size() - 2)
 			for k in range(2):
 				var bend := b + Vector2(k * 115.0 - 52.0, -9.0 - k * 49.0)
 				vane(origin, a * (1.21 - 0.16 * k), bend, end + Vector2(85.0 * (1.0 - t), 33.0 - t * 71.0), 0.87 + 0.19 * k, Ink.SILK, 0.89, 43)
@@ -200,4 +208,25 @@ func vane(a: Vector2, b: Vector2, c: Vector2, d: Vector2, width: float, ink: Ink
 			quad(points.size())
 		push((center - normal) * flip, Vector2(-pad, t), color, data)
 		push((center + normal) * flip, Vector2(pad, t), color, data)
+	pass
+
+
+## Each ribbon samples the recent path of a single primary or tail plume.
+## Put its triangles behind the opaque vanes without a second draw call.
+func draw_wakes() -> void:
+	const STEPS := 52
+	var vanes := indices
+	indices = PackedInt32Array()
+	for index in tips:
+		var color := colors[index]
+		color.r = float(Ink.WAKE) / 255.0
+		var rig := parameters[index]
+		var tip := (points[index] + points[index + 1]) * 0.5
+		for j in range(STEPS + 1):
+			var t := float(j) / STEPS
+			if j < STEPS:
+				quad(points.size())
+			push(tip, Vector2(-1.0, t), color, rig)
+			push(tip, Vector2(1.0, t), color, rig)
+	indices.append_array(vanes)
 	pass

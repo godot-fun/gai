@@ -1,6 +1,7 @@
 // Design units are relative to the foot of the tree. Identical displacement on
 // coincident points keeps stems, tassels and the tips of branches joined.
 uniform float seconds;
+uniform float year_phase; // 0 spring, 1 summer, 2 autumn, 3 winter
 uniform float landing;
 uniform float growth;
 uniform float launch;
@@ -13,7 +14,9 @@ uniform bool night = true;
 uniform vec3 accent : source_color;
 uniform vec4 calls[12]; // state, age, time since result, pond impact x
 
-const float DROP_TIME = 0.63;
+uniform float drop_time;
+uniform float leap_time;
+uniform vec4 leap; // launch time, takeoff x, landing x, palette sign
 const float FLIGHT_TIME = 0.84;
 const vec2 MOON_CENTER = vec2(488.0, -635.0);
 const float INNER_RING = 98.0;
@@ -31,6 +34,17 @@ vec2 moon_center() {
 
 float moon_scale() {
 	return 1.0 + 0.46 * moon_rise();
+}
+
+// A moving front crosses the crown, with a slight delay between neighboring
+// twigs. Adjacent weights sum to one, including the transition through New Year.
+vec4 seasons(float offset) {
+	vec4 days = vec4(year_phase + offset + 2.0) - vec4(0.0, 1.0, 2.0, 3.0);
+	return 1.0 - smoothstep(vec4(0.24), vec4(0.76), abs(mod(days, 4.0) - 2.0));
+}
+
+float season_delay(vec2 p) {
+	return 0.00028 * p.x - 0.00014 * (p.y + 398.0) + 0.039 * sin(0.012 * p.x - p.y * 0.017);
 }
 
 vec3 jade(float t) {

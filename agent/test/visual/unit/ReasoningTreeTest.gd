@@ -24,14 +24,14 @@ func layout_is_centered_and_fits_test() -> void:
 func geometry_has_valid_interleaved_attributes_test() -> void:
 	var geometry := Geometry.new()
 	geometry.grow()
-	for batch: Geometry.Batch in [geometry.wood, geometry.foliage, geometry.phoenix]:
+	for batch: Geometry.Batch in [geometry.wood, geometry.foliage, geometry.phoenix, geometry.landscape, geometry.koi]:
 		var count := batch.points.size()
 		assert(count > 0)
 		assert(batch.colors.size() == count)
 		assert(batch.parameters.size() == count)
 		assert(batch.uvs.size() == count)
 		assert(not batch.indices.is_empty() and batch.indices.size() % 3 == 0)
-		if batch != geometry.phoenix:
+		if batch == geometry.wood or batch == geometry.foliage:
 			assert(batch.destinations.size() == count)
 			for anchor in batch.destinations:
 				assert(anchor.is_finite())
@@ -44,7 +44,7 @@ func geometry_has_valid_interleaved_attributes_test() -> void:
 			if batch == geometry.phoenix:
 				assert(data.x <= Geometry.Plumage.Part.CREST and absf(data.z) == 1.0)
 				assert(data.w >= 0.0 and data.w <= 1.0)
-			else:
+			elif batch == geometry.wood or batch == geometry.foliage:
 				assert(data.z >= 0.0 and data.z <= 1.55)
 				assert(data.w >= -1.0 and data.w < Geometry.BOUGH_COUNT)
 		var mesh := batch.bake()
@@ -57,7 +57,7 @@ func leaves_target_real_feathers_on_their_own_side_test() -> void:
 	var geometry := ReasoningTree.grow_tree()
 	var bird := geometry.phoenix
 	var shafts: Dictionary[Vector4, bool] = {}
-	for i in range(0, bird.points.size(), 2):
+	for i in range(0, bird.vane_vertices, 2):
 		var p := (bird.points[i] + bird.points[i + 1]) * 0.5
 		var rig := bird.parameters[i]
 		shafts[Vector4(p.x, p.y, rig.x + rig.w * 0.5, rig.y)] = true
@@ -75,6 +75,29 @@ func leaves_target_real_feathers_on_their_own_side_test() -> void:
 			assert(absf(uv.x) >= 1.0 and absf(uv.y) >= 1.0 and absf(uv.x) <= 3.0 and absf(uv.y) <= 3.0)
 			assert(uv.sign() == Vector2(1 if j % 2 else -1, 1 if j >= 2 else -1))
 	assert(sides.size() == 2)
+	pass
+
+
+func flight_trails_attach_to_real_feather_tips_test() -> void:
+	var bird := Geometry.Plumage.new()
+	bird.build()
+	var tips: Dictionary[Vector4, bool] = {}
+	for i in range(0, bird.vane_vertices, 2):
+		if bird.uvs[i].y == 1.0:
+			var p := (bird.points[i] + bird.points[i + 1]) * 0.5
+			var rig := bird.parameters[i]
+			tips[Vector4(p.x, p.y, rig.x, rig.w)] = true
+	var left := false
+	var right := false
+	for i in range(bird.vane_vertices, bird.points.size(), 2):
+		assert(roundi(bird.colors[i].r * 255.0) == Geometry.Plumage.Ink.WAKE)
+		var p := bird.points[i]
+		var rig := bird.parameters[i]
+		assert(tips.has(Vector4(p.x, p.y, rig.x, rig.w)))
+		assert(bird.points[i + 1] == p and bird.parameters[i + 1] == rig)
+		left = left or p.x < 0.0
+		right = right or p.x > 0.0
+	assert(left and right)
 	pass
 
 
@@ -119,6 +142,113 @@ func growth_begins_at_impact_independent_of_frame_rate_test() -> void:
 	tree.on_agent_start(2)
 	tree._process(ReasoningTree.LANDING_TIME + 0.1)
 	assert(is_equal_approx(tree.growth, early))
+	tree.free()
+	pass
+
+
+func year_follows_elapsed_time_and_freezes_for_the_flight_test() -> void:
+	var tree := ReasoningTree.new()
+	tree.on_agent_start(1)
+	tree._process(ReasoningTree.LANDING_TIME)
+	assert(tree.year_phase == 0.0)
+	tree._process(2.41 * ReasoningTree.SEASON_SECONDS)
+	assert(is_equal_approx(tree.year_phase, 2.41) and tree.turn_index == 0)
+	tree.on_turn_start(1)
+	tree._process(1.72 * ReasoningTree.SEASON_SECONDS)
+	assert(is_equal_approx(tree.year_phase, 0.13) and tree.turn_index == 1)
+	tree.on_agent_end(1, "")
+	tree._process(ReasoningTree.BLOOM_SECONDS)
+	assert(is_equal_approx(tree.year_phase, 0.13))
+	tree.on_agent_start(2)
+	assert(tree.year_phase == 0.0)
+	tree.free()
+	pass
+
+
+func winter_ridges_and_summer_flowers_follow_the_branches_test() -> void:
+	var geometry := ReasoningTree.grow_tree()
+	var ridges := {}
+	for i in range(0, geometry.wood.points.size(), 2):
+		if roundi(geometry.wood.colors[i].r * 255.0) != Geometry.Stroke.SNOW:
+			continue
+		var ridge := geometry.wood.parameters[i]
+		var top := geometry.wood.destinations[i].y
+		assert(geometry.wood.points[i].y < top and geometry.wood.points[i + 1].y > top)
+		if ridge.x > 0.0:
+			ridges[int(ridge.w)] = true
+	assert(ridges.size() == Geometry.BOUGH_COUNT)
+	var sprays := 0
+	for i in range(0, geometry.foliage.points.size(), 4):
+		if roundi(geometry.foliage.colors[i].r * 255.0) == Geometry.Motif.WISTERIA:
+			sprays += 1
+			assert(absf(geometry.foliage.parameters[i].y) <= 1.0)
+			for tip in geometry.flowers:
+				assert(geometry.foliage.points[i].distance_to(tip) > 38.0)
+	assert(sprays > 0)
+	pass
+
+
+func fast_tool_leap_starts_at_the_first_impact_test() -> void:
+	var tree := ReasoningTree.new()
+	tree.flowers = ReasoningTree.grow_tree().flowers
+	var delay := ReasoningTree.LANDING_TIME + ReasoningTree.TOOL_GROWTH / ReasoningTree.INTRO_SPEED
+	var hit := delay + ReasoningTree.MIN_TOOL_TIME + ReasoningTree.DROP_TIME
+	for i in range(Geometry.BOUGH_COUNT):
+		tree.on_agent_start(1)
+		for j in range(i + 1):
+			tree.on_tool_execution_start(1, str(j), "read", {})
+		tree.on_tool_execution_end(1, str(i), "read", AgentToolResult.ok("ok"))
+		tree._process(hit - 0.02)
+		assert(tree.leap == Vector4.ZERO)
+		tree._process(0.09)
+		assert(is_equal_approx(tree.leap.x, hit))
+		assert(tree.leap.y == tree.flowers[i].x and tree.leap.w == 1.0)
+		assert(signf(tree.leap.z) == signf(tree.leap.y))
+		assert(absf(tree.leap.z) > 70.0 and absf(tree.leap.z) < Geometry.SPAN.x * 0.46)
+	tree.free()
+	pass
+
+
+func a_burst_has_one_leap_and_no_delayed_replays_test() -> void:
+	var tree := ReasoningTree.new()
+	tree.flowers = PackedVector2Array([Vector2(-550, -162), Vector2(480, -154), Vector2(-229, -270)])
+	tree.on_agent_start(1)
+	tree._process(2.0)
+	for i in range(2):
+		tree.on_tool_execution_start(1, str(i), "read", {})
+		tree.on_tool_execution_end(1, str(i), "read", AgentToolResult.ok("ok"))
+		tree._process(0.12)
+	tree._process(1.0)
+	var first := tree.leap
+	assert(first.y == tree.flowers[0].x and first.w == 1.0)
+	tree._process(ReasoningTree.LEAP_INTERVAL + 1.0)
+	assert(tree.leap == first)
+	tree.on_tool_execution_start(2, "2", "read", {})
+	tree.on_tool_execution_end(2, "2", "read", AgentToolResult.ok("ok"))
+	tree._process(1.5)
+	assert(tree.leap.w == -1.0 and tree.leap.y == tree.flowers[2].x)
+	tree.on_session_detached(1)
+	assert(tree.koi_session == 2 and tree.leap.w == -1.0)
+	tree.on_session_detached(2)
+	assert(tree.leap == Vector4.ZERO)
+	tree.free()
+	pass
+
+
+func failed_or_closing_calls_do_not_launch_fish_test() -> void:
+	var tree := ReasoningTree.new()
+	tree.flowers = PackedVector2Array([Vector2(-558, -168)])
+	tree.on_agent_start(1)
+	tree.on_tool_execution_start(1, "a", "read", {})
+	tree.on_tool_execution_end(1, "a", "read", AgentToolResult.error("failed"))
+	tree._process(4.0)
+	assert(tree.leap == Vector4.ZERO)
+	tree.on_agent_start(2)
+	tree.on_tool_execution_start(2, "b", "read", {})
+	tree.on_tool_execution_end(2, "b", "read", AgentToolResult.ok("ok"))
+	tree.on_agent_end(2, "")
+	tree._process(4.0)
+	assert(tree.leap == Vector4.ZERO)
 	tree.free()
 	pass
 
@@ -446,7 +576,7 @@ func hidden_effect_stops_advancing_test() -> void:
 	tree.on_agent_start(1)
 	tree.set_visual_visible(false, false)
 	tree._process(3.0)
-	assert(tree.visual_time == 0.0 and tree.growth == 0.0)
+	assert(tree.visual_time == 0.0 and tree.growth == 0.0 and tree.year_phase == 0.0)
 	tree.free()
 	pass
 
@@ -513,11 +643,18 @@ func stage_handles_events_during_mesh_construction_test() -> void:
 	assert(tree.stage.size.x <= 2560 and tree.stage.size.y <= 1600)
 	assert(tree.image.texture == tree.stage.get_texture())
 	assert(tree.phoenix.mesh != null and not tree.phoenix.visible)
+	assert(tree.koi.mesh != null and not tree.koi.visible)
 	tree._process(0.05)
 	assert(tree.call_states[0].x == ReasoningTree.BranchState.RUNNING)
 	tree._process(2.4)
 	assert(tree.call_states[0].x == ReasoningTree.BranchState.FAILED)
 	assert(tree.call_states[0].z > 0.0 and tree.call_states[0].w == tree.flowers[0].x)
+	tree.on_tool_execution_start(1, "b", "read", {})
+	tree.on_tool_execution_end(1, "b", "read", AgentToolResult.ok("ok"))
+	tree._process(ReasoningTree.MIN_TOOL_TIME + ReasoningTree.DROP_TIME + 0.05)
+	assert(tree.koi.visible and tree.water.get_shader_parameter("leap") == tree.leap)
+	tree._process(ReasoningTree.LEAP_TIME * 2.0)
+	assert(not tree.koi.visible)
 	tree.on_agent_end(1, "")
 	tree._process(0.31)
 	assert(not tree.phoenix.visible)
@@ -528,6 +665,7 @@ func stage_handles_events_during_mesh_construction_test() -> void:
 	assert(tree.framed_area == area)
 	tree.on_agent_start(2)
 	assert(tree.framed_area != area and tree.call_states[0] == Vector4.ZERO)
+	assert(tree.leap == Vector4.ZERO and tree.water.get_shader_parameter("leap") == Vector4.ZERO)
 	assert(tree.image.get_rect() == tree.framed_area and not tree.phoenix.visible)
 	await tree.on_agent_end(2, "Stopped")
 	tree._process(ReasoningTree.BLOOM_SECONDS)

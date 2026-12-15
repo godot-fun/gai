@@ -40,9 +40,14 @@ vec4 disturbances(vec2 p, inout vec2 slope) {
 		glow += vec4(gold(0.97), 1.0) * wavelet(p, seed_age, 376.0, 1.0, slope);
 	}
 	if (abs(p.y) < 34.0) {
+		float dive = seconds - leap.x - leap_time;
+		if (leap.w != 0.0 && dive >= 0.0 && dive < 1.32) {
+			float splash = wavelet(p - vec2(leap.z, 0.0), dive, 190.0, 0.87, slope);
+			glow += vec4(leap.w > 0.0 ? gold(0.99) : jade(0.96), 1.0) * splash * (1.0 - smoothstep(0.3, 0.85, finish));
+		}
 		for (int i = 0; i < 12; ++i) {
 			vec4 event = calls[i];
-			float t = event.z - DROP_TIME;
+			float t = event.z - drop_time;
 			if (t >= 0.0 && t < 1.32) {
 				float strength = wavelet(p - vec2(event.w, 0.0), t, 159.0, 1.0, slope);
 				glow += vec4(event.x > 2.5 ? ember() : gold(0.96), 1.0) * strength;
