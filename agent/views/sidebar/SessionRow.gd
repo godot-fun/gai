@@ -264,6 +264,14 @@ func close_rename_field() -> void:
 # Drag & drop — the sidebar binds the drag callbacks (see SessionRowDrag)
 # ---------------------------------------------------------------------------
 
+## [constant Node.NOTIFICATION_DRAG_END] reaches every node, not only the dragged one, so the row
+## reports its own end and the drag controller picks the one it is holding.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_DRAG_END:
+		AgentEvents.events.session_drag_ended.emit(session_id)
+	pass
+
+
 ## Row padding, title and close button are all drag handles and drop targets.
 func bind_drag_forwarding(get_data: Callable, can_drop: Callable, drop: Callable) -> void:
 	for host: Control in [self, title_button, delete_button]:

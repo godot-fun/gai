@@ -9,9 +9,8 @@ extends RefCounted
 
 var pinned_header: Label
 var pinned_list: VBoxContainer
-## Hollow slot shown while nothing is pinned; also the drop target for pinning a row.
-var pinned_placeholder: PanelContainer
-var pinned_placeholder_label: Label
+## Hint slot shown while nothing is pinned; also the drop target for pinning a row.
+var pinned_placeholder: Label
 var pinned_separator: HSeparator
 var unpinned_header: Label
 var unpinned_list: VBoxContainer
@@ -36,7 +35,7 @@ func setup(
 	p_session_list_scroll: ScrollContainer,
 	p_new_session_button: Button,
 	p_sidebar_panel: PanelContainer,
-	p_pinned_placeholder: PanelContainer
+	p_pinned_placeholder: Label
 ) -> void:
 	pinned_header = p_pinned_header
 	pinned_list = p_pinned_list
@@ -47,7 +46,6 @@ func setup(
 	new_session_button = p_new_session_button
 	sidebar_panel = p_sidebar_panel
 	pinned_placeholder = p_pinned_placeholder
-	pinned_placeholder_label = pinned_placeholder.get_node(^"PlaceholderLabel") as Label
 	session_row_drag.setup(session_rows, pinned_list, unpinned_list)
 
 	new_session_button.pressed.connect(on_new_session_pressed)
@@ -127,7 +125,7 @@ func apply_theme() -> void:
 	pinned_header.add_theme_color_override("font_color", Colors.secondary_text)
 	unpinned_header.add_theme_color_override("font_color", Colors.secondary_text)
 	pinned_separator.add_theme_stylebox_override("separator", SessionSidebarTheme.pinned_separator())
-	SessionSidebarTheme.apply_pinned_placeholder(pinned_placeholder, pinned_placeholder_label)
+	SessionSidebarTheme.apply_pinned_placeholder(pinned_placeholder)
 	# Keep the dense session list quieter than the main chat history.
 	ScrollBarStyle.apply(session_list_scroll.get_v_scroll_bar(), ScrollBarStyle.Thickness.LG)
 	SessionSidebarTheme.apply_new_session_button(new_session_button)
@@ -140,7 +138,7 @@ func apply_locale() -> void:
 	pinned_header.text = I18n.t("agent.sidebar.pinned")
 	unpinned_header.text = I18n.t("agent.sidebar.chats")
 	new_session_button.text = I18n.t("agent.sidebar.new_session")
-	pinned_placeholder_label.text = I18n.t("agent.sidebar.pinned_placeholder")
+	pinned_placeholder.text = I18n.t("agent.sidebar.pinned_placeholder")
 	for row: SessionRow in session_rows.values():
 		row.apply_locale()
 	pass
@@ -222,10 +220,21 @@ func sync_sections() -> void:
 	pinned_separator.visible = has_pinned and has_unpinned
 	# An empty Pinned section has no row to drop on — the placeholder slot stands in for one.
 	pinned_placeholder.visible = not has_pinned
-	pinned_placeholder.custom_minimum_size = Vector2(0, ControlSize.lg)
+	pinned_placeholder.custom_minimum_size = Vector2(0, row_slot_height())
 	# An empty Chats list has no row hit target — keep a small drop pad when unpinning is possible.
 	unpinned_list.custom_minimum_size = Vector2(0, ControlSize.lg) if has_pinned and not has_unpinned else Vector2.ZERO
 	pass
+
+
+## Height of a chat row, so the empty Pinned slot is exactly as tall as the rows it stands in for.
+## Measured from a live row instead of restating its font + padding metrics here; falls back to a
+## control tier while no row exists yet.
+func row_slot_height() -> int:
+	for list: VBoxContainer in [pinned_list, unpinned_list]:
+		for child in list.get_children():
+			if child is SessionRow:
+				return int(round((child as SessionRow).get_combined_minimum_size().y))
+	return ControlSize.lg
 
 
 # ---------------------------------------------------------------------------
@@ -247,12 +256,16 @@ func remove_row(session_id: int) -> void:
 	var row: SessionRow = session_rows.get(session_id)
 	if row == null:
 		return
+	# A deleted row can be the one in flight — release the drag slot before it is freed.
+	if row == session_row_drag.dragged_row:
+		session_row_drag.end_drag()
 	row.queue_free()
 	session_rows.erase(session_id)
 	pass
 
 
 func clear() -> void:
+	session_row_drag.end_drag()
 	for list: VBoxContainer in [pinned_list, unpinned_list]:
 		for child in list.get_children():
 			list.remove_child(child)
@@ -278,6 +291,10 @@ func on_new_session_pressed() -> void:
 
 
 func on_session_row_pressed(session_id: int) -> void:
+	# Hiding the dragged row at drag start makes its pressed button emit `pressed` — a drag is not a
+	# click, so the row it just picked up must neither be renamed nor re-selected.
+	if session_row_drag.is_dragging():
+		return
 	# Clicking the chat that is already open starts renaming it instead of re-opening it.
 	if AgentSessionManager.is_active(session_id):
 		begin_rename(session_id)
@@ -287,6 +304,10 @@ func on_session_row_pressed(session_id: int) -> void:
 
 
 func on_session_delete_pressed(session_id: int) -> void:
+	# Same reason as [method on_session_row_pressed]: dragging out of the close button must not
+	# delete the session.
+	if session_row_drag.is_dragging():
+		return
 	AgentSessionManager.delete_session(session_id)
 	pass
 
