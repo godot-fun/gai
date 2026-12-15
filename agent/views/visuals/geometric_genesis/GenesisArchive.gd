@@ -149,7 +149,9 @@ func _draw() -> void:
 		var fade := 1.0
 		var growth := 1.0
 		if seal == effect.outgoing:
-			fade = smoothstep(0.54, GeometricGenesis.LANDING, effect.focus.growth)
+			# The moving cameo must reach its slot before the stationary copy appears.
+			var start := 0.704 if effect.drawing.cameos.has_pose(seal) else 0.54
+			fade = smoothstep(start, GeometricGenesis.LANDING, effect.focus.growth)
 		elif effect.outgoing != null and seal.turn > effect.outgoing.turn:
 			var t := arrival(effect.outgoing.turn, seal.turn, effect.focus)
 			fade = smoothstep(0.01, 0.75, t)

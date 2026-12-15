@@ -6,6 +6,7 @@ uniform vec2 span;
 uniform vec3 last_dye : source_color;
 uniform vec3 last_shadow : source_color;
 uniform vec4 last_form;
+uniform vec4 last_cue;
 uniform float reveal;
 uniform float detail;
 uniform bool failed;
@@ -21,7 +22,7 @@ float graduation(float a, float r, float ticks, float len, float at) {
 }
 
 
-// Project each knot onto both rulers. The spectrum and beat follow the
+// Project each proof onto both rulers. The spectrum and beat follow the
 // current winding. The two reflected bundles carry a pulse out to each wing.
 vec4 projection(vec2 p, float extent, float width, float opening) {
 	float side = sign(p.x);
@@ -88,7 +89,7 @@ vec4 bezel(float r, float a, float iris, float px, float show, float opening) {
 	float flare = pow(lamp, 17.0);
 	float brush = 0.5 + 0.5*cos(3.0*angle + 0.18*motion - 0.6);
 	float d = (r - iris*radius) / px;
-	float gate = smoothstep(0.16, 0.55, opening);
+	float gate = smoothstep(0.16, 0.55, opening)*max(inspection,smoothstep(0.31,0.67,finish));
 	float outer = (r - 0.974*radius) / px;
 	float facet = (0.17 + 0.42*brush + 0.41*flare);
 	float engrave = stroke(outer, 0.48)*(0.21 + 0.52*lamp);
@@ -114,8 +115,8 @@ vec4 bezel(float r, float a, float iris, float px, float show, float opening) {
 vec4 corona(float u, float angle, float opening) {
 	float blend = smoothstep(0.0, 0.62, activity.x);
 	float spin = angle - 0.092*motion - 0.4*finish;
-	float before = (last_form.x - last_form.y)*(spin - last_form.w);
-	float after = (form.x - form.y)*(spin - form.w);
+	float before = last_cue.z*(spin-last_cue.y);
+	float after = cue.z*(spin-cue.y);
 	float lobe = 0.5 + 0.5*mix(cos(before - 0.46), cos(after - 0.46), blend);
 	float caustic = 0.5 + 0.5*cos(24.0*angle + 0.31*motion + 1.7*mix(sin(before), sin(after), blend));
 	float shaft = 0.5 + 0.5*sin(96.0*angle - 0.42*motion + 2.0*sin(11.0*angle));
@@ -128,7 +129,7 @@ vec4 corona(float u, float angle, float opening) {
 	return vec4(gold*metal + fog*mist, gold + fog) * veil;
 }
 
-// Nested ripples cross where the new hem locks into the instrument.
+// Nested ripples meet the moving components.
 // An echo contracts towards the first reflection at each lobe.
 vec4 resonance(float u, float angle, float px) {
 	float g = activity.x;
@@ -137,14 +138,14 @@ vec4 resonance(float u, float angle, float px) {
 	peak *= (1.0-smoothstep(0.0,0.32,finish))*stroke_scale;
 	float n = form.x-form.y;
 	float phase = n*(angle-form.w-0.092*motion);
-	vec2 contact = contact_at(angle);
+	vec2 contact = contact_at(u*polar(angle));
 	float lobe = contact.y;
 	float sharp = pow(lobe, 6.0);
-	float gap = u-contact.x;
+	float gap = -contact.x;
 	float d = gap * radius / px;
 	float spread = 0.14 - 0.13*lobe;
-	if (entrance.x == ELLIPSE || entrance.x == NESTED || entrance.x == SPIRAL) {
-		spread = 2.0*(contact.x - 0.165 - (g - 0.427)*3.55);
+	if (cue.x == RIPPLE || cue.x == ASCEND || cue.x == EQUATOR) {
+		spread = 0.124 + 0.106*sin(3.0*angle+cue.y);
 	}
 	float echo = (gap+spread)*radius/px;
 	float caustic = (gap+0.55*spread)*radius/px;
@@ -230,6 +231,7 @@ void fragment() {
 		float sweep = pow(0.5 + 0.5*cos(angle*3.0 - motion*1.25), 9.0);
 		gilt += stroke(r - 0.955*radius, 0.62*px) * sweep * 0.72;
 		float iris = 0.169 + inspection*0.18 + 0.17*smoothstep(0.41, 0.86, finish);
+		float lens = max(inspection, smoothstep(0.31,0.67,finish));
 		frame = bezel(r, a, iris, px, show, reveal) + corona(u, angle, reveal);
 		if (detail > 0.0) {
 			float band = 0.5 + 0.5*sin(12.0*angle - 0.48*motion);
@@ -238,7 +240,7 @@ void fragment() {
 		}
 		inst *= show;
 		gilt *= show;
-		float bloom = smoothstep(0.02, 0.56, activity.x);
+		float bloom = smoothstep(0.02, 0.56, activity.x)*lens;
 		float core = radius * (iris + 0.010 + 0.012*sin(1.15*motion));
 		gilt += stroke(r - core, 0.53*px) * bloom * (0.31 + 0.29*sin(3.0*angle + motion));
 		inst += graduation(-phase, r, 12.0, 4.1*px, core+1.7*px) * 0.52*bloom;

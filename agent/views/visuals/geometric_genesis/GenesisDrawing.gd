@@ -5,6 +5,8 @@ extends Node2D
 const Curves := preload("GenesisCurves.gd")
 const Silk := preload("GenesisSilk.gd")
 const Archive := preload("GenesisArchive.gd")
+const Cameos := preload("GenesisCameos.gd")
+const DRAFT := preload("Draft.gdshader")
 const RELAY := preload("Relay.gdshader")
 const BLUEPRINT := preload("Blueprint.gdshader")
 const RIBBON := preload("Filigree.gdshader")
@@ -14,35 +16,65 @@ const COMPASS := preload("Compass.gdshader")
 const BLOOM := preload("Bloom.gdshader")
 const COMPOSITE := preload("Composite.gdshader")
 const STRANDS := 28
+const PEN_COUNT := 30
+const FIBRE_COUNT := 1600
+const SPARK_COUNT := 780
+const BOUND_MOTES := 1350
+const DUST_COUNT := 2200
+const GALAXY_COUNT := 12600
+const STREAM_COUNT := 6100
+const M := GeometricGenesis.Sculpture
 const SEGMENTS := 864
+const DRAFT_ROWS := ceili(float(FIBRE_COUNT + SPARK_COUNT + STREAM_COUNT) / (SEGMENTS + 1))
+const DRAFT_SIZE := Vector2i(2 * (SEGMENTS + 1), PEN_COUNT + DRAFT_ROWS)
 const K := GeometricGenesis.GeometryKind
 # The continuous jade and gold of the instruments tie together changing inks.
 const DYES: Array[Color] = [
-	Color("1cffe9"), Color("afa0ff"), Color("ff417d"), Color("2bc7ff"),
+	Color("1cffe9"), Color("afa0ff"), Color("ff417d"), Color("32d9fc"),
 	Color("c750ff"), Color("ffbe4a"), Color("57ff9e"),
-	Color("f875df"), Color("b0ecff"), Color("ff653e"), Color("8c68ff"),
+	Color("f875df"), Color("b0ecff"), Color("ff653e"), Color("8c68ff"), Color("c3faff"),
+	Color("ffb6df"), Color("ff492c"),
 ]
 const SHADOWS: Array[Color] = [
-	Color("783aff"), Color("3b1bcc"), Color("8f12be"), Color("0b45cf"),
+	Color("783aff"), Color("3b1bcc"), Color("8f12be"), Color("411999"),
 	Color("3723d4"), Color("c81753"), Color("053199"),
-	Color("4632c8"), Color("1644ac"), Color("b1124c"), Color("291ec2"),
+	Color("4632c8"), Color("1644ac"), Color("b1124c"), Color("291ec2"), Color("1b41be"),
+	Color("af1756"), Color("661464"),
 ]
 const GLAZES: Array[Color] = [
-	Color("134fff"), Color("158cf8"), Color("ff6d53"), Color("1b7aff"),
+	Color("134fff"), Color("158cf8"), Color("ff6d53"), Color("1348e6"),
 	Color("dc347e"), Color("ff6726"), Color("0de784"),
-	Color("ff6551"), Color("0bb1d6"), Color("ffb832"), Color("ff64d4"),
+	Color("ff6551"), Color("0bb1d6"), Color("ffb832"), Color("ff64d4"), Color("3dbeff"),
+	Color("ff557f"), Color("ffdf83"),
 ]
 
+# Art direction in Sculpture order. A warm/cool change helps the eye
+# pick up the new silhouette before the previous one has fully faded.
+const INKS: Array[int] = [
+	0, 1, 2, 3, 4, 5, 6, 7,
+	8, 11, 10, 0, 1, 12, 3, 4,
+	5, 6, 7, 8, 0, 10, 3, 9,
+	2, 3, 4, 8, 6, 12, 8, 9,
+	0, 1, 2, 11, 4, 5, 9, 7,
+	8, 5, 10, 0, 1, 2, 13, 4,
+	5, 6, 3, 8, 12, 0, 10, 1,
+	2, 5, 6, 7, 9, 4, 8, 13,
+]
+
+var warmed := false
 var effect: GeometricGenesis
 var stage := SubViewport.new()
 var sheet := TextureRect.new()
 var archive := Archive.new()
+var cameos := Cameos.new()
 var silk := Silk.new()
 var echoes: Dictionary[Vector3i, Array] = {}
 var compass := ColorRect.new()
 var orbit_back := ColorRect.new()
 var orbit_front := ColorRect.new()
 var bloom := ColorRect.new()
+var drafting := SubViewport.new()
+var draft: ShaderMaterial
 var relay: MultiMeshInstance2D
 var blueprint: MultiMeshInstance2D
 var ribbon: MultiMeshInstance2D
@@ -58,6 +90,9 @@ var trace_from := Vector2.ZERO
 var trace_to := Vector2.ZERO
 var wave_radius := 0.0
 var lens := 0.0
+var exhibit: Silk
+var starlight: MultiMeshInstance2D
+var preview_seal: GeometricGenesis.GeometrySeal
 var finish_color: Color
 var blue: Color
 var jade: Color
@@ -75,7 +110,20 @@ func setup(owner_effect: GeometricGenesis) -> void:
 	effect.add_child(stage)
 	archive.setup(effect, stage)
 	silk.setup(stage, paint(Silk.SILK), paint(Silk.SILK))
+	stage.add_child(cameos)
 	stage.add_child(self)
+	draft = paint(DRAFT)
+	drafting.disable_3d = true
+	drafting.gui_disable_input = true
+	drafting.handle_input_locally = false
+	drafting.size = Vector2i(2, 2)
+	drafting.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	stage.add_child(drafting)
+	var plot := ColorRect.new()
+	plot.size = Vector2(DRAFT_SIZE)
+	plot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plot.material = draft
+	drafting.add_child(plot)
 
 	compass.material = paint(COMPASS)
 	compass.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -89,7 +137,7 @@ func setup(owner_effect: GeometricGenesis) -> void:
 	add_child(orbit_back)
 	add_child(archive)
 	var strip := strip_mesh()
-	blueprint = instances(strip, 30, BLUEPRINT)
+	blueprint = instances(strip, PEN_COUNT, BLUEPRINT)
 	ribbon = instances(strip, STRANDS, RIBBON)
 	transfer = instances(strip, STRANDS, RIBBON)
 	add_child(silk)
@@ -98,14 +146,23 @@ func setup(owner_effect: GeometricGenesis) -> void:
 	# One batch for fibres, sparks, pen tips and highlights. Each spoke
 	# can carry two tips and two highlights, including both star circuits.
 	var pairs := 2 * int(GeometricGenesis.SIDE_SEQUENCE.max())
-	var fibres := 1600
-	var sparks := 780
-	var groups := Vector3i(fibres, fibres + sparks, fibres + sparks + pairs)
+	var first_mote := FIBRE_COUNT + SPARK_COUNT
+	var groups := Vector3i(FIBRE_COUNT, first_mote, first_mote + pairs)
 	relay = instances(mote, groups.z + pairs, RELAY)
 	(relay.material as ShaderMaterial).set_shader_parameter("group_ends", groups)
-	dust = instances(mote, 2200, TRACERS)
+	dust = instances(mote, GALAXY_COUNT, TRACERS)
+	cameos.setup(silk.texture, dust)
 	live_dust = dust.material as ShaderMaterial
 	old_dust = paint(TRACERS)
+	for consumer: ShaderMaterial in [relay.material, blueprint.material, live_dust, old_dust]:
+		consumer.set_shader_parameter("paths", drafting.get_texture())
+		consumer.set_shader_parameter("pen_rows", PEN_COUNT)
+	draft.set_shader_parameter("pen_rows", PEN_COUNT)
+	for mat: ShaderMaterial in [live_dust, old_dust, draft]:
+		mat.set_shader_parameter("poses", silk.parts.texture)
+		mat.set_shader_parameter("first_mote", first_mote)
+		mat.set_shader_parameter("dust_count", DUST_COUNT)
+		mat.set_shader_parameter("bound_motes", BOUND_MOTES)
 
 	bloom.material = ShaderMaterial.new()
 	(bloom.material as ShaderMaterial).shader = BLOOM
@@ -137,7 +194,10 @@ func setup(owner_effect: GeometricGenesis) -> void:
 
 func reset() -> void:
 	sheet.visible = false
+	drafting.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	silk.reset()
+	cameos.release()
+	close_lens()
 	relay.visible = false
 	blueprint.visible = false
 	ribbon.visible = false
@@ -150,8 +210,12 @@ func reset() -> void:
 
 func release_surfaces() -> void:
 	sheet.visible = false
+	drafting.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	stage.size = Vector2i(2, 2)
+	drafting.size = Vector2i(2, 2)
 	silk.reset()
+	cameos.release()
+	close_lens()
 	archive.release()
 	pass
 
@@ -222,6 +286,7 @@ func fit_board() -> void:
 	bloom.size = bounds
 	(bloom.material as ShaderMaterial).set_shader_parameter("span", bounds / radius)
 	(bloom.material as ShaderMaterial).set_shader_parameter("stroke_scale", stroke_scale)
+	drafting.size = DRAFT_SIZE
 	silk.fit(radius)
 	for arc: ColorRect in [orbit_back, orbit_front]:
 		arc.size = Vector2(2.56, 2.06) * radius
@@ -243,19 +308,53 @@ func fit_board() -> void:
 	pass
 
 
+## The first real GL draw can compile several shader variants. Submit
+## those passes together during the empty lead-in, before a stroke moves.
+## Their opacity at zero travel is zero. Reuse the same targets and meshes.
+func warm_surfaces() -> void:
+	warmed = true
+	if effect.coordinate_reveal > 0.20:
+		return
+	silk.veil.set_shader_parameter("opacity", 0.0)
+	silk.position = center
+	var layers: Array[CanvasItem] = [relay, blueprint, ribbon, silk]
+	for layer in layers:
+		layer.visible = true
+	silk.loom.material_override = silk.current
+	silk.loom.multimesh.visible_instance_count = 1
+	silk.world.render_target_update_mode = SubViewport.UPDATE_ONCE
+	cameos.render_target_update_mode = SubViewport.UPDATE_ONCE
+	drafting.render_target_update_mode = SubViewport.UPDATE_ONCE
+	stage.render_target_update_mode = SubViewport.UPDATE_ONCE
+	await RenderingServer.frame_post_draw
+	if not is_inside_tree():
+		return
+	stage.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	if effect.focus == null or effect.focus.growth == 0.0:
+		for layer in layers:
+			layer.visible = false
+	pass
+
+
+func paint_theme(mat: ShaderMaterial, night: bool) -> void:
+	mat.set_shader_parameter("night", night)
+	mat.set_shader_parameter("accent", jade)
+	mat.set_shader_parameter("metal", gold)
+	pass
+
+
 func sync_palette() -> void:
 	var night := ThemeColor.is_dark_theme()
 	bloom.visible = night
 	silk.sync_palette(night)
+	preview_seal = null
 	var accent := ThemeColor.accent_theme_color()
 	jade = VisualColor.appearance_color(accent).lerp(Color("24ffee") if night else Color("006887"), 0.52)
 	blue = VisualColor.appearance_color(Color("65abff"))
 	gold = VisualColor.appearance_color(Color("ffcc7e"), 0.0, 1.0, 1.40)
 	ice = Color("d6fbff") if night else Color("10385a")
 	for mat in paints:
-		mat.set_shader_parameter("night", night)
-		mat.set_shader_parameter("accent", jade)
-		mat.set_shader_parameter("metal", gold)
+		paint_theme(mat, night)
 	(sheet.material as ShaderMaterial).set_shader_parameter("night", night)
 	refresh_ink()
 	if sheet.visible:
@@ -263,24 +362,27 @@ func sync_palette() -> void:
 	pass
 
 
-## Offset the eleven inks at the midpoint of the archive so the same
-## polygon and dye do not coincide again within the opening 64 turns.
+## The first exhibition has a specific palette for each silhouette.
+## Shift the sequence on later visits, independent of the model stride.
 static func palette_index(turn: int) -> int:
 	var ordinal := turn - 1
-	return (ordinal + ordinal / (GeometricGenesis.MAX_SEALS / 2)) % DYES.size()
+	if ordinal < INKS.size():
+		return INKS[ordinal]
+	return (ordinal + 3 * (ordinal / INKS.size())) % DYES.size()
 
 
 func dye_for(seal: GeometricGenesis.GeometrySeal) -> Color:
-	var palette := palette_index(seal.turn)
+	var palette := seal.palette
 	var dye := VisualColor.appearance_color(DYES[palette], 0.0, 1.0, 1.4)
 	return dye.lerp(jade, 0.32 if palette == 0 else 0.07)
 
 
 func set_ink(mat: ShaderMaterial, seal: GeometricGenesis.GeometrySeal) -> void:
-	var palette := palette_index(seal.turn)
+	var palette := seal.palette
 	mat.set_shader_parameter("form", seal.form)
 	mat.set_shader_parameter("entrance", seal.entrance)
-	mat.set_shader_parameter("lobes", Curves.LOBES[int(seal.form.z)])
+	mat.set_shader_parameter("sculpture", seal.sculpture)
+	mat.set_shader_parameter("cue", seal.cue)
 	mat.set_shader_parameter("dye", dye_for(seal))
 	mat.set_shader_parameter("shadow", VisualColor.appearance_color(SHADOWS[palette]))
 	mat.set_shader_parameter("glaze", VisualColor.appearance_color(GLAZES[palette]))
@@ -291,7 +393,7 @@ func refresh_ink() -> void:
 	var next := effect.focus
 	if next == null:
 		# The coordinate plane can open before the first turn arrives.
-		next = GeometricGenesis.make_seal(1, 0)
+		next = GeometricGenesis.make_seal(1, 0, effect.opening_model)
 	var last := effect.outgoing if effect.outgoing != null else next
 	var scatter := bloom.material as ShaderMaterial
 	scatter.set_shader_parameter("dye", dye_for(next))
@@ -299,25 +401,28 @@ func refresh_ink() -> void:
 	var handoff := relay.material as ShaderMaterial
 	set_ink(handoff, next)
 	handoff.set_shader_parameter("has_previous", effect.outgoing != null)
-	handoff.set_shader_parameter("last_form", last.form)
-	handoff.set_shader_parameter("last_lobes", Curves.LOBES[int(last.form.z)])
+	handoff.set_shader_parameter("last_cue", last.cue)
 	handoff.set_shader_parameter("last_dye", dye_for(last))
 	var guide := blueprint.material as ShaderMaterial
 	set_ink(guide, next)
-	guide.set_shader_parameter("inverse_winding", float(next.inverse_winding))
+	set_ink(draft, next)
 	# Align sharp corners and extrema with actual vertices of the strip.
 	var intervals := SEGMENTS - SEGMENTS % (4 * next.sides)
 	guide.set_shader_parameter("arc_scale", float(SEGMENTS) / intervals)
+	for mat: ShaderMaterial in [guide, handoff, draft]:
+		mat.set_shader_parameter("intervals", float(intervals))
 	set_ink(silk.current, next)
 	set_ink(live_dust, next)
 	set_ink(ribbon.material as ShaderMaterial, next)
 	set_ink(silk.previous, last)
+	set_ink(silk.veil, last)
 	set_ink(old_dust, last)
 	set_ink(transfer.material as ShaderMaterial, last)
 	for layer: ColorRect in [compass, orbit_back, orbit_front]:
 		var mat := layer.material as ShaderMaterial
 		set_ink(mat, next)
 		mat.set_shader_parameter("last_dye", silk.previous.get_shader_parameter("dye"))
+		mat.set_shader_parameter("last_cue", last.cue)
 		if layer == compass:
 			mat.set_shader_parameter("last_shadow", silk.previous.get_shader_parameter("shadow"))
 			mat.set_shader_parameter("last_form", last.form)
@@ -363,7 +468,7 @@ func advance() -> void:
 	archive.modulate = Color(developed, developed, developed, developed)
 	relay.visible = growth > 0.0 and growth < 0.84 and effect.completion < 0.37
 	blueprint.visible = growth > 0.0 and growth < 0.722 and effect.completion < 0.36
-	ribbon.visible = growth > 0.0
+	ribbon.visible = growth > 0.0 and effect.completion > 0.21
 	transfer.visible = effect.outgoing != null
 	dust.visible = growth > 0.0 or transfer.visible or effect.coordinate_reveal < 1.0
 	live_dust.set_shader_parameter("reveal", effect.coordinate_reveal)
@@ -412,11 +517,14 @@ func advance() -> void:
 		silk.previous.set_shader_parameter("activity", energy)
 		silk.previous.set_shader_parameter("parting", gesture)
 		old_dust.set_shader_parameter("parting", gesture)
-		var lift := 1.0 + 0.036 * sin(PI * smoothstep(0.0, 0.148, growth))
-		old_radius = lerpf(radius * lift, effect.radii[slot], smoothstep(0.043, 0.32, growth))
+		var last := effect.outgoing.cue
+		var lift := 1.0 + (0.061 - 0.051*last.w)*sin(PI*smoothstep(0.0, 0.152, growth))
+		old_radius = lerpf(radius*lift, effect.radii[slot], smoothstep(0.122 + last.w*0.044, 0.327, growth))
+		var source := (transfer.position-center) / radius
+		(relay.material as ShaderMaterial).set_shader_parameter("source_frame", Vector3(source.x, source.y, old_radius/radius))
 		previous.set_shader_parameter("radius", old_radius)
 		previous.set_shader_parameter("release", smoothstep(0.035, 0.30, growth))
-		var dim := 1.0 - 0.85 * smoothstep(0.12, 0.265, growth)
+		var dim := smoothstep(0.063, 0.241, growth) * (1.0 - 0.60 * smoothstep(0.25, 0.54, growth))
 		previous.set_shader_parameter("opacity", dim * (1.0 - smoothstep(0.52, GeometricGenesis.LANDING, growth)))
 	if transfer.visible and growth < Silk.HANDOFF:
 		dust.material = old_dust
@@ -430,14 +538,98 @@ func advance() -> void:
 		dust.material = live_dust
 		dust.position = center
 		live_dust.set_shader_parameter("opacity", smoothstep(Silk.HANDOFF, 0.55, growth) if transfer.visible else 1.0)
+	var swarm := effect.outgoing if dust.material == old_dust else focus
+	var count := DUST_COUNT
+	if swarm != null:
+		match int(swarm.sculpture.x):
+			M.GALAXY:
+				count = GALAXY_COUNT
+			M.SPOOL, M.FOUNTAIN, M.BINARY, M.COMET, M.FLAME, M.SUPERNOVA:
+				count = STREAM_COUNT
+	if dust.multimesh.visible_instance_count != count:
+		dust.multimesh.visible_instance_count = count
 	if focus != null:
 		illuminate_hand(silk.current, focus, 1.0)
-	silk.advance(center, radius, growth, lens, effect.completion, transfer, old_radius)
+	silk.advance(center, radius, growth, lens, effect.completion, transfer, old_radius, effect.motion)
+	var settled := silk.visible and growth >= 0.765 and effect.completion < 0.17
+	cameos.record(focus if settled else null, silk.camera.size * radius)
+	inspect_model()
+	var slots := 0 if count == GALAXY_COUNT else count
+	draft.set_shader_parameter("mote_slots", slots)
+	draft.set_shader_parameter("owner_shape", swarm.sculpture if silk.visible else Vector4.ZERO)
+	draft.set_shader_parameter("plotting", relay.visible)
+	drafting.render_target_update_mode = SubViewport.UPDATE_ALWAYS if relay.visible or (silk.visible and slots > 0) else SubViewport.UPDATE_DISABLED
+	if not warmed and DisplayServer.get_name() != "headless":
+		warm_surfaces()
 	queue_redraw()
 	pass
 
 
-## The most recent moving pen lights the silk directly under its hand.
+## A thumbnail is for the wing only. Rebuild the old pose in a small
+## orthographic view so the lens stays sharp and keeps moving. Its depth
+## target is allocated on demand and released when the iris closes.
+func close_lens() -> void:
+	if exhibit != null and exhibit.visible:
+		exhibit.reset()
+		preview_seal = null
+	if starlight != null:
+		starlight.visible = false
+	pass
+
+
+func inspect_model() -> void:
+	var seal := effect.inspected
+	var opacity := smoothstep(0.30, 0.94, lens)
+	if opacity <= 0.0 or seal == null:
+		close_lens()
+		return
+	if exhibit == null:
+		exhibit = Silk.new()
+		var ink := paint(Silk.SILK)
+		paint_theme(ink, ThemeColor.is_dark_theme())
+		exhibit.setup(stage, ink, ink)
+		exhibit.visible = false
+		add_child(exhibit)
+	var galaxy := int(seal.sculpture.x) == M.GALAXY
+	if galaxy and starlight == null:
+		starlight = instances(dust.multimesh.mesh, GALAXY_COUNT, TRACERS)
+		var stars := starlight.material as ShaderMaterial
+		paint_theme(stars, ThemeColor.is_dark_theme())
+		stars.set_shader_parameter("poses", exhibit.parts.texture)
+		stars.set_shader_parameter("paths", drafting.get_texture())
+	if starlight != null:
+		starlight.visible = galaxy
+	if preview_seal != seal:
+		preview_seal = seal
+		exhibit.sync_palette(ThemeColor.is_dark_theme())
+		exhibit.fit(radius * 0.312)
+		set_ink(exhibit.current, seal)
+		if galaxy:
+			set_ink(starlight.material as ShaderMaterial, seal)
+	var ratio := 0.312 * lerpf(0.53, 1.0, opacity)
+	var activity := Vector4(1.0, 0.49, 0.22, 0)
+	var inks: Array[ShaderMaterial] = [exhibit.current]
+	if galaxy:
+		starlight.position = center
+		starlight.scale = Vector2.ONE * ratio
+		var stars := starlight.material as ShaderMaterial
+		stars.set_shader_parameter("reveal", 1.0)
+		stars.set_shader_parameter("opacity", opacity)
+		inks.append(stars)
+	for ink in inks:
+		ink.set_shader_parameter("radius", radius)
+		ink.set_shader_parameter("motion", effect.motion)
+		ink.set_shader_parameter("tilt", effect.inspection_tilt)
+		ink.set_shader_parameter("activity", activity)
+		ink.set_shader_parameter("finish", 0.0)
+		ink.set_shader_parameter("inspection", 0.0)
+		ink.set_shader_parameter("wave_radius", 0.0)
+	exhibit.advance(center, radius * ratio, 1.0, 0.0, 0.0, transfer, radius, effect.motion)
+	exhibit.veil.set_shader_parameter("opacity", opacity)
+	pass
+
+
+## The most recent moving pen lights the sculpture directly under its hand.
 func illuminate_hand(painting: ShaderMaterial, seal: GeometricGenesis.GeometrySeal, opacity: float) -> void:
 	for i in range(seal.motifs.size() - 1, -1, -1):
 		var motif := seal.motifs[i]
@@ -455,7 +647,14 @@ func illuminate_hand(painting: ShaderMaterial, seal: GeometricGenesis.GeometrySe
 
 func transfer_point(slot: int, t: float) -> Vector2:
 	var to := effect.positions[slot] - center
-	return center + to * t + to.normalized().orthogonal() * radius * 0.38 * sin(PI * t)
+	var curve := 0.38
+	if effect.outgoing != null:
+		var cue := effect.outgoing.cue
+		curve = 0.233 + 0.184 * cos(cue.y + t * PI)
+		if int(cue.x) in [GeometricGenesis.Gesture.RIPPLE, GeometricGenesis.Gesture.BRAID, GeometricGenesis.Gesture.WHIRL]:
+			curve *= cos(PI * t * 1.67)
+		curve *= 1.0 if cue.w > 0.0 else -1.0
+	return center + to * t + to.normalized().orthogonal() * radius * curve * sin(PI * t)
 
 
 func impression(canvas: Node2D, seal: GeometricGenesis.GeometrySeal, pos: Vector2) -> void:
@@ -469,6 +668,7 @@ func impression(canvas: Node2D, seal: GeometricGenesis.GeometrySeal, pos: Vector
 		canvas.draw_arc(pos, r, 0.0, TAU, 24, Color(blue, 0.64), px, true)
 		diamond(canvas, pos, r * 0.54, Color(dot_color, 0.76))
 		return
+	var portrait := cameos.has_pose(seal)
 	var large := r > 25.0
 	var alpha := 0.42 + 0.43 * smoothstep(0.028, 0.13, r / radius)
 	var angle := seal.form.w
@@ -485,6 +685,8 @@ func impression(canvas: Node2D, seal: GeometricGenesis.GeometrySeal, pos: Vector
 		for points: PackedVector2Array in echoes[id]:
 			var silk := dye.lerp(blue, float(strand)/5.0)
 			var weight := 0.21 if strand == 0 or strand == 4 else 0.125
+			if portrait:
+				weight *= 0.28
 			canvas.draw_polyline(points, Color(silk, alpha * weight), 0.83*px/r, true)
 			strand += 1
 		canvas.draw_set_transform(Vector2.ZERO)
@@ -499,7 +701,11 @@ func impression(canvas: Node2D, seal: GeometricGenesis.GeometrySeal, pos: Vector
 		var start := angle + PI * i
 		canvas.draw_arc(pos, r * 1.09, start, start + 0.89, 16, Color(gold, alpha * 0.76), 1.0 * px, true)
 		diamond(canvas, pos + Vector2.from_angle(start)*r*1.09, 1.9 * px, Color(gold, alpha * 0.80))
-	draw_proof(canvas, seal, pos, r * (0.75 if large else 0.88), alpha)
+	if portrait:
+		draw_proof(canvas, seal, pos, r * 0.842, alpha * 0.213)
+		cameos.paint(canvas, seal, pos, r * 1.075, alpha * 1.036)
+	else:
+		draw_proof(canvas, seal, pos, r * (0.75 if large else 0.88), alpha)
 	for motif in seal.motifs:
 		var mark := pos + Vector2.from_angle(motif.bearing) * r * 1.16
 		var failed := motif.state == GeometricGenesis.ToolState.FAILED
@@ -595,7 +801,7 @@ func _draw() -> void:
 		var growth := smoothstep(0.20, 0.67, focus.growth)
 		var live := growth * (1.0 - smoothstep(0.0, 0.52, lens))
 		var seal := smoothstep(0.41, 0.86, effect.completion)
-		draw_proof(self, focus, center, radius * (0.123 + 0.145 * seal), live)
+		draw_proof(self, focus, center, radius * (0.123 + 0.145 * seal), live * seal)
 		# In a tall window the descending seal crosses the formula. Let
 		# it pass before inking the caption below the compass.
 		var caption := live
@@ -614,7 +820,6 @@ func _draw() -> void:
 		if remaining > 0.0:
 			draw_dividers(last, remaining)
 			var alpha := remaining * smoothstep(0.20, 0.67, last.growth) * (1.0 - lens)
-			draw_proof(self, last, center, radius * 0.123, alpha)
 			draw_caption(last, alpha)
 			for motif in last.motifs:
 				draw_tool(motif, last.growth, remaining)
@@ -637,7 +842,7 @@ func draw_inspection(seal: GeometricGenesis.GeometrySeal) -> void:
 	draw_line(source, pin, Color(gold, 0.42 * lens), px, true)
 	star_at(source.lerp(pin, lens), 6.0 * px, Color(gold, lens))
 	var amount := smoothstep(0.30, 1.0, lens)
-	draw_proof(self, seal, center, radius * (0.123 + 0.145 * lens), amount)
+	draw_proof(self, seal, center, radius * (0.123 + 0.145 * lens), amount * 0.145)
 	draw_caption(seal, amount)
 	pass
 
@@ -665,7 +870,7 @@ func draw_queued_proofs(last: int, focus: GeometricGenesis.GeometrySeal) -> void
 	pass
 
 
-## A small braid follows the old knot. Its strands converge on the actual
+## A trail follows the departing sculpture. The sparks converge on the
 ## archive position, then send one last glint through the engraved rim.
 func draw_transfer(seal: GeometricGenesis.GeometrySeal, progress: float) -> void:
 	var slot := seal.index
@@ -701,6 +906,17 @@ func draw_transfer(seal: GeometricGenesis.GeometrySeal, progress: float) -> void
 				halo(self, spark, 9.0*px, Color(ink, light*0.43))
 				draw_circle(spark, 1.26*px, Color(ice, light), true, -1, true)
 		star_at(nib, 11.0*px, Color(gold, light))
+
+	# As the light contracts, the shape inside it resolves into the exact
+	# miniature at its destination. The retained ink takes over on impact.
+	if cameos.has_pose(seal) and arrival > 0.28:
+		var formed := smoothstep(0.28, 0.64, arrival)
+		var visible_ink := formed * (1.0 - smoothstep(0.704, GeometricGenesis.LANDING, progress))
+		var size := lerpf(maxf(r, radius * 0.137), r * 1.075, arrival)
+		var bearing := (1.0 - arrival) * seal.entrance.y * (0.62 + 0.81 * seal.cue.w)
+		draw_set_transform(transfer_point(slot, arrival), bearing)
+		cameos.paint(self, seal, Vector2.ZERO, size, visible_ink * 0.891)
+		draw_set_transform(Vector2.ZERO)
 
 	var hit := smoothstep(0.554, 0.726, progress)
 	var impulse := hit * (1.0 - smoothstep(0.726, GeometricGenesis.LANDING, progress))
@@ -889,8 +1105,8 @@ func draw_dividers(seal: GeometricGenesis.GeometrySeal, opacity: float) -> void:
 		var vertex := center + ray * radius * 0.935
 		var next := center + Vector2.from_angle(angle + inc) * radius * 0.935
 		var outer := center + ray * radius*1.046
-		draw_line(vertex, next, Color(jade, 0.22*amount), px*0.76, true)
-		draw_line(center + ray * radius * (0.196 + 0.18*lens + 0.17*smoothstep(0.41, 0.86, effect.completion)), outer, Color(blue, 0.16*amount), px*0.8, true)
+		draw_line(vertex, next, Color(jade, 0.064*amount), px*0.76, true)
+		draw_line(center + ray * radius * (0.196 + 0.18*lens + 0.17*smoothstep(0.41, 0.86, effect.completion)), outer, Color(blue, 0.054*amount), px*0.8, true)
 		diamond(self, vertex, 4.2*px, Color(gold, 0.96*amount), true)
 		var breath := (0.5 + 0.5*sin(2.4*effect.motion + i*inc))
 		star_at(outer, (3.5 + 4.5*breath)*px, Color(gold, amount * (0.58 + 0.42*breath)))

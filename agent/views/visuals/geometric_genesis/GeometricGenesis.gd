@@ -6,6 +6,9 @@ extends VisualEffect
 const Drawing := preload("GenesisDrawing.gd")
 const MAX_SEALS := 64
 const MAX_MOTIFS := 12
+# Odd strides permute all 64 models. The offsets keep a returning
+# model at least 18 turns away, including at the end of the cycle.
+const STRIDES: Array[int] = [1, 17, 13, 39, 7, 45, 49, 33]
 const GOLDEN_ANGLE := 2.399963229728653
 const COMPLETION_SECONDS := 1.65
 const DRAW_RATE := 0.735
@@ -20,6 +23,98 @@ const WEAVES: Array[int] = [1, 0, 4, 2, 3, 5, 2, 4, 0, 3, 2, 1, 4, 0, 5, 2]
 enum SealState { CONSTRUCTING, COMPLETE }
 enum ToolState { RUNNING, SUCCESS, FAILED, STOPPED }
 enum GeometryKind { STAR, ROSETTE, RADIAL, NESTED, WEAVE, ELLIPSE, PARABOLA, ROSE, LISSAJOUS, SPIRAL }
+enum Sculpture {
+	QUARTZ, CUBES, ASTER, LOTUS, HELIX, ESCAPEMENT, MONARCH, TIDE,
+	SATURN, FROST, SPOOL, NAUTILUS, ICOSAHEDRON, CRANE, CAUSEWAY, MEDUSA,
+	CYPRESS, STAIRS, WINDOW, ORRERY, MANTA, PAGODA, FLOCK, SOLSTICE,
+	DIAMOND, HYPERCUBE, FOLDING_FAN, GALAXY, LYRE, PINECONE, SAIL, CROWN,
+	SIERPINSKI, PENDULUM, DRAGONFLY, FOUNTAIN, ARCADE, ENNEPER, LANTERN, BINARY,
+	SUMMITS, DANDELION, KITE, BOOK, VESSEL, COMPASS_ROSE, KOI, IRIS,
+	PLUME, BRIDGE, COMET, MAZE, BLOSSOM, AURORA, PHASES, DODECAHEDRON,
+	CHIMES, SUNFLOWER, PEACOCK, MOBILE, FLAME, PINWHEEL, TUNNEL, SUPERNOVA,
+}
+# Number of independently animated surface patches in each sculpture.
+const PATCH_COUNTS: Array[int] = [
+	19, 27, 31, 31, 59, 45, 53, 21,
+	17, 97, 68, 37, 41, 36, 61, 45,
+	126, 39, 73, 25, 37, 59, 84, 76,
+	49, 49, 52, 121, 81, 90, 40, 43,
+	64, 61, 37, 51, 44, 32, 59, 66,
+	58, 125, 54, 30, 36, 57, 54, 51,
+	107, 107, 40, 69, 128, 68, 49, 81,
+	99, 124, 81, 108, 55, 44, 84, 105,
+]
+enum Gesture {
+	SHATTER, SLIDE, CREASE, UNFURL, BRAID, TURBINE, WINGS, RIPPLE,
+	EQUATOR, ASCEND, WHIRL, BEAM,
+}
+# Trajectory, axis, number of fronts, and timing bias per sculpture.
+const CUES: Array[Vector4] = [
+	Vector4(Gesture.SHATTER, -1.44, 6, -0.22),  # quartz
+	Vector4(Gesture.SLIDE, -0.13, 3, 0.23),  # cubes
+	Vector4(Gesture.CREASE, -1.571, 5, -0.35),  # aster
+	Vector4(Gesture.UNFURL, 0.75, 8, 0.42),  # lotus
+	Vector4(Gesture.BRAID, 0.41, 2, 0.09),  # helix
+	Vector4(Gesture.TURBINE, -0.4, 12, -0.12),  # escapement
+	Vector4(Gesture.WINGS, -0.12, 2, 0.43),  # monarch
+	Vector4(Gesture.RIPPLE, 0.26, 4, -0.34),  # tide
+	Vector4(Gesture.EQUATOR, -0.31, 3, -0.17),  # saturn
+	Vector4(Gesture.SHATTER, 0.17, 6, 0.28),  # frost
+	Vector4(Gesture.BRAID, -0.11, 4, -0.4),  # spool
+	Vector4(Gesture.WHIRL, 0.43, 3, 0.34),  # nautilus
+	Vector4(Gesture.SHATTER, 0.53, 5, -0.19),  # icosahedron
+	Vector4(Gesture.CREASE, -0.56, 3, 0.32),  # crane
+	Vector4(Gesture.SLIDE, 0.09, 9, 0.54),  # causeway
+	Vector4(Gesture.ASCEND, -1.32, 5, 0.41),  # medusa
+	Vector4(Gesture.ASCEND, -1.571, 4, 0.53),  # cypress
+	Vector4(Gesture.SLIDE, -1.33, 6, -0.29),  # stairs
+	Vector4(Gesture.UNFURL, 0.32, 12, -0.1),  # window
+	Vector4(Gesture.EQUATOR, 0.69, 4, 0.25),  # orrery
+	Vector4(Gesture.RIPPLE, -0.35, 3, -0.33),  # manta
+	Vector4(Gesture.ASCEND, -1.62, 4, 0.42),  # pagoda
+	Vector4(Gesture.WINGS, -0.71, 3, 0.33),  # flock
+	Vector4(Gesture.TURBINE, 0.18, 9, -0.22),  # solstice
+	Vector4(Gesture.CREASE, 1.571, 8, -0.2),  # diamond
+	Vector4(Gesture.BEAM, 0.74, 4, 0.16),  # hypercube
+	Vector4(Gesture.TURBINE, -1.42, 6, 0.56),  # folding fan
+	Vector4(Gesture.WHIRL, -0.47, 5, 0.37),  # galaxy
+	Vector4(Gesture.BRAID, 0.13, 7, -0.38),  # lyre
+	Vector4(Gesture.UNFURL, -1.16, 5, 0.28),  # pinecone
+	Vector4(Gesture.WINGS, 0.21, 2, -0.13),  # sail
+	Vector4(Gesture.SHATTER, -1.571, 8, 0.35),  # crown
+	Vector4(Gesture.CREASE, -1.1, 3, 0.16),  # sierpinski
+	Vector4(Gesture.RIPPLE, 0.17, 3, 0.43),  # pendulum
+	Vector4(Gesture.WINGS, -0.62, 4, -0.38),  # dragonfly
+	Vector4(Gesture.ASCEND, -1.42, 7, 0.56),  # fountain
+	Vector4(Gesture.SLIDE, -0.81, 7, 0.23),  # arcade
+	Vector4(Gesture.WHIRL, 0.19, 3, -0.15),  # enneper
+	Vector4(Gesture.BRAID, 0.47, 8, 0.37),  # lantern
+	Vector4(Gesture.EQUATOR, 0.71, 2, -0.47),  # binary
+	Vector4(Gesture.ASCEND, -1.79, 7, -0.11),  # summits
+	Vector4(Gesture.SHATTER, -0.18, 11, 0.36),  # dandelion
+	Vector4(Gesture.WINGS, 0.44, 4, 0.02),  # kite
+	Vector4(Gesture.CREASE, -0.35, 7, 0.41),  # book
+	Vector4(Gesture.TURBINE, 0.34, 6, 0.47),  # vessel
+	Vector4(Gesture.BEAM, -0.13, 4, -0.39),  # compass rose
+	Vector4(Gesture.RIPPLE, 0.93, 5, 0.16),  # koi
+	Vector4(Gesture.TURBINE, -0.47, 9, -0.37),  # iris
+	Vector4(Gesture.WINGS, -1.27, 3, 0.54),  # plume
+	Vector4(Gesture.SLIDE, 0.11, 7, 0.37),  # bridge
+	Vector4(Gesture.BEAM, -0.67, 2, -0.28),  # comet
+	Vector4(Gesture.SLIDE, 0.76, 5, 0.16),  # maze
+	Vector4(Gesture.UNFURL, -0.39, 6, 0.28),  # blossom
+	Vector4(Gesture.RIPPLE, -0.37, 8, 0.63),  # aurora
+	Vector4(Gesture.EQUATOR, -0.31, 6, 0.21),  # phases
+	Vector4(Gesture.SHATTER, 0.31, 5, -0.29),  # dodecahedron
+	Vector4(Gesture.BRAID, 1.41, 4, 0.25),  # chimes
+	Vector4(Gesture.UNFURL, 0.559, 11, 0.53),  # sunflower
+	Vector4(Gesture.WINGS, 0.01, 5, 0.27),  # peacock
+	Vector4(Gesture.EQUATOR, 0.46, 3, 0.14),  # mobile
+	Vector4(Gesture.ASCEND, -1.48, 4, -0.38),  # flame
+	Vector4(Gesture.TURBINE, 0.71, 8, 0.35),  # pinwheel
+	Vector4(Gesture.WHIRL, -0.97, 4, -0.07),  # tunnel
+	Vector4(Gesture.SHATTER, -1.17, 12, -0.28),  # supernova
+]
 
 
 class ToolMotif:
@@ -47,7 +142,10 @@ class GeometrySeal:
 	var session: int
 	var sides: int
 	var complexity: int
+	var palette: int
 	var geometry_kind: GeometryKind
+	var sculpture: Vector4
+	var cue: Vector4
 	var form: Vector4
 	var entrance: Vector4
 	var inverse_winding := 1
@@ -56,17 +154,29 @@ class GeometrySeal:
 	var motifs: Array[ToolMotif] = []
 	var tool_count := 0
 	var paths: Array[PackedVector2Array] = []
+	var hesitation := 0.0
 
-	## Linger just long enough to read the construction. Vary the accent
-	## with each turn, but keep the flight to the archive on a steady clock.
+	## A heavy gate takes longer to open than an exploding crystal.
+	## This offset (and its derivative) is zero at either end, so a new
+	## turn cannot make an airborne proof jump or postpone its landing.
+	func handoff_clock() -> float:
+		var t := clampf(growth / 0.461, 0.0, 1.0)
+		var ramp := 4.0*t*(1.0-t)
+		return growth - hesitation*ramp*ramp
+
+	## Hold the construction briefly, then accelerate into the impact.
 	func reveal() -> float:
+		var time := handoff_clock()
 		var beat := lerpf(0.279, 0.368, entrance.z)
 		var weight := 0.70 if geometry_kind in [GeometryKind.NESTED, GeometryKind.STAR, GeometryKind.ELLIPSE] else 0.59
-		var hold := 1.0 - smoothstep(0.0, 0.238, absf(growth - beat))
-		return lerpf(growth, 0.314, hold * weight)
+		var hold := 1.0 - smoothstep(0.0, 0.238, absf(time - beat))
+		var pen := lerpf(time, 0.314, hold * weight)
+		var t := clampf((pen - 0.325) / 0.485, 0.0, 1.0)
+		var arc := 4.0*t*(1.0-t)
+		return pen - cue.w*0.119*arc*arc
 
 	func flight() -> float:
-		return smoothstep(0.066, 0.725, growth)
+		return smoothstep(0.066, 0.725, handoff_clock())
 
 
 var seals: Array[GeometrySeal] = []
@@ -77,6 +187,10 @@ var queued: GeometrySeal
 var draw_rate := DRAW_RATE
 var active_tools: Dictionary[String, ToolMotif] = {}
 var turn_serial := 0
+# A hidden effect is often replaced between runs. Continue the gallery
+# through short conversations without retaining any session or tool data.
+static var next_opening := 0
+var opening_model := 0
 var elapsed := 0.0
 var motion := 0.0
 var coordinate_reveal := 0.0
@@ -90,6 +204,7 @@ var ended_with_error := false
 var tilt := Vector2.ZERO
 var inspected: GeometrySeal
 var inspection := 0.0
+var inspection_tilt := Vector2.ZERO
 var hover_time := 0.0
 
 var board_size := Vector2.ZERO
@@ -144,6 +259,7 @@ func on_agent_start(_session_id: int) -> void:
 	queued = null
 	draw_rate = DRAW_RATE
 	turn_serial = 0
+	opening_model = next_opening
 	elapsed = 0.0
 	motion = 0.0
 	coordinate_reveal = 0.0
@@ -157,6 +273,7 @@ func on_agent_start(_session_id: int) -> void:
 	tilt = Vector2.ZERO
 	inspected = null
 	inspection = 0.0
+	inspection_tilt = Vector2.ZERO
 	hover_time = 0.0
 	board_size = Vector2.ZERO
 	formula_layout.clear()
@@ -179,7 +296,8 @@ func on_turn_start(session_id: int) -> void:
 	finish_active_seal()
 	var slot := turn_serial % MAX_SEALS
 	turn_serial += 1
-	active_seal = make_seal(turn_serial, slot)
+	active_seal = make_seal(turn_serial, slot, opening_model)
+	next_opening = (int(active_seal.sculpture.x) + 1) % Sculpture.size()
 	active_seal.session = session_id
 	if slot == seals.size():
 		seals.append(active_seal)
@@ -194,7 +312,7 @@ func on_turn_start(session_id: int) -> void:
 	reasoning_energy = 1.0
 	# A burst may finish several turns before a single flight has landed.
 	# Events belong to the newest turn immediately. Only the presentation
-	# waits, with one pending knot regardless of how many turns arrive.
+	# waits, with one pending sculpture regardless of how many turns arrive.
 	if focus == null or focus.growth >= LANDING or (focus.growth == 0.0 and outgoing == null):
 		present(active_seal)
 	else:
@@ -206,6 +324,12 @@ func present(seal: GeometrySeal) -> void:
 	outgoing = focus if focus != null and focus.growth > 0.0 else null
 	focus = seal
 	queued = null
+	if outgoing != null:
+		const HOLD: Array[float] = [
+			0.041, 0.104, 0.072, 0.112, 0.057, 0.026,
+			0.087, 0.113, 0.069, 0.096, 0.056, 0.034,
+		]
+		seal.hesitation = HOLD[int(outgoing.cue.x)] + 0.021*outgoing.cue.w
 	# Align the first lobe with the top pen. Latch the closest equivalent
 	# angle so a spinning dial cannot switch sectors in mid-flight.
 	var half_step := PI / seal.sides
@@ -372,15 +496,20 @@ func in_history(seal: GeometrySeal) -> bool:
 	return focus != null and seal.turn < focus.turn
 
 
-static func make_seal(turn: int, index: int) -> GeometrySeal:
+static func make_seal(turn: int, index: int, opening: int = 0) -> GeometrySeal:
 	var seal := GeometrySeal.new()
 	seal.turn = turn
 	seal.index = index
-	var ordinal := turn - 1
+	# Rotate a whole edition. Starting in the middle of the gallery must
+	# not shorten the first cycle or move an impression in the archive.
+	var serial := turn - 1
+	var edition := serial / Sculpture.size()
+	var ordinal := edition * Sculpture.size() + (serial + opening) % Sculpture.size()
+	seal.palette = Drawing.palette_index(ordinal + 1)
 	var cycle := ordinal / SIDE_SEQUENCE.size()
 	var phase := (ordinal + 5 * cycle) % SIDE_SEQUENCE.size()
 	seal.sides = SIDE_SEQUENCE[phase]
-	seal.complexity = complexity_for_index(ordinal)
+	seal.complexity = complexity_for_index(serial)
 	seal.geometry_kind = geometry_kind_for(ordinal)
 	if seal.geometry_kind == GeometryKind.STAR and seal.sides < 5:
 		seal.geometry_kind = GeometryKind.RADIAL
@@ -390,7 +519,7 @@ static func make_seal(turn: int, index: int) -> GeometrySeal:
 	if weave in [2, 3] and p > 2:
 		p = seal.sides - p
 	# Coprime wheels visit each vertex once. Find the step which takes a
-	# drawing nib to the neighbouring lobe of the three-dimensional knot.
+	# drawing nib to the neighbouring lobe of the planar construction.
 	for step in range(1, seal.sides):
 		if step * p % seal.sides == 1:
 			seal.inverse_winding = step
@@ -403,6 +532,15 @@ static func make_seal(turn: int, index: int) -> GeometrySeal:
 	var spin := 1.0 if ordinal % 2 == 0 else -1.0
 	var depth := fposmod(0.236 + float(ordinal) * (sqrt(2.0) - 1.0), 1.0)
 	seal.entrance = Vector4(seal.geometry_kind, spin, depth, 0.0)
+	# The catalogue cycles independently of the planar proof and the atlas.
+	# Revisit a design with a new cut, scale distribution and angular phase.
+	var stride := STRIDES[edition % STRIDES.size()]
+	var model := (opening + serial * stride + 14 * edition) % Sculpture.size()
+	seal.sculpture = Vector4(model, PATCH_COUNTS[model], edition % 4, depth)
+	seal.cue = CUES[model]
+	if edition > 0:
+		seal.cue.y += fmod(GOLDEN_ANGLE * edition, TAU)
+		seal.cue.w = 0.43 * sin(turn * GOLDEN_ANGLE)
 	seal.paths = Drawing.Curves.construction_paths(seal.geometry_kind, seal.sides)
 	return seal
 
@@ -541,7 +679,10 @@ func update_inspection(pointer: Vector2, delta: float) -> void:
 		inspection = move_toward(inspection, 0.0, delta * 6.0)
 		if inspection == 0.0:
 			inspected = candidate
+			inspection_tilt = Vector2.ZERO
 	else:
+		var bearing := (pointer - positions[candidate.index]) / maxf(radii[candidate.index], 1.0)
+		inspection_tilt = inspection_tilt.lerp(bearing.limit_length(), 1.0 - exp(-delta * 8.0))
 		hover_time += delta
 		if hover_time > 0.22:
 			inspection = move_toward(inspection, 1.0, delta * 4.0)

@@ -3,6 +3,7 @@ render_mode unshaded;
 #include "Harmonics.gdshaderinc"
 
 uniform bool foreground;
+uniform vec4 last_cue;
 uniform vec3 last_dye : source_color;
 uniform float reveal;
 
@@ -10,8 +11,11 @@ uniform float reveal;
 // painted under the silk, the near half above it, with a pearl at each pole.
 void fragment() {
 	float px = clamp(radius / 340.0, 0.74, 1.68) * stroke_scale;
-	float angle = -0.41 + 0.147*sin(0.32*motion) + 0.10*tilt.x;
-	float rise = 0.432 + 0.074*cos(0.41*motion) + 0.05*tilt.y + 0.09*inspection;
+	float change = smoothstep(0.05,0.76,activity.x);
+	float axis = mix(sin(2.41*last_cue.y),sin(2.41*cue.y),change);
+	float slant = mix(last_cue.w,cue.w,change);
+	float angle = -0.174 + 0.316*axis + 0.148*sin(0.32*motion) + 0.093*tilt.x;
+	float rise = 0.462 + 0.297*slant + 0.071*cos(0.41*motion) + 0.05*tilt.y + 0.09*inspection;
 	float open = smoothstep(0.36, 1.0, reveal);
 	vec2 p = (UV - 0.5)*vec2(2.56, 2.06)*radius;
 	vec2 axes = vec2(1.185, rise) * radius * (0.16 + 0.84*open);
@@ -62,6 +66,6 @@ void fragment() {
 		}
 	}
 	float border = 1.0 - smoothstep(0.462, 0.5, max(abs(UV.x-0.5), abs(UV.y-0.5)));
-	float fade = open * border * (1.0 - smoothstep(0.20, 0.62, finish));
+	float fade = (0.82-0.13*axis) * open * border * (1.0 - smoothstep(0.20, 0.62, finish));
 	COLOR = vec4(ink / max(0.001, alpha), min(1.0, alpha)*fade);
 }

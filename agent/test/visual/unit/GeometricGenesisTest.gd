@@ -321,7 +321,7 @@ func star_circuits_and_miniatures_close_test() -> void:
 	pass
 
 
-func impulses_do_not_teleport_the_knot_test() -> void:
+func impulses_do_not_teleport_the_sculpture_test() -> void:
 	var effect := GeometricGenesis.new()
 	effect.on_agent_start(1)
 	effect.on_turn_start(1)
@@ -360,6 +360,7 @@ func each_construction_has_a_distinct_entrance_test() -> void:
 		# The phase and brush are attached to the turn, independent of the slot.
 		var alternate := GeometricGenesis.make_seal(i + 1, 0)
 		assert(seal.entrance == alternate.entrance and seal.form == alternate.form)
+		assert(seal.cue == alternate.cue and seal.sculpture == alternate.sculpture)
 		assert(seal.entrance.x == seal.geometry_kind and absf(seal.entrance.y) == 1.0)
 		assert(seal.entrance.z >= 0.0 and seal.entrance.z < 1.0)
 		assert((int(seal.form.x) * seal.inverse_winding) % seal.sides == 1)
@@ -374,8 +375,12 @@ func each_construction_has_a_distinct_entrance_test() -> void:
 
 
 func pen_and_flight_progress_are_monotonic_test() -> void:
-	for i in GeometricGenesis.MAX_SEALS:
-		var seal := GeometricGenesis.make_seal(i + 1, i)
+	var effect := GeometricGenesis.new()
+	for i in GeometricGenesis.MAX_SEALS * 2:
+		var seal := GeometricGenesis.make_seal(i + 1, i % GeometricGenesis.MAX_SEALS)
+		effect.present(seal)
+		if i > 0:
+			assert(seal.hesitation > 0.0)
 		var stroke := seal.reveal()
 		var flight := seal.flight()
 		assert(stroke == 0.0 and flight == 0.0)
@@ -387,6 +392,7 @@ func pen_and_flight_progress_are_monotonic_test() -> void:
 			if seal.growth >= GeometricGenesis.LANDING:
 				assert(flight == 1.0 and is_equal_approx(stroke, seal.growth))
 		assert(stroke == 1.0)
+	effect.free()
 	pass
 
 
@@ -404,6 +410,125 @@ func queued_proofs_arrive_in_turn_order_across_the_wrap_test() -> void:
 			prior[i] = arrival
 			earlier = arrival
 	assert(prior[-1] == 1.0)
+	pass
+
+
+func catalogue_visits_every_sculpture_before_repeating_test() -> void:
+	var count := GeometricGenesis.Sculpture.size()
+	assert(count == GeometricGenesis.MAX_SEALS)
+	assert(GeometricGenesis.PATCH_COUNTS.size() == count and GeometricGenesis.CUES.size() == count)
+	assert(GeometricGenesis.Drawing.INKS.size() == count)
+	var last_seen: Dictionary[int, int] = {}
+	var used: Dictionary[int, bool] = {}
+	var entrances: Dictionary[Vector4, bool] = {}
+	for i in count * (GeometricGenesis.STRIDES.size() + 1):
+		if i % count == 0:
+			used.clear()
+		var seal := GeometricGenesis.make_seal(i + 1, i % GeometricGenesis.MAX_SEALS)
+		var model := int(seal.sculpture.x)
+		var palette := GeometricGenesis.Drawing.palette_index(seal.turn)
+		assert(model >= 0 and model < count and not used.has(model))
+		assert(palette >= 0 and palette < GeometricGenesis.Drawing.DYES.size())
+		assert(seal.cue.is_finite() and seal.cue.x >= 0 and seal.cue.x < GeometricGenesis.Gesture.size())
+		assert(seal.cue.z >= 2.0 and absf(seal.cue.w) < 0.7)
+		if i < count:
+			assert(model == i and not entrances.has(seal.cue))
+			entrances[seal.cue] = true
+		else:
+			assert(i - last_seen[model] >= 18)
+		last_seen[model] = i
+		used[model] = true
+		if (i + 1) % count == 0:
+			assert(used.size() == count)
+	pass
+
+
+## Component indices travel through texture channels without a type tag.
+## Catch a reassigned index before a sphere can turn into a different surface.
+func shader_indices_match_sculpture_and_pose_data_test() -> void:
+	const Rig := GeometricGenesis.Drawing.Silk.Studio
+	var shared := preload("res://agent/views/visuals/geometric_genesis/Harmonics.gdshaderinc").code
+	var surface := preload("res://agent/views/visuals/geometric_genesis/Sculpture.gdshaderinc").code
+	for mapping: Dictionary in [GeometricGenesis.GeometryKind, GeometricGenesis.Sculpture, GeometricGenesis.Gesture]:
+		for key: String in mapping:
+			assert(shared.contains("const float %s = %d.0;" % [key, mapping[key]]))
+	for mapping: Dictionary in [Rig.Surface, Rig.Finish]:
+		for key: String in mapping:
+			assert(surface.contains("const float %s = %d.0;" % [key, mapping[key]]))
+	pass
+
+
+func short_runs_continue_catalogue_without_sharing_state_test() -> void:
+	var saved := GeometricGenesis.next_opening
+	var count := GeometricGenesis.Sculpture.size()
+	GeometricGenesis.next_opening = count - 2
+	var previous := GeometricGenesis.new()
+	previous.on_agent_start(1)
+	previous.on_turn_start(1)
+	assert(previous.focus.sculpture.x == count - 2)
+	previous.on_tool_execution_start(1, "pending", "read", {})
+	previous.free()
+	var effect := GeometricGenesis.new()
+	effect.on_agent_start(2)
+	assert(effect.seals.is_empty() and effect.active_tools.is_empty())
+	effect.on_turn_start(2)
+	assert(effect.focus.sculpture.x == count - 1)
+	assert(effect.focus.turn == 1 and effect.focus.index == 0)
+	assert(effect.focus.palette == GeometricGenesis.Drawing.INKS[-1])
+	effect.on_agent_start(3)
+	effect.on_turn_start(3)
+	assert(effect.focus.sculpture.x == 0 and effect.seals.size() == 1)
+	effect.free()
+	GeometricGenesis.next_opening = saved
+	for start in [1, 17, 42, 63]:
+		var seen: Dictionary[int, bool] = {}
+		for i in count:
+			var seal := GeometricGenesis.make_seal(i + 1, i, start)
+			var model := int(seal.sculpture.x)
+			var reference := GeometricGenesis.make_seal(model + 1, 0)
+			assert(not seen.has(model) and seal.turn == i + 1 and seal.index == i)
+			assert(seal.palette == reference.palette and seal.entrance == reference.entrance)
+			assert(seal.form == reference.form and seal.cue == reference.cue)
+			seen[model] = true
+	pass
+
+
+func every_sculpture_builds_finite_surface_poses_test() -> void:
+	const Studio := GeometricGenesis.Drawing.Silk.Studio
+	var rig := Studio.new()
+	var texture := rig.texture
+	for i in GeometricGenesis.Sculpture.size():
+		var seal := GeometricGenesis.make_seal(i + 1, i)
+		var spec := seal.sculpture
+		assert(spec.y > 0.0 and spec.y <= Studio.CAPACITY)
+		for phase: Vector2 in [Vector2(0.267, 0), Vector2(0.46, 0), Vector2(0.71, 0), Vector2(1, 0.57), Vector2.ONE]:
+			rig.compose(spec, 3.45, phase.x, phase.y)
+			assert(rig.count == int(spec.y))
+			for j in rig.count:
+				var first := j * Studio.WIDTH
+				var surface := rig.data[first].w
+				var finish := rig.data[first + 1].w
+				assert(surface >= 0 and surface < Studio.Surface.size())
+				assert(finish >= 0 and finish < Studio.Finish.size())
+				for k in Studio.WIDTH:
+					assert(rig.data[first + k].is_finite())
+		rig.upload()
+		assert(rig.texture == texture)
+		assert(rig.image.get_width() == Studio.WIDTH and rig.image.get_height() == Studio.CAPACITY)
+	pass
+
+
+func settled_pose_is_continuous_across_early_handoffs_test() -> void:
+	const Studio := GeometricGenesis.Drawing.Silk.Studio
+	var rig := Studio.new()
+	for i in GeometricGenesis.Sculpture.size() * 2:
+		var spec := GeometricGenesis.make_seal(i + 1, i % GeometricGenesis.MAX_SEALS).sculpture
+		rig.compose(spec, 7.83, GeometricGenesis.LANDING, 0.0)
+		var settled := rig.data.slice(0, rig.count * Studio.WIDTH)
+		rig.compose(spec, 7.83, 1.0, 0.0)
+		assert(rig.data.slice(0, settled.size()) == settled, "Turn %d jumps when the next model takes over" % (i + 1))
+		rig.compose(spec, 8.57, 1.0, 0.0)
+		assert(rig.data.slice(0, settled.size()) != settled, "Turn %d stopped moving" % (i + 1))
 	pass
 
 
@@ -440,8 +565,12 @@ func one_depth_buffer_serves_both_turns_test() -> void:
 	await tree.process_frame
 	await tree.process_frame
 	assert(archive.paper.size == Vector2i(2, 2))
+	var poses := silk.parts.texture
+	assert(silk.current.get_shader_parameter("poses") == poses)
+	assert(silk.parts.count == int(effect.focus.sculpture.y))
+	assert(silk.loom.multimesh.visible_instance_count == silk.parts.count)
 	var surface := silk.world
-	var grid := silk.loom.mesh
+	var grid := silk.loom.multimesh.mesh
 	effect.on_turn_start(5)
 	effect._process(0.15)
 	assert(archive.paper.size.x > 2 and archive.paper.size.y > 2)
@@ -449,29 +578,106 @@ func one_depth_buffer_serves_both_turns_test() -> void:
 	assert(guide.visible and relay.visible)
 	var handoff := relay.material as ShaderMaterial
 	assert(handoff.get_shader_parameter("has_previous"))
-	assert(handoff.get_shader_parameter("last_form") == effect.outgoing.form)
+	const Drawing := GeometricGenesis.Drawing
+	var draft := effect.drawing.draft
+	var paths := effect.drawing.drafting
+	assert(paths.render_target_update_mode == SubViewport.UPDATE_ALWAYS)
+	assert(paths.size.x == 2 * (Drawing.SEGMENTS + 1))
+	var slots := (paths.size.y - Drawing.PEN_COUNT) * (Drawing.SEGMENTS + 1)
+	assert(slots >= Drawing.FIBRE_COUNT + Drawing.SPARK_COUNT + Drawing.STREAM_COUNT)
+	assert(draft.get_shader_parameter("poses") == poses)
+	assert(draft.get_shader_parameter("owner_shape") == effect.outgoing.sculpture)
+	assert(draft.get_shader_parameter("sculpture") == effect.focus.sculpture)
+	assert(draft.get_shader_parameter("plotting"))
+	for consumer: ShaderMaterial in [handoff, guide.material, effect.drawing.old_dust, effect.drawing.live_dust]:
+		assert(consumer.get_shader_parameter("paths") == paths.get_texture())
+		assert(consumer.get_shader_parameter("pen_rows") == Drawing.PEN_COUNT)
+	assert(handoff.get_shader_parameter("last_cue") == effect.outgoing.cue)
+	assert(handoff.get_shader_parameter("cue") == effect.focus.cue)
+	assert(silk.previous.get_shader_parameter("poses") == poses)
+	assert(silk.parts.count == int(effect.outgoing.sculpture.y))
+	assert(silk.loom.multimesh.visible_instance_count == silk.parts.count)
+	assert((effect.drawing.compass.material as ShaderMaterial).get_shader_parameter("last_form") == effect.outgoing.form)
 	assert(handoff.get_shader_parameter("form") == effect.focus.form)
 	assert(handoff.get_shader_parameter("entrance") == effect.focus.entrance)
-	assert((guide.material as ShaderMaterial).get_shader_parameter("inverse_winding") == effect.focus.inverse_winding)
+	var intervals := int(draft.get_shader_parameter("intervals"))
+	assert(intervals > 0 and intervals % (4 * effect.focus.sides) == 0)
+	assert((guide.material as ShaderMaterial).get_shader_parameter("intervals") == intervals)
 	var gesture: Vector4 = silk.previous.get_shader_parameter("parting")
 	assert(gesture.x == effect.focus.geometry_kind and is_equal_approx(gesture.w, effect.focus.reveal()))
 	assert(silk.position.is_equal_approx(effect.drawing.transfer.position))
 	effect._process(0.32)
 	assert(silk.loom.material_override == silk.current)
 	assert(silk.position.is_equal_approx(effect.drawing.center))
-	assert(silk.world == surface and silk.loom.mesh == grid)
+	assert(silk.world == surface and silk.loom.multimesh.mesh == grid)
+	assert(silk.parts.texture == poses and silk.parts.count == int(effect.focus.sculpture.y))
+	assert(draft.get_shader_parameter("owner_shape") == effect.focus.sculpture)
+	assert(silk.loom.multimesh.visible_instance_count == silk.parts.count)
 	effect.set_visual_visible(false, false)
 	assert(not silk.visible and silk.world.size == Vector2i(2, 2))
+	assert(paths.render_target_update_mode == SubViewport.UPDATE_DISABLED and paths.size == Vector2i(2, 2))
 	assert(silk.world.render_target_update_mode == SubViewport.UPDATE_DISABLED)
 	assert(archive.paper.size == Vector2i(2, 2) and archive.cells.is_empty())
 	effect.set_visual_visible(true, false)
 	effect._process(0.5)
 	assert(archive.paper.size.x > 2 and archive.pending.has(0))
 	assert(silk.visible and silk.world == surface)
+	assert(paths.size == Drawing.DRAFT_SIZE and paths.render_target_update_mode == SubViewport.UPDATE_ALWAYS)
 	effect._process(0.35)
+	assert(not draft.get_shader_parameter("plotting"))
 	assert(not guide.visible and not relay.visible)
 	assert(not effect.drawing.transfer.visible)
 	view.free()
+	pass
+
+
+func history_lens_rebuilds_the_model_and_releases_its_buffers_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var view := SubViewport.new()
+	view.size = Vector2i(1200, 800)
+	tree.root.add_child(view)
+	var effect := GeometricGenesis.new()
+	view.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.set_process(false)
+	var saved := GeometricGenesis.next_opening
+	GeometricGenesis.next_opening = GeometricGenesis.Sculpture.GALAXY
+	effect.on_agent_start(3)
+	effect.set_visual_visible(true, false)
+	effect.on_turn_start(3)
+	effect._process(2.0)
+	var drawing := effect.drawing
+	var old := effect.focus
+	var cameos := drawing.cameos
+	assert(old.sculpture.x == GeometricGenesis.Sculpture.GALAXY)
+	assert(drawing.exhibit == null and cameos.pending == old and cameos.stars.visible)
+	# Headless runs have no GPU frame to signal the end of this copy.
+	cameos.on_stamp_printed()
+	assert(cameos.has_pose(old))
+	assert(not cameos.has_pose(GeometricGenesis.make_seal(GeometricGenesis.MAX_SEALS + 1, 0)))
+	effect.on_turn_start(3)
+	effect._process(2.0)
+	var current := effect.focus
+	var pointer := effect.positions[old.index]
+	effect.update_inspection(pointer, 0.1)
+	effect.update_inspection(pointer, 0.48)
+	drawing.advance()
+	assert(effect.inspected == old and effect.focus == current)
+	assert(drawing.exhibit.visible and drawing.starlight.visible)
+	assert(drawing.exhibit.current.get_shader_parameter("sculpture") == old.sculpture)
+	assert(drawing.silk.current.get_shader_parameter("sculpture") == current.sculpture)
+	assert(drawing.exhibit.parts.texture != drawing.silk.parts.texture)
+	assert(drawing.exhibit.world.size.x > 2 and drawing.exhibit.world.size.x < drawing.silk.world.size.x)
+	effect.update_inspection(drawing.center, 0.3)
+	drawing.advance()
+	assert(not drawing.exhibit.visible and not drawing.starlight.visible)
+	assert(drawing.exhibit.world.size == Vector2i(2, 2))
+	assert(drawing.exhibit.world.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	effect.set_visual_visible(false, false)
+	assert(cameos.size == Vector2i(2, 2) and cameos.printed.is_empty() and cameos.pending == null)
+	view.free()
+	GeometricGenesis.next_opening = saved
 	pass
 
 

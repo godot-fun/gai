@@ -1,8 +1,9 @@
 extends Sprite2D
 
-## One orthographic depth buffer for the live knot. On handoff the old knot
-## narrows into gold wire. The 2D pen carries that wire to its impression,
-## freeing the same mesh for the next knot before its petals open.
+## A single orthographic stage for both sides of the handoff. Each instance
+## is a separate parametric surface. Only the visible patch count changes
+## when the components of the next sculpture take over the depth buffer.
+const Studio := preload("GenesisStudio.gd")
 const SILK := preload("Silk.gdshader")
 const OCCLUSION := preload("Occlusion.gdshader")
 const VEIL := preload("Veil.gdshader")
@@ -10,8 +11,10 @@ const MAX_SAMPLES := 2304
 const FIELD := 2.16
 const HANDOFF := 0.267
 
+var settled_field := FIELD
+var parts := Studio.new()
 var world := SubViewport.new()
-var loom := MeshInstance3D.new()
+var loom := MultiMeshInstance3D.new()
 var camera := Camera3D.new()
 var veil := ShaderMaterial.new()
 var occlusion := ShaderMaterial.new()
@@ -22,6 +25,8 @@ var previous: ShaderMaterial
 func setup(stage: SubViewport, active: ShaderMaterial, departing: ShaderMaterial) -> void:
 	current = active
 	previous = departing
+	current.set_shader_parameter("poses", parts.texture)
+	previous.set_shader_parameter("poses", parts.texture)
 	world.own_world_3d = true
 	world.transparent_bg = true
 	world.gui_disable_input = true
@@ -36,14 +41,20 @@ func setup(stage: SubViewport, active: ShaderMaterial, departing: ShaderMaterial
 	camera.far = 5.4
 	world.add_child(camera)
 	var grid := PlaneMesh.new()
-	grid.subdivide_width = 863
-	grid.subdivide_depth = 31
-	loom.mesh = grid
+	grid.subdivide_width = 71
+	grid.subdivide_depth = 23
+	var patches := MultiMesh.new()
+	patches.transform_format = MultiMesh.TRANSFORM_3D
+	patches.mesh = grid
+	patches.instance_count = Studio.CAPACITY
+	for i in patches.instance_count:
+		patches.set_instance_transform(i, Transform3D.IDENTITY)
+	loom.multimesh = patches
 	loom.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	loom.custom_aabb = AABB(-Vector3.ONE * 1.2, Vector3.ONE * 2.4)
 	world.add_child(loom)
 
-	# Shade only the crossings inside the resolved silhouette.
+	# Shade occluded folds and joints inside the resolved silhouette.
 	occlusion.shader = OCCLUSION
 	var quad := QuadMesh.new()
 	quad.size = Vector2(2, 2)
@@ -81,13 +92,15 @@ func fit(radius: float) -> void:
 	var samples := 2 if span * 2 <= MAX_SAMPLES else 1
 	world.msaa_3d = Viewport.MSAA_2X if samples == 2 else Viewport.MSAA_4X
 	world.size = Vector2i.ONE * mini(span * samples, MAX_SAMPLES)
-	camera.size = float(span) / radius
+	settled_field = float(span) / radius
+	camera.size = settled_field
 	veil.set_shader_parameter("field", camera.size)
+	veil.set_shader_parameter("radius", radius)
 	pass
 
 
 func advance(center: Vector2, radius: float, growth: float, lens: float, finish: float,
-		flight: MultiMeshInstance2D, old_radius: float) -> void:
+		flight: MultiMeshInstance2D, old_radius: float, motion: float) -> void:
 	var departing := flight.visible and growth < HANDOFF
 	var show_silk := departing or (growth >= HANDOFF and finish < 0.61)
 	if visible != show_silk:
@@ -98,12 +111,26 @@ func advance(center: Vector2, radius: float, growth: float, lens: float, finish:
 	var ink := previous if departing else current
 	if loom.material_override != ink:
 		loom.material_override = ink
-	var collapse := smoothstep(0.04, HANDOFF, growth) if departing else 0.0
-	var opening := smoothstep(HANDOFF, 0.464, growth)
-	var fade := 1.0 - collapse if departing else opening
+	var shape: Vector4 = ink.get_shader_parameter("sculpture")
+	if loom.multimesh.visible_instance_count != int(shape.y):
+		loom.multimesh.visible_instance_count = int(shape.y)
+	var collapse := smoothstep(0.01, HANDOFF, growth) if departing else 0.0
+	parts.compose(shape, motion, 1.0 if departing else growth, collapse)
+	parts.upload()
+	var opening := smoothstep(HANDOFF, 0.404, growth)
+	var fade := 1.0 if departing else opening
+	# Leave room for parts which fly outside the compass during a cut.
+	# Compensate the projection on the sprite so the image never zooms.
+	var margin := 1.04 * collapse if departing else 0.192 * (1.0 - smoothstep(0.391, 0.658, growth))
+	var field := settled_field * (1.0 + margin)
+	if camera.size != field:
+		camera.size = field
+		veil.set_shader_parameter("field", field)
 	position = flight.position if departing else center
 	scale = Vector2.ONE * camera.size * (old_radius if departing else radius) / world.size.x
 	ink.set_shader_parameter("release", collapse)
-	veil.set_shader_parameter("aperture", 0.148 + 0.18*lens)
+	veil.set_shader_parameter("sculpture", shape)
+	veil.set_shader_parameter("release", collapse)
+	veil.set_shader_parameter("aperture", maxf(lens, smoothstep(0.24, 0.58, finish)))
 	veil.set_shader_parameter("opacity", fade * (1.0 - smoothstep(0.37, 0.61, finish)))
 	pass
