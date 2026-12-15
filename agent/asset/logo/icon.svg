@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128">
+  <g shape-rendering="crispEdges" role="img" aria-labelledby="title desc">
+    <title id="title">GAI</title>
+    <desc id="desc">A black pixel G with a green terminal prompt, A and I eyes, and a cursor.</desc>
+
+    <path id="g" fill="#000000"
+          d="M26.5 1.5H115.5V11.5H126V48.5H107.5V84H128V110H120V118H112V126.5H25V118H16V110H7.5V100.5H0V30.5H7.5V21.5H16.5V11.5H26.5Z"/>
+
+    <g fill="#80FA4A">
+      <path id="screen" d="M27 15H105V19H112V84H98V95H110V105H103V113H34V105H20V29H24V22H27Z"/>
+      <path id="prompt" d="M3 46H7V49H9V52H11V55H13V58H15V61H17V65H15V68H13V71H11V74H9V77H7V80H3V77H5V74H7V71H9V68H11V65H13V61H11V58H9V55H7V52H5V49H3Z"/>
+    </g>
+
+    <g fill="#000000">
+      <path id="eye-a" fill-rule="evenodd"
+            d="M31 21H55V33H59V52H62V80H50V69H36V80H24V52H27V33H31Z M37 46V60H49V46Z"/>
+      <path id="eye-i" d="M68 21H102V40H93V64H102V80H68V64H77V40H68Z"/>
+      <rect id="mouth" x="55" y="97" width="18" height="5"/>
+      <rect id="cursor" x="78" y="89" width="4.5" height="4.5"/>
+    </g>
+
+    <g id="highlights" fill="#FFFFFF">
+      <rect x="37" y="26" width="12" height="12"/>
+      <rect x="79" y="26" width="12" height="12"/>
+    </g>
+  </g>
+</svg>
