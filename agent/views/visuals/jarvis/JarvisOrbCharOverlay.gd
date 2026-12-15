@@ -1,160 +1,139 @@
 class_name JarvisOrbCharOverlay
-extends Node3D
+extends Control
 
-## Short sentences: keyword-style float; long sentences: 3D curve flight.
+## A short live excerpt travels out from the dial and stays legible beside the
+## network. Reserve one lane per excerpt so text can never obscure the nucleus.
+const LANES := [Vector2(-1, -1), Vector2(1, 1), Vector2(1, -1), Vector2(-1, 1)]
+const INTERVAL := 0.47
+const LIFETIME := 3.65
+const MIN_SHORT_SIDE := 320.0
 
-const MAX_DISPLAY := 16
-const MIN_PHRASE_LEN := 2
-const SHORT_SENTENCE_LEN := 28
-
-var neuron_net: JarvisOrbNeuronNet
-var char_queue: Array[String] = []
-var active_sentences: Array[FlyingSentence] = []
-
-var current_path_style: OrbPhase.PathStyle = OrbPhase.PathStyle.TRANSVERSE
-var display_color: Color = ThemeColor.accent_theme_color()
-var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-var drift_speed_scale: float = 1.0
-var life_scale: float = 1.0
+var display_color := Color.WHITE
+var captions: Array[Caption] = []
+var next_lane := 0
+var cooldown := 0.0
 
 
-class FlyingSentence:
-	extends RefCounted
-
-	var label: Label3D
-	var color: Color = Color.WHITE
-	var uses_path: bool = false
-	var age: float = 0.0
-	var life: float = 7.0
-	var drift_speed: float = OrbVisualScale.SENTENCE_DRIFT_SPEED
-	var curve: Curve3D
-	var progress: float = 0.0
-	var path_speed: float = 0.22
-
-	## [param path] null → float around orb; otherwise fly along [param path].
-	func begin(
-		p_label: Label3D,
-		text: String,
-		p_color: Color,
-		path: Curve3D,
-		float_life: float,
-		float_drift: float,
-		p_path_speed: float
-	) -> void:
-		label = p_label
-		color = p_color
-		label.text = text
-		label.modulate = Color(color.r, color.g, color.b, 0.0)
-		label.visible = true
-		uses_path = path != null
-		if uses_path:
-			curve = path
-			progress = 0.0
-			path_speed = p_path_speed
-		else:
-			age = 0.0
-			life = float_life
-			drift_speed = float_drift
-		pass
-
-	func advance(delta: float) -> bool:
-		if not uses_path:
-			age += delta
-			var t: float = age / life
-			var alpha: float = sin(clampf(t, 0.0, 1.0) * PI) * 0.75
-			label.modulate = Color(color.r, color.g, color.b, alpha)
-			label.position += Vector3(0.0, delta * drift_speed, 0.0)
-			return age < life
-		progress += delta * path_speed
-		var path_t := clampf(progress, 0.0, 1.0)
-		label.position = curve.sample_baked(path_t * curve.get_baked_length())
-		var fade := sin(path_t * PI)
-		label.modulate = Color(color.r, color.g, color.b, fade * 0.95)
-		return progress < 1.0
+class Caption:
+	var label: Label
+	var lane: Vector2
+	var age := 0.0
+	var anchor := Vector2.ZERO
+	var elbow := Vector2.ZERO
+	var tip := Vector2.ZERO
+	var opacity := 0.0
+	var text_width := 0.0
+	var tint := Color.TRANSPARENT
+	var background := Color.TRANSPARENT
 
 
 func _ready() -> void:
-	rng.randomize()
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	pass
 
 
 func _process(delta: float) -> void:
-	while not char_queue.is_empty() and active_sentences.size() < MAX_DISPLAY:
-		spawn_sentence(char_queue.pop_front())
-	var i: int = 0
-	while i < active_sentences.size():
-		if active_sentences[i].advance(delta):
-			i += 1
-			continue
-		active_sentences[i].label.queue_free()
-		active_sentences.remove_at(i)
+	cooldown = maxf(0.0, cooldown - delta)
+	if captions.is_empty():
+		return
+	for i in range(captions.size() - 1, -1, -1):
+		var caption := captions[i]
+		caption.age += delta
+		if caption.age >= LIFETIME:
+			caption.label.queue_free()
+			captions.remove_at(i)
+		else:
+			position_caption(caption)
+	queue_redraw()
 	pass
-
-
-func enqueue_sentence(text: String) -> bool:
-	var display := text.strip_edges()
-	if display.length() < MIN_PHRASE_LEN:
-		return false
-	char_queue.append(display)
-	return true
 
 
 func can_accept_display_load() -> bool:
-	return active_sentences.size() + char_queue.size() < MAX_DISPLAY
+	return cooldown <= 0.0 and captions.size() < LANES.size() and minf(size.x, size.y) >= MIN_SHORT_SIDE
 
 
-func set_phase(phase: OrbPhase.Phase) -> void:
-	current_path_style = OrbPhase.path_style_for(phase)
-	match phase:
-		OrbPhase.Phase.REASONING:
-			drift_speed_scale = 0.65
-			life_scale = 1.35
-		OrbPhase.Phase.ERROR, OrbPhase.Phase.TOOL_EXEC:
-			drift_speed_scale = 1.15
-			life_scale = 0.9
-		_:
-			drift_speed_scale = 1.0
-			life_scale = 1.0
+func enqueue_sentence(text: String) -> void:
+	var excerpt := text.strip_edges().left(120).replace("\n", " ").replace("\r", " ").replace("\t", " ")
+	if excerpt.length() < 2 or not can_accept_display_load():
+		return
+	var caption := Caption.new()
+	caption.lane = LANES[next_lane]
+	next_lane = (next_lane + 1) % LANES.size()
+	cooldown = INTERVAL
+	var label := Label.new()
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.text = excerpt
+	label.clip_text = true
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if caption.lane.x < 0.0 else HORIZONTAL_ALIGNMENT_LEFT
+	var font := Fonts.medium()
+	var pixels := clampi(roundi(minf(size.x, size.y) * 0.018), Typography.label_medium, Typography.headline_small)
+	caption.text_width = font.get_string_size(excerpt, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x + Margin.ma_1
+	label.add_theme_font_override("font", font)
+	label.add_theme_font_size_override("font_size", pixels)
+	label.add_theme_constant_override("outline_size", ControlSize.border_sm)
+	add_child(label)
+	caption.label = label
+	captions.append(caption)
+	position_caption(caption)
 	pass
 
 
-func spawn_sentence(text: String) -> void:
-	var text_length := text.length()
-	var short := text_length <= SHORT_SENTENCE_LEN
-	var font_size := (34 if text_length <= 14 else 22) if short else (16 if text_length > 48 else 18)
-	var pixel_size := (0.0022 if text_length <= 14 else 0.0016) if short else (0.00135 if text_length > 48 else 0.00155)
-	var label := Label3D.new()
-	label.font = Fonts.regular()
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = font_size
-	label.outline_size = 0
-	label.pixel_size = pixel_size
-	add_child(label)
-	var flying := FlyingSentence.new()
-	if short:
-		var angle: float = rng.randf() * TAU
-		var radius: float = rng.randf_range(1.15, 1.72)
-		label.position = Vector3(
-			cos(angle) * radius,
-			rng.randf_range(-0.45, 0.55),
-			sin(angle) * radius * 0.55
-		)
-		label.rotation.y = angle
-		var life: float = rng.randf_range(OrbVisualScale.SENTENCE_LIFE_MIN, OrbVisualScale.SENTENCE_LIFE_MAX) * life_scale
-		flying.begin(
-			label,
-			text,
-			display_color,
-			null,
-			life,
-			OrbVisualScale.SENTENCE_DRIFT_SPEED * drift_speed_scale,
-			0.0
-		)
-	else:
-		var speed: float = rng.randf_range(OrbVisualScale.PARTICLE_SPEED_MIN, OrbVisualScale.PARTICLE_SPEED_MAX)
-		if current_path_style == OrbPhase.PathStyle.CHAOTIC:
-			speed *= 1.25
-		var curve := CharStreamCurves.build(current_path_style, neuron_net.get_positions(), rng)
-		flying.begin(label, text, display_color, curve, 0.0, 0.0, speed)
-	active_sentences.append(flying)
+func position_caption(caption: Caption) -> void:
+	var unit := minf(size.x, size.y)
+	var label := caption.label
+	label.visible = unit >= MIN_SHORT_SIDE
+	if not label.visible:
+		return
+	var t := caption.age / LIFETIME
+	var entrance := smoothstep(0.0, 0.13, t)
+	var fade := 1.0 - smoothstep(0.77, 1.0, t)
+	var angle := lerpf(0.95, 0.46, smoothstep(1.0, 1.65, size.x / size.y)) + t * 0.08
+	var normal := Vector2.from_angle(angle) * caption.lane
+	var center := size * 0.5
+	var direction := Vector2(caption.lane.x, 0.0)
+	caption.anchor = center + normal * OrbVisualScale.projected_dial_radius(unit)
+	caption.elbow = caption.anchor + normal * unit * 0.055 * entrance
+	var limit := size.x * 0.5 - absf(caption.elbow.x - center.x) - unit * 0.035
+	var width := minf(clampf(caption.text_width, 0.1 * unit, 0.36 * unit), limit)
+	caption.tip = caption.elbow + direction * width * entrance
+	caption.opacity = entrance * fade
+	label.size = Vector2(width, label.get_minimum_size().y)
+	var offset := Vector2(-width if direction.x < 0 else 0.0, -label.size.y - unit * 0.009)
+	label.position = (caption.elbow + offset + direction * unit * 0.008).round()
+	label.position.y = maxf(0.0, label.position.y)
+	label.modulate.a = smoothstep(0.04, 0.17, t) * fade
+	if caption.tint != display_color or caption.background != Colors.app_background:
+		caption.tint = display_color
+		caption.background = Colors.app_background
+		label.add_theme_color_override("font_color", display_color.lerp(Colors.primary_text, 0.44))
+		label.add_theme_color_override("font_outline_color", Colors.app_background)
+	pass
+
+
+func _draw() -> void:
+	var scale_px := maxf(0.85, minf(size.x, size.y) / 920.0)
+	for caption in captions:
+		if not caption.label.visible:
+			continue
+		# Keep streamed text readable where it crosses another line of chat.
+		var backdrop := Color(caption.background, caption.label.modulate.a * 0.84)
+		draw_rect(caption.label.get_rect().grow(Margin.ma_1), backdrop)
+		var tint := Color(display_color, caption.opacity)
+		draw_circle(caption.anchor, 3.0 * scale_px, tint, true, -1.0, true)
+		draw_arc(caption.anchor, 6.0 * scale_px, 0.0, TAU, 24, tint * Color(1, 1, 1, 0.6), scale_px, true)
+		draw_line(caption.anchor, caption.elbow, tint, scale_px, true)
+		draw_line(caption.elbow, caption.tip, Color(tint, tint.a * 0.56), scale_px, true)
+		draw_line(caption.tip, caption.tip.move_toward(caption.elbow, 16.0 * scale_px), tint, 2.5 * scale_px, true)
+	pass
+
+
+func reset() -> void:
+	for caption in captions:
+		caption.label.queue_free()
+	captions.clear()
+	next_lane = 0
+	cooldown = 0.0
+	queue_redraw()
 	pass

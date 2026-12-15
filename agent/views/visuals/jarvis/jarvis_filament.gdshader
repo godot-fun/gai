@@ -1,46 +1,56 @@
 shader_type spatial;
-render_mode blend_add, depth_test_disabled, depth_draw_never, cull_disabled, unshaded;
+render_mode unshaded, cull_disabled, depth_draw_never, blend_mix;
 
-uniform vec4 line_color : source_color = vec4(0.0, 0.84, 0.68, 0.58);
-uniform float line_strength : hint_range(0.0, 1.5) = 0.52;
-uniform float line_width_px : hint_range(0.5, 8.0) = 0.85;
-uniform float line_aa_px : hint_range(0.0, 3.0) = 0.3;
-uniform vec2 viewport_size = vec2(1920.0, 1080.0);
+#include "jarvis_field.gdshaderinc"
+
+varying vec3 tint;
+varying vec4 link;
+varying float strength;
+varying float half_width;
+varying float extent;
+varying vec3 location;
 
 void vertex() {
-	vec3 other_local = VERTEX + vec3(UV2.x, UV2.y, COLOR.r);
-	vec4 clip_self = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
-	vec4 clip_other = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(other_local, 1.0);
+	vec3 a = site_position(MODEL_MATRIX[3].xyz);
+	vec3 b = site_position(MODEL_MATRIX[3].xyz + MODEL_MATRIX[0].xyz);
+	float sprout = growth_scale(INSTANCE_CUSTOM.z);
+	b = mix(a, b, min(1.0, sprout * 1.25));
+	vec4 begin = PROJECTION_MATRIX * VIEW_MATRIX * vec4(a, 1.0);
+	vec4 end = PROJECTION_MATRIX * VIEW_MATRIX * vec4(b, 1.0);
+	vec2 dir = (end.xy / end.w - begin.xy / begin.w) * VIEWPORT_SIZE;
+	vec2 side = vec2(-dir.y, dir.x) / max(0.0001, length(dir));
+	vec3 p = mix(a, b, UV.x);
+	location = p;
+	float front = depth_light(p);
+	float child = step(0.0001, INSTANCE_CUSTOM.z);
+	float inner = 1.0 - smoothstep(0.49, 0.8, length(p));
+	float radial = INSTANCE_CUSTOM.w;
+	float seed = INSTANCE_CUSTOM.y;
+	float live = charge(p);
+	float scale_px = max(0.75, min(VIEWPORT_SIZE.x, VIEWPORT_SIZE.y) / 850.0);
+	half_width = scale_px * (0.42 + 0.22 * seed + 0.27 * live + 0.19 * radial - 0.14 * child);
+	extent = half_width + 1.8 * scale_px;
+	vec4 clip = mix(begin, end, UV.x);
+	clip.xy += side * (UV.y * 2.0 - 1.0) * extent * 2.0 / VIEWPORT_SIZE * clip.w;
+	POSITION = clip;
 
-	vec2 ndc_self = clip_self.xy / clip_self.w;
-	vec2 ndc_other = clip_other.xy / clip_other.w;
-
-	vec2 dir = ndc_other - ndc_self;
-	float dir_len = length(dir);
-	if (dir_len < 1e-6) {
-		dir = vec2(1.0, 0.0);
-	} else {
-		dir /= dir_len;
-	}
-
-	vec2 normal = vec2(-dir.y, dir.x);
-	float side = UV.y * 2.0 - 1.0;
-	float half_w = line_width_px * 0.5 + line_aa_px;
-	float px_to_ndc = 2.0 / max(viewport_size.y, 1.0);
-	vec2 offset = normal * side * half_w * px_to_ndc;
-
-	clip_self.xy += offset * clip_self.w;
-	POSITION = clip_self;
+	strength = mix(0.14, 0.61, front) * mix(0.54, 1.03, seed) + live * 0.35 + inner * 0.09;
+	strength *= 1.0 - child * 0.54;
+	tint = site_tint(p, seed);
+	link = vec4(INSTANCE_CUSTOM.x, seed, radial, sprout);
 }
 
 void fragment() {
-	float half_total = line_width_px * 0.5 + line_aa_px;
-	float dist_px = abs(UV.y - 0.5) * 2.0 * half_total;
-	float half_core = line_width_px * 0.5;
-	float cover = 1.0 - smoothstep(half_core, half_core + line_aa_px, dist_px);
-	float alpha = line_color.a * line_strength * cover;
-	vec3 col = line_color.rgb * line_strength * cover;
-	ALBEDO = col;
-	EMISSION = col * 1.65;
-	ALPHA = alpha;
+	float dist = abs(UV.y * 2.0 - 1.0) * extent;
+	float phase = fract(motion.y * (0.065 + link.y * 0.065 + 0.16 * link.z) + link.x);
+	float travel = phase * mix(6.0, 2.8, link.z) - 0.22;
+	float t = link.x < 0.5 ? UV.x : 1.0 - UV.x;
+	float head = exp2(-510.0 * sq(t - travel));
+	float tail = exp2(-9.0 * abs(t - travel)) * step(t, travel);
+	float pulse = head + tail * 0.64;
+	float band = 1.0 - smoothstep(max(0.0, half_width - 0.48), half_width + 0.58 + 0.64 * pulse, dist);
+	float halo = exp2(-1.5 * sq(dist / max(half_width, 0.1)));
+	vec3 flash = link.y > 0.84 ? signal_color.rgb : mix(primary.rgb, vec3(1.0), 0.7);
+	ALBEDO = mix(tint, flash, min(1.0, pulse));
+	ALPHA = min(1.0, (strength + pulse * 0.78) * band + halo * 0.06) * clearance(location) * link.w;
 }

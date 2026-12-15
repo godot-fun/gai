@@ -1,70 +1,45 @@
 class_name OrbPhase
 extends RefCounted
 
-## Visual phase for the Jarvis orb — driven by AgentEvents lifecycle.
-
-enum Phase {
-	IDLE,
-	AWAKE,
-	REASONING,
-	GENERATING,
-	TOOL_EXEC,
-	TURN_COOLDOWN,
-	SUCCESS,
-	ERROR,
-}
-
-enum PathStyle {
-	SPIRAL_IN,
-	TRANSVERSE,
-	ORBIT,
-	CHAOTIC,
-}
+## Agent events drive the palette and signal speed independently of the frame rate.
+enum Phase { IDLE, AWAKE, REASONING, GENERATING, TOOL_EXEC, TURN_COOLDOWN, SUCCESS, ERROR }
 
 
-static func path_style_for(phase: Phase) -> PathStyle:
+static func is_terminal(phase: Phase) -> bool:
+	return phase == Phase.SUCCESS or phase == Phase.ERROR
+
+
+static func intensity(phase: Phase) -> float:
 	match phase:
 		Phase.REASONING:
-			return PathStyle.SPIRAL_IN
+			return 1.0
+		Phase.GENERATING:
+			return 0.64
 		Phase.TOOL_EXEC:
-			return PathStyle.ORBIT
-		Phase.ERROR:
-			return PathStyle.CHAOTIC
+			return 0.86
+		Phase.ERROR, Phase.SUCCESS:
+			return 0.36
 		_:
-			return PathStyle.TRANSVERSE
+			return 0.16
 
 
 static func color_for(phase: Phase) -> Color:
+	var base := ThemeColor.accent_theme_color()
+	var offset := 0.025
 	match phase:
 		Phase.REASONING:
-			return phase_color_from_theme(0.72, 0.85, 1.0)
+			offset = 0.075
 		Phase.GENERATING:
-			return phase_color_from_theme(0.0, 1.05, 1.02)
+			offset = 0.0
 		Phase.TOOL_EXEC:
-			return phase_color_from_theme(0.12, 0.9, 1.05)
+			offset = -0.34
 		Phase.SUCCESS:
-			return ThemeColor.accent_theme_color().lerp(Colors.success, 0.45)
+			base = Colors.success
+			offset = 0.0
 		Phase.ERROR:
-			return ThemeColor.accent_theme_color().lerp(Colors.error, 0.55)
-		Phase.AWAKE, Phase.TURN_COOLDOWN:
-			return phase_color_from_theme()
-		Phase.IDLE:
-			return phase_color_from_theme(0.0, 1.0, 1.0, 0.6)
-		_:
-			return phase_color_from_theme(0.0, 1.0, 1.0, 0.6)
-
-
-## Hue/sat/value offsets relative to ThemeColor.theme_color (HSV).
-static func phase_color_from_theme(
-	hue_offset: float = 0.0,
-	sat_mul: float = 1.0,
-	val_mul: float = 1.0,
-	alpha: float = 1.0,
-) -> Color:
-	var base := ThemeColor.theme_color
-	var rgb := Color.from_hsv(
-		fmod(base.h + hue_offset, 1.0),
-		clampf(base.s * sat_mul, 0.0, 1.0),
-		clampf(base.v * val_mul, 0.0, 1.0),
-	)
-	return Color(rgb.r, rgb.g, rgb.b, alpha)
+			base = Colors.error
+			offset = 0.0
+	# Preserve a chromatic edge even with a very pale or dark user accent.
+	base.s = clampf(base.s, 0.58, 1.0)
+	base.v = 1.0
+	return VisualColor.appearance_color(base, offset)

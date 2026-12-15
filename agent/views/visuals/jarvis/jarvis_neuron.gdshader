@@ -1,30 +1,45 @@
 shader_type spatial;
-render_mode blend_add, depth_draw_never, cull_disabled, unshaded;
+render_mode unshaded, cull_back, depth_draw_opaque, world_vertex_coords;
 
-uniform vec4 base_color : source_color = vec4(0.0, 0.9, 1.0, 1.0);
-uniform float pulse : hint_range(0.0, 2.0) = 1.0;
-uniform float time_scale : hint_range(0.0, 4.0) = 1.0;
+#include "jarvis_field.gdshaderinc"
+
+varying vec3 tint;
+varying float energy;
+varying float depth_gain;
+varying vec3 from_core;
 
 void vertex() {
-	// Keep every neuron circular and facing the camera, independent of the 3D shell rotation.
-	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(
-		vec4(INV_VIEW_MATRIX[0].xyz, 0.0),
-		vec4(INV_VIEW_MATRIX[1].xyz, 0.0),
-		vec4(INV_VIEW_MATRIX[2].xyz, 0.0),
-		MODEL_MATRIX[3]
-	);
+	vec3 site = MODEL_MATRIX[3].xyz;
+	float seed = INSTANCE_CUSTOM.y;
+	float rank = INSTANCE_CUSTOM.x;
+	vec3 p = site_position(site);
+	float sprout = growth_scale(INSTANCE_CUSTOM.z);
+	energy = charge(p) + 0.25 * sq(sin(motion.y * 1.65 + 30.0 * seed));
+	energy += 2.4 * sprout * (1.0 - sprout);
+	depth_gain = depth_light(p);
+	from_core = -normalize(p);
+	tint = neuron_tint(p, seed, rank);
+	float size = sprout * (1.0 + 0.22 * energy);
+	size *= clearance(p);
+	VERTEX = p + (VERTEX - site) * size;
 }
 
 void fragment() {
-	float radius = length(UV - vec2(0.5)) * 2.0;
-	float core = 1.0 - smoothstep(0.25, 0.34, radius);
-	float halo = (1.0 - smoothstep(0.18, 1.0, radius)) * (1.0 - core);
-	float flicker = 0.9 + 0.1 * sin(TIME * 3.5 * time_scale + MODEL_MATRIX[3].x * 12.0 + MODEL_MATRIX[3].y * 7.0);
-	float pulse_energy = mix(0.8, 1.25, clamp(pulse * flicker, 0.0, 1.0));
-	float alpha = core + halo * 0.46 * pulse_energy;
-	vec3 core_color = mix(base_color.rgb, vec3(1.0), 0.16);
-	vec3 color = mix(base_color.rgb, core_color, core);
-	ALBEDO = color;
-	EMISSION = color * (core * 2.4 + halo * 0.7) * pulse_energy;
-	ALPHA = alpha * base_color.a;
+	// Opaque polished spheres. A broad key, a tight catchlight and a lower
+	// reflected strip keep even small far-side beads visibly three-dimensional.
+	vec3 n = normalize(NORMAL);
+	float facing = clamp(dot(n, VIEW), 0.0, 1.0);
+	float key = dot(n, normalize(vec3(-0.43, 0.68, 0.6)));
+	float diffuse = smoothstep(-0.32, 0.91, key);
+	float glint = pow(max(0.0, dot(n, normalize(vec3(-0.34, 0.46, 0.82)))), 50.0);
+	float edge = pow(1.0 - facing, 2.0);
+	float caustic = exp2(-82.0 * sq(n.y + 0.58 + n.x * 0.24));
+	float bounce = pow(max(0.0, dot(n, from_core)), 5.0);
+	float glow = smoothstep(0.67, 1.0, facing);
+	vec3 body = tint * (0.12 + 0.78 * diffuse + 0.43 * caustic + 0.16 * glow + 0.24 * energy);
+	body += (vec3(0.16) + tint * 0.97) * edge;
+	body += mix(primary.rgb, vec3(1.0), 0.55) * bounce * (0.41 + 0.13 * motion.z);
+	body += vec3(1.0) * (1.24 * glint + 0.065 * glow + 0.24 * energy + 0.15 * caustic);
+	body *= mix(0.52, 1.0, depth_gain);
+	ALBEDO = body;
 }

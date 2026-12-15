@@ -1,85 +1,120 @@
 class_name JarvisOrb
 extends Node3D
 
-## 3D Jarvis brain orb — neuron net, rings, and char overlay.
-
-var neuron_net: JarvisOrbNeuronNet
-var rings: JarvisOrbRings3D
-var char_overlay: JarvisOrbCharOverlay
-
-var phase: OrbPhase.Phase = OrbPhase.Phase.IDLE
-var spin_speed: float = 0.7
-var stream_char_total: int = 0
-var orb_color_controller: OrbColorController = OrbColorController.new()
-
-var applied_display_color: Color = Color.TRANSPARENT
+## One clock runs the rotating lattice, the gyroscopes and the pulse across their surfaces.
+@onready var neuron_net := JarvisOrbNeuronNet.new()
+@onready var rings := JarvisOrbRings3D.new()
+@onready var char_overlay := JarvisOrbCharOverlay.new()
+var palette := OrbColorController.new()
+var phase := OrbPhase.Phase.IDLE
+var stream_char_total := 0
+var elapsed := 0.0
+var signal_time := 0.0
+var energy := 0.0
+var deployment := 0.0
+var wave := Vector4(0.0, 1.0, 0.0, 2.0)
 
 
 func _ready() -> void:
-	scale = Vector3.ONE * OrbVisualScale.WORLD_SCALE
-	rings = JarvisOrbRings3D.new()
-	add_child(rings)
-
-	neuron_net = JarvisOrbNeuronNet.new()
 	add_child(neuron_net)
-
-	char_overlay = JarvisOrbCharOverlay.new()
-	char_overlay.neuron_net = neuron_net
+	neuron_net.build(palette)
+	add_child(rings)
+	rings.build(palette)
 	add_child(char_overlay)
-	orb_color_controller.snap_to(OrbPhase.color_for(OrbPhase.Phase.AWAKE))
-	push_display_color()
+	build_core()
+	set_deployment(0.0)
+	reset_growth()
+	pass
+
+
+func build_core() -> void:
+	var core := MeshInstance3D.new()
+	core.name = "Nucleus"
+	var sphere := SphereMesh.new()
+	sphere.radius = OrbVisualScale.CORE_RADIUS
+	sphere.height = sphere.radius * 2.0
+	sphere.radial_segments = 64
+	sphere.rings = 32
+	core.mesh = sphere
+	core.material_override = palette.make_material(preload("jarvis_core.gdshader"))
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(core)
+
+	var radiance := MeshInstance3D.new()
+	radiance.name = "Radiance"
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * 2.8
+	radiance.mesh = quad
+	radiance.material_override = palette.make_material(preload("jarvis_radiance.gdshader"), -12)
+	radiance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(radiance)
 	pass
 
 
 func _process(delta: float) -> void:
-	neuron_net.wander_speed_scale = spin_speed
-	orb_color_controller.update(delta)
-	push_display_color()
+	advance(delta)
+	pass
+
+
+func advance(delta: float) -> void:
+	elapsed += delta
+	wave.w += delta
+	energy = lerpf(energy, OrbPhase.intensity(phase), 1.0 - exp(-4.5 * delta))
+	signal_time += delta * (0.55 + energy * 1.3)
+	neuron_net.advance(delta, elapsed, signal_time)
+	rings.advance(delta, elapsed, signal_time, phase)
+	palette.sync_palette(phase, delta)
+	palette.animate(Vector3(elapsed, signal_time, energy), wave)
+	char_overlay.display_color = palette.display_color
+	pass
+
+
+func set_deployment(value: float) -> void:
+	deployment = value
+	for material in palette.materials:
+		material.set_shader_parameter(&"deployment", deployment)
+	char_overlay.modulate.a = smoothstep(0.8, 1.0, value)
 	pass
 
 
 func set_phase(new_phase: OrbPhase.Phase) -> void:
+	if phase == new_phase:
+		return
 	phase = new_phase
-	orb_color_controller.set_target(OrbPhase.color_for(new_phase))
-	char_overlay.set_phase(new_phase)
-	rings.set_tool_mode(new_phase == OrbPhase.Phase.TOOL_EXEC)
-	neuron_net.set_thinking(new_phase == OrbPhase.Phase.REASONING)
-	match new_phase:
-		OrbPhase.Phase.REASONING:
-			spin_speed = 2.35
-		OrbPhase.Phase.TOOL_EXEC:
-			spin_speed = 1.1
-		OrbPhase.Phase.ERROR:
-			spin_speed = 1.6
-		_:
-			spin_speed = 0.7
-	if new_phase != OrbPhase.Phase.IDLE:
-		neuron_net.pulse_random(0.9)
+	if phase != OrbPhase.Phase.IDLE:
+		pulse(OrbPhase.is_terminal(phase))
 	pass
 
 
-func add_step_text(text: String) -> void:
-	if not char_overlay.enqueue_sentence(text):
+## Don't restart a wave for every streaming token. Let it travel to the far side first.
+func pulse(force: bool = false) -> void:
+	if not force and wave.w < 0.55:
 		return
-	stream_char_total += text.strip_edges().length()
+	var axis := Vector3(sin(elapsed * 2.3), cos(elapsed * 1.3), 0.45).normalized()
+	wave = Vector4(axis.x, axis.y, axis.z, 0.0)
 	pass
 
 
-func push_display_color() -> void:
-	var color: Color = orb_color_controller.display_color
-	if color.is_equal_approx(applied_display_color):
-		return
-	applied_display_color = color
-	neuron_net.apply_display_color(color)
-	rings.apply_display_color(color)
-	char_overlay.display_color = color
+## Growth tracks the incoming stream, including long sentences still awaiting punctuation.
+func receive_chunk(text: String) -> void:
+	stream_char_total += text.length()
+	neuron_net.apply_growth(stream_char_total)
+	if wave.w > 1.15:
+		pulse()
 	pass
 
 
 func reset_growth() -> void:
-	orb_color_controller.snap_to(OrbPhase.color_for(OrbPhase.Phase.IDLE))
 	stream_char_total = 0
+	elapsed = 0.0
+	signal_time = 0.0
+	wave.w = 2.0
+	energy = 0.0
 	neuron_net.reset_growth()
-	char_overlay.char_queue.clear()
-	push_display_color()
+	char_overlay.reset()
+	set_phase(OrbPhase.Phase.IDLE)
+	palette.sync_palette(phase, 0.0, true)
+	rings.focus = 0.0
+	rings.alignment = 0.0
+	advance(0.0)
 	pass
