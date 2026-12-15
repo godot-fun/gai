@@ -16,10 +16,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+CO_AUTHOR = "gai-agent[bot] <369401521+gai-agent[bot]@users.noreply.github.com>"
 TYPES = "feat fix refactor docs test chore perf ci build style revert".split()
 
 
-def validate(message: str) -> str:
+def validate(message: str) -> None:
     if not message.isprintable():
         raise ValueError("Use one printable line without a body.")
     match = re.fullmatch(r"([a-z]+)(?:\[([^\s\[\]]+)\])?: (.+)", message)
@@ -32,7 +33,6 @@ def validate(message: str) -> str:
         raise ValueError("Start the subject with a lowercase verb and remove extra outer spaces.")
     if subject.endswith(".") or len(subject) > 72:
         raise ValueError("Use at most 72 subject characters and omit the final period.")
-    return message
 
 
 def git(*args: str) -> str:
@@ -100,25 +100,13 @@ def snapshot(paths: list[str]) -> tuple:
     return patch("HEAD", paths=paths), hashes
 
 
-def commit_text(subject: str) -> str:
-    email = git("config", "--local", "--default", "", "--get", "gai.coauthorEmail")
-    if not email:
-        return subject
-    match = re.fullmatch(r"(?:(\d+)\+)?([a-zA-Z0-9-]+)(\[bot\])?@users\.noreply\.github\.com", email)
-    if not match or (match[3] and not match[1]):
-        raise ValueError("Set gai.coauthorEmail to the GAI account's GitHub noreply address.")
-    name = f"{match[2]}[bot]" if match[3] else "GAI"
-    return f"{subject}\n\nCo-authored-by: {name} <{email}>"
-
-
-def run(message: str) -> None:
-    validate(message)
+def run(subject: str) -> None:
+    validate(subject)
     os.chdir(git("rev-parse", "--show-toplevel"))
     branch = check_state()
-    message = commit_text(message)
     paths = selected_paths()
     if not paths:
-        print("No changes to commit.")
+        print("No changes")
         return
     remote, target, setup = destination(branch)
     print(f"Target: {remote} {target}", flush=True)
@@ -136,6 +124,7 @@ def run(message: str) -> None:
     if (not expected or git("diff", "--name-only", "--", *paths)
             or git("rev-parse", "HEAD") != base or check_state() != branch):
         raise ValueError("Empty or changed selection. Review before committing.")
+    message = f"{subject}\n\nCo-authored-by: {CO_AUTHOR}"
     git("commit", "--only", "-m", message, "--", *paths)
     commit = git("rev-parse", "HEAD")
     print(f"Local commit: {commit}", flush=True)
@@ -150,8 +139,7 @@ def run(message: str) -> None:
     git("push", "--no-follow-tags", *options, remote, f"{source}:{target}")
     if git("ls-remote", "--heads", remote, target) != f"{commit}\t{target}":
         raise ValueError("Could not verify remote HEAD. Check remote before retrying.")
-    print(f"Verified push: {commit}\n{message}")
-    print(git("status", "-sb", "-uall"))
+    print(f"Verified push: {commit}\n{subject}")
 
 
 def main() -> int:

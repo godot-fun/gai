@@ -62,26 +62,17 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(self.git("show", "HEAD:b"), "remote")
         self.assertEqual(self.git("log", "-1", "--format=%s"), "fix[ui]: handle input")
 
-    def test_optional_coauthor(self):
-        self.git("config", "--local", "gai.coauthorEmail", "invalid")
-        self.assertIn("gai.coauthorEmail", self.publish(success=False))
-        self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
-        email = "123+example-bot@users.noreply.github.com"
-        self.git("config", "--local", "gai.coauthorEmail", email)
+    def test_default_coauthor(self):
         self.publish()
-        self.assertEqual(self.git("log", "-1", "--format=%an|%cn", cwd=self.remote), "Test|Test")
-        self.assertEqual(self.git("log", "-1", "--format=%B", cwd=self.remote),
-                         f"fix[ui]: handle input\n\nCo-authored-by: GAI <{email}>")
+        self.assertEqual(self.git("log", "-1", "--format=%b", cwd=self.remote),
+                         "Co-authored-by: gai-agent[bot] <369401521+gai-agent[bot]@users.noreply.github.com>")
 
-    def test_app_coauthor(self):
-        self.git("config", "--local", "gai.coauthorEmail", "gai-agent[bot]@users.noreply.github.com")
-        self.assertIn("gai.coauthorEmail", self.publish(success=False))
-        email = "369401521+gai-agent[bot]@users.noreply.github.com"
-        self.git("config", "--local", "gai.coauthorEmail", email)
+    def test_legacy_coauthor_config_is_ignored(self):
+        self.git("config", "--local", "gai.coauthorEmail", "123+example@users.noreply.github.com")
         self.publish()
         self.assertEqual(self.git("log", "-1", "--format=%an|%cn", cwd=self.remote), "Test|Test")
         self.assertEqual(self.git("log", "-1", "--format=%B", cwd=self.remote),
-                         f"fix[ui]: handle input\n\nCo-authored-by: gai-agent[bot] <{email}>")
+                         "fix[ui]: handle input\n\nCo-authored-by: gai-agent[bot] <369401521+gai-agent[bot]@users.noreply.github.com>")
 
     def test_overlap_stops_before_commit(self):
         self.advance("a")
