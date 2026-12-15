@@ -413,14 +413,7 @@ func pointer_falloff_and_bloom_test() -> void:
 		assert(layers[i].size == Vector2i.ONE * (320 >> i))
 	stage.size = Vector2i(431, 960)
 	await stage.get_tree().process_frame
-	assert(layers[0].size == Vector2i(216, 216))
-	orb.receive_chunk("保留进度")
-	control.hide()
-	assert(not control.is_processing_input() and not orb.can_process())
-	assert(layers[0].render_target_update_mode == SubViewport.UPDATE_DISABLED)
-	control.show()
-	assert(orb.stream_char_total == 4 and orb.can_process())
-	assert(layers[0].render_target_update_mode == SubViewport.UPDATE_ALWAYS)
+	assert(layers[0].size == Vector2i(320, 320))
 	control.set_visual_visible(false, false)
 	assert(not control.is_processing_input() and orb.attention == Vector3.ZERO)
 	assert(control.sub_viewport.size == Vector2i(2, 2))
@@ -630,28 +623,72 @@ func excerpt_lanes_fit_and_reset_test() -> void:
 	pass
 
 
-func portrait_and_small_window_test() -> void:
+func fixed_layout_and_theme_test() -> void:
 	var stage := await make_stage()
 	var control := stage.get_child(0) as JarvisControl
 	control.set_visual_visible(true, false)
 	var overlay := control.char_overlay
 	overlay.enqueue_sentence("Changing the viewport while a message is visible.")
+	var original_rect := control.viewport_container.get_rect()
+	var original_theme := ThemeColor.current_theme
+	var light := ThemeColor.is_light_theme()
+	var background := Colors.app_background
+	var palette := control.jarvis_orb.palette
+	var detail := palette.detail
+	stage.size = Vector2i(250, 480)
+	await stage.get_tree().process_frame
+	ThemeColor.current_theme = ThemeColor.ThemeEnum.DARK if light else ThemeColor.ThemeEnum.LIGHT
+	ThemeColor.refresh_derived_colors()
+	control.on_message_update(1, "thinking", OpenAiClient.STREAM_KIND_REASONING)
+	control._process(0.6)
+	overlay._process(0.6)
+	overlay.enqueue_sentence("Another excerpt")
+	control.set_visual_visible(true, false)
+	var original_tint := palette.tint
+	var display_color := palette.display_color
+	var retained_theme := palette.light_theme
+	var glow_theme: bool = control.bloom.composite.get_shader_parameter(&"light_theme")
+	var fixed_rect := control.viewport_container.get_rect() == original_rect
+	var fixed_detail := control.sub_viewport.size == Vector2i(640, 640) and palette.detail == detail
+	var fixed_captions := overlay.size == Vector2(960, 640) and overlay.captions.size() == 2
+	for caption in overlay.captions:
+		fixed_captions = fixed_captions and caption.label.get_theme_color("font_outline_color") == background
+	control.set_visual_visible(false, false)
+	control.set_visual_visible(true, false)
+	ThemeColor.current_theme = original_theme
+	ThemeColor.refresh_derived_colors()
+	assert(retained_theme == light and glow_theme == light)
+	assert(display_color.is_equal_approx(VisualColor.appearance_color(original_tint)))
+	assert(fixed_rect and fixed_detail and fixed_captions)
+	assert(palette.light_theme != light and control.bloom.composite.get_shader_parameter(&"light_theme") != light)
+	assert(control.sub_viewport.size == Vector2i(250, 250))
+	stage.free()
+	pass
+
+
+func portrait_and_small_window_test() -> void:
+	var stage := await make_stage()
+	var control := stage.get_child(0) as JarvisControl
+	var overlay := control.char_overlay
 	assert(control.camera.keep_aspect == Camera3D.KEEP_HEIGHT)
 	var tree := stage.get_tree()
 	for viewport_size: Vector2i in [Vector2i(420, 740), Vector2i(250, 480), Vector2i(1536, 1024), Vector2i(640, 480)]:
 		stage.size = viewport_size
 		await tree.process_frame
+		control.set_visual_visible(true, false)
+		overlay.enqueue_sentence("A new run")
 		overlay._process(0.1)
 		var side := mini(viewport_size.x, viewport_size.y)
 		assert(control.sub_viewport.size == Vector2i.ONE * side)
 		assert(control.viewport_container.get_global_rect().get_center().distance_to(control.size * 0.5) < 1.0)
 		assert(overlay.size == Vector2(viewport_size))
-		var label := overlay.captions[0].label
-		assert(label.visible == (viewport_size.x >= overlay.MIN_SHORT_SIDE))
-		if label.visible:
+		assert(overlay.captions.is_empty() == (side < overlay.MIN_SHORT_SIDE))
+		if not overlay.captions.is_empty():
+			var label := overlay.captions[0].label
 			var pixels := clampi(roundi(side * 0.018), Typography.label_medium, Typography.headline_small)
 			assert(label.get_theme_font_size("font_size") == pixels)
 			assert(Rect2(Vector2.ZERO, overlay.size).encloses(label.get_rect()))
+		control.set_visual_visible(false, false)
 	stage.free()
 	pass
 
@@ -742,6 +779,40 @@ func unobstructed_lens_test() -> void:
 	pass
 
 
+## The UI must remain visible between the solid structures, even after bloom.
+func transparent_gaps_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var stage := await make_stage(Vector2i(512, 512))
+	stage.transparent_bg = true
+	var control := stage.get_child(0) as JarvisControl
+	control.set_visual_visible(true, false)
+	control.process_mode = Node.PROCESS_MODE_DISABLED
+	var orb := control.jarvis_orb
+	for light in [false, true]:
+		orb.palette.set_light_theme(light)
+		control.bloom.composite.set_shader_parameter(&"light_theme", light)
+		for phase in [OrbPhase.Phase.REASONING, OrbPhase.Phase.TOOL_EXEC]:
+			orb.set_phase(phase)
+			for i in 90:
+				control._process(1.0 / 60.0)
+			await RenderingServer.frame_post_draw
+			await RenderingServer.frame_post_draw
+			var frame := stage.get_texture().get_image()
+			assert(frame.get_pixel(256, 256).a == 1.0)
+			var samples := 0
+			var clear := 0
+			for i in 128:
+				var ray := Vector2.from_angle(TAU * i / 128.0)
+				for radius in range(120, 192, 4):
+					samples += 1
+					if frame.get_pixelv(Vector2i(256, 256) + Vector2i(ray * radius)).a < 0.1:
+						clear += 1
+			assert(clear > samples * 0.35)
+	stage.free()
+	pass
+
+
 ## Read both the 3D and final framebuffers with all halos and captions
 ## excluded. A bar at z=0 must occlude only the far sample, never the near one.
 func opaque_near_and_far_spheres_test() -> void:
@@ -773,7 +844,6 @@ func opaque_near_and_far_spheres_test() -> void:
 	if DisplayServer.get_name() != "headless":
 		orb.reactor.hide()
 		orb.rings.hide()
-		orb.get_node("Radiance").hide()
 		for batch: MultiMeshInstance3D in net.get_children():
 			batch.visible = batch.name == "Neurons"
 		net.node_instances.visible_instance_count = 2
@@ -787,6 +857,8 @@ func opaque_near_and_far_spheres_test() -> void:
 		var image := control.sub_viewport.get_texture().get_image()
 		var final_image := stage.get_texture().get_image()
 		var margin := Vector2i(control.viewport_container.get_global_rect().position)
+		var gap := image.get_size() / 2
+		assert(image.get_pixelv(gap).a == 0.0 and final_image.get_pixelv(gap + margin).a == 0.0)
 		assert(image.get_pixel(0, 0).a == 0.0 and final_image.get_pixel(0, 0).a == 0.0)
 		var bar := MeshInstance3D.new()
 		var strip := QuadMesh.new()

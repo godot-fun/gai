@@ -54,11 +54,4 @@ void fragment() {
 			COLOR.a = max(COLOR.a, max(COLOR.r, max(COLOR.g, COLOR.b)));
 		}
 	}
-
-	// The gas layer leaves an alpha gap for the highlight pass to tell
-	// it apart from metal. Close it here so text beneath the dial never
-	// bleeds into its dark field. Retain premultiplication at the edge.
-	if (COLOR.a > 0.0) {
-		COLOR *= min(1.0 / 0.956, tint.a / COLOR.a);
-	}
 }

@@ -1,7 +1,7 @@
 extends Control
 
 ## F6 to view a simulated 30-second run without an account or external calls.
-## Space pauses, W holds incoming events, R replays, B toggles optics and T switches theme.
+## Space pauses, W holds incoming events, R replays and B toggles optics.
 ## 1, 2 and 3 end the current run with success, failure or a manual stop.
 ## Pass --once after -- to quit at the end of the sequence.
 const PERIOD := 30.0
@@ -24,25 +24,16 @@ func _ready() -> void:
 	add_child(background)
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var args := OS.get_cmdline_user_args()
-	set_light("--light" in args)
+	# Select the initial theme without changing the user's persisted settings.
+	ThemeColor.current_theme = ThemeColor.ThemeEnum.LIGHT if "--light" in args else ThemeColor.ThemeEnum.DARK
+	ThemeColor.refresh_derived_colors()
+	background.color = Colors.app_background
 	optics = "--no-glow" not in args
 	effect = JarvisControl.new()
 	effect.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(effect)
 	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	replay()
-	pass
-
-
-func set_light(light: bool) -> void:
-	# Keep the user's persisted theme unchanged in this isolated scene.
-	ThemeColor.current_theme = ThemeColor.ThemeEnum.LIGHT if light else ThemeColor.ThemeEnum.DARK
-	ThemeColor.refresh_derived_colors()
-	background.color = Colors.app_background
-	if is_instance_valid(effect):
-		# Keep a paused frame still while comparing themes.
-		effect.bloom.sync_appearance()
-		effect.jarvis_orb.palette.sync_palette(effect.jarvis_orb.phase, 0.0)
 	pass
 
 
@@ -82,8 +73,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_B:
 			optics = not optics
 			sync_lens()
-		KEY_T:
-			set_light(ThemeColor.is_dark_theme())
 		KEY_1:
 			end_preview("")
 		KEY_2:

@@ -72,16 +72,25 @@ func broadcast(key: StringName, value: Variant) -> void:
 	pass
 
 
+func set_light_theme(light: bool) -> void:
+	light_theme = light
+	broadcast(&"light_theme", light)
+	update_display_color()
+	pass
+
+
+func update_display_color() -> void:
+	display_color = VisualColor.ink_color(tint, 0.0, 1.08) if light_theme else VisualColor.neon_color(tint)
+	pass
+
+
 func sync_palette(phase: OrbPhase.Phase, delta: float, immediate: bool = false) -> void:
 	var target := OrbPhase.color_for(phase)
-	var light := ThemeColor.is_light_theme()
-	if not immediate and tint == target and light_theme == light:
+	if not immediate and tint == target:
 		return
-	light_theme = light
 	tint = target if immediate or tint.is_equal_approx(target) else tint.lerp(target, 1.0 - exp(-6.2 * delta))
-	display_color = VisualColor.appearance_color(tint)
+	update_display_color()
 	broadcast(&"primary", tint)
-	broadcast(&"light_theme", light)
 	pass
 
 

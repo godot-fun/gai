@@ -9,6 +9,9 @@ const LIFETIME := 3.65
 const MIN_SHORT_SIDE := 320.0
 
 var display_color := Color.WHITE
+var background: Color
+var primary_text: Color
+var pixels: int
 var captions: Array[Caption] = []
 var next_lane := 0
 var cooldown := 0.0
@@ -22,16 +25,20 @@ class Caption:
 	var elbow := Vector2.ZERO
 	var tip := Vector2.ZERO
 	var opacity := 0.0
-	var point_size := 0
 	var text_width := 0.0
 	var tint := Color.TRANSPARENT
-	var background := Color.TRANSPARENT
-	var plate := StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT, ControlSize.radius_sm)
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pass
+
+
+func prepare_run(bounds: Vector2) -> void:
+	size = bounds
+	background = Colors.app_background
+	primary_text = Colors.primary_text
+	pixels = clampi(roundi(minf(size.x, size.y) * 0.018), Typography.label_medium, Typography.headline_small)
 	pass
 
 
@@ -71,9 +78,14 @@ func enqueue_sentence(text: String) -> void:
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if caption.lane.x < 0.0 else HORIZONTAL_ALIGNMENT_LEFT
 	label.add_theme_font_override("font", Fonts.medium())
 	label.add_theme_constant_override("outline_size", ControlSize.border_sm)
-	caption.plate.set_expand_margin_all(Margin.ma_1)
-	caption.plate.shadow_size = Margin.ma_2
-	label.add_theme_stylebox_override("normal", caption.plate)
+	label.add_theme_font_size_override("font_size", pixels)
+	label.add_theme_color_override("font_outline_color", background)
+	caption.text_width = Fonts.medium().get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x + Margin.ma_1
+	var plate := StyleBoxHelper.create_style_box_flat(Color(background, 0.974), ControlSize.radius_sm)
+	plate.shadow_color = Color(background, 0.82)
+	plate.set_expand_margin_all(Margin.ma_1)
+	plate.shadow_size = Margin.ma_2
+	label.add_theme_stylebox_override("normal", plate)
 	add_child(label)
 	caption.label = label
 	captions.append(caption)
@@ -84,14 +96,6 @@ func enqueue_sentence(text: String) -> void:
 func position_caption(caption: Caption) -> void:
 	var unit := minf(size.x, size.y)
 	var label := caption.label
-	label.visible = unit >= MIN_SHORT_SIDE
-	if not label.visible:
-		return
-	var pixels := clampi(roundi(unit * 0.018), Typography.label_medium, Typography.headline_small)
-	if caption.point_size != pixels:
-		caption.point_size = pixels
-		caption.text_width = Fonts.medium().get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x + Margin.ma_1
-		label.add_theme_font_size_override("font_size", pixels)
 	var t := caption.age / LIFETIME
 	var entrance := smoothstep(0.0, 0.13, t)
 	var fade := 1.0 - smoothstep(0.77, 1.0, t)
@@ -110,21 +114,15 @@ func position_caption(caption: Caption) -> void:
 	label.position = (caption.elbow + offset + direction * unit * 0.008).round()
 	label.position.y = maxf(0.0, label.position.y)
 	label.modulate.a = smoothstep(0.04, 0.17, t) * fade
-	if caption.tint != display_color or caption.background != Colors.app_background:
+	if caption.tint != display_color:
 		caption.tint = display_color
-		caption.background = Colors.app_background
-		caption.plate.bg_color = Color(caption.background, 0.974)
-		caption.plate.shadow_color = Color(caption.background, 0.82)
-		label.add_theme_color_override("font_color", display_color.lerp(Colors.primary_text, 0.44))
-		label.add_theme_color_override("font_outline_color", Colors.app_background)
+		label.add_theme_color_override("font_color", display_color.lerp(primary_text, 0.44))
 	pass
 
 
 func _draw() -> void:
 	var scale_px := maxf(0.85, minf(size.x, size.y) / 920.0)
 	for caption in captions:
-		if not caption.label.visible:
-			continue
 		var tint := Color(display_color, caption.opacity)
 		draw_circle(caption.anchor, 3.0 * scale_px, tint, true, -1.0, true)
 		draw_arc(caption.anchor, 6.0 * scale_px, 0.0, TAU, 24, tint * Color(1, 1, 1, 0.6), scale_px, true)

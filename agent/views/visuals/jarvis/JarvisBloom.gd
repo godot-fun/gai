@@ -7,16 +7,13 @@ const LEVELS := 4
 const MAX_RESOLUTION := 1080
 
 var layers: Array[SubViewport] = []
-var source: SubViewport
 var composite: ShaderMaterial
-var light_theme := false
 var adaptation := 0.0
 
 
 func build(view: SubViewport, output: ShaderMaterial) -> void:
-	source = view
 	composite = output
-	var input := source
+	var input := view
 	for i in LEVELS:
 		var layer := SubViewport.new()
 		layer.size = Vector2i(2, 2)
@@ -37,13 +34,10 @@ func build(view: SubViewport, output: ShaderMaterial) -> void:
 		input = layer
 	composite.set_shader_parameter(&"near_glow", layers[1].get_texture())
 	composite.set_shader_parameter(&"far_glow", layers.back().get_texture())
-	source.size_changed.connect(sync_size)
-	sync_size()
 	pass
 
 
-func sync_size() -> void:
-	var side := mini(source.size.x, source.size.y)
+func set_size(side: int) -> void:
 	var pixels := mini(MAX_RESOLUTION, ceili(side * 0.5))
 	for layer in layers:
 		layer.size = Vector2i.ONE * maxi(pixels, 2)
@@ -52,7 +46,6 @@ func sync_size() -> void:
 
 
 func set_active(active: bool) -> void:
-	sync_appearance()
 	if not active:
 		adaptation = 0.0
 	for layer in layers:
@@ -72,11 +65,4 @@ func focus(orb: JarvisOrb, delta: float) -> void:
 	var scale := OrbVisualScale.projected_shell_radius(1.0)
 	var lens := Vector4(orb.radius * scale, flash, adaptation, orb.deployment)
 	composite.set_shader_parameter(&"lens", lens)
-	pass
-
-
-func sync_appearance() -> void:
-	if light_theme != ThemeColor.is_light_theme():
-		light_theme = ThemeColor.is_light_theme()
-		composite.set_shader_parameter(&"light_theme", light_theme)
 	pass

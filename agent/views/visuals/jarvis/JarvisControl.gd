@@ -14,9 +14,7 @@ var sub_viewport: SubViewport
 var camera: Camera3D
 var jarvis_orb: JarvisOrb
 var orb_tween: Tween
-var minimized := false
 var reversing_close := false
-var has_window := DisplayServer.get_name() != "headless"
 var active_tools: Dictionary[int, Dictionary] = {}
 var phase_after_tools := OrbPhase.Phase.AWAKE
 @onready var bloom := JarvisBloom.new()
@@ -26,48 +24,36 @@ var phase_after_tools := OrbPhase.Phase.AWAKE
 func _ready() -> void:
 	super._ready()
 	build_scene()
-	visibility_changed.connect(sync_visibility)
-	sync_visibility()
+	set_active(false)
 	pass
 
 
-## Stop the offscreen filters and pointer tracking when a parent hides the
-## overlay too. Only an actual close should discard an in-progress run.
-func sync_visibility() -> void:
-	var active := is_visible_in_tree() and not minimized
-	jarvis_orb.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
-	bloom.set_active(active)
-	char_overlay.set_process(active)
-	char_overlay.visible = active
-	set_process(is_visible_in_tree())
-	viewport_container.visible = active
+func set_active(active: bool) -> void:
+	visible = active
+	set_process(active)
 	set_process_input(active)
+	jarvis_orb.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
+	char_overlay.set_process(active)
+	bloom.set_active(active)
 	pass
 
 
 ## Follow the pointer without taking mouse focus or consuming clicks from the chat.
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and is_visible_in_tree():
-		var radius := OrbVisualScale.projected_shell_radius(minf(size.x, size.y))
+		var radius := OrbVisualScale.projected_shell_radius(viewport_container.size.x)
 		if radius > 0.0:
-			var offset := get_local_mouse_position() - size * 0.5
+			var offset := viewport_container.get_local_mouse_position() - viewport_container.size * 0.5
 			jarvis_orb.point_at(Vector2(offset.x, -offset.y) / radius)
 	pass
 
 
 func _process(delta: float) -> void:
-	var suspended := has_window and get_window().mode == Window.MODE_MINIMIZED
-	if suspended != minimized:
-		minimized = suspended
-		sync_visibility()
-	if suspended:
-		return
 	# Evaluate the body before sampling its lens and caption tint. A child
 	# _process would deliver the impact flash one rendered frame too late.
 	jarvis_orb.advance(delta)
 	char_overlay.display_color = jarvis_orb.palette.display_color
 	char_overlay.modulate.a = smoothstep(0.78, 1.0, jarvis_orb.deployment)
-	bloom.sync_appearance()
 	bloom.focus(jarvis_orb, delta)
 	if RuntimeManager.runtimes.is_empty() or jarvis_orb.deployment < 0.85:
 		return
@@ -80,14 +66,6 @@ func _process(delta: float) -> void:
 
 
 func build_scene() -> void:
-	# A square 3D target bounds MSAA and depth memory even on ultra-wide
-	# screens. The excerpt layer still spans the full available width.
-	var frame := AspectRatioContainer.new()
-	frame.name = "OrbFrame"
-	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
-	add_child(frame)
-	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	viewport_container = SubViewportContainer.new()
 	viewport_container.name = "Viewport"
 	viewport_container.stretch = true
@@ -97,7 +75,7 @@ func build_scene() -> void:
 	var composite := ShaderMaterial.new()
 	composite.shader = preload("jarvis_composite.gdshader")
 	viewport_container.material = composite
-	frame.add_child(viewport_container)
+	add_child(viewport_container)
 	viewport_container.size = Vector2(2, 2)
 
 	sub_viewport = SubViewport.new()
@@ -117,18 +95,23 @@ func build_scene() -> void:
 
 	jarvis_orb = JarvisOrb.new()
 	sub_viewport.add_child(jarvis_orb)
-	sub_viewport.size_changed.connect(sync_detail)
-	sync_detail()
 	add_child(bloom)
 	bloom.build(sub_viewport, composite)
 	add_child(char_overlay)
 	pass
 
 
-func sync_detail() -> void:
-	var side := mini(sub_viewport.size.x, sub_viewport.size.y)
-	if side > 2:
-		jarvis_orb.set_detail(side)
+## Capture the layout and theme once per run, including the pointer's reference frame.
+func prepare_run() -> void:
+	var side := maxi(2, roundi(minf(size.x, size.y)))
+	viewport_container.size = Vector2.ONE * side
+	viewport_container.position = (size - viewport_container.size) * 0.5
+	jarvis_orb.set_detail(side)
+	var light := ThemeColor.is_light_theme()
+	jarvis_orb.palette.set_light_theme(light)
+	bloom.composite.set_shader_parameter(&"light_theme", light)
+	bloom.set_size(side)
+	char_overlay.prepare_run(size)
 	pass
 
 
@@ -234,11 +217,9 @@ func set_visual_visible(should_show: bool, animated: bool) -> void:
 	if orb_tween != null and orb_tween.is_valid():
 		orb_tween.kill()
 	if should_show:
-		# The container sorts deferred. Allocate before the first stream
-		# update so the new run starts with the correct node budget.
 		if not visible:
-			viewport_container.size = Vector2.ONE * maxf(2.0, minf(size.x, size.y))
-		visible = true
+			prepare_run()
+			set_active(true)
 	elif not visible:
 		return
 
@@ -265,11 +246,12 @@ func set_visual_visible(should_show: bool, animated: bool) -> void:
 
 
 func finalize_orb_hidden() -> void:
-	visible = false
+	set_active(false)
 	active_tools.clear()
 	char_overlay.reset()
 	jarvis_orb.reset_growth()
 	# VisualControl keeps the hidden instance until the next run. Release
 	# the large MSAA, depth and bloom targets while it is parked.
 	viewport_container.size = Vector2(2, 2)
+	bloom.set_size(2)
 	pass
