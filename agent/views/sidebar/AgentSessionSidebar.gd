@@ -46,7 +46,7 @@ func setup(
 	new_session_button = p_new_session_button
 	sidebar_panel = p_sidebar_panel
 	pinned_placeholder = p_pinned_placeholder
-	session_row_drag.setup(session_rows, pinned_list, unpinned_list)
+	session_row_drag.setup(pinned_list, unpinned_list)
 
 	new_session_button.pressed.connect(on_new_session_pressed)
 	AgentEvents.events.theme_changed.connect(apply_theme)

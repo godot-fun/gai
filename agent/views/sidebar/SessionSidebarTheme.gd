@@ -18,13 +18,6 @@ static func pinned_separator() -> StyleBoxLine:
 	return line
 
 
-## Slot holding the landing spot while a row is dragged — a soft accent wash the size of a row.
-static func drag_slot() -> StyleBoxFlat:
-	var style := StyleBoxHelper.create_style_box_flat(ThemeColor.alpha_theme_color(0.18 if ThemeColor.is_dark_theme() else 0.14), ControlSize.radius_md)
-	StyleBoxHelper.apply_margin(style, Margin.ma_1, Margin.ma_1, Margin.ma_1, Margin.ma_3)
-	return style
-
-
 ## Empty Pinned slot: only the muted hint text — no frame, so it reads as a slot of the list.
 static func apply_pinned_placeholder(label: Label) -> void:
 	label.add_theme_font_size_override("font_size", Typography.label_medium)

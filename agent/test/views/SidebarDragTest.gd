@@ -1,86 +1,79 @@
 extends RefCounted
 
-## Drag slot — while a row is dragged, a slot of its size holds the landing spot in the list, so the
-## list reflows before the drop and the row simply lands where the slot was.
+## Row drag & drop — the dragged row itself marks the landing spot: hovering moves it to the row
+## boundary nearest the cursor, a drop mirrors the new order into the session index, and a drag that
+## ends without a drop puts the row back where it was picked up.
 ##
 ## Cursor-driven placement and the drop glue read the live mouse through the engine, so the tests
-## feed the cursor position to [method SessionRowDrag.place_slot_at_cursor] directly and then land
-## with the same [method SessionRowDrag.commit_slot] the drop handlers call.
+## feed the cursor position to [method SessionRowDrag.place_at_cursor] directly and then land with
+## the same [method SessionRowDrag.commit_drop] the drop handlers call.
 
 
-## The slot appears the moment the drag starts, in place of the hidden row.
-func drag_slot_takes_the_hidden_row_place_test() -> void:
-	var rig := await build_rig("drag_start")
-	var drag: SessionRowDrag = rig["drag"]
-	var rows: Array[SessionRow] = rig["rows"]
-	var list: VBoxContainer = rig["unpinned_list"]
-
-	drag.begin_drag(rows[0])
-	assert(not rows[0].visible)
-	assert(drag.slot != null and drag.slot.get_parent() == list)
-	assert(drag.slot_visible_index() == 0)
-
-	# A cancelled drag drops the slot and leaves the row where it started.
-	drag.end_drag()
-	assert(rows[0].visible)
-	assert(drag.slot == null)
-	assert(drag.dragged_row == null)
-	assert(list.get_child(0) == rows[0])
-
-	# The engine's drag-end notification (it reaches every node) releases the drag too.
-	drag.begin_drag(rows[1])
-	rows[1].notification(Node.NOTIFICATION_DRAG_END)
-	assert(rows[1].visible)
-	assert(drag.slot == null and drag.dragged_row == null)
-	await cleanup(rig)
-	pass
-
-
-## The slot follows the cursor: it moves to the row boundary nearest the cursor before any drop.
-func drag_slot_moves_with_the_cursor_test() -> void:
-	var rig := await build_rig("drag_hover")
+## The row follows the cursor and a cancelled drag puts it back where it was picked up.
+func dragged_row_follows_the_cursor_test() -> void:
+	var rig := await build_rig("drag_follow")
 	var drag: SessionRowDrag = rig["drag"]
 	var rows: Array[SessionRow] = rig["rows"]
 	var list: VBoxContainer = rig["unpinned_list"]
 	var last_center_y: float = rows[2].get_global_rect().get_center().y
 
 	drag.begin_drag(rows[0])
-	# Just below the middle of the last row: the slot lands after every other row.
-	drag.place_slot_at_cursor(list, last_center_y + 2.0)
-	assert(drag.slot_visible_index() == 2)
-	# Just above its middle: the slot sits before that row.
-	drag.place_slot_at_cursor(list, last_center_y - 2.0)
-	assert(drag.slot_visible_index() == 1)
-	# Hovering the same boundary again must leave the slot alone.
-	var slot_index := drag.slot.get_index()
-	drag.place_slot_at_cursor(list, last_center_y - 2.0)
-	assert(drag.slot.get_index() == slot_index)
+	assert(rows[0].modulate.a < 1.0)
+	# Just below the middle of the last row: the row lands after every other row.
+	drag.place_at_cursor(list, last_center_y + 2.0)
+	assert(rows[0].get_index() == 2)
+	# Just above its middle: it sits before that row.
+	drag.place_at_cursor(list, last_center_y - 2.0)
+	assert(rows[0].get_index() == 1)
+
+	# A cancelled drag drops the move and leaves the row where it started.
 	drag.end_drag()
+	assert(rows[0].modulate.a == 1.0)
+	assert(drag.dragged_row == null)
+	assert(list.get_child(0) == rows[0])
 	await cleanup(rig)
 	pass
 
 
-## Dropping lands the row in the slot and mirrors the new order into the session index.
-func drop_lands_the_row_in_the_slot_test() -> void:
+## The engine's drag-end notification (it reaches every node) also releases the drag.
+func engine_drag_end_puts_the_row_back_test() -> void:
+	var rig := await build_rig("drag_end")
+	var drag: SessionRowDrag = rig["drag"]
+	var rows: Array[SessionRow] = rig["rows"]
+	var list: VBoxContainer = rig["unpinned_list"]
+
+	drag.begin_drag(rows[1])
+	drag.place_at_cursor(list, 10000.0)
+	assert(rows[1].get_index() == 2)
+	rows[1].notification(Node.NOTIFICATION_DRAG_END)
+	assert(drag.dragged_row == null)
+	assert(rows[1].modulate.a == 1.0)
+	assert(list.get_child(1) == rows[1])
+	await cleanup(rig)
+	pass
+
+
+## Dropping lands the row where it sits and mirrors the new order into the session index.
+func drop_lands_the_row_where_it_sits_test() -> void:
 	var rig := await build_rig("drag_drop")
 	var drag: SessionRowDrag = rig["drag"]
 	var rows: Array[SessionRow] = rig["rows"]
 	var list: VBoxContainer = rig["unpinned_list"]
 
 	drag.begin_drag(rows[0])
-	drag.place_slot_at_cursor(list, rows[2].get_global_rect().get_center().y + 2.0)
-	drag.commit_slot()
-	assert(rows[0].visible)
-	assert(drag.slot == null and drag.dragged_row == null)
+	drag.place_at_cursor(list, rows[2].get_global_rect().get_center().y + 2.0)
+	drag.commit_drop()
+	assert(drag.dragged_row == null)
+	assert(rows[0].modulate.a == 1.0)
 	assert(list.get_child(2) == rows[0])
 	assert(AgentSessionManager.session_indexes.indexes[2].id == rows[0].session_id)
 	await cleanup(rig)
 	pass
 
 
-## Dragging across sections follows the slot: the row is pinned where the slot sat, and a drag that
+## Dragging across sections follows the cursor: the row is pinned where it sits, and a drag that
 ## never lands leaves the row in its own list.
-func drag_across_sections_follows_the_slot_test() -> void:
+func drag_across_sections_follows_the_cursor_test() -> void:
 	var rig := await build_rig("drag_sections")
 	var drag: SessionRowDrag = rig["drag"]
 	var rows: Array[SessionRow] = rig["rows"]
@@ -88,33 +81,31 @@ func drag_across_sections_follows_the_slot_test() -> void:
 	var unpinned: VBoxContainer = rig["unpinned_list"]
 	var pinned_row: SessionRow = rig["pinned_row"]
 
-	# Slot parked at the end of the unpinned list, then landed.
+	# Cursor at the end of the unpinned list, then landed.
 	drag.begin_drag(pinned_row)
 	var last_center_y: float = rows[2].get_global_rect().get_center().y
-	drag.place_slot_at_cursor(unpinned, last_center_y + 2.0)
-	assert(drag.slot.get_parent() == unpinned)
-	drag.commit_slot()
+	drag.place_at_cursor(unpinned, last_center_y + 2.0)
+	assert(pinned_row.get_parent() == unpinned and unpinned.get_child(3) == pinned_row)
+	drag.commit_drop()
 	assert(not AgentSessionManager.is_pinned(pinned_row.session_id))
 	assert(unpinned.get_child(3) == pinned_row)
 	assert(pinned.get_child_count() == 0)
 	assert(AgentSessionManager.session_indexes.indexes[3].id == pinned_row.session_id)
 
-	# Slot parked at the head of the now empty pinned list.
+	# Cursor at the head of the now empty pinned list pins the row.
 	drag.begin_drag(rows[0])
-	drag.place_slot_at_cursor(pinned, 0.0)
-	drag.commit_slot()
+	drag.place_at_cursor(pinned, 0.0)
+	drag.commit_drop()
 	assert(AgentSessionManager.is_pinned(rows[0].session_id))
 	assert(pinned.get_child(0) == rows[0])
 	assert(AgentSessionManager.session_indexes.pinned_indexes[0].id == rows[0].session_id)
 
-	# A drag cancelled while its slot sits in the other section restores the row in place.
+	# A drag that ends while the row sits in the other section goes back to its own list.
 	var row_before: SessionRow = unpinned.get_child(1)
 	drag.begin_drag(row_before)
-	drag.place_slot_at_cursor(pinned, 100.0)
-	assert(drag.slot.get_parent() == pinned)
+	drag.place_at_cursor(pinned, 100.0)
+	assert(row_before.get_parent() == pinned)
 	AgentEvents.events.session_drag_ended.emit(row_before.session_id)
-	assert(row_before.visible)
-	assert(drag.slot == null)
 	assert(row_before.get_parent() == unpinned)
 	assert(not AgentSessionManager.is_pinned(row_before.session_id))
 	await cleanup(rig)
@@ -211,7 +202,7 @@ func build_rig(tag: String) -> Dictionary:
 	rig["unpinned_list"] = unpinned
 
 	var drag := SessionRowDrag.new()
-	drag.setup(rig["session_rows"], pinned, unpinned)
+	drag.setup(pinned, unpinned)
 	rig["drag"] = drag
 
 	var pinned_row := append_row(pinned, rig, 10)
