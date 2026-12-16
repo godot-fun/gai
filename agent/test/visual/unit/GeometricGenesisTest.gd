@@ -485,10 +485,10 @@ func short_runs_continue_catalogue_without_sharing_state_test() -> void:
 		for i in count:
 			var seal := GeometricGenesis.make_seal(i + 1, i, start)
 			var model := int(seal.sculpture.x)
-			var reference := GeometricGenesis.make_seal(model + 1, 0)
+			var reference_seal := GeometricGenesis.make_seal(model + 1, 0)
 			assert(not seen.has(model) and seal.turn == i + 1 and seal.index == i)
-			assert(seal.palette == reference.palette and seal.entrance == reference.entrance)
-			assert(seal.form == reference.form and seal.cue == reference.cue)
+			assert(seal.palette == reference_seal.palette and seal.entrance == reference_seal.entrance)
+			assert(seal.form == reference_seal.form and seal.cue == reference_seal.cue)
 			seen[model] = true
 	pass
 

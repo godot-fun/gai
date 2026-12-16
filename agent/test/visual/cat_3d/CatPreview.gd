@@ -285,11 +285,11 @@ func advance_frame() -> void:
 			cat.on_message_update(1, "preview", OpenAiClient.STREAM_KIND_CONTENT)
 	elif scenario == "Stress":
 		var slot := floori(frame / 6.0)
-		var call := str(slot)
+		var call_id := str(slot)
 		if frame % 6 == 0:
-			cat.on_tool_execution_start(1, call, RAPID[slot % RAPID.size()], {})
+			cat.on_tool_execution_start(1, call_id, RAPID[slot % RAPID.size()], {})
 		elif frame % 6 == 3:
-			cat.on_tool_execution_end(1, call, "", AgentToolResult.ok(""))
+			cat.on_tool_execution_end(1, call_id, "", AgentToolResult.ok(""))
 	elif scenario == "Rapid":
 		var start := 0
 		for i in RAPID.size():

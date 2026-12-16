@@ -265,8 +265,8 @@ func stop() -> void:
 	pass
 
 
-func finish(message: String, session_id: int = 0) -> float:
-	var deliver := message.is_empty() and diffs.has(session_id)
+func finish(end_message: String, session_id: int = 0) -> float:
+	var deliver := end_message.is_empty() and diffs.has(session_id)
 	var files: int = diffs.get(session_id, 0)
 	stop()
 	var duration := 0.94
@@ -274,10 +274,10 @@ func finish(message: String, session_id: int = 0) -> float:
 		ending = Action.DELIVER
 		delivered_files = files
 		duration = Motion.DELIVERY_SECONDS
-	elif message.is_empty():
+	elif end_message.is_empty():
 		ending = Action.ROLL if successes > 0 else Action.JUMP
 		duration = Motion.ROLL_SECONDS if successes > 0 else Motion.CHEER_SECONDS
-	elif message.begins_with("stop"):
+	elif end_message.begins_with("stop"):
 		ending = Action.LIE
 	else:
 		ending = Action.SAD

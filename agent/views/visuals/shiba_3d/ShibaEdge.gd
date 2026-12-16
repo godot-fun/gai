@@ -137,11 +137,11 @@ func reach() -> float:
 		var peek := 0.19*smoothstep(0.0, 0.32, t) + 0.25*smoothstep(0.29, 0.71, t)
 		peek += 0.20*smoothstep(0.73, 1.13, t) - 0.026*smoothstep(1.2, 1.79, t)
 		return lerpf(peek, 0.11, hiding())
-	var grip := 0.22*smoothstep(0.0, 0.28, t)
+	var initial_reach := 0.22*smoothstep(0.0, 0.28, t)
 	if kind == Kind.TOP:
-		return grip + 0.40*smoothstep(0.32, 0.95, t) + 0.09*sliding()
+		return initial_reach + 0.40*smoothstep(0.32, 0.95, t) + 0.09*sliding()
 	var pull := 0.33*smoothstep(0.3, 0.88, t) - 0.065*smoothstep(0.93, 1.12, t)
-	return grip + pull + 0.16*smoothstep(1.12, 1.43, t) - 0.04*smoothstep(1.43, 1.54, t)
+	return initial_reach + pull + 0.16*smoothstep(1.12, 1.43, t) - 0.04*smoothstep(1.43, 1.54, t)
 
 
 func place(route: Rect2, canvas: Vector2) -> Rect2:
@@ -184,7 +184,7 @@ func compose(base: Motion.Pose, m: Motion, camera: Camera3D) -> Motion.Pose:
 	var aim := side*scan*(1.0-neck.length())
 	var sway := sin(5.4*t - 2.0) if hanging else 0.0
 	var hide := hiding()
-	var start := 1.0 - smoothstep(0.29, 0.71, t)
+	var entry_weight := 1.0 - smoothstep(0.29, 0.71, t)
 	var strain := sliding() + hide
 	pose.yaw = -Motion.VIEW_YAW
 	pose.emote(Emotion.CURIOUS)
@@ -198,13 +198,13 @@ func compose(base: Motion.Pose, m: Motion, camera: Camera3D) -> Motion.Pose:
 	pose.wag = 0.48
 	if peeking:
 		pose.look.z = side*(0.52 - 0.71*smoothstep(0.52, 1.16, t) + 0.11*hide)
-		pose.ear_bias += side*(0.19*start - 0.17*sin(35.0*t)*smoothstep(0.12, 0.24, t)*start)
+		pose.ear_bias += side*(0.19*entry_weight - 0.17*sin(35.0*t)*smoothstep(0.12, 0.24, t)*entry_weight)
 	else:
-		pose.head.y -= 0.59*start
-		pose.body.y -= 0.20*start
-		pose.ears = 0.55*start - (0.115 if hanging else 0.0)
+		pose.head.y -= 0.59*entry_weight
+		pose.body.y -= 0.20*entry_weight
+		pose.ears = 0.55*entry_weight - (0.115 if hanging else 0.0)
 		pose.look.z += 0.10*aim
-		pose.shut = 0.72*start
+		pose.shut = 0.72*entry_weight
 		if hanging:
 			pose.lick = Vector2(-0.41*sway, 0.83*(smoothstep(0.71, 0.89, t) - smoothstep(1.05, 1.19, t)))
 		else:

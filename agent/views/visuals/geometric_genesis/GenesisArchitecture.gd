@@ -20,29 +20,29 @@ static func cypress(r: Parts) -> void:
 
 
 static func grow(r: Parts, root: Vector3, axis: Vector3, depth: int, branch: int, wind: float) -> void:
-	var seed := Parts.noise(branch*2.47+r.seed)
-	var open := r.stroke(depth*0.127, 0.451+depth*0.115+seed*0.068)
+	var variation := Parts.noise(branch*2.47+r.model_seed)
+	var open := r.stroke(depth*0.127, 0.451+depth*0.115+variation*0.068)
 	var fall := smoothstep(0.066*(4-depth), 0.901-0.035*depth, r.leave)
 	var end := root + axis*open*(0.464*pow(0.768, depth))
 	var width := (0.064-depth*0.012)*open
 	r.rod(root, end, 0.54*width, F.BRASS, 0.53, open)
-	r.gem(root, end, width, F.CRYSTAL, seed, open, 6, 0.125, 0.416667)
+	r.gem(root, end, width, F.CRYSTAL, variation, open, 6, 0.125, 0.416667)
 	if depth < 4:
 		for side: int in 2:
-			var angle := (1.0-2.0*side)*(0.579+0.245*seed+wind) + 0.072*sin(branch*2.73+r.motion)
-			var direction := axis.rotated(Y, (depth-1.0)*0.47+0.31*seed)
+			var angle := (1.0-2.0*side)*(0.579+0.245*variation+wind) + 0.072*sin(branch*2.73+r.motion)
+			var direction := axis.rotated(Y, (depth-1.0)*0.47+0.31*variation)
 			direction = direction.rotated(Z, angle*(1.0-fall)).slerp(Vector3.DOWN, 0.158)
 			grow(r, end, direction, depth+1, branch*2+side, wind)
 	else:
-		var drift := Vector3(0.17*sin(branch), 0.94+0.48*seed, 0.17*cos(branch))*fall*fall
+		var drift := Vector3(0.17*sin(branch), 0.94+0.48*variation, 0.17*cos(branch))*fall*fall
 		var pivot := end+drift
 		var reach := open*(1.0-0.56*fall)
 		var leaf := axis.rotated(Z, 0.11*sin(r.motion*1.7+branch))
-		r.gem(pivot, pivot+leaf*0.218*reach, reach*0.073, F.CRYSTAL, 0.66*seed, open, 4)
+		r.gem(pivot, pivot+leaf*0.218*reach, reach*0.073, F.CRYSTAL, 0.66*variation, open, 4)
 		for side: float in [-1.0, 1.0]:
 			var tip := pivot + axis.rotated(Z, side*1.017+3.2*fall)*reach*0.196
-			r.gem(pivot, tip, reach*0.062, F.CRYSTAL, 0.12+0.64*seed, open, 4)
-		r.sphere(pivot+axis*0.023, reach*(0.048+0.026*seed), 0.99, open)
+			r.gem(pivot, tip, reach*0.062, F.CRYSTAL, 0.12+0.64*variation, open, 4)
+		r.sphere(pivot+axis*0.023, reach*(0.048+0.026*variation), 0.99, open)
 	pass
 
 

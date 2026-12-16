@@ -172,12 +172,12 @@ static func medusa(r: Parts) -> void:
 		var bell := Vector4(az, width, 0.572*PI+0.122*(1.0-beat), (0.598-0.157*beat)*open)
 		r.add(Transform3D.IDENTITY, S.DOME, F.BELL, 0.46+0.36*cos(az*3.0+time), open, bell)
 	for i in range(12, 30):
-		var seed := Parts.noise(i*3.903)
-		var grown := r.stroke(0.131+0.18*seed, 0.812+0.182*seed)
+		var variation := Parts.noise(i*3.903)
+		var grown := r.stroke(0.131+0.18*variation, 0.812+0.182*variation)
 		var fine := float(i >= 24)
-		var length := (0.491+0.34*seed+0.186*fine)*grown
-		var arm := Vector4(i*TAU/12.0, width, length, time+seed*4.71)
-		r.add(Transform3D.IDENTITY, S.TENDRIL, F.WIRE, seed, grown, arm, Vector4(seed, fine, 0, 0))
+		var length := (0.491+0.34*variation+0.186*fine)*grown
+		var arm := Vector4(i*TAU/12.0, width, length, time+variation*4.71)
+		r.add(Transform3D.IDENTITY, S.TENDRIL, F.WIRE, variation, grown, arm, Vector4(variation, fine, 0, 0))
 	for j in 15:
 		var a := j*TAU/14.0
 		var pos := Vector3(0, 0.116+0.035*sin(3.0*a+time), 0)

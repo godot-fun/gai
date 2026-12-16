@@ -87,7 +87,7 @@ func follow_turn(target: float, delta: float) -> void:
 
 ## Integrate the bend from the hip outwards. A wave of flex reaches
 ## the pale tuft after the root has already changed direction.
-func bend(open: float, drop: float, phase: float, energy: float, wrap: float = 0.0, chin: Vector3 = Vector3.ZERO) -> void:
+func bend(open: float, drop: float, phase: float, energy: float, tail_wrap: float = 0.0, chin: Vector3 = Vector3.ZERO) -> void:
 	# Quadratic interpolation keeps the tip's velocity continuous through
 	# horizontal, particularly as a running dog settles down to sleep.
 	var up := 1.0 - drop
@@ -97,7 +97,7 @@ func bend(open: float, drop: float, phase: float, energy: float, wrap: float = 0
 	# clearing the haunch so the first few rings stay above the knee.
 	var release := open*(2.0 - open)
 	var arc := 0.94*release*(1.0 - release)
-	var mirror := Vector3(1.0, 1.0, -signf(wrap))
+	var mirror := Vector3(1.0, 1.0, -signf(tail_wrap))
 	var offset := chin - WRAP_TIP*mirror
 	for i in STEPS:
 		var u := (i+0.5)/STEPS
@@ -109,11 +109,11 @@ func bend(open: float, drop: float, phase: float, energy: float, wrap: float = 0
 		var side := lerpf(link.z, (-0.06 - 0.15*posture.x + 0.21*energy*u*cos(wave))/STEPS, release)
 		var segment := Vector3(cos(angle)*length, sin(angle)*length, side)
 		segment = segment.rotated(Vector3.UP, lag*u*u*(1.0-0.8*drop))
-		if wrap != 0.0:
+		if tail_wrap != 0.0:
 			# Distribute the chin correction along the curve with the
 			# derivative of smoothstep, keeping both end tangents intact.
 			var curled := wrap_links[i]*mirror + offset*(6.0*u*(1.0-u)/STEPS)
-			segment = segment.lerp(curled, absf(wrap))
+			segment = segment.lerp(curled, absf(tail_wrap))
 		spine[i+1] = spine[i] + segment
 	for i in STEPS+1:
 		set_bone_pose(i, section(i))

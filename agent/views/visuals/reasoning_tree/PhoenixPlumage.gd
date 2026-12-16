@@ -188,9 +188,9 @@ func head() -> void:
 ## UV.x measures signed distance across a feather and UV.y runs along the shaft.
 ## The same tangent controls the outline and the glint travelling down the vane.
 func vane(a: Vector2, b: Vector2, c: Vector2, d: Vector2, width: float, ink: Ink, heat: float, steps: int = 15) -> void:
-	var seed := rng.randf()
-	var color := Color(float(ink) / 255.0, clampf(heat, 0.0, 1.0), seed, 1.0)
-	var data := Vector4(part, depth + 5.0 * seed, side, seed)
+	var variation := rng.randf()
+	var color := Color(float(ink) / 255.0, clampf(heat, 0.0, 1.0), variation, 1.0)
+	var data := Vector4(part, depth + 5.0 * variation, side, variation)
 	var flip := Vector2(side, 1.0)
 	for i in range(steps + 1):
 		var t := float(i) / float(steps)

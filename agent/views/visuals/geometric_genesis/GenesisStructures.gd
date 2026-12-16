@@ -23,8 +23,8 @@ static func plume(r: Parts) -> void:
 		var t := (i+1)/34.0
 		var grow := r.stroke(0.519*f, 0.46+0.537*f)
 		var arc := 0.128*sin(PI*t)
-		var end := Vector3(0.027+arc-0.225*t*t, 0.502-1.247*t, 0.088*sin(t*3.0+bend))*nib
-		r.rod(root, end, 0.019*(1.0-0.69*f)*grow, F.BRASS, 0.88, grow)
+		var segment_end := Vector3(0.027+arc-0.225*t*t, 0.502-1.247*t, 0.088*sin(t*3.0+bend))*nib
+		r.rod(root, segment_end, 0.019*(1.0-0.69*f)*grow, F.BRASS, 0.88, grow)
 		for side: float in [-1.0, 1.0]:
 			var g := r.stroke(0.518*f, 0.459+0.538*f)
 			var flick := smoothstep(0.541*(1.0-f), 0.99-0.43*f, r.leave)
@@ -38,7 +38,7 @@ static func plume(r: Parts) -> void:
 			var hue := 0.19+0.38*f+0.284*noise
 			var trim := 1.0 if i%9 else 0.741
 			r.leaf(pose, width*g, trim*length*g, 0.134*side, -0.367*side-0.128*f, F.PETAL, hue, g)
-		root = end
+		root = segment_end
 	# Keep the base of both strokes in contact with the quill while
 	# the nib rocks. The thinner return stroke follows a moment later.
 	var start := r.frame*shaft
@@ -146,13 +146,13 @@ static func maze(r: Parts) -> void:
 	for side: float in [-1.0, 1.0]:
 		for i in 2:
 			var d := 0.5 if i == 0 else 0.0
-			var len := 3.5-d
-			var pose := Parts.size_factors(len*unit+0.016*open, 0.111*open, 0.024*open)
+			var wall_length := 3.5-d
+			var pose := Parts.size_factors(wall_length*unit+0.016*open, 0.111*open, 0.024*open)
 			pose.origin = Vector3(-d*unit*side, -0.039, 3.5*unit*side)
 			r.add(pose.rotated(Y, i*PI/2.0), S.BOX, F.BRASS, 0.97, open)
 	for j in 6:
 		for i in 6:
-			var noise := Parts.noise(7*j+i+31*r.seed)
+			var noise := Parts.noise(7*j+i+31*r.model_seed)
 			var age := r.stroke(0.056*(i+j), 0.419+0.057*(i+j))
 			var k := 0.103*age*(1.0-0.949*fall)
 			var pose := Parts.size_factors(0.63*unit, k, 0.021*age)
@@ -167,7 +167,7 @@ static func maze(r: Parts) -> void:
 	for k in 14:
 		var i := point.x
 		var j := point.y
-		var across := j == 6 or (i < 6 and Parts.noise(7*j+i+31*r.seed) >= 0.5)
+		var across := j == 6 or (i < 6 and Parts.noise(7*j+i+31*r.model_seed) >= 0.5)
 		var step := Vector2i.RIGHT if across else Vector2i.DOWN
 		var start := center + Vector3(i, 0, j)*unit
 		if k == 0:

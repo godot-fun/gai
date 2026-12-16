@@ -238,14 +238,14 @@ func compose(base: Motion.Pose, motion: Motion) -> Motion.Pose:
 	frame.mix_from(base, base, 1.0)
 	var notice := phase == Phase.NOTICE
 	var edge := goal < 0.02 or goal > 0.98
-	var ease := smoothstep(0.0, 0.11, t)
+	var gaze_weight := smoothstep(0.0, 0.11, t)
 	var release := 1.0 - smoothstep(duration - 0.31, duration, t)
 	var lean := (smoothstep(0.14, 0.49, t) if notice else smoothstep(0.20, 0.57, t))*release*weight
 	var glance := smoothstep(duration*0.54, duration*0.71, t) if not notice else 0.0
 	var aim := lerpf(direction, -0.29*direction, glance)
 	var look := clampf(aim*0.8 - (base.yaw + Motion.VIEW_YAW + 0.23), -0.98, 0.87)
 	var down := 0.11 if notice or edge else 0.39 + 0.07*sin(t*17.0)
-	frame.glance = frame.glance.lerp(Vector2(0.078*aim, -0.045 + 0.079*glance), ease*release*weight)
+	frame.glance = frame.glance.lerp(Vector2(0.078*aim, -0.045 + 0.079*glance), gaze_weight*release*weight)
 	frame.ear_bias -= 0.29*direction*smoothstep(0.05, 0.22, t)*release*weight
 	frame.look = frame.look.lerp(Vector3(down - 0.24*glance, look, 0.21*aim), lean)
 	frame.head += Vector3(0.118*direction, -0.39*down, 0.07)*lean

@@ -139,9 +139,9 @@ func swim(point: Vector3, pos: Vector2, heading: Vector3, length_px: float, moti
 	projected_axis = Vector2(direction.x, -direction.y).normalized()
 	var up := Vector3.UP if absf(direction.y) < 0.9999 else Vector3.BACK
 	var facing := Basis.looking_at(direction, up) * Basis(Vector3.UP, PI * 0.5) * Basis(Vector3.RIGHT, motion.bank)
-	var rotation := stage.camera.basis * facing
+	var swimmer_basis := stage.camera.basis * facing
 	var scale_factor := stage.world_span(length_px, point.z)
-	swimmer.transform = Transform3D(rotation.scaled(Vector3.ONE * scale_factor), stage.world_position(point))
+	swimmer.transform = Transform3D(swimmer_basis.scaled(Vector3.ONE * scale_factor), stage.world_position(point))
 	skin.set_shader_parameter("clock", motion.stroke)
 	skin.set_shader_parameter("pulse", motion.surge)
 	skin.set_shader_parameter("daylight", not ThemeColor.is_dark_theme())

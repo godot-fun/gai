@@ -254,9 +254,9 @@ static func get_app_data_dir(subdir: String = "") -> String:
 		candidates = [OS.get_environment("XDG_DATA_HOME"), home.path_join(".local/share")]
 	var root := StringUtils.EMPTY
 	for candidate: String in candidates:
-		var path := FileUtils.normalize_path(candidate)
-		if path.is_absolute_path():
-			root = path
+		var candidate_path := FileUtils.normalize_path(candidate)
+		if candidate_path.is_absolute_path():
+			root = candidate_path
 			break
 	if root.is_empty():
 		return StringUtils.EMPTY

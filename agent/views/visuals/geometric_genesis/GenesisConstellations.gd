@@ -24,20 +24,20 @@ static func blossom(r: Parts) -> void:
 		r.rod(base, joint, trunk, F.BRASS, f, limb)
 		r.gem(base, joint, 1.21*trunk, F.CRYSTAL, 0.01, limb, 6, 0.13, 0.24)
 		for side: float in [-1.0, 1.0]:
-			var seed := Parts.noise(4.31*i+side*0.71)
-			var flower := r.stroke(0.089+0.504*f+0.096*seed, 0.443+0.438*f+0.116*seed)
-			var direction := Vector3(0.361*side+0.267*seed, 0.89*side+0.12*breeze, seed-0.31)
-			var end := joint + direction*(0.087+0.267*seed)*flower
-			var size := (0.093+0.096*seed)*flower
-			var lean := Parts.xz(0.71*(seed-0.473)) * Parts.yz(0.386*cos(i*4.186+side))
+			var variation := Parts.noise(4.31*i+side*0.71)
+			var flower := r.stroke(0.089+0.504*f+0.096*variation, 0.443+0.438*f+0.116*variation)
+			var direction := Vector3(0.361*side+0.267*variation, 0.89*side+0.12*breeze, variation-0.31)
+			var end := joint + direction*(0.087+0.267*variation)*flower
+			var size := (0.093+0.096*variation)*flower
+			var lean := Parts.xz(0.71*(variation-0.473)) * Parts.yz(0.386*cos(i*4.186+side))
 			r.rod(joint, end, trunk*0.519*flower, F.BRASS, 0.99, flower)
 			r.sphere(end, size*0.34, 0.99, flower)
 			for j in 5:
 				var gust := smoothstep(0.041*j, 0.78+0.04*j, r.leave)
-				var az := j*TAU/5.0 + 3.32*seed + 0.19*breeze
+				var az := j*TAU/5.0 + 3.32*variation + 0.19*breeze
 				var pose := lean * Parts.xy(az+2.36*gust) * Parts.size_factors(1, 1, 0.271*flower)
-				pose.origin = end+Vector3(0.46*seed+0.199*cos(az), 0.751+0.343*sin(az), 0.46*gust)*gust
-				r.leaf(pose, size*0.506, size, 1.37*(1.0-flower), 0.121, F.PETAL, 0.28+0.541*seed, flower)
+				pose.origin = end+Vector3(0.46*variation+0.199*cos(az), 0.751+0.343*sin(az), 0.46*gust)*gust
+				r.leaf(pose, size*0.506, size, 1.37*(1.0-flower), 0.121, F.PETAL, 0.28+0.541*variation, flower)
 		base = joint
 	pass
 

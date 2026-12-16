@@ -614,12 +614,12 @@ func animate_work(mood: Mood, age: float, delta: float) -> void:
 	confidence = move_toward(confidence, 0.0, delta * 0.085)
 	attitude = lerpf(attitude, confidence, 1.0 - exp(-delta * 5.0))
 	var pondering := story.weight < 0.05 and mood == Mood.THINK and thought_style in [0, 1] and age > 1.55
-	var ease := 1.0 - exp(-delta * 6.0)
-	cradle = lerpf(cradle, 1.0 if pondering and thought_style == 1 else 0.0, ease)
+	var work_blend := 1.0 - exp(-delta * 6.0)
+	cradle = lerpf(cradle, 1.0 if pondering and thought_style == 1 else 0.0, work_blend)
 	var check := story.weight < 0.05 and mood == Mood.THINK and thought_style == 2
 	if mood == Mood.WAIT and screen_mode in [Screen.DOCUMENT, Screen.SEARCH, Screen.TERMINAL]:
 		check = fmod(age, 18.0) > 1.1 and fmod(age, 18.0) < 3.8 and lounge < 0.1 and stretch < 0.1 and groom < 0.1
-	inspect = lerpf(inspect, 1.0 if check else 0.0, ease)
+	inspect = lerpf(inspect, 1.0 if check else 0.0, work_blend)
 	chin_rest = move_toward(chin_rest, 1.0 if pondering else 0.0, delta * (1.9 if pondering else 2.8))
 	var look := groom < 0.1 and stretch < 0.1 and mood in [Mood.TYPE, Mood.WAIT] and absf(fmod(age, 13.0) - 5.45) < 0.45
 	peek = lerpf(peek, 1.0 if look else 0.0, 1.0 - exp(-delta * 10.0))
@@ -631,7 +631,7 @@ func animate_work(mood: Mood, age: float, delta: float) -> void:
 	work_energy = move_toward(work_energy, 1.0 if busy else 0.0, delta * rate)
 	fatigue = move_toward(fatigue, 1.0 if busy or mood == Mood.THINK else 0.0, delta * (0.065 if resting else 0.009))
 	var relax := work_energy * smoothstep(0.0, 0.32, age) if resting else 0.0
-	release = lerpf(release, relax, ease)
+	release = lerpf(release, relax, work_blend)
 	var drive := stream_drive if mood == Mood.TYPE else 1.0
 	var stroke := floori(typing_phase / PI)
 	if writing and stroke != last_stroke:
@@ -644,8 +644,8 @@ func animate_work(mood: Mood, age: float, delta: float) -> void:
 	if writing and mouse_reach > 0.0:
 		key_targets.y = 6
 	var pause := smoothstep(0.68, 0.96, sin(typing_phase * 0.16) + 0.16 * sin(typing_phase * 0.37))
-	solo = lerpf(solo, 1.0 if writing and work_style == 1 else 0.0, ease)
-	pace = lerpf(pace, (1.2 if writing and work_style == 2 else 1.0) * (stroke_speed * (0.71 + 0.34 * drive) if writing else 1.0) - 0.09 * fatigue, ease)
+	solo = lerpf(solo, 1.0 if writing and work_style == 1 else 0.0, work_blend)
+	pace = lerpf(pace, (1.2 if writing and work_style == 2 else 1.0) * (stroke_speed * (0.71 + 0.34 * drive) if writing else 1.0) - 0.09 * fatigue, work_blend)
 	var rhythm := (1.0 - pause) * (1.0 - peek) * smoothstep(0.05, 0.52, drive) * (1.0 - chin_rest) if writing else 0.48 * burst_work
 	if mood == Mood.WAIT and tool_kind in ["edit", "editfile"]:
 		rhythm *= smoothstep(0.22, 0.42, fmod(age, 1.32))
@@ -873,8 +873,8 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 			Ending.RELIEF: leap *= 0.36
 			Ending.PROUD: leap *= 1.08
 	leap *= celebration_strength
-	var hide := mood == Mood.STARTLED and failure_streak >= 3
-	cover = move_toward(cover, smoothstep(0.08, 0.31, age) * (1.0 - smoothstep(0.52, 0.83, age)) if hide else 0.0, delta * 5.0)
+	var should_hide := mood == Mood.STARTLED and failure_streak >= 3
+	cover = move_toward(cover, smoothstep(0.08, 0.31, age) * (1.0 - smoothstep(0.52, 0.83, age)) if should_hide else 0.0, delta * 5.0)
 	var point := mood == Mood.WAIT and screen_mode == Screen.SEARCH and screen_age > 1.72 and screen_age < 3.05 and burst_work < 0.1 and maxf(groom, maxf(stretch, lounge)) < 0.1
 	pointing = move_toward(pointing, 1.0 if point else 0.0, delta * 3.8)
 	if screen_mode == Screen.SEARCH:
@@ -886,7 +886,7 @@ func pose(mood: Mood, time: float, age: float, delta: float) -> void:
 		monitor.set_shader_parameter("selection", pointing)
 	var proud := mood == Mood.CELEBRATE and ending == Ending.PROUD and age > 0.82 and age < 1.45
 	high_five = move_toward(high_five, 1.0 if proud else 0.0, delta * 5.0)
-	var rub := smoothstep(0.11, 0.4, age) if mood == Mood.STARTLED and not hide and confidence < -0.55 else 0.0
+	var rub := smoothstep(0.11, 0.4, age) if mood == Mood.STARTLED and not should_hide and confidence < -0.55 else 0.0
 	cheek_rub = move_toward(cheek_rub, rub, delta * 3.6)
 	var hello := smoothstep(0.49, 0.86, age) * (1.0 - smoothstep(1.28, 1.75, age)) if mood == Mood.CELEBRATE else 0.0
 	if ending == Ending.QUICK:

@@ -166,7 +166,7 @@ static func bootstrap() -> void:
 		return
 	# Crude but effective: I18n and the UI tree need a moment before a window can be presented.
 	await ThreadUtils.async_sleep(TimeUtils.MILLIS_PER_SECOND)
-	await DataMigrationWindow.show_window()
+	DataMigrationWindow.show_window()
 	pass
 
 

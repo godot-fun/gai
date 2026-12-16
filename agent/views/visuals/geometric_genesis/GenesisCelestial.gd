@@ -68,7 +68,7 @@ static func frost(r: Parts) -> void:
 		r.frame = r.frame.rotated(X, 0.222*cos(0.51*r.motion) + fall*(1.4+0.37*sin(a)))
 		r.frame.origin.y = 0.21*fall*fall
 		if i == 96 or id == 15:
-			var pos := Vector3(0 if i == 96 else open*0.864, 0, 0.063)
+			var pos := Vector3(0.0 if i == 96 else open*0.864, 0, 0.063)
 			r.sphere(pos, (0.137 if i == 96 else 0.047)*open, 0.51 if i == 96 else 0.99, open)
 			continue
 		var pose := Parts.size_factors(width, length*0.5, width).scaled(Vector3.ONE*open)
@@ -104,11 +104,11 @@ static func spool(r: Parts) -> void:
 			r.add(rim, S.RING, F.BRASS, 0.8, rise, circle)
 	for i in range(54, 68):
 		var t := fposmod(0.25*r.motion+0.618*i, 1.0)
-		var seed := Parts.noise(i)
+		var variation := Parts.noise(i)
 		var phase := i*2.4 + r.motion*1.34
-		var dist := pow(absf(2.0*t-1.0), 1.6)*0.383*seed*rise
+		var dist := pow(absf(2.0*t-1.0), 1.6)*0.383*variation*rise
 		var pos := Vector3(cos(phase)*dist, height*(2.0*t-1.0), sin(phase)*dist)
-		r.sphere(pos, (0.029+0.042*seed)*sin(PI*t)*rise, 0.96, rise)
+		r.sphere(pos, (0.029+0.042*variation)*sin(PI*t)*rise, 0.96, rise)
 	pass
 
 

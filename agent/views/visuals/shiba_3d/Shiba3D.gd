@@ -497,7 +497,7 @@ func pose_actor(delta: float) -> void:
 	story.present(director, actor, camera, environment)
 	actor.set_glow(environment.light)
 	letter.present(motion, actor.head.transform)
-	if garden.seed.visible:
+	if garden.seed_layer.visible:
 		garden.seal = environment.project(letter.global_transform*Letter.SEAL, camera)
 	bubble.present(face, actor.ears, camera)
 	accents.advance(motion, actor, camera, companion, hunt)

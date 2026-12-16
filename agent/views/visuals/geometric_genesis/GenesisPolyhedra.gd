@@ -109,15 +109,15 @@ static func galaxy(r: Parts) -> void:
 	var turn := -0.471 + 0.077*cos(r.motion*0.413)
 	r.frame = Parts.xy(turn) * Parts.yz(tilt)
 	for i in 120:
-		var seed := Parts.noise(1.731*i + r.seed)
-		var distance := (i/5+seed)/24.0
+		var variation := Parts.noise(1.731*i + r.model_seed)
+		var distance := (i/5+variation)/24.0
 		var rise := r.stroke(0.27*distance, 0.627+0.351*distance)
 		var angle := (i % 5)*TAU/5 - distance*4.177 + alpha
 		angle += (1.0-rise)*3.61 - 3.2*swirl*distance
 		var d := (0.045+distance*0.894)*rise
 		var flare := pow(1.0-distance, 2.0)
-		var size := (0.003 + 0.011*seed*seed + 0.009*flare)*rise
-		var pos := X.rotated(Z, angle)*d + Z*(0.036+0.097*flare)*(seed-0.5)
-		r.sphere(pos, size, seed, rise)
+		var size := (0.003 + 0.011*variation*variation + 0.009*flare)*rise
+		var pos := X.rotated(Z, angle)*d + Z*(0.036+0.097*flare)*(variation-0.5)
+		r.sphere(pos, size, variation, rise)
 	r.sphere(Vector3.ZERO, open*0.086, 0.97, open)
 	pass

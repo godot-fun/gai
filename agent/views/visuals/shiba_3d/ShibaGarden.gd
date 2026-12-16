@@ -26,22 +26,22 @@ var alpha := 0.0
 var growth := 0.0
 var flight := 0.0
 var seal := Vector2.ZERO
-var seed := Node2D.new()
+var seed_layer := Node2D.new()
 
 
 func _init() -> void:
 	# Only the seed travels in front of the actor. The bed remains behind it.
-	add_child(seed)
-	seed.z_index = 2
-	seed.draw.connect(draw_seed)
-	seed.visible = false
+	add_child(seed_layer)
+	seed_layer.z_index = 2
+	seed_layer.draw.connect(draw_seed)
+	seed_layer.visible = false
 	pass
 
 
-func show_flowers(count: int, bloom: bool = false) -> void:
+func show_flowers(count: int, animate_bloom: bool = false) -> void:
 	flowers = count
-	growing = bloom
-	seed.visible = false
+	growing = animate_bloom
+	seed_layer.visible = false
 	growth = 0.0
 	flight = 0.0
 	seal = Vector2.INF
@@ -61,7 +61,7 @@ func advance(delta: float, rect: Rect2, bounds: Vector2, delivery_age: float = -
 		if not growing:
 			alpha *= 1.0 - smoothstep(1.89, 2.84, age)
 	if alpha <= 0.0:
-		seed.visible = false
+		seed_layer.visible = false
 		if was_drawn:
 			queue_redraw()
 		return
@@ -71,9 +71,9 @@ func advance(delta: float, rect: Rect2, bounds: Vector2, delivery_age: float = -
 		var t := delivery_age - RELEASE if delivery_age >= 0.0 else age
 		flight = clampf(t/FLIGHT, 0.0, 1.0)
 		growth = smoothstep(FLIGHT, FLIGHT+OPEN, t)
-		seed.visible = t > 0.0 and t < FLIGHT
-		if seed.visible:
-			seed.queue_redraw()
+		seed_layer.visible = t > 0.0 and t < FLIGHT
+		if seed_layer.visible:
+			seed_layer.queue_redraw()
 	var edge := rect.size.x
 	if bounds == anchored_bounds:
 		if not growing:
@@ -92,7 +92,7 @@ func advance(delta: float, rect: Rect2, bounds: Vector2, delivery_age: float = -
 	var span := (visible_count-1)*SPACING
 	unit = minf(unit, room/(HALF_WIDTH*2.0 + span))
 	if unit < 4.0:
-		seed.visible = false
+		seed_layer.visible = false
 		alpha = 0.0
 		queue_redraw()
 		return
@@ -122,10 +122,10 @@ func draw_seed() -> void:
 		var pos := from.lerp(end, sweep) + Vector2.UP*6.75*u*u*(1.0-u)*height
 		var radius := unit*(0.27 - 0.046*i)*smoothstep(0.0,0.13,u)
 		if i == 0:
-			seed.draw_circle(pos, radius*1.19, LIGHT, true, -1, true)
-			seed.draw_circle(pos, radius*0.98, INK, true, -1, true)
-		seed.draw_circle(pos, radius*0.82, HONEY, true, -1, true)
-		seed.draw_circle(pos-Vector2.ONE*radius*0.21, radius*0.25, LIGHT, true, -1, true)
+			seed_layer.draw_circle(pos, radius*1.19, LIGHT, true, -1, true)
+			seed_layer.draw_circle(pos, radius*0.98, INK, true, -1, true)
+		seed_layer.draw_circle(pos, radius*0.82, HONEY, true, -1, true)
+		seed_layer.draw_circle(pos-Vector2.ONE*radius*0.21, radius*0.25, LIGHT, true, -1, true)
 	pass
 
 

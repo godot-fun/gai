@@ -33,7 +33,7 @@ func _ready() -> void:
 	pass
 
 
-func present(next: int, name_text: String, seconds: float, sleep_depth: float = 0.0) -> void:
+func present(next: Mood, name_text: String, seconds: float, sleep_depth: float = 0.0) -> void:
 	# Paint exactly one label per row, even on consecutive tool changes.
 	if LABELS.get(next) != LABELS.get(mood):
 		title_at = seconds
@@ -59,10 +59,10 @@ func _draw() -> void:
 		for i in 3:
 			var phase := fmod(clock * 0.32 + i / 3.0, 1.0)
 			var pos := Vector2(227 - phase * 66, 194 - phase * 108) * ratio
-			var pixels := maxi(1, roundi((20 + phase * 18) * ratio))
+			var sleep_font_size := maxi(1, roundi((20 + phase * 18) * ratio))
 			var fade := sin(phase * PI)
-			draw_string_outline(Fonts.bold(), pos, "Z", HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, maxi(1, roundi(4 * ratio)), Color(INK, fade))
-			draw_string(Fonts.bold(), pos, "Z", HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, Color(PAPER, fade))
+			draw_string_outline(Fonts.bold(), pos, "Z", HORIZONTAL_ALIGNMENT_LEFT, -1, sleep_font_size, maxi(1, roundi(4 * ratio)), Color(INK, fade))
+			draw_string(Fonts.bold(), pos, "Z", HORIZONTAL_ALIGNMENT_LEFT, -1, sleep_font_size, Color(PAPER, fade))
 		return
 	if not LABELS.has(mood):
 		return

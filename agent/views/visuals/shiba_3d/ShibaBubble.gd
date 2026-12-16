@@ -212,14 +212,14 @@ func describe(d: Director, report: bool) -> String:
 func caption() -> String:
 	var label := "files" if cue == "deliver" and not detail.is_empty() else cue
 	var key := "agent.visuals.shiba." + label
-	var title := I18n.t(key)
-	if title == key:
+	var translated := I18n.t(key)
+	if translated == key:
 		return ""
 	if label in ["queued", "parallel", "files"]:
-		return title % int(detail)
+		return translated % int(detail)
 	if cue == "progress":
-		return title % [counts.x, counts.y]
-	return title
+		return translated % [counts.x, counts.y]
+	return translated
 
 
 ## Shape the text only when the caption, language or available width changes.
@@ -266,7 +266,7 @@ func measure_caption() -> void:
 
 ## Keep the headline steady in a tall canvas. In a shallow one favour
 ## the open shoulder and shorten the pointer before touching an ear.
-func place(origin: Vector2, follow: float) -> void:
+func place(origin: Vector2, lean_weight: float) -> void:
 	var edge := size.x
 	var h := bounds.size.y
 	var inset := maxf(3.0, ceilf(h*0.15))
@@ -278,7 +278,7 @@ func place(origin: Vector2, follow: float) -> void:
 	var reach := h*0.18 if not title.is_empty() else 0.0
 	var clearance := maxf(0.039*edge, 10.0)
 	var room := origin.y + anchor.y*edge - inset - clearance
-	lean = lerpf(lean, 1.0-smoothstep(0.76*h, 1.94*h, room-reach), follow)
+	lean = lerpf(lean, 1.0-smoothstep(0.76*h, 1.94*h, room-reach), lean_weight)
 	var shoulder := maxf(edge*0.255, 1.77*h) + 0.20*bounds.size.x
 	var x := anchor.x*edge + side*lean*shoulder
 	var y := anchor.y*edge - h - reach - clearance - lift

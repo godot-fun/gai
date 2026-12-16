@@ -32,7 +32,7 @@ var motion := 0.0
 var birth := 0.0
 var leave := 0.0
 var cut := 0.0
-var seed := 0.0
+var model_seed := 0.0
 
 
 func _init() -> void:
@@ -47,12 +47,12 @@ func begin(spec: Vector4, time: float, growth: float, release: float) -> void:
 	birth = clampf((growth - 0.266) / 0.464, 0.0, 1.0)
 	leave = release
 	cut = spec.z
-	seed = spec.w
+	model_seed = spec.w
 	mounting = Transform3D.IDENTITY
 	if cut > 0.0:
 		var yaw := 0.337 if cut == 1.0 else -0.38
-		var angle := (seed - 0.5)*0.443
-		mounting = xy(angle) * xz(yaw) * yz(0.274*seed-0.139)
+		var angle := (model_seed - 0.5)*0.443
+		mounting = xy(angle) * xz(yaw) * yz(0.274*model_seed-0.139)
 		if cut == 2.0:
 			mounting = mounting.scaled(Vector3(-1, 1, 1))
 	pass
@@ -64,7 +64,7 @@ func upload() -> void:
 	pass
 
 
-func add(pose: Transform3D, surface: Surface, finish: Finish, tint: float, stroke: float,
+func add(pose: Transform3D, surface: Surface, finish: Finish, tint: float, stroke_weight: float,
 		shape: Vector4 = Vector4.ZERO, extra: Vector4 = Vector4.ZERO) -> void:
 	var part := mounting * frame * pose
 	var col := count * WIDTH
@@ -73,7 +73,7 @@ func add(pose: Transform3D, surface: Surface, finish: Finish, tint: float, strok
 	data[col] = Vector4(b.x.x, b.x.y, b.x.z, surface)
 	data[col + 1] = Vector4(b.y.x, b.y.y, b.y.z, finish)
 	data[col + 2] = Vector4(b.z.x, b.z.y, b.z.z, tint)
-	data[col + 3] = Vector4(pos.x, pos.y, pos.z, stroke)
+	data[col + 3] = Vector4(pos.x, pos.y, pos.z, stroke_weight)
 	data[col + 4] = shape
 	data[col + 5] = extra
 	count += 1
@@ -172,6 +172,6 @@ func leaf(pose: Transform3D, width: float, length: float, hinge: float, twist: f
 func arch(a: Vector3, b: Vector3, bend: Vector3, width: float, finish: Finish, tint: float, light: float) -> void:
 	var normal := (b-a).cross(bend).normalized()
 	var axis := Basis(b-a, bend, normal*width)
-	var cut := Vector4(width/maxf(0.0001, bend.length()), 0, 0, 0)
-	add(Transform3D(axis, a), Surface.JET, finish, tint, light, cut)
+	var shape := Vector4(width/maxf(0.0001, bend.length()), 0, 0, 0)
+	add(Transform3D(axis, a), Surface.JET, finish, tint, light, shape)
 	pass

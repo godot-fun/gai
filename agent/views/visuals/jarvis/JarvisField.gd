@@ -66,17 +66,17 @@ func advance(orb: JarvisOrb, traffic: JarvisTraffic, delta: float, image: Image)
 	var lift := orb.rest_lift(0.61) * (1.0 - shape.z)
 	var cursor := Vector2(gaze.x, gaze.y)
 	for i in HUBS:
-		var seed := seeds[i]
+		var phase := seeds[i]
 		var base := i * SECTOR
 		var angle := base + orb.spin
-		var spiral := angle + 0.084 * sin(time * 0.53 + seed) + 0.14 * sin(angle * 2.0 + drive * 0.17)
-		var z := 0.56 * sin(3.0 * base + 0.46 * drive) + 0.18 * sin(time * 0.62 + seed)
+		var spiral := angle + 0.084 * sin(time * 0.53 + phase) + 0.14 * sin(angle * 2.0 + drive * 0.17)
+		var z := 0.56 * sin(3.0 * base + 0.46 * drive) + 0.18 * sin(time * 0.62 + phase)
 		var stem := Vector3(cos(spiral), sin(spiral), 0.0)
-		var rest := stem * (radius * sqrt(1.0 - 0.74 * z * z) + 0.05 * cos(seed))
+		var rest := stem * (radius * sqrt(1.0 - 0.74 * z * z) + 0.05 * cos(phase))
 		rest.z = z
 		# Two opposing inward curls during reasoning, three plumes on output.
 		var twist := float(i % 6) / 5.0
-		var curl_angle := angle + 0.28 - twist * 0.61 + 0.058 * sin(seed + time)
+		var curl_angle := angle + 0.28 - twist * 0.61 + 0.058 * sin(phase + time)
 		var curl_r := 0.611 + 0.465 * twist + 0.054 * sin(2.7 * drive - twist * 5.0)
 		# The two leading hubs take turns passing in front of the outer
 		# shutter. Preserve a clear line of sight to the central lens.
@@ -92,13 +92,13 @@ func advance(orb: JarvisOrb, traffic: JarvisTraffic, delta: float, image: Image)
 		# Each arm fans out in projection. A wave runs from the inner
 		# socket to the tip, so that neighbors never bunch up at a crest.
 		var push := sin(3.1 * drive - ray * 4.2 + floorf(i / 4.0) * TAU / 3.0)
-		var plume_angle := angle + 0.322 - 0.485 * ray + 0.041 * push + 0.027 * sin(time + seed)
+		var plume_angle := angle + 0.322 - 0.485 * ray + 0.041 * push + 0.027 * sin(time + phase)
 		var plume_r := 0.626 + ray * 0.49 + 0.043 * push
 		var plume := Vector3(cos(plume_angle), sin(plume_angle), 0.0) * plume_r
 		plume.z = (0.52 - 0.21 * ray) * sin(ray * 4.1 - 0.71 * drive + i * 0.14)
 		var extend := smoothstep(0.0, 1.0, traffic.extension[i])
-		var ring_r := lerpf(0.82 + 0.061 * cos(seed), 1.174, extend)
-		var disk := axis * Vector3(cos(angle) * ring_r, sin(angle) * ring_r, 0.042 * sin(time + seed))
+		var ring_r := lerpf(0.82 + 0.061 * cos(phase), 1.174, extend)
+		var disk := axis * Vector3(cos(angle) * ring_r, sin(angle) * ring_r, 0.042 * sin(time + phase))
 		var p := rest + (curl - rest) * shape.x + (plume - rest) * shape.y + (disk - rest) * shape.z
 		p = look * p
 		var plane := Vector2(p.x, p.y) / (1.0 - p.z / OrbVisualScale.CAMERA_DISTANCE)
@@ -108,7 +108,7 @@ func advance(orb: JarvisOrb, traffic: JarvisTraffic, delta: float, image: Image)
 		if maxf(flash, notice) > 0.46 or traffic.response[i].x > 0.84:
 			ignite(i)
 		p.z += 0.11 * notice
-		p *= 1.0 + 0.014 * sin(seed + time * 2.6) + 0.034 * charge[i] + 0.017 * orb.stream_level
+		p *= 1.0 + 0.014 * sin(phase + time * 2.6) + 0.034 * charge[i] + 0.017 * orb.stream_level
 		# The six large sockets rise first. Smaller sockets recede in the gaps.
 		var side := 1.0 if i % 2 == 0 else -1.0
 		p *= 1.0 + lift * (0.035 + 0.077 * side)
@@ -162,10 +162,10 @@ func fork(hub: int, time: float, focus: float, shape: Vector3, locked: float, di
 	var spread := 1.0 - 0.92 * smoothstep(0.35, 0.94, locked)
 	for j in OrbGrowth.BRANCHES:
 		var i := OrbGrowth.branch(hub, j)
-		var seed := seeds[i]
-		var wobble := sin(time * 0.87 + seed * 2.0)
-		var roll := 0.051 * sin(time * 1.11 + seed) + 0.12 * sin(0.43 * time - 2.0 * seed)
-		var angle := j * 2.39996 + seed * 0.31 + 0.39 * sin(time * 0.63 + seed)
+		var phase := seeds[i]
+		var wobble := sin(time * 0.87 + phase * 2.0)
+		var roll := 0.051 * sin(time * 1.11 + phase) + 0.12 * sin(0.43 * time - 2.0 * phase)
+		var angle := j * 2.39996 + phase * 0.31 + 0.39 * sin(time * 0.63 + phase)
 		var offset := Vector3(0.208 * cos(angle), 0.25 * sin(angle), 0.26 * layer * cos(j * 1.78 + time * 0.43))
 		offset += branches[i] + Vector3(roll * 0.34, 0.055 * wobble, roll) * focus
 		# Shear the forks along the local spiral instead of pushing every

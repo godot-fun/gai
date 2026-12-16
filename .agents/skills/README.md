@@ -13,7 +13,7 @@ Batch asset tools — run from repo root; use each skill's bundled script when i
 | [Image](#image) | to-png → inpaint → split → background → trim / resize | 9 skills |
 | [Video](#video) | mute / wav / split / BGM → 60fps → 4K → merge → compress / MP4 / OGV → publish | 13 skills |
 | [Storyboard](#storyboard) | Storyboard → narrated video or external clips → post-production | 4 skills |
-| [Other](#other) | Naming, commits | 2 skills |
+| [Other](#other) | Naming, Git, Godot diagnostics | 5 skills |
 
 ## AI
 
@@ -184,3 +184,4 @@ Dialogue / narration
 | [git-commit-message](git-commit-message/SKILL.md) | Commit message                              |
 | [github-commit-push](github-commit-push/SKILL.md) | Commit changes and push to GitHub           |
 | [github-release-notes](github-release-notes/SKILL.md) | Release notes from the previous GitHub release to HEAD |
+| [godot-warning-fix](godot-warning-fix/SKILL.md) | Scan GDScript load warnings, repair the code and verify with a rescan and tests |

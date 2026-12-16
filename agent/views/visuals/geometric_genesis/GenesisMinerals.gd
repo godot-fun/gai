@@ -16,9 +16,9 @@ static func quartz(r: Parts) -> void:
 	for i in 19:
 		var group := ceili(i / 6.0)
 		var slot := posmod(i - 1, 6)
-		var seed := Parts.noise(7.1*i + r.seed)
+		var variation := Parts.noise(7.1*i + r.model_seed)
 		var az := slot*PI/3.0 + spin + 1.36*group
-		var grown := r.stroke(0.068*group + 0.095*seed, 0.61 + 0.096*group + 0.09*seed)
+		var grown := r.stroke(0.068*group + 0.095*variation, 0.61 + 0.096*group + 0.09*variation)
 		var peel := smoothstep(0.0, 1.0, r.leave*(1.0+0.19*group))
 		var height := 0.892
 		var width := 0.342
@@ -27,20 +27,20 @@ static func quartz(r: Parts) -> void:
 		var reach := 0.0
 		match group:
 			1:
-				height = 0.466 + 0.12*seed
-				width = 0.12 + 0.071*seed
-				lean = 0.61 + 0.18*seed
+				height = 0.466 + 0.12*variation
+				width = 0.12 + 0.071*variation
+				lean = 0.61 + 0.18*variation
 				foot = 0.012
 				reach = 0.35
 			2:
-				height = 0.211 + 0.141*seed
-				width = 0.075 + 0.063*seed
-				lean = 1.87 + 0.41*seed
+				height = 0.211 + 0.141*variation
+				width = 0.075 + 0.063*variation
+				lean = 1.87 + 0.41*variation
 				foot = 0.241
 				reach = 0.471
 			3:
-				height = 0.088 + 0.052*seed
-				width = 0.043 + 0.031*seed
+				height = 0.088 + 0.052*variation
+				width = 0.043 + 0.031*variation
 				lean = -0.5 + 0.28*sin(slot + r.motion)
 				foot = -0.139 + 0.281*cos(slot + r.motion*0.82)
 				reach = 0.756 + 0.025*sin(2.0*az)
@@ -48,9 +48,9 @@ static func quartz(r: Parts) -> void:
 		var sides := 4.0 if r.cut == 1.0 else 6.0
 		var pose := Parts.size_factors(width*grown, height*grown*grown, width*grown)
 		pose = pose.rotated(Z, lean*grown + peel*0.85)
-		pose.origin = Vector3(reach*grown + peel*(0.11 + seed*0.24), foot*grown + (1.0-grown)*0.27, 0.0)
+		pose.origin = Vector3(reach*grown + peel*(0.11 + variation*0.24), foot*grown + (1.0-grown)*0.27, 0.0)
 		pose = pose.rotated(Y, az + (1.0-grown)*1.14 - peel*1.48)
-		var hue := 0.99 if group == 3 else 0.13 + 0.21*group + 0.19*seed
+		var hue := 0.99 if group == 3 else 0.13 + 0.21*group + 0.19*variation
 		r.add(pose, S.GEM, F.CRYSTAL, hue, grown, Vector4(sides, 8.0/24.0, 10.0/24.0, spin*1.97 + slot*2.1 + peel*1.42))
 	pass
 
@@ -64,7 +64,7 @@ static func cubes(r: Parts) -> void:
 		var join := r.stroke(0.32*order, 0.60+0.39*order)
 		var unfold := 1.0 - join
 		var spread := smoothstep(0.0, 0.89, r.leave*(0.94+0.12*order))
-		var clock := r.motion*0.42 + 0.31*lane + r.seed
+		var clock := r.motion*0.42 + 0.31*lane + r.model_seed
 		var slide := (floorf(clock)+smoothstep(0.36, 0.92, fposmod(clock, 1.0))) * PI*0.5
 		var twist := lane*slide + 1.33*unfold*(lane-0.5) + 2.17*spread*lane
 		var breathe := 0.329 + 0.016*sin(1.62*r.motion + lane*1.42)
@@ -74,7 +74,7 @@ static func cubes(r: Parts) -> void:
 		pose = pose.rotated(Y, twist+0.26*r.motion+0.17+r.cut*0.37)
 		pose = pose.rotated(X, -0.53-0.18*sin(0.52*r.motion)+1.16*unfold)
 		pose = pose.rotated(Z, 0.075*sin(r.motion*0.48)-0.37*spread)
-		r.add(pose, S.BOX, F.ENAMEL, 0.5+0.43*sin(i*5.1+r.seed), join)
+		r.add(pose, S.BOX, F.ENAMEL, 0.5+0.43*sin(i*5.1+r.model_seed), join)
 	pass
 
 

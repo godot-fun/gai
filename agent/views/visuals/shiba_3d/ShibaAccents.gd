@@ -42,10 +42,10 @@ func _init(rig: Node3D) -> void:
 	ball.height = 2.0
 	ball.radial_segments = 12
 	ball.rings = 6
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.vertex_color_use_as_albedo = true
-	ball.material = material
+	var ball_material := StandardMaterial3D.new()
+	ball_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ball_material.vertex_color_use_as_albedo = true
+	ball.material = ball_material
 	dust.transform_format = MultiMesh.TRANSFORM_3D
 	dust.use_colors = true
 	dust.mesh = ball
@@ -122,8 +122,8 @@ func advance(motion: Motion, actor: Actor, camera: Camera3D, companion: Companio
 		scatter(motion)
 	elif action == Action.JUMP:
 		var second := rebound and age >= Motion.REBOUND_TAKEOFF + Motion.REBOUND_FLIGHT
-		var contact := Motion.REBOUND_TAKEOFF + Motion.REBOUND_FLIGHT if second else Motion.TAKEOFF + Motion.FLIGHT_SECONDS
-		landing_dust(motion.frame.lift, age-contact, second)
+		var landing_time := Motion.REBOUND_TAKEOFF + Motion.REBOUND_FLIGHT if second else Motion.TAKEOFF + Motion.FLIGHT_SECONDS
+		landing_dust(motion.frame.lift, age-landing_time, second)
 	elif hunt.phase == Hunt.Phase.POUNCE and hunt.age >= Hunt.LAND:
 		landing_dust(0.0, hunt.age-Hunt.LAND)
 	elif dust.visible_instance_count > 0:

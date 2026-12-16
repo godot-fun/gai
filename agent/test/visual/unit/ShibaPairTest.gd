@@ -202,7 +202,7 @@ static func shiba_single_visit_test() -> void:
 		dog.size = Vector2(1280, 720)
 		var canvas := Rect2(Vector2.ZERO, dog.size)
 		var sequence: Array[Act] = []
-		var guest: Pair.Partner
+		var guest: Pair.Partner = null
 		var host := Rect2()
 		var clipped := false
 		var last := INF

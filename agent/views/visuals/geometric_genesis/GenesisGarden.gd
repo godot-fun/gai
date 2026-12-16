@@ -57,13 +57,13 @@ static func sunflower(r: Parts) -> void:
 	r.frame = Parts.xy(spin) * Parts.xz(face) * Parts.yz(-0.331*sin(0.631*r.motion))
 	for i in 34:
 		var az := TAU*i/34.0
-		var seed := Parts.noise(3.47*i)
+		var variation := Parts.noise(3.47*i)
 		var draw := r.stroke(0.233+0.093*cos(az)+0.073*(i%2), 0.813+0.161*cos(az))
-		var fall := smoothstep(0.36*seed, 0.704+0.263*seed, r.leave)
+		var fall := smoothstep(0.36*variation, 0.704+0.263*variation, r.leave)
 		var pos := Parts.xy(az+1.427*fall) * Parts.at(0.271*draw+0.363*fall, 0, -0.091*(i%2))
 		var hinge := 1.317*(1.0-draw)+0.104*sin(1.317*r.motion+3*az)+1.42*fall
-		var length := (0.537+0.077*seed)*draw
-		r.leaf(pos, 0.117*draw, length, hinge, 0.091*cos(az+spin*6), F.PETAL, 0.52+0.437*seed, draw)
+		var length := (0.537+0.077*variation)*draw
+		r.leaf(pos, 0.117*draw, length, hinge, 0.091*cos(az+spin*6), F.PETAL, 0.52+0.437*variation, draw)
 	var disc := Parts.size_factors(0.438*lift, 0.438*lift, 0.148*lift)
 	r.add(disc, S.SPHERE, F.WIRE, 0.081, lift, Vector4(1, 1, 0, 0))
 	for j in 89:

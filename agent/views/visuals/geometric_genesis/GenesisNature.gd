@@ -77,15 +77,15 @@ static func flock(r: Parts) -> void:
 		var side := 1.0 if i % 2 == 0 else -1.0
 		var open := r.stroke(0.037*i, 0.578+0.037*i)
 		var split := smoothstep(0.022*i, 0.968, r.leave)
-		var seed := Parts.noise(0.79+i*1.241)
+		var variation := Parts.noise(0.79+i*1.241)
 		var az := 3.87*t + 0.298*sin(r.motion*0.83) - 0.412
 		var phase := 2.16*r.motion + 0.67*i
 		var pos := Vector3(0.559*cos(az), -0.512*sin(az), 0.061*sin(az*2.0)-0.18*t)
-		pos.x += 0.096*side*(0.54+seed)
+		pos.x += 0.096*side*(0.54+variation)
 		pos.y -= 0.085*side + 0.066*cos(phase)
 		if i == 0:
 			pos = Vector3(-0.071, 0.162+0.061*sin(phase), 0.428)
-		var size := 0.651 if i == 0 else 0.195+0.078*seed
+		var size := 0.651 if i == 0 else 0.195+0.078*variation
 		pos *= open
 		pos.x += side*split*0.314
 		var rotation := (0.34 if i == 0 else -az-0.027) + (1.0-open)*side + split*2.221
@@ -98,9 +98,9 @@ static func flock(r: Parts) -> void:
 		for dir: float in [-1.0, 1.0]:
 			var shoulder := Vector3(0.359*dir, -0.053, 0.215+0.215*sin(phase))
 			var tip := Vector3((0.837+0.167*cos(phase))*dir, -0.338, 0.527*sin(phase-0.657))
-			r.triangle(head, tail, shoulder, F.PAPER, seed, open)
+			r.triangle(head, tail, shoulder, F.PAPER, variation, open)
 			r.triangle(shoulder, tail, tip, F.BLADE, 0.38+dir*0.28, open)
-			r.triangle(Vector3.ZERO, tail, Vector3(0.284*dir, 0.64, -0.063), F.PAPER, seed, open)
+			r.triangle(Vector3.ZERO, tail, Vector3(0.284*dir, 0.64, -0.063), F.PAPER, variation, open)
 	pass
 
 

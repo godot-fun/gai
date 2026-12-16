@@ -532,8 +532,8 @@ static func make_seal(turn: int, index: int, opening: int = 0) -> GeometrySeal:
 		if step * p % seal.sides == 1:
 			seal.inverse_winding = step
 			break
-	var rotation := -PI * 0.5 + fmod(float(ordinal) * GOLDEN_ANGLE, TAU)
-	seal.form = Vector4(p, p - seal.sides, weave, rotation)
+	var form_angle := -PI * 0.5 + fmod(float(ordinal) * GOLDEN_ANGLE, TAU)
+	seal.form = Vector4(p, p - seal.sides, weave, form_angle)
 	# Keep the entrance independent of frame time and of the recycled archive slot.
 	# The family chooses the construction, the other components control handedness,
 	# depth and the direction from which its first light approaches.

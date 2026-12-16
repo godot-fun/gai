@@ -683,11 +683,11 @@ func impression(canvas: Node2D, seal: GeometricGenesis.GeometrySeal, pos: Vector
 		canvas.draw_set_transform(pos, angle, Vector2.ONE*r)
 		var strand := 0
 		for points: PackedVector2Array in echoes[id]:
-			var silk := dye.lerp(blue, float(strand)/5.0)
+			var strand_color := dye.lerp(blue, float(strand)/5.0)
 			var weight := 0.21 if strand == 0 or strand == 4 else 0.125
 			if portrait:
 				weight *= 0.28
-			canvas.draw_polyline(points, Color(silk, alpha * weight), 0.83*px/r, true)
+			canvas.draw_polyline(points, Color(strand_color, alpha * weight), 0.83*px/r, true)
 			strand += 1
 		canvas.draw_set_transform(Vector2.ZERO)
 		var rim := r*1.09

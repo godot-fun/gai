@@ -108,8 +108,8 @@ func type_sample(dog: Shiba3D) -> void:
 		count = next
 		dog.desk.typed()
 	pixels = clampi(floori(rim.size.x*0.69/SAMPLE.length()), Typography.LABEL_SMALL, Typography.TITLE_LARGE)
-	var advance := Fonts.regular().get_string_size(SAMPLE.left(count), HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
-	caret = rim.position + rim.size*Vector2(0.055, 0.5) + Vector2.RIGHT*(advance+Margin.ma_1)
+	var text_width := Fonts.regular().get_string_size(SAMPLE.left(count), HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	caret = rim.position + rim.size*Vector2(0.055, 0.5) + Vector2.RIGHT*(text_width+Margin.ma_1)
 	dog.desk.caret = caret
 	dog.desk.ledge = rim if time < HOLD-0.52 else Rect2()
 	queue_redraw()

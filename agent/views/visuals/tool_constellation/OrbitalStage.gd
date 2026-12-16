@@ -95,8 +95,8 @@ func frame_camera(bounds: Vector2, horizon: Vector2, pan: Vector2, axes: Vector2
 	unit = sqrt(axes.x * axes.y)
 	lens = axes
 	distance = eye
-	var rotation := Y_UP * orientation.transposed() * Y_UP
-	camera.transform = Transform3D(rotation, rotation * Vector3(-pan.x / unit, pan.y / unit, distance))
+	var camera_basis := Y_UP * orientation.transposed() * Y_UP
+	camera.transform = Transform3D(camera_basis, camera_basis * Vector3(-pan.x / unit, pan.y / unit, distance))
 	var plane_scale := NEAR / (distance * unit)
 	var shift := horizon - bounds * 0.5
 	camera.set_frustum(bounds.y * plane_scale, Vector2(-shift.x, shift.y) * plane_scale, NEAR, 12.0)

@@ -97,9 +97,9 @@ func fit_stacked(view: Vector2) -> void:
 func connect_socket(socket: Vector2, port: Vector2, outside: bool) -> PackedVector2Array:
 	if stacked:
 		if outside:
-			var rail := port.x + (port.x - center.x) * 0.061
-			var shoulder := Vector2(rail, socket.y + clampf(port.y - socket.y, -radius * 1.4, radius * 1.4) * 0.21)
-			return PackedVector2Array([socket, shoulder, Vector2(rail, port.y), port])
+			var shoulder_x := port.x + (port.x - center.x) * 0.061
+			var shoulder := Vector2(shoulder_x, socket.y + clampf(port.y - socket.y, -radius * 1.4, radius * 1.4) * 0.21)
+			return PackedVector2Array([socket, shoulder, Vector2(shoulder_x, port.y), port])
 		var rail := center.x + (port.x - center.x) * 1.36
 		var sign_y := signf(port.y - center.y)
 		var offset := center.y + sign_y * radius * 1.31

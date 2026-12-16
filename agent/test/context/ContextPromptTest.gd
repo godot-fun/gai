@@ -24,7 +24,7 @@ static func system_prompt_lists_core_runtimes_test() -> void:
 	var runtimes := SystemPrompt.build_runtime_context()
 	assert(runtimes.begins_with("Runtimes:"))
 	assert(SystemPrompt.CORE_RUNTIMES.has("godot"))
-	assert(SystemPrompt.CORE_RUNTIMES[0] == "godot")
+	assert(runtimes.get_slice("\n", 1).begins_with("- godot ("))
 	for runtime: String in SystemPrompt.CORE_RUNTIMES:
 		# Absolute, because the toolchain sits in the app dir and not in the workspace.
 		var bin := DependencyManifest.get_runtime_bin(runtime)

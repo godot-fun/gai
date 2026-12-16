@@ -254,13 +254,13 @@ func pose_tail(time: float, smug: float, p: Motion.Pose, delta: float) -> void:
 	if p.tail_wrap != 0.0:
 		# Curve forward along the near flank. A tipped rib cage must
 		# not tip the resting tuft through the floor or across the eyes.
-		var wrap := absf(p.tail_wrap)
+		var wrap_weight := absf(p.tail_wrap)
 		var side := signf(p.tail_wrap)
 		var hip := Vector3(0.31*side, chest.position.y + 0.118, -0.56)
 		var under_nose := head.transform*nose.position + Vector3(0.16*side, -0.26, -0.04)
 		chin = (under_nose-hip).rotated(Vector3.UP, PI*0.5)/profile.tail_scale
-		tail.position = tail.position.lerp(hip, wrap)
-		tail.rotation = tail.rotation.lerp(Vector3(0.0, -PI*0.5, 0.0), wrap)
+		tail.position = tail.position.lerp(hip, wrap_weight)
+		tail.rotation = tail.rotation.lerp(Vector3(0.0, -PI*0.5, 0.0), wrap_weight)
 	tail.follow_turn(p.yaw + tail.rotation.y, delta)
 	tail.bend(p.tail_open, p.tail_drop, wag, energy, p.tail_wrap, chin)
 	var unfurled := smoothstep(0.15, 0.50, p.tail_open)
@@ -287,8 +287,8 @@ func pose_tongue(lick: Vector2, p: Motion.Pose) -> void:
 ## ears. Project the sculpted silhouettes on world up to find contact.
 func ground_roll() -> void:
 	var up := rig.basis.transposed().y
-	var face := head.transform * muzzle.transform
-	var low := minf(bottom(up, face, muzzle.mesh), bottom(up, chest.transform, chest.mesh))
+	var muzzle_transform := head.transform * muzzle.transform
+	var low := minf(bottom(up, muzzle_transform, muzzle.mesh), bottom(up, chest.transform, chest.mesh))
 	var levels := Vector4.ZERO
 	for i in Motion.PAWS:
 		levels[i] = bottom(up, paws[i].transform, paws[i].mesh)
@@ -327,9 +327,9 @@ func bottom(up: Vector3, piece: Transform3D, mesh: Mesh) -> float:
 ## same endpoint, including a step taken halfway between two postures.
 static func paw_target(i: int, p: Motion.Pose, side: float) -> Vector3:
 	var upright := Motion.standing_paw(i)
-	var seated := Motion.seated_paw(i)
+	var seated_paw := Motion.seated_paw(i)
 	if p.down <= 0.0:
-		return seated.lerp(upright, p.stand) + p.paws[i]
+		return seated_paw.lerp(upright, p.stand) + p.paws[i]
 	var front := i < 2
 	var prone := Vector3(0.42*side, Motion.FRONT_PAD, 1.17) if front else Vector3(0.49*side, Motion.REAR_PAD, -0.31)
 	# Lying down from a sit must not send a hind paw back through its
@@ -338,7 +338,7 @@ static func paw_target(i: int, p: Motion.Pose, side: float) -> Vector3:
 	var phase := acos(1.0 - 2.0*p.down)/PI
 	var offset := (0.0 if front else 0.5) + 0.04*(i % 2)
 	var reach := smoothstep(offset, offset + 0.46, phase)
-	var foot := seated.lerp(upright, rise).lerp(prone, reach)
+	var foot := seated_paw.lerp(upright, rise).lerp(prone, reach)
 	foot.y += (0.33 if front else 0.215)*reach*(1.0 - reach)
 	return foot + p.paws[i]
 

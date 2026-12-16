@@ -272,13 +272,13 @@ static func shiba_pair_perch_test() -> void:
 static func shiba_touch_zones_test() -> void:
 	var dog := ready_dog()
 	var c := dog.companion
-	var ear := c.project(dog.actor.ears[1], dog.camera)
-	var chest := c.project(dog.actor.chest, dog.camera)
-	assert(c.region(ear, dog.actor, dog.camera, true) == Touch.EAR)
-	assert(c.region(dog.face+Vector2(0, 0.16), dog.actor, dog.camera, true) == Touch.CHIN)
-	assert(c.region(dog.face+Vector2(0.164, 0.05), dog.actor, dog.camera, true) == Touch.CHEEK)
-	assert(c.region(chest+Vector2(0, 0.06), dog.actor, dog.camera, true) == Touch.BELLY)
-	assert(c.region(chest+Vector2(0.11, 0.05), dog.actor, dog.camera, true) == Touch.HAUNCH)
+	var ear := Shiba3D.Companion.project(dog.actor.ears[1], dog.camera)
+	var chest := Shiba3D.Companion.project(dog.actor.chest, dog.camera)
+	assert(Shiba3D.Companion.region(ear, dog.actor, dog.camera, true) == Touch.EAR)
+	assert(Shiba3D.Companion.region(dog.face+Vector2(0, 0.16), dog.actor, dog.camera, true) == Touch.CHIN)
+	assert(Shiba3D.Companion.region(dog.face+Vector2(0.164, 0.05), dog.actor, dog.camera, true) == Touch.CHEEK)
+	assert(Shiba3D.Companion.region(chest+Vector2(0, 0.06), dog.actor, dog.camera, true) == Touch.BELLY)
+	assert(Shiba3D.Companion.region(chest+Vector2(0.11, 0.05), dog.actor, dog.camera, true) == Touch.HAUNCH)
 	for touch: Touch in [Touch.EAR, Touch.CHEEK, Touch.CHIN, Touch.BELLY, Touch.TAIL]:
 		c.respond(c.Reply.NUZZLE)
 		c.touch = touch

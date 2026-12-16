@@ -16,7 +16,7 @@ static func flame(r: Parts) -> void:
 	var rise := r.stroke(0, 0.491)
 	r.frame = Parts.yz(-0.138+0.046*sin(time*0.712))
 	for i in 33:
-		var n := Parts.noise(2.31*i+r.seed)
+		var n := Parts.noise(2.31*i+r.model_seed)
 		var f := sqrt(i/33.0)
 		var theta := GeometricGenesis.GOLDEN_ANGLE*i+0.514*time
 		var active := r.stroke(0.387*f+0.061*n, 0.637+0.312*f)
@@ -109,7 +109,7 @@ static func supernova(r: Parts) -> void:
 	r.sphere(Vector3.ZERO, radius, 0.99, core)
 	for i in 64:
 		var h := 2.0*(i+0.5)/64.0-1.0
-		var k := Parts.noise(17.39*i+2.04*r.seed)
+		var k := Parts.noise(17.39*i+2.04*r.model_seed)
 		var open := r.stroke(0.127+0.261*k, 0.631+0.341*k)
 		var az := GeometricGenesis.GOLDEN_ANGLE*i+0.386*r.motion+1.391*(1.0-open)
 		var beam := X.rotated(Y, az)*sqrt(1.0-h*h)+Y*h

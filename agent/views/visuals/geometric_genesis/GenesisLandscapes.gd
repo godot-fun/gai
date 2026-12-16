@@ -58,14 +58,14 @@ static func dandelion(r: Parts) -> void:
 	for i in 60:
 		var y := (i+0.5)/30.0-1.0
 		var phi := 2.39996323*i + 0.283*time
-		var seed := Parts.noise(i+0.248)
-		var open := r.stroke(0.317*seed, 0.671+0.328*seed)
+		var variation := Parts.noise(i+0.248)
+		var open := r.stroke(0.317*variation, 0.671+0.328*variation)
 		var lift := smoothstep(0.173*(1.0+y), 0.941, r.leave)
 		var axis := Vector3(sqrt(1.0-y*y), y, 0).rotated(Y, phi)
-		var tip := heart + axis*(0.477+0.069*seed)*open
+		var tip := heart + axis*(0.477+0.069*variation)*open
 		var drift := Vector3(0.402, -0.341, 0.027)*lift
-		r.rod(heart, tip, 0.007*open*(1.0-lift), F.WIRE, seed, open)
-		r.gem(tip+drift-axis*0.051, tip+drift+axis*0.108, 0.057*open, F.CRYSTAL, seed, open, 4)
+		r.rod(heart, tip, 0.007*open*(1.0-lift), F.WIRE, variation, open)
+		r.gem(tip+drift-axis*0.051, tip+drift+axis*0.108, 0.057*open, F.CRYSTAL, variation, open, 4)
 	pass
 
 

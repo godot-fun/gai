@@ -46,7 +46,7 @@ func _ready() -> void:
 	pass
 
 
-func present(next: int, seconds: float, pose_age: float, delta: float, sleep: float) -> void:
+func present(next: Mood, seconds: float, pose_age: float, delta: float, sleep: float) -> void:
 	if mood == Mood.THINK and age >= 2.0 and next in [Mood.TYPE, Mood.PRESS, Mood.WAIT] and seconds - insight_at > 8.0:
 		insight_at = seconds
 	mood = next

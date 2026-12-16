@@ -580,16 +580,16 @@ func greet(t: float) -> void:
 ## points more quietly, with uneven pauses and no repeated opening squint.
 static func thought_poses(t: float, eyes: bool) -> Vector3:
 	var clock := t + (0.09 if eyes else 0.0)
-	var ease := 0.11 if eyes else 0.40
-	var up := smoothstep(0.11, 0.11 + ease, clock)
-	var study := smoothstep(0.84, 0.84 + ease, clock)
-	var tilt := smoothstep(1.79, 1.79 + ease, clock)
+	var blend_time := 0.11 if eyes else 0.40
+	var up := smoothstep(0.11, 0.11 + blend_time, clock)
+	var study := smoothstep(0.84, 0.84 + blend_time, clock)
+	var tilt := smoothstep(1.79, 1.79 + blend_time, clock)
 	if clock <= 3.1:
 		return Vector3(up - study, study - tilt, tilt)
 	var wait := clock - 3.1
 	var phase := fposmod(wait + 0.38*sin(wait*1.34), 7.6)
-	up = smoothstep(0.12, 0.12 + ease, phase) - smoothstep(1.62, 1.62 + ease, phase)
-	study = smoothstep(3.27, 3.27 + ease, phase) - smoothstep(4.36, 4.36 + ease, phase)
+	up = smoothstep(0.12, 0.12 + blend_time, phase) - smoothstep(1.62, 1.62 + blend_time, phase)
+	study = smoothstep(3.27, 3.27 + blend_time, phase) - smoothstep(4.36, 4.36 + blend_time, phase)
 	var rest := 1.0 - 0.49*smoothstep(0.0, 0.55, wait)
 	return Vector3(0.65*up, 0.71*study, rest*(1.0 - up - study))
 
@@ -925,11 +925,11 @@ func sit_down() -> void:
 	var t := acos(1.0 - 2.0*weight)/PI
 	if seat_origin == source:
 		var shift := sin(TAU*weight)
-		var load := sin(PI*weight)
-		frame.tilt.x -= 0.085*load
+		var seat_load := sin(PI*weight)
+		frame.tilt.x -= 0.085*seat_load
 		frame.body.z += 0.068*shift
-		frame.head += Vector3(0, -0.062*load, 0.048*shift)
-		frame.compression += 0.32*load
+		frame.head += Vector3(0, -0.062*seat_load, 0.048*shift)
+		frame.compression += 0.32*seat_load
 		if profile.member == Member.PUPPY:
 			# The haunches settle first. The chin catches up a beat later.
 			var settle := sin(TAU*smoothstep(0.46, 1.0, t))
@@ -1196,9 +1196,9 @@ func jump(t: float) -> void:
 	var ratio := REBOUND_FLIGHT/FLIGHT_SECONDS
 	var tuck := sin(PI*flight) + ratio*sin(PI*hop)
 	target.lift = 4.0*JUMP_HEIGHT*(flight*(1.0-flight) + ratio*ratio*hop*(1.0-hop))
-	var load := exp(-100.0*pow(t-0.17, 2))
+	var takeoff_load := exp(-100.0*pow(t-0.17, 2))
 	var land := exp(-125.0*pow(t-0.965, 2))
-	var squat := load + 0.87*land
+	var squat := takeoff_load + 0.87*land
 	var nod := exp(-77.0*pow(t-0.19, 2)) + 0.82*exp(-86.0*pow(t-0.99, 2))
 	var release := smoothstep(0.20, 0.30, t)*(1.0 - smoothstep(0.30, 0.49, t))
 	var follow := smoothstep(0.7, 0.88, t)*(1.0 - smoothstep(0.88, 0.98, t))
@@ -1211,17 +1211,17 @@ func jump(t: float) -> void:
 		release += 0.68*smoothstep(REBOUND_START, 1.13, t)*(1.0 - smoothstep(1.13, 1.26, t))
 		follow += 0.61*smoothstep(1.36, 1.48, t)*(1.0 - smoothstep(1.48, 1.56, t))
 	target.compression = squat - 0.53*release - 0.23*tuck
-	target.body = Vector3(0.0, -0.255*squat, -0.088*load + 0.046*land)
-	target.tilt.x = 0.13*load - 0.26*(sin(TAU*flight) + ratio*sin(TAU*hop))
+	target.body = Vector3(0.0, -0.255*squat, -0.088*takeoff_load + 0.046*land)
+	target.tilt.x = 0.13*takeoff_load - 0.26*(sin(TAU*flight) + ratio*sin(TAU*hop))
 	target.head.y = -0.29*nod - 0.18*tuck
-	target.head.z = -0.066*load + 0.067*land
+	target.head.z = -0.066*takeoff_load + 0.067*land
 	target.look = Vector3(-0.17*tuck + 0.21*nod, 0.20*tuck, 0.12*sin(PI*flight) - 0.19*sin(PI*hop))
 	target.ears = 0.41*nod + 0.31*tuck + 0.26*flick
 	target.ear_bias = 0.105*(release-follow)
 	var joy := smoothstep(0.06, 0.34, t)
 	target.emote(Emotion.EXCITED, joy)
 	target.emote(Emotion.HAPPY, smoothstep(0.45, 0.93, sin(PI*flight)))
-	target.shut = 0.84*load + 0.63*land
+	target.shut = 0.84*takeoff_load + 0.63*land
 	target.pant = 0.82*sin(PI*flight)
 	target.face.jaw *= 1.0 - 0.85*squat
 	target.wag = 0.75 + 0.52*joy

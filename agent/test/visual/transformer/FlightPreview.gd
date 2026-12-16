@@ -178,8 +178,8 @@ func feed_chat(time: float) -> void:
 		effect.on_message_update(id, "·", OpenAiClient.STREAM_KIND_REASONING)
 		thought += 1
 	while cursor < following.size() and time >= SECOND + INTERVAL * cursor:
-		var wrap := "\n" if cursor == 0 or cursor == 2 else ""
-		write_chunk(wrap + following[cursor])
+		var line_break := "\n" if cursor == 0 or cursor == 2 else ""
+		write_chunk(line_break + following[cursor])
 		cursor += 1
 	if time >= FINALE and effect.flow.closing < 0.0:
 		effect.on_message_complete(id, null)

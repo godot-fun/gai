@@ -436,10 +436,10 @@ func draw_ball(radius: float) -> void:
 
 
 static func paint_ball(canvas: CanvasItem, center_point: Vector2, floor_y: float, radius: float, spin: float, height: float, squash_hit: float, alpha: float) -> void:
-	var light := clampf(height/0.205,0.0,1.0)
+	var height_ratio := clampf(height/0.205,0.0,1.0)
 	var ground := Vector2(center_point.x,floor_y)
-	canvas.draw_set_transform(ground,0.0,Vector2(1.24+0.24*light,0.233))
-	canvas.draw_circle(Vector2.ZERO,radius,Color(INK, (0.34-0.23*light)*alpha),true,-1,true)
+	canvas.draw_set_transform(ground,0.0,Vector2(1.24+0.24*height_ratio,0.233))
+	canvas.draw_circle(Vector2.ZERO,radius,Color(INK, (0.34-0.23*height_ratio)*alpha),true,-1,true)
 	# Compress against the floor, keeping the lowest point fixed.
 	var squash := 0.14*squash_hit
 	var center := center_point+Vector2.DOWN*1.22*radius*squash

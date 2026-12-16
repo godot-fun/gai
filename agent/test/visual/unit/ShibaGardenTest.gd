@@ -68,15 +68,15 @@ static func shiba_seed_handoff_test() -> void:
 	var flew := false
 	for i in 107:
 		dog.advance_animation(1.0/30)
-		if dog.garden.seed.visible:
+		if dog.garden.seed_layer.visible:
 			flew = true
 			assert(dog.letter.visible and is_zero_approx(dog.motion.frame.grip))
 			assert(dog.garden.seal.is_finite() and is_zero_approx(dog.garden.growth))
 		if dog.garden.growth > 0.0:
-			assert(flew and not dog.garden.seed.visible)
+			assert(flew and not dog.garden.seed_layer.visible)
 	assert(dog.garden.growth == 1.0 and dog.garden.flowers == 1)
 	dog.on_agent_start(2)
-	assert(not dog.garden.seed.visible and not dog.garden.growing)
+	assert(not dog.garden.seed_layer.visible and not dog.garden.growing)
 	dog.free()
 	Fixtures.reset_history()
 	pass
