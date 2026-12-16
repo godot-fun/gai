@@ -13,11 +13,11 @@
 #include <vector>
 
 #ifdef _WIN32
+#include <windows.h>
 #include <dwmapi.h>
 #include <objbase.h>
 #include <shellapi.h>
 #include <shlobj.h>
-#include <windows.h>
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
@@ -249,6 +249,9 @@ void NativeOS::destroy_singleton() {
 	if (singleton == nullptr) {
 		return;
 	}
+#ifdef _WIN32
+	singleton->stop_browser_window_hook();
+#endif
 	Engine::get_singleton()->unregister_singleton("NativeOS");
 	memdelete(singleton);
 	singleton = nullptr;
@@ -257,6 +260,7 @@ void NativeOS::destroy_singleton() {
 void NativeOS::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("paste_clipboard"), &NativeOS::paste_clipboard);
 	ClassDB::bind_method(D_METHOD("apply_title_bar_dark_mode", "window_id", "dark_mode"), &NativeOS::apply_title_bar_dark_mode);
+	ClassDB::bind_method(D_METHOD("set_browser_window_visible", "process_id", "visible"), &NativeOS::set_browser_window_visible);
 	ClassDB::bind_method(D_METHOD("drag_files", "paths"), &NativeOS::drag_files);
 }
 

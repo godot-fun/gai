@@ -67,7 +67,7 @@ async function runSearch(query: string, count: number, screenshotPath?: string, 
     if (error instanceof HttpError) throw error;
     throw pageFailure(error, `${engineName} search`, "SEARCH_FAILED");
   } finally {
-    await page.close().catch(() => undefined);
+    await browserService.releasePage(page);
   }
 }
 

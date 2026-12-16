@@ -1,6 +1,6 @@
 import type { ElementHandle, Frame, Locator, Page } from "playwright-core";
 import { NAVIGATION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "../../config";
-import { errorMessage, isBlank, isErrorNamed, requireHttpUrl, trimOrEmpty } from "../../utils";
+import { errorMessage, isBlank, isErrorNamed, raceTimeout, requireHttpUrl, trimOrEmpty } from "../../utils";
 import { browserService, PAGE_SETTLE_TIMEOUT_MS } from "./browser-service";
 import { type BrowserObserveMode, type BrowserResult, type BrowserStep } from "./browser-types";
 import { collectInteractiveCandidates, elementForRef, refFrame, refIndex, selectCandidates, type InteractiveCandidate } from "./interactive";
@@ -14,6 +14,8 @@ const BUDGET_MARGIN_MS = 5_000;
 const MIN_BUDGET_MS = 2_000;
 /** A capture that lands mid-document is retried once after the page settles. */
 const SNAPSHOT_ATTEMPTS = 2;
+/** The popup event arrives a few milliseconds after the click returns. */
+const POPUP_EVENT_WAIT_MS = 100;
 const SNAPSHOT_RETRY_DELAY_MS = 300;
 
 type ActionTarget = ElementHandle<Element> | Locator;
@@ -119,20 +121,21 @@ export class BrowserSession {
 
   /** Closes this session's agent page; the browser itself stays alive for `/fetch` and `/search`. */
   async close(): Promise<void> {
+    await this.queue;
     const page = this.page;
     this.page = null;
-    if (page === null) return;
-    try {
-      await page.close();
-    } catch (error) {
-      console.error("Browser page close failed", error);
-    }
+    if (page) await browserService.releasePage(page);
   }
 
   private async currentPage(): Promise<Page> {
     if (this.page !== null && !this.page.isClosed()) return this.page;
     const page = await this.openPage();
-    await installNameHelper(page);
+    try {
+      await installNameHelper(page);
+    } catch (error) {
+      await browserService.releasePage(page);
+      throw error;
+    }
     this.page = page;
     return page;
   }
@@ -220,14 +223,32 @@ export class BrowserSession {
 
   /** Clicks the target and follows a popup (`target=_blank`) the click opened. */
   private async click(page: Page, step: BrowserStep, timeout: number): Promise<void> {
-    const before = new Set(page.context().pages());
-    await this.withTarget(page, step, (target) => target.click({ timeout }));
-    const popup = page.context().pages().find((candidate) => candidate !== page && !before.has(candidate));
+    // Popups belong to the page that opened them: other sessions share the browser context and open
+    // tabs of their own, so a context-wide page diff would adopt their new tab.
+    const popups: Page[] = [];
+    let markArrived: () => void = () => undefined;
+    const arrived = new Promise<void>((resolve) => {
+      markArrived = resolve;
+    });
+    const onPopup = (opened: Page): void => {
+      popups.push(opened);
+      markArrived();
+    };
+    page.on("popup", onPopup);
+    try {
+      await this.withTarget(page, step, (target) => target.click({ timeout }));
+      // The popup event lands just after the click returns; a short grace tells a popup click apart
+      // without holding back clicks that open nothing.
+      await raceTimeout(arrived, POPUP_EVENT_WAIT_MS);
+    } finally {
+      page.off("popup", onPopup);
+    }
+    const popup = popups[0];
     if (popup === undefined || popup.isClosed()) return;
     await popup.waitForLoadState("domcontentloaded", { timeout: PAGE_SETTLE_TIMEOUT_MS }).catch(() => undefined);
     await installNameHelper(popup);
     this.page = popup;
-    await page.close().catch((error: unknown) => console.error("Previous browser page close failed", error));
+    await browserService.releasePage(page);
   }
 
   private async press(page: Page, step: BrowserStep, timeout: number): Promise<void> {

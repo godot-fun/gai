@@ -38,6 +38,7 @@ const SUBTITLE: String = "GAI Code Agent"
 @onready var editor_button_node: Button = $Root/Toolbar/ToolbarRow/EditorButtonWrap/EditorButton
 @onready var editor_select_button_node: Button = $Root/Toolbar/ToolbarRow/EditorButtonWrap/EditorSelectButton
 @onready var note_button_node: Button = $Root/Toolbar/ToolbarRow/NoteButton
+@onready var browser_button_node: Button = $Root/Toolbar/ToolbarRow/BrowserButton
 @onready var search_button_node: Button = $Root/Toolbar/ToolbarRow/SearchButtonWrap/SearchButton
 @onready var log_button_node: Button = $Root/Toolbar/ToolbarRow/LogButtonWrap/LogButton
 @onready var theme_color_select_node: Button = $Root/Toolbar/ToolbarRow/ThemeColorSelectWrap/ThemeColorSelect
@@ -50,6 +51,7 @@ var workspace_button: WorkspaceButton = WorkspaceButton.new()
 var workflow_button: WorkflowButton = WorkflowButton.new()
 var editor_button: EditorButton = EditorButton.new()
 var note_button: NoteButton = NoteButton.new()
+var browser_button: BrowserButton = BrowserButton.new()
 var search_button: SearchButton = SearchButton.new()
 var log_button: LogButton = LogButton.new()
 var agent_chat_input: AgentChatInput = AgentChatInput.new()
@@ -105,6 +107,7 @@ func _ready() -> void:
 	workflow_button.setup(workflow_button_node)
 	editor_button.setup(editor_button_node, editor_select_button_node, workspace_button_node)
 	note_button.setup(note_button_node)
+	browser_button.setup(browser_button_node)
 	search_button.setup(search_button_node)
 	log_button.setup(log_button_node)
 	sense_input.setup()

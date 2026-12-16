@@ -29,9 +29,21 @@ esbuild through `tsx`, and `verbatimModuleSyntax` makes TypeScript reject ambigu
 
 ## Browser control
 
+On Windows, GAI runs headed Camoufox with one window per active task. The window pool replaces
+the tab when a task finishes. The toolbar shows and hides those same windows without restarting
+the browser or changing sessions.
+
+The server prepares a versioned runtime in `.cache/camoufox`, using hard links where available.
+It appends the bundled `src/services/browser/window-controller.cfg` only to the private copy of
+`camoufox.cfg`. Ship both the TypeScript source and the controller file. The controller masks
+new windows synchronously before their first paint and checks `.cache/browser-<node-pid>.visible`
+every 80 ms for toolbar changes. Standalone Windows launches also start hidden.
+When `GET /healthy` reports `internalWindowControl` as false or omits it, the Windows app falls back
+to its native window hook after the server becomes ready.
+
 The three browser endpoints share one Camoufox page for the active agent run identified by the integer
 `sessionId`, preserving login state and scroll position while that run is in progress. The page is
-automatically closed when the Agent run ends; the next run starts with a fresh page. Navigation,
+automatically closed when the Agent run ends. The next run starts with a fresh page. Navigation,
 observation, and mutation remain separate operations. `sessionId` is required on every browser request.
 
 ### Open
@@ -148,10 +160,9 @@ for correlating recorder logs.
 
 One page is reused and nothing queues: a second `open` navigates the tab away from the previous
 animation, so record one animation at a time. `/animation/play` before any open answers `409` with
-code `ANIMATION_NOT_OPEN`. Playback requires a visible window: when the service runs
-with `BROWSER_HEADLESS=true` both endpoints answer `412` with code `HEADLESS_BROWSER`, because there
-is nothing to capture. The endpoints never screenshot the page — capture belongs to the recorder,
-which uses FFmpeg's Desktop Duplication API (`ddagrab`) plus NVENC.
+code `ANIMATION_NOT_OPEN`. Playback needs the browser window on screen; the agent app hides the real
+window on Windows. The endpoints never screenshot the page — capture belongs to the recorder, which
+uses FFmpeg's Desktop Duplication API (`ddagrab`) plus NVENC.
 
 ## MCP
 

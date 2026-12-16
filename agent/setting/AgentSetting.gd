@@ -147,20 +147,6 @@ static func set_system_prompt_in_prompt_enabled(enabled: bool) -> void:
 # Agent
 # ----------------------------------------------------------------------------------------------------------------------
 
-# ------------------------------------------------ Browser headless mode -----------------------------------------------
-
-const BROWSER_HEADLESS_KEY := "browser_headless"
-
-static func get_browser_headless() -> bool:
-	return Setting.get_bool(BROWSER_HEADLESS_KEY, true)
-
-
-static func set_browser_headless(enabled: bool) -> void:
-	Setting.set_bool(BROWSER_HEADLESS_KEY, enabled)
-	Setting.save()
-	pass
-
-
 # ----------------------------------------------- Maximum agent turns -------------------------------------------------
 
 const MAX_TURNS_KEY := "agent_max_turns"

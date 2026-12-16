@@ -1,6 +1,6 @@
 # HTML Animation to Video
 
-Run commands from the repository root. The gai web service must already be running with a visible (non-headless) browser window. Its `HOST` and `PORT` are resolved from `web/.env`, then `web/.env.example`; only `HOST` has a final `127.0.0.1` fallback.
+Run commands from the repository root. The gai web service must already be running with the browser window on screen. Its `HOST` and `PORT` are resolved from `web/.env`, then `web/.env.example`; only `HOST` has a final `127.0.0.1` fallback.
 
 Recording needs Windows, a working NVENC encoder, and an NVENC-capable GPU. Any Windows display scale works (the recorder is DPI aware). The script records the secondary display and moves the browser onto it. Do not touch the mouse or keyboard while a recording runs, and leave other windows off the recorded display.
 

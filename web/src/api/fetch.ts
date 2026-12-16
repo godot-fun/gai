@@ -61,7 +61,7 @@ async function fetchPage(rawUrl: string, screenshotPath?: string): Promise<Fetch
     if (error instanceof HttpError) throw error;
     throw pageFailure(error, "Page navigation", "FETCH_FAILED");
   } finally {
-    await page.close().catch(() => undefined);
+    await browserService.releasePage(page);
   }
 }
 

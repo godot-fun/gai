@@ -110,6 +110,11 @@
     "open_on_startup": "Open on startup",
     "open_on_startup_hint": "Open this note automatically when the app starts"
   },
+  "browser": {
+    "title": "Browser",
+    "show": "Show the browser window",
+    "hide": "Hide the browser window"
+  },
   "editor": {
     "title": "Editor",
     "select_tooltip": "Choose workspace editor",
@@ -508,8 +513,6 @@
       "local_model_service_started": "Local model service started",
       "local_model_service_stopped": "Local model service stopped",
       "local_model_service_start_failed": "Failed to start local model service",
-      "browser_headless": "Headless browser",
-      "browser_headless_help": "Run browser automation without showing a browser window. Restart the browser service to apply changes.",
       "browser_service": "Browser service",
       "restart_browser_service": "Restart",
       "restart_browser_service_help": "Restart the browser service to apply the current browser and proxy settings.",

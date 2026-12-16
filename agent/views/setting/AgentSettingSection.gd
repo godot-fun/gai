@@ -13,8 +13,6 @@ var external_editor_dialog: FileDialog
 var editor_field_typing: bool = false
 var local_model_service_label: Label
 var local_model_service_button: Button
-var browser_headless_label: Label
-var browser_headless_toggle_button: CheckButton
 var restart_web_server_label: Label
 var restart_web_server_button: Button
 
@@ -71,22 +69,12 @@ func set_up(p_ui: AgentSettingWindow, parent: VBoxContainer, window: Window) -> 
 	local_model_parts[1].add_child(local_model_service_button)
 	refresh_local_model_service_button()
 	var browser_parts := ui.make_setting_row(parent, 6)
-	# Column 1 — browser headless label (label band).
-	browser_headless_label = ui.make_label(I18n.t("agent.settings.browser_headless"))
-	style_browser_row_label(browser_headless_label)
-	browser_parts[0].add_child(browser_headless_label)
-	browser_headless_label.tooltip_text = I18n.t("agent.settings.browser_headless_help")
-	# Column 2 — browser headless toggle (control band, 1/5).
-	browser_headless_toggle_button = ui.add_check_button(browser_parts[1], "", AgentSetting.get_browser_headless())
-	browser_headless_toggle_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	browser_headless_toggle_button.tooltip_text = I18n.t("agent.settings.browser_headless_help")
-	browser_headless_toggle_button.toggled.connect(on_browser_headless_toggled)
-	# Column 3 — browser service label (control band, 2/5).
+	# Column 1 — browser service label (label band).
 	restart_web_server_label = ui.make_label(I18n.t("agent.settings.browser_service"))
 	style_browser_row_label(restart_web_server_label)
 	restart_web_server_label.tooltip_text = I18n.t("agent.settings.restart_browser_service_help")
-	browser_parts[2].add_child(restart_web_server_label)
-	# Column 4 — restart browser service button (control band, 3/5).
+	browser_parts[0].add_child(restart_web_server_label)
+	# Column 2 — restart browser service button (control band, 1/5).
 	restart_web_server_button = Button.new()
 	restart_web_server_button.text = I18n.t("agent.settings.restart_browser_service")
 	restart_web_server_button.tooltip_text = I18n.t("agent.settings.restart_browser_service_help")
@@ -95,8 +83,8 @@ func set_up(p_ui: AgentSettingWindow, parent: VBoxContainer, window: Window) -> 
 	restart_web_server_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	restart_web_server_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	restart_web_server_button.pressed.connect(on_restart_web_server_pressed)
-	browser_parts[3].add_child(restart_web_server_button)
-	# Columns 5–6 stay empty so the row keeps the 6-column shape used around it.
+	browser_parts[1].add_child(restart_web_server_button)
+	# Columns 3–6 stay empty so the row keeps the 6-column shape used around it.
 	# Last row — external editor path: the fallback for editors automatic discovery misses.
 	var editor_parts := ui.make_setting_row(parent)
 	external_editor_label = ui.make_label(I18n.t("agent.settings.external_editor"))
@@ -142,7 +130,6 @@ func refresh() -> void:
 	external_editor_edit.text = AgentSetting.get_custom_editor_path()
 	editor_field_typing = false
 	refresh_local_model_service_button()
-	ui.refresh_check_button(browser_headless_toggle_button, AgentSetting.get_browser_headless())
 	pass
 
 
@@ -241,11 +228,6 @@ func refresh_local_model_service_button() -> void:
 	pass
 
 
-func on_browser_headless_toggled(enabled: bool) -> void:
-	AgentSetting.set_browser_headless(enabled)
-	pass
-
-
 func on_restart_web_server_pressed() -> void:
 	if restart_web_server_button.disabled:
 		return
@@ -293,9 +275,6 @@ func apply_locale() -> void:
 		local_model_service_button.text = I18n.t("agent.settings.starting_local_model_service")
 	else:
 		refresh_local_model_service_button()
-	browser_headless_label.text = I18n.t("agent.settings.browser_headless")
-	browser_headless_label.tooltip_text = I18n.t("agent.settings.browser_headless_help")
-	browser_headless_toggle_button.tooltip_text = I18n.t("agent.settings.browser_headless_help")
 	restart_web_server_label.text = I18n.t("agent.settings.browser_service")
 	restart_web_server_label.tooltip_text = I18n.t("agent.settings.restart_browser_service_help")
 	restart_web_server_button.tooltip_text = I18n.t("agent.settings.restart_browser_service_help")
@@ -319,8 +298,6 @@ func apply_theme() -> void:
 	FileDialogStyle.apply(external_editor_dialog, I18nHelper.file_dialog_label_texts())
 	ui.style_field_label(local_model_service_label)
 	ButtonStyle.apply_action_button(local_model_service_button)
-	ui.style_field_label(browser_headless_label)
-	CheckButtonStyle.apply(browser_headless_toggle_button)
 	ui.style_field_label(restart_web_server_label)
 	ButtonStyle.apply_action_button(restart_web_server_button)
 	pass

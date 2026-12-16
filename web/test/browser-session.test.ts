@@ -23,12 +23,15 @@ interface FakePageOptions {
 /** Minimal stand-in for the agent page; only the calls the session actually makes are implemented. */
 function createFakePage(options: FakePageOptions = {}): Page {
   const pages: Page[] = [];
+  const popupListeners: Array<(popup: Page) => void> = [];
   const locator = {
     first: () => locator,
     count: async () => 1,
     click: async () => {
       options.onClick?.();
-      if (options.popup !== undefined) pages.push(options.popup);
+      if (options.popup === undefined) return;
+      pages.push(options.popup);
+      for (const listener of popupListeners) listener(options.popup);
     },
   };
   const page = {
@@ -36,6 +39,14 @@ function createFakePage(options: FakePageOptions = {}): Page {
     url: () => options.url ?? "https://example.com/",
     title: async () => "Example",
     context: () => ({ pages: () => pages }) as unknown as BrowserContext,
+    on: (event: string, listener: (popup: Page) => void) => {
+      if (event === "popup") popupListeners.push(listener);
+    },
+    off: (event: string, listener: (popup: Page) => void) => {
+      if (event !== "popup") return;
+      const index = popupListeners.indexOf(listener);
+      if (index >= 0) popupListeners.splice(index, 1);
+    },
     // The page doubles as its own frame: collection runs through `frame.evaluate`.
     frames: () => [page],
     mainFrame: () => page,

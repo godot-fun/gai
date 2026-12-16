@@ -14,6 +14,8 @@ export class HealthyApi implements ApiRoute {
       status: ready ? "ok" : "unavailable",
       browser: ready ? "ready" : "disconnected",
       uptimeSeconds: Math.floor((Date.now() - this.startedAt) / 1000),
+      pid: process.pid,
+      internalWindowControl: browserService.internalWindowControl,
     });
   }
 }

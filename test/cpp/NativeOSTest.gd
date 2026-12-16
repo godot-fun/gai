@@ -14,3 +14,9 @@ func native_os_apply_title_bar_dark_mode_smoke_test() -> void:
 		return
 	assert(typeof(ok) == TYPE_BOOL)
 	pass
+
+
+func native_os_set_browser_window_visible_smoke_test() -> void:
+	assert(NativeOS.set_browser_window_visible(0, false) == 0)
+	assert(NativeOS.set_browser_window_visible(0, true) == 0)
+	pass

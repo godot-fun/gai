@@ -163,6 +163,7 @@ Native OS helpers for the foreground app while Godot is unfocused:
 | --- | --- |
 | `paste_clipboard()` | Synthesize Ctrl+V into the foreground window (after clipboard set) |
 | `apply_title_bar_dark_mode(window_id, dark_mode)` | Windows DWM immersive dark title bar; returns `bool` |
+| `set_browser_window_visible(process_id, visible)` | Hide or show the windows of the process tree rooted at `process_id`; returns how many changed |
 | `drag_files(paths)` | Start a native OLE `CF_HDROP` file drag and block until drop/cancel; returns whether copied |
 
 ```gdscript
@@ -173,7 +174,8 @@ NativeOS.paste_clipboard()
 Notes:
 
 - `paste_clipboard` uses Win32 `SendInput` (Ctrl+V). Put text on the clipboard first (`DisplayServer.clipboard_set`).
-- **Linux / macOS:** `paste_clipboard` is not implemented yet and returns a no-op.
+- `set_browser_window_visible` hides or shows the top-level windows of the process tree through Win32 `ShowWindowAsync`; showing only touches titled browser windows, because Firefox also owns hidden helper windows. While hidden, a WinEvent hook cuts each browser window's region at creation (zero drawable pixels) and hides it when shown, so a window Firefox opens never draws a frame on screen. The browser is spawned below the web server process, so the agent passes the web server pid and the real headed browser stays hidden.
+- **Linux / macOS:** `paste_clipboard` and `hide_browser_window` are not implemented and return a no-op.
 
 ## Test
 

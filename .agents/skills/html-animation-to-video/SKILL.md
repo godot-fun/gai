@@ -14,7 +14,7 @@ Read and follow [AGENTS.md](../AGENTS.md). Run the bundled script through the re
 
 - Require one HTML file path. The output directory is optional and defaults to the directory that holds the HTML file.
 - Do not start the web service or the browser. Both must already be running; the script only asks the service to open the page and to press Space.
-- The service must run with a visible browser window (`BROWSER_HEADLESS=false`). In headless mode `/animation/open` fails with `HEADLESS_BROWSER` and the script stops before recording.
+- The service must run with the browser window on screen; the agent app hides the real window on Windows, so animation playback needs that window shown first.
 - Windows only: capture uses the Desktop Duplication API (`ddagrab`). Encoding probes `hevc_nvenc`, then `h264_nvenc`, and falls back to CPU `libx264` when no NVENC encoder answers.
 - The page must stay paused on its first frame and declare its duration with `<meta name="animation-duration" content="15">`, replacing `15` with the real duration in seconds. The service reads it from the loaded page and returns it, so the recorder never parses the HTML; `--duration` overrides it.
 - Do not add play buttons, seek, pause, or frame-stepping hooks: the recorder starts the page with Space and the timeline runs once.

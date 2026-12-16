@@ -32,7 +32,6 @@ export const NAVIGATION_TIMEOUT_MS = REQUEST_TIMEOUT_MS / 2;
 export interface ServerConfig {
   host: string;
   port: number;
-  headless: boolean;
   userDataDir: string;
   proxy: string;
   mcpConfigPath: string;
@@ -46,34 +45,15 @@ function readPositiveInteger(name: string, fallback: number): number {
   return value;
 }
 
-function readBoolean(name: string, fallback: boolean): boolean {
-  const raw = process.env[name];
-  if (isBlank(raw)) return fallback;
-  return parseBoolean(raw, name);
-}
-
 function readArgument(name: string): string {
   const prefix = `--${name}=`;
   return trimOrEmpty(process.argv.find((argument) => argument.startsWith(prefix))?.slice(prefix.length));
-}
-
-function readBooleanArgument(name: string): boolean | undefined {
-  const raw = readArgument(name);
-  return isBlank(raw) ? undefined : parseBoolean(raw, `--${name}`);
-}
-
-/** Both the environment and the command line spell a boolean the same way: `true` or `false`. */
-function parseBoolean(raw: string | undefined, name: string): boolean {
-  if (raw === "true") return true;
-  if (raw === "false") return false;
-  throw new Error(`${name} must be true or false`);
 }
 
 export function loadConfig(): ServerConfig {
   return {
     host: trimOrEmpty(process.env.HOST) || "127.0.0.1",
     port: readPositiveInteger("PORT", 3000),
-    headless: readBooleanArgument("browser-headless") ?? readBoolean("BROWSER_HEADLESS", true),
     userDataDir: trimOrEmpty(process.env.CAMOUFOX_USER_DATA_DIR) || "./.user_data",
     proxy: readArgument("proxy-address") || trimOrEmpty(process.env.BROWSER_PROXY),
     mcpConfigPath: trimOrEmpty(process.env.MCP_CONFIG_PATH) || "mcp.json",

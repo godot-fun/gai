@@ -10,6 +10,11 @@ const WEB_ENV_PATH := "web/.env"
 const REQUEST_TIMEOUT_MILLIS: int = 65 * TimeUtils.MILLIS_PER_SECOND
 
 static var process_id: int = 0
+## Node PID reported by /healthy. The npm launcher has a different PID.
+static var server_pid: int = 0
+static var internal_window_control: bool = false
+## Whether the real browser window stays on screen: the toolbar toggle, hidden by default.
+static var browser_window_visible: bool = false
 static var server_host: String = "127.0.0.1"
 static var server_port: int = 33713
 
@@ -18,6 +23,8 @@ class HealthyResponse extends RefCounted:
 	var status: String
 	var browser: String
 	var uptimeSeconds: int
+	var pid: int
+	var internalWindowControl: bool
 	pass
 
 
@@ -80,6 +87,24 @@ static func async_start() -> int:
 	return OK
 
 
+## Camoufox reads only the presence of this per-server flag. Older servers use NativeOS.
+static func set_browser_window_visible(visible: bool) -> void:
+	if server_pid > 0 and internal_window_control:
+		var path := Workspace.get_app_dir().path_join("web/.cache/browser-%d.visible" % server_pid)
+		var error := OK
+		if visible:
+			error = FileUtils.write_string_to_file(path, "")
+		elif FileAccess.file_exists(path):
+			error = DirAccess.remove_absolute(path)
+		if error != OK:
+			Log.error("browser visibility update failed path:[{}] error:[{}]", path, error)
+			return
+	elif server_pid > 0:
+		NativeOS.set_browser_window_visible(server_pid, visible)
+	browser_window_visible = visible
+	pass
+
+
 ## Heavy stop/start cycle. Reserve it for changes the running process cannot pick up (proxy address,
 ## browser mode) and for explicit user restarts.
 static func async_restart() -> int:
@@ -105,6 +130,8 @@ static func on_agent_end(session_id: int, _error_message: String) -> void:
 static func stop_process() -> void:
 	var pid := process_id
 	process_id = 0
+	server_pid = 0
+	internal_window_control = false
 	if pid > 0:
 		OSUtils.kill_process(pid, 0)
 		Log.info("web server stopped pid:[{}]", pid)
@@ -129,10 +156,9 @@ static func async_ensure_server_running() -> int:
 		return ERR_FILE_NOT_FOUND
 
 	var args := PackedStringArray([npm_cli, "--prefix", web_path, "start"])
-	args.append("--")
-	args.append("--browser-headless={}".format([str(AgentSetting.get_browser_headless()).to_lower()], "{}"))
 	var proxy_address := NetworkSetting.get_proxy_address()
 	if StringUtils.is_not_blank(proxy_address):
+		args.append("--")
 		args.append("--proxy-address={}".format([proxy_address], "{}"))
 	var argv := PackedStringArray([node])
 	argv.append_array(args)
@@ -205,7 +231,15 @@ static func async_health() -> bool:
 	if not response.is_ok():
 		return false
 	var result: HealthyResponse = JsonUtils.json_to_object(response.get_body_string(), HealthyResponse)
-	return result != null and result.status == "ok"
+	if result == null or result.status != "ok":
+		return false
+	if server_pid != result.pid or internal_window_control != result.internalWindowControl:
+		if server_pid > 0 and not internal_window_control and result.internalWindowControl:
+			NativeOS.set_browser_window_visible(server_pid, true)
+		server_pid = result.pid
+		internal_window_control = result.internalWindowControl
+		set_browser_window_visible(browser_window_visible)
+	return true
 
 
 ## POST /fetch. Returns the page metadata and its extracted Markdown content.

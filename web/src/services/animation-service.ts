@@ -82,7 +82,7 @@ export class AnimationService {
   async close(): Promise<void> {
     const page = this.page;
     this.page = null;
-    await page?.close().catch(() => undefined);
+    if (page) await browserService.releasePage(page);
   }
 
   /** One reused page keeps the animation in a single tab instead of a new tab per animation. */

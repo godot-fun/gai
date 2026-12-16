@@ -110,6 +110,11 @@
     "open_on_startup": "每次打开应用时弹出",
     "open_on_startup_hint": "应用启动时自动打开此笔记"
   },
+  "browser": {
+    "title": "浏览器",
+    "show": "显示浏览器窗口",
+    "hide": "隐藏浏览器窗口"
+  },
   "editor": {
     "title": "编辑器",
     "select_tooltip": "选择工作区编辑器",
@@ -508,8 +513,6 @@
       "local_model_service_started": "本地大模型服务已启动",
       "local_model_service_stopped": "本地大模型服务已停止",
       "local_model_service_start_failed": "本地大模型服务启动失败",
-      "browser_headless": "浏览器无头模式",
-      "browser_headless_help": "运行浏览器自动化时不显示浏览器窗口。更改后需重启浏览器服务才能生效。",
       "browser_service": "浏览器服务",
       "restart_browser_service": "重新启动",
       "restart_browser_service_help": "重新启动浏览器服务，以应用当前的浏览器和代理设置。",

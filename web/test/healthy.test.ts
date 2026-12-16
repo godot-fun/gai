@@ -9,4 +9,5 @@ test("GET /healthy reports browser readiness", async () => {
   assert.equal(body.status, "ok");
   assert.equal(body.browser, "ready");
   assert.equal(typeof body.uptimeSeconds, "number");
+  assert.equal(typeof body.internalWindowControl, "boolean");
 });

@@ -8,6 +8,7 @@ import type { BrowserContext, Page } from "playwright-core";
 import { config, NAVIGATION_TIMEOUT_MS } from "../../config";
 import { HttpError, HttpStatus } from "../../http";
 import { isErrorNamed } from "../../utils";
+import { controllerReady, windowsLaunchOptions } from "./window-controller";
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Page reading
@@ -50,7 +51,57 @@ function skipInstalledGeoipRefresh(): void {
 // ---------------------------------------------------------------------------------------------------------------------
 // Browser lifecycle
 
+/** One Firefox window per active task. Closing its last tab creates a fresh about:newtab
+ * in the same HWND, discarding the old page's scripts, session storage and history. */
+export class BrowserWindowPool {
+  private readonly idle: Page[] = [];
+  private returning = Promise.resolve();
+
+  constructor(private readonly context: BrowserContext) {
+    const launch = context.pages()[0];
+    if (launch) this.idle.push(launch);
+  }
+
+  async acquire(): Promise<Page> {
+    // Prefer a window already being reset over flashing a new one.
+    if (!this.idle.length) await this.returning;
+    while (this.idle.length) {
+      const page = this.idle.pop()!;
+      // Leave a window alone if the user navigated it while the toolbar was showing it.
+      if (!page.isClosed() && (page.url() === "about:blank" || page.url() === "about:newtab")) return page;
+    }
+    return this.context.newPage();
+  }
+
+  release(page: Page): Promise<void> {
+    // Firefox reports the replacement on the context. Only one close can claim it at a time.
+    this.returning = this.returning.then(async () => {
+      if (page.isClosed() || this.context.isClosed()) return;
+      const controller = new AbortController();
+      try {
+        const [fresh] = await Promise.all([
+          this.context.waitForEvent("page", {
+            predicate: (candidate) => candidate.url() === "about:newtab",
+            timeout: PAGE_SETTLE_TIMEOUT_MS,
+            signal: controller.signal,
+          }),
+          page.close(),
+        ]);
+        this.idle.push(fresh);
+      } catch (error) {
+        // A manually closed window or a tab with siblings has no replacement.
+        if (!page.isClosed() && !this.context.isClosed()) console.error("Browser window reset failed", error);
+      } finally {
+        controller.abort();
+      }
+    });
+    return this.returning;
+  }
+}
+
 export class BrowserService {
+  internalWindowControl = false;
+  private windows: BrowserWindowPool | null = null;
   private context: BrowserContext | null = null;
   private launching: Promise<BrowserContext> | null = null;
 
@@ -64,12 +115,18 @@ export class BrowserService {
     return this.context !== null;
   }
 
-  /** Opens a page. Caller must close it. Keep at least the launch blank page alive — Firefox exits if every page is closed. */
+  /** Exclusively owned until releasePage, including across multiple actions in a session. */
   async openPage(): Promise<Page> {
-    const page = await (await this.getContext()).newPage();
+    const context = await this.getContext();
+    const page = await (this.windows ? this.windows.acquire() : context.newPage());
     page.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT_MS);
     page.setDefaultTimeout(NAVIGATION_TIMEOUT_MS);
     return page;
+  }
+
+  async releasePage(page: Page): Promise<void> {
+    if (this.windows && page.context() === this.context) return this.windows.release(page);
+    await page.close().catch((error: unknown) => console.error("Browser page close failed", error));
   }
 
   /** Extracts readable Markdown and metadata from the page's current state. */
@@ -81,6 +138,7 @@ export class BrowserService {
     if (this.launching !== null) await this.launching.catch(() => undefined);
     const context = this.context;
     this.context = null;
+    this.windows = null;
     if (context === null) return;
     try {
       await context.close();
@@ -105,14 +163,27 @@ export class BrowserService {
   private async launch(): Promise<BrowserContext> {
     try {
       skipInstalledGeoipRefresh();
+      const windows = process.platform === "win32"
+        ? await windowsLaunchOptions(config.userDataDir).catch((error) => {
+          console.error("Camoufox internal window control unavailable, using NativeOS", error);
+          return null;
+        })
+        : null;
       const context = await Camoufox({
+        ...windows,
         persistent_context: true,
         user_data_dir: config.userDataDir,
-        headless: config.headless,
+        // Windows keeps real, interactive Firefox windows even while hidden.
+        headless: process.platform !== "win32",
         proxy: config.proxy ? { server: config.proxy } : undefined,
         geoip: true,
         i_know_what_im_doing: true,
         firefox_user_prefs: {
+          ...(process.platform === "win32" ? {
+            "browser.link.open_newwindow": 2, // Site popups also get their own window.
+            "browser.tabs.closeWindowWithLastTab": false,
+            "browser.newtabpage.enabled": false,
+          } : {}),
           "browser.sessionstore.resume_from_crash": false,
           "browser.sessionstore.max_resumed_crashes": 0,
           "browser.startup.page": 0,
@@ -121,9 +192,14 @@ export class BrowserService {
       // Drop session-restored extras; keep pages[0] so the context stays alive.
       await Promise.all(context.pages().slice(1).map((page) => page.close().catch(() => undefined)));
       context.on("close", () => {
-        if (this.context === context) this.context = null;
+        if (this.context === context) {
+          this.context = null;
+          this.windows = null;
+        }
       });
       this.context = context;
+      this.internalWindowControl = windows !== null && existsSync(controllerReady(config.userDataDir));
+      if (process.platform === "win32") this.windows = new BrowserWindowPool(context);
       return context;
     } catch (error) {
       console.error("Camoufox launch failed", error);
