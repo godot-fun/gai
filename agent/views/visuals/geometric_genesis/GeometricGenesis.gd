@@ -220,8 +220,16 @@ func _ready() -> void:
 	super._ready()
 	drawing = Drawing.new()
 	drawing.setup(self)
-	AgentEvents.events.theme_changed.connect(drawing.sync_palette)
-	AgentEvents.events.theme_color_changed.connect(drawing.sync_palette)
+	pass
+
+
+func on_theme_changed() -> void:
+	drawing.sync_palette()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	drawing.sync_palette()
 	pass
 
 

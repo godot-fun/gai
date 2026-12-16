@@ -119,6 +119,18 @@ func _ready() -> void:
 	pass
 
 
+func on_theme_changed() -> void:
+	sync_palette()
+	queue_redraw()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	sync_palette()
+	queue_redraw()
+	pass
+
+
 func fade_out_seconds() -> float:
 	return 0.45
 

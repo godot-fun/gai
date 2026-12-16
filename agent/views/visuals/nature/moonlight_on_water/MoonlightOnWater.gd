@@ -120,7 +120,6 @@ func _ready() -> void:
 	water_canvas.material = water_material
 	add_child(water_canvas)
 
-	resized.connect(on_resized)
 	reseed_night()
 	layout_scene()
 	pass

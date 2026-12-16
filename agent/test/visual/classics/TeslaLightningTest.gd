@@ -122,6 +122,22 @@ func lightning_flow_field_seeds_a_particle_per_slot_test() -> void:
 	pass
 
 
+func lightning_flow_field_tracks_effect_size_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var effect := TeslaLightning.new()
+	tree.root.add_child.call_deferred(effect)
+	await tree.process_frame
+	var field := effect.flow_field
+	assert(field.viewport.size == field.buffer_size())
+	effect.size = Vector2(731, 413)
+	await tree.process_frame
+	assert(field.viewport.size == Vector2i(effect.size))
+	assert(field.clear_rect.size == effect.size and field.fade_rect.size == effect.size)
+	assert(field.particle_count == field.preferred_particle_count())
+	effect.free()
+	pass
+
+
 func lightning_flow_field_steps_particles_along_the_field_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var effect := TeslaLightning.new()

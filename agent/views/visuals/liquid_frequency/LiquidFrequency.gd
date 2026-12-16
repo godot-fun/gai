@@ -90,8 +90,6 @@ func _ready() -> void:
 	build_layers()
 	layout_stage()
 	apply_palette()
-	resized.connect(on_resized)
-	AgentEvents.events.theme_changed.connect(on_theme_changed)
 	prewarm()
 	pass
 

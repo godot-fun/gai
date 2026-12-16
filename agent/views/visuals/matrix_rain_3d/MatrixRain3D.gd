@@ -104,8 +104,16 @@ func _ready() -> void:
 	super._ready()
 	create_rain_renderer()
 	reset_columns()
-	AgentEvents.events.theme_changed.connect(sync_palette)
-	AgentEvents.events.theme_color_changed.connect(sync_palette)
+	sync_palette()
+	pass
+
+
+func on_theme_changed() -> void:
+	sync_palette()
+	pass
+
+
+func on_theme_color_changed() -> void:
 	sync_palette()
 	pass
 

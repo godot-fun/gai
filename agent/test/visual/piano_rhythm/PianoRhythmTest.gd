@@ -403,7 +403,7 @@ func streaming_fragments_only_drive_the_swell_test() -> void:
 	pass
 
 
-func editor_protection_preserves_pitch_and_flight_test() -> void:
+func input_height_keeps_mask_and_notes_stable_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	var host := VisualControl.new()
@@ -414,17 +414,16 @@ func editor_protection_preserves_pitch_and_flight_test() -> void:
 	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	effect.set_process(false)
 	effect.on_agent_start(1)
-	assert(AgentEvents.events.chat_input_height_changed.is_connected(effect.stage.on_chat_input_height_changed))
 	assert(effect.captions.top >= AgentLayout.toolbar_height)
 	var lane := 16
 	var note := effect.spawn_note(lane, effect.NoteKind.ANSWER)
 	effect.advance_animation(0.35)
 	var before := note.visual.position
-	effect.stage.on_chat_input_height_changed(345.0)
+	AgentEvents.events.chat_input_height_changed.emit(345.0)
 	effect.advance_animation(0.0)
-	assert(is_equal_approx(effect.stage.paint.get_shader_parameter(&"safe_edge"), 615.0 / 960.0))
+	assert(is_equal_approx(effect.stage.paint.get_shader_parameter(&"safe_edge"), (960.0 - effect.BOTTOM_SAFE_SPACE) / 960.0))
 	assert(note.visual.position.is_equal_approx(before))
-	effect.stage.on_chat_input_height_changed(0.0)
+	AgentEvents.events.chat_input_height_changed.emit(0.0)
 	assert(is_equal_approx(effect.stage.paint.get_shader_parameter(&"safe_edge"), (960.0 - effect.BOTTOM_SAFE_SPACE) / 960.0))
 	var start := Vector2(effect.key_center_for_lane(lane), effect.hit_y())
 	effect.spawn_floating_line("Over the keys.", start, Color.WHITE)

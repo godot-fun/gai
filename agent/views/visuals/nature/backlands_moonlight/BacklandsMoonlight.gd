@@ -118,7 +118,6 @@ func _ready() -> void:
 	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(layer)
-	resized.connect(on_resized)
 	reseed_scene()
 	update_static_uniforms()
 	update_dynamic_uniforms()

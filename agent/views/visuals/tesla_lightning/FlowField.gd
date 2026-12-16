@@ -86,7 +86,6 @@ func _ready() -> void:
 	build_canvas()
 	fade_every = clampi(ceili(log(1.0 - 0.08) / log(1.0 - TRAIL_FADE)), 1, 4)
 	fade_multiplier = 1.0 - pow(1.0 - TRAIL_FADE, float(fade_every))
-	resized.connect(on_resized)
 	reset()
 	pass
 
@@ -144,7 +143,7 @@ static func additive_material() -> CanvasItemMaterial:
 
 
 func buffer_size() -> Vector2i:
-	return Vector2i(maxi(int(size.x), 1), maxi(int(size.y), 1))
+	return Vector2i(size).max(Vector2i(2, 2))
 
 
 ## Clears the trail buffer back to empty and re-seeds every particle with its own age, so births
@@ -184,10 +183,12 @@ func spawn(index: int, random_age: bool) -> void:
 	pass
 
 
-func on_resized() -> void:
+func resize_buffer() -> void:
 	if viewport == null:
 		return
 	var padded := buffer_size()
+	if viewport.size == padded:
+		return
 	viewport.size = padded
 	clear_rect.size = Vector2(padded)
 	fade_rect.size = Vector2(padded)

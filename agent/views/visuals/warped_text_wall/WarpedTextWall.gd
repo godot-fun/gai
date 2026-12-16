@@ -65,7 +65,11 @@ func _ready() -> void:
 	surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	surface.material = wall_material
 	add_child(surface)
-	resized.connect(rebuild_presentation)
+	rebuild_presentation()
+	pass
+
+
+func on_resized() -> void:
 	rebuild_presentation()
 	pass
 

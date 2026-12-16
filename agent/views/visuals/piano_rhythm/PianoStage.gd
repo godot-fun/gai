@@ -1,15 +1,13 @@
 extends TextureRect
 
 ## A single transparent surface keeps the notes, glows and ink together
-## before compositing over the chat. The input area is always clear.
+## before compositing over the chat. The layout supplies a fixed bottom margin.
 const COMPOSITE := preload("composite.gdshader")
 const MAX_PIXELS := 5760000.0
 
 var surface := SubViewport.new()
 var canvas := Node2D.new()
 var paint := ShaderMaterial.new()
-var bottom := 0.0
-var input_height := 0.0
 
 
 func _init() -> void:
@@ -29,7 +27,6 @@ func _init() -> void:
 
 func frame(extent: Vector2, edge: float, header: float) -> void:
 	size = extent
-	bottom = edge
 	visible = size.x >= 180.0 and size.y >= 160.0
 	if not visible:
 		return
@@ -37,19 +34,5 @@ func frame(extent: Vector2, edge: float, header: float) -> void:
 	surface.size = resolution
 	canvas.scale = Vector2(resolution) / size
 	paint.set_shader_parameter(&"toolbar", header / size.y)
-	update_safe_edge()
-	pass
-
-
-## A growing editor or queue only moves the mask, never the notes in flight.
-func on_chat_input_height_changed(height: float) -> void:
-	input_height = height
-	update_safe_edge()
-	pass
-
-
-func update_safe_edge() -> void:
-	if size.y > 0.0:
-		var edge := maxf(0.0, minf(bottom, size.y - input_height))
-		paint.set_shader_parameter(&"safe_edge", edge / size.y)
+	paint.set_shader_parameter(&"safe_edge", clampf(edge / size.y, 0.0, 1.0))
 	pass

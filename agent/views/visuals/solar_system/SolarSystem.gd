@@ -277,6 +277,23 @@ func _ready() -> void:
 	pass
 
 
+func on_theme_changed() -> void:
+	starfield_background.sync_palette()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	starfield_background.sync_palette()
+	pass
+
+
+func on_resized() -> void:
+	orbit_camera_synced = false
+	if starfield_background != null:
+		starfield_background.update_resolution.call_deferred()
+	pass
+
+
 func fade_in_seconds() -> float:
 	return 0.6
 
@@ -335,11 +352,6 @@ func sync_orbit_camera() -> void:
 	orbit_material.set_shader_parameter("orbit_radii", pad_orbit_radii())
 	orbit_material.set_shader_parameter("orbit_bounds", orbit_screen_bounds())
 	orbit_camera_synced = true
-	pass
-
-
-func on_viewport_size_changed() -> void:
-	orbit_camera_synced = false
 	pass
 
 
@@ -756,6 +768,7 @@ func build_system() -> void:
 	starfield_background.set_presentation_strength(0.55)
 	add_child(starfield_background)
 	starfield_background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	starfield_background.update_resolution()
 
 	overlay = Control.new()
 	overlay.name = "SolarOverlay"
@@ -779,7 +792,6 @@ func build_system() -> void:
 	viewport.msaa_3d = Viewport.MSAA_2X
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	container.add_child(viewport)
-	viewport.size_changed.connect(on_viewport_size_changed)
 
 	glow_texture = make_radial_texture()
 	unit_sphere = make_unit_sphere()

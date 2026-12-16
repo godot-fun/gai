@@ -44,8 +44,12 @@ var focus_strength := 0.0
 func _ready() -> void:
 	super._ready()
 	apply_theme_opacity()
-	AgentEvents.events.theme_changed.connect(apply_theme_opacity)
 	rng.seed = 7
+	pass
+
+
+func on_theme_changed() -> void:
+	apply_theme_opacity()
 	pass
 
 

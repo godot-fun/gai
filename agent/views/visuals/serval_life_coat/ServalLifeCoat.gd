@@ -190,13 +190,25 @@ func _ready() -> void:
 	add_child(wash_rect)
 	ensure_ink()
 	update_theme_presentation()
-	resized.connect(update_resolution)
 	get_viewport().size_changed.connect(on_viewport_size_changed)
-	AgentEvents.events.theme_changed.connect(update_theme_presentation)
-	AgentEvents.events.theme_color_changed.connect(update_theme_presentation)
 	update_resolution()
 	upload_life()
 	apply_wash_state()
+	pass
+
+
+func on_theme_changed() -> void:
+	update_theme_presentation()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	update_theme_presentation()
+	pass
+
+
+func on_resized() -> void:
+	update_resolution()
 	pass
 
 

@@ -78,7 +78,6 @@ var pointer_primed := false
 func _ready() -> void:
 	super()
 	build_layers()
-	AgentEvents.events.theme_changed.connect(on_theme_changed)
 	apply_theme()
 	pass
 

@@ -112,8 +112,12 @@ func _ready() -> void:
 	super._ready()
 	build_surface()
 	update_render_size()
-	resized.connect(update_render_size)
 	apply_star_state()
+	pass
+
+
+func on_resized() -> void:
+	update_render_size()
 	pass
 
 

@@ -78,7 +78,6 @@ func _ready() -> void:
 	shader_material.shader = SKY_SHADER
 	canvas.material = shader_material
 	add_child(canvas)
-	resized.connect(on_resized)
 	reseed_clouds()
 	layout_scene()
 	pass

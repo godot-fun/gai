@@ -84,8 +84,22 @@ var target_flow_failure: float = 0.0
 func _ready() -> void:
 	super._ready()
 	build_flow_field()
-	AgentEvents.events.theme_changed.connect(sync_flow_palette)
-	AgentEvents.events.theme_color_changed.connect(sync_flow_palette)
+	pass
+
+
+func on_theme_changed() -> void:
+	sync_flow_palette()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	sync_flow_palette()
+	pass
+
+
+func on_resized() -> void:
+	if flow_field != null:
+		flow_field.resize_buffer.call_deferred()
 	pass
 
 
@@ -95,8 +109,9 @@ func build_flow_field() -> void:
 	flow_field = FlowField.new()
 	flow_field.name = "FlowField"
 	flow_field.show_behind_parent = true
-	flow_field.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(flow_field)
+	flow_field.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	flow_field.resize_buffer()
 	sync_flow_palette()
 	pass
 

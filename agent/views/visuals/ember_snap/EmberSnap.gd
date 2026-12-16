@@ -83,10 +83,18 @@ func _ready() -> void:
 	snap_material.shader = EMBER_SNAP_SHADER
 	surface_rect.material = snap_material
 	add_child(surface_rect)
-	AgentEvents.events.theme_changed.connect(update_theme_presentation)
-	AgentEvents.events.theme_color_changed.connect(update_theme_presentation)
 	update_theme_presentation()
 	apply_shader_state()
+	pass
+
+
+func on_theme_changed() -> void:
+	update_theme_presentation()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	update_theme_presentation()
 	pass
 
 

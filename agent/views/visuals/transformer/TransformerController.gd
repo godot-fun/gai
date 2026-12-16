@@ -18,7 +18,22 @@ func _ready() -> void:
 	super._ready()
 	set_process(false)
 	set_process_input(false)
-	AgentEvents.events.session_selected.connect(on_session_selected)
+	pass
+
+
+func on_theme_changed() -> void:
+	if drawing != null:
+		drawing.sync_palette()
+	if flight != null:
+		flight.sync_palette()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	if drawing != null:
+		drawing.sync_palette()
+	if flight != null:
+		flight.sync_palette()
 	pass
 
 
@@ -41,8 +56,6 @@ func prepare_drawing() -> void:
 	if drawing == null:
 		drawing = Drawing.new()
 		drawing.setup(self)
-		AgentEvents.events.theme_changed.connect(drawing.sync_palette)
-		AgentEvents.events.theme_color_changed.connect(drawing.sync_palette)
 	pass
 
 
@@ -109,8 +122,6 @@ func begin_flight(session_id: int, prompt: String, messages: VBoxContainer = nul
 	transcript = messages
 	flight.anchors.bind(messages)
 	flight.setup(flow, size, film)
-	AgentEvents.events.theme_changed.connect(flight.sync_palette)
-	AgentEvents.events.theme_color_changed.connect(flight.sync_palette)
 	flight.render(flow)
 	set_process_input(not film)
 	pass
@@ -166,18 +177,6 @@ func dismiss() -> void:
 		drawing.sheet.hide()
 	set_process(false)
 	flow = null
-	pass
-
-
-func on_session_selected(current: int, previous: int) -> void:
-	if current == previous or flow == null or (flight != null and flight.path.film):
-		return
-	if not RuntimeManager.has_running_sessions():
-		dismiss()
-	elif RuntimeManager.is_running(current):
-		resume_chat(current)
-	elif flow.session != 0:
-		resume_chat(0)
 	pass
 
 

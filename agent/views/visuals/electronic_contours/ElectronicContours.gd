@@ -41,9 +41,13 @@ func _ready() -> void:
 	relief_material.set_shader_parameter("background_color", Colors.app_background)
 	screen_rect.material = relief_material
 	add_child(screen_rect)
-	resized.connect(update_raster_layout)
 	update_raster_layout()
 	apply_shader_state()
+	pass
+
+
+func on_resized() -> void:
+	update_raster_layout()
 	pass
 
 

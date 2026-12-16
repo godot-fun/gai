@@ -99,9 +99,17 @@ func _ready() -> void:
 	actor.rig.add_child(letter)
 	stage.add_child(accents)
 	refresh_climate()
-	AgentEvents.events.theme_changed.connect(refresh_climate)
-	resized.connect(on_canvas_resized)
 	set_process(false)
+	pass
+
+
+func on_theme_changed() -> void:
+	refresh_climate()
+	pass
+
+
+func on_resized() -> void:
+	on_canvas_resized()
 	pass
 
 

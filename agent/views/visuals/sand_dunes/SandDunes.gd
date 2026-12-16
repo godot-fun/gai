@@ -32,7 +32,11 @@ func _ready() -> void:
 	shader_material.set_shader_parameter("overlay_opacity", OVERLAY_OPACITY)
 	canvas.material = shader_material
 	add_child(canvas)
-	resized.connect(update_shader_size)
+	update_shader_size()
+	pass
+
+
+func on_resized() -> void:
 	update_shader_size()
 	pass
 

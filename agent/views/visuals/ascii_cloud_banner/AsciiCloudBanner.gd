@@ -48,12 +48,24 @@ func _ready() -> void:
 	surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	surface.material = cloud_material
 	add_child(surface)
-	resized.connect(update_resolution)
-	AgentEvents.events.theme_changed.connect(update_theme_presentation)
-	AgentEvents.events.theme_color_changed.connect(update_theme_presentation)
 	update_resolution()
 	update_theme_presentation()
 	apply_shader_state()
+	pass
+
+
+func on_theme_changed() -> void:
+	update_theme_presentation()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	update_theme_presentation()
+	pass
+
+
+func on_resized() -> void:
+	update_resolution()
 	pass
 
 

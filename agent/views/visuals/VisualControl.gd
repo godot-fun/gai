@@ -6,8 +6,8 @@ extends Control
 ## active run and finishes only after the last run stops; it is not a per-session view.
 ##
 ## Lay out effects once when shown. Keep that layout for the run, even if the window
-## changes size or a parent is hidden and shown. Do not connect resized or
-## visibility_changed to layout callbacks.
+## changes size or a parent is hidden and shown. Override VisualEffect.on_resized only for
+## size-dependent updates that preserve the running animation.
 
 ## Visual presentation selected for an agent run.
 enum Type {

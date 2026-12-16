@@ -167,7 +167,10 @@ static func cancelling_or_restarting_a_camera_does_not_cross_sessions_test() -> 
 	await tree.process_frame
 	assert(not is_instance_valid(previous))
 	assert(effect.flow.session == 23 and effect.flight.path.result.is_empty())
-	effect.on_session_selected(24, 23)
+	var active_flight := effect.flight
+	AgentEvents.events.session_selected.emit(24, 23)
+	assert(effect.flight == active_flight and effect.flow.session == 23)
+	effect.on_session_detached(23)
 	assert(effect.flight == null and effect.flow == null and not effect.is_processing_input())
 	effect.begin_flight(24, "第三条")
 	effect.on_session_detached(24)

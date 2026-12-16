@@ -60,8 +60,11 @@ var pointer_primed := false
 func _ready() -> void:
 	super()
 	build_layers()
-	AgentEvents.events.theme_changed.connect(on_theme_changed)
-	resized.connect(on_resized_frame)
+	on_resized_frame()
+	pass
+
+
+func on_resized() -> void:
 	on_resized_frame()
 	pass
 

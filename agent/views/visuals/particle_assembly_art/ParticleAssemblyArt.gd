@@ -79,8 +79,16 @@ func _ready() -> void:
 	setup_shader_field()
 	build_forms()
 	build_particles()
-	AgentEvents.events.theme_changed.connect(on_visual_theme_changed)
-	AgentEvents.events.theme_color_changed.connect(on_visual_theme_changed)
+	pass
+
+
+func on_theme_changed() -> void:
+	on_visual_theme_changed()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	on_visual_theme_changed()
 	pass
 
 

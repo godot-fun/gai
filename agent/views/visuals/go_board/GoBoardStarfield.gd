@@ -47,8 +47,6 @@ func _ready() -> void:
 	build_scene()
 	sync_palette()
 	visibility_changed.connect(on_visibility_changed)
-	AgentEvents.events.theme_changed.connect(sync_palette)
-	AgentEvents.events.theme_color_changed.connect(sync_palette)
 	update_viewport_active()
 	pass
 

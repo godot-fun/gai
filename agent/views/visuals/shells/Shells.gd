@@ -97,10 +97,18 @@ func _ready() -> void:
 	super._ready()
 	build_surface()
 	update_render_size()
-	resized.connect(update_render_size)
-	AgentEvents.events.theme_changed.connect(update_theme_presentation)
 	update_theme_presentation()
 	apply_star_state()
+	pass
+
+
+func on_theme_changed() -> void:
+	update_theme_presentation()
+	pass
+
+
+func on_resized() -> void:
+	update_render_size()
 	pass
 
 

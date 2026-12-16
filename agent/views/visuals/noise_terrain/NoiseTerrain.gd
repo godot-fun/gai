@@ -42,7 +42,11 @@ func _ready() -> void:
 	shader_material.shader = LANDSCAPE_SHADER
 	canvas.material = shader_material
 	add_child(canvas)
-	resized.connect(update_shader_uniforms)
+	update_shader_uniforms()
+	pass
+
+
+func on_resized() -> void:
 	update_shader_uniforms()
 	pass
 

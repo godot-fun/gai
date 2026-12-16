@@ -2,10 +2,15 @@
 class_name VisualEffect
 extends Control
 
-## Effect contract used by [VisualControl]. One shared effect represents all active agent
-## runs: concurrent events may intentionally drive the same animation in arrival order.
-## Hooks retain session_id for event provenance, runtime validation, and transcript lookup;
-## effects do not create a separate visual instance or state machine per session.
+## [VisualControl] shares one effect across all running sessions. Use session_id to identify
+## the source of each event.
+##
+## Only [VisualControl] and [VisualEffect] may subscribe to AgentEvents. Effect subclasses and
+## their child nodes must never connect to AgentEvents directly. Override only the on_* hooks
+## provided here. Ignore all other events, including session_selected and chat_input_height_changed.
+##
+## Switching chats must leave the animation running. Size the effect from its own rect and
+## keep its layout and clipping stable when the chat input grows or shrinks.
 ##
 ## Effects paint on a [CanvasLayer] above the chat. Most effects stay sparse overlays: draw
 ## shapes, glyphs, and glows, but never an accidental full-surface translucent wash. Purpose-built
@@ -19,6 +24,21 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	visible = false
+	AgentEvents.events.theme_changed.connect(on_theme_changed)
+	AgentEvents.events.theme_color_changed.connect(on_theme_color_changed)
+	resized.connect(on_resized)
+	pass
+
+
+func on_theme_changed() -> void:
+	pass
+
+
+func on_theme_color_changed() -> void:
+	pass
+
+
+func on_resized() -> void:
 	pass
 
 

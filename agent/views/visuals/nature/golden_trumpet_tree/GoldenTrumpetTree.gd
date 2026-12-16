@@ -208,7 +208,6 @@ func _ready() -> void:
 	display.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(display)
 
-	resized.connect(on_resized)
 	reseed_night()
 	layout_scene()
 	pass

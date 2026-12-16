@@ -84,8 +84,12 @@ func _ready() -> void:
 	zero_gravity_material.set_shader_parameter("effect_area_rect", body_effect_rect(size, 0.0))
 	screen_rect.material = zero_gravity_material
 	add_child(screen_rect)
-	resized.connect(update_effect_area)
 	apply_shader_state()
+	pass
+
+
+func on_resized() -> void:
+	update_effect_area()
 	pass
 
 

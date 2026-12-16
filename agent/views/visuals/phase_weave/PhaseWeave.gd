@@ -34,10 +34,18 @@ func _ready() -> void:
 	weave_material.set_shader_parameter("accent_color", ThemeColor.accent_theme_color())
 	screen_rect.material = weave_material
 	add_child(screen_rect)
-	resized.connect(update_slice_layout)
-	AgentEvents.events.theme_color_changed.connect(update_accent_color)
 	update_slice_layout()
 	apply_shader_state()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	update_accent_color()
+	pass
+
+
+func on_resized() -> void:
+	update_slice_layout()
 	pass
 
 

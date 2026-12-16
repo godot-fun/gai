@@ -52,7 +52,6 @@ func _ready() -> void:
 	shader_material.shader = OCEAN_SHADER
 	canvas.material = shader_material
 	add_child(canvas)
-	resized.connect(on_resized)
 	reseed_ocean()
 	layout_scene()
 	pass

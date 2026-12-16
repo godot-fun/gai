@@ -54,10 +54,6 @@ func _ready() -> void:
 	surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	surface.material = star_material
 	add_child(surface)
-	resized.connect(update_resolution)
-	AgentEvents.events.theme_changed.connect(sync_palette)
-	AgentEvents.events.theme_color_changed.connect(sync_palette)
-	update_resolution()
 	sync_palette()
 	apply_presentation_strength()
 	apply_shader_state()

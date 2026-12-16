@@ -98,8 +98,6 @@ func _init() -> void:
 func _ready() -> void:
 	super._ready()
 	in_app = get_parent() is VisualControl
-	if in_app:
-		AgentEvents.events.chat_input_height_changed.connect(stage.on_chat_input_height_changed)
 	ensure_layout()
 	pass
 

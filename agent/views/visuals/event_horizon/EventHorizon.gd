@@ -101,7 +101,6 @@ func _ready() -> void:
 	# Nothing is painted before the page snapshot exists: the intro fade starts on reveal.
 	pipeline.visible = false
 	pipeline.attach_debris(debris)
-	resized.connect(on_resized)
 	phase = Phase.IDLE
 	reset_instant()
 	pass

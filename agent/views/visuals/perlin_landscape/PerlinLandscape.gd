@@ -34,10 +34,22 @@ func _ready() -> void:
 	shader_material.shader = LANDSCAPE_SHADER
 	canvas.material = shader_material
 	add_child(canvas)
-	resized.connect(update_shader_uniforms)
-	AgentEvents.events.theme_changed.connect(update_background_theme)
-	AgentEvents.events.theme_color_changed.connect(update_background_theme)
 	update_background_theme()
+	update_shader_uniforms()
+	pass
+
+
+func on_theme_changed() -> void:
+	update_background_theme()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	update_background_theme()
+	pass
+
+
+func on_resized() -> void:
 	update_shader_uniforms()
 	pass
 
