@@ -2,35 +2,26 @@ class_name ToolConstellation
 extends VisualEffect
 
 ## Event-driven star map of the agent core, invoked tools, and their execution history.
-## Inner orbit holds live calls; settled tools drift outward into turn-linked constellations.
+## Inner orbit holds live calls; settled tools drift outward into a persistent history.
 
+## Inverse camera distance in units of the outer orbital radius.
+const PERSPECTIVE := 0.31
+const BELT_RADII := Vector4(0.50, 0.72, 0.86, 1.0)
+const GRAIN_COUNT := 7800
 const MAX_NODES := 14
-const PACKET_COUNT := 3
 const LABELED_HISTORY_COUNT := 6
 const BASE_VIEWPORT_SHORT_SIDE := 900.0
 const MIN_DISPLAY_SCALE := 1.0
 const MAX_DISPLAY_SCALE := 1.3
-const CORE_RADIUS := 62.0
-const NODE_RADIUS := 26.0
-const STAR_COUNT := 64
-const CURVE_STEPS := 32
+const CURVE_STEPS := 48
+const CONTACT := 0.43
 const GOLDEN_ANGLE := 2.399963
 const MIN_TOOL_PLAY_SECONDS := 1.35
 const RESULT_HOLD_SECONDS := 0.7
 const COMPLETE_SECONDS := 2.8
 const RING_EXPAND_SECONDS := 3.6
 const RING_LAYER_COUNT := 4
-const DUST_COUNT := 32
-## Base footprint of the center CRT. The final size follows display_scale().
-const TERMINAL_SIZE := Vector2(380.0, 220.0)
-const TERMINAL_PADDING := 16.0
-const TERMINAL_TITLE_HEIGHT := 30.0
-const COMMAND_CARD_HEIGHT := 78.0
-const COMMAND_CARD_PADDING := 12.0
-## Streaming text is bounded because message chunks may contain an entire long response.
-## The renderer only needs the most recent tail that could appear on the two-line display.
-const STREAM_BUFFER_LIMIT := 180
-const CRT_GLITCH_SECONDS := 0.55
+const ERROR_PULSE_SECONDS := 0.55
 
 enum ExecutionState { RUNNING, SUCCESS, FAILED }
 enum ToolFamily { GENERIC, READ, WRITE, SEARCH, SHELL, WEB, IMAGE, AUDIO }
@@ -39,12 +30,10 @@ enum ToolFamily { GENERIC, READ, WRITE, SEARCH, SHELL, WEB, IMAGE, AUDIO }
 class QueuedToolCall extends RefCounted:
 	var id: String
 	var name: String
-	var args: Dictionary[String, Variant]
 
-	func _init(call_id: String, tool_name: String, tool_args: Dictionary[String, Variant]) -> void:
+	func _init(call_id: String, tool_name: String) -> void:
 		id = call_id
 		name = tool_name
-		args = tool_args.duplicate(true)
 		pass
 
 
@@ -58,7 +47,7 @@ class ConstellationNode extends RefCounted:
 	var settle: float = 0.0
 	var orbit: float = 0.0
 
-	func _init(call_id: String, tool_name: String, _tool_args: Dictionary[String, Variant], spawn_sequence: int) -> void:
+	func _init(call_id: String, tool_name: String, spawn_sequence: int) -> void:
 		id = call_id
 		name = tool_name
 		sequence = spawn_sequence
@@ -73,7 +62,6 @@ var pending_results: Dictionary[String, AgentToolResult] = {}
 var playing_call: QueuedToolCall
 var playing_seconds: float = 0.0
 var result_hold_seconds: float = 0.0
-var turn_index: int = 0
 var spawn_sequence: int = 0
 var elapsed: float = 0.0
 var core_pulse: float = 0.0
@@ -81,18 +69,44 @@ var absorb_flash: float = 0.0
 var completion: float = 0.0
 var completing: bool = false
 var ended_with_error: bool = false
-## Raw recent stream tail and its OpenAI stream kind drive the terminal copy independently
-## from the serialized tool-call playback timeline.
-var stream_buffer: String = ""
-var stream_kind: String = ""
-## Seconds remaining, not a normalized amount. Rendering normalizes it so duration can be
-## tuned without rewriting every glitch effect.
-var crt_glitch: float = 0.0
+## Remaining seconds of the red error pulse.
+var error_pulse: float = 0.0
 ## 0 = rings collapsed at the core, 1 = fully expanded field.
 var field_spread: float = 0.0
+var core: ColorRect
+var core_material := ShaderMaterial.new()
+var halo := GradientTexture2D.new()
+var plasma: Color
+var ice: Color
+var gold: Color
+var dust: MultiMeshInstance2D
+var dust_material := ShaderMaterial.new()
+var generation := 0
+var closing_spread := 1.0
+var arrival := 0.0
+var dust_time := 0.0
+## Screen offset of the camera in the central plane. Perspective scales it with depth.
+var camera_pan := Vector2.ZERO
 
 
 func on_agent_start(_session_id: int) -> void:
+	generation += 1
+	arrival = 0.0
+	camera_pan = Vector2.ZERO
+	closing_spread = 1.0
+	absorb_flash = 0.0
+	completing = false
+	completion = 0.0
+	ended_with_error = false
+	error_pulse = 0.0
+	spawn_sequence = 0
+	playing_call = null
+	playing_seconds = 0.0
+	result_hold_seconds = 0.0
+	nodes.clear()
+	active_calls.clear()
+	pending_calls.clear()
+	pending_results.clear()
 	field_spread = 0.0
 	core_pulse = 1.0
 	queue_redraw()
@@ -100,10 +114,11 @@ func on_agent_start(_session_id: int) -> void:
 
 
 func on_agent_end(_session_id: int, error_message: String) -> void:
+	var ending_generation := generation
 	# Drain the independent tool timeline so fast real executions remain readable.
 	ended_with_error = StringUtils.is_not_blank(error_message)
 	if ended_with_error:
-		crt_glitch = CRT_GLITCH_SECONDS
+		error_pulse = ERROR_PULSE_SECONDS
 	var fallback_result := AgentToolResult.ok("completed") if not ended_with_error else AgentToolResult.error(error_message)
 	if playing_call != null:
 		var playing_id := playing_call.id
@@ -119,15 +134,19 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 		return
 	while not pending_calls.is_empty() or playing_call != null or result_hold_seconds > 0.0:
 		await get_tree().process_frame
+		if generation != ending_generation or not is_inside_tree():
+			return
+	closing_spread = field_spread
 	completing = true
 	completion = 0.0
 	while completion < 1.0:
 		await get_tree().process_frame
+		if generation != ending_generation or not is_inside_tree():
+			return
 	pass
 
 
 func on_turn_start(_session_id: int) -> void:
-	turn_index += 1
 	core_pulse = 1.0
 	queue_redraw()
 	pass
@@ -143,18 +162,14 @@ func on_chat_entry_add(_session_id: int, _entry: ChatEntry) -> void:
 	pass
 
 
-func on_message_update(_session_id: int, chunk: String, next_stream_kind: String) -> void:
-	# Chunks can be tiny token fragments. Append first, then retain only a bounded tail so
-	# redraw cost and memory usage remain stable throughout long responses.
-	stream_kind = next_stream_kind
-	stream_buffer = terminal_text(stream_buffer + chunk)
+func on_message_update(_session_id: int, _chunk: String, _stream_kind: String) -> void:
 	core_pulse = 1.0
 	queue_redraw()
 	pass
 
 
-func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: String, args: Dictionary[String, Variant]) -> void:
-	pending_calls.append(QueuedToolCall.new(tool_call_id, tool_name, args))
+func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
+	pending_calls.append(QueuedToolCall.new(tool_call_id, tool_name))
 	start_next_queued_call()
 	pass
 
@@ -165,18 +180,26 @@ func on_tool_execution_end(_session_id: int, tool_call_id: String, _tool_name: S
 
 
 func _process(delta: float) -> void:
+	advance_animation(delta)
+	pass
+
+
+## Both normal playback and single-frame preview use the same animation clock.
+func advance_animation(delta: float) -> void:
 	if not visible:
 		return
 	elapsed += delta
+	arrival = move_toward(arrival, 1.0, delta * 1.8)
 	core_pulse = move_toward(core_pulse, 0.0, delta * 1.8)
 	absorb_flash = move_toward(absorb_flash, 0.0, delta * 2.4)
-	crt_glitch = move_toward(crt_glitch, 0.0, delta)
+	error_pulse = move_toward(error_pulse, 0.0, delta)
 	if completing:
 		completion = minf(completion + delta / COMPLETE_SECONDS, 1.0)
-		field_spread = 1.0 - completion
+		field_spread = closing_spread * (1.0 - completion)
 	else:
 		field_spread = move_toward(field_spread, 1.0, delta / RING_EXPAND_SECONDS)
 	advance_tool_queue(delta)
+	dust_time += delta * (1.0 + 4.5 * launch_kick())
 	for node: ConstellationNode in nodes:
 		node.growth = move_toward(node.growth, 1.0, delta * 3.2)
 		if node.state != ExecutionState.RUNNING:
@@ -215,7 +238,7 @@ func start_next_queued_call() -> void:
 	playing_seconds = 0.0
 	var tool_call_id := playing_call.id
 	var tool_name := playing_call.name
-	var node := make_node(tool_call_id, tool_name, playing_call.args, spawn_sequence)
+	var node := ConstellationNode.new(tool_call_id, tool_name, spawn_sequence)
 	spawn_sequence += 1
 	var slot_index := nodes.size()
 	if nodes.size() >= MAX_NODES:
@@ -238,7 +261,7 @@ func complete_playing_call(result: AgentToolResult) -> void:
 			nodes[index].state = ExecutionState.FAILED if result.is_error else ExecutionState.SUCCESS
 			nodes[index].settle = 0.0
 			if result.is_error:
-				crt_glitch = CRT_GLITCH_SECONDS
+				error_pulse = ERROR_PULSE_SECONDS
 	active_calls.erase(tool_call_id)
 	pending_results.erase(tool_call_id)
 	result_hold_seconds = RESULT_HOLD_SECONDS
@@ -247,461 +270,600 @@ func complete_playing_call(result: AgentToolResult) -> void:
 	pass
 
 
+
+func _ready() -> void:
+	super()
+	setup_dust()
+	core = ColorRect.new()
+	core.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	core_material.shader = preload("StellarCore.gdshader")
+	core.material = core_material
+	add_child(core)
+	var gradient := Gradient.new()
+	gradient.offsets = PackedFloat32Array([0.0, 0.08, 0.23, 0.55, 1.0])
+	gradient.colors = PackedColorArray([Color.WHITE, Color(Color.WHITE, 0.75), Color(Color.WHITE, 0.33), Color(Color.WHITE, 0.085), Color(Color.WHITE, 0.0)])
+	halo.gradient = gradient
+	halo.fill = GradientTexture2D.FILL_RADIAL
+	halo.fill_from = Vector2(0.5, 0.5)
+	halo.fill_to = Vector2(1.0, 0.5)
+	halo.width = 256
+	halo.height = 256
+	pass
+
+
+## One GPU batch for all four belts. The shader moves each grain in local space.
+func setup_dust() -> void:
+	dust = MultiMeshInstance2D.new()
+	dust.show_behind_parent = true
+	dust_material.shader = preload("OrbitalDust.gdshader")
+	dust_material.set_shader_parameter("perspective", PERSPECTIVE)
+	dust_material.set_shader_parameter("radii", BELT_RADII)
+	dust.material = dust_material
+	var grains := MultiMesh.new()
+	grains.transform_format = MultiMesh.TRANSFORM_2D
+	grains.use_custom_data = true
+	grains.mesh = QuadMesh.new()
+	grains.instance_count = GRAIN_COUNT
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 12371
+	for i in GRAIN_COUNT:
+		grains.set_instance_transform_2d(i, Transform2D.IDENTITY)
+		grains.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), rng.randf(), i % RING_LAYER_COUNT))
+	dust.multimesh = grains
+	add_child(dust)
+	pass
+
+
+func sync_dust(center: Vector2, fade: float) -> void:
+	dust.position = center
+	var extent := orbit_axes()
+	var spread := Vector4.ZERO
+	var basis_x := PackedVector3Array()
+	var basis_y := PackedVector3Array()
+	for i in RING_LAYER_COUNT:
+		var plane := orbital_plane(i - 1)
+		basis_x.append(plane.x)
+		basis_y.append(plane.y)
+		spread[i] = layer_spread(i + 1, RING_LAYER_COUNT)
+	var density := clampf(minf(extent.x, extent.y) / 230.0, 0.56, 1.35)
+	dust.multimesh.visible_instance_count = mini(GRAIN_COUNT, int(extent.x * extent.y / 12.0))
+	dust.modulate.a = fade * (0.86 if ThemeColor.is_dark_theme() else 0.67)
+	dust_material.set_shader_parameter("axes", camera_scale())
+	dust_material.set_shader_parameter("basis_x", basis_x)
+	dust_material.set_shader_parameter("basis_y", basis_y)
+	dust_material.set_shader_parameter("kick", launch_kick())
+	dust_material.set_shader_parameter("spread", spread)
+	dust_material.set_shader_parameter("clock", elapsed)
+	dust_material.set_shader_parameter("orbit_time", dust_time)
+	dust_material.set_shader_parameter("pan", camera_pan)
+	dust_material.set_shader_parameter("density", density)
+	dust_material.set_shader_parameter("cold", ice)
+	dust_material.set_shader_parameter("warm", gold)
+	pass
+
+
 func _draw() -> void:
-	if size.x < 180.0 or size.y < 180.0:
+	core.visible = size.x >= 120.0 and size.y >= 120.0
+	dust.visible = core.visible
+	if not core.visible:
 		return
+	camera_pan = camera_offset()
 	var center := field_center()
-	var fade := 1.0 - completion * 0.92
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	draw_deep_space(center)
-	draw_star_field(center)
-	draw_orbits(center)
-	draw_radar_sweep(center)
-	for index in range(nodes.size()):
-		draw_connection(nodes[index], center, node_position(index, nodes.size(), center), fade)
-	for index in range(nodes.size()):
-		draw_tool_node(nodes[index], node_position(index, nodes.size(), center), center, fade)
-	draw_core(center, fade)
-	if completing:
-		draw_completion_dust(center)
+	var dark := ThemeColor.is_dark_theme()
+	var base := ThemeColor.accent_theme_color()
+	plasma = VisualColor.appearance_color(Color("489aff").lerp(base, 0.37))
+	ice = VisualColor.appearance_color(Color("95faff").lerp(base, 0.18))
+	gold = VisualColor.appearance_color(Color("ffcf83")) if dark else VisualColor.ink_color(Color("ea891b"), 0.0, 1.1, 0.61)
+	var fade := smoothstep(0.0, 0.6, arrival) * (1.0 - smoothstep(0.72, 1.0, completion))
+	var impact := maxf(absorb_flash, core_pulse * 0.5)
+	var radius := star_radius() * (1.0 + launch_kick() * 0.135 + 0.022 * sin(elapsed * 1.8) + impact * 0.055)
+	radius *= lerpf(0.22, 1.0, 1.0 - pow(1.0 - arrival, 3.0)) * (1.0 - smoothstep(0.77, 1.0, completion))
+	var error := maxf(error_pulse / ERROR_PULSE_SECONDS, completion if ended_with_error else 0.0)
+	var tint := plasma.lerp(Colors.error, error)
+	var target := Vector2.ZERO
+	if playing_call != null and active_calls.has(playing_call.id):
+		var slot := active_calls[playing_call.id]
+		var point := node_world(slot)
+		var surface_t := radius / maxf(project(point, camera_scale()).length(), 1.0)
+		target = project(flight_point(point, surface_t), camera_scale()).normalized() * lerpf(0.72, 1.0, nodes[slot].growth)
+	core_material.set_shader_parameter("target", target)
+	core_material.set_shader_parameter("highlight", gold)
+	core.size = Vector2.ONE * radius * 6.0
+	core.position = center - core.size * 0.5
+	core.modulate.a = fade
+	core_material.set_shader_parameter("clock", elapsed)
+	core_material.set_shader_parameter("energy", impact)
+	core_material.set_shader_parameter("launch", launch_kick())
+	core_material.set_shader_parameter("daylight", not dark)
+	core_material.set_shader_parameter("plasma", tint)
+	core_material.set_shader_parameter("hot", ice.lerp(gold, error))
+	core_material.set_shader_parameter("shadow", Color("071531") if dark else Color("eaf8ff"))
+	draw_halo(center, radius * 5.5, tint, (0.48 if dark else 0.16) * fade)
+	sync_dust(center, fade)
+	draw_sky(center, fade)
+	draw_orbits(center, fade)
+	draw_echo(center, radius, tint, fade)
+	draw_tools(center, fade)
+	pass
+
+
+func draw_tools(center: Vector2, fade: float) -> void:
+	var positions := PackedVector2Array()
+	var order: Array[int] = []
+	var depths := PackedFloat32Array()
+	var lens := camera_scale()
+	for i in nodes.size():
+		var point := node_world(i)
+		positions.append(center + project(point, lens))
+		depths.append(point.z)
+		order.append(i)
+		draw_link(nodes[i], center, point, fade)
+		if nodes[i].state == ExecutionState.RUNNING:
+			draw_impact(center, point, gold, (playing_seconds - CONTACT) / 0.68, fade)
+		elif nodes[i].settle < 1.0:
+			draw_impact(center, point, state_color(nodes[i]), nodes[i].settle, fade * 0.76)
+	order.sort_custom(func(a: int, b: int) -> bool: return depths[a] < depths[b])
+	for i in order:
+		draw_beacon(nodes[i], positions[i], depths[i], fade)
+	draw_labels(center, positions, fade)
+	pass
+
+
+## Returning energy sends a decelerating light front across the orbital plane.
+func draw_echo(center: Vector2, radius: float, tint: Color, fade: float) -> void:
+	var power := maxf(absorb_flash, 1.0 - arrival)
+	if completing and completion >= 0.74:
+		power = 1.0 - smoothstep(0.74, 1.0, completion)
+	if power <= 0.01:
+		return
+	var wave := lerpf(radius / orbit_axes().x, 0.64, 1.0 - power * power)
+	var points := PackedVector2Array()
+	var plane := orbital_plane(0.0)
+	var lens := camera_scale()
+	for i in 97:
+		points.append(center + project(orbital_point(i * TAU / 96.0, plane, wave), lens))
+	draw_polyline(points, Color(tint, 0.32 * power * fade), 1.2, true)
+	draw_polyline(points, Color(tint, 0.065 * power * fade), 5.0, true)
+	pass
+
+
+func draw_halo(pos: Vector2, radius: float, color: Color, opacity: float) -> void:
+	draw_texture_rect(halo, Rect2(pos - Vector2.ONE * radius, Vector2.ONE * radius * 2.0), false, Color(color, opacity if ThemeColor.is_dark_theme() else opacity * 0.5))
+	pass
+
+
+func draw_sky(center: Vector2, fade: float) -> void:
+	for i in mini(190, int(size.x * size.y / 4200.0)):
+		var seed_angle := i * GOLDEN_ANGLE
+		var depth := fposmod(0.754878 * i, 1.0)
+		var pos := Vector2(fposmod(i * 0.56984 + 0.15, 1.0), depth) * size
+		pos += Vector2.from_angle(seed_angle + elapsed * (0.035 + 0.07 * depth)) * (2.0 + 11.0 * depth)
+		pos += (pos - center) * (0.036 * depth * launch_kick()) + camera_pan * depth * 0.55
+		var intensity := 0.5 + 0.45 * sin(elapsed * (0.6 + depth) + seed_angle)
+		var color := gold if i % 7 == 0 else ice
+		var alpha := fade * intensity * smoothstep(0.0, 0.25, pos.distance_to(center) / size.y)
+		draw_circle(pos, 0.45 + 0.75 * intensity, VisualColor.stroke(color, alpha * 0.62), true, -1, true)
+		if i % 11 == 0:
+			draw_spark(pos, color, 3.0 + 3.0 * intensity, alpha)
+	pass
+
+
+func draw_spark(pos: Vector2, color: Color, reach: float, alpha: float) -> void:
+	draw_halo(pos, reach * 3.5, color, 0.44 * alpha)
+	var points := PackedVector2Array()
+	for i in 8:
+		points.append(pos + Vector2.from_angle(i * PI / 4.0) * reach * (1.0 if i % 2 == 0 else 0.17))
+	draw_colored_polygon(points, Color(color, alpha))
 	pass
 
 
 func field_center() -> Vector2:
-	# Slight bias leaves room for the constellation to read as a star map, not a centered badge.
-	return size * 0.5 + Vector2(-size.x * 0.03, size.y * 0.015)
+	return field_half() - Vector2.DOWN * orbit_axes().y * 0.23 + camera_pan
 
 
-## One responsive scale drives the complete composition so large canvases do not reduce
-## the constellation to a thumbnail while normal application windows remain bounded.
+func field_half() -> Vector2:
+	return size * 0.5
+
+
 func display_scale() -> float:
 	return clampf(minf(size.x, size.y) / BASE_VIEWPORT_SHORT_SIDE, MIN_DISPLAY_SCALE, MAX_DISPLAY_SCALE)
 
 
-func terminal_size() -> Vector2:
-	return TERMINAL_SIZE * display_scale()
+func orbit_axes() -> Vector2:
+	var half := field_half()
+	var margin := minf(48.0 * display_scale(), minf(half.x, half.y) * 0.26)
+	var axes := half - (Vector2.ONE * margin).max(half * Vector2(0.055, 0.095))
+	return Vector2(minf(axes.x, axes.y * 2.25), minf(axes.y, axes.x * 1.45))
 
 
-## Dark themes keep a neon accent; light themes convert it to readable ink.
-func visual_accent() -> Color:
-	return VisualColor.appearance_color(ThemeColor.accent_theme_color())
-
-
-func visual_fill(accent: Color) -> Color:
-	if ThemeColor.is_dark_theme():
-		return Colors.deep_surface
-	return Colors.surface.lerp(accent, 0.08)
-
-
-func draw_deep_space(center: Vector2) -> void:
-	var accent := visual_accent()
-	for layer in range(RING_LAYER_COUNT, 0, -1):
-		var spread := layer_spread(layer, RING_LAYER_COUNT)
-		if spread <= 0.001:
-			continue
-		var radius := minf(size.x, size.y) * (0.09 + float(layer) * 0.075) * spread
-		draw_circle(center, radius, VisualColor.stroke(accent, (0.006 + float(RING_LAYER_COUNT - layer) * 0.003) * spread))
-	pass
-
-
-func draw_orbits(center: Vector2) -> void:
-	var accent := visual_accent()
-	var base_spread := layer_spread(2, RING_LAYER_COUNT)
-	if base_spread <= 0.001:
-		return
-	var base_radius := orbit_radius(0.0) * base_spread
-	for orbit_index in range(3):
-		var spread := layer_spread(orbit_index + 2, RING_LAYER_COUNT)
-		if spread <= 0.001:
-			continue
-		var radius := orbit_radius(float(orbit_index)) * spread
-		var base_rotation := elapsed * (0.04 + orbit_index * 0.016) * (-1.0 if orbit_index % 2 else 1.0)
-		for arc_index in range(3):
-			var start := base_rotation + float(arc_index) * TAU / 3.0 + orbit_index * 0.28
-			draw_arc(center, radius, start, start + 0.78, 30, VisualColor.stroke(accent, (0.16 - orbit_index * 0.03) * spread), 1.6, true)
-			draw_circle(center + Vector2.from_angle(start + 0.78) * radius, 2.4, VisualColor.stroke(accent, 0.42 * spread))
-	var tick_radius := base_radius + 28.0 * base_spread
-	for tick in range(24):
-		var angle := float(tick) * TAU / 24.0 + elapsed * 0.02
-		var length := (7.0 if tick % 4 == 0 else 2.5) * base_spread
-		var direction := Vector2.from_angle(angle)
-		draw_line(center + direction * tick_radius, center + direction * (tick_radius + length), VisualColor.stroke(accent, (0.2 if tick % 4 == 0 else 0.07) * base_spread), 1.2, true)
-	pass
-
-
-func draw_radar_sweep(center: Vector2) -> void:
-	var spread := layer_spread(RING_LAYER_COUNT, RING_LAYER_COUNT)
-	if spread <= 0.001:
-		return
-	var accent := visual_accent()
-	var radius := (orbit_radius(2.0) + 36.0) * spread
-	var head := radar_head()
-	for trail in range(6, 0, -1):
-		var angle := head - float(trail) * 0.03
-		draw_line(center, center + Vector2.from_angle(angle) * radius, VisualColor.stroke(accent, (0.01 + float(6 - trail) * 0.008) * spread), 1.0, true)
-	draw_line(center + Vector2.from_angle(head) * (CORE_RADIUS + 16.0), center + Vector2.from_angle(head) * radius, VisualColor.stroke(accent, 0.2 * spread), 1.4, true)
-	pass
-
-
-func draw_star_field(center: Vector2) -> void:
-	var accent := visual_accent()
-	for index in range(STAR_COUNT):
-		var pos := Vector2(fmod(float(index * 197 + 83), maxf(size.x, 1.0)), fmod(float(index * 113 + 47), maxf(size.y, 1.0)))
-		if pos.distance_to(center) < CORE_RADIUS * display_scale() * 1.8:
-			continue
-		var twinkle := 0.5 + 0.5 * sin(elapsed * (0.7 + float(index % 5) * 0.13) + index)
-		var alpha := (0.05 + twinkle * 0.18) * (1.0 - completion * 0.7)
-		draw_circle(pos, 0.6 + float(index % 4) * 0.35, VisualColor.stroke(accent, alpha))
-	pass
-
-
-func draw_core(center: Vector2, fade: float) -> void:
-	# Render order is intentional: ambient glow and halo sit behind the opaque chassis;
-	# terminal content sits below scanlines and the edge vignette to read as CRT glass.
-	var accent := visual_accent()
-	var base_scale := display_scale()
-	var breath := (sin(elapsed * 2.4) + 1.0) * 0.5
-	var current_terminal_size := terminal_size()
-	var terminal_rect := Rect2(center - current_terminal_size * 0.5, current_terminal_size)
-	var glitch_strength := clampf(crt_glitch / CRT_GLITCH_SECONDS, 0.0, 1.0)
-	var jitter := Vector2(sin(elapsed * 91.0), 0.0) * glitch_strength * 5.0
-	terminal_rect.position += jitter
-	for glow_index in range(4, 0, -1):
-		var glow_rect := terminal_rect.grow(float(glow_index) * (4.0 + core_pulse * 2.0))
-		draw_rect(glow_rect, VisualColor.stroke(accent, (0.007 + breath * 0.003) * fade))
-	# A restrained circular halo visually seats the rectangular CRT in the radial map.
-	for halo_index in range(2):
-		var halo_radius := current_terminal_size.x * (0.54 + float(halo_index) * 0.07)
-		draw_arc(center, halo_radius, -PI * 0.86, PI * 0.16, 72, VisualColor.stroke(accent, (0.13 - halo_index * 0.045) * fade), 1.2, true)
-	if absorb_flash > 0.02:
-		draw_rect(terminal_rect.grow(8.0 + (1.0 - absorb_flash) * 12.0), Color(Colors.success, 0.26 * absorb_flash * fade), false, 2.0)
-	draw_rect(terminal_rect, Color(visual_fill(accent), 0.98 * fade))
-	draw_rect(terminal_rect, VisualColor.stroke(accent, (0.72 + breath * 0.18) * fade), false, 2.0)
-	var title_rect := Rect2(terminal_rect.position, Vector2(terminal_rect.size.x, TERMINAL_TITLE_HEIGHT * base_scale))
-	draw_rect(title_rect, VisualColor.stroke(accent, 0.1 * fade))
-	draw_line(title_rect.position + Vector2(0.0, title_rect.size.y), title_rect.end, VisualColor.stroke(accent, 0.38 * fade), 1.0)
-	draw_string(Fonts.semibold(), title_rect.position + Vector2(14.0, 20.0) * base_scale, "AGENT://CORE  T%02d" % maxi(turn_index, 1), HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.label_medium, VisualColor.stroke(accent, 0.9 * fade))
-	for light_index in range(3):
-		draw_circle(title_rect.position + Vector2(title_rect.size.x - (16.0 + light_index * 12.0) * base_scale, 15.0 * base_scale), 2.4 * base_scale, VisualColor.stroke(accent, (0.28 + light_index * 0.16) * fade))
-	draw_terminal_content(terminal_rect, accent, fade, glitch_strength)
-	draw_crt_scanlines(terminal_rect, accent, fade)
-	draw_crt_vignette(terminal_rect, fade)
-	pass
-
-
-func draw_terminal_content(rect: Rect2, accent: Color, fade: float, glitch_strength: float) -> void:
-	# The top half belongs to streamed reasoning/answer text. The lower command card mirrors
-	# playing_call, which remains populated during RESULT_HOLD_SECONDS so OK/ERR is readable.
-	var font := Fonts.regular()
-	var base_scale := display_scale()
-	var font_size := Typography.body_medium
-	var padding := TERMINAL_PADDING * base_scale
-	var text_origin := rect.position + Vector2(padding, 58.0 * base_scale)
-	var status := "THINK" if stream_kind == OpenAiClient.STREAM_KIND_REASONING else "STREAM"
-	# Thirty glyphs use the wider terminal without relying on Latin-width clipping.
-	var lines := terminal_display_lines(stream_buffer, 30, 2)
-	var cursor_on := fmod(elapsed, 0.8) < 0.52
-	draw_string(Fonts.semibold(), text_origin, "[%s]" % status, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, VisualColor.stroke(accent, 0.92 * fade))
-	draw_string(font, text_origin + Vector2(0.0, 22.0 * base_scale), lines[0], HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - padding * 2.0, font_size, VisualColor.stroke(accent, 0.76 * fade))
-	draw_string(font, text_origin + Vector2(0.0, 43.0 * base_scale), "%s%s" % [lines[1], "▋" if cursor_on else " "], HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - padding * 2.0, font_size, VisualColor.stroke(accent, 0.86 * fade))
-	var card_height := COMMAND_CARD_HEIGHT * base_scale
-	var card_rect := Rect2(rect.position + Vector2(padding, rect.size.y - card_height - padding), Vector2(rect.size.x - padding * 2.0, card_height))
-	var card_color := Colors.error if glitch_strength > 0.0 else accent
-	draw_rect(card_rect, VisualColor.stroke(card_color, (0.08 + glitch_strength * 0.12) * fade))
-	draw_rect(card_rect, VisualColor.stroke(card_color, 0.48 * fade), false, 1.0)
-	var card_padding := COMMAND_CARD_PADDING * base_scale
-	draw_string(Fonts.semibold(), card_rect.position + Vector2(card_padding, 23.0 * base_scale), "$ %s" % current_tool_name(), HORIZONTAL_ALIGNMENT_LEFT, card_rect.size.x - 92.0 * base_scale, font_size, VisualColor.stroke(card_color, 0.92 * fade))
-	draw_string(Fonts.semibold(), card_rect.position + Vector2(-card_padding, 23.0 * base_scale), current_tool_status(), HORIZONTAL_ALIGNMENT_RIGHT, card_rect.size.x, font_size, VisualColor.stroke(card_color, 0.86 * fade))
-	draw_line(card_rect.position + Vector2(card_padding, 34.0 * base_scale), card_rect.position + Vector2(card_rect.size.x - card_padding, 34.0 * base_scale), VisualColor.stroke(card_color, 0.24 * fade), 1.0)
-	draw_string(font, card_rect.position + Vector2(card_padding, 59.0 * base_scale), current_command_arguments(), HORIZONTAL_ALIGNMENT_LEFT, card_rect.size.x - card_padding * 2.0, font_size, Color(Colors.primary_text, 0.82 * fade))
-	if glitch_strength > 0.0:
-		# These deterministic moving slices mimic horizontal sync loss without introducing
-		# random state, which keeps previews and tests reproducible.
-		for slice_index in range(3):
-			var y := rect.position.y + 34.0 + fmod(elapsed * 173.0 + slice_index * 29.0, rect.size.y - 38.0)
-			var offset := sin(elapsed * 83.0 + slice_index) * 12.0 * glitch_strength
-			draw_line(Vector2(rect.position.x + offset, y), Vector2(rect.end.x + offset, y), Color(Colors.error, 0.48 * fade), 2.0 + slice_index, true)
-	pass
-
-
-func draw_crt_scanlines(rect: Rect2, accent: Color, fade: float) -> void:
-	# Static low-alpha lines supply texture; one brighter sweep provides continuous motion.
-	# Keep both subtle because they are drawn over text rather than clipped behind it.
-	for line_index in range(9):
-		var y := rect.position.y + 29.0 + float(line_index) * 16.0
-		draw_line(Vector2(rect.position.x + 2.0, y), Vector2(rect.end.x - 2.0, y), VisualColor.stroke(accent, 0.026 * fade), 1.0)
-	var sweep_y := rect.position.y + 27.0 + fmod(elapsed * 38.0, rect.size.y - 30.0)
-	draw_line(Vector2(rect.position.x + 2.0, sweep_y), Vector2(rect.end.x - 2.0, sweep_y), VisualColor.stroke(accent, 0.13 * fade), 2.0)
-	pass
-
-
-func draw_crt_vignette(rect: Rect2, fade: float) -> void:
-	# Layered top/bottom strips approximate curved glass without a shader or extra CanvasItem.
-	for edge_index in range(4):
-		var inset := float(edge_index) * 3.0
-		var shade := Color(Colors.deep_surface, (0.22 - edge_index * 0.04) * fade)
-		draw_rect(Rect2(rect.position + Vector2(inset, inset), Vector2(rect.size.x - inset * 2.0, 3.0)), shade)
-		draw_rect(Rect2(Vector2(rect.position.x + inset, rect.end.y - inset - 3.0), Vector2(rect.size.x - inset * 2.0, 3.0)), shade)
-	pass
-
-
-func current_tool_name() -> String:
-	if playing_call == null:
-		return "IDLE"
-	return playing_call.name.to_upper()
-
-
-func current_command_arguments() -> String:
-	if playing_call == null:
-		return "watching constellation events..."
-	if playing_call.args.is_empty():
-		return "no arguments"
-	var parts := PackedStringArray()
-	for key: String in playing_call.args.keys():
-		parts.append("%s: %s" % [key, short_argument(playing_call.args[key])])
-	return "  ".join(parts).left(45)
-
-
-func current_tool_status() -> String:
-	# active_calls is erased as soon as a result arrives, while playing_call is deliberately
-	# held for the result card. Resolve state from the persistent node collection instead.
-	if playing_call == null:
-		return "READY"
-	var playing_id := playing_call.id
-	for node: ConstellationNode in nodes:
-		if node.id != playing_id:
-			continue
-		if node.state == ExecutionState.FAILED:
-			return "ERR"
-		if node.state == ExecutionState.SUCCESS:
-			return "OK"
-	return "RUN"
-
-
-static func short_argument(value: Variant) -> String:
-	var text := str(value).replace("\n", " ").replace("\r", " ")
-	return text.left(18) + ("..." if text.length() > 18 else "")
-
-
-static func terminal_text(text: String) -> String:
-	var clean := text.replace("\t", " ")
-	return clean.right(STREAM_BUFFER_LIMIT)
-
-
-static func terminal_display_lines(text: String, line_length: int, line_count: int) -> PackedStringArray:
-	# Normalize arbitrary chunk boundaries and newlines into a stable terminal tail. Cropping
-	# occurs before slicing so the newest streamed content always owns the visible display.
-	var clean := " ".join(text.replace("\r", "").replace("\n", " ").split(" ", false)).strip_edges()
-	if clean.is_empty():
-		clean = "awaiting input..."
-	var capacity := maxi(line_length, 1) * maxi(line_count, 1)
-	clean = clean.right(capacity)
-	var result := PackedStringArray()
-	for line_index in range(maxi(line_count, 1)):
-		result.append(clean.substr(line_index * line_length, line_length))
-	while result.size() < 2:
-		result.append("")
-	return result
-
-
-func draw_connection(node: ConstellationNode, center: Vector2, pos: Vector2, fade: float) -> void:
-	var growth := node.growth
-	var state := node.state
-	var accent := visual_accent()
-	var color := accent if state == ExecutionState.RUNNING else (Colors.success if state == ExecutionState.SUCCESS else Colors.error)
-	var points := curved_path(center, pos, node.sequence)
-	var visible_points := partial_path(points, growth)
-	if state == ExecutionState.RUNNING:
-		draw_polyline(visible_points, VisualColor.stroke(color, 0.04 * fade), 18.0, true)
-		draw_polyline(visible_points, VisualColor.stroke(color, 0.13 * fade), 8.0, true)
-		draw_polyline(visible_points, VisualColor.stroke(color, 0.68 * fade), 3.0, true)
-	elif node.settle < 0.82:
-		# Results acknowledge briefly and then fully release their connection. Historical
-		# nodes remain readable without turning the whole field into a wiring diagram.
-		var result_fade := 1.0 - node.settle / 0.82
-		if state == ExecutionState.FAILED:
-			draw_broken_curve(visible_points, VisualColor.stroke(color, 0.42 * result_fade * fade))
-		else:
-			draw_polyline(visible_points, VisualColor.stroke(color, 0.2 * result_fade * fade), 2.0, true)
-	if state == ExecutionState.RUNNING and growth > 0.1:
-		for packet_index in range(PACKET_COUNT):
-			var progress := fmod(elapsed * 0.55 + float(packet_index) / float(PACKET_COUNT), 1.0)
-			draw_packet_streak(points, progress * growth, VisualColor.stroke(accent, fade), true)
-	elif state == ExecutionState.SUCCESS and node.settle < 0.82:
-		draw_packet_streak(points, 1.0 - clampf(node.settle, 0.0, 1.0), Color(Colors.success, fade), false)
-	pass
-
-
-func draw_packet_streak(points: PackedVector2Array, amount: float, color: Color, outbound: bool) -> void:
-	var head := path_point(points, amount)
-	var tail_amount := clampf(amount - (0.045 if outbound else -0.045), 0.0, 1.0)
-	var tail := path_point(points, tail_amount)
-	draw_line(tail, head, VisualColor.stroke(color, 0.55), 3.4, true)
-	draw_circle(head, 7.5, VisualColor.stroke(color, 0.1))
-	draw_circle(head, 3.4, VisualColor.stroke(color, 0.95))
-	pass
-
-
-func draw_tool_node(node: ConstellationNode, pos: Vector2, _center: Vector2, fade: float) -> void:
-	var state := node.state
-	var accent := visual_accent()
-	var state_color := accent if state == ExecutionState.RUNNING else (Colors.success if state == ExecutionState.SUCCESS else Colors.error)
-	var growth := node.growth
-	var node_radius := NODE_RADIUS * display_scale() * growth
-	if state != ExecutionState.RUNNING:
-		node_radius *= lerpf(1.0, 0.86, clampf(node.orbit / 2.0, 0.0, 1.0))
-	var shake := Vector2.ZERO
-	if state == ExecutionState.FAILED and node.settle < 0.45:
-		shake = Vector2(sin(elapsed * 38.0), cos(elapsed * 31.0)) * (1.0 - node.settle / 0.45) * 1.4
-	pos += shake
-	var history_age := maxi(spawn_sequence - node.sequence - 1, 0)
-	var history_fade := clampf(1.0 - float(history_age) / float(MAX_NODES + 2), 0.34, 1.0)
-	var alpha := fade * history_fade * lerpf(1.0, 0.68, clampf(node.orbit * 0.35, 0.0, 1.0))
-	if state == ExecutionState.RUNNING:
-		draw_circle(pos, node_radius + 11.0, VisualColor.stroke(state_color, 0.14 * alpha))
-		draw_circle(pos, node_radius + 4.0, VisualColor.stroke(state_color, 0.08 * alpha))
-	var hex := hexagon_points(pos, node_radius)
-	draw_colored_polygon(hex, Color(visual_fill(accent), 0.97 * alpha))
-	# Motif owns the hex interior; glyph sits above so letters and icons no longer fight.
-	draw_family_motif(pos, node_radius * 0.78, node.family, state_color, alpha * 0.88)
-	var outline := PackedVector2Array(hex)
-	outline.append(hex[0])
-	if state == ExecutionState.FAILED:
-		# Failure remains identifiable, but a settled historical failure no longer flashes
-		# or carries the same weight as the live execution.
-		draw_polyline(outline, VisualColor.stroke(state_color, 0.62 * alpha), 2.0, true)
-		draw_failure_mark(pos, node_radius * 0.36, VisualColor.stroke(state_color, (0.72 if node.settle < 0.75 else 0.5) * alpha))
-	elif state == ExecutionState.RUNNING:
-		var pulse := 0.5 + 0.5 * sin(elapsed * 4.2)
-		draw_polyline(outline, VisualColor.stroke(state_color, (0.75 + pulse * 0.25) * alpha), 2.4 + pulse * 1.4, true)
-	else:
-		draw_polyline(outline, VisualColor.stroke(state_color, 0.62 * alpha), 2.0, true)
-	if state == ExecutionState.RUNNING:
-		for satellite in range(3):
-			var satellite_angle := elapsed * 1.35 + float(satellite) * TAU / 3.0 + node.sequence
-			draw_circle(pos + Vector2.from_angle(satellite_angle) * (node_radius + 15.0), 2.6, VisualColor.stroke(state_color, 0.85 * alpha))
-	var label_position := pos + Vector2(0.0, node_radius + Margin.ma_5)
-	var show_label := state == ExecutionState.RUNNING or history_age < LABELED_HISTORY_COUNT
-	if show_label:
-		draw_centered_text(label_position, ToolVisualDisplay.title_name(node.name), Fonts.semibold(), Typography.label_medium, Color(Colors.primary_text, alpha))
-	if state == ExecutionState.RUNNING:
-		draw_centered_text(label_position + Vector2(0.0, Margin.ma_4), I18n.t("agent.visuals.running"), Fonts.medium(), Typography.label_small, VisualColor.stroke(state_color, 0.9 * alpha))
-	elif state == ExecutionState.FAILED and history_age < 2:
-		draw_centered_text(label_position + Vector2(0.0, Margin.ma_4), I18n.t("agent.visuals.failed"), Fonts.medium(), Typography.label_small, VisualColor.stroke(state_color, 0.9 * alpha))
-	pass
-
-
-func draw_failure_mark(center: Vector2, reach: float, color: Color) -> void:
-	var flash := 0.65 + 0.35 * sin(elapsed * 7.0)
-	draw_line(center + Vector2(-reach, -reach), center + Vector2(reach, reach), VisualColor.stroke(color, flash), 2.0, true)
-	draw_line(center + Vector2(reach, -reach), center + Vector2(-reach, reach), VisualColor.stroke(color, flash), 2.0, true)
-	pass
-
-
-func draw_family_motif(center: Vector2, radius: float, family: int, color: Color, alpha: float) -> void:
-	match family:
-		ToolFamily.READ:
-			for line in range(3):
-				var y := center.y - radius * 0.45 + float(line) * radius * 0.45
-				draw_line(Vector2(center.x - radius * 0.55, y), Vector2(center.x + radius * 0.55, y), VisualColor.stroke(color, alpha), 1.2, true)
-		ToolFamily.WRITE:
-			draw_line(center + Vector2(-radius * 0.45, radius * 0.35), center + Vector2(radius * 0.2, -radius * 0.45), VisualColor.stroke(color, alpha), 1.6, true)
-			draw_line(center + Vector2(radius * 0.05, -radius * 0.35), center + Vector2(radius * 0.45, -radius * 0.15), VisualColor.stroke(color, alpha), 1.4, true)
-		ToolFamily.SEARCH:
-			draw_arc(center + Vector2(-radius * 0.1, -radius * 0.05), radius * 0.42, 0.0, TAU, 28, VisualColor.stroke(color, alpha), 1.5, true)
-			draw_line(center + Vector2(radius * 0.18, radius * 0.18), center + Vector2(radius * 0.55, radius * 0.55), VisualColor.stroke(color, alpha), 1.8, true)
-		ToolFamily.SHELL:
-			draw_line(center + Vector2(-radius * 0.4, -radius * 0.15), center + Vector2(-radius * 0.05, 0.0), VisualColor.stroke(color, alpha), 1.6, true)
-			draw_line(center + Vector2(-radius * 0.05, 0.0), center + Vector2(-radius * 0.4, radius * 0.15), VisualColor.stroke(color, alpha), 1.6, true)
-			draw_line(center + Vector2(0.0, radius * 0.28), center + Vector2(radius * 0.45, radius * 0.28), VisualColor.stroke(color, alpha), 1.5, true)
-		ToolFamily.WEB:
-			draw_arc(center, radius * 0.55, 0.0, TAU, 32, VisualColor.stroke(color, alpha), 1.3, true)
-			draw_line(center + Vector2(0.0, -radius * 0.55), center + Vector2(0.0, radius * 0.55), VisualColor.stroke(color, alpha * 0.85), 1.1, true)
-			draw_line(center + Vector2(-radius * 0.55, 0.0), center + Vector2(radius * 0.55, 0.0), VisualColor.stroke(color, alpha * 0.85), 1.1, true)
-		ToolFamily.IMAGE:
-			draw_rect(Rect2(center - Vector2(radius * 0.5, radius * 0.35), Vector2(radius, radius * 0.7)), VisualColor.stroke(color, alpha * 0.35), false, 1.3)
-			draw_circle(center + Vector2(-radius * 0.18, -radius * 0.08), radius * 0.12, VisualColor.stroke(color, alpha))
-			draw_line(center + Vector2(-radius * 0.35, radius * 0.22), center + Vector2(0.0, -radius * 0.05), VisualColor.stroke(color, alpha), 1.3, true)
-			draw_line(center + Vector2(0.0, -radius * 0.05), center + Vector2(radius * 0.4, radius * 0.25), VisualColor.stroke(color, alpha), 1.3, true)
-		ToolFamily.AUDIO:
-			for bar in range(4):
-				var x := center.x - radius * 0.45 + float(bar) * radius * 0.3
-				var height := radius * (0.25 + 0.35 * absf(sin(elapsed * 4.0 + bar)))
-				draw_line(Vector2(x, center.y + height * 0.5), Vector2(x, center.y - height * 0.5), VisualColor.stroke(color, alpha), 2.0, true)
-		_:
-			draw_circle(center, radius * 0.18, VisualColor.stroke(color, alpha * 0.7))
-	pass
-
-
-func draw_completion_dust(center: Vector2) -> void:
-	var accent := visual_accent() if not ended_with_error else Colors.error
-	var easing := completion * completion
-	for index in range(DUST_COUNT):
-		var angle := float(index) * GOLDEN_ANGLE + elapsed * 0.2
-		var distance := (40.0 + float(index % 17) * 18.0) * (0.35 + easing * 1.4)
-		var pos := center + Vector2.from_angle(angle) * distance
-		var alpha := (1.0 - easing) * (0.15 + float(index % 4) * 0.08)
-		draw_circle(pos, 1.2 + float(index % 3) * 0.7, VisualColor.stroke(accent, alpha))
-	for index in range(nodes.size()):
-		var node_pos := node_position(index, nodes.size(), center)
-		var outward := (node_pos - center).normalized()
-		var dust_pos := node_pos + outward * easing * 48.0
-		draw_circle(dust_pos, 2.4 * (1.0 - easing), VisualColor.stroke(accent, (1.0 - easing) * 0.45))
-	pass
-
-
-func draw_broken_curve(points: PackedVector2Array, color: Color) -> void:
-	if points.size() < 4:
-		return
-	var broken := PackedVector2Array(points)
-	var midpoint_index := points.size() / 2
-	for index in range(midpoint_index - 2, midpoint_index + 2):
-		broken[index] += (points[index] - points[index - 1]).normalized().orthogonal() * (8.0 if index % 2 else -8.0)
-	draw_polyline(broken, VisualColor.stroke(color, 0.1), 12.0, true)
-	draw_polyline(broken, color, 3.0, true)
-	pass
-
-
-func node_position(index: int, _count: int, center: Vector2) -> Vector2:
-	var angle := -PI * 0.5 + float(index) * GOLDEN_ANGLE
-	var orbit := nodes[index].orbit if index < nodes.size() else float(index % 3)
-	# During completion, keep each tool attached to its matching visual orbit so the
-	# constellation itself retracts into the core instead of only fading in place.
-	var orbit_layer := clampi(int(round(orbit)) + 2, 2, RING_LAYER_COUNT)
-	var radius := orbit_radius(orbit) * (layer_spread(orbit_layer, RING_LAYER_COUNT) if completing else 1.0)
-	# Tiny angular drift keeps packed slots from reading as a rigid dial.
-	angle += sin(elapsed * 0.35 + float(index)) * 0.018
-	var squash := clampf(size.y / maxf(size.x, 1.0) * 1.25, 0.7, 0.94)
-	return center + Vector2(cos(angle) * radius, sin(angle) * radius * squash)
+func star_radius() -> float:
+	var axes := orbit_axes()
+	return minf(axes.x, axes.y) * 0.255
 
 
 func orbit_radius(orbit: float) -> float:
-	var available := minf(size.x, size.y)
-	var base_scale := display_scale()
-	# Terminal, node, and breathing room use the same scale. The proportional radius lets
-	# the field occupy large previews while the caps protect ordinary app windows.
-	var terminal_clearance := terminal_size().x * 0.5 + NODE_RADIUS * base_scale + 44.0 * base_scale
-	var inner := minf(maxf(available * 0.24, terminal_clearance), 300.0 * base_scale)
-	var step := minf(available * 0.145, 138.0 * base_scale)
-	return inner + orbit * step
+	return orbit_axes().x * orbit_fraction(orbit)
 
 
-## One ring at a time: expand inside鈫抩ut, collapse outside鈫抜n.
+static func orbit_fraction(orbit: float) -> float:
+	var lower := clampi(floori(orbit) + 1, 0, RING_LAYER_COUNT - 2)
+	return lerpf(BELT_RADII[lower], BELT_RADII[lower + 1], clampf(orbit + 1.0 - lower, 0.0, 1.0))
+
+
+## Each belt has its own orbital plane. Positive Z points toward the camera.
+## The same two basis vectors also drive the GPU particle projection.
+func orbital_plane(orbit: float) -> Basis:
+	var roll := -0.095 + 0.068 * sin(elapsed * 0.24) + (orbit - 1.0) * 0.028
+	var pitch := 1.01 + 0.04 * sin(elapsed * 0.19 + orbit * 0.3)
+	if orbit < 0.0:
+		roll = 0.34 * cos(elapsed * 0.16)
+		pitch = 1.21 + 0.16 * sin(elapsed * 0.33)
+	return Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, pitch)
+
+
+func orbital_point(angle: float, plane: Basis, radius: float) -> Vector3:
+	return (plane.x * cos(angle) + plane.y * sin(angle)) * radius
+
+
+func camera_scale() -> Vector2:
+	return orbit_axes() * Vector2(0.93, 1.61) * (1.0 + 0.044 * launch_kick())
+
+
+func launch_kick() -> float:
+	if playing_call == null:
+		return 0.0
+	return smoothstep(0.10, 0.32, playing_seconds) * (1.0 - smoothstep(0.32, 0.86, playing_seconds))
+
+
+func camera_offset() -> Vector2:
+	var motion := Vector2(sin(elapsed * 0.22) * 0.012, sin(elapsed * 0.31) * 0.015)
+	if playing_call != null and active_calls.has(playing_call.id):
+		var point := node_world(active_calls[playing_call.id])
+		motion -= Vector2(point.x, point.y * 1.6) * 0.082 * launch_kick()
+	# Intersect the allowed camera translations for every visible beacon. Solve
+	# in the central plane because each projected point has a different magnification.
+	var axes := orbit_axes()
+	var lens := camera_scale()
+	var offset := axes * motion
+	var half := field_half()
+	for i in nodes.size():
+		var p := node_world(i)
+		var inverse_zoom := 1.0 - p.z * PERSPECTIVE
+		var padding := beacon_radius(nodes[i], p.z) * 1.4 + 2.0
+		var limit := (half - Vector2.ONE * padding) * inverse_zoom
+		var origin := Vector2.DOWN * axes.y * 0.23 * inverse_zoom - Vector2(p.x, p.y) * lens
+		offset = offset.clamp(origin - limit, origin + limit)
+	return offset
+
+
+func project(point: Vector3, scale_xy: Vector2) -> Vector2:
+	var lens := 1.0 / (1.0 - point.z * PERSPECTIVE)
+	return Vector2(point.x, point.y) * scale_xy * lens + camera_pan * (lens - 1.0)
+
+
+func node_world(index: int) -> Vector3:
+	var orbit := nodes[index].orbit if index < nodes.size() else 0.0
+	var layer := clampi(roundi(orbit) + 2, 2, RING_LAYER_COUNT)
+	var spread := layer_spread(layer, RING_LAYER_COUNT) if completing else 1.0
+	# Five and fourteen are coprime. Retiring a node leaves all other slots undisturbed.
+	var angle := (index * 5.0 - 1.0) * TAU / MAX_NODES + elapsed * 0.083
+	return orbital_point(angle, orbital_plane(orbit), orbit_fraction(orbit) * spread)
+
+
+func node_position(index: int, _count: int, center: Vector2) -> Vector2:
+	return center + project(node_world(index), camera_scale())
+
+
+func draw_orbits(center: Vector2, fade: float) -> void:
+	var lens := camera_scale()
+	for layer in range(1, RING_LAYER_COUNT + 1):
+		var spread := layer_spread(layer, RING_LAYER_COUNT)
+		if spread < 0.01:
+			continue
+		var plane := orbital_plane(layer - 2)
+		var radius := spread * BELT_RADII[layer - 1]
+		var color := ice if layer % 2 == 0 else plasma
+		var alpha := fade * spread * (1.0 if ThemeColor.is_dark_theme() else 0.64)
+		var line := PackedVector2Array()
+		var shades := PackedColorArray()
+		for i in 161:
+			var point := orbital_point(TAU * i / 160.0, plane, radius)
+			var depth := smoothstep(-0.84, 0.84, point.z)
+			line.append(center + project(point, lens))
+			shades.append(VisualColor.stroke(color, lerpf(0.085, 0.42, depth) * alpha))
+		draw_polyline_colors(line, shades, 1.1, true)
+		var head := elapsed * (0.12 + 0.037 * layer) + layer * GOLDEN_ANGLE
+		line.clear()
+		shades.clear()
+		for i in 38:
+			var point := orbital_point(head - i * 0.021, plane, radius)
+			line.append(center + project(point, lens))
+			shades.append(Color(color, 0.83 * alpha * (1.0 - i / 37.0)))
+		draw_polyline_colors(line, shades, 1.55, true)
+		draw_spark(line[0], gold if layer % 2 else ice, 6.0 + 3.0 * sin(head), alpha)
+		if layer == 4:
+			for i in 96:
+				var tick := orbital_point(i * TAU / 96, plane, radius)
+				var start := center + project(tick * 1.025, lens)
+				var end := center + project(tick * (1.054 if i % 8 == 0 else 1.035), lens)
+				draw_line(start, end, VisualColor.stroke(color, (0.25 + 0.17 * tick.z) * alpha), 1.0, true)
+	pass
+
+
+func state_color(node: ConstellationNode) -> Color:
+	match node.state:
+		ExecutionState.FAILED:
+			return VisualColor.appearance_color(Colors.error)
+		ExecutionState.RUNNING:
+			return gold
+	return ice.lerp(plasma, node.family / 10.0)
+
+
+## A ballistic arc in camera space. Near-side calls rise towards the viewer,
+## distant calls bend sideways so their approach still clears the stellar limb.
+static func flight_point(destination: Vector3, t: float) -> Vector3:
+	var bend := Vector3(destination.y, -destination.x, 0.48)
+	return destination * t + bend * (0.63 * t * (1.0 - t))
+
+
+func draw_link(node: ConstellationNode, center: Vector2, destination: Vector3, fade: float) -> void:
+	var lens := camera_scale()
+	if project(destination, lens).length() < star_radius() * 0.75:
+		return
+	var color := state_color(node)
+	var running := node.state == ExecutionState.RUNNING
+	var launch := smoothstep(0.10, CONTACT, playing_seconds) if running else 1.0
+	if launch < 0.005:
+		return
+	var points := PackedVector2Array()
+	var alpha := fade * (1.0 - node.settle * 0.81)
+	for i in range(CURVE_STEPS + 1):
+		var t := i * launch / CURVE_STEPS
+		points.append(center + project(flight_point(destination, t), lens))
+	draw_polyline(points, VisualColor.stroke(color, 0.64 * alpha), 1.15, true)
+	if not running and node.settle >= 1.0:
+		return
+	var charge := launch_kick() if running else 1.0 - node.settle
+	var head := 1.0 - node.settle
+	if running:
+		head = launch if playing_seconds < CONTACT else fposmod(playing_seconds - CONTACT, 0.88) / 0.88
+	draw_polyline(points, Color(color, 0.08 * alpha), 5.0, true)
+	draw_filaments(center, destination, lens, launch, charge, color, alpha)
+	draw_comet(center, destination, lens, head, running, color, fade)
+	pass
+
+
+## Two strands wind around the path. Their distance and brightness taper at both ends.
+func draw_filaments(center: Vector2, destination: Vector3, lens: Vector2, launch: float, power: float, color: Color, fade: float) -> void:
+	var axis := destination.normalized()
+	var side := axis.cross(Vector3.BACK).normalized()
+	var up := side.cross(axis)
+	for strand in 2:
+		var points := PackedVector2Array()
+		var colors := PackedColorArray()
+		for i in 49:
+			var t := i * launch / 48.0
+			var phase := t * TAU * 1.6 - elapsed * 7.0 + PI * strand
+			var radius := sin(t * PI) * (0.012 + 0.036 * power)
+			var twist := side * cos(phase) + up * sin(phase)
+			var pos := flight_point(destination, t) + twist * radius
+			points.append(center + project(pos, lens))
+			var brightness := (0.19 + power * 0.6) * (0.73 + 0.27 * twist.z)
+			colors.append(Color(color, brightness * fade))
+		draw_polyline_colors(points, colors, 1.2, true)
+		draw_polyline(points, Color(color, 0.086 * power * fade), 5.0, true)
+	pass
+
+
+func draw_comet(center: Vector2, destination: Vector3, lens: Vector2, head: float, outbound: bool, color: Color, fade: float) -> void:
+	var hot := color.lerp(Color.WHITE, 0.76) if ThemeColor.is_dark_theme() else color.darkened(0.23)
+	var power := launch_kick() if outbound else 0.65
+	var tip := flight_point(destination, head)
+	var size_factor := display_scale() / (1.0 - tip.z * PERSPECTIVE)
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	for i in 33:
+		var age := i / 32.0
+		var t := head + (-1.0 if outbound else 1.0) * age * 0.44
+		if t < 0.0 or t > 1.0:
+			break
+		var pos := center + project(flight_point(destination, t), lens)
+		points.append(pos)
+		colors.append(Color(hot.lerp(color, age), fade * pow(1.0 - age, 2.0)))
+	if points.size() < 2:
+		return
+	var span := (5.0 + 9.0 * power) * size_factor
+	draw_polyline(points, Color(color, 0.07 * fade), span * 1.2, true)
+	draw_polyline_colors(points, colors, span * 0.37, true)
+	draw_halo(points[0], span * 4.5, color, fade)
+	draw_spark(points[0], hot, span, fade)
+	pass
+
+
+## Project both endpoints of each spark in the expanding shell to preserve foreshortening.
+func draw_impact(center: Vector2, destination: Vector3, color: Color, phase: float, fade: float) -> void:
+	if phase <= 0.0 or phase >= 1.0:
+		return
+	var lens := camera_scale()
+	var pos := center + project(destination, lens)
+	var power := (1.0 - phase) * (1.0 - phase) * fade
+	var radius := 1.0 - pow(1.0 - phase, 3.0)
+	var reach := minf(star_radius() * 2.8, 192.0 * display_scale())
+	var flash := Vector2(reach, reach * 0.075)
+	draw_texture_rect(halo, Rect2(pos - flash, 2.0 * flash), false, Color(color, power))
+	draw_halo(pos, reach, color, power)
+	var plane := orbital_plane(-1.0)
+	var ring := PackedVector2Array()
+	for i in 65:
+		var offset := orbital_point(i * TAU / 64.0, plane, 0.28 * radius)
+		ring.append(center + project(destination + offset, lens))
+	draw_polyline(ring, Color(color, 0.82 * power), 1.5, true)
+	draw_polyline(ring, Color(color, 0.14 * power), 7.0, true)
+	for i in 72:
+		var z := (i + 0.5) / 36.0 - 1.0
+		var xy := Vector2.from_angle(i * GOLDEN_ANGLE) * sqrt(1.0 - z * z)
+		var ray := Vector3(xy.x, xy.y, z) * (0.08 + 0.25 * fposmod(i * 0.618, 1.0))
+		var end := center + project(destination + ray * radius, lens)
+		var start := center + project(destination + ray * maxf(0.0, radius - 0.18 * (1.0 - phase)), lens)
+		var strength := power * (0.7 + z * 0.3)
+		draw_line(start, end, Color(color, strength), 1.4 + z * 0.8, true)
+		if i % 5 == 0:
+			draw_spark(end, color, 4.0 + z * 2.0, strength)
+	pass
+
+
+func beacon_radius(node: ConstellationNode, depth: float) -> float:
+	var radius := minf(star_radius() * 0.46, 25.0 * display_scale())
+	return radius * (1.0 - node.settle * 0.35) / (1.0 - depth * lerpf(0.40, 0.56, node.settle))
+
+
+## A shaded limb on the star-facing side keeps the glyph legible through the orbit.
+func draw_lit_sphere(pos: Vector2, radius: float, color: Color, alpha: float) -> void:
+	var direction := pos.direction_to(field_center())
+	var surface := Colors.deep_surface.lerp(color, 0.055)
+	draw_circle(pos, radius, Color(surface, alpha), true, -1, true)
+	var angle := direction.angle()
+	for i in 8:
+		var fraction := i / 8.0
+		var span := 1.42 - 0.63 * fraction
+		var strength := pow(1.0 - fraction, 2.0)
+		draw_arc(pos, radius * (0.965 - 0.042 * i), angle - span, angle + span, 32, Color(color, 0.45 * strength * alpha), radius * 0.065, true)
+	draw_arc(pos, radius, 0, TAU, 60, Color(color, 0.52 * alpha), 1.25, true)
+	draw_arc(pos, radius, angle - 1.1, angle + 1.1, 32, Color(color, alpha), 1.85, true)
+	draw_halo(pos + direction * radius * 0.93, radius * 0.96, color, 0.48 * alpha)
+	pass
+
+
+func draw_beacon(node: ConstellationNode, pos: Vector2, depth: float, fade: float) -> void:
+	var running := node.state == ExecutionState.RUNNING
+	var failed := node.state == ExecutionState.FAILED
+	var color := state_color(node)
+	var alpha := fade * smoothstep(0.24, 0.95, node.growth)
+	if running:
+		alpha *= smoothstep(CONTACT - 0.07, CONTACT + 0.05, playing_seconds)
+	if completing:
+		alpha *= smoothstep(0.0, 0.82, layer_spread(roundi(node.orbit) + 2, RING_LAYER_COUNT))
+	if alpha < 0.01:
+		return
+	alpha *= 1.0 + minf(0.0, depth) * 0.38 * node.settle
+	var radius := beacon_radius(node, depth)
+	if running:
+		var strike := maxf(0.0, playing_seconds - CONTACT)
+		radius *= 1.0 + 0.26 * sin(strike * 21.0) * exp(-strike * 7.0)
+	draw_halo(pos, radius * 4.8, color, alpha * (0.66 if running else 0.36))
+	draw_lit_sphere(pos, radius, color, alpha)
+	if running:
+		for i in 3:
+			var angle := elapsed * 1.5 + i * TAU / 3.0
+			draw_arc(pos, radius * 1.32, angle, angle + 1.25, 25, Color(color, alpha), 1.8, true)
+	elif node.settle < 1.0:
+		draw_arc(pos, radius * (1.0 + node.settle * 2.3), 0, TAU, 60, Color(color, alpha * (1.0 - node.settle)), 1.5, true)
+	if radius > 7.0:
+		if failed:
+			for sign_x in [-1, 1]:
+				var arm := Vector2(sign_x, 1.0) * radius * 0.36
+				draw_line(pos - arm, pos + arm, Color(color, alpha), 1.7, true)
+		else:
+			draw_family_motif(pos, radius, node.family, color, alpha)
+	else:
+		draw_circle(pos, radius * 0.42, Color(color, alpha), true, -1, true)
+	pass
+
+
+## Draw labels last, reserving every beacon and the central disk before placing recent names.
+func draw_labels(center: Vector2, positions: PackedVector2Array, fade: float) -> void:
+	if star_radius() < 34.0 or completion >= 0.15:
+		return
+	var reserve := Vector2(2.0, 1.28) * star_radius()
+	var occupied: Array[Rect2] = [Rect2(center - reserve, reserve * 2.0)]
+	for i in nodes.size():
+		var clearance := beacon_radius(nodes[i], node_world(i).z) * 1.35
+		occupied.append(Rect2(positions[i], Vector2.ZERO).grow(clearance))
+	var bounds := Rect2(Vector2.ZERO, size).grow(-5)
+	for age in mini(nodes.size(), LABELED_HISTORY_COUNT):
+		var index := (spawn_sequence - 1 - age) % MAX_NODES
+		var node := nodes[index]
+		var label := ToolVisualDisplay.title_name(node.name)
+		var font := Fonts.semibold()
+		var pixels := mini(roundi(Typography.label_medium * display_scale()), roundi(16 * display_scale()))
+		var extent := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels)
+		if extent.x > 150.0:
+			continue
+		var pos := positions[index]
+		var offset := maxf(21.0 * display_scale(), beacon_radius(node, node_world(index).z) * 1.4 + 6) + extent.y * 0.5
+		var direction := 1.0 if index % 2 == 0 else -1.0
+		for side: float in [direction, -direction]:
+			var mid := pos + Vector2.DOWN * offset * side
+			var rect := Rect2(mid - extent * 0.5, extent).grow(1.0)
+			if not bounds.encloses(rect) or occupied.any(func(other: Rect2) -> bool: return other.intersects(rect)):
+				continue
+			occupied.append(rect)
+			var color := Colors.primary_text if node.state == ExecutionState.SUCCESS else state_color(node)
+			var alpha := fade * smoothstep(0.65, 1.0, node.growth) * (1.0 - smoothstep(0.0, 0.15, completion))
+			if node.state == ExecutionState.RUNNING:
+				alpha *= smoothstep(CONTACT, CONTACT + 0.18, playing_seconds)
+			draw_caption(mid + Vector2.DOWN * (font.get_ascent(pixels) - extent.y * 0.5), label, font, pixels, Color(color, alpha * 0.9), extent.x + 4)
+			break
+	pass
+
+
+func draw_caption(pos: Vector2, text: String, font: Font, font_size: int, color: Color, limit: float) -> void:
+	var width := minf(limit, size.x - 12.0)
+	var origin := Vector2(clampf(pos.x - width * 0.5, 6.0, size.x - width - 6.0), pos.y).round()
+	draw_string_outline(font, origin, text, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, 4, Color(Colors.app_background, color.a))
+	draw_string(font, origin, text, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, color)
+	pass
+
+
+func draw_family_motif(center: Vector2, radius: float, family: ToolFamily, color: Color, alpha: float) -> void:
+	var ink := Color(color, alpha)
+	var width := clampf(radius * 0.095, 1.0, 2.0)
+	var r := radius * 0.53
+	match family:
+		ToolFamily.READ:
+			draw_rect(Rect2(center - Vector2(0.76, 1) * r, Vector2(1.52, 2) * r), ink, false, width, true)
+			for line in 2:
+				var start := center + Vector2(-0.38, -0.32 + line * 0.58) * r
+				draw_line(start, start + Vector2.RIGHT * r * (0.77 if line == 0 else 0.52), ink, width, true)
+		ToolFamily.WRITE:
+			var pencil := PackedVector2Array([Vector2(-0.94, 0.94), Vector2(-0.76, 0.26), Vector2(0.48, -0.98), Vector2(0.98, -0.48), Vector2(-0.26, 0.76), Vector2(-0.94, 0.94)])
+			draw_polyline(Transform2D(0.0, Vector2.ONE * r, 0.0, center) * pencil, ink, width, true)
+			draw_line(center + Vector2(0.08, 0.94) * r, center + Vector2(1, 0.94) * r, ink, width, true)
+		ToolFamily.SEARCH:
+			draw_arc(center - Vector2.ONE * r * 0.2, r * 0.73, 0.0, TAU, 32, ink, width, true)
+			draw_line(center + Vector2.ONE * r * 0.32, center + Vector2.ONE * r, ink, width * 1.25, true)
+		ToolFamily.SHELL:
+			var tip := center + Vector2.LEFT * r * 0.16
+			draw_polyline(PackedVector2Array([tip - Vector2.ONE * r * 0.67, tip, tip + Vector2(-1, 1) * r * 0.67]), ink, width, true)
+			draw_line(center + Vector2(0.08, 0.67) * r, center + Vector2(1, 0.67) * r, ink, width, true)
+		ToolFamily.WEB:
+			draw_arc(center, r, 0.0, TAU, 36, ink, width, true)
+			var meridian := PackedVector2Array()
+			for i in 33:
+				meridian.append(center + Vector2.from_angle(i * TAU / 32.0) * r * Vector2(0.43, 1))
+			draw_polyline(meridian, ink, width * 0.85, true)
+			draw_line(center - Vector2.RIGHT * r, center + Vector2.RIGHT * r, ink, width, true)
+		ToolFamily.IMAGE:
+			draw_rect(Rect2(center - Vector2(1, 0.8) * r, Vector2(2, 1.6) * r), ink, false, width, true)
+			draw_circle(center + Vector2(0.47, -0.31) * r, r * 0.17, ink, true, -1, true)
+			draw_polyline(PackedVector2Array([center + Vector2(-0.94, 0.41) * r, center - Vector2.ONE * r * 0.28, center + Vector2(0.78, 0.78) * r]), ink, width, true)
+		ToolFamily.AUDIO:
+			for bar in 5:
+				var x := center.x + r * (bar - 2) * 0.45
+				var h := r * (0.32 + 0.62 * absf(sin(elapsed * 4.0 + bar)))
+				draw_line(Vector2(x, center.y - h), Vector2(x, center.y + h), ink, width, true)
+		_:
+			draw_spark(center, color, r * 1.24, alpha)
+	pass
+
+
+## Expand from the center, retract from the outermost orbit.
 func layer_spread(layer_from_inside: int, layer_count: int) -> float:
 	var index := clampi(layer_from_inside, 1, layer_count) - 1
 	var count := float(maxi(layer_count, 1))
-	var slot := 1.0 / count
-	# Tiny overlap keeps the handoff from reading as a hard cut.
-	var span := slot * 1.12
-	if completing:
-		var collapse := 1.0 - field_spread
-		var collapse_start := float(layer_count - 1 - index) * slot
-		var done := clampf((collapse - collapse_start) / span, 0.0, 1.0)
-		var remain := 1.0 - done
-		return remain * remain * (3.0 - 2.0 * remain)
-	var expand_start := float(index) * slot
-	var local := clampf((field_spread - expand_start) / span, 0.0, 1.0)
-	return local * local * (3.0 - 2.0 * local)
+	# A shared curve in both directions avoids a snap when a short run ends mid-expansion.
+	var slot := 1.0 / (count + 0.12)
+	return smoothstep(index * slot, (index + 1.12) * slot, field_spread)
 
 
 func target_orbit_for(node: ConstellationNode) -> float:
@@ -709,40 +871,6 @@ func target_orbit_for(node: ConstellationNode) -> float:
 		return 0.0
 	var age := spawn_sequence - node.sequence
 	return 2.0 if age > 10 else 1.0
-
-
-func radar_head() -> float:
-	return elapsed * 0.34
-
-
-func curved_path(from: Vector2, to: Vector2, sequence: int) -> PackedVector2Array:
-	var midpoint := from.lerp(to, 0.5)
-	var bend := (to - from).normalized().orthogonal() * (34.0 + float(sequence % 3) * 15.0) * (-1.0 if sequence % 2 else 1.0)
-	var control := midpoint + bend
-	var points := PackedVector2Array()
-	for step in range(CURVE_STEPS + 1):
-		var amount := float(step) / CURVE_STEPS
-		var inverse := 1.0 - amount
-		points.append(from * inverse * inverse + control * 2.0 * inverse * amount + to * amount * amount)
-	return points
-
-
-static func partial_path(points: PackedVector2Array, amount: float) -> PackedVector2Array:
-	var visible_count := clampi(int(ceil(amount * float(points.size() - 1))) + 1, 2, points.size())
-	return points.slice(0, visible_count)
-
-
-static func path_point(points: PackedVector2Array, amount: float) -> Vector2:
-	var scaled := clampf(amount, 0.0, 1.0) * float(points.size() - 1)
-	var index := mini(int(floor(scaled)), points.size() - 2)
-	return points[index].lerp(points[index + 1], scaled - index)
-
-
-static func hexagon_points(center: Vector2, radius: float) -> PackedVector2Array:
-	var points := PackedVector2Array()
-	for index in range(6):
-		points.append(center + Vector2.from_angle(-PI * 0.5 + index * TAU / 6.0) * radius)
-	return points
 
 
 func oldest_settled_node_index() -> int:
@@ -779,5 +907,5 @@ static func tool_family(tool_name: String) -> int:
 	return ToolFamily.GENERIC
 
 
-static func make_node(tool_call_id: String, tool_name: String, args: Dictionary[String, Variant], sequence: int) -> ConstellationNode:
-	return ConstellationNode.new(tool_call_id, tool_name, args, sequence)
+static func make_node(tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant], sequence: int) -> ConstellationNode:
+	return ConstellationNode.new(tool_call_id, tool_name, sequence)

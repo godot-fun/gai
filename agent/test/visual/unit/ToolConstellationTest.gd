@@ -49,28 +49,19 @@ static func node_and_labels_test() -> void:
 	assert(ToolVisualDisplay.title_name(SimulateAgent.MCP_FIXTURE_NAME) == "Mcp Demo Echo")
 	assert(ToolVisualDisplay.glyph(SimulateAgent.MCP_FIXTURE_NAME) == "MC")
 	assert(ToolVisualDisplay.glyph_emoji(SimulateAgent.MCP_FIXTURE_NAME) == "🔌")
-	assert(ToolConstellation.short_argument("a very long argument value") == "a very long argume...")
-	assert(ToolConstellation.terminal_text("abc") == "abc")
-	var terminal_lines := ToolConstellation.terminal_display_lines("first line\nsecond line", 12, 2)
-	assert(terminal_lines.size() == 2)
-	assert(terminal_lines[0] == "first line s")
-	assert(terminal_lines[1] == "econd line")
 	pass
 
 
-func retro_terminal_stream_and_command_test() -> void:
+func message_pulse_and_tool_failure_test() -> void:
 	var effect := ToolConstellation.new()
-	effect.on_message_update(1, "streamed terminal content", OpenAiClient.STREAM_KIND_REASONING)
-	assert(effect.stream_buffer == "streamed terminal content")
-	assert(effect.stream_kind == OpenAiClient.STREAM_KIND_REASONING)
+	effect.on_message_update(1, "message", OpenAiClient.STREAM_KIND_REASONING)
+	assert(effect.core_pulse > 0.0)
 	effect.on_tool_execution_start(1, "shell-1", "exec_command", {"cmd": "godot --headless"})
-	assert(effect.current_tool_name() == "EXEC_COMMAND")
-	assert(effect.current_tool_status() == "RUN")
-	assert(effect.current_command_arguments().begins_with("cmd: godot --headless"))
+	assert(effect.nodes[0].state == ToolConstellation.ExecutionState.RUNNING)
 	effect.on_tool_execution_end(1, "shell-1", "exec_command", AgentToolResult.error("failed"))
 	effect.advance_tool_queue(ToolConstellation.MIN_TOOL_PLAY_SECONDS)
-	assert(effect.crt_glitch > 0.0)
-	assert(effect.current_tool_status() == "ERR")
+	assert(effect.error_pulse > 0.0)
+	assert(effect.nodes[0].state == ToolConstellation.ExecutionState.FAILED)
 	effect.free()
 	pass
 
@@ -166,11 +157,11 @@ func responsive_composition_scale_test() -> void:
 	var effect := ToolConstellation.new()
 	effect.size = Vector2(640.0, 480.0)
 	assert(is_equal_approx(effect.display_scale(), ToolConstellation.MIN_DISPLAY_SCALE))
-	assert(effect.terminal_size() == ToolConstellation.TERMINAL_SIZE)
+	assert(effect.field_half() == effect.size * 0.5)
 	var compact_inner := effect.orbit_radius(0.0)
 	effect.size = Vector2(2048.0, 1200.0)
 	assert(is_equal_approx(effect.display_scale(), ToolConstellation.MAX_DISPLAY_SCALE))
-	assert(effect.terminal_size().x > ToolConstellation.TERMINAL_SIZE.x)
+	assert(effect.field_half() == effect.size * 0.5)
 	assert(effect.orbit_radius(0.0) > compact_inner)
 	effect.free()
 	pass
@@ -192,5 +183,123 @@ func full_constellation_replaces_oldest_slot_test() -> void:
 	assert(effect.nodes[0].state == ToolConstellation.ExecutionState.RUNNING)
 	assert(effect.nodes[1].id == preserved_id)
 	assert(effect.active_calls["call-new"] == 0)
+	effect.free()
+	pass
+
+
+func packed_orbits_stay_inside_viewport_test() -> void:
+	var effect := ToolConstellation.new()
+	for i in ToolConstellation.MAX_NODES:
+		var node := ToolConstellation.make_node(str(i), "read", {}, i)
+		node.orbit = 2.0 if i < 4 else 1.0
+		effect.nodes.append(node)
+	effect.nodes.back().orbit = 0.0
+	for viewport: Vector2 in [Vector2(320, 240), Vector2(480, 800), Vector2(640, 480), Vector2(1280, 720), Vector2(3440, 1440)]:
+		effect.size = viewport
+		var center := effect.field_center()
+		var clearance := minf(effect.star_radius() * 0.56, 28.0 * effect.display_scale())
+		var bounds := Rect2(Vector2.ZERO, viewport).grow(-clearance)
+		for step in 48:
+			effect.elapsed = step * 5.0
+			var positions := PackedVector2Array()
+			for i in effect.nodes.size():
+				var pos := effect.node_position(i, effect.nodes.size(), center)
+				assert(bounds.has_point(pos))
+				assert(pos.distance_to(center) > effect.star_radius() + clearance)
+				for other in positions:
+					assert(pos.distance_to(other) > clearance * 1.5)
+				positions.append(pos)
+	effect.free()
+	pass
+
+
+func early_finish_keeps_current_orbit_spread_test() -> void:
+	var effect := ToolConstellation.new()
+	effect.visible = true
+	effect.on_agent_start(1)
+	effect._process(0.8)
+	var opening := effect.field_spread
+	var first := effect.layer_spread(1, ToolConstellation.RING_LAYER_COUNT)
+	effect.completing = true
+	effect.closing_spread = opening
+	effect._process(0.01)
+	assert(effect.field_spread < opening)
+	assert(effect.layer_spread(1, ToolConstellation.RING_LAYER_COUNT) <= first)
+	assert(is_zero_approx(effect.layer_spread(2, ToolConstellation.RING_LAYER_COUNT)))
+	effect.free()
+	pass
+
+
+func restart_during_result_drain_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var effect := ToolConstellation.new()
+	tree.root.add_child(effect)
+	effect.set_visual_visible(true, false)
+	effect.on_agent_start(1)
+	effect.on_tool_execution_start(1, "old", "read", {})
+	effect.on_tool_execution_start(1, "queued", "write", {})
+	effect.on_agent_end(1, "interrupted")
+	effect.on_agent_start(2)
+	await tree.process_frame
+	await tree.process_frame
+	assert(not effect.completing and not effect.ended_with_error)
+	assert(effect.nodes.is_empty() and effect.pending_calls.is_empty())
+	assert(effect.pending_results.is_empty() and effect.active_calls.is_empty())
+	assert(effect.playing_call == null)
+	assert(effect.core.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	effect.on_message_update(2, "reasoning", OpenAiClient.STREAM_KIND_REASONING)
+	effect.on_message_update(2, "reply", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(effect.core_pulse > 0.0)
+	effect.free()
+	pass
+
+
+func perspective_and_flight_test() -> void:
+	var effect := ToolConstellation.new()
+	effect.size = Vector2(1280, 720)
+	var lens := effect.camera_scale()
+	var near_point := Vector3(0.45, 0.12, 0.7)
+	var far_point := Vector3(0.45, 0.12, -0.7)
+	var near_size := effect.project(near_point, lens).length()
+	var far_size := effect.project(far_point, lens).length()
+	assert(near_size > far_size * 1.4)
+	var plane := effect.orbital_plane(1.0)
+	assert(is_equal_approx(plane.x.dot(plane.y), 0.0))
+	assert(effect.orbital_point(PI * 0.5, plane, 1.0).z > 0.7)
+	assert(effect.orbital_point(PI * 1.5, plane, 1.0).z < -0.7)
+	assert(ToolConstellation.flight_point(far_point, 0.0).is_zero_approx())
+	assert(ToolConstellation.flight_point(far_point, 1.0).is_equal_approx(far_point))
+	assert(ToolConstellation.flight_point(far_point, 0.5).z > far_point.z * 0.5)
+	effect.free()
+	pass
+
+
+func launch_camera_keeps_foreground_visible_test() -> void:
+	var effect := ToolConstellation.new()
+	for i in ToolConstellation.MAX_NODES:
+		var node := ToolConstellation.make_node(str(i), "read", {}, i)
+		node.orbit = 2.0 if i < 4 else 1.0
+		node.settle = 1.0
+		node.state = ToolConstellation.ExecutionState.SUCCESS
+		effect.nodes.append(node)
+	effect.spawn_sequence = ToolConstellation.MAX_NODES
+	effect.on_tool_execution_start(1, "live", "web_search", {})
+	effect.playing_seconds = 0.32
+	assert(is_equal_approx(effect.launch_kick(), 1.0))
+	for viewport: Vector2 in [Vector2(320, 240), Vector2(420, 800), Vector2(1080, 720), Vector2(3840, 2160)]:
+		effect.size = viewport
+		for step in 96:
+			effect.elapsed = 2.1 * step
+			effect.camera_pan = effect.camera_offset()
+			var center := effect.field_center()
+			for i in effect.nodes.size():
+				var point := effect.node_world(i)
+				var pos := effect.node_position(i, effect.nodes.size(), center)
+				var margin := effect.beacon_radius(effect.nodes[i], point.z)
+				var bounds := Rect2(Vector2.ZERO, 2.0 * effect.field_half()).grow(-margin)
+				assert(bounds.has_point(pos))
+	effect.playing_seconds = ToolConstellation.MIN_TOOL_PLAY_SECONDS
+	assert(is_zero_approx(effect.launch_kick()))
 	effect.free()
 	pass
