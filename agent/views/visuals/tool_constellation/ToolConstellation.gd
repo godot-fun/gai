@@ -5,6 +5,9 @@ extends VisualEffect
 ## Inner orbit holds live calls; settled tools drift outward into a persistent history.
 
 const StarWhalePass := preload("StarWhale.gd")
+const Stage := preload("OrbitalStage.gd")
+const NebulaField := preload("NebulaField.gd")
+const WhaleMotion := preload("WhaleMotion.gd")
 
 ## Inverse camera distance in units of the outer orbital radius.
 const PERSPECTIVE := 0.31
@@ -16,7 +19,9 @@ const BASE_VIEWPORT_SHORT_SIDE := 900.0
 const MIN_DISPLAY_SCALE := 1.0
 const MAX_DISPLAY_SCALE := 1.3
 const CURVE_STEPS := 48
-const CONTACT := 0.43
+const CONTACT := 0.48
+const JET_SECONDS := 0.86
+const IMPACT_SECONDS := 0.86
 const GOLDEN_ANGLE := 2.399963
 const MIN_TOOL_PLAY_SECONDS := 1.35
 const RESULT_HOLD_SECONDS := 0.7
@@ -26,7 +31,7 @@ const RING_LAYER_COUNT := 4
 const ERROR_PULSE_SECONDS := 0.55
 
 enum ExecutionState { RUNNING, SUCCESS, FAILED }
-enum ToolFamily { GENERIC, READ, WRITE, SEARCH, SHELL, WEB, IMAGE, AUDIO }
+enum ToolFamily { GENERIC, READ, WRITE, SEARCH, SHELL, WEB, IMAGE, AUDIO, EDIT, FETCH }
 
 
 class QueuedToolCall extends RefCounted:
@@ -76,18 +81,24 @@ var ended_with_error: bool = false
 var error_pulse: float = 0.0
 ## 0 = rings collapsed at the core, 1 = fully expanded field.
 var field_spread: float = 0.0
-var core: ColorRect
-var core_material := ShaderMaterial.new()
+var core: Stage
+var core_material: ShaderMaterial
+var motion := WhaleMotion.new()
+var orientation := Basis.IDENTITY
+var captions: Node2D
+var planet_positions := PackedVector2Array()
+var label_fade := 0.0
+var swimmer_point := Vector3.ZERO
 var halo := GradientTexture2D.new()
-var limb := GradientTexture2D.new()
 var plasma: Color
 var ice: Color
 var gold: Color
 var burst: ColorRect
 var burst_material := ShaderMaterial.new()
-var nebula: ColorRect
-var nebula_material := ShaderMaterial.new()
+var nebula: NebulaField
 var whale: StarWhalePass
+var stream: Line2D
+var stream_material := ShaderMaterial.new()
 var dust: MultiMeshInstance2D
 var dust_material := ShaderMaterial.new()
 var generation := 0
@@ -96,14 +107,18 @@ var arrival := 0.0
 var dust_time := 0.0
 ## Screen offset of the camera in the central plane. Perspective scales it with depth.
 var camera_pan := Vector2.ZERO
+var frame_fit := 1.0
 
 
-func on_agent_start(_session_id: int) -> void:
+func on_agent_start(session_id: int) -> void:
 	generation += 1
+	motion.reset(session_id)
+	orientation = Basis.IDENTITY
 	elapsed = 0.0
 	dust_time = 0.0
 	arrival = 0.0
 	camera_pan = Vector2.ZERO
+	frame_fit = 1.0
 	closing_spread = 1.0
 	absorb_flash = 0.0
 	completing = false
@@ -220,6 +235,12 @@ func advance_animation(delta: float) -> void:
 				absorb_flash = 1.0
 		var target_orbit := target_orbit_for(node)
 		node.orbit = move_toward(node.orbit, target_orbit, delta * 1.7)
+	var cue := Vector3.ZERO
+	if playing_call != null and active_calls.has(playing_call.id):
+		cue = node_world(active_calls[playing_call.id])
+	motion.advance(delta, cue, launch_kick(), absorb_flash, completion)
+	orientation = camera_orientation(cue)
+	motion.steer(delta, completion, 1.0 / COMPLETE_SECONDS if completing else 0.0, orientation)
 	queue_redraw()
 	pass
 
@@ -284,23 +305,47 @@ func complete_playing_call(result: AgentToolResult) -> void:
 
 func _ready() -> void:
 	super()
-	setup_nebula()
+	nebula = NebulaField.new()
+	add_child(nebula)
 	setup_dust()
 	whale = StarWhalePass.new()
 	whale.show_behind_parent = true
 	add_child(whale)
-	core = ColorRect.new()
-	core.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	core_material.shader = preload("StellarCore.gdshader")
-	core.material = core_material
+	stream = Line2D.new()
+	stream.texture_mode = Line2D.LINE_TEXTURE_STRETCH
+	stream.show_behind_parent = true
+	stream.antialiased = true
+	stream_material.shader = preload("PlasmaTrail.gdshader")
+	stream.material = stream_material
+	add_child(stream)
+	core = Stage.new()
 	add_child(core)
+	core_material = core.light
+	whale.attach(core)
+	captions = Node2D.new()
+	captions.draw.connect(draw_captions)
+	add_child(captions)
 	burst = ColorRect.new()
 	burst.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	burst_material.shader = preload("Starburst.gdshader")
 	burst.material = burst_material
 	add_child(burst)
+	visibility_changed.connect(on_effect_visibility_changed)
 	setup_radial_gradient(halo, [0.0, 0.08, 0.23, 0.55, 1.0], [1.0, 0.75, 0.33, 0.085, 0.0])
-	setup_radial_gradient(limb, [0.0, 0.41, 0.74, 0.9, 0.97, 1.0], [0.0, 0.11, 0.24, 0.8, 0.22, 0.0])
+	pass
+
+
+func on_effect_visibility_changed() -> void:
+	if is_visible_in_tree():
+		queue_redraw()
+	else:
+		core.set_rendering(false)
+		nebula.set_rendering(false)
+		whale.rest()
+		# VisualControl keeps the last effect alive between runs. Relinquish
+		# the full-sized color, depth and MSAA targets while the chat is idle.
+		core.world.size = Vector2i(2, 2)
+		nebula.volume.size = Vector2i(2, 2)
 	pass
 
 
@@ -320,44 +365,50 @@ static func setup_radial_gradient(texture: GradientTexture2D, stops: PackedFloat
 	pass
 
 
-## Tileable noise is a single 16 KiB base level shared by all octaves.
-func setup_nebula() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 57039
-	var data := PackedByteArray()
-	data.resize(128 * 128)
-	for i in data.size():
-		data[i] = rng.randi() & 255
-	var texture := Image.create_from_data(128, 128, false, Image.FORMAT_R8, data)
-	texture.generate_mipmaps()
-	nebula_material.shader = preload("TidalNebula.gdshader")
-	nebula_material.set_shader_parameter("grain", ImageTexture.create_from_image(texture))
-	nebula = ColorRect.new()
-	nebula.show_behind_parent = true
-	nebula.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	nebula.material = nebula_material
-	add_child(nebula)
-	pass
+## Keep the head at the impact site until the ejecta disperse. Subsequent
+## pulses only start once the first jet has cooled.
+func comet_progress(node: ConstellationNode) -> float:
+	if node.state != ExecutionState.RUNNING:
+		return 1.0 - node.settle
+	if playing_seconds < JET_SECONDS:
+		return emission_progress()
+	return fposmod(playing_seconds - JET_SECONDS, 0.88) / 0.88
+
+
+## Position and radiant intensity of the moving point light, in orbit units.
+func comet_light() -> Vector4:
+	if playing_call == null or nodes.is_empty():
+		return Vector4.ZERO
+	var index := (spawn_sequence - 1) % MAX_NODES
+	var node := nodes[index]
+	var outbound := node.state == ExecutionState.RUNNING
+	var t := comet_progress(node)
+	var position_3d := flight_point(node_world(index), t, not outbound)
+	var luminosity := 0.91 * launch_kick() + 0.35 * tool_focus() if outbound else sin(PI * t)
+	return Vector4(position_3d.x, position_3d.y, position_3d.z, luminosity)
 
 
 func sync_nebula(center: Vector2, fade: float) -> void:
-	nebula.size = size
 	nebula.modulate.a = fade
-	nebula_material.set_shader_parameter("source", center / size)
-	nebula_material.set_shader_parameter("scale_xy", size / (orbit_axes() * Vector2(1.12, 1.78)))
-	nebula_material.set_shader_parameter("drift", camera_pan / size * 0.032)
-	nebula_material.set_shader_parameter("clock", elapsed)
-	nebula_material.set_shader_parameter("pulse", launch_kick())
-	nebula_material.set_shader_parameter("flare", maxf(absorb_flash, smoothstep(0.32, 0.64, completion)))
+	nebula.sync_camera(size, center, camera_scale(), camera_pan, orientation, eye_distance())
+	var source := comet_light()
+	nebula.sync_light(elapsed, field_spread, motion.eclipse, source, plasma, ice, gold)
+	var location := core.world_position(Vector3(source.x, source.y, source.z))
+	whale.skin.set_shader_parameter("comet", Vector4(location.x, location.y, location.z, source.w))
+	nebula.detail.set_shader_parameter("pulse", launch_kick())
+	nebula.detail.set_shader_parameter("flare", maxf(absorb_flash, smoothstep(0.32, 0.64, completion)))
 	var wave := -1.0
+	var phase := 0.0
 	if playing_call != null:
 		wave = minf(playing_seconds / 0.76, 1.5)
-	nebula_material.set_shader_parameter("wave", wave)
-	nebula_material.set_shader_parameter("spread", field_spread)
-	nebula_material.set_shader_parameter("azure", plasma)
-	nebula_material.set_shader_parameter("ice", ice)
-	nebula_material.set_shader_parameter("ember", gold)
-	nebula_material.set_shader_parameter("daylight", not ThemeColor.is_dark_theme())
+		if active_calls.has(playing_call.id):
+			var point := node_world(active_calls[playing_call.id])
+			var reach := minf(star_radius() * 3.9, minf(size.x, size.y) * 0.39)
+			nebula.detail.set_shader_parameter("impact_center", (center + project(point, camera_scale())) / size)
+			nebula.detail.set_shader_parameter("impact_scale", size * (1.0 - point.z / eye_distance()) / reach)
+			phase = impact_phase()
+	nebula.detail.set_shader_parameter("impact_phase", phase)
+	nebula.detail.set_shader_parameter("wave", wave)
 	pass
 
 
@@ -366,7 +417,6 @@ func setup_dust() -> void:
 	dust = MultiMeshInstance2D.new()
 	dust.show_behind_parent = true
 	dust_material.shader = preload("OrbitalDust.gdshader")
-	dust_material.set_shader_parameter("perspective", PERSPECTIVE)
 	dust_material.set_shader_parameter("radii", BELT_RADII)
 	dust.material = dust_material
 	var grains := MultiMesh.new()
@@ -397,14 +447,20 @@ func sync_dust(center: Vector2, fade: float) -> void:
 		spread[i] = layer_spread(i + 1, RING_LAYER_COUNT)
 	var density := clampf(minf(extent.x, extent.y) / 230.0, 0.56, maxf(1.35, detail_scale()))
 	dust.multimesh.visible_instance_count = mini(GRAIN_COUNT, int(extent.x * extent.y / 12.0))
-	dust.modulate.a = fade * (0.86 if ThemeColor.is_dark_theme() else 0.67)
+	dust.modulate.a = fade * (0.86 if ThemeColor.is_dark_theme() else 0.67) * (1.0 - 0.31 * motion.eclipse)
+	dust_material.set_shader_parameter("gathering", charge_strength())
+	dust_material.set_shader_parameter("swimmer", swimmer_point)
+	dust_material.set_shader_parameter("heading", motion.heading)
+	dust_material.set_shader_parameter("span", core.world_span(whale.span, swimmer_point.z) if whale.visible else 0.0)
+	dust_material.set_shader_parameter("release", motion.release)
 	dust_material.set_shader_parameter("axes", camera_scale())
+	dust_material.set_shader_parameter("perspective", 1.0 / eye_distance())
 	dust_material.set_shader_parameter("basis_x", basis_x)
 	dust_material.set_shader_parameter("basis_y", basis_y)
 	dust_material.set_shader_parameter("kick", launch_kick())
 	var contact_phase := 0.0
 	if playing_call != null and active_calls.has(playing_call.id):
-		contact_phase = clampf((playing_seconds - CONTACT) / 0.86, 0.0, 1.0)
+		contact_phase = impact_phase()
 		dust_material.set_shader_parameter("contact_point", node_world(active_calls[playing_call.id]))
 	dust_material.set_shader_parameter("contact_phase", contact_phase)
 	dust_material.set_shader_parameter("spread", spread)
@@ -424,10 +480,16 @@ func sync_burst(center: Vector2) -> void:
 	var opening := elapsed / 1.24
 	var closing := (completion - 0.62) / 0.38
 	var phase := closing if closing > 0.0 else opening
+	var glint := whale.visible and motion.release > 0.001 and not completing
+	burst_material.set_shader_parameter("rim_glint", glint)
+	if glint:
+		var direction := center.direction_to(whale.position + whale.tail_anchor)
+		center += direction * star_radius() * 0.94
+		phase = 0.21
 	burst.visible = phase > 0.0 and phase < 1.0
 	if not burst.visible:
 		return
-	var extent := orbit_axes() * 1.13
+	var extent := Vector2(4.0, 2.2) * star_radius() if glint else orbit_axes() * 1.13
 	burst.size = extent * 2.0
 	burst.position = center - extent
 	var tint := ice
@@ -435,22 +497,26 @@ func sync_burst(center: Vector2) -> void:
 		tint = VisualColor.appearance_color(Colors.error) if ended_with_error else gold
 	burst_material.set_shader_parameter("stretch", extent / minf(extent.x, extent.y))
 	burst_material.set_shader_parameter("phase", phase)
-	burst_material.set_shader_parameter("intensity", smoothstep(0.0, 0.12, phase) * 1.35)
-	burst_material.set_shader_parameter("tint", tint)
+	burst_material.set_shader_parameter("intensity", motion.release * 1.4 if glint else smoothstep(0.0, 0.12, phase) * 1.35)
+	burst_material.set_shader_parameter("tint", gold if glint else tint)
 	burst_material.set_shader_parameter("pearl", Color.WHITE if ThemeColor.is_dark_theme() else plasma)
 	pass
 
 
 func _draw() -> void:
-	core.visible = size.x >= 120.0 and size.y >= 120.0
-	nebula.visible = core.visible
-	dust.visible = core.visible
-	if not core.visible:
-		whale.hide()
+	var enough_space := size.x >= 120.0 and size.y >= 120.0
+	nebula.set_rendering(enough_space and completion < 0.995)
+	dust.visible = enough_space
+	captions.visible = enough_space
+	stream.visible = false
+	core.set_rendering(enough_space and completion < 0.78)
+	if not enough_space:
+		whale.rest()
 		burst.hide()
 		return
 	camera_pan = camera_offset()
 	var center := field_center()
+	core.frame_camera(size, center - camera_pan, camera_pan, camera_scale(), orientation, eye_distance())
 	var dark := ThemeColor.is_dark_theme()
 	var base := ThemeColor.accent_theme_color()
 	plasma = VisualColor.appearance_color(Color("489aff").lerp(base, 0.37))
@@ -458,7 +524,7 @@ func _draw() -> void:
 	gold = VisualColor.appearance_color(Color("ffcf83")) if dark else VisualColor.ink_color(Color("ea891b"), 0.0, 1.1, 0.61)
 	var fade := smoothstep(0.0, 0.6, arrival) * (1.0 - smoothstep(0.72, 1.0, completion))
 	var impact := maxf(absorb_flash, core_pulse * 0.5)
-	var radius := star_radius() * (1.0 + launch_kick() * 0.135 + 0.022 * sin(elapsed * 1.8) + impact * 0.055)
+	var radius := star_radius() * (1.0 - charge_strength() * 0.108 + launch_kick() * 0.135 + 0.022 * sin(elapsed * 1.8) + impact * 0.055)
 	radius *= lerpf(0.22, 1.0, 1.0 - pow(1.0 - arrival, 3.0)) * (1.0 - smoothstep(0.53, 0.78, completion))
 	var error := maxf(error_pulse / ERROR_PULSE_SECONDS, completion if ended_with_error else 0.0)
 	var tint := plasma.lerp(gold, smoothstep(0.24, 0.65, completion)).lerp(Colors.error, error)
@@ -470,9 +536,16 @@ func _draw() -> void:
 		target = project(flight_point(point, surface_t), camera_scale()).normalized() * lerpf(0.72, 1.0, nodes[slot].growth)
 	core_material.set_shader_parameter("target", target)
 	core_material.set_shader_parameter("highlight", gold)
-	core.size = Vector2.ONE * radius * 6.0
-	core.position = center - core.size * 0.5
-	core.modulate.a = fade
+	core.place_star(radius, fade)
+	var near_alpha := fade * (1.0 - smoothstep(0.41, 0.73, completion)) * (1.0 - 0.47 * motion.eclipse)
+	core.update_foreground(elapsed, launch_kick(), near_alpha * (1.0 if dark else 0.65), ice, gold)
+	core_material.set_shader_parameter("roll_angle", orientation.x.y * 0.72)
+	core_material.set_shader_parameter("tilt", clampf(orientation.z.y * 0.52, -0.12, 0.16))
+	core_material.set_shader_parameter("eclipse", motion.eclipse)
+	core_material.set_shader_parameter("charge", charge_strength())
+	core_material.set_shader_parameter("exposure", 1.0 - 0.24 * tool_focus() + 0.29 * motion.release)
+	core.composite.set_shader_parameter("daylight", not dark)
+	core.composite.set_shader_parameter("eclipse", motion.eclipse)
 	core_material.set_shader_parameter("clock", elapsed)
 	core_material.set_shader_parameter("energy", impact)
 	core_material.set_shader_parameter("launch", launch_kick())
@@ -482,8 +555,8 @@ func _draw() -> void:
 	core_material.set_shader_parameter("shadow", Color("071531") if dark else Color("eaf8ff"))
 	draw_halo(center, radius * 5.5, tint, (0.48 if dark else 0.16) * fade)
 	sync_nebula(center, fade)
-	sync_dust(center, fade)
 	draw_swimmer(center, fade)
+	sync_dust(center, fade)
 	draw_sky(center, fade)
 	draw_orbits(center, fade)
 	draw_echo(center, radius, tint, fade)
@@ -492,61 +565,53 @@ func _draw() -> void:
 	pass
 
 
-## Emerge on a spiral. On completion the swimmer banks inward along the same
-## orbit, so very short requests can reverse course without teleporting.
+## The unperturbed orbit. The rendered position also includes the camera,
+## transit, banking and the moving target selected by WhaleMotion.
 static func whale_position(time: float, end_phase: float) -> Vector3:
-	var birth := smoothstep(0.12, 2.05, time)
-	var dive := smoothstep(0.04, 0.72, end_phase)
-	var a := 2.74 - time * 0.328 + 0.92 * (1.0 - birth) - 1.18 * dive
-	var point := Vector3(0.655 * cos(a), 0.363 * sin(a) - 0.035 * cos(a), 0.77 * sin(a))
-	return point * birth * (1.0 - dive)
+	return WhaleMotion.orbit(time, end_phase)
 
 
 func draw_swimmer(center: Vector2, fade: float) -> void:
-	var point := whale_position(elapsed, completion)
+	var point := motion.sample(motion.clock, completion, orientation)
+	swimmer_point = point
 	var lens := camera_scale()
 	var pos := center + project(point, lens)
-	var next := whale_position(elapsed + 0.025, completion + 0.025 / COMPLETE_SECONDS)
-	var previous := whale_position(elapsed - 0.025, completion - 0.025 / COMPLETE_SECONDS)
-	var velocity := next - previous
-	var heading := Vector3(velocity.x, -velocity.y, velocity.z)
+	var velocity := motion.heading
+	var heading := Vector3(velocity.x * lens.x / core.unit, -velocity.y * lens.y / core.unit, velocity.z)
 	var extent := orbit_axes()
 	var presence := smoothstep(0.32, 1.76, elapsed) * (1.0 - smoothstep(0.24, 0.70, completion))
-	var span := minf(extent.x, extent.y * 1.71) * 0.59 / (1.0 - point.z * PERSPECTIVE)
+	var span := minf(extent.x, extent.y * 1.71) * (0.56 + 0.072 * motion.eclipse) / (1.0 - point.z / eye_distance())
 	span *= lerpf(0.30, 1.0, presence)
-	var opacity := fade * (0.82 + point.z * 0.19)
-	for i in nodes.size():
-		var distance := pos.distance_to(node_position(i, nodes.size(), center))
-		var clearance := span * (0.46 if nodes[i].state == ExecutionState.RUNNING else 0.32)
-		opacity = minf(opacity, lerpf(0.36, 1.0, smoothstep(clearance * 0.23, clearance, distance)))
+	var opacity := fade * clampf(0.85 + point.z * 0.19 + motion.eclipse * 0.2 - tool_focus() * 0.09, 0.48, 1.0)
 	var track := PackedVector2Array()
 	for i in 45:
 		var delay := i * 0.068
-		var past := whale_position(elapsed - delay, completion - delay / COMPLETE_SECONDS)
+		var past := motion.sample(motion.clock - delay, completion - delay / COMPLETE_SECONDS, orientation)
 		track.append(center + project(past, lens) - pos)
-	whale.swim(pos, heading, span, elapsed, launch_kick(), opacity, presence, track)
+	whale.swim(point, pos, heading, span, motion, opacity, presence, track)
 	pass
 
 
 func draw_tools(center: Vector2, fade: float) -> void:
-	var positions := PackedVector2Array()
-	var order: Array[int] = []
-	var depths := PackedFloat32Array()
+	planet_positions.clear()
+	label_fade = fade
 	var lens := camera_scale()
 	for i in nodes.size():
 		var point := node_world(i)
-		positions.append(center + project(point, lens))
-		depths.append(point.z)
-		order.append(i)
+		planet_positions.append(center + project(point, lens))
 		draw_link(nodes[i], center, point, fade)
 		if nodes[i].state == ExecutionState.RUNNING:
 			draw_impact(center, point, gold, (playing_seconds - CONTACT) / 0.68, fade)
 		elif nodes[i].settle < 1.0:
 			draw_impact(center, point, state_color(nodes[i]), nodes[i].settle, fade * 0.76)
-	order.sort_custom(func(a: int, b: int) -> bool: return depths[a] < depths[b])
-	for i in order:
-		draw_beacon(nodes[i], positions[i], depths[i], fade)
-	draw_labels(center, positions, fade)
+		draw_beacon(i, planet_positions[i], point, fade)
+	captions.queue_redraw()
+	pass
+
+
+func draw_captions() -> void:
+	if planet_positions.size() == nodes.size() and is_visible_in_tree():
+		draw_labels(field_center(), planet_positions, label_fade)
 	pass
 
 
@@ -640,51 +705,116 @@ static func orbit_fraction(orbit: float) -> float:
 ## Each belt has its own orbital plane. Positive Z points toward the camera.
 ## The same two basis vectors also drive the GPU particle projection.
 func orbital_plane(orbit: float) -> Basis:
-	var roll := -0.095 + 0.068 * sin(elapsed * 0.24) + (orbit - 1.0) * 0.028
+	var roll := -0.082 + 0.04 * sin(elapsed * 0.24) + (orbit - 1.0) * 0.028
 	var pitch := 1.01 + 0.04 * sin(elapsed * 0.19 + orbit * 0.3)
 	if orbit < 0.0:
 		roll = 0.34 * cos(elapsed * 0.16)
 		pitch = 1.21 + 0.16 * sin(elapsed * 0.33)
-	return Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, pitch)
+	return orientation * Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, pitch)
 
 
 func orbital_point(angle: float, plane: Basis, radius: float) -> Vector3:
 	return (plane.x * cos(angle) + plane.y * sin(angle)) * radius
 
 
+## Move around the tilted normal, then vary pitch and bank. The orbital phase is
+## unaffected by camera movement, including the dolly into an active call.
+func camera_orientation(cue: Vector3) -> Basis:
+	var travel := 0.46 * sin(elapsed * 0.124) + 0.074 * sin(elapsed * 0.31)
+	var pitch := 0.087 * sin(elapsed * 0.295) + 0.046 * launch_kick()
+	var roll := 0.073 * sin(elapsed * 0.23) - 0.068 * cue.x * launch_kick()
+	var pole := Vector3(-0.068, -0.846, 0.529).normalized()
+	return Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, pitch) * Basis(pole, travel)
+
+
+func eye_distance() -> float:
+	var travel := 0.032 * sin(elapsed * 0.42) + 0.065 * launch_kick() + 0.025 * tool_focus()
+	return (1.0 - travel + 0.052 * completion) / PERSPECTIVE
+
+
 func camera_scale() -> Vector2:
-	return orbit_axes() * Vector2(0.93, 1.61) * (1.0 + 0.044 * launch_kick())
+	return orbit_axes() * Vector2(0.92, 1.61) * (frame_fit / (PERSPECTIVE * eye_distance()))
+
+
+func emission_progress() -> float:
+	return smoothstep(0.125, CONTACT, playing_seconds)
+
+
+func impact_phase() -> float:
+	return clampf((playing_seconds - CONTACT) / IMPACT_SECONDS, 0.0, 1.0)
+
+
+func charge_strength() -> float:
+	if playing_call == null:
+		return 0.0
+	return smoothstep(0.0, 0.14, playing_seconds) * (1.0 - smoothstep(0.15, 0.32, playing_seconds))
+
+
+func tool_focus() -> float:
+	if playing_call == null:
+		return 0.0
+	var release := 1.0
+	if result_hold_seconds > 0.0:
+		release = smoothstep(0.04, RESULT_HOLD_SECONDS, result_hold_seconds)
+	return smoothstep(0.14, 0.51, playing_seconds) * release
 
 
 func launch_kick() -> float:
 	if playing_call == null:
 		return 0.0
-	return smoothstep(0.10, 0.32, playing_seconds) * (1.0 - smoothstep(0.32, 0.86, playing_seconds))
+	return smoothstep(0.10, 0.32, playing_seconds) * (1.0 - smoothstep(0.32, JET_SECONDS, playing_seconds))
 
 
 func camera_offset() -> Vector2:
-	var motion := Vector2(sin(elapsed * 0.22) * 0.012, sin(elapsed * 0.31) * 0.015)
-	if playing_call != null and active_calls.has(playing_call.id):
-		var point := node_world(active_calls[playing_call.id])
-		motion -= Vector2(point.x, point.y * 1.6) * 0.082 * launch_kick()
-	# Intersect the allowed camera translations for every visible beacon. Solve
-	# in the central plane because each projected point has a different magnification.
+	var drift := Vector2(sin(elapsed * 0.22) * 0.024, sin(elapsed * 0.31) * 0.021)
+	if playing_call != null:
+		var recoil := maxf(playing_seconds - CONTACT, 0.0)
+		drift += Vector2(sin(recoil * 45.0), sin(recoil * 36.0)) * 0.009 * exp(-recoil * 12.0)
+	if playing_call != null and not nodes.is_empty():
+		var point := node_world((spawn_sequence - 1) % MAX_NODES)
+		drift -= Vector2(point.x, point.y * 1.6) * (0.116 * launch_kick() + 0.065 * tool_focus())
+	# Intersect all pan intervals. For opposing planets that cannot both fit,
+	# solve the pairwise framing inequalities before clamping the translation.
+	frame_fit = 1.0
 	var axes := orbit_axes()
 	var lens := camera_scale()
-	var offset := axes * motion
 	var half := field_half()
+	var lower := PackedVector2Array()
+	var upper := PackedVector2Array()
+	var offsets := PackedVector2Array()
+	var lo := -half
+	var hi := half
 	for i in nodes.size():
-		var p := node_world(i)
-		var inverse_zoom := 1.0 - p.z * PERSPECTIVE
-		var padding := beacon_radius(nodes[i], p.z) * 1.4 + 2.0
+		var point := node_world(i)
+		var inverse_zoom := 1.0 - point.z / eye_distance()
+		var padding := beacon_radius(nodes[i], point.z) * 1.22 + 2.0
 		var limit := (half - Vector2.ONE * padding) * inverse_zoom
-		var origin := Vector2.DOWN * axes.y * 0.23 * inverse_zoom - Vector2(p.x, p.y) * lens
-		offset = offset.clamp(origin - limit, origin + limit)
-	return offset
+		var origin := Vector2.DOWN * axes.y * 0.23 * inverse_zoom
+		var offset := Vector2(point.x, point.y) * lens
+		lo = lo.max(origin - limit - offset)
+		hi = hi.min(origin + limit - offset)
+		lower.append(origin - limit)
+		upper.append(origin + limit)
+		offsets.append(offset)
+	if lo.x > hi.x or lo.y > hi.y:
+		for i in nodes.size():
+			for j in nodes.size():
+				var gap := offsets[j] - offsets[i]
+				var available := upper[j] - lower[i]
+				if gap.x > 0.0:
+					frame_fit = minf(frame_fit, available.x / gap.x)
+				if gap.y > 0.0:
+					frame_fit = minf(frame_fit, available.y / gap.y)
+		lo = -half
+		hi = half
+		for i in nodes.size():
+			lo = lo.max(lower[i] - offsets[i] * frame_fit)
+			hi = hi.min(upper[i] - offsets[i] * frame_fit)
+	return (axes * drift).clamp(lo, hi.max(lo))
 
 
 func project(point: Vector3, scale_xy: Vector2) -> Vector2:
-	var lens := 1.0 / (1.0 - point.z * PERSPECTIVE)
+	var lens := 1.0 / (1.0 - point.z / eye_distance())
 	return Vector2(point.x, point.y) * scale_xy * lens + camera_pan * (lens - 1.0)
 
 
@@ -748,9 +878,11 @@ func state_color(node: ConstellationNode) -> Color:
 
 ## A ballistic arc in camera space. Near-side calls rise towards the viewer,
 ## distant calls bend sideways so their approach still clears the stellar limb.
-static func flight_point(destination: Vector3, t: float) -> Vector3:
-	var bend := Vector3(destination.y, -destination.x, 0.48)
-	return destination * t + bend * (0.63 * t * (1.0 - t))
+static func flight_point(destination: Vector3, t: float, returning: bool = false) -> Vector3:
+	var bend := Vector3(destination.y, -destination.x, 0.69)
+	if returning:
+		bend = Vector3(-destination.y, destination.x, 0.28) * 0.85
+	return destination * t + bend * (0.84 * t * (1.0 - t))
 
 
 func draw_link(node: ConstellationNode, center: Vector2, destination: Vector3, fade: float) -> void:
@@ -759,29 +891,49 @@ func draw_link(node: ConstellationNode, center: Vector2, destination: Vector3, f
 		return
 	var color := state_color(node)
 	var running := node.state == ExecutionState.RUNNING
-	var launch := smoothstep(0.10, CONTACT, playing_seconds) if running else 1.0
+	var launch := emission_progress() if running else 1.0
+	if running and charge_strength() > 0.01:
+		draw_charge(center, destination, color, fade)
 	if launch < 0.005:
 		return
 	var points := PackedVector2Array()
 	var alpha := fade * (1.0 - node.settle * 0.81)
 	for i in range(CURVE_STEPS + 1):
 		var t := i * launch / CURVE_STEPS
-		points.append(center + project(flight_point(destination, t), lens))
+		points.append(center + project(flight_point(destination, t, not running), lens))
 	draw_polyline(points, VisualColor.stroke(color, 0.64 * alpha), 1.15, true)
 	if not running and node.settle >= 1.0:
 		return
 	var charge := launch_kick() if running else 1.0 - node.settle
-	var head := 1.0 - node.settle
-	if running:
-		head = launch if playing_seconds < CONTACT else fposmod(playing_seconds - CONTACT, 0.88) / 0.88
+	var head := comet_progress(node)
 	draw_polyline(points, Color(color, 0.08 * alpha), 5.0, true)
-	draw_filaments(center, destination, lens, launch, charge, color, alpha)
+	draw_filaments(center, destination, lens, launch, charge, color, alpha, not running)
 	draw_comet(center, destination, lens, head, running, color, fade)
 	pass
 
 
+## Streamers collapse toward the magnetic pole before the main flare departs.
+func draw_charge(center: Vector2, destination: Vector3, color: Color, fade: float) -> void:
+	var v := project(destination, camera_scale()).normalized()
+	var power := charge_strength()
+	var radius := star_radius()
+	var target := center + v * radius
+	for i in 32:
+		var angle := i * GOLDEN_ANGLE + playing_seconds * 4.2
+		var reach := radius * (0.21 + 0.62 * fposmod(i * 0.618, 1.0))
+		var f := 1.0 - smoothstep(0.02, 0.22, playing_seconds)
+		var ray := Vector2.from_angle(angle)
+		var point := target + ray * reach * (0.08 + f)
+		var tail := target + ray.rotated(-0.12) * reach * (0.32 + f)
+		draw_line(tail, point, Color(color, power * fade * 0.72), detail_scale(), true)
+		if i % 4 == 0:
+			draw_spark(point, color, 4.0 * detail_scale(), power * fade)
+	draw_halo(target, radius * 1.35, color, power * fade)
+	pass
+
+
 ## Two strands wind around the path. Their distance and brightness taper at both ends.
-func draw_filaments(center: Vector2, destination: Vector3, lens: Vector2, launch: float, power: float, color: Color, fade: float) -> void:
+func draw_filaments(center: Vector2, destination: Vector3, lens: Vector2, launch: float, power: float, color: Color, fade: float, returning: bool) -> void:
 	var axis := destination.normalized()
 	var side := axis.cross(Vector3.BACK).normalized()
 	var up := side.cross(axis)
@@ -793,7 +945,7 @@ func draw_filaments(center: Vector2, destination: Vector3, lens: Vector2, launch
 			var phase := t * TAU * 1.6 - elapsed * 7.0 + PI * strand
 			var radius := sin(t * PI) * (0.012 + 0.036 * power)
 			var twist := side * cos(phase) + up * sin(phase)
-			var pos := flight_point(destination, t) + twist * radius
+			var pos := flight_point(destination, t, returning) + twist * radius
 			points.append(center + project(pos, lens))
 			var brightness := (0.19 + power * 0.6) * (0.73 + 0.27 * twist.z)
 			colors.append(Color(color, brightness * fade))
@@ -810,8 +962,8 @@ func draw_filaments(center: Vector2, destination: Vector3, lens: Vector2, launch
 			var direction := side * cos(a) + up * sin(a)
 			var spread := (0.018 + 0.086 * lag) * sin(PI * t) * (0.55 + 0.44 * sin(i * 4.9))
 			var offset := direction * spread
-			var tip := center + project(flight_point(destination, t) + offset, lens)
-			var tail := center + project(flight_point(destination, maxf(t - 0.045 * power, 0.0)) + offset * 1.18, lens)
+			var tip := center + project(flight_point(destination, t, returning) + offset, lens)
+			var tail := center + project(flight_point(destination, maxf(t - 0.045 * power, 0.0), returning) + offset * 1.18, lens)
 			var spark := fade * power * smoothstep(0.0, 0.05, lag) * (1.0 - lag)
 			draw_line(tail, tip, VisualColor.stroke(color, spark * 0.72), 1.0 + 0.52 * direction.z, true)
 			if i % 6 == 2:
@@ -822,8 +974,8 @@ func draw_filaments(center: Vector2, destination: Vector3, lens: Vector2, launch
 func draw_comet(center: Vector2, destination: Vector3, lens: Vector2, head: float, outbound: bool, color: Color, fade: float) -> void:
 	var hot := color.lerp(Color.WHITE, 0.76) if ThemeColor.is_dark_theme() else color.darkened(0.23)
 	var power := launch_kick() if outbound else 0.65
-	var tip := flight_point(destination, head)
-	var size_factor := detail_scale() / (1.0 - tip.z * PERSPECTIVE)
+	var tip := flight_point(destination, head, not outbound)
+	var size_factor := detail_scale() / (1.0 - tip.z / eye_distance())
 	var points := PackedVector2Array()
 	var colors := PackedColorArray()
 	for i in 33:
@@ -831,12 +983,23 @@ func draw_comet(center: Vector2, destination: Vector3, lens: Vector2, head: floa
 		var t := head + (-1.0 if outbound else 1.0) * age * 0.44
 		if t < 0.0 or t > 1.0:
 			break
-		var pos := center + project(flight_point(destination, t), lens)
+		var pos := center + project(flight_point(destination, t, not outbound), lens)
 		points.append(pos)
 		colors.append(Color(hot.lerp(color, age), fade * pow(1.0 - age, 2.0)))
 	if points.size() < 2:
 		return
-	var span := (5.0 + 9.0 * power) * size_factor
+	var span := (5.5 + 12.0 * power) * size_factor
+	if power > 0.06:
+		stream.visible = true
+		stream.width = span * 2.7
+		var path := points.duplicate()
+		path.reverse()
+		stream.points = path
+		stream.modulate.a = fade * smoothstep(0.05, 0.46, power)
+		stream_material.set_shader_parameter("warm", color)
+		stream_material.set_shader_parameter("pearl", hot)
+		stream_material.set_shader_parameter("clock", elapsed)
+		stream_material.set_shader_parameter("energy", power)
 	draw_polyline(points, Color(color, 0.07 * fade), span * 1.2, true)
 	draw_polyline_colors(points, colors, span * 0.37, true)
 	draw_halo(points[0], span * 4.5, color, fade)
@@ -880,31 +1043,9 @@ func draw_impact(center: Vector2, destination: Vector3, color: Color, phase: flo
 
 
 func beacon_radius(node: ConstellationNode, depth: float) -> float:
-	var radius := minf(star_radius() * 0.46, 25.0 * detail_scale())
+	var live := 1.0 - node.settle
+	var radius := minf(star_radius() * 0.48, (30.0 + 9.0 * live) * detail_scale())
 	return radius * (1.0 - node.settle * 0.35) / (1.0 - depth * lerpf(0.40, 0.56, node.settle))
-
-
-## A shaded limb on the star-facing side keeps the glyph legible through the orbit.
-func draw_lit_sphere(pos: Vector2, radius: float, color: Color, alpha: float) -> void:
-	var direction := pos.direction_to(field_center())
-	var surface := Colors.deep_surface.lerp(color, 0.055)
-	draw_circle(pos, radius, Color(surface, alpha), true, -1, true)
-	var box := Rect2(pos - Vector2.ONE * radius, Vector2.ONE * radius * 2.0)
-	draw_texture_rect(limb, box, false, Color(color, alpha * 0.23))
-	var angle := direction.angle()
-	for i in 8:
-		var fraction := i / 8.0
-		var span := 1.42 - 0.63 * fraction
-		var strength := pow(1.0 - fraction, 2.0)
-		draw_arc(pos, radius * (0.965 - 0.042 * i), angle - span, angle + span, 32, Color(color, 0.45 * strength * alpha), radius * 0.065, true)
-	draw_arc(pos, radius, 0, TAU, 60, Color(color, 0.52 * alpha), 1.25, true)
-	draw_arc(pos, radius, angle - 1.1, angle + 1.1, 32, Color(color, alpha), 1.85, true)
-	draw_halo(pos + direction * radius * 0.93, radius * 0.96, color, 0.48 * alpha)
-	var shine := pos + direction.rotated(0.38) * radius * 0.77
-	var glint := color.lerp(Color.WHITE, 0.86) if ThemeColor.is_dark_theme() else color.darkened(0.28)
-	draw_halo(shine, radius * 0.39, glint, 0.72 * alpha)
-	draw_arc(pos, radius * 0.77, angle + 0.19, angle + 0.48, 10, Color(glint, 0.81 * alpha), maxf(1.0, radius * 0.045), true)
-	pass
 
 
 ## A local echo identifies the type of call even while the label is fading in.
@@ -922,7 +1063,7 @@ func draw_signature(node: ConstellationNode, pos: Vector2, radius: float, color:
 				var angle := polar + t * TAU * 0.6 + i * PI * 0.5
 				draw_arc(pos, reach, angle, angle + 0.72, 24, ink, 1.35, true)
 				draw_spark(pos + Vector2.from_angle(angle + 0.72) * reach, color, 4.5, ink.a)
-		ToolFamily.WEB, ToolFamily.GENERIC:
+		ToolFamily.WEB, ToolFamily.FETCH, ToolFamily.GENERIC:
 			for arm in 3:
 				var ring := PackedVector2Array()
 				for i in 49:
@@ -944,7 +1085,7 @@ func draw_signature(node: ConstellationNode, pos: Vector2, radius: float, color:
 			var beam := Vector2(reach * 0.79, 0.0)
 			var scan := pos + Vector2.DOWN * (t - 0.5) * reach * 1.4
 			draw_line(scan - beam, scan + beam, ink, 1.5, true)
-		ToolFamily.WRITE:
+		ToolFamily.WRITE, ToolFamily.EDIT:
 			for i in 2:
 				var points := PackedVector2Array()
 				for j in 42:
@@ -956,7 +1097,9 @@ func draw_signature(node: ConstellationNode, pos: Vector2, radius: float, color:
 	pass
 
 
-func draw_beacon(node: ConstellationNode, pos: Vector2, depth: float, fade: float) -> void:
+func draw_beacon(index: int, pos: Vector2, point: Vector3, fade: float) -> void:
+	var depth := point.z
+	var node := nodes[index]
 	var running := node.state == ExecutionState.RUNNING
 	var failed := node.state == ExecutionState.FAILED
 	var color := state_color(node)
@@ -975,23 +1118,30 @@ func draw_beacon(node: ConstellationNode, pos: Vector2, depth: float, fade: floa
 	draw_halo(pos, radius * 4.8, color, alpha * (0.66 if running else 0.36))
 	if running:
 		draw_signature(node, pos, radius, color, alpha)
-	draw_lit_sphere(pos, radius, color, alpha)
+	var center := focus_position(point, pos, radius, node.settle)
+	core.place_planet(index, center, radius, node.family, node.sequence, elapsed, color, tool_focus() if running else 0.0, alpha, failed)
 	if running:
 		for i in 3:
 			var angle := elapsed * 1.5 + i * TAU / 3.0
 			draw_arc(pos, radius * 1.32, angle, angle + 1.25, 25, Color(color, alpha), 1.8, true)
 	elif node.settle < 1.0:
 		draw_arc(pos, radius * (1.0 + node.settle * 2.3), 0, TAU, 60, Color(color, alpha * (1.0 - node.settle)), 1.5, true)
-	if radius > 7.0:
-		if failed:
-			for sign_x in [-1, 1]:
-				var arm := Vector2(sign_x, 1.0) * radius * 0.36
-				draw_line(pos - arm, pos + arm, Color(color, alpha), 1.7, true)
-		else:
-			draw_family_motif(pos, radius, node.family, color, alpha)
-	else:
-		draw_circle(pos, radius * 0.42, Color(color, alpha), true, -1, true)
 	pass
+
+
+## When the whale crosses the active planet, bring the planet forward along
+## its viewing ray. Settled planets stay in orbit and can be occluded.
+func focus_position(point: Vector3, pos: Vector2, radius: float, settle: float) -> Vector3:
+	if settle >= 1.0 or not whale.visible:
+		return point
+	var gap := whale.position.distance_to(pos) - radius
+	var approach := 1.0 - smoothstep(0.65 * whale.span, 0.92 * whale.span, gap)
+	var front := swimmer_point.z + 0.68 * whale.swimmer.scale.x
+	if approach <= 0.0 or front <= point.z:
+		return point
+	var eye := -camera_pan / camera_scale()
+	var shift := (front - point.z) / (eye_distance() - point.z)
+	return point.lerp(Vector3(eye.x, eye.y, eye_distance()), shift * approach * (1.0 - smoothstep(0.18, 1.0, settle)))
 
 
 ## Keep a name on the same side while the orbit moves. In a crowded window a
@@ -1052,50 +1202,8 @@ func draw_labels(center: Vector2, positions: PackedVector2Array, fade: float) ->
 func draw_caption(pos: Vector2, text: String, font: Font, font_size: int, color: Color, limit: float) -> void:
 	var width := minf(limit, size.x - 12.0)
 	var origin := Vector2(clampf(pos.x - width * 0.5, 6.0, size.x - width - 6.0), pos.y).round()
-	draw_string_outline(font, origin, text, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, 4, Color(Colors.app_background, color.a))
-	draw_string(font, origin, text, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, color)
-	pass
-
-
-func draw_family_motif(center: Vector2, radius: float, family: ToolFamily, color: Color, alpha: float) -> void:
-	var ink := Color(color, alpha)
-	var width := clampf(radius * 0.095, 1.0, maxf(2.0, detail_scale() * 1.65))
-	var r := radius * 0.53
-	match family:
-		ToolFamily.READ:
-			draw_rect(Rect2(center - Vector2(0.76, 1) * r, Vector2(1.52, 2) * r), ink, false, width, true)
-			for line in 2:
-				var start := center + Vector2(-0.38, -0.32 + line * 0.58) * r
-				draw_line(start, start + Vector2.RIGHT * r * (0.77 if line == 0 else 0.52), ink, width, true)
-		ToolFamily.WRITE:
-			var pencil := PackedVector2Array([Vector2(-0.94, 0.94), Vector2(-0.76, 0.26), Vector2(0.48, -0.98), Vector2(0.98, -0.48), Vector2(-0.26, 0.76), Vector2(-0.94, 0.94)])
-			draw_polyline(Transform2D(0.0, Vector2.ONE * r, 0.0, center) * pencil, ink, width, true)
-			draw_line(center + Vector2(0.08, 0.94) * r, center + Vector2(1, 0.94) * r, ink, width, true)
-		ToolFamily.SEARCH:
-			draw_arc(center - Vector2.ONE * r * 0.2, r * 0.73, 0.0, TAU, 32, ink, width, true)
-			draw_line(center + Vector2.ONE * r * 0.32, center + Vector2.ONE * r, ink, width * 1.25, true)
-		ToolFamily.SHELL:
-			var tip := center + Vector2.LEFT * r * 0.16
-			draw_polyline(PackedVector2Array([tip - Vector2.ONE * r * 0.67, tip, tip + Vector2(-1, 1) * r * 0.67]), ink, width, true)
-			draw_line(center + Vector2(0.08, 0.67) * r, center + Vector2(1, 0.67) * r, ink, width, true)
-		ToolFamily.WEB:
-			draw_arc(center, r, 0.0, TAU, 36, ink, width, true)
-			var meridian := PackedVector2Array()
-			for i in 33:
-				meridian.append(center + Vector2.from_angle(i * TAU / 32.0) * r * Vector2(0.43, 1))
-			draw_polyline(meridian, ink, width * 0.85, true)
-			draw_line(center - Vector2.RIGHT * r, center + Vector2.RIGHT * r, ink, width, true)
-		ToolFamily.IMAGE:
-			draw_rect(Rect2(center - Vector2(1, 0.8) * r, Vector2(2, 1.6) * r), ink, false, width, true)
-			draw_circle(center + Vector2(0.47, -0.31) * r, r * 0.17, ink, true, -1, true)
-			draw_polyline(PackedVector2Array([center + Vector2(-0.94, 0.41) * r, center - Vector2.ONE * r * 0.28, center + Vector2(0.78, 0.78) * r]), ink, width, true)
-		ToolFamily.AUDIO:
-			for bar in 5:
-				var x := center.x + r * (bar - 2) * 0.45
-				var h := r * (0.32 + 0.62 * absf(sin(elapsed * 4.0 + bar)))
-				draw_line(Vector2(x, center.y - h), Vector2(x, center.y + h), ink, width, true)
-		_:
-			draw_spark(center, color, r * 1.24, alpha)
+	captions.draw_string_outline(font, origin, text, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, 4, Color(Colors.app_background, color.a))
+	captions.draw_string(font, origin, text, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, color)
 	pass
 
 
@@ -1136,11 +1244,15 @@ static func tool_family(tool_name: String) -> int:
 		return ToolFamily.IMAGE
 	if "audio" in normalized or "speech" in normalized or "voice" in normalized or "transcri" in normalized:
 		return ToolFamily.AUDIO
-	if "web" in normalized or "fetch" in normalized or "http" in normalized:
+	if "fetch" in normalized or "http" in normalized:
+		return ToolFamily.FETCH
+	if "web" in normalized:
 		return ToolFamily.WEB
 	if "read" in normalized or "list" in normalized or "glob" in normalized:
 		return ToolFamily.READ
-	if "write" in normalized or "edit" in normalized or "create" in normalized:
+	if "edit" in normalized or "patch" in normalized:
+		return ToolFamily.EDIT
+	if "write" in normalized or "create" in normalized:
 		return ToolFamily.WRITE
 	if "search" in normalized or "find" in normalized or "grep" in normalized:
 		return ToolFamily.SEARCH

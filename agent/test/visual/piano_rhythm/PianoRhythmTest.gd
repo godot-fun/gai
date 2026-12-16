@@ -233,3 +233,238 @@ func glyph_bottom_clears_stems_and_dynamics_test() -> void:
 	with_dynamic.dynamic_mark = "p"
 	assert(MusicNotationRenderer.glyph_bottom(with_dynamic) > MusicNotationRenderer.glyph_bottom(up_stem))
 	pass
+
+
+func resize_keeps_flight_time_and_impact_anchor_test() -> void:
+	var effect := PianoRhythm.new()
+	effect.size = Vector2(1280, 720)
+	var note := effect.spawn_note(12, effect.NoteKind.ANSWER, "", "半途改变窗口大小。")
+	var time := effect.rise_seconds_for_weight(note.weight)
+	effect.advance_animation(time * 0.45)
+	var height := (note.y - effect.hit_y()) / effect.staff.span.y
+	effect.size = Vector2(720, 480)
+	effect.advance_animation(0.0)
+	assert(is_equal_approx(height, (note.y - effect.hit_y()) / effect.staff.span.y))
+	effect.advance_animation(time * 0.54)
+	assert(note.state == effect.NoteState.RISING)
+	effect.advance_animation(time * 0.02)
+	assert(note.state == effect.NoteState.HIT)
+	effect.size = Vector2(2560, 1440)
+	effect.advance_animation(0.0)
+	assert(note.visual.position.is_equal_approx(Vector2(effect.key_center_for_lane(12), effect.hit_y())))
+	assert(effect.staff.marks.size() == 1)
+	effect.free()
+	pass
+
+
+func large_windows_scale_the_score_and_limit_the_surface_test() -> void:
+	var effect := PianoRhythm.new()
+	effect.size = Vector2(1920, 1080)
+	effect.ensure_layout()
+	var height := effect.hit_y()
+	var unit := effect.staff.unit
+	effect.size = Vector2(3840, 1080)
+	effect.ensure_layout()
+	assert(is_equal_approx(effect.hit_y(), height))
+	effect.size = Vector2(3840, 2160)
+	effect.ensure_layout()
+	assert(effect.hit_y() > height * 1.65)
+	assert(effect.staff.unit > unit * 1.65)
+	var pixels := effect.stage.surface.size
+	assert(pixels == Vector2i(3200, 1800))
+	var center := Vector2(effect.key_center_for_lane(8), effect.hit_y())
+	assert((center * effect.stage.canvas.scale).is_equal_approx(center * Vector2(pixels) / effect.size))
+	effect.free()
+	pass
+
+
+func dense_phrase_uses_distinct_lanes_and_bounded_history_test() -> void:
+	var effect := PianoRhythm.new()
+	effect.size = Vector2(1280, 720)
+	var occupied := {}
+	for i in PianoRhythm.MAX_NOTES:
+		var note := effect.request_note(effect.NoteKind.ANSWER)
+		assert(not occupied.has(note.lane))
+		occupied[note.lane] = true
+	effect.advance_animation(2.0)
+	assert(effect.staff.marks.size() <= effect.staff.MARK_COUNT)
+	assert(effect.staff.strikes.size() == effect.staff.STRIKE_COUNT)
+	effect.advance_animation(effect.staff.MARK_LIFE + 0.1)
+	assert(effect.notes.is_empty() and effect.staff.marks.is_empty())
+	assert(effect.key_glows.max() == 0.0)
+	effect.free()
+	pass
+
+
+func caption_bounds_and_collision_test() -> void:
+	var effect := PianoRhythm.new()
+	effect.size = Vector2(720, 480)
+	var start := Vector2(0.0, effect.hit_y())
+	effect.spawn_floating_line("一段很长的文字".repeat(500), start, Color.WHITE)
+	effect.spawn_floating_line("Same space", start, Color.WHITE)
+	effect.spawn_floating_line("The far side", Vector2(effect.size.x, start.y), Color.WHITE)
+	assert(effect.floating_lines.size() == 2)
+	assert(effect.floating_lines[0].text.ends_with("…"))
+	for line in effect.floating_lines:
+		assert(line.position.x - 0.5 * line.width >= 0.0)
+		assert(line.position.x + 0.5 * line.width <= effect.size.x)
+	effect.advance_animation(0.35)
+	effect.spawn_floating_line("Clear now", start, Color.WHITE)
+	assert(effect.floating_lines.size() == 3)
+	effect.free()
+	pass
+
+
+func resize_reflows_caption_without_restarting_it_test() -> void:
+	var effect := PianoRhythm.new()
+	effect.size = Vector2(1920, 1080)
+	var start := Vector2(effect.size.x * 0.33, effect.hit_y())
+	effect.spawn_floating_line("月光落在琴键上。".repeat(8), start, Color.WHITE)
+	effect.advance_animation(0.54)
+	var line := effect.floating_lines[0]
+	var old_width := line.width
+	var progress := line.age / line.life
+	effect.size = Vector2(580, 480)
+	effect.advance_animation(0.0)
+	assert(effect.floating_lines.size() == 1)
+	assert(line == effect.floating_lines[0] and line.width < old_width)
+	assert(is_equal_approx(line.age / line.life, progress))
+	assert(is_equal_approx(line.position.x, effect.size.x * 0.33))
+	assert(line.position.y < effect.hit_y())
+	effect.free()
+	pass
+
+
+func short_tool_changes_the_flying_chord_once_test() -> void:
+	var effect := PianoRhythm.new()
+	effect.size = Vector2(1280, 720)
+	effect.on_tool_execution_start(4, "fast", "read_file", {})
+	var note := effect.notes[0]
+	effect.advance_animation(0.07)
+	effect.on_tool_execution_end(4, "fast", "read_file", AgentToolResult.error("failed"))
+	assert(effect.notes.size() == 1 and effect.notes[0] == note)
+	assert(not note.sustained and note.kind == effect.NoteKind.TOOL_FAILED)
+	effect.advance_animation(0.75)
+	assert(note.state == effect.NoteState.HIT and effect.staff.marks.size() == 1)
+	assert(not note.visual.held)
+	effect.free()
+	pass
+
+
+func sustained_tools_are_scoped_by_session_and_call_test() -> void:
+	var effect := PianoRhythm.new()
+	effect.size = Vector2(1280, 720)
+	effect.on_tool_execution_start(1, "shared", "read", {})
+	effect.on_tool_execution_start(2, "shared", "read", {})
+	var first := effect.notes[0]
+	var second := effect.notes[1]
+	effect.advance_animation(2.0)
+	effect.advance_animation(8.0)
+	assert(first.visual.held and second.visual.held)
+	assert(first.visual.burst == null and second.visual.burst == null)
+	assert(effect.keyboard.voices[second.lane].a > 0.0)
+	effect.on_session_detached(1)
+	effect.advance_animation(0.01)
+	assert(effect.notes.size() == 1 and effect.notes[0] == second)
+	effect.on_tool_execution_end(2, "shared", "read", AgentToolResult.ok("ok"))
+	assert(not second.sustained and not second.visual.held)
+	assert(second.kind == effect.NoteKind.TOOL_SUCCESS and second.visual.burst != null)
+	assert(effect.key_glows[second.lane] == 1.0)
+	effect.advance_animation(PianoRhythm.HIT_LINGER_SECONDS + 0.1)
+	assert(effect.notes.is_empty())
+	effect.free()
+	pass
+
+
+func overlapping_tools_leave_room_for_transcript_test() -> void:
+	var effect := PianoRhythm.new()
+	effect.size = Vector2(1280, 720)
+	for i in PianoRhythm.MAX_SUSTAIN + 3:
+		effect.on_tool_execution_start(5, str(i), "read", {})
+	effect.advance_animation(2.0)
+	effect.advance_animation(2.0)
+	assert(effect.notes.size() == PianoRhythm.MAX_SUSTAIN)
+	var note := effect.request_note(effect.NoteKind.ANSWER, "", "Room for one more.")
+	assert(note != null)
+	effect.free()
+	pass
+
+
+func streaming_fragments_only_drive_the_swell_test() -> void:
+	var effect := PianoRhythm.new()
+	effect.size = Vector2(1280, 720)
+	effect.on_agent_start(10)
+	effect.on_message_update(10, "A fragment in progress", OpenAiClient.STREAM_KIND_CONTENT)
+	effect.advance_animation(0.05)
+	assert(effect.notes.is_empty() and effect.swell > 0.0)
+	effect.advance_animation(1.0)
+	assert(is_zero_approx(effect.swell))
+	effect.free()
+	pass
+
+
+func editor_protection_preserves_pitch_and_flight_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var host := VisualControl.new()
+	tree.root.add_child(host)
+	host.size = Vector2(1600, 960)
+	var effect := PianoRhythm.new()
+	host.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.set_process(false)
+	effect.on_agent_start(1)
+	assert(AgentEvents.events.chat_input_height_changed.is_connected(effect.stage.on_chat_input_height_changed))
+	assert(effect.captions.top >= AgentLayout.toolbar_height)
+	var lane := 16
+	var note := effect.spawn_note(lane, effect.NoteKind.ANSWER)
+	effect.advance_animation(0.35)
+	var before := note.visual.position
+	effect.stage.on_chat_input_height_changed(345.0)
+	effect.advance_animation(0.0)
+	assert(is_equal_approx(effect.stage.paint.get_shader_parameter(&"safe_edge"), 615.0 / 960.0))
+	assert(note.visual.position.is_equal_approx(before))
+	effect.stage.on_chat_input_height_changed(0.0)
+	assert(is_equal_approx(effect.stage.paint.get_shader_parameter(&"safe_edge"), (960.0 - effect.BOTTOM_SAFE_SPACE) / 960.0))
+	var start := Vector2(effect.key_center_for_lane(lane), effect.hit_y())
+	effect.spawn_floating_line("Over the keys.", start, Color.WHITE)
+	assert(effect.floating_lines.size() == 1)
+	var line := effect.floating_lines[0]
+	assert(start.y - line.life * effect.captions.speed - line.font_size >= effect.captions.top)
+	host.free()
+	pass
+
+
+## Exercise the same stop/restart ordering as a queued run in VisualControl.
+func new_run_interrupts_the_coda_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var host := VisualControl.new()
+	tree.root.add_child(host)
+	var effect := PianoRhythm.new()
+	host.current_effect = effect
+	host.add_child(effect)
+	effect.set_process(false)
+	effect.set_visual_visible(true, false)
+	effect.on_agent_start(17)
+	assert(effect.stage.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(effect.stage.surface.gui_disable_input)
+	effect.on_tool_execution_start(17, "first", "read", {})
+	host.on_session_stop(17, "")
+	effect.advance_animation(0.63)
+	assert(effect.ending and effect.staff.marks.size() == 1)
+	host.on_agent_start(18)
+	assert(effect.visible and not effect.ending and is_zero_approx(effect.coda_time))
+	assert(effect.notes.is_empty() and effect.staff.marks.is_empty())
+	effect.advance_animation(PianoRhythm.CODA_SECONDS)
+	assert(effect.visible and not host.finishing and effect.fade_tween == null)
+	effect.strike(effect.spawn_note(23, effect.NoteKind.ANSWER))
+	assert(effect.staff.visible and effect.staff.marks.size() == 1)
+	host.on_session_stop(18, "error")
+	effect.advance_animation(PianoRhythm.CODA_SECONDS)
+	assert(effect.failed and not effect.ending and effect.fade_tween != null)
+	assert(not effect.staff.visible and effect.staff.marks.is_empty())
+	host.on_agent_start(19)
+	assert(effect.staff.visible and not effect.failed and effect.visible)
+	host.free()
+	pass

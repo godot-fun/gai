@@ -63,7 +63,7 @@ static func glyph_bottom(note: Note) -> float:
 	var stem_up := stem_points_up(steps)
 	var bottom := -float(steps[0]) * STEP + SPACE * 0.5
 	if note.duration != Duration.WHOLE and not stem_up:
-		bottom = -float(steps[steps.size() - 1]) * STEP + STEM_LENGTH + SPACE * 2.0
+		bottom = -float(steps[0]) * STEP + STEM_LENGTH
 	if note.staccato and stem_up:
 		bottom += SPACE * 0.7
 	if not note.dynamic_mark.is_empty():
@@ -84,7 +84,7 @@ static func draw_note(canvas: CanvasItem, center: Vector2, color: Color, note: N
 		var stem_x := bounds.end.x if stem_up else bounds.position.x
 		var stem_tip := head_top - STEM_LENGTH if stem_up else head_bottom + STEM_LENGTH
 		var stem_other := head_bottom if stem_up else head_top
-		canvas.draw_line(Vector2(stem_x, stem_tip), Vector2(stem_x, stem_other), Color(color, 0.92), STEM_WIDTH, true)
+		canvas.draw_line(Vector2(stem_x, stem_tip), Vector2(stem_x, stem_other), Color(color, color.a * 0.92), STEM_WIDTH, true)
 		draw_flags(canvas, Vector2(stem_x, stem_tip), stem_up, flag_count(note.duration), color)
 	for head in heads:
 		draw_note_head(canvas, head, head_width, is_hollow(note.duration), color)
@@ -132,7 +132,7 @@ static func chord_steps_for(note: Note) -> PackedInt32Array:
 
 static func draw_note_head(canvas: CanvasItem, center: Vector2, head_width: float, hollow: bool, color: Color) -> void:
 	var radius := Vector2(head_width * 0.5, SPACE * 0.5)
-	var head_color := Color(color, 0.95)
+	var head_color := Color(color, color.a * 0.95)
 	if hollow:
 		draw_hollow_ellipse(canvas, center, radius, HEAD_TILT, HEAD_STROKE, head_color)
 		return
@@ -141,18 +141,20 @@ static func draw_note_head(canvas: CanvasItem, center: Vector2, head_width: floa
 
 
 static func draw_flags(canvas: CanvasItem, origin: Vector2, stem_up: bool, flags: int, color: Color) -> void:
-	if flags <= 0:
-		return
-	var direction := -1.0 if stem_up else 1.0
-	for index in range(flags):
-		var attach := origin + Vector2(0.0, direction * float(index) * SPACE * 0.86)
-		var tip := attach + Vector2(SPACE * 1.02, direction * SPACE * 1.50)
-		var outer := quadratic_points(attach, attach + Vector2(SPACE * 1.44, direction * SPACE * 0.70), tip, 9)
-		var inner := quadratic_points(tip, attach + Vector2(SPACE * 0.26, direction * SPACE * 0.80), attach + Vector2(SPACE * 0.05, direction * SPACE * 0.60), 9)
-		var polygon := outer.duplicate()
-		for point in inner:
-			polygon.append(point)
-		canvas.draw_colored_polygon(polygon, Color(color, 0.92))
+	var direction := 1.0 if stem_up else -1.0
+	var scale := Vector2(SPACE, SPACE * direction * (0.83 if flags > 1 else 1.0))
+	for index in flags:
+		var root := origin + Vector2(0.0, direction * index * SPACE * 0.80)
+		var tip := root + Vector2(0.66, 2.23) * scale
+		var foot := root + Vector2(0.0, 0.66) * scale
+		var ribbon := PackedVector2Array()
+		# The broad shoulder falls back towards the head and narrows to a hairline.
+		for i in 17:
+			ribbon.append(root.bezier_interpolate(root + Vector2(0.14, 0.64) * scale, root + Vector2(1.65, 0.89) * scale, tip, i / 16.0))
+		for i in range(1, 17):
+			ribbon.append(tip.bezier_interpolate(root + Vector2(1.09, 1.14) * scale, root + Vector2(0.31, 1.06) * scale, foot, i / 16.0))
+		canvas.draw_colored_polygon(ribbon, color)
+		canvas.draw_polyline(ribbon, Color(color, color.a * 0.88), 1.0, true)
 	pass
 
 
@@ -161,26 +163,27 @@ static func draw_note_marks(canvas: CanvasItem, center: Vector2, color: Color, n
 		draw_accidental(canvas, Vector2(bounds.position.x - SPACE * 0.72, base_head.y), color, note.accidental)
 	if note.dotted:
 		var dot_side := -1.0 if stem_up else 1.0
-		canvas.draw_circle(Vector2(bounds.end.x + SPACE * 0.40, base_head.y + dot_side * STEP * 0.9), DOT_RADIUS, Color(color, 0.9))
+		canvas.draw_circle(Vector2(bounds.end.x + SPACE * 0.40, base_head.y + dot_side * STEP * 0.9), DOT_RADIUS, Color(color, color.a * 0.9), true, -1.0, true)
 	if note.staccato:
 		var staccato_y := bounds.end.y + STEP * 1.15 if stem_up else bounds.position.y - STEP * 1.15
-		canvas.draw_circle(Vector2(base_head.x, staccato_y), DOT_RADIUS * 1.1, Color(color, 0.92))
+		canvas.draw_circle(Vector2(base_head.x, staccato_y), DOT_RADIUS * 1.1, Color(color, color.a * 0.92), true, -1.0, true)
 	if note.tie:
 		var tie_y := bounds.end.y + STEP * 1.1
-		draw_slur(canvas, Vector2(bounds.end.x + SPACE * 0.30, tie_y), Vector2(bounds.end.x + SPACE * 2.0, tie_y), STEP * 1.2, Color(color, 0.62))
+		draw_slur(canvas, Vector2(bounds.end.x + SPACE * 0.30, tie_y), Vector2(bounds.end.x + SPACE * 2.0, tie_y), STEP * 1.2, Color(color, color.a * 0.62))
 	if note.fermata:
 		var fermata_y := bounds.position.y - STEM_LENGTH - SPACE * 0.45
-		canvas.draw_arc(Vector2(center.x, fermata_y), SPACE * 0.52, PI, TAU, 16, Color(color, 0.8), 1.4, true)
-		canvas.draw_circle(Vector2(center.x, fermata_y - SPACE * 0.20), DOT_RADIUS * 0.9, Color(color, 0.85))
+		canvas.draw_arc(Vector2(center.x, fermata_y), SPACE * 0.52, PI, TAU, 16, Color(color, color.a * 0.8), 1.4, true)
+		canvas.draw_circle(Vector2(center.x, fermata_y - SPACE * 0.20), DOT_RADIUS * 0.9, Color(color, color.a * 0.85))
 	if note.triplet:
-		draw_centered_text(canvas, Vector2(center.x, bounds.position.y - STEM_LENGTH - SPACE * 0.55), "3", Fonts.semibold(), DYNAMIC_FONT_SIZE, Color(color, 0.8))
+		draw_centered_text(canvas, Vector2(center.x, bounds.position.y - STEM_LENGTH - SPACE * 0.55), "3", Fonts.semibold(), DYNAMIC_FONT_SIZE, Color(color, color.a * 0.8))
 	if not note.dynamic_mark.is_empty():
-		draw_centered_text(canvas, Vector2(center.x, bounds.end.y + SPACE * 1.30), note.dynamic_mark, Fonts.medium(), DYNAMIC_FONT_SIZE, Color(color, 0.74))
+		var baseline := center.y + glyph_bottom(note)
+		draw_centered_text(canvas, Vector2(center.x, baseline), note.dynamic_mark, Fonts.medium(), DYNAMIC_FONT_SIZE, Color(color, color.a * 0.82))
 	pass
 
 
 static func draw_rest(canvas: CanvasItem, center: Vector2, color: Color, duration: int) -> void:
-	var rest_color := Color(color, 0.88)
+	var rest_color := Color(color, color.a * 0.88)
 	match duration:
 		Duration.WHOLE:
 			canvas.draw_rect(Rect2(center.x - SPACE * 0.58, center.y, SPACE * 1.16, SPACE * 0.5), rest_color, true, -1.0, true)
@@ -223,7 +226,7 @@ static func draw_hooked_rest(canvas: CanvasItem, center: Vector2, color: Color, 
 
 
 static func draw_accidental(canvas: CanvasItem, center: Vector2, color: Color, accidental: int) -> void:
-	var mark_color := Color(color, 0.9)
+	var mark_color := Color(color, color.a * 0.9)
 	var half := ACCIDENTAL_HEIGHT * 0.5
 	if accidental > 0:
 		for side in [-1.0, 1.0]:
@@ -275,22 +278,22 @@ static func draw_stroke(canvas: CanvasItem, points: PackedVector2Array, start_wi
 		total += length
 	if total <= 0.0:
 		return
+	var left := PackedVector2Array()
+	var right := PackedVector2Array()
 	var travelled := 0.0
-	for index in range(points.size() - 1):
-		var from := points[index]
-		var to := points[index + 1]
-		var from_width := lerpf(start_width, end_width, travelled / total)
-		travelled += lengths[index]
-		var to_width := lerpf(start_width, end_width, travelled / total)
-		var normal := Vector2(-(to - from).normalized().y, (to - from).normalized().x)
-		canvas.draw_colored_polygon(PackedVector2Array([
-			from + normal * from_width * 0.5,
-			to + normal * to_width * 0.5,
-			to - normal * to_width * 0.5,
-			from - normal * from_width * 0.5,
-		]), color)
-		canvas.draw_circle(from, from_width * 0.5, color)
-	canvas.draw_circle(points[points.size() - 1], end_width * 0.5, color)
+	for index in points.size():
+		var tangent := points[mini(index + 1, points.size() - 1)] - points[maxi(0, index - 1)]
+		var edge := tangent.normalized().orthogonal() * lerpf(start_width, end_width, travelled / total) * 0.5
+		left.append(points[index] + edge)
+		right.append(points[index] - edge)
+		if index < lengths.size():
+			travelled += lengths[index]
+	right.reverse()
+	var ribbon := left + right
+	canvas.draw_colored_polygon(ribbon, color)
+	canvas.draw_polyline(ribbon, Color(color, color.a * 0.72), 0.92, true)
+	canvas.draw_circle(points[0], start_width * 0.5, color, true, -1.0, true)
+	canvas.draw_circle(points[-1], end_width * 0.5, color, true, -1.0, true)
 	pass
 
 
@@ -321,4 +324,28 @@ static func draw_hollow_ellipse(canvas: CanvasItem, center: Vector2, radius: Vec
 static func draw_centered_text(canvas: CanvasItem, pos: Vector2, text: String, font: Font, font_size: int, color: Color) -> void:
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	canvas.draw_string(font, pos - Vector2(width * 0.5, 0.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+	pass
+
+
+## The spiral is centred on G, one staff space below the middle line. Each
+## Bezier segment carries the starting and ending width of the pen stroke.
+static func draw_treble_clef(canvas: CanvasItem, center: Vector2, color: Color) -> void:
+	const CURVES := [
+		[Vector2(-0.52, 3.38), Vector2(-0.55, 4.17), Vector2(0.62, 4.05), Vector2(0.49, 3.12), 0.22, 0.12],
+		[Vector2(0.49, 3.12), Vector2(0.15, 0.93), Vector2(-0.44, -1.34), Vector2(-0.35, -2.65), 0.12, 0.12],
+		[Vector2(-0.35, -2.65), Vector2(-0.32, -3.34), Vector2(0.02, -3.99), Vector2(0.33, -4.13), 0.12, 0.21],
+		[Vector2(0.33, -4.13), Vector2(1.12, -3.25), Vector2(0.69, -2.16), Vector2(-0.34, -1.07), 0.21, 0.51],
+		[Vector2(-0.34, -1.07), Vector2(-0.98, -0.44), Vector2(-1.27, -0.03), Vector2(-1.27, 0.66), 0.51, 0.29],
+		[Vector2(-1.27, 0.66), Vector2(-1.27, 1.55), Vector2(-0.62, 2.18), Vector2(0.13, 2.18), 0.29, 0.11],
+		[Vector2(0.13, 2.18), Vector2(0.79, 2.18), Vector2(1.19, 1.72), Vector2(1.19, 1.10), 0.11, 0.32],
+		[Vector2(1.19, 1.10), Vector2(1.19, -0.19), Vector2(-0.60, -0.04), Vector2(-0.60, 0.90), 0.32, 0.33],
+		[Vector2(-0.60, 0.90), Vector2(-0.60, 1.25), Vector2(-0.38, 1.45), Vector2(-0.09, 1.57), 0.33, 0.04],
+	]
+	for curve: Array in CURVES:
+		var start: Vector2 = curve[0]
+		var points := PackedVector2Array()
+		for i in 13:
+			points.append(center + start.bezier_interpolate(curve[1], curve[2], curve[3], float(i) / 12.0) * SPACE)
+		draw_stroke(canvas, points, curve[4] * SPACE, curve[5] * SPACE, color)
+	canvas.draw_circle(center + Vector2(-0.39, 3.27) * SPACE, 0.31 * SPACE, color, true, -1.0, true)
 	pass

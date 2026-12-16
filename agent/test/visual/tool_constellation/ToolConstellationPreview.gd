@@ -2,7 +2,7 @@ extends ColorRect
 
 ## F6 plays simulated events only. Space pauses, S toggles quarter speed, period steps
 ## one frame while paused. T swaps theme, R restarts and Escape exits.
-const TOOLS := ["read", "grep", "bash", "web_search", "edit", "read_image", "exec_command"]
+const TOOLS := ["read", "grep", "bash", "web_search", "edit", "read_image", "exec_command", "write", "web_fetch", "audio_speech"]
 const ARGUMENTS := [
 	{"path": "project.godot"},
 	{"pattern": "rendering_method"},
@@ -11,6 +11,9 @@ const ARGUMENTS := [
 	{"path": "StellarCore.gdshader"},
 	{"path": "preview.png"},
 	{"cmd": "godot --headless"},
+	{"path": "report.md"},
+	{"url": "https://docs.godotengine.org"},
+	{"text": "Preview complete"},
 ]
 const FIRST_CALL := 2.8
 const CALL_INTERVAL := ToolConstellation.MIN_TOOL_PLAY_SECONDS + ToolConstellation.RESULT_HOLD_SECONDS
@@ -44,8 +47,6 @@ func _ready() -> void:
 
 func replay() -> void:
 	clock = 0.0
-	effect.elapsed = 0.0
-	effect.dust_time = 0.0
 	next_call = 0
 	effect.on_agent_start(1)
 	effect.on_turn_start(1)

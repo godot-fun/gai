@@ -13,6 +13,11 @@ uniform float orbit_time;
 uniform vec2 pan;
 uniform float density;
 uniform float kick;
+uniform float gathering;
+uniform vec3 swimmer;
+uniform vec3 heading;
+uniform float span;
+uniform float release;
 uniform vec3 contact_point;
 uniform float contact_phase;
 uniform vec4 cold : source_color;
@@ -35,7 +40,20 @@ void vertex() {
 	vec3 v = basis_y[layer];
 	vec3 orbit = u*cos(phase) + v*sin(phase);
 	vec3 point = orbit*(radius+drift) + cross(u,v)*scatter*0.06*sin(seed.y*725.0);
-	point *= open;
+	point *= open*(1.0-0.062*gathering);
+
+	// Divert nearby grains around the whale and let them curl back behind it.
+	float wake = 0.0;
+	if (span>0.001) {
+		vec3 delta = (point-swimmer)/span;
+		float along = dot(delta,heading);
+		vec3 across = delta - heading*clamp(along,-0.86,0.38);
+		float d = length(across);
+		wake = (1.0-smoothstep(0.07,0.32,d))*(1.0-smoothstep(0.55,1.1,-along));
+		vec3 side_axis = across/max(d,0.001);
+		float turbulence = sin(12.0*along+clock*2.75)*smoothstep(0.08,0.52,-along);
+		point += (side_axis+cross(heading,side_axis)*0.75*turbulence)*span*0.124*wake;
+	}
 
 	// Displace only the grains intersecting the expanding shell. The near
 	// and far rims meet it at different times even when they overlap on screen.
@@ -86,8 +104,9 @@ void vertex() {
 	d.x *= 1.0 + kick * 3.9 * depth*(1.0-0.78*bloom);
 	VERTEX = center + mat2(tangent,vec2(-tangent.y,tangent.x))*d;
 	intensity = (1.0-0.3*kick)*(1.0-0.44*flash)*visibility*(0.27+0.64*depth+sparks*0.6)*(0.42+0.72*glint+0.4*bright+kick*0.08);
-	intensity += resonance*visibility*0.85;
+	intensity += visibility*(resonance*0.85 + wake*0.71 + release*0.39);
 	heat = max(smoothstep(0.88,0.99,seed.z),max(smoothstep(0.15,0.68,completion),smoothstep(0.08,0.64,resonance)));
+	heat = max(heat, max(0.54*wake, 0.7*release));
 }
 
 void fragment() {

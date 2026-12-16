@@ -1,5 +1,14 @@
-shader_type canvas_item;
-render_mode unshaded;
+shader_type spatial;
+render_mode unshaded, cull_disabled, fog_disabled;
+
+// The disk and photosphere use an analytic ray intersection on a camera-facing
+// quad. The whale and the rocky planets occlude the quad through the depth buffer.
+uniform float opacity;
+uniform float eclipse;
+uniform float exposure;
+uniform float charge;
+uniform float roll_angle;
+uniform float tilt;
 
 uniform float clock;
 uniform float energy;
@@ -40,9 +49,9 @@ float turbulence(vec2 p) {
 // The camera looks down -Z. Intersect the ray with an inclined annulus and
 // compare it to the near surface of the sphere before blending any emission.
 vec4 disk(vec2 p, float t, float surface_z, float face) {
-	float roll = -0.28 + 0.22*sin(0.62*t);
+	float roll = -0.28 + 0.22*sin(0.62*t)+roll_angle;
 	vec2 q = mat2(vec2(cos(roll),-sin(roll)),vec2(sin(roll),cos(roll)))*p;
-	float slope = 0.245 + 0.085*sin(t*1.7);
+	float slope = 0.245 + 0.085*sin(t*1.7)+tilt;
 	float z = q.y / max(0.01,slope + 0.115*q.y);
 	vec2 plane = vec2(q.x*(1.0-0.115*z),z*sqrt(1.0+slope*slope));
 	float d = length(plane);
@@ -102,7 +111,9 @@ void fragment() {
 	light += (0.11 + 0.22*threads)*smoothstep(0.1,0.95,r) + threads*0.10;
 	float pole = max(dot(target,axis),0.0);
 	float focus = pow(pole,15.0);
-	float jet = pow(pole,160.0)*exp(-abs(edge)*2.3);
+	float jet = pow(pole,160.0)*exp(-abs(edge)*2.3)*(0.46+1.6*charge+launch);
+	float eruption = exp(-abs(edge-0.078)*12.0)*pow(pole,43.0)*(0.45+loops)*charge;
+	light += eruption*2.8;
 	light += jet * smoothstep(0.45,1.0,r);
 	light += (0.07+0.19*threads)*curl + 0.3*pow(r,4.0)*loops*face;
 	float flare = exp(-abs(p.y)*85.0-abs(p.x)*2.6) + exp(-abs(p.x)*85.0-abs(p.y)*4.0);
@@ -126,8 +137,12 @@ void fragment() {
 	alpha *= 1.0-smoothstep(2.15,3.0,r);
 	vec4 ring = disk(p,t,surface_z,face);
 	vec3 rgb = mix(gas,body,face);
-	float opacity = mix(clamp(alpha,0.0,1.0),1.0,face);
-	float combined = ring.a + opacity*(1.0-ring.a);
-	rgb = (ring.rgb*ring.a+rgb*opacity*(1.0-ring.a))/max(combined,0.0001);
-	COLOR = vec4(rgb,combined*COLOR.a);
+	float envelope = mix(clamp(alpha,0.0,1.0),1.0,face);
+	float combined = ring.a + envelope*(1.0-ring.a);
+	rgb = (ring.rgb*ring.a+rgb*envelope*(1.0-ring.a))/max(combined,0.0001);
+	vec3 edge_tint = mix(highlight.rgb,white,smoothstep(0.14,0.9,light));
+	rgb = mix(rgb, edge_tint, eclipse*0.8*(0.4+0.6*band));
+	rgb = mix(shadow.rgb,rgb,clamp(exposure+0.67*eruption,0.0,1.0));
+	ALBEDO = rgb;
+	ALPHA = clamp(combined*opacity,0.0,1.0);
 }

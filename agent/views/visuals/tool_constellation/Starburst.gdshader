@@ -7,6 +7,7 @@ uniform float intensity;
 uniform vec4 tint : source_color;
 uniform vec4 pearl : source_color;
 uniform vec2 stretch;
+uniform bool rim_glint;
 
 float hash(float p) {
 	p = fract(p * 0.1031);
@@ -34,6 +35,10 @@ void fragment() {
 	flare += 0.24*exp(-abs(p.y)*51.0-abs(p.x)*2.0);
 	float center = 1.45*exp(-r*11.0)+0.38*exp(-r*4.8);
 	float light = (center + flare + shafts*1.9)*age*age + shock;
+	if (rim_glint) {
+		light = (center+2.1*flare+3.2*shafts)*0.88;
+		light += exp(-abs(r-0.065)*112.0)*0.13;
+	}
 	vec3 rgb = mix(tint.rgb,pearl.rgb,smoothstep(0.16,0.88,light));
 	float mask = 1.0-smoothstep(0.84,1.0,max(abs(UV.x*2.0-1.0),abs(UV.y*2.0-1.0)));
 	COLOR = vec4(rgb,clamp(light*intensity,0.0,1.0)*mask*COLOR.a);

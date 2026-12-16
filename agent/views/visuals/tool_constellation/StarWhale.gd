@@ -1,9 +1,9 @@
 extends Node2D
 
-## An orthographic, transparent 3D pass for the swimmer. Its center and apparent size
-## are determined by the same orbit camera that projects the rest of the star map.
-const RESOLUTION := 768
-const VIEW_WIDTH := 1.26
+## The swimmer belongs to the same 3D world as the sun and planets. Only its
+## thin trailing ribbons are drawn here at the projected fluke positions.
+const Stage := preload("OrbitalStage.gd")
+const Motion := preload("WhaleMotion.gd")
 const SECTIONS := 96
 const SIDES := 60
 const PROFILE := [
@@ -20,11 +20,10 @@ enum Part { BODY, FLIPPER, FLUKE, DORSAL }
 
 static var shared_mesh: ArrayMesh
 
-var ocean := SubViewport.new()
+var stage: Stage
 var swimmer := MeshInstance3D.new()
 var skin := ShaderMaterial.new()
-var image := Sprite2D.new()
-var aura := ShaderMaterial.new()
+var tail_anchor := Vector2.ZERO
 var wake := PackedVector2Array()
 var span := 0.0
 var time := 0.0
@@ -33,21 +32,8 @@ var visibility := 0.0
 var projected_axis := Vector2.RIGHT
 
 
-func _ready() -> void:
-	ocean.size = Vector2i.ONE * RESOLUTION
-	ocean.own_world_3d = true
-	ocean.transparent_bg = true
-	ocean.gui_disable_input = true
-	ocean.msaa_3d = Viewport.MSAA_2X
-	ocean.render_target_update_mode = SubViewport.UPDATE_WHEN_PARENT_VISIBLE
-	add_child(ocean)
-	var camera := Camera3D.new()
-	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = VIEW_WIDTH
-	camera.position.z = 2.0
-	camera.near = 0.1
-	camera.far = 4.0
-	ocean.add_child(camera)
+func attach(system: Stage) -> void:
+	stage = system
 	skin.shader = preload("StarWhale.gdshader")
 	if shared_mesh == null:
 		shared_mesh = bake_whale()
@@ -55,12 +41,16 @@ func _ready() -> void:
 	swimmer.material_override = skin
 	swimmer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	swimmer.extra_cull_margin = 0.3
-	ocean.add_child(swimmer)
-	aura.shader = preload("WhaleAura.gdshader")
-	image.material = aura
-	image.texture = ocean.get_texture()
-	image.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	add_child(image)
+	stage.world.add_child(swimmer)
+	rest()
+	pass
+
+
+func rest() -> void:
+	visible = false
+	swimmer.visible = false
+	stage.composite.set_shader_parameter("swimmer_size", Vector2.ZERO)
+	stage.composite.set_shader_parameter("veil", 0.0)
 	pass
 
 
@@ -138,29 +128,38 @@ static func bake_whale() -> ArrayMesh:
 	return mesh
 
 
-func swim(pos: Vector2, heading: Vector3, length_px: float, clock: float, strength: float, fade: float, presence: float, track: PackedVector2Array) -> void:
-	visible = presence > 0.001 and fade > 0.001 and heading.length_squared() > 0.0000001
-	ocean.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE if visible else SubViewport.UPDATE_DISABLED
-	if not visible:
+func swim(point: Vector3, pos: Vector2, heading: Vector3, length_px: float, motion: Motion, fade: float, presence: float, track: PackedVector2Array) -> void:
+	if presence <= 0.001 or fade <= 0.001 or heading.length_squared() < 0.0000001:
+		rest()
 		return
+	visible = true
+	swimmer.visible = true
 	position = pos
-	image.scale = Vector2.ONE * (VIEW_WIDTH * length_px / RESOLUTION)
-	image.modulate.a = fade * smoothstep(0.0, 0.32, presence)
-	projected_axis = Vector2(heading.x, -heading.y).normalized()
 	var direction := heading.normalized()
+	projected_axis = Vector2(direction.x, -direction.y).normalized()
 	var up := Vector3.UP if absf(direction.y) < 0.9999 else Vector3.BACK
-	var rotation_basis := Basis.looking_at(direction, up) * Basis(Vector3.UP, PI * 0.5)
-	swimmer.basis = rotation_basis * Basis(Vector3.RIGHT, 0.12 + 0.36 * sin(clock * 0.89))
-	skin.set_shader_parameter("clock", clock)
-	skin.set_shader_parameter("pulse", strength)
+	var facing := Basis.looking_at(direction, up) * Basis(Vector3.UP, PI * 0.5) * Basis(Vector3.RIGHT, motion.bank)
+	var rotation := stage.camera.basis * facing
+	var scale_factor := stage.world_span(length_px, point.z)
+	swimmer.transform = Transform3D(rotation.scaled(Vector3.ONE * scale_factor), stage.world_position(point))
+	skin.set_shader_parameter("clock", motion.stroke)
+	skin.set_shader_parameter("pulse", motion.surge)
 	skin.set_shader_parameter("daylight", not ThemeColor.is_dark_theme())
 	skin.set_shader_parameter("presence", presence)
-	aura.set_shader_parameter("daylight", not ThemeColor.is_dark_theme())
+	skin.set_shader_parameter("eclipse", motion.eclipse)
+	skin.set_shader_parameter("glance", motion.interest)
+	stage.composite.set_shader_parameter("swimmer_uv", pos / stage.size)
+	stage.composite.set_shader_parameter("swimmer_size", Vector2.ONE * length_px / stage.size)
+	stage.composite.set_shader_parameter("veil", 1.0 - fade * smoothstep(0.0, 0.32, presence))
 	wake = track
 	span = length_px
-	time = clock
-	energy = strength
+	time = motion.stroke
+	energy = motion.surge
 	visibility = fade * presence
+	var ripple := sin(time * 2.75 - 5.6)
+	var tail := Vector3(-0.40 + 0.028 * ripple * ripple, 0.018 + ripple * 0.14, 0.040 * sin(time * 1.22 - 3.0))
+	var pixel := stage.camera.unproject_position(swimmer.to_global(tail))
+	tail_anchor = pixel * stage.size / Vector2(stage.world.size) - pos
 	queue_redraw()
 	pass
 
@@ -184,9 +183,7 @@ func _draw() -> void:
 	var cool := VisualColor.appearance_color(Color("6ee8ff"))
 	var warm := VisualColor.appearance_color(Color("ffce81"))
 	var violet := VisualColor.appearance_color(Color("9982ff"))
-	var ripple := sin(time * 2.75 - 5.6)
-	var tail := swimmer.basis * Vector3(-0.385, 0.016 + ripple * 0.126, 0.045 * sin(time * 1.22 - 3.0))
-	var anchor := Vector2(tail.x, -tail.y) * span
+	var anchor := tail_anchor
 	for j in 7:
 		var line := PackedVector2Array()
 		var colors := PackedColorArray()

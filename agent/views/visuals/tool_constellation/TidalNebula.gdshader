@@ -7,6 +7,10 @@ uniform float spread;
 uniform float pulse;
 uniform float wave;
 uniform float flare;
+uniform float eclipse;
+uniform vec2 impact_center;
+uniform vec2 impact_scale;
+uniform float impact_phase;
 uniform bool daylight;
 uniform vec4 azure : source_color;
 uniform vec4 ice : source_color;
@@ -14,6 +18,12 @@ uniform vec4 ember : source_color;
 uniform vec2 source;
 uniform vec2 scale_xy;
 uniform vec2 drift;
+
+varying float visibility;
+
+void vertex() {
+	visibility = COLOR.a;
+}
 
 float mist(vec2 p) {
 	mat2 octave = mat2(vec2(1.64,1.23),vec2(-1.23,1.64));
@@ -30,7 +40,15 @@ float mist(vec2 p) {
 void fragment() {
 	// Differential rotation winds the diffuse cloud and the narrower filaments
 	// at different rates. The outer falloff leaves the underlying app transparent.
-	vec2 screen = (UV-source)*scale_xy;
+	// A spherical pulse refracts the cloud texture, never the UI behind it.
+	vec2 radial = (UV-impact_center)*impact_scale;
+	float range = length(radial);
+	float front_age = impact_phase*(2.0-impact_phase);
+	float band = (range-front_age)/(0.035+0.06*front_age);
+	float shock = exp(-band*band)*(1.0-impact_phase)*smoothstep(0.0,0.13,impact_phase);
+	vec2 uv = UV - radial/max(0.001,range)*0.024*shock/max(impact_scale,vec2(0.01));
+	vec4 volume = texture(TEXTURE,clamp(uv,vec2(0.001),vec2(0.999)));
+	vec2 screen = (uv-source)*scale_xy;
 	vec2 p = mat2(vec2(0.984,0.178),vec2(-0.178,0.984))*screen;
 	p.y *= 1.64;
 	float r = length(p);
@@ -63,7 +81,19 @@ void fragment() {
 	float surge = exp(-abs(r-wave)*9.5)*mask;
 	rgb = mix(rgb,ember.rgb,0.68*surge);
 	a += 0.28*surge*cloth;
-	float opacity = min(a,0.62)*(daylight ? 0.57 : 1.0)+spark;
+	a *= 0.91-0.45*eclipse;
+	float fog = volume.a * (0.48+0.37*flare);
+	vec3 scatter = volume.rgb/max(volume.a,0.003);
+	float opacity = min(a,0.53)+fog*(1.0-min(a,0.53));
+	rgb = (rgb*min(a,0.53)+scatter*fog*(1.0-min(a,0.53)))/max(opacity,0.001);
+	rgb = mix(rgb,ember.rgb,0.35*shock);
+	opacity = opacity*(daylight ? 0.49 : 1.0)+spark+0.095*shock*mask;
+	// The rim is visible at grazing incidence, with a faint inner echo.
+	float hoop = exp(-abs(range-front_age)*104.0);
+	hoop += 0.38*exp(-abs(range-front_age*0.9)*126.0);
+	hoop *= pow(1.0-impact_phase,2.0)*smoothstep(0.0,0.096,impact_phase);
+	rgb = mix(rgb,mix(ember.rgb,ice.rgb,0.35),min(1.0,hoop*1.5));
+	opacity += 0.58*hoop;
 	float edge = min(min(UV.x,UV.y),min(1.0-UV.x,1.0-UV.y));
-	COLOR = vec4(rgb,min(opacity,1.0)*smoothstep(0.0,0.07,edge)*COLOR.a);
+	COLOR = vec4(rgb,min(opacity,1.0)*smoothstep(0.0,0.07,edge)*visibility);
 }

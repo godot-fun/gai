@@ -2,6 +2,10 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, fog_disabled;
 
 uniform float clock;
+uniform float eclipse;
+uniform vec3 glance;
+uniform vec4 comet;
+varying vec3 star_ray;
 uniform float pulse;
 uniform float presence;
 uniform bool daylight;
@@ -23,6 +27,11 @@ float noise(vec2 p) {
 
 void vertex() {
 	rest = VERTEX;
+	star_ray = (VIEW_MATRIX*vec4(0.0,0.0,0.0,1.0)).xyz;
+	float nose = smoothstep(0.12,0.49,VERTEX.x);
+	VERTEX.y -= nose * 0.054 * glance.y;
+	VERTEX.z += nose * 0.038 * glance.z;
+	VERTEX.y *= 1.0+0.026*sin(clock*1.72);
 	part = UV2.x;
 	float along = clamp((0.49-VERTEX.x)/0.89,0.0,1.2);
 	float wave = clock*2.75 - along*5.6;
@@ -50,7 +59,9 @@ float stars(vec2 uv) {
 
 void fragment() {
 	vec3 n = normalize(NORMAL);
-	float rim = pow(1.0-abs(n.z),2.2);
+	n *= dot(n,VIEW) < 0.0 ? -1.0 : 1.0;
+	float rim = pow(max(0.0,1.0-abs(dot(n,normalize(VIEW)))),2.2);
+	float key = max(0.0,dot(n,normalize(star_ray-VERTEX+vec3(0.0001))));
 	float light = max(dot(n,normalize(vec3(0.41,0.81,0.35))),0.0);
 	float u = UV.x;
 	float v = abs(UV.y-0.5)*2.0;
@@ -92,7 +103,13 @@ void fragment() {
 		col = mix(col,amber,smoothstep(0.78,1.0,u)*0.82);
 	}
 	col += glints*mix(glow,amber,step(0.55,hash(floor(p*47.0))))*1.65;
-	col += glow*(rim*1.36 + 0.15*light);
+	col += glow*(rim*1.36 + 0.15*light) + amber*key*key*0.10;
+	float running_light = exp(-abs(0.49-rest.x-fract(clock*0.54)*1.3)*19.0);
+	col += amber*pulse*running_light*(0.43+0.36*bands);
+	// Moving light glances across the nearest scales as the jet passes.
+	vec3 ray = (VIEW_MATRIX*vec4(comet.xyz,1.0)).xyz - VERTEX;
+	float incidence = max(0.0,dot(n,normalize(ray+vec3(0.0001))));
+	col += amber*comet.w*(0.24+incidence+rim)*exp(-6.5*length(ray));
 	float border = presence*1.6 - (0.62-rest.x*0.97) - 0.21*swirl;
 	if (border < 0.0) {
 		discard;
@@ -101,5 +118,10 @@ void fragment() {
 	if (daylight) {
 		col *= vec3(0.85,0.88,0.93)*(1.0-0.6*rim);
 	}
-	ALBEDO = col;
+	// The body itself silhouettes the sun. The last sliver of backlight
+	// follows the moving normal at the dorsal ridge and tips of the flukes.
+	vec3 silhouette = night*0.42+0.13*col + 0.46*glints*glow;
+	vec3 sunset = daylight ? vec3(0.16,0.75,1.0) : vec3(1.0,0.54,0.095);
+	silhouette += sunset*(1.95*rim*rim+0.21*key*key)+vec3(0.21,0.09,0.04)*rim;
+	ALBEDO = mix(col, silhouette, eclipse);
 }

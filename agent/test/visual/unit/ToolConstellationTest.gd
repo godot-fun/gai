@@ -8,6 +8,88 @@ static func visual_type_test() -> void:
 	pass
 
 
+static func planet_material_mapping_test() -> void:
+	var cases := {
+		"read": ToolConstellation.ToolFamily.READ,
+		"write": ToolConstellation.ToolFamily.WRITE,
+		"edit": ToolConstellation.ToolFamily.EDIT,
+		"grep": ToolConstellation.ToolFamily.SEARCH,
+		"exec_command": ToolConstellation.ToolFamily.SHELL,
+		"web_search": ToolConstellation.ToolFamily.WEB,
+		"web_fetch": ToolConstellation.ToolFamily.FETCH,
+		"read_image": ToolConstellation.ToolFamily.IMAGE,
+		"audio_speech": ToolConstellation.ToolFamily.AUDIO,
+		"unknown": ToolConstellation.ToolFamily.GENERIC,
+	}
+	for tool: String in cases:
+		assert(ToolConstellation.make_node("id", tool, {}, 0).family == cases[tool])
+	pass
+
+
+func tool_energy_and_return_test() -> void:
+	var effect := ToolConstellation.new()
+	effect.visible = true
+	effect.on_agent_start(1)
+	effect.on_tool_execution_start(1, "live", "read", {})
+	effect.advance_animation(0.14)
+	assert(is_equal_approx(effect.charge_strength(), 1.0))
+	assert(effect.emission_progress() < 0.01)
+	effect.advance_animation(0.18)
+	assert(is_zero_approx(effect.charge_strength()))
+	assert(is_equal_approx(effect.launch_kick(), 1.0))
+	assert(effect.emission_progress() > 0.0 and effect.emission_progress() < 1.0)
+	effect.advance_animation(0.28)
+	assert(effect.impact_phase() > 0.0 and effect.impact_phase() < 1.0)
+	assert(is_equal_approx(effect.comet_progress(effect.nodes[0]), 1.0))
+	assert(is_equal_approx(effect.tool_focus(), 1.0))
+	var point := effect.node_world(0)
+	assert(ToolConstellation.flight_point(point, 0.0, true).is_zero_approx())
+	assert(ToolConstellation.flight_point(point, 1.0, true).is_equal_approx(point))
+	var mid := ToolConstellation.flight_point(point, 0.5)
+	assert(mid.distance_to(ToolConstellation.flight_point(point, 0.5, true)) > 0.1)
+	effect.on_tool_execution_end(1, "live", "read", AgentToolResult.ok("done"))
+	effect.advance_tool_queue(ToolConstellation.MIN_TOOL_PLAY_SECONDS)
+	effect.advance_animation(0.31)
+	var light := effect.comet_light()
+	var position := Vector3(light.x, light.y, light.z)
+	assert(light.w > 0.95)
+	assert(position.is_equal_approx(ToolConstellation.flight_point(effect.node_world(0), 1.0 - effect.nodes[0].settle, true)))
+	effect.advance_animation(0.32)
+	assert(effect.absorb_flash > 0.95)
+	effect.advance_animation(0.15)
+	assert(effect.comet_light().is_zero_approx())
+	effect.free()
+	pass
+
+
+static func whale_eclipse_and_glide_test() -> void:
+	var motion := ToolConstellation.WhaleMotion.new()
+	motion.reset(1)
+	var crossing := ToolConstellation.WhaleMotion.ECLIPSE_TIME
+	var transit := motion.sample(crossing, 0.0, Basis.IDENTITY)
+	assert(transit.z > 0.9 and Vector2(transit.x, transit.y).length() < 0.01)
+	assert(motion.sample(crossing, 1.0, Basis.IDENTITY).is_zero_approx())
+	var next_lap := crossing + ToolConstellation.WhaleMotion.ECLIPSE_PERIOD * 0.5
+	assert(motion.sample(next_lap, 0.0, Basis.IDENTITY).z < -0.7)
+	var step := 1.0 / 30.0
+	for i in 720:
+		var previous := motion.heading
+		motion.advance(step, Vector3.ZERO, 0.0, 0.0, 0.0)
+		motion.steer(step, 0.0, 0.0, Basis.IDENTITY)
+		if i > 60:
+			assert(motion.heading.is_normalized())
+			assert(previous.angle_to(motion.heading) < deg_to_rad(4.6))
+	var rest := motion.stroke
+	motion.advance(step, Vector3.ZERO, 0.0, 0.0, 0.0)
+	assert(motion.stroke - rest < step * 0.6)
+	motion.advance(step, Vector3.RIGHT, 1.0, 0.0, 0.0)
+	assert(is_zero_approx(motion.idle) and motion.interest.x > 0.0)
+	motion.reset(2)
+	assert(is_zero_approx(motion.clock) and is_zero_approx(motion.surge))
+	assert(motion.heading.is_zero_approx() and motion.interest.is_zero_approx())
+	pass
+
+
 static func node_and_labels_test() -> void:
 	var node := ToolConstellation.make_node("call-1", "web_search", {"query": "Godot"}, 0)
 	assert(node.id == "call-1")
@@ -342,6 +424,67 @@ func crowded_names_keep_clearance_test() -> void:
 	pass
 
 
+func shared_camera_and_focus_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var effect := ToolConstellation.new()
+	tree.root.add_child(effect)
+	effect.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	effect.set_process(false)
+	effect.set_visual_visible(true, false)
+	effect.on_agent_start(1)
+	effect.advance_animation(3.0)
+	effect.on_tool_execution_start(1, "shot", "web_fetch", {})
+	effect.advance_animation(0.32)
+	var stage := effect.core
+	var planet := stage.planet_at(0)
+	assert(planet.mesh is SphereMesh and planet.get_viewport() == stage.world)
+	assert(stage.planet_at(1).mesh == planet.mesh)
+	assert(stage.planet_at(1).material_override != planet.material_override)
+	stage.set_rendering(true)
+	effect.nebula.set_rendering(true)
+	for bounds: Vector2 in [Vector2(420, 800), Vector2(1280, 720), Vector2(3840, 2160)]:
+		effect.size = bounds
+		effect.camera_pan = effect.camera_offset()
+		var center := effect.field_center()
+		var lens := effect.camera_scale()
+		stage.frame_camera(bounds, center - effect.camera_pan, effect.camera_pan, lens, effect.orientation, effect.eye_distance())
+		effect.sync_nebula(center, 1.0)
+		effect.draw_swimmer(center, 1.0)
+		assert(stage.camera.projection == Camera3D.PROJECTION_FRUSTUM)
+		assert(stage.world.size.x * stage.world.size.y <= ToolConstellation.Stage.MAX_PIXELS + 2500)
+		var volume := effect.nebula.volume
+		assert(volume.size.x * volume.size.y <= ToolConstellation.NebulaField.MAX_PIXELS + 1000)
+		for point: Vector3 in [Vector3.ZERO, effect.node_world(0), Vector3(-0.46, 0.14, -0.7), effect.swimmer_point]:
+			var pixel := stage.camera.unproject_position(stage.world_position(point)) * bounds / Vector2(stage.world.size)
+			assert(pixel.distance_to(center + effect.project(point, lens)) < 0.6)
+		# Force a crossing. The live tool comes in front along the same ray.
+		var behind := effect.swimmer_point - Vector3.BACK
+		var pos := center + effect.project(behind, lens)
+		effect.whale.position = pos
+		var front := effect.focus_position(behind, pos, 24.0, 0.0)
+		assert(front.z > effect.swimmer_point.z)
+		assert(effect.project(front, lens).distance_to(pos - center) < 0.02)
+		assert(effect.focus_position(behind, pos, 24.0, 1.0) == behind)
+	effect.on_agent_start(2)
+	assert(stage.planet_at(0) == planet)
+	effect.set_visual_visible(false, false)
+	assert(stage.world.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	assert(effect.nebula.volume.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	assert(stage.world.size == Vector2i(2, 2) and effect.nebula.volume.size == Vector2i(2, 2))
+	assert(not effect.whale.swimmer.visible)
+	effect.set_visual_visible(true, false)
+	effect.size = Vector2(960, 540)
+	effect.advance_animation(0.4)
+	await tree.process_frame
+	await tree.process_frame
+	assert(stage.world.size == Vector2i(960, 540))
+	assert(effect.nebula.volume.size.x > 2)
+	assert(stage.world.render_target_update_mode == SubViewport.UPDATE_WHEN_VISIBLE)
+	effect.free()
+	pass
+
+
 func swimmer_and_light_pass_lifecycle_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
@@ -351,10 +494,12 @@ func swimmer_and_light_pass_lifecycle_test() -> void:
 	effect.set_process(false)
 	effect.set_visual_visible(true, false)
 	effect.on_agent_start(1)
+	effect.core.frame_camera(effect.size, effect.field_center(), Vector2.ZERO, effect.camera_scale(), effect.orientation, effect.eye_distance())
 	assert(effect.nebula.mouse_filter == Control.MOUSE_FILTER_IGNORE)
 	assert(effect.burst.mouse_filter == Control.MOUSE_FILTER_IGNORE)
-	assert(effect.whale.ocean.gui_disable_input and effect.whale.ocean.transparent_bg)
+	assert(effect.core.world.gui_disable_input and effect.core.world.transparent_bg)
 	assert(effect.whale.swimmer.mesh != null)
+	assert(effect.whale.swimmer.get_viewport() == effect.core.star.get_viewport())
 	effect.advance_animation(0.23)
 	effect.sync_burst(effect.field_center())
 	assert(effect.burst.visible)
@@ -369,7 +514,10 @@ func swimmer_and_light_pass_lifecycle_test() -> void:
 	effect.sync_burst(effect.field_center())
 	effect.draw_swimmer(effect.field_center(), 1.0)
 	assert(effect.burst.visible and not effect.whale.visible)
-	assert(effect.whale.ocean.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	assert(not effect.whale.swimmer.visible)
+	await tree.process_frame
+	await tree.process_frame
+	assert(effect.core.world.render_target_update_mode == SubViewport.UPDATE_DISABLED)
 	effect.on_agent_start(2)
 	assert(is_zero_approx(effect.elapsed) and is_zero_approx(effect.dust_time))
 	assert(not effect.completing)
