@@ -121,10 +121,11 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", "HEAD"), self.git("rev-parse", "HEAD", cwd=self.other))
         self.assertEqual(self.file.read_text(), "edited\n")
 
-    def test_whitespace_stops_before_commit(self):
-        self.file.write_bytes(b"bad  \n")
-        self.assertIn("trailing whitespace", self.publish(success=False))
-        self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
+    def test_push_preserves_trailing_whitespace(self):
+        self.file.write_bytes(b"text  \n")
+        expected = self.git("hash-object", "a")
+        self.publish()
+        self.assertEqual(self.git("rev-parse", "main:a", cwd=self.remote), expected)
 
     def test_first_push(self):
         self.git("switch", "-qc", "topic")

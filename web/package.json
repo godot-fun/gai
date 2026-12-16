@@ -19,6 +19,7 @@
         "dotenv": "^18.0.8",
         "openai": "^7.36.0",
         "playwright-core": "1.62.0",
+        "sculta-3d": "^0.4.6",
         "undici": "^8.12.2"
     },
     "devDependencies": {

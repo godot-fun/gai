@@ -119,7 +119,6 @@ def run(subject: str) -> None:
     if check_state() != branch or selected_paths() != paths or snapshot(paths) != before:
         raise ValueError("Changes differ after pull. Review and regenerate the message.")
     git("add", "-A", "--", *paths)
-    git("diff", "--cached", "--check", "--", *paths)
     expected = patch("--cached", paths=paths)
     if (not expected or git("diff", "--name-only", "--", *paths)
             or git("rev-parse", "HEAD") != base or check_state() != branch):

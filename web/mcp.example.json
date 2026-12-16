@@ -4,6 +4,12 @@
       "transport": "stdio",
       "command": "npx",
       "args": ["-y", "@modelcontextprotocol/server-everything"]
+    },
+    
+    "sculta": {
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "-p", "sculta-3d", "sculta-mcp"]
     }
   }
 }
