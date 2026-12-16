@@ -10,7 +10,7 @@ extends Object
 ## embedding positions look the same as real model tokens.
 const VOCAB_SIZE: int = 151936
 const MAX_TOKENS: int = 128
-## SentencePiece word-boundary marker after whitespace; [method TransformerTokenNode.display_piece] renders it as a space.
+## SentencePiece word-boundary marker after whitespace, restored by [method restore_text].
 const SPACE_MARKER: String = "▁"
 const NEWLINE: String = "\n"
 

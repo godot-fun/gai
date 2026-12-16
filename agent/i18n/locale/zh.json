@@ -387,6 +387,27 @@
       "visual_galaxy": "星系",
       "visual_nature": "自然（匹配主题）"
     },
+    "transformer": {
+      "split": "分词",
+      "embed": "向量化",
+      "attend": "多头注意力",
+      "transform": "逐层变换",
+      "score": "预测",
+      "feedback": "加入上下文",
+      "return_to_chat": "按 Esc 或点击画面返回对话",
+      "split_note": "把输入按顺序拆成一个个词元",
+      "embed_note": "每个词元变成一个向量，再结合它所在的位置",
+      "attend_note": "三种颜色代表三个注意力头，各自从前文和当前位置提取信息",
+      "inspect_note": "聚焦「{token}」时，只能看到它自己和前面的词元",
+      "compare_note": "同一个「月」，前面的四个字改变了它在句子里的表示",
+      "transform_note": "每一层都把提取的新特征加到原有信息上",
+      "score_note": "中心的金色光点代表不同的可能性，亮度反映示意模型给出的概率",
+      "feedback_note": "把生成的词元加入上下文，再预测下一个",
+      "diagram": "原理示意",
+      "tool": "调用工具",
+      "done": "工具返回",
+      "error": "工具出错"
+    },
     "sidebar": {
       "new_session": "+ 新建智能体",
       "default_title": "新对话",

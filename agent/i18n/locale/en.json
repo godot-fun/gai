@@ -387,6 +387,27 @@
       "visual_galaxy": "Galaxy",
       "visual_nature": "Nature (Theme matched)"
     },
+    "transformer": {
+      "split": "Tokenize",
+      "embed": "Embed",
+      "attend": "Attention",
+      "transform": "Layers",
+      "score": "Predict",
+      "feedback": "Append",
+      "return_to_chat": "Press Esc or click to return to chat",
+      "split_note": "Split the input into an ordered sequence of tokens.",
+      "embed_note": "Each token gets a vector. Its position matters, too.",
+      "attend_note": "Each color traces one head gathering information from this token and earlier ones.",
+      "inspect_note": "At “{token}”, attention can only reach this token and the tokens before it.",
+      "compare_note": "Same word, same position. Four earlier words change how the model represents “bank”.",
+      "transform_note": "Each layer adds new features to the signal it received.",
+      "score_note": "Gold points represent possibilities. The brighter ones have more weight in this illustration.",
+      "feedback_note": "The new text joins the context for the next prediction.",
+      "diagram": "Illustration",
+      "tool": "Calling",
+      "done": "Returned",
+      "error": "Failed"
+    },
     "sidebar": {
       "new_session": "+ New Agent",
       "default_title": "New Chat",
