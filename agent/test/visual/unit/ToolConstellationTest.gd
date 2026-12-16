@@ -163,6 +163,11 @@ func responsive_composition_scale_test() -> void:
 	assert(is_equal_approx(effect.display_scale(), ToolConstellation.MAX_DISPLAY_SCALE))
 	assert(effect.field_half() == effect.size * 0.5)
 	assert(effect.orbit_radius(0.0) > compact_inner)
+	var node := ToolConstellation.make_node("web", "web_search", {}, 0)
+	effect.size = Vector2(1920, 1080)
+	var radius := effect.beacon_radius(node, 0.5)
+	effect.size = Vector2(3840, 2160)
+	assert(is_equal_approx(effect.beacon_radius(node, 0.5), radius * 2.0))
 	effect.free()
 	pass
 
@@ -301,5 +306,72 @@ func launch_camera_keeps_foreground_visible_test() -> void:
 				assert(bounds.has_point(pos))
 	effect.playing_seconds = ToolConstellation.MIN_TOOL_PLAY_SECONDS
 	assert(is_zero_approx(effect.launch_kick()))
+	effect.free()
+	pass
+
+
+func whale_return_path_test() -> void:
+	assert(ToolConstellation.whale_position(0.0, 0.0).is_zero_approx())
+	assert(ToolConstellation.whale_position(3.6, 0.0).z > 0.7)
+	assert(ToolConstellation.whale_position(13.0, 0.0).z < -0.7)
+	for start: float in [0.08, 0.95, 3.4, 10.0, 20.0, 44.0]:
+		var previous := ToolConstellation.whale_position(start, 0.0)
+		for frame in range(1, 169):
+			var time := frame / 60.0
+			var point := ToolConstellation.whale_position(start + time, time / ToolConstellation.COMPLETE_SECONDS)
+			assert(point.is_finite() and point.distance_to(previous) < 0.05)
+			previous = point
+		assert(previous.is_zero_approx())
+	pass
+
+
+func crowded_names_keep_clearance_test() -> void:
+	var node := ToolConstellation.make_node("grep", "grep", {}, 1)
+	var pos := Vector2(100, 235)
+	var offset := Vector2(42, 35)
+	var extent := Vector2(32, 18)
+	var bounds := Rect2(5, 5, 630, 470)
+	var occupied: Array[Rect2] = [Rect2(121, 191, 26, 18).grow(12), Rect2(80, 260, 40, 20)]
+	node.label_side = ToolConstellation.label_direction(node, pos, offset, extent, bounds, occupied)
+	assert(node.label_side == Vector2.LEFT)
+	occupied.clear()
+	assert(ToolConstellation.label_direction(node, pos, offset, extent, bounds, occupied) == Vector2.LEFT)
+	assert(ToolConstellation.label_direction(node, Vector2(32, 235), offset, extent, bounds, occupied) == Vector2.UP)
+	occupied.append(bounds)
+	assert(ToolConstellation.label_direction(node, pos, offset, extent, bounds, occupied) == Vector2.ZERO)
+	pass
+
+
+func swimmer_and_light_pass_lifecycle_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var effect := ToolConstellation.new()
+	tree.root.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.set_process(false)
+	effect.set_visual_visible(true, false)
+	effect.on_agent_start(1)
+	assert(effect.nebula.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(effect.burst.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(effect.whale.ocean.gui_disable_input and effect.whale.ocean.transparent_bg)
+	assert(effect.whale.swimmer.mesh != null)
+	effect.advance_animation(0.23)
+	effect.sync_burst(effect.field_center())
+	assert(effect.burst.visible)
+	effect.advance_animation(2.8)
+	effect.sync_burst(effect.field_center())
+	effect.draw_swimmer(effect.field_center(), 1.0)
+	assert(not effect.burst.visible and effect.whale.visible)
+	assert(effect.whale.swimmer.basis.is_finite())
+	assert(effect.whale.background_visibility(effect.whale.position) < 0.5)
+	effect.completing = true
+	effect.advance_animation(0.8 * ToolConstellation.COMPLETE_SECONDS)
+	effect.sync_burst(effect.field_center())
+	effect.draw_swimmer(effect.field_center(), 1.0)
+	assert(effect.burst.visible and not effect.whale.visible)
+	assert(effect.whale.ocean.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	effect.on_agent_start(2)
+	assert(is_zero_approx(effect.elapsed) and is_zero_approx(effect.dust_time))
+	assert(not effect.completing)
 	effect.free()
 	pass

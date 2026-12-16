@@ -8,10 +8,13 @@ uniform vec3 basis_x[4];
 uniform vec3 basis_y[4];
 uniform float perspective;
 uniform float clock;
+uniform float completion;
 uniform float orbit_time;
 uniform vec2 pan;
 uniform float density;
 uniform float kick;
+uniform vec3 contact_point;
+uniform float contact_phase;
 uniform vec4 cold : source_color;
 uniform vec4 warm : source_color;
 varying float intensity;
@@ -33,19 +36,58 @@ void vertex() {
 	vec3 orbit = u*cos(phase) + v*sin(phase);
 	vec3 point = orbit*(radius+drift) + cross(u,v)*scatter*0.06*sin(seed.y*725.0);
 	point *= open;
+
+	// Displace only the grains intersecting the expanding shell. The near
+	// and far rims meet it at different times even when they overlap on screen.
+	float resonance = 0.0;
+	if (contact_phase > 0.0 && contact_phase < 1.0) {
+		vec3 delta = point - contact_point;
+		float distance_3d = length(delta);
+		float front = 0.87*contact_phase*(2.0-contact_phase);
+		float band = (distance_3d-front)/(0.035+0.095*contact_phase);
+		resonance = exp(-band*band)*smoothstep(0.0,0.08,contact_phase)*(1.0-contact_phase);
+		point += delta/max(0.001,distance_3d)*resonance*(0.02+0.049*seed.y);
+	}
+
+	// A shell of ejected sparks turns into the belts. On exit the same seeds
+	// spiral inward before escaping along their own 3D rays.
+	float azimuth = seed.x*6.283185 + seed.w + 0.37*min(clock,3.0);
+	float latitude = seed.y*1.92-0.96;
+	vec3 ray = vec3(vec2(cos(azimuth),sin(azimuth))*sqrt(1.0-latitude*latitude),latitude);
+	float birth = 1.0-exp(-2.35*clock);
+	float start = 0.22+seed.w*0.42+seed.z*0.25;
+	float forming = 1.0-smoothstep(start,start+1.35,clock);
+	float exit_time = smoothstep(0.62,1.0,completion);
+	float gather = smoothstep(0.0,0.41,completion)*(1.0-smoothstep(0.42,0.65,completion));
+	float twist = phase + 5.5*completion + radius*3.14 + 0.55*seed.y;
+	vec3 curl = vec3(cos(twist),sin(twist)*0.68,sin(twist)*0.6)*(0.36+0.19*seed.z);
+	vec3 cloud = ray*(0.16+0.58*seed.z)*birth;
+	point += cloud*forming*(1.0-open)*(1.0-smoothstep(0.0,0.3,completion));
+	point += curl*gather*(1.0-open);
+	point += ray*(0.41+seed.z*1.52)*(1.0-pow(1.0-exit_time,2.5));
+	float flash = max(exit_time,forming*birth*(1.0-open)*(1.0-smoothstep(0.45,1.55,clock)));
+	float sparks = max(0.6*gather,flash);
+	float visibility = max(open,max(forming*birth,gather)*(1.0-smoothstep(0.45,0.62,completion)));
+	visibility = max(visibility,smoothstep(0.0,0.14,exit_time));
 	float lens = 1.0/(1.0-point.z*perspective);
 	vec2 center = point.xy*axes*lens + pan*(lens-1.0);
 	float depth = smoothstep(-0.8,0.9,point.z);
 	float glint = pow(0.5 + 0.5*sin(clock*(1.3+seed.z)+seed.x*430.0), 5.0);
 	float bright = pow(seed.y, 9.0);
 	bloom = smoothstep(0.52,0.9,point.z)*pow(seed.z,7.0);
-	float size = (1.6+2.1*bright+glint)*density*lens*(0.56+0.84*depth);
+	float size = (1.6+2.1*bright+glint)*density*min(lens,1.4)*(0.56+0.84*depth);
+	size *= 1.0-0.28*flash+1.1*resonance;
 	vec2 tangent = normalize((v*cos(phase)-u*sin(phase)).xy*axes);
+	if (flash > 0.001 && dot(center,center) > 0.001) {
+		tangent = normalize(center);
+	}
 	vec2 d = VERTEX*size*(1.0+3.3*bloom);
+	d.x *= 1.0+flash*seed.y*(5.0+32.0*exit_time)*(1.0-exit_time);
 	d.x *= 1.0 + kick * 3.9 * depth*(1.0-0.78*bloom);
 	VERTEX = center + mat2(tangent,vec2(-tangent.y,tangent.x))*d;
-	intensity = (1.0-0.3*kick)*open*(0.27+0.64*depth)*(0.42+0.72*glint+0.4*bright+kick*0.08);
-	heat = smoothstep(0.88,0.99,seed.z);
+	intensity = (1.0-0.3*kick)*(1.0-0.44*flash)*visibility*(0.27+0.64*depth+sparks*0.6)*(0.42+0.72*glint+0.4*bright+kick*0.08);
+	intensity += resonance*visibility*0.85;
+	heat = max(smoothstep(0.88,0.99,seed.z),max(smoothstep(0.15,0.68,completion),smoothstep(0.08,0.64,resonance)));
 }
 
 void fragment() {
