@@ -100,13 +100,23 @@ func build_rows(image_paths: Array[String]) -> void:
 	pass
 
 
-## An image the user already attached to one of their messages is not previewed a second time, and a path that
-## no longer exists has nothing to show.
+## An image the user already attached to one of their messages is not previewed a second time, a browser
+## screenshot a neighboring bubble already shows is not drawn again, and a path that no longer exists has nothing
+## to show.
 func is_visible_image(session: AgentSession, image_path: String) -> bool:
 	if StringUtils.is_blank(image_path) or not FileAccess.file_exists(image_path):
 		return false
 	if session == null:
 		return true
+	# A browser screenshot the bubble right above or below already shows: the read_image of that same path only
+	# repeats it, and the screenshot sits next to the read that follows it.
+	var entry_index := session.chat_entries.find(chat_entry)
+	for index in [entry_index - 1, entry_index + 1]:
+		if entry_index < 0 or index < 0 or index >= session.chat_entries.size():
+			continue
+		if session.chat_entries[index].details.get(ChatEntry.DETAIL_SCREENSHOT_PATH, "") == image_path:
+			return false
+	# An image the user attached to one of their own messages shows there already.
 	for message: ChatMessage in session.messages:
 		if not message is UserChatMessage:
 			continue

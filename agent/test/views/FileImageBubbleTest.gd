@@ -1,4 +1,4 @@
-﻿extends RefCounted
+extends RefCounted
 
 ## FileImageBubble — one image keeps the plain preview, while the images one entry carries draw as rows of shared
 ## height that fill the bubble without cropping or padding.
@@ -153,6 +153,32 @@ static func user_message_mentioning_the_image_hides_the_preview_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	assert(bubble.gallery.get_child_count() == 0)
+	assert(bubble.path_button.visible)
+	AgentSessionStore.delete_session(session.id)
+	teardown(host)
+	pass
+
+
+## A browser screenshot an earlier bubble already shows is not previewed a second time when the agent reads that
+## same file back, while another image read in the same round still shows.
+static func screenshot_shown_earlier_hides_the_preview_test() -> void:
+	clear_images()
+	var session := AgentSessionStore.create_session()
+	var image_path := write_image("shot.png", Vector2i(800, 600))
+	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_WEB_RESULT, "browser_act", "some page",
+		AgentToolResult.ui_web_details("browser_act", "some page", image_path)))
+	var other_path := write_image("other.png", Vector2i(800, 600))
+	var read_entry := create_image_entry(other_path)
+	read_entry.append_image_path(image_path)
+	session.chat_entries.append(read_entry)
+
+	var host := add_host()
+	var bubble := append_entry(host, read_entry, session.id)
+	await wait_for_images(bubble, 1)
+	await settled()
+	var tiles := visible_tiles(bubble)
+	assert(tiles.size() == 1)
+	assert(tiles[0].tooltip_text == other_path)
 	assert(bubble.path_button.visible)
 	AgentSessionStore.delete_session(session.id)
 	teardown(host)
