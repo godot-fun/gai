@@ -78,13 +78,42 @@ BOOL CALLBACK visit_window(HWND hwnd, LPARAM data) {
 		mask_window(hwnd);
 	}
 	// Firefox also owns untitled helper windows. Never explicitly show those.
-	if (bool(IsWindowVisible(hwnd)) == scan.visible || (scan.visible && !GetWindowTextLengthW(hwnd))) {
+	if (scan.visible && !GetWindowTextLengthW(hwnd)) {
 		return TRUE;
 	}
-	if (ShowWindowAsync(hwnd, scan.visible ? SW_SHOWNOACTIVATE : SW_HIDE)) {
+	if (scan.visible) {
+		// A minimized window is still "visible", so it needs SW_RESTORE: SW_SHOWNOACTIVATE
+		// would leave it on the taskbar.
+		const bool shrunk = IsIconic(hwnd) != 0;
+		if ((shrunk || !IsWindowVisible(hwnd)) && ShowWindowAsync(hwnd, shrunk ? SW_RESTORE : SW_SHOWNOACTIVATE)) {
+			++scan.changed;
+		}
+		return TRUE;
+	}
+	if (IsWindowVisible(hwnd) && ShowWindowAsync(hwnd, SW_HIDE)) {
 		++scan.changed;
 	}
 	return TRUE;
+}
+
+struct RestoreScan {
+	DWORD server;
+	HWND target = nullptr;
+	Parents parents = snapshot_parents();
+};
+
+BOOL CALLBACK visit_restore(HWND hwnd, LPARAM data) {
+	auto &scan = *reinterpret_cast<RestoreScan *>(data);
+	const DWORD pid = browser_pid(hwnd);
+	// Firefox also owns untitled helper windows; only titled ones are the browser window.
+	if (!pid || !belongs_to_server(pid, scan.server, scan.parents) || !GetWindowTextLengthW(hwnd) || !IsIconic(hwnd)) {
+		return TRUE;
+	}
+	SetWindowRgn(hwnd, nullptr, TRUE);
+	// Synchronous: the following SetForegroundWindow needs the window restored already.
+	ShowWindow(hwnd, SW_RESTORE);
+	scan.target = hwnd;
+	return FALSE;
 }
 
 // Installed and removed on Godot's main thread.
@@ -163,5 +192,27 @@ int NativeOS::set_browser_window_visible(int process_id, bool visible) {
 	(void)process_id;
 	(void)visible;
 	return 0;
+#endif
+}
+
+bool NativeOS::restore_browser_window(int process_id) {
+#ifdef _WIN32
+	if (process_id <= 0) {
+		return false;
+	}
+	ERR_FAIL_COND_V(!Thread::is_main_thread(), false);
+	RestoreScan scan{ static_cast<DWORD>(process_id) };
+	EnumWindows(visit_restore, reinterpret_cast<LPARAM>(&scan));
+	if (scan.target == nullptr) {
+		return false;
+	}
+	// The toolbar click happens while this process owns the foreground, so it may hand it over.
+	if (GetForegroundWindow() != scan.target) {
+		SetForegroundWindow(scan.target);
+	}
+	return true;
+#else
+	(void)process_id;
+	return false;
 #endif
 }

@@ -17,7 +17,10 @@ func setup(p_button: Button) -> void:
 
 
 func on_toggled(visible: bool) -> void:
-	WebServer.set_browser_window_visible(visible)
+	# A minimized browser is counted as visible by the toggle but is nowhere on screen: that click
+	# restores it to the front instead of hiding it.
+	if visible or not WebServer.restore_browser_window():
+		WebServer.set_browser_window_visible(visible)
 	apply_theme()
 	pass
 

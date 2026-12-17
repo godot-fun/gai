@@ -164,6 +164,7 @@ Native OS helpers for the foreground app while Godot is unfocused:
 | `paste_clipboard()` | Synthesize Ctrl+V into the foreground window (after clipboard set) |
 | `apply_title_bar_dark_mode(window_id, dark_mode)` | Windows DWM immersive dark title bar; returns `bool` |
 | `set_browser_window_visible(process_id, visible)` | Hide or show the windows of the process tree rooted at `process_id`; returns how many changed |
+| `restore_browser_window(process_id)` | Restore a minimized browser window and bring it in front of the app; false when none is minimized |
 | `drag_files(paths)` | Start a native OLE `CF_HDROP` file drag and block until drop/cancel; returns whether copied |
 
 ```gdscript

@@ -105,6 +105,14 @@ static func set_browser_window_visible(visible: bool) -> void:
 	pass
 
 
+## Brings a minimized browser window back on screen and in front of the app.
+## False when no window is minimized, so the caller keeps its normal toggle.
+static func restore_browser_window() -> bool:
+	if server_pid <= 0:
+		return false
+	return NativeOS.restore_browser_window(server_pid)
+
+
 ## Heavy stop/start cycle. Reserve it for changes the running process cannot pick up (proxy address,
 ## browser mode) and for explicit user restarts.
 static func async_restart() -> int:
