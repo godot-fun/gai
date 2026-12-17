@@ -90,10 +90,12 @@ func unit_test(script: Script) -> void:
 			Log.error("❌ FAIL | [{}] | can not instantiate this script", script.resource_path)
 			gdf.shutdown(1)
 			return
-		var obj: Object= script.new()
+		var obj: Object = script.new()
 		for method in test_methods:
 			await obj.call(method)
 			check_unit(script, method)
+		if is_instance_valid(obj) and not obj is RefCounted and not (obj is Node and obj.get_parent() != null):
+			obj.free()
 	var test_unit := static_test_methods.size() + test_methods.size()
 	Log.info("✅ PASS | [{}] | Run test unit:[{}] | {} seconds", script.resource_path, test_unit, stop_watch.cost_seconds())
 	pass

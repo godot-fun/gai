@@ -1,6 +1,6 @@
 @abstract
 class_name IComponent
-extends Object
+extends RefCounted
 
 static var components: Array[IComponent]
 

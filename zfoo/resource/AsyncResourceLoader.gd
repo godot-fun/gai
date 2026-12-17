@@ -27,7 +27,7 @@ func update() -> void:
 				Log.error("failed to load resource:[{}] THREAD_LOAD_FAILED", task.path)
 				finishedTasks.append(task)
 			ResourceLoader.ThreadLoadStatus.THREAD_LOAD_LOADED:
-				var resource := ResourceLoader.load(task.path)
+				var resource := ResourceLoader.load_threaded_get(task.path)
 				task.resource = resource
 				finishedTasks.append(task)
 	if finishedTasks.is_empty():
