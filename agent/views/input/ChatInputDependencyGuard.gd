@@ -3,12 +3,12 @@ extends Object
 
 ## Dependency checks that may add explanatory chat messages before submission.
 
-static func ensure_git_installed(session_id: int) -> bool:
+static func ensure_git_installed(session: AgentSession) -> bool:
 	if GitHelper.is_git_installed():
 		return true
 	var url: String = GitHelper.get_download_url()
 	AgentSessionManager.add_chat_entry(
-		session_id,
+		session,
 		ChatEntry.KIND_AGENT,
 		"Git",
 		"Git is not installed. Install it, then restart the app."
@@ -25,5 +25,5 @@ static func append_python_install_message(session: AgentSession) -> void:
 		return
 	var prompt := DependencyManifest.PYTHON_INSTALL_PROMPT
 	session.messages.append(ChatMessage.user(prompt))
-	AgentSessionManager.add_chat_entry(session.id, ChatEntry.KIND_USER, ChatEntry.TITLE_USER, prompt)
+	AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_USER, ChatEntry.TITLE_USER, prompt)
 	pass

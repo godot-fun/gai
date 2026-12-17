@@ -1,21 +1,26 @@
-static func system_prompt_uses_workspace_system_md_test() -> void:
-	var previous_context := SystemPrompt.system_context
-	var body := "custom system prompt"
-	SystemPrompt.system_context = body
-	assert(SystemPrompt.has_system_context())
-	assert(SystemPrompt.build_context() == body)
-	SystemPrompt.system_context = previous_context
-	pass
-
-
-static func system_prompt_falls_back_to_generated_prompt_test() -> void:
-	var previous_context := SystemPrompt.system_context
-	SystemPrompt.system_context = ""
-	assert(not SystemPrompt.has_system_context())
-	var prompt := SystemPrompt.build_context()
-	assert(prompt.begins_with("You are a coding agent."))
-	assert(prompt.contains("Workspace: " + Workspace.get_workspace_dir()))
-	SystemPrompt.system_context = previous_context
+static func workspace_prompts_read_current_files_test() -> void:
+	var previous := Setting.get_string(Workspace.SETTING_KEY)
+	var folder := OS.get_temp_dir().path_join("prompt_" + str(IdUtils.uuid()))
+	assert(DirAccess.make_dir_recursive_absolute(folder) == OK)
+	Setting.set_string(Workspace.SETTING_KEY, folder)
+	var system_path := folder.path_join(SystemPrompt.SYSTEM_PATH)
+	var agent_path := folder.path_join(AgentPrompt.AGENTS_PATH)
+	var missing := AgentPrompt.get_agent_context()
+	FileUtils.write_string_to_file(system_path, "custom system prompt")
+	FileUtils.write_string_to_file(agent_path, "initial instructions")
+	var system := SystemPrompt.get_system_context()
+	var initial := AgentPrompt.get_agent_context()
+	FileUtils.write_string_to_file(system_path, "  ")
+	FileUtils.write_string_to_file(agent_path, "updated instructions")
+	var fallback := SystemPrompt.get_system_context()
+	var updated := AgentPrompt.get_agent_context()
+	Setting.set_string(Workspace.SETTING_KEY, previous)
+	FileUtils.delete_file_or_directory(folder)
+	assert(missing.is_empty())
+	assert(system == "custom system prompt")
+	assert(initial == "initial instructions" and updated == "updated instructions")
+	assert(fallback.begins_with("You are a coding agent."))
+	assert(fallback.contains("Workspace: " + FileUtils.normalize_path(folder)))
 	pass
 
 
@@ -80,13 +85,14 @@ static func system_prompt_toggle_controls_system_message_test() -> void:
 	var previous_enabled := AgentSetting.get_system_prompt_in_prompt_enabled()
 
 	var enabled_session := AgentSessionStore.create_session()
-	ContextInjectionManager.initialize(enabled_session.id)
+	ContextInjectionManager.initialize(enabled_session)
 	assert(ContextInjectionManager.has_context_kind(enabled_session, ChatEntry.KIND_SYSTEM))
 	assert(enabled_session.messages[0] is SystemChatMessage)
 
 	AgentSetting.set_system_prompt_in_prompt_enabled(false)
 	var disabled_session := AgentSessionStore.create_session()
-	ContextInjectionManager.initialize(disabled_session.id)
+	ContextInjectionManager.initialize(disabled_session)
+	ContextInjectionManager.append_system_prompt(disabled_session)
 	assert(not ContextInjectionManager.has_context_kind(disabled_session, ChatEntry.KIND_SYSTEM))
 
 	AgentSetting.set_system_prompt_in_prompt_enabled(previous_enabled)
@@ -96,7 +102,7 @@ static func system_prompt_toggle_controls_system_message_test() -> void:
 ## The skill index names every scan folder it merged, so the model can tell a workspace skill from a
 ## built-in one and read each skill at its own absolute path instead of the workspace copy.
 static func skill_context_names_every_folder_test() -> void:
-	var context := SkillPrompt.build_skill_context()
+	var context := SkillPrompt.get_skill_context()
 	assert(StringUtils.is_not_blank(context))
 	assert(context.begins_with("# Skills"))
 	var folders := SkillManager.find_skill_folders()
@@ -115,30 +121,24 @@ static func skill_context_names_every_folder_test() -> void:
 
 static func context_messages_follow_system_agent_skill_memory_order_test() -> void:
 	var session := AgentSessionStore.create_session()
-	var previous_agent_context := AgentPrompt.agent_context
-	var previous_skill_context := SkillPrompt.skill_context
-	var previous_memory_context := MemoryPrompt.memory_context
-	AgentPrompt.agent_context = "agents context"
-	SkillPrompt.skill_context = "skills context"
-	MemoryPrompt.memory_context = "memory context"
-	ContextInjectionManager.append_system_prompt(session.id)
-	ContextInjectionManager.append_agent_prompt(session.id)
-	ContextInjectionManager.append_skill(session.id)
-	ContextInjectionManager.append_memory(session.id)
+	MemoryManager.ensure_memory_files()
+	ContextInjectionManager.append_system_prompt(session)
+	ContextInjectionManager.append_agent_prompt(session)
+	ContextInjectionManager.append_skill(session)
+	ContextInjectionManager.append_memory(session)
 	assert(session.messages.size() == 4)
 	assert(session.messages[0] is SystemChatMessage)
 	# Each context entry resolves to the message it injected, in the same order.
 	for entry_idx in range(4):
 		assert(AgentSessionManager.message_index_for_chat_entry(session, entry_idx) == entry_idx)
-	AgentPrompt.agent_context = previous_agent_context
-	SkillPrompt.skill_context = previous_skill_context
-	MemoryPrompt.memory_context = previous_memory_context
+	ContextInjectionManager.append_memory(session)
+	assert(session.messages.size() == 4 and session.chat_entries.size() == 4)
 	pass
 
 ## The index is rendered from summaries alone: every skill is a Markdown link named after the skill and
 ## pointing at its absolute `SKILL.md`, so the model opens the copy that actually won.
 static func skill_index_links_each_skill_to_its_skill_md_test() -> void:
-	var index := SkillPrompt.build_index(SkillManager.get_summaries(), SkillManager.find_skill_folders())
+	var index := SkillPrompt.get_skill_context()
 	assert(index.begins_with("# Skills"))
 	for summary: SkillSummary in SkillManager.get_summaries():
 		var link := SkillPrompt.skill_link(summary)
@@ -155,7 +155,7 @@ static func skill_index_shows_only_the_first_sentence_test() -> void:
 	var summary := SkillSummary.new("audio-denoise", whole, "C:/a/.agents/skills/audio-denoise", SkillSummary.SOURCE_WORKSPACE)
 	var folders: Dictionary[String, String] = {}
 	folders[SkillSummary.SOURCE_WORKSPACE] = "C:/a/.agents/skills"
-	var index := SkillPrompt.build_index([summary] as Array[SkillSummary], folders)
+	var index := SkillPrompt.get_skill_context([summary] as Array[SkillSummary], folders)
 	# First sentence only, and the sentence stop itself stays out of the row.
 	assert(index.contains("- [audio-denoise](<C:/a/.agents/skills/audio-denoise/SKILL.md>) — Reduces background noise in a single audio file"))
 	assert(not index.contains("hiss removal"))
@@ -168,7 +168,7 @@ static func skill_index_quotes_link_targets_with_blanks_test() -> void:
 	assert(SkillPrompt.skill_link(summary) == "[demo](<C:/My Repo/.agents/skills/demo/SKILL.md>)")
 	var folders: Dictionary[String, String] = {}
 	folders[SkillSummary.SOURCE_WORKSPACE] = "C:/My Repo/.agents/skills"
-	var index := SkillPrompt.build_index([summary], folders)
+	var index := SkillPrompt.get_skill_context([summary], folders)
 	assert(index.contains("- [demo](<C:/My Repo/.agents/skills/demo/SKILL.md>) — Demo skill."))
 	# The heading is the folder link itself, trailing separator included so it renders as a folder.
 	assert(index.contains("## [Workspace Skills](<C:/My Repo/.agents/skills/>)"))
@@ -181,7 +181,7 @@ static func skill_index_keeps_descriptions_verbatim_test() -> void:
 	var summary := SkillSummary.new("storyboard-av-mix", description, "C:/a/.agents/skills/storyboard-av-mix", SkillSummary.SOURCE_WORKSPACE)
 	var folders: Dictionary[String, String] = {}
 	folders[SkillSummary.SOURCE_WORKSPACE] = "C:/a/.agents/skills"
-	var index := SkillPrompt.build_index([summary], folders)
+	var index := SkillPrompt.get_skill_context([summary], folders)
 	var row := "- [storyboard-av-mix](<C:/a/.agents/skills/storyboard-av-mix/SKILL.md>) — Muxes Audio/Chinese|English with Video/Chinese|English"
 	assert(index.contains(row))
 	pass
@@ -199,7 +199,7 @@ static func skill_index_groups_workspace_then_builtin_test() -> void:
 		SkillSummary.new("alpha", "Workspace alpha.", workspace_folder.path_join("alpha"), SkillSummary.SOURCE_WORKSPACE),
 		SkillSummary.new("zeta", "Built-in zeta.", builtin_folder.path_join("zeta"), SkillSummary.SOURCE_BUILTIN),
 	]
-	var index := SkillPrompt.build_index(summaries, folders)
+	var index := SkillPrompt.get_skill_context(summaries, folders)
 	var workspace_heading := index.find(StringUtils.format("## [Workspace Skills](<{}>)", workspace_folder + "/"))
 	var builtin_heading := index.find(StringUtils.format("## [Built-in Skills](<{}>)", builtin_folder + "/"))
 	assert(workspace_heading >= 0 and builtin_heading >= 0)
@@ -210,7 +210,7 @@ static func skill_index_groups_workspace_then_builtin_test() -> void:
 	# A folder without skills adds no heading.
 	var workspace_only: Dictionary[String, String] = {}
 	workspace_only[SkillSummary.SOURCE_WORKSPACE] = workspace_folder
-	var empty := SkillPrompt.build_index(summaries, workspace_only)
+	var empty := SkillPrompt.get_skill_context(summaries, workspace_only)
 	assert(not empty.contains("Built-in Skills"))
 	assert(empty.contains("[alpha]"))
 	pass
@@ -218,7 +218,7 @@ static func skill_index_groups_workspace_then_builtin_test() -> void:
 
 ## The live index uses the same grouping, whichever folders the workspace resolves to.
 static func skill_index_lists_every_live_folder_test() -> void:
-	var index := SkillPrompt.build_skill_context()
+	var index := SkillPrompt.get_skill_context()
 	assert(StringUtils.is_not_blank(index))
 	var folders := SkillManager.find_skill_folders()
 	var summaries := SkillManager.get_summaries()
@@ -241,7 +241,7 @@ static func skill_index_lists_every_live_folder_test() -> void:
 ## No skills means no context message at all.
 static func skill_index_is_empty_without_skills_test() -> void:
 	var no_folders: Dictionary[String, String] = {}
-	assert(SkillPrompt.build_index([] as Array[SkillSummary], no_folders) == StringUtils.EMPTY)
+	assert(SkillPrompt.get_skill_context([] as Array[SkillSummary], no_folders) == StringUtils.EMPTY)
 	pass
 
 
@@ -273,7 +273,7 @@ static func memory_index_is_empty_without_files_test() -> void:
 
 
 static func memory_context_names_current_workspace_test() -> void:
-	assert(MemoryPrompt.build_memory_context().contains("Current workspace: " + Workspace.get_workspace_dir()))
+	assert(MemoryPrompt.get_memory_context().contains("Current workspace: " + Workspace.get_workspace_dir()))
 	assert(MemoryPrompt.MEMORY_RULES.contains("3. Keep durable facts"))
 	assert(not MemoryPrompt.MEMORY_RULES.contains("\n4. Keep durable facts"))
 	pass

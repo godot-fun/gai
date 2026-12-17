@@ -42,7 +42,7 @@ func seed_user_prompt(session_id: int, large: bool) -> void:
 		var entry: ChatEntry = session.chat_entries[i]
 		if entry.kind == ChatEntry.KIND_USER and entry.body == prompt:
 			return
-	AgentSessionManager.add_chat_entry(session_id, ChatEntry.KIND_USER, ChatEntry.TITLE_USER, prompt)
+	AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_USER, ChatEntry.TITLE_USER, prompt)
 	pass
 
 

@@ -642,7 +642,7 @@ func on_input_action_pressed() -> void:
 		expand_if_collapsed()
 		focus_input_field.call_deferred()
 		return
-	if not ChatInputDependencyGuard.ensure_git_installed(session.id):
+	if not ChatInputDependencyGuard.ensure_git_installed(session):
 		return
 	if AgentSessionManager.add_pending_message(session.id, text):
 		clear_text()

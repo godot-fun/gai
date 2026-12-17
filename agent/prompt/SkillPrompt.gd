@@ -10,37 +10,11 @@ extends RefCounted
 ## after it — and each skill is one Markdown link, `- [name](absolute SKILL.md path) — first sentence`, so
 ## the model can open the right document even when a same-named workspace skill shadows a built-in one.
 
-static var skill_context: String = ""
-
-
-static func _static_init() -> void:
-	reload_skill_context()
-	pass
-
-
-static func reload_skill_context() -> String:
-	skill_context = build_skill_context()
-	return skill_context
-
-
-static func get_skill_context() -> String:
-	return skill_context
-
-static func has_skill_context() -> bool:
-	return StringUtils.is_not_blank(skill_context)
-
-
-## The live index for the current scan folders.
-static func build_skill_context() -> String:
-	return build_index(SkillManager.get_summaries(), SkillManager.find_skill_folders())
-
-
-## Renders the index from summaries and scan folders alone — no disk reads, so a test can feed its own
-## rows. One section per scan folder, in scan order (workspace before built-in), so a skill never has to be
-## recognised by its name to tell which tree it came from. Empty when no folder ships a skill, which keeps
-## the skill context out of that session. Each row is the skill's first sentence only: the index is a
-## routing table, and the rest of the declaration is one link away.
-static func build_index(summaries: Array[SkillSummary], folders: Dictionary[String, String]) -> String:
+## Render sections in scan order, omitting the context when there are no skills.
+static func get_skill_context(
+		summaries: Array[SkillSummary] = SkillManager.get_summaries(),
+		folders: Dictionary[String, String] = SkillManager.find_skill_folders()
+) -> String:
 	if summaries.is_empty():
 		return StringUtils.EMPTY
 

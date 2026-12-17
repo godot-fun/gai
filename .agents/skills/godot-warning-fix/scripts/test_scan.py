@@ -30,9 +30,11 @@ class ScanTest(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
 
-    def run_scan(self, *args, expected=0):
+    def run_scan(self, *args, expected=0, from_project=False):
+        project_args = [] if from_project else ["--project", self.root]
         result = subprocess.run(
-            [sys.executable, SCRIPT, "--project", self.root, *args],
+            [sys.executable, SCRIPT.resolve(), *project_args, *args],
+            cwd=self.root if from_project else None,
             capture_output=True, encoding="utf-8", timeout=30,
         )
         self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
@@ -65,6 +67,32 @@ class ScanTest(unittest.TestCase):
         self.write("early.gd", "extends Node\nvar random_seed := 4\n")
         self.run_scan("--check", "-o", report)
         self.assertEqual(json.loads(report.read_text(encoding="utf-8")), {"loaded": 2, "warnings": []})
+
+    def test_foreign_project_uses_installed_toolchain_and_only_requested_scripts(self):
+        self.write("project.godot", 'config_version=5\n[autoload]\nGodotFramework="*res://bootstrap.gd"\n')
+        self.write("bootstrap.gd", 'extends Node\nstatic func shutdown() -> void:\n\tpush_error("unrelated API")\n\tpass\n')
+        self.write("agent/markdown/MarkdownFrontMatter.gd", "invalid out-of-scope script")
+        self.write("src/item.gd", "extends RefCounted\nvar seed := 1\n")
+        result = self.run_scan("src", "--check", expected=1, from_project=True)
+        self.assertIn("res://src/item.gd:2 [SHADOWED_GLOBAL_IDENTIFIER]", result.stdout)
+        self.assertIn("Loaded 1 scripts", result.stdout)
+
+    def test_custom_autoload_receives_close_notification(self):
+        self.write("project.godot", 'config_version=5\n[autoload]\nService="*res://service.gd"\n')
+        self.write("service.gd", """extends Node
+
+func _ready() -> void:
+	get_tree().auto_accept_quit = false
+	pass
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		print("service closed")
+	pass
+""")
+        log = self.root / "console.log"
+        self.run_scan("--check", "--log-file", log)
+        self.assertEqual(log.read_text(encoding="utf-8").count("service closed"), 1)
 
     def test_invalid_script_is_not_a_clean_scan(self):
         self.write("broken.gd", "extends Node\nfunc broken(\n")

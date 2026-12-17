@@ -119,10 +119,9 @@ static func memory_prompt_reads_app_memory_test() -> void:
 	MemoryManager.ensure_memory_files()
 	var summaries := MemoryManager.get_summaries()
 	assert(summaries.size() > 0)
-	MemoryPrompt.reload_memory_context()
-	assert(MemoryPrompt.has_memory_context())
-	assert(MemoryPrompt.get_memory_context() == MemoryPrompt.build_memory_context())
-	assert(MemoryPrompt.get_memory_context().contains(summaries[0].path))
+	var context := MemoryPrompt.get_memory_context()
+	assert(StringUtils.is_not_blank(context))
+	assert(context.contains(summaries[0].path))
 	pass
 
 
@@ -173,7 +172,7 @@ static func stale_context_prompt_still_resolves_its_message_test() -> void:
 	var session := AgentSession.new(42)
 	session.messages.append(ChatMessage.system("skill index of the old workspace"))
 	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_SKILL, ChatEntry.TITLE_SKILL, "skill index of the old workspace"))
-	SkillPrompt.skill_context = "skill index of the new workspace"
+	assert(SkillPrompt.get_skill_context() != session.chat_entries[0].body)
 	assert(AgentSessionManager.message_index_for_chat_entry(session, 0) == 0)
 	pass
 
@@ -211,13 +210,12 @@ static func compaction_extract_summary_test() -> void:
 ## it does so before the session-change notification — so observers rebuild the transcript from fresh text.
 static func compaction_refreshes_memory_before_notification_test() -> void:
 	MemoryManager.ensure_memory_files()
-	var refreshed_context := MemoryPrompt.build_memory_context()
+	var refreshed_context := MemoryPrompt.get_memory_context()
 	var previous_context := "stale memory snapshot"
 	var session := AgentSession.new(42)
 	session.messages.append(ChatMessage.system(previous_context))
 	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_MEMORY, ChatEntry.TITLE_MEMORY, previous_context))
 	ContextInjectionManager.refresh_memory_after_compaction(session)
-	assert(MemoryPrompt.get_memory_context() == refreshed_context)
 	assert((session.messages[0] as SystemChatMessage).text == refreshed_context)
 	assert(session.chat_entries[0].body == refreshed_context)
 	pass

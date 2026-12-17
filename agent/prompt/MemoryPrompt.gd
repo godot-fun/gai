@@ -6,29 +6,9 @@ extends RefCounted
 ## Memory belongs to the app dir, not to the opened workspace: the folder is scanned there, and each row
 ## links the absolute file because agent tool paths resolve against the workspace. The index is appended to
 ## a session last, after the skill index, and identified by [SystemChatMessage] text so it can be removed
-## without disturbing other messages. [method reload_memory_context] rebuilds it, so a new session sees an
+## without disturbing other messages. [method get_memory_context] rebuilds it, so a new session sees an
 ## added, edited, or dropped file without restarting the app. Also owns the update prompt the maintenance
 ## agent runs on.
-
-static var memory_context: String = ""
-
-
-static func _static_init() -> void:
-	reload_memory_context()
-	pass
-
-
-static func reload_memory_context() -> String:
-	memory_context = build_memory_context()
-	return memory_context
-
-
-static func get_memory_context() -> String:
-	return memory_context
-
-static func has_memory_context() -> bool:
-	return StringUtils.is_not_blank(memory_context)
-
 
 # ---------------------------------------------------------------------------
 # Index
@@ -45,7 +25,7 @@ const MEMORY_RULES := """## Rules
 
 
 ## The live index plus the workspace label used to select the matching section in work-related files.
-static func build_memory_context() -> String:
+static func get_memory_context() -> String:
 	var index := build_index(MemoryManager.get_summaries(), MemoryManager.get_memory_dir())
 	if StringUtils.is_blank(index):
 		return index

@@ -111,7 +111,7 @@ static func try_run_next_message(session_id: int) -> void:
 	var details: Dictionary[String, String] = {}
 	if StringUtils.is_not_blank(checkpoint):
 		details[ChatEntry.DETAIL_CHECKPOINT] = checkpoint
-	AgentSessionManager.add_chat_entry(session_id, ChatEntry.KIND_USER, ChatEntry.TITLE_USER, queued, details)
+	AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_USER, ChatEntry.TITLE_USER, queued, details)
 	AgentSessionManager.persist_session(session_id)
 	await run_agent(session)
 	pass
@@ -158,7 +158,7 @@ static func on_agent_end(session_id: int, error_message: String) -> void:
 	# Capture before removing the runtime; a missing runtime is treated as stopped.
 	var should_continue_queue := has_session_index and not should_stop(session_id) and StringUtils.is_blank(error_message)
 	if StringUtils.is_not_blank(error_message):
-		AgentSessionManager.add_chat_entry(session_id, ChatEntry.KIND_ERROR, ChatEntry.TITLE_ERROR, error_message)
+		AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_ERROR, ChatEntry.TITLE_ERROR, error_message)
 	await GitDiffManager.async_append_git_diff(session_id, get_latest_user_checkpoint(session))
 	AgentSessionManager.persist_session(session_id)
 
@@ -200,7 +200,8 @@ static func on_message_update(session_id: int, chunk: String, stream_kind: Strin
 	var entry_kind := ChatEntry.KIND_THINKING if is_reasoning else ChatEntry.KIND_AGENT
 	var entry_title := ChatEntry.TITLE_THINKING if is_reasoning else ChatEntry.TITLE_AGENT
 	if runtime.step_entry == null or runtime.step_entry.kind != entry_kind:
-		runtime.step_entry = AgentSessionManager.add_chat_entry(session_id, entry_kind, entry_title, chunk)
+		var session := AgentSessionStore.load_session(session_id)
+		runtime.step_entry = AgentSessionManager.add_chat_entry(session, entry_kind, entry_title, chunk)
 	else:
 		runtime.step_entry.body += chunk
 	AgentEvents.events.chat_entry_update.emit(session_id, runtime.step_entry, stream_kind)
@@ -214,16 +215,17 @@ static func on_message_update(session_id: int, chunk: String, stream_kind: Strin
 static func on_tool_execution_start(session_id: int, _tool_call_id: String, tool_name: String, args: Dictionary[String, Variant]) -> void:
 	if ToolHelper.is_file_tool(tool_name):
 		return
+	var session := AgentSessionStore.load_session(session_id)
 	if ToolHelper.is_bash_tool(tool_name):
-		AgentSessionManager.add_chat_entry(session_id, ChatEntry.KIND_BASH_TOOL, tool_name, ToolHelper.get_tool_call_summary(tool_name, args))
+		AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_BASH_TOOL, tool_name, ToolHelper.get_tool_call_summary(tool_name, args))
 		return
 	if ToolHelper.is_explorer_tool(tool_name):
-		AgentSessionManager.add_chat_entry(session_id, ChatEntry.KIND_EXPLORER_TOOL, tool_name, ToolHelper.get_tool_call_summary(tool_name, args))
+		AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_EXPLORER_TOOL, tool_name, ToolHelper.get_tool_call_summary(tool_name, args))
 		return
 	if ToolHelper.is_web_tool(tool_name):
-		AgentSessionManager.add_chat_entry(session_id, ChatEntry.KIND_WEB_TOOL, tool_name, ToolHelper.get_tool_call_summary(tool_name, args))
+		AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_WEB_TOOL, tool_name, ToolHelper.get_tool_call_summary(tool_name, args))
 		return
-	AgentSessionManager.add_chat_entry(session_id, ChatEntry.KIND_TOOL, tool_name, ToolHelper.get_tool_call_summary(tool_name, args))
+	AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_TOOL, tool_name, ToolHelper.get_tool_call_summary(tool_name, args))
 	pass
 
 
@@ -231,14 +233,15 @@ static func on_tool_execution_end(session_id: int, _tool_call_id: String, tool_n
 	if ToolHelper.is_image_file_tool(tool_name):
 		add_image_chat_entry(session_id, tool_name, agent_tool_result)
 		return
+	var session := AgentSessionStore.load_session(session_id)
 	if ToolHelper.is_file_tool(tool_name):
 		var path: String = agent_tool_result.details.get(ChatEntry.DETAIL_FILE_PATH, "")
-		AgentSessionManager.add_chat_entry(session_id, ChatEntry.KIND_FILE_TOOL, tool_name, path, agent_tool_result.details)
+		AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_FILE_TOOL, tool_name, path, agent_tool_result.details)
 		return
 	var title: String = agent_tool_result.details.get(ChatEntry.DETAIL_TITLE, "")
 	var body: String = agent_tool_result.details.get(ChatEntry.DETAIL_BODY, "")
 	var kind := ChatEntry.KIND_WEB_RESULT if ToolHelper.is_web_tool(tool_name) else ChatEntry.KIND_RESULT
-	AgentSessionManager.add_chat_entry(session_id, kind, title, body, agent_tool_result.details)
+	AgentSessionManager.add_chat_entry(session, kind, title, body, agent_tool_result.details)
 	pass
 
 
@@ -256,7 +259,7 @@ static func add_image_chat_entry(session_id: int, tool_name: String, agent_tool_
 			# The bubble picks the new image up through the usual refresh.
 			AgentEvents.events.chat_entry_update.emit(session_id, previous, StringUtils.EMPTY)
 			return
-	AgentSessionManager.add_chat_entry(session_id, ChatEntry.KIND_FILE_IMAGE_TOOL, tool_name, image_path, agent_tool_result.details)
+	AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_FILE_IMAGE_TOOL, tool_name, image_path, agent_tool_result.details)
 	pass
 
 

@@ -47,10 +47,6 @@ static func ensure_memory_files(folder: String = "") -> void:
 		var write_error := FileUtils.write_string_to_file(path, MemoryTemplate.FILES[file_name])
 		if write_error != OK:
 			Log.error("memory file write failed path:[{}] error:[{}]", path, error_string(write_error))
-	# The index was built from the empty folder this run started with; refresh it once the files are there.
-	# Before the framework root exists there is no session either, and the next read rebuilds it anyway.
-	if StringUtils.is_blank(folder) and gdf.is_ready():
-		gdf.callable_deferred(func() -> void: MemoryPrompt.reload_memory_context())
 	pass
 
 
@@ -111,9 +107,7 @@ static func update_memory(session_id: int) -> void:
 	client.cancel_scope = CancelScope.new()
 	var memory_messages := collect_memory_messages(session.messages)
 	memory_messages.append(ChatMessage.user(MemoryPrompt.build_memory_update_prompt()))
-	var completion := await MemoryAgent.run(session, client, memory_messages)
-	if not completion.has_error():
-		MemoryPrompt.reload_memory_context()
+	await MemoryAgent.run(session, client, memory_messages)
 	pass
 
 

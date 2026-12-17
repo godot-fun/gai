@@ -61,28 +61,20 @@ func _initialize() -> void:
 func scan() -> void:
 	var args := OS.get_cmdline_user_args()
 	var scripts: Array[Script] = []
-	# MemoryManager reads Markdown on a worker during static initialization.
-	# Compile the parser on the main thread before loading its callers.
-	const MARKDOWN := "res://agent/markdown/MarkdownFrontMatter.gd"
-	if FileAccess.file_exists(MARKDOWN):
-		scripts.append(load(MARKDOWN))
-	var loaded := 0
 	for path in FileAccess.get_file_as_string(args[0]).split("\n", false):
 		var script := load(path) as Script
 		if script != null:
 			# Keep scripts alive so shared dependencies compile only once.
 			scripts.append(script)
-			loaded += 1
 		else:
 			push_error("Failed to load " + path)
 	OS.remove_logger(diagnostics)
 	var report := FileAccess.open(args[1], FileAccess.WRITE)
 	if report != null:
-		report.store_string(diagnostics.serialize(loaded))
+		report.store_string(diagnostics.serialize(scripts.size()))
 		report.close()
-	var framework := root.get_node_or_null("GodotFramework")
-	if framework != null and framework.has_method("shutdown"):
-		framework.get_script().call("shutdown")
-	else:
-		quit()
+	# Give autoloads that handle window closure a chance to stop their workers.
+	if not auto_accept_quit:
+		root.propagate_notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	quit()
 	pass

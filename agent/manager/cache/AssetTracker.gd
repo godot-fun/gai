@@ -84,7 +84,8 @@ static func on_session_stop(session_id: int, _error_message: String) -> void:
 	var report := await async_build_report(before)
 	if StringUtils.is_blank(report):
 		return
-	if AgentSessionManager.add_chat_entry(session_id, ChatEntry.KIND_ASSET_DIFF, ChatEntry.TITLE_ASSET_DIFF, report) == null:
+	var session := AgentSessionStore.load_session(session_id)
+	if AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_ASSET_DIFF, ChatEntry.TITLE_ASSET_DIFF, report) == null:
 		return
 	AgentSessionManager.persist_session(session_id)
 	pass

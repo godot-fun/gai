@@ -3,50 +3,16 @@ extends RefCounted
 
 ## Minimal coding-agent system prompt (Pi-style, under ~500 tokens).
 ## A workspace-root [constant SYSTEM_PATH] replaces the generated prompt entirely when present.
-## [method reload_system_context] re-reads the file, so a new session picks up an edited
-## SYSTEM.md without restarting the app.
-
-
-# ---------------------------------------------------------------------------
-# SYSTEM.md override
-# ---------------------------------------------------------------------------
-
-## Workspace-root file that overrides the generated prompt.
 const SYSTEM_PATH := "SYSTEM.md"
-
-static var system_context: String = ""
-
-
-static func _static_init() -> void:
-	reload_system_context()
-	pass
-
-
-static func reload_system_context() -> String:
-	system_context = ""
-	var path := Workspace.resolve_workspace_path(SYSTEM_PATH)
-	if FileAccess.file_exists(path):
-		system_context = FileUtils.read_file_to_string(path)
-	return system_context
 
 
 static func get_system_context() -> String:
-	return system_context
-
-static func has_system_context() -> bool:
-	return StringUtils.is_not_blank(system_context)
-
-
-
-# ---------------------------------------------------------------------------
-# Prompt selection
-# ---------------------------------------------------------------------------
-
-static func build_context() -> String:
-	if has_system_context():
-		return get_system_context()
+	var path := Workspace.resolve_workspace_path(SYSTEM_PATH)
+	if FileAccess.file_exists(path):
+		var context := FileUtils.read_file_to_string(path)
+		if StringUtils.is_not_blank(context):
+			return context
 	return build_generated_prompt()
-
 
 
 # ---------------------------------------------------------------------------

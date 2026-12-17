@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from common.dependency_utils import resolve_tool_bin
+from common.dependency_utils import find_repo_root, resolve_tool_bin
 from common.output_utils import configure_utf8_stdio
 
 
@@ -54,8 +54,12 @@ def walk_scripts(folder: Path):
 
 
 def scan(project: Path, scripts: list[str], log_file: Path | None) -> list[dict]:
+    # The scanner owns the toolchain. The target only needs a Godot project.
+    tool_root = find_repo_root(Path(__file__))
+    if tool_root is None:
+        raise ValueError("Missing .dependency/manifest.json in the skill installation")
     try:
-        editor = resolve_tool_bin(Path.cwd(), "godot")
+        editor = resolve_tool_bin(tool_root, "godot")
     except SystemExit as error:
         raise ValueError("Godot is unavailable in the dependency manifest") from error
     runner = Path(__file__).resolve().with_suffix(".gd")

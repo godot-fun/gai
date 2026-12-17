@@ -47,7 +47,7 @@ static func tool_round_images_share_one_entry_test() -> void:
 static func another_entry_ends_the_round_test() -> void:
 	var session := AgentSessionStore.create_session()
 	RuntimeManager.add_image_chat_entry(session.id, ReadImageTool.NAME, image_result("a.png"))
-	AgentSessionManager.add_chat_entry(session.id, ChatEntry.KIND_AGENT, ChatEntry.TITLE_AGENT, "done")
+	AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_AGENT, ChatEntry.TITLE_AGENT, "done")
 	RuntimeManager.add_image_chat_entry(session.id, ReadImageTool.NAME, image_result("b.png"))
 	assert(session.chat_entries.size() == 3)
 	assert(session.chat_entries[2].get_image_paths().size() == 1)

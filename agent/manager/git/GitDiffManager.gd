@@ -67,7 +67,7 @@ static func async_append_git_diff(session_id: int, reference: String) -> void:
 	if StringUtils.is_blank(patch_path):
 		return
 	AgentSessionManager.add_chat_entry(
-			session_id,
+			session,
 			ChatEntry.KIND_GIT_DIFF,
 			ChatEntry.TITLE_GIT_DIFF,
 			FileUtils.NEWLINE_LF.join(diff_file_stats),

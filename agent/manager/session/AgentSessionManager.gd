@@ -60,7 +60,7 @@ static func create_session() -> AgentSession:
 	var session := AgentSessionStore.create_session()
 	add_session_index(session)
 
-	ContextInjectionManager.initialize(session.id)
+	ContextInjectionManager.initialize(session)
 	AgentEvents.events.session_added.emit(session.id, get_title(session.id))
 
 	# Save empty chat.
@@ -285,13 +285,12 @@ static func has_chat_history(session_id: int) -> bool:
 	return false
 
 
-static func add_chat_entry(session_id: int, kind: String, entry_title: String, body: String, details: Dictionary[String, String] = {}) -> ChatEntry:
-	var session := AgentSessionStore.load_session(session_id)
+static func add_chat_entry(session: AgentSession, kind: String, entry_title: String, body: String, details: Dictionary[String, String] = {}) -> ChatEntry:
 	if session == null:
 		return null
 	var entry := ChatEntry.new(kind, entry_title, body, details)
 	session.chat_entries.append(entry)
-	AgentEvents.events.chat_entry_add.emit(session_id, entry)
+	AgentEvents.events.chat_entry_add.emit(session.id, entry)
 	return entry
 
 
