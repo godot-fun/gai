@@ -27,7 +27,14 @@ func check_sound_notifications_stops_again_after_playlist_restart_test() -> void
 	await wait_seconds(0.8)
 	assert(Audio.is_music_paused())
 	AgentSetting.set_notification_sound_folder(original_folder)
+	# The audio thread can still hold the playback after stop() returns.
+	var player := Audio.audio_map[Audio.AudioBusType.Music]
+	var playback: WeakRef = weakref(player.get_stream_playback())
 	Audio.stop_music()
+	var deadline := Time.get_ticks_msec() + 2000
+	while playback.get_ref() != null and Time.get_ticks_msec() < deadline:
+		await Engine.get_main_loop().process_frame
+	assert(playback.get_ref() == null)
 	pass
 
 

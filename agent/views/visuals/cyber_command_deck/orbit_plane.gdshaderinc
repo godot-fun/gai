@@ -1,19 +1,17 @@
-// The guide, its pilot and all of its ejecta share a plane in 3D.
-// X and Y below span that plane in the camera's Y-up frame.
+// Each track, its moving light and the spiralling dust left behind it
+// share this orbit in camera space. The cool pilot is half a turn ahead.
 uniform float orbit_clock;
-const float GUIDE_RADIUS = 1.429;
 const float PILOT_SPEED = 0.345;
 
-float guide_tilt() {
-	return -0.46 + 0.115 * sin(0.18 * orbit_clock);
-}
-
-float guide_pitch() {
-	return 0.225 + 0.046 * sin(0.22 * orbit_clock - 0.41);
-}
-
-float pilot_angle() {
-	return 0.13 + orbit_clock * PILOT_SPEED;
+// Tilt on screen, sine of inclination, orbital radius, phase in radians.
+vec4 flight_plane(bool companion, float time) {
+	float angle = 0.13 + time * PILOT_SPEED;
+	if (companion) {
+		return vec4(0.52 + 0.087 * sin(0.25 * time), 0.36, 1.315, angle + PI);
+	}
+	float tilt = -0.46 + 0.115 * sin(0.18 * time);
+	float pitch = 0.225 + 0.046 * sin(0.22 * time - 0.41);
+	return vec4(tilt, pitch, 1.429, angle);
 }
 
 vec3 orbit_position(float angle, float tilt, float pitch, float radius) {
@@ -22,4 +20,25 @@ vec3 orbit_position(float angle, float tilt, float pitch, float radius) {
 	vec3 y = vec3(axis.y, -axis.x, 0.0) * pitch;
 	y.z = sqrt(max(0.0, 1.0 - pitch * pitch));
 	return (x * cos(angle) + y * sin(angle)) * radius;
+}
+
+vec3 pilot_position(bool companion) {
+	vec4 plane = flight_plane(companion, orbit_clock);
+	return orbit_position(plane.w, plane.x, plane.y, plane.z);
+}
+
+// Project each beacon once per vertex. Its image can graze the outer
+// instruments only while the source clears the planet's silhouette.
+vec3 beacon_image(vec3 point) {
+	vec2 image = project_point(point);
+	float apparent = globe_visibility(point, image, radius_px * 0.18);
+	return vec3(image, apparent * (light_theme ? 0.21 : 1.0));
+}
+
+vec3 bounced_light(vec2 screen, vec3 amber, vec3 blue) {
+	vec2 a = screen - amber.xy;
+	vec2 b = screen - blue.xy;
+	float hot = amber.z / (1.0 + 5.9 * dot(a, a));
+	float cool = blue.z / (1.0 + 5.9 * dot(b, b));
+	return signal_color * hot + beam * cool;
 }

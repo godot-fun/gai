@@ -97,16 +97,16 @@ static func execute_background(argv: PackedStringArray) -> int:
 static func kill_process(pid: int, wait_millis: int = 1000) -> int:
 	if pid <= 0 or not OS.is_process_running(pid):
 		return OK
-	var err: int = OK
 	if is_windows():
 		# OS.kill may leave descendants running, so taskkill handles the whole tree first.
-		err = OS.execute("taskkill.exe", PackedStringArray(["/PID", str(pid), "/T", "/F"]), [], true)
-		# Fall back to the Godot API only when taskkill did not terminate the target process.
-		if OS.is_process_running(pid):
-			err = OS.kill(pid)
-	else:
-		err = OS.kill(pid)
+		OS.execute("taskkill.exe", PackedStringArray(["/PID", str(pid), "/T", "/F"]), [], true)
+		# The parent can exit while taskkill is walking its children.
+		if not OS.is_process_running(pid):
+			return OK
+	var err := OS.kill(pid)
 	if err != OK:
+		if not OS.is_process_running(pid):
+			return OK
 		Log.error("kill process failed pid:[{}] err:[{}]", pid, err)
 		return err
 	if wait_millis <= 0:

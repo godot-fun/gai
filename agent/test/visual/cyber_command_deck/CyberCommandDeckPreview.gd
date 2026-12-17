@@ -36,7 +36,6 @@ func set_language(locale: String) -> void:
 		if data == null:
 			return
 		TranslationServer.add_translation(I18n.create_translation(data))
-		data.free()
 	TranslationServer.set_locale(locale)
 	effect.queue_redraw()
 	pass

@@ -3,6 +3,7 @@ extends Node2D
 ## The local origin is the center of the globe. Its shaded surface and every
 ## route use the same perspective camera, in screen pixels per Earth radius.
 const DeckStream := preload("DeckStream.gd")
+const ALBEDO := preload("albedo.jpg")
 const LAND := preload("land_distance.png")
 const ELEVATION := preload("elevation.png")
 const CLOUDS := preload("cloud_density.png")
@@ -11,9 +12,10 @@ const FIELD := preload("field.gdshader")
 const GLOBE := preload("globe.gdshader")
 const ROUTES := preload("routes.gdshader")
 const DUST := preload("dust.gdshader")
+const LINK := preload("link.gdshader")
 const PANEL := preload("module.gdshader")
-const PANEL_MARGIN := 14.0
-const SEGMENTS := 72
+const PANEL_MARGIN := 24.0
+const SEGMENTS := 128
 ## Illustrative paths only. Pairs of longitude and latitude in degrees.
 const PATHS: Array[Vector4] = [
 	Vector4(2.4, 48.9, 116.4, 39.9), Vector4(116.4, 39.9, 103.8, 1.3),
@@ -35,7 +37,10 @@ var stream := DeckStream.new()
 var globe := ColorRect.new()
 var routes := MultiMeshInstance2D.new()
 var dust := MultiMeshInstance2D.new()
+var links := MultiMeshInstance2D.new()
+var link_revision := -1
 var panels := MultiMeshInstance2D.new()
+var traces := PackedVector4Array()
 var frame := QuadMesh.new()
 var materials: Array[ShaderMaterial] = []
 var camera_materials: Array[ShaderMaterial] = []
@@ -53,15 +58,18 @@ var orbit_frame := Rect2()
 func _init() -> void:
 	show_behind_parent = true
 	returns.resize(CyberCommandDeck.MAX_PODS)
+	traces.resize(CyberCommandDeck.MAX_PODS)
 	add_layer(field, FIELD)
-	add_child(stream)
-	stream.material.set_shader_parameter(&"coast", LAND)
-	materials.append(stream.material)
 	add_layer(globe, GLOBE)
+	globe.material.set_shader_parameter(&"surface_map", ALBEDO)
 	globe.material.set_shader_parameter(&"terrain_height", ELEVATION)
 	globe.material.set_shader_parameter(&"coast", LAND)
 	globe.material.set_shader_parameter(&"cloud_density", CLOUDS)
 	globe.material.set_shader_parameter(&"night_lights", LIGHTS)
+	# Flow can curl onto the near hemisphere. Its shader clips the far side.
+	add_child(stream)
+	stream.material.set_shader_parameter(&"coast", LAND)
+	materials.append(stream.material)
 	add_routes()
 	# The stream and suspended dust use the same immutable quad buffer. Only
 	# the two vertex programs and their per-frame uniforms differ.
@@ -72,17 +80,18 @@ func _init() -> void:
 	materials.append(dust_paint)
 	dust.material = dust_paint
 	add_child(dust)
-	add_panels()
-	camera_materials.assign([globe.material, dust.material, stream.material, routes.material])
+	add_instrument(links, LINK)
+	add_instrument(panels, PANEL)
+	camera_materials.assign([globe.material, dust.material, stream.material, routes.material, links.material, panels.material])
 	wave_materials.assign([globe.material, dust.material])
 	pass
 
 
-## A ribbon and two billboards per path. Only uniforms change after setup.
+## A flight ribbon, arrival, courier and short launch flash per path. Only uniforms change after setup.
 func add_routes() -> void:
 	var uv := PackedVector2Array()
 	var indices := PackedInt32Array()
-	for part in 3:
+	for part in 4:
 		var segments := SEGMENTS if part == 0 else 1
 		for step in segments + 1:
 			var pos := float(part * 2) + float(step) / segments
@@ -116,9 +125,9 @@ func add_routes() -> void:
 	pass
 
 
-## One shared quad for all panel bodies. Glyphs and text are drawn separately
-## by the parent in screen pixels, which keeps them sharp at all UI scales.
-func add_panels() -> void:
+## Panel glass and links each take a single draw. Text and icons stay
+## in screen pixels in the parent so resizing never stretches glyphs.
+func add_instrument(layer: MultiMeshInstance2D, shader: Shader) -> void:
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_2D
 	batch.use_custom_data = true
@@ -126,19 +135,69 @@ func add_panels() -> void:
 	batch.mesh = frame
 	batch.instance_count = CyberCommandDeck.MAX_PODS
 	batch.visible_instance_count = 0
-	panels.multimesh = batch
+	layer.multimesh = batch
 	var paint := ShaderMaterial.new()
-	paint.shader = PANEL
+	paint.shader = shader
 	materials.append(paint)
-	panels.material = paint
-	add_child(panels)
+	layer.material = paint
+	add_child(layer)
+	pass
+
+
+## A path has three legs. Cache both elbows and the two anchors in
+## projection space until the viewport or the UI scale changes.
+func fit_links(layout: CyberCommandDeck.Layout) -> void:
+	if layout.revision == link_revision:
+		return
+	link_revision = layout.revision
+	var starts := PackedVector4Array()
+	var ends := PackedVector4Array()
+	for slot in CyberCommandDeck.MAX_PODS:
+		var path := layout.paths[slot]
+		var a := path[0] - layout.center
+		var b := path[1] - layout.center
+		var c := path[2] - layout.center
+		var d := path[3] - layout.center
+		starts.append(Vector4(a.x, a.y, b.x, b.y))
+		ends.append(Vector4(c.x, c.y, d.x, d.y))
+		links.multimesh.set_instance_transform_2d(slot, Transform2D.IDENTITY)
+	links.material.set_shader_parameter(&"starts", starts)
+	links.material.set_shader_parameter(&"ends", ends)
+	links.material.set_shader_parameter(&"socket_radius", layout.radius)
+	panels.material.set_shader_parameter(&"ends", ends)
+	panels.material.set_shader_parameter(&"contacts", layout.contacts)
+	pass
+
+
+func set_link(pod: CyberCommandDeck.ToolPod, tint: Color, motion: Color) -> void:
+	var slot := pod.slot
+	traces[slot] = Vector4(0.0, 0.0, pod.execution_span, motion.r)
+	links.multimesh.set_instance_color(slot, tint)
+	links.multimesh.set_instance_custom_data(slot, motion)
+	pass
+
+
+## A filament fits only between the translated status and the timer. An
+## empty range skips it for compact panels or long labels.
+func set_trace(slot: int, left: float, right: float) -> void:
+	var trace := traces[slot]
+	trace.x = left
+	trace.y = right
+	traces[slot] = trace
+	pass
+
+
+func finish_panels() -> void:
+	if panels.multimesh.visible_instance_count > 0:
+		panels.material.set_shader_parameter(&"traces", traces)
 	pass
 
 
 func set_panel(pod: CyberCommandDeck.ToolPod, rect: Rect2, tint: Color, icon_center: float, progress: float) -> void:
 	var live := pod.state <= CyberCommandDeck.PodState.EXECUTING
 	var pulse := 0.0 if live else 1.0 - smoothstep(0.0, 0.58, pod.age)
-	var data := Color(pod.age, progress if live else -1.0 - progress, maxf(pulse, pod.echo * 0.61), icon_center)
+	var clock := pod.age - CyberCommandDeck.CONNECT_SECONDS if pod.state == CyberCommandDeck.PodState.CONNECTING else pod.age
+	var data := Color(clock, progress if live else -1.0 - progress, maxf(pulse, pod.echo * 0.61), icon_center)
 	panels.multimesh.set_instance_transform_2d(pod.slot, Transform2D(0.0, rect.get_center() - position))
 	panels.multimesh.set_instance_color(pod.slot, tint)
 	panels.multimesh.set_instance_custom_data(pod.slot, data)
@@ -174,6 +233,7 @@ func sync_palette() -> void:
 	if absf(wrapf(hue - signal_color.h, -0.5, 0.5)) < 0.16:
 		signal_color = Color.from_hsv(0.52, 0.77, 1.0)
 	var base := CyberCommandDeck.palette_fill
+	links.material.set_shader_parameter(&"glass", Vector3(base.r, base.g, base.b))
 	panels.material.set_shader_parameter(&"glass", Vector3(base.r, base.g, base.b))
 	var ok := Colors.success
 	var error := Colors.error
@@ -225,8 +285,10 @@ func advance(deck: CyberCommandDeck, delta: float) -> void:
 
 
 func project_instruments(deck: CyberCommandDeck) -> void:
-	panels.multimesh.visible_instance_count = 0 if deck.docking >= 1.0 else deck.pods.size()
-	panels.material.set_shader_parameter(&"contacts", deck.layout.contacts)
+	fit_links(deck.layout)
+	var count := 0 if deck.docking >= 1.0 else deck.pods.size()
+	links.multimesh.visible_instance_count = count
+	panels.multimesh.visible_instance_count = count
 	var panel_size := deck.layout.rects[0].size
 	var mesh_size := panel_size + Vector2.ONE * (PANEL_MARGIN * 2.0)
 	if frame.size != mesh_size:
@@ -243,6 +305,7 @@ func project_instruments(deck: CyberCommandDeck) -> void:
 func project(deck: CyberCommandDeck) -> void:
 	sync_palette()
 	var flyby := orbit_frame.has_area()
+	links.visible = not flyby
 	panels.visible = not flyby
 	var radius := orbit_frame.size.x * 0.5 if flyby else deck.layout.radius
 	var reveal := 1.0 if flyby else minf(deck.elapsed / CyberCommandDeck.DEPLOY_SECONDS, 1.0)
@@ -251,8 +314,7 @@ func project(deck: CyberCommandDeck) -> void:
 	if not flyby:
 		project_instruments(deck)
 	update_returns(deck)
-	field.size = Vector2(6.86, 4.0) * radius
-	field.position = field.size * -0.5
+	frame_layer(field, Vector2(6.86, 4.0), radius)
 	field.material.set_shader_parameter(&"strength", smoothstep(0.0, 0.26, reveal) * (1.0 - 0.46 * closing))
 	field.material.set_shader_parameter(&"closing", closing)
 	var scale_factor := (0.72 + 0.28 * smoothstep(0.0, 0.84, reveal)) * (1.0 - 0.95 * closing)
@@ -265,9 +327,45 @@ func project(deck: CyberCommandDeck) -> void:
 	globe.material.set_shader_parameter(&"surface_scan", scan_y)
 	globe.material.set_shader_parameter(&"optical_center", (deck.size * 0.5 - position) / body)
 	globe.material.set_shader_parameter(&"rows", clampf(floorf(radius * 0.91), 44.0, 320.0))
-	globe.size = Vector2.ONE * (body * 3.5)
-	globe.position = globe.size * -0.5
+	frame_layer(globe, Vector2.ONE * 3.5, body)
 	project_surface(deck, radius, scale_factor, reveal, closing, flyby)
+	pass
+
+
+## Godot snaps Control origins to pixels. Use an even-sized canvas with
+## an integral local origin, then recover the exact subpixel radius in
+## the shader. This keeps the surface and projected arcs locked in motion.
+func frame_layer(layer: ColorRect, span: Vector2, radius: float) -> void:
+	var half_size := (span * radius * 0.5).ceil()
+	layer.size = half_size * 2.0
+	layer.position = -half_size
+	layer.material.set_shader_parameter(&"view_span", layer.size / radius)
+	pass
+
+
+## The source follows the projected solar azimuth. Measure the circular
+## segment clear of the tangent, so glare grows with visible disc area.
+func project_sun(light: Vector3, elapsed: float, flyby: bool) -> void:
+	var rise := smoothstep(0.18, 2.66, elapsed) if flyby else smoothstep(0.67, 1.98, elapsed)
+	var radius := 0.018
+	var height := lerpf(-0.039, 0.025, rise) + 0.009 * sin(elapsed * 0.48)
+	height -= 0.019 * smoothstep(2.5, 6.4, elapsed)
+	var center := Vector2(light.x, -light.y).normalized() * (1.0 + height)
+	var edge := clampf(height / radius, -1.0, 1.0)
+	var visible_area := 0.5 + (asin(edge) + edge * sqrt(1.0 - edge * edge)) / PI
+	var disc := Vector4(center.x, center.y, radius, visible_area)
+	# The iris lags the first glint and then recovers. Sampling the clock
+	# directly keeps pausing, replay and low frame rates deterministic.
+	var close := smoothstep(1.22, 2.31, elapsed) if flyby else smoothstep(1.07, 1.78, elapsed)
+	var recover := smoothstep(2.31, 5.3, elapsed) if flyby else smoothstep(1.78, 3.8, elapsed)
+	var exposure := 1.13 - 0.36 * close + 0.23 * recover
+	var daylight := smoothstep(0.96, 4.4, elapsed) if flyby else smoothstep(1.17, 3.24, elapsed)
+	var metering := Vector2(exposure, daylight)
+	globe.material.set_shader_parameter(&"solar_disc", disc)
+	globe.material.set_shader_parameter(&"metering", metering)
+	field.material.set_shader_parameter(&"solar_disc", disc)
+	field.material.set_shader_parameter(&"metering", metering)
+	dust.material.set_shader_parameter(&"metering", metering)
 	pass
 
 
@@ -290,10 +388,13 @@ func project_surface(deck: CyberCommandDeck, radius: float, scale_factor: float,
 		elevation -= 0.54 * (1.0 - smoothstep(0.48, 2.26, deck.elapsed))
 		stream.project(deck, reveal, orientation, scale_factor)
 	var light := Vector3(cos(light_angle), sin(light_angle), elevation).normalized()
+	project_sun(light, deck.elapsed, flyby)
 	globe.material.set_shader_parameter(&"orientation", orientation)
 	globe.material.set_shader_parameter(&"phase_wave", deck.pulse)
 	globe.material.set_shader_parameter(&"analysis", deck.analysis)
 	globe.material.set_shader_parameter(&"sweep", deck.radar_angle)
+	panels.material.set_shader_parameter(&"orbit_clock", deck.flow)
+	links.material.set_shader_parameter(&"orbit_clock", deck.flow)
 	for paint: ShaderMaterial in wave_materials:
 		paint.set_shader_parameter(&"orbit_clock", deck.flow)
 		paint.set_shader_parameter(&"reveal", reveal)
@@ -304,7 +405,7 @@ func project_surface(deck: CyberCommandDeck, radius: float, scale_factor: float,
 	routes.material.set_shader_parameter(&"flow", deck.flow)
 	routes.material.set_shader_parameter(&"visibility", paths)
 	field.material.set_shader_parameter(&"flyby", flyby)
-	field.material.set_shader_parameter(&"key_light", light)
+	field.material.set_shader_parameter(&"radius_px", radius * scale_factor)
 	field.material.set_shader_parameter(&"elapsed", deck.elapsed)
 	field.material.set_shader_parameter(&"energy", deck.activity)
 	for paint: ShaderMaterial in camera_materials:

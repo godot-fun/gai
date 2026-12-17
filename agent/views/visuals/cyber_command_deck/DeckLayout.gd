@@ -17,11 +17,13 @@ var travel: Array[PackedFloat32Array] = []
 var contacts := PackedVector2Array()
 var bearings := PackedFloat32Array()
 var label_size := 0
+var revision := 0
 
 
 func fit(view: Vector2) -> void:
 	if viewport == view and label_size == Typography.label_medium:
 		return
+	revision += 1
 	viewport = view
 	label_size = Typography.label_medium
 	stacked = view.x < view.y * 1.18 or (view.x < 680.0 and view.y > view.x * 0.72)

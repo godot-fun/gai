@@ -21,12 +21,12 @@ static func is_model_path(path: String) -> bool:
 	return EXTENSIONS.has(clean_path.get_extension().to_lower())
 
 
+## Returns null for missing or unsupported files so the caller can present feedback.
 ## Reads the file on a worker thread and parses it on the calling thread. The parse has to stay on
 ## the main thread: a [GLTFState] parsed elsewhere only yields import-time [ImporterMeshInstance3D]
 ## nodes, which cannot be rendered, instead of [MeshInstance3D]s.
 static func async_load_scene(path: String) -> Node3D:
 	if not is_model_path(path) or not FileAccess.file_exists(path):
-		Log.error("model file not found:[{}]", path)
 		return null
 	var buffer: PackedByteArray = await ExecutorHelper.async_execute_pooled(
 		func() -> PackedByteArray: return FileAccess.get_file_as_bytes(path))

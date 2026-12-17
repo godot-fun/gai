@@ -140,10 +140,10 @@ func set_finale(color: Color) -> void:
 	pass
 
 
-func strike(u: float, weight: float, color: Color, notation: MusicNotationRenderer.Note) -> void:
+func strike(u: float, weight: float, color: Color, notation: MusicNotationRenderer.Note, pitch: int) -> void:
 	if not visible:
 		return
-	strikes[cursor] = Vector4(u, clock, 0.48 + 0.52 * weight, TAU * u)
+	strikes[cursor] = Vector4(u, clock, 0.48 + 0.52 * weight, TAU * (pitch % 12) / 12.0)
 	cursor = (cursor + 1) % STRIKE_COUNT
 	for paint in paints:
 		paint.set_shader_parameter(&"strikes", strikes)
@@ -166,6 +166,9 @@ func strike(u: float, weight: float, color: Color, notation: MusicNotationRender
 	mark.notation.step = notation.step
 	mark.notation.duration = notation.duration
 	mark.notation.chord_steps = notation.chord_steps
+	mark.notation.accidental = notation.accidental
+	mark.notation.dotted = notation.dotted
+	mark.notation.staccato = notation.staccato
 	add_child(mark)
 	marks.append(mark)
 	pass

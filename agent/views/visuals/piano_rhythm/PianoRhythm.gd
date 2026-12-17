@@ -4,6 +4,7 @@ extends VisualEffect
 ## An inverted piano roll above the conversation. One sentence becomes one
 ## flight, key strike and fading mark on the staff. All layers share this clock.
 const Stage := preload("PianoStage.gd")
+const Sea := preload("PianoSea.gd")
 const Keyboard := preload("PianoKeyboard.gd")
 const Staff := preload("PianoStaff.gd")
 const Captions := preload("PianoCaptions.gd")
@@ -36,6 +37,7 @@ signal coda_finished
 
 class PianoNote:
 	var lane := 0
+	var seam := -1
 	var y := 0.0
 	var speed := 0.0
 	var acceleration := 0.0
@@ -56,6 +58,7 @@ class PianoNote:
 
 
 var stage := Stage.new()
+var sea := Sea.new(stage.paint)
 var keyboard := Keyboard.new()
 var staff := Staff.new()
 var captions := Captions.new()
@@ -79,13 +82,15 @@ var failed := false
 
 func _init() -> void:
 	stage.name = "PianoStage"
+	sea.name = "Nocturne"
 	keyboard.name = "Keyboard"
 	staff.name = "Staff"
 	captions.name = "Captions"
 	note_layer.name = "NoteLayer"
 	add_child(stage)
-	stage.canvas.add_child(keyboard)
 	stage.canvas.add_child(staff)
+	stage.canvas.add_child(sea)
+	stage.canvas.add_child(keyboard)
 	stage.canvas.add_child(captions)
 	stage.canvas.add_child(note_layer)
 	key_glows.resize(WHITE_KEY_COUNT)
@@ -98,6 +103,7 @@ func _init() -> void:
 func _ready() -> void:
 	super._ready()
 	in_app = get_parent() is VisualControl
+	captions.modulate.a = 0.62 if in_app else 1.0
 	ensure_layout()
 	pass
 
@@ -119,6 +125,7 @@ func on_agent_start(_session_id: int) -> void:
 	key_glows.fill(0.0)
 	key_colors.fill(keyboard.accent)
 	staff.reset()
+	sea.reset()
 	melody_step = 0
 	elapsed = 0.0
 	next_sentence = 0.0
@@ -245,8 +252,18 @@ func advance_animation(delta: float) -> void:
 	for index in range(notes.size() - 1, -1, -1):
 		var note := notes[index]
 		if note.state == NoteState.RISING:
+			var start_y := note.y
+			var start_speed := note.speed
 			note.y -= delta * (note.speed + 0.5 * note.acceleration * delta)
 			note.speed += note.acceleration * delta
+			var surface := hit_y() + staff.span.y * Sea.SURFACE
+			if start_y > surface and note.y <= surface and not note.is_rest:
+				# Solve the same accelerated flight at the water, even
+				# when a late frame spans both the surface and the key.
+				var distance := start_y - surface
+				var crossing_speed := sqrt(start_speed * start_speed + 2.0 * note.acceleration * distance)
+				var when := elapsed - delta + 2.0 * distance / (start_speed + crossing_speed)
+				sea.breach(flight_x(note, 1.0 - Sea.SURFACE) / staff.span.x, when, note.weight, note.phase)
 			if note.y <= hit_y():
 				strike(note)
 		else:
@@ -256,6 +273,7 @@ func advance_animation(delta: float) -> void:
 				notes.remove_at(index)
 				continue
 		place_note(note, delta)
+	sea.advance(elapsed, staff.motion, swell, resolve, staff.strikes)
 	update_keyboard(resolve)
 	if ending and coda_time >= CODA_SECONDS:
 		ending = false
@@ -263,12 +281,25 @@ func advance_animation(delta: float) -> void:
 	pass
 
 
+func key_tip(note: PianoNote) -> Vector2:
+	if note.seam >= 0:
+		return keyboard.black_tip(note.seam)
+	return Vector2(key_center_for_lane(note.lane), hit_y())
+
+
+func flight_x(note: PianoNote, t: float) -> float:
+	var sway := 29.0 * staff.unit * sin(t * PI) * sin(note.phase * TAU + t * 3.64)
+	return key_tip(note).x + sway
+
+
 func place_note(note: PianoNote, delta: float) -> void:
 	var height := staff.span.y
 	var t := clampf(1.0 - (note.y - hit_y()) / height, 0.0, 1.0)
-	var sway := 21.0 * staff.unit * sin(t * PI) * sin(note.phase * TAU + t * 1.4)
 	var release := 1.0 - note.linger / HIT_LINGER_SECONDS if note.state == NoteState.HIT else 0.0
-	note.visual.position = Vector2(key_center_for_lane(note.lane) + sway, note.y)
+	var rise := (hit_y() - key_tip(note).y) * smoothstep(0.67, 1.0, t)
+	note.visual.position = Vector2(flight_x(note, t), note.y - rise)
+	if note.label.is_empty():
+		note.visual.rotation = 0.144 * sin(t * PI) * cos(note.phase * TAU + t * 3.64)
 	note.visual.advance(delta, staff.unit, release)
 	pass
 
@@ -280,10 +311,12 @@ func strike(note: PianoNote) -> void:
 	note.visual.set_hit(note.phase, note.weight)
 	note.visual.sustain(note.sustained)
 	var color := note_color_for_note(note)
-	key_glows[note.lane] = 1.0
-	key_colors[note.lane] = note.visual.note_color
+	if note.seam < 0:
+		key_glows[note.lane] = 1.0
+		key_colors[note.lane] = note.visual.note_color
 	if not note.is_rest:
-		staff.strike((note.lane + 0.5) / WHITE_KEY_COUNT, note.weight, color, note.notation)
+		var pitch := keyboard.midi_note(note.lane, note.notation.accidental)
+		staff.strike(key_tip(note).x / staff.span.x, note.weight, color, note.notation, pitch)
 		spawn_floating_line_on_impact(note)
 	pass
 
@@ -294,7 +327,7 @@ func spawn_floating_line_on_impact(note: PianoNote) -> void:
 	var band := floating_font_band_for_note(note)
 	var font_size := roundi(lerpf(band.x, band.y, 0.32) * layout_scale)
 	font_size = mini(font_size, floori(hit_y() * 0.19))
-	var origin := Vector2(key_center_for_lane(note.lane), hit_y() - Margin.ma_1)
+	var origin := Vector2(key_tip(note).x, hit_y() - Margin.ma_1)
 	spawn_floating_line(note.sentence_text, origin, note_color_for_note(note), font_size)
 	pass
 
@@ -389,6 +422,8 @@ func spawn_note(lane: int, kind: NoteKind, label: String = "", text: String = ""
 	note.speed = 0.65 * staff.span.y / duration
 	note.acceleration = 0.70 * staff.span.y / (duration * duration)
 	note.notation = build_notation(note)
+	if note.notation.accidental != 0:
+		note.seam = note.lane - 1 if note.notation.accidental < 0 else note.lane
 	note.visual = PianoNoteVisual.new()
 	note.visual.setup(note_color_for_note(note), note.notation, note.is_rest, note.label, note.weight, note.phase)
 	note_layer.add_child(note.visual)
@@ -426,7 +461,10 @@ func build_notation(note: PianoNote) -> MusicNotationRenderer.Note:
 	else:
 		notation.duration = MusicNotationRenderer.Duration.SIXTEENTH
 		notation.staccato = true
-	notation.accidental = -1 if note.weight < 0.12 and note.lane % 5 == 0 else (1 if note.weight > 0.78 else 0)
+	if note.weight < 0.12 and note.lane % 5 == 0 and keyboard.has_black(note.lane - 1):
+		notation.accidental = -1
+	elif note.weight > 0.78 and keyboard.has_black(note.lane):
+		notation.accidental = 1
 	return notation
 
 
@@ -436,13 +474,14 @@ func ensure_layout() -> void:
 	if layout_size != size or not is_equal_approx(header, captions.top):
 		project_layout(header)
 	if keyboard.dark != ThemeColor.is_dark_theme() or keyboard.accent != ThemeColor.accent_theme_color():
-		stage.paint.set_shader_parameter(&"daylight", ThemeColor.is_light_theme())
+		stage.glow.visible = ThemeColor.is_dark_theme()
 		keyboard.sync_palette()
 		staff.sync_palette(keyboard.accent, keyboard.gold)
+		sea.sync_palette(keyboard.accent, keyboard.gold)
 		sync_finale()
 		for note in notes:
 			note.visual.set_color(note_color_for_note(note))
-			if note.state == NoteState.HIT:
+			if note.state == NoteState.HIT and note.seam < 0:
 				key_colors[note.lane] = note.visual.note_color
 		captions.queue_redraw()
 	pass
@@ -459,6 +498,7 @@ func project_layout(header: float) -> void:
 	var bottom := size.y - minf(BOTTOM_SAFE_SPACE * layout_scale, size.y * 0.22)
 	stage.frame(size, bottom, header)
 	staff.place(Vector2(0.0, hit_y()), Vector2(maxf(1.0, size.x), maxf(1.0, bottom - hit_y())))
+	sea.place(staff.position, staff.span, size.y, in_app)
 	var ratio := staff.span.y / former_height
 	for note in notes:
 		note.y = hit_y() + (note.y - former_hit) * ratio
@@ -490,18 +530,22 @@ func key_center_for_lane(lane: int) -> float:
 
 func sync_finale() -> void:
 	var ink := VisualColor.appearance_color(Colors.error) if failed else keyboard.gold
+	sea.set_finale(ink)
 	staff.set_finale(ink)
 	keyboard.set_finale(ink)
 	pass
 
 
 func update_keyboard(resolve: float) -> void:
+	keyboard.black_voices.fill(Color.TRANSPARENT)
 	for lane in WHITE_KEY_COUNT:
 		keyboard.voices[lane] = Color(key_colors[lane], key_glows[lane])
 	for note in notes:
 		if note.state == NoteState.RISING:
 			var near := 1.0 - smoothstep(0.0, 0.48, (note.y - hit_y()) / note.speed)
-			keyboard.illuminate(note.lane, note.visual.note_color, near * 0.40)
+			keyboard.illuminate(note.lane, note.visual.note_color, near * 0.40, note.seam)
+		elif note.seam >= 0:
+			keyboard.illuminate(note.lane, note.visual.note_color, note.linger / HIT_LINGER_SECONDS, note.seam)
 		elif note.sustained:
 			var pedal := 0.42 + 0.09 * sin(elapsed * 3.7 + note.phase * TAU)
 			keyboard.illuminate(note.lane, note.visual.note_color, pedal)

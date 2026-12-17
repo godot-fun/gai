@@ -1,43 +1,69 @@
 #include "orbit_plane.gdshaderinc"
 
-// Undo perspective on the projected circle. Its tangent gradient (rather
-// than a fixed scale) keeps the front and rear rim widths in screen pixels.
-vec3 orbital_guide(vec2 p, float r) {
-	float tilt = guide_tilt();
-	float pitch = guide_pitch();
-	vec2 along = vec2(cos(tilt), sin(tilt));
+// Invert perspective on an inclined circle. The length of the inverse
+// gradient converts distance from the orbit into screen pixels, even at
+// the foreshortened ends. The moving head uses the same plane in dust.
+vec3 orbit_track(vec2 p, float r, bool companion) {
+	vec4 plane = flight_plane(companion, orbit_clock);
+	vec2 along = vec2(cos(plane.x), sin(plane.x));
 	vec2 across = vec2(-along.y, along.x);
-	vec2 view = vec2(dot(p, along), dot(p, across) / pitch);
-	float rise = sqrt(1.0 - pitch * pitch);
+	vec2 view = vec2(dot(p, along), dot(p, across) / plane.y);
+	float rise = sqrt(1.0 - plane.y * plane.y);
 	float zoom = eye / max(0.0001, focal_length() + view.y * rise);
 	vec2 q = view * zoom;
-	float axis = GUIDE_RADIUS;
 	float reach = length(q);
-	float front = smoothstep(-0.03, 0.03, q.y * rise - 1.0 / eye);
-	float behind = smoothstep(-1.0, 1.0, (r - 1.0) * radius_px);
-	float visible_arc = max(front, behind);
-	float theta = pilot_angle();
-	vec3 gold = signal_color;
-	vec3 white = mix(signal_color, vec3(1.0), 0.79);
-	vec3 light = vec3(0.0);
-	if (reach > 1.15 && reach < 1.84 && visible_arc > 0.0) {
-		float a = atan(q.y, q.x);
-		vec2 gradient = vec2(cos(a), (sin(a) - reach * rise / eye) / pitch);
-		float dist = (reach - axis) * radius_px / max(0.01, zoom * length(gradient));
-		float offset = fract((theta - a) / TAU) * TAU;
-		float tail = exp(-offset * 1.68);
-		float near = 0.58 + 0.42 * front;
-		float rim = smoothstep(0.78, 1.34, r);
-		float ticks = abs(fract(a * 144.0 / TAU + orbit_clock * 0.22) - 0.5);
-		float chain = 1.0 - smoothstep(0.074, 0.165, ticks);
-		float band = 0.06 + 0.49 * rim;
-		light += mix(cold, beam, 0.62) * near * band * (hair(dist, 0.85) + 0.19 * bell(dist / 3.15));
-		light += beam * chain * rim * hair(dist + 3.8, 1.12) * 0.58;
-		light += gold * (0.18 + 0.18 * rim + 0.84 * tail) * hair(dist, 1.03) * near;
-		light += mix(gold, white, tail * tail) * tail * (0.72 * hair(dist, 2.0) + 0.68 * bell(dist / 3.4) + 0.24 * bell(dist / 9.0));
-		float wake = sin(offset * 7.1 + 0.3) * 4.0;
-		light += gold * bell((dist - wake) * 0.53) * exp(-offset * 2.8) * 0.44;
-		light *= visible_arc;
+	float delta = reach - plane.z;
+	if (abs(delta) > 0.56) {
+		return vec3(0.0);
 	}
-	return light;
+	vec2 circle = q / reach;
+	vec2 grad = vec2(circle.x, (circle.y - reach * rise / eye) / plane.y);
+	float d = delta * radius_px / (zoom * length(grad));
+	float scale = clamp(sqrt(radius_px / 216.0), 0.64, 2.64);
+	vec3 point = vec3((along * circle.x + across * (circle.y * plane.y)) * vec2(1.0, -1.0), circle.y * rise) * plane.z;
+	float visible = globe_visibility(point, p, radius_px);
+	if (visible <= 0.0 || abs(d) > 27.0 * scale) {
+		return vec3(0.0);
+	}
+
+	float theta = atan(circle.y, circle.x);
+	float arc = fract((plane.w - theta) / TAU + 0.25) * TAU - 0.25 * TAU;
+	float tail = smoothstep(-0.028, 0.0, arc) * exp(-1.95 * max(arc, 0.0));
+	float front = smoothstep(-1.12, 1.18, point.z);
+	float rim = smoothstep(0.73, 1.27, r);
+	float sun = sun_visibility(point);
+	float near = (0.65 + 0.48 * front) * (0.64 + 0.36 * sun);
+	float width = scale * (0.78 + 0.48 * front);
+	float normal = d / width;
+	vec3 hue = companion ? mix(cold, beam, 0.58) : signal_color;
+	vec3 white = mix(hue, vec3(1.0), light_theme ? 0.0 : 0.82);
+	float edge = bell((r - 1.055) * 12.0);
+	float base = (0.13 + 0.50 * rim + 0.21 * edge) * near;
+	float core = hair(d, width * (1.05 + 0.72 * tail));
+	vec3 light = hue * base * (core + 0.32 * bell(normal / 2.1) + 0.085 * bell(normal / 6.2));
+
+	// A second, broken strand resolves on the outside of each turn.
+	// Both strings of beads drift with the pilot, at different speeds.
+	float strand = 0.5 + 0.5 * cos(theta * 7.0 - 0.53 * orbit_clock);
+	float spacing = 3.1 + 3.2 * strand;
+	float dots = fract(theta * 108.0 / TAU - orbit_clock * 0.46) - 0.5;
+	float beads = bell(dots * 6.0);
+	float foil = (0.28 + 0.40 * beads) * strand * rim * near;
+	light += mix(hue, white, 0.32) * foil * hair(d + spacing * width, 0.89 * scale);
+	float knot = cos(4.0 * theta - orbit_clock * 0.73);
+	float glint = bell((1.0 - knot) * 103.0) * rim * near;
+	light += white * glint * (0.64 * core + 0.21 * bell(normal / 3.6));
+
+	// The core narrows and cools down the trail. Two threads fan out
+	// into the same rotating plume that carries the individual grains.
+	float twist = 4.6 * sin(10.7 * arc + 0.59 * orbit_clock) * smoothstep(0.0, 0.31, arc);
+	float wake = bell((normal - twist) * 0.82) + 0.52 * bell((normal + twist) * 1.16);
+	light += mix(hue, white, tail * tail) * tail * (0.87 * core + 0.58 * bell(normal / 2.62));
+	light += hue * tail * (0.32 * bell(normal / 7.4) + 0.26 * wake);
+	float limit = 1.0 - smoothstep(0.29, 0.56, abs(delta));
+	return light * (visible * limit * (companion ? 0.82 : 1.0));
+}
+
+vec3 orbital_guide(vec2 p, float r) {
+	return orbit_track(p, r, false) + orbit_track(p, r, true);
 }

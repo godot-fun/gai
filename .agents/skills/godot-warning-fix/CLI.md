@@ -30,3 +30,24 @@ After source changes run the matching project scenes, for example the framework 
 ```powershell
 .dependency/python/python.exe -c "import json, subprocess, sys; sys.exit(subprocess.call([json.load(open('.dependency/manifest.json'))['godot']['bin'], '--headless', '--path', '.', 'res://test/utils/UtilsTest.tscn']))"
 ```
+
+## Shutdown audit
+
+Run only trusted, self-terminating scenes. Use a new output directory per run. Paths to scenes are relative to the chosen project. The output path is relative to the working directory.
+
+```powershell
+.dependency/python/python.exe .agents/skills/godot-warning-fix/scripts/test_leaks.py
+.dependency/python/python.exe .agents/skills/godot-warning-fix/scripts/leaks.py --project "D:/Godot Projects/My Game" --output .godot/leaks-before --timeout 180 tests/WidgetTest.tscn tests/AudioTest.tscn
+```
+
+For this repository, prepare the test environment including the web configuration and GDExtension binaries. Discover the unit runner scenes with ripgrep and pass the project-specific user arguments separately. Review the list before executing it.
+
+```powershell
+$scenes = @(rg -l 'res://zfoo/gdtest/UnitTest\.gd' -g '*.tscn' | Sort-Object)
+$scenes
+.dependency/python/python.exe .agents/skills/godot-warning-fix/scripts/leaks.py --output .godot/leaks-before --user-arg=--log-file '--user-arg={log}' --user-arg=--data-dir '--user-arg=.godot/leaks-before/{id}' $scenes
+```
+
+Each scene runs separately with `--headless --verbose --debug --ignore-error-breaks`. The timeout defaults to 120 seconds per scene. Pass repeatable `--user-arg=VALUE` after CLI options to forward values after Godot's separator. The script substitutes the absolute engine log path for `{log}` and the indexed scene name for `{id}`. Temporary APPDATA and LOCALAPPDATA on Windows or XDG data and config folders elsewhere reduce shared state. They do not sandbox games or isolate arbitrary file writes, external programs, credentials or network calls.
+
+Inspect `report.json` and each numbered `.txt` capture of stdout and stderr. The engine's `.log` may omit late shutdown messages. The report updates after each scene. `rid_allocations` sums numeric RID allocation messages. `listed_instances` counts verbose instance lines. Inspect the raw diagnostics for other engine formats. Compare its length and paths with the requested list and verify test execution in the captures. A null exit code indicates a timeout with incomplete shutdown evidence. Exit 0 means no detected failures or leaks, 1 flags diagnostics or process failure, and argument errors exit 2. A clean process alone cannot prove that tests ran.

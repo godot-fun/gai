@@ -1,6 +1,6 @@
 extends MultiMeshInstance2D
 
-## Stream activity travels through a pair of folded particle ribbons. A
+## Stream activity travels through two circulating particle streams. A
 ## bounded history stores only arrival time, intensity and direction.
 const STREAM := preload("stream.gdshader")
 const INTERVAL := 0.16
@@ -19,6 +19,7 @@ var dirty := false
 var intensity := 0.0
 var last_chunk := -LIFETIME * 2.0
 var travel := 0.0
+var velocity := 0.0
 
 
 func _init() -> void:
@@ -48,6 +49,7 @@ func reset() -> void:
 	head = CAPACITY - 1
 	last_chunk = -LIFETIME * 2.0
 	travel = 0.0
+	velocity = 0.0
 	intensity = 0.0
 	dirty = true
 	visible = false
@@ -77,8 +79,9 @@ func advance(deck: CyberCommandDeck, delta: float) -> void:
 		weight = 0.0
 	intensity = move_toward(intensity, weight, delta * 2.2)
 	if intensity > 0.0:
-		# Integrate direction so the folds slow down and reverse without a jump.
-		travel += delta * (1.0 - 2.0 * deck.analysis) * (0.86 + 0.52 * deck.activity)
+		# Keep the particle phase continuous when the stream reverses.
+		velocity = (1.0 - 2.0 * deck.analysis) * (0.86 + 0.52 * deck.activity)
+		travel += delta * velocity
 	pass
 
 
@@ -91,6 +94,7 @@ func project(deck: CyberCommandDeck, reveal: float, basis: Basis, body_scale: fl
 		dirty = false
 	material.set_shader_parameter(&"intensity", intensity)
 	material.set_shader_parameter(&"travel", travel)
+	material.set_shader_parameter(&"velocity", velocity)
 	var vertical := deck.size.y > deck.size.x * 1.18
 	var span := (deck.size.y if vertical else deck.size.x) * 0.49 / (deck.layout.radius * maxf(1.0, body_scale))
 	material.set_shader_parameter(&"vertical", vertical)

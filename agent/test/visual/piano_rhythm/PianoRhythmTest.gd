@@ -452,6 +452,7 @@ func new_run_interrupts_the_coda_test() -> void:
 	host.on_session_stop(17, "")
 	effect.advance_animation(0.63)
 	assert(effect.ending and effect.staff.marks.size() == 1)
+	assert(effect.sea.visible and effect.sea.shoal.visible and effect.sea.in_app)
 	host.on_agent_start(18)
 	assert(effect.visible and not effect.ending and is_zero_approx(effect.coda_time))
 	assert(effect.notes.is_empty() and effect.staff.marks.is_empty())
@@ -463,7 +464,149 @@ func new_run_interrupts_the_coda_test() -> void:
 	effect.advance_animation(PianoRhythm.CODA_SECONDS)
 	assert(effect.failed and not effect.ending and effect.fade_tween != null)
 	assert(not effect.staff.visible and effect.staff.marks.is_empty())
+	assert(not effect.sea.visible and effect.stage.paint.get_shader_parameter(&"resolve") == 1.0)
 	host.on_agent_start(19)
 	assert(effect.staff.visible and not effect.failed and effect.visible)
+	assert(effect.sea.visible and effect.sea.splash_cursor == 0)
 	host.free()
+	pass
+
+
+func projected_keyboard_covers_all_88_pitches_test() -> void:
+	var effect := PianoRhythm.new()
+	var keys := effect.keyboard
+	for extent: Vector2 in [Vector2(680, 480), Vector2(1920, 1080), Vector2(3440, 1440), Vector2(3840, 2160)]:
+		effect.size = extent
+		effect.ensure_layout()
+		var expected := 21
+		for lane in effect.WHITE_KEY_COUNT:
+			assert(keys.midi_note(lane, 0) == expected)
+			var white := Vector2(effect.key_center_for_lane(lane), effect.hit_y())
+			assert(keys.key_at(white) == Vector2i(lane, 0))
+			expected += 1
+			if not keys.has_black(lane):
+				continue
+			assert(keys.midi_note(lane, 1) == expected)
+			assert(keys.midi_note(lane + 1, -1) == expected)
+			var tip := keys.black_tip(lane)
+			assert(keys.key_at(tip) == Vector2i(lane, 1))
+			assert(keys.key_at(tip - Vector2(0, 1)) == Vector2i(lane, 1))
+			assert(keys.key_at(tip + Vector2(0, 1)).y == 0)
+			expected += 1
+		assert(expected == 109)
+	effect.free()
+	pass
+
+
+func accidentals_strike_the_raised_key_and_lunar_pitch_test() -> void:
+	var effect := PianoRhythm.new()
+	effect.size = Vector2(1920, 1080)
+	# C sharp, B natural (no raised key to its right), and B flat.
+	var sharp := effect.spawn_note(23, effect.NoteKind.ANSWER, "", "x".repeat(140))
+	var natural := effect.spawn_note(29, effect.NoteKind.ANSWER, "", "x".repeat(140))
+	var flat := effect.spawn_note(15, effect.NoteKind.ANSWER, "", "Hi.")
+	assert(sharp.seam == 23 and sharp.notation.accidental == 1)
+	assert(natural.seam == -1 and natural.notation.accidental == 0)
+	assert(flat.seam == 14 and flat.notation.accidental == -1)
+	effect.advance_animation(1.0)
+	assert(sharp.visual.position.is_equal_approx(effect.keyboard.black_tip(23)))
+	assert(is_equal_approx(natural.visual.position.y, effect.hit_y()))
+	assert(effect.keyboard.black_voices[23].a > 0.0 and effect.key_glows[23] == 0.0)
+	assert(effect.key_glows[29] > 0.0)
+	assert(is_equal_approx(effect.staff.strikes[1].w, TAU / 12.0))
+	var raised := effect.staff.marks[-1].notation
+	assert(raised.accidental == 1 and raised.dotted)
+	effect.size = Vector2(960, 610)
+	effect.advance_animation(0.0)
+	assert(sharp.visual.position.is_equal_approx(effect.keyboard.black_tip(23)))
+	effect.advance_animation(0.94)
+	assert(flat.visual.position.is_equal_approx(effect.keyboard.black_tip(14)))
+	assert(effect.keyboard.black_voices[14].a > 0.0)
+	var lowered := effect.staff.marks[-1].notation
+	assert(lowered.accidental == -1 and lowered.staccato)
+	effect.advance_animation(effect.HIT_LINGER_SECONDS)
+	assert(effect.keyboard.black_voices[14].a == 0.0)
+	effect.free()
+	pass
+
+
+func breach_time_is_independent_of_the_frame_step_test() -> void:
+	var effect := PianoRhythm.new()
+	effect.size = Vector2(1600, 900)
+	var note := effect.spawn_note(17, effect.NoteKind.ANSWER)
+	var splash := 1.0 - effect.Sea.SURFACE
+	var x := effect.flight_x(note, splash) / effect.size.x
+	effect.advance_animation(0.6)
+	assert(effect.sea.spray.visible and effect.sea.splash_cursor == 1)
+	var event := effect.sea.splashes[0]
+	assert(is_equal_approx(event.x, x) and event.y > 0.0 and event.y < 0.6)
+	effect.on_agent_start(17)
+	assert(not effect.sea.spray.visible and effect.sea.splashes[0] == Vector4.ZERO)
+	effect.spawn_note(17, effect.NoteKind.ANSWER)
+	for frame in 36:
+		effect.advance_animation(1.0 / 60.0)
+	assert(effect.sea.splash_cursor == 1)
+	assert(effect.sea.splashes[0].is_equal_approx(event))
+	effect.advance_animation(3.0)
+	assert(not effect.sea.spray.visible)
+	effect.free()
+	pass
+
+
+func no_spray_for_a_rest_and_bounded_splash_history_test() -> void:
+	var effect := PianoRhythm.new()
+	effect.size = Vector2(1280, 720)
+	effect.spawn_note(14, effect.NoteKind.REASONING)
+	effect.advance_animation(1.0)
+	assert(effect.sea.splash_until == 0.0 and not effect.sea.spray.visible)
+	for i in 2 * effect.Sea.SPLASH_COUNT + 1:
+		effect.spawn_note(i, effect.NoteKind.ANSWER)
+	effect.advance_animation(0.60)
+	assert(effect.sea.splash_cursor == 1)
+	assert(effect.sea.splashes.size() == effect.Sea.SPLASH_COUNT)
+	assert(effect.sea.spray.multimesh.instance_count == effect.Sea.SPLASH_COUNT * effect.Sea.DROPLETS)
+	effect.free()
+	pass
+
+
+func whale_surface_is_bounded_and_resizes_with_the_score_test() -> void:
+	var effect := PianoRhythm.new()
+	var sea := effect.sea
+	for extent: Vector2 in [Vector2(0, 0), Vector2(720, 1280), Vector2(1280, 720), Vector2(3840, 2160), Vector2(5120, 1440)]:
+		effect.size = extent
+		effect.advance_animation(0.5)
+		assert(sea.ocean.size.x > 0 and sea.ocean.size.x <= sea.WHALE_LIMIT)
+		assert(sea.ocean.own_world_3d and sea.ocean.gui_disable_input)
+		assert(sea.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+		assert(sea.animal.multimesh.instance_count == sea.PARTS)
+		assert(sea.center.is_finite() and sea.moon.is_finite())
+		assert(sea.center.x + 0.54 * sea.current < sea.size.x)
+		if extent.y >= 160:
+			var waterline := (effect.hit_y() + effect.staff.span.y * sea.HORIZON) / extent.y
+			assert(is_equal_approx(effect.stage.paint.get_shader_parameter(&"sea_level"), waterline))
+	effect.free()
+	pass
+
+
+func sea_uses_the_same_clock_and_resets_between_runs_test() -> void:
+	var effect := PianoRhythm.new()
+	effect.size = Vector2(1600, 900)
+	effect.on_agent_start(1)
+	assert(effect.sea.shoal.visible and not effect.sea.spray.visible)
+	effect.advance_animation(2.0)
+	assert(not effect.sea.shoal.visible)
+	var initial := effect.sea.center
+	effect.advance_animation(0.0)
+	assert(initial.is_equal_approx(effect.sea.center))
+	effect.strike(effect.spawn_note(4, effect.NoteKind.ANSWER))
+	effect.advance_animation(0.15)
+	for paint in effect.sea.paints:
+		assert(is_equal_approx(paint.get_shader_parameter(&"clock"), effect.elapsed))
+		assert(paint.get_shader_parameter(&"strikes")[0].is_equal_approx(effect.staff.strikes[0]))
+	effect.on_agent_start(2)
+	effect.advance_animation(2.0)
+	assert(initial.is_equal_approx(effect.sea.center))
+	assert(effect.sea.skin.get_shader_parameter(&"strikes")[0] == Vector4.ZERO)
+	assert(effect.sea.sky.get_shader_parameter(&"resolve") == 0.0)
+	effect.free()
 	pass

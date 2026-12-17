@@ -4,6 +4,7 @@ render_mode unshaded, blend_premul_alpha;
 #include "deck.gdshaderinc"
 #include "lens.gdshaderinc"
 
+uniform vec2 view_span;
 uniform float strength;
 uniform float surface_scan;
 uniform float body_scale;
@@ -14,15 +15,18 @@ uniform float release;
 // One drifting emitter per tile. Keep the kernel inside its tile so the
 // moving layers are continuous without particle buffers or neighbor loops.
 vec3 motes(vec2 p, vec2 cells, float speed, float seed) {
-	vec2 q = p * cells + vec2(seed, speed * elapsed);
+	// Distant specks circulate slowly behind the projected dust. Keep each
+	// moving kernel inside its tile to avoid clipping the bright core.
+	float t = speed * elapsed;
+	float angle = t * 0.031;
+	vec2 q = mat2(vec2(cos(angle), sin(angle)), vec2(-sin(angle), cos(angle))) * p;
+	q = q * cells + vec2(seed + 0.27 * t, 0.16 * t);
 	vec2 id = floor(q);
 	float a = hash21(id);
 	float b = hash21(id + 17.0);
-	vec2 d = (fract(q) - 0.2 - vec2(a, b) * 0.6) / cells;
-	float tail = smoothstep(0.79, 1.0, a);
-	d.y /= 1.0 + 5.0 * tail;
+	vec2 d = (fract(q) - 0.24 - vec2(a, b) * 0.52) / cells;
 	float r = length(d);
-	float light = bell(r * 215.0) + 0.24 * bell(r * 77.0);
+	float light = bell(r * 242.0) + 0.21 * bell(r * 97.0);
 	float phase = (a + b) * 42.0;
 	float flicker = 0.58 + 0.42 * sin(elapsed * (0.64 + b) + phase);
 	vec3 color = mix(cold, beam, b);
@@ -40,13 +44,13 @@ vec4 deck_field(vec2 p) {
 	float silhouette = smoothstep(surface_scan - 0.10, surface_scan + 0.12, p.y);
 	float sphere = 1.0 - smoothstep(body_scale * 0.94, body_scale * 1.44, r);
 	float opening = 1.0 - sphere * silhouette;
-	float dust = opening * (0.12 + 0.51 * cloud + 0.24 * energy);
+	float dust = opening * (0.09 + 0.42 * cloud + 0.16 * energy);
 	vec3 light = motes(p, vec2(6.0, 6.0), 0.23, 4.3) * dust;
 	light += motes(p, vec2(14.0, 9.0), 0.52, 1.4) * dust * 0.39;
 	if (surface_scan < 0.05 && closing < 0.36) {
 		light += outer_glare(p / body_scale) * (1.0 - smoothstep(-1.10, -0.15, surface_scan)) * (1.0 - smoothstep(0.0, 0.36, closing));
 	}
-	light += cold * 0.055 * cloud * opening;
+	light += cold * 0.046 * cloud * opening;
 	float wave = r - 3.2 * release;
 	light += (cold * bell(wave * 5.0) * 0.32 + beam * bell(wave * 56.0)) * (1.0 - release) * smoothstep(0.0, 0.14, release);
 	if (closing > 0.0) {
@@ -75,7 +79,7 @@ vec4 deck_field(vec2 p) {
 }
 
 void fragment() {
-	vec2 p = (UV - 0.5) * vec2(6.86, 4.0);
+	vec2 p = (UV - 0.5) * view_span;
 	vec4 light;
 	if (flyby) {
 		float edge = 1.0 - smoothstep(1.5, 1.95, abs(p.y));

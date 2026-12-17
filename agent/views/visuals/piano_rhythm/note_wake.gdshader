@@ -63,6 +63,8 @@ void fragment() {
 	}
 	vec3 color = COLOR.rgb;
 	if (!daylight) {
+		vec3 prism = mix(vec3(0.50, 0.46, 1.0), vec3(1.0, 0.76, 0.32), 0.5 + 0.5 * sin(a + t));
+		color = mix(color, prism, min(0.87, t * 1.05 + 0.34 * bell(folded)) * fade);
 		color = mix(color, vec3(0.92, 0.97, 1.0), clamp(hair * 0.44 + dust * 1.55 + edge * 0.4 + glint * 0.19, 0.0, 1.0));
 	} else {
 		power = (dust * 1.62 + (0.72 * hair + 0.85 * silk) * fade + 0.21 * aura + 0.18 * glint);

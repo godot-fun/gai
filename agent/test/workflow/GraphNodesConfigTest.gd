@@ -85,16 +85,21 @@ func graph_nodes_all_skills_registered_test() -> void:
 
 
 func graph_nodes_create_node_test() -> void:
-	assert(GraphNodesConfig.create_node("input-audio") is InputSourceNode)
-	assert(GraphNodesConfig.create_node(GraphNodesConfig.CONTROL_BATCH_FOR_EACH) is BatchForEachNode)
+	var source_node := GraphNodesConfig.create_node("input-audio")
+	assert(source_node is InputSourceNode)
+	source_node.free()
+	var batch_node := GraphNodesConfig.create_node(GraphNodesConfig.CONTROL_BATCH_FOR_EACH)
+	assert(batch_node is BatchForEachNode)
+	batch_node.free()
 
 	var audio_skill := find_skill_in_category(GraphNodesConfig.SKILL_CATEGORY_AUDIO)
 	var video_skill := find_skill_in_category(GraphNodesConfig.SKILL_CATEGORY_VIDEO)
 	var image_skill := find_skill_in_category(GraphNodesConfig.SKILL_CATEGORY_IMAGE)
 	assert(audio_skill != null and video_skill != null and image_skill != null)
-	assert(GraphNodesConfig.create_node(audio_skill.skill) is PathInputSkillNode)
-	assert(GraphNodesConfig.create_node(video_skill.skill) is PathInputSkillNode)
-	assert(GraphNodesConfig.create_node(image_skill.skill) is PathInputSkillNode)
+	for skill: SkillDef in [audio_skill, video_skill, image_skill]:
+		var node := GraphNodesConfig.create_node(skill.skill)
+		assert(node is PathInputSkillNode)
+		node.free()
 	pass
 
 

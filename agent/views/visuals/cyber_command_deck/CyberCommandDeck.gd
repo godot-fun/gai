@@ -36,6 +36,7 @@ class ToolPod extends RefCounted:
 	var pending_state := PodState.NONE
 	var age := 0.0
 	var duration := 0.0
+	var execution_span := 0.0
 	var echo := 0.0
 	var display_title: String
 	var title_width := -1
@@ -61,6 +62,7 @@ class ToolPod extends RefCounted:
 			state = PodState.EXECUTING
 			age -= CONNECT_SECONDS
 		if state == PodState.EXECUTING and age >= MIN_EXECUTION_SECONDS and pending_state != PodState.NONE:
+			execution_span = age
 			state = pending_state
 			age = 0.0
 		echo = maxf(0.0, echo - delta / RADAR_ECHO_SECONDS)
@@ -321,9 +323,8 @@ func _draw() -> void:
 		return
 	var presence := smoothstep(0.19, 0.74, elapsed) * (1.0 - smoothstep(0.06, 0.55, scan_wave))
 	for pod: ToolPod in pods:
-		draw_route(pod, presence)
-	for pod: ToolPod in pods:
 		draw_panel(pod, presence)
+	projection.finish_panels()
 	if scan_wave >= 0.0:
 		draw_completion_wave()
 	pass
@@ -380,59 +381,24 @@ func dock_progress(pod: ToolPod) -> float:
 	return smoothstep(delay, delay + 0.718, docking)
 
 
-func draw_route(pod: ToolPod, presence: float) -> void:
-	presence *= 1.0 - smoothstep(0.46, 0.92, dock_progress(pod))
-	if presence <= 0.0:
-		return
-	var stroke := layout.line_scale
-	var path := layout.paths[pod.slot]
-	var live := pod.state <= PodState.EXECUTING
-	var pulse_in := clampf(pod.age / LINK_SECONDS, 0.0, 1.0) if pod.state == PodState.CONNECTING else 1.0
-	var color := panel_color(pod)
-	var tint := palette_blue.lerp(color, 0.63 if live else 0.20)
-	var opacity := presence * (0.40 + pod.echo * 0.28 + (0.31 if live else 0.0)) * pulse_in
-	draw_polyline(path, Color(palette_fill, opacity * 0.68), 4.0 * stroke, true)
-	draw_polyline(path, Color(tint, opacity * 0.11), 5.0 * stroke, true)
-	draw_polyline(path, Color(tint, opacity), 1.15 * stroke, true)
-	var radius := clampf(layout.radius * 0.026, 2.6, 12.0)
-	var start := path[0]
-	draw_circle(start, radius * 2.0, Color(palette_fill, opacity), true, -1.0, true)
-	draw_arc(start, radius * 1.47, 0.0, TAU, 24, Color(tint, opacity), stroke, true)
-	draw_circle(start, radius * 0.62, Color(color, presence * pulse_in), true, -1.0, true)
-	if not live and pod.age >= RETURN_SECONDS:
-		var rebound := (pod.age - RETURN_SECONDS) / (COMPLETE_HOLD_SECONDS - RETURN_SECONDS)
-		if rebound < 1.0:
-			var intensity := presence * (1.0 - rebound)
-			var angle := layout.bearings[pod.slot]
-			var arc := 0.03 + 0.19 * rebound
-			draw_arc(layout.center, layout.radius * 1.19, angle - arc, angle + arc, 32, Color(color, intensity), 2.6 * stroke, true)
-			draw_arc(start, radius * (1.6 + rebound * 3.8), 0.0, TAU, 36, Color(color, intensity * 0.92), 1.25 * stroke, true)
-			draw_glow(start, radius * 6.5, Color(color, intensity * 0.88))
-		return
-	var t := pulse_in
-	var dir := 1.0
+## The link shader uses normalized arc length, signed packet strength,
+## wire brightness and the fraction of the path already laid down.
+static func link_motion(pod: ToolPod, folded: float) -> Color:
+	var level := 0.28 * pod.echo
+	if pod.state == PodState.CONNECTING:
+		var t := pod.age / LINK_SECONDS
+		var point := minf(t, 1.0)
+		return Color(point, 1.0 - smoothstep(1.0, 2.0, t), level + 0.68, point)
 	if pod.state == PodState.EXECUTING:
-		t = fmod(pod.age * 0.91, 1.0)
-	elif not live:
-		t = 1.0 - pod.age / RETURN_SECONDS
-		dir = -1.0
-	var alpha := presence * smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.94, 1.0, t))
-	if alpha <= 0.0:
-		return
-	var travel := layout.travel[pod.slot]
-	var point := polyline_point(path, t, travel)
-	var trail := PackedVector2Array([point])
-	var shades := PackedColorArray([Color(color, alpha)])
-	for i in range(1, 9):
-		var u := t - float(i) * 0.026 * dir
-		trail.append(polyline_point(path, u, travel))
-		shades.append(Color(color, alpha * (1.0 - i / 8.0)))
-		if u <= 0.0 or u >= 1.0:
-			break
-	draw_polyline_colors(trail, shades, 2.3 * stroke, true)
-	draw_glow(point, radius * 4.65, Color(color, alpha * 0.88))
-	draw_circle(point, radius * 0.56, Color(color.lerp(Colors.primary_text, 0.87), alpha), true, -1.0, true)
-	pass
+		var t := fmod(pod.age * 0.91, 1.0)
+		var power := smoothstep(0.0, 0.09, t) * (1.0 - smoothstep(0.91, 1.0, t))
+		return Color(t, power * 0.68, level + 0.68, 1.0)
+	var extent := DeckReadout.dock_distance(folded)
+	if extent < 1.0:
+		return Color(extent, -0.72 * sin(extent * PI), level + 0.43, extent)
+	var t := pod.age / RETURN_SECONDS
+	var power := smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(1.0, COMPLETE_HOLD_SECONDS / RETURN_SECONDS, t))
+	return Color(maxf(0.0, 1.0 - t), -1.12 * power, level + 0.29, 1.0)
 
 
 func draw_glow(center: Vector2, radius: float, color: Color) -> void:
@@ -461,12 +427,15 @@ static func display_color(state: PodState) -> Color:
 func draw_panel(pod: ToolPod, presence: float) -> void:
 	var rect := layout.rects[pod.slot]
 	var folded := dock_progress(pod)
-	var progress := 1.0 - smoothstep(0.01, 0.39, folded)
+	var progress := 1.0 - smoothstep(0.01, DeckReadout.PICKUP_END, folded)
 	if pod.state == PodState.CONNECTING:
 		progress = smoothstep(LINK_SECONDS, CONNECT_SECONDS, pod.age)
-	var alpha := smoothstep(0.44, 1.0, progress) * presence
+	# The glass reaches full width before a single glyph is drawn.
+	var alpha := smoothstep(0.71, 0.98, progress) * presence * (1.0 - smoothstep(0.0, 0.105, folded))
 	var live := pod.state <= PodState.EXECUTING
 	var color := panel_color(pod)
+	var wire := presence * (1.0 - smoothstep(0.76, 1.0, folded))
+	projection.set_link(pod, Color(color, wire), link_motion(pod, folded))
 	var h := rect.size.y
 	var origin := rect.position
 	var pad := roundf(minf(h * 0.185, rect.size.x * 0.066))
@@ -477,28 +446,38 @@ func draw_panel(pod: ToolPod, presence: float) -> void:
 	var mid_y := rect.get_center().y
 	var icon_size := roundi(minf(h * 0.40, rect.size.x * 0.16)) if not compact and rect.size.x >= 159.0 else 0
 	var icon_center := roundf(pad * 1.17 + icon_size * 0.5) if icon_size > 0 else 0.0
-	var opacity := smoothstep(0.0, 0.32, progress) * presence
+	var opacity := smoothstep(0.0, 0.085, progress) * presence
 	projection.set_panel(pod, rect, Color(color, opacity), icon_center, progress)
-	if folded > 0.10:
-		DeckReadout.draw_docked(self, pod, folded, Color(color, presence))
-	if alpha <= 0.001:
+	var mark := Vector2(origin.x + icon_center, mid_y) if icon_size > 0 else layout.paths[pod.slot][-1]
+	if folded > DeckReadout.PICKUP_START:
+		DeckReadout.draw_docked(self, pod, folded, Color(color, presence), mark, icon_size)
+	if progress < 0.64 or presence <= 0.001:
 		return
 	if icon_size > 0:
-		var mark := Vector2(origin.x + icon_center, mid_y)
-		draw_icon(pod, mark, icon_size, Color(color, alpha))
+		if folded <= DeckReadout.PICKUP_START:
+			var latch := smoothstep(0.64, 0.95, progress) if live else 1.0
+			draw_icon(pod, mark, icon_size, Color(color, latch * presence))
 		front += icon_size + pad * 1.74
+	if alpha <= 0.001:
+		return
 	var width := rect.end.x - pad - front
 	var font := Fonts.code()
 	var available := int(width - (px * 1.5 if compact else 0.0))
 	var title := pod.fitted_title(font, px, available)
 	var show_index := not compact and width - pod.text_width >= px * 2.08
 	var title_y := mid_y if compact else mid_y - h * 0.16
-	title_y += baseline(font, px)
+	title_y += baseline(font, px) + roundf(0.055 * h * (1.0 - smoothstep(0.71, 1.0, progress)))
 	var title_ink := Colors.primary_text.lerp(color, 0.08) if live else Colors.primary_text.lerp(Colors.secondary_text, 0.24)
 	draw_string(font, Vector2(front, title_y), title, HORIZONTAL_ALIGNMENT_LEFT, available, px, Color(title_ink, alpha))
 	if compact:
 		draw_indicator(Vector2(front + width - px * 0.62, mid_y), pod, px * 0.32, Color(color, alpha))
 		return
+	# Leave the brief connection flash to the socket. The status row
+	# settles after the title and stays stable across result changes.
+	if pod.state == PodState.CONNECTING:
+		return
+	if pod.state == PodState.EXECUTING:
+		alpha *= smoothstep(0.0, 0.12, pod.age)
 	if show_index:
 		draw_string(font, Vector2(front, title_y), "%02d" % (pod.slot + 1), HORIZONTAL_ALIGNMENT_RIGHT, width, label_px, Color(color, alpha * 0.76))
 	var status := pod_status(pod.state)
@@ -511,18 +490,28 @@ func draw_panel(pod: ToolPod, presence: float) -> void:
 	var duration := "%.1f s" % pod.duration if pod.duration >= 0.10 else "<0.1 s"
 	var duration_w := font.get_string_size(duration, HORIZONTAL_ALIGNMENT_LEFT, -1, label_px).x
 	if duration_w + status_w + 2.0 * label_px < width:
+		var gap_start := front - origin.x + status_w + label_px * 1.72
+		var gap_end := rect.size.x - pad - duration_w - label_px * 0.72
+		if gap_end - gap_start >= label_px * 3.1:
+			projection.set_trace(pod.slot, gap_start, gap_end)
 		draw_string(font, Vector2(front, status_y + baseline(font, label_px)), duration, HORIZONTAL_ALIGNMENT_RIGHT, width, label_px, Color(Colors.secondary_text, alpha))
 	pass
 
 
-func draw_icon(pod: ToolPod, center: Vector2, edge: int, color: Color) -> void:
+## Use one cached SVG texture throughout pickup, even at fractional sizes.
+func draw_icon(pod: ToolPod, center: Vector2, edge: int, color: Color, scaled_edge: float = 0.0) -> void:
+	var size_px := scaled_edge if scaled_edge > 0.0 else float(edge)
 	var icon := tool_icon(pod.name)
 	if icon.is_empty():
-		var px := maxi(Typography.LABEL_SMALL, roundi(edge * 0.58))
+		var px := maxi(Typography.LABEL_SMALL, roundi(size_px * 0.58))
 		draw_centered_text(center + Vector2.DOWN * baseline(Fonts.code(), px), pod.glyph, Fonts.code(), px, color)
 		return
 	var tex := IconStyle.tinted("res://agent/asset/mdi/" + icon + ".svg", Color.WHITE, edge)
-	draw_texture(tex, (center - Vector2.ONE * (edge * 0.5)).round(), color)
+	var top_left := center - Vector2.ONE * (size_px * 0.5)
+	if scaled_edge > 0.0:
+		draw_texture_rect(tex, Rect2(top_left, Vector2.ONE * size_px), false, color)
+	else:
+		draw_texture(tex, top_left.round(), color)
 	pass
 
 
@@ -555,13 +544,24 @@ func draw_indicator(pos: Vector2, pod: ToolPod, r: float, color: Color) -> void:
 	var stroke := maxf(1.5, r * 0.31)
 	match pod.state:
 		PodState.COMPLETE:
-			draw_polyline(PackedVector2Array([pos - Vector2(r, 0.0), pos + Vector2(-0.22, 0.72) * r, pos + Vector2(1.0, -0.72) * r]), color, stroke, true)
-		PodState.FAILED, PodState.STOPPED:
+			var t := smoothstep(0.0, 0.23, pod.age)
+			var a := pos - Vector2(r, 0.0)
+			var b := pos + Vector2(-0.22, 0.72) * r
+			var c := pos + Vector2(1.0, -0.72) * r
+			if t < 0.36:
+				draw_line(a, a.lerp(b, t / 0.36), color, stroke, true)
+			else:
+				draw_polyline(PackedVector2Array([a, b, b.lerp(c, (t - 0.36) / 0.64)]), color, stroke, true)
+		PodState.FAILED:
 			var d := Vector2.ONE * r * 0.79
-			draw_line(pos - d, pos + d, color, stroke, true)
-			draw_line(pos - d.orthogonal(), pos + d.orthogonal(), color, stroke, true)
+			draw_line(pos - d, pos + d * (smoothstep(0.0, 0.14, pod.age) * 2.0 - 1.0), color, stroke, true)
+			if pod.age > 0.07:
+				draw_line(pos - d.orthogonal(), pos + d.orthogonal() * (smoothstep(0.07, 0.21, pod.age) * 2.0 - 1.0), color, stroke, true)
+		PodState.STOPPED:
+			var d := Vector2.ONE * r * 0.81 * smoothstep(0.0, 0.17, pod.age)
+			draw_rect(Rect2(pos - d, 2.0 * d), color)
 		_:
-			var a := pod.age * 6.0
+			var a := (pod.age - CONNECT_SECONDS if pod.state == PodState.CONNECTING else pod.age) * 6.0
 			draw_arc(pos, r, 0.0, TAU, 16, Color(color, 0.24 * color.a), stroke, true)
 			draw_arc(pos, r, a, a + 4.1, 16, color, stroke, true)
 	pass

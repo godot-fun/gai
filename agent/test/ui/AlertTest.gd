@@ -43,6 +43,8 @@ func Alert_single_line_test() -> void:
 	assert(card.size.x > padding and card.size.x < ControlSize.image_xl)
 	var long_card := Alert.create_alert("feedback ".repeat(40), Colors.info)
 	assert(is_equal_approx(long_card.size.x, ControlSize.image_xl + padding))
+	card.free()
+	long_card.free()
 	pass
 
 

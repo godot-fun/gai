@@ -328,15 +328,22 @@ func overlay_stays_transparent_test() -> void:
 
 ## The metal follows the interface theme so the chrome keeps its silhouette on white panels.
 func light_theme_dims_the_studio_test() -> void:
-	var effect_source := FileAccess.get_file_as_string(EFFECT_SCRIPT)
-	assert(effect_source.contains("const LIGHT_CHROME_GAIN := 0.72"))
-	assert(effect_source.contains("AgentEvents.events.theme_changed.connect(on_theme_changed)"))
-	assert(effect_source.contains("engine.chrome_gain = 1.0 if ThemeColor.is_dark_theme() else LIGHT_CHROME_GAIN"))
-	var engine := LiquidFrequencyEngine.new()
+	var effect := LiquidFrequency.new()
+	var original_theme := ThemeColor.current_theme
+	ThemeColor.current_theme = ThemeColor.ThemeEnum.LIGHT
+	effect.on_theme_changed()
+	var light_gain := effect.engine.chrome_gain
+	ThemeColor.current_theme = ThemeColor.ThemeEnum.DARK
+	effect.on_theme_changed()
+	var engine := effect.engine
+	ThemeColor.current_theme = original_theme
+	effect.free()
+	assert(engine.chrome_gain == 1.0)
+	assert(light_gain == 0.72)
 	engine.reveal = 1.0
 	engine.update(1.0 / 60.0)
 	var full := engine.env_intensity
-	engine.chrome_gain = 0.72
+	engine.chrome_gain = light_gain
 	engine.update(1.0 / 60.0)
 	assert(engine.env_intensity < full)
 	pass

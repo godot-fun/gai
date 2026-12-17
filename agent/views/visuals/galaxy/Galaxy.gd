@@ -55,7 +55,7 @@ const POINT_SIZE := 2.3
 
 var universe := GalaxyUniverse.new()
 var camera := GalaxyCamera.new()
-var forms := GalaxyForms.new()
+var forms: GalaxyForms
 
 var backdrop: ColorRect
 var star_layer: MultiMeshInstance2D
@@ -173,6 +173,7 @@ func build_layers() -> void:
 	lens_material.shader = LENS_SHADER
 	lens = make_surface("Lens", lens_material)
 
+	forms = GalaxyForms.new()
 	add_child(forms)
 	pass
 

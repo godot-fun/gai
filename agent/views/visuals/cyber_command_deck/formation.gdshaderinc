@@ -82,11 +82,13 @@ vec2 orbit_point(int id, vec2 uv, out vec3 tint, out float alpha) {
 	vec2 p = project_point(point);
 	float distance_fade = 1.0 - smoothstep(1.65, 2.48, length(p));
 	vec2 motion = (p - project_point(last)) * whole_radius;
-	float reach = length(motion);
-	vec2 axis = reach > 0.001 ? motion / reach : vec2(1.0, 0.0);
-	float stretch = min(18.0 * scale, reach);
+	float stretch;
+	vec2 quad = swept_quad(uv, motion, width * 7.0, 18.0 * scale, stretch);
 	float dim = inversesqrt(1.0 + 0.12 * stretch / width);
 	alpha = strength * (0.26 + 0.57 * geo.r + 0.43 * geo.b + 0.19 * seed) * distance_fade * dim;
-	vec2 quad = (uv - 0.5) * width * 7.0;
-	return p * whole_radius + axis * (quad.x + (uv.x - 1.0) * stretch) + vec2(-axis.y, axis.x) * quad.y;
+	// During the scan the emerging surface hides the incoming particles.
+	float body = radius_px / whole_radius;
+	float surface = smoothstep(-0.06, 0.04, p.y / body - (1.72 - 3.44 * reveal));
+	alpha *= 1.0 - surface * (1.0 - smoothstep(body - 0.018, body + 0.02, length(p)));
+	return p * whole_radius + quad;
 }

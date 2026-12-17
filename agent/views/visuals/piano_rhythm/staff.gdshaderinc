@@ -44,14 +44,18 @@ Staff staff_at(float u) {
 	float spiral = sin(u * 10.8 - motion * 0.62 + 1.9);
 	float wave = sin(a - 0.75) * 0.68 + sin(b + 0.64) * 0.32;
 	float height = min(span.x * 0.083, span.y * 0.205);
-	float mid = min(span.y * 0.335, 190.0 * unit);
+	// Lift the treble register over the moon and open the low register's
+	// side of the scene into a much wider swell.
+	float high = bell((u - 0.748) * 3.95);
+	height *= 1.25 - 0.81 * high;
+	float mid = min(span.y * (0.393 - 0.168 * high), 253.0 * unit);
 	mid *= 1.0 - smoothstep(0.25, 0.95, resolve);
 	float breath = 0.82 + 0.18 * swell;
 	float octave = 1.0 - resolve;
 	Staff staff;
 	staff.y = mid + (height * wave * breath + 12.0 * unit * clamp(shake, -1.0, 1.0)) * octave;
 	staff.space = min(15.4 * unit, span.y * 0.042) * (1.03 + 0.39 * spiral + 0.065 * sin(b)) * (1.0 - 0.84 * resolve);
-	staff.counterpoint = mid + height * (0.77 * sin(a * 1.24 + 2.2) + 0.33 * sin(b + 2.07)) * octave;
+	staff.counterpoint = mid + height * (0.78 * sin(a * 1.24 + 2.2) + 0.30 * sin(b + 2.07)) * octave;
 	staff.energy = min(energy, 1.0);
 	return staff;
 }

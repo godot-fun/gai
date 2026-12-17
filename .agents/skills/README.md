@@ -184,4 +184,4 @@ Dialogue / narration
 | [git-commit-message](git-commit-message/SKILL.md) | Commit message                              |
 | [github-commit-push](github-commit-push/SKILL.md) | Commit changes and push to GitHub           |
 | [github-release-notes](github-release-notes/SKILL.md) | Release notes from the previous GitHub release to HEAD |
-| [godot-warning-fix](godot-warning-fix/SKILL.md) | Scan GDScript load warnings, repair the code and verify with a rescan and tests |
+| [godot-warning-fix](godot-warning-fix/SKILL.md) | Audit GDScript warnings and Godot shutdown leaks, repair ownership and verify with tests |

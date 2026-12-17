@@ -23,7 +23,7 @@ func FileDialogHelper_round_trip_test() -> void:
 	var reloaded := FileDialogHelper.read_file(TEST_FILE)
 	assert(reloaded.recent == [app_dir, app_dir.path_join("agent")])
 	assert(reloaded.favorite == [app_dir.path_join("zfoo")])
-	var stored := FileUtils.read_file_to_string(record_path())
+	var stored := FileUtils.read_file_to_string(TEST_FILE)
 	assert(stored.contains("\"recent\""))
 	assert(stored.contains("\"favorite\""))
 
@@ -41,7 +41,9 @@ func FileDialogHelper_restore_filters_test() -> void:
 	record.favorite.assign([app_dir.path_join("zfoo"), app_dir.path_join("missing-folder")])
 	FileDialogHelper.save_file(record)
 	FileDialogHelper.restored = false
-	FileDialogHelper.apply(FileDialog.new())
+	var dialog := FileDialog.new()
+	FileDialogHelper.apply(dialog)
+	dialog.free()
 
 	# The engine hands both lists back with a trailing separator on every entry.
 	assert(normalized(FileDialog.get_recent_list()) == [app_dir, app_dir.path_join("agent")])

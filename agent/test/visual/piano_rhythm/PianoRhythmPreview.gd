@@ -1,7 +1,7 @@
 extends ColorRect
 
 ## F6 plays a silent étude using synthetic events. Drag across the keys to play
-## a glissando or click below them to launch notes. M toggles manual play.
+## a glissando across all 88 keys or click below them to launch notes. M toggles manual play.
 ## Space pauses, period steps, S slows, T switches theme, R replays, F previews
 ## a failed ending and Escape exits. This scene never saves app preferences.
 const PHRASES := [
@@ -37,7 +37,7 @@ const END_TIME := 12.36
 
 var effect := PianoRhythm.new()
 var cursor := 0
-var last_lane := -1
+var last_key := Vector2i(-1, 0)
 var paused := false
 var slow := false
 var manual := false
@@ -55,7 +55,7 @@ func _ready() -> void:
 
 func replay() -> void:
 	cursor = 0
-	last_lane = -1
+	last_key = Vector2i(-1, 0)
 	finishing = false
 	paused = false
 	effect.on_agent_start(1)
@@ -119,7 +119,7 @@ func finish(error: String) -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		last_lane = -1
+		last_key = Vector2i(-1, 0)
 		if event.pressed:
 			play_at(event.position)
 	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
@@ -128,14 +128,18 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func play_at(point: Vector2) -> void:
-	var lane := clampi(floori(point.x / size.x * effect.WHITE_KEY_COUNT), 0, effect.WHITE_KEY_COUNT - 1)
-	if lane == last_lane or finishing:
+	effect.ensure_layout()
+	var key := effect.keyboard.key_at(point)
+	if key == last_key or finishing:
 		return
-	last_lane = lane
-	var note := effect.spawn_note(lane, effect.NoteKind.ANSWER)
+	last_key = key
+	var note := effect.spawn_note(key.x, effect.NoteKind.ANSWER)
 	if note == null:
 		return
 	if point.y <= effect.hit_y():
+		if key.y == 1:
+			note.notation.accidental = 1
+			note.seam = key.x
 		effect.strike(note)
 	else:
 		note.y = minf(note.y, point.y)

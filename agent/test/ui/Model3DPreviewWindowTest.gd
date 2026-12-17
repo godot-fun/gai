@@ -46,9 +46,10 @@ func Model3DPreviewWindow_show_window_test() -> void:
 ## A path the helper cannot read reports a failure instead of opening an empty window.
 func Model3DPreviewWindow_missing_path_test() -> void:
 	close_open_windows()
-	var window := await Model3DPreviewWindow.show_window("user://model_preview_window_test/absent.obj", "Model Preview")
-	assert(window == null)
-	assert(!Model3DPreviewWindow.is_open())
+	for filename: String in ["absent.glb", "absent.obj"]:
+		var window := await Model3DPreviewWindow.show_window(FILES_DIR.path_join(filename), "Model Preview")
+		assert(window == null)
+		assert(!Model3DPreviewWindow.is_open())
 	pass
 
 

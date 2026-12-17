@@ -439,7 +439,7 @@ func globe_routes_and_dust_share_camera_test() -> void:
 	var eye: float = lens.globe.material.get_shader_parameter(&"eye")
 	var radius: float = lens.globe.material.get_shader_parameter(&"radius_px")
 	assert(light.is_normalized() and eye > 1.0 and radius > fixed_radius)
-	for paint: ShaderMaterial in [lens.dust.material, lens.routes.material, lens.stream.material]:
+	for paint: ShaderMaterial in [lens.dust.material, lens.routes.material, lens.stream.material, lens.links.material, lens.panels.material]:
 		assert(paint.get_shader_parameter(&"eye") == eye)
 		assert(paint.get_shader_parameter(&"radius_px") == radius)
 		assert(paint.get_shader_parameter(&"key_light") == light)
@@ -452,6 +452,65 @@ func globe_routes_and_dust_share_camera_test() -> void:
 	lens.project(deck)
 	assert(lens.globe.material.get_shader_parameter(&"radius_px") == fixed_radius)
 	assert(deck.layout.paths[0][0] == socket and deck.layout.radius == fixed_radius)
+	deck.free()
+	pass
+
+
+func solar_disc_and_exposure_follow_the_same_clock_test() -> void:
+	var deck := projection_fixture()
+	var lens := deck.projection
+	deck._process(0.01)
+	for flyby: bool in [false, true]:
+		lens.orbit_frame = Rect2(120, 80, 1040, 1040) if flyby else Rect2()
+		var start := 0.0
+		var minimum := 0.0
+		for time: float in [0.0, 1.28, 2.4, 5.6]:
+			deck.elapsed = time
+			lens.project(deck)
+			var disc: Vector4 = lens.globe.material.get_shader_parameter(&"solar_disc")
+			var meter: Vector2 = lens.globe.material.get_shader_parameter(&"metering")
+			assert(disc == lens.field.material.get_shader_parameter(&"solar_disc"))
+			assert(meter == lens.field.material.get_shader_parameter(&"metering"))
+			assert(meter == lens.dust.material.get_shader_parameter(&"metering"))
+			var height := Vector2(disc.x, disc.y).length() - 1.0
+			if time == 0.0:
+				assert(height < -disc.z and is_zero_approx(disc.w))
+				start = meter.x
+			elif time == 1.28:
+				assert(absf(height) < disc.z and disc.w > 0.0 and disc.w < 1.0)
+			elif time == 2.4:
+				assert(height > disc.z and is_equal_approx(disc.w, 1.0))
+				minimum = meter.x
+				assert(minimum > 0.0 and minimum < start)
+			else:
+				assert(meter.x > minimum and meter.x < start and meter.y == 1.0)
+	deck.free()
+	pass
+
+
+func stream_motion_reverses_continuously_and_resets_test() -> void:
+	var deck := projection_fixture()
+	var lens := deck.projection
+	var stream := lens.stream
+	deck._process(1.0)
+	deck.on_message_update(1, "calculate", OpenAiClient.STREAM_KIND_REASONING)
+	deck._process(0.5)
+	lens.project(deck)
+	assert(stream.visible and stream.velocity < 0.0 and stream.travel < 0.0)
+	assert(stream.material.get_shader_parameter(&"velocity") == stream.velocity)
+	var position := stream.travel
+	deck.on_message_update(1, "result", OpenAiClient.STREAM_KIND_CONTENT)
+	deck._process(0.02)
+	assert(stream.velocity < 0.0 and stream.travel < position)
+	position = stream.travel
+	deck._process(0.33)
+	deck.size = Vector2(430, 920)
+	lens.project(deck)
+	assert(stream.velocity > 0.0 and stream.travel > position)
+	assert(stream.material.get_shader_parameter(&"velocity") == stream.velocity)
+	assert(stream.material.get_shader_parameter(&"vertical"))
+	deck.on_agent_start(2)
+	assert(is_zero_approx(stream.travel) and is_zero_approx(stream.velocity))
 	deck.free()
 	pass
 
@@ -497,11 +556,114 @@ func flyby_preserves_instrument_layout_test() -> void:
 	lens.project(deck)
 	assert(lens.position == lens.orbit_frame.get_center())
 	assert(lens.globe.material.get_shader_parameter(&"radius_px") == 450.0)
-	assert(not lens.panels.visible and not lens.stream.visible)
+	assert(not lens.links.visible and not lens.panels.visible and not lens.stream.visible)
 	lens.orbit_frame = Rect2()
 	lens.project(deck)
 	assert(lens.position == deck.layout.center and deck.layout.rects[0] == panel)
-	assert(lens.panels.visible and lens.stream.visible)
-	assert(lens.panels.multimesh.visible_instance_count == 1)
+	assert(lens.links.visible and lens.panels.visible and lens.stream.visible)
+	assert(lens.links.multimesh.visible_instance_count == 1 and lens.panels.multimesh.visible_instance_count == 1)
+	for paint: ShaderMaterial in [lens.links.material, lens.panels.material]:
+		assert(paint.get_shader_parameter(&"orbit_clock") == deck.flow)
+	deck.free()
+	pass
+
+
+func links_follow_resized_panels_and_clear_on_restart_test() -> void:
+	var deck := projection_fixture()
+	var lens := deck.projection
+	for slot in CyberCommandDeck.MAX_PODS:
+		deck.on_tool_execution_start(1, str(slot), "read", {})
+	for view: Vector2 in [Vector2(1920, 1080), Vector2(320, 600), Vector2(630, 580), Vector2(3840, 2160)]:
+		deck.size = view
+		deck._process(0.1)
+		lens.project(deck)
+		assert(lens.links.multimesh.visible_instance_count == CyberCommandDeck.MAX_PODS)
+		var starts: PackedVector4Array = lens.links.material.get_shader_parameter(&"starts")
+		var ends: PackedVector4Array = lens.links.material.get_shader_parameter(&"ends")
+		var ports: PackedVector2Array = lens.panels.material.get_shader_parameter(&"contacts")
+		for i in CyberCommandDeck.MAX_PODS:
+			var path := deck.layout.paths[i]
+			var a := starts[i]
+			var b := ends[i]
+			assert((Vector2(a.x, a.y) + lens.position).is_equal_approx(path[0]))
+			assert((Vector2(a.z, a.w) + lens.position).is_equal_approx(path[1]))
+			assert((Vector2(b.x, b.y) + lens.position).is_equal_approx(path[2]))
+			assert((Vector2(b.z, b.w) + lens.position).is_equal_approx(ports[i] + deck.layout.rects[i].position))
+		var revision := lens.link_revision
+		deck._process(0.05)
+		lens.project(deck)
+		assert(lens.link_revision == revision)
+	deck.on_agent_start(2)
+	lens.project(deck)
+	assert(lens.links.multimesh.visible_instance_count == 0 and lens.panels.multimesh.visible_instance_count == 0)
+	deck.free()
+	pass
+
+
+func tool_signal_reverses_at_result_and_lands_on_echo_test() -> void:
+	var deck := projection_fixture()
+	deck.on_tool_execution_start(1, "a", "read", {})
+	var pod := deck.pods[0]
+	deck._process(CyberCommandDeck.LINK_SECONDS * 0.5)
+	var motion := CyberCommandDeck.link_motion(pod, 0.0)
+	assert(motion.r == 0.5 and motion.g > 0.0 and motion.a == motion.r)
+	deck.on_tool_execution_end(1, "a", "read", AgentToolResult.ok("ok"))
+	var frozen := pod.duration
+	deck._process(CyberCommandDeck.CONNECT_SECONDS)
+	motion = CyberCommandDeck.link_motion(pod, 0.0)
+	assert(motion.g > 0.0 and motion.a == 1.0)
+	deck._process(CyberCommandDeck.MIN_EXECUTION_SECONDS)
+	assert(pod.execution_span >= CyberCommandDeck.MIN_EXECUTION_SECONDS and pod.duration == frozen)
+	deck._process(CyberCommandDeck.RETURN_SECONDS * 0.5)
+	motion = CyberCommandDeck.link_motion(pod, 0.0)
+	assert(motion.r == 0.5 and motion.g < 0.0 and motion.a == 1.0)
+	deck.projection.project(deck)
+	assert(deck.projection.returns[pod.slot] == Vector4.ZERO)
+	deck._process(CyberCommandDeck.RETURN_SECONDS * 0.5)
+	deck.projection.project(deck)
+	assert(CyberCommandDeck.link_motion(pod, 0.0).r == 0.0)
+	assert(deck.projection.returns[pod.slot].w == 1.0)
+	deck.free()
+	pass
+
+
+func folding_icon_and_retracting_wire_stay_together_test() -> void:
+	var deck := projection_fixture()
+	deck.on_tool_execution_start(1, "a", "read", {})
+	deck.on_session_detached(1)
+	deck._process(CyberCommandDeck.CONNECT_SECONDS + CyberCommandDeck.MIN_EXECUTION_SECONDS + 0.01)
+	var pod := deck.pods[0]
+	assert(pod.state == CyberCommandDeck.PodState.STOPPED)
+	for view: Vector2 in [Vector2(1440, 900), Vector2(420, 780)]:
+		deck.size = view
+		deck._process(0.0)
+		var start := deck.layout.rects[0].get_center()
+		var path := deck.layout.paths[0]
+		var pickup := CyberCommandDeck.DeckReadout.PICKUP_END
+		assert(CyberCommandDeck.DeckReadout.badge_center(deck, 0, start, 0.0, 10.0).is_equal_approx(start))
+		assert(CyberCommandDeck.DeckReadout.badge_center(deck, 0, start, pickup, 10.0).is_equal_approx(path[-1]))
+		for folded: float in [0.45, 0.65, 0.99, 1.0]:
+			var motion := CyberCommandDeck.link_motion(pod, folded)
+			var point := CyberCommandDeck.polyline_point(path, motion.a, deck.layout.travel[0])
+			var badge := CyberCommandDeck.DeckReadout.badge_center(deck, 0, start, folded, 10.0)
+			assert(badge.is_equal_approx(point) and motion.r == motion.a)
+	deck.free()
+	pass
+
+
+func camera_keeps_fractional_radii_when_controls_snap_test() -> void:
+	var deck := projection_fixture()
+	var lens := deck.projection
+	deck._process(3.3)
+	for radius: float in [143.37, 242.5, 598.74, 1044.08]:
+		var center := Vector2(782.17, 431.93)
+		lens.orbit_frame = Rect2(center - Vector2.ONE * radius, Vector2.ONE * (2.0 * radius))
+		lens.project(deck)
+		assert(lens.position.is_equal_approx(center))
+		for layer: ColorRect in [lens.globe, lens.field]:
+			assert(layer.position == layer.position.round())
+			assert(layer.get_rect().get_center().is_zero_approx())
+			var span: Vector2 = layer.material.get_shader_parameter(&"view_span")
+			assert((layer.size / span).is_equal_approx(Vector2.ONE * radius))
 	deck.free()
 	pass

@@ -3,8 +3,8 @@ render_mode unshaded, blend_premul_alpha;
 
 #include "deck.gdshaderinc"
 #include "perspective.gdshaderinc"
-#include "atmosphere.gdshaderinc"
 #include "lens.gdshaderinc"
+#include "atmosphere.gdshaderinc"
 #include "orbit.gdshaderinc"
 #include "echo.gdshaderinc"
 
@@ -16,11 +16,30 @@ render_mode unshaded, blend_premul_alpha;
 // https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-populated-places/
 uniform sampler2D coast : filter_linear_mipmap, repeat_enable;
 uniform mat3 orientation;
+uniform vec2 view_span;
 uniform float phase_wave;
 uniform float reveal;
 uniform float surface_scan;
 uniform float rows;
 uniform float closing;
+
+// Both lights are point sources in the same camera space as the sphere.
+varying vec3 amber_pilot;
+varying vec3 blue_pilot;
+varying vec3 amber_image;
+varying vec3 blue_image;
+varying float orbital_light;
+
+void vertex() {
+	amber_pilot = pilot_position(false);
+	blue_pilot = pilot_position(true);
+	amber_image = beacon_image(amber_pilot);
+	blue_image = beacon_image(blue_pilot);
+	orbital_light = smoothstep(0.56, 1.0, reveal);
+	if (flyby) {
+		orbital_light *= smoothstep(0.93, 3.25, elapsed);
+	}
+}
 
 // A small circle on the sphere is a plane section. Test its signed
 // distance instead of measuring a circle in flat screen coordinates.
@@ -35,6 +54,9 @@ vec3 return_light(vec2 p, float r) {
 		}
 		float age = data.z;
 		vec3 hue = data.w > 0.0 ? success_color : failure_color;
+		// The socket flashes first. Let the much wider afterglow build
+		// over several frames even if multiple results arrive together.
+		hue *= smoothstep(0.0, 0.074, age);
 		vec3 origin = wave_origin(data.xy);
 		float theta = wave_angle(age);
 		float delta = (dot(origin, point) - cos(theta)) / sin(theta);
@@ -43,7 +65,19 @@ vec3 return_light(vec2 p, float r) {
 		float coverage = (1.0 - smoothstep(0.02, 1.0, age)) * (1.0 - smoothstep(0.97, 1.01, r));
 		float proximity = 1.0 - smoothstep(0.0, 0.36, age);
 		float flash = bell(length(p - data.xy * 1.08) * 4.9) * proximity;
-		light += hue * (0.57 * flash + coverage * (0.36 * core + 0.14 * wake));
+		light += hue * (0.57 * flash + coverage * (0.31 * core + 0.12 * wake));
+		// A response also runs around the bezel in both directions.
+		// Chord length avoids an angle seam at the leftmost socket.
+		if (!flyby && r > 1.04 && r < 1.29) {
+			float chord = length(p / r - data.xy);
+			float lag = 1.56 * age * (1.69 - 0.69 * age) - chord;
+			float pulse = bell(lag * 38.0) + 0.51 * bell((lag - 0.081) * 11.0);
+			float ring = (r - 1.196) * radius_px;
+			float width = clamp(radius_px / 217.0, 0.75, 2.36);
+			float glow = 0.74 * hair(ring, 1.9 * width) + 0.39 * bell(ring / (4.7 * width));
+			glow += 0.27 * bell((r - 1.126) * 46.0) * (0.5 + 0.5 * cos(atan(p.y, p.x) * 180.0));
+			light += hue * (glow * pulse * (1.0 - age) + 0.34 * flash);
+		}
 	}
 	return min(light, vec3(0.62));
 }
@@ -58,9 +92,6 @@ float parallel(float coordinate, float distance_scale) {
 vec4 planet(vec2 p, float r, float d) {
 	vec3 ray = viewing_ray(p);
 	float impact = eye * eye * dot(ray.xy, ray.xy);
-	vec4 sky = atmosphere(ray, impact);
-	float first_light = flyby ? smoothstep(0.05, 1.98, elapsed) : smoothstep(0.54, 1.68, elapsed);
-	float solar_gain = 0.12 + 0.88 * first_light;
 	float cover = 1.0 - smoothstep(-0.86, 0.86, d);
 	vec3 light = vec3(0.0);
 	if (cover > 0.0) {
@@ -68,25 +99,13 @@ vec4 planet(vec2 p, float r, float d) {
 		float facing = max(0.0, -dot(normal, ray));
 		float mip = clamp(log2(201.0 / (radius_px * max(0.28, facing))), -1.0, 4.0);
 		light = surface_radiance(normal, ray, p, mip);
-		light = weather(light, ray, impact, max(0.0, mip));
-		light *= (1.0 - 0.72 * sky.a) * cover;
+		light *= cover;
 	}
-	light += sky.rgb * solar_gain;
-	vec2 sun_pos = normalize(key_light.xy) * vec2(1.0, -1.0);
-	float alignment = dot(p / max(r, 0.001), sun_pos);
-	float sunlit = smoothstep(-0.07, 0.99, alignment);
-	float arc = bell((alignment - 1.0) * 19.0);
-	float star = bell(length(p - sun_pos) * 8.2);
-	float rim = exp(-abs(1.0 - r) * 32.0);
-	float edge = hair(d - 0.16, 1.5);
-	vec3 blue = mix(cold, beam, 0.22 + 0.47 * sunlit);
-	vec3 silver = mix(beam, vec3(1.0), 0.74);
-	light += blue * (0.12 + 0.56 * sunlit) * rim * solar_gain;
-	light += mix(blue, silver, sunlit) * edge * (0.42 + 0.53 * sunlit) * solar_gain;
-	light += (mix(silver, sun_color(), 0.54) * (0.77 * rim + 0.48 * edge) + beam * bell((1.0 - r) * 10.9) * 0.19) * arc * solar_gain;
-	vec3 sunrise = sun_color();
-	light += sunrise * star * (0.46 + 0.35 * energy) * solar_gain * (1.0 - smoothstep(1.04, 1.19, r));
-	light += vec3(1.0, 0.42, 0.12) * (1.0 - first_light) * arc * (rim * 0.77 + 0.81 * edge);
+	float cloud_mip = max(0.0, log2(222.0 / (radius_px * sqrt(max(0.13, 1.03 - impact)))));
+	vec4 bank = weather(ray, impact, cloud_mip);
+	vec4 sky = atmosphere(ray, impact, cover);
+	light = (bank.rgb + light * (1.0 - bank.a)) * (1.0 - 0.86 * sky.a);
+	light += sky.rgb * (0.28 + 0.96 * metering.y) + airglow(p, r);
 	if (light_theme) {
 		vec4 ink = expose(light * 0.95);
 		vec3 paper = mix(vec3(0.966, 0.985, 1.0), cold, 0.073);
@@ -94,35 +113,48 @@ vec4 planet(vec2 p, float r, float d) {
 	}
 	vec3 color = film_response(light);
 	float density = max(color.r, max(color.g, color.b));
-	return vec4(color + vec3(0.004, 0.011, 0.026) * cover * (1.0 - density), max(cover, density));
+	float silhouette = cover + bank.a * (1.0 - cover);
+	return vec4(color + vec3(0.004, 0.011, 0.026) * cover * (1.0 - density), max(silhouette, density));
 }
 
 // An azimuth scale, interrupted sectors, and an illuminated scan head.
 // Distances are evaluated in pixels so the fine marks survive window scaling.
 vec3 instrument(vec2 p, float r, float angle) {
-	float u = angle / TAU;
-	float tick = abs(fract(u * 180.0 + 0.5) - 0.5);
-	float big = step(0.98, cos(angle * 36.0));
-	float ticks = hair(tick * TAU * r * radius_px / 180.0, 1.0);
-	ticks *= smoothstep(1.110, 1.116, r) * (1.0 - smoothstep(1.13 + 0.027 * big, 1.136 + 0.027 * big, r));
-	float s = fract((sweep - angle) / TAU) * TAU;
-	float scan = exp(-s * 3.8);
-	float band = hair((r - 1.085) * radius_px, 1.0);
-	float broken = smoothstep(0.0, 0.012, abs(fract(u * 8.0 + 0.5) - 0.5) - 0.045);
+	float unit = clamp(radius_px / 222.0, 0.72, 2.36);
+	float arc = angle / TAU;
+	float interval = abs(fract(arc * 180.0 + 0.5) - 0.5);
+	float major = step(0.98, cos(angle * 36.0));
+	float ticks = hair(interval * TAU * r * radius_px / 180.0, unit * (0.88 + 0.24 * major));
+	ticks *= smoothstep(1.110, 1.116, r) * (1.0 - smoothstep(1.13 + 0.027 * major, 1.136 + 0.027 * major, r));
+	float band = hair((r - 1.085) * radius_px, 0.98 * unit);
+	float broken = smoothstep(0.037, 0.049, abs(fract(arc * 8.0 + 0.5) - 0.5));
 	float sector = smoothstep(-0.02, 0.06, sin(angle * 4.0 + elapsed * 0.42));
-	float marker = hair((r - 1.196) * radius_px, 2.6) * sector * broken;
+	float rail = (r - 1.196) * radius_px;
+	float marker = hair(rail, 2.14 * unit) * sector * broken;
 	float accent = smoothstep(0.88, 0.93, cos(angle * 4.0 - elapsed * 0.25 + 0.9));
-	vec3 light = beam * (band * 0.36 + ticks * (0.36 + 0.42 * big) + marker * 0.48);
-	light += cold * hair((r - 1.21) * radius_px, 1.0) * (0.22 + sector * 0.3);
-	light += signal_color * hair((r - 1.241) * radius_px, 2.2) * accent;
-	light += beam * scan * smoothstep(0.94, 1.04, r) * (1.0 - smoothstep(1.22, 1.25, r)) * (0.3 + 0.2 * analysis);
-	float beam_r = length(p - vec2(cos(sweep), sin(sweep)) * 1.18) * radius_px;
-	light += mix(beam, vec3(1.0), 0.50) * (bell(beam_r / 3.6) + bell(beam_r / 13.0) * 0.5);
+	float scratches = smoothstep(0.12, 0.25, abs(fract(arc * 144.0 - elapsed * 0.36) - 0.5));
+	float foil = accent * hair((r - 1.241) * radius_px, 2.1 * unit);
+	vec3 light = beam * (band * 0.34 + ticks * (0.36 + 0.32 * major) + 0.37 * marker);
+	light += cold * hair((r - 1.214) * radius_px, unit) * (0.23 + sector * 0.27);
+	light += signal_color * (foil + accent * scratches * 0.55 * hair(rail, 1.8 * unit));
+	vec3 glint = bounced_light(p, amber_image, blue_image) * orbital_light;
+	light += glint * (0.94 * ticks + 0.53 * band + 0.65 * marker + 0.13 * bell(rail / (6.5 * unit)));
+
+	// The swept light catches the raised graduations, then leaks through
+	// the gaps. Keep the rotating head on the same bearing as pod echoes.
+	float offset = fract((sweep - angle) / TAU + 0.25) * TAU - 0.25 * TAU;
+	float scan = smoothstep(-0.024, 0.01, offset) * exp(-max(offset, 0.0) * 3.61);
+	float radius = (r - 1.18) * radius_px / unit;
+	float azimuth = offset * radius_px * 1.18 / unit;
+	float head = length(vec2(radius, azimuth));
+	light += beam * scan * (0.79 * ticks + 0.48 * marker + 0.66 * band + (0.16 + 0.12 * analysis) * bell((r - 1.113) * 13.0));
+	light += beam * (0.59 * bell(head / 9.1) + 0.26 * bell(azimuth / 22.0) * bell(radius / 2.45));
+	light += mix(beam, vec3(1.0), 0.72) * (bell(head / 2.51) + 0.41 * bell(azimuth / 1.12) * bell(radius / 15.0));
 	return light;
 }
 
 void fragment() {
-	vec2 p = (UV - 0.5) * 3.5;
+	vec2 p = (UV - 0.5) * view_span;
 	float r = length(p);
 	float angle = atan(p.y, p.x);
 	float d = (r - 1.0) * radius_px;
@@ -142,17 +174,14 @@ void fragment() {
 		result.rgb += ripple.rgb - result.rgb * ripple.a * (light_theme ? 1.0 : 0.24);
 		result.a += ripple.a * (1.0 - result.a);
 	}
-	if (reveal > 0.56) {
-		vec4 trace = expose(orbital_guide(p, r)) * smoothstep(0.56, 1.0, reveal);
+	if (orbital_light > 0.0) {
+		vec4 trace = expose(orbital_guide(p, r)) * orbital_light;
 		trace *= 0.44 + 0.56 * smoothstep(26.0, 100.0, radius_px);
-		if (flyby) {
-			trace *= smoothstep(0.93, 3.25, elapsed);
-		}
 		result.rgb += trace.rgb - result.rgb * trace.a * (light_theme ? 1.0 : 0.36);
 		result.a += trace.a * (1.0 - result.a);
 	}
 	if (reveal > 0.46) {
-		vec4 flare = expose(solar_glare(p) + lens_reflection(p)) * smoothstep(0.46, 0.84, reveal);
+		vec4 flare = expose(film_response(solar_glare(p) + lens_reflection(p))) * smoothstep(0.46, 0.84, reveal);
 		result.rgb += flare.rgb * (1.0 - result.rgb);
 		result.a += flare.a * (1.0 - result.a);
 	}

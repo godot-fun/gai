@@ -1,5 +1,5 @@
 class_name OpenAiClient
-extends Object
+extends RefCounted
 
 const REQUEST_TIMEOUT_MILLIS := 5 * TimeUtils.MILLIS_PER_MINUTE
 

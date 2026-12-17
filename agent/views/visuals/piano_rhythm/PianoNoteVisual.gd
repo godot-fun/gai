@@ -6,6 +6,8 @@ extends Node2D
 const WAKE := preload("note_wake.gdshader")
 const WAKE_RECT := Rect2(-78.0, -62.0, 156.0, 340.0)
 
+static var enamel: ShaderMaterial
+
 var notation: MusicNotationRenderer.Note
 var note_color := Color.WHITE
 var rest := false
@@ -20,6 +22,11 @@ var paint := ShaderMaterial.new()
 
 
 func _init() -> void:
+	if enamel == null:
+		enamel = ShaderMaterial.new()
+		enamel.shader = preload("note_gem.gdshader")
+		enamel.set_shader_parameter(&"tilt", MusicNotationRenderer.HEAD_TILT)
+		enamel.set_shader_parameter(&"radius", Vector2(MusicNotationRenderer.HEAD_WIDTH, MusicNotationRenderer.SPACE) * 0.5)
 	paint.shader = WAKE
 	wake.name = "Wake"
 	wake.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -35,6 +42,8 @@ func setup(color: Color, score: MusicNotationRenderer.Note, is_rest: bool, text:
 	notation = score
 	rest = is_rest
 	label = text
+	material = null if rest else enamel
+	set_instance_shader_parameter(&"hollow", MusicNotationRenderer.is_hollow(notation.duration))
 	paint.set_shader_parameter(&"weight", weight)
 	paint.set_shader_parameter(&"seed", phase)
 	set_color(color)
@@ -46,6 +55,8 @@ func set_color(color: Color) -> void:
 	if ThemeColor.is_dark_theme():
 		note_color.v = 1.0
 	wake.color = note_color
+	set_instance_shader_parameter(&"pigment", Vector3(note_color.r, note_color.g, note_color.b))
+	set_instance_shader_parameter(&"daylight", ThemeColor.is_light_theme())
 	paint.set_shader_parameter(&"daylight", ThemeColor.is_light_theme())
 	if burst != null:
 		burst.set_color(note_color)
@@ -55,6 +66,7 @@ func set_color(color: Color) -> void:
 
 func set_hit(phase: float, weight: float) -> void:
 	glyph_visible = false
+	material = null
 	if burst != null:
 		burst.queue_free()
 	burst = PianoEnergyBurst.new()

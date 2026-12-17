@@ -270,8 +270,28 @@ func the_wash_appears_under_the_cursor_without_sliding_in_test() -> void:
 
 func palette_repaints_on_theme_or_accent_change_test() -> void:
 	var source := FileAccess.get_file_as_string("res://agent/views/visuals/serval_life_coat/ServalLifeCoat.gd")
-	assert(source.contains("AgentEvents.events.theme_changed.connect(update_theme_presentation)"))
-	assert(source.contains("AgentEvents.events.theme_color_changed.connect(update_theme_presentation)"))
+	var effect := ServalLifeCoat.new()
+	Engine.get_main_loop().root.add_child.call_deferred(effect)
+	await effect.ready
+	var original_theme := ThemeColor.current_theme
+	var original_color := ThemeColor.theme_color
+	ThemeColor.current_theme = ThemeColor.ThemeEnum.LIGHT
+	AgentEvents.events.theme_changed.emit()
+	var light: float = effect.halftone_material.get_shader_parameter("unlit_alpha")
+	ThemeColor.current_theme = ThemeColor.ThemeEnum.DARK
+	AgentEvents.events.theme_changed.emit()
+	var dark: float = effect.halftone_material.get_shader_parameter("unlit_alpha")
+	ThemeColor.theme_color = Color("#703fdc")
+	AgentEvents.events.theme_color_changed.emit()
+	var purple: Color = effect.halftone_material.get_shader_parameter("mid_color")
+	ThemeColor.theme_color = Color("#0ec0a8")
+	AgentEvents.events.theme_color_changed.emit()
+	var teal: Color = effect.halftone_material.get_shader_parameter("mid_color")
+	effect.queue_free()
+	ThemeColor.theme_color = original_color
+	ThemeColor.current_theme = original_theme
+	assert(light > dark)
+	assert(not is_equal_approx(purple.h, teal.h))
 	assert(source.contains("VisualColor.appearance_color(ThemeColor.accent_theme_color())"))
 	assert(source.contains("GRID_OPACITY * (1.1 if dark else 2.4)"))
 	pass

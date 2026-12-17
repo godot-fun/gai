@@ -1,16 +1,35 @@
 extends RefCounted
 
-## Each result follows its own route back to a socket when the reply begins.
-## In tiny windows the status symbol takes precedence over the tool glyph.
-static func draw_docked(deck: CyberCommandDeck, pod: CyberCommandDeck.ToolPod, folded: float, tint: Color) -> void:
+const PICKUP_START := 0.064
+const PICKUP_END := 0.42
+
+
+## The line retracts behind the badge, including when a new tool reopens it.
+static func dock_distance(folded: float) -> float:
+	return 1.0 - smoothstep(PICKUP_END, 1.0, folded)
+
+
+## Carry the icon out of its glass recess to the same port that opened
+## the panel. Hand it over to the wire without changing position or size.
+static func badge_center(deck: CyberCommandDeck, slot: int, start: Vector2, folded: float, radius: float) -> Vector2:
 	var layout := deck.layout
-	var path := layout.paths[pod.slot]
-	var distance := 1.0 - smoothstep(0.27, 1.0, folded)
-	var point := CyberCommandDeck.polyline_point(path, distance, layout.travel[pod.slot])
-	var r := clampf(0.10 * layout.radius, 5.5, 44.0)
-	var bound := Vector2.ONE * (r + 1.0)
-	point = point.clamp(bound, deck.size - bound)
-	var alpha := tint.a * smoothstep(0.10, 0.34, folded)
+	var path := layout.paths[slot]
+	var distance := dock_distance(folded)
+	var point := CyberCommandDeck.polyline_point(path, distance, layout.travel[slot])
+	var bound := Vector2.ONE * (radius + 1.0)
+	var pickup := smoothstep(PICKUP_START, PICKUP_END, folded)
+	return start.lerp(point, pickup).clamp(bound, deck.size - bound)
+
+
+## In tiny windows the status symbol takes precedence over the tool glyph.
+static func draw_docked(deck: CyberCommandDeck, pod: CyberCommandDeck.ToolPod, folded: float, tint: Color, icon: Vector2, icon_size: int) -> void:
+	var layout := deck.layout
+	var distance := dock_distance(folded)
+	var pickup := smoothstep(PICKUP_START, PICKUP_END, folded)
+	var radius := clampf(0.10 * layout.radius, 5.5, 44.0)
+	var r := lerpf(icon_size * 0.89, radius, pickup) if icon_size > 0 else radius
+	var point := badge_center(deck, pod.slot, icon, folded, r)
+	var alpha := tint.a if icon_size > 0 else tint.a * smoothstep(0.14, 0.33, folded)
 	if alpha <= 0.0:
 		return
 	if deck.phase == CyberCommandDeck.DeckPhase.ENDING:
@@ -22,21 +41,37 @@ static func draw_docked(deck: CyberCommandDeck, pod: CyberCommandDeck.ToolPod, f
 				return
 	var color := Color(tint, alpha)
 	var base := Color(CyberCommandDeck.palette_fill, alpha)
-	var flare := sin(distance * PI) * 0.64 + 0.22
-	deck.draw_glow(point, r * 2.12, Color(tint, alpha * flare))
-	var edges := VisualEffect.polygon_points(point, r, 6, 0.0)
-	deck.draw_colored_polygon(edges, base.lerp(color, 0.09))
+	var flare := 0.23 + sin(distance * PI) * 0.53 + sin(pickup * PI) * 0.71
+	var lift := smoothstep(PICKUP_START, 0.19, folded) if icon_size > 0 else 1.0
+	var shell := Color(base, lift * alpha)
+	var light := Color(color, lift * alpha)
+	deck.draw_glow(point, r * 2.38, Color(tint, light.a * flare))
+	var edges := VisualEffect.polygon_points(point, r, 6, (1.0 - pickup) * 0.35)
+	var face := shell.lerp(light, 0.072)
+	var rim := shell.lerp(light, 0.23)
+	deck.draw_polygon(edges, PackedColorArray([face, shell, face, face, rim, rim]))
 	edges.append(edges[0])
-	deck.draw_polyline(edges, Color(tint, alpha * 0.86), 1.28, true)
-	if r < 12.0:
-		deck.draw_indicator(point, pod, r * 0.44, color)
+	deck.draw_polyline(edges, Color(tint, light.a * 0.86), clampf(0.06 * r, 1.08, 2.1), true)
+	if radius < 12.0:
+		var swap := smoothstep(0.0, 0.68, pickup) if icon_size > 0 else 1.0
+		if swap < 1.0:
+			deck.draw_icon(pod, point, icon_size, Color(tint, alpha * (1.0 - swap)), r * 1.12)
+		if swap > 0.0:
+			deck.draw_indicator(point, pod, r * 0.44, Color(tint, alpha * swap))
 		return
-	deck.draw_icon(pod, point, roundi(r * 1.04), color)
+	var edge := roundi(radius * 1.04)
+	if pickup < 1.0 and icon_size > 0:
+		deck.draw_icon(pod, point, icon_size, color, lerpf(icon_size, edge, pickup))
+	else:
+		deck.draw_icon(pod, point, edge, color)
+	var seal_scale := smoothstep(0.19, PICKUP_END, folded)
+	if seal_scale <= 0.0:
+		return
 	var side := -1.0 if point.x < layout.center.x else 1.0
 	var seal := point + Vector2(0.71 * side, 0.61) * r
-	deck.draw_circle(seal, r * 0.39, base, true, -1.0, true)
-	deck.draw_circle(seal, r * 0.34, color, true, -1.0, true)
-	deck.draw_indicator(seal, pod, r * 0.18, base)
+	deck.draw_circle(seal, r * 0.39 * seal_scale, base, true, -1.0, true)
+	deck.draw_circle(seal, r * 0.34 * seal_scale, color, true, -1.0, true)
+	deck.draw_indicator(seal, pod, r * 0.18 * seal_scale, base)
 	pass
 
 

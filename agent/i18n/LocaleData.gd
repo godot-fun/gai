@@ -1,5 +1,5 @@
 class_name LocaleData
-extends Object
+extends RefCounted
 
 ## Loads nested JSON locale files, validates that every locale has the same leaf keys,
 ## and registers both dot-joined and space-joined message IDs with TranslationServer.

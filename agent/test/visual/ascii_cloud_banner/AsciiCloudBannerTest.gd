@@ -61,8 +61,28 @@ static func event_energy_updates_without_render_rebuild_test() -> void:
 static func presentation_uses_live_theme_accent_test() -> void:
 	var source := FileAccess.get_file_as_string("res://agent/views/visuals/ascii_cloud_banner/AsciiCloudBanner.gd")
 	assert(source.contains("VisualColor.appearance_color(ThemeColor.accent_theme_color())"))
-	assert(source.contains("AgentEvents.events.theme_changed.connect(update_theme_presentation)"))
-	assert(source.contains("AgentEvents.events.theme_color_changed.connect(update_theme_presentation)"))
+	var effect := AsciiCloudBanner.new()
+	Engine.get_main_loop().root.add_child.call_deferred(effect)
+	await effect.ready
+	var original_theme := ThemeColor.current_theme
+	var original_color := ThemeColor.theme_color
+	ThemeColor.current_theme = ThemeColor.ThemeEnum.LIGHT
+	AgentEvents.events.theme_changed.emit()
+	var light: float = effect.cloud_material.get_shader_parameter("light_mode")
+	ThemeColor.current_theme = ThemeColor.ThemeEnum.DARK
+	AgentEvents.events.theme_changed.emit()
+	var dark: float = effect.cloud_material.get_shader_parameter("light_mode")
+	ThemeColor.theme_color = Color("#703fdc")
+	AgentEvents.events.theme_color_changed.emit()
+	var purple: Color = effect.cloud_material.get_shader_parameter("ink_color")
+	ThemeColor.theme_color = Color("#0ec0a8")
+	AgentEvents.events.theme_color_changed.emit()
+	var teal: Color = effect.cloud_material.get_shader_parameter("ink_color")
+	effect.queue_free()
+	ThemeColor.theme_color = original_color
+	ThemeColor.current_theme = original_theme
+	assert(light > dark)
+	assert(not is_equal_approx(purple.h, teal.h))
 	assert(not source.contains("Color(\"f5654a\")"))
 	pass
 

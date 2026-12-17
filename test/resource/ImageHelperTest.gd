@@ -126,7 +126,7 @@ func decode_image_format_test() -> void:
 	assert(ImageHelper.decode_image(source.save_jpg_to_buffer()).format == ImageHelper.jpg)
 	assert(ImageHelper.decode_image(source.save_png_to_buffer()).format == ImageHelper.png)
 	assert(ImageHelper.decode_image(source.save_webp_to_buffer()).format == ImageHelper.webp)
-	assert(ImageHelper.decode_image("<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_utf8_buffer()).format == ImageHelper.svg)
+	assert(ImageHelper.decode_image("<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"2\" height=\"2\"/>".to_utf8_buffer()).format == ImageHelper.svg)
 	pass
 
 
