@@ -20,7 +20,6 @@ import argparse
 import hashlib
 import json
 import os
-import random
 import signal
 import subprocess
 import sys
@@ -40,7 +39,7 @@ SKILL_NAME = "ai-text-to-music"
 TOOL_NAME = "yue2-studio"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 18099
-DEFAULT_SEED = 831001
+DEFAULT_SEED = -1
 DEFAULT_STEPS = 32
 DEFAULT_COT = "full"
 DEFAULT_OUTPUT_FORMAT = "wav24"
@@ -109,13 +108,6 @@ def check_output_available(out_dir: Path) -> None:
         )
 
 
-def resolve_seed_base(seed: int) -> int:
-    """Return the base seed for this run; a negative seed picks a random one."""
-    if seed >= 0:
-        return seed
-    return random.SystemRandom().randrange(1, 2**31)
-
-
 def song_out_dirs(out_dir: Path, count: int) -> list[Path]:
     """Output directory of each song: out_dir itself for one song, song01/ … subdirectories for several."""
     if count < 1:
@@ -134,11 +126,16 @@ def plan_requests(
     seed: int = DEFAULT_SEED,
     count: int = DEFAULT_COUNT,
 ) -> list[dict]:
-    """Build one request per song; song i uses seed + i so every song composes a different piece."""
+    """Build one request per song.
+
+    An explicit seed gives song i the seed `seed + i`; a negative seed sends -1 so the engine draws a
+    fresh random seed for every song.
+    """
     if count < 1:
         raise ValueError("count must be a positive integer")
-    base_seed = resolve_seed_base(seed)
-    return [build_request(style, lyrics, variations, seed=base_seed + index) for index in range(count)]
+    if seed < 0:
+        return [build_request(style, lyrics, variations, seed=-1) for _ in range(count)]
+    return [build_request(style, lyrics, variations, seed=seed + index) for index in range(count)]
 
 
 def server_url(port: int, path: str) -> str:
@@ -448,7 +445,8 @@ def save_result(out_dir: Path, content_type: str, body: bytes) -> list[dict]:
 def generate_song(port: int, request: dict, out_dir: Path) -> int:
     """Run one job for one song into out_dir; returns the process exit code."""
     job_id = submit_job(port, request)
-    print(f"Job {job_id} submitted; {request['synth_batch_size']} track(s) requested, seeds {request['lm_seed']}/{request['seed']}.")
+    seeds_label = "random" if request["lm_seed"] < 0 else str(request["lm_seed"])
+    print(f"Job {job_id} submitted; {request['synth_batch_size']} track(s) requested, seed {seeds_label}.")
     try:
         elapsed = wait_job(port, job_id)
     except (RuntimeError, TimeoutError) as exc:
@@ -478,7 +476,12 @@ def generate_song(port: int, request: dict, out_dir: Path) -> int:
         seconds = track.get("audio_seconds")
         suffix = f"  {seconds:.1f} s" if seconds is not None else ""
         score = track.get("score", "no score")
-        print(f"  {audio}{suffix}  |  {score}")
+        seed = track.get("lm_seed")
+        seed_note = f"  seed {seed}" if seed is not None else ""
+        print(f"  {audio}{suffix}  |  {score}{seed_note}")
+    resolved_seeds = [track["lm_seed"] for track in tracks if track.get("lm_seed") is not None]
+    if resolved_seeds:
+        print(f"Seeds: {', '.join(str(seed) for seed in resolved_seeds)} (pass --seed <n> to reproduce a song)")
     return 0
 
 
@@ -498,8 +501,6 @@ def run_generate(args: argparse.Namespace) -> int:
         except FileExistsError as exc:
             print(str(exc), file=sys.stderr)
             return 1
-    if args.seed < 0:
-        print(f"Random base seed: {requests[0]['lm_seed']} (pass --seed {requests[0]['lm_seed']} to reproduce)")
     repo_root = find_repo_root(Path(__file__))
     if repo_root is None:
         print("Repository root with .dependency/manifest.json not found", file=sys.stderr)
@@ -513,19 +514,21 @@ def run_generate(args: argparse.Namespace) -> int:
         return 1
     if pid is not None:
         print(f"Started yue-server (pid {pid}) on {HOST}:{DEFAULT_PORT}")
-    completed: list[tuple[Path, float]] = []
+    completed: list[tuple[Path, float, str]] = []
     for index, (request, song_dir) in enumerate(zip(requests, song_dirs)):
         if count > 1:
-            print(f"Song {index + 1}/{count} (seed {request['lm_seed']})")
+            print(f"Song {index + 1}/{count}")
         code = generate_song(DEFAULT_PORT, request, song_dir)
         if code != 0:
             return code
         report = json.loads((song_dir / "report.json").read_text(encoding="utf-8"))
-        completed.append((song_dir, sum(track.get("audio_seconds", 0.0) for track in report["tracks"])))
+        seconds = sum(track.get("audio_seconds", 0.0) for track in report["tracks"])
+        seeds = ", ".join(str(track["lm_seed"]) for track in report["tracks"] if track.get("lm_seed") is not None)
+        completed.append((song_dir, seconds, seeds))
     if count > 1:
-        print(f"All {count} song(s) complete, seeds {requests[0]['lm_seed']}..{requests[-1]['lm_seed']}")
-        for song_dir, seconds in completed:
-            print(f"  {song_dir}  {seconds:.1f} s")
+        print(f"All {count} song(s) complete")
+        for song_dir, seconds, seeds in completed:
+            print(f"  {song_dir}  {seconds:.1f} s  seeds {seeds}")
     return 0
 
 
@@ -620,7 +623,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=DEFAULT_COUNT,
         help=(
             "Number of different songs, 1 or more (default: "
-            f"{DEFAULT_COUNT}). Song i uses --seed + i and each song lands in its own songNN/ subdirectory"
+            f"{DEFAULT_COUNT}). Every song lands in its own songNN/ subdirectory with its own seed"
         ),
     )
     generate.add_argument(
@@ -628,8 +631,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=int,
         default=DEFAULT_SEED,
         help=(
-            f"Base seed for lm_seed and seed (default: {DEFAULT_SEED}); song i uses seed + i, "
-            "-1 draws a random base seed for this run"
+            f"Base seed for lm_seed and seed (default: {DEFAULT_SEED} = random per song, drawn by the engine). "
+            "With an explicit N, song i uses N + i; the resolved seeds are printed and saved in report.json"
         ),
     )
 

@@ -52,8 +52,8 @@ Other engine flags (not exposed by the skill): `--device CUDA0|Vulkan0|CPU`, `--
   "style": "<--style verbatim>",
   "lyrics": "<--lyrics with real newlines>",
   "cot": "full",
-  "lm_seed": 831001,
-  "seed": 831001,
+  "lm_seed": -1,
+  "seed": -1,
   "lm_batch_size": 1,
   "synth_batch_size": 1,
   "steps": 32,
@@ -63,7 +63,8 @@ Other engine flags (not exposed by the skill): `--device CUDA0|Vulkan0|CPU`, `--
 
 - **`lm_seed`** — AR stage: decides the ABC score, the semantic codes and the song length (`-1` = random).
 - **`seed`** — NAR stage: initial Gaussian noise of flow matching; same score and codes, another acoustic rendering (`-1` = random).
-- Batch rules: song `i` uses `lm_seed + i`; variation `j` uses `seed + j`. Resolved seeds come back in each track's replay JSON.
+- `-1` is also the server default: `GET /props` reports `defaults.lm_seed` and `defaults.seed` as `-1`, so the engine draws a random 64-bit seed per request and returns the resolved values in each track's replay JSON (verified: a request with `-1/-1` came back with resolved `lm_seed` / `seed`). The skill's default `--seed` is `-1`, so every song of a `--count N` run gets its own random seed; an explicit `--seed N` sends `N + i` per song.
+- Batch rules: within one request, song `i` uses `lm_seed + i`; variation `j` uses `seed + j` (applied to the resolved random base too).
 - Full field list of the engine's `Yue2Request` (all optional, defaults in the server): `style`, `lyrics`, `abc`, `cot`, `duration` (360.0 s), `lm_seed`, `seed`, `steps` (32), `lm_batch_size` (1), `synth_batch_size` (1, max 9), `cfg_scale` (-1 = protocol: 1.01 for `off`, else 1.0), `semantic_tokens`, `peak_clip` (10), `output_format` (`mp3` | `wav16` | `wav24` | `wav32`), `mp3_bitrate` (128), `source_tokens`, `source_start`, `source_end`, `adapters`, `abc_sampling`, `semantic_sampling`.
 - Steps 16 is about 35 % faster for NAR+VAE with ~0.2 dB spectral difference; 8 and 4 step further.
 
@@ -78,7 +79,7 @@ Other engine flags (not exposed by the skill): `--device CUDA0|Vulkan0|CPU`, `--
 | `GET /health`, `GET /props`, `GET /logs` | Status, defaults, SSE log |
 | `POST /transcribe`, `POST /tokenize`, `POST /vae` | SheetSage2 transcription, audio tokenizer codes, VAE encode/decode (need the extra GGUFs / a `--tokenizer`) |
 
-One worker thread runs jobs FIFO, so submit several jobs to make several different songs without raising `--max-batch` — that is what `--count N` does: one job per song, song `i` with `lm_seed` / `seed` = `--seed` + i.
+One worker thread runs jobs FIFO, so submit several jobs to make several different songs without raising `--max-batch` — that is what `--count N` does: one job per song, each with its own seed (`-1` → the engine draws a random one per job; `--seed N` → `N + i`).
 
 ## Outputs (`-o` directory)
 

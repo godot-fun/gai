@@ -61,8 +61,8 @@ class RequestTest(unittest.TestCase):
                 "style": "English, pop",
                 "lyrics": "[Verse]\nhello",
                 "cot": "full",
-                "lm_seed": 831001,
-                "seed": 831001,
+                "lm_seed": -1,
+                "seed": -1,
                 "lm_batch_size": 1,
                 "synth_batch_size": 1,
                 "steps": 32,
@@ -87,13 +87,18 @@ class RequestTest(unittest.TestCase):
 
 
 class CountTest(unittest.TestCase):
-    def test_plan_one_song_keeps_default_seed(self) -> None:
+    def test_plan_defaults_to_random_seed(self) -> None:
         requests = run_song.plan_requests("English, pop", "[Verse]\nhello")
         self.assertEqual(len(requests), 1)
-        self.assertEqual(requests[0]["lm_seed"], run_song.DEFAULT_SEED)
-        self.assertEqual(requests[0]["seed"], run_song.DEFAULT_SEED)
+        self.assertEqual(requests[0]["lm_seed"], -1)
+        self.assertEqual(requests[0]["seed"], -1)
 
-    def test_plan_many_songs_steps_the_seed(self) -> None:
+    def test_plan_many_songs_asks_the_engine_for_a_random_seed_each(self) -> None:
+        requests = run_song.plan_requests("English, pop", "[Verse]\nhello", count=10)
+        self.assertEqual([request["lm_seed"] for request in requests], [-1] * 10)
+        self.assertEqual([request["seed"] for request in requests], [-1] * 10)
+
+    def test_plan_explicit_seed_steps_per_song(self) -> None:
         requests = run_song.plan_requests("English, pop", "[Verse]\nhello", seed=100, count=10)
         self.assertEqual([request["lm_seed"] for request in requests], list(range(100, 110)))
         self.assertEqual([request["seed"] for request in requests], list(range(100, 110)))
@@ -103,12 +108,9 @@ class CountTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_song.plan_requests("English, pop", "[Verse]\nhello", count=0)
 
-    def test_negative_seed_draws_a_random_base(self) -> None:
-        first = run_song.plan_requests("English, pop", "[Verse]\nhello", seed=-1, count=3)
-        second = run_song.plan_requests("English, pop", "[Verse]\nhello", seed=-1, count=3)
-        self.assertGreaterEqual(first[0]["lm_seed"], 1)
-        self.assertEqual([request["lm_seed"] for request in first], list(range(first[0]["lm_seed"], first[0]["lm_seed"] + 3)))
-        self.assertNotEqual([request["lm_seed"] for request in first], [request["lm_seed"] for request in second])
+    def test_plan_negative_seed_is_random_per_song(self) -> None:
+        requests = run_song.plan_requests("English, pop", "[Verse]\nhello", seed=-1, count=3)
+        self.assertEqual([request["lm_seed"] for request in requests], [-1, -1, -1])
 
     def test_song_out_dirs(self) -> None:
         base = Path("songs")
