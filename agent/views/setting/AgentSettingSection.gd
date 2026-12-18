@@ -205,7 +205,7 @@ func on_local_model_service_pressed() -> void:
 		Alert.alert(I18n.t("agent.settings.local_model_service_stopped"), Colors.success)
 		return
 	local_model_service_button.disabled = true
-	local_model_service_button.text = I18n.t("agent.settings.starting_local_model_service")
+	local_model_service_button.text = I18n.t("common.starting")
 	start_local_model_service.call_deferred()
 	pass
 
@@ -272,7 +272,7 @@ func apply_locale() -> void:
 	local_model_service_label.tooltip_text = I18n.t("agent.settings.local_model_service_help")
 	local_model_service_button.tooltip_text = I18n.t("agent.settings.local_model_service_help")
 	if local_model_service_button.disabled:
-		local_model_service_button.text = I18n.t("agent.settings.starting_local_model_service")
+		local_model_service_button.text = I18n.t("common.starting")
 	else:
 		refresh_local_model_service_button()
 	restart_web_server_label.text = I18n.t("agent.settings.browser_service")

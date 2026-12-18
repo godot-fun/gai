@@ -6,6 +6,13 @@ extends ColorRect
 ## F and X preview the error and stop sequences. No preferences are saved.
 const SKY := preload("flyby.gdshader")
 const TOOLS := ["read", "web_search", "bash", "edit", "grep", "browser_observe", "list_dir", "write"]
+# A fixed sample payload exercises the same summary path as real events.
+const EXAMPLES: Array[Dictionary] = [
+	{"path": "res://project.godot"}, {"query": "Godot shaders", "max_results": 8},
+	{"command": "godot --headless"}, {"path": "res://shaders/atmosphere.gdshader"},
+	{"glob": "*.gd", "pattern": "class_name"}, {"mode": "elements"},
+	{"path": "res://agent/views/visuals/"}, {"path": "res://OrbitCamera.gd"},
+]
 const STARTS := [2.20, 2.52, 3.03, 3.38, 4.07, 4.45, 4.83, 5.27]
 const RETURNS := [2.90, 4.57, 7.13, 5.03, 4.93, 6.70, 6.03, 6.52]
 
@@ -20,6 +27,8 @@ var previous := 0.0
 
 
 func _ready() -> void:
+	# Sample the film gate after the globe has advanced this frame.
+	process_priority = effect.process_priority + 1
 	sky.shader = SKY
 	sky.set_shader_parameter(&"cloud_density", CyberCommandDeck.DeckProjection.CLOUDS)
 	resized.connect(frame_camera)
@@ -47,10 +56,12 @@ func replay() -> void:
 	paused = false
 	closing = false
 	material = sky if cinematic else null
-	if cinematic:
-		effect.spin = -2.13
-		effect.flow = 0.0
+	effect.spin = -2.13 if cinematic else -1.95
+	effect.flow = 0.0
+	effect.radar_angle = 0.0
 	effect.set_process(true)
+	# An explicit replay starts a fresh shot, even halfway through a fade.
+	effect.set_visual_visible(false, false)
 	effect.on_agent_start(run)
 	effect.set_visual_visible(true, true)
 	effect.on_turn_start(run)
@@ -65,12 +76,18 @@ func frame_camera() -> void:
 		effect.projection.orbit_frame = Rect2()
 		return
 	var time := effect.elapsed
-	var pull := smoothstep(1.6, 9.8, time)
+	var lift := smoothstep(-0.66, 3.96, time)
+	var pull := smoothstep(2.02, 9.82, time)
+	var settle := smoothstep(6.42, 11.38, time)
+	var eclipse := smoothstep(0.0, 1.0, effect.scan_wave)
 	var size_px := minf(size.x, size.y)
-	var center := size * 0.5 + Vector2(0.36 - 0.044 * time, 0.41) * size_px * (1.0 - pull)
-	var radius := size_px * (0.84 - 0.46 * pull - 0.027 * smoothstep(0.0, 12.0, time))
+	var sweep := Vector2(0.09 + 0.36 * lift - 0.56 * pull, 1.14 - 0.69 * lift - 0.39 * pull)
+	sweep.y -= 0.14 * sin(pull * PI)
+	var center := size * 0.5 + sweep * size_px * (1.0 - settle)
+	var radius := size_px * (1.38 - 0.51 * lift - 0.48 * pull - 0.039 * settle) * (1.0 - 0.235 * eclipse)
 	effect.projection.orbit_frame = Rect2(center - Vector2.ONE * radius, Vector2.ONE * 2.0 * radius)
 	sky.set_shader_parameter(&"elapsed", time)
+	sky.set_shader_parameter(&"eclipse", eclipse)
 	sky.set_shader_parameter(&"light_theme", ThemeColor.is_light_theme())
 	pass
 
@@ -111,9 +128,15 @@ func play_tools(now: float) -> void:
 			effect.on_message_update(run, "·", OpenAiClient.STREAM_KIND_CONTENT)
 	for i in TOOLS.size():
 		if previous < STARTS[i] and now >= STARTS[i]:
-			effect.on_tool_execution_start(run, str(i), TOOLS[i], {})
+			var args: Dictionary[String, Variant] = {}
+			args.assign(EXAMPLES[i])
+			effect.on_tool_execution_start(run, str(i), TOOLS[i], args)
 		if previous < RETURNS[i] and now >= RETURNS[i]:
-			var result := AgentToolResult.error("error") if i == 3 else AgentToolResult.ok("ok")
+			var result := AgentToolResult.ok("ok")
+			if TOOLS[i] == EditTool.NAME:
+				result = AgentToolResult.error("error", AgentToolResult.ui_file_details(EXAMPLES[i].path, "old string not found"))
+			elif TOOLS[i] == WriteTool.NAME:
+				result = AgentToolResult.ok("ok", AgentToolResult.ui_file_change_details(42, 6, EXAMPLES[i].path))
 			effect.on_tool_execution_end(run, str(i), TOOLS[i], result)
 	pass
 

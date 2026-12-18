@@ -415,7 +415,7 @@ static func tool_key(session_id: int, tool_call_id: String) -> String:
 
 
 static func tool_label(tool_name: String) -> String:
-	var title := ToolVisualDisplay.title_name(tool_name, I18n.t("agent.visuals.tool"))
+	var title := ToolVisualDisplay.title_name(tool_name)
 	return title if title.length() <= 20 else title.left(19) + "…"
 
 

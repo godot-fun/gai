@@ -113,7 +113,7 @@ static func shiba_compact_editor_and_priority_test() -> void:
 static func shiba_holds_caption_test() -> void:
 	var words := Translation.new()
 	words.locale = TranslationServer.get_locale()
-	words.add_message("agent.visuals.shiba.progress", "%d / %d")
+	words.add_message("agent.visuals.run_progress", "%d / %d")
 	words.add_message("agent.visuals.shiba.wait", "Waiting")
 	TranslationServer.add_translation(words)
 	var dog := ready_dog()

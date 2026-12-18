@@ -3,6 +3,7 @@ render_mode unshaded;
 
 uniform sampler2D cloud_density : filter_linear_mipmap, repeat_enable;
 uniform float elapsed;
+uniform float eclipse;
 uniform bool light_theme;
 
 // A distant fixed star field, seen through a much slower camera than the
@@ -34,7 +35,9 @@ void fragment() {
 	float distance = smoothstep(1.6, 9.8, elapsed);
 	vec2 pixel = SCREEN_PIXEL_SIZE;
 	vec2 film = (UV - 0.5) * vec2(pixel.y / pixel.x, 1.0);
-	vec2 p = film * (0.95 + distance * 0.12) + vec2(0.004, -0.002) * elapsed;
+	float bank = 0.057 * sin(elapsed * 0.38) - 0.044 * eclipse;
+	vec2 q = mat2(vec2(cos(bank), sin(bank)), vec2(-sin(bank), cos(bank))) * film;
+	vec2 p = q * (0.93 + distance * 0.14 + 0.048 * eclipse) + vec2(0.004, -0.002) * elapsed;
 	vec2 band = vec2(0.96 * p.x + 0.28 * p.y, 0.96 * p.y - 0.28 * p.x);
 	float cloud = textureLod(cloud_density, band * vec2(0.27, 0.49) + vec2(0.2, 0.57), 2.2).r;
 	float gas = textureLod(cloud_density, band * vec2(0.82, 1.05) + vec2(0.71, 0.2), 1.0).r;
@@ -47,6 +50,7 @@ void fragment() {
 	vec3 space = vec3(0.005, 0.011, 0.026) + vec3(0.008, 0.027, 0.048) * nebula;
 	vec3 sky = space + lights * (0.72 + 0.61 * arm);
 	sky *= 1.0 - 0.47 * smoothstep(0.47, 1.12, length(film));
+	sky *= 1.0 - 0.61 * eclipse;
 	if (light_theme) {
 		sky = vec3(0.95, 0.98, 1.0) - sky.zyx * 0.67;
 	}

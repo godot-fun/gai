@@ -18,12 +18,59 @@ func visual_type_is_registered_test() -> void:
 
 
 func translations_exist_test() -> void:
-	var keys: Array[String] = ["visual_orrery", "orrery_title", "orrery_session", "orrery_summary"]
-	keys.append_array(Orrery.PANEL_TITLES.map(func(key: String) -> String: return key.get_slice(".", 2)))
-	for locale_path: String in ["res://agent/i18n/locale/en.json", "res://agent/i18n/locale/zh.json"]:
-		var text := FileAccess.get_file_as_string(locale_path)
+	var keys: Array[String] = [
+		"agent.toolbar.visual_orrery", "agent.visuals.session", "agent.visuals.tool_summary",
+		"agent.visuals.stats.calls", "agent.visuals.stats.load", "agent.visuals.reasoning_paths",
+		ToolVisualDisplay.IDLE, ToolVisualDisplay.RESPONDING, ToolVisualDisplay.TOOL_DISPATCH, ToolVisualDisplay.CLOSING,
+	]
+	keys.append_array(Orrery.PANEL_TITLES)
+	keys.append_array(OrreryScreen.STAT_KEYS)
+	for language: String in I18nHelper.LOCALE_PATHS:
+		var data := LocaleData.parse_json_file(I18nHelper.LOCALE_PATHS[language].locale_path)
 		for key: String in keys:
-			assert(text.contains("\"%s\"" % key), "missing %s in %s" % [key, locale_path])
+			assert(not StringUtils.is_blank(data.data.get(key, "")), "missing %s in %s" % [key, language])
+	pass
+
+
+func feed_follows_locale_without_changing_tool_identity_test() -> void:
+	var effect := new_deck()
+	effect.on_turn_start(1)
+	effect.on_tool_execution_start(1, "read-1", ReadTool.NAME, {})
+	effect.on_tool_execution_end(1, "read-1", ReadTool.NAME, AgentToolResult.ok(""))
+	effect.push_feed(Orrery.Tag.WRITE, "agent.visuals.tool")
+	var original := TranslationServer.get_locale()
+	var valid := true
+	for language: String in [I18n.ZH, I18n.EN]:
+		var data := LocaleData.parse_json_file(I18nHelper.LOCALE_PATHS[language].locale_path)
+		var translation := I18n.create_translation(data)
+		TranslationServer.add_translation(translation)
+		TranslationServer.set_locale(data.locale)
+		for tag: int in Orrery.Tag.values():
+			valid = valid and data.data.has(Orrery.TAG_KEYS[tag]) and not Orrery.tag_text(tag).is_empty()
+		valid = valid and effect.feed[0].display_text() == StringUtils.format(data.data["agent.visuals.session"], 1)
+		valid = valid and effect.feed[1].display_text() == StringUtils.format(data.data["agent.visuals.turn"], "01")
+		valid = valid and effect.feed[2].display_text() == data.data["agent.visuals.tools.read"]
+		valid = valid and effect.feed[3].display_text() == data.data["agent.visuals.tools.read"] + " 0.0s"
+		valid = valid and effect.feed[4].display_text() == "agent.visuals.tool"
+		valid = valid and effect.ranked_tools()[0] == ReadTool.NAME and Orrery.display_name("") == data.data["agent.visuals.tool"]
+		TranslationServer.remove_translation(translation)
+	TranslationServer.set_locale(original)
+	effect.free()
+	assert(valid)
+	pass
+
+
+func mixed_width_labels_fit_their_column_test() -> void:
+	var long_message := OrreryScreen.fit_text("工具结果 ".repeat(20000), 160.0, 16)
+	assert(long_message.ends_with("…") and OrreryScreen.text_width(long_message, 16) <= 160.0)
+	for value: String in ["读取文件  path=目录/测试数据.json", "Shell process", "mcp__demo__read"]:
+		for budget in [0, 3, 50, 90, 560]:
+			var fitted := OrreryScreen.fit_text(value, budget, 16)
+			assert(OrreryScreen.text_width(fitted, 16) <= budget)
+			if OrreryScreen.text_width(value, 16) <= budget:
+				assert(fitted == value)
+			elif budget >= 50:
+				assert(fitted.ends_with("…"))
 	pass
 
 
@@ -177,9 +224,11 @@ func helpers_format_for_terminal_rows_test() -> void:
 
 func stream_fills_feed_and_buffers_test() -> void:
 	var effect := new_deck()
+	assert(effect.phase_key() == "agent.visuals.status.idle")
 	for _index in range(4):
 		effect.on_message_update(1, "considering which files define the visual overlay", OpenAiClient.STREAM_KIND_REASONING)
 	effect.on_message_update(1, "Here is the plan.", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(effect.phase_key() == "agent.visuals.status.responding")
 	effect.on_turn_end(1)
 	assert(effect.reasoning_chars > 0 and effect.content_chars > 0)
 	assert(effect.reasoning_energy > 0.0)
@@ -202,7 +251,7 @@ func tools_track_success_and_failure_test() -> void:
 	effect.on_tool_execution_start(1, "t2", "read_file", {} as Dictionary[String, Variant])
 	effect.on_tool_execution_start(1, "t3", "grep", {} as Dictionary[String, Variant])
 	assert(effect.running_tools() == 3)
-	assert(effect.phase_key() == "agent.visuals.orrery_dispatch")
+	assert(effect.phase_key() == "agent.visuals.status.tool_dispatch")
 	effect.on_tool_execution_end(1, "t1", "grep", AgentToolResult.ok("done"))
 	effect.on_tool_execution_end(1, "t2", "read_file", AgentToolResult.error("boom"))
 	effect.on_tool_execution_end(1, "missing", "grep", AgentToolResult.ok("ignored"))
@@ -231,11 +280,25 @@ func tracks_trim_finished_before_running_test() -> void:
 	pass
 
 
+func stopped_runs_use_status_instead_of_raw_loop_markers_test() -> void:
+	for marker: String in ["Stop.", "Stop..", "Stop..."]:
+		var effect := new_deck()
+		effect.on_tool_execution_start(1, "active", GrepTool.NAME, {})
+		effect.on_agent_end(1, marker)
+		assert(effect.feed[-1].tag == Orrery.Tag.STOPPED and effect.feed[-1].display_text() == "00:00")
+		assert(effect.feed[-2].tag == Orrery.Tag.STOPPED and effect.running_tools() == 0)
+		assert(effect.tool_failed == 0 and effect.tool_stats[GrepTool.NAME] == Vector2i(1, 0))
+		effect.free()
+	assert(not VisualEffect.is_user_stop("Stop request failed"))
+	pass
+
+
 func ending_finishes_tools_and_runs_scan_test() -> void:
 	var effect := new_deck()
 	effect.on_tool_execution_start(1, "t1", "grep", {} as Dictionary[String, Variant])
 	effect.on_agent_end(1, "network down")
 	assert(effect.ending)
+	assert(effect.phase_key() == "agent.visuals.status.closing")
 	assert(effect.running_tools() == 0)
 	assert(effect.tool_failed == 1)
 	assert(effect.feed[effect.feed.size() - 1].tag == Orrery.Tag.FAIL)

@@ -190,9 +190,10 @@ vec3 surface_radiance(vec3 normal, vec3 ray, vec2 p, float mip) {
 		terrain += vec3(1.0, 0.53, 0.20) * dusk * direct * (0.23 + 0.88 * height);
 	}
 	vec3 base = mix(water, terrain, land) * shadow;
+	float grid_strength = smoothstep(0.26, 0.97, reveal);
 	if (!flyby) {
-		base += daylight * land * signal_dots(uv, facing) * (0.21 + 0.067 * day + 0.11 * analysis);
-		base += mix(beam, white, 0.24) * shore * (0.32 + 0.19 * day);
+		base += grid_strength * daylight * land * signal_dots(uv, facing) * (0.21 + 0.067 * day + 0.11 * analysis);
+		base += grid_strength * mix(beam, white, 0.24) * shore * (0.32 + 0.19 * day);
 	}
 	float city = textureLod(night_lights, uv, ground_mip).r;
 	float block = textureLod(night_lights, uv, ground_mip + 1.78).r;
@@ -211,7 +212,7 @@ vec3 surface_radiance(vec3 normal, vec3 ray, vec2 p, float mip) {
 	float sweep_distance = fract((sweep - atan(p.y, p.x)) / TAU) * TAU;
 	float scan = exp(-sweep_distance * 3.3) * length(p);
 	float wave = bell((p.y + 1.25 - phase_wave * 2.50) * 18.0);
-	base += mix(cold, beam, 0.46) * grid * (0.066 + 0.11 * scan);
-	base += beam * ((0.058 + analysis * 0.088) * scan + 0.089 * wave);
+	base += grid_strength * mix(cold, beam, 0.46) * grid * (0.066 + 0.11 * scan);
+	base += grid_strength * beam * ((0.058 + analysis * 0.088) * scan + 0.089 * wave);
 	return max(vec3(0.0), base);
 }

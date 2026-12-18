@@ -6,7 +6,6 @@ const STREAM := preload("stream.gdshader")
 const INTERVAL := 0.16
 const CAPACITY := 8
 const LIFETIME := INTERVAL * CAPACITY
-const SHUTTER_SECONDS := 0.012
 const COLUMNS := 168
 const ROWS := 18
 
@@ -36,8 +35,6 @@ func _init() -> void:
 	paint.set_shader_parameter(&"rows", ROWS)
 	paint.set_shader_parameter(&"columns", COLUMNS)
 	paint.set_shader_parameter(&"lifetime", LIFETIME)
-	var intervals := Vector2(CyberCommandDeck.DEPLOY_SECONDS, CyberCommandDeck.END_SECONDS)
-	paint.set_shader_parameter(&"shutter", Vector2.ONE * SHUTTER_SECONDS / intervals)
 	material = paint
 	samples.resize(CAPACITY)
 	reset()
@@ -85,8 +82,8 @@ func advance(deck: CyberCommandDeck, delta: float) -> void:
 	pass
 
 
-func project(deck: CyberCommandDeck, reveal: float, basis: Basis, body_scale: float) -> void:
-	visible = reveal < 1.0 or deck.scan_wave >= 0.0 or intensity > 0.001
+func project(deck: CyberCommandDeck, reveal: float, body_scale: float) -> void:
+	visible = intensity > 0.001 and reveal > 0.59 and deck.scan_wave < 0.26
 	if not visible:
 		return
 	if dirty:
@@ -99,11 +96,6 @@ func project(deck: CyberCommandDeck, reveal: float, basis: Basis, body_scale: fl
 	var span := (deck.size.y if vertical else deck.size.x) * 0.49 / (deck.layout.radius * maxf(1.0, body_scale))
 	material.set_shader_parameter(&"vertical", vertical)
 	material.set_shader_parameter(&"span", clampf(span, 2.17, 5.2 if vertical else 3.64))
-	material.set_shader_parameter(&"whole_radius", deck.layout.radius)
-	material.set_shader_parameter(&"orientation", basis)
 	material.set_shader_parameter(&"reveal", reveal)
 	material.set_shader_parameter(&"finale", deck.scan_wave)
-	if deck.scan_wave >= 0.0:
-		var result := CyberCommandDeck.display_color(deck.outcome)
-		material.set_shader_parameter(&"outcome_color", Vector3(result.r, result.g, result.b))
 	pass

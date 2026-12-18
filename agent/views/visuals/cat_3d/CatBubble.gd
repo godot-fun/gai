@@ -5,9 +5,9 @@ const Mood := preload("res://agent/views/visuals/cat_3d/CatActor.gd").Mood
 const INK := Color("452b38")
 const PAPER := Color("fff9e9")
 const LABELS := {
-	Mood.THINK: "thinking", Mood.PRESS: "running", Mood.WAIT: "running",
-	Mood.NOD: "success", Mood.STARTLED: "failure", Mood.CELEBRATE: "done",
-	Mood.SAD: "failed", Mood.CANCEL: "stopped",
+	Mood.THINK: ToolVisualDisplay.THINKING, Mood.PRESS: ToolVisualDisplay.RUNNING, Mood.WAIT: ToolVisualDisplay.RUNNING,
+	Mood.NOD: ToolVisualDisplay.COMPLETE, Mood.STARTLED: ToolVisualDisplay.FAILED,
+	Mood.CELEBRATE: ToolVisualDisplay.TASK_COMPLETE, Mood.SAD: ToolVisualDisplay.TASK_FAILED, Mood.CANCEL: ToolVisualDisplay.STOPPED,
 }
 
 var design_width: float
@@ -100,7 +100,7 @@ func _draw() -> void:
 	var y := -13.0 * detail_weight * unit
 	var pulse := 1.0 + 0.08 * sin(PI * clampf((clock - title_at) / 0.19, 0.0, 1.0))
 	draw_icon(Vector2(-62 * unit, y), unit * pulse, mood, 1.0)
-	var title := I18n.t("agent.visuals.cat_" + LABELS[mood])
+	var title := I18n.t(LABELS[mood])
 	var font := Fonts.bold()
 	var pixels := maxi(9, roundi(lerpf(28.0, 26.0, smoothstep(0.4, 0.8, unit)) * unit))
 	var width := 124 * unit

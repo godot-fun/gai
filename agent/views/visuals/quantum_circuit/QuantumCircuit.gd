@@ -423,7 +423,7 @@ func draw_active_wire_effect(left: float, right: float, y: float, wire_index: in
 		draw_line(corner, corner + Vector2(horizontal * bracket, 0.0), VisualColor.stroke(circuit_tint, 0.48 + breathe * 0.26), 1.0)
 		draw_line(corner, corner + Vector2(0.0, vertical * bracket), VisualColor.stroke(circuit_tint, 0.48 + breathe * 0.26), 1.0)
 	var label_position := Vector2(left + 8.0, y - band_height * 0.5 - 7.0)
-	draw_string(Fonts.semibold(), label_position, I18n.t("agent.visuals.quantum_executing"), HORIZONTAL_ALIGNMENT_LEFT, 310.0, Typography.label_small, VisualColor.stroke(circuit_tint, 0.64 + breathe * 0.22))
+	draw_string(Fonts.semibold(), label_position, StringUtils.format(I18n.t("agent.visuals.quantum_executing"), I18n.t(ToolVisualDisplay.RUNNING)), HORIZONTAL_ALIGNMENT_LEFT, 310.0, Typography.label_small, VisualColor.stroke(circuit_tint, 0.64 + breathe * 0.22))
 	pass
 
 

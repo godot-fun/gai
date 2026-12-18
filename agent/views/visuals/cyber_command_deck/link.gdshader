@@ -7,6 +7,7 @@ render_mode unshaded, blend_premul_alpha;
 
 uniform vec3 glass : source_color;
 uniform float socket_radius;
+uniform vec2 world_offset;
 uniform vec4 starts[8];
 uniform vec4 ends[8];
 
@@ -114,7 +115,7 @@ void fragment() {
 	light += power * tint * (0.67 * bell(dist / 4.55) + (0.21 + 0.13 * flash) * bell(dist / 11.2));
 	// A pilot flying past the socket lights its sleeve and the two
 	// edges of the conductor, leaving the status dot in its own hue.
-	vec3 bounce = bounced_light(pixel / radius_px, amber, blue) * smoothstep(0.47, 0.93, elapsed);
+	vec3 bounce = bounced_light((pixel - world_offset) / radius_px, amber, blue) * smoothstep(0.47, 0.93, elapsed);
 	light += bounce * (0.93 * collar + 0.54 * ring + 0.14 * bell((r - size) * 0.23));
 	light += bounce * (0.87 * line + 0.56 * joint + 0.13 * bell(side / 4.3)) * cover * (1.0 - disk);
 	vec4 glow = expose(light);

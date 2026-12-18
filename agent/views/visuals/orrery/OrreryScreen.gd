@@ -7,6 +7,11 @@ extends Control
 ## eight run panels (feed, solver, workspace, field, matrix, buffer, dispatch, heat index).
 ## Every mark is driven by run state; empty panels stay empty rather than showing filler.
 
+const STAT_KEYS: Array[String] = [
+	"agent.visuals.stats.tokens", "agent.visuals.stats.turns", "agent.visuals.stats.tools",
+	"agent.visuals.stats.active", "agent.visuals.stats.errors",
+]
+
 var orrery: Orrery
 
 
@@ -70,14 +75,36 @@ func row_height(ts: int) -> float:
 	return ts * 1.35
 
 
-func max_chars(width: float, ts: int) -> int:
-	return maxi(int(width / (ts * 0.6)), 1)
+static func text_width(text: String, ts: int) -> float:
+	return Orrery.mono_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, ts).x
+
+
+## The fallback font's CJK glyphs are wider than the terminal's Latin cells.
+static func fit_text(text: String, width: float, ts: int) -> String:
+	if width <= 0.0 or text.is_empty():
+		return ""
+	# Even the smallest terminal cell spans several pixels. Bound shaping
+	# by the column width before measuring a potentially long diagnostic.
+	var high := mini(text.length(), ceili(width))
+	if high == text.length() and text_width(text, ts) <= width:
+		return text
+	if text_width("…", ts) > width:
+		return ""
+	var low := 0
+	while low < high:
+		var mid := (low + high + 1) / 2
+		if text_width(text.left(mid) + "…", ts) <= width:
+			low = mid
+		else:
+			high = mid - 1
+	return text.left(low) + "…"
 
 
 func draw_title(rect: Rect2, ts: int) -> void:
-	var title := I18n.t("agent.visuals.orrery_title") + " / " + StringUtils.format(I18n.t("agent.visuals.orrery_session"), orrery.session_id)
-	label(rect.position + Vector2(0.0, ts), Orrery.clip_text(title, max_chars(rect.size.x * 0.7, ts)), ts, 0.9)
+	var title := I18n.t("agent.toolbar.visual_orrery").to_upper() + " / " + StringUtils.format(I18n.t("agent.visuals.session"), orrery.session_id)
 	var meta := I18n.t(orrery.phase_key()) + " · " + Orrery.format_clock(orrery.clock)
+	var available := rect.size.x - text_width(meta, ts - 2) - ts
+	label(rect.position + Vector2(0.0, ts), fit_text(title, available, ts), ts, 0.9)
 	Orrery.mono_right(self, rect.position + Vector2(rect.size.x, ts), meta, ts - 2, orrery.ink(0.5))
 	draw_line(Vector2(rect.position.x, rect.end.y), Vector2(rect.end.x, rect.end.y), orrery.ink(0.3), 1.0)
 	pass
@@ -85,10 +112,9 @@ func draw_title(rect: Rect2, ts: int) -> void:
 
 func draw_stats(rect: Rect2, ts: int) -> void:
 	var running := orrery.running_tools()
-	var labels: Array[String] = ["orrery_tokens", "orrery_turns", "orrery_tools", "orrery_active", "orrery_errors"]
 	var values: Array[String] = [Orrery.compact_count(orrery.token_count()), str(orrery.turn_count), str(orrery.tool_total), str(running), str(orrery.tool_failed)]
-	var column := rect.size.x / float(labels.size())
-	for index in range(labels.size()):
+	var column := rect.size.x / float(STAT_KEYS.size())
+	for index in range(STAT_KEYS.size()):
 		var x := rect.position.x + column * index
 		if index > 0:
 			draw_line(Vector2(x - ts * 0.3, rect.position.y + ts * 0.3), Vector2(x - ts * 0.3, rect.end.y - ts * 0.3), orrery.ink(0.12), 1.0)
@@ -97,7 +123,8 @@ func draw_stats(rect: Rect2, ts: int) -> void:
 			color = orrery.palette_hot
 		elif index == 4 and orrery.tool_failed > 0:
 			color = orrery.palette_error
-		label(Vector2(x, rect.position.y + ts * 1.2), Orrery.clip_text(I18n.t("agent.visuals." + labels[index]), max_chars(column - ts * 0.6, ts - 3)), ts - 3, 0.45)
+		var caption := fit_text(I18n.t(STAT_KEYS[index]), column - ts * 0.6, ts - 3)
+		label(Vector2(x, rect.position.y + ts * 1.2), caption, ts - 3, 0.45)
 		Orrery.mono(self, Vector2(x, rect.position.y + ts * 2.9), values[index], ts + 4, orrery.tint(color, 0.95))
 	pass
 
@@ -105,14 +132,15 @@ func draw_stats(rect: Rect2, ts: int) -> void:
 func draw_feed(area: Rect2, ts: int) -> void:
 	var rows := maxi(int(area.size.y / row_height(ts)), 1)
 	var start := maxi(orrery.feed.size() - rows, 0)
-	var chars := max_chars(area.size.x - ts * 5.4, ts - 2)
+	var text_offset := ts * 6.6
+	var available := area.size.x - text_offset
 	for index in range(start, orrery.feed.size()):
 		var entry := orrery.feed[index]
 		var y := area.position.y + ts + row_height(ts) * (index - start)
 		var newest := index == orrery.feed.size() - 1
 		label(Vector2(area.position.x, y), "%02d" % (entry.serial % 100), ts - 2, 0.3)
-		Orrery.mono(self, Vector2(area.position.x + ts * 1.5, y), Orrery.TAG_TEXTS[entry.tag], ts - 2, orrery.tint(orrery.tag_color(entry.tag), 0.92))
-		label(Vector2(area.position.x + ts * 4.6, y), Orrery.clip_text(entry.text, chars), ts - 2, 0.85 if newest else 0.5)
+		Orrery.mono(self, Vector2(area.position.x + ts * 1.5, y), Orrery.tag_text(entry.tag), ts - 2, orrery.tint(orrery.tag_color(entry.tag), 0.92))
+		label(Vector2(area.position.x + text_offset, y), fit_text(entry.display_text(), available, ts - 2), ts - 2, 0.85 if newest else 0.5)
 	pass
 
 
@@ -127,14 +155,15 @@ func draw_solver(area: Rect2, ts: int) -> void:
 	var total := maxf(float(orrery.reasoning_chars + orrery.content_chars), 1.0)
 	draw_rect(bar, orrery.ink(0.12))
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * orrery.reasoning_chars / total, bar.size.y)), orrery.tint(orrery.palette_violet, 0.55))
-	label(bar.position + Vector2(ts * 0.4, ts * 0.85), "THINK / WRITE", ts - 3, 0.85)
+	var legend := Orrery.tag_text(Orrery.Tag.THINK) + " / " + Orrery.tag_text(Orrery.Tag.WRITE)
+	label(bar.position + Vector2(ts * 0.4, ts * 0.85), legend, ts - 3, 0.85)
 	Orrery.mono_right(self, Vector2(area.end.x, area.end.y - ts * 0.3), "N=%d" % orrery.dots.size(), ts - 2, orrery.ink(0.55))
 	pass
 
 
 func draw_workspace(area: Rect2, ts: int) -> void:
 	var rows := maxi(int(area.size.y / row_height(ts)), 1)
-	var chars := max_chars(area.size.x - ts * 1.4, ts - 2)
+	var available := area.size.x - ts * 1.4
 	var row := 0
 	for index in range(orrery.tracks.size() - 1, -1, -1):
 		if row >= rows:
@@ -142,12 +171,17 @@ func draw_workspace(area: Rect2, ts: int) -> void:
 		var track := orrery.tracks[index]
 		var y := area.position.y + ts + row_height(ts) * row
 		var marker := ">"
-		var color := orrery.palette_hot
-		if not track.is_running():
-			marker = "x" if track.failed else "+"
-			color = orrery.palette_error if track.failed else orrery.palette_lime
+		match track.state:
+			Orrery.Tag.OK:
+				marker = "+"
+			Orrery.Tag.FAIL:
+				marker = "x"
+			Orrery.Tag.STOPPED:
+				marker = "■"
+		var color := orrery.tag_color(track.state)
 		Orrery.mono(self, Vector2(area.position.x, y), marker, ts - 2, orrery.tint(color, 0.9))
-		label(Vector2(area.position.x + ts * 1.2, y), Orrery.clip_text(track.name + "  " + track.detail, chars), ts - 2, 0.85 if track.is_running() else 0.5)
+		var text := Orrery.display_name(track.name) + "  " + track.detail
+		label(Vector2(area.position.x + ts * 1.2, y), fit_text(text, available, ts - 2), ts - 2, 0.85 if track.is_running() else 0.5)
 		row += 1
 	pass
 
@@ -155,11 +189,11 @@ func draw_workspace(area: Rect2, ts: int) -> void:
 ## Think / write energy levels, then the chunk-length histogram.
 func draw_field(area: Rect2, ts: int) -> void:
 	var energies: Array[float] = [orrery.reasoning_energy, orrery.content_energy]
-	var names: Array[String] = ["THINK", "WRITE"]
+	var names: Array[String] = [Orrery.tag_text(Orrery.Tag.THINK), Orrery.tag_text(Orrery.Tag.WRITE)]
 	for index in range(2):
 		var y := area.position.y + row_height(ts) * (index + 0.5)
 		label(Vector2(area.position.x, y + ts * 0.35), names[index], ts - 3, 0.5)
-		var bar := Rect2(Vector2(area.position.x + ts * 3.2, y - ts * 0.25), Vector2(area.size.x - ts * 6.4, ts * 0.5))
+		var bar := Rect2(Vector2(area.position.x + ts * 4.3, y - ts * 0.25), Vector2(area.size.x - ts * 7.5, ts * 0.5))
 		draw_rect(bar, orrery.ink(0.1))
 		draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(energies[index], 0.0, 1.0), bar.size.y)), orrery.ink(0.85))
 		Orrery.mono_right(self, Vector2(area.end.x, y + ts * 0.35), "%.2f" % energies[index], ts - 3, orrery.ink(0.6))
@@ -177,8 +211,9 @@ func draw_field(area: Rect2, ts: int) -> void:
 
 
 func draw_matrix(area: Rect2, ts: int) -> void:
-	var columns: Array[float] = [0.0, 0.46, 0.62, 0.78]
-	var headers: Array[String] = ["SOURCE", "CALLS", "FAILS", "LOAD"]
+	var columns: Array[float] = [0.0, 0.42, 0.62, 0.8]
+	var headers: Array[String] = [ToolVisualDisplay.generic_name(), I18n.t("agent.visuals.stats.calls"),
+		I18n.t("agent.visuals.stats.errors"), I18n.t("agent.visuals.stats.load")]
 	for index in range(headers.size()):
 		label(Vector2(area.position.x + area.size.x * columns[index], area.position.y + ts), headers[index], ts - 3, 0.4)
 	var names := orrery.ranked_tools()
@@ -186,11 +221,11 @@ func draw_matrix(area: Rect2, ts: int) -> void:
 		return
 	var rows := maxi(int(area.size.y / row_height(ts)) - 1, 1)
 	var busiest := float(orrery.tool_stats[names[0]].x)
-	var chars := max_chars(area.size.x * 0.44, ts - 2)
+	var available := area.size.x * (columns[1] - 0.02)
 	for row in range(mini(rows, names.size())):
 		var stat := orrery.tool_stats[names[row]]
 		var y := area.position.y + ts + row_height(ts) * (row + 1)
-		label(Vector2(area.position.x, y), Orrery.clip_text(names[row], chars), ts - 2, 0.8)
+		label(Vector2(area.position.x, y), fit_text(Orrery.display_name(names[row]), available, ts - 2), ts - 2, 0.8)
 		label(Vector2(area.position.x + area.size.x * columns[1], y), "%02d" % stat.x, ts - 2, 0.7)
 		Orrery.mono(self, Vector2(area.position.x + area.size.x * columns[2], y), "%02d" % stat.y, ts - 2, orrery.tint(orrery.palette_error if stat.y > 0 else orrery.palette_ink, 0.7))
 		var chip := Rect2(Vector2(area.position.x + area.size.x * columns[3], y - ts * 0.75), Vector2(area.size.x * 0.2 * stat.x / busiest, ts * 0.9))
@@ -201,10 +236,10 @@ func draw_matrix(area: Rect2, ts: int) -> void:
 ## Sampled think / write / tool energy histories, one lane each.
 func draw_buffer(area: Rect2, ts: int) -> void:
 	var buffers: Array[PackedFloat32Array] = [orrery.reasoning_history, orrery.content_history, orrery.tool_history]
-	var names: Array[String] = ["THINK", "WRITE", "TOOL"]
+	var names: Array[String] = [Orrery.tag_text(Orrery.Tag.THINK), Orrery.tag_text(Orrery.Tag.WRITE), ToolVisualDisplay.generic_name()]
 	var colors: Array[Color] = [orrery.palette_violet, orrery.palette_ink, orrery.palette_hot]
 	var lane := area.size.y / 3.0
-	var left := area.position.x + ts * 3.2
+	var left := area.position.x + ts * 4.3
 	var width := area.end.x - left
 	for lane_index in range(3):
 		var floor_y := area.position.y + lane * (lane_index + 1) - lane * 0.12
@@ -224,25 +259,28 @@ func draw_buffer(area: Rect2, ts: int) -> void:
 func draw_dispatch(area: Rect2, ts: int) -> void:
 	var rows := mini(maxi(int(area.size.y / row_height(ts)), 1), orrery.tracks.size())
 	var longest := 0.001
+	var statuses := PackedStringArray()
+	var status_width := 0.0
 	for row in range(rows):
-		longest = maxf(longest, orrery.tracks[orrery.tracks.size() - 1 - row].seconds(orrery.clock))
+		var track := orrery.tracks[orrery.tracks.size() - 1 - row]
+		var seconds := track.seconds(orrery.clock)
+		longest = maxf(longest, seconds)
+		var status := "%.1fs" % seconds
+		if track.is_running():
+			status = I18n.t(ToolVisualDisplay.RUNNING) + " " + status
+		statuses.append(status)
+		status_width = maxf(status_width, text_width(status, ts - 3))
 	var bar_left := area.position.x + area.size.x * 0.34
-	var bar_width := area.size.x * 0.42
+	var bar_width := clampf(area.end.x - bar_left - status_width - ts * 0.5, 0.0, area.size.x * 0.42)
 	for row in range(rows):
 		var track := orrery.tracks[orrery.tracks.size() - 1 - row]
 		var y := area.position.y + ts + row_height(ts) * row
-		label(Vector2(area.position.x, y), Orrery.clip_text(track.name, max_chars(area.size.x * 0.32, ts - 2)), ts - 2, 0.8)
+		label(Vector2(area.position.x, y), fit_text(Orrery.display_name(track.name), area.size.x * 0.32, ts - 2), ts - 2, 0.8)
 		var bar := Rect2(Vector2(bar_left, y - ts * 0.65), Vector2(bar_width, ts * 0.65))
 		draw_rect(bar, orrery.ink(0.08))
-		var color := orrery.palette_lime
-		var status := "%.1fs" % track.seconds(orrery.clock)
-		if track.is_running():
-			color = orrery.palette_hot
-			status = "run " + status
-		elif track.failed:
-			color = orrery.palette_error
+		var color := orrery.tag_color(track.state)
 		draw_rect(Rect2(bar.position, Vector2(bar.size.x * track.seconds(orrery.clock) / longest, bar.size.y)), orrery.tint(color, 0.7))
-		Orrery.mono_right(self, Vector2(area.end.x, y), status, ts - 3, orrery.ink(0.6))
+		Orrery.mono_right(self, Vector2(area.end.x, y), statuses[row], ts - 3, orrery.ink(0.6))
 	pass
 
 

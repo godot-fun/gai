@@ -2,6 +2,7 @@ extends Node2D
 
 ## The local origin is the center of the globe. Its shaded surface and every
 ## route use the same perspective camera, in screen pixels per Earth radius.
+const DeckCamera := preload("DeckCamera.gd")
 const DeckStream := preload("DeckStream.gd")
 const ALBEDO := preload("albedo.jpg")
 const LAND := preload("land_distance.png")
@@ -11,6 +12,7 @@ const LIGHTS := preload("night_lights.png")
 const FIELD := preload("field.gdshader")
 const GLOBE := preload("globe.gdshader")
 const ROUTES := preload("routes.gdshader")
+const FORMATION := preload("formation.gdshader")
 const DUST := preload("dust.gdshader")
 const LINK := preload("link.gdshader")
 const PANEL := preload("module.gdshader")
@@ -32,23 +34,30 @@ const PATHS: Array[Vector4] = [
 	Vector4(-46.6, -23.5, 3.4, 6.5), Vector4(-122.4, 37.8, -99.1, 19.4),
 ]
 
+var camera := DeckCamera.new()
+var previous_camera: DeckCamera
+var world := Node2D.new()
 var field := ColorRect.new()
 var stream := DeckStream.new()
 var globe := ColorRect.new()
+var formation := MultiMeshInstance2D.new()
 var routes := MultiMeshInstance2D.new()
 var dust := MultiMeshInstance2D.new()
 var links := MultiMeshInstance2D.new()
 var link_revision := -1
 var panels := MultiMeshInstance2D.new()
+var badges := MultiMeshInstance2D.new()
+var badge_count := 0
 var traces := PackedVector4Array()
+var indicators := PackedVector4Array()
 var frame := QuadMesh.new()
 var materials: Array[ShaderMaterial] = []
 var camera_materials: Array[ShaderMaterial] = []
 var wave_materials: Array[ShaderMaterial] = []
+var result_materials: Array[ShaderMaterial] = []
 var returns := PackedVector4Array()
 var palette := Color.TRANSPARENT
 var paper := false
-var focus := 0.0
 
 ## Optional screen-space framing for the standalone flyby. The live overlay
 ## leaves it empty and draws the instrument panel around the globe.
@@ -59,6 +68,8 @@ func _init() -> void:
 	show_behind_parent = true
 	returns.resize(CyberCommandDeck.MAX_PODS)
 	traces.resize(CyberCommandDeck.MAX_PODS)
+	indicators.resize(CyberCommandDeck.MAX_PODS)
+	add_child(world)
 	add_layer(field, FIELD)
 	add_layer(globe, GLOBE)
 	globe.material.set_shader_parameter(&"surface_map", ALBEDO)
@@ -67,23 +78,33 @@ func _init() -> void:
 	globe.material.set_shader_parameter(&"cloud_density", CLOUDS)
 	globe.material.set_shader_parameter(&"night_lights", LIGHTS)
 	# Flow can curl onto the near hemisphere. Its shader clips the far side.
-	add_child(stream)
-	stream.material.set_shader_parameter(&"coast", LAND)
+	world.add_child(stream)
 	materials.append(stream.material)
 	add_routes()
-	# The stream and suspended dust use the same immutable quad buffer. Only
-	# the two vertex programs and their per-frame uniforms differ.
-	dust.multimesh = stream.multimesh
-	var dust_paint := ShaderMaterial.new()
-	dust_paint.shader = DUST
-	dust_paint.set_shader_parameter(&"particle_count", dust.multimesh.instance_count)
-	materials.append(dust_paint)
-	dust.material = dust_paint
-	add_child(dust)
+	add_particles(dust, DUST)
+	add_particles(formation, FORMATION)
+	formation.material.set_shader_parameter(&"coast", LAND)
+	var intervals := Vector2(CyberCommandDeck.DEPLOY_SECONDS, CyberCommandDeck.END_SECONDS)
+	formation.material.set_shader_parameter(&"shutter", Vector2.ONE * 0.012 / intervals)
 	add_instrument(links, LINK)
 	add_instrument(panels, PANEL)
-	camera_materials.assign([globe.material, dust.material, stream.material, routes.material, links.material, panels.material])
+	add_instrument(badges, PANEL)
+	camera_materials.assign([globe.material, dust.material, formation.material, stream.material, routes.material, links.material, panels.material])
 	wave_materials.assign([globe.material, dust.material])
+	result_materials.assign([field.material, globe.material, formation.material])
+	pass
+
+
+## The stream, suspended dust and transition grains share a single
+## immutable quad buffer. Hidden batches cost no draw calls.
+func add_particles(layer: MultiMeshInstance2D, shader: Shader) -> void:
+	layer.multimesh = stream.multimesh
+	var paint := ShaderMaterial.new()
+	paint.shader = shader
+	paint.set_shader_parameter(&"particle_count", layer.multimesh.instance_count)
+	materials.append(paint)
+	layer.material = paint
+	world.add_child(layer)
 	pass
 
 
@@ -121,7 +142,7 @@ func add_routes() -> void:
 	paint.shader = ROUTES
 	materials.append(paint)
 	routes.material = paint
-	add_child(routes)
+	world.add_child(routes)
 	pass
 
 
@@ -136,10 +157,13 @@ func add_instrument(layer: MultiMeshInstance2D, shader: Shader) -> void:
 	batch.instance_count = CyberCommandDeck.MAX_PODS
 	batch.visible_instance_count = 0
 	layer.multimesh = batch
-	var paint := ShaderMaterial.new()
-	paint.shader = shader
-	materials.append(paint)
-	layer.material = paint
+	if layer == badges:
+		layer.material = panels.material
+	else:
+		var paint := ShaderMaterial.new()
+		paint.shader = shader
+		materials.append(paint)
+		layer.material = paint
 	add_child(layer)
 	pass
 
@@ -172,32 +196,47 @@ func fit_links(layout: CyberCommandDeck.Layout) -> void:
 func set_link(pod: CyberCommandDeck.ToolPod, tint: Color, motion: Color) -> void:
 	var slot := pod.slot
 	traces[slot] = Vector4(0.0, 0.0, pod.execution_span, motion.r)
+	indicators[slot] = Vector4.ZERO
 	links.multimesh.set_instance_color(slot, tint)
 	links.multimesh.set_instance_custom_data(slot, motion)
 	pass
 
 
-## A filament fits only between the translated status and the timer. An
-## empty range skips it for compact panels or long labels.
-func set_trace(slot: int, left: float, right: float) -> void:
+## The trace occupies the space between the slot number and the timer.
+## Keeping the interval in pixels prevents drawing through either label.
+func set_trace(slot: int, left: float, right: float, note: bool) -> void:
 	var trace := traces[slot]
 	trace.x = left
 	trace.y = right
+	if note:
+		trace.w = -1.0
 	traces[slot] = trace
 	pass
 
 
-func finish_panels() -> void:
-	if panels.multimesh.visible_instance_count > 0:
-		panels.material.set_shader_parameter(&"traces", traces)
+## Lift the same instrument out of the plate in a second, compact batch.
+## A negative radius selects the free disc in the shared material.
+func add_badge(pod: CyberCommandDeck.ToolPod, point: Vector2, r: float, tint: Color, flare: float) -> void:
+	badges.multimesh.set_instance_transform_2d(badge_count, Transform2D(0.0, point - position))
+	badges.multimesh.set_instance_color(badge_count, tint)
+	badges.multimesh.set_instance_custom_data(badge_count, Color(pod.execution_span, pod.slot, flare, -r))
+	badge_count += 1
 	pass
 
 
-func set_panel(pod: CyberCommandDeck.ToolPod, rect: Rect2, tint: Color, icon_center: float, progress: float) -> void:
+func finish_panels() -> void:
+	badges.multimesh.visible_instance_count = badge_count
+	if panels.multimesh.visible_instance_count > 0:
+		panels.material.set_shader_parameter(&"traces", traces)
+		panels.material.set_shader_parameter(&"indicators", indicators)
+	pass
+
+
+func set_panel(pod: CyberCommandDeck.ToolPod, rect: Rect2, tint: Color, inset: float, progress: float) -> void:
 	var live := pod.state <= CyberCommandDeck.PodState.EXECUTING
 	var pulse := 0.0 if live else 1.0 - smoothstep(0.0, 0.58, pod.age)
 	var clock := pod.age - CyberCommandDeck.CONNECT_SECONDS if pod.state == CyberCommandDeck.PodState.CONNECTING else pod.age
-	var data := Color(clock, progress if live else -1.0 - progress, maxf(pulse, pod.echo * 0.61), icon_center)
+	var data := Color(clock, progress if live else -1.0 - progress, maxf(pulse, pod.echo * 0.61), inset)
 	panels.multimesh.set_instance_transform_2d(pod.slot, Transform2D(0.0, rect.get_center() - position))
 	panels.multimesh.set_instance_color(pod.slot, tint)
 	panels.multimesh.set_instance_custom_data(pod.slot, data)
@@ -210,7 +249,7 @@ func add_layer(layer: ColorRect, shader: Shader) -> void:
 	paint.shader = shader
 	layer.material = paint
 	materials.append(paint)
-	add_child(layer)
+	world.add_child(layer)
 	pass
 
 
@@ -269,24 +308,29 @@ func update_returns(deck: CyberCommandDeck) -> void:
 	pass
 
 
-func reset() -> void:
+func reset(take_over: bool = false) -> void:
+	previous_camera = camera if take_over and not orbit_frame.has_area() and camera.clock > 0.0 else null
+	camera = DeckCamera.new()
+	# During an early handoff continue the daylight and weather. After the
+	# Earth has become a result, the next shot starts at night again.
+	if previous_camera != null and previous_camera.closing < 0.68:
+		camera.time_offset = previous_camera.clock
 	stream.reset()
-	focus = 0.0
 	pass
 
 
 ## With no panels attached the camera eases toward the globe. Keep the
 ## instrument sockets fixed as the focus distance changes.
 func advance(deck: CyberCommandDeck, delta: float) -> void:
-	var unobstructed := deck.pods.is_empty() and deck.scan_wave < 0.0
-	focus = move_toward(focus, 1.0 if unobstructed else 0.0, delta * (0.61 if unobstructed else 1.55))
+	camera.advance(deck, delta)
 	stream.advance(deck, delta)
 	pass
 
 
 func project_instruments(deck: CyberCommandDeck) -> void:
+	badge_count = 0
 	fit_links(deck.layout)
-	var count := 0 if deck.docking >= 1.0 else deck.pods.size()
+	var count := 0 if deck.docking >= 1.0 or deck.scan_wave >= 0.33 else deck.pods.size()
 	links.multimesh.visible_instance_count = count
 	panels.multimesh.visible_instance_count = count
 	var panel_size := deck.layout.rects[0].size
@@ -296,8 +340,46 @@ func project_instruments(deck: CyberCommandDeck) -> void:
 		panels.material.set_shader_parameter(&"panel_size", panel_size)
 	if deck.scan_wave >= 0.0:
 		var result := CyberCommandDeck.display_color(deck.outcome)
-		field.material.set_shader_parameter(&"outcome_color", Vector3(result.r, result.g, result.b))
-	field.material.set_shader_parameter(&"release", smoothstep(0.22, 0.98, deck.scan_wave))
+		var hue := Vector3(result.r, result.g, result.b)
+		var mark := 0
+		if deck.outcome != CyberCommandDeck.PodState.STOPPED:
+			mark = 1 if deck.outcome == CyberCommandDeck.PodState.COMPLETE else -1
+		for paint: ShaderMaterial in result_materials:
+			paint.set_shader_parameter(&"outcome_color", hue)
+			paint.set_shader_parameter(&"mark", mark)
+	# Preserve only the coasting light and dust when a run interrupts a seal.
+	# Both effects continue in the original orbit plane, without its label.
+	var afterglow := Vector2.ZERO
+	if previous_camera != null and previous_camera.finale > 0.48 and deck.scan_wave < 0.0:
+		var phase := previous_camera.finale + 0.25 * previous_camera.departure
+		var opacity := (1.0 - previous_camera.departure) * (1.0 - smoothstep(0.0, 0.39, deck.elapsed))
+		afterglow = Vector2(phase + deck.elapsed / CyberCommandDeck.END_SECONDS, opacity)
+	formation.material.set_shader_parameter(&"afterglow", afterglow)
+	field.material.set_shader_parameter(&"afterglow", afterglow)
+	field.material.set_shader_parameter(&"finale", deck.scan_wave)
+	field.material.set_shader_parameter(&"departure", camera.departure)
+	globe.material.set_shader_parameter(&"departure", camera.departure)
+	formation.material.set_shader_parameter(&"departure", camera.departure)
+	pass
+
+
+## Use the last drawn pose, never the previous task's caption or mark.
+## Blend the optical parameters as well as the apparent size of the disc.
+func continue_shot(elapsed: float) -> void:
+	var t := DeckCamera.smoother_step(minf(1.0, elapsed / 0.69))
+	camera.scale_factor = lerpf(previous_camera.scale_factor, camera.scale_factor, t)
+	camera.offset = previous_camera.offset.lerp(camera.offset, t)
+	camera.eye = lerpf(previous_camera.eye, camera.eye, t)
+	camera.orientation = previous_camera.orientation.slerp(camera.orientation, t)
+	if camera.time_offset > 0.0:
+		camera.closing = lerpf(previous_camera.closing, camera.closing, t)
+		camera.paths = lerpf(previous_camera.paths, camera.paths, t)
+		camera.light = previous_camera.light.slerp(camera.light, t)
+		camera.metering = previous_camera.metering.lerp(camera.metering, t)
+		var a := previous_camera.solar_disc
+		var b := camera.solar_disc
+		camera.place_sun(lerpf(Vector2(a.x, a.y).length(), Vector2(b.x, b.y).length(), t) - 1.0)
+		camera.orbit_view = previous_camera.orbit_view.lerp(camera.orbit_view, t)
 	pass
 
 
@@ -307,28 +389,41 @@ func project(deck: CyberCommandDeck) -> void:
 	var flyby := orbit_frame.has_area()
 	links.visible = not flyby
 	panels.visible = not flyby
+	badges.visible = not flyby
 	var radius := orbit_frame.size.x * 0.5 if flyby else deck.layout.radius
-	var reveal := 1.0 if flyby else minf(deck.elapsed / CyberCommandDeck.DEPLOY_SECONDS, 1.0)
-	var closing := 0.0 if flyby else deck.collapse
+	if deck.elapsed >= DeckCamera.APPROACH_SECONDS or flyby:
+		previous_camera = null
+	camera.frame(deck, flyby, previous_camera != null)
+	if previous_camera != null:
+		continue_shot(deck.elapsed)
 	position = orbit_frame.get_center() if flyby else deck.layout.center
+	world.position = camera.offset
 	if not flyby:
 		project_instruments(deck)
+		links.material.set_shader_parameter(&"world_offset", camera.offset)
+		panels.material.set_shader_parameter(&"world_offset", camera.offset)
+		stream.project(deck, camera.reveal, camera.scale_factor)
+	else:
+		stream.visible = false
+	formation.visible = not flyby and (camera.reveal < 1.0 or deck.scan_wave >= 0.0)
+	if formation.visible:
+		formation.material.set_shader_parameter(&"orientation", camera.orientation)
+		formation.material.set_shader_parameter(&"orbit_view", camera.orbit_view)
+		formation.material.set_shader_parameter(&"orbit_clock", deck.flow)
+		formation.material.set_shader_parameter(&"reveal", camera.reveal)
+		formation.material.set_shader_parameter(&"finale", deck.scan_wave)
+		formation.material.set_shader_parameter(&"whole_radius", radius)
 	update_returns(deck)
+	var body := radius * camera.scale_factor
 	frame_layer(field, Vector2(6.86, 4.0), radius)
-	field.material.set_shader_parameter(&"strength", smoothstep(0.0, 0.26, reveal) * (1.0 - 0.46 * closing))
-	field.material.set_shader_parameter(&"closing", closing)
-	var scale_factor := (0.72 + 0.28 * smoothstep(0.0, 0.84, reveal)) * (1.0 - 0.95 * closing)
-	if not flyby:
-		scale_factor *= 1.0 + 0.088 * smoothstep(0.0, 1.0, focus)
-	var body := radius * scale_factor
-	var scan_y := 1.72 - 3.44 * reveal
-	field.material.set_shader_parameter(&"surface_scan", scan_y * scale_factor)
-	field.material.set_shader_parameter(&"body_scale", scale_factor)
-	globe.material.set_shader_parameter(&"surface_scan", scan_y)
-	globe.material.set_shader_parameter(&"optical_center", (deck.size * 0.5 - position) / body)
+	field.material.set_shader_parameter(&"body_scale", camera.scale_factor)
+	field.material.set_shader_parameter(&"reveal", camera.reveal)
+	field.material.set_shader_parameter(&"closing", camera.closing)
+	globe.material.set_shader_parameter(&"optical_center", (deck.size * 0.5 - position - world.position) / body)
+	globe.material.set_shader_parameter(&"finale", deck.scan_wave)
 	globe.material.set_shader_parameter(&"rows", clampf(floorf(radius * 0.91), 44.0, 320.0))
 	frame_layer(globe, Vector2.ONE * 3.5, body)
-	project_surface(deck, radius, scale_factor, reveal, closing, flyby)
+	project_surface(deck, radius, body, flyby)
 	pass
 
 
@@ -343,75 +438,40 @@ func frame_layer(layer: ColorRect, span: Vector2, radius: float) -> void:
 	pass
 
 
-## The source follows the projected solar azimuth. Measure the circular
-## segment clear of the tangent, so glare grows with visible disc area.
-func project_sun(light: Vector3, elapsed: float, flyby: bool) -> void:
-	var rise := smoothstep(0.18, 2.66, elapsed) if flyby else smoothstep(0.67, 1.98, elapsed)
-	var radius := 0.018
-	var height := lerpf(-0.039, 0.025, rise) + 0.009 * sin(elapsed * 0.48)
-	height -= 0.019 * smoothstep(2.5, 6.4, elapsed)
-	var center := Vector2(light.x, -light.y).normalized() * (1.0 + height)
-	var edge := clampf(height / radius, -1.0, 1.0)
-	var visible_area := 0.5 + (asin(edge) + edge * sqrt(1.0 - edge * edge)) / PI
-	var disc := Vector4(center.x, center.y, radius, visible_area)
-	# The iris lags the first glint and then recovers. Sampling the clock
-	# directly keeps pausing, replay and low frame rates deterministic.
-	var close := smoothstep(1.22, 2.31, elapsed) if flyby else smoothstep(1.07, 1.78, elapsed)
-	var recover := smoothstep(2.31, 5.3, elapsed) if flyby else smoothstep(1.78, 3.8, elapsed)
-	var exposure := 1.13 - 0.36 * close + 0.23 * recover
-	var daylight := smoothstep(0.96, 4.4, elapsed) if flyby else smoothstep(1.17, 3.24, elapsed)
-	var metering := Vector2(exposure, daylight)
-	globe.material.set_shader_parameter(&"solar_disc", disc)
-	globe.material.set_shader_parameter(&"metering", metering)
-	field.material.set_shader_parameter(&"solar_disc", disc)
-	field.material.set_shader_parameter(&"metering", metering)
-	dust.material.set_shader_parameter(&"metering", metering)
-	pass
-
-
-func project_surface(deck: CyberCommandDeck, radius: float, scale_factor: float, reveal: float, closing: float, flyby: bool) -> void:
-	var push := smoothstep(0.0, 1.0, focus)
-	var roll := -0.20 + 0.028 * sin(deck.flow * 0.21)
-	var pitch := 0.32 + 0.046 * sin(deck.flow * 0.27 + 0.64)
-	var orientation := Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, pitch) * Basis(Vector3.UP, deck.spin)
-	var eye := 4.94 + 1.1 * (1.0 - reveal) - 0.79 * push - 0.11 * deck.analysis - 0.31 * sin(deck.flow * 0.32)
-	var light_angle := 2.18 + 0.135 * sin(deck.flow * 0.19 + 0.42)
-	var elevation := -0.014 + 0.14 * sin(deck.flow * 0.14)
-	var paths := smoothstep(0.67, 1.0, reveal) * (1.0 - smoothstep(0.0, 0.46, closing))
-	if flyby:
-		stream.visible = false
-		var distance := smoothstep(1.6, 9.8, deck.elapsed)
-		eye = lerpf(3.46, 5.13, distance)
-		elevation = lerpf(-0.34, 0.23, smoothstep(0.0, 7.3, deck.elapsed)) - 0.52 * (1.0 - smoothstep(0.16, 2.82, deck.elapsed))
-		paths = 0.88 * smoothstep(2.7, 5.4, deck.elapsed)
-	else:
-		elevation -= 0.54 * (1.0 - smoothstep(0.48, 2.26, deck.elapsed))
-		stream.project(deck, reveal, orientation, scale_factor)
-	var light := Vector3(cos(light_angle), sin(light_angle), elevation).normalized()
-	project_sun(light, deck.elapsed, flyby)
-	globe.material.set_shader_parameter(&"orientation", orientation)
+## A single camera sample keeps the lens, orbiting sources and reflections
+## in phase, including on paused frames redrawn at a new window size.
+func project_surface(deck: CyberCommandDeck, radius: float, body: float, flyby: bool) -> void:
+	globe.material.set_shader_parameter(&"solar_disc", camera.solar_disc)
+	globe.material.set_shader_parameter(&"metering", camera.metering)
+	field.material.set_shader_parameter(&"solar_disc", camera.solar_disc)
+	field.material.set_shader_parameter(&"metering", camera.metering)
+	dust.material.set_shader_parameter(&"metering", camera.metering)
+	globe.material.set_shader_parameter(&"orientation", camera.orientation)
 	globe.material.set_shader_parameter(&"phase_wave", deck.pulse)
 	globe.material.set_shader_parameter(&"analysis", deck.analysis)
 	globe.material.set_shader_parameter(&"sweep", deck.radar_angle)
+	panels.material.set_shader_parameter(&"orbit_view", camera.orbit_view)
+	links.material.set_shader_parameter(&"orbit_view", camera.orbit_view)
 	panels.material.set_shader_parameter(&"orbit_clock", deck.flow)
 	links.material.set_shader_parameter(&"orbit_clock", deck.flow)
 	for paint: ShaderMaterial in wave_materials:
+		paint.set_shader_parameter(&"orbit_view", camera.orbit_view)
 		paint.set_shader_parameter(&"orbit_clock", deck.flow)
-		paint.set_shader_parameter(&"reveal", reveal)
-		paint.set_shader_parameter(&"closing", closing)
+		paint.set_shader_parameter(&"reveal", camera.reveal)
+		paint.set_shader_parameter(&"closing", camera.closing)
 		paint.set_shader_parameter(&"flyby", flyby)
 	dust.material.set_shader_parameter(&"whole_radius", radius)
-	routes.material.set_shader_parameter(&"orientation", orientation)
+	routes.material.set_shader_parameter(&"orientation", camera.orientation)
 	routes.material.set_shader_parameter(&"flow", deck.flow)
-	routes.material.set_shader_parameter(&"visibility", paths)
+	routes.material.set_shader_parameter(&"visibility", camera.paths)
 	field.material.set_shader_parameter(&"flyby", flyby)
-	field.material.set_shader_parameter(&"radius_px", radius * scale_factor)
-	field.material.set_shader_parameter(&"elapsed", deck.elapsed)
+	field.material.set_shader_parameter(&"radius_px", body)
+	field.material.set_shader_parameter(&"elapsed", camera.clock)
 	field.material.set_shader_parameter(&"energy", deck.activity)
 	for paint: ShaderMaterial in camera_materials:
-		paint.set_shader_parameter(&"eye", eye)
-		paint.set_shader_parameter(&"key_light", light)
-		paint.set_shader_parameter(&"radius_px", radius * scale_factor)
-		paint.set_shader_parameter(&"elapsed", deck.elapsed)
+		paint.set_shader_parameter(&"eye", camera.eye)
+		paint.set_shader_parameter(&"key_light", camera.light)
+		paint.set_shader_parameter(&"radius_px", body)
+		paint.set_shader_parameter(&"elapsed", deck.elapsed if paint == stream.material else camera.clock)
 		paint.set_shader_parameter(&"energy", deck.activity)
 	pass

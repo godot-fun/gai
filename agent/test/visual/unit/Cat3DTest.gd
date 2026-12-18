@@ -778,6 +778,36 @@ static func immediate_retry_test() -> void:
 	pass
 
 
+static func shared_bubble_labels_test() -> void:
+	assert(Cat3D.Bubble.LABELS[Cat3D.Mood.THINK] == "agent.visuals.status.thinking")
+	assert(Cat3D.Bubble.LABELS[Cat3D.Mood.THINK] == CircuitBoard.PHASE_KEYS["REASONING"])
+	assert(Cat3D.Bubble.LABELS[Cat3D.Mood.SAD] == ToolVisualDisplay.TASK_FAILED)
+	assert(Cat3D.Bubble.LABELS[Cat3D.Mood.CANCEL] == ToolVisualDisplay.STOPPED)
+	var original := TranslationServer.get_locale()
+	for language: String in I18nHelper.LOCALE_PATHS:
+		var data := LocaleData.parse_json_file(I18nHelper.LOCALE_PATHS[language].locale_path)
+		for key: String in Cat3D.Bubble.LABELS.values() + Shiba3D.Bubble.SHARED_LABELS.values():
+			assert(not StringUtils.is_blank(data.data.get(key, "")), "missing %s in %s" % [key, language])
+		var translation := I18n.create_translation(data)
+		TranslationServer.add_translation(translation)
+		TranslationServer.set_locale(data.locale)
+		var cat := Cat3D.new()
+		cat.on_agent_start(1)
+		cat.on_tool_execution_start(1, "a", ReadTool.NAME, {})
+		cat.on_tool_execution_start(1, "b", GrepTool.NAME, {})
+		var detail := cat.bubble_detail(cat.status_mood(), cat.status_tool())
+		cat.free()
+		var bubble := Shiba3D.Bubble.new()
+		bubble.cue = "parallel"
+		bubble.detail = "2"
+		var caption := bubble.caption()
+		bubble.free()
+		TranslationServer.remove_translation(translation)
+		TranslationServer.set_locale(original)
+		assert(detail == data.data["agent.visuals.parallel_tools"] % 2 and caption == detail)
+	pass
+
+
 static func parallel_identity_test() -> void:
 	var cat := Cat3D.new()
 	cat.on_agent_start(1)

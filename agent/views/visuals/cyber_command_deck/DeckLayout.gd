@@ -66,13 +66,13 @@ func fit(view: Vector2) -> void:
 func fit_wide(view: Vector2) -> void:
 	radius = maxf(1.0, floorf(minf(view.x * 0.144, view.y * 0.216)))
 	var span := minf(view.x, view.y * 2.14)
-	var width := roundf(minf(span * 0.211, maxf(span * 0.176, label_size * 16.0)))
-	var height := roundf(minf(radius * 0.45, maxf(radius * 0.37, label_size * 4.9)))
-	var spacing := radius * 0.577
+	var width := roundf(minf(span * 0.222, maxf(span * 0.204, label_size * 17.0)))
+	var height := roundf(minf(radius * 0.52, maxf(radius * 0.472, label_size * 5.0)))
+	var spacing := radius * 0.634
 	for slot in MAX_PODS:
-		var x := span * 0.446 - width * 0.5
+		var x := span * 0.452 - width * 0.5
 		if slot >= 4:
-			x -= span * 0.017
+			x -= span * 0.014
 		var offset := Vector2(-x if slot % 2 == 0 else x, ROWS[slot / 2] * spacing)
 		var pod_size := Vector2(width, height)
 		rects[slot] = Rect2((center + offset - pod_size * 0.5).round(), pod_size)
@@ -85,7 +85,7 @@ func fit_stacked(view: Vector2) -> void:
 	var zone := view.y * 0.5 - 2.08 * radius
 	var gap := roundf(minf(view.x * 0.025, zone * 0.075))
 	var side := roundf(minf(view.x * 0.435, maxf(radius * 3.65, 130.0)))
-	var height := roundf(minf(zone * 0.36, maxf(label_size * 4.6, radius * 0.52)))
+	var height := roundf(minf(zone * 0.38, maxf(label_size * 4.85, radius * 0.58)))
 	var row_y := roundf(radius * 2.08 + zone * 0.5 - (height + gap) * 0.5)
 	for slot in MAX_PODS:
 		var sign_x := -1.0 if slot % 2 == 0 else 1.0
@@ -112,3 +112,28 @@ func connect_socket(socket: Vector2, port: Vector2, outside: bool) -> PackedVect
 	var kink := Vector2(signf(diff.x) * elbow, diff.y)
 	var mid := socket + Vector2((diff.x - kink.x) * 0.37, 0.0)
 	return PackedVector2Array([socket, mid, mid + kink, port])
+
+
+## All panels share the same dimensions. The center of the socket is a
+## known distance from the inward-facing edge on either side of the globe.
+func icon_inset() -> float:
+	var size := rects[0].size
+	if size.y < 36.0 or size.x < 147.0:
+		return 0.0
+	return roundf(minf(size.y * 0.501, size.x * 0.162))
+
+
+func icon_position(slot: int) -> Vector2:
+	var inset := icon_inset()
+	if inset == 0.0:
+		return paths[slot][-1]
+	var rect := rects[slot]
+	return Vector2(rect.end.x - inset if slot % 2 == 0 else rect.position.x + inset, rect.get_center().y)
+
+
+func text_rect(slot: int) -> Rect2:
+	var rect := rects[slot]
+	var pad := roundf(minf(rect.size.y * 0.166, rect.size.x * 0.054))
+	var inward := maxf(pad, roundf(icon_inset() * 2.04))
+	var offset := pad if slot % 2 == 0 else inward
+	return Rect2(rect.position + Vector2.RIGHT * offset, Vector2(rect.size.x - pad - inward, rect.size.y))

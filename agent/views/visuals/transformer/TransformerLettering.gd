@@ -172,10 +172,10 @@ func draw_tools(alpha: float) -> void:
 		if tool == null:
 			continue
 		var tone := amber
-		var caption := "tool"
+		var caption := ToolVisualDisplay.RUNNING
 		if tool.resolved >= 0.0:
 			tone = Colors.error if tool.failed else Colors.success
-			caption = "error" if tool.failed else "done"
+			caption = ToolVisualDisplay.FAILED if tool.failed else ToolVisualDisplay.COMPLETE
 		var p: Vector2 = Flow.TOOL_SITES[slot]
 		var color := Color(tone, flow.tool_motion[slot].x * alpha)
 		var start := -0.5 * PI if tool.resolved >= 0.0 else tool.age * 2.7
@@ -183,7 +183,7 @@ func draw_tools(alpha: float) -> void:
 		draw_arc(p * px, 18.0 * px, start, start + arc, 48, color, 1.65 * px, true)
 		if tool.resolved < 0.0:
 			draw_arc(p * px, 25.0 * px, -start, PI - start, 36, Color(cyan, 0.86*color.a), 1.38 * px, true)
-		var text := I18n.t(L10N + caption)
+		var text := I18n.t(caption)
 		if not tool.label.is_empty() and tool.session == flow.session:
 			text += " · " + Imprint.shorten(tool.label, 16)
 		write(p + Vector2(0, 65), text, Fonts.medium(), Typography.BODY_LARGE * zoom, color, 280.0)
@@ -199,7 +199,8 @@ func draw_steps(alpha: float) -> void:
 	if flow.hover >= 0:
 		var piece := Imprint.shorten(flow.sequence.pieces[flow.hover], 10)
 		note = I18n.t(L10N + "inspect_note").replace("{token}", piece)
-	var label := "T R A N S F O R M E R    /    " + I18n.t(L10N + "diagram")
+	var title := I18n.t("agent.toolbar.visual_transformer").to_upper()
+	var label := " ".join(title.split("")) + "    /    " + I18n.t(L10N + "diagram")
 	write(Vector2(800, 38), label, Fonts.code(), Typography.TITLE_SMALL * zoom, Color(quiet, opacity))
 	write(Vector2(800, 79), note, Fonts.medium(), Typography.TITLE_LARGE * zoom, Color(foreground, 0.94 * opacity), 1440.0)
 	var pitch := STEP_PITCH * sqrt(zoom)

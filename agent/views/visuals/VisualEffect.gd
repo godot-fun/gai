@@ -91,6 +91,12 @@ func on_agent_start(_session_id: int) -> void:
 	pass
 
 
+## AgentLoop distinguishes its three cancellation points by the number of dots.
+## Only these markers indicate a user stop. Other messages are diagnostics.
+static func is_user_stop(message: String) -> bool:
+	return message.strip_edges() in ["Stop.", "Stop..", "Stop..."]
+
+
 ## Drop state for one stopped session while other sessions keep the overlay alive.
 func on_session_detached(_session_id: int) -> void:
 	pass

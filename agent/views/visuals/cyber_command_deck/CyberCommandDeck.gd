@@ -3,7 +3,8 @@ extends VisualEffect
 
 ## A projected globe links eight instrument panels. Events change the clocks
 ## and panel states here. DeckLayout owns the sockets, DeckProjection renders
-## the globe and the radar. DeckReadout draws the docked tool results.
+## the globe and the radar. DeckReadout draws the panel type and badges.
+const DeckToolInfo := preload("DeckToolInfo.gd")
 const DeckReadout := preload("DeckReadout.gd")
 const Layout := preload("DeckLayout.gd")
 const DeckProjection := preload("DeckProjection.gd")
@@ -14,10 +15,12 @@ const MIN_EXECUTION_SECONDS := 1.0
 const COMPLETE_HOLD_SECONDS := 0.85
 const RETURN_SECONDS := 0.50
 const ECHO_SECONDS := 0.96
-const END_SECONDS := 1.25
+const END_SECONDS := 1.66
 const DOCK_SECONDS := 0.96
-const DEPLOY_SECONDS := 0.92
+const DEPLOY_SECONDS := 1.64
 const RADAR_ECHO_SECONDS := 1.25
+const ANALYSIS_RATE := 2.4
+const ACTIVITY_RATE := 0.74
 const ACCENT_HOT_HUE_OFFSET := 0.41
 const ACCENT_COOL_HUE_OFFSET := 0.09
 
@@ -36,20 +39,24 @@ class ToolPod extends RefCounted:
 	var pending_state := PodState.NONE
 	var age := 0.0
 	var duration := 0.0
+	var started_usec := Time.get_ticks_usec()
 	var execution_span := 0.0
 	var echo := 0.0
-	var display_title: String
-	var title_width := -1
-	var text_width := 0.0
-	var font_size := 0
+	var info: DeckToolInfo
+	var number: String
+	var reuse := false
+	var previous_face: ToolPod
 
-	func _init(session_id: int, tool_call_id: String, tool_name: String, pod_slot: int) -> void:
+	func _init(session_id: int, tool_call_id: String, tool_name: String, pod_slot: int, args: Dictionary[String, Variant] = {}) -> void:
 		session = session_id
 		id = tool_call_id
 		name = tool_name
-		title = ToolVisualDisplay.upper_name(tool_name)
-		glyph = ToolVisualDisplay.glyph(tool_name)
+		var label := DeckToolInfo.single_line(tool_name)
+		title = ToolVisualDisplay.upper_name(label)
+		glyph = ToolVisualDisplay.glyph(label)
 		slot = pod_slot
+		number = "%02d" % (slot + 1)
+		info = DeckToolInfo.new(tool_name, args)
 		pass
 
 	## The visible execution has a minimum hold. The elapsed readout freezes
@@ -58,7 +65,10 @@ class ToolPod extends RefCounted:
 		age += delta
 		if pending_state == PodState.NONE:
 			duration += delta
+		if previous_face != null and age >= LINK_SECONDS:
+			previous_face = null
 		if state == PodState.CONNECTING and age >= CONNECT_SECONDS:
+			reuse = false
 			state = PodState.EXECUTING
 			age -= CONNECT_SECONDS
 		if state == PodState.EXECUTING and age >= MIN_EXECUTION_SECONDS and pending_state != PodState.NONE:
@@ -68,31 +78,15 @@ class ToolPod extends RefCounted:
 		echo = maxf(0.0, echo - delta / RADAR_ECHO_SECONDS)
 		pass
 
-	func fitted_title(font: Font, px: int, width: int) -> String:
-		if width == title_width and font_size == px:
-			return display_title
-		title_width = width
-		font_size = px
-		display_title = title
-		text_width = font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-		if text_width > width:
-			var left := 0
-			var right := title.length()
-			while left < right:
-				var mid := (left + right + 1) / 2
-				var candidate := title.left(mid) + "…"
-				if font.get_string_size(candidate, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x <= width:
-					left = mid
-				else:
-					right = mid - 1
-			display_title = title.left(left).strip_edges() + "…"
-		return display_title
+	func fitted_title(font: Font, px: int, width: int, localized: bool = false) -> String:
+		return info.heading.fit(info.label(title) if localized else title, font, px, width)
 
 
 var phase := DeckPhase.IDLE
 var pods: Array[ToolPod] = []
 var pod_by_id: Dictionary[String, Dictionary] = {}
 var layout := Layout.new()
+var readout := DeckReadout.new()
 var projection: DeckProjection
 var glow: GradientTexture2D
 var elapsed := 0.0
@@ -138,14 +132,14 @@ func fade_in_seconds() -> float:
 
 
 func fade_out_seconds() -> float:
-	return 0.34
+	return 0.42
 
 
 ## A queued run can take over this very instance during the previous outro.
 func on_agent_start(_session_id: int) -> void:
 	generation += 1
 	if projection != null:
-		projection.reset()
+		projection.reset(visible and generation > 1)
 	pods.clear()
 	pod_by_id.clear()
 	next_replacement_slot = 0
@@ -164,7 +158,7 @@ func on_agent_start(_session_id: int) -> void:
 
 func on_agent_end(_session_id: int, error_message: String) -> void:
 	var run := generation
-	if error_message in ["Stop.", "Stop..", "Stop..."]:
+	if is_user_stop(error_message):
 		outcome = PodState.STOPPED
 	elif StringUtils.is_not_blank(error_message):
 		outcome = PodState.FAILED
@@ -230,7 +224,7 @@ func find_pod(session_id: int, call_id: String) -> ToolPod:
 	return pod_by_id[call_id].get(session_id)
 
 
-func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
+func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: String, args: Dictionary[String, Variant]) -> void:
 	var previous := find_pod(session_id, tool_call_id)
 	if previous != null and previous.pending_state == PodState.NONE:
 		return
@@ -243,8 +237,14 @@ func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: S
 		pod_by_id[old.id].erase(old.session)
 		if pod_by_id[old.id].is_empty():
 			pod_by_id.erase(old.id)
-	var pod := ToolPod.new(session_id, tool_call_id, tool_name, slot)
+	var pod := ToolPod.new(session_id, tool_call_id, tool_name, slot, args)
 	if slot < pods.size():
+		# Release the old ID immediately. Its face fades until the new
+		# packet arrives, keeping only one outgoing face even in a burst.
+		var outgoing := pods[slot]
+		if dock_progress(outgoing) == 0.0 and (outgoing.reuse or outgoing.state != PodState.CONNECTING):
+			pod.reuse = true
+			pod.previous_face = outgoing.previous_face if outgoing.previous_face != null else outgoing
 		pods[slot] = pod
 	else:
 		pods.append(pod)
@@ -259,9 +259,20 @@ func on_tool_execution_end(session_id: int, tool_call_id: String, tool_name: Str
 	var pod := find_pod(session_id, tool_call_id)
 	if pod == null or pod.name != tool_name or pod.pending_state != PodState.NONE:
 		return
+	# Synchronous tools may start and finish before the next process tick.
+	if pod.duration == 0.0:
+		pod.duration = float(Time.get_ticks_usec() - pod.started_usec) * 0.000001
+	pod.info.accept_result(result)
 	pod.pending_state = PodState.FAILED if result.is_error else PodState.COMPLETE
 	activity = 1.0
 	pass
+
+
+## Integrate the linear ramp and any time left at the target. Spin and
+## camera travel then see the same motion across a long or a short frame.
+static func ramp_area(start: float, finish: float, rate: float, delta: float) -> float:
+	var span := minf(delta, absf(finish - start) / rate)
+	return finish * delta + 0.5 * (start - finish) * span
 
 
 func _process(delta: float) -> void:
@@ -269,13 +280,17 @@ func _process(delta: float) -> void:
 		return
 	layout.fit(size)
 	elapsed += delta
-	flow += delta * (0.63 + 0.48 * activity + 0.21 * analysis)
+	var old_activity := activity
+	var old_analysis := analysis
 	var previous := radar_angle
 	var speed := 1.5 if phase == DeckPhase.REASONING else 0.55
 	radar_angle = fmod(radar_angle + delta * speed, TAU)
-	analysis = move_toward(analysis, 1.0 if phase == DeckPhase.REASONING else 0.0, delta * 2.4)
-	spin = wrapf(spin + delta * (0.068 + 0.042 * analysis + 0.037 * activity), -PI, PI)
-	activity = move_toward(activity, 0.16, delta * 0.74)
+	analysis = move_toward(analysis, 1.0 if phase == DeckPhase.REASONING else 0.0, delta * ANALYSIS_RATE)
+	activity = move_toward(activity, 0.16, delta * ACTIVITY_RATE)
+	var busy := ramp_area(old_activity, activity, ACTIVITY_RATE, delta)
+	var thinking := ramp_area(old_analysis, analysis, ANALYSIS_RATE, delta)
+	flow += 0.63 * delta + 0.48 * busy + 0.21 * thinking
+	spin = wrapf(spin + 0.068 * delta + 0.042 * thinking + 0.037 * busy, -PI, PI)
 	pulse = minf(1.0, pulse + delta * 1.16)
 	for pod: ToolPod in pods:
 		pod.advance(delta)
@@ -294,7 +309,7 @@ func _process(delta: float) -> void:
 			docking = minf(1.0, docking + delta / DOCK_SECONDS)
 	if phase == DeckPhase.ENDING:
 		scan_wave = minf(1.0, scan_wave + delta / END_SECONDS)
-		collapse = smoothstep(0.16, 0.86, scan_wave)
+		collapse = smoothstep(0.157, 0.674, scan_wave)
 	if projection != null:
 		projection.advance(self, delta)
 	queue_redraw()
@@ -321,52 +336,46 @@ func _draw() -> void:
 	projection.project(self)
 	if projection.orbit_frame.has_area():
 		return
-	var presence := smoothstep(0.19, 0.74, elapsed) * (1.0 - smoothstep(0.06, 0.55, scan_wave))
+	var presence := smoothstep(0.19, 0.74, elapsed)
+	if not pods.is_empty():
+		readout.fit(layout.text_rect(0).size)
 	for pod: ToolPod in pods:
 		draw_panel(pod, presence)
 	projection.finish_panels()
-	if scan_wave >= 0.0:
-		draw_completion_wave()
+	if scan_wave > 0.56:
+		draw_result_caption()
 	pass
 
 
-## Only the closing seal has a caption. Keep it below the result icon.
-func draw_result_caption(opacity: float) -> void:
+## Keep the localized result close to the lens, with a quiet patch
+## behind the letters when the underlying chat contains dense text.
+func draw_result_caption() -> void:
+	var enter := smoothstep(0.56, 0.722, scan_wave)
+	var opacity := enter * (1.0 - smoothstep(0.0, 0.43, projection.camera.departure))
+	if opacity < 0.002:
+		return
 	var radius := layout.radius
-	var tint := pod_color(outcome)
-	var title_color := tint.lerp(Colors.primary_text, 0.75)
-	var title_font := Fonts.semibold()
-	var px := clampi(roundi(radius * 0.116), Typography.LABEL_MEDIUM, Typography.display_large)
+	var tint := display_color(outcome)
+	var font := Fonts.semibold()
+	var px := clampi(roundi(radius * 0.121), Typography.LABEL_MEDIUM, Typography.display_large)
 	if layout.stacked:
 		px = mini(px, maxi(Typography.LABEL_SMALL, roundi(radius * 0.16)))
 	var text := core_status()
-	var bounds := title_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px)
-	var half := minf(size.x * 0.46, maxf(bounds.x * 0.5 + px * 1.68, radius * 0.69))
-	var h := px * (0.73 if radius < 57.0 else 0.88)
-	var pos := (layout.center + Vector2.DOWN * maxf(31.0, radius * 0.81)).round()
-	var frame := Rect2(pos - Vector2(half, h), Vector2(half, h) * 2.0)
-	var shadow := Color(palette_fill, opacity * 0.986)
-	var sheen := Color(palette_fill.lerp(tint, 0.14), opacity * 0.986)
-	var corners := cut_panel_points(frame)
-	draw_polygon(corners, PackedColorArray([sheen, sheen, shadow, shadow, shadow, sheen]))
-	draw_polyline(closed_cut_panel(frame), Color(tint, opacity * 0.53), 1.0, true)
-	draw_line(corners[0], corners[5], Color(tint, opacity), 2.0, true)
-	draw_line(corners[2], corners[3], Color(tint, opacity), 2.0, true)
-	var bar := pos - Vector2.DOWN * h
-	draw_line(bar - Vector2.RIGHT * half * 0.24, bar + Vector2.RIGHT * half * 0.24, Color(tint, opacity), 2.0)
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	var half := minf(size.x * 0.46, width * 0.5 + px * 1.12)
+	var drop := maxf(32.0, radius * 0.752) + px * (1.0 - enter) * 0.46
+	var pos := (layout.center + Vector2.DOWN * drop).round()
+	var h := px * 0.84
+	var rect := Rect2(pos - Vector2(half, h), Vector2(half, h) * 2.0)
+	draw_colored_polygon(cut_panel_points(rect), Color(palette_fill, opacity * 0.93))
+	var reach := minf(0.62 * radius, size.x * 0.46 - half) * enter
 	for side: float in [-1.0, 1.0]:
-		var start := pos + Vector2(half * side, 0.0)
-		var length := minf(radius * (1.19 if layout.stacked else 1.34) - half, radius * 0.84)
-		if length < 0.0:
-			continue
-		draw_line(start, start + Vector2(length * side, 0.0), Color(tint, opacity * 0.36), 1.0, true)
-		if length < px * 2.0:
-			continue
-		var edge := Vector2(0.119 * side, 0.25) * px
-		for index in 4:
-			var point := start + Vector2((0.45 + 0.38 * index) * px * side, 0.0)
-			draw_line(point + edge, point - edge, Color(tint, opacity * (0.37 + 0.13 * index)), px * 0.143, true)
-	draw_centered_text(pos + Vector2(0.0, baseline(title_font, px)), text, title_font, px, Color(title_color, opacity))
+		var dot := pos + Vector2((half - px * 0.42) * side, 0.0)
+		var end := dot + Vector2(reach * side, 0.0)
+		draw_line(dot, end, Color(tint, opacity * 0.36), layout.line_scale, true)
+		draw_circle(dot, maxf(1.0, px * 0.064), Color(tint, opacity), true, -1.0, true)
+		draw_glow(dot, px * 0.32, Color(tint, opacity * 0.76))
+	draw_centered_text(pos + Vector2.DOWN * baseline(font, px), text, font, px, Color(tint.lerp(Colors.primary_text, 0.83), opacity))
 	pass
 
 
@@ -378,7 +387,13 @@ func dock_progress(pod: ToolPod) -> float:
 	if pod.state <= PodState.EXECUTING:
 		return 0.0
 	var delay := 0.094 * (3 - pod.slot / 2)
-	return smoothstep(delay, delay + 0.718, docking)
+	var folded := smoothstep(delay, delay + 0.718, docking)
+	if phase == DeckPhase.ENDING:
+		# A run can finish without an answer stream. Bring open panels
+		# back along their own wires before the last socket powers down.
+		var start := 0.29 * delay
+		folded = maxf(folded, smoothstep(start, start + 0.24, scan_wave))
+	return folded
 
 
 ## The link shader uses normalized arc length, signed packet strength,
@@ -388,7 +403,7 @@ static func link_motion(pod: ToolPod, folded: float) -> Color:
 	if pod.state == PodState.CONNECTING:
 		var t := pod.age / LINK_SECONDS
 		var point := minf(t, 1.0)
-		return Color(point, 1.0 - smoothstep(1.0, 2.0, t), level + 0.68, point)
+		return Color(point, 1.0 - smoothstep(1.0, 2.0, t), level + 0.68, 1.0 if pod.reuse else point)
 	if pod.state == PodState.EXECUTING:
 		var t := fmod(pod.age * 0.91, 1.0)
 		var power := smoothstep(0.0, 0.09, t) * (1.0 - smoothstep(0.91, 1.0, t))
@@ -398,7 +413,7 @@ static func link_motion(pod: ToolPod, folded: float) -> Color:
 		return Color(extent, -0.72 * sin(extent * PI), level + 0.43, extent)
 	var t := pod.age / RETURN_SECONDS
 	var power := smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(1.0, COMPLETE_HOLD_SECONDS / RETURN_SECONDS, t))
-	return Color(maxf(0.0, 1.0 - t), -1.12 * power, level + 0.29, 1.0)
+	return Color(1.0 - smoothstep(0.0, 1.0, t), -1.12 * power, level + 0.29, 1.0)
 
 
 func draw_glow(center: Vector2, radius: float, color: Color) -> void:
@@ -408,6 +423,11 @@ func draw_glow(center: Vector2, radius: float, color: Color) -> void:
 
 
 static func panel_color(pod: ToolPod) -> Color:
+	if pod.reuse:
+		var next := display_color(PodState.EXECUTING)
+		if pod.previous_face != null:
+			return display_color(pod.previous_face.state).lerp(next, smoothstep(0.0, LINK_SECONDS, pod.age))
+		return next
 	var ink := display_color(pod.state)
 	if pod.state == PodState.CONNECTING:
 		return ink.lerp(display_color(PodState.EXECUTING), smoothstep(LINK_SECONDS, CONNECT_SECONDS, pod.age))
@@ -427,74 +447,34 @@ static func display_color(state: PodState) -> Color:
 func draw_panel(pod: ToolPod, presence: float) -> void:
 	var rect := layout.rects[pod.slot]
 	var folded := dock_progress(pod)
+	var face := pod.previous_face if pod.previous_face != null else pod
 	var progress := 1.0 - smoothstep(0.01, DeckReadout.PICKUP_END, folded)
-	if pod.state == PodState.CONNECTING:
+	if pod.state == PodState.CONNECTING and not pod.reuse:
 		progress = smoothstep(LINK_SECONDS, CONNECT_SECONDS, pod.age)
-	# The glass reaches full width before a single glyph is drawn.
-	var alpha := smoothstep(0.71, 0.98, progress) * presence * (1.0 - smoothstep(0.0, 0.105, folded))
-	var live := pod.state <= PodState.EXECUTING
 	var color := panel_color(pod)
 	var wire := presence * (1.0 - smoothstep(0.76, 1.0, folded))
-	projection.set_link(pod, Color(color, wire), link_motion(pod, folded))
-	var h := rect.size.y
-	var origin := rect.position
-	var pad := roundf(minf(h * 0.185, rect.size.x * 0.066))
-	var compact := h < 41.0 or rect.size.x < 121.0
-	var px := clampi(roundi(h * 0.215), Typography.LABEL_MEDIUM, Typography.display_medium)
-	var label_px := clampi(roundi(minf(h * 0.181, rect.size.x * 0.069)), Typography.LABEL_SMALL, Typography.headline_large)
-	var front := origin.x + pad
-	var mid_y := rect.get_center().y
-	var icon_size := roundi(minf(h * 0.40, rect.size.x * 0.16)) if not compact and rect.size.x >= 159.0 else 0
-	var icon_center := roundf(pad * 1.17 + icon_size * 0.5) if icon_size > 0 else 0.0
+	projection.set_link(face, Color(color, wire), link_motion(pod, folded))
+	# The instrument faces the globe on both banks. The type stays LTR.
+	var inset := layout.icon_inset()
+	var edge := roundi(inset * 0.76)
 	var opacity := smoothstep(0.0, 0.085, progress) * presence
-	projection.set_panel(pod, rect, Color(color, opacity), icon_center, progress)
-	var mark := Vector2(origin.x + icon_center, mid_y) if icon_size > 0 else layout.paths[pod.slot][-1]
+	projection.set_panel(face, rect, Color(color, opacity), inset, progress)
+	var mark := layout.icon_position(pod.slot)
+	if pod.reuse:
+		if pod.previous_face != null:
+			presence *= 1.0 - smoothstep(0.0, LINK_SECONDS, pod.age)
+		else:
+			presence *= smoothstep(LINK_SECONDS, 0.28, pod.age)
 	if folded > DeckReadout.PICKUP_START:
-		DeckReadout.draw_docked(self, pod, folded, Color(color, presence), mark, icon_size)
-	if progress < 0.64 or presence <= 0.001:
-		return
-	if icon_size > 0:
-		if folded <= DeckReadout.PICKUP_START:
-			var latch := smoothstep(0.64, 0.95, progress) if live else 1.0
-			draw_icon(pod, mark, icon_size, Color(color, latch * presence))
-		front += icon_size + pad * 1.74
-	if alpha <= 0.001:
-		return
-	var width := rect.end.x - pad - front
-	var font := Fonts.code()
-	var available := int(width - (px * 1.5 if compact else 0.0))
-	var title := pod.fitted_title(font, px, available)
-	var show_index := not compact and width - pod.text_width >= px * 2.08
-	var title_y := mid_y if compact else mid_y - h * 0.16
-	title_y += baseline(font, px) + roundf(0.055 * h * (1.0 - smoothstep(0.71, 1.0, progress)))
-	var title_ink := Colors.primary_text.lerp(color, 0.08) if live else Colors.primary_text.lerp(Colors.secondary_text, 0.24)
-	draw_string(font, Vector2(front, title_y), title, HORIZONTAL_ALIGNMENT_LEFT, available, px, Color(title_ink, alpha))
-	if compact:
-		draw_indicator(Vector2(front + width - px * 0.62, mid_y), pod, px * 0.32, Color(color, alpha))
-		return
-	# Leave the brief connection flash to the socket. The status row
-	# settles after the title and stays stable across result changes.
-	if pod.state == PodState.CONNECTING:
-		return
-	if pod.state == PodState.EXECUTING:
-		alpha *= smoothstep(0.0, 0.12, pod.age)
-	if show_index:
-		draw_string(font, Vector2(front, title_y), "%02d" % (pod.slot + 1), HORIZONTAL_ALIGNMENT_RIGHT, width, label_px, Color(color, alpha * 0.76))
-	var status := pod_status(pod.state)
-	var status_font := Fonts.medium()
-	var status_y := mid_y + roundf(h * 0.17)
-	var status_w := status_font.get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1, label_px).x
-	var point := Vector2(front + label_px * 0.33, status_y)
-	draw_indicator(point, pod, label_px * 0.32, Color(color, alpha))
-	draw_string(status_font, Vector2(front + label_px, status_y + baseline(status_font, label_px)), status, HORIZONTAL_ALIGNMENT_LEFT, width - label_px, label_px, Color(color, alpha))
-	var duration := "%.1f s" % pod.duration if pod.duration >= 0.10 else "<0.1 s"
-	var duration_w := font.get_string_size(duration, HORIZONTAL_ALIGNMENT_LEFT, -1, label_px).x
-	if duration_w + status_w + 2.0 * label_px < width:
-		var gap_start := front - origin.x + status_w + label_px * 1.72
-		var gap_end := rect.size.x - pad - duration_w - label_px * 0.72
-		if gap_end - gap_start >= label_px * 3.1:
-			projection.set_trace(pod.slot, gap_start, gap_end)
-		draw_string(font, Vector2(front, status_y + baseline(font, label_px)), duration, HORIZONTAL_ALIGNMENT_RIGHT, width, label_px, Color(Colors.secondary_text, alpha))
+		DeckReadout.draw_docked(self, pod, folded, Color(color, presence), mark, edge)
+	elif edge > 0 and progress > 0.42:
+		var latch := smoothstep(0.42, 0.88, progress)
+		var tint := DeckReadout.icon_color(face, color)
+		var scaled := edge * (0.65 + 0.35 * latch) if latch < 1.0 else 0.0
+		draw_icon(face, mark, edge, Color(tint, latch * presence), scaled)
+	var alpha := presence * smoothstep(0.69, 0.98, progress) * (1.0 - smoothstep(0.0, 0.105, folded))
+	if alpha > 0.001:
+		readout.draw_info(self, face, layout.text_rect(pod.slot), Color(color, alpha), progress)
 	pass
 
 
@@ -567,56 +547,6 @@ func draw_indicator(pos: Vector2, pod: ToolPod, r: float, color: Color) -> void:
 	pass
 
 
-## The returning pulse settles into the actual result. Interrupted runs use
-## a stop square, never a successful completion mark.
-func draw_completion_wave() -> void:
-	var opacity := smoothstep(0.48, 0.64, scan_wave)
-	if opacity <= 0.0:
-		return
-	var caption_alpha := smoothstep(0.55, 0.73, scan_wave)
-	if phase == DeckPhase.ENDING and caption_alpha > 0.0:
-		draw_result_caption(caption_alpha)
-	var tint := display_color(outcome)
-	var snap := smoothstep(0.48, 0.77, scan_wave)
-	var radius := maxf(13.0, layout.radius * 0.374) * (1.32 - 0.32 * snap)
-	var center := layout.center
-	draw_glow(center, radius * 2.2, Color(tint, 0.31 * opacity))
-	draw_circle(center, radius, Color(palette_fill.lerp(tint, 0.105), opacity * 0.97), true, -1, true)
-	draw_arc(center, radius * 0.87, 0.0, TAU, 96, Color(tint, opacity * 0.29), 1.0, true)
-	draw_arc(center, radius, 0.0, TAU, 96, Color(tint, opacity * 0.91), 1.4, true)
-	draw_arc(center, radius * 1.18, 0.0, TAU, 96, Color(tint, opacity * 0.27), 1.0, true)
-	for index in 4:
-		var angle := index * TAU * 0.25 - (1.0 - snap) * 1.44
-		draw_arc(center, radius * 1.18, angle - 0.28, angle + 0.28, 24, Color(tint, opacity * 0.92), 2.5, true)
-		var dot := center + Vector2.from_angle(angle) * radius * 1.18
-		draw_glow(dot, radius * 0.36, Color(tint, opacity))
-		draw_circle(dot, maxf(1.0, radius * 0.033), Color(Colors.primary_text, opacity), true, -1.0, true)
-	var t := smoothstep(0.54, 0.75, scan_wave)
-	var width := maxf(2.0, radius * 0.091)
-	var color := Color(tint.lerp(Colors.primary_text, 0.41), opacity)
-	match outcome:
-		PodState.STOPPED:
-			var extent := Vector2.ONE * (radius * 0.35 * t)
-			draw_rect(Rect2(center - extent, extent * 2.0), color)
-		PodState.FAILED:
-			for side: float in [-1.0, 1.0]:
-				var d := Vector2(side, 1.0) * radius * 0.38 * t
-				draw_line(center - d, center + d, color, width, true)
-		_:
-			var a := center + Vector2(-0.50, 0.0) * radius
-			var b := center + Vector2(-0.13, 0.37) * radius
-			var c := center + Vector2(0.54, -0.33) * radius
-			var first := a.lerp(b, minf(1.0, t * 3.0))
-			var last := b.lerp(c, maxf(0.0, t * 1.5 - 0.5))
-			var tip := last if t > 1.0 / 3.0 else first
-			draw_glow(tip, width * 4.0, Color(tint, opacity * (1.0 - t)))
-			if t > 1.0 / 3.0:
-				draw_polyline(PackedVector2Array([a, b, last]), color, width, true)
-			elif t > 0.0:
-				draw_line(a, first, color, width, true)
-	pass
-
-
 ## True when `target_angle` lies on the forward sweep arc from `previous_angle` to `current_angle` (handles wrap).
 static func radar_crossed_angle(previous_angle: float, current_angle: float, target_angle: float) -> bool:
 	var swept := fposmod(current_angle - previous_angle, TAU)
@@ -636,31 +566,31 @@ func core_status() -> String:
 	if phase == DeckPhase.ENDING:
 		match outcome:
 			PodState.FAILED:
-				return I18n.t("agent.visuals.cat_failed")
+				return I18n.t(ToolVisualDisplay.TASK_FAILED)
 			PodState.STOPPED:
-				return I18n.t("agent.visuals.cat_stopped")
-		return I18n.t("agent.visuals.mission_complete")
+				return I18n.t(ToolVisualDisplay.STOPPED)
+		return I18n.t(ToolVisualDisplay.MISSION_COMPLETE)
 	if active_pod_count() > 0:
-		return I18n.t("agent.visuals.executing")
+		return I18n.t(ToolVisualDisplay.RUNNING)
 	match phase:
 		DeckPhase.REASONING:
-			return I18n.t("agent.visuals.radar_analysis")
+			return I18n.t(ToolVisualDisplay.RADAR_ANALYSIS)
 		DeckPhase.RESPONDING:
-			return I18n.t("agent.visuals.synthesizing")
-	return I18n.t("agent.visuals.system_online")
+			return I18n.t(ToolVisualDisplay.SYNTHESIZING)
+	return I18n.t(ToolVisualDisplay.SYSTEM_ONLINE)
 
 
 static func pod_status(state: int) -> String:
 	match state:
 		PodState.CONNECTING:
-			return I18n.t("agent.visuals.connecting")
+			return I18n.t(ToolVisualDisplay.CONNECTING)
 		PodState.EXECUTING:
-			return I18n.t("agent.visuals.executing")
+			return I18n.t(ToolVisualDisplay.RUNNING)
 		PodState.COMPLETE:
-			return I18n.t("agent.visuals.complete")
+			return I18n.t(ToolVisualDisplay.COMPLETE)
 		PodState.STOPPED:
-			return I18n.t("agent.visuals.cat_stopped")
-	return I18n.t("agent.visuals.failed")
+			return I18n.t(ToolVisualDisplay.STOPPED)
+	return I18n.t(ToolVisualDisplay.FAILED)
 
 
 static func pod_color(state: int) -> Color:

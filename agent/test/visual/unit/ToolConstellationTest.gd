@@ -90,6 +90,94 @@ static func whale_eclipse_and_glide_test() -> void:
 	pass
 
 
+static func shared_visual_status_translations_test() -> void:
+	var original := TranslationServer.get_locale()
+	for language: String in I18nHelper.LOCALE_PATHS:
+		var data := LocaleData.parse_json_file(I18nHelper.LOCALE_PATHS[language].locale_path)
+		var translation := I18n.create_translation(data)
+		TranslationServer.add_translation(translation)
+		TranslationServer.set_locale(data.locale)
+		var hole := SemanticBlackHole.new()
+		hole.tool_status_label = Label.new()
+		hole.on_tool_execution_end(1, "call", ReadTool.NAME, AgentToolResult.ok("ok"))
+		var labels := {
+			"awaiting_tokens": I18n.t(ToolVisualDisplay.AWAITING_TOKENS),
+			"connecting": CyberCommandDeck.pod_status(CyberCommandDeck.PodState.CONNECTING),
+			"executing": I18n.t(ToolVisualDisplay.EXECUTING),
+			"returning": hole.tool_status_label.text,
+			"result_ready": I18n.t(ToolVisualDisplay.RESULT_READY),
+			"clean_slate": I18n.t(ToolVisualDisplay.CLEAN_SLATE),
+			"ok": I18n.t(ToolVisualDisplay.SUCCESS),
+			"error": ContextMemoryRiver.label_for_type(ContextMemoryRiver.StreamType.ERROR),
+			"task_complete": I18n.t(Cat3D.Bubble.LABELS[Cat3D.Mood.CELEBRATE]),
+		}
+		hole.tool_status_label.free()
+		hole.free()
+		var deck := CyberCommandDeck.new()
+		deck.on_agent_start(1)
+		labels["system_online"] = deck.core_status()
+		deck.on_message_update(1, "plan", OpenAiClient.STREAM_KIND_REASONING)
+		labels["radar_analysis"] = deck.core_status()
+		deck.on_message_update(1, "answer", OpenAiClient.STREAM_KIND_CONTENT)
+		labels["synthesizing"] = deck.core_status()
+		deck.phase = CyberCommandDeck.DeckPhase.ENDING
+		labels["mission_complete"] = deck.core_status()
+		deck.outcome = CyberCommandDeck.PodState.FAILED
+		labels["task_failed"] = deck.core_status()
+		deck.free()
+		TranslationServer.remove_translation(translation)
+		TranslationServer.set_locale(original)
+		for key: String in labels:
+			var expected := data.data.get("agent.visuals.status." + key, "") as String
+			assert(not expected.is_empty() and labels[key] == expected, "%s in %s" % [key, language])
+	pass
+
+
+static func shared_visual_tool_translations_test() -> void:
+	var original := TranslationServer.get_locale()
+	var valid := true
+	for language: String in [I18n.ZH, I18n.EN]:
+		var data := LocaleData.parse_json_file(I18nHelper.LOCALE_PATHS[language].locale_path)
+		var translation := I18n.create_translation(data)
+		TranslationServer.add_translation(translation)
+		TranslationServer.set_locale(data.locale)
+		var generic := data.data["agent.visuals.tool"]
+		valid = valid and ToolVisualDisplay.upper_name("") == generic and ToolVisualDisplay.title_name("  ") == generic
+		valid = valid and ToolVisualDisplay.gate_name("") == generic and ToolVisualDisplay.glyph("") == "TO"
+		valid = valid and ContextMemoryRiver.label_for_type(ContextMemoryRiver.StreamType.WEB) == generic
+		var river := ContextMemoryRiver.new()
+		river.on_chat_entry_add(1, ChatEntry.new(ChatEntry.KIND_EXPLORER_TOOL, GrepTool.NAME))
+		river.on_chat_entry_add(1, ChatEntry.new(ChatEntry.KIND_WEB_TOOL, WebFetchTool.NAME))
+		river.on_chat_entry_add(1, ChatEntry.new(ChatEntry.KIND_WEB_RESULT))
+		valid = valid and river.items.size() == 3 and river.items[0].label == data.data["agent.visuals.tools.grep"]
+		valid = valid and river.items[1].label == data.data["agent.visuals.tools.web_fetch"] and river.items[2].label == data.data["agent.visuals.result"]
+		river.free()
+		var statuses := {
+			"running": [CyberCommandDeck.PodState.EXECUTING, Orrery.Tag.TOOL],
+			"complete": [CyberCommandDeck.PodState.COMPLETE, Orrery.Tag.OK],
+			"failed": [CyberCommandDeck.PodState.FAILED, Orrery.Tag.FAIL],
+			"stopped": [CyberCommandDeck.PodState.STOPPED, Orrery.Tag.STOPPED],
+		}
+		for key: String in statuses:
+			var status := data.data.get("agent.visuals.status." + key, "") as String
+			valid = valid and not status.is_empty() and CyberCommandDeck.pod_status(statuses[key][0]) == status
+			valid = valid and Orrery.tag_text(statuses[key][1]) == status.to_upper()
+		for tool: String in ToolVisualDisplay.BUILT_INS:
+			var expected := data.data.get("agent.visuals.tools." + tool, "") as String
+			valid = valid and not expected.is_empty() and ToolVisualDisplay.title_name(tool) == expected
+			valid = valid and ToolVisualDisplay.upper_name(tool) == expected
+			valid = valid and CyberCommandDeck.DeckToolInfo.new(tool, {}).label("") == expected
+			if language == I18n.ZH:
+				valid = valid and ToolVisualDisplay.gate_name(tool) == expected
+		valid = valid and ToolVisualDisplay.title_name("limit") == "Limit"
+		valid = valid and ToolVisualDisplay.upper_name("mcp__demo__read") == "MCP DEMO READ"
+		valid = valid and ToolVisualDisplay.glyph(ReadTool.NAME) == "R"
+		TranslationServer.remove_translation(translation)
+	TranslationServer.set_locale(original)
+	assert(valid)
+	pass
+
+
 static func node_and_labels_test() -> void:
 	var node := ToolConstellation.make_node("call-1", "web_search", {"query": "Godot"}, 0)
 	assert(node.id == "call-1")

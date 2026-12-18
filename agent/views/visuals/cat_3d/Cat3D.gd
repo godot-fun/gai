@@ -324,7 +324,7 @@ func bubble_detail(status: Actor.Mood, tool: String) -> String:
 	if status not in [Mood.PRESS, Mood.WAIT]:
 		return tool
 	if active_tools.size() > 1:
-		var label := I18n.t("agent.visuals.cat_parallel")
+		var label := I18n.t(ToolVisualDisplay.PARALLEL_TOOLS)
 		return label % active_tools.size() if label.contains("%d") else "×%d" % active_tools.size()
 	if rapid_count >= 3 and elapsed < burst_until:
 		return ""

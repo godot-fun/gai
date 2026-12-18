@@ -4,6 +4,7 @@ render_mode unshaded, blend_premul_alpha;
 #include "deck.gdshaderinc"
 #include "perspective.gdshaderinc"
 #include "lens.gdshaderinc"
+#include "formation.gdshaderinc"
 #include "atmosphere.gdshaderinc"
 #include "orbit.gdshaderinc"
 #include "echo.gdshaderinc"
@@ -19,7 +20,12 @@ uniform mat3 orientation;
 uniform vec2 view_span;
 uniform float phase_wave;
 uniform float reveal;
-uniform float surface_scan;
+uniform float finale;
+uniform vec3 outcome_color : source_color;
+uniform float departure;
+uniform int mark;
+
+#include "iris.gdshaderinc"
 uniform float rows;
 uniform float closing;
 
@@ -35,7 +41,7 @@ void vertex() {
 	blue_pilot = pilot_position(true);
 	amber_image = beacon_image(amber_pilot);
 	blue_image = beacon_image(blue_pilot);
-	orbital_light = smoothstep(0.56, 1.0, reveal);
+	orbital_light = smoothstep(0.44, 0.96, reveal) * (1.0 - smoothstep(0.49, 0.72, finale));
 	if (flyby) {
 		orbital_light *= smoothstep(0.93, 3.25, elapsed);
 	}
@@ -106,7 +112,41 @@ vec4 planet(vec2 p, float r, float d) {
 	vec4 sky = atmosphere(ray, impact, cover);
 	light = (bank.rgb + light * (1.0 - bank.a)) * (1.0 - 0.86 * sky.a);
 	light += sky.rgb * (0.28 + 0.96 * metering.y) + airglow(p, r);
+	if (reveal < 0.86) {
+		// Light skims the rim first. A luminous crest travels around the
+		// curvature and leaves the city lights visible through its wake.
+		vec3 site = normalize(shell_hit(ray, impact, 1.0));
+		float arc = dawn_distance(site);
+		float arrival = dawn_angle(reveal) - arc;
+		float facing = max(0.0, -dot(site, ray));
+		float front = smoothstep(-0.24, 0.22, arrival);
+		float horizon = bell((r - 1.0) * 19.0) * smoothstep(-0.51, 0.31, arrival + 0.93 * reveal);
+		float heat = bell((reveal - 0.16) * 5.8);
+		vec3 local = transpose(orientation) * site;
+		vec2 uv = geo_uv(local);
+		float lod = max(0.0, log2(526.0 / radius_px));
+		float city = textureLod(night_lights, uv, lod).r;
+		float land = textureLod(coast, uv, max(0.0, lod - 1.0)).r;
+		float relief = textureLod(terrain_height, uv, lod).r;
+		float coast_flash = bell((land - 0.50) * 31.0) * (0.49 + 0.51 * smoothstep(0.018, 0.069, city));
+		float width = max(0.0032, 0.84 / max(1.0, radius_px * facing));
+		float core = bell((arrival - relief * 0.14) / width);
+		float crest = bell(arrival * 15.0);
+		float wake = bell((arrival - 0.084) * 6.8);
+		float brightness = smoothstep(0.0, 0.18, reveal) * (1.0 - smoothstep(0.38, 0.71, reveal));
+		vec3 frost = mix(cold, beam, 0.65);
+		vec3 gold = mix(sun_color(), vec3(1.0), 0.52);
+		vec3 hue = mix(frost, gold, heat);
+		float night = 0.11 + 0.269 * smoothstep(0.013, 0.24, reveal);
+		light *= max(horizon, mix(night, 1.0, front));
+		light += cold * 0.11 * bell((r - 1.0) * 75.0) * (1.0 - front);
+		float gleam = (coast_flash * 0.45 + relief * 0.69 + city * 1.43) * crest;
+		light += hue * (0.09 * crest + 0.041 * wake + gleam) * brightness * cover;
+		light += mix(hue, vec3(1.0), 0.52) * (0.094 + 0.24 * land) * core * brightness * cover * smoothstep(0.05, 0.38, facing);
+		light += gold * horizon * (0.98 * heat * bell(arc * 2.38) + brightness * crest * 0.32);
+	}
 	if (light_theme) {
+		light += cold * cover * (0.067 + 0.091 * bell((r - 0.98) * 9.0)) * (1.0 - smoothstep(0.28, 0.86, reveal));
 		vec4 ink = expose(light * 0.95);
 		vec3 paper = mix(vec3(0.966, 0.985, 1.0), cold, 0.073);
 		return ink + vec4(paper, 1.0) * (1.0 - ink.a) * cover;
@@ -163,7 +203,8 @@ void fragment() {
 		result = planet(p, r, d);
 	}
 	if (!flyby && r > 1.0 && r < 1.48) {
-		vec4 scale = expose(instrument(p, r, angle)) * smoothstep(0.32, 0.98, reveal);
+		float dial = smoothstep(0.56, 1.0, reveal) * (1.0 - smoothstep(0.05, 0.39, finale));
+		vec4 scale = expose(instrument(p, r, angle)) * dial;
 		result += scale * (1.0 - result.a * 0.89);
 	}
 	if (wave_limit > 0 && r < 1.5) {
@@ -180,19 +221,13 @@ void fragment() {
 		result.rgb += trace.rgb - result.rgb * trace.a * (light_theme ? 1.0 : 0.36);
 		result.a += trace.a * (1.0 - result.a);
 	}
-	if (reveal > 0.46) {
+	if (solar_disc.w > 0.0) {
 		vec4 flare = expose(film_response(solar_glare(p) + lens_reflection(p))) * smoothstep(0.46, 0.84, reveal);
 		result.rgb += flare.rgb * (1.0 - result.rgb);
 		result.a += flare.a * (1.0 - result.a);
 	}
-	float y = p.y - surface_scan;
-	float opacity = smoothstep(-0.07, 0.04, y);
-	if (reveal < 0.98) {
-		float edge = 1.0 - smoothstep(0.96, 1.38, r);
-		float seed = hash21(vec2(floor(p.x * 154.0), 0.3));
-		float spark = bell((y + 0.088 * seed) * 21.0) * seed * seed;
-		float flash = (bell(y * 75.0) * 0.88 + 0.44 * bell(y * 13.0) + spark) * edge;
-		result += expose(mix(beam, vec3(1.0), 0.4 * spark) * flash);
+	if (!flyby && finale > 0.0) {
+		result = finish_lens(result, p, r);
 	}
-	COLOR = result * opacity * (1.0 - closing) * COLOR.a;
+	COLOR = result * COLOR.a;
 }

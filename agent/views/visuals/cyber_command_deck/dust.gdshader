@@ -49,10 +49,10 @@ vec3 drifting_orbit(float group, vec3 seed, float t) {
 	float orbit = 1.16 + 0.46 * seed.y * seed.y + 0.29 * seed.z * seed.z;
 	float clock = orbit_clock + t;
 	float velocity = (0.79 + 0.17 * seed.z) / (orbit * sqrt(orbit));
-	float a = TAU * seed.x + clock * velocity;
+	float a = TAU * seed.x + clock * velocity + orbit_view.z;
 	float pitch = 0.155 + 0.28 * seed.z + 0.076 * sin(3.0 * a - clock * 0.43);
 	float tilt = axis + 0.14 * sin(0.29 * clock + group * 2.5) + 0.22 * (seed.y - 0.5);
-	vec3 point = orbit_position(a, tilt, pitch, orbit);
+	vec3 point = orbit_position(a, tilt + orbit_view.x, pitch + orbit_view.y, orbit);
 	return point + (0.018 + 0.039 * seed.z) * eddy(point, clock);
 }
 
@@ -157,7 +157,8 @@ void vertex() {
 	}
 	vec2 p = project_point(q);
 	float r = length(p);
-	float gate = smoothstep(0.53, 0.94, reveal) * (1.0 - smoothstep(0.0, 0.79, closing));
+	float fade = pilot && !flyby ? smoothstep(0.93, 1.0, closing) : smoothstep(0.0, 0.79, closing);
+	float gate = smoothstep(0.53, 0.94, reveal) * (1.0 - fade);
 	gate *= 1.0 - smoothstep(2.11, 3.08, r);
 	gate *= 1.0 - smoothstep(1.16, 1.94, abs(p.y));
 	gate *= globe_visibility(q, p, radius_px * (pilot ? 0.28 : 1.0));

@@ -6,6 +6,10 @@ const Director := preload("ShibaDirector.gd")
 const Motion := Director.Motion
 const Action := Director.Action
 const Work := Director.Work
+const SHARED_LABELS := {
+	"queued": "agent.visuals.queued_count", "progress": "agent.visuals.run_progress",
+	"parallel": ToolVisualDisplay.PARALLEL_TOOLS, "files": "agent.visuals.files_changed",
+}
 const TOOLS := {
 	Work.READ: "read", Work.PHOTO: "photo", Work.SEARCH: "search", Work.WEB: "web",
 	Work.WRITE: "write", Work.ERASE: "erase", Work.COMMAND: "command", Work.TOOL: "tool",
@@ -21,6 +25,7 @@ const STATUS_HEIGHT := ControlSize.XL
 const COMPACT_EDGE := 152.0
 
 var cue := ""
+var tool_id := ""
 var detail := ""
 var clock := 0.0
 var since := 0.0
@@ -62,6 +67,7 @@ func fit(square: Vector2, area: Vector2) -> void:
 ## Measure once before posing. The width of the actual localized label
 ## sets the distance between the wrists. Work and long labels stay overhead.
 func prepare(d: Director, time: float, report: bool, can_hold: bool) -> void:
+	var old_tool := tool_id
 	var old_detail := detail
 	var old_counts := counts
 	var was_below := below
@@ -86,7 +92,7 @@ func prepare(d: Director, time: float, report: bool, can_hold: bool) -> void:
 		cue = next
 	visible = not cue.is_empty() and size.x > 0.0
 	var measure := changed or was_below != below or old_detail != detail or (cue == "progress" and counts != old_counts)
-	measure = measure or locale != TranslationServer.get_locale()
+	measure = measure or old_tool != tool_id or locale != TranslationServer.get_locale()
 	if visible and measure:
 		locale = TranslationServer.get_locale()
 		measure_caption()
@@ -164,6 +170,7 @@ func present(face: Vector2, ears: Array[MeshInstance3D], camera: Camera3D) -> vo
 ## Keep a retry distinct from a normal tool and a normal tool success
 ## distinct from the end of the whole run. Never display arguments or output.
 func describe(d: Director, report: bool) -> String:
+	tool_id = ""
 	detail = ""
 	if d.ending != Action.SIT:
 		match d.ending:
@@ -195,6 +202,7 @@ func describe(d: Director, report: bool) -> String:
 		var seconds := floori(d.time - d.focus.started)
 		if seconds >= 5:
 			detail = "%02d:%02d" % [floori(seconds/60.0), seconds % 60]
+		tool_id = d.focus.name
 		return TOOLS[d.focus.work]
 	if action == Action.NOD:
 		return "ok"
@@ -210,8 +218,15 @@ func describe(d: Director, report: bool) -> String:
 
 
 func caption() -> String:
+	if cue == "ok":
+		return I18n.t(ToolVisualDisplay.COMPLETE)
+	if cue == "oops":
+		return I18n.t(ToolVisualDisplay.FAILED)
+	var tool := ToolVisualDisplay.localized_name(tool_id)
+	if not tool.is_empty():
+		return tool
 	var label := "files" if cue == "deliver" and not detail.is_empty() else cue
-	var key := "agent.visuals.shiba." + label
+	var key: String = SHARED_LABELS.get(label, "agent.visuals.shiba." + label)
 	var translated := I18n.t(key)
 	if translated == key:
 		return ""

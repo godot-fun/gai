@@ -422,7 +422,7 @@ func draw_ring_flashes(center: Vector2, r1: float, r2: float, step: float) -> vo
 
 func draw_labels() -> void:
 	var ts := orrery.text_size()
-	var summary := StringUtils.format(I18n.t("agent.visuals.orrery_summary"), orrery.finished_tools(), orrery.tool_total, orrery.running_tools())
+	var summary := StringUtils.format(I18n.t("agent.visuals.tool_summary"), orrery.finished_tools(), orrery.tool_total, orrery.running_tools())
 	Orrery.mono_right(self, Vector2(size.x - ts, size.y - ts * 0.6), summary, ts, orrery.ink(0.75))
 	# Live indicator with a level slider tracking stream energy.
 	var level := clampf(maxf(orrery.reasoning_energy, orrery.content_energy) + orrery.tool_energy * 0.3, 0.0, 1.0)

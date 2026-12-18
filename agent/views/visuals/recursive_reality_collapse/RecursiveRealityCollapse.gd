@@ -106,7 +106,7 @@ func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
 func on_tool_execution_start(_session_id: int, _tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
 	target_depth = minf(MAX_DEPTH, maxf(target_depth, depth) + 1.15)
 	event_energy = combine_energy(event_energy, 0.88)
-	spawn_text_echo(tool_name.to_upper(), "tool")
+	spawn_text_echo(ToolVisualDisplay.localized_name(tool_name, tool_name.to_upper()), "tool")
 	pass
 
 

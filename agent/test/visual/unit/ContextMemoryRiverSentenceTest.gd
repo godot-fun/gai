@@ -12,6 +12,17 @@ static func source_entries_use_type_labels_test() -> void:
 	pass
 
 
+static func tool_results_keep_result_labels_even_when_titled_like_a_tool_test() -> void:
+	var effect := ContextMemoryRiver.new()
+	for kind: String in [ChatEntry.KIND_RESULT, ChatEntry.KIND_WEB_RESULT]:
+		effect.on_chat_entry_add(1, ChatEntry.new(kind, ReadTool.NAME, "private body"))
+		assert(effect.items[-1].label == I18n.t("agent.visuals.result"))
+	assert(effect.items[0].stream_type == ContextMemoryRiver.StreamType.TOOL)
+	assert(effect.items[1].stream_type == ContextMemoryRiver.StreamType.WEB)
+	effect.free()
+	pass
+
+
 static func streamed_entries_wait_for_transcript_cursor_test() -> void:
 	var effect := ContextMemoryRiver.new()
 	var thinking := ChatEntry.new(ChatEntry.KIND_THINKING, ChatEntry.TITLE_THINKING, "follow")

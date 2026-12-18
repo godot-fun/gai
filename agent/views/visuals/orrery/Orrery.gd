@@ -1,14 +1,17 @@
 class_name Orrery
 extends VisualEffect
 
-enum Tag { RUN, TURN, THINK, WRITE, TOOL, OK, FAIL }
+enum Tag { RUN, TURN, THINK, WRITE, TOOL, OK, FAIL, STOPPED }
 
 ## Section titles of the ring tile's eight run panels, in tile order.
 const PANEL_TITLES: Array[String] = [
-	"agent.visuals.orrery_feed", "agent.visuals.orrery_solver", "agent.visuals.orrery_workspace", "agent.visuals.orrery_field",
-	"agent.visuals.orrery_matrix", "agent.visuals.orrery_buffer", "agent.visuals.orrery_dispatch_panel", "agent.visuals.orrery_index",
+	"agent.visuals.run_feed", "agent.visuals.orrery.solver", "agent.visuals.tool_workspace", "agent.visuals.orrery.field",
+	"agent.visuals.orrery.matrix", "agent.visuals.orrery.buffer", "agent.visuals.orrery.dispatch_panel", "agent.visuals.orrery.index",
 ]
-const TAG_TEXTS: Array[String] = ["RUN", "TURN", "THINK", "WRITE", "TOOL", "OK", "FAIL"]
+const TAG_KEYS: Array[String] = [
+	"agent.visuals.mission", "common.run", "agent.visuals.thought", "agent.visuals.answer",
+	ToolVisualDisplay.RUNNING, ToolVisualDisplay.COMPLETE, ToolVisualDisplay.FAILED, ToolVisualDisplay.STOPPED,
+]
 const MONO_FONT_NAMES: Array[String] = ["JetBrains Mono", "Cascadia Mono", "Consolas", "SF Mono", "Menlo", "DejaVu Sans Mono", "monospace"]
 ## Hub x, disc radius, and ring thickness as fractions of stage height at zoom 1.
 const HUB_X_RATIO := 0.3
@@ -59,6 +62,18 @@ class FeedLine extends RefCounted:
 	var serial: int = 0
 	var tag: int = Tag.RUN
 	var text: String = ""
+	var tool: ToolTrack
+
+	## Keep history in the current language without translating streamed content.
+	func display_text() -> String:
+		if tool != null:
+			return (Orrery.display_name(tool.name) + " " + text).strip_edges()
+		match tag:
+			Tag.RUN:
+				return StringUtils.format(I18n.t("agent.visuals.session"), text)
+			Tag.TURN:
+				return StringUtils.format(I18n.t("agent.visuals.turn"), text)
+		return text
 
 
 class ToolTrack extends RefCounted:
@@ -67,13 +82,13 @@ class ToolTrack extends RefCounted:
 	var detail: String = ""
 	var started: float = 0.0
 	var finished: float = -1.0
-	var failed: bool = false
+	var state := Tag.TOOL
 
 	func is_running() -> bool:
-		return finished < 0.0
+		return state == Tag.TOOL
 
 	func seconds(now: float) -> float:
-		return (now if finished < 0.0 else finished) - started
+		return (now if is_running() else finished) - started
 
 
 ## A light point gliding along one web curve. Modes: 0 steady, 1 surges with `beat_env`, 2 accelerates.
@@ -244,21 +259,25 @@ func on_agent_start(p_session_id: int) -> void:
 	beat_env = 0.0
 	zoom = ZOOM_MIN
 	reset_buffers()
-	push_feed(Tag.RUN, StringUtils.format(I18n.t("agent.visuals.orrery_session"), session_id))
+	push_feed(Tag.RUN, str(session_id))
 	pass
 
 
 func on_agent_end(_session_id: int, error_message: String) -> void:
 	flush_snippet()
-	var failed := StringUtils.is_not_blank(error_message)
+	var outcome := Tag.OK
+	if is_user_stop(error_message):
+		outcome = Tag.STOPPED
+	elif StringUtils.is_not_blank(error_message):
+		outcome = Tag.FAIL
 	for track: ToolTrack in tracks:
 		if track.is_running():
-			finish_track(track, failed)
-	if failed:
+			finish_track(track, outcome)
+	if outcome == Tag.FAIL:
 		error_flash = 1.0
 		push_feed(Tag.FAIL, clean_text(error_message))
 	else:
-		push_feed(Tag.RUN, "CLOSED " + format_clock(clock))
+		push_feed(outcome, format_clock(clock))
 	ending = true
 	end_progress = 0.0
 	if not is_inside_tree():
@@ -276,7 +295,7 @@ func on_turn_start(_session_id: int) -> void:
 	for _index in range(6):
 		spawn_comet(rng.randf_range(-1.0, 1.0) * visible_half_angle() * 0.85, rng.randf() < 0.6)
 	flush_snippet()
-	push_feed(Tag.TURN, "TURN %02d" % turn_count)
+	push_feed(Tag.TURN, "%02d" % turn_count)
 	pass
 
 
@@ -337,7 +356,7 @@ func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: 
 		tracks.erase(track_by_id[tool_call_id])
 	var track := ToolTrack.new()
 	track.id = tool_call_id
-	track.name = display_name(tool_name)
+	track.name = tool_name
 	track.detail = compact_args(args)
 	track.started = clock
 	tracks.append(track)
@@ -353,7 +372,7 @@ func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: 
 	for _index in range(4):
 		spawn_comet(tool_angle(track.name) + rng.randf_range(-0.04, 0.04), false)
 	flush_snippet()
-	push_feed(Tag.TOOL, (track.name + " " + track.detail).strip_edges())
+	push_feed(Tag.TOOL, track.detail, track)
 	pass
 
 
@@ -362,21 +381,21 @@ func on_tool_execution_end(_session_id: int, tool_call_id: String, _tool_name: S
 		return
 	var track: ToolTrack = track_by_id[tool_call_id]
 	if track.is_running():
-		finish_track(track, result.is_error)
+		finish_track(track, Tag.FAIL if result.is_error else Tag.OK)
 	pass
 
 
-func finish_track(track: ToolTrack, failed: bool) -> void:
+func finish_track(track: ToolTrack, outcome: Tag) -> void:
 	track.finished = clock
-	track.failed = failed
+	track.state = outcome
 	tool_energy = 1.0
-	if failed:
+	if outcome == Tag.FAIL:
 		tool_failed += 1
 		error_flash = 1.0
 		var stat: Vector2i = tool_stats.get(track.name, Vector2i.ZERO)
 		tool_stats[track.name] = stat + Vector2i(0, 1)
 		spawn_pulse(tool_angle(track.name), 2)
-	push_feed(Tag.FAIL if failed else Tag.OK, "%s %.1fs" % [track.name, track.seconds(clock)])
+	push_feed(outcome, "%.1fs" % track.seconds(clock), track)
 	pass
 
 
@@ -395,14 +414,15 @@ func trim_tracks() -> void:
 	pass
 
 
-func push_feed(tag: int, text: String) -> void:
-	if text.is_empty():
+func push_feed(tag: int, text: String, tool: ToolTrack = null) -> void:
+	if text.is_empty() and tool == null:
 		return
 	var line := FeedLine.new()
 	feed_serial += 1
 	line.serial = feed_serial
 	line.tag = tag
 	line.text = text
+	line.tool = tool
 	feed.append(line)
 	while feed.size() > FEED_LIMIT:
 		feed.remove_at(0)
@@ -588,14 +608,14 @@ func ranked_tools() -> Array[String]:
 
 func phase_key() -> String:
 	if ending:
-		return "agent.visuals.orrery_closing"
+		return ToolVisualDisplay.CLOSING
 	if running_tools() > 0:
-		return "agent.visuals.orrery_dispatch"
+		return ToolVisualDisplay.TOOL_DISPATCH
 	if reasoning_energy + content_energy < 0.02:
-		return "agent.visuals.orrery_idle"
+		return ToolVisualDisplay.IDLE
 	if last_stream_kind == OpenAiClient.STREAM_KIND_REASONING:
-		return "agent.visuals.orrery_reasoning"
-	return "agent.visuals.orrery_writing"
+		return "agent.visuals.reasoning_paths"
+	return ToolVisualDisplay.RESPONDING
 
 
 func reset_buffers() -> void:
@@ -761,7 +781,9 @@ static func clip_text(text: String, max_chars: int) -> String:
 
 
 static func display_name(tool_name: String) -> String:
-	return tool_name if StringUtils.is_not_blank(tool_name) else "tool"
+	if StringUtils.is_blank(tool_name):
+		return ToolVisualDisplay.generic_name()
+	return ToolVisualDisplay.localized_name(tool_name, tool_name)
 
 
 ## First two arguments as `key=value`, single-line and clipped for a terminal row.
@@ -823,6 +845,10 @@ func sync_palette() -> void:
 	palette_lime = VisualColor.appearance_color(Color(0.84, 0.9, 0.5), 0.0, 1.0, 1.0)
 	palette_error = Colors.error
 	pass
+
+
+static func tag_text(tag: int) -> String:
+	return I18n.t(TAG_KEYS[tag]).to_upper()
 
 
 func tag_color(tag: int) -> Color:

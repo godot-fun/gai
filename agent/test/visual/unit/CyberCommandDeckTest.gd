@@ -209,6 +209,92 @@ func long_title_refits_after_resize_test() -> void:
 	pass
 
 
+func action_subjects_follow_the_tool_schema_test() -> void:
+	var file := CyberCommandDeck.DeckToolInfo.new(ReadTool.NAME, {"path": "C:\\team\\private\\地图.gd"})
+	assert(file.subject == "地图.gd" and file.action_key.ends_with(".read"))
+	var folder := CyberCommandDeck.DeckToolInfo.new(ListDirTool.NAME, {"path": "res://agent/views/visuals/"})
+	assert(folder.subject == "visuals")
+	assert(CyberCommandDeck.DeckToolInfo.new(ListDirTool.NAME, {}).subject_key.ends_with(".workspace"))
+	assert(CyberCommandDeck.DeckToolInfo.new(EditTool.NAME, {"path": 17}).subject.is_empty())
+	var grep := CyberCommandDeck.DeckToolInfo.new(GrepTool.NAME, {"glob": "res://**/*.gd", "pattern": "hidden data"})
+	assert(grep.subject == "*.gd")
+	var search := CyberCommandDeck.DeckToolInfo.new(WebSearchTool.NAME, {"query": "private", "max_results": 800.0})
+	assert(search.quantity == WebSearchTool.MAX_RESULTS_CAP and search.subject.is_empty())
+	var steps := CyberCommandDeck.DeckToolInfo.new(BrowserActTool.NAME, {"steps": [{"text": "private"}, {"action": "press"}]})
+	assert(steps.quantity == 2 and steps.subject_key.ends_with(".steps") and steps.subject.is_empty())
+	var mcp := CyberCommandDeck.DeckToolInfo.new("mcp__demo__lookup_documentation", {"token": "hidden"})
+	assert(mcp.label("") == "Lookup Documentation" and mcp.context() == "MCP  /  demo")
+	var unknown := CyberCommandDeck.DeckToolInfo.new("third_party", {"path": "private.txt"})
+	assert(unknown.label("THIRD PARTY") == "THIRD PARTY" and unknown.context().is_empty())
+	pass
+
+
+func overlay_omits_shell_arguments_and_url_credentials_test() -> void:
+	var command := CyberCommandDeck.DeckToolInfo.new(BashTool.NAME, {"command": "C:\\bin\\git.exe clone private"})
+	assert(command.subject == "git.exe")
+	for unsafe: String in ["TOKEN=secret run", "echo;secret", "\"name with spaces\"", "curl\tsecret", "$token", "git\nprivate"]:
+		assert(CyberCommandDeck.DeckToolInfo.program(unsafe).is_empty())
+	var link := "https://alice:secret@Example.org:6543/path/to/file?token=secret#fragment"
+	var page := CyberCommandDeck.DeckToolInfo.new(BrowserOpenTool.NAME, {"url": link})
+	assert(page.subject == "example.org")
+	assert(CyberCommandDeck.DeckToolInfo.hostname("http://[::1]:8000/#fragment") == "[::1]")
+	assert(CyberCommandDeck.DeckToolInfo.hostname("https://docs.example?name=hidden") == "docs.example")
+	for url: String in ["file://private", "data:text/plain,secret", "https://bad\\@private", "https://not a host", "https://"]:
+		assert(CyberCommandDeck.DeckToolInfo.hostname(url).is_empty())
+	assert(CyberCommandDeck.DeckToolInfo.leaf(link).is_empty())
+	assert(CyberCommandDeck.DeckToolInfo.leaf("safe\u202efdp.exe").is_empty())
+	assert(CyberCommandDeck.DeckToolInfo.leaf("name\nsecret").is_empty())
+	pass
+
+
+func display_only_uses_file_result_metadata_test() -> void:
+	var deck := CyberCommandDeck.new()
+	deck.on_tool_execution_start(1, "a", WriteTool.NAME, {"path": "draft.gd"})
+	deck.on_tool_execution_start(2, "a", EditTool.NAME, {})
+	var details := AgentToolResult.ui_file_change_details(42, 6, "res://private/draft.gd", "private")
+	deck.on_tool_execution_end(1, "a", WriteTool.NAME, AgentToolResult.ok("private body", details))
+	var edit := AgentToolResult.ui_file_details("res://other/file.gd", "old string not found")
+	deck.on_tool_execution_end(2, "a", EditTool.NAME, AgentToolResult.error("private", edit))
+	var a := deck.pods[0].info
+	var b := deck.pods[1].info
+	assert(a.subject == "draft.gd" and a.added == "+42" and a.removed == "−6")
+	assert(b.subject == "file.gd" and b.problem_key.ends_with(".no_match"))
+	assert(a.problem_key.is_empty() and b.added.is_empty() and b.removed.is_empty())
+	deck.on_tool_execution_start(1, "a", WriteTool.NAME, {"path": "other.gd"})
+	assert(deck.pods[0].info.subject == "other.gd" and deck.pods[0].info.added.is_empty())
+	deck.on_tool_execution_end(1, "a", WriteTool.NAME, AgentToolResult.error("private", details))
+	assert(deck.pods[0].info.added.is_empty() and deck.pods[0].info.problem_key.is_empty())
+	assert(deck.pods[0].info.subject == "other.gd")
+	deck.free()
+	pass
+
+
+func mixed_script_filenames_keep_their_extension_test() -> void:
+	var row := CyberCommandDeck.DeckToolInfo.Line.new()
+	var name := "Atmosphere_极光效果_high_resolution_surface_light.gdshader"
+	var face := Fonts.code()
+	var px := Typography.LABEL_MEDIUM
+	var clipped := row.fit(name, face, px, 180, true)
+	assert(clipped.contains("…") and clipped.begins_with("A") and clipped.ends_with(".gdshader"))
+	assert(row.measure(clipped) <= 180)
+	assert(row.fit(name, face, px, 180, false).ends_with("…"))
+	assert(row.fit(name, face, px, 1200, true) == name)
+	var mixed := "地球轨道与大气层-AtmosphericPerspective-2026.gdshader"
+	assert(row.fit(mixed, face, px, 144, true).ends_with(".gdshader"))
+	assert(row.fit(name, face, px, 2, true).is_empty())
+	pass
+
+
+func duration_precision_and_long_calls_test() -> void:
+	assert(CyberCommandDeck.DeckReadout.time_text(0.0) == "<1 ms")
+	assert(CyberCommandDeck.DeckReadout.time_text(0.031) == "31 ms")
+	assert(CyberCommandDeck.DeckReadout.time_text(0.701, true) == "0.7 s")
+	assert(CyberCommandDeck.DeckReadout.time_text(59.99) == "1:00")
+	assert(CyberCommandDeck.DeckReadout.time_text(69.4) == "1:09")
+	assert(CyberCommandDeck.DeckReadout.time_text(3671.6) == "1:01:11")
+	pass
+
+
 func interrupted_outro_does_not_hide_a_new_run_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var stage := SubViewport.new()
@@ -256,6 +342,92 @@ func repeated_call_id_reuses_its_panel_test() -> void:
 	assert(deck.pods[0].pending_state == CyberCommandDeck.PodState.NONE)
 	deck.on_tool_execution_end(1, "call", "write", AgentToolResult.ok("ok"))
 	assert(deck.pods[0].pending_state == CyberCommandDeck.PodState.COMPLETE)
+	deck.free()
+	pass
+
+
+func occupied_panel_hands_off_without_cutting_the_link_test() -> void:
+	var deck := CyberCommandDeck.new()
+	for i in CyberCommandDeck.MAX_PODS:
+		deck.on_tool_execution_start(1, str(i), "read", {"path": "old.gd"})
+	deck._process(CyberCommandDeck.CONNECT_SECONDS + 0.06)
+	var first := deck.pods[0]
+	deck.on_tool_execution_start(2, "new", "write", {"path": "new.gd"})
+	deck.on_tool_execution_end(1, "0", "read", AgentToolResult.error("late result"))
+	var incoming := deck.pods[0]
+	assert(incoming.reuse and incoming.previous_face == first)
+	assert(incoming.info.context() == "new.gd" and incoming.pending_state == CyberCommandDeck.PodState.NONE)
+	deck._process(CyberCommandDeck.LINK_SECONDS * 0.5)
+	var motion := CyberCommandDeck.link_motion(incoming, 0.0)
+	assert(motion.r == 0.5 and motion.a == 1.0)
+	deck._process(CyberCommandDeck.LINK_SECONDS * 0.5)
+	assert(incoming.previous_face == null)
+	deck._process(CyberCommandDeck.CONNECT_SECONDS)
+	assert(not incoming.reuse and incoming.state == CyberCommandDeck.PodState.EXECUTING)
+	deck.free()
+	pass
+
+
+func immediate_result_freezes_elapsed_time_test() -> void:
+	var deck := CyberCommandDeck.new()
+	deck.on_tool_execution_start(1, "a", "read", {})
+	var pod := deck.pods[0]
+	pod.started_usec -= 12500
+	deck.on_tool_execution_end(1, "a", "read", AgentToolResult.ok("ok"))
+	var measured := pod.duration
+	assert(measured >= 0.012)
+	deck._process(CyberCommandDeck.CONNECT_SECONDS + CyberCommandDeck.MIN_EXECUTION_SECONDS + 0.1)
+	assert(pod.state == CyberCommandDeck.PodState.COMPLETE and pod.duration == measured)
+	deck.free()
+	pass
+
+
+func panel_content_clearance_test() -> void:
+	var deck := CyberCommandDeck.new()
+	var layout := deck.layout
+	for view: Vector2 in [Vector2(280, 220), Vector2(320, 600), Vector2(432, 900), Vector2(630, 580), Vector2(1024, 768), Vector2(1366, 768), Vector2(1920, 1080), Vector2(3840, 2160)]:
+		layout.fit(view)
+		var inset := layout.icon_inset()
+		deck.readout.fit(layout.text_rect(0).size)
+		assert(deck.readout.title_width > 0 and deck.readout.title_width + deck.readout.status_width < deck.readout.bounds.x)
+		for slot in CyberCommandDeck.MAX_PODS:
+			var panel := layout.rects[slot]
+			var text := layout.text_rect(slot)
+			assert(panel.encloses(text) and text.size == deck.readout.bounds)
+			var dial := layout.icon_position(slot)
+			if inset == 0.0:
+				assert(dial == layout.paths[slot][-1])
+				continue
+			var ring := Vector2.ONE * inset * 0.86
+			var disc := Rect2(dial - ring, ring * 2.0)
+			assert(panel.encloses(disc) and not text.intersects(disc))
+			assert((slot % 2 == 0) == (dial.x > text.get_center().x))
+	deck.free()
+	pass
+
+
+func instrument_batches_reset_on_replay_test() -> void:
+	var deck := projection_fixture()
+	deck.on_tool_execution_start(1, "a", "read", {})
+	deck._process(0.6)
+	var lens := deck.projection
+	var pod := deck.pods[0]
+	lens.project(deck)
+	lens.set_link(pod, Color.WHITE, CyberCommandDeck.link_motion(pod, 0.0))
+	lens.set_trace(0, 21.0, 120.0, true)
+	lens.indicators[0] = Vector4.ONE
+	lens.add_badge(pod, deck.layout.paths[0][0], 14.0, Color.WHITE, 0.8)
+	lens.finish_panels()
+	assert(lens.badges.material == lens.panels.material and lens.badges.multimesh.visible_instance_count == 1)
+	assert(lens.traces[0].w < 0.0)
+	deck.on_agent_start(2)
+	deck.on_tool_execution_start(2, "b", "edit", {})
+	lens.project(deck)
+	var next := deck.pods[0]
+	lens.set_link(next, Color.WHITE, CyberCommandDeck.link_motion(next, 0.0))
+	lens.finish_panels()
+	assert(lens.badges.multimesh.visible_instance_count == 0)
+	assert(lens.traces[0] == Vector4.ZERO and lens.indicators[0] == Vector4.ZERO)
 	deck.free()
 	pass
 
@@ -540,7 +712,7 @@ func overlapping_echoes_stay_on_their_own_socket_test() -> void:
 		assert(paint.get_shader_parameter(&"wavefronts") == lens.returns)
 	deck.on_agent_start(2)
 	lens.project(deck)
-	assert(lens.focus == 0.0 and lens.returns.count(Vector4.ZERO) == CyberCommandDeck.MAX_PODS)
+	assert(lens.camera.focus == 0.0 and lens.returns.count(Vector4.ZERO) == CyberCommandDeck.MAX_PODS)
 	assert(lens.dust.material.get_shader_parameter(&"wave_limit") == 0)
 	deck.free()
 	pass
@@ -556,11 +728,24 @@ func flyby_preserves_instrument_layout_test() -> void:
 	lens.project(deck)
 	assert(lens.position == lens.orbit_frame.get_center())
 	assert(lens.globe.material.get_shader_parameter(&"radius_px") == 450.0)
-	assert(not lens.links.visible and not lens.panels.visible and not lens.stream.visible)
+	assert(not lens.links.visible and not lens.panels.visible and not lens.stream.visible and not lens.formation.visible)
 	lens.orbit_frame = Rect2()
 	lens.project(deck)
 	assert(lens.position == deck.layout.center and deck.layout.rects[0] == panel)
-	assert(lens.links.visible and lens.panels.visible and lens.stream.visible)
+	assert(lens.links.visible and lens.panels.visible and lens.formation.visible)
+	assert(not lens.stream.visible)
+	deck.on_message_update(1, "x", OpenAiClient.STREAM_KIND_REASONING)
+	deck._process(0.91)
+	lens.project(deck)
+	assert(lens.formation.visible and lens.stream.visible)
+	lens.orbit_frame = Rect2(220.0, 135.0, 900.0, 900.0)
+	lens.project(deck)
+	assert(not lens.formation.visible and not lens.stream.visible)
+	lens.orbit_frame = Rect2()
+	deck.on_message_update(1, "y", OpenAiClient.STREAM_KIND_CONTENT)
+	deck._process(0.49)
+	lens.project(deck)
+	assert(lens.stream.visible and not lens.formation.visible)
 	assert(lens.links.multimesh.visible_instance_count == 1 and lens.panels.multimesh.visible_instance_count == 1)
 	for paint: ShaderMaterial in [lens.links.material, lens.panels.material]:
 		assert(paint.get_shader_parameter(&"orbit_clock") == deck.flow)
@@ -666,4 +851,186 @@ func camera_keeps_fractional_radii_when_controls_snap_test() -> void:
 			var span: Vector2 = layer.material.get_shader_parameter(&"view_span")
 			assert((layer.size / span).is_equal_approx(Vector2.ONE * radius))
 	deck.free()
+	pass
+
+
+func opening_camera_is_continuous_and_leaves_room_for_early_tools_test() -> void:
+	var deck := projection_fixture()
+	var lens := deck.projection
+	deck._process(0.23)
+	lens.project(deck)
+	var radius := deck.layout.radius
+	var start := lens.world.position
+	assert(lens.camera.scale_factor > 1.62 and start.length() > radius * 0.16)
+	assert(lens.camera.eye > 2.7 and lens.camera.orientation.is_conformal())
+	assert(lens.formation.multimesh == lens.stream.multimesh)
+	assert(lens.formation.visible and not lens.stream.visible)
+	assert(lens.formation.material.get_shader_parameter(&"orientation") == lens.globe.material.get_shader_parameter(&"orientation"))
+	var panel := deck.layout.rects[0]
+	var current := lens.camera.scale_factor
+	deck.on_tool_execution_start(1, "probe", "read", {})
+	lens.project(deck)
+	assert(lens.world.position == start and lens.camera.scale_factor == current)
+	for step in 60:
+		deck._process(1.0 / 60.0)
+		lens.project(deck)
+		var view := lens.camera
+		assert(view.scale_factor <= current + 0.00001)
+		assert(view.scale_factor > current - 0.047)
+		assert(lens.position == deck.layout.center and deck.layout.rects[0] == panel)
+		assert(lens.globe.material.get_shader_parameter(&"radius_px") == radius * view.scale_factor)
+		assert(lens.links.material.get_shader_parameter(&"world_offset") == lens.world.position)
+		assert(lens.panels.material.get_shader_parameter(&"world_offset") == lens.world.position)
+		current = view.scale_factor
+	assert(lens.world.position.is_zero_approx() and current == 1.0)
+	deck.free()
+	pass
+
+
+func end_lands_pilots_on_result_and_releases_for_a_new_run_test() -> void:
+	var deck := projection_fixture()
+	var lens := deck.projection
+	for outcome: int in [CyberCommandDeck.PodState.COMPLETE, CyberCommandDeck.PodState.FAILED, CyberCommandDeck.PodState.STOPPED]:
+		deck.on_agent_start(1)
+		deck._process(2.4)
+		deck.phase = CyberCommandDeck.DeckPhase.ENDING
+		deck.scan_wave = 0.0
+		deck.outcome = outcome
+		deck._process(CyberCommandDeck.END_SECONDS * 0.87)
+		lens.project(deck)
+		var mark: int = lens.globe.material.get_shader_parameter(&"mark")
+		assert(mark == (1 if outcome == CyberCommandDeck.PodState.COMPLETE else -1 if outcome == CyberCommandDeck.PodState.FAILED else 0))
+		for layer: ShaderMaterial in [lens.field.material, lens.formation.material]:
+			assert(layer.get_shader_parameter(&"mark") == mark)
+			assert(layer.get_shader_parameter(&"outcome_color") == lens.globe.material.get_shader_parameter(&"outcome_color"))
+		var scale := lens.camera.scale_factor
+		assert(lens.camera.orbit_view.w == 1.0 and scale > 0.32 and scale < 0.43)
+		for paint: ShaderMaterial in [lens.dust.material, lens.globe.material, lens.formation.material]:
+			assert(paint.get_shader_parameter(&"orbit_view") == lens.camera.orbit_view)
+			assert(paint.get_shader_parameter(&"orbit_clock") == deck.flow)
+			assert(paint.get_shader_parameter(&"radius_px") == deck.layout.radius * scale)
+		assert(lens.formation.visible and not lens.stream.visible)
+		deck._process(CyberCommandDeck.END_SECONDS * 0.16)
+		deck.modulate.a = 0.51
+		lens.project(deck)
+		assert(lens.camera.departure > 0.0 and lens.camera.scale_factor < scale)
+		assert(lens.camera.scale_factor > 0.0)
+		deck.on_agent_start(2)
+		lens.project(deck)
+		assert(lens.camera.approach == 0.0 and lens.camera.departure == 0.0)
+		assert(lens.camera.orbit_view.w == 0.0 and lens.camera.reveal == 0.0)
+		assert(lens.globe.material.get_shader_parameter(&"finale") < 0.0)
+		deck.modulate.a = 1.0
+	deck.free()
+	pass
+
+
+func panels_return_even_if_the_answer_has_no_chunks_test() -> void:
+	var deck := projection_fixture()
+	for slot in CyberCommandDeck.MAX_PODS:
+		deck.on_tool_execution_start(1, str(slot), "read", {})
+		deck.on_tool_execution_end(1, str(slot), "read", AgentToolResult.ok("ok"))
+	deck._process(CyberCommandDeck.CONNECT_SECONDS + CyberCommandDeck.MIN_EXECUTION_SECONDS + 0.1)
+	deck._process(CyberCommandDeck.COMPLETE_HOLD_SECONDS)
+	assert(deck.docking == 0.0 and deck.all_pods_finished_holding())
+	deck.phase = CyberCommandDeck.DeckPhase.ENDING
+	deck.scan_wave = 0.0
+	deck._process(CyberCommandDeck.END_SECONDS * 0.15)
+	assert(deck.dock_progress(deck.pods[0]) < deck.dock_progress(deck.pods[-1]))
+	deck._process(CyberCommandDeck.END_SECONDS * 0.20)
+	for pod: CyberCommandDeck.ToolPod in deck.pods:
+		assert(deck.dock_progress(pod) == 1.0)
+	deck.projection.project(deck)
+	assert(deck.projection.links.multimesh.visible_instance_count == 0)
+	assert(deck.projection.panels.multimesh.visible_instance_count == 0)
+	deck.free()
+	pass
+
+
+func camera_pose_is_independent_of_frame_spacing_test() -> void:
+	var reference := PackedVector4Array()
+	for fps: int in [30, 60, 144]:
+		var deck := projection_fixture()
+		var lens := deck.projection
+		var dt := 1.0 / fps
+		for half in 6:
+			if half == 1:
+				deck.on_message_update(1, "looking", OpenAiClient.STREAM_KIND_REASONING)
+			if half == 2:
+				deck.on_tool_execution_start(1, "tool", "read", {})
+			if half == 3:
+				deck.on_message_update(1, "ready", OpenAiClient.STREAM_KIND_CONTENT)
+			for frame in fps / 2:
+				deck._process(dt)
+			lens.project(deck)
+			var sample := Vector4(deck.spin, deck.flow, lens.camera.scale_factor, lens.camera.eye)
+			if fps == 30:
+				reference.append(sample)
+			else:
+				assert(reference[half].is_equal_approx(sample))
+		deck.free()
+	pass
+
+
+func camera_reverses_smoothly_during_tool_handoff_test() -> void:
+	var deck := projection_fixture()
+	var camera := deck.projection.camera
+	deck._process(0.91)
+	var t := camera.approach
+	var velocity := camera.focus_speed
+	deck.on_tool_execution_start(1, "tool", "bash", {})
+	deck._process(0.001)
+	assert(absf((camera.approach - t) * 1000.0 - 1.0 / CyberCommandDeck.DeckProjection.DeckCamera.APPROACH_SECONDS) < 0.002)
+	assert(camera.focus_speed > 0.0 and camera.focus_speed < velocity)
+	deck._process(0.025)
+	assert(camera.focus_speed < 0.0)
+	deck._process(1.1)
+	assert(camera.focus == 0.0 and camera.focus_speed == 0.0)
+	deck.free()
+	pass
+
+
+func queued_task_keeps_the_lens_without_replaying_the_result_test() -> void:
+	for end: float in [0.23, 0.82, 1.0]:
+		var deck := projection_fixture()
+		var lens := deck.projection
+		deck._process(3.1)
+		deck.phase = CyberCommandDeck.DeckPhase.ENDING
+		deck.outcome = CyberCommandDeck.PodState.FAILED
+		deck.scan_wave = 0.0
+		deck._process(CyberCommandDeck.END_SECONDS * end)
+		if end == 1.0:
+			deck.modulate.a = 0.54
+		lens.project(deck)
+		var source := lens.camera
+		deck.on_agent_start(2)
+		deck.set_visual_visible(true, false)
+		lens.project(deck)
+		assert(lens.camera != source and lens.previous_camera == source)
+		assert(lens.camera.orientation.is_equal_approx(source.orientation))
+		assert(lens.camera.offset.is_equal_approx(source.offset))
+		assert(is_equal_approx(lens.camera.scale_factor, source.scale_factor))
+		assert(is_equal_approx(lens.camera.eye, source.eye))
+		assert(lens.camera.departure == 0.0 and lens.camera.finale < 0.0)
+		assert(lens.globe.material.get_shader_parameter(&"finale") < 0.0)
+		var trail: Vector2 = lens.field.material.get_shader_parameter(&"afterglow")
+		assert(lens.formation.material.get_shader_parameter(&"afterglow") == trail)
+		if end < 0.5:
+			assert(trail.is_zero_approx() and lens.camera.clock == source.clock)
+			assert(lens.camera.reveal == 1.0 and lens.camera.metering == source.metering)
+			assert(lens.camera.light.is_equal_approx(source.light))
+			assert(lens.camera.solar_disc.is_equal_approx(source.solar_disc))
+			assert(lens.camera.orbit_view.is_equal_approx(source.orbit_view))
+		else:
+			assert(lens.camera.reveal == 0.0 and trail.y > 0.0)
+			assert(is_equal_approx(trail.y, 1.0 - source.departure))
+			assert(lens.formation.visible)
+		deck._process(0.46)
+		lens.project(deck)
+		trail = lens.field.material.get_shader_parameter(&"afterglow")
+		assert(trail.y == 0.0)
+		deck._process(1.64)
+		lens.project(deck)
+		assert(lens.previous_camera == null and not lens.formation.visible)
+		deck.free()
 	pass

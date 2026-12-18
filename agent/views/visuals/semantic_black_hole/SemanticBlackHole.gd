@@ -228,13 +228,13 @@ func set_tool_badge_state(state: ToolBadgeState) -> void:
 	tool_badge_state = state
 	match state:
 		ToolBadgeState.CONNECTING:
-			tool_status_label.text = I18n.t("agent.visuals.connecting")
+			tool_status_label.text = I18n.t(ToolVisualDisplay.RUNNING)
 		ToolBadgeState.RETURNING:
-			tool_status_label.text = I18n.t("agent.visuals.returning")
+			tool_status_label.text = I18n.t(ToolVisualDisplay.RETURNING)
 		ToolBadgeState.COMPLETE:
-			tool_status_label.text = I18n.t("agent.visuals.complete")
+			tool_status_label.text = I18n.t(ToolVisualDisplay.COMPLETE)
 		ToolBadgeState.FAILED:
-			tool_status_label.text = I18n.t("agent.visuals.failed")
+			tool_status_label.text = I18n.t(ToolVisualDisplay.FAILED)
 	apply_tool_badge_style()
 	pass
 
