@@ -13,7 +13,7 @@ config_version=5
 config/name="gai"
 run/main_scene="res://agent/Agent.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
-config/icon="uid://bddrqa1wcj241"
+config/icon="res://icon.svg"
 
 [audio]
 

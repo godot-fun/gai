@@ -30,11 +30,20 @@ static func load_external_image(path: String) -> ImageTexture:
 	return ImageTexture.create_from_image(image) if image != null and not image.is_empty() else null
 
 
+## DPITexture retains SVG text in exported builds. External SVGs are plain files.
+static func load_svg_source(path: String) -> String:
+	if path.begins_with("res://") and ResourceLoader.exists(path):
+		var texture := ResourceLoader.load(path) as DPITexture
+		if texture != null:
+			return texture.get_source()
+	return FileUtils.read_file_to_string(path)
+
+
 ## Loads an SVG and paints it [param color].
 ## A path with no fill gets one, and existing `#ffffff` paint is replaced, so Material icons and white strokes both take the color.
 ## [param scale] is the raster scale passed to [method Image.load_svg_from_string].
 static func tint_svg(path: String, color: Color, scale: float = 1.0) -> ImageTexture:
-	var svg_image := FileAccess.get_file_as_string(path)
+	var svg_image := load_svg_source(path)
 	if svg_image.is_empty():
 		return ImageTexture.new()
 	var hex := "#" + color.to_html(false)

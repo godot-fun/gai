@@ -1,6 +1,26 @@
 extends RefCounted
 
 
+func dpi_icon_tint_test() -> void:
+	const PATH := "res://agent/asset/mdi/dark_mode.svg"
+	var texture := load(PATH) as DPITexture
+	assert(texture != null)
+	assert(ImageHelper.load_svg_source(PATH) == texture.get_source())
+	var tinted := ImageHelper.tint_svg(PATH, Color.RED, 2.0)
+	assert(tinted.get_size() == texture.get_size() * 2.0)
+	var image := tinted.get_image()
+	var has_red := false
+	for y in image.get_height():
+		for x in image.get_width():
+			if image.get_pixel(x, y) == Color.RED:
+				has_red = true
+				break
+		if has_red:
+			break
+	assert(has_red)
+	pass
+
+
 func logo_load_test() -> void:
 	var original_theme := ThemeColor.current_theme
 	ThemeColor.current_theme = ThemeColor.ThemeEnum.LIGHT
