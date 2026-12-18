@@ -61,7 +61,7 @@ class StopResponse extends RefCounted:
 	pass
 
 
-## Loads configuration, registers lifecycle hooks, then prewarms the browser service after startup.
+## Prewarm the browser service on desktop release builds and development launches through agent.ps1.
 static func _static_init() -> void:
 	load_server_config()
 	gdf.events.application_end.connect(stop_process)
@@ -69,7 +69,7 @@ static func _static_init() -> void:
 	AgentEvents.events.agent_end.connect(on_agent_end)
 	if OSUtils.is_headless():
 		return
-	if not OSUtils.get_cmdline_arg_value("--log-file").contains("gai.log"):
+	if not OSUtils.is_release() and not OSUtils.get_cmdline_arg_value("--log-file").contains("gai.log"):
 		return
 	await async_start()
 	pass

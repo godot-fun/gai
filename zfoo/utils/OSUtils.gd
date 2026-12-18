@@ -231,6 +231,10 @@ static func is_linux() -> bool:
 	return OS.get_name().strip_edges().to_lower() == "linux"
 
 
+static func is_release() -> bool:
+	return OS.has_feature("release")
+
+
 static func is_headless() -> bool:
 	return DisplayServer.get_name() == "headless"
 
