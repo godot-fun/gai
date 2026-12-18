@@ -10,6 +10,7 @@ Usage
     .dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py doctor
     .dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py generate --style "English, warm piano pop, expressive female voice, 88 BPM" --lyrics "[Verse]\nNeon fades\n\n[Chorus]\nLet the day come"
     .dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py generate --style "English, pop" --lyrics "[Verse]\nhello" -o tmp/song --variations 2
+    .dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py generate --style "English, pop" --lyrics "[Verse]\nhello" -o tmp/songs --count 10
     .dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py stop
 """
 
@@ -19,6 +20,7 @@ import argparse
 import hashlib
 import json
 import os
+import random
 import signal
 import subprocess
 import sys
@@ -44,6 +46,7 @@ DEFAULT_COT = "full"
 DEFAULT_OUTPUT_FORMAT = "wav24"
 DEFAULT_VARIATIONS = 1
 MAX_VARIATIONS = 9
+DEFAULT_COUNT = 1
 BACKBONE_FILE = "YuE2-3B-BF16.gguf"
 VAE_FILE = "YuE2-Vae-F32.gguf"
 HEALTH_TIMEOUT_S = 180.0
@@ -104,6 +107,38 @@ def check_output_available(out_dir: Path) -> None:
         raise FileExistsError(
             f"Output already holds track*.wav: {out_dir}. Pass -o <new dir> to keep the earlier take."
         )
+
+
+def resolve_seed_base(seed: int) -> int:
+    """Return the base seed for this run; a negative seed picks a random one."""
+    if seed >= 0:
+        return seed
+    return random.SystemRandom().randrange(1, 2**31)
+
+
+def song_out_dirs(out_dir: Path, count: int) -> list[Path]:
+    """Output directory of each song: out_dir itself for one song, song01/ … subdirectories for several."""
+    if count < 1:
+        raise ValueError(f"count must be a positive integer, got {count}")
+    if count == 1:
+        return [out_dir]
+    width = max(2, len(str(count)))
+    return [out_dir / f"song{index + 1:0{width}d}" for index in range(count)]
+
+
+def plan_requests(
+    style: str,
+    lyrics: str,
+    variations: int = DEFAULT_VARIATIONS,
+    *,
+    seed: int = DEFAULT_SEED,
+    count: int = DEFAULT_COUNT,
+) -> list[dict]:
+    """Build one request per song; song i uses seed + i so every song composes a different piece."""
+    if count < 1:
+        raise ValueError("count must be a positive integer")
+    base_seed = resolve_seed_base(seed)
+    return [build_request(style, lyrics, variations, seed=base_seed + index) for index in range(count)]
 
 
 def server_url(port: int, path: str) -> str:
@@ -410,40 +445,16 @@ def save_result(out_dir: Path, content_type: str, body: bytes) -> list[dict]:
     return tracks
 
 
-def run_generate(args: argparse.Namespace) -> int:
-    """Run one generate command."""
+def generate_song(port: int, request: dict, out_dir: Path) -> int:
+    """Run one job for one song into out_dir; returns the process exit code."""
+    job_id = submit_job(port, request)
+    print(f"Job {job_id} submitted; {request['synth_batch_size']} track(s) requested, seeds {request['lm_seed']}/{request['seed']}.")
     try:
-        request = build_request(args.style, args.lyrics, args.variations)
-    except ValueError as exc:
-        print(f"Invalid input: {exc}", file=sys.stderr)
-        return 2
-    out_dir = resolve_out_dir(args.output)
-    try:
-        check_output_available(out_dir)
-    except FileExistsError as exc:
-        print(str(exc), file=sys.stderr)
-        return 1
-    repo_root = find_repo_root(Path(__file__))
-    if repo_root is None:
-        print("Repository root with .dependency/manifest.json not found", file=sys.stderr)
-        return 1
-    engine_bin = resolve_tool_bin(repo_root, TOOL_NAME)
-    model_dir = resolve_tool_model_dir(repo_root, TOOL_NAME)
-    try:
-        pid = start_server(engine_bin, model_dir, DEFAULT_PORT)
-    except (FileNotFoundError, RuntimeError, TimeoutError) as exc:
-        print(str(exc), file=sys.stderr)
-        return 1
-    if pid is not None:
-        print(f"Started yue-server (pid {pid}) on {HOST}:{DEFAULT_PORT}")
-    job_id = submit_job(DEFAULT_PORT, request)
-    print(f"Job {job_id} submitted; {request['synth_batch_size']} track(s) requested.")
-    try:
-        elapsed = wait_job(DEFAULT_PORT, job_id)
+        elapsed = wait_job(port, job_id)
     except (RuntimeError, TimeoutError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
-    content_type, body = fetch_result(DEFAULT_PORT, job_id)
+    content_type, body = fetch_result(port, job_id)
     out_dir.mkdir(parents=True, exist_ok=True)
     tracks = save_result(out_dir, content_type, body)
     (out_dir / "request.json").write_text(json.dumps(request, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -468,6 +479,53 @@ def run_generate(args: argparse.Namespace) -> int:
         suffix = f"  {seconds:.1f} s" if seconds is not None else ""
         score = track.get("score", "no score")
         print(f"  {audio}{suffix}  |  {score}")
+    return 0
+
+
+def run_generate(args: argparse.Namespace) -> int:
+    """Run one generate command."""
+    count = args.count
+    try:
+        requests = plan_requests(args.style, args.lyrics, args.variations, seed=args.seed, count=count)
+    except ValueError as exc:
+        print(f"Invalid input: {exc}", file=sys.stderr)
+        return 2
+    out_dir = resolve_out_dir(args.output)
+    song_dirs = song_out_dirs(out_dir, count)
+    for song_dir in song_dirs:
+        try:
+            check_output_available(song_dir)
+        except FileExistsError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.seed < 0:
+        print(f"Random base seed: {requests[0]['lm_seed']} (pass --seed {requests[0]['lm_seed']} to reproduce)")
+    repo_root = find_repo_root(Path(__file__))
+    if repo_root is None:
+        print("Repository root with .dependency/manifest.json not found", file=sys.stderr)
+        return 1
+    engine_bin = resolve_tool_bin(repo_root, TOOL_NAME)
+    model_dir = resolve_tool_model_dir(repo_root, TOOL_NAME)
+    try:
+        pid = start_server(engine_bin, model_dir, DEFAULT_PORT)
+    except (FileNotFoundError, RuntimeError, TimeoutError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if pid is not None:
+        print(f"Started yue-server (pid {pid}) on {HOST}:{DEFAULT_PORT}")
+    completed: list[tuple[Path, float]] = []
+    for index, (request, song_dir) in enumerate(zip(requests, song_dirs)):
+        if count > 1:
+            print(f"Song {index + 1}/{count} (seed {request['lm_seed']})")
+        code = generate_song(DEFAULT_PORT, request, song_dir)
+        if code != 0:
+            return code
+        report = json.loads((song_dir / "report.json").read_text(encoding="utf-8"))
+        completed.append((song_dir, sum(track.get("audio_seconds", 0.0) for track in report["tracks"])))
+    if count > 1:
+        print(f"All {count} song(s) complete, seeds {requests[0]['lm_seed']}..{requests[-1]['lm_seed']}")
+        for song_dir, seconds in completed:
+            print(f"  {song_dir}  {seconds:.1f} s")
     return 0
 
 
@@ -555,6 +613,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=int,
         default=DEFAULT_VARIATIONS,
         help=f"Acoustic variations of the same song, 1-{MAX_VARIATIONS} (default: {DEFAULT_VARIATIONS})",
+    )
+    generate.add_argument(
+        "--count",
+        type=int,
+        default=DEFAULT_COUNT,
+        help=(
+            "Number of different songs, 1 or more (default: "
+            f"{DEFAULT_COUNT}). Song i uses --seed + i and each song lands in its own songNN/ subdirectory"
+        ),
+    )
+    generate.add_argument(
+        "--seed",
+        type=int,
+        default=DEFAULT_SEED,
+        help=(
+            f"Base seed for lm_seed and seed (default: {DEFAULT_SEED}); song i uses seed + i, "
+            "-1 draws a random base seed for this run"
+        ),
     )
 
     subparsers.add_parser("stop", help="Stop the yue-server started by this skill")

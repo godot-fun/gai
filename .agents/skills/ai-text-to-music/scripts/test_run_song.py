@@ -86,6 +86,39 @@ class RequestTest(unittest.TestCase):
             run_song.build_request("pop", "hello", 10)
 
 
+class CountTest(unittest.TestCase):
+    def test_plan_one_song_keeps_default_seed(self) -> None:
+        requests = run_song.plan_requests("English, pop", "[Verse]\nhello")
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(requests[0]["lm_seed"], run_song.DEFAULT_SEED)
+        self.assertEqual(requests[0]["seed"], run_song.DEFAULT_SEED)
+
+    def test_plan_many_songs_steps_the_seed(self) -> None:
+        requests = run_song.plan_requests("English, pop", "[Verse]\nhello", seed=100, count=10)
+        self.assertEqual([request["lm_seed"] for request in requests], list(range(100, 110)))
+        self.assertEqual([request["seed"] for request in requests], list(range(100, 110)))
+        self.assertEqual({request["lyrics"] for request in requests}, {"[Verse]\nhello"})
+
+    def test_plan_rejects_zero_count(self) -> None:
+        with self.assertRaises(ValueError):
+            run_song.plan_requests("English, pop", "[Verse]\nhello", count=0)
+
+    def test_negative_seed_draws_a_random_base(self) -> None:
+        first = run_song.plan_requests("English, pop", "[Verse]\nhello", seed=-1, count=3)
+        second = run_song.plan_requests("English, pop", "[Verse]\nhello", seed=-1, count=3)
+        self.assertGreaterEqual(first[0]["lm_seed"], 1)
+        self.assertEqual([request["lm_seed"] for request in first], list(range(first[0]["lm_seed"], first[0]["lm_seed"] + 3)))
+        self.assertNotEqual([request["lm_seed"] for request in first], [request["lm_seed"] for request in second])
+
+    def test_song_out_dirs(self) -> None:
+        base = Path("songs")
+        self.assertEqual(run_song.song_out_dirs(base, 1), [base])
+        self.assertEqual(run_song.song_out_dirs(base, 3), [base / "song01", base / "song02", base / "song03"])
+        self.assertEqual(run_song.song_out_dirs(base, 100)[-1], base / "song100")
+        with self.assertRaises(ValueError):
+            run_song.song_out_dirs(base, 0)
+
+
 class OutputTest(unittest.TestCase):
     def test_default_output_dir(self) -> None:
         resolved = run_song.resolve_out_dir("", Path("songs/anthem"))
@@ -197,6 +230,24 @@ class CliTest(unittest.TestCase):
         result = self.run_cli("generate", "--style", "   ", "--lyrics", "[Verse]\nhello")
         self.assertEqual(result.returncode, 2)
         self.assertIn("Invalid input", result.stderr)
+
+    def test_generate_rejects_bad_count(self) -> None:
+        result = self.run_cli("generate", "--style", "English, pop", "--lyrics", "[Verse]\nhello", "--count", "0")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Invalid input", result.stderr)
+
+    def test_parse_args_defaults(self) -> None:
+        args = run_song.parse_args(["generate", "--style", "English, pop", "--lyrics", "[Verse]\nhello"])
+        self.assertEqual(args.count, 1)
+        self.assertEqual(args.seed, run_song.DEFAULT_SEED)
+        self.assertEqual(args.variations, 1)
+
+    def test_parse_args_count_and_seed(self) -> None:
+        args = run_song.parse_args(
+            ["generate", "--style", "English, pop", "--lyrics", "[Verse]\nhello", "--count", "10", "--seed", "42"]
+        )
+        self.assertEqual(args.count, 10)
+        self.assertEqual(args.seed, 42)
 
 
 if __name__ == "__main__":

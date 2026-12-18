@@ -78,9 +78,11 @@ Other engine flags (not exposed by the skill): `--device CUDA0|Vulkan0|CPU`, `--
 | `GET /health`, `GET /props`, `GET /logs` | Status, defaults, SSE log |
 | `POST /transcribe`, `POST /tokenize`, `POST /vae` | SheetSage2 transcription, audio tokenizer codes, VAE encode/decode (need the extra GGUFs / a `--tokenizer`) |
 
-One worker thread runs jobs FIFO, so submit several jobs to make several different songs without raising `--max-batch`.
+One worker thread runs jobs FIFO, so submit several jobs to make several different songs without raising `--max-batch` — that is what `--count N` does: one job per song, song `i` with `lm_seed` / `seed` = `--seed` + i.
 
 ## Outputs (`-o` directory)
+
+With `--count N` (`N > 1`) every song gets its own `song01/` … `songNN/` subdirectory holding the files below; a single song writes them straight into the `-o` directory.
 
 | File | Content |
 |---|---|

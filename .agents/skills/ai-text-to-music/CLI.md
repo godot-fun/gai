@@ -26,6 +26,19 @@ Two acoustic variations of the same song (same score, `seed` and `seed+1`):
 .dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py generate --style "Mandarin, city pop, upbeat, groovy bass, bright female vocal, 112 BPM" --lyrics "[Verse]\n夜色落在空荡的街\n每个承诺都旧了一些\n\n[Chorus]\n于是我穿过夜色去找你\n哪怕地图说该掉头" -o tmp/variations --variations 2
 ```
 
+Ten different songs from the same style + lyrics (`--count 10`: song i uses `seed + i`, each in its own `songNN/` subdirectory):
+
+```bash
+.dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py generate --style "Mandarin, synthwave electropop, confident female vocal, 122 BPM" --lyrics "[Verse]\n夜色落在空荡的街\n每个承诺都旧了一些\n\n[Chorus]\n于是我穿过夜色去找你\n哪怕地图说该掉头" -o tmp/songs --count 10
+```
+
+Different songs from an explicit base seed / a random base seed (`--seed -1` prints the drawn seed):
+
+```bash
+.dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py generate --style "English, pop" --lyrics "[Verse]\nhello\n\n[Chorus]\nworld" -o tmp/takes --count 3 --seed 9001
+.dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py generate --style "English, pop" --lyrics "[Verse]\nhello\n\n[Chorus]\nworld" -o tmp/takes2 --count 3 --seed -1
+```
+
 Stop the engine started by this skill:
 
 ```bash
