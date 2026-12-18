@@ -161,7 +161,6 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 @onready var large_payload_button: Button = $UiLayer/Scroll/Ui/Run/Payload/LargePayload
 @onready var effects_label: Label = $UiLayer/Scroll/Ui/Effects/Label
 @onready var effect_groups: VBoxContainer = $UiLayer/Scroll/Ui/Effects/Groups
-@onready var bottom_nature_group: VBoxContainer = $UiLayer/BottomNature
 var theme_toggle: ThemeToggle = ThemeToggle.new()
 var theme_color_select: ThemeColorSelect = ThemeColorSelect.new()
 
@@ -219,34 +218,16 @@ func on_payload_toggled(pressed: bool) -> void:
 
 func build_effect_buttons() -> void:
 	for group: Dictionary in EFFECT_GROUPS:
-		add_effect_group(effect_groups, group)
-	for group: Dictionary in nature_effect_groups():
-		add_effect_group(bottom_nature_group, group)
+		add_effect_group(group)
 	pass
-
-
-## NatureVisuals owns the theme-aware membership; the preview only supplies visible labels.
-## Night holds the dark-background visuals and Day the light-background ones.
-func nature_effect_groups() -> Array[Dictionary]:
-	return [
-		{"title": "Night", "effects": nature_effect_specs(NatureVisuals.DARK_TYPES)},
-		{"title": "Day", "effects": nature_effect_specs(NatureVisuals.LIGHT_TYPES)},
-	]
-
-
-func nature_effect_specs(types: Array[VisualControl.Type]) -> Array[Dictionary]:
-	var effects: Array[Dictionary] = []
-	for visual_type: VisualControl.Type in types:
-		effects.append({"type": visual_type})
-	return effects
 
 
 ## A category is one table row: a fixed title column on the left, then its effect buttons,
 ## which wrap inside the button area so every line keeps the same columns.
-func add_effect_group(target_group: VBoxContainer, group: Dictionary) -> void:
+func add_effect_group(group: Dictionary) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", Margin.ma_2)
-	target_group.add_child(row)
+	effect_groups.add_child(row)
 	var heading := Label.new()
 	heading.text = "%s：" % str(group["title"])
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT

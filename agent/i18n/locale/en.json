@@ -410,21 +410,9 @@
       "visual_matrix_rain_3d": "Matrix Rain 3D",
       "visual_shells": "Shells",
       "visual_pillars": "Pillars",
-      "visual_backlands_moonlight": "Backlands Moonlight",
-      "visual_moonlight_on_water": "Moonlight on Water",
-      "visual_golden_trumpet_tree": "Golden Trumpet Tree",
-      "visual_crimson_dusk": "Crimson Dusk",
-      "visual_snow_bus": "Snow Bus",
-      "visual_urban_sunset": "Urban Sunset",
-      "visual_golden_dawn": "Golden Dawn",
-      "visual_aurora_boreal": "Aurora Boreal",
-      "visual_drifting_clouds": "Drifting Clouds",
-      "visual_open_ocean": "Open Ocean",
-      "visual_starry_swirl": "Starry Swirl",
       "visual_event_horizon": "Event Horizon",
       "visual_stellar_field": "Stellar Field",
-      "visual_galaxy": "Galaxy",
-      "visual_nature": "Nature (Theme matched)"
+      "visual_galaxy": "Galaxy"
     },
     "transformer": {
       "split": "Tokenize",

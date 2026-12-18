@@ -13,8 +13,6 @@ extends Control
 enum Type {
 	NONE,
 	RANDOM,
-	## Nature bundle: chooses a nature scene that matches the current UI theme.
-	NATURE,
 	# Same order as the groups in VisualEffectPreview.gd.
 	JARVIS,
 	TRANSFORMER,
@@ -89,17 +87,6 @@ enum Type {
 	MATRIX_RAIN_3D,
 	SHELLS,
 	PILLARS,
-	BACKLANDS_MOONLIGHT,
-	MOONLIGHT_ON_WATER,
-	GOLDEN_TRUMPET_TREE,
-	CRIMSON_DUSK,
-	SNOW_BUS,
-	URBAN_SUNSET,
-	GOLDEN_DAWN,
-	AURORA_BOREAL,
-	DRIFTING_CLOUDS,
-	OPEN_OCEAN,
-	STARRY_SWIRL,
 	EVENT_HORIZON,
 	STELLAR_FIELD,
 	GALAXY,
@@ -129,14 +116,11 @@ func _ready() -> void:
 
 
 static func create_effect(visual_type: Type) -> VisualEffect:
-	if visual_type == Type.NATURE:
-		visual_type = NatureVisuals.pick_type()
-		Log.info("VisualControl: nature effect:[{}] theme:[{}]", Type.keys()[visual_type], "dark" if ThemeColor.is_dark_theme() else "light")
 	if visual_type == Type.RANDOM:
 		var visual_types: Array[int] = []
 		for visual_name: String in Type:
 			var candidate: int = Type[visual_name]
-			if candidate != Type.NONE and candidate != Type.RANDOM and candidate != Type.NATURE:
+			if candidate != Type.NONE and candidate != Type.RANDOM:
 				visual_types.append(candidate)
 		visual_type = visual_types.pick_random() as Type
 		Log.info("VisualControl: random effect:[{}]", Type.keys()[visual_type])
@@ -287,28 +271,6 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return Shells.new()
 		Type.PILLARS:
 			return Pillars.new()
-		Type.BACKLANDS_MOONLIGHT:
-			return BacklandsMoonlight.new()
-		Type.MOONLIGHT_ON_WATER:
-			return MoonlightOnWater.new()
-		Type.GOLDEN_TRUMPET_TREE:
-			return GoldenTrumpetTree.new()
-		Type.CRIMSON_DUSK:
-			return CrimsonDusk.new()
-		Type.SNOW_BUS:
-			return SnowBus.new()
-		Type.URBAN_SUNSET:
-			return UrbanSunset.new()
-		Type.GOLDEN_DAWN:
-			return GoldenDawn.new()
-		Type.AURORA_BOREAL:
-			return AuroraBoreal.new()
-		Type.DRIFTING_CLOUDS:
-			return DriftingClouds.new()
-		Type.OPEN_OCEAN:
-			return OpenOcean.new()
-		Type.STARRY_SWIRL:
-			return StarrySwirl.new()
 		Type.EVENT_HORIZON:
 			return EventHorizon.new()
 		Type.STELLAR_FIELD:
