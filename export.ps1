@@ -117,7 +117,7 @@ try {
 
     $list = Join-Path $stage 'files.txt'
     [IO.File]::WriteAllLines($list, $entries.Keys, [Text.UTF8Encoding]::new($false))
-    $filename = "${archiveRoot}-$(Get-Date -Format yyyyMMdd-HHmmss).rar"
+    $filename = "${archiveRoot}-release-windows-$(Get-Date -Format yyyyMMdd-HHmmss).rar"
     $archive = Join-Path $stage $filename
     $output = Join-Path $dist $filename
     if (Test-Path -LiteralPath $output) { throw "Already exists: $output" }
