@@ -6,12 +6,21 @@ uniform vec3 spark;
 uniform vec4 pulse : source_color;
 uniform float clock;
 uniform float boost;
+uniform float sweep;
+uniform float buildup;
+uniform float field;
+
+varying vec4 activation;
 
 varying vec3 pos;
 varying vec3 normal_die;
 varying vec3 eye;
 
 void vertex() {
+	float dt = sweep - INSTANCE_CUSTOM.x;
+	float on = smoothstep(-0.017, 0.007, dt);
+	float front = on * (1.0 - smoothstep(0.005, 0.085, dt));
+	activation = vec4(on, front, INSTANCE_CUSTOM.yz);
 	mat4 device = to_die * MODEL_MATRIX;
 	pos = (device * vec4(VERTEX, 1.0)).xyz;
 	normal_die = normalize(mat3(device) * NORMAL);
@@ -104,14 +113,55 @@ void fragment() {
 	} else if (material == 8) {
 		color = mix(channel * 0.58, accent, 0.12 + bit * 0.73) + vec3(0.67 * bit);
 	}
+	// A hot edge switches each gate. The bleached crest cools to a
+	// persistent blue-violet glow as charge climbs to the next metal layer.
+	if (field > 0.001) {
+		float on = activation.x;
+		float front = activation.y;
+		float family = activation.z;
+		float tap = 0.0;
+		float rail = 0.0;
+		if (family > 0.25) {
+			tap = material == 8 ? 1.0 : (material == 2 || material == 6 ? 0.62 : 0.0);
+			rail = material == 4 || material == 7 ? 0.35 : 0.11;
+		} else {
+			tap = material == 2 || material == 6 || material == 8 ? 0.66 : 0.0;
+			rail = 0.075;
+		}
+		vec3 stored = mix(vec3(0.32, 0.19, 1.0), accent, 0.10 + 0.84 * activation.w);
+		vec3 fire = mix(vec3(1.0, 0.23, 0.03), vec3(1.0, 0.72, 0.21), activation.w);
+		float energized = 0.44 + 0.14 * on + 0.15 * front;
+		vec3 bank = color * energized;
+		bank += stored * on * (1.36 * rail + 1.46 * tap) * (1.0 - 0.83 * front);
+		bank += fire * front * (0.15 + 0.77 * rail + 1.79 * tap);
+		bank += vec3(0.76, 0.64, 0.46) * tap * pow(front, 2.0);
+		if (radial < 64.0 && pos.y < 13.0) {
+			float a = fract(atan(-pos.z, pos.x + 0.001) / TAU + 1.0);
+			float dt = sweep - (0.78 * a + radial * 0.0023);
+			float trace = smoothstep(-0.042, 0.034, dt);
+			float arc = exp(-abs(dt) * 19.0);
+			float linework = ruled(radial / 4.0, 0.035) + ruled(a * 64.0, 0.036);
+			bank = color * (0.48 + 0.42 * trace);
+			bank += (0.50 * accent * trace + vec3(1.0, 0.76, 0.35) * arc) * (tap * 2.6 + 1.27 * linework);
+		}
+		color = mix(color, bank, field) * (1.0 - buildup * 0.46);
+	}
 	color *= occlusion;
 	color += accent * (0.18 + 0.61 * facing + 0.33 * spec) * light;
 	color += hot * (0.18 * reflections + 0.20 * bit) * smoothstep(0.01, 0.7, light);
+	if (pos.y > 136.0 && radial < 86.0 && field < 0.001) {
+		float passage = exp(-abs(pos.y - spark.y) * 0.041);
+		float flute = ruled(atan(pos.z, pos.x) * 64.0 / TAU, 0.034);
+		color += (accent + vec3(0.10, 0.06, 0.0)) * passage * (0.33 + flute);
+		if (material == 8 || material == 2) {
+			color += vec3(1.0, 0.49, 0.1) * passage;
+		}
+	}
 	color += surge * (hot * 0.40 + accent * (0.34 + 0.44 * bit));
 	color += (accent + hot * 0.5) * collect * (0.11 + 0.25 * bit);
 	float depth = distance(pos, eye);
 	float haze = 1.0 - exp(-depth * 0.0047);
 	vec3 mist = mix(vec3(0.042, 0.085, 0.19), vec3(0.18, 0.105, 0.33), smoothstep(0.0, 160.0, pos.y));
 	mist += channel * 0.12 * reflections;
-	ALBEDO = mix(color, mist, haze * 0.89);
+	ALBEDO = mix(color, mist * (1.0 - 0.24 * field), haze * (0.89 - 0.13 * field));
 }

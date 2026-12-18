@@ -46,6 +46,23 @@ class Route:
 		var i := clampi(distances.bsearch(distance), 1, points.size() - 1)
 		return points[i - 1].move_toward(points[i], distance - distances[i - 1])
 
+	## Each route travels outward. Intersect the circle with its current
+	## straight segment, including the diagonal runs between elbows.
+	func distance_at_radius(radius: float) -> float:
+		var radius_sq := radius * radius
+		if radius <= 0 or radius_sq <= points[0].length_squared():
+			return 0.0
+		if radius_sq >= points[-1].length_squared():
+			return length
+		for i in range(1, points.size()):
+			if points[i].length_squared() < radius_sq:
+				continue
+			var start := points[i - 1]
+			var along := start.dot(start.direction_to(points[i]))
+			var span := sqrt(maxf(0.0, along * along + radius_sq - start.length_squared())) - along
+			return clampf(distances[i - 1] + span, distances[i - 1], distances[i])
+		return length
+
 
 class Terminal:
 	var position: Vector2
@@ -70,7 +87,7 @@ var title_size := 15
 var turn_count := 0
 var streamed_chars := 0
 var elapsed := 0.0
-var flight_rate := 1.0
+var finish_shots: Array[Vector2] = []
 var activity := 0.0
 var charge := 0.0
 var next_packet := 0.0
@@ -126,7 +143,7 @@ func on_theme_changed() -> void:
 
 func on_agent_start(_session_id: int) -> void:
 	elapsed = 0.0
-	flight_rate = 1.0
+	finish_shots.clear()
 	turn_count = 0
 	streamed_chars = 0
 	serial = 0
@@ -157,13 +174,17 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 		phase("STOPPED", CYAN, false, 32)
 		return
 	phase("ERROR" if failed else "COMPLETE", FAULT if failed else MINT, false, 32)
-	# Only the overlay waits. Accelerate short responses up to the breakout,
-	# giving the board-wide flash its normal exposure even on a very short run.
+	# Only the overlay waits. Let the last wave reach the outer contacts
+	# before fading, even when the response ends in the first shot.
 	if stage != null and is_visible_in_tree() and elapsed < stage.flight.illumination_time():
-		var rush := maxf(0.0, stage.flight.real_time_start() - elapsed)
-		var hold := stage.flight.illumination_time() - elapsed - rush
-		flight_rate = maxf(1.0, rush / 3.8)
-		await get_tree().create_timer(rush / flight_rate + hold + 0.18).timeout
+		finish_shots = stage.flight.finish_shots(elapsed)
+		var clock := elapsed
+		var wait := 0.0
+		for shot in finish_shots:
+			wait += maxf(0.0, shot.x - clock) / shot.y
+			clock = maxf(shot.x, clock)
+		wait += stage.flight.illumination_time() - clock
+		await get_tree().create_timer(wait + 0.18).timeout
 	pass
 
 
@@ -259,16 +280,16 @@ func _process(delta: float) -> void:
 		resize_delay -= delta
 		if resize_delay <= 0:
 			build_board()
-	if flight_rate > 1.0:
-		var fast := clampf((stage.flight.real_time_start() - elapsed) / flight_rate, 0.0, delta)
-		elapsed += fast * (flight_rate - 1.0)
-		if fast < delta:
-			flight_rate = 1.0
-	elapsed += delta
+	var before := elapsed
+	advance_flight(delta)
+	var motion := delta
+	if stage != null and elapsed > before:
+		var flight := stage.flight
+		motion *= (flight.board_time(elapsed) - flight.board_time(before)) / (elapsed - before)
 	activity = move_toward(activity, 0.16, delta * 0.45)
 	charge = move_toward(charge, 0, delta * 2.2)
 	accent = accent.lerp(target, 1.0 - exp(-delta * 10))
-	next_packet -= delta
+	next_packet -= motion
 	if next_packet <= 0 and not finished():
 		next_packet = lerpf(0.24, 0.085, activity)
 		burst(flow_inward, target, 1)
@@ -280,17 +301,33 @@ func _process(delta: float) -> void:
 	pointer_fade = move_toward(pointer_fade, 0.94 if moving else 0.0, delta * (5.0 if moving else 0.65))
 	composite.set_shader_parameter("cursor_uv", cursor)
 	composite.set_shader_parameter("pointer_fade", pointer_fade)
-	advance_pulses(delta)
-	spin += delta * (0.72 + activity * 0.57)
+	advance_pulses(motion)
+	spin += motion * (0.72 + activity * 0.57)
 	var spread := 1.0 if flow_inward or duplex else 0.35
 	if finished():
 		spread = 0.0
-	separation = lerpf(separation, spread, 1.0 - exp(-delta * 5))
+	separation = lerpf(separation, spread, 1.0 - exp(-motion * 5))
 	redraw_time += delta
 	if redraw_time >= 1.0 / 60.0:
 		stage.render(self, elapsed - last_render)
 		last_render = elapsed
 		redraw_time = fmod(redraw_time, 1.0 / 60.0)
+	pass
+
+
+## Carry any unused fraction of a frame over to the next shot. The pulse
+## simulation has its own clock so UI fades stay in real time.
+func advance_flight(delta: float) -> void:
+	while not finish_shots.is_empty():
+		var shot := finish_shots[0]
+		var remaining := maxf(0.0, shot.x - elapsed) / shot.y
+		if delta < remaining:
+			elapsed += delta * shot.y
+			return
+		elapsed = maxf(elapsed, shot.x)
+		delta -= remaining
+		finish_shots.pop_front()
+	elapsed += delta
 	pass
 
 

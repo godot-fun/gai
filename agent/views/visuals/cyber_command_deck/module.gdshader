@@ -279,9 +279,11 @@ vec4 panel() {
 	vec3 bounce = bounced_light(screen, amber, blue) * smoothstep(0.47, 0.93, elapsed);
 	float polish = (2.5 * bevel + 1.32 * inner_lip + 0.27 * near_end) * (0.71 + drive);
 	body += bounce * polish * (1.0 - min(body, vec3(1.0)));
-	vec4 base = vec4(body, 1.0) * mask;
+	// Let chat text show through the glass while keeping the dial legible.
+	float dial = show * (1.0 - smoothstep(icon * 0.76, icon * 0.94 + unit, length(offset)));
+	vec4 base = vec4(body, 1.0) * mask * mix(0.45, 0.9, dial);
 	float shade = bell((edge + 0.36 * unit) / (5.76 * unit)) * (light_theme ? 0.13 : 0.49);
-	base += vec4(glass * 0.24, 1.0) * shade * (1.0 - base.a);
+	base += vec4(glass * 0.24, 1.0) * shade * (1.0 - mask);
 	vec4 sheen = expose(tint * glow + white * flash);
 	vec4 result = sheen + base * (1.0 - sheen.a * (light_theme ? 1.0 : 0.47));
 	result.a = base.a + (1.0 - base.a) * sheen.a;

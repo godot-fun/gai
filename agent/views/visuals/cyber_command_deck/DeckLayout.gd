@@ -68,13 +68,15 @@ func fit_wide(view: Vector2) -> void:
 	var span := minf(view.x, view.y * 2.14)
 	var width := roundf(minf(span * 0.222, maxf(span * 0.204, label_size * 17.0)))
 	var height := roundf(minf(radius * 0.52, maxf(radius * 0.472, label_size * 5.0)))
+	# Keep the globe-facing ports fixed and preserve readability in small windows.
+	var pod_scale := 1.0 - 0.2 * smoothstep(1200.0, 1920.0, span)
+	var pod_size := (Vector2(width, height) * pod_scale).round()
 	var spacing := radius * 0.634
 	for slot in MAX_PODS:
-		var x := span * 0.452 - width * 0.5
+		var x := span * 0.452 - width + pod_size.x * 0.5
 		if slot >= 4:
 			x -= span * 0.014
 		var offset := Vector2(-x if slot % 2 == 0 else x, ROWS[slot / 2] * spacing)
-		var pod_size := Vector2(width, height)
 		rects[slot] = Rect2((center + offset - pod_size * 0.5).round(), pod_size)
 	pass
 

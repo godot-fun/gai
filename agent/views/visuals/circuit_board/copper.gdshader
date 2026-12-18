@@ -7,16 +7,16 @@ uniform vec4 lanes[80];
 uniform vec4 signal_color : source_color;
 uniform float wave;
 uniform float startup;
-uniform float supply = 1.0;
-uniform float ignition;
+#include "supply.gdshaderinc"
 uniform bool light_board;
-varying float radius;
+varying vec2 board_pos;
 
 void vertex() {
-	radius = length(VERTEX.xz);
+	board_pos = VERTEX.xz;
 }
 
 void fragment() {
+	float radius = length(board_pos);
 	vec4 lane = lanes[clamp(int(UV.y + 0.5), 0, 79)];
 	float gap = (lane.x - UV.x) * lane.y;
 	float wake = smoothstep(-4.0, 1.0, gap) * (1.0 - smoothstep(0.0, 90.0, gap));
@@ -41,9 +41,9 @@ void fragment() {
 	metal += close * vec3(0.20, 0.22, 0.24) * edge * (1.0 - UV2.y);
 	vec3 glow = signal_color.rgb * (crest * 0.68 + lane.z * 0.30);
 	glow += light * wake + head * 0.85;
-	float live = lane.w > 4.5 ? smoothstep(-28.0, 0.0, gap) : 1.0;
+	float voltage = voltage_at(radius);
 	vec3 current = mix(signal_color.rgb, vec3(1.0, 0.60, 0.21), 1.0 - step(1.0, mod(UV.y + 0.01, 5.0)));
-	glow += ignition * live * (current * 0.96 + vec3(0.18));
+	glow += ignition * (current * 0.69 + vec3(0.06)) + contact_flash(radius) * vec3(1.0, 0.89, 0.65);
 	float hot = 1.0 - smoothstep(startup - 55.0, startup + 80.0, radius);
-	ALBEDO = metal * (0.24 + 0.26 * supply) + (metal * 0.5 + glow) * hot * supply;
+	ALBEDO = metal * (0.47 + 0.03 * voltage) + (metal * 0.5 + glow) * hot * voltage;
 }

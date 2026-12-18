@@ -2,7 +2,7 @@
 
 ## Batch the whole board into a handful of indexed meshes. All dimensions are
 ## board units, with the routing plane in XZ and the component height along Y.
-enum Finish { RESIN, METAL, LED, MASK, DIE, SHADOW, COIL, GRILLE, VIA }
+enum Finish { RESIN, METAL, LED, MASK, DIE, SHADOW, COIL, GRILLE, VIA, DIFFUSER, HALO, BLADE, CONTACT }
 
 const BLACK := Color("101827")
 const NAVY := Color("1d3049")
@@ -18,6 +18,7 @@ var colors := PackedColorArray()
 var uv := PackedVector2Array()
 var track_uv := PackedVector2Array()
 var indices := PackedInt32Array()
+var contacts := PackedVector3Array()
 
 
 func mesh() -> ArrayMesh:
@@ -257,6 +258,8 @@ func capacitor(p: Vector2, h: float) -> void:
 	cylinder(p, 8.95, h - 8, 0.7, STEEL, Finish.METAL, 32)
 	cylinder(p, 9, h - 5, 1.7, GOLD, Finish.METAL, 32)
 	cylinder(p, 8, h + 0.5, 1.3, STEEL, Finish.METAL, 20, 0.7)
+	ring(p, 8, 1.65, h + 1.86, STEEL, Finish.CONTACT, 20)
+	contacts.append(xyz(p, h + 2.3))
 	for side in 2:
 		box(p, Vector2(11, 0.85), h + 1.8, 0.3, BLACK, Finish.RESIN, side * PI / 2)
 	pass
@@ -272,7 +275,9 @@ func memory(p: Vector2, angle: float) -> void:
 		for sign_y: int in [-1, 1]:
 			var pin := p + axis * (i - 4.5) * 5 + side * 12.5 * sign_y
 			box(pin, Vector2(2.7, 6), 0.7, 6, STEEL, Finish.METAL, angle, 0, 0.7)
-	box(p - axis * 18, Vector2(3, 8), 13.1, 0.7, WHITE, Finish.LED, angle)
+	var indicator := p - axis * 18
+	box(indicator, Vector2(3, 8), 13.1, 0.7, WHITE, Finish.LED, angle)
+	contacts.append(xyz(indicator, 14.0))
 	pass
 
 
@@ -294,7 +299,9 @@ func peripherals(half: Vector2) -> void:
 				resistor(axis * (232 + k * 9) + lateral * 110, a + PI / 2)
 			for k in 3:
 				capacitor(axis * (254 + k * 24) + lateral * 178, 28 + k * 4)
-			if span > 535:
+			# The long approach bank now carries the DIMM sockets.
+			var slots := (side == 2 and sy == -1) if half.x >= half.y else (side == 1 and sy == 1)
+			if span > 535 and not slots:
 				var drift := minf(380, span - 390)
 				memory(axis * (span - 117) + lateral * (110 + drift * 0.21), a)
 				for k in 5:
@@ -335,12 +342,14 @@ func backplane(half: Vector2) -> void:
 		var hole := axis * (span - 23) + tangent * (length - 23)
 		cylinder(hole, 13, 0, 2, STEEL, Finish.METAL, 24, 1.3)
 		cylinder(hole, 9, 2, 1.3, BLACK, Finish.RESIN, 24)
-		ring(hole, 8.5, 1.3, 3.5, GOLD, Finish.METAL, 24)
+		ring(hole, 8.5, 2, 3.5, GOLD, Finish.CONTACT, 24)
+		contacts.append(xyz(hole, 4.0))
 		for i in 3:
 			var port := axis * (span - 1) + tangent * (i - 1) * (length * 0.58)
+			contacts.append(xyz(port, 5.4))
 			box(port, Vector2(18, 100), 0, 3.4, BLACK, Finish.METAL, a, 2, 0.8)
 			for k in 14:
-				box(port + tangent * (k - 6.5) * 6.6, Vector2(16, 4.4), 3.4, 1.1, GOLD, Finish.METAL, a, 0, 0.4)
+				box(port + tangent * (k - 6.5) * 6.6, Vector2(16, 4.4), 3.4, 1.1, GOLD, Finish.CONTACT, a, 0, 0.4)
 		# A separate diagonal bus feeds each toroidal inductor.
 		var radial := (axis + tangent).normalized()
 		for k in range(-3, 4):
@@ -364,7 +373,7 @@ func backplane(half: Vector2) -> void:
 				for k in 9:
 					var socket := axis * (span - 236 + k * 11) + across * (minf(span, 1200) * 0.017 + 330)
 					box(socket, Vector2(7, 24), 0, 6, NAVY, Finish.METAL, a, 0, 0.7)
-					box(socket, Vector2(5, 19), 6, 1, STEEL, Finish.METAL, a)
+					box(socket, Vector2(5, 19), 6, 1, STEEL, Finish.CONTACT, a)
 	pass
 
 

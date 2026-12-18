@@ -5,8 +5,7 @@ uniform float clock;
 uniform vec3 leader;
 uniform float tracking;
 uniform float after_hit;
-uniform float supply = 1.0;
-uniform float ignition;
+#include "supply.gdshaderinc"
 uniform float energy;
 uniform float wave;
 uniform vec4 signal_color : source_color;
@@ -69,10 +68,11 @@ void fragment() {
 	float fresnel = pow(1.0 - clamp(dot(n, view), 0.0, 1.0), 3.0);
 	float ao = mix(0.50, 1.0, smoothstep(0.0, 14.0, pos.y));
 	float proximity = exp(-abs(field(pos.xz) - 90.0) * 0.032);
-	float sheen = exp(-abs(length(pos.xz) - wave) * 0.042);
+	float radius = length(pos.xz);
+	float sheen = exp(-abs(radius - wave) * 0.042);
 	int finish = int(UV.x + 0.5);
 	vec3 color = pigment * (0.53 + 0.6 * diffuse);
-	if (finish == 1 || finish == 7) {
+	if (finish == 1 || finish == 7 || finish == 12) {
 		color = pigment * (0.42 + 0.48 * diffuse + studio(ray) * 1.1);
 		color += (accent * 0.28 + vec3(0.24)) * fresnel;
 		if (finish == 7) {
@@ -117,18 +117,35 @@ void fragment() {
 	}
 	// Leave the socket warm while the board waits for the rising charge.
 	float socket = exp(-length(pos.xz) * 0.036) * smoothstep(30.0, 54.0, pos.y);
-	color *= mix(0.36 + 0.50 * socket, 1.0, supply);
+	float voltage = voltage_at(radius);
+	color *= mix(0.52 + 0.34 * socket, 1.0, voltage);
+	if (voltage < 1.0) {
+		float edge = smoothstep(0.26, 0.85, 1.0 - abs(n.y));
+		if (finish == 2 || finish == 6 || finish == 8) {
+			color *= 0.14 + 0.86 * voltage;
+		}
+		color += vec3(0.042, 0.085, 0.133) * (0.38 + 0.54 * edge + 0.47 * fresnel) * (1.0 - voltage);
+	}
 	if (ignition > 0.0) {
 		float energized = finish == 2 || finish == 6 || finish == 8 ? 1.0 : 0.0;
-		float relay = 0.24 * fresnel + 0.68 * sheen + 0.38 * proximity;
+		float relay = 0.24 * fresnel + 0.28 * sheen + 0.27 * proximity;
 		if (finish == 1 && pos.y < 4.0) {
 			relay += 0.53;
 		}
 		if (finish == 3) {
 			float bus = exp(-abs(abs(pos.x) - abs(pos.z)) * 0.018);
-			relay += 0.075 + 0.20 * bus;
+			relay += 0.054 + 0.15 * bus;
 		}
-		color += ignition * (accent * relay + energized * (accent + vec3(0.52)));
+		// Light the collars, sockets and end contacts in their local metal.
+		if (finish == 12) {
+			vec3 tint = mix(accent, vec3(1.0, 0.47, 0.09), smoothstep(0.02, 0.36, pigment.r - pigment.b));
+			color += ignition * voltage * (tint * 0.86 + vec3(0.19));
+		}
+		float contact = contact_flash(radius);
+		color += ignition * voltage * (accent * relay + energized * (accent + vec3(0.52)));
+		// The crest climbs the capacitor walls and catches the metal caps.
+		float edge = smoothstep(1.0, 17.0, pos.y);
+		color += contact * (accent * 0.33 + vec3(0.94, 0.54, 0.23) * edge) * (0.35 + 0.71 * fresnel + 0.55 * edge);
 	}
 	if (tracking > 0.0) {
 		vec3 delta = leader - pos;
