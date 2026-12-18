@@ -67,7 +67,6 @@ static func _static_init() -> void:
 	gdf.events.application_end.connect(stop_process)
 	AgentEvents.events.proxy_address_changed.connect(on_proxy_address_changed)
 	AgentEvents.events.agent_end.connect(on_agent_end)
-	await ThreadUtils.async_sleep(3 * TimeUtils.MILLIS_PER_SECOND)
 	if OSUtils.is_headless():
 		return
 	if not OSUtils.get_cmdline_arg_value("--log-file").contains("gai.log"):
