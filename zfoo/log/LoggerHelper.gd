@@ -6,14 +6,18 @@ extends Object
 static var LOG_FILE_PATH: String = OS.get_user_data_dir() + "/logs/godot.log"
 
 static func init() -> void:
-	if OS.is_debug_build():
-		OS.add_logger(ConsoleLogger.new())
-	else:
-		OS.add_logger(FileLogger.new())
-		
 	var configured_log_file := FileUtils.globalize_writable_path(OSUtils.parse_cmdline_arg_value(OS.get_cmdline_user_args(), "--log-file"))
 	if !StringUtils.is_blank(configured_log_file):
 		LOG_FILE_PATH = configured_log_file
+	if OS.has_feature("android"):
+		var file_logger := FileLogger.new()
+		if file_logger.is_writable():
+			OS.add_logger(file_logger)
+		else:
+			OS.add_logger(ConsoleLogger.new())
+			printerr("Cannot open log file: ", LOG_FILE_PATH)
+	else:
+		OS.add_logger(ConsoleLogger.new())
 	# Reported in both builds so the resolved location is visible at startup.
 	Log.info("log file:[{}]", LOG_FILE_PATH)
 	pass

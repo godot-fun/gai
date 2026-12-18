@@ -2,12 +2,21 @@
 extends Logger
 
 var mutex: Mutex = Mutex.new()
-var log_file: FileAccess = FileAccess.open(LoggerHelper.LOG_FILE_PATH, FileAccess.WRITE_READ)
+var log_file: FileAccess
 
 func _init() -> void:
+	var path := FileUtils.globalize_writable_path(LoggerHelper.LOG_FILE_PATH)
+	if path.is_empty():
+		return
+	log_file = FileAccess.open(path, FileAccess.WRITE_READ)
+	if not is_writable():
+		return
 	log_file.seek_end()
 	gdf.events.application_exit.connect(flush)
 	pass
+
+func is_writable() -> bool:
+	return log_file != null and log_file.is_open() and log_file.get_error() == OK
 
 func append_line(line: String, flush_immediately: bool = false) -> void:
 	mutex.lock()

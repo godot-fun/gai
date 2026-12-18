@@ -176,3 +176,6 @@ desktop.ini
 .langchain_cache/
 .chroma/
 .lancedb/
+
+# Windows release export
+/gai.exe
