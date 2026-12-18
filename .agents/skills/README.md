@@ -8,7 +8,7 @@ Batch asset tools — run from repo root; use each skill's bundled script when i
 
 | Category | Pipeline | Skills |
 |----------|----------|--------|
-| [AI](#ai) | Text-to-music, text-to-speech | 2 skills |
+| [AI](#ai) | Text-to-music, text-to-speech, music-to-SRT | 3 skills |
 | [Audio](#audio) | to-wav → trim → loudness → export / transcription | 10 skills |
 | [Image](#image) | to-png → inpaint → split → background → trim / resize | 9 skills |
 | [Video](#video) | mute / wav / split / BGM → 60fps → 4K → merge → compress / MP4 / OGV → publish | 13 skills |
@@ -21,6 +21,7 @@ Batch asset tools — run from repo root; use each skill's bundled script when i
 |-------|---------|
 | [ai-text-to-music](ai-text-to-music/SKILL.md) | Style tags + lyrics → complete vocal song (YuE2 via yue2.cpp server; 48 kHz WAV + ABC score) |
 | [ai-text-to-speech](ai-text-to-speech/SKILL.md) | Text → speech with voice clone (IndexTTS2; single-line / trial) |
+| [ai-music-to-srt](ai-music-to-srt/SKILL.md) | Song / audio → timed SRT lyrics or subtitles with SenseVoice Small + FSMN-VAD; prefers Vulkan GPU and falls back to CPU; `--lyrics` aligns a canonical lyric file line by line |
 
 ## Audio
 
