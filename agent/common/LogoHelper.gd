@@ -62,7 +62,7 @@ static func load_logo_image_for_size(size: int) -> Image:
 static func load_logo_svg_source() -> String:
 	if not logo_svg_source.is_empty():
 		return logo_svg_source
-	logo_svg_source = FileUtils.read_file_to_string(LOGO_SVG_PATH)
+	logo_svg_source = ImageHelper.load_svg_source(LOGO_SVG_PATH)
 	return logo_svg_source
 
 
