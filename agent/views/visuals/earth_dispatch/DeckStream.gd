@@ -68,11 +68,11 @@ func push(now: float, length: int, reasoning: bool) -> void:
 	pass
 
 
-func advance(deck: CyberCommandDeck, delta: float) -> void:
+func advance(deck: EarthDispatch, delta: float) -> void:
 	var weight := 1.0 - smoothstep(0.44, LIFETIME + 0.32, deck.elapsed - last_chunk)
 	if not deck.pods.is_empty():
 		weight *= 0.14 if deck.active_pod_count() > 0 else lerpf(0.41, 1.0, deck.docking)
-	if deck.phase == CyberCommandDeck.DeckPhase.ENDING:
+	if deck.phase == EarthDispatch.DeckPhase.ENDING:
 		weight = 0.0
 	intensity = move_toward(intensity, weight, delta * 2.2)
 	if intensity > 0.0:
@@ -82,7 +82,7 @@ func advance(deck: CyberCommandDeck, delta: float) -> void:
 	pass
 
 
-func project(deck: CyberCommandDeck, reveal: float, body_scale: float) -> void:
+func project(deck: EarthDispatch, reveal: float, body_scale: float) -> void:
 	visible = intensity > 0.001 and reveal > 0.59 and deck.scan_wave < 0.26
 	if not visible:
 		return

@@ -34,8 +34,8 @@ func fit(size: Vector2) -> void:
 	timer_width = measure("999 ms", Fonts.code(), label_px)
 	status_width = 0.0
 	statuses.clear()
-	for state in range(CyberCommandDeck.PodState.EXECUTING, CyberCommandDeck.PodState.STOPPED + 1):
-		var text := CyberCommandDeck.pod_status(state)
+	for state in range(EarthDispatch.PodState.EXECUTING, EarthDispatch.PodState.STOPPED + 1):
+		var text := EarthDispatch.pod_status(state)
 		text = text.capitalize()
 		statuses.append(text)
 		status_width = maxf(status_width, measure(text, Fonts.semibold(), label_px))
@@ -54,11 +54,11 @@ func fit(size: Vector2) -> void:
 
 ## The action, subject and time occupy separate baselines. The compact
 ## variant spends its second line on the subject and keeps the status glyph.
-func draw_info(deck: CyberCommandDeck, pod: CyberCommandDeck.ToolPod, rect: Rect2, tint: Color, progress: float) -> void:
+func draw_info(deck: EarthDispatch, pod: EarthDispatch.ToolPod, rect: Rect2, tint: Color, progress: float) -> void:
 	var h := rect.size.y
 	var w := rect.size.x
-	var live := pod.state <= CyberCommandDeck.PodState.EXECUTING
-	var state := CyberCommandDeck.PodState.EXECUTING if live else pod.state
+	var live := pod.state <= EarthDispatch.PodState.EXECUTING
+	var state := EarthDispatch.PodState.EXECUTING if live else pod.state
 	var ink := Color(tint, 1.0)
 	var title_color := Colors.primary_text.lerp(ink, 0.12 if live else 0.047)
 	var subject := pod.info.context()
@@ -71,7 +71,7 @@ func draw_info(deck: CyberCommandDeck, pod: CyberCommandDeck.ToolPod, rect: Rect
 	line(deck, Vector2(rect.position.x, y), title, Fonts.semibold(), title_px, Color(title_color, tint.a))
 	var alpha := tint.a * smoothstep(0.79, 1.0, progress)
 	var state_color := Color(ink.lerp(Colors.primary_text, 0.14), alpha)
-	var index := state - CyberCommandDeck.PodState.EXECUTING
+	var index := state - EarthDispatch.PodState.EXECUTING
 	var status_x := rect.end.x - status_width
 	if status_width > 0.0:
 		# Center the icon and text together in a fixed slot, even for "失败".
@@ -97,11 +97,11 @@ func draw_info(deck: CyberCommandDeck, pod: CyberCommandDeck.ToolPod, rect: Rect
 	pass
 
 
-func draw_time(deck: CyberCommandDeck, pod: CyberCommandDeck.ToolPod, rect: Rect2, tint: Color) -> void:
+func draw_time(deck: EarthDispatch, pod: EarthDispatch.ToolPod, rect: Rect2, tint: Color) -> void:
 	var px := label_px
 	var y := rect.position.y + roundf(rect.size.y * (0.801 if full else 0.70))
 	var face := Fonts.code()
-	var timer := time_text(pod.duration, pod.pending_state == CyberCommandDeck.PodState.NONE)
+	var timer := time_text(pod.duration, pod.pending_state == EarthDispatch.PodState.NONE)
 	var end := rect.end.x - measure(timer, face, px)
 	var start := rect.position.x + measure(pod.number, face, px)
 	if end < start + px:
@@ -121,16 +121,16 @@ func draw_time(deck: CyberCommandDeck, pod: CyberCommandDeck.ToolPod, rect: Rect
 
 ## Let the return pulse clear before replacing the waveform. Keep the file
 ## name, column widths and timer stationary throughout the transition.
-func draw_result(deck: CyberCommandDeck, pod: CyberCommandDeck.ToolPod, at: Vector2, width: float, opacity: float) -> bool:
+func draw_result(deck: EarthDispatch, pod: EarthDispatch.ToolPod, at: Vector2, width: float, opacity: float) -> bool:
 	var alpha := opacity * smoothstep(0.18, 0.35, pod.age)
-	if pod.state == CyberCommandDeck.PodState.FAILED and not pod.info.problem_key.is_empty():
+	if pod.state == EarthDispatch.PodState.FAILED and not pod.info.problem_key.is_empty():
 		var reason := I18n.t(pod.info.problem_key)
 		var span := measure(reason, Fonts.medium(), label_px)
 		if span > width:
 			return false
-		line(deck, at - Vector2.RIGHT * (span * 0.5), reason, Fonts.medium(), label_px, Color(CyberCommandDeck.display_color(pod.state), alpha))
+		line(deck, at - Vector2.RIGHT * (span * 0.5), reason, Fonts.medium(), label_px, Color(EarthDispatch.display_color(pod.state), alpha))
 		return true
-	if pod.state != CyberCommandDeck.PodState.COMPLETE:
+	if pod.state != EarthDispatch.PodState.COMPLETE:
 		return false
 	var plus := pod.info.added
 	var minus := pod.info.removed
@@ -162,9 +162,9 @@ static func measure(text: String, font: Font, px: int) -> float:
 	return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
 
 
-static func line(deck: CyberCommandDeck, center: Vector2, text: String, font: Font, px: int, color: Color) -> void:
+static func line(deck: EarthDispatch, center: Vector2, text: String, font: Font, px: int, color: Color) -> void:
 	if not text.is_empty():
-		var pos := center.round() + Vector2.DOWN * CyberCommandDeck.baseline(font, px)
+		var pos := center.round() + Vector2.DOWN * EarthDispatch.baseline(font, px)
 		deck.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, color)
 	pass
 
@@ -176,24 +176,24 @@ static func dock_distance(folded: float) -> float:
 
 ## Carry the icon out of its glass recess to the same port that opened
 ## the panel. Hand it over to the wire without changing position or size.
-static func badge_center(deck: CyberCommandDeck, slot: int, start: Vector2, folded: float, radius: float) -> Vector2:
+static func badge_center(deck: EarthDispatch, slot: int, start: Vector2, folded: float, radius: float) -> Vector2:
 	var layout := deck.layout
 	var path := layout.paths[slot]
 	var distance := dock_distance(folded)
-	var point := CyberCommandDeck.polyline_point(path, distance, layout.travel[slot])
+	var point := EarthDispatch.polyline_point(path, distance, layout.travel[slot])
 	var bound := Vector2.ONE * (radius + 1.0)
 	var pickup := smoothstep(PICKUP_START, PICKUP_END, folded)
 	return start.lerp(point, pickup).clamp(bound, deck.size - bound)
 
 
-static func icon_color(pod: CyberCommandDeck.ToolPod, tint: Color) -> Color:
-	var active := pod.state <= CyberCommandDeck.PodState.EXECUTING
+static func icon_color(pod: EarthDispatch.ToolPod, tint: Color) -> Color:
+	var active := pod.state <= EarthDispatch.PodState.EXECUTING
 	var strength := 0.54 if active else lerpf(0.54, 0.31, smoothstep(0.0, 0.23, pod.age))
 	return tint.lerp(Colors.primary_text, strength)
 
 
 ## In tiny windows the status symbol takes precedence over the tool glyph.
-static func draw_docked(deck: CyberCommandDeck, pod: CyberCommandDeck.ToolPod, folded: float, tint: Color, icon: Vector2, icon_size: int) -> void:
+static func draw_docked(deck: EarthDispatch, pod: EarthDispatch.ToolPod, folded: float, tint: Color, icon: Vector2, icon_size: int) -> void:
 	var layout := deck.layout
 	var path := layout.paths[pod.slot]
 	var distance := dock_distance(folded)
@@ -204,7 +204,7 @@ static func draw_docked(deck: CyberCommandDeck, pod: CyberCommandDeck.ToolPod, f
 	var alpha := tint.a if icon_size > 0 else tint.a * smoothstep(0.14, 0.33, folded)
 	if alpha <= 0.0:
 		return
-	if deck.phase == CyberCommandDeck.DeckPhase.ENDING:
+	if deck.phase == EarthDispatch.DeckPhase.ENDING:
 		var start := 0.139 + float(3 - pod.slot / 2) * 0.029
 		var t := smoothstep(start, start + 0.36, deck.scan_wave)
 		if t > 0.0 and distance < 0.025:
@@ -214,7 +214,7 @@ static func draw_docked(deck: CyberCommandDeck, pod: CyberCommandDeck.ToolPod, f
 			return
 	var color := Color(tint, alpha)
 	var symbol := Color(icon_color(pod, color).lerp(color, pickup), alpha)
-	var base := Color(CyberCommandDeck.palette_fill, alpha)
+	var base := Color(EarthDispatch.palette_fill, alpha)
 	var flare := 0.23 + sin(distance * PI) * 0.53 + sin(pickup * PI) * 0.71
 	var lift := smoothstep(PICKUP_START, 0.19, folded) if icon_size > 0 else 1.0
 	deck.projection.add_badge(pod, point, r, Color(color, lift * alpha), flare)
@@ -242,7 +242,7 @@ static func draw_docked(deck: CyberCommandDeck, pod: CyberCommandDeck.ToolPod, f
 
 
 ## Collapse the badges into curved streaks before the center releases its wave.
-static func draw_final_trail(deck: CyberCommandDeck, start: Vector2, time: float, r: float, ink: Color) -> void:
+static func draw_final_trail(deck: EarthDispatch, start: Vector2, time: float, r: float, ink: Color) -> void:
 	var center := deck.layout.center
 	if time >= 1.0:
 		return
@@ -250,7 +250,7 @@ static func draw_final_trail(deck: CyberCommandDeck, start: Vector2, time: float
 	var trail := PackedVector2Array()
 	var shades := PackedColorArray()
 	var opacity := smoothstep(0.0, 0.069, time) * (1.0 - smoothstep(0.68, 1.0, time)) * ink.a
-	var tint := ink.lerp(CyberCommandDeck.display_color(deck.outcome), time)
+	var tint := ink.lerp(EarthDispatch.display_color(deck.outcome), time)
 	var target := maxf(0.45, deck.projection.camera.scale_factor * 1.017)
 	for i in 17:
 		var k := float(i) / 16.0

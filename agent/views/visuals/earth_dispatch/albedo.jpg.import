@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bc6uc5jktbb62"
-path="res://.godot/imported/land_distance.png-bc43d037e79225e07ce67579eef48fdc.ctex"
+uid="uid://c53wwpjgj6qmx"
+path="res://.godot/imported/albedo.jpg-748a1dd4130c4afe69021097374ef97f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://agent/views/visuals/cyber_command_deck/land_distance.png"
-dest_files=["res://.godot/imported/land_distance.png-bc43d037e79225e07ce67579eef48fdc.ctex"]
+source_file="res://agent/views/visuals/earth_dispatch/albedo.jpg"
+dest_files=["res://.godot/imported/albedo.jpg-748a1dd4130c4afe69021097374ef97f.ctex"]
 
 [params]
 
@@ -39,5 +39,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=4096
 detect_3d/compress_to=1

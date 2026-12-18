@@ -14,7 +14,7 @@ extends Object
 ##   stroke alpha by [member LIGHT_INK_ALPHA] via [method stroke].
 ## - **Semantic hues** (e.g. stream types in [ContextMemoryRiver]): [Colors] / [ThemeColor]
 ##   swatches matched to chat bubbles, then [method appearance_color]. **Accent palettes**
-##   (e.g. [CyberCommandDeck] cyan/blue/
+##   (e.g. [EarthDispatch] cyan/blue/
 ##   magenta): call [method neon_color] / [method ink_color] with hue offsets and per-channel
 ##   sat multipliers in that effect's `sync_palette`.
 ## - **Soft particles / shader glow uniforms** (e.g. [GoBoardStarfield]): [method glow] with

@@ -2,48 +2,48 @@ extends RefCounted
 
 
 static func visual_type_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.CYBER_COMMAND_DECK)
+	var effect := VisualControl.create_effect(VisualControl.Type.EARTH_DISPATCH)
 	assert(effect != null)
 	effect.free()
 	pass
 
 
 func concurrent_tool_pods_test() -> void:
-	var effect := CyberCommandDeck.new()
+	var effect := EarthDispatch.new()
 	effect.visible = true
 	effect.on_tool_execution_start(1, "read-1", "read", {"path": "res://a.gd"})
 	effect.on_tool_execution_start(1, "write-1", "write", {"path": "res://b.gd"})
 	assert(effect.pods.size() == 2)
 	assert(effect.active_pod_count() == 2)
-	effect._process(CyberCommandDeck.CONNECT_SECONDS)
-	assert(effect.pods[0].state == CyberCommandDeck.PodState.EXECUTING)
-	assert(effect.pods[1].state == CyberCommandDeck.PodState.EXECUTING)
+	effect._process(EarthDispatch.CONNECT_SECONDS)
+	assert(effect.pods[0].state == EarthDispatch.PodState.EXECUTING)
+	assert(effect.pods[1].state == EarthDispatch.PodState.EXECUTING)
 	effect.on_tool_execution_end(1, "read-1", "read", AgentToolResult.ok("done"))
-	assert(effect.pods[0].state == CyberCommandDeck.PodState.EXECUTING)
-	effect._process(CyberCommandDeck.MIN_EXECUTION_SECONDS)
-	assert(effect.pods[0].state == CyberCommandDeck.PodState.COMPLETE)
+	assert(effect.pods[0].state == EarthDispatch.PodState.EXECUTING)
+	effect._process(EarthDispatch.MIN_EXECUTION_SECONDS)
+	assert(effect.pods[0].state == EarthDispatch.PodState.COMPLETE)
 	assert(effect.active_pod_count() == 1)
 	effect.free()
 	pass
 
 
 func completion_sequence_test() -> void:
-	var effect := CyberCommandDeck.new()
+	var effect := EarthDispatch.new()
 	effect.on_agent_start(7)
-	assert(effect.phase == CyberCommandDeck.DeckPhase.ACTIVE)
+	assert(effect.phase == EarthDispatch.DeckPhase.ACTIVE)
 	effect.on_agent_end(7, "")
-	assert(effect.phase == CyberCommandDeck.DeckPhase.ACTIVE)
+	assert(effect.phase == EarthDispatch.DeckPhase.ACTIVE)
 	effect.free()
 	pass
 
 
 func radar_angle_stays_continuous_across_phase_changes_test() -> void:
-	var effect := CyberCommandDeck.new()
+	var effect := EarthDispatch.new()
 	effect.visible = true
-	effect.phase = CyberCommandDeck.DeckPhase.REASONING
+	effect.phase = EarthDispatch.DeckPhase.REASONING
 	effect._process(0.1)
 	var reasoning_angle := effect.radar_angle
-	effect.phase = CyberCommandDeck.DeckPhase.RESPONDING
+	effect.phase = EarthDispatch.DeckPhase.RESPONDING
 	effect._process(0.1)
 	assert(is_equal_approx(reasoning_angle, 0.15))
 	assert(is_equal_approx(effect.radar_angle, reasoning_angle + 0.055))
@@ -57,24 +57,24 @@ func palette_follows_accent_theme_color_test() -> void:
 	ThemeColor.current_theme = ThemeColor.ThemeEnum.DARK
 	ThemeColor.theme_color = Color(0.2, 0.45, 1.0)
 	ThemeColor.refresh_derived_colors()
-	assert(CyberCommandDeck.neon_cyan() == ThemeColor.accent_theme_color())
-	assert(CyberCommandDeck.neon_blue() != CyberCommandDeck.neon_cyan())
-	assert(CyberCommandDeck.neon_magenta() != CyberCommandDeck.neon_cyan())
-	assert(CyberCommandDeck.pod_color(CyberCommandDeck.PodState.EXECUTING) == ThemeColor.accent_theme_color())
-	assert(CyberCommandDeck.pod_color(CyberCommandDeck.PodState.CONNECTING) == CyberCommandDeck.neon_magenta())
+	assert(EarthDispatch.neon_cyan() == ThemeColor.accent_theme_color())
+	assert(EarthDispatch.neon_blue() != EarthDispatch.neon_cyan())
+	assert(EarthDispatch.neon_magenta() != EarthDispatch.neon_cyan())
+	assert(EarthDispatch.pod_color(EarthDispatch.PodState.EXECUTING) == ThemeColor.accent_theme_color())
+	assert(EarthDispatch.pod_color(EarthDispatch.PodState.CONNECTING) == EarthDispatch.neon_magenta())
 	assert(is_equal_approx(VisualColor.stroke(Color.WHITE, 0.1).a, 0.1))
 	ThemeColor.theme_color = Color(1.0, 0.35, 0.05)
 	ThemeColor.refresh_derived_colors()
-	assert(CyberCommandDeck.neon_cyan() == ThemeColor.accent_theme_color())
-	assert(CyberCommandDeck.pod_color(CyberCommandDeck.PodState.EXECUTING) == ThemeColor.accent_theme_color())
+	assert(EarthDispatch.neon_cyan() == ThemeColor.accent_theme_color())
+	assert(EarthDispatch.pod_color(EarthDispatch.PodState.EXECUTING) == ThemeColor.accent_theme_color())
 	ThemeColor.current_theme = ThemeColor.ThemeEnum.LIGHT
 	ThemeColor.refresh_derived_colors()
-	var light_cyan := CyberCommandDeck.neon_cyan()
+	var light_cyan := EarthDispatch.neon_cyan()
 	assert(light_cyan != ThemeColor.accent_theme_color())
 	assert(light_cyan.v < ThemeColor.accent_theme_color().v)
-	assert(CyberCommandDeck.neon_blue() != light_cyan)
-	assert(CyberCommandDeck.neon_magenta() != light_cyan)
-	assert(CyberCommandDeck.pod_color(CyberCommandDeck.PodState.EXECUTING) == light_cyan)
+	assert(EarthDispatch.neon_blue() != light_cyan)
+	assert(EarthDispatch.neon_magenta() != light_cyan)
+	assert(EarthDispatch.pod_color(EarthDispatch.PodState.EXECUTING) == light_cyan)
 	assert(VisualColor.stroke(Color.WHITE, 0.1).a > 0.1)
 	ThemeColor.current_theme = original_theme
 	ThemeColor.theme_color = original
@@ -83,13 +83,13 @@ func palette_follows_accent_theme_color_test() -> void:
 
 
 func radar_envelope_stable_when_pods_added_test() -> void:
-	var effect := CyberCommandDeck.new()
+	var effect := EarthDispatch.new()
 	effect.size = Vector2(1280.0, 720.0)
 	var center := effect.size * 0.5
 	var empty_radius := effect.radar_radius(center)
 	effect.on_tool_execution_start(1, "read-1", "read", {})
 	assert(is_equal_approx(effect.radar_radius(center), empty_radius))
-	for index in range(CyberCommandDeck.MAX_PODS):
+	for index in range(EarthDispatch.MAX_PODS):
 		effect.on_tool_execution_start(1, "fill-%d" % index, "write", {})
 	assert(is_equal_approx(effect.radar_radius(center), empty_radius))
 	effect.free()
@@ -97,7 +97,7 @@ func radar_envelope_stable_when_pods_added_test() -> void:
 
 
 func tool_pod_caches_title_and_glyph_test() -> void:
-	var effect := CyberCommandDeck.new()
+	var effect := EarthDispatch.new()
 	effect.on_tool_execution_start(1, "read-1", "read_file", {})
 	assert(effect.pods[0].title == ToolVisualDisplay.upper_name("read_file"))
 	assert(effect.pods[0].glyph == ToolVisualDisplay.glyph("read_file"))
@@ -110,45 +110,45 @@ func tool_pod_caches_title_and_glyph_test() -> void:
 
 func shared_geometry_helpers_test() -> void:
 	var path := PackedVector2Array([Vector2.ZERO, Vector2(10.0, 0.0), Vector2(10.0, 10.0), Vector2(0.0, 10.0)])
-	assert(CyberCommandDeck.polyline_point(path, 0.0) == Vector2.ZERO)
-	assert(CyberCommandDeck.polyline_point(path, 1.0) == Vector2(10.0, 10.0))
-	var panel := CyberCommandDeck.closed_cut_panel(Rect2(0.0, 0.0, 100.0, 80.0))
+	assert(EarthDispatch.polyline_point(path, 0.0) == Vector2.ZERO)
+	assert(EarthDispatch.polyline_point(path, 1.0) == Vector2(10.0, 10.0))
+	var panel := EarthDispatch.closed_cut_panel(Rect2(0.0, 0.0, 100.0, 80.0))
 	assert(panel.size() == 7)
 	assert(panel[0] == panel[panel.size() - 1])
-	assert(CyberCommandDeck.cut_panel_points(Rect2(0.0, 0.0, 100.0, 80.0)).size() == 6)
+	assert(EarthDispatch.cut_panel_points(Rect2(0.0, 0.0, 100.0, 80.0)).size() == 6)
 	var hex := VisualEffect.polygon_points(Vector2.ZERO, 10.0, 6, 0.0)
 	assert(hex.size() == 6)
 	pass
 
 
 func full_deck_replaces_head_without_reflow_test() -> void:
-	var effect := CyberCommandDeck.new()
-	for index in range(CyberCommandDeck.MAX_PODS):
+	var effect := EarthDispatch.new()
+	for index in range(EarthDispatch.MAX_PODS):
 		effect.on_tool_execution_start(1, "call-%d" % index, "read", {})
-	var stable_second: CyberCommandDeck.ToolPod = effect.pods[1]
-	var stable_last: CyberCommandDeck.ToolPod = effect.pods[CyberCommandDeck.MAX_PODS - 1]
+	var stable_second: EarthDispatch.ToolPod = effect.pods[1]
+	var stable_last: EarthDispatch.ToolPod = effect.pods[EarthDispatch.MAX_PODS - 1]
 	effect.on_tool_execution_start(1, "replacement", "write", {})
-	assert(effect.pods.size() == CyberCommandDeck.MAX_PODS)
+	assert(effect.pods.size() == EarthDispatch.MAX_PODS)
 	assert(effect.pods[0].id == "replacement")
 	assert(effect.pods[0].slot == 0)
 	assert(effect.pods[1] == stable_second)
-	assert(effect.pods[CyberCommandDeck.MAX_PODS - 1] == stable_last)
+	assert(effect.pods[EarthDispatch.MAX_PODS - 1] == stable_last)
 	assert(not effect.pod_by_id.has("call-0"))
 	assert(effect.pod_by_id.has("replacement"))
 	effect.on_tool_execution_start(1, "replacement-2", "edit", {})
-	assert(effect.pods.size() == CyberCommandDeck.MAX_PODS)
+	assert(effect.pods.size() == EarthDispatch.MAX_PODS)
 	assert(effect.pods[0].id == "replacement")
 	assert(effect.pods[1].id == "replacement-2")
 	assert(effect.pods[1].slot == 1)
 	assert(not effect.pod_by_id.has("call-1"))
-	for index in range(2, CyberCommandDeck.MAX_PODS):
+	for index in range(2, EarthDispatch.MAX_PODS):
 		assert(effect.pods[index].id == "call-%d" % index)
 	effect.free()
 	pass
 
 
 func sockets_fit_the_window_test() -> void:
-	var deck := CyberCommandDeck.new()
+	var deck := EarthDispatch.new()
 	for window: Vector2 in [Vector2(280, 220), Vector2(320, 600), Vector2(420, 780), Vector2(630, 580), Vector2(960, 540), Vector2(1440, 900), Vector2(2560, 1080)]:
 		deck.size = window
 		var bounds := Rect2(Vector2.ZERO, window)
@@ -156,7 +156,7 @@ func sockets_fit_the_window_test() -> void:
 		var radius := deck.radar_radius(center)
 		assert(deck.layout.center == center.round())
 		assert(bounds.encloses(Rect2(center - Vector2.ONE * radius, Vector2.ONE * radius * 2.0)))
-		for i in CyberCommandDeck.MAX_PODS:
+		for i in EarthDispatch.MAX_PODS:
 			var rect := deck.pod_rect(i, center)
 			assert(bounds.encloses(rect))
 			assert(not rect.has_point(deck.layout.center))
@@ -174,7 +174,7 @@ func sockets_fit_the_window_test() -> void:
 
 
 func session_results_are_independent_test() -> void:
-	var effect := CyberCommandDeck.new()
+	var effect := EarthDispatch.new()
 	effect.on_tool_execution_start(1, "call-0", "read", {})
 	effect.on_tool_execution_start(1, "call-0", "read", {})
 	effect.on_tool_execution_start(2, "call-0", "edit", {})
@@ -182,16 +182,16 @@ func session_results_are_independent_test() -> void:
 	effect._process(0.12)
 	effect.on_tool_execution_end(2, "call-0", "edit", AgentToolResult.error("error"))
 	effect.on_tool_execution_end(2, "call-0", "edit", AgentToolResult.ok("stale"))
-	effect._process(CyberCommandDeck.CONNECT_SECONDS + CyberCommandDeck.MIN_EXECUTION_SECONDS)
-	assert(effect.pods[0].state == CyberCommandDeck.PodState.EXECUTING)
-	assert(effect.pods[1].state == CyberCommandDeck.PodState.FAILED)
+	effect._process(EarthDispatch.CONNECT_SECONDS + EarthDispatch.MIN_EXECUTION_SECONDS)
+	assert(effect.pods[0].state == EarthDispatch.PodState.EXECUTING)
+	assert(effect.pods[1].state == EarthDispatch.PodState.FAILED)
 	assert(is_equal_approx(effect.pods[1].duration, 0.12))
 	effect.on_session_detached(1)
 	effect._process(0.01)
-	assert(effect.pods[0].state == CyberCommandDeck.PodState.STOPPED)
+	assert(effect.pods[0].state == EarthDispatch.PodState.STOPPED)
 	assert(effect.active_pod_count() == 0)
 	assert(not effect.all_pods_finished_holding())
-	effect._process(CyberCommandDeck.COMPLETE_HOLD_SECONDS)
+	effect._process(EarthDispatch.COMPLETE_HOLD_SECONDS)
 	assert(effect.all_pods_finished_holding())
 	effect.free()
 	pass
@@ -199,7 +199,7 @@ func session_results_are_independent_test() -> void:
 
 func long_title_refits_after_resize_test() -> void:
 	var name := "mcp__demo__lookup_documentation"
-	var pod := CyberCommandDeck.ToolPod.new(1, "id", name, 0)
+	var pod := EarthDispatch.ToolPod.new(1, "id", name, 0)
 	var font := Fonts.code()
 	var px := Typography.label_medium
 	var clipped := pod.fitted_title(font, px, 78)
@@ -210,45 +210,45 @@ func long_title_refits_after_resize_test() -> void:
 
 
 func action_subjects_follow_the_tool_schema_test() -> void:
-	var file := CyberCommandDeck.DeckToolInfo.new(ReadTool.NAME, {"path": "C:\\team\\private\\地图.gd"})
+	var file := EarthDispatch.DeckToolInfo.new(ReadTool.NAME, {"path": "C:\\team\\private\\地图.gd"})
 	assert(file.subject == "地图.gd" and file.action_key.ends_with(".read"))
-	var folder := CyberCommandDeck.DeckToolInfo.new(ListDirTool.NAME, {"path": "res://agent/views/visuals/"})
+	var folder := EarthDispatch.DeckToolInfo.new(ListDirTool.NAME, {"path": "res://agent/views/visuals/"})
 	assert(folder.subject == "visuals")
-	assert(CyberCommandDeck.DeckToolInfo.new(ListDirTool.NAME, {}).subject_key.ends_with(".workspace"))
-	assert(CyberCommandDeck.DeckToolInfo.new(EditTool.NAME, {"path": 17}).subject.is_empty())
-	var grep := CyberCommandDeck.DeckToolInfo.new(GrepTool.NAME, {"glob": "res://**/*.gd", "pattern": "hidden data"})
+	assert(EarthDispatch.DeckToolInfo.new(ListDirTool.NAME, {}).subject_key.ends_with(".workspace"))
+	assert(EarthDispatch.DeckToolInfo.new(EditTool.NAME, {"path": 17}).subject.is_empty())
+	var grep := EarthDispatch.DeckToolInfo.new(GrepTool.NAME, {"glob": "res://**/*.gd", "pattern": "hidden data"})
 	assert(grep.subject == "*.gd")
-	var search := CyberCommandDeck.DeckToolInfo.new(WebSearchTool.NAME, {"query": "private", "max_results": 800.0})
+	var search := EarthDispatch.DeckToolInfo.new(WebSearchTool.NAME, {"query": "private", "max_results": 800.0})
 	assert(search.quantity == WebSearchTool.MAX_RESULTS_CAP and search.subject.is_empty())
-	var steps := CyberCommandDeck.DeckToolInfo.new(BrowserActTool.NAME, {"steps": [{"text": "private"}, {"action": "press"}]})
+	var steps := EarthDispatch.DeckToolInfo.new(BrowserActTool.NAME, {"steps": [{"text": "private"}, {"action": "press"}]})
 	assert(steps.quantity == 2 and steps.subject_key.ends_with(".steps") and steps.subject.is_empty())
-	var mcp := CyberCommandDeck.DeckToolInfo.new("mcp__demo__lookup_documentation", {"token": "hidden"})
+	var mcp := EarthDispatch.DeckToolInfo.new("mcp__demo__lookup_documentation", {"token": "hidden"})
 	assert(mcp.label("") == "Lookup Documentation" and mcp.context() == "MCP  /  demo")
-	var unknown := CyberCommandDeck.DeckToolInfo.new("third_party", {"path": "private.txt"})
+	var unknown := EarthDispatch.DeckToolInfo.new("third_party", {"path": "private.txt"})
 	assert(unknown.label("THIRD PARTY") == "THIRD PARTY" and unknown.context().is_empty())
 	pass
 
 
 func overlay_omits_shell_arguments_and_url_credentials_test() -> void:
-	var command := CyberCommandDeck.DeckToolInfo.new(BashTool.NAME, {"command": "C:\\bin\\git.exe clone private"})
+	var command := EarthDispatch.DeckToolInfo.new(BashTool.NAME, {"command": "C:\\bin\\git.exe clone private"})
 	assert(command.subject == "git.exe")
 	for unsafe: String in ["TOKEN=secret run", "echo;secret", "\"name with spaces\"", "curl\tsecret", "$token", "git\nprivate"]:
-		assert(CyberCommandDeck.DeckToolInfo.program(unsafe).is_empty())
+		assert(EarthDispatch.DeckToolInfo.program(unsafe).is_empty())
 	var link := "https://alice:secret@Example.org:6543/path/to/file?token=secret#fragment"
-	var page := CyberCommandDeck.DeckToolInfo.new(BrowserOpenTool.NAME, {"url": link})
+	var page := EarthDispatch.DeckToolInfo.new(BrowserOpenTool.NAME, {"url": link})
 	assert(page.subject == "example.org")
-	assert(CyberCommandDeck.DeckToolInfo.hostname("http://[::1]:8000/#fragment") == "[::1]")
-	assert(CyberCommandDeck.DeckToolInfo.hostname("https://docs.example?name=hidden") == "docs.example")
+	assert(EarthDispatch.DeckToolInfo.hostname("http://[::1]:8000/#fragment") == "[::1]")
+	assert(EarthDispatch.DeckToolInfo.hostname("https://docs.example?name=hidden") == "docs.example")
 	for url: String in ["file://private", "data:text/plain,secret", "https://bad\\@private", "https://not a host", "https://"]:
-		assert(CyberCommandDeck.DeckToolInfo.hostname(url).is_empty())
-	assert(CyberCommandDeck.DeckToolInfo.leaf(link).is_empty())
-	assert(CyberCommandDeck.DeckToolInfo.leaf("safe\u202efdp.exe").is_empty())
-	assert(CyberCommandDeck.DeckToolInfo.leaf("name\nsecret").is_empty())
+		assert(EarthDispatch.DeckToolInfo.hostname(url).is_empty())
+	assert(EarthDispatch.DeckToolInfo.leaf(link).is_empty())
+	assert(EarthDispatch.DeckToolInfo.leaf("safe\u202efdp.exe").is_empty())
+	assert(EarthDispatch.DeckToolInfo.leaf("name\nsecret").is_empty())
 	pass
 
 
 func display_only_uses_file_result_metadata_test() -> void:
-	var deck := CyberCommandDeck.new()
+	var deck := EarthDispatch.new()
 	deck.on_tool_execution_start(1, "a", WriteTool.NAME, {"path": "draft.gd"})
 	deck.on_tool_execution_start(2, "a", EditTool.NAME, {})
 	var details := AgentToolResult.ui_file_change_details(42, 6, "res://private/draft.gd", "private")
@@ -270,7 +270,7 @@ func display_only_uses_file_result_metadata_test() -> void:
 
 
 func mixed_script_filenames_keep_their_extension_test() -> void:
-	var row := CyberCommandDeck.DeckToolInfo.Line.new()
+	var row := EarthDispatch.DeckToolInfo.Line.new()
 	var name := "Atmosphere_极光效果_high_resolution_surface_light.gdshader"
 	var face := Fonts.code()
 	var px := Typography.LABEL_MEDIUM
@@ -286,12 +286,12 @@ func mixed_script_filenames_keep_their_extension_test() -> void:
 
 
 func duration_precision_and_long_calls_test() -> void:
-	assert(CyberCommandDeck.DeckReadout.time_text(0.0) == "<1 ms")
-	assert(CyberCommandDeck.DeckReadout.time_text(0.031) == "31 ms")
-	assert(CyberCommandDeck.DeckReadout.time_text(0.701, true) == "0.7 s")
-	assert(CyberCommandDeck.DeckReadout.time_text(59.99) == "1:00")
-	assert(CyberCommandDeck.DeckReadout.time_text(69.4) == "1:09")
-	assert(CyberCommandDeck.DeckReadout.time_text(3671.6) == "1:01:11")
+	assert(EarthDispatch.DeckReadout.time_text(0.0) == "<1 ms")
+	assert(EarthDispatch.DeckReadout.time_text(0.031) == "31 ms")
+	assert(EarthDispatch.DeckReadout.time_text(0.701, true) == "0.7 s")
+	assert(EarthDispatch.DeckReadout.time_text(59.99) == "1:00")
+	assert(EarthDispatch.DeckReadout.time_text(69.4) == "1:09")
+	assert(EarthDispatch.DeckReadout.time_text(3671.6) == "1:01:11")
 	pass
 
 
@@ -299,7 +299,7 @@ func interrupted_outro_does_not_hide_a_new_run_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var stage := SubViewport.new()
 	stage.size = Vector2i(800, 600)
-	var deck := CyberCommandDeck.new()
+	var deck := EarthDispatch.new()
 	stage.add_child(deck)
 	tree.root.add_child.call_deferred(stage)
 	await stage.ready
@@ -311,17 +311,17 @@ func interrupted_outro_does_not_hide_a_new_run_test() -> void:
 	deck.on_agent_end(1, "")
 	deck.on_agent_start(2)
 	await tree.process_frame
-	assert(deck.phase == CyberCommandDeck.DeckPhase.ACTIVE)
+	assert(deck.phase == EarthDispatch.DeckPhase.ACTIVE)
 	assert(deck.pods.is_empty() and deck.pod_by_id.is_empty())
 	deck.on_agent_end(2, "error")
 	deck._process(0.60)
-	assert(deck.outcome == CyberCommandDeck.PodState.FAILED)
-	assert(deck.phase == CyberCommandDeck.DeckPhase.ENDING and deck.collapse > 0.0)
+	assert(deck.outcome == EarthDispatch.PodState.FAILED)
+	assert(deck.phase == EarthDispatch.DeckPhase.ENDING and deck.collapse > 0.0)
 	deck.on_agent_start(3)
 	deck.on_turn_start(3)
 	deck._process(1.0)
 	await tree.process_frame
-	assert(deck.visible and deck.phase == CyberCommandDeck.DeckPhase.ACTIVE)
+	assert(deck.visible and deck.phase == EarthDispatch.DeckPhase.ACTIVE)
 	assert(deck.collapse == 0.0 and deck.scan_wave < 0.0 and deck.turn_index == 1)
 	assert(deck.mouse_filter == Control.MOUSE_FILTER_IGNORE)
 	assert(deck.projection.globe.mouse_filter == Control.MOUSE_FILTER_IGNORE)
@@ -331,7 +331,7 @@ func interrupted_outro_does_not_hide_a_new_run_test() -> void:
 
 
 func repeated_call_id_reuses_its_panel_test() -> void:
-	var deck := CyberCommandDeck.new()
+	var deck := EarthDispatch.new()
 	deck.on_turn_start(1)
 	deck.on_tool_execution_start(1, "call", "read", {})
 	deck.on_tool_execution_end(1, "call", "read", AgentToolResult.ok("ok"))
@@ -339,58 +339,58 @@ func repeated_call_id_reuses_its_panel_test() -> void:
 	deck.on_tool_execution_start(1, "call", "write", {})
 	deck.on_tool_execution_end(1, "call", "read", AgentToolResult.error("late"))
 	assert(deck.pods.size() == 1 and deck.pods[0].name == "write")
-	assert(deck.pods[0].pending_state == CyberCommandDeck.PodState.NONE)
+	assert(deck.pods[0].pending_state == EarthDispatch.PodState.NONE)
 	deck.on_tool_execution_end(1, "call", "write", AgentToolResult.ok("ok"))
-	assert(deck.pods[0].pending_state == CyberCommandDeck.PodState.COMPLETE)
+	assert(deck.pods[0].pending_state == EarthDispatch.PodState.COMPLETE)
 	deck.free()
 	pass
 
 
 func occupied_panel_hands_off_without_cutting_the_link_test() -> void:
-	var deck := CyberCommandDeck.new()
-	for i in CyberCommandDeck.MAX_PODS:
+	var deck := EarthDispatch.new()
+	for i in EarthDispatch.MAX_PODS:
 		deck.on_tool_execution_start(1, str(i), "read", {"path": "old.gd"})
-	deck._process(CyberCommandDeck.CONNECT_SECONDS + 0.06)
+	deck._process(EarthDispatch.CONNECT_SECONDS + 0.06)
 	var first := deck.pods[0]
 	deck.on_tool_execution_start(2, "new", "write", {"path": "new.gd"})
 	deck.on_tool_execution_end(1, "0", "read", AgentToolResult.error("late result"))
 	var incoming := deck.pods[0]
 	assert(incoming.reuse and incoming.previous_face == first)
-	assert(incoming.info.context() == "new.gd" and incoming.pending_state == CyberCommandDeck.PodState.NONE)
-	deck._process(CyberCommandDeck.LINK_SECONDS * 0.5)
-	var motion := CyberCommandDeck.link_motion(incoming, 0.0)
+	assert(incoming.info.context() == "new.gd" and incoming.pending_state == EarthDispatch.PodState.NONE)
+	deck._process(EarthDispatch.LINK_SECONDS * 0.5)
+	var motion := EarthDispatch.link_motion(incoming, 0.0)
 	assert(motion.r == 0.5 and motion.a == 1.0)
-	deck._process(CyberCommandDeck.LINK_SECONDS * 0.5)
+	deck._process(EarthDispatch.LINK_SECONDS * 0.5)
 	assert(incoming.previous_face == null)
-	deck._process(CyberCommandDeck.CONNECT_SECONDS)
-	assert(not incoming.reuse and incoming.state == CyberCommandDeck.PodState.EXECUTING)
+	deck._process(EarthDispatch.CONNECT_SECONDS)
+	assert(not incoming.reuse and incoming.state == EarthDispatch.PodState.EXECUTING)
 	deck.free()
 	pass
 
 
 func immediate_result_freezes_elapsed_time_test() -> void:
-	var deck := CyberCommandDeck.new()
+	var deck := EarthDispatch.new()
 	deck.on_tool_execution_start(1, "a", "read", {})
 	var pod := deck.pods[0]
 	pod.started_usec -= 12500
 	deck.on_tool_execution_end(1, "a", "read", AgentToolResult.ok("ok"))
 	var measured := pod.duration
 	assert(measured >= 0.012)
-	deck._process(CyberCommandDeck.CONNECT_SECONDS + CyberCommandDeck.MIN_EXECUTION_SECONDS + 0.1)
-	assert(pod.state == CyberCommandDeck.PodState.COMPLETE and pod.duration == measured)
+	deck._process(EarthDispatch.CONNECT_SECONDS + EarthDispatch.MIN_EXECUTION_SECONDS + 0.1)
+	assert(pod.state == EarthDispatch.PodState.COMPLETE and pod.duration == measured)
 	deck.free()
 	pass
 
 
 func panel_content_clearance_test() -> void:
-	var deck := CyberCommandDeck.new()
+	var deck := EarthDispatch.new()
 	var layout := deck.layout
 	for view: Vector2 in [Vector2(280, 220), Vector2(320, 600), Vector2(432, 900), Vector2(630, 580), Vector2(1024, 768), Vector2(1366, 768), Vector2(1920, 1080), Vector2(3840, 2160)]:
 		layout.fit(view)
 		var inset := layout.icon_inset()
 		deck.readout.fit(layout.text_rect(0).size)
 		assert(deck.readout.title_width > 0 and deck.readout.title_width + deck.readout.status_width < deck.readout.bounds.x)
-		for slot in CyberCommandDeck.MAX_PODS:
+		for slot in EarthDispatch.MAX_PODS:
 			var panel := layout.rects[slot]
 			var text := layout.text_rect(slot)
 			assert(panel.encloses(text) and text.size == deck.readout.bounds)
@@ -413,7 +413,7 @@ func instrument_batches_reset_on_replay_test() -> void:
 	var lens := deck.projection
 	var pod := deck.pods[0]
 	lens.project(deck)
-	lens.set_link(pod, Color.WHITE, CyberCommandDeck.link_motion(pod, 0.0))
+	lens.set_link(pod, Color.WHITE, EarthDispatch.link_motion(pod, 0.0))
 	lens.set_trace(0, 21.0, 120.0, true)
 	lens.indicators[0] = Vector4.ONE
 	lens.add_badge(pod, deck.layout.paths[0][0], 14.0, Color.WHITE, 0.8)
@@ -424,7 +424,7 @@ func instrument_batches_reset_on_replay_test() -> void:
 	deck.on_tool_execution_start(2, "b", "edit", {})
 	lens.project(deck)
 	var next := deck.pods[0]
-	lens.set_link(next, Color.WHITE, CyberCommandDeck.link_motion(next, 0.0))
+	lens.set_link(next, Color.WHITE, EarthDispatch.link_motion(next, 0.0))
 	lens.finish_panels()
 	assert(lens.badges.multimesh.visible_instance_count == 0)
 	assert(lens.traces[0] == Vector4.ZERO and lens.indicators[0] == Vector4.ZERO)
@@ -435,10 +435,10 @@ func instrument_batches_reset_on_replay_test() -> void:
 func packet_speed_through_bends_test() -> void:
 	var path := PackedVector2Array([Vector2.ZERO, Vector2(10, 0), Vector2(10, 60), Vector2(40, 60)])
 	var travel := PackedFloat32Array([0, 10, 70, 100])
-	assert(CyberCommandDeck.polyline_point(path, 0.1, travel) == path[1])
-	assert(CyberCommandDeck.polyline_point(path, 0.5, travel) == Vector2(10, 40))
-	assert(CyberCommandDeck.polyline_point(path, 0.8, travel) == Vector2(20, 60))
-	assert(CyberCommandDeck.polyline_point(path, 1.0, travel) == path[-1])
+	assert(EarthDispatch.polyline_point(path, 0.1, travel) == path[1])
+	assert(EarthDispatch.polyline_point(path, 0.5, travel) == Vector2(10, 40))
+	assert(EarthDispatch.polyline_point(path, 0.8, travel) == Vector2(20, 60))
+	assert(EarthDispatch.polyline_point(path, 1.0, travel) == path[-1])
 	pass
 
 
@@ -450,7 +450,7 @@ func input_reaches_chat_without_dimming_the_globe_test() -> void:
 	button.toggle_mode = true
 	button.size = Vector2(stage.size)
 	stage.add_child(button)
-	var deck := CyberCommandDeck.new()
+	var deck := EarthDispatch.new()
 	stage.add_child(deck)
 	tree.root.add_child.call_deferred(stage)
 	await stage.ready
@@ -490,28 +490,28 @@ func input_reaches_chat_without_dimming_the_globe_test() -> void:
 
 
 func end_marker_matches_agent_outcome_test() -> void:
-	var effect := CyberCommandDeck.new()
+	var effect := EarthDispatch.new()
 	for message: String in ["Stop.", "Stop..", "Stop..."]:
 		effect.on_agent_start(1)
 		effect.on_agent_end(1, message)
-		assert(effect.outcome == CyberCommandDeck.PodState.STOPPED)
+		assert(effect.outcome == EarthDispatch.PodState.STOPPED)
 	effect.on_agent_start(2)
 	effect.on_agent_end(2, "error")
-	assert(effect.outcome == CyberCommandDeck.PodState.FAILED)
+	assert(effect.outcome == EarthDispatch.PodState.FAILED)
 	effect.on_agent_start(3)
 	effect.on_agent_end(3, "")
-	assert(effect.outcome == CyberCommandDeck.PodState.COMPLETE)
+	assert(effect.outcome == EarthDispatch.PodState.COMPLETE)
 	effect.free()
 	pass
 
 
 func globe_activity_responds_to_messages_and_tools_test() -> void:
-	var effect := CyberCommandDeck.new()
+	var effect := EarthDispatch.new()
 	effect.on_agent_start(1)
 	effect._process(2.5)
 	var idle := effect.activity
 	effect.on_message_update(1, "", OpenAiClient.STREAM_KIND_CONTENT)
-	assert(effect.phase == CyberCommandDeck.DeckPhase.ACTIVE)
+	assert(effect.phase == EarthDispatch.DeckPhase.ACTIVE)
 	assert(effect.activity == idle)
 	effect.on_turn_start(1)
 	assert(effect.activity == 1.0)
@@ -536,7 +536,7 @@ func globe_activity_responds_to_messages_and_tools_test() -> void:
 
 
 func stream_coalesces_chunks_and_reverses_direction_test() -> void:
-	const Stream := CyberCommandDeck.DeckProjection.DeckStream
+	const Stream := EarthDispatch.DeckProjection.DeckStream
 	var stream := Stream.new()
 	stream.push(0.0, 0, false)
 	assert(stream.samples.count(Vector4.ZERO) == Stream.CAPACITY)
@@ -561,13 +561,13 @@ func stream_coalesces_chunks_and_reverses_direction_test() -> void:
 
 
 func results_dock_after_hold_and_reopen_for_new_tools_test() -> void:
-	var deck := CyberCommandDeck.new()
+	var deck := EarthDispatch.new()
 	deck.on_agent_start(1)
 	deck.on_tool_execution_start(1, "a", "read", {})
 	deck.on_tool_execution_end(1, "a", "read", AgentToolResult.ok("ok"))
-	deck._process(CyberCommandDeck.CONNECT_SECONDS + CyberCommandDeck.MIN_EXECUTION_SECONDS)
+	deck._process(EarthDispatch.CONNECT_SECONDS + EarthDispatch.MIN_EXECUTION_SECONDS)
 	deck.on_message_update(1, "answer", OpenAiClient.STREAM_KIND_CONTENT)
-	deck._process(CyberCommandDeck.COMPLETE_HOLD_SECONDS - 0.05)
+	deck._process(EarthDispatch.COMPLETE_HOLD_SECONDS - 0.05)
 	assert(deck.docking == 0.0)
 	deck._process(0.36)
 	assert(deck.docking > 0.0 and deck.docking < 1.0)
@@ -575,22 +575,22 @@ func results_dock_after_hold_and_reopen_for_new_tools_test() -> void:
 	deck._process(0.5)
 	assert(deck.docking == 0.0)
 	deck.on_tool_execution_end(1, "b", "edit", AgentToolResult.error("error"))
-	deck._process(CyberCommandDeck.MIN_EXECUTION_SECONDS)
-	deck._process(CyberCommandDeck.COMPLETE_HOLD_SECONDS + 0.01)
+	deck._process(EarthDispatch.MIN_EXECUTION_SECONDS)
+	deck._process(EarthDispatch.COMPLETE_HOLD_SECONDS + 0.01)
 	deck.on_turn_end(1)
-	deck._process(CyberCommandDeck.DOCK_SECONDS)
+	deck._process(EarthDispatch.DOCK_SECONDS)
 	assert(deck.dock_progress(deck.pods[0]) == 1.0 and deck.dock_progress(deck.pods[1]) == 1.0)
-	assert(deck.pods[1].state == CyberCommandDeck.PodState.FAILED)
+	assert(deck.pods[1].state == EarthDispatch.PodState.FAILED)
 	deck.on_agent_start(2)
 	assert(deck.docking == 0.0)
 	deck.free()
 	pass
 
 
-func projection_fixture() -> CyberCommandDeck:
-	var deck := CyberCommandDeck.new()
+func projection_fixture() -> EarthDispatch:
+	var deck := EarthDispatch.new()
 	deck.size = Vector2(1440, 900)
-	deck.projection = CyberCommandDeck.DeckProjection.new()
+	deck.projection = EarthDispatch.DeckProjection.new()
 	deck.add_child(deck.projection)
 	deck.on_agent_start(1)
 	deck.on_turn_start(1)
@@ -693,11 +693,11 @@ func overlapping_echoes_stay_on_their_own_socket_test() -> void:
 	deck.on_tool_execution_start(1, "a", "read", {})
 	deck.on_tool_execution_start(1, "b", "write", {})
 	deck.on_tool_execution_end(1, "a", "read", AgentToolResult.ok("ok"))
-	deck._process(CyberCommandDeck.CONNECT_SECONDS + CyberCommandDeck.MIN_EXECUTION_SECONDS)
+	deck._process(EarthDispatch.CONNECT_SECONDS + EarthDispatch.MIN_EXECUTION_SECONDS)
 	deck._process(0.45)
 	deck.on_tool_execution_end(1, "b", "write", AgentToolResult.error("failed"))
 	deck._process(0.01)
-	deck._process(CyberCommandDeck.RETURN_SECONDS + 0.08)
+	deck._process(EarthDispatch.RETURN_SECONDS + 0.08)
 	lens.project(deck)
 	var wave := lens.returns[1]
 	assert(lens.returns[0].w == 1.0 and wave.w == -1.0)
@@ -712,7 +712,7 @@ func overlapping_echoes_stay_on_their_own_socket_test() -> void:
 		assert(paint.get_shader_parameter(&"wavefronts") == lens.returns)
 	deck.on_agent_start(2)
 	lens.project(deck)
-	assert(lens.camera.focus == 0.0 and lens.returns.count(Vector4.ZERO) == CyberCommandDeck.MAX_PODS)
+	assert(lens.camera.focus == 0.0 and lens.returns.count(Vector4.ZERO) == EarthDispatch.MAX_PODS)
 	assert(lens.dust.material.get_shader_parameter(&"wave_limit") == 0)
 	deck.free()
 	pass
@@ -756,17 +756,17 @@ func flyby_preserves_instrument_layout_test() -> void:
 func links_follow_resized_panels_and_clear_on_restart_test() -> void:
 	var deck := projection_fixture()
 	var lens := deck.projection
-	for slot in CyberCommandDeck.MAX_PODS:
+	for slot in EarthDispatch.MAX_PODS:
 		deck.on_tool_execution_start(1, str(slot), "read", {})
 	for view: Vector2 in [Vector2(1920, 1080), Vector2(320, 600), Vector2(630, 580), Vector2(3840, 2160)]:
 		deck.size = view
 		deck._process(0.1)
 		lens.project(deck)
-		assert(lens.links.multimesh.visible_instance_count == CyberCommandDeck.MAX_PODS)
+		assert(lens.links.multimesh.visible_instance_count == EarthDispatch.MAX_PODS)
 		var starts: PackedVector4Array = lens.links.material.get_shader_parameter(&"starts")
 		var ends: PackedVector4Array = lens.links.material.get_shader_parameter(&"ends")
 		var ports: PackedVector2Array = lens.panels.material.get_shader_parameter(&"contacts")
-		for i in CyberCommandDeck.MAX_PODS:
+		for i in EarthDispatch.MAX_PODS:
 			var path := deck.layout.paths[i]
 			var a := starts[i]
 			var b := ends[i]
@@ -789,24 +789,24 @@ func tool_signal_reverses_at_result_and_lands_on_echo_test() -> void:
 	var deck := projection_fixture()
 	deck.on_tool_execution_start(1, "a", "read", {})
 	var pod := deck.pods[0]
-	deck._process(CyberCommandDeck.LINK_SECONDS * 0.5)
-	var motion := CyberCommandDeck.link_motion(pod, 0.0)
+	deck._process(EarthDispatch.LINK_SECONDS * 0.5)
+	var motion := EarthDispatch.link_motion(pod, 0.0)
 	assert(motion.r == 0.5 and motion.g > 0.0 and motion.a == motion.r)
 	deck.on_tool_execution_end(1, "a", "read", AgentToolResult.ok("ok"))
 	var frozen := pod.duration
-	deck._process(CyberCommandDeck.CONNECT_SECONDS)
-	motion = CyberCommandDeck.link_motion(pod, 0.0)
+	deck._process(EarthDispatch.CONNECT_SECONDS)
+	motion = EarthDispatch.link_motion(pod, 0.0)
 	assert(motion.g > 0.0 and motion.a == 1.0)
-	deck._process(CyberCommandDeck.MIN_EXECUTION_SECONDS)
-	assert(pod.execution_span >= CyberCommandDeck.MIN_EXECUTION_SECONDS and pod.duration == frozen)
-	deck._process(CyberCommandDeck.RETURN_SECONDS * 0.5)
-	motion = CyberCommandDeck.link_motion(pod, 0.0)
+	deck._process(EarthDispatch.MIN_EXECUTION_SECONDS)
+	assert(pod.execution_span >= EarthDispatch.MIN_EXECUTION_SECONDS and pod.duration == frozen)
+	deck._process(EarthDispatch.RETURN_SECONDS * 0.5)
+	motion = EarthDispatch.link_motion(pod, 0.0)
 	assert(motion.r == 0.5 and motion.g < 0.0 and motion.a == 1.0)
 	deck.projection.project(deck)
 	assert(deck.projection.returns[pod.slot] == Vector4.ZERO)
-	deck._process(CyberCommandDeck.RETURN_SECONDS * 0.5)
+	deck._process(EarthDispatch.RETURN_SECONDS * 0.5)
 	deck.projection.project(deck)
-	assert(CyberCommandDeck.link_motion(pod, 0.0).r == 0.0)
+	assert(EarthDispatch.link_motion(pod, 0.0).r == 0.0)
 	assert(deck.projection.returns[pod.slot].w == 1.0)
 	deck.free()
 	pass
@@ -816,21 +816,21 @@ func folding_icon_and_retracting_wire_stay_together_test() -> void:
 	var deck := projection_fixture()
 	deck.on_tool_execution_start(1, "a", "read", {})
 	deck.on_session_detached(1)
-	deck._process(CyberCommandDeck.CONNECT_SECONDS + CyberCommandDeck.MIN_EXECUTION_SECONDS + 0.01)
+	deck._process(EarthDispatch.CONNECT_SECONDS + EarthDispatch.MIN_EXECUTION_SECONDS + 0.01)
 	var pod := deck.pods[0]
-	assert(pod.state == CyberCommandDeck.PodState.STOPPED)
+	assert(pod.state == EarthDispatch.PodState.STOPPED)
 	for view: Vector2 in [Vector2(1440, 900), Vector2(420, 780)]:
 		deck.size = view
 		deck._process(0.0)
 		var start := deck.layout.rects[0].get_center()
 		var path := deck.layout.paths[0]
-		var pickup := CyberCommandDeck.DeckReadout.PICKUP_END
-		assert(CyberCommandDeck.DeckReadout.badge_center(deck, 0, start, 0.0, 10.0).is_equal_approx(start))
-		assert(CyberCommandDeck.DeckReadout.badge_center(deck, 0, start, pickup, 10.0).is_equal_approx(path[-1]))
+		var pickup := EarthDispatch.DeckReadout.PICKUP_END
+		assert(EarthDispatch.DeckReadout.badge_center(deck, 0, start, 0.0, 10.0).is_equal_approx(start))
+		assert(EarthDispatch.DeckReadout.badge_center(deck, 0, start, pickup, 10.0).is_equal_approx(path[-1]))
 		for folded: float in [0.45, 0.65, 0.99, 1.0]:
-			var motion := CyberCommandDeck.link_motion(pod, folded)
-			var point := CyberCommandDeck.polyline_point(path, motion.a, deck.layout.travel[0])
-			var badge := CyberCommandDeck.DeckReadout.badge_center(deck, 0, start, folded, 10.0)
+			var motion := EarthDispatch.link_motion(pod, folded)
+			var point := EarthDispatch.polyline_point(path, motion.a, deck.layout.travel[0])
+			var badge := EarthDispatch.DeckReadout.badge_center(deck, 0, start, folded, 10.0)
 			assert(badge.is_equal_approx(point) and motion.r == motion.a)
 	deck.free()
 	pass
@@ -890,16 +890,16 @@ func opening_camera_is_continuous_and_leaves_room_for_early_tools_test() -> void
 func end_lands_pilots_on_result_and_releases_for_a_new_run_test() -> void:
 	var deck := projection_fixture()
 	var lens := deck.projection
-	for outcome: int in [CyberCommandDeck.PodState.COMPLETE, CyberCommandDeck.PodState.FAILED, CyberCommandDeck.PodState.STOPPED]:
+	for outcome: int in [EarthDispatch.PodState.COMPLETE, EarthDispatch.PodState.FAILED, EarthDispatch.PodState.STOPPED]:
 		deck.on_agent_start(1)
 		deck._process(2.4)
-		deck.phase = CyberCommandDeck.DeckPhase.ENDING
+		deck.phase = EarthDispatch.DeckPhase.ENDING
 		deck.scan_wave = 0.0
 		deck.outcome = outcome
-		deck._process(CyberCommandDeck.END_SECONDS * 0.87)
+		deck._process(EarthDispatch.END_SECONDS * 0.87)
 		lens.project(deck)
 		var mark: int = lens.globe.material.get_shader_parameter(&"mark")
-		assert(mark == (1 if outcome == CyberCommandDeck.PodState.COMPLETE else -1 if outcome == CyberCommandDeck.PodState.FAILED else 0))
+		assert(mark == (1 if outcome == EarthDispatch.PodState.COMPLETE else -1 if outcome == EarthDispatch.PodState.FAILED else 0))
 		for layer: ShaderMaterial in [lens.field.material, lens.formation.material]:
 			assert(layer.get_shader_parameter(&"mark") == mark)
 			assert(layer.get_shader_parameter(&"outcome_color") == lens.globe.material.get_shader_parameter(&"outcome_color"))
@@ -910,7 +910,7 @@ func end_lands_pilots_on_result_and_releases_for_a_new_run_test() -> void:
 			assert(paint.get_shader_parameter(&"orbit_clock") == deck.flow)
 			assert(paint.get_shader_parameter(&"radius_px") == deck.layout.radius * scale)
 		assert(lens.formation.visible and not lens.stream.visible)
-		deck._process(CyberCommandDeck.END_SECONDS * 0.16)
+		deck._process(EarthDispatch.END_SECONDS * 0.16)
 		deck.modulate.a = 0.51
 		lens.project(deck)
 		assert(lens.camera.departure > 0.0 and lens.camera.scale_factor < scale)
@@ -927,18 +927,18 @@ func end_lands_pilots_on_result_and_releases_for_a_new_run_test() -> void:
 
 func panels_return_even_if_the_answer_has_no_chunks_test() -> void:
 	var deck := projection_fixture()
-	for slot in CyberCommandDeck.MAX_PODS:
+	for slot in EarthDispatch.MAX_PODS:
 		deck.on_tool_execution_start(1, str(slot), "read", {})
 		deck.on_tool_execution_end(1, str(slot), "read", AgentToolResult.ok("ok"))
-	deck._process(CyberCommandDeck.CONNECT_SECONDS + CyberCommandDeck.MIN_EXECUTION_SECONDS + 0.1)
-	deck._process(CyberCommandDeck.COMPLETE_HOLD_SECONDS)
+	deck._process(EarthDispatch.CONNECT_SECONDS + EarthDispatch.MIN_EXECUTION_SECONDS + 0.1)
+	deck._process(EarthDispatch.COMPLETE_HOLD_SECONDS)
 	assert(deck.docking == 0.0 and deck.all_pods_finished_holding())
-	deck.phase = CyberCommandDeck.DeckPhase.ENDING
+	deck.phase = EarthDispatch.DeckPhase.ENDING
 	deck.scan_wave = 0.0
-	deck._process(CyberCommandDeck.END_SECONDS * 0.15)
+	deck._process(EarthDispatch.END_SECONDS * 0.15)
 	assert(deck.dock_progress(deck.pods[0]) < deck.dock_progress(deck.pods[-1]))
-	deck._process(CyberCommandDeck.END_SECONDS * 0.20)
-	for pod: CyberCommandDeck.ToolPod in deck.pods:
+	deck._process(EarthDispatch.END_SECONDS * 0.20)
+	for pod: EarthDispatch.ToolPod in deck.pods:
 		assert(deck.dock_progress(pod) == 1.0)
 	deck.projection.project(deck)
 	assert(deck.projection.links.multimesh.visible_instance_count == 0)
@@ -980,7 +980,7 @@ func camera_reverses_smoothly_during_tool_handoff_test() -> void:
 	var velocity := camera.focus_speed
 	deck.on_tool_execution_start(1, "tool", "bash", {})
 	deck._process(0.001)
-	assert(absf((camera.approach - t) * 1000.0 - 1.0 / CyberCommandDeck.DeckProjection.DeckCamera.APPROACH_SECONDS) < 0.002)
+	assert(absf((camera.approach - t) * 1000.0 - 1.0 / EarthDispatch.DeckProjection.DeckCamera.APPROACH_SECONDS) < 0.002)
 	assert(camera.focus_speed > 0.0 and camera.focus_speed < velocity)
 	deck._process(0.025)
 	assert(camera.focus_speed < 0.0)
@@ -995,10 +995,10 @@ func queued_task_keeps_the_lens_without_replaying_the_result_test() -> void:
 		var deck := projection_fixture()
 		var lens := deck.projection
 		deck._process(3.1)
-		deck.phase = CyberCommandDeck.DeckPhase.ENDING
-		deck.outcome = CyberCommandDeck.PodState.FAILED
+		deck.phase = EarthDispatch.DeckPhase.ENDING
+		deck.outcome = EarthDispatch.PodState.FAILED
 		deck.scan_wave = 0.0
-		deck._process(CyberCommandDeck.END_SECONDS * end)
+		deck._process(EarthDispatch.END_SECONDS * end)
 		if end == 1.0:
 			deck.modulate.a = 0.54
 		lens.project(deck)

@@ -66,9 +66,9 @@ var orbit_frame := Rect2()
 
 func _init() -> void:
 	show_behind_parent = true
-	returns.resize(CyberCommandDeck.MAX_PODS)
-	traces.resize(CyberCommandDeck.MAX_PODS)
-	indicators.resize(CyberCommandDeck.MAX_PODS)
+	returns.resize(EarthDispatch.MAX_PODS)
+	traces.resize(EarthDispatch.MAX_PODS)
+	indicators.resize(EarthDispatch.MAX_PODS)
 	add_child(world)
 	add_layer(field, FIELD)
 	add_layer(globe, GLOBE)
@@ -84,7 +84,7 @@ func _init() -> void:
 	add_particles(dust, DUST)
 	add_particles(formation, FORMATION)
 	formation.material.set_shader_parameter(&"coast", LAND)
-	var intervals := Vector2(CyberCommandDeck.DEPLOY_SECONDS, CyberCommandDeck.END_SECONDS)
+	var intervals := Vector2(EarthDispatch.DEPLOY_SECONDS, EarthDispatch.END_SECONDS)
 	formation.material.set_shader_parameter(&"shutter", Vector2.ONE * 0.012 / intervals)
 	add_instrument(links, LINK)
 	add_instrument(panels, PANEL)
@@ -154,7 +154,7 @@ func add_instrument(layer: MultiMeshInstance2D, shader: Shader) -> void:
 	batch.use_custom_data = true
 	batch.use_colors = true
 	batch.mesh = frame
-	batch.instance_count = CyberCommandDeck.MAX_PODS
+	batch.instance_count = EarthDispatch.MAX_PODS
 	batch.visible_instance_count = 0
 	layer.multimesh = batch
 	if layer == badges:
@@ -170,13 +170,13 @@ func add_instrument(layer: MultiMeshInstance2D, shader: Shader) -> void:
 
 ## A path has three legs. Cache both elbows and the two anchors in
 ## projection space until the viewport or the UI scale changes.
-func fit_links(layout: CyberCommandDeck.Layout) -> void:
+func fit_links(layout: EarthDispatch.Layout) -> void:
 	if layout.revision == link_revision:
 		return
 	link_revision = layout.revision
 	var starts := PackedVector4Array()
 	var ends := PackedVector4Array()
-	for slot in CyberCommandDeck.MAX_PODS:
+	for slot in EarthDispatch.MAX_PODS:
 		var path := layout.paths[slot]
 		var a := path[0] - layout.center
 		var b := path[1] - layout.center
@@ -193,7 +193,7 @@ func fit_links(layout: CyberCommandDeck.Layout) -> void:
 	pass
 
 
-func set_link(pod: CyberCommandDeck.ToolPod, tint: Color, motion: Color) -> void:
+func set_link(pod: EarthDispatch.ToolPod, tint: Color, motion: Color) -> void:
 	var slot := pod.slot
 	traces[slot] = Vector4(0.0, 0.0, pod.execution_span, motion.r)
 	indicators[slot] = Vector4.ZERO
@@ -216,7 +216,7 @@ func set_trace(slot: int, left: float, right: float, note: bool) -> void:
 
 ## Lift the same instrument out of the plate in a second, compact batch.
 ## A negative radius selects the free disc in the shared material.
-func add_badge(pod: CyberCommandDeck.ToolPod, point: Vector2, r: float, tint: Color, flare: float) -> void:
+func add_badge(pod: EarthDispatch.ToolPod, point: Vector2, r: float, tint: Color, flare: float) -> void:
 	badges.multimesh.set_instance_transform_2d(badge_count, Transform2D(0.0, point - position))
 	badges.multimesh.set_instance_color(badge_count, tint)
 	badges.multimesh.set_instance_custom_data(badge_count, Color(pod.execution_span, pod.slot, flare, -r))
@@ -232,10 +232,10 @@ func finish_panels() -> void:
 	pass
 
 
-func set_panel(pod: CyberCommandDeck.ToolPod, rect: Rect2, tint: Color, inset: float, progress: float) -> void:
-	var live := pod.state <= CyberCommandDeck.PodState.EXECUTING
+func set_panel(pod: EarthDispatch.ToolPod, rect: Rect2, tint: Color, inset: float, progress: float) -> void:
+	var live := pod.state <= EarthDispatch.PodState.EXECUTING
 	var pulse := 0.0 if live else 1.0 - smoothstep(0.0, 0.58, pod.age)
-	var clock := pod.age - CyberCommandDeck.CONNECT_SECONDS if pod.state == CyberCommandDeck.PodState.CONNECTING else pod.age
+	var clock := pod.age - EarthDispatch.CONNECT_SECONDS if pod.state == EarthDispatch.PodState.CONNECTING else pod.age
 	var data := Color(clock, progress if live else -1.0 - progress, maxf(pulse, pod.echo * 0.61), inset)
 	panels.multimesh.set_instance_transform_2d(pod.slot, Transform2D(0.0, rect.get_center() - position))
 	panels.multimesh.set_instance_color(pod.slot, tint)
@@ -271,7 +271,7 @@ func sync_palette() -> void:
 	var signal_color := Colors.DARK_WARNING
 	if absf(wrapf(hue - signal_color.h, -0.5, 0.5)) < 0.16:
 		signal_color = Color.from_hsv(0.52, 0.77, 1.0)
-	var base := CyberCommandDeck.palette_fill
+	var base := EarthDispatch.palette_fill
 	links.material.set_shader_parameter(&"glass", Vector3(base.r, base.g, base.b))
 	panels.material.set_shader_parameter(&"glass", Vector3(base.r, base.g, base.b))
 	var ok := Colors.success
@@ -289,17 +289,17 @@ func sync_palette() -> void:
 
 ## Echoes originate at the matching socket when a tool result reaches the globe.
 ## Keep slot identities stable when results arrive or time out together.
-func update_returns(deck: CyberCommandDeck) -> void:
+func update_returns(deck: EarthDispatch) -> void:
 	var limit := 0
 	returns.fill(Vector4.ZERO)
-	for pod: CyberCommandDeck.ToolPod in deck.pods:
-		if pod.state != CyberCommandDeck.PodState.COMPLETE and pod.state != CyberCommandDeck.PodState.FAILED:
+	for pod: EarthDispatch.ToolPod in deck.pods:
+		if pod.state != EarthDispatch.PodState.COMPLETE and pod.state != EarthDispatch.PodState.FAILED:
 			continue
-		var progress := (pod.age - CyberCommandDeck.RETURN_SECONDS) / CyberCommandDeck.ECHO_SECONDS
+		var progress := (pod.age - EarthDispatch.RETURN_SECONDS) / EarthDispatch.ECHO_SECONDS
 		if progress < 0.0 or progress >= 1.0:
 			continue
 		var origin := Vector2.from_angle(deck.layout.bearings[pod.slot])
-		returns[pod.slot] = Vector4(origin.x, origin.y, progress, 1.0 if pod.state == CyberCommandDeck.PodState.COMPLETE else -1.0)
+		returns[pod.slot] = Vector4(origin.x, origin.y, progress, 1.0 if pod.state == EarthDispatch.PodState.COMPLETE else -1.0)
 		limit = maxi(limit, pod.slot + 1)
 	for paint: ShaderMaterial in wave_materials:
 		paint.set_shader_parameter(&"wave_limit", limit)
@@ -321,13 +321,13 @@ func reset(take_over: bool = false) -> void:
 
 ## With no panels attached the camera eases toward the globe. Keep the
 ## instrument sockets fixed as the focus distance changes.
-func advance(deck: CyberCommandDeck, delta: float) -> void:
+func advance(deck: EarthDispatch, delta: float) -> void:
 	camera.advance(deck, delta)
 	stream.advance(deck, delta)
 	pass
 
 
-func project_instruments(deck: CyberCommandDeck) -> void:
+func project_instruments(deck: EarthDispatch) -> void:
 	badge_count = 0
 	fit_links(deck.layout)
 	var count := 0 if deck.docking >= 1.0 or deck.scan_wave >= 0.33 else deck.pods.size()
@@ -339,11 +339,11 @@ func project_instruments(deck: CyberCommandDeck) -> void:
 		frame.size = mesh_size
 		panels.material.set_shader_parameter(&"panel_size", panel_size)
 	if deck.scan_wave >= 0.0:
-		var result := CyberCommandDeck.display_color(deck.outcome)
+		var result := EarthDispatch.display_color(deck.outcome)
 		var hue := Vector3(result.r, result.g, result.b)
 		var mark := 0
-		if deck.outcome != CyberCommandDeck.PodState.STOPPED:
-			mark = 1 if deck.outcome == CyberCommandDeck.PodState.COMPLETE else -1
+		if deck.outcome != EarthDispatch.PodState.STOPPED:
+			mark = 1 if deck.outcome == EarthDispatch.PodState.COMPLETE else -1
 		for paint: ShaderMaterial in result_materials:
 			paint.set_shader_parameter(&"outcome_color", hue)
 			paint.set_shader_parameter(&"mark", mark)
@@ -353,7 +353,7 @@ func project_instruments(deck: CyberCommandDeck) -> void:
 	if previous_camera != null and previous_camera.finale > 0.48 and deck.scan_wave < 0.0:
 		var phase := previous_camera.finale + 0.25 * previous_camera.departure
 		var opacity := (1.0 - previous_camera.departure) * (1.0 - smoothstep(0.0, 0.39, deck.elapsed))
-		afterglow = Vector2(phase + deck.elapsed / CyberCommandDeck.END_SECONDS, opacity)
+		afterglow = Vector2(phase + deck.elapsed / EarthDispatch.END_SECONDS, opacity)
 	formation.material.set_shader_parameter(&"afterglow", afterglow)
 	field.material.set_shader_parameter(&"afterglow", afterglow)
 	field.material.set_shader_parameter(&"finale", deck.scan_wave)
@@ -384,7 +384,7 @@ func continue_shot(elapsed: float) -> void:
 
 
 ## The horizon, clouds, scene lights and trajectories all use this camera.
-func project(deck: CyberCommandDeck) -> void:
+func project(deck: EarthDispatch) -> void:
 	sync_palette()
 	var flyby := orbit_frame.has_area()
 	links.visible = not flyby
@@ -440,7 +440,7 @@ func frame_layer(layer: ColorRect, span: Vector2, radius: float) -> void:
 
 ## A single camera sample keeps the lens, orbiting sources and reflections
 ## in phase, including on paused frames redrawn at a new window size.
-func project_surface(deck: CyberCommandDeck, radius: float, body: float, flyby: bool) -> void:
+func project_surface(deck: EarthDispatch, radius: float, body: float, flyby: bool) -> void:
 	globe.material.set_shader_parameter(&"solar_disc", camera.solar_disc)
 	globe.material.set_shader_parameter(&"metering", camera.metering)
 	field.material.set_shader_parameter(&"solar_disc", camera.solar_disc)

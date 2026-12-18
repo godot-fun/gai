@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c6g1ud0yirg6t"
-path="res://.godot/imported/cloud_density.png-930556d1fc9d5839ab1720e1659e5877.ctex"
+uid="uid://bc6uc5jktbb62"
+path="res://.godot/imported/land_distance.png-b92bed6900c46a11ae47682d4c036f9a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://agent/views/visuals/cyber_command_deck/cloud_density.png"
-dest_files=["res://.godot/imported/cloud_density.png-930556d1fc9d5839ab1720e1659e5877.ctex"]
+source_file="res://agent/views/visuals/earth_dispatch/land_distance.png"
+dest_files=["res://.godot/imported/land_distance.png-b92bed6900c46a11ae47682d4c036f9a.ctex"]
 
 [params]
 

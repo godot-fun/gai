@@ -1,4 +1,4 @@
-class_name CyberCommandDeck
+class_name EarthDispatch
 extends VisualEffect
 
 ## A projected globe links eight instrument panels. Events change the clocks

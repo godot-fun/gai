@@ -64,7 +64,7 @@ const PULSE_DECAY_PER_SECOND := 0.45
 const STREAM_PULSE := 0.12
 ## The source is dark-only (`#E4E4E7` bars on `#101014`). On the light theme the same bars would be
 ## invisible, so the ink flips to the dark end of the same zinc ramp — "ink on paper", the same swap
-## [CyberCommandDeck] makes.
+## [EarthDispatch] makes.
 const INK_DARK := Color(0.894, 0.894, 0.906)
 const INK_LIGHT := Color(0.212, 0.212, 0.235)
 

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c53wwpjgj6qmx"
-path="res://.godot/imported/albedo.jpg-aac86b0ca873356ddf3f15f1ac268a57.ctex"
+uid="uid://df5fcaubbktgf"
+path="res://.godot/imported/night_lights.png-266bc68e9afeed0654672feee4b4bb62.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://agent/views/visuals/cyber_command_deck/albedo.jpg"
-dest_files=["res://.godot/imported/albedo.jpg-aac86b0ca873356ddf3f15f1ac268a57.ctex"]
+source_file="res://agent/views/visuals/earth_dispatch/night_lights.png"
+dest_files=["res://.godot/imported/night_lights.png-266bc68e9afeed0654672feee4b4bb62.ctex"]
 
 [params]
 
@@ -39,5 +39,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=4096
+process/size_limit=0
 detect_3d/compress_to=1

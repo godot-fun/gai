@@ -27,7 +27,7 @@ var time_offset := 0.0
 
 ## Reserve the center for tools as soon as a socket opens. An early return
 ## can shorten the initial pullback without skipping any part of its arc.
-func advance(deck: CyberCommandDeck, delta: float) -> void:
+func advance(deck: EarthDispatch, delta: float) -> void:
 	if approach < 1.0:
 		var extra := 0.0
 		if deck.scan_wave >= 0.0 or not deck.pods.is_empty():
@@ -69,7 +69,7 @@ static func smoother_step(t: float) -> float:
 	return t * t * t * (10.0 + t * (6.0 * t - 15.0))
 
 
-func frame(deck: CyberCommandDeck, flyby: bool, joining: bool) -> void:
+func frame(deck: EarthDispatch, flyby: bool, joining: bool) -> void:
 	clock = deck.elapsed + time_offset
 	var t := clock
 	var flow := deck.flow
@@ -88,7 +88,7 @@ func frame(deck: CyberCommandDeck, flyby: bool, joining: bool) -> void:
 	eye = lerpf(eye, 3.16, opening)
 	closing = deck.collapse
 	departure = clampf(1.0 - deck.modulate.a, 0.0, 1.0) if finale >= 1.0 else 0.0
-	reveal = minf(t / CyberCommandDeck.DEPLOY_SECONDS, 1.0)
+	reveal = minf(t / EarthDispatch.DEPLOY_SECONDS, 1.0)
 	paths = smoothstep(0.64, 1.0, reveal) * (1.0 - smoothstep(0.04, 0.36, finale))
 	var elevation := -0.014 + 0.14 * sin(flow * 0.14)
 	var light_angle := 2.18 + 0.135 * sin(flow * 0.19 + 0.42)

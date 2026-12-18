@@ -19,7 +19,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 		"effects": [
 			{"type": VisualControl.Type.REASONING_TREE, "label": "Reasoning Tree"},
 			{"type": VisualControl.Type.TOOL_CONSTELLATION, "label": "Tool Constellation"},
-			{"type": VisualControl.Type.CYBER_COMMAND_DECK, "label": "Cyber Command Deck"},
+			{"type": VisualControl.Type.EARTH_DISPATCH, "label": "Earth Dispatch"},
 			{"type": VisualControl.Type.QUANTUM_CIRCUIT, "label": "Quantum Circuit"},
 			{"type": VisualControl.Type.CIRCUIT_BOARD, "label": "Circuit Board"},
 			{"type": VisualControl.Type.ORRERY, "label": "Orrery"},

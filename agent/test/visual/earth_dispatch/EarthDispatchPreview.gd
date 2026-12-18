@@ -16,7 +16,7 @@ const EXAMPLES: Array[Dictionary] = [
 const STARTS := [2.20, 2.52, 3.03, 3.38, 4.07, 4.45, 4.83, 5.27]
 const RETURNS := [2.90, 4.57, 7.13, 5.03, 4.93, 6.70, 6.03, 6.52]
 
-@onready var effect: CyberCommandDeck = $CyberCommandDeck
+@onready var effect: EarthDispatch = $EarthDispatch
 var run := 0
 var stream_only := false
 var cinematic := false
@@ -30,7 +30,7 @@ func _ready() -> void:
 	# Sample the film gate after the globe has advanced this frame.
 	process_priority = effect.process_priority + 1
 	sky.shader = SKY
-	sky.set_shader_parameter(&"cloud_density", CyberCommandDeck.DeckProjection.CLOUDS)
+	sky.set_shader_parameter(&"cloud_density", EarthDispatch.DeckProjection.CLOUDS)
 	resized.connect(frame_camera)
 	set_language(I18n.ZH if I18n.get_locale().begins_with(I18n.ZH) else I18n.EN)
 	DisplayScale.apply_ui_scale()

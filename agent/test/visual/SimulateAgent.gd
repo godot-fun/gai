@@ -290,7 +290,7 @@ static func user_prompt(large: bool) -> String:
 	if large:
 		parts.append("Heavy run. ")
 		parts.append("Rotate every preview tool in the catalog; alternate tool_execution_end success and failure; keep reasoning verbose and assistant replies uneven in length. ")
-		parts.append("Hit Jarvis, Transformer, Reasoning Tree, Tool Constellation, Cyber Command Deck, Context Memory River, Matrix Rain, Neural Aurora, Semantic Black Hole, Quantum Circuit — same AgentEvents as AgentLoop. ")
+		parts.append("Hit Jarvis, Transformer, Reasoning Tree, Tool Constellation, Earth Dispatch, Context Memory River, Matrix Rain, Neural Aurora, Semantic Black Hole, Quantum Circuit — same AgentEvents as AgentLoop. ")
 		parts.append("Large payload: more turns, parallel tools, faster timers, fat token usage on message_complete. ")
 		parts.append("Close with a long final summary.")
 	else:

@@ -102,7 +102,7 @@ static func shared_visual_status_translations_test() -> void:
 		hole.on_tool_execution_end(1, "call", ReadTool.NAME, AgentToolResult.ok("ok"))
 		var labels := {
 			"awaiting_tokens": I18n.t(ToolVisualDisplay.AWAITING_TOKENS),
-			"connecting": CyberCommandDeck.pod_status(CyberCommandDeck.PodState.CONNECTING),
+			"connecting": EarthDispatch.pod_status(EarthDispatch.PodState.CONNECTING),
 			"executing": I18n.t(ToolVisualDisplay.EXECUTING),
 			"returning": hole.tool_status_label.text,
 			"result_ready": I18n.t(ToolVisualDisplay.RESULT_READY),
@@ -113,16 +113,16 @@ static func shared_visual_status_translations_test() -> void:
 		}
 		hole.tool_status_label.free()
 		hole.free()
-		var deck := CyberCommandDeck.new()
+		var deck := EarthDispatch.new()
 		deck.on_agent_start(1)
 		labels["system_online"] = deck.core_status()
 		deck.on_message_update(1, "plan", OpenAiClient.STREAM_KIND_REASONING)
 		labels["radar_analysis"] = deck.core_status()
 		deck.on_message_update(1, "answer", OpenAiClient.STREAM_KIND_CONTENT)
 		labels["synthesizing"] = deck.core_status()
-		deck.phase = CyberCommandDeck.DeckPhase.ENDING
+		deck.phase = EarthDispatch.DeckPhase.ENDING
 		labels["mission_complete"] = deck.core_status()
-		deck.outcome = CyberCommandDeck.PodState.FAILED
+		deck.outcome = EarthDispatch.PodState.FAILED
 		labels["task_failed"] = deck.core_status()
 		deck.free()
 		TranslationServer.remove_translation(translation)
@@ -153,20 +153,20 @@ static func shared_visual_tool_translations_test() -> void:
 		valid = valid and river.items[1].label == data.data["agent.visuals.tools.web_fetch"] and river.items[2].label == data.data["agent.visuals.result"]
 		river.free()
 		var statuses := {
-			"running": [CyberCommandDeck.PodState.EXECUTING, Orrery.Tag.TOOL],
-			"complete": [CyberCommandDeck.PodState.COMPLETE, Orrery.Tag.OK],
-			"failed": [CyberCommandDeck.PodState.FAILED, Orrery.Tag.FAIL],
-			"stopped": [CyberCommandDeck.PodState.STOPPED, Orrery.Tag.STOPPED],
+			"running": [EarthDispatch.PodState.EXECUTING, Orrery.Tag.TOOL],
+			"complete": [EarthDispatch.PodState.COMPLETE, Orrery.Tag.OK],
+			"failed": [EarthDispatch.PodState.FAILED, Orrery.Tag.FAIL],
+			"stopped": [EarthDispatch.PodState.STOPPED, Orrery.Tag.STOPPED],
 		}
 		for key: String in statuses:
 			var status := data.data.get("agent.visuals.status." + key, "") as String
-			valid = valid and not status.is_empty() and CyberCommandDeck.pod_status(statuses[key][0]) == status
+			valid = valid and not status.is_empty() and EarthDispatch.pod_status(statuses[key][0]) == status
 			valid = valid and Orrery.tag_text(statuses[key][1]) == status.to_upper()
 		for tool: String in ToolVisualDisplay.BUILT_INS:
 			var expected := data.data.get("agent.visuals.tools." + tool, "") as String
 			valid = valid and not expected.is_empty() and ToolVisualDisplay.title_name(tool) == expected
 			valid = valid and ToolVisualDisplay.upper_name(tool) == expected
-			valid = valid and CyberCommandDeck.DeckToolInfo.new(tool, {}).label("") == expected
+			valid = valid and EarthDispatch.DeckToolInfo.new(tool, {}).label("") == expected
 			if language == I18n.ZH:
 				valid = valid and ToolVisualDisplay.gate_name(tool) == expected
 		valid = valid and ToolVisualDisplay.title_name("limit") == "Limit"

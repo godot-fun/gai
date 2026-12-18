@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://baugdia1newut"
-path="res://.godot/imported/elevation.png-23b9bef0bf26a1eec4aed9f939445348.ctex"
+path="res://.godot/imported/elevation.png-f8fee7d55515cdc8b1fbae285064e6da.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://agent/views/visuals/cyber_command_deck/elevation.png"
-dest_files=["res://.godot/imported/elevation.png-23b9bef0bf26a1eec4aed9f939445348.ctex"]
+source_file="res://agent/views/visuals/earth_dispatch/elevation.png"
+dest_files=["res://.godot/imported/elevation.png-f8fee7d55515cdc8b1fbae285064e6da.ctex"]
 
 [params]
 
