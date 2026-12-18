@@ -259,8 +259,6 @@ func place_source(point: Vector2 = Vector2.INF) -> void:
 	if not framed_area.has_area():
 		return
 	var area := framed_area
-	if space.margin.has_area():
-		area = area.merge(space.margin)
 	if point.is_finite():
 		area = area.merge(Rect2(point, Vector2.ZERO).grow(48.0 * framed_area.size.y / SIZE.y))
 		overlay.set_shader_parameter("source", (point - framed_area.position) / framed_area.size * SIZE)

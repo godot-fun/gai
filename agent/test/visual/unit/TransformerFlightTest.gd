@@ -150,6 +150,27 @@ static func perspective_view_follows_the_word_and_freezes_its_wake_test() -> voi
 	pass
 
 
+static func first_click_skips_opening_in_live_and_preview_modes_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var effect := TransformerController.new()
+	tree.root.add_child.call_deferred(effect)
+	await tree.process_frame
+	for film: bool in [false, true]:
+		effect.begin_flight(20, "开场", null, film)
+		effect.set_visual_visible(true, true)
+		var click := InputEventMouseButton.new()
+		click.position = tree.root.get_visible_rect().get_center()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = true
+		tree.root.push_input(click)
+		assert(effect.flight == null and effect.flow.returned and effect.drawing.sheet.visible)
+		click.pressed = false
+		tree.root.push_input(click)
+	effect.queue_free()
+	await tree.process_frame
+	pass
+
+
 static func cancelling_or_restarting_a_camera_does_not_cross_sessions_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var effect := TransformerController.new()
@@ -180,6 +201,14 @@ static func cancelling_or_restarting_a_camera_does_not_cross_sessions_test() -> 
 	key.keycode = KEY_ESCAPE
 	key.pressed = true
 	effect._input(key)
+	assert(effect.flight != null and not effect.flow.returned)
+	var button := InputEventMouseButton.new()
+	button.pressed = true
+	button.button_index = MOUSE_BUTTON_WHEEL_UP
+	effect._input(button)
+	assert(effect.flight != null and not effect.flow.returned)
+	button.button_index = MOUSE_BUTTON_LEFT
+	effect._input(button)
 	assert(effect.flow.returned and effect.flight == null and effect.is_processing())
 	assert(not effect.is_processing_input())
 	await effect.on_agent_end(25, "cancel")

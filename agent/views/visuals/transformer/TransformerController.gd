@@ -74,26 +74,8 @@ func open_drawing(area: Rect2, source: Vector2 = Vector2.INF, protect: bool = tr
 	drawing.lettering.comparing = false
 	drawing.frame(area.size, area.position, protect)
 	drawing.expose(flow)
-	if flow.returned and protect:
-		drawing.space.margin = composer_margin()
 	drawing.place_source(source)
 	pass
-
-
-## Measure the actual free strip, including UI scale and the window clip.
-## This stays outside the editor, the send button and the transcript.
-func composer_margin() -> Rect2:
-	var app := get_parent().owner as Agent
-	if app == null or not app.is_node_ready() or not app.input_wrap.is_visible_in_tree():
-		return Rect2()
-	var local := get_global_transform_with_canvas().affine_inverse()
-	var input := app.input_wrap
-	var field := local * input.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, input.size)
-	var panel := app.chat_area_panel
-	var outer := local * panel.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, panel.size)
-	var origin := Vector2(field.end.x, field.position.y)
-	var room := Rect2(origin, (outer.end - origin).max(Vector2.ZERO))
-	return room.intersection(Rect2(Vector2.ZERO, size))
 
 
 func on_agent_start(session_id: int) -> void:
@@ -123,7 +105,8 @@ func begin_flight(session_id: int, prompt: String, messages: VBoxContainer = nul
 	flight.anchors.bind(messages)
 	flight.setup(flow, size, film)
 	flight.render(flow)
-	set_process_input(not film)
+	# Film changes the playback speed, not whether the opening can be skipped.
+	set_process_input(true)
 	pass
 
 
@@ -180,17 +163,15 @@ func dismiss() -> void:
 	pass
 
 
-## Let a user get straight back to work. Dismiss the movie before processing
-## a click on the page underneath. A key used for typing can still reach chat.
+## Consume the skip click while the movie covers the chat.
 func _input(event: InputEvent) -> void:
-	if flight == null or not flight.active or not is_visible_in_tree() or not event.is_pressed():
+	if flight == null or not flight.active or not is_visible_in_tree():
 		return
-	if event is InputEventKey or event is InputEventMouseButton or event is InputEventScreenTouch:
-		var covered := flight.path.time > Flight.FlightPath.TAKEOFF and flight.path.time < Flight.FlightPath.HOME
-		var cancel := event is InputEventKey and (event as InputEventKey).keycode == KEY_ESCAPE
-		if cancel or (covered and not event is InputEventKey):
-			get_viewport().set_input_as_handled()
-		return_to_chat()
+	if not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if flight.path.time > Flight.FlightPath.TAKEOFF and flight.path.time < Flight.FlightPath.HOME:
+		get_viewport().set_input_as_handled()
+	return_to_chat()
 	pass
 
 

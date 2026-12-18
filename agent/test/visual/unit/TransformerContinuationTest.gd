@@ -265,22 +265,14 @@ static func composing_space_prefers_text_free_areas_test() -> void:
 	pass
 
 
-static func a_full_page_recedes_beside_the_composer_then_expands_test() -> void:
-	var frame := Rect2(210, 45, 960, 540)
-	var room := Rect2(1056, 585, 152, 96)
-	var pose := Space.inset(frame, room)
-	assert(pose.z > 0.0 and pose.z < 0.33)
-	var center := frame.get_center() + Vector2(pose.x, pose.y) * frame.size
-	assert(center.is_equal_approx(room.get_center()))
-	assert(room.encloses(Rect2(center - frame.size * pose.z * 0.5, frame.size * pose.z)))
-	assert(Space.inset(frame, Rect2()) == Vector3.ZERO)
+static func a_full_page_keeps_the_artwork_in_chat_test() -> void:
 	var rows: Array[Rect2] = []
 	for line in 25:
 		rows.append(Rect2(0, line * 0.04, 1, 0.039))
-	assert(Space.choose(rows, Space.HOME, pose) == pose)
-	assert(Space.choose(rows, pose, pose) == pose)
+	var pose := Space.choose(rows, Space.HOME)
+	assert(pose in Space.SHOTS)
 	rows.clear()
-	assert(Space.choose(rows, pose, pose) == Space.HOME)
+	assert(Space.choose(rows, pose) == Space.HOME)
 	pass
 
 

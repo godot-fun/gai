@@ -433,7 +433,7 @@
       "transform": "逐层变换",
       "score": "预测",
       "feedback": "加入上下文",
-      "return_to_chat": "按 Esc 或点击画面返回对话",
+      "return_to_chat": "单击画面返回对话",
       "split_note": "把输入按顺序拆成一个个词元",
       "embed_note": "每个词元变成一个向量，再结合它所在的位置",
       "attend_note": "三种颜色代表三个注意力头，各自从前文和当前位置提取信息",

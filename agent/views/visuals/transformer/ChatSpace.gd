@@ -17,12 +17,11 @@ var shot := HOME
 var motion := HOME
 var target := HOME
 var check_at := 0.0
-var margin := Rect2()
 
 
 func advance(canvas: Control, rect: Rect2, messages: VBoxContainer, time: float, delta: float) -> void:
 	if time >= check_at and rect.has_area():
-		target = choose(read_lines(canvas, rect, messages), target, inset(rect, margin))
+		target = choose(read_lines(canvas, rect, messages), target)
 		check_at = time + 0.26
 	var weight := 1.0 - exp(-delta * 5.6)
 	motion = motion.lerp(target, weight)
@@ -32,17 +31,6 @@ func advance(canvas: Control, rect: Rect2, messages: VBoxContainer, time: float,
 
 func unproject(uv: Vector2) -> Vector2:
 	return (uv - Vector2(0.5 + shot.x, 0.5 + shot.y)) / shot.z + Vector2(0.5, 0.5)
-
-
-## When the document covers every shot, keep the same moving image in
-## the unused space beside the composer. Preserve the plate's aspect ratio.
-static func inset(rect: Rect2, room: Rect2) -> Vector3:
-	if not rect.has_area() or not room.has_area():
-		return Vector3.ZERO
-	var fit := room.size / rect.size
-	var zoom := minf(0.33, minf(fit.x, fit.y))
-	var center := (room.get_center() - rect.position) / rect.size - Vector2(0.5, 0.5)
-	return Vector3(center.x, center.y, zoom)
 
 
 ## The chat is a VBox. Jump directly to the bottom visible card when
@@ -116,7 +104,7 @@ static func read_lines(canvas: Control, rect: Rect2, messages: VBoxContainer) ->
 ## Favor an unobstructed central glyph over the far edges of the corona.
 ## Normalize by the footprint so a page full of text doesn't always select
 ## the smallest shot. A small persistence cost prevents position hunting.
-static func choose(rows: Array[Rect2], previous: Vector3, corner: Vector3 = Vector3.ZERO) -> Vector3:
+static func choose(rows: Array[Rect2], previous: Vector3) -> Vector3:
 	var best := HOME
 	var least := INF
 	for pose: Vector3 in SHOTS:
@@ -130,7 +118,4 @@ static func choose(rows: Array[Rect2], previous: Vector3, corner: Vector3 = Vect
 		if score < least:
 			least = score
 			best = pose
-	# Require a real opening before the artwork grows back onto the page.
-	if corner.z > 0.0 and least > (0.55 if previous == corner else 0.84):
-		return corner
 	return best

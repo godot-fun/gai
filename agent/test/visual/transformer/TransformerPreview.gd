@@ -55,7 +55,6 @@ func set_language(index: int) -> void:
 		if data == null:
 			return
 		TranslationServer.add_translation(I18n.create_translation(data))
-		data.free()
 	TranslationServer.set_locale(locale)
 	pass
 
@@ -121,6 +120,8 @@ func present() -> void:
 func begin(view: TransformerController, prompt: String) -> void:
 	if cinema != null:
 		view.begin_flight(SESSION, prompt, cinema.transcript, true)
+		# This preview advances its scripted transcript along with the camera.
+		view.set_process_input(false)
 	else:
 		view.begin_prompt(SESSION, prompt)
 		view.drawing.lettering.guided = true
@@ -256,10 +257,16 @@ func inspect(index: int) -> void:
 	pass
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if cinema != null or not event is InputEventMouseButton or not event.is_pressed():
+func _input(event: InputEvent) -> void:
+	if not event is InputEventMouseButton or not event.is_pressed():
 		return
 	var click := event as InputEventMouseButton
+	if cinema != null:
+		if effect.flight != null and click.button_index == MOUSE_BUTTON_LEFT:
+			cinema.advance(Cinema.Route.HOME - effect.flight.path.time)
+			present()
+			get_viewport().set_input_as_handled()
+		return
 	var area := effect.drawing.framed_area
 	if twin != null and twin.drawing.framed_area.has_point(click.position):
 		area = twin.drawing.framed_area
@@ -335,7 +342,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			set_language(1 - language)
 			replay()
 		KEY_ESCAPE:
-			gdf.shutdown()
+			if effect.flight == null:
+				gdf.shutdown()
 	if paused:
 		present()
 	pass

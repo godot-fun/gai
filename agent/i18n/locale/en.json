@@ -433,7 +433,7 @@
       "transform": "Layers",
       "score": "Predict",
       "feedback": "Append",
-      "return_to_chat": "Press Esc or click to return to chat",
+      "return_to_chat": "Click to return to chat",
       "split_note": "Split the input into an ordered sequence of tokens.",
       "embed_note": "Each token gets a vector. Its position matters, too.",
       "attend_note": "Each color traces one head gathering information from this token and earlier ones.",
