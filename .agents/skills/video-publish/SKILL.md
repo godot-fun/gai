@@ -1,28 +1,41 @@
 ---
 name: video-publish
 description: >-
-  Upload and publish videos or articles through GAI browser tools.
+  Publish videos, articles and text posts through GAI browser tools.
+  Share YouTube links on Twitter/X without uploading the video again.
   Automatically prepare smaller high-bitrate 4K videos before upload.
   Use for video-publish, 视频投稿、上传视频、发布文章、多平台分发、发布文案,
   upload-only previews, drafts or posting to B站 (Bilibili), 抖音 (Douyin),
   YouTube, Twitter/X, TikTok, 知乎 (Zhihu) or Reddit.
 ---
 
-# Publish videos and articles
+# Publish videos, articles and posts
 
 Resolve the requested destinations and read only their linked guides relative to this skill.
-Keep Douyin and TikTok separate. “All video platforms” means the first five rows.
-Include articles only when requested. Clarify ambiguous destinations before sending anything.
+“All video platforms” selects only the four video destinations. “All article platforms”
+selects Zhihu, Reddit and X. Include only requested groups or named platforms.
+
+## Video platforms
 
 | ID | Guide | Output |
 |---|---|---|
+| youtube | [YouTube](references/youtube.md) | English video |
 | bilibili | [B站](references/bilibili.md) | Chinese video submission |
 | douyin | [抖音](references/douyin.md) | Chinese short video |
-| youtube | [YouTube](references/youtube.md) | English video |
-| x | [Twitter / X](references/x.md) | English video post |
 | tiktok | [TikTok](references/tiktok.md) | English short video |
+
+## Article and text platforms
+
+| ID | Guide | Output |
+|---|---|---|
 | zhihu | [知乎](references/zhihu.md) | Chinese article |
 | reddit | [Reddit](references/reddit.md) | English community post |
+| x | [Twitter / X](references/x.md) | English text post or YouTube link |
+
+When YouTube is requested, handle it first. For the same video's X post, reuse the verified
+YouTube viewer URL. Never upload a video or cover to X. When the link is pending, keep the
+X text in chat and continue independent destinations. On retry, check the existing upload.
+An X-only request never authorizes a new YouTube upload.
 
 ## Scope and materials
 
@@ -36,7 +49,7 @@ Include articles only when requested. Clarify ambiguous destinations before send
 ## Prepare video and optional cover before upload
 
 For each distinct video to upload, run the bundled script once from the project root with the
-manifest Python. Skip for articles, copy-only requests, local previews or explicit original-file requests.
+manifest Python. Skip for articles, X posts, copy-only requests, local previews or explicit original-file requests.
 
 ```powershell
 .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "C:/videos/final.mp4"

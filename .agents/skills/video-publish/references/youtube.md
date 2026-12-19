@@ -8,3 +8,5 @@ Open https://studio.youtube.com/ and verify the channel. Choose Create → Uploa
 - Check visibility explicitly. For scheduling, verify date, time and time zone. A generated watch URL may exist before publication.
 
 After the authorized final action, check Content for the matching video, visibility, processing and restrictions. Return the observed watch URL with its actual state.
+
+If X sharing was requested, retain the viewer-facing URL and publication state before navigating away. Verify the intended audience can watch it before posting the link. A processing or scheduled upload alone is insufficient.

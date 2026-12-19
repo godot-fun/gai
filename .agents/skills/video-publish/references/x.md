@@ -2,6 +2,11 @@
 
 Open https://x.com/compose/post or use Post on https://x.com/. Verify the handle and that this is a new standalone post unless a reply was requested.
 
-Attach the video through the media control. Write one concise English post with an opening insight and a few relevant hashtags where useful. Keep links in the body. Check the live character counter and media processing state. Do not split into a thread or silently truncate supplied text.
+Use the text composer only. Never run media preparation or attach local files for X.
 
-Check audience and attachment count. After Post, follow the confirmation link or match the post on the account profile. Return the observed status permalink.
+- For an independent article or discussion, use the supplied text or write a self-contained English post with a clear opening and concrete details. No video or URL is required.
+- For video sharing, use the user's YouTube viewer link or the matching link verified in YouTube Studio. Include it exactly once. A link alone is sufficient. Preserve requested wording and omit extra commentary for link-only requests.
+- If a required link is missing, ask for it or wait for the requested YouTube publication. Never publish a placeholder, Studio URL or local path. Hold private, scheduled or inaccessible videos. Share unlisted links only when the user intends to distribute them on X.
+- Check the live character counter. If supplied text does not fit, ask before cutting it or splitting it into a thread.
+
+Check the audience, text and link before Post. An automatic link preview is fine. After posting, verify the matching post on the account profile and return its permalink.
