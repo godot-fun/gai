@@ -6,7 +6,6 @@ extends RefCounted
 const BUILTIN_ID := "builtin"
 const FILE_EXPLORER_ID := "file_explorer"
 const GIT_BASH_ID := "git_bash"
-const CODE_ICON_PATH := "res://icon.svg"
 
 static var cached_editors: Array[EditorApplication] = []
 
@@ -21,7 +20,7 @@ static func discover() -> Array[EditorApplication]:
 	var builtin_label := I18n.t("editor.builtin")
 	var custom_path := AgentSetting.get_custom_editor_path()
 	var editors: Array[EditorApplication] = [
-		EditorApplication.new(BUILTIN_ID, builtin_label, "", CODE_ICON_PATH),
+		EditorApplication.new(BUILTIN_ID, builtin_label, "", Icons.APP_ICON),
 		EditorApplication.new(FILE_EXPLORER_ID, I18n.t("editor.file_explorer"), "", Icons.MDI_FOLDER_OPEN),
 	]
 	if OSUtils.is_windows():
@@ -181,7 +180,7 @@ static func find_editor(editors: Array[EditorApplication], editor_id: String) ->
 
 static func add_custom_editor(editors: Array[EditorApplication], custom_path: String) -> void:
 	if not custom_path.is_empty() and FileAccess.file_exists(custom_path):
-		editors.append(EditorApplication.new("custom", custom_path.get_file().get_basename(), custom_path, CODE_ICON_PATH))
+		editors.append(EditorApplication.new("custom", custom_path.get_file().get_basename(), custom_path, Icons.APP_ICON))
 	pass
 
 
@@ -195,7 +194,7 @@ static func add_git_bash_editor(editors: Array[EditorApplication]) -> void:
 
 
 static func add_windows_editor(editors: Array[EditorApplication], id: String, label: String, executable_names: Array[String],
-		common_paths: Array[String] = [], icon_path: String = CODE_ICON_PATH) -> void:
+		common_paths: Array[String] = [], icon_path: String = Icons.APP_ICON) -> void:
 	var executable := find_windows_executable(executable_names, common_paths)
 	if not executable.is_empty():
 		editors.append(EditorApplication.new(id, label, executable, find_installed_icon(executable, icon_path)))
@@ -203,7 +202,7 @@ static func add_windows_editor(editors: Array[EditorApplication], id: String, la
 
 
 static func find_installed_icon(executable: String, fallback_path: String) -> String:
-	if fallback_path != CODE_ICON_PATH:
+	if fallback_path != Icons.APP_ICON:
 		return fallback_path
 	var executable_name := executable.get_file().get_basename().trim_suffix("64")
 	var executable_dir := executable.get_base_dir()
@@ -247,7 +246,7 @@ static func add_path_editor(editors: Array[EditorApplication], id: String, label
 		var result := OSUtils.execute(PackedStringArray(["which", executable_name]), false)
 		var output := result.output.build_string().strip_edges()
 		if result.exit_code == 0 and not output.is_empty():
-			editors.append(EditorApplication.new(id, label, output, CODE_ICON_PATH))
+			editors.append(EditorApplication.new(id, label, output, Icons.APP_ICON))
 			return
 	pass
 

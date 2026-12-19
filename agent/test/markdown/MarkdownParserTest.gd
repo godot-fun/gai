@@ -127,7 +127,7 @@ func code_fence_stream_update_test() -> void:
 	assert('tooltip="' + I18n.t("common.copy_code") + '"' in label.text)
 	MarkdownHelper.update_rich_text_label_text(label, "plain", false)
 	assert(label.code_blocks.is_empty())
-	MarkdownHelper.update_rich_text_label_text(label, "![icon](res://agent/asset/mdi/broken_image.svg)\n~~~\nnext\n~~~", true)
+	MarkdownHelper.update_rich_text_label_text(label, "![icon](" + Icons.MDI_BROKEN_IMAGE + ")\n~~~\nnext\n~~~", true)
 	assert(label.bbcode_enabled and label.code_blocks == ["next"])
 	assert("next" in label.get_parsed_text() and "plain" not in label.get_parsed_text())
 	label.free()

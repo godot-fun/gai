@@ -2,8 +2,8 @@ class_name MarkdownRender
 extends Object
 
 const MAX_REMOTE_IMAGE_BYTES := 20 * FileUtils.BYTES_PER_MB
-const IMAGE_PLACEHOLDER_TEXTURE: Texture2D = preload("res://agent/asset/mdi/broken_image.svg")
-const VIDEO_PLACEHOLDER_TEXTURE: Texture2D = preload("res://agent/asset/mdi/video_file.svg")
+const IMAGE_PLACEHOLDER_TEXTURE: Texture2D = preload(Icons.MDI_BROKEN_IMAGE)
+const VIDEO_PLACEHOLDER_TEXTURE: Texture2D = preload(Icons.MDI_VIDEO_FILE)
 
 
 # ----------------------------------------------------------------------------------------------------------------------

@@ -1,8 +1,6 @@
 class_name LogoHelper
 extends Object
 
-const LOGO_SVG_PATH := "res://icon.svg"
-
 static var logo_svg_source: String = ""
 static var cached_logo_texture: ImageTexture
 
@@ -62,7 +60,7 @@ static func load_logo_image_for_size(size: int) -> Image:
 static func load_logo_svg_source() -> String:
 	if not logo_svg_source.is_empty():
 		return logo_svg_source
-	logo_svg_source = ImageHelper.load_svg_source(LOGO_SVG_PATH)
+	logo_svg_source = ImageHelper.load_svg_source(Icons.APP_ICON)
 	return logo_svg_source
 
 

@@ -20,7 +20,7 @@ const TOOL_CATALOG: Array[Dictionary] = [
 	{"name": DeleteTool.NAME, "args": {"path": "res://agent/tmp_preview.gd"}},
 	# These fixtures deliberately pause after tool_execution_start so long-running tool visuals
 	# are visible in both the small and large preview payloads.
-	{"name": ReadImageTool.NAME, "args": {"path": "res://icon.svg", "prompt": "Describe this icon briefly."}, "simulated_delay_seconds": LONG_TOOL_WAIT_SECONDS},
+	{"name": ReadImageTool.NAME, "args": {"path": Icons.APP_ICON, "prompt": "Describe this icon briefly."}, "simulated_delay_seconds": LONG_TOOL_WAIT_SECONDS},
 	{"name": WebFetchTool.NAME, "args": {"url": "https://docs.godotengine.org", "max_chars": 2000}, "simulated_delay_seconds": LONG_TOOL_WAIT_SECONDS},
 	{"name": WebSearchTool.NAME, "args": {"query": "godot visual effects"}},
 	{"name": BrowserOpenTool.NAME, "args": {"url": "https://docs.godotengine.org"}},

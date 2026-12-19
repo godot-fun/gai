@@ -151,7 +151,7 @@ func selected_editor() -> EditorApplication:
 func editor_icon(editor: EditorApplication) -> Texture2D:
 	var icon_path := editor.icon_path
 	var icon_size := ControlSize.icon_md
-	if icon_path == EditorDiscovery.CODE_ICON_PATH:
+	if icon_path == Icons.APP_ICON:
 		return IconStyle.square(LogoHelper.load_logo(), icon_size)
 	match icon_path.get_extension().to_lower():
 		"ico":

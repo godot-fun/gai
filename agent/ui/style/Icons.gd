@@ -14,7 +14,15 @@ extends Object
 ## (shadows the native [code]JSON[/code] class). The caller picks the meaning
 ## ([code]Icons.MDI_CLOSE[/code] serves the delete button, the trash can is [code]Icons.MDI_DELETE[/code]).
 ##
-## Only paths live here, never preloaded textures.
+## Only paths live here, never preloaded textures — except [constant APP_ICON], the project-root
+## application icon that [LogoHelper] also uses as its logo source.
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Project root — application icon
+# ----------------------------------------------------------------------------------------------------------------------
+
+const APP_ICON := "res://icon.svg"
+
 
 # ----------------------------------------------------------------------------------------------------------------------
 # res://agent/asset/mdi — colorless Material Symbols glyphs, MDI_ prefix

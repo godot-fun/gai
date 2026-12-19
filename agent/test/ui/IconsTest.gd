@@ -1,14 +1,18 @@
 extends RefCounted
 
-## Every icon constant in [Icons] must resolve to an existing SVG under its folder: MDI_ constants
-## live in res://agent/asset/mdi/, every other constant lives in res://agent/asset/icon/.
+## Every icon constant in [Icons] must resolve to an existing SVG in its folder: MDI_ constants live
+## in res://agent/asset/mdi/, APP_ICON is the project-root icon, everything else is res://agent/asset/icon/.
 func Icons_constants_exist_test() -> void:
 	var script: Script = load("res://agent/ui/style/Icons.gd")
 	var constants: Dictionary = script.get_script_constant_map()
 	assert(constants.size() > 0)
 	for key: String in constants:
 		var path: String = constants[key]
-		var folder := "res://agent/asset/mdi/" if key.begins_with("MDI_") else "res://agent/asset/icon/"
+		var folder := "res://agent/asset/icon/"
+		if key.begins_with("MDI_"):
+			folder = "res://agent/asset/mdi/"
+		elif key == "APP_ICON":
+			folder = "res://"
 		assert(path.begins_with(folder), "%s points outside %s: %s" % [key, folder, path])
 		assert(FileAccess.file_exists(path), "%s points at a missing file: %s" % [key, path])
 	pass
