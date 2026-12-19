@@ -9,4 +9,4 @@ Open https://studio.youtube.com/ and verify the channel. Choose Create → Uploa
 
 After the authorized final action, check Content for the matching video, visibility, processing and restrictions. Return the observed watch URL with its actual state.
 
-If X sharing was requested, retain the viewer-facing URL and publication state before navigating away. Verify the intended audience can watch it before posting the link. A processing or scheduled upload alone is insufficient.
+For related Reddit or X posts, retain the viewer-facing URL and publication state before navigating away. Verify the intended audience can watch it before posting the link. A processing or scheduled upload alone is insufficient.

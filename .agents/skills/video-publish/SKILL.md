@@ -32,10 +32,17 @@ selects Zhihu, Reddit and X. Include only requested groups or named platforms.
 | reddit | [Reddit](references/reddit.md) | English community post |
 | x | [Twitter / X](references/x.md) | English text post or YouTube link |
 
-When YouTube is requested, handle it first. For the same video's X post, reuse the verified
-YouTube viewer URL. Never upload a video or cover to X. When the link is pending, keep the
-X text in chat and continue independent destinations. On retry, check the existing upload.
-An X-only request never authorizes a new YouTube upload.
+## Reuse video links
+
+Handle requested YouTube uploads first, then requested Bilibili uploads before their related posts.
+For the same video, link Zhihu to Bilibili and Reddit and X to YouTube. Use the matching viewer
+URL supplied by the user or verified from the upload. Check audience access and include it once.
+Never substitute another host, paste a management URL or upload a video or cover to X.
+
+Include the link by default in related articles when available and allowed. Respect no-link and
+verbatim requests. Standalone articles need no video. A text request never authorizes a new upload.
+If a requested upload is pending or a required link is missing, keep the dependent draft in chat,
+report what is missing and continue independent destinations. On retry, check existing uploads first.
 
 ## Scope and materials
 

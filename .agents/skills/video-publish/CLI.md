@@ -8,6 +8,9 @@ Invoke with natural language in GAI. The skill uses browser_open, browser_observ
 | 把 final.mp4 和 cover.png 上传到 B站，填好先别发 | Check account, attach video and cover separately, fill fields and stop |
 | 把 final.mp4 发到所有视频平台 | YouTube first, then Bilibili, Douyin and TikTok. Skip X |
 | 先发 YouTube，再把链接发到推特 | Upload once to YouTube, verify viewer access, post the URL alone on X |
+| 视频发 B站和 YouTube，再写知乎和 Reddit 文章 | Link Zhihu to Bilibili and Reddit to YouTube when community rules permit |
+| 用已有的 B站链接写知乎文章 | Reuse the supplied playback URL once without uploading |
+| B站还在审核，先发 Reddit | Use the accessible YouTube link for Reddit independently of Bilibili review |
 | 把这篇文章发到所有文章平台 | Zhihu, Reddit and X. No video preparation |
 | 把 x.md 原文发到 X | Text only. Check length before posting |
 | 把这个视频分享到 X，没有提供链接 | Ask for the YouTube link if unavailable. Do not upload media |
