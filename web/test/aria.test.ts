@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { maskPasswords, PASSWORD_MASK, pruneSnapshot, secretValueRefs } from "../src/services/browser/aria";
+import { maskPasswords, PASSWORD_MASK, pruneSnapshot, secretValueRefs, shortenUrls } from "../src/services/browser/aria";
 
 /** The printed form of `locator.ariaSnapshot({ mode: "ai" })`, as Playwright 1.62 emits it. */
 const SAMPLE = [
@@ -121,4 +121,31 @@ test("pruning and masking compose: the secret never reaches the printed snapshot
   assert.ok(printed.includes('  - textbox "Query" [ref=e6]: typed text'));
   assert.ok(!printed.includes("secret"));
   assert.ok(!printed.includes("paragraph"));
+});
+
+test("shortenUrls turns a same-origin link into a path", () => {
+  const text = [
+    "- main [ref=e1]:",
+    '  - link "Next" [ref=e2] [cursor=pointer]:',
+    "    - /url: https://example.com/next?x=1#top",
+    '  - link "Other" [ref=e3] [cursor=pointer]:',
+    "    - /url: https://other.example/docs?a=b",
+    '  - link "Quoted" [ref=e4] [cursor=pointer]:',
+    '    - /url: "https://example.com/a: b"',
+    '  - link "Mail" [ref=e5] [cursor=pointer]:',
+    "    - /url: mailto:a@example.com",
+  ].join("\n");
+  const short = shortenUrls(text, "https://example.com/dir/page.html");
+  assert.ok(short.includes("    - /url: /next?x=1#top"));
+  // Another origin keeps its host: the model has to know where the click leaves the site.
+  assert.ok(short.includes("    - /url: https://other.example/docs?a=b"));
+  // Quoting Playwright chose is kept, so the YAML still reads back the same value.
+  assert.ok(short.includes('    - /url: "/a:%20b"'));
+  assert.ok(short.includes("    - /url: mailto:a@example.com"));
+});
+
+test("shortenUrls leaves a snapshot alone without a usable base", () => {
+  const text = '- main [ref=e1]:\n  - link "Next" [ref=e2]:\n    - /url: https://example.com/next';
+  assert.equal(shortenUrls(text, "about:blank"), shortenUrls(text, "not a url"));
+  assert.ok(shortenUrls(text, "not a url").includes("https://example.com/next"));
 });

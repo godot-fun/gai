@@ -85,11 +85,12 @@ static text dropped (read those with `mode: "markdown"`):
 ```
 
 The snapshot walks every frame and open shadow root and keeps only rendered nodes, and prints the
-value a field holds — a **password** value is the one thing swapped out, for `••••`. The output is cut
-at a line boundary once it reaches the tool output budget. `[ref=eN]` is a main-frame handle; iframe
-content uses prefixes such as `[ref=f1e2]`, and actions resolve both through Playwright's `aria-ref=`
-selector. Refs go stale when their document changes, so observe elements again after navigation or a
-page-changing action.
+value a field holds — a **password** value is the one thing swapped out, for `••••`. A link target on
+the page's own origin is printed as its path (`/url: /login`) and another origin keeps its host, so
+the URL never costs more than it has to. The output is cut at a line boundary once it reaches the tool
+output budget. `[ref=eN]` is a main-frame handle; iframe content uses prefixes such as `[ref=f1e2]`,
+and actions resolve both through Playwright's `aria-ref=` selector. Refs go stale when their document
+changes, so observe elements again after navigation or a page-changing action.
 
 ### Action
 

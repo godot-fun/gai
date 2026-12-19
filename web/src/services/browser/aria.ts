@@ -79,6 +79,41 @@ export function pruneSnapshot(text: string): string {
   return lines.join("\n");
 }
 
+/**
+ * Prints a link target on the page's own origin as its path, the way Playwright's newer AI snapshots
+ * do, so a long absolute URL costs no more than the route the model has to click. Anything on
+ * another origin, and any unparsable value, is left as it was printed.
+ */
+export function shortenUrls(text: string, base: string): string {
+  let origin = "";
+  try {
+    origin = new URL(base).origin;
+  } catch {
+    return text;
+  }
+  return text
+    .split("\n")
+    .map((line) => {
+      const match = /^(\s*- \/url: )(.+)$/.exec(line);
+      if (match === null) return line;
+      const raw = match[2]!.trim();
+      // Playwright quotes a value with JSON when YAML would need it; keep the quoting it chose.
+      const quoted = raw.startsWith('"');
+      const value = quoted ? parseQuoted(raw) : raw;
+      if (value === null) return line;
+      let url: URL;
+      try {
+        url = new URL(value);
+      } catch {
+        return line;
+      }
+      if (url.origin !== origin) return line;
+      const short = `${url.pathname}${url.search}${url.hash}`;
+      return `${match[1]}${quoted ? JSON.stringify(short) : short}`;
+    })
+    .join("\n");
+}
+
 /** Refs of the filled text fields: only a field with a value can be holding a secret. */
 export function secretValueRefs(text: string): string[] {
   const refs: string[] = [];
@@ -191,6 +226,19 @@ function readKey(line: string): LineKey | null {
     cursor += 1;
   }
   return { role: roleMatch[0], ref, colon: -1 };
+}
+
+/** Reads a YAML scalar Playwright wrote: JSON-quoted, single-quoted, or plain. */
+function parseQuoted(raw: string): string | null {
+  if (raw.startsWith('"')) {
+    try {
+      return JSON.parse(raw) as string;
+    } catch {
+      return null;
+    }
+  }
+  if (raw.startsWith("'") && raw.endsWith("'")) return raw.slice(1, -1).replace(/''/g, "'");
+  return raw;
 }
 
 /** Finds the closing quote of a JSON string, skipping escaped ones. */

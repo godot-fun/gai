@@ -5,7 +5,7 @@ import { NAVIGATION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "../../config";
 import { errorMessage, isBlank, isErrorNamed, raceTimeout, requireHttpUrl, trimOrEmpty } from "../../utils";
 import { browserService, PAGE_SETTLE_TIMEOUT_MS } from "./browser-service";
 import { type BrowserObserveMode, type BrowserResult, type BrowserStep } from "./browser-types";
-import { maskPasswords, pruneSnapshot, secretValueRefs } from "./aria";
+import { maskPasswords, pruneSnapshot, secretValueRefs, shortenUrls } from "./aria";
 import { captureScreenshot } from "./screenshot-service";
 import { EMPTY_PAGE_SNAPSHOT, truncateSnapshot } from "./snapshot";
 import { guardFileDialog } from "./window-controller";
@@ -358,7 +358,7 @@ export class BrowserSession {
     if (text.trim() === "") return EMPTY_PAGE_SNAPSHOT;
     const elements = pruneSnapshot(text);
     if (elements === "") return EMPTY_PAGE_SNAPSHOT;
-    return truncateSnapshot(maskPasswords(elements, await this.passwordRefs(page, elements)));
+    return truncateSnapshot(maskPasswords(shortenUrls(elements, page.url()), await this.passwordRefs(page, elements)));
   }
 
   /** A typed secret must never travel back to the model, whatever the field is labelled. */

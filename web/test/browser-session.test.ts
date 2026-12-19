@@ -295,3 +295,15 @@ test("act reports a stale ref instead of clicking something else", async () => {
   assert.equal(result.error, "click failed: ref e7 is stale: the page changed since the last snapshot, take a new snapshot first");
   assert.equal(clicks, 0);
 });
+
+test("observe elements prints a same-origin link as its path", async () => {
+  const page = createFakePage({
+    aria: ['- main [ref=e1]:', '  - link "Next" [ref=e2] [cursor=pointer]:', "    - /url: https://example.com/next?x=1", '  - link "Other" [ref=e3] [cursor=pointer]:', "    - /url: https://other.example/docs"].join("\n"),
+  });
+  const session = new BrowserSession(async () => page);
+  const result = await session.observe("elements");
+  assert.equal(
+    result.snapshot,
+    ['- main [ref=e1]:', '  - link "Next" [ref=e2] [cursor=pointer]:', "    - /url: /next?x=1", '  - link "Other" [ref=e3] [cursor=pointer]:', "    - /url: https://other.example/docs"].join("\n"),
+  );
+});
