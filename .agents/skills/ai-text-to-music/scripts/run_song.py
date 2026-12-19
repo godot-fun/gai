@@ -11,6 +11,7 @@ Usage
     .dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py generate --style "English, warm piano pop, expressive female voice, 88 BPM" --lyrics "[Verse]\nNeon fades\n\n[Chorus]\nLet the day come"
     .dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py generate --style "English, pop" --lyrics "[Verse]\nhello" -o tmp/song --variations 2
     .dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py generate --style "English, pop" --lyrics "[Verse]\nhello" -o tmp/songs --count 10
+    .dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py generate --style "English, pop" --lyrics songs/anthem/lyrics.txt --count 3
     .dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py stop
 """
 
@@ -95,9 +96,40 @@ def build_request(
     }
 
 
-def resolve_out_dir(output: str, cwd: Path | None = None) -> Path:
-    """Resolve -o/--output to a concrete output directory (default: <cwd>/ai-text-to-music/)."""
-    return resolve_output_dir(output, cwd or Path.cwd(), output_subdir=SKILL_NAME)
+def read_lyrics_file(path: Path) -> str:
+    """Read lyrics from a .txt or .md file; a `## lyrics` heading in Markdown selects that section."""
+    text = path.read_text(encoding="utf-8-sig")
+    if path.suffix.lower() == ".md":
+        section: list[str] = []
+        in_lyrics = False
+        for line in text.splitlines():
+            if line.lstrip().startswith("#"):
+                in_lyrics = line.strip().lstrip("#").strip().lower() == "lyrics"
+                continue
+            if in_lyrics:
+                section.append(line)
+        if any(line.strip() for line in section):
+            text = "\n".join(section)
+    return normalize_lyrics(text)
+
+
+def resolve_lyrics_input(value: str) -> tuple[str, Path] | None:
+    """Return the lyrics and the default output root: a .txt/.md path is read, anything else is lyrics text.
+
+    Returns None when the value looks like a lyrics file path that does not exist.
+    """
+    path = Path(value).expanduser()
+    if path.is_file():
+        resolved = path.resolve()
+        return read_lyrics_file(resolved), resolved.parent
+    if path.suffix.lower() in (".txt", ".md"):
+        return None
+    return value, Path.cwd()
+
+
+def resolve_out_dir(output: str, input_root: Path) -> Path:
+    """Resolve -o/--output to a concrete output directory (default: <input-root>/ai-text-to-music/)."""
+    return resolve_output_dir(output, input_root, output_subdir=SKILL_NAME)
 
 
 def check_output_available(out_dir: Path) -> None:
@@ -106,16 +138,6 @@ def check_output_available(out_dir: Path) -> None:
         raise FileExistsError(
             f"Output already holds track*.wav: {out_dir}. Pass -o <new dir> to keep the earlier take."
         )
-
-
-def song_out_dirs(out_dir: Path, count: int) -> list[Path]:
-    """Output directory of each song: out_dir itself for one song, song01/ … subdirectories for several."""
-    if count < 1:
-        raise ValueError(f"count must be a positive integer, got {count}")
-    if count == 1:
-        return [out_dir]
-    width = max(2, len(str(count)))
-    return [out_dir / f"song{index + 1:0{width}d}" for index in range(count)]
 
 
 def plan_requests(
@@ -390,8 +412,8 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def save_result(out_dir: Path, content_type: str, body: bytes) -> list[dict]:
-    """Write the multipart tracks of one job into out_dir and return their records."""
+def save_result(out_dir: Path, content_type: str, body: bytes, first_track: int) -> list[dict]:
+    """Write the multipart tracks of one job into out_dir as track<first_track>.. and return their records."""
     boundary = boundary_from_content_type(content_type)
     parts = parse_multipart(body, boundary)
     if not parts:
@@ -400,13 +422,13 @@ def save_result(out_dir: Path, content_type: str, body: bytes) -> list[dict]:
     current: dict | None = None
     for part_type, part in parts:
         base = part_type.split(";")[0].strip().lower()
+        if base == "application/json" and current is not None and "audio" in current:
+            tracks.append(current)
+            current = None
+        if current is None:
+            current = {}
+        stem = f"track{first_track + len(tracks):02d}"
         if base == "application/json":
-            if current is not None and "audio" in current:
-                tracks.append(current)
-                current = None
-            if current is None:
-                current = {}
-            stem = f"track{len(tracks):02d}"
             replay_name = f"{stem}.replay.json"
             (out_dir / replay_name).write_bytes(part)
             payload = json.loads(part.decode("utf-8"))
@@ -420,9 +442,6 @@ def save_result(out_dir: Path, content_type: str, body: bytes) -> list[dict]:
                 (out_dir / score_name).write_text(abc, encoding="utf-8")
                 current["score"] = score_name
         elif base.startswith("audio/"):
-            if current is None:
-                current = {}
-            stem = f"track{len(tracks):02d}"
             extension = ".wav" if "wav" in base else ".mp3"
             name = f"{stem}{extension}"
             (out_dir / name).write_bytes(part)
@@ -432,9 +451,7 @@ def save_result(out_dir: Path, content_type: str, body: bytes) -> list[dict]:
                 if duration is not None:
                     current["audio_seconds"] = round(duration, 3)
         else:
-            if current is None:
-                current = {}
-            name = f"track{len(tracks):02d}.latent.f32"
+            name = f"{stem}.latent.f32"
             (out_dir / name).write_bytes(part)
             current["latents"] = name
     if current is not None:
@@ -442,65 +459,46 @@ def save_result(out_dir: Path, content_type: str, body: bytes) -> list[dict]:
     return tracks
 
 
-def generate_song(port: int, request: dict, out_dir: Path) -> int:
-    """Run one job for one song into out_dir; returns the process exit code."""
-    job_id = submit_job(port, request)
-    seeds_label = "random" if request["lm_seed"] < 0 else str(request["lm_seed"])
-    print(f"Job {job_id} submitted; {request['synth_batch_size']} track(s) requested, seed {seeds_label}.")
+def generate_song(port: int, request: dict, out_dir: Path, first_track: int) -> dict | None:
+    """Run one job into out_dir as track<first_track>..; returns the song record, None when the job failed."""
     try:
+        job_id = submit_job(port, request)
+        seeds_label = "random" if request["lm_seed"] < 0 else str(request["lm_seed"])
+        print(f"Job {job_id} submitted; {request['synth_batch_size']} track(s) requested, seed {seeds_label}.")
         elapsed = wait_job(port, job_id)
-    except (RuntimeError, TimeoutError) as exc:
+        content_type, body = fetch_result(port, job_id)
+    except (OSError, RuntimeError, TimeoutError, urllib.error.URLError) as exc:
         print(str(exc), file=sys.stderr)
-        return 1
-    content_type, body = fetch_result(port, job_id)
+        return None
     out_dir.mkdir(parents=True, exist_ok=True)
-    tracks = save_result(out_dir, content_type, body)
-    (out_dir / "request.json").write_text(json.dumps(request, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    files = {path.name: sha256_file(path) for path in sorted(out_dir.iterdir()) if path.is_file()}
-    report = {
-        "skill": SKILL_NAME,
-        "status": "complete",
-        "engine": "yue2.cpp (yue-server)",
+    tracks = save_result(out_dir, content_type, body, first_track)
+    return {
         "job_id": job_id,
         "elapsed_seconds": round(elapsed, 2),
         "request": request,
         "tracks": tracks,
-        "files": files,
     }
-    (out_dir / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    total_seconds = sum(track.get("audio_seconds", 0.0) for track in tracks)
-    print(f"Song complete: {len(tracks)} track(s), {total_seconds:.1f} s of audio in {elapsed:.1f} s")
-    print(f"Output: {out_dir}")
-    for track in tracks:
-        audio = track.get("audio", "-")
-        seconds = track.get("audio_seconds")
-        suffix = f"  {seconds:.1f} s" if seconds is not None else ""
-        score = track.get("score", "no score")
-        seed = track.get("lm_seed")
-        seed_note = f"  seed {seed}" if seed is not None else ""
-        print(f"  {audio}{suffix}  |  {score}{seed_note}")
-    resolved_seeds = [track["lm_seed"] for track in tracks if track.get("lm_seed") is not None]
-    if resolved_seeds:
-        print(f"Seeds: {', '.join(str(seed) for seed in resolved_seeds)} (pass --seed <n> to reproduce a song)")
-    return 0
 
 
 def run_generate(args: argparse.Namespace) -> int:
     """Run one generate command."""
     count = args.count
+    lyrics_input = resolve_lyrics_input(args.lyrics)
+    if lyrics_input is None:
+        print(f"Lyrics file not found: {args.lyrics}", file=sys.stderr)
+        return 1
+    lyrics, input_root = lyrics_input
     try:
-        requests = plan_requests(args.style, args.lyrics, args.variations, seed=args.seed, count=count)
+        requests = plan_requests(args.style, lyrics, args.variations, seed=args.seed, count=count)
     except ValueError as exc:
         print(f"Invalid input: {exc}", file=sys.stderr)
         return 2
-    out_dir = resolve_out_dir(args.output)
-    song_dirs = song_out_dirs(out_dir, count)
-    for song_dir in song_dirs:
-        try:
-            check_output_available(song_dir)
-        except FileExistsError as exc:
-            print(str(exc), file=sys.stderr)
-            return 1
+    out_dir = resolve_out_dir(args.output, input_root)
+    try:
+        check_output_available(out_dir)
+    except FileExistsError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
     repo_root = find_repo_root(Path(__file__))
     if repo_root is None:
         print("Repository root with .dependency/manifest.json not found", file=sys.stderr)
@@ -514,22 +512,42 @@ def run_generate(args: argparse.Namespace) -> int:
         return 1
     if pid is not None:
         print(f"Started yue-server (pid {pid}) on {HOST}:{DEFAULT_PORT}")
-    completed: list[tuple[Path, float, str]] = []
-    for index, (request, song_dir) in enumerate(zip(requests, song_dirs)):
+    songs: list[dict] = []
+    next_track = 0
+    for index, request in enumerate(requests):
         if count > 1:
             print(f"Song {index + 1}/{count}")
-        code = generate_song(DEFAULT_PORT, request, song_dir)
-        if code != 0:
-            return code
-        report = json.loads((song_dir / "report.json").read_text(encoding="utf-8"))
-        seconds = sum(track.get("audio_seconds", 0.0) for track in report["tracks"])
-        seeds = ", ".join(str(track["lm_seed"]) for track in report["tracks"] if track.get("lm_seed") is not None)
-        completed.append((song_dir, seconds, seeds))
-    if count > 1:
-        print(f"All {count} song(s) complete")
-        for song_dir, seconds, seeds in completed:
-            print(f"  {song_dir}  {seconds:.1f} s  seeds {seeds}")
-    return 0
+        song = generate_song(DEFAULT_PORT, request, out_dir, next_track)
+        if song is None:
+            break
+        songs.append(song)
+        next_track += len(song["tracks"])
+    if songs:
+        files = {path.name: sha256_file(path) for path in sorted(out_dir.iterdir()) if path.is_file()}
+        report = {
+            "skill": SKILL_NAME,
+            "status": "complete" if len(songs) == count else "incomplete",
+            "engine": "yue2.cpp (yue-server)",
+            "songs": songs,
+            "files": files,
+        }
+        (out_dir / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        total_seconds = sum(track.get("audio_seconds", 0.0) for song in songs for track in song["tracks"])
+        print(f"{len(songs)} song(s), {next_track} track(s), {total_seconds:.1f} s of audio")
+        print(f"Output: {out_dir}")
+        for song in songs:
+            for track in song["tracks"]:
+                audio = track.get("audio", "-")
+                seconds = track.get("audio_seconds")
+                suffix = f"  {seconds:.1f} s" if seconds is not None else ""
+                score = track.get("score", "no score")
+                seed = track.get("lm_seed")
+                seed_note = f"  seed {seed}" if seed is not None else ""
+                print(f"  {audio}{suffix}  |  {score}{seed_note}")
+        resolved_seeds = [str(track["lm_seed"]) for song in songs for track in song["tracks"] if track.get("lm_seed") is not None]
+        if resolved_seeds:
+            print(f"Seeds: {', '.join(resolved_seeds)} (pass --seed <n> to reproduce a song)")
+    return 0 if len(songs) == count else 1
 
 
 def run_doctor() -> int:
@@ -600,7 +618,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     generate.add_argument(
         "--lyrics",
         required=True,
-        help="Lyrics with [Verse]/[Chorus] section tags; a literal \\n is converted to a newline",
+        help=(
+            "Lyrics with [Verse]/[Chorus] section tags (a literal \\n becomes a newline), or a path to a "
+            ".txt / .md lyrics file (its directory becomes the default output root)"
+        ),
     )
     generate.add_argument(
         "-o",
@@ -608,7 +629,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="",
         help=(
             "Output directory. "
-            f"Default: {format_default_output_dir_help(SKILL_NAME, input_root_label='current-dir')}"
+            f"Default: {format_default_output_dir_help(SKILL_NAME, input_root_label='lyrics-file-dir')} "
+            "for a lyrics file, "
+            f"{format_default_output_dir_help(SKILL_NAME, input_root_label='current-dir')} for lyrics text"
         ),
     )
     generate.add_argument(
@@ -623,7 +646,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=DEFAULT_COUNT,
         help=(
             "Number of different songs, 1 or more (default: "
-            f"{DEFAULT_COUNT}). Every song lands in its own songNN/ subdirectory with its own seed"
+            f"{DEFAULT_COUNT}). Every song lands in the output directory as track<NN>, with its own seed"
         ),
     )
     generate.add_argument(

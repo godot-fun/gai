@@ -112,14 +112,6 @@ class CountTest(unittest.TestCase):
         requests = run_song.plan_requests("English, pop", "[Verse]\nhello", seed=-1, count=3)
         self.assertEqual([request["lm_seed"] for request in requests], [-1, -1, -1])
 
-    def test_song_out_dirs(self) -> None:
-        base = Path("songs")
-        self.assertEqual(run_song.song_out_dirs(base, 1), [base])
-        self.assertEqual(run_song.song_out_dirs(base, 3), [base / "song01", base / "song02", base / "song03"])
-        self.assertEqual(run_song.song_out_dirs(base, 100)[-1], base / "song100")
-        with self.assertRaises(ValueError):
-            run_song.song_out_dirs(base, 0)
-
 
 class OutputTest(unittest.TestCase):
     def test_default_output_dir(self) -> None:
@@ -130,6 +122,37 @@ class OutputTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "take1"
             self.assertEqual(run_song.resolve_out_dir(str(target), Path(tmp)), target.resolve())
+
+    def test_read_lyrics_txt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            lyrics = Path(tmp) / "lyrics.txt"
+            lyrics.write_text("[Verse]\nhello\n\n[Chorus]\nworld\n", encoding="utf-8")
+            self.assertEqual(run_song.read_lyrics_file(lyrics), "[Verse]\nhello\n\n[Chorus]\nworld")
+
+    def test_read_lyrics_md_takes_the_lyrics_section(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            lyrics = Path(tmp) / "歌词.md"
+            lyrics.write_text("# 标题\n\n## style\nEnglish, pop\n\n## lyrics\n[Verse]\nhello\n", encoding="utf-8")
+            self.assertEqual(run_song.read_lyrics_file(lyrics), "[Verse]\nhello")
+
+    def test_read_lyrics_md_without_heading_reads_the_whole_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            lyrics = Path(tmp) / "歌词.md"
+            lyrics.write_text("[Verse]\nhello\n", encoding="utf-8")
+            self.assertEqual(run_song.read_lyrics_file(lyrics), "[Verse]\nhello")
+
+    def test_lyrics_text_keeps_the_current_dir(self) -> None:
+        self.assertEqual(run_song.resolve_lyrics_input("[Verse]\nhello"), ("[Verse]\nhello", Path.cwd()))
+
+    def test_lyrics_file_sets_the_output_root_beside_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            lyrics = Path(tmp) / "lyrics.txt"
+            lyrics.write_text("[Verse]\nhello\n", encoding="utf-8")
+            self.assertEqual(run_song.resolve_lyrics_input(str(lyrics)), ("[Verse]\nhello", lyrics.parent.resolve()))
+
+    def test_missing_lyrics_file_is_not_treated_as_text(self) -> None:
+        self.assertIsNone(run_song.resolve_lyrics_input("songs/missing.txt"))
+        self.assertIsNone(run_song.resolve_lyrics_input("songs/missing.md"))
 
     def test_refuses_existing_take(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -170,7 +193,7 @@ class SaveResultTest(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp)
-            tracks = run_song.save_result(out_dir, content_type, body)
+            tracks = run_song.save_result(out_dir, content_type, body, 0)
             self.assertEqual(len(tracks), 2)
             self.assertEqual(tracks[0]["audio"], "track00.wav")
             self.assertEqual(tracks[0]["score"], "track00.score.abc")
@@ -186,9 +209,19 @@ class SaveResultTest(unittest.TestCase):
     def test_track_without_score(self) -> None:
         content_type, body = make_multipart([({"abc": "", "lm_seed": 1, "seed": 2}, make_wav(0.5), b"x")])
         with tempfile.TemporaryDirectory() as tmp:
-            tracks = run_song.save_result(Path(tmp), content_type, body)
+            tracks = run_song.save_result(Path(tmp), content_type, body, 0)
             self.assertNotIn("score", tracks[0])
             self.assertEqual(tracks[0]["audio"], "track00.wav")
+
+    def test_second_song_continues_the_track_numbering(self) -> None:
+        content_type, body = make_multipart([({"abc": "", "lm_seed": 1, "seed": 2}, make_wav(0.5), b"x")])
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp)
+            tracks = run_song.save_result(out_dir, content_type, body, 3)
+            self.assertEqual(tracks[0]["audio"], "track03.wav")
+            self.assertEqual(tracks[0]["replay"], "track03.replay.json")
+            self.assertEqual(tracks[0]["latents"], "track03.latent.f32")
+            self.assertTrue((out_dir / "track03.wav").is_file())
 
 
 class DoctorTest(unittest.TestCase):
@@ -243,6 +276,10 @@ class CliTest(unittest.TestCase):
         self.assertEqual(args.count, 1)
         self.assertEqual(args.seed, run_song.DEFAULT_SEED)
         self.assertEqual(args.variations, 1)
+
+    def test_lyrics_is_required(self) -> None:
+        with self.assertRaises(SystemExit):
+            run_song.parse_args(["generate", "--style", "English, pop"])
 
     def test_parse_args_count_and_seed(self) -> None:
         args = run_song.parse_args(

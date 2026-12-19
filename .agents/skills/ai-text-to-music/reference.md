@@ -79,11 +79,11 @@ Other engine flags (not exposed by the skill): `--device CUDA0|Vulkan0|CPU`, `--
 | `GET /health`, `GET /props`, `GET /logs` | Status, defaults, SSE log |
 | `POST /transcribe`, `POST /tokenize`, `POST /vae` | SheetSage2 transcription, audio tokenizer codes, VAE encode/decode (need the extra GGUFs / a `--tokenizer`) |
 
-One worker thread runs jobs FIFO, so submit several jobs to make several different songs without raising `--max-batch` — that is what `--count N` does: one job per song, each with its own seed (`-1` → the engine draws a random one per job; `--seed N` → `N + i`).
+One worker thread runs jobs FIFO, so submit several jobs to make several different songs without raising `--max-batch` — that is what `--count N` does: one job per song, each with its own seed (`-1` → the engine draws a random one per job; `--seed N` → `N + i`). Every job writes into the same `-o` directory; the `trackNN` index keeps counting across songs and variations.
 
 ## Outputs (`-o` directory)
 
-With `--count N` (`N > 1`) every song gets its own `song01/` … `songNN/` subdirectory holding the files below; a single song writes them straight into the `-o` directory.
+All files of one `generate` call — every song and every variation — land directly in the `-o` directory, numbered `track00`, `track01`, … in song-major order. `-o` defaults to `<lyrics-file-dir>/ai-text-to-music/` when `--lyrics` is a file, else `<current-dir>/ai-text-to-music/`.
 
 | File | Content |
 |---|---|
@@ -91,8 +91,7 @@ With `--count N` (`N > 1`) every song gets its own `song01/` … `songNN/` subdi
 | `trackNN.score.abc` | ABC score composed in `cot=full` (Vocal + Ins voices, chord symbols) — absent when the server returned no score |
 | `trackNN.replay.json` | Replay request: `abc`, `semantic_tokens`, resolved seeds. Feeding `semantic_tokens` back skips the AR stage (cheap re-render); editing `abc` re-renders the edited composition |
 | `trackNN.latent.f32` | Raw f32 `[T, 64]` VAE latents the audio was decoded from |
-| `request.json` | The request the skill sent |
-| `report.json` | Job id, elapsed seconds, per-track audio seconds / seeds / files, sha256 of every output file |
+| `report.json` | Per song: job id, elapsed seconds, the request sent, per-track audio seconds / seeds / files; plus sha256 of every output file |
 
 ## Weights sources
 

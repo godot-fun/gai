@@ -1,6 +1,6 @@
 # ai-text-to-music
 
-Uses default `python` (`.dependency/python/`) and the `yue2-studio` engine entry. Run from repo root; outputs default to `<current-dir>/ai-text-to-music/`. A literal `\n` inside `--lyrics` becomes a newline.
+Uses default `python` (`.dependency/python/`) and the `yue2-studio` engine entry. Run from repo root; outputs default to `<lyrics-file-dir>/ai-text-to-music/` when `--lyrics` is a `.txt` / `.md` file, else `<current-dir>/ai-text-to-music/`. A literal `\n` inside `--lyrics` becomes a newline. Every song of a run lands in that one directory as `trackNN.wav`.
 
 unit tests:
 
@@ -26,10 +26,16 @@ Two acoustic variations of the same song (same score, `seed` and `seed+1`):
 .dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py generate --style "Mandarin, city pop, upbeat, groovy bass, bright female vocal, 112 BPM" --lyrics "[Verse]\n夜色落在空荡的街\n每个承诺都旧了一些\n\n[Chorus]\n于是我穿过夜色去找你\n哪怕地图说该掉头" -o tmp/variations --variations 2
 ```
 
-Ten different songs from the same style + lyrics (`--count 10`: each gets its own random seed and its own `songNN/` subdirectory):
+Ten different songs from the same style + lyrics (`--count 10`: each gets its own random seed, all land in `tmp/songs/` as `track00.wav` … `track09.wav`):
 
 ```bash
 .dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py generate --style "Mandarin, synthwave electropop, confident female vocal, 122 BPM" --lyrics "[Verse]\n夜色落在空荡的街\n每个承诺都旧了一些\n\n[Chorus]\n于是我穿过夜色去找你\n哪怕地图说该掉头" -o tmp/songs --count 10
+```
+
+Lyrics from a file — `--lyrics <path>`, all songs land beside it in `<lyrics-file-dir>/ai-text-to-music/`:
+
+```bash
+.dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py generate --style "Mandarin, city pop, bright female vocal, 112 BPM" --lyrics songs/anthem/歌词.md --count 5
 ```
 
 Reproduce specific songs with an explicit base seed (`--seed N`: song i uses `N + i`; the resolved seeds are printed):
