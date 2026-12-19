@@ -9,7 +9,6 @@ extends RefCounted
 ## Shared by the editor file tree, the editor tabs, and the markdown link prefix
 ## ([method MarkdownParser.get_link_prefix]), so one path reads the same everywhere.
 
-const ICON_DIRECTORY := "res://agent/asset/icon/"
 ## Glyph for a path the icon set does not know, and the answer of [method icon_stem] for it.
 const GENERIC_STEM := "file"
 
@@ -167,7 +166,7 @@ static var textures: Dictionary[String, Texture2D] = {}
 
 ## Resource path of the SVG for [param file_path]; always loadable, [code]file.svg[/code] when nothing matches.
 static func icon_path(file_path: String) -> String:
-	return icon_file(icon_stem(file_path))
+	return Icons.icon(icon_stem(file_path))
 
 
 ## Stem of the SVG this path maps to, or [constant GENERIC_STEM] when the set has no glyph for it — the
@@ -203,10 +202,6 @@ static func folder_texture(expanded: bool) -> Texture2D:
 	return IconStyle.tinted(Icons.MDI_FOLDER_OPEN if expanded else Icons.MDI_FOLDER, ThemeColor.accent_theme_color())
 
 
-static func icon_file(stem: String) -> String:
-	return ICON_DIRECTORY + stem + ".svg"
-
-
 ## Whether the set has a glyph for [param stem]. [method ResourceLoader.exists] instead of
 ## [method FileAccess.file_exists] because the sheet ships as imported [code].svg[/code]: an exported
 ## build packs the imported texture plus a remap, not the source file, and only the loader API follows
@@ -216,6 +211,6 @@ static func has_icon(stem: String) -> bool:
 		return false
 	if present.has(stem):
 		return present[stem]
-	var found := ResourceLoader.exists(icon_file(stem))
+	var found := ResourceLoader.exists(Icons.icon(stem))
 	present[stem] = found
 	return found

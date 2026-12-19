@@ -482,11 +482,11 @@ func local_file_link_prefix_test() -> void:
 	var image_bbcode := MarkdownParser.inline_to_bbcode("[sprite.png](<C:/assets/sprite.png>)")
 	var video_bbcode := MarkdownParser.inline_to_bbcode("[clip.mp4](<C:/clips/clip.mp4>)")
 	# A file link draws the same [FileIcon] glyph as the editor row: known type, own fill, body size.
-	assert(FileIcon.icon_file("image") in image_bbcode and "sprite.png" in image_bbcode)
-	assert(FileIcon.icon_file("video") in video_bbcode and "clip.mp4" in video_bbcode)
-	assert(FileIcon.icon_file("audio") in audio_bbcode and "voice.WAV" in audio_bbcode)
-	assert(FileIcon.icon_file("json") in config_bbcode and "settings.json" in config_bbcode)
-	assert(FileIcon.icon_file("markdown") in document_bbcode and "README.md" in document_bbcode)
+	assert(Icons.icon("image") in image_bbcode and "sprite.png" in image_bbcode)
+	assert(Icons.icon("video") in video_bbcode and "clip.mp4" in video_bbcode)
+	assert(Icons.icon("audio") in audio_bbcode and "voice.WAV" in audio_bbcode)
+	assert(Icons.icon("json") in config_bbcode and "settings.json" in config_bbcode)
+	assert(Icons.icon("markdown") in document_bbcode and "README.md" in document_bbcode)
 	assert(("[img=%dx%d]" % [Typography.body_large, Typography.body_large]) in audio_bbcode)
 	assert(("[color=%s]" % MarkdownParser.to_bbcode_color(FileColors.audio_color)) not in audio_bbcode)
 	# `.bin` has no glyph in the set, so it keeps the generic file emoji in its category color.
@@ -505,7 +505,7 @@ func unknown_file_emoji_fallback_test() -> void:
 	assert(FileIcon.icon_stem("C:/game/main.gd") == "godot")
 	assert(FileIcon.icon_stem("Dockerfile") == "docker")
 	assert(FileIcon.icon_stem("C:/tmp/notes.bin") == FileIcon.GENERIC_STEM)
-	assert(FileIcon.icon_path("C:/tmp/notes.bin") == FileIcon.icon_file(FileIcon.GENERIC_STEM))
+	assert(FileIcon.icon_path("C:/tmp/notes.bin") == Icons.icon(FileIcon.GENERIC_STEM))
 	var document_bbcode := MarkdownParser.inline_to_bbcode("[spec.docx](<C:/docs/spec.docx>)")
 	var config_bbcode := MarkdownParser.inline_to_bbcode("[app.config](<C:/cfg/app.config>)")
 	assert("[color=%s]📝 [/color]" % MarkdownParser.to_bbcode_color(FileColors.text_color) in document_bbcode)
@@ -513,7 +513,7 @@ func unknown_file_emoji_fallback_test() -> void:
 	assert("[img=" not in document_bbcode and "[img=" not in config_bbcode)
 	# A known extension still takes the icon even though [FileColors] has a category color for it.
 	var script_bbcode := MarkdownParser.inline_to_bbcode("[main.gd](<C:/game/main.gd>)")
-	assert(FileIcon.icon_file("godot") in script_bbcode and "[img=" in script_bbcode)
+	assert(Icons.icon("godot") in script_bbcode and "[img=" in script_bbcode)
 	assert("📝 " not in script_bbcode)
 	pass
 

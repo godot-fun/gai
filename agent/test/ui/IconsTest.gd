@@ -1,33 +1,57 @@
 extends RefCounted
 
-## Every glyph constant in [Icons] must resolve to an existing SVG, so a renamed or deleted asset
-## fails here instead of leaving an icon button blank at runtime.
+## Every icon constant in [Icons] must resolve to an existing SVG under its folder: MDI_ constants
+## live in res://agent/asset/mdi/, every other constant lives in res://agent/asset/icon/.
 func Icons_constants_exist_test() -> void:
 	var script: Script = load("res://agent/ui/style/Icons.gd")
 	var constants: Dictionary = script.get_script_constant_map()
 	assert(constants.size() > 0)
 	for key: String in constants:
-		assert(key.begins_with("MDI_"), "%s must carry the MDI_ prefix" % key)
 		var path: String = constants[key]
-		assert(path.begins_with("res://agent/asset/mdi/"), "%s is not an mdi path: %s" % [key, path])
+		var folder := "res://agent/asset/mdi/" if key.begins_with("MDI_") else "res://agent/asset/icon/"
+		assert(path.begins_with(folder), "%s points outside %s: %s" % [key, folder, path])
 		assert(FileAccess.file_exists(path), "%s points at a missing file: %s" % [key, path])
 	pass
 
 
-## Every SVG in the mdi folder has a constant, so adding an asset also adds its entry.
+## Every SVG in the asset folders has a constant, so adding an asset also adds its entry.
 func Icons_folder_has_constant_test() -> void:
 	var script: Script = load("res://agent/ui/style/Icons.gd")
 	var constants: Dictionary = script.get_script_constant_map()
 	for file: String in DirAccess.get_files_at("res://agent/asset/mdi"):
 		if file.get_extension() != "svg":
 			continue
-		var key := "MDI_" + file.get_basename().to_upper()
+		var key := "MDI_" + file.get_basename().to_upper().replace("-", "_")
+		assert(constants.has(key), "missing Icons.%s for %s" % [key, file])
+	for file: String in DirAccess.get_files_at("res://agent/asset/icon"):
+		if file.get_extension() != "svg":
+			continue
+		var key := icon_constant_key(file.get_basename())
 		assert(constants.has(key), "missing Icons.%s for %s" % [key, file])
 	pass
 
 
-## [method Icons.glyph] resolves a glyph file stem at runtime, for icon names that are data.
-func Icons_glyph_resolves_stem_test() -> void:
-	assert(Icons.glyph("search") == Icons.MDI_SEARCH)
-	assert(FileAccess.file_exists(Icons.glyph("search")))
+## Two icon stems cannot be a bare GDScript identifier: [code]3d.svg[/code] is digit-leading
+## (spelled THREE_D) and [code]json.svg[/code] would shadow the native [code]JSON[/code] class
+## (spelled JSON_FILE).
+func icon_constant_key(stem: String) -> String:
+	var key := stem.to_upper().replace("-", "_")
+	match key:
+		"3D":
+			return "THREE_D"
+		"JSON":
+			return "JSON_FILE"
+	return key
+
+
+## [method Icons.mdi_icon] and [method Icons.icon] resolve SVG file stems at runtime, for icon names
+## that are data (tool mappings, file extensions).
+func Icons_runtime_lookup_test() -> void:
+	assert(Icons.mdi_icon("search") == Icons.MDI_SEARCH)
+	assert(FileAccess.file_exists(Icons.mdi_icon("search")))
+	assert(Icons.icon("git") == Icons.GIT)
+	assert(FileAccess.file_exists(Icons.icon("git")))
+	assert(Icons.icon("godot-assets") == Icons.GODOT_ASSETS)
+	assert(Icons.icon("3d") == Icons.THREE_D)
+	assert(Icons.icon("json") == Icons.JSON_FILE)
 	pass

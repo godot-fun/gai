@@ -792,7 +792,7 @@ static func get_link_prefix(path: String) -> String:
 	if category != FileColors.Category.FOLDER:
 		var stem := FileIcon.icon_stem(path)
 		if stem != FileIcon.GENERIC_STEM:
-			return format_link_icon(FileIcon.icon_file(stem))
+			return format_link_icon(Icons.icon(stem))
 	# Everything else keeps the emoji marker and the color of its category.
 	var marker: String = CATEGORY_PREFIXES.get(category, FILE_PREFIX)
 	return format_link_prefix(marker, FileColors.color_for_category(category))

@@ -7,7 +7,6 @@ const BUILTIN_ID := "builtin"
 const FILE_EXPLORER_ID := "file_explorer"
 const GIT_BASH_ID := "git_bash"
 const CODE_ICON_PATH := "res://icon.svg"
-const GIT_BASH_ICON_PATH := "res://agent/asset/icon/git.svg"
 
 static var cached_editors: Array[EditorApplication] = []
 
@@ -27,18 +26,18 @@ static func discover() -> Array[EditorApplication]:
 	]
 	if OSUtils.is_windows():
 		add_git_bash_editor(editors)
-		add_windows_editor(editors, "visual_studio", "Visual Studio", ["devenv.exe"], [], "res://agent/asset/icon/visualstudio.svg")
-		add_windows_editor(editors, "vscode", "Visual Studio Code", ["code.exe", "code.cmd"], [OS.get_environment("LOCALAPPDATA").path_join("Programs/Microsoft VS Code/Code.exe")], "res://agent/asset/icon/vscode.svg")
-		add_windows_editor(editors, "vscode_insiders", "Visual Studio Code Insiders", ["code-insiders.exe", "code-insiders.cmd"], [OS.get_environment("LOCALAPPDATA").path_join("Programs/Microsoft VS Code Insiders/Code - Insiders.exe")], "res://agent/asset/icon/vscode.svg")
+		add_windows_editor(editors, "visual_studio", "Visual Studio", ["devenv.exe"], [], Icons.VISUALSTUDIO)
+		add_windows_editor(editors, "vscode", "Visual Studio Code", ["code.exe", "code.cmd"], [OS.get_environment("LOCALAPPDATA").path_join("Programs/Microsoft VS Code/Code.exe")], Icons.VSCODE)
+		add_windows_editor(editors, "vscode_insiders", "Visual Studio Code Insiders", ["code-insiders.exe", "code-insiders.cmd"], [OS.get_environment("LOCALAPPDATA").path_join("Programs/Microsoft VS Code Insiders/Code - Insiders.exe")], Icons.VSCODE)
 		add_windows_editor(editors, "cursor", "Cursor", ["cursor.exe", "cursor.cmd"], [OS.get_environment("LOCALAPPDATA").path_join("Programs/cursor/Cursor.exe")])
 		add_windows_editor(editors, "windsurf", "Windsurf", ["windsurf.exe", "windsurf.cmd"], [OS.get_environment("LOCALAPPDATA").path_join("Programs/Windsurf/Windsurf.exe")])
 		add_windows_editor(editors, "zed", "Zed", ["zed.exe"], [OS.get_environment("LOCALAPPDATA").path_join("Programs/Zed/zed.exe"), OS.get_environment("LOCALAPPDATA").path_join("Programs/Zed/Zed.exe")])
-		add_windows_editor(editors, "vscodium", "VSCodium", ["codium.exe", "codium.cmd", "VSCodium.exe"], [OS.get_environment("LOCALAPPDATA").path_join("Programs/VSCodium/VSCodium.exe")], "res://agent/asset/icon/vscode.svg")
-		add_windows_editor(editors, "sublime", "Sublime Text", ["subl.exe", "sublime_text.exe"], [OS.get_environment("PROGRAMFILES").path_join("Sublime Text/subl.exe"), OS.get_environment("PROGRAMFILES(X86)").path_join("Sublime Text/subl.exe")], "res://agent/asset/icon/sublime.svg")
+		add_windows_editor(editors, "vscodium", "VSCodium", ["codium.exe", "codium.cmd", "VSCodium.exe"], [OS.get_environment("LOCALAPPDATA").path_join("Programs/VSCodium/VSCodium.exe")], Icons.VSCODE)
+		add_windows_editor(editors, "sublime", "Sublime Text", ["subl.exe", "sublime_text.exe"], [OS.get_environment("PROGRAMFILES").path_join("Sublime Text/subl.exe"), OS.get_environment("PROGRAMFILES(X86)").path_join("Sublime Text/subl.exe")], Icons.SUBLIME)
 		add_windows_editor(editors, "notepad_plus_plus", "Notepad++", ["notepad++.exe"], [OS.get_environment("PROGRAMFILES").path_join("Notepad++/notepad++.exe"), OS.get_environment("PROGRAMFILES(X86)").path_join("Notepad++/notepad++.exe")])
 		add_windows_editor(editors, "pulsar", "Pulsar", ["pulsar.exe", "pulsar.cmd"], [OS.get_environment("LOCALAPPDATA").path_join("Programs/Pulsar/Pulsar.exe")])
 		add_windows_editor(editors, "lapce", "Lapce", ["lapce.exe"], [OS.get_environment("LOCALAPPDATA").path_join("Programs/Lapce/lapce.exe")])
-		add_windows_editor(editors, "gvim", "GVim", ["gvim.exe"], [], "res://agent/asset/icon/vim.svg")
+		add_windows_editor(editors, "gvim", "GVim", ["gvim.exe"], [], Icons.VIM)
 		add_windows_editor(editors, "emacs", "Emacs", ["runemacs.exe", "emacs.exe"])
 		add_windows_editor(editors, "idea", "IntelliJ IDEA", ["idea64.exe", "idea.exe"],
 			jetbrains_paths(["IntelliJ IDEA", "IntelliJ IDEA Ultimate", "IntelliJ IDEA Community Edition"], ["idea64.exe", "idea.exe"]))
@@ -49,11 +48,11 @@ static func discover() -> Array[EditorApplication]:
 		add_windows_editor(editors, "clion", "CLion", ["clion64.exe", "clion.exe"],
 			jetbrains_paths(["CLion"], ["clion64.exe", "clion.exe"]))
 		add_windows_editor(editors, "webstorm", "WebStorm", ["webstorm64.exe", "webstorm.exe"], jetbrains_paths(["WebStorm"], ["webstorm64.exe", "webstorm.exe"]))
-		add_windows_editor(editors, "goland", "GoLand", ["goland64.exe", "goland.exe"], jetbrains_paths(["GoLand"], ["goland64.exe", "goland.exe"]), "res://agent/asset/icon/go.svg")
-		add_windows_editor(editors, "phpstorm", "PhpStorm", ["phpstorm64.exe", "phpstorm.exe"], jetbrains_paths(["PhpStorm"], ["phpstorm64.exe", "phpstorm.exe"]), "res://agent/asset/icon/php.svg")
-		add_windows_editor(editors, "rubymine", "RubyMine", ["rubymine64.exe", "rubymine.exe"], jetbrains_paths(["RubyMine"], ["rubymine64.exe", "rubymine.exe"]), "res://agent/asset/icon/ruby.svg")
-		add_windows_editor(editors, "datagrip", "DataGrip", ["datagrip64.exe", "datagrip.exe"], jetbrains_paths(["DataGrip"], ["datagrip64.exe", "datagrip.exe"]), "res://agent/asset/icon/database.svg")
-		add_windows_editor(editors, "android_studio", "Android Studio", ["studio64.exe", "studio.exe"], jetbrains_paths(["Android Studio"], ["studio64.exe", "studio.exe"]), "res://agent/asset/icon/android.svg")
+		add_windows_editor(editors, "goland", "GoLand", ["goland64.exe", "goland.exe"], jetbrains_paths(["GoLand"], ["goland64.exe", "goland.exe"]), Icons.GO)
+		add_windows_editor(editors, "phpstorm", "PhpStorm", ["phpstorm64.exe", "phpstorm.exe"], jetbrains_paths(["PhpStorm"], ["phpstorm64.exe", "phpstorm.exe"]), Icons.PHP)
+		add_windows_editor(editors, "rubymine", "RubyMine", ["rubymine64.exe", "rubymine.exe"], jetbrains_paths(["RubyMine"], ["rubymine64.exe", "rubymine.exe"]), Icons.RUBY)
+		add_windows_editor(editors, "datagrip", "DataGrip", ["datagrip64.exe", "datagrip.exe"], jetbrains_paths(["DataGrip"], ["datagrip64.exe", "datagrip.exe"]), Icons.DATABASE)
+		add_windows_editor(editors, "android_studio", "Android Studio", ["studio64.exe", "studio.exe"], jetbrains_paths(["Android Studio"], ["studio64.exe", "studio.exe"]), Icons.ANDROID)
 	else:
 		add_path_editor(editors, "vscode", "Visual Studio Code", ["code"])
 		add_path_editor(editors, "vscode_insiders", "Visual Studio Code Insiders", ["code-insiders"])
@@ -191,7 +190,7 @@ static func add_custom_editor(editors: Array[EditorApplication], custom_path: St
 static func add_git_bash_editor(editors: Array[EditorApplication]) -> void:
 	var launcher := GitHelper.find_git_bash_launcher()
 	if StringUtils.is_not_blank(launcher) and FileAccess.file_exists(launcher):
-		editors.append(EditorApplication.new(GIT_BASH_ID, I18n.t("editor.git_bash"), launcher, GIT_BASH_ICON_PATH))
+		editors.append(EditorApplication.new(GIT_BASH_ID, I18n.t("editor.git_bash"), launcher, Icons.GIT))
 	pass
 
 

@@ -481,43 +481,18 @@ func draw_panel(pod: ToolPod, presence: float) -> void:
 ## Use one cached SVG texture throughout pickup, even at fractional sizes.
 func draw_icon(pod: ToolPod, center: Vector2, edge: int, color: Color, scaled_edge: float = 0.0) -> void:
 	var size_px := scaled_edge if scaled_edge > 0.0 else float(edge)
-	var icon := tool_icon(pod.name)
+	var icon := VisualTool.icon_path(pod.name)
 	if icon.is_empty():
 		var px := maxi(Typography.LABEL_SMALL, roundi(size_px * 0.58))
 		draw_centered_text(center + Vector2.DOWN * baseline(Fonts.code(), px), pod.glyph, Fonts.code(), px, color)
 		return
-	var tex := IconStyle.tinted(Icons.glyph(icon), Color.WHITE, edge)
+	var tex := IconStyle.tinted(icon, Color.WHITE, edge)
 	var top_left := center - Vector2.ONE * (size_px * 0.5)
 	if scaled_edge > 0.0:
 		draw_texture_rect(tex, Rect2(top_left, Vector2.ONE * size_px), false, color)
 	else:
 		draw_texture(tex, top_left.round(), color)
 	pass
-
-
-static func tool_icon(tool_name: String) -> String:
-	match tool_name:
-		ReadTool.NAME:
-			return "file_open"
-		EditTool.NAME:
-			return "edit"
-		WriteTool.NAME:
-			return "file_save"
-		DeleteTool.NAME:
-			return "delete"
-		BashTool.NAME, BashProcessTool.NAME:
-			return "terminal"
-		WebSearchTool.NAME, WebFetchTool.NAME:
-			return "public"
-		BrowserActTool.NAME, BrowserObserveTool.NAME, BrowserOpenTool.NAME:
-			return "language"
-		ReadImageTool.NAME:
-			return "image"
-		GrepTool.NAME, GlobTool.NAME:
-			return "manage_search"
-		ListDirTool.NAME:
-			return "folder_open"
-	return ""
 
 
 func draw_indicator(pos: Vector2, pod: ToolPod, r: float, color: Color) -> void:
