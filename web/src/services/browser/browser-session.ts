@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
-import type { ElementHandle, FileChooser, Frame, Locator, Page } from "playwright-core";
+import { setTimeout as delay } from "node:timers/promises";
+import type { ElementHandle, Frame, Locator, Page } from "playwright-core";
 import { NAVIGATION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "../../config";
 import { errorMessage, isBlank, isErrorNamed, raceTimeout, requireHttpUrl, trimOrEmpty } from "../../utils";
 import { browserService, PAGE_SETTLE_TIMEOUT_MS } from "./browser-service";
@@ -7,6 +8,7 @@ import { type BrowserObserveMode, type BrowserResult, type BrowserStep } from ".
 import { collectInteractiveCandidates, elementForRef, refFrame, refIndex, selectCandidates, type InteractiveCandidate } from "./interactive";
 import { captureScreenshot } from "./screenshot-service";
 import { formatSnapshot } from "./snapshot";
+import { guardFileDialog } from "./window-controller";
 
 const DEFAULT_STEP_TIMEOUT_MS = 10_000;
 const MAX_ERROR_CHARS = 1_000;
@@ -17,6 +19,8 @@ const MIN_BUDGET_MS = 2_000;
 const SNAPSHOT_ATTEMPTS = 2;
 /** The popup event arrives a few milliseconds after the click returns. */
 const POPUP_EVENT_WAIT_MS = 100;
+// Four 80 ms controller ticks for a native picker that appears after file selection.
+const UPLOAD_CLEANUP_MS = 320;
 const SNAPSHOT_RETRY_DELAY_MS = 300;
 
 type ActionTarget = ElementHandle<Element> | Locator;
@@ -151,7 +155,7 @@ export class BrowserSession {
         break;
       }
       try {
-        await this.applyStep(page, step, Math.min(remaining, DEFAULT_STEP_TIMEOUT_MS));
+        await this.guardedStep(page, step, Math.min(remaining, DEFAULT_STEP_TIMEOUT_MS));
         page = await this.currentPage();
       } catch (failure) {
         error = describeFailure(step.action, failure);
@@ -181,6 +185,30 @@ export class BrowserSession {
       markdown,
       ...screenshot,
     };
+  }
+
+  private async guardedStep(page: Page, step: BrowserStep, timeout: number): Promise<void> {
+    if (!["click", "press", "upload"].includes(step.action)) return this.applyStep(page, step, timeout);
+    // Listening suppresses the OS picker. Do not clear existing files when a click was accidental.
+    let chooserOpened = false;
+    const intercepted = () => { chooserOpened = true; };
+    const activationKey = step.action === "press" && /^(Enter|Space| )$/i.test(step.key ?? "");
+    const release = browserService.internalWindowControl && (step.action !== "press" || activationKey)
+      ? guardFileDialog(page.url()) : undefined;
+    page.on("filechooser", intercepted);
+    try {
+      await this.applyStep(page, step, timeout);
+      if (activationKey && !chooserOpened) await delay(POPUP_EVENT_WAIT_MS);
+      if (!chooserOpened) return; // Direct setInputFiles needs no picker cleanup.
+      if (step.action !== "upload") {
+        throw new Error("File chooser intercepted. Use upload directly on the trigger with absolute file paths.");
+      }
+      // Keep native cleanup armed without sending Escape to the site's publish form.
+      if (release) await delay(UPLOAD_CLEANUP_MS);
+    } finally {
+      page.off("filechooser", intercepted);
+      release?.();
+    }
   }
 
   private async applyStep(page: Page, step: BrowserStep, timeout: number): Promise<void> {
@@ -232,23 +260,15 @@ export class BrowserSession {
         return;
       }
 
-      // Subscribe before clicking and always detach, even if the trigger fails.
-      let chooser: FileChooser | undefined;
-      let accept!: (chooser: FileChooser) => void;
-      const pending = new Promise<void>((resolve) => {
-        accept = (event) => {
-          chooser = event;
-          resolve();
-        };
-      });
-      page.once("filechooser", accept);
+      const controller = new AbortController();
       try {
-        await target.click({ timeout });
-        await raceTimeout(pending, timeout);
-        if (!chooser) throw new Error("Upload control did not open a file chooser");
+        const [chooser] = await Promise.all([
+          page.waitForEvent("filechooser", { timeout, signal: controller.signal }),
+          target.click({ timeout }),
+        ]);
         await chooser.setFiles(files, { timeout });
       } finally {
-        page.off("filechooser", accept);
+        controller.abort();
       }
     });
   }
@@ -264,25 +284,21 @@ export class BrowserSession {
   private async click(page: Page, step: BrowserStep, timeout: number): Promise<void> {
     // Popups belong to the page that opened them: other sessions share the browser context and open
     // tabs of their own, so a context-wide page diff would adopt their new tab.
-    const popups: Page[] = [];
-    let markArrived: () => void = () => undefined;
-    const arrived = new Promise<void>((resolve) => {
-      markArrived = resolve;
-    });
+    let popup: Page | undefined;
+    const arrived = Promise.withResolvers<void>();
     const onPopup = (opened: Page): void => {
-      popups.push(opened);
-      markArrived();
+      popup ??= opened;
+      arrived.resolve();
     };
     page.on("popup", onPopup);
     try {
       await this.withTarget(page, step, (target) => target.click({ timeout }));
       // The popup event lands just after the click returns; a short grace tells a popup click apart
       // without holding back clicks that open nothing.
-      await raceTimeout(arrived, POPUP_EVENT_WAIT_MS);
+      await raceTimeout(arrived.promise, POPUP_EVENT_WAIT_MS);
     } finally {
       page.off("popup", onPopup);
     }
-    const popup = popups[0];
     if (popup === undefined || popup.isClosed()) return;
     await popup.waitForLoadState("domcontentloaded", { timeout: PAGE_SETTLE_TIMEOUT_MS }).catch(() => undefined);
     await installNameHelper(popup);

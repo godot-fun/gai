@@ -18,6 +18,28 @@ Invoke with natural language in GAI. The skill uses browser_open, browser_observ
 | 把 post.md 发到 Reddit 的 r/example | Check community rules and flair before submission |
 | 只继续上次没发成功的 YouTube | Check existing uploads first, skip any matching submission |
 
+## Publication history
+
+Run from the repository root. Replace example values with the original path, observed account,
+status and actual permalink. Each write updates only the matching destination. These commands
+operate on local records only.
+
+```powershell
+.dependency/python/python.exe .agents/skills/video-publish/scripts/test_history.py
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py list --source "D:/video/final.mp4"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py begin --source "D:/video/final.mp4" --platform youtube --account "CHANNEL_ID"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform youtube --account "CHANNEL_ID" --status published --url "https://www.youtube.com/watch?v=VIDEO_ID"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform bilibili --account "UID" --status submitted --id "BV_ID"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform reddit --account "HANDLE" --community "example" --status published --url "https://www.reddit.com/r/example/comments/POST_ID/"
+```
+
+Use the same account, platform, optional edition and Reddit community for begin and record.
+Only begin with allowed=true permits a new submission. A nonzero exit blocks submission.
+Use record directly to reconcile an existing verified post. States include unknown, submitted,
+processing, scheduled, published and failed. Published requires a URL or ID.
+The example ledger is `D:/video/final.mp4.publish.json`. Keep it with the master when renaming
+or moving it. If the original is offline, list can still read its history using the original path.
+
 ## Local preparation
 
 Run from the repository root with the bundled Python and FFmpeg.

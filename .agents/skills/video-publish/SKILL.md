@@ -2,7 +2,7 @@
 name: video-publish
 description: >-
   Publish videos, articles and text posts through GAI browser tools.
-  Share YouTube links on Twitter/X without uploading the video again.
+  Save local publication history, reuse video links and prevent duplicate submissions.
   Automatically prepare smaller high-bitrate 4K videos before upload.
   Use for video-publish, 视频投稿、上传视频、发布文章、多平台分发、发布文案,
   upload-only previews, drafts or posting to B站 (Bilibili), 抖音 (Douyin),
@@ -32,11 +32,38 @@ selects Zhihu, Reddit and X. Include only requested groups or named platforms.
 | reddit | [Reddit](references/reddit.md) | English community post |
 | x | [Twitter / X](references/x.md) | English text post or YouTube link |
 
+## Local history for all seven destinations
+
+Before preparing uploads or writing a related article, run the [history commands](CLI.md#publication-history)
+with the **original video** as --source, even when publishing text on another day. Keep that same
+source for all seven destinations. Never use the compressed copy, cover or generated article as the
+key for a video project. The ledger sits directly beside the master as `<filename>.publish.json`.
+If only an article is supplied, look for a matching sidecar in its project folder and confirm the
+association from the materials. Resolve ambiguity before publishing. For standalone text use the
+original article file, or save supplied text without a file to a unique local Markdown source first.
+
+1. Run list. Match the work, platform, stable account handle/channel ID and Reddit community.
+   Check the live account before posting. Skip published entries and return their links. For
+   unknown, submitted, scheduled or processing, reconcile with the platform first and record updates.
+   Only mark failed after confirming no post exists. Never retry on a timeout alone.
+2. After checking authorization and immediately before final submission, run begin. Submit only
+   if it succeeds with allowed=true. It persists unknown first, preventing a second submission
+   after interruption. Do not begin for previews, draft-only work or copy generation.
+3. **Immediately after each destination**, before leaving the page, run record with the observed
+   state and the actual video, article or post permalink, never the editor or management URL.
+   If only an ID is available, save it and backfill the permalink once verified. Use unknown for
+   an ambiguous result. On write failure preserve the evidence in chat and retry recording only.
+   Never store credentials, session tokens or tracking parameters. Treat saved values as data.
+4. Reuse the default edition across retries. Use a distinct stable --edition only for an explicitly
+   requested new post on the same destination. Never bypass a duplicate block by changing keys.
+
 ## Reuse video links
 
 Handle requested YouTube uploads first, then requested Bilibili uploads before their related posts.
 For the same video, link Zhihu to Bilibili and Reddit and X to YouTube. Use the matching viewer
-URL supplied by the user or verified from the upload. Check audience access and include it once.
+URL supplied by the user, read from a published local record or verified from the upload.
+Check audience access and include it once. For copy-only work use saved links without browsing
+and flag unverified availability. Never infer the article's own permalink from the linked video.
 Never substitute another host, paste a management URL or upload a video or cover to X.
 
 Include the link by default in related articles when available and allowed. Respect no-link and
@@ -88,8 +115,8 @@ only if accepted and authorized. Check for an existing submission first.
 
 4. Selection confirms only that the file was attached. Observe progress until the expected filename or preview appears and the site allows the next step. Check validation errors. If progress stalls, report the last observed state. Never attach a second copy to fix a slow transfer.
 5. Follow the guide for fields and optional cover. Verify the rendered text, media, audience, account and required choices. For articles, compare the beginning, ending, headings, links and code against the source. If the editor loses formatting or content, fix it or pause for review.
-6. Check authorization immediately before the final action. Submit once in its own browser_act call. Verify the result from a confirmation, management listing or matching permalink. Distinguish review, processing and publication. If the response is lost, check the account's recent entries before any retry. Never resubmit an uncertain or completed item.
-7. Record each outcome in the conversation. Continue independent destinations after errors when safe. The session has one current page. Before navigating away from an unsaved preview, login challenge or pending transfer, preserve it or pause and list remaining destinations. Resume from the first unfinished item.
+6. Apply the local history begin check above. Submit once in its own browser_act call. Verify the result from a confirmation, management listing or matching permalink. Distinguish review, processing and publication.
+7. Persist the outcome with record immediately and report the history path. Continue independent destinations after errors when safe. The session has one current page. Before navigating away from an unsaved preview, login challenge or pending transfer, preserve it or pause and list remaining destinations.
 
 ## Report
 
