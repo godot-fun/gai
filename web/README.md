@@ -39,7 +39,10 @@ It appends the bundled `src/services/browser/window-controller.cfg` only to the 
 new windows synchronously before their first paint and checks `.cache/browser-<node-pid>.visible`
 every 80 ms for toolbar changes. Standalone Windows launches also start hidden.
 When `GET /healthy` reports `internalWindowControl` as false or omits it, the Windows app falls back
-to its native window hook after the server becomes ready.
+to its native window hook after the server becomes ready. `GET /healthy` answers `200` with
+`status: "ok"` whenever the server is listening; `browser` reports `ready` or `disconnected`. Closing
+the last Camoufox window ends the browser process, so the server relaunches it in the background and
+the next browser request opens a fresh page instead of failing.
 
 The three browser endpoints share one Camoufox page for the active agent run identified by the integer
 `sessionId`, preserving login state and scroll position while that run is in progress. The page is

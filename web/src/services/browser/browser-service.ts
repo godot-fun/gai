@@ -112,7 +112,7 @@ export class BrowserService {
   }
 
   isReady(): boolean {
-    return this.context !== null;
+    return this.context !== null && !this.context.isClosed();
   }
 
   /** Exclusively owned until releasePage, including across multiple actions in a session. */
@@ -150,7 +150,12 @@ export class BrowserService {
   // Context management
 
   private async getContext(): Promise<BrowserContext> {
-    if (this.context !== null) return this.context;
+    if (this.context !== null && !this.context.isClosed()) return this.context;
+    // A context whose browser died answers isClosed() before its close event arrives.
+    if (this.context !== null) {
+      this.context = null;
+      this.windows = null;
+    }
     // Concurrent callers share one launch, and a failed launch is forgotten so the next one retries.
     const launching = (this.launching ??= this.launch());
     try {
@@ -160,51 +165,65 @@ export class BrowserService {
     }
   }
 
+  /** Reopens the browser after an unexpected close; a failed attempt is retried by the next request. */
+  private relaunch(): void {
+    void this.getContext().catch((error: unknown) => console.error("Camoufox relaunch failed", error));
+  }
+
   private async launch(): Promise<BrowserContext> {
     try {
-      skipInstalledGeoipRefresh();
-      const windows = process.platform === "win32"
-        ? await windowsLaunchOptions(config.userDataDir).catch((error) => {
-          console.error("Camoufox internal window control unavailable, using NativeOS", error);
-          return null;
-        })
-        : null;
-      const context = await Camoufox({
-        ...windows,
-        persistent_context: true,
-        user_data_dir: config.userDataDir,
-        // Windows keeps real, interactive Firefox windows even while hidden.
-        headless: process.platform !== "win32",
-        proxy: config.proxy ? { server: config.proxy } : undefined,
-        geoip: true,
-        i_know_what_im_doing: true,
-        firefox_user_prefs: {
-          ...(process.platform === "win32" ? {
-            "browser.link.open_newwindow": 2, // Site popups also get their own window.
-            "browser.tabs.closeWindowWithLastTab": false,
-            "browser.newtabpage.enabled": false,
-          } : {}),
-          "browser.sessionstore.resume_from_crash": false,
-          "browser.sessionstore.max_resumed_crashes": 0,
-          "browser.startup.page": 0,
-        },
-      });
+      const { context, internalWindowControl } = await this.startBrowser();
       // Drop session-restored extras; keep pages[0] so the context stays alive.
       await Promise.all(context.pages().slice(1).map((page) => page.close().catch(() => undefined)));
       context.on("close", () => {
-        if (this.context === context) {
-          this.context = null;
-          this.windows = null;
-        }
+        // Our own close() has already forgotten the context, so only an unexpected exit relaunches.
+        if (this.context !== context) return;
+        this.context = null;
+        this.windows = null;
+        // Closing the last Camoufox window ends the browser process; reopen it right away so the
+        // next request finds a working browser instead of waiting for a server restart.
+        this.relaunch();
       });
       this.context = context;
-      this.internalWindowControl = windows !== null && existsSync(controllerReady(config.userDataDir));
+      this.internalWindowControl = internalWindowControl;
       if (process.platform === "win32") this.windows = new BrowserWindowPool(context);
       return context;
     } catch (error) {
       console.error("Camoufox launch failed", error);
       throw new HttpError(HttpStatus.SERVICE_UNAVAILABLE, "BROWSER_UNAVAILABLE", "Browser could not be started");
     }
+  }
+
+  /** Starts one Camoufox instance. Tests override this seam so no real browser is launched. */
+  protected async startBrowser(): Promise<{ context: BrowserContext; internalWindowControl: boolean }> {
+    skipInstalledGeoipRefresh();
+    const windows = process.platform === "win32"
+      ? await windowsLaunchOptions(config.userDataDir).catch((error) => {
+        console.error("Camoufox internal window control unavailable, using NativeOS", error);
+        return null;
+      })
+      : null;
+    const context = await Camoufox({
+      ...windows,
+      persistent_context: true,
+      user_data_dir: config.userDataDir,
+      // Windows keeps real, interactive Firefox windows even while hidden.
+      headless: process.platform !== "win32",
+      proxy: config.proxy ? { server: config.proxy } : undefined,
+      geoip: true,
+      i_know_what_im_doing: true,
+      firefox_user_prefs: {
+        ...(process.platform === "win32" ? {
+          "browser.link.open_newwindow": 2, // Site popups also get their own window.
+          "browser.tabs.closeWindowWithLastTab": false,
+          "browser.newtabpage.enabled": false,
+        } : {}),
+        "browser.sessionstore.resume_from_crash": false,
+        "browser.sessionstore.max_resumed_crashes": 0,
+        "browser.startup.page": 0,
+      },
+    });
+    return { context, internalWindowControl: windows !== null && existsSync(controllerReady(config.userDataDir)) };
   }
 }
 
