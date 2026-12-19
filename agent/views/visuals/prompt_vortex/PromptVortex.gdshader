@@ -1,150 +1,168 @@
 shader_type canvas_item;
+render_mode unshaded;
 
-// Midjourney hero "prompt vortex" (https://www.midjourney.com/home), worn over the live interface:
-// the page behind stays readable while the swirling prompt wall and the wordmark glow on top.
-//
-// Every output pixel walks back through the reversed pipeline of the original:
-//   1. the CRT post-process (barrel curvature, RGB chroma split, scanlines, soft-clip)
-//   2. back into the prompt wall's character grid, which is rotated about the screen centre by
-//      angle = time * 0.1 / max(0.1, radius) — tighter near the eye, so the text winds into a vortex
-//   3. a copy of the source character cell, sampled from the pre-rendered wall texture.
-// The wordmark at the eye of the vortex is a second and third static texture: its glyphs fade up
-// white over the swirling characters of the same cells, gated by a per-cell mask. The banner is a
-// fixed raster in output space, so it is sampled continuously rather than cell by cell.
-//
-// Unlike the opaque hero, nothing is painted over the screen: the interface behind is left exactly
-// as it is and only the wall itself is composited on top of it, so the swirl reads as ink over the
-// live chat instead of a veil across it.
-//
-// The wall/logo textures are rendered once by PromptVortex.gd, so a frame costs one shader run.
-
+// Just the prompt ink and the wordmark are composited over the chat. A small cross
+// estimates nearby text coverage so the brightest strokes leave room for the transcript.
 uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear;
 uniform sampler2D wall_texture : filter_linear, repeat_disable;
-uniform sampler2D logo_texture : filter_linear, repeat_disable;
-uniform sampler2D logo_bold_texture : filter_linear, repeat_disable;
 uniform sampler2D logo_mask : filter_nearest, repeat_disable;
-
-// Surface size in pixels; also the resolution the wall texture was rendered at.
 uniform vec2 screen_px = vec2(1920.0, 1080.0);
 uniform float elapsed_ms = 0.0;
-uniform float row_count = 65.0;
-uniform float column_count = 150.0;
-// One character cell in pixels: (advance width, line height).
-uniform vec2 cell_px = vec2(12.0, 21.0);
-uniform float text_top_px = 0.0;
-// Logo texture origin (cells) and its size in cells, including the padding ring.
-uniform vec2 logo_origin_cell = vec2(0.0, 0.0);
-uniform vec2 logo_cell_count = vec2(47.0, 7.0);
-// Size of the wordmark textures in pixels.
-uniform vec2 logo_size_px = vec2(1.0);
 uniform float logo_fade = 0.0;
-// Prompt ink, and the strength of the moving scanlines that travel with the wall.
-uniform vec4 ink_color : source_color = vec4(0.235, 0.400, 0.760, 1.0);
-// Theme-aware wordmark ink; unlike the prompt wall this must remain visible on light surfaces.
-uniform vec4 logo_color : source_color = vec4(0.0, 0.84, 0.68, 1.0);
-uniform float scanline_opacity : hint_range(0.0, 1.0) = 0.4;
+uniform float swap_seconds = 0.3;
+uniform vec4 ink_color : source_color;
+uniform vec4 body_color : source_color;
+uniform vec4 logo_color : source_color;
+uniform vec4 peak_color : source_color;
+uniform bool light_theme;
 
-const float CURVATURE_DURATION_MS = 3000.0;
-const float SCANLINE_SPEED = 0.0000005;
+// One wide lead and four narrower lines per group. The final strip is the outgoing line.
+const int GROUPS = 13;
+const int LANES = 5;
+const int ROWS = GROUPS * LANES;
+const float LEAD_WIDTH = 1.65;
+const float PITCH = 2.30;
+const float STRETCH = 1.0 + PITCH * PITCH;
+const float EYE = 0.121;
+const float RIM = 0.86;
+uniform vec2 row_info[ROWS + 1];
 
-float ease_out_quad(float t) {
-	return t * (2.0 - t);
+float variation(float id) {
+	return fract(sin(id * 31.41 + 1.7) * 4137.269);
 }
 
-// Premultiplied vortex light at one point of the *unwarped* canvas.
-vec4 vortex_ink(vec2 point_px) {
-	vec4 ink = vec4(0.0);
-	float column = floor(point_px.x / cell_px.x);
-	float row_offset_px = point_px.y - text_top_px;
-	bool inside = column >= 0.0 && column < column_count && row_offset_px >= 0.0 && row_offset_px < row_count * cell_px.y;
-	if (!inside) {
-		return ink;
+// A pixel can span several source texels near the eye. Move from four taps to a 3x3
+// footprint only on the narrowest rows. Clamp each sample to its own strip.
+float read_strip(int row, vec2 point, float time, float speed, float seed, float line_px) {
+	vec2 info = row_info[row];
+	vec2 atlas = vec2(textureSize(wall_texture, 0));
+	float height = atlas.y / float(ROWS + 1);
+	float offset = info.y < 0.0 ? seed * info.x - time * speed : (info.y - time) * speed;
+	float x = mod(point.x * height + offset, max(info.x, 1.0));
+	float y = point.y * height;
+	float fine = 1.0 - smoothstep(4.0, 6.0, line_px);
+	float tap = min(0.3, mix(0.25, 1.0 / 3.0, fine) / line_px) * height;
+	vec3 u = (vec3(x) + vec3(-tap, 0.0, tap)) / atlas.x;
+	vec3 v = clamp(vec3(y) + vec3(-tap, 0.0, tap), 0.5, height - 0.5);
+	v = (v + float(row) * height) / atlas.y;
+	float corners = texture(wall_texture, vec2(u.x, v.x)).a + texture(wall_texture, vec2(u.z, v.x)).a
+			+ texture(wall_texture, vec2(u.x, v.z)).a + texture(wall_texture, vec2(u.z, v.z)).a;
+	if (fine > 0.0) {
+		float center = texture(wall_texture, vec2(u.y, v.y)).a
+				+ texture(wall_texture, vec2(u.x, v.y)).a + texture(wall_texture, vec2(u.z, v.y)).a
+				+ texture(wall_texture, vec2(u.y, v.x)).a + texture(wall_texture, vec2(u.y, v.z)).a;
+		return mix(corners * 0.25, (corners + center) / 9.0, fine);
 	}
-	float row = floor(row_offset_px / cell_px.y);
-	vec2 local = vec2(fract(point_px.x / cell_px.x), fract(row_offset_px / cell_px.y));
+	return corners * 0.25;
+}
 
-	// Differential rotation: the angle grows as the radius shrinks, so the eye spins fastest.
-	float nx = column * 2.0 / column_count - 1.0;
-	float ny = 1.0 - row * 2.0 / row_count;
-	float radius = sqrt(nx * nx + ny * ny);
-	float angle = elapsed_ms * 0.001 * 0.1 / max(0.1, radius);
-	float angle_sin = sin(angle);
-	float angle_cos = cos(angle);
-	float rotated_x = nx * angle_cos + ny * angle_sin;
-	float rotated_y = nx * angle_sin - ny * angle_cos;
-	float source_column = floor((rotated_x + 1.0) * 0.5 * column_count);
-	float source_row = floor((rotated_y + 1.0) * 0.5 * row_count);
-	float coverage = 0.0;
-	if (source_column >= 0.0 && source_column < column_count && source_row >= 0.0) {
-		source_row = mod(source_row, row_count);
-		// Copy the whole source character cell, keeping the sub-cell offset of this pixel.
-		vec2 wall_uv = (vec2(source_column, source_row) + local) / vec2(column_count, row_count);
-		coverage = texture(wall_texture, wall_uv).a;
+// Unroll a logarithmic spiral. Phase is constant along each baseline. The pitch correction
+// across the line makes the two local axes orthogonal, keeping the letters upright on the curve.
+vec4 spiral_ink(vec2 point, float span, float time) {
+	vec2 projected = vec2(point.x * 0.73, point.y + point.x * 0.128);
+	float radius = length(projected);
+	if (radius <= EYE || radius >= RIM) {
+		return vec4(0.0);
 	}
-	vec4 swirl = vec4(ink_color.rgb * coverage, coverage);
+	float depth = log(radius / 0.43);
+	float phase = atan(projected.y, projected.x) + PITCH * depth - time * 0.061;
+	float turn = fract(phase / TAU) * float(GROUPS);
+	int group = int(turn);
+	float slice = fract(turn) * float(LANES);
+	bool lead = slice < LEAD_WIDTH;
+	float width = lead ? LEAD_WIDTH : (float(LANES) - LEAD_WIDTH) / float(LANES - 1);
+	float lane = lead ? slice / width : 1.0 + (slice - LEAD_WIDTH) / width;
 
-	// Wordmark: dissolve the swirling character of these cells and fade the banner glyph in.
-	// The banner is a fixed raster in output space, so it is sampled continuously instead of one
-	// character cell at a time — a figlet glyph's underscores and pipes cross cell bands.
-	vec4 wordmark = vec4(0.0);
-	if (logo_fade > 0.002) {
-		// The banner texture starts at its top-left cell of the character grid.
-		vec2 logo_origin_px = vec2(logo_origin_cell.x * cell_px.x, text_top_px + logo_origin_cell.y * cell_px.y);
-		vec2 logo_px = point_px - logo_origin_px;
-		if (logo_px.x >= 0.0 && logo_px.y >= 0.0 && logo_px.x < logo_size_px.x && logo_px.y < logo_size_px.y) {
-			vec2 logo_uv = logo_px / logo_size_px;
-			float regular = texture(logo_texture, logo_uv).a;
-			float bold = texture(logo_bold_texture, logo_uv).a;
-			// Which banner cell this pixel belongs to, for the per-cell dissolve mask.
-			vec2 logo_cell = floor(logo_px / cell_px);
-			float mask = texture(logo_mask, (logo_cell + vec2(0.5)) / logo_cell_count).r;
-			swirl *= 1.0 - mask * logo_fade;
-			float banner = max(regular, bold) * logo_fade;
-			// Keep the original reveal transition, then add a restrained spatial shimmer so the
-			// theme-colored wordmark continues to breathe instead of becoming a static flat mark.
-			float logo_shimmer = 0.94 + 0.06 * sin(elapsed_ms * 0.0025 + logo_px.x * 0.015 + logo_px.y * 0.02);
-			vec3 logo_ink = clamp(mix(ink_color.rgb, logo_color.rgb, logo_fade) * logo_shimmer, 0.0, 1.0);
-			wordmark = vec4(logo_ink * banner, banner);
+	// Successive answers land on separate arms. Wrapping by a whole turn preserves both
+	// the row index and the along-row coordinate at the atan branch cut.
+	int row = (3 * group) % GROUPS + min(int(lane), LANES - 1) * GROUPS;
+	float across = fract(lane);
+	float scale = float(ROWS) / (TAU * width);
+	float along = PITCH * (across - 0.5) - STRETCH * depth * scale;
+	vec2 strip = vec2(along, 1.0 - across);
+	float height = float(textureSize(wall_texture, 0).y) / float(ROWS + 1);
+	float line_px = (radius * span) / (sqrt(STRETCH) * scale);
+	float seed = variation(float(row));
+	float speed = (1.2 + 1.4 * variation(float(row) + 128.0)) * height;
+	float coverage = read_strip(row, strip, time, speed, seed, line_px);
+	float started = row_info[row].y;
+	float age = time - started;
+	float fresh = 0.0;
+	if (started >= 0.0) {
+		float blend = smoothstep(0.0, swap_seconds, age);
+		if (age < swap_seconds) {
+			float old = read_strip(ROWS, strip, time, speed, seed, line_px);
+			coverage = mix(old, coverage, blend);
 		}
+		fresh = blend * (1.0 - smoothstep(0.45, 2.4, age));
 	}
-	return swirl + wordmark * (1.0 - swirl.a);
+
+	// Wide crests and a thin secondary strand give each of the three arms a different edge.
+	float wave = phase * 3.0 + 0.46 * sin(phase + time * 0.18) + 0.86;
+	float band = 0.5 + 0.5 * cos(wave);
+	float crest = pow(band, 6.0);
+	float strand = pow(0.5 + 0.5 * cos(wave - 1.2), 31.0);
+	float pulse = 0.5 + 0.5 * sin(9.0 * depth + time * 1.36 + float(row) * 3.21);
+	float glint = pow(pulse, 5.0);
+	float core = 1.0 - smoothstep(0.184, 0.373, radius);
+	float intensity = (0.115 * band + 0.94 * crest + 0.46 * strand) * (0.38 + 0.62 * seed);
+	intensity += 0.045 + 0.2 * glint + 0.39 * core;
+	intensity *= (lead ? 0.95 : 0.72) + 0.4 * seed;
+	vec3 tint = mix(ink_color.rgb, body_color.rgb, clamp(0.82 * crest + 0.45 * pulse + core, 0.0, 1.0));
+	tint = mix(tint, logo_color.rgb, clamp(0.52 * crest + 0.62 * core + fresh, 0.0, 1.0));
+	float highlight = (0.15 + 0.73 * glint) * (crest + strand * 0.5) + 0.22 * fresh;
+	tint = mix(tint, peak_color.rgb, min(1.0, highlight));
+	float alpha = coverage * max(intensity, fresh * 0.94) * (light_theme ? 0.87 : 1.12);
+
+	// A short hairline travels in the gap behind each lead, always on the same spiral.
+	float distance_px = abs(slice - LEAD_WIDTH) * line_px / width;
+	float trail = fract(depth * 0.9 + time * 0.184 + float(group) * (5.0 / float(GROUPS)));
+	float dash = smoothstep(0.92, 1.0, trail) * (1.0 - smoothstep(0.996, 1.0, trail));
+	float strength = pow(0.5 + 0.5 * cos(wave - 0.55), 3.0) * 0.52 + 0.18;
+	float thread = (1.0 - smoothstep(0.0, 1.24, distance_px)) * (strength * (0.34 + 0.65 * sin(trail * TAU)) + 0.6 * dash);
+	if (thread > alpha) {
+		alpha = thread;
+		tint = mix(tint, peak_color.rgb, 0.35 + 0.55 * dash);
+	}
+	float falloff = smoothstep(EYE, 0.194, radius) * (1.0 - smoothstep(0.43, RIM, radius));
+	// Let the outer strokes arrive first and follow them into the eye.
+	float reveal = smoothstep(0.0, 0.74, time - 0.48 * (1.0 - smoothstep(EYE, 0.6, radius)));
+	return vec4(tint, min(0.84, alpha * falloff) * reveal);
+}
+
+vec4 wordmark(vec2 point, float span) {
+	vec2 grid = vec2(textureSize(logo_mask, 0));
+	float pitch = 0.23 * span / grid.x;
+	vec2 cell = point * span / pitch + grid * 0.5;
+	if (any(lessThan(cell, vec2(0.0))) || any(greaterThanEqual(cell, grid))) {
+		return vec4(0.0);
+	}
+	float mask = texture(logo_mask, cell / grid).r;
+	vec2 edge = abs(fract(cell) - 0.5);
+	float tile = 1.0 - smoothstep(0.42 - 0.5 / pitch, 0.42 + 0.5 / pitch, max(edge.x, edge.y));
+	float logo_shimmer = 0.5 + 0.5 * sin(elapsed_ms * 0.0017 - cell.x * 0.22 - cell.y * 0.26);
+	vec3 tint = mix(ink_color.rgb, logo_color.rgb, logo_fade);
+	tint = mix(tint, peak_color.rgb, 0.10 + 0.64 * logo_shimmer);
+	return vec4(tint, mask * mix(0.84, tile, smoothstep(2.0, 4.5, pitch)) * logo_fade);
 }
 
 void fragment() {
-	// The control's modulate alpha stays the run's fade in/out: below it blends back to the bare screen.
-	float fade = COLOR.a;
-	vec3 screen = texture(screen_texture, SCREEN_UV).rgb;
-
-	// Barrel curvature eases in over the first three seconds of the run.
-	float curvature = ease_out_quad(min(elapsed_ms / CURVATURE_DURATION_MS, 1.0));
-	vec2 curved = UV * 2.0 - 1.0;
-	curved *= 1.0 + 0.1 * curvature;
-	curved *= 1.0 - 0.085 * curvature + 0.05 * curvature * pow(abs(curved.yx), vec2(2.0));
-	curved = curved * 0.5 + 0.5;
-
-	// Premultiplied wall ink at this pixel: rgb is colour * coverage, a is the coverage itself.
-	// Only the tube inside the curved frame carries any ink at all.
-	vec4 vortex = vec4(0.0);
-	if (curved.x >= 0.0 && curved.x <= 1.0 && curved.y >= 0.0 && curved.y <= 1.0) {
-		// RGB chroma split, decaying over the first second like a CRT warming up.
-		float decay = 0.005 * exp(-elapsed_ms / 750.0);
-		vec2 center_px = curved * screen_px;
-		vec2 chroma_px = vec2(decay * screen_px.x, 0.0);
-		vec4 center_ink = vortex_ink(center_px);
-		vortex = vec4(
-			vortex_ink(center_px + chroma_px).r,
-			center_ink.g,
-			vortex_ink(center_px - chroma_px).b,
-			center_ink.a);
-
-		// Moving scanlines travel with the wall, they never touch the interface behind it.
-		float scanline = max(0.0, sin((curved.y + elapsed_ms * SCANLINE_SPEED) * screen_px.y)) * 0.5;
-		vortex *= 1.0 - scanline * scanline_opacity;
+	float span = min(screen_px.x, screen_px.y);
+	vec2 point = (UV - 0.5) * screen_px / span;
+	vec4 vortex = spiral_ink(point, span, elapsed_ms * 0.001);
+	vec4 logo = wordmark(point, span);
+	if (logo.a > vortex.a) {
+		vortex = logo;
 	}
-
-	// The wall is painted over the live interface, and everything it does not cover is left byte for
-	// byte as it was: no dimming, no field tint, no vignette. The characters themselves stay opaque.
-	vec3 ink = clamp(vortex.rgb / max(vortex.a, 0.001), 0.0, 1.0);
-	vec3 treated = mix(screen, ink, clamp(vortex.a, 0.0, 1.0));
-	COLOR = vec4(mix(screen, treated, fade), 1.0);
+	vec4 here = texture(screen_texture, SCREEN_UV);
+	vec2 step_px = SCREEN_PIXEL_SIZE * 1.5;
+	vec4 nearby = 0.25 * (
+		texture(screen_texture, SCREEN_UV + step_px) + texture(screen_texture, SCREEN_UV - step_px) +
+		texture(screen_texture, SCREEN_UV + vec2(step_px.x, -step_px.y)) +
+		texture(screen_texture, SCREEN_UV + vec2(-step_px.x, step_px.y))
+	);
+	vec3 foreground = light_theme ? 1.0 - min(nearby.rgb, here.rgb) : max(nearby.rgb, here.rgb);
+	float contrast = dot(foreground, vec3(0.25, 0.62, 0.13));
+	float room = 1.0 - 0.96 * smoothstep(0.135, 0.257, contrast) * here.a;
+	COLOR = vec4(vortex.rgb, vortex.a * room * COLOR.a);
 }
