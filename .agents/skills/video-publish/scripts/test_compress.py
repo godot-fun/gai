@@ -5,11 +5,15 @@ Usage
     .dependency/python/python.exe .agents/skills/video-publish/scripts/test_compress.py
 """
 
+import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+from PIL import Image
 
 import compress
 
@@ -41,6 +45,40 @@ class UploadTests(unittest.TestCase):
             other.write_bytes(b"unrelated")
             self.assertEqual(compress.prepare(source)["reason"], "output_conflict")
             self.assertEqual(other.read_bytes(), b"unrelated")
+
+    def test_cover_with_non_4k_video(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "封面 test.png"
+            Image.new("RGB", (1200, 600), "blue").save(source, compress_level=0)
+            original = source.read_bytes()
+            fixture = Path(__file__).resolve().parents[2] / "fixtures/video/opening.mp4"
+            result = subprocess.check_output([sys.executable, compress.__file__, "--video", fixture, "--cover", source])
+            report = json.loads(result)
+            self.assertEqual(report["reason"], "not_4k")
+            cover = report["cover"]
+            self.assertTrue(cover["compressed"])
+            self.assertLessEqual(cover["output_size_bytes"], compress.COVER_LIMIT)
+            with Image.open(cover["upload_path"]) as image:
+                self.assertEqual(image.format, "JPEG")
+                self.assertEqual(image.size, (1200, 600))
+            self.assertEqual(compress.prepare_cover(source)["reason"], "reused")
+            self.assertEqual(source.read_bytes(), original)
+
+    def test_transparent_cover(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "cover.png"
+            Image.new("RGBA", (80, 40), (0, 0, 255, 100)).save(source)
+            self.assertEqual(compress.prepare_cover(source)["upload_path"], str(source.resolve()))
+            noise = Image.effect_noise((1600, 800), 60).convert("RGBA")
+            noise.putalpha(128)
+            noise.save(source, compress_level=0)
+            result = compress.prepare_cover(source)
+            self.assertLessEqual(result["output_size_bytes"], compress.COVER_LIMIT)
+            with Image.open(result["upload_path"]) as image:
+                self.assertEqual(image.format, "PNG")
+                self.assertEqual(image.getpixel((0, 0))[3], 128)
+                self.assertLess(image.width, 1600)
+                self.assertAlmostEqual(image.width / image.height, 2, places=2)
 
     def test_nvenc(self):
         ffmpeg = compress.resolve_ffmpeg(Path(__file__).resolve())

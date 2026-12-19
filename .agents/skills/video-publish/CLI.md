@@ -19,8 +19,14 @@ Run from the repository root with the bundled Python and FFmpeg.
 ```powershell
 .dependency/python/python.exe .agents/skills/video-publish/scripts/test_compress.py
 .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video ".agents/skills/fixtures/video/opening.mp4"
-.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "D:/video/final.mp4"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "D:/video/final.mp4" --cover "D:/video/cover.png"
 ```
+
+Omit `--cover` for video alone. With a still cover, read `cover.upload_path` independently of
+the video result. Up to 1,000,000 bytes passes through. Larger images use JPEG for opaque
+content or PNG for transparency. The script reduces dimensions proportionally only if needed,
+keeps the original and reuses identical output under `video-publish/`. Invalid or animated
+covers stop preparation. This size target is a local default, not a platform guarantee.
 
 The fixture returns `not_4k`. For eligible inputs the script writes `video-publish/<stem>.mp4`
 and a JSON cache record beside the source, reusing the result when source path, size, modification

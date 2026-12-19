@@ -33,7 +33,7 @@ Include articles only when requested. Clarify ambiguous destinations before send
 - Preserve supplied copy, language and formatting unless asked to adapt them. Generate missing fields from relevant subtitles, storyboard, video observations or project notes. Do not invent claims, timestamps, links or affiliations. Keep private notes, credentials and unrelated source files out of posts. No mandatory output files.
 - Use the platform's current limits, required fields and validation messages. Ask about unresolved declarations such as ownership, audience, sponsorship or synthetic media when required. Never guess them.
 
-## Prepare video once before upload
+## Prepare video and optional cover before upload
 
 For each distinct video to upload, run the bundled script once from the project root with the
 manifest Python. Skip for articles, copy-only requests, local previews or explicit original-file requests.
@@ -41,6 +41,12 @@ manifest Python. Skip for articles, copy-only requests, local previews or explic
 ```powershell
 .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "C:/videos/final.mp4"
 ```
+
+When the user supplies a video cover, append `--cover "C:/videos/cover.png"`. This works even
+when the video needs no compression. Images over 1,000,000 bytes are optimized separately.
+Use `cover.upload_path` for the separate thumbnail control only on platforms supporting a custom
+cover. Never attach it as another video or gallery item. Reuse each prepared cover across compatible
+destinations. For different covers rerun with the original video and each requested image.
 
 Use the JSON `upload_path` across all compatible destinations. Never feed the result back into the script.
 For 3840×2160 or 4096×2160 (either orientation), compress above 20 Mbps at ≤30 fps to 15 Mbps,

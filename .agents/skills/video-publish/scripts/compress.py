@@ -2,16 +2,20 @@
 
 Run through default python from .dependency/manifest.json. Never use host python/py.
 Usage
-    .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video path/to/clip.mp4
+    .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video path/to/clip.mp4 --cover path/to/cover.png
 """
 
 import argparse
+import hashlib
+import io
 import json
 import subprocess
 import sys
 import tempfile
 from fractions import Fraction
 from pathlib import Path
+
+from PIL import Image, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -130,6 +134,55 @@ def prepare(source):
         return dict(report, reason="compression_failed", warning=error_text(exc))
 
 
+COVER_LIMIT = 1_000_000
+
+
+def prepare_cover(path):
+    source = path.expanduser().resolve(strict=True)
+    size = source.stat().st_size
+    report = dict(upload_path=str(source), compressed=False, original_size_bytes=size)
+    with Image.open(source) as image:
+        if getattr(image, "is_animated", False):
+            raise ValueError("Use a still image for the cover")
+        image.load()
+        if size <= COVER_LIMIT:
+            return dict(report, reason="within_limit")
+        oriented = ImageOps.exif_transpose(image)
+        alpha = oriented.has_transparency_data and oriented.convert("RGBA").getchannel("A").getextrema()[0] < 255
+        frame = oriented.convert("RGBA" if alpha else "RGB")
+    # Preserve actual transparency. Strip source metadata after applying orientation.
+    frame.info.clear()
+    suffix = "png" if alpha else "jpg"
+    while True:
+        for quality in ([None] if alpha else [92, 85, 78]):
+            buffer = io.BytesIO()
+            if alpha:
+                frame.save(buffer, "PNG", optimize=True)
+            else:
+                frame.save(buffer, "JPEG", quality=quality, optimize=True)
+            payload = buffer.getvalue()
+            if len(payload) <= COVER_LIMIT:
+                break
+        if len(payload) <= COVER_LIMIT:
+            break
+        frame.thumbnail(tuple(max(1, int(side * 0.8)) for side in frame.size), Image.Resampling.LANCZOS)
+
+    # Content-based names let multiple covers coexist without replacing user files.
+    digest = hashlib.sha256(payload).hexdigest()[:16]
+    output = source.parent / "video-publish" / f"{source.stem}.cover-{digest}.{suffix}"
+    output.parent.mkdir(exist_ok=True)
+    try:
+        with output.open("xb") as handle:
+            handle.write(payload)
+        reason = "encoded"
+    except FileExistsError:
+        if output.is_symlink() or output.stat().st_size != len(payload) or output.read_bytes() != payload:
+            raise ValueError(f"Cover output conflict: {output}")
+        reason = "reused"
+    return dict(report, upload_path=str(output), compressed=True, reason=reason,
+                output_size_bytes=len(payload), resolution=f"{frame.width}x{frame.height}")
+
+
 def error_text(exc):
     if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
         return exc.stderr.decode("utf-8", "replace").strip()[-800:]
@@ -140,12 +193,17 @@ def main():
     configure_utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--video", required=True)
-    source = resolve_video_file(parser.parse_args().video)
+    parser.add_argument("--cover", type=Path, help="Optional still image for the video")
+    args = parser.parse_args()
+    source = resolve_video_file(args.video)
     if source is None:
         return 1
     try:
+        cover = prepare_cover(args.cover) if args.cover else None
         report = prepare(source)
-    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        if cover:
+            report["cover"] = cover
+    except (Image.DecompressionBombError, ValueError, OSError, subprocess.CalledProcessError) as exc:
         print(error_text(exc), file=sys.stderr)
         return 1
     print(json.dumps(report, ensure_ascii=False))
