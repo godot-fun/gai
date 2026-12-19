@@ -5,19 +5,20 @@ const NAME := "bash_process"
 const ARG_PROCESS_ID := "process_id"
 const ARG_ACTION := "action"
 const ACTION_POLL := "poll"
+const ACTION_WAIT := "wait"
 const ACTION_KILL := "kill"
 
 
 func _init() -> void:
 	name = NAME
-	description = "Poll incremental output from a running Bash process or kill it. Use the process_id returned by bash."
+	description = "Poll incremental output from a running Bash process, wait for it to finish, or kill it. Use the process_id returned by bash."
 	pass
 
 
 func get_parameters() -> ToolParameters.Parameters:
 	var params := ToolParameters.Parameters.new()
 	params.string_prop(ARG_PROCESS_ID, "Process ID returned by bash", true)
-	params.enum_prop(ARG_ACTION, [ACTION_POLL, ACTION_KILL], "Action to perform", true)
+	params.enum_prop(ARG_ACTION, [ACTION_POLL, ACTION_KILL, ACTION_WAIT], "poll returns output new since the last call (waits up to 30 seconds), wait blocks until the process exits, kill stops the process", true)
 	return params
 
 
@@ -31,8 +32,10 @@ func async_execute(_session: AgentSession, args: Dictionary[String, Variant], _c
 			return AgentToolResult.error("error: process not found: " + process_id)
 		var result := await BashProcessManager.async_poll(process_id, TimeUtils.MILLIS_PER_SECOND)
 		return build_result(result)
+	if action == ACTION_WAIT:
+		return build_result(await BashProcessManager.async_wait(process_id))
 	if action != ACTION_POLL:
-		return AgentToolResult.error("error: action must be poll or kill")
+		return AgentToolResult.error("error: action must be poll, wait, or kill")
 	return build_result(await BashProcessManager.async_poll(process_id))
 
 

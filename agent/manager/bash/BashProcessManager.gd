@@ -79,13 +79,29 @@ static func async_poll(process_id: String, wait_millis: int = TimeUtils.MILLIS_P
 	var deadline := Time.get_ticks_msec() + wait_millis
 	while is_running(process_id) and Time.get_ticks_msec() < deadline:
 		await Engine.get_main_loop().process_frame
+	return consume_result(process_id)
+
+
+## Waits until the process exits, however long that takes. The wait loop runs on the main loop so the
+## UI stays responsive and the process is still stopped by [method kill] or by cancelling the run that
+## started it.
+static func async_wait(process_id: String) -> BashProcessResult:
+	while is_running(process_id):
+		await Engine.get_main_loop().process_frame
+	return consume_result(process_id)
+
+
+## Consumes the output the worker accumulated since the previous call and releases the process once
+## it has exited. Returns [constant BashProcessResult.STATUS_NOT_FOUND] for an unknown or already
+## consumed process.
+static func consume_result(process_id: String) -> BashProcessResult:
 	var process: BashProcess = processes.get(process_id)
 	if process == null:
 		return BashProcessResult.new(BashProcessResult.STATUS_NOT_FOUND, process_id, OSUtils.EXIT_CODE_NOT_STARTED, "")
 	# Join a finished worker so its thread handle is released before returning the final result.
 	if process.thread.is_started() and not is_running(process_id):
 		process.thread.wait_to_finish()
-	# The worker drains pipes into this buffer; poll takes it under the lock and returns only new output.
+	# The worker drains pipes into this buffer; this consumes it under the lock and returns only new output.
 	process.mutex.lock()
 	var chunks := process.output_chunks.duplicate()
 	process.output_chunks.clear()

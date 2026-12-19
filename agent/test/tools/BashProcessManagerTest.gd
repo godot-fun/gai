@@ -109,6 +109,27 @@ static func running_tool_result_includes_process_id_test() -> void:
 	pass
 
 
+static func wait_returns_once_process_exits_test() -> void:
+	var process_id := BashProcessManager.start("printf done")
+	var result := await BashProcessManager.async_wait(process_id)
+	assert(result.status == BashProcessResult.STATUS_EXITED)
+	assert(result.exit_code == 0)
+	assert(result.output == "done")
+	pass
+
+
+static func wait_action_blocks_until_process_exits_test() -> void:
+	var process_id := BashProcessManager.start("sleep 0.3; printf waited")
+	var tool := BashProcessTool.new()
+	var result := await tool.async_execute(null, {
+		BashProcessTool.ARG_PROCESS_ID: process_id,
+		BashProcessTool.ARG_ACTION: BashProcessTool.ACTION_WAIT,
+	}, CancelScope.new())
+	assert(result.content == "exit_code: 0\nwaited")
+	assert(not result.is_error)
+	pass
+
+
 static func bash_process_bubble_uses_compact_title_test() -> void:
 	var entry := ChatEntry.new(ChatEntry.KIND_BASH_TOOL, BashProcessTool.NAME, "poll p_26")
 	assert(BashToolBubble.compact_title(entry) == "bash_process  poll p_26")
