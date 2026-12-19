@@ -112,7 +112,7 @@ func refresh_index_test() -> void:
 	assert(paths == ["docs/", "docs/notes.md", "notes.md", "output/", "output/images/"], str(paths))
 	assert(scanned[0].dir)
 	assert(not scanned[1].dir)
-	# Folders from [member GitIgnore.ignore_rules] are pruned with their subtree: `.git/` and
+	# Folders from [method GitIgnore.search_ignore_rules] are pruned with their subtree: `.git/` and
 	# `node_modules/` come from the built-in blocks, `target/` is a build folder the old hand-written
 	# list never knew about.
 	for ignored: String in [".git/objects", "node_modules/pkg", "target/debug"]:

@@ -34,7 +34,7 @@ func async_execute(_session: AgentSession, args: Dictionary[String, Variant], ca
 	if not SandboxPolicy.check_path_access(search_root):
 		return AgentToolResult.error(StringUtils.format("error: sandbox denied path outside workspace: {}", search_root))
 	var glob_filter := str(args.get(ARG_GLOB, "")).strip_edges()
-	var all_files: Array[String] = await GlobUtils.async_glob(search_root, glob_filter, true, MAX_FILE_BYTES, GitIgnore.ignore_rules)
+	var all_files: Array[String] = await GlobUtils.async_glob(search_root, glob_filter, true, MAX_FILE_BYTES, GitIgnore.search_ignore_rules())
 	if all_files.is_empty():
 		return AgentToolResult.ok("No files to search")
 

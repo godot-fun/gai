@@ -25,3 +25,30 @@ static func resource_rules_are_generated_from_asset_tracker_test() -> void:
 	assert(GitIgnore.ignore_rules.has("*.gz"))
 	assert(not GitIgnore.ignore_rules.has("*.ts"))
 	pass
+
+
+## Checkpoints hide media assets, searches do not — `**/*.svg` must find the SVG files.
+static func search_rules_keep_media_assets_test() -> void:
+	GitIgnore.refresh_ignore_rules()
+	for rule: String in ["*.svg", "*.svg.import", "*.png", "*.glb", "*.wav", "*.mp4"]:
+		assert(GitIgnore.ignore_rules.has(rule))
+		assert(not GitIgnore.search_ignore_rules().has(rule))
+	# Everything else the checkpoint list hides stays hidden from searches.
+	for rule: String in [".git/", "*.log", "node_modules/"]:
+		assert(GitIgnore.search_ignore_rules().has(rule))
+	pass
+
+
+static func search_glob_finds_svg_test() -> void:
+	var previous_workspace := Workspace.get_workspace_dir()
+	var workspace := FileUtils.normalize_path(ProjectSettings.globalize_path("user://git_ignore_svg_workspace"))
+	FileUtils.delete_file_or_directory(workspace)
+	DirAccess.make_dir_recursive_absolute(workspace.path_join("icon"))
+	FileUtils.write_string_to_file(workspace.path_join("icon/logo.svg"), "<svg/>")
+	assert(Workspace.set_workspace_dir(workspace))
+	var matches: Array[String] = await GlobUtils.async_glob(workspace, "**/*.svg", true, 0, GitIgnore.search_ignore_rules())
+	assert(matches.size() == 1)
+	assert(matches[0].replace("\\", "/").ends_with("icon/logo.svg"))
+	Workspace.set_workspace_dir(previous_workspace)
+	FileUtils.delete_file_or_directory(workspace)
+	pass

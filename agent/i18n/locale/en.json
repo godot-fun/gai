@@ -519,6 +519,8 @@
       "add_model": "Add model",
       "model_duplicate": "This model ID already exists",
       "keep_one_model": "At least one model is required",
+      "move_up": "Move up",
+      "move_down": "Move down",
       "proxy": "Proxy",
       "proxy_help": "Optional HTTP/HTTPS proxy",
       "sandbox_mode": "Safety mode",

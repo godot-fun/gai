@@ -5,7 +5,7 @@ extends ChatInputCompletionProvider
 ##
 ## An `@` that opens a word starts a mention (`@agent/views`, `@SKILL.md`) and the rows come from the
 ## workspace index ([method async_refresh_index] walks it on a worker), minus the folders
-## [member GitIgnore.ignore_rules] hides. A folder row ends in `/` and drills into the next level, while
+## [method GitIgnore.search_ignore_rules] hides. A folder row ends in `/` and drills into the next level, while
 ## the row of the folder the token already names and every file row close the mention with a Markdown link
 ## ([method MarkdownHelper.format_path_as_markdown]) — the shape drops and clipboard paths produce too, so
 ## bubbles and the agent see one shape no matter how the path got in.
@@ -196,7 +196,7 @@ func async_refresh_index() -> void:
 		entries = []
 		indexed_workspace = workspace
 		return
-	var skip_rules := GitIgnore.ignore_rules.duplicate()
+	var skip_rules := GitIgnore.search_ignore_rules()
 	var paths: Array[String] = await ExecutorHelper.async_execute_pooled(func() -> Array[String]:
 		return GlobUtils.glob(workspace, StringUtils.EMPTY, true, 0, skip_rules, true, MAX_ENTRIES)
 	)

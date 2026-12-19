@@ -54,3 +54,22 @@ static func official_deepseek_profile_test() -> void:
 	assert(not ModelSetting.is_official_deepseek(ModelSetting.ApiModelProfile.new(
 			"qwen-plus", "https://api.deepseek.com/chat/completions", "token")))
 	pass
+
+
+static func move_profile_test() -> void:
+	var profiles: Array[ModelSetting.ApiModelProfile] = []
+	profiles.append(ModelSetting.ApiModelProfile.new("a", "https://a.example.com/chat", "token"))
+	profiles.append(ModelSetting.ApiModelProfile.new("b", "https://b.example.com/chat", "token"))
+	profiles.append(ModelSetting.ApiModelProfile.new("c", "https://c.example.com/chat", "token"))
+	assert(ModelSetting.move_profile(profiles, "b", 1))
+	assert(profiles[0].model == "a")
+	assert(profiles[1].model == "c")
+	assert(profiles[2].model == "b")
+	assert(ModelSetting.move_profile(profiles, "c", -1))
+	assert(profiles[0].model == "c")
+	assert(profiles[1].model == "a")
+	assert(profiles[2].model == "b")
+	assert(not ModelSetting.move_profile(profiles, "c", -1))
+	assert(not ModelSetting.move_profile(profiles, "b", 1))
+	assert(not ModelSetting.move_profile(profiles, "missing", 1))
+	pass

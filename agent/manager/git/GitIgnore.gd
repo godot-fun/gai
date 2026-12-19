@@ -2,8 +2,9 @@ class_name GitIgnore
 extends Object
 
 ## What the agent ignores: the built-in rule blocks, [constant WORKSPACE_IGNORE_FILES], and the data folder.
-## [member ignore_rules] is the single list — [method GitCheckpointManager.ensure_exclude_file] writes it
-## into shadow repositories, and workspace search (glob / grep) uses it as skip rules.
+## [member ignore_rules] is the checkpoint list — [method GitCheckpointManager.ensure_exclude_file] writes it
+## into shadow repositories. Workspace search (glob / grep) asks [method search_ignore_rules] instead, which
+## leaves out the media asset block.
 
 # ---------------------------------------------------------------------------
 # Ignore rules
@@ -187,12 +188,29 @@ static func refresh_ignore_rules() -> void:
 	# AssetTracker owns the asset extension tables; keep checkpoint rules in sync automatically.
 	append_rule_lines(rules, AssetTracker.build_resource_ignore_rules())
 	append_rule_lines(rules, MANDATORY_EXCLUDE_RULES)
+	append_workspace_ignore_rules(rules)
+	ignore_rules = rules
+	pass
+
+
+## Rules for workspace walks (glob / grep / path resolution / `@` completion): the checkpoint blocks without
+## the media assets, which only checkpoints skip — a search must still find `**/*.svg`.
+static func search_ignore_rules() -> Array[String]:
+	var rules: Array[String] = []
+	append_rule_lines(rules, COMMON_EXCLUDE_RULES)
+	append_rule_lines(rules, LARGE_FILE_EXCLUDE_RULES)
+	append_rule_lines(rules, MANDATORY_EXCLUDE_RULES)
+	append_workspace_ignore_rules(rules)
+	return rules
+
+
+## Appends the workspace's own ignore files ([constant WORKSPACE_IGNORE_FILES]) and the agent data folders.
+static func append_workspace_ignore_rules(rules: Array[String]) -> void:
 	for file_name in WORKSPACE_IGNORE_FILES:
 		append_rule_lines(rules, FileUtils.read_file_to_string(Workspace.resolve_workspace_path(file_name)))
 	# The active data folder plus the default one, so a folder written by another launch mode is skipped too.
 	append_rule_lines(rules, Workspace.data_dir + "/")
 	append_rule_lines(rules, Workspace.DEFAULT_DATA_DIR_NAME + "/")
-	ignore_rules = rules
 	pass
 
 

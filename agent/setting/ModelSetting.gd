@@ -97,6 +97,28 @@ static func remove_model(model: String) -> bool:
 	return true
 
 
+## Moves [param model] up or down by [param offset] positions (-1 up, +1 down).
+static func move_model(model: String, offset: int) -> bool:
+	if not move_profile(config.profiles, model, offset):
+		return false
+	save_config()
+	return true
+
+
+## Reorders [param profiles] in place, returning false when the move is impossible.
+static func move_profile(profiles: Array[ApiModelProfile], model: String, offset: int) -> bool:
+	var index := find_profile_index_in(profiles, model)
+	if index < 0:
+		return false
+	var target := index + offset
+	if target < 0 or target >= profiles.size():
+		return false
+	var profile := profiles[index]
+	profiles.remove_at(index)
+	profiles.insert(target, profile)
+	return true
+
+
 static func set_active_model(model: String) -> bool:
 	if find_profile_index(model) < 0 or config.active_model == model:
 		return false
@@ -134,9 +156,13 @@ static func is_official_deepseek(profile: ApiModelProfile) -> bool:
 # Internal lookup
 
 static func find_profile_index(model: String) -> int:
+	return find_profile_index_in(config.profiles, model)
+
+
+static func find_profile_index_in(profiles: Array[ApiModelProfile], model: String) -> int:
 	var normalized := model.strip_edges()
-	for index in range(config.profiles.size()):
-		if config.profiles[index].model == normalized:
+	for index in range(profiles.size()):
+		if profiles[index].model == normalized:
 			return index
 	return -1
 

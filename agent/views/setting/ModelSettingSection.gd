@@ -1,6 +1,10 @@
 class_name ModelSettingSection
 extends SettingSection
 
+const MOVE_UP_ICON_PATH := "res://agent/asset/mdi/arrow_upward.svg"
+const MOVE_DOWN_ICON_PATH := "res://agent/asset/mdi/arrow_downward.svg"
+const DELETE_ICON_PATH := "res://agent/asset/mdi/close.svg"
+
 var models_label: Label
 var default_model_label: Label
 var default_model_select: OptionButton
@@ -212,7 +216,8 @@ func refresh_models() -> void:
 		if profile.model == active_model:
 			default_model_select.select(index)
 			default_model_select.tooltip_text = profile.api_url
-	for profile in profiles:
+	for index in range(profiles.size()):
+		var profile := profiles[index]
 		var row := PanelContainer.new()
 		row.tooltip_text = profile.api_url
 		model_list.add_child(row)
@@ -227,17 +232,50 @@ func refresh_models() -> void:
 		model_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		model_name.custom_minimum_size.y = ControlSize.sm
 		content.add_child(model_name)
+		var move_up_button := Button.new()
+		move_up_button.text = ""
+		move_up_button.tooltip_text = I18n.t("agent.settings.move_up")
+		move_up_button.disabled = index == 0
+		move_up_button.focus_mode = Control.FOCUS_NONE
+		move_up_button.expand_icon = false
+		move_up_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		move_up_button.custom_minimum_size = ControlSize.square(ControlSize.sm)
+		move_up_button.add_theme_constant_override("icon_max_width", ControlSize.icon_sm)
+		move_up_button.add_theme_constant_override("icon_max_height", ControlSize.icon_sm)
+		move_up_button.set_meta("move_icon_path", MOVE_UP_ICON_PATH)
+		move_up_button.pressed.connect(ModelSetting.move_model.bind(profile.model, -1))
+		content.add_child(move_up_button)
+		var move_down_button := Button.new()
+		move_down_button.text = ""
+		move_down_button.tooltip_text = I18n.t("agent.settings.move_down")
+		move_down_button.disabled = index == profiles.size() - 1
+		move_down_button.focus_mode = Control.FOCUS_NONE
+		move_down_button.expand_icon = false
+		move_down_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		move_down_button.custom_minimum_size = ControlSize.square(ControlSize.sm)
+		move_down_button.add_theme_constant_override("icon_max_width", ControlSize.icon_sm)
+		move_down_button.add_theme_constant_override("icon_max_height", ControlSize.icon_sm)
+		move_down_button.set_meta("move_icon_path", MOVE_DOWN_ICON_PATH)
+		move_down_button.pressed.connect(ModelSetting.move_model.bind(profile.model, 1))
+		content.add_child(move_down_button)
 		var delete_button := Button.new()
-		delete_button.text = "×"
+		delete_button.text = ""
 		delete_button.tooltip_text = (I18n.t("agent.settings.keep_one_model")
 			if profiles.size() == 1 else I18n.t("common.delete"))
 		delete_button.disabled = profiles.size() == 1
 		delete_button.focus_mode = Control.FOCUS_NONE
-		delete_button.custom_minimum_size = Vector2(ControlSize.sm, ControlSize.sm)
+		delete_button.expand_icon = false
+		delete_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		delete_button.custom_minimum_size = ControlSize.square(ControlSize.sm)
+		delete_button.add_theme_constant_override("icon_max_width", ControlSize.icon_sm)
+		delete_button.add_theme_constant_override("icon_max_height", ControlSize.icon_sm)
+		delete_button.set_meta("delete_icon_path", DELETE_ICON_PATH)
 		delete_button.pressed.connect(ModelSetting.remove_model.bind(profile.model))
 		content.add_child(delete_button)
 		style_model_row(row)
 		style_model_name(model_name)
+		style_move_button(move_up_button)
+		style_move_button(move_down_button)
 		style_delete_button(delete_button)
 	pass
 
@@ -297,7 +335,9 @@ func apply_theme() -> void:
 		var content := row.get_child(0) as HBoxContainer
 		style_model_row(row)
 		style_model_name(content.get_child(0) as Label)
-		style_delete_button(content.get_child(1) as Button)
+		style_move_button(content.get_child(1) as Button)
+		style_move_button(content.get_child(2) as Button)
+		style_delete_button(content.get_child(3) as Button)
 	pass
 
 
@@ -315,9 +355,17 @@ func style_model_name(label: Label) -> void:
 	pass
 
 
+func style_move_button(button: Button) -> void:
+	button.flat = true
+	var icon_path := str(button.get_meta("move_icon_path", ""))
+	button.icon = ImageHelper.tint_svg(icon_path, Color.WHITE, ButtonStyle.ICON_RASTER_SCALE)
+	ButtonStyle.apply_flat_icon_button(button)
+	pass
+
+
 func style_delete_button(button: Button) -> void:
 	button.flat = true
-	ButtonStyle.apply_font_colors(button, Colors.secondary_text, Colors.error, Colors.error)
-	var empty := StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT, 0)
-	ButtonStyle.apply_style(button, empty, empty.duplicate() as StyleBoxFlat, empty.duplicate() as StyleBoxFlat)
+	var icon_path := str(button.get_meta("delete_icon_path", ""))
+	button.icon = ImageHelper.tint_svg(icon_path, Color.WHITE, ButtonStyle.ICON_RASTER_SCALE)
+	ButtonStyle.apply_flat_icon_button(button, Colors.secondary_text, Colors.error, Colors.error)
 	pass
