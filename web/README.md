@@ -92,6 +92,9 @@ output budget. `[ref=eN]` is a main-frame handle; iframe content uses prefixes s
 and actions resolve both through Playwright's `aria-ref=` selector. Refs go stale when their document
 changes, so observe elements again after navigation or a page-changing action.
 
+Snapshot sizes, the blocked `playwright-core` upgrade and the optimizations still on the table are
+tracked in [SNAPSHOT_OPTIMIZATION.md](SNAPSHOT_OPTIMIZATION.md).
+
 ### Action
 
 `POST /browser/action` mutates the current page for that session and always captures its final visual state:
