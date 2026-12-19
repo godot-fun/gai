@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { HttpError, HttpStatus, optionalString, readJsonBody, requireInteger, requireObject, requireString, sendOk } from "../http";
 import { BROWSER_OBSERVE_MODES, BROWSER_STEP_ACTIONS, type BrowserObserveMode, type BrowserStep, type BrowserStepAction } from "../services/browser/browser-types";
@@ -16,6 +17,7 @@ const FIELDS: Readonly<Record<BrowserStepAction, readonly StepField[]>> = {
   press: ["ref", "selector", "key"],
   hover: ["ref", "selector"],
   select: ["ref", "selector", "value"],
+  upload: ["ref", "selector"],
   scroll: ["ref", "selector"],
   back: [],
   forward: [],
@@ -30,7 +32,7 @@ const REQUIRED: Readonly<Partial<Record<BrowserStepAction, StepField>>> = {
 };
 
 /** Actions that require a ref or selector. */
-const NEEDS_TARGET: readonly BrowserStepAction[] = ["click", "type", "hover", "select"];
+const NEEDS_TARGET: readonly BrowserStepAction[] = ["click", "type", "hover", "select", "upload"];
 
 /** Runs steps on the session's page. Step failures return `200` with `ok: false`; malformed requests return 4xx. */
 export class BrowserActionApi implements ApiRoute {
@@ -107,6 +109,13 @@ function readStep(value: unknown, index: number): BrowserStep {
   for (const field of FIELDS[action]) {
     const raw = optionalString(step[field], `steps[${index}].${field}`);
     if (raw !== undefined) parsed[field] = raw;
+  }
+  if (action === "upload") {
+    const files = step.files;
+    if (!Array.isArray(files) || !files.length || !files.every((file) => typeof file === "string" && path.isAbsolute(file) && !file.includes("\0"))) {
+      throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", `steps[${index}].files must be a non-empty array of absolute local paths`);
+    }
+    parsed.files = files;
   }
   if (action === "scroll") {
     const direction = optionalString(step.direction, `steps[${index}].direction`);

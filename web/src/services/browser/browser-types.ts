@@ -1,5 +1,5 @@
 /** Supported mutations. Navigation and observation use separate operations. */
-export const BROWSER_STEP_ACTIONS = ["click", "type", "press", "hover", "select", "scroll", "back", "forward", "reload"] as const;
+export const BROWSER_STEP_ACTIONS = ["click", "type", "press", "hover", "select", "upload", "scroll", "back", "forward", "reload"] as const;
 export type BrowserStepAction = (typeof BROWSER_STEP_ACTIONS)[number];
 
 export const BROWSER_OBSERVE_MODES = ["elements", "markdown", "screenshot"] as const;
@@ -14,6 +14,7 @@ export interface BrowserStep {
   text?: string;
   key?: string;
   value?: string;
+  files?: string[];
   direction?: "up" | "down";
 }
 

@@ -206,3 +206,16 @@ func read_step_keeps_only_the_fields_of_its_action_test() -> void:
 	assert(not batch.steps[0].to_dict().has("value"))
 	assert(batch.steps[1].text == "hello")
 	pass
+
+func upload_step_test() -> void:
+	var files := ["C:/media/视频.mp4", "C:/media/cover image.png"]
+	var step := {"action": "upload", "ref": "e5", "files": files}
+	var batch := BrowserStepHelper.normalize_steps([step])
+	assert(batch.is_valid())
+	assert(batch.steps[0].to_dict() == step)
+	assert(JSON.parse_string(batch.steps[0].serialize()) == step)
+	assert(not BrowserStepHelper.normalize_steps([{"action": "upload", "files": files}]).is_valid())
+	for invalid: Variant in [null, [], "file", ["relative.mp4"], ["res://video.mp4"], [files[0], 1]]:
+		step.files = invalid
+		assert(not BrowserStepHelper.normalize_steps([step]).is_valid())
+	pass

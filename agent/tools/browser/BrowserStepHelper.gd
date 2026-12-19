@@ -74,6 +74,15 @@ static func read_step(entry: Dictionary) -> BrowserStep:
 		BrowserStep.ACTION_PRESS:
 			read_target(entry, step)
 			step.key = read_string(entry, "key")
+		BrowserStep.ACTION_UPLOAD:
+			read_target(entry, step)
+			var files: Variant = entry.get("files")
+			if files is Array:
+				for path: Variant in files:
+					if path is not String or not path.is_absolute_path() or path.contains("://"):
+						step.files.clear()
+						break
+					step.files.append(path)
 		BrowserStep.ACTION_SELECT:
 			read_target(entry, step)
 			step.value = read_string(entry, "value")
@@ -103,6 +112,9 @@ static func validate_step(step: BrowserStep, index: int) -> String:
 		BrowserStep.ACTION_PRESS:
 			if StringUtils.is_blank(step.key):
 				return missing_field(index, step.action, "key")
+		BrowserStep.ACTION_UPLOAD:
+			if step.files.is_empty():
+				return StringUtils.format("error: steps[{}].files must be a non-empty array of absolute local paths", index)
 		BrowserStep.ACTION_SELECT:
 			if StringUtils.is_blank(step.value):
 				return missing_field(index, step.action, "value")

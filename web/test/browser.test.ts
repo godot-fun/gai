@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { createServer } from "node:http";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -141,4 +142,49 @@ test("action validates fields belonging to each action", async () => {
   assert.equal(rejected.status, 400);
   assert.ok(rejected.data.error.message.includes("direction"));
   await rm(screenshotPath, { force: true });
+});
+
+test("upload rejects invalid files before opening the page", async () => {
+  for (const files of [[], "file", [123], ["relative.txt"]]) {
+    const steps = [{ action: "upload", ref: "e1", files }];
+    const screenshotPath = path.join(os.tmpdir(), "upload.png");
+    const response = await client.post(`${baseUrl}/browser/action`, { sessionId: 91, steps, screenshotPath }, { validateStatus: () => true });
+    assert.equal(response.status, 400);
+    assert.match(JSON.stringify(response.data), /files/);
+  }
+});
+
+test("upload selects hidden input files and handles a chooser button by ref", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "gai-upload-"));
+  const screenshot = path.join(directory, "result.png");
+  const files = ["one file.txt", "two.txt"].map((name) => path.join(directory, name));
+  const server = createServer((_req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    res.end(`<title>Waiting</title><input type="file" multiple hidden id="media"
+      onchange="document.title=Array.from(this.files,f=>f.name).join(',')">
+      <button onclick="document.querySelector('#media').click()">Choose</button>`);
+  });
+  try {
+    await Promise.all(files.map((file) => writeFile(file, "test")));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const opened = await open(`http://127.0.0.1:${address.port}/`, 92);
+    assert.equal(opened.ok, true, opened.error);
+    const direct = await act([{ action: "upload", selector: "#media", files }], screenshot, 92);
+    assert.equal(direct.ok, true, direct.error);
+    assert.equal(direct.title, "one file.txt,two.txt");
+    const observed = await observe("elements", undefined, 92);
+    const ref = /Choose" \[(e\d+)\]/.exec(observed.snapshot)?.[1];
+    assert.ok(ref, observed.snapshot);
+    const missing = await act([{ action: "upload", ref, files: [path.join(directory, "missing.txt")] }], screenshot, 92);
+    assert.equal(missing.ok, false);
+    assert.match(missing.error, /missing.txt/);
+    const chooser = await act([{ action: "upload", ref, files: files.slice(1) }], screenshot, 92);
+    assert.equal(chooser.ok, true, chooser.error);
+    assert.equal(chooser.title, "two.txt");
+  } finally {
+    server.close();
+    await rm(directory, { recursive: true, force: true });
+  }
 });

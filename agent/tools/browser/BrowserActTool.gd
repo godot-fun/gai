@@ -7,12 +7,12 @@ const NAME := "browser_act"
 
 ## Every place a step can take, as one run-on example list; the description interpolates it whole so
 ## the template keeps no literal braces for StringUtils.format to misread.
-const STEP_EXAMPLES := "{\"action\":\"click\",\"ref\":\"e3\"}, {\"action\":\"type\",\"ref\":\"e4\",\"text\":\"hello\"}, {\"action\":\"press\",\"key\":\"Enter\"}, {\"action\":\"scroll\",\"direction\":\"down\"}, {\"action\":\"select\",\"ref\":\"e5\",\"value\":\"x\"}, {\"action\":\"hover\",\"ref\":\"e6\"}, {\"action\":\"back\"}, {\"action\":\"reload\"}"
+const STEP_EXAMPLES := "{\"action\":\"click\",\"ref\":\"e3\"}, {\"action\":\"type\",\"ref\":\"e4\",\"text\":\"hello\"}, {\"action\":\"press\",\"key\":\"Enter\"}, {\"action\":\"scroll\",\"direction\":\"down\"}, {\"action\":\"select\",\"ref\":\"e5\",\"value\":\"x\"}, {\"action\":\"hover\",\"ref\":\"e6\"}, {\"action\":\"upload\",\"ref\":\"e7\",\"files\":[\"C:/videos/demo.mp4\"]}, {\"action\":\"back\"}, {\"action\":\"reload\"}"
 
 
 func _init() -> void:
 	name = NAME
-	description = StringUtils.format("Act on the current page in this agent session: up to {} steps run in order, then a screenshot comes back. Each step is an object with \"action\" plus that action's fields, e.g. {}. press sends keys to the page (Enter, Escape, Tab, Control+A, ArrowDown); use back, forward, and reload for history and reloading. Refs come from browser_observe mode=elements and go stale as soon as the page changes; observe again before the next targeted action.", BrowserStepHelper.MAX_STEPS, STEP_EXAMPLES)
+	description = StringUtils.format("Act on the current page in this agent session: up to {} steps run in order, then a screenshot comes back. Each step is an object with \"action\" plus that action's fields, e.g. {}. upload takes absolute local paths and targets a file input or chooser button directly. Use only files and destinations authorized by the user. press sends keys to the page (Enter, Escape, Tab, Control+A, ArrowDown); use back, forward, and reload for history and reloading. Refs come from browser_observe mode=elements and go stale as soon as the page changes; observe again before the next targeted action.", BrowserStepHelper.MAX_STEPS, STEP_EXAMPLES)
 	pass
 
 # AgentTool-Interface-Implement-Start

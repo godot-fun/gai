@@ -1,4 +1,5 @@
-import type { ElementHandle, Frame, Locator, Page } from "playwright-core";
+import { stat } from "node:fs/promises";
+import type { ElementHandle, FileChooser, Frame, Locator, Page } from "playwright-core";
 import { NAVIGATION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "../../config";
 import { errorMessage, isBlank, isErrorNamed, raceTimeout, requireHttpUrl, trimOrEmpty } from "../../utils";
 import { browserService, PAGE_SETTLE_TIMEOUT_MS } from "./browser-service";
@@ -199,6 +200,9 @@ export class BrowserSession {
       case "select":
         await this.withTarget(page, step, (target) => target.selectOption(step.value ?? "", { timeout }));
         return;
+      case "upload":
+        await this.upload(page, step, timeout);
+        return;
       case "scroll":
         await this.scroll(page, step, timeout);
         return;
@@ -212,6 +216,41 @@ export class BrowserSession {
         await page.reload({ waitUntil: "domcontentloaded", timeout });
         return;
     }
+  }
+
+  private async upload(page: Page, step: BrowserStep, timeout: number): Promise<void> {
+    const files = step.files;
+    if (!files?.length) throw new Error("upload requires files");
+    for (const file of files) {
+      if (!(await stat(file)).isFile()) throw new Error(`Expected a regular file: ${file}`);
+    }
+    await this.withTarget(page, step, async (target) => {
+      const isInput = (element: Element) => element.matches('input[type="file"]');
+      const direct = "dispose" in target ? await target.evaluate(isInput) : await target.evaluate(isInput, undefined, { timeout });
+      if (direct) {
+        await target.setInputFiles(files, { timeout });
+        return;
+      }
+
+      // Subscribe before clicking and always detach, even if the trigger fails.
+      let chooser: FileChooser | undefined;
+      let accept!: (chooser: FileChooser) => void;
+      const pending = new Promise<void>((resolve) => {
+        accept = (event) => {
+          chooser = event;
+          resolve();
+        };
+      });
+      page.once("filechooser", accept);
+      try {
+        await target.click({ timeout });
+        await raceTimeout(pending, timeout);
+        if (!chooser) throw new Error("Upload control did not open a file chooser");
+        await chooser.setFiles(files, { timeout });
+      } finally {
+        page.off("filechooser", accept);
+      }
+    });
   }
 
   private async goto(page: Page, rawUrl: string, timeout: number): Promise<void> {

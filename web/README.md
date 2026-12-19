@@ -98,8 +98,10 @@ changes, so observe elements again after navigation or a page-changing action.
 ```
 
 `steps` holds 1 to 12 entries. Supported actions are `click`, `type`, `press`, `hover`, `select`,
-`scroll`, `back`, `forward`, and `reload`. Targeted actions take a ref from an elements observation
-or a Playwright selector. `type` requires `text`, `press` requires `key`, and `select` requires
+`upload`, `scroll`, `back`, `forward`, and `reload`. Targeted actions take a ref from an elements observation
+or a Playwright selector. `upload` targets a file input (including hidden inputs) or its chooser
+button with `files`, a non-empty array of absolute local file paths. Selection can start a transfer
+immediately. Observe the page separately to verify completion. `type` requires `text`, `press` requires `key`, and `select` requires
 `value`. There is no wait step; page settling belongs to the session.
 
 An action response contains metadata and screenshot fields, but no snapshot. A failed step answers
