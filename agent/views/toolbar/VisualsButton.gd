@@ -3,7 +3,6 @@ extends RefCounted
 
 ## Toolbar button for selecting the visual presentation used during agent runs.
 
-const SPARKLE_ICON_PATH: String = "res://agent/asset/mdi/wand_stars.svg"
 var button: Button
 var popup: PopupMenu
 
@@ -93,7 +92,7 @@ func update_icon(hovered: bool) -> void:
 			icon_color = icon_color.lightened(0.12)
 	elif hovered:
 		icon_color = Colors.primary_text
-	button.icon = ImageHelper.tint_svg(SPARKLE_ICON_PATH, icon_color, 2.0)
+	button.icon = ImageHelper.tint_svg(Icons.MDI_WAND_STARS, icon_color, 2.0)
 	pass
 
 

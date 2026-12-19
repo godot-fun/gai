@@ -3,8 +3,6 @@ extends RefCounted
 
 ## Toolbar entry point for session chat search.
 
-const SEARCH_ICON_PATH := "res://agent/asset/mdi/search.svg"
-
 var button: Button
 
 
@@ -59,5 +57,5 @@ func search_tooltip() -> String:
 
 
 func update_icon(hovered: bool) -> void:
-	button.icon = ImageHelper.tint_svg(SEARCH_ICON_PATH, Colors.primary_text if hovered else Colors.secondary_text, 2.0)
+	button.icon = ImageHelper.tint_svg(Icons.MDI_SEARCH, Colors.primary_text if hovered else Colors.secondary_text, 2.0)
 	pass

@@ -1,10 +1,6 @@
 class_name ModelSettingSection
 extends SettingSection
 
-const MOVE_UP_ICON_PATH := "res://agent/asset/mdi/arrow_upward.svg"
-const MOVE_DOWN_ICON_PATH := "res://agent/asset/mdi/arrow_downward.svg"
-const DELETE_ICON_PATH := "res://agent/asset/mdi/close.svg"
-
 var models_label: Label
 var default_model_label: Label
 var default_model_select: OptionButton
@@ -242,7 +238,7 @@ func refresh_models() -> void:
 		move_up_button.custom_minimum_size = ControlSize.square(ControlSize.sm)
 		move_up_button.add_theme_constant_override("icon_max_width", ControlSize.icon_sm)
 		move_up_button.add_theme_constant_override("icon_max_height", ControlSize.icon_sm)
-		move_up_button.set_meta("move_icon_path", MOVE_UP_ICON_PATH)
+		move_up_button.set_meta("move_icon_path", Icons.MDI_ARROW_UPWARD)
 		move_up_button.pressed.connect(ModelSetting.move_model.bind(profile.model, -1))
 		content.add_child(move_up_button)
 		var move_down_button := Button.new()
@@ -255,7 +251,7 @@ func refresh_models() -> void:
 		move_down_button.custom_minimum_size = ControlSize.square(ControlSize.sm)
 		move_down_button.add_theme_constant_override("icon_max_width", ControlSize.icon_sm)
 		move_down_button.add_theme_constant_override("icon_max_height", ControlSize.icon_sm)
-		move_down_button.set_meta("move_icon_path", MOVE_DOWN_ICON_PATH)
+		move_down_button.set_meta("move_icon_path", Icons.MDI_ARROW_DOWNWARD)
 		move_down_button.pressed.connect(ModelSetting.move_model.bind(profile.model, 1))
 		content.add_child(move_down_button)
 		var delete_button := Button.new()
@@ -269,7 +265,7 @@ func refresh_models() -> void:
 		delete_button.custom_minimum_size = ControlSize.square(ControlSize.sm)
 		delete_button.add_theme_constant_override("icon_max_width", ControlSize.icon_sm)
 		delete_button.add_theme_constant_override("icon_max_height", ControlSize.icon_sm)
-		delete_button.set_meta("delete_icon_path", DELETE_ICON_PATH)
+		delete_button.set_meta("delete_icon_path", Icons.MDI_CLOSE)
 		delete_button.pressed.connect(ModelSetting.remove_model.bind(profile.model))
 		content.add_child(delete_button)
 		style_model_row(row)

@@ -21,12 +21,6 @@ const ERROR_NESTED := "agent.data_migration.error_nested"
 const GROUP_NAME: StringName = &"data_migration_window"
 const WINDOW_WIDTH_PERCENT := 40
 
-const ICON_HEADER := "res://agent/asset/mdi/cloud_sync.svg"
-const ICON_SOURCE := "res://agent/asset/mdi/folder_open.svg"
-const ICON_SOURCE_MISSING := "res://agent/asset/mdi/folder_off.svg"
-const ICON_TARGET := "res://agent/asset/mdi/cloud.svg"
-const ICON_HINT := "res://agent/asset/mdi/info.svg"
-const ICON_HINT_WARNING := "res://agent/asset/mdi/warning.svg"
 
 var header_badge: PanelContainer
 var header_icon: TextureRect
@@ -323,8 +317,8 @@ func apply_theme() -> void:
 	target_label.add_theme_color_override("font_color", ThemeColor.title_color)
 	stats_divider.color = Colors.outline_variant
 	card_divider.color = Colors.outline_variant
-	header_icon.texture = IconStyle.tinted(ICON_HEADER, ThemeColor.accent_theme_color(), ControlSize.icon_lg)
-	target_icon.texture = IconStyle.tinted(ICON_TARGET, Colors.secondary_text, ControlSize.icon_md)
+	header_icon.texture = IconStyle.tinted(Icons.MDI_CLOUD_SYNC, ThemeColor.accent_theme_color(), ControlSize.icon_lg)
+	target_icon.texture = IconStyle.tinted(Icons.MDI_CLOUD, Colors.secondary_text, ControlSize.icon_md)
 	LineEditStyle.apply(source_edit)
 	ButtonStyle.apply_action_button(start_button)
 	var secondary_buttons: Array[Button] = [browse_button, reject_button]
@@ -446,7 +440,7 @@ func refresh_state() -> void:
 	var warning := message != "agent.data_migration.hint"
 	status_label.text = I18n.t(message)
 	status_label.add_theme_color_override("font_color", Colors.warning if warning else Colors.secondary_text)
-	hint_icon.texture = IconStyle.tinted(ICON_HINT_WARNING if warning else ICON_HINT,
+	hint_icon.texture = IconStyle.tinted(Icons.MDI_WARNING if warning else Icons.MDI_INFO,
 		Colors.warning if warning else Colors.secondary_text, ControlSize.icon_sm)
 	# An empty source reads as information, not as a result: hold the numbers back to secondary text.
 	summary_label.add_theme_color_override("font_color",
@@ -459,10 +453,10 @@ func refresh_state() -> void:
 ## would only repeat the placeholder above it.
 func style_detected_row(root: String, blank: bool) -> void:
 	detected_row.visible = not root.is_empty() or not blank
-	var icon_path := ICON_SOURCE
+	var icon_path := Icons.MDI_FOLDER_OPEN
 	var icon_color: Color = ThemeColor.accent_theme_color()
 	if root.is_empty():
-		icon_path = ICON_SOURCE if blank else ICON_SOURCE_MISSING
+		icon_path = Icons.MDI_FOLDER_OPEN if blank else Icons.MDI_FOLDER_OFF
 		icon_color = Colors.secondary_text if blank else Colors.warning
 	detected_icon.texture = IconStyle.tinted(icon_path, icon_color, ControlSize.icon_sm)
 	detected_label.add_theme_color_override("font_color",

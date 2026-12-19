@@ -3,8 +3,6 @@ extends RefCounted
 
 ## Circular toolbar button with an SVG paintbrush icon and ColorPicker popup.
 
-const BRUSH_ICON_PATH: String = "res://agent/asset/mdi/brush.svg"
-
 var button: Button
 var popup: PopupPanel
 var color_picker: ColorPicker
@@ -61,7 +59,7 @@ func update_icon(hovered: bool) -> void:
 	var theme_color: Color = ThemeColor.accent_theme_color()
 	if hovered:
 		theme_color = theme_color.lightened(0.10)
-	button.icon = ImageHelper.tint_svg(BRUSH_ICON_PATH, theme_color, 2.0)
+	button.icon = ImageHelper.tint_svg(Icons.MDI_BRUSH, theme_color, 2.0)
 	pass
 
 

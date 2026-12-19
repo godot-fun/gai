@@ -9,7 +9,6 @@ const MAX_FILLED_OFFSET_LINES := 3.0
 const CURVE_SEGMENTS := 12
 ## An empty block (pure insertion/deletion side) is a thin bar this many lines above and below its boundary.
 const EMPTY_BLOCK_HALF_LINES := 0.16
-const REVERT_ICON_PATH := "res://agent/asset/mdi/keyboard_double_arrow_right.svg"
 ## Rasterize oversized so the icon stays crisp when drawn down to the button size.
 const REVERT_ICON_RASTER_SCALE := 2.0
 
@@ -144,7 +143,7 @@ func draw_revert_button(index: int, old_rect: LineBlock) -> void:
 ## IDEA-style "apply left block to the right" glyph; tinted rasters are cached per color.
 func revert_icon(color: Color) -> Texture2D:
 	if not revert_icons.has(color):
-		revert_icons[color] = ImageHelper.tint_svg(REVERT_ICON_PATH, color, REVERT_ICON_RASTER_SCALE)
+		revert_icons[color] = ImageHelper.tint_svg(Icons.MDI_KEYBOARD_DOUBLE_ARROW_RIGHT, color, REVERT_ICON_RASTER_SCALE)
 	return revert_icons[color]
 
 

@@ -3,8 +3,6 @@ extends RefCounted
 
 ## Toolbar control that opens the agent settings window.
 
-const SETTINGS_ICON_PATH: String = "res://agent/asset/mdi/settings.svg"
-
 var button: Button
 
 
@@ -43,5 +41,5 @@ func apply_theme() -> void:
 
 func update_icon(hovered: bool) -> void:
 	var icon_color := Colors.primary_text if hovered else Colors.secondary_text
-	button.icon = ImageHelper.tint_svg(SETTINGS_ICON_PATH, icon_color, 2.0)
+	button.icon = ImageHelper.tint_svg(Icons.MDI_SETTINGS, icon_color, 2.0)
 	pass

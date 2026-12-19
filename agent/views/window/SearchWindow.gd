@@ -8,10 +8,6 @@ const MAX_SNIPPET_LENGTH := 260
 const SNIPPET_LEAD := 48
 ## Typing pause before the scan runs — it walks every entry of every session, so per-keystroke is too heavy.
 const SEARCH_DEBOUNCE_MILLIS := 1000
-const QUERY_ICON_PATH := "res://agent/asset/mdi/search.svg"
-const GLOBAL_ICON_PATH := "res://agent/asset/mdi/public.svg"
-const MATCH_WORD_ICON_PATH := "res://agent/asset/mdi/match_word.svg"
-const MATCH_CASE_ICON_PATH := "res://agent/asset/mdi/match_case.svg"
 ## ASCII word characters for whole-word matching; anything else — punctuation, spaces, CJK — counts as a
 ## word boundary.
 const WORD_CHARACTERS := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
@@ -57,7 +53,7 @@ func build_window() -> void:
 	content.add_child(query_row)
 	query_input = PrefixLineEdit.new()
 	query_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	query_input.apply_prefix(QUERY_ICON_PATH)
+	query_input.apply_prefix(Icons.MDI_SEARCH)
 	query_input.line_edit.keep_editing_on_text_submit = true
 	query_input.line_edit.text = query
 	query_input.line_edit.text_changed.connect(on_query_changed)
@@ -68,11 +64,11 @@ func build_window() -> void:
 	var toggle_row := HBoxContainer.new()
 	toggle_row.add_theme_constant_override("separation", Margin.ma_0)
 	query_row.add_child(toggle_row)
-	match_case_button = make_search_toggle_button(MATCH_CASE_ICON_PATH, SearchSetting.get_match_case(), on_match_case_toggled)
+	match_case_button = make_search_toggle_button(Icons.MDI_MATCH_CASE, SearchSetting.get_match_case(), on_match_case_toggled)
 	toggle_row.add_child(match_case_button)
-	match_word_button = make_search_toggle_button(MATCH_WORD_ICON_PATH, SearchSetting.get_match_word(), on_match_word_toggled)
+	match_word_button = make_search_toggle_button(Icons.MDI_MATCH_WORD, SearchSetting.get_match_word(), on_match_word_toggled)
 	toggle_row.add_child(match_word_button)
-	global_search_button = make_search_toggle_button(GLOBAL_ICON_PATH, SearchSetting.get_global(), on_global_search_toggled)
+	global_search_button = make_search_toggle_button(Icons.MDI_PUBLIC, SearchSetting.get_global(), on_global_search_toggled)
 	toggle_row.add_child(global_search_button)
 	status_label = Label.new()
 	status_label.add_theme_font_size_override("font_size", Typography.label_small)

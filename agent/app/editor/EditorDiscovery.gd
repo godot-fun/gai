@@ -7,7 +7,6 @@ const BUILTIN_ID := "builtin"
 const FILE_EXPLORER_ID := "file_explorer"
 const GIT_BASH_ID := "git_bash"
 const CODE_ICON_PATH := "res://icon.svg"
-const FILE_EXPLORER_ICON_PATH := "res://agent/asset/mdi/folder_open.svg"
 const GIT_BASH_ICON_PATH := "res://agent/asset/icon/git.svg"
 
 static var cached_editors: Array[EditorApplication] = []
@@ -24,7 +23,7 @@ static func discover() -> Array[EditorApplication]:
 	var custom_path := AgentSetting.get_custom_editor_path()
 	var editors: Array[EditorApplication] = [
 		EditorApplication.new(BUILTIN_ID, builtin_label, "", CODE_ICON_PATH),
-		EditorApplication.new(FILE_EXPLORER_ID, I18n.t("editor.file_explorer"), "", FILE_EXPLORER_ICON_PATH),
+		EditorApplication.new(FILE_EXPLORER_ID, I18n.t("editor.file_explorer"), "", Icons.MDI_FOLDER_OPEN),
 	]
 	if OSUtils.is_windows():
 		add_git_bash_editor(editors)

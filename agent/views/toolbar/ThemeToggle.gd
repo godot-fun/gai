@@ -3,9 +3,6 @@ extends RefCounted
 
 ## Circular toolbar button for switching dark / light color schemes.
 
-const SUN_ICON_PATH: String = "res://agent/asset/mdi/light_mode.svg"
-const MOON_ICON_PATH: String = "res://agent/asset/mdi/dark_mode.svg"
-
 var button: Button
 
 
@@ -67,10 +64,10 @@ func update_icon(hovered: bool) -> void:
 		var moon_color: Color = ThemeColor.accent_theme_color()
 		if hovered:
 			moon_color = moon_color.lightened(0.12)
-		button.icon = ImageHelper.tint_svg(MOON_ICON_PATH, moon_color, 2.0)
+		button.icon = ImageHelper.tint_svg(Icons.MDI_DARK_MODE, moon_color, 2.0)
 		return
 	var sun_color: Color = ThemeColor.accent_theme_color().darkened(0.18)
 	if hovered:
 		sun_color = sun_color.lightened(0.12)
-	button.icon = ImageHelper.tint_svg(SUN_ICON_PATH, sun_color, 2.0)
+	button.icon = ImageHelper.tint_svg(Icons.MDI_LIGHT_MODE, sun_color, 2.0)
 	pass

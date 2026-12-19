@@ -486,7 +486,7 @@ func draw_icon(pod: ToolPod, center: Vector2, edge: int, color: Color, scaled_ed
 		var px := maxi(Typography.LABEL_SMALL, roundi(size_px * 0.58))
 		draw_centered_text(center + Vector2.DOWN * baseline(Fonts.code(), px), pod.glyph, Fonts.code(), px, color)
 		return
-	var tex := IconStyle.tinted("res://agent/asset/mdi/" + icon + ".svg", Color.WHITE, edge)
+	var tex := IconStyle.tinted(Icons.glyph(icon), Color.WHITE, edge)
 	var top_left := center - Vector2.ONE * (size_px * 0.5)
 	if scaled_edge > 0.0:
 		draw_texture_rect(tex, Rect2(top_left, Vector2.ONE * size_px), false, color)

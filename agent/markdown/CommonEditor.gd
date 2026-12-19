@@ -6,13 +6,6 @@
 class_name CommonEditor
 extends VBoxContainer
 
-const EDIT_ICON_PATH := "res://agent/asset/mdi/edit.svg"
-const SPLIT_ICON_PATH := "res://agent/asset/mdi/vertical_split.svg"
-const PREVIEW_ICON_PATH := "res://agent/asset/mdi/visibility.svg"
-const FIND_PREVIOUS_ICON_PATH := "res://agent/asset/mdi/keyboard_arrow_up.svg"
-const FIND_NEXT_ICON_PATH := "res://agent/asset/mdi/keyboard_arrow_down.svg"
-const FIND_REPLACE_ICON_PATH := "res://agent/asset/mdi/find_replace.svg"
-const FIND_REPLACE_ALL_ICON_PATH := "res://agent/asset/mdi/done_all.svg"
 const DEFAULT_SPLIT_RATIO := 0.5
 
 enum ViewMode { EDIT, SPLIT, PREVIEW }
@@ -160,9 +153,9 @@ func build_layout() -> void:
 	preview_panel.add_child(markdown_label)
 
 	mode_button_group = ButtonGroup.new()
-	edit_mode_button = make_mode_button(ViewMode.EDIT, EDIT_ICON_PATH)
-	split_mode_button = make_mode_button(ViewMode.SPLIT, SPLIT_ICON_PATH)
-	preview_mode_button = make_mode_button(ViewMode.PREVIEW, PREVIEW_ICON_PATH)
+	edit_mode_button = make_mode_button(ViewMode.EDIT, Icons.MDI_EDIT)
+	split_mode_button = make_mode_button(ViewMode.SPLIT, Icons.MDI_VERTICAL_SPLIT)
+	preview_mode_button = make_mode_button(ViewMode.PREVIEW, Icons.MDI_VISIBILITY)
 	mode_bar = HBoxContainer.new()
 	mode_bar.visible = false
 	mode_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -491,11 +484,11 @@ func build_find_bar() -> void:
 	find_count_label.custom_minimum_size = Vector2(ControlSize.xl, ControlSize.sm)
 	find_row.add_child(find_count_label)
 
-	find_previous_button = make_find_icon_button(FIND_PREVIOUS_ICON_PATH)
+	find_previous_button = make_find_icon_button(Icons.MDI_KEYBOARD_ARROW_UP)
 	find_previous_button.pressed.connect(find_previous)
 	find_row.add_child(find_previous_button)
 
-	find_next_button = make_find_icon_button(FIND_NEXT_ICON_PATH)
+	find_next_button = make_find_icon_button(Icons.MDI_KEYBOARD_ARROW_DOWN)
 	find_next_button.pressed.connect(find_next)
 	find_row.add_child(find_next_button)
 
@@ -515,11 +508,11 @@ func build_find_bar() -> void:
 	replace_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	replace_row.add_child(replace_spacer)
 
-	replace_button = make_find_icon_button(FIND_REPLACE_ICON_PATH)
+	replace_button = make_find_icon_button(Icons.MDI_FIND_REPLACE)
 	replace_button.pressed.connect(replace_current)
 	replace_row.add_child(replace_button)
 
-	replace_all_button = make_find_icon_button(FIND_REPLACE_ALL_ICON_PATH)
+	replace_all_button = make_find_icon_button(Icons.MDI_DONE_ALL)
 	replace_all_button.pressed.connect(replace_all_matches)
 	replace_row.add_child(replace_all_button)
 	pass

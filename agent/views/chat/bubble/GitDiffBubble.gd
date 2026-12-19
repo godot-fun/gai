@@ -3,8 +3,6 @@ extends BubbleContainer
 
 ## Git diff bubble appended after agent_end, listing files changed from the run checkpoint.
 
-const HELP_ICON_PATH := "res://agent/asset/mdi/help.svg"
-
 var markdown_label: MarkdownRichTextLabel
 
 func panel_color() -> Color:
@@ -34,7 +32,7 @@ func apply(session_id: int, entry: ChatEntry) -> void:
 	# clicking opens the comparison other coding agents make in the same situation.
 	# It sits on the xs tier of the header buttons beside it — a larger disc would set the row height and
 	# stretch Revert / Diff to match.
-	var help_button := ButtonStyle.create_icon_button(HELP_ICON_PATH, I18n.t("git.rollback_help"), ControlSize.xs)
+	var help_button := ButtonStyle.create_icon_button(Icons.MDI_HELP, I18n.t("git.rollback_help"), ControlSize.xs)
 	help_button.name = "RollbackHelpButton"
 	help_button.pressed.connect(on_help_pressed)
 	header.add_child(help_button)

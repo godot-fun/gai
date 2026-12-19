@@ -9,7 +9,6 @@ var workspace_button: Button
 var popup: PopupMenu
 var available_editors: Array[EditorApplication] = []
 
-const ARROW_ICON_PATH := "res://agent/asset/mdi/keyboard_arrow_down.svg"
 func setup(p_button: Button, p_select_button: Button, p_workspace_button: Button) -> void:
 	button = p_button
 	select_button = p_select_button
@@ -76,7 +75,7 @@ func apply_theme() -> void:
 	select_button.text = ""
 	select_button.custom_minimum_size.x = ControlSize.xs
 	select_button.add_theme_constant_override("icon_max_width", ControlSize.icon_sm)
-	select_button.icon = IconStyle.tinted(ARROW_ICON_PATH, Colors.secondary_text)
+	select_button.icon = IconStyle.tinted(Icons.MDI_KEYBOARD_ARROW_DOWN, Colors.secondary_text)
 	style_split_buttons()
 	PopupMenuStyle.apply(popup)
 	style_popup_spacing()

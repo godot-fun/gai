@@ -8,9 +8,6 @@ const SCREEN_SIZE_RATIO := 0.80
 ## Give the editable current-file pane slightly more room than the read-only original pane.
 const INITIAL_LEFT_PANE_RATIO := 0.45
 const COLLAPSED_CONTEXT_LINES := 3
-const OPEN_IN_EDITOR_ICON_PATH := "res://agent/asset/mdi/open_in_new.svg"
-const COLLAPSE_UNCHANGED_ICON_PATH := "res://agent/asset/mdi/unfold_less.svg"
-const EXPAND_UNCHANGED_ICON_PATH := "res://agent/asset/mdi/unfold_more.svg"
 ## Rasterize UI SVGs oversized; icon_max_width trims them back to the icon token so they stay crisp.
 const ICON_RASTER_SCALE := 2.0
 ## Custom gutter showing real source line numbers while collapsed; marker lines carry their gap
@@ -859,7 +856,7 @@ func refresh_collapse_button() -> void:
 	if collapse_unchanged_button == null:
 		return
 	collapse_unchanged_button.tooltip_text = I18n.t("git.expand_unchanged") if collapse_unchanged else I18n.t("git.collapse_unchanged")
-	var icon_path := EXPAND_UNCHANGED_ICON_PATH if collapse_unchanged else COLLAPSE_UNCHANGED_ICON_PATH
+	var icon_path := Icons.MDI_UNFOLD_MORE if collapse_unchanged else Icons.MDI_UNFOLD_LESS
 	collapse_unchanged_button.icon = tinted_icon(icon_path, Colors.primary_text)
 	pass
 
@@ -1109,7 +1106,7 @@ func apply_theme() -> void:
 		label.add_theme_font_override("font", Fonts.regular())
 	for label in heading_labels:
 		label.add_theme_color_override("font_color", Colors.secondary_text)
-	open_editor_button.icon = tinted_icon(OPEN_IN_EDITOR_ICON_PATH, Colors.primary_text)
+	open_editor_button.icon = tinted_icon(Icons.MDI_OPEN_IN_NEW, Colors.primary_text)
 	# The artwork fills ~70% of this SVG's 24px canvas, so icon_md lands between the too-thin
 	# icon_sm and the too-heavy icon_lg inside a sm button; the square texture means icon_max_width
 	# limits both edges.

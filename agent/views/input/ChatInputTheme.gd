@@ -3,8 +3,6 @@ extends Object
 
 ## Theme styling and generated icons for the floating chat input.
 
-const TRASH_ICON_PATH := "res://agent/asset/mdi/delete.svg"
-const RESUME_ICON_PATH := "res://agent/asset/mdi/resume.svg"
 static func apply_wrap(input_wrap: PanelContainer, expanded: bool) -> void:
 	input_wrap.add_theme_stylebox_override("panel", build_wrap_style(expanded))
 	pass
@@ -132,9 +130,9 @@ static func apply_queue_action_button(button: Button) -> void:
 
 
 static func make_trash_icon(size: int, color: Color) -> ImageTexture:
-	return ImageHelper.tint_svg(TRASH_ICON_PATH, color, float(size) / 16.0)
+	return ImageHelper.tint_svg(Icons.MDI_DELETE, color, float(size) / 16.0)
 
 
 ## Resume mark, same tint path as the delete icon.
 static func make_resume_icon(size: int, color: Color) -> ImageTexture:
-	return ImageHelper.tint_svg(RESUME_ICON_PATH, color, float(size) / 16.0)
+	return ImageHelper.tint_svg(Icons.MDI_RESUME, color, float(size) / 16.0)

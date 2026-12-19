@@ -2,7 +2,7 @@ extends RefCounted
 
 
 func dpi_icon_tint_test() -> void:
-	const PATH := "res://agent/asset/mdi/dark_mode.svg"
+	const PATH := Icons.MDI_DARK_MODE
 	var texture := load(PATH) as DPITexture
 	assert(texture != null)
 	assert(ImageHelper.load_svg_source(PATH) == texture.get_source())

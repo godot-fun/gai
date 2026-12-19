@@ -10,8 +10,6 @@ extends RefCounted
 ## ([method MarkdownParser.get_link_prefix]), so one path reads the same everywhere.
 
 const ICON_DIRECTORY := "res://agent/asset/icon/"
-const FOLDER_ICON := "res://agent/asset/mdi/folder.svg"
-const FOLDER_OPEN_ICON := "res://agent/asset/mdi/folder_open.svg"
 ## Glyph for a path the icon set does not know, and the answer of [method icon_stem] for it.
 const GENERIC_STEM := "file"
 
@@ -202,7 +200,7 @@ static func texture(file_path: String) -> Texture2D:
 ## Texture for a folder row. The Material Symbols folders carry no fill color, so [IconStyle] tints
 ## them with the accent color; [param expanded] picks the open glyph.
 static func folder_texture(expanded: bool) -> Texture2D:
-	return IconStyle.tinted(FOLDER_OPEN_ICON if expanded else FOLDER_ICON, ThemeColor.accent_theme_color())
+	return IconStyle.tinted(Icons.MDI_FOLDER_OPEN if expanded else Icons.MDI_FOLDER, ThemeColor.accent_theme_color())
 
 
 static func icon_file(stem: String) -> String:

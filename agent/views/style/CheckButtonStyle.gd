@@ -12,10 +12,6 @@ extends Object
 ## CheckButtonStyle.apply(check)
 ## [/codeblock]
 
-## Material switch glyphs shared with the rest of the UI icon set. Both are single-color art on a
-## square 48 px canvas, so they are re-rasterized per state and tinted through [method ImageHelper.tint_svg].
-const SWITCH_ON_PATH := "res://agent/asset/mdi/toggle_on.svg"
-const SWITCH_OFF_PATH := "res://agent/asset/mdi/toggle_off.svg"
 ## Native canvas of the switch glyphs; the raster scale maps it onto the md control tier.
 const SWITCH_ART_SIZE := 48.0
 
@@ -31,10 +27,10 @@ static func apply(check: CheckButton) -> void:
 	# The mirrored entries are the ones an RTL layout asks for; the glyph itself is symmetric, so both
 	# directions share one texture and an RTL UI never falls back to the engine's own switch art.
 	var scale := float(ControlSize.md) / SWITCH_ART_SIZE
-	var on_icon := ImageHelper.tint_svg(SWITCH_ON_PATH, accent, scale)
-	var off_icon := ImageHelper.tint_svg(SWITCH_OFF_PATH, Colors.secondary_text, scale)
-	var on_disabled := ImageHelper.tint_svg(SWITCH_ON_PATH, Colors.disabled_text, scale)
-	var off_disabled := ImageHelper.tint_svg(SWITCH_OFF_PATH, Colors.disabled_text, scale)
+	var on_icon := ImageHelper.tint_svg(Icons.MDI_TOGGLE_ON, accent, scale)
+	var off_icon := ImageHelper.tint_svg(Icons.MDI_TOGGLE_OFF, Colors.secondary_text, scale)
+	var on_disabled := ImageHelper.tint_svg(Icons.MDI_TOGGLE_ON, Colors.disabled_text, scale)
+	var off_disabled := ImageHelper.tint_svg(Icons.MDI_TOGGLE_OFF, Colors.disabled_text, scale)
 	for state: String in ["checked", "checked_mirrored"]:
 		check.add_theme_icon_override(state, on_icon)
 	for state: String in ["unchecked", "unchecked_mirrored"]:

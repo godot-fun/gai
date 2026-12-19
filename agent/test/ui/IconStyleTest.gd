@@ -1,9 +1,6 @@
-const FOLDER_ICON := "res://agent/asset/mdi/folder.svg"
-
-
 ## [method IconStyle.tinted] rasterizes the colorless Material glyph with the requested color.
 func IconStyle_tinted_applies_color_test() -> void:
-	var texture := IconStyle.tinted(FOLDER_ICON, Color.RED, ControlSize.icon_md)
+	var texture := IconStyle.tinted(Icons.MDI_FOLDER, Color.RED, ControlSize.icon_md)
 	var image := texture.get_image()
 	assert(image.get_size() == Vector2i(ControlSize.icon_md, ControlSize.icon_md))
 	var strongest := strongest_pixel(image)
@@ -14,9 +11,9 @@ func IconStyle_tinted_applies_color_test() -> void:
 
 ## [method IconStyle.tinted] caches per glyph, size, and color, so a recolored accent re-rasterizes.
 func IconStyle_tinted_cache_follows_color_test() -> void:
-	var first := IconStyle.tinted(FOLDER_ICON, Color.RED, ControlSize.icon_sm)
-	assert(IconStyle.tinted(FOLDER_ICON, Color.RED, ControlSize.icon_sm) == first)
-	var recolored := IconStyle.tinted(FOLDER_ICON, Color.BLUE, ControlSize.icon_sm)
+	var first := IconStyle.tinted(Icons.MDI_FOLDER, Color.RED, ControlSize.icon_sm)
+	assert(IconStyle.tinted(Icons.MDI_FOLDER, Color.RED, ControlSize.icon_sm) == first)
+	var recolored := IconStyle.tinted(Icons.MDI_FOLDER, Color.BLUE, ControlSize.icon_sm)
 	assert(recolored != first)
 	assert(recolored.get_image().get_size() == Vector2i(ControlSize.icon_sm, ControlSize.icon_sm))
 	pass
@@ -24,9 +21,9 @@ func IconStyle_tinted_cache_follows_color_test() -> void:
 
 ## A zero size keeps the glyph's own pixels; a positive size normalizes onto a square canvas.
 func IconStyle_tinted_size_option_test() -> void:
-	var raw := IconStyle.tinted(FOLDER_ICON, Color.RED)
+	var raw := IconStyle.tinted(Icons.MDI_FOLDER, Color.RED)
 	assert(Vector2i(raw.get_size()) == raw.get_image().get_size())
-	var squared := IconStyle.tinted(FOLDER_ICON, Color.RED, ControlSize.icon_sm)
+	var squared := IconStyle.tinted(Icons.MDI_FOLDER, Color.RED, ControlSize.icon_sm)
 	assert(squared.get_image().get_size() == Vector2i(ControlSize.icon_sm, ControlSize.icon_sm))
 	pass
 
