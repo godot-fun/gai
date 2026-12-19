@@ -195,7 +195,7 @@ static func highlight_composer_tokens(line: String, highlighting: Dictionary) ->
 			highlighting[column] = {"color": CodeColors.member}
 		if character != "@" or ChatInputFileCompletion.mention_start(line.substr(0, column + 1)) != column:
 			continue
-		var mention_end := ChatInputFileCompletion.token_end(line, column + 1)
+		var mention_end := ChatInputCompletionProvider.token_end(line, column + 1)
 		var mention_color := FileColors.color_for_path(line.substr(column + 1, mention_end - column - 1))
 		var mention_inline_code := false
 		for paint_at in range(column, mention_end):

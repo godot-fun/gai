@@ -17,9 +17,6 @@ const DISPLAY_SEPARATOR := "  ·  "
 const MAX_OPTIONS: int = 200
 ## Scan cap, so a stray huge folder costs one bounded walk on the first `@` instead of a freeze.
 const MAX_ENTRIES: int = 20000
-## Characters that end a mention. ASCII `:` stays out so a `@C:/...` drive letter survives; whitespace
-## is handled by code point and every bracket, quote and CJK punctuation closes the token.
-const TOKEN_BREAKS := ",;!?()[]{}<>\"'，。；：！？、（）【】「」《》“”‘’"
 
 ## One path a mention can name: a folder ([member path] keeps its trailing `/`) or a file, both
 ## relative to the indexed root. [member name] is the last path segment, so the row text can start with
@@ -53,13 +50,12 @@ var indexed_workspace: String = ""
 
 
 func is_active() -> bool:
-	var line: String = input_field.get_line(input_field.get_caret_line())
-	return mention_start(line.substr(0, input_field.get_caret_column())) >= 0
+	return mention_start(caret_prefix()) >= 0
 
 
 func build_options() -> Array[ChatInputCompletionProvider.CompletionRow]:
 	var options: Array[ChatInputCompletionProvider.CompletionRow] = []
-	var prefix: String = input_field.get_line(input_field.get_caret_line()).substr(0, input_field.get_caret_column())
+	var prefix := caret_prefix()
 	var mention_at: int = mention_start(prefix)
 	var query_text: String = prefix.substr(mention_at + MENTION.length()) if mention_at >= 0 else StringUtils.EMPTY
 	var matches: Array[MentionPath] = matching_entries(entries, query_text, MAX_OPTIONS)
@@ -72,44 +68,13 @@ func build_options() -> Array[ChatInputCompletionProvider.CompletionRow]:
 ## The whole `@token` is replaced. Child folders keep the mention open (`@agent/` drills into the next
 ## level), while an accepted folder or file row closes it: both leave a Markdown link plus a blank.
 func token_span() -> Vector2i:
-	var line: String = input_field.get_line(input_field.get_caret_line())
-	var caret_column: int = input_field.get_caret_column()
-	var start: int = mention_start(line.substr(0, caret_column))
-	if start < 0:
-		return Vector2i(-1, -1)
-	return Vector2i(start, token_end(line, caret_column))
+	return trigger_span(MENTION)
 
 
-## Column where the `@` of the mention under the caret sits, or -1 when the caret is not in one.
-## The token must be one unbroken run for the caret (`@agent/views`), and its `@` either opens that run or
-## follows a CJK character — Chinese is typed without a blank before a reference. An ASCII word keeps
-## its `@` for itself, so `mail@example.com` stays text, while `请看@agent/` still opens the list.
+## Column where the `@` of the mention under the caret sits, or -1 when the caret is not in one; the
+## token rules live in [method ChatInputCompletionProvider.trigger_start].
 static func mention_start(prefix: String) -> int:
-	var start: int = prefix.length()
-	while start > 0 and not is_token_break(prefix.unicode_at(start - 1)):
-		start -= 1
-	var token := prefix.substr(start)
-	var mention_at := token.rfind(MENTION)
-	if mention_at < 0:
-		return -1
-	if mention_at > 0 and token.unicode_at(mention_at - 1) < 128:
-		return -1
-	return start + mention_at
-
-
-## Column after the last mention character, used on accept so a caret parked in the middle of
-## `@agent|/ui` still leaves a single clean reference behind.
-static func token_end(line: String, caret_column: int) -> int:
-	var end: int = caret_column
-	while end < line.length() and not is_token_break(line.unicode_at(end)):
-		end += 1
-	return end
-
-
-static func is_token_break(code: int) -> bool:
-	if code <= 32:
-		return true
-	return TOKEN_BREAKS.contains(String.chr(code))
+	return trigger_start(prefix, MENTION)
 
 
 ## Prefix matches first, then rows whose name starts with the query, then anything containing it — the

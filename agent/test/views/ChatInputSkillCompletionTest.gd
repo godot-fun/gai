@@ -36,18 +36,33 @@ func accepted_skill_closes_the_list_test() -> void:
 	assert(slash_command_at(completion, "/git"))
 	assert(not slash_command_at(completion, "/git-commit-message "))
 	assert(not slash_command_at(completion, "/audio-trim file.wav"))
-	assert(not slash_command_at(completion, "hello /git"))
 	# Indentation before the command is fine, and so is a caret parked before an argument.
 	assert(slash_command_at(completion, "   /git"))
 	assert(slash_command_at(completion, "/audio-trim more", "/audio-trim".length()))
 	pass
 
 
-## The row replaces the whole command — indentation included — and leaves `/name ` behind.
+## A command typed after prose still opens the list: after a blank (`hello /git`) and after a CJK
+## character, which needs no blank (`看下/git`). A path stays a path — an ASCII word keeps its `/`.
+func command_after_prose_test() -> void:
+	var completion := ChatInputSkillCompletion.new()
+	assert(slash_command_at(completion, "hello /git"))
+	assert(slash_command_at(completion, "看下　/git"))
+	assert(slash_command_at(completion, "看下/git"))
+	assert(slash_command_at(completion, "hello /git", "hello ".length() + "/gi".length()))
+	assert(not slash_command_at(completion, "agent/views"))
+	assert(not slash_command_at(completion, "https://example.com/git"))
+	pass
+
+
+## The row replaces the whole command token and leaves `/name ` behind.
 func token_span_covers_the_whole_command_test() -> void:
 	assert(token_span_at("   /audio-t") == Vector2i(3, 11))
 	assert(token_span_at("/agent") == Vector2i(0, 6))
 	assert(token_span_at("/audio-trim more", "/audio-trim".length()) == Vector2i(0, 11))
+	assert(token_span_at("看下/git") == Vector2i(2, 6))
+	# A caret parked inside the command still replaces the rest of it.
+	assert(token_span_at("/git-more", 4) == Vector2i(0, 9))
 	pass
 
 

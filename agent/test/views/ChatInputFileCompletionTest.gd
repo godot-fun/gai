@@ -23,11 +23,12 @@ func mention_start_test() -> void:
 	pass
 
 
+## Token ends live on the provider base, shared with `/skill`.
 func token_end_test() -> void:
-	assert(ChatInputFileCompletion.token_end("@agent/views", 3) == 12)
-	assert(ChatInputFileCompletion.token_end("@agent/views 请看", 3) == 12)
-	assert(ChatInputFileCompletion.token_end("(@a)", 2) == 3)
-	assert(ChatInputFileCompletion.token_end("@a，b", 2) == 2)
+	assert(ChatInputCompletionProvider.token_end("@agent/views", 3) == 12)
+	assert(ChatInputCompletionProvider.token_end("@agent/views 请看", 3) == 12)
+	assert(ChatInputCompletionProvider.token_end("(@a)", 2) == 3)
+	assert(ChatInputCompletionProvider.token_end("@a，b", 2) == 2)
 	pass
 
 
