@@ -50,7 +50,9 @@ var atlas_viewport: SubViewport
 var atlas_painter: AtlasPainter
 var glyph_map_texture: ImageTexture
 var elapsed := 0.0
+var opening_text := ""
 var stream_text := ""
+var answer_started_at := -1.0
 var presentation_size := Vector2i.ZERO
 var source_revision := 0
 var rendered_revision := -1
@@ -101,8 +103,23 @@ func build_atlas() -> void:
 	pass
 
 
-func on_agent_start(_session_id: int) -> void:
+## Use only the current user bubble while waiting. The runtime appends it before
+## agent_start. Do not include hidden context, reasoning, or tool arguments.
+func on_agent_start(session_id: int) -> void:
 	elapsed = 0.0
+	answer_started_at = -1.0
+	opening_text = ""
+	var session := AgentSessionStore.load_session(session_id)
+	if session != null:
+		var index := ChatEntryCursor.find_latest_user_entry(session.chat_entries)
+		if index < session.chat_entries.size():
+			opening_text = session.chat_entries[index].body.strip_edges().left(TEXT_LIMIT)
+		if opening_text.is_empty():
+			opening_text = I18n.t("agent.toolbar.visual_warped_text_wall")
+	# A queued run can reuse the previous effect during its fade. Never blend
+	# the preceding session's page into the new prompt.
+	if not opening_text.is_empty():
+		displayed_lines = []
 	stream_text = ""
 	source_revision += 1
 	rebuild_cooldown = 0.0
@@ -110,14 +127,33 @@ func on_agent_start(_session_id: int) -> void:
 	pass
 
 
-## RuntimeManager builds the chat entry from these same deltas. message_complete
-## also fires for tool-only turns, where the last history entry is stale.
+## Only the first printable answer delta replaces the opening page. Further
+## tool-only turns leave the current page and animation clock untouched.
 func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> void:
-	if stream_kind == OpenAiClient.STREAM_KIND_CONTENT and not chunk.is_empty():
-		var next := (stream_text + chunk.replace("\n", " ")).right(TEXT_LIMIT)
-		if next != stream_text:
-			stream_text = next
-			source_revision += 1
+	if stream_kind != OpenAiClient.STREAM_KIND_CONTENT or chunk.is_empty():
+		return
+	if answer_started_at < 0.0:
+		if chunk.strip_edges().is_empty():
+			return
+		answer_started_at = elapsed
+		opening_text = ""
+	var next := (stream_text + chunk.replace("\n", " ")).right(TEXT_LIMIT)
+	if next != stream_text:
+		stream_text = next
+		source_revision += 1
+	pass
+
+
+## A short reply can arrive and finish in the same frame. Let the opening
+## reveal and the first answer reach the screen before VisualControl fades it.
+func on_agent_end(_session_id: int, error_message: String) -> void:
+	if not error_message.is_empty() or not is_inside_tree():
+		return
+	var until := REVEAL_SECONDS
+	if answer_started_at >= 0.0:
+		until = maxf(until, answer_started_at + FIRST_UPDATE_INTERVAL + (ROW_GROUPS - 1) * STREAM_REBUILD_INTERVAL)
+	if until > elapsed:
+		await get_tree().create_timer(until - elapsed).timeout
 	pass
 
 
@@ -159,7 +195,8 @@ func rebuild_character_map() -> void:
 	var grid_size := Vector2i(COLUMN_CELLS + 1, ceili(float(presentation_size.y) / LINE_HEIGHT) + EXTRA_ROWS)
 	var resized_map := glyph_map_texture == null or glyph_map_texture.get_height() != grid_size.y
 	if resized_map or rendered_revision != source_revision:
-		var text := stream_text.replace("\t", " ").replace("\n", " ").replace("\r", " ").strip_edges()
+		var text := opening_text if answer_started_at < 0.0 else stream_text
+		text = text.replace("\t", " ").replace("\n", " ").replace("\r", " ").strip_edges()
 		target_lines = wrapped_lines(text, COLUMN_CELLS, grid_size.y)
 		rendered_revision = source_revision
 	if not resized_map and rebuild_cooldown > 0.0 and not target_lines.is_empty():

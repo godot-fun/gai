@@ -84,12 +84,85 @@ static func answer_text_builds_dynamic_unicode_atlas_test() -> void:
 	pass
 
 
-static func wall_contains_only_model_answer_text_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/views/visuals/warped_text_wall/WarpedTextWall.gd")
-	assert(not source.contains("SOURCE_TEXT"))
-	assert(not source.contains("ToolVisualDisplay.upper_name"))
-	assert(source.contains("stream_kind == OpenAiClient.STREAM_KIND_CONTENT"))
-	assert(not source.contains("ChatEntryCursor.latest_entry_text"))
+## Exercise the app's event bridge with an in-memory session. The prompt must
+## already be painted before the model has emitted any answer tokens.
+func prompt_survives_reasoning_and_tools_until_answer_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var host := VisualControl.new()
+	tree.root.add_child(host)
+	host.size = Vector2(960, 540)
+	var session := AgentSessionStore.create_session()
+	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_USER, ChatEntry.TITLE_USER, "旧问题"))
+	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_USER, ChatEntry.TITLE_USER, "海风"))
+	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_AGENT_PROMPT, "", "隐藏上下文"))
+	RuntimeManager.get_or_create_runtime(session.id)
+	var previous := AgentSetting.get_visual_type()
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.WARPED_TEXT_WALL)
+	host.on_agent_start(session.id)
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, previous)
+	var wall := host.current_effect as WarpedTextWall
+	assert(wall != null and wall.visible and wall.surface.visible)
+	assert(wall.opening_text == "海风" and wall.stream_text.is_empty())
+	assert(wall.glyph_slots.has("风") and not wall.glyph_slots.has("旧"))
+	wall.set_process(false)
+	var revision := wall.source_revision
+	host.on_message_update(session.id, "推理内容", OpenAiClient.STREAM_KIND_REASONING)
+	host.on_message_update(session.id, " \n", OpenAiClient.STREAM_KIND_CONTENT)
+	host.on_tool_execution_start(session.id, "1", "read", {})
+	host.on_tool_execution_end(session.id, "1", "read", null)
+	host.on_message_complete(session.id, OpenAiUsage.new())
+	for frame in range(60):
+		wall._process(1.0 / 60.0)
+	assert(wall.source_revision == revision and wall.surface.visible)
+	assert(wall.stream_text.is_empty() and wall.opening_text == "海风")
+	host.on_message_update(session.id, "星", OpenAiClient.STREAM_KIND_CONTENT)
+	host.on_message_update(session.id, "光", OpenAiClient.STREAM_KIND_CONTENT)
+	wall._process(0.01)
+	assert(wall.opening_text.is_empty() and wall.stream_text == "星光")
+	assert(wall.elapsed > 1.0 and wall.pending_rows)
+	assert(wall.glyph_slots.has("海") and wall.glyph_slots.has("星"))
+	for frame in range(100):
+		wall._process(1.0 / 60.0)
+	assert(not wall.pending_rows and wall.displayed_lines == wall.target_lines)
+	assert(wall.displayed_lines == WarpedTextWall.wrapped_lines("星光", WarpedTextWall.COLUMN_CELLS, wall.displayed_lines.size()))
+	RuntimeManager.remove_runtime(session.id)
+	AgentSessionStore.sessions.remove(session.id)
+	host.free()
+	pass
+
+
+## A same-frame reply must not cancel the opening fade. A queued run owns
+## its own page even if the previous completion timer is still pending.
+func instant_reply_and_queued_restart_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var host := VisualControl.new()
+	tree.root.add_child(host)
+	host.size = Vector2(640, 360)
+	var wall := WarpedTextWall.new()
+	host.add_child(wall)
+	wall.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	host.current_effect = wall
+	var session := AgentSessionStore.create_session()
+	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_USER, ChatEntry.TITLE_USER, "甲"))
+	wall.on_agent_start(session.id)
+	wall.set_visual_visible(true, false)
+	wall.on_message_update(session.id, "乙", OpenAiClient.STREAM_KIND_CONTENT)
+	host.on_session_stop(session.id, "")
+	assert(host.finishing and wall.visible and wall.fade_tween == null)
+	await tree.create_timer(0.35).timeout
+	assert(wall.visible and wall.glyph_slots.has("乙"))
+	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_USER, ChatEntry.TITLE_USER, "丙"))
+	host.on_agent_start(session.id)
+	assert(wall.opening_text == "丙" and wall.stream_text.is_empty())
+	assert(wall.glyph_slots.has("丙") and not wall.glyph_slots.has("甲") and not wall.glyph_slots.has("乙"))
+	await tree.create_timer(1.0).timeout
+	assert(wall.visible and not host.finishing and wall.fade_tween == null)
+	host.on_session_stop(session.id, "Stop.")
+	assert(wall.fade_tween != null)
+	AgentSessionStore.sessions.remove(session.id)
+	host.free()
 	pass
 
 
