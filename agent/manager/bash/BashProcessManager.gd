@@ -83,10 +83,11 @@ static func async_poll(process_id: String, wait_millis: int = TimeUtils.MILLIS_P
 
 
 ## Waits until the process exits, however long that takes. The wait loop runs on the main loop so the
-## UI stays responsive and the process is still stopped by [method kill] or by cancelling the run that
-## started it.
-static func async_wait(process_id: String) -> BashProcessResult:
-	while is_running(process_id):
+## UI stays responsive. A process started by this run is killed when the scope cancels; one started by
+## an earlier run has no kill hook on the current scope, so the loop also leaves on cancellation — the
+## process keeps running and a later poll still sees its output.
+static func async_wait(process_id: String, cancel_scope: CancelScope) -> BashProcessResult:
+	while is_running(process_id) and not cancel_scope.cancelled:
 		await Engine.get_main_loop().process_frame
 	return consume_result(process_id)
 

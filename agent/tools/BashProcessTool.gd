@@ -22,7 +22,7 @@ func get_parameters() -> ToolParameters.Parameters:
 	return params
 
 
-func async_execute(_session: AgentSession, args: Dictionary[String, Variant], _cancel_scope: CancelScope) -> AgentToolResult:
+func async_execute(_session: AgentSession, args: Dictionary[String, Variant], cancel_scope: CancelScope) -> AgentToolResult:
 	var process_id := str(args.get(ARG_PROCESS_ID, "")).strip_edges()
 	if process_id.is_empty():
 		return AgentToolResult.error("error: process_id is required")
@@ -33,7 +33,7 @@ func async_execute(_session: AgentSession, args: Dictionary[String, Variant], _c
 		var result := await BashProcessManager.async_poll(process_id, TimeUtils.MILLIS_PER_SECOND)
 		return build_result(result)
 	if action == ACTION_WAIT:
-		return build_result(await BashProcessManager.async_wait(process_id))
+		return build_result(await BashProcessManager.async_wait(process_id, cancel_scope))
 	if action != ACTION_POLL:
 		return AgentToolResult.error("error: action must be poll, wait, or kill")
 	return build_result(await BashProcessManager.async_poll(process_id))

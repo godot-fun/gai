@@ -111,10 +111,22 @@ static func running_tool_result_includes_process_id_test() -> void:
 
 static func wait_returns_once_process_exits_test() -> void:
 	var process_id := BashProcessManager.start("printf done")
-	var result := await BashProcessManager.async_wait(process_id)
+	var result := await BashProcessManager.async_wait(process_id, CancelScope.new())
 	assert(result.status == BashProcessResult.STATUS_EXITED)
 	assert(result.exit_code == 0)
 	assert(result.output == "done")
+	pass
+
+
+static func wait_leaves_on_cancel_and_keeps_process_alive_test() -> void:
+	var process_id := BashProcessManager.start("sleep 10")
+	var scope := CancelScope.new()
+	scope.cancel()
+	var result := await BashProcessManager.async_wait(process_id, scope)
+	assert(result.status == BashProcessResult.STATUS_RUNNING)
+	# Cancelling only ends the wait loop: the process of an earlier run is not killed by this scope.
+	assert(BashProcessManager.is_running(process_id))
+	assert(BashProcessManager.kill(process_id))
 	pass
 
 
