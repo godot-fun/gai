@@ -114,6 +114,7 @@ func _ready() -> void:
 	gdf.callable_deferred(apply_theme)
 	# session
 	agent_session_sidebar.reload_sessions()
+	WebServer.async_start()
 	pass
 
 

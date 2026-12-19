@@ -67,17 +67,15 @@ static func _static_init() -> void:
 	gdf.events.application_end.connect(stop_process)
 	AgentEvents.events.proxy_address_changed.connect(on_proxy_address_changed)
 	AgentEvents.events.agent_end.connect(on_agent_end)
-	if OSUtils.is_headless():
-		return
-	if not OSUtils.is_release() and not OSUtils.get_cmdline_arg_value("--log-file").contains("gai.log"):
-		return
-	await async_start()
 	pass
 
 
 ## Starts the server only when it is not already healthy. async_ensure_server_running owns that
 ## health check and reuses a running instance, so a plain launch never pays for the heavy stop/start cycle.
 static func async_start() -> int:
+	if OSUtils.is_headless() || (not OSUtils.is_release() and not OSUtils.get_cmdline_arg_value("--log-file").contains("gai.log")):
+		Log.info("web server unconfigured")
+		return ERR_UNCONFIGURED
 	var error := await async_ensure_server_running()
 	if error != OK:
 		Log.error("web server start failed error:[{}]", error)
