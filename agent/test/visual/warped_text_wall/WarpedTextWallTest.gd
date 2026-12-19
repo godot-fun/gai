@@ -6,45 +6,54 @@ static func visual_type_is_registered_test() -> void:
 	pass
 
 
-static func top_is_crisp_and_bottom_is_warped_test() -> void:
-	assert(WarpedTextWall.warp_falloff(0.0, 800.0) == 0.0)
-	assert(WarpedTextWall.warp_falloff(400.0, 800.0) > 0.2)
-	assert(WarpedTextWall.warp_falloff(787.0, 800.0) == 1.0)
-	var top := WarpedTextWall.warp_displacement(Vector2(300.0, 0.0), 2.0, Vector2(1200.0, 800.0))
-	var bottom := WarpedTextWall.warp_displacement(Vector2(300.0, 785.0), 2.0, Vector2(1200.0, 800.0))
-	assert(top == Vector2.ZERO)
-	assert(bottom.length() > 1.0)
+static func shader_bends_glyphs_and_rows_together_test() -> void:
+	var source := WarpedTextWall.WALL_SHADER.code
+	assert(source.contains("vec2 grid = (cloth * span + 0.5 * resolution) / cell_size"))
+	assert(source.contains("vec2 source_cell = floor(grid)"))
+	assert(source.contains("vec2 local_pixel = fract(grid) * cell_size"))
+	assert(source.contains("mod(source_cell, glyph_map_size)"))
 	pass
 
 
-static func value_noise_is_deterministic_and_bounded_test() -> void:
-	var first := WarpedTextWall.noise3(1.25, -2.5, 0.75)
-	assert(is_equal_approx(first, WarpedTextWall.noise3(1.25, -2.5, 0.75)))
-	assert(first >= -1.0 and first <= 1.0)
-	pass
-
-
-static func shader_displaces_once_per_character_cell_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/views/visuals/warped_text_wall/WarpedTextWall.gdshader")
-	assert(source.contains("vec2 cell_point"))
-	assert(source.contains("source_point = cell_point + displacement"))
-	assert(not source.contains("source_point = pixel + displacement"))
-	pass
-
-
-## The reference animates source lookup, never the output lattice. Characters may morph in place,
-## but their screen rows and the pixels inside each glyph cell cannot scroll or page.
-static func shader_animates_source_without_moving_output_rows_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/views/visuals/warped_text_wall/WarpedTextWall.gdshader")
-	var script_source := FileAccess.get_file_as_string("res://agent/views/visuals/warped_text_wall/WarpedTextWall.gd")
-	assert(source.contains("cell_point.y / span * 3.0 - elapsed * 0.1"))
-	assert(source.contains("elapsed * 0.03"))
-	assert(source.contains("- elapsed * 0.08"))
-	assert(source.contains("float depth = elapsed * 0.1"))
-	assert(source.contains("vec2 local_pixel = mod(grid_pixel, cell_size)"))
-	assert(source.contains("vec2 source_point = cell_point + displacement"))
-	assert(not source.contains("local_pixel + displacement"))
-	assert(not script_source.contains("% maxi(words.size(), 1)"))
+## With a single repeated character and frozen input, changing character IDs
+## cannot fake a moving baseline. Check the actual ink mask across the sheet.
+func moving_ink_mask_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var view := SubViewport.new()
+	view.size = Vector2i(360, 240)
+	view.transparent_bg = true
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	tree.root.add_child.call_deferred(view)
+	await tree.process_frame
+	var wall := WarpedTextWall.new()
+	wall.size = Vector2(view.size)
+	view.add_child(wall)
+	wall.set_visual_visible(true, false)
+	wall.set_process(false)
+	wall.on_message_update(1, "一".repeat(600), OpenAiClient.STREAM_KIND_CONTENT)
+	wall._process(0.0)
+	wall.wall_material.set_shader_parameter("reveal_start", -WarpedTextWall.REVEAL_SECONDS)
+	for frame in range(3):
+		await RenderingServer.frame_post_draw
+	var before := view.get_texture().get_image()
+	for frame in range(60):
+		wall._process(1.0 / 60.0)
+	await RenderingServer.frame_post_draw
+	var after := view.get_texture().get_image()
+	view.queue_free()
+	for band in range(3):
+		var moved := 0
+		var ink := 0
+		for y in range(band * 80, (band + 1) * 80):
+			for x in range(0, 360, 2):
+				if before.get_pixel(x, y).a > 0.06:
+					ink += 1
+					if after.get_pixel(x, y).a == 0.0:
+						moved += 1
+		assert(ink > 100)
+		assert(moved > ink * 0.4)
 	pass
 
 
@@ -53,7 +62,9 @@ static func shader_animates_source_without_moving_output_rows_test() -> void:
 static func shader_background_is_transparent_test() -> void:
 	var source := FileAccess.get_file_as_string("res://agent/views/visuals/warped_text_wall/WarpedTextWall.gdshader")
 	assert(not source.contains("paper_color"))
-	assert(source.contains("COLOR = vec4(ink_color.rgb, alpha * ink_alpha)"))
+	assert(source.contains("float alpha = glyph_alpha *"))
+	assert(source.contains("* COLOR.a"))
+	assert(source.contains("COLOR = vec4(tint, alpha * ink_alpha)"))
 	assert(not source.contains("COLOR = vec4(color, 1.0)"))
 	pass
 
@@ -62,10 +73,10 @@ static func answer_text_builds_dynamic_unicode_atlas_test() -> void:
 	var effect := WarpedTextWall.new()
 	effect.atlas_painter = WarpedTextWall.AtlasPainter.new()
 	effect.atlas_viewport = SubViewport.new()
-	effect.rebuild_glyph_atlas("回答 Answer！")
+	effect.rebuild_glyph_atlas(WarpedTextWall.wrapped_lines("回答 Answer！", 18, 2))
 	assert(effect.glyph_slots.has("回"))
 	assert(effect.glyph_slots.has("答"))
-	assert(effect.glyph_slots.has("A"))
+	assert("".join(effect.atlas_painter.glyphs).contains("Answer"))
 	assert(effect.atlas_painter.glyphs[0] == " ")
 	effect.atlas_viewport.free()
 	effect.atlas_painter.free()
@@ -78,7 +89,7 @@ static func wall_contains_only_model_answer_text_test() -> void:
 	assert(not source.contains("SOURCE_TEXT"))
 	assert(not source.contains("ToolVisualDisplay.upper_name"))
 	assert(source.contains("stream_kind == OpenAiClient.STREAM_KIND_CONTENT"))
-	assert(source.contains("ChatEntryCursor.latest_entry_text"))
+	assert(not source.contains("ChatEntryCursor.latest_entry_text"))
 	pass
 
 
@@ -92,14 +103,42 @@ static func wall_ink_follows_theme_accent_test() -> void:
 
 static func streaming_character_map_rebuilds_are_coalesced_test() -> void:
 	var source := FileAccess.get_file_as_string("res://agent/views/visuals/warped_text_wall/WarpedTextWall.gd")
-	assert(source.contains("rendered_revision != source_revision and rebuild_cooldown <= 0.0"))
+	assert(source.contains("rebuild_cooldown <= 0.0"))
 	assert(source.contains("rebuild_cooldown = STREAM_REBUILD_INTERVAL"))
 	assert(source.contains("Image.create_from_data"))
 	assert(not source.contains("image.set_pixel"))
 	assert(source.contains("glyph_map_texture.update(image)"))
-	assert(source.contains("var encoded_lines: Array[PackedByteArray]"))
-	assert(source.count("wrapped_lines(words, 0, max_chars, grid_size.y)") == 1)
+	assert(source.count("wrapped_lines(text, COLUMN_CELLS, grid_size.y)") == 1)
 	assert(not source.contains("set_shader_parameter(\"activity\""))
+	pass
+
+
+static func mixed_width_wrapping_test() -> void:
+	var lines := WarpedTextWall.wrapped_lines("天地玄黄宇宙洪荒", 3, 2)
+	assert(lines.size() == 2)
+	assert("".join(lines[0]) == "天地玄")
+	assert("".join(lines[1]) == "黄宇宙")
+	lines = WarpedTextWall.wrapped_lines("ABCD EF 中文", 4, 2)
+	assert("".join(lines[0]) == "ABCD EF")
+	assert(lines[1][0] == "中")
+	assert(WarpedTextWall.wrapped_lines("   ", 4, 2).is_empty())
+	assert(WarpedTextWall.wrapped_lines("A", 1, 3).size() == 3)
+	pass
+
+
+static func long_answer_atlas_test() -> void:
+	var text := ""
+	for index in range(400):
+		text += String.chr(0x4e00 + index)
+	var effect := WarpedTextWall.new()
+	effect.atlas_viewport = SubViewport.new()
+	effect.atlas_painter = WarpedTextWall.AtlasPainter.new()
+	effect.rebuild_glyph_atlas(WarpedTextWall.wrapped_lines(text, 20, 20))
+	assert(effect.glyph_slots[text.right(1)] == 400)
+	assert(effect.atlas_viewport.size.y == 7 * WarpedTextWall.LINE_HEIGHT * WarpedTextWall.ATLAS_SCALE)
+	effect.atlas_viewport.free()
+	effect.atlas_painter.free()
+	effect.free()
 	pass
 
 
@@ -111,12 +150,155 @@ func gpu_surface_enters_tree_test() -> void:
 	await scene_tree.process_frame
 	await scene_tree.process_frame
 	assert(effect.surface != null)
+	assert(not effect.surface.visible)
 	assert(effect.atlas_viewport != null)
 	assert(effect.glyph_map_texture != null)
 	assert(effect.wall_material.shader == WarpedTextWall.WALL_SHADER)
 	assert(effect.presentation_size == Vector2i(960, 540))
+	effect.set_visual_visible(true, false)
+	effect.on_message_update(1, "中文", OpenAiClient.STREAM_KIND_CONTENT)
+	effect._process(0.01)
+	assert(effect.glyph_slots.has("中"))
+	assert(effect.surface.visible)
+	assert(effect.wall_material.get_shader_parameter("atlas_size") == Vector2(effect.atlas_viewport.size) / WarpedTextWall.ATLAS_SCALE)
+	var texture := effect.glyph_map_texture
+	effect.on_message_update(1, "回答", OpenAiClient.STREAM_KIND_CONTENT)
+	effect._process(0.01)
+	assert(not effect.glyph_slots.has("答"))
+	for frame in range(31):
+		effect._process(1.0 / 60.0)
+	assert(effect.glyph_slots.has("答"))
+	assert(effect.glyph_map_texture == texture)
+	effect.on_agent_start(2)
+	assert(effect.glyph_slots.size() == 1)
+	assert(not effect.surface.visible)
 	effect.queue_free()
 	await scene_tree.process_frame
+	pass
+
+
+## Hold the fabric still and compare coverage at both ends and the midpoint.
+## Rebuilding the atlas must not flash the new page for a frame before blending.
+func changed_text_blends_in_place_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var view := SubViewport.new()
+	view.size = Vector2i(240, 160)
+	view.transparent_bg = true
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	tree.root.add_child.call_deferred(view)
+	await tree.process_frame
+	var wall := WarpedTextWall.new()
+	wall.size = Vector2(view.size)
+	view.add_child(wall)
+	wall.set_visual_visible(true, false)
+	wall.set_process(false)
+	wall.on_message_update(1, "一", OpenAiClient.STREAM_KIND_CONTENT)
+	wall._process(0.0)
+	for frame in range(3):
+		await RenderingServer.frame_post_draw
+	var empty := view.get_texture().get_image()
+	wall.wall_material.set_shader_parameter("reveal_start", -WarpedTextWall.REVEAL_SECONDS * 0.5)
+	await RenderingServer.frame_post_draw
+	var entering := view.get_texture().get_image()
+	wall.wall_material.set_shader_parameter("reveal_start", -WarpedTextWall.REVEAL_SECONDS)
+	await RenderingServer.frame_post_draw
+	var before := view.get_texture().get_image()
+	var chunk := ""
+	for index in range(200):
+		chunk += String.chr(0x4e01 + index)
+	wall.on_message_update(1, chunk, OpenAiClient.STREAM_KIND_CONTENT)
+	wall.rebuild_cooldown = 0.0
+	wall.rebuild_character_map()
+	await RenderingServer.frame_post_draw
+	var first := view.get_texture().get_image()
+	wall.wall_material.set_shader_parameter("blend_start", -WarpedTextWall.TEXT_BLEND_SECONDS * 0.5)
+	await RenderingServer.frame_post_draw
+	var middle := view.get_texture().get_image()
+	wall.wall_material.set_shader_parameter("blend_start", -WarpedTextWall.TEXT_BLEND_SECONDS)
+	await RenderingServer.frame_post_draw
+	var last := view.get_texture().get_image()
+	view.queue_free()
+	var changed := 0
+	var early := 0
+	var late := 0
+	var revealed := 0
+	for y in range(0, view.size.y, 2):
+		for x in range(0, view.size.x, 2):
+			var a := before.get_pixel(x, y).a
+			var b := last.get_pixel(x, y).a
+			assert(absf(a - first.get_pixel(x, y).a) < 0.01)
+			assert(empty.get_pixel(x, y).a == 0.0)
+			if a > 0.1:
+				var entry := entering.get_pixel(x, y).a
+				assert(entry > 0.0 and entry < a)
+				revealed += 1
+			var mid := middle.get_pixel(x, y).a
+			assert(mid >= minf(a, b) - 0.01 and mid <= maxf(a, b) + 0.01)
+			if absf(a - b) > 0.1:
+				var progress := (mid - a) / (b - a)
+				assert(progress > 0.0 and progress < 1.0)
+				if progress > 0.55:
+					early += 1
+				if progress < 0.45:
+					late += 1
+				changed += 1
+	assert(revealed > 50)
+	assert(changed > 100 and early > 0 and late > 0)
+	pass
+
+
+static func appended_text_rotates_rows_and_settles_test() -> void:
+	var wall := WarpedTextWall.new()
+	wall.target_lines = WarpedTextWall.wrapped_lines("最初", 18, 12)
+	wall.displayed_lines = wall.next_display_lines()
+	var original := wall.displayed_lines
+	wall.target_lines = WarpedTextWall.wrapped_lines("最初的文字", 18, 12)
+	wall.displayed_lines = wall.next_display_lines()
+	assert(wall.pending_rows)
+	for row in range(original.size()):
+		assert((wall.displayed_lines[row] != original[row]) == (row % WarpedTextWall.ROW_GROUPS == 0))
+	wall.target_lines = WarpedTextWall.wrapped_lines("最初的文字继续增加", 18, 12)
+	for group in range(WarpedTextWall.ROW_GROUPS):
+		wall.displayed_lines = wall.next_display_lines()
+	assert(not wall.pending_rows)
+	assert(wall.displayed_lines == wall.target_lines)
+	wall.free()
+	pass
+
+
+func rapid_tool_turns_keep_the_same_page_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var wall := WarpedTextWall.new()
+	wall.size = Vector2(960, 540)
+	tree.root.add_child.call_deferred(wall)
+	await tree.process_frame
+	wall.set_process(false)
+	wall.set_visual_visible(true, false)
+	var session := AgentSessionStore.create_session()
+	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_AGENT, ChatEntry.TITLE_AGENT, "旧回答"))
+	wall.on_message_update(session.id, "当前回答", OpenAiClient.STREAM_KIND_CONTENT)
+	wall._process(0.0)
+	var revision := wall.rendered_revision
+	var usage := OpenAiUsage.new()
+	for index in range(120):
+		wall.on_turn_start(session.id)
+		wall.on_message_update(session.id, "思考", OpenAiClient.STREAM_KIND_REASONING)
+		wall.on_message_complete(session.id, usage)
+		wall.on_tool_execution_start(session.id, str(index), "probe", {})
+		wall.on_tool_execution_end(session.id, str(index), "probe", null)
+		wall.on_turn_end(session.id)
+		wall._process(1.0 / 60.0)
+	AgentSessionStore.sessions.remove(session.id)
+	assert(wall.stream_text == "当前回答")
+	assert(wall.source_revision == revision)
+	assert(wall.rendered_revision == revision)
+	assert(is_equal_approx(wall.elapsed, 2.0))
+	wall._process(0.18)
+	assert(is_equal_approx(wall.elapsed, 2.0 + WarpedTextWall.MAX_MOTION_STEP))
+	wall.queue_free()
+	await tree.process_frame
 	pass
 
 
