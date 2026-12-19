@@ -1,13 +1,13 @@
 import { stat } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
-import type { ElementHandle, Frame, Locator, Page } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 import { NAVIGATION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "../../config";
 import { errorMessage, isBlank, isErrorNamed, raceTimeout, requireHttpUrl, trimOrEmpty } from "../../utils";
 import { browserService, PAGE_SETTLE_TIMEOUT_MS } from "./browser-service";
 import { type BrowserObserveMode, type BrowserResult, type BrowserStep } from "./browser-types";
-import { collectInteractiveCandidates, elementForRef, refFrame, refIndex, selectCandidates, type InteractiveCandidate } from "./interactive";
+import { maskPasswords, pruneSnapshot, secretValueRefs } from "./aria";
 import { captureScreenshot } from "./screenshot-service";
-import { formatSnapshot } from "./snapshot";
+import { EMPTY_PAGE_SNAPSHOT, truncateSnapshot } from "./snapshot";
 import { guardFileDialog } from "./window-controller";
 
 const DEFAULT_STEP_TIMEOUT_MS = 10_000;
@@ -22,8 +22,6 @@ const POPUP_EVENT_WAIT_MS = 100;
 // Four 80 ms controller ticks for a native picker that appears after file selection.
 const UPLOAD_CLEANUP_MS = 320;
 const SNAPSHOT_RETRY_DELAY_MS = 300;
-
-type ActionTarget = ElementHandle<Element> | Locator;
 
 /** Maps common key names to Playwright names. */
 const KEY_ALIASES: Readonly<Record<string, string>> = {
@@ -77,11 +75,6 @@ export function normalizeKey(raw: string): string {
 export class BrowserSession {
   private page: Page | null = null;
   private queue: Promise<void> = Promise.resolve();
-  /** Ref prefix -> frame, refreshed by every snapshot so a `f2e12` ref can be resolved. */
-  private frames: Map<string, Frame> = new Map();
-  /** Prefix per frame, assigned on first sight: a frame arriving or leaving must not rename the others. */
-  private readonly framePrefixes: WeakMap<Frame, string> = new WeakMap();
-  private nextFramePrefix = 1;
   private readonly openPage: () => Promise<Page>;
 
   constructor(openPage: () => Promise<Page> = () => browserService.openPage()) {
@@ -254,8 +247,7 @@ export class BrowserSession {
     }
     await this.withTarget(page, step, async (target) => {
       const isInput = (element: Element) => element.matches('input[type="file"]');
-      const direct = "dispose" in target ? await target.evaluate(isInput) : await target.evaluate(isInput, undefined, { timeout });
-      if (direct) {
+      if (await target.evaluate(isInput, undefined, { timeout })) {
         await target.setInputFiles(files, { timeout });
         return;
       }
@@ -328,29 +320,22 @@ export class BrowserSession {
     }, step.direction === "up");
   }
 
-  /** Runs against a target and releases ref handles afterward. */
-  private async withTarget<T>(page: Page, step: BrowserStep, run: (target: ActionTarget) => Promise<T>): Promise<T> {
-    const target = await this.resolveTarget(page, step);
-    try {
-      return await run(target);
-    } finally {
-      await releaseTarget(target);
-    }
+  /** Runs against a locator, whichever way the step named its element. */
+  private async withTarget<T>(page: Page, step: BrowserStep, run: (target: Locator) => Promise<T>): Promise<T> {
+    return run(await this.resolveTarget(page, step));
   }
 
   /** Resolves a ref handle or a selector into something clickable. */
-  private async resolveTarget(page: Page, step: BrowserStep): Promise<ActionTarget> {
+  private async resolveTarget(page: Page, step: BrowserStep): Promise<Locator> {
     if (step.ref !== undefined) {
-      const ref = step.ref;
-      const frame = this.frameFor(page, ref);
-      if (frame === null) throw new Error(`ref ${ref} is stale: that frame is gone, take a new snapshot first`);
-      const handle = await frame.evaluateHandle(elementForRef, refIndex(ref));
-      const element = handle.asElement();
-      if (element === null) {
-        await handle.dispose().catch(() => undefined);
+      const ref = trimOrEmpty(step.ref);
+      if (ref === "") throw new Error("the step needs a ref from the last snapshot, or a CSS selector");
+      // Playwright keeps the ref registry itself, iframe prefixes included: a gone element is a miss.
+      const locator = page.locator(`aria-ref=${ref}`).first();
+      if ((await locator.count().catch(() => 0)) === 0) {
         throw new Error(`ref ${ref} is stale: the page changed since the last snapshot, take a new snapshot first`);
       }
-      return element;
+      return locator;
     }
     const selector = trimOrEmpty(step.selector);
     if (selector === "") throw new Error("the step needs a ref from the last snapshot, or a CSS selector");
@@ -359,51 +344,36 @@ export class BrowserSession {
     return locator;
   }
 
-  /** An unprefixed ref lives in the main frame; `f2`-style refs name a frame the last snapshot saw. */
-  private frameFor(page: Page, ref: string): Frame | null {
-    const prefix = refFrame(ref);
-    return prefix === "" ? page.mainFrame() : this.frames.get(prefix) ?? null;
-  }
-
-  /** The main frame stays unprefixed (`e12`); other frames are numbered in the order they are seen. */
-  private prefixFor(page: Page, frame: Frame): string {
-    const known = this.framePrefixes.get(frame);
-    if (known !== undefined) return known;
-    const prefix = frame === page.mainFrame() ? "" : `f${this.nextFramePrefix}`;
-    if (prefix !== "") this.nextFramePrefix += 1;
-    this.framePrefixes.set(frame, prefix);
-    return prefix;
-  }
-
   /** Collects a snapshot, retrying once when the page is still loading. */
   private async takeSnapshot(page: Page): Promise<string> {
     // A step that navigated may still be parsing; waiting here is what replaces a model-driven `wait`.
     await waitForDocument(page);
-    let candidates: InteractiveCandidate[] = [];
+    let text = "";
     for (let attempt = 0; attempt < SNAPSHOT_ATTEMPTS; attempt += 1) {
-      // An empty result usually means the document is still parsing or about to be replaced.
+      // An empty snapshot usually means the document is still parsing or about to be replaced.
       if (attempt > 0) await page.waitForTimeout(SNAPSHOT_RETRY_DELAY_MS);
-      candidates = await this.collectCandidates(page);
-      if (candidates.some((candidate) => candidate.rendered)) break;
+      text = await readAriaSnapshot(page);
+      if (text.trim() !== "") break;
     }
-    return formatSnapshot(selectCandidates(candidates));
+    if (text.trim() === "") return EMPTY_PAGE_SNAPSHOT;
+    const elements = pruneSnapshot(text);
+    if (elements === "") return EMPTY_PAGE_SNAPSHOT;
+    return truncateSnapshot(maskPasswords(elements, await this.passwordRefs(page, elements)));
   }
 
-  /** Collects interactive elements from every frame. */
-  private async collectCandidates(page: Page): Promise<InteractiveCandidate[]> {
-    this.frames.clear();
-    const candidates: InteractiveCandidate[] = [];
-    for (const frame of page.frames()) {
-      const prefix = this.prefixFor(page, frame);
-      this.frames.set(prefix, frame);
-      try {
-        candidates.push(...(await frame.evaluate(collectInteractiveCandidates, prefix)));
-      } catch (error) {
-        // A frame that navigated mid-capture is skipped; the next snapshot picks it up again.
-        console.error("Browser frame collection failed", error);
-      }
-    }
-    return candidates;
+  /** A typed secret must never travel back to the model, whatever the field is labelled. */
+  private async passwordRefs(page: Page, text: string): Promise<Set<string>> {
+    const masked = new Set<string>();
+    await Promise.all(secretValueRefs(text).map(async (ref) => {
+      const isPassword = await page
+        .locator(`aria-ref=${ref}`)
+        .evaluate((element: Element) => element instanceof HTMLInputElement && element.type === "password", undefined, {
+          timeout: PAGE_SETTLE_TIMEOUT_MS,
+        })
+        .catch(() => false);
+      if (isPassword) masked.add(ref);
+    }));
+    return masked;
   }
 }
 
@@ -421,10 +391,18 @@ async function waitForDocument(page: Page): Promise<void> {
   await page.waitForLoadState("domcontentloaded", { timeout: PAGE_SETTLE_TIMEOUT_MS }).catch(() => undefined);
 }
 
-/** Releases ref handles; locators need no cleanup. */
-async function releaseTarget(target: ActionTarget): Promise<void> {
-  if (!("dispose" in target)) return;
-  await target.dispose().catch(() => undefined);
+/**
+ * Playwright's agent-facing aria snapshot of the whole document: it prunes the tree, inlines iframe
+ * content and hands out `[ref=...]` handles that `aria-ref=` selectors resolve again.
+ */
+async function readAriaSnapshot(page: Page): Promise<string> {
+  try {
+    return await page.locator("body").ariaSnapshot({ mode: "ai", timeout: PAGE_SETTLE_TIMEOUT_MS });
+  } catch (error) {
+    // A document without a body (an XML or SVG response) has nothing to read.
+    console.error("Browser aria snapshot failed", error);
+    return "";
+  }
 }
 
 /** Playwright appends a call log full of noise; the first line is the part the model can act on. */

@@ -10,7 +10,7 @@ const ARG_MODE := "mode"
 
 func _init() -> void:
 	name = NAME
-	description = "Read this agent session's current page without changing it. mode=elements (default) returns the page as indented elements with refs for browser_act, plus short text blocks. mode=markdown returns the readable text of the live page as Markdown, which is cheaper than the element tree for articles, docs, and result lists. mode=screenshot saves a screenshot and returns its path; use read_image only when layout, images, or canvas matter."
+	description = "Read this agent session's current page without changing it. mode=elements (default) returns the page's actionable elements as indented YAML lines under the landmarks that hold them: role, name, state, the value of a filled field, and a [ref=e12] handle for browser_act. Static text, headings and paragraphs are left out. mode=markdown returns the readable text of the live page as Markdown, which is the way to read an article, docs, or a result list. mode=screenshot saves a screenshot and returns its path; use read_image only when layout, images, or canvas matter."
 	pass
 
 # AgentTool-Interface-Implement-Start

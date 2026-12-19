@@ -71,19 +71,25 @@ elements, readable text, or an image are needed.
 `mode` is `elements`, `markdown`, or `screenshot`. Screenshot mode also requires an absolute
 `screenshotPath` ending in `.png`, `.jpg`, `.jpeg`, or `.webp`.
 
-Elements are grouped under their landmark region and carry refs that actions can target:
+Elements are Playwright's own aria snapshot YAML (`ariaSnapshot({ mode: "ai" })`), cut down to what a
+task can act on: every interactive node and the landmarks that hold it, with prose, headings and
+static text dropped (read those with `mode: "markdown"`):
 
-```text
-- banner
-  - link "Sign in" [e0]
-- main
-  - textbox "Email" value="me@example.com" [e1]
-  - button "Submit" [e2]
+```yaml
+- banner [ref=e2]:
+  - link "Sign in" [ref=e3] [cursor=pointer]:
+    - /url: /login
+- main [ref=e4]:
+  - textbox "Email" [ref=e6]: me@example.com
+  - button "Submit" [ref=e7]
 ```
 
-Collection walks every frame and open shadow root before applying the output budget. `[eN]` is a
-main-frame handle; later frames use prefixes such as `[f2e12]`. Refs go stale when their document
-changes, so observe elements again after navigation or a page-changing action.
+The snapshot walks every frame and open shadow root and keeps only rendered nodes, and prints the
+value a field holds — a **password** value is the one thing swapped out, for `••••`. The output is cut
+at a line boundary once it reaches the tool output budget. `[ref=eN]` is a main-frame handle; iframe
+content uses prefixes such as `[ref=f1e2]`, and actions resolve both through Playwright's `aria-ref=`
+selector. Refs go stale when their document changes, so observe elements again after navigation or a
+page-changing action.
 
 ### Action
 

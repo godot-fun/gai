@@ -4,8 +4,7 @@ import type { BrowserContext, Page } from "playwright-core";
 import { BrowserSession, normalizeKey } from "../src/services/browser/browser-session";
 import { BrowserSessionManager } from "../src/services/browser/browser-session-manager";
 import type { BrowserStep } from "../src/services/browser/browser-types";
-
-const EMPTY_PAGE_SNAPSHOT = "(page has no readable or interactive content)";
+import { EMPTY_PAGE_SNAPSHOT } from "../src/services/browser/snapshot";
 
 interface FakePageOptions {
   gotoError?: Error;
@@ -13,6 +12,12 @@ interface FakePageOptions {
   goto?: () => Promise<void>;
   /** Receives the same arguments as `page.evaluate`, so a test can tell the collector from the shim. */
   evaluate?: (pageFunction?: unknown) => Promise<unknown>;
+  /** Printed `locator.ariaSnapshot({ mode: "ai" })` of the page; empty for a blank document. */
+  aria?: string;
+  /** Refs whose element the page reports as a password field. */
+  passwordRefs?: readonly string[];
+  /** Selectors the fake page resolves; anything else resolves to zero matches. */
+  matched?: readonly string[];
   html?: string;
   url?: string;
   popup?: Page;
@@ -24,9 +29,13 @@ interface FakePageOptions {
 function createFakePage(options: FakePageOptions = {}): Page {
   const pages: Page[] = [];
   const popupListeners: Array<(popup: Page) => void> = [];
+  let selector = "";
+  const matches = (): boolean => options.matched === undefined || options.matched.includes(selector);
   const locator = {
     first: () => locator,
-    count: async () => 1,
+    ariaSnapshot: async () => options.aria ?? "",
+    count: async () => (matches() ? 1 : 0),
+    evaluate: async () => options.passwordRefs?.includes(selector) ?? false,
     click: async () => {
       options.onClick?.();
       if (options.popup === undefined) return;
@@ -47,9 +56,6 @@ function createFakePage(options: FakePageOptions = {}): Page {
       const index = popupListeners.indexOf(listener);
       if (index >= 0) popupListeners.splice(index, 1);
     },
-    // The page doubles as its own frame: collection runs through `frame.evaluate`.
-    frames: () => [page],
-    mainFrame: () => page,
     addInitScript: async () => undefined,
     goto: async () => {
       if (options.goto !== undefined) {
@@ -63,7 +69,10 @@ function createFakePage(options: FakePageOptions = {}): Page {
     waitForTimeout: async () => undefined,
     content: async () => options.html ?? "<html><body><p>empty</p></body></html>",
     evaluate: options.evaluate ?? (async () => []),
-    locator: () => locator,
+    locator: (value: string) => {
+      selector = value;
+      return locator;
+    },
     close: async () => { await options.onClose?.(); },
   };
   pages.push(page as unknown as Page);
@@ -228,4 +237,61 @@ test("open leaves markdown empty", async () => {
   const session = new BrowserSession(async () => createFakePage());
   const result = await session.open("https://example.com");
   assert.equal(result.markdown, "");
+});
+
+test("observe elements prints the interactive part of the aria snapshot", async () => {
+  const aria = [
+    "- generic [ref=e1]:",
+    '- main "Docs" [ref=e2]:',
+    '  - link "Learn more" [ref=e3] [cursor=pointer]:',
+    "    - /url: /more",
+    '  - heading "Title" [level=1] [ref=e4]',
+    "  - paragraph [ref=e5]: Prose that mode=markdown is for.",
+  ].join("\n");
+  const page = createFakePage({ aria });
+  const session = new BrowserSession(async () => page);
+  const result = await session.observe("elements");
+  assert.equal(result.ok, true);
+  assert.equal(
+    result.snapshot,
+    ['- main "Docs" [ref=e2]:', '  - link "Learn more" [ref=e3] [cursor=pointer]:', "    - /url: /more"].join("\n"),
+  );
+});
+
+test("observe elements reports a page without interactive elements", async () => {
+  const page = createFakePage({ aria: ['- main [ref=e1]:', '  - paragraph [ref=e2]: Only prose here.'].join("\n") });
+  const session = new BrowserSession(async () => page);
+  const result = await session.observe("elements");
+  assert.equal(result.snapshot, EMPTY_PAGE_SNAPSHOT);
+});
+
+test("observe elements never echoes a typed password", async () => {
+  const page = createFakePage({
+    aria: ['- main [ref=e1]:', '  - textbox "Email" [ref=e2]: a@b.com', '  - textbox "Password" [ref=e3]: hunter2'].join("\n"),
+    matched: ["aria-ref=e2", "aria-ref=e3"],
+    passwordRefs: ["aria-ref=e3"],
+  });
+  const session = new BrowserSession(async () => page);
+  const result = await session.observe("elements");
+  assert.equal(result.snapshot, ['- main [ref=e1]:', '  - textbox "Email" [ref=e2]: a@b.com', '  - textbox "Password" [ref=e3]: ••••'].join("\n"));
+  assert.ok(!result.snapshot.includes("hunter2"));
+});
+
+test("act resolves a ref through the aria-ref selector", async () => {
+  let clicks = 0;
+  const page = createFakePage({ matched: ["aria-ref=e7"], onClick: () => { clicks += 1; } });
+  const session = new BrowserSession(async () => page);
+  const result = await session.act([step("click", { ref: "e7" })], "");
+  assert.equal(result.ok, true);
+  assert.equal(clicks, 1);
+});
+
+test("act reports a stale ref instead of clicking something else", async () => {
+  let clicks = 0;
+  const page = createFakePage({ matched: [], onClick: () => { clicks += 1; } });
+  const session = new BrowserSession(async () => page);
+  const result = await session.act([step("click", { ref: "e7" })], "");
+  assert.equal(result.ok, false);
+  assert.equal(result.error, "click failed: ref e7 is stale: the page changed since the last snapshot, take a new snapshot first");
+  assert.equal(clicks, 0);
 });

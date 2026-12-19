@@ -42,7 +42,8 @@ test("open navigates and observe elements returns refs", async () => {
   assert.equal(opened.snapshot, "");
 
   const observed = await observe("elements", undefined, 1);
-  assert.match(observed.snapshot, /^- link "Learn more" \[e\d+\]$/m);
+  // The snapshot is Playwright's aria YAML: indented nodes, refs as `[ref=e3]`.
+  assert.match(observed.snapshot, /^\s*- link "Learn more" \[ref=(?:f\d+)?e\d+\]/m);
   assert.equal(observed.markdown, "");
 });
 
@@ -64,8 +65,8 @@ test("integer sessionId isolates browser pages and rejects strings", async () =>
 test("action clicks an observed ref and always captures a screenshot", async () => {
   await open("https://example.com/", 4);
   const observed = await observe("elements", undefined, 4);
-  const ref = /\[(e\d+)\]/.exec(observed.snapshot)?.[1] ?? "";
-  assert.notEqual(ref, "");
+  const ref = /link "Learn more" \[ref=((?:f\d+)?e\d+)\]/.exec(observed.snapshot)?.[1] ?? "";
+  assert.notEqual(ref, "", observed.snapshot);
 
   const directory = await mkdtemp(path.join(os.tmpdir(), "gai-browser-"));
   const screenshotPath = path.join(directory, "action.png");
@@ -178,7 +179,7 @@ test("upload selects hidden input files and handles a chooser button by ref", as
     assert.equal(direct.ok, true, direct.error);
     assert.equal(direct.title, "one file.txt,two.txt");
     const observed = await observe("elements", undefined, 92);
-    const ref = /Choose" \[(e\d+)\]/.exec(observed.snapshot)?.[1];
+    const ref = /Choose"[^\n]*\[ref=((?:f\d+)?e\d+)\]/.exec(observed.snapshot)?.[1];
     assert.ok(ref, observed.snapshot);
     const missing = await act([{ action: "upload", ref, files: [path.join(directory, "missing.txt")] }], screenshot, 92);
     assert.equal(missing.ok, false);

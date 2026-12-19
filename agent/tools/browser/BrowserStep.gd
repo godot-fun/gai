@@ -31,7 +31,7 @@ const DIRECTION_UP := "up"
 const DIRECTION_DOWN := "down"
 
 var action: String = StringUtils.EMPTY
-## Handle printed by a snapshot, e.g. `e12`.
+## Handle printed by a snapshot, e.g. the `e12` of `[ref=e12]`.
 var ref: String = StringUtils.EMPTY
 ## Playwright selector, used when [member ref] is blank.
 var selector: String = StringUtils.EMPTY
