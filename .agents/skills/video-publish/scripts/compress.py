@@ -1,0 +1,156 @@
+"""Prepare a smaller 4K upload when the video bitrate is high.
+
+Run through default python from .dependency/manifest.json. Never use host python/py.
+Usage
+    .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video path/to/clip.mp4
+"""
+
+import argparse
+import json
+import subprocess
+import sys
+import tempfile
+from fractions import Fraction
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from common.cli_tools import resolve_ffmpeg, resolve_ffprobe
+from common.output_utils import configure_utf8_stdio
+from common.video_utils import resolve_video_file
+
+
+def target_mbps(width, height, fps, bitrate):
+    if sorted((width, height)) not in ([2160, 3840], [2160, 4096]):
+        return 0, "not_4k"
+    if fps <= 0 or bitrate <= 0:
+        return 0, "unknown_rate"
+    threshold, target = (20, 15) if fps <= 30 else (30, 25)
+    if bitrate <= threshold * 1_000_000:
+        return 0, "within_limit"
+    return target, "high_bitrate"
+
+
+def number(value):
+    try:
+        return float(Fraction(str(value)))
+    except (ValueError, ZeroDivisionError):
+        return 0.0
+
+
+def probe(ffprobe, path):
+    result = subprocess.run([ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", path],
+                            capture_output=True, check=True)
+    data = json.loads(result.stdout)
+    streams = data["streams"]
+    video = next((s for s in streams if s["codec_type"] == "video" and not s.get("disposition", {}).get("attached_pic")), None)
+    if video is None:
+        raise ValueError(f"No video stream in {path}")
+    audio = [s for s in streams if s["codec_type"] == "audio"]
+    duration = number(data["format"].get("duration")) or number(video.get("duration"))
+    bitrate = number(video.get("bit_rate"))
+    # Estimate only when other tracks can be accounted for.
+    others = [s for s in streams if s is not video]
+    if not bitrate and duration and all(number(s.get("bit_rate")) for s in others):
+        bitrate = path.stat().st_size * 8 / duration - sum(number(s["bit_rate"]) for s in others)
+    return dict(width=video["width"], height=video["height"], duration=duration,
+                fps=number(video.get("avg_frame_rate")) or number(video.get("r_frame_rate")),
+                bitrate=round(bitrate), codec=video["codec_name"], pixel=video.get("pix_fmt", ""),
+                audio=[s["codec_name"] for s in audio])
+
+
+def encode_options(info, target):
+    pixel = "p010le" if "10" in info["pixel"] else "nv12"
+    audio = "copy" if all(c in ("aac", "mp3", "ac3", "eac3", "alac") for c in info["audio"]) else "aac"
+    return ["-map", "0:V:0", "-map", "0:a?", "-c:v", "hevc_nvenc", "-preset", "p6",
+            "-rc", "vbr", "-b:v", f"{target}M", "-maxrate", f"{2 * target}M", "-pix_fmt", pixel,
+            "-fps_mode", "passthrough", "-tag:v", "hvc1", "-c:a", audio, "-movflags", "+faststart"]
+
+
+def valid_output(ffprobe, path, source, size):
+    if not path.is_file() or not 0 < path.stat().st_size < size:
+        return False
+    output = probe(ffprobe, path)
+    return (output["codec"] == "hevc" and output["duration"] > 0
+            and abs(output["duration"] - source["duration"]) < 0.5
+            and abs(output["fps"] - source["fps"]) < 0.1
+            and sorted((output["width"], output["height"])) == sorted((source["width"], source["height"]))
+            and len(output["audio"]) == len(source["audio"])
+            and ("10" not in source["pixel"] or "10" in output["pixel"]))
+
+
+def prepare(source):
+    ffmpeg = resolve_ffmpeg(Path(__file__).resolve())
+    ffprobe = resolve_ffprobe(ffmpeg)
+    info = probe(ffprobe, source)
+    stat = source.stat()
+    size = stat.st_size
+    target, reason = target_mbps(info["width"], info["height"], info["fps"], info["bitrate"])
+    report = dict(upload_path=str(source), compressed=False, reason=reason, original_size_bytes=size,
+                  fps=round(info["fps"], 3), duration=info["duration"], resolution=f"{info['width']}x{info['height']}",
+                  original_bitrate_mbps=round(info["bitrate"] / 1e6, 3), target_bitrate_mbps=target)
+    if not target:
+        return report
+    if not info["duration"]:
+        return dict(report, reason="unknown_duration")
+
+    options = encode_options(info, target)
+    output = source.parent / "video-publish" / (source.stem + ".mp4")
+    cache = output.with_suffix(".mp4.json")
+    key = [str(source), size, stat.st_mtime_ns, options]
+    try:
+        output.parent.mkdir(exist_ok=True)
+        if output.exists() or cache.exists():
+            # Do not replace an unrelated file, even if the basename matches.
+            if not cache.is_file() or output.is_symlink() or cache.is_symlink():
+                return dict(report, reason="output_conflict")
+            saved = json.loads(cache.read_text(encoding="utf-8"))
+            if not isinstance(saved, dict) or saved.get("source") != str(source):
+                return dict(report, reason="output_conflict")
+            if output.exists():
+                current = output.stat()
+                if saved.get("output") != [current.st_size, current.st_mtime_ns]:
+                    return dict(report, reason="output_modified")
+                if saved.get("key") == key and valid_output(ffprobe, output, info, size):
+                    return dict(report, compressed=True, reason="cached", upload_path=str(output), output_size_bytes=current.st_size)
+
+        with tempfile.TemporaryDirectory(dir=output.parent) as folder:
+            temp = Path(folder) / "upload.mp4"
+            subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-i", source, *options, temp], check=True, capture_output=True)
+            if not valid_output(ffprobe, temp, info, size):
+                return dict(report, reason="invalid_or_not_smaller")
+            if source.stat().st_mtime_ns != stat.st_mtime_ns:
+                raise ValueError("Source changed during encoding")
+            temp.replace(output)
+            current = output.stat()
+            metadata = dict(source=str(source), key=key, output=[current.st_size, current.st_mtime_ns])
+            cache.write_text(json.dumps(metadata), encoding="utf-8")
+        return dict(report, compressed=True, reason="encoded", upload_path=str(output), output_size_bytes=current.st_size)
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+        return dict(report, reason="compression_failed", warning=error_text(exc))
+
+
+def error_text(exc):
+    if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
+        return exc.stderr.decode("utf-8", "replace").strip()[-800:]
+    return str(exc)
+
+
+def main():
+    configure_utf8_stdio()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--video", required=True)
+    source = resolve_video_file(parser.parse_args().video)
+    if source is None:
+        return 1
+    try:
+        report = prepare(source)
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        print(error_text(exc), file=sys.stderr)
+        return 1
+    print(json.dumps(report, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

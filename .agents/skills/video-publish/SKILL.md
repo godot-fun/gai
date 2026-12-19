@@ -2,6 +2,7 @@
 name: video-publish
 description: >-
   Upload and publish videos or articles through GAI browser tools.
+  Automatically prepare smaller high-bitrate 4K videos before upload.
   Use for video-publish, 视频投稿、上传视频、发布文章、多平台分发、发布文案,
   upload-only previews, drafts or posting to B站 (Bilibili), 抖音 (Douyin),
   YouTube, Twitter/X, TikTok, 知乎 (Zhihu) or Reddit.
@@ -31,6 +32,23 @@ Include articles only when requested. Clarify ambiguous destinations before send
 - Resolve the actual local video and optional cover for each video destination. Check files exist and distinguish final renders from source clips. Ask if the selection is ambiguous. Articles can use supplied text or project material without a video.
 - Preserve supplied copy, language and formatting unless asked to adapt them. Generate missing fields from relevant subtitles, storyboard, video observations or project notes. Do not invent claims, timestamps, links or affiliations. Keep private notes, credentials and unrelated source files out of posts. No mandatory output files.
 - Use the platform's current limits, required fields and validation messages. Ask about unresolved declarations such as ownership, audience, sponsorship or synthetic media when required. Never guess them.
+
+## Prepare video once before upload
+
+For each distinct video to upload, run the bundled script once from the project root with the
+manifest Python. Skip for articles, copy-only requests, local previews or explicit original-file requests.
+
+```powershell
+.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "C:/videos/final.mp4"
+```
+
+Use the JSON `upload_path` across all compatible destinations. Never feed the result back into the script.
+For 3840×2160 or 4096×2160 (either orientation), compress above 20 Mbps at ≤30 fps to 15 Mbps,
+or above 30 Mbps at higher frame rates to 25 Mbps. Other sizes pass through.
+The HEVC NVENC p6 MP4 keeps resolution and frame rate. Compatible audio is copied.
+Keep the master. If preparation falls back to the original, report the reason and any warning.
+On nonzero exit, resolve the input error before uploading. If a site rejects HEVC, use the original
+only if accepted and authorized. Check for an existing submission first.
 
 ## Browser procedure
 
