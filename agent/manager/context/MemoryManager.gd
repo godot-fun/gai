@@ -129,17 +129,16 @@ static func update_memory(session_id: int) -> void:
 static func collect_memory_messages(messages: Array[ChatMessage]) -> Array[ChatMessage]:
 	var transcript: Array[ChatMessage] = []
 	for message: ChatMessage in messages:
-		if CompactionPrompt.is_compaction_message(message):
-			var summary := CompactionPrompt.extract_summary(CompactionPrompt.get_message_text(message))
+		# A current summary is the only wrapped user-role message, so a non-blank extraction is the match.
+		var summary := CompactionPrompt.extract_summary(CompactionPrompt.get_message_text(message))
+		if StringUtils.is_not_blank(summary):
 			transcript.append(ChatMessage.user(MemoryPrompt.build_previous_context(summary)))
 		elif message is UserChatMessage:
 			var user := message as UserChatMessage
 			var user_text := StringUtils.EMPTY
 			for part: ChatUserPart in user.parts:
 				if part is UserTextPart:
-					var slice := (part as UserTextPart).text
-					if StringUtils.is_not_blank(slice):
-						user_text += slice
+					user_text += (part as UserTextPart).text
 			if StringUtils.is_not_blank(user_text):
 				transcript.append(ChatMessage.user(user_text.strip_edges()))
 		elif message is AssistantChatMessage:

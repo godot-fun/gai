@@ -100,9 +100,7 @@ static func async_compact_session(session_id: int, auto: bool = false) -> String
 
 	while not state.summary_finished and Time.get_ticks_msec() < summary_deadline:
 		await Engine.get_main_loop().process_frame
-	if not state.summary_finished:
-		finish_compaction(session_id, false)
-		return ERROR_REQUEST
+	# A timed-out request never fills the summary, so a timeout and an empty reply share the code.
 	var summary := state.summary
 	if StringUtils.is_blank(summary):
 		finish_compaction(session_id, false)
@@ -219,35 +217,28 @@ static func find_keep_chat_entry_start(entries: Array[ChatEntry], keep_rounds: i
 # ---------------------------------------------------------------------------
 
 ## Keeps system-level context plus the newest [param keep_rounds] user rounds verbatim while dropping
-## older user, assistant, tool, and previous summary turns.
+## older user, assistant, tool, and previous summary turns. Only system messages survive from the older
+## part: current summaries are user-role messages and drop with the turns around them, while legacy
+## system-role summaries stay as ordinary system context.
 static func collect_kept_chat_messages(messages: Array[ChatMessage], keep_rounds: int = 0) -> Array[ChatMessage]:
-	var kept: Array[ChatMessage] = []
 	var keep_start := find_keep_chat_message_start(messages, keep_rounds)
-	for index in range(messages.size()):
-		var message: ChatMessage = messages[index]
-		if index >= keep_start:
-			kept.append(message)
-			continue
-		# Current summaries are user messages. Legacy system-role summaries are intentionally unsupported.
-		if CompactionPrompt.is_compaction_message(message):
-			continue
-		if not message is SystemChatMessage:
-			continue
-		kept.append(message)
+	var kept: Array[ChatMessage] = []
+	for index in range(keep_start):
+		if messages[index] is SystemChatMessage:
+			kept.append(messages[index])
+	kept.append_array(messages.slice(keep_start))
 	return kept
 
 
 ## Visible transcript counterpart of [method collect_kept_chat_messages].
 static func collect_kept_chat_entries(entries: Array[ChatEntry], keep_rounds: int = 0) -> Array[ChatEntry]:
-	var kept: Array[ChatEntry] = []
 	var keep_start := find_keep_chat_entry_start(entries, keep_rounds)
-	for index in range(entries.size()):
+	var kept: Array[ChatEntry] = []
+	for index in range(keep_start):
 		var entry: ChatEntry = entries[index]
-		if index >= keep_start:
-			kept.append(entry)
-			continue
 		if ChatEntry.is_context_kind(entry.kind) and entry.kind != ChatEntry.KIND_COMPACTION:
 			kept.append(entry)
+	kept.append_array(entries.slice(keep_start))
 	return kept
 
 
