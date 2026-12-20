@@ -152,8 +152,12 @@ static func user_message_mentioning_the_image_hides_the_preview_test() -> void:
 	var bubble := append_entry(host, create_image_entry(image_path), session.id)
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
-	assert(bubble.gallery.get_child_count() == 0)
+	assert(bubble.gallery == null)
 	assert(bubble.path_button.visible)
+	# An empty gallery must not add its VBox separation: the bubble is exactly one header tall.
+	var header_only := append_entry(host, create_image_entry(image_path + ".gone"))
+	await tree.process_frame
+	assert(bubble.size.y == header_only.size.y)
 	AgentSessionStore.delete_session(session.id)
 	teardown(host)
 	pass
@@ -192,7 +196,7 @@ static func missing_path_shows_the_header_only_test() -> void:
 	var bubble := append_entry(host, create_image_entry(missing_path))
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
-	assert(bubble.gallery.get_child_count() == 0)
+	assert(bubble.gallery == null)
 	assert(bubble.path_button.visible)
 	teardown(host)
 	pass
@@ -277,6 +281,8 @@ static func append_entry(host: Control, entry: ChatEntry, session_id: int = TEST
 
 static func visible_tiles(bubble: FileImageBubble) -> Array[TextureRect]:
 	var tiles: Array[TextureRect] = []
+	if bubble.gallery == null:
+		return tiles
 	for row: Node in bubble.gallery.get_children():
 		for child in row.get_children():
 			var tile := child as TextureRect

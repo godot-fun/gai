@@ -12,6 +12,8 @@ extends BubbleContainer
 const GALLERY_COLUMNS := 6
 
 var session_id: int = -1
+var content: VBoxContainer = null
+## Created only once an image is really previewed, so a bubble whose images are all skipped stays header-only.
 var gallery: VBoxContainer = null
 var path_button: LinkButton = null
 ## Tile per path, so a refresh only loads the images that arrived since.
@@ -26,15 +28,15 @@ func apply(p_session_id: int, entry: ChatEntry) -> void:
 	session_id = p_session_id
 	apply_panel_style(panel_color())
 
-	var vbox := VBoxContainer.new()
-	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vbox.add_theme_constant_override("separation", Margin.ma_2)
-	add_child(vbox)
+	content = VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", Margin.ma_2)
+	add_child(content)
 
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", Margin.ma_2)
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(header)
+	content.add_child(header)
 
 	var title_label := Label.new()
 	title_label.text = entry.title
@@ -51,14 +53,19 @@ func apply(p_session_id: int, entry: ChatEntry) -> void:
 		path_button = FileBubble.create_file_path_button(file_path)
 		header.add_child(path_button)
 
+	refresh(entry)
+	pass
+
+
+func ensure_gallery() -> VBoxContainer:
+	if gallery != null:
+		return gallery
 	gallery = VBoxContainer.new()
 	gallery.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gallery.add_theme_constant_override("separation", Margin.ma_2)
 	gallery.resized.connect(resize_tiles)
-	vbox.add_child(gallery)
-
-	refresh(entry)
-	pass
+	content.add_child(gallery)
+	return gallery
 
 
 ## Draws every previewable image of [param entry], keeping the tiles that are already there.
@@ -85,15 +92,20 @@ func refresh(entry: ChatEntry) -> void:
 ## Splits [param image_paths] into rows of at most [constant GALLERY_COLUMNS]. The tiles survive a rebuild, so this
 ## only moves them into their row.
 func build_rows(image_paths: Array[String]) -> void:
-	for row: Node in gallery.get_children():
+	# A skipped image never gets a tile and a tile always keeps its path, so an empty list also means no gallery
+	# exists yet and the bubble stays header-only.
+	if image_paths.is_empty():
+		return
+	var target := ensure_gallery()
+	for row: Node in target.get_children():
 		for child: Node in row.get_children():
 			row.remove_child(child)
-		gallery.remove_child(row)
+		target.remove_child(row)
 		row.queue_free()
 	for start in range(0, image_paths.size(), GALLERY_COLUMNS):
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", Margin.ma_2)
-		gallery.add_child(row)
+		target.add_child(row)
 		for index in range(start, mini(start + GALLERY_COLUMNS, image_paths.size())):
 			row.add_child(tiles[image_paths[index]])
 	resize_tiles()
@@ -146,6 +158,8 @@ func load_texture(tile: TextureRect, image_path: String) -> void:
 
 
 func resize_tiles() -> void:
+	if gallery == null:
+		return
 	# The row is as wide as the bubble actually got; the widest image tier stands in before the first layout pass.
 	var row_width := gallery.size.x if gallery.size.x > 0.0 else float(ControlSize.image_xxl)
 	for row: HBoxContainer in gallery.get_children():
