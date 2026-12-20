@@ -514,7 +514,7 @@ func live_events_and_restart_test() -> void:
 ## Read back the isolated pre-composite image with the backdrop and existing
 ## cloud hidden. Each material must supply visible pixels on both GPU paths.
 func theatre_renderer_test() -> void:
-	if DisplayServer.get_name() == "headless":
+	if OSUtils.is_headless():
 		return
 	var tree := Engine.get_main_loop() as SceneTree
 	var art := Art.new()

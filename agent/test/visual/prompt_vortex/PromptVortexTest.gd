@@ -163,7 +163,7 @@ func swapping_one_strip_preserves_the_outgoing_line_test() -> void:
 ## A fresh line starts on the old ink, the eye stays clear, and a full wall of short replies
 ## must still have visible, moving type in all four quadrants after a long run.
 func rendered_vortex_motion_and_transparency_test() -> void:
-	if DisplayServer.get_name() == "headless":
+	if OSUtils.is_headless():
 		return
 	var tree := Engine.get_main_loop() as SceneTree
 	var view := SubViewport.new()

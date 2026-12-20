@@ -32,7 +32,7 @@ func connected_layers_test() -> void:
 		var material := batch.material_override as ShaderMaterial
 		assert(material.get_shader_parameter(&"lattice") == net.atlas)
 		assert(not material.shader.code.contains("depth_test_disabled"))
-	if DisplayServer.get_name() != "headless":
+	if not OSUtils.is_headless():
 		var reachable := PackedByteArray()
 		reachable.resize(OrbGrowth.ANCHORS)
 		for i in net.HUBS:
@@ -70,7 +70,7 @@ func growth_reuses_meshes_and_retains_endpoints_test() -> void:
 	assert(net.node_instances == nodes and net.link_instances == links)
 	assert(nodes.visible_instance_count == OrbGrowth.NEURON_MAX)
 	assert(links.visible_instance_count == links.instance_count)
-	if DisplayServer.get_name() != "headless":
+	if not OSUtils.is_headless():
 		for i in net.data.size():
 			var site := nodes.get_instance_custom_data(OrbGrowth.ANCHORS + i)
 			assert(site.r != site.g and site.r < OrbGrowth.ANCHORS and site.g < OrbGrowth.ANCHORS)
@@ -735,7 +735,7 @@ func control_reset(effect: JarvisControl) -> void:
 ## Compare two draws of exactly the same moving eye. The frontal tracks,
 ## fins and lights must leave the central disk clear even in a tight spiral.
 func unobstructed_lens_test() -> void:
-	if DisplayServer.get_name() == "headless":
+	if OSUtils.is_headless():
 		return
 	var stage := await make_stage(Vector2i(480, 480))
 	var control := stage.get_child(0) as JarvisControl
@@ -781,7 +781,7 @@ func unobstructed_lens_test() -> void:
 
 ## The UI must remain visible between the solid structures, even after bloom.
 func transparent_gaps_test() -> void:
-	if DisplayServer.get_name() == "headless":
+	if OSUtils.is_headless():
 		return
 	var stage := await make_stage(Vector2i(512, 512))
 	stage.transparent_bg = true
@@ -841,7 +841,7 @@ func opaque_near_and_far_spheres_test() -> void:
 		var material := (node as GeometryInstance3D).material_override as ShaderMaterial
 		assert(material.shader.code.contains("depth_draw_opaque"))
 		assert(not material.shader.code.contains("ALPHA"))
-	if DisplayServer.get_name() != "headless":
+	if not OSUtils.is_headless():
 		orb.reactor.hide()
 		orb.rings.hide()
 		for batch: MultiMeshInstance3D in net.get_children():

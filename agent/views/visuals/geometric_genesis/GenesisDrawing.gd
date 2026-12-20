@@ -559,7 +559,7 @@ func advance() -> void:
 	draft.set_shader_parameter("owner_shape", swarm.sculpture if silk.visible else Vector4.ZERO)
 	draft.set_shader_parameter("plotting", relay.visible)
 	drafting.render_target_update_mode = SubViewport.UPDATE_ALWAYS if relay.visible or (silk.visible and slots > 0) else SubViewport.UPDATE_DISABLED
-	if not warmed and DisplayServer.get_name() != "headless":
+	if not warmed and not OSUtils.is_headless():
 		warm_surfaces()
 	queue_redraw()
 	pass

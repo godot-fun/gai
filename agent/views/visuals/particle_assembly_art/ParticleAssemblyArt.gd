@@ -229,7 +229,7 @@ var active_tools: Dictionary[String, Form] = {}
 func _ready() -> void:
 	super()
 	clip_contents = true
-	if DisplayServer.get_name() != "headless":
+	if not OSUtils.is_headless():
 		lens = Lens.new()
 		lens.mount(self)
 		lens.stage.draw.connect(on_stage_draw)
@@ -661,7 +661,7 @@ func update_satellites(delta: float) -> void:
 func _process(delta: float) -> void:
 	if not visible or (is_inside_tree() and not is_visible_in_tree()):
 		return
-	if is_inside_tree() and DisplayServer.get_name() != "headless" and get_window().mode == Window.MODE_MINIMIZED:
+	if is_inside_tree() and not OSUtils.is_headless() and get_window().mode == Window.MODE_MINIMIZED:
 		return
 	var focused := not is_inside_tree() or get_window().has_focus()
 	if lens != null:
@@ -1411,7 +1411,7 @@ func build_particles() -> void:
 	particle_material.set_shader_parameter("strand_length", STRAND_LENGTH)
 	particle_material.set_shader_parameter("point_count", PARTICLE_COUNT)
 	cloud.material = particle_material
-	if field != null and DisplayServer.get_name() != "headless":
+	if field != null and not OSUtils.is_headless():
 		dynamics = Dynamics.new()
 		dynamics.mount(paint_stage(), PARTICLE_COUNT, make_batch((PARTICLE_COUNT >> 2) * Dynamics.SEGMENTS))
 		glow = Glow.new()

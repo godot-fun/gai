@@ -53,6 +53,6 @@ func assert_logo_ai_color(texture: ImageTexture, expected: Color) -> void:
 	assert(texture != null)
 	assert(texture.get_size() == Vector2(1280, 1280))
 	# The headless dummy renderer returns the original image after ImageTexture.update().
-	var image := LogoHelper.load_logo_image() if DisplayServer.get_name() == "headless" else texture.get_image()
+	var image := LogoHelper.load_logo_image() if OSUtils.is_headless() else texture.get_image()
 	assert(image.get_pixel(300, 600).is_equal_approx(expected))
 	pass

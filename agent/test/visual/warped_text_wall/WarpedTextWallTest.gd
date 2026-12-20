@@ -18,7 +18,7 @@ static func shader_bends_glyphs_and_rows_together_test() -> void:
 ## With a single repeated character and frozen input, changing character IDs
 ## cannot fake a moving baseline. Check the actual ink mask across the sheet.
 func moving_ink_mask_test() -> void:
-	if DisplayServer.get_name() == "headless":
+	if OSUtils.is_headless():
 		return
 	var tree := Engine.get_main_loop() as SceneTree
 	var view := SubViewport.new()
@@ -253,7 +253,7 @@ func gpu_surface_enters_tree_test() -> void:
 ## Hold the fabric still and compare coverage at both ends and the midpoint.
 ## Rebuilding the atlas must not flash the new page for a frame before blending.
 func changed_text_blends_in_place_test() -> void:
-	if DisplayServer.get_name() == "headless":
+	if OSUtils.is_headless():
 		return
 	var tree := Engine.get_main_loop() as SceneTree
 	var view := SubViewport.new()

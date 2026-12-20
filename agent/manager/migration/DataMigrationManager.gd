@@ -147,7 +147,9 @@ static func finish_migration() -> String:
 ## thing in [method Agent._ready]; only the window itself is delayed, so startup carries on while it
 ## waits.
 static func bootstrap() -> void:
-	if Engine.is_editor_hint() or DisplayServer.get_name() == "headless":
+	# Only a release installation carries user data worth carrying over; a development run neither
+	# asks nor records itself.
+	if Engine.is_editor_hint() or OSUtils.is_headless() or not OSUtils.is_release():
 		return
 	# A crashed run leaves only staged copies behind, and every one of them duplicates a source that
 	# still exists, so dropping them costs a re-copy while applying them costs the migrated settings.

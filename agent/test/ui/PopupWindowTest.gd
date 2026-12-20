@@ -304,7 +304,7 @@ func PopupWindow_theme_change_test() -> void:
 
 ## The headless dummy display clamps embedded windows to 1×1, so percent sizing is only measurable with a real one.
 func has_display() -> bool:
-	return DisplayServer.get_name() != "headless"
+	return not OSUtils.is_headless()
 
 
 ## Shows a test window at a valid position. The headless dummy display is 1×1, so centering a real-sized

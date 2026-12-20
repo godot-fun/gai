@@ -217,7 +217,7 @@ func answer_finish_and_cancel_test() -> void:
 
 ## Check the production worker, viewport feedback and display shader together.
 func projection_renderer_test() -> void:
-	if DisplayServer.get_name() == "headless":
+	if OSUtils.is_headless():
 		return
 	var tree := Engine.get_main_loop() as SceneTree
 	var effect := ParticleAssemblyArt.new()

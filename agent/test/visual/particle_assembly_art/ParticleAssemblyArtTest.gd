@@ -50,7 +50,7 @@ func particle_shader_runtime_test() -> void:
 	assert(effect.field.material is ShaderMaterial)
 	assert(effect.field_material.get_shader_parameter("viewport_size") == Vector2(960.0, 540.0))
 	# Exercise real viewport dependencies as well as the headless script path.
-	if DisplayServer.get_name() != "headless":
+	if not OSUtils.is_headless():
 		effect.set_targets(ParticleAssemblyArt.Form.TREE, ParticleAssemblyArt.Form.GLOBE)
 		effect.on_agent_start(17)
 		var deadline := Time.get_ticks_msec() + 5000

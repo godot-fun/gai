@@ -136,7 +136,7 @@ static func build_gpu_context() -> String:
 		var result := OSUtils.execute(PackedStringArray(["powershell.exe", "-NoProfile", "-Command", command]), false)
 		if result.exit_code == 0:
 			video_memory_total = int(result.output.build_string().strip_edges())
-	elif OS.get_name() == "Linux":
+	elif OSUtils.is_linux():
 		# Dedicated GPUs expose their total VRAM through DRM sysfs.
 		var result := OSUtils.execute(PackedStringArray(["/bin/sh", "-c", "cat /sys/class/drm/card*/device/mem_info_vram_total 2>/dev/null | sort -nr | head -n 1"]), false)
 		if result.exit_code == 0:

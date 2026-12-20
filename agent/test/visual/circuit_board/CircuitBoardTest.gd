@@ -460,7 +460,7 @@ func transistor_ignition_sweep_test() -> void:
 		var location := placement * Vector3(0, 21, 0)
 		assert(location.distance_to(Vector3(pin.x, pin.y, pin.z)) < 0.01)
 		assert(is_equal_approx(stage.Interior.trigger(placement.origin), pin.w) and pin.w > 0 and pin.w < 1)
-		if DisplayServer.get_name() != "headless":
+		if not OSUtils.is_headless():
 			var data := gates.get_instance_custom_data(i)
 			assert(data.g > 0.9 and absf(data.r - pin.w) < 0.005)
 			assert(gates.get_instance_transform(i).is_equal_approx(placement))
