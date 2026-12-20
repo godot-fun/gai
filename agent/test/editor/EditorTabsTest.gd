@@ -635,7 +635,7 @@ static func editor_file_tree_delete_removes_selected_file_and_folder_test() -> v
 	pass
 
 
-static func editor_file_tree_lists_every_entry_test() -> void:
+static func editor_file_tree_hides_sidecars_test() -> void:
 	var root_path := FileUtils.normalize_path(ProjectSettings.globalize_path(TREE_DIR + "_ignore"))
 	DirAccess.make_dir_recursive_absolute(root_path.path_join("node_modules/pkg"))
 	DirAccess.make_dir_recursive_absolute(root_path.path_join("target/debug"))
@@ -649,8 +649,8 @@ static func editor_file_tree_lists_every_entry_test() -> void:
 	gdf.gdf_node.add_child(tree)
 	tree.reload(root_path)
 	var top := child_names(tree.get_root())
-	# Folders first, then files — every entry is listed, ignore rules and sidecars included.
-	assert(top == ["node_modules", "target", "sprite.png.import", "visible.md", "visible.md.uid"])
+	# Folders first, then files — every entry is listed except the Godot sidecars.
+	assert(top == ["node_modules", "target", "visible.md"])
 	tree.free()
 	pass
 

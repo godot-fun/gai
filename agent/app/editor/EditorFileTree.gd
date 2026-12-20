@@ -2,8 +2,8 @@ class_name EditorFileTree
 extends Tree
 
 ## Workspace file tree. Folders load their children the first time they expand.
-## Every filesystem entry is listed — no ignore rules and no sidecar filtering — so the tree
-## always mirrors the workspace folder exactly.
+## Every filesystem entry is listed — no ignore rules — except Godot `.uid` / `.import` sidecar
+## files, which stay hidden so the tree shows the workspace the user actually works in.
 
 enum MenuAction { NEW_FILE, NEW_FOLDER, COPY, PASTE, DELETE }
 enum CreateKind { FILE, FOLDER }
@@ -505,7 +505,7 @@ func populate(parent: TreeItem, dir_path: String) -> void:
 	directory.list_dir_begin()
 	var entry_name := directory.get_next()
 	while not entry_name.is_empty():
-		if entry_name != "." and entry_name != "..":
+		if entry_name != "." and entry_name != ".." and not is_sidecar(dir_path, entry_name):
 			names.append(entry_name)
 		entry_name = directory.get_next()
 	directory.list_dir_end()
@@ -513,6 +513,15 @@ func populate(parent: TreeItem, dir_path: String) -> void:
 	for entry in names:
 		add_entry(parent, dir_path, entry)
 	pass
+
+
+## Godot keeps a `.uid` file beside every script and an `.import` file beside every imported asset;
+## they belong to the engine, not to the workspace the user browses. A folder that happens to carry
+## such a suffix is still listed.
+static func is_sidecar(dir_path: String, entry_name: String) -> bool:
+	if not (entry_name.ends_with(".uid") or entry_name.ends_with(".import")):
+		return false
+	return not DirAccess.dir_exists_absolute(dir_path.path_join(entry_name))
 
 
 func add_entry(parent: TreeItem, dir_path: String, entry_name: String) -> void:
