@@ -1,34 +1,22 @@
 shader_type canvas_item;
-// One quad per rain column: the CPU only moves the quad with its falling head, while this shader
-// draws the trail glyphs, their per-row fade, the white head, and the tool highlight from the
-// shared glyph atlas built by GlyphAtlas. Normal alpha compositing keeps the glyph exactly the
-// tinted-text colour the CPU original drew; additive or premultiplied output would wash the green
-// out into a pale haze, because the mip-filtered glyph fringes would all add light.
 render_mode unshaded;
+#include "res://agent/views/visuals/matrix_rain/MatrixThunder.gdshaderinc"
+#include "res://agent/views/visuals/matrix_rain/MatrixPaper.gdshaderinc"
 
-uniform sampler2D glyph_atlas : filter_linear, repeat_disable;
+uniform sampler2D glyph_atlas : filter_linear_mipmap, repeat_disable;
 uniform float atlas_grid = 16.0;
-uniform float column_width = 22.0;
 uniform float flicker_time = 0.0;
-uniform float energy : hint_range(0.0, 2.0) = 0.0;
+uniform float energy : hint_range(0.0, 1.0) = 0.0;
 uniform float light_mode : hint_range(0.0, 1.0) = 0.0;
 
-// Matches the CPU original: a failed tool column shakes its glyphs 2.5 px sideways.
-const float JITTER_PIXELS = 2.5;
-// Original glyph clock: every 0.055 s ticks once, and each cell refreshes on its own 1/2..1/5
-// divider, so a cell changes 3.6-9 times per second.
-const float GLYPH_TICK_SECONDS = 0.055;
-// Pixel height of one trail cell, matching the CPU's 18-21 px step. Columns are narrower than a
-// cell is tall, so the horizontal sample shrinks by that ratio and the glyph keeps its shape.
-const float CELL_HEIGHT_PIXELS = 19.5;
+uniform vec4 focus;
+uniform vec4 wind;
+uniform vec4 pearl;
+varying vec3 current;
 
-varying flat float column_cells;
-varying flat float column_highlight;
-varying flat float column_seed;
-varying flat float column_state;
+varying flat vec4 trail;
+varying flat float lane;
 
-// Hash without sine: the character pick feeds it a tick counter, and sin() loses too much
-// precision on large arguments to stay well distributed.
 float hash21(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
 	p3 += dot(p3, p3.yzx + 33.33);
@@ -36,51 +24,76 @@ float hash21(vec2 p) {
 }
 
 void vertex() {
-	column_cells = INSTANCE_CUSTOM.x;
-	column_highlight = INSTANCE_CUSTOM.y;
-	column_seed = INSTANCE_CUSTOM.z;
-	column_state = INSTANCE_CUSTOM.w;
+	trail = INSTANCE_CUSTOM;
+	lane = float(INSTANCE_ID);
+	vec2 position = (MODEL_MATRIX * vec4(0.0, VERTEX.y, 0.0, 1.0)).xy;
+	vec2 d = (position - wind.xy) / max(1.0, wind.z);
+	float force = exp2(-dot(d,d) * 1.55) * wind.w;
+	float influence = 1.0 - trail.y;
+	float bend = force * (d.x + 0.62 * d.y) * wind.z * influence;
+	VERTEX.x += bend / max(length(MODEL_MATRIX[0].xy), 0.01);
+	position.x += bend;
+	float hush = focus.w * (1.0 - smoothstep(0.18, 0.40, distance(position, focus.xy) / max(focus.z, 1.0)));
+	float radius = distance(position, pearl.xy) / max(pearl.z, 1.0);
+	float glow = (1.0 - smoothstep(0.34, 1.85, radius)) * pearl.w * influence;
+	current = vec3(max(force, hush) * influence, lightning_light(position), glow);
 }
 
 void fragment() {
-	// The quad's bottom edge is the falling head (UV.y 1); older glyphs trail upward inside it.
-	// Rows count up from the head, so cell 0 is the leading glyph and the alpha ramp brightens
-	// toward it, exactly like the CPU original's row 0.
-	float row_position = (1.0 - UV.y) * column_cells;
-	float cell = floor(row_position);
-	float head = 1.0 - step(1.0, cell);
-	float fade = 1.0 - cell / max(column_cells, 1.0);
-	fade *= fade;
+	// The quad advances in whole rows. Keep the glyph identity tied to the screen
+	// while the luminous front passes continuously from one row to the next.
+	float rows = trail.x;
+	float highlight = trail.y;
+	float depth = clamp((rows - 16.0) / 24.0, 0.0, 1.0);
+	float pos = (1.0 - UV.y) * rows;
+	float row = floor(pos);
+	float distance_back = row - 1.0 + fract(trail.z);
+	float front = 1.0 - smoothstep(0.0, 1.08, abs(distance_back));
+	float age = max(distance_back, 0.0);
+	float tail = 1.0 - smoothstep(0.0, rows - 1.0, age);
+	float reveal = smoothstep(-1.0, -0.08, distance_back);
+	vec2 key = vec2(lane + 1.0, floor(trail.z) - row);
+	float noise = hash21(key);
+	// Separate clocks prevent the whole curtain from blinking on the same frame.
+	float tick = floor(flicker_time * (0.45 + 2.6 * noise) + noise * 13.0);
+	float index = floor(hash21(key + vec2(mod(tick, 256.0) * 0.71, noise * 31.0)) * atlas_grid * atlas_grid);
+	vec2 tile = vec2(mod(index, atlas_grid), floor(index / atlas_grid));
 
-	// Every glyph refreshes, each cell on its own divider of the shared 18 Hz clock, so the whole
-	// trail shimmers like the original instead of freezing between a few mutating cells.
-	float tick = floor(flicker_time / GLYPH_TICK_SECONDS);
-	float divisor = 2.0 + floor(hash21(vec2(cell, column_seed)) * 4.0);
-	float mutate_tick = mod(floor(tick / divisor), 256.0);
-	float char_index = floor(hash21(vec2(cell, mutate_tick + column_seed * 64.0)) * atlas_grid * atlas_grid);
-	vec2 atlas_cell = vec2(mod(char_index, atlas_grid), floor(char_index / atlas_grid));
-
-	float jitter = column_state > 2.5 ? sin(flicker_time * 36.0 + cell) * JITTER_PIXELS * column_highlight / column_width : 0.0;
-	// Columns are narrower than one cell is tall, so the cell samples a proportional band of the
-	// atlas *horizontally*; without it the glyph would be squeezed sideways into a tall sliver.
-	float glyph_span = clamp(column_width / CELL_HEIGHT_PIXELS, 0.45, 1.0);
-	// 1 - fract() keeps the glyph upright: the atlas cell runs top-down, the trail row bottom-up.
-	vec2 cell_uv = vec2(0.5 + (UV.x + jitter - 0.5) * glyph_span, 1.0 - fract(row_position));
-	// The sampler has no mipmaps on purpose: the cell UV wraps once per row, and a level-of-detail
-	// guess would blur whole glyphs at those seams.
-	float glyph = texture(glyph_atlas, (atlas_cell + cell_uv) / atlas_grid).a;
-	// The atlas is drawn slightly smaller than it was rasterized, so filtering spreads each stroke
-	// over a soft fringe. Re-tighten it, or the rain fades into a pale haze instead of tinted text.
-	float ink = smoothstep(0.12, 0.55, glyph);
-
-	float alpha = (0.08 + fade * 0.42) * (1.0 + energy * 0.32);
-	alpha = min(1.0, alpha + column_highlight * (0.18 + fade * 0.58));
-	alpha = mix(alpha, 0.62 + column_highlight * 0.35, head);
-
-	// The leading glyph is plain white on dark chats like the CPU original; a white head would
-	// vanish on a light chat, so there it keeps the column tint.
+	vec2 local = vec2((UV.x - 0.5) * 1.2, 0.5 - fract(pos));
+	if (trail.w > 2.5) {
+		local.x += sin(flicker_time * 36.0 + row) * 0.12 * highlight;
+	}
+	vec2 uv = local * mix(1.18, 0.98, depth);
+	// Bound both samples to this tile. Explicit LOD avoids seams where the rows wrap.
+	vec2 atlas_uv = (tile + 0.5 + clamp(uv, vec2(-0.41), vec2(0.41))) / atlas_grid;
+	float ink = smoothstep(0.06, 0.82, textureLod(glyph_atlas, atlas_uv, 0.0).a);
+	float bloom = textureLod(glyph_atlas, atlas_uv, 2.0).a;
+	float mask = 1.0 - smoothstep(0.32, 0.42, max(abs(uv.x), abs(uv.y)));
+	float wake = exp2(-age * 0.52);
+	float brightness = mix(0.36, 0.82, depth) * (0.74 + noise * 0.35);
+	float body = mix(brightness, 0.97, highlight) * (0.68 + energy * 0.27);
+	body *= tail * (0.56 + 0.44 * wake);
+	// A secondary pulse catches scattered glyphs as reasoning builds.
+	float pulse = fract(age * 0.075 + flicker_time * 0.68 + lane * 0.381966);
+	float glint = smoothstep(0.78, 1.0, 1.0 - abs(pulse * 2.0 - 1.0)) * smoothstep(0.32, 0.85, noise) * energy * tail;
+	body += glint * 0.35;
+	body *= 1.0 + 0.32 * light_mode;
+	float alpha = mix(body, 0.82 + depth * 0.18, front) * ink;
+	alpha += bloom * (0.14 + 0.48 * wake + 0.28 * highlight) * tail * (1.0 - light_mode);
+	alpha *= mask * reveal;
+	// Narrow phosphor glow around the moving tip, never a full-screen wash.
+	vec2 tip = vec2(local.x, distance_back - local.y);
+	float halo = exp2(-dot(tip, tip) * 8.0) * (0.11 + 0.14 * depth + 0.12 * highlight);
 	vec3 tint = COLOR.rgb;
-	vec3 head_tint = mix(vec3(1.0), tint, light_mode);
-	vec3 color = mix(tint, head_tint, head);
-	COLOR = vec4(color, clamp(ink * alpha, 0.0, 1.0));
+	float far_layer = (1.0 - depth) * (1.0 - highlight);
+	tint = mix(tint, tint.rbg, 0.42 * far_layer);
+	tint = mix(tint, vec3(0.69, 1.0, 0.90), glint * 0.57 * (1.0 - light_mode));
+	tint = mix(tint, vec3(0.40, 0.83, 1.0), current.y * 0.84);
+	tint = mix(tint, vec3(1.0, 0.74, 0.24) * (1.0 - light_mode * 0.46), current.z);
+	alpha *= 1.0 + current.y * 0.6;
+	vec3 core = mix(vec3(0.88, 1.0, 0.97), tint * 0.53, light_mode);
+	vec3 rgb = mix(tint, core, front * (0.25 + 0.75 * ink));
+	alpha += halo * (1.0 - light_mode) * (1.0 - smoothstep(0.44, 0.60, abs(local.x)));
+	COLOR = vec4(rgb, min(alpha, 1.0) * COLOR.a * (1.0 - 0.94 * current.x));
+	COLOR.a *= (1.0 - smoothstep(0.30, 0.92, current.z)) * ink_space(SCREEN_UV, SCREEN_PIXEL_SIZE);
 }

@@ -1,88 +1,106 @@
 # Neural Aurora
 
-## Design Intent
+A spiral galaxy in glass becomes a pearl between two fish, the heart of a phoenix, a ringed planet or a moon above a boat. The same 24,000 grains of light travel from one moving silhouette to the next. At the end they gather in the lens and burst into a final spiral.
 
-This effect presents an agent run as a digital sky waking up. It deliberately avoids drawing flowcharts, trees, or tool nodes, so it remains visually distinct from `Reasoning Tree`, `Tool Constellation`, and `Context Memory River`.
+The effect runs above chat. Empty space stays transparent. Light surfaces receive colored ink and a pearl center. A local contrast estimate softens the effect near text and other sharp details.
 
-The core visual vocabulary is:
+## Preview
 
-- The central light represents the agent's conscious core.
-- Aurora curtains represent the persistent context field.
-- Fine, high-frequency ridges represent reasoning activity and neural impulses.
-- Warm expanding waves indicate that the agent is producing user-facing content.
-- Radial electric arcs indicate that the agent is reaching outside its core to call a tool.
-- A green return wave means a tool result succeeded; red cracks mean it failed.
-- A flow reversal marks the beginning of a new turn.
-- A contracting ring followed by particle-like dissolution marks the end of the agent lifecycle.
+Open `res://agent/test/visual/neural_aurora/NeuralAuroraPreview.tscn` and press **F6**. This standalone scene drives the real effect with synthetic input. It starts with a fixed sequence for repeatable comparisons and runs continuously. It needs no agent account and never saves a visual preference.
 
-## Architectural Boundary
+| Key | Action |
+| --- | --- |
+| Space | Pause or resume |
+| Right | Jump to the next form, even while paused |
+| C | Revisit the current form with its next arrangement |
+| W | Jump to the whale over the sea |
+| B | Pause at the midpoint of this or the next crossing |
+| R | Start with a new order |
+| L | Toggle the preview theme |
+| T or F | Simulate a successful search or a failed file read |
+| Enter | Play the ending and start another run |
+| Escape | Exit |
 
-The effect consists of one full-screen `ColorRect`, one `canvas_item` shader, and one tool-name `Label`.
+While paused, jumps land in the middle of a scene. During playback they show its arrival. Add `-- --once` to stop after the next return to the aurora. Additional flags after `--` include `--light` for a light background, `--encounters` to start at the second cycle and `--whale` to start over the moonlit sea. To exercise the shared event bridge, choose **Space → Neural Aurora** in `res://agent/test/visual/VisualEffectPreview.tscn`.
 
-- `NeuralAurora.gd` listens to the `VisualEffect` lifecycle, maintains smoothed state, and uploads uniforms.
-- `NeuralAurora.gdshader` renders all large-area imagery: flow, clouds, pulses, waves, arcs, cracks, and dissolution.
-- The tool name remains a regular `Label` to preserve font quality, theme integration, scaling, and readability.
-- The shader is loaded asynchronously through `ResourceHelper.async_load()` so selecting the effect does not block the main thread. Events received during loading remain stored in controller state.
-- Do not create large node or particle graphs for clouds, neural points, or completion dust. The single-shader design is essential to the effect's stable performance and low management overhead.
+## Evolution
 
-## Event Mapping
+`AuroraScore.gd` keeps two independent shuffled lists. Each cycle shows all ten forms. Every set of six handoffs uses all six motions, and two adjacent handoffs never use the same motion. The first change begins after 3.25 seconds. Later forms have 4.0–6.2 seconds of clear viewing time followed by a 2.65–4.09 second handoff. The clock advances throughout a run, including quiet intervals without tokens or tools.
 
-| Agent event | CPU state change | Screen result |
-|---|---|---|
-| `on_agent_start` | Set `target_energy` to `0.72` with low `detail` | The center illuminates and the aurora slowly unfolds |
-| Reasoning `on_message_update` | Raise energy and detail to `1` | Flow activity increases and fine neural ridges appear |
-| Content `on_message_update` | Trigger `output_pulse` at a short interval | A warm wave expands outward from the center in a measured cadence |
-| `on_tool_execution_start` | Start `tool_pulse` and derive an angle from the tool name | An arc shoots toward the edge and the tool name appears at the top |
-| Tool success | Start `success_pulse` | A green ring flows back toward the center |
-| Tool failure | Start `failure_pulse` | Red radial cracks flash briefly |
-| `on_turn_start` | Invert `target_direction` | The entire flow field decelerates and reverses |
-| `on_agent_end` | Advance `completion` | The aurora contracts into a ring, dissolves into particles, and becomes transparent |
+| Form | Motion |
+| --- | --- |
+| Aurora | Folded sheets roll through one another around the glass. Later visits add an expanding shell and twin jets. |
+| Butterfly | Four wings and streamers follow a shared hinge. The tips trail each stroke. |
+| Lotus | Three whorls of twelve translucent petals open at different rates. |
+| Koi | Fins, scales and barbels follow two curved spines in opposite parts of the orbit. |
+| Jellyfish | A contracting bell pulls the veil and tentacles behind it. Wide windows reveal two companions. |
+| Tree | Branches with common ancestors follow the same path until they fork. Flowers open, shed sparks and sway. |
+| Planet | The sun rises over a rotating world. Its ring plane controls occlusion and the shadows on both the rings and the globe. |
+| Phoenix | The shoulders lead the wrists and thirty flight feathers. Nine tail plumes follow the ascent. |
+| Dragon | A travelling bend moves the spine, scales, ridge and claws. The whiskers follow the head as it chases the pearl. |
+| Horizon | A small boat sails past layered ridges. The moon rises and water reflects the moving sky above the shore. |
 
-## State Model
+A four-component vector carries each form's ID, local seconds, variation and patch count. During a handoff, both the departing and arriving forms keep moving. Each grain interpolates between points on those two surfaces, passing through a whirl, a radial rush, a double helix, an infinity loop, a snow crystal or three inclined orbits. The incoming clock and variation survive the handoff unchanged. Fractional frame time carries across boundaries.
 
-State falls into three categories:
+## Later visits
 
-1. Persistent state: `energy`, `detail`, and `direction`. Each uses a current/target pair and an exponential follower so transitions remain consistent across frame rates.
-2. One-shot envelopes: `output_pulse`, `success_pulse`, and `failure_pulse`. An event sets the value to `1`, after which it decays at a rate measured per second. Content pulses have a brief cooldown, preventing high-frequency stream chunks from creating a continuously bright ring.
-3. Monotonic timelines: `tool_pulse` travels from the center to the edge; `completion` advances from `0` to `1` and never reverses.
+After the first cycle the other nine forms welcome visitors. Each host rotates through two or three arrangements. The order changes with each shuffle. The score separates adjacent appearances of the same visitor and changes the first silhouette after each return to the aurora. A visit begins when the main form arrives and is over before the next crossing reaches its midpoint.
 
-`COMPLETE_SECONDS` controls the shader completion duration. `on_agent_end()` waits for that timeline after draining queued tool visuals, so changing the duration must keep the controller and shader composition aligned.
+| Visitor | Interaction |
+| --- | --- |
+| Whale | The fins and flukes follow a travelling bend in the spine. The moon sinks towards the shore and the sky dims on approach. The whale can also swim over the planet or under the jellyfish. |
+| Butterflies | Nine butterflies lift off the tree, flower, phoenix or larger butterfly. Their smaller wings beat at different rates. |
+| Shoal | Two schools of twenty follow curved paths around the flower, koi or jellyfish. The head turns along the tangent. |
+| Lanterns | Near and far paper lanterns climb at different speeds. In the seascape they lift off the far shore and cast moving reflections. |
+| Cranes | Six cranes open a corridor above the phoenix. Elsewhere a V formation crosses the tree, dragon or seascape. |
+| Comets | Seven nuclei skirt the planet, phoenix or dragon. The plasma and dust tails sample earlier positions on the same arc. |
 
-Tool events use a visual queue because real tools may finish in only a few frames. Each call owns at least `MIN_TOOL_PLAY_SECONDS`, allowing its arc head to reach the edge, followed by `TOOL_RESULT_HOLD_SECONDS` for the green return or red crack result. Tool labels remain visible throughout the call and result hold, using the accent color while running and semantic success/error colors for the result. `on_agent_end()` drains this queue before starting completion so the final tool is never cut off.
+On alternate cycles, four of the motions resolve into a new set of figures. The double helix becomes an hourglass, the infinity loop becomes a trefoil knot, the snowflake becomes a dandelion and the inclined orbits become a rotating tesseract. The whirl and the radial rush retain their direct paths.
 
-Failure is a one-way explosion rather than a persistent full-screen mask. `failure_progress` triggers a brief compressed core flash and launches many narrow streak segments with bright heads and fading tails. Their wavefront travels beyond the viewport over `FAILURE_REVEAL_SECONDS`; pixels behind each tail immediately return to the aurora, so red lines never remain parked on screen. Per-ray variation changes width, brightness, and tail length to create an irregular burst. Keep failure intensity and travel progress separate so label hold time cannot freeze the explosion.
+## Agent events
 
-## Shader Composition
+| Input | Motion |
+| --- | --- |
+| Agent starts | The rim lights up first. Light propagates from the core down the length of each sheet. |
+| Turn starts | The signed flow decelerates, crosses zero and reverses. |
+| Reasoning streams | The aurora widens. Fine strands and stars across the other forms brighten. |
+| Content streams | A gold crest travels outward across the folds. A cooldown spaces the crests 0.84 seconds apart. |
+| Message or turn finishes | The fine texture relaxes while the sheets keep moving. |
+| Tool starts | A comet leaves the glass along a tangent. A stable hash of the tool name determines which edge it approaches. |
+| Tool succeeds | The comet comes home and an emerald pulse follows the folds inward. |
+| Tool fails | The glass flashes red and groups of sparks break away at different speeds. |
+| Last session stops | Outstanding results play, the current form and grains contract and the galaxy expands into the foreground. A user stop skips the outstanding tools. An error adds a burst at the start of the contraction. |
 
-`fragment()` composes the following layers in order. Later layers may cover or intensify earlier layers:
+## Timing and sessions
 
-1. Broad domain-warped FBM clouds and aurora curtains.
-2. The central light and its energy glow.
-3. Neural ridges controlled by `detail`.
-4. Warm content-output waves.
-5. The tool arc and its travelling head.
-6. The success return wave or failure cracks.
-7. The completion ring, noise-based dust, and final transparency.
+`NeuralAurora.gd` receives lifecycle callbacks from `VisualControl`. No child registers agent event handlers. A fresh run seeds a local generator with the session ID and start time. Changing chats, starting another turn and resuming an early contraction leave the current choreography in place. Elapsed age drives the opening, the large folding cycle and the twinkle. The integral of signed velocity drives stream transport. Integrating the exponential velocity analytically keeps turn reversals consistent across frame rates.
 
-Colors are injected from `ThemeColor.accent_theme_color()`, `Colors.success`, and `Colors.error`. Derive new colors from theme tokens whenever possible; do not bake a background color for one specific theme into the shader.
+Each queued call carries its session, call ID, tool name and eventual success or failure flag. The queue releases tool content and images immediately. An early result waits for the full 1.05-second outward flight. A slow result leaves the comet at the edge. The 0.82-second result hold covers the 0.78-second spark flight. A detached session gives up its calls without disturbing another session with the same call ID.
 
-## Performance Constraints
+A generation counter invalidates outstanding completion callbacks when a run restarts. Early contraction can unwind. After the flash a new run opens from the center. The two-second closing sequence becomes transparent before the shared fade ends.
 
-- The primary costs are the number of full-screen pixels and the five-octave FBM. CPU state updates are inexpensive.
-- For a future low-quality mode, reduce the `fbm()` loop from five octaves to three or four before making other compromises.
-- Avoid additional full-screen shader passes and do not allocate objects in `_process()`.
-- All uniforms are uploaded through `set_shader_parameters()`. New visual channels should use the same synchronization point.
-- The alpha ceiling intentionally stays below `1` so the chat interface remains legible. Do not turn the effect into an opaque background.
+## Rendering
 
-## Extension Guidelines
+`AuroraField.gd` owns the private render targets and preloads the shader sources. All positions use the short side of the canvas as their unit. Portrait layouts turn the composition to follow the long axis.
 
-Use this sequence when adding a visual response to another event:
+1. `AuroraFlow.gdshader` projects three folded sheets, a tool comet and up to two sets of parametric patches. `AuroraForms.gdshaderinc` dispatches to the individual form modules. A patch that has fully dissolved needs no draw. The tree uses five strips per patch, with a zero-power gap between paths.
+2. The dust batch samples those same surfaces. Instance IDs supply stable seeds for speed, focus, scattering and brightness. `AuroraCrossing.gdshaderinc` defines the intermediate paths. The instance transforms remain fixed throughout a run. `AuroraFigures.gdshaderinc` defines the second set of spatial figures.
+3. `AuroraVisitors.gdshader` draws a separate batch of up to 40 smaller patches into the same light buffer. This batch has zero visible instances during the first cycle and in the middle of crossings. A whale can obscure the light behind its body while its filaments remain additive.
+4. `NeuralAurora.gdshader` samples the isolated light buffer at several mip levels for glow and glass reflections. `AuroraCommon.gdshaderinc` shares the lens radius, spiral equations, projection helpers and tool path. The miniature galaxy and its released stars agree on the same arm angles and inclination.
+5. `AuroraOverlay.gdshader` composites the result over the application with premultiplied alpha. A local contrast estimate attenuates the light around text and other sharp details. The underlying page is sampled on the GPU and stays there.
+6. A small viewport renders a normal themed `Label` once when its text, size or color changes. For a short name the overlay compares three baselines inside the glass and picks a clearer line when there is one. A wide name goes above the orbit and can be ellipsized. The contrast estimate cannot guarantee free space on a densely printed page.
 
-1. Add one clearly named, normalized envelope to the controller.
-2. Trigger it from the relevant lifecycle callback.
-3. Smooth or decay it in `_process()` using a frame-rate-independent formula.
-4. Upload it only through `set_shader_parameters()`.
-5. Add an independent composition layer in the shader and document it in the event table above.
-6. Add logic coverage to `agent/test/visual/unit/NeuralAuroraTest.gd`; inspect visual changes manually with the shared preview scene.
+The light buffer follows the viewport up to 8,294,400 pixels and 8,192 pixels per edge, with one scale factor for both axes. Hiding the effect suspends the stage and shrinks it to 2 × 2 pixels. The main costs are shading the visible folds, the two full-area passes and mip generation. The buffers require a real graphics backend for visual checks.
 
-The tool direction is derived from a stable hash of the tool name, so the same tool fires in approximately the same direction each time. This creates a small but useful visual memory cue and should not be replaced with per-call randomness.
+## Verification
+
+Run from the repository root. The app's WebServer initializer expects a local `web/.env` even in test scenes. On an unconfigured checkout use the repository's `web/.env.example` as the template. Preserve any existing configuration.
+
+```powershell
+godot --headless --path . res://agent/test/visual/unit/VisualUnitTest.tscn
+godot --headless --path . res://agent/test/visual/neural_aurora/NeuralAuroraIntegration.tscn
+```
+
+The unit tests cover deck coverage, handoff continuity, time steps, shader IDs, patch limits, early restarts and tool sequencing. The integration scene uses transient runtimes and synthetic events. It checks the first comet, portrait resizing, duplicate call IDs, long captions, three cycles and restart during contraction. With a graphics backend it also reads the stage at every form and handoff to check for light outside the core, and verifies the caption contains glyphs. Paired snapshots at the same time with and without visitors compare premultiplied RGB so a bright host cannot hide a missing visitor. The unit suite checks seven successive cycles for each of 128 seeds.
+
+For a rendered check, omit `--headless` from the integration command. Inspect both themes, compact and high-resolution windows, tool labels over existing text and the final fade.
