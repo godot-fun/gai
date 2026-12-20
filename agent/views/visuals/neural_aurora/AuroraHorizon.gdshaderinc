@@ -12,14 +12,28 @@ vec3 horizon(vec4 cue, float part, vec2 uv, out vec3 hue, out float power) {
 	vec3 ice = mix(vec3(0.042, 0.624, 1.0), vec3(0.414, 0.186, 1.0), s);
 	vec3 mint = vec3(0.037, 1.0, 0.656);
 	vec3 sand = vec3(1.0, 0.507, 0.152);
+	float style = float(staging) * (0.743 + 0.61 * s);
+	float arrival = scene_strength;
+	float frost = sin(style * 1.97);
+	float heat = 0.5 - 0.5 * cos(style * 2.47);
+	vec3 scarlet = mix(vec3(1.0, 0.172, 0.081), vec3(0.923, 0.163, 0.654), s);
+	ice = mix(ice, scarlet, heat * arrival);
+	mint = mix(mint, mix(sand, vec3(0.621, 0.414, 1.0), 0.5 + 0.5 * frost), heat * arrival);
+	sand = mix(sand, vec3(0.031, 0.813, 1.0), max(0.0, -frost) * arrival);
 	vec3 p;
 	float fade = 1.0 - smoothstep(0.572, 0.984, w);
 	if (part < 5.0) {
 		// Boreal curtains. The dense, sharply folded foot moves faster than the high veil.
-		float fold = x * (4.5 + 0.39 * part) + part * 1.27 - 0.417 * t;
+		// A whirl still samples the old curtains after the stage changes hands.
+		// The heading belongs to the surface itself, so use its stable seed.
+		float direction = mix(1.0, -1.0, smoothstep(0.43, 0.57, s));
+		float frequency = 4.5 + 1.91 * frost * arrival;
+		float fold = x * (frequency + 0.39 * part) + part * 1.27 - 0.417 * t * direction;
+		fold += arrival * (style * 0.71 + 1.14 * heat * sin(t * 0.496 + 0.61 * part));
 		float sway = 0.128 * sin(fold + 0.68 * cos(4.86 * x + part + t * 0.63));
 		float y = -0.157 - 0.035 * part + sway - 0.061 * w + 0.039 * cos(3.97 * fold - t * 0.297);
 		float flutter = 0.034 * sin(9.82 * x + t * 1.17 + part * 11.23);
+		y += arrival * (0.084 * frost + 0.138 * heat * x);
 		float rise = 0.269 + 0.037 * part + 0.132 * cos(fold * 2.3 + 1.1);
 		p = vec3(x * width + (flutter + 0.113 * x) * v, y - rise * v - origin.y, 0.0);
 		float teal = 0.48 + 0.51 * cos(fold - part - t * 0.27);
@@ -34,6 +48,7 @@ vec3 horizon(vec4 cue, float part, vec2 uv, out vec3 hue, out float power) {
 		float height = 0.017 + smoothstep(0.01 + 0.071 * depth, 0.45 + 0.081 * depth, w) * (0.174 - 0.019 * depth);
 		height *= 0.51 + 0.716 * ridge * ridge + 0.169 * cut;
 		height += 0.041 * (1.0 - 0.24 * depth) + 0.016 * cut;
+		height *= 1.0 + 0.39 * arrival * (heat + frost * x);
 		p = vec3(x * width, horizon_y - height * (1.0 - v) - 0.009 * (4.0 - depth), 0.0);
 		hue = mix(sand, ice, smoothstep(0.07, 0.46, w));
 		hue = mix(hue, vec3(0.137, 0.241, 0.87), 0.17 * depth);
@@ -67,10 +82,13 @@ vec3 horizon(vec4 cue, float part, vec2 uv, out vec3 hue, out float power) {
 		}
 		q = turn(0.068 * sin(t * 2.14)) * q;
 		float drift = (-0.379 + t * 0.042) * (s > 0.5 ? -1.0 : 1.0);
+		drift += 0.234 * arrival * frost;
+		q *= 1.0 + arrival * 0.39 * sin(style * 3.19 - 0.341 * t);
 		p = vec3(q + vec2(drift, horizon_y), 0.0);
 		hue = mix(vec3(1.0, 0.064, 0.018), sand, 0.72 * (1.0 - v));
 		power = 0.84;
 	}
+	p.x -= origin.x;
 	return p;
 }
 

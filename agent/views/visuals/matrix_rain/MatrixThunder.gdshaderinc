@@ -1,10 +1,20 @@
-// Tool events illuminate only a narrow band of cloud and nearest scales.
+// Tool, antler and cloud strikes share a clock and a three-entry impact buffer.
 uniform vec4 impacts[3];
 uniform vec4 storm;
 uniform bool flashing;
 
 float lightning_age(vec4 hit) {
 	return clamp((storm.w - hit.z) / 0.96, 0.0, 1.0);
+}
+
+float lightning_glow(float age) {
+	return 1.0 - smoothstep(0.04, 0.85, age);
+}
+
+// A softer return stroke runs down the same channel, then dies with the fork.
+float cloud_glow(float age) {
+	float echo = 1.0 - smoothstep(0.0, 0.18, abs(age - 0.31));
+	return min(1.0, lightning_glow(age) * (0.93 + 0.39 * echo));
 }
 
 float lightning_light(vec2 at) {

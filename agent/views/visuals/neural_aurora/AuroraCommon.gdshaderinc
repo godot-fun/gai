@@ -2,6 +2,10 @@
 // so an off-screen simulation, a paused preview and a live run follow the same paths.
 uniform vec2 extent = vec2(1.77778, 1.0);
 uniform vec2 origin;
+// A returning figure can drift through another scene at a different scale.
+uniform vec3 framing = vec3(0.0, 0.0, 1.0);
+uniform int staging;
+uniform float scene_strength;
 uniform vec4 accent_color : source_color = vec4(0.0, 0.84, 0.68, 1.0);
 uniform vec4 success_color : source_color = vec4(0.3, 0.78, 0.45, 1.0);
 uniform vec4 error_color : source_color = vec4(0.85, 0.3, 0.3, 1.0);
@@ -25,6 +29,11 @@ uniform vec4 next_act;
 uniform float transition;
 uniform int gesture;
 uniform bool alternate;
+uniform int path_id;
+
+float path_order() {
+	return 3.0 + floor(float(path_id) / 8.0);
+}
 
 const int WHIRL = 0;
 const int RUSH = 1;
@@ -32,6 +41,10 @@ const int HELIX = 2;
 const int LEMNISCATE = 3;
 const int SNOWFLAKE = 4;
 const int ORRERY = 5;
+const int WAVE = 6;
+const int FOLD = 7;
+const int CASCADE = 8;
+const int FLIGHT = 9;
 
 const int AURORA = 0;
 const int BUTTERFLY = 1;
@@ -43,6 +56,47 @@ const int PLANET = 6;
 const int PHOENIX = 7;
 const int DRAGON = 8;
 const int HORIZON = 9;
+const int PEACOCK = 10;
+const int STAG = 11;
+const int MANTA = 12;
+const int LILIUM = 13;
+const int NAUTILUS = 14;
+const int CLOCK = 15;
+const int ROSETTE = 16;
+const int RIFT = 17;
+const int BINARY = 18;
+const int PAGODA = 19;
+const int CITY = 20;
+const int BEACON = 21;
+const int ISLES = 22;
+const int ARCADES = 23;
+const int DUNES = 24;
+const int TUNDRA = 25;
+const int GROVE = 26;
+const int REEF = 27;
+const int AIRSHIP = 28;
+const int GALLEON = 29;
+const int TRAIN = 30;
+const int FRACTAL = 31;
+const int MURMURATION = 32;
+
+const int MOON = 0;
+const int GIANT = 1;
+const int ECLIPSE = 2;
+const int SISTERS = 3;
+const int STREAM = 4;
+const int NEBULA = 5;
+const int DAWN = 6;
+const int RAINBOW = 7;
+
+const int FIREWORKS = 0;
+const int METEORS = 1;
+const int PETALS = 2;
+const int STORM = 3;
+const int SNOW = 4;
+const int FIREFLIES = 5;
+const int FLOCK = 6;
+const int FOUNTAIN = 7;
 const float SHORE = 0.118;
 
 float orbit_scale() {
@@ -123,6 +177,7 @@ float heart_radius() {
 	float radius = mix(form_radius(int(act.x)), form_radius(int(next_act.x)), passage());
 	float between = 1.0 - smoothstep(0.04, 0.347, abs(transition - 0.5));
 	radius = mix(radius, (gesture == RUSH || (alternate && gesture == HELIX)) ? 0.029 : 0.058, between);
+	radius *= framing.z;
 	radius = mix(radius, max(radius, 0.121), tool_presence);
 	return max(0.001, birth * (radius - 0.011 * (1.0 - energy) + pulse) * (1.0 - closing()));
 }
@@ -132,11 +187,14 @@ float portrait_amount() {
 }
 
 float ring_tilt(vec4 cue) {
-	return -0.32 + 0.184 * sin(0.48 * cue.y + 5.6 * cue.z) - portrait_amount() * 0.97;
+	float roll = staging == 0 ? 0.0 : 0.36 + 0.523 * sin(3.71 * float(staging) + cue.z * 6.1);
+	return -0.32 + roll * scene_strength + 0.184 * sin(0.48 * cue.y + 5.6 * cue.z) - portrait_amount() * 0.97;
 }
 
 float ring_elevation(vec4 cue) {
-	return 0.298 + 0.176 * sin(0.77 * cue.y + cue.z * 4.83);
+	float sweep = sin(0.77 * cue.y + cue.z * 4.83);
+	float close = 0.341 * smoothstep(2.1, 6.1, cue.y) * float(staging % 2);
+	return 0.298 + 0.176 * sweep + close * scene_strength;
 }
 
 vec3 ring_sun(vec4 cue) {

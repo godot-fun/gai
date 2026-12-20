@@ -6,6 +6,7 @@ const DragonPath := preload("res://agent/views/visuals/matrix_rain/MatrixDragonP
 const Glimpse := preload("res://agent/views/visuals/matrix_rain/MatrixDragonGlimpse.gd")
 const Passage := DragonPath.Passage
 const STEP := 18.0
+const REASONING_BOOST := 0.24
 const BODY_STEPS := 80
 const TAIL_STEPS := 10
 const CLOUD_FEATHER := 145.0
@@ -128,14 +129,14 @@ func begin_pass() -> void:
 
 
 ## Store the projection scale in the length of each normal (zw). The same
-## packed bones can describe a crossing or a single arch in the mist.
-func spine_normals() -> void:
-	for i in spine.size():
-		var a := spine[maxi(0, i - 2)]
-		var b := spine[mini(spine.size() - 1, i + 2)]
-		var normal := Vector2(a.y - b.y, b.x - a.x).normalized() * facing * spine[i].z
-		spine[i].z = normal.x
-		spine[i].w = normal.y
+## packed bones can describe a crossing, a local arch or a more tightly wound coil.
+static func write_normals(joints: PackedVector4Array, direction: float, span: int = 2) -> void:
+	for i in joints.size():
+		var a := joints[maxi(0, i - span)]
+		var b := joints[mini(joints.size() - 1, i + span)]
+		var normal := Vector2(a.y - b.y, b.x - a.x).normalized() * direction * joints[i].z
+		joints[i].z = normal.x
+		joints[i].w = normal.y
 	pass
 
 
@@ -149,7 +150,7 @@ func pose(clock: float) -> void:
 		sway += 17.0 * cos(clock * 3.47 - u * 19.0) * u * u
 		var center := view * 0.5 + Vector2(p.x, p.y + sway) * scale
 		spine[i] = Vector4(center.x, center.y, scale, 0.0)
-	spine_normals()
+	write_normals(spine, facing)
 	var neck := spine[0]
 	head = Vector2(neck.x, neck.y)
 	var scale := Vector2(neck.z, neck.w).length()
@@ -190,7 +191,7 @@ func pose_glimpse(phase: float, departure: float) -> void:
 		glimpse.peek(spine, view, path.entry, unit, facing, phase, duration, departure)
 	else:
 		glimpse.roll(spine, STEP, view, path.entry, unit, facing, phase, departure)
-		spine_normals()
+		write_normals(spine, facing)
 	tilt = glimpse.tilt
 	detail = glimpse.detail
 	cloud_bank = glimpse.bank

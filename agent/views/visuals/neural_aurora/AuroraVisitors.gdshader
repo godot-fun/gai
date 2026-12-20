@@ -3,9 +3,11 @@ render_mode unshaded, blend_premul_alpha;
 
 #include "res://agent/views/visuals/neural_aurora/AuroraCommon.gdshaderinc"
 
-// Companion silhouettes arrive only on later visits. They draw into the same
+// Companion silhouettes share the same
 // light field as their hosts, before refraction, bloom and water reflections.
 uniform int visitor;
+uniform int backdrop;
+uniform bool whale_pair;
 uniform float visit_time;
 uniform float presence;
 uniform float span = 720.0;
@@ -49,14 +51,18 @@ void vertex() {
 	} else if (visitor == COMETS) {
 		p = falling_star(id, UV, hue, power);
 	} else {
-		p = whale(id, UV, hue, power);
+		bool calf = whale_pair && id < 19.0;
+		patch_id = mod(id, 19.0);
+		p = whale(patch_id, UV, calf, hue, power);
 	}
 	float wave = sin(PI * output_pulse) * exp(-abs(length(p) * 1.7 - 1.0 + output_pulse) * 9.5);
 	pigment = mix(hue, vec3(1.0, 0.63, 0.21), wave * 0.66);
 	intensity = power * presence * (0.81 + 0.19 * energy + 0.61 * wave);
 	float close = closing();
 	p = turn(1.92 * close) * p * (1.0 - close);
-	VERTEX = (p + origin) * span;
+	float local = smoothstep(0.71, 0.98, framing.z);
+	vec2 position = p * mix(0.857, 1.0, local) + origin * local;
+	VERTEX = (visitor == WHALE ? p : position) * span;
 }
 
 void fragment() {

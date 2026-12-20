@@ -34,6 +34,14 @@ vec3 planet_surface(vec4 cue, vec3 normal, float radius, vec3 sun) {
 	night += amber * (lava + 0.24 * exp(-ridge * 26.0)) * smoothstep(0.21, 0.64, jet);
 	vec3 dawn = vec3(1.0, 0.42, 0.163) * smoothstep(-0.31, 0.17, light) * (1.0 - smoothstep(0.13, 0.62, light));
 	vec3 world = mix(night, day, sunlight) + dawn * (0.21 + 0.75 * storm * jet);
+	if (echo_kind == ORBIT) {
+		vec2 window = normal.xy / (0.463 + 1.013 * normal.z);
+		window = turn(-0.367 * sin(0.619 * time + s * 7.11)) * window;
+		window.x += 0.129 * sin(0.973 * time + 1.731 * s);
+		vec3 mirage = recall(window + 0.027 * (cloud - 0.5) + 0.046 * (wind - 0.5));
+		float shroud = 0.391 + 0.55 * smoothstep(0.266, 0.71, storm);
+		world = mix(world, world * (0.21 + 0.19 * normal.z) + mirage * (1.83 - shroud), echo_weight * smoothstep(0.12, 0.71, normal.z));
+	}
 	world *= 1.0 - shadow;
 	world += sky * pow(1.0 - normal.z, 3.11) * (1.98 + 2.5 * light);
 	return world;

@@ -1,11 +1,16 @@
 #include "res://agent/views/visuals/neural_aurora/AuroraFigures.gdshaderinc"
 
+#include "res://agent/views/visuals/neural_aurora/AuroraChords.gdshaderinc"
+
 // Each grain has a stable address (h, phase) on a temporary structure between
 // two silhouettes. A shared clock rotates the structure while grains join and leave.
 vec2 bridge(float h, float phase, float time) {
 	float a = TAU * h;
 	float stripe = fract(phase * 7.0) - 0.5;
 	float twist = (time - 0.5) * 4.31;
+	if (gesture >= WAVE) {
+		return chord(h, phase, twist);
+	}
 	if (alternate) {
 		return figure(h, phase, twist);
 	}
@@ -75,14 +80,33 @@ vec2 crossing(vec2 a, vec2 b, float h, float phase, float u, float time) {
 	float flight = sin(PI * u);
 	vec2 point = mix(a, b, u);
 	if (gesture == WHIRL) {
-		float radius = mix(length(a), length(b), u);
-		vec2 orbit = axis(phase * TAU + 5.9 * u) * radius;
-		return turn(2.7 * flight * (0.45 + h)) * mix(point, orbit, 0.68 * flight);
+		if (alternate) {
+			float angle = TAU * floor(phase * path_order()) / path_order() + 1.15 * log(h + 0.017) - 4.31 * u;
+			return mix(point, axis(angle) * (0.039 + 0.581 * h), flight);
+		}
+		// A real disk develops even between two sparse landscapes. Stable arm
+		// coordinates keep the vortex legible while the inner arms wind faster.
+		float radius = 0.061 + 0.696 * pow(h, 0.916);
+		float forks = 2.0 + mod(path_order(), 4.0);
+		float ray = phase * forks;
+		float spread = fract(ray) - 0.5;
+		float direction = act.z < 0.5 ? -1.0 : 1.0;
+		float angle = TAU * floor(ray) / forks + direction * (3.16 * u + log(radius) * (1.51 + 1.17 * act.z));
+		angle += (0.381 + 0.141 * sin(radius * 39.1)) * spread + 0.087 * sin(19.46 * h - 4.91 * time);
+		vec2 orbit = axis(angle) * radius;
+		orbit.y *= 0.63 + 0.27 * next_act.z;
+		float tilt = 0.691 * (next_act.z - 0.5) + 1.57 * portrait_amount();
+		return mix(point, turn(tilt) * orbit, smoothstep(0.096, 0.929, flight));
 	}
 	float capture = smoothstep(0.02, 0.324, u) * (1.0 - smoothstep(0.676, 0.98, u));
 	if (gesture == RUSH) {
 		float dist = (0.069 + 1.58 * h * h) * (0.12 + 3.21 * u * u);
-		return mix(point, axis(phase * TAU + 0.06 * u) * dist, capture);
+		float angle = phase * TAU + 0.06 * u;
+		if (alternate) {
+			angle = floor(phase * path_order()) * TAU / path_order() + 3.4 * u + 0.16 * sin(6.1 * h);
+			dist = 0.069 + 1.49 * h * h * (1.076 - 0.86 * u);
+		}
+		return mix(point, axis(angle) * dist, capture);
 	}
 	return mix(point, bridge(h, phase, time), capture);
 }

@@ -4,6 +4,7 @@ extends Node
 const Score := NeuralAurora.AuroraScore
 const FIRST := -53721
 const SECOND := -53722
+const EDGE_SECONDS := 0.00000001
 
 var bridge := VisualControl.new()
 var events := AgentEvents.events
@@ -50,7 +51,7 @@ func run_scenario() -> String:
 	# process_frame fires before the controller uploads the first draw.
 	await get_tree().process_frame
 	await get_tree().process_frame
-	if effect.field.texture == null or effect.field.sheets.multimesh.visible_instance_count != 4:
+	if effect.field.texture == null or effect.field.stage.sheets.multimesh.visible_instance_count != 4:
 		return "first comet draw"
 	bridge.size = Vector2(480, 800)
 	await get_tree().process_frame
@@ -99,23 +100,50 @@ func run_scenario() -> String:
 		return "rendering suspended after fade"
 	if effect.field.stage.size != NeuralAurora.AuroraField.PARKED_SIZE:
 		return "release viewport after fade"
+	if effect.field.destination == null or effect.field.destination.size != NeuralAurora.AuroraField.PARKED_SIZE:
+		return "release second viewport after fade"
 	return ""
 
 
-## Step through three cycles with time held still during GPU readback. Finish
-## halfway through the last handoff to exercise cancellation in flight.
+## Step through more than half an hour of active time with the clocks held
+## during GPU readback. Finish halfway through the last handoff.
 func check_cycle(effect: NeuralAurora) -> String:
 	effect.set_process(false)
 	var score := effect.score
 	score.begin(10158)
-	var steps := Score.Form.size() * 3
+	var steps := 240
+	var seen := {}
+	var doors := {}
+	var echoes := {}
+	var duet := false
+	var shared := false
+	var elapsed := 0.0
 	for index in steps:
+		var form := score.shot.form
+		var first := not seen.has(form)
+		seen[form] = true
+		if first and Score.PREMIERES.has(form) and elapsed - score.arrival < Score.PREMIERES[form]:
+			return "premature appearance of %s" % Score.Form.find_key(form)
+		elapsed += score.hold + score.duration
 		bridge.size = Vector2(960, 540) if index % 2 == 0 else Vector2(480, 800)
 		effect.advance_flow(score.hold * 0.5)
 		effect.set_shader_parameters()
-		var patches := effect.field.surfaces.multimesh
-		var visitors := effect.field.visitors
-		if visitors.multimesh.visible_instance_count != Score.VISITOR_PATCHES[score.visitor]:
+		var scenery := effect.field.stage.scenery
+		if effect.field.recalling != (score.recollection != null) or effect.field.dual:
+			return "memory state at shot %d" % index
+		var new_echo := effect.field.recalling and not echoes.has(score.echo)
+		if new_echo:
+			echoes[score.echo] = true
+			var other := effect.field.destination
+			if other == null or other.size != effect.field.stage.size or other.scenery.plan != score.recollection:
+				return "missing memory at shot %d" % index
+		if scenery.plan != score.shot or effect.field.stage.crossing.visible:
+			return "inactive stage at shot %d" % score.serial
+		if scenery.events.multimesh.visible_instance_count != scenery.EVENT_COUNTS[score.shot.weather]:
+			return "weather instances at shot %d" % score.serial
+		var patches := effect.field.stage.surfaces.multimesh
+		var visitors := effect.field.stage.visitors
+		if visitors.multimesh.visible_instance_count != score.shot.visitor_count():
 			return "visitor count for form %d" % int(score.current.x)
 		if patches.visible_instance_count != int(score.current.w):
 			return "patch count at form %d" % int(score.current.x)
@@ -124,32 +152,129 @@ func check_cycle(effect: NeuralAurora) -> String:
 			var frame := effect.field.stage.get_texture().get_image()
 			if not has_emission(frame):
 				return "empty form %d" % int(score.current.x)
+			if new_echo:
+				for window: ShaderMaterial in effect.field.windows:
+					window.set_shader_parameter(&"echo_kind", Score.Echo.NONE)
+				await RenderingServer.frame_post_draw
+				var alone := effect.field.stage.get_texture().get_image()
+				for window: ShaderMaterial in effect.field.windows:
+					window.set_shader_parameter(&"echo_kind", score.echo)
+				if not visible_difference(frame, alone):
+					return "memory %s missing at shot %d" % [Score.Echo.find_key(score.echo), index]
+			var foreground: CanvasItem
+			if first:
+				if scenery.life.visible:
+					foreground = scenery.life
+				elif scenery.observatory.visible:
+					foreground = scenery.observatory
+				elif scenery.crystal.visible:
+					foreground = scenery.crystal
+				elif scenery.flock.visible:
+					foreground = scenery.flock
+				elif form in [Score.Form.TRAIN, Score.Form.GALLEON, Score.Form.AIRSHIP]:
+					foreground = scenery.voyagers
+				elif scenery.towns.visible:
+					foreground = scenery.towns
+				elif scenery.relics.visible:
+					foreground = scenery.relics
+				elif scenery.garden.visible:
+					foreground = scenery.garden
+			elif scenery.partner.visible and not duet:
+				foreground = scenery.partner
+				duet = true
+			elif score.shot.form != score.shot.setting and scenery.towns.visible and not shared:
+				foreground = scenery.towns
+				shared = true
+			if foreground != null:
+				foreground.hide()
+				await RenderingServer.frame_post_draw
+				var scene_only := effect.field.stage.get_texture().get_image()
+				foreground.show()
+				if not visible_difference(frame, scene_only):
+					return "empty foreground at shot %d for form %d" % [index, form]
 			if score.visitor != Score.Visitor.NONE:
 				visitors.hide()
 				await RenderingServer.frame_post_draw
 				var hidden := effect.field.stage.get_texture().get_image()
 				visitors.show()
 				if not visible_difference(frame, hidden):
-					return "empty visitor %d on form %d" % [score.visitor, int(score.current.x)]
+					return "empty visitor %d on form %d at shot %d" % [score.visitor, form, index]
 		var duration := score.duration
-		effect.advance_flow(score.hold + duration * 0.5)
+		# In a particle crossing the uniforms change hands exactly at halfway.
+		# Sample both sides to catch a discontinuity in geometry, tint or camera.
+		var dual := score.passage != Score.Passage.DUST
+		var epsilon := EDGE_SECONDS if not dual and DisplayServer.get_name() != "headless" else 0.0
+		effect.advance_flow(score.hold + duration * 0.5 - epsilon)
 		effect.set_shader_parameters()
 		if DisplayServer.get_name() != "headless":
 			await RenderingServer.frame_post_draw
-			if not has_emission(effect.field.stage.get_texture().get_image()):
-				return "empty bridge %d" % score.gesture
+			var midpoint := effect.field.stage.get_texture().get_image()
+			if not has_emission(midpoint):
+				return "empty bridge %d at shot %d path %d" % [score.gesture, index, score.path_id]
+			if not dual:
+				effect.advance_flow(epsilon * 2.0)
+				effect.set_shader_parameters()
+				await RenderingServer.frame_post_draw
+				if visible_difference(midpoint, effect.field.stage.get_texture().get_image()):
+					return "particle discontinuity at shot %d" % index
+		if effect.field.recalling or effect.field.dual != dual or effect.field.stage.crossing.visible == dual:
+			return "handoff visibility at shot %d" % score.serial
+		if dual:
+			var beyond := effect.field.destination
+			if beyond == null or beyond.size != effect.field.stage.size or beyond.scenery.plan != score.next_shot:
+				return "missing second scene"
+			var stage := effect.field.stage
+			if stage.motes.multimesh != beyond.motes.multimesh or scenery.flock.multimesh != beyond.scenery.flock.multimesh:
+				return "duplicated swarm buffers"
+			if stage.surfaces.multimesh == beyond.surfaces.multimesh or scenery.events.multimesh == beyond.scenery.events.multimesh:
+				return "shared mutable draw counts"
+			if DisplayServer.get_name() != "headless" and not has_emission(beyond.get_texture().get_image()):
+				return "empty destination %d" % score.serial
+		elif scenery.reveal > 0.0 or not scenery.framing.is_equal_approx(Vector3(0.0, 0.0, 1.0)):
+			return "old stage still moving the particle camera at shot %d" % index
 		if visitors.multimesh.visible_instance_count != 0:
 			return "visitor still active during handoff"
 		if index == steps - 1:
 			break
-		effect.advance_flow(duration * 0.34)
+		effect.advance_flow(duration * 0.34 - epsilon)
 		effect.set_shader_parameters()
-		if patches.visible_instance_count != int(score.incoming.w):
+		var arriving := effect.field.destination if dual else effect.field.stage
+		if arriving.surfaces.multimesh.visible_instance_count != int(score.incoming.w):
 			return "incoming patch count"
-		if effect.field.skin.get_shader_parameter("first_patch") != int(score.current.w):
+		var offset := 0 if dual else int(score.current.w)
+		if arriving.skin.get_shader_parameter("first_patch") != offset:
 			return "incoming patch offset"
+		if dual and not doors.has(score.passage):
+			doors[score.passage] = true
+			if DisplayServer.get_name() != "headless":
+				var issue := await check_door(effect)
+				if not issue.is_empty():
+					return issue
+				continue
 		effect.advance_flow(duration * 0.16)
 	effect.set_process(true)
+	if seen.size() != Score.Form.size() or doors.size() + 1 != Score.Passage.size() or echoes.size() + 1 != Score.Echo.size():
+		return "incomplete timeline"
+	if DisplayServer.get_name() != "headless" and (not duet or not shared):
+		return "missing paired composition"
+	return ""
+
+
+## Sample the very last instant on the second camera, then the first instant
+## on the main camera. They must show the same world at the same local time.
+func check_door(effect: NeuralAurora) -> String:
+	var score := effect.score
+	var door := score.passage
+	effect.advance_flow(score.hold + score.duration - EDGE_SECONDS)
+	effect.set_shader_parameters()
+	await RenderingServer.frame_post_draw
+	var before := effect.field.stage.get_texture().get_image()
+	effect.advance_flow(EDGE_SECONDS)
+	effect.set_shader_parameters()
+	await RenderingServer.frame_post_draw
+	var after := effect.field.stage.get_texture().get_image()
+	if effect.field.dual or visible_difference(before, after):
+		return "door seam %d to %s" % [door, Score.Form.find_key(score.shot.form)]
 	return ""
 
 

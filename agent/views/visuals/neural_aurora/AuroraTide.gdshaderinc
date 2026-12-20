@@ -15,10 +15,10 @@ vec3 water(vec4 cue, vec2 world, float radius, float px) {
 	vec3 reflection = textureLod(strands, uv, 0.31).rgb * 1.74;
 	reflection += textureLod(strands, uv, 2.6).rgb * 2.63;
 	reflection += textureLod(strands, uv, 4.8).rgb * 1.72;
-	vec3 amber = vec3(1.0, 0.461, 0.126);
+	vec3 amber = mix(vec3(1.0, 0.461, 0.126), daystar.rgb, scene_strength * 0.81);
 	float r = length(sky - origin);
 	float disk = 1.0 - smoothstep(radius - 0.013, radius, r);
-	float trail = exp(-abs(sky.x) / (0.018 + 0.163 * depth));
+	float trail = exp(-abs(sky.x - origin.x) / (0.018 + 0.163 * depth));
 	float glint = 0.073 + 1.84 * smoothstep(0.621, 0.87, 0.63 * chop + 0.37 * grain);
 	reflection += amber * (0.37 * disk + 1.68 * trail) * glint;
 	float sparkle = smoothstep(0.53, 0.72, 0.44 * grain + 0.29 * chop + 0.27 * swell);
@@ -27,22 +27,31 @@ vec3 water(vec4 cue, vec2 world, float radius, float px) {
 	float far = 1.0 - smoothstep(0.108, 0.389, depth);
 	reflection *= wash * far;
 	reflection += amber * (0.24 + 0.67 * swell) * exp(-depth / max(px, 0.0024));
-	return reflection * (1.0 - smoothstep(0.287, 0.873, abs(world.x)));
+	reflection *= 1.0 - smoothstep(0.287, 0.873, abs(world.x));
+	if (echo_kind == UNDERCURRENT) {
+		reflection = beneath(reflection, world, depth, displacement, t);
+	}
+	return reflection;
 }
 
 vec3 moonrise(vec4 cue, vec2 world, float radius, float z, float px, vec3 incident) {
 	vec2 p = world - origin;
 	float d = length(p) - radius;
-	vec3 peach = vec3(1.0, 0.532, 0.271);
+	vec3 peach = mix(vec3(1.0, 0.532, 0.271), jewel.rgb, scene_strength * 0.57);
 	vec3 pale = vec3(1.0, 0.867, 0.631);
 	float dusk = smoothstep(2.73, 6.81, cue.y);
+	if (staging % 3 == 1) {
+		dusk = 1.0 - dusk;
+	} else if (staging % 3 == 2) {
+		dusk *= 0.346 + 0.472 * cue.z;
+	}
 	vec3 sky = incident;
 	if (d < px) {
 		vec3 n = vec3(p / radius, z);
 		vec2 s = n.xy * 4.16 + n.z * 0.63 + 4.1 * cue.z;
 		float craters = turbulence(s + 0.79 * turbulence(s * 4.7));
 		float fields = turbulence(s * 6.1 + craters);
-		float day = dot(n, normalize(vec3(-0.83, -0.41, 0.87 - 1.61 * dusk)));
+		float day = dot(n, normalize(vec3(-0.83 * mirror_x(), -0.41, 0.87 - 1.61 * dusk)));
 		vec3 stone = mix(vec3(0.11, 0.21, 0.61), pale, smoothstep(-0.097, 0.25, day));
 		float luster = 0.33 * fields + 0.78 * smoothstep(0.14, 0.66, craters);
 		vec3 moon = stone * (0.057 + 2.84 * smoothstep(-0.162, 0.26, day)) * luster;

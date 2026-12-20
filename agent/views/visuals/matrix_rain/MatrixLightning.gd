@@ -1,10 +1,14 @@
 extends MultiMeshInstance2D
 
-## Each of the last three tool events lights the surrounding rain and scales.
+signal struck(slot: int)
+signal cleared
+
+## Keep the three latest tool, antler or cloud strikes and share them with the rain.
 const BOLT_SHADER := preload("res://agent/views/visuals/matrix_rain/MatrixLightning.gdshader")
 const LIFE := 0.96
 const CAPACITY := 3
 const THUNDER := 4
+const CLOUD := 5
 var impacts := PackedVector4Array()
 var next := 0
 var until := -1.0
@@ -30,13 +34,15 @@ func _init(quad: Mesh, rain: ShaderMaterial) -> void:
 
 
 func strike(at: Vector2, time: float, state: int) -> void:
-	impacts[next] = Vector4(at.x, at.y, time, state)
+	var slot := next
+	impacts[slot] = Vector4(at.x, at.y, time, state)
 	next = (next + 1) % CAPACITY
 	until = time + LIFE
 	visible = true
 	publish_impacts()
 	for layer in receivers:
 		layer.set_shader_parameter("flashing", true)
+	struck.emit(slot)
 	pass
 
 
@@ -52,6 +58,7 @@ func clear() -> void:
 	impacts.fill(Vector4.ZERO)
 	for layer in receivers:
 		layer.set_shader_parameter("flashing", false)
+	cleared.emit()
 	pass
 
 

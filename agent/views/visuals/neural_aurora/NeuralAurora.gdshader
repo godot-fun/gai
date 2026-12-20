@@ -3,6 +3,9 @@ render_mode unshaded, blend_disabled;
 
 #include "res://agent/views/visuals/neural_aurora/AuroraCommon.gdshaderinc"
 
+#include "res://agent/views/visuals/neural_aurora/AuroraWorld.gdshaderinc"
+#include "res://agent/views/visuals/neural_aurora/AuroraReprise.gdshaderinc"
+
 // This screen is the private transparent flow viewport. Only the light emitted by the
 // sheets and motes contributes to bloom or to the image reflected inside the glass.
 uniform sampler2D strands : hint_screen_texture, repeat_disable, filter_linear_mipmap;
@@ -29,15 +32,26 @@ vec3 flare(vec2 p, float size, vec3 hue) {
 
 #include "res://agent/views/visuals/neural_aurora/AuroraTide.gdshaderinc"
 
+#include "res://agent/views/visuals/neural_aurora/AuroraLake.gdshaderinc"
+
 vec3 starlight(vec2 uv, vec2 p, float t, float mip_bias) {
 	vec3 sharp = textureLod(strands, uv, 0.0).rgb;
 	vec3 glow = textureLod(strands, uv, 1.7 + mip_bias).rgb * 0.66;
 	glow += textureLod(strands, uv, 3.1 + mip_bias).rgb * 0.72;
 	glow += textureLod(strands, uv, 4.7 + mip_bias).rgb * 0.91;
 	glow += textureLod(strands, uv, 6.3 + mip_bias).rgb * 0.75;
+	// A continuous sky already has its own clouds and luminous solids.
+	// Reserve the swirling haze for sparse, much brighter strands.
+	float scenic = voyage.w * (subject >= PEACOCK ? 1.0 : 0.76);
+	if (scenic >= 0.999) {
+		return sharp * 3.56 + glow * (0.19 + 0.27 * smoothstep(0.31, 1.12, peak(glow)));
+	}
 	float cloud = turbulence(p * 5.6 + t * 0.034);
 	float vapor = turbulence(turn(length(p) * 4.0) * p * 12.0 + cloud * 2.0 + vec2(t * 0.08, 0.0));
-	return sharp * 2.27 + glow * (0.43 + vapor * vapor * 4.18);
+	float haze = 0.43 + vapor * vapor * 4.18;
+	float detail_glow = 0.19 + 0.27 * smoothstep(0.31, 1.12, peak(glow));
+	float mix_sky = scenic * (subject >= PEACOCK ? 1.0 : 1.0 - smoothstep(0.046, 0.21, peak(glow)));
+	return sharp * mix(2.27, 3.56, mix_sky) + glow * mix(haze, detail_glow, mix_sky);
 }
 
 // Logarithmic arms in a tilted plane, foreshortened by the curved surface of the bead.
@@ -133,6 +147,29 @@ vec4 develop(vec3 light, float shadow, float z) {
 	return vec4(c / max(0.001, alpha), min(alpha, 0.97));
 }
 
+#include "res://agent/views/visuals/neural_aurora/AuroraPassages.gdshaderinc"
+#include "res://agent/views/visuals/neural_aurora/AuroraGem.gdshaderinc"
+
+// The reflected filaments come into focus only where the wings have
+// assembled. The two moving fronts pick up a soft rim before they scatter.
+vec3 illuminate_imprint(vec3 light, vec2 p) {
+	vec2 times = imprint_times(p);
+	float focus = smoothstep(-0.017, 0.052, voyage.y - times.x);
+	focus *= 1.0 - smoothstep(-0.046, 0.032, voyage.y - times.y);
+	if (focus <= 0.0) { return light; }
+	vec3 color = recall(p);
+	float value = peak(color);
+	float silhouette = smoothstep(0.061, 0.376, value);
+	float density = smoothstep(0.013, 0.146, peak(light));
+	float veil = echo_weight * imprint_aperture(p);
+	float silk = focus * veil;
+	float edge = 4.0 * focus * (1.0 - focus);
+	light *= 1.0 - silk * (0.417 - 0.24 * silhouette);
+	light += color * (0.215 + 0.398 * silhouette + 0.28 * density) * silk / (1.0 + 0.415 * value);
+	light += mix(color, daystar.rgb * value, 0.41) * edge * veil * 0.59 / (1.0 + 0.81 * value);
+	return light;
+}
+
 void fragment() {
 	vec2 world = (UV - 0.5) * extent;
 	vec2 p = world - origin;
@@ -142,11 +179,21 @@ void fragment() {
 	float radius = heart_radius();
 	float d = r - radius;
 	float open = smoothstep(0.0, 0.42, age) * (1.0 - smoothstep(0.43, 0.59, completion));
+	if (int(transition <= 0.5 ? act.x : next_act.x) >= PEACOCK) {
+		open *= 1.0 - voyage.w * (1.0 - tool_presence);
+	}
+	if (gesture >= WAVE || (alternate && gesture <= RUSH)) {
+		float middle = 1.0 - smoothstep(0.073, 0.351, abs(transition - 0.5));
+		open *= 1.0 - middle * (1.0 - tool_presence);
+	}
 	float z = sqrt(max(0.0, 1.0 - (r * r) / (radius * radius)));
 	vec3 light = starlight(SCREEN_UV, p, t, max(-0.65, log2(1.0 / (px * 760.0))));
 	vec4 world_cue = int(act.x) == PLANET ? act : next_act;
 	float planet = int(world_cue.x) == PLANET ? 1.0 - smoothstep(0.033, 0.429, int(act.x) == PLANET ? transition : 1.0 - transition) : 0.0;
 	planet *= 1.0 - smoothstep(0.0, 0.49, completion);
+	if (echo_kind == IMPRINT) {
+		light = illuminate_imprint(light, world);
+	}
 	vec3 incident = light;
 	if (d < 0.28 && open > 0.0 && planet < 1.0) {
 		float angle = atan(p.y, p.x + 0.000001);
@@ -174,11 +221,11 @@ void fragment() {
 		}
 		light += corona(n, angle, d, px, t, iris) * open;
 	}
-	vec2 sun = radius * axis(3.9 + 0.55 * sin(t * 0.46));
+	vec2 rim_star = radius * axis(3.9 + 0.55 * sin(t * 0.46));
 	float room = 1.0 - (1.0 - smoothstep(0.06, 0.115, r)) * tool_presence;
 	vec3 rising = mix(rim_color(act, 0.0), rim_color(next_act, 0.0), passage());
 	vec3 setting = mix(rim_color(act, 1.0), rim_color(next_act, 1.0), passage());
-	light += (flare(p - sun, 1.38, rising) + flare(p + sun, 0.71, setting)) * open * room;
+	light += (flare(p - rim_star, 1.38, rising) + flare(p + rim_star, 0.71, setting)) * open * room;
 	if (planet > 0.0 && d < 0.56) {
 		light = mix(light, planet_light(world_cue, p, radius, z, px, incident), planet);
 	}
@@ -190,6 +237,15 @@ void fragment() {
 		if (tide > 0.0) {
 			light = mix(light, moonrise(landscape, world, radius, z, px, incident), tide);
 		}
+	}
+	if (lake() && voyage.w > 0.0 && world.y > shoreline() - px) {
+		float depth = world.y - shoreline();
+		float reflectance = smoothstep(-px, px, depth) * voyage.w;
+		reflectance *= 1.0 - tool_presence * (1.0 - smoothstep(0.11, 0.18, r));
+		light = mix(light, lake_color(world, depth, px), reflectance);
+	}
+	if (echo_kind == GEM) {
+		light = crystal_window(light, world, voyage.x, px);
 	}
 	// Two depth planes drift at different rates. Deflection is strongest near the rim.
 	vec2 parallax = vec2(sin(age * 0.071), cos(age * 0.093)) * 0.013;
@@ -217,6 +273,12 @@ void fragment() {
 		light += galaxy(p, release_scale(), t, 1.0) * release * 0.61;
 	}
 	float shadow = (1.0 - smoothstep(-px, 0.008, d)) * open;
+	// A subtle film curve keeps coloured shadows saturated against a grey page.
+	float black = min(light.r, min(light.b, light.g));
+	light = max(vec3(0.0), light - 0.43 * black * voyage.w * (1.0 - smoothstep(0.4, 2.1, black)));
 	COLOR = develop(light, shadow, z);
 	COLOR.a *= 1.0 - smoothstep(0.81, 1.0, completion);
+	if (portal > 0) {
+		COLOR = crossing_light(COLOR, world, px);
+	}
 }

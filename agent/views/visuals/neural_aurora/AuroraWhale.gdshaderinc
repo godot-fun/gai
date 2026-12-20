@@ -6,8 +6,8 @@ vec2 whale_spine(float u, float beat) {
 	return vec2(0.827 * (u - 0.52), -0.035 * sin(PI * u) + 0.093 * tail * stroke);
 }
 
-vec2 whale(float part, vec2 uv, out vec3 hue, out float power) {
-	float t = visit_time;
+vec2 whale(float part, vec2 uv, bool calf, out vec3 hue, out float power) {
+	float t = visit_time * (calf ? 1.23 : 1.0);
 	float s = act.z;
 	float u = uv.x;
 	float v = 2.0 * uv.y - 1.0;
@@ -83,6 +83,36 @@ vec2 whale(float part, vec2 uv, out vec3 hue, out float power) {
 	float width = min(extent.x * 0.667, 1.0);
 	float drift = 0.426 - 0.158 * t;
 	float tilt = 0.29 * cos(0.55 * t + 0.15);
+	if (staging % 3 == 1) {
+		tilt += 0.356 * sin(t * 0.91 - 0.4);
+		lift = 0.51 + 0.47 * sin(t * 1.1 - 0.74);
+		drift = 0.743 - 0.196 * t;
+		width *= 0.83;
+		hue = mix(hue, hue.bgr, 0.71);
+	} else if (staging % 3 == 2) {
+		tilt -= 0.243 * cos(t * 1.41);
+		width *= 0.53 + 0.41 * smoothstep(0.48, 4.7, t);
+		drift += 0.13 * sin(0.71 * t + 0.81);
+		hue = mix(hue, hue.rbg, 0.47);
+	}
+	if (whale_pair) {
+		float phase = sin(visit_time * 0.713 - 0.67);
+		float side = act.z < 0.5 ? 1.0 : -1.0;
+		float slide = 0.59 - 0.157 * visit_time;
+		vec2 path = vec2(slide * width, -0.167 - 0.072 * phase);
+		float bank = 0.421 * cos(0.713 * visit_time - 0.67);
+		if (calf) {
+			float swim = sin(visit_time * 1.27 - 0.227);
+			path += vec2((0.342 + 0.148 * swim) * width, -0.119 + 0.046 * swim);
+			path.y = max(path.y, -0.35 * extent.y);
+			bank -= 0.236 * cos(visit_time * 1.27);
+			hue = mix(hue.bgr, pearl, 0.44);
+			power *= smoothstep(0.38, 1.69, visit_time);
+		}
+		p = path + turn(bank) * p * width * (calf ? 0.373 : 0.762);
+		p.x *= side;
+		return p;
+	}
 	p = turn(tilt) * p * width;
 	if (sea) {
 		p += vec2(drift * width, -0.126 - 0.122 * lift);
@@ -90,13 +120,13 @@ vec2 whale(float part, vec2 uv, out vec3 hue, out float power) {
 		float near = 0.82 - 0.21 * sin(t * 0.82);
 		vec2 sky = vec2(drift * width, -0.201 - 0.033 * lift);
 		if (int(act.x) == MEDUSA) {
-			sky.y = 0.183 + 0.034 * lift;
+			sky.y = backdrop == CITY ? 0.026 - 0.021 * lift : 0.183 + 0.034 * lift;
 			near *= 0.89;
 		}
 		p = p * near + sky;
 	}
 	p.x *= s > 0.5 ? 1.0 : -1.0;
-	return p - origin;
+	return p;
 }
 
 float whale_stars(vec2 p) {

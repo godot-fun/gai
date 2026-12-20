@@ -76,15 +76,9 @@ vec2 stream(vec2 coord, float band, float t, out vec3 hue, out float power) {
 	return turn(-wave * 0.04) * p.xy * size;
 }
 
-vec2 dust_position(vec4 cue, vec2 seed, float phase, float speed, float side, float grit, out vec3 hue, out float power) {
+// XY is a point on the selected patch. Z is the patch index.
+vec3 dust_uv(vec4 cue, float phase, float speed, float side, float grit, float k, float v) {
 	float t = flow_time * 0.62;
-	float v = hash21(seed + 0.12) - 0.5;
-	float k = hash21(seed + 26.0);
-	if (int(cue.x) == AURORA) {
-		float band = floor(k * 3.0) - 1.0;
-		float u = fract(phase - t * (0.053 + 0.05 * speed));
-		return stream(vec2(side * u, v * (0.2 + 0.88 * grit)), band, t, hue, power);
-	}
 	float part = floor(k * cue.w);
 	if (int(cue.x) == BUTTERFLY && k < 0.94) {
 		part = floor(k * (4.0 / 0.94));
@@ -120,8 +114,37 @@ vec2 dust_position(vec4 cue, vec2 seed, float phase, float speed, float side, fl
 		u = grit < 0.15 ? fract(phase + cue.y * 0.28) : 0.68 + 0.32 * sqrt(phase);
 		v = (floor(5.0 * (v + 0.5)) + 0.4375) / 5.0 - 0.5;
 	}
-	vec3 p = surface(cue, part, vec2(u, v + 0.5), hue, power);
-	if (foliage) {
+	return vec3(u, v + 0.5, part);
+}
+
+vec2 sample_position(vec4 cue, vec3 patch_uv, vec2 seed, float phase, float speed, float side, float grit, out vec3 hue, out float power) {
+	float t = flow_time * 0.62;
+	float v = hash21(seed + 0.12) - 0.5;
+	float k = hash21(seed + 26.0);
+	if (int(cue.x) >= PEACOCK) {
+		// Suspended dust at different distances. Use the same stable grain
+		// addresses as the sculptures, so a landscape can itself take flight.
+		float depth = 0.41 + 0.59 * grit;
+		vec2 location = vec2(phase, 0.5 + v) - vec2(0.5);
+		location.y -= (speed - 0.09) * cue.y * 0.016;
+		location.x += 0.018 * sin(cue.y * 0.73 + phase * 26.0 + 4.19 * speed);
+		hue = mix(vec3(0.145, 0.7, 1.0), vec3(1.0, 0.6, 0.18), k);
+		power = 0.008 + 0.217 * pow(k, 8.0);
+		return location * (extent + 0.47) / (0.67 + depth * 0.36);
+	}
+	if (int(cue.x) == AURORA) {
+		float band = floor(k * 3.0) - 1.0;
+		float u = fract(phase - t * (0.053 + 0.05 * speed));
+		return stream(vec2(side * u, v * (0.2 + 0.88 * grit)), band, t, hue, power);
+	}
+	vec3 uv = surfaces ? patch_uv : dust_uv(cue, phase, speed, side, grit, k, v);
+	vec3 p = surface(cue, uv.z, uv.xy, hue, power);
+	if (surfaces) {
+		illuminate(p.xy, hue, power);
+		return p.xy;
+	}
+	float u = uv.x;
+	if (int(cue.x) == TREE && uv.z < 38.0) {
 		float lift = 0.031 + 0.092 * pow(grit, 3.0);
 		vec2 offset = axis(hash21(seed + 11.0) * TAU + age * 0.62) * lift * hash21(seed + 16.9);
 		float fall = max(0.0, cue.y - 5.38 - 3.73 * hash21(seed + 7.15));
@@ -146,7 +169,7 @@ vec2 dust_position(vec4 cue, vec2 seed, float phase, float speed, float side, fl
 // both ends of the stream have zero intensity.
 void vertex() {
 	float t = flow_time * 0.62;
-	if (particles) {
+	if (particles || surfaces) {
 		float i = float(INSTANCE_ID);
 		vec2 seed = vec2(mod(i, 113.0), floor(i / 113.0));
 		float h = hash21(seed + 3.0);
@@ -155,133 +178,179 @@ void vertex() {
 		float v = hash21(seed + 0.12) - 0.5;
 		float grit = hash21(seed + 12.0);
 		float side = h > 0.5 ? 1.0 : -1.0;
-		vec3 hue;
-		float power;
-		vec2 point = dust_position(act, seed, phase, j, side, grit, hue, power);
-		vec2 scatter = vec2(hash21(seed + 8.1), hash21(seed + 13.32)) - 0.5;
-		vec2 streak_velocity = vec2(0.0);
-		if (transition > 0.0) {
-			float stagger = gesture == WHIRL ? 0.38 : (alternate && gesture >= HELIX ? 0.087 : 0.157);
-			float delay = stagger * hash21(seed + 17.2);
-			float mix_t = smoothstep(delay, 1.0 - stagger + delay, transition);
-			vec3 destination;
-			float weight;
-			vec2 b = dust_position(next_act, seed, phase, j, side, grit, destination, weight);
-			vec2 dust_origin = point;
-			point = crossing(dust_origin, b, h, phase, mix_t, transition);
-			hue = mix(hue, destination, mix_t);
-			float flight = max(0.0, sin(PI * mix_t));
-			streak_velocity = (crossing(dust_origin, b, h, phase, mix_t + 0.01, transition + 0.006) - point) * flight;
-			power = mix(power, weight, mix_t);
-			float light = 0.205 + 0.38 * j;
-			if (gesture >= HELIX) {
-				float focus = smoothstep(0.54, 0.931, flight);
-				vec3 cold = mix(COLD, vec3(0.52, 0.17, 1.0), next_act.z);
-				vec3 filament = mix(cold, vec3(1.0, 0.48, 0.116), smoothstep(0.33, 0.68, phase));
-				if (gesture == SNOWFLAKE) {
-					filament = mix(vec3(0.031, 0.55, 1.0), vec3(0.55, 0.91, 1.0), phase);
-				}
-				if (alternate) {
-					filament = figure_color(h, phase);
-					light += 0.173 * focus;
-				}
-				hue = mix(hue, filament, 0.87 * focus);
-				power = mix(power, 0.24, focus);
-				light += focus * (0.186 + 0.44 * pow(0.5 + 0.5 * cos(19.2 * h - age * 3.4), 5.0));
-			} else if (gesture == RUSH) {
-				light += 0.91 * flight;
-				streak_velocity *= 2.54;
+		vec3 hue = vec3(0.0);
+		float power = 0.0;
+		vec2 point = vec2(0.0);
+		vec3 destination = vec3(0.0);
+		float weight = 0.0;
+		vec2 b = vec2(0.0);
+		// The skin uses one sample. A grain needs a second one only in transit.
+		// Keep one dynamic call site so the GL compiler inlines the collection
+		// of animated surfaces once across all three uses.
+		int samples = particles && transition > 0.0 ? 2 : 1;
+		float patch_id = float(INSTANCE_ID + first_patch);
+		bool arrive = surfaces && patch_id >= act.w;
+		vec3 patch_uv = vec3(UV, arrive ? patch_id - act.w : patch_id);
+		for (int endpoint = 0; endpoint < samples; endpoint++) {
+			vec4 cue = arrive || endpoint != 0 ? next_act : act;
+			vec3 dye;
+			float amount;
+			vec2 position = sample_position(cue, patch_uv, seed, phase, j, side, grit, dye, amount);
+			if (endpoint == 0) {
+				hue = dye;
+				power = amount;
+				point = position;
+			} else {
+				destination = dye;
+				weight = amount;
+				b = position * framing.z;
 			}
-			power += flight * light;
 		}
-		float burst = nova_time();
-		if (burst > 0.0 && burst < 1.0 && j > 0.51) {
-			float intensity = smoothstep(0.0, 0.13, burst) * (1.0 - smoothstep(0.32, 1.0, burst));
-			float angle = phase * TAU + 0.069 * cos(52.0 * phase + 3.8 * burst);
-			float radius = nova_radius(burst) * (0.65 + 0.39 * h) + 0.154 * grit * grit * burst;
-			vec2 ray = axis(angle);
-			// Extinguish the outgoing grains before returning them to the stream.
-			float launch = smoothstep(0.0, 0.13, burst) * (1.0 - smoothstep(0.743, 0.793, burst));
-			point = mix(point, ray * radius, launch);
-			hue = mix(hue, mix(COLD, WARM, smoothstep(-0.61, 0.65, sin(2.0 * angle + 7.13 * act.z))), intensity);
-			power = mix(power, 0.57 + 0.81 * pow(h, 4.0), launch);
-			power *= 1.0 - smoothstep(0.31, 0.729, burst) + smoothstep(0.794, 1.0, burst);
-			streak_velocity = ray * intensity * 0.057 * (1.0 - burst);
-		}
-		float spray = gesture < HELIX ? 1.0 : mix(alternate ? 0.129 : 0.53, 1.0, smoothstep(0.08, 0.21, abs(transition - 0.5)));
-		point += scatter * spray * (0.009 + 0.34 * pow(grit, 5.0)) * (0.55 + phase);
-		// Collapse after the handoff so stopping mid-flight also gathers the
-		// bridge. Collapse before event overrides so failure sparks can escape.
-		point = fold_away(point, closing());
-		power *= 1.0 - smoothstep(0.18, 0.5, completion);
-		float defocus = smoothstep(0.9, 1.0, grit);
-		float size = 0.27 + 1.48 * pow(j, 8.0);
-		float radius = max(1.4, span * 0.0036 * size) + span * 0.0055 * defocus;
-		float flicker = 0.61 + 0.39 * sin(age * (0.84 + h * 1.86) + phase * 365.5);
-		power *= (0.16 + 0.66 * size) * flicker * (1.0 - defocus * 0.85) * (0.41 + 0.59 * detail);
-		hue = mix(hue, vec3(1.0, 0.98, 0.91), 0.41 * j);
+		if (surfaces) {
+			layer = patch_id;
+			float travel = arrive ? transition - 1.0 : transition;
+			vec2 p = dissolve(point, UV.x, travel);
+			VERTEX = fold_away(p, closing()) * framing.z * span;
+			tint = hue;
+			strength = power * skin_visibility(UV.x, travel) * (1.0 - smoothstep(0.18, 0.55, completion));
+		} else {
+			point *= framing.z;
+			vec2 scatter = vec2(hash21(seed + 8.1), hash21(seed + 13.32)) - 0.5;
+			vec2 streak_velocity = vec2(0.0);
+			if (transition > 0.0) {
+				float stagger = gesture == WHIRL ? 0.38 : (alternate && gesture >= HELIX ? 0.087 : 0.157);
+				float delay = stagger * hash21(seed + 17.2);
+				float mix_t = smoothstep(delay, 1.0 - stagger + delay, transition);
+				vec2 dust_origin = point;
+				// Both samples use the same gesture. The streak lies along the
+				// difference between the current and slightly advanced poses.
+				vec2 ahead = vec2(0.0);
+				for (int tick = 0; tick < samples; tick++) {
+					vec2 sample_at = crossing(dust_origin, b, h, phase,
+							mix_t + 0.01 * float(tick), transition + 0.006 * float(tick));
+					if (tick == 0) {
+						point = sample_at;
+					} else {
+						ahead = sample_at;
+					}
+				}
+				hue = mix(hue, destination, mix_t);
+				float flight = max(0.0, sin(PI * mix_t));
+				streak_velocity = (ahead - point) * flight;
+				power = mix(power, weight, mix_t);
+				float light = 0.296 + 0.52 * j;
+				if (gesture == WHIRL && alternate) {
+					hue = mix(hue, mix(vec3(1.0, 0.126, 0.031), COLD, phase), flight);
+					light += 0.42 * flight;
+				} else if (gesture == WHIRL) {
+					float jet = 0.5 + 0.5 * sin(TAU * (phase + h) + act.z * 3.67);
+					vec3 ice = mix(COLD, vec3(0.29, 0.107, 1.0), act.z);
+					hue = mix(hue, mix(ice, vec3(1.0, 0.418, 0.106), jet), flight);
+					light += (0.79 + 0.364 * j) * flight;
+				}
+				if (gesture >= HELIX) {
+					float focus = smoothstep(0.54, 0.931, flight);
+					vec3 cold = mix(COLD, vec3(0.52, 0.17, 1.0), next_act.z);
+					vec3 filament = mix(cold, vec3(1.0, 0.48, 0.116), smoothstep(0.33, 0.68, phase));
+					if (gesture == SNOWFLAKE) {
+						filament = mix(vec3(0.031, 0.55, 1.0), vec3(0.55, 0.91, 1.0), phase);
+					}
+					if (gesture >= WAVE) {
+						float dye = 0.51 + 0.49 * cos(TAU * (h * 1.67 + phase) - 3.81 * transition);
+						vec3 bright = mix(vec3(1.0, 0.196, 0.061), vec3(1.0, 0.781, 0.26), next_act.z);
+						filament = mix(mix(COLD, vec3(0.093, 1.0, 0.51), act.z), bright, dye);
+						if (gesture == CASCADE && alternate) {
+							filament = mix(vec3(1.0, 0.049, 0.227), vec3(1.0, 0.431, 0.229), phase);
+						}
+						light += 0.173 * focus;
+					} else if (alternate) {
+						filament = figure_color(h, phase);
+						light += 0.173 * focus;
+					}
+					hue = mix(hue, filament, 0.87 * focus);
+					power = mix(power, 0.24, focus);
+					light += focus * (0.186 + 0.44 * pow(0.5 + 0.5 * cos(19.2 * h - age * 3.4), 5.0));
+				} else if (gesture == RUSH) {
+					light += 0.91 * flight;
+					streak_velocity *= 2.54;
+				}
+				power += flight * light;
+			}
+			float burst = nova_time();
+			if (burst > 0.0 && burst < 1.0 && j > 0.51) {
+				float intensity = smoothstep(0.0, 0.13, burst) * (1.0 - smoothstep(0.32, 1.0, burst));
+				float angle = phase * TAU + 0.069 * cos(52.0 * phase + 3.8 * burst);
+				float radius = nova_radius(burst) * (0.65 + 0.39 * h) + 0.154 * grit * grit * burst;
+				vec2 ray = axis(angle);
+				// Extinguish the outgoing grains before returning them to the stream.
+				float launch = smoothstep(0.0, 0.13, burst) * (1.0 - smoothstep(0.743, 0.793, burst));
+				point = mix(point, ray * radius, launch);
+				hue = mix(hue, mix(COLD, WARM, smoothstep(-0.61, 0.65, sin(2.0 * angle + 7.13 * act.z))), intensity);
+				power = mix(power, 0.57 + 0.81 * pow(h, 4.0), launch);
+				power *= 1.0 - smoothstep(0.31, 0.729, burst) + smoothstep(0.794, 1.0, burst);
+				streak_velocity = ray * intensity * 0.057 * (1.0 - burst);
+			}
+			float spray = gesture < HELIX ? 1.0 : mix((alternate || gesture >= WAVE) ? 0.129 : 0.53, 1.0, smoothstep(0.08, 0.21, abs(transition - 0.5)));
+			point += scatter * spray * (0.009 + 0.34 * pow(grit, 5.0)) * (0.55 + phase);
+			// Collapse after the handoff so stopping mid-flight also gathers the
+			// bridge. Collapse before event overrides so failure sparks can escape.
+			point = fold_away(point, closing());
+			power *= 1.0 - smoothstep(0.18, 0.5, completion);
+			float defocus = smoothstep(0.9, 1.0, grit);
+			float size = 0.27 + 1.48 * pow(j, 8.0);
+			float radius = max(1.4, span * 0.0036 * size) + span * 0.0055 * defocus;
+			float flicker = 0.61 + 0.39 * sin(age * (0.84 + h * 1.86) + phase * 365.5);
+			power *= (0.16 + 0.66 * size) * flicker * (1.0 - defocus * 0.85) * (0.41 + 0.59 * detail);
+			hue = mix(hue, vec3(1.0, 0.98, 0.91), 0.41 * j);
 
-		vec2 offset = (UV - 0.5) * radius * 2.0;
-		if (length(streak_velocity) > 0.00001) {
-			vec2 tangent = normalize(streak_velocity);
-			float stretch = min(gesture == RUSH ? 16.0 : 4.4, length(streak_velocity) * 88.0) * (1.0 - defocus);
-			offset += tangent * dot(offset, tangent) * stretch;
-			power /= 1.0 + stretch * 0.67;
+			vec2 offset = (UV - 0.5) * radius * 2.0;
+			if (length(streak_velocity) > 0.00001) {
+				vec2 tangent = normalize(streak_velocity);
+				float stretch = min(gesture == RUSH ? 16.0 : 4.4, length(streak_velocity) * 88.0) * (1.0 - defocus);
+				offset += tangent * dot(offset, tangent) * stretch;
+				power /= 1.0 + stretch * 0.67;
+			}
+			float head = max(tool_pulse, success_pulse);
+			if (head > 0.0 && h < 0.041) {
+				float along = max(0.0, head - 0.52 * phase);
+				point = comet(along) + scatter * (0.012 + 0.086 * phase);
+				hue = mix(comet_color(), vec3(1.0), j * 0.42);
+				power = smoothstep(0.0, 0.15, along) * (1.0 - phase) * flicker;
+			}
+			if (failure_pulse > 0.0 && h < 0.17) {
+				// Clumps of sparks leave on different tangents. Their trails shorten as they slow.
+				float speed = 0.21 + 1.23 * pow(hash21(seed + 19.3), 1.8);
+				float flight = pow(failure_progress, 0.71);
+				float angle = phase * TAU + 0.089 * sin(11.0 * phase * TAU) + 0.47 * flight * speed;
+				point = axis(angle) * (heart_radius() + flight * speed);
+				float streak = 1.0 + 9.0 * speed * (1.0 - flight) * (1.0 - defocus);
+				offset = turn(angle + 0.41 * flight * speed) * (offset * vec2(streak, 0.81));
+				hue = mix(error_color.rgb, vec3(1.0, 0.55, 0.18), j * j * 0.6);
+				power = sin(PI * failure_progress) * flicker * (0.18 + j * 0.82) * (1.0 - defocus * 0.8);
+			}
+			if (completion > 0.5) {
+				// Inverse of galaxy() in the lens pass, with a growing velocity dispersion.
+				float flight = smoothstep(0.5, 1.0, completion);
+				float orbit = 1.28 * pow(phase, 1.12);
+				float angle = -spiral_angle(orbit, flow_time) + 0.59 * flight;
+				float spread = 0.03 + 0.32 * grit * grit + flight * (0.075 + 0.66 * grit);
+				point = axis(angle) * orbit * side + scatter * spread * (0.35 + orbit);
+				point.y /= galaxy_aspect(flow_time);
+				point = turn(-galaxy_tilt(flow_time)) * point * release_scale();
+				hue = mix(COLD, vec3(1.0, 0.46, 0.14), smoothstep(-0.41, 0.41, side * orbit + v * 0.6));
+				hue = mix(hue, vec3(1.0, 0.97, 0.91), 0.39 * j * j);
+				float light = smoothstep(0.51, 0.67, completion) * (1.0 - flight);
+				power = 1.87 * j * j * flicker * light * (1.0 - defocus * 0.81) * (1.0 - smoothstep(0.67, 1.29, orbit));
+			}
+			// Only bright, in-focus grains produce a short diffraction cross. Enlarge
+			// their bounds without enlarging the spot itself.
+			float glitter = smoothstep(0.955, 1.0, j) * smoothstep(0.914, 1.0, cos(age * 1.58 + h * 264.3));
+			glitter *= (1.0 - defocus) * (1.0 - failure_pulse);
+			VERTEX = point * span + offset * (1.0 + 2.95 * glitter);
+			tint = hue * power * (1.0 + 1.31 * glitter);
+			strength = defocus;
+			layer = glitter;
 		}
-		float head = max(tool_pulse, success_pulse);
-		if (head > 0.0 && h < 0.041) {
-			float along = max(0.0, head - 0.52 * phase);
-			point = comet(along) + scatter * (0.012 + 0.086 * phase);
-			hue = mix(comet_color(), vec3(1.0), j * 0.42);
-			power = smoothstep(0.0, 0.15, along) * (1.0 - phase) * flicker;
-		}
-		if (failure_pulse > 0.0 && h < 0.17) {
-			// Clumps of sparks leave on different tangents. Their trails shorten as they slow.
-			float speed = 0.21 + 1.23 * pow(hash21(seed + 19.3), 1.8);
-			float flight = pow(failure_progress, 0.71);
-			float angle = phase * TAU + 0.089 * sin(11.0 * phase * TAU) + 0.47 * flight * speed;
-			point = axis(angle) * (heart_radius() + flight * speed);
-			float streak = 1.0 + 9.0 * speed * (1.0 - flight) * (1.0 - defocus);
-			offset = turn(angle + 0.41 * flight * speed) * (offset * vec2(streak, 0.81));
-			hue = mix(error_color.rgb, vec3(1.0, 0.55, 0.18), j * j * 0.6);
-			power = sin(PI * failure_progress) * flicker * (0.18 + j * 0.82) * (1.0 - defocus * 0.8);
-		}
-		if (completion > 0.5) {
-			// Inverse of galaxy() in the lens pass, with a growing velocity dispersion.
-			float flight = smoothstep(0.5, 1.0, completion);
-			float orbit = 1.28 * pow(phase, 1.12);
-			float angle = -spiral_angle(orbit, flow_time) + 0.59 * flight;
-			float spread = 0.03 + 0.32 * grit * grit + flight * (0.075 + 0.66 * grit);
-			point = axis(angle) * orbit * side + scatter * spread * (0.35 + orbit);
-			point.y /= galaxy_aspect(flow_time);
-			point = turn(-galaxy_tilt(flow_time)) * point * release_scale();
-			hue = mix(COLD, vec3(1.0, 0.46, 0.14), smoothstep(-0.41, 0.41, side * orbit + v * 0.6));
-			hue = mix(hue, vec3(1.0, 0.97, 0.91), 0.39 * j * j);
-			float light = smoothstep(0.51, 0.67, completion) * (1.0 - flight);
-			power = 1.87 * j * j * flicker * light * (1.0 - defocus * 0.81) * (1.0 - smoothstep(0.67, 1.29, orbit));
-		}
-		// Only bright, in-focus grains produce a short diffraction cross. Enlarge
-		// their bounds without enlarging the spot itself.
-		float glitter = smoothstep(0.955, 1.0, j) * smoothstep(0.914, 1.0, cos(age * 1.58 + h * 264.3));
-		glitter *= (1.0 - defocus) * (1.0 - failure_pulse);
-		VERTEX = point * span + offset * (1.0 + 2.95 * glitter);
-		tint = hue * power * (1.0 + 1.31 * glitter);
-		strength = defocus;
-		layer = glitter;
-	} else if (surfaces) {
-		layer = float(INSTANCE_ID + first_patch);
-		bool arrive = layer >= act.w;
-		vec4 cue = arrive ? next_act : act;
-		float travel = arrive ? transition - 1.0 : transition;
-		float part = arrive ? layer - act.w : layer;
-		vec3 hue;
-		float power;
-		vec2 p = surface(cue, part, UV, hue, power).xy;
-		illuminate(p, hue, power);
-		p = dissolve(p, UV.x, travel);
-		VERTEX = fold_away(p, closing()) * span;
-		tint = hue;
-		strength = power * skin_visibility(UV.x, travel) * (1.0 - smoothstep(0.18, 0.55, completion));
 	} else if (comet_only || INSTANCE_ID == 3) {
 		// A fourth sheet carries the tool's outbound comet and the returning light.
 		float head = max(tool_pulse, success_pulse);
@@ -300,10 +369,21 @@ void vertex() {
 		float travel = here ? transition : transition - 1.0;
 		float u = UV.x * 2.0 - 1.0;
 		vec2 p = stream(vec2(u, UV.y - 0.5), band, t, hue, power);
-		VERTEX = fold_away(dissolve(p, abs(u), travel), closing()) * span;
+		VERTEX = fold_away(dissolve(p, abs(u), travel), closing()) * framing.z * span;
 		tint = hue;
 		strength = power * skin_visibility(abs(u), travel) * (1.0 - smoothstep(0.18, 0.55, completion));
 		layer = band;
+	}
+	// Keep the spectrum of each visit on the surface and its own dust,
+	// and release it before the stage and instrument change hands.
+	int subject = int(transition <= 0.5 ? act.x : next_act.x);
+	if (staging != 0 && subject < PEACOCK && subject != PLANET && subject != HORIZON && (particles || surfaces || layer < 1.5)) {
+		vec3 dye = tint.bgr;
+		if (staging == 2 || staging == 5) { dye = tint.gbr; }
+		if (staging == 3 || staging == 7) { dye = tint.rbg; }
+		if (staging == 4) { dye = tint.brg; }
+		float amount = scene_strength * (0.68 + 0.28 * sin(float(staging) * 1.17));
+		tint = mix(tint, dye, amount * (1.0 - max(tool_pulse, failure_pulse)));
 	}
 	VERTEX += origin * span;
 }
