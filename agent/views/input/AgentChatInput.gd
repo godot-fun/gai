@@ -290,7 +290,7 @@ func on_compaction_start(session_id: int) -> void:
 	pass
 
 
-func on_compaction_end(session_id: int, _success: bool, _error_code: String) -> void:
+func on_compaction_end(session_id: int, _success: bool) -> void:
 	if not AgentSessionManager.is_active(session_id):
 		return
 	refresh_send_button()
@@ -316,7 +316,7 @@ func on_chat_input_prefill(text: String) -> void:
 func refresh_from_active_session() -> void:
 	var session: AgentSession = AgentSessionStore.load_session(AgentSessionManager.active_session_id)
 	var running: bool = RuntimeManager.is_running(AgentSessionManager.active_session_id)
-	var no_history: bool = session != null and not AgentSessionManager.has_chat_history(session.id)
+	var no_history: bool = session != null and not AgentSessionManager.has_chat_history(session)
 	input_field.text = session.draft_text if session != null else ""
 	chat_completion.cancel()
 	refresh_state(running, no_history)

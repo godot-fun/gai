@@ -2,12 +2,14 @@ extends RefCounted
 
 
 static func context_usage_test() -> void:
+	# The river reads the session's ratio, so it uses the profile's context window rather than a
+	# gauge constant of its own.
+	var session := AgentSessionStore.create_session()
+	session.usage.prompt_tokens = ModelSetting.get_context_window(session.model) / 2
 	var effect := ContextMemoryRiver.new()
-	var usage := OpenAiUsage.new()
-	usage.prompt_tokens = 64_000
-	usage.completion_tokens = 2_000
-	effect.on_message_complete(1, usage)
-	assert(is_equal_approx(effect.context_ratio(), 0.5))
+	effect.on_message_complete(session.id, OpenAiUsage.new())
+	assert(is_equal_approx(effect.usage_ratio, 0.5))
+	AgentSessionStore.sessions.remove(session.id)
 	effect.free()
 	pass
 

@@ -133,7 +133,7 @@ static func compaction_keeps_only_context_entries_test() -> void:
 		ChatEntry.new(ChatEntry.KIND_AGENT, ChatEntry.TITLE_AGENT, "answer"),
 		ChatEntry.new(ChatEntry.KIND_COMPACTION, ChatEntry.TITLE_COMPACTION, "old summary"),
 	]
-	var compacted := CompactionManager.collect_context_entries(entries)
+	var compacted := CompactionManager.collect_kept_chat_entries(entries)
 	assert(compacted.size() == 2)
 	assert(compacted[0].kind == ChatEntry.KIND_SYSTEM)
 	assert(compacted[1].kind == ChatEntry.KIND_MEMORY)
@@ -149,10 +149,10 @@ static func compaction_replaces_previous_summary_message_test() -> void:
 		ChatMessage.user(CompactionPrompt.build_summary_context("newer summary")),
 		ChatMessage.user("new question"),
 	]
-	var context := CompactionManager.collect_context_messages(messages)
-	assert(context.size() == 2)
-	assert((context[0] as SystemChatMessage).text == "system")
-	assert((context[1] as SystemChatMessage).text == CompactionPrompt.build_summary_context("old summary"))
+	var kept := CompactionManager.collect_kept_chat_messages(messages)
+	assert(kept.size() == 2)
+	assert((kept[0] as SystemChatMessage).text == "system")
+	assert((kept[1] as SystemChatMessage).text == CompactionPrompt.build_summary_context("old summary"))
 	pass
 
 
@@ -163,6 +163,20 @@ static func compaction_entry_resolves_to_summary_message_test() -> void:
 	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_SYSTEM, ChatEntry.TITLE_SYSTEM, "system"))
 	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_COMPACTION, ChatEntry.TITLE_COMPACTION, "summary"))
 	assert(AgentSessionManager.message_index_for_chat_entry(session, 1) == 1)
+	pass
+
+
+## After compaction the summary is user-role history without a user entry; the first user entry of the
+## kept tail must resolve to its own message, not to the summary slot.
+static func user_entry_after_compaction_resolves_to_its_message_test() -> void:
+	var session := AgentSession.new(42)
+	session.messages.append(ChatMessage.system("system"))
+	session.messages.append(ChatMessage.user(CompactionPrompt.build_summary_context("summary")))
+	session.messages.append(ChatMessage.user("question"))
+	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_SYSTEM, ChatEntry.TITLE_SYSTEM, "system"))
+	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_COMPACTION, ChatEntry.TITLE_COMPACTION, "summary"))
+	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_USER, ChatEntry.TITLE_USER, "question"))
+	assert(AgentSessionManager.message_index_for_chat_entry(session, 2) == 2)
 	pass
 
 

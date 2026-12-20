@@ -275,11 +275,12 @@ static func delete_pending_message(session_id: int, message: String) -> void:
 # Chat history
 # ---------------------------------------------------------------------------
 
-static func has_chat_history(session_id: int) -> bool:
-	var session := AgentSessionStore.load_session(session_id)
+## Whether the session holds a real chat turn, not only the injected contexts (system, skills, memory,
+## AGENTS.md, compaction summary). Takes the session so a caller already holding one skips the store.
+static func has_chat_history(session: AgentSession) -> bool:
 	if session == null:
 		return false
-	for entry in session.chat_entries:
+	for entry: ChatEntry in session.chat_entries:
 		if not ChatEntry.is_context_kind(entry.kind):
 			return true
 	return false
@@ -349,7 +350,8 @@ static func message_index_for_chat_entry(session: AgentSession, entry_idx: int) 
 	var seen_users := 0
 	for i in range(session.messages.size()):
 		var msg: ChatMessage = session.messages[i]
-		if msg.role != ChatMessage.ROLE_USER:
+		# Compaction summaries are user-role history without a user entry, so they never take a slot.
+		if msg.role != ChatMessage.ROLE_USER or CompactionPrompt.is_compaction_message(msg):
 			continue
 		if seen_users == user_slot:
 			return i

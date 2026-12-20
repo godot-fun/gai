@@ -100,12 +100,24 @@ static func load_summary(path: String) -> MemorySummary:
 # ---------------------------------------------------------------------------
 
 static func update_memory(session_id: int) -> void:
+	# No memory file means an empty index and tools that only accept indexed names, so the request could
+	# neither read nor write anything; a session started without the memory context is not curated, and
+	# an empty transcript gives the request nothing to record either.
+	if get_summaries().is_empty():
+		return
 	var session := AgentSessionStore.load_session(session_id)
 	if session == null:
 		return
-	var client := ModelSetting.get_client()
-	client.cancel_scope = CancelScope.new()
+	if not ContextInjectionManager.has_context_kind(session, ChatEntry.KIND_MEMORY):
+		return
 	var memory_messages := collect_memory_messages(session.messages)
+	if memory_messages.is_empty():
+		return
+	var client := ModelSetting.get_client()
+	# Memory maintenance is housekeeping: like compaction it runs at the cheapest reasoning level rather
+	# than the user's session setting, so it stays fast beside the summary request.
+	client.reasoning_effort = ModelSetting.REASONING_EFFORT_LOW
+	client.cancel_scope = CancelScope.new()
 	memory_messages.append(ChatMessage.user(MemoryPrompt.build_memory_update_prompt()))
 	await MemoryAgent.run(session, client, memory_messages)
 	pass

@@ -104,7 +104,7 @@ static func try_run_next_message(session_id: int) -> void:
 	session.pending_messages.pop_front()
 	AgentEvents.events.session_queue_changed.emit(session_id)
 	# Before the dependency prompt: it lands in the history as a user entry too.
-	if not AgentSessionManager.has_chat_history(session_id):
+	if not AgentSessionManager.has_chat_history(session):
 		AgentSessionManager.set_title(session_id, queued)
 	ChatInputDependencyGuard.append_python_install_message(session)
 	session.messages.append(ChatMessage.user(queued))

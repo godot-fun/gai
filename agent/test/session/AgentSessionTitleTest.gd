@@ -11,10 +11,10 @@ func context_entries_are_not_chat_history_test() -> void:
 	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_SKILL, ChatEntry.TITLE_SKILL, "skills"))
 	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_MEMORY, ChatEntry.TITLE_MEMORY, "memory"))
 	AgentSessionStore.sessions.put(session.id, session)
-	assert(not AgentSessionManager.has_chat_history(session.id))
+	assert(not AgentSessionManager.has_chat_history(session))
 
 	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_USER, ChatEntry.TITLE_USER, "first message"))
-	assert(AgentSessionManager.has_chat_history(session.id))
+	assert(AgentSessionManager.has_chat_history(session))
 
 	AgentSessionStore.sessions.remove(session.id)
 	pass

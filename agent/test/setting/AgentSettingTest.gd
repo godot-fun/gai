@@ -83,3 +83,31 @@ static func max_context_images_round_trip_test() -> void:
 	assert(AgentSetting.get_max_context_images() == AgentSetting.MIN_MAX_CONTEXT_IMAGES)
 	AgentSetting.set_max_context_images(original)
 	pass
+
+
+static func auto_compact_round_trip_test() -> void:
+	var original_enabled := AgentSetting.get_auto_compact_enabled()
+	var original_ratio := AgentSetting.get_auto_compact_ratio()
+	AgentSetting.set_auto_compact_enabled(false)
+	assert(not AgentSetting.get_auto_compact_enabled())
+	AgentSetting.set_auto_compact_enabled(true)
+	assert(AgentSetting.get_auto_compact_enabled())
+	AgentSetting.set_auto_compact_ratio(0.6)
+	assert(is_equal_approx(AgentSetting.get_auto_compact_ratio(), 0.6))
+	AgentSetting.set_auto_compact_ratio(2.0)
+	assert(is_equal_approx(AgentSetting.get_auto_compact_ratio(), AgentSetting.MAX_AUTO_COMPACT_RATIO))
+	AgentSetting.set_auto_compact_enabled(original_enabled)
+	AgentSetting.set_auto_compact_ratio(original_ratio)
+	pass
+
+
+static func compact_keep_rounds_round_trip_test() -> void:
+	var original := AgentSetting.get_compact_keep_rounds()
+	AgentSetting.set_compact_keep_rounds(4)
+	assert(AgentSetting.get_compact_keep_rounds() == 4)
+	AgentSetting.set_compact_keep_rounds(AgentSetting.MAX_COMPACT_KEEP_ROUNDS + 1)
+	assert(AgentSetting.get_compact_keep_rounds() == AgentSetting.MAX_COMPACT_KEEP_ROUNDS)
+	AgentSetting.set_compact_keep_rounds(AgentSetting.MIN_COMPACT_KEEP_ROUNDS - 1)
+	assert(AgentSetting.get_compact_keep_rounds() == AgentSetting.MIN_COMPACT_KEEP_ROUNDS)
+	AgentSetting.set_compact_keep_rounds(original)
+	pass

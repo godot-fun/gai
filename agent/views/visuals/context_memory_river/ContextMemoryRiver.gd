@@ -11,7 +11,6 @@ const PARTICLE_SPEED := 0.19
 const INPUT_TRAVEL_SPEED := 240.0
 const INPUT_SPEED_MIN := 0.55
 const INPUT_SPEED_MAX := 1.45
-const DEFAULT_CONTEXT_LIMIT := 128_000
 const ABSORPTION_DURATION := 0.62
 ## Characters remain fully visible up to the lens center, then dissolve over this distance.
 const TEXT_CENTER_FADE_DISTANCE := 54.0
@@ -105,8 +104,7 @@ var spawn_index: int = 0
 var decorative_spawn_index: int = 0
 var decorative_spawn_timer: float = 0.0
 var output_spawn_index: int = 0
-var prompt_tokens: int = 0
-var context_limit: int = DEFAULT_CONTEXT_LIMIT
+var usage_ratio: float = 0.0
 var output_activity: float = 0.0
 var is_ending: bool = false
 var intake_strength := 1.0
@@ -220,11 +218,11 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 	pass
 
 
-func on_message_complete(session_id: int, usage: OpenAiUsage) -> void:
-	prompt_tokens = maxi(usage.prompt_tokens, 0)
-	# Keep the gauge meaningful for providers whose actual context limit is unknown.
-	while prompt_tokens > context_limit:
-		context_limit *= 2
+func on_message_complete(session_id: int, _usage: OpenAiUsage) -> void:
+	# The event's own usage may be missing or stale (a compaction rewrites the context without a
+	# response), so the session's ratio is the one measure of context pressure in the app.
+	var session := AgentSessionStore.load_session(session_id)
+	usage_ratio = session.get_usage_ratio() if session != null else 0.0
 	# Production streams can deliver several complete sentences between rendered
 	# frames, then end immediately. Drain this session before session_stop removes
 	# its cursor; the preview's artificial chunk delays otherwise hide the backlog.
@@ -797,7 +795,7 @@ func sync_lens_shader(center: Vector2) -> void:
 	if lens_material == null or lens_material.shader == null:
 		return
 	var accent := ThemeColor.accent_theme_color()
-	var ratio := context_ratio()
+	var ratio := usage_ratio
 	var pulse_color := Colors.error if ratio >= 0.9 else (Colors.warning if ratio >= 0.72 else accent)
 	var hue_direction := 1.0 if accent.h < 0.58 else -1.0
 	var impact := 0.0
@@ -954,10 +952,6 @@ func output_trail_length(source_width: float, center: Vector2) -> float:
 	var available_width := output_channel_length(center)
 	return clampf(source_width, OUTPUT_TRAIL_MIN_LENGTH, available_width)
 
-
-
-func context_ratio() -> float:
-	return clampf(float(prompt_tokens) / float(maxi(context_limit, 1)), 0.0, 1.0)
 
 
 static func stream_type_for_tool_name(tool_name: String) -> StreamType:

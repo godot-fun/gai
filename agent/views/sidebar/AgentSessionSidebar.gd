@@ -103,7 +103,11 @@ func on_compaction_start(session_id: int) -> void:
 	pass
 
 
-func on_compaction_end(session_id: int, _success: bool, _error_code: String) -> void:
+func on_compaction_end(session_id: int, _success: bool) -> void:
+	# Automatic compaction runs between turns of a busy session; only an idle one counts as finished.
+	if RuntimeManager.is_running(session_id):
+		refresh_item(session_id)
+		return
 	mark_session_finished(session_id)
 	pass
 

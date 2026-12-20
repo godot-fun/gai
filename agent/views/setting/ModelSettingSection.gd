@@ -9,9 +9,11 @@ var reasoning_effort_select: OptionButton
 var model_label: Label
 var api_url_label: Label
 var api_token_label: Label
+var context_window_label: Label
 var model_edit: LineEdit
 var api_url_edit: LineEdit
 var api_token_edit: LineEdit
+var context_window_select: OptionButton
 var add_model_button: Button
 var confirm_add_button: Button
 var cancel_add_button: Button
@@ -19,6 +21,7 @@ var model_list: VBoxContainer
 var add_form: VBoxContainer
 var api_url_help_label: Label
 var api_token_help_label: Label
+var context_window_help_label: Label
 
 
 func set_up(p_ui: AgentSettingWindow, parent: VBoxContainer, window: Window) -> void:
@@ -97,21 +100,28 @@ func set_up_add_form(parent: VBoxContainer) -> void:
 	add_form.visible = false
 	parent.add_child(add_form)
 	var model_result := add_form_field(add_form, I18n.t("agent.settings.model_id"),
-		I18n.t("agent.settings.model_placeholder"), "")
+		ui.make_line_edit(I18n.t("agent.settings.model_placeholder")), "")
 	model_edit = model_result[0]
 	model_label = model_result[1]
 	var api_result := add_form_field(add_form, I18n.t("agent.settings.api_url"),
-		"https://api.example.com/v1/chat/completions", I18n.t("agent.settings.api_url_help"))
+		ui.make_line_edit("https://api.example.com/v1/chat/completions"), I18n.t("agent.settings.api_url_help"))
 	api_url_edit = api_result[0]
 	api_url_label = api_result[1]
 	api_url_help_label = api_result[2]
 	var token_result := add_form_field(add_form, I18n.t("agent.settings.api_token"),
-		"sk-...", I18n.t("agent.settings.token_help"))
+		ui.make_line_edit("sk-..."), I18n.t("agent.settings.token_help"))
 	api_token_edit = token_result[0]
 	api_token_label = token_result[1]
 	api_token_help_label = token_result[2]
 	api_token_edit.secret = true
 	api_token_edit.secret_character = "*"
+	context_window_select = OptionButton.new()
+	context_window_select.custom_minimum_size = Vector2(0, ControlSize.md)
+	context_window_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var context_window_result := add_form_field(add_form, I18n.t("agent.settings.context_window"),
+		context_window_select, I18n.t("agent.settings.context_window_help"))
+	context_window_label = context_window_result[1]
+	context_window_help_label = context_window_result[2]
 	model_edit.text_submitted.connect(func(_text: String) -> void: confirm_add_model())
 	api_url_edit.text_submitted.connect(func(_text: String) -> void: confirm_add_model())
 	api_token_edit.text_submitted.connect(func(_text: String) -> void: confirm_add_model())
@@ -133,18 +143,17 @@ func set_up_add_form(parent: VBoxContainer) -> void:
 	pass
 
 
-func add_form_field(parent: VBoxContainer, label_text: String, placeholder: String,
+func add_form_field(parent: VBoxContainer, label_text: String, control: Control,
 		help_text: String) -> Array:
 	var group := ui.make_field_group(parent)
 	var parts := ui.make_setting_row(group)
 	var label := ui.make_label(label_text)
 	parts[0].add_child(label)
-	var edit := ui.make_line_edit(placeholder)
-	parts[1].add_child(edit)
+	parts[1].add_child(control)
 	var help: Label = null
 	if not help_text.is_empty():
 		help = ui.add_help_label(group, help_text)
-	return [edit, label, help]
+	return [control, label, help]
 
 
 func refresh() -> void:
@@ -158,9 +167,25 @@ func show_add_form() -> void:
 	model_edit.clear()
 	api_url_edit.text = active.api_url
 	api_token_edit.text = active.api_token
+	select_context_window(ModelSetting.profile_context_window(active))
 	add_form.visible = true
 	add_model_button.visible = false
 	model_edit.grab_focus()
+	pass
+
+
+## Fills the window select with the shared options plus [param tokens] when a saved profile holds a
+## window none of them lists, then selects it.
+func select_context_window(tokens: int) -> void:
+	context_window_select.clear()
+	var options: Array[int] = ModelSetting.CONTEXT_WINDOW_OPTIONS.duplicate()
+	if not options.has(tokens):
+		options.append(tokens)
+	for index in range(options.size()):
+		context_window_select.add_item(ModelSetting.context_window_text(options[index]))
+		context_window_select.set_item_metadata(index, options[index])
+		if options[index] == tokens:
+			context_window_select.select(index)
 	pass
 
 
@@ -181,7 +206,8 @@ func confirm_add_model() -> void:
 		Alert.alert(I18n.t("agent.settings.invalid_api_url"), Colors.error)
 		api_url_edit.grab_focus()
 		return
-	if not ModelSetting.add_model(model, api_url, api_token_edit.text):
+	var context_window := int(context_window_select.get_item_metadata(context_window_select.selected))
+	if not ModelSetting.add_model(model, api_url, api_token_edit.text, context_window):
 		Alert.alert(I18n.t("agent.settings.model_duplicate"), Colors.error)
 		model_edit.grab_focus()
 		return
@@ -298,6 +324,8 @@ func apply_locale() -> void:
 	model_label.text = I18n.t("agent.settings.model_id")
 	api_url_label.text = I18n.t("agent.settings.api_url")
 	api_token_label.text = I18n.t("agent.settings.api_token")
+	context_window_label.text = I18n.t("agent.settings.context_window")
+	context_window_help_label.text = I18n.t("agent.settings.context_window_help")
 	model_edit.placeholder_text = I18n.t("agent.settings.model_placeholder")
 	api_url_help_label.text = I18n.t("agent.settings.api_url_help")
 	api_token_help_label.text = I18n.t("agent.settings.token_help")
@@ -310,18 +338,16 @@ func apply_locale() -> void:
 
 func apply_theme() -> void:
 	super.apply_theme()
-	for label in [default_model_label, reasoning_effort_label, models_label, model_label, api_url_label, api_token_label]:
+	for label in [default_model_label, reasoning_effort_label, models_label, model_label, api_url_label, api_token_label, context_window_label]:
 		ui.style_field_label(label)
-	ButtonStyle.apply_option_button(default_model_select)
-	ButtonStyle.apply_option_button(reasoning_effort_select)
-	default_model_select.get_popup().add_theme_stylebox_override("panel", StyleBoxHelper.create_style_box_flat(
-		ThemeColor.card_surface, ControlSize.radius_lg, Margin.ma_1, Margin.ma_1,
-		Colors.outline_variant, ControlSize.border_xs))
-	reasoning_effort_select.get_popup().add_theme_stylebox_override("panel", StyleBoxHelper.create_style_box_flat(
-		ThemeColor.card_surface, ControlSize.radius_lg, Margin.ma_1, Margin.ma_1,
-		Colors.outline_variant, ControlSize.border_xs))
+	for select in [default_model_select, reasoning_effort_select, context_window_select]:
+		ButtonStyle.apply_option_button(select)
+		select.get_popup().add_theme_stylebox_override("panel", StyleBoxHelper.create_style_box_flat(
+			ThemeColor.card_surface, ControlSize.radius_lg, Margin.ma_1, Margin.ma_1,
+			Colors.outline_variant, ControlSize.border_xs))
 	ui.style_help_label(api_url_help_label)
 	ui.style_help_label(api_token_help_label)
+	ui.style_help_label(context_window_help_label)
 	for edit in [model_edit, api_url_edit, api_token_edit]:
 		LineEditStyle.apply(edit)
 	ButtonStyle.apply_action_button(add_model_button)

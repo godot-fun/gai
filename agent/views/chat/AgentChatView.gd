@@ -75,7 +75,7 @@ func on_agent_start(session_id: int) -> void:
 	pass
 
 
-func on_compaction_end(session_id: int, success: bool, _error_code: String) -> void:
+func on_compaction_end(session_id: int, success: bool) -> void:
 	if not success:
 		return
 	var is_active := AgentSessionManager.is_active(session_id)

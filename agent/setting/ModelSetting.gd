@@ -7,6 +7,8 @@ extends RefCounted
 
 const DEFAULT_API_URL := "https://api.deepseek.com/chat/completions"
 const DEFAULT_MODEL := "deepseek-flash"
+## Context window assumed when a profile does not configure one.
+const DEFAULT_CONTEXT_WINDOW := 1_000_000
 const REASONING_EFFORT_LOW := "low"
 const REASONING_EFFORT_HIGH := "high"
 const REASONING_EFFORT_MAX := "max"
@@ -34,12 +36,15 @@ class ApiModelProfile:
 	var model: String = ""
 	var api_url: String = ""
 	var api_token: String = ""
+	## Context window in tokens; 0 means the profile did not configure one ([constant ModelSetting.DEFAULT_CONTEXT_WINDOW]).
+	var context_window: int = 0
 
 
-	func _init(p_model: String = "", p_api_url: String = "", p_api_token: String = "") -> void:
+	func _init(p_model: String = "", p_api_url: String = "", p_api_token: String = "", p_context_window: int = 0) -> void:
 		model = p_model.strip_edges()
 		api_url = p_api_url.strip_edges()
 		api_token = p_api_token.strip_edges()
+		context_window = maxi(0, p_context_window)
 		pass
 
 
@@ -67,6 +72,34 @@ static func get_active_profile() -> ApiModelProfile:
 	return config.profiles[index]
 
 
+## Context window of [param model] in tokens; a profile that leaves it as 0 falls back to
+## [constant DEFAULT_CONTEXT_WINDOW]. Unknown models resolve against the active profile.
+static func get_context_window(model: String = StringUtils.EMPTY) -> int:
+	var index := find_profile_index(model)
+	var profile: ApiModelProfile = config.profiles[index] if index >= 0 else get_active_profile()
+	return profile_context_window(profile)
+
+
+## Context window of one profile; 0 on the profile means the default.
+static func profile_context_window(profile: ApiModelProfile) -> int:
+	if profile == null or profile.context_window <= 0:
+		return DEFAULT_CONTEXT_WINDOW
+	return profile.context_window
+
+
+## Context windows offered when a model is added; a profile already saved with any other value keeps it.
+const CONTEXT_WINDOW_OPTIONS: Array[int] = [32_000, 64_000, 128_000, 200_000, 256_000, 512_000, 1_000_000]
+
+
+## Short label of a context window in tokens: 256000 reads as "256K" and 1000000 as "1M".
+static func context_window_text(tokens: int) -> String:
+	if tokens >= 1_000_000 and tokens % 1_000_000 == 0:
+		return "%dM" % (tokens / 1_000_000)
+	if tokens >= 1_000 and tokens % 1_000 == 0:
+		return "%dK" % (tokens / 1_000)
+	return str(tokens)
+
+
 static func get_reasoning_effort() -> String:
 	return config.reasoning_effort
 
@@ -75,8 +108,8 @@ static func get_reasoning_effort() -> String:
 # Model mutations
 
 ## Adds one complete model profile without changing the default model.
-static func add_model(model: String, api_url: String, api_token: String) -> bool:
-	var profile := ApiModelProfile.new(model, api_url, api_token)
+static func add_model(model: String, api_url: String, api_token: String, context_window: int = 0) -> bool:
+	var profile := ApiModelProfile.new(model, api_url, api_token, context_window)
 	if not profile.is_valid() or find_profile_index(profile.model) >= 0:
 		return false
 	config.profiles.append(profile)

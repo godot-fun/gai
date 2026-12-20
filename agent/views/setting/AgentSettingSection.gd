@@ -7,6 +7,12 @@ var max_turns_label: Label
 var max_turns_spin: SpinBox
 var max_context_images_label: Label
 var max_context_images_spin: SpinBox
+var auto_compact_label: Label
+var auto_compact_toggle_button: CheckButton
+var auto_compact_ratio_label: Label
+var auto_compact_ratio_spin: SpinBox
+var compact_keep_rounds_label: Label
+var compact_keep_rounds_spin: SpinBox
 var external_editor_label: Label
 var external_editor_edit: LineEdit
 var external_editor_dialog: FileDialog
@@ -30,12 +36,10 @@ func set_up(p_ui: AgentSettingWindow, parent: VBoxContainer, window: Window) -> 
 	max_turns_label = ui.make_label(I18n.t("agent.settings.max_turns"))
 	max_turns_label.tooltip_text = I18n.t("agent.settings.max_turns_help")
 	max_turns_parts[0].add_child(max_turns_label)
-	max_turns_spin = SpinBox.new()
+	max_turns_spin = ui.make_spin_box()
 	max_turns_spin.min_value = AgentSetting.MIN_MAX_TURNS
 	max_turns_spin.max_value = AgentSetting.MAX_MAX_TURNS
 	max_turns_spin.step = 1
-	max_turns_spin.custom_minimum_size = Vector2(220, ControlSize.md)
-	max_turns_spin.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	max_turns_spin.tooltip_text = I18n.t("agent.settings.max_turns_help")
 	max_turns_spin.value = AgentSetting.get_max_turns()
 	max_turns_spin.value_changed.connect(on_max_turns_changed)
@@ -44,16 +48,50 @@ func set_up(p_ui: AgentSettingWindow, parent: VBoxContainer, window: Window) -> 
 	max_context_images_label.tooltip_text = I18n.t("agent.settings.max_context_images_help")
 	var context_image_parts := ui.make_setting_row(parent)
 	context_image_parts[0].add_child(max_context_images_label)
-	max_context_images_spin = SpinBox.new()
+	max_context_images_spin = ui.make_spin_box()
 	max_context_images_spin.min_value = AgentSetting.MIN_MAX_CONTEXT_IMAGES
 	max_context_images_spin.max_value = AgentSetting.MAX_MAX_CONTEXT_IMAGES
 	max_context_images_spin.step = 1
-	max_context_images_spin.custom_minimum_size = Vector2(220, ControlSize.md)
-	max_context_images_spin.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	max_context_images_spin.tooltip_text = I18n.t("agent.settings.max_context_images_help")
 	max_context_images_spin.value = AgentSetting.get_max_context_images()
 	max_context_images_spin.value_changed.connect(on_max_context_images_changed)
 	context_image_parts[1].add_child(max_context_images_spin)
+	# The toggle, threshold and kept rounds share one 6-column row, so the switch and both fields
+	# line up with the sound-notification row above.
+	var auto_compact_parts := ui.make_setting_row(parent, 6)
+	auto_compact_label = ui.make_label(I18n.t("agent.settings.auto_compact"))
+	auto_compact_label.tooltip_text = I18n.t("agent.settings.auto_compact_help")
+	auto_compact_parts[0].add_child(auto_compact_label)
+	auto_compact_toggle_button = ui.add_check_button(auto_compact_parts[1], "", AgentSetting.get_auto_compact_enabled())
+	auto_compact_toggle_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	auto_compact_toggle_button.tooltip_text = I18n.t("agent.settings.auto_compact_help")
+	auto_compact_toggle_button.toggled.connect(on_auto_compact_toggled)
+	auto_compact_ratio_label = ui.make_label(I18n.t("agent.settings.auto_compact_ratio"))
+	style_inline_row_label(auto_compact_ratio_label)
+	auto_compact_ratio_label.tooltip_text = I18n.t("agent.settings.auto_compact_ratio_help")
+	auto_compact_parts[2].add_child(auto_compact_ratio_label)
+	auto_compact_ratio_spin = ui.make_spin_box()
+	auto_compact_ratio_spin.min_value = roundi(AgentSetting.MIN_AUTO_COMPACT_RATIO * 100.0)
+	auto_compact_ratio_spin.max_value = roundi(AgentSetting.MAX_AUTO_COMPACT_RATIO * 100.0)
+	auto_compact_ratio_spin.step = 5
+	auto_compact_ratio_spin.suffix = "%"
+	auto_compact_ratio_spin.tooltip_text = I18n.t("agent.settings.auto_compact_ratio_help")
+	auto_compact_ratio_spin.value = roundi(AgentSetting.get_auto_compact_ratio() * 100.0)
+	auto_compact_ratio_spin.value_changed.connect(on_auto_compact_ratio_changed)
+	auto_compact_parts[3].add_child(auto_compact_ratio_spin)
+	compact_keep_rounds_label = ui.make_label(I18n.t("agent.settings.compact_keep_rounds"))
+	style_inline_row_label(compact_keep_rounds_label)
+	compact_keep_rounds_label.tooltip_text = I18n.t("agent.settings.compact_keep_rounds_help")
+	auto_compact_parts[4].add_child(compact_keep_rounds_label)
+	compact_keep_rounds_spin = ui.make_spin_box()
+	compact_keep_rounds_spin.min_value = AgentSetting.MIN_COMPACT_KEEP_ROUNDS
+	compact_keep_rounds_spin.max_value = AgentSetting.MAX_COMPACT_KEEP_ROUNDS
+	compact_keep_rounds_spin.step = 1
+	compact_keep_rounds_spin.tooltip_text = I18n.t("agent.settings.compact_keep_rounds_help")
+	compact_keep_rounds_spin.value = AgentSetting.get_compact_keep_rounds()
+	compact_keep_rounds_spin.value_changed.connect(on_compact_keep_rounds_changed)
+	auto_compact_parts[5].add_child(compact_keep_rounds_spin)
+	apply_auto_compact_controls(AgentSetting.get_auto_compact_enabled())
 	var local_model_parts := ui.make_setting_row(parent, 6)
 	local_model_service_label = ui.make_label(I18n.t("agent.settings.local_model_service"))
 	style_browser_row_label(local_model_service_label)
@@ -123,10 +161,22 @@ func style_browser_row_label(label: Label) -> void:
 	pass
 
 
+## Inline label of a grid sub-column: stays on one line so a field label never wraps inside its column.
+func style_inline_row_label(label: Label) -> void:
+	label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	label.clip_text = true
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pass
+
+
 func refresh() -> void:
 	ui.refresh_check_button(sandbox_toggle_button, SandboxPolicy.is_enabled())
 	max_turns_spin.set_value_no_signal(AgentSetting.get_max_turns())
 	max_context_images_spin.set_value_no_signal(AgentSetting.get_max_context_images())
+	ui.refresh_check_button(auto_compact_toggle_button, AgentSetting.get_auto_compact_enabled())
+	auto_compact_ratio_spin.set_value_no_signal(roundi(AgentSetting.get_auto_compact_ratio() * 100.0))
+	compact_keep_rounds_spin.set_value_no_signal(AgentSetting.get_compact_keep_rounds())
+	apply_auto_compact_controls(AgentSetting.get_auto_compact_enabled())
 	external_editor_edit.text = AgentSetting.get_custom_editor_path()
 	editor_field_typing = false
 	refresh_local_model_service_button()
@@ -150,6 +200,31 @@ func on_max_turns_changed(turns: float) -> void:
 
 func on_max_context_images_changed(images: float) -> void:
 	AgentSetting.set_max_context_images(roundi(images))
+	pass
+
+
+func on_auto_compact_toggled(enabled: bool) -> void:
+	AgentSetting.set_auto_compact_enabled(enabled)
+	apply_auto_compact_controls(enabled)
+	pass
+
+
+## The threshold and kept rounds only matter while automatic compaction is on, so they hide with it off.
+func apply_auto_compact_controls(enabled: bool) -> void:
+	auto_compact_ratio_label.visible = enabled
+	auto_compact_ratio_spin.visible = enabled
+	compact_keep_rounds_label.visible = enabled
+	compact_keep_rounds_spin.visible = enabled
+	pass
+
+
+func on_auto_compact_ratio_changed(value: float) -> void:
+	AgentSetting.set_auto_compact_ratio(value / 100.0)
+	pass
+
+
+func on_compact_keep_rounds_changed(rounds: float) -> void:
+	AgentSetting.set_compact_keep_rounds(roundi(rounds))
 	pass
 
 
@@ -260,6 +335,15 @@ func apply_locale() -> void:
 	max_context_images_label.text = I18n.t("agent.settings.max_context_images")
 	max_context_images_label.tooltip_text = I18n.t("agent.settings.max_context_images_help")
 	max_context_images_spin.tooltip_text = I18n.t("agent.settings.max_context_images_help")
+	auto_compact_label.text = I18n.t("agent.settings.auto_compact")
+	auto_compact_label.tooltip_text = I18n.t("agent.settings.auto_compact_help")
+	auto_compact_toggle_button.tooltip_text = I18n.t("agent.settings.auto_compact_help")
+	auto_compact_ratio_label.text = I18n.t("agent.settings.auto_compact_ratio")
+	auto_compact_ratio_label.tooltip_text = I18n.t("agent.settings.auto_compact_ratio_help")
+	auto_compact_ratio_spin.tooltip_text = I18n.t("agent.settings.auto_compact_ratio_help")
+	compact_keep_rounds_label.text = I18n.t("agent.settings.compact_keep_rounds")
+	compact_keep_rounds_label.tooltip_text = I18n.t("agent.settings.compact_keep_rounds_help")
+	compact_keep_rounds_spin.tooltip_text = I18n.t("agent.settings.compact_keep_rounds_help")
 	external_editor_label.text = I18n.t("agent.settings.external_editor")
 	external_editor_label.tooltip_text = I18n.t("agent.settings.external_editor_help")
 	external_editor_edit.placeholder_text = I18n.t("agent.settings.external_editor_placeholder")
@@ -293,6 +377,12 @@ func apply_theme() -> void:
 	ui.style_spin_box(max_turns_spin)
 	ui.style_field_label(max_context_images_label)
 	ui.style_spin_box(max_context_images_spin)
+	ui.style_field_label(auto_compact_label)
+	CheckButtonStyle.apply(auto_compact_toggle_button)
+	ui.style_field_label(auto_compact_ratio_label)
+	ui.style_spin_box(auto_compact_ratio_spin)
+	ui.style_field_label(compact_keep_rounds_label)
+	ui.style_spin_box(compact_keep_rounds_spin)
 	ui.style_field_label(external_editor_label)
 	LineEditStyle.apply(external_editor_edit)
 	FileDialogStyle.apply(external_editor_dialog, I18nHelper.file_dialog_label_texts())

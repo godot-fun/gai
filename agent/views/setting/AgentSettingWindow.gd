@@ -268,6 +268,15 @@ func make_line_edit(placeholder: String) -> LineEdit:
 	return edit
 
 
+## A SpinBox that sits in a settings row like [method make_line_edit]: md field height and its own
+## content width, pinned left inside its grid column instead of stretching across the whole band.
+func make_spin_box() -> SpinBox:
+	var spin := SpinBox.new()
+	spin.custom_minimum_size = Vector2(0, ControlSize.md)
+	spin.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	return spin
+
+
 func add_check_button(parent: Container, label_text: String, enabled: bool) -> CheckButton:
 	var check := CheckButton.new()
 	check.text = label_text

@@ -84,9 +84,9 @@ class Events:
 
 	# Session run control
 	signal session_stop(session_id: int, error_message: String)
-	## Manual context compaction lifecycle.
+	## Context compaction lifecycle. A manual trigger reads the outcome of its own request instead.
 	signal compaction_start(session_id: int)
-	signal compaction_end(session_id: int, success: bool, error_code: String)
+	signal compaction_end(session_id: int, success: bool)
 
 	# Pending message queue
 	## Pending user messages changed for one session.

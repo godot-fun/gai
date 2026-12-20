@@ -11,14 +11,13 @@ extends Control
 ## The ring never uses the accent color: the send button next to it already owns the accent (and the
 ## accent is user-selectable, so a fixed hue would collide again). Below [constant THRESHOLD_WARN]
 ## the arc is neutral text gray over an [member Colors.outline_variant] track, then it escalates
-## against [constant MAX_CONTEXT_TOKENS]:
+## against [method AgentSession.get_usage_ratio], the same ratio automatic compaction compares with
+## its threshold:
 ##
 ## ```
 ## 50% ── yellow ──► 75% ── orange ──► 90% ── red
 ## ```
 
-## Reference context window for badge color / percentage. Update when switching to a model with a different limit (e.g. GPT-4o 128k vs DeepSeek V4 1M).
-const MAX_CONTEXT_TOKENS: int = 1_000_000
 const THRESHOLD_WARN: float = 0.50
 const THRESHOLD_CAUTION: float = 0.75
 const THRESHOLD_CRITICAL: float = 0.90
@@ -68,7 +67,22 @@ func _gui_input(event: InputEvent) -> void:
 	accept_event()
 	if compacting:
 		return
-	CompactionManager.compact_session(AgentSessionManager.active_session_id)
+	await compact_active_session()
+	pass
+
+
+## A manual compaction is the only outcome announced to the user; automatic ones stay silent so a
+## threshold crossing mid-run does not interrupt it.
+func compact_active_session() -> void:
+	var error_code := await CompactionManager.async_compact_session(AgentSessionManager.active_session_id)
+	if error_code.is_empty():
+		Alert.alert(I18n.t("agent.tokens.compact_success"), Colors.success)
+	elif error_code == CompactionManager.ERROR_RUNNING:
+		Alert.alert(I18n.t("agent.tokens.compact_running"), Colors.warning)
+	elif error_code == CompactionManager.ERROR_EMPTY:
+		Alert.alert(I18n.t("agent.tokens.compact_empty"), Colors.warning)
+	else:
+		Alert.alert(I18n.t("agent.tokens.compact_failed"), Colors.error)
 	pass
 
 
@@ -132,8 +146,10 @@ func hover_fill_color() -> Color:
 func on_message_complete(session_id: int, usage: OpenAiUsage) -> void:
 	# A cancelled stream still emits message_complete, but its usage block is empty. Do not
 	# replace the last completed request's token count with zero when the user stops a run.
+	# [AgentSessionManager] stores the usage on the session before this handler runs, so the
+	# refresh repaints with the request that just completed.
 	if session_id == AgentSessionManager.active_session_id and usage != null and usage.has_data():
-		refresh_usage(usage)
+		refresh()
 	pass
 
 
@@ -143,23 +159,19 @@ func refresh(_session_id: int = 0, _previous_session_id: int = 0) -> void:
 	apply_compacting(CompactionManager.is_compacting(AgentSessionManager.active_session_id))
 	# Repaint even without a session: a theme switch recolors the track alone.
 	queue_redraw()
-	var session: AgentSession = AgentSessionStore.load_session(AgentSessionManager.active_session_id)
+	var session := AgentSessionStore.load_session(AgentSessionManager.active_session_id)
 	if session == null:
 		return
-	refresh_usage(session.usage)
-	pass
-
-
-func refresh_usage(usage: OpenAiUsage) -> void:
-	var n: int = usage.prompt_tokens
-	usage_ratio = token_ratio(n)
-	usage_color = text_color_for_tokens(n)
+	# The arc shows the same share automatic compaction compares with its threshold, so the ring and the
+	# trigger can never disagree.
+	usage_ratio = session.get_usage_ratio()
+	usage_color = text_color_for_ratio(usage_ratio)
 	usage_tooltip = StringUtils.format(
 		I18n.t("agent.tokens.tooltip"),
-		format_count(n),
+		format_count(session.get_prompt_tokens()),
 		int(round(usage_ratio * 100.0)),
-		format_count(usage.completion_tokens),
-		format_count(usage.total_tokens)
+		format_count(session.usage.completion_tokens),
+		format_count(session.usage.total_tokens)
 	) + "\n" + I18n.t("agent.tokens.compact_hint")
 	sync_tooltip()
 	queue_redraw()
@@ -207,15 +219,7 @@ func on_compaction_start(session_id: int) -> void:
 	pass
 
 
-func on_compaction_end(session_id: int, success: bool, error_code: String) -> void:
-	if success:
-		Alert.alert(I18n.t("agent.tokens.compact_success"), Colors.success)
-	elif error_code == CompactionManager.ERROR_RUNNING:
-		Alert.alert(I18n.t("agent.tokens.compact_running"), Colors.warning)
-	elif error_code == CompactionManager.ERROR_EMPTY:
-		Alert.alert(I18n.t("agent.tokens.compact_empty"), Colors.warning)
-	else:
-		Alert.alert(I18n.t("agent.tokens.compact_failed"), Colors.error)
+func on_compaction_end(session_id: int, _success: bool) -> void:
 	if not AgentSessionManager.is_active(session_id):
 		return
 	apply_compacting(false)
@@ -267,12 +271,7 @@ static func format_count(n: int) -> String:
 	return str(n)
 
 
-static func token_ratio(n: int) -> float:
-	return clampf(float(n) / float(MAX_CONTEXT_TOKENS), 0.0, 1.0)
-
-
-static func text_color_for_tokens(n: int) -> Color:
-	var ratio: float = token_ratio(n)
+func text_color_for_ratio(ratio: float) -> Color:
 	if ratio >= THRESHOLD_CRITICAL:
 		return Colors.error
 	if ratio >= THRESHOLD_CAUTION:

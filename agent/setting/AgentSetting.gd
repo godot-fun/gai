@@ -185,6 +185,55 @@ static func set_max_context_images(images: int) -> void:
 	pass
 
 
+# ------------------------------------------- Automatic compaction -----------------------------------------------------
+
+const AUTO_COMPACT_ENABLED_KEY := "agent_auto_compact_enabled"
+const AUTO_COMPACT_RATIO_KEY := "agent_auto_compact_ratio"
+const DEFAULT_AUTO_COMPACT_RATIO := 0.75
+const MIN_AUTO_COMPACT_RATIO := 0.5
+const MAX_AUTO_COMPACT_RATIO := 0.95
+
+
+## Compact the context automatically once the last request used the configured share of the model window.
+static func get_auto_compact_enabled() -> bool:
+	return Setting.get_bool(AUTO_COMPACT_ENABLED_KEY, true)
+
+
+static func set_auto_compact_enabled(enabled: bool) -> void:
+	Setting.set_bool(AUTO_COMPACT_ENABLED_KEY, enabled)
+	Setting.save()
+	pass
+
+
+static func get_auto_compact_ratio() -> float:
+	return clampf(Setting.get_float(AUTO_COMPACT_RATIO_KEY, DEFAULT_AUTO_COMPACT_RATIO), MIN_AUTO_COMPACT_RATIO, MAX_AUTO_COMPACT_RATIO)
+
+
+static func set_auto_compact_ratio(ratio: float) -> void:
+	Setting.set_float(AUTO_COMPACT_RATIO_KEY, clampf(ratio, MIN_AUTO_COMPACT_RATIO, MAX_AUTO_COMPACT_RATIO))
+	Setting.save()
+	pass
+
+
+# --------------------------------------------- Compact kept rounds ---------------------------------------------------
+
+const COMPACT_KEEP_ROUNDS_KEY := "agent_compact_keep_rounds"
+const DEFAULT_COMPACT_KEEP_ROUNDS := 3
+const MIN_COMPACT_KEEP_ROUNDS := 1
+const MAX_COMPACT_KEEP_ROUNDS := 8
+
+
+## Recent user rounds kept verbatim when compaction replaces the older context with a summary; at least one.
+static func get_compact_keep_rounds() -> int:
+	return clampi(Setting.get_int(COMPACT_KEEP_ROUNDS_KEY, DEFAULT_COMPACT_KEEP_ROUNDS), MIN_COMPACT_KEEP_ROUNDS, MAX_COMPACT_KEEP_ROUNDS)
+
+
+static func set_compact_keep_rounds(rounds: int) -> void:
+	Setting.set_int(COMPACT_KEEP_ROUNDS_KEY, clampi(rounds, MIN_COMPACT_KEEP_ROUNDS, MAX_COMPACT_KEEP_ROUNDS))
+	Setting.save()
+	pass
+
+
 # ----------------------------------------------------------------------------------------------------------------------
 # Notifications
 # ----------------------------------------------------------------------------------------------------------------------

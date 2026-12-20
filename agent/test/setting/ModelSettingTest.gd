@@ -73,3 +73,24 @@ static func move_profile_test() -> void:
 	assert(not ModelSetting.move_profile(profiles, "b", 1))
 	assert(not ModelSetting.move_profile(profiles, "missing", 1))
 	pass
+
+
+static func profile_context_window_round_trip_test() -> void:
+	var stored := ModelSetting.ApiModelProfile.new("model-a", "https://a.example.com/chat", "token-a", 128_000)
+	var loaded: ModelSetting.ApiModelProfile = JsonUtils.json_to_object(JsonUtils.object_to_json(stored), ModelSetting.ApiModelProfile)
+	assert(loaded != null)
+	assert(loaded.context_window == 128_000)
+	assert(ModelSetting.profile_context_window(loaded) == 128_000)
+	# A profile without its own window falls back to the default.
+	var no_window := ModelSetting.ApiModelProfile.new("model-b", "https://b.example.com/chat", "token-b")
+	assert(ModelSetting.profile_context_window(no_window) == ModelSetting.DEFAULT_CONTEXT_WINDOW)
+	pass
+
+
+static func context_window_text_test() -> void:
+	assert(ModelSetting.context_window_text(32_000) == "32K")
+	assert(ModelSetting.context_window_text(256_000) == "256K")
+	assert(ModelSetting.context_window_text(1_000_000) == "1M")
+	# A window outside the shared thousands keeps its raw token count.
+	assert(ModelSetting.context_window_text(1_048_576) == "1048576")
+	pass

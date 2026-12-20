@@ -10,6 +10,8 @@ static func run(session: AgentSession, ai_client: OpenAiClient) -> void:
 		if RuntimeManager.should_stop(session.id):
 			AgentEvents.events.agent_end.emit(session.id, "Stop.")
 			return
+		# A long run compacts between turns instead of carrying a full context into the next request.
+		if CompactionManager.should_auto_compact(session): await CompactionManager.async_compact_session(session.id, true)
 		
 		AgentEvents.events.turn_start.emit(session.id)
 		var on_chunk := func(chunk: String, stream_kind: String) -> void: AgentEvents.events.message_update.emit(session.id, chunk, stream_kind)

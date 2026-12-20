@@ -49,13 +49,11 @@ func set_up(p_ui: AgentSettingWindow, parent: VBoxContainer, window: Window) -> 
 	style_notification_row_label(sound_seconds_label)
 	sound_parts[2].add_child(sound_seconds_label)
 	# Column 4 — sound duration spin box (control band, 3/5).
-	sound_seconds_spin = SpinBox.new()
+	sound_seconds_spin = ui.make_spin_box()
 	sound_seconds_spin.min_value = AgentSetting.MIN_SOUND_SECONDS
 	sound_seconds_spin.max_value = AgentSetting.MAX_SOUND_SECONDS
 	sound_seconds_spin.step = 1
 	sound_seconds_spin.suffix = " s"
-	sound_seconds_spin.custom_minimum_size = Vector2(0, ControlSize.md)
-	sound_seconds_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sound_seconds_spin.value = AgentSetting.get_notification_sound_seconds()
 	sound_seconds_spin.value_changed.connect(on_sound_seconds_changed)
 	sound_parts[3].add_child(sound_seconds_spin)
