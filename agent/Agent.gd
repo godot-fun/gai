@@ -22,7 +22,6 @@ const SUBTITLE: String = "GAI Code Agent"
 @onready var new_session_button: Button = $Root/Body/Sidebar/SidebarVBox/NewSessionButton
 @onready var chat_scroll_node: ScrollContainer = $Root/Body/ChatArea/ChatScroll
 @onready var chat_lists_container: MarginContainer = $Root/Body/ChatArea/ChatScroll/ChatListsContainer
-@onready var token_usage_wrap: PanelContainer = $Root/Toolbar/ToolbarRow/TokenUsageWrap
 @onready var memory_toggle_button: Button = $Root/Toolbar/ToolbarRow/MemoryToggleWrap/MemoryToggleButton
 @onready var visuals_button_node: Button = $Root/Toolbar/ToolbarRow/VisualsButtonWrap/VisualsButton
 @onready var agent_prompt_toggle_button: Button = $Root/Toolbar/ToolbarRow/AgentPromptToggleWrap/AgentPromptToggleButton
@@ -61,7 +60,6 @@ var visuals_button: VisualsButton = VisualsButton.new()
 var skill_toggle: SkillToggle = SkillToggle.new()
 var agent_prompt_toggle: AgentPromptToggle = AgentPromptToggle.new()
 var system_prompt_toggle: SystemPromptToggle = SystemPromptToggle.new()
-var compaction_button: CompactionButton = CompactionButton.new()
 var memory_toggle: MemoryToggle = MemoryToggle.new()
 var setting_button: SettingButton = SettingButton.new()
 var agent_session_sidebar: AgentSessionSidebar = AgentSessionSidebar.new()
@@ -91,7 +89,6 @@ func _ready() -> void:
 	agent_session_sidebar.setup(pinned_header, pinned_list, pinned_separator,
 			unpinned_header, unpinned_list, session_list_scroll, new_session_button, sidebar_panel,
 			pinned_placeholder)
-	compaction_button.setup(token_usage_wrap)
 	memory_toggle.setup(memory_toggle_button)
 	visuals_button.setup(visuals_button_node)
 	skill_toggle.setup(skill_toggle_button)

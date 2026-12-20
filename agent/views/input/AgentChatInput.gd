@@ -12,6 +12,9 @@ const EXPANDED_HEIGHT_MAX_RATIO: float = 0.55
 const QUEUE_FADE_SECONDS: float = 0.25
 ## Keep the pending-message panel quieter and shorter than the composer below it.
 const QUEUE_WIDTH_RATIO: float = 0.5
+## The send button's effect shaders paint the visible disc at 0.47 of its quad, inside the control
+## rect. The collapsed ring hugs that painted rim, so keep this in sync with SendButton*.gdshader.
+const SEND_BUTTON_DISC_RATIO: float = 0.47
 const SEND_BUTTON_ACTIVE_SHADER := preload("res://agent/views/input/SendButtonActive.gdshader")
 const SEND_BUTTON_EFFECT_SHADER := preload("res://agent/views/input/SendButtonEffect.gdshader")
 const SEND_BUTTON_STOP_SHADER := preload("res://agent/views/input/SendButtonStop.gdshader")
@@ -22,6 +25,7 @@ var input_inner: Control
 var input_field: CodeEdit
 var send_button: Button
 var model_selector: ChatModelSelector = ChatModelSelector.new()
+var compaction_button: CompactionButton = CompactionButton.new()
 var send_effect: ColorRect
 var queue_badge: Label
 var queue_panel: PanelContainer
@@ -43,6 +47,10 @@ var tween_start_h: float = 0.0
 var tween_target_h: float = 0.0
 var tween_start_left: float = 0.0
 var tween_target_left: float = 0.0
+## Ring offsets currently applied, in the inner bottom-right anchor space (see [method get_compaction_offsets]).
+var compaction_offsets: Rect2 = Rect2()
+var compaction_start_offsets: Rect2 = Rect2()
+var compaction_target_offsets: Rect2 = Rect2()
 var tween_bar_size: Vector2 = Vector2.ZERO
 var tween_expand_target: bool = false
 var current_chat_input_height: float = 0.0
@@ -96,7 +104,9 @@ func setup(
 	AgentEvents.events.session_selected.connect(on_session_selected)
 	AgentEvents.events.session_queue_changed.connect(on_session_queue_changed)
 	AgentEvents.events.chat_input_prefill.connect(on_chat_input_prefill)
+	AgentEvents.events.model_settings_changed.connect(on_model_settings_changed)
 	setup_moving_border()
+	setup_compaction_button()
 	AgentEvents.events.agent_start.connect(on_agent_start)
 	AgentEvents.events.session_stop.connect(on_session_stop)
 	AgentEvents.events.compaction_start.connect(on_compaction_start)
@@ -149,6 +159,25 @@ func setup_send_effect() -> void:
 	material.shader = SEND_BUTTON_EFFECT_SHADER
 	send_effect.material = material
 	send_button.add_child(send_effect)
+	pass
+
+
+## The context ring rides on the composer's inner bottom-right anchor, like the send button:
+## collapsed it hugs the send button's rim, expanded it sits left of the model controls.
+func setup_compaction_button() -> void:
+	compaction_button.name = "CompactionRing"
+	compaction_button.z_index = 1
+	input_inner.add_child(compaction_button)
+	compaction_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	compaction_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	compaction_button.grow_vertical = Control.GROW_DIRECTION_BOTH
+	compaction_button.setup()
+	pass
+
+
+## A longer model name widens the selectors, so the ring's slot shifts left with them.
+func on_model_settings_changed() -> void:
+	layout_compaction_button()
 	pass
 
 
@@ -292,6 +321,7 @@ func refresh_from_active_session() -> void:
 	chat_completion.cancel()
 	refresh_state(running, no_history)
 	model_selector.refresh()
+	layout_compaction_button()
 	refresh_queue()
 	relayout_if_height_changed()
 	pass
@@ -809,6 +839,9 @@ func try_collapse() -> void:
 func can_collapse() -> bool:
 	if force_expanded or model_selector.is_popup_visible():
 		return false
+	# Clicking the context ring blurs the field; stay open while that compaction is running.
+	if CompactionManager.is_compacting(AgentSessionManager.active_session_id):
+		return false
 	if input_field.text.strip_edges().length() > 0:
 		return false
 	return not input_field.has_focus()
@@ -911,6 +944,7 @@ func layout_bar() -> void:
 	apply_locale()
 	layout_send_button()
 	model_selector.layout(expanded)
+	layout_compaction_button()
 	sync_queue_panel_visibility()
 	layout_queue_panel()
 	ChatInputTheme.apply_wrap(input_wrap, expanded)
@@ -936,6 +970,51 @@ func layout_send_button() -> void:
 	send_button.offset_bottom = -inset
 	send_button.z_index = 2
 	refresh_send_button()
+	pass
+
+
+## Offsets of the context ring relative to the composer's inner bottom-right anchor.
+## Collapsed: concentric with the send button, its inner edge flush on the button's rim so the ring
+## still fits inside the round bubble. Expanded: a [constant ControlSize.sm] ring centred on the
+## model selectors' row, immediately left of them.
+func get_compaction_offsets(is_expanded: bool) -> Rect2:
+	if is_expanded:
+		var ring_size: float = float(ControlSize.sm)
+		var bottom: float = Margin.ma_1 + (ControlSize.md - ControlSize.sm) * 0.5
+		return Rect2(-model_selector.get_leading_right_offset() - ring_size, -bottom - ring_size, ring_size, ring_size)
+	# Ring inner edge sits flush on the painted disc of the send button, not on its control rect.
+	# The big collapsed ring draws with [constant ControlSize.border_lg], hence the half-stroke here.
+	var disc_radius: float = float(ControlSize.md) * SEND_BUTTON_DISC_RATIO
+	var ring_size: float = (disc_radius + float(ControlSize.border_lg) * 0.5) * 2.0 + float(Margin.ma_1) * 2.0
+	var center_inset: float = Margin.ma_1 + ControlSize.md * 0.5
+	var right: float = ring_size * 0.5 - center_inset
+	return Rect2(right - ring_size, right - ring_size, ring_size, ring_size)
+	pass
+
+
+func apply_compaction_offsets(offsets: Rect2) -> void:
+	compaction_offsets = offsets
+	compaction_button.offset_left = offsets.position.x
+	compaction_button.offset_top = offsets.position.y
+	compaction_button.offset_right = offsets.position.x + offsets.size.x
+	compaction_button.offset_bottom = offsets.position.y + offsets.size.y
+	pass
+
+
+func layout_compaction_button() -> void:
+	# A running expand/collapse tween owns the ring's offsets until it lands.
+	if layout_tween != null:
+		return
+	apply_compaction_offsets(get_compaction_offsets(expanded))
+	compaction_button.set_passive(not expanded)
+	pass
+
+
+func apply_compaction_tween_step(value: float) -> void:
+	apply_compaction_offsets(Rect2(
+		compaction_start_offsets.position.lerp(compaction_target_offsets.position, value),
+		compaction_start_offsets.size.lerp(compaction_target_offsets.size, value)
+	))
 	pass
 
 
@@ -970,6 +1049,10 @@ func set_expanded(is_expanded: bool, animate: bool) -> void:
 	tween_target_h = get_wrap_height(is_expanded)
 	tween_bar_size = input_bar.size
 	tween_start_left = input_wrap.offset_left
+	# The ring travels between the send button's rim and its slot beside the model controls.
+	compaction_start_offsets = compaction_offsets if compaction_offsets.has_area() else get_compaction_offsets(not is_expanded)
+	compaction_target_offsets = get_compaction_offsets(is_expanded)
+	compaction_button.set_passive(not is_expanded)
 	var wrap_right: float = tween_bar_size.x - ControlSize.md * 5.0
 	tween_target_left = wrap_right - get_wrap_width(is_expanded)
 	tween_expand_target = is_expanded
@@ -991,6 +1074,7 @@ func apply_input_tween_step(value: float, start_chat_input_height: float, target
 	input_wrap.offset_bottom = tween_bar_size.y - Margin.ma_4
 	input_inner.custom_minimum_size.y = maxf(0.0, height - Margin.ma_2)
 	# Send button stays pinned via fixed BOTTOM_RIGHT offsets; no per-frame re-layout.
+	apply_compaction_tween_step(value)
 	if moving_border != null:
 		if tween_expand_target:
 			moving_border.set_corner_radius(ControlSize.radius_xxl)

@@ -493,6 +493,7 @@
     "tokens": {
       "label": "{} Token",
       "tooltip": "上下文：{} Token（{}%）· 回复：{} Token · 总计：{} Token（上次请求）",
+      "compact_hint": "点击压缩上下文",
       "compacting": "正在压缩上下文…",
       "compact_success": "上下文已压缩",
       "compact_running": "请等待当前任务完成后再压缩",

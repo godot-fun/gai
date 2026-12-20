@@ -137,6 +137,14 @@ func layout(is_expanded: bool) -> void:
 	pass
 
 
+## Right offset from the composer's inner bottom-right corner for a control placed left of both
+## selectors, keeping the same gap they leave between each other.
+func get_leading_right_offset() -> float:
+	var effort_width := reasoning_effort_button.get_combined_minimum_size().x
+	var model_width := model_button.get_combined_minimum_size().x
+	return effort_width + model_width + ControlSize.md + Margin.ma_3 + Margin.ma_1
+
+
 func place_button(button: MenuButton, right_offset: float) -> void:
 	button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	button.grow_horizontal = Control.GROW_DIRECTION_BEGIN

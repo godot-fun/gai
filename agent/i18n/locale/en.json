@@ -493,6 +493,7 @@
     "tokens": {
       "label": "{} tokens",
       "tooltip": "Context: {} tokens ({}%) · Completion: {} tokens · Total: {} tokens (last request)",
+      "compact_hint": "Click to compact the context",
       "compacting": "Compacting context…",
       "compact_success": "Context compacted",
       "compact_running": "Wait for the current task to finish before compacting",
