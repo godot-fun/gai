@@ -70,5 +70,6 @@ static func create_file_path_button(file_path: String) -> LinkButton:
 	ButtonStyle.apply_font_colors(button, Colors.secondary_text, Colors.primary_text, Colors.primary_text)
 	button.add_theme_font_override("font", Fonts.regular())
 	button.add_theme_font_size_override("font_size", Typography.label_medium)
+	ButtonStyle.fit_to_text_width(button)
 	button.pressed.connect(open_file.bind(file_path))
 	return button

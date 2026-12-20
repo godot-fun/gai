@@ -91,6 +91,22 @@ static func apply_font_colors(button: BaseButton, normal: Color, hover: Color, p
 	pass
 
 
+## Caps a trimmed [LinkButton] at its text width, padding included.
+##
+## A trimmed text reports no minimum width, so between the text and the ellipsis the button would
+## stretch across the whole row and its empty rest would hover, tooltip, and click as the link.
+## The cap keeps the button exactly as wide as its drawn text; only a text wider than the row
+## reaches the row width, where the overrun trim ellipsizes it as intended.
+static func fit_to_text_width(button: LinkButton) -> void:
+	var font := button.get_theme_font(&"font")
+	var font_size := button.get_theme_font_size(&"font_size")
+	var text_width := font.get_string_size(button.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var box := button.get_theme_stylebox(&"normal")
+	var padding := maxf(box.get_margin(SIDE_LEFT), 0.0) + maxf(box.get_margin(SIDE_RIGHT), 0.0)
+	button.custom_maximum_size.x = text_width + padding
+	pass
+
+
 ## Icon colors for the same interaction states as [method apply_font_colors]. This keeps icon-only
 ## toolbar buttons from falling back to the engine's white pressed/hover icon colors in light UI.
 ## Disabled icons default to [param base_color] at half alpha.
