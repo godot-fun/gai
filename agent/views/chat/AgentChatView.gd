@@ -16,10 +16,7 @@ var chat_scroll: ChatScroll = ChatScroll.new()
 # Setup
 # ---------------------------------------------------------------------------
 
-func setup(
-	p_chat_scroll_node: ScrollContainer,
-	p_chat_lists_container: MarginContainer
-) -> void:
+func setup(p_chat_scroll_node: ScrollContainer, p_chat_lists_container: MarginContainer) -> void:
 	chat_scroll_node = p_chat_scroll_node
 	chat_lists_container = p_chat_lists_container
 	chat_scroll_node.clip_contents = true

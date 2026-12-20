@@ -10,8 +10,7 @@ var arguments: PackedStringArray
 var icon_path: String
 
 
-func _init(p_id: String, p_label: String, p_executable: String, p_icon_path: String,
-		p_arguments: PackedStringArray = PackedStringArray()) -> void:
+func _init(p_id: String, p_label: String, p_executable: String, p_icon_path: String, p_arguments: PackedStringArray = PackedStringArray()) -> void:
 	id = p_id
 	label = p_label
 	executable = p_executable

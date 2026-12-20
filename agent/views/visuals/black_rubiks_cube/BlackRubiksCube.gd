@@ -375,8 +375,7 @@ static func make_rounded_box_mesh(cube_size: float, radius: float, segments: int
 	return mesh
 
 
-static func append_rounded_face(vertices: PackedVector3Array, normals: PackedVector3Array, uvs: PackedVector2Array, indices: PackedInt32Array,
-		direction: Vector3, axis_u: Vector3, axis_v: Vector3, cube_size: float, radius: float, segments: int) -> void:
+static func append_rounded_face(vertices: PackedVector3Array, normals: PackedVector3Array, uvs: PackedVector2Array, indices: PackedInt32Array, direction: Vector3, axis_u: Vector3, axis_v: Vector3, cube_size: float, radius: float, segments: int) -> void:
 	var start := vertices.size()
 	var half := cube_size * 0.5
 	var inner := half - radius

@@ -16,14 +16,7 @@ extends Object
 
 
 ## [StyleBoxFlat] in one call: background color, corner radius, symmetric padding, optional hairline border.
-static func create_style_box_flat(
-	bg: Color,
-	radius: int = 0,
-	margin_x: int = 0,
-	margin_y: int = 0,
-	border_color: Color = Color(0, 0, 0, 0),
-	border_width: int = 0
-) -> StyleBoxFlat:
+static func create_style_box_flat(bg: Color, radius: int = 0, margin_x: int = 0, margin_y: int = 0, border_color: Color = Color(0, 0, 0, 0), border_width: int = 0) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = bg
 	style.set_corner_radius_all(radius)

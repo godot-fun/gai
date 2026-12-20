@@ -12,14 +12,7 @@ static func theme_normal_style() -> StyleBoxFlat:
 
 
 ## Apply the shared editable field treatment while allowing callers to supply their own surface.
-static func apply(
-	edit: LineEdit,
-	normal: StyleBoxFlat = theme_normal_style(),
-	font_color: Color = Colors.primary_text,
-	placeholder_color: Color = ThemeColor.demote(Colors.secondary_text, Weights.w_2),
-	selection_color: Color = ThemeColor.selection_color,
-	focus_border_width: int = ControlSize.border_sm
-) -> void:
+static func apply(edit: LineEdit, normal: StyleBoxFlat = theme_normal_style(), font_color: Color = Colors.primary_text, placeholder_color: Color = ThemeColor.demote(Colors.secondary_text, Weights.w_2), selection_color: Color = ThemeColor.selection_color, focus_border_width: int = ControlSize.border_sm) -> void:
 	edit.add_theme_color_override("font_color", font_color)
 	edit.add_theme_color_override("font_uneditable_color", Colors.disabled_text)
 	edit.add_theme_color_override("font_placeholder_color", placeholder_color)

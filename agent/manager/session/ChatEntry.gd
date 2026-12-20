@@ -65,12 +65,7 @@ static func is_context_kind(entry_kind: String) -> bool:
 	return entry_kind == KIND_SYSTEM or entry_kind == KIND_SKILL or entry_kind == KIND_MEMORY or entry_kind == KIND_AGENT_PROMPT or entry_kind == KIND_COMPACTION
 
 
-func _init(
-	_kind: String = "",
-	_title: String = "",
-	_body: String = "",
-	_details: Dictionary[String, String] = {}
-) -> void:
+func _init(_kind: String = "", _title: String = "", _body: String = "", _details: Dictionary[String, String] = {}) -> void:
 	kind = _kind
 	title = _title
 	body = _body

@@ -11,8 +11,7 @@ const LABEL_BASE_ALPHA := 0.62
 const LABEL_HIGHLIGHT_ALPHA := 0.9
 
 
-static func draw_symbol(canvas: Control, center: Vector2, value: int, line_count: int, width: float,
-		line_gap: float, line_width: float, alpha: float, rotation: float = 0.0) -> void:
+static func draw_symbol(canvas: Control, center: Vector2, value: int, line_count: int, width: float, line_gap: float, line_width: float, alpha: float, rotation: float = 0.0) -> void:
 	var direction := Vector2.from_angle(rotation)
 	var normal := direction.rotated(PI * 0.5)
 	for line_index in line_count:
@@ -30,7 +29,6 @@ static func draw_symbol(canvas: Control, center: Vector2, value: int, line_count
 	pass
 
 
-static func draw_segment(canvas: Control, start: Vector2, finish: Vector2, alpha: float,
-		line_width: float) -> void:
+static func draw_segment(canvas: Control, start: Vector2, finish: Vector2, alpha: float, line_width: float) -> void:
 	TaiChiGlowDrawing.draw_line(canvas, start, finish, line_width, alpha)
 	pass

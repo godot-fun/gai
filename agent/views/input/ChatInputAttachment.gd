@@ -11,13 +11,7 @@ var restore_caret: Callable
 var drop_focus_guard: bool = false
 
 
-func setup(
-	p_input_bar: Control,
-	p_input_field: TextEdit,
-	p_prepare_drop: Callable,
-	p_focus_input: Callable,
-	p_restore_caret: Callable
-) -> void:
+func setup(p_input_bar: Control, p_input_field: TextEdit, p_prepare_drop: Callable, p_focus_input: Callable, p_restore_caret: Callable) -> void:
 	input_bar = p_input_bar
 	input_field = p_input_field
 	prepare_drop = p_prepare_drop

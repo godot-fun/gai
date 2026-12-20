@@ -143,8 +143,7 @@ func set_up_add_form(parent: VBoxContainer) -> void:
 	pass
 
 
-func add_form_field(parent: VBoxContainer, label_text: String, control: Control,
-		help_text: String) -> Array:
+func add_form_field(parent: VBoxContainer, label_text: String, control: Control, help_text: String) -> Array:
 	var group := ui.make_field_group(parent)
 	var parts := ui.make_setting_row(group)
 	var label := ui.make_label(label_text)

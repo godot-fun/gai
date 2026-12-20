@@ -50,14 +50,7 @@ func on_animation_finished() -> void:
 
 
 ## Spawn and play a sprite sheet effect at `pos` under `parent`.
-static func spawn(
-	pos: Vector2,
-	parent: Node,
-	_animation_resource: String,
-	_frame_grid: Vector2i = Vector2i(8, 1),
-	_scale_ratio: float = 1,
-	_animation_fps: float = 14.0
-) -> void:
+static func spawn(pos: Vector2, parent: Node, _animation_resource: String, _frame_grid: Vector2i = Vector2i(8, 1), _scale_ratio: float = 1, _animation_fps: float = 14.0) -> void:
 	var effect := EffectAnimation2D.new()
 	effect.animation_resource = _animation_resource
 	effect.frame_grid = _frame_grid

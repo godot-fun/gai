@@ -573,12 +573,7 @@ static func normalize_table_row(cells: PackedStringArray, columns: int) -> Packe
 
 
 ## One line of `[cell]` tags; cell text is single-line (Godot table layout requirement).
-static func format_table_bbcode(
-		header: PackedStringArray,
-		body_rows: Array[PackedStringArray],
-		columns: int,
-		result: MarkdownParseResult
-) -> String:
+static func format_table_bbcode(header: PackedStringArray, body_rows: Array[PackedStringArray], columns: int, result: MarkdownParseResult) -> String:
 	var chunks: PackedStringArray = []
 	chunks.append(StringUtils.format("[table={}]", columns))
 	for cell in header:
@@ -728,12 +723,7 @@ static func apply_inline(text: String, parts: Array[String], result: MarkdownPar
 	return s
 
 
-static func replace_inline_match(
-		match: RegExMatch,
-		replacement: InlineReplacement,
-		parts: Array[String],
-		result: MarkdownParseResult
-) -> String:
+static func replace_inline_match(match: RegExMatch, replacement: InlineReplacement, parts: Array[String], result: MarkdownParseResult) -> String:
 	match replacement:
 		InlineReplacement.INLINE_CODE:
 			return protect(parts, add_code_background(match.get_string(1)))
@@ -850,13 +840,7 @@ static func restore_protected(text: String, parts: Array[String]) -> String:
 	return s
 
 
-static func regex_sub(
-		text: String,
-		regex: RegEx,
-		replacement: InlineReplacement,
-		parts: Array[String],
-		result: MarkdownParseResult
-) -> String:
+static func regex_sub(text: String, regex: RegEx, replacement: InlineReplacement, parts: Array[String], result: MarkdownParseResult) -> String:
 	if StringUtils.is_empty(text):
 		return text
 	var matches := regex.search_all(text)

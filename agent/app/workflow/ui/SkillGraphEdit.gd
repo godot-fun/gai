@@ -48,24 +48,14 @@ func add_skill_node(skill_id: String, at_position: Vector2 = Vector2(80, 80)) ->
 	return node
 
 
-func on_connection_request(
-	from_node: StringName,
-	from_port: int,
-	to_node: StringName,
-	to_port: int,
-) -> void:
+func on_connection_request(from_node: StringName, from_port: int, to_node: StringName, to_port: int) -> void:
 	if not can_connect(str(from_node), from_port, str(to_node), to_port):
 		return
 	connect_node(from_node, from_port, to_node, to_port)
 	pass
 
 
-func on_disconnection_request(
-	from_node: StringName,
-	from_port: int,
-	to_node: StringName,
-	to_port: int,
-) -> void:
+func on_disconnection_request(from_node: StringName, from_port: int, to_node: StringName, to_port: int) -> void:
 	disconnect_node(from_node, from_port, to_node, to_port)
 	pass
 

@@ -82,15 +82,7 @@ static func format_payload_label(turn_count: int, large: bool) -> String:
 	return StringUtils.format("Large payload · {} turns", turn_count) if large else StringUtils.format("Small payload · {} turns", turn_count)
 
 
-func run_agent_events(
-	host: Node,
-	session_id: int,
-	turn_count: int,
-	large: bool,
-	is_active: Callable,
-	on_status: Callable,
-	visual_label: String,
-) -> void:
+func run_agent_events(host: Node, session_id: int, turn_count: int, large: bool, is_active: Callable, on_status: Callable, visual_label: String) -> void:
 	seed_user_prompt(session_id, large)
 	if not mark_running(session_id):
 		unregister_session(session_id)
@@ -117,16 +109,7 @@ func run_agent_events(
 	pass
 
 
-func play_turn(
-	host: Node,
-	session_id: int,
-	turn_index: int,
-	turn_count: int,
-	large: bool,
-	is_active: Callable,
-	on_status: Callable,
-	visual_label: String,
-) -> bool:
+func play_turn(host: Node, session_id: int, turn_index: int, turn_count: int, large: bool, is_active: Callable, on_status: Callable, visual_label: String) -> bool:
 	var session_tag := session_tag_for_id(session_id)
 	var status_prefix := StringUtils.format("{} · {}", visual_label, session_tag) if StringUtils.is_not_blank(session_tag) else visual_label
 	on_status.call(StringUtils.format("{} · turn {} / {}", status_prefix, turn_index + 1, turn_count))

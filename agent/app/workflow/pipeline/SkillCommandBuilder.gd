@@ -78,10 +78,7 @@ static func find_skill_folder(skill_name: String) -> String:
 	return StringUtils.EMPTY
 
 
-static func expand_cli(
-	skill: SkillDef,
-	resolved_inputs: Dictionary[String, String],
-) -> String:
+static func expand_cli(skill: SkillDef, resolved_inputs: Dictionary[String, String]) -> String:
 	var result := skill.cli
 	for port in skill.inputs:
 		result = result.replace(placeholder_for(port.id), resolved_inputs.get(port.id, ""))

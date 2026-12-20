@@ -64,8 +64,7 @@ func upload() -> void:
 	pass
 
 
-func add(pose: Transform3D, surface: Surface, finish: Finish, tint: float, stroke_weight: float,
-		shape: Vector4 = Vector4.ZERO, extra: Vector4 = Vector4.ZERO) -> void:
+func add(pose: Transform3D, surface: Surface, finish: Finish, tint: float, stroke_weight: float, shape: Vector4 = Vector4.ZERO, extra: Vector4 = Vector4.ZERO) -> void:
 	var part := mounting * frame * pose
 	var col := count * WIDTH
 	var b := part.basis
@@ -133,8 +132,7 @@ func rod(a: Vector3, b: Vector3, thickness: float, finish: Finish, tint: float, 
 
 
 ## Long axis points from a to b. The two cuts are fractions of that axis.
-func gem(a: Vector3, b: Vector3, width: float, finish: Finish, tint: float, light: float,
-		sides: int = 6, top: float = 0.5, bottom: float = 0.5) -> void:
+func gem(a: Vector3, b: Vector3, width: float, finish: Finish, tint: float, light: float, sides: int = 6, top: float = 0.5, bottom: float = 0.5) -> void:
 	var axis := b-a
 	var pose := size_factors(width, 0.5*axis.length(), width)
 	if axis.length_squared() > 1e-12:
@@ -154,14 +152,12 @@ func column(pose: Transform3D, sides: int, finish: Finish, tint: float, light: f
 	pass
 
 
-func disc(pose: Transform3D, radius: float, width: float, finish: Finish, tint: float, light: float,
-		amount: float = 1.0, angle: float = 0.0) -> void:
+func disc(pose: Transform3D, radius: float, width: float, finish: Finish, tint: float, light: float, amount: float = 1.0, angle: float = 0.0) -> void:
 	add(pose, Surface.DISC, finish, tint, light, Vector4(radius, width, amount, angle))
 	pass
 
 
-func leaf(pose: Transform3D, width: float, length: float, hinge: float, twist: float,
-		finish: Finish, tint: float, light: float) -> void:
+func leaf(pose: Transform3D, width: float, length: float, hinge: float, twist: float, finish: Finish, tint: float, light: float) -> void:
 	var dims := Vector4(width, length, hinge, 0)
 	add(pose, Surface.PETALS, finish, tint, light, dims, Vector4(0, twist, 0, 0))
 	pass

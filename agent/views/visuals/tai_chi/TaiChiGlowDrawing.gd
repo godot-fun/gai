@@ -21,8 +21,7 @@ static func inner_ring_color(alpha: float) -> Color:
 	return Color(color, alpha)
 
 
-static func draw_text(canvas: Control, font: Font, baseline: Vector2, text: String, font_size: int,
-		alpha: float, foreground: Color = Colors.primary_text) -> void:
+static func draw_text(canvas: Control, font: Font, baseline: Vector2, text: String, font_size: int, alpha: float, foreground: Color = Colors.primary_text) -> void:
 	var near_width := clampi(int(round(float(font_size) * 0.09)), 2, 7)
 	var far_width := clampi(int(round(float(font_size) * 0.17)), 4, 13)
 	canvas.draw_string_outline(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size,
@@ -34,24 +33,21 @@ static func draw_text(canvas: Control, font: Font, baseline: Vector2, text: Stri
 	pass
 
 
-static func draw_centered_text(canvas: Control, font: Font, text: String, pos: Vector2,
-		font_size: int, alpha: float, foreground: Color = Colors.primary_text) -> void:
+static func draw_centered_text(canvas: Control, font: Font, text: String, pos: Vector2, font_size: int, alpha: float, foreground: Color = Colors.primary_text) -> void:
 	var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 	var baseline := pos + Vector2(-text_size.x * 0.5, text_size.y * 0.34)
 	draw_text(canvas, font, baseline, text, font_size, alpha, foreground)
 	pass
 
 
-static func draw_light_centered_text(canvas: Control, text: String, pos: Vector2,
-		font_size: int, alpha: float) -> void:
+static func draw_light_centered_text(canvas: Control, text: String, pos: Vector2, font_size: int, alpha: float) -> void:
 	if alpha <= 0.0:
 		return
 	draw_centered_text(canvas, Fonts.light(), text, pos, font_size, alpha)
 	pass
 
 
-static func draw_line(canvas: Control, start: Vector2, finish: Vector2, line_width: float,
-		alpha: float) -> void:
+static func draw_line(canvas: Control, start: Vector2, finish: Vector2, line_width: float, alpha: float) -> void:
 	canvas.draw_line(start, finish, ThemeColor.alpha_theme_color(alpha * LINE_FAR_GLOW_ALPHA),
 		line_width * 5.0, true)
 	canvas.draw_line(start, finish, ThemeColor.alpha_theme_color(alpha * LINE_NEAR_GLOW_ALPHA),
@@ -60,8 +56,7 @@ static func draw_line(canvas: Control, start: Vector2, finish: Vector2, line_wid
 	pass
 
 
-static func draw_tapered_line(canvas: Control, start: Vector2, finish: Vector2,
-		start_width: float, finish_width: float, alpha: float) -> void:
+static func draw_tapered_line(canvas: Control, start: Vector2, finish: Vector2, start_width: float, finish_width: float, alpha: float) -> void:
 	var direction := start.direction_to(finish)
 	if direction.is_zero_approx():
 		return
@@ -75,8 +70,7 @@ static func draw_tapered_line(canvas: Control, start: Vector2, finish: Vector2,
 	pass
 
 
-static func draw_tapered_layer(canvas: Control, start: Vector2, finish: Vector2, normal: Vector2,
-		start_width: float, finish_width: float, color: Color) -> void:
+static func draw_tapered_layer(canvas: Control, start: Vector2, finish: Vector2, normal: Vector2, start_width: float, finish_width: float, color: Color) -> void:
 	var points := PackedVector2Array([
 		start + normal * start_width * 0.5,
 		finish + normal * finish_width * 0.5,
@@ -87,8 +81,7 @@ static func draw_tapered_layer(canvas: Control, start: Vector2, finish: Vector2,
 	pass
 
 
-static func draw_polyline(canvas: Control, points: PackedVector2Array, line_width: float,
-		alpha: float) -> void:
+static func draw_polyline(canvas: Control, points: PackedVector2Array, line_width: float, alpha: float) -> void:
 	canvas.draw_polyline(points, ThemeColor.alpha_theme_color(alpha * LINE_FAR_GLOW_ALPHA),
 		line_width * 5.0, true)
 	canvas.draw_polyline(points, ThemeColor.alpha_theme_color(alpha * LINE_NEAR_GLOW_ALPHA),
@@ -97,8 +90,7 @@ static func draw_polyline(canvas: Control, points: PackedVector2Array, line_widt
 	pass
 
 
-static func draw_circle(canvas: Control, center: Vector2, radius: float, line_width: float,
-		alpha: float) -> void:
+static func draw_circle(canvas: Control, center: Vector2, radius: float, line_width: float, alpha: float) -> void:
 	canvas.draw_circle(center, radius, ThemeColor.alpha_theme_color(alpha * LINE_FAR_GLOW_ALPHA),
 		false, line_width * 5.0, true)
 	canvas.draw_circle(center, radius, ThemeColor.alpha_theme_color(alpha * LINE_NEAR_GLOW_ALPHA),

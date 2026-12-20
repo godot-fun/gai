@@ -30,8 +30,7 @@ func choose(rng: RandomNumberGenerator) -> void:
 
 ## The eye lands on a second point before the skull follows. A short blink
 ## breaks the stare. On the way back the chin tucks into the original cloud.
-func peek(spine: PackedVector4Array, view: Vector2, anchor: Vector2, unit: float,
-		facing: float, phase: float, duration: float, departure: float) -> void:
+func peek(spine: PackedVector4Array, view: Vector2, anchor: Vector2, unit: float, facing: float, phase: float, duration: float, departure: float) -> void:
 	var out := smoothstep(0.065, 0.33, phase)
 	var back := smoothstep(0.695, 0.95, phase)
 	var lift := out * (1.0 - back) * (1.0 - departure)
@@ -72,8 +71,7 @@ static func point_at(spine: PackedVector4Array, index: float) -> Vector4:
 
 ## Integrate a rolling tangent along the actual bones. As the crest travels
 ## toward the tail, new scales cross the surface and both ends dive in depth.
-func roll(spine: PackedVector4Array, step: float, view: Vector2, anchor: Vector2,
-		unit: float, facing: float, phase: float, departure: float) -> void:
+func roll(spine: PackedVector4Array, step: float, view: Vector2, anchor: Vector2, unit: float, facing: float, phase: float, departure: float) -> void:
 	var center := anchor * view
 	var direction := -1.0 if anchor.y < turn else 1.0
 	var lift := smoothstep(0.09, 0.36, phase) * (1.0 - smoothstep(0.64, 0.93, phase)) * (1.0 - departure)

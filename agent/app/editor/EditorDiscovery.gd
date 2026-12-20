@@ -193,8 +193,7 @@ static func add_git_bash_editor(editors: Array[EditorApplication]) -> void:
 	pass
 
 
-static func add_windows_editor(editors: Array[EditorApplication], id: String, label: String, executable_names: Array[String],
-		common_paths: Array[String] = [], icon_path: String = Icons.APP_ICON) -> void:
+static func add_windows_editor(editors: Array[EditorApplication], id: String, label: String, executable_names: Array[String], common_paths: Array[String] = [], icon_path: String = Icons.APP_ICON) -> void:
 	var executable := find_windows_executable(executable_names, common_paths)
 	if not executable.is_empty():
 		editors.append(EditorApplication.new(id, label, executable, find_installed_icon(executable, icon_path)))
@@ -240,8 +239,7 @@ static func jetbrains_paths(product_names: Array[String], executable_names: Arra
 	return paths
 
 
-static func add_path_editor(editors: Array[EditorApplication], id: String, label: String,
-		executable_names: Array[String]) -> void:
+static func add_path_editor(editors: Array[EditorApplication], id: String, label: String, executable_names: Array[String]) -> void:
 	for executable_name: String in executable_names:
 		var result := OSUtils.execute(PackedStringArray(["which", executable_name]), false)
 		var output := result.output.build_string().strip_edges()

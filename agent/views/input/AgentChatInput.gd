@@ -60,13 +60,7 @@ var current_chat_input_height: float = 0.0
 # Setup & public API
 # ---------------------------------------------------------------------------
 
-func setup(
-	p_input_bar: Control,
-	p_input_wrap: PanelContainer,
-	p_input_inner: Control,
-	p_input_field: CodeEdit,
-	p_send_button: Button
-) -> void:
+func setup(p_input_bar: Control, p_input_wrap: PanelContainer, p_input_inner: Control, p_input_field: CodeEdit, p_send_button: Button) -> void:
 	input_bar = p_input_bar
 	input_wrap = p_input_wrap
 	input_inner = p_input_inner

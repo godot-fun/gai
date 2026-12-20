@@ -112,15 +112,7 @@ func create_text_row(port_id: String, label_text: String, placeholder: String) -
 	return row
 
 
-func configure_slot(
-	slot_index: int,
-	left_enabled: bool,
-	left_type: int,
-	left_color: Color,
-	right_enabled: bool,
-	right_type: int,
-	right_color: Color,
-) -> void:
+func configure_slot(slot_index: int, left_enabled: bool, left_type: int, left_color: Color, right_enabled: bool, right_type: int, right_color: Color) -> void:
 	set_slot(slot_index, left_enabled, left_type, left_color, right_enabled, right_type, right_color)
 	pass
 

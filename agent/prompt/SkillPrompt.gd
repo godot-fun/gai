@@ -11,10 +11,7 @@ extends RefCounted
 ## the model can open the right document even when a same-named workspace skill shadows a built-in one.
 
 ## Render sections in scan order, omitting the context when there are no skills.
-static func get_skill_context(
-		summaries: Array[SkillSummary] = SkillManager.get_summaries(),
-		folders: Dictionary[String, String] = SkillManager.find_skill_folders()
-) -> String:
+static func get_skill_context(summaries: Array[SkillSummary] = SkillManager.get_summaries(), folders: Dictionary[String, String] = SkillManager.find_skill_folders()) -> String:
 	if summaries.is_empty():
 		return StringUtils.EMPTY
 

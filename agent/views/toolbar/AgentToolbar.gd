@@ -8,11 +8,7 @@ var logo_label: Label
 var workspace_button: Button
 
 
-func setup(
-	p_toolbar_panel: PanelContainer,
-	p_logo_label: Label,
-	p_workspace_button: Button
-) -> void:
+func setup(p_toolbar_panel: PanelContainer, p_logo_label: Label, p_workspace_button: Button) -> void:
 	toolbar_panel = p_toolbar_panel
 	logo_label = p_logo_label
 	workspace_button = p_workspace_button

@@ -27,8 +27,7 @@ func _init() -> void:
 
 ## TextEdit is intentional: for very large multiline text, Label can use substantially more layout memory.
 ## Creates selectable, copyable plain text without Markdown or BBCode rendering.
-static func create_plain_text_edit(text: String, text_color: Color = Colors.secondary_text,
-		font_size: int = Typography.body_large) -> TextEdit:
+static func create_plain_text_edit(text: String, text_color: Color = Colors.secondary_text, font_size: int = Typography.body_large) -> TextEdit:
 	var edit := TextEdit.new()
 	edit.text = text
 	edit.editable = false
@@ -55,8 +54,7 @@ static func create_plain_text_edit(text: String, text_color: Color = Colors.seco
 
 
 ## Creates a selectable, copyable one-line plain-text field for compact bubble headers.
-static func create_plain_text_line_edit(text: String, text_color: Color = Colors.secondary_text,
-		font_size: int = Typography.label_medium) -> LineEdit:
+static func create_plain_text_line_edit(text: String, text_color: Color = Colors.secondary_text, font_size: int = Typography.label_medium) -> LineEdit:
 	var edit := LineEdit.new()
 	edit.text = text
 	edit.editable = false
@@ -103,8 +101,7 @@ func flash_highlight() -> void:
 	pass
 
 
-static func apply_cached_button_style(button: BaseButton, cache_key: StringName, normal_builder: Callable,
-		hover_builder: Callable, pressed_builder: Callable) -> void:
+static func apply_cached_button_style(button: BaseButton, cache_key: StringName, normal_builder: Callable, hover_builder: Callable, pressed_builder: Callable) -> void:
 	var normal := StyleBoxCache.get_shared(StringName(str(cache_key) + ".normal"), normal_builder) as StyleBoxFlat
 	var hover := StyleBoxCache.get_shared(StringName(str(cache_key) + ".hover"), hover_builder) as StyleBoxFlat
 	var pressed := StyleBoxCache.get_shared(StringName(str(cache_key) + ".pressed"), pressed_builder) as StyleBoxFlat

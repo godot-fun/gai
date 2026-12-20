@@ -20,12 +20,7 @@ var folder: String = ""
 var source: String = SOURCE_WORKSPACE
 
 
-func _init(
-	skill_name: String = "",
-	skill_description: String = "",
-	skill_folder: String = "",
-	skill_source: String = SOURCE_WORKSPACE,
-) -> void:
+func _init(skill_name: String = "", skill_description: String = "", skill_folder: String = "", skill_source: String = SOURCE_WORKSPACE) -> void:
 	name = skill_name
 	description = skill_description
 	folder = skill_folder

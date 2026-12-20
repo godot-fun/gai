@@ -22,8 +22,7 @@ class Settings extends RefCounted:
 	var dust: int = 9000
 	var bloom: bool = true
 
-	func _init(p_name: String = "high", p_scale_max: float = 1.0, p_scale_min: float = 0.6, p_steps: int = 96,
-			p_bounce: bool = true, p_shard_side: int = 64, p_dust: int = 9000) -> void:
+	func _init(p_name: String = "high", p_scale_max: float = 1.0, p_scale_min: float = 0.6, p_steps: int = 96, p_bounce: bool = true, p_shard_side: int = 64, p_dust: int = 9000) -> void:
 		name = p_name
 		scale_max = p_scale_max
 		scale_min = p_scale_min

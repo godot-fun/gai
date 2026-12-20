@@ -21,8 +21,7 @@ static func hidden_line_count(body: String, visible_line_count: int) -> int:
 ## Applies a plain-text preview to a read-only, selectable TextEdit.
 ## The window is capped at [param preview_lines] wrapped rows: a short body keeps its own height
 ## (no reserved blank rows) while a longer one stays pinned, so streaming text can only grow.
-static func apply(body_control: TextEdit, view_button: Button, line_label: Label, body: String,
-		preview_lines: int = PREVIEW_LINES) -> void:
+static func apply(body_control: TextEdit, view_button: Button, line_label: Label, body: String, preview_lines: int = PREVIEW_LINES) -> void:
 	if not is_instance_valid(body_control):
 		return
 	var preview := preview_text(body, preview_lines)

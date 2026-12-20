@@ -83,8 +83,7 @@ func zoom_by(amount: float) -> void:
 	pass
 
 
-func update(camera: Camera3D, engine: LiquidFrequencyEngine, delta: float, view_size: Vector2,
-		cinematic: bool, entered: bool) -> void:
+func update(camera: Camera3D, engine: LiquidFrequencyEngine, delta: float, view_size: Vector2, cinematic: bool, entered: bool) -> void:
 	var dt := clampf(delta, 0.0, 1.0 / 20.0)
 	var c := engine.climax
 	var t := engine.time

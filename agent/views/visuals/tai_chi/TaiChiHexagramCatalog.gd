@@ -23,11 +23,7 @@ class HexagramEntry extends RefCounted:
 	var avoid: String
 
 
-	func _init(entry_number: int, entry_value: int, entry_name: String, entry_full_name: String,
-			entry_symbol: String, entry_upper_name: String, entry_upper_element: String,
-			entry_lower_name: String, entry_lower_element: String, entry_judgment: String,
-			entry_image: String, entry_theme: String, entry_interpretation: String,
-			entry_advice: String, entry_avoid: String) -> void:
+	func _init(entry_number: int, entry_value: int, entry_name: String, entry_full_name: String, entry_symbol: String, entry_upper_name: String, entry_upper_element: String, entry_lower_name: String, entry_lower_element: String, entry_judgment: String, entry_image: String, entry_theme: String, entry_interpretation: String, entry_advice: String, entry_avoid: String) -> void:
 		number = entry_number
 		value = entry_value
 		name = entry_name

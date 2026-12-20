@@ -87,8 +87,7 @@ static func scan_regions(line: String, base_color: Color) -> Dictionary:
 	return highlighting
 
 
-static func add_region(highlighting: Dictionary, line: String, start: int, opener: String, closer: String,
-		color: Color, base_color: Color) -> int:
+static func add_region(highlighting: Dictionary, line: String, start: int, opener: String, closer: String, color: Color, base_color: Color) -> int:
 	var close_start := line.find(closer, start + opener.length())
 	var end := line.length() if close_start == -1 else close_start + closer.length()
 	highlighting[start] = {"color": color}

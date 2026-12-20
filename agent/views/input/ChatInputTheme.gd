@@ -61,8 +61,7 @@ static func apply_completion(input_field: CodeEdit) -> void:
 	pass
 
 
-static func apply_send_button(send_button: Button, stop_action: bool, show_activity: bool,
-		compacting: bool) -> void:
+static func apply_send_button(send_button: Button, stop_action: bool, show_activity: bool, compacting: bool) -> void:
 	var show_shader_effect := not show_activity
 	var base_color := Color.TRANSPARENT if show_shader_effect else ThemeColor.accent_theme_color()
 	var radius: int = int(ControlSize.md * 0.5)

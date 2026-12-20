@@ -214,8 +214,7 @@ func draw_result(canvas: Control, center: Vector2) -> void:
 	pass
 
 
-func draw_wrapped_text(canvas: Control, text: String, pos: Vector2, font_size: int,
-		alpha: float, max_width: float) -> void:
+func draw_wrapped_text(canvas: Control, text: String, pos: Vector2, font_size: int, alpha: float, max_width: float) -> void:
 	var font := Fonts.light()
 	var lines: Array[String] = []
 	var current := ""

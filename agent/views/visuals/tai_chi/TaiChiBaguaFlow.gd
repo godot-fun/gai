@@ -108,8 +108,7 @@ func draw_moving_trigram(canvas: Control, evolution: TaiChiEvolutionFlow, center
 	pass
 
 
-func draw_trigram(canvas: Control, center: Vector2, rotation: float, value: int, width: float, line_gap: float,
-		line_width: float, alpha: float) -> void:
+func draw_trigram(canvas: Control, center: Vector2, rotation: float, value: int, width: float, line_gap: float, line_width: float, alpha: float) -> void:
 	TaiChiTrigramDrawing.draw_symbol(canvas, center, value, 3, width, line_gap, line_width,
 		alpha, rotation)
 	pass

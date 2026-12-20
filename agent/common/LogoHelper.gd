@@ -13,9 +13,7 @@ static func _static_init() -> void:
 
 
 ## Loads the app logo with theme-aware AI lettering and accent colors.
-static func load_logo_image(
-	scale: float = 1.0
-) -> Image:
+static func load_logo_image(scale: float = 1.0) -> Image:
 	var svg_source := load_logo_svg_source()
 	if svg_source.is_empty():
 		return null

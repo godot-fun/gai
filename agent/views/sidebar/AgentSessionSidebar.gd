@@ -26,17 +26,7 @@ var session_row_drag := SessionRowDrag.new()
 # Setup & theme
 # ---------------------------------------------------------------------------
 
-func setup(
-	p_pinned_header: Label,
-	p_pinned_list: VBoxContainer,
-	p_pinned_separator: HSeparator,
-	p_unpinned_header: Label,
-	p_unpinned_list: VBoxContainer,
-	p_session_list_scroll: ScrollContainer,
-	p_new_session_button: Button,
-	p_sidebar_panel: PanelContainer,
-	p_pinned_placeholder: Label
-) -> void:
+func setup(p_pinned_header: Label, p_pinned_list: VBoxContainer, p_pinned_separator: HSeparator, p_unpinned_header: Label, p_unpinned_list: VBoxContainer, p_session_list_scroll: ScrollContainer, p_new_session_button: Button, p_sidebar_panel: PanelContainer, p_pinned_placeholder: Label) -> void:
 	pinned_header = p_pinned_header
 	pinned_list = p_pinned_list
 	pinned_separator = p_pinned_separator

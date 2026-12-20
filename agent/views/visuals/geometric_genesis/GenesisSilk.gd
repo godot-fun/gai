@@ -99,8 +99,7 @@ func fit(radius: float) -> void:
 	pass
 
 
-func advance(center: Vector2, radius: float, growth: float, lens: float, finish: float,
-		flight: MultiMeshInstance2D, old_radius: float, motion: float) -> void:
+func advance(center: Vector2, radius: float, growth: float, lens: float, finish: float, flight: MultiMeshInstance2D, old_radius: float, motion: float) -> void:
 	var departing := flight.visible and growth < HANDOFF
 	var show_silk := departing or (growth >= HANDOFF and finish < 0.61)
 	if visible != show_silk:

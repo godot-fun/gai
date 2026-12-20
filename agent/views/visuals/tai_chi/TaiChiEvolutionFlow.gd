@@ -151,8 +151,7 @@ func draw_final_caption(canvas: Control, reveal: float) -> void:
 	pass
 
 
-func draw_symbol_row(canvas: Control, title: String, names: Array, values: Array, line_count: int,
-		y: float, reveal: float) -> void:
+func draw_symbol_row(canvas: Control, title: String, names: Array, values: Array, line_count: int, y: float, reveal: float) -> void:
 	if reveal <= 0.0:
 		return
 	draw_row_label(canvas, title, y, reveal)

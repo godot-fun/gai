@@ -225,8 +225,7 @@ func draw_hexagrams(canvas: Control, center: Vector2, short_side: float) -> void
 	pass
 
 
-func draw_hexagram(canvas: Control, center: Vector2, short_side: float, slot: int,
-		round_index: int, reveal: float) -> void:
+func draw_hexagram(canvas: Control, center: Vector2, short_side: float, slot: int, round_index: int, reveal: float) -> void:
 	var target_radius := TaiChiHexagramCatalog.hexagram_ring_radius(short_side)
 	var width := clampf(short_side * 0.027, 18.0, 32.0)
 	var line_gap := clampf(short_side * 0.0048, 3.5, 5.5)

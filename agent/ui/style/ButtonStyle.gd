@@ -55,9 +55,7 @@ static func theme_pressed_style() -> StyleBoxFlat:
 ##
 ## Style boxes default to [method theme_normal_style] and its paired hover / pressed states.
 ## Omitted [param hover] and [param pressed] are derived from the resolved [param normal].
-static func apply_style(button: BaseButton, normal: StyleBoxFlat = null, hover: StyleBoxFlat = null,
-		pressed: StyleBoxFlat = null, focus: StyleBoxFlat = null, disabled: StyleBoxFlat = null,
-		hover_pressed: StyleBoxFlat = null) -> void:
+static func apply_style(button: BaseButton, normal: StyleBoxFlat = null, hover: StyleBoxFlat = null, pressed: StyleBoxFlat = null, focus: StyleBoxFlat = null, disabled: StyleBoxFlat = null, hover_pressed: StyleBoxFlat = null) -> void:
 	var resolved_normal := normal if normal != null else theme_normal_style()
 	var resolved_hover := hover if hover != null else theme_hover_style_for(resolved_normal)
 	var resolved_pressed := pressed if pressed != null else theme_pressed_style_for(resolved_normal)
