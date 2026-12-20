@@ -1,108 +1,115 @@
 class_name SessionSidebarTheme
 extends Object
 
-## Every stylebox / color override the sidebar uses. All builders read the live palette, so a
-## theme switch only has to re-apply them (see [method AgentSessionSidebar.apply_theme]).
-
-# ---------------------------------------------------------------------------
-# Sidebar shell
-# ---------------------------------------------------------------------------
-
-## Hairline between the pinned and unpinned chat groups.
-static func pinned_separator() -> StyleBoxLine:
-	var line: StyleBoxLine = StyleBoxLine.new()
-	line.color = ThemeColor.alpha_theme_color(0.42 if ThemeColor.is_dark_theme() else 0.32)
-	line.grow_begin = ControlSize.radius_xs
-	line.grow_end = ControlSize.radius_xs
-	line.thickness = ControlSize.border_xs
-	return line
+## Shared row geometry keeps the title, inline editor and drag preview aligned at every UI scale.
 
 
-## Empty Pinned slot: only the muted hint text — no frame, so it reads as a slot of the list.
-static func apply_pinned_placeholder(label: Label) -> void:
-	label.add_theme_font_size_override("font_size", Typography.label_medium)
-	label.add_theme_color_override("font_color", Colors.secondary_text)
-	pass
+## Keep tiny indicators legible even when the user has picked a very dark or very pale accent.
+static func accent() -> Color:
+	var color := ThemeColor.accent_theme_color()
+	var brightness := color.get_luminance()
+	if ThemeColor.is_dark_theme() and brightness < 0.62:
+		return color.lightened((0.62 - brightness) / (1.0 - brightness))
+	if ThemeColor.is_light_theme() and brightness > 0.43:
+		return color.darkened(1.0 - 0.43 / brightness)
+	return color
 
 
-## "New Agent" outlined in the theme color, filled while hovered / pressed.
-static func apply_new_session_button(button: Button) -> void:
-	var theme_color: Color = ThemeColor.accent_theme_color()
-	button.flat = false
-	button.focus_mode = Control.FOCUS_NONE
-	ButtonStyle.apply_font_colors(button, theme_color, ThemeColor.promote(theme_color, Weights.w_2), ThemeColor.demote(theme_color, Weights.w_2))
-
-	var border := ThemeColor.alpha_theme_color(0.55 if ThemeColor.is_dark_theme() else 0.45)
-	var normal := StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT, ControlSize.radius_md, Margin.ma_3, Margin.ma_2, border, ControlSize.border_xs)
-	ButtonStyle.apply_style(button, normal)
-	pass
+static func marker() -> StyleBox:
+	return StyleBoxCache.get_shared(&"session_row_marker", func() -> StyleBoxFlat:
+		return StyleBoxHelper.create_style_box_flat(accent(), ControlSize.radius_xs))
 
 
-# ---------------------------------------------------------------------------
-# Chat rows
-# ---------------------------------------------------------------------------
-
-## Row background selected beats hovered, transparent otherwise.
-static func row(selected: bool, hovered: bool) -> StyleBoxFlat:
-	var style := StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT, ControlSize.radius_md)
-	StyleBoxHelper.apply_margin(style, Margin.ma_1, Margin.ma_1, Margin.ma_1, Margin.ma_3)
-	if selected:
-		style.bg_color = ThemeColor.selected_surface
+static func row(selected: bool, hovered: bool, editing: bool) -> StyleBoxFlat:
+	var style := StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT, ControlSize.radius_lg)
+	if editing:
+		style.bg_color = Colors.surface
+		style.border_color = accent()
+		style.set_border_width_all(ControlSize.border_xs)
+	elif selected:
+		# Blend a wide border into the fill. The zero content margins keep the title flush.
+		var tint := accent()
+		var lift := 0.04 if hovered else 0.0
+		style.border_blend = true
+		style.border_width_left = AgentLayout.sidebar_min_width - 2 * (Margin.ma_3 + ControlSize.radius_lg)
+		style.border_color = Colors.chrome_surface.lerp(tint, 0.22 + lift)
+		style.bg_color = Colors.chrome_surface.lerp(tint, 0.10 + lift)
 	elif hovered:
-		style.bg_color = ThemeColor.inset_surface.lerp(ThemeColor.accent_theme_color(), Weights.w_2)
+		style.bg_color = Colors.hover(Colors.chrome_surface)
 	return style
 
 
-## Title / close button colors for the current row state.
-static func apply_row_colors(title_button: Button, delete_button: Button, selected: bool, hovered: bool) -> void:
-	var text_color: Color = Colors.primary_text if selected or hovered else Colors.secondary_text
-	title_button.add_theme_font_size_override("font_size", Typography.title_medium)
-	title_button.add_theme_color_override("font_color", text_color)
-	title_button.add_theme_color_override("font_hover_color", text_color)
-	title_button.add_theme_color_override("font_pressed_color", text_color)
-	delete_button.add_theme_color_override("font_color", Colors.secondary_text)
-	delete_button.add_theme_color_override("font_hover_color", Colors.error)
-	delete_button.add_theme_color_override("font_pressed_color", Colors.error)
+static func title_box(right: int) -> StyleBoxFlat:
+	var box := StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT, 0, Margin.ma_3)
+	box.content_margin_right = right
+	return box
+
+
+## Only the right inset changes when a status or action appears.
+static func apply_title(item: SessionRow) -> void:
+	var button := item.title_button
+	var emphasized := item.selected or item.unread_label.visible
+	var box: StyleBoxFlat
+	if item.delete_button.visible or item.running:
+		box = StyleBoxCache.get_shared(&"session_row_action", title_box.bind(ControlSize.sm + Margin.ma_2))
+	elif item.unread_label.visible:
+		box = StyleBoxCache.get_shared(&"session_row_unread", title_box.bind(Margin.ma_7))
+	else:
+		box = StyleBoxCache.get_shared(&"session_row_title", title_box.bind(Margin.ma_3))
+	ButtonStyle.apply_style(button, box, box, box, box, box, box)
+	button.add_theme_font_size_override("font_size", Typography.body_medium)
+	button.add_theme_font_override("font", Fonts.semibold() if emphasized else Fonts.regular())
+	var text_color := Colors.primary_text if emphasized or item.hovered else Colors.primary_text.lerp(Colors.secondary_text, 0.34)
+	ButtonStyle.apply_font_colors(button, text_color, text_color, text_color)
 	pass
 
 
-## Floating row copy that follows the cursor while dragging.
+static func tooltip_theme() -> Theme:
+	var theme := Theme.new()
+	var fill := Colors.surface_container if ThemeColor.is_dark_theme() else Colors.surface
+	var panel := StyleBoxHelper.create_style_box_flat(fill, ControlSize.radius_lg, Margin.ma_3, Margin.ma_2,
+			Colors.outline_variant, ControlSize.border_xs)
+	theme.set_stylebox("panel", "TooltipPanel", panel)
+	theme.set_font("font", "TooltipLabel", Fonts.regular())
+	theme.set_font_size("font_size", "TooltipLabel", Typography.body_medium)
+	theme.set_color("font_color", "TooltipLabel", Colors.primary_text)
+	return theme
+
+
+static func apply_delete(button: Button) -> void:
+	button.custom_minimum_size = ControlSize.square(ControlSize.sm)
+	button.icon = IconStyle.tinted(Icons.MDI_DELETE, Color.WHITE, ControlSize.icon_sm)
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var clear := StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT, ControlSize.radius_md)
+	var hover := StyleBoxHelper.duplicate_with_bg_color(clear, Color(Colors.error, 0.12))
+	var pressed := StyleBoxHelper.duplicate_with_bg_color(clear, Color(Colors.error, 0.2))
+	ButtonStyle.apply_style(button, clear, hover, pressed, clear, clear, pressed)
+	ButtonStyle.apply_icon_colors(button, Colors.secondary_text, Colors.error, Colors.error)
+	pass
+
+
 static func drag_ghost() -> StyleBoxFlat:
-	var style: StyleBoxFlat = row(false, false)
-	style.bg_color = ThemeColor.selected_surface
-	style.border_color = ThemeColor.alpha_theme_color(0.9 if ThemeColor.is_dark_theme() else 0.75)
-	style.set_border_width_all(ControlSize.border_xs)
-	style.shadow_color = Color(0, 0, 0, 0.35 if ThemeColor.is_dark_theme() else 0.18)
+	var style := StyleBoxHelper.create_style_box_flat(Colors.chrome_surface.lerp(accent(), 0.12),
+			ControlSize.radius_lg, Margin.ma_3, 0, Color(accent(), 0.55), ControlSize.border_xs)
+	style.shadow_color = Color(Color.BLACK, 0.32 if ThemeColor.is_dark_theme() else 0.16)
 	style.shadow_size = Margin.ma_2
 	style.shadow_offset = Vector2(0, Margin.ma_1)
 	return style
 
 
-# ---------------------------------------------------------------------------
-# Inline rename
-# ---------------------------------------------------------------------------
-
-## The field takes over the title's slot, so it mirrors the title's resolved font.
 static func apply_rename_field(edit: LineEdit, title_button: Button) -> void:
 	copy_font(edit, title_button)
 	edit.add_theme_color_override("font_color", Colors.primary_text)
 	edit.add_theme_color_override("font_placeholder_color", Colors.secondary_text)
-	edit.add_theme_color_override("caret_color", ThemeColor.accent_theme_color())
+	edit.add_theme_color_override("caret_color", accent())
 	edit.add_theme_color_override("font_selected_color", ThemeColor.title_color)
 	edit.add_theme_color_override("selection_color", ThemeColor.selection_color)
 	edit.caret_blink = true
-	var field_style: StyleBoxFlat = rename_field()
-	edit.add_theme_stylebox_override("normal", field_style)
-	edit.add_theme_stylebox_override("focus", field_style)
+	edit.add_theme_stylebox_override("normal", title_button.get_theme_stylebox("normal"))
+	edit.add_theme_stylebox_override("focus", StyleBoxCache.empty)
 	pass
 
 
-static func rename_field() -> StyleBoxFlat:
-	var border := ThemeColor.alpha_theme_color(0.75 if ThemeColor.is_dark_theme() else 0.55)
-	return StyleBoxHelper.create_style_box_flat(Colors.surface, ControlSize.radius_sm, Margin.ma_1, Margin.ma_0, border, ControlSize.border_xs)
-
-
-## Mirrors a resolved font onto another control (rename field, drag ghost).
 static func copy_font(target: Control, source: Control) -> void:
 	target.add_theme_font_override("font", source.get_theme_font("font"))
 	target.add_theme_font_size_override("font_size", source.get_theme_font_size("font_size"))

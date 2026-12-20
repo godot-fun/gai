@@ -1,95 +1,75 @@
 class_name SessionRow
 extends PanelContainer
 
-## One chat row: title, activity wave, close button, selection overlay and the inline rename field.
-##
-## The row renders what it is told — [AgentSessionSidebar] feeds it titles, selection and run
-## state — and reports clicks via [signal AgentEvents.events.session_select_pressed] /
-## [signal AgentEvents.events.session_delete_pressed]. The rename field is row-local state:
-## opening, committing and discarding all happen here, and the host only has to ask
-## [method is_renaming].
+## One full-width click and drag target. Only visible actions take space from the title.
+## Selection, inline editing and the drag preview all keep the same text origin.
 
-## Alpha of the floating row copy that follows the cursor while dragging.
-const DRAG_GHOST_ALPHA: float = 0.92
+const DRAG_GHOST_ALPHA := 0.96
 
-var session_id: int = 0
-var selected: bool = false
-var hovered: bool = false
-var running: bool = false
+var session_id := 0
+var selected := false
+var hovered := false
+var running := false
 
-var title_button: Button
+var title_button: TitleButton
+var action_slot: MarginContainer
 var delete_button: Button
 var run_fx: SessionRowRunFx
 var unread_label: Label
-var scifi_fx: SessionRowSciFiFx
-## Live only while the row is being renamed; null otherwise.
 var rename_field: LineEdit
 
 
 func build(p_session_id: int, title: String) -> void:
 	session_id = p_session_id
-	mouse_filter = Control.MOUSE_FILTER_PASS
-	mouse_default_cursor_shape = Control.CURSOR_MOVE
-	bind_hover(self)
+	mouse_entered.connect(on_mouse_entered)
+	mouse_exited.connect(on_mouse_exited)
 
-	scifi_fx = SessionRowSciFiFx.new()
-	scifi_fx.name = "SciFiFx"
-	add_child(scifi_fx)
-
-	# Inner box is transparent to the mouse, so the panel stays one big drag handle.
-	var content: HBoxContainer = HBoxContainer.new()
-	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# The title carries its own padding, so the action slot sits right next to it.
-	content.add_theme_constant_override("separation", Margin.ma_0)
-	add_child(content)
-
-	title_button = Button.new()
+	title_button = TitleButton.new()
 	title_button.text = title
-	title_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	title_button.focus_mode = Control.FOCUS_NONE
-	title_button.flat = true
-	title_button.mouse_default_cursor_shape = Control.CURSOR_MOVE
-	# Cut at the row width, character by character, without an ellipsis.
-	title_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_CHAR
+	title_button.mouse_filter = Control.MOUSE_FILTER_PASS
+	title_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	title_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title_button.pressed.connect(AgentEvents.events.session_select_pressed.emit.bind(session_id))
-	bind_hover(title_button)
+	add_child(title_button)
 
-	# Wave, unread dot and close button share this slot so swapping them never re-ellipsizes the title.
-	var action_size := ControlSize.square(ControlSize.sm)
+	# The button underneath still takes clicks on the unread dot, waveform and empty slot.
+	action_slot = MarginContainer.new()
+	action_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	action_slot.size_flags_horizontal = Control.SIZE_SHRINK_END
+	action_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	add_child(action_slot)
 	run_fx = SessionRowRunFx.new()
-	run_fx.custom_minimum_size = action_size
+	action_slot.add_child(run_fx)
+
 	unread_label = Label.new()
 	unread_label.text = "●"
-	unread_label.custom_minimum_size = action_size
 	unread_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	unread_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	unread_label.visible = false
+	action_slot.add_child(unread_label)
 
 	delete_button = Button.new()
-	delete_button.text = "×"
-	delete_button.tooltip_text = I18n.t("agent.sidebar.delete_chat")
-	delete_button.custom_minimum_size = action_size
 	delete_button.focus_mode = Control.FOCUS_NONE
-	delete_button.flat = true
+	delete_button.mouse_filter = Control.MOUSE_FILTER_PASS
+	delete_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	delete_button.tooltip_text = I18n.t("agent.sidebar.delete_chat")
 	delete_button.pressed.connect(AgentEvents.events.session_delete_pressed.emit.bind(session_id))
-	bind_hover(delete_button)
-
-	content.add_child(title_button)
-	content.add_child(run_fx)
-	content.add_child(unread_label)
-	content.add_child(delete_button)
+	action_slot.add_child(delete_button)
 	apply_style()
 	pass
 
 
-# ---------------------------------------------------------------------------
-# State — pushed in by the sidebar
-# ---------------------------------------------------------------------------
+func _draw() -> void:
+	if selected and not is_renaming():
+		var marker := Rect2(0, floorf((size.y - ControlSize.xs) * 0.5), ControlSize.border_md, ControlSize.xs)
+		draw_style_box(SessionSidebarTheme.marker(), marker)
+	pass
+
 
 func set_title(title: String) -> void:
-	# A live rename owns the title until it is committed.
-	if rename_field != null:
+	if is_renaming():
 		return
 	title_button.text = title
 	pass
@@ -101,12 +81,13 @@ func set_running(value: bool) -> void:
 	pass
 
 
-## The unread flag lives on the session index, so the row reads it instead of mirroring it.
 func refresh_action_state() -> void:
-	var unread := AgentSessionManager.is_unread(session_id)
+	var unread := not running and AgentSessionManager.is_unread(session_id)
+	if run_fx.visible == running and unread_label.visible == unread:
+		return
 	run_fx.set_running(running)
-	unread_label.visible = unread and not running
-	delete_button.visible = not running and not unread
+	unread_label.visible = unread
+	refresh_appearance()
 	pass
 
 
@@ -114,50 +95,52 @@ func set_selected(value: bool) -> void:
 	if selected == value:
 		return
 	selected = value
-	apply_style()
+	refresh_appearance()
 	pass
 
 
 func apply_style() -> void:
-	add_theme_stylebox_override("panel", SessionSidebarTheme.row(selected, hovered))
-	SessionSidebarTheme.apply_row_colors(title_button, delete_button, selected, hovered)
-	scifi_fx.set_highlight(selected)
-	unread_label.add_theme_color_override("font_color", ThemeColor.accent_theme_color())
-	# The rename field is themed with the rest, so switching theme mid-rename keeps it readable.
-	if rename_field != null:
+	custom_minimum_size.y = ControlSize.lg
+	action_slot.add_theme_constant_override("margin_right", Margin.ma_1)
+	run_fx.custom_minimum_size = ControlSize.square(ControlSize.sm)
+	run_fx.queue_redraw()
+	unread_label.custom_minimum_size = ControlSize.square(ControlSize.sm)
+	unread_label.add_theme_font_size_override("font_size", Typography.body_medium)
+	unread_label.add_theme_color_override("font_color", SessionSidebarTheme.accent())
+	SessionSidebarTheme.apply_delete(delete_button)
+	refresh_appearance()
+	pass
+
+
+func refresh_appearance() -> void:
+	delete_button.visible = hovered and not running and not unread_label.visible and not is_renaming()
+	add_theme_stylebox_override("panel", SessionSidebarTheme.row(selected, hovered, is_renaming()))
+	SessionSidebarTheme.apply_title(self)
+	if is_renaming():
 		SessionSidebarTheme.apply_rename_field(rename_field, title_button)
+	queue_redraw()
 	pass
 
 
 func apply_locale() -> void:
 	delete_button.tooltip_text = I18n.t("agent.sidebar.delete_chat")
-	if rename_field != null:
+	if is_renaming():
 		rename_field.placeholder_text = I18n.t("agent.sidebar.chat_title")
 	pass
 
 
-func bind_hover(control: Control) -> void:
-	control.mouse_entered.connect(on_mouse_entered)
-	control.mouse_exited.connect(on_mouse_exited)
-	pass
-
-
 func on_mouse_entered() -> void:
-	if hovered:
-		return
 	hovered = true
-	apply_style()
+	refresh_appearance()
 	pass
 
 
-## Unconditional, because the row stays in the mouse-over chain while the cursor moves between its
-## own controls — those moves never reach this handler. Keeping the highlight when the cursor was
-## still inside the rect instead stored stale state: the engine drops the whole chain without a
-## second exit when a hovered control goes hidden (the title while a rename opens, the close button
-## when a run starts), so the row kept its hover background after the cursor had left it.
+## Hiding a hovered child can drop the entire hover chain without another exit signal.
 func on_mouse_exited() -> void:
 	hovered = false
-	apply_style()
+	# Hiding the button under the pointer inside its exit callback clears the next mouse target
+	# as well. Wait until the viewport has delivered the enter event to the neighboring row.
+	refresh_appearance.call_deferred()
 	pass
 
 
@@ -174,12 +157,10 @@ func is_renaming() -> bool:
 func open_rename() -> void:
 	if rename_field != null:
 		return
-	var field: LineEdit = LineEdit.new()
+	var field := LineEdit.new()
 	field.text = title_button.text
 	field.placeholder_text = I18n.t("agent.sidebar.chat_title")
-	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if title_button.size.y > 0.0:
-		field.custom_minimum_size.y = title_button.size.y
+	field.mouse_filter = Control.MOUSE_FILTER_PASS
 	field.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	field.select_all_on_focus = true
 	field.drag_and_drop_selection_enabled = false
@@ -187,13 +168,11 @@ func open_rename() -> void:
 	field.text_submitted.connect(func(_text: String) -> void: commit_rename())
 	field.focus_exited.connect(commit_rename)
 	field.gui_input.connect(on_rename_gui_input)
-	SessionSidebarTheme.apply_rename_field(field, title_button)
 
-	title_button.visible = false
-	var content: Node = title_button.get_parent()
-	content.add_child(field)
-	content.move_child(field, title_button.get_index())
 	rename_field = field
+	title_button.visible = false
+	add_child(field)
+	refresh_appearance()
 	# Deferred: the click that opened the field is still being handled here.
 	field.call_deferred("grab_focus")
 	pass
@@ -252,6 +231,7 @@ func close_rename_field() -> void:
 	field.visible = false
 	field.queue_free()
 	title_button.visible = true
+	refresh_appearance()
 	pass
 
 
@@ -292,10 +272,11 @@ func build_drag_preview() -> Control:
 	ghost.add_theme_stylebox_override("panel", SessionSidebarTheme.drag_ghost())
 	preview.add_child(ghost)
 
-	var label: Label = Label.new()
+	var label := Label.new()
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.text = title_button.text
-	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_CHAR
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	SessionSidebarTheme.copy_font(label, title_button)
 	label.add_theme_color_override("font_color", Colors.primary_text)
@@ -306,3 +287,20 @@ func build_drag_preview() -> Control:
 	var grab: Vector2 = get_local_mouse_position()
 	ghost.position = -Vector2(clampf(grab.x, 0.0, row_size.x), clampf(grab.y, 0.0, row_size.y))
 	return preview
+
+
+## Use the current insets, even if the split was resized while the pointer stayed put.
+class TitleButton extends Button:
+	func _get_tooltip(_at_position: Vector2) -> String:
+		var available := size.x - get_theme_stylebox("normal").get_minimum_size().x
+		var width := get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, get_theme_font_size("font_size")).x
+		return text if width > available else ""
+
+	func _make_custom_tooltip(for_text: String) -> Object:
+		var label := Label.new()
+		label.theme_type_variation = &"TooltipLabel"
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.text = for_text
+		var width := Fonts.regular().get_string_size(for_text, HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.body_medium).x
+		label.custom_minimum_size.x = minf(ceilf(width), AgentLayout.sidebar_default_width)
+		return label

@@ -1,22 +1,19 @@
 class_name AgentSessionSidebar
-extends RefCounted
+extends PanelContainer
 
 ## Left sidebar — pinned + unpinned session lists with select / delete / drag reorder.
 ##
-## Wiring only: rows are [SessionRow] nodes, styling is [SessionSidebarTheme] and drag & drop is
-## [SessionRowDrag]. The outside-click handling of an open rename rides on the window input hook
-## (see [method on_window_input]).
+## Both sections own their headers, counts and drop targets. Only the list scrolls, so creating a
+## session remains one click away even at the bottom of a workspace with lots of chats.
 
-var pinned_header: Label
-var pinned_list: VBoxContainer
-## Hint slot shown while nothing is pinned; also the drop target for pinning a row.
-var pinned_placeholder: Label
-var pinned_separator: HSeparator
-var unpinned_header: Label
-var unpinned_list: VBoxContainer
-var session_list_scroll: ScrollContainer
-var new_session_button: Button
-var sidebar_panel: PanelContainer
+@onready var column: VBoxContainer = $SidebarVBox
+@onready var actions: MarginContainer = $SidebarVBox/Actions
+@onready var new_session_button: NewSessionButton = $SidebarVBox/Actions/NewSessionButton
+@onready var session_list_scroll: ScrollContainer = $SidebarVBox/SessionListScroll
+@onready var gutter: MarginContainer = $SidebarVBox/SessionListScroll/Gutter
+@onready var session_list: VBoxContainer = $SidebarVBox/SessionListScroll/Gutter/SessionList
+@onready var pinned_section: SessionSection = $SidebarVBox/SessionListScroll/Gutter/SessionList/Pinned
+@onready var chats_section: SessionSection = $SidebarVBox/SessionListScroll/Gutter/SessionList/Chats
 
 var session_rows: Dictionary[int, SessionRow] = {}
 var session_row_drag := SessionRowDrag.new()
@@ -26,23 +23,16 @@ var session_row_drag := SessionRowDrag.new()
 # Setup & theme
 # ---------------------------------------------------------------------------
 
-func setup(p_pinned_header: Label, p_pinned_list: VBoxContainer, p_pinned_separator: HSeparator, p_unpinned_header: Label, p_unpinned_list: VBoxContainer, p_session_list_scroll: ScrollContainer, p_new_session_button: Button, p_sidebar_panel: PanelContainer, p_pinned_placeholder: Label) -> void:
-	pinned_header = p_pinned_header
-	pinned_list = p_pinned_list
-	pinned_separator = p_pinned_separator
-	unpinned_header = p_unpinned_header
-	unpinned_list = p_unpinned_list
-	session_list_scroll = p_session_list_scroll
-	new_session_button = p_new_session_button
-	sidebar_panel = p_sidebar_panel
-	pinned_placeholder = p_pinned_placeholder
-	session_row_drag.setup(pinned_list, unpinned_list)
+## Called after the app has resolved the locale, UI scale and theme.
+func setup() -> void:
+	session_row_drag.setup(pinned_section.rows, chats_section.rows)
+	pinned_section.setup(session_row_drag)
+	chats_section.setup(session_row_drag)
 
 	new_session_button.pressed.connect(on_new_session_pressed)
 	AgentEvents.events.theme_changed.connect(apply_theme)
 	AgentEvents.events.theme_color_changed.connect(apply_theme)
 	AgentEvents.events.locale_changed.connect(apply_locale)
-	AgentEvents.events.ui_scale_changed.connect(on_ui_scale_changed)
 	AgentEvents.events.session_added.connect(on_session_added)
 	AgentEvents.events.session_removed.connect(remove_row)
 	AgentEvents.events.session_selected.connect(select_item)
@@ -56,24 +46,10 @@ func setup(p_pinned_header: Label, p_pinned_list: VBoxContainer, p_pinned_separa
 	AgentEvents.events.compaction_end.connect(on_compaction_end)
 	gdf.events.workspace_changed.connect(on_workspace_changed)
 
-	# Lists, headers and the Pinned pad are drop targets — the padding between rows has to accept a
-	# drop too.
-	pinned_header.mouse_filter = Control.MOUSE_FILTER_PASS
-	unpinned_header.mouse_filter = Control.MOUSE_FILTER_PASS
-	for host: Control in [pinned_list, pinned_header, pinned_placeholder]:
-		session_row_drag.bind_list(host, true)
-	for host: Control in [unpinned_list, unpinned_header]:
-		session_row_drag.bind_list(host, false)
-
-	# Rows are appended, moved between sections and freed from several places, so the separator and
-	# the unpin drop pad follow the lists themselves instead of every caller remembering to ask.
-	for list: VBoxContainer in [pinned_list, unpinned_list]:
-		list.child_entered_tree.connect(on_section_changed)
-		list.child_exiting_tree.connect(on_section_changed)
 	# Any click outside the open rename field closes it: row buttons never take the focus, so
 	# focus loss cannot do it. Same window-level hook the chat input uses for outside clicks.
-	sidebar_panel.get_window().window_input.connect(on_window_input)
-	sidebar_panel.get_window().focus_entered.connect(on_window_focus_entered)
+	get_window().window_input.connect(on_window_input)
+	get_window().focus_entered.connect(on_window_focus_entered)
 
 	apply_theme()
 	apply_locale()
@@ -125,32 +101,35 @@ func on_workspace_changed(_path: String) -> void:
 
 
 func apply_theme() -> void:
-	# chrome_surface alone separates the sidebar from the chat area; no hairline between them.
-	sidebar_panel.add_theme_stylebox_override("panel", StyleBoxHelper.create_style_box_flat(Colors.chrome_surface))
-	pinned_header.add_theme_color_override("font_color", Colors.secondary_text)
-	unpinned_header.add_theme_color_override("font_color", Colors.secondary_text)
-	pinned_separator.add_theme_stylebox_override("separator", SessionSidebarTheme.pinned_separator())
-	SessionSidebarTheme.apply_pinned_placeholder(pinned_placeholder)
-	# Keep the dense session list quieter than the main chat history.
-	ScrollBarStyle.apply(session_list_scroll.get_v_scroll_bar(), ScrollBarStyle.Thickness.LG)
-	SessionSidebarTheme.apply_new_session_button(new_session_button)
+	theme = SessionSidebarTheme.tooltip_theme()
+	add_theme_stylebox_override("panel", StyleBoxHelper.create_style_box_flat(Colors.chrome_surface))
+	column.add_theme_constant_override("separation", Margin.ma_4)
+	actions.add_theme_constant_override("margin_top", Margin.ma_4)
+	actions.add_theme_constant_override("margin_left", Margin.ma_3)
+	actions.add_theme_constant_override("margin_right", Margin.ma_3)
+	new_session_button.apply_theme()
+
+	# Reserve the thumb in the right gutter so the row edges never shift when scrolling kicks in.
+	var bar := session_list_scroll.get_v_scroll_bar()
+	ScrollBarStyle.apply_custom(bar, ScrollBarStyle.Thickness.LG, Color(Colors.secondary_text, 0.35),
+			Colors.secondary_text, SessionSidebarTheme.accent(), true)
+	gutter.add_theme_constant_override("margin_left", Margin.ma_3)
+	gutter.add_theme_constant_override("margin_right", Margin.ma_3 - ceili(bar.get_combined_minimum_size().x))
+	gutter.add_theme_constant_override("margin_bottom", Margin.ma_3)
+	session_list.add_theme_constant_override("separation", Margin.ma_4)
+	pinned_section.apply_theme()
+	chats_section.apply_theme()
 	for row: SessionRow in session_rows.values():
 		row.apply_style()
 	pass
 
 
 func apply_locale() -> void:
-	pinned_header.text = I18n.t("agent.sidebar.pinned")
-	unpinned_header.text = I18n.t("agent.sidebar.chats")
 	new_session_button.text = I18n.t("agent.sidebar.new_session")
-	pinned_placeholder.text = I18n.t("agent.sidebar.pinned_placeholder")
+	pinned_section.apply_locale()
+	chats_section.apply_locale()
 	for row: SessionRow in session_rows.values():
 		row.apply_locale()
-	pass
-
-
-func on_ui_scale_changed(_scale: float) -> void:
-	sync_sections()
 	pass
 
 
@@ -169,8 +148,7 @@ func reload_sessions() -> void:
 	for session_index: AgentSessionIndexes.SessionIndex in AgentSessionManager.session_indexes.indexes:
 		append_row(session_index.id, session_index.title, false)
 	select_item(AgentSessionManager.active_session_id)
-	# A workspace without any row fires no child signal, so settle the sections here as well.
-	sync_sections()
+	session_list_scroll.scroll_vertical = 0
 	pass
 
 
@@ -215,26 +193,18 @@ func set_row_selected(session_id: int, selected: bool) -> void:
 	var row: SessionRow = session_rows.get(session_id)
 	if row != null:
 		row.set_selected(selected)
+		if selected and row.is_inside_tree():
+			reveal_selected_row(session_id)
 	pass
 
 
-## A row entered / left one of the lists — settle the sections once the tree has stopped moving.
-## [signal Node.child_exiting_tree] still counts the leaving row, and a section move fires both
-## signals in a row, so this has to wait for the end of the frame.
-func on_section_changed(_node: Node) -> void:
-	sync_sections.call_deferred()
-	pass
-
-
-func sync_sections() -> void:
-	var has_pinned := pinned_list.get_child_count() > 0
-	var has_unpinned := unpinned_list.get_child_count() > 0
-	pinned_separator.visible = has_pinned and has_unpinned
-	# An empty section has no row hit target — a drop pad of one control tier keeps both sections
-	# droppable while they are empty, and the Pinned pad carries the hint text.
-	pinned_placeholder.visible = not has_pinned
-	pinned_placeholder.custom_minimum_size = Vector2(0, ControlSize.lg)
-	unpinned_list.custom_minimum_size = Vector2(0, ControlSize.lg) if has_pinned and not has_unpinned else Vector2.ZERO
+## Search and New Agent can select a row well outside the viewport. Let the containers finish
+## placing a newly inserted row, then recheck the selection in case the workspace changed.
+func reveal_selected_row(session_id: int) -> void:
+	await get_tree().process_frame
+	var row: SessionRow = session_rows.get(session_id)
+	if row != null and row.selected and row.is_inside_tree():
+		session_list_scroll.ensure_control_visible(row)
 	pass
 
 
@@ -267,7 +237,7 @@ func remove_row(session_id: int) -> void:
 
 func clear() -> void:
 	session_row_drag.end_drag()
-	for list: VBoxContainer in [pinned_list, unpinned_list]:
+	for list: VBoxContainer in [pinned_section.rows, chats_section.rows]:
 		for child in list.get_children():
 			list.remove_child(child)
 			child.queue_free()
@@ -281,7 +251,7 @@ func clear() -> void:
 
 func on_session_added(session_id: int, title: String) -> void:
 	append_row(session_id, title, false)
-	unpinned_list.move_child(session_rows[session_id], 0)
+	chats_section.rows.move_child(session_rows[session_id], 0)
 	pass
 
 
@@ -340,7 +310,7 @@ func commit_open_rename() -> void:
 func on_window_input(event: InputEvent) -> void:
 	if not event is InputEventMouseButton or not (event as InputEventMouseButton).pressed:
 		return
-	var click_position := sidebar_panel.get_global_mouse_position()
+	var click_position := get_global_mouse_position()
 	for row: SessionRow in session_rows.values():
 		row.commit_rename_if_clicked_outside(click_position)
 	pass

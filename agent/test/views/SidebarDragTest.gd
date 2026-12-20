@@ -153,6 +153,7 @@ func row_clicks_are_ignored_while_a_row_is_dragged_test() -> void:
 	AgentSessionManager.active_session_id = saved_active
 	AgentSessionManager.session_indexes = saved_indexes
 	AgentSessionScope.resolved_dir = saved_dir
+	sidebar.free()
 	dragged.free()
 	await settled()
 	pass

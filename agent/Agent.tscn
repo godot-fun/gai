@@ -3,6 +3,7 @@
 [ext_resource type="Script" uid="uid://dwsh1esychpp5" path="res://agent/Agent.gd" id="1_fwn8y"]
 [ext_resource type="Script" path="res://agent/views/visuals/VisualControl.gd" id="2_visual"]
 [ext_resource type="Script" path="res://agent/views/input/ChatInputEdit.gd" id="3_field"]
+[ext_resource type="PackedScene" path="res://agent/views/sidebar/AgentSessionSidebar.tscn" id="4_sidebar"]
 
 [node name="Agent" type="Control" unique_id=1107421514]
 layout_mode = 3
@@ -225,56 +226,8 @@ size_flags_vertical = 3
 theme_override_constants/separation = 0
 dragger_visibility = 2
 
-[node name="Sidebar" type="PanelContainer" parent="Root/Body" unique_id=230992860]
+[node name="Sidebar" parent="Root/Body" unique_id=230992860 instance=ExtResource("4_sidebar")]
 layout_mode = 2
-
-[node name="SidebarVBox" type="VBoxContainer" parent="Root/Body/Sidebar" unique_id=1918749569]
-layout_mode = 2
-theme_override_constants/separation = 8
-
-[node name="NewSessionButton" type="Button" parent="Root/Body/Sidebar/SidebarVBox" unique_id=317863370]
-layout_mode = 2
-text = "+ New Agent"
-
-[node name="SessionListScroll" type="ScrollContainer" parent="Root/Body/Sidebar/SidebarVBox" unique_id=204891054]
-layout_mode = 2
-size_flags_vertical = 3
-
-[node name="SessionList" type="VBoxContainer" parent="Root/Body/Sidebar/SidebarVBox/SessionListScroll" unique_id=484965737]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/separation = 6
-
-[node name="PinnedHeader" type="Label" parent="Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList" unique_id=884521901]
-layout_mode = 2
-theme_override_font_sizes/font_size = 11
-text = "Pinned"
-
-[node name="PinnedList" type="VBoxContainer" parent="Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList" unique_id=884521902]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/separation = 2
-
-[node name="PinnedPlaceholder" type="Label" parent="Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList" unique_id=884521906]
-layout_mode = 2
-mouse_filter = 1
-text = "Drag a chat here to pin"
-horizontal_alignment = 1
-vertical_alignment = 1
-text_overrun_behavior = 3
-
-[node name="PinnedSeparator" type="HSeparator" parent="Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList" unique_id=884521903]
-layout_mode = 2
-
-[node name="UnpinnedHeader" type="Label" parent="Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList" unique_id=884521905]
-layout_mode = 2
-theme_override_font_sizes/font_size = 11
-text = "Chats"
-
-[node name="UnpinnedList" type="VBoxContainer" parent="Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList" unique_id=884521904]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/separation = 2
 
 [node name="ChatArea" type="Panel" parent="Root/Body" unique_id=1494575390]
 layout_mode = 2

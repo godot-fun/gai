@@ -1,0 +1,51 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" uid="uid://b2784cuaenqcg" path="res://agent/views/sidebar/AgentSessionSidebar.gd" id="1_sidebar"]
+[ext_resource type="PackedScene" path="res://agent/views/sidebar/SessionSection.tscn" id="2_section"]
+[ext_resource type="Script" uid="uid://d4jkmgje62507" path="res://agent/views/sidebar/NewSessionButton.gd" id="3_button"]
+
+[node name="Sidebar" type="PanelContainer"]
+script = ExtResource("1_sidebar")
+
+[node name="SidebarVBox" type="VBoxContainer" parent="."]
+layout_mode = 2
+
+[node name="Actions" type="MarginContainer" parent="SidebarVBox"]
+layout_mode = 2
+
+[node name="NewSessionButton" type="Button" parent="SidebarVBox/Actions"]
+layout_mode = 2
+focus_mode = 0
+mouse_default_cursor_shape = 2
+alignment = 0
+text_overrun_behavior = 3
+text = "New Agent"
+script = ExtResource("3_button")
+
+[node name="Background" type="ColorRect" parent="SidebarVBox/Actions/NewSessionButton"]
+show_behind_parent = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="SessionListScroll" type="ScrollContainer" parent="SidebarVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+vertical_scroll_mode = 4
+
+[node name="Gutter" type="MarginContainer" parent="SidebarVBox/SessionListScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="SessionList" type="VBoxContainer" parent="SidebarVBox/SessionListScroll/Gutter"]
+layout_mode = 2
+
+[node name="Pinned" parent="SidebarVBox/SessionListScroll/Gutter/SessionList" instance=ExtResource("2_section")]
+layout_mode = 2
+pinned = true
+
+[node name="Chats" parent="SidebarVBox/SessionListScroll/Gutter/SessionList" instance=ExtResource("2_section")]
+layout_mode = 2

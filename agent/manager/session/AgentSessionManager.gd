@@ -77,7 +77,9 @@ static func delete_session(session_id: int) -> void:
 	var next_session_id := get_next_session_id(session_id) if active_session_id == session_id else 0
 
 	AgentSessionStore.delete_session(session_id)
-	remove_session_index(session_id)
+	var removed := remove_session_index(session_id)
+	if removed != null and removed.unread:
+		AgentEvents.events.session_unread_changed.emit(session_id, false)
 	AgentSessionIndexes.save_index(session_indexes)
 	AgentEvents.events.session_removed.emit(session_id)
 
@@ -199,18 +201,14 @@ static func add_session_index(session: AgentSession) -> void:
 	pass
 
 
-static func remove_session_index(session_id: int) -> void:
+## Moving an entry between sections preserves its unread flag. Only deletion changes the unread
+## count, so the caller handles that notification after the entry is gone.
+static func remove_session_index(session_id: int) -> AgentSessionIndexes.SessionIndex:
 	for list: Array[AgentSessionIndexes.SessionIndex] in [session_indexes.pinned_indexes, session_indexes.indexes]:
 		for i in list.size():
-			if list[i].id != session_id:
-				continue
-			var was_unread := list[i].unread
-			list.remove_at(i)
-			# The index is already gone, so observers recount without this session.
-			if was_unread:
-				AgentEvents.events.session_unread_changed.emit(session_id, false)
-			return
-	pass
+			if list[i].id == session_id:
+				return list.pop_at(i)
+	return null
 
 
 static func move_index_in_list(session_id: int, to_index: int, pinned: bool) -> void:
@@ -227,10 +225,9 @@ static func move_index_in_list(session_id: int, to_index: int, pinned: bool) -> 
 
 
 static func transfer_session_index(session_id: int, to_pinned: bool, to_index: int) -> void:
-	var session_index := get_session_index(session_id)
+	var session_index := remove_session_index(session_id)
 	if session_index == null:
 		return
-	remove_session_index(session_id)
 	var list := session_indexes.pinned_indexes if to_pinned else session_indexes.indexes
 	list.insert(clampi(to_index, 0, list.size()), session_index)
 	AgentSessionIndexes.save_index(session_indexes)

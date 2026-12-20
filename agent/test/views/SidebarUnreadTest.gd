@@ -45,6 +45,7 @@ func row_finished_in_background_stays_unread_test() -> void:
 	AgentSessionManager.active_session_id = saved_active
 	AgentSessionManager.session_indexes = saved_indexes
 	AgentSessionScope.resolved_dir = saved_dir
+	sidebar.free()
 	host.queue_free()
 	await (Engine.get_main_loop() as SceneTree).process_frame
 	pass

@@ -10,16 +10,8 @@ const SUBTITLE: String = "GAI Code Agent"
 @onready var toolbar_row: HBoxContainer = $Root/Toolbar/ToolbarRow
 @onready var toolbar_logo: Label = $Root/Toolbar/ToolbarRow/Logo
 @onready var body_split: HSplitContainer = $Root/Body
-@onready var sidebar_panel: PanelContainer = $Root/Body/Sidebar
+@onready var agent_session_sidebar: AgentSessionSidebar = $Root/Body/Sidebar
 @onready var chat_area_panel: Panel = $Root/Body/ChatArea
-@onready var pinned_header: Label = $Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList/PinnedHeader
-@onready var pinned_list: VBoxContainer = $Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList/PinnedList
-@onready var pinned_placeholder: Label = $Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList/PinnedPlaceholder
-@onready var pinned_separator: HSeparator = $Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList/PinnedSeparator
-@onready var unpinned_header: Label = $Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList/UnpinnedHeader
-@onready var unpinned_list: VBoxContainer = $Root/Body/Sidebar/SidebarVBox/SessionListScroll/SessionList/UnpinnedList
-@onready var session_list_scroll: ScrollContainer = $Root/Body/Sidebar/SidebarVBox/SessionListScroll
-@onready var new_session_button: Button = $Root/Body/Sidebar/SidebarVBox/NewSessionButton
 @onready var chat_scroll_node: ScrollContainer = $Root/Body/ChatArea/ChatScroll
 @onready var chat_lists_container: MarginContainer = $Root/Body/ChatArea/ChatScroll/ChatListsContainer
 @onready var memory_toggle_button: Button = $Root/Toolbar/ToolbarRow/MemoryToggleWrap/MemoryToggleButton
@@ -62,7 +54,6 @@ var agent_prompt_toggle: AgentPromptToggle = AgentPromptToggle.new()
 var system_prompt_toggle: SystemPromptToggle = SystemPromptToggle.new()
 var memory_toggle: MemoryToggle = MemoryToggle.new()
 var setting_button: SettingButton = SettingButton.new()
-var agent_session_sidebar: AgentSessionSidebar = AgentSessionSidebar.new()
 var agent_chat_view: AgentChatView = AgentChatView.new()
 var agent_notification: AgentNotification = AgentNotification.new()
 var trace_log: TraceLog = TraceLog.new()
@@ -86,9 +77,7 @@ func _ready() -> void:
 	agent_toolbar.setup(toolbar_panel, toolbar_logo, workspace_button_node)
 	trace_log.setup()
 	agent_notification.setup()
-	agent_session_sidebar.setup(pinned_header, pinned_list, pinned_separator,
-			unpinned_header, unpinned_list, session_list_scroll, new_session_button, sidebar_panel,
-			pinned_placeholder)
+	agent_session_sidebar.setup()
 	memory_toggle.setup(memory_toggle_button)
 	visuals_button.setup(visuals_button_node)
 	skill_toggle.setup(skill_toggle_button)
@@ -136,7 +125,7 @@ func on_ui_scale_changed(_scale: float) -> void:
 func apply_layout() -> void:
 	toolbar_panel.custom_minimum_size.y = AgentLayout.toolbar_height
 	body_split.split_offset = AgentLayout.sidebar_default_width
-	sidebar_panel.custom_minimum_size.x = AgentLayout.sidebar_min_width
+	agent_session_sidebar.custom_minimum_size.x = AgentLayout.sidebar_min_width
 	toolbar_row.add_theme_constant_override("separation", Margin.ma_4)
 	agent_setting_wrap.add_theme_constant_override("margin_right", Margin.ma_3)
 	chat_lists_container.add_theme_constant_override("margin_left", Margin.ma_5)

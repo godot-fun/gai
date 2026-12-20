@@ -1,0 +1,38 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" uid="uid://cy8cjibd0xg02" path="res://agent/views/sidebar/SessionSection.gd" id="1_section"]
+
+[node name="SessionSection" type="VBoxContainer"]
+script = ExtResource("1_section")
+
+[node name="Header" type="MarginContainer" parent="."]
+layout_mode = 2
+
+[node name="Content" type="HBoxContainer" parent="Header"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Caption" type="Label" parent="Header/Content"]
+layout_mode = 2
+
+[node name="Count" type="Label" parent="Header/Content"]
+layout_mode = 2
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Rule" type="HSeparator" parent="Header/Content"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="Body" type="PanelContainer" parent="."]
+layout_mode = 2
+
+[node name="Empty" type="Label" parent="Body"]
+layout_mode = 2
+horizontal_alignment = 1
+vertical_alignment = 1
+text_overrun_behavior = 3
+
+[node name="Rows" type="VBoxContainer" parent="Body"]
+layout_mode = 2
