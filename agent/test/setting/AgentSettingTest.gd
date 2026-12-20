@@ -92,10 +92,8 @@ static func auto_compact_round_trip_test() -> void:
 	assert(not AgentSetting.get_auto_compact_enabled())
 	AgentSetting.set_auto_compact_enabled(true)
 	assert(AgentSetting.get_auto_compact_enabled())
-	AgentSetting.set_auto_compact_ratio(0.6)
-	assert(is_equal_approx(AgentSetting.get_auto_compact_ratio(), 0.6))
-	AgentSetting.set_auto_compact_ratio(2.0)
-	assert(is_equal_approx(AgentSetting.get_auto_compact_ratio(), AgentSetting.MAX_AUTO_COMPACT_RATIO))
+	AgentSetting.set_auto_compact_ratio(0.3)
+	assert(is_equal_approx(AgentSetting.get_auto_compact_ratio(), 0.3))
 	AgentSetting.set_auto_compact_enabled(original_enabled)
 	AgentSetting.set_auto_compact_ratio(original_ratio)
 	pass

@@ -189,9 +189,9 @@ static func set_max_context_images(images: int) -> void:
 
 const AUTO_COMPACT_ENABLED_KEY := "agent_auto_compact_enabled"
 const AUTO_COMPACT_RATIO_KEY := "agent_auto_compact_ratio"
-const DEFAULT_AUTO_COMPACT_RATIO := 0.75
-const MIN_AUTO_COMPACT_RATIO := 0.5
-const MAX_AUTO_COMPACT_RATIO := 0.95
+## Thresholds offered in the settings, as shares of the model context window.
+const AUTO_COMPACT_RATIO_OPTIONS: Array[float] = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+const DEFAULT_AUTO_COMPACT_RATIO := 0.7
 
 
 ## Compact the context automatically once the last request used the configured share of the model window.
@@ -205,12 +205,13 @@ static func set_auto_compact_enabled(enabled: bool) -> void:
 	pass
 
 
+## Share of the model window that triggers automatic compaction, one of [constant AUTO_COMPACT_RATIO_OPTIONS].
 static func get_auto_compact_ratio() -> float:
-	return clampf(Setting.get_float(AUTO_COMPACT_RATIO_KEY, DEFAULT_AUTO_COMPACT_RATIO), MIN_AUTO_COMPACT_RATIO, MAX_AUTO_COMPACT_RATIO)
+	return Setting.get_float(AUTO_COMPACT_RATIO_KEY, DEFAULT_AUTO_COMPACT_RATIO)
 
 
 static func set_auto_compact_ratio(ratio: float) -> void:
-	Setting.set_float(AUTO_COMPACT_RATIO_KEY, clampf(ratio, MIN_AUTO_COMPACT_RATIO, MAX_AUTO_COMPACT_RATIO))
+	Setting.set_float(AUTO_COMPACT_RATIO_KEY, ratio)
 	Setting.save()
 	pass
 
