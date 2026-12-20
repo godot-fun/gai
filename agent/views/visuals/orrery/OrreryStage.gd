@@ -3,19 +3,21 @@ extends Control
 
 ## Stage of [Orrery]: three concentric layers around a hub left of the stage, clipped to
 ## this control so the beams end at the stage edge.
-## - Disc: child controls drawn behind this one (`show_behind_parent`). Four static web layers are
+## - Disc: child layers drawn behind this one (`show_behind_parent`). Four static web layers are
 ##   painted once in unit-disc space and only re-posed each frame (position, spin, scale, pulse
-##   alpha), so 2000 curves cost a transform, not a redraw. A runner layer shares the spin; a comet
+##   alpha), so 2000 curves cost four transforms. Each runner follows its own web layer; the comet
 ##   layer stays unspun because comets follow the ring, and also carries the ring shadow.
-## - Ring: [OrreryScreen] tiles mapped around the annulus with `draw_primitive`; radial
+## - Ring: [OrreryScreen] tiles mapped around the annulus with polar texture coordinates; radial
 ##   texture x reads outward, so text sits upright on the visible right-hand side.
 ## - Beams: fine hairlines, travelling shafts, and emitted pulses beyond the outer rail.
 ## Ring and beams both turn on `orrery.outer_angle`; every radius scales with `orrery.zoom`.
 
 ## Cached mesh geometry: keep UI bars and table rules visually straight around the annulus.
-const SEGMENTS_PER_TILE := 32
-const WEB_SEGMENTS := 8
-const RUNNER_TAIL := 4
+const SEGMENTS_PER_TILE := 96
+const FLASH_SLOTS_PER_TILE := 32
+const WEB_ERROR_PX := 0.6
+const RUNNER_TAIL := 6
+const PULSE_RAMP := 0.035
 const COMET_STEPS := 12
 const COMET_HEAD_STEPS := 5
 ## Ring shadow starts this far inside the rim (unit-disc radius), darkening the web toward the ring.
@@ -26,16 +28,16 @@ const WEB_ALPHA_SCALE := 0.5
 const PROCEDURAL_SHADER: Shader = preload("res://agent/views/visuals/orrery/OrreryProcedural.gdshader")
 
 var orrery: Orrery
-## Base web layer then three pulse layers; all share the disc pose.
-var web_layers: Array[Control] = []
-var runner_layer: Control
+## Base web then three pulse layers, ordered from slowest to fastest.
+## Node2D keeps cached draw commands when rotation and scale change.
+var web_layers: Array[Node2D] = []
+var runner_layer := MultiMeshInstance2D.new()
 var comet_layer: Control
 var ring_mesh: MeshInstance2D
 var procedural_layer: ColorRect
 var procedural_material: ShaderMaterial
 ## Disc radius (px) when the web layers were last painted; their labels are sized against it.
 var web_radius: float = 0.0
-var ring_mesh_tiles: int = 0
 
 
 func _ready() -> void:
@@ -43,11 +45,12 @@ func _ready() -> void:
 	create_ring_mesh()
 	create_procedural_layer()
 	for index in range(4):
-		var layer := add_disc_layer()
+		var layer := Node2D.new()
+		layer.show_behind_parent = true
+		add_child(layer)
 		layer.draw.connect(draw_web_layer.bind(layer, index - 1))
 		web_layers.append(layer)
-	runner_layer = add_disc_layer()
-	runner_layer.draw.connect(draw_runners)
+	create_runner_layer()
 	comet_layer = add_disc_layer()
 	comet_layer.draw.connect(draw_comets)
 	pass
@@ -57,7 +60,15 @@ func _ready() -> void:
 func create_ring_mesh() -> void:
 	ring_mesh = MeshInstance2D.new()
 	ring_mesh.name = "RingMesh"
+	build_ring_mesh(Orrery.ring_tiles())
 	ring_mesh.z_index = -2
+	ring_mesh.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	var ring_material := ShaderMaterial.new()
+	ring_material.shader = preload("res://agent/views/visuals/orrery/OrreryRing.gdshader")
+	ring_material.set_shader_parameter("tiles", float(Orrery.ring_tiles()))
+	ring_material.set_shader_parameter("inner_radius", Orrery.DISC_RADIUS_RATIO)
+	ring_material.set_shader_parameter("thickness", Orrery.RING_THICKNESS_RATIO)
+	ring_mesh.material = ring_material
 	add_child(ring_mesh)
 	pass
 
@@ -90,23 +101,20 @@ func sync_layers() -> void:
 		return
 	sync_ring_mesh()
 	sync_procedural_layer()
-	var radius := disc_radius()
+	var radius := maxf(disc_radius(), 1.0)
 	var base_radius := size.y * Orrery.DISC_RADIUS_RATIO
 	if absf(base_radius - web_radius) > 1.0:
 		web_radius = base_radius
-		for layer: Control in web_layers:
+		for layer: Node2D in web_layers:
 			layer.queue_redraw()
 	for index in range(web_layers.size()):
 		var layer := web_layers[index]
 		layer.position = hub()
-		layer.rotation = orrery.inner_angle
+		layer.rotation = orrery.inner_angle + index * orrery.layer_phase
 		layer.scale = Vector2(radius, radius)
 		var pulse := 1.0 if index == 0 else 0.1 + 0.8 * orrery.layer_env[index - 1]
 		layer.modulate = Color(1.0, 1.0, 1.0, pulse * orrery.draw_alpha)
-	runner_layer.position = hub()
-	runner_layer.rotation = orrery.inner_angle
-	runner_layer.scale = Vector2(radius, radius)
-	runner_layer.queue_redraw()
+	sync_runners()
 	comet_layer.position = hub()
 	comet_layer.scale = Vector2(radius, radius)
 	comet_layer.queue_redraw()
@@ -116,11 +124,8 @@ func sync_layers() -> void:
 func sync_ring_mesh() -> void:
 	if ring_mesh == null:
 		return
-	var tiles := Orrery.ring_tiles()
-	if ring_mesh_tiles != tiles:
-		build_ring_mesh(tiles)
-	var texture: Texture2D = orrery.screen_viewport.get_texture() if orrery.screen_viewport != null else null
-	ring_mesh.texture = texture
+	if ring_mesh.texture == null and orrery.screen_viewport != null:
+		ring_mesh.texture = orrery.screen_viewport.get_texture()
 	ring_mesh.position = hub()
 	ring_mesh.rotation = orrery.outer_angle
 	ring_mesh.scale = Vector2.ONE * size.y * orrery.zoom
@@ -131,43 +136,23 @@ func sync_ring_mesh() -> void:
 func build_ring_mesh(tiles: int) -> void:
 	var segments := tiles * SEGMENTS_PER_TILE
 	var vertices := PackedVector2Array()
-	var uvs := PackedVector2Array()
 	var indices := PackedInt32Array()
-	vertices.resize(segments * 4)
-	uvs.resize(segments * 4)
-	indices.resize(segments * 6)
-	var inner := Orrery.DISC_RADIUS_RATIO
-	var outer := Orrery.DISC_RADIUS_RATIO + Orrery.RING_THICKNESS_RATIO
+	# Polar sampling needs no UV seams, so neighboring wedges share their vertices.
+	vertices.resize(segments * 2)
 	for segment in range(segments):
-		var a0 := TAU * float(segment) / float(segments)
-		var a1 := TAU * float(segment + 1) / float(segments)
-		var vertex := segment * 4
-		vertices[vertex] = Vector2.from_angle(a0) * inner
-		vertices[vertex + 1] = Vector2.from_angle(a0) * outer
-		vertices[vertex + 2] = Vector2.from_angle(a1) * outer
-		vertices[vertex + 3] = Vector2.from_angle(a1) * inner
-		var v0 := float(segment % SEGMENTS_PER_TILE) / float(SEGMENTS_PER_TILE)
-		var v1 := v0 + 1.0 / float(SEGMENTS_PER_TILE)
-		uvs[vertex] = Vector2(0.0, v0)
-		uvs[vertex + 1] = Vector2(1.0, v0)
-		uvs[vertex + 2] = Vector2(1.0, v1)
-		uvs[vertex + 3] = Vector2(0.0, v1)
-		var index := segment * 6
-		indices[index] = vertex
-		indices[index + 1] = vertex + 1
-		indices[index + 2] = vertex + 2
-		indices[index + 3] = vertex
-		indices[index + 4] = vertex + 2
-		indices[index + 5] = vertex + 3
+		var direction := Vector2.from_angle(TAU * segment / segments)
+		var inner := segment * 2
+		var next := (inner + 2) % vertices.size()
+		vertices[inner] = direction * Orrery.DISC_RADIUS_RATIO
+		vertices[inner + 1] = direction * (Orrery.DISC_RADIUS_RATIO + Orrery.RING_THICKNESS_RATIO)
+		indices.append_array(PackedInt32Array([inner, inner + 1, next + 1, inner, next + 1, next]))
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	ring_mesh.mesh = mesh
-	ring_mesh_tiles = tiles
 	pass
 
 
@@ -230,7 +215,7 @@ func web_color(hue: int, alpha: float) -> Color:
 
 ## One web layer in unit-disc space ([param layer] -1 is the base). Pulse layers are painted at full
 ## authored alpha and faded by the layer's modulate, so a pulse never repaints geometry.
-func draw_web_layer(canvas: Control, layer: int) -> void:
+func draw_web_layer(canvas: Node2D, layer: int) -> void:
 	if orrery == null or web_radius <= 1.0:
 		return
 	if layer < 0:
@@ -240,10 +225,20 @@ func draw_web_layer(canvas: Control, layer: int) -> void:
 	for curve in range(orrery.web_layers.size()):
 		if orrery.web_layers[curve] != layer:
 			continue
-		var color := web_color(orrery.web_hues[curve], orrery.web_alphas[curve] * WEB_ALPHA_SCALE)
-		var previous := orrery.web_point(curve, 0.0)
-		for step in range(1, WEB_SEGMENTS + 1):
-			var next := orrery.web_point(curve, float(step) / float(WEB_SEGMENTS))
+		# Let faint threads recede while keeping colored paths continuous.
+		var hue := orrery.web_hues[curve]
+		var opacity := orrery.web_alphas[curve]
+		var contrast := lerpf(0.58, 1.12, smoothstep(0.04, 0.30, opacity)) if hue == 0 else 1.65
+		var color := web_color(hue, opacity * WEB_ALPHA_SCALE * contrast)
+		var start := orrery.web_curves[3 * curve]
+		var control := orrery.web_curves[3 * curve + 1]
+		var finish := orrery.web_curves[3 * curve + 2]
+		# Quadratic midpoint error falls with the square of the subdivision count.
+		var bend := control.distance_to((start + finish) * 0.5)
+		var segments := clampi(ceili(sqrt(0.5 * bend * web_radius * Orrery.ZOOM_MAX / WEB_ERROR_PX)), 4, 36)
+		var previous := start
+		for step in range(1, segments + 1):
+			var next := Orrery.quad_point(start, control, finish, float(step) / segments)
 			points.append(previous)
 			points.append(next)
 			colors.append(color)
@@ -256,7 +251,7 @@ func draw_web_layer(canvas: Control, layer: int) -> void:
 
 
 ## Node markers and dotted ring chains, authored in pixels at `web_radius` then mapped to unit space.
-func draw_web_nodes(canvas: Control) -> void:
+func draw_web_nodes(canvas: Node2D) -> void:
 	var px := 1.0 / web_radius
 	var font := Orrery.mono_font()
 	var label_color := VisualColor.stroke(orrery.palette_ink, 0.5)
@@ -272,40 +267,74 @@ func draw_web_nodes(canvas: Control) -> void:
 			canvas.draw_set_transform(at + Vector2(7.0 * px, 2.0 * px), 0.0, Vector2(px, px))
 			canvas.draw_string(font, Vector2.ZERO, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, label_color)
 			canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
-	var chain_color := VisualColor.stroke(orrery.palette_ink, 0.55)
 	for chain: Vector3 in orrery.web_chains:
 		for index in range(int(chain.z)):
 			var angle := chain.y + float(index) * 0.022
+			var lead := smoothstep(0.0, 1.0, float(index) / (chain.z - 1.0))
+			var chain_color := VisualColor.stroke(orrery.palette_ink.lerp(orrery.palette_hot, 0.48 * lead), 0.24 + 0.56 * lead)
 			canvas.draw_arc(Vector2.from_angle(angle) * chain.x, 2.2 * px, 0.0, TAU, 8, chain_color, -1.0)
 	pass
 
 
-## Runners: short fading tails along their web curve, sharing the disc spin.
-func draw_runners() -> void:
-	if orrery == null:
-		return
+## All runners share a strip. Each instance inherits the pose of its curve.
+func create_runner_layer() -> void:
+	var vertices := PackedVector2Array()
+	for step in range(RUNNER_TAIL + 1):
+		var t := float(step) / RUNNER_TAIL
+		vertices.append(Vector2(t, -1.0))
+		vertices.append(Vector2(t, 1.0))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	var strip := ArrayMesh.new()
+	strip.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLE_STRIP, arrays)
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_2D
+	batch.use_colors = true
+	batch.use_custom_data = true
+	batch.mesh = strip
+	batch.instance_count = Orrery.RUNNER_COUNT
+	var trail_material := ShaderMaterial.new()
+	trail_material.shader = preload("res://agent/views/visuals/orrery/OrreryTrail.gdshader")
+	runner_layer.material = trail_material
+	runner_layer.multimesh = batch
+	runner_layer.show_behind_parent = true
+	add_child(runner_layer)
+	pass
+
+
+## Grow into the path and fade before the runner switches to a different curve.
+static func trail_opacity(t: float, tail: float) -> float:
+	return smoothstep(0.0, tail * 0.5, t) * smoothstep(0.0, tail, 1.0 - t)
+
+
+func sync_runners() -> void:
 	var radius := maxf(disc_radius(), 1.0)
-	var points := PackedVector2Array()
-	var colors := PackedColorArray()
-	var accent_points := PackedVector2Array()
-	var accent_colors := PackedColorArray()
-	for runner: Orrery.Runner in orrery.runners:
+	var batch := runner_layer.multimesh
+	# Follow the same fading activity values as the instrument bars.
+	var thinking := maxf(0.0, orrery.motion.x - orrery.motion.y)
+	var accent := orrery.palette_hot.lerp(orrery.palette_violet, 0.7 * thinking)
+	for index in range(orrery.runners.size()):
+		var runner := orrery.runners[index]
 		var tail := clampf(runner.speed * 0.35, 0.02, 0.18)
-		var previous := orrery.web_point(runner.curve, maxf(runner.t - tail, 0.0))
-		for step in range(1, RUNNER_TAIL + 1):
-			var k := float(step) / float(RUNNER_TAIL)
-			var next := orrery.web_point(runner.curve, maxf(runner.t - tail * (1.0 - k), 0.0))
-			if runner.accent:
-				accent_points.append_array(PackedVector2Array([previous, next]))
-				accent_colors.append(orrery.tint(orrery.palette_hot, 0.9 * k))
-			else:
-				points.append_array(PackedVector2Array([previous, next]))
-				colors.append(orrery.ink(0.5 * k))
-			previous = next
-	if not points.is_empty():
-		runner_layer.draw_multiline_colors(points, colors, 0.9 / radius)
-	if not accent_points.is_empty():
-		runner_layer.draw_multiline_colors(accent_points, accent_colors, 1.3 / radius)
+		var start := maxf(runner.t - tail, 0.0)
+		var fade := trail_opacity(runner.t, tail)
+		var color := orrery.tint(accent, fade) if runner.accent else orrery.ink(0.62 * fade)
+		# Fit the exact quadratic through its endpoints and midpoint in strip coordinates.
+		var width := 1.65 if runner.accent else 1.0
+		var half_span := (width + 1.0) * 0.5
+		# Anchor the bright tip in the full-precision transform. Compatibility renderers
+		# can round the relative control and tail coordinates to half floats.
+		var tip := orrery.web_point(runner.curve, runner.t)
+		var middle := orrery.web_point(runner.curve, (start + runner.t) * 0.5)
+		var offset := (orrery.web_point(runner.curve, start) - tip) * radius / half_span
+		var control := (middle - tip) * (2.0 * radius / half_span) - offset * 0.5
+		# Transform both the origin and the tangent with the web. Cancel the disc scale
+		# on the strip itself so zooming keeps the original stroke width in pixels.
+		var pose := web_layers[orrery.web_layers[runner.curve] + 1].transform
+		batch.set_instance_transform_2d(index, pose.translated_local(tip).scaled_local(Vector2.ONE * (half_span / radius)))
+		batch.set_instance_color(index, color)
+		batch.set_instance_custom_data(index, Color(control.x, control.y, offset.x, offset.y))
 	pass
 
 
@@ -322,21 +351,29 @@ func draw_comets() -> void:
 		var turn := orrery.outer_angle - comet.rot0
 		var color := orrery.palette_violet if comet.tint else orrery.palette_ink
 		var neck := span.y - (span.y - span.x) * 0.35
-		comet_layer.draw_multiline(comet_strokes(comet, span.x, span.y, COMET_STEPS, turn), orrery.tint(color, 0.5 * span.z), 1.0 / radius)
-		comet_layer.draw_multiline(comet_strokes(comet, neck, span.y, COMET_HEAD_STEPS, turn), orrery.tint(color, span.z), 1.7 / radius)
+		draw_comet_strokes(comet, span.x, span.y, turn, COMET_STEPS, orrery.tint(color, 0.5 * span.z), 1.0 / radius)
+		draw_comet_strokes(comet, neck, span.y, turn, COMET_HEAD_STEPS, orrery.tint(color, span.z), 1.7 / radius)
 	pass
 
 
-func comet_strokes(comet: Orrery.Comet, from: float, to: float, steps: int, turn: float) -> PackedVector2Array:
+## Feather both the long stroke and its wider tip along the existing path.
+func draw_comet_strokes(comet: Orrery.Comet, from: float, to: float, turn: float, steps: int, color: Color, width: float) -> void:
 	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var gradient := PackedColorArray()
+	for step in range(steps):
+		var k := float(step + 1) / steps
+		gradient.append(Color(color, color.a * smoothstep(0.0, 1.0, k)))
 	for line: PackedFloat32Array in comet.lines:
 		var previous := comet.point(line, from).rotated(turn)
 		for step in range(1, steps + 1):
-			var next := comet.point(line, lerpf(from, to, float(step) / float(steps))).rotated(turn)
+			var next := comet.point(line, lerpf(from, to, float(step) / steps)).rotated(turn)
 			points.append(previous)
 			points.append(next)
 			previous = next
-	return points
+		colors.append_array(gradient)
+	comet_layer.draw_multiline_colors(points, colors, width)
+	pass
 
 
 ## Darkens the web toward the ring so the disc and the ring read as separate planes.
@@ -359,7 +396,8 @@ func draw_beams() -> void:
 	var far := start + size.x + size.y
 	var fade := 1.0 - orrery.end_progress
 	var span := far - start
-	var energy := 0.5 + 0.5 * clampf(orrery.content_energy + orrery.reasoning_energy * 0.5 + orrery.tool_energy * 0.5, 0.0, 1.0)
+	var activity := orrery.motion
+	var energy := 0.5 + 0.5 * clampf(activity.y + activity.x * 0.5 + activity.z * 0.5, 0.0, 1.0)
 	for beam: Vector4 in orrery.beams:
 		var angle := beam.x + orrery.outer_angle
 		if cos(angle) < -0.2:
@@ -369,28 +407,37 @@ func draw_beams() -> void:
 		var brightness := (0.25 + 0.6 * Orrery.hash01(beam.x, 1.0, 5.0)) * energy * fade
 		draw_shaft(center, angle, beam.y, tail, head, orrery.palette_ink, brightness)
 	for pulse: Vector4 in orrery.pulses:
+		if pulse.y <= 0.0:
+			continue
 		var t := pulse.y / Orrery.PULSE_SECONDS
-		var head := start + span * (1.0 - pow(1.0 - t, 2.2))
+		# Ease through the first few frames, then follow the original deceleration.
+		var travel := t * t / (2.0 * PULSE_RAMP) if t < PULSE_RAMP else t - PULSE_RAMP * 0.5
+		travel /= 1.0 - PULSE_RAMP * 0.5
+		var head := start + span * (1.0 - pow(1.0 - travel, 2.2))
 		var tail := maxf(start, head - span * (0.18 + 0.2 * pulse.w))
 		var color := orrery.palette_ink
 		if pulse.w > 1.5:
 			color = orrery.palette_error
 		elif pulse.w > 0.5:
 			color = orrery.palette_hot
-		draw_shaft(center, pulse.x + orrery.outer_angle, pulse.z, tail, head, color, (1.0 - t) * fade)
+		draw_shaft(center, pulse.x + orrery.outer_angle, pulse.z, tail, head, color, smoothstep(0.0, PULSE_RAMP, t) * (1.0 - t) * fade, true)
 	pass
 
 
 ## A radial wedge from [param tail] to [param head]: transparent at the tail, brightest at the head.
-func draw_shaft(center: Vector2, angle: float, half_width: float, tail: float, head: float, color: Color, alpha: float) -> void:
+func draw_shaft(center: Vector2, angle: float, half_width: float, tail: float, head: float, color: Color, alpha: float, soften_tip: bool = false) -> void:
 	if head - tail < 1.0 or alpha <= 0.01:
 		return
 	var left := Vector2.from_angle(angle - half_width)
 	var right := Vector2.from_angle(angle + half_width)
 	var dim := orrery.tint(color, 0.0)
 	var lit := orrery.tint(color, alpha)
-	draw_primitive(PackedVector2Array([center + left * tail, center + right * tail, center + right * head, center + left * head]),
+	var peak := head - minf(10.0, (head - tail) * 0.2) if soften_tip else head
+	draw_primitive(PackedVector2Array([center + left * tail, center + right * tail, center + right * peak, center + left * peak]),
 		PackedColorArray([dim, dim, lit, lit]), PackedVector2Array())
+	if soften_tip:
+		draw_primitive(PackedVector2Array([center + left * peak, center + right * peak, center + right * head, center + left * head]),
+			PackedColorArray([lit, lit, dim, dim]), PackedVector2Array())
 	pass
 
 
@@ -400,7 +447,7 @@ func draw_ring() -> void:
 	var r1 := inner_radius()
 	var r2 := outer_radius()
 	var tiles := Orrery.ring_tiles()
-	var segments := tiles * SEGMENTS_PER_TILE
+	var segments := tiles * FLASH_SLOTS_PER_TILE
 	var step := TAU / float(segments)
 	draw_ring_flashes(center, r1, r2, step)
 	pass
@@ -412,11 +459,15 @@ func draw_ring_flashes(center: Vector2, r1: float, r2: float, step: float) -> vo
 		var slot := (floorf(flash.x / step) + 0.5) * step + orrery.outer_angle
 		var d0 := Vector2.from_angle(slot - step * 0.5)
 		var d1 := Vector2.from_angle(slot + step * 0.5)
-		var lit := orrery.ink(0.45 * flash.y)
-		var dim := orrery.ink(0.0)
-		draw_primitive(PackedVector2Array([center + d0 * r1, center + d0 * r2, center + d1 * r2, center + d1 * r1]),
+		var rise := smoothstep(0.0, Orrery.FLASH_RISE, flash.y)
+		var strength := 0.8 * Orrery.flash_level(flash.y)
+		var reach := lerpf(r1, r2, rise)
+		var contact := orrery.palette_ink.lerp(orrery.palette_hot, 0.65 * rise)
+		var lit := orrery.tint(contact, 0.52 * strength)
+		var dim := orrery.tint(contact, 0.0)
+		draw_primitive(PackedVector2Array([center + d0 * r1, center + d0 * reach, center + d1 * reach, center + d1 * r1]),
 			PackedColorArray([lit, dim, dim, lit]), PackedVector2Array())
-		draw_line(center + d0 * r1, center + d1 * r1, orrery.ink(minf(flash.y * 1.2, 1.0)), 2.0)
+		draw_line(center + d0 * r1, center + d1 * r1, orrery.ink(strength * 1.2), 2.0)
 	pass
 
 
@@ -425,13 +476,14 @@ func draw_labels() -> void:
 	var summary := StringUtils.format(I18n.t("agent.visuals.tool_summary"), orrery.finished_tools(), orrery.tool_total, orrery.running_tools())
 	Orrery.mono_right(self, Vector2(size.x - ts, size.y - ts * 0.6), summary, ts, orrery.ink(0.75))
 	# Live indicator with a level slider tracking stream energy.
-	var level := clampf(maxf(orrery.reasoning_energy, orrery.content_energy) + orrery.tool_energy * 0.3, 0.0, 1.0)
+	var level := clampf(maxf(orrery.motion.x, orrery.motion.y) + orrery.motion.z * 0.3, 0.0, 1.0)
 	var slider_end := Vector2(size.x - ts * 4.5, ts * 1.2)
 	var slider_start := slider_end - Vector2(ts * 6.0, 0.0)
 	draw_line(slider_start, slider_end, orrery.ink(0.3), 1.0)
 	draw_line(slider_start, slider_start.lerp(slider_end, level), orrery.ink(0.8), 2.0)
 	draw_circle(slider_start.lerp(slider_end, level), ts * 0.3, orrery.ink(0.95))
-	draw_circle(slider_start - Vector2(ts * 1.2, 0.0), ts * 0.28, orrery.tint(orrery.palette_hot, 0.5 + 0.5 * (0.5 + 0.5 * sin(orrery.clock * 5.0))))
+	var live := 0.5 + 0.25 * orrery.runner_beat + 0.25 * orrery.impact
+	draw_circle(slider_start - Vector2(ts * 1.2, 0.0), ts * 0.28, orrery.tint(orrery.palette_hot, live))
 	Orrery.mono(self, slider_end + Vector2(ts * 0.8, ts * 0.35), I18n.t("agent.visuals.live"), ts - 1, orrery.ink(0.7))
 	var zoom_text := "x%.2f" % orrery.zoom
 	Orrery.mono(self, Vector2(ts, size.y - ts * 0.6), zoom_text, ts - 1, orrery.ink(0.5))

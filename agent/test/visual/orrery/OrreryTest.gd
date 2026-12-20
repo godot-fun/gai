@@ -140,6 +140,128 @@ func comets_land_on_the_ring_and_flash_it_test() -> void:
 	pass
 
 
+func tool_beam_follows_first_contact_test() -> void:
+	for fps: int in [30, 60, 120]:
+		var effect := new_deck()
+		effect.outer_angle = 0.01
+		effect.on_tool_execution_start(1, "call", "grep", {})
+		var first := INF
+		for comet: Orrery.Comet in effect.comets:
+			first = minf(first, comet.impact_time())
+		var delay := first + Orrery.FLASH_RISE
+		var delta := 1.0 / fps
+		for frame in range(ceili(delay * fps) + 1):
+			effect.step_orrery(delta)
+			assert(absf(effect.pulses[0].y - (effect.clock - delay)) < 0.00001)
+			assert(effect.impact >= 0.0 and effect.impact <= 1.0)
+		var matched := false
+		for flash: Vector2 in effect.ring_flashes:
+			if absf(flash.y - (effect.clock - first)) < 0.00001:
+				matched = absf(angle_difference(flash.x, effect.pulses[0].x)) < 0.00001
+		assert(matched and effect.impact > 0.8)
+		effect.free()
+	pass
+
+
+func motion_handoff_and_reset_test() -> void:
+	var effect := new_deck()
+	effect.on_message_update(1, "think".repeat(30), OpenAiClient.STREAM_KIND_REASONING)
+	effect.step_orrery(0.05)
+	assert(effect.motion.x > 0.0 and effect.motion.x < effect.reasoning_energy)
+	assert(effect.runner_beat > 0.0 and effect.runner_beat < 1.0)
+	var before := effect.motion.x
+	effect.on_message_update(1, "answer".repeat(30), OpenAiClient.STREAM_KIND_CONTENT)
+	effect.step_orrery(0.05)
+	assert(effect.motion.x > 0.0 and effect.motion.x < before and effect.motion.y > 0.0)
+	effect.on_tool_execution_start(1, "call", "grep", {})
+	effect.step_orrery(0.05)
+	assert(effect.motion.z > 0.0 and effect.motion.y > 0.0)
+	effect.on_agent_start(2)
+	assert(effect.motion == Vector3.ZERO and effect.runner_beat == 0.0 and effect.impact == 0.0)
+	effect.free()
+	pass
+
+
+func panels_follow_the_stream_without_restarting_on_each_token_test() -> void:
+	var effect := new_deck()
+	var screen := OrreryScreen.new()
+	screen.orrery = effect
+	assert(OrreryScreen.PANEL_CONTRAST.size() == Orrery.PANEL_TITLES.size())
+	for index in range(Orrery.PANEL_TITLES.size()):
+		assert(screen.panel_gain(index) == 1.0)
+	effect.on_message_update(1, "a", OpenAiClient.STREAM_KIND_REASONING)
+	for frame in range(20):
+		if frame % 5 == 0:
+			effect.on_message_update(1, "b", OpenAiClient.STREAM_KIND_REASONING)
+		var previous := effect.panel_focus.x
+		effect.step_orrery(0.05)
+		assert(effect.panel_focus.x >= previous)
+	assert(screen.panel_gain(1) > screen.panel_gain(0) and screen.panel_gain(3) > 1.0)
+	effect.on_message_update(1, "answer", OpenAiClient.STREAM_KIND_CONTENT)
+	effect.step_orrery(0.05)
+	assert(effect.panel_focus.x > 0.0 and effect.panel_focus.y > 0.0)
+	assert(effect.panel_focus.dot(Vector3.ONE) <= 1.00001)
+	for frame in range(12):
+		effect.on_message_update(1, "answer", OpenAiClient.STREAM_KIND_CONTENT)
+		effect.step_orrery(0.05)
+	assert(screen.panel_gain(0) > 1.0 and screen.panel_gain(1) < 1.0)
+	assert(screen.panel_gain(3) > screen.panel_gain(6))
+	effect.on_agent_end(1, "")
+	effect.step_orrery(Orrery.END_SECONDS)
+	assert(effect.panel_focus.length() < 0.01)
+	effect.on_agent_start(2)
+	assert(effect.panel_focus == Vector3.ZERO)
+	screen.free()
+	effect.free()
+	pass
+
+
+func panels_keep_parallel_tools_and_failures_visible_test() -> void:
+	var effect := new_deck()
+	var screen := OrreryScreen.new()
+	screen.orrery = effect
+	effect.on_tool_execution_start(1, "a", "read_file", {})
+	effect.on_tool_execution_start(1, "b", "read_file", {})
+	effect.on_tool_execution_start(1, "c", "grep", {})
+	effect.on_tool_execution_end(1, "a", "read_file", AgentToolResult.ok("done"))
+	effect.on_tool_execution_end(1, "c", "grep", AgentToolResult.error("failed"))
+	for _frame in range(100):
+		effect.step_orrery(0.05)
+	assert(effect.panel_focus.z > 0.99 and effect.tool_energy < 0.31)
+	assert(screen.panel_gain(2) > 1.0 and screen.panel_gain(6) > screen.panel_gain(4))
+	assert(screen.track_gain(effect.tracks[0]) < screen.track_gain(effect.tracks[1]))
+	assert(screen.tool_gain("read_file") == screen.track_gain(effect.tracks[1]))
+	assert(screen.track_gain(effect.tracks[2]) >= 1.0)
+	effect.on_tool_execution_end(1, "b", "read_file", AgentToolResult.ok("done"))
+	effect.on_message_update(1, "resume", OpenAiClient.STREAM_KIND_CONTENT)
+	effect.step_orrery(0.1)
+	assert(effect.panel_focus.y > 0.0 and effect.panel_focus.z < 0.9)
+	screen.free()
+	effect.free()
+	pass
+
+
+func fast_tool_focus_survives_one_refresh_then_fades_test() -> void:
+	var reference := 0.0
+	for fps: int in [30, 60, 120]:
+		var effect := new_deck()
+		effect.on_message_update(1, "think", OpenAiClient.STREAM_KIND_REASONING)
+		effect.on_tool_execution_start(1, "a", "grep", {})
+		effect.on_tool_execution_end(1, "a", "grep", AgentToolResult.ok("done"))
+		for _frame in range(fps / 5):
+			effect.step_orrery(1.0 / fps)
+		assert(effect.panel_focus.z > 0.5 and effect.panel_focus.x == 0.0)
+		if fps == 30:
+			reference = effect.panel_focus.z
+		else:
+			assert(absf(effect.panel_focus.z - reference) < 0.02)
+		for _frame in range(fps * 2):
+			effect.step_orrery(1.0 / fps)
+		assert(effect.panel_focus.length() < 0.001)
+		effect.free()
+	pass
+
+
 func turns_pulse_the_web_layers_test() -> void:
 	var effect := new_deck()
 	effect.on_turn_start(1)
@@ -188,6 +310,97 @@ func inner_and_outer_layers_rotate_independently_test() -> void:
 	# Outer layers turn the opposite way; fposmod keeps the angle in [0, TAU).
 	assert(effect.outer_angle > PI)
 	effect.free()
+	pass
+
+
+## Identical chunks at 15 Hz should carry the rings the same distance on different displays.
+func rotation_matches_across_frame_rates_test() -> void:
+	var reference := Vector3.ZERO
+	for fps: int in [30, 60, 120]:
+		var effect := new_deck()
+		for frame in range(4 * fps):
+			if frame % (fps / 15) == 0:
+				var kind := OpenAiClient.STREAM_KIND_REASONING if frame < 2 * fps else OpenAiClient.STREAM_KIND_CONTENT
+				effect.on_message_update(1, "streamed text", kind)
+			effect.step_orrery(1.0 / fps)
+		var angles := Vector3(effect.inner_angle, effect.layer_phase, effect.outer_angle)
+		if fps == 30:
+			reference = angles
+		else:
+			assert(angles.distance_to(reference) < deg_to_rad(0.1))
+		effect.free()
+	pass
+
+
+## The disc and the gap between layers can each complete a turn on a different frame.
+func web_depth_survives_angle_wrap_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var effect := new_deck()
+	tree.root.add_child.call_deferred(effect)
+	await tree.process_frame
+	effect.set_process(false)
+	effect.sync_children()
+	var stage := effect.stage
+	assert(stage.web_layers.size() == 4)
+	for fps: int in [30, 60, 120]:
+		effect.inner_angle = TAU - 0.0001
+		effect.layer_phase = TAU - 0.00001
+		effect.outer_angle = 0.0001
+		stage.sync_layers()
+		var previous := PackedFloat32Array()
+		for layer: Node2D in stage.web_layers:
+			previous.append(layer.rotation)
+		var ring_before := stage.ring_mesh.rotation
+		effect.step_orrery(1.0 / fps)
+		stage.sync_layers()
+		var slower := 0.0
+		for index in range(stage.web_layers.size()):
+			var speed := angle_difference(previous[index], stage.web_layers[index].rotation) * fps
+			assert(speed > slower and speed < 0.08)
+			slower = speed
+		assert(angle_difference(ring_before, stage.ring_mesh.rotation) < 0.0)
+		assert(absf(angle_difference(stage.ring_mesh.rotation, effect.outer_angle)) < 0.00001)
+	effect.queue_free()
+	await tree.process_frame
+	pass
+
+
+## The GPU strip's tail, middle and tip must all stay on its own rotating curve.
+func runner_strip_stays_on_moving_web_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var effect := new_deck()
+	tree.root.add_child.call_deferred(effect)
+	await tree.process_frame
+	effect.set_process(false)
+	effect.sync_children()
+	var stage := effect.stage
+	var batch := stage.runner_layer.multimesh
+	effect.inner_angle = 1.3
+	effect.layer_phase = 0.47
+	for height: int in [720, 2160]:
+		stage.size = Vector2(height * 16.0 / 9.0, height)
+		effect.zoom = Orrery.ZOOM_MIN if height == 720 else Orrery.ZOOM_MAX
+		stage.sync_layers()
+		var seen := 0
+		for i in range(effect.runners.size()):
+			var runner := effect.runners[i]
+			var index := effect.web_layers[runner.curve] + 1
+			seen |= 1 << index
+			var web := stage.web_layers[index].transform
+			var strip := stage.runner_layer.transform * batch.get_instance_transform_2d(i)
+			var data := batch.get_instance_custom_data(i)
+			var start := maxf(0.0, runner.t - clampf(runner.speed * 0.35, 0.02, 0.18))
+			for t: float in [0.0, 0.5, 1.0]:
+				var drawn := strip * Orrery.quad_point(Vector2(data.b, data.a), Vector2(data.r, data.g), Vector2.ZERO, t)
+				var expected := web * effect.web_point(runner.curve, lerpf(start, runner.t, t))
+				# The compatibility renderer packs relative offsets into half floats.
+				var tolerance := 0.001 if t == 1.0 else 0.25 * height / 720.0
+				assert(drawn.distance_to(expected) < tolerance)
+		assert(seen == (1 << stage.web_layers.size()) - 1)
+	effect.queue_free()
+	await tree.process_frame
 	pass
 
 
@@ -342,4 +555,143 @@ func deck_survives_a_full_event_sequence_in_tree_test() -> void:
 		await scene_tree.process_frame
 	effect.queue_free()
 	await scene_tree.process_frame
+	pass
+
+
+## Rotation must reuse the four cached sets of curves, including during a zoom.
+func cached_web_survives_rotation_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var effect := Orrery.new()
+	tree.root.add_child.call_deferred(effect)
+	await tree.process_frame
+	effect.size = Vector2(960, 540)
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	for frame in 3:
+		await tree.process_frame
+	var draws := [0]
+	for layer: Node2D in effect.stage.web_layers:
+		layer.draw.connect(func() -> void: draws[0] += 1)
+	effect.on_message_update(1, "reasoning", OpenAiClient.STREAM_KIND_REASONING)
+	for frame in 4:
+		await tree.process_frame
+	assert(draws[0] == 0)
+	effect.set_visual_visible(false, false)
+	assert(effect.screen_viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	effect.queue_free()
+	await tree.process_frame
+	pass
+
+
+func trail_opacity_fades_at_both_ends_test() -> void:
+	for tail: float in [0.02, 0.18]:
+		assert(OrreryStage.trail_opacity(0.0, tail) == 0.0)
+		assert(is_equal_approx(OrreryStage.trail_opacity(tail * 0.25, tail), 0.5))
+		assert(OrreryStage.trail_opacity(0.5, tail) == 1.0)
+		assert(is_equal_approx(OrreryStage.trail_opacity(1.0 - tail * 0.5, tail), 0.5))
+		assert(OrreryStage.trail_opacity(1.0, tail) == 0.0)
+	pass
+
+
+func comet_fades_while_tail_is_visible_test() -> void:
+	var comet := Orrery.Comet.new()
+	assert(comet.progress() == Vector3.ZERO)
+	comet.life = comet.impact_time()
+	var contact := comet.progress()
+	assert(contact.y == 1.0 and contact.z == 1.0 and contact.x < contact.y)
+	comet.life = (comet.life + comet.duration) * 0.5
+	var fading := comet.progress()
+	assert(fading.x > contact.x and fading.x < fading.y)
+	assert(is_equal_approx(fading.z, 0.5))
+	comet.life = comet.duration
+	assert(comet.progress() == Vector3(1.0, 1.0, 0.0))
+	pass
+
+
+func impact_and_beam_share_contact_time_test() -> void:
+	for arc: bool in [false, true]:
+		var effect := new_deck()
+		effect.spawn_comet(0.2, arc)
+		var comet := effect.comets[0]
+		var impact := comet.impact_time()
+		assert(is_equal_approx(Orrery.ease_in_out(impact / comet.duration) * (1.0 + comet.window), 1.0))
+		effect.step_orrery(impact - 0.01)
+		assert(effect.ring_flashes.is_empty() and effect.pulses.is_empty())
+		effect.step_orrery(0.03)
+		assert(effect.ring_flashes.size() == 1 and effect.pulses.size() == 1)
+		assert(is_equal_approx(effect.ring_flashes[0].y, 0.02))
+		assert(effect.pulses[0].y < 0.0)
+		assert(is_equal_approx(effect.ring_flashes[0].x, effect.pulses[0].x))
+		effect.step_orrery(Orrery.FLASH_RISE)
+		assert(effect.pulses.size() == 1 and is_equal_approx(effect.pulses[0].y, 0.02))
+		effect.free()
+	pass
+
+
+func ring_tile_keeps_text_resolution_during_zoom_test() -> void:
+	var effect := Orrery.new()
+	for height in [320, 720, 1080, 2160]:
+		effect.size = Vector2(height * 1.6, height)
+		effect.zoom = Orrery.ZOOM_MIN
+		var tile := effect.tile_pixel_size()
+		assert(tile.x >= Orrery.TILE_MIN_WIDTH and tile.y <= Orrery.TILE_MAX_HEIGHT)
+		assert(absf(tile.y - tile.x * Orrery.TILE_ASPECT) <= 2.0)
+		effect.zoom = Orrery.ZOOM_MAX
+		assert(effect.tile_pixel_size() == tile)
+	effect.free()
+	pass
+
+
+func camera_follows_latest_stream_and_tool_test() -> void:
+	var effect := new_deck()
+	effect.on_message_update(1, "thinking".repeat(40), OpenAiClient.STREAM_KIND_REASONING)
+	effect.step_orrery(0.3)
+	var velocity := effect.zoom_velocity
+	var spin := effect.spin
+	effect.on_message_update(1, "a", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(is_equal_approx(effect.zoom_target(), lerpf(Orrery.ZOOM_MIN, Orrery.ZOOM_MAX, 0.45)))
+	effect.step_orrery(0.001)
+	assert(absf(effect.zoom_velocity - velocity) < 0.02)
+	assert(effect.spin.distance_to(spin) < 0.01)
+	effect.on_message_update(1, "thinking", OpenAiClient.STREAM_KIND_REASONING)
+	effect.on_tool_execution_start(1, "t", "grep", {})
+	effect.on_tool_execution_end(1, "t", "grep", AgentToolResult.ok(""))
+	assert(effect.zoom_target() == Orrery.ZOOM_MIN)
+	effect.free()
+	pass
+
+
+func camera_exit_at_different_frame_rates_test() -> void:
+	for fps: int in [30, 60, 120]:
+		var effect := new_deck()
+		var delta := 1.0 / fps
+		effect.on_message_update(1, "thinking".repeat(40), OpenAiClient.STREAM_KIND_REASONING)
+		for frame in range(fps / 3):
+			effect.step_orrery(delta)
+		var velocity := effect.zoom_velocity
+		var start := effect.zoom
+		effect.on_agent_end(1, "")
+		assert(effect.zoom == start and effect.zoom_velocity == velocity)
+		for frame in range(ceili(Orrery.END_SECONDS * fps) + 1):
+			effect.step_orrery(delta)
+			assert(effect.zoom >= Orrery.ZOOM_END - 0.00001 and effect.zoom <= Orrery.ZOOM_MAX)
+		assert(is_equal_approx(effect.zoom, Orrery.ZOOM_END))
+		assert(is_zero_approx(effect.zoom_velocity) and effect.spin.is_zero_approx())
+		var angles := Vector3(effect.inner_angle, effect.layer_phase, effect.outer_angle)
+		var runner_t := effect.runners[0].t
+		effect.step_orrery(delta)
+		assert(angles == Vector3(effect.inner_angle, effect.layer_phase, effect.outer_angle))
+		assert(runner_t == effect.runners[0].t)
+		effect.free()
+	pass
+
+
+func reading_strength_tracks_visible_text_area_test() -> void:
+	for dark: bool in [true, false]:
+		var full := Orrery.reading_strength(Vector2(80, 45), dark)
+		var narrow := Orrery.reading_strength(Vector2(28, 45), dark)
+		var short_area := Orrery.reading_strength(Vector2(80, 16), dark)
+		assert(narrow > full and short_area > full)
+		assert(Orrery.reading_strength(Vector2(40, 24), dark) > full)
+		assert(narrow < 1.0 and short_area < 1.0)
 	pass

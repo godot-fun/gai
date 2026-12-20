@@ -38,17 +38,20 @@ const CONTEXT_RING_RADIUS := 36.0
 const ABSORPTION_RIPPLE_SPREAD_MIN := 32.0
 const ABSORPTION_RIPPLE_SPREAD_MAX := 256.0
 const ABSORPTION_RIPPLE_WIDTH_REF := 200.0
-const OUTPUT_SPIRAL_TURNS := 3.25
-const OUTPUT_SPIRAL_RADIUS := 11.0
-const OUTPUT_TRAIL_SAMPLES := 8
+const OUTPUT_SPIRAL_TURNS := 1.28
+const OUTPUT_TRAIL_SAMPLES := 48
+const OUTPUT_WAKE_SAMPLES := 32
+const OUTPUT_ROTATION_SPEED := 0.9
+const OUTPUT_OVERSCAN := 50.0
 ## Short source labels still need enough visual history to read as flowing output.
 const OUTPUT_TRAIL_MIN_LENGTH := 120.0
 const END_INPUT_SECONDS := 0.55
 const END_OUTPUT_SECONDS := 0.65
-const END_LENS_SECONDS := 0.32
+const END_LENS_SECONDS := 0.78
 const END_TIMEOUT_MSEC := 4000
 const SHADER_PATH := "res://agent/views/visuals/context_memory_river/ContextMemoryRiverLens.gdshader"
 const RING_RADIUS_CLOSE := 30.0
+const LENS_REFERENCE_SIZE := Vector2(1000.0, 600.0)
 
 enum StreamType { USER, SYSTEM, HISTORY, FILE, TOOL, WEB, THINKING, ERROR }
 
@@ -95,6 +98,8 @@ var items: Array[StreamItem] = []
 var absorption_effects: Array[AbsorptionEffect] = []
 var decorative_motes: Array[StreamItem] = []
 var output_motes: Array[OutputMote] = []
+var output_wake := PackedFloat32Array()
+var output_density := 0.0
 var elapsed: float = 0.0
 var spawn_index: int = 0
 var decorative_spawn_index: int = 0
@@ -104,15 +109,27 @@ var prompt_tokens: int = 0
 var context_limit: int = DEFAULT_CONTEXT_LIMIT
 var output_activity: float = 0.0
 var is_ending: bool = false
+var intake_strength := 1.0
+var intake_charge := 0.0
+var run_id := 0
 var lens_closing: bool = false
 var lens_close_progress: float = 0.0
 var lens_field: ColorRect
 var lens_material: ShaderMaterial
+var halo := GradientTexture2D.new()
+var packet_material := ShaderMaterial.new()
 
 
 func _ready() -> void:
 	super._ready()
+	halo.gradient = Gradient.new()
+	halo.gradient.offsets = PackedFloat32Array([0.0, 0.16, 0.48, 1.0])
+	halo.gradient.colors = PackedColorArray([Color.WHITE, Color(Color.WHITE, 0.56), Color(Color.WHITE, 0.13), Color(Color.WHITE, 0.0)])
+	halo.fill = GradientTexture2D.FILL_RADIAL
+	halo.fill_from = Vector2(0.5, 0.5)
+	halo.fill_to = Vector2(1.0, 0.5)
 	lens_field = ColorRect.new()
+	lens_field.visible = false
 	lens_field.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lens_field.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	lens_field.show_behind_parent = true
@@ -123,9 +140,14 @@ func _ready() -> void:
 	if loaded_shader == null or not is_instance_valid(lens_material):
 		return
 	lens_material.shader = loaded_shader
+	packet_material.shader = loaded_shader
+	packet_material.set_shader_parameter("draw_packets", true)
+	material = packet_material
 	lens_material.set_shader_parameter("ring_radius", CONTEXT_RING_RADIUS)
+	lens_material.set_shader_parameter("spiral_sweep", TAU * OUTPUT_SPIRAL_TURNS)
 	lens_material.set_shader_parameter("ring_radius_close", RING_RADIUS_CLOSE)
 	sync_lens_shader(size * 0.5)
+	lens_field.visible = true
 	pass
 
 
@@ -138,6 +160,7 @@ func fade_out_seconds() -> float:
 
 
 func on_agent_start(_session_id: int) -> void:
+	run_id += 1
 	is_ending = false
 	lens_closing = false
 	lens_close_progress = 0.0
@@ -152,11 +175,15 @@ func on_agent_end(_session_id: int, _error_message: String) -> void:
 	output_activity = 1.0
 	if not is_inside_tree():
 		return
+	# A queued run can reuse this overlay while the previous close is suspended.
+	var ending_run := run_id
 	var deadline := Time.get_ticks_msec() + END_TIMEOUT_MSEC
 	while not visual_flow_is_empty() and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
+		if ending_run != run_id:
+			return
 	lens_closing = true
-	while lens_close_progress < 1.0:
+	while ending_run == run_id and lens_close_progress < 1.0:
 		await get_tree().process_frame
 	pass
 
@@ -224,11 +251,14 @@ func _process(delta: float) -> void:
 	if not visible:
 		return
 	elapsed += delta
+	intake_strength = move_toward(intake_strength, 0.0 if is_ending else 1.0, delta / END_INPUT_SECONDS)
 	output_activity = move_toward(output_activity, 0.0, delta * 0.65)
 	if lens_closing:
 		lens_close_progress = minf(lens_close_progress + delta / END_LENS_SECONDS, 1.0)
 	var center := size * 0.5
 	consume_transcript_sentences()
+	# Keep a short afterglow when the head crosses into the lens.
+	intake_charge = move_toward(intake_charge, 0.0, delta * 4.5)
 	for index in range(items.size() - 1, -1, -1):
 		var item := items[index]
 		if advance_semantic_item(item, delta, center):
@@ -240,6 +270,7 @@ func _process(delta: float) -> void:
 			absorption_effects.remove_at(index)
 	update_decorative_motes(delta, center)
 	update_output_motes(delta)
+	update_output_wake(center)
 	sync_lens_shader(center)
 	queue_redraw()
 	pass
@@ -250,6 +281,10 @@ func advance_semantic_item(item: StreamItem, delta: float, center: Vector2) -> b
 	var previous_position := item_position(item.progress, item, center)
 	var next_progress := advance_input_progress(item, center, input_travel_distance(item, delta, center))
 	var next_position := item_position(next_progress, item, center)
+	# Track the actual approach without displacing the cached text path.
+	if next_position.x < center.x:
+		var distance := next_position.distance_to(center)
+		intake_charge = maxf(intake_charge, 1.0 - smoothstep(0.0, lens_radius() * 2.8, distance))
 	if not item.absorption_triggered and previous_position.x < center.x and next_position.x >= center.x:
 		item.absorption_triggered = true
 		add_absorption_effect(item)
@@ -322,6 +357,32 @@ func update_output_motes(delta: float) -> void:
 		mote.progress += progress_step
 		if mote.progress >= 1.0:
 			output_motes.remove_at(index)
+	pass
+
+
+## Project packets onto a shared brightness profile. Overlapping wakes take
+## the brighter value to bound light levels and keep the ribbon count fixed.
+func update_output_wake(center: Vector2) -> void:
+	output_density = 0.0
+	if output_motes.is_empty():
+		output_wake.clear()
+		return
+	output_wake.resize(OUTPUT_WAKE_SAMPLES)
+	output_wake.fill(0.0)
+	var length_px := output_channel_length(center)
+	var footprint := maxf(OUTPUT_TRAIL_MIN_LENGTH / length_px, 0.15)
+	for mote in output_motes:
+		var head := mote.progress
+		var intensity := smoothstep(0.0, 0.09, head) * (1.0 - smoothstep(0.76, 1.0, head))
+		# Fade each contribution before a mote enters or leaves the list.
+		output_density += intensity * footprint
+		var reach := 0.68 + minf(mote.trail_length / length_px, 0.4)
+		for i in OUTPUT_WAKE_SAMPLES:
+			var u := float(i) / float(OUTPUT_WAKE_SAMPLES - 1)
+			if u > head + 0.20:
+				break
+			var wake := smoothstep(head - reach, head - 0.24, u) * (1.0 - smoothstep(head, head + 0.20, u))
+			output_wake[i] = maxf(output_wake[i], intensity * wake)
 	pass
 
 
@@ -404,20 +465,18 @@ func _draw() -> void:
 		return
 	var center := size * 0.5
 	draw_decorative_motes(center)
-	for item: StreamItem in items:
-		draw_item(item, center)
 	draw_absorption_ripples(center)
 	draw_output(center)
+	for item: StreamItem in items:
+		draw_item(item, center)
 	pass
 
 
-## Low-density circles preserve the earlier particle language as atmosphere.
-## They carry no event text, but otherwise use the same motion rules as phrases.
+## Ambient comets share the intake path but never release an answer.
 func draw_decorative_motes(center: Vector2) -> void:
 	for mote: StreamItem in decorative_motes:
 		var progress := mote.progress
-		var fade_in := smoothstep(0.0, 0.08, progress)
-		var alpha := fade_in
+		var alpha := smoothstep(0.0, 0.08, progress)
 		var color := mote.stroke_color
 		var trail := PackedVector2Array()
 		var pos := item_position(progress, mote, center)
@@ -427,46 +486,103 @@ func draw_decorative_motes(center: Vector2) -> void:
 				trail.append(cached_point_at_distance(mote, pos, current_distance, float(sample) * DECORATIVE_TRAIL_SAMPLE_STEP))
 		else:
 			trail.append(pos)
-		if trail.size() > 1:
-			draw_polyline(trail, VisualColor.stroke(color, alpha * 0.12), 1.0, true)
-		pos = trail[trail.size() - 1]
-		var radius := 2.2 + float(mote.stream_type % 3) * 0.65
-		draw_circle(pos, radius * 2.0, VisualColor.stroke(color, alpha * 0.055))
-		draw_circle(pos, radius, VisualColor.stroke(color, alpha * 0.72))
+		var radius := 1.45 + float(mote.stream_type % 3) * 0.46
+		draw_comet(trail, color, alpha * 0.8, radius)
 	pass
 
 
-## One monotonic outward ring per intake; lifetime matches [AbsorptionEffect] removal in [_process].
+## Keep the head sharp and let the tail dissipate continuously along its path.
+func draw_comet(points: PackedVector2Array, tint: Color, alpha: float, radius: float) -> void:
+	if alpha <= 0.001:
+		return
+	var pos := points[-1]
+	var color := luminous_color(tint)
+	var shades := PackedColorArray()
+	var bloom := PackedColorArray()
+	var ink := alpha * VisualColor.ink_alpha()
+	var segments := float(maxi(points.size() - 1, 1))
+	for i in points.size():
+		var fraction := float(i) / segments
+		var strength := ink * fraction * (0.4 + 0.6 * fraction)
+		shades.append(Color(color, minf(strength * 0.78, 1.0)))
+		bloom.append(Color(tint, strength * 0.11))
+	if points.size() > 1:
+		draw_polyline_colors(points, bloom, radius * 2.5, true)
+		draw_polyline_colors(points, shades, maxf(radius * 0.58, 1.0), true)
+	var extent := Vector2.ONE * radius * 6.0
+	draw_texture_rect(halo, Rect2(pos - extent, extent * 2.0), false, VisualColor.stroke(color, alpha * 0.66))
+	draw_circle(pos, radius, VisualColor.stroke(color, alpha), true, -1.0, true)
+	if ThemeColor.is_dark_theme():
+		draw_circle(pos, radius * 0.62, Color(Color.WHITE, alpha), true, -1.0, true)
+	pass
+
+
+static func luminous_color(color: Color) -> Color:
+	if not ThemeColor.is_dark_theme():
+		return color
+	var bright := color
+	bright.v = 1.0
+	return bright.lightened(0.23)
+
+
+## Each absorbed phrase lights two opposing arcs on its expanding wavefront.
 func draw_absorption_ripples(center: Vector2) -> void:
 	for effect: AbsorptionEffect in absorption_effects:
-		var phase := clampf(effect.age / ABSORPTION_DURATION, 0.0, 1.0)
-		var ripple_phase := clampf(phase / 0.82, 0.0, 1.0)
-		var easing := ripple_phase * ripple_phase * (3.0 - 2.0 * ripple_phase)
+		var ripple_phase := effect.age / (ABSORPTION_DURATION * 0.82)
+		if ripple_phase >= 1.0:
+			continue
+		var easing := smoothstep(0.0, 1.0, ripple_phase)
 		var spread := absorption_ripple_spread(effect.source_width)
-		var radius := CONTEXT_RING_RADIUS + 2.0 + spread * easing
+		var radius := lens_radius() + 2.0 + spread * easing
 		var fade := (1.0 - ripple_phase) * (1.0 - ripple_phase)
-		draw_arc(center, radius, 0.0, TAU, 72, absorption_ripple_stroke_color(effect.color, spread, fade), 1.5, true)
+		var stroke := absorption_ripple_stroke_color(effect.color, spread, fade)
+		draw_arc(center, radius, 0.0, TAU, 96, stroke, 1.25, true)
+		if effect.source_width > 0.0:
+			var shimmer := Color(luminous_color(stroke), stroke.a * 1.65)
+			var sweep := PI * (0.11 + easing * 0.3)
+			var angle := -0.8 + easing * PI + effect.color.h * TAU
+			for i in 2:
+				draw_arc(center, radius, angle, angle + sweep, 24, shimmer, 1.6, true)
+				angle += PI
 	pass
 
 
 func draw_item(item: StreamItem, center: Vector2) -> void:
 	var progress := item.progress
 	var pos := item_position(progress, item, center)
-	var color := item.stroke_color
+	var color := luminous_color(item.stroke_color)
 	# Incoming sources are semantic, so lay their real labels glyph-by-glyph on
 	# the cached path instead of drawing a rigid horizontal label.
 	var arrival_alpha := smoothstep(0.0, 0.04, progress)
-	var text_alpha := arrival_alpha * (0.76 + item.pulse * 0.18)
-	draw_text_on_path(item, pos, item.label, VisualColor.stroke(color, text_alpha), VisualColor.stroke(color, arrival_alpha * 0.18), center.x)
+	var text_alpha := arrival_alpha * (0.86 + item.pulse * 0.12)
+	if pos.x < center.x and item.path_history.size() >= 2:
+		var tangent := (pos - item.path_history[-2]).normalized()
+		draw_packet_tip(pos + tangent * 4.0, center, color, arrival_alpha)
+	draw_text_on_path(item, pos, item.label, VisualColor.stroke(color, text_alpha), VisualColor.stroke(color, arrival_alpha * 0.31), center.x)
 	pass
 
 
-## Lays each glyph directly onto the packet's travelled curve. The newest point
+## A bead marks the leading edge, brightening as it enters the aperture.
+## Its glow follows the sampled path and never offsets the glyphs.
+func draw_packet_tip(pos: Vector2, center: Vector2, color: Color, alpha: float) -> void:
+	var radius := lens_radius()
+	var distance := pos.distance_to(center)
+	var charge := 1.0 - smoothstep(radius, 3.5 * radius, distance)
+	var fade := alpha * smoothstep(0.0, radius, distance)
+	var extent := Vector2.ONE * lerpf(7.0, 16.0, charge)
+	draw_texture_rect(halo, Rect2(pos - extent, extent * 2.0), false, VisualColor.stroke(color, fade * (0.34 + charge * 0.38)))
+	draw_circle(pos, 1.25 + charge * 0.62, VisualColor.stroke(color, fade), true, -1.0, true)
+	if ThemeColor.is_dark_theme():
+		draw_circle(pos, 0.82, Color(Color.WHITE, fade), true, -1.0, true)
+	pass
+
+
+## Glyphs and trails stay on their own cached curve even at crossings. The newest point
 ## is the right edge of the label. Characters are placed in reverse order so the
 ## phrase still reads left-to-right, and the tail continues behind its first glyph.
 func draw_text_on_path(item: StreamItem, current: Vector2, text: String, color: Color, tail_color: Color, center_x: float) -> void:
 	var font := Fonts.medium()
-	var font_size := Typography.label_small
+	var font_size := Typography.label_large
 	if item.path_history.size() < 2:
 		return
 	var current_distance := cached_current_distance(item, current)
@@ -474,6 +590,8 @@ func draw_text_on_path(item: StreamItem, current: Vector2, text: String, color: 
 	var ascent := font.get_ascent(font_size)
 	var descent := font.get_descent(font_size)
 	var baseline_offset := (ascent - descent) * 0.5
+	var rim := lens_radius() * 1.8
+	var background := Colors.app_background
 	var ahead_on_path := current
 	for index in range(text.length() - 1, -1, -1):
 		var advance := item.glyph_advances[index]
@@ -486,20 +604,33 @@ func draw_text_on_path(item: StreamItem, current: Vector2, text: String, color: 
 		ahead_on_path = glyph_position
 		var glyph_color := color
 		glyph_color.a *= center_fade_alpha(glyph_position.x, center_x)
+		if glyph_position.x < -advance:
+			break
+		if glyph_color.a <= 0.001:
+			distance_from_head += advance * 0.5
+			continue
 		draw_set_transform(glyph_position, base_rotation)
-		draw_string(font, Vector2(-advance * 0.5, baseline_offset), text[index], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, glyph_color)
+		var origin := Vector2(-advance * 0.5, baseline_offset)
+		var rim_fade := 1.0 - smoothstep(rim, rim + font_size * 3.0, absf(glyph_position.x - center_x))
+		if rim_fade > 0.0:
+			draw_string_outline(font, origin, text[index], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 2, Color(background, glyph_color.a * rim_fade * 0.68))
+		draw_string(font, origin, text[index], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, glyph_color)
 		distance_from_head += advance * 0.5
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# Continue along the same cached path so the tail meets the first glyph without
 	# a visible kink or a separately invented curve.
+	if ahead_on_path.x < 0.0:
+		return
 	var tail_start_distance := distance_from_head + 5.0
 	var tail_points := PackedVector2Array()
 	for sample in range(TRAIL_SAMPLE_COUNT + 1):
 		var sample_distance := tail_start_distance + float(TRAIL_SAMPLE_COUNT - sample) * TEXT_TRAIL_SAMPLE_STEP
 		tail_points.append(cached_point_at_distance(item, current, current_distance, sample_distance))
-	var faded_tail_color := tail_color
-	faded_tail_color.a *= center_fade_alpha(tail_points[tail_points.size() - 1].x, center_x)
-	draw_polyline(tail_points, faded_tail_color, 1.0, true)
+	var tail_shades := PackedColorArray()
+	for i in tail_points.size():
+		var strength := float(i) / float(TRAIL_SAMPLE_COUNT) * center_fade_alpha(tail_points[i].x, center_x)
+		tail_shades.append(Color(tail_color, tail_color.a * strength))
+	draw_polyline_colors(tail_points, tail_shades, 1.0, true)
 	pass
 
 
@@ -509,7 +640,7 @@ static func center_fade_alpha(x: float, center_x: float) -> float:
 
 func cache_text_metrics(item: StreamItem) -> void:
 	var font := Fonts.medium()
-	var font_size := Typography.label_small
+	var font_size := Typography.label_large
 	item.glyph_advances.clear()
 	item.label_width = 0.0
 	for glyph: String in item.label:
@@ -588,11 +719,12 @@ func item_position(progress: float, item: StreamItem, center: Vector2) -> Vector
 		return center.lerp(exit, through_progress)
 	var approach_progress := progress / INPUT_APPROACH_PROGRESS
 	var approach_eased := smoothstep(0.0, 1.0, approach_progress)
-	var pull := smoothstep(0.42, 1.0, approach_eased)
-	var drift := sin(approach_progress * TAU * 1.65 + item.source_y_ratio * 9.0) * 30.0 * (1.0 - pull)
-	var control_a := Vector2(center.x * 0.2, center.y + lane_offset * 1.28 + curve_direction * 96.0)
+	var pull := smoothstep(0.56, 1.0, approach_eased)
+	var bend := minf(size.y * 0.13, center.x * 0.16)
+	var drift := sin(approach_progress * TAU * 1.25 + item.source_y_ratio * 9.0) * bend * 0.26 * (1.0 - pull)
+	var control_a := Vector2(center.x * 0.2, center.y + lane_offset * 0.94 + curve_direction * bend)
 	# End tangent aims right so the approach meets the through segment without a kink.
-	var control_b := Vector2(lerpf(center.x * 0.68, center.x - 44.0, pull), lerpf(center.y - lane_offset * 0.52 - curve_direction * 76.0, center.y, pull))
+	var control_b := Vector2(lerpf(center.x * 0.68, center.x - 44.0, pull), lerpf(center.y + lane_offset * 0.64 - curve_direction * bend * 0.46, center.y, pull))
 	var pos := cubic_bezier(input_start, control_a, control_b, center, approach_eased)
 	pos.y += drift
 	return pos
@@ -655,29 +787,60 @@ static func cubic_bezier(start: Vector2, control_a: Vector2, control_b: Vector2,
 	return inverse * inverse * inverse * start + 3.0 * inverse * inverse * progress * control_a + 3.0 * inverse * progress * progress * control_b + progress * progress * progress * end
 
 
+## The aperture, emitted particles and ripples share the same physical rim.
+func lens_radius() -> float:
+	var ratio := size / LENS_REFERENCE_SIZE
+	return CONTEXT_RING_RADIUS * clampf(minf(ratio.x, ratio.y), 0.82, 1.65)
+
+
 func sync_lens_shader(center: Vector2) -> void:
 	if lens_material == null or lens_material.shader == null:
 		return
 	var accent := ThemeColor.accent_theme_color()
 	var ratio := context_ratio()
 	var pulse_color := Colors.error if ratio >= 0.9 else (Colors.warning if ratio >= 0.72 else accent)
-	if not ThemeColor.is_dark_theme():
-		pulse_color = pulse_color.darkened(0.22)
+	var hue_direction := 1.0 if accent.h < 0.58 else -1.0
+	var impact := 0.0
+	var impact_color := accent
+	var discharge := 0.0
+	for effect in absorption_effects:
+		var phase := effect.age / ABSORPTION_DURATION
+		var weight := smoothstep(0.0, 0.12, phase) * (1.0 - phase) * (1.0 - phase)
+		if effect.source_width <= 0.0:
+			weight *= 0.25
+		else:
+			# A delayed highlight exits the glass just as the new comet appears.
+			discharge = maxf(discharge, smoothstep(0.0, 0.28, phase) * (1.0 - smoothstep(0.28, 1.0, phase)))
+		if weight > impact:
+			impact = weight
+			impact_color = effect.color
+	lens_material.set_shader_parameter("lens_scale", lens_radius() / CONTEXT_RING_RADIUS)
+	lens_material.set_shader_parameter("charge", intake_charge)
+	lens_material.set_shader_parameter("discharge", discharge)
+	lens_material.set_shader_parameter("intake_strength", intake_strength)
+	var show_output := not output_wake.is_empty() and size.x >= 320.0 and size.y >= 220.0
+	lens_material.set_shader_parameter("output_active", show_output)
+	if show_output:
+		lens_material.set_shader_parameter("output_wake", output_wake)
+		lens_material.set_shader_parameter("spiral_length", output_channel_length(center))
+		lens_material.set_shader_parameter("spiral_radius", output_spiral_radius(center))
+		lens_material.set_shader_parameter("spiral_rotation", elapsed * OUTPUT_ROTATION_SPEED)
+	lens_material.set_shader_parameter("impact", impact)
+	lens_material.set_shader_parameter("impact_color", luminous_color(impact_color))
+	lens_material.set_shader_parameter("elapsed", elapsed)
+	lens_material.set_shader_parameter("current_color", VisualColor.appearance_color(accent, hue_direction * 0.05))
+	lens_material.set_shader_parameter("glint_color", VisualColor.appearance_color(Colors.warning))
+	lens_material.set_shader_parameter("deep_color", VisualColor.appearance_color(accent, hue_direction * 0.24, 0.65))
 	lens_material.set_shader_parameter("lens_center_px", center)
 	lens_material.set_shader_parameter("viewport_size", size)
 	lens_material.set_shader_parameter("lens_close", lens_close_progress)
 	lens_material.set_shader_parameter("context_usage", ratio)
 	lens_material.set_shader_parameter("flow_activity", maxf(output_activity, minf(float(items.size()) / 6.0, 1.0)))
-	lens_material.set_shader_parameter("light_theme", 0.0 if ThemeColor.is_dark_theme() else 1.0)
-	lens_material.set_shader_parameter("border_color", lens_ring_border_color())
-	lens_material.set_shader_parameter("pulse_color", pulse_color)
+	var light_theme := 0.0 if ThemeColor.is_dark_theme() else 1.0
+	lens_material.set_shader_parameter("light_theme", light_theme)
+	packet_material.set_shader_parameter("light_theme", light_theme)
+	lens_material.set_shader_parameter("pulse_color", VisualColor.appearance_color(pulse_color))
 	pass
-
-
-static func lens_ring_border_color() -> Color:
-	if ThemeColor.is_dark_theme():
-		return Color(Colors.secondary_text, 0.48)
-	return Color(Colors.primary_text, 0.58)
 
 
 static func absorption_ripple_spread(source_width: float) -> float:
@@ -697,45 +860,93 @@ static func absorption_ripple_stroke_color(type_color: Color, spread: float, fad
 	return VisualColor.stroke(rgb, stroke_alpha)
 
 
-## Answer-colored particles alone communicate generated output. Deliberately do
-## not add a solid channel, glow band, or text label here: those compete with the
-## river and duplicate information already carried by the particle color.
+## The shader draws the shared braided wake. Each absorbed phrase gets one comet head.
 func draw_output(center: Vector2) -> void:
-	var alpha := 0.22 + output_activity * 0.5
-	# No permanent output rail: each generated mote carries only its own curved
-	# history, leaving negative space between responses.
+	if output_motes.is_empty():
+		return
+	var length_px := output_channel_length(center)
+	# Keep individual heads visible while reducing overlapping tails in a burst.
+	var detail := 1.0 - smoothstep(2.5, 8.0, output_density)
+	var secondary := 1.0 - smoothstep(2.8, 4.5, output_density)
+	var aperture := lens_radius()
+	var start := center + Vector2(aperture, 0.0)
+	var amplitude := output_spiral_radius(center)
+	var ink := VisualColor.ink_alpha()
+	var alpha := (0.78 + output_activity * 0.22) * lerpf(0.69, 1.0, detail)
+	var accent := ThemeColor.accent_theme_color()
+	var reflected := VisualColor.appearance_color(accent, 0.2 if accent.h < 0.58 else -0.2, 0.65)
 	for mote: OutputMote in output_motes:
 		var progress := mote.progress
-		var travelled_distance := progress * output_channel_length(center)
-		# Do not expose a newly spawned mote while its trail is still only a tiny
-		# dash. It fades in once enough output history exists to read as a flow.
-		var trail_reveal := smoothstep(OUTPUT_TRAIL_MIN_LENGTH * 0.82, OUTPUT_TRAIL_MIN_LENGTH, travelled_distance)
-		var particle_fade := trail_reveal * (1.0 - smoothstep(0.72, 1.0, progress))
-		var phase := output_spiral_phase(progress, mote.phase_offset)
-		var depth := cos(phase) * 0.5 + 0.5
-		var trail_progress := mote.trail_length / output_channel_length(center)
+		var travelled_distance := progress * length_px
+		var edge_distance := length_px - OUTPUT_OVERSCAN - travelled_distance
+		var particle_fade := smoothstep(0.0, aperture, travelled_distance) * smoothstep(-12.0, length_px * 0.11, edge_distance)
+		if particle_fade <= 0.001:
+			continue
+		var base_phase := mote.phase_offset - elapsed * OUTPUT_ROTATION_SPEED
+		var depth := cos(progress * TAU * OUTPUT_SPIRAL_TURNS + base_phase) * 0.5 + 0.5
+		# Frame the bright source-length trace with a longer, much fainter wake.
+		var trail_progress := minf(progress, mote.trail_length / length_px * lerpf(0.66, 1.0, detail))
+		var tint := mote.color.lerp(reflected, (1.0 - depth) * 0.54)
+		var intensity := alpha * particle_fade * lerpf(0.78, 1.0, depth)
+		var glint := luminous_color(tint)
+		# Keep knot spacing tied to the visible arc, even on the first short stroke.
 		var tail_points := PackedVector2Array()
-		for sample in range(OUTPUT_TRAIL_SAMPLES, -1, -1):
-			var sample_ratio := float(sample) / float(OUTPUT_TRAIL_SAMPLES)
-			var sample_progress := maxf(progress - sample_ratio * trail_progress, 0.0)
-			tail_points.append(output_spiral_position(sample_progress, mote.phase_offset, center))
-		draw_polyline(tail_points, VisualColor.stroke(mote.color, alpha * particle_fade * 0.16), lerpf(0.8, 1.5, depth), true)
-		var pos := tail_points[tail_points.size() - 1]
-		var radius := lerpf(2.0, 4.2 + output_activity, depth)
-		draw_circle(pos, radius * 2.0, VisualColor.stroke(mote.color, alpha * particle_fade * 0.07))
-		draw_circle(pos, radius, VisualColor.stroke(mote.color, alpha * particle_fade * lerpf(0.48, 1.0, depth)))
+		var segments := clampi(ceili(trail_progress * 60.0), 3, OUTPUT_TRAIL_SAMPLES)
+		for sample in range(segments, -1, -1):
+			var u := progress - float(sample) * trail_progress / float(segments)
+			tail_points.append(spiral_point(u, base_phase, start, length_px, amplitude))
+		var wake_alpha := secondary * intensity * smoothstep(0.0, 0.14, progress)
+		if wake_alpha >= 0.005:
+			var wake_progress := minf(progress, trail_progress + 0.24)
+			var wake := PackedVector2Array()
+			var shades := PackedColorArray()
+			# A stable sample count keeps the small glints from jumping between knots.
+			var samples := mini(ceili((mote.trail_length / length_px + 0.24) * 48.0), OUTPUT_TRAIL_SAMPLES)
+			for sample in range(samples, -1, -1):
+				var fraction := float(sample) / float(samples)
+				var offset := base_phase + sin(fraction * PI) * 0.24
+				var point := spiral_point(progress - fraction * wake_progress, offset, start, length_px, amplitude)
+				wake.append(point)
+				var strength := ink * wake_alpha * (1.0 - fraction)
+				shades.append(Color(reflected, strength * 0.38))
+				if sample % 3 == 1:
+					draw_circle(point, 0.6 + depth * 0.65, Color(glint, minf(strength * 0.8, 1.0)), true, -1.0, true)
+			draw_polyline_colors(wake, shades, 1.0, true)
+		var radius := lerpf(1.8, 3.5 + output_activity * 0.55, depth) * lerpf(0.8, 1.0, detail)
+		draw_comet(tail_points, tint, intensity, radius)
+		var shine := smoothstep(0.42, 1.0, depth) * intensity * detail
+		if shine > 0.01:
+			draw_output_glint(tail_points[-1], glint, shine)
+	pass
+
+
+func draw_output_glint(pos: Vector2, color: Color, shine: float) -> void:
+	var flare := VisualColor.stroke(color, 0.84 * shine)
+	var tip := Color(color, 0.0)
+	var shades := PackedColorArray([tip, flare, tip])
+	for axis: Vector2 in [Vector2.RIGHT, Vector2.DOWN]:
+		var ray := axis * (18.0 if axis == Vector2.RIGHT else 9.0) * shine
+		draw_polyline_colors(PackedVector2Array([pos - ray, pos, pos + ray]), shades, 1.1, true)
 	pass
 
 
 func output_spiral_position(progress: float, phase_offset: float, center: Vector2) -> Vector2:
-	var envelope := smoothstep(0.0, 0.1, progress)
-	var phase := output_spiral_phase(progress, phase_offset)
-	var x := lerpf(center.x + CONTEXT_RING_RADIUS, size.x + 50.0, progress)
-	return Vector2(x, center.y + sin(phase) * OUTPUT_SPIRAL_RADIUS * envelope)
+	var start := center + Vector2(lens_radius(), 0.0)
+	return spiral_point(progress, phase_offset - elapsed * OUTPUT_ROTATION_SPEED, start, output_channel_length(center), output_spiral_radius(center))
+
+
+static func spiral_point(progress: float, base_phase: float, start: Vector2, length_px: float, amplitude: float) -> Vector2:
+	var envelope := smoothstep(0.0, 0.48, progress) * (1.0 - smoothstep(0.68, 1.1, progress) * 0.55)
+	var phase := progress * TAU * OUTPUT_SPIRAL_TURNS + base_phase
+	return start + Vector2(progress * length_px, sin(phase) * amplitude * envelope)
+
+
+func output_spiral_radius(center: Vector2) -> float:
+	return minf(size.y * 0.235, center.x * 0.255)
 
 
 func output_channel_length(center: Vector2) -> float:
-	return maxf(size.x + 50.0 - (center.x + CONTEXT_RING_RADIUS), 1.0)
+	return maxf(size.x + OUTPUT_OVERSCAN - (center.x + lens_radius()), 1.0)
 
 
 ## A phrase controls the visible trace length without shortening the mote lifetime.
@@ -743,9 +954,6 @@ func output_trail_length(source_width: float, center: Vector2) -> float:
 	var available_width := output_channel_length(center)
 	return clampf(source_width, OUTPUT_TRAIL_MIN_LENGTH, available_width)
 
-
-func output_spiral_phase(progress: float, phase_offset: float) -> float:
-	return progress * TAU * OUTPUT_SPIRAL_TURNS + phase_offset - elapsed * 0.9
 
 
 func context_ratio() -> float:

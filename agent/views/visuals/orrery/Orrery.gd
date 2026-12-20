@@ -21,11 +21,21 @@ const RING_THICKNESS_RATIO := 0.28
 const TILE_ASPECT := 3.2
 ## Zoom the screen tile is rasterized for; the ring scales that texture between ZOOM_MIN and ZOOM_MAX.
 const TILE_ZOOM := 1.85
+## Leave room for the minimum font size even in a short window.
+const TILE_MIN_WIDTH := 256
 const TILE_MAX_HEIGHT := 2048
+const SCREEN_INTERVAL := 0.1
 const ZOOM_MIN := 1.0
 const ZOOM_MAX := 1.85
 const ZOOM_END := 0.8
-const ZOOM_RATE := 1.1
+const ZOOM_RATE := 3.3
+const TOOL_ZOOM_RATE := 5.0
+const WEB_RESPONSE := 7.0
+const RING_RESPONSE := 4.5
+## The base and three existing pulse layers turn at 72%, 86%, 100% and 114% of the web drive.
+const WEB_BASE_RATE := 0.72
+const WEB_RATE_STEP := 0.14
+const STREAM_HOLD := 0.4
 const PULSE_SECONDS := 1.6
 const PULSE_LIMIT := 48
 const FINE_BEAMS := 900
@@ -37,8 +47,8 @@ const WEB_NODES := 70
 const WEB_CHAINS := 3
 const RUNNER_COUNT := 320
 const COMET_LIMIT := 40
-const COMET_FADE_SECONDS := 0.25
-const FLASH_DECAY := 2.2
+const FLASH_SECONDS := 0.36
+const FLASH_RISE := 0.045
 const LAYER_DECAY := 2.2
 const BEAT_DECAY := 4.5
 const HISTORY_SIZE := 96
@@ -115,18 +125,23 @@ class Comet extends RefCounted:
 
 	func point(line: PackedFloat32Array, t: float) -> Vector2:
 		if arc:
-			var radius := line[0] + (0.995 - line[0]) * t * t
+			var radius := line[0] + (1.0 - line[0]) * t * t
 			return Vector2.from_angle(line[1] + line[2] * t) * radius
 		var u := 1.0 - t
 		return Vector2(line[0], line[1]) * u * u + Vector2(line[2], line[3]) * 2.0 * u * t + Vector2(line[4], line[5]) * t * t
 
-	## Eased head / tail positions along every line, plus the fade-out after the sweep lands.
+	## Preserve the old contact time: ease_in_out(t) * (1 + window) reaches 1.
+	func impact_time() -> float:
+		return duration * (1.0 - pow(window / (4.0 * (1.0 + window)), 1.0 / 3.0))
+
+	## Both ends settle at contact. Fade while the tail is still visible.
 	func progress() -> Vector3:
-		var p := Orrery.ease_in_out(minf(life / duration, 1.0))
-		var head := minf(p * (1.0 + window), 1.0)
-		var tail := maxf(p * (1.0 + window) - window, 0.0)
-		var fade := 1.0 if life <= duration else maxf(1.0 - (life - duration) / Orrery.COMET_FADE_SECONDS, 0.0)
-		return Vector3(tail, head, fade)
+		var impact := impact_time()
+		var head := smoothstep(0.0, impact, life)
+		var remaining := 1.0 - smoothstep(impact, duration, life)
+		var trail := window * head * (2.0 - head) * remaining
+		var fade := smoothstep(0.0, impact * 0.18, life) * remaining
+		return Vector3(head - trail, head, fade)
 
 
 static var mono_cache: SystemFont
@@ -147,7 +162,15 @@ var error_flash: float = 0.0
 var turn_pulse: float = 0.0
 var beam_travel: float = 0.0
 var zoom: float = ZOOM_MIN
+var zoom_velocity := 0.0
+var spin := Vector2(0.06, 0.035)
+var camera_stream := ""
+var stream_hold := 0.0
+var close_zoom := 0.0
+var close_velocity := 0.0
+var close_spin := Vector2.ZERO
 var inner_angle: float = 0.0
+var layer_phase: float = 0.0
 var outer_angle: float = 0.0
 var ending: bool = false
 var end_progress: float = 0.0
@@ -179,21 +202,31 @@ var web_labels := PackedStringArray()
 var web_chains := PackedVector3Array()
 var runners: Array[Runner] = []
 var comets: Array[Comet] = []
-## Ring slot flashes from comet impacts: (angle relative to `outer_angle`, strength).
+## Ring slot flashes from comet impacts: (angle relative to `outer_angle`, age in seconds).
 var ring_flashes: Array[Vector2] = []
 var layer_env := PackedFloat32Array([0.0, 0.0, 0.0])
 ## Short envelope kicked by every stream chunk or tool event; runners surge on it.
 var beat_env: float = 0.0
+## Smoothed visual levels (reasoning, answer, tool). Raw samples stay in the histories.
+var motion := Vector3.ZERO
+## The readouts follow the current operation, independently of individual token bursts.
+var panel_focus := Vector3.ZERO
+var runner_beat := 0.0
+var impact := 0.0
 ## Fine radial hairlines: local angle and alpha bucket (0 faint / 1 bright).
 var fine_beams := PackedVector2Array()
 ## Travelling beams: (local angle, half angular width, speed, phase).
 var beams: Array[Vector4] = []
-## Emitted pulses: (local angle, age, half angular width, kind 0 stream / 1 tool / 2 failure).
+## Emitted pulses: (local angle, age since release, negative during flash rise, half angular width, kind 0 stream / 1 tool / 2 failure).
 var pulses: Array[Vector4] = []
 var rng := RandomNumberGenerator.new()
+var screen_elapsed := SCREEN_INTERVAL
 var screen_viewport: SubViewport
 var screen: OrreryScreen
 var stage: OrreryStage
+var chat_area: Control
+var input_wrap: Control
+var reading_material: ShaderMaterial
 var draw_alpha: float = 1.0
 var palette_ink: Color = Color(0.92, 0.93, 0.95)
 var palette_back: Color = Color(0.02, 0.022, 0.028)
@@ -229,6 +262,7 @@ func fade_out_seconds() -> float:
 
 func on_agent_start(p_session_id: int) -> void:
 	session_id = p_session_id
+	screen_elapsed = SCREEN_INTERVAL
 	clock = 0.0
 	sample_timer = 0.0
 	turn_count = 0
@@ -257,7 +291,17 @@ func on_agent_start(p_session_id: int) -> void:
 	ring_flashes.clear()
 	layer_env = PackedFloat32Array([0.0, 0.0, 0.0])
 	beat_env = 0.0
-	zoom = ZOOM_MIN
+	motion = Vector3.ZERO
+	panel_focus = Vector3.ZERO
+	runner_beat = 0.0
+	impact = 0.0
+	camera_stream = ""
+	stream_hold = 0.0
+	# A queued run can interrupt the closing animation while still visible.
+	if not is_visible_in_tree():
+		zoom = ZOOM_MIN
+		zoom_velocity = 0.0
+		spin = Vector2(0.06, 0.035)
 	reset_buffers()
 	push_feed(Tag.RUN, str(session_id))
 	pass
@@ -280,6 +324,9 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 		push_feed(outcome, format_clock(clock))
 	ending = true
 	end_progress = 0.0
+	close_zoom = zoom
+	close_velocity = zoom_velocity
+	close_spin = spin
 	if not is_inside_tree():
 		return
 	await get_tree().create_timer(END_SECONDS).timeout
@@ -310,6 +357,8 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 	var energy := SimulationEffect.stream_energy_for_length(chunk.length()) * STREAM_GAIN
 	var reasoning := stream_kind == OpenAiClient.STREAM_KIND_REASONING
 	last_stream_kind = stream_kind
+	camera_stream = stream_kind
+	stream_hold = STREAM_HOLD
 	if reasoning:
 		reasoning_chars += chunk.length()
 		reasoning_energy = minf(reasoning_energy + energy, 1.0)
@@ -366,11 +415,19 @@ func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: 
 	tool_energy = 1.0
 	var stat: Vector2i = tool_stats.get(track.name, Vector2i.ZERO)
 	tool_stats[track.name] = stat + Vector2i(1, 0)
-	spawn_pulse(tool_angle(track.name), 1)
+	# A completed tool must not resume a stale reasoning zoom.
+	camera_stream = ""
 	# A tool call gathers converging bundles that land on the ring at that tool's bearing.
 	beat_env = 1.0
+	var first: Comet
 	for _index in range(4):
 		spawn_comet(tool_angle(track.name) + rng.randf_range(-0.04, 0.04), false)
+		var comet := comets[-1]
+		if first == null or comet.impact_time() < first.impact_time():
+			first = comet
+	# Negative age keeps the accent beam attached to the rotating slot until the flash peaks.
+	var landing := first.point(first.lines[first.lines.size() >> 1], 1.0)
+	spawn_pulse(landing.angle(), 1, -first.impact_time() - FLASH_RISE)
 	flush_snippet()
 	push_feed(Tag.TOOL, track.detail, track)
 	pass
@@ -460,9 +517,9 @@ func spawn_dots(count: int, reasoning: bool) -> void:
 
 ## Emits a beam from the ring at [param world_angle] (radians from the hub's +x, i.e. the visible side).
 ## Stored relative to `outer_angle` so the beam keeps turning with the ring after it leaves.
-func spawn_pulse(world_angle: float, kind: int) -> void:
+func spawn_pulse(world_angle: float, kind: int, age: float = 0.0) -> void:
 	var half_width := 0.004 if kind == 0 else 0.009
-	pulses.append(Vector4(world_angle - outer_angle, 0.0, half_width, float(kind)))
+	pulses.append(Vector4(world_angle - outer_angle, age, half_width, float(kind)))
 	while pulses.size() > PULSE_LIMIT:
 		pulses.remove_at(0)
 	pass
@@ -489,7 +546,7 @@ func spawn_comet(world_angle: float, arc: bool) -> void:
 		var spread := rng.randf_range(0.08, 0.25)
 		var bend := rng.randf_range(0.2, 0.5) * (1.0 if rng.randf() < 0.5 else -1.0)
 		for index in range(count):
-			var finish := Vector2.from_angle(world_angle + (float(index) / count - 0.5) * spread) * 0.995
+			var finish := Vector2.from_angle(world_angle + (float(index) / count - 0.5) * spread)
 			var start := origin + Vector2(gauss(), gauss()) * 0.025
 			var middle := (start + finish) * 0.5
 			var across := finish - start
@@ -502,11 +559,11 @@ func spawn_comet(world_angle: float, arc: bool) -> void:
 
 
 ## A comet landing lights the nearest ring slot and throws a beam outward from the same bearing.
-func flash_ring(world_angle: float) -> void:
-	ring_flashes.append(Vector2(world_angle - outer_angle, 0.8))
+func flash_ring(world_angle: float, age: float) -> void:
+	ring_flashes.append(Vector2(world_angle - outer_angle, age))
 	while ring_flashes.size() > COMET_LIMIT:
 		ring_flashes.remove_at(0)
-	spawn_pulse(world_angle, 0)
+	spawn_pulse(world_angle, 0, age - FLASH_RISE)
 	pass
 
 
@@ -554,6 +611,8 @@ func new_runner(initial: bool) -> Runner:
 	else:
 		runner.mode = 2
 		runner.speed = rng.randf_range(0.06, 0.12)
+	# Give the paths on the nearer layers a little more travel along the curve, too.
+	runner.speed *= 1.0 + 0.08 * web_layers[runner.curve]
 	return runner
 
 
@@ -568,9 +627,9 @@ func zoom_target() -> float:
 		return ZOOM_END
 	if running_tools() > 0:
 		return ZOOM_MIN
-	if reasoning_energy > 0.04 and reasoning_energy >= content_energy:
+	if camera_stream == OpenAiClient.STREAM_KIND_REASONING and (stream_hold > 0.0 or reasoning_energy > 0.04):
 		return ZOOM_MAX
-	if content_energy > 0.04:
+	if camera_stream == OpenAiClient.STREAM_KIND_CONTENT and (stream_hold > 0.0 or content_energy > 0.04):
 		return lerpf(ZOOM_MIN, ZOOM_MAX, 0.45)
 	return ZOOM_MIN
 
@@ -676,11 +735,52 @@ func build_web() -> void:
 	pass
 
 
-func step_web(delta: float) -> void:
+## Hold one channel across small gaps. A fast tool can start and finish between two tile refreshes.
+func panel_target(tools: bool) -> Vector3:
+	if ending:
+		return Vector3.ZERO
+	if tools:
+		return Vector3(0.0, 0.0, 1.0)
+	if camera_stream.is_empty():
+		return Vector3(0.0, 0.0, smoothstep(0.45, 0.95, tool_energy))
+	var reasoning := camera_stream == OpenAiClient.STREAM_KIND_REASONING
+	var energy := reasoning_energy if reasoning else content_energy
+	var level := maxf(smoothstep(0.0, 0.18, stream_hold), smoothstep(0.04, 0.28, energy))
+	return Vector3(level, 0.0, 0.0) if reasoning else Vector3(0.0, level, 0.0)
+
+
+## Smooth short bursts once for the runners, instrument bars and outgoing beams.
+func step_motion(delta: float) -> void:
+	var tools := running_tools() > 0
+	panel_focus = panel_focus.lerp(panel_target(tools), 1.0 - exp(-delta * 5.5))
+	var decay := exp(-ENERGY_DECAY * delta)
+	var energy := Vector3(reasoning_energy, content_energy, tool_energy)
+	var beat := beat_env
+	reasoning_energy *= decay
+	content_energy *= decay
+	tool_energy = maxf(tool_energy * decay, 0.3 if tools else 0.0)
 	beat_env *= exp(-BEAT_DECAY * delta)
+	# Sampling only the end of a frame underestimates the drive at lower refresh rates.
+	var target := (energy + Vector3(reasoning_energy, content_energy, tool_energy)) * 0.5
+	if tools or camera_stream != OpenAiClient.STREAM_KIND_REASONING:
+		target.x = 0.0
+	if tools or camera_stream != OpenAiClient.STREAM_KIND_CONTENT:
+		target.y = 0.0
+	var response := 1.0 - exp(-delta * 12.0)
+	motion = motion.lerp(Vector3.ZERO if ending else target, response)
+	runner_beat = lerpf(runner_beat, 0.0 if ending else (beat + beat_env) * 0.5, response)
+	pass
+
+
+static func flash_level(age: float) -> float:
+	return smoothstep(0.0, FLASH_RISE, age) * (1.0 - smoothstep(FLASH_RISE, FLASH_SECONDS, age))
+
+
+func step_web(delta: float, activity: Vector3, beat: float) -> void:
 	for index in range(layer_env.size()):
 		layer_env[index] *= exp(-LAYER_DECAY * delta)
-	var surge := 0.5 + 2.5 * beat_env
+	var surge := 0.5 + 1.8 * beat + 0.7 * maxf(activity.x, activity.y * 0.6)
+	var travel := delta * 0.6 * (1.0 - smoothstep(0.0, 1.0, end_progress))
 	for index in range(runners.size()):
 		var runner := runners[index]
 		var rate := runner.speed
@@ -688,43 +788,79 @@ func step_web(delta: float) -> void:
 			rate *= surge
 		elif runner.mode == 2:
 			rate += 1.3 * runner.t * runner.t
-		runner.t += delta * 0.6 * rate
+		runner.t += travel * rate
 		if runner.t >= 1.0:
 			runners[index] = new_runner(false)
-	for index in range(comets.size() - 1, -1, -1):
-		var comet := comets[index]
-		comet.life += delta
-		var span := comet.progress()
-		if span.y >= 1.0 and not comet.hit:
-			comet.hit = true
-			var landing := comet.point(comet.lines[comet.lines.size() >> 1], 1.0)
-			flash_ring(landing.angle() + outer_angle - comet.rot0)
-		if span.z <= 0.0:
-			comets.remove_at(index)
+	# Advance existing flashes first. New impacts only inherit the part of this
+	# frame after contact, so their timing is independent of the frame rate.
 	for index in range(ring_flashes.size() - 1, -1, -1):
 		var flash := ring_flashes[index]
-		flash.y -= delta * FLASH_DECAY
-		if flash.y <= 0.0:
+		flash.y += delta
+		if flash.y >= FLASH_SECONDS:
 			ring_flashes.remove_at(index)
 		else:
 			ring_flashes[index] = flash
+	for index in range(comets.size() - 1, -1, -1):
+		var comet := comets[index]
+		comet.life += delta
+		if not comet.hit and comet.life >= comet.impact_time():
+			comet.hit = true
+			var landing := comet.point(comet.lines[comet.lines.size() >> 1], 1.0)
+			flash_ring(landing.angle() + outer_angle - comet.rot0, comet.life - comet.impact_time())
+		if comet.life >= comet.duration:
+			comets.remove_at(index)
+	# Simultaneous contacts share one peak instead of multiplying the speed.
+	impact = 0.0
+	for flash: Vector2 in ring_flashes:
+		impact = maxf(impact, flash_level(flash.y))
+	pass
+
+
+## Carry velocity across target changes. The exact critically damped step
+## keeps short stream bursts from restarting the camera's acceleration.
+func step_camera(delta: float, activity: Vector3) -> void:
+	var previous_spin := spin
+	if ending:
+		# Hermite exit matches the incoming velocity and stops at the scan deadline.
+		end_progress = minf(end_progress + delta / END_SECONDS, 1.0)
+		var t := end_progress
+		var remaining := 1.0 - t
+		var ease := smoothstep(0.0, 1.0, t)
+		zoom = lerpf(close_zoom, ZOOM_END, ease) + close_velocity * END_SECONDS * t * remaining * remaining
+		zoom_velocity = (ZOOM_END - close_zoom) * 6.0 * t * remaining / END_SECONDS + close_velocity * remaining * (1.0 - 3.0 * t)
+		spin = close_spin * remaining * remaining * (1.0 + 2.0 * t)
+	else:
+		var target := zoom_target()
+		var tools := running_tools() > 0
+		var rate := TOOL_ZOOM_RATE if tools else ZOOM_RATE
+		var offset := zoom - target
+		var slope := zoom_velocity + rate * offset
+		var decay := exp(-rate * delta)
+		zoom = target + (offset + slope * delta) * decay
+		zoom_velocity = (zoom_velocity - rate * slope * delta) * decay
+		stream_hold = maxf(0.0, stream_hold - delta)
+		# The wider instrument ring changes speed more slowly so the readouts stay trackable.
+		var web_rate := 0.06 + 0.5 * activity.x + 0.06 * activity.y
+		var ring_rate := 0.035 + 0.24 * activity.y + 0.12 * activity.z + 0.03 * activity.x
+		spin.x = lerpf(spin.x, web_rate, 1.0 - exp(-WEB_RESPONSE * delta))
+		spin.y = lerpf(spin.y, ring_rate, 1.0 - exp(-RING_RESPONSE * delta))
+	var travel := (previous_spin + spin) * (0.5 * delta)
+	# Integrate the gap separately. Scaling a wrapped angle would jump at each revolution.
+	inner_angle = fposmod(inner_angle + travel.x * WEB_BASE_RATE, TAU)
+	layer_phase = fposmod(layer_phase + travel.x * WEB_RATE_STEP, TAU)
+	outer_angle = fposmod(outer_angle - travel.y, TAU)
 	pass
 
 
 func step_orrery(delta: float) -> void:
 	clock += delta
-	var decay := exp(-ENERGY_DECAY * delta)
-	reasoning_energy *= decay
-	content_energy *= decay
-	tool_energy = maxf(tool_energy * decay, 0.3 if running_tools() > 0 else 0.0)
 	error_flash = maxf(error_flash - delta * 1.5, 0.0)
 	turn_pulse = maxf(turn_pulse - delta * 1.2, 0.0)
-	beam_travel += delta * (0.5 + content_energy * 2.0 + tool_energy)
-	# The disc spins on its own, faster while thinking; ring and beams counter-rotate together.
-	inner_angle = fposmod(inner_angle + delta * (0.06 + 0.5 * reasoning_energy), TAU)
-	outer_angle = fposmod(outer_angle - delta * (0.035 + 0.3 * content_energy + 0.15 * tool_energy), TAU)
-	zoom = lerpf(zoom, zoom_target(), 1.0 - exp(-ZOOM_RATE * delta))
-	step_web(delta)
+	var previous_motion := motion
+	var previous_beat := runner_beat
+	step_motion(delta)
+	var activity := (previous_motion + motion) * 0.5
+	step_camera(delta, activity)
 	for index in range(pulses.size() - 1, -1, -1):
 		var pulse := pulses[index]
 		pulse.y += delta
@@ -732,6 +868,8 @@ func step_orrery(delta: float) -> void:
 			pulses.remove_at(index)
 		else:
 			pulses[index] = pulse
+	step_web(delta, activity, (previous_beat + runner_beat) * 0.5)
+	beam_travel += delta * (0.5 + 2.0 * activity.y + activity.z + 0.35 * impact)
 	for index in range(heat.size()):
 		heat[index] = maxf(heat[index] - HEAT_DECAY * delta, 0.0)
 	for index in range(dots.size() - 1, -1, -1):
@@ -748,8 +886,6 @@ func step_orrery(delta: float) -> void:
 		reasoning_history = pushed_sample(reasoning_history, reasoning_energy)
 		content_history = pushed_sample(content_history, content_energy)
 		tool_history = pushed_sample(tool_history, tool_energy)
-	if ending:
-		end_progress = minf(end_progress + delta / END_SECONDS, 1.0)
 	pass
 
 
@@ -890,22 +1026,68 @@ func ensure_children() -> void:
 	stage.clip_contents = true
 	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(stage)
+	var host := get_parent().owner
+	if host != null:
+		chat_area = host.get_node_or_null("Root/Body/ChatArea") as Control
+	if chat_area != null:
+		input_wrap = chat_area.get_node_or_null("InputBar/InputWrap") as Control
+		setup_reading_mask()
 	visibility_changed.connect(on_visibility_changed)
 	on_visibility_changed()
 	pass
 
 
+## Keep the preview unchanged. In chat, capture the UI before the lowest
+## ring layer and restore foreground pixels after all the moving layers.
+func setup_reading_mask() -> void:
+	var capture := BackBufferCopy.new()
+	capture.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	capture.z_index = stage.ring_mesh.z_index - 1
+	add_child(capture)
+	reading_material = ShaderMaterial.new()
+	reading_material.shader = preload("res://agent/views/visuals/orrery/OrreryReading.gdshader")
+	var mask := ColorRect.new()
+	mask.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mask.material = reading_material
+	add_child(mask)
+	mask.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pass
+
+
+func sync_reading_mask() -> void:
+	var local := get_global_transform_with_canvas().affine_inverse()
+	var chat := local * chat_area.get_global_transform_with_canvas().origin
+	var top := size.y
+	if is_instance_valid(input_wrap) and input_wrap.is_visible_in_tree():
+		top = (local * input_wrap.get_global_transform_with_canvas().origin).y
+	# Use the visible space in text units. A wide sidebar or expanded composer
+	# can leave a compact reading area even on a large display.
+	var available := size.min(Vector2(size.x, top)) - chat.max(Vector2.ZERO)
+	var em := float(Typography.body_medium)
+	reading_material.set_shader_parameter("bounds", Vector4(chat.x, chat.y, top, em))
+	reading_material.set_shader_parameter("restore_chat", reading_strength(available / em, ThemeColor.is_dark_theme()))
+	reading_material.set_shader_parameter("dark", ThemeColor.is_dark_theme())
+	reading_material.set_shader_parameter("closing", end_progress)
+	pass
+
+
+static func reading_strength(text_area: Vector2, dark: bool) -> float:
+	var room := minf(smoothstep(30.0, 56.0, text_area.x), smoothstep(18.0, 32.0, text_area.y))
+	return lerpf(0.84, 0.72, room) if dark else lerpf(0.88, 0.82, room)
+
+
 func on_visibility_changed() -> void:
 	if screen_viewport != null:
-		screen_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if visible else SubViewport.UPDATE_DISABLED
+		screen_elapsed = SCREEN_INTERVAL
+		screen_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	pass
 
 
 ## One ring tile in viewport pixels: ring thickness wide, `TILE_ASPECT` times that tall.
 func tile_pixel_size() -> Vector2i:
 	var thickness := stage_rect().size.y * RING_THICKNESS_RATIO * TILE_ZOOM
-	var height := minf(thickness * TILE_ASPECT, float(TILE_MAX_HEIGHT))
-	return Vector2i(Vector2(height / TILE_ASPECT, height).round()).maxi(16)
+	var height := minf(maxf(thickness, TILE_MIN_WIDTH) * TILE_ASPECT, float(TILE_MAX_HEIGHT))
+	return Vector2i(Vector2(height / TILE_ASPECT, height).round())
 
 
 func sync_children() -> void:
@@ -918,20 +1100,42 @@ func sync_children() -> void:
 		if screen_viewport.size != target:
 			screen_viewport.size = target
 			screen.size = Vector2(target)
+			screen_elapsed = SCREEN_INTERVAL
 	pass
 
 
 func _process(delta: float) -> void:
-	if not visible:
+	if not is_visible_in_tree():
 		return
-	step_orrery(minf(delta, 0.05))
+	# The closing timer uses real frame time, including frames slower than 20 FPS.
+	step_orrery(delta if ending else minf(delta, 0.05))
 	sync_children()
-	if screen != null:
+	if reading_material != null and is_instance_valid(chat_area):
+		sync_reading_mask()
+	# The ring rotates every frame, but its telemetry only needs a 10 Hz refresh.
+	screen_elapsed += delta
+	if screen != null and screen_elapsed >= SCREEN_INTERVAL:
+		screen_elapsed = fmod(screen_elapsed, SCREEN_INTERVAL)
 		screen.queue_redraw()
+		screen_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	if stage != null:
 		stage.sync_layers()
 		stage.queue_redraw()
 	queue_redraw()
+	pass
+
+
+func on_theme_changed() -> void:
+	sync_palette()
+	screen_elapsed = SCREEN_INTERVAL
+	if stage != null:
+		for layer: Node2D in stage.web_layers:
+			layer.queue_redraw()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	on_theme_changed()
 	pass
 
 
@@ -953,4 +1157,3 @@ func text_size() -> int:
 ## The stage fills the whole effect: the ring carries every readout, so no header or panel grid.
 func stage_rect() -> Rect2:
 	return Rect2(Vector2.ZERO, view_size())
-
