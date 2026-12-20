@@ -12,6 +12,9 @@ var indexes: Array[SessionIndex] = []
 class SessionIndex:
 	var id: int = -1
 	var title: String = ""
+	## Set when the session finished while it was not the active one (see
+	## [method AgentSessionManager.set_unread]); cleared again when the session is selected.
+	var unread: bool = false
 
 	# -----------------------------------------------------------------------
 	# Deep clone
@@ -21,6 +24,7 @@ class SessionIndex:
 		var cloned := SessionIndex.new()
 		cloned.id = id
 		cloned.title = title
+		cloned.unread = unread
 		return cloned
 
 	pass

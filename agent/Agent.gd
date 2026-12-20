@@ -151,8 +151,8 @@ func apply_theme() -> void:
 	app_theme.default_font = Fonts.regular()
 	app_theme.default_font_size = Typography.body_medium
 	theme = app_theme
-	apply_window_icon()
-	
+	LogoHelper.apply_window_icon()
+
 	chat_area_panel.add_theme_stylebox_override("panel", StyleBoxHelper.create_style_box_flat(Colors.app_background))
 	chat_area_panel.queue_redraw()
 	add_theme_stylebox_override("panel", StyleBoxHelper.create_style_box_flat(Colors.app_background))
@@ -167,12 +167,4 @@ func apply_main_window_chrome() -> void:
 	var app_title := str(ProjectSettings.get_setting("application/config/name", TITLE))
 	DisplayServer.window_set_title(app_title, DisplayServer.MAIN_WINDOW_ID)
 	get_window().borderless = false
-	pass
-
-
-func apply_window_icon() -> void:
-	var icon := LogoHelper.load_logo_image_for_size(ControlSize.image_md)
-	if icon == null:
-		return
-	DisplayServer.window_set_icon(icon, DisplayServer.MAIN_WINDOW_ID)
 	pass

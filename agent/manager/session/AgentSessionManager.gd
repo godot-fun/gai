@@ -29,6 +29,8 @@ static func _static_init() -> void:
 ## Boot: reload this workspace's index, then select the first session (create one if the list is empty).
 static func load_from_disk() -> void:
 	AgentSessionStore.sessions.clear()
+	# Unread flags ride on the session index, so they survive a restart — only the session that
+	# boot opens is marked read again by [method select_default_session].
 	session_indexes = AgentSessionIndexes.load_index()
 	select_default_session()
 	AgentSessionStore.async_load_sessions(8)
@@ -114,12 +116,42 @@ static func select_session(session_id: int) -> void:
 		AgentSessionStore.sessions.put(session_id, session)
 	var previous_session_id := active_session_id
 	active_session_id = session_id
+	set_unread(session_id, false)
 	AgentEvents.events.session_selected.emit(session_id, previous_session_id)
 	pass
 
 
 static func is_active(session_id: int) -> bool:
 	return active_session_id == session_id
+
+
+# ---------------------------------------------------------------------------
+# Unread flags
+# ---------------------------------------------------------------------------
+
+static func is_unread(session_id: int) -> bool:
+	var session_index := get_session_index(session_id)
+	return session_index != null and session_index.unread
+
+
+static func get_unread_count() -> int:
+	var unread_count := 0
+	for session_index: AgentSessionIndexes.SessionIndex in session_indexes.pinned_indexes + session_indexes.indexes:
+		if session_index.unread:
+			unread_count += 1
+	return unread_count
+
+
+## Sets the unread flag on the session index of [param session_id]; an actual change persists the
+## index and notifies observers through [signal AgentEvents.events.session_unread_changed].
+static func set_unread(session_id: int, unread: bool) -> void:
+	var session_index := get_session_index(session_id)
+	if session_index == null or session_index.unread == unread:
+		return
+	session_index.unread = unread
+	AgentSessionIndexes.save_index(session_indexes)
+	AgentEvents.events.session_unread_changed.emit(session_id, unread)
+	pass
 
 
 # ---------------------------------------------------------------------------
@@ -170,9 +202,14 @@ static func add_session_index(session: AgentSession) -> void:
 static func remove_session_index(session_id: int) -> void:
 	for list: Array[AgentSessionIndexes.SessionIndex] in [session_indexes.pinned_indexes, session_indexes.indexes]:
 		for i in list.size():
-			if list[i].id == session_id:
-				list.remove_at(i)
-				return
+			if list[i].id != session_id:
+				continue
+			var was_unread := list[i].unread
+			list.remove_at(i)
+			# The index is already gone, so observers recount without this session.
+			if was_unread:
+				AgentEvents.events.session_unread_changed.emit(session_id, false)
+			return
 	pass
 
 

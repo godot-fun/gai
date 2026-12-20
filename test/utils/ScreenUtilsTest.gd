@@ -18,6 +18,14 @@ func ScreenUtils_screen_lookup_test() -> void:
 	pass
 
 
+## Focus reports what the display server says for the window — headless has none, so it reports
+## whatever the dummy server answers rather than asserting a value.
+func ScreenUtils_window_is_focused_test() -> void:
+	assert(ScreenUtils.window_is_focused() == DisplayServer.window_is_focused(DisplayServer.MAIN_WINDOW_ID))
+	assert(ScreenUtils.window_is_focused(DisplayServer.MAIN_WINDOW_ID) == DisplayServer.window_is_focused(DisplayServer.MAIN_WINDOW_ID))
+	pass
+
+
 ## The usable rect is the display server's own, for an explicit screen and for the active one.
 func ScreenUtils_usable_rect_test() -> void:
 	if DisplayServer.get_screen_count() == 0:

@@ -16,7 +16,6 @@ var session_id: int = 0
 var selected: bool = false
 var hovered: bool = false
 var running: bool = false
-var unread: bool = false
 
 var title_button: Button
 var delete_button: Button
@@ -102,13 +101,9 @@ func set_running(value: bool) -> void:
 	pass
 
 
-func set_unread(value: bool) -> void:
-	unread = value
-	refresh_action_state()
-	pass
-
-
+## The unread flag lives on the session index, so the row reads it instead of mirroring it.
 func refresh_action_state() -> void:
+	var unread := AgentSessionManager.is_unread(session_id)
 	run_fx.set_running(running)
 	unread_label.visible = unread and not running
 	delete_button.visible = not running and not unread

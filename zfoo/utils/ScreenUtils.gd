@@ -29,6 +29,12 @@ static func window_screen(window_id: int = DisplayServer.MAIN_WINDOW_ID) -> int:
 	return DisplayServer.window_get_current_screen(window_id)
 
 
+## True while [param window_id] is the window the user is looking at — in the foreground. A
+## background or minimized window reports false, which is what "the user did not see this" means.
+static func window_is_focused(window_id: int = DisplayServer.MAIN_WINDOW_ID) -> bool:
+	return DisplayServer.window_is_focused(window_id)
+
+
 ## Screen the user is currently working on: the monitor under the pointer. It falls back to
 ## [method window_screen] when the pointer sits on no screen, e.g. a headless run.
 static func active_screen() -> int:

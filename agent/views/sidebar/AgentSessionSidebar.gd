@@ -56,6 +56,7 @@ func setup(
 	AgentEvents.events.session_added.connect(on_session_added)
 	AgentEvents.events.session_removed.connect(remove_row)
 	AgentEvents.events.session_selected.connect(select_item)
+	AgentEvents.events.session_unread_changed.connect(on_session_unread_changed)
 	AgentEvents.events.session_title_changed.connect(on_session_refresh)
 	AgentEvents.events.session_select_pressed.connect(on_session_row_pressed)
 	AgentEvents.events.session_delete_pressed.connect(on_session_delete_pressed)
@@ -82,6 +83,7 @@ func setup(
 	# Any click outside the open rename field closes it: row buttons never take the focus, so
 	# focus loss cannot do it. Same window-level hook the chat input uses for outside clicks.
 	sidebar_panel.get_window().window_input.connect(on_window_input)
+	sidebar_panel.get_window().focus_entered.connect(on_window_focus_entered)
 
 	apply_theme()
 	apply_locale()
@@ -94,7 +96,7 @@ func on_session_refresh(session_id: int, _arg: Variant = null) -> void:
 
 
 func on_session_stop(session_id: int, _error_message: String) -> void:
-	mark_session_finished(session_id)
+	mark_session_finished(session_id, ScreenUtils.window_is_focused())
 	pass
 
 
@@ -108,13 +110,22 @@ func on_compaction_end(session_id: int, _success: bool) -> void:
 	if RuntimeManager.is_running(session_id):
 		refresh_item(session_id)
 		return
-	mark_session_finished(session_id)
+	mark_session_finished(session_id, ScreenUtils.window_is_focused())
 	pass
 
 
-func mark_session_finished(session_id: int) -> void:
+## A finished run is watched only while the session is the open one and the window is in front —
+## in the background the result went unseen, so the flag stays until [method on_window_focus_entered].
+func mark_session_finished(session_id: int, window_focused: bool) -> void:
 	refresh_item(session_id)
-	set_row_unread(session_id, not AgentSessionManager.is_active(session_id))
+	set_row_unread(session_id, not (window_focused and AgentSessionManager.is_active(session_id)))
+	pass
+
+
+## The open session was flagged while the window sat in the background — bringing the window back
+## means the user is looking at it, so the flag clears with the focus.
+func on_window_focus_entered() -> void:
+	set_row_unread(AgentSessionManager.active_session_id, false)
 	pass
 
 
@@ -196,10 +207,17 @@ func select_item(session_id: int, previous_session_id: int = 0) -> void:
 	pass
 
 
+## Rows only render what [AgentSessionManager] holds, so the flag is written there and the row
+## follows through [method on_session_unread_changed].
 func set_row_unread(session_id: int, unread: bool) -> void:
+	AgentSessionManager.set_unread(session_id, unread)
+	pass
+
+
+func on_session_unread_changed(session_id: int, _unread: bool) -> void:
 	var row: SessionRow = session_rows.get(session_id)
 	if row != null:
-		row.set_unread(unread)
+		row.refresh_action_state()
 	pass
 
 
