@@ -206,7 +206,7 @@ static func style_button(button: Button) -> void:
 
 static func style_tree(tree: Tree) -> void:
 	apply_browser_font_colors(tree)
-	apply_browser_font_size(tree)
+	tree.add_theme_font_size_override("font_size", Typography.title_large)
 	tree.add_theme_stylebox_override("panel", make_file_list_style())
 	TreeStyle.apply_full_width_rows(tree)
 	var selected_focus := TreeStyle.make_full_width_row(ThemeColor.selected_surface)
@@ -218,7 +218,18 @@ static func style_tree(tree: Tree) -> void:
 
 static func style_item_list(list: ItemList) -> void:
 	apply_browser_font_colors(list)
-	apply_browser_font_size(list)
+	# FileDialog hides the favorites/recent lists inside a left [VSplitContainer] (and exposes neither
+	# it nor the file list), so the panel ancestor is the only signal for the left column. It takes the
+	# enlarged font, and its folder glyphs and column width grow with it; the file grid keeps the
+	# theme's body size, because the larger font wraps folder captions inside its icon columns.
+	var panel := list.get_parent()
+	while panel != null and not panel is VSplitContainer:
+		panel = panel.get_parent()
+	if panel is Control:
+		list.add_theme_font_size_override("font_size", Typography.title_large)
+		list.fixed_icon_size = Vector2i(ControlSize.icon_md, ControlSize.icon_md)
+		# FileDialog pins the column to 128px, which clipped the enlarged captions.
+		(panel as Control).custom_minimum_size.x = maxf((panel as Control).custom_minimum_size.x, float(Typography.title_large * 9))
 	list.add_theme_color_override("font_hovered_selected_color", ThemeColor.title_color)
 	list.add_theme_stylebox_override("panel", make_file_list_style())
 	list.add_theme_stylebox_override("hovered", make_file_list_hover_style())
@@ -235,13 +246,6 @@ static func apply_browser_font_colors(control: Control) -> void:
 	control.add_theme_color_override("font_color", ThemeColor.title_color)
 	control.add_theme_color_override("font_hovered_color", ThemeColor.title_color)
 	control.add_theme_color_override("font_selected_color", ThemeColor.title_color)
-	pass
-
-
-## File, shortcut, and tree rows all read at one size: a dialog is scanned as a whole, and enlarging
-## only some of its lists made the others look shrunken beside them.
-static func apply_browser_font_size(control: Control) -> void:
-	control.add_theme_font_size_override("font_size", Typography.title_large)
 	pass
 
 
