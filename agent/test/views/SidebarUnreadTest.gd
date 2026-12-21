@@ -30,16 +30,23 @@ func row_finished_in_background_stays_unread_test() -> void:
 
 	sidebar.mark_session_finished(401, false)
 	assert(AgentSessionManager.is_unread(401))
-	assert(row.unread_label.visible)
+	assert(row.unread and row.run_fx.visible and not row.run_fx.is_processing())
+	row.set_running(true)
+	row.run_fx._process(SessionRowRunFx.OPEN_SECONDS)
+	assert(not row.unread and row.run_fx.water == Vector2.ONE)
 	# The flag is cleared while the window is in front; the row follows.
 	sidebar.mark_session_finished(401, true)
 	assert(not AgentSessionManager.is_unread(401))
-	assert(not row.unread_label.visible)
+	assert(not row.unread and row.run_fx.water == Vector2.ONE)
+	row.run_fx._process(SessionRowRunFx.CLEAR_SECONDS)
+	assert(not row.run_fx.visible and not row.run_fx.is_processing())
 	# A background finish on the open chat, then the user comes back to the window.
 	sidebar.mark_session_finished(401, false)
 	assert(AgentSessionManager.is_unread(401))
 	sidebar.on_window_focus_entered()
-	assert(not AgentSessionManager.is_unread(401))
+	assert(not AgentSessionManager.is_unread(401) and not row.unread)
+	row.run_fx._process(SessionRowRunFx.CLEAR_SECONDS)
+	assert(not row.run_fx.visible and not row.run_fx.is_processing())
 
 	AgentEvents.events.session_unread_changed.disconnect(sidebar.on_session_unread_changed)
 	AgentSessionManager.active_session_id = saved_active

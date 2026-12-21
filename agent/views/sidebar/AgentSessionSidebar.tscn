@@ -11,6 +11,12 @@ script = ExtResource("1_sidebar")
 layout_mode = 2
 mouse_filter = 2
 
+[node name="WindTrail" type="ColorRect" parent="Landscape"]
+visible = false
+z_index = 1
+layout_mode = 0
+mouse_filter = 2
+
 [node name="SidebarVBox" type="VBoxContainer" parent="."]
 layout_mode = 2
 

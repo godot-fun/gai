@@ -3,10 +3,10 @@ render_mode unshaded;
 
 uniform vec4 accent : source_color;
 uniform vec4 mineral : source_color;
-uniform float edge_light_opacity : hint_range(0.0, 1.0) = 1.0;
 instance uniform bool pinned = false;
 
 #include "res://agent/views/sidebar/sky_math.gdshaderinc"
+#include "res://agent/views/sidebar/valley_wind.gdshaderinc"
 
 float hill(float x, float center, float spread) {
 	return 1.0 - smoothstep(0.0, spread, abs(x - center));
@@ -38,11 +38,16 @@ void fragment() {
 	// Only the gilding moves. Reading fades it away with the light beside the list.
 	float sun = 0.446 + 0.25 * sin(phase * 12.0 + (pinned ? 0.0 : 2.2));
 	float light = edge_light_opacity * exp(-abs(x - sun) * 9.0);
+	// Carry the reflection from the foothills toward the tip in each section.
+	float sweep = wind_at((pinned ? 0.26 : 0.83) + 1.32 * clamp(1.0 - x, 0.0, 1.0));
+	sweep *= sweep * (1.0 - smoothstep(0.78, 1.0, x));
+	light += (1.0 - light) * sweep * fit;
 	float tip = star(vec2(u - 0.14, y), 0.15);
 	vec3 tint = mix(accent.rgb, mineral.rgb, 0.24);
 	vec3 gold = night ? vec3(1.0, 0.84, 0.52) : vec3(0.82, 0.39, 0.06);
 	vec3 color = mix(tint, gold, 0.37 * rim.x + 0.51 * light + 0.57 * tip);
 	alpha += rim.x * (0.36 + light * 0.43) + rim.y * (0.39 + light * 0.22) + wash * 0.22 + water * 0.21;
-	alpha = max(alpha, 0.80 * tip);
+	alpha += sweep * (0.15 * wash + 0.23 * water);
+	alpha = max(alpha, (0.80 + 0.16 * sweep) * tip);
 	COLOR = vec4(color, min(alpha, 0.94) * smoothstep(0.4, 1.0, width));
 }

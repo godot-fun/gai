@@ -19,6 +19,8 @@ func dragged_row_follows_the_cursor_test() -> void:
 
 	drag.begin_drag(rows[0])
 	assert(rows[0].modulate.a < 1.0)
+	var ink := drag.ink
+	assert(ink.visible and not ink.drying)
 	# Just below the middle of the last row: the row lands after every other row.
 	drag.place_at_cursor(list, last_center_y + 2.0)
 	assert(rows[0].get_index() == 2)
@@ -29,6 +31,8 @@ func dragged_row_follows_the_cursor_test() -> void:
 	# A cancelled drag drops the move and leaves the row where it started.
 	drag.end_drag()
 	assert(rows[0].modulate.a == 1.0)
+	assert(rows[0].title_button.self_modulate.a == 1.0 and rows[0].action_slot.modulate.a == 1.0)
+	assert(not ink.visible and ink.is_queued_for_deletion())
 	assert(drag.dragged_row == null)
 	assert(list.get_child(0) == rows[0])
 	await cleanup(rig)
@@ -93,7 +97,9 @@ func drag_across_sections_follows_the_cursor_test() -> void:
 	assert(AgentSessionManager.session_indexes.indexes[3].id == pinned_row.session_id)
 
 	# Cursor at the head of the now empty pinned list pins the row.
+	var previous_ink := drag.ink
 	drag.begin_drag(rows[0])
+	assert(previous_ink.is_queued_for_deletion() and not previous_ink.visible)
 	drag.place_at_cursor(pinned, 0.0)
 	drag.commit_drop()
 	assert(AgentSessionManager.is_pinned(rows[0].session_id))
@@ -183,7 +189,7 @@ func build_rig(tag: String) -> Dictionary:
 	rig["unpinned_list"] = unpinned
 
 	var drag := SessionRowDrag.new()
-	drag.setup(pinned, unpinned)
+	drag.setup(pinned, unpinned, host)
 	rig["drag"] = drag
 
 	var pinned_row := append_row(pinned, rig, 10)

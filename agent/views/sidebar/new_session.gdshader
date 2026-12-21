@@ -2,6 +2,7 @@ shader_type canvas_item;
 render_mode unshaded;
 
 #include "res://agent/views/sidebar/sky_math.gdshaderinc"
+#include "res://agent/views/sidebar/valley_wind.gdshaderinc"
 
 uniform vec2 rect_size;
 uniform float radius;
@@ -28,7 +29,9 @@ vec3 sky(vec2 q, vec3 color, float px) {
 	float r = length(body);
 	vec3 light = mix(mix(base.rgb, mineral.rgb, 0.5), pearl, 0.48);
 	float halo = 0.58 + 0.10 * hover + pulse * (0.084 + 0.05 * hover);
-	float wind = sky_wind(q) * (1.0 + 0.44 * hover);
+	// A soft crest crosses only the exposed sky, never the translated label.
+	float gust = wind_at(0.65 * smoothstep(-1.5, 0.84, q.x));
+	float wind = sky_wind(q - vec2(0.22, 0.055) * gust) * (1.0 + 0.44 * hover + 0.46 * gust);
 	if (night) {
 		color += mix(mineral.rgb, light, 0.4) * wind * 0.32;
 		color = mix(color, light * halo, 0.62 * exp(-r * 3.0));
@@ -66,17 +69,18 @@ vec3 sky(vec2 q, vec3 color, float px) {
 	float valley = exp(-body.x * body.x * 10.0);
 	for (int i = 0; i < 6; i++) {
 		float t = float(i) / 5.0;
-		float flow = phase * (10.0 + 2.0 * float(i));
+		float flow = phase * (10.0 + 2.0 * float(i)) + gust * (0.26 + 0.26 * t);
 		float wave = sin(q.x * 3.5 + t * 6.0 - flow);
 		float crest = sin(q.x * 3.3 + t * 4.2 - 0.9 + 0.64 * hover);
 		float height = 0.12 * crest + (0.068 + 0.043 * hover) * wave;
 		float ridge = height + 0.12 * q.x - 0.11 - 0.44 * t;
+		ridge += 0.034 * gust * (1.0 - 0.55 * t);
 		ridge -= 0.083 * valley * smoothstep(-0.27, -0.04, ridge);
 		float y = q.y - ridge;
 		vec3 fold = mix(mix(light, base.rgb, 0.39), mineral.rgb * 0.26, t + 0.28 * cos(q.x * 2.65 - 0.6 * t));
 		fold = mix(fold, mineral.rgb * 0.71, 0.20) * (1.0 + 0.19 * sin(q.x * 4.7 + t * 0.98 - flow));
 		color = mix(color, fold * max(0.1, 1.0 + y * 1.92), 1.0 - smoothstep(-px, px, y));
-		float sheen = 0.42 + 0.33 * cos(q.x * 5.0 + hover * 1.4 + wave * 0.55 - flow);
+		float sheen = 0.42 + 0.11 * gust + 0.33 * cos(q.x * 5.0 + hover * 1.4 + wave * 0.55 - flow);
 		color = mix(color, gold, (sheen + 0.14 * hover) * line_coverage(y, px));
 	}
 	return color;

@@ -1,6 +1,8 @@
 extends RefCounted
 
-const Constellations := SendButtonEffect.Constellations
+# Seeds on opposite sides of the one roll at launch.
+const FLOCK_SEED := 13
+const MIST_SEED := 4
 
 ## An empty editor can stop a run, a draft queues another message, and the folded
 ## composer always shows the pilot during a run or compaction.
@@ -25,6 +27,19 @@ func make_effect() -> SendButtonEffect:
 	var effect := SendButtonEffect.new()
 	effect.setup(button)
 	effect.apply_theme()
+	return effect
+
+
+## Give the flight real room above and to the right even on a 64 px headless root.
+func make_flight_effect() -> SendButtonEffect:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(640, 480)
+	var tree := Engine.get_main_loop() as SceneTree
+	tree.root.add_child(viewport)
+	var effect := make_effect()
+	var button := effect.get_parent() as Button
+	button.reparent(viewport)
+	button.position = Vector2(84.0, 385.0)
 	return effect
 
 
@@ -67,11 +82,13 @@ func trail_holds_after_exit_test() -> void:
 	effect.advance(SendButtonEffect.TRAIL_FADE_SECONDS * 0.5)
 	assert(is_equal_approx(effect.paint.get_shader_parameter("travel"), 1.0))
 	assert(is_equal_approx(effect.paint.get_shader_parameter("dissolve"), 0.5))
+	assert(effect.is_processing_input())
 	# A second message can take off while the first trail is fading.
 	effect.launch()
 	assert(effect.paint.get_shader_parameter("travel") == 0.0)
 	assert(effect.paint.get_shader_parameter("after_exit") == 0.0)
 	assert(effect.paint.get_shader_parameter("dissolve") == 0.0)
+	assert(effect.paint.get_shader_parameter("flight_time") == 0.0 and not effect.is_processing_input())
 	effect.advance(SendButtonEffect.FLIGHT_SECONDS)
 	assert(is_equal_approx(effect.paint.get_shader_parameter("dissolve"), 1.0))
 	assert(not effect.is_processing())
@@ -131,6 +148,31 @@ func launch_locks_hover_direction_test() -> void:
 	pass
 
 
+func early_stop_and_next_draft_keep_the_launched_pose_test() -> void:
+	var effect := make_flight_effect()
+	effect.show_mode(SendButtonEffect.Mode.READY, 1)
+	effect.on_hover(true)
+	effect.advance(0.25)
+	effect.paint.set_shader_parameter("press", 1.0)
+	effect.launch()
+	var controls: Vector4 = effect.paint.get_shader_parameter("launch_controls")
+	assert(controls == Vector4(0.0, 0.0, 1.0, 1.0))
+	effect.show_mode(SendButtonEffect.Mode.RUNNING, 1)
+	effect.on_hover(false)
+	effect.paint.set_shader_parameter("press", 0.0)
+	effect.advance(0.1)
+	effect.show_mode(SendButtonEffect.Mode.STOP, 1)
+	effect.advance(SendButtonEffect.POSE_SECONDS)
+	assert(effect.pose == Vector3.BACK and effect.paint.get_shader_parameter("launch_controls") == controls)
+	effect.show_mode(SendButtonEffect.Mode.READY, 1)
+	effect.advance(SendButtonEffect.POSE_SECONDS)
+	assert(effect.pose == Vector3.RIGHT and effect.paint.get_shader_parameter("travel") < 1.0)
+	effect.launch()
+	assert(effect.paint.get_shader_parameter("launch_controls") == Vector4.ZERO)
+	effect.get_viewport().free()
+	pass
+
+
 func interrupted_transition_test() -> void:
 	var effect := make_effect()
 	effect.show_mode(SendButtonEffect.Mode.RUNNING, 1)
@@ -151,8 +193,7 @@ func interrupted_transition_test() -> void:
 	pass
 
 
-## The star follows the running pose. Opening the editor must restore its own
-## controls without waiting for the star or cancelling the rest of the trail.
+## Opening the editor restores the stop/draft controls while the mist fades.
 func pilot_yields_during_dissolve_test() -> void:
 	var effect := make_effect()
 	effect.show_mode(SendButtonEffect.Mode.READY, 1)
@@ -255,6 +296,48 @@ func only_a_completed_long_run_returns_test() -> void:
 	pass
 
 
+func return_stops_on_landing_test() -> void:
+	var effect := make_effect()
+	effect.show_mode(SendButtonEffect.Mode.RUNNING, 1)
+	effect.begin_run()
+	effect.return_at_ms = 1
+	effect.show_mode(SendButtonEffect.Mode.IDLE, 1)
+	effect.finish_run("", true)
+	effect.advance(SendButtonEffect.RETURN_SECONDS * 0.75)
+	var face: Vector4 = effect.paint.get_shader_parameter("reaction")
+	assert(face.x > 0.0 and face.x < 1.0 and face.y == 1.0)
+	assert(effect.is_processing() and not effect.is_processing_input())
+	effect.advance(SendButtonEffect.RETURN_SECONDS * 0.25)
+	assert(effect.paint.get_shader_parameter("home") == 1.0)
+	assert(effect.paint.get_shader_parameter("reaction") == Vector4.ZERO)
+	assert(effect.mode == SendButtonEffect.Mode.IDLE and effect.flight == 1.0)
+	assert(effect.ending == SendButtonEffect.Ending.NONE)
+	assert(not effect.is_processing() and not effect.is_processing_input())
+	effect.get_parent().free()
+	pass
+
+
+func return_yields_to_session_change_or_launch_test() -> void:
+	var effect := make_effect()
+	for id in [1, 2]:
+		effect.show_mode(SendButtonEffect.Mode.IDLE, id)
+		effect.begin_run()
+		effect.return_at_ms = 1
+		effect.finish_run("", true)
+		effect.advance(SendButtonEffect.RETURN_SECONDS * 0.5)
+		assert(is_equal_approx(effect.paint.get_shader_parameter("home"), 0.5))
+		if id == 1:
+			effect.show_mode(SendButtonEffect.Mode.IDLE, 2)
+		else:
+			effect.launch()
+			assert(effect.flight == 0.0)
+		assert(effect.paint.get_shader_parameter("home") == 1.0)
+		assert(effect.paint.get_shader_parameter("reaction") == Vector4.ZERO)
+		assert(effect.ending == SendButtonEffect.Ending.NONE)
+	effect.get_parent().free()
+	pass
+
+
 func interrupted_runs_never_celebrate_test() -> void:
 	var effect := make_effect()
 	effect.show_mode(SendButtonEffect.Mode.IDLE, 1)
@@ -274,44 +357,173 @@ func interrupted_runs_never_celebrate_test() -> void:
 	pass
 
 
-func star_paths_fit_shader_and_reset_test() -> void:
-	var today := {"month": 4, "day": 1, "hour": 12}
-	assert(Constellations.select(0.55, today, 0) == Constellations.PLANE)
-	assert(Constellations.select(0.25, today, 3) == Constellations.ROCKET)
-	today.hour = 22
-	assert(Constellations.select(0.55, today, 0) == Constellations.DIPPER)
-	today.month = 1
-	assert(Constellations.select(0.55, today, 0) == Constellations.HEART)
+func launch_with_pilot(effect: SendButtonEffect, seed_value: int = FLOCK_SEED) -> void:
+	effect.show_mode(SendButtonEffect.Mode.READY, 1)
+	effect.random.seed = seed_value
+	effect.launch()
+	effect.show_mode(SendButtonEffect.Mode.RUNNING, 1)
+	effect.begin_run()
+	pass
+
+
+func ink_uses_sidebar_palette_test() -> void:
 	var effect := make_effect()
-	for path in [Constellations.PLANE, Constellations.ROCKET, Constellations.DIPPER, Constellations.WHALE, Constellations.HEART, Constellations.PILOT]:
-		assert(path.size() <= Constellations.MAX_POINTS)
-		for index in range(1, path.size()):
-			assert(path[index] != path[index - 1])
-		Constellations.apply(effect.paint, path)
-		assert(effect.paint.get_shader_parameter("star_count") == path.size())
-	Constellations.apply(effect.paint, [])
-	assert(effect.paint.get_shader_parameter("star_count") == 0)
+	assert(effect.paint.get_shader_parameter("mineral").is_equal_approx(SessionSidebarTheme.mineral()))
+	assert(effect.paint.get_shader_parameter("light_theme") == ThemeColor.is_light_theme())
 	effect.get_parent().free()
 	pass
 
 
-func pointer_stirs_only_the_dust_test() -> void:
+func flock_is_chosen_once_per_launch_test() -> void:
+	var effect := make_flight_effect()
+	launch_with_pilot(effect)
+	assert(effect.paint.get_shader_parameter("show_birds"))
+	var state := effect.random.state
+	effect.advance(SendButtonEffect.FLY_OUT_SECONDS + SendButtonEffect.TRAIL_HOLD_SECONDS + 1.0)
+	effect.show_mode(SendButtonEffect.Mode.RUNNING, 1)
+	assert(effect.random.state == state)
+	assert(effect.paint.get_shader_parameter("show_birds"))
+	assert(effect.paint.get_shader_parameter("dissolve") > 0.0)
+	launch_with_pilot(effect, MIST_SEED)
+	assert(not effect.paint.get_shader_parameter("show_birds"))
+	assert(effect.paint.get_shader_parameter("flight_time") == 0.0)
+	assert(not effect.is_processing_input())
+	effect.advance(4.0)
+	assert(not effect.paint.get_shader_parameter("show_birds"))
+	effect.get_viewport().free()
+	pass
+
+
+func flock_clears_on_session_change_test() -> void:
+	var effect := make_flight_effect()
+	launch_with_pilot(effect)
+	effect.advance(4.0)
+	assert(effect.paint.get_shader_parameter("show_birds") and effect.is_processing_input())
+	effect.show_mode(SendButtonEffect.Mode.IDLE, 2)
+	assert(not effect.paint.get_shader_parameter("show_birds"))
+	assert(effect.flight == 1.0 and effect.paint.get_shader_parameter("dissolve") == 1.0)
+	assert(not effect.is_processing() and not effect.is_processing_input())
+	effect.get_viewport().free()
+	pass
+
+
+func transient_layout_keeps_the_visible_flight_bounds_test() -> void:
+	var effect := make_flight_effect()
+	launch_with_pilot(effect)
+	effect.advance(4.0)
+	var button := effect.get_parent() as Button
+	var bounds := effect.flight_bounds
+	var position := button.position
+	button.position.x = effect.get_viewport_rect().end.x + button.size.x
+	effect.advance(0.0)
+	assert(effect.flight_bounds == bounds)
+	assert(effect.paint.get_shader_parameter("show_birds"))
+	button.position = position + Vector2.RIGHT * button.size.x
+	effect.advance(0.1)
+	assert(effect.flight_bounds.x < bounds.x and effect.flight_bounds.y == bounds.y)
+	assert(effect.paint.get_shader_parameter("show_birds") and effect.flight < 1.0)
+	effect.get_viewport().free()
+	pass
+
+
+func mist_and_flock_end_while_the_pilot_keeps_working_test() -> void:
+	var effect := make_flight_effect()
+	launch_with_pilot(effect)
+	var layers := effect.get_child_count()
+	effect.advance(SendButtonEffect.FLIGHT_SECONDS - 0.1)
+	assert(effect.paint.get_shader_parameter("dissolve") < 1.0 and effect.is_processing_input())
+	effect.advance(0.2)
+	assert(effect.paint.get_shader_parameter("dissolve") == 1.0)
+	assert(not effect.paint.get_shader_parameter("show_birds"))
+	effect.advance(4.0)
+	assert(effect.get_child_count() == layers)
+	assert(is_equal_approx(effect.paint.get_shader_parameter("flight_time"), SendButtonEffect.FLIGHT_SECONDS))
+	assert(effect.ending == SendButtonEffect.Ending.NONE and effect.mode == SendButtonEffect.Mode.RUNNING)
+	assert(effect.is_processing() and not effect.is_processing_input())
+	effect.get_viewport().free()
+	pass
+
+
+func successful_return_has_the_sky_to_itself_test() -> void:
+	var effect := make_flight_effect()
+	# Wall time can cross the long-run threshold before the animation catches up.
+	for elapsed in [SendButtonEffect.FLIGHT_SECONDS + 0.1, 12.0, 15.0, 24.0]:
+		launch_with_pilot(effect)
+		effect.advance(elapsed)
+		effect.return_at_ms = 1
+		effect.show_mode(SendButtonEffect.Mode.IDLE, 1)
+		effect.finish_run("", true)
+		assert(effect.mode == SendButtonEffect.Mode.IDLE and effect.return_at_ms == 0)
+		assert(effect.ending == SendButtonEffect.Ending.RETURN and effect.ending_elapsed == 0.0)
+		assert(not effect.paint.get_shader_parameter("show_birds") and effect.paint.get_shader_parameter("home") == 0.0)
+		effect.advance(SendButtonEffect.RETURN_SECONDS * 0.5)
+		assert(is_equal_approx(effect.paint.get_shader_parameter("home"), 0.5))
+		assert(not effect.is_processing_input())
+		effect.advance(SendButtonEffect.RETURN_SECONDS * 0.5)
+		assert(effect.ending == SendButtonEffect.Ending.NONE and not effect.is_processing())
+	effect.get_viewport().free()
+	pass
+
+
+func short_reply_settles_with_the_mist_test() -> void:
+	var effect := make_flight_effect()
+	for elapsed in [0.35, 3.0, 7.95, 10.95]:
+		launch_with_pilot(effect)
+		effect.advance(elapsed)
+		effect.show_mode(SendButtonEffect.Mode.IDLE, 1)
+		effect.finish_run("", true)
+		effect.advance(maxf(1.0, SendButtonEffect.FLIGHT_SECONDS - elapsed + 0.1))
+		assert(effect.mode == SendButtonEffect.Mode.IDLE and effect.pose == Vector3.ZERO)
+		assert(effect.flight == 1.0 and not effect.paint.get_shader_parameter("show_birds"))
+		assert(effect.ending == SendButtonEffect.Ending.NONE and not effect.is_processing())
+	effect.get_viewport().free()
+	pass
+
+
+func narrow_flight_skips_the_flock_even_after_resize_test() -> void:
+	var effect := make_flight_effect()
+	var button := effect.get_parent() as Button
+	button.position.x = effect.get_viewport_rect().end.x - button.size.x
+	launch_with_pilot(effect)
+	assert(not effect.paint.get_shader_parameter("show_birds"))
+	button.position.x = 84.0
+	effect.advance(4.0)
+	assert(effect.flight_bounds.x > SendButtonEffect.MIN_FLOCK_ROOM)
+	assert(not effect.paint.get_shader_parameter("show_birds"))
+	effect.advance(SendButtonEffect.FLIGHT_SECONDS)
+	assert(not effect.is_processing_input())
+	effect.return_at_ms = 1
+	effect.show_mode(SendButtonEffect.Mode.IDLE, 1)
+	effect.finish_run("", true)
+	assert(effect.ending == SendButtonEffect.Ending.RETURN)
+	effect.get_viewport().free()
+	pass
+
+
+func pointer_stirs_only_the_mist_test() -> void:
 	var effect := make_effect()
 	effect.launch()
 	assert(not effect.is_processing_input())
 	effect.set_flight(0.5)
 	assert(effect.is_processing_input())
 	var center := effect.size * 0.5
-	effect.update_stardust(center, 0.1)
-	assert(effect.dust_velocity == Vector2.ZERO)
-	effect.update_stardust(center + Vector2(100, -200), 0.1)
-	assert(effect.dust_velocity.length() > 0.5 and effect.dust_velocity.length() <= 1.0)
-	effect.update_stardust(center + Vector2(100, -200), 0.5)
-	assert(effect.dust_velocity.length() < 0.01)
+	effect.update_wind(center, 0.1)
+	assert(effect.mist_velocity == Vector2.ZERO)
+	effect.update_wind(center + Vector2(100, -200), 0.1)
+	assert(effect.mist_velocity.length() > 0.5 and effect.mist_velocity.length() <= 1.0)
+	effect.update_wind(center + Vector2(100, -200), 0.5)
+	assert(effect.mist_velocity.length() < 0.01)
 	assert(effect.paint.get_shader_parameter("launch_controls") == Vector4.ZERO)
+	effect.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	assert(effect.paint.get_shader_parameter("stir") == Vector4.ZERO)
+	assert(not effect.mist_cursor.is_finite() and not effect.mist_pointer.is_finite())
+	effect.update_wind(center, 0.1)
+	effect.update_wind(center + Vector2.UP * 100.0, 0.1)
+	assert(effect.mist_velocity.length() > 0.5)
 	effect.launch()
+	assert(effect.paint.get_shader_parameter("stir") == Vector4.ZERO)
 	assert(not effect.is_processing_input())
-	assert(effect.dust_velocity == Vector2.ZERO and not effect.dust_pointer.is_finite())
+	assert(effect.mist_velocity == Vector2.ZERO and not effect.mist_pointer.is_finite())
 	effect.set_flight(0.65)
 	effect.show_mode(SendButtonEffect.Mode.RUNNING, 2)
 	assert(not effect.is_processing_input())

@@ -37,7 +37,7 @@ func title_keeps_its_width_and_origin_test() -> void:
 	other.set_running(true)
 	assert(other.run_fx.visible and other.run_fx.is_processing() and not other.delete_button.visible)
 	other.set_running(false)
-	assert(not other.run_fx.is_processing())
+	assert(not other.run_fx.is_processing() and not other.run_fx.visible)
 	sidebar.select_item(1)
 	var panel := row.get_theme_stylebox("panel") as StyleBoxFlat
 	assert(panel.get_minimum_size() == Vector2.ZERO and row.material == sidebar.selection_material)
@@ -49,6 +49,141 @@ func title_keeps_its_width_and_origin_test() -> void:
 	assert(row.rename_field.get_theme_stylebox("normal").get_margin(SIDE_LEFT) == idle.get_margin(SIDE_LEFT))
 	row.cancel_rename()
 	assert(row.material == sidebar.selection_material)
+	cleanup()
+	pass
+
+
+## A background finish changes the mark, never its slot or its click target.
+func running_water_gathers_in_place_test() -> void:
+	await build_sidebar()
+	# Same sequence number, one second later in the short UUID layout.
+	var later_id := 1 + (1 << IdUtils.SHORT_SEQUENCE_BITS)
+	add_chat(later_id, "Chat")
+	var row := sidebar.session_rows[1]
+	var other := sidebar.session_rows[later_id]
+	var ink := row.run_fx
+	row.set_running(true)
+	other.set_running(true)
+	await settle()
+	assert(ink.is_processing() and ink.material == other.run_fx.material)
+	assert(not is_equal_approx(ink.phase, other.run_fx.phase))
+	await move_mouse(ink.get_global_rect().get_center())
+	assert(stage.gui_get_hovered_control() == row.title_button and not row.delete_button.visible)
+	ink._process(SessionRowRunFx.OPEN_SECONDS)
+	var bounds := ink.get_global_rect()
+	var title := row.title_button.get_theme_stylebox("normal")
+	assert(title.get_margin(SIDE_RIGHT) == ControlSize.sm)
+	assert(bounds.position.x >= row.get_global_rect().end.x - title.get_margin(SIDE_RIGHT))
+	var phase := ink.phase
+	sidebar.mark_session_finished(1, false)
+	assert(row.unread and not row.running and ink.water == Vector2.ONE)
+	assert(ink.is_processing() and is_equal_approx(ink.phase, phase))
+	ink._process(SessionRowRunFx.GATHER_SECONDS * 0.5)
+	assert(ink.water.is_equal_approx(Vector2(0.5, 1.0)))
+	row.refresh_action_state()
+	assert(is_equal_approx(ink.progress, 0.5))
+	ink._process(SessionRowRunFx.GATHER_SECONDS)
+	await settle()
+	assert(ink.visible and not ink.is_processing() and ink.get_global_rect() == bounds)
+	assert(row.title_button.get_theme_stylebox("normal") == title and not row.delete_button.visible)
+	assert(other.run_fx.is_processing() and not other.unread)
+	cleanup()
+	pass
+
+
+## Settled beads share a single sweep. Searching pauses the quiet interval,
+## and reading the target gives the next bead time to settle.
+func unread_glint_moves_between_resting_beads_test() -> void:
+	await build_sidebar()
+	sidebar.set_process(false)
+	var first := sidebar.session_rows[1].run_fx
+	var second := sidebar.session_rows[2].run_fx
+	sidebar.set_row_unread(1, true)
+	sidebar.set_row_unread(2, true)
+	await settle()
+	var bounds := first.get_global_rect()
+	sidebar.update_dew_glint(AgentSessionSidebar.DEW_REST_SECONDS)
+	assert(sidebar.dew_target == first and not first.is_processing() and not second.is_processing())
+	var waiting := sidebar.dew_age
+	await move_mouse(bounds.get_center())
+	sidebar.update_edge_light(AgentSessionSidebar.EDGE_LIGHT_FADE_OUT_SECONDS)
+	sidebar.update_dew_glint(AgentSessionSidebar.DEW_REST_SECONDS)
+	assert(is_equal_approx(sidebar.dew_age, waiting))
+	await move_mouse(sidebar.new_session_button.get_global_rect().get_center())
+	sidebar.update_edge_light(AgentSessionSidebar.EDGE_LIGHT_FADE_IN_SECONDS)
+	sidebar.update_dew_glint(AgentSessionSidebar.DEW_REST_SECONDS + AgentSessionSidebar.DEW_GLINT_SECONDS * 0.5)
+	assert(is_equal_approx(first.get_instance_shader_parameter("dew_glint"), 0.5))
+	assert(not first.is_processing() and first.get_global_rect() == bounds)
+	sidebar.update_dew_glint(AgentSessionSidebar.DEW_GLINT_SECONDS)
+	assert(is_zero_approx(first.get_instance_shader_parameter("dew_glint")) and sidebar.dew_target == null)
+	sidebar.update_dew_glint(-sidebar.dew_age)
+	assert(sidebar.dew_target == second)
+	sidebar.update_dew_glint(AgentSessionSidebar.DEW_REST_SECONDS + AgentSessionSidebar.DEW_GLINT_SECONDS * 0.4)
+	assert(is_equal_approx(second.get_instance_shader_parameter("dew_glint"), 0.4))
+	sidebar.select_item(2)
+	sidebar.update_dew_glint(0.01)
+	assert(is_zero_approx(second.get_instance_shader_parameter("dew_glint")) and sidebar.dew_target == first)
+	cleanup()
+	pass
+
+
+## Reversing selection mid-fade must keep each current's phase and slot.
+func running_water_follows_selection_test() -> void:
+	await build_sidebar()
+	var first := sidebar.session_rows[1]
+	var second := sidebar.session_rows[2]
+	first.set_running(true)
+	second.set_running(true)
+	await settle()
+	first.run_fx._process(SessionRowRunFx.OPEN_SECONDS)
+	second.run_fx._process(SessionRowRunFx.OPEN_SECONDS)
+	var bounds := first.run_fx.get_global_rect()
+	var phase := first.run_fx.phase
+	first.set_selected(true)
+	assert(first.run_fx.phase == phase and first.run_fx.water == Vector2.ONE)
+	first.run_fx._process(SessionRowRunFx.EMPHASIS_SECONDS * 0.5)
+	assert(is_equal_approx(first.run_fx.get_instance_shader_parameter("emphasis"), 0.5))
+	assert(is_zero_approx(second.run_fx.emphasis))
+	first.set_selected(false)
+	second.set_selected(true)
+	assert(is_equal_approx(first.run_fx.emphasis, 0.5))
+	first.run_fx._process(SessionRowRunFx.EMPHASIS_SECONDS)
+	second.run_fx._process(SessionRowRunFx.EMPHASIS_SECONDS)
+	assert(is_zero_approx(first.run_fx.get_instance_shader_parameter("emphasis")))
+	assert(is_equal_approx(second.run_fx.get_instance_shader_parameter("emphasis"), 1.0))
+	assert(first.run_fx.get_global_rect() == bounds)
+	assert(first.title_button.get_theme_stylebox("normal").get_margin(SIDE_RIGHT) == ControlSize.sm)
+	cleanup()
+	pass
+
+
+## A rapid read or follow-up starts from the water currently on screen.
+func reading_and_restarting_interrupt_the_same_drop_test() -> void:
+	await build_sidebar()
+	var row := sidebar.session_rows[1]
+	var ink := row.run_fx
+	row.set_running(true)
+	ink._process(SessionRowRunFx.OPEN_SECONDS)
+	sidebar.mark_session_finished(1, false)
+	ink._process(SessionRowRunFx.GATHER_SECONDS * 0.45)
+	var during := ink.water
+	sidebar.select_item(1)
+	assert(not row.unread and ink.visible and ink.water == during)
+	ink._process(SessionRowRunFx.CLEAR_SECONDS * 0.4)
+	var fading := ink.water
+	assert(fading.y > 0.0 and fading.y < during.y)
+	row.set_running(true)
+	assert(ink.water == fading and not row.unread)
+	ink._process(SessionRowRunFx.OPEN_SECONDS)
+	assert(ink.water == Vector2.ONE and ink.is_processing())
+	sidebar.hide()
+	assert(not ink.is_processing())
+	sidebar.show()
+	assert(ink.is_processing())
+	row.set_running(false)
+	ink._process(SessionRowRunFx.CLEAR_SECONDS)
+	assert(not ink.visible and not ink.is_processing() and not AgentSessionManager.is_unread(1))
+	assert(row.title_button.get_theme_stylebox("normal").get_margin(SIDE_RIGHT) == Margin.ma_3)
 	cleanup()
 	pass
 
@@ -130,6 +265,7 @@ func selection_light_leaves_title_and_action_space_free_test() -> void:
 	await move_mouse(row.get_global_rect().get_center())
 	sidebar.update_edge_light(AgentSessionSidebar.EDGE_LIGHT_FADE_OUT_SECONDS)
 	assert(is_zero_approx(sidebar.landscape_material.get_shader_parameter("edge_light_opacity")))
+	assert(is_zero_approx(sidebar.flow_material.get_shader_parameter("edge_light_opacity")))
 	var phase: float = paint.get_shader_parameter("phase")
 	await settle()
 	assert(row.material == paint and paint.get_shader_parameter("phase") > phase)
@@ -140,7 +276,7 @@ func selection_light_leaves_title_and_action_space_free_test() -> void:
 	AgentSessionManager.set_unread(2, true)
 	row.set_running(false)
 	await settle()
-	assert(row.unread_label.visible and paint.get_shader_parameter("action") >= row.unread_label.size.x)
+	assert(row.unread and paint.get_shader_parameter("action") >= row.run_fx.size.x)
 	sidebar.select_item(1, 2)
 	await settle()
 	assert(paint.get_shader_parameter("label_end") > sidebar.session_rows[1].size.x)
@@ -375,6 +511,133 @@ func edge_light_stays_dim_across_rows_actions_and_scrolling_test() -> void:
 	pass
 
 
+func gust_shares_the_landscape_clock_and_reading_fade_test() -> void:
+	await build_sidebar()
+	sidebar.set_process(false)
+	var layers: Array[ShaderMaterial] = [sidebar.new_session_button.sky, sidebar.rule_material,
+			sidebar.landscape_material, sidebar.wind_material]
+	for start: float in AgentSessionSidebar.WIND_STARTS:
+		sidebar.landscape_phase = 0.0
+		sidebar._process(start + 1.0)
+		assert(sidebar.wind_trail.visible)
+		for layer in layers:
+			assert(is_equal_approx(layer.get_shader_parameter("wind_seconds"), 1.0))
+		sidebar._process(AgentSessionSidebar.WIND_DURATION)
+		assert(not sidebar.wind_trail.visible)
+		for layer in layers:
+			assert(layer.get_shader_parameter("wind_seconds") < 0.0)
+	sidebar.landscape_phase = 0.0
+	sidebar._process(AgentSessionSidebar.WIND_STARTS[0] + 1.0)
+	await move_mouse(sidebar.session_rows[1].get_global_rect().get_center())
+	sidebar._process(AgentSessionSidebar.EDGE_LIGHT_FADE_OUT_SECONDS * 0.5)
+	for layer in layers:
+		assert(is_equal_approx(layer.get_shader_parameter("edge_light_opacity"), 0.5))
+	sidebar._process(AgentSessionSidebar.EDGE_LIGHT_FADE_OUT_SECONDS * 0.5)
+	assert(not sidebar.wind_trail.visible)
+	# A new gust must stay hidden while the pointer is still over the list.
+	sidebar._process(AgentSessionSidebar.WIND_STARTS[1] - AgentSessionSidebar.WIND_STARTS[0])
+	assert(sidebar.wind_seconds > 0.0)
+	assert(not sidebar.wind_trail.visible)
+	for layer in layers:
+		assert(is_zero_approx(layer.get_shader_parameter("edge_light_opacity")))
+	stage.notify_mouse_exited()
+	sidebar._process(AgentSessionSidebar.EDGE_LIGHT_FADE_IN_SECONDS)
+	assert(sidebar.wind_trail.visible)
+	for layer in layers:
+		assert(is_equal_approx(layer.get_shader_parameter("edge_light_opacity"), 1.0))
+	cleanup()
+	pass
+
+
+func wind_keeps_to_the_gutter_when_titles_fill_the_list_test() -> void:
+	await build_sidebar()
+	var trail := sidebar.wind_trail
+	var paint := sidebar.wind_material
+	var scroll := sidebar.session_list_scroll
+	var row := sidebar.session_rows[1]
+	var original_width := row.title_button.size.x
+	var sky_width := trail.size.x
+	assert(trail.mouse_filter == Control.MOUSE_FILTER_IGNORE and trail.material == paint)
+	assert(is_equal_approx(paint.get_shader_parameter("list_height"), sidebar.session_list.size.y))
+	for id in range(3, 24):
+		add_chat(id, row.title_button.text)
+	await settle()
+	sidebar.set_process(false)
+	sidebar.landscape_phase = 0.0
+	sidebar._process(AgentSessionSidebar.WIND_STARTS[0] + 3.0)
+	assert(trail.visible and trail.size.x < sky_width and row.title_button.size.x == original_width)
+	assert(is_equal_approx(paint.get_shader_parameter("list_height"), scroll.size.y))
+	assert(is_equal_approx(paint.get_shader_parameter("gutter"), float(Margin.ma_3)))
+	for width in [AgentLayout.sidebar_min_width, AgentLayout.sidebar_default_width * 2]:
+		sidebar.size.x = width
+		await settle()
+		var right := row.title_button.get_global_rect().end.x - row.title_button.get_theme_stylebox("normal").get_margin(SIDE_RIGHT)
+		var bounds := trail.get_global_rect()
+		assert(bounds.position.x >= right and bounds.end == scroll.get_global_rect().end)
+		assert(paint.get_shader_parameter("rect_size") == bounds.size)
+		scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value)
+		await settle()
+		assert(scroll.scroll_vertical > 0 and trail.get_global_rect() == bounds)
+	cleanup()
+	pass
+
+
+func jade_follows_native_scroll_and_settles_without_resizing_titles_test() -> void:
+	await build_sidebar()
+	var width := sidebar.session_rows[1].title_button.size.x
+	var bar := sidebar.session_list_scroll.get_v_scroll_bar()
+	var jade := sidebar.scroll_material
+	assert(not bar.visible)
+	for index in range(3, 32):
+		add_chat(index, "Chat %d" % index)
+	await settle()
+	assert(bar.visible and bar.material == jade and not bar.use_parent_material)
+	assert(is_equal_approx(sidebar.session_rows[1].title_button.size.x, width))
+	sidebar.set_process(false)
+	bar.value = bar.page * 0.25
+	jade.advance(0.05, false)
+	assert(jade.speed > 0.0 and jade.flow.y > 0.0)
+	bar.value = 0.0
+	jade.advance(0.05, false)
+	assert(jade.speed < 0.0)
+	for frame in 120:
+		jade.advance(1.0 / 60.0, false)
+	assert(is_zero_approx(jade.flow.y) and is_zero_approx(jade.speed))
+	cleanup()
+	pass
+
+
+func dragging_scrollbar_over_titles_keeps_actions_hidden_test() -> void:
+	await build_sidebar()
+	for index in range(3, 32):
+		add_chat(index, "Chat %d" % index)
+	await settle()
+	var bar := sidebar.session_list_scroll.get_v_scroll_bar()
+	var rect := bar.get_global_rect()
+	var thumb := Vector2(rect.get_center().x, rect.position.y + rect.size.y * 0.1)
+	await move_mouse(thumb)
+	mouse_button(true)
+	assert(sidebar.scroll_material.held)
+	# Simulate loss of focus while the thumb still has capture, then continue dragging.
+	sidebar.scroll_material.reset()
+	assert(not sidebar.scroll_material.held)
+	await move_mouse(thumb + Vector2.DOWN * Margin.ma_1, true)
+	await move_mouse(thumb + Vector2(-ControlSize.lg, rect.size.y * 0.35), true)
+	assert(bar.value > 0.0 and sidebar.scroll_material.held)
+	for row: SessionRow in sidebar.session_rows.values():
+		assert(not row.hovered and not row.delete_button.visible)
+	mouse_button(false)
+	await settle()
+	assert(not sidebar.scroll_material.held)
+	bar.value = 0.0
+	await settle()
+	var first := sidebar.session_rows[1]
+	await move_mouse(first.get_global_rect().get_center())
+	assert(first.hovered and first.delete_button.visible)
+	cleanup()
+	pass
+
+
 func landscape_pauses_out_of_view_and_resumes_in_place_test() -> void:
 	await build_sidebar()
 	sidebar.hide()
@@ -386,6 +649,96 @@ func landscape_pauses_out_of_view_and_resumes_in_place_test() -> void:
 	assert(sidebar.is_processing() and sidebar.landscape_phase > paused)
 	assert(is_equal_approx(sidebar.landscape_material.get_shader_parameter("phase"), sidebar.landscape_phase))
 	assert(is_equal_approx(sidebar.new_session_button.sky.get_shader_parameter("phase"), sidebar.landscape_phase))
+	cleanup()
+	pass
+
+
+## A real grab reserves the original row without drawing a second title. The preview follows
+## the pointer even over a different target, then the landing wash leaves the selected row intact.
+func ink_drag_keeps_one_title_and_drains_after_drop_test() -> void:
+	await build_sidebar()
+	var row := sidebar.session_rows[1]
+	var next := sidebar.session_rows[2]
+	var size := row.size
+	sidebar.select_item(1)
+	await move_mouse(row.get_global_rect().get_center())
+	mouse_button(true)
+	await move_mouse(pointer + Vector2.DOWN * ControlSize.icon_sm, true)
+	var ink := sidebar.session_row_drag.ink
+	assert(stage.gui_is_dragging() and ink.get_parent() == row)
+	assert(ink.mouse_filter == Control.MOUSE_FILTER_IGNORE and ink.size == size)
+	var trail := ink.trail
+	assert(trail.get_parent() == sidebar.landscape and trail.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(row.title_button.self_modulate.a == 0.0 and row.action_slot.modulate.a == 0.0)
+	assert(ink.paper.get_shader_parameter("label_end") > size.x)
+	ink.set_process(false)
+	await move_mouse(next.get_global_rect().get_center() - Vector2.DOWN * Margin.ma_1, true)
+	assert(not next.hovered and not next.delete_button.visible and next.material == null)
+	ink._process(0.02)
+	assert(ink.motion.y > 0.0 and ink.motion.length() <= 1.0)
+	assert(trail.visible and sidebar.landscape.get_global_rect().encloses(trail.get_global_rect()))
+	assert(ink.drift.y > 0.0 and ink.drift.y < ink.motion.y)
+	var center: Vector2 = ink.wash.get_shader_parameter("center")
+	assert((trail.global_position + center).is_equal_approx(ink.sheet.get_global_rect().get_center()))
+	ink._process(0.5)
+	assert(ink.motion.length() < 0.01 and not trail.visible)
+	var drop_point := sidebar.pinned_section.empty_target.get_global_rect().get_center()
+	drop_point.x = row.global_position.x + size.x * 0.26
+	await move_mouse(drop_point, true)
+	mouse_button(false)
+	await settle()
+	assert(AgentSessionManager.is_pinned(1) and ink.drying)
+	assert(is_equal_approx(ink.mark.get_shader_parameter("origin"), 0.26))
+	assert(ink.mark.get_shader_parameter("label_end") > size.x)
+	assert(ink.mark.get_shader_parameter("action") >= row.delete_button.size.x)
+	assert(ink.sheet.get_parent() == ink and ink.caption.visible)
+	assert(row.title_button.self_modulate.a == 0.0 and row.action_slot.modulate.a == 0.0)
+	ink._process(ink.SETTLE_SECONDS)
+	assert(is_zero_approx(ink.mark.get_shader_parameter("dry")))
+	assert(not ink.caption.visible and ink.sheet.position == -ink.padding)
+	assert(row.title_button.self_modulate.a == 1.0 and row.action_slot.modulate.a == 1.0)
+	assert(row.material == sidebar.selection_material and row.size == size)
+	var half := (ink.DRY_SECONDS - ink.SETTLE_SECONDS) * 0.5
+	ink._process(half)
+	assert(is_equal_approx(ink.mark.get_shader_parameter("dry"), 0.5))
+	var title := row.title_button.text
+	row.set_title(next.title_button.text)
+	await settle()
+	assert(is_equal_approx(ink.mark.get_shader_parameter("label_end"), Margin.ma_3 + row.title_button.text_width()))
+	row.set_title(title)
+	await settle()
+	assert(ink.mark.get_shader_parameter("label_end") > size.x)
+	ink._process(half + 0.001)
+	await settle()
+	assert(not is_instance_valid(ink) and not is_instance_valid(trail))
+	cleanup()
+	pass
+
+
+## Picking up from the delete button still allows a safe cancellation outside the lists.
+func cancel_ink_drag_from_delete_restores_the_row_test() -> void:
+	await build_sidebar()
+	var row := sidebar.session_rows[2]
+	var rect := row.get_global_rect()
+	await move_mouse(rect.get_center())
+	await move_mouse(row.delete_button.get_global_rect().get_center())
+	mouse_button(true)
+	await move_mouse(pointer - Vector2.DOWN * ControlSize.icon_sm, true)
+	var ink := sidebar.session_row_drag.ink
+	assert(stage.gui_is_dragging() and row.delete_button.disabled)
+	var trail := ink.trail
+	await move_mouse(sidebar.pinned_section.empty_target.get_global_rect().get_center(), true)
+	assert(row.get_parent() == sidebar.pinned_section.rows)
+	await move_mouse(sidebar.new_session_button.get_global_rect().get_center(), true)
+	sidebar._process(1.0)
+	assert(is_zero_approx(sidebar.edge_light_progress))
+	mouse_button(false)
+	await settle()
+	assert(not is_instance_valid(ink) and not is_instance_valid(trail) and not row.delete_button.disabled)
+	assert(row.get_global_rect() == rect and row.title_button.self_modulate.a == 1.0)
+	assert(AgentSessionManager.has_index(2) and not AgentSessionManager.is_pinned(2))
+	await move_mouse(rect.get_center())
+	assert(row.hovered and row.delete_button.visible)
 	cleanup()
 	pass
 
@@ -406,11 +759,11 @@ func drop_into_empty_section_preserves_unread_test() -> void:
 	mouse_button(false)
 	await settle()
 	assert(AgentSessionManager.is_pinned(1))
-	assert(row.unread_label.visible and AgentSessionManager.is_unread(1))
+	assert(row.unread and AgentSessionManager.is_unread(1))
 	assert(sidebar.pinned_section.count.text == "1" and sidebar.chats_section.count.text == "1")
 	# A real removal, unlike a move, must clear the indicator for all observers.
 	AgentSessionManager.delete_session(1)
-	assert(not row.unread_label.visible and not AgentSessionManager.has_index(1))
+	assert(not row.unread and not AgentSessionManager.has_index(1))
 	cleanup()
 	pass
 

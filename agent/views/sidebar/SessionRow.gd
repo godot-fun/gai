@@ -4,12 +4,17 @@ extends PanelContainer
 ## One full-width click and drag target. Only visible actions take space from the title.
 ## Selection, inline editing and the drag preview all keep the same text origin.
 
-const DRAG_GHOST_ALPHA := 0.96
-
 var session_id := 0
 var selected := false
-var hovered := false
+var pointer_inside := false
+## Keep drop targets active without flashing the close buttons as the pointer crosses rows.
+var hovered: bool:
+	get:
+		return pointer_inside and not (is_inside_tree() and get_viewport().gui_is_dragging())
 var running := false
+var unread: bool:
+	get:
+		return run_fx.state == SessionRowRunFx.State.UNREAD
 var selection_material: ShaderMaterial
 var hover_material: ShaderMaterial
 
@@ -17,7 +22,6 @@ var title_button: TitleButton
 var action_slot: MarginContainer
 var delete_button: Button
 var run_fx: SessionRowRunFx
-var unread_label: Label
 var rename_field: LineEdit
 
 
@@ -36,21 +40,15 @@ func build(p_session_id: int, title: String) -> void:
 	title_button.pressed.connect(AgentEvents.events.session_select_pressed.emit.bind(session_id))
 	add_child(title_button)
 
-	# The button underneath still takes clicks on the unread dot, waveform and empty slot.
+	# The title remains the click and drag target underneath the water and the bead.
 	action_slot = MarginContainer.new()
 	action_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	action_slot.size_flags_horizontal = Control.SIZE_SHRINK_END
 	action_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	add_child(action_slot)
-	run_fx = SessionRowRunFx.new()
+	run_fx = SessionRowRunFx.new(session_id)
+	run_fx.cleared.connect(refresh_appearance)
 	action_slot.add_child(run_fx)
-
-	unread_label = Label.new()
-	unread_label.text = "●"
-	unread_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	unread_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	unread_label.visible = false
-	action_slot.add_child(unread_label)
 
 	delete_button = DeleteButton.new()
 	delete_button.focus_mode = Control.FOCUS_NONE
@@ -69,7 +67,7 @@ func _draw() -> void:
 		# Both effects leave the title and action slot clear. The hover shader
 		# shades the existing panel, while selection draws its own rounded rim.
 		var box := title_button.get_theme_stylebox("normal")
-		var action := box.get_margin(SIDE_RIGHT) if delete_button.visible or running or unread_label.visible else 0.0
+		var action := box.get_margin(SIDE_RIGHT) if delete_button.visible or run_fx.visible else 0.0
 		paint.set_shader_parameter("rect_size", size)
 		paint.set_shader_parameter("label_end", box.get_margin(SIDE_LEFT) + title_button.text_width())
 		paint.set_shader_parameter("action", action)
@@ -99,11 +97,14 @@ func set_running(value: bool) -> void:
 
 
 func refresh_action_state() -> void:
-	var unread := not running and AgentSessionManager.is_unread(session_id)
-	if run_fx.visible == running and unread_label.visible == unread:
+	var state := SessionRowRunFx.State.IDLE
+	if running:
+		state = SessionRowRunFx.State.RUNNING
+	elif AgentSessionManager.is_unread(session_id):
+		state = SessionRowRunFx.State.UNREAD
+	if run_fx.state == state:
 		return
-	run_fx.set_running(running)
-	unread_label.visible = unread
+	run_fx.set_state(state)
 	refresh_appearance()
 	pass
 
@@ -112,6 +113,7 @@ func set_selected(value: bool) -> void:
 	if selected == value:
 		return
 	selected = value
+	run_fx.selected = value
 	refresh_appearance()
 	pass
 
@@ -119,12 +121,7 @@ func set_selected(value: bool) -> void:
 func apply_style() -> void:
 	custom_minimum_size.y = ControlSize.lg
 	add_theme_stylebox_override("title_veil", SessionSidebarTheme.title_veil())
-	action_slot.add_theme_constant_override("margin_right", Margin.ma_1)
 	run_fx.custom_minimum_size = ControlSize.square(ControlSize.sm)
-	run_fx.queue_redraw()
-	unread_label.custom_minimum_size = ControlSize.square(ControlSize.sm)
-	unread_label.add_theme_font_size_override("font_size", Typography.body_medium)
-	unread_label.add_theme_color_override("font_color", SessionSidebarTheme.accent())
 	SessionSidebarTheme.apply_delete(delete_button)
 	refresh_appearance()
 	pass
@@ -132,7 +129,8 @@ func apply_style() -> void:
 
 func refresh_appearance() -> void:
 	var editing := is_renaming()
-	delete_button.visible = hovered and not running and not unread_label.visible and not editing
+	action_slot.add_theme_constant_override("margin_right", 0 if run_fx.visible else Margin.ma_1)
+	delete_button.visible = hovered and not run_fx.visible and not editing
 	if editing:
 		material = null
 	elif selected:
@@ -156,14 +154,14 @@ func apply_locale() -> void:
 
 
 func on_mouse_entered() -> void:
-	hovered = true
+	pointer_inside = true
 	refresh_appearance()
 	pass
 
 
 ## Hiding a hovered child can drop the entire hover chain without another exit signal.
 func on_mouse_exited() -> void:
-	hovered = false
+	pointer_inside = false
 	# Hiding the button under the pointer inside its exit callback clears the next mouse target
 	# as well. Wait until the viewport has delivered the enter event to the neighboring row.
 	refresh_appearance.call_deferred()
@@ -265,11 +263,24 @@ func close_rename_field() -> void:
 # Drag & drop — the sidebar binds the drag callbacks (see SessionRowDrag)
 # ---------------------------------------------------------------------------
 
+## Leave the drop target and its layout in place. Only the floating sheet carries
+## the title, and the close button must never accept a click while invisible.
+func set_lifted(value: bool) -> void:
+	var opacity := 0.0 if value else 1.0
+	self_modulate.a = opacity
+	title_button.self_modulate.a = opacity
+	action_slot.modulate.a = opacity
+	delete_button.disabled = value
+	pass
+
+
 ## [constant Node.NOTIFICATION_DRAG_END] reaches every node, not only the dragged one, so the row
 ## reports its own end and the drag controller picks the one it is holding.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_DRAG_END:
 		AgentEvents.events.session_drag_ended.emit(session_id)
+	if pointer_inside and (what == NOTIFICATION_DRAG_BEGIN or what == NOTIFICATION_DRAG_END):
+		refresh_appearance.call_deferred()
 	pass
 
 
@@ -278,41 +289,6 @@ func bind_drag_forwarding(get_data: Callable, can_drop: Callable, drop: Callable
 	for host: Control in [self, title_button, delete_button]:
 		host.set_drag_forwarding(get_data, can_drop, drop)
 	pass
-
-
-## Floating copy of the row that follows the cursor until the mouse is released.
-func build_drag_preview() -> Control:
-	var row_size: Vector2 = size
-	if row_size.x < 1.0 or row_size.y < 1.0:
-		row_size = get_combined_minimum_size()
-
-	var preview: Control = Control.new()
-	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	preview.custom_minimum_size = row_size
-	preview.size = row_size
-	preview.modulate.a = DRAG_GHOST_ALPHA
-
-	var ghost: PanelContainer = PanelContainer.new()
-	ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ghost.size = row_size
-	ghost.add_theme_stylebox_override("panel", SessionSidebarTheme.drag_ghost())
-	preview.add_child(ghost)
-
-	var label := Label.new()
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.text = title_button.text
-	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	SessionSidebarTheme.copy_font(label, title_button)
-	label.add_theme_color_override("font_color", Colors.primary_text)
-	ghost.add_child(label)
-
-	# The engine moves `preview` to the cursor, so offset the ghost by the grab point — the cursor
-	# can already sit a few pixels outside the row once the drag starts.
-	var grab: Vector2 = get_local_mouse_position()
-	ghost.position = -Vector2(clampf(grab.x, 0.0, row_size.x), clampf(grab.y, 0.0, row_size.y))
-	return preview
 
 
 ## Construct the bin at the current UI scale so its strokes stay sharp at fractional sizes.

@@ -7,11 +7,13 @@ extends RefCounted
 ## cursor, so a drop lands where the row already sits. A drag that ends without a drop puts the row
 ## back where it was picked up.
 
-## Alpha of the row while it is in flight — the preview under the cursor is what the mouse carries.
-const DRAGGED_ALPHA: float = 0.45
+const DragInk := preload("res://agent/views/sidebar/SessionDragInk.gd")
+
+var ink: DragInk
 
 var pinned_list: VBoxContainer
 var unpinned_list: VBoxContainer
+var backdrop: Control
 
 ## Row in flight. Null while idle; the mouse press that picked it up also arrives as a click on the
 ## row, so the sidebar asks this to tell a drag apart from a click.
@@ -21,9 +23,10 @@ var origin_list: VBoxContainer
 var origin_index: int = 0
 
 
-func setup(p_pinned_list: VBoxContainer, p_unpinned_list: VBoxContainer) -> void:
+func setup(p_pinned_list: VBoxContainer, p_unpinned_list: VBoxContainer, p_backdrop: Control) -> void:
 	pinned_list = p_pinned_list
 	unpinned_list = p_unpinned_list
+	backdrop = p_backdrop
 	AgentEvents.events.session_drag_ended.connect(end_drag)
 	pass
 
@@ -53,8 +56,8 @@ func get_row_drag_data(_at_position: Vector2, row: SessionRow) -> Variant:
 	# While the row is being renamed the drag must not steal the click and move it away.
 	if row == null or row.is_renaming():
 		return null
-	row.set_drag_preview(row.build_drag_preview())
 	begin_drag(row)
+	row.set_drag_preview(ink.build_preview(backdrop))
 	return row.session_id
 
 
@@ -66,7 +69,10 @@ func begin_drag(row: SessionRow) -> void:
 	dragged_row = row
 	origin_list = row.get_parent() as VBoxContainer
 	origin_index = row.get_index()
-	row.modulate.a = DRAGGED_ALPHA
+	if is_instance_valid(ink):
+		ink.dismiss()
+	ink = DragInk.new()
+	ink.attach(row)
 	pass
 
 
@@ -124,7 +130,7 @@ func commit_drop() -> bool:
 		AgentSessionManager.transfer_session_index(row.session_id, to_pinned, to_index)
 	elif to_index != origin_index:
 		AgentSessionManager.move_index_in_list(row.session_id, to_index, to_pinned)
-	clear_drag()
+	clear_drag(true)
 	return true
 
 
@@ -141,7 +147,7 @@ func end_drag(session_id: int = 0) -> void:
 	pass
 
 
-func clear_drag() -> void:
-	dragged_row.modulate.a = 1.0
+func clear_drag(landed: bool = false) -> void:
+	ink.finish(landed)
 	dragged_row = null
 	pass

@@ -27,11 +27,6 @@ static func accent() -> Color:
 	return color
 
 
-static func marker() -> StyleBox:
-	return StyleBoxCache.get_shared(&"session_row_marker", func() -> StyleBoxFlat:
-		return StyleBoxHelper.create_style_box_flat(accent(), ControlSize.radius_xs))
-
-
 static func title_veil() -> StyleBox:
 	return StyleBoxCache.get_shared(&"session_title_veil", func() -> StyleBoxFlat:
 		var style := StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT, ControlSize.radius_lg)
@@ -60,12 +55,12 @@ static func title_box(right: int) -> StyleBoxFlat:
 ## Only the right inset changes when a status or action appears.
 static func apply_title(item: SessionRow) -> void:
 	var button := item.title_button
-	var emphasized := item.selected or item.unread_label.visible
+	var emphasized := item.selected or item.unread
 	var box: StyleBoxFlat
-	if item.delete_button.visible or item.running:
+	if item.delete_button.visible:
 		box = StyleBoxCache.get_shared(&"session_row_action", title_box.bind(ControlSize.sm + Margin.ma_2))
-	elif item.unread_label.visible:
-		box = StyleBoxCache.get_shared(&"session_row_unread", title_box.bind(Margin.ma_7))
+	elif item.run_fx.visible:
+		box = StyleBoxCache.get_shared(&"session_row_status", title_box.bind(ControlSize.sm))
 	else:
 		box = StyleBoxCache.get_shared(&"session_row_title", title_box.bind(Margin.ma_3))
 	ButtonStyle.apply_style(button, box, box, box, box, box, box)
@@ -96,15 +91,6 @@ static func apply_delete(button: Button) -> void:
 	ButtonStyle.apply_style(button, clear, hover, pressed, clear, clear, pressed)
 	ButtonStyle.apply_font_colors(button, Colors.secondary_text, Colors.error, Colors.error)
 	pass
-
-
-static func drag_ghost() -> StyleBoxFlat:
-	var style := StyleBoxHelper.create_style_box_flat(Colors.chrome_surface.lerp(accent(), 0.12),
-			ControlSize.radius_lg, Margin.ma_3, 0, Color(accent(), 0.55), ControlSize.border_xs)
-	style.shadow_color = Color(Color.BLACK, 0.32 if ThemeColor.is_dark_theme() else 0.16)
-	style.shadow_size = Margin.ma_2
-	style.shadow_offset = Vector2(0, Margin.ma_1)
-	return style
 
 
 static func apply_rename_field(edit: LineEdit, title_button: Button) -> void:

@@ -7,15 +7,23 @@ extends PanelContainer
 ## session remains one click away even at the bottom of a workspace with lots of chats.
 
 const LANDSCAPE := preload("res://agent/views/sidebar/landscape.gdshader")
+const WIND_TRAIL := preload("res://agent/views/sidebar/wind_trail.gdshader")
 const SECTION_RULE := preload("res://agent/views/sidebar/section_rule.gdshader")
 const SELECTION := preload("res://agent/views/sidebar/selection.gdshader")
+const SESSION_FLOW := preload("res://agent/views/sidebar/session_flow.gdshader")
 const HOVER := preload("res://agent/views/sidebar/hover.gdshader")
+const ScrollEffect := preload("res://agent/views/sidebar/SessionScrollEffect.gd")
 const LANDSCAPE_CYCLE_SECONDS := 180.0
+const WIND_STARTS := [1.5, 34.5, 73.5, 108.0, 145.5]
+const WIND_DURATION := 7.0
 const SELECTION_SECONDS := 0.76
+const DEW_REST_SECONDS := 2.25
+const DEW_GLINT_SECONDS := 1.36
 const EDGE_LIGHT_FADE_OUT_SECONDS := 0.8
 const EDGE_LIGHT_FADE_IN_SECONDS := 1.2
 
 @onready var landscape: ColorRect = $Landscape
+@onready var wind_trail: ColorRect = $Landscape/WindTrail
 @onready var column: VBoxContainer = $SidebarVBox
 @onready var actions: MarginContainer = $SidebarVBox/Actions
 @onready var new_session_button: NewSessionButton = $SidebarVBox/Actions/NewSessionButton
@@ -29,13 +37,21 @@ var session_rows: Dictionary[int, SessionRow] = {}
 var session_row_drag := SessionRowDrag.new()
 var selected_row: SessionRow
 var landscape_material := ShaderMaterial.new()
+var wind_material := ShaderMaterial.new()
+var wind_layers: Array[ShaderMaterial] = []
 var rule_material := ShaderMaterial.new()
+var scroll_material := ScrollEffect.new()
 var selection_material := ShaderMaterial.new()
+var flow_material := ShaderMaterial.new()
 var hover_material := ShaderMaterial.new()
 var hover_seconds := 0.0
 var selection_progress := 1.0
 var landscape_phase := 0.0
+var wind_seconds := -1.0
 var edge_light_progress := 1.0
+var dew_target: SessionRowRunFx
+var dew_index := 0
+var dew_age := 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -50,9 +66,15 @@ func _ready() -> void:
 ## Called after the app has resolved the locale, UI scale and theme.
 func setup() -> void:
 	landscape_material.shader = LANDSCAPE
+	wind_material.shader = WIND_TRAIL
 	rule_material.shader = SECTION_RULE
 	selection_material.shader = SELECTION
+	flow_material.shader = SESSION_FLOW
 	hover_material.shader = HOVER
+	wind_layers = [new_session_button.sky, rule_material, landscape_material, wind_material]
+	wind_trail.material = wind_material
+	scroll_material.setup(session_list_scroll.get_v_scroll_bar())
+	scroll_material.grip_changed.connect(on_scroll_grip_changed)
 	set_edge_light(edge_light_progress)
 	landscape.material = landscape_material
 	landscape.resized.connect(update_landscape)
@@ -62,7 +84,7 @@ func setup() -> void:
 	new_session_button.glint_moved.connect(on_glint_moved)
 	on_glint_moved(0.0)
 
-	session_row_drag.setup(pinned_section.rows, chats_section.rows)
+	session_row_drag.setup(pinned_section.rows, chats_section.rows, landscape)
 	pinned_section.setup(session_row_drag, rule_material)
 	chats_section.setup(session_row_drag, rule_material)
 
@@ -97,15 +119,76 @@ func setup() -> void:
 ## Pause it together with the hidden sidebar and resume in place.
 func _process(delta: float) -> void:
 	landscape_phase = fposmod(landscape_phase + delta * TAU / LANDSCAPE_CYCLE_SECONDS, TAU)
-	landscape_material.set_shader_parameter("phase", landscape_phase)
-	rule_material.set_shader_parameter("phase", landscape_phase)
-	new_session_button.sky.set_shader_parameter("phase", landscape_phase)
+	for layer in wind_layers:
+		layer.set_shader_parameter("phase", landscape_phase)
 	if selected_row != null:
 		selection_material.set_shader_parameter("phase", landscape_phase)
 		if selection_progress < 1.0:
 			selection_progress = minf(1.0, selection_progress + delta / SELECTION_SECONDS)
 			selection_material.set_shader_parameter("arrival", selection_progress)
 	update_edge_light(delta)
+	update_dew_glint(delta)
+	update_wind()
+	pass
+
+
+## Only one resting bead catches the light. Negative age is quiet time.
+## Finish a pass under the pointer's fade, then wait until reading is over.
+func update_dew_glint(delta: float) -> void:
+	if dew_age <= 0.0 and edge_light_progress < 1.0:
+		return
+	dew_age += delta
+	if dew_age < 0.0:
+		return
+	var bounds := session_list_scroll.get_global_rect()
+	if is_instance_valid(dew_target):
+		if dew_age < DEW_GLINT_SECONDS and can_catch_light(dew_target, bounds):
+			dew_target.set_instance_shader_parameter(&"dew_glint", dew_age / DEW_GLINT_SECONDS)
+			return
+		dew_target.set_instance_shader_parameter(&"dew_glint", 0.0)
+		dew_target = null
+		if dew_age >= DEW_GLINT_SECONDS:
+			dew_age = -5.2 - 1.35 * sin(5.0 * landscape_phase)
+			return
+	dew_target = next_visible_dew(bounds)
+	dew_age = -DEW_REST_SECONDS
+	pass
+
+
+func can_catch_light(mark: SessionRowRunFx, bounds: Rect2) -> bool:
+	if mark.state != SessionRowRunFx.State.UNREAD or mark.progress < 1.0:
+		return false
+	return mark.is_visible_in_tree() and bounds.encloses(mark.get_global_rect())
+
+
+## Look for the next bead only between sweeps. Resting rows never need their own clocks.
+func next_visible_dew(bounds: Rect2) -> SessionRowRunFx:
+	var beads: Array[SessionRowRunFx] = []
+	for id: int in session_rows:
+		var mark := session_rows[id].run_fx
+		if can_catch_light(mark, bounds):
+			beads.append(mark)
+	if beads.is_empty():
+		return null
+	var bead := beads[dew_index % beads.size()]
+	dew_index += 1
+	return bead
+
+
+## Space gusts unevenly on the landscape clock so each keeps its own pace.
+func update_wind() -> void:
+	var seconds := landscape_phase * LANDSCAPE_CYCLE_SECONDS / TAU
+	var age := -1.0
+	for start: float in WIND_STARTS:
+		if seconds >= start and seconds < start + WIND_DURATION:
+			age = seconds - start
+			break
+	if age == wind_seconds:
+		return
+	wind_seconds = age
+	wind_trail.visible = age >= 0.0 and edge_light_progress > 0.0
+	for layer in wind_layers:
+		layer.set_shader_parameter("wind_seconds", age)
 	pass
 
 
@@ -121,7 +204,9 @@ func begin_row_hover() -> void:
 ## while keeping the current conversation easy to identify.
 func update_edge_light(delta: float) -> void:
 	var hovered := get_viewport().gui_get_hovered_control()
-	var reading := hovered != null and (hovered == session_list_scroll or session_list_scroll.is_ancestor_of(hovered))
+	scroll_material.advance(delta, hovered == scroll_material.bar)
+	var over_list := hovered != null and (hovered == session_list_scroll or session_list_scroll.is_ancestor_of(hovered))
+	var reading := over_list or scroll_material.held or session_row_drag.dragged_row != null
 	if reading:
 		hover_seconds += delta
 		hover_material.set_shader_parameter("seconds", hover_seconds)
@@ -134,8 +219,16 @@ func update_edge_light(delta: float) -> void:
 
 
 func set_edge_light(opacity: float) -> void:
-	landscape_material.set_shader_parameter("edge_light_opacity", opacity)
-	rule_material.set_shader_parameter("edge_light_opacity", opacity)
+	flow_material.set_shader_parameter("edge_light_opacity", opacity)
+	for layer in wind_layers:
+		layer.set_shader_parameter("edge_light_opacity", opacity)
+	pass
+
+
+## Don't reveal a delete button or shorten a title if the pointer strays across rows
+## while the scrollbar has mouse capture.
+func on_scroll_grip_changed(active: bool) -> void:
+	gutter.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED if active else Control.MOUSE_BEHAVIOR_INHERITED
 	pass
 
 
@@ -171,8 +264,10 @@ func on_compaction_end(session_id: int, _success: bool) -> void:
 ## A finished run is watched only while the session is the open one and the window is in front —
 ## in the background the result went unseen, so the flag stays until [method on_window_focus_entered].
 func mark_session_finished(session_id: int, window_focused: bool) -> void:
-	refresh_item(session_id)
+	# Publish the result before lowering the running flag so the current
+	# flows straight into the unread bead without passing through idle.
 	set_row_unread(session_id, not (window_focused and AgentSessionManager.is_active(session_id)))
+	refresh_item(session_id)
 	pass
 
 
@@ -198,6 +293,17 @@ func update_landscape() -> void:
 	landscape_material.set_shader_parameter("list_top", list_top)
 	landscape_material.set_shader_parameter("list_end", list_end)
 	landscape_material.set_shader_parameter("span", span)
+
+	# A full list leaves just the outer gutter and the title's own padding.
+	# Only extend the wind over the mountains when there is sky below the last row.
+	var width := 2.0 * Margin.ma_3
+	if list_end < landscape.size.y:
+		width += ceilf(span * 0.26)
+	wind_trail.position = Vector2(landscape.size.x - width, list_top)
+	wind_trail.size = Vector2(width, maxf(0.0, landscape.size.y - list_top))
+	wind_material.set_shader_parameter("rect_size", wind_trail.size)
+	wind_material.set_shader_parameter("list_height", list_end - list_top)
+	wind_material.set_shader_parameter("span", span)
 	set_process(landscape.is_visible_in_tree() and landscape.size.x > 0.0 and landscape.size.y > 0.0)
 	pass
 
@@ -209,8 +315,10 @@ func apply_theme() -> void:
 	var accent := SessionSidebarTheme.accent()
 	var mineral := SessionSidebarTheme.mineral()
 	landscape_material.set_shader_parameter("surface", surface)
+	wind_material.set_shader_parameter("gutter", float(Margin.ma_3))
 	selection_material.set_shader_parameter("surface", surface)
-	for paint: ShaderMaterial in [landscape_material, rule_material, selection_material, hover_material]:
+	for paint: ShaderMaterial in [landscape_material, wind_material, rule_material, scroll_material,
+			selection_material, hover_material, flow_material]:
 		paint.set_shader_parameter("accent", accent)
 		paint.set_shader_parameter("mineral", mineral)
 		paint.set_shader_parameter("night", ThemeColor.is_dark_theme())
@@ -224,8 +332,7 @@ func apply_theme() -> void:
 
 	# Reserve the thumb in the right gutter so the row edges never shift when scrolling kicks in.
 	var bar := session_list_scroll.get_v_scroll_bar()
-	ScrollBarStyle.apply_custom(bar, ScrollBarStyle.Thickness.LG, Color(Colors.secondary_text, 0.35),
-			Colors.secondary_text, SessionSidebarTheme.accent(), true)
+	ScrollBarStyle.apply_custom(bar, ScrollBarStyle.Thickness.LG, Color.WHITE, Color.WHITE, Color.WHITE, true)
 	gutter.add_theme_constant_override("margin_left", Margin.ma_3)
 	gutter.add_theme_constant_override("margin_right", Margin.ma_3 - ceili(bar.get_combined_minimum_size().x))
 	gutter.add_theme_constant_override("margin_bottom", Margin.ma_3)
@@ -331,6 +438,7 @@ func append_row(session_id: int, title: String, pinned: bool) -> void:
 	row.hover_material = hover_material
 	row.mouse_entered.connect(begin_row_hover)
 	row.build(session_id, title)
+	row.run_fx.material = flow_material
 	session_row_drag.list_for_pinned(pinned).add_child(row)
 	# Registered before the refresh: refresh looks rows up by session id.
 	session_rows[session_id] = row
@@ -355,6 +463,9 @@ func remove_row(session_id: int) -> void:
 
 func clear() -> void:
 	session_row_drag.end_drag()
+	dew_target = null
+	dew_index = 0
+	dew_age = 0.0
 	selected_row = null
 	for list: VBoxContainer in [pinned_section.rows, chats_section.rows]:
 		for child in list.get_children():

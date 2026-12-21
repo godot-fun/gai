@@ -7,14 +7,16 @@ enum Mode { IDLE, READY, RUNNING, STOP }
 enum Ending { NONE, CHEER, PUZZLED, BLINK, RETURN }
 
 const EFFECT := preload("res://agent/views/input/SendButtonEffect.gdshader")
-const Constellations := preload("res://agent/views/input/SendConstellations.gd")
 ## Shared with the collapsed context ring, in fractions of the button's width.
 const DISC_RADIUS := 0.47
 const FLY_OUT_SECONDS := 1.52
 const TRAIL_HOLD_SECONDS := 1.20
-# The release travels to the edge in the first half. The last stars fade in the second.
-const TRAIL_FADE_SECONDS := 3.84
+const TRAIL_FADE_SECONDS := 5.76
 const FLIGHT_SECONDS := FLY_OUT_SECONDS + TRAIL_HOLD_SECONDS + TRAIL_FADE_SECONDS
+# Reserve room on both sides of the diagonal for three staggered birds.
+const MIN_FLOCK_ROOM := 8.0
+const FLOCK_CHANCE := 0.18
+const RETURN_SECONDS := 2.80
 const POSE_SECONDS := 0.21
 const SPEECH_HOLD := 0.32
 const LONG_RUN_MS := 12000
@@ -22,7 +24,7 @@ const END_SECONDS := {
 	Ending.CHEER: 0.88,
 	Ending.PUZZLED: 1.18,
 	Ending.BLINK: 0.52,
-	Ending.RETURN: 2.80,
+	Ending.RETURN: RETURN_SECONDS,
 }
 
 var queue_badge := Label.new()
@@ -45,16 +47,15 @@ var speech := 0.0
 var elapsed := 0.0
 var greeting_left := 0.0
 var return_at_ms := 0
-var success_streak := 0
 var ending := Ending.NONE
-var ending_progress := 1.0
+var ending_elapsed := 0.0
 var thinking_left := 0.0
 var tool_count := 0
 var activity := Vector3.ZERO
 var stretch_in := 0.0
-var dust_cursor := Vector2.INF
-var dust_pointer := Vector2.INF
-var dust_velocity := Vector2.ZERO
+var mist_cursor := Vector2.INF
+var mist_pointer := Vector2.INF
+var mist_velocity := Vector2.ZERO
 var random := RandomNumberGenerator.new()
 
 
@@ -101,6 +102,7 @@ func apply_theme() -> void:
 	# Keep the visor lit even for very dark custom accents.
 	accent.v = maxf(accent.v, 0.68)
 	paint.set_shader_parameter("accent", accent)
+	paint.set_shader_parameter("mineral", SessionSidebarTheme.mineral())
 	paint.set_shader_parameter("stop_color", Colors.error)
 	paint.set_shader_parameter("light_theme", ThemeColor.is_light_theme())
 	queue_badge.offset_left = ControlSize.radius_xs
@@ -123,7 +125,6 @@ func show_mode(next: Mode, active_session_id: int) -> void:
 		session_id = active_session_id
 		set_flight(1.0)
 		return_at_ms = 0
-		success_streak = 0
 		reset_activity()
 		transition = 1.0
 		elapsed = 0.0
@@ -139,15 +140,14 @@ func show_mode(next: Mode, active_session_id: int) -> void:
 
 func launch() -> void:
 	clear_ending()
-	var stars := []
-	if random.randf() < Constellations.CHANCE:
-		stars = Constellations.select(random.randf(), Time.get_datetime_dict_from_system(), success_streak)
-	Constellations.apply(paint, stars)
 	# Latch the same controls the shader used for the visible plane. Pointer motion
 	# and the button's release spring must not steer the plane after takeoff.
 	var press: float = paint.get_shader_parameter("press")
 	paint.set_shader_parameter("launch_controls", Vector4(pointer.x, pointer.y, smoothstep(0.0, 1.0, hover), press))
 	set_flight(0.0)
+	# Pick once at takeoff. Resizing or refreshing the queue never rolls again.
+	var room := minf(flight_bounds.x, flight_bounds.y) > MIN_FLOCK_ROOM
+	paint.set_shader_parameter("show_birds", room and random.randf() < FLOCK_CHANCE)
 	set_process(true)
 	pass
 
@@ -179,7 +179,6 @@ func finish_run(message: String, can_celebrate: bool) -> void:
 	var long_run := Time.get_ticks_msec() >= return_at_ms
 	return_at_ms = 0
 	reset_activity()
-	success_streak = success_streak + 1 if message.is_empty() else 0
 	if mode != Mode.IDLE:
 		return
 	if VisualEffect.is_user_stop(message):
@@ -192,7 +191,7 @@ func finish_run(message: String, can_celebrate: bool) -> void:
 		ending = Ending.RETURN
 	else:
 		ending = Ending.CHEER
-	ending_progress = 0.0
+	ending_elapsed = 0.0
 	set_process(true)
 	advance_ending(0.0)
 	pass
@@ -202,7 +201,7 @@ func clear_ending() -> void:
 	if ending == Ending.NONE:
 		return
 	ending = Ending.NONE
-	ending_progress = 1.0
+	ending_elapsed = 0.0
 	paint.set_shader_parameter("reaction", Vector4.ZERO)
 	paint.set_shader_parameter("home", 1.0)
 	pass
@@ -210,8 +209,8 @@ func clear_ending() -> void:
 
 ## The real button is already idle. Only the passive artwork lingers.
 func advance_ending(delta: float) -> void:
-	ending_progress = minf(1.0, ending_progress + delta / END_SECONDS[ending])
-	var t := ending_progress
+	ending_elapsed += delta
+	var t := minf(1.0, ending_elapsed / END_SECONDS[ending])
 	if t >= 1.0:
 		clear_ending()
 		return
@@ -222,7 +221,7 @@ func advance_ending(delta: float) -> void:
 			sync_flight_bounds()
 			paint.set_shader_parameter("home", t)
 			response.x = 1.0 - smoothstep(0.69, 0.84, t)
-			response.y = smoothstep(0.43, 0.62, t) * response.x
+			response.y = smoothstep(0.43, 0.62, t)
 		Ending.CHEER:
 			response.y = smoothstep(0.0, 0.25, t) * weight
 		Ending.PUZZLED:
@@ -241,6 +240,10 @@ func sync_flight_bounds() -> void:
 		return
 	var viewport := get_global_transform_with_canvas().affine_inverse() * get_viewport_rect()
 	var center := size * 0.5
+	# The wrap can move before its container places the button. Keep the last
+	# visible bounds so an intermediate layout cannot collapse a flight.
+	if not viewport.has_point(center):
+		return
 	var bounds := Vector2(viewport.end.x - center.x, center.y - viewport.position.y) / radius
 	if not flight_bounds.is_equal_approx(bounds):
 		flight_bounds = bounds
@@ -252,18 +255,22 @@ func set_flight(value: float) -> void:
 	flight = value
 	if flight < 1.0:
 		sync_flight_bounds()
-	# The pilot and glint react to the exit immediately. The whole trail lingers.
+	else:
+		paint.set_shader_parameter("show_birds", false)
+	# The ink stays connected to the button during the hold.
 	var seconds := flight * FLIGHT_SECONDS
 	var after_exit := maxf(0.0, seconds - FLY_OUT_SECONDS)
-	var scattering := flight < 1.0 and after_exit >= TRAIL_HOLD_SECONDS
+	var fade_time := after_exit - TRAIL_HOLD_SECONDS
+	var scattering := flight < 1.0 and fade_time >= 0.0
 	if scattering != is_processing_input():
 		set_process_input(scattering)
-		dust_cursor = get_viewport().get_mouse_position() if scattering else Vector2.INF
-		dust_pointer = Vector2.INF
-		dust_velocity = Vector2.ZERO
+		reset_wind()
+		if scattering:
+			mist_cursor = get_viewport().get_mouse_position()
+	paint.set_shader_parameter("flight_time", seconds)
 	paint.set_shader_parameter("travel", minf(1.0, seconds / FLY_OUT_SECONDS))
 	paint.set_shader_parameter("after_exit", after_exit)
-	paint.set_shader_parameter("dissolve", clampf((after_exit - TRAIL_HOLD_SECONDS) / TRAIL_FADE_SECONDS, 0.0, 1.0))
+	paint.set_shader_parameter("dissolve", clampf(fade_time / TRAIL_FADE_SECONDS, 0.0, 1.0))
 	# Let the plane clear the corner before revealing remaining queued messages.
 	queue_badge.modulate.a = smoothstep(0.52, 0.80, seconds)
 	pass
@@ -347,30 +354,39 @@ func advance_pilot(delta: float) -> void:
 ## without handling any events or putting a mouse target over the chat.
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
-		dust_cursor = event.position
+		mist_cursor = event.position
 	pass
 
 
 func _notification(what: int) -> void:
-	if what in [NOTIFICATION_WM_MOUSE_EXIT, NOTIFICATION_APPLICATION_FOCUS_OUT] and dust_cursor.is_finite():
-		dust_cursor = Vector2.INF
-		dust_pointer = Vector2.INF
-		dust_velocity = Vector2.ZERO
-		paint.set_shader_parameter("stir", Vector4(-1000.0, -1000.0, 0.0, 0.0))
+	if what in [NOTIFICATION_WM_MOUSE_EXIT, NOTIFICATION_APPLICATION_FOCUS_OUT] and mist_cursor.is_finite():
+		reset_wind()
 	pass
 
 
-func update_stardust(local_mouse: Vector2, delta: float) -> void:
+func reset_wind() -> void:
+	mist_cursor = Vector2.INF
+	mist_pointer = Vector2.INF
+	mist_velocity = Vector2.ZERO
+	paint.set_shader_parameter("stir", Vector4.ZERO)
+	pass
+
+
+func update_wind(local_mouse: Vector2, delta: float) -> void:
 	var radius := size.x * DISC_RADIUS
 	if radius <= 0.0 or delta <= 0.0:
 		return
 	var point := (local_mouse - size * 0.5) / radius
 	var velocity := Vector2.ZERO
-	if dust_pointer.is_finite():
-		velocity = ((point - dust_pointer) / (delta * 26.0)).limit_length()
-	dust_pointer = point
-	dust_velocity = dust_velocity.lerp(velocity, 1.0 - exp(-delta * 13.0))
-	paint.set_shader_parameter("stir", Vector4(point.x, point.y, dust_velocity.x, dust_velocity.y))
+	if mist_pointer.is_finite():
+		if point == mist_pointer and mist_velocity == Vector2.ZERO:
+			return
+		velocity = ((point - mist_pointer) / (delta * 26.0)).limit_length()
+	mist_pointer = point
+	mist_velocity = mist_velocity.lerp(velocity, 1.0 - exp(-delta * 13.0))
+	if mist_velocity.length_squared() < 0.00001:
+		mist_velocity = Vector2.ZERO
+	paint.set_shader_parameter("stir", Vector4(point.x, point.y, mist_velocity.x, mist_velocity.y))
 	pass
 
 
@@ -388,8 +404,8 @@ func advance(delta: float) -> void:
 		paint.set_shader_parameter("pose", pose)
 	if flight < 1.0:
 		set_flight(minf(1.0, flight + delta / FLIGHT_SECONDS))
-		if dust_cursor.is_finite():
-			update_stardust(get_global_transform_with_canvas().affine_inverse() * dust_cursor, delta)
+		if mist_cursor.is_finite():
+			update_wind(get_global_transform_with_canvas().affine_inverse() * mist_cursor, delta)
 	if hover != float(hovered):
 		hover = move_toward(hover, float(hovered), delta / 0.18)
 		paint.set_shader_parameter("hover", smoothstep(0.0, 1.0, hover))
@@ -399,6 +415,7 @@ func advance(delta: float) -> void:
 
 	if mode == Mode.RUNNING or pose.y > 0.0 or ending != Ending.NONE:
 		advance_pilot(delta)
-	elif transition == 1.0 and flight == 1.0 and hover == float(hovered) and pointer == pointer_target:
-		set_process(false)
+	elif transition == 1.0 and flight == 1.0:
+		if hover == float(hovered) and pointer == pointer_target:
+			set_process(false)
 	pass
