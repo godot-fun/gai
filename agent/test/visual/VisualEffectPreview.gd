@@ -48,11 +48,6 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 			{"type": VisualControl.Type.GALAXY, "label": "Galaxy"},
 			{"type": VisualControl.Type.SOLAR_SYSTEM, "label": "Solar System"},
 			{"type": VisualControl.Type.SHELLS, "label": "Shells"},
-		],
-	},
-	{
-		"title": "Nature",
-		"effects": [
 			{"type": VisualControl.Type.PILLARS, "label": "Pillars"},
 		],
 	},

@@ -41,7 +41,6 @@ enum Type {
 	GALAXY,
 	SOLAR_SYSTEM,
 	SHELLS,
-	# Nature
 	PILLARS,
 	# Geometry
 	BLACK_RUBIKS_CUBE,
