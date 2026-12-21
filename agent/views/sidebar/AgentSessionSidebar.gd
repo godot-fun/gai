@@ -7,7 +7,12 @@ extends PanelContainer
 ## session remains one click away even at the bottom of a workspace with lots of chats.
 
 const LANDSCAPE := preload("res://agent/views/sidebar/landscape.gdshader")
+const SELECTION := preload("res://agent/views/sidebar/selection.gdshader")
+const HOVER := preload("res://agent/views/sidebar/hover.gdshader")
 const LANDSCAPE_CYCLE_SECONDS := 180.0
+const SELECTION_SECONDS := 0.76
+const EDGE_LIGHT_FADE_OUT_SECONDS := 0.8
+const EDGE_LIGHT_FADE_IN_SECONDS := 1.2
 
 @onready var landscape: ColorRect = $Landscape
 @onready var column: VBoxContainer = $SidebarVBox
@@ -21,8 +26,14 @@ const LANDSCAPE_CYCLE_SECONDS := 180.0
 
 var session_rows: Dictionary[int, SessionRow] = {}
 var session_row_drag := SessionRowDrag.new()
+var selected_row: SessionRow
 var landscape_material := ShaderMaterial.new()
+var selection_material := ShaderMaterial.new()
+var hover_material := ShaderMaterial.new()
+var hover_seconds := 0.0
+var selection_progress := 1.0
 var landscape_phase := 0.0
+var edge_light_progress := 1.0
 
 
 # ---------------------------------------------------------------------------
@@ -37,6 +48,9 @@ func _ready() -> void:
 ## Called after the app has resolved the locale, UI scale and theme.
 func setup() -> void:
 	landscape_material.shader = LANDSCAPE
+	selection_material.shader = SELECTION
+	hover_material.shader = HOVER
+	set_edge_light(edge_light_progress)
 	landscape.material = landscape_material
 	landscape.resized.connect(update_landscape)
 	landscape.visibility_changed.connect(update_landscape)
@@ -76,12 +90,47 @@ func setup() -> void:
 	pass
 
 
-## One clock keeps the wind and light moving in both skies, even with a full list and
+## One clock keeps the skies and the selected row moving, even with a full list and
 ## no pointer events. Pause it together with the hidden sidebar and resume in place.
 func _process(delta: float) -> void:
 	landscape_phase = fposmod(landscape_phase + delta * TAU / LANDSCAPE_CYCLE_SECONDS, TAU)
 	landscape_material.set_shader_parameter("phase", landscape_phase)
 	new_session_button.sky.set_shader_parameter("phase", landscape_phase)
+	if selected_row != null:
+		selection_material.set_shader_parameter("phase", landscape_phase)
+		if selection_progress < 1.0:
+			selection_progress = minf(1.0, selection_progress + delta / SELECTION_SECONDS)
+			selection_material.set_shader_parameter("arrival", selection_progress)
+	update_edge_light(delta)
+	pass
+
+
+## A single ripple follows the pointer. A new row starts at rest, even when the
+## surrounding landscape has already faded out.
+func begin_row_hover() -> void:
+	hover_seconds = 0.0
+	hover_material.set_shader_parameter("seconds", hover_seconds)
+	pass
+
+
+## Rows and the scrollbar share a hover target. Fade only the landscape so the
+## current conversation stays easy to identify while browsing the list.
+func update_edge_light(delta: float) -> void:
+	var hovered := get_viewport().gui_get_hovered_control()
+	var reading := hovered != null and (hovered == session_list_scroll or session_list_scroll.is_ancestor_of(hovered))
+	if reading:
+		hover_seconds += delta
+		hover_material.set_shader_parameter("seconds", hover_seconds)
+	var target := 0.0 if reading else 1.0
+	if edge_light_progress != target:
+		var duration := EDGE_LIGHT_FADE_OUT_SECONDS if reading else EDGE_LIGHT_FADE_IN_SECONDS
+		edge_light_progress = move_toward(edge_light_progress, target, delta / duration)
+		set_edge_light(smoothstep(0.0, 1.0, edge_light_progress))
+	pass
+
+
+func set_edge_light(opacity: float) -> void:
+	landscape_material.set_shader_parameter("edge_light_opacity", opacity)
 	pass
 
 
@@ -137,9 +186,11 @@ func on_workspace_changed(_path: String) -> void:
 ## Only unused space shows the painting at full contrast. Measure the list before its scroll
 ## offset so scrolling a long history never moves the mountains behind the text.
 func update_landscape() -> void:
-	var list_end := session_list_scroll.position.y + minf(session_list.size.y, session_list_scroll.size.y)
+	var list_top := session_list_scroll.position.y
+	var list_end := list_top + minf(session_list.size.y, session_list_scroll.size.y)
 	var span := maxf(1.0, minf(landscape.size.x, landscape.size.y * 0.93))
 	landscape_material.set_shader_parameter("rect_size", landscape.size)
+	landscape_material.set_shader_parameter("list_top", list_top)
 	landscape_material.set_shader_parameter("list_end", list_end)
 	landscape_material.set_shader_parameter("span", span)
 	set_process(landscape.is_visible_in_tree() and landscape.size.x > 0.0 and landscape.size.y > 0.0)
@@ -149,10 +200,16 @@ func update_landscape() -> void:
 func apply_theme() -> void:
 	theme = SessionSidebarTheme.tooltip_theme()
 	add_theme_stylebox_override("panel", StyleBoxCache.empty)
-	landscape_material.set_shader_parameter("surface", SessionSidebarTheme.surface())
-	landscape_material.set_shader_parameter("accent", SessionSidebarTheme.accent())
-	landscape_material.set_shader_parameter("mineral", SessionSidebarTheme.mineral())
-	landscape_material.set_shader_parameter("night", ThemeColor.is_dark_theme())
+	var surface := SessionSidebarTheme.surface()
+	var accent := SessionSidebarTheme.accent()
+	var mineral := SessionSidebarTheme.mineral()
+	landscape_material.set_shader_parameter("surface", surface)
+	selection_material.set_shader_parameter("surface", surface)
+	for paint: ShaderMaterial in [landscape_material, selection_material, hover_material]:
+		paint.set_shader_parameter("accent", accent)
+		paint.set_shader_parameter("mineral", mineral)
+		paint.set_shader_parameter("night", ThemeColor.is_dark_theme())
+	selection_material.set_shader_parameter("radius", float(ControlSize.radius_lg))
 	update_landscape()
 	column.add_theme_constant_override("separation", Margin.ma_4)
 	actions.add_theme_constant_override("margin_top", Margin.ma_4)
@@ -214,15 +271,24 @@ func refresh_item(session_id: int) -> void:
 	pass
 
 
-## Only the row that lost the selection and the one that gained it need a restyle —
-## the rest are already styled when they are built.
-func select_item(session_id: int, previous_session_id: int = 0) -> void:
+## One material follows the current row, including selections made during a list rebuild.
+## Selecting the same session again reveals it without replaying the entrance.
+func select_item(session_id: int, _previous_session_id: int = 0) -> void:
 	# Covers selection changes that no click triggered (e.g. the fallback after a delete).
 	commit_open_rename()
 	refresh_item(session_id)
 	set_row_unread(session_id, false)
-	set_row_selected(previous_session_id, false)
-	set_row_selected(session_id, true)
+	var row: SessionRow = session_rows.get(session_id)
+	if row != selected_row:
+		if selected_row != null:
+			selected_row.set_selected(false)
+		selected_row = row
+		if row != null:
+			selection_progress = 0.0
+			selection_material.set_shader_parameter("arrival", selection_progress)
+			row.set_selected(true)
+	if row != null and row.is_inside_tree():
+		reveal_selected_row(session_id)
 	pass
 
 
@@ -237,15 +303,6 @@ func on_session_unread_changed(session_id: int, _unread: bool) -> void:
 	var row: SessionRow = session_rows.get(session_id)
 	if row != null:
 		row.refresh_action_state()
-	pass
-
-
-func set_row_selected(session_id: int, selected: bool) -> void:
-	var row: SessionRow = session_rows.get(session_id)
-	if row != null:
-		row.set_selected(selected)
-		if selected and row.is_inside_tree():
-			reveal_selected_row(session_id)
 	pass
 
 
@@ -265,6 +322,9 @@ func reveal_selected_row(session_id: int) -> void:
 
 func append_row(session_id: int, title: String, pinned: bool) -> void:
 	var row := SessionRow.new()
+	row.selection_material = selection_material
+	row.hover_material = hover_material
+	row.mouse_entered.connect(begin_row_hover)
 	row.build(session_id, title)
 	session_row_drag.list_for_pinned(pinned).add_child(row)
 	# Registered before the refresh: refresh looks rows up by session id.
@@ -281,6 +341,8 @@ func remove_row(session_id: int) -> void:
 	# A deleted row can be the one in flight — cancel the drag before it is freed.
 	if row == session_row_drag.dragged_row:
 		session_row_drag.end_drag()
+	if row == selected_row:
+		selected_row = null
 	row.queue_free()
 	session_rows.erase(session_id)
 	pass
@@ -288,6 +350,7 @@ func remove_row(session_id: int) -> void:
 
 func clear() -> void:
 	session_row_drag.end_drag()
+	selected_row = null
 	for list: VBoxContainer in [pinned_section.rows, chats_section.rows]:
 		for child in list.get_children():
 			list.remove_child(child)

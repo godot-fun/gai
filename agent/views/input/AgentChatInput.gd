@@ -7,18 +7,11 @@ extends RefCounted
 ## Expanded panel height when empty or one line (wrap grows upward from bottom).
 ## Cap auto-grow so long paste does not cover most of the chat area.
 const EXPANDED_HEIGHT_MAX_RATIO: float = 0.55
-## Symmetric side inset: keep the input visually centered and clear of right-aligned actions.
 ## Bottom-up reveal duration when the queue list appears after expand settles.
 const QUEUE_FADE_SECONDS: float = 0.25
 ## Keep the pending-message panel quieter and shorter than the composer below it.
 const QUEUE_WIDTH_RATIO: float = 0.5
-## The send button's effect shaders paint the visible disc at 0.47 of its quad, inside the control
-## rect. The collapsed ring hugs that painted rim, so keep this in sync with SendButton*.gdshader.
-const SEND_BUTTON_DISC_RATIO: float = 0.47
-const SEND_BUTTON_ACTIVE_SHADER := preload("res://agent/views/input/SendButtonActive.gdshader")
-const SEND_BUTTON_EFFECT_SHADER := preload("res://agent/views/input/SendButtonEffect.gdshader")
-const SEND_BUTTON_STOP_SHADER := preload("res://agent/views/input/SendButtonStop.gdshader")
-enum SendEffectState { READY, ACTIVE, STOP }
+
 var input_bar: Control
 var input_wrap: PanelContainer
 var input_inner: Control
@@ -26,8 +19,7 @@ var input_field: CodeEdit
 var send_button: Button
 var model_selector: ChatModelSelector = ChatModelSelector.new()
 var compaction_button: CompactionButton = CompactionButton.new()
-var send_effect: ColorRect
-var queue_badge: Label
+var send_effect: SendButtonEffect
 var queue_panel: PanelContainer
 var queue_scroll: ScrollContainer
 var queue_rows: VBoxContainer
@@ -39,9 +31,6 @@ var expanded: bool = false
 var force_expanded: bool = false
 var layout_tween: Tween = null
 var queue_tween: Tween = null
-var send_effect_tween: Tween = null
-var send_effect_hover: float = 0.0
-var send_effect_state: int = -1
 
 var tween_start_h: float = 0.0
 var tween_target_h: float = 0.0
@@ -66,8 +55,8 @@ func setup(p_input_bar: Control, p_input_wrap: PanelContainer, p_input_inner: Co
 	input_inner = p_input_inner
 	input_field = p_input_field
 	send_button = p_send_button
-	setup_send_effect()
-	setup_queue_badge()
+	send_effect = SendButtonEffect.new()
+	send_effect.setup(send_button)
 	setup_queue_controls()
 	model_selector.setup(input_inner)
 
@@ -80,8 +69,6 @@ func setup(p_input_bar: Control, p_input_wrap: PanelContainer, p_input_inner: Co
 	input_field.scroll_fit_content_height = true
 
 	send_button.pressed.connect(on_input_action_pressed)
-	send_button.mouse_entered.connect(on_send_button_mouse_entered)
-	send_button.mouse_exited.connect(on_send_button_mouse_exited)
 	input_field.gui_input.connect(on_field_gui_input)
 	input_field.minimum_size_changed.connect(on_field_minimum_size_changed)
 	input_field.text_changed.connect(on_field_text_changed)
@@ -125,34 +112,6 @@ func setup_queue_controls() -> void:
 	queue_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	queue_rows.add_theme_constant_override("separation", Margin.ma_0)
 	queue_scroll.add_child(queue_rows)
-	pass
-
-
-func setup_queue_badge() -> void:
-	queue_badge = Label.new()
-	queue_badge.name = "QueueBadge"
-	queue_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	queue_badge.z_index = 1
-	queue_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	queue_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	queue_badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	queue_badge.offset_left = ControlSize.radius_xs
-	queue_badge.offset_top = -Margin.ma_5
-	queue_badge.offset_right = Margin.ma_5
-	queue_badge.offset_bottom = -ControlSize.radius_xs
-	send_button.add_child(queue_badge)
-	pass
-
-
-func setup_send_effect() -> void:
-	send_effect = ColorRect.new()
-	send_effect.name = "SendButtonEffect"
-	send_effect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	send_effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var material := ShaderMaterial.new()
-	material.shader = SEND_BUTTON_EFFECT_SHADER
-	send_effect.material = material
-	send_button.add_child(send_effect)
 	pass
 
 
@@ -236,16 +195,10 @@ func set_moving_border_bounds(target_left: float, target_top: float, target_righ
 func refresh_moving_border() -> void:
 	if moving_border == null:
 		return
+	moving_border.visible = expanded
 	if expanded:
 		moving_border.set_corner_radius(ControlSize.radius_xxl)
-	else:
-		moving_border.use_capsule_shape()
-	var highlight_strength: float = 0.45
-	if input_field.has_focus():
-		highlight_strength = 1.0
-	elif expanded:
-		highlight_strength = 0.72
-	moving_border.set_highlight_strength(highlight_strength)
+		moving_border.set_highlight_strength(1.0 if input_field.has_focus() else 0.72)
 	pass
 
 
@@ -301,6 +254,7 @@ func on_chat_input_prefill(text: String) -> void:
 		session.draft_text = text
 	force_expanded = false
 	expand_if_collapsed()
+	refresh_send_button()
 	# Setting .text does not emit text_changed, so ask for the (possibly capped) height by hand.
 	relayout_if_height_changed()
 	focus_input_field.call_deferred()
@@ -325,6 +279,8 @@ func apply_theme() -> void:
 	ChatInputTheme.apply_wrap(input_wrap, expanded)
 	ChatInputTheme.apply_field(input_field)
 	ChatInputTheme.apply_completion(input_field)
+	ChatInputTheme.apply_send_button(send_button)
+	send_effect.apply_theme()
 	refresh_send_button()
 	model_selector.apply_theme()
 	apply_queue_theme()
@@ -338,129 +294,33 @@ func get_pending_queue_count() -> int:
 	return session.pending_messages.size()
 
 
-## Collapsed state shows runtime activity with an optional pending-message badge.
+## Read live runtime state for both the icon and the action. Only an expanded, empty
+## composer can stop a run. A new draft always remains sendable during a run.
+static func send_mode(is_expanded: bool, has_text: bool, running: bool, compacting: bool) -> SendButtonEffect.Mode:
+	if not is_expanded and (running or compacting):
+		return SendButtonEffect.Mode.RUNNING
+	if has_text:
+		return SendButtonEffect.Mode.READY
+	if is_expanded and running and not compacting:
+		return SendButtonEffect.Mode.STOP
+	return SendButtonEffect.Mode.IDLE
+
+
 func refresh_send_button() -> void:
-	var session_id := AgentSessionManager.active_session_id
-	var running := RuntimeManager.is_running(session_id)
-	var compacting := CompactionManager.is_compacting(session_id)
-	var show_activity := not expanded and (running or compacting)
-	var stop_action := is_stop_action()
-	var effect_state: int = SendEffectState.ACTIVE if show_activity else (
-		SendEffectState.STOP if stop_action else SendEffectState.READY)
-	set_send_effect_state(effect_state)
-	ChatInputTheme.apply_send_button(send_button, stop_action, show_activity, compacting)
-	ChatInputTheme.apply_queue_badge(queue_badge, not expanded, get_pending_queue_count())
-	pass
-
-
-func on_send_button_mouse_entered() -> void:
-	match send_effect_state:
-		SendEffectState.READY:
-			play_send_launch()
-		SendEffectState.ACTIVE:
-			play_active_containment()
-		SendEffectState.STOP:
-			play_stop_containment()
-	pass
-
-
-func on_send_button_mouse_exited() -> void:
-	var material := send_effect.material as ShaderMaterial
-	if send_effect_state == SendEffectState.READY:
-		material.set_shader_parameter("launch_progress", 0.0)
-	elif send_effect_state == SendEffectState.ACTIVE:
-		if send_effect_tween != null:
-			send_effect_tween.kill()
-			send_effect_tween = null
-		material.set_shader_parameter("containment_progress", 0.0)
-		return
-	elif send_effect_state == SendEffectState.STOP:
-		material.set_shader_parameter("containment_progress", 0.0)
-	else:
-		return
-	var tween := create_send_effect_tween()
-	tween.tween_method(set_send_effect_hover, send_effect_hover, 0.0, 0.18).set_trans(
-		Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	pass
-
-
-func create_send_effect_tween() -> Tween:
-	if send_effect_tween != null:
-		send_effect_tween.kill()
-	send_effect_tween = input_bar.create_tween()
-	send_effect_tween.set_parallel()
-	return send_effect_tween
-
-
-func set_send_effect_hover(value: float) -> void:
-	send_effect_hover = value
-	if send_effect_state != SendEffectState.ACTIVE:
-		(send_effect.material as ShaderMaterial).set_shader_parameter("hover_strength", value)
-	pass
-
-
-func set_send_effect_state(state: int) -> void:
-	var material := send_effect.material as ShaderMaterial
-	if send_effect_state != state:
-		if send_effect_tween != null:
-			send_effect_tween.kill()
-			send_effect_tween = null
-		send_effect_state = state
-		match state:
-			SendEffectState.READY:
-				send_effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-				material.shader = SEND_BUTTON_EFFECT_SHADER
-			SendEffectState.ACTIVE:
-				send_effect.set_anchors_preset(Control.PRESET_CENTER)
-				send_effect.offset_left = -ControlSize.md * 0.5
-				send_effect.offset_top = -ControlSize.md * 0.5
-				send_effect.offset_right = ControlSize.md * 0.5
-				send_effect.offset_bottom = ControlSize.md * 0.5
-				material.shader = SEND_BUTTON_ACTIVE_SHADER
-			SendEffectState.STOP:
-				send_effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-				material.shader = SEND_BUTTON_STOP_SHADER
-	match state:
-		SendEffectState.READY:
-			material.set_shader_parameter("accent_color", ThemeColor.accent_theme_color())
-			material.set_shader_parameter("hover_strength", send_effect_hover)
-		SendEffectState.STOP:
-			material.set_shader_parameter("error_color", Colors.error)
-			material.set_shader_parameter("hover_strength", send_effect_hover)
-	pass
-
-
-func play_send_launch() -> void:
-	var material := send_effect.material as ShaderMaterial
-	material.set_shader_parameter("launch_progress", 0.0)
-	var tween := create_send_effect_tween()
-	tween.tween_method(set_send_effect_hover, send_effect_hover, 1.0, 0.18).set_trans(
-		Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tween.tween_method(func(value: float) -> void:
-		material.set_shader_parameter("launch_progress", value), 0.0, 1.0, 0.55).set_trans(
-		Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	pass
-
-
-func play_stop_containment() -> void:
-	var material := send_effect.material as ShaderMaterial
-	material.set_shader_parameter("containment_progress", 0.0)
-	var tween := create_send_effect_tween()
-	tween.tween_method(set_send_effect_hover, send_effect_hover, 1.0, 0.18).set_trans(
-		Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tween.tween_method(func(value: float) -> void:
-		material.set_shader_parameter("containment_progress", value), 0.0, 1.0, 0.48).set_trans(
-		Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	pass
-
-
-func play_active_containment() -> void:
-	var material := send_effect.material as ShaderMaterial
-	material.set_shader_parameter("containment_progress", 0.0)
-	var tween := create_send_effect_tween()
-	tween.tween_method(func(value: float) -> void:
-		material.set_shader_parameter("containment_progress", value), 0.0, 1.0, 0.48).set_trans(
-		Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	var id := AgentSessionManager.active_session_id
+	var compacting := CompactionManager.is_compacting(id)
+	var mode := send_mode(expanded, not get_trimmed_text().is_empty(), RuntimeManager.is_running(id), compacting)
+	send_effect.show_mode(mode, id)
+	match mode:
+		SendButtonEffect.Mode.RUNNING:
+			send_button.tooltip_text = I18n.t("agent.tokens.compacting") if compacting else I18n.t(ToolVisualDisplay.RUNNING)
+		SendButtonEffect.Mode.STOP:
+			send_button.tooltip_text = I18n.t("common.stop")
+		SendButtonEffect.Mode.IDLE:
+			send_button.tooltip_text = I18n.t("agent.input.click_to_ask")
+		SendButtonEffect.Mode.READY:
+			send_button.tooltip_text = I18n.t("agent.input.send")
+	ChatInputTheme.apply_queue_badge(send_effect.queue_badge, not expanded, get_pending_queue_count())
 	pass
 
 
@@ -647,21 +507,15 @@ func on_global_input(event: InputEvent) -> void:
 # Event handlers
 # ---------------------------------------------------------------------------
 
-func is_stop_action() -> bool:
-	return (expanded
-		and RuntimeManager.is_running(AgentSessionManager.active_session_id)
-		and not CompactionManager.is_compacting(AgentSessionManager.active_session_id)
-		and get_trimmed_text().is_empty())
-
-
 func on_input_action_pressed() -> void:
 	var session: AgentSession = AgentSessionStore.load_session(AgentSessionManager.active_session_id)
 	if session == null:
 		return
-	if is_stop_action():
+	var text := get_trimmed_text()
+	var mode := send_mode(expanded, not text.is_empty(), RuntimeManager.is_running(session.id), CompactionManager.is_compacting(session.id))
+	if mode == SendButtonEffect.Mode.STOP:
 		RuntimeManager.request_stop(session.id)
 		return
-	var text: String = get_trimmed_text()
 	if text.is_empty():
 		expand_if_collapsed()
 		focus_input_field.call_deferred()
@@ -669,6 +523,7 @@ func on_input_action_pressed() -> void:
 	if not ChatInputDependencyGuard.ensure_git_installed(session):
 		return
 	if AgentSessionManager.add_pending_message(session.id, text):
+		send_effect.launch()
 		clear_text()
 		collapse_after_send()
 	pass
@@ -764,7 +619,7 @@ func focus_input_field() -> void:
 func on_field_focus_entered() -> void:
 	if not expanded:
 		set_expanded(true, true)
-	else:
+	elif layout_tween == null:
 		layout_bar()
 	refresh_moving_border()
 	restore_caret()
@@ -978,7 +833,7 @@ func get_compaction_offsets(is_expanded: bool) -> Rect2:
 		return Rect2(-model_selector.get_leading_right_offset() - ring_size, -bottom - ring_size, ring_size, ring_size)
 	# Ring inner edge sits flush on the painted disc of the send button, not on its control rect.
 	# The big collapsed ring draws with [constant ControlSize.border_lg], hence the half-stroke here.
-	var disc_radius: float = float(ControlSize.md) * SEND_BUTTON_DISC_RATIO
+	var disc_radius: float = float(ControlSize.md) * SendButtonEffect.DISC_RADIUS
 	var ring_size: float = (disc_radius + float(ControlSize.border_lg) * 0.5) * 2.0 + float(Margin.ma_1) * 2.0
 	var center_inset: float = Margin.ma_1 + ControlSize.md * 0.5
 	var right: float = ring_size * 0.5 - center_inset
@@ -1013,22 +868,32 @@ func apply_compaction_tween_step(value: float) -> void:
 
 
 func set_expanded(is_expanded: bool, animate: bool) -> void:
+	# Starting a run can refresh the composer while the send is still folding it.
+	# Keep the current geometry for that refresh, and cancel stale tweens on a reversal.
+	if layout_tween != null:
+		if expanded == is_expanded and animate:
+			refresh_send_button()
+			return
+		layout_tween.kill()
+		layout_tween = null
 	if expanded == is_expanded:
 		layout_bar()
 		return
 	expanded = is_expanded
+	refresh_moving_border()
 	if is_expanded:
+		# A multiline hint would wrap to hundreds of pixels in the opening bubble.
+		# Keep the caret available immediately. layout_bar restores the hint at full width.
+		input_field.placeholder_text = ""
 		prepare_field_for_expand_measure()
 	else:
 		input_field.visible = false
+		model_selector.layout(false)
 	if not animate or not input_bar.is_inside_tree():
 		layout_bar()
 		return
 	# Flip badge ↔ icon immediately. Queue list stays hidden until expand tween finishes.
 	refresh_send_button()
-	if layout_tween != null:
-		layout_tween.kill()
-		layout_tween = null
 	# Collapse: hide list immediately. Expand: keep hidden until tween finishes, then fade in.
 	# The tween below reports the visible height on every step. Emitting here would announce the
 	# fully collapsed height before the first step and make the chat scrollbar jump.
@@ -1067,13 +932,16 @@ func apply_input_tween_step(value: float, start_chat_input_height: float, target
 	input_wrap.offset_top = tween_bar_size.y - Margin.ma_4 - height
 	input_wrap.offset_bottom = tween_bar_size.y - Margin.ma_4
 	input_inner.custom_minimum_size.y = maxf(0.0, height - Margin.ma_2)
+	# Derive the radius from the current height so a reversal continues from the same outline.
+	var open := smoothstep(ControlSize.xl, ControlSize.lg * 2.0, height)
+	var radius := roundi(lerpf(int(ControlSize.xl / 2), ControlSize.radius_xxl, open))
+	var panel := input_wrap.get_theme_stylebox("panel") as StyleBoxFlat
+	if panel != null and panel.corner_radius_top_left != radius:
+		panel.set_corner_radius_all(radius)
 	# Send button stays pinned via fixed BOTTOM_RIGHT offsets; no per-frame re-layout.
 	apply_compaction_tween_step(value)
-	if moving_border != null:
-		if tween_expand_target:
-			moving_border.set_corner_radius(ControlSize.radius_xxl)
-		else:
-			moving_border.use_capsule_shape()
+	if moving_border != null and moving_border.visible:
+		moving_border.set_corner_radius(radius)
 		set_moving_border_bounds(
 			lerpf(tween_start_left, tween_target_left, value),
 			tween_bar_size.y - Margin.ma_4 - height,

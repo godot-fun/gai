@@ -1,4 +1,4 @@
-// One full turn per landscape cycle, shared by both materials.
+// One full turn per landscape cycle, shared by the sidebar materials.
 uniform float phase;
 uniform bool night;
 

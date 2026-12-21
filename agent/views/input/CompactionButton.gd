@@ -92,6 +92,7 @@ func set_passive(value: bool) -> void:
 		return
 	passive = value
 	apply_interaction()
+	sync_spinner()
 	queue_redraw()
 	pass
 
@@ -103,7 +104,7 @@ func _draw() -> void:
 	if hovered and not compacting and not passive:
 		draw_circle(center, radius + width * 0.5, hover_fill_color())
 	draw_arc(center, radius, 0.0, TAU, 48, track_color(), width, true)
-	if compacting:
+	if compacting and not passive:
 		draw_arc(center, radius, spinner_angle, spinner_angle + SPINNER_ARC, 32, neutral_arc_color(), width, true)
 		return
 	if usage_ratio <= 0.0:
@@ -124,9 +125,8 @@ func ring_radius() -> float:
 ## Stroke follows the ring's own diameter: the collapsed ring wraps the whole send button and carries
 ## a heavier rim, while the small expanded badge stays slim.
 func ring_width() -> float:
-	if minf(size.x, size.y) > float(ControlSize.md):
-		return float(ControlSize.border_lg)
-	return float(ControlSize.border_md)
+	var weight := smoothstep(ControlSize.sm, ControlSize.lg, minf(size.x, size.y))
+	return lerpf(ControlSize.border_md, ControlSize.border_lg, weight)
 
 
 ## Empty part of the ring: visible on the bubble surface without competing with the send button.
@@ -205,7 +205,14 @@ func apply_compacting(value: bool) -> void:
 		return
 	compacting = value
 	apply_interaction()
-	if compacting:
+	sync_spinner()
+	queue_redraw()
+	pass
+
+
+## The collapsed button already shows activity. Its outer ring keeps showing token usage.
+func sync_spinner() -> void:
+	if compacting and not passive:
 		start_spinner()
 	else:
 		stop_spinner()

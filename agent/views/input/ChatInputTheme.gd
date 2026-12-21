@@ -61,25 +61,12 @@ static func apply_completion(input_field: CodeEdit) -> void:
 	pass
 
 
-static func apply_send_button(send_button: Button, stop_action: bool, show_activity: bool, compacting: bool) -> void:
-	var show_shader_effect := not show_activity
-	var base_color := Color.TRANSPARENT if show_shader_effect else ThemeColor.accent_theme_color()
-	var radius: int = int(ControlSize.md * 0.5)
-	var normal := StyleBoxHelper.create_style_box_flat(base_color, radius, Margin.ma_1, Margin.ma_1)
-	ButtonStyle.apply_style(send_button, normal,
-		StyleBoxHelper.duplicate_with_bg_color(normal, base_color.lightened(0.10)),
-		StyleBoxHelper.duplicate_with_bg_color(normal, base_color.darkened(0.08)))
-	send_button.add_theme_stylebox_override("disabled", StyleBoxHelper.duplicate_with_bg_color(normal, base_color.darkened(0.25)))
-	send_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	send_button.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	send_button.disabled = false
-	if show_activity:
-		send_button.text = ""
-		send_button.tooltip_text = I18n.t("agent.tokens.compacting") if compacting else I18n.t(ToolVisualDisplay.RUNNING)
-		send_button.icon = null
-		return
+## The effect owns the complete visible surface, including hover and press.
+static func apply_send_button(send_button: Button) -> void:
+	var empty := StyleBoxEmpty.new()
+	for state in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
+		send_button.add_theme_stylebox_override(state, empty)
 	send_button.text = ""
-	send_button.tooltip_text = I18n.t("common.stop") if stop_action else I18n.t("agent.input.send")
 	send_button.icon = null
 	pass
 

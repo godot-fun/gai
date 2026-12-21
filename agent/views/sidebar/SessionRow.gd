@@ -10,6 +10,8 @@ var session_id := 0
 var selected := false
 var hovered := false
 var running := false
+var selection_material: ShaderMaterial
+var hover_material: ShaderMaterial
 
 var title_button: TitleButton
 var action_slot: MarginContainer
@@ -62,14 +64,18 @@ func build(p_session_id: int, title: String) -> void:
 
 
 func _draw() -> void:
-	if selected and not is_renaming():
-		var left := Vector2(ControlSize.radius_lg, ControlSize.border_xs * 0.5)
-		var end := Vector2(size.x - left.x, left.y)
-		var tint := SessionSidebarTheme.accent()
-		draw_polyline_colors(PackedVector2Array([left, left.lerp(end, 0.28), end]),
-				PackedColorArray([Color(tint, 0.04), Color(tint, 0.44), Color(tint, 0.0)]), ControlSize.border_xs)
-		var marker := Rect2(0, floorf((size.y - ControlSize.xs) * 0.5), ControlSize.border_md, ControlSize.xs)
-		draw_style_box(SessionSidebarTheme.marker(), marker)
+	var paint := material as ShaderMaterial
+	if paint != null:
+		# Both effects leave the title and action slot clear. The hover shader
+		# shades the existing panel, while selection draws its own rounded rim.
+		var box := title_button.get_theme_stylebox("normal")
+		var action := box.get_margin(SIDE_RIGHT) if delete_button.visible or running or unread_label.visible else 0.0
+		paint.set_shader_parameter("rect_size", size)
+		paint.set_shader_parameter("label_end", box.get_margin(SIDE_LEFT) + title_button.text_width())
+		paint.set_shader_parameter("action", action)
+		if selected:
+			paint.set_shader_parameter("hovered", hovered)
+			draw_rect(Rect2(Vector2.ZERO, size), Color.WHITE)
 	elif not hovered and not is_renaming() and title_button != null:
 		# Shelter the glyphs, leaving open space after a short title for the moving sky.
 		var width := minf(size.x, title_button.text_width() + Margin.ma_3 * 2)
@@ -125,10 +131,18 @@ func apply_style() -> void:
 
 
 func refresh_appearance() -> void:
-	delete_button.visible = hovered and not running and not unread_label.visible and not is_renaming()
-	add_theme_stylebox_override("panel", SessionSidebarTheme.row(selected, hovered, is_renaming()))
+	var editing := is_renaming()
+	delete_button.visible = hovered and not running and not unread_label.visible and not editing
+	if editing:
+		material = null
+	elif selected:
+		material = selection_material
+	else:
+		material = hover_material if hovered else null
+	z_index = 1 if material != null else 0
+	add_theme_stylebox_override("panel", SessionSidebarTheme.row(selected, hovered, editing))
 	SessionSidebarTheme.apply_title(self)
-	if is_renaming():
+	if editing:
 		SessionSidebarTheme.apply_rename_field(rename_field, title_button)
 	queue_redraw()
 	pass

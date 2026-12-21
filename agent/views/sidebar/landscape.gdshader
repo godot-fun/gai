@@ -5,9 +5,11 @@ uniform vec2 rect_size;
 uniform vec4 surface : source_color;
 uniform vec4 accent : source_color;
 uniform vec4 mineral : source_color;
+uniform float list_top;
 uniform float list_end;
 uniform float span = 1.0;
 uniform float travel : hint_range(0.0, 1.0) = 0.0;
+uniform float edge_light_opacity : hint_range(0.0, 1.0) = 1.0;
 
 #include "res://agent/views/sidebar/sky_math.gdshaderinc"
 
@@ -44,7 +46,7 @@ float glints(vec2 p, float pixel, float motion) {
 	vec2 offset = vec2(hash(cell + 37.0), hash(cell - 23.0)) * 0.8 + 0.1;
 	float r = length(fract(tile) - offset) / 14.0;
 	float intensity = (1.0 - smoothstep(0.0, pixel * 0.82 + brightness * 0.002, r)) * smoothstep(0.52, 1.0, brightness);
-	if (motion == 0.0 || intensity == 0.0) {
+	if (intensity == 0.0) {
 		return intensity;
 	}
 	// Each star keeps its position. Two rhythms per cell avoid synchronized flashes.
@@ -87,7 +89,7 @@ float orbit(float x) {
 	return 0.566 + t * 0.35 - t * t * 0.74;
 }
 
-vec3 landscape(vec2 p, float px, float motion) {
+vec3 landscape(vec2 p, float px, float clear) {
 	float lake = 0.18;
 	vec2 source = vec2(0.68, 0.55);
 	float radius = night ? 0.058 : 0.050;
@@ -103,22 +105,27 @@ vec3 landscape(vec2 p, float px, float motion) {
 	c = mix(c, pale, haze * haze * 0.82);
 	c = mix(c, night ? light : gold, (night ? 0.08 : 0.35) * exp(-dist * 5.0));
 	c += light * (night ? 0.10 : 0.27) * exp(-abs(dist - radius) * 18.0);
-	float wind = sky_wind((p - source) * vec2(3.5, 2.8));
+	float wind = sky_wind((p - source) * vec2(3.5, 2.8)) * (0.86 + 0.34 * clear);
 	if (night) {
 		c += mix(tint, light, 0.28) * wind * 0.33;
 	} else {
 		c = mix(c, mix(tint, gold, 0.45), wind * 0.22);
 	}
 	if (night && p.y >= lake) {
-		c += glints(p, px, motion) * light * 0.91;
+		c += glints(p, px, 0.65 + 0.35 * clear) * light * (0.52 + 0.48 * clear);
 	}
-	vec2 arcs = vec2(p.y - orbit(p.x), p.y - orbit(p.x - 0.16) - 0.035);
-	vec2 lines = 1.0 - smoothstep(vec2(0.0), px * vec2(1.0, 1.25), abs(arcs));
-	vec3 trails = mix(c, gold, dot(lines, vec2(0.60, 0.27)) * smoothstep(0.30, 0.68, p.y));
-	float sx = 0.49 + 0.33 * travel + 0.064 * sin(phase * 21.0) + 0.014 * sin(phase * 43.0);
-	vec2 spark = p - vec2(sx, orbit(sx));
-	float shimmer = sin(phase * 33.0);
-	trails += gold * (star(spark, 0.024 + 0.005 * shimmer) + (0.5 + 0.12 * shimmer) * exp(-length(spark) * 95.0));
+	// The moving spark belongs in the open sky, away from the ends of titles.
+	vec3 trails = c;
+	if (clear > 0.0) {
+		vec2 arcs = vec2(p.y - orbit(p.x), p.y - orbit(p.x - 0.16) - 0.035);
+		vec2 lines = 1.0 - smoothstep(vec2(0.0), px * vec2(1.0, 1.25), abs(arcs));
+		trails = mix(c, gold, dot(lines, vec2(0.60, 0.27)) * smoothstep(0.30, 0.68, p.y));
+		float sx = 0.49 + 0.33 * travel + 0.084 * sin(phase * 23.0) + 0.023 * sin(phase * 43.0);
+		vec2 spark = p - vec2(sx, orbit(sx));
+		float shimmer = sin(phase * 33.0);
+		trails += gold * (star(spark, 0.024 + 0.005 * shimmer) + (0.5 + 0.12 * shimmer) * exp(-length(spark) * 95.0));
+		trails = mix(c, trails, clear);
+	}
 	c = sun_or_moon(c, trails, (p - source) / radius, px / radius);
 
 	// Evaluate one set of ridges on either side of the waterline.
@@ -145,8 +152,8 @@ vec3 landscape(vec2 p, float px, float motion) {
 	z.w += crown * 0.065 * smoothstep(0.28, 0.43, abs(land.x - 0.52));
 	vec4 rock = smoothstep(vec4(-px), vec4(px), z);
 	// Long banks of mist drift through the gaps without moving the silhouettes.
-	vec4 breeze = sin(land.x * vec4(11.0, 14.0, 17.0, 19.0) - phase * vec4(10.0, 14.0, 19.0, 23.0));
-	vec4 mist = noise4(vec4(land.y * 36.0 + land.x * 1.8) + vec4(1.8, 7.1, 2.7, 14.4) + 0.43 * breeze);
+	vec4 breeze = sin(land.x * vec4(11.0, 14.0, 17.0, 19.0) - phase * vec4(15.0, 19.0, 25.0, 29.0));
+	vec4 mist = noise4(vec4(land.y * 36.0 + land.x * 1.8) + vec4(1.8, 7.1, 2.7, 14.4) + 0.63 * breeze);
 	vec3 pigment = mix(tint, accent.rgb, 0.22);
 	for (int i = 0; i < 4; i++) {
 		float idx = float(i);
@@ -155,28 +162,31 @@ vec3 landscape(vec2 p, float px, float motion) {
 		vec3 ink = mix(shadow, pigment, distance * (night ? 0.35 : 0.72));
 		float tone = mix(0.02, night ? 0.35 : 0.59, distance * distance);
 		ink = mix(ink, pale, tone + fog * distance * (night ? 0.38 : 0.31));
-		ink = mix(ink, pale, 0.23 * distance * smoothstep(0.07, 0.5, mist[i]) * (0.5 + 0.5 * breeze[i]));
+		ink = mix(ink, pale, (0.42 - 0.13 * clear) * distance * smoothstep(0.02, 0.5, mist[i]) * (0.5 + 0.5 * breeze[i]));
 		float rim = (1.0 - smoothstep(0.0, px * 1.5, abs(z[i]))) * distance;
 		ink = mix(ink, gold, 0.39 * rim);
 		c = mix(c, ink, rock[i]);
 	}
 	if (p.y < lake) {
-		float path = abs(p.x - source.x + (value - 0.5) * 0.13 + 0.016 * sin(depth * 77.0 - phase * 36.0));
+		float path = abs(p.x - source.x + (value - 0.5) * 0.16 + 0.032 * sin(depth * 77.0 - phase * 36.0));
 		float beam = exp(-path / (0.035 + depth * 0.39));
 		c = mix(c, sky, 0.12 + 0.26 * value);
 		c = mix(c, shadow, 0.44 * smoothstep(0.0, lake, depth));
-		c = mix(c, light, 0.07 * value + beam * (0.18 + 0.95 * smoothstep(0.51, 0.83, value)));
+		// Spread the reflected light over a softer band behind the last few rows.
+		float reflection = (0.62 + 0.33 * clear) * smoothstep(0.43, 0.86, value);
+		c = mix(c, light, 0.07 * value + beam * (0.18 + reflection));
 		// Broken crests advance toward the viewer through the reflected light.
 		float crest = sin(depth * 290.0 - 69.0 * phase + 3.5 * value + 0.8 * sin(41.0 * p.x + phase * 18.0));
-		c = mix(c, light, (beam * 0.48 + 0.12) * smoothstep(0.80, 1.0, crest) * value);
+		c = mix(c, light, (beam * 0.43 + 0.21) * smoothstep(0.64, 1.0, crest) * value);
 	}
 	// The boat stays on its course as the list grows and shrinks.
-	if (p.y < 0.21 && abs(p.x - 0.515) < 0.28) {
+	const float course = 0.57;
+	if (p.y < 0.21 && abs(p.x - course) < 0.28) {
 		// A shallow oval takes the boat slightly farther away on the return crossing.
-		float drift = 0.113 * sin(phase * 4.0) + 0.007 * sin(phase * 7.0);
-		float near_side = cos(phase * 4.0);
+		float drift = 0.113 * sin(phase * 5.0) + 0.007 * sin(phase * 7.0);
+		float near_side = cos(phase * 5.0);
 		float mast = 0.074 + 0.004 * near_side;
-		vec2 center = vec2(0.515 + drift, 0.122 - 0.007 * near_side);
+		vec2 center = vec2(course + drift, 0.122 - 0.007 * near_side);
 		// A pair of fine wake lines fades as the hull slows to turn.
 		vec2 wake = p - center;
 		float aft = abs(wake.x);
@@ -189,24 +199,27 @@ vec3 landscape(vec2 p, float px, float motion) {
 			float bow = swell(center + vec2(0.026, 0.0));
 			center.y += (bow + stern) * 0.0015;
 			float tilt = (bow - stern) * 0.028;
-			c = sailboat(c, (p - center) / mast, px / mast, value, tilt, shadow * 0.61, vec3(1.0, 0.81, 0.36));
+			vec3 canvas = night ? vec3(1.0, 0.86, 0.46) : vec3(0.92, 0.52, 0.17);
+			c = sailboat(c, (p - center) / mast, px / mast, value, tilt, shadow * 0.61, canvas);
 		}
 	}
 	return c;
 }
 
-// A few points catch the light as they rise out of the valley. Wrap cells, not
-// particles, so a point never jumps across the panel at a tile boundary.
-float motes(vec2 p, float px) {
-	vec2 grid = vec2(p.x * 9.0 + 0.25 * sin(6.0 * p.y - phase * 16.0), p.y * 6.0 - phase * (42.0 / TAU));
-	vec2 tile = floor(grid);
-	tile.y = mod(tile.y, 42.0);
-	float h = hash(tile);
-	vec2 d = (fract(grid) - 0.5 - 0.29 * sin(TAU * vec2(h, hash(tile.yx + 3.0)))) / vec2(9.0, 6.0);
-	float fire = 0.55 + 0.45 * sin(phase * floor(21.0 + 12.0 * h) + TAU * h);
-	float r = length(d);
-	float core = 1.0 - smoothstep(0.0, px + 0.004 * h, r);
-	return (core + 0.22 * exp(-r * 120.0)) * smoothstep(0.54, 0.86, h) * fire;
+// One soft ribbon rises along the right edge. Its light is spread over a long
+// section of the curve so no isolated spark competes with the text.
+vec3 edge_light(vec3 color, vec2 p) {
+	float bend = sin(6.1 * p.y - 12.0 * phase);
+	float curl = sin(9.3 * p.y - 18.0 * phase + 0.55 * bend + 1.0);
+	float d = p.x - (0.071 + 0.041 * bend - 0.012 * curl);
+	float sheen = 0.5 + 0.5 * sin(7.3 * p.y - 15.0 * phase + 0.5 * curl - 1.1);
+	float width = mix(0.016, 0.005, sheen) + 0.6 / span;
+	float rim = exp(-abs(d) / width);
+	float veil = exp(-abs(d + 0.032 * curl) * 24.0);
+	vec3 tint = mix(mineral.rgb, accent.rgb, 0.42);
+	vec3 light = night ? vec3(1.0, 0.91, 0.70) : vec3(0.94, 0.51, 0.18);
+	color = mix(color, tint, (0.12 + 0.14 * sheen) * veil);
+	return mix(color, light, (0.062 + 0.135 * sheen) * rim);
 }
 
 void fragment() {
@@ -214,27 +227,26 @@ void fragment() {
 	vec2 p = vec2((point.x - rect_size.x * 0.68) / span + 0.68, (rect_size.y - point.y) / span);
 	float glow = max(0.0, 1.0 - length(vec2((UV.x - 0.87) * 0.74, point.y / span * 1.24)));
 	vec3 color = mix(surface.rgb, accent.rgb, glow * glow * (night ? 0.095 : 0.07));
-	// Keep the stronger washes along the gutters, leaving the reading area quiet.
-	float air = sin(5.0 * UV.x + 3.2 * p.y - 20.0 * phase) + 0.52 * sin(7.1 * p.y + phase * 14.0);
-	float side = smoothstep(0.32, 1.0, abs(2.0 * UV.x - 1.0));
-	color = mix(color, mineral.rgb, (0.042 + 0.12 * side) * smoothstep(-0.75, 1.45, air));
-	float margin = smoothstep(0.50, 0.94, UV.x) * smoothstep(0.37, 1.03, p.y);
+	// Broad shifts in the mist at the far edge leave the title column still.
+	float drift = sin(3.6 * p.y + 2.8 * UV.x - 13.0 * phase);
+	float bank = sin(7.2 * p.y - 4.2 * UV.x + 0.8 * drift + 9.0 * phase);
+	float mist = smoothstep(0.54, 1.0, UV.x) * (0.025 + 0.14 * smoothstep(-1.18, 1.38, drift + 0.60 * bank));
+	color = mix(color, mineral.rgb, mist);
+	float margin = smoothstep(0.68, 0.84, UV.x) * smoothstep(0.55, 0.95, p.y);
+	margin *= edge_light_opacity * smoothstep(0.0, 0.18 * span, point.y - list_top);
 	if (margin > 0.0) {
-		float distance = (1.0 - UV.x) * 1.45 + 0.095 * air;
-		float wisp = sky_wind(vec2(-p.y * 1.48, distance));
-		float light = 0.17 * wisp + 0.50 * motes(p, 1.0 / span);
-		vec3 hue = night ? mix(mineral.rgb, vec3(1.0, 0.88, 0.60), 0.62) : mix(mineral.rgb, vec3(0.94, 0.56, 0.19), 0.58);
-		color = mix(color, hue, light * margin);
+		vec2 side = vec2((rect_size.x - point.x) / span, p.y);
+		color = mix(color, edge_light(color, side), margin);
 	}
 	if (p.y < 1.0) {
-		// A full list lowers the contrast of the moving scene instead of stopping it.
+		// Fade in the bright details only below the last visible row.
 		float clear = smoothstep(0.0, span * 0.15, point.y - list_end);
-		vec3 art = landscape(p, 1.0 / span, 0.65 + clear * 0.35);
-		float pigment = mix(mix(0.19, 0.52, smoothstep(0.30, 0.86, UV.x)), 1.0, clear);
+		vec3 art = landscape(p, 1.0 / span, clear);
+		// Let the sail and its reflection show through the gaps between rows.
+		float lake = 1.0 - smoothstep(0.16, 0.42, p.y);
+		float pigment = mix(0.12, 0.60 + 0.055 * lake, smoothstep(0.33, 0.86, UV.x + 0.13 * lake));
 		art += (hash(floor(point)) - 0.5) * 0.032;
-		// Clamp additive highlights before applying the veil, so the passing glint
-		// cannot burn through the lettering when an ellipsized title spans the panel.
-		color = mix(color, clamp(art, 0.0, 1.0), pigment * (1.0 - smoothstep(0.65, 1.0, p.y)));
+		color = mix(color, clamp(art, 0.0, 1.0), mix(pigment, 1.0, clear) * (1.0 - smoothstep(0.65, 1.0, p.y)));
 	}
 	float edge = smoothstep(rect_size.x - 1.1, rect_size.x, point.x);
 	color = mix(color, vec3(night ? 1.0 : 0.0), edge * 0.11);

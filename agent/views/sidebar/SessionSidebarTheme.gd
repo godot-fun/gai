@@ -35,7 +35,7 @@ static func marker() -> StyleBox:
 static func title_veil() -> StyleBox:
 	return StyleBoxCache.get_shared(&"session_title_veil", func() -> StyleBoxFlat:
 		var style := StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT, ControlSize.radius_lg)
-		style.shadow_color = Color(surface(), 0.56 if ThemeColor.is_dark_theme() else 0.50)
+		style.shadow_color = Color(surface(), 0.88 if ThemeColor.is_dark_theme() else 0.82)
 		style.shadow_size = Margin.ma_7
 		return style)
 
@@ -46,15 +46,7 @@ static func row(selected: bool, hovered: bool, editing: bool) -> StyleBoxFlat:
 		style.bg_color = Colors.surface
 		style.border_color = accent()
 		style.set_border_width_all(ControlSize.border_xs)
-	elif selected:
-		# Blend a wide border into the fill. The zero content margins keep the title flush.
-		var tint := accent()
-		var lift := 0.045 if hovered else 0.0
-		style.border_blend = true
-		style.border_width_left = AgentLayout.sidebar_min_width - 2 * (Margin.ma_3 + ControlSize.radius_lg)
-		style.border_color = surface().lerp(tint, 0.26 + lift)
-		style.bg_color = surface().lerp(mineral(), 0.15 + lift)
-	elif hovered:
+	elif hovered and not selected:
 		style.bg_color = Colors.hover(surface())
 	return style
 

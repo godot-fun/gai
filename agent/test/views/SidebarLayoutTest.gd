@@ -38,14 +38,117 @@ func title_keeps_its_width_and_origin_test() -> void:
 	assert(other.run_fx.visible and other.run_fx.is_processing() and not other.delete_button.visible)
 	other.set_running(false)
 	assert(not other.run_fx.is_processing())
-	row.set_selected(true)
+	sidebar.select_item(1)
 	var panel := row.get_theme_stylebox("panel") as StyleBoxFlat
-	assert(panel.get_minimum_size() == Vector2.ZERO and panel.border_width_left < row.size.x)
+	assert(panel.get_minimum_size() == Vector2.ZERO and row.material == sidebar.selection_material)
+	assert(row.title_button.get_theme_stylebox("normal").get_margin(SIDE_LEFT) == idle.get_margin(SIDE_LEFT))
 	row.open_rename()
 	await settle()
+	assert(row.material == null)
 	assert(row.get_global_rect() == rect)
 	assert(row.rename_field.get_theme_stylebox("normal").get_margin(SIDE_LEFT) == idle.get_margin(SIDE_LEFT))
 	row.cancel_rename()
+	assert(row.material == sidebar.selection_material)
+	cleanup()
+	pass
+
+
+func hover_ripple_follows_the_row_without_restarting_over_delete_test() -> void:
+	await build_sidebar()
+	var first := sidebar.session_rows[1]
+	var second := sidebar.session_rows[2]
+	var ripple := sidebar.hover_material
+	sidebar.set_process(false)
+	await move_mouse(first.get_global_rect().get_center())
+	assert(first.material == ripple and second.material == null)
+	assert(is_zero_approx(ripple.get_shader_parameter("seconds")))
+	assert(ripple.get_shader_parameter("label_end") > first.size.x)
+	sidebar._process(0.5)
+	await move_mouse(first.delete_button.get_global_rect().get_center())
+	assert(stage.gui_get_hovered_control() == first.delete_button)
+	assert(is_equal_approx(ripple.get_shader_parameter("seconds"), 0.5))
+	await move_mouse(second.get_global_rect().get_center())
+	assert(first.material == null and second.material == ripple)
+	assert(is_zero_approx(ripple.get_shader_parameter("seconds")))
+	assert(ripple.get_shader_parameter("rect_size") == second.size)
+	assert(ripple.get_shader_parameter("label_end") < second.size.x)
+	assert(ripple.get_shader_parameter("action") >= second.delete_button.size.x)
+	sidebar.select_item(2)
+	await settle()
+	assert(second.material == sidebar.selection_material)
+	await move_mouse(first.get_global_rect().get_center())
+	assert(first.material == ripple and second.material == sidebar.selection_material)
+	first.open_rename()
+	await settle()
+	assert(first.material == null)
+	first.cancel_rename()
+	await move_mouse(sidebar.new_session_button.get_global_rect().get_center())
+	assert(first.material == null and second.material == sidebar.selection_material)
+	cleanup()
+	pass
+
+
+func selection_light_follows_only_the_current_row_test() -> void:
+	await build_sidebar()
+	var first := sidebar.session_rows[1]
+	var second := sidebar.session_rows[2]
+	var paint := sidebar.selection_material
+	sidebar.set_process(false)
+	sidebar.select_item(1)
+	assert(first.material == paint and second.material == null)
+	assert(is_zero_approx(paint.get_shader_parameter("arrival")))
+	sidebar._process(AgentSessionSidebar.SELECTION_SECONDS * 0.5)
+	sidebar.select_item(1, 1)
+	assert(is_equal_approx(paint.get_shader_parameter("arrival"), 0.5))
+	sidebar.select_item(2)
+	assert(second.material == paint and first.material == null and not first.selected)
+	assert(is_zero_approx(paint.get_shader_parameter("arrival")))
+	sidebar._process(AgentSessionSidebar.SELECTION_SECONDS * 2.0)
+	assert(is_equal_approx(paint.get_shader_parameter("arrival"), 1.0))
+	assert(is_equal_approx(paint.get_shader_parameter("phase"), sidebar.landscape_phase))
+	sidebar.remove_row(2)
+	await settle()
+	assert(sidebar.selected_row == null)
+	sidebar.select_item(1, 2)
+	assert(first.material == paint)
+	sidebar.clear()
+	assert(sidebar.selected_row == null)
+	cleanup()
+	pass
+
+
+func selection_light_leaves_title_and_action_space_free_test() -> void:
+	await build_sidebar()
+	var row := sidebar.session_rows[2]
+	var paint := sidebar.selection_material
+	sidebar.select_item(2)
+	await settle()
+	var box := row.title_button.get_theme_stylebox("normal")
+	assert(paint.get_shader_parameter("rect_size") == row.size)
+	assert(is_equal_approx(paint.get_shader_parameter("label_end"), box.get_margin(SIDE_LEFT) + row.title_button.text_width()))
+	assert(is_zero_approx(paint.get_shader_parameter("action")))
+	await move_mouse(row.get_global_rect().get_center())
+	sidebar.update_edge_light(AgentSessionSidebar.EDGE_LIGHT_FADE_OUT_SECONDS)
+	assert(is_zero_approx(sidebar.landscape_material.get_shader_parameter("edge_light_opacity")))
+	var phase: float = paint.get_shader_parameter("phase")
+	await settle()
+	assert(row.material == paint and paint.get_shader_parameter("phase") > phase)
+	assert(paint.get_shader_parameter("hovered") and paint.get_shader_parameter("action") >= row.delete_button.size.x)
+	row.set_running(true)
+	await move_mouse(sidebar.new_session_button.get_global_rect().get_center())
+	assert(not paint.get_shader_parameter("hovered") and paint.get_shader_parameter("action") >= row.run_fx.size.x)
+	AgentSessionManager.set_unread(2, true)
+	row.set_running(false)
+	await settle()
+	assert(row.unread_label.visible and paint.get_shader_parameter("action") >= row.unread_label.size.x)
+	sidebar.select_item(1, 2)
+	await settle()
+	assert(paint.get_shader_parameter("label_end") > sidebar.session_rows[1].size.x)
+	sidebar.size.x = AgentLayout.sidebar_default_width * 2
+	sidebar.session_rows[1].set_title("Chat")
+	await settle()
+	assert(paint.get_shader_parameter("rect_size") == sidebar.session_rows[1].size)
+	assert(paint.get_shader_parameter("label_end") < sidebar.session_rows[1].size.x)
 	cleanup()
 	pass
 
@@ -80,6 +183,9 @@ func landscape_follows_the_list_and_button_test() -> void:
 	assert(is_zero_approx(material.get_shader_parameter("travel")))
 	assert(is_zero_approx(button.sky.get_shader_parameter("hover")))
 	assert(material.get_shader_parameter("rect_size") == sidebar.size)
+	var top := sidebar.session_list_scroll.get_global_rect().position.y - sidebar.global_position.y
+	assert(top >= button.get_global_rect().end.y - sidebar.global_position.y)
+	assert(is_equal_approx(material.get_shader_parameter("list_top"), top))
 	var last := sidebar.session_rows[2].get_global_rect().end.y - sidebar.global_position.y
 	assert(is_equal_approx(material.get_shader_parameter("list_end"), last))
 	sidebar.size.x = AgentLayout.sidebar_default_width * 2
@@ -88,6 +194,7 @@ func landscape_follows_the_list_and_button_test() -> void:
 	assert(button.sky.get_shader_parameter("rect_size") == button.size)
 	var label_width := Fonts.semibold().get_string_size(button.text, HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.title_medium).x
 	assert(button.sky.get_shader_parameter("label_end") >= button.get_theme_stylebox("normal").get_margin(SIDE_LEFT) + label_width)
+	assert(is_equal_approx(material.get_shader_parameter("list_top"), top))
 	assert(is_equal_approx(material.get_shader_parameter("list_end"), last))
 	button.move_glint(0.37)
 	assert(is_equal_approx(material.get_shader_parameter("travel"), button.sky.get_shader_parameter("hover")))
@@ -102,9 +209,12 @@ func button_and_landscape_follow_theme_changes_during_hover_test() -> void:
 	await build_sidebar()
 	var original := ThemeColor.current_theme
 	var button := sidebar.new_session_button
+	sidebar.select_item(2)
 	button.move_glint(0.5)
 	var button_modes: Array[bool] = []
 	var lake_modes: Array[bool] = []
+	var selection_modes: Array[bool] = []
+	var hover_modes: Array[bool] = []
 	# Exercise the live theme signal without saving anything to the user's settings.
 	for theme: ThemeColor.ThemeEnum in [ThemeColor.ThemeEnum.LIGHT, ThemeColor.ThemeEnum.DARK, original]:
 		ThemeColor.current_theme = theme
@@ -112,8 +222,12 @@ func button_and_landscape_follow_theme_changes_during_hover_test() -> void:
 		AgentEvents.events.theme_changed.emit()
 		button_modes.append(button.sky.get_shader_parameter("night"))
 		lake_modes.append(sidebar.landscape_material.get_shader_parameter("night"))
+		selection_modes.append(sidebar.selection_material.get_shader_parameter("night"))
+		hover_modes.append(sidebar.hover_material.get_shader_parameter("night"))
 	assert(button_modes == [false, true, ThemeColor.is_dark_theme()])
 	assert(lake_modes == button_modes)
+	assert(selection_modes == button_modes and sidebar.session_rows[2].material == sidebar.selection_material)
+	assert(hover_modes == button_modes)
 	assert(is_equal_approx(button.sky.get_shader_parameter("hover"), 0.5))
 	assert(is_equal_approx(sidebar.landscape_material.get_shader_parameter("travel"), 0.5))
 	cleanup()
@@ -160,6 +274,93 @@ func both_skies_animate_without_hover_even_when_the_list_is_full_test() -> void:
 	assert(is_zero_approx(button.sky.get_shader_parameter("hover")))
 	assert(is_equal_approx(button.sky.get_shader_parameter("phase"), sidebar.landscape_phase))
 	assert(is_equal_approx(lake.get_shader_parameter("phase"), sidebar.landscape_phase))
+	cleanup()
+	pass
+
+
+func landscape_keeps_bright_details_below_the_visible_list_test() -> void:
+	await build_sidebar()
+	for index in range(3, 24):
+		add_chat(index, "一段很长的会话标题".repeat(10))
+	var scroll := sidebar.session_list_scroll
+	var material := sidebar.landscape_material
+	await settle()
+	scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value)
+	await settle()
+	assert(scroll.scroll_vertical > 0)
+	assert(is_equal_approx(material.get_shader_parameter("list_end"), sidebar.size.y))
+	for index in range(3, 24):
+		sidebar.remove_row(index)
+	await settle()
+	var last := sidebar.session_rows[2].get_global_rect().end.y - sidebar.global_position.y
+	assert(scroll.scroll_vertical == 0 and last < sidebar.size.y)
+	assert(is_equal_approx(material.get_shader_parameter("list_end"), last))
+	cleanup()
+	pass
+
+
+func edge_light_reverses_from_current_opacity_at_the_list_boundary_test() -> void:
+	await build_sidebar()
+	sidebar.select_item(2)
+	await settle()
+	var material := sidebar.landscape_material
+	var inside := sidebar.session_rows[1].get_global_rect().get_center()
+	var outside := sidebar.new_session_button.get_global_rect().get_center()
+	# Drive the fade independently of frame rate while the viewport handles real input.
+	sidebar.set_process(false)
+	# With time frozen, hovering a different row must leave every selection parameter intact.
+	var selection := sidebar.selection_material
+	var before := {}
+	for uniform: Dictionary in selection.shader.get_shader_uniform_list():
+		before[uniform.name] = selection.get_shader_parameter(uniform.name)
+	assert(is_equal_approx(material.get_shader_parameter("edge_light_opacity"), 1.0))
+	await move_mouse(inside)
+	sidebar.update_edge_light(AgentSessionSidebar.EDGE_LIGHT_FADE_OUT_SECONDS * 0.5)
+	var halfway: float = material.get_shader_parameter("edge_light_opacity")
+	assert(is_equal_approx(halfway, 0.5))
+	for parameter in before:
+		assert(selection.get_shader_parameter(parameter) == before[parameter])
+	await move_mouse(outside)
+	sidebar.update_edge_light(AgentSessionSidebar.EDGE_LIGHT_FADE_IN_SECONDS * 0.25)
+	var returning: float = material.get_shader_parameter("edge_light_opacity")
+	assert(returning > halfway and returning < 1.0)
+	await move_mouse(inside)
+	sidebar.update_edge_light(AgentSessionSidebar.EDGE_LIGHT_FADE_OUT_SECONDS * 0.25)
+	assert(is_equal_approx(material.get_shader_parameter("edge_light_opacity"), halfway))
+	await move_mouse(outside)
+	sidebar.update_edge_light(AgentSessionSidebar.EDGE_LIGHT_FADE_IN_SECONDS)
+	assert(is_equal_approx(material.get_shader_parameter("edge_light_opacity"), 1.0))
+	cleanup()
+	pass
+
+
+func edge_light_stays_dim_across_rows_actions_and_scrolling_test() -> void:
+	await build_sidebar()
+	for index in range(3, 24):
+		add_chat(index, "Chat %d" % index)
+	await settle()
+	var material := sidebar.landscape_material
+	var scroll := sidebar.session_list_scroll
+	var row := sidebar.session_rows[1]
+	var start := sidebar.landscape_phase
+	await move_mouse(row.get_global_rect().get_center())
+	assert(material.get_shader_parameter("edge_light_opacity") < 1.0)
+	sidebar.update_edge_light(AgentSessionSidebar.EDGE_LIGHT_FADE_OUT_SECONDS)
+	var action := row.delete_button.get_global_rect().get_center()
+	var second := sidebar.session_rows[2].get_global_rect().get_center()
+	var gap := row.get_global_rect().get_center().lerp(second, 0.5)
+	var header := sidebar.chats_section.header.get_global_rect().get_center()
+	var bar := scroll.get_v_scroll_bar()
+	for point: Vector2 in [action, gap, second, header, bar.get_global_rect().get_center()]:
+		await move_mouse(point)
+		assert(is_zero_approx(material.get_shader_parameter("edge_light_opacity")))
+	scroll.scroll_vertical = int(bar.max_value)
+	await settle()
+	assert(scroll.scroll_vertical > 0 and sidebar.landscape_phase > start)
+	assert(is_zero_approx(material.get_shader_parameter("edge_light_opacity")))
+	stage.notify_mouse_exited()
+	sidebar.update_edge_light(AgentSessionSidebar.EDGE_LIGHT_FADE_IN_SECONDS)
+	assert(is_equal_approx(material.get_shader_parameter("edge_light_opacity"), 1.0))
 	cleanup()
 	pass
 
