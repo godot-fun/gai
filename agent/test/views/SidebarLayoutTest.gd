@@ -70,6 +70,115 @@ func clipped_titles_wrap_in_the_tooltip_test() -> void:
 	pass
 
 
+func landscape_follows_the_list_and_button_test() -> void:
+	await build_sidebar()
+	var art := sidebar.landscape
+	var material := sidebar.landscape_material
+	var button := sidebar.new_session_button
+	assert(art.mouse_filter == Control.MOUSE_FILTER_IGNORE and button.background.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(button.icon == null and sidebar.session_rows[1].delete_button.icon == null)
+	assert(is_zero_approx(material.get_shader_parameter("travel")))
+	assert(is_zero_approx(button.sky.get_shader_parameter("hover")))
+	assert(material.get_shader_parameter("rect_size") == sidebar.size)
+	var last := sidebar.session_rows[2].get_global_rect().end.y - sidebar.global_position.y
+	assert(is_equal_approx(material.get_shader_parameter("list_end"), last))
+	sidebar.size.x = AgentLayout.sidebar_default_width * 2
+	await settle()
+	assert(art.size == sidebar.size and material.get_shader_parameter("rect_size") == sidebar.size)
+	assert(button.sky.get_shader_parameter("rect_size") == button.size)
+	var label_width := Fonts.semibold().get_string_size(button.text, HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.title_medium).x
+	assert(button.sky.get_shader_parameter("label_end") >= button.get_theme_stylebox("normal").get_margin(SIDE_LEFT) + label_width)
+	assert(is_equal_approx(material.get_shader_parameter("list_end"), last))
+	button.move_glint(0.37)
+	assert(is_equal_approx(material.get_shader_parameter("travel"), button.sky.get_shader_parameter("hover")))
+	button.set_hover(false)
+	button.transition.custom_step(1.0)
+	assert(is_zero_approx(material.get_shader_parameter("travel")))
+	cleanup()
+	pass
+
+
+func button_and_landscape_follow_theme_changes_during_hover_test() -> void:
+	await build_sidebar()
+	var original := ThemeColor.current_theme
+	var button := sidebar.new_session_button
+	button.move_glint(0.5)
+	var button_modes: Array[bool] = []
+	var lake_modes: Array[bool] = []
+	# Exercise the live theme signal without saving anything to the user's settings.
+	for theme: ThemeColor.ThemeEnum in [ThemeColor.ThemeEnum.LIGHT, ThemeColor.ThemeEnum.DARK, original]:
+		ThemeColor.current_theme = theme
+		ThemeColor.refresh_derived_colors()
+		AgentEvents.events.theme_changed.emit()
+		button_modes.append(button.sky.get_shader_parameter("night"))
+		lake_modes.append(sidebar.landscape_material.get_shader_parameter("night"))
+	assert(button_modes == [false, true, ThemeColor.is_dark_theme()])
+	assert(lake_modes == button_modes)
+	assert(is_equal_approx(button.sky.get_shader_parameter("hover"), 0.5))
+	assert(is_equal_approx(sidebar.landscape_material.get_shader_parameter("travel"), 0.5))
+	cleanup()
+	pass
+
+
+func new_session_hover_reverses_from_the_current_position_test() -> void:
+	await build_sidebar()
+	var button := sidebar.new_session_button
+	var bounds := button.get_global_rect()
+	button.set_hover(true)
+	button.transition.custom_step(0.2)
+	var halfway: float = button.sky.get_shader_parameter("hover")
+	assert(halfway > 0.0 and halfway < 1.0)
+	button.set_hover(false)
+	assert(is_equal_approx(button.sky.get_shader_parameter("hover"), halfway))
+	button.transition.custom_step(0.08)
+	var returning: float = button.sky.get_shader_parameter("hover")
+	assert(returning > 0.0 and returning < halfway)
+	assert(is_equal_approx(sidebar.landscape_material.get_shader_parameter("travel"), returning))
+	button.set_hover(true)
+	assert(is_equal_approx(button.sky.get_shader_parameter("hover"), returning))
+	button.transition.custom_step(1.0)
+	assert(is_equal_approx(sidebar.landscape_material.get_shader_parameter("travel"), 1.0))
+	assert(button.get_global_rect() == bounds)
+	cleanup()
+	pass
+
+
+func both_skies_animate_without_hover_even_when_the_list_is_full_test() -> void:
+	await build_sidebar()
+	var button := sidebar.new_session_button
+	var lake := sidebar.landscape_material
+	var start := sidebar.landscape_phase
+	await settle()
+	assert(sidebar.landscape_phase > start)
+	for index in range(3, 24):
+		add_chat(index, "Chat %d" % index)
+	await settle()
+	assert(is_equal_approx(lake.get_shader_parameter("list_end"), sidebar.size.y))
+	start = sidebar.landscape_phase
+	await settle()
+	assert(sidebar.is_processing() and sidebar.landscape_phase > start)
+	assert(is_zero_approx(button.sky.get_shader_parameter("hover")))
+	assert(is_equal_approx(button.sky.get_shader_parameter("phase"), sidebar.landscape_phase))
+	assert(is_equal_approx(lake.get_shader_parameter("phase"), sidebar.landscape_phase))
+	cleanup()
+	pass
+
+
+func landscape_pauses_out_of_view_and_resumes_in_place_test() -> void:
+	await build_sidebar()
+	sidebar.hide()
+	var paused := sidebar.landscape_phase
+	await settle()
+	assert(not sidebar.is_processing() and sidebar.landscape_phase == paused)
+	sidebar.show()
+	await settle()
+	assert(sidebar.is_processing() and sidebar.landscape_phase > paused)
+	assert(is_equal_approx(sidebar.landscape_material.get_shader_parameter("phase"), sidebar.landscape_phase))
+	assert(is_equal_approx(sidebar.new_session_button.sky.get_shader_parameter("phase"), sidebar.landscape_phase))
+	cleanup()
+	pass
+
+
 ## Release immediately after entering the empty section. A disappearing drop target would lose
 ## this release unless the pointer moved a second time.
 func drop_into_empty_section_preserves_unread_test() -> void:
@@ -105,9 +214,13 @@ func selecting_an_offscreen_row_reveals_it_test() -> void:
 	scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value)
 	await settle()
 	assert(not scroll.get_global_rect().intersects(first.get_global_rect()))
+	assert(is_equal_approx(sidebar.landscape_material.get_shader_parameter("list_end"), sidebar.size.y))
+	var before_scroll := sidebar.landscape_phase
 	sidebar.select_item(1)
 	await settle()
 	assert(scroll.get_global_rect().encloses(first.get_global_rect()))
+	assert(is_equal_approx(sidebar.landscape_material.get_shader_parameter("list_end"), sidebar.size.y))
+	assert(sidebar.is_processing() and sidebar.landscape_phase > before_scroll)
 	assert(not scroll.get_h_scroll_bar().visible)
 	cleanup()
 	pass

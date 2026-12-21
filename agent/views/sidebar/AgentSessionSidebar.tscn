@@ -7,6 +7,10 @@
 [node name="Sidebar" type="PanelContainer"]
 script = ExtResource("1_sidebar")
 
+[node name="Landscape" type="ColorRect" parent="."]
+layout_mode = 2
+mouse_filter = 2
+
 [node name="SidebarVBox" type="VBoxContainer" parent="."]
 layout_mode = 2
 

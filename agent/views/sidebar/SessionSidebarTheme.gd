@@ -4,6 +4,18 @@ extends Object
 ## Shared row geometry keeps the title, inline editor and drag preview aligned at every UI scale.
 
 
+static func mineral() -> Color:
+	var color := ThemeColor.accent_theme_color()
+	return Color.from_hsv(fposmod(color.h + 0.076, 1.0), minf(0.85, color.s * 1.2), 0.79)
+
+
+static func surface() -> Color:
+	var paper := Colors.chrome_surface.lerp(Colors.surface, 0.45)
+	if ThemeColor.is_dark_theme():
+		paper = Colors.deep_surface.lerp(Colors.chrome_surface, 0.42)
+	return paper.lerp(mineral(), 0.025)
+
+
 ## Keep tiny indicators legible even when the user has picked a very dark or very pale accent.
 static func accent() -> Color:
 	var color := ThemeColor.accent_theme_color()
@@ -20,6 +32,14 @@ static func marker() -> StyleBox:
 		return StyleBoxHelper.create_style_box_flat(accent(), ControlSize.radius_xs))
 
 
+static func title_veil() -> StyleBox:
+	return StyleBoxCache.get_shared(&"session_title_veil", func() -> StyleBoxFlat:
+		var style := StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT, ControlSize.radius_lg)
+		style.shadow_color = Color(surface(), 0.56 if ThemeColor.is_dark_theme() else 0.50)
+		style.shadow_size = Margin.ma_7
+		return style)
+
+
 static func row(selected: bool, hovered: bool, editing: bool) -> StyleBoxFlat:
 	var style := StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT, ControlSize.radius_lg)
 	if editing:
@@ -29,13 +49,13 @@ static func row(selected: bool, hovered: bool, editing: bool) -> StyleBoxFlat:
 	elif selected:
 		# Blend a wide border into the fill. The zero content margins keep the title flush.
 		var tint := accent()
-		var lift := 0.04 if hovered else 0.0
+		var lift := 0.045 if hovered else 0.0
 		style.border_blend = true
 		style.border_width_left = AgentLayout.sidebar_min_width - 2 * (Margin.ma_3 + ControlSize.radius_lg)
-		style.border_color = Colors.chrome_surface.lerp(tint, 0.22 + lift)
-		style.bg_color = Colors.chrome_surface.lerp(tint, 0.10 + lift)
+		style.border_color = surface().lerp(tint, 0.26 + lift)
+		style.bg_color = surface().lerp(mineral(), 0.15 + lift)
 	elif hovered:
-		style.bg_color = Colors.hover(Colors.chrome_surface)
+		style.bg_color = Colors.hover(surface())
 	return style
 
 
@@ -78,13 +98,11 @@ static func tooltip_theme() -> Theme:
 
 static func apply_delete(button: Button) -> void:
 	button.custom_minimum_size = ControlSize.square(ControlSize.sm)
-	button.icon = IconStyle.tinted(Icons.MDI_DELETE, Color.WHITE, ControlSize.icon_sm)
-	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var clear := StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT, ControlSize.radius_md)
 	var hover := StyleBoxHelper.duplicate_with_bg_color(clear, Color(Colors.error, 0.12))
 	var pressed := StyleBoxHelper.duplicate_with_bg_color(clear, Color(Colors.error, 0.2))
 	ButtonStyle.apply_style(button, clear, hover, pressed, clear, clear, pressed)
-	ButtonStyle.apply_icon_colors(button, Colors.secondary_text, Colors.error, Colors.error)
+	ButtonStyle.apply_font_colors(button, Colors.secondary_text, Colors.error, Colors.error)
 	pass
 
 

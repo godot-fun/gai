@@ -50,7 +50,7 @@ func build(p_session_id: int, title: String) -> void:
 	unread_label.visible = false
 	action_slot.add_child(unread_label)
 
-	delete_button = Button.new()
+	delete_button = DeleteButton.new()
 	delete_button.focus_mode = Control.FOCUS_NONE
 	delete_button.mouse_filter = Control.MOUSE_FILTER_PASS
 	delete_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -63,15 +63,26 @@ func build(p_session_id: int, title: String) -> void:
 
 func _draw() -> void:
 	if selected and not is_renaming():
+		var left := Vector2(ControlSize.radius_lg, ControlSize.border_xs * 0.5)
+		var end := Vector2(size.x - left.x, left.y)
+		var tint := SessionSidebarTheme.accent()
+		draw_polyline_colors(PackedVector2Array([left, left.lerp(end, 0.28), end]),
+				PackedColorArray([Color(tint, 0.04), Color(tint, 0.44), Color(tint, 0.0)]), ControlSize.border_xs)
 		var marker := Rect2(0, floorf((size.y - ControlSize.xs) * 0.5), ControlSize.border_md, ControlSize.xs)
 		draw_style_box(SessionSidebarTheme.marker(), marker)
+	elif not hovered and not is_renaming() and title_button != null:
+		# Shelter the glyphs, leaving open space after a short title for the moving sky.
+		var width := minf(size.x, title_button.text_width() + Margin.ma_3 * 2)
+		var height := float(Typography.body_medium + Margin.ma_1)
+		draw_style_box(get_theme_stylebox("title_veil"), Rect2(0.0, (size.y - height) * 0.5, width, height))
 	pass
 
 
 func set_title(title: String) -> void:
-	if is_renaming():
+	if is_renaming() or title_button.text == title:
 		return
 	title_button.text = title
+	queue_redraw()
 	pass
 
 
@@ -101,6 +112,7 @@ func set_selected(value: bool) -> void:
 
 func apply_style() -> void:
 	custom_minimum_size.y = ControlSize.lg
+	add_theme_stylebox_override("title_veil", SessionSidebarTheme.title_veil())
 	action_slot.add_theme_constant_override("margin_right", Margin.ma_1)
 	run_fx.custom_minimum_size = ControlSize.square(ControlSize.sm)
 	run_fx.queue_redraw()
@@ -289,12 +301,29 @@ func build_drag_preview() -> Control:
 	return preview
 
 
+## Construct the bin at the current UI scale so its strokes stay sharp at fractional sizes.
+class DeleteButton extends Button:
+	func _draw() -> void:
+		var color := get_theme_color("font_color" if get_draw_mode() == DRAW_NORMAL else "font_hover_color")
+		var unit := float(ControlSize.icon_sm) / ControlSize.ICON_SM
+		draw_set_transform(size * 0.5, 0.0, Vector2.ONE * unit)
+		draw_line(Vector2(-6, -4), Vector2(6, -4), color, 1.2, true)
+		draw_line(Vector2(-2, -6), Vector2(2, -6), color, 1.2, true)
+		draw_polyline(PackedVector2Array([Vector2(-4.5, -4), Vector2(-4, 5), Vector2(-3, 6),
+				Vector2(3, 6), Vector2(4, 5), Vector2(4.5, -4)]), color, 1.2, true)
+		for x in [-1.5, 1.5]:
+			draw_line(Vector2(x, -1.5), Vector2(x, 3.5), color, 1.0, true)
+		pass
+
+
 ## Use the current insets, even if the split was resized while the pointer stayed put.
 class TitleButton extends Button:
+	func text_width() -> float:
+		return get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, get_theme_font_size("font_size")).x
+
 	func _get_tooltip(_at_position: Vector2) -> String:
 		var available := size.x - get_theme_stylebox("normal").get_minimum_size().x
-		var width := get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, get_theme_font_size("font_size")).x
-		return text if width > available else ""
+		return text if text_width() > available else ""
 
 	func _make_custom_tooltip(for_text: String) -> Object:
 		var label := Label.new()

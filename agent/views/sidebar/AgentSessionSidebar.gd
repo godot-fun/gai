@@ -6,6 +6,10 @@ extends PanelContainer
 ## Both sections own their headers, counts and drop targets. Only the list scrolls, so creating a
 ## session remains one click away even at the bottom of a workspace with lots of chats.
 
+const LANDSCAPE := preload("res://agent/views/sidebar/landscape.gdshader")
+const LANDSCAPE_CYCLE_SECONDS := 180.0
+
+@onready var landscape: ColorRect = $Landscape
 @onready var column: VBoxContainer = $SidebarVBox
 @onready var actions: MarginContainer = $SidebarVBox/Actions
 @onready var new_session_button: NewSessionButton = $SidebarVBox/Actions/NewSessionButton
@@ -17,14 +21,30 @@ extends PanelContainer
 
 var session_rows: Dictionary[int, SessionRow] = {}
 var session_row_drag := SessionRowDrag.new()
+var landscape_material := ShaderMaterial.new()
+var landscape_phase := 0.0
 
 
 # ---------------------------------------------------------------------------
 # Setup & theme
 # ---------------------------------------------------------------------------
 
+func _ready() -> void:
+	set_process(false)
+	pass
+
+
 ## Called after the app has resolved the locale, UI scale and theme.
 func setup() -> void:
+	landscape_material.shader = LANDSCAPE
+	landscape.material = landscape_material
+	landscape.resized.connect(update_landscape)
+	landscape.visibility_changed.connect(update_landscape)
+	session_list.resized.connect(update_landscape)
+	session_list_scroll.item_rect_changed.connect(update_landscape)
+	new_session_button.glint_moved.connect(on_glint_moved)
+	on_glint_moved(0.0)
+
 	session_row_drag.setup(pinned_section.rows, chats_section.rows)
 	pinned_section.setup(session_row_drag)
 	chats_section.setup(session_row_drag)
@@ -53,6 +73,20 @@ func setup() -> void:
 
 	apply_theme()
 	apply_locale()
+	pass
+
+
+## One clock keeps the wind and light moving in both skies, even with a full list and
+## no pointer events. Pause it together with the hidden sidebar and resume in place.
+func _process(delta: float) -> void:
+	landscape_phase = fposmod(landscape_phase + delta * TAU / LANDSCAPE_CYCLE_SECONDS, TAU)
+	landscape_material.set_shader_parameter("phase", landscape_phase)
+	new_session_button.sky.set_shader_parameter("phase", landscape_phase)
+	pass
+
+
+func on_glint_moved(progress: float) -> void:
+	landscape_material.set_shader_parameter("travel", progress)
 	pass
 
 
@@ -100,9 +134,26 @@ func on_workspace_changed(_path: String) -> void:
 	pass
 
 
+## Only unused space shows the painting at full contrast. Measure the list before its scroll
+## offset so scrolling a long history never moves the mountains behind the text.
+func update_landscape() -> void:
+	var list_end := session_list_scroll.position.y + minf(session_list.size.y, session_list_scroll.size.y)
+	var span := maxf(1.0, minf(landscape.size.x, landscape.size.y * 0.93))
+	landscape_material.set_shader_parameter("rect_size", landscape.size)
+	landscape_material.set_shader_parameter("list_end", list_end)
+	landscape_material.set_shader_parameter("span", span)
+	set_process(landscape.is_visible_in_tree() and landscape.size.x > 0.0 and landscape.size.y > 0.0)
+	pass
+
+
 func apply_theme() -> void:
 	theme = SessionSidebarTheme.tooltip_theme()
-	add_theme_stylebox_override("panel", StyleBoxHelper.create_style_box_flat(Colors.chrome_surface))
+	add_theme_stylebox_override("panel", StyleBoxCache.empty)
+	landscape_material.set_shader_parameter("surface", SessionSidebarTheme.surface())
+	landscape_material.set_shader_parameter("accent", SessionSidebarTheme.accent())
+	landscape_material.set_shader_parameter("mineral", SessionSidebarTheme.mineral())
+	landscape_material.set_shader_parameter("night", ThemeColor.is_dark_theme())
+	update_landscape()
 	column.add_theme_constant_override("separation", Margin.ma_4)
 	actions.add_theme_constant_override("margin_top", Margin.ma_4)
 	actions.add_theme_constant_override("margin_left", Margin.ma_3)
@@ -125,7 +176,7 @@ func apply_theme() -> void:
 
 
 func apply_locale() -> void:
-	new_session_button.text = I18n.t("agent.sidebar.new_session")
+	new_session_button.apply_locale()
 	pinned_section.apply_locale()
 	chats_section.apply_locale()
 	for row: SessionRow in session_rows.values():
