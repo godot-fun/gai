@@ -48,13 +48,18 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 			{"type": VisualControl.Type.GALAXY, "label": "Galaxy"},
 			{"type": VisualControl.Type.SOLAR_SYSTEM, "label": "Solar System"},
 			{"type": VisualControl.Type.SHELLS, "label": "Shells"},
+		],
+	},
+	{
+		"title": "Nature",
+		"effects": [
 			{"type": VisualControl.Type.PILLARS, "label": "Pillars"},
-			{"type": VisualControl.Type.BLACK_RUBIKS_CUBE, "label": "Black Rubik's Cube"},
 		],
 	},
 	{
 		"title": "Geometry",
 		"effects": [
+			{"type": VisualControl.Type.BLACK_RUBIKS_CUBE, "label": "Black Rubik's Cube"},
 			{"type": VisualControl.Type.GEOMETRIC_GENESIS, "label": "Geometric Genesis"},
 			{"type": VisualControl.Type.CHROME_BLOB, "label": "Chrome Blob"},
 			{"type": VisualControl.Type.LIQUID_FREQUENCY, "label": "Liquid Frequency"},

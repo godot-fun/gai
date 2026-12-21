@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled;
 
 uniform bool plasma;
+uniform float pursuit;
 uniform bool light_theme;
 uniform vec4 state; // time, activity, relative heating, stream energy
 uniform sampler2D noise_map : repeat_enable, filter_linear_mipmap;
@@ -43,5 +44,6 @@ void fragment() {
 	} else {
 		ALBEDO = light_theme ? vec3(0.67, 0.34, 0.14) : mix(vec3(1.0, 0.59, 0.26), vec3(1.0, 0.91, 0.72), profile);
 	}
+	light *= 1.0 - 0.32 * pursuit;
 	ALPHA = min(1.0, light * falloff * state.y * (plasma ? 0.94 : 0.95)) * smoothstep(0.0, 0.034, t);
 }

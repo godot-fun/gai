@@ -4,7 +4,8 @@ render_mode unshaded;
 uniform sampler2D dust : repeat_enable, filter_linear_mipmap;
 uniform sampler2D scene_coverage : filter_linear, repeat_disable;
 uniform vec2 resolution = vec2(1920.0, 1080.0);
-uniform vec2 camera_drift = vec2(0.0);
+uniform mat3 camera_basis = mat3(1.0);
+uniform vec2 ndc_scale = vec2(1.0, 1.0);
 uniform vec3 layer_offsets = vec3(0.0);
 uniform vec4 effect_state = vec4(0.0, 0.18, 0.0, 0.0); // activity, color, failure, elapsed
 uniform vec4 accent_color : source_color = vec4(0.38, 0.72, 1.0, 1.0);
@@ -13,7 +14,8 @@ uniform vec4 error_color : source_color = vec4(1.0, 0.3, 0.3, 1.0);
 uniform vec4 success_color : source_color;
 uniform float result_pulse;
 uniform vec4 framing; // projected centre, radius in screen heights, lens pull
-uniform vec4 illumination; // image-space sunlight, phase cosine, Earth
+uniform vec4 illumination; // image-space sunlight, phase cosine, directional visibility
+uniform vec4 limb_color : source_color;
 uniform float light_mode : hint_range(0.0, 1.0) = 0.0;
 uniform float presentation_strength : hint_range(0.0, 1.0) = 1.0;
 
@@ -36,7 +38,7 @@ vec4 stars(vec2 pixel, float offset, float scale, float density, float size) {
 		float radius = max(0.51, size * (0.52 + magnitude * 0.65));
 		float r2 = dot(d, d) / (radius * radius);
 		float core = exp(-r2) + 0.14 * exp(-r2 * 0.093);
-		if (size > 0.95 && magnitude > 0.74) {
+		if (scale > 60.0 && magnitude > 0.72) {
 			core += 0.56 * exp(-min(abs(d.x), abs(d.y)) * 2.7 - length(d) * 0.37);
 		}
 		float flicker = 0.85 + 0.15 * sin(effect_state.w * (1.0 + seed.x * 1.7) + seed.y * TAU);
@@ -49,26 +51,55 @@ vec4 stars(vec2 pixel, float offset, float scale, float density, float size) {
 	return result;
 }
 
+// Stereographic projection preserves circular point-spread profiles. Overlap
+// two charts across the galactic equator to avoid both seams and singular poles.
+vec4 star_chart(vec3 direction, float side, float pixel_angle, float mist) {
+	float scale = 1510.0 / (1.0 + side * direction.y);
+	vec2 pixel = direction.xz * scale + 881.0 * side;
+	float footprint = clamp(scale * pixel_angle, 0.54, 4.0);
+	vec4 field = stars(pixel, layer_offsets.x, 10.0, 0.115 + 0.68 * mist, 0.51 * footprint);
+	vec4 mid = stars(pixel, layer_offsets.y, 27.0, 0.32, 0.75 * footprint);
+	vec4 bright = stars(pixel, layer_offsets.z, 79.0, 0.42, 1.23 * footprint);
+	field = mid.a > field.a ? mid : field;
+	field = bright.a > field.a ? bright : field;
+	float unresolved = smoothstep(1.22, 3.86, footprint);
+	field.a *= (1.0 - 0.81 * unresolved) * (1.0 - 0.26 * smoothstep(0.65, 1.15, footprint));
+	return field;
+}
+
 void fragment() {
 	float focus = framing.w;
-	vec2 pixel = (UV - 0.5) * resolution * (1.0 - focus * 0.14) + 0.5 * resolution;
-	vec2 p = (pixel - resolution * 0.5) / resolution.y;
-	p += camera_drift * (0.34 / resolution.y);
-	vec2 uv = vec2(p.x, p.y + 0.38 * p.x + 0.09) * vec2(0.52, 1.15);
-	float warp = texture(dust, uv * 1.3 + 0.36).r;
-	float clouds = texture(dust, uv * 2.4 + warp * 0.24).r;
-	float grain = texture(dust, uv * 7.0 + clouds * 0.17).r;
-	float band = exp(-abs(uv.y + (warp - 0.5) * 0.33) * 5.2);
-	float filament = texture(dust, uv * vec2(12.0, 21.0) + vec2(grain * 0.26, clouds * 0.48)).r;
-	float veil = 1.0 - 0.8 * smoothstep(0.54, 0.80, clouds * 0.67 + warp * 0.33);
+	vec2 screen = (UV * 2.0 - 1.0) * vec2(1.0, -1.0) * ndc_scale;
+	vec3 view_ray = vec3(screen, -1.0);
+	vec3 ray = camera_basis * normalize(view_ray);
+	float pixel_angle = 2.0 * ndc_scale.y / (resolution.y * length(view_ray));
+	vec3 north = normalize(vec3(-0.38, 0.86, -0.33));
+	vec3 east = normalize(cross(north, vec3(0.0, 0.0, 1.0)));
+	vec3 dir = ray * mat3(east, north, cross(east, north));
+	// Integral repetitions around longitude keep the dust lanes continuous at ±π.
+	vec2 uv = vec2(atan(dir.x, dir.z + 0.0000001) / TAU, dir.y);
+	float warp = textureLod(dust, uv * vec2(3.0, 0.86) + 0.36, 0.0).r;
+	float clouds = textureLod(dust, uv * vec2(7.0, 1.86) + warp * 0.24, 0.0).r;
+	float grain = textureLod(dust, uv * vec2(19.0, 4.8) + clouds * 0.17, log2(max(1.0, pixel_angle * 2048.0))).r;
+	float filament = textureLod(dust, uv * vec2(44.0, 10.0) + vec2(grain * 0.26, clouds * 0.48), log2(max(1.0, pixel_angle * 4096.0))).r;
+	float latitude = abs(uv.y + (warp - 0.5) * 0.31);
+	float band = exp(-latitude * 6.2);
+	float veil = 1.0 - 0.83 * smoothstep(0.54, 0.80, clouds * 0.67 + warp * 0.33);
 	float mist = band * veil * smoothstep(0.21, 0.95, warp * 0.44 + clouds * 0.41 + grain * 0.27 + filament * 0.20);
-	mist *= mix(0.41, 1.09, smoothstep(0.17, 0.66, length(p)));
-	vec3 nebula = mix(vec3(0.09, 0.42, 0.79), vec3(0.58, 0.32, 0.64), smoothstep(0.24, 0.72, warp));
-	vec4 points = stars(pixel + camera_drift * 0.3, layer_offsets.x, 10.0, 0.16 + 0.79 * mist, 0.58);
-	vec4 mid = stars(pixel + camera_drift * 0.63, layer_offsets.y, 29.0, 0.29, 0.82);
-	vec4 near_star = stars(pixel + camera_drift, layer_offsets.z, 74.0, 0.36, 1.18 + 0.32 * focus);
-	points = mid.a > points.a ? mid : points;
-	points = near_star.a > points.a ? near_star : points;
+	mist *= 0.76 + 0.49 * smoothstep(0.16, 0.71, length(UV - 0.5));
+	vec3 nebula = mix(vec3(0.08, 0.35, 0.73), vec3(0.59, 0.27, 0.53), smoothstep(0.24, 0.72, warp));
+	nebula += vec3(0.45, 0.34, 0.20) * (0.56 * filament + 0.37 * grain) * band;
+	float north_weight = smoothstep(-0.135, 0.135, dir.y);
+	vec4 points = vec4(0.0);
+	if (north_weight > 0.0) {
+		points = star_chart(dir, 1.0, pixel_angle, mist);
+		points.a *= sqrt(north_weight);
+	}
+	if (north_weight < 1.0) {
+		vec4 other = star_chart(dir, -1.0, pixel_angle, mist);
+		other.a *= sqrt(1.0 - north_weight);
+		points = other.a > points.a ? other : points;
+	}
 	if (focus > 0.0 && focus < 1.0) {
 		// Keep pinpoint stars behind the defocused discs until the lens pull is nearly over.
 		float mask = smoothstep(0.0, 0.27, focus) * (1.0 - smoothstep(0.68, 1.0, focus));
@@ -86,13 +117,13 @@ void fragment() {
 		float height = max(0.0, r - 1.0);
 		float lit = clamp(dot(q, illumination.xy) / max(0.001, r), 0.0, 1.0);
 		float crescent = smoothstep(0.65, 1.5, 1.0 - illumination.z);
-		float arc = pow(lit, 4.0 + 8.0 * crescent);
+		float arc = pow(lit, 4.0 + 8.0 * crescent) * illumination.w;
 		float scatter = exp(-height * 5.0) * (0.034 + 0.18 * arc);
 		vec2 flare = q - illumination.xy;
 		float streak = exp(-abs(flare.y) * 81.0 - abs(flare.x) * 1.28);
-		scatter += (0.12 + 0.25 * crescent) * (streak + exp(-7.8 * length(flare)));
+		scatter += illumination.w * (0.12 + 0.25 * crescent) * (streak + exp(-7.8 * length(flare)));
 		scatter *= (0.80 + effect_state.x * 0.26 + 0.22 * crescent);
-		vec3 glow = mix(vec3(1.0, 0.54, 0.25), vec3(0.13, 0.61, 1.0), illumination.w);
+		vec3 glow = limb_color.rgb;
 		glow = mix(glow, vec3(0.98, 0.91, 0.75), streak * 0.74);
 		// A brief response on the horizon keeps short tools visible during a tracking shot.
 		float signal = abs(result_pulse);

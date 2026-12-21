@@ -56,23 +56,33 @@ float reticle_coverage(vec2 offset_pixels, float radius_pixels) {
 uniform float phases[MAX_ORBITS];
 uniform vec4 solar_state; // elapsed, stream energy, flare, message wave
 uniform float sun_radius;
-uniform sampler2D turbulence : repeat_enable, filter_linear;
+uniform float sun_focus;
+uniform float totality;
+uniform float flight;
+uniform sampler2D turbulence : repeat_enable, filter_linear_mipmap;
 uniform sampler2D scene_coverage : repeat_disable, filter_linear;
 
 // Use the ray's distance from the origin so the corona tracks the limb at every aspect ratio.
 vec4 corona(vec3 ray) {
+	if (dot(ray, camera_position) >= 0.0) {
+		return vec4(0.0);
+	}
 	vec3 tangent = camera_position - ray * dot(ray, camera_position);
 	float distance_to_sun = length(tangent) / sun_radius;
-	float h = max(distance_to_sun - 1.0, 0.0);
+	float expansion = 1.0 - smoothstep(1.3, 2.9, length(camera_position) / sun_radius);
+	float h = max(distance_to_sun - 1.0, 0.0) * (1.0 + expansion * 1.51);
 	vec2 radial = (tangent * camera_basis).xy;
 	float t = solar_state.x;
 	float power = solar_state.y + solar_state.z * 0.65;
 	float streamers = 0.0;
 	float fire = 0.0;
-	float loops = 0.0;
 	float plume = 0.0;
 	if (h < 3.4 && distance_to_sun > 0.95) {
-		vec2 dir = radial / max(length(radial), 0.001);
+		// Directions in the Sun's own sky plane stay radial when the lens points
+		// along the limb. Screen XY alone bends them sideways in a low pass.
+		vec3 axis = normalize(camera_position);
+		vec3 east = normalize(vec3(axis.z, 0.00001, -axis.x));
+		vec2 dir = normalize(vec2(dot(ray, east), dot(ray, cross(axis, east))));
 		// Bend the field lines with height. Two rates of radial advection keep fine
 		// filaments moving outward through the larger, slowly rotating coronal streamers.
 		vec2 sideways = vec2(-dir.y, dir.x);
@@ -86,25 +96,46 @@ vec4 corona(vec3 ray) {
 		fire = smoothstep(0.69, 1.02, field - h * (1.6 - power * 0.35));
 		float knot = smoothstep(0.68, 0.94, wind + 0.24 * (wisps - 0.5));
 		plume = knot * (0.28 + 1.5 * strands * strands) * exp(-h * 1.9) * envelope;
-		// Thin plasma loops grow from pairs of points along the limb, then fade as they expand.
-		if (h < 0.54) {
-			float azimuth = atan(dir.y, dir.x) * (14.0 / TAU);
-			float sector = floor(azimuth);
-			float seed = fract(sin(sector * 53.81) * 134.13);
-			float life = fract(t * 0.088 + seed);
-			float arch = length(vec2((fract(azimuth) - 0.5) * 0.49, h * 0.64 + 0.02));
-			float filaments = abs(arch - 0.196 * life + 0.024 * (wisps - 0.5));
-			loops = exp(-filaments * 95.0) * sin(life * PI) * (0.67 + power * 0.49);
+		// The solar close-up resolves individual streamers and thin spicules.
+		// Keep the inner corona on a shorter exposure as the disc fills the frame.
+		if (sun_focus > 0.0) {
+			vec2 uv = field_dir * 34.0 + vec2(h * 3.1 - 0.72 * t, strands * 0.65);
+			float fibrils = texture(turbulence, uv).r;
+			float knots = smoothstep(0.36, 0.73, strands * 0.58 + fibrils * 0.55);
+			streamers *= mix(1.0, (0.46 + knots * 1.21) * exp(-h * 2.7), sun_focus);
+			plume *= mix(1.0, knots * exp(-h * 2.0), sun_focus);
+			fire *= mix(1.0, 0.18 + 0.68 * fibrils, sun_focus);
+			fire += 0.78 * knots * exp(-22.0 * h) * sun_focus;
 		}
 	}
-	float core = exp(-h * 12.0);
+	float core = exp(-h * (12.0 + 10.0 * sun_focus));
 	// A thin horizontal optical flare blooms at the limb without bleaching the photosphere.
 	float off_axis = abs(radial.y) / sun_radius;
 	float streak = exp(-off_axis * 23.0 - h * 0.84) * (0.21 + 0.22 * power);
-	float glow = (0.51 + power * 0.11) * exp(-h * 1.09) + streak;
-	float alpha = glow + 0.44 * core + 0.79 * streamers + 0.55 * fire + loops + plume;
-	vec3 tint = mix(vec3(1.0, 0.31, 0.073), vec3(1.0, 0.89, 0.48), clamp(core * 0.76 + fire * 0.64 + loops + streamers * 0.44 + plume + streak, 0.0, 1.0));
-	return vec4(tint, min(alpha, 1.0));
+	float glow = (0.51 + power * 0.11) * exp(-h * (1.09 + sun_focus * 1.49)) + streak * (1.0 - 0.65 * sun_focus);
+	float alpha = glow + 0.44 * core + 0.79 * streamers + 0.55 * fire + plume;
+	vec3 tint = mix(vec3(1.0, 0.31, 0.073), vec3(1.0, 0.89, 0.48), clamp(core * 0.76 + fire * 0.64 + streamers * 0.44 + plume + streak, 0.0, 1.0));
+	if (totality > 0.0) {
+		// Expose the cooler electron corona as the last sliver disappears.
+		// Broad helmet streamers fan out around a finer radial structure.
+		vec2 direction = radial / max(length(radial), 0.0001);
+		float fan = direction.x + 0.32 * direction.y;
+		float belt = pow(abs(fan) * 0.93, 6.0);
+		vec2 bent = direction + vec2(direction.y, -direction.x) * (0.18 * h * fan * direction.y);
+		float brush = texture(turbulence, bent * 1.32 + vec2(t * 0.011, 0.19 * h)).r;
+		float filaments = texture(turbulence, bent * 5.14 + vec2(h * 0.21, brush * 0.41)).r;
+		float density = max(0.0, brush * 0.81 + filaments * 0.63 - 0.22);
+		float rays = density * density * (0.73 + belt) * exp(-h * (2.87 - belt));
+		float pearly = 0.65 * exp(-h * 4.7) + 0.58 * exp(-h * 15.0) + 0.07 * exp(-h);
+		float threads = rays + streamers * 0.62 + plume * 0.37;
+		float hydrogen = fire * 0.83 + 0.34 * exp(-h * 21.0);
+		vec3 silver = mix(vec3(0.29, 0.49, 0.92), vec3(0.96, 0.98, 1.0), clamp(pearly + 0.47 * threads, 0.0, 1.0));
+		silver = mix(silver, vec3(1.0, 0.17, 0.32), min(hydrogen, 0.92));
+		tint = mix(tint, silver, totality);
+		alpha = mix(alpha, pearly + threads + hydrogen, totality);
+	}
+	float front = smoothstep(0.0, 0.68, -dot(ray, camera_position) / sun_radius);
+	return vec4(tint, min(alpha, 1.0) * front);
 }
 
 void fragment() {
@@ -112,11 +143,14 @@ void fragment() {
 	vec2 ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
 	vec3 view_dir = vec3(ndc * ndc_scale, -1.0);
 	vec3 ray_dir = normalize(camera_basis * view_dir);
+	vec3 dx = dFdx(ray_dir);
+	vec3 dy = dFdy(ray_dir);
+	float range = length(camera_position);
 	float coverage = 0.0;
 	float trail = 0.0;
 	float pulse = 0.0;
 	for (int index = 0; index < MAX_ORBITS; index++) {
-		if (index >= orbit_count) {
+		if (index >= orbit_count || flight >= 0.86) {
 			break;
 		}
 		vec4 bounds = orbit_bounds[index];
@@ -130,13 +164,17 @@ void fragment() {
 		}
 		// Orbit planes pass through the system origin.
 		float travel = -dot(normal, camera_position) / denominator;
-		if (travel <= 0.0) {
+		if (travel <= 0.0 || travel > range + orbit_radii[index] + 0.5) {
 			continue;
 		}
 		vec3 hit = camera_position + ray_dir * travel;
 		float radius = length(hit);
 		float error_world = abs(radius - orbit_radii[index]);
-		float error_pixels = error_world / max(length(vec2(dFdx(radius), dFdy(radius))), 0.00001);
+		// Differentiate the intersection analytically. Adjacent pixels can lie
+		// on opposite sides of the horizon when a camera clears the ecliptic.
+		vec3 gradient = (hit - normal * (dot(hit, ray_dir) / denominator)) * (travel / max(0.001, radius));
+		float pixel = length(vec2(dot(gradient, dx), dot(gradient, dy)));
+		float error_pixels = error_world / max(pixel, 0.00001);
 		coverage = max(coverage, stroke_coverage(error_pixels, 0.0, line_width) * mix(0.55, 1.0, smoothstep(-6.0, 4.0, hit.z)));
 		if (error_pixels < 3.5) {
 			if (solar_state.w < 1.0) {
@@ -153,11 +191,13 @@ void fragment() {
 	vec3 ink = mix(line_color.rgb, vec3(0.69, 0.86, 1.0), min(trail * 2.0, 0.86));
 	ink = mix(ink, vec3(1.0, 0.72, 0.38), pulse);
 	stroke = min(1.0, stroke + 0.48 * pulse);
+	float instruments = 1.0 - smoothstep(0.0, 0.86, flight);
+	stroke *= instruments;
 	float out_alpha = halo.a + stroke * (1.0 - halo.a);
 	vec3 out_color = mix(halo.rgb, ink, stroke * (1.0 - halo.a) / max(out_alpha, 0.0001));
 	// Composite the tool indicators over the corona, including near conjunctions.
 	for (int index = 0; index < MAX_RETICLES; index++) {
-		if (index >= reticle_count) {
+		if (index >= reticle_count || instruments <= 0.0) {
 			break;
 		}
 		vec4 reticle = reticles[index];
@@ -177,6 +217,7 @@ void fragment() {
 			float light = stroke_coverage(r, radius, 1.35) + 0.35 * exp(-abs(r - radius));
 			ring_alpha = max(ring_alpha, min(1.0, light) * segments * remaining);
 		}
+		ring_alpha *= instruments;
 		float weight = ring_alpha / max(0.001, ring_alpha + out_alpha * (1.0 - ring_alpha));
 		out_color = mix(out_color, reticle_colors[index].rgb, weight);
 		out_alpha += ring_alpha * (1.0 - out_alpha);

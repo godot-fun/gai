@@ -3,8 +3,10 @@ extends VisualEffect
 
 ## Solar system (太阳系), adapted from the Godot 3D Planet Generator noise presets.
 ## A [SubViewport] renders a real 3D scene above the chat: the star, eight planets,
-## five moons, Saturn's rings, an asteroid belt and a comet against a parallax starfield.
-## The camera periodically follows Earth, Jupiter and Saturn, returning for parallel tools.
+## six moons, two ring systems, an asteroid belt and a comet against a parallax starfield.
+## A new itinerary each lap links the planet, moon, comet, ring and gravity-assist shots.
+## Ten encounters share that camera, from eclipses and eruptions to a
+## fireball, ice jets, a dawn above the clouds and a passing spacecraft.
 ## Streaming energises the star. Tools send probes, then close or break the target lock.
 ## Message completion lights the orbits in sequence from Mercury to Neptune.
 
@@ -18,13 +20,26 @@ const EARTH_SURFACE := preload("res://agent/views/visuals/earth_dispatch/albedo.
 const EARTH_COAST := preload("res://agent/views/visuals/earth_dispatch/land_distance.png")
 const EARTH_LIGHTS := preload("res://agent/views/visuals/earth_dispatch/night_lights.png")
 const EARTH_CLOUDS := preload("res://agent/views/visuals/earth_dispatch/cloud_density.png")
+# Solar System Scope, CC BY 4.0. See textures/CREDITS.md for the original maps.
+const MERCURY_SURFACE := preload("res://agent/views/visuals/solar_system/textures/2k_mercury.jpg")
+const MARS_SURFACE := preload("res://agent/views/visuals/solar_system/textures/2k_mars.jpg")
 const NOISE_STAR := preload("res://agent/views/visuals/solar_system/noises/star.tres")
 const NOISE_TERRESTRIAL := preload("res://agent/views/visuals/solar_system/noises/planet_terrestrial.tres")
 const NOISE_ICE := preload("res://agent/views/visuals/solar_system/noises/planet_ice.tres")
 const NOISE_SAND := preload("res://agent/views/visuals/solar_system/noises/planet_sand.tres")
 const NOISE_GASEOUS := preload("res://agent/views/visuals/solar_system/noises/planet_gaseous.tres")
 const SolarComet := preload("res://agent/views/visuals/solar_system/SolarComet.gd")
+const SolarEncounter := preload("res://agent/views/visuals/solar_system/SolarEncounter.gd")
 const SolarDirector := preload("res://agent/views/visuals/solar_system/SolarDirector.gd")
+const SolarRelay := preload("res://agent/views/visuals/solar_system/SolarRelay.gd")
+const SolarActivity := preload("res://agent/views/visuals/solar_system/SolarActivity.gd")
+const Observation := preload("res://agent/views/visuals/solar_system/SolarObservation.gd")
+const Event := SolarDirector.Route.Event
+const SolarDebris := preload("res://agent/views/visuals/solar_system/SolarDebris.gd")
+const SolarFlight := preload("res://agent/views/visuals/solar_system/SolarFlight.gd")
+const FLIGHT_DEBRIS := 1 << 10
+const FLIGHT_MASK := (FLIGHT_DEBRIS << 1) - 2
+const PROMINENCE_SHADER := preload("res://agent/views/visuals/solar_system/shaders/prominence.gdshader")
 const BELT_SHADER := preload("res://agent/views/visuals/solar_system/shaders/belt.gdshader")
 const TRAIL_SHADER := preload("res://agent/views/visuals/solar_system/shaders/probe_trail.gdshader")
 const RING_SHADER := preload("res://agent/views/visuals/solar_system/SolarRing.gdshader")
@@ -45,8 +60,13 @@ const CAMERA_FOV := 46.0
 ## Keep small bodies sharp at desktop sizes and cap the offscreen buffer on large displays.
 const RENDER_PIXEL_BUDGET := 2560 * 1440
 const SUN_RADIUS := 1.32
+const LIMB_COLORS := [
+	Color("ffbd7a"), Color("ffad49"), Color("219cff"), Color("ff6937"),
+	Color("ff9047"), Color("ffbb70"), Color("58ece5"), Color("557dff"), Color("ff7c18"),
+]
 const MOON_ORBIT_RADIUS := 0.73
 const MAX_SATELLITES := 4
+const ENCELADUS := 5
 ## The orbital distances are compressed so all four Galilean moons read at desktop scale.
 const GALILEAN_MOONS := [
 	{"name": "Io", "radius": 0.073, "orbit": 1.04, "phase": -2.08, "tint": Color("ffd887")},
@@ -101,6 +121,9 @@ const ENERGY_DECAY_PER_SECOND := 0.55
 const ENERGY_FOLLOW_RATE := 6.0
 const FLARE_DECAY_PER_SECOND := 1.6
 const ORBIT_SPEED_GAIN := 1.1
+const LANDMARK_SPIN := 0.308
+const SPIN_RAMP := 0.52
+const SPIN_REDUCTION := 0.87
 const ENDING_SPEED_GAIN := 2.6
 const SPARK_COST := 0.32
 const FLASH_DECAY_PER_SECOND := 1.7
@@ -187,6 +210,7 @@ const BODY_PRESETS := {
 ## [code]scale[/code] is the upstream Atmosphere shell size relative to its planet. Only planets
 ## keep this shell; the star's copy tinted the disc with a grey ring, so it is not built.
 const ATMOSPHERE_PRESETS := {
+	"martian": {"color_1": Color("693535"), "color_2": Color("ffb16e"), "alpha": 0.46, "amount": 5.1, "intensity": 4.0, "scale": 1.045},
 	"terrestrial": {"color_1": Color(0.0, 0.12, 0.27), "color_2": Color(0.34, 0.72, 1.0), "alpha": 0.67, "amount": 3.8, "intensity": 4.0, "scale": 1.105},
 	"ice": {"color_1": Color(0.114, 0.290, 0.388), "color_2": Color(0.631, 0.824, 0.941), "alpha": 0.60, "amount": 4.5, "intensity": 4.0, "scale": 1.075},
 	"sand": {"color_1": Color(0.573, 0.380, 0.224), "color_2": Color(0.882, 0.671, 0.506), "alpha": 0.51, "amount": 4.5, "intensity": 4.0, "scale": 1.065},
@@ -203,16 +227,17 @@ const CLOUD_PRESETS := {
 const PLANET_SPECS: Array[Dictionary] = [
 	{"phase": 2.55, "body": "no_atmosphere", "radius": 0.17, "orbit": 2.30, "orbit_speed": 0.50, "spin": 0.55, "tilt": 0.01, "inclination": 0.06},
 	{"phase": 5.12, "body": "sand", "atmosphere": "sand", "radius": 0.26, "orbit": 3.05, "orbit_speed": 0.37, "spin": -0.22, "tilt": 0.05, "inclination": 0.03},
-	{"phase": 3.52, "body": "terrestrial", "moon": true, "atmosphere": "terrestrial", "clouds": "terrestrial", "radius": 0.39, "orbit": 3.90, "orbit_speed": 0.30, "spin": 1.10, "tilt": 0.41, "inclination": 0.0},
-	{"phase": 0.43, "body": "mars", "radius": 0.22, "orbit": 4.70, "orbit_speed": 0.25, "spin": 1.0, "tilt": 0.44, "inclination": 0.03},
-	{"phase": 3.86, "storm": true, "body": "gaseous", "atmosphere": "gaseous", "radius": 0.73, "orbit": 6.45, "orbit_speed": 0.16, "spin": 1.8, "tilt": 0.05, "inclination": 0.02},
+	{"phase": 3.52, "body": "terrestrial", "moon": true, "atmosphere": "terrestrial", "clouds": "terrestrial", "radius": 0.39, "orbit": 3.90, "spin_phase": -1.22, "orbit_speed": 0.30, "spin": 1.10, "tilt": 0.41, "inclination": 0.0},
+	{"phase": 0.43, "body": "mars", "atmosphere": "martian", "radius": 0.22, "orbit": 4.70, "spin_phase": 0.56, "orbit_speed": 0.25, "spin": 1.0, "tilt": 0.44, "inclination": 0.03},
+	{"phase": 3.86, "storm": true, "body": "gaseous", "atmosphere": "gaseous", "radius": 0.73, "orbit": 6.45, "spin_phase": 3.22, "orbit_speed": 0.16, "spin": 1.8, "tilt": 0.05, "inclination": 0.02},
 	{"phase": 5.35, "body": "gaseous", "atmosphere": "gaseous", "ring": true, "radius": 0.56, "orbit": 7.95, "orbit_speed": 0.12, "spin": 1.6, "tilt": 0.47, "inclination": 0.04},
-	{"phase": 2.42, "body": "ice", "atmosphere": "ice", "clouds": "ice", "radius": 0.37, "orbit": 9.30, "orbit_speed": 0.09, "spin": 1.4, "tilt": 1.71, "inclination": 0.03},
-	{"phase": 4.41, "body": "neptune", "atmosphere": "ice", "radius": 0.36, "orbit": 10.35, "orbit_speed": 0.067, "spin": 1.25, "tilt": 0.5, "inclination": 0.015},
+	{"phase": 2.42, "body": "ice", "atmosphere": "ice", "clouds": "ice", "ring": true, "radius": 0.37, "orbit": 9.30, "orbit_speed": 0.09, "spin": 1.4, "tilt": 1.71, "inclination": 0.03},
+	{"phase": 4.41, "body": "neptune", "atmosphere": "ice", "radius": 0.36, "orbit": 10.35, "spin_phase": 1.72, "orbit_speed": 0.067, "spin": 1.25, "tilt": 0.5, "inclination": 0.015},
 ]
 
 
 class Satellite extends RefCounted:
+	var moon_type: int
 	var mesh: MeshInstance3D
 	var material: ShaderMaterial
 	var orbit: float
@@ -229,12 +254,15 @@ class Planet extends RefCounted:
 	var pivot: Node3D
 	var anchor: Node3D
 	var body: MeshInstance3D
+	var has_terrain := false
 	var body_material: ShaderMaterial
 	var atmosphere_material: ShaderMaterial
+	var atmosphere: MeshInstance3D
 	var cloud_material: ShaderMaterial
 	var ring_material: ShaderMaterial
 	var halo: Sprite3D
 	var radius: float = 0.2
+	var extent := Vector2.ZERO
 	var orbit_angle: float = 0.0
 	var orbit_speed: float = 0.2
 	var tilt: float = 0.0
@@ -267,11 +295,20 @@ class Burst extends RefCounted:
 	var color: Color = Color.WHITE
 
 
+## VisualControl creates a fresh effect for each run. Continue the tour across short
+## runs in this app process without writing a setting or retaining any scene nodes.
+static var tour_cursor := -1
+static var previous_route: SolarDirector.Route
+
 var overlay: Control
 var container: SubViewportContainer
 var viewport: SubViewport
 var camera: Camera3D
 var director := SolarDirector.new()
+var flight := SolarFlight.new()
+var activity := SolarActivity.new()
+var relay: SolarRelay
+var debris: SolarDebris
 var focus_viewport: SubViewport
 var focus_camera: Camera3D
 var composite: ShaderMaterial
@@ -286,10 +323,14 @@ var comet: SolarComet
 var moon: MeshInstance3D
 var sun_body: MeshInstance3D
 var sun_body_material: ShaderMaterial
+var prominences: MultiMeshInstance3D
+var prominence_material: ShaderMaterial
 var belt_material: ShaderMaterial
 var trail_mesh: PlaneMesh
 var satellite_sphere: SphereMesh
 var unit_sphere: SphereMesh
+var near_sphere: SphereMesh
+var terrain_sphere: SphereMesh
 var glow_texture: ImageTexture
 
 var planets: Array[Planet] = []
@@ -310,6 +351,7 @@ var orbit_paths: Array[PackedVector3Array]:
 var orbit_layer: ColorRect
 var orbit_material: ShaderMaterial
 var orbit_camera_synced: bool = false
+var eclipse_exposure := 0.0
 var projection_scale := Vector2.ONE
 var camera_phase := 0.0
 var portrait_blend := 0.0
@@ -323,9 +365,12 @@ var rng := RandomNumberGenerator.new()
 var ending: bool = false
 var run_generation := 0
 var clock: float = 0.0
+var satellite_time := 0.0
+var comet_time := 0.0
 var energy: float = 0.0
 var target_energy: float = 0.0
 var sun_flare: float = 0.0
+var flare_light := 0.0
 var orbit_gain: float = 1.0
 var spark_charge: float = 0.0
 var focus_index: int = 0
@@ -411,19 +456,25 @@ func apply_orbit_uniforms() -> void:
 		return
 	if not orbit_camera_synced:
 		sync_orbit_camera()
-	apply_focus()
-	if not orbit_layer.visible:
-		return
 	var projection := camera.get_camera_projection()
 	projection_scale = Vector2(projection[0][0], projection[1][1])
+	starfield_background.set_projection(camera.basis, Vector2.ONE / projection_scale)
+	composite.set_shader_parameter("ndc_scale", Vector2.ONE / projection_scale)
+	apply_focus()
+	update_solar_glare()
+	if not orbit_layer.visible:
+		return
 	orbit_material.set_shader_parameter("ndc_scale", Vector2.ONE / projection_scale)
 	orbit_material.set_shader_parameter("camera_position", camera.position)
 	orbit_material.set_shader_parameter("camera_basis", camera.basis)
+	if director.isolation >= 1.0:
+		orbit_material.set_shader_parameter("solar_state", Vector4(clock, energy, flare_light, wave_progress))
+		return
 	orbit_material.set_shader_parameter("orbit_bounds", orbit_screen_bounds())
 	for index in range(planets.size()):
 		orbit_phases[index] = planets[index].orbit_angle
 	orbit_material.set_shader_parameter("phases", orbit_phases)
-	orbit_material.set_shader_parameter("solar_state", Vector4(clock, energy, sun_flare, wave_progress))
+	orbit_material.set_shader_parameter("solar_state", Vector4(clock, energy, flare_light, wave_progress))
 	update_reticles()
 	pass
 
@@ -457,18 +508,6 @@ func pad_orbit_radii() -> PackedFloat32Array:
 	return radii
 
 
-## Tangent planes through the eye bound a 3D circle without projecting a sampled polyline.
-## For slope u the plane normal is (1, 0, u). Its distance to the centre equals the circle
-## radius times the length of that normal projected into the orbit plane.
-static func projected_limits(center: float, depth: float, axis: float, normal_z: float, radius: float) -> Vector2:
-	var r2 := radius * radius
-	var a := depth * depth - r2 * (1.0 - normal_z * normal_z)
-	var b := center * depth - r2 * axis * normal_z
-	var c := center * center - r2 * (1.0 - axis * axis)
-	var spread := sqrt(maxf(0.0, b * b - a * c))
-	return Vector2(b - spread, b + spread) / a
-
-
 func orbit_screen_bounds() -> PackedVector4Array:
 	var bounds := PackedVector4Array()
 	var margin := Vector2.ONE * ORBIT_BOUNDS_MARGIN_PX / Vector2(viewport.size)
@@ -481,8 +520,8 @@ func orbit_screen_bounds() -> PackedVector4Array:
 		if -center.z <= radius * sqrt(maxf(0.0, 1.0 - normal.z * normal.z)) + camera.near:
 			bounds.append(Vector4(0.0, 0.0, 1.0, 1.0))
 			continue
-		var x := projected_limits(center.x, -center.z, normal.x, normal.z, radius) * projection_scale.x
-		var y := projected_limits(center.y, -center.z, normal.y, normal.z, radius) * projection_scale.y
+		var x := SolarFlight.projected_limits(center.x, -center.z, normal.x, normal.z, radius) * projection_scale.x
+		var y := SolarFlight.projected_limits(center.y, -center.z, normal.y, normal.z, radius) * projection_scale.y
 		bounds.append(Vector4(0.5 + x.x * 0.5 - margin.x, 0.5 - y.y * 0.5 - margin.y, 0.5 + x.y * 0.5 + margin.x, 0.5 - y.x * 0.5 + margin.y))
 	bounds.resize(ORBIT_MAX)
 	return bounds
@@ -544,7 +583,8 @@ func update_reticles() -> void:
 func on_agent_start(_session_id: int) -> void:
 	ensure_system()
 	run_generation += 1
-	director.start()
+	var first: int = SolarDirector.SUBJECTS[tour_cursor] if tour_cursor >= 0 else -1
+	director.cruise(first, -1, previous_route)
 	starfield_background.start_run()
 	ending = false
 	energy = 0.0
@@ -568,6 +608,15 @@ func on_agent_start(_session_id: int) -> void:
 
 func on_agent_end(_session_id: int, error_message: String) -> void:
 	starfield_background.stop_run(error_message)
+	if is_inside_tree():
+		previous_route = director.route
+		if previous_route.key < 0 and director.pending != null:
+			previous_route = director.pending
+		tour_cursor = director.next_subject
+		# Ending during the first push-in should not replay the same opener
+		# on every short request. Keep an actual onward destination intact.
+		if previous_route.key >= 0 and SolarDirector.SUBJECTS[tour_cursor] == previous_route.order.front():
+			tour_cursor = -1
 	ending = true
 	director.request_wide(SolarDirector.END_RETURN)
 	sun_flare = 1.0
@@ -815,40 +864,216 @@ func step_system(delta: float) -> void:
 		return
 	clock += delta
 	director.advance(delta, tool_planets.size() > 1, ending)
+	advance_encounters(delta)
 	wave_progress = minf(1.0, wave_progress + delta / WAVE_SECONDS)
 	camera_phase = fposmod(camera_phase + delta * 0.14, TAU)
 	target_energy = maxf(0.0, target_energy - ENERGY_DECAY_PER_SECOND * delta)
 	energy = lerpf(energy, target_energy, minf(1.0, delta * ENERGY_FOLLOW_RATE))
+	# The photosphere, arches and scattered light share one short exposure ramp.
+	flare_light = lerpf(flare_light, sun_flare, 1.0 - exp(-delta * 13.0))
 	sun_flare = maxf(0.0, sun_flare - delta * FLARE_DECAY_PER_SECOND)
+	var spread := director.orbit_scale()
+	var skim := 0.0
+	if director.take == SolarDirector.Shot.SKIM or director.take == SolarDirector.Shot.RINGS:
+		skim = smoothstep(0.0, SPIN_RAMP, director.phase)
+	elif director.take in [SolarDirector.Shot.MOON, SolarDirector.Shot.COMET, SolarDirector.Shot.ECLIPSE, SolarDirector.Shot.PLUMES]:
+		skim = 1.0
+	elif director.take == SolarDirector.Shot.ASSIST:
+		skim = 1.0 - 0.74 * smoothstep(0.13, 0.47, director.phase)
+	elif director.take in [SolarDirector.Shot.TRANSFER, SolarDirector.Shot.RENDEZVOUS, SolarDirector.Shot.INTERCEPT]:
+		skim = 1.0 - smoothstep(0.0, 0.4, director.phase)
+	skim *= director.weight
 	var speed := 0.64 + energy * ORBIT_SPEED_GAIN + (ENDING_SPEED_GAIN if ending else 0.0)
-	speed = lerpf(speed, 0.15, director.isolation)
-	orbit_gain = lerpf(orbit_gain, speed, minf(1.0, delta * 2.5))
+	speed = lerpf(speed, SolarDirector.TRACK_ORBIT_GAIN, director.isolation)
+	orbit_gain = lerpf(orbit_gain, speed, minf(1.0, delta * SolarDirector.ORBIT_RESPONSE))
 	cloud_drift = fposmod(cloud_drift + delta * (0.005 + energy * 0.012), 1.0)
 	belt_angle = fposmod(belt_angle + delta * 0.05 * orbit_gain, TAU)
-	sun_body.rotation.y = fposmod(sun_body.rotation.y + delta * (0.05 + energy * 0.12), TAU)
+	sun_body.rotation.y = fposmod(sun_body.rotation.y + delta * (0.05 + energy * 0.12) * (1.0 - 0.6 * skim), TAU)
+	prominences.rotation.y = sun_body.rotation.y
 	if belt_root != null:
 		belt_root.rotation.y = belt_angle
+		belt_root.scale = Vector3(spread, 1.0, spread)
 		belt_material.set_shader_parameter("elapsed", clock)
-	for planet: Planet in planets:
-		planet.orbit_angle = fposmod(planet.orbit_angle + planet.orbit_speed * orbit_gain * delta, TAU)
+		belt_material.set_shader_parameter("flight", director.isolation)
+	var planet_step := orbit_gain * delta
+	if director.observing(Event.ALIGNMENT):
+		planet_step *= lerpf(1.0, Observation.alignment_time(director.phase), director.isolation)
+	var aligning := director.shot == SolarDirector.Shot.TRACK and director.route.event_for(director.subject) == Event.ALIGNMENT
+	for index in planets.size():
+		var planet := planets[index]
+		planet.anchor.position.x = orbit_radii[index] * spread
+		planet.orbit_angle = fposmod(planet.orbit_angle + planet.orbit_speed * planet_step, TAU)
+		if aligning and index != SolarDirector.MERCURY:
+			align_orbits(index, planet, delta)
 		orient_planet(planet)
-		var spin := planet.axis_spin * (0.28 + energy * 0.21) * (1.0 - 0.28 * director.weight)
-		planet.body.rotation.y = fposmod(planet.body.rotation.y + spin * delta, TAU)
+		var spin := (0.28 + energy * 0.21) * (1.0 - 0.28 * director.weight)
+		if SolarFlight.LANDMARKS.has(index) or (index == SolarDirector.EARTH and director.route.has_event(Event.AURORA)):
+			spin = lerpf(spin, LANDMARK_SPIN, director.isolation)
+		planet.body.rotation.y = fposmod(planet.body.rotation.y + planet.axis_spin * spin * delta * (1.0 - SPIN_REDUCTION * skim), TAU)
 		planet.result_pulse = move_toward(planet.result_pulse, 0.0, delta / RESULT_SECONDS)
 		planet.flash = maxf(0.0, planet.flash - delta * FLASH_DECAY_PER_SECOND)
 		planet.halo_energy = lerpf(planet.halo_energy, planet.halo_target, minf(1.0, delta * HALO_FOLLOW_RATE))
 		if not planet.satellites.is_empty():
+			align_satellite(index, planet, delta)
 			update_satellites(planet)
-	comet.advance(clock, energy)
+	comet.advance(comet_time, energy)
 	step_probes(delta)
 	step_bursts(delta)
 	update_camera_pose()
+	align_landmark(delta)
 	apply_visuals()
+	pass
+
+
+## The first frame of the climb still grazes Enceladus. Release the
+## orbital clock and the near-surface camera clearance together.
+func plume_release() -> float:
+	if director.take == SolarDirector.Shot.PLUMES:
+		return 0.0
+	if director.take == SolarDirector.Shot.TRANSFER and director.launch == SolarDirector.Shot.PLUMES:
+		return smoothstep(0.0, 0.28, director.phase)
+	return 1.0
+
+
+## Slow the orbital clock smoothly when the lens locks onto a satellite.
+## Rephase the comet only behind an isolated portrait. It then flies the
+## uninterrupted Kepler orbit through rendezvous, perihelion and release.
+func advance_encounters(delta: float) -> void:
+	var rate := 1.0
+	match director.take:
+		SolarDirector.Shot.PLUMES:
+			rate = 1.0 - smoothstep(0.0, SolarDirector.PLUME_BRAKE, director.phase)
+		SolarDirector.Shot.TRANSFER:
+			rate = plume_release()
+		SolarDirector.Shot.ECLIPSE:
+			rate = 1.0 - smoothstep(0.0, SolarDirector.SHADOW_BRAKE, director.phase)
+		SolarDirector.Shot.RENDEZVOUS:
+			rate = 0.0 if director.eclipse_pass() else 1.0 - smoothstep(0.0, SolarEncounter.BRAKE_TIME, director.phase)
+		SolarDirector.Shot.MOON:
+			rate = 0.0
+		SolarDirector.Shot.ASSIST:
+			if director.route.views[director.subject].satellite >= 0:
+				rate = smoothstep(0.06, 0.53, director.phase)
+	satellite_time += delta * lerpf(1.0, lerpf(SolarEncounter.MOON_RATE, 1.0, rate), director.weight)
+	var comet_rate := 1.0
+	if director.subject >= 0 and director.subject == director.route.comet_host:
+		comet_rate = SolarComet.CHASE_RATE
+		if director.shot == SolarDirector.Shot.TRACK:
+			var lead := director.duration - director.elapsed + director.timing.z + SolarDirector.INTERCEPT_SECONDS
+			comet_time = SolarComet.PERIHELION_TIME - 2.67 - comet_rate * lead
+			return
+		if director.take == SolarDirector.Shot.TRANSFER:
+			comet_rate = lerpf(comet_rate, 1.0, smoothstep(0.54, 0.97, director.phase))
+		elif director.take == SolarDirector.Shot.APPROACH:
+			comet_rate = 1.0
+	comet_time += delta * lerpf(1.0, comet_rate, director.weight)
+	pass
+
+
+func inbound_world() -> int:
+	if director.shot == SolarDirector.Shot.APPROACH:
+		return director.subject
+	if director.shot == SolarDirector.Shot.TRANSFER and not director.entering_belt():
+		return director.destination
+	return -1
+
+
+## Arrange a grazing sun angle at planet-rise. All six satellites retain
+## their distinct angular speeds and share the same orbital time dilation.
+func align_satellite(id: int, planet: Planet, delta: float) -> void:
+	if id != inbound_world() or director.phase > 0.65 + delta / director.duration:
+		return
+	var style := director.route.views[id]
+	var geysers := id == SolarDirector.SATURN and director.route.has_event(Event.PLUMES)
+	if style.satellite < 0 and not geysers:
+		return
+	var moon_body := planet.satellites[0 if geysers else style.satellite]
+	var timing := director.schedule(id)
+	var lead := director.duration - director.elapsed + timing.y + timing.z
+	var speed := SolarEncounter.MOON_RATE
+	var entry := SolarDirector.RENDEZVOUS_SECONDS * lerpf(speed, 1.0, 0.5 * SolarEncounter.BRAKE_TIME)
+	var shadow := 0.0
+	if id == SolarDirector.EARTH and director.route.has_event(Event.ECLIPSE):
+		shadow = SolarDirector.ECLIPSE_SECONDS
+		entry = shadow * lerpf(speed, 1.0, 0.5 * SolarDirector.SHADOW_BRAKE) + speed * SolarDirector.RENDEZVOUS_SECONDS
+	var surface := 0.67 * SolarDirector.MOON_SECONDS
+	var time := satellite_time + lead + entry + speed * surface
+	var frame := planet.inclination.basis * planet.pivot.basis * planet.anchor.basis
+	var sun := frame.transposed() * -planet_position(planet)
+	var future := (lead + shadow + SolarDirector.RENDEZVOUS_SECONDS + surface) * planet.orbit_speed * SolarDirector.TRACK_ORBIT_GAIN
+	# Keep the Earth off the solar chord through fourth contact. Approach
+	# the Moon on its daylight side after leaving the umbra.
+	var elongation := 0.63 if shadow > 0.0 else style.side * 1.17
+	if geysers:
+		# Near quadrature Saturn hangs above the fissures in half light.
+		var crossing := SolarDirector.PLUME_SECONDS * 0.69
+		var slowdown := SolarDirector.PLUME_SECONDS * SolarDirector.PLUME_BRAKE * 0.5
+		time = satellite_time + lead + slowdown + speed * (crossing - slowdown)
+		future = (lead + crossing) * planet.orbit_speed * SolarDirector.TRACK_ORBIT_GAIN
+		elongation = style.side * (1.30 + style.angle * 0.62)
+	var angle := atan2(sun.z, sun.x) - future + elongation
+	moon_body.phase = lerp_angle(moon_body.phase, angle - time * moon_body.rate, alignment_step(delta))
+	pass
+
+
+func alignment_step(delta: float) -> float:
+	var previous := smoothstep(0.05, 0.65, director.phase - delta / director.duration)
+	if previous >= 1.0:
+		return 0.0
+	return (smoothstep(0.05, 0.65, director.phase) - previous) / (1.0 - previous)
+
+
+## Ease the longitude into register while the destination is still distant.
+## Once the camera arrives, the globe spins freely through the portrait and dive.
+func align_landmark(delta: float) -> void:
+	var id := inbound_world()
+	var polar := id == SolarDirector.EARTH and director.route.has_event(Event.AURORA)
+	if not polar and not SolarFlight.LANDMARKS.has(id):
+		return
+	var progress := alignment_step(delta)
+	if progress <= 0.0:
+		return
+	var planet := planets[id]
+	var anchor := planet.inclination.basis * planet.pivot.basis * planet.anchor.basis
+	var timing := director.schedule(id)
+	var mark := Vector2(0.46, 0.0) if polar else SolarFlight.LANDMARKS[id] as Vector2
+	var lead := director.duration - director.elapsed + timing.y
+	# The smoothstep averages 0.5 over the ramp. All three sites follow the ramp.
+	var ramp := minf(1.0, mark.x / SPIN_RAMP)
+	var braked := SPIN_RAMP * ramp * ramp * ramp * (1.0 - 0.5 * ramp) + maxf(0.0, mark.x - SPIN_RAMP)
+	var spin_time := lead + timing.z * (mark.x - SPIN_REDUCTION * braked)
+	var future := planet.orbit_speed * SolarDirector.TRACK_ORBIT_GAIN * (lead + timing.z * mark.x)
+	var target := 0.0
+	if polar:
+		# A city-lit foreground gives the high-altitude curtains a scale.
+		var night := anchor.transposed() * planet_position(planet).rotated(Vector3.UP, future)
+		var cities := [-1.32, 0.17, 2.12] # Eastern US, Europe, east Asia
+		target = atan2(night.x, night.z) - float(cities[director.route.key % cities.size()])
+	else:
+		target = flight.landmark_rotation(id, anchor) + future
+	target -= planet.axis_spin * LANDMARK_SPIN * spin_time
+	planet.body.rotation.y = lerp_angle(planet.body.rotation.y, target, progress)
 	pass
 
 
 ## Cancel the pivot rotation before applying axial tilt. The spin axis stays fixed relative
 ## to the orbit plane, allowing the ring opening and seasonal illumination to evolve independently.
+## Mercury keeps its orbit. During its isolated portrait, adjust the other
+## seven phases once and let differential motion dissolve the alignment.
+func align_orbits(id: int, planet: Planet, delta: float) -> void:
+	var amount := alignment_step(delta)
+	if amount <= 0.0:
+		return
+	var mercury := planets[SolarDirector.MERCURY]
+	var view := director.route.views[SolarDirector.MERCURY]
+	var offset := Observation.bearing(id, planet.anchor.position.x, view)
+	offset -= Observation.bearing(SolarDirector.MERCURY, mercury.anchor.position.x, view)
+	var lead := director.duration - director.elapsed + director.timing.z * Observation.alignment_lead()
+	var advance := (mercury.orbit_speed - planet.orbit_speed) * SolarDirector.TRACK_ORBIT_GAIN * lead
+	planet.orbit_angle = lerp_angle(planet.orbit_angle, mercury.orbit_angle + offset + advance, amount)
+	pass
+
+
 func orient_planet(planet: Planet) -> void:
 	planet.pivot.rotation.y = planet.orbit_angle
 	planet.anchor.basis = Basis(Vector3.UP, -planet.orbit_angle) * Basis(Vector3.BACK, planet.tilt)
@@ -911,15 +1136,126 @@ func step_bursts(delta: float) -> void:
 	pass
 
 
+## At internal contact the first sliver of sunlight lies opposite the
+## occulting body's centre. The streak follows that point as the camera banks.
+func contact_light(light: Vector3, radius: float, offset: Vector3, contact: float, width: float) -> Vector4:
+	var flash := smoothstep(-0.024, 0.009, contact) * (1.0 - smoothstep(0.015, width, contact))
+	var rim := light * sqrt(maxf(0.0, 1.0 - radius * radius)) - offset.slide(light).normalized() * radius
+	var point := camera.basis.transposed() * rim
+	return Vector4(point.x, point.y, point.z, flash * director.isolation)
+
+
+func solar_transit(light: Vector3, radius: float) -> float:
+	var shadow := planets[SolarDirector.EARTH].satellite_shadows[0]
+	var offset := Vector3(shadow.x, shadow.y, shadow.z) - camera.position
+	var diamond := Vector4.ZERO
+	var depth := offset.dot(light)
+	var transmission := 1.0
+	var exposure := 0.0
+	var sun := asin(radius)
+	if depth > 0.0 and depth < camera.position.length() and radius > 0.0:
+		var moon := asin(minf(1.0, shadow.w / offset.length()))
+		var gap := light.angle_to(offset)
+		var contact := (gap + sun - moon) / sun
+		transmission = smoothstep(0.0, 1.94, contact)
+		if director.observing(Event.ECLIPSE):
+			exposure = (1.0 - smoothstep(0.014, 0.44, contact)) * director.isolation
+			diamond = contact_light(light, radius, offset, contact, 0.188)
+	if director.observing(Event.OCCULTATION) and director.phase > 0.29 and director.phase < 0.51:
+		var planet := planets[SolarDirector.URANUS]
+		var limb := planet_position(planet) - camera.position
+		var angle := asin(minf(1.0, planet.radius / limb.length()))
+		var contact := (light.angle_to(limb) + sun - angle) / sun
+		diamond = contact_light(light, radius, limb, contact, 0.61)
+	composite.set_shader_parameter("diamond", diamond)
+	if exposure > 0.0 or eclipse_exposure > 0.0:
+		orbit_material.set_shader_parameter("totality", exposure)
+		prominence_material.set_shader_parameter("totality", exposure)
+		eclipse_exposure = exposure
+	return transmission
+
+
+func update_solar_glare() -> void:
+	var light := -camera.position.normalized()
+	var axis := camera.basis.transposed() * light
+	var radius := SUN_RADIUS / maxf(camera.position.length(), SUN_RADIUS)
+	var gain := (director.isolation - director.portrait()) * (1.0 - solar_exposure())
+	var flash := activity.ignition
+	if flash.w > 0.0:
+		var site := Vector3(flash.x, flash.y, flash.z)
+		var ray := site * SUN_RADIUS - camera.position
+		var visible_limb := smoothstep(-0.12, 0.0, -site.dot(ray.normalized()))
+		var point := camera.basis.transposed() * ray.normalized()
+		flash = Vector4(point.x, point.y, point.z, flash.w * visible_limb)
+	composite.set_shader_parameter("eruption", flash)
+	composite.set_shader_parameter("glint", local_glint())
+	var transmission := solar_transit(light, radius)
+	gain *= smoothstep(0.08, 0.56, -axis.z)
+	var shade := 1.0 - transmission if director.take == SolarDirector.Shot.ECLIPSE else 0.0
+	planets[SolarDirector.EARTH].satellites[0].material.set_shader_parameter("silhouette", shade * director.isolation)
+	gain *= transmission
+	if gain > 0.0:
+		var disc := asin(radius)
+		for planet in planets:
+			var offset := planet_position(planet) - camera.position
+			var depth := offset.dot(light)
+			if depth < -planet.radius or depth > camera.position.length():
+				continue
+			var angle := asin(minf(1.0, planet.radius / maxf(offset.length(), 0.001)))
+			var separation := light.angle_to(offset)
+			gain *= smoothstep(-1.04, 1.12, (separation - angle) / disc)
+	composite.set_shader_parameter("sun", Vector4(axis.x, axis.y, axis.z, radius))
+	composite.set_shader_parameter("glare", gain)
+	sun_body_material.set_shader_parameter("radiance", maxf(gain, eclipse_exposure))
+	pass
+
+
+func local_glint() -> Vector4:
+	if director.take != SolarDirector.Shot.SKIM or director.isolation <= 0.0:
+		return Vector4.ZERO
+	var spot := Vector3.ZERO
+	var power := 0.0
+	if activity.spark.w > 0.0:
+		var flash := activity.spark
+		var host := planets[SolarDirector.MARS]
+		spot = planet_position(host) + Vector3(flash.x, flash.y, flash.z) * host.radius
+		power = flash.w
+	elif relay != null and relay.visible:
+		spot = relay.transform * SolarRelay.BEACON
+		var incidence := spot.direction_to(camera.position).dot(relay.basis.z.normalized())
+		power = SolarRelay.signal_power(director.phase) * smoothstep(0.12, 0.43, incidence)
+		power *= director.isolation
+	if power < 0.0001:
+		return Vector4.ZERO
+	var bearing := camera.basis.transposed() * camera.position.direction_to(spot)
+	return Vector4(bearing.x, bearing.y, bearing.z, power)
+
+
+func solar_exposure() -> float:
+	var focus := 0.0 if director.focus_id() == SolarDirector.SUN else director.portrait()
+	return (director.isolation - focus) * (1.0 - smoothstep(4.2, 7.8, camera.position.length() / SUN_RADIUS))
+
+
 ## Pushes smooth state values into shader uniforms and sprite transforms.
 func apply_visuals() -> void:
 	if overlay == null or sun_body == null:
 		return
 	for planet: Planet in planets:
 		apply_planet_visuals(planet)
+	var crossing := 0.0
+	if director.observing(Event.OCCULTATION):
+		crossing = smoothstep(0.15, 0.28, director.phase) * (1.0 - smoothstep(0.74, 0.93, director.phase)) * director.isolation
+	var uranus := planets[SolarDirector.URANUS]
+	uranus.ring_material.set_shader_parameter("backlight", crossing)
+	uranus.body_material.set_shader_parameter("backlight", crossing)
+	uranus.atmosphere_material.set_shader_parameter("backlight", crossing)
+	activity.present(director, flight.observation)
 	apply_orbit_uniforms()
 	sun_body_material.set_shader_parameter("elapsed", clock)
-	sun_body_material.set_shader_parameter("emit", SUN_EMIT_BASE + energy * SUN_EMIT_STREAM + sun_flare * 0.9)
+	var sun_close := solar_exposure()
+	sun_body_material.set_shader_parameter("close_up", sun_close)
+	prominence_material.set_shader_parameter("state", Vector4(clock, energy, flare_light, sun_close))
+	sun_body_material.set_shader_parameter("emit", SUN_EMIT_BASE + energy * SUN_EMIT_STREAM + flare_light * 0.9)
 	pass
 
 
@@ -938,18 +1274,49 @@ func apply_palette() -> void:
 func apply_planet_visuals(planet: Planet) -> void:
 	var flash := clampf(planet.flash, 0.0, 1.0)
 	var halo := clampf(planet.halo_energy, 0.0, 1.0)
-	var close_up := director.isolation if director.subject >= 0 and planet == planets[director.subject] else 0.0
+	var distance := camera.position.distance_to(planet_position(planet)) / planet.radius
+	var close_up := director.isolation * (1.0 - smoothstep(5.3, 12.0, distance))
+	var skim := close_up * (1.0 - smoothstep(1.19, 2.32, distance))
+	var sphere := near_sphere if close_up > 0.5 else unit_sphere
+	# Only the two rocky low passes displace vertices. Switch before relief becomes visible.
+	var surface := terrain_sphere if planet.has_terrain and distance < 2.5 else sphere
+	if planet.body.mesh != surface:
+		planet.body.mesh = surface
+		if planet.atmosphere != null:
+			planet.atmosphere.mesh = sphere
+	var formation := 0.0
+	if director.observing(Event.ALIGNMENT):
+		formation = smoothstep(0.04, 0.25, director.phase) * (1.0 - smoothstep(0.72, 0.94, director.phase)) * director.isolation
 	if planet.body_material != null:
+		planet.body_material.set_shader_parameter("formation", formation)
 		planet.body_material.set_shader_parameter("elapsed", clock)
 		planet.body_material.set_shader_parameter("close_up", close_up)
+		planet.body_material.set_shader_parameter("skim", skim)
 		# The horizon carries the result in a close-up. Keep the surface exposure steady.
 		planet.body_material.set_shader_parameter("emit", lerpf(flash * 0.25, halo * 0.04, close_up))
-	for satellite in planet.satellites:
-		satellite.material.set_shader_parameter("close_up", close_up)
+	for index in planet.satellites.size():
+		var satellite := planet.satellites[index]
+		var disk := planet.satellite_shadows[index]
+		var range_ratio := camera.position.distance_to(Vector3(disk.x, disk.y, disk.z)) / disk.w
+		var detail := director.isolation * (1.0 - smoothstep(4.2, 10.2, range_ratio))
+		var relief := detail * (1.0 - smoothstep(1.42, 3.5, range_ratio))
+		var mesh := unit_sphere if satellite.radius > 0.2 * planet.radius else satellite_sphere
+		if detail > 0.0:
+			mesh = terrain_sphere if range_ratio < 3.6 else near_sphere
+		if satellite.mesh.mesh != mesh:
+			satellite.mesh.mesh = mesh
+		satellite.material.set_shader_parameter("formation", formation)
+		satellite.material.set_shader_parameter("close_up", maxf(close_up * 0.55, detail))
+		satellite.material.set_shader_parameter("skim", relief)
+		if detail > 0.0:
+			satellite.material.set_shader_parameter("elapsed", clock)
 	if planet.atmosphere_material != null:
+		planet.atmosphere_material.set_shader_parameter("skim", skim)
+		planet.atmosphere_material.set_shader_parameter("elapsed", clock)
 		planet.atmosphere_material.set_shader_parameter("intensity", 4.0 + flash * 5.0 * (1.0 - close_up) + halo * 2.0)
 	if planet.cloud_material != null:
 		planet.cloud_material.set_shader_parameter("drift", cloud_drift)
+		planet.cloud_material.set_shader_parameter("skim", skim)
 		planet.body_material.set_shader_parameter("cloud_drift", cloud_drift)
 	if planet.halo != null:
 		if halo < 0.001 and flash < 0.001:
@@ -1012,20 +1379,34 @@ func build_system() -> void:
 
 	glow_texture = make_radial_texture()
 	unit_sphere = make_unit_sphere()
-	satellite_sphere = make_unit_sphere()
-	satellite_sphere.radial_segments = 48
-	satellite_sphere.rings = 24
+	near_sphere = make_unit_sphere(256)
+	# Generate the dense mesh now, before the first low pass needs its GPU buffer.
+	terrain_sphere = make_unit_sphere(512)
+	terrain_sphere.get_rid()
+	satellite_sphere = make_unit_sphere(48)
 	trail_mesh = PlaneMesh.new()
 	trail_mesh.subdivide_depth = TRAIL_POINTS - 2
 	build_camera()
 	build_root()
 	build_sun()
 	build_planets()
+	activity.build(planets[SolarDirector.EARTH].body, planets[SolarDirector.VENUS].body, prominences, sun_body_material,
+			planets[SolarDirector.JUPITER].body_material, NOISE_TERRESTRIAL)
+	activity.build_plumes(planets[SolarDirector.SATURN].satellites[0].mesh, NOISE_TERRESTRIAL)
+	activity.build_meteors(planets[SolarDirector.MARS].body, NOISE_TERRESTRIAL)
 	build_belt()
+	debris = SolarDebris.new()
+	debris.name = "RingAndBelt"
+	system_root.add_child(debris)
+	debris.build(FLIGHT_DEBRIS, NOISE_TERRESTRIAL)
+	relay = SolarRelay.new()
+	relay.name = "DeepSpaceRelay"
+	system_root.add_child(relay)
+	relay.build(FLIGHT_DEBRIS, NOISE_TERRESTRIAL)
 	comet = SolarComet.new()
 	comet.name = "Comet"
 	system_root.add_child(comet)
-	comet.build(make_glow_sprite(Color.WHITE, 1.22), make_glow_sprite(Color.WHITE, 0.40), NOISE_TERRESTRIAL)
+	comet.build(make_glow_sprite(Color.WHITE, 1.22), make_glow_sprite(Color.WHITE, 0.40), NOISE_TERRESTRIAL, FLIGHT_DEBRIS)
 	comet.advance(clock, energy)
 	apply_palette()
 	apply_visuals()
@@ -1035,7 +1416,7 @@ func build_system() -> void:
 func build_camera() -> void:
 	camera = Camera3D.new()
 	camera.fov = CAMERA_FOV
-	camera.near = 0.05
+	camera.near = 0.003
 	camera.far = 260.0
 	camera.cull_mask = 1
 	update_camera_pose()
@@ -1064,32 +1445,126 @@ func update_camera_pose() -> void:
 	var target := CAMERA_TARGET.rotated(Vector3.UP, yaw)
 	var basis := Basis.looking_at(target - eye, Vector3.UP) * Basis(Vector3.BACK, lerpf(CAMERA_ROLL, PORTRAIT_ROLL, portrait_blend))
 	var wide := Transform3D(basis, eye)
-	var drift := Vector2(yaw, (eye.y - CAMERA_POSITION.y) * 0.15)
-	if director.subject < 0:
-		camera.transform = wide
-		camera.fov = wide_fov
-	else:
-		var planet := planets[director.subject]
-		var axis := planet.inclination.basis * planet.pivot.basis * planet.anchor.basis.y
-		director.frame(camera, wide, wide_fov, camera_aspect, portrait_blend, planet_position(planet), axis, planet.radius)
-		drift += director.drift
-	starfield_background.set_camera_drift(drift)
+	if director.subject >= 0:
+		flight.aspect = camera_aspect
+		flight.portrait = portrait_blend
+		flight.radii[SolarDirector.SUN] = SUN_RADIUS
+		for index in planets.size():
+			var planet := planets[index]
+			var pole := planet.inclination.basis * planet.pivot.basis * planet.anchor.basis.y
+			flight.set_body(index, planet_position(planet), pole, planet.radius, planet.extent)
+		if director.observing(Event.STORM) or director.observing(Event.METEORS) or director.observing(Event.CLOUDS):
+			var host := planets[director.subject]
+			var anchor := host.inclination.basis * host.pivot.basis * host.anchor.basis
+			flight.observation.spin = anchor * host.body.basis.orthonormalized()
+		elif director.observing(Event.FLARE):
+			flight.observation.spin = sun_body.basis.orthonormalized()
+		flight.route = director.route
+		frame_encounter()
+		flight.set_belt(director, belt_angle, 0.5 * (BELT_INNER + BELT_OUTER) * director.orbit_scale())
+	flight.frame(camera, director, wide, wide_fov)
+	if director.subject >= 0:
+		if director.weight < 1.0:
+			# Keep an interrupted arc clear of neighbouring orbits without
+			# steering its optical axis away from the active subject.
+			for id in flight.centers.size():
+				if id != flight.exit_anchor:
+					clear_body(flight.centers[id], flight.radii[id] * 1.07, flight.radii[id] * 0.32)
+		clear_satellites()
+	if comet != null:
+		if comet.visible and director.isolation > 0.0:
+			clear_body(comet.position, SolarComet.CORE_RADIUS * 1.82)
+		comet.present(camera.position, comet_time)
+	if relay != null:
+		relay.present(director, flight)
+		if relay.visible:
+			clear_body(relay.position, 3.07 * relay.basis.x.length(), camera.near * 3.0)
+			clear_body(relay.nearest_on_mast(camera.position), camera.near * 2.2, camera.near * 3.0)
+	if debris != null:
+		debris.update_flight(flight, director, camera.position, clock)
+		composite.set_shader_parameter("motion", camera.basis.transposed() * debris.shutter)
 	pass
 
 
-## Both views use identical optics throughout the blend. At either end a single camera
-## suffices. Keep the orbital artwork out of the portrait and avoid projecting behind us.
+## Read the very same transforms used to render the comet and eclipse shadows.
+func frame_encounter() -> void:
+	var encounter := flight.encounter
+	encounter.comet_frame = comet.transform
+	if director.take == SolarDirector.Shot.INTERCEPT:
+		# Aim ahead of the moving nucleus, then match its velocity on arrival.
+		var lead := director.duration - director.elapsed
+		encounter.meeting = SolarComet.orbital_position(comet_time + SolarComet.CHASE_RATE * lead)
+	var id := director.subject
+	var style := director.route.views[id]
+	var geysers := id == SolarDirector.SATURN and director.route.has_event(Event.PLUMES)
+	if style.periapsis <= 0.0 and not geysers:
+		return
+	encounter.host = flight.centers[id]
+	encounter.pole = flight.poles[id]
+	encounter.radius = flight.radii[id]
+	encounter.orbit_normal = orbit_normals[id]
+	if director.destination >= 0:
+		encounter.destination = flight.centers[director.destination]
+	if style.satellite >= 0 or geysers:
+		var index := 0 if geysers else style.satellite
+		var shadow := planets[id].satellite_shadows[index]
+		encounter.moon = Vector3(shadow.x, shadow.y, shadow.z)
+		encounter.moon_radius = shadow.w
+		encounter.moon_type = planets[id].satellites[index].moon_type
+	pass
+
+
+## When withdrawing mid-dive, a moon may have moved into the return arc.
+## A quadratic buffer matches the free path's position and velocity at its edge.
+func clear_satellites() -> void:
+	for planet in planets:
+		for index in planet.satellites.size():
+			var body := planet.satellite_shadows[index]
+			var center := Vector3(body.x, body.y, body.z)
+			var release := 1.0
+			if planet.satellites[index].moon_type == ENCELADUS:
+				release = plume_release()
+			elif director.take in [SolarDirector.Shot.RENDEZVOUS, SolarDirector.Shot.MOON, SolarDirector.Shot.ASSIST]:
+				if planet == planets[director.subject] and index == director.route.views[director.subject].satellite:
+					release = 0.0
+			var clearance := body.w + lerpf(1.50 * camera.near, 0.045, release)
+			var buffer := lerpf(0.46 * camera.near, body.w + 0.045, release)
+			clear_body(center, clearance, buffer)
+	pass
+
+
+func clear_body(center: Vector3, clearance: float, buffer: float = 0.0) -> void:
+	var delta := camera.position - center
+	var span := clearance if buffer <= 0.0 else buffer
+	if delta.length_squared() >= (clearance + span) * (clearance + span):
+		return
+	var normal := delta.normalized() if not delta.is_zero_approx() else camera.basis.y
+	var gap := delta.length() - clearance
+	var shift := -gap if gap <= -span else (span - gap) * (span - gap) / (4.0 * span)
+	camera.position += normal * shift
+	pass
+
+
+## The atlas shows task graphics, a portrait isolates one body, and a flyby
+## sees all solid geometry together. Both cameras always share the same lens.
 func apply_focus() -> void:
-	var focus := director.isolation
-	var mask := 1 << (director.subject + 1)
+	var focus := director.portrait()
+	var id := director.focus_id()
+	var solar := id == SolarDirector.SUN
+	var mask := 1 << (id + 1)
 	var blending := focus > 0.0 and focus < 1.0
-	camera.cull_mask = mask if focus == 1.0 else 1
-	orbit_layer.visible = focus < 1.0
-	orbit_layer.self_modulate.a = 1.0 - smoothstep(0.0, 0.92, focus)
+	camera.cull_mask = FLIGHT_MASK if director.isolation >= 1.0 else 1
+	if focus >= 1.0:
+		camera.cull_mask = mask
+	orbit_layer.visible = solar or focus < 1.0
+	orbit_layer.self_modulate.a = 1.0 if solar else 1.0 - smoothstep(0.0, 0.92, focus)
+	orbit_material.set_shader_parameter("sun_focus", solar_exposure())
+	orbit_material.set_shader_parameter("flight", director.isolation)
 	starfield_background.set_presentation_strength(lerpf(0.55, 0.36, focus))
 	if focus > 0.0:
-		var planet := planets[director.subject]
-		starfield_background.frame_planet(camera, planet_position(planet), planet.radius, focus, director.subject == SolarDirector.EARTH)
+		var center := Vector3.ZERO if solar else planet_position(planets[id])
+		var radius := SUN_RADIUS if solar else planets[id].radius
+		starfield_background.frame_planet(camera, center, radius, focus, LIMB_COLORS[id])
 	else:
 		starfield_background.clear_frame()
 	composite.set_shader_parameter("separation", focus if blending else 0.0)
@@ -1123,18 +1598,55 @@ func build_sun() -> void:
 	sun_body_material.set_shader_parameter("convection", NOISE_TERRESTRIAL)
 	sun_body = MeshInstance3D.new()
 	sun_body.name = "Sun"
-	sun_body.mesh = unit_sphere
+	sun_body.mesh = near_sphere
 	sun_body.material_override = sun_body_material
+	sun_body.layers |= 1 << (SolarDirector.SUN + 1)
 	sun_body.scale = Vector3.ONE * SUN_RADIUS
 	sun_body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	system_root.add_child(sun_body)
+	build_prominences()
+	pass
 
+
+## A single instanced draw for magnetic arches. Each local Y axis is the
+## surface normal, X spans the footpoints and Z lets the plasma twist in depth.
+func build_prominences() -> void:
+	prominence_material = ShaderMaterial.new()
+	prominence_material.shader = PROMINENCE_SHADER
+	prominence_material.set_shader_parameter("field", NOISE_TERRESTRIAL)
+	var strip := PlaneMesh.new()
+	strip.subdivide_depth = 79
+	strip.material = prominence_material
+	var arcs := MultiMesh.new()
+	arcs.mesh = strip
+	arcs.transform_format = MultiMesh.TRANSFORM_3D
+	arcs.use_custom_data = true
+	arcs.instance_count = 38
+	for i in arcs.instance_count:
+		var height := lerpf(-0.94, 0.94, (i + 0.5) / arcs.instance_count)
+		var longitude := i * 2.399963
+		var radial := sqrt(1.0 - height * height)
+		var normal := Vector3(cos(longitude) * radial, height, sin(longitude) * radial)
+		var span := Vector3.UP.slide(normal).normalized().rotated(normal, 0.85 * sin(i * 4.23))
+		var frame := Basis(span, normal, span.cross(normal))
+		arcs.set_instance_transform(i, Transform3D(frame, Vector3.ZERO))
+		var shape := Vector2(sin(i * 3.36), cos(i * 1.47)) * 0.5 + Vector2.ONE * 0.5
+		arcs.set_instance_custom_data(i, Color(fposmod(i * 0.38197, 1.0), shape.x, shape.y, fposmod(i * 0.731, 1.0)))
+	prominences = MultiMeshInstance3D.new()
+	prominences.name = "Prominences"
+	prominences.multimesh = arcs
+	prominences.scale = Vector3.ONE * SUN_RADIUS
+	prominences.layers = sun_body.layers
+	prominences.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	prominences.custom_aabb = AABB(Vector3.ONE * -1.6, Vector3.ONE * 3.2)
+	system_root.add_child(prominences)
 	pass
 
 
 func build_planets() -> void:
 	orbit_phases.resize(ORBIT_MAX)
 	for spec: Dictionary in PLANET_SPECS:
+		var index := planets.size()
 		var radius := float(spec["radius"])
 		var planet := Planet.new()
 		planet.radius = radius
@@ -1159,8 +1671,14 @@ func build_planets() -> void:
 		planet.pivot.add_child(planet.anchor)
 
 		planet.body_material = make_body_material(BODY_PRESETS[str(spec["body"])])
-		planet.body_material.set_shader_parameter("ringed", spec.has("ring"))
+		planet.body_material.set_shader_parameter("ringed", index == SolarDirector.SATURN)
 		planet.body_material.set_shader_parameter("storm", spec.has("storm"))
+		planet.has_terrain = index == SolarDirector.MERCURY or index == SolarDirector.MARS
+		if planet.has_terrain:
+			planet.body_material.set_shader_parameter("terrain_map", MERCURY_SURFACE if index == SolarDirector.MERCURY else MARS_SURFACE)
+			planet.body_material.set_shader_parameter("mapped_rock", true)
+		if index == SolarDirector.MERCURY:
+			planet.body_material.set_shader_parameter("noise_scale", 2.48)
 		if spec["body"] == "terrestrial":
 			planet.body_material.set_shader_parameter("ocean", true)
 			planet.body_material.set_shader_parameter("earth_surface", EARTH_SURFACE)
@@ -1179,26 +1697,30 @@ func build_planets() -> void:
 		planet.body.mesh = unit_sphere
 		planet.body.material_override = planet.body_material
 		planet.body.scale = Vector3.ONE * radius
+		# Set the initial longitude of the geographic landmarks and storms.
+		planet.body.rotation.y = float(spec.get("spin_phase", 0.0))
 		planet.body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		planet.anchor.add_child(planet.body)
 
 		if spec.has("moon"):
-			planet.body.rotation.y = -1.22
-			moon = add_satellite(planet, "Moon", radius * 0.27, MOON_ORBIT_RADIUS, -0.8, 0.92, Color.WHITE)
+			moon = add_satellite(planet, "Moon", radius * 0.27, MOON_ORBIT_RADIUS, -0.8, 0.92, Color.WHITE, 0)
 		if spec.has("storm"):
-			# Stage the Great Red Spot on the lit side during the first Jupiter flyby.
-			planet.body.rotation.y = 2.2
 			for satellite: Dictionary in GALILEAN_MOONS:
 				var distance := float(satellite["orbit"])
 				var rate := 1.05 * pow(1.04 / distance, 1.5)
-				add_satellite(planet, satellite["name"], satellite["radius"], distance, satellite["phase"], rate, satellite["tint"])
+				add_satellite(planet, satellite["name"], satellite["radius"], distance, satellite["phase"], rate, satellite["tint"], 1 + planet.satellites.size())
+		if index == SolarDirector.SATURN:
+			add_satellite(planet, "Enceladus", 0.076, 1.72, 1.42, 0.32, Color("d3eeff"), ENCELADUS)
 
 		if spec.has("atmosphere"):
 			var atmosphere_preset: Dictionary = ATMOSPHERE_PRESETS[str(spec["atmosphere"])]
 			planet.atmosphere_material = make_atmosphere_material(atmosphere_preset)
+			planet.atmosphere_material.set_shader_parameter("ocean", spec["body"] == "terrestrial")
+			planet.atmosphere_material.set_shader_parameter("aurora", index == SolarDirector.URANUS)
 			var atmosphere := MeshInstance3D.new()
 			atmosphere.name = "Atmosphere"
 			atmosphere.mesh = unit_sphere
+			planet.atmosphere = atmosphere
 			atmosphere.material_override = planet.atmosphere_material
 			atmosphere.scale = Vector3.ONE * radius * float(atmosphere_preset["scale"])
 			atmosphere.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1206,16 +1728,21 @@ func build_planets() -> void:
 
 		if bool(spec.get("ring", false)):
 			planet.ring_material = make_ring_material()
+			planet.ring_material.set_shader_parameter("ice_rings", index == SolarDirector.URANUS)
+			planet.ring_material.set_shader_parameter("sun_radius", SUN_RADIUS)
+			planet.ring_material.set_shader_parameter("field", NOISE_TERRESTRIAL)
 			planet.anchor.add_child(make_ring(radius, planet.ring_material))
+			planet.extent.x = 2.06 if index == SolarDirector.URANUS else 2.4
+		for satellite in planet.satellites:
+			planet.extent = planet.extent.max(Vector2(satellite.orbit, satellite.radius) / radius)
 
 		planet.halo = make_halo_sprite(radius)
 		planet.anchor.add_child(planet.halo)
 
 		# Layer one is the complete system. Each portrait has a separate visibility bit.
-		if planets.size() in SolarDirector.SUBJECTS:
-			for child in planet.anchor.get_children():
-				if child is MeshInstance3D:
-					child.layers |= 1 << (planets.size() + 1)
+		for child in planet.anchor.get_children():
+			if child is MeshInstance3D:
+				child.layers |= 1 << (index + 1)
 		orient_planet(planet)
 		planets.append(planet)
 		if not planet.satellites.is_empty():
@@ -1223,7 +1750,7 @@ func build_planets() -> void:
 	pass
 
 
-func add_satellite(planet: Planet, title: String, radius: float, orbit: float, phase: float, rate: float, tint: Color) -> MeshInstance3D:
+func add_satellite(planet: Planet, title: String, radius: float, orbit: float, phase: float, rate: float, tint: Color, kind: int) -> MeshInstance3D:
 	var satellite := Satellite.new()
 	satellite.radius = radius
 	satellite.orbit = orbit
@@ -1231,6 +1758,8 @@ func add_satellite(planet: Planet, title: String, radius: float, orbit: float, p
 	satellite.rate = rate
 	satellite.material = make_body_material(BODY_PRESETS["no_atmosphere"])
 	satellite.material.set_shader_parameter("mineral_tint", tint)
+	satellite.moon_type = kind
+	satellite.material.set_shader_parameter("satellite_type", satellite.moon_type)
 	satellite.material.set_shader_parameter("noise_scale", 1.23 + 0.27 * planet.satellites.size())
 	satellite.material.set_shader_parameter("occluder_count", 1)
 	satellite.mesh = MeshInstance3D.new()
@@ -1258,7 +1787,7 @@ func update_satellites(planet: Planet) -> void:
 	planet.host_shadow[0] = Vector4(host.x, host.y, host.z, planet.radius)
 	for index in range(planet.satellites.size()):
 		var satellite := planet.satellites[index]
-		var angle := fposmod(clock * satellite.rate + satellite.phase, TAU)
+		var angle := fposmod(satellite_time * satellite.rate + satellite.phase, TAU)
 		satellite.mesh.position = Vector3(cos(angle), 0.0, sin(angle)) * satellite.orbit
 		satellite.mesh.rotation.y = -angle
 		satellite.material.set_shader_parameter("occluders", planet.host_shadow)
@@ -1294,6 +1823,7 @@ func build_belt() -> void:
 		multimesh.set_instance_custom_data(index, Color(radius, rng.randf(), lane, rng.randf()))
 	belt_root = MultiMeshInstance3D.new()
 	belt_root.name = "AsteroidBelt"
+	belt_root.layers |= FLIGHT_DEBRIS
 	belt_root.multimesh = multimesh
 	belt_root.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	system_root.add_child(belt_root)
@@ -1304,12 +1834,12 @@ func build_belt() -> void:
 # Materials, meshes, textures
 # ---------------------------------------------------------------------------------------------
 
-func make_unit_sphere() -> SphereMesh:
+func make_unit_sphere(segments: int = 96) -> SphereMesh:
 	var mesh := SphereMesh.new()
 	mesh.radius = 1.0
 	mesh.height = 2.0
-	mesh.radial_segments = 96
-	mesh.rings = 48
+	mesh.radial_segments = segments
+	mesh.rings = segments >> 1
 	return mesh
 
 
@@ -1349,6 +1879,7 @@ func make_cloud_material(preset: Dictionary) -> ShaderMaterial:
 	var base_material := ShaderMaterial.new()
 	base_material.shader = CLOUDS_SHADER
 	base_material.set_shader_parameter("noise_texture", preset["noise"])
+	base_material.set_shader_parameter("convection", NOISE_TERRESTRIAL)
 	base_material.set_shader_parameter("brightness", float(preset["brightness"]))
 	base_material.set_shader_parameter("threshold", float(preset["threshold"]))
 	base_material.set_shader_parameter("fluffiness", float(preset["fluffiness"]))

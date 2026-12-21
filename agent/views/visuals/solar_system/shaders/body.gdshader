@@ -8,6 +8,11 @@ uniform sampler2D earth_surface : repeat_enable, filter_linear_mipmap;
 uniform sampler2D earth_coast : repeat_enable, filter_linear_mipmap;
 uniform sampler2D earth_lights : repeat_enable, filter_linear_mipmap;
 uniform sampler2D earth_clouds : repeat_enable, filter_linear_mipmap;
+uniform sampler2D terrain_map : repeat_enable, filter_linear_mipmap;
+uniform bool mapped_rock = false;
+uniform float formation;
+uniform float silhouette;
+uniform int satellite_type = -1;
 uniform float cloud_drift = 0.0;
 
 uniform vec3 mineral_tint : source_color = vec3(1.0);
@@ -30,7 +35,11 @@ uniform float noise_gaseous_speed : hint_range(0, 0.1) = 0.0025;
 uniform float noise_scale : hint_range(0.1, 10) = 1.0;
 uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
 
+uniform vec4 ignition;
+uniform vec4 airburst;
+uniform float backlight;
 uniform bool is_sun = false;
+uniform float radiance;
 uniform bool ocean = false;
 uniform bool rocky = false;
 uniform bool haze = false;
@@ -42,14 +51,23 @@ uniform sampler2D convection : repeat_enable, filter_linear_mipmap;
 varying vec3 local;
 varying vec3 local_light;
 
-void vertex() {
-	local = VERTEX;
-	local_light = -(MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz * mat3(MODEL_MATRIX);
-}
-
 // Project along the three local axes so convection follows the spinning sphere across its poles.
 float surface(sampler2D field, vec3 p, vec3 w) {
 	return dot(w, vec3(texture(field, p.zy).r, texture(field, p.xz).r, texture(field, p.xy).r));
+}
+
+#include "res://agent/views/visuals/solar_system/shaders/worlds.gdshaderinc"
+#include "res://agent/views/visuals/solar_system/shaders/cyclone.gdshaderinc"
+#include "res://agent/views/visuals/solar_system/shaders/altitude.gdshaderinc"
+
+#include "res://agent/views/visuals/solar_system/shaders/satellites.gdshaderinc"
+
+void vertex() {
+	local = VERTEX;
+	if ((mapped_rock || satellite_type >= 0) && skim > 0.0) {
+		VERTEX *= 1.0 + skim * relief_height(normalize(local));
+	}
+	local_light = -(MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz * mat3(MODEL_MATRIX);
 }
 
 vec3 photosphere(vec3 p, vec3 w, float facing) {
@@ -65,7 +83,18 @@ vec3 photosphere(vec3 p, vec3 w, float facing) {
 	heat = clamp(heat + 0.185 * facing - 0.31 * limb + (emit - 1.15) * 0.08, 0.0, 1.0);
 	vec3 flame = mix(vec3(1.0, 0.21, 0.025), vec3(1.0, 0.72, 0.18), smoothstep(0.0, 0.65, heat));
 	flame = mix(flame, vec3(1.0, 0.99, 0.86), smoothstep(0.50, 1.0, heat));
-	return flame + vec3(0.0, 0.48, 0.21) * pow(limb, 4.0);
+	flame += vec3(0.0, 0.48, 0.21) * pow(limb, 4.0);
+	// Resolve fine convection and dark magnetic cores as the exposure shortens.
+	float plasma = surface(convection, p * 13.5 + vec3(t, cells, -t) + filaments * 0.16, w);
+	float streaks = surface(noise, p * 5.7 + vec3(granules * 0.27, t, ridges * 0.11), w);
+	float spots = smoothstep(0.737, 0.855, magnetic + (granules - 0.48) * 0.21);
+	float hot = 0.47 * heat + 0.44 * plasma + 0.31 * streaks - 0.13 - 0.25 * limb;
+	hot += (0.51 - abs(cells - 0.5)) * 0.17 - 0.29 * spots;
+	vec3 fire = mix(vec3(0.55, 0.045, 0.006), vec3(1.0, 0.37, 0.025), smoothstep(-0.02, 0.45, hot));
+	fire = mix(fire, vec3(1.0, 0.78, 0.21), smoothstep(0.40, 0.71, hot));
+	fire = mix(fire, vec3(1.0, 0.996, 0.90), smoothstep(0.62, 1.01, hot));
+	fire *= 1.0 - 0.64 * spots * spots;
+	return mix(flame, fire + vec3(0.52, 0.45, 0.14) * pow(limb, 3.0), 0.46 + 0.54 * close_up);
 }
 
 vec3 palette(float d) {
@@ -118,7 +147,12 @@ void fragment() {
 	vec3 weights = p * p;
 	float facing = clamp(dot(normalize(NORMAL), VIEW), 0.0, 1.0);
 	if (is_sun && noise_gaseous) {
-		ALBEDO = photosphere(p, weights, facing);
+		ALBEDO = mix(photosphere(p, weights, facing), vec3(1.0, 0.99, 0.82), radiance * 0.79);
+		if (ignition.w > 0.0) {
+			float gap = length(p - ignition.xyz);
+			float energy = exp(-gap * 8.1) + 1.4 * exp(-gap * gap * 149.0);
+			ALBEDO = mix(ALBEDO, vec3(1.0, 0.98, 0.82), min(1.0, energy * ignition.w));
+		}
 	} else {
 		float d = surface(noise, p * noise_scale, weights);
 		// The Great Red Spot is attached to the rotating sphere, with the surrounding bands bent around it.
@@ -156,12 +190,10 @@ void fragment() {
 				d = 0.46 + 0.46 * (d - 0.50) + 0.095 * p.y + 0.14 * smoothstep(0.69, 0.8, ripples);
 			}
 		}
-		if (haze) {
-			float latitude = p.y + 0.17 * (d - 0.5) + 0.05 * sin(4.0 * p.x + p.z * 2.0);
-			float veil = surface(convection, vec3(p.x * 0.52, latitude * 1.67, p.z * 0.52), weights);
-			d = 0.51 + 0.43 * (veil - 0.5) + 0.038 * sin(18.0 * latitude);
-		}
 		vec3 pigment = palette(d) * mineral_tint;
+		if (haze) {
+			pigment = venus_clouds(p);
+		}
 		float sea = 0.0;
 		float lights = 0.0;
 		float weather = 1.0;
@@ -186,8 +218,8 @@ void fragment() {
 			float bank = weather_density(earth_clouds, site, cloud_drift, lod + 0.42);
 			weather = 1.0 - 0.61 * smoothstep(0.11, 0.85, bank) * smoothstep(0.0, 0.23, mu);
 		}
-		if (ice_giant && !noise_gaseous) {
-			pigment = mix(vec3(0.23, 0.65, 0.76), vec3(0.79, 0.98, 0.98), 0.36 + 0.33 * p.y + 0.21 * d);
+		if (ice_giant) {
+			pigment = noise_gaseous ? neptune_weather(p, d) : uranus_haze(p, d);
 		}
 		if (storm) {
 			float twist = vortex * 4.4 + elapsed * 0.24 + 0.71 * (d - 0.5);
@@ -212,9 +244,55 @@ void fragment() {
 			float stone = 0.40 + 0.32 * relief + 0.38 * grit + 0.10 * impact(d) - 0.24 * plain;
 			pigment = mineral_tint * vec3(1.0, 0.97, 0.93) * stone;
 		}
+		if (mapped_rock) {
+			vec3 terrain = textureLod(terrain_map, earth_coordinates(p), earth_lod(p)).rgb;
+			if (rocky) {
+				incidence = mix(dot(normalize(NORMAL), light_dir), incidence, 0.46);
+				pigment = mercury_basins(terrain.r, pigment);
+				if (formation > 0.0) {
+					incidence = mix(incidence, dot(normalize(NORMAL), light_dir), formation);
+					pigment = mix(pigment, mercury_basins(terrain.r, vec3(0.57)), formation * 0.9);
+				}
+			} else {
+				pigment = mars_surface(p, terrain);
+			}
+		}
+		float heat = 0.0;
+		if (satellite_type >= 0 && close_up > 0.0) {
+			pigment = moon_land(p, pigment, close_up, heat);
+			if (satellite_type == 1 || satellite_type == 2) {
+				incidence = mix(incidence, dot(normalize(NORMAL), light_dir), close_up);
+			}
+		}
+		if (skim > 0.0) {
+			vec3 sunlight = normalize(local_light);
+			if (mapped_rock || satellite_type >= 0) {
+				illuminate_land(p, sunlight, pigment, incidence);
+			} else if (haze || storm || ice_giant) {
+				vec3 ray = normalize((mat3(INV_VIEW_MATRIX) * VIEW) * mat3(MODEL_MATRIX));
+				pigment = mix(pigment, cloud_pass(p, ray, sunlight, pigment), skim);
+			} else if (ocean) {
+				float detail = surface(convection, p * 21.3 + 0.17, weights);
+				float grain = surface(convection, p * 68.2, weights);
+				pigment *= 1.0 + (0.64 * detail + 0.33 * grain - 0.49) * (1.0 - 0.84 * sea) * skim;
+				// Resolve the broad night map into warm scattered lights. Preserve
+				// dark gaps even over a dense city as it fills the foreground.
+				float sparks = surface(convection, p * 234.0 + detail * 0.12, weights);
+				float blocks = smoothstep(0.59, 0.79, 0.28 * grain + 0.75 * sparks);
+				float glow = (0.10 * lights + 0.78 * sqrt(lights) * blocks) * (1.0 - sea);
+				lights = mix(lights, glow, skim);
+			}
+		}
+		bool superstorm = storm && tempest.z > 0.0 && vortex < 1.88;
+		if (superstorm) {
+			pigment = cyclone(spot_uv, pigment);
+		}
 		float day = sqrt(smoothstep(-0.20, 1.0, incidence));
 		float dusk = smoothstep(-0.35, 0.12, incidence);
 		float transmission = ringed ? ring_transmission(p, normalize(local_light)) : 1.0;
+		if (ice_giant && !noise_gaseous) {
+			transmission = uranus_ring_shadow(p, normalize(local_light));
+		}
 		float visibility = 1.0;
 		if (occluder_count > 0) {
 			visibility = stellar_visibility((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, incidence);
@@ -228,17 +306,66 @@ void fragment() {
 		float rim = pow(1.0 - facing, 3.7);
 		float scatter = smoothstep(-0.14, 0.62, incidence);
 		lit += rim * mix(vec3(0.07, 0.12, 0.23), vec3(1.0, 0.80, 0.52), scatter);
+		if (haze) {
+			lit += vec3(0.98, 0.56, 0.11) * pow(1.0 - facing, 1.65) * smoothstep(-0.47, 0.10, incidence);
+		}
+		if (ice_giant) {
+			lit += vec3(0.04, 0.39, 0.89) * pow(1.0 - facing, 2.1) * (0.19 + 0.69 * scatter);
+		}
 		if (ocean) {
 			float glint = pow(clamp(dot(reflect(-light_dir, normalize(NORMAL)), VIEW), 0.0, 1.0), 52.0);
 			lit += vec3(1.0, 0.94, 0.79) * color_1_glint * glint * sea * 5.0 * weather * visibility;
-			float night = 1.0 - smoothstep(-0.30, 0.04, incidence);
+			float night = 1.0 - smoothstep(-0.30 - 0.12 * skim, 0.04 - 0.12 * skim, incidence);
 			lit += vec3(1.0, 0.62, 0.24) * (lights * 2.25 + lights * lights) * night;
 			lit += vec3(0.08, 0.36, 0.78) * pow(1.0 - facing, 2.4) * (0.38 + 0.62 * dusk);
 		}
+		if (skim > 0.0) {
+			float horizon = pow(1.0 - facing, 2.7);
+			if (ocean) {
+				float sunward = pow(max(0.0, dot(-VIEW, light_dir)), 18.0);
+				float twilight = smoothstep(-0.36, 0.0, incidence);
+				lit += vec3(1.0, 0.42, 0.13) * horizon * sunward * twilight * skim;
+			} else if (mapped_rock && !rocky) {
+				lit += vec3(0.92, 0.33, 0.11) * 0.54 * horizon * (0.25 + 0.75 * dusk) * skim;
+			} else if (haze || storm || ice_giant) {
+				lit *= 1.0 - 0.19 * skim * (1.0 - horizon);
+			}
+		}
 		lit *= mix(0.77, 1.0, visibility);
+		if (satellite_type == 5 && close_up > 0.0) {
+			float seam = fault_distance(p);
+			float ice = exp(-seam * 63.0) + 1.36 * exp(-seam * 310.0);
+			vec3 wall = vec3(0.035, 0.41, 0.64) * ice * polar_cap(p);
+			vec3 bounce = vec3(0.24, 0.32, 0.39) * (0.49 - 0.19 * p.x - 0.22 * p.y);
+			lit += (wall * (0.51 + d * 0.65) + bounce * pigment) * close_up;
+		}
+		if (airburst.w > 0.0) {
+			vec3 offset = airburst.xyz - p;
+			float area = dot(offset, offset);
+			float scattered = 0.0081 / (0.007 + area);
+			float reflection = scattered * max(0.0, dot(p, normalize(offset)));
+			lit += airburst.w * (vec3(0.21, 0.29, 0.49) * scattered + pigment * reflection);
+		}
+		if (backlight > 0.0) {
+			float edge = exp(-facing * 5.7);
+			lit = mix(lit, lit * vec3(0.12, 0.18, 0.29) + edge * vec3(0.029, 0.48, 0.83), backlight);
+		}
+		if (superstorm) {
+			lit += storm_light(spot_uv);
+		}
+		// In the outward view the Sun is behind the camera. Expose the
+		// fully illuminated planets for the highlights and keep limb contrast.
+		if (formation > 0.0) {
+			float falloff = 0.32 + 0.59 * pow(max(0.0, facing), 1.63);
+			lit *= mix(1.0, falloff, formation);
+		}
+		lit += vec3(1.62, 0.27 + 0.12 * heat, 0.015) * heat;
 		// Let bright cloud detail approach white gradually in the longer lens.
 		vec3 high = max(lit - 0.64, vec3(0.0));
 		vec3 shoulder = min(lit, vec3(0.64)) + 0.36 * (1.0 - exp(-high / 0.36));
 		ALBEDO = mix(lit, shoulder, close_up) + pigment * emit;
+		if (satellite_type == 0) {
+			ALBEDO = mix(ALBEDO, vec3(0.003, 0.005, 0.012) + 0.036 * lit, silhouette);
+		}
 	}
 }

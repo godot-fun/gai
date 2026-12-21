@@ -1,0 +1,14 @@
+[gd_resource type="NoiseTexture3D" format=3 uid="uid://mvksplgppac7"]
+
+[sub_resource type="FastNoiseLite" id="CloudBank"]
+seed = 3941
+frequency = 0.046
+fractal_octaves = 3
+fractal_gain = 0.44
+
+[resource]
+width = 112
+height = 112
+depth = 112
+seamless = true
+noise = SubResource("CloudBank")

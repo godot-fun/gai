@@ -45,15 +45,18 @@ func _ready() -> void:
 	pass
 
 
-func set_camera_drift(angles: Vector2) -> void:
+## Use the exact camera rays for the sky as well as the solar corona. A bank
+## through the plane of the rings must rotate the whole Milky Way with it.
+func set_projection(frame: Basis, ndc_scale: Vector2) -> void:
 	if star_material != null:
-		star_material.set_shader_parameter("camera_drift", angles * minf(size.x, size.y) * 0.28)
+		star_material.set_shader_parameter("camera_basis", frame)
+		star_material.set_shader_parameter("ndc_scale", ndc_scale)
 	pass
 
 
 ## Pass optical coordinates in viewport fractions so the halo stays registered when
 ## the 3D buffer is downscaled on a high-resolution panel.
-func frame_planet(camera: Camera3D, center: Vector3, radius: float, focus: float, earth: bool) -> void:
+func frame_planet(camera: Camera3D, center: Vector3, radius: float, focus: float, tint: Color) -> void:
 	if star_material == null:
 		return
 	if not framing:
@@ -63,10 +66,14 @@ func frame_planet(camera: Camera3D, center: Vector3, radius: float, focus: float
 	var uv := camera.unproject_position(center) / screen
 	var offset := camera.position - center
 	var r := radius / (2.0 * tan(deg_to_rad(camera.fov) * 0.5) * sqrt(offset.length_squared() - radius * radius))
-	var light := camera.basis.transposed() * -center.normalized()
-	var direction := Vector2(light.x, -light.y).normalized()
+	var sunlight := -center.normalized()
+	var light := camera.basis.transposed() * sunlight
+	var direction := Vector2(light.x, -light.y)
+	var visibility := smoothstep(0.0, 0.18, direction.length())
+	direction = direction.normalized()
 	star_material.set_shader_parameter("framing", Vector4(uv.x, uv.y, r, focus))
-	star_material.set_shader_parameter("illumination", Vector4(direction.x, direction.y, -center.normalized().dot(offset.normalized()), 1.0 if earth else 0.0))
+	star_material.set_shader_parameter("illumination", Vector4(direction.x, direction.y, sunlight.dot(offset.normalized()), visibility))
+	star_material.set_shader_parameter("limb_color", tint)
 	pass
 
 
