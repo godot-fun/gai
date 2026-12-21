@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Constellations := SendButtonEffect.Constellations
+
 ## An empty editor can stop a run, a draft queues another message, and the folded
 ## composer always shows the pilot during a run or compaction.
 func composer_actions_test() -> void:
@@ -149,6 +151,31 @@ func interrupted_transition_test() -> void:
 	pass
 
 
+## The star follows the running pose. Opening the editor must restore its own
+## controls without waiting for the star or cancelling the rest of the trail.
+func pilot_yields_during_dissolve_test() -> void:
+	var effect := make_effect()
+	effect.show_mode(SendButtonEffect.Mode.READY, 1)
+	effect.launch()
+	effect.show_mode(SendButtonEffect.Mode.RUNNING, 1)
+	var held := SendButtonEffect.FLY_OUT_SECONDS + SendButtonEffect.TRAIL_HOLD_SECONDS
+	effect.advance(held + SendButtonEffect.TRAIL_FADE_SECONDS * 0.3)
+	assert(effect.paint.get_shader_parameter("pose") == Vector3.UP)
+	assert(is_equal_approx(effect.paint.get_shader_parameter("dissolve"), 0.3))
+	effect.show_mode(SendButtonEffect.Mode.STOP, 1)
+	effect.advance(SendButtonEffect.POSE_SECONDS)
+	assert(effect.paint.get_shader_parameter("pose") == Vector3.BACK)
+	effect.show_mode(SendButtonEffect.Mode.READY, 1)
+	effect.advance(SendButtonEffect.POSE_SECONDS)
+	assert(effect.paint.get_shader_parameter("pose") == Vector3.RIGHT)
+	assert(effect.paint.get_shader_parameter("dissolve") > 0.3 and effect.flight < 1.0)
+	effect.show_mode(SendButtonEffect.Mode.RUNNING, 2)
+	assert(effect.flight == 1.0)
+	assert(is_equal_approx(effect.paint.get_shader_parameter("dissolve"), 1.0))
+	effect.get_parent().free()
+	pass
+
+
 func pilot_reacts_only_to_current_reply_test() -> void:
 	var effect := make_effect()
 	effect.show_mode(SendButtonEffect.Mode.RUNNING, 1)
@@ -169,6 +196,150 @@ func pilot_reacts_only_to_current_reply_test() -> void:
 	assert(effect.flight == 1.0 and effect.speech == 0.0)
 	assert(effect.queue_badge.modulate.a == 1.0)
 	effect.get_parent().free()
+	pass
+
+
+func pilot_activity_follows_current_run_test() -> void:
+	var effect := make_effect()
+	effect.show_mode(SendButtonEffect.Mode.RUNNING, 1)
+	effect.begin_run()
+	effect.on_tool_start(2)
+	effect.on_message_update(2, "thought", OpenAiClient.STREAM_KIND_REASONING)
+	effect.advance(0.3)
+	assert(effect.activity == Vector3.ZERO)
+	effect.on_message_update(1, "thought", OpenAiClient.STREAM_KIND_REASONING)
+	effect.advance(0.3)
+	assert(effect.activity == Vector3.RIGHT and effect.speech == 0.0)
+	effect.on_tool_start(1)
+	effect.on_tool_start(1)
+	effect.on_tool_end(1)
+	effect.advance(0.3)
+	assert(effect.activity == Vector3.UP)
+	effect.on_tool_end(1)
+	effect.on_message_update(1, "text", OpenAiClient.STREAM_KIND_CONTENT)
+	effect.advance(0.22)
+	assert(effect.activity == Vector3.ZERO and effect.speech == 1.0)
+	effect.show_mode(SendButtonEffect.Mode.RUNNING, 2)
+	assert(effect.return_at_ms == 0 and effect.tool_count == 0 and effect.speech == 0.0)
+	effect.get_parent().free()
+	pass
+
+
+func only_a_completed_long_run_returns_test() -> void:
+	var effect := make_effect()
+	effect.show_mode(SendButtonEffect.Mode.IDLE, 1)
+	effect.finish_run("", true)
+	assert(effect.ending == SendButtonEffect.Ending.NONE)
+	effect.begin_run()
+	effect.finish_run("", true)
+	assert(effect.ending == SendButtonEffect.Ending.CHEER)
+	effect.advance(1.0)
+	effect.begin_run()
+	effect.return_at_ms = 1
+	effect.finish_run("", false)
+	assert(effect.ending == SendButtonEffect.Ending.NONE)
+	effect.show_mode(SendButtonEffect.Mode.RUNNING, 1)
+	effect.begin_run()
+	effect.return_at_ms = 1
+	effect.show_mode(SendButtonEffect.Mode.IDLE, 1)
+	effect.finish_run("", true)
+	effect.advance(0.5)
+	assert(effect.ending == SendButtonEffect.Ending.RETURN and effect.mode == SendButtonEffect.Mode.IDLE)
+	assert(effect.paint.get_shader_parameter("home") < 1.0 and effect.is_processing())
+	effect.show_mode(SendButtonEffect.Mode.READY, 1)
+	assert(effect.ending == SendButtonEffect.Ending.NONE and effect.paint.get_shader_parameter("home") == 1.0)
+	assert(effect.paint.get_shader_parameter("reaction") == Vector4.ZERO)
+	effect.get_parent().free()
+	pass
+
+
+func interrupted_runs_never_celebrate_test() -> void:
+	var effect := make_effect()
+	effect.show_mode(SendButtonEffect.Mode.IDLE, 1)
+	for reason in ["Stop.", "Stop..", "Stop...", "connection lost"]:
+		effect.begin_run()
+		effect.return_at_ms = 1
+		effect.finish_run(reason, true)
+		assert(effect.ending == (SendButtonEffect.Ending.BLINK if reason.begins_with("Stop") else SendButtonEffect.Ending.PUZZLED))
+		effect.advance(2.0)
+		assert(effect.ending == SendButtonEffect.Ending.NONE and not effect.is_processing())
+	effect.begin_run()
+	effect.return_at_ms = 1
+	effect.show_mode(SendButtonEffect.Mode.IDLE, 2)
+	effect.finish_run("", true)
+	assert(effect.ending == SendButtonEffect.Ending.NONE)
+	effect.get_parent().free()
+	pass
+
+
+func star_paths_fit_shader_and_reset_test() -> void:
+	var today := {"month": 4, "day": 1, "hour": 12}
+	assert(Constellations.select(0.55, today, 0) == Constellations.PLANE)
+	assert(Constellations.select(0.25, today, 3) == Constellations.ROCKET)
+	today.hour = 22
+	assert(Constellations.select(0.55, today, 0) == Constellations.DIPPER)
+	today.month = 1
+	assert(Constellations.select(0.55, today, 0) == Constellations.HEART)
+	var effect := make_effect()
+	for path in [Constellations.PLANE, Constellations.ROCKET, Constellations.DIPPER, Constellations.WHALE, Constellations.HEART, Constellations.PILOT]:
+		assert(path.size() <= Constellations.MAX_POINTS)
+		for index in range(1, path.size()):
+			assert(path[index] != path[index - 1])
+		Constellations.apply(effect.paint, path)
+		assert(effect.paint.get_shader_parameter("star_count") == path.size())
+	Constellations.apply(effect.paint, [])
+	assert(effect.paint.get_shader_parameter("star_count") == 0)
+	effect.get_parent().free()
+	pass
+
+
+func pointer_stirs_only_the_dust_test() -> void:
+	var effect := make_effect()
+	effect.launch()
+	assert(not effect.is_processing_input())
+	effect.set_flight(0.5)
+	assert(effect.is_processing_input())
+	var center := effect.size * 0.5
+	effect.update_stardust(center, 0.1)
+	assert(effect.dust_velocity == Vector2.ZERO)
+	effect.update_stardust(center + Vector2(100, -200), 0.1)
+	assert(effect.dust_velocity.length() > 0.5 and effect.dust_velocity.length() <= 1.0)
+	effect.update_stardust(center + Vector2(100, -200), 0.5)
+	assert(effect.dust_velocity.length() < 0.01)
+	assert(effect.paint.get_shader_parameter("launch_controls") == Vector4.ZERO)
+	effect.launch()
+	assert(not effect.is_processing_input())
+	assert(effect.dust_velocity == Vector2.ZERO and not effect.dust_pointer.is_finite())
+	effect.set_flight(0.65)
+	effect.show_mode(SendButtonEffect.Mode.RUNNING, 2)
+	assert(not effect.is_processing_input())
+	effect.get_parent().free()
+	pass
+
+
+func compaction_ring_fades_through_overlap_test() -> void:
+	var chat := AgentChatInput.new()
+	var rim := chat.get_compaction_offsets(false)
+	var separate := Rect2(rim.position + Vector2.LEFT * ControlSize.xl * 2.0, rim.size)
+	chat.compaction_start_offsets = rim
+	chat.compaction_target_offsets = separate
+	chat.apply_compaction_tween_step(0.0)
+	assert(chat.compaction_button.self_modulate.a == 1.0)
+	chat.apply_compaction_tween_step(0.2)
+	assert(chat.compaction_button.self_modulate.a == 0.0)
+	chat.apply_compaction_tween_step(1.0)
+	assert(chat.compaction_button.self_modulate.a == 1.0)
+	# Reverse mid-fade. The new tween starts at the current brightness.
+	chat.apply_compaction_tween_step(Margin.ma_1 / (2.0 * ControlSize.xl))
+	var alpha := chat.compaction_button.self_modulate.a
+	assert(alpha > 0.0 and alpha < 1.0)
+	chat.compaction_start_offsets = chat.compaction_offsets
+	chat.compaction_target_offsets = rim
+	chat.apply_compaction_tween_step(0.0)
+	assert(is_equal_approx(chat.compaction_button.self_modulate.a, alpha))
+	chat.layout_compaction_button()
+	assert(chat.compaction_button.passive and chat.compaction_button.self_modulate.a == 1.0)
+	chat.compaction_button.free()
 	pass
 
 

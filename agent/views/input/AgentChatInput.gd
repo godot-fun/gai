@@ -220,13 +220,16 @@ func on_agent_start(session_id: int) -> void:
 	if not AgentSessionManager.is_active(session_id):
 		return
 	refresh_from_active_session()
+	send_effect.begin_run()
 	pass
 
 
 func on_session_stop(session_id: int, error_message: String) -> void:
 	if not AgentSessionManager.is_active(session_id):
 		return
+	var had_pilot := send_effect.mode == SendButtonEffect.Mode.RUNNING
 	refresh_from_active_session()
+	send_effect.finish_run(error_message, had_pilot and not expanded and get_pending_queue_count() == 0)
 	pass
 
 
@@ -855,6 +858,7 @@ func layout_compaction_button() -> void:
 	if layout_tween != null:
 		return
 	apply_compaction_offsets(get_compaction_offsets(expanded))
+	compaction_button.self_modulate.a = 1.0
 	compaction_button.set_passive(not expanded)
 	pass
 
@@ -864,6 +868,12 @@ func apply_compaction_tween_step(value: float) -> void:
 		compaction_start_offsets.position.lerp(compaction_target_offsets.position, value),
 		compaction_start_offsets.size.lerp(compaction_target_offsets.size, value)
 	))
+	# Fade through the overlap, then reveal the usage ring on the rim.
+	# Use the actual distance so reversing a fold cannot flash the ring.
+	var distance := compaction_offsets.get_center().distance_to(get_compaction_offsets(false).get_center())
+	var seated := 1.0 - smoothstep(0.0, Margin.ma_2, distance)
+	var separate := smoothstep(ControlSize.md, ControlSize.xl * 1.5, distance)
+	compaction_button.self_modulate.a = maxf(seated, separate)
 	pass
 
 
@@ -882,6 +892,7 @@ func set_expanded(is_expanded: bool, animate: bool) -> void:
 	expanded = is_expanded
 	refresh_moving_border()
 	if is_expanded:
+		send_effect.clear_ending()
 		# A multiline hint would wrap to hundreds of pixels in the opening bubble.
 		# Keep the caret available immediately. layout_bar restores the hint at full width.
 		input_field.placeholder_text = ""
@@ -911,7 +922,8 @@ func set_expanded(is_expanded: bool, animate: bool) -> void:
 	# The ring travels between the send button's rim and its slot beside the model controls.
 	compaction_start_offsets = compaction_offsets if compaction_offsets.has_area() else get_compaction_offsets(not is_expanded)
 	compaction_target_offsets = get_compaction_offsets(is_expanded)
-	compaction_button.set_passive(not is_expanded)
+	# Only the settled, expanded control can accept a compaction click.
+	compaction_button.set_passive(true)
 	var wrap_right: float = tween_bar_size.x - ControlSize.md * 5.0
 	tween_target_left = wrap_right - get_wrap_width(is_expanded)
 	tween_expand_target = is_expanded

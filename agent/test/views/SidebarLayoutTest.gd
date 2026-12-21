@@ -213,6 +213,7 @@ func button_and_landscape_follow_theme_changes_during_hover_test() -> void:
 	button.move_glint(0.5)
 	var button_modes: Array[bool] = []
 	var lake_modes: Array[bool] = []
+	var rule_modes: Array[bool] = []
 	var selection_modes: Array[bool] = []
 	var hover_modes: Array[bool] = []
 	# Exercise the live theme signal without saving anything to the user's settings.
@@ -222,10 +223,11 @@ func button_and_landscape_follow_theme_changes_during_hover_test() -> void:
 		AgentEvents.events.theme_changed.emit()
 		button_modes.append(button.sky.get_shader_parameter("night"))
 		lake_modes.append(sidebar.landscape_material.get_shader_parameter("night"))
+		rule_modes.append(sidebar.rule_material.get_shader_parameter("night"))
 		selection_modes.append(sidebar.selection_material.get_shader_parameter("night"))
 		hover_modes.append(sidebar.hover_material.get_shader_parameter("night"))
 	assert(button_modes == [false, true, ThemeColor.is_dark_theme()])
-	assert(lake_modes == button_modes)
+	assert(lake_modes == button_modes and rule_modes == button_modes)
 	assert(selection_modes == button_modes and sidebar.session_rows[2].material == sidebar.selection_material)
 	assert(hover_modes == button_modes)
 	assert(is_equal_approx(button.sky.get_shader_parameter("hover"), 0.5))
@@ -274,6 +276,11 @@ func both_skies_animate_without_hover_even_when_the_list_is_full_test() -> void:
 	assert(is_zero_approx(button.sky.get_shader_parameter("hover")))
 	assert(is_equal_approx(button.sky.get_shader_parameter("phase"), sidebar.landscape_phase))
 	assert(is_equal_approx(lake.get_shader_parameter("phase"), sidebar.landscape_phase))
+	for section: SessionSection in [sidebar.pinned_section, sidebar.chats_section]:
+		assert(section.rule.material == sidebar.rule_material)
+		assert(section.rule.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+		assert(section.rule.get_instance_shader_parameter("pinned") == section.pinned)
+	assert(is_equal_approx(sidebar.rule_material.get_shader_parameter("phase"), sidebar.landscape_phase))
 	cleanup()
 	pass
 
@@ -318,6 +325,7 @@ func edge_light_reverses_from_current_opacity_at_the_list_boundary_test() -> voi
 	sidebar.update_edge_light(AgentSessionSidebar.EDGE_LIGHT_FADE_OUT_SECONDS * 0.5)
 	var halfway: float = material.get_shader_parameter("edge_light_opacity")
 	assert(is_equal_approx(halfway, 0.5))
+	assert(is_equal_approx(sidebar.rule_material.get_shader_parameter("edge_light_opacity"), halfway))
 	for parameter in before:
 		assert(selection.get_shader_parameter(parameter) == before[parameter])
 	await move_mouse(outside)
@@ -354,6 +362,7 @@ func edge_light_stays_dim_across_rows_actions_and_scrolling_test() -> void:
 	for point: Vector2 in [action, gap, second, header, bar.get_global_rect().get_center()]:
 		await move_mouse(point)
 		assert(is_zero_approx(material.get_shader_parameter("edge_light_opacity")))
+		assert(is_zero_approx(sidebar.rule_material.get_shader_parameter("edge_light_opacity")))
 	scroll.scroll_vertical = int(bar.max_value)
 	await settle()
 	assert(scroll.scroll_vertical > 0 and sidebar.landscape_phase > start)
@@ -361,6 +370,7 @@ func edge_light_stays_dim_across_rows_actions_and_scrolling_test() -> void:
 	stage.notify_mouse_exited()
 	sidebar.update_edge_light(AgentSessionSidebar.EDGE_LIGHT_FADE_IN_SECONDS)
 	assert(is_equal_approx(material.get_shader_parameter("edge_light_opacity"), 1.0))
+	assert(is_equal_approx(sidebar.rule_material.get_shader_parameter("edge_light_opacity"), 1.0))
 	cleanup()
 	pass
 

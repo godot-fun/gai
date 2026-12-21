@@ -13,6 +13,16 @@ uniform float edge_light_opacity : hint_range(0.0, 1.0) = 1.0;
 
 #include "res://agent/views/sidebar/sky_math.gdshaderinc"
 
+const vec2 SKY_SOURCE = vec2(0.68, 0.55);
+const float MOON_RADIUS = 0.058;
+
+// The sky reaches full contrast just below the last visible row.
+float valley_clearance(float y) {
+	return smoothstep(0.0, span * 0.15, y - list_end);
+}
+
+#include "res://agent/views/sidebar/valley_life.gdshaderinc"
+
 vec4 random4(vec4 p) {
 	p = fract(p * vec4(0.1031, 0.1099, 0.1173, 0.1217));
 	p *= p + 33.33;
@@ -55,6 +65,19 @@ float glints(vec2 p, float pixel, float motion) {
 	return intensity * (1.0 + motion * dot(pulse, vec2(0.38, 0.16)));
 }
 
+// A break in the mist casts two soft shafts across the distant slopes and their reflection.
+// They appear only in the space below the list.
+float valley_light(vec2 land, float clear) {
+	float height = SKY_SOURCE.y - land.y;
+	if (clear <= 0.0 || height <= 0.07) {
+		return 0.0;
+	}
+	float angle = (land.x - SKY_SOURCE.x) / height + 0.17 + 0.14 * sin(phase * 6.0);
+	float wide = 1.0 - smoothstep(0.04, 0.39, abs(angle));
+	float narrow = 1.0 - smoothstep(0.015, 0.105, abs(angle + 0.39 + 0.06 * sin(phase * 9.0)));
+	return (wide + 0.48 * narrow) * clear * smoothstep(0.07, 0.22, height);
+}
+
 // The long swells and the smaller cross-ripples also support the two ends of the hull.
 float swell(vec2 p) {
 	vec3 fronts = p.x * vec3(13.0, -29.0, 43.0) + p.y * vec3(107.0, 197.0, 325.0);
@@ -62,7 +85,7 @@ float swell(vec2 p) {
 }
 
 // Local coordinates in mast heights. Mirror both sails into the same broken bands as the light.
-vec3 sailboat(vec3 water, vec2 p, float aa, float ripple, float tilt, vec3 ink, vec3 sun) {
+vec3 sailboat(vec3 water, vec2 p, float aa, float ripple, float tilt, vec3 ink, float backlight) {
 	// A hard waterline would flash an entire row of pixels when the hull bobs.
 	float mirror = 1.0 - smoothstep(-aa * 0.75, aa * 0.75, p.y);
 	p.x += mirror * (ripple - 0.5) * (0.07 + 0.42 * abs(p.y));
@@ -71,14 +94,33 @@ vec3 sailboat(vec3 water, vec2 p, float aa, float ripple, float tilt, vec3 ink, 
 	vec3 c = water;
 	float hull = max(abs(p.x) - 0.42 - 1.05 * p.y, p.y - 0.091 - 0.20 * p.x * p.x);
 	c = mix(c, ink, 1.0 - smoothstep(-aa, aa, hull));
+	vec3 canvas = night ? vec3(1.0, 0.86, 0.46) : vec3(0.92, 0.52, 0.17);
+	vec3 rim = night ? vec3(0.88, 0.96, 1.0) : vec3(1.0, 0.92, 0.61);
+	float deck = abs(p.y - 0.102 - 0.20 * p.x * p.x);
+	c = mix(c, rim, backlight * 0.74 * (1.0 - smoothstep(0.0, aa + 0.01, max(deck, abs(p.x) - 0.51))));
 
 	for (int i = 0; i < 2; i++) {
-		vec2 q = i == 0 ? p : (p - vec2(0.12,0.036)) * vec2(-1.51,1.47);
+		vec2 q = i == 0 ? p : (p - vec2(0.12, 0.036)) * vec2(-1.51, 1.47);
 		float mast = max(abs(q.x) - 0.017, q.y - 1.0);
 		c = mix(c, ink, 1.0 - smoothstep(-aa, aa, mast));
-		float curve = q.x + 0.37 - 0.18 * q.y * q.y;
-		float cloth = max(max(-curve, q.x + 0.035), max(0.16 - q.y, q.y - 0.97 - q.x * 0.77));
-		vec3 silk = mix(vec3(0.76, 0.155, 0.079), sun, 0.85 * (1.0 - q.y) + 0.14 * cos(q.y * 36.0));
+
+		// Bend the seams and both hems around the same fullness of the sail.
+		float wind = sin(phase * 21.0 + float(i) * 1.3);
+		float chord = 0.37 - 0.18 * q.y * q.y + (0.040 + 0.016 * wind) * sin((q.y - 0.16) * 5.0);
+		float u = clamp(-q.x / max(0.08, chord), 0.0, 1.0);
+		float arch = u * (1.0 - u);
+		float top = q.y - 0.97 - q.x * 0.77 + 0.07 * arch;
+		float cloth = max(max(-q.x - chord, q.x + 0.035), max(0.16 + 0.09 * arch - q.y, top));
+		if (cloth >= aa) {
+			continue;
+		}
+		float seams = cos((q.y - 0.18 * arch) * 35.0);
+		float fold = sin(4.0 * u - 0.68 + 0.24 * wind);
+		vec3 silk = mix(vec3(0.77, 0.108, 0.052), canvas, 0.79 * (1.0 - q.y) + 0.095 * seams + 0.105 * fold);
+		silk *= 0.89 + 0.11 * fold;
+		silk += backlight * vec3(0.21, 0.11, 0.03) * (0.81 + 0.32 * fold);
+		float hem = 1.0 - smoothstep(0.0, aa + 0.011, abs(max(top, -q.x - chord)));
+		silk = mix(silk, rim, hem * (0.14 + 0.76 * backlight));
 		c = mix(c, silk, 1.0 - smoothstep(-aa, aa, cloth));
 	}
 	return mix(c, water, mirror * (0.53 + 0.46 * ripple));
@@ -89,10 +131,10 @@ float orbit(float x) {
 	return 0.566 + t * 0.35 - t * t * 0.74;
 }
 
-vec3 landscape(vec2 p, float px, float clear) {
+vec3 landscape(vec2 p, float px, float clear, out vec4 silhouettes) {
 	float lake = 0.18;
-	vec2 source = vec2(0.68, 0.55);
-	float radius = night ? 0.058 : 0.050;
+	vec2 source = SKY_SOURCE;
+	float radius = night ? MOON_RADIUS : 0.050;
 	vec3 tint = mineral.rgb;
 	vec3 shadow = night ? surface.rgb * 0.49 + tint * 0.026 : tint * 0.36 + vec3(0.045);
 	vec3 sky = night ? tint * 0.55 + surface.rgb : mix(surface.rgb, tint, 0.19);
@@ -151,10 +193,29 @@ vec3 landscape(vec2 p, float px, float clear) {
 	float crown = max(0.0, 1.0 - slope * 2.8) * size * size;
 	z.w += crown * 0.065 * smoothstep(0.28, 0.43, abs(land.x - 0.52));
 	vec4 rock = smoothstep(vec4(-px), vec4(px), z);
+	// Keep the birds behind every ridge, but give their fine lines a separate
+	// opacity in the gaps between titles. The left text column stays quieter.
+	silhouettes = vec4(shadow, 0.0);
+	float visibility = flock_opacity * (night ? edge_light_opacity : mix(edge_light_opacity, 1.0, clear));
+	if (visibility > 0.0 && p.y > 0.28 && p.y < 0.72) {
+		vec4 sky_mask = 1.0 - rock;
+		float open_sky = sky_mask.x * sky_mask.y * sky_mask.z * sky_mask.w;
+		float contrast = mix(0.20, 0.84, smoothstep(0.19, 0.68, p.x));
+		vec2 wings = flock(p, px, clear);
+		// Distant wings catch a sliver of light, then go dark across the crescent.
+		float shine = wings.y * mix(0.55, 0.16, clear) * smoothstep(radius, 1.8 * radius, dist);
+		if (shine > 0.0) {
+			silhouettes.rgb = mix(shadow, light, shine / (wings.x + shine));
+		}
+		silhouettes.a = visibility * mix(contrast, 1.0, clear) * open_sky * (wings.x + shine);
+	}
+
 	// Long banks of mist drift through the gaps without moving the silhouettes.
 	vec4 breeze = sin(land.x * vec4(11.0, 14.0, 17.0, 19.0) - phase * vec4(15.0, 19.0, 25.0, 29.0));
 	vec4 mist = noise4(vec4(land.y * 36.0 + land.x * 1.8) + vec4(1.8, 7.1, 2.7, 14.4) + 0.63 * breeze);
 	vec3 pigment = mix(tint, accent.rgb, 0.22);
+	float shafts = valley_light(land, clear);
+	c = mix(c, light, 0.17 * shafts);
 	for (int i = 0; i < 4; i++) {
 		float idx = float(i);
 		float fog = smoothstep(0.0, 0.21, 0.46 - land.y - 0.054 * idx + mist[i] * 0.09 + breeze[i] * 0.035);
@@ -165,6 +226,7 @@ vec3 landscape(vec2 p, float px, float clear) {
 		ink = mix(ink, pale, (0.42 - 0.13 * clear) * distance * smoothstep(0.02, 0.5, mist[i]) * (0.5 + 0.5 * breeze[i]));
 		float rim = (1.0 - smoothstep(0.0, px * 1.5, abs(z[i]))) * distance;
 		ink = mix(ink, gold, 0.39 * rim);
+		ink = mix(ink, light, shafts * (0.26 + 0.41 * rim) * distance);
 		c = mix(c, ink, rock[i]);
 	}
 	if (p.y < lake) {
@@ -194,13 +256,15 @@ vec3 landscape(vec2 p, float px, float clear) {
 		float foam = abs(wake.y) - 0.18 * aft + 0.003 * sin(aft * 162.0 - phase * 76.0);
 		float wake_light = (0.19 + 0.55 * value) * trail * abs(near_side);
 		c = mix(c, light, wake_light * (1.0 - smoothstep(0.0, px + 0.001, abs(foam))));
-		if (abs(p.x - center.x) < 0.061) {
+		if (aft < 0.061 && abs(wake.y) < 1.2 * mast) {
 			float stern = swell(center - vec2(0.026, 0.0));
 			float bow = swell(center + vec2(0.026, 0.0));
 			center.y += (bow + stern) * 0.0015;
 			float tilt = (bow - stern) * 0.028;
-			vec3 canvas = night ? vec3(1.0, 0.86, 0.46) : vec3(0.92, 0.52, 0.17);
-			c = sailboat(c, (p - center) / mast, px / mast, value, tilt, shadow * 0.61, canvas);
+			// The sail catches the reflection as a whole, independent of each small ripple.
+			float beam = 1.0 - smoothstep(0.0, 0.13, abs(center.x - source.x));
+			float backlight = beam * mix(0.52 * edge_light_opacity, 1.0, clear);
+			c = sailboat(c, (p - center) / mast, px / mast, value, tilt, shadow * 0.61, backlight);
 		}
 	}
 	return c;
@@ -239,14 +303,15 @@ void fragment() {
 		color = mix(color, edge_light(color, side), margin);
 	}
 	if (p.y < 1.0) {
-		// Fade in the bright details only below the last visible row.
-		float clear = smoothstep(0.0, span * 0.15, point.y - list_end);
-		vec3 art = landscape(p, 1.0 / span, clear);
+		float clear = valley_clearance(point.y);
+		vec4 silhouettes;
+		vec3 art = landscape(p, 1.0 / span, clear, silhouettes);
 		// Let the sail and its reflection show through the gaps between rows.
 		float lake = 1.0 - smoothstep(0.16, 0.42, p.y);
 		float pigment = mix(0.12, 0.60 + 0.055 * lake, smoothstep(0.33, 0.86, UV.x + 0.13 * lake));
 		art += (hash(floor(point)) - 0.5) * 0.032;
 		color = mix(color, clamp(art, 0.0, 1.0), mix(pigment, 1.0, clear) * (1.0 - smoothstep(0.65, 1.0, p.y)));
+		color = mix(color, silhouettes.rgb, silhouettes.a);
 	}
 	float edge = smoothstep(rect_size.x - 1.1, rect_size.x, point.x);
 	color = mix(color, vec3(night ? 1.0 : 0.0), edge * 0.11);

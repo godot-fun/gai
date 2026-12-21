@@ -7,6 +7,7 @@ extends PanelContainer
 ## session remains one click away even at the bottom of a workspace with lots of chats.
 
 const LANDSCAPE := preload("res://agent/views/sidebar/landscape.gdshader")
+const SECTION_RULE := preload("res://agent/views/sidebar/section_rule.gdshader")
 const SELECTION := preload("res://agent/views/sidebar/selection.gdshader")
 const HOVER := preload("res://agent/views/sidebar/hover.gdshader")
 const LANDSCAPE_CYCLE_SECONDS := 180.0
@@ -28,6 +29,7 @@ var session_rows: Dictionary[int, SessionRow] = {}
 var session_row_drag := SessionRowDrag.new()
 var selected_row: SessionRow
 var landscape_material := ShaderMaterial.new()
+var rule_material := ShaderMaterial.new()
 var selection_material := ShaderMaterial.new()
 var hover_material := ShaderMaterial.new()
 var hover_seconds := 0.0
@@ -48,6 +50,7 @@ func _ready() -> void:
 ## Called after the app has resolved the locale, UI scale and theme.
 func setup() -> void:
 	landscape_material.shader = LANDSCAPE
+	rule_material.shader = SECTION_RULE
 	selection_material.shader = SELECTION
 	hover_material.shader = HOVER
 	set_edge_light(edge_light_progress)
@@ -60,8 +63,8 @@ func setup() -> void:
 	on_glint_moved(0.0)
 
 	session_row_drag.setup(pinned_section.rows, chats_section.rows)
-	pinned_section.setup(session_row_drag)
-	chats_section.setup(session_row_drag)
+	pinned_section.setup(session_row_drag, rule_material)
+	chats_section.setup(session_row_drag, rule_material)
 
 	new_session_button.pressed.connect(on_new_session_pressed)
 	AgentEvents.events.theme_changed.connect(apply_theme)
@@ -90,11 +93,12 @@ func setup() -> void:
 	pass
 
 
-## One clock keeps the skies and the selected row moving, even with a full list and
-## no pointer events. Pause it together with the hidden sidebar and resume in place.
+## The skies, section headers and selected row share one clock, even with a full list.
+## Pause it together with the hidden sidebar and resume in place.
 func _process(delta: float) -> void:
 	landscape_phase = fposmod(landscape_phase + delta * TAU / LANDSCAPE_CYCLE_SECONDS, TAU)
 	landscape_material.set_shader_parameter("phase", landscape_phase)
+	rule_material.set_shader_parameter("phase", landscape_phase)
 	new_session_button.sky.set_shader_parameter("phase", landscape_phase)
 	if selected_row != null:
 		selection_material.set_shader_parameter("phase", landscape_phase)
@@ -113,8 +117,8 @@ func begin_row_hover() -> void:
 	pass
 
 
-## Rows and the scrollbar share a hover target. Fade only the landscape so the
-## current conversation stays easy to identify while browsing the list.
+## Rows and the scrollbar share a hover target. Fade the landscape and header light
+## while keeping the current conversation easy to identify.
 func update_edge_light(delta: float) -> void:
 	var hovered := get_viewport().gui_get_hovered_control()
 	var reading := hovered != null and (hovered == session_list_scroll or session_list_scroll.is_ancestor_of(hovered))
@@ -131,6 +135,7 @@ func update_edge_light(delta: float) -> void:
 
 func set_edge_light(opacity: float) -> void:
 	landscape_material.set_shader_parameter("edge_light_opacity", opacity)
+	rule_material.set_shader_parameter("edge_light_opacity", opacity)
 	pass
 
 
@@ -205,7 +210,7 @@ func apply_theme() -> void:
 	var mineral := SessionSidebarTheme.mineral()
 	landscape_material.set_shader_parameter("surface", surface)
 	selection_material.set_shader_parameter("surface", surface)
-	for paint: ShaderMaterial in [landscape_material, selection_material, hover_material]:
+	for paint: ShaderMaterial in [landscape_material, rule_material, selection_material, hover_material]:
 		paint.set_shader_parameter("accent", accent)
 		paint.set_shader_parameter("mineral", mineral)
 		paint.set_shader_parameter("night", ThemeColor.is_dark_theme())
