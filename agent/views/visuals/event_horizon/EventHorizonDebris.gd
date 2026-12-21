@@ -140,7 +140,8 @@ func _make_viewport(node_name: String) -> SubViewport:
 	viewport.transparent_bg = true
 	viewport.use_hdr_2d = true
 	viewport.disable_3d = true
-	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	# The pipeline wakes all four page layers together at film start.
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(viewport)
 	return viewport
 
@@ -495,7 +496,7 @@ func update(dt: float, effect_params: EventHorizonParams, effect_camera: EventHo
 	ring_energy += (ring_target - ring_energy) * (1.0 - exp(-dt / 1.1))
 	# The swarm grows denser and denser through the accretion, then stops being fed the
 	# moment the collapse begins so the whole field can fall in together.
-	if collapse < 0.35 and params.bh > 0.5:
+	if collapse < 0.35 and params.bh > 0.5 and params.eruption_age < 0.0:
 		ambient_accum += dt * (14.0 + 2600.0 * pow(ring_energy, 2.0)) * (1.0 - collapse * 2.8)
 		while ambient_accum >= 1.0:
 			ambient_accum -= 1.0
@@ -936,8 +937,11 @@ func _build_beam_geometry() -> void:
 	beam_indices = PackedInt32Array()
 	if beam_high == 0:
 		return
+	var pole := Vector2(camera.right.y, -camera.up.y).normalized()
 	for index in range(beam_high):
-		if beam_on[index] == 0:
+		# A negative age is a launch delay. Submitting it as additive alpha
+		# subtracts light and leaves black slashes across the brightest sparks.
+		if beam_on[index] == 0 or beam_life[index] <= 0.0:
 			continue
 		var point := beam_pos[index]
 		var velocity := beam_vel[index]
@@ -947,6 +951,9 @@ func _build_beam_geometry() -> void:
 		# fast embers are long and slow ones are short — never a uniform ring of arcs.
 		var beam_scale := beam_size[index]
 		var length := clampf(beam_scale * 2.0 + speed * 0.075, 3.0, 92.0)
+		# Give fine spray a shorter shutter than the long incandescent fragments.
+		var shutter := clampf(beam_tail[index] / 0.12, 0.0, 1.0)
+		length *= 0.24 + 0.86 * shutter * shutter
 		var tail := point - direction * length
 		var normal := Vector2(-direction.y, direction.x)
 		var width := 1.1 + beam_scale * 0.85
@@ -968,8 +975,12 @@ func _build_beam_geometry() -> void:
 			beam_color[index * 3],
 			beam_color[index * 3 + 1],
 			beam_color[index * 3 + 2],
-			fade * radius_fade
+			fade * radius_fade * (0.55 + 0.45 * shutter)
 		)
+		# Ionized fragments turn blue where they cross the polar outflow.
+		var alignment := absf(pole.dot((point - bh_pos).normalized()))
+		var ionization := smoothstep(0.84, 0.99, alignment) * smoothstep(0.18, 0.74, ring_energy)
+		color = color.lerp(Color(0.18, 0.66, 1.25, color.a), ionization)
 		var streak_uvs := PackedVector2Array([Vector2(0.0, 0.0), Vector2(1.0, 0.0), Vector2(1.0, 1.0), Vector2(0.0, 1.0)])
 		_append_quad(beam_points, beam_colors, beam_uvs, beam_indices, corners, streak_uvs, color)
 	pass

@@ -6,17 +6,23 @@ extends Control
 ## a world composite, four debris targets, a ping-pong glow trail, a bloom down/up
 ## chain and the final grade that composites the LDR page pieces after tone mapping.
 
+const EventHorizonInfall := preload("res://agent/views/visuals/event_horizon/EventHorizonInfall.gd")
 const BLACKHOLE_SHADER := preload("res://agent/views/visuals/event_horizon/eh_blackhole.gdshader")
 const UNIVERSE_SHADER := preload("res://agent/views/visuals/event_horizon/eh_universe.gdshader")
 const WORLD_SHADER := preload("res://agent/views/visuals/event_horizon/eh_world.gdshader")
 const NOISE_SHADER := preload("res://agent/views/visuals/event_horizon/eh_noise.gdshader")
 const SKY_SHADER := preload("res://agent/views/visuals/event_horizon/eh_sky.gdshader")
+const MAGNETIC_SHADER := preload("res://agent/views/visuals/event_horizon/eh_magnetic.gdshader")
 const DUST_SHADER := preload("res://agent/views/visuals/event_horizon/eh_dust.gdshader")
 const PREFILTER_SHADER := preload("res://agent/views/visuals/event_horizon/eh_prefilter.gdshader")
 const DOWN_SHADER := preload("res://agent/views/visuals/event_horizon/eh_down.gdshader")
 const UP_SHADER := preload("res://agent/views/visuals/event_horizon/eh_up.gdshader")
 const TRAIL_SHADER := preload("res://agent/views/visuals/event_horizon/eh_trail.gdshader")
 const FINAL_SHADER := preload("res://agent/views/visuals/event_horizon/eh_final.gdshader")
+
+const FLUX_GROUPS := 12
+const STRANDS_PER_GROUP := 27
+const GRAIN_COUNT := 2100
 
 var tier: EventHorizonQuality.TierSpec
 var stage_size := Vector2(1280.0, 720.0)
@@ -51,6 +57,10 @@ var prefilter_rect: ColorRect
 var prefilter_material: ShaderMaterial
 var final_rect: ColorRect
 var final_material: ShaderMaterial
+var magnetic_material: ShaderMaterial
+var infall: EventHorizonInfall
+var flux_loops: MultiMeshInstance2D
+var charged_grains: MultiMeshInstance2D
 var dust_instance: MultiMeshInstance2D
 var dust_layer: CanvasLayer
 
@@ -61,6 +71,7 @@ var debris: EventHorizonDebris
 var use_trail_a := true
 ## The parallel-universe pass is a reserved epilogue and stays asleep during the main film.
 var universe_active := false
+var debris_active := false
 ## 0 while the observatory keeps the page visible, 1 once the film covers the screen.
 var fullscreen_mix := 0.0
 var trail_energy := 0
@@ -70,6 +81,35 @@ var black_texture: ImageTexture
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_TOP_LEFT)
+	visibility_changed.connect(on_visibility_changed)
+	pass
+
+
+## SubViewports draw independently of their parent. Stop the ray pass,
+## magnetosphere and bloom when the overlay leaves the page. The temporary
+## bake viewports have their own lifetime and can run while hidden.
+func on_visibility_changed() -> void:
+	if bh_viewport == null or not is_inside_tree():
+		return
+	var mode := SubViewport.UPDATE_ALWAYS if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
+	for viewport: SubViewport in [bh_viewport, world_viewport, prefilter_viewport] + down_viewports + up_viewports:
+		viewport.render_target_update_mode = mode
+	if mode == SubViewport.UPDATE_DISABLED:
+		if infall != null:
+			infall.visible = false
+		set_debris_active(false)
+	pass
+
+
+func set_debris_active(active: bool) -> void:
+	if debris_active == active or debris == null:
+		return
+	debris_active = active
+	var mode := SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
+	for viewport: SubViewport in [trail_a, trail_b, debris.front_color, debris.back_color, debris.front_glow, debris.back_glow]:
+		viewport.render_target_update_mode = mode
+	if not active:
+		trail_energy = 0
 	pass
 
 
@@ -79,8 +119,6 @@ func configure(quality: EventHorizonQuality.TierSpec) -> void:
 	bloom_levels = quality.bloom_levels
 	if bh_viewport != null:
 		set_world_scale(world_scale)
-		_build_bloom()
-		_apply_tier_uniforms()
 	pass
 
 
@@ -96,7 +134,7 @@ func _make_viewport(node_name: String, resolution: Vector2i, transparent := true
 	viewport.transparent_bg = transparent
 	viewport.use_hdr_2d = true
 	viewport.disable_3d = true
-	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
 	add_child(viewport)
 	return viewport
 
@@ -132,9 +170,19 @@ func build() -> void:
 	world_material = ShaderMaterial.new()
 	world_material.shader = WORLD_SHADER
 	world_rect = _make_rect(world_viewport, "WorldRect", world_material)
+	magnetic_material = ShaderMaterial.new()
+	magnetic_material.shader = MAGNETIC_SHADER
+	magnetic_material.set_shader_parameter("bh_tex", bh_viewport.get_texture())
+	flux_loops = magnetic_strips(FLUX_GROUPS * STRANDS_PER_GROUP, 88, false)
+	charged_grains = magnetic_strips(GRAIN_COUNT, 1, true)
+	infall = EventHorizonInfall.new()
+	world_viewport.add_child(infall)
+	infall.build(bh_viewport.get_texture())
 
 	trail_a = _make_viewport("TrailA", Vector2i(stage_size))
 	trail_b = _make_viewport("TrailB", Vector2i(stage_size))
+	trail_a.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	trail_b.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	trail_a_material = ShaderMaterial.new()
 	trail_a_material.shader = TRAIL_SHADER
 	trail_b_material = ShaderMaterial.new()
@@ -164,11 +212,19 @@ func build() -> void:
 
 
 func _world_resolution() -> Vector2i:
-	var width := maxf(2.0, stage_size.x * world_scale)
-	var height := maxf(2.0, stage_size.y * world_scale)
+	# A small window has spare pixels within the same 720p tier budget.
+	# Resolve the limb there without supersampling. Adaptive reductions
+	# taper the extra sampling to zero at the tier's minimum scale.
+	var scale_factor := world_scale
+	if tier != null and tier.world_scale > tier.min_world_scale:
+		var fit := clampf(sqrt(1280.0 * 720.0 / stage_size.x / stage_size.y), 1.0, 1.5)
+		var headroom := clampf(inverse_lerp(tier.min_world_scale, tier.world_scale, world_scale), 0.0, 1.0)
+		scale_factor = lerpf(world_scale, minf(1.0, world_scale * fit), headroom)
+	var width := maxf(2.0, stage_size.x * scale_factor)
+	var height := maxf(2.0, stage_size.y * scale_factor)
 	# The raymarch is the expensive pass; cap its long edge so High-DPI windows stay
 	# cinematic instead of dropping to single-digit frame rates.
-	var cap := 1600.0 if tier == null else (1100.0 if tier.steps >= 200 else 1500.0)
+	var cap := 2160.0 if tier == EventHorizonQuality.tiers()["ultra"] else 1500.0
 	var longest := maxf(width, height)
 	if longest > cap:
 		width *= cap / longest
@@ -231,6 +287,58 @@ func _apply_bloom_sizes() -> void:
 			up_viewports[level].size = Vector2i(width, height)
 		width = maxi(2, width / 2)
 		height = maxi(2, height / 2)
+	pass
+
+
+## One static strip per family. Only the time and camera uniforms change
+## during playback. Strands in a bundle share an orbit and lift together.
+func magnetic_strips(count: int, segments: int, grain: bool) -> MultiMeshInstance2D:
+	var mesh := QuadMesh.new()
+	mesh.subdivide_width = segments - 1
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_2D
+	batch.use_custom_data = true
+	batch.mesh = mesh
+	batch.instance_count = count
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7241
+	for i in count:
+		# The fourth channel selects a continuous loop, a particle carried
+		# by a loop, or a free orbit. Keep all particles in the same draw.
+		var carried := grain and i % 3 == 0
+		var family := 0.5 if carried else float(grain)
+		var group := (float(i % FLUX_GROUPS) + 0.5) / FLUX_GROUPS
+		if grain:
+			group = rng.randf()
+			if carried:
+				group = (floorf(group * FLUX_GROUPS) + 0.5) / FLUX_GROUPS
+		batch.set_instance_transform_2d(i, Transform2D.IDENTITY)
+		batch.set_instance_custom_data(i, Color(group, rng.randf(), rng.randf(), family))
+	var strips := MultiMeshInstance2D.new()
+	strips.visible = false
+	strips.multimesh = batch
+	strips.material = magnetic_material
+	world_viewport.add_child(strips)
+	return strips
+
+
+func update_magnetosphere(camera: EventHorizonCamera, center: Vector2, radius: float, clock: float, gain: float) -> void:
+	flux_loops.visible = gain > 0.001 and is_visible_in_tree()
+	charged_grains.visible = flux_loops.visible
+	var infall_gain := smoothstep(0.15, 1.0, gain) if flux_loops.visible else 0.0
+	infall.update_capture(clock, world_size, center, radius, infall_gain, camera)
+	if not flux_loops.visible:
+		return
+	magnetic_material.set_shader_parameter("u_eye", camera.pos)
+	magnetic_material.set_shader_parameter("u_right", camera.right)
+	magnetic_material.set_shader_parameter("u_up", camera.up)
+	magnetic_material.set_shader_parameter("u_fwd", camera.fwd)
+	magnetic_material.set_shader_parameter("u_center", center * Vector2(world_size))
+	magnetic_material.set_shader_parameter("u_size", Vector2(world_size))
+	magnetic_material.set_shader_parameter("u_focus", 0.5 * world_size.y / camera.tan_y)
+	magnetic_material.set_shader_parameter("u_shadow", maxf(1.0, radius * world_size.y))
+	magnetic_material.set_shader_parameter("u_clock", clock)
+	magnetic_material.set_shader_parameter("u_gain", gain)
 	pass
 
 
@@ -322,17 +430,25 @@ func _apply_tier_uniforms() -> void:
 	if tier != null:
 		bh_material.set_shader_parameter("u_steps", tier.steps)
 		bh_material.set_shader_parameter("u_disk_layers", tier.disk_layers)
+		# Reduce overlapping strips on fill-rate constrained devices.
+		var fraction := clampf(tier.world_scale / 0.9, 0.4, 1.0)
+		infall.set_quality(fraction)
+		flux_loops.multimesh.visible_instance_count = int(STRANDS_PER_GROUP * fraction) * FLUX_GROUPS
+		charged_grains.multimesh.visible_instance_count = int(GRAIN_COUNT * fraction)
 		world_material.set_shader_parameter("u_res_y", float(world_size.y))
-		prefilter_material.set_shader_parameter("u_threshold", 0.75)
+		prefilter_material.set_shader_parameter("u_threshold", 0.48)
 	pass
 
 
 func _bind_textures() -> void:
 	if noise_texture != null:
 		bh_material.set_shader_parameter("noise_tex", noise_texture)
+		magnetic_material.set_shader_parameter("noise_tex", noise_texture)
+		infall.set_noise(noise_texture)
 		world_material.set_shader_parameter("noise_tex", noise_texture)
 		uni_material.set_shader_parameter("noise_tex", noise_texture)
 	if sky_b_texture != null:
+		bh_material.set_shader_parameter("film_tex", sky_b_texture)
 		uni_material.set_shader_parameter("sky_tex", sky_b_texture)
 	world_material.set_shader_parameter("bh_tex", bh_viewport.get_texture())
 	world_material.set_shader_parameter("uni_tex", uni_viewport.get_texture())
@@ -340,7 +456,6 @@ func _bind_textures() -> void:
 		prefilter_material.set_shader_parameter("glow_front_tex", debris.front_glow.get_texture())
 		final_material.set_shader_parameter("debris_back_tex", debris.back_color.get_texture())
 		final_material.set_shader_parameter("debris_front_tex", debris.front_color.get_texture())
-		final_material.set_shader_parameter("glow_front_tex", debris.front_glow.get_texture())
 	final_material.set_shader_parameter("world_tex", world_viewport.get_texture())
 	pass
 
@@ -350,11 +465,10 @@ func bake_textures() -> void:
 	if noise_texture != null:
 		return
 	noise_texture = await _bake(512, 512, NOISE_SHADER, {})
-	# The black hole paints no sky of its own: the live page behind the overlay is the
-	# background. Only the (unused by the film) parallel universe keeps a baked sky.
+	# Reuse the universe atlas for escaping rays only after the film takes over.
 	var sky_width := 1024 if tier == null else tier.sky_res
 	var sky_height := 512 if tier == null else int(tier.sky_res * 0.5)
-	sky_b_texture = await _bake(sky_width, sky_height, SKY_SHADER, {"u_variant": 1})
+	sky_b_texture = await _bake(sky_width, sky_height, SKY_SHADER, {"u_variant": 1, "u_face_res": float(sky_width)})
 	_bind_textures()
 	pass
 
@@ -389,7 +503,8 @@ func _bake(width: int, height: int, shader: Shader, uniforms: Dictionary) -> Ima
 func render_frame(effect_params: EventHorizonParams, bh_camera: EventHorizonCamera, uni_camera: EventHorizonCamera, bh_uv: Vector2, shadow_px: float, hot_pos: Vector3, time: float, disk_time: float, tunnel_travel: float, sky_angle: float, dt: float) -> void:
 	var aspect := stage_size.x / maxf(stage_size.y, 1.0)
 	var shadow_r := shadow_px / maxf(stage_size.y, 1.0)
-	if effect_params.bh > 0.002:
+	update_magnetosphere(bh_camera, bh_uv, shadow_r, disk_time, effect_params.observatory)
+	if effect_params.bh > 0.002 and effect_params.tunnel < 1.0:
 		_update_blackhole(effect_params, bh_camera, bh_uv, aspect, time, disk_time, hot_pos)
 		set_universe_active(effect_params.uni > 0.002)
 		if universe_active:
@@ -400,26 +515,30 @@ func render_frame(effect_params: EventHorizonParams, bh_camera: EventHorizonCame
 	world_material.set_shader_parameter("u_bh_mix", effect_params.bh if effect_params.bh > 0.002 else 0.0)
 	world_material.set_shader_parameter("u_uni_mix", effect_params.uni if effect_params.uni > 0.002 else 0.0)
 	world_material.set_shader_parameter("u_streak", effect_params.streak)
+	var rush := bh_camera.rush * (0.52 + 0.77 * bh_camera.approach)
+	world_material.set_shader_parameter("u_flight", Vector4(bh_camera.flight.x, rush, bh_camera.bank, 0.5 / bh_camera.tan_y))
 	world_material.set_shader_parameter("u_tunnel", effect_params.tunnel)
 	world_material.set_shader_parameter("u_travel", tunnel_travel)
 	world_material.set_shader_parameter("u_hue", effect_params.hue)
+	world_material.set_shader_parameter("u_collapse", effect_params.fade * effect_params.eruption_strength)
 	world_material.set_shader_parameter("u_aperture", effect_params.aperture)
 	world_material.set_shader_parameter("u_implode", effect_params.implode)
-	world_material.set_shader_parameter("u_time", time)
 	world_material.set_shader_parameter("u_aspect", aspect)
 	world_material.set_shader_parameter("u_bh_uv", bh_uv)
+	world_material.set_shader_parameter("u_shadow_r", shadow_r)
+	world_material.set_shader_parameter("u_encounter", effect_params.encounter)
 	world_material.set_shader_parameter("u_res_y", float(world_size.y))
 
-	_update_trail(effect_params, bh_uv, aspect, dt)
+	if debris_active:
+		_update_trail(effect_params, bh_uv, aspect, dt)
 
 	var trail_texture: Texture2D = black_texture
 	if trail_energy > 0:
 		trail_texture = trail_b.get_texture() if use_trail_a else trail_a.get_texture()
-	var glow_front: Texture2D = debris.front_glow.get_texture() if debris != null else null
-	if debris != null:
+	var glow_front: Texture2D = debris.front_glow.get_texture() if debris_active else black_texture
+	if debris_active:
 		final_material.set_shader_parameter("debris_back_tex", debris.back_color.get_texture())
 		final_material.set_shader_parameter("debris_front_tex", debris.front_color.get_texture())
-		final_material.set_shader_parameter("glow_front_tex", debris.front_glow.get_texture())
 	prefilter_material.set_shader_parameter("world_tex", world_viewport.get_texture())
 	prefilter_material.set_shader_parameter("trail_tex", trail_texture)
 	prefilter_material.set_shader_parameter("glow_front_tex", glow_front)
@@ -459,10 +578,10 @@ func render_frame(effect_params: EventHorizonParams, bh_camera: EventHorizonCame
 	final_material.set_shader_parameter("trail_tex", trail_texture)
 	final_material.set_shader_parameter("glow_front_tex", glow_front)
 	final_material.set_shader_parameter("u_res", stage_size)
-	final_material.set_shader_parameter("u_shake", Vector2.ZERO)
+	final_material.set_shader_parameter("u_idle", effect_params.observatory)
 	final_material.set_shader_parameter("u_fullscreen", fullscreen_mix)
 	final_material.set_shader_parameter("u_exposure", effect_params.exposure)
-	final_material.set_shader_parameter("u_bloom_str", 0.07 * effect_params.bloom)
+	final_material.set_shader_parameter("u_bloom_str", 0.135 * effect_params.bloom)
 	final_material.set_shader_parameter("u_trail_gain", 1.0)
 	final_material.set_shader_parameter("u_ca", effect_params.ca)
 	final_material.set_shader_parameter("u_vignette", effect_params.vignette)
@@ -471,7 +590,7 @@ func render_frame(effect_params: EventHorizonParams, bh_camera: EventHorizonCame
 	final_material.set_shader_parameter("u_fade", effect_params.fade)
 	final_material.set_shader_parameter("u_grain", effect_params.grain)
 	final_material.set_shader_parameter("u_time", time)
-	final_material.set_shader_parameter("u_debris_on", 1.0 if debris != null and debris.has_activity() else 0.0)
+	final_material.set_shader_parameter("u_debris_on", 1.0 if debris_active and debris.has_activity() else 0.0)
 	final_material.set_shader_parameter("u_bh_uv", bh_uv)
 	final_material.set_shader_parameter("u_aspect", aspect)
 	final_material.set_shader_parameter("u_lens", effect_params.lens)
@@ -506,6 +625,19 @@ func set_shake(shake_px: Vector2) -> void:
 
 func _update_blackhole(effect_params: EventHorizonParams, camera: EventHorizonCamera, bh_uv: Vector2, aspect: float, time: float, disk_time: float, hot_pos: Vector3) -> void:
 	bh_rect.visible = true
+	bh_material.set_shader_parameter("u_idle", effect_params.observatory)
+	var capture_age := infall.capture_age()
+	bh_material.set_shader_parameter("u_capture_age", capture_age)
+	# The sky's slowest common angular frequency is 0.01 rad/s. Bound
+	# its phase before conversion to the GPU's single-precision clock.
+	var light_clock := Vector2(fposmod(disk_time, TAU * 100.0), effect_params.idle_rate) if infall.visible else Vector2.ZERO
+	bh_material.set_shader_parameter("u_light_clock", light_clock)
+	if infall.visible:
+		bh_material.set_shader_parameter("u_light_flow", EventHorizonInfall.light_flow(disk_time, capture_age, effect_params.idle_rate))
+	bh_material.set_shader_parameter("u_critical", camera.critical_impact())
+	bh_material.set_shader_parameter("u_age", effect_params.eruption_age)
+	bh_material.set_shader_parameter("u_strength", effect_params.eruption_strength)
+	bh_material.set_shader_parameter("u_film", effect_params.sky_reveal * fullscreen_mix)
 	bh_material.set_shader_parameter("u_res", Vector2(world_size))
 	bh_material.set_shader_parameter("u_cam_pos", camera.pos)
 	bh_material.set_shader_parameter("u_fwd", camera.fwd)

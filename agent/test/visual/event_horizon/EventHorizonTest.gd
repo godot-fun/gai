@@ -4,6 +4,7 @@ class_name EventHorizonTest
 ## colours on torn pieces (no heat tint), audio removal, camera framing, the mini
 ## timeline and the Paczynski-Wiita pull direction.
 
+const INFALL := EventHorizonPipeline.EventHorizonInfall
 const EFFECT_SCRIPT := "res://agent/views/visuals/event_horizon/EventHorizon.gd"
 const DEBRIS_SCRIPT := "res://agent/views/visuals/event_horizon/EventHorizonDebris.gd"
 const SHARD_SHADER := "res://agent/views/visuals/event_horizon/eh_shard.gdshader"
@@ -209,6 +210,398 @@ static func camera_framing_test() -> void:
 	pass
 
 
+static func banked_camera_projection_test() -> void:
+	var camera := EventHorizonCamera.new()
+	camera.set_viewport(1280.0, 720.0)
+	camera.set_lens(0.3, 0.3, 0.03)
+	for bank: float in [-8.0, 12.0, 47.0]:
+		camera.orbit(12.0, 0.28, 0.65, deg_to_rad(bank))
+		assert(is_zero_approx(camera.right.dot(camera.up)))
+		assert(camera.right.cross(camera.up).is_equal_approx(-camera.fwd))
+		var point := camera.unproject_to_sky_plane(342.0, 175.0)
+		var projected := camera.project_fast(point.x, point.y, point.z)
+		assert(Vector2(projected.x, projected.y).distance_to(Vector2(342.0, 175.0)) < 0.001)
+		var edge := camera.target_screen() + Vector2.RIGHT * camera.shadow_radius_px()
+		var ray := (camera.unproject_to_sky_plane(edge.x, edge.y) - camera.pos).normalized()
+		assert(absf(camera.pos.cross(ray).length() - camera.critical_impact()) < 0.0001)
+	pass
+
+
+static func idle_orbit_holds_the_page_anchor_test() -> void:
+	var effect := EventHorizon.new()
+	for viewport: Vector2 in [Vector2(1920, 1080), Vector2(800, 800), Vector2(450, 800)]:
+		effect.camera.set_viewport(viewport.x, viewport.y)
+		effect.framing = EventHorizonCamera.observatory_framing(viewport.aspect())
+		var anchor := effect.resting_bh()
+		effect.params.observatory = 0.0
+		effect.update_camera()
+		var base_radius := effect.shadow_px
+		var base_right := effect.camera.right
+		effect.params.observatory = 1.0
+		for clock: float in [0.0, 2.5, 12.0, 23.4, 3600.0]:
+			effect.time = clock
+			effect.disk_time = clock
+			effect.update_camera()
+			assert(effect.bh_px.distance_to(anchor) < 0.001)
+			assert(effect.shadow_px > base_radius * 1.1 and effect.shadow_px < base_radius * 1.2)
+			assert(not effect.camera.right.is_equal_approx(base_right))
+			assert(effect.hot_pos.length() >= 3.0 and effect.hot_pos.length() <= 11.0)
+			assert(is_zero_approx(effect.params.flash) and is_zero_approx(effect.params.shake))
+	effect.free()
+	pass
+
+
+static func observer_radius(effect: EventHorizon, clock: float) -> float:
+	effect.time = clock
+	effect.disk_time = clock
+	effect.update_camera()
+	assert(effect.bh_px.distance_to(effect.resting_bh()) < 0.001)
+	assert(effect.camera.pos.is_finite() and effect.camera.distance() > 6.0)
+	return effect.shadow_px
+
+
+static func observer_drops_toward_the_shadow_then_banks_away_test() -> void:
+	var effect := EventHorizon.new()
+	var camera := effect.camera
+	for viewport: Vector2 in [Vector2(1920, 1080), Vector2(800, 800), Vector2(450, 800)]:
+		camera.set_viewport(viewport.x, viewport.y)
+		effect.framing = EventHorizonCamera.observatory_framing(viewport.aspect())
+		var far_radius := observer_radius(effect, 0.0)
+		var far_distance := camera.distance()
+		var falling := observer_radius(effect, 6.15)
+		assert(camera.rush > 0.9 and camera.swing > 0.0 and falling > far_radius * 1.3)
+		var near_radius := observer_radius(effect, 7.6)
+		var height := camera.pos.y
+		assert(near_radius > far_radius * 2.6 and near_radius < far_radius * 3.0)
+		assert(camera.distance() < far_distance * 0.4)
+		var rising := observer_radius(effect, 9.63)
+		assert(camera.lift > 0.9 and camera.pos.y > height * 2.0)
+		assert(rising < near_radius and rising > far_radius)
+		observer_radius(effect, 12.65)
+		assert(camera.approach < 0.001 and camera.distance() > 0.99 * far_distance)
+		var next := observer_radius(effect, 7.6 + INFALL.PERIOD[0])
+		assert(camera.swing < 0.0 and next < near_radius * 0.8)
+	effect.free()
+	pass
+
+
+static func foreground_travel_matches_shutter_speed_across_orbits_test() -> void:
+	var camera := EventHorizonCamera.new()
+	var period: float = INFALL.PERIOD[0]
+	var wrap := EventHorizonCamera.FLIGHT_WRAP
+	for start: float in [0.0, period * (wrap - 1.0), 86380.0]:
+		camera.follow_infall(start, period, 1.0)
+		var peak := 0.0
+		for frame in range(1, 1441):
+			var previous := camera.flight
+			var depth := camera.approach
+			camera.follow_infall(start + frame / 60.0, period, 1.0)
+			var speed := fposmod(camera.flight.x - previous.x, wrap) * 60.0
+			assert(camera.flight.is_finite() and camera.flight.x >= 0.0 and camera.flight.x < wrap)
+			assert(speed > 0.018 and speed < 0.43)
+			assert(absf(speed - 0.5 * (previous.y + camera.flight.y)) < 0.003)
+			assert(absf(camera.approach - depth) < 0.01)
+			peak = maxf(peak, speed)
+		assert(peak > 0.4)
+	pass
+
+
+static func foreground_projection_tracks_resolution_and_disables_on_handover_test() -> void:
+	var fall := INFALL.new()
+	fall.build(null)
+	var mesh := fall.boulders.multimesh
+	var camera := EventHorizonCamera.new()
+	camera.orbit(17.0, 0.12, 0.45, -0.32)
+	camera.set_lens(0.25)
+	camera.follow_infall(6.1, INFALL.PERIOD[0], 1.0)
+	var anchor := Vector2(0.65, 0.485)
+	for pixels: Vector2i in [Vector2i(1600, 900), Vector2i(800, 450)]:
+		fall.update_capture(6.1, pixels, anchor, 0.24, 1.0, camera)
+		assert(fall.flecks.visible and fall.boulders.visible and fall.boulders.multimesh == mesh)
+		var material := fall.passage_material
+		assert(material.get_shader_parameter("u_center") == Vector2(pixels) * anchor)
+		assert(is_equal_approx(material.get_shader_parameter("u_shadow"), 0.24 * pixels.y))
+		assert(is_equal_approx(material.get_shader_parameter("u_focus"), 2.0 * pixels.y))
+		assert(is_equal_approx(material.get_shader_parameter("u_distance"), 17.0))
+		assert(is_equal_approx(material.get_shader_parameter("u_bank"), -0.32))
+		var flight: Vector4 = material.get_shader_parameter("u_flight")
+		assert(flight == Vector4(camera.flight.x, camera.flight.y, camera.rush, camera.swing))
+	fall.update_capture(6.1, Vector2i(800, 450), anchor, 0.24, 0.0, camera)
+	assert(not fall.visible and not fall.flecks.visible and not fall.boulders.visible)
+	camera.follow_infall(6.1, INFALL.PERIOD[0], 0.0)
+	fall.update_capture(6.1, Vector2i(800, 450), anchor, 0.24, 1.0, camera)
+	assert(fall.visible and not fall.flecks.visible and not fall.boulders.visible)
+	fall.free()
+	pass
+
+
+static func quiet_idle_keeps_the_camera_still_test() -> void:
+	var effect := EventHorizon.new()
+	effect.framing = EventHorizonCamera.observatory_framing(16.0 / 9.0)
+	effect.reduced_motion = true
+	effect.phase = EventHorizon.Phase.IDLE
+	effect._bake_started = true
+	effect.update_camera()
+	var right := effect.camera.right
+	var eye := effect.camera.pos
+	var radius := effect.shadow_px
+	effect._process(0.1)
+	assert(effect.disk_time > 0.0 and effect.disk_time < 0.1)
+	assert(is_equal_approx(effect.params.idle_rate, 0.28))
+	effect.time = 240.0
+	effect.disk_time = 6.15
+	effect.update_camera()
+	assert(effect.camera.flight == Vector2.ZERO and is_zero_approx(effect.camera.rush))
+	assert(effect.camera.right.is_equal_approx(right))
+	assert(effect.camera.pos.is_equal_approx(eye))
+	assert(is_equal_approx(effect.shadow_px, radius))
+	effect.free()
+	pass
+
+
+static func reopening_idle_preserves_page_transparency_test() -> void:
+	var effect := EventHorizon.new()
+	effect.pipeline = EventHorizonPipeline.new()
+	effect.add_child(effect.pipeline)
+	effect.phase = EventHorizon.Phase.CROSSING
+	effect.pipeline.fullscreen_mix = 1.0
+	effect.finish_film()
+	effect.set_visual_visible(true, false)
+	assert(effect.phase == EventHorizon.Phase.IDLE)
+	assert(is_zero_approx(effect.pipeline.fullscreen_mix))
+	effect.free()
+	pass
+
+
+static func idle_releases_film_targets_test() -> void:
+	var pipeline := EventHorizonPipeline.new()
+	var debris := EventHorizonDebris.new()
+	debris._ready()
+	pipeline.attach_debris(debris)
+	pipeline.configure(EventHorizonQuality.tiers()["low"])
+	pipeline.build()
+	var layers: Array[SubViewport] = [pipeline.trail_a, pipeline.trail_b, debris.front_color, debris.back_color, debris.front_glow, debris.back_glow]
+	for layer in layers:
+		assert(layer.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	pipeline.set_debris_active(true)
+	for layer in layers:
+		assert(layer.render_target_update_mode == SubViewport.UPDATE_ALWAYS)
+	pipeline.trail_energy = 50
+	pipeline.set_debris_active(false)
+	assert(pipeline.trail_energy == 0)
+	for layer in layers:
+		assert(layer.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	pipeline.free()
+	debris.free()
+	pass
+
+
+static func small_viewport_respects_the_tier_budget_test() -> void:
+	var pipeline := EventHorizonPipeline.new()
+	for name: String in EventHorizonQuality.tier_order():
+		var spec := EventHorizonQuality.tiers()[name]
+		pipeline.configure(spec)
+		pipeline.resize_stage(Vector2(1280, 720))
+		var reference := pipeline._world_resolution()
+		pipeline.resize_stage(Vector2(450, 800))
+		var small := pipeline._world_resolution()
+		assert(small.x > int(450 * spec.world_scale) and small.x <= 450)
+		assert(small.y <= 800 and small.x * small.y <= reference.x * reference.y)
+		pipeline.set_world_scale(spec.min_world_scale)
+		assert(pipeline.world_size == Vector2i(int(450 * spec.min_world_scale), int(800 * spec.min_world_scale)))
+	pipeline.free()
+	pass
+
+
+static func tidal_orbit_repeats_only_after_the_tail_test() -> void:
+	for i in INFALL.TRACKS:
+		var period: float = INFALL.PERIOD[i]
+		var start := INFALL.orbit(i, 0.0, 1.8)
+		var next := INFALL.orbit(i, period, 1.8)
+		assert(is_equal_approx(start.x, INFALL.OFFSET[i]) and is_equal_approx(start.x, next.x))
+		assert(start.w * next.w < 0.0)
+		var wrap := period * (1.0 - start.x / INFALL.ORBIT_END)
+		assert(INFALL.orbit(i, wrap - 0.001, 1.8).x > 1.44)
+		assert(INFALL.orbit(i, wrap + 0.001, 1.8).x < 0.001)
+		for clock: float in [0.0, 2.5, 7.2, 11.6, 57.8, 3600.0, 86400.0]:
+			var track := INFALL.orbit(i, clock, 1.8)
+			assert(track.is_finite() and track.x >= 0.0 and track.x < INFALL.ORBIT_END)
+			assert(track.z > 0.0 and absf(track.w) <= 1.0)
+			assert(track == INFALL.orbit(i, clock, 1.8))
+	pass
+
+
+static func gravel_accelerates_without_reversing_at_orbit_boundaries_test() -> void:
+	var previous := INFALL.gravel_motion(0.0, INFALL.OFFSET[0])
+	var peak := 0.0
+	for i in range(1, 1441):
+		var clock := i / 60.0
+		var motion := INFALL.gravel_motion(clock, INFALL.orbit(0, clock, 1.8).x)
+		var speed := (motion.x - previous.x) * 60.0
+		assert(speed > 0.75 and speed < 2.0)
+		assert(motion.y >= 0.0 and motion.y <= 1.0)
+		if motion.y > 0.95:
+			assert(speed > 1.8)
+		peak = maxf(peak, speed)
+		previous = motion
+	assert(peak > 1.9)
+	pass
+
+
+static func star_travel_crosses_orbits_and_clock_wraps_test() -> void:
+	for start: float in [0.0, 1014.0, 86380.0]:
+		var previous := INFALL.light_flow(start, INFALL.orbit(0, start, 1.8).x, 1.0)
+		var peak := 0.0
+		for i in range(1, 1441):
+			var clock := start + i / 60.0
+			var age := INFALL.orbit(0, clock, 1.8).x
+			var flow := INFALL.light_flow(clock, age, 1.0)
+			var speed := fposmod(flow.x - previous.x, INFALL.LIGHT_TRAVEL) * 60.0
+			assert(flow.is_finite() and flow.x >= 0.0 and flow.x < INFALL.LIGHT_TRAVEL)
+			assert(speed > 0.47 and speed < 2.65)
+			assert(flow.y >= 0.0 and flow.y <= 1.0)
+			assert(absf(previous.z - flow.z) < 0.002 and absf(previous.w - flow.w) < 0.001)
+			var quiet := INFALL.light_flow(clock, age, 0.28)
+			assert(is_equal_approx(quiet.y, flow.y * 0.28))
+			assert(quiet.z == flow.z and quiet.w == flow.w)
+			peak = maxf(peak, speed)
+			previous = flow
+		assert(peak > 2.5)
+	pass
+
+
+static func galaxy_passes_behind_the_hole_on_alternate_sides_test() -> void:
+	var period: float = INFALL.PERIOD[0]
+	var start := INFALL.light_flow(0.0, INFALL.OFFSET[0], 1.0)
+	var next := INFALL.light_flow(period, INFALL.OFFSET[0], 1.0)
+	assert(start.z < -0.30 and next.z > 0.11)
+	var alignment: float = (INFALL.LIGHT_ALIGNMENT - INFALL.OFFSET[0]) / INFALL.ORBIT_END * period
+	for i in 2:
+		var clock := alignment + i * period
+		var center := INFALL.light_flow(clock, INFALL.orbit(0, clock, 1.8).x, 1.0)
+		assert(is_zero_approx(center.z) and is_equal_approx(center.w, 0.019))
+		var before := INFALL.light_flow(clock - 1.0, INFALL.orbit(0, clock - 1.0, 1.8).x, 1.0)
+		var after := INFALL.light_flow(clock + 1.0, INFALL.orbit(0, clock + 1.0, 1.8).x, 1.0)
+		assert(before.z * after.z < 0.0)
+	pass
+
+
+static func lens_follows_idle_motion_and_switches_off_for_the_film_test() -> void:
+	var pipeline := EventHorizonPipeline.new()
+	pipeline.configure(EventHorizonQuality.tiers()["low"])
+	pipeline.build()
+	var camera := EventHorizonCamera.new()
+	camera.set_viewport(1280.0, 720.0)
+	camera.orbit(29.0, 0.129, 0.0)
+	var center := Vector2(0.65, 0.485)
+	var params := EventHorizonParams.new()
+	params.idle_rate = 0.28
+	params.observatory = 1.0
+	var time := TAU * 100.0 + 5.4
+	pipeline.infall.update_capture(time, pipeline.world_size, center, 0.17, 1.0)
+	pipeline._update_blackhole(params, camera, center, 16.0 / 9.0, time, time, Vector3.ZERO)
+	var clock: Vector2 = pipeline.bh_material.get_shader_parameter("u_light_clock")
+	assert(clock.is_equal_approx(Vector2(5.4, 0.28)))
+	var flow: Vector4 = pipeline.bh_material.get_shader_parameter("u_light_flow")
+	assert(flow.is_equal_approx(INFALL.light_flow(time, pipeline.infall.capture_age(), 0.28)))
+	assert(is_zero_approx(pipeline.bh_material.get_shader_parameter("u_film")))
+	params.observatory = 0.0
+	pipeline.infall.update_capture(time, pipeline.world_size, center, 0.17, 0.0)
+	pipeline._update_blackhole(params, camera, center, 16.0 / 9.0, time, time, Vector3.ZERO)
+	assert(pipeline.bh_material.get_shader_parameter("u_light_clock") == Vector2.ZERO)
+	pipeline.free()
+	pass
+
+
+static func tidal_capture_survives_resizing_and_handover_test() -> void:
+	var fall := INFALL.new()
+	fall.build(null)
+	var anchor := Vector2(0.65, 0.485)
+	fall.update_capture(0.0, Vector2i(1600, 900), anchor, 0.15, 1.0)
+	assert(fall.visible and not fall.nucleus.visible)
+	assert(fall.tracks[0].z > fall.tracks[1].z and fall.tracks[0].z > fall.tracks[2].z)
+	fall.update_capture(7.2, Vector2i(1600, 900), anchor, 0.15, 1.0)
+	var wide := fall.tracks[0]
+	assert(fall.nucleus.visible and cos(wide.y) < -0.9)
+	fall.update_capture(7.2, Vector2i(450, 800), Vector2(0.5, 0.35), 0.07, 1.0)
+	var tall := fall.tracks[0]
+	assert(sin(tall.y) > 0.9 and tall.x == wide.x and tall.z == wide.z and tall.w == wide.w)
+	for material in fall.materials:
+		assert(material.get_shader_parameter("u_fall") == fall.tracks)
+		assert(material.get_shader_parameter("u_center") == Vector2(225, 280))
+		assert(is_equal_approx(material.get_shader_parameter("u_shadow"), 56.0))
+	fall.update_capture(9.0, Vector2i(450, 800), anchor, 0.07, 0.0)
+	assert(not fall.visible and is_zero_approx(fall.capture_age()))
+	fall.update_capture(11.6, Vector2i(1600, 900), anchor, 0.15, 1.0)
+	assert(fall.visible and not fall.nucleus.visible and is_equal_approx(fall.capture_age(), INFALL.OFFSET[0]))
+	fall.free()
+	pass
+
+
+static func neighbouring_plates_share_a_fault_test() -> void:
+	var cell := PackedVector2Array([Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)])
+	var left := INFALL.cut(cell, Vector2.LEFT, Vector2.RIGHT)
+	var right := INFALL.cut(cell, Vector2.RIGHT, Vector2.LEFT)
+	assert(left.size() == 4 and right.size() == 4)
+	assert(left[1] == right[0] and left[2] == right[3])
+	var a := INFALL.fault_line(left)
+	var b := INFALL.fault_line(right)
+	for i in 5:
+		assert(a[4 + i].distance_to(b[(16 - i) % 16]) < 0.00001)
+	assert(not is_zero_approx(a[5].x))
+	pass
+
+
+static func idle_strand_budget_test() -> void:
+	var pipeline := EventHorizonPipeline.new()
+	pipeline.configure(EventHorizonQuality.tiers()["ultra"])
+	pipeline.build()
+	var loops := pipeline.flux_loops.multimesh
+	var grains := pipeline.charged_grains.multimesh
+	var fall := pipeline.infall
+	var shell := fall.bodies.multimesh.mesh
+	var layers: Array[MultiMeshInstance2D] = [fall.streams, fall.motes, fall.dust, fall.rocks, fall.flecks, fall.boulders]
+	for layer in layers:
+		assert(layer.multimesh.visible_instance_count == layer.multimesh.instance_count)
+	assert(loops.visible_instance_count == loops.instance_count)
+	assert(grains.visible_instance_count == grains.instance_count)
+	pipeline.configure(EventHorizonQuality.tiers()["low"])
+	assert(pipeline.flux_loops.multimesh == loops and pipeline.charged_grains.multimesh == grains)
+	assert(loops.visible_instance_count > 0 and loops.visible_instance_count < loops.instance_count)
+	assert(loops.visible_instance_count % EventHorizonPipeline.FLUX_GROUPS == 0)
+	assert(pipeline.infall == fall and fall.bodies.multimesh.mesh == shell)
+	assert(fall.bodies.multimesh.instance_count == INFALL.TRACKS)
+	assert(fall.streams.multimesh.visible_instance_count % (INFALL.TRACKS * INFALL.STREAM_FAMILIES) == 0)
+	for layer in layers:
+		assert(layer.multimesh.visible_instance_count > 0)
+		assert(layer.multimesh.visible_instance_count < layer.multimesh.instance_count)
+	assert(grains.visible_instance_count > 0 and grains.visible_instance_count < grains.instance_count)
+	pipeline.free()
+	pass
+
+
+static func reduced_motion_stabilizes_the_dive_test() -> void:
+	var effect := EventHorizon.new()
+	effect.framing = EventHorizonCamera.observatory_framing(16.0 / 9.0)
+	effect.reduced_motion = true
+	effect.update_camera()
+	var right := effect.camera.right
+	effect.params.frame = 0.0
+	effect.params.observatory = 0.0
+	effect.params.roll = 0.8
+	effect.params.sky_reveal = 1.0
+	effect.update_camera()
+	assert(effect.camera.right.is_equal_approx(right))
+	effect.reduced_motion = false
+	effect.update_camera()
+	assert(not effect.camera.right.is_equal_approx(right))
+	effect.params.reset()
+	assert(is_zero_approx(effect.params.sky_reveal))
+	assert(is_zero_approx(effect.params.roll))
+	effect.free()
+	pass
+
+
 static func timeline_tween_and_pause_test() -> void:
 	var params := EventHorizonParams.new()
 	var timeline := EventHorizonTimeline.new()
@@ -267,7 +660,7 @@ static func swarm_grows_then_collapses_test() -> void:
 	# The swarm is fed continuously, then the feed stops and every spark is reeled in.
 	assert(source.contains("var collapse := 0.0"))
 	assert(source.contains("collapse = clampf((params.consume - 0.45) / 0.55, 0.0, 1.0)"))
-	assert(source.contains("if collapse < 0.35 and params.bh > 0.5:"))
+	assert(source.contains("if collapse < 0.35 and params.bh > 0.5 and params.eruption_age < 0.0:"))
 	assert(source.contains("var pull := shadow_px * (2.2 + params.consume * 4.5) * (1.0 + 26.0 * collapse)"))
 	assert(source.contains("velocity = velocity.lerp(unit * minf(velocity.dot(unit), 60.0)"))
 	pass
@@ -290,7 +683,7 @@ static func observatory_is_a_backdrop_not_a_lid_test() -> void:
 	# The overlay is premultiplied and only as opaque as the hole's own drawing: wherever the
 	# observatory has nothing to show, the live page keeps its pixels, its text and its icons.
 	assert(final_source.contains("render_mode blend_premul_alpha, unshaded;"))
-	assert(final_source.contains("float cover = clamp(texture(world_tex, UV).a, 0.0, 1.0);"))
+	assert(final_source.contains("float cover = clamp(texture(world_tex, uv).a, 0.0, 1.0);"))
 	assert(final_source.contains("cover = max(cover, clamp(lum * 2.4, 0.0, 1.0));"))
 	assert(final_source.contains("float alpha = mix(cover, 1.0, clamp(u_fullscreen, 0.0, 1.0)) * clamp(u_cover, 0.0, 1.0);"))
 	assert(final_source.contains("COLOR = vec4(col * alpha, alpha);"))
@@ -302,9 +695,9 @@ static func observatory_is_a_backdrop_not_a_lid_test() -> void:
 	pass
 
 
-static func no_sky_no_stars_and_no_pointer_motion_test() -> void:
+static func no_opaque_sky_or_pointer_motion_test() -> void:
 	var effect_source := FileAccess.get_file_as_string(EFFECT_SCRIPT)
-	# No star field veil and no painted sky: the app page behind the overlay is the background.
+	# Lensed light shares the ray pass. The page is still the background.
 	assert(not effect_source.contains("eh_stars.gdshader"))
 	assert(not effect_source.contains("build_stars"))
 	assert(not FileAccess.file_exists("res://agent/views/visuals/event_horizon/eh_stars.gdshader"))
@@ -380,11 +773,68 @@ static func pieces_dissolve_instead_of_popping_test() -> void:
 	pass
 
 
+static func eruption_timing_and_replay_test() -> void:
+	# Drive the actual director without a window, frame timing or GPU readback.
+	var effect := EventHorizon.new()
+	effect.site_root = effect
+	effect.framing = EventHorizonCamera.observatory_framing(16.0 / 9.0)
+	effect.snapshot_ready = true
+	effect.debris = EventHorizonDebris.new()
+	effect.debris.exclude_root = effect
+	effect.add_child(effect.debris)
+	effect.debris._ready()
+	effect.reset_instant()
+	for reduced: bool in [false, true]:
+		effect.reduced_motion = reduced
+		effect.destroy()
+		assert(is_equal_approx(effect.params.observatory, 1.0))
+		effect.timeline.set_time(1.15)
+		assert(is_equal_approx(effect.params.observatory, 0.5))
+		effect.timeline.set_time(2.3)
+		assert(is_zero_approx(effect.params.observatory))
+		effect.timeline.set_time(4.08)
+		assert(is_equal_approx(effect.params.encounter, 0.0 if reduced else 0.5))
+		assert(is_zero_approx(effect.params.sky_reveal))
+		effect.timeline.set_time(11.8)
+		assert(is_zero_approx(effect.params.eruption_age))
+		assert(is_equal_approx(effect.params.eruption_strength, 0.35 if reduced else 1.0))
+		effect.timeline.set_time(12.0)
+		assert(is_zero_approx(effect.params.frame))
+		assert(is_equal_approx(effect.params.dolly, 1.0 if reduced else 1.29))
+		effect.timeline.set_time(16.4)
+		assert(is_equal_approx(effect.params.tunnel_speed, 14.0))
+		effect.reset_instant()
+		assert(is_equal_approx(effect.params.observatory, 1.0))
+		assert(effect.params.eruption_age < 0.0)
+		assert(is_zero_approx(effect.params.encounter))
+		assert(is_zero_approx(effect.params.sky_reveal))
+	effect.free()
+	pass
+
+
+static func delayed_spark_geometry_test() -> void:
+	var debris := EventHorizonDebris.new()
+	debris.camera = EventHorizonCamera.new()
+	debris.configure(EventHorizonQuality.tiers()["low"])
+	debris._spawn_beam(0.1, 100.0, Color.WHITE, 1.0, 1.0)
+	debris.beam_life[0] = -0.1
+	debris._build_beam_geometry()
+	assert(debris.beam_points.is_empty())
+	debris.beam_life[0] = 0.5
+	debris._build_beam_geometry()
+	assert(debris.beam_points.size() == 4)
+	assert(debris.beam_colors[0].a > 0.0)
+	debris.free()
+	pass
+
+
 static func idle_params_test() -> void:
 	var params := EventHorizonParams.new()
 	assert(is_equal_approx(params.disk_bright, 1.0))
 	assert(is_equal_approx(params.gravity, 0.0))
 	params.gravity = 2.0
+	params.idle_rate = 0.28
 	params.reset()
+	assert(is_equal_approx(params.idle_rate, 1.0))
 	assert(is_equal_approx(params.gravity, 0.0))
 	pass

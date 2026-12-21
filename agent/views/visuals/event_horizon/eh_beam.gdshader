@@ -17,8 +17,11 @@ void fragment() {
 		float across = exp(-q * q * 2.6);
 		// Brightness peaks in the middle and falls off to both points.
 		float along = pow(taper, 0.9);
-		// A slight warm core makes the centre of each spark hotter than its tips.
-		vec3 color = COLOR.rgb * (0.85 + 0.35 * taper);
+		// The leading edge is hot, the trailing gas cools to a deeper hue.
+		float tip = 1.0 - abs(x - 0.73) * 3.7;
+		float head = max(tip, 0.0) * across;
+		vec3 color = COLOR.rgb * mix(vec3(0.74, 0.30, 0.44), vec3(1.0), x);
+		color += (COLOR.rgb + vec3(0.24)) * head * head * 0.95;
 		COLOR = vec4(color * across * along * COLOR.a, 1.0);
 	}
 }

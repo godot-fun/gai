@@ -1,146 +1,138 @@
-# STELLAR FIELD — a GPU particle universe over the app
+# Stellar Field
 
-Godot port of the WebGL piece `space/god-mode`. A universe of stars assembles out of a big
-bang, spins up, collapses into a black hole, detonates and re-forms as a new shape while the
-agent run streams, calls tools and finishes.
+Stellar Field began as a Godot port of the WebGL piece `space/god-mode`. One set of stars
+assembles into a spiral galaxy, falls into an accretion disk and flies out in a shell.
+The shell gathers into the next figure while the agent works.
 
-The effect covers the frame but **draws no background**: every layer only adds light, so the
-buttons, the text and the chat behind it stay visible and readable while the stars float in
-front. The single pass that replaces pixels is the lens, and only inside the disk around the
-horizon.
+## Preview
 
-## Layers
+Open `res://agent/test/visual/stellar_field/StellarFieldPreview.tscn` and press F6.
+This scene sends synthetic events directly to the effect. It leaves app preferences alone.
+Press **G** for a 55-second tour. The first simulated tool call leads from the galaxy
+through the disk and the explosion. The same stars then trace all remaining shapes
+in sequence. The tour loops after the final spark fades.
 
-| Order | Node | Shader | Blend | What it paints |
-|---|---|---|---|---|
-| 1 | `ColorRect` sky | `sf_backdrop.gdshader` | add | Distant stars sampled along the view ray, a galactic band and its absorbing dust lanes. Light only, no gradient or vignette. |
-| 2 | `MultiMeshInstance2D` stars | `sf_particle.gdshader` (layer 1) | add | The universe: one quad per star. |
-| 3 | `MultiMeshInstance2D` gas | `sf_particle.gdshader` (layer 2) | add | Nebula gas riding the same forms, large and dim. |
-| 4 | `MultiMeshInstance2D` motes | `sf_particle.gdshader` (layer 3) | add | Out-of-focus dust next to the lens, bokeh discs. |
-| 5 | `ColorRect` light | `sf_light.gdshader` | add | Bloom, photon ring, detonation shockwave, anamorphic streak, white hit. |
-| 6 | `ColorRect` lens | `sf_lens.gdshader` | mix, masked | Gravitational lens, event horizon shadow, pointer micro-lens. Composited back only inside a soft disk around the hole. |
+| Key | Action |
+| --- | --- |
+| 1 through 9 | Hold the corresponding form below and keep its orbit moving |
+| G | Start the full tour with direct transitions between the later shots |
+| B | Simulate a two-second tool call and return to event playback |
+| Enter | Play the ending, fade and restart |
+| Space, period | Pause or resume, advance one frame while paused |
+| S | Toggle quarter speed |
+| T | Switch between the dark and light palettes for this preview |
+| R, Escape | Restart or exit |
 
-Every `add` above has an `_ink` twin with the same body for the light theme — see **Light theme**.
+To check text contrast, theme changes and concurrent sessions, run
+`res://agent/test/visual/VisualEffectPreview.tscn` and choose **Space → Stellar Field**.
+Click again during the run to exercise overlapping sessions.
 
-`sf_common.gdshaderinc` holds the hashing, value noise, rotation and star palette shared by
-all of them.
+## Rendering
 
-## Light theme
+`StellarField.gd` sizes a transparent 2D `SubViewport` from the effect rect and its
+canvas scale. A smaller nested viewport traces gas only when the shot needs it.
+Both stop drawing when the control is hidden or too small to draw.
 
-Additive light is invisible on white chat — adding light to white leaves white — so every
-additive layer ships two variants that compile the **same** body and differ only in
-`render_mode` and the `SF_INK` define:
+| Pass | Source | Purpose |
+| --- | --- | --- |
+| Volume | `sf_volume.gdshader`, `sf_gas.gdshaderinc` | Clip the camera ray against the active gas, then integrate light and extinction from front to back. A 48³ scalar noise texture is shared with the solar surface. |
+| Sky | `sf_backdrop_body.gdshaderinc` | Distant stars and dust. Camera rays intersect the galactic plane using the same spiral and dust lanes as the resolved stars. |
+| Stars, gas, motes | `sf_particle_body.gdshaderinc` | Three instanced layers with perspective, depth falloff, attenuation by dust, diffraction spikes and motion streaks. |
+| Trails | `sf_trails.gdshaderinc` | Adjoining quads follow the orbits in 3D. One extra quad follows the leading star of each path. During a direct morph the curves follow individual stars between shapes. |
+| Planets | `sf_planet.gdshader` | Two shaded spheres in the gaps of the rings. Surface bands, crescent lighting, wakes and shadows follow the same orbits. |
+| Light | `sf_light_body.gdshaderinc` | Local glow, the sun, lensed plasma, polar jets, shock fronts and the final spark. Bloom samples only the field inside the viewport. |
+| Lens | `sf_lens.gdshader` | Composites the viewport above the app. The horizon, shock wave and pointer bend only the field texture. The near disk crosses the shadow. A contrast mask uses fixed screen coordinates to keep text and controls in place. |
 
-| Layer | Dark | Light |
-|---|---|---|
-| backdrop | `sf_backdrop.gdshader` (`blend_add`) | `sf_backdrop_ink.gdshader` (`blend_mix`) |
-| particles | `sf_particle.gdshader` (`blend_add`) | `sf_particle_ink.gdshader` (`blend_mix`) |
-| cinema light | `sf_light.gdshader` (`blend_add`) | `sf_light_ink.gdshader` (`blend_mix`) |
+The volume stores the square root of each emission band in RGB and the fraction
+of light absorbed along the ray in alpha. Four filtered samples reconstruct the same gas column for the sky
+and individual stars. The camera and field resolution stay common to all projections,
+including when the gas renders at a lower resolution.
 
-What changes under `SF_INK`:
+Dark mode adds emission. In light mode the `_ink` wrappers define `SF_INK` and use mixed
+pigments with alpha coverage. The centre of the black hole becomes reserved paper with an
+indigo rim. The final pass uses premultiplied alpha in both modes. A theme switch reuses the
+materials, meshes, particle identities and timeline.
 
-- Brightness is spent as **alpha** over a dark hue instead of being summed into the colour, with
-  a per-layer gain (`layer == 2` is far dimmer when it was authored as light) and the dots keep
-  the same screen size, so the composition — arms, knot, letters, disk — is unchanged.
-- `sf_star_tint` has an ink palette beside the neon one: values in the 0.10–0.45 band, which is
-  what reads as specks on paper instead of white-on-white ([VisualColor] makes the same point for
-  `_draw` effects).
-- The backdrop drops most of its band and keeps faint dust. A dark wash over white chat reads as
-  a dirty screen, and the effect must never veil the interface.
-- The cinema light drops bloom, flare and the white hit (a bloom would grey the whole frame) and
-  keeps only the structures that still read as shapes: the photon ring, the hot rim and the
-  detonation shockwave.
-- The lens needs no variant: it is already `blend_mix` and composites only inside its disk, so on
-  white the horizon reads as a dark disk with a bent rim.
+## Forms
 
-`StellarField.on_theme_changed` swaps the shader on the existing materials when
-[gdf] `theme_changed` fires, so the multimeshes are never rebuilt.
+The number keys match the indices in `StellarFieldDirector.Form` and `form_weights`.
 
-## No per-particle data
+| Slot | Form | Geometry |
+| --- | --- | --- |
+| 0 | DUST | The opening shell, used only at birth |
+| 1 | GALAXY | Two logarithmic arms, a warm bulge, star-forming knots and absorbing dust lanes |
+| 2 | NEBULA | Two folded, open lobes of a stellar wind |
+| 3 | HELIX | Two strands with 33 connecting rungs, framed upright on tall screens |
+| 4 | SINGULARITY | An accretion disk, a photon ring, a returning arc and twin jets |
+| 5 | KNOT | Seven filaments braided around a trefoil |
+| 6 | LATTICE | Two nested octahedra with counter-rotating, translucent facets |
+| 7 | RING | A convective sun with prominences, three grooved bands and two orbiting planets |
+| 8 | LOGO | A particle wordmark with a moving glint |
+| 9 | EMBLEM | The wordmark inside a pair of orbital scales |
 
-Nothing is uploaded per particle. `INSTANCE_ID` is hashed into per-particle seeds, and
-the ten forms are generated procedurally from those seeds inside the vertex shader:
+Each instance keeps a stable address derived from `INSTANCE_ID`, layer and run seed.
+A generator returns a 3D position and writes emissivity and temperature to its second
+argument. A 2.15-second smoothstep blends the positions and colours. The orbital component
+rotates through a bounded angle before the lettering is added, so the mark stays frontal
+even across a full revolution. For a direct transition each star has a departure
+time and a curved path. The outgoing and incoming weights still sum to one.
+The birth cloud and the expanding shell have their own trajectories.
 
-- `DUST` — the birth cloud, a lumpy shell.
-- `GALAXY` — a two-arm density wave with an exponential disk haze and a dense bulge.
-- `NEBULA` — a fractal shell, wide and soft.
-- `HELIX` — a double helix with base pairs.
-- `SINGULARITY` — a thin accretion disk with polar jets.
-- `KNOT` — a trefoil ribbon: a tube around a (2, 3) torus-knot spine, so the outline reads as
-  topology from any angle instead of as a cloud.
-- `LATTICE` — a cut crystal: stars strung along the twelve edges of an octahedron with a smaller
-  shell inside it. Hard edges and bright corners, the opposite of the organic forms.
-- `RING` — a ringed star: a small dense core inside three razor-thin bands with clean lanes
-  between them. The only form whose structure is gaps.
-- `LOGO` — the GAI mark: G, A and I sampled along their strokes and standing in the XY plane, so
-  the brand reads head-on as a signboard in space. A tenth of the stars are the haze behind it.
-  Letters get stars in proportion to their stroke length (G 2.27, A 2.21, I 0.84), otherwise the
-  single stroke of the I would be three times as bright as the A beside it. The differential
-  rotation is cancelled by `form_weights[8]` and replaced with a slow yaw sway, because the full
-  spin turns the letters edge-on within seconds; the shot is frontal for the same reason.
-- `EMBLEM` — the app icon: the same wordmark at 58% inside two thin rings, so the name reads as a
-  badge floating in space instead of as a line of text. The strokes live in `sf_gai_stroke` /
-  `sf_gai_point`, shared with `LOGO`, so the brand is written down once; only the scale and the
-  frame differ. It is the most literal "this frame is signed by GAI" moment, which is why the
-  autopilot puts it right before the hole.
+To add a form, append its enum value, shot and generator. Update `FORM_COUNT`, `FORM_ORDER`
+and all three shader arrays to match the enum size. Add any continuous path to `sf_path`. The shared
+projection and vortex keep its filaments registered with the star layer.
 
-The generators are one function each in `sf_particle.gdshader`
-(`vec3 sf_form_<name>(vec3 s, out float clump)`), and the weights arrive as
-`uniform float form_weights[10]`. That array is the contract with `StellarFieldDirector`: slot
-index is `enum Form` order, so a form is **appended** to the enum, to `FORM_COUNT` and to the
-uniform size, never inserted. `StellarFieldTest` reads the shader source to keep the three in
-sync. The CPU only pushes scalars: `form_weights`, `collapse`, `blast`, `spin`, `turbulence`,
-`energy`, `exposure`, the camera basis and the pointer. Positions, sizes, colours,
-diffraction spikes and the horizon swallow are all per-vertex work, so a frame costs one
-instanced draw call per layer no matter how many stars are alive.
+## Timing and interaction
 
-## Direction
+`StellarFieldDirector.gd` owns the clock, form weights and camera. Each camera channel
+uses the closed-form response of a critically damped spring. The shake is a brief impulse
+at detonation. Every other camera move is continuous.
 
-`StellarFieldDirector` owns time. It runs one act timeline and one camera rig, and the effect
-forwards agent events into it:
+- **Birth, drift and spin.** The camera skims the near arm as the opening shell gathers into a galaxy. Stream chunks raise
+  energy and spin. A cool reasoning wave or a warm content wave passes through the stars
+  at most once every 1.55 seconds.
+- **Collapse.** Tool calls are tracked per session and call ID. A fast call still gets
+  3.2 seconds of infall. Overlapping calls share a disk until the last call finishes.
+  Detaching a session releases its calls. A 10-second watchdog handles a missing end event.
+  An autonomous collapse lasts four seconds. A separate damped camera channel
+  approaches the photon ring while each star spirals inward at its own rate.
+- **Detonate and reform.** The shadow contracts, a pair of shock fronts expands and
+  matter moves into a shell. The director starts the next morph behind the shell
+  and holds the camera on the front until reform. The returning stars draw their
+  new paths in stages. A new tool during the blast waits through the minimum
+  3.4 seconds of reform.
+- **Finish.** The last orbit contracts to a spark over 2.8 seconds before the standard
+  0.6-second fade. If the end event arrives during release, the final orbit starts
+  at the current apparent radius. A new run resets camera, tool and pointer state.
 
-| Act | Trigger | What the frame does |
-|---|---|---|
-| `BIRTH` | run start | Cloud → galaxy, camera cranes down from far away. |
-| `DRIFT` | after birth | Slow differential rotation; stream chunks raise energy and spin. |
-| `SPIN` | cycle | Vortex: faster differential rotation, closer lens. |
-| `COLLAPSE` | tool start | Matter shears inward and flattens into a disk; the lens grows a shadow and a photon ring. |
-| `DETONATE` | tool end | Radial impulse, white hit, expanding shockwave, camera kick, bullet-time pull-back. |
-| `REFORM` | after a blast | The blast decays, the camera returns, the universe morphs to the next form. |
+Pointer events pass through to the chat. The overlay samples motion relative to the
+shorter side of the viewport. Its local vortex and lens relax when the pointer stops.
 
-Each form has its own shot (`SHOTS`): lens, orbit angle, dutch tilt and off-axis lens shift,
-so GALAXY is a wide 3/4 hero, NEBULA is a close wide-angle, HELIX is a dutch-angle close-up,
-KNOT is a closer 3/4 that keeps the crossings apart, LATTICE is a tilted cage, RING looks down
-far enough to show the lanes (edge-on it is just a line), LOGO is square on the mark, EMBLEM gets
-the extra air a ring needs and SINGULARITY looks down on the disk. The autopilot order
-alternates organic and engineered shapes and lands on the hole, which is where `COLLAPSE`
-takes over. Channels are critically damped springs, so shots blend instead of cutting.
+## Budget and verification
 
-### Acts may not cut each other short
+| Target | Stars | Gas sprites | Motes | Field pixel budget | Volume pixel budget | Steps per ray |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Desktop | 56,000 | 4,600 | 96 | 3840 × 2160 | 960 × 540 | 48 |
+| Mobile | 16,000 | 1,600 | 46 | 1280 × 800 | 336 × 189 | 24 |
 
-Tool events arrive in bursts — a tool that takes three seconds in a real run finishes in
-milliseconds in a fast one — and an unguarded film would cut a collapse, a morph or a blast
-one frame in, leaving the particles chasing a target that just changed again.
-`ACT_MIN_SECONDS` gives every act a floor: neither the autopilot nor a tool may replace it
-before that time has passed. Requests that arrive inside the floor are remembered and
-coalesced (a collapse is queued, a blast is owed) and play once the current act is done, so a
-fast tool still gets its full collapse → detonation pair instead of a flicker. The floors also
-cover the form morph (`REFORM` 3.4 s against a ~2 s morph), so a morph always settles.
+Pixel budgets preserve the viewport aspect ratio. The gas layer is also limited
+to 72% of the field's linear dimensions. Both profiles use up to 40 trails of 192
+segments and one leading quad per trail. The smaller particle set distributes its
+light across larger and brighter points. The particle vertex shader writes viewport
+coordinates directly. Each mesh uses the viewport as its culling bounds and skips
+per-instance transforms. Only uniforms and layer visibility change per frame.
 
-Acts otherwise resolve on their own timers; `COLLAPSE` holds while a tool is running, and a
-quiet app lets the field cool back to its baseline energy.
+Run the focused tests and the shared visual contracts from the repository root.
 
-A run ending (`on_agent_end`) collapses everything into the horizon and holds for
-`END_SECONDS` before the base fade starts.
+```powershell
+godot --headless --path . res://agent/test/visual/stellar_field/StellarFieldTest.tscn
+godot --headless --path . res://agent/test/visual/unit/VisualUnitTest.tscn
+```
 
-## Interaction
+Run the focused scene once more with a rendering driver for the pixel test.
+It compares the centre of the galaxy with an unobstructed foreground stroke at
+the same position, in both themes. The headless run skips GPU readback.
 
-The overlay ignores the mouse (like every other effect) but reads the global pointer:
-moving it pushes particles aside with a swirl and bends space through a small masked lens,
-and the push strength decays when the pointer stops.
-
-## Budget
-
-`StellarField.particle_counts()` picks the star, gas and mote counts. Mobile
-(`OS.has_feature("mobile")`) gets about a quarter of the particles; the full pipeline still
-runs. Bloom uses the screen-texture mip chain, so there is no separate downsample ping-pong.
+```powershell
+godot --path . res://agent/test/visual/stellar_field/StellarFieldTest.tscn
+```

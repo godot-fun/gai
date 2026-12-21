@@ -3,23 +3,17 @@ extends VisualEffect
 
 ## EVENT HORIZON — a black hole that consumes the page it lives on.
 ##
-## Godot port of the WebGL film `space/event-horizon`: an observatory black hole
-## integrated per pixel through Schwarzschild space-time, the live app page measured
-## and pulled in, torn into snapshot shards, tidally stretched, lensed, redshifted,
-## swallowed, then a dive through the horizon into a parallel universe and a rebuild.
-##
-## Like every other effect in this project, the observatory is painted on the shared overlay
-## above the interface and may cover whatever is behind it. It paints no sky and no star
-## field: everything the hole does not draw stays transparent, so only the shadow, the disk,
-## its light and the torn page pieces stand in front of the app. Nothing follows the pointer.
+## The observatory on the shared overlay leaves the live page visible through
+## empty space. After the page breaks apart, the escaping rays reveal a lensed
+## sky. A star feeds the disk, the disk dims and the poles erupt before the
+## camera banks into the shadow. The last light contracts into a point.
 ##
 ## State machine (one master timeline per sequence, the director owns time):
 ##   IDLE -> ACTIVATING -> DISTORTING -> FRAGMENTING -> ACCRETING -> CROSSING
 ##        -> blackout -> IDLE
 ##
 ## The film ends on the dive through the horizon: it fades to black and returns to the
-## app interface, with no parallel-universe epilogue. A run starts the film and a run
-## ending fades out of it immediately.
+## app interface. The agent run shows the observatory and completion starts the film.
 
 enum Phase { LOADING, IDLE, ACTIVATING, DISTORTING, FRAGMENTING, ACCRETING, CROSSING, PARALLEL_UNIVERSE, REBUILDING }
 
@@ -326,17 +320,34 @@ func resting_bh() -> Vector2:
 
 
 func update_camera() -> void:
-	# A fixed observatory: the pointer never moves the hole or the disk. The camera only
-	# follows the authored lens/dolly/frame of the film.
+	# Keep the eye on the hole as the observer falls through the foreground.
+	var idle := params.observatory
+	var motion := 0.0 if reduced_motion else idle
+	camera.follow_infall(disk_time, EventHorizonPipeline.EventHorizonInfall.PERIOD[0], motion)
+	var zoom := 1.0 - 0.135 * idle - 0.022 * motion * sin(time * 0.24)
+	# Initially open the lens with the dolly. Nearby objects grow while
+	# the silhouette holds still. Let the hole fill the view on the drop.
+	var approach := camera.approach
+	zoom *= 1.0 + approach * (0.146 + 0.485 * pow(1.0 - approach, 3.0))
 	var half := minf(atan(framing["tan_y"]) * params.fov_mul, 80.0 * PI / 180.0)
-	camera.set_lens(tan(half), float(framing["shift_x"]) * params.frame, float(framing["shift_y"]) * params.frame)
-	camera.orbit(maxf(0.2, float(framing["dist"]) * params.dolly), BASE_ELEV + params.elev_add, 0.0)
+	camera.set_lens(tan(half) * zoom, float(framing["shift_x"]) * params.frame, float(framing["shift_y"]) * params.frame)
+	var azimuth := 0.0 if reduced_motion else (1.0 - params.frame) * 0.65 + motion * 0.21 * sin(time * 0.18)
+	var idle_bank := -8.0 - 4.5 * idle + 3.5 * motion * sin(time * 0.19)
+	var bank := deg_to_rad(-12.5) if reduced_motion else deg_to_rad(idle_bank - 14.0 * camera.swing) + params.roll
+	var pitch := BASE_ELEV + params.elev_add + deg_to_rad(motion * 3.8 * sin(time * 0.31 + 0.7))
+	pitch = lerpf(pitch, deg_to_rad(2.65), approach) + deg_to_rad(11.6 * camera.lift)
+	var descent := 0.62 * approach + 0.084 * pow(approach, 4.0)
+	var distance := float(framing["dist"]) * params.dolly * (1.0 - descent)
+	camera.orbit(maxf(0.2, distance), pitch, azimuth + 0.39 * camera.swing + 0.23 * camera.lift, bank)
 	bh_px = camera.target_screen()
 	shadow_px = camera.shadow_radius_px()
-	# The magnetic hot spot wanders around the disk on its own clock (radius clamped to 3..11 r_s).
-	var angle := time * 0.11
-	hot_pos = Vector3(cos(angle) * 7.6, 0.0, sin(angle) * 7.6)
-	params.hot = 0.55 if phase == Phase.IDLE else 0.2
+	# Blend the idle hot spot back into the slower film orbit in world space.
+	var angle := disk_time * 0.52
+	var radius := 5.1 + 1.35 * sin(disk_time * 0.29)
+	var orbit := Vector3(cos(angle) * radius, 0.0, sin(angle) * radius)
+	var drift := Vector3(cos(time * 0.11) * 7.6, 0.0, sin(time * 0.11) * 7.6)
+	hot_pos = drift.lerp(orbit, idle)
+	params.hot = 0.2 + 0.8 * idle
 	pass
 
 
@@ -397,8 +408,10 @@ func _process(delta: float) -> void:
 		params.bloom = 1.0
 		params.grain = 1.0
 		params.vignette = 1.0
-	time += dt
-	disk_time += dt * params.disk_speed
+	params.idle_rate = 0.28 if reduced_motion else 1.0
+	var flow_dt := dt * lerpf(1.0, params.idle_rate, params.observatory)
+	time += flow_dt
+	disk_time += flow_dt * params.disk_speed
 	tunnel_travel += dt * params.tunnel_speed
 	sky_angle += dt * 0.013
 	if timeline != null:
@@ -416,7 +429,7 @@ func _process(delta: float) -> void:
 	if params.uni > 0.001:
 		update_universe_camera()
 	# screen shake (coherent noise, never random per frame)
-	var amp := 0.0 if reduced_motion else (params.shake + params.kick) * 9.0
+	var amp := 0.0 if reduced_motion else (params.shake + params.kick) * minf(size.y / 240.0, 5.0)
 	shake = Vector2(
 		(sin(time * 37.1) * 0.55 + sin(time * 61.7 + 1.3) * 0.3 + sin(time * 17.3 + 4.1) * 0.15) * amp,
 		(sin(time * 41.3 + 2.1) * 0.55 + sin(time * 57.9 + 0.4) * 0.3 + sin(time * 13.7 + 2.9) * 0.15) * amp
@@ -425,9 +438,11 @@ func _process(delta: float) -> void:
 		# Keep the app visible (transparent cut-out) until every piece has been pulled out;
 		# only then does the film take over the whole screen.
 		pipeline.set_fullscreen(0.0 if phase < Phase.ACCRETING else 1.0, dt)
-		if pipeline.final_material != null:
-			pipeline.set_shake(shake)
-	if debris != null and camera != null:
+		pipeline.set_shake(shake)
+		pipeline.set_debris_active(phase != Phase.IDLE and pipeline.is_visible_in_tree())
+	# Idle matter is projected in persistent GPU batches. Only the film
+	# needs CPU debris physics, snapshot quads and their glow buffers.
+	if phase != Phase.IDLE and debris != null and camera != null:
 		var debris_dt := dt
 		if timeline != null and not timeline.is_paused():
 			film_clock = timeline.time
@@ -459,6 +474,8 @@ func reset_instant() -> void:
 		debris.clear_all()
 	params.reset()
 	params.cover = 0.0
+	if pipeline != null:
+		pipeline.fullscreen_mix = 0.0
 	uni_drift = 0.0
 	phase = Phase.IDLE
 	begin_intro()
@@ -488,7 +505,7 @@ func run_intro_fade() -> void:
 	pass
 
 
-## DESTROY REALITY — the 26 second film.
+## DESTROY REALITY — the 20.7 second film.
 func destroy() -> void:
 	if phase != Phase.IDLE:
 		return
@@ -504,6 +521,8 @@ func destroy() -> void:
 	kill_timeline()
 	params.reset()
 	params.exposure = 1.05
+	params.eruption_strength = 0.35 if reduced_motion else 1.0
+	tunnel_travel = 0.0
 	debris.begin_destroy(site_root if site_root != null else get_tree().root, excluded_nodes, resting_bh())
 	phase = Phase.ACTIVATING
 	var master := EventHorizonTimeline.new()
@@ -513,7 +532,10 @@ func destroy() -> void:
 	var at := func(when: float, callback: Callable) -> void: master.call_at(when, callback)
 
 	# ---- ACTIVATING: the hole wakes up
-	master.set_value(params, {"ripple": 1.0, "ripple_r": 0.0}, 0.0)
+	master.property_tween(params, {"observatory": 0.0}, 2.3, 0.0, "sine.inOut")
+	if not reduced_motion:
+		master.property_tween(params, {"encounter": 1.0}, 7.8, 0.18)
+	params.ripple = 0.0 if reduced_motion else 0.65
 	master.property_tween(params, {"ripple_r": 1.7}, 2.4, 0.0, "power2.out")
 	master.property_tween(params, {"ripple": 0.0}, 2.4, 0.0, "power1.in")
 	master.property_tween(params, {"shake": 0.55}, 0.08, 0.0)
@@ -556,12 +578,22 @@ func destroy() -> void:
 
 	# ---- ACCRETING: everything left is swallowed
 	at.call(8.0, func() -> void: phase = Phase.ACCRETING)
+	master.property_tween(params, {"sky_reveal": 1.0}, 2.8, 8.3, "sine.inOut")
 	master.property_tween(params, {"consume": 0.35}, 2.0, 5.4, "power1.in")
 	master.property_tween(params, {"consume": 1.0}, 3.2, 8.0, "power2.in")
 	master.property_tween(params, {"shake": 0.42, "waves": 1.0}, 3.0, 8.0)
 	at.call(10.9, func() -> void: debris.force_finish())
 	at.call(11.4, func() -> void: debris.drain(0.7))
 	at.call(11.9, func() -> void: debris.finalize())
+
+	# The last sparks fall in. Pull back for the eruption, then follow the
+	# returning disk into the shadow. One age drives every moving wavefront.
+	master.property_tween(params, {"eruption_age": 5.0}, 7.0, 9.8)
+	master.property_tween(params, {"frame": 0.0}, 2.5, 9.4, "sine.inOut")
+	if not reduced_motion:
+		master.property_tween(params, {"dolly": 1.29, "roll": deg_to_rad(-11.0)}, 1.25, 10.65, "sine.inOut")
+		master.property_tween(params, {"kick": 0.8}, 0.12, 11.8, "power1.out")
+		master.property_tween(params, {"kick": 0.0}, 0.85, 11.92, "power2.out")
 
 	# ---- the silence after
 	master.property_tween(params, {"shake": 0.0, "tremor": 0.0, "pull": 0.0, "waves": 0.15}, 0.35, 11.9)
@@ -570,24 +602,27 @@ func destroy() -> void:
 
 	# ---- CROSSING: the dive through the horizon
 	at.call(12.2, func() -> void: phase = Phase.CROSSING)
-	master.property_tween(params, {"dolly": 0.42, "frame": 0.0, "elev_add": 3.5 * PI / 180.0, "disk_bright": 1.25, "ring_boost": 2.0, "exposure": 0.92}, 3.3, 12.2, "sine.inOut")
-	master.property_tween(params, {"dolly": 0.03}, 1.3, 15.5, "expo.in")
-	master.property_tween(params, {"fov_mul": 1.9}, 1.3, 15.5, "power2.in")
-	master.property_tween(params, {"streak": 1.0, "ca": 1.0}, 1.3, 15.5, "power3.in")
+	master.property_tween(params, {"roll": deg_to_rad(20.0)}, 3.3, 12.2, "sine.inOut")
+	master.property_tween(params, {"roll": deg_to_rad(55.0)}, 1.3, 15.5, "power2.in")
+	master.property_tween(params, {"dolly": 0.42, "elev_add": 10.0 * PI / 180.0, "disk_bright": 1.25, "ring_boost": 2.0, "exposure": 0.92}, 3.3, 12.2, "sine.inOut")
+	master.property_tween(params, {"dolly": 0.03}, 1.3, 15.5, "power3.in")
+	master.property_tween(params, {"fov_mul": 1.45}, 1.3, 15.5, "power3.in")
+	master.property_tween(params, {"streak": 1.0, "ca": 0.32}, 1.3, 15.5, "power3.in")
 	master.property_tween(params, {"shake": 0.5}, 1.1, 15.6, "power2.in")
 	master.property_tween(params, {"tunnel": 1.0}, 0.45, 16.45, "power1.out")
 	master.property_tween(params, {"bh": 0.0, "streak": 0.0}, 0.5, 16.65)
 	master.property_tween(params, {"shake": 0.16}, 0.6, 16.7)
-	master.set_value(params, {"tunnel_speed": 14.0}, 16.5)
+	# Seed the speed before its tween captures the starting value, even at 5 FPS.
+	master.set_value(params, {"tunnel_speed": 14.0}, 16.25)
 	master.property_tween(params, {"tunnel_speed": 6.0}, 3.0, 16.5, "power1.out")
 	master.property_tween(params, {"hue": 1.0}, 3.4, 16.6, "sine.inOut")
-	master.property_tween(params, {"ca": 0.35}, 1.0, 16.7)
+	master.property_tween(params, {"ca": 0.08}, 1.0, 16.7)
 
 	# ---- BLACKOUT: reality is gone. The film no longer opens onto a parallel universe
 	# scene: the tunnel rushes on, the frame fades to black, and the page comes back.
 	master.property_tween(params, {"tunnel_speed": 12.0}, 2.4, 17.2, "power1.in")
 	master.property_tween(params, {"fade": 1.0}, 1.2, 19.0, "power2.in")
-	master.property_tween(params, {"ca": 0.18, "shake": 0.0}, 1.2, 19.0)
+	master.property_tween(params, {"ca": 0.02, "shake": 0.0}, 1.2, 19.0)
 	master.call_at(20.7, func() -> void: finish_film())
 	pass
 
@@ -633,6 +668,9 @@ func finish_film() -> void:
 		debris.clear_all()
 	params.reset()
 	params.fade = 1.0
+	if pipeline != null:
+		# A preview may be shown again without a new agent run.
+		pipeline.fullscreen_mix = 0.0
 	set_visual_visible(false, false)
 	if snapshot_refresh_pending:
 		snapshot_refresh_pending = false

@@ -1,516 +1,611 @@
-﻿
-// STELLAR FIELD particle layer. Every particle position is computed here: the seeds come from
-// INSTANCE_ID, the ten forms are generated procedurally, and the director's uniforms blend
-// them, spin them, drag them into the singularity and blow them apart. No per-particle data
-// is uploaded or updated from the CPU.
-//
-// layer 1: universe stars (the forms)
-// layer 2: nebula gas (same forms, big soft blobs)
-// layer 3: foreground out-of-focus dust motes (parallax against the camera)
-
+﻿// Four instanced draws. s is a star's permanent address, shared across every morph.
+// Each generator returns a 3D position and writes (emissivity, temperature) into k.
+uniform sampler2D volume_texture : filter_linear, repeat_disable;
+uniform bool volume_active = false;
 uniform int layer = 1;
+uniform float density_gain = 1.0;
 uniform vec2 resolution = vec2(1280.0, 720.0);
-uniform vec3 cam_pos = vec3(0.0, 0.5, 2.4);
-uniform vec3 cam_right = vec3(1.0, 0.0, 0.0);
-uniform vec3 cam_up = vec3(0.0, 1.0, 0.0);
-uniform vec3 cam_forward = vec3(0.0, 0.0, -1.0);
-uniform vec2 center = vec2(640.0, 360.0);
+uniform vec3 cam_pos;
+uniform vec3 cam_right;
+uniform vec3 cam_up;
+uniform vec3 cam_forward;
+uniform vec2 center;
 uniform float focal = 640.0;
 uniform float time = 0.0;
-uniform float seed = 0.0;
-uniform float fade = 1.0;
-// One slot per [enum StellarFieldDirector.Form], in enum order: append new forms at the end and
-// never reorder. The size is mirrored by StellarFieldDirector.FORM_COUNT.
+uniform float seed = 1.0;
 uniform float form_weights[10];
 uniform float morph_energy = 0.0;
+uniform int target_form = 1;
+uniform bool weave = false;
+uniform vec3 pulse = vec3(0.0);
 uniform float spin = 0.0;
 uniform float collapse = 0.0;
-uniform float blast = 0.0;
-uniform float turbulence = 0.35;
+uniform float blast_age = 99.0;
+uniform float finale = 0.0;
 uniform float energy = 0.7;
-uniform float exposure = 1.0;
 uniform vec2 pointer = vec2(0.0);
 uniform float pointer_strength = 0.0;
 uniform float pointer_radius = 180.0;
 
-varying vec4 v_color;
-// Brightness travels separately from the hue: additive light multiplies it into the colour, ink
-// spends it as alpha over a dark palette.
+varying vec3 v_tint;
 varying float v_intensity;
-varying vec2 v_uv;
-varying float v_spike;
-varying float v_soft;
+varying float v_beacon;
+varying float v_streak;
 
-// ---------------------------------------------------------------- forms
-
-// Blends one form into the cloud. The caller guards on the weight, so a parked form costs one
-// compare per vertex and extra forms stay free until the morph brings them in.
-void sf_add_form(inout vec3 p, inout float clump_sum, inout float weight_sum, vec3 q, float clump, float weight) {
-	p += q * weight;
-	clump_sum += clump * weight;
-	weight_sum += weight;
-}
-
-vec3 sf_form_dust(vec3 s) {
+vec3 sf_form_dust(vec3 s, out vec2 k) {
 	vec3 dir = sf_rand_dir(s.x, s.y);
-	float radius = 0.5 + pow(s.z, 0.55) * 1.25;
-	vec3 p = dir * radius;
-	p.y *= 0.5;
-	float lump = sf_noise3(dir * 2.7 + vec3(seed * 3.0)) - 0.5;
-	p += sf_rand_dir(sf_hash11(s.z * 31.0 + seed), sf_hash11(s.x * 57.0 + 4.0 + seed)) * lump * 0.55;
-	return p;
+	float crease = sin(7.0 * dir.y + 3.0 * dir.x + 4.0 * dir.z);
+	float r = 0.45 + 0.91 * sqrt(s.z) + 0.14 * crease;
+	float birth = 1.0 - exp(-3.8 * time);
+	float ignition = 0.006 + 0.94 * smoothstep(0.12, 0.75, time);
+	k = vec2((0.54 + 0.68 * abs(crease)) * ignition, 0.97 - s.z * 0.86);
+	return dir * r * birth * vec3(1.0, 0.67, 1.0);
 }
 
-vec3 sf_form_galaxy(vec3 s, out float clump) {
-	float arm = floor(s.y * 2.0);
-	float radial = pow(s.x, 0.55);
-	// Density wave: the arms trail outward and open as they go.
-	float angle = arm * PI + radial * 2.9 + arm * 0.12;
-	float scatter = sf_hash11(s.z * 91.7 + seed) - 0.5;
-	angle += scatter * mix(0.20, 1.30, radial);
-	float radius = radial * 1.30 + (sf_hash11(s.z * 37.3 + 2.0 + seed) - 0.5) * mix(0.05, 0.16, radial);
-	float thick = (sf_hash11(s.z * 13.1 + 5.0 + seed) - 0.5) * mix(0.22, 0.08, radial);
-	vec3 p = vec3(cos(angle) * radius, thick, sin(angle) * radius);
-	// A little of the light fills a smooth exponential disk, so the arms sit in a haze.
-	if (s.z < 0.14) {
-		float disk_angle = sf_hash11(s.x * 71.0 + seed) * TAU;
-		float disk_radius = pow(sf_hash11(s.y * 53.0 + 3.0 + seed), 0.55) * 1.60;
-		float disk_thick = (sf_hash11(s.z * 23.0 + seed) - 0.5) * 0.055;
-		p = vec3(cos(disk_angle) * disk_radius, disk_thick, sin(disk_angle) * disk_radius);
-		clump = 0.10;
-		// A dense spherical bulge owns the centre.
-	} else if (s.z > 0.92) {
-		vec3 dir = sf_rand_dir(sf_hash11(s.x * 7.7 + seed), sf_hash11(s.y * 3.3 + 9.0 + seed));
-		p = dir * pow(sf_hash11(s.x * 11.3 + 4.0 + seed), 2.4) * 0.22;
-		p.y *= 0.55;
-		clump = 1.0;
+vec3 sf_form_galaxy(vec3 s, out vec2 k) {
+	float scatter = sf_hash12(s.xy * 42.0) + sf_hash12(s.yz * 83.0) - 1.0;
+	float r = 0.070 + pow(s.x, 0.68) * 1.31;
+	float angle = sf_arm_angle(r) + floor(s.y * 2.0) * PI;
+	float height = (fract(s.y * 2.0) - 0.5) * (0.035 + 0.065 * exp(-r * 4.0));
+	// Condense young blue stars and hydrogen clouds around shared birth sites.
+	// The gas layer has the same addresses but a larger, softer footprint.
+	if (s.z < 0.098) {
+		float association = floor(s.x * 76.0);
+		float id = seed + association;
+		float size = sf_hash11(id + 7.24);
+		r = 0.28 + 0.94 * sf_hash11(id + 2.83);
+		float phase = sf_arm_angle(r) + mod(association, 2.0) * PI;
+		angle = phase + (sf_hash11(id) - 0.59) * 1.19 + (s.y - 0.5) * (0.094 + 0.18 * size);
+		float dr = (fract(s.x * 76.0) - 0.5) * (0.021 + size * 0.12);
+		r += dr;
+		angle += dr * 2.56 / max(r, 0.32);
+		float shell = s.z / 0.098;
+		vec3 offset = sf_rand_dir(scatter * 0.5 + 0.5, s.z * 151.0);
+		float hot = sf_hash11(id + 4.83) > 0.62 ? 0.66 : 0.081;
+		k = vec2((0.66 + 1.35 * size) * (0.51 + 0.57 * shell), hot + 0.096 * scatter);
+		return vec3(r * cos(angle), 0.014, r * sin(angle)) + offset * (0.008 + 0.026 * shell);
+	} else if (s.z < 0.20) {
+		angle = s.y * TAU;
+		r *= 1.21;
+		height = scatter * 0.16;
+		k = vec2(0.21 + 0.14 * s.x, 0.07 + 0.36 * s.x);
+	} else if (s.z > 0.916) {
+		vec3 bulge = sf_rand_dir(s.x, s.y) * (0.009 + pow((s.z - 0.916) / 0.084, 1.46) * 0.35);
+		k = vec2(0.19 + 0.23 * smoothstep(0.0, 0.10, length(bulge)), 0.79 + 0.20 * s.y);
+		return bulge * vec3(1.0, 0.46, 1.0);
 	} else {
-		// Bright knots along the arms.
-		clump = clamp(sf_noise3(vec3(cos(angle) * 1.8, sin(angle) * 1.8, radius * 4.6)
-			+ vec3(seed * 5.0, seed * 2.0, 0.0)) * 1.8, 0.0, 1.0);
+		float feather = smoothstep(0.69, 0.74, s.z);
+		angle += scatter * (0.69 + 0.30 * r) - 0.60 * feather;
+		angle += 0.115 * sin(21.0 * r + 4.7 * floor(s.y * 2.0) + seed);
+		r += (sf_hash12(s.zy * 120.0) - 0.5) * 0.085;
+		vec2 arm = vec2(cos(angle), sin(angle)) * r;
+		vec3 medium = sf_dust_lanes(arm, r, seed);
+		float knots = smoothstep(0.31, 0.67, medium.x * 0.64 + medium.y * 0.36);
+		float edge = 1.0 - smoothstep(0.82, 1.36, r + medium.x * 0.12);
+		float tint = 0.03 + 0.24 * s.y + 0.27 * feather + 0.23 * knots;
+		k = vec2((0.51 + knots * 1.39) * (0.60 + 0.40 * edge), mix(0.92, tint, smoothstep(0.20, 0.51, r)));
+		k.x *= medium.z * smoothstep(0.075, 0.32, r);
 	}
-	return p;
+	k.x *= 1.0 - smoothstep(1.06, 1.64, r);
+	return vec3(cos(angle) * r, height, sin(angle) * r);
 }
 
-vec3 sf_form_nebula(vec3 s, out float clump) {
-	vec3 dir = sf_rand_dir(s.x, s.y);
-	float radius = 0.42 + sf_fbm3(dir * 2.4 + vec3(seed * 1.7)) * 0.78;
-	vec3 p = dir * radius;
-	p.y *= 0.55;
-	clump = sf_fbm3(p * 2.6 + vec3(seed + 5.0));
-	return p;
+// Two open lobes of a stellar wind. Ripples are a function of direction so the folds
+// remain attached to the shell as the camera moves through it.
+vec3 sf_form_nebula(vec3 s, out vec2 k) {
+	float t = s.x * 2.0 - 1.0;
+	float a = s.y * TAU;
+	float lobe = abs(t);
+	vec2 wave = vec2(cos(a), sin(a));
+	float fold = sf_fbm(wave * 2.6 + vec2(t * 1.7, seed + t * 3.0));
+	float rim = sf_lobe_radius(wave, t, seed, time);
+	float r = rim * (0.84 + 0.34 * fold) * (1.0 - 0.41 * pow(s.z, 4.0));
+	float lip = smoothstep(0.75, 0.94, lobe);
+	k = vec2((0.22 + 0.70 * fold + lip * 0.55) * (1.0 - s.z * 0.49), 0.09 + smoothstep(0.13, 0.98, lobe + (fold - 0.5) * 0.67) * 0.87);
+	return vec3(wave.x * r + 0.17 * sin(t * 3.7), t * (0.76 + (fold - 0.5) * 0.33), wave.y * r);
 }
 
-vec3 sf_form_helix(vec3 s, out float clump) {
+vec3 sf_form_helix(vec3 s, out vec2 k) {
+	float u = s.x;
 	float strand = floor(s.y * 2.0);
-	float axis = (s.z - 0.5) * 2.0;
-	float angle = axis * 4.2 + strand * PI;
-	float radius = 0.33 + (s.x - 0.5) * 0.05;
-	vec3 p = vec3(cos(angle) * radius, axis * 0.82, sin(angle) * radius);
-	// Base pairs bridge the two strands.
-	if (s.x > 0.9) {
-		float bridge = fract(s.z * 7.0);
-		float bridge_angle = axis * 4.2 + bridge * PI;
-		p = vec3(cos(bridge_angle) * radius, axis * 0.82, sin(bridge_angle) * radius);
+	float bridge = step(0.70, s.z);
+	float pair = (floor(s.x * 33.0) + 0.5) / 33.0;
+	u = mix(u, pair, bridge);
+	float axis = u * 2.0 - 1.0;
+	float a = axis * 6.8 + strand * PI;
+	float width = s.z < 0.50 ? 0.018 : 0.078;
+	float radius = 0.235 + (fract(s.y * 2.0) - 0.5) * width;
+	float spark = sf_gauss((s.x - pair) * 400.0);
+	k = vec2(0.60 + 0.52 * spark, mix(0.045, 0.85, strand));
+	if (bridge > 0.0) {
+		radius *= fract(s.y * 2.0);
+		k = vec2(0.22 + 0.45 * smoothstep(0.14, 0.21, radius), mix(0.34, k.y, radius * 4.0));
 	}
-	clump = 0.9;
-	return p;
+	return vec3(cos(a) * radius, axis * 1.08, sin(a) * radius);
 }
 
-vec3 sf_form_singularity(vec3 s, out float clump) {
-	float radius = mix(0.34, 1.0, pow(s.x, 1.6));
-	float angle = s.y * TAU + radius * 2.6;
-	float thick = (s.z - 0.5) * 0.018 / max(radius, 0.18);
-	vec3 p = vec3(cos(angle) * radius, thick, sin(angle) * radius);
-	// Polar jets: a thin share of the disk climbs the spin axis.
-	if (s.z > 0.965) {
-		float jet = (sf_hash11(s.x * 41.0 + seed) - 0.5) * 2.0;
-		float height = pow(abs(jet), 1.6) * 1.5;
-		float width = 0.02 + abs(jet) * 0.05;
-		p = vec3((s.y - 0.5) * width * 2.0, sign(jet) * height, (s.x - 0.5) * width * 2.0);
+// The disk is also the destination of every collapse. Orbit phase is periodic in
+// spin, and each radius has its own bounded density waves and inward drift.
+vec3 sf_form_singularity(vec3 s, out vec2 k) {
+	float r = 0.235 + pow(s.x, 1.42) * 1.02;
+	float a = s.y * TAU + 3.5 * r + 0.20 * sin(32.0 * r + time * 1.1);
+	float wave = sin(63.0 * r + a * 3.0 - time * 1.6);
+	float height = (s.z - 0.5) * (0.022 + 0.065 * r * r);
+	k = vec2((0.51 + 0.21 * wave) * (1.0 - smoothstep(0.65, 1.26, r)), 0.94 - 0.78 * smoothstep(0.42, 1.02, r));
+	if (s.z > 0.955) {
+		float h = 0.19 + s.x * 1.28;
+		height = h * sign(s.z - 0.9775);
+		a += h * 14.0 - time * 1.26;
+		r = (0.012 + 0.051 * h * h) * sf_hash12(s.xy * 79.0);
+		float surge = 0.67 + 0.33 * cos(h * 24.0 - time * 3.47);
+		k = vec2(0.36 * surge * (1.0 - smoothstep(0.36, 1.43, h)), 0.06 + 0.26 * h);
 	}
-	clump = 0.95;
-	return p;
+	return vec3(cos(a) * r, height, sin(a) * r);
 }
 
-// KNOT — a trefoil ribbon. The strand loops through itself, so the silhouette reads as topology
-// instead of a cloud: the one form with a recognisable outline from every angle.
-vec3 sf_form_knot(vec3 s, out float clump) {
+vec3 sf_form_knot(vec3 s, out vec2 k) {
 	float t = s.x * TAU;
-	// (2, 3) torus knot: two laps around the ring while the strand winds three times.
-	float ring = 0.60 + 0.26 * cos(3.0 * t);
-	float ring_slope = -0.78 * sin(3.0 * t);
-	vec3 spine = vec3(ring * cos(2.0 * t), 0.42 * sin(3.0 * t), ring * sin(2.0 * t));
-	// Analytic tangent, so the tube has a stable frame and does not pinch at the crossings.
-	vec3 tangent = normalize(vec3(
-		ring_slope * cos(2.0 * t) - 2.0 * ring * sin(2.0 * t),
-		1.26 * cos(3.0 * t),
-		ring_slope * sin(2.0 * t) + 2.0 * ring * cos(2.0 * t)));
-	vec3 reference = abs(tangent.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-	vec3 side = normalize(cross(tangent, reference));
-	vec3 up = cross(tangent, side);
-	// Thin, and thicker where the noise says so: a ribbon, not a pipe, so the crossings read.
-	float tube = 0.028 + 0.020 * sf_noise3(vec3(t * 2.3, t * 5.1, seed));
-	float arc = s.y * TAU;
-	vec3 p = spine + (side * cos(arc) + up * sin(arc)) * tube * (0.35 + 0.65 * sqrt(s.z));
-	clump = 0.60 + 0.40 * s.z;
+	// The trefoil's tangent and normal give a continuous frame even at crossings.
+	vec2 spine = vec2(sin(t) + 2.0 * sin(2.0 * t), cos(t) - 2.0 * cos(2.0 * t));
+	vec2 normal = normalize(vec2(sin(t) - 4.0 * sin(2.0 * t), cos(t) + 4.0 * cos(2.0 * t)));
+	float twist = 7.0 * t + floor(s.y * 7.0) * TAU / 7.0 - time * 0.47;
+	float filament = cos(twist) * 0.063 + (s.z - 0.5) * 0.013;
+	vec2 p = spine * 0.268 + normal * filament;
+	float altitude = 0.29 * sin(3.0 * t) + 0.053 * sin(twist);
+	float flare = pow(0.5 + 0.5 * cos(t * 3.0 - time * 1.16), 6.0);
+	k = vec2(0.55 + flare * 0.57 + altitude * 0.78, 0.29 + 0.25 * sin(t * 3.0) + 0.39 * flare);
+	return vec3(p.x, altitude, p.y);
+}
+
+vec3 sf_form_lattice(vec3 s, out vec2 k) {
+	// Four equatorial, four upper and four lower edges per octahedron.
+	float side = floor(s.y * 4.0);
+	float edge = floor(s.z * 3.0);
+	float angle = side * PI * 0.5;
+	vec3 a = vec3(cos(angle), 0.0, sin(angle));
+	vec3 b = edge < 1.0 ? vec3(-a.z, 0.0, a.x) : vec3(0.0, edge < 2.0 ? 1.0 : -1.0, 0.0);
+	bool inner = fract(s.y * 4.0) < 0.21;
+	float along = s.x;
+	float tip = pow(abs(2.0 * along - 1.0), 12.0);
+	float runner = sf_gauss((along - fract(time * 0.24 + side * 0.38 + edge * 0.31)) * 27.0);
+	vec3 p = mix(a, b, along);
+	if (inner) {
+		p = sf_rot_y(p * 0.48, 0.75 - time * 0.34);
+	}
+	float rail = (floor(fract(s.z * 3.0) * 3.0) - 1.0) * (1.0 - tip);
+	p += normalize(cross(a, b)) * rail * 0.027;
+	k = vec2(0.56 + 0.52 * tip + 0.46 * runner, inner ? 0.83 : 0.04 + 0.35 * along + 0.47 * runner);
+	return p * 0.85;
+}
+
+float sf_penumbra(vec3 p, vec4 body) {
+	vec3 radial = normalize(body.xyz);
+	vec3 ray = p - body.xyz;
+	float distance_out = dot(ray, radial);
+	float footprint = length(ray - radial * distance_out);
+	float penumbra = 0.008 + max(0.0, distance_out) * 0.22;
+	float shade = 1.0 - smoothstep(body.w - penumbra, body.w + penumbra, footprint);
+	return 1.0 - shade * 0.91 * smoothstep(0.0, 0.06, distance_out);
+}
+
+vec3 sf_form_ring(vec3 s, out vec2 k) {
+	float band = floor(s.z * 3.0);
+	float inner = band < 1.0 ? 0.354 : (band < 2.0 ? 0.619 : 0.885);
+	float width = band < 1.0 ? 0.169 : (band < 2.0 ? 0.189 : 0.292);
+	float r = inner + width * s.x;
+	float a = s.y * TAU + band * spin;
+	float groove = 0.58 + 0.42 * cos(s.x * 46.0 + 1.5 * sin(22.0 * s.x));
+	float rim = sf_gauss((s.x - 0.94) * 55.0);
+	float h = (fract(s.z * 3.0) - 0.5) * 0.019;
+	k = vec2(0.29 + 0.50 * groove + rim * 0.82, 0.96 - band * 0.40 - 0.14 * s.x);
+	vec4 inner_body = sf_planet(true, time);
+	vec4 outer_body = sf_planet(false, time);
+	if (s.z > 0.971) {
+		// Each planet sweeps a crescent of fine dust into its wake.
+		bool first = s.z > 0.984;
+		vec4 body = first ? inner_body : outer_body;
+		float tail = 0.06 + 0.66 * s.x;
+		vec3 dust = sf_rand_dir(s.y, fract(s.z * 272.0)) * body.w * (0.22 + 0.53 * s.x);
+		k = vec2(0.81 * (1.0 - s.x), first ? 0.12 : 0.86);
+		return sf_rot_y(body.xyz + dust, -tail);
+	}
+	vec3 p = vec3(cos(a) * r, h, sin(a) * r);
+	k.x *= sf_penumbra(p, inner_body) * sf_penumbra(p, outer_body);
 	return p;
 }
 
-// LATTICE — a cut crystal. Stars are strung along the edges of an octahedron, with a second,
-// smaller shell inside it: the diamond silhouette is unmistakable, and hard edges are the
-// opposite of every organic form.
-vec3 sf_form_lattice(vec3 s, out float clump) {
-	float span = 0.70;
-	float shell = s.z < 0.16 ? 0.46 : 1.0;
-	// An octahedron has twelve edges, each joining two different axes with either sign.
-	float axis_a = min(floor(s.x * 3.0), 2.0);
-	float axis_b = mod(axis_a + 1.0 + floor(sf_hash11(s.z * 19.7 + seed) * 2.0), 3.0);
-	vec3 corner_a = vec3(0.0);
-	vec3 corner_b = vec3(0.0);
-	if (axis_a < 0.5) {
-		corner_a.x = 1.0;
-	} else if (axis_a < 1.5) {
-		corner_a.y = 1.0;
+// The lengths of the G arc, bar, A legs, crossbar and I set their sample shares.
+// Uniform arc length avoids the bright gaps caused by retessellating each stroke.
+vec2 sf_gai_stroke(vec3 s) {
+	vec2 p;
+	float u = s.x;
+	if (s.y < 0.452) {
+		if (s.y < 0.353) {
+			float a = 0.62 + u * 5.21;
+			p = vec2(cos(a), sin(a)) * 0.389;
+		} else if (s.y < 0.387) {
+			p = mix(vec2(0.35, -0.171), vec2(0.385, 0.0), u);
+		} else {
+			p = vec2(mix(0.04, 0.385, u), 0.0);
+		}
+		p.x -= 0.54;
+	} else if (s.y < 0.852) {
+		p = s.y < 0.784 ? mix(vec2(s.y < 0.618 ? -0.35 : 0.35, -0.39), vec2(0.0, 0.39), u)
+			: vec2(mix(-0.211, 0.211, u), -0.10);
+		p.x += 0.30;
 	} else {
-		corner_a.z = 1.0;
+		p = vec2(0.91, mix(-0.39, 0.39, u));
 	}
-	if (axis_b < 0.5) {
-		corner_b.x = 1.0;
-	} else if (axis_b < 1.5) {
-		corner_b.y = 1.0;
-	} else {
-		corner_b.z = 1.0;
-	}
-	corner_a *= (s.y < 0.5 ? -1.0 : 1.0) * span * shell;
-	corner_b *= (sf_hash11(s.y * 47.1 + 2.0 + seed) < 0.5 ? -1.0 : 1.0) * span * shell;
-	float along = fract(s.x * 7.0 + seed);
-	vec3 p = mix(corner_a, corner_b, along);
-	// A deterministic offset keeps the edges from looking drawn with a ruler, and the facets read
-	// as broken crystal instead of a wireframe.
-	p += sf_rand_dir(sf_hash11(s.z * 17.0 + seed), sf_hash11(s.y * 29.0 + 5.0 + seed)) * 0.018;
-	// The corners where the edges meet carry the light; the middles stay dim so the cage reads.
-	clump = mix(0.38, 1.0, smoothstep(0.72, 1.0, abs(along * 2.0 - 1.0)));
 	return p;
 }
 
-// RING — a ringed star: a small dense core inside three razor-thin bands with clean lanes between
-// them. The only form whose structure is gaps, and the sharpest silhouette in the set.
-vec3 sf_form_ring(vec3 s, out float clump) {
-	// The star the bands orbit: dense, warm, and small enough to stay a point of light.
-	if (s.z < 0.06) {
-		vec3 core = sf_rand_dir(s.x, s.y) * pow(s.z / 0.06, 0.55) * 0.11;
-		core.y *= 0.92;
-		clump = 1.0;
-		return core;
+vec3 sf_gai_point(vec3 s, float scale, out vec2 k) {
+	vec2 p = sf_gai_stroke(s);
+	float phase = p.x * 3.0 - p.y * 2.0 - time * 0.84;
+	float glint = pow(0.5 + 0.5 * cos(phase), 9.0);
+	float w = 0.024 + 0.020 * glint;
+	vec3 jitter = sf_rand_dir(fract(s.z * 26.5), sf_hash12(s.xy * 64.0)) * w;
+	k = vec2(0.65 + 0.51 * glint, 0.05 + 0.42 * s.y + 0.48 * glint);
+	return (vec3(p, sin(phase) * 0.025) + jitter) * scale;
+}
+
+vec3 sf_form_logo(vec3 s, out vec2 k) {
+	if (s.z > 0.77) {
+		k = vec2(0.19, 0.08 + s.x * 0.56);
+		return sf_rand_dir(s.x, s.y) * vec3(1.5, 0.83, 0.72) * (0.54 + fract(s.z * 14.0) * 0.57);
 	}
-	// Three bands, each with air between it and the next: the gaps are the shape.
-	float band = floor(sf_hash11(s.z * 61.0 + seed) * 3.0);
-	float radius = mix(0.40, 0.53, s.x);
-	if (band > 0.5) {
-		radius = mix(0.58, 0.68, s.x);
+	return sf_gai_point(s, 1.0, k);
+}
+
+vec3 sf_form_emblem(vec3 s, out vec2 k) {
+	if (s.z < 0.46) {
+		return sf_gai_point(s, 0.58, k);
 	}
-	if (band > 1.5) {
-		radius = mix(0.74, 0.92, s.x);
+	float a = TAU * s.x;
+	bool outer = s.z > 0.73;
+	float r = (outer ? 0.82 : 0.70) + (s.y - 0.5) * (outer ? 0.007 : 0.017);
+	float flare = pow(0.5 + 0.5 * cos(a * 2.0 + time * (outer ? 0.42 : -0.65)), 11.0);
+	float tick = smoothstep(0.92, 0.98, cos(a * 72.0));
+	if (outer && s.z > 0.88) {
+		r -= 0.05 * tick * fract(s.z * 8.0);
 	}
-	float angle = s.y * TAU;
-	float thin = (fract(s.z * 7.31) - 0.5) * 0.018;
-	vec3 p = vec3(cos(angle) * radius, thin, sin(angle) * radius);
-	p += sf_rand_dir(sf_hash11(s.x * 13.0 + seed), sf_hash11(s.y * 31.0 + seed)) * 0.008;
-	// The inner bands are hot, the outer one is cold dust.
-	clump = mix(0.90, 0.30, smoothstep(0.40, 0.92, radius));
+	k = vec2(0.41 + 0.53 * flare + tick * 0.18, outer ? 0.86 : 0.12 + flare * 0.33);
+	return vec3(cos(a) * r, sin(a) * r, 0.028 * sin(a * 3.0 + time * 0.62));
+}
+
+// During a direct morph, each star leaves the old form at its own time.
+// Scale the outgoing weights together so their relative distribution survives.
+float sf_share(int slot, vec2 shares) {
+	return slot == target_form ? shares.x : form_weights[slot] * shares.y;
+}
+
+vec3 sf_shape(vec3 s, vec2 shares, out vec2 light) {
+	vec3 p = vec3(0.0);
+	light = vec2(0.0);
+	vec2 k;
+	float weight;
+	if (form_weights[0] > 0.0) {
+		weight = sf_share(0, shares);
+		p += sf_form_dust(s, k) * weight;
+		light += k * weight;
+	}
+	if (form_weights[1] > 0.0) {
+		weight = sf_share(1, shares);
+		p += sf_form_galaxy(s, k) * weight;
+		light += k * weight;
+	}
+	if (form_weights[2] > 0.0) {
+		weight = sf_share(2, shares);
+		p += sf_form_nebula(s, k) * weight;
+		light += k * weight;
+	}
+	if (form_weights[3] > 0.0) {
+		weight = sf_share(3, shares);
+		p += sf_form_helix(s, k) * weight;
+		light += k * weight;
+	}
+	if (form_weights[4] > 0.0) {
+		weight = sf_share(4, shares);
+		p += sf_form_singularity(s, k) * weight;
+		light += k * weight;
+	}
+	if (form_weights[5] > 0.0) {
+		weight = sf_share(5, shares);
+		p += sf_form_knot(s, k) * weight;
+		light += k * weight;
+	}
+	if (form_weights[6] > 0.0) {
+		weight = sf_share(6, shares);
+		p += sf_form_lattice(s, k) * weight;
+		light += k * weight;
+	}
+	if (form_weights[7] > 0.0) {
+		weight = sf_share(7, shares);
+		p += sf_form_ring(s, k) * weight;
+		light += k * weight;
+	}
+	// Only rotate the orbital contribution. Applying a fractional rotation to the
+	// blended point would jump when spin wraps and shear the wordmark in a morph.
+	float signboard = max(form_weights[8], form_weights[9]);
+	p = sf_rot_y(p, spin);
+	vec3 mark = vec3(0.0);
+	if (form_weights[8] > 0.0) {
+		weight = sf_share(8, shares);
+		mark += sf_form_logo(s, k) * weight;
+		light += k * weight;
+	}
+	if (form_weights[9] > 0.0) {
+		weight = sf_share(9, shares);
+		mark += sf_form_emblem(s, k) * weight;
+		light += k * weight;
+	}
+	p += sf_rot_y(mark, 0.075 * sin(time * 0.53 + seed));
+	p.y += sin(time * 0.65) * 0.008 * (1.0 - signboard);
 	return p;
 }
 
-// ---------------------------------------------------------------- GAI letterforms
-
-// One point on one stroke of the GAI letterforms. LOGO (the wordmark) and EMBLEM (the badge) share
-// this, so the brand is written down once: letters are 0.84 tall and centred on the origin.
-vec2 sf_gai_stroke(float letter, float pick, float along) {
-	if (letter < 0.5) {
-		if (pick < 0.857) {
-			// G: a ring open only on the right, so it does not read as a C, plus the bar into the gap.
-			float angle = 0.52 + along * 5.24;
-			return vec2(cos(angle), sin(angle)) * 0.40;
-		}
-		return mix(vec2(0.05, 0.0), vec2(0.40, 0.0), along);
-	}
-	if (letter < 1.5) {
-		if (pick < 0.41) {
-			return mix(vec2(-0.36, -0.42), vec2(0.0, 0.42), along);
-		}
-		if (pick < 0.83) {
-			return mix(vec2(0.36, -0.42), vec2(0.0, 0.42), along);
-		}
-		return mix(vec2(-0.19, -0.12), vec2(0.19, -0.12), along);
-	}
-	return mix(vec2(0.0, -0.42), vec2(0.0, 0.42), along);
+float sf_weave_delay(float index, float lane, float jitter) {
+	return 0.55 * (0.79 * index + 0.13 * jitter + 0.016 * lane);
 }
 
-// Which letter a star belongs to. The shares follow the stroke lengths (G 2.27, A 2.21, I 0.84), so
-// the single stroke of the I is not three times as dense as the A beside it.
-float sf_gai_letter(float pick) {
-	if (pick > 0.843) {
-		return 2.0;
-	}
-	return pick > 0.427 ? 1.0 : 0.0;
+// Staggered streams arc out of the old figure and land in the new one.
+// The offset and its first derivative vanish at both ends of each flight.
+vec3 sf_weave(vec3 p, float phase, float lane) {
+	float lift = sin(PI * phase);
+	float heading = lane * 2.40 + phase * 2.62;
+	vec3 arc = vec3(cos(heading), sin(lane + phase * 3.8) * 0.74, sin(heading));
+	return p + (0.46 + 0.047 * lane) * lift * lift * arc;
 }
 
-// One star of the mark: the stroke it sits on, the stroke's weight, and the letter's place in the
-// line (G at -0.52, A at 0.28, I at 0.90 before the scale). [param scale] makes the same letters a
-// wordmark at 1.0 or a badge at 0.58.
-vec3 sf_gai_point(vec3 s, float scale) {
-	float letter = sf_gai_letter(s.x);
-	float pick = fract(s.z * 4.7 + seed * 0.19);
-	float along = fract(s.y * 3.7 + seed * 0.31);
-	vec2 local = sf_gai_stroke(letter, pick, along);
-	// Stroke weight: a disc of jitter, so the line has body without a second uniform.
-	local += sf_rand_dir(sf_hash11(s.z * 71.0 + seed), sf_hash11(s.y * 23.0 + 4.0 + seed)).xy * 0.034;
-	float center_x = letter < 0.5 ? -0.52 : (letter < 1.5 ? 0.28 : 0.90);
-	float depth = (sf_hash11(s.x * 31.0 + seed) - 0.5) * 0.09;
-	return vec3(local.x + center_x, local.y, depth) * scale;
+// Move each orbit through the disk at a different time. A tangential approach
+// preserves angular momentum even where the source and destination lie opposite.
+vec3 sf_infall(vec3 source, vec3 disk, float lag, float depth, out float fraction) {
+	float u = smoothstep(0.025 + 0.28 * lag, 0.78 + 0.20 * lag, depth);
+	float orbit = length(source.xz);
+	float angle = (1.12 + 1.81 / (0.43 + orbit)) * u;
+	vec3 arriving = sf_rot_y(source, angle);
+	arriving.y *= 1.0 - 0.92 * u;
+	arriving.xz *= 1.0 - 0.69 * u;
+	float join = smoothstep(0.34, 1.0, u);
+	fraction = u;
+	return mix(arriving, sf_rot_y(disk, -2.7 * (1.0 - u)), join);
 }
 
-// LOGO — the GAI wordmark. The letters stand in a plane that faces the camera, so the name reads as
-// a signboard in space instead of as another cloud. A tenth of the stars are the haze behind it,
-// which is what keeps the letters floating rather than pasted on.
-vec3 sf_form_logo(vec3 s, out float clump) {
-	if (s.y > 0.88) {
-		// Haze: a wide, soft field behind the mark, dim enough to stay out of the letters' way.
-		clump = 0.12;
-		return vec3((s.x - 0.5) * 2.6, (s.z - 0.5) * 1.7, (fract(s.x * 7.7 + seed) - 0.5) * 0.8);
-	}
-	clump = 0.95;
-	return sf_gai_point(s, 1.0);
+// Concentric ejecta leave on ballistic arcs. On the return, a staggered turn
+// around the orbital axis draws the next form from the inside out.
+vec3 sf_flight(vec3 destination, vec3 away, float speed, float lag, float age, out float flying) {
+	float opening = smoothstep(0.039, 0.225, age);
+	float returning = smoothstep(0.91 + lag * 0.7, 2.53 + 0.86 * lag, age);
+	float radius = 0.114 + speed * (1.0 - exp(-age * 2.0));
+	vec3 point = away * radius;
+	point = sf_rot_y(point, returning * (1.58 + 0.79 * lag));
+	point.y *= 1.0 - 0.57 * returning;
+	float lift = sin(PI * returning);
+	vec3 forming = sf_rot_y(destination, -1.89 * (1.0 - returning));
+	forming *= 1.0 + 0.11 * lift;
+	flying = opening * (1.0 - returning);
+	return destination * (1.0 - smoothstep(0.0, 0.166, age)) + mix(point, forming, returning) * opening;
 }
 
-// EMBLEM — the app icon. The same wordmark at 58% inside two thin orbital rings, so the name reads
-// as a badge floating in space: the form to land on when the app wants to sign the frame.
-vec3 sf_form_emblem(vec3 s, out float clump) {
-	if (s.y > 0.88) {
-		// Halo behind the badge, dimmer than the wordmark's so the rings stay crisp.
-		clump = 0.10;
-		return vec3((s.x - 0.5) * 2.1, (s.z - 0.5) * 2.1, (fract(s.x * 5.3 + seed) - 0.5) * 0.6);
+// Sample positions at both ends of a short shutter interval. The projected
+// difference follows the flow across the screen, including its return journey.
+vec3 sf_motion(vec3 p, vec3 s, vec3 randoms, inout vec2 light, out vec3 past) {
+	float lag = 0.56 * s.x + 0.44 * randoms.z;
+	float age = blast_age;
+	past = p;
+	if (collapse > 0.001 || age < 0.32) {
+		vec2 disk_light;
+		vec3 disk = sf_rot_y(sf_form_singularity(s, disk_light), spin);
+		float amount = age < 0.32 ? 1.0 : collapse;
+		float previous = max(0.0, 1.0 - (1.0 - amount) * 1.09);
+		float transit;
+		past = sf_infall(p, disk, lag, previous, transit);
+		p = sf_infall(p, disk, lag, amount, transit);
+		light = mix(light, disk_light, transit);
+		light.x += 0.46 * sin(PI * transit);
 	}
-	if (s.y > 0.58) {
-		// Two thin rings. The inner one is warm like the letters, the outer one is the thin accent
-		// line an icon frame needs.
-		bool inner = sf_hash11(s.z * 13.0 + seed) < 0.5;
-		float radius = (inner ? 0.70 : 0.82) + (fract(s.z * 5.3 + seed) - 0.5) * 0.006;
-		float angle = s.x * TAU + radius * 4.0;
-		clump = inner ? 0.88 : 0.48;
-		return vec3(cos(angle) * radius, sin(angle) * radius, (fract(s.y * 7.7 + seed) - 0.5) * 0.08);
+	if (age < 3.44) {
+		vec3 away = sf_rand_dir(randoms.x, randoms.y);
+		float crest = 0.5 + 0.5 * sin(13.4 * away.y + 7.2 * away.x + 3.0 * away.z + seed);
+		float speed = (0.63 + 1.52 * pow(s.z, 0.58)) * (0.86 + 0.28 * crest);
+		float flying;
+		past = sf_flight(past, away, speed, lag, max(0.0, age - 0.044), flying);
+		p = sf_flight(p, away, speed, lag, age, flying);
+		float heat = 0.05 + 0.82 * s.z + 0.08 * crest;
+		light = mix(light, vec2(0.50 + 0.88 * crest, heat), flying);
 	}
-	clump = 0.90;
-	return sf_gai_point(s, 0.58);
+	past *= 1.0 - finale;
+	return p * (1.0 - finale);
 }
 
-// ---------------------------------------------------------------- vertex
+vec2 sf_vortex(vec2 screen, out float push) {
+	vec2 d = (screen - pointer) / max(pointer_radius, 1.0);
+	push = pointer_strength * exp(-dot(d, d) * 1.6);
+	return screen + (d * 0.35 + vec2(-d.y, d.x) * 0.65) * push * pointer_radius;
+}
+
+#include "res://agent/views/visuals/stellar_field/sf_trails.gdshaderinc"
 
 void vertex() {
-	float id = floor(float(INSTANCE_ID) + 1.0);
-	float r0 = sf_hash11(id * 0.731 + seed * 13.13);
-	float r1 = sf_hash11(id * 1.913 + seed * 7.71 + 3.1);
-	float r2 = sf_hash11(id * 3.377 + seed * 2.31 + 8.4);
-	float r3 = sf_hash11(id * 5.117 + seed * 5.13 + 1.9);
-	float r4 = sf_hash11(id * 7.733 + seed * 9.37 + 6.2);
-	vec3 s = vec3(r0, r1, r2);
-
-	float clump = 0.7;
-	vec3 p = vec3(0.0);
-	if (layer == 3) {
-		// Foreground dust lives next to the lens and drifts very slowly.
-		float depth = 1.10 + r0 * 2.10;
-		float drift = time * 0.05;
-		p = cam_pos + cam_forward * depth
-			+ cam_right * ((r1 - 0.5) * 2.4 + drift)
-			+ cam_up * ((r2 - 0.5) * 1.6 + sin(time * 0.21 + r3 * 9.0) * 0.05);
-		clump = 0.5 + r3 * 0.5;
+	if (layer == 4) {
+		vec3 trail_color;
+		float trail_power;
+		float head;
+		VERTEX = sf_trail_vertex(float(INSTANCE_ID), UV, trail_color, trail_power, head);
+		v_tint = trail_color;
+		v_intensity = trail_power;
+		v_streak = 0.0;
+		v_beacon = head;
 	} else {
-		float weight_sum = 0.0;
-		float c = 0.0;
-		if (form_weights[0] > 0.002) {
-			sf_add_form(p, c, weight_sum, sf_form_dust(s), 0.62, form_weights[0]);
-		}
-		if (form_weights[1] > 0.002) {
-			float k = 0.0;
-			vec3 q = sf_form_galaxy(s, k);
-			sf_add_form(p, c, weight_sum, q, k, form_weights[1]);
-		}
-		if (form_weights[2] > 0.002) {
-			float k = 0.0;
-			vec3 q = sf_form_nebula(s, k);
-			sf_add_form(p, c, weight_sum, q, k, form_weights[2]);
-		}
-		if (form_weights[3] > 0.002) {
-			float k = 0.0;
-			vec3 q = sf_form_helix(s, k);
-			sf_add_form(p, c, weight_sum, q, k, form_weights[3]);
-		}
-		if (form_weights[4] > 0.002) {
-			float k = 0.0;
-			vec3 q = sf_form_singularity(s, k);
-			sf_add_form(p, c, weight_sum, q, k, form_weights[4]);
-		}
-		if (form_weights[5] > 0.002) {
-			float k = 0.0;
-			vec3 q = sf_form_knot(s, k);
-			sf_add_form(p, c, weight_sum, q, k, form_weights[5]);
-		}
-		if (form_weights[6] > 0.002) {
-			float k = 0.0;
-			vec3 q = sf_form_lattice(s, k);
-			sf_add_form(p, c, weight_sum, q, k, form_weights[6]);
-		}
-		if (form_weights[7] > 0.002) {
-			float k = 0.0;
-			vec3 q = sf_form_ring(s, k);
-			sf_add_form(p, c, weight_sum, q, k, form_weights[7]);
-		}
-		if (form_weights[8] > 0.002) {
-			float k = 0.0;
-			vec3 q = sf_form_logo(s, k);
-			sf_add_form(p, c, weight_sum, q, k, form_weights[8]);
-		}
-		if (form_weights[9] > 0.002) {
-			float k = 0.0;
-			vec3 q = sf_form_emblem(s, k);
-			sf_add_form(p, c, weight_sum, q, k, form_weights[9]);
-		}
-		clump = c / max(weight_sum, 0.001);
+		// Split the instance number before hashing so even the last 4K stars have
+		// independent random coordinates on a single-precision GPU.
+		float id = float(INSTANCE_ID);
+		vec2 key = vec2(mod(id, 256.0), floor(id / 256.0)) + vec2(seed, float(layer) * 34.83);
+		vec3 s = vec3(sf_hash12(key), sf_hash12(key + 7.77), sf_hash12(key + 19.56));
+		vec3 randoms = vec3(sf_hash12(key + 56.7), sf_hash12(key + 12.34), sf_hash12(key + 91.4));
+		float magnitude = sf_hash12(key + 109.22);
+		float scale = min(resolution.x, resolution.y) / 810.0;
+		vec2 velocity = vec2(0.0);
+		float beacon = 0.0;
+		float size_px;
+		vec2 screen;
+		float power;
+		float temp;
+		float heat = 0.0;
+		float perspective = 1.0;
+		float focus = 1.0;
 
-		// Differential rotation: the inner orbits run laps around the rim. The two brand forms are
-		// signboards, though: the full rotation would turn the letters edge-on within seconds, so
-		// they sway on the spot instead and only join the spin as the morph hands the cloud on.
-		float radius = length(p.xz);
-		float signboard = clamp(max(form_weights[8], form_weights[9]), 0.0, 1.0);
-		p = sf_rot_y(p, spin * (0.45 + 0.95 / (0.35 + radius)) * (1.0 - signboard));
-		if (signboard > 0.002) {
-			p = sf_rot_y(p, sin(time * 0.5 + seed) * 0.15 * signboard);
+		if (layer == 3) {
+			// Recycle outside the visible rectangle. The near layer never drifts empty.
+			vec2 drift = vec2(time * (0.003 + s.z * 0.006), 0.024 * sin(time * 0.23 + randoms.x * TAU));
+			vec2 parallax = cam_forward.xy * (0.075 + 0.08 * s.z);
+			screen = (fract(s.xy + drift + parallax) * 1.36 - 0.18) * resolution;
+			size_px = (1.7 + 13.2 * pow(randoms.y, 3.4)) * scale;
+			temp = 0.10 + 0.86 * randoms.x;
+			power = (0.012 + 0.052 * magnitude) * (1.0 - 0.70 * randoms.y);
+		} else {
+			vec2 light;
+			float progress = form_weights[target_form];
+			vec2 shares = vec2(progress, 1.0);
+			float lane = floor(s.z * 6.0);
+			float lag = sf_weave_delay(s.x, lane, randoms.z);
+			if (weave) {
+				shares.x = smoothstep(lag, lag + 0.45, progress);
+				shares.y = (1.0 - shares.x) / max(0.0001, 1.0 - progress);
+			}
+			vec3 p = sf_shape(s, shares, light);
+			vec3 offset = sf_rand_dir(randoms.x, randoms.z);
+			float grain = 0.0025 + 0.018 * pow(randoms.y, 4.0);
+			if (layer == 2) {
+				grain += 0.018 + 0.043 * randoms.z;
+			}
+			float scatter = weave ? 0.046 * randoms.y : 0.044 + 0.13 * randoms.y;
+			p += offset * (grain + morph_energy * scatter);
+			vec3 past;
+			p = sf_motion(p, s, randoms, light, past);
+			if (weave) {
+				float previous = smoothstep(lag, lag + 0.45, progress - 0.031);
+				past = sf_weave(past, previous, lane);
+				p = sf_weave(p, shares.x, lane);
+				// No residual flash when this path rejoins the stationary star.
+				float leading = sf_gauss((shares.x - 0.81) * 8.0) * (1.0 - smoothstep(0.82, 1.0, shares.x));
+				light.x += 0.65 * leading;
+				light.y = mix(light.y, 0.90, 0.68 * leading);
+			}
+
+			vec3 d = p - cam_pos;
+			float depth = max(dot(d, cam_forward), 0.25);
+			perspective = length(cam_pos) / depth;
+			float atten = focal / depth;
+			screen = center + vec2(dot(d, cam_right), -dot(d, cam_up)) * atten;
+			if (layer == 1 && magnitude > 0.75) {
+				vec3 prior = past - cam_pos;
+				float previous_depth = max(dot(prior, cam_forward), 0.25);
+				vec2 start = center + vec2(dot(prior, cam_right), -dot(prior, cam_up)) * (focal / previous_depth);
+				velocity = (screen - start) * smoothstep(0.75, 0.95, magnitude) * (0.33 + 0.49 * randoms.z);
+			}
+			float depth_light = mix(0.42, 1.12, smoothstep(0.72, 1.26, perspective));
+			// The disk is thin in world Y. Foreground stars pierce the dust, while
+			// distant ones look through most of the integrated column of gas.
+			if (volume_active) {
+				float column = sf_volume_sample(volume_texture, screen / resolution).a;
+				float behind = 1.0 - smoothstep(-0.55, 0.48, perspective - 1.0);
+				behind = mix(behind, 1.0 - smoothstep(-0.055, 0.056, p.y), form_weights[1]);
+				depth_light *= 1.0 - column * (0.16 + 0.81 * behind);
+			}
+			float twinkle = 0.89 + 0.11 * sin(time * (0.72 + s.z) + randoms.y * TAU);
+			float crest = sf_gauss((length(p) - pulse.x) * 9.0) * pulse.z;
+			temp = clamp(light.y + (randoms.x - 0.5) * 0.22, 0.0, 1.0);
+			temp = mix(temp, pulse.y, 0.27 * crest);
+			float lum = light.x * depth_light * twinkle * (1.0 + 0.77 * crest);
+			if (layer == 2) {
+				size_px = (0.030 + 0.047 * randoms.y) * atten;
+				power = lum * (0.006 + magnitude * 0.020) * density_gain;
+			} else {
+				beacon = smoothstep(0.992, 1.0, magnitude) * smoothstep(0.19, 0.90, light.x);
+				float bright = magnitude * magnitude * magnitude;
+				float blur = smoothstep(0.25, 0.69, abs(perspective - 1.0));
+				// Split the extra flux across area and brightness to avoid blown highlights.
+				float flux = sqrt(density_gain);
+				size_px = (0.43 + 0.67 * bright + 0.48 * beacon) * scale * perspective * sqrt(flux);
+				focus = max(size_px, 0.12) / max(size_px, 0.58);
+				size_px = max(size_px, 0.58) * (1.0 + blur * 1.25);
+				power = lum * (0.055 + 0.51 * bright + beacon * 0.54) * flux * focus * focus / (1.0 + blur * 1.7);
+				heat = 0.07 + 0.25 * bright + beacon * 0.18;
+			}
 		}
 
-		// Structure: a static per-particle offset so the cloud has grain, not noise.
-		p += sf_rand_dir(r3, r4) * turbulence * 0.075;
+		// Continuous vortex with a quiet centre. A particle exactly at the pointer
+		// has zero displacement, so crossing the centre cannot flip its direction.
+		float push;
+		screen = sf_vortex(screen, push);
+		heat += 0.32 * push;
 
-		// A morph smears the cloud before it settles into the next form.
-		if (morph_energy > 0.002) {
-			p += sf_rand_dir(r4, r1) * morph_energy * (0.10 + 0.55 * r2);
+		vec2 corner = UV * 2.0 - 1.0;
+		float extent = layer == 1 ? 2.75 + 10.0 * beacon : 1.0;
+		vec2 quad = corner * size_px * extent;
+		float speed = length(velocity);
+		float streak = 0.0;
+		if (speed > 0.035) {
+			vec2 axis = velocity / speed;
+			float extent_px = min(speed, scale * (15.0 + 31.0 * pow(randoms.z, 7.0)));
+			streak = extent_px / size_px;
+			quad.x -= (1.0 - UV.x) * extent_px;
+			quad = quad.x * axis + quad.y * vec2(-axis.y, axis.x);
+			power /= 1.0 + 0.28 * sqrt(streak);
 		}
+		VERTEX = screen + quad;
+		v_intensity = power * (0.42 + 0.80 * energy) * (1.0 - smoothstep(0.10, 0.94, finale));
+		v_tint = sf_star_tint(temp, min(heat, 0.95));
+		v_beacon = beacon;
+		v_streak = streak;
 	}
-
-	// Collapse: matter spirals in, flattens into a disk and shears with radius.
-	float c = clamp(collapse, 0.0, 1.0);
-	if (c > 0.002) {
-		float radius = length(p.xz);
-		p.xz *= mix(1.0, 0.32, c);
-		p.y *= mix(1.0, 0.26, c);
-		p = sf_rot_y(p, c * c * 9.0 / (0.45 + radius));
-	}
-
-	// Detonation: a radial impulse that decays back into the form targets.
-	if (blast > 0.002) {
-		vec3 away = normalize(p + vec3(0.0001, 0.0001, 0.0001));
-		p += away * blast * (0.30 + 1.35 * r4);
-	}
-
-	vec3 d = p - cam_pos;
-	vec3 view = vec3(dot(d, cam_right), dot(d, cam_up), dot(d, cam_forward));
-	float depth = max(view.z, 0.05);
-	float atten = focal / depth;
-	vec2 screen = center + vec2(view.x, -view.y) * atten;
-
-	// Pointer: the reticle pushes matter aside and swirls it.
-	if (pointer_strength > 0.002) {
-		vec2 away = screen - pointer;
-		float distance2 = max(length(away), 0.001);
-		float falloff = exp(-(distance2 * distance2) / (pointer_radius * pointer_radius));
-		vec2 push = away / distance2;
-		screen += (push * 0.7 + vec2(-push.y, push.x) * 0.5) * falloff * pointer_strength * pointer_radius * 0.85;
-	}
-
-	// Brightness: many faint stars, a few brilliant ones, plus the arm clumps.
-	float lum = mix(0.011, 0.28, pow(r3, 3.0)) * mix(0.28, 2.0, clump);
-	float heat = c * 0.85 + blast * 0.5;
-	float size_world = 0.0030 + pow(r4, 2.6) * 0.0060;
-	float soft = 0.0;
-	float spike = 0.0;
-	vec3 tint = sf_star_tint(r4, heat);
-
-	if (layer == 2) {
-		// Gas: large, dim, and cold except where the collapse heats it.
-		size_world = 0.018 + r4 * 0.040;
-		lum = mix(0.0016, 0.008, pow(r3, 1.6)) * mix(0.30, 1.5, clump);
-		soft = 0.85;
-#ifdef SF_INK
-		tint = mix(vec3(0.11, 0.19, 0.43), vec3(0.19, 0.15, 0.37), r4);
-		tint = mix(tint, vec3(0.40, 0.16, 0.08), heat * 0.8);
-#else
-		tint = mix(vec3(0.18, 0.40, 0.96), vec3(0.38, 0.34, 0.92), r4);
-		tint = mix(tint, vec3(1.0, 0.62, 0.42), heat * 0.8);
-#endif
-	} else if (layer == 3) {
-		// Foreground bokeh: big, round, barely lit.
-		size_world = 0.028 + r4 * 0.062;
-		lum = mix(0.008, 0.030, pow(r3, 2.0));
-		soft = 1.0;
-		tint = sf_star_tint(r4, 0.0);
-	} else {
-		spike = smoothstep(0.80, 0.97, pow(r3, 1.2)) * 0.9;
-		// The knots along the arms carry the warm light, the field stays blue-white.
-#ifdef SF_INK
-		tint = mix(tint, vec3(0.42, 0.21, 0.09), clamp(clump - 0.35, 0.0, 1.0) * 0.6);
-#else
-		tint = mix(tint, vec3(1.0, 0.80, 0.50), clamp(clump - 0.35, 0.0, 1.0) * 0.5);
-#endif
-	}
-
-	// Aerial perspective: far matter sinks into the background.
-	float aerial = mix(0.55, 1.0, clamp(1.0 - (depth - 1.2) * 0.16, 0.0, 1.0));
-	float intensity = lum * energy * exposure * aerial * fade * mix(1.0, 0.55, c);
-	// Behind the lens the particles fade instead of popping out.
-	intensity *= smoothstep(0.0, 0.35, view.z);
-	// Matter inside the photon sphere is gone: it leaves a dark hole in the disk.
-	float horizon = max(c, form_weights[4] * 0.9);
-	if (horizon > 0.002) {
-		float inner = length(p.xz);
-		intensity *= mix(1.0, smoothstep(0.16, 0.34, inner), horizon * 0.95);
-	}
-	// The blast blows the dust out of the lens plane for a moment.
-	intensity *= 1.0 + blast * 0.8;
-
-	float size_px = max(size_world * atten, 0.7);
-	float quad = size_px * mix(4.5, 3.5, soft);
-	quad = max(quad, 2.0);
-
-	VERTEX = screen + (UV - 0.5) * quad;
-	v_uv = UV;
-	v_color = vec4(tint, 1.0);
-	v_intensity = intensity;
-	v_spike = spike;
-	v_soft = soft;
 }
 
-// ---------------------------------------------------------------- fragment
-
 void fragment() {
-	vec2 p = (v_uv - 0.5) * 2.0;
-	float r2 = dot(p, p);
-	float r = sqrt(r2);
-	float core = exp(-r2 * 26.0);
-	float halo = exp(-r2 * 4.0) * 0.22 + exp(-r2 * 1.1) * 0.05;
-	float spikes = pow(max(cos(atan(p.y, p.x) * 3.0), 0.0), 44.0) * exp(-r * 2.6);
-	float star = core + halo + spikes * v_spike;
-	// Out-of-focus dust reads as a disc with a brighter rim.
-	float disc = (1.0 - smoothstep(0.88, 1.0, r)) * (0.35 + 0.65 * smoothstep(0.30, 1.0, r));
-	float shape = mix(star, disc * 0.55, v_soft);
-	shape *= 1.0 - smoothstep(0.82, 1.0, r);
+	vec2 q = UV * 2.0 - 1.0;
+	float r2 = dot(q, q);
+	float cover;
+	vec3 tint = v_tint;
+	if (layer == 1) {
+		float extent = 2.75 + 10.0 * v_beacon;
+		vec2 p = q * extent;
+		p.x -= (1.0 - UV.x) * v_streak;
+		float d2 = dot(p, p);
+		float core = exp(-1.56 * d2);
+		cover = core + 0.081 * exp(-0.32 * d2);
+		if (v_streak > 0.0) {
+			float swept = clamp(-p.x / v_streak, 0.0, 1.0);
+			float tail = sf_gauss(p.y * (1.34 + 1.01 * swept)) * (1.0 - swept) * (1.0 - 0.53 * swept);
+			cover += tail * smoothstep(0.0, 1.7, -p.x) * 0.74;
+			r2 = q.y * q.y;
+		}
+		if (v_beacon > 0.01) {
+			vec2 axes = abs(sf_rotate(p, -0.19));
+			float spikes = exp(-min(axes.x, axes.y) * 2.4 - max(axes.x, axes.y) * 0.19);
+			cover += v_beacon * (0.52 * spikes + 0.08 * exp(-d2 * 0.055));
+		}
+#ifndef SF_INK
+		tint = mix(tint, vec3(1.0, 0.975, 0.91), core * (0.15 + 0.65 * v_beacon));
+#endif
+	} else if (layer == 2) {
+		cover = exp(-r2 * 5.9);
+	} else if (layer == 4) {
+		if (v_beacon > 0.5) {
+			vec2 axes = abs(sf_rotate(q, -0.19));
+			float flare = exp(-min(axes.x, axes.y) * 54.0 - max(axes.x, axes.y) * 2.48);
+			cover = exp(-r2 * 172.0) + 0.57 * flare + 0.134 * exp(-r2 * 8.1);
+		} else {
+			cover = exp(-q.y * q.y * 14.0) + 0.094 * exp(-q.y * q.y * 3.5);
+			r2 = q.y * q.y;
+		}
+	} else {
+		cover = exp(-4.0 * r2) + 0.27 * sf_gauss((r2 - 0.67) * 5.3);
+	}
+	cover *= v_intensity * (1.0 - smoothstep(0.65, 1.0, r2));
 #ifdef SF_INK
-	// Light theme: the brightness the additive variant would have summed is spent as ink alpha, so
-	// the composition is unchanged and the particles land on white chat instead of vanishing into
-	// it. Each layer keeps its own gain because the gas is authored far dimmer than the stars.
-	float ink_gain = layer == 2 ? 15.0 : (layer == 3 ? 2.4 : 1.6);
-	COLOR = vec4(v_color.rgb, clamp(v_intensity * ink_gain * shape, 0.0, 1.0));
+	COLOR = vec4(tint, min(cover * (layer == 2 ? 1.6 : 1.45), 1.0));
 #else
-	COLOR = vec4(v_color.rgb * v_intensity * shape, 1.0);
+	COLOR = vec4(tint * cover, 1.0);
 #endif
 }

@@ -1,28 +1,17 @@
 class_name StellarFieldDirector
 extends RefCounted
 
-## Authoring brain of [StellarField]: one act timeline, one camera rig, and the smoothed scalars
-## that the shaders read as uniforms. The effect forwards agent events here and nothing else,
-## so a run never fights the autopilot over the same value.
-##
-## Acts: BIRTH -> DRIFT -> SPIN -> COLLAPSE -> DETONATE -> REFORM -> DRIFT ...
-## An idle universe plays the cycle by itself; agent events (stream, tools, turns) drive the
-## same acts directly, so the film and the app share one language.
+## Drives [StellarField] from agent events and one continuous camera timeline.
+## When the agent is quiet the same acts play automatically.
 
 enum Act { BIRTH, DRIFT, SPIN, COLLAPSE, DETONATE, REFORM }
 
-## Universe forms. The order is the shader's `form_weights[]` slot order, so a new form is
-## appended here — never inserted — and its generator added at the matching slot in
-## sf_particle.gdshader.
+## Array indices in the particle, backdrop and light shaders follow this order.
 enum Form { DUST, GALAXY, NEBULA, HELIX, SINGULARITY, KNOT, LATTICE, RING, LOGO, EMBLEM }
 
-## Weight slots. This also sizes `uniform float form_weights[10]` in the particle shader; change
-## both together (the unit test reads the shader source to keep them in sync).
 const FORM_COUNT := 10
 
-## Forms the autopilot rotates through, ordered so organic and engineered shapes alternate and the
-## cycle lands on the hole, which is where the collapse act naturally takes over. DUST is the birth
-## cloud, never a destination.
+## The opening dust cloud is the only form outside this cycle.
 const FORM_ORDER: Array[int] = [Form.GALAXY, Form.KNOT, Form.NEBULA, Form.LATTICE, Form.HELIX, Form.RING, Form.LOGO, Form.EMBLEM, Form.SINGULARITY]
 
 const ACT_SECONDS := {
@@ -34,10 +23,7 @@ const ACT_SECONDS := {
 	Act.REFORM: 5.0,
 }
 
-## The shortest time an act may appear on screen. Tool events arrive in bursts (a three-second
-## tool finishes in milliseconds in a fast run), and without this floor the film would cut a
-## collapse or a morph one frame in and the particles would never settle. Requests that arrive
-## inside the floor are coalesced and played once the current act has had its screen time.
+## Hold fast tool calls until the current shot or morph has had time to settle.
 const ACT_MIN_SECONDS := {
 	Act.BIRTH: 2.8,
 	Act.DRIFT: 1.2,
@@ -49,32 +35,34 @@ const ACT_MIN_SECONDS := {
 
 const IDLE_SECONDS := 9.0
 const END_SECONDS := 2.8
+const MORPH_SECONDS := 2.15
+const RELEASE_SECONDS := 0.24
+const PULSE_SECONDS := 1.55
 
-## One shot per form: lens, orbit angle, dutch tilt and an off-axis lens shift, so each form
-## reads as its own camera set-up instead of the same frame with different particles.
+## Lens, viewing angles, roll and off-axis shift for each destination.
 const SHOTS := {
-	Form.DUST: {"elevation": 0.58, "azimuth": -0.35, "distance": 3.6, "zoom": 0.78, "roll": 0.0, "shift": Vector2.ZERO},
-	Form.GALAXY: {"elevation": 0.42, "azimuth": -0.70, "distance": 2.35, "zoom": 1.15, "roll": -0.30, "shift": Vector2(0.01, 0.0)},
-	Form.NEBULA: {"elevation": 0.14, "azimuth": -0.15, "distance": 2.60, "zoom": 1.3, "roll": 0.12, "shift": Vector2(0.03, 0.0)},
-	Form.HELIX: {"elevation": 0.22, "azimuth": -1.25, "distance": 2.15, "zoom": 1.1, "roll": -0.18, "shift": Vector2(0.03, 0.0)},
-	Form.SINGULARITY: {"elevation": 0.60, "azimuth": 0.35, "distance": 2.75, "zoom": 1.25, "roll": -0.10, "shift": Vector2.ZERO},
-	Form.KNOT: {"elevation": 0.30, "azimuth": -0.85, "distance": 2.25, "zoom": 1.20, "roll": 0.20, "shift": Vector2(0.02, 0.0)},
-	Form.LATTICE: {"elevation": 0.46, "azimuth": -0.60, "distance": 2.45, "zoom": 1.10, "roll": -0.26, "shift": Vector2(0.0, 0.015)},
+	Form.DUST: {"elevation": 0.75, "azimuth": -0.9, "distance": 5.6, "zoom": 1.15, "roll": 0.42, "shift": Vector2.ZERO},
+	Form.GALAXY: {"elevation": 0.54, "azimuth": -0.58, "distance": 3.55, "zoom": 1.58, "roll": 0.29, "shift": Vector2(0.012, -0.05)},
+	Form.NEBULA: {"elevation": 0.20, "azimuth": -0.15, "distance": 3.25, "zoom": 1.38, "roll": -0.31, "shift": Vector2(0.0, -0.015)},
+	Form.HELIX: {"elevation": 0.14, "azimuth": -0.55, "distance": 3.25, "zoom": 1.63, "roll": 0.98, "shift": Vector2.ZERO},
+	Form.SINGULARITY: {"elevation": 0.27, "azimuth": 0.35, "distance": 3.30, "zoom": 1.55, "roll": -0.19, "shift": Vector2.ZERO},
+	Form.KNOT: {"elevation": 1.30, "azimuth": -0.85, "distance": 3.85, "zoom": 1.81, "roll": 0.10, "shift": Vector2(0.0, -0.01)},
+	Form.LATTICE: {"elevation": 0.32, "azimuth": -0.60, "distance": 3.60, "zoom": 1.80, "roll": -0.22, "shift": Vector2(0.0, -0.02)},
 	# High enough to see the lanes: a ring seen edge-on is a line.
-	Form.RING: {"elevation": 0.40, "azimuth": -0.45, "distance": 2.30, "zoom": 1.15, "roll": -0.14, "shift": Vector2(0.0, -0.01)},
+	Form.RING: {"elevation": 0.44, "azimuth": -0.45, "distance": 3.50, "zoom": 1.73, "roll": 0.31, "shift": Vector2(0.01, -0.04)},
 	# Square on the mark: the letters are built in the XY plane, so only a frontal camera reads them.
-	Form.LOGO: {"elevation": 0.03, "azimuth": 0.0, "distance": 2.15, "zoom": 1.20, "roll": 0.0, "shift": Vector2(0.04, 0.015)},
+	Form.LOGO: {"elevation": 0.03, "azimuth": 0.0, "distance": 2.65, "zoom": 1.49, "roll": 0.0, "shift": Vector2.ZERO},
 	# The badge is a ring, so it needs a little more air around it than the wordmark does.
-	Form.EMBLEM: {"elevation": 0.02, "azimuth": 0.0, "distance": 2.20, "zoom": 1.20, "roll": 0.0, "shift": Vector2.ZERO},
+	Form.EMBLEM: {"elevation": 0.02, "azimuth": 0.0, "distance": 2.90, "zoom": 1.42, "roll": 0.0, "shift": Vector2.ZERO},
 }
 
 
-## Critically damped scalar spring: every camera channel rides one.
+## One critically damped scalar spring per camera channel.
 class Channel extends RefCounted:
 	var value := 0.0
 	var velocity := 0.0
 	var target := 0.0
-	var frequency := 2.4
+	var frequency := 0.61
 
 	func snap(to: float) -> void:
 		value = to
@@ -87,9 +75,13 @@ class Channel extends RefCounted:
 		pass
 
 	func update(delta: float) -> float:
+		# Exact critical damping keeps the same crane path at 20 and 120 Hz.
 		var omega := frequency * TAU
-		velocity += ((target - value) * omega * omega - velocity * 2.0 * omega) * delta
-		value += velocity * delta
+		var offset := value - target
+		var slope := velocity + offset * omega
+		var decay := exp(-omega * delta)
+		value = target + (offset + slope * delta) * decay
+		velocity = (velocity - omega * slope * delta) * decay
 		return value
 
 
@@ -99,38 +91,47 @@ var act_time := 0.0
 var idle_time := 0.0
 
 var ending := false
+var end_time := 0.0
 var viewport := Vector2(1280.0, 720.0)
-## Tool bursts that arrived while the current act still owns the screen. They are replayed in
-## order once that act has played its minimum time, so nothing is dropped — only delayed.
+## Requests during a protected act share the next collapse and detonation.
 var queued_collapse := false
 var detonate_owed := false
+var active_tools := 0
 
 var form_weights := PackedFloat32Array()
 var form_target := PackedFloat32Array()
 var form_index := 0
 var morph_energy := 0.0
 var form_seed := 1.0
+var morph_from := PackedFloat32Array()
+var morph_time := 0.0
 
 var collapse := 0.0
 var collapse_target := 0.0
 var blast := 0.0
 var blast_age := 99.0
+var release_from := 0.0
+var pulse_age := PULSE_SECONDS
+var pulse_temperature := 0.0
 var spin := 0.0
-var spin_rate := 0.16
+var spin_rate := 0.105
 var spin_boost := 0.0
-var turbulence := 0.35
 var energy := 0.55
 var energy_target := 0.55
 var exposure := 1.0
 var exposure_target := 1.0
 var flash := 0.0
-var hole_world_radius := 0.15
+var hole_world_radius := 0.13
 
 var cam_pos := Vector3(0.0, 1.0, 2.4)
 var cam_right := Vector3.RIGHT
 var cam_up := Vector3.UP
 var cam_forward := Vector3.FORWARD
 var shake := Vector2.ZERO
+var aim_offset := Vector2.ZERO
+var dive := Channel.new()
+var orbit_side := 1.0
+var roll := 0.0
 
 var channel_elevation := Channel.new()
 var channel_azimuth := Channel.new()
@@ -148,46 +149,56 @@ func _init() -> void:
 
 func reset() -> void:
 	time = 0.0
+	dive.frequency = 0.26
+	dive.snap(0.0)
+	orbit_side = 1.0
 	act = Act.BIRTH
 	act_time = 0.0
 	idle_time = 0.0
 	ending = false
+	end_time = 0.0
 	form_weights = one_hot(Form.GALAXY)
 	form_target = form_weights.duplicate()
+	morph_from = form_weights.duplicate()
+	morph_time = MORPH_SECONDS
 	form_index = 0
 	morph_energy = 0.0
 	collapse = 0.0
 	collapse_target = 0.0
 	blast = 0.0
 	blast_age = 99.0
+	release_from = 0.0
+	pulse_age = PULSE_SECONDS
+	pulse_temperature = 0.0
 	spin = 0.0
-	spin_rate = 0.16
+	spin_rate = 0.105
 	spin_boost = 0.0
 	energy = 0.55
 	energy_target = 0.55
 	exposure = 1.0
 	exposure_target = 1.0
 	flash = 0.0
+	hole_world_radius = 0.13
 	queued_collapse = false
 	detonate_owed = false
+	active_tools = 0
 	shots_snap(Form.GALAXY)
 	update_camera(0.0)
 	pass
 
 
-## Big bang: the cloud is held far away and the camera cranes down into it.
+## The camera descends into an expanding cloud at the start of a run.
 func begin_run() -> void:
 	reset()
 	form_seed = randf_range(1.0, 40.0)
 	form_weights = one_hot(Form.DUST)
-	form_target = one_hot(Form.GALAXY)
-	form_index = 0
+	shots_snap(Form.DUST)
 	channel_distance.snap(6.2)
-	channel_zoom.snap(0.52)
-	channel_elevation.snap(0.95)
-	apply_shot(Form.GALAXY)
+	channel_zoom.snap(0.96)
+	channel_elevation.snap(0.42)
+	morph_to(Form.GALAXY)
 	enter_act(Act.BIRTH)
-	flash = 1.0
+	update_camera(0.0)
 	pass
 
 
@@ -200,44 +211,48 @@ func update(delta: float) -> void:
 		energy_target = lerpf(energy_target, 0.78, 1.0 - exp(-0.6 * delta))
 	if not ending:
 		resolve_next_act()
+	else:
+		end_time += delta
 
-	collapse = lerpf(collapse, collapse_target, 1.0 - exp(-2.4 * delta))
-	blast = lerpf(blast, 0.0, 1.0 - exp(-0.9 * delta))
 	blast_age += delta
+	pulse_age = minf(PULSE_SECONDS, pulse_age + delta)
+	if act == Act.DETONATE and not ending:
+		collapse = release_from * (1.0 - smoothstep(0.0, RELEASE_SECONDS, blast_age))
+	else:
+		var infall_speed := 2.35 if ending else 1.72
+		collapse = lerpf(collapse, collapse_target, 1.0 - exp(-infall_speed * delta))
+	blast = exp(-0.95 * blast_age) if blast_age < 8.0 else 0.0
 	flash = maxf(0.0, flash - delta * 3.4)
 	energy = lerpf(energy, energy_target, 1.0 - exp(-3.0 * delta))
 	exposure = lerpf(exposure, exposure_target, 1.0 - exp(-3.5 * delta))
 	spin_boost = maxf(0.0, spin_boost - delta * 0.42)
-	spin_rate = lerpf(spin_rate, 0.16 + spin_boost + collapse * 2.8, 1.0 - exp(-2.2 * delta))
-	spin += spin_rate * delta
-	turbulence = 0.26 + energy * 0.30 + collapse * 0.55
-	hole_world_radius = 0.13 + collapse * 0.06 + form_weights[Form.SINGULARITY] * 0.10
-
-	var drift := 0.0
-	for index in range(form_weights.size()):
-		form_weights[index] = lerpf(form_weights[index], form_target[index], 1.0 - exp(-1.5 * delta))
-		drift += absf(form_target[index] - form_weights[index])
-	morph_energy = clampf(drift, 0.0, 1.0)
+	spin_rate = lerpf(spin_rate, 0.105 + spin_boost * 0.18 + collapse * 0.52, 1.0 - exp(-2.2 * delta))
+	spin = fposmod(spin + spin_rate * delta, TAU)
+	if morph_time < MORPH_SECONDS:
+		morph_time = minf(morph_time + delta, MORPH_SECONDS)
+		var progress := smoothstep(0.0, MORPH_SECONDS, morph_time)
+		for index in FORM_COUNT:
+			form_weights[index] = lerpf(morph_from[index], form_target[index], progress)
+		morph_energy = 4.0 * progress * (1.0 - progress)
+	hole_world_radius = lerpf(0.13 + form_weights[Form.SINGULARITY] * 0.10, 0.188, collapse)
 	update_camera(delta)
 	pass
 
 
-## Picks the next act, but never before the current one has had its minimum screen time. A
-## pending tool collapse wins over the autopilot; the owed blast follows the collapse, so a
-## tool that finishes in one frame still gets its full collapse and detonation.
+## Give queued tool calls priority after the current act's minimum duration.
 func resolve_next_act() -> void:
 	if act_time < minimum_seconds(act):
 		return
-	if queued_collapse and act != Act.COLLAPSE:
+	if queued_collapse and act != Act.COLLAPSE and act != Act.DETONATE:
 		queued_collapse = false
 		enter_act(Act.COLLAPSE)
 		return
-	if detonate_owed:
+	if act == Act.COLLAPSE and detonate_owed and active_tools == 0:
 		detonate_owed = false
 		enter_act(Act.DETONATE)
 		return
-	if act == Act.COLLAPSE:
-		# No tool is holding the hole any more: let it bloom once the film has lingered.
+	if act == Act.COLLAPSE and active_tools > 0:
+		# Keep the watchdog for interrupted sessions that never send a matching tool end.
 		if act_time > float(ACT_SECONDS[act]) * 2.5:
 			enter_act(Act.DETONATE)
 		return
@@ -246,7 +261,7 @@ func resolve_next_act() -> void:
 	pass
 
 
-## Advances the film one act. Timers live in [method update]; this only stages the next act.
+## Stage the next act. [method update] advances the clocks.
 func advance_autopilot() -> void:
 	match act:
 		Act.BIRTH:
@@ -265,6 +280,7 @@ func advance_autopilot() -> void:
 
 
 func enter_act(next: Act) -> void:
+	var previous := act
 	act = next
 	act_time = 0.0
 	match next:
@@ -278,23 +294,25 @@ func enter_act(next: Act) -> void:
 			exposure_target = 1.0
 			collapse_target = 0.0
 		Act.SPIN:
-			spin_boost = 1.2
+			spin_boost = 1.6
 			energy_target = 1.0
-			collapse_target = 0.12
+			channel_zoom.target *= 1.055
 		Act.COLLAPSE:
 			collapse_target = 1.0
 			spin_boost = 1.5
 			energy_target = 1.05
 			exposure_target = 0.9
-			channel_distance.target = float(SHOTS[Form.SINGULARITY]["distance"])
-			channel_zoom.target = 1.75
+			frame_disk()
 		Act.DETONATE:
 			detonate()
 		Act.REFORM:
 			collapse_target = 0.0
 			energy_target = 0.75
 			exposure_target = 1.0
-			morph_next()
+			if previous == Act.DETONATE:
+				apply_shot(FORM_ORDER[form_index] as Form)
+			else:
+				morph_next()
 	pass
 
 
@@ -302,13 +320,21 @@ func detonate() -> void:
 	blast = 1.0
 	blast_age = 0.0
 	flash = 1.0
-	collapse = 0.16
+	active_tools = 0
+	detonate_owed = false
+	release_from = collapse
 	collapse_target = 0.0
 	energy = 1.05
 	energy_target = 0.85
-	# The blast is watched from the wide shot: pull back, then let the springs settle.
-	apply_shot(FORM_ORDER[form_index] as Form)
-	channel_distance.kick(1.6)
+	dive.target = 0.0
+	dive.kick(-1.44 * dive.value)
+	channel_distance.target = 4.1
+	channel_zoom.target = 1.29
+	channel_distance.kick(2.1)
+	# The expanding shell hides the change of geometry. Hold the camera on
+	# the shock front until reform, when the first new strands become visible.
+	form_index = (form_index + 1) % FORM_ORDER.size()
+	morph_to(FORM_ORDER[form_index] as Form, false)
 	pass
 
 
@@ -318,14 +344,16 @@ func morph_next() -> void:
 	pass
 
 
-func morph_to(form: Form) -> void:
+func morph_to(form: Form, move_camera: bool = true) -> void:
+	morph_from = form_weights.duplicate()
+	morph_time = 0.0
 	form_target = one_hot(form)
-	apply_shot(form)
+	if move_camera:
+		apply_shot(form)
 	pass
 
 
-## One-hot weight vector: the shader's whole input for "this form only". Everything else blends
-## two of these during a morph.
+## Set one form at full weight as the next morph target.
 static func one_hot(form: Form) -> PackedFloat32Array:
 	var weights := PackedFloat32Array()
 	weights.resize(FORM_COUNT)
@@ -358,6 +386,19 @@ func shots_snap(form: Form) -> void:
 	pass
 
 
+func frame_disk() -> void:
+	if dive.value < 0.005:
+		orbit_side = 1.0 if form_index % 2 == 0 else -1.0
+	dive.target = 0.50 if ending else 1.0
+	channel_elevation.target = 0.32
+	channel_roll.target = -0.23 * orbit_side
+	channel_distance.target = 3.20
+	channel_zoom.target = 1.71
+	channel_shift_x.target = 0.0
+	channel_shift_y.target = -0.015
+	pass
+
+
 func update_camera(delta: float) -> void:
 	channel_elevation.update(delta)
 	channel_azimuth.update(delta)
@@ -367,9 +408,21 @@ func update_camera(delta: float) -> void:
 	channel_shift_x.update(delta)
 	channel_shift_y.update(delta)
 
-	var elevation := clampf(channel_elevation.value, -1.35, 1.35)
-	var azimuth := channel_azimuth.value
-	var distance := maxf(channel_distance.value, 0.8)
+	# Skim the near arm as the first stars form. The camera clears the disk
+	# and reaches the wide shot before the opening can give way to a tool.
+	var skim := morph_from[Form.DUST] * (1.0 - smoothstep(1.04, 3.24, time))
+	skim *= smoothstep(0.08, 0.89, time) * (1.0 - smoothstep(0.0, 0.68, collapse))
+	# The orbit keeps moving after the matter settles. The slower dolly has its
+	# own velocity so releasing a tool cannot snap the camera out of a close-up.
+	var push := clampf(dive.update(delta), 0.0, 1.0)
+	var travel := 1.0 - form_weights[Form.LOGO] - form_weights[Form.EMBLEM]
+	var elevation := channel_elevation.value + 0.065 * sin(time * 0.39) * travel
+	elevation = clampf(elevation - 0.38 * skim - 0.14 * push, -1.4, 1.4)
+	var azimuth := channel_azimuth.value + 0.18 * sin(time * 0.24) * travel
+	azimuth += orbit_side * 0.88 * push - 0.83 * skim
+	var distance := maxf(channel_distance.value - 1.30 * skim - 1.21 * push, 1.85)
+	distance *= 1.0 + 0.028 * sin(time * 0.51)
+	aim_offset = Vector2(0.084, 0.085) * skim + Vector2(0.21 * orbit_side, -0.086) * push * (1.0 - push)
 	var orbit := Vector3(cos(elevation) * sin(azimuth), sin(elevation), cos(elevation) * cos(azimuth))
 	cam_pos = orbit * distance
 	var forward := -orbit.normalized()
@@ -378,7 +431,10 @@ func update_camera(delta: float) -> void:
 		right = Vector3.RIGHT
 	right = right.normalized()
 	var up := right.cross(forward).normalized()
-	var roll := channel_roll.value
+	roll = channel_roll.value + 0.059 * sin(time * 0.32) * travel
+	roll += 0.46 * orbit_side * push - 0.52 * skim
+	# On a tall canvas the helix has room to stand upright.
+	roll -= 0.76 * form_weights[Form.HELIX] * (1.0 - collapse) * (1.0 - smoothstep(0.7, 1.45, viewport.aspect()))
 	if absf(roll) > 0.0001:
 		right = right.rotated(forward, roll)
 		up = up.rotated(forward, roll)
@@ -386,19 +442,38 @@ func update_camera(delta: float) -> void:
 	cam_up = up
 	cam_forward = forward
 
-	var amplitude := collapse * collapse * 7.0 + blast * 16.0 + flash * 4.0
-	shake = Vector2(sin(time * 47.0), cos(time * 39.0)) * amplitude
+	var amplitude := minf(viewport.x, viewport.y) * 0.006 * exp(-7.0 * blast_age)
+	shake = Vector2(sin(blast_age * 35.0), sin(blast_age * 27.0)) * amplitude
 	pass
 
 
 func focal(viewport_height: float) -> float:
-	return maxf(viewport_height * channel_zoom.value, 60.0)
+	var wide := form_weights[Form.GALAXY] + form_weights[Form.RING] + form_weights[Form.LOGO]
+	var framing := lerpf(1.03 + 0.39 * wide, 1.26, collapse)
+	return viewport_height * channel_zoom.value * minf(1.0, viewport.aspect() / framing)
 
 
-## Screen-space parameters the effect needs: reticle centre, projected origin and the radius
-## the post lens should draw.
+## The last orbit contracts to a point before VisualEffect fades the remaining afterglow.
+func finale() -> float:
+	return smoothstep(1.12, END_SECONDS - 0.24, end_time)
+
+
+func horizon() -> float:
+	var disk := form_target[Form.SINGULARITY] * form_weights[Form.SINGULARITY] * smoothstep(2.25, 3.35, blast_age)
+	return maxf(smoothstep(0.32, 0.76, collapse), disk)
+
+
+## A crest runs through the existing stars, one per phrase at most. Chunks arriving
+## mid-wave keep driving energy and rotation without restarting the crest.
+func stream_pulse() -> Vector3:
+	var progress := pulse_age / PULSE_SECONDS
+	var power := smoothstep(0.0, 0.11, progress) * (1.0 - smoothstep(0.64, 1.0, progress))
+	return Vector3(progress * 1.55, pulse_temperature, power * (1.0 - collapse))
+
+
+## The off-axis lens shift is expressed as a fraction of the viewport.
 func screen_shift() -> Vector2:
-	return Vector2(channel_shift_x.value, channel_shift_y.value)
+	return Vector2(channel_shift_x.value, channel_shift_y.value) + aim_offset
 
 
 func project_origin(center: Vector2) -> Vector2:
@@ -410,17 +485,23 @@ func project_origin(center: Vector2) -> Vector2:
 
 func hole_radius_pixels() -> float:
 	var depth := maxf((-cam_pos).dot(cam_forward), 0.08)
-	return focal(viewport.y) / depth * hole_world_radius
+	var release := 1.0
+	if act == Act.DETONATE:
+		# An end event can arrive half way through the release. Resume at the
+		# radius visible at that instant, then ease into the final orbit.
+		var remaining := 1.0 - smoothstep(0.0, RELEASE_SECONDS, blast_age - end_time)
+		release = lerpf(remaining, 1.0, smoothstep(0.0, 0.52, end_time))
+	return focal(viewport.y) / depth * hole_world_radius * release
 
 
 func shock_radius() -> float:
-	return blast_age * 0.42
+	return (0.089 + 1.055 * (1.0 - exp(-blast_age * 1.86))) * minf(viewport.aspect(), 1.0)
 
 
 func shock_strength() -> float:
 	if blast_age > 2.2:
 		return 0.0
-	return maxf(0.0, 1.0 - blast_age / 2.2) * blast * 1.6
+	return (1.0 - smoothstep(0.15, 2.2, blast_age)) * blast
 
 
 # ---------------------------------------------------------------- agent events
@@ -434,6 +515,9 @@ func on_turn_start() -> void:
 
 func on_message_update(chunk_length: int, reasoning: bool) -> void:
 	idle_time = 0.0
+	if pulse_age >= PULSE_SECONDS:
+		pulse_age = 0.0
+		pulse_temperature = 0.045 if reasoning else 0.92
 	energy_target = clampf(energy_target + float(chunk_length) * 0.0035, 0.55, 1.15)
 	spin_boost = minf(spin_boost + (0.10 if reasoning else 0.04), 1.6)
 	pass
@@ -448,47 +532,51 @@ func on_message_complete() -> void:
 
 func on_tool_start(_tool_name: String) -> void:
 	idle_time = 0.0
+	active_tools += 1
 	energy_target = minf(energy_target + 0.12, 1.1)
 	spin_boost = minf(spin_boost + 0.18, 1.6)
-	# A second tool during a collapse only deepens it; anything else collapses from the start.
+	# Overlapping tools share the disk that is already on screen.
 	if act == Act.COLLAPSE:
 		collapse_target = 1.0
 		return
 	queued_collapse = true
-	if act_time >= minimum_seconds(act):
+	if act_time >= minimum_seconds(act) and act != Act.DETONATE:
 		queued_collapse = false
 		enter_act(Act.COLLAPSE)
 	pass
 
 
 func on_tool_end(is_error: bool) -> void:
+	if active_tools == 0:
+		return
 	idle_time = 0.0
 	if is_error:
 		flash = 1.0
 		energy = 1.1
-	# A blast is already on screen: the film does not need a second one for this tool.
-	if act == Act.DETONATE:
+	active_tools -= 1
+	if active_tools > 0:
 		return
 	if act == Act.COLLAPSE and act_time >= minimum_seconds(Act.COLLAPSE):
 		enter_act(Act.DETONATE)
 		return
-	# The tool finished before its collapse had time to play, so the pair still has to happen:
-	# keep the collapse queued (if it never started) and owe the blast for after it.
+	# Even a one-frame tool call gets its full collapse and blast.
 	detonate_owed = true
 	if act != Act.COLLAPSE:
 		queued_collapse = true
 	pass
 
 
-## Run over: everything falls into the horizon and the film holds until it is faded out.
+## Bring the current act to a close even if a tool or a blast is in progress.
 func finish(_error_message: String) -> void:
 	ending = true
+	active_tools = 0
+	queued_collapse = false
+	detonate_owed = false
 	collapse_target = 1.0
 	energy_target = 1.0
 	exposure_target = 0.92
 	spin_boost = 1.3
-	channel_distance.target = minf(channel_distance.target, 1.9)
-	channel_zoom.target = 1.9
+	frame_disk()
 	pass
 
 

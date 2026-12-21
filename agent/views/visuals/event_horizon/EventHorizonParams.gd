@@ -21,6 +21,13 @@ var elev_add := 0.0
 var fov_mul := 1.0
 var frame := 1.0
 var roll := 0.0
+var observatory := 1.0
+var idle_rate := 1.0
+var sky_reveal := 0.0
+var encounter := 0.0
+## Seconds relative to the polar outburst. Negative values drive the preceding eclipse.
+var eruption_age := -2.0
+var eruption_strength := 1.0
 # ---------------------------------------------------------------- gravity bed
 var gravity := 0.0
 var swirl := 0.0
@@ -90,6 +97,12 @@ static func idle_values() -> Dictionary[StringName, float]:
 		&"fov_mul": 1.0,
 		&"frame": 1.0,
 		&"roll": 0.0,
+		&"observatory": 1.0,
+		&"idle_rate": 1.0,
+		&"sky_reveal": 0.0,
+		&"encounter": 0.0,
+		&"eruption_age": -2.0,
+		&"eruption_strength": 1.0,
 		&"gravity": 0.0,
 		&"swirl": 0.0,
 		&"drag": 0.2,

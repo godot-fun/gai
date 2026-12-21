@@ -13,6 +13,7 @@ render_mode blend_premul_alpha, unshaded;
 
 #include "res://agent/views/visuals/event_horizon/eh_common.gdshaderinc"
 
+uniform sampler2D underlay : hint_screen_texture, filter_linear_mipmap, repeat_disable;
 uniform sampler2D world_tex : filter_linear, repeat_disable;
 uniform sampler2D bloom_tex : filter_linear, repeat_disable;
 uniform sampler2D trail_tex : filter_linear, repeat_disable;
@@ -30,6 +31,7 @@ uniform float u_flash = 0.0;
 uniform vec3 u_flash_col = vec3(1.0, 0.96, 0.9);
 uniform float u_fade = 0.0;
 uniform float u_grain = 1.0;
+uniform float u_idle = 0.0;
 // 0 = only the observatory itself is opaque, 1 = the film covers the whole screen.
 uniform float u_fullscreen = 1.0;
 // Opacity of the overlay as a whole: 0 lets the page through untouched.
@@ -61,7 +63,10 @@ vec3 hdr_at(vec2 uv) {
 	// behind-the-hole glow + its trails: swallowed by the shadow, hidden by the near disk
 	c += texture(trail_tex, luv).rgb * m * (1.0 - w.a) * u_trail_gain;
 	c += texture(glow_front_tex, uv).rgb * u_trail_gain;
-	c += texture(bloom_tex, uv).rgb * u_bloom_str;
+	// Preserve the black interior while allowing the foreground lane to glow.
+	float radius = length((uv - u_bh_uv) * vec2(u_aspect, 1.0)) / max(u_shadow_r, 1e-4);
+	float mask = max(smoothstep(0.82, 1.12, radius), smoothstep(0.01, 0.18, w.r));
+	c += texture(bloom_tex, uv).rgb * u_bloom_str * mix(1.0, mask, u_idle);
 	return c;
 }
 
@@ -89,7 +94,7 @@ void fragment() {
 	// How much of the page this pixel replaces: the hole's shadow and near disk carry an
 	// opaque alpha, bright light (rays, glow, bloom) covers what it burns through, and the
 	// torn page pieces cover exactly their own alpha. Everything else stays see-through.
-	float cover = clamp(texture(world_tex, UV).a, 0.0, 1.0);
+	float cover = clamp(texture(world_tex, uv).a, 0.0, 1.0);
 	if (u_debris_on > 0.5) {
 		// The page is the *front* layer of the interface: text and icons leave the page in
 		// front of the black hole, so they are never cut by the shadow silhouette and never
@@ -102,7 +107,36 @@ void fragment() {
 		cover = front.a + cover * (1.0 - front.a);
 	}
 	float lum = max(col.r, max(col.g, col.b));
+	float surface = cover;
 	cover = max(cover, clamp(lum * 2.4, 0.0, 1.0));
+	if (u_idle > 0.0) {
+		// A faint, hot strand transmits more of a light page than an opaque
+		// surface. Keep its emitted energy when premultiplying by this alpha.
+		float opacity = mix(cover, max(surface, smoothstep(0.0, 0.74, lum)), u_idle);
+		col *= cover / max(opacity, 0.0001);
+		cover = opacity;
+	}
+
+	// Let page strokes keep their original colour. Measure contrast on
+	// two scales and leave a small, softer margin beside each stroke so
+	// a passing arc cannot wash it out. Only coverage changes here.
+	if (u_idle > 0.0 && u_debris_on < 0.5 && cover > 0.001) {
+		vec3 page = textureLod(underlay, SCREEN_UV, 0.0).rgb;
+		vec3 nearby = textureLod(underlay, SCREEN_UV, 2.25).rgb;
+		vec3 area = textureLod(underlay, SCREEN_UV, 4.2).rgb;
+		vec3 weight = vec3(0.27, 0.56, 0.17);
+		float detail = dot(max(abs(page - nearby), 0.86 * abs(page - area)), weight);
+		vec2 step_px = 1.40 * SCREEN_PIXEL_SIZE;
+		vec3 margin = abs(page - textureLod(underlay, SCREEN_UV + step_px, 1.38).rgb);
+		margin = max(margin, abs(page - textureLod(underlay, SCREEN_UV - step_px, 1.38).rgb));
+		step_px.y = -step_px.y;
+		margin = max(margin, abs(page - textureLod(underlay, SCREEN_UV + step_px, 1.38).rgb));
+		margin = max(margin, abs(page - textureLod(underlay, SCREEN_UV - step_px, 1.38).rgb));
+		float shield = max(smoothstep(0.045, 0.22, detail), 0.87 * smoothstep(0.026, 0.255, dot(margin, weight)));
+		// Retain the solid shadow on flat areas. A glyph crossing it
+		// stays in front, even at the closest point of the orbit.
+		cover *= 1.0 - shield * u_idle;
+	}
 
 	// 1 while the film owns the screen (blackout reaches pure black), content-driven while
 	// the observatory is only the backdrop of the interface.
@@ -111,8 +145,8 @@ void fragment() {
 	// Grain only where something is drawn: premultiplied output must not sprinkle noise
 	// over the untouched page.
 	float g = eh_hash12(UV * u_res + fract(u_time * 13.7) * 341.0) - 0.5;
-	col += vec3(g * u_grain * 0.045 * (0.35 + 0.65 * (1.0 - col))) * alpha;
-	col += vec3((eh_hash12(UV * u_res + 0.5) - 0.5) / 255.0) * alpha;
+	float grain_mask = alpha * (1.0 - u_fade);
+	col += g * u_grain * 0.028 * (0.35 + 0.65 * (1.0 - col)) * grain_mask;
+	col += vec3((eh_hash12(UV * u_res + 0.5) - 0.5) / 255.0) * grain_mask;
 	COLOR = vec4(col * alpha, alpha);
 }
-

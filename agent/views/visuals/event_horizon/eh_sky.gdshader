@@ -121,7 +121,7 @@ void fragment() {
 		float dark = smoothstep(0.5, 0.75, eh_fbm3(d * 5.0 + 23.0, 6));
 		col *= 1.0 - dark * 0.55 * cloud;
 
-		col += star_layer(d, 560.0, 0.12 * (0.5 + cloud), px * 0.6, px * 0.9, 0.02, 0.25);
+		col += star_layer(d, 108.0, 0.065 * (0.5 + cloud), px * 0.68, px * 1.18, 0.54, 0.65);
 	}
 
 	COLOR = vec4(col, 1.0);
