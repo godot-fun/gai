@@ -300,16 +300,19 @@ void fragment() {
 	vec2 p = vec2((point.x - rect_size.x * 0.68) / span + 0.68, (rect_size.y - point.y) / span);
 	float glow = max(0.0, 1.0 - length(vec2((UV.x - 0.87) * 0.74, point.y / span * 1.24)));
 	vec3 color = mix(surface.rgb, accent.rgb, glow * glow * (night ? 0.095 : 0.07));
+	// Soften the bright seam more than the mist behind the first few titles.
+	float list_y = point.y - list_top;
+	float run = wind_progress(list_y, rect_size.y - list_top, span);
+	float upper = upper_list_weight(run);
+	float band = smoothstep(0.0, 0.18 * span, list_y) * smoothstep(0.55, 0.95, p.y);
 	// Broad shifts in the mist at the far edge leave the title column still.
 	float drift = sin(3.6 * p.y + 2.8 * UV.x - 13.0 * phase);
 	float bank = sin(7.2 * p.y - 4.2 * UV.x + 0.8 * drift + 9.0 * phase);
 	float mist = smoothstep(0.54, 1.0, UV.x) * (0.025 + 0.14 * smoothstep(-1.18, 1.38, drift + 0.60 * bank));
-	color = mix(color, mineral.rgb, mist);
-	float margin = smoothstep(0.68, 0.84, UV.x) * smoothstep(0.55, 0.95, p.y);
-	margin *= edge_light_opacity * smoothstep(0.0, 0.18 * span, point.y - list_top);
+	color = mix(color, mineral.rgb, mist * (1.0 - 0.40 * upper * band));
+	float margin = smoothstep(0.68, 0.84, UV.x) * band * edge_light_opacity * (1.0 - 0.56 * upper);
 	if (margin > 0.0) {
 		vec2 side = vec2((rect_size.x - point.x) / span, p.y);
-		float run = wind_progress(point.y - list_top, rect_size.y - list_top, span);
 		color = mix(color, edge_light(color, side, descending_wind(run)), margin);
 	}
 	if (p.y < 1.0) {

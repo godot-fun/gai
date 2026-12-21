@@ -1,31 +1,32 @@
 ## Unit tests for [DesktopToast]. Loaded with the other UI scripts by [code]agent/test/ui/UiTest.tscn[/code] ([UnitTest]).
 
-## [method DesktopToast.corner_position] pins the toast to the bottom-right of the usable screen area.
+## [method DesktopToast.corner_position] pins the toast flush to the bottom-right of the usable screen area.
 func DesktopToast_corner_position_test() -> void:
 	var toast_size: Vector2i = Vector2i(roundi(DesktopToast.CARD_WIDTH), 120)
 	var screen: int = DisplayServer.window_get_current_screen(DisplayServer.MAIN_WINDOW_ID)
 	var corner: Vector2i = DesktopToast.corner_position(toast_size, Corner.CORNER_BOTTOM_RIGHT, screen)
 	var usable: Rect2i = DisplayServer.screen_get_usable_rect(screen)
-	var margin: int = roundi(Margin.ma_6 * DisplayScale.compute_ui_scale())
-	assert(corner.x == usable.position.x + usable.size.x - toast_size.x - margin)
-	assert(corner.y == usable.position.y + usable.size.y - toast_size.y - margin)
+	assert(corner.x == usable.end.x - toast_size.x)
+	assert(corner.y == usable.end.y - toast_size.y)
 	pass
 
 
-## Every global [enum Corner] pins the toast inside the matching usable-screen corner.
+## Every global [enum Corner] pins the toast inside the matching usable-screen corner, and the
+## optional margin pushes it inward from both edges of that corner.
 func DesktopToast_all_corner_positions_test() -> void:
 	var toast_size: Vector2i = Vector2i(roundi(DesktopToast.CARD_WIDTH), 120)
 	var screen: int = DisplayServer.window_get_current_screen(DisplayServer.MAIN_WINDOW_ID)
 	var usable: Rect2i = DisplayServer.screen_get_usable_rect(screen)
-	var margin: int = roundi(Margin.ma_6 * DisplayScale.compute_ui_scale())
+	var margin: int = 12
 	var top_left: Vector2i = DesktopToast.corner_position(toast_size, Corner.CORNER_TOP_LEFT, screen)
 	var top_right: Vector2i = DesktopToast.corner_position(toast_size, Corner.CORNER_TOP_RIGHT, screen)
 	var bottom_left: Vector2i = DesktopToast.corner_position(toast_size, Corner.CORNER_BOTTOM_LEFT, screen)
 	var bottom_right: Vector2i = DesktopToast.corner_position(toast_size, Corner.CORNER_BOTTOM_RIGHT, screen)
-	assert(top_left == Vector2i(usable.position.x + margin, usable.position.y + margin))
-	assert(top_right == Vector2i(usable.end.x - toast_size.x - margin, usable.position.y + margin))
-	assert(bottom_left == Vector2i(usable.position.x + margin, usable.end.y - toast_size.y - margin))
-	assert(bottom_right == Vector2i(usable.end.x - toast_size.x - margin, usable.end.y - toast_size.y - margin))
+	assert(top_left == Vector2i(usable.position.x, usable.position.y))
+	assert(top_right == Vector2i(usable.end.x - toast_size.x, usable.position.y))
+	assert(bottom_left == Vector2i(usable.position.x, usable.end.y - toast_size.y))
+	assert(bottom_right == Vector2i(usable.end.x - toast_size.x, usable.end.y - toast_size.y))
+	assert(DesktopToast.corner_position(toast_size, Corner.CORNER_BOTTOM_RIGHT, screen, margin) == Vector2i(usable.end.x - toast_size.x - margin, usable.end.y - toast_size.y - margin))
 	pass
 
 

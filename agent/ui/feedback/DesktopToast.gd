@@ -1,8 +1,8 @@
 class_name DesktopToast
 extends Window
 
-## Desktop toast — a native, borderless, always-on-top OS window pinned to the bottom-right of
-## the screen, so a message stays readable while the app window is behind other apps.
+## Desktop toast — a native, borderless, always-on-top OS window pinned flush to the bottom-right
+## of the usable screen area, so a message stays readable while the app window is behind other apps.
 ## `force_native` makes it a real system window without turning the app's dialogs into ones.
 ## It never activates and never joins Godot's popup list, so the app window keeps its input.
 ##
@@ -180,12 +180,12 @@ static func show_toast(i18n_title: String, i18n_body: String, color: Color, corn
 
 
 
-## Anchor in the requested corner of the usable screen area (taskbar excluded). [param screen] is the
-## target monitor; the negative default follows [method ScreenUtils.active_screen], so a toast lands
-## on the monitor the user works on rather than on the one hosting the app window.
-static func corner_position(window_size: Vector2i, corner: Corner = Corner.CORNER_BOTTOM_RIGHT, screen: int = -1) -> Vector2i:
+## Anchor in the requested corner of the usable screen area (taskbar excluded), flush against the
+## edge unless [param margin] pushes it inward. [param screen] is the target monitor; the negative
+## default follows [method ScreenUtils.active_screen], so a toast lands on the monitor the user
+## works on rather than on the one hosting the app window.
+static func corner_position(window_size: Vector2i, corner: Corner = Corner.CORNER_BOTTOM_RIGHT, screen: int = -1, margin: int = 0) -> Vector2i:
 	var usable: Rect2i = ScreenUtils.usable_rect(screen)
-	var margin: int = roundi(Margin.ma_6 * DisplayScale.compute_ui_scale())
 	var on_left: bool = corner == Corner.CORNER_TOP_LEFT or corner == Corner.CORNER_BOTTOM_LEFT
 	var on_top: bool = corner == Corner.CORNER_TOP_LEFT or corner == Corner.CORNER_TOP_RIGHT
 	var x: int = usable.position.x + margin if on_left else usable.end.x - window_size.x - margin

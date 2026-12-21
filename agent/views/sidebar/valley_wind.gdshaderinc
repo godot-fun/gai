@@ -14,6 +14,11 @@ float wind_progress(float y, float height, float scale) {
 	return clamp(y / max(1.0, height - 0.18 * scale), 0.0, 1.0);
 }
 
+// Keep the light subdued near the first titles and restore it toward the lake.
+float upper_list_weight(float progress) {
+	return 1.0 - smoothstep(0.18, 0.82, progress);
+}
+
 float descending_wind(float progress) {
 	return wind_at(1.53 + 2.15 * progress);
 }

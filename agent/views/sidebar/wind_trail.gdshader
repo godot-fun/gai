@@ -37,6 +37,7 @@ void fragment() {
 	float mask = smoothstep(0.4, 0.69, inset) * (1.0 - smoothstep(1.54, 1.79, x));
 	mask *= mix(smoothstep(0.20, 0.47, height), smoothstep(0.55, 0.72, height), clear);
 	mask *= smoothstep(0.0, 2.0 * gutter, y);
+	mask *= 1.0 - 0.28 * upper_list_weight(run);
 	vec3 ink = mix(mineral.rgb, accent.rgb, 0.55);
 	vec3 gold = night ? vec3(1.0, 0.91, 0.67) : vec3(0.78, 0.37, 0.10);
 	float veil = exp(-d * 2.14);
