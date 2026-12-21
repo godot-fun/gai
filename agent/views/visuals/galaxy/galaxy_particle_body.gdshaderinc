@@ -16,6 +16,7 @@
 const float GALAXY_INK_GAIN = 3.4;
 #endif
 
+uniform float immersion = 0.0;
 uniform float fade = 1.0;
 uniform float uBirth = 1.0;
 uniform float uCollapse = 0.0;
@@ -31,7 +32,6 @@ uniform float uPointSize = 2.3;
 uniform float uPixelRatio = 1.0;
 uniform float uViewScale = 1.0;
 uniform float uAlphaScale = 0.14;
-uniform float uHoleViewZ = -9.0;
 uniform float uFocusDist = 9.0;
 uniform float uAperture = 1.3;
 uniform float uSpikes = 1.0;
@@ -47,14 +47,7 @@ varying vec3 v_color;
 varying float v_alpha;
 varying float v_bokeh;
 varying float v_spike;
-
-// A thin, enormous shell of primordial dust the swarm condenses out of.
-vec3 birth_shell(vec4 a, vec4 b) {
-	vec2 g1 = gauss2(b.xy);
-	vec2 g2 = gauss2(vec2(b.z, a.z));
-	vec3 dir = normalize(vec3(g1, g2.x) + 1e-5);
-	return dir * (7.0 + pow(hash11(a.z * 71.3 + b.x * 13.9), 0.6) * 12.0);
-}
+varying float v_haze;
 
 void vertex() {
 	uint id = uint(INSTANCE_ID) + 1u;
@@ -78,11 +71,20 @@ void vertex() {
 	// a morph swirls the swarm before it settles
 	p = galaxy_rot_y(p, transition * 0.45);
 
-	// ── birth: dust spirals in from the shell ──
-	float birth = smoothstep(b.y * 0.75, b.y * 0.75 + 0.25, uBirth);
-	if (uBirth < 0.999) {
-		vec3 shell = galaxy_rot_y(birth_shell(a, b), (1.0 - uBirth) * 2.2);
-		p = mix(shell, p, birth);
+	// Collapse toward each star's orbit, not a straight chord through the
+	// nucleus. The core settles first and the outer arms trail behind it.
+	float birth = 1.0;
+	if (uBirth < 1.0) {
+		vec3 disk = galaxy_rot_x(p, -GALAXY_TILT);
+		float radius = length(disk.xz);
+		float delay = 0.33 * smoothstep(0.0, 4.1, radius) + 0.18 * b.y;
+		birth = smoothstep(delay, delay + 0.49, uBirth);
+		float remaining = 1.0 - birth;
+		disk.xz *= 1.0 + (0.55 + 1.4 * b.x) * remaining;
+		disk.y += (a.z - 0.5) * 5.0 * remaining;
+		disk = galaxy_rot_y(disk, -remaining * (1.15 + 0.86 * b.w));
+		p = galaxy_rot_x(disk, GALAXY_TILT);
+		birth = smoothstep(0.0, 0.52, uBirth) * (0.24 + 0.76 * birth);
 	}
 
 	// ── gravitational collapse: everything is pulled into a shrinking accretion disk ──
@@ -119,7 +121,8 @@ void vertex() {
 
 	// ── stellar luminosity function: many faint stars, a handful of brilliant ones ──
 	float h1 = hash11(b.x * 71.3 + a.w * 17.9);
-	float lum = 0.62 + 2.4 * pow(h1, 7.0);
+	float scintillation = sin(uTime * (0.68 + a.y) + 41.0 * b.z);
+	float lum = 0.72 + (2.5 + 0.38 * scintillation) * pow(h1, 7.0);
 	float tj = hash11(a.z * 53.1 + b.y * 9.7) - 0.5;
 	col *= lum * vec3(1.0 + tj * 0.28, 1.0 + tj * 0.04, 1.0 - tj * 0.32);
 
@@ -142,11 +145,16 @@ void vertex() {
 	// aerial perspective: the far side of a structure cools and recedes
 	col *= mix(vec3(1.0), vec3(0.62, 0.74, 1.0), smoothstep(1.5, 9.0, defocus) * 0.6);
 
-	float px = uPointSize * size * uPixelRatio * uViewScale * (9.0 / max(depth, 0.1));
+	// The wide lens resolves individual disk stars. Cap magnification so
+	// the few nearest particles cannot wash out the field during the dive.
+	float scale = 9.0 / max(depth, 0.1);
+	float resolved = min(3.4, 2.45 / max(depth, 0.1));
+	float px = uPointSize * size * uPixelRatio * uViewScale * mix(scale, resolved, immersion);
+	alpha *= mix(1.0, 0.76 * smoothstep(0.08, 0.45, depth), immersion);
 	px *= (1.0 + hot * 0.5) * (0.85 + 0.15 * lum);
-	if (px < 1.3) {
-		alpha *= px / 1.3;
-		px = 1.3;
+	if (px < 1.85) {
+		alpha *= px / 1.85;
+		px = 1.85;
 	}
 
 	// The brightest in-focus stars catch the telescope's diffraction spikes. Every term here has
@@ -162,7 +170,7 @@ void vertex() {
 	float energy = (px * px) / (total * total);
 	if (spike > 0.001) {
 		// the halo swells into a spiked star, and its energy grows with it, both gradually
-		float star_total = max(26.0 * uPixelRatio * uViewScale, total);
+		float star_total = max((25.0 + 35.0 * pow(b.x, 5.0)) * uPixelRatio * uViewScale, total);
 		total = mix(total, star_total, spike);
 		energy = mix(energy, max(energy * 5.0, 0.1), spike);
 		col *= 1.0 + 0.45 * spike;
@@ -170,12 +178,28 @@ void vertex() {
 	alpha *= max(energy, 0.035);
 	total = min(total, 96.0);
 
-	alpha *= birth * (1.0 - consumed) * uAlphaScale * fade;
+	// A stable subset of stars illuminates the surrounding gas. Expand these
+	// sprites in place so even the moving forms have a soft, coloured envelope.
+	float haze = step(0.82, hash11(a.x * 37.2 + b.y * 51.3)) * (1.0 - star_rank);
+	float veil = max(total, 23.0 * uViewScale);
+	alpha *= mix(1.0, min(1.0, 6.0 * total * total / (veil * veil)), haze);
+	total = mix(total, veil, haze);
 
-	VERTEX = screen + (UV - 0.5) * total;
+	alpha *= birth * (1.0 - consumed) * uAlphaScale * fade;
+	alpha *= stellar_transmission((screen - frame_center) / focal);
+
+	// Project the short exposure along the outward impulse during a blast.
+	vec2 offset = (UV - 0.5) * total;
+	vec2 radial = screen - frame_center;
+	vec2 axis = radial / max(length(radial), 1.0);
+	float streak = hot * (1.0 - spike) * (1.0 - haze) * 3.0;
+	offset += axis * dot(offset, axis) * streak;
+	VERTEX = screen + offset;
+	alpha /= sqrt(1.0 + streak);
+	v_haze = haze;
 	v_color = col;
 	v_alpha = alpha;
-	v_bokeh = smoothstep(3.0, 12.0, coc) * (1.0 - spike);
+	v_bokeh = smoothstep(3.0, 12.0, coc) * (1.0 - spike) * (1.0 - haze);
 	v_spike = spike;
 }
 
@@ -192,6 +216,7 @@ void fragment() {
 	// defocused: a flat lens disc with a faintly brighter rim, like real bokeh
 	float disc = (1.0 - smoothstep(0.82, 1.0, r)) * (0.7 + 0.7 * smoothstep(0.55, 0.95, r));
 	shape = mix(shape, disc * 0.6, v_bokeh);
+	shape = mix(shape, exp(-d * 5.5), v_haze);
 
 	if (v_spike > 0.001) {
 		// six-point diffraction spikes + a faint horizontal strut, faded in by the same weight
@@ -201,7 +226,8 @@ void fragment() {
 			+ exp(-abs(dot(c, vec2(0.5, 0.8660254))) * 80.0)
 			+ exp(-abs(dot(c, vec2(0.5, -0.8660254))) * 80.0);
 		sp += exp(-abs(c.y) * 140.0) * 0.45;
-		float star_shape = exp(-d * 110.0) * 7.0 + exp(-d * 22.0) * 0.6 + sp * fall * 0.9;
+		float star_shape = exp(-d * 162.0) * 6.1 + exp(-d * 23.0) * 0.44
+			+ exp(-d * 6.0) * 0.056 + sp * fall * 1.32;
 		shape = mix(shape, star_shape, v_spike);
 	}
 #ifdef GALAXY_INK

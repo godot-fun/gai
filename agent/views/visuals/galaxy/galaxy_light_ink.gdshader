@@ -1,6 +1,8 @@
 shader_type canvas_item;
 render_mode blend_mix, unshaded;
 
+#include "res://agent/views/visuals/galaxy/galaxy_common.gdshaderinc"
+
 // GALAXY cinema light, light theme. The additive pass sums bloom, the photon ring, the detonation
 // shockwave and the anamorphic streak as light; on white chat that sums to nothing, and a bloom
 // taken off a white frame would only smear it grey. The ink pass therefore keeps the structures
@@ -24,20 +26,16 @@ void fragment() {
 	float aspect = resolution.x / max(resolution.y, 1.0);
 	vec2 d = (UV - hole_center) * vec2(aspect, 1.0);
 	float r = length(d);
-	vec2 n = d / max(r, 1e-4);
-	vec3 ink = vec3(0.0);
-
-	// photon ring + halo: the lens draws the shadow, this is the rim that escapes it
 	float rs = hole_radius;
+	float shadow = 1.0 - hole_strength * (1.0 - smoothstep(rs * 0.92, rs * 1.04 + 1e-5, r));
+	vec3 ink = vec3(0.0);
 	if (rs > 1e-4 && hole_strength > 0.001) {
-		float flicker = 0.9 + 0.1 * sin(uTime * 7.0 + atan(n.y, n.x) * 3.0);
-		float ring = exp(-pow((r - rs * 1.1) / (rs * 0.05 + 0.0008), 2.0)) * hole_strength * flicker;
-		float halo = exp(-pow((r - rs * 1.25) / (rs * 0.35), 2.0)) * hole_strength * 0.20;
-		ink += vec3(0.10, 0.16, 0.36) * (ring * 1.15 + halo * 0.7);
+		vec3 ring = accretion_light(d / rs, uTime, 0.8 / (rs * resolution.y));
+		ink += ring.bgr * vec3(0.38, 0.45, 0.62) * hole_strength;
 	}
 
 	// detonation shockwave
-	float shock = shock_strength * exp(-pow((r - shock_radius) / (0.03 + shock_radius * 0.05), 2.0));
+	float shock = shock_strength * gaussian((r - shock_radius) / (0.03 + shock_radius * 0.05));
 	ink += vec3(0.30, 0.18, 0.06) * shock * 0.8;
 
 	// anamorphic streak and the hot core, gated exactly as the additive pass gates them
@@ -51,6 +49,6 @@ void fragment() {
 	// the ink layers keep their own values, so only the coverage follows the light the additive
 	// pass would have summed
 	float ink_level = dot(ink, vec3(0.299, 0.587, 0.114));
-	float alpha = clamp(ink_level * 1.7 * exposure * fade, 0.0, 0.45);
+	float alpha = clamp(ink_level * 1.7 * shadow * exposure * fade, 0.0, 0.45);
 	COLOR = vec4(clamp(ink * 1.3, vec3(0.05), vec3(0.46)), alpha);
 }

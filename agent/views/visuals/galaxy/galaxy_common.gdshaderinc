@@ -1,6 +1,90 @@
 // GALAXY shared helpers — port of `src/shaders/noise.glsl` plus the integer hashing the
 // particle field needs to turn an instance id into the eight seeds the forms consume.
 
+uniform float wave_radius = 6.0;
+uniform vec4 giant_body = vec4(0.0);
+uniform vec4 companion_body = vec4(0.0);
+uniform float giant_light = 0.0;
+uniform float giant_heat = 0.0;
+
+// The stereographic lens keeps a sphere's outline circular at the edges
+// of a wide frame. At the optical axis its scale matches the pinhole lens.
+vec3 encounter_ray(vec2 plane) {
+	float d = dot(plane, plane) * 0.25;
+	return vec3(plane, 1.0 - d) / (1.0 + d);
+}
+
+float disk_cover(vec3 ray, vec4 body) {
+	float along = max(0.0, dot(ray, body.xyz));
+	float separation = length(body.xyz - ray * along) / body.w;
+	return 1.0 - smoothstep(0.97, 1.17, separation);
+}
+
+// Intersect the same cones in every pass. Only extinguish galaxy light.
+// The chat under the canvas never participates in stellar occultation.
+float stellar_transmission(vec2 plane) {
+	if (giant_light < 0.0001) {
+		return 1.0;
+	}
+	vec3 ray = encounter_ray(plane);
+	float cover = disk_cover(ray, giant_body);
+	if (companion_body.w > 0.001) {
+		cover = max(cover, disk_cover(ray, companion_body));
+	}
+	return 1.0 - cover * giant_light;
+}
+
+// The gas and the stellar nurseries share a spiral in the same inclined plane.
+const float GALAXY_TILT = 0.34;
+
+float spiral_phase(float r) {
+	return 3.08 * log(1.0 + r * 1.72) + 0.12 * sin(2.85 * r) - 0.81;
+}
+
+// A small, bounded shear keeps a single density wave intact over long sessions.
+// Rotate at slightly different rates within each arm without winding up the disk.
+float spiral_shear(float r, float clock) {
+	return 0.18 * sin(clock * 0.14 - r * 1.64) + 0.075 * sin(clock * 0.24 + r * 3.52);
+}
+
+float stellar_nursery(float r, float arm) {
+	float band = sin(9.4 * r + arm * 4.0 + sin(7.1 * r));
+	float knots = sin(26.0 * r + arm * 3.1 + 1.7 * sin(15.0 * r));
+	return smoothstep(0.34, 0.97, 0.72 * band + 0.35 * knots);
+}
+
+float gaussian(float x) {
+	return exp(-x * x);
+}
+
+// A wide light front follows each arm's actual distribution of young stars.
+float arm_light(float r, float nursery) {
+	return gaussian((r - wave_radius + 0.19 * nursery) * 2.35) * smoothstep(0.28, 0.95, r);
+}
+
+// Near edge of the disk and its gravitationally bent far side, in horizon radii.
+// The approaching side is hotter. Phase travels along each filament.
+vec3 accretion_light(vec2 p, float time, float pixel) {
+	float radius = length(p);
+	float x = abs(p.x);
+	float side = p.x / max(radius, 0.001);
+	float phi = atan(p.y, p.x + 1e-5);
+	float arc = radius - 1.09 - max(-p.y, 0.0) * 0.28;
+	float doppler = 0.79 + side * 0.32;
+	float ripple = 0.78 + 0.15 * sin(arc * 74.0 + 4.0 * phi - time * 2.1)
+		+ 0.07 * sin(arc * 134.0 - 7.0 * phi + time * 3.0);
+	float ring = gaussian((radius - 1.052) / (0.014 + pixel));
+	float crown = gaussian(arc * 6.2) * ripple;
+	float y = p.y - 0.13 * sqrt(max(0.0, 1.0 - x * x * 0.04));
+	float thread = y / (0.066 + x * 0.035);
+	float plasma = gaussian(thread) * (0.74 + 0.26 * sin(thread * 9.0 + p.x * 3.0 - time * 2.6));
+	float disk = (plasma + gaussian(thread * 0.34) * 0.17) * exp(-0.49 * x);
+	vec3 heat = mix(vec3(1.0, 0.29, 0.065), vec3(1.0, 0.71, 0.34), 0.5 + 0.5 * side);
+	vec3 glow = heat * (crown * 0.87 + disk * 1.65 + 0.15 * gaussian(arc * 1.65));
+	glow += vec3(1.0, 0.87, 0.65) * (ring * 1.15 + 0.45 * gaussian(arc * 24.0));
+	return glow * doppler * smoothstep(0.96, 1.035, radius);
+}
+
 // 3D simplex noise — Ian McEwan / Ashima Arts (MIT).
 vec3 mod289_3(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
 vec4 mod289_4(vec4 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
@@ -117,7 +201,10 @@ vec3 galaxy_ink_tint(vec3 light_col) {
 	float low = min(min(light_col.r, light_col.g), light_col.b);
 	vec3 hue = light_col / max(peak, 1e-4);
 	float chroma = clamp((peak - low) / max(peak, 1e-4) * 1.7, 0.0, 1.0);
-	vec3 ink = mix(vec3(0.15, 0.18, 0.30), hue, chroma * 0.85);
+	vec3 pigment = mix(vec3(0.07, 0.24, 0.68), vec3(0.66, 0.22, 0.08),
+		smoothstep(-0.27, 0.37, hue.r - hue.b));
+	pigment = mix(pigment, vec3(0.65, 0.08, 0.31), max(0.0, min(hue.r, hue.b) - hue.g));
+	vec3 ink = mix(vec3(0.12, 0.16, 0.32), pigment, chroma);
 	return clamp(ink * 0.62, vec3(0.06), vec3(0.42));
 }
 #endif

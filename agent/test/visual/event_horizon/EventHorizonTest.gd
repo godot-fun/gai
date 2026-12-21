@@ -4,6 +4,8 @@ class_name EventHorizonTest
 ## colours on torn pieces (no heat tint), audio removal, camera framing, the mini
 ## timeline and the Paczynski-Wiita pull direction.
 
+const GLASS := EventHorizonPipeline.EventHorizonGlass
+const LETTERS := EventHorizonPipeline.EventHorizonLetters
 const INFALL := EventHorizonPipeline.EventHorizonInfall
 const EFFECT_SCRIPT := "res://agent/views/visuals/event_horizon/EventHorizon.gd"
 const DEBRIS_SCRIPT := "res://agent/views/visuals/event_horizon/EventHorizonDebris.gd"
@@ -45,21 +47,20 @@ static func preview_registers_effect_test() -> void:
 
 static func stop_keeps_completion_film_test() -> void:
 	var effect_source := FileAccess.get_file_as_string(EFFECT_SCRIPT)
-	assert(effect_source.contains("film_pending = true"))
 	assert(effect_source.contains("func on_agent_end(_session_id: int, _error_message: String) -> void:"))
-	assert(effect_source.contains("var stop_requested := _error_message.strip_edges().begins_with(\"Stop\")"))
-	assert(effect_source.contains("snapshot_refresh_pending = not stop_requested and snapshot_ready"))
-	assert(effect_source.contains("if snapshot_refresh_pending:"))
-	assert(effect_source.contains("capture_snapshot(true)"))
+	assert(effect_source.contains("RenderingServer.force_draw(false, 0.0)"))
+	assert(not effect_source.contains("snapshot_refresh_pending"))
 	assert(effect_source.contains("params.exposure = 1.05"))
 	assert(not effect_source.contains("flash_k"))
 	assert(not effect_source.contains("activation_exposure"))
 	assert(not effect_source.contains("func start_clock()"))
 	var end_start := effect_source.find("func on_agent_end(_session_id: int, _error_message: String) -> void:")
-	var end_end := effect_source.find("## Agent events never drive", end_start)
+	var end_end := effect_source.find("func on_tool_execution_start(", end_start)
 	assert(end_start >= 0 and end_end > end_start)
 	var end_block := effect_source.substr(end_start, end_end - end_start)
 	assert(not end_block.contains("reset_instant()"))
+	assert(not end_block.contains("\n\t\treturn"))
+	assert(end_block.contains("film_pending = true"))
 	assert(effect_source.contains("pipeline.visible = pipeline_was_visible and view_wanted"))
 	assert(effect_source.contains("view_wanted = false"))
 	var preview_source := FileAccess.get_file_as_string("res://agent/test/visual/VisualEffectPreview.gd")
@@ -335,6 +336,295 @@ static func foreground_projection_tracks_resolution_and_disables_on_handover_tes
 	pass
 
 
+static func display_bends_then_fractures_on_the_primary_orbit_test() -> void:
+	var period: float = INFALL.PERIOD[0]
+	var early := GLASS.strain(3.0, period)
+	var peak := GLASS.strain(7.6, period)
+	var late := GLASS.strain(10.5, period)
+	var next := GLASS.strain(7.6 + period, period)
+	assert(early.x > 0.0 and early.y == 0.0)
+	assert(peak.x == 1.0 and peak.y == 1.0)
+	assert(late.x > 0.0 and late.y == 0.0)
+	assert(peak.w != next.w and next.x < peak.x and next.y < peak.y)
+	for orbit: int in [0, 1, 2, 31, 7600]:
+		var start := orbit * period
+		var previous := GLASS.strain(start, period)
+		assert(previous == Vector4.ZERO)
+		for frame in range(1, roundi(60.0 * period) + 1):
+			var state := GLASS.strain(start + frame / 60.0, period)
+			assert(state.is_finite() and state.x >= 0.0 and state.x <= 1.0 and state.y >= 0.0 and state.y <= 1.0)
+			assert(absf(state.x - previous.x) < 0.01 and absf(state.y - previous.y) < 0.012)
+			if previous.x > 0.0 and state.x > 0.0:
+				assert(state.w == previous.w)
+			previous = state
+		assert(previous == Vector4.ZERO)
+	pass
+
+
+static func input_restores_the_live_page_then_eases_back_in_test() -> void:
+	var pipeline := EventHorizonPipeline.new()
+	var glass := pipeline.glass
+	var period: float = INFALL.PERIOD[0]
+	var peak := glass.advance(7.6, period, 0.0, true, false)
+	var motion := InputEventMouseMotion.new()
+	pipeline._input(motion)
+	assert(glass.advance(7.6, period, 0.02, true, false) == peak)
+	motion.relative = Vector2(3.0, -1.0)
+	pipeline._input(motion)
+	var yielding := glass.advance(7.6, period, 0.04, true, false)
+	assert(yielding.x > 0.0 and yielding.x < peak.x)
+	assert(glass.advance(7.6, period, 0.1, true, false) == Vector4.ZERO)
+	for frame in 60:
+		assert(glass.advance(7.6, period, 1.0 / 60.0, true, false) == Vector4.ZERO)
+	pipeline._input(InputEventKey.new())
+	assert(glass.advance(7.6, period, GLASS.SETTLE_SECONDS, true, false) == Vector4.ZERO)
+	var returning := glass.advance(7.6, period, GLASS.RETURN_SECONDS * 0.5, true, false)
+	assert(returning.x > 0.0 and returning.x < peak.x)
+	assert(glass.advance(7.6, period, GLASS.RETURN_SECONDS * 0.5, true, false) == peak)
+	for event: InputEvent in [InputEventMouseButton.new(), InputEventScreenTouch.new(), InputEventScreenDrag.new(), InputEventPanGesture.new()]:
+		pipeline._input(event)
+		assert(glass.advance(7.6, period, 0.0, true, false) == Vector4.ZERO)
+		glass.reset()
+		assert(glass.advance(7.6, period, 0.0, true, false) == peak)
+	pipeline.free()
+	pass
+
+
+static func display_unloads_the_last_visible_fracture_before_the_film_test() -> void:
+	var glass := GLASS.new()
+	var period: float = INFALL.PERIOD[0]
+	var peak := glass.advance(7.6, period, 0.0, true, false)
+	assert(glass.advance(7.6, period, 0.0, true, true) == peak)
+	var previous := peak
+	for frame in range(1, 26):
+		var state := glass.advance(period + frame / 30.0, period, 1.0 / 30.0, true, true)
+		assert(state.x <= previous.x and state.y <= previous.y)
+		if state.x > 0.0:
+			assert(state.z == peak.z and state.w == peak.w)
+		if frame >= 19:
+			assert(state == Vector4.ZERO)
+		previous = state
+	assert(glass.advance(7.6, period, 0.0, true, false) == peak)
+	assert(glass.advance(7.6, period, 0.06, true, true).y > 0.0)
+	glass.relax(true)
+	assert(glass.advance(7.6, period, 0.0, true, true) == Vector4.ZERO)
+	assert(glass.advance(7.6, period, 0.0, false, false) == Vector4.ZERO)
+	assert(glass.advance(7.6, period, 0.0, true, false) == peak)
+	pass
+
+
+static func glass_fragments_follow_the_clipped_grade_and_reuse_one_mesh_test() -> void:
+	var pipeline := EventHorizonPipeline.new()
+	pipeline.configure(EventHorizonQuality.tiers()["high"])
+	pipeline.build()
+	var glass := pipeline.glass
+	var mesh := glass.chips.multimesh
+	assert(glass.chips.get_parent() == pipeline.final_rect and pipeline.final_rect.clip_contents)
+	assert(pipeline.final_rect.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(mesh.instance_count == GLASS.PIECES and mesh.use_custom_data)
+	var uv: PackedVector2Array = mesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
+	assert(uv.size() == 21)
+	for i in uv.size():
+		assert(absf(uv[i].x) in [1.0, 2.0, 3.0] and uv[i].y == floorf((i + 3) / 6.0))
+	var anchor := Vector2(0.65, 0.485)
+	var peak := glass.advance(7.6, INFALL.PERIOD[0], 0.0, true, false)
+	for pixels: Vector2 in [Vector2(1920, 1080), Vector2(500, 840)]:
+		pipeline.resize_stage(pixels)
+		glass.project(pixels, anchor, 0.29, 0.75)
+		assert(glass.chips.visible and glass.chips.multimesh == mesh)
+		assert(glass.prism.get_shader_parameter("world_tex") == pipeline.world_viewport.get_texture())
+		assert(glass.prism.get_shader_parameter("u_size") == pixels)
+		assert(glass.prism.get_shader_parameter("u_center") == anchor)
+		assert(glass.prism.get_shader_parameter("u_glass") == peak)
+	glass.project(Vector2(500, 840), anchor, 0.29, 0.0)
+	assert(not glass.chips.visible)
+	glass.project(Vector2(500, 840), anchor, 0.29, 1.0)
+	assert(glass.chips.visible)
+	glass.advance(7.6, INFALL.PERIOD[0], 0.0, false, false)
+	assert(glass.state == Vector4.ZERO and not glass.chips.visible)
+	pipeline.free()
+	pass
+
+
+static func idle_type_peels_from_the_near_side_and_waits_for_the_whole_line_test() -> void:
+	var letters := LETTERS.new()
+	var line: Array[Rect2] = []
+	for i in 28:
+		line.append(Rect2(80 + i * 20, 80, 20, 28))
+	for count in [1, 2, 6, 12]:
+		for slot in count:
+			for at in [0.0, 800.0]:
+				letters.anchor = Vector2(at, 200.0)
+				var run := letters.schedule(line, 12, slot, count, 0.38, LETTERS.FIRST)
+				assert(run.first == (0 if at == 0.0 else line.size() - 1))
+				assert(run.step == (1 if at == 0.0 else -1))
+				assert(run.clocks.size() == 12)
+				var last := run.clocks[-1]
+				assert(last.r <= LETTERS.LAST + 0.00001)
+				var previous := 0.0
+				for clock in run.clocks:
+					assert(clock.r > previous)
+					assert(clock.a >= last.r + last.g)
+					assert(clock.a + 0.04 < 0.945)
+					previous = clock.r
+	var late := letters.schedule(line, 12, 1, 2, 0.0, LETTERS.LAST - 0.012)
+	assert(late.clocks.size() == 3 and late.clocks[2].r > late.clocks[1].r)
+	pass
+
+
+static func idle_type_uses_one_clipped_batch_with_matching_ribbon_seams_test() -> void:
+	var pipeline := EventHorizonPipeline.new()
+	pipeline.configure(EventHorizonQuality.tiers()["high"])
+	pipeline.build()
+	var strokes := pipeline.letters.strokes
+	assert(strokes.get_parent() == pipeline.final_rect and pipeline.final_rect.clip_contents)
+	assert(not strokes.visible and strokes.multimesh.visible_instance_count == 0)
+	var batch := strokes.multimesh
+	var points: PackedVector3Array = batch.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var spacing := (LETTERS.COLUMNS + 1) * 2
+	for band in LETTERS.BANDS - 1:
+		for x in LETTERS.COLUMNS + 1:
+			var i := band * spacing + x * 2
+			assert(points[i + 1] == points[i + spacing])
+	pipeline.configure(EventHorizonQuality.tiers()["low"])
+	assert(strokes.multimesh == batch and pipeline.letters.row_limit < 12)
+	pipeline.free()
+	pass
+
+
+static func idle_type_collects_only_visible_cells_in_the_overlay_canvas_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var root := Control.new()
+	tree.current_scene.add_child(root)
+	root.size = Vector2(640, 360)
+	var overlay := Control.new()
+	root.add_child(overlay)
+	overlay.position = Vector2(16, 14)
+	overlay.scale = Vector2.ONE * 1.25
+	var clip := Control.new()
+	clip.clip_contents = true
+	clip.position = Vector2(40, 70)
+	clip.size = Vector2(270, 90)
+	root.add_child(clip)
+	var label := Label.new()
+	label.add_theme_font_override("font", Fonts.medium())
+	label.add_theme_font_size_override("font_size", 24)
+	label.text = "时 空引力"
+	label.visible_characters = 3
+	clip.add_child(label)
+	var hidden := Label.new()
+	hidden.text = "outside"
+	hidden.position.y = 100.0
+	clip.add_child(hidden)
+	var entry := LineEdit.new()
+	entry.text = "excluded"
+	entry.secret = true
+	entry.position = Vector2(100, 220)
+	root.add_child(entry)
+	await tree.process_frame
+	var layout := LETTERS.Layout.new()
+	var rows := layout.collect(root, overlay, Vector2(480, 270), overlay)
+	assert(rows.size() == 1 and rows[0].cells.size() == 2)
+	var rect := label.get_character_bounds(2)
+	var expected := overlay.get_global_transform_with_canvas().affine_inverse() * label.get_global_transform_with_canvas() * rect
+	assert(rows[0].cells[1].is_equal_approx(expected))
+	clip.hide()
+	assert(layout.collect(root, overlay, Vector2(480, 270), overlay).is_empty())
+	root.free()
+	pass
+
+
+static func idle_type_keeps_graphemes_and_stable_rows_during_reflow_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var root := Control.new()
+	tree.current_scene.add_child(root)
+	var label := RichTextLabel.new()
+	label.add_theme_font_override("normal_font", Fonts.regular())
+	label.add_theme_font_size_override("normal_font_size", 22)
+	label.size = Vector2(420, 940)
+	label.text = "لغة عربية\ne\u0301 x o\u0302\u0308\n" + "一行回复\n".repeat(14)
+	root.add_child(label)
+	await tree.process_frame
+	var layout := LETTERS.Layout.new()
+	var rows := layout.collect(root, root, label.size, null)
+	assert(rows.size() == 16)
+	assert(rows[0].cells.size() == 8 and rows[1].cells.size() == 3)
+	var letters := LETTERS.new()
+	letters.anchor = Vector2(410, 100)
+	var run := letters.schedule(rows[0].cells, 8, 0, 1, 0.0, LETTERS.FIRST)
+	assert(run.launches[0].x > run.launches[-1].x)
+	var tail := rows[-1]
+	label.text += "新增的一行"
+	await tree.process_frame
+	var grown := layout.collect(root, root, label.size, null)
+	assert(grown.size() == 16 and grown[-2] == tail)
+	assert(grown[-1].cells.size() == 5)
+	root.free()
+	pass
+
+
+static func idle_type_tracks_a_stream_without_relaunching_or_mutating_the_page_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var root := Control.new()
+	tree.current_scene.add_child(root)
+	var size := Vector2(720, 420)
+	root.size = size
+	var label := RichTextLabel.new()
+	label.add_theme_font_override("normal_font", Fonts.regular())
+	label.add_theme_font_size_override("normal_font_size", 24)
+	label.position = Vector2(36, 100)
+	label.size = Vector2(290, 190)
+	label.text = "文字逐个离开"
+	root.add_child(label)
+	var host := Control.new()
+	root.add_child(host)
+	var overlay := Control.new()
+	host.add_child(overlay)
+	var material := ShaderMaterial.new()
+	material.shader = EventHorizonPipeline.FINAL_SHADER
+	var letters := LETTERS.new()
+	overlay.add_child(letters.build(material))
+	await tree.process_frame
+	var center := Vector2(0.65, 0.49)
+	var peak := GLASS.strain(6.3, INFALL.PERIOD[0])
+	letters.project(overlay, size, center, 0.24, peak, 1.0, 1.0, 0.0)
+	assert(letters.strokes.visible and letters.cells.size() == 6)
+	assert(letters.strokes.multimesh.visible_instance_count == letters.cells.size())
+	var original: Array[Rect2] = letters.cells.duplicate()
+	var clocks := letters.timings.duplicate()
+	var texture := letters.index_texture
+	var records := letters.record_texture
+	for i in original.size():
+		var sample := Vector2i(original[i].get_center())
+		assert(roundi(letters.index_image.get_pixelv(sample).r * 255.0) == i + 1)
+		assert(letters.records.get_pixel(i, 1) == clocks[i])
+	assert(letters.index_image.get_pixel(0, 0).r == 0.0)
+	label.text += "。\n新回答正在生成"
+	await tree.process_frame
+	letters.project(overlay, size, center, 0.24, peak, 1.0, 1.0, LETTERS.REFRESH)
+	assert(letters.cells.size() > original.size())
+	assert(letters.index_texture == texture and letters.record_texture == records)
+	for i in original.size():
+		var slot := letters.cells.find(original[i])
+		assert(slot >= 0 and letters.timings[slot] == clocks[i])
+	label.position.y -= 48.0
+	letters.project(overlay, size, center, 0.24, peak, 1.0, 1.0, 0.0)
+	var moved := original[0]
+	moved.position.y -= 48.0
+	var index := letters.cells.find(moved)
+	assert(index >= 0 and letters.timings[index] == clocks[0])
+	assert(is_equal_approx(letters.records.get_pixel(index, 2).g, original[0].position.y))
+	assert(is_equal_approx(letters.records.get_pixel(index, 0).g, moved.position.y))
+	letters.project(overlay, size, center, 0.24, Vector4.ZERO, 0.0, 1.0, 0.0)
+	assert(not letters.strokes.visible and is_zero_approx(material.get_shader_parameter("u_ink_gain")))
+	assert(label.visible and label.text == "文字逐个离开。\n新回答正在生成" and label.visible_characters == -1)
+	root.free()
+	pass
+
+
 static func quiet_idle_keeps_the_camera_still_test() -> void:
 	var effect := EventHorizon.new()
 	effect.framing = EventHorizonCamera.observatory_framing(16.0 / 9.0)
@@ -560,7 +850,7 @@ static func idle_strand_budget_test() -> void:
 	var grains := pipeline.charged_grains.multimesh
 	var fall := pipeline.infall
 	var shell := fall.bodies.multimesh.mesh
-	var layers: Array[MultiMeshInstance2D] = [fall.streams, fall.motes, fall.dust, fall.rocks, fall.flecks, fall.boulders]
+	var layers: Array[MultiMeshInstance2D] = [fall.streams, fall.motes, fall.dust, fall.rocks, fall.flecks, fall.boulders, pipeline.glass.chips]
 	for layer in layers:
 		assert(layer.multimesh.visible_instance_count == layer.multimesh.instance_count)
 	assert(loops.visible_instance_count == loops.instance_count)
@@ -739,7 +1029,12 @@ static func page_matter_stays_in_front_of_the_hole_test() -> void:
 	assert(not debris_source.contains("back_color_node.points = piece_points"))
 	var final_source := FileAccess.get_file_as_string("res://agent/views/visuals/event_horizon/eh_final.gdshader")
 	assert(not final_source.contains("float debris_shadow = smoothstep(0.97, 1.07,"))
-	assert(final_source.contains("vec4 front = texture(debris_front_tex, UV);"))
+	# A replay can begin before the display is flat. The page and both
+	# debris layers must share one map, initially the untouched UVs.
+	assert(final_source.contains("Sheet sheet = Sheet(UV, UV,"))
+	assert(final_source.contains("vec4 back = texture(debris_back_tex, sheet.page);"))
+	assert(final_source.contains("vec4 front = texture(debris_front_tex, sheet.page);"))
+	assert(final_source.contains("col = front.rgb + col * (1.0 - front.a);"))
 	pass
 
 
@@ -753,14 +1048,75 @@ static func page_reads_in_front_while_it_waits_test() -> void:
 	pass
 
 
+class FilmPageProbe extends EventHorizon:
+	var next_image: Image
+	var reads := 0
+
+	func read_film_page() -> Image:
+		reads += 1
+		return next_image
+
+
 static func snapshot_refreshes_with_the_answer_test() -> void:
-	var effect_source := FileAccess.get_file_as_string(EFFECT_SCRIPT)
-	# Normal completion refreshes after the overlay is hidden, so the page never flashes
-	# between the agent event and the start of the film.
-	assert(effect_source.contains("if not snapshot_ready:"))
-	assert(effect_source.contains("var snapshot_refresh_pending := false"))
-	assert(effect_source.contains("snapshot_ready = false"))
-	assert(not effect_source.contains("snapshot_stale"))
+	# A line that arrived after boot must supply the pixels of its own
+	# flying quad. A failed read must leave the previous good image intact.
+	var effect := FilmPageProbe.new()
+	effect.site_root = effect
+	effect.snapshot_ready = true
+	effect.framing = EventHorizonCamera.observatory_framing(16.0 / 9.0)
+	effect.debris = EventHorizonDebris.new()
+	effect.debris.exclude_root = effect
+	effect.add_child(effect.debris)
+	effect.debris._ready()
+	effect.reset_instant()
+	var initial := Image.create(64, 32, false, Image.FORMAT_RGBA8)
+	initial.fill(Color.BLACK)
+	effect.debris.set_snapshot(initial)
+	var opening := effect.debris.snapshot_texture
+	var answer := initial.duplicate() as Image
+	answer.fill_rect(Rect2i(8, 8, 32, 8), Color.WHITE)
+	effect.next_image = answer
+	effect.destroy()
+	var completed := effect.debris.snapshot_texture
+	assert(completed != opening and effect.reads == 1)
+	assert(effect.debris.snapshot_sample.get_pixel(7, 6).r > 0.9)
+	assert(effect.debris.front_color_node.texture == completed)
+	effect.destroy()
+	assert(effect.reads == 1)
+	effect.reset_instant()
+	effect.next_image = null
+	effect.destroy()
+	assert(effect.reads == 2 and effect.debris.snapshot_texture == completed)
+	effect.free()
+	pass
+
+
+static func takeoff_keeps_the_live_text_visible_test() -> void:
+	var debris := EventHorizonDebris.new()
+	debris.params = EventHorizonParams.new()
+	debris.bh_pos = Vector2(640, 320)
+	debris.shadow_px = 90.0
+	debris.set_snapshot(Image.create(256, 128, false, Image.FORMAT_RGBA8))
+	var body := {
+		"state": EventHorizonDebris.St.HOME, "screen": Vector2(164, 160), "node": null,
+		"hx": 12.0, "hy": 24.0, "hw": 180.0, "hh": 36.0, "seed": 0.45,
+		"quad_rotation": 0.07, "quad_scale": 1.03, "spin": 1.5, "fly_duration": 0.75,
+	}
+	debris.bodies.append(body)
+	debris._build_piece_geometry()
+	var resting := debris.piece_points.duplicate()
+	debris._start_fly(body)
+	debris._build_piece_geometry()
+	assert(resting.size() == 4 and resting == debris.piece_points)
+	for frame in 10:
+		debris._update_fly(body, 1.0 / 60.0)
+		debris._build_piece_geometry()
+		# Red carries opacity to the shard shader. Alpha carries dissolution.
+		assert(debris.piece_colors[0].r == 1.0 and debris.piece_colors[0].a == 0.0)
+		if frame == 0:
+			assert(resting[0].distance_to(debris.piece_points[0]) < 8.0)
+	assert(resting[0].distance_to(debris.piece_points[0]) > 10.0)
+	debris.free()
 	pass
 
 

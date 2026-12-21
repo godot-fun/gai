@@ -7,12 +7,8 @@ extends RefCounted
 ## after-shock of a detonation and the breathing of the collapse heartbeat. Nothing here
 ## touches the GPU: the effect reads these scalars and pushes them to the shaders.
 ##
-## The one behavioural change from the WebGL piece is the form queue. In the browser a form
-## change is a key press, so a morph may be cut in half by the next one. Here a form change is
-## a tool call, and a fast agent can land several in a frame; restarting the morph every time
-## would make the swarm snap between shapes. Requests are therefore queued and a morph always
-## finishes before the next one starts, so the swarm travels through every form it is asked to
-## show instead of jumping.
+## Live tool events illuminate the spiral arms. Manual previews can still
+## enqueue morphs and detonations independently of the agent's animation.
 
 ## Ids 0-4 are the original five. The fourteen after them extend the set with the same rules (one
 ## procedural function per form, seeds in, no state): see `galaxy_shapes.gdshaderinc`. Form ids are
@@ -56,6 +52,8 @@ const MAX_QUEUED_FORMS := 5
 ## Two blasts inside this window collapse into one: a fast tool burst must not strobe.
 const BLAST_MIN_SECONDS := 1.1
 const END_SECONDS := 2.6
+const WAVE_START := -1.2
+const WAVE_END := 6.0
 
 var form_a: int = Form.GALAXY
 var form_b: int = Form.GALAXY
@@ -72,7 +70,11 @@ var pending_blast := false
 
 var spin_boost := 0.0
 var spin_target := 0.0
-var galaxy_angle := 0.0
+var galaxy_angle := 1.76
+var wave_radius := WAVE_END
+var wave_pending := false
+var retreat := 0.0
+var flight_age := 0.0
 var disk_time := 0.0
 var dna_angle := 0.0
 
@@ -105,6 +107,10 @@ var idle_time := 0.0
 
 
 func reset() -> void:
+	wave_radius = WAVE_END
+	wave_pending = false
+	retreat = 0.0
+	flight_age = 0.0
 	form_a = Form.GALAXY
 	form_b = Form.GALAXY
 	morph = 1.0
@@ -156,6 +162,8 @@ func rebirth() -> void:
 
 func update(delta: float) -> void:
 	time += delta
+	if not ending:
+		flight_age += delta
 	idle_time += delta
 	# bullet time: hold briefly near-frozen right after a detonation, then ease back
 	slowmo = maxf(0.0, slowmo - delta * (0.9 if slowmo > 0.85 else 1.3))
@@ -185,7 +193,13 @@ func update(delta: float) -> void:
 		detonate(0.35 + 0.65 * collapse)
 
 	spin_boost += (spin_target - spin_boost) * minf(1.0, dt * 1.8)
-	galaxy_angle += dt * (0.09 + spin_boost * 0.9 + (1.0 - birth) * 1.8)
+	galaxy_angle += dt * (0.052 + spin_boost * 0.26 + (1.0 - birth) * 0.57)
+	if ending:
+		retreat = minf(1.0, retreat + delta / END_SECONDS)
+	if wave_pending and wave_radius >= WAVE_END and birth >= 0.6:
+		wave_radius = WAVE_START
+		wave_pending = false
+	wave_radius = minf(WAVE_END, wave_radius + dt * 1.86)
 	disk_time += dt * (1.0 + collapse * 2.6 + spin_boost * 0.6)
 	dna_angle += dt * (0.35 + spin_boost * 0.8)
 
@@ -231,6 +245,13 @@ func form_weight(form: int) -> float:
 	return minf(1.0, weight)
 
 
+## Gas follows the settled stars. Let it disperse during a blast or collapse.
+func disk_weight() -> float:
+	var visibility := smooth01(0.24, 0.95, birth) * (1.0 - smooth01(0.0, 0.55, collapse))
+	# A blast resets recover instantly. Ease out with the same envelope as the bright stars.
+	return form_weight(Form.GALAXY) * visibility * smooth01(0.5, 1.0, spike_level)
+
+
 ## Diffraction-spike weight for the particle shader, continuous through a detonation.
 func spike_strength() -> float:
 	return spike_level * (1.0 - form_weight(BLACK_HOLE)) * (1.0 - collapse)
@@ -264,7 +285,7 @@ func set_form(form: int) -> void:
 	pass
 
 
-## One tool call, one form: the request is queued and played as soon as the swarm is steady.
+## Manual form preview: the request is queued and played as soon as the swarm is steady.
 func request_form_change() -> void:
 	pending_forms = mini(pending_forms + 1, MAX_QUEUED_FORMS)
 	idle_time = 0.0
@@ -317,7 +338,27 @@ func request_blast() -> void:
 	pass
 
 
-## Run over: everything falls into the horizon and the film holds until it is faded out.
+## Consecutive tool events coalesce into at most one follow-up wave.
+func light_arms() -> void:
+	if ending:
+		return
+	idle_time = 0.0
+	energy_target = minf(energy_target + 0.12, 1.25)
+	if wave_radius > 0.45:
+		wave_pending = true
+	pass
+
+
+## Leave the galaxy intact as the camera climbs above it.
+func pull_back() -> void:
+	ending = true
+	wave_pending = false
+	energy_target = 0.55
+	exposure_target = 0.78
+	pass
+
+
+## Manual collapse: everything falls into the horizon and the film holds until it is faded out.
 func finish() -> void:
 	ending = true
 	collapse_target = 1.0

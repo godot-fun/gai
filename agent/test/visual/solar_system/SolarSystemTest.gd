@@ -68,6 +68,22 @@ func overlay_stays_readable_test() -> void:
 	pass
 
 
+func transparent_scene_keeps_the_orbit_mask_and_palette_on_resize_test() -> void:
+	var effect := new_effect()
+	assert(effect.viewport.transparent_bg)
+	assert((effect.container.material as ShaderMaterial).shader == SolarSystem.COMPOSITE_SHADER)
+	for canvas: Vector2 in [Vector2(520, 740), Vector2(3840, 2160)]:
+		effect.size = canvas
+		effect.on_resized()
+		effect.on_theme_changed()
+		assert(effect.orbit_material.get_shader_parameter("scene_coverage") == effect.viewport.get_texture())
+		assert(effect.comet.light_theme == (not ThemeColor.is_dark_theme()))
+		var ring := effect.planets[5].ring_material
+		assert(is_equal_approx(ring.get_shader_parameter("brightness"), 1.15 if ThemeColor.is_dark_theme() else 0.80))
+	effect.free()
+	pass
+
+
 func solar_starfield_replaces_the_old_white_dot_background_test() -> void:
 	var effect := new_effect()
 	assert(effect.starfield_background is SolarStarfield)
@@ -112,9 +128,10 @@ func streamed_tokens_charge_the_star_test() -> void:
 
 func orbits_are_sampled_flat_ellipses_test() -> void:
 	var effect := new_effect()
-	assert(effect.orbit_paths.size() == SolarSystem.PLANET_SPECS.size())
-	for index in range(effect.orbit_paths.size()):
-		var path := effect.orbit_paths[index]
+	var paths := effect.orbit_paths
+	assert(paths.size() == SolarSystem.PLANET_SPECS.size())
+	for index in range(paths.size()):
+		var path := paths[index]
 		assert(path.size() == SolarSystem.ORBIT_SAMPLES + 1)
 		var expected := float(SolarSystem.PLANET_SPECS[index]["orbit"])
 		for point: Vector3 in path:
@@ -174,16 +191,17 @@ func planet_effect_position_includes_orbit_inclination_test() -> void:
 func tool_claims_a_planet_and_sends_a_probe_test() -> void:
 	var effect := new_effect()
 	effect.on_tool_execution_start(1, "t1", "grep", {} as Dictionary[String, Variant])
-	assert(effect.tool_planets.has("t1"))
-	assert(effect.probes.has("t1"))
-	var index: int = effect.tool_planets["t1"]
+	var key := SolarSystem.tool_key(1, "t1")
+	assert(effect.tool_planets.has(key))
+	assert(effect.probes.has(key))
+	var index := effect.tool_planets[key]
 	assert(effect.planets[index].halo_target == 1.0)
 	assert(not effect.planets[index].halo.visible)
 	effect.step_system(0.3)
 	assert(effect.planets[index].halo_energy > 0.0)
 	assert(effect.planets[index].halo.visible)
 	effect.on_tool_execution_end(1, "t1", "grep", AgentToolResult.ok("done"))
-	assert(not effect.probes.has("t1"))
+	assert(not effect.probes.has(key))
 	assert(effect.planets[index].halo_target == 0.0)
 	assert(effect.planets[index].flash == 1.0)
 	assert(effect.bursts.size() >= 1)
@@ -195,9 +213,10 @@ func parallel_tools_land_on_different_planets_test() -> void:
 	var effect := new_effect()
 	effect.on_tool_execution_start(1, "t1", "grep", {} as Dictionary[String, Variant])
 	effect.on_tool_execution_start(1, "t2", "read_file", {} as Dictionary[String, Variant])
-	assert(effect.tool_planets["t1"] != effect.tool_planets["t2"])
+	var second := effect.tool_planets[SolarSystem.tool_key(1, "t2")]
+	assert(effect.tool_planets[SolarSystem.tool_key(1, "t1")] != second)
 	effect.on_tool_execution_end(1, "t1", "grep", AgentToolResult.ok("done"))
-	assert(effect.planets[effect.tool_planets["t2"]].halo_target == 1.0)
+	assert(effect.planets[second].halo_target == 1.0)
 	effect.free()
 	pass
 
@@ -205,7 +224,7 @@ func parallel_tools_land_on_different_planets_test() -> void:
 func failed_tool_flashes_the_error_color_test() -> void:
 	var effect := new_effect()
 	effect.on_tool_execution_start(1, "t1", "grep", {} as Dictionary[String, Variant])
-	var index: int = effect.tool_planets["t1"]
+	var index := effect.tool_planets[SolarSystem.tool_key(1, "t1")]
 	effect.on_tool_execution_end(1, "t1", "grep", AgentToolResult.error("boom"))
 	assert(effect.planets[index].flash_color == VisualColor.neon_color(Colors.error))
 	effect.free()
@@ -241,7 +260,7 @@ func system_renders_inside_the_tree_test() -> void:
 		await scene_tree.process_frame
 	# The running tool locks its planet with a screen-space reticle rather than a ring sprite.
 	assert(effect.orbit_material.get_shader_parameter("reticle_count") >= 1)
-	assert(effect.planets[effect.tool_planets["t1"]].halo.texture == effect.glow_texture)
+	assert(effect.planets[effect.tool_planets[SolarSystem.tool_key(1, "t1")]].halo.texture == effect.glow_texture)
 	effect.on_tool_execution_end(1, "t1", "grep", AgentToolResult.ok("done"))
 	effect.on_tool_execution_end(1, "t2", "read_file", AgentToolResult.error("boom"))
 	effect.on_message_complete(1, null)
@@ -251,4 +270,249 @@ func system_renders_inside_the_tree_test() -> void:
 	assert(effect.viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS)
 	effect.queue_free()
 	await scene_tree.process_frame
+	pass
+
+
+func moon_and_cloud_motion_test() -> void:
+	var effect := new_effect()
+	assert(effect.planets.size() == 8)
+	assert(effect.moon.get_parent() == effect.planets[2].anchor)
+	var start := effect.moon.position
+	effect.step_system(0.5)
+	assert(not effect.moon.position.is_equal_approx(start))
+	assert(is_equal_approx(effect.moon.position.length(), start.length()))
+	var before := effect.cloud_drift
+	effect.target_energy = 1.0
+	effect.step_system(0.01)
+	assert(effect.cloud_drift > before and effect.cloud_drift - before < 0.001)
+	assert(is_equal_approx(effect.planets[2].cloud_material.get_shader_parameter("drift"), effect.cloud_drift))
+	assert(is_equal_approx(effect.planets[2].body_material.get_shader_parameter("cloud_drift"), effect.cloud_drift))
+	assert(effect.planets[2].body_material.get_shader_parameter("earth_clouds") == effect.planets[2].cloud_material.get_shader_parameter("noise_texture"))
+	effect.free()
+	pass
+
+
+func probe_arrival_is_continuous_test() -> void:
+	var effect := new_effect()
+	effect.on_tool_execution_start(1, "probe", "read_file", {} as Dictionary[String, Variant])
+	var probe := effect.probes[SolarSystem.tool_key(1, "probe")]
+	effect.step_system(SolarSystem.PROBE_TRAVEL_SECONDS - 0.001)
+	var before := probe.sprite.position
+	effect.step_system(0.002)
+	assert(probe.progress == 1.0)
+	assert(probe.sprite.position.distance_to(before) < 0.02)
+	assert(probe.sprite.position.distance_to(effect.planet_position(effect.planets[0])) > effect.planets[0].radius)
+	effect.free()
+	pass
+
+
+## Sample the full revolution, including the near limb where perspective magnifies Neptune.
+func orbit_framing_and_trails_survive_resize_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var effect := SolarSystem.new()
+	tree.root.add_child.call_deferred(effect)
+	await tree.process_frame
+	effect.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	effect.set_visual_visible(true, false)
+	effect.on_agent_start(1)
+	effect.on_tool_execution_start(1, "lock", "grep", {} as Dictionary[String, Variant])
+	effect.step_system(0.1)
+	var paths := effect.orbit_paths
+	for canvas: Vector2 in [Vector2(1280, 720), Vector2(520, 740), Vector2(3840, 2160)]:
+		effect.size = canvas
+		await tree.process_frame
+		await tree.process_frame
+		assert(effect.container.stretch_shrink == (2 if canvas.x == 3840 else 1))
+		var screen := Vector2(effect.viewport.size)
+		assert(screen.is_equal_approx(canvas / effect.container.stretch_shrink))
+		var reticles: PackedVector4Array = effect.orbit_material.get_shader_parameter("reticles")
+		var center_uv := effect.camera.unproject_position(effect.planet_position(effect.planets[0])) / screen
+		assert(Vector2(reticles[0].x, reticles[0].y).is_equal_approx(center_uv))
+		var phases: PackedFloat32Array = effect.orbit_material.get_shader_parameter("phases")
+		assert(phases.size() == SolarSystem.ORBIT_MAX)
+		for index in range(effect.planets.size()):
+			var planet := effect.planets[index]
+			assert(is_equal_approx(phases[index], planet.orbit_angle))
+			for point: Vector3 in paths[index]:
+				var center := effect.camera.unproject_position(point)
+				var edge := effect.camera.unproject_position(point + effect.camera.global_basis.x * planet.radius)
+				var margin := center.distance_to(edge)
+				assert(Rect2(Vector2.ZERO, screen).grow(-margin).has_point(center))
+	effect.on_tool_execution_end(1, "lock", "grep", AgentToolResult.ok("done"))
+	effect.step_system(0.5)
+	assert(effect.orbit_material.get_shader_parameter("reticle_count") == 0)
+	effect.queue_free()
+	await tree.process_frame
+	pass
+
+
+func spin_axis_stays_fixed_in_orbit_test() -> void:
+	var effect := new_effect()
+	var saturn := effect.planets[5]
+	var axis := saturn.pivot.basis * saturn.anchor.basis.y
+	var initial := effect.planet_position(saturn)
+	effect.step_system(12.0)
+	assert(axis.is_equal_approx(saturn.pivot.basis * saturn.anchor.basis.y))
+	assert(initial.distance_to(effect.planet_position(saturn)) > 1.0)
+	effect.free()
+	pass
+
+
+func probe_history_has_the_same_duration_across_frame_rates_test() -> void:
+	var effect := new_effect()
+	effect.on_tool_execution_start(1, "a", "read_file", {} as Dictionary[String, Variant])
+	var probe := effect.probes[SolarSystem.tool_key(1, "a")]
+	for fps: int in [20, 60, 144]:
+		probe.trail_clock = 0.0
+		probe.history.fill(Vector3.ZERO)
+		for frame in range(1, fps + 1):
+			probe.sprite.position = Vector3.RIGHT * float(frame) / float(fps)
+			effect.update_probe_trail(probe, 1.0 / float(fps))
+		assert(probe.history[0].is_equal_approx(Vector3.RIGHT))
+		assert(absf(probe.history[-1].x - 0.6) <= SolarSystem.TRAIL_INTERVAL + 0.0001)
+		for i in range(2, probe.history.size()):
+			assert(is_equal_approx(probe.history[i - 1].x - probe.history[i].x, SolarSystem.TRAIL_INTERVAL))
+	effect.free()
+	pass
+
+
+func simultaneous_probes_reuse_the_free_planet_and_ignore_duplicate_events_test() -> void:
+	var effect := new_effect()
+	for i in range(8):
+		effect.on_tool_execution_start(1, str(i), "read_file", {} as Dictionary[String, Variant])
+	effect.on_tool_execution_start(1, "0", "read_file", {} as Dictionary[String, Variant])
+	assert(effect.probes.size() == 8)
+	assert(effect.starfield_background.running_tools == 8)
+	effect.on_tool_execution_end(1, "3", "read_file", AgentToolResult.error("failed"))
+	assert(effect.planets[3].result_pulse < 0.0)
+	effect.on_tool_execution_end(1, "3", "read_file", AgentToolResult.ok("done"))
+	assert(effect.starfield_background.running_tools == 7)
+	effect.on_tool_execution_start(1, "new", "read_file", {} as Dictionary[String, Variant])
+	assert(effect.tool_planets[SolarSystem.tool_key(1, "new")] == 3)
+	effect.on_tool_execution_end(1, "new", "read_file", AgentToolResult.ok("done"))
+	assert(effect.planets[3].result_pulse > 0.0)
+	effect.on_message_complete(1, null)
+	assert(effect.wave_progress == 0.0)
+	effect.step_system(SolarSystem.WAVE_SECONDS)
+	assert(effect.wave_progress == 1.0)
+	assert(effect.planets[3].result_pulse == 0.0)
+	effect.free()
+	pass
+
+
+## Compare analytic bounds to independent screen projections through a complete camera cycle.
+func full_camera_sweep_keeps_orbits_and_targets_in_frame_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var effect := SolarSystem.new()
+	tree.root.add_child.call_deferred(effect)
+	await tree.process_frame
+	effect.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	effect.set_visual_visible(true, false)
+	effect.on_agent_start(1)
+	var paths := effect.orbit_paths
+	for index in range(8):
+		effect.on_tool_execution_start(1, str(index), "read_file", {} as Dictionary[String, Variant])
+	effect.step_system(0.3)
+	for size: Vector2 in [Vector2(1920, 1080), Vector2(1500, 1000), Vector2(1300, 1000), Vector2(950, 900), Vector2(520, 740)]:
+		effect.size = size
+		await tree.process_frame
+		await tree.process_frame
+		assert(effect.orbit_material.get_shader_parameter("reticle_count") == 8)
+		if size.x < size.y:
+			assert(effect.portrait_blend > 0.99)
+		elif size.x / size.y > 1.7:
+			assert(is_zero_approx(effect.portrait_blend))
+		var screen := Vector2(effect.viewport.size)
+		for sample in range(24):
+			effect.camera_phase = TAU * sample / 24.0
+			effect.update_camera_pose()
+			var bounds := effect.orbit_screen_bounds()
+			for index in range(paths.size()):
+				var box := bounds[index]
+				var projected := Rect2(box.x, box.y, box.z - box.x, box.w - box.y)
+				var radius := effect.planets[index].radius * (2.4 if index == 5 else SolarSystem.RETICLE_RADIUS_SCALE)
+				for step in range(0, SolarSystem.ORBIT_SAMPLES, 4):
+					var point := paths[index][step]
+					var center := effect.camera.unproject_position(point)
+					assert(projected.has_point(center / screen))
+					var edge := effect.camera.unproject_position(point + effect.camera.basis.x * radius)
+					var margin := maxf(15.0, center.distance_to(edge))
+					assert(Rect2(Vector2.ZERO, screen).grow(-margin).has_point(center))
+	effect.queue_free()
+	await tree.process_frame
+	pass
+
+
+func comet_orbit_is_closed_and_faster_at_perihelion_test() -> void:
+	const Orbit := SolarSystem.SolarComet
+	var near_time := Orbit.PERIHELION_TIME
+	var far_time := near_time + 0.5 * Orbit.PERIOD
+	var near_point := Orbit.orbital_position(near_time)
+	var far_point := Orbit.orbital_position(far_time)
+	assert(is_equal_approx(near_point.length(), Orbit.SEMIMAJOR * (1.0 - Orbit.ECCENTRICITY)))
+	assert(is_equal_approx(far_point.length(), Orbit.SEMIMAJOR * (1.0 + Orbit.ECCENTRICITY)))
+	assert(near_point.is_equal_approx(Orbit.orbital_position(near_time + Orbit.PERIOD)))
+	var near_velocity := Orbit.orbital_position(near_time + 0.01) - Orbit.orbital_position(near_time - 0.01)
+	var far_velocity := Orbit.orbital_position(far_time + 0.01) - Orbit.orbital_position(far_time - 0.01)
+	assert(near_velocity.length() > 3.0 * far_velocity.length())
+	var near_area := near_point.cross(near_velocity).length()
+	var far_area := far_point.cross(far_velocity).length()
+	assert(absf(near_area - far_area) < 0.001)
+	pass
+
+
+func comet_tails_keep_their_solar_orientation_test() -> void:
+	var effect := new_effect()
+	var comet := effect.comet
+	assert(comet.ion != comet.dust)
+	assert(comet.ion.get_shader_parameter("plasma"))
+	assert(not comet.dust.get_shader_parameter("plasma"))
+	for i in 96:
+		var time := float(i) * SolarSystem.SolarComet.PERIOD / 96.0
+		comet.advance(time, 0.25)
+		if not comet.visible:
+			continue
+		assert(comet.basis.y.is_equal_approx(comet.position.normalized()))
+		assert(is_equal_approx(comet.basis.determinant(), 1.0))
+		var displacement := SolarSystem.SolarComet.orbital_position(time + 0.01) - comet.position
+		assert(comet.basis.x.dot(displacement) < 0.0)
+		assert(comet.ion.get_shader_parameter("state") == comet.dust.get_shader_parameter("state"))
+	comet.advance(SolarSystem.SolarComet.PERIHELION_TIME + SolarSystem.SolarComet.PERIOD * 0.5, 0.0)
+	assert(not comet.visible)
+	comet.advance(SolarSystem.SolarComet.PERIHELION_TIME, 1.0)
+	assert(comet.visible and is_equal_approx(comet.activity, 1.0))
+	effect.free()
+	pass
+
+
+func satellites_and_eclipse_uniforms_follow_their_hosts_test() -> void:
+	var effect := new_effect()
+	var earth := effect.planets[2]
+	var jupiter := effect.planets[4]
+	assert(earth.satellites.size() == 1 and jupiter.satellites.size() == 4)
+	assert(earth.body_material.get_shader_parameter("earth_surface") == SolarSystem.EARTH_SURFACE)
+	assert(earth.body_material.get_shader_parameter("earth_lights") == SolarSystem.EARTH_LIGHTS)
+	assert(earth.cloud_material.get_shader_parameter("noise_texture") == SolarSystem.EARTH_CLOUDS)
+	for step in 12:
+		effect.step_system(0.25)
+		for host: SolarSystem.Planet in [earth, jupiter]:
+			var centers: PackedVector4Array = host.body_material.get_shader_parameter("occluders")
+			assert(host.body_material.get_shader_parameter("occluder_count") == host.satellites.size())
+			if host == earth:
+				assert(centers == host.cloud_material.get_shader_parameter("occluders"))
+			var last_radius := host.radius
+			var last_rate := INF
+			for i in range(host.satellites.size()):
+				var satellite := host.satellites[i]
+				var center := Vector3(centers[i].x, centers[i].y, centers[i].z)
+				var parent_center := effect.planet_position(host)
+				assert(is_equal_approx(center.distance_to(parent_center), satellite.orbit))
+				assert(is_equal_approx(centers[i].w, satellite.radius))
+				assert(satellite.orbit - satellite.radius > last_radius and satellite.rate < last_rate)
+				var shadow: PackedVector4Array = satellite.material.get_shader_parameter("occluders")
+				assert(Vector3(shadow[0].x, shadow[0].y, shadow[0].z).is_equal_approx(parent_center))
+				assert(is_equal_approx(shadow[0].w, host.radius))
+				last_radius = satellite.orbit + satellite.radius
+				last_rate = satellite.rate
+	effect.free()
 	pass

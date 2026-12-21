@@ -1,13 +1,50 @@
-# GALAXY — port of `space/god-mode`
+# GALAXY
 
-Source-level port of the WebGL piece `AIDIY/space/god-mode` (three.js + GPGPU particles) to a
-Godot `VisualEffect`. The universe runs behind the agent: nineteen procedural forms, a per-form
-camera shot, a gravitational lens and a detonation, and **every tool call advances the swarm by
-one form**.
+The Godot effect began as a port of the WebGL piece `AIDIY/space/god-mode`. A session
+now follows a continuous flight into one spiral galaxy. Its stars, gas, dust lanes and
+halo share a moving camera. There are no captions, controls or progress indicators.
 
-The port keeps the original's shader math line for line — `shapes.glsl`, `particle.vert/frag`,
-`backdropFrag`, `lensFrag`, the camera shots and the `Universe` state machine — and changes only
-what an overlay on a live interface cannot do (see [Deviations](#deviations)).
+## Preview
+
+Run [GalaxyPreview.tscn](../../../test/visual/galaxy/GalaxyPreview.tscn) with F6 in Godot.
+The scene renders the live effect against a clean background. It accepts these shortcuts
+only in the standalone preview.
+
+| Key | Action |
+|---|---|
+| 1 / 2 | Approach the warm giant or enter the first open cluster |
+| 3 / 4 | Approach the blue binary or enter the second cluster |
+| Space | Pause or resume flight |
+| T | Switch the preview palette locally |
+| Enter | Climb back above the galaxy |
+| R | Replay from the opening shot |
+| F11 / Esc | Toggle fullscreen or exit |
+
+Seeking replays the camera and star-field integration in fixed steps without drawing
+intermediate frames. This keeps the stars on the same trajectories as normal playback.
+
+## The spiral
+
+The opening shot settles the nucleus first, then sweeps the remaining stars into
+the disk along curved paths. The galactic bulge uses the ray's closest approach to
+an oblate ellipsoid. This preserves its thickness as the camera drops toward the plane.
+
+The particle disk shares its spiral with a continuous gas layer. The backdrop intersects
+each camera ray with the inclined disk and undoes its spin. Both passes use the same
+`GALAXY_TILT`, `spiral_phase` and `stellar_nursery` functions, so the emission knots move with
+their star clusters. Bounded shear flexes the arms while field stars drift through them.
+Thirty-six star-forming complexes use independent parent and subcluster seeds. Their
+ionized envelopes and bright young stars are drawn within the existing swarm.
+
+Foreground extinction is sampled above the midplane so dust shifts across the core as
+the camera moves. Its transmission only affects galaxy emission. The projected pixel
+footprint attenuates high-frequency noise at the far limb to reduce temporal shimmer.
+`GalaxyUniverse.disk_weight()` fades the gas through birth, morphs, blasts and collapse.
+
+The backdrop saves the page before adding starlight. The reading pass compares each pixel
+to two filtered neighbourhoods in that copy. It restores contrast around glyphs and icons
+while leaving the full exposure on a blank canvas. The first visible optical pass takes
+a fresh copy after that step. The lens and bloom share this second copy.
 
 ## Files
 
@@ -17,16 +54,18 @@ what an overlay on a live interface cannot do (see [Deviations](#deviations)).
 | `galaxy_shapes.gdshaderinc` | `shaders/shapes.glsl` | the nineteen forms, as `Shape` records generated from 8 seeds per particle |
 | `galaxy_particle_body.gdshaderinc` | `shaders/particle.vert.glsl`, `particle.frag.glsl` | the swarm: projection, morph, DOF/bokeh, diffraction spikes |
 | `galaxy_particle.gdshader` / `_ink` | — | the two wrappers of that body: `blend_add` (dark) and `blend_mix` (light) |
-| `galaxy_motes_body.gdshaderinc` | `gpu/DepthLayers.ts` (`Motes`) | foreground dust, always out of focus |
+| `galaxy_motes_body.gdshaderinc` | `gpu/DepthLayers.ts` (`Motes`) | local stars, perspective trails and stellar surfaces |
 | `galaxy_motes.gdshader` / `_ink` | — | the two wrappers of the mote body |
-| `galaxy_backdrop_body.gdshaderinc` | `postShaders.ts` (`backdropFrag`), `gpu/Backdrop.ts` | deep-space dust and the far star field |
+| `galaxy_giant.gdshaderinc` | — | stellar disks, convection cells, magnetic arches and the companion |
+| `galaxy_nursery.gdshaderinc` | — | shared 3D coordinates for the six associations and their illumination |
+| `galaxy_backdrop_body.gdshaderinc` | `postShaders.ts` (`backdropFrag`), `gpu/Backdrop.ts` | distant stars, inclined spiral disk, gas and nearby stars |
 | `galaxy_backdrop.gdshader` / `_ink` | — | the two wrappers of the sky body |
+| `galaxy_reading.gdshader` | — | local contrast recovery for the underlying page |
 | `galaxy_light.gdshader` | `gpu/PostFX.ts` (bloom, flare), `lensFrag` (photon ring) | additive light: bloom, photon ring, shockwave, anamorphic streak, grain |
 | `galaxy_light_ink.gdshader` | the same passes, kept as shapes | light-theme ink: photon ring, shockwave, streak, hot core; **no bloom** |
 | `galaxy_lens.gdshader` | `postShaders.ts` (`lensFrag`) | Einstein deflection, event-horizon shadow, pointer micro-lens |
 | `GalaxyUniverse.gd` | `app/Universe.ts` | morph state, collapse, blast, birth, heartbeat, **form queue** |
 | `GalaxyCamera.gd` | `app/CameraRig.ts` | one shot per form, damped springs, dolly-zoom, crane, handheld, blast kick |
-| `GalaxyForms.gd` | `ui/UI.ts` form list | text-free form indicator, one mark per form |
 | `Galaxy.gd` | `app/App.ts` | layer stack, uniforms, agent-event wiring |
 
 ## Light theme
@@ -48,32 +87,30 @@ What changes under `GALAXY_INK`:
 
 * **Brightness becomes coverage.** The additive pass writes `COLOR.a = 1` and sums light; the ink
   pass spends that sum as alpha, so the composition — every form, every morph, every blast — is
-  unchanged and only the medium differs (`alpha ≈ luminance × vertex alpha × gain`). The two gains
-  live beside their bodies (`GALAXY_INK_GAIN`): the swarm is authored at a visible ~0.19, the motes
-  at a nearly invisible ~0.03, so each needs its own multiplier.
+  unchanged and only the medium differs (`alpha ≈ luminance × vertex alpha × gain`). Local stars convert their
+  apparent brightness and shutter length directly to ink coverage.
 * **The palette is ink, not neon.** `galaxy_ink_tint` in `galaxy_common.gdshaderinc` keeps the hue
   of a star and drops its value into the 0.06–0.42 band; a near-white star loses its chroma and
   falls back to slate, otherwise the white-hot cores of a collapse read as saturated green-blue.
   Every form keeps the colour it was authored with, so `COMET` stays teal and `UMBRA` stays warm.
 * **The sky loses its dust.** A dark gradient wash over white chat reads as a dirty screen, so the
-  sky keeps only the far star field, as faint specks (`alpha ≤ 0.28`).
+  sky keeps faint stars and the localized spiral ink.
 * **The cinema light drops the bloom.** A bloom taken off a white frame only smears it grey; the
   ring, the shockwave and the streak survive as ink, and the light pass no longer samples the
   screen at all.
-* **The form marks follow.** `GalaxyForms.apply_theme` swaps the warm tick for the same ink band.
 
 `Galaxy.apply_theme` swaps the shaders on the existing materials on `AgentEvents.events.theme_changed`, so
 the multimeshes are never rebuilt and a theme switch costs one shader bind per layer.
 
-## The forms
+## Manual preview forms
 
-Ids 0–4 are the original forms: same order, same procedural seeds, same colours. Ids 5–18 extend
+Ids 0–4 are the original forms: original order and procedural seeds. Ids 5–18 extend
 the set with the same rules (one function per form, seeds in, nothing stored), because the form id
 is the shader id and appending cannot disturb the source forms.
 
 | # | Form | Shot | Family |
 |---|---|---|---|
-| 0 | `GALAXY` | wide 3/4 hero, `fov 44`, subject pushed right (`shift_x 0.16`) | diffuse, tilted disc |
+| 0 | `GALAXY` | wide 3/4 hero, `fov 32`, subject pushed right (`shift_x 0.035`) | diffuse, tilted disc |
 | 1 | `BLACK_HOLE` | long lens (`fov 30`), near the disk plane, dead centre | dense centre, thin disc |
 | 2 | `DNA` | close, dutch tilt (`roll 0.16`), the helix cuts the frame diagonally | sparse strands, vertical |
 | 3 | `NEBULA` | wide-angle (`fov 58`) from inside the gas | diffuse, no centre |
@@ -87,7 +124,7 @@ is the shader id and appending cannot disturb the source forms.
 | 11 | `COMET` | near the orbital plane (`roll 0.06`, `fov 42`), nucleus left of centre | asymmetric head + two tails |
 | 12 | `GALAXY_MERGER` | 3/4 from above (`el 0.32`, `fov 46`), the pair on the diagonal | two centres |
 | 13 | `STELLAR_STREAM` | wide and rolled (`roll -0.16`, `fov 50`), the ribbon crosses the frame | one long band |
-| 14 | `HOURGLASS` | 3/4 above the waist (`fov 44`), both lobes open across the frame | pinched waist, two lobes |
+| 14 | `HOURGLASS` | 3/4 above the waist (`fov 32`), both lobes open across the frame | pinched waist, two lobes |
 | 15 | `CORONA` | low over the limb, close (`dist 0.84`, `fov 40`) | one solid disc, many arcs |
 | 16 | `UMBRA` | flat on the sheet, wide and rolled (`roll 0.1`, `fov 48`) | a sheet with a rift in it |
 | 17 | `GAI` | dead centre, square on, close (`dist 0.6`, `fov 40`) | flat graphic: the brand mark |
@@ -106,8 +143,7 @@ GALAXY → COMET → UMBRA → BLACK_HOLE → DNA → PULSAR → NEBULA → HOUR
 Neighbouring forms always differ in silhouette, density *and* topology, so no morph blends a
 diffuse form into another diffuse form (which reads as a slow reshuffle rather than a change).
 The extensions were placed to break the two weak pairs the source order had
-(`DNA → NEBULA`, `NEBULA → SINGULARITY`) and to close the loop on a filled core: a run's finale
-collapses into the horizon, which reads better from `SINGULARITY` than from a wide web.
+(`DNA → NEBULA`, `NEBULA → SINGULARITY`) and to close the manual loop on a filled core.
 
 `UMBRA` sits second because it is the only form whose subject is the *absence* of light:
 after the comet's hard bright head, a sheet with a canyon carved out of it is the largest contrast
@@ -201,22 +237,15 @@ into sprite size, energy, colour and the fragment profile instead of branching o
 The same rule applies to any new form: a per-particle gate that depends on camera distance,
 morph progress or a blast is a blink waiting to happen.
 
-## One tool call, one form — and never a jump
+## Travelling light
 
-Tool events arrive in bursts: a tool that takes three seconds in a human run finishes in
-milliseconds in a fast one. In the browser a form change is a key press, so a new morph may cut
-the previous one in half; here that would make the swarm snap between shapes.
-
-`GalaxyUniverse.request_form_change()` therefore only *queues* a change. `update()` starts the
-next morph only when `morph >= 1.0`, so:
-
-* every tool call is one form change (the queue holds at most `MAX_QUEUED_FORMS`, a full cycle);
-* a morph is always played to completion, so the swarm travels through every requested form;
-* a burst of tools becomes a sequence of full morphs (a slow, legible flip-book) rather than a
-  flicker.
-
-A detonation is throttled the same way (`BLAST_MIN_SECONDS`): many tools finishing at once read
-as one blast, not a strobe.
+Tool starts and completions call GalaxyUniverse.light_arms(). A front moves from just inside
+the nucleus to beyond the outer disk. Gas and star emission respond together. Rapid calls
+share the current front or queue one subsequent wave. The camera moves closer as the front
+crosses the star-forming region. The orbit continues during a wave, with a squared-sine
+envelope so back-to-back waves meet at rest. Portrait shots use a steeper diagonal.
+The final pullback suppresses any remaining approach and widens the view.
+Manual form changes remain available through set_form().
 
 ## Layers
 
@@ -224,17 +253,18 @@ as one blast, not a strobe.
 |---|---|---|---|---|
 | 1 | `ColorRect` backdrop | `galaxy_backdrop.gdshader` | add | deep-space dust along the view ray, far stars |
 | 2 | `MultiMeshInstance2D` swarm | `galaxy_particle.gdshader` | add | 65 536 stars, one draw call |
-| 3 | `MultiMeshInstance2D` motes | `galaxy_motes.gdshader` | add | 48 out-of-focus dust specks |
-| 4 | `ColorRect` light | `galaxy_light.gdshader` | add | bloom, photon ring, shockwave, flare, grain |
-| 5 | `ColorRect` lens | `galaxy_lens.gdshader` | mix, masked | gravitational lens and event-horizon shadow |
-| 6 | `Control` forms | `GalaxyForms.gd` | — | one mark per form, no text |
+| 3 | `MultiMeshInstance2D` motes | `galaxy_motes.gdshader` | add | 24 576 field stars and up to 8 192 cluster members (8 192 and 2 560 on mobile) |
+| 4 | `ColorRect` readability | `galaxy_reading.gdshader` | mix, masked | the original page around local details |
+| 5 | `ColorRect` lens | `galaxy_lens.gdshader` | mix, masked | pointer lens and optional event-horizon shadow |
+| 6 | `ColorRect` light | `galaxy_light.gdshader` | add | bloom, photon ring, shockwave, flare, grain |
 
-Layers 1–4 swap to their `_ink` twin on a light page (see **Light theme**); layer 5 already blends
-with `mix` and only composites inside the disk around the horizon, so it serves both themes.
+Layers 1–3 and 6 swap to their `_ink` twin on a light page. The reading and lens passes
+serve both themes. In the light palette, the hottest cells on a giant expose highlights
+of bare paper and cooler cells carry the stronger pigment.
 
-Nothing is uploaded per particle: `INSTANCE_ID` is hashed into the eight seeds the forms
-consume, and the vertex shader writes the quad position, size, colour and alpha. A frame costs
-one instanced draw call for the swarm.
+Each multimesh gets a single upload of identity transforms during construction. The vertex
+shader derives quad position, size, colour and opacity from `INSTANCE_ID`. The nearby cluster
+uses the tail of the existing mote mesh. Outside the cloud the draw count excludes this tail.
 
 ## Deviations
 
@@ -250,9 +280,46 @@ one instanced draw call for the swarm.
 | Mouse / keyboard / hand gestures, autopilot | tool calls and the agent stream drive the film | it is a background for an agent run |
 | 262 144 particles (ULTRA) | 65 536 (mobile: 20 000) | the same perceived density at app resolutions |
 
+## Flying through the arms
+
+The establishing shot lasts 1.9 seconds. The camera eases into the disk over the
+next 14.1 seconds and holds a low orbit with the core in view. A continuous local
+flight path runs through three repeating volumes with sides of 3, 8 and 24 units.
+The camera integrates its heading separately at this scale, so nearby stars keep
+passing after the galactic camera reaches its inner orbit. Each star fades before
+the volume boundary. The accumulated displacement wraps at a common multiple.
+
+The projected velocity determines shutter length. A small fraction of stars
+resolve into a bright limb, moving plasma and a corona. The foreground and
+distant stars share the camera frame but respond differently to translation.
+Inside the arms the backdrop integrates emission and extinction at ten depths
+(five on mobile), then adds a backlit dust ridge. This keeps gas visible above
+and below the disk even when a ray misses the thin spiral plane.
+
+### Stellar encounters
+
+`GalaxyCamera.frame_encounter` defines each flyby in view space, with positive Z ahead
+and positive Y down. The impact parameter always clears the stellar radius. The
+camera brakes on the way in. In portrait, the same pass runs along the long axis.
+The first giant is closest at 19.6 seconds. The cluster follows 11 seconds later.
+Subsequent passages begin 34 seconds apart, alternating sides and varying temperature,
+orientation, cloud structure and the locations of the hot young stars. All of these
+parameters change only while the local sources have faded out.
+
+The closest stars use a stereographic projection to preserve circular limbs in the
+wide lens. Each ray intersects the visible hemisphere. Surface normals advect the
+plasma, and inclined magnetic arches project above the limb. On hot passes a companion
+passes behind the primary before coming into view on the other side. The same apparent
+disks mask the distant stars and both particle populations.
+
+Six luminous stars and their subclusters share a coordinate frame with the cloud.
+The gas integrates back to front at eight depths on desktop and four on mobile.
+The six star positions drive illumination through the cavity and along its broken
+edges. The camera banks above the disk in the open stretches between encounters.
+An early stop keeps nearby objects moving forward as they fade during the climb.
+
 ## Direction
 
-`GalaxyUniverse` owns time: `on_agent_start` plays the big bang (`rebirth`), the stream raises
-energy and spin, each tool start queues a form change, each tool end may detonate, and
-`on_agent_end` collapses everything into the horizon for `END_SECONDS` before the overlay fades.
-A quiet app cools the field back to its baseline heat.
+Birth gathers the stars into the disk. The stream raises stellar luminosity, and the camera
+slowly changes inclination while the disk turns. At the end, pull_back() stops new waves and
+raises the camera over the full galaxy during the final fade.

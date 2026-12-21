@@ -19,7 +19,6 @@ uniform float uShellKick = 0.0;
 // how much of the GAI word's width fits the frame: 1.0 in a wide window, smaller in portrait
 uniform float uGaiFit = 1.0;
 
-const float GALAXY_TILT = 0.62;
 const float DISK_TILT = 0.17;
 
 // three.js matrices are column-major: keep the rotation order the original shader applies.
@@ -60,42 +59,102 @@ float seed_mix(vec4 a, vec4 b) {
 	return fract(dot(a, vec4(0.7213, 0.4137, 0.5311, 0.3941)) + dot(b, vec4(0.1273, 0.8317, 0.2213, 0.6473)));
 }
 
+// Compact associations of newborn blue stars break the continuous gas into
+// irregular knots. Each parent complex has its own subclusters and red envelope.
+Shape star_complex(vec4 a, vec4 b) {
+	float group = floor(a.x * 36.0);
+	float sub = floor(a.y * 6.0);
+	vec4 parent = hash_seeds(hash_u(uint(group) + 7919u));
+	vec4 child = hash_seeds(hash_u(uint(group * 6.0 + sub) + 113u));
+	float arm = mod(group, 2.0);
+	float r = 1.09 + 0.157 * (floor(group * 0.5) + parent.x);
+	float theta = spiral_phase(r) + PI * arm + 0.42 * (parent.y - 0.5)
+		- uGalaxyAngle - spiral_shear(r, uTime);
+	vec2 g = gauss2(b.xy);
+	vec2 h = gauss2(vec2(b.z, a.z));
+	float scale = 0.05 + 0.104 * parent.z;
+	float cloud = smoothstep(0.32, 0.76, b.w);
+	vec3 offset = vec3(child.x - 0.5, (child.z - 0.5) * 0.38, child.y - 0.5);
+	offset += vec3(g.x, h.x * 0.54, g.y) * (0.11 + cloud * 0.48);
+	offset *= vec3(0.72, 1.0, 1.7) * scale;
+	vec3 local = galaxy_rot_y(vec3(r, 0.0, 0.0) + offset, -theta);
+	vec3 blue = mix(vec3(0.29, 0.69, 1.0), vec3(0.95, 0.96, 1.0), child.w);
+	vec3 gas = mix(vec3(0.2, 0.39, 1.0), vec3(1.0, 0.085, 0.32), smoothstep(0.34, 0.7, parent.w));
+	float wave = arm_light(r, stellar_nursery(r, arm));
+	float bright = (0.42 + parent.z) * (1.0 + wave * 0.88) * (1.0 - smoothstep(3.0, 4.1, r));
+	float alpha = mix(0.76, 0.095, cloud) * bright;
+	return Shape(galaxy_rot_x(local, GALAXY_TILT), mix(blue, gas, cloud), mix(1.02, 4.15, cloud), alpha);
+}
+
 // ── 0 · GALAXY ────────────────────────────────────────────────────────────────
 Shape galaxy_shape(vec4 a, vec4 b) {
 	Shape s = Shape(vec3(0.0), vec3(0.0), 1.0, 1.0);
 	vec2 g1 = gauss2(b.xy);
 	vec2 g2 = gauss2(vec2(b.z, a.z));
-	if (a.w < 0.14) {
-		// bulge
-		vec3 p = vec3(g1.x, g1.y * 0.6, g2.x) * 0.38;
-		p *= 1.0 + 0.6 * pow(a.x, 3.0);
-		s.pos = galaxy_rot_x(galaxy_rot_y(p, uGalaxyAngle * 1.7), GALAXY_TILT);
-		float k = clamp(length(p) / 0.9, 0.0, 1.0);
-		s.color = mix(vec3(1.0, 0.88, 0.66) * 2.3, vec3(1.0, 0.7, 0.38) * 1.1, k);
-		s.size = 0.9;
-		s.alpha = 1.0;
+	// A faint spheroidal halo and loosely bound globular clusters surround
+	// the disk. They orbit much more slowly than the young stars in the arms.
+	if (a.w < 0.048) {
+		vec3 cloud = vec3(g1, g2.x);
+		vec3 halo = cloud * vec3(2.3, 0.95, 2.3);
+		if (a.w < 0.016) {
+			float group = floor(a.x * 7.0);
+			float angle = group * 2.4;
+			float radius = 2.4 + 1.2 * sin(group * 3.9);
+			halo = vec3(cos(angle) * radius, sin(group * 5.1) * 1.25, sin(angle) * radius);
+			halo += cloud * (0.037 + 0.18 * b.w * b.w);
+		}
+		s.pos = galaxy_rot_x(galaxy_rot_y(halo, uGalaxyAngle * 0.19), GALAXY_TILT);
+		s.color = mix(vec3(0.62, 0.76, 1.0), vec3(1.0, 0.78, 0.53), a.z);
+		s.size = 0.95 + 0.55 * b.w;
+		s.alpha = 0.52;
 		return s;
 	}
-	float r = 0.28 - log(1.0 - a.x * 0.982) * 1.12;
+	if (a.w < 0.128) {
+		vec3 core = vec3(g1.x, g1.y * 0.64, g2.x) * (0.13 + 0.46 * a.x * a.x);
+		s.pos = galaxy_rot_x(galaxy_rot_y(core, uGalaxyAngle), GALAXY_TILT);
+		s.color = mix(vec3(1.0, 0.88, 0.67), vec3(1.0, 0.43, 0.19), smoothstep(0.0, 0.64, length(core)));
+		s.size = 0.79;
+		s.alpha = 0.32;
+		return s;
+	}
+	if (a.w < 0.222) {
+		return star_complex(a, b);
+	}
+	// Dither the byte-sized radius before winding the arms. A diffuse older disk
+	// surrounds two narrow lanes of young stars and a pair of trailing spurs.
+	float u = (a.x + b.w / 256.0);
+	float r = 0.17 + 4.54 * pow(u, 1.03);
 	float arm = floor(a.y * 2.0);
-	float in_arm = step(0.24, fract(a.y * 2.0));
-	float theta = arm * PI + 3.1 * log(r / 0.28 + 1.0);
-	theta += g1.x * mix(1.4, 0.2 + 0.05 * r, in_arm);
-	float h = g1.y * 0.1 * exp(-r * 0.3);
-	vec3 p = vec3(cos(theta) * r, h, sin(theta) * r);
-	vec3 p_xz = p + vec3(g2.x * (0.05 + 0.03 * r), 0.0, g2.y * (0.05 + 0.03 * r));
-	s.pos = galaxy_rot_x(galaxy_rot_y(p_xz, uGalaxyAngle), GALAXY_TILT);
-	float warm = 1.0 - smoothstep(0.5, 2.2, r);
-	float dust = step(0.8, hash11(a.z * 917.0 + b.w * 31.0));
-	vec3 blue = vec3(0.4, 0.64, 1.0);
-	vec3 gold = vec3(1.0, 0.66, 0.32);
-	s.color = mix(blue, gold, max(warm, dust * 0.9)) * mix(0.55, 1.15, in_arm);
-	s.size = 1.0;
-	s.alpha = mix(0.5, 1.0, in_arm) * (0.15 + 0.85 * (1.0 - smoothstep(3.0, 5.8, r)));
+	float lane = fract(a.y * 2.0);
+	float spread = lane < 0.33 ? 1.4 : (lane < 0.64 ? 0.35 : 0.155);
+	float spur = lane > 0.84 ? 0.42 + 0.17 * sin(2.7 * r + arm) : 0.0;
+	if (lane < 0.14) {
+		spur = 1.34 + 0.24 * sin(2.2 * r + arm);
+		spread = 0.16;
+	}
+	float theta = spiral_phase(r) + arm * PI + g1.x * spread + spur - spiral_shear(r, uTime);
+	// Diffuse field stars cross the density wave. Keep the embedded clusters
+	// tied to the bright, short-lived gas clouds.
+	if (lane > 0.14 && lane < 0.33) {
+		theta -= uTime * (0.088 / (r + 0.48) - 0.024);
+	}
+	float h = g1.y * (0.039 + 0.076 * exp(-r) + 0.018 * r * step(0.84, lane));
+	vec3 local = vec3(cos(theta) * r, h, sin(theta) * r);
+	local.xz += g2 * (0.024 + 0.013 * r);
+	s.pos = galaxy_rot_x(galaxy_rot_y(local, uGalaxyAngle), GALAXY_TILT);
+	float nursery = stellar_nursery(r, arm);
+	vec3 blue = mix(vec3(0.44, 0.59, 1.0), vec3(0.68, 0.91, 1.0), b.z);
+	vec3 young = mix(blue, vec3(1.0, 0.21, 0.43), nursery * step(0.56, a.z));
+	vec3 gold = mix(vec3(1.0, 0.46, 0.16), vec3(1.0, 0.85, 0.55), b.z);
+	s.color = mix(gold, young, smoothstep(0.46, 1.88, r) * step(0.11, b.w));
+	float light = arm_light(r, nursery);
+	s.color *= 1.0 + light * (0.86 + 0.54 * nursery);
+	s.size = 1.15 + 0.31 * nursery + 0.19 * light;
+	s.alpha = (lane < 0.22 ? 0.68 : 1.04) * (1.0 - smoothstep(2.9, 4.72, r));
+	s.alpha *= 0.32 + 0.68 * smoothstep(0.12, 1.16, r);
 	if (b.w > 0.988) {
-		s.color = vec3(0.85, 0.93, 1.0) * 3.0;
-		s.size = 2.3;
-		s.alpha = 1.0;
+		s.color = mix(s.color, vec3(1.0), 0.55) * 2.2;
+		s.size = 2.05;
 	}
 	return s;
 }
@@ -649,22 +708,22 @@ Shape comet_shape(vec4 a, vec4 b) {
 		// the dust tail: broad, warm, and curved by the solar wind
 		float t = pow(pick, 0.72);
 		float width = 0.04 + 0.46 * t;
-		vec3 base = head + vec3(t * 3.6, 0.42 * t * t, 0.3 * sin(t * 2.4));
+		vec3 base = head + vec3(t * 3.6, 0.98 * t * t + 0.055 * t * sin(18.0 * t - uTime), 0.3 * sin(t * 2.4));
 		s.pos = base + vec3(g1, g2.x) * width;
 		float far = 1.0 - smoothstep(0.3, 1.0, t);
 		s.color = vec3(1.0, 0.86, 0.62) * (0.75 + 0.9 * far);
 		s.size = 0.75 + 0.45 * t;
-		s.alpha = 0.06 + 0.4 * far;
+		s.alpha = 0.07 + 0.64 * far;
 		return s;
 	}
 	// the ion tail: straight, narrow, blue, and far longer than the dust
 	float t = pow(pick, 0.9);
 	float width = 0.03 + 0.11 * t;
-	s.pos = head + vec3(t * 4.4, 0.05 * t, 0.02 * sin(t * 1.5)) + vec3(g1, g2.x) * width;
+	s.pos = head + vec3(t * 4.4, -0.12 * t + 0.04 * t * sin(27.0 * t - 2.2 * uTime), 0.02 * sin(t * 1.5)) + vec3(g1, g2.x) * width;
 	float far = 1.0 - smoothstep(0.4, 1.0, t);
 	s.color = vec3(0.42, 0.72, 1.0) * (0.9 + 1.3 * far);
 	s.size = 0.6 + 0.4 * t;
-	s.alpha = 0.04 + 0.3 * far;
+	s.alpha = 0.055 + 0.65 * far;
 	return s;
 }
 
@@ -1068,13 +1127,19 @@ vec3 gai_world(vec2 p, float z) {
 	return vec3((p.x - GAI_CENTER.x) * GAI_SCALE, -(p.y - GAI_CENTER.y) * GAI_SCALE, z);
 }
 
+// Independent 16-bit coordinates keep narrow strokes uniformly populated.
+// Using two permutations of the same dot product leaves diagonal gaps.
+vec2 badge_uv(vec4 a, vec4 b) {
+	return a.xy + b.xy / 256.0;
+}
+
 Shape gai_shape(vec4 a, vec4 b) {
 	Shape s = Shape(vec3(0.0), vec3(0.0), 1.0, 1.0);
 	vec2 g1 = gauss2(b.xy);
 	vec2 g2 = gauss2(vec2(b.z, a.z));
 	if (a.w < 0.9) {
 		// the badge: a blue field with the ink carved out, and a bright rim lit along the edge
-		vec2 p = vec2(mix(40.0, 1220.0, seed_mix(a, b.wzyx)), mix(70.0, 1180.0, seed_mix(b, a.wzyx)));
+		vec2 p = mix(vec2(40.0, 70.0), vec2(1220.0, 1180.0), badge_uv(a, b));
 		float body = gai_body(p);
 		float sd = gai_ink_sd(p);
 		float shade = 1.0 - 0.55 * clamp(length(p - vec2(700.0, 780.0)) / 640.0, 0.0, 1.0);
@@ -1088,8 +1153,8 @@ Shape gai_shape(vec4 a, vec4 b) {
 	}
 	if (a.w < 0.95) {
 		// the white pass gets its own density: sampled from the badge it would be a dotted line
-		vec4 r = gai_block_rect(floor(seed_mix(a, b) * 11.0));
-		vec2 q = vec2(mix(r.x, r.z, seed_mix(b, a)), mix(r.y, r.w, seed_mix(a.wzyx, b)));
+		vec4 r = gai_block_rect(floor(b.z * 11.0));
+		vec2 q = mix(r.xy, r.zw, badge_uv(a, b));
 		s.pos = gai_world(q, g2.y * 0.05);
 		s.color = vec3(1.0) * 2.1;
 		s.size = 1.25;
@@ -1097,8 +1162,8 @@ Shape gai_shape(vec4 a, vec4 b) {
 		return s;
 	}
 	if (a.w < 0.975) {
-		vec4 r = gai_highlight_rect(floor(seed_mix(a, b) * 5.0));
-		vec2 q = vec2(mix(r.x, r.z, seed_mix(b, a)), mix(r.y, r.w, seed_mix(a.wzyx, b)));
+		vec4 r = gai_highlight_rect(floor(b.z * 5.0));
+		vec2 q = mix(r.xy, r.zw, badge_uv(a, b));
 		s.pos = gai_world(q, g2.y * 0.05);
 		s.color = vec3(0.1, 1.0, 1.0) * 3.2;
 		s.size = 1.5;
@@ -1147,14 +1212,14 @@ Shape gai_name_shape(vec4 a, vec4 b) {
 	float fit = clamp(uGaiFit, 0.15, 1.0);
 	if (a.w < 0.93) {
 		// one sample over the whole word: inside a stroke it is letter, around it, glow
-		vec2 p = vec2(mix(70.0, 1200.0, seed_mix(a, b.wzyx)), mix(360.0, 840.0, seed_mix(b, a.wzyx)));
+		vec2 p = mix(vec2(70.0, 360.0), vec2(1200.0, 840.0), badge_uv(a, b));
 		float sd = gai_word_sd(p);
-		float rim = 1.0 - smoothstep(-26.0, 0.0, sd);
+		float rim = smoothstep(-26.0, 0.0, sd);
 		float glow = 1.0 - smoothstep(0.0, 13.0, sd);
 		s.pos = vec3((p.x - GAI_WORD_CENTER.x) * GAI_WORD_SCALE * fit, -(p.y - GAI_WORD_CENTER.y) * GAI_WORD_SCALE * fit, g2.y * 0.04);
 		if (sd < 0.0) {
 			s.color = mix(vec3(0.32, 0.82, 1.0) * 1.3, vec3(1.0) * 2.3, rim);
-			s.size = 0.85 + 0.35 * rim;
+			s.size = 0.88 + 0.24 * rim;
 			s.alpha = 0.5 + 0.42 * rim;
 		} else {
 			s.color = vec3(0.28, 0.78, 1.0) * 1.15;

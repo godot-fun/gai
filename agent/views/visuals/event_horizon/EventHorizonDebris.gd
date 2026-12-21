@@ -642,7 +642,6 @@ func _update_fly(body: Dictionary, dt: float) -> void:
 				size_hint * randf_range(0.6, 1.6),
 				randf_range(1.8, 3.8)
 			)
-	body["alpha"] = clampf(float(body["fly_time"]) / 0.22, 0.0, 1.0)
 	if u >= 1.0 or radius <= rim + 0.5:
 		_absorb(body)
 	pass
@@ -885,22 +884,21 @@ func _build_piece_geometry() -> void:
 		var base_rotation := float(body.get("quad_rotation", 0.0))
 		var base_scale := float(body.get("quad_scale", 1.0))
 		var stretch := 1.0
-		var direction := Vector2(1.0, 0.0)
+		var release := 0.0
 		if state == St.FLY:
+			# The text was already visible. Keep its opacity and ease from
+			# its last angle and scale into the direction of flight.
+			release = smoothstep(0.0, 0.16, float(body["fly_time"]))
 			var previous: Vector2 = body["prev_screen"]
 			var motion := screen - previous
 			if motion.length() > 0.01:
-				direction = motion.normalized()
-			base_rotation = atan2(direction.y, direction.x)
-			stretch = float(body["stretch"])
-			base_scale = float(body["scale"])
-		else:
-			# Shake keeps the element's own orientation; the lean already lives in rotation.
-			stretch = 1.0
+				base_rotation = lerp_angle(base_rotation, motion.angle(), release)
+			stretch = lerpf(1.0, float(body["stretch"]), release)
+			base_scale = lerpf(base_scale, float(body["scale"]), release)
 		var half := Vector2(float(body["hw"]), float(body["hh"])) * 0.5 * base_scale
-		var along := direction * (half.x * minf(stretch - 1.0, 1.6) * 0.5)
 		var axes := _rotation_axes(base_rotation)
 		var axis_x: Vector2 = axes[0] * half.x
+		var along := axis_x * minf(stretch - 1.0, 1.6) * 0.5
 		var axis_y: Vector2 = axes[1] * half.y
 		var corners := PackedVector2Array([
 			screen - axis_x - axis_y - along,
@@ -919,6 +917,7 @@ func _build_piece_geometry() -> void:
 		var burn := 0.0
 		if state == St.FLY:
 			burn = clampf(1.0 - ((screen - bh_pos).length() / shadow_px - 1.0) / 2.4, 0.0, 1.0)
+			burn *= release
 		var color := Color(alpha, 0.0, float(body["seed"]), burn * burn)
 		_append_quad(piece_points, piece_colors, piece_uvs, piece_indices, corners, uvs, color)
 	pass

@@ -15,29 +15,42 @@ uniform float brightness : hint_range(0.0, 3.0) = 1.0;
 
 // Fragment-stage VERTEX is in view space, so the ring radius must be measured in the vertex stage.
 varying vec2 ring_position;
+varying vec3 to_sun;
 
-float band_noise(float radius, float angle) {
-	float bands = sin(radius * band_frequency) * 0.5 + 0.5;
-	float second = sin(radius * band_frequency * 0.37 + 1.7) * 0.5 + 0.5;
-	float grain = sin(radius * 260.0 + angle * 8.0) * 0.08;
-	return clamp(bands * 0.65 + second * 0.35 + grain, 0.0, 1.0);
+// Suppress frequencies above the pixel footprint when the ring is nearly edge-on.
+float band_noise(float radius, float footprint) {
+	float fine = 1.0 - smoothstep(0.006, 0.021, footprint);
+	float wide = sin(radius * band_frequency) * (1.0 - smoothstep(0.017, 0.045, footprint));
+	float grain = sin(radius * 286.0 + 1.5 * cos(radius * 76.0)) + 0.6 * sin(radius * 517.0);
+	float grooves = sin(radius * 1138.0 + 2.2 * sin(radius * 140.0));
+	float detail = 1.0 - smoothstep(0.0012, 0.004, footprint);
+	return clamp(0.53 + 0.28 * wide + 0.19 * grain * fine + 0.12 * grooves * detail, 0.0, 1.0);
 }
 
 void vertex() {
 	ring_position = VERTEX.xy;
+	to_sun = normalize(-MODEL_MATRIX[3].xyz * mat3(MODEL_MATRIX));
 }
 
 void fragment() {
 	vec2 local = ring_position;
 	float radius = length(local);
-	float angle = atan(local.y, local.x);
-	if (radius < inner_radius || radius > outer_radius) {
-		discard;
-	}
-	float edge = smoothstep(inner_radius, inner_radius + 0.04, radius) * (1.0 - smoothstep(outer_radius - 0.06, outer_radius, radius));
-	float bands = band_noise(radius, angle);
+	float aa = max(fwidth(radius), 0.001);
+	float edge = smoothstep(inner_radius - aa, inner_radius + aa, radius)
+			* (1.0 - smoothstep(outer_radius - aa, outer_radius + aa, radius));
+	float bands = band_noise(radius, aa);
+	float gap = 1.0 - smoothstep(max(0.0, 0.016 - aa), 0.016 + aa, abs(radius - 0.816));
+	float encke = 1.0 - smoothstep(0.0, 0.008 + aa, abs(radius - 0.94));
 	float density = mix(1.0 - band_contrast, 1.0, bands);
+	density *= 0.35 + 0.65 * smoothstep(0.625 - aa, 0.642 + aa, radius);
+	density *= 1.0 - gap * min(0.94, 0.032 / aa);
+	density *= 1.0 - encke * min(0.65, 0.012 / aa);
+	density *= 1.0 - 0.26 * smoothstep(0.81, 0.85, radius);
+	// Saturn casts a penumbra onto the half of the annulus facing away from the Sun.
+	vec3 pos = vec3(local, 0.0);
+	float clearance = length(pos + to_sun * max(0.0, -dot(pos, to_sun)));
+	float light = mix(0.23, 1.0, smoothstep(0.32, 0.52, clearance));
 	vec3 tint = mix(inner_color.rgb, outer_color.rgb, smoothstep(inner_radius, outer_radius, radius));
-	ALBEDO = tint * brightness;
+	ALBEDO = tint * brightness * light * (0.83 + bands * 0.26);
 	ALPHA = clamp(edge * density * opacity, 0.0, 1.0);
 }

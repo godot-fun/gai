@@ -75,6 +75,51 @@ the ray integration and debris model from the WebGL film in `space/event-horizon
   the source plane to keep the nucleus in frame. Travel wraps every 1024
   units and angular time wraps every 200π seconds to preserve precision.
   Reduced motion also attenuates the shear and the change in brightness.
+- **Screen under tension**. The final pass reads the live app beneath the
+  overlay. The four corners resist as the sides bow in. Text and controls
+  stretch farther than the sky, keeping the inner photon ring in focus.
+  The primary orbit loads the sheet from 1.4 s, opens cracks from 4.1 s
+  and lets the loose facets slip at different times. On a deep pass the
+  widest openings occur near 7.2–8.0 s. A second field of falling light
+  shows through the gaps. The sheet flattens by 11.1 s. Only then can
+  the seed and stress level change for the next pass.
+- **Glass fragments**. Fifteen irregular radial seams share angular
+  coordinates with the chips that leave them. Shorter diagonal splits
+  release the corners of the large plates. Bevels reflect the disk with
+  a small separation of the colour channels. Each loose sliver projects
+  a triangular face and three thin walls, sampling the live page at its
+  origin and the sky along its turning normal. One clipped MultiMesh
+  draws up to 528 slivers. The mesh survives resizes and quality changes.
+- **Idle typography**. The pull travels from the end of a line nearest
+  the shadow towards its far end. A glyph lifts on one edge, grows in
+  perspective and tears into six curved bands. The hot fragments and
+  their thinner wakes spiral around opposite limbs of the shadow.
+  On the 11.6 s orbit, departures run from roughly 2.1 s to 8.1 s.
+  Each selected run refills after its last glyph falls through.
+- **Live layout**. The grade indexes up to 144 visible cells, with a
+  smaller budget at lower quality. Labels provide character rectangles.
+  Rich text uses shaped clusters fitted to each visible wrapped line.
+  Plain buttons use their font and content alignment. Text entry fields,
+  hidden controls, clipped cells and other viewports are skipped.
+  Mixed font sizes and inline objects can make the fitted widths approximate.
+  On a stationary page the layout refreshes about twice a second and
+  reuses the measured cells of unchanged lines. A change
+  to a participating control's bounds or scroll offset updates the source
+  immediately. A detached letter keeps its launch point and clock.
+- **Stroke extraction**. A nearest-filtered R8 map identifies the source
+  cell before the glass shifts. The grade and a single clipped MultiMesh
+  use the same release time and the same live screen pixels. The leading
+  above and below a glyph estimates the background under it. The index
+  also covers the margin used by the text contrast pass. This keeps the
+  original outline from showing through when the stroke leaves. The CPU
+  retains geometry and timings only. Idle motion never hides a control,
+  changes its text or reads the framebuffer back to the CPU.
+- **Interaction and handover**. Only pixels in the overlay move. Mouse
+  motion and typing release the sheet over 120 ms. Mouse buttons, scroll
+  and touch release it on the next draw. It stays flat for 1.35 s after
+  input, then eases back over 0.8 s. Hit testing stays with Godot. Reduced
+  motion disables the warp, the slivers and the flying type. Completion releases the
+  last visible pattern in 0.62 s during the 0.8 s wait for the film.
 - **Film handover**. The first 2.3 s ease the framing and light back to the
   film camera at −8°. The camera centres the shadow from 9.4 to 11.9 s,
   pulling back and banking to −19° to take in the entire outburst. At 12.2 s the camera gains elevation
@@ -98,29 +143,30 @@ the ray integration and debris model from the WebGL film in `space/event-horizon
   towards the hole with an accelerating shake: the tremor envelope eases in with
   `power2.in` over 2.7 s and drives both the amplitude (`tremor^1.9`) and the shake
   frequency (`0.6 + 7.5·tremor^2.2` rad/s), so the page starts with a barely visible sway
-  and winds up slowly; the envelope is then held at 1.0 until an element is released, so
-  the shake never eases off before take-off, then each one is replaced by a single snapshot quad that accelerates
-  along a short unwinding spiral into the shadow. The page keeps its own pixels on the
-  way in; nothing is recoloured.
-- **Shared overlay**. The observatory has a transparent background. At 8 s the
-  film starts covering the screen. From 8.3 to 11.1 s escaping rays gradually
-  reveal the baked blue sky through the gravitational lens. This atlas
-  stays hidden during ordinary page use. The idle galaxy adds light to the
-  black hole pass without a separate background viewport. The final pass
-  samples the screen at the original pixel and nearby coarser mip levels.
-  Local contrast preserves strokes and icons even inside the expanding
-  shadow. Flat areas of the shadow stay opaque. The page coordinates stay
-  fixed. The film bypasses this protection once debris takes over.
+  and winds up slowly. The tremor stays at full strength until release.
+  The snapshot quad keeps its original opacity, angle and scale at take-off.
+  Over the next 160 ms it turns into the spiral, starts stretching and
+  gradually dissolves as it approaches the shadow.
+- **Shared overlay**. At 8 s the film starts covering the screen. From 8.3
+  to 11.1 s escaping rays gradually reveal the baked blue sky through the
+  gravitational lens. This atlas stays hidden during ordinary page use.
+  The idle galaxy adds light to the black hole pass without a separate
+  background viewport. The final pass measures contrast at the displaced
+  source pixel and nearby coarser mip levels. This keeps the stroke mask
+  aligned with moving text and icons even over the shadow. Flat areas of
+  the shadow stay opaque. The film bypasses this protection once debris
+  takes over.
 - **Crossing**. Stratified radial samples stretch the disk into the dive. A
   widening aperture reveals three twisted streams and two depths of light
   streaks. The tunnel uses log radius so motion accelerates away from its
   centre. At 19 s the vertical aperture closes first, leaving a narrow line
   of light that contracts horizontally into a point before blackout.
-- **Content-driven coverage**: the final grade is premultiplied and its opacity is derived
-  from what the hole actually draws (shadow silhouette, near disk, emissive light, piece
-  alpha). Where the observatory has nothing to show the pixel stays transparent, so the page
-  only disappears under the hole itself; once the film owns the screen (`u_fullscreen = 1`)
-  the output is fully opaque and the dive blacks everything out.
+- **Content-driven coverage**. The final grade derives coverage from
+  the shadow, near disk, emissive light and page fragments. At rest it
+  leaves empty areas transparent. During bending it blends the displaced
+  page with that same coverage and replaces the original pixel once to
+  prevent double text. The global fade still applies. When the film owns
+  the screen (`u_fullscreen = 1`) the dive can reach full blackout.
 - **Depth order**: text and icons are the *front* of the interface, so page matter is drawn
   into the debris **front** layer (`front_color`) — the black hole is the backdrop they
   fall into, never a lid over them. A control that is still trembling is drawn as its own
@@ -129,9 +175,11 @@ the ray integration and debris model from the WebGL film in `space/event-horizon
   position. The quads also blur into noise as they sink (`burn` rises with `1/r`) and
   stretch along the fall (tidal term), so what reaches the photon ring is a dissolving
   smear of page pixels instead of an intact UI chip.
-- **Page snapshot**. The overlay fades in once the initial capture is ready.
-  The film uses that stable texture. A normal completion queues a fresh
-  capture after the overlay is hidden to avoid a blink during the handover.
+- **Page snapshot**. The boot capture provides a fallback. At the start of
+  the film, the renderer hides the final grade, draws the completed page
+  once without presenting it, reads its pixels and restores the grade.
+  The debris then measures that same layout. Both normal completion and
+  manual stop include text that arrived during streaming.
 - **Beams** (`eh_beam.gdshader`): the quad shrinks as it falls — by the time it reaches
   the shadow it is gone — and at the rim it bursts into golden additive light streaks
   that orbit just outside the shadow in the disk plane and fade into the horizon.
@@ -168,10 +216,9 @@ the ray integration and debris model from the WebGL film in `space/event-horizon
   uses shadow radii and the wind follows the camera's impact plane.
 - The disk is thin with an emissive haze slab; turbulence is noise advected at
   Keplerian speed (two cross-faded flow layers so shear stays bounded).
-- The "page" is the live app UI captured to an image (`capture_snapshot`), rendered as
-  snapshot quads so the falling pieces keep the app's exact colours.
-  Its dark background is keyed out so the observatory shows through, exactly like a
-  DOM page sitting above the WebGL canvas.
+- Idle bending uses a screen-space inverse map and a choreographed fracture
+  pattern. It reads the current frame. The completion film uses an image
+  of the app (`read_film_page`) for the quads that leave the page.
 - HDR is emulated with `use_hdr_2d` SubViewports; post is a hand-written chain.
 
 ## Files
@@ -189,6 +236,13 @@ the ray integration and debris model from the WebGL film in `space/event-horizon
 | Polar outflow, limb arc, illuminated dust and corona | `eh_plasma.gdshaderinc` |
 | Magnetic loops and orbiting grains | `eh_magnetic.gdshader` |
 | Idle capture schedule and shared shell geometry | `EventHorizonInfall.gd` |
+| Display strain, input release and chip geometry | `EventHorizonGlass.gd` |
+| Idle type selection, timing and geometry | `EventHorizonLetters.gd`, `EventHorizonTextLayout.gd` |
+| Display curvature and shared stroke sampling | `eh_bend.gdshaderinc`, `eh_ink.gdshaderinc` |
+| Peeling glyphs and fragment wakes | `eh_letters.gdshader` |
+| Shared seam positions and angular shear | `eh_fault.gdshaderinc` |
+| Page distortion, bevels and light beyond the screen | `eh_glass.gdshaderinc` |
+| Rotating glass faces and reflections | `eh_glints.gdshader` |
 | Shared projected orbit and occlusion | `eh_capture.gdshaderinc` |
 | Tidal fractures and compressed core | `eh_crust.gdshader`, `eh_nucleus.gdshader` |
 | Stripped gas, grains and interplanetary debris | `eh_infall.gdshader`, `eh_gravel.gdshader` |

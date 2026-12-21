@@ -7,6 +7,8 @@ extends Control
 ## chain and the final grade that composites the LDR page pieces after tone mapping.
 
 const EventHorizonInfall := preload("res://agent/views/visuals/event_horizon/EventHorizonInfall.gd")
+const EventHorizonGlass := preload("res://agent/views/visuals/event_horizon/EventHorizonGlass.gd")
+const EventHorizonLetters := preload("res://agent/views/visuals/event_horizon/EventHorizonLetters.gd")
 const BLACKHOLE_SHADER := preload("res://agent/views/visuals/event_horizon/eh_blackhole.gdshader")
 const UNIVERSE_SHADER := preload("res://agent/views/visuals/event_horizon/eh_universe.gdshader")
 const WORLD_SHADER := preload("res://agent/views/visuals/event_horizon/eh_world.gdshader")
@@ -59,6 +61,8 @@ var final_rect: ColorRect
 var final_material: ShaderMaterial
 var magnetic_material: ShaderMaterial
 var infall: EventHorizonInfall
+var glass := EventHorizonGlass.new()
+var letters := EventHorizonLetters.new()
 var flux_loops: MultiMeshInstance2D
 var charged_grains: MultiMeshInstance2D
 var dust_instance: MultiMeshInstance2D
@@ -82,6 +86,29 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_TOP_LEFT)
 	visibility_changed.connect(on_visibility_changed)
+	set_process_input(is_visible_in_tree())
+	pass
+
+
+## Input only releases the optical deformation. The overlay stays
+## mouse-transparent and never consumes or redirects an event.
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		if not event.relative.is_zero_approx():
+			glass.relax()
+	elif event is InputEventKey:
+		glass.relax()
+	elif event is InputEventMouseButton or event is InputEventGesture or event is InputEventScreenTouch or event is InputEventScreenDrag:
+		glass.relax(true)
+	pass
+
+
+func update_glass(clock: float, dt: float, reduced_motion: bool, closing: bool) -> void:
+	var enabled := not reduced_motion and is_visible_in_tree()
+	if enabled and Input.get_mouse_button_mask() != 0:
+		glass.relax(true)
+	var state := glass.advance(clock, EventHorizonInfall.PERIOD[0], dt, enabled, closing)
+	final_material.set_shader_parameter("u_glass", state)
 	pass
 
 
@@ -89,6 +116,10 @@ func _ready() -> void:
 ## magnetosphere and bloom when the overlay leaves the page. The temporary
 ## bake viewports have their own lifetime and can run while hidden.
 func on_visibility_changed() -> void:
+	set_process_input(is_visible_in_tree())
+	if not is_visible_in_tree():
+		glass.reset()
+		letters.reset()
 	if bh_viewport == null or not is_inside_tree():
 		return
 	var mode := SubViewport.UPDATE_ALWAYS if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
@@ -203,9 +234,13 @@ func build() -> void:
 	final_rect = ColorRect.new()
 	final_rect.name = "FinalGrade"
 	final_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	final_rect.clip_contents = true
 	final_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	final_rect.material = final_material
 	add_child(final_rect)
+	# Glass and loose letters follow the grade through bloom rebuilds and film captures.
+	final_rect.add_child(glass.build(world_viewport.get_texture()))
+	final_rect.add_child(letters.build(final_material))
 	_apply_tier_uniforms()
 	_bind_textures()
 	pass
@@ -433,6 +468,8 @@ func _apply_tier_uniforms() -> void:
 		# Reduce overlapping strips on fill-rate constrained devices.
 		var fraction := clampf(tier.world_scale / 0.9, 0.4, 1.0)
 		infall.set_quality(fraction)
+		letters.set_quality(fraction)
+		glass.chips.multimesh.visible_instance_count = int(EventHorizonGlass.PIECES * fraction)
 		flux_loops.multimesh.visible_instance_count = int(STRANDS_PER_GROUP * fraction) * FLUX_GROUPS
 		charged_grains.multimesh.visible_instance_count = int(GRAIN_COUNT * fraction)
 		world_material.set_shader_parameter("u_res_y", float(world_size.y))
@@ -446,6 +483,7 @@ func _bind_textures() -> void:
 		magnetic_material.set_shader_parameter("noise_tex", noise_texture)
 		infall.set_noise(noise_texture)
 		world_material.set_shader_parameter("noise_tex", noise_texture)
+		final_material.set_shader_parameter("glass_noise", noise_texture)
 		uni_material.set_shader_parameter("noise_tex", noise_texture)
 	if sky_b_texture != null:
 		bh_material.set_shader_parameter("film_tex", sky_b_texture)
@@ -597,6 +635,9 @@ func render_frame(effect_params: EventHorizonParams, bh_camera: EventHorizonCame
 	final_material.set_shader_parameter("u_einstein", shadow_r * effect_params.einstein)
 	final_material.set_shader_parameter("u_shadow_r", shadow_r)
 	final_material.set_shader_parameter("u_mask_on", effect_params.lens_mask)
+	glass.project(stage_size, bh_uv, shadow_r, effect_params.cover)
+	var grip := smoothstep(0.0, 1.0, glass.grip) * (1.0 - smoothstep(0.0, EventHorizonGlass.UNLOAD_SECONDS, glass.release_time))
+	letters.project(self, stage_size, bh_uv, shadow_r, glass.state, grip if not debris_active else 0.0, effect_params.cover, dt)
 	pass
 
 

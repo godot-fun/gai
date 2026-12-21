@@ -47,9 +47,6 @@ var hot_pos := Vector3(8.0, 0.0, 0.0)
 var film_clock := 0.0
 var last_film_clock := 0.0
 var snapshot_ready := false
-## A normal completion refreshes the page after the film is hidden, so capture never exposes
-## the live page for one frame immediately before the next film starts.
-var snapshot_refresh_pending := false
 var pending_resume := false
 var ready_to_play := false
 var reduced_motion := false
@@ -152,8 +149,7 @@ func boot() -> void:
 	_bake_started = true
 	await pipeline.bake_textures()
 	debris.set_noise_texture(pipeline.noise_texture)
-	# Freeze the pristine page now, while the observatory is still alone on screen: the
-	# snapshot is part of "painting finished", the film only starts afterwards.
+	# Keep a clean fallback until the completed answer is ready.
 	await capture_snapshot()
 	ready_to_play = true
 	pass
@@ -168,9 +164,7 @@ func capture_snapshot(force := false) -> void:
 	# A forced capture invalidates the old texture: the film waits on `snapshot_ready`
 	# instead of starting with the previous page.
 	snapshot_ready = false
-	# Step aside for exactly one drawn frame so the page itself is what gets grabbed. One
-	# frame is the whole price of a fresh snapshot: the boot capture happens while nothing is
-	# on screen yet, and the film's own capture is the frame right before the film starts.
+	# This first capture runs before the overlay fades in.
 	var pipeline_was_visible := pipeline.visible
 	if pipeline != null:
 		pipeline.visible = false
@@ -186,6 +180,21 @@ func capture_snapshot(force := false) -> void:
 		pending_resume = false
 		timeline.resume()
 	pass
+
+
+## Capture the finished answer before moving any control. Only the final
+## overlay is hidden for this draw. Skipping the buffer swap keeps the
+## visible black hole intact while we read the page underneath it.
+func read_film_page() -> Image:
+	if pipeline == null or not pipeline.is_visible_in_tree():
+		return null
+	var grade := pipeline.final_rect
+	var was_visible := grade.visible
+	grade.hide()
+	RenderingServer.force_draw(false, 0.0)
+	var image := get_viewport().get_texture().get_image()
+	grade.visible = was_visible
+	return image
 
 
 func _ensure_boot() -> void:
@@ -206,15 +215,14 @@ func on_agent_start(_session_id: int) -> void:
 		excluded_nodes.append(ancestor)
 		ancestor = ancestor.get_parent()
 	reset_instant()
-	# While the agent is still drawing its answer the overlay shows the observatory alone:
-	# the page is not measured, torn or animated until the run is done.
+	# Idle type follows the live page optically. The film waits for the
+	# completed answer before it measures and releases whole controls.
 	film_pending = false
 	film_pending_wait = 0.0
 	pass
 
 
 func on_agent_end(_session_id: int, _error_message: String) -> void:
-	var stop_requested := _error_message.strip_edges().begins_with("Stop")
 	# The page has finished drawing: now run the whole film. `film_pending` waits for the
 	# baked textures and the page snapshot, then plays DESTROY REALITY.
 	if phase == Phase.IDLE:
@@ -225,13 +233,8 @@ func on_agent_end(_session_id: int, _error_message: String) -> void:
 		while ancestor != null:
 			excluded_nodes.append(ancestor)
 			ancestor = ancestor.get_parent()
-		debris.measure(site_root if site_root != null else get_tree().root, excluded_nodes, resting_bh())
-		# The answer is on screen now: the pieces must carry its pixels, not the page as
-		# it looked when the run started.
-		# A manual stop and a normal completion both use the stable current snapshot for this
-		# film. A normal completion refreshes it after the film is hidden; capturing it here
-		# would briefly reveal the live page and look like a blink before ACTIVATING starts.
-		snapshot_refresh_pending = not stop_requested and snapshot_ready
+		# Wait for the UI to settle. The film captures and measures the
+		# same layout at the end of this delay, including on manual stop.
 		film_pending = true
 		film_pending_wait = 0.0
 	# Ride the film out instead of restoring the page mid-accretion, then rebuild reality.
@@ -248,9 +251,8 @@ func on_agent_end(_session_id: int, _error_message: String) -> void:
 	pass
 
 
-## Agent events never drive the visuals: while a run is drawing, the observatory is
-## completely independent of tools, streaming text, errors and token usage. Only the end
-## of the run plays the film.
+## The idle clock runs independently of tool calls, text deltas and
+## token usage. Only the end of the run starts the completion film.
 func on_tool_execution_start(_session_id: int, _tool_call_id: String, _tool_name: String, _args: Dictionary[String, Variant]) -> void:
 	pass
 
@@ -454,6 +456,7 @@ func _process(delta: float) -> void:
 		debris.render_frame(params, camera, bh_px, shadow_px)
 	if pipeline != null:
 		var bh_uv := Vector2(bh_px.x / maxf(size.x, 1.0), bh_px.y / maxf(size.y, 1.0))
+		pipeline.update_glass(disk_time, dt, reduced_motion, film_pending or phase != Phase.IDLE)
 		pipeline.render_frame(params, camera, universe_camera, bh_uv, shadow_px, hot_pos, time, disk_time, tunnel_travel, sky_angle, dt)
 		if quality_setting == "auto" and scaler.sample(dt):
 			pipeline.set_world_scale(scaler.scale)
@@ -523,6 +526,9 @@ func destroy() -> void:
 	params.exposure = 1.05
 	params.eruption_strength = 0.35 if reduced_motion else 1.0
 	tunnel_travel = 0.0
+	var page := read_film_page()
+	if page != null and not page.is_empty():
+		debris.set_snapshot(page)
 	debris.begin_destroy(site_root if site_root != null else get_tree().root, excluded_nodes, resting_bh())
 	phase = Phase.ACTIVATING
 	var master := EventHorizonTimeline.new()
@@ -672,9 +678,6 @@ func finish_film() -> void:
 		# A preview may be shown again without a new agent run.
 		pipeline.fullscreen_mix = 0.0
 	set_visual_visible(false, false)
-	if snapshot_refresh_pending:
-		snapshot_refresh_pending = false
-		capture_snapshot(true)
 	pass
 
 

@@ -52,25 +52,16 @@ void fragment() {
 	float aspect = resolution.x / max(resolution.y, 1.0);
 	vec2 d = (uv - hole_center) * vec2(aspect, 1.0);
 	float r = length(d);
-	vec2 n = d / max(r, 1e-4);
-	vec3 col = vec3(0.0);
-
-	// bloom off everything bright in the frame (the stars are additive, so they are the light)
-	col += min(bloom(uv) * bloom_strength, vec3(0.5));
-
-	// photon ring + halo: the lens draws the shadow, this is the light that escapes it
 	float rs = hole_radius;
+	float shadow = 1.0 - hole_strength * (1.0 - smoothstep(rs * 0.92, rs * 1.04 + 1e-5, r));
+	vec3 col = min(bloom(SCREEN_UV) * bloom_strength, vec3(0.5));
 	float strength = hole_strength;
 	if (rs > 1e-4 && strength > 0.001) {
-		float flicker = 0.9 + 0.1 * sin(uTime * 7.0 + atan(n.y, n.x) * 3.0);
-		float ring = exp(-pow((r - rs * 1.1) / (rs * 0.05 + 0.0008), 2.0)) * strength * flicker;
-		float halo = exp(-pow((r - rs * 1.25) / (rs * 0.35), 2.0)) * strength * 0.18;
-		float breath = exp(-r * r / max(rs * rs * 9.0, 1e-6)) * strength * 0.10;
-		col += vec3(1.0, 0.78, 0.48) * (ring * 1.05 + halo * 0.8 + breath);
+		col += accretion_light(d / rs, uTime, 0.8 / (rs * resolution.y)) * strength;
 	}
 
 	// detonation shockwave
-	float sh = shock_strength * exp(-pow((r - shock_radius) / (0.03 + shock_radius * 0.05), 2.0));
+	float sh = shock_strength * gaussian((r - shock_radius) / (0.03 + shock_radius * 0.05));
 	col += vec3(1.0, 0.86, 0.66) * sh * 0.35;
 
 	// anamorphic streak: a cool horizontal flare from the brightest light
@@ -87,5 +78,5 @@ void fragment() {
 	// film grain, additive so it never darkens text
 	col += vec3((hash21(uv * 1024.0 + fract(uTime * 13.7) * 91.0) - 0.5) * 0.02);
 
-	COLOR = vec4(col * exposure * fade, 1.0);
+	COLOR = vec4(col * shadow * exposure * fade, 1.0);
 }

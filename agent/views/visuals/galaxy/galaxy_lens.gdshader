@@ -20,7 +20,6 @@ uniform float shock_radius = 0.0;
 uniform float shock_strength = 0.0;
 uniform vec2 pointer = vec2(0.5, 0.5);
 uniform float pointer_strength = 0.0;
-uniform float uTime = 0.0;
 uniform float fade = 1.0;
 
 vec3 sample_frame(vec2 uv) {
@@ -29,7 +28,9 @@ vec3 sample_frame(vec2 uv) {
 
 void fragment() {
 	vec2 aspect = vec2(resolution.x / max(resolution.y, 1.0), 1.0);
-	vec2 uv = SCREEN_UV;
+	// UV belongs to the effect rect. Only convert to screen space when sampling.
+	vec2 uv = UV;
+	vec2 rect_scale = SCREEN_PIXEL_SIZE / max(fwidth(UV), vec2(1e-7));
 	vec2 warped = uv;
 	float mask = 0.0;
 
@@ -47,7 +48,7 @@ void fragment() {
 		float bend = (rs * rs) / max(r, rs * 0.35);
 		bend *= smoothstep(rs * 1.05, rs * 2.0, r);
 		vec2 bent = d + n * min(bend, 0.14);
-		shock = shock_strength * exp(-pow((r - shock_radius) / (0.03 + shock_radius * 0.05), 2.0));
+		shock = shock_strength * gaussian((r - shock_radius) / (0.03 + shock_radius * 0.05));
 		bent += n * shock * 0.05;
 		warped += (bent - d) / aspect;
 		mask = hole_strength * (1.0 - smoothstep(rs * 1.3, rs * 3.2, r));
@@ -66,6 +67,8 @@ void fragment() {
 	// --- chromatic aberration grows with the bend, as in a real lens
 	float ca = shock * 0.012 + hole_strength * 0.003 * exp(-length((uv - hole_center) * aspect) / max(rs * 3.0, 1e-3));
 	vec2 cav = normalize((uv - hole_center) * aspect + 1e-5) * ca / aspect;
+	warped = SCREEN_UV + (warped - uv) * rect_scale;
+	cav *= rect_scale;
 	vec3 col;
 	col.r = sample_frame(warped + cav).r;
 	col.g = sample_frame(warped).g;

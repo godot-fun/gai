@@ -1,38 +1,20 @@
 class_name SolarStarfield
 extends Control
 
-## Solar-system GPU glyph star field. It owns the one-shot glyph atlas, shader state, and
-## continuous parallax while [SolarSystem] translates Agent events into the methods below.
+## Procedural dust and pinpoints share a seamless noise texture with the planets.
+## [SolarSystem] drives parallax speed and colour with agent events.
 
 const STAR_SHADER: Shader = preload("res://agent/views/visuals/solar_system/SolarStarfield.gdshader")
-const GLYPHS: Array[String] = ["·", "∗", "⋆", "✦", "✧", "✶", "⁎", "⊹", "★"]
-const LAYER_SPEEDS := Vector3(6.0, 12.0, 24.0)
-const ATLAS_FONT_SIZE := 20
-const ATLAS_CELL_SIZE := Vector2i(24, 28)
-const GRID_CELL_SIZE := Vector2(18.0, 22.0)
-const BASE_DENSITY := 0.026
+const LAYER_SPEEDS := Vector3(0.022, 0.052, 0.105)
 const ACTIVITY_DECAY_PER_SECOND := 0.72
 const COLOR_DECAY_PER_SECOND := 0.46
 const FAILURE_DECAY_PER_SECOND := 1.8
+const RESPONSE_RATE := 15.0
 const OFFSET_PERIOD := 4096.0
-
-
-class GlyphAtlasPainter extends Control:
-	var font: Font
-
-
-	func _draw() -> void:
-		if font == null:
-			return
-		for index in range(GLYPHS.size()):
-			var glyph_position := Vector2(float(index * ATLAS_CELL_SIZE.x), float(ATLAS_FONT_SIZE + 2))
-			draw_string(font, glyph_position, GLYPHS[index], HORIZONTAL_ALIGNMENT_CENTER, float(ATLAS_CELL_SIZE.x), ATLAS_FONT_SIZE, Color.WHITE)
-		pass
 
 
 var surface: ColorRect
 var star_material: ShaderMaterial
-var atlas_viewport: SubViewport
 var activity: float = 0.0
 var color_energy: float = 0.18
 var failure_energy: float = 0.0
@@ -41,13 +23,16 @@ var running: bool = false
 var elapsed: float = 0.0
 var layer_offsets := Vector3.ZERO
 var presentation_strength: float = 1.0
+var framing := false
+var result_pulse := 0.0
+var light_response := Vector4.ZERO
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	star_material = ShaderMaterial.new()
 	star_material.shader = STAR_SHADER
-	build_glyph_atlas()
+	star_material.set_shader_parameter("dust", preload("res://agent/views/visuals/solar_system/noises/planet_terrestrial.tres"))
 	surface = ColorRect.new()
 	surface.name = "SolarStarfieldSurface"
 	surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -60,30 +45,41 @@ func _ready() -> void:
 	pass
 
 
-func build_glyph_atlas() -> void:
-	atlas_viewport = SubViewport.new()
-	atlas_viewport.name = "SolarStarfieldGlyphAtlas"
-	atlas_viewport.disable_3d = true
-	atlas_viewport.transparent_bg = true
-	atlas_viewport.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
-	atlas_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-	atlas_viewport.size = Vector2i(ATLAS_CELL_SIZE.x * GLYPHS.size(), ATLAS_CELL_SIZE.y)
-	add_child(atlas_viewport)
-	var painter := GlyphAtlasPainter.new()
-	painter.font = Fonts.medium()
-	painter.size = Vector2(atlas_viewport.size)
-	atlas_viewport.add_child(painter)
-	star_material.set_shader_parameter("glyph_atlas", atlas_viewport.get_texture())
-	star_material.set_shader_parameter("atlas_size", Vector2(atlas_viewport.size))
-	star_material.set_shader_parameter("atlas_cell_size", Vector2(ATLAS_CELL_SIZE))
+func set_camera_drift(angles: Vector2) -> void:
+	if star_material != null:
+		star_material.set_shader_parameter("camera_drift", angles * minf(size.x, size.y) * 0.28)
+	pass
+
+
+## Pass optical coordinates in viewport fractions so the halo stays registered when
+## the 3D buffer is downscaled on a high-resolution panel.
+func frame_planet(camera: Camera3D, center: Vector3, radius: float, focus: float, earth: bool) -> void:
+	if star_material == null:
+		return
+	if not framing:
+		star_material.set_shader_parameter("scene_coverage", camera.get_viewport().get_texture())
+	framing = true
+	var screen := camera.get_viewport().get_visible_rect().size
+	var uv := camera.unproject_position(center) / screen
+	var offset := camera.position - center
+	var r := radius / (2.0 * tan(deg_to_rad(camera.fov) * 0.5) * sqrt(offset.length_squared() - radius * radius))
+	var light := camera.basis.transposed() * -center.normalized()
+	var direction := Vector2(light.x, -light.y).normalized()
+	star_material.set_shader_parameter("framing", Vector4(uv.x, uv.y, r, focus))
+	star_material.set_shader_parameter("illumination", Vector4(direction.x, direction.y, -center.normalized().dot(offset.normalized()), 1.0 if earth else 0.0))
+	pass
+
+
+func clear_frame() -> void:
+	if framing:
+		framing = false
+		star_material.set_shader_parameter("framing", Vector4.ZERO)
 	pass
 
 
 func update_resolution() -> void:
 	if star_material != null:
-		star_material.set_shader_parameter("resolution", size)
-		var grid_size := Vector2(maxf(floorf(size.x / GRID_CELL_SIZE.x), 1.0), maxf(floorf(size.y / GRID_CELL_SIZE.y), 1.0))
-		star_material.set_shader_parameter("total_density", maxf(BASE_DENSITY, 20.0 / (grid_size.x * grid_size.y)))
+		star_material.set_shader_parameter("resolution", size.max(Vector2.ONE))
 	pass
 
 
@@ -93,8 +89,8 @@ func start_run() -> void:
 	color_energy = 0.28
 	failure_energy = 0.0
 	running_tools = 0
-	elapsed = 0.0
-	layer_offsets = Vector3.ZERO
+	result_pulse = 0.0
+	# Queued sessions can start mid-flight. Preserve the sky position and twinkle phase.
 	apply_shader_state()
 	pass
 
@@ -138,6 +134,7 @@ func tool_started() -> void:
 
 func tool_ended(failed: bool) -> void:
 	running_tools = maxi(0, running_tools - 1)
+	result_pulse = -1.0 if failed else 1.0
 	activity = maxf(activity, 0.62)
 	if failed:
 		failure_energy = 1.0
@@ -158,7 +155,11 @@ func _process(delta: float) -> void:
 	activity = move_toward(activity, 0.08 if running else 0.0, ACTIVITY_DECAY_PER_SECOND * safe_delta)
 	color_energy = move_toward(color_energy, 0.18 if running else 0.0, COLOR_DECAY_PER_SECOND * safe_delta)
 	failure_energy = move_toward(failure_energy, 0.0, FAILURE_DECAY_PER_SECOND * safe_delta)
-	var speed_boost := 0.75 + activity * 0.75 + minf(float(running_tools), 2.0) * 0.20
+	result_pulse = move_toward(result_pulse, 0.0, 1.52 * safe_delta)
+	# Ease abrupt tool and stream events into the sky and the lit limb together.
+	var target := Vector4(activity, color_energy, failure_energy, result_pulse)
+	light_response = light_response.lerp(target, 1.0 - exp(-RESPONSE_RATE * safe_delta))
+	var speed_boost := 0.75 + light_response.x * 0.75 + minf(float(running_tools), 2.0) * 0.20
 	layer_offsets += LAYER_SPEEDS * speed_boost * safe_delta
 	layer_offsets = Vector3(fmod(layer_offsets.x, OFFSET_PERIOD), fmod(layer_offsets.y, OFFSET_PERIOD), fmod(layer_offsets.z, OFFSET_PERIOD))
 	apply_shader_state()
@@ -169,7 +170,8 @@ func apply_shader_state() -> void:
 	if star_material == null:
 		return
 	star_material.set_shader_parameter("layer_offsets", layer_offsets)
-	star_material.set_shader_parameter("effect_state", Vector4(activity, color_energy, failure_energy, elapsed))
+	star_material.set_shader_parameter("effect_state", Vector4(light_response.x, light_response.y, light_response.z, elapsed))
+	star_material.set_shader_parameter("result_pulse", light_response.w)
 	pass
 
 
@@ -186,5 +188,6 @@ func sync_palette() -> void:
 	star_material.set_shader_parameter("accent_color", VisualColor.appearance_color(ThemeColor.accent_theme_color()))
 	star_material.set_shader_parameter("base_color", Color(0.88, 0.92, 0.96) if ThemeColor.is_dark_theme() else Colors.primary_text)
 	star_material.set_shader_parameter("error_color", Colors.error)
+	star_material.set_shader_parameter("success_color", Colors.success)
 	star_material.set_shader_parameter("light_mode", 0.0 if ThemeColor.is_dark_theme() else 1.0)
 	pass
