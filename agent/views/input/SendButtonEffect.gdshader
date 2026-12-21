@@ -228,9 +228,10 @@ float home_bend(float y) {
 
 vec4 home_trail(vec2 p, float distance_home, float aa) {
 	float back = p.y - distance_home;
-	float span = min(8.0, exit_distance * 0.6);
-	float tail = 1.0 - smoothstep(0.0, max(span, 0.1), back);
-	float light = smoothstep(0.04, 0.25, home) * (1.0 - smoothstep(0.69, 0.89, home));
+	// Scale the thread to the flight path. Let the far end fade first as the plane banks.
+	float retreat = 0.58 * smoothstep(0.63, 0.95, home);
+	float tail = 1.0 - smoothstep(0.08, 1.0, back / max(exit_distance, 0.1) + retreat);
+	float light = smoothstep(0.04, 0.25, home) * (1.0 - smoothstep(0.74, 0.96, home));
 	float x = p.x - home_bend(p.y);
 	float d = abs(x);
 	float strand = cover(d - 0.048 * tail, aa) * 0.87 + 0.47 * exp(-4.8 * d);
@@ -239,6 +240,7 @@ vec4 home_trail(vec2 p, float distance_home, float aa) {
 	vec2 s = vec2(x + (seed - 0.5) * 1.54, p.y - (index + 0.5) * 1.58);
 	float spark = cover(star_distance(s) - 0.24 * tail, aa);
 	float trail = (strand + spark) * tail * light * smoothstep(0.0, 0.50, back);
+	trail *= smoothstep(0.86, 1.16, p.y);
 	vec2 delta = vec2(x, back);
 	float flare = exp(-2.7 * length(delta)) + cover(star_distance(delta) - 0.50, aa);
 	flare *= smoothstep(0.0, 0.08, home) * (1.0 - smoothstep(0.10, 0.23, home));

@@ -22,7 +22,7 @@ const END_SECONDS := {
 	Ending.CHEER: 0.88,
 	Ending.PUZZLED: 1.18,
 	Ending.BLINK: 0.52,
-	Ending.RETURN: 1.86,
+	Ending.RETURN: 2.80,
 }
 
 var queue_badge := Label.new()

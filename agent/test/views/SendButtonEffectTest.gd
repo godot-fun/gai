@@ -245,6 +245,8 @@ func only_a_completed_long_run_returns_test() -> void:
 	effect.finish_run("", true)
 	effect.advance(0.5)
 	assert(effect.ending == SendButtonEffect.Ending.RETURN and effect.mode == SendButtonEffect.Mode.IDLE)
+	# Two seconds in, the plane should still be banking and a draft can interrupt it.
+	effect.advance(1.5)
 	assert(effect.paint.get_shader_parameter("home") < 1.0 and effect.is_processing())
 	effect.show_mode(SendButtonEffect.Mode.READY, 1)
 	assert(effect.ending == SendButtonEffect.Ending.NONE and effect.paint.get_shader_parameter("home") == 1.0)
