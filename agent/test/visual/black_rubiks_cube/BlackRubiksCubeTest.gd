@@ -333,7 +333,10 @@ func mechanical_layers_reseat_test() -> void:
 					var outer := signf(deck.position.y) == signf((pivot.position + rotor.position).dot(axis))
 					var moving := outer == (effect.turn_layer != 0)
 					assert(material.get_shader_parameter("upper") == (deck.position.y > 0.0))
-					assert(is_equal_approx(material.get_shader_parameter("gap"), rotor.basis.y.length()))
+					var gap := effect.clearance + effect.CUBIE_GAP - effect.CUBIE_SIZE
+					assert(rotor.scale.is_equal_approx(Vector3.ONE))
+					assert(is_equal_approx(material.get_shader_parameter("gap"), gap))
+					assert(is_equal_approx(absf(deck.position.y), gap * effect.THRUST_FACE))
 					assert(is_equal_approx(material.get_shader_parameter("relative_angle"), -pinion if moving else pinion))
 					assert(is_equal_approx(deck.rotation.y, 0.0 if moving else -pinion))
 		var paired := not effect.counter_cubies.is_empty()
@@ -1004,36 +1007,56 @@ func crankshaft_and_guide_constraints_test() -> void:
 		previous = box.angle
 		var pitch := box.pitch
 		assert(pitch.x >= pitch.y)
-		assert(is_equal_approx(box.stage.scale.x, box.stage.scale.y))
+		assert(box.stage.transform == Transform3D.IDENTITY)
 		if frame == 45:
 			assert(pitch.x - pitch.y > 0.3)
 		if box.engaged > 0.0:
 			assert(pitch.is_equal_approx(Vector2.ONE * box.Parts.EXTENT))
-		for slide: MeshInstance3D in box.slides:
-			for sign_x: int in [-1, 1]:
-				var tip := slide.transform * Vector3(sign_x * (box.Parts.EXTENT - 0.94) * 0.5, 0.0, 0.0)
+		for i: int in box.slides.size():
+			var slide := box.slides[i]
+			assert(slide.scale.is_equal_approx(Vector3.ONE))
+			var reach := (pitch[(i >> 1) % 2] - 0.94) * 0.5
+			for j: int in 2:
+				var sign_x := j * 2 - 1
+				var shift := maxf(reach - box.Parts.SHOE_HALF, 0.0)
+				assert(box.Parts.RAIL_HALF + box.Parts.SHOE_HALF - shift > 0.05)
+				var shoe := slide.transform.translated_local(Vector3.RIGHT * (sign_x * shift))
+				if DisplayServer.get_name() != "headless":
+					assert(box.shoes.get_instance_transform(i * 2 + j).is_equal_approx(shoe))
+				var tip := shoe * Vector3(sign_x * box.Parts.SHOE_HALF, 0.0, 0.0)
 				var nearest := Vector2(tip.x, tip.y)
 				var end := (nearest / pitch).round() * pitch
-				assert(is_equal_approx(nearest.distance_to(end), 0.47))
+				assert(is_equal_approx(nearest.distance_to(end), 0.47 - maxf(0.0, box.Parts.SHOE_HALF - reach)))
 		for i: int in 2:
 			var cam := box.idlers[i].transform * Vector3(box.Parts.CAM, 0.0, box.Parts.PIN_HEIGHT)
 			var crosshead := box.plungers[i].position
 			assert(cam.is_equal_approx(box.pump_arms[i].position))
 			assert(is_zero_approx(crosshead.x))
 			assert(crosshead.is_equal_approx(box.pump_arms[i].transform * (Vector3.UP * box.Parts.LINK)))
-			assert(absf(crosshead.y) + box.Parts.EYE_RADIUS < box.Parts.PUMP_FACE)
-			assert(absf(crosshead.y) + box.Parts.PLUNGER_END > box.Parts.PUMP_FACE)
+			assert(absf(crosshead.y) + box.Parts.EYE_RADIUS < box.pump_face)
+			assert(absf(crosshead.y) + box.Parts.PLUNGER_END > box.pump_face)
 		for i: int in 4:
 			var crank := box.cranks[i >> 1]
 			var pin := crank.transform * Vector3(box.Parts.THROW, 0, box.Parts.PIN_HEIGHT)
 			var wrist := box.pistons[i].position
 			assert(pin.is_equal_approx(box.rods[i].position))
-			assert(wrist.is_equal_approx(box.rods[i].transform * (Vector3.UP * box.Parts.ROD_LENGTH)))
-			assert(is_equal_approx(wrist.x, crank.position.x))
-			assert(absf(wrist.y) + box.Parts.PISTON_END > box.Parts.SEAT)
+			var knee := box.toggles[i].position
+			assert(knee.is_equal_approx(box.rods[i].transform * (Vector3.UP * box.Parts.LINK_HALF)))
+			assert(wrist.is_equal_approx(box.toggles[i].transform * (Vector3.UP * box.Parts.LINK_HALF)))
+			assert(is_equal_approx(absf(wrist.x), box.guide_x))
+			assert(is_equal_approx(wrist.distance_to(pin), box.Parts.ROD_LENGTH * cos(box.fold)))
+			if box.engaged == 1.0:
+				assert(is_zero_approx(box.fold) and is_equal_approx(wrist.x, crank.position.x))
+				assert(box.cylinder_seat == box.Parts.SEAT and box.pump_face == box.Parts.PUMP_FACE)
+			assert(absf(wrist.y) + box.Parts.PISTON_END > box.cylinder_seat)
+			if DisplayServer.get_name() != "headless":
+				var ram := box.thimbles.get_instance_transform(i)
+				assert(ram.basis.is_equal_approx(box.pistons[i].basis))
+				assert(absf((ram * (Vector3.UP * box.Parts.RAM_SLEEVE)).y) > box.cylinder_seat)
+				assert(wrist.distance_to(ram.origin) < box.Parts.RAM_STEM - 0.10)
 			assert(box.springs[i].scale.y > box.Parts.COILS * box.Parts.WIRE_RADIUS * 2.0)
 			var seat := box.springs[i].transform * Vector3.UP
-			assert(is_equal_approx(absf(seat.y), box.Parts.SEAT))
+			assert(is_equal_approx(absf(seat.y), box.cylinder_seat))
 	assert(is_equal_approx(previous, TAU * 2.0))
 	effect.free()
 	pass
@@ -1191,18 +1214,36 @@ func live_gate_and_focus_follow_the_drive_test() -> void:
 		effect.turn_index = cycle * 6 + 1
 		effect.update_pointer_rotation(1.0, Vector2(-0.5, -0.5))
 		var previous := Vector2.ZERO
+		var last_step := Vector2.ZERO
+		var follow_knee := cycle % 3 == 1
 		for frame: int in 481:
 			effect.set_assembly(frame / 60.0)
 			effect.update_optics()
 			lens.frame(effect, 1.0 / 60.0)
 			assert(lens.aim.distance_to(previous) < 0.0006)
+			var shift := lens.aim - previous
+			if follow_knee and frame < 100:
+				# Measure acceleration as a fraction of the image width.
+				var span := 2.0 * effect.camera.near * tan(deg_to_rad(effect.camera.fov * 0.5)) / lens.zoom
+				assert(shift.distance_to(last_step) < 0.003 * span)
+			last_step = shift
 			previous = lens.aim
 			assert(lens.lens.visible and lens.focus_distance > effect.camera.near)
 			# The first return follows the bolt, the second follows a folding
 			# guide and the third retains the wide view for the entire stroke.
-			if frame < 100 or (frame > 380 and cycle % 3 == 2):
+			if frame < (23 if follow_knee else 100) or (frame > 380 and cycle % 3 == 2):
 				assert(effect.camera.projection == Camera3D.PROJECTION_PERSPECTIVE)
 				assert(lens.aim == Vector2.ZERO and not lens.gate.visible)
+			if follow_knee and frame == 80:
+				var box := effect.gearbox
+				assert(box.guard_opening > 0.5 and box.guard_opening < 1.0)
+				assert(box.fold > 0.0 and box.engaged == 0.0)
+				assert(lens.zoom > 2.6 and lens.gate.visible)
+				# The hinge stays in the shot on either bank while bent.
+				var knee := effect.cube.transform * box.toggles[2 * (cycle % 2) + 1].position
+				var projected := Vector2(knee.x, knee.y) * effect.camera.near / (effect.camera.position.z - knee.z)
+				var radius := effect.camera.near * tan(deg_to_rad(effect.camera.fov * 0.5)) / lens.zoom
+				assert(lens.aim.distance_to(projected) < radius * 0.69)
 			if frame == 416 and cycle % 3 == 1:
 				var stay := effect.gearbox.brace_center - Vector3.UP * 0.287
 				var point := effect.cube.transform * stay
@@ -1394,6 +1435,7 @@ func stop_at_lock_returns_to_rest_test() -> void:
 			assert(effect.optics.zoom <= zoom + 0.00001)
 			assert(effect.cube.rotation.distance_to(pose) < 0.054)
 		assert(effect.locks.stroke == 0.0)
+		assert(effect.seating_card() == Vector4.ZERO)
 		assert(effect.optics.zoom == 1.0 and not effect.optics.gate.visible)
 		effect.free()
 	pass
@@ -1417,7 +1459,7 @@ func index_dogs_disengage_before_rotation_test() -> void:
 			for rotor: MeshInstance3D in effect.rotors:
 				if not rotor.visible:
 					continue
-				var height := rotor.basis.y.length()
+				var height := effect.clearance + effect.CUBIE_GAP - effect.CUBIE_SIZE
 				var gap := 2.0 * height * effect.THRUST_FACE
 				var reach := 0.0
 				for i: int in 2:
@@ -1425,7 +1467,7 @@ func index_dogs_disengage_before_rotation_test() -> void:
 					var dogs := deck.get_child(2) as MeshInstance3D
 					var live := rotor.basis * deck.basis * dogs.basis
 					assert(is_equal_approx(live.z.length(), 1.0))
-					var depth := dogs.mesh.get_aabb().end.z - absf(dogs.position.y) * height
+					var depth := dogs.mesh.get_aabb().end.z - absf(dogs.position.y)
 					assert(depth <= gap - Parts.DOG_STOP + 0.000001)
 					reach += depth
 				if reach > gap:
@@ -1611,6 +1653,7 @@ func visible_exit_waits_for_the_last_pin_test() -> void:
 				assert(not effect.turn_active and not effect.gearbox.visible)
 				assert(effect.park_time < 0.0 and effect.locks.release_key == 0.0)
 				assert(effect.locks.withdrawal == Vector2.ZERO and effect.locks.stroke == 0.0)
+				assert(effect.seating_card() == Vector4.ZERO)
 				break
 			assert(effect.visible and effect.modulate.a == 1.0)
 		assert((effect.fade_tween == null) == (cycle == 2))
@@ -1774,5 +1817,302 @@ func bearing_stop_releases_the_mount_before_seating_test() -> void:
 			assert(before.angle_to(effect.cube.quaternion) < 0.035)
 		assert(not effect.turn_active and effect.clearance == 0.0)
 		assert(not effect.optics.gate.visible and effect.park_time < 0.0)
+	effect.free()
+	pass
+
+
+## Inspect both possible crank phases after a stop. The 36:24 ratio
+## puts the pin on the opposite side after an odd number of revolutions.
+func folding_train_returns_to_its_pocket_test() -> void:
+	const Parts := BlackRubiksCube.Gearbox.Parts
+	var effect := BlackRubiksCube.new()
+	effect.build_effect()
+	var box := effect.gearbox
+	var parked: Array[Transform3D] = []
+	for revolution: int in 2:
+		for frame: int in range(228, 8, -1):
+			effect.set_assembly(frame / 120.0, revolution * TAU)
+			assert(effect.cube.scale.is_equal_approx(Vector3.ONE))
+			assert(box.bridge.position == box.socket.position)
+			for i: int in 2:
+				var wheel := box.cranks[i]
+				var gap := absf(wheel.position.x) - Parts.AXLE
+				if box.index_return > 0.0 and box.index_return < 1.0:
+					assert(gap > 2.0 * Parts.MODULE)
+				if gap < -0.00001:
+					assert(box.socket.position.z - wheel.position.z > 0.70)
+				if absf(box.idlers[i].position.y) < Parts.AUX_AXIS - 0.00001:
+					assert(box.socket.position.z - box.idlers[i].position.z > 1.0)
+			for i: int in 4:
+				var pin := box.rods[i].position
+				var knee := box.toggles[i].position
+				var wrist := box.pistons[i].position
+				assert(is_equal_approx(pin.distance_to(knee), Parts.LINK_HALF))
+				assert(is_equal_approx(knee.distance_to(wrist), Parts.LINK_HALF))
+				assert(box.springs[i].scale.y > Parts.COILS * Parts.WIRE_RADIUS * 2.0)
+		assert(box.fold > 1.0)
+		for part: MeshInstance3D in box.cranks + box.idlers + box.pistons + box.toggles + box.rods:
+			assert(part.scale.is_equal_approx(Vector3.ONE))
+			for vertex: Vector3 in part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+				var p := (part.transform * vertex).abs()
+				assert(p[p.max_axis_index()] < 1.0 + 0.5 * Parts.CUBIE_SIZE)
+			if revolution == 0:
+				parked.append(part.transform)
+			else:
+				assert(part.transform.is_equal_approx(parked.pop_front()))
+	effect.free()
+	pass
+
+
+func rigid_mounts_follow_direct_seeks_test() -> void:
+	var effect := BlackRubiksCube.new()
+	effect.build_effect()
+	var box := effect.gearbox
+	var reference: Array[Transform3D] = []
+	for time: float in [3.0, 0.2, 1.715, 3.0, 7.78, 8.0, 3.0]:
+		effect.set_assembly(time)
+		if time != 3.0:
+			continue
+		assert(is_zero_approx(box.fold))
+		assert(box.cranks[1].position.is_equal_approx(Vector3.RIGHT * box.Parts.AXLE))
+		assert(box.idlers[1].position.is_equal_approx(Vector3.UP * box.Parts.AUX_AXIS))
+		var index := 0
+		var capture := reference.is_empty()
+		for group: MultiMesh in [box.backplate, box.knuckles, box.thimbles, box.ferrules, box.heads, box.ports, box.saddles, box.tie_sleeves]:
+			for i: int in group.instance_count:
+				var pose := group.get_instance_transform(i)
+				assert(is_equal_approx(pose.basis.determinant(), 1.0))
+				if capture:
+					reference.append(pose)
+				else:
+					assert(reference[index].is_equal_approx(pose))
+				index += 1
+	effect.free()
+	pass
+
+
+static func mount_follows_the_acceleration_ramps_test() -> void:
+	const Spring := BlackRubiksCube.Inertia
+	# Check the analytic solution against the driven oscillator itself,
+	# including the free response after the motor stops accelerating.
+	const H := 0.0001
+	for tick: int in range(1, 100):
+		var t := tick / 40.0
+		var x := Spring.ramp(t)
+		var before := Spring.ramp(t - H)
+		var after := Spring.ramp(t + H)
+		var velocity := (after - before) / (2.0 * H)
+		var acceleration := (after - 2.0 * x + before) / (H * H)
+		var force := (acceleration + 2.0 * Spring.DECAY * velocity) / Spring.STIFFNESS + x
+		assert(absf(force - maxf(0.0, 4.0 * t * (1.0 - t))) < 0.0001)
+	assert(BlackRubiksCube.mount_roll(0.33) > 0.04)
+	assert(BlackRubiksCube.mount_roll(0.69) < -0.04)
+	assert(BlackRubiksCube.mount_roll(0.0) == 0.0 and BlackRubiksCube.mount_roll(1.0) == 0.0)
+	assert(BlackRubiksCube.turn_angle(0.78) < 0.5 * PI)
+	assert(is_equal_approx(BlackRubiksCube.turn_angle(BlackRubiksCube.INDEXED), 0.5 * PI))
+	pass
+
+
+func opposed_layers_cancel_mount_reaction_test() -> void:
+	var effect := BlackRubiksCube.new()
+	effect.build_effect()
+	for i: int in 2:
+		effect.set_assembly(effect.ASSEMBLY_DURATION)
+		effect.begin_layer_turn()
+		effect.pose_layer_turn(effect.TURN_DURATION * 0.36)
+		effect.advance(0.0, Vector2.ZERO)
+		if i == 0:
+			assert(effect.cube.position.length() > 0.06)
+			assert(effect.cube.position.normalized().is_equal_approx(-effect.cube.basis.y))
+		else:
+			assert(effect.cube.position.is_zero_approx())
+			assert(effect.cube.rotation.is_equal_approx(effect.BASE_ROTATION))
+		effect.step_layer_turn(effect.TURN_DURATION)
+	effect.free()
+	pass
+
+
+static func bolt_rebound_precedes_shear_pin_test() -> void:
+	const Locks := BlackRubiksCube.FaceLocks
+	for bank: int in 2:
+		var hits := 0
+		var previous := Locks.TRAVEL
+		var kick := 0.0
+		for frame: int in 601:
+			var position := 1.0 - frame / 600.0
+			var distance := Locks.rack_travel(position, bank, true)
+			if previous > 0.0 and distance == 0.0:
+				hits += 1
+			kick = maxf(kick, distance - previous)
+			assert(distance >= 0.0 and distance <= Locks.TRAVEL)
+			if position <= Locks.KEY_CLEAR:
+				assert(distance == 0.0)
+			previous = distance
+		assert(kick > 0.0 and hits > 0)
+	pass
+
+
+func silvered_plate_reprojects_the_moving_train_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var effect := BlackRubiksCube.new()
+	tree.root.add_child(effect)
+	effect.set_visual_visible(true, false)
+	effect.set_process(false)
+	var box := effect.gearbox
+	var mirror := box.reflection
+	var eye := box.reflected_eye
+	assert(mirror.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	assert(mirror.find_world_3d() == effect.viewport.find_world_3d())
+	assert(eye.cull_mask & box.cranks[0].layers)
+	assert((eye.cull_mask & (box.get_node("Backplate") as MultiMeshInstance3D).layers) == 0)
+	assert((eye.cull_mask & effect.optics.lens.layers) == 0)
+	for t: float in [box.PLATE_SEATED, box.DURATION - box.PLATE_SEATED + 0.001]:
+		effect.set_assembly(t)
+		assert(box.visible and box.reflectivity == 0.0)
+		assert(mirror.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	var initial := PackedByteArray()
+	for time: float in [2.71, 2.87]:
+		effect.set_assembly(time)
+		effect.cube.rotation = Vector3(0.235, 0.406, -0.09)
+		effect.update_surfaces()
+		assert(mirror.render_target_update_mode == SubViewport.UPDATE_WHEN_PARENT_VISIBLE)
+		if DisplayServer.get_name() != "headless":
+			for i: int in box.backplate.instance_count:
+				var plane := box.backplate.get_instance_transform(i).origin.z + 0.0285
+				assert(is_equal_approx(plane, box.GLASS_Z))
+		var real := effect.cube.to_local(effect.camera.global_position)
+		var virtual := effect.cube.to_local(eye.global_position)
+		assert(is_equal_approx(real.z + virtual.z, 2.0 * box.GLASS_Z))
+		assert(Vector2(real.x, real.y).is_equal_approx(Vector2(virtual.x, virtual.y)))
+		if DisplayServer.get_name() == "headless":
+			continue
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+		# A point on the physical mirror must sample the same texel from
+		# every angle, including shifts of the preview's off-axis lens.
+		var projection := eye.get_camera_projection()
+		for point: Vector2 in [Vector2.ZERO, Vector2(0.7, -0.98), Vector2(-2.51, 1.95)]:
+			var local := eye.to_local(effect.cube.to_global(Vector3(point.x, point.y, box.GLASS_Z)))
+			var clip := projection * Vector4(local.x, local.y, local.z, 1.0)
+			var uv := Vector2(clip.x, -clip.y) * 0.5 / clip.w + Vector2.ONE * 0.5
+			assert(uv.distance_to(Vector2.ONE * 0.5 - point / box.MIRROR_SPAN) < 0.00001)
+		var image := mirror.get_texture().get_image()
+		assert(image.get_used_rect().get_area() > mirror.size.x * mirror.size.y / 2)
+		if initial.is_empty():
+			initial = image.get_data()
+		else:
+			assert(image.get_data() != initial)
+	effect.set_visual_visible(false, false)
+	effect.set_assembly(3.0)
+	assert(mirror.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	effect.set_visual_visible(true, false)
+	assert(mirror.render_target_update_mode == SubViewport.UPDATE_WHEN_PARENT_VISIBLE)
+	effect.set_assembly(box.DURATION)
+	assert(mirror.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	effect.free()
+	pass
+
+
+static func carriage_brakes_within_the_clutch_limit_test() -> void:
+	const Spring := BlackRubiksCube.Inertia
+	const LIMIT := BlackRubiksCube.Gearbox.ENGAGED
+	const DURATION := BlackRubiksCube.PARK_TIME
+	const H := 0.00001
+	for reach: float in [0.01, 0.52, 1.17, LIMIT - 0.001, LIMIT]:
+		for feed: float in [-1.79, 0.0, 0.69, 1.66]:
+			var previous := Spring.retract(0.0, DURATION, reach, feed, LIMIT)
+			assert(is_equal_approx(previous, reach))
+			if reach < LIMIT or feed <= 0.0:
+				var next := Spring.retract(H, DURATION, reach, feed, LIMIT)
+				assert(absf((next - previous) / H - feed) < 0.001)
+			var closing := false
+			for tick: int in range(1, 641):
+				var slide := Spring.retract(tick * 0.001, DURATION, reach, feed, LIMIT)
+				assert(slide >= 0.0 and slide <= LIMIT + 0.000001)
+				if closing:
+					assert(slide <= previous)
+				closing = closing or slide < previous
+				previous = slide
+			assert(previous == 0.0)
+	pass
+
+
+func interrupted_carriage_retains_its_direction_test() -> void:
+	var effect := BlackRubiksCube.new()
+	effect.build_effect()
+	for phase: float in [0.68, 7.32]:
+		effect.on_agent_start(1)
+		effect.set_assembly(phase)
+		effect.pulse_elapsed = 0.5
+		var pitch := effect.gearbox.pitch.x
+		effect.on_agent_end(1, "")
+		var speed := effect.carriage_rate() * 1.54
+		effect.advance(0.0001, Vector2.ZERO)
+		assert(absf((effect.assembly_time - phase) / 0.0001 - speed) < 0.01)
+		effect.advance(0.031, Vector2.ZERO)
+		assert((effect.gearbox.pitch.x - pitch) * (4.0 - phase) > 0.0)
+		effect.advance(effect.PARK_TIME, Vector2.ZERO)
+		assert(not effect.gearbox.visible and effect.gearbox.pitch == Vector2.ONE)
+		assert(effect.assembly_time == effect.ASSEMBLY_DURATION)
+	effect.free()
+	pass
+
+
+func shutter_tracks_folding_knees_and_ways_test() -> void:
+	var effect := BlackRubiksCube.new()
+	effect.build_effect()
+	var box := effect.gearbox
+	var lens := effect.optics
+	var glass := lens.glass
+	for direction: float in [1.0, -1.0]:
+		effect.set_assembly(4.0)
+		lens.update_lens(effect, 0.0)
+		assert(not glass.get_shader_parameter("folding"))
+		var start := 1.275 if direction > 0.0 else 6.725
+		effect.set_assembly(start)
+		lens.update_lens(effect, 1.0 / 60.0)
+		assert(not glass.get_shader_parameter("folding"))
+		var knee := box.toggles[0].position - box.cranks[0].position
+		var rail := box.ways[0].position
+		effect.set_assembly(start + 0.012)
+		lens.update_lens(effect, 1.0 / 60.0)
+		assert(glass.get_shader_parameter("folding"))
+		var shift: Vector4 = glass.get_shader_parameter("knee_step")
+		var way: Vector4 = glass.get_shader_parameter("way")
+		var diff := box.toggles[0].position - box.cranks[0].position - knee
+		assert(Vector2(shift.x, shift.y).is_equal_approx(Vector2(diff.x, diff.y)))
+		assert(is_equal_approx(way.z, rail.y - box.ways[0].position.y))
+		assert(is_equal_approx(way.w, box.ways[0].position.z - rail.z))
+		assert(way.z * direction > 0.0 and way.w * direction > 0.0)
+	effect.set_assembly(box.DURATION)
+	lens.update_lens(effect, 1.0 / 60.0)
+	assert(not glass.get_shader_parameter("folding"))
+	effect.free()
+	pass
+
+
+func seating_light_crosses_the_locked_hub_test() -> void:
+	var effect := BlackRubiksCube.new()
+	effect.build_effect()
+	for index: int in [1, effect.LOCK_TURN]:
+		effect.turn_index = index
+		var peak := 0.0
+		for i: int in 61:
+			effect.turn_cooldown = effect.TURN_PAUSE * (1.0 - i / 60.0)
+			effect.update_surfaces()
+			var card := effect.seating_card()
+			if card.w == 0.0:
+				continue
+			assert(effect.locks.stroke == 0.0 and effect.locks.withdrawal == Vector2.ZERO)
+			assert(effect.locks.key_turn == 0.0 and effect.locks.release_key == 0.0)
+			for surface: ShaderMaterial in [effect.machined, effect.iris_material, effect.dial_material, effect.reduction]:
+				assert(card == surface.get_shader_parameter("seating_card"))
+			for surface: ShaderMaterial in effect.plate_materials.values():
+				assert(card == surface.get_shader_parameter("seating_card"))
+			var seat := effect.cube.transform * Vector3(lerpf(-0.91, 0.91, effect.locks.seating), 0.0, 1.492)
+			var ray := effect.camera.position.direction_to(seat).bounce(effect.cube.basis.z)
+			assert(ray.dot(seat.direction_to(Vector3(card.x, card.y, card.z))) > 0.99999)
+			peak = maxf(peak, card.w)
+		assert(peak > 0.999)
 	effect.free()
 	pass

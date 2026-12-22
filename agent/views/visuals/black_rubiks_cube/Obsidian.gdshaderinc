@@ -10,10 +10,26 @@ float flow(vec2 p) {
 	return texture(flow_map, p).r - 0.5;
 }
 
+// A few thousandths of a radian of local slope in the final polish.
+// This field stays with the tile, independent of the deeper folded bands.
+vec2 polish_slope(vec2 p, float edge, float rough) {
+	vec2 point = p * 0.149 + slab_offset;
+	vec2 wave = vec2(flow(point), flow(point.yx + vec2(0.336, 0.47)));
+	vec2 close = vec2(flow(point * 3.25), flow(point.yx * 3.25 - 0.29));
+	return (wave + 0.17 * close) * (0.0062 + 0.009 * rough) * smoothstep(0.031, 0.124, edge);
+}
+
+// Light travels twice through the stone to reach a buried inclusion and
+// return to the eye. A short path near the chamfer admits an amber rim.
+vec3 transmission(float path, float thin) {
+	vec3 smoke = mix(vec3(13.1, 10.9, 8.6), vec3(6.1, 13.7, 25.4), thin);
+	return exp(-smoke * path);
+}
+
 vec3 inclusions(vec2 p, vec2 through, vec2 half_plane, vec3 ray, float aa, float edge) {
 	mat2 orientation = mat2(slab_direction, vec2(-slab_direction.y, slab_direction.x));
 	vec2 v = orientation * (p + through * 0.012);
-	vec2 deep = orientation * through * 0.071;
+	vec2 deep = orientation * through * (0.046 + slab_offset.y * 0.016);
 	vec2 field = v * vec2(0.088, 0.123) + slab_offset;
 	float coarse = flow(field);
 	float folds = flow(field * 2.26 + 0.039 * coarse);
@@ -65,23 +81,38 @@ vec3 inclusions(vec2 p, vec2 through, vec2 half_plane, vec3 ray, float aa, float
 	vec3 silver = mix(vec3(0.43, 0.584, 0.81), vec3(0.765, 0.859, 0.942), satin);
 	vec3 layers = silver * (0.075 * haze + 0.069 * shallow_rim * threads * fine);
 	layers += mix(silver, gilt, smoothstep(0.02, 0.48, buried + pitch)) * lamella * (0.071 + 0.061 * fine * threads);
-	// At the very edge the shallow transmitted path reveals a warm core.
-	float translucent = exp(-max(edge - 0.038, 0.0) * 42.0);
-	float internal = 0.34 + 0.64 * smoothstep(-0.1, 0.74, ray.y - ray.x * 0.52 + 0.89 * folds);
-	return ash * (0.81 * sheen + strata + 0.88 * nacre) + layers * light_path + vec3(0.177, 0.081, 0.035) * translucent * internal;
+	float thin = exp(-max(edge - 0.038, 0.0) * 36.0);
+	float secant = sqrt(1.0 + dot(through, through));
+	vec3 skin = transmission(0.021 * secant, thin);
+	vec3 depth = transmission((0.061 + 0.019 * folds) * secant, thin);
+	// The dark gaps between flow bands survive the silver sheen.
+	// Irregular, very fine splits in the folded sheet catch light only
+	// for a small range of angles and disappear below a pixel in width.
+	float fracture = inner + 0.008 * small + 0.016 * folds;
+	float q = abs(fract(3.62 * fracture + slab_offset.y + 0.5) - 0.5);
+	float seam_width = 0.009 + 4.53 * aa;
+	float cut = exp(-q * q / (seam_width * seam_width)) * (0.009 / seam_width);
+	float flash = smoothstep(0.012, 0.38, trace + folds) * exp(-38.0 * flank * flank);
+	float fleck = 0.48 + 0.52 * smoothstep(-0.113, 0.17, small + 0.25 * lamina);
+	vec3 bands = ash * (0.69 * sheen + 0.98 * strata + 0.59 * nacre) * skin;
+	bands += (layers * 1.61 + silver * cut * flash * 0.68 * fleck * fine) * light_path * depth;
+	float internal = 0.22 + 0.66 * smoothstep(-0.1, 0.74, ray.y - ray.x * 0.52 + 0.89 * folds);
+	return bands + vec3(0.187, 0.103, 0.064) * thin * internal * skin;
 }
 
 vec3 polished(vec2 p, vec3 eye, vec3 n, vec3 bent, vec3 reflection, vec2 through, float rough, float edge, float aa) {
 	vec3 ray = reflect(-eye, bent);
 	float cosine = clamp(dot(bent, eye), 0.0, 1.0);
-	float grazing = pow(1.0 - cosine, 4.0);
+	float fresnel = 0.0413 + 0.9587 * pow(1.0 - cosine, 5.0);
 	float grain = (noise_at(floor(p * 997.0)) - 0.5) * (1.0 - smoothstep(0.002, 0.006, aa));
 	vec3 h = normalize(eye + normalize(vec3(vec2(-0.64, 0.72) - light_shift, 0.45)));
 	vec2 half_plane = vec2(dot(h, tangent_x), dot(h, tangent_y));
 	vec3 mineral = inclusions(p, through, half_plane, ray, aa, edge);
-	float body = 0.037 + 0.008 * rough + 0.011 * n.y + grain * 0.012;
-	vec3 glass = vec3(0.71, 0.832, 1.0) * body + mineral;
-	float strength = 0.526 + 0.86 * grazing - 0.114 * rough;
-	vec3 c = glass * (1.0 - 0.71 * grazing) * (1.0 - 0.34 * reflection.b) + reflection * strength;
+	float body = 0.049 + 0.008 * rough + 0.011 * n.y + grain * 0.011;
+	vec3 glass = vec3(0.72, 0.854, 1.0) * body + mineral;
+	// Compression of the reflected studio exposure leaves the absorption
+	// colour intact in the toe, even in the narrow black-flag returns.
+	float strength = (0.411 + 0.658 * sqrt(fresnel)) * (1.0 - 0.146 * rough);
+	vec3 c = glass * (1.0 - 0.77 * fresnel) * (1.0 - 0.45 * reflection.b) + reflection * strength;
 	return c * (0.68 + 0.32 * smoothstep(0.026, 0.079, edge));
 }

@@ -13,16 +13,17 @@ const FADE_EPSILON := 0.015
 
 var material: ShaderMaterial
 var satellites := PackedVector4Array()
-var drops := PackedVector4Array()
-var drop_directions := PackedVector3Array()
+var ribbon_pressure := 0.0
+var ribbon_rate := 0.0
+var ribbon_time := -1.0
+var mercury := LiquidMercury.new()
+var drops: PackedVector4Array:
+	get:
+		return mercury.drops
 
 
 func build(settings: LiquidFrequencyQuality.Settings) -> void:
 	satellites.resize(5)
-	drops.resize(6)
-	drop_directions.resize(drops.size())
-	for i in drops.size():
-		drop_directions[i] = Vector3(sin(i * 2.4 + 0.3), cos(i * 1.7) * 0.8 + 0.2, sin(i * 3.1 + 1.0)).normalized()
 	var sphere := SphereMesh.new()
 	sphere.radius = 1.0
 	sphere.height = 2.0
@@ -43,7 +44,7 @@ func build(settings: LiquidFrequencyQuality.Settings) -> void:
 	pass
 
 
-func advance(engine: LiquidFrequencyEngine, camera: Camera3D, view_height: float) -> void:
+func advance(engine: LiquidFrequencyEngine, camera: Camera3D, view_height: float, allow_pull: bool = true) -> void:
 	if material == null:
 		return
 	var liquid_scale := engine.liquid_scale()
@@ -54,7 +55,7 @@ func advance(engine: LiquidFrequencyEngine, camera: Camera3D, view_height: float
 	if engine.mode_weight.x > 0.002:
 		update_ribbons(engine)
 	if engine.mode_weight.y > 0.002:
-		update_drops(engine)
+		update_drops(engine, allow_pull)
 	material.set_shader_parameter("u_current", engine.current)
 	material.set_shader_parameter("u_wake", engine.rot_inv * engine.mouse.wake / liquid_scale)
 	material.set_shader_parameter("u_waves", engine.wave_vectors)
@@ -69,6 +70,20 @@ func advance(engine: LiquidFrequencyEngine, camera: Camera3D, view_height: float
 ## The gimbals and satellite centers are constant across every ray, normal
 ## and reflection sample in a frame. The same bases also apply during morphs.
 func update_ribbons(engine: LiquidFrequencyEngine) -> void:
+	# The narrow highlights react to the beat immediately. The rings and
+	# their satellites take a little longer to accelerate and settle.
+	var delta := engine.time - ribbon_time
+	ribbon_time = engine.time
+	if delta < 0.0 or delta > 0.1:
+		ribbon_pressure = engine.pressure
+		ribbon_rate = 0.0
+	else:
+		var steps := maxi(1, ceili(delta / LiquidMercury.MAX_STEP - 0.00001))
+		var dt := delta / steps
+		for step in steps:
+			ribbon_rate += ((engine.pressure - ribbon_pressure) * 164.0 - ribbon_rate * 15.0) * dt
+			ribbon_pressure += ribbon_rate * dt
+	material.set_shader_parameter("u_ribbon_pressure", ribbon_pressure)
 	var t := engine.flow
 	var phase := engine.seed_value * 1.618
 	var a := Basis(Vector3.BACK, t * 0.21 + phase * 0.7) * Basis(Vector3.RIGHT, 0.9 + 0.35 * sin(t * 0.37) + phase)
@@ -79,18 +94,15 @@ func update_ribbons(engine: LiquidFrequencyEngine) -> void:
 	material.set_shader_parameter("u_ribbon_c", c)
 	for i in satellites.size():
 		var direction := Vector3(sin(t * 0.52 + i * 1.7 + phase), cos(t * 0.43 + i * 2.3), sin(t * 0.37 + i * 0.9 + phase * 0.5))
-		var center := (direction + Vector3.ONE * 0.0001).normalized() * (1.15 + 0.43 * sin(t * 0.61 + i * 1.3) + engine.pressure * 0.16)
+		var center := (direction + Vector3.ONE * 0.0001).normalized() * (1.15 + 0.43 * sin(t * 0.61 + i * 1.3) + ribbon_pressure * 0.16)
 		satellites[i] = Vector4(center.x, center.y, center.z, 0.13 + 0.05 * sin(i * 3.1) + 0.04 * engine.swell)
 	material.set_shader_parameter("u_satellites", satellites)
 	pass
 
 
-func update_drops(engine: LiquidFrequencyEngine) -> void:
-	for i in drops.size():
-		var extension := pow(maxf(sin(engine.flow * 0.33 + i * 1.37 + engine.seed_value), 0.0), 3.0)
-		var center := drop_directions[i] * (1.0 + extension * (0.5 + engine.swell * 0.6))
-		drops[i] = Vector4(center.x, center.y, center.z, 0.1 + 0.05 * fmod(i * 0.618, 1.0) + 0.03 * extension)
-	material.set_shader_parameter("u_drops", drops)
+func update_drops(engine: LiquidFrequencyEngine, allow_pull: bool = true) -> void:
+	mercury.advance(engine, allow_pull)
+	mercury.apply(material)
 	pass
 
 

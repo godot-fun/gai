@@ -3,7 +3,7 @@ render_mode unshaded;
 
 uniform int finish;
 uniform bool hub = false;
-uniform vec2 light_shift;
+#include "res://agent/views/visuals/black_rubiks_cube/StudioRig.gdshaderinc"
 uniform float ratchet;
 uniform vec3 joint_axis;
 uniform vec4 joint;
@@ -42,16 +42,15 @@ float line(float d, float width, float aa) {
 	return smoothstep(-aa, aa, d + width) - smoothstep(-aa, aa, d - width);
 }
 
-// The same virtual studio surrounds every piece. Parallax against finite-distance
-// cards lets a reflection continue across a row of tiles as a layer turns.
+// Broad ceiling diffusion and a narrow rim behind the assembly. Only
+// the diffuse horizon is at infinity. The side banks are actual cards.
 vec3 studio(vec3 ray, vec3 position, float blur) {
-	vec3 d = normalize(ray + position * 0.195 + vec3(light_shift, 0.0));
-	float penumbra = 0.006 + blur * (0.02 + 0.045 * blur);
+	vec3 d = normalize(ray + position * 0.121 + vec3(light_shift, 0.0));
+	float penumbra = 0.009 + blur * (0.02 + 0.051 * blur);
 	float east = smoothstep(-0.51, 0.73, d.x);
 	float north = smoothstep(0.15, 0.74, d.y);
 	float window = d.y + 0.46 * d.x + 0.19;
-	float horizon = smoothstep(-penumbra, penumbra, window);
-	float key = horizon * (1.0 - smoothstep(0.0, 0.38, window));
+	float key = smoothstep(-penumbra, penumbra, window) * (1.0 - smoothstep(0.0, 0.43, window));
 	float streak = 1.0 - smoothstep(0.004, 0.016 + penumbra, abs(window - 0.052));
 	float flag = d.x - 0.46 * d.z + d.y * 0.37 - 0.59;
 	float roof = smoothstep(-penumbra, penumbra, flag) * (1.0 - smoothstep(0.01, 0.52, flag));
@@ -60,39 +59,19 @@ vec3 studio(vec3 ray, vec3 position, float blur) {
 	float sunset = d.y - 0.42 * d.x + 0.16;
 	float warm = 1.0 - smoothstep(0.012, 0.18 + penumbra, abs(sunset));
 	float edge = 1.0 - smoothstep(0.006, 0.017 + penumbra, abs(sunset - 0.04));
-	float rail = 1.0 - smoothstep(0.013, 0.094 + penumbra, abs(d.z - 0.42 * d.y - 0.32));
 	vec3 sky = vec3(0.64, 0.812, 1.);
 	vec3 ice = vec3(0.927, 0.97, 1.);
-	vec3 c = sky * (0.033 + 0.066 * smoothstep(-0.6, 0.95, d.y));
-	c += sky * (key * (0.458 - blur * 0.21) + roof * north * 0.41);
-	c += ice * (0.67 * streak + 0.39 * strip * (0.63 + 0.75 * north) + 0.24 * rail) * (1.0 - 0.68 * blur);
-	// Long softbox with a black flag along its edge. A much narrower white
-	// return remains visible at grazing angles, above the buried stone.
+	vec3 c = sky * (0.027 + 0.057 * smoothstep(-0.6, 0.95, d.y));
+	c += sky * (key * (0.388 - blur * 0.19) + roof * north * 0.39);
+	c += ice * (0.46 * streak + 0.36 * strip * (0.53 + 0.75 * north)) * (1.0 - 0.65 * blur);
+	c += vec3(0.538, 0.292, 0.126) * (0.72 * warm + 0.77 * edge) * (1.0 - east) * (1.0 - blur * 0.51);
 	float bank = d.z - 0.56 * d.x + 0.37 * d.y + 0.021;
 	float blade = line(bank, 0.021, 0.01 + penumbra);
-	float return_light = line(bank - 0.059, 0.004, 0.006 + penumbra * 0.3);
-	c += ice * (blade * 0.48 + return_light * 0.26) * (1.0 - 0.84 * blur) * smoothstep(-0.72, 0.26, d.y);
-	c += vec3(0.538, 0.292, 0.126) * (0.75 * warm + 0.79 * edge) * (1.0 - east) * (1.0 - blur * 0.51);
-	// A tall, gridded strip and the dark edge of its reflector. One
-	// highlight walks across the complete face, including the screw heads.
-	float column = d.z + 0.224 * d.x - 0.31 * d.y - 0.445;
-	float cone = smoothstep(-0.49, 0.63, d.x - 0.27 * d.y);
-	float blade_edge = line(column, 0.013, penumbra * 0.66 + 0.004);
-	float trough = line(column + 0.083, 0.067, penumbra + 0.02);
-	c *= 1.0 - 0.56 * trough * cone;
-	c += ice * (0.78 * blade_edge + 0.18 * line(column - 0.048, 0.003, 0.006 + penumbra)) * cone;
-	// A finite silk diffuser at camera left. Its folded silver edge
-	// produces a fine white line beside a much wider, graduated return.
-	float soft = d.x + 0.41 * d.y - 0.34 * d.z + 0.24;
-	float top = d.y - 0.36 * d.x;
-	float wall = smoothstep(-0.45, -0.24, top) * (1.0 - smoothstep(0.51, 0.93, top));
-	float cut = smoothstep(-penumbra, penumbra, soft);
-	float glow = cut * (1.0 - smoothstep(0.0, 0.32, soft));
-	float foil = line(soft - 0.016, 0.006, 0.004 + penumbra);
-	float skirt = line(soft + 0.043, 0.039, 0.014 + penumbra);
-	c *= 1.0 - 0.56 * skirt * wall;
-	c += wall * (sky * 0.33 * glow + ice * 0.68 * foil * (1.0 - 0.67 * blur));
-	return c / (1.0 + max(c.b - 0.69, 0.0) * 0.63);
+	float lip = line(bank - 0.059, 0.004, 0.006 + penumbra * 0.3);
+	c += ice * (blade * 0.39 + lip * 0.21) * (1.0 - 0.84 * blur) * smoothstep(-0.72, 0.26, d.y);
+	c = studio_return(ray, position, blur, c);
+	float peak = max(max(c.r, c.g), c.b);
+	return c / (1.0 + max(peak - 0.67, 0.0) * 0.64);
 }
 
 // The polished objective is behind the physical diaphragm. The dimmer
@@ -210,7 +189,8 @@ void fragment() {
 	float edge = 0.092 - length(max(q, vec2(0.0))) - min(max(q.x, q.y), 0.0);
 	// Roll the polish towards the shoulder before the hard facets start.
 	vec2 roll = normalize(max(q, vec2(0.000001))) * sign(p);
-	vec2 curve = 0.057 * p + 0.048 * roll * (1.0 - smoothstep(0.034, 0.082, edge));
+	vec2 curve = 0.025 * p + 0.064 * roll * (1.0 - smoothstep(0.034, 0.082, edge));
+	curve += polish_slope(p, edge, rough);
 	vec3 bent = normalize(NORMAL + tangent_x * curve.x + tangent_y * curve.y);
 	float bevel = 1.0 - smoothstep(0.025, 0.05, edge);
 	vec3 reflected_ray = reflect(-VIEW, bent);
@@ -232,8 +212,9 @@ void fragment() {
 		vec3 inward = normalize(n - radial * 0.57);
 		vec3 return_ray = reflect(-VIEW, inward);
 		vec3 window = studio(return_ray, world - n * 0.026, 0.27 + 0.32 * diffusion);
-		vec3 absorption = mix(vec3(0.51, 0.73, 0.99), vec3(1.0, 0.54, 0.21), smoothstep(-0.42, 0.56, travel));
-		reflection += path * window * absorption * (0.38 + 0.41 * abs(travel));
+		float thickness = clamp((edge - 0.022) / max(0.21, travel), 0.009, 0.045);
+		vec3 absorption = transmission(2.0 * thickness * length(vec3(through, 1.0)), smoothstep(-0.32, 0.49, travel));
+		reflection += path * window * absorption * (0.53 + 0.57 * abs(travel));
 	}
 	reflection = slab_reflection(reflection, world, reflected_ray, n, rough, aa);
 	vec3 color = polished(p, VIEW, n, bent, reflection, through, rough, edge, aa);

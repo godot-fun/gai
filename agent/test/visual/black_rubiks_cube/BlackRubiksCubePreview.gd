@@ -9,9 +9,9 @@ extends ColorRect
 const Tour := preload("res://agent/test/visual/black_rubiks_cube/BlackRubiksCubeTour.gd")
 const MAX_ZOOM := 8.0
 enum Shot { PLAY, CLOSED, BEARING, DRIVE, TOUR, INSPECT, MOTION }
-## Lead in to the split, shield, return, opposed turn, rack, stays and
-## indexing fork. Cues are seconds of a run with no tool interruptions.
-const CUES := [0.18, 2.29, 9.73, 13.31, 22.73, 37.15, 41.52]
+## Split, shields, crank, return, key, opposed turn, rack, folding knee,
+## scissor stays and index fork. Times follow the uninterrupted live drive.
+const CUES := [0.18, 2.29, 5.70, 9.73, 11.92, 13.31, 22.73, 30.44, 37.15, 41.52]
 
 @onready var effect: BlackRubiksCube = $BlackRubiksCube
 var home: Dictionary[int, Vector3i]

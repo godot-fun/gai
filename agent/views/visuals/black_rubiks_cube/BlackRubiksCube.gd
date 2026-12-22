@@ -9,6 +9,7 @@ const Epicyclic := preload("res://agent/views/visuals/black_rubiks_cube/Epicycli
 const Gearbox := preload("res://agent/views/visuals/black_rubiks_cube/Gearbox.gd")
 const LiveOptics := preload("res://agent/views/visuals/black_rubiks_cube/LiveOptics.gd")
 const FaceLocks := preload("res://agent/views/visuals/black_rubiks_cube/FaceLocks.gd")
+const Inertia := preload("res://agent/views/visuals/black_rubiks_cube/Inertia.gd")
 const CARRIAGE_RATE := 0.885
 const DEPLOY_RATE := 0.689
 const RETURN_START := Gearbox.DURATION - Gearbox.ENGAGED
@@ -17,6 +18,7 @@ const STAY_TURN := 7
 const REVEAL_SEQUENCE := 18
 const BRAKE_TIME := 0.28
 const PARK_TIME := 0.64
+const LOCK_RATE := 0.82
 const ASSEMBLY_DURATION := Gearbox.DURATION
 const CUBIE_SIZE := Gearbox.Parts.CUBIE_SIZE
 const CUBIE_GAP := 1.0
@@ -31,9 +33,11 @@ const DRIFT_ANGLE := Vector3(0.055, 0.13, 0.045)
 const PULSE_RATE := 1.45
 const TURN_DURATION := 1.25
 const TURN_PAUSE := 0.45
+const LOCK_HOLD := (TURN_PAUSE - FaceLocks.SEAT_TIME - FaceLocks.RELEASE_TIME) / LOCK_RATE
 const SPIN_START := 0.19
 const SPIN_STOP := 0.746
 const INDEXED := 0.81
+const SPIN_RAMP := 0.36
 const THRUST_FACE := 0.48
 const TURN_SEQUENCE := 12
 const LOCK_TURN := 5
@@ -80,12 +84,16 @@ var counter_pivot: Node3D
 var counter_cubies: Array[MeshInstance3D] = []
 var finishing := false
 var fade_after_lock := false
+var locked_seconds := 0.0
 var park_time := -1.0
 var park_rate := 1.0
 var park_start := 0.0
 var park_angle := 0.0
 var park_pose := Vector3.ZERO
 var park_speed := 0.0
+var park_feed := 0.0
+var brake_span := BRAKE_TIME
+var park_dwell := FaceLocks.RELEASE_TIME
 var turn_pivot: Node3D
 var finishes: Array[StandardMaterial3D] = []
 var cubies: Array[MeshInstance3D] = []
@@ -115,6 +123,7 @@ func on_visibility_changed() -> void:
 	var active := is_visible_in_tree()
 	if not active:
 		optics.previous_gate = Vector3.ZERO
+	gearbox.reflect_train(cube.transform, camera.position, active)
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
 	if active and environment.sky.sky_material == null and not RenderingServer.frame_pre_draw.is_connected(prepare_reflections):
 		RenderingServer.frame_pre_draw.connect(prepare_reflections, CONNECT_ONE_SHOT)
@@ -137,14 +146,18 @@ func _process(delta: float) -> void:
 		var look := ((get_local_mouse_position() - view * 0.5) / view).clamp(Vector2(-0.5, -0.5), Vector2(0.5, 0.5))
 		advance(minf(delta, 0.1), look)
 		if fade_after_lock and park_time < 0.0 and is_zero_approx(locks.stroke):
-			fade_after_lock = false
-			super.set_visual_visible(false, true)
+			if locked_seconds >= LOCK_HOLD:
+				fade_after_lock = false
+				super.set_visual_visible(false, true)
+			locked_seconds += minf(delta, 0.1)
 	pass
 
 
 ## Wait for the physical stop, including the shear pins, before fading.
 ## The parent still owns the tween, so a queued session can cancel it.
 func set_visual_visible(should_show: bool, animated: bool) -> void:
+	if not fade_after_lock or should_show:
+		locked_seconds = 0.0
 	fade_after_lock = not should_show and animated and finishing and is_visible_in_tree()
 	if fade_after_lock and park_time == 0.0:
 		# For a visible exit give the rails their full braking distance.
@@ -173,8 +186,23 @@ func advance(step: float, look: Vector2) -> void:
 	pass
 
 
+## Aim one narrow reflector at the front hub when the key seats. The
+## lighting mark travels over the actual reflection plane in world space.
+func seating_card() -> Vector4:
+	var t := locks.seating
+	if is_zero_approx(t) or is_equal_approx(t, 1.0):
+		return Vector4.ZERO
+	var front := cube.basis.z
+	var target := cube.transform * Vector3(lerpf(-0.91, 0.91, t), 0.0, 1.492)
+	var ray := (target - camera.position).normalized().bounce(front)
+	var center := target + 5.66 * ray
+	var gain := smoothstep(0.0, 0.35, minf(t, 1.0 - t))
+	return Vector4(center.x, center.y, center.z, gain)
+
+
 func update_surfaces() -> void:
 	locks.follow(self)
+	gearbox.reflect_train(cube.transform, camera.position, is_visible_in_tree())
 	# One stroke of the gearbox advances the carrier by one of its five
 	# identical bays. Resetting the stroke therefore preserves every tooth.
 	var shaft_angle := clutch_angle + drift_time * 0.45 + (turn_index - int(turn_active)) * PI * 0.5 - gearbox.angle * 0.25
@@ -187,16 +215,16 @@ func update_surfaces() -> void:
 	shift += Vector2(0.175, 0.083) * gearbox.spread * sin(0.5 * PI * (assembly_time - 2.0))
 	if inspecting_lock():
 		shift.x += 0.185 * sin(TAU * turn_cooldown / TURN_PAUSE)
-	machined.set_shader_parameter("light_shift", shift)
-	ball_metal.set_shader_parameter("light_shift", shift)
+	var card := seating_card()
+	for surface: ShaderMaterial in [machined, ball_metal, dial_material, iris_material, reduction]:
+		surface.set_shader_parameter("light_shift", shift)
+		surface.set_shader_parameter("seating_card", card)
 	for cage: MultiMeshInstance3D in cages:
 		(cage.material_override as ShaderMaterial).set_shader_parameter("light_shift", shift)
-	dial_material.set_shader_parameter("light_shift", shift)
-	iris_material.set_shader_parameter("light_shift", shift)
-	reduction.set_shader_parameter("light_shift", shift)
 	var lock_pose := Vector4(locks.withdrawal.x, locks.withdrawal.y, locks.release_key, locks.key_turn)
 	for surface: ShaderMaterial in plate_materials.values():
 		surface.set_shader_parameter("light_shift", shift)
+		surface.set_shader_parameter("seating_card", card)
 		surface.set_shader_parameter("ratchet", shaft_angle * 10.0 / TAU)
 		surface.set_shader_parameter("lock_pose", lock_pose)
 	var angles := Epicyclic.angles(shaft_angle)
@@ -212,6 +240,28 @@ func inspecting_lock() -> bool:
 	return not turn_active and turn_index % TURN_SEQUENCE == LOCK_TURN and assembly_time >= ASSEMBLY_DURATION
 
 
+func carriage_rate() -> float:
+	if assembly_time < Gearbox.ENGAGED:
+		return DEPLOY_RATE
+	if assembly_time >= RETURN_START:
+		match turn_index % REVEAL_SEQUENCE:
+			DOCK_TURN: return 0.725
+			STAY_TURN: return 0.571
+	return CARRIAGE_RATE
+
+
+func layer_rate() -> float:
+	if turn_active and LiveOptics.detail_turn(turn_index):
+		return 0.413
+	if inspecting_lock():
+		return 0.114
+	if not turn_active and turn_index % REVEAL_SEQUENCE == DOCK_TURN:
+		return 0.34
+	if not turn_active and turn_index % TURN_SEQUENCE == LiveOptics.BEARING_TURN:
+		return 0.525
+	return 1.08 if turn_index % 3 == 0 else 0.88
+
+
 ## Spend even a partial frame at the next mechanism's speed. A frame may
 ## straddle a pause, a layer turn and the start of a carriage stroke.
 func advance_drive(seconds: float) -> void:
@@ -225,21 +275,16 @@ func advance_drive(seconds: float) -> void:
 		seconds -= left
 	if finishing:
 		# Stop with the bolt seated, even if interrupted during withdrawal.
-		turn_cooldown = move_toward(turn_cooldown, TURN_PAUSE * 0.5, 0.82 * seconds)
+		turn_cooldown = move_toward(turn_cooldown, park_dwell, LOCK_RATE * seconds)
 		return
 	while true:
 		if assembly_time < ASSEMBLY_DURATION:
 			# The crank completes both revolutions at production speed. The
 			# governor then meters the return, including a partial last frame.
 			var limit := RETURN_START if assembly_time < RETURN_START else ASSEMBLY_DURATION
-			var rate := CARRIAGE_RATE
+			var rate := carriage_rate()
 			if assembly_time < Gearbox.ENGAGED:
 				limit = Gearbox.ENGAGED
-				rate = DEPLOY_RATE
-			elif assembly_time >= RETURN_START:
-				match turn_index % REVEAL_SEQUENCE:
-					DOCK_TURN: rate = 0.725
-					STAY_TURN: rate = 0.571
 			var left := (limit - assembly_time) / rate
 			if seconds < left:
 				set_assembly(assembly_time + seconds * rate)
@@ -247,15 +292,7 @@ func advance_drive(seconds: float) -> void:
 			set_assembly(limit)
 			seconds -= left
 		else:
-			var speed := 1.08 if turn_index % 3 == 0 else 0.88
-			if turn_active and LiveOptics.detail_turn(turn_index):
-				speed = 0.413
-			elif inspecting_lock():
-				speed = 0.114
-			elif not turn_active and turn_index % REVEAL_SEQUENCE == DOCK_TURN:
-				speed = 0.34
-			elif not turn_active and turn_index % TURN_SEQUENCE == LiveOptics.BEARING_TURN:
-				speed = 0.525
+			var speed := layer_rate()
 			var remaining := TURN_DURATION - turn_elapsed if turn_active else maxf(0.0, turn_cooldown)
 			if seconds * speed < remaining:
 				step_layer_turn(seconds * speed)
@@ -275,22 +312,36 @@ func update_iris() -> void:
 	pass
 
 
+## Normalised time keeps the reaction in phase with both the detailed
+## slow turn and the faster ordinary move. Both end exactly at rest.
+static func mount_roll(t: float) -> float:
+	var load := Inertia.drive(t, SPIN_START, SPIN_STOP, SPIN_RAMP * (SPIN_STOP - SPIN_START))
+	var catch := Inertia.impact((t - SPIN_STOP) / (1.0 - SPIN_STOP))
+	var pawl := Inertia.impact((t - 0.857) / 0.143)
+	return 0.054 * load * (1.0 - smoothstep(0.851, 0.990, t)) + 0.008 * catch - 0.004 * pawl
+
+
 ## The mount gives a little under an unbalanced turn, then returns to the
 ## pointer pose. Balanced counter-rotation produces no reaction at the mount.
 func update_optics() -> void:
 	optics.align_mount(self)
+	cube.position = Vector3.UP * (0.055 * sin(drift_time * 1.15))
 	if inspecting_lock():
 		set_contact(0.84 * optics.close_weight)
 	if turn_active and counter_cubies.is_empty():
 		var t := turn_elapsed / TURN_DURATION
-		# The mount yields as the clutch takes up load and returns as the
-		# brake catches. A much shorter impulse follows the locating teeth.
-		var torque := smoothstep(0.15, 0.331, t) - 1.76 * smoothstep(0.331, 0.692, t) + 0.76 * smoothstep(0.692, 0.838, t)
-		torque += 0.145 * (smoothstep(0.845, 0.913, t) - smoothstep(0.913, 0.994, t))
+		var axis := Vector3(turn_axis)
 		if turn_axis == Vector3i.UP:
 			var lift := smoothstep(0.0, 0.48, minf(t, 1.0 - t))
 			cube.rotation.x = lerpf(cube.rotation.x, 0.20, lift * 0.55)
-		cube.rotate_object_local(Vector3(turn_axis), -0.067 * turn_direction * torque)
+		cube.rotate_object_local(axis, -turn_direction * mount_roll(t))
+		# The carriage and its captive race account for part of the mass.
+		# Equal and opposite strokes cancel this displacement as well.
+		var kick := Inertia.impact((t - 0.93) / 0.07)
+		cube.position -= (cube.basis * axis) * turn_layer * (0.214 * clearance - 0.009 * kick)
+	elif gearbox.visible:
+		var rearward := 0.124 * gearbox.extension + 0.042 * (gearbox.spindle.position.z - 1.0)
+		cube.position -= cube.basis.z * rearward
 	if clearance > 0.0:
 		update_bearing_light()
 	camera.position.z = LiveOptics.distance_for(self)
@@ -299,6 +350,8 @@ func update_optics() -> void:
 
 func on_agent_end(_session_id: int, _error_message: String) -> void:
 	optics.release_camera()
+	if not finishing:
+		park_dwell = FaceLocks.park_dwell(self)
 	if not turn_active and assembly_time >= ASSEMBLY_DURATION:
 		park_pose = cube.rotation
 	finishing = true
@@ -310,29 +363,35 @@ func on_agent_end(_session_id: int, _error_message: String) -> void:
 		park_start = turn_elapsed if turn_active else assembly_time
 		park_angle = gearbox.angle
 		park_speed = gearbox.speed_ratio
+		park_feed = (layer_rate() if turn_active else carriage_rate()) * (1.0 + 0.54 * sin(PI * pulse_elapsed))
+		var distance := absf(park_angle - roundf(park_angle / TAU) * TAU)
+		brake_span = lerpf(0.137, BRAKE_TIME, smoothstep(0.0, PI, distance))
 		park_pose = cube.rotation
 	pass
 
 
 ## A stopped drive catches the nearest full revolution before the jaws
-## release. Keep the crank and pistons in that phase until the case shuts.
+## release. Once the gears separate the crank can index independently.
 ## A queued session may take over during this stroke without resetting it.
 func park_mechanism() -> void:
 	if turn_active:
 		var u := park_time / PARK_TIME
-		var stroke := lerpf(u, smoothstep(0.0, 1.0, u), 0.72)
+		var entering := minf(2.6, park_feed * PARK_TIME / maxf(0.0001, park_rate * (TURN_DURATION - park_start)))
+		var stroke := smoothstep(0.0, 1.0, u) + entering * u * (1.0 - u) * (1.0 - u)
 		step_layer_turn(maxf(0.0, lerpf(park_start, TURN_DURATION, stroke) - turn_elapsed))
 		return
 	if assembly_time >= ASSEMBLY_DURATION:
 		return
 	var reach := minf(park_start, ASSEMBLY_DURATION - park_start)
 	var stop := roundf(park_angle / TAU) * TAU
-	var u := minf(1.0, park_time / BRAKE_TIME)
-	var speed := park_speed * CARRIAGE_RATE * TAU * 2.0 / (park_rate * Gearbox.RUN_TIME * (1.0 - Gearbox.RAMP))
-	var angle := lerpf(park_angle, stop, smoothstep(0.0, 1.0, u)) + BRAKE_TIME * speed * u * (1.0 - u) * (1.0 - u)
-	var release := BRAKE_TIME if reach >= Gearbox.ENGAGED else 0.0
-	var slide := lerpf(reach, minf(reach, Gearbox.ENGAGED), smoothstep(0.0, 1.0, u))
-	slide *= 1.0 - clampf((park_time - release) / (PARK_TIME - release), 0.0, 1.0)
+	var u := minf(1.0, park_time / brake_span)
+	var speed := park_speed * park_feed * TAU * 2.0 / (park_rate * Gearbox.RUN_TIME * (1.0 - Gearbox.RAMP))
+	var angle := lerpf(park_angle, stop, smoothstep(0.0, 1.0, u)) + brake_span * speed * u * (1.0 - u) * (1.0 - u)
+	var release := brake_span if reach >= Gearbox.ENGAGED else 0.0
+	var slide := lerpf(reach, Gearbox.ENGAGED, smoothstep(0.0, 1.0, u))
+	if park_time >= release:
+		var feed := 0.0 if release > 0.0 else park_feed / park_rate * signf(0.5 * ASSEMBLY_DURATION - park_start)
+		slide = Inertia.retract(park_time - release, PARK_TIME - release, minf(reach, Gearbox.ENGAGED), feed, Gearbox.ENGAGED)
 	set_assembly(slide if park_start < ASSEMBLY_DURATION * 0.5 else ASSEMBLY_DURATION - slide, angle)
 	if not gearbox.visible and park_angle != 0.0:
 		clutch_angle -= stop * 0.25
@@ -368,13 +427,20 @@ func set_assembly(seconds: float, braking_angle: float = -1.0) -> void:
 	var neutral := pointer_target_rotation(Vector2.ZERO, drift_time)
 	reveal.x += (pointer_pitch - neutral.x) * 0.55
 	reveal.y += (pointer_yaw - neutral.y) * 0.46
-	reveal.z += 0.013 * gearbox.reaction
+	var ramp := Gearbox.RAMP * Gearbox.RUN_TIME
+	var twist := Inertia.drive(assembly_time, Gearbox.ENGAGED, RETURN_START, ramp)
+	# Opposite throws cancel translation but form a small rocking couple.
+	var couple := sin(gearbox.cranks[0].rotation.z) * gearbox.speed_ratio * gearbox.speed_ratio
+	reveal.z -= 0.019 * twist + 0.0037 * couple
 	var rest := Vector3(pointer_pitch, pointer_yaw, neutral.z)
 	cube.rotation = rest.lerp(reveal, view)
 	if braking_angle >= 0.0:
 		cube.rotation = park_pose.lerp(rest, smoothstep(0.12, PARK_TIME, park_time))
-		gearbox.speed_ratio = park_speed * (1.0 - smoothstep(0.0, BRAKE_TIME, park_time))
-	cube.scale = Vector3.ONE / (1.0 + 0.258 * spread)
+		gearbox.speed_ratio = park_speed * (1.0 - smoothstep(0.0, brake_span, park_time))
+	# Direct inspection also uses this entry point, outside the live loop.
+	# Move the eye back as the case opens. All cuts keep their real size.
+	camera.position.z = LiveOptics.distance_for(self)
+	gearbox.reflect_train(cube.transform, camera.position, is_visible_in_tree())
 	dial_material.set_shader_parameter("drive", gearbox.speed_ratio)
 	var key := studio_lights[0]
 	key.shadow_enabled = gearbox.visible
@@ -414,7 +480,7 @@ func update_pointer_rotation(delta: float, look: Vector2) -> void:
 	# angles and scale would carry its roundoff into every subsequent turn.
 	var rest := Vector3(pointer_pitch, pointer_yaw, base.z + sin(drift_time * DRIFT_RATE.z) * DRIFT_ANGLE.z)
 	cube.basis = Basis.from_euler(rest, EULER_ORDER_ZXY)
-	cube.position.y = 0.055 * sin(drift_time * 1.15)
+	cube.position = Vector3.UP * (0.055 * sin(drift_time * 1.15))
 	pass
 
 
@@ -536,7 +602,7 @@ func build_lights() -> void:
 	add_directional_light(Color.WHITE, 2.0, Vector3(4.6, 6.9, 9.0))
 	var key := studio_lights[0]
 	key.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	key.directional_shadow_max_distance = CAMERA_POSITION.z + 4.6
+	key.directional_shadow_max_distance = 26.0
 	key.shadow_bias = 0.038
 	key.shadow_normal_bias = 0.43
 	key.shadow_blur = 3.5
@@ -624,6 +690,7 @@ func build_cube() -> void:
 	build_rotors(parts)
 	gearbox = Gearbox.new(parts)
 	cube.add_child(gearbox)
+	gearbox.mount_mirror(viewport)
 	locks = FaceLocks.new(machined)
 	cube.add_child(locks)
 	for batch: MultiMeshInstance3D in locks.get_children():
@@ -779,7 +846,8 @@ func build_rotors(parts: Gearbox.Parts) -> void:
 	var rotor_mesh := CylinderMesh.new()
 	rotor_mesh.top_radius = 1.195
 	rotor_mesh.bottom_radius = 1.195
-	rotor_mesh.height = 1.0
+	# A fixed spindle runs into counterbores on the two neighbouring pieces.
+	rotor_mesh.height = 0.404
 	rotor_mesh.radial_segments = 128
 	rotor_mesh.rings = 0
 	var metal := ShaderMaterial.new()
@@ -823,6 +891,7 @@ func build_rotors(parts: Gearbox.Parts) -> void:
 		chrome.set_shader_parameter("ball_radius", Gearbox.Parts.BALL_RADIUS)
 		chrome.set_shader_parameter("ball_pitch", TAU / Gearbox.Parts.BALLS)
 		chrome.set_shader_parameter("teeth", float(Gearbox.Parts.TRACK_TEETH))
+		chrome.set_shader_parameter("face_clearance", Gearbox.Parts.CAGE_HALF_WIDTH)
 		cage.material_override = chrome
 		var sleeve := MultiMeshInstance3D.new()
 		sleeve.multimesh = retainer_set
@@ -880,31 +949,27 @@ func set_clearance(lift: float) -> void:
 			var pivot := rotor.get_parent() as Node3D
 			rotor.position = axis * side * (CUBIE_GAP + lift) * 0.5 - pivot.position
 			var height := lift + CUBIE_GAP - CUBIE_SIZE
-			rotor.basis = Basis(Quaternion(Vector3.UP, axis)) * Basis.from_scale(Vector3(1.0, height, 1.0))
+			rotor.basis = Basis(Quaternion(Vector3.UP, axis))
 			var angle := pivot.rotation.dot(axis)
-			cages[index].basis = Basis(Vector3.UP, -0.5 * angle) * Basis.from_scale(Vector3(1.0, 1.0 / height, 1.0))
+			cages[index].basis = Basis(Vector3.UP, -0.5 * angle)
 			var chrome := cages[index].material_override as ShaderMaterial
 			var top_turns := (side > 0) == (turn_layer != 0)
 			chrome.set_shader_parameter("top_angle", (0.5 if top_turns else -0.5) * angle)
 			for i: int in 2:
 				var deck := rotor.get_child(i) as MeshInstance3D
-				var outer := signf(deck.position.y) == side
+				var end := i * 2 - 1
+				deck.position.y = end * THRUST_FACE * height
+				var outer := end == side
 				var moving := outer == (turn_layer != 0)
 				deck.rotation.y = 0.0 if moving else -angle
 				# As the bearing closes, retract the teeth into the deck.
 				var track := deck.get_child(0) as MeshInstance3D
-				var depth := absf(deck.position.y) - Gearbox.Parts.CAGE_HALF_WIDTH / height
-				track.visible = depth > 0.002
-				if track.visible:
-					track.scale.z = depth / Gearbox.Parts.TRACK_DEPTH
-				# Undo the sleeve's axial scaling. The fingers keep their
-				# length and slide into their seats under the opposing deck.
-				var face := deck.get_child(1) as MeshInstance3D
+				var depth := absf(deck.position.y) - Gearbox.Parts.CAGE_HALF_WIDTH
+				track.visible = depth > 0.0
+				track.position.y = end * (Gearbox.Parts.TRACK_DEPTH - depth)
 				var dogs := deck.get_child(2) as MeshInstance3D
-				face.scale.z = 1.0 / height
-				dogs.scale.z = face.scale.z
 				var compression := maxf(0.0, Gearbox.Parts.DOG_HEIGHT + Gearbox.Parts.DOG_STOP - 2.0 * THRUST_FACE * height)
-				dogs.position.y = signf(deck.position.y) * compression / height
+				dogs.position.y = end * compression
 				var material := deck.material_override as ShaderMaterial
 				material.set_shader_parameter("relative_angle", -angle if moving else angle)
 				material.set_shader_parameter("gap", height)
@@ -945,15 +1010,14 @@ func step_layer_turn(delta: float) -> void:
 ## Integral of a trapezoidal drive with smooth acceleration ramps. Make
 ## a short spring return to the detent while both dog sets are still clear.
 static func turn_angle(t: float) -> float:
-	const RAMP := 0.36
 	const BACKLASH := 0.012
 	var u := clampf((t - SPIN_START) / (SPIN_STOP - SPIN_START), 0.0, 1.0)
 	var run := minf(u, 1.0 - u)
-	var x := run / RAMP
-	var distance := RAMP * x * x * x * (1.0 - 0.5 * x) if x < 1.0 else run - RAMP * 0.5
-	distance /= 1.0 - RAMP
+	var x := run / SPIN_RAMP
+	var distance := SPIN_RAMP * x * x * x * (1.0 - 0.5 * x) if x < 1.0 else run - SPIN_RAMP * 0.5
+	distance /= 1.0 - SPIN_RAMP
 	var sweep := (distance if u < 0.5 else 1.0 - distance) * (PI * 0.5 + BACKLASH)
-	return sweep - BACKLASH * Gearbox.stroke_fraction(SPIN_STOP, INDEXED, t)
+	return sweep - BACKLASH * (1.0 - Inertia.detent((t - SPIN_STOP) / (INDEXED - SPIN_STOP)))
 
 
 ## First unseat the dogs, then lift the carrier. The thrust bearing takes

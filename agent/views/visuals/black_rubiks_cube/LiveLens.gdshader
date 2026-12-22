@@ -35,6 +35,15 @@ uniform vec4 rod;
 uniform vec4 rod_step;
 uniform vec3 pump;
 uniform vec3 pump_step;
+uniform bool folding;
+uniform vec4 knees;
+uniform vec4 knee_step;
+uniform vec4 axles;
+uniform vec4 axle_step;
+uniform vec4 guides;
+uniform vec4 guide_step;
+uniform vec4 way;
+uniform vec2 reindex;
 
 void vertex() {
 	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
@@ -52,12 +61,61 @@ vec2 tangent(vec2 p) {
 	return vec2(-p.y, p.x);
 }
 
-// The rigid bar carries the pin's motion at one end and the wrist's
-// vertical stroke at the other. Its fixed guides stay sharp at speed.
+// In the frame of a rigid bar, keep both the distance along the bar
+// and the perpendicular offset. This also works at the folded knee.
+vec2 bar_motion(vec2 p, vec2 a, vec2 b, vec2 da, vec2 db) {
+	vec2 span = b - a;
+	vec2 local = vec2(dot(p - a, span), dot(p - a, tangent(span))) / max(0.0001, dot(span, span));
+	float across = local.x > 0.0 && local.x < 1.0 ? local.y : 0.0;
+	return da + clamp(local.x, 0.0, 1.0) * (db - da) + across * tangent(db - da);
+}
+
 vec2 link_motion(vec2 p, vec3 joints, vec3 travel) {
-	vec2 arm = vec2(-joints.x, joints.z - joints.y);
-	float station = clamp(dot(p - joints.xy, arm) / dot(arm, arm), 0.0, 1.0);
-	return mix(travel.xy, vec2(0.0, travel.z), station);
+	return bar_motion(p, joints.xy, vec2(0.0, joints.z), travel.xy, vec2(0.0, travel.z));
+}
+
+// The two banks are related by a half-turn. Reproject the pin, hinge
+// and wrist in the left carrier's frame and add the carriage stroke.
+vec3 folding_motion(vec3 p) {
+	vec2 hand = sign(p.xy);
+	vec2 xy = abs(p.xy);
+	vec2 q = -hand.x * p.xy + vec2(axles.x, 0.0);
+	// The engraved ways have their own depth and feed. Exclude the
+	// wrist, which crosses the gauge without taking it along.
+	float rail = abs(xy.x - guides.x);
+	if (abs(rail - 0.369) < 0.061 && abs(xy.y - way.x) < 0.60
+			&& p.z > way.y + 0.057 && p.z < way.y + 0.572) {
+		return vec3(hand * vec2(guide_step.x, way.z), way.w);
+	}
+	if (xy.x > 1.12 && p.z > axles.z + 0.381) {
+		bool upper = q.y > rod.y;
+		vec2 joint = upper ? knees.zw : knees.xy;
+		vec2 shift = upper ? knee_step.zw : knee_step.xy;
+		vec2 wrist = vec2(axles.x - guides.x, upper ? rod.w : rod.z);
+		vec2 step_wrist = vec2(axle_step.x - guide_step.x, upper ? rod_step.w : rod_step.z);
+		vec2 motion;
+		if (abs(q.y) >= abs(wrist.y) - 0.152 && rail < 0.47) {
+			float compression = max(0.03, guides.y - abs(wrist.y) - 0.21);
+			float u = clamp((guides.y - abs(q.y)) / compression, 0.0, 1.0);
+			motion = vec2(step_wrist.x, mix(sign(q.y) * guide_step.y, step_wrist.y, u));
+		} else if (abs(q.y) < abs(joint.y)) {
+			motion = bar_motion(q, rod.xy, joint, rod_step.xy, shift);
+		} else {
+			motion = bar_motion(q, joint, wrist, shift, step_wrist);
+		}
+		return vec3(-hand.x * (motion - vec2(axle_step.x, 0.0)), axle_step.z);
+	}
+	if (length(q) < 0.74) {
+		vec2 delta = reindex.x * q + reindex.y * tangent(q) - vec2(axle_step.x, 0.0);
+		return vec3(-hand.x * delta, axle_step.z);
+	}
+	if (xy.y > 1.06 && xy.x < 1.12) {
+		return vec3(0.0, hand.y * (xy.x > 0.512 ? guide_step.z : axle_step.y), axle_step.w);
+	}
+	if (length(p.xy) < 1.08) {
+		return vec3(0.0, 0.0, guides.w == 0.0 && max(xy.x, xy.y) < 0.5 ? axial.z : guide_step.w);
+	}
+	return vec3(0.0);
 }
 
 vec2 wheel_motion(vec3 p) {
@@ -158,6 +216,9 @@ vec2 motion(vec3 view_point) {
 		p -= slide * (abs(slab) + layers.y) * sign(z) * lift * spindle.xyz;
 	} else if (abs(revolution) > 0.0) {
 		p.xy -= wheel_motion(p);
+	} else if (folding && min(carriage.x, carriage.y) > 2.82
+			&& max(abs(p.x), abs(p.y)) < 2.57 && p.z < 0.823 && p.z > -0.38) {
+		p -= folding_motion(p);
 	} else if (dot(abs(carriage.zw) + abs(shield.zw), vec2(1.0)) + abs(axial.y) + abs(axial.z) > 0.0) {
 		p -= slide_motion(p);
 	}

@@ -34,6 +34,11 @@ var last_shield := Vector2.ZERO
 var last_axial := Vector2(0.0, 1.0)
 var last_rod := Vector4.ZERO
 var last_pump := Vector3.ZERO
+var last_knees := Vector4.ZERO
+var last_axles := Vector4.ZERO
+var last_guides := Vector4.ZERO
+var last_way := Vector2.ZERO
+var last_crank := 0.0
 
 
 func mount(viewport: SubViewport) -> void:
@@ -50,7 +55,7 @@ func mount(viewport: SubViewport) -> void:
 	lens = MeshInstance3D.new()
 	lens.name = "LiveLens"
 	lens.mesh = plane
-	lens.extra_cull_margin = 16.0
+	lens.extra_cull_margin = 26.0
 	lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	lens.visible = false
 	viewport.add_child(lens)
@@ -74,6 +79,8 @@ func set_automatic(enabled: bool) -> void:
 	gate.visible = false
 	lens.visible = false
 	previous_gate = Vector3.ZERO
+	last_axles = Vector4.ZERO
+	glass.set_shader_parameter("folding", false)
 	release = 0.0
 	zoom = 1.0
 	aim = Vector2.ZERO
@@ -185,7 +192,11 @@ func align_mount(effect: BlackRubiksCube) -> void:
 	if effect.turn_index % effect.TURN_SEQUENCE == BEARING_TURN:
 		close_weight = tracking * smoothstep(0.0, 0.41, t)
 		var approach := smoothstep(0.555, 0.897, t)
-		target = Vector3(lerpf(0.68 - 0.59 * t, 0.678, approach), -0.027, 0.42 - 0.70 * t)
+		# Cross the bearing axis during the shot. Look under the moving
+		# race first, then square up to the teeth for the handoff.
+		var cant := -0.212 + 0.319 * smoothstep(0.302, 0.645, t)
+		cant = lerpf(cant, -0.027, smoothstep(0.645, 0.897, t))
+		target = Vector3(lerpf(0.68 - 0.59 * t, 0.678, approach), cant, 0.42 - 0.70 * t)
 		effect.cube.rotation = angle.lerp(target, 0.92 * weight)
 		return
 	effect.cube.rotation = angle.lerp(target, 0.70 * tracking * smoothstep(0.0, 0.465, minf(t, 1.0 - t)))
@@ -207,9 +218,15 @@ func drive_subject(effect: BlackRubiksCube) -> Vector3:
 			subject.x *= 0.86
 			subject.y += 0.32 - 0.63 * smoothstep(2.8, 5.1, t)
 		1:
-			var wrist := box.pistons[bank * 2 + 1].position
+			var slot := bank * 2 + 1
+			var wrist := box.pistons[slot].position
 			subject = subject.lerp(wrist, 0.67 + 0.30 * smoothstep(2.3, 4.52, t))
 			subject.z += 0.12
+			# Pull focus through the retracting guard to the knee just
+			# before it straightens, then pick up the working piston.
+			var guard := Vector3(bearing.x * 0.94, 0.48, Gearbox.Parts.FRONT_GUARD)
+			var joint := bearing.lerp(box.toggles[slot].position, 0.81)
+			subject = guard.lerp(joint, box.guard_opening).lerp(subject, smoothstep(1.54, 2.78, t))
 		2:
 			var wheel := box.idlers[1].position
 			subject = Vector3(0.0, 0.0, 0.72).lerp(wheel, smoothstep(2.4, 5.3, t) * 0.74)
@@ -235,6 +252,8 @@ func frame(effect: BlackRubiksCube, step: float) -> void:
 		var stage := effect.cube.transform * box.stage.transform
 		var wide := Vector3(0.0, 0.0, (stage * Vector3(0.0, 0.0, 0.64)).z)
 		close_weight = smoothstep(1.68, 3.67, minf(t, Gearbox.DURATION - t))
+		if effect.turn_index % effect.REVEAL_SEQUENCE == effect.STAY_TURN and t < 3.67:
+			close_weight = 0.79 * Gearbox.stroke_fraction(0.38, 1.62, t) + 0.21 * close_weight
 		point = point.lerp(wide.lerp(stage * drive_subject(effect), close_weight), box.spread)
 		power = 3.26 if floori(effect.turn_index / 6.0) % 3 == 2 else 4.18
 	elif effect.inspecting_lock():
@@ -342,8 +361,15 @@ func update_lens(effect: BlackRubiksCube, step: float) -> void:
 		glass.set_shader_parameter("rod_step", rod - last_rod)
 		glass.set_shader_parameter("pump", pump)
 		glass.set_shader_parameter("pump_step", pump - last_pump)
+		# Folded rods do not follow the straight chord between the ends.
+		# Expose their hinges only while the carriers are in transit.
+		if box.engaged < 1.0 or last_axles != Vector4.ZERO:
+			track_carriers(box)
 		last_rod = rod
 		last_pump = pump
+	elif last_axles != Vector4.ZERO:
+		last_axles = Vector4.ZERO
+		glass.set_shader_parameter("folding", false)
 	previous_gate = film
 	previous_eye = eye
 	last_angle = box.angle
@@ -353,4 +379,39 @@ func update_lens(effect: BlackRubiksCube, step: float) -> void:
 	last_stay = box.stay_step
 	last_shield = box.shield_travel
 	last_axial = axial
+	pass
+
+
+func track_carriers(box: Gearbox) -> void:
+	if box.engaged == 1.0:
+		last_axles = Vector4.ZERO
+		glass.set_shader_parameter("folding", false)
+		return
+	var crank := box.cranks[0]
+	var idler := box.idlers[0]
+	var low := box.toggles[0].position - crank.position
+	var high := box.toggles[1].position - crank.position
+	var knees := Vector4(low.x, low.y, high.x, high.y)
+	var axles := Vector4(-crank.position.x, -idler.position.y, crank.position.z, idler.position.z)
+	var guides := Vector4(box.guide_x, box.cylinder_seat, box.pump_face, box.socket.position.z)
+	var way := Vector2(-box.ways[0].position.y, box.ways[0].position.z)
+	var spin := crank.rotation.z
+	# The first sample after cruise is still in register. Do not use
+	# the previous opening's neutral crank angle during an odd stop.
+	var valid := last_axles != Vector4.ZERO
+	glass.set_shader_parameter("folding", valid)
+	if valid:
+		glass.set_shader_parameter("knees", knees)
+		glass.set_shader_parameter("knee_step", knees - last_knees)
+		glass.set_shader_parameter("axles", axles)
+		glass.set_shader_parameter("axle_step", axles - last_axles)
+		glass.set_shader_parameter("guides", guides)
+		glass.set_shader_parameter("guide_step", guides - last_guides)
+		glass.set_shader_parameter("way", Vector4(way.x, way.y, way.x - last_way.x, way.y - last_way.y))
+		glass.set_shader_parameter("reindex", Vector2(1.0 - cos(spin - last_crank), sin(spin - last_crank)))
+	last_crank = spin
+	last_knees = knees
+	last_axles = axles
+	last_guides = guides
+	last_way = way
 	pass

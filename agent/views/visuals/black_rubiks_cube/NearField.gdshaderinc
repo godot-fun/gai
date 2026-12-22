@@ -143,26 +143,51 @@ vec3 slab_reflection(vec3 env, vec3 p, vec3 ray, vec3 normal, float rough, float
 	bool deck = near_faces.y >= max(near_faces.x, near_faces.z);
 	vec2 plane = deck ? hit.xz : vec2(near_faces.x > near_faces.z ? hit.z : hit.x, hit.y);
 	vec2 plate = plane - round(plane);
-	float dist = max(abs(plate.x), abs(plate.y));
-	float width = min(0.09, aa + 0.005 + (0.019 + 0.042 * rough) * t);
-	float radius = length(plane);
-	float lip = line(dist - 0.419, 0.019, width);
-	float spoke = atan(plane.y, plane.x + 0.00001);
-	float marks = 0.5 + 0.5 * cos(96.0 * spoke);
-	float arc = line(radius - (deck ? 1.48 : 1.21), 0.053, width);
+	float width = min(0.075, aa + 0.003 + (0.015 + 0.036 * rough) * t);
+	float lip_dist = shoe_distance(plate, vec2(0.432));
+	float lip = line(lip_dist, 0.013, width);
 	vec3 silver = vec3(0.57, 0.696, 0.86);
 	vec3 brass = vec3(0.81, 0.459, 0.19);
-	vec3 mirror = silver * (0.058 + 0.047 * marks * arc);
-	mirror += brass * arc * (0.15 + 0.37 * marks) + silver * 0.52 * lip;
-	mirror *= 0.18 + 0.82 * cover(dist - 0.463, width);
+	vec3 mirror = silver * 0.067;
 	if (deck) {
-		float ring = line(radius - 1.351, 0.047, width);
-		mirror += brass * 0.49 * ring;
+		// The deck, cage windows and dog sets pass at different speeds.
+		// Offset the window phase by the average of the two race angles.
+		float radius = length(plane);
+		float azimuth = atan(plane.x, plane.y + 0.00001);
+		float cage = 0.5 * (slab_angles.y + (side > 0.0 ? slab_angles.z : slab_angles.x));
+		float theta = azimuth + angle - cage;
+		float phase = theta * ball_count / TAU;
+		vec2 window = vec2((phase - round(phase)) * TAU * 1.315 / ball_count, radius - 1.315);
+		float port = cover(length(window) - 0.084, width);
+		float ball = line(window.y + window.x * 0.42 - 0.023, 0.035, width);
+		float marks = 0.5 + 0.5 * cos(96.0 * azimuth);
+		mirror += brass * (0.16 + 0.43 * marks) * line(radius - 1.48, 0.046, width);
+		mirror += silver * (0.086 + 0.67 * ball) * port;
+		mirror += brass * 0.54 * line(radius - 1.358, 0.023, width);
 		vec2 seat = abs(plane) - vec2(1.174);
 		vec2 pad = vec2(seat.x + seat.y, seat.x - seat.y) * 0.707107;
 		float dogs = cover(shoe_distance(pad, vec2(0.092, 0.181)), width);
 		float slots = 0.5 + 0.5 * cos(49.087 * pad.y);
 		mirror += brass * (0.18 + 0.49 * slots) * dogs;
+	} else {
+		// A second specular bounce from the projecting side of a tile.
+		// Rotate its normal back out of the adjacent slab's own frame.
+		vec2 side_n = near_faces.x > near_faces.z ? vec2(sign(hit.x), 0.0) : vec2(0.0, sign(hit.z));
+		side_n = transpose(to_local) * side_n;
+		vec3 adjacent = transpose(to_shaft) * vec3(side_n.x, 0.0, side_n.y);
+		vec3 second = studio(reflect(ray, adjacent), p + t * ray, min(1.0, rough + 0.24 + 0.12 * t));
+		plane.y += sign(target);
+		float radius = length(plane);
+		float angle_mark = atan(plane.y, plane.x + 0.00001);
+		float marks = 0.5 + 0.5 * cos(120.0 * angle_mark);
+		float arc = line(radius - 1.181, 0.072, width);
+		float head = length(abs(plate) - vec2(0.329));
+		float rim = line(head - 0.036, 0.009, width);
+		mirror += second * cover(lip_dist, width) * (0.73 - 0.37 * arc);
+		mirror += brass * (0.16 + 0.51 * marks) * arc;
+		mirror += silver * (lip + rim) * (0.33 + second * 0.76);
+		mirror += brass * line(lip_dist + 0.028, 0.004, width) * 0.33;
+		mirror *= 0.18 + 0.82 * cover(lip_dist - 0.029, width);
 	}
 	float mask = smoothstep(0.0, 2.0 * width, out_t - t) * (1.0 - smoothstep(1.05, 2.35, t));
 	return mix(env, mirror, 0.89 * mask * facing);

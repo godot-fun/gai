@@ -27,6 +27,7 @@ so the reference's feature frame is rebuilt from `AgentEvents` instead of an FFT
 | Chat entry added | a low transient | Soft beat |
 | Run finished | the drop | The climax: burst, scatter, gather, reform — then the overlay fades |
 | Pointer moving | — | A bump is pulled out of the liquid under the cursor |
+| Outward stroke in Mercury Ocean | — | Draw up a bead. A short stroke recedes and a long stroke releases it. |
 | Click | manual pulse | Energy pulse plus a shockwave |
 | Double click | manual drop | Run the full burst and reform sequence |
 
@@ -46,6 +47,7 @@ LiquidFrequencySignals.gd   Agent events → bass / mid / treble / kick / onset 
 LiquidFrequencyClimax.gd    pre → burst → scatter → gather → reform state machine
 LiquidFrequencyCamera.gd    Aspect-fitted orbit camera, drag inertia, zoom, kick shake, cursor ray
 LiquidSculpture.gd          Bounding sphere for the raymarch, plus per-frame uniforms
+LiquidMercury.gd            Bead motion, capillary bridges, bulk strain and volume correction
 LiquidShards.gd             Seeded shard cloud: CPU spring-damper, one MultiMesh
 LiquidDust.gd               Analytic dust trails: one MultiMesh, all motion in the vertex shader
 LiquidOrbitRings.gd         SINGULARITY's gimbal rings
@@ -76,10 +78,11 @@ position drives the wake. A click bypasses both delays.
 
 - **Chrome Heart** keeps its three gimbals, variable-width ribbons and pulsing
   core. `LiquidSculpture` computes each ribbon basis and the five satellite
-  spheres once per frame, including during morphs.
-- **Mercury Ocean** has six droplets. A capillary ripple forms at the contact
-  line as a droplet leaves or rejoins the surface. All coordinates remain
-  continuous across the poles.
+  spheres once per frame, including during morphs. A damped spring delays
+  their response to a kick while the studio highlights react immediately.
+- **Mercury Ocean** keeps six reusable drop slots. A bead draws mass out of
+  the body, pinches off, travels under its own momentum and rejoins the
+  moving surface.
 - **Shattered Reality** follows the same trefoil in `LiquidShards.knot` and
   `LiquidDust.dust_pos`. A table of 512 moving frames with a duplicate
   endpoint lets crystals travel at different speeds along a closed curve.
@@ -94,13 +97,47 @@ Their orientation stays fixed in the world while the camera moves. Outer
 particles follow the inner ones back. Excess crystals shrink during capture,
 leaving space for the returning metal.
 
+### Mercury motion
+
+`LiquidMercury` advances a reduced model in steps of at most 1/120 s.
+The body stretches along the pull and contracts across it. A kick briefly
+compresses it along the world vertical. The same radial profile drives the
+CPU contact test and the shader surface. Only active drops enter the shader.
+
+A rising meniscus feeds a bridge whose waist narrows with the two-thirds
+power of the remaining draw. The ends retract after pinch-off. A broad
+bridge can leave a small satellite bead behind. The main bead keeps its
+outward speed and falls back under a central attraction and weak downward
+gravity. Its axial stretch and two transverse stretches have product one.
+The oscillation frequency varies with the inverse three-halves power of
+the radius, so smaller beads settle faster.
+
+On impact the bead flattens, the contact patch widens and a depression
+rebounds into a low mound. Release and impact emit separate wave packets
+anchored to their sites on the turning body. The shader displaces the
+silhouette and adds shorter ripples to the reflected light. The cubic
+blend into the liquid keeps curvature continuous at the edge of the join.
+
+Each frame, 128 Fibonacci directions estimate body volume and first moment
+from the third and fourth powers of the surface radius. The body shrinks
+and shifts to compensate for exposed caps and their collars. This balance
+is approximate. The bridge volume is estimated and fine waves are omitted.
+
+To pull a bead, move the pointer from the centre through an unoccupied edge
+without pressing a button. Turning back early lets the bridge subside.
+Continue beyond the rim to release the bead. Orbiting, bursting and the
+early part of a morph disable this gesture.
+
 ## Rendering and cost
 
 The sculpture traces the field inside a bounding sphere. The last two
 distances refine the ray hit before six centered samples estimate the normal
 and curvature. Curvature and incident angle control the reflection footprint.
 The studio filters each strip light while keeping its integrated brightness
-stable. High quality traces a second reflection and softens partial hits.
+stable. The concave side of a neck gets a wider footprint to resolve the
+compressed strip lights. High quality traces a second reflection and softens
+partial hits. In Mercury Ocean, larger strides through empty space leave
+more of the 28 steps available for the narrow gap before contact.
 
 The shader projects the actual hit into the depth buffer. Compatibility needs
 the clip depth mapped from [−1, 1] to [0, 1]. Crystals, dust, gimbals and shock
@@ -141,8 +178,28 @@ godot --headless --path . res://agent/test/visual/liquid_frequency/LiquidFrequen
 
 Run the same scene without `--headless` to check real MultiMesh transforms
 and read back the depth probe before, inside and behind the liquid surface.
-For an interactive check, open [VisualEffectPreview.tscn](../../../test/visual/VisualEffectPreview.tscn)
-in Godot and select **Liquid Frequency**.
+The mercury tests also read the bridge silhouette through separation and
+re-entry. The motion checks cover pull and release, frame rate, volume,
+landing sites, mode re-entry and delayed pressure.
+
+On Windows, [PlayMercury.ps1](../../../test/visual/liquid_frequency/PlayMercury.ps1)
+runs the preview with separate local app data. If `web/.env` is absent it uses
+a temporary copy of the example for the shared web initializer and removes it
+on exit only if unchanged. Pass `-Test` to run the headless unit scene instead.
+
+```powershell
+.\agent\test\visual\liquid_frequency\PlayMercury.ps1
+```
+
+Open [LiquidFrequencyPreview.tscn](../../../test/visual/liquid_frequency/LiquidFrequencyPreview.tscn)
+and press F6 to inspect Mercury Ocean without an agent session. The wide view
+accepts pointer strokes, orbit, zoom and clicks. M toggles a half-speed close-up
+of the first release and return. This camera tracks the drop with an off-axis
+frustum and leaves pointer input disabled. Space pauses or resumes, Right
+advances 1/120 s, R replays the current view and Escape exits.
+
+For a simulated session, open [VisualEffectPreview.tscn](../../../test/visual/VisualEffectPreview.tscn)
+and select **Liquid Frequency**.
 For visual review, check all four modes, the transitions and the full climax on
 both themes. Verify that changing resolution keeps the pointer and image aligned
 and that fading the parent removes the halo along with the sculpture.

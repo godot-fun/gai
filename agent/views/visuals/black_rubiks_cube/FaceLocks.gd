@@ -6,8 +6,10 @@ extends Node3D
 const Cut := preload("res://agent/views/visuals/black_rubiks_cube/Machining.gd")
 const TRAVEL := 0.128
 const COUNT := 24
-const RELEASE_TIME := 0.222
-const SEAT_TIME := 0.14
+const RELEASE_TIME := 0.169
+const SEAT_TIME := 0.149
+const DETAIL_SEAT := 0.407
+const DETAIL_RELEASE := 0.556
 const SHOULDER := -0.410
 const STOP := -0.240
 const PIN_HEIGHT := 0.044
@@ -62,6 +64,7 @@ var withdrawal := Vector2.ZERO
 var release_key := 0.0
 var key_turn := 0.0
 var stroke := 0.0
+var seating := 0.0
 
 
 func _init(metal: ShaderMaterial) -> void:
@@ -116,6 +119,32 @@ func mount(body: MeshInstance3D, plate: MeshInstance3D, coordinate: Vector3i) ->
 	pass
 
 
+## The compressed spring drives the rack into the stop. Leave enough
+## dwell for one small rebound to die away before the cross-pin drops.
+static func rack_travel(t: float, bank: int, closing: bool) -> float:
+	var rest := KEY_CLEAR + (0.106 if bank == 0 else 0.184)
+	var end := 0.902 if bank == 0 else 0.989
+	var distance := TRAVEL * smoothstep(rest, end, t)
+	if closing and t < rest and t > KEY_CLEAR:
+		var u := (rest - t) / (rest - KEY_CLEAR)
+		var pulse := sin(PI * u)
+		distance += 0.0054 * pulse * pulse * (1.0 - 0.42 * u)
+	return distance
+
+
+## Finish at the far edge of the fully locked interval. A stop during
+## withdrawal crosses that interval in reverse, so the key never reopens
+## and the travelling reflection clears the hub in either direction.
+static func park_dwell(effect: BlackRubiksCube) -> float:
+	var entry := effect.TURN_PAUSE - SEAT_TIME
+	var exit := RELEASE_TIME
+	if effect.turn_index % effect.TURN_SEQUENCE == effect.LOCK_TURN:
+		entry = effect.TURN_PAUSE - DETAIL_SEAT * effect.TURN_PAUSE
+		exit = effect.TURN_PAUSE - DETAIL_RELEASE * effect.TURN_PAUSE
+	var moving := effect.turn_active or effect.assembly_time < effect.ASSEMBLY_DURATION
+	return entry if not moving and effect.turn_cooldown < exit else exit
+
+
 ## Complete the withdrawal during the dwell. A bolt is fully clear of
 ## the seam before either carrier moves. Stagger adjacent pairs slightly.
 func follow(effect: BlackRubiksCube) -> void:
@@ -123,23 +152,31 @@ func follow(effect: BlackRubiksCube) -> void:
 	var dwell := effect.turn_cooldown
 	var release := 1.0 - clampf(dwell / RELEASE_TIME, 0.0, 1.0)
 	var seat := 0.0
+	var elapsed := effect.TURN_PAUSE - dwell
+	var start := SEAT_TIME
+	var stop := effect.TURN_PAUSE - RELEASE_TIME
 	if effect.turn_index > 0:
-		seat = 1.0 - clampf((effect.TURN_PAUSE - dwell) / SEAT_TIME, 0.0, 1.0)
+		seat = 1.0 - clampf(elapsed / SEAT_TIME, 0.0, 1.0)
 	if effect.inspecting_lock():
 		# Hold the bolt in the guide while the camera approaches, then
 		# expose both ends of the stroke before the next carrier departs.
-		var t := 1.0 - dwell / effect.TURN_PAUSE
-		seat = clampf((0.407 - t) / 0.20, 0.0, 1.0)
-		release = clampf((t - 0.556) / 0.19, 0.0, 1.0)
+		start = DETAIL_SEAT * effect.TURN_PAUSE
+		stop = DETAIL_RELEASE * effect.TURN_PAUSE
+		seat = clampf((start - elapsed) / (0.20 * effect.TURN_PAUSE), 0.0, 1.0)
+		release = clampf((elapsed - stop) / (0.19 * effect.TURN_PAUSE), 0.0, 1.0)
 	stroke = 1.0 if moving else maxf(release, seat)
+	# The two halves of the studio reflection meet during this dwell.
+	seating = 0.0
+	if effect.turn_index > 0 and not moving:
+		seating = clampf((elapsed - start) / (stop - start), 0.0, 1.0)
 	# The key goes through a cross-hole in the tongue. Withdraw it before
 	# either rack is allowed to travel, in either direction of playback.
 	# The first part of the quarter-turn takes up the bayonet slot.
 	# On closing, the pin bottoms before the handle finishes turning.
 	key_turn = smoothstep(0.012, 0.203, stroke)
 	release_key = smoothstep(0.092, KEY_CLEAR, stroke)
-	withdrawal.x = TRAVEL * smoothstep(KEY_CLEAR + 0.01, 0.902, stroke)
-	withdrawal.y = TRAVEL * smoothstep(KEY_CLEAR + 0.097, 0.989, stroke)
+	withdrawal.x = rack_travel(stroke, 0, seat > 0.0)
+	withdrawal.y = rack_travel(stroke, 1, seat > 0.0)
 	var key := Transform3D(Basis(Vector3.BACK, -PI * 0.5 * key_turn), Vector3(KEY_X, 0.0, KEY_LIFT * release_key))
 	# Pack hidden mounts at the end, still in their correct poses. Switching
 	# to a manual lens can reveal them immediately, even on a paused frame.

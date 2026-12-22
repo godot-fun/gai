@@ -4,7 +4,7 @@ render_mode unshaded;
 // X drives the inner wheel, Y the bridge, Z is the absolute pinion angle.
 // Pivot UVs allow all 12 moving parts and the static ring to share a draw.
 uniform vec3 angles;
-uniform vec2 light_shift;
+#include "res://agent/views/visuals/black_rubiks_cube/StudioRig.gdshaderinc"
 uniform float axle;
 uniform float pitch;
 varying vec3 point;
@@ -103,5 +103,7 @@ void fragment() {
 	surface /= 1.0 + 0.89 * max(peak - 0.756, 0.0);
 	// At normal overlay sizes the teeth are narrower than a pixel.
 	vec3 average = mix(vec3(0.153, 0.183, 0.218), vec3(0.53, 0.366, 0.192), clamp(2.4 * (COLOR.r - COLOR.b), 0.0, 1.0));
-	ALBEDO = mix(average, surface, 0.46 + 0.54 * detail);
+	vec3 world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 silk = studio_return(reflect(-VIEW, n), world, 0.31, vec3(0.0));
+	ALBEDO = mix(average, surface, 0.46 + 0.54 * detail) * 0.951 + silk * COLOR.rgb * 0.44;
 }

@@ -26,8 +26,8 @@ extends VisualEffect
 ## metal also follows the interface theme — a light chat gets a dimmer studio, so the chrome keeps
 ## its silhouette instead of washing into the prose.
 ##
-## Interaction: drag to orbit, wheel to zoom, move the pointer to pull a bump out of the liquid,
-## double click for an energy pulse.
+## Drag to orbit, use the wheel to zoom, click to pulse and double click to burst.
+## In Mercury Ocean, move the pointer from the centre past the rim to draw out a bead.
 
 const POST_SHADER: Shader = preload("res://agent/views/visuals/liquid_frequency/LiquidFrequencyPost.gdshader")
 
@@ -150,7 +150,7 @@ func prewarm() -> void:
 func advance(delta: float) -> void:
 	engine.update(delta)
 	camera_rig.update(camera, engine, delta, viewport.size, false, true)
-	sculpture.advance(engine, camera, float(viewport.size.y))
+	sculpture.advance(engine, camera, float(viewport.size.y), not camera_rig.dragging)
 	shards.advance(delta, engine)
 	dust.advance(engine)
 	orbit_rings.advance(delta, engine)

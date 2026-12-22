@@ -10,6 +10,13 @@ const CRANK := 24
 const IDLER := 18
 const THROW := 0.35
 const ROD_LENGTH := 1.57
+const LINK_HALF := ROD_LENGTH * 0.5
+const RAM_SLEEVE := 0.615
+const RAM_STEM := 0.672
+const RAIL_HALF := 0.389
+const SHOE_HALF := 0.365
+const PLATE_SPAN := 2.678
+const PLATE_STEP := 0.053
 const AXLE := MODULE * (DRIVE + CRANK) * 0.5
 const AUX_AXIS := MODULE * (DRIVE + IDLER) * 0.5
 const EXTENT := 3.06
@@ -52,7 +59,7 @@ const BALL_RADIUS := 0.086
 const TRACK_TEETH := 48
 const TRACK_MODULE := 0.0544
 const TRACK_CHAMFER := 0.008
-const TRACK_DEPTH := 0.16
+const TRACK_DEPTH := 0.094
 const CAGE_HALF_WIDTH := 0.096
 const RETAINER_FACE := RACE + 0.058
 const DOG_RADIUS := 1.66
@@ -85,6 +92,9 @@ const STOCK := [
 	&"Stay", &"StayPivot", &"StayGuide",
 	&"DrawTube", &"Bayonet", &"Vane", &"Shield", &"Apron",
 	&"Seal", &"SealCorner",
+	&"Manifold", &"Head", &"WayLeft", &"WayRight", &"WheelBed", &"ReturnElbow",
+	&"PumpBed", &"Toggle", &"CrossPin", &"Thimble", &"SlideEnd", &"ManifoldTube", &"Saddle",
+	&"TieSleeve", &"TieBar", &"TieInner",
 ]
 
 static var cache: Dictionary[StringName, ArrayMesh] = {}
@@ -121,7 +131,20 @@ static func cut_part(id: StringName, stock: Cut) -> void:
 		&"Plunger": plunger(stock)
 		&"Backplate": backplate(stock)
 		&"Bridge": bridge(stock)
+		&"Manifold": manifold(stock)
+		&"Head": head(stock)
+		&"WayLeft": way(stock, -1)
+		&"WayRight": way(stock, 1)
+		&"WheelBed": bearing_bed(stock, AXLE)
+		&"PumpBed": bearing_bed(stock, AUX_AXIS)
+		&"ReturnElbow": return_elbow(stock)
+		&"ManifoldTube": manifold_tube(stock)
 		&"Slide": slide(stock)
+		&"Saddle": saddle(stock)
+		&"TieSleeve": tie_sleeve(stock)
+		&"TieBar": tie_bar(stock, 0.103)
+		&"TieInner": tie_bar(stock, 0.079)
+		&"SlideEnd": slide_end(stock)
 		&"Bushing": bushing(stock)
 		&"LeadScrew": lead_screw(stock)
 		&"EndPlate": end_plate(stock)
@@ -142,7 +165,10 @@ static func cut_part(id: StringName, stock: Cut) -> void:
 		&"DrawTube": draw_tube(stock)
 		&"Bayonet": bayonet(stock)
 		&"AperturePins": aperture_pins(stock)
-		&"Rod": rod(stock)
+		&"Rod": rod(stock, true)
+		&"Toggle": rod(stock, false)
+		&"CrossPin": cross_pin(stock)
+		&"Thimble": thimble(stock)
 		&"Piston": piston(stock)
 		&"Spring": stock.helix(0.142, COILS, WIRE_RADIUS, Color(Cut.NICKEL, 0.75))
 	pass
@@ -215,11 +241,11 @@ static func retainer(stock: Cut) -> void:
 
 ## The back of a race sits flush on its deck. The free face meets the cage.
 static func bearing_track(stock: Cut) -> void:
-	stock.rim(Vector3(0, 0, 0.068), Cut.gear_outline(TRACK_TEETH, TRACK_MODULE), 1.177, 0.112, TRACK_CHAMFER, Cut.BRASS)
-	stock.ring(Vector3(0, 0, 0.015), 1.329, 1.17, 0.03, Cut.GUNMETAL, 144, 0.006)
-	stock.ring(Vector3(0, 0, 0.082), 1.291, 1.174, 0.108, Cut.BRONZE, 144, 0.006)
-	stock.ring(Vector3(0, 0, 0.129), 1.326, 1.174, 0.038, Cut.BRONZE, 144, 0.006)
-	stock.ring(Vector3(0, 0, TRACK_DEPTH - 0.012), 1.358, 1.19, 0.024, Cut.NICKEL, 144, 0.005)
+	stock.rim(Vector3(0, 0, 0.041), Cut.gear_outline(TRACK_TEETH, TRACK_MODULE), 1.177, 0.07, TRACK_CHAMFER, Cut.BRASS)
+	stock.ring(Vector3(0, 0, 0.009), 1.329, 1.17, 0.018, Cut.GUNMETAL, 144, 0.004)
+	stock.ring(Vector3(0, 0, 0.048), 1.291, 1.174, 0.067, Cut.BRONZE, 144, 0.006)
+	stock.ring(Vector3(0, 0, 0.074), 1.326, 1.174, 0.024, Cut.BRONZE, 144, 0.005)
+	stock.ring(Vector3(0, 0, TRACK_DEPTH - 0.008), 1.358, 1.19, 0.016, Cut.NICKEL, 144, 0.004)
 	pass
 
 
@@ -485,11 +511,11 @@ static func manifold(stock: Cut) -> void:
 		var path := PackedVector2Array([
 			Vector2(0.29 * side, 2.395), Vector2(0.673 * side, 2.395),
 			Vector2(0.673 * side, 1.305), Vector2(0.991 * side, 1.305),
-			Vector2(0.991 * side, 2.433), Vector2(1.317 * side, 2.433),
+			Vector2(0.991 * side, 2.433), Vector2(1.156 * side, 2.433),
 		])
 		stock.pipe(path, 0.446, 0.046, 0.13, Cut.BRASS)
 		union_nut(stock, Vector3(0.41 * side, 2.395, 0.446), side)
-		union_nut(stock, Vector3((AXLE - 0.445) * side, 2.433, 0.446), -side)
+		union_nut(stock, Vector3(1.055 * side, 2.433, 0.446), side)
 		for x: float in [0.673, 0.991]:
 			stock.frame = bank * Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3(x * side, 1.8, 0.446))
 			stock.ring(Vector3.ZERO, 0.058, 0.044, 0.201, Cut.BRONZE, 20, 0.004)
@@ -501,78 +527,133 @@ static func manifold(stock: Cut) -> void:
 	pass
 
 
-## The web closes off the cavity behind the moving gear train. Recessed ribs
-## run into the cylinder castings and keep the outer tie bars open to view.
-static func backplate(stock: Cut) -> void:
-	stock.block(Vector3(0, 0, -0.578), Vector3(5.43, 5.43, 0.286), Cut.GUNMETAL, 0.28)
-	stock.block(Vector3(0, 0, -0.431), Vector3(5.31, 5.31, 0.083), Cut.IRON, 0.247)
-	stock.block(Vector3(0, 0, -0.392), Vector3(5.167, 5.167, 0.059), Cut.RECESS, 0.227)
-	for flip: int in 2:
-		stock.frame = radial(flip * PI)
-		for side: int in [-1, 1]:
-			stock.block(Vector3(side * 2.36, 2.36, -0.292), Vector3(0.39, 0.39, 0.166), Cut.GUNMETAL, 0.093)
-			stock.block(Vector3(side * 0.84, 1.80, -0.023), Vector3(0.246, 0.22, 0.70), Cut.IRON)
-			stock.block(Vector3(side * 2.36, 1.46, -0.307), Vector3(0.348, 1.27, 0.14), Cut.IRON, 0.096)
-			for slot: int in 8:
-				var y := 1.0 + slot * 0.132
-				stock.block(Vector3(side * 2.36, y, -0.233), Vector3(0.23, 0.071, 0.03), Cut.RECESS, 0.018, side * 0.24)
-	stock.frame = Transform3D.IDENTITY
+## Mating pipes ride on separate banks. A ferrule bridges the split
+## only after the two axial planes have registered.
+static func return_elbow(stock: Cut) -> void:
+	union_nut(stock, Vector3.ZERO, -1)
 	pass
 
 
-## Main casting, bearing beds, crosshead guides and cylinder heads.
+static func manifold_tube(stock: Cut) -> void:
+	stock.frame = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3.ZERO)
+	stock.ring(Vector3.ZERO, 0.043, 0.032, 0.143, Cut.NICKEL, 24, 0.003)
+	stock.ring(Vector3(0, 0, -0.023), 0.058, 0.04, 0.034, Cut.BRASS, 24, 0.004)
+	pass
+
+
+## Four thin, stepped armour plates pass behind one another in separate
+## planes. All raised machining stays within the inter-plate clearance.
+static func backplate(stock: Cut) -> void:
+	stock.block(Vector3.ZERO, Vector3(PLATE_SPAN, PLATE_SPAN, 0.029), Cut.GUNMETAL, 0.112, 0.0)
+	stock.block(Vector3(0, 0, 0.018), Vector3(2.589, 2.589, 0.011), Cut.IRON, 0.103, 0.0)
+	stock.block(Vector3(0, 0, 0.024), Vector3(2.498, 2.498, 0.009), Cut.RECESS, 0.094, 0.0)
+	for i: int in 3:
+		stock.block(Vector3(0.918 + i * 0.064, 0.0, 0.029), Vector3(0.034, 2.162, 0.006), Cut.IRON, 0.01, 0.0)
+	stock.block(Vector3(0.0, 0.0, 0.030), Vector3(3.12, 0.113, 0.009), Cut.GUNMETAL, 0.035, PI * 0.25)
+	stock.block(Vector3(0.0, 0.0, 0.034), Vector3(2.98, 0.035, 0.005), Cut.IRON, 0.011, PI * 0.25)
+	pass
+
+
+## The feet of each slide bear on the stepped backplate. A rebated lip
+## supports the pump heads. Each pair of bosses carries a tie bolt through
+## the casting, with a turned washer visible inside the frame.
+static func saddle(stock: Cut) -> void:
+	stock.block(Vector3(0, -0.231, -0.256), Vector3(1.38, 0.558, 0.508), Cut.IRON, 0.126)
+	stock.block(Vector3(0, -0.127, 0.162), Vector3(1.29, 0.389, 0.406), Cut.GUNMETAL, 0.073)
+	stock.block(Vector3(0, -0.417, 0.004), Vector3(1.223, 0.21, 0.056), Cut.GUNMETAL, 0.048)
+	stock.block(Vector3(0, -0.416, 0.034), Vector3(0.774, 0.133, 0.017), Cut.RECESS, 0.034)
+	for i: int in 8:
+		var x := (i - 3.5) * 0.085
+		stock.block(Vector3(x, -0.411, 0.05), Vector3(0.035, 0.109, 0.046), Cut.GUNMETAL, 0.012, 0.368)
+	for side: int in [-1, 1]:
+		var mount := Vector3(0.502 * side, -0.409, 0.028)
+		stock.ring(mount, 0.119, 0.063, 0.151, Cut.IRON, 24)
+		stock.ring(mount + Vector3.BACK * 0.081, 0.095, 0.056, 0.026, Cut.BRONZE, 24, 0.005)
+		stock.screw(mount + Vector3.BACK * 0.096, 0.062)
+		stock.block(Vector3(side * 0.314, -0.253, 0.073), Vector3(0.144, 0.35, 0.491), Cut.IRON, 0.036)
+	stock.frame = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(0, -0.347, 0.179))
+	stock.ring(Vector3.ZERO, 0.054, 0.03, 1.092, Cut.STEEL, 20, 0.006)
+	for side: int in [-1, 1]:
+		stock.ring(Vector3(0, 0, side * 0.197), 0.067, 0.053, 0.063, Cut.BRASS, 24, 0.004)
+	pass
+
+
+## The central carrier and the four detachable bearing beds are rigid.
 static func bridge(stock: Cut) -> void:
-	stock.block(Vector3(0, 0, -0.27), Vector3(5.20, 1.46, 0.34), Cut.IRON, 0.32)
-	stock.block(Vector3(0, 0, -0.255), Vector3(1.44, 5.20, 0.35), Cut.IRON, 0.283)
+	stock.ring(Vector3(0, 0, -0.047), 1.044, 0.277, 0.039, Cut.IRON, 72)
+	stock.ring(Vector3(0, 0, -0.019), 0.917, 0.336, 0.025, Cut.GUNMETAL, 96)
 	for i: int in 4:
-		stock.frame = radial(i * TAU / 4.0)
-		stock.block(Vector3(1.43, 0, -0.087), Vector3(1.93, 1.04, 0.145), Cut.GUNMETAL, 0.28)
-		stock.block(Vector3(2.38, 0, -0.042), Vector3(0.47, 0.76, 0.16), Cut.STEEL, 0.116)
-		stock.ring(Vector3(1.52, 0, -0.008), 0.46, 0.03, 0.1, Cut.RECESS)
-		stock.block(Vector3(1.42, 1.42, -0.342), Vector3(3.31, 0.51, 0.18), Cut.GUNMETAL, 0.16, PI * 0.25)
-		stock.block(Vector3(1.46, 1.46, -0.238), Vector3(2.87, 0.18, 0.12), Cut.IRON, 0.06, PI * 0.25)
-		stock.screw(Vector3(2.36, 2.36, -0.19), 0.116)
-	for flip: int in 2:
-		stock.frame = radial(flip * PI)
-		manifold(stock)
-		for side: int in [-1, 1]:
-			var x := AXLE * side
-			stock.block(Vector3(x, 1.647, -0.095), Vector3(0.96, 2.05, 0.31), Cut.IRON, 0.145)
-			stock.block(Vector3(x, 1.59, 0.068), Vector3(0.68, 1.74, 0.075), Cut.RECESS)
-			for flank: int in [-1, 1]:
-				var rail_x := x + flank * 0.369
-				stock.block(Vector3(rail_x, 1.68, 0.268), Vector3(0.112, 1.61, 0.41), Cut.GUNMETAL, 0.025)
-				stock.block(Vector3(rail_x, 1.68, 0.495), Vector3(0.082, 1.58, 0.07), Cut.STEEL, 0.02)
-				stock.ring(Vector3(rail_x, 0.964, 0.531), 0.057, 0.027, 0.02, Cut.BRONZE, 20, 0.004)
-				stock.screw(Vector3(rail_x, 0.964, 0.544), 0.038)
-				if side == flank:
-					stroke_gauge(stock, rail_x, flank)
-				else:
-					stock.block(Vector3(rail_x, 1.65, 0.533), Vector3(0.03, 1.18, 0.014), Cut.IRON, 0.008)
-			stock.block(Vector3(x, SEAT + 0.17, 0.353), Vector3(0.89, 0.34, 0.67), Cut.GUNMETAL, 0.093)
-			stock.block(Vector3(x, 2.507, 0.69), Vector3(0.68, 0.12, 0.055), Cut.BRONZE, 0.036)
-			for bolt: int in [-1, 1]:
-				stock.screw(Vector3(x + bolt * 0.266, 2.507, 0.724), 0.038)
-			for rib: int in 5:
-				stock.block(Vector3(x + 0.07 * (rib - 2), 2.507, 0.717), Vector3(0.026, 0.068, 0.009), Cut.IRON, 0.008, -0.32)
-			for j: int in 4:
-				stock.block(Vector3(x, SEAT + 0.024 + j * 0.096, 0.368), Vector3(0.978, 0.048, 0.676), Cut.STEEL, 0.018)
-			var bank := stock.frame
-			stock.frame *= Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(x, SEAT, PIN_HEIGHT))
-			stock.ring(Vector3.ZERO, 0.202, 0.084, 0.033, Cut.IRON, 36, 0.005)
-			stock.ring(Vector3(0, 0, 0.015), 0.186, 0.165, 0.021, Cut.BRASS, 36, 0.005)
-			stock.ring(Vector3(0, 0, 0.021), 0.115, 0.083, 0.038, Cut.STEEL, 28, 0.006)
-			stock.frame = bank
+		stock.frame = radial((i + 0.5) * PI * 0.5)
+		stock.block(Vector3(0.817, 0, -0.036), Vector3(0.75, 0.314, 0.053), Cut.IRON, 0.104)
+		stock.screw(Vector3(1.126, 0, -0.014), 0.076)
+	pass
+
+
+static func bearing_bed(stock: Cut, center: float) -> void:
+	var end := 2.312 - center
+	# Leave the spaces between the three mounting lugs open to the
+	# silvered backplate so the reverse side of the web is visible.
+	stock.ring(Vector3(0, 0, -0.014), 0.266, 0.043, 0.107, Cut.GUNMETAL, 48)
+	stock.ring(Vector3(0, 0, -0.057), 0.188, 0.068, 0.036, Cut.BRONZE, 32, 0.005)
+	stock.ring(Vector3(0, 0, 0.033), 0.246, 0.214, 0.016, Cut.BRONZE, 48, 0.005)
+	stock.block(Vector3(end * 0.5, 0, -0.03), Vector3(end, 0.248, 0.085), Cut.IRON, 0.062)
+	stock.block(Vector3(end - 0.073, 0, 0.001), Vector3(0.17, 0.662, 0.067), Cut.STEEL, 0.055)
+	for side: int in [-1, 1]:
+		stock.block(Vector3(-0.121, side * 0.237, -0.042), Vector3(0.628, 0.113, 0.064), Cut.IRON, 0.035, -side * 1.099)
+		stock.ring(Vector3(-0.258, side * 0.506, -0.032), 0.098, 0.039, 0.078, Cut.GUNMETAL, 24)
+		stock.screw(Vector3(-0.258, side * 0.506, 0.009), 0.055)
+		stock.screw(Vector3(end - 0.073, 0.228 * side, 0.035), 0.045)
+	pass
+
+
+## The gauge moves with the outer channel. Its nickel runner overlaps
+## the casting on the cylinder head even at bottom dead centre.
+static func way(stock: Cut, outward: int) -> void:
+	stock.block(Vector3(0, 0.034, -0.066), Vector3(0.904, 1.253, 0.115), Cut.IRON, 0.10)
+	stock.block(Vector3(0, 0, 0.026), Vector3(0.70, 1.165, 0.085), Cut.RECESS)
+	for flank: int in [-1, 1]:
+		var x := flank * 0.369
+		stock.block(Vector3(x, 0, 0.263), Vector3(0.115, 1.19, 0.413), Cut.GUNMETAL, 0.027)
+		stock.block(Vector3(x, 0, 0.491), Vector3(0.082, 1.136, 0.071), Cut.STEEL, 0.02)
+		stock.ring(Vector3(x, -0.507, 0.531), 0.057, 0.027, 0.02, Cut.BRONZE, 20, 0.004)
+		stock.screw(Vector3(x, -0.507, 0.544), 0.038)
+		if flank == outward:
+			stroke_gauge(stock, x, flank)
+		else:
+			stock.block(Vector3(x, 0, 0.534), Vector3(0.034, 0.922, 0.014), Cut.IRON, 0.008)
+			stock.block(Vector3(x, -0.11, 0.541), Vector3(0.009, 0.667, 0.005), Cut.BRONZE)
+	pass
+
+
+static func head(stock: Cut) -> void:
+	stock.block(Vector3(0, 0.17, 0.353), Vector3(0.89, 0.34, 0.67), Cut.GUNMETAL, 0.093)
+	stock.block(Vector3(0, 0.157, 0.69), Vector3(0.68, 0.12, 0.055), Cut.BRONZE, 0.036)
+	for bolt: int in [-1, 1]:
+		stock.screw(Vector3(bolt * 0.266, 0.157, 0.724), 0.038)
+	for rib: int in 5:
+		stock.block(Vector3(0.07 * (rib - 2), 0.157, 0.717), Vector3(0.026, 0.068, 0.009), Cut.IRON, 0.008, -0.32)
+	for j: int in 4:
+		stock.block(Vector3(0, 0.024 + j * 0.096, 0.368), Vector3(0.978, 0.048, 0.676), Cut.STEEL, 0.018)
+	for side: int in [-1, 1]:
+		var offset := Vector3(side * 0.369, -0.193, 0.477)
+		stock.block(offset, Vector3(0.079, 0.454, 0.07), Cut.STEEL, 0.012)
+		stock.block(offset + Vector3(0, 0.056, 0.036), Vector3(0.029, 0.205, 0.009), Cut.BRONZE, 0.006)
+	var bank := stock.frame
+	stock.frame *= Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0.0, PIN_HEIGHT))
+	stock.ring(Vector3.ZERO, 0.202, 0.084, 0.033, Cut.IRON, 36, 0.005)
+	stock.ring(Vector3(0, 0, 0.015), 0.186, 0.165, 0.021, Cut.BRASS, 36, 0.005)
+	stock.ring(Vector3(0, 0, 0.021), 0.115, 0.083, 0.038, Cut.STEEL, 28, 0.006)
+	stock.frame = bank
 	pass
 
 
 ## At dead centre the wrist is exactly one rod length plus or minus
 ## the throw from the crank axis. Cut the scale between those limits.
 static func stroke_gauge(stock: Cut, x: float, outward: int) -> void:
-	stock.block(Vector3(x, ROD_LENGTH, 0.533), Vector3(GAUGE_WIDTH, 0.898, 0.018), Cut.IRON, 0.022)
-	stock.block(Vector3(x + 0.037 * outward, ROD_LENGTH, 0.542), Vector3(0.006, 0.83, 0.007), Cut.BRONZE, 0.002)
+	stock.block(Vector3(x, 0, 0.533), Vector3(GAUGE_WIDTH, 0.898, 0.018), Cut.IRON, 0.022)
+	stock.block(Vector3(x + 0.037 * outward, 0, 0.542), Vector3(0.006, 0.83, 0.007), Cut.BRONZE, 0.002)
 	for i: int in range(GAUGE_STEPS + 1):
-		var level := ROD_LENGTH + THROW * (2.0 * i / GAUGE_STEPS - 1.0)
+		var level := THROW * (2.0 * i / GAUGE_STEPS - 1.0)
 		var major := i % 4 == 0
 		var span := 0.052 if major else 0.025
 		var center := Vector3(x + outward * (0.032 - span * 0.5), level, 0.542)
@@ -647,12 +728,43 @@ static func stay_guide(stock: Cut) -> void:
 
 
 static func slide(stock: Cut) -> void:
-	var span := EXTENT - 0.94
-	stock.block(Vector3(0, 0, -0.22), Vector3(span, 0.704, 0.54), Cut.IRON, 0.105)
-	stock.block(Vector3(0, 0, 0.063), Vector3(span, 0.342, 0.16), Cut.RECESS, 0.064)
+	stock.block(Vector3(0, 0, -0.22), Vector3(RAIL_HALF * 2.0, 0.704, 0.54), Cut.IRON, 0.09)
+	stock.block(Vector3(0, 0, 0.063), Vector3(RAIL_HALF * 2.0, 0.342, 0.16), Cut.RECESS, 0.064)
 	for side: int in [-1, 1]:
 		stock.frame = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(0, 0.244 * side, 0.24))
-		stock.ring(Vector3.ZERO, 0.069, 0.018, span, Cut.NICKEL, 20)
+		stock.ring(Vector3.ZERO, 0.066, 0.053, RAIL_HALF * 2.0, Cut.NICKEL, 20)
+	pass
+
+
+## The narrow sections run back under the end castings on either side.
+static func slide_end(stock: Cut) -> void:
+	var span := SHOE_HALF * 2.0
+	stock.block(Vector3(0, 0, -0.20), Vector3(span, 0.619, 0.423), Cut.GUNMETAL, 0.079)
+	stock.block(Vector3(0, 0, 0.031), Vector3(span, 0.298, 0.104), Cut.IRON)
+	for side: int in [-1, 1]:
+		stock.frame = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(0, 0.244 * side, 0.24))
+		stock.ring(Vector3.ZERO, 0.052, 0.016, span, Cut.STEEL, 20)
+	pass
+
+
+## The rear stay is coaxial with the front slide. The smaller of the two
+## hollow bars nests inside the larger one when the case closes.
+static func tie_sleeve(stock: Cut) -> void:
+	stock.frame = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3.ZERO)
+	stock.ring(Vector3.ZERO, 0.15, 0.106, RAIL_HALF * 2.0, Cut.IRON, 28)
+	stock.ring(Vector3.ZERO, 0.161, 0.148, 0.432, Cut.GUNMETAL, 28, 0.005)
+	for side: int in [-1, 1]:
+		stock.ring(Vector3(0, 0, 0.31 * side), 0.161, 0.142, 0.051, Cut.BRONZE, 28, 0.005)
+		stock.ring(Vector3(0, 0, 0.366 * side), 0.164, 0.106, 0.046, Cut.STEEL, 28, 0.005)
+	for i: int in 8:
+		var angle := i * TAU / 8.0
+		stock.block(Vector3(0.159, 0, 0).rotated(Vector3.BACK, angle), Vector3(0.017, 0.042, 0.403), Cut.IRON, 0.005, angle)
+	pass
+
+
+static func tie_bar(stock: Cut, radius: float) -> void:
+	stock.frame = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3.ZERO)
+	stock.ring(Vector3.ZERO, radius, radius - 0.022, SHOE_HALF * 2.0, Cut.STEEL, 24, 0.005)
 	pass
 
 
@@ -806,22 +918,39 @@ static func lead_screw(stock: Cut) -> void:
 static func rod_profile(inset: float, pocket: bool) -> PackedVector2Array:
 	const STEPS := 24
 	var profile := PackedVector2Array()
-	var start := (0.217 if pocket else 0.095) + inset
-	var end := ROD_LENGTH - (0.226 if pocket else 0.101) - inset
+	var start := (0.154 if pocket else 0.058) + inset
+	var end := LINK_HALF - (0.159 if pocket else 0.058) - inset
 	for side: int in [1, -1]:
 		for i: int in range(STEPS + 1):
 			var t := -cos(PI * i / STEPS) * side
 			var y := lerpf(start, end, 0.5 * t + 0.5)
 			var shoulder := pow(absf(t), 6.0)
-			var w := 0.084 - 0.008 * t + 0.054 * shoulder
+			var w := 0.079 - 0.005 * t + 0.019 * shoulder
 			if pocket:
-				w = (0.048 - 0.006 * t + 0.021 * shoulder) * sqrt(1.0 - 0.89 * pow(absf(t), 16.0))
+				w = (0.045 - 0.005 * t + 0.012 * shoulder) * sqrt(1.0 - 0.89 * pow(absf(t), 16.0))
 			profile.append(Vector2((w - inset) * side, y))
 	return profile
 
 
-static func rod(stock: Cut) -> void:
-	stock.recessed_strip(rod_profile(0.0, false), rod_profile(0.014, false), rod_profile(0.0, true), rod_profile(0.012, true), -0.062, 0.071, 0.044, Cut.NICKEL, Cut.GUNMETAL)
+static func rod(stock: Cut, driven: bool) -> void:
+	stock.recessed_strip(rod_profile(0.0, false), rod_profile(0.014, false), rod_profile(0.0, true), rod_profile(0.012, true), -0.048, 0.052, 0.034, Cut.NICKEL if driven else Cut.STEEL, Cut.GUNMETAL)
+	stock.ring(Vector3(0, LINK_HALF if driven else 0.0, 0), 0.11, 0.054, 0.105, Cut.IRON, 28, 0.008)
+	pass
+
+
+static func cross_pin(stock: Cut) -> void:
+	stock.ring(Vector3.ZERO, 0.054, 0.021, 0.195, Cut.STEEL, 24)
+	stock.ring(Vector3(0, 0, 0.066), 0.118, 0.065, 0.03, Cut.BRONZE, 32, 0.006)
+	stock.ring(Vector3(0, 0, 0.079), 0.096, 0.046, 0.018, Cut.BRASS, 32, 0.005)
+	stock.screw(Vector3(0, 0, 0.082), 0.064)
+	stock.block(Vector3(0.074, 0, 0.09), Vector3(0.029, 0.012, 0.008), Cut.IRON, 0.003)
+	pass
+
+
+static func thimble(stock: Cut) -> void:
+	stock.frame = Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3.ZERO)
+	stock.ring(Vector3(0, 0, RAM_SLEEVE * 0.5), 0.081, 0.059, RAM_SLEEVE, Cut.NICKEL, 24)
+	stock.ring(Vector3(0, 0, 0.026), 0.092, 0.067, 0.035, Cut.BRONZE, 24, 0.005)
 	pass
 
 
@@ -837,7 +966,7 @@ static func piston(stock: Cut) -> void:
 		stock.block(Vector3(side * 0.326, 0, 0.061), Vector3(0.082, 0.056, 0.052), Cut.GUNMETAL, 0.013)
 		stock.block(Vector3(side * 0.335, 0, 0.088), Vector3(0.068, 0.016, 0.016), Cut.BRASS, 0.007)
 	stock.frame = Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3.ZERO)
-	stock.ring(Vector3(0, 0, PISTON_END * 0.5 + 0.05), 0.081, 0.017, PISTON_END - 0.10, Cut.NICKEL, 20)
+	stock.ring(Vector3(0, 0, RAM_STEM * 0.5 + 0.05), 0.058, 0.017, RAM_STEM - 0.10, Cut.STEEL, 20)
 	stock.ring(Vector3(0, 0, 0.179), 0.198, 0.051, 0.067, Cut.GUNMETAL, 28)
 	stock.ring(Vector3(0, 0, 0.208), 0.192, 0.165, 0.027, Cut.BRONZE, 36, 0.005)
 	stock.ring(Vector3(0, 0, 0.218), 0.115, 0.081, 0.035, Cut.NICKEL, 28, 0.005)

@@ -10,9 +10,35 @@ const RAMP := 0.142
 const SPAN := Parts.EXTENT - 1.0
 const BANKS := [-1, 1]
 const HINGES := Parts.STAY_BAYS * 3 + 2
+const CRANK_HOME := 0.748
+const IDLER_HOME := 0.569
+const GUIDE_HOME := 0.523
+const SEAT_HOME := 1.104
+const PORT_HOME := 1.054
+const TOOTH_CLEARANCE := 0.126
+const FOLDED_REACH := 0.637
+const REFLECTED := 2
+const GLASS_Z := -0.4625
+const PLATE_SEATED := 1.537
+const MIRROR_SPAN := 5.44
+const PLATE_OFFSET := Parts.PLATE_SPAN * 0.5 + 0.003
 
 var stage := Node3D.new()
-var backplate: MeshInstance3D
+var backplate: MultiMesh
+var silvering := ShaderMaterial.new()
+var reflection: SubViewport
+var reflected_eye: Camera3D
+var reflectivity := 0.0
+var ways: Array[MeshInstance3D] = []
+var beds: Array[MeshInstance3D] = []
+var heads: MultiMesh
+var valves: MultiMesh
+var ferrules: MultiMesh
+var ports: MultiMesh
+var shoes: MultiMesh
+var saddles: MultiMesh
+var tie_sleeves: MultiMesh
+var tie_bars: Array[MultiMesh] = []
 var slides: Array[MeshInstance3D] = []
 var bushings: Array[MeshInstance3D] = []
 var screws: Array[MeshInstance3D] = []
@@ -35,9 +61,13 @@ var idlers: Array[MeshInstance3D] = []
 var pump_arms: Array[MeshInstance3D] = []
 var plungers: Array[MeshInstance3D] = []
 var rods: Array[MeshInstance3D] = []
+var toggles: Array[MeshInstance3D] = []
+var knuckles: MultiMesh
+var thimbles: MultiMesh
 var pistons: Array[MeshInstance3D] = []
 var springs: Array[MeshInstance3D] = []
 var socket: MeshInstance3D
+var bridge: MeshInstance3D
 var scroll: MeshInstance3D
 var sleeve: MeshInstance3D
 var spindle: MeshInstance3D
@@ -46,21 +76,42 @@ var spread := 0.0
 var pitch := Vector2.ONE
 var extension := 0.0
 var shield_travel := Vector2.ZERO
+var guard_opening := 0.0
 var brace_center := Vector3.ZERO
 var stay_step := Vector2.ZERO
 var engaged := 0.0
 var angle := 0.0
 var speed_ratio := 0.0
 var reaction := 0.0
+var fold := 0.0
+var guide_x := Parts.AXLE
+var cylinder_seat := Parts.SEAT
+var pump_face := Parts.PUMP_FACE
+var index_return := 0.0
+var packed_stroke := -1.0
 
 
 func _init(parts: Parts = Parts.new()) -> void:
 	name = "Gearbox"
 	visible = false
 	add_child(stage)
-	backplate = parts.part(&"Backplate")
-	add_child(backplate)
-	stage.add_child(parts.part(&"Bridge"))
+	silvering.shader = preload("res://agent/views/visuals/black_rubiks_cube/Backplate.gdshader")
+	silvering.set_shader_parameter("span", MIRROR_SPAN)
+	silvering.set_shader_parameter("quarter", PLATE_OFFSET)
+	backplate = hardware(parts, &"Backplate", 4)
+	shoes = hardware(parts, &"SlideEnd", 16)
+	saddles = hardware(parts, &"Saddle", 8)
+	tie_sleeves = hardware(parts, &"TieSleeve", 8)
+	tie_bars.append(hardware(parts, &"TieBar", 8))
+	tie_bars.append(hardware(parts, &"TieInner", 8))
+	knuckles = hardware(parts, &"CrossPin", 4)
+	thimbles = hardware(parts, &"Thimble", 4)
+	heads = hardware(parts, &"Head", 4)
+	valves = hardware(parts, &"Manifold", 2)
+	ports = hardware(parts, &"ReturnElbow", 4)
+	ferrules = hardware(parts, &"ManifoldTube", 4)
+	bridge = parts.part(&"Bridge")
+	stage.add_child(bridge)
 	sleeve = parts.part(&"Sleeve")
 	add_child(sleeve)
 	socket = parts.part(&"Socket")
@@ -73,6 +124,10 @@ func _init(parts: Parts = Parts.new()) -> void:
 		socket.add_child(jaw)
 		jaws.append(jaw)
 	for side: int in BANKS:
+		for bed: StringName in [&"WheelBed", &"PumpBed"]:
+			var carrier := parts.part(bed)
+			beds.append(carrier)
+			stage.add_child(carrier)
 		var crank := parts.part(&"Crank")
 		crank.position.x = side * Parts.AXLE
 		cranks.append(crank)
@@ -93,9 +148,15 @@ func _init(parts: Parts = Parts.new()) -> void:
 		plungers.append(plunger)
 		stage.add_child(plunger)
 		for guide: int in BANKS:
+			var way := parts.part(&"WayLeft" if side * guide < 0 else &"WayRight")
+			ways.append(way)
+			stage.add_child(way)
 			var rod := parts.part(&"Rod")
+			var toggle := parts.part(&"Toggle")
 			rods.append(rod)
+			toggles.append(toggle)
 			stage.add_child(rod)
+			stage.add_child(toggle)
 			var piston := parts.part(&"Piston")
 			var spring := parts.part(&"Spring")
 			if guide < 0:
@@ -105,6 +166,8 @@ func _init(parts: Parts = Parts.new()) -> void:
 			springs.append(spring)
 			stage.add_child(piston)
 			stage.add_child(spring)
+	for body: GeometryInstance3D in stage.find_children("*", "GeometryInstance3D", true, false):
+		body.layers |= REFLECTED
 	var sockets := MultiMesh.new()
 	sockets.transform_format = MultiMesh.TRANSFORM_3D
 	sockets.mesh = parts.mesh(&"EndPlate")
@@ -152,8 +215,51 @@ func hardware(parts: Parts, id: StringName, count: int) -> MultiMesh:
 	body.name = id
 	body.multimesh = batch
 	body.material_override = parts.material
+	if id == &"Backplate":
+		body.material_override = silvering
+		body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	elif id in [&"Head", &"Manifold", &"Thimble", &"CrossPin", &"ReturnElbow", &"ManifoldTube"]:
+		body.layers |= REFLECTED
 	add_child(body)
 	return batch
+
+
+## A second eye sees only the back of the working train, in the same
+## World3D. Never render the receiver or the main lens into its own map.
+func mount_mirror(studio: SubViewport) -> void:
+	reflection = SubViewport.new()
+	reflection.name = "BackplateReflection"
+	reflection.transparent_bg = true
+	reflection.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	reflection.size = Vector2i(512, 512)
+	reflection.positional_shadow_atlas_size = 0
+	studio.add_child(reflection)
+	reflected_eye = Camera3D.new()
+	reflected_eye.cull_mask = REFLECTED
+	reflection.add_child(reflected_eye)
+	silvering.set_shader_parameter("train", reflection.get_texture())
+	pass
+
+
+## The off-axis frustum coincides with the plate. Its near plane excludes
+## all stock behind the silvering, even if the inspection lens is oblique.
+func reflect_train(frame: Transform3D, eye: Vector3, active: bool) -> void:
+	if reflectivity <= 0.0 and reflection.render_target_update_mode == SubViewport.UPDATE_DISABLED:
+		return
+	var local := frame.affine_inverse() * eye
+	var distance := local.z - GLASS_Z
+	var open := active and reflectivity > 0.0 and distance > 0.1
+	var mode := SubViewport.UPDATE_WHEN_PARENT_VISIBLE if open else SubViewport.UPDATE_DISABLED
+	if reflection.render_target_update_mode != mode:
+		reflection.render_target_update_mode = mode
+	if not open:
+		return
+	local.z = GLASS_Z - distance
+	reflected_eye.transform = frame * Transform3D(Basis(Vector3.UP, PI), local)
+	var near := distance + 0.001
+	var scale_at_near := near / distance
+	reflected_eye.set_frustum(MIRROR_SPAN * scale_at_near, Vector2(local.x, -local.y) * scale_at_near, near, distance + 2.31)
+	pass
 
 
 ## Integrate a smoothstep velocity ramp. Both acceleration and speed join
@@ -173,11 +279,96 @@ static func driven_angle(input: float, teeth: int, line: float) -> float:
 	return (offset - input * Parts.DRIVE) / teeth
 
 
+## Outside the drive interval the two wheel pairs first pull clear by more
+## than two addenda. They pass one another in different axial planes, then
+## withdraw under the face. Both strokes use the same absolute coordinates.
+func pack_train(stroke: float) -> void:
+	var horizontal := stroke_fraction(0.288, 1.046, stroke)
+	var vertical := stroke_fraction(0.407, 1.173, stroke)
+	var slide := stroke_fraction(1.466, 1.674, stroke)
+	var loose := TOOTH_CLEARANCE * (1.0 - slide)
+	var x := lerpf(CRANK_HOME, Parts.AXLE + loose, horizontal)
+	var y := lerpf(IDLER_HOME, Parts.AUX_AXIS + loose, vertical)
+	var crank_z := -0.475 * (1.0 - stroke_fraction(1.043, 1.425, stroke))
+	var pump_z := -1.169 * (1.0 - stroke_fraction(1.175, 1.456, stroke))
+	socket.position.z = 0.341 * (1.0 - stroke_fraction(1.033, 1.422, stroke))
+	bridge.position.z = socket.position.z
+	index_return = 1.0 - stroke_fraction(1.348, 1.482, stroke)
+	var unfolding := stroke_fraction(0.977, 1.604, stroke)
+	fold = acos(FOLDED_REACH / Parts.ROD_LENGTH) * (1.0 - unfolding)
+	guide_x = x - (CRANK_HOME - GUIDE_HOME) * (1.0 - unfolding)
+	var length := Parts.ROD_LENGTH * cos(fold)
+	var reach := (length - FOLDED_REACH) / (Parts.ROD_LENGTH - FOLDED_REACH)
+	cylinder_seat = lerpf(SEAT_HOME, Parts.SEAT, reach)
+	pump_face = lerpf(PORT_HOME, Parts.PUMP_FACE, vertical)
+	var joint := stroke_fraction(1.636, 1.807, stroke)
+	# Four stepped plates occupy a square of side 2.89 when nested.
+	for i: int in 4:
+		var axis := Basis(Vector3.BACK, i * PI * 0.5)
+		var center := axis * Vector3(1, 1, 0)
+		center.x *= lerpf(0.105, PLATE_OFFSET, horizontal)
+		center.y *= lerpf(0.105, PLATE_OFFSET, vertical)
+		center.z = lerpf(-1.448 + Parts.PLATE_STEP * i, GLASS_Z - 0.0285, stroke_fraction(1.198, PLATE_SEATED, stroke))
+		backplate.set_instance_transform(i, Transform3D(axis, center))
+	for i: int in 2:
+		var side: int = BANKS[i]
+		var orientation := Basis(Vector3.BACK, PI if side < 0 else 0.0)
+		cranks[i].position = Vector3(side * x, 0, crank_z)
+		idlers[i].position = Vector3(0, side * y, pump_z)
+		beds[2 * i].transform = Transform3D(orientation, cranks[i].position)
+		beds[2 * i + 1].transform = Transform3D(orientation * Basis(Vector3.BACK, PI * 0.5), idlers[i].position)
+		var valve := Vector3(0, side * (pump_face - Parts.PUMP_FACE), pump_z)
+		valves.set_instance_transform(i, Transform3D(orientation, valve))
+		for j: int in 2:
+			var slot := i * 2 + j
+			var hand: int = BANKS[j]
+			var way := Basis(Vector3.BACK, PI if hand < 0 else 0.0)
+			var mid := lerpf(0.667, Parts.ROD_LENGTH, reach)
+			ways[slot].transform = Transform3D(way, Vector3(side * guide_x, hand * mid, crank_z - 0.204 * (1.0 - unfolding)))
+			heads.set_instance_transform(slot, Transform3D(way, Vector3(side * guide_x, hand * cylinder_seat, crank_z)))
+			var port := Vector3(side * (guide_x - 0.445), hand * (cylinder_seat + 0.083), crank_z + 0.446)
+			ports.set_instance_transform(slot, Transform3D(orientation, port))
+			var plug := Vector3(side * (1.094 + joint * 0.052), hand * (pump_face + 0.233), pump_z + 0.446)
+			ferrules.set_instance_transform(slot, Transform3D(orientation, plug))
+	pass
+
+
+## A two-link toggle shortens the distance from the journal to the wrist.
+## Its knee is the outward intersection of two circles of equal radius.
+## The two halves straighten before power is applied.
+func pose_toggle(slot: int, pin: Vector3) -> void:
+	var bank: int = BANKS[slot >> 1]
+	var side: int = BANKS[slot % 2]
+	var dx := guide_x * bank - pin.x
+	var length := Parts.ROD_LENGTH * cos(fold)
+	var dy := side * sqrt(maxf(0.0, length * length - dx * dx))
+	var chord := Vector3(dx, dy, 0.0)
+	var knee := pin + (chord + Vector3(dy, -dx, 0) * tan(fold) * bank * side) * 0.5
+	var wrist := pin + chord
+	var bottom := atan2(pin.x - knee.x, knee.y - pin.y)
+	var top := atan2(knee.x - wrist.x, wrist.y - knee.y)
+	rods[slot].transform = Transform3D(Basis(Vector3.BACK, bottom), pin)
+	toggles[slot].transform = Transform3D(Basis(Vector3.BACK, top), knee)
+	knuckles.set_instance_transform(slot, Transform3D(rods[slot].basis, knee))
+	pistons[slot].position = wrist
+	var base := wrist + Vector3.UP * (0.21 * side)
+	springs[slot].position = base
+	springs[slot].scale.y = cylinder_seat - absf(base.y)
+	var length_out := clampf(cylinder_seat - absf(wrist.y) + 0.04, 0.772, Parts.PISTON_END)
+	var sleeve_origin := wrist + Vector3.UP * (side * (length_out - Parts.RAM_SLEEVE))
+	thimbles.set_instance_transform(slot, Transform3D(pistons[slot].basis, sleeve_origin))
+	pass
+
+
 func drive(input: float) -> void:
 	angle = input
 	socket.rotation.z = input
 	for i: int in 2:
 		var spin := driven_angle(input, Parts.CRANK, 0.0) + i * PI
+		# Parking after one revolution leaves a 24-tooth crank half a
+		# turn from its storage position. Re-index only once disengaged.
+		if index_return > 0.0 and roundi(input / TAU) % 2 != 0:
+			spin += PI * index_return
 		cranks[i].rotation.z = spin
 		var aux := driven_angle(input, Parts.IDLER, PI * 0.5) + i * PI
 		idlers[i].rotation.z = aux
@@ -186,21 +377,13 @@ func drive(input: float) -> void:
 		var dx := Parts.THROW * cos(spin)
 		var dy := Parts.THROW * sin(spin)
 		var x := cranks[i].position.x
-		var pin := Vector3(x + dx, dy, Parts.PIN_HEIGHT)
-		# The two solutions of the rod-length constraint lie on opposite
-		# sides of the pin. The crossheads may only travel along their guides.
+		var pin := Vector3(x + dx, dy, cranks[i].position.z + Parts.PIN_HEIGHT)
 		for j: int in 2:
-			var slot := i * 2 + j
-			var side := j * 2 - 1
-			position_link(rods[slot], pistons[slot], pin, x, side, Parts.ROD_LENGTH)
-			var wrist := pistons[slot].position
-			var base := wrist.y + 0.21 * side
-			springs[slot].position = Vector3(x, base, Parts.PIN_HEIGHT)
-			springs[slot].scale.y = Parts.SEAT - absf(base)
+			pose_toggle(i * 2 + j, pin)
 		# No slip on either race. The inner race is fixed to the crank
 		# and the outer follows the rod pointing up (no angle wrap).
 		var big_end := rods[2 * i + 1].rotation.z
-		journals[i].position = Vector3(pin.x, pin.y, Parts.JOURNAL_HEIGHT)
+		journals[i].position = Vector3(pin.x, pin.y, cranks[i].position.z + Parts.JOURNAL_HEIGHT)
 		journals[i].rotation.z = (spin * Parts.JOURNAL_INNER + big_end * Parts.JOURNAL_OUTER) / (2.0 * Parts.JOURNAL_PITCH)
 	pass
 
@@ -232,19 +415,26 @@ func extend_guides() -> void:
 				vanes.set_instance_transform(index * Parts.VANES + k, seat * Transform3D(lift, pivot))
 	for i: int in slides.size():
 		var axis := (i >> 1) % 2
-		var length := pitch[axis] - 0.94
+		var reach := (pitch[axis] - 0.94) * 0.5
 		var travel := Parts.SLIDE_TRAVEL * (pitch[axis] - 1.0) / SPAN
 		var lead := Basis(Vector3.UP, -TAU * travel / Parts.SCREW_PITCH)
 		var orientation := Basis(Vector3.BACK, float(i >> 1) * PI * 0.5)
 		var middle := Vector3(pitch[axis] * (-0.5 if i % 2 == 0 else 0.5), pitch[1 - axis], 0.56 + extension)
-		var size := Vector3(length / (Parts.EXTENT - 0.94), 1.0, 1.0)
-		slides[i].transform = Transform3D(orientation * Basis.from_scale(size), orientation * middle)
+		slides[i].transform = Transform3D(orientation, orientation * middle)
+		var foot := Vector3(signf(middle.x) * maxf(0.714, absf(middle.x)), middle.y, 0.0)
+		saddles.set_instance_transform(i, Transform3D(orientation, orientation * foot))
+		var rear := Vector3(middle.x, middle.y, -1.0 - extension)
+		tie_sleeves.set_instance_transform(i, Transform3D(orientation, orientation * rear))
 		var shaft := orientation * Basis(Vector3.BACK, -PI * 0.5) * lead
 		screws[i].transform = Transform3D(shaft, orientation * (middle + Vector3.BACK * 0.275))
 		if axis == 0:
 			var seat := Vector3(middle.x, middle.y, Parts.STAY_PLANE + extension)
 			extend_stay((i >> 2) * 2 + i % 2, Transform3D(orientation, orientation * seat))
 		for j: int in 2:
+			var end := maxf(0.0, reach - Parts.SHOE_HALF) * (j * 2 - 1)
+			var channel := middle + Vector3(end, 0, 0)
+			shoes.set_instance_transform(2 * i + j, Transform3D(orientation, orientation * channel))
+			tie_bars[j].set_instance_transform(i, Transform3D(orientation, orientation * (rear + Vector3.RIGHT * end)))
 			var x := (0.239 + travel) * (j * 2 - 1)
 			var basis_2d := orientation * Basis(Vector3.BACK, PI if j == 0 else 0.0)
 			bushings[2 * i + j].transform = Transform3D(basis_2d, orientation * (middle + Vector3.RIGHT * x))
@@ -263,6 +453,7 @@ func extend_guides() -> void:
 func extend_shields(stroke: float) -> void:
 	const STOP := 1.586
 	var draw := Vector2(stroke_fraction(0.974, STOP, stroke), stroke_fraction(0.92, 1.495, stroke))
+	guard_opening = draw.x
 	var span := (pitch - Vector2.ONE * (0.5 * Parts.CUBIE_SIZE + Parts.THROAT)).max(Vector2.ZERO)
 	shield_travel = (span + Vector2.ONE * 0.061) * draw
 	var show_leaves := stroke < STOP
@@ -375,6 +566,12 @@ func sample(seconds: float, pieces: Array[MeshInstance3D], coordinates: Dictiona
 	# Peak reaction torque is halfway through the acceleration ramp.
 	reaction = signf(seconds - DURATION * 0.5) * 4.0 * ramp * (1.0 - ramp)
 	visible = extension > 0.0001
+	# A single virtual camera is valid only after all four panels have
+	# reached the same plane. Let the reflection fade as the jaws release.
+	var weight := smoothstep(PLATE_SEATED, ENGAGED, stroke)
+	if reflectivity != weight:
+		reflectivity = weight
+		silvering.set_shader_parameter("exposed", reflectivity)
 	if not visible:
 		if spindle != null:
 			spindle.basis = mount
@@ -392,18 +589,15 @@ func sample(seconds: float, pieces: Array[MeshInstance3D], coordinates: Dictiona
 				mount = spindle.basis
 			piece.position.z += 0.13 * smoothstep(0.16, 0.63, stroke) - 0.62 * stroke_fraction(1.375, 1.79, stroke)
 	if not visible:
+		packed_stroke = -1.0
 		return
-	# The telescoping backing spans the housing independently. Keep the
-	# gear train uniform so that every pitch circle stays round.
-	# The guides are stationary throughout the two drive revolutions.
-	# Avoid uploading their transforms again on every crank sample.
+	# The steel plates and carriages are stationary through both
+	# revolutions. Do not resubmit the guide instances during cruise.
 	if pitch != last_pitch or extension != last_extension:
-		var size := (pitch - Vector2.ONE * 0.47) / (Parts.EXTENT - 0.47)
-		var reach := minf(size.x, size.y)
-		backplate.scale = Vector3(size.x, size.y, 0.68 + spread * 0.32)
-		stage.scale = Vector3(reach, reach, backplate.scale.z)
 		extend_guides()
-	if stroke < ENGAGED or pitch != last_pitch or extension != last_extension:
+	if packed_stroke != minf(stroke, ENGAGED):
+		packed_stroke = minf(stroke, ENGAGED)
+		pack_train(stroke)
 		extend_shields(stroke)
 	var release := 1.0 - stroke_fraction(1.66, 1.845, stroke)
 	scroll.rotation.z = (release - 0.5) * Parts.SCROLL_ARC

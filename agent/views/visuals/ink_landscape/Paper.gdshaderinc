@@ -9,6 +9,13 @@ float grain(vec2 pixel) {
 	return fract((p.x + p.y) * p.z);
 }
 
+// The light reply and dark user bubble both differ from the canvas by as
+// few as five 8-bit levels. Allow one level for framebuffer rounding.
+float paper_coverage(vec3 pixel) {
+	vec3 change = abs(pixel - paper_colour);
+	return smoothstep(0.005, 0.018, max(change.r, max(change.g, change.b)));
+}
+
 // Give the gaps within glyphs and between lines some of the same protection
 // as the strokes. The picture can retain the full ink range on empty paper.
 float clear_paper(vec2 uv) {
@@ -23,10 +30,7 @@ float clear_paper(vec2 uv) {
 	float text = max(smoothstep(0.18, 0.40, detail), smoothstep(0.018, 0.11, edge));
 	float band = abs(dot(line - pixel, weights));
 	float region = abs(dot(base - pixel, weights));
-	vec3 change = abs(pixel - paper_colour);
-	float surface = max(change.r, max(change.g, change.b));
-	// The white chat bubble is only five 8-bit steps above the light canvas.
-	float panel = smoothstep(0.005, night ? 0.045 : 0.022, surface);
-	return (1.0 - 0.63 * panel) * (1.0 - text) * (1.0 - 0.80 * smoothstep(0.009, 0.075, band))
+	float panel = paper_coverage(pixel);
+	return (1.0 - 0.835 * panel) * (1.0 - text) * (1.0 - 0.80 * smoothstep(0.009, 0.075, band))
 		* (1.0 - 0.56 * smoothstep(0.010, 0.074, region));
 }

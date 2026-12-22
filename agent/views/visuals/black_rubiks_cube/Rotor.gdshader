@@ -5,7 +5,7 @@ render_mode unshaded;
 varying float height;
 
 void vertex() {
-	height = abs(VERTEX.y);
+	height = abs(UV.y - 0.5);
 }
 
 void fragment() {

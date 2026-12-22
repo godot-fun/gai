@@ -11,6 +11,14 @@ const LEAVES := [
 	Vector2(0.785, 0.43), Vector2(0.339, 0.111), Vector2(0.635, 0.319), Vector2(0.211, 0.19),
 	Vector2(0.345, 0.231), Vector2(0.607, 0.171), Vector2(0.748, 0.267), Vector2(0.081, 0.041),
 ]
+const PEACH := [
+	Vector2(0.14, 0.18), Vector2(0.42, 0.37), Vector2(0.63, 0.61), Vector2(0.17, 0.763),
+	Vector2(0.203, 0.902), Vector2(0.788, 0.519), Vector2(0.235, 0.573), Vector2(0.053, 0.287),
+]
+const PLUM := [
+	Vector2(0.252, 0.27), Vector2(0.46, 0.19), Vector2(0.32, 0.29), Vector2(0.618, 0.241),
+	Vector2(0.67, 0.6), Vector2(0.116, 0.43), Vector2(0.782, 0.566), Vector2(0.515, 0.748),
+]
 const MAPLE := [
 	Vector2(0, 3), Vector2(-4, 2), Vector2(-3, 0.6), Vector2(-7, -2), Vector2(-2, -1.5),
 	Vector2(-3, -5), Vector2(-1, -3.2), Vector2(0, -8), Vector2(1.5, -2.7), Vector2(4, -5),
@@ -26,7 +34,7 @@ static var splash: ImageTexture
 var current_page: InkPage
 var last_page: InkPage
 var passage := 1.0
-var wind := 0.0
+var clock := 0.0
 var extent := Vector2.ONE
 var unit := 1.0
 var night := false
@@ -34,11 +42,10 @@ var outgoing := false
 var time := 0.0
 
 
-func advance(page: InkPage, previous: InkPage, progress: float, air: float, opacity: float) -> void:
+func advance(page: InkPage, previous: InkPage, progress: float, opacity: float) -> void:
 	current_page = page
 	last_page = previous
 	passage = progress
-	wind = air
 	self_modulate.a = opacity
 	visible = opacity > 0.003 and page.size.x >= 200 and page.size.y >= 150
 	if visible:
@@ -55,14 +62,17 @@ func _draw() -> void:
 		draw_season(last_page)
 	outgoing = false
 	draw_season(current_page)
+	if is_instance_valid(last_page):
+		draw_passage()
 	pass
 
 
 func draw_season(page: InkPage) -> void:
 	time = page.age
+	clock = page.clock
 	match page.season:
 		InkPage.SPRING:
-			draw_rain()
+			draw_rain(page)
 			draw_leaves(page, true)
 			draw_swallows()
 		InkPage.SUMMER:
@@ -73,24 +83,49 @@ func draw_season(page: InkPage) -> void:
 		InkPage.AUTUMN:
 			draw_leaves(page, false)
 		InkPage.WINTER:
-			draw_snow()
+			draw_snow(page)
+		InkPage.BAMBOO:
+			draw_rain(page)
+		InkPage.LOTUS:
+			if night:
+				draw_fireflies()
+			draw_dragonfly()
+		InkPage.PLUM:
+			draw_snow(page)
+			draw_leaves(page, true)
+		InkPage.MOON_RIVER:
+			draw_leaves(page, true)
+		InkPage.TEMPLE:
+			if night:
+				draw_fireflies()
+		InkPage.SHU:
+			if page.weather.z > 0.1:
+				draw_rain(page)
 	draw_set_transform(Vector2.ZERO)
 	pass
 
 
-## Keep weather with its bank during the right-to-left passage.
-func strength(x: float) -> float:
+## Keep weather with its bank through the passing mist.
+func strength(x: float, y: float = 0.5) -> float:
 	if passage >= 1.0:
 		return 1.0
-	var reveal := smoothstep(-0.12, 0.12, x - 1.37 + 1.74 * passage)
+	var distance := 1.0 - x
+	if is_instance_valid(current_page):
+		distance = current_page.distance_across(Vector2(x, y), extent.aspect())
+	var reveal := smoothstep(-0.12, 0.12, 1.74 * passage - 0.37 - distance)
 	return 1.0 - reveal if outgoing else reveal
 
 
-func draw_rain() -> void:
+func draw_rain(page: InkPage) -> void:
 	if splash == null:
 		splash = splash_tip()
 	var colour := Color("ccdde0") if night else Color("4c7079")
-	var breeze := 0.137 + 0.046 * sin(0.81 * wind)
+	var breeze := 0.081 + 0.132 * page.breeze
+	var density := 0.10 + 0.83 * page.weather.z
+	if page.season == InkPage.BAMBOO:
+		density += 0.33
+	elif page.season == InkPage.SHU:
+		density = 0.65 * smoothstep(0.12, 1.0, page.weather.z)
 	var count := clampi(roundi(90 * extent.aspect()), 76, 224)
 	var angle := atan(breeze)
 	var direction := Vector2(-breeze, 1.0)
@@ -103,7 +138,7 @@ func draw_rain() -> void:
 		var u := fposmod(time / run + i * 0.239, 1.0)
 		var x := fposmod(i * 0.61803 + cycle * 0.371, 1.0)
 		var landing := Vector2(x, 0.768 + 0.216 * depth) * extent
-		var alpha := strength(x) * (0.091 + 0.155 * depth)
+		var alpha := strength(x, landing.y / extent.y) * (0.091 + 0.155 * depth) * density
 		if alpha < 0.006:
 			continue
 		if u < 0.78:
@@ -111,7 +146,7 @@ func draw_rain() -> void:
 			var brush := Vector2(maxf(1.2, unit * (0.75 + 0.6 * depth)), (9.6 + 15.1 * depth) * unit)
 			var origin := drop.rotated(-angle) - brush * Vector2(0.5, 1.0)
 			draw_texture_rect(dot, Rect2(origin, brush), false, Color(colour, alpha))
-		elif x > 0.23 or landing.y > 0.91 * extent.y:
+		elif page.season == InkPage.SPRING and (x > 0.23 or landing.y > 0.91 * extent.y):
 			var age := (u - 0.78) / 0.22
 			strikes.append(Vector4(landing.x, landing.y, 1.0 + age * (4.5 + 6.8 * depth), alpha * (1.0 - age) * 1.75))
 	draw_set_transform(Vector2.ZERO)
@@ -144,7 +179,7 @@ func draw_swallows() -> void:
 		var t := time - 0.91 * i
 		var x := 0.91 - fposmod(0.085 + t * 0.084, 1.06)
 		var y := 0.435 + 0.055 * sin(t * 0.99 - 1.3) - 0.038 * i + 0.043 * sin(t * 0.57)
-		var alpha := strength(x) * smoothstep(0.08, 0.315, x) * (1.0 - smoothstep(0.65, 0.865, x))
+		var alpha := strength(x, y) * smoothstep(0.08, 0.315, x) * (1.0 - smoothstep(0.65, 0.865, x))
 		if alpha < 0.01:
 			continue
 		var flutter := smoothstep(-0.37, 0.52, cos(3.24 * t + i))
@@ -160,12 +195,7 @@ func draw_swallows() -> void:
 			var elbow := Vector2(-1.6 + side * 2.7, -9.1 * beat + side * 10.7 - 3.8)
 			var wing := Color(ink, ink.a * (0.84 - 0.16 * side))
 			var root := Vector2(-1.1, -0.48)
-			var point := root
-			for j in range(1, 9):
-				var r := j * 0.125
-				var end := root.lerp(elbow, r).lerp(elbow.lerp(tip, r), r)
-				draw_line(point, end, wing, 4.32 * (1.0 - r) + 0.45, true)
-				point = end
+			stroke(root, elbow, tip, 3.73, wing, 0.94)
 			var tail := Vector2(15.5 + 1.6 * side, 0.48 + (3.4 + 1.3 * bank) * side)
 			draw_colored_polygon(PackedVector2Array([Vector2(0.8, -1.44), Vector2(2, 1.22), tail]), ink)
 			draw_line(Vector2(3, 0.3), tail, ink, 0.52, true)
@@ -176,16 +206,18 @@ func draw_swallows() -> void:
 	pass
 
 
-func draw_snow() -> void:
+func draw_snow(page: InkPage) -> void:
 	var count := clampi(roundi(121 * extent.aspect()), 104, 310)
 	for i in range(count):
 		var depth := fposmod((i + 1) * 0.41421356, 1.0)
 		var turn := i * 2.27 + time * (0.83 + 0.44 * depth)
 		var y := fposmod(i * 0.73205 + time * (0.041 + 0.092 * depth), 1.08) - 0.04
-		var swing := (0.014 + 0.018 * depth) * sin(turn) + 0.024 * sin(wind * 0.58 + 5.0 * y)
-		var drift := (swing + time * (0.018 + 0.021 * depth)) * extent.y / extent.x
+		var air := InkPage.Breeze.at(clock, Vector2(fposmod(i * 0.61803399, 1.0), y))
+		var swing := (0.014 + 0.018 * depth) * sin(turn) - 0.037 * air
+		var drift := (swing - time * (0.014 + 0.02 * depth)) * extent.y / extent.x
 		var x := fposmod(i * 0.61803399 + drift, 1.08) - 0.04
-		var alpha := strength(x) * (0.33 + 0.39 * depth) * (0.88 + 0.12 * sin(1.4 * turn))
+		var alpha := strength(x, y) * (0.33 + 0.39 * depth) * (0.88 + 0.12 * sin(1.4 * turn))
+		alpha *= (0.61 + 0.47 * page.weather.z) * (0.71 if page.season == InkPage.PLUM else 1.0)
 		if alpha < 0.01:
 			continue
 		var p := Vector2(x, y) * extent
@@ -202,10 +234,10 @@ static func landing_time(index: int, blossom: bool) -> float:
 	return (2.82 if blossom else 4.81) + 1.24 * fposmod(index * 0.4142, 1.0)
 
 
-static func leaf_path(start: Vector2, finish: Vector2, index: int, progress: float, aspect: float) -> Vector2:
+static func leaf_path(start: Vector2, finish: Vector2, index: int, progress: float, aspect: float, gust: float = 0.0) -> Vector2:
 	var t := clampf(progress, 0.0, 1.0)
 	var eased := t * t * (1.72 - 0.72 * t)
-	var flutter := sin(PI * t) * sin(t * 11.8 + index * 2.31) * 0.043
+	var flutter := sin(PI * t) * (sin(t * 11.8 + index * 2.31) * 0.043 - 0.071 * gust)
 	var point := start.lerp(finish, eased) + Vector2(flutter / aspect, flutter * 0.24)
 	if progress > 1.0:
 		var drift := progress - 1.0
@@ -215,21 +247,30 @@ static func leaf_path(start: Vector2, finish: Vector2, index: int, progress: flo
 
 func draw_leaves(page: InkPage, blossom: bool) -> void:
 	var shape := PackedVector2Array(BLOSSOM if blossom else MAPLE)
-	for i in range(LEAVES.size()):
-		var root: Vector2 = PETALS[i] if blossom else LEAVES[i]
+	var sources: Array = PETALS if blossom else LEAVES
+	if page.season == InkPage.MOON_RIVER:
+		sources = PEACH
+	elif page.season == InkPage.PLUM:
+		sources = PLUM
+	for i in range(sources.size()):
+		var root: Vector2 = sources[i]
 		var start := page.twig(root)
 		var duration := landing_time(i, blossom)
 		var period := duration + 3.6
 		var age := fposmod(time + i * 0.618034 * period, period)
 		var u := fposmod(i * 0.75491, 1.0)
-		var target_x := start.x + (0.078 + 0.225 * u) * (1.0 if blossom else -1.0)
+		var right := blossom and page.season != InkPage.PLUM
+		var target_x := start.x + (0.078 + 0.225 * u) * (1.0 if right else -1.0)
 		var landing := Vector2(clampf(target_x, 0.218, 0.803), 0.843 + 0.11 * fposmod(i * 0.56984, 1.0))
-		var p := leaf_path(start, landing, i, age / duration, extent.aspect())
-		var alpha := strength(p.x) * smoothstep(0.0, 0.43, age) * (1.0 - smoothstep(duration + 1.4, period, age))
+		var gust := InkPage.Breeze.at(clock, start.lerp(landing, minf(1.0, age / duration)))
+		var p := leaf_path(start, landing, i, age / duration, extent.aspect(), gust)
+		var alpha := strength(p.x, p.y) * smoothstep(0.0, 0.43, age) * (1.0 - smoothstep(duration + 1.4, period, age))
 		if alpha < 0.01:
 			continue
 		var colour := Color("db6654").lerp(Color("f2bbaf"), u) if blossom else Color("9d2818").lerp(Color("e77625"), u)
-		var turn := i * 5.7 + minf(age, duration) * (2.13 + 0.84 * u)
+		if page.season == InkPage.PLUM:
+			colour = Color("bc1511").lerp(Color("fa4940"), u)
+		var turn := i * 5.7 + 0.53 * gust + minf(age, duration) * (2.13 + 0.84 * u)
 		var soak := smoothstep(duration - 0.12, duration + 0.32, age)
 		var angle := lerpf(0.42 + 1.32 * sin(turn), 0.028 * sin(age * 2.3), soak)
 		var aspect := lerpf(0.29 + 0.70 * absf(sin(turn * 1.65)), 1.0, soak)
@@ -259,7 +300,7 @@ func draw_fireflies() -> void:
 		var phase := time * (1.08 + 0.21 * cos(i * 1.27)) + i * 4.3
 		var x := 0.037 + 0.293 * fposmod(i * 0.6253, 1.0) + 0.018 * sin(0.57 * phase)
 		var y := 0.63 + 0.225 * fposmod(i * 0.392, 1.0) + 0.026 * sin(phase * 0.81)
-		var glow := strength(x) * smoothstep(-0.11, 0.98, sin(phase + 0.26 * cos(phase)))
+		var glow := strength(x, y) * smoothstep(-0.11, 0.98, sin(phase + 0.26 * cos(phase)))
 		if glow > 0.01:
 			var point := Vector2(x, y) * extent
 			for j in range(1, 4):
@@ -276,7 +317,7 @@ func draw_dragonfly() -> void:
 	var dive := 0.5 + 0.5 * cos(TAU * age / PERIOD)
 	var x := dragonfly_x(time)
 	var y := 0.772 + 0.072 * dive + (1.0 - dive) * 0.015 * cos(time * 3.26)
-	var alpha := strength(x)
+	var alpha := strength(x, y)
 	var point := Vector2(x, y) * extent
 	draw_set_transform(point, -0.22 + cos(time) * 0.14, Vector2.ONE * unit)
 	draw_line(Vector2(-6.7, 0), Vector2(4.5, 0), Color("932814", 0.79 * alpha), 0.92, true)
@@ -294,4 +335,42 @@ func draw_dragonfly() -> void:
 
 
 func dragonfly_x(t: float) -> float:
-	return 0.351 + 0.054 * sin(t * 1.07) + 0.045 * sin(t * 0.358)
+	var center := 0.572 if current_page.season == InkPage.LOTUS else 0.351
+	return center + 0.054 * sin(t * 1.07) + 0.045 * sin(t * 0.358)
+
+
+## Once, between summer and autumn, a close maple leaf beats the mist to
+## the water. On leaving a snowy landscape the first petals ride the updraft.
+func draw_passage() -> void:
+	if current_page.season == InkPage.AUTUMN:
+		var flight := minf(1.0, passage / 0.77)
+		var bend := sin(PI * flight) * 0.074 * cos(10.8 * flight)
+		var x := 0.964 - 0.52 * flight + bend
+		var y := lerpf(-0.03, 0.821, pow(flight, 1.26))
+		var soak := smoothstep(0.735, 0.78, passage)
+		var angle := lerpf(1.71 * sin(flight * 13.31), 0.083, soak)
+		var width := 0.47 + 0.58 * absf(sin(14.5 * flight + 0.46))
+		var tilt := Vector2(width, 1.0 - 0.74 * soak)
+		var alpha := smoothstep(0.0, 0.16, passage) * (1.0 - smoothstep(0.83, 1.0, passage))
+		draw_set_transform(Vector2(x, y) * extent, angle, tilt * unit * (1.15 + 1.07 * sin(flight * PI)))
+		draw_colored_polygon(PackedVector2Array(MAPLE), Color("bc3819", alpha))
+		stroke(Vector2(0.16, 6.05), Vector2(0, 0), Vector2(0, -6.63), 0.83, Color("601a11", alpha))
+		for side: float in [-1.0, 1.0]:
+			stroke(Vector2.ZERO, Vector2(side * 2.08, -1.79), Vector2(side * 5.46, -2.26), 0.58, Color("ffb048", alpha))
+		draw_set_transform(Vector2.ZERO)
+		if passage > 0.77:
+			var wake := (passage - 0.77) / 0.23
+			draw_ring(Vector2(x, y) * extent, 1.8 + 33.0 * wake, Color("a86430", 0.59 * (1.0 - wake)))
+	elif last_page.season == InkPage.WINTER or last_page.season == InkPage.PLUM:
+		for i in range(11):
+			var age := clampf(passage * 1.61 - 0.53 * fposmod(i * 0.353, 1.0), 0.0, 1.0)
+			var alpha := sin(PI * age)
+			if alpha < 0.01:
+				continue
+			var x := fposmod(i * 0.7548, 1.0) - 0.18 * age + 0.09 * sin(i + 4.13 * age)
+			var y := 0.99 - 0.66 * age - 0.28 * fposmod(i * 0.616, 1.0)
+			var turn := i * 3.45 + 5.7 * age
+			draw_set_transform(Vector2(x, y) * extent, turn, unit * Vector2(0.3 + absf(sin(turn)), 1.0))
+			draw_colored_polygon(PackedVector2Array(BLOSSOM), Color("e8877e", 0.81 * alpha))
+		draw_set_transform(Vector2.ZERO)
+	pass

@@ -29,7 +29,7 @@ vec4 hearth_smoke(vec4 ground, vec2 uv, float age) {
 	float rise = (0.439 - uv.y) / 0.439;
 	float phase = wind * 0.81 - rise * 8.9;
 	float eddy = noise(vec2(phase * 0.46, rise * 1.7 + 18.2)) - 0.5;
-	float center = 0.722 - 0.155 * rise * rise + rise * (0.038 * sin(phase) + 0.098 * eddy);
+	float center = 0.722 - (0.098 + 0.134 * breeze(vec2(0.87, 0.31))) * rise * rise + rise * (0.038 * sin(phase) + 0.098 * eddy);
 	float width = 0.0017 + rise * (0.034 + 0.033 * rise);
 	float side = (uv.x - center) / width;
 	if (abs(side) > 2.4) {
@@ -105,7 +105,7 @@ vec4 moonlit_paper(vec4 ground, vec2 uv, float age) {
 	}
 	vec2 p = uv * vec2(1536.0, 1024.0);
 	p.y += (noise(p * 0.047) - 0.5) * 9.0;
-	float light = season == WINTER ? snow_bank(p) : village(p);
+	float light = season == WINTER || season == PLUM ? snow_bank(p) : village(p);
 	return glaze(ground, vec3(0.77, 0.852, 0.871), light * smoothstep(0.0, 0.58, age));
 }
 
@@ -139,7 +139,7 @@ vec4 lamplight(vec4 ground, vec2 uv, float age) {
 		flame = 0.74 * (1.0 - smoothstep(2.0, 5.1, length(bay * vec2(1.27, 0.79))));
 		flame += 0.52 * (1.0 - smoothstep(1.4, 4.0, length((p - vec2(61.0, 42.0)) * vec2(0.66, 1.16))));
 		flame += 0.22 * (1.0 - smoothstep(0.0, 18.0, length(bay)));
-	} else if (season == AUTUMN) {
+	} else if (season == AUTUMN || season == MOON_RIVER) {
 		if (p.y > 120.0 && p.y < 405.0) {
 			float window_y = 146.5 + 46.4 * floor((p.y - 124.0) / 46.4);
 			vec2 door = (p - vec2(1028.0, window_y)) * vec2(1.0, 0.73);

@@ -4,7 +4,7 @@ render_mode unshaded;
 // An inner vertex follows the intersection of two adjacent tangent lines.
 // UV2 holds the radial direction of the fixed pin on the same edge.
 uniform vec2 corner;
-uniform vec2 light_shift;
+#include "res://agent/views/visuals/black_rubiks_cube/StudioRig.gdshaderinc"
 uniform float pivot_radius;
 uniform float pitch;
 varying vec2 point;
@@ -60,5 +60,8 @@ void fragment() {
 	metal *= 1.0 - 0.72 * smoothstep(0.106, 0.14, r);
 	vec3 bevel = mix(vec3(0.41, 0.246, 0.105), vec3(1., 0.83, 0.52), sheen);
 	vec3 face = mix(metal, bevel, 1.0 - smoothstep(0.0013, 0.0032 + aa, stop));
+	vec3 world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 panel = studio_return(reflect(-VIEW, n), world, 0.51, vec3(0.0));
+	face += panel * (0.074 + 0.136 * bevel);
 	ALBEDO = mix(face, vec3(0.074, 0.06, 0.051) + bevel * 0.22 * lobe, wall);
 }

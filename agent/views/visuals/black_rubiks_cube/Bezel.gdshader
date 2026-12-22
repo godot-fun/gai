@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode unshaded;
 
 uniform float shaft_angle;
-uniform vec2 light_shift;
+#include "res://agent/views/visuals/black_rubiks_cube/StudioRig.gdshaderinc"
 uniform float carrier;
 uniform float axle;
 uniform float pitch;
@@ -92,5 +92,7 @@ void fragment() {
 		metal = mix(metal, bed, smoothstep(0.168 - aa, 0.17 + aa, r));
 		metal += copper * (0.53 + 0.58 * light) * band(r, 0.139, 0.145, aa);
 	}
-	ALBEDO = metal;
+	vec3 world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 panel = studio_return(reflect(-VIEW, n), world, 0.32, vec3(0.0));
+	ALBEDO = metal * 0.953 + panel * (metal * 0.29 + 0.081);
 }

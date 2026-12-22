@@ -4,6 +4,12 @@ extends VisualEffect
 ## A handscroll on the desktop. The three ink plates share a single pass with
 ## the water and sky. Figures are drawn separately with the same text mask.
 const FishingBoat := preload("FishingBoat.gd")
+const Detail := preload("Detail.gd")
+const Travellers := preload("Travellers.gd")
+const Caravan := preload("Caravan.gd")
+const Foliage := preload("Foliage.gd")
+const Pond := preload("Pond.gd")
+const BirdLife := preload("BirdLife.gd")
 const SeasonAir := preload("SeasonAir.gd")
 const InkPage := preload("InkPage.gd")
 const BRUSH := preload("Brush.gdshader")
@@ -51,17 +57,20 @@ var wash: ShaderMaterial:
 		return scroll.wash
 
 var start_season := -1
+var day_length := InkPage.SECONDS
 var requested_season := -1
 var loading_page := false
 var passage := 1.0
 var boat: FishingBoat
 var air: SeasonAir
+var details: Array[Detail] = []
 var brush := ShaderMaterial.new()
 var birds: Array[BirdState] = []
 var bird_serial := 0
 var elapsed := 0.0
 var spread := 0.0
 var wind := 0.0
+var variant := 0.0
 var current := 0.0
 var reasoning_ink := 0.0
 var reply_ink := 0.0
@@ -89,6 +98,9 @@ func _ready() -> void:
 	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	boat = FishingBoat.new()
 	add_child(boat)
+	details.assign([BirdLife.new(), Pond.new(), Foliage.new(), Caravan.new(), Travellers.new()])
+	for detail: Detail in details:
+		add_child(detail)
 	air = SeasonAir.new()
 	add_child(air)
 	on_theme_changed()
@@ -128,7 +140,13 @@ func open_season(index: int) -> void:
 		scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		passage = 0.0
 		wash.set_shader_parameter("impression", 0.0)
+	scroll.variant = variant
+	scroll.day_length = day_length
 	scroll.paint(index, plates)
+	if departing != null:
+		var seam := scroll.choose_seam(departing.season)
+		scroll.set_seam(seam)
+		departing.set_seam(seam)
 	paint_frame(scroll)
 	set_landscape_alpha(exit_alpha)
 	pass
@@ -154,7 +172,7 @@ func advance_scroll(delta: float) -> void:
 
 func paint_frame(page: InkPage) -> void:
 	page.wash.set_shader_parameter("spread", spread)
-	page.wash.set_shader_parameter("wind", wind)
+	page.read_air(wind)
 	page.wash.set_shader_parameter("current", current)
 	page.wash.set_shader_parameter("wet", wet)
 	page.wash.set_shader_parameter("front", Vector3.ONE - fresh)
@@ -191,8 +209,11 @@ func fade_out_seconds() -> float:
 	return 0.15
 
 
-func on_agent_start(_session_id: int) -> void:
+func on_agent_start(session_id: int) -> void:
 	run_serial += 1
+	if run_serial == 1:
+		variant = float(posmod((posmod(session_id, 997) - 1) * 617, 997)) / 997.0
+		scroll.variant = variant
 	completing = false
 	signed_scroll = false
 	set_impression(0.0)
@@ -242,6 +263,8 @@ func set_landscape_alpha(value: float) -> void:
 	self_modulate.a = exit_alpha
 	if boat != null:
 		boat.self_modulate.a = boat_opacity()
+	for detail: Detail in details:
+		detail.self_modulate.a = boat_opacity()
 	if air != null:
 		air.self_modulate.a = smoothstep(1.05, 2.32, spread) * exit_alpha
 	pass
@@ -265,7 +288,8 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 	pass
 
 
-## The reply touches down in the open channel between the two shores.
+## A reply leaves one finite disturbance. On land the same pulse reaches
+## the lantern, the bell tower, the distant gate or the sand below the wall.
 func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
 	var x := fposmod(turn_serial * 0.618034, 1.0)
 	drop = Vector3(lerpf(0.35, 0.70, x), 0.864 + 0.039 * sin(turn_serial * 1.73), 0.0)
@@ -304,8 +328,10 @@ func update_figures() -> void:
 	if boat != null:
 		var page := departing if departing != null and passage < 0.5 else scroll
 		boat.drift(size, current, boat_opacity(), page)
+		for detail: Detail in details:
+			detail.follow(page, boat_opacity())
 	if air != null:
-		air.advance(scroll, departing, passage, wind, smoothstep(1.05, 2.32, spread) * exit_alpha)
+		air.advance(scroll, departing, passage, smoothstep(1.05, 2.32, spread) * exit_alpha)
 	pass
 
 
@@ -467,7 +493,6 @@ static func bird_flight_position(bird: BirdState) -> Vector2:
 	var tangent := forward * cos(bird.orbit) + across * sin(bird.orbit)
 	var glide := bird_departure_offset(tangent, bird.departure, bird.result == BirdResult.ERROR)
 	return bird.target + arc * 0.095 + glide
-
 
 func draw_tool_bird(bird: BirdState, unit: float, ink: Color) -> void:
 	var uv := bird_flight_position(bird)

@@ -46,18 +46,31 @@ vec3 surface_current(vec3 p, vec3 n, float pixel) {
 	g += (g * 0.23 * vec3(2.6, 2.2, 2.9) * cos(phase)).zxy;
 	g *= (0.85 + u_mid * 0.48 + u_treble * 0.68 + u_charge) * (1.0 - smoothstep(0.02, 0.08, pixel));
 
-	// The contact line of a pinching-off droplet emits a short capillary
-	// train. It bends the reflection locally without changing the silhouette.
+	// The release and the impact leave different wave packets behind.
+	// Their origins stay on the metal rather than following the flying bead.
 	if (u_mode_w.y > 0.002) {
+		vec3 radial = p - u_mercury_offset;
+		float r = length(radial);
+		vec3 direction = radial / max(r, 1e-4);
+		float bath = 1.0 - smoothstep(0.05, 0.23, r - mercury_radius(direction));
 		for (int i = 0; i < 6; i++) {
-			vec4 drop = u_drops[i];
-			vec3 d = p - drop.xyz;
-			float radius = length(d);
-			float contact = lf_gauss(length(drop.xyz) - 1.265, 0.128);
-			float travel = radius - drop.w;
-			float crest = sin(travel * 36.0 - t * 4.2 + float(i) * 1.31);
-			float wake = contact * smoothstep(0.0, 0.09, travel) * lf_gauss(travel - 0.15, 0.20);
-			g += d / max(radius, 0.01) * (0.037 * u_mode_w.y * wake * crest);
+			if (i >= u_drop_count) {
+				break;
+			}
+			vec4 source = u_ripples[i];
+			float age = abs(source.w);
+			if (age > 1.65) {
+				continue;
+			}
+			float impact = step(0.0, source.w);
+			vec3 delta = direction - source.xyz;
+			float dist = length(delta);
+			float travel = dist - age * (1.05 + 0.23 * impact);
+			float width = 0.155 + 0.17 * age;
+			float wave = sin(27.0 * travel - 8.0 * travel * travel) * lf_gauss(travel + 0.11, width);
+			float energy = smoothstep(0.0, 0.095, age) * exp(-age * 2.65) * (0.075 + 0.092 * impact);
+			energy *= 1.0 - smoothstep(0.85, 1.65, age);
+			g += delta / max(dist, 0.02) * (wave * energy * u_mode_w.y * bath);
 		}
 	}
 
@@ -97,7 +110,13 @@ vec3 surface_gradient(vec3 p, float e, float value, out float curvature) {
 	vec3 grad = (a - b) * (0.5 / e);
 	// The same six samples estimate curvature without hardware derivatives
 	// jumping across a gap or an adjacent fold at the silhouette.
-	curvature = length((a - value) + (b - value)) / (e * e * max(0.22, length(grad)));
+	vec3 change = (a - value) + (b - value);
+	float inv = 1.0 / (e * e * max(0.22, length(grad)));
+	// Light cards converge in the concave neck. Filter that footprint
+	// more widely while keeping the convex lip and the free bead sharp.
+	float bend = max(0.0, -dot(change, vec3(1.0))) * inv;
+	curvature = length(change) * inv;
+	curvature += bend * 1.8 * u_mode_w.y;
 	return grad;
 }
 
@@ -121,6 +140,12 @@ vec3 reflected_metal(vec3 p, vec3 n, vec3 rd, float pixel, float rough, vec3 stu
 	float travel = bias * 1.8;
 	float near_t = travel;
 	float nearest = 1.0;
+	// In the narrowing gap, adjacent reflected rays can stop on different
+	// sides of a step. Use the conservative mercury field to take longer
+	// strides in open space and spend the saved steps on contact.
+	float mercury = smoothstep(0.5, 1.0, u_mode_w.y);
+	float stride = mix(1.18, 1.45, mercury);
+	float tolerance = bias * mix(0.14, 0.005, mercury);
 	float spread = min(0.16, 0.007 + rough * 1.22);
 	for (int i = 0; i < 28; i++) {
 		float d = liquid_map(start + ray * travel);
@@ -130,10 +155,10 @@ vec3 reflected_metal(vec3 p, vec3 n, vec3 rd, float pixel, float rough, vec3 stu
 			nearest = closeness;
 			near_t = travel;
 		}
-		if (d < bias * 0.14) {
+		if (d < tolerance) {
 			break;
 		}
-		travel += max(d * 1.18, cone * 0.42);
+		travel += max(d * stride, mix(cone * 0.42, bias * 0.01, mercury));
 		if (travel > 2.8 * u_scale) {
 			break;
 		}
@@ -144,6 +169,9 @@ vec3 reflected_metal(vec3 p, vec3 n, vec3 rd, float pixel, float rough, vec3 stu
 	vec3 hit = start + ray * near_t;
 	float blur = min(0.5, 0.035 + spread * (1.42 + 3.65 * near_t / u_scale));
 	vec3 n2 = trace_normal(hit, min(0.016 * u_scale, bias + 0.005 * near_t));
+	// The reflected footprint spreads at grazing incidence.
+	float grazing = 1.0 - smoothstep(0.02, 0.38, abs(dot(n2, ray)));
+	blur = min(0.5, blur + 0.026 * grazing * mercury);
 	vec3 reflected = lf_chrome(n2, ray, blur, 0.77) * lf_chrome_f(n, rd);
 	float amount = 1.0 - smoothstep(0.04, 1.0, nearest);
 	// When the footprint exceeds the width of a ribbon the reflected
@@ -205,7 +233,7 @@ void fragment() {
 
 	float pixel = max(u_pixel * t, 0.00001);
 	vec3 p = ro + rd * t;
-	float e = clamp(pixel * 0.74, 0.0014 * u_scale, 0.007 * u_scale);
+	float e = clamp(pixel * 0.74, mix(0.0014, 0.0024, u_mode_w.y) * u_scale, 0.007 * u_scale);
 	float value = liquid_map(p);
 	float curvature;
 	vec3 grad = surface_gradient(p, e, value, curvature);

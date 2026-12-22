@@ -117,9 +117,9 @@ func sample(effect: BlackRubiksCube, t: float) -> void:
 				effect.finish_layer_turn()
 		if t >= STROKE_START:
 			effect.set_assembly(sample_time(STROKE, t))
-	effect.update_surfaces()
 	effect.cube.position = Vector3.ZERO
 	compose(effect, t)
+	effect.update_surfaces()
 	if effect.turn_active:
 		effect.set_clearance(effect.clearance)
 	pass
@@ -131,12 +131,13 @@ func frame(effect: BlackRubiksCube, pose: Vector3, target: Vector3, height: floa
 	effect.cube.rotation = pose
 	var point := effect.cube.transform * target
 	var camera := effect.camera
-	camera.position = Vector3(point.x, point.y, BlackRubiksCube.CAMERA_POSITION.z)
+	var dolly := 1.0 + 0.258 * effect.gearbox.spread
+	camera.position = Vector3(point.x, point.y, BlackRubiksCube.CAMERA_POSITION.z * dolly)
 	var distance := camera.position.z - point.z
-	focus_depth = distance + rack
+	focus_depth = distance + rack * dolly
 	var aspect := effect.container.size.aspect()
 	var fit := maxf(1.0, (1.38 if aperture > 0.0 else 1.05) / aspect)
-	span = height * fit * camera.near / distance
+	span = height * dolly * fit * camera.near / distance
 	lens.visible = aperture > 0.0
 	if lens.visible:
 		glass.set_shader_parameter("focus_distance", focus_depth)

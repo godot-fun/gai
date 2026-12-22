@@ -539,7 +539,6 @@ func queued_run_cancels_the_previous_dissolve_test() -> void:
 	effect.free()
 	pass
 
-
 func render_smoke_test() -> void:
 	var host := Control.new()
 	var effect := await seasonal_effect(host)
@@ -573,6 +572,46 @@ func render_smoke_test() -> void:
 	assert(is_equal_approx(effect.boat.self_modulate.a, 0.37))
 	assert(is_equal_approx(float(effect.wash.get_shader_parameter("drying")), 0.63))
 	host.free()
+	pass
+
+
+## A dark user bubble can be just five green levels above the paper.
+## Paint a dozen overlapping strokes across bare paper, a panel and a glyph.
+func repeated_strokes_do_not_bury_a_chat_message_test() -> void:
+	if OSUtils.is_headless():
+		return
+	for dark: bool in [true, false]:
+		var paper := Colors.DARK_BACKGROUND if dark else Colors.LIGHT_BACKGROUND
+		var panel := paper
+		panel.g = minf(panel.g + 5.0 / 255.0, 1.0)
+		var glyph := Color.WHITE if dark else Color.BLACK
+		var brush := ShaderMaterial.new()
+		brush.shader = InkLandscape.BRUSH
+		brush.set_shader_parameter("paper_colour", paper)
+		brush.set_shader_parameter("night", dark)
+		var viewport := SubViewport.new()
+		viewport.disable_3d = true
+		viewport.size = Vector2i(480, 160)
+		viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		await attach_stage(viewport)
+		for i in range(3):
+			var swatch := ColorRect.new()
+			swatch.size = Vector2(160, 160)
+			swatch.position.x = 160.0 * i
+			swatch.color = [paper, panel, glyph][i]
+			viewport.add_child(swatch)
+		for _layer in range(12):
+			var dab := ColorRect.new()
+			dab.size = Vector2(viewport.size)
+			dab.color = Color(0.85, 0.81, 0.66) if dark else Color(0.21, 0.14, 0.08)
+			dab.material = brush
+			viewport.add_child(dab)
+		await RenderingServer.frame_post_draw
+		var image := viewport.get_texture().get_image()
+		assert(absf(image.get_pixel(80, 80).g - paper.g) > 0.5)
+		assert(absf(image.get_pixel(240, 80).g - panel.g) < 0.1)
+		assert(absf(image.get_pixel(400, 80).g - glyph.g) < 0.01)
+		viewport.free()
 	pass
 
 
@@ -619,11 +658,19 @@ func wait_for_page(effect: InkLandscape) -> void:
 	pass
 
 
-func seasonal_effect(host: Control) -> InkLandscape:
+## After frame_post_draw the next process_frame can arrive before deferred
+## additions. Wait for the host to enter the tree and finish its ready stack.
+func attach_stage(stage: Node) -> void:
 	var tree := Engine.get_main_loop() as SceneTree
-	host.size = Vector2(1280, 720)
-	tree.root.add_child.call_deferred(host)
+	tree.root.add_child.call_deferred(stage)
+	await stage.ready
 	await tree.process_frame
+	pass
+
+
+func seasonal_effect(host: Control) -> InkLandscape:
+	host.size = Vector2(1280, 720)
+	await attach_stage(host)
 	var effect := InkLandscape.new()
 	effect.start_season = InkLandscape.InkPage.SPRING
 	host.add_child(effect)
@@ -635,7 +682,7 @@ func seasonal_effect(host: Control) -> InkLandscape:
 	return effect
 
 
-func a_long_run_visits_all_four_seasons_without_losing_its_session_test() -> void:
+func a_long_run_visits_every_painting_without_losing_its_session_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var host := Control.new()
 	var effect := await seasonal_effect(host)
@@ -643,7 +690,7 @@ func a_long_run_visits_all_four_seasons_without_losing_its_session_test() -> voi
 	effect.on_turn_start(1)
 	effect.on_tool_execution_start(1, "long", ReadTool.NAME, {})
 	var bird := effect.find_active_bird("long", 1)
-	for index in range(4):
+	for index in range(InkLandscape.InkPage.PLATES.size()):
 		assert(effect.scroll.season == index and effect.departing == null)
 		assert(effect.get_child_count() == child_count)
 		var old := effect.scroll
@@ -654,7 +701,9 @@ func a_long_run_visits_all_four_seasons_without_losing_its_session_test() -> voi
 		assert(effect.scroll == old and not effect.loading_page)
 		effect._process(0.02)
 		await wait_for_page(effect)
-		assert(effect.departing == old and effect.scroll.season == (index + 1) % 4)
+		assert(effect.departing == old and effect.scroll.season == (index + 1) % InkLandscape.InkPage.PLATES.size())
+		assert(effect.departing.seam == effect.scroll.seam)
+		assert(effect.wash.get_shader_parameter("seam") == effect.departing.wash.get_shader_parameter("seam"))
 		assert(effect.get_child_count() == child_count + 1)
 		host.size = Vector2(540, 810) if index % 2 == 0 else Vector2(1720, 720)
 		effect.on_theme_changed()
@@ -669,7 +718,8 @@ func a_long_run_visits_all_four_seasons_without_losing_its_session_test() -> voi
 		effect._process(InkLandscape.PASSAGE_SECONDS * 0.5 + 0.01)
 		await tree.process_frame
 		assert(not is_instance_valid(old) and effect.air.last_page == null)
-		assert(effect.boat.visible and effect.boat.season == effect.scroll.season)
+		assert(effect.boat.visible == effect.scroll.has_vessel())
+		assert(effect.boat.season == effect.scroll.season)
 		assert(effect.turn_serial == 1 and effect.spread == InkLandscape.OPEN_SECONDS)
 		assert(effect.find_active_bird("long", 1) == bird)
 	effect.on_tool_execution_end(1, "long", ReadTool.NAME, AgentToolResult.ok("done"))
@@ -694,4 +744,208 @@ func a_new_selection_supersedes_a_pending_season_test() -> void:
 	effect._process(InkLandscape.PASSAGE_SECONDS + 0.01)
 	assert(effect.departing == null and effect.passage == 1.0)
 	host.free()
+	pass
+
+
+func each_inscription_has_a_bounded_brush_path_test() -> void:
+	const Page := InkLandscape.InkPage
+	const ScriptOrder := Page.Lettering
+	assert(Page.PLATES.size() == 12 and Page.NAMES.size() == Page.PLATES.size())
+	for id in range(Page.NAMES.size()):
+		var name: String = Page.NAMES[id]
+		assert(name.length() == 4)
+		assert(Page.PLATES[id].size() == Page.CHANNELS.size())
+		for character in name:
+			assert(ScriptOrder.GUIDES.has(character))
+			var count := 0
+			var path: String = ScriptOrder.GUIDES[character]
+			for segment in path.split(" ", false):
+				assert(segment.length() >= 4 and segment.length() % 2 == 0)
+				for i in range(0, segment.length(), 2):
+					var joint := ScriptOrder.point(segment, i)
+					assert(joint == joint.clamp(Vector2.ZERO, Vector2.ONE))
+					if i > 0:
+						count += 1
+			assert(count > 0 and count <= ScriptOrder.MAX_PIECES)
+		var first := ScriptOrder.paths(name)
+		assert(first != null and first == ScriptOrder.paths(name))
+	pass
+
+
+func wind_front_and_time_of_day_stay_continuous_test() -> void:
+	const Wind := InkLandscape.InkPage.Breeze
+	var tip := Vector2(0.89, 0.35)
+	var bow := Vector2(0.39, 0.35)
+	for i in range(150):
+		var t := float(i) * 0.254
+		var gust := Wind.at(t, tip)
+		assert(gust > 0.0 and gust < 1.03)
+		assert(absf(gust - Wind.at(t + 0.01, tip)) < 0.027)
+		assert(is_equal_approx(gust, Wind.at(t + 1.8, bow)))
+	var opening := Wind.weather(0.0, 0.0)
+	var shower := Wind.weather(7.5, 0.0)
+	var clearing := Wind.weather(22.0, 0.0)
+	var dusk := Wind.weather(35.0, 0.0)
+	assert(opening.x > 0.99 and clearing.x < 0.01)
+	assert(shower.z > 0.99 and clearing.z < 0.01 and dusk.z > 0.4)
+	assert(dusk.y > 0.99 and shower.y < 0.01)
+	var page := InkLandscape.InkPage.new()
+	page.age = 7.0
+	page.day_length = 14.0
+	page.read_air(9.1)
+	assert(is_equal_approx(page.time_of_day(), 0.5 * InkLandscape.InkPage.SECONDS))
+	assert(page.wash.get_shader_parameter("weather") == page.weather)
+	assert(is_equal_approx(page.wash.get_shader_parameter("wind"), 9.1))
+	page.free()
+	pass
+
+
+func brush_and_screen_share_the_same_painted_positions_test() -> void:
+	const Page := InkLandscape.InkPage
+	var page := Page.new()
+	for id in range(Page.PLATES.size()):
+		page.season = id
+		for size: Vector2 in [Vector2(540, 960), Vector2(1600, 900), Vector2(2700, 860)]:
+			page.fit(size)
+			var point := Vector2(0.699, 0.519)
+			assert(page.stamp_at.x > 0.0 and page.stamp_at.x < 1.0)
+			assert(page.stamp_at.y >= 0.0 and page.stamp_at.y < 0.23)
+			assert(page.bank.size.x > 0.0 and page.bank.size.y > 0.0)
+			assert(is_equal_approx(page.wash.get_shader_parameter("far_bank"), page.river))
+			var shore := page.bank.position + point * page.bank.size
+			if id == Page.AUTUMN or id == Page.PLUM:
+				shore.x = 1.0 - shore.x
+			assert(shore.is_equal_approx(page.shore_point(point)))
+			if id == Page.JADE:
+				page.age = Page.SECONDS
+				assert(is_equal_approx(page.shore_point(Vector2.ONE).x, 1.0))
+				page.age = 0.0
+				assert(is_zero_approx(page.shore_point(Vector2.ZERO).x))
+			if id == Page.DESERT:
+				var tower := page.shore_point(Vector2(0.773, 0.427))
+				assert(tower.x > 0.54 and tower.x < 1.0)
+	page.free()
+	pass
+
+
+func narrow_scroll_keeps_roofs_and_footpaths_in_frame_test() -> void:
+	const Page := InkLandscape.InkPage
+	var page := Page.new()
+	var travellers := InkLandscape.Travellers.new()
+	var caravan := InkLandscape.Caravan.new()
+	for size: Vector2 in [Vector2(414, 890), Vector2(540, 960), Vector2(742, 744)]:
+		page.size = size
+		for id: int in [Page.BAMBOO, Page.TEMPLE, Page.SHU]:
+			page.season = id
+			page.fit(size)
+			travellers.follow(page, 1.0)
+			travellers.survey(id)
+			var cropped := (page.bank.size * size).aspect()
+			assert(cropped > 0.65)
+			for fraction: float in [0.25, 0.5, 0.85]:
+				assert(Rect2(Vector2.ZERO, size).has_point(travellers.point_at(fraction)))
+		page.season = Page.DESERT
+		page.fit(size)
+		caravan.follow(page, 1.0)
+		var fort := page.shore_point(Vector2(0.773, 0.427))
+		assert(fort.x > 0.68 and fort.x < 0.92)
+		for step in range(17):
+			var mark := caravan.trail(0.10 + 0.05 * step) / size
+			assert(mark.y > 0.825 and mark.y < 0.955)
+			assert(mark.y > fort.y + 0.19)
+	caravan.free()
+	travellers.free()
+	page.free()
+	pass
+
+
+func passages_cover_both_papers_at_any_aspect_test() -> void:
+	const Page := InkLandscape.InkPage
+	var page := Page.new()
+	for id in range(Page.PLATES.size()):
+		page.season = id
+		page.fit(Vector2(560, 810))
+		page.set_seam(page.choose_seam(posmod(id - 1, Page.PLATES.size())))
+		for aspect: float in [0.48, 1.0, 1.78, 3.74]:
+			var furthest := 0.0
+			for p: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.DOWN, Vector2.ONE, page.sun]:
+				var d := page.distance_across(p, aspect)
+				assert(d >= -0.0001 and d < 1.0001)
+				furthest = maxf(furthest, d)
+			assert(is_equal_approx(furthest, 1.0))
+			if id == Page.MOON_RIVER or id == Page.LOTUS:
+				assert(is_zero_approx(page.distance_across(page.sun, aspect)))
+	page.free()
+	pass
+
+
+func boat_and_its_reflection_share_a_waterline_after_resize_test() -> void:
+	var host := Control.new()
+	var effect := await seasonal_effect(host)
+	effect._process(4.0)
+	for resolution: Vector2 in [Vector2(512, 920), Vector2(1600, 900), Vector2(1952, 744)]:
+		host.size = resolution
+		effect._process(0.25)
+		var boat := effect.boat
+		assert(boat.visible and boat.vessel.season == effect.scroll.season)
+		assert(boat.studio.transparent_bg and boat.studio.disable_3d)
+		assert(effect.wash.get_shader_parameter("ship") == boat.studio.get_texture())
+		assert(effect.wash.get_shader_parameter("ship_at") == boat.waterline)
+		var line := boat.waterline
+		assert((Vector2(line.x, line.y) * resolution).is_equal_approx(boat.position))
+		assert((Vector2(line.z, line.w) * resolution).is_equal_approx(boat.scale))
+	effect.open_season(InkLandscape.InkPage.DESERT)
+	await wait_for_page(effect)
+	effect._process(0.7 * InkLandscape.PASSAGE_SECONDS)
+	assert(not effect.boat.visible)
+	assert(effect.boat.studio.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	assert(is_zero_approx(effect.departing.wash.get_shader_parameter("ship_strength")))
+	assert(is_zero_approx(effect.wash.get_shader_parameter("ship_strength")))
+	assert(effect.departing.wash.get_shader_parameter("ship") == null)
+	host.free()
+	pass
+
+
+func a_foot_holds_a_step_while_its_partner_moves_test() -> void:
+	const Page := InkLandscape.InkPage
+	var travellers := InkLandscape.Travellers.new()
+	var page := Page.new()
+	page.size = Vector2(1440, 810)
+	for id: int in [Page.SPRING, Page.BAMBOO, Page.SHU, Page.TEMPLE]:
+		page.season = id
+		page.fit(page.size)
+		travellers.follow(page, 1.0)
+		travellers.survey(id)
+		assert(travellers.visible and travellers.total > 200.0)
+		assert(travellers.distances.size() == travellers.route.size())
+		for i in range(1, travellers.distances.size()):
+			assert(travellers.distances[i] > travellers.distances[i - 1])
+		var planted := travellers.step_point(10.0, 0.0, 36, 1.0)
+		assert(planted.is_equal_approx(travellers.step_point(10.83, 0.0, 36, 1.0)))
+		assert(not planted.is_equal_approx(travellers.step_point(11.83, 0.0, 36, 1.0)))
+		assert(travellers.point_at(0.45).is_finite())
+	travellers.free()
+	page.free()
+	pass
+
+
+func fish_swim_inside_the_open_pond_test() -> void:
+	for i in range(3):
+		var previous := InkLandscape.Pond.course(0.0, i)
+		for tick in range(1, 721):
+			var p := InkLandscape.Pond.course(tick * 0.05, i)
+			assert(p.x > 0.0 and p.x < 1.0)
+			assert(p.y > 0.56 and p.y < 0.98)
+			assert(p.distance_to(previous) < 0.005)
+			previous = p
+	pass
+
+
+func preview_print_retains_the_viewport_aspect_test() -> void:
+	const Print := preload("res://agent/test/visual/ink_landscape/InkPrint.gd")
+	assert(Print.print_size(Vector2(1280, 720)) == Vector2i(3840, 2160))
+	assert(Print.print_size(Vector2(900, 1600)) == Vector2i(2160, 3840))
+	assert(Print.print_size(Vector2(640, 640)) == Vector2i(3840, 3840))
+	assert(Print.print_size(Vector2.ZERO) == Vector2i(3840, 2160))
+	assert(await Print.write_png(null, "") == ERR_INVALID_PARAMETER)
 	pass

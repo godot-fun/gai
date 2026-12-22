@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode ambient_light_disabled;
 
-uniform vec2 light_shift;
+#include "res://agent/views/visuals/black_rubiks_cube/StudioRig.gdshaderinc"
 
 varying vec3 axis_x;
 varying vec3 axis_y;
@@ -117,7 +117,12 @@ void fragment() {
 	vec3 lamp = mix(vec3(0.75, 0.87, 1.0), vec3(1.0, 0.81, 0.54), copper);
 	metal *= 1.0 + 0.059 * grooves * finish * (0.55 + turn + 0.4 * flag);
 	metal += lamp * strength * (0.35 * gleam + 0.63 * roll) * (0.57 + 0.7 * edge_cut + 0.48 * turn);
-	metal *= 0.805 + 0.19 * wall + 0.092 * sweep;
+	metal *= 0.739 + 0.19 * wall + 0.092 * sweep;
+	vec3 reflected = reflect(-VIEW, n);
+	float cone = smoothstep(0.016, 0.32, length(fwidth(reflected)));
+	float roughness = mix(0.52 - 0.28 * edge_cut, 0.92, cone);
+	vec3 light_box = studio_return(reflected, world, roughness, vec3(0.0));
+	metal += light_box * mix(brushed, vec3(strength), 0.32) * (0.37 + 0.30 * edge_cut + 0.12 * glint);
 	// Retain colour in the specular peaks, especially on nickel and brass.
 	float peak = max(metal.r, max(metal.g, metal.b));
 	metal /= 1.0 + 0.78 * max(peak - 0.8, 0.0);
@@ -125,6 +130,12 @@ void fragment() {
 	// Only the contribution from the overhead key can be occluded.
 	EMISSION = metal * (0.36 + 0.42 * rim) + fill;
 	key_response = linear_light(metal + fill) - linear_light(EMISSION);
+	// The reflected camera looks through the smoked glass from behind.
+	// Rear faces see the pale bounce under the train, not the front key.
+	if (INV_VIEW_MATRIX[2].z < 0.0) {
+		EMISSION = metal * 0.74 + brushed * (0.32 + 0.32 * turn) + fill;
+		key_response = vec3(0.0);
+	}
 }
 
 // Leave the actual occluders to the engine's shadow pass, including the
