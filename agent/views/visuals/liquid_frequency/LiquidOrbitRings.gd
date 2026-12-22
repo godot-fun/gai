@@ -6,10 +6,10 @@ extends Node3D
 ## whole rig scales with the mode weight, so the rings grow out of nothing as the mode fades in.
 
 const ORBITS: Array[Dictionary] = [
-	{"radius": 1.32, "tube": 0.026, "tilt": Vector2(1.2, 0.2), "speed": Vector2(0.35, 0.12), "run": 0.35},
+	{"radius": 1.32, "tube": 0.026, "tilt": Vector2(0.32, -0.18), "speed": Vector2(0.06, 0.025), "run": 0.35},
 	{"radius": 1.72, "tube": 0.016, "tilt": Vector2(0.4, 1.1), "speed": Vector2(-0.22, 0.27), "run": -0.25},
-	{"radius": 2.18, "tube": 0.034, "tilt": Vector2(1.45, -0.5), "speed": Vector2(0.16, -0.1), "run": 0.2},
-	{"radius": 2.8, "tube": 0.011, "tilt": Vector2(1.6, 0.05), "speed": Vector2(0.06, 0.05), "run": 0.12},
+	{"radius": 1.98, "tube": 0.018, "tilt": Vector2(1.45, -0.5), "speed": Vector2(0.16, -0.1), "run": 0.2},
+	{"radius": 2.24, "tube": 0.011, "tilt": Vector2(0.23, -0.24), "speed": Vector2(0.06, 0.05), "run": 0.12},
 ]
 
 var meshes: Array[MeshInstance3D] = []

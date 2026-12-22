@@ -81,6 +81,17 @@ vec3 studio(vec3 ray, vec3 position, float blur) {
 	float trough = line(column + 0.083, 0.067, penumbra + 0.02);
 	c *= 1.0 - 0.56 * trough * cone;
 	c += ice * (0.78 * blade_edge + 0.18 * line(column - 0.048, 0.003, 0.006 + penumbra)) * cone;
+	// A finite silk diffuser at camera left. Its folded silver edge
+	// produces a fine white line beside a much wider, graduated return.
+	float soft = d.x + 0.41 * d.y - 0.34 * d.z + 0.24;
+	float top = d.y - 0.36 * d.x;
+	float wall = smoothstep(-0.45, -0.24, top) * (1.0 - smoothstep(0.51, 0.93, top));
+	float cut = smoothstep(-penumbra, penumbra, soft);
+	float glow = cut * (1.0 - smoothstep(0.0, 0.32, soft));
+	float foil = line(soft - 0.016, 0.006, 0.004 + penumbra);
+	float skirt = line(soft + 0.043, 0.039, 0.014 + penumbra);
+	c *= 1.0 - 0.56 * skirt * wall;
+	c += wall * (sky * 0.33 * glow + ice * 0.68 * foil * (1.0 - 0.67 * blur));
 	return c / (1.0 + max(c.b - 0.69, 0.0) * 0.63);
 }
 
@@ -187,38 +198,7 @@ vec3 graduation(vec3 stone, vec2 pos, vec2 through, vec3 reflection, float aa) {
 	return mix(stone, mix(lap, shelf, opening), cut);
 }
 
-float shoe_distance(vec2 p, vec2 half_size) {
-	vec2 q = abs(p) - half_size + 0.016;
-	return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - 0.016;
-}
-
-// Short reflected rays see the underside of the keeper before the
-// studio. The dark contact stays planted while its reflection travels.
-vec3 lock_contact(vec3 color, vec2 p, vec3 ray, vec3 n, float aa) {
-	vec2 along = face_grid;
-	if (hub) {
-		along = abs(p.x) > abs(p.y) ? vec2(sign(p.x), 0.0) : vec2(0.0, sign(p.y));
-	} else if (abs(dot(along, along) - 1.0) > 0.01) {
-		return color;
-	}
-	mat2 axes = mat2(vec2(along.x, -along.y), vec2(along.y, along.x));
-	vec2 q = axes * p - vec2(hub ? 0.415 : -0.335, 0.0);
-	vec2 extent = hub ? vec2(0.051, 0.089) : vec2(0.133, 0.079);
-	if (max(abs(q.x), abs(q.y)) > 0.24) {
-		return color;
-	}
-	float d = max(0.0, shoe_distance(q, extent));
-	color *= 1.0 - 0.74 * exp(-d * 84.0);
-	vec2 slope = vec2(dot(ray, tangent_x), dot(ray, tangent_y)) / max(0.23, dot(ray, n));
-	vec2 hit = q + axes * slope * 0.027;
-	float shadow = shoe_distance(hit, extent);
-	float width = aa + 0.004;
-	float metal = 1.0 - smoothstep(-width, width, shadow);
-	float spine = line(abs(hit.y) - 0.054, 0.008, width);
-	vec3 base = vec3(0.049, 0.061, 0.083) + vec3(0.135, 0.166, 0.19) * spine;
-	base += vec3(0.34, 0.19, 0.087) * line(shadow + 0.006, 0.004, width);
-	return mix(color, base, 0.64 * metal * smoothstep(0.0, 0.31, dot(n, ray)));
-}
+#include "res://agent/views/visuals/black_rubiks_cube/NearField.gdshaderinc"
 
 void fragment() {
 	vec2 p = local_position.xy;
@@ -233,12 +213,33 @@ void fragment() {
 	vec2 curve = 0.057 * p + 0.048 * roll * (1.0 - smoothstep(0.034, 0.082, edge));
 	vec3 bent = normalize(NORMAL + tangent_x * curve.x + tangent_y * curve.y);
 	float bevel = 1.0 - smoothstep(0.025, 0.05, edge);
-	vec3 reflection = studio(reflect(-VIEW, bent), world, rough * (1.0 - bevel));
+	vec3 reflected_ray = reflect(-VIEW, bent);
+	// Integrate a wider source where a single pixel spans a large arc
+	// of the roll. Keep the polished central field perfectly sharp.
+	float cone = length(fwidth(reflected_ray));
+	float variance = smoothstep(0.011, 0.34, cone);
+	float diffusion = mix(rough * (1.0 - bevel), 0.91, variance);
+	vec3 reflection = studio(reflected_ray, world, diffusion);
+	// The cut edge is a second reflector seen through the polish. Its
+	// displaced lip only comes into view through the thickness of glass.
 	vec3 ray = refract(-VIEW, bent, 1.0 / 1.51);
 	vec2 through = vec2(dot(ray, tangent_x), dot(ray, tangent_y)) / max(0.6, -dot(ray, n));
+	if (edge < 0.115 && edge > 0.021) {
+		float travel = dot(through, roll);
+		float heel = edge - travel * 0.026;
+		float path = line(heel - 0.045, 0.014, aa + 0.01) * smoothstep(0.023, 0.043, edge);
+		vec3 radial = tangent_x * roll.x + tangent_y * roll.y;
+		vec3 inward = normalize(n - radial * 0.57);
+		vec3 return_ray = reflect(-VIEW, inward);
+		vec3 window = studio(return_ray, world - n * 0.026, 0.27 + 0.32 * diffusion);
+		vec3 absorption = mix(vec3(0.51, 0.73, 0.99), vec3(1.0, 0.54, 0.21), smoothstep(-0.42, 0.56, travel));
+		reflection += path * window * absorption * (0.38 + 0.41 * abs(travel));
+	}
+	reflection = slab_reflection(reflection, world, reflected_ray, n, rough, aa);
 	vec3 color = polished(p, VIEW, n, bent, reflection, through, rough, edge, aa);
 	float rim = pow(max(0.0, dot(bent, normalize(vec3(-0.55, 0.76, 0.41)))), 4.0);
 	vec3 cut = vec3(0.078, 0.09, 0.117) + 1.03 * reflection + vec3(0.253, 0.31, 0.38) * rim;
+	cut = mix(cut, vec3(0.24, 0.28, 0.33) + 0.36 * reflection, variance * 0.36);
 	color = mix(color, cut, bevel * 0.71);
 	color *= 1.0 - 0.88 * line(edge - 0.020, 0.005, aa);
 	color += vec3(0.87, 0.9, 0.96) * (0.085 + 0.184 * rim) * line(edge - 0.008, 0.004, aa);
@@ -268,7 +269,7 @@ void fragment() {
 		color = mix(color, graduation(color, p + face_grid, through, reflection, aa), smoothstep(0.026, 0.043, edge));
 	}
 	if (COLOR.r > 0.96) {
-		color = lock_contact(color, p, reflect(-VIEW, bent), n, aa);
+		color = lock_contact(color, p, reflected_ray, n, aa, rough);
 	}
 	// Narrow amber reflection from the surrounding bronze bearing race.
 	if (joint.x > 0.001) {
@@ -276,12 +277,27 @@ void fragment() {
 		float side = z > 0.0 ? joint.z : joint.w;
 		float height = abs(z) - (1.0 + joint.x) * 0.5;
 		float dz = max(0.0, abs(height) - joint.x * 0.5);
-		float radial = length(world - joint_axis * (z + joint.y));
+		vec3 bearing = to_shaft * (world - shaft_origin);
+		float radial = length(bearing.xz);
 		float near_ring = exp(-2.75 * abs(radial - 1.36));
 		float hot = side * smoothstep(0.012, 0.19, joint.x) * near_ring;
 		float facing = max(0.0, dot(bent, -sign(z * height) * joint_axis));
 		color *= 1.0 - side * 0.27 * exp(-8.0 * dz) * (1.0 - near_ring);
 		color += vec3(0.77, 0.43, 0.165) * hot * exp(-7.4 * dz) * (0.28 + 0.38 * facing + bevel * 0.22);
+		// Small moving returns on the lip are indexed to the actual balls.
+		// The cage turns at the mean angular speed of its two races.
+		if (dz < 0.28 && hot > 0.001 && radial > 0.1) {
+			float cage = 0.5 * (slab_angles.y + (z > 0.0 ? slab_angles.z : slab_angles.x));
+			float theta = atan(bearing.x, bearing.z) - cage;
+			float band = theta * ball_count;
+			float glint = 0.5 + 0.5 * cos(band);
+			float rolloff = smoothstep(0.001, 0.071, joint.x) * (1.0 - smoothstep(0.091, 0.275, dz));
+			float soft = 1.0 - smoothstep(0.006, 0.024, aa);
+			float flux = hot * rolloff * soft * exp(-13.0 * dz);
+			vec3 steel = vec3(0.61, 0.78, 1.0) * glint * glint * glint;
+			vec3 gold = vec3(1.0, 0.53, 0.19) * (0.5 - 0.5 * cos(band + 0.81));
+			color += (0.28 * steel + 0.16 * gold) * flux * (0.24 + 1.43 * facing + 0.47 * bevel);
+		}
 	}
 	ALBEDO = color;
 }

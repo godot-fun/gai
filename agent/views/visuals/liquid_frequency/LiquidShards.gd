@@ -5,14 +5,15 @@ extends Node3D
 ##
 ## The reference keeps position and velocity in float textures and integrates them in a fragment
 ## shader. The Compatibility renderer has no compute shaders and no float render targets, so the same
-## spring-damper runs here on the CPU over packed arrays — same forces, same constants, same
-## per-shard staggered mode switch — and only the transforms cross to the GPU.
+## spring-damper runs on packed arrays. Each crystal changes its target at a seeded time.
 ##
 ## Inertia comes for free: shards are never spawned or destroyed. Most of them hide inside the
 ## liquid body (scale 0) until the treble channel releases them into a stream, the burst throws them
 ## out, and the gather phase spirals them home.
 
 const SHARD_SIZE := 0.05
+const KNOT_SAMPLES := 512
+const HIDDEN_TRANSFORM := Transform3D(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
 ## Longest integration step: the reference clamps its own step to 1/30 so a slow frame cannot
 ## explode the spring-damper. The simulation still runs once per rendered frame, like `useFrame`.
 const MAX_STEP := 1.0 / 30.0
@@ -49,13 +50,11 @@ var spins := PackedFloat32Array()
 var scales := PackedFloat32Array()
 var spin_dir := PackedFloat32Array()
 var drawn := PackedByteArray()
-## Per-shard constants, all derived from the seed once: the spin axis and size, the direction a shard
-## hides in, the two impulse offsets, and the SHATTERED REALITY knot frame. Rebuilding any of them
-## per frame dominated the loop when this ran on the CPU.
+## Per-shard constants computed from each seed once at construction.
 var axes := PackedVector3Array()
 var hidden_dirs := PackedVector3Array()
 var radial_offsets := PackedVector3Array()
-var burst_offsets := PackedVector3Array()
+var burst_directions := PackedVector3Array()
 var draw_sizes := PackedFloat32Array()
 var spin_offsets := PackedFloat32Array()
 ## Seed-only terms the simulation would otherwise recompute every frame per shard.
@@ -81,7 +80,10 @@ var instance_node: MultiMeshInstance3D
 func build(settings: LiquidFrequencyQuality.Settings) -> void:
 	side = settings.shard_side
 	shard_count = side * side
-	_resize_state()
+	# Compensate for sparser samples on lower tiers without changing the simulation.
+	var shard_size := SHARD_SIZE * clampf(float(LiquidFrequencyQuality.HIGH_SHARD_SIDE) / side, 1.0, 1.55)
+	resize_state()
+	build_knot_frames()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20240517
 	for index in shard_count:
@@ -104,25 +106,23 @@ func build(settings: LiquidFrequencyQuality.Settings) -> void:
 			seed_w[index] * 2.0 - 1.0).normalized()
 		hidden_dirs[index] = direction.normalized() * 0.52
 		radial_offsets[index] = (Vector3(seed_x[index], seed_y[index], seed_z[index]) - Vector3(0.5, 0.5, 0.5)) * 0.3
-		burst_offsets[index] = (Vector3(seed_x[index], seed_y[index], seed_z[index]) - Vector3(0.5, 0.5, 0.5)) * 0.9
-		draw_sizes[index] = SHARD_SIZE * (0.55 + seed_x[index] * 1.1)
+		# A Fibonacci sphere distributes launch angles independently of speed and size.
+		var latitude := 1.0 - 2.0 * (index + 0.5) / shard_count
+		var longitude := index * 2.39996323
+		var radius := sqrt(1.0 - latitude * latitude)
+		burst_directions[index] = Vector3(radius * cos(longitude), latitude, radius * sin(longitude))
+		draw_sizes[index] = shard_size * (0.38 + seed_w[index] * seed_w[index] * 1.25)
 		spin_offsets[index] = seed_x[index] * TAU
 		seed_theta[index] = seed_y[index] * TAU
 		seed_cos[index] = cos(seed_theta[index])
 		seed_sin[index] = sin(seed_theta[index])
 		height[index] = seed_z[index] - 0.5
-		knot_tubes[index] = 0.16 + 0.16 * seed_z[index]
+		knot_tubes[index] = 0.035 + 0.19 * seed_z[index] * seed_z[index]
 		far_radii[index] = 1.9 + seed_x[index] * 1.1
 		polar_radii[index] = 1.25 + seed_x[index] * 0.25
-		var sing_radius := 0.9 + pow(seed_x[index], 1.7) * 2.7
+		var sing_radius := 0.85 + pow(seed_x[index], 1.7) * 1.65
 		sing_radii[index] = sing_radius
 		sing_omegas[index] = 1.5 / pow(sing_radius, 1.5)
-		var knot_center := knot(seed_x[index] * TAU)
-		var tangent := (knot(seed_x[index] * TAU + 0.01) - knot_center).normalized()
-		var binormal := tangent.cross(Vector3.UP).normalized()
-		knot_centers[index] = knot_center
-		knot_binormals[index] = binormal
-		knot_normals[index] = binormal.cross(tangent)
 
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
@@ -131,7 +131,7 @@ func build(settings: LiquidFrequencyQuality.Settings) -> void:
 	multimesh.instance_count = shard_count
 	for index in shard_count:
 		multimesh.set_instance_custom_data(index, Color(seed_x[index], seed_y[index], seed_z[index], seed_w[index]))
-		multimesh.set_instance_transform(index, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3.ZERO))
+		multimesh.set_instance_transform(index, HIDDEN_TRANSFORM)
 
 	material = ShaderMaterial.new()
 	material.shader = preload("res://agent/views/visuals/liquid_frequency/LiquidShard.gdshader")
@@ -149,9 +149,7 @@ func build(settings: LiquidFrequencyQuality.Settings) -> void:
 	pass
 
 
-
-
-func _resize_state() -> void:
+func resize_state() -> void:
 	seed_x.resize(shard_count)
 	seed_y.resize(shard_count)
 	seed_z.resize(shard_count)
@@ -165,7 +163,7 @@ func _resize_state() -> void:
 	axes.resize(shard_count)
 	hidden_dirs.resize(shard_count)
 	radial_offsets.resize(shard_count)
-	burst_offsets.resize(shard_count)
+	burst_directions.resize(shard_count)
 	draw_sizes.resize(shard_count)
 	spin_offsets.resize(shard_count)
 	seed_theta.resize(shard_count)
@@ -177,9 +175,22 @@ func _resize_state() -> void:
 	polar_radii.resize(shard_count)
 	sing_radii.resize(shard_count)
 	sing_omegas.resize(shard_count)
-	knot_centers.resize(shard_count)
-	knot_normals.resize(shard_count)
-	knot_binormals.resize(shard_count)
+	pass
+
+
+## Cache one closed moving frame. The duplicate sample at the seam makes the
+## last interpolation match the first. Each shard can move at its own speed.
+func build_knot_frames() -> void:
+	knot_centers.resize(KNOT_SAMPLES + 1)
+	knot_normals.resize(KNOT_SAMPLES + 1)
+	knot_binormals.resize(KNOT_SAMPLES + 1)
+	for i in KNOT_SAMPLES + 1:
+		var u := TAU * (i % KNOT_SAMPLES) / KNOT_SAMPLES
+		var tangent := (knot(u + 0.001) - knot(u - 0.001)).normalized()
+		var binormal := tangent.cross(Vector3.UP).normalized()
+		knot_centers[i] = knot(u)
+		knot_binormals[i] = binormal
+		knot_normals[i] = binormal.cross(tangent)
 	pass
 
 
@@ -189,7 +200,6 @@ func advance(delta: float, engine: LiquidFrequencyEngine) -> void:
 	if multimesh == null:
 		return
 	engine.apply_uniforms(material)
-	material.set_shader_parameter("u_heat", engine.climax.heat)
 	simulate(minf(delta, MAX_STEP), engine)
 	write_transforms()
 	pass
@@ -200,7 +210,7 @@ func write_transforms() -> void:
 		var size := scales[index] * draw_sizes[index]
 		if size < 0.0004:
 			if drawn[index] == 1:
-				multimesh.set_instance_transform(index, Transform3D(Basis.IDENTITY, positions[index]))
+				multimesh.set_instance_transform(index, HIDDEN_TRANSFORM)
 				drawn[index] = 0
 			continue
 		drawn[index] = 1
@@ -209,7 +219,7 @@ func write_transforms() -> void:
 	pass
 
 
-## One simulation step. Mirrors `velocitySim` + `positionSim` force for force.
+## Integrate the springs, activity impulses and burst vortex.
 ##
 ## These branches are the hot path of the whole effect at 60 Hz, so everything that only depends on a
 ## shard's seed (`pow` terms, the knot frame, the ring radii) is precomputed in [method build], and
@@ -218,6 +228,7 @@ func write_transforms() -> void:
 func simulate(dt: float, engine: LiquidFrequencyEngine) -> void:
 	var c := engine.climax
 	var free_base := c.explode * (1.0 - c.gather)
+	var scatter_size := c.explode * (1.0 - 0.93 * smoothstep(0.33, 0.98, c.gather))
 	var gather := c.gather
 	var collapse := c.collapse
 	var explode := c.explode
@@ -238,16 +249,23 @@ func simulate(dt: float, engine: LiquidFrequencyEngine) -> void:
 	var ray_o := engine.mouse.ray_o
 	var ray_d := engine.mouse.ray_d
 	var mouse_str := engine.mouse.strength
-	var damp_free := 1.5
+	# Frame-wide damping and tilt are shared by all particles of a mode.
+	var drag := exp(-lerpf(4.5, 1.5, free_base) * dt)
+	var knot_drag := exp(-lerpf(6.0, 1.5, free_base) * dt)
+	var disk_drag := exp(-lerpf(7.5, 1.5, free_base) * dt)
 	var has_mouse := mouse_str > 0.001
 	var collapse_scale := 1.0 - 0.88 * collapse
 	var target_collapse := 1.0 - 0.3 * collapse
 	var heart_frac := 0.022
 	var mercury_frac := 0.014
 	var free_shock := 1.0 - 0.7 * free_base
-	var knot_flow := flow_value * 0.3
+	var swirl_scale := (0.35 + energy * 1.4) * 0.5
+	var grow := 1.0 - exp(-dt * 14.0)
+	var shrink := 1.0 - exp(-dt * 3.5)
+	var knot_flow := flow_value * 0.47
+	var travel := engine.dust_phase / TAU
 	var knot_tube_gain := 1.0 + energy * 0.6
-	var knot_breathe := 1.0 + bass * 0.22 + kick * 0.12
+	var knot_breathe := 1.0 + engine.swell * 0.22 + engine.pressure * 0.12
 	var orbit_polar := orbit * 1.1
 	var knot_cf := cos(knot_flow)
 	var knot_sf := sin(knot_flow)
@@ -262,8 +280,7 @@ func simulate(dt: float, engine: LiquidFrequencyEngine) -> void:
 	var swirl_t5 := sim_time * 0.5
 	var swirl_t6 := sim_time * 0.7
 	# Constant angles the reference rotates a shard's home by.
-	var c_knot := cos(1.05)
-	var s_knot := sin(1.05)
+	var knot_basis := obj_rot * Basis(Vector3.RIGHT, -1.05)
 	var c_polar := cos(0.6)
 	var s_polar := sin(0.6)
 	var c_tilt := cos(0.32)
@@ -272,23 +289,29 @@ func simulate(dt: float, engine: LiquidFrequencyEngine) -> void:
 	var s_roll := sin(-0.18)
 
 	for index in shard_count:
-		var sx := seed_x[index]
 		var sy := seed_y[index]
-		var sz := seed_z[index]
 		var sw := seed_w[index]
+		var mode := mode_b if mode_t > sy * 0.9 else mode_a
+		var float_frac := heart_frac if mode == LiquidFrequencyEngine.MODE_CHROME_HEART else mercury_frac
+		if mode < LiquidFrequencyEngine.MODE_SHATTERED_REALITY and sw >= float_frac + release and scales[index] < 0.002 and explode <= 0.0:
+			# Keep the launch position up to date without solving a dormant spring.
+			positions[index] = obj_rot * hidden_dirs[index] * target_collapse
+			velocities[index] = Vector3.ZERO
+			spins[index] = fmod(spins[index] + dt * 0.3 * spin_dir[index], TAU)
+			continue
+
+		var sx := seed_x[index]
+		var sz := seed_z[index]
 		var pos := positions[index]
 		var vel := velocities[index]
-
-		var mode := mode_b if mode_t > sy * 0.9 else mode_a
 		var target := Vector3.ZERO
 		var sc := 0.0
 		var k := 9.0
-		var damp := 4.5
+		var damping := drag
 		var shock_gain := 1.4
-		var turb := 0.0
 
 		if mode == LiquidFrequencyEngine.MODE_SHATTERED_REALITY:
-			if sw < 0.16:
+			if sw < 0.085:
 				var dir := Vector3(sx * 2.0 - 1.0, sy * 2.0 - 1.0, sz * 2.0 - 1.0 + EPSILON).normalized()
 				var xz := rot2(Vector2(dir.x, dir.z), orbit * 0.1 * (0.5 + sy))
 				dir.x = xz.x
@@ -299,19 +322,18 @@ func simulate(dt: float, engine: LiquidFrequencyEngine) -> void:
 				var cv := seed_cos[index] * knot_cf - seed_sin[index] * knot_sf
 				var sv := seed_sin[index] * knot_cf + seed_cos[index] * knot_sf
 				var tube := knot_tubes[index] * knot_tube_gain
-				var ring := knot_normals[index]
-				var across := knot_binormals[index]
-				var center := knot_centers[index]
-				sc = 0.42 + 0.3 * sz
-				var px := center.x * knot_breathe + (ring.x * cv + across.x * sv) * tube
-				var py := center.y * knot_breathe + (ring.y * cv + across.y * sv) * tube
-				var pz := center.z * knot_breathe + (ring.z * cv + across.z * sv) * tube
-				# `p.yz = rot2(1.05) * p.yz`
-				target = obj_rot * Vector3(px, c_knot * py + s_knot * pz, -s_knot * py + c_knot * pz)
-			k = 7.5 - energy * 3.5
-			damp = 3.0
-			shock_gain = 3.4
-			turb = energy * 2.6
+				var u := sx + travel * (0.12 + 0.09 * sy)
+				var segment := (u - floorf(u)) * KNOT_SAMPLES
+				var i := int(segment)
+				var blend := segment - i
+				var ring := knot_normals[i].lerp(knot_normals[i + 1], blend)
+				var across := knot_binormals[i].lerp(knot_binormals[i + 1], blend)
+				var center := knot_centers[i].lerp(knot_centers[i + 1], blend)
+				sc = 0.52 + 0.19 * sz
+				target = knot_basis * (center * knot_breathe + (ring * cv + across * sv) * tube)
+			k = 26.0
+			damping = knot_drag
+			shock_gain = 1.65
 		elif mode == LiquidFrequencyEngine.MODE_SINGULARITY:
 			if sw < 0.18:
 				var polar := polar_radii[index]
@@ -333,17 +355,16 @@ func simulate(dt: float, engine: LiquidFrequencyEngine) -> void:
 				# `p.yz = rot2(0.32) * p.yz` then `p.xy = rot2(-0.18) * p.xy`
 				var y1 := c_tilt * py + s_tilt * pz
 				var z1 := -s_tilt * py + c_tilt * pz
-				sc = 0.35 + (1.0 - sx) * 0.55
+				sc = 0.29 + (1.0 - sx) * 0.41
 				target = Vector3(c_roll * px + s_roll * y1, -s_roll * px + c_roll * y1, z1) * collapse_scale
 			k = 30.0
-			damp = 7.5
+			damping = disk_drag
 		else:
-			var float_frac := heart_frac if mode == LiquidFrequencyEngine.MODE_CHROME_HEART else mercury_frac
 			if sw < float_frac:
 				var radius := far_radii[index]
 				var theta := seed_theta[index] + orbit * (0.08 + 0.12 * sz)
 				var phi := height[index] * 2.2
-				sc = 0.6 + sx * 0.6
+				sc = 0.85 + sx * 0.65
 				target = Vector3(cos(theta) * cos(phi), sin(phi) * 0.7, sin(theta) * cos(phi)) * radius
 			elif sw < float_frac + release:
 				var lane := floorf(sz * 3.0)
@@ -355,13 +376,6 @@ func simulate(dt: float, engine: LiquidFrequencyEngine) -> void:
 				sc = 0.4 + 0.25 * sx
 				target = Vector3(xy.x, xy.y, yz.y)
 			else:
-				# A mote that is hidden inside the body and unexcited snaps straight home: none of
-				# its state is visible, and this spring solve is the expensive part of the loop. It
-				# wakes as soon as the stream releases it or the burst throws it out.
-				if scales[index] < 0.002 and explode <= 0.0:
-					positions[index] = obj_rot * hidden_dirs[index] * target_collapse
-					spins[index] = fmod(spins[index] + dt * 0.3 * spin_dir[index], TAU)
-					continue
 				sc = 0.0
 				target = obj_rot * hidden_dirs[index]
 
@@ -371,15 +385,14 @@ func simulate(dt: float, engine: LiquidFrequencyEngine) -> void:
 		var free := free_base
 		var acc := to_target * k * (1.0 - free * 0.975)
 		if explode > 0.0:
-			var tangent := to_target.cross(Vector3.UP) + Vector3(EPSILON, 0.0, 0.0)
-			acc += tangent.normalized() * to_target.length() * 3.2 * gather * (1.0 - gather) * (0.5 + sx)
+			var tangent := pos.cross(Vector3(0.0, 0.6, -0.8))
+			acc += tangent * (0.68 * free + 8.0 * gather * (1.0 - gather)) * (0.5 + sx)
 			acc += to_target * 7.0 * gather * gather
 
 		# `swirl(pos * 0.9, sim_time)`, inlined: this is the hottest line of the whole effect.
 		var sxp := pos.x * 0.9
 		var syp := pos.y * 0.9
 		var szp := pos.z * 0.9
-		var swirl_scale := (0.35 + energy * 1.4 + free * 1.1 + turb) * 0.5
 		acc.x += (sin(syp * 1.3 + swirl_t1) + sin(szp * 2.1 - swirl_t2)) * swirl_scale
 		acc.y += (sin(szp * 1.5 - swirl_t3) + sin(sxp * 1.9 + swirl_t4)) * swirl_scale
 		acc.z += (sin(sxp * 1.4 + swirl_t5) + sin(syp * 2.3 - swirl_t6)) * swirl_scale
@@ -394,27 +407,30 @@ func simulate(dt: float, engine: LiquidFrequencyEngine) -> void:
 		vel += acc * dt
 
 		# one-frame impulses
-		var radial := (pos + radial_offsets[index] + Vector3(EPSILON, 0.0, 0.0)).normalized()
-		vel += radial * shock * shock_gain * (0.5 + sz) * free_shock
+		if shock > 0.0:
+			var radial := (pos + radial_offsets[index]).normalized()
+			vel += radial * shock * shock_gain * (0.5 + sz) * free_shock
 		if burst > 0.0:
-			var dir := (pos + burst_offsets[index] + Vector3(EPSILON, 0.0, 0.0)).normalized()
-			vel += dir * burst * (2.2 + 5.0 * sz * sz)
-			vel += dir.cross(Vector3.UP).normalized() * burst * (sw - 0.5) * 3.0
+			var dir := (burst_directions[index] + pos * 0.35).normalized()
+			vel += dir * burst * (1.35 + 4.7 * sz * sz)
+			vel += dir.cross(Vector3.UP) * burst * (sw - 0.5) * 2.0
 
-		vel *= exp(-lerpf(damp, damp_free, free) * dt)
+		vel *= damping
 		var speed := vel.length()
 		if speed > 22.0:
 			vel *= 22.0 / speed
 
-		var target_scale := maxf(sc, explode * (0.75 + 0.5 * sx))
-		var rate := 14.0 if target_scale > scales[index] else 3.5
-		scales[index] += (target_scale - scales[index]) * (1.0 - exp(-dt * rate))
+		var target_scale := maxf(sc, scatter_size * (0.55 + 0.4 * sx))
+		var easing := grow if target_scale > scales[index] else shrink
+		scales[index] += (target_scale - scales[index]) * easing
 
 		pos += vel * dt
 		spins[index] = fmod(spins[index] + dt * (0.3 + speed * 1.2) * spin_dir[index], TAU)
 		positions[index] = pos
 		velocities[index] = vel
 	pass
+
+
 static func knot(u: float) -> Vector3:
 	var r := 2.0 + cos(3.0 * u)
 	return Vector3(r * cos(2.0 * u), sin(3.0 * u) * 1.1, r * sin(2.0 * u)) * 0.52
@@ -431,15 +447,14 @@ static func hash_unit(value: float) -> float:
 	return fposmod(sin(value * 12.9898) * 43758.5453, 1.0)
 
 
-## The octahedral crystal, merged with two satellites, as one flat-shaded mesh.
+## The octahedral crystal, merged with four satellites, as one flat-shaded mesh.
 static func build_crystal_mesh() -> ArrayMesh:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	append_crystal(surface, Basis.IDENTITY, Vector3.ZERO, 1.0)
 	for satellite: Vector4 in SATELLITES:
 		var axis := Vector3(satellite.y, satellite.z, satellite.x).normalized()
-		append_crystal(surface, Basis(axis, satellite.w * TAU), Vector3(satellite.x, satellite.y, 0.0) * 0.55, satellite.w * 0.6)
-	surface.generate_normals()
+		append_crystal(surface, Basis(axis, satellite.w * TAU), Vector3(satellite.x, satellite.y, satellite.z) * 0.92, satellite.w * 0.63)
 	return surface.commit()
 
 
@@ -449,10 +464,8 @@ static func append_crystal(surface: SurfaceTool, transform_basis: Basis, offset:
 	for index in 4:
 		var a: Vector3 = RING[index]
 		var b: Vector3 = RING[(index + 1) % 4]
-		surface.add_vertex(offset + transform_basis * (top * size))
-		surface.add_vertex(offset + transform_basis * (a * size))
-		surface.add_vertex(offset + transform_basis * (b * size))
-		surface.add_vertex(offset + transform_basis * (bottom * size))
-		surface.add_vertex(offset + transform_basis * (b * size))
-		surface.add_vertex(offset + transform_basis * (a * size))
+		for vertex: Vector3 in [top, a, b, bottom, b, a]:
+			var radial := transform_basis * vertex
+			surface.set_normal(radial.normalized())
+			surface.add_vertex(offset + radial * size)
 	pass

@@ -10,7 +10,7 @@ float flow(vec2 p) {
 	return texture(flow_map, p).r - 0.5;
 }
 
-vec3 inclusions(vec2 p, vec2 through, vec3 ray, float aa, float edge) {
+vec3 inclusions(vec2 p, vec2 through, vec2 half_plane, vec3 ray, float aa, float edge) {
 	mat2 orientation = mat2(slab_direction, vec2(-slab_direction.y, slab_direction.x));
 	vec2 v = orientation * (p + through * 0.012);
 	vec2 deep = orientation * through * 0.071;
@@ -40,18 +40,35 @@ vec3 inclusions(vec2 p, vec2 through, vec3 ray, float aa, float edge) {
 	// face at oblique angles. Keep both bands wider than one fragment.
 	float fold = layer + 0.126 * vein + 0.016 * small;
 	float inner = layer + deep.y + 0.167 * buried + 0.044 * coarse;
-	float glancing = dot(ray.xy, slab_direction) * 0.39 + 0.72 * ray.z;
+	vec2 light = orientation * half_plane;
+	float glancing = 0.71 * light.y + 0.21 * light.x + 0.53 * ray.z;
 	float fan = sin(38.0 * fold + 5.2 * coarse + slab_offset.x * TAU);
 	float satin = smoothstep(0.43, 1.0, cos(3.2 * glancing - 2.7 * vein + 4.15 * folds));
 	float seam = 1.0 - smoothstep(0.014, 0.084 + aa * 2.5, abs(vein - 0.084 + 0.081 * folds));
 	float band = smoothstep(0.63, 1.0, cos(21.0 * inner - 3.8 * coarse));
 	float silk_line = smoothstep(0.54, 0.99, fan) * smoothstep(-0.11, 0.12, trace + vein);
-	float nacre = (0.061 * seam + 0.075 * silk_line + 0.081 * band) * (0.22 + 0.78 * satin);
+	float nacre = (0.054 * seam + 0.067 * silk_line + 0.084 * band) * (0.22 + 0.78 * satin);
 	nacre *= 1.0 - smoothstep(0.009, 0.029, aa);
+	// Two layers of fine aligned inclusions just below the polish. The
+	// deeper sheet is seen through a longer refracted path. As the light
+	// crosses a fold only a narrow fan of its fibres returns the key.
+	float pitch = 0.42 * light.y - 0.18 * light.x;
+	float shallow = 5.7 * (layer + 0.07 * vein) + 1.36 * coarse + 0.48 * small;
+	float below = 5.5 * inner + 1.57 * buried + 0.64 * folds;
+	float facing = 0.58 * cos(shallow) + pitch + 0.46 * vein;
+	float flank = 0.54 * cos(below) + pitch - 0.12 + 0.28 * folds;
+	float haze = exp(-15.0 * facing * facing) * (0.35 + 0.65 * cloud);
+	float lamella = exp(-97.0 * flank * flank) * (0.21 + 0.79 * thread);
+	float threads = max(0.0, 0.6 + trace * 1.07 + 0.28 * lamina);
+	float shallow_rim = 1.0 - smoothstep(0.008, 0.035 + aa * 4.0, abs(facing - 0.051 - 0.026 * small));
+	float light_path = smoothstep(0.026, 0.091, edge) * (1.0 - smoothstep(0.008, 0.026, aa));
+	vec3 silver = mix(vec3(0.43, 0.584, 0.81), vec3(0.765, 0.859, 0.942), satin);
+	vec3 layers = silver * (0.075 * haze + 0.069 * shallow_rim * threads * fine);
+	layers += mix(silver, gilt, smoothstep(0.02, 0.48, buried + pitch)) * lamella * (0.071 + 0.061 * fine * threads);
 	// At the very edge the shallow transmitted path reveals a warm core.
 	float translucent = exp(-max(edge - 0.038, 0.0) * 42.0);
 	float internal = 0.34 + 0.64 * smoothstep(-0.1, 0.74, ray.y - ray.x * 0.52 + 0.89 * folds);
-	return ash * (sheen + strata + nacre) + vec3(0.177, 0.081, 0.035) * translucent * internal;
+	return ash * (0.81 * sheen + strata + 0.88 * nacre) + layers * light_path + vec3(0.177, 0.081, 0.035) * translucent * internal;
 }
 
 vec3 polished(vec2 p, vec3 eye, vec3 n, vec3 bent, vec3 reflection, vec2 through, float rough, float edge, float aa) {
@@ -59,10 +76,12 @@ vec3 polished(vec2 p, vec3 eye, vec3 n, vec3 bent, vec3 reflection, vec2 through
 	float cosine = clamp(dot(bent, eye), 0.0, 1.0);
 	float grazing = pow(1.0 - cosine, 4.0);
 	float grain = (noise_at(floor(p * 997.0)) - 0.5) * (1.0 - smoothstep(0.002, 0.006, aa));
-	vec3 mineral = inclusions(p, through, ray, aa, edge);
-	float body = 0.048 + 0.011 * rough + 0.012 * n.y + grain * 0.016;
+	vec3 h = normalize(eye + normalize(vec3(vec2(-0.64, 0.72) - light_shift, 0.45)));
+	vec2 half_plane = vec2(dot(h, tangent_x), dot(h, tangent_y));
+	vec3 mineral = inclusions(p, through, half_plane, ray, aa, edge);
+	float body = 0.037 + 0.008 * rough + 0.011 * n.y + grain * 0.012;
 	vec3 glass = vec3(0.71, 0.832, 1.0) * body + mineral;
-	float strength = 0.508 + 0.86 * grazing - 0.122 * rough;
-	vec3 c = glass * (1.0 - 0.71 * grazing) + reflection * strength;
+	float strength = 0.526 + 0.86 * grazing - 0.114 * rough;
+	vec3 c = glass * (1.0 - 0.71 * grazing) * (1.0 - 0.34 * reflection.b) + reflection * strength;
 	return c * (0.68 + 0.32 * smoothstep(0.026, 0.079, edge));
 }

@@ -7,6 +7,9 @@ extends RefCounted
 
 enum Tier { LOW, MEDIUM, HIGH }
 
+const HIGH_SHARD_SIDE := 38
+const HIGH_DUST := 9000
+
 ## Everything one tier changes. `shard_side` is the side of the square shard grid, so the shard
 ## count is `shard_side * shard_side`.
 class Settings extends RefCounted:
@@ -21,6 +24,7 @@ class Settings extends RefCounted:
 	var shard_side: int = 64
 	var dust: int = 9000
 	var bloom: bool = true
+	var msaa := Viewport.MSAA_DISABLED
 
 	func _init(p_name: String = "high", p_scale_max: float = 1.0, p_scale_min: float = 0.6, p_steps: int = 96, p_bounce: bool = true, p_shard_side: int = 64, p_dust: int = 9000) -> void:
 		name = p_name
@@ -43,7 +47,9 @@ static func detect() -> Settings:
 
 
 static func high() -> Settings:
-	return Settings.new("high", 1.0, 0.65, 96, true, 38, 9000)
+	var tier := Settings.new("high", 1.0, 0.65, 96, true, HIGH_SHARD_SIDE, HIGH_DUST)
+	tier.msaa = Viewport.MSAA_2X
+	return tier
 
 
 static func medium() -> Settings:
@@ -51,7 +57,9 @@ static func medium() -> Settings:
 
 
 static func low() -> Settings:
-	return Settings.new("low", 1.0, 0.5, 56, false, 18, 3500)
+	var tier := Settings.new("low", 1.0, 0.5, 56, false, 18, 3500)
+	tier.bloom = false
+	return tier
 
 
 static func for_tier(tier: Tier) -> Settings:

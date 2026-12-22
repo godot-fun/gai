@@ -55,11 +55,36 @@ const TRACK_CHAMFER := 0.008
 const TRACK_DEPTH := 0.16
 const CAGE_HALF_WIDTH := 0.096
 const RETAINER_FACE := RACE + 0.058
+const DOG_RADIUS := 1.66
+const DOG_PITCH := 0.064
+const DOG_WIDTH := 0.056
+const DOG_HEIGHT := 0.102
+const DOG_STOP := 0.013
+const STAY_LENGTH := 0.649
+const STAY_TOP := 0.353
+const STAY_PLANE := 1.159
+const STAY_OFFSET := 0.021
+const STAY_BAYS := 3
+const STAY_INSET := 0.102
+const TUBE_THROW := 0.369
+const TUBE_RADIUS := 0.241
+const COLLAR_DEPTH := 0.10
+const VANES := 6
+const VANE_PITCH := 0.096
+const VANE_AXIS := Vector3(-0.031, -0.269, 0.009)
+const SHIELD := 0.746
+const THROAT := 0.531
+const SHIM := 0.023
+const FRONT_GUARD := 1.019
 ## Put the longest cuts first, so small jobs can fill idle workers.
 const STOCK := [
 	&"Bridge", &"Crank", &"LeadScrew", &"Track", &"Socket", &"Scroll", &"Idler", &"Spring",
 	&"Piston", &"Bushing", &"Retainer", &"Backplate", &"Sleeve", &"AperturePins", &"DeckBolts",
 	&"InspectionCover", &"Jaw", &"EndPlate", &"Rod", &"Slide", &"Plunger", &"PumpArm",
+	&"IndexFork", &"IndexComb",
+	&"Stay", &"StayPivot", &"StayGuide",
+	&"DrawTube", &"Bayonet", &"Vane", &"Shield", &"Apron",
+	&"Seal", &"SealCorner",
 ]
 
 static var cache: Dictionary[StringName, ArrayMesh] = {}
@@ -101,9 +126,21 @@ static func cut_part(id: StringName, stock: Cut) -> void:
 		&"LeadScrew": lead_screw(stock)
 		&"EndPlate": end_plate(stock)
 		&"InspectionCover": inspection_cover(stock)
+		&"Vane": vane(stock)
+		&"Shield": machine_guard(stock, SHIELD)
+		&"Apron": machine_guard(stock, THROAT * 2.0 - 0.008)
+		&"Seal": seal(stock, false)
+		&"SealCorner": seal(stock, true)
 		&"Retainer": retainer(stock)
 		&"Track": bearing_track(stock)
 		&"DeckBolts": deck_bolts(stock)
+		&"IndexFork": index_dogs(stock, true)
+		&"IndexComb": index_dogs(stock, false)
+		&"Stay": stay(stock)
+		&"StayPivot": stay_pivot(stock)
+		&"StayGuide": stay_guide(stock)
+		&"DrawTube": draw_tube(stock)
+		&"Bayonet": bayonet(stock)
 		&"AperturePins": aperture_pins(stock)
 		&"Rod": rod(stock)
 		&"Piston": piston(stock)
@@ -188,9 +225,39 @@ static func bearing_track(stock: Cut) -> void:
 
 static func deck_bolts(stock: Cut) -> void:
 	for i: int in 4:
-		stock.frame = radial(i * PI * 0.5)
-		stock.ring(Vector3(1.235, 1.235, 0.003), 0.085, 0.049, 0.015, Cut.BRONZE, 32, 0.005)
-		stock.screw(Vector3(1.235, 1.235, 0.016), 0.061)
+		stock.frame = radial((i + 0.5) * PI * 0.5).translated_local(Vector3.RIGHT * DOG_RADIUS)
+		stock.block(Vector3(0, 0, -0.003), Vector3(0.224, 0.466, 0.019), Cut.GUNMETAL, 0.052)
+		stock.block(Vector3(0, 0, 0.007), Vector3(0.166, 0.323, 0.006), Cut.RECESS, 0.015)
+		for side: int in [-1, 1]:
+			stock.block(Vector3(0.088 * side, 0, 0.008), Vector3(0.012, 0.301, 0.006), Cut.BRONZE, 0.005)
+			var pin := Vector3(0, side * 0.193, 0.007)
+			stock.ring(pin, 0.035, 0.017, 0.007, Cut.BRASS, 20, 0.002)
+			stock.screw(pin, 0.023)
+	pass
+
+
+## A two-pronged fork enters the three dogs of the other deck. Fourfold
+## symmetry keeps both sets in register after any number of quarter turns.
+static func index_dogs(stock: Cut, fork: bool) -> void:
+	var alloy := Cut.STEEL if fork else Cut.BRASS
+	var tip := Cut.NICKEL if fork else Cut.BRASS.lightened(0.23)
+	for i: int in 4:
+		stock.frame = radial((i + 0.5) * PI * 0.5).translated_local(Vector3.RIGHT * DOG_RADIUS)
+		for slot: int in range(-1 if fork else -2, 3, 2):
+			var y := slot * DOG_PITCH
+			var foot := Vector3(0, y, DOG_HEIGHT - 0.081)
+			stock.block(foot, Vector3(0.146, DOG_WIDTH, 0.13), alloy, 0.012)
+			stock.block(Vector3(0, y, DOG_HEIGHT - 0.010), Vector3(0.138, 0.048, 0.020), tip, 0.010)
+			stock.block(Vector3(-0.004, y, DOG_HEIGHT - 0.001), Vector3(0.086, 0.013, 0.002), Cut.IRON, 0.005)
+			# A pinned wear strip on the outer flank. This face is seen
+			# edge-on to the deck as the two halves come into register.
+			var base := stock.frame
+			stock.frame *= Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(0.073, y, 0.045))
+			stock.block(Vector3.ZERO, Vector3(0.063, 0.033, 0.004), Cut.GUNMETAL, 0.009)
+			stock.block(Vector3(0.003, 0, 0.002), Vector3(0.051, 0.021, 0.002), Cut.RECESS, 0.006)
+			stock.block(Vector3(0.01, 0, 0.003), Vector3(0.028, 0.006, 0.002), Cut.BRASS if fork else Cut.STEEL, 0.002)
+			stock.screw(Vector3(-0.014, 0, 0.003), 0.008)
+			stock.frame = base
 	pass
 
 
@@ -514,6 +581,71 @@ static func stroke_gauge(stock: Cut, x: float, outward: int) -> void:
 
 
 ## Telescoping tie bar running between adjacent sections of the sliding cover.
+## A sliding barrel and four guide pins tie each front and rear shoe to
+## the middle casing. Both shoulders telescope into the solid housings.
+static func draw_tube(stock: Cut) -> void:
+	var length := TUBE_THROW + 0.126
+	stock.ring(Vector3.ZERO, TUBE_RADIUS, 0.212, length, Cut.STEEL, 48)
+	for i: int in range(-2, 3):
+		var y := 0.035 * i
+		stock.ring(Vector3(0, 0, y), 0.245, 0.239, 0.013, Cut.IRON, 36, 0.002)
+		stock.ring(Vector3(0, 0, y + 0.008), 0.247, 0.239, 0.005, Cut.NICKEL, 36, 0.002)
+	for i: int in 4:
+		stock.frame = radial((i + 0.5) * PI * 0.5)
+		stock.ring(Vector3(0.426, 0, 0), 0.041, 0.01, length, Cut.NICKEL, 16)
+		for side: int in [-1, 1]:
+			stock.ring(Vector3(0.426, 0, side * 0.126), 0.059, 0.040, 0.099, Cut.BRONZE, 16, 0.005)
+	pass
+
+
+static func bayonet(stock: Cut) -> void:
+	stock.ring(Vector3(0, 0, 0.034), 0.353, 0.253, 0.094, Cut.GUNMETAL, 56)
+	stock.ring(Vector3(0, 0, 0.021), 0.36, 0.339, 0.013, Cut.NICKEL, 56, 0.003)
+	stock.ring(Vector3(0, 0, 0.076), 0.346, 0.252, 0.027, Cut.BRASS, 56, 0.005)
+	stock.ring(Vector3(0, 0, COLLAR_DEPTH - 0.009), 0.307, 0.25, 0.018, Cut.IRON, 56, 0.004)
+	for i: int in 20:
+		stock.frame = radial(TAU * i / 20)
+		stock.block(Vector3(0.351, 0, 0.046), Vector3(0.016, 0.056, 0.032), Cut.BRONZE if i % 5 == 0 else Cut.STEEL, 0.005)
+	pass
+
+
+## A shallow pocket follows the web between the three hinge bosses.
+## All six links of a folding brace are cut from the same blank.
+static func stay(stock: Cut) -> void:
+	stock.block(Vector3.ZERO, Vector3(STAY_LENGTH, 0.055, 0.031), Cut.STEEL, 0.013)
+	for side: int in [-1, 1]:
+		var x := side * 0.25 * STAY_LENGTH
+		stock.block(Vector3(x, 0, 0.015), Vector3(0.251, 0.029, 0.006), Cut.GUNMETAL, 0.009)
+		stock.block(Vector3(x, 0, 0.018), Vector3(0.229, 0.013, 0.004), Cut.IRON, 0.006)
+		stock.block(Vector3(x, 0.011, 0.018), Vector3(0.208, 0.004, 0.003), Cut.BRONZE, 0.001)
+	for i: int in range(-1, 2):
+		var axis := Vector3(i * 0.5 * STAY_LENGTH, 0, 0)
+		stock.ring(axis, 0.039, 0.014, 0.033, Cut.GUNMETAL, 24, 0.004)
+		stock.ring(axis + Vector3.BACK * 0.016, 0.035, 0.015, 0.006, Cut.BRASS, 24, 0.002)
+	pass
+
+
+static func stay_pivot(stock: Cut) -> void:
+	stock.ring(Vector3.ZERO, 0.013, 0.003, 0.095, Cut.STEEL, 14, 0.002)
+	stock.ring(Vector3(0, 0, 0.044), 0.031, 0.011, 0.011, Cut.BRONZE, 24, 0.003)
+	stock.ring(Vector3(0, 0, 0.048), 0.026, 0.013, 0.007, Cut.NICKEL, 20, 0.002)
+	stock.screw(Vector3(0, 0, 0.052), 0.019)
+	pass
+
+
+## The upper hinge is fixed. The lower roller travels in this dovetail
+## until the brace straightens above the opposite-handed lead screw.
+static func stay_guide(stock: Cut) -> void:
+	stock.block(Vector3(0, 0.038, -0.086), Vector3(0.125, 0.753, 0.074), Cut.GUNMETAL, 0.032)
+	stock.block(Vector3(0, -0.036, -0.049), Vector3(0.066, 0.586, 0.008), Cut.RECESS, 0.026)
+	for side: int in [-1, 1]:
+		stock.block(Vector3(0.041 * side, 0.028, -0.047), Vector3(0.013, 0.682, 0.009), Cut.STEEL, 0.004)
+		stock.block(Vector3(0, 0.302 * side, -0.092), Vector3(0.193, 0.09, 0.079), Cut.IRON, 0.022)
+	stock.ring(Vector3(0, STAY_TOP, -0.052), 0.045, 0.014, 0.021, Cut.BRONZE, 24, 0.004)
+	stock.block(Vector3(0.004, 0.291, -0.046), Vector3(0.062, 0.014, 0.009), Cut.BRASS, 0.004)
+	pass
+
+
 static func slide(stock: Cut) -> void:
 	var span := EXTENT - 0.94
 	stock.block(Vector3(0, 0, -0.22), Vector3(span, 0.704, 0.54), Cut.IRON, 0.105)
@@ -560,22 +692,96 @@ static func end_plate(stock: Cut) -> void:
 	pass
 
 
-## Recessed grille on the inboard wall of each moving carriage. Keep
-## the screw heads below the swept envelope of the brass counterweight.
+## Leave the gasket and the guide lands on the inboard wall when the
+## shutters close. Allow for the spindle ribs on the opposing surface.
 static func inspection_cover(stock: Cut) -> void:
-	stock.block(Vector3.ZERO, Vector3(0.81, 0.80, 0.026), Cut.IRON, 0.089)
-	stock.block(Vector3(0.0, 0, 0.012), Vector3(0.738, 0.744, 0.018), Cut.GUNMETAL, 0.082)
-	stock.block(Vector3(-0.023, 0, 0.022), Vector3(0.487, 0.678, 0.012), Cut.RECESS, 0.061)
-	for i: int in 6:
-		var seat := Vector3(-0.025, 0.096 * (i - 2.5), 0.034)
-		stock.block(seat, Vector3(0.363, 0.045, 0.029), Cut.GUNMETAL, 0.019, 0.19)
-		stock.block(seat + Vector3(0, 0.012, 0.014), Vector3(0.313, 0.009, 0.005), Cut.STEEL, 0.004, 0.19)
-	stock.block(Vector3(0.269, 0, 0.026), Vector3(0.034, 0.445, 0.018), Cut.BRONZE, 0.01)
-	stock.block(Vector3(0.269, 0, 0.034), Vector3(0.014, 0.376, 0.006), Cut.BRASS, 0.004)
+	stock.block(Vector3(0, 0, -0.005), Vector3(0.818, 0.818, 0.014), Cut.RECESS, 0.067)
+	stock.block(Vector3(0, 0, 0.002), Vector3(0.775, 0.765, 0.005), Cut.GUNMETAL, 0.057)
+	stock.block(Vector3(-0.031, 0, 0.004), Vector3(0.49, 0.676, 0.003), Cut.RECESS, 0.051)
+	stock.block(Vector3(0.275, 0, 0.006), Vector3(0.139, 0.48, 0.005), Cut.IRON, 0.022)
+	stock.block(Vector3(0.246, 0, 0.008), Vector3(0.012, 0.414, 0.005), Cut.BRONZE, 0.005)
+	for i: int in 9:
+		var major := i % 4 == 0
+		stock.block(Vector3(0.29, 0.046 * (i - 4), 0.009), Vector3(0.058 if major else 0.03, 0.009, 0.004), Cut.BRASS if major else Cut.STEEL, 0.003)
 	for side: int in [-1, 1]:
-		var mount := Vector3(0.288, 0.281 * side, 0.026)
-		stock.ring(mount, 0.058, 0.028, 0.016, Cut.IRON, 24, 0.004)
-		stock.screw(mount + Vector3.BACK * 0.011, 0.043)
+		var mount := Vector3(0.275, 0.301 * side, 0.005)
+		stock.ring(mount, 0.049, 0.027, 0.009, Cut.IRON, 24, 0.003)
+		stock.screw(mount, 0.034)
+		var edge := VANE_AXIS.x + 0.208 * side
+		stock.block(Vector3(edge, 0, 0.008), Vector3(0.024, 0.572, 0.008), Cut.STEEL, 0.008)
+		stock.block(Vector3(edge, 0, 0.012), Vector3(0.009, 0.531, 0.003), Cut.IRON, 0.003)
+	pass
+
+
+## Origin is the hinge axis. The free lip sweeps up from the bottom of
+## the pocket as the opposing block clears the spindle.
+static func vane(stock: Cut) -> void:
+	stock.block(Vector3(0, 0.033, 0), Vector3(0.373, 0.066, 0.006), Cut.GUNMETAL, 0.013)
+	stock.block(Vector3(0, 0.057, 0.003), Vector3(0.348, 0.011, 0.003), Cut.NICKEL, 0.004)
+	stock.block(Vector3(0, 0.019, 0.003), Vector3(0.314, 0.016, 0.003), Cut.IRON, 0.006)
+	stock.frame = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3.ZERO)
+	stock.ring(Vector3.ZERO, 0.0065, 0.002, 0.419, Cut.BRONZE, 12, 0.001)
+	pass
+
+
+## A cut-out grille with a hardened scraper at the leading edge. Through
+## the slots the first brass teeth are visible before the guard releases.
+static func machine_guard(stock: Cut, height: float) -> void:
+	var span := height * 0.5
+	var flange := span - 0.242
+	for side: int in [-1, 1]:
+		var y := (span - flange * 0.5) * side
+		stock.block(Vector3(0, y, 0), Vector3(SHIELD, flange, 0.011), Cut.GUNMETAL, 0.038)
+		stock.block(Vector3(0, y, 0.006), Vector3(0.606, flange * 0.56, 0.004), Cut.IRON, 0.025)
+		stock.block(Vector3(0, y, 0.009), Vector3(0.445, 0.012, 0.004), Cut.STEEL, 0.004)
+		stock.block(Vector3(0.29 * side, 0, 0), Vector3(0.166, 0.484, 0.011), Cut.IRON, 0.008)
+		stock.block(Vector3(0.331 * side, 0, 0.006), Vector3(0.04, height - 0.094, 0.008), Cut.STEEL, 0.01)
+		stock.block(Vector3(0.319 * side, 0, 0.010), Vector3(0.013, height - 0.2, 0.004), Cut.BRONZE, 0.004)
+	for i: int in range(-2, 3):
+		var y := i * 0.095
+		stock.block(Vector3(0, y, 0.001), Vector3(0.45, 0.051, 0.011), Cut.GUNMETAL, 0.012)
+		stock.block(Vector3(0, y + 0.009, 0.007), Vector3(0.422, 0.012, 0.005), Cut.STEEL, 0.005)
+	pass
+
+
+## Clip the concentric lands at the straight seam which separates an
+## apron and its adjacent corner. Where the two cuts meet, the witness
+## marks on all eight pieces register into a single graduated circle.
+static func sector(corner: bool, inside: float, outside: float, margin: float, inset: float) -> PackedVector2Array:
+	var profile := PackedVector2Array()
+	for side: int in [1, -1]:
+		var radius := outside - inset if side > 0 else inside + inset
+		var edge := margin + inset
+		var split := asin((THROAT + (edge if corner else -edge)) / radius)
+		var start := split if corner else -split
+		var end := PI * 0.5 - split if corner else split
+		for i: int in 25:
+			var angle := lerpf(start, end, (i if side > 0 else 24 - i) / 24.0)
+			profile.append(Vector2.from_angle(angle) * radius)
+	return profile
+
+
+static func seal(stock: Cut, corner: bool) -> void:
+	var outside := sector(corner, 0.86, 1.12, 0.006, 0.0)
+	var lip := sector(corner, 0.86, 1.12, 0.006, 0.008)
+	var mouth := sector(corner, 0.906, 1.079, 0.021, 0.0)
+	var bed := sector(corner, 0.906, 1.079, 0.021, 0.008)
+	stock.recessed_strip(outside, lip, mouth, bed, 0.011, 0.053, 0.024, Cut.STEEL, Cut.IRON)
+	var brass := sector(corner, 0.925, 0.962, 0.035, 0.0)
+	var land := sector(corner, 0.925, 0.962, 0.035, 0.005)
+	stock.band(Vector3.ZERO, brass, 0.029, brass, 0.039, Cut.BRONZE)
+	stock.band(Vector3.ZERO, brass, 0.039, land, 0.044, Cut.BRASS)
+	stock.close_strip(land, 0.044, true, Cut.BRASS)
+	var base := PI * 0.25 if corner else 0.0
+	var count := 3 if corner else 8
+	for i: int in range(-count, count + 1):
+		stock.frame = radial(base + i * TAU / 112.0)
+		var major := i % 4 == 0
+		if i == 0:
+			stock.ring(Vector3(1.01, 0, 0.036), 0.047, 0.02, 0.014, Cut.BRONZE, 18, 0.004)
+			stock.screw(Vector3(1.01, 0, 0.043), 0.035)
+		else:
+			stock.block(Vector3(1.023, 0, 0.035), Vector3(0.079 if major else 0.052, 0.024 if major else 0.013, 0.014), Cut.BRASS if major else Cut.NICKEL, 0.006)
 	pass
 
 

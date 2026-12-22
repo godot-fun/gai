@@ -12,8 +12,8 @@ extends RefCounted
 const FOV := 30.0
 const NEAR := 0.1
 const FAR := 100.0
-## Radius the framing fits; the reference's 2.55.
-const FIT_RADIUS := 2.55
+## Frame the compact mercury body closer than the wide orbital system.
+const FIT_RADIUS := 2.23
 ## One screen pixel of drag, in radians. One window width is roughly a half turn.
 const DRAG_RADIANS_X := 0.0009
 const DRAG_RADIANS_Y := 0.0007
@@ -88,9 +88,11 @@ func update(camera: Camera3D, engine: LiquidFrequencyEngine, delta: float, view_
 	var c := engine.climax
 	var t := engine.time
 
-	azimuth += dt * (0.12 + engine.energy * 0.08 if cinematic else 0.045 + engine.energy * 0.04) + azimuth_velocity
-	elevation += elevation_velocity
+	# Integrate the decaying drag impulse over the frame, calibrated at 60 Hz.
 	var inertia := exp(-dt * 5.0)
+	var travel := (1.0 - inertia) / (1.0 - exp(-5.0 / 60.0))
+	azimuth += dt * (0.12 + engine.energy * 0.08 if cinematic else 0.045 + engine.energy * 0.04) + azimuth_velocity * travel
+	elevation += elevation_velocity * travel
 	azimuth_velocity *= inertia
 	elevation_velocity *= inertia
 	var idle := t - last_input_at > IDLE_SECONDS
@@ -104,7 +106,8 @@ func update(camera: Camera3D, engine: LiquidFrequencyEngine, delta: float, view_
 
 	var aspect := view_size.x / maxf(1.0, view_size.y)
 	var tan_h := tan(deg_to_rad(camera.fov) * 0.5)
-	var fit_distance := maxf(FIT_RADIUS / tan_h, FIT_RADIUS / (tan_h * aspect)) * zoom
+	var radius := FIT_RADIUS - 0.36 * engine.mode_w[LiquidFrequencyEngine.MODE_MERCURY_OCEAN] + 0.26 * engine.mode_w[LiquidFrequencyEngine.MODE_SINGULARITY]
+	var fit_distance := radius * zoom / (tan_h * minf(aspect, 1.0))
 	pull += (c.explode * (1.0 - c.gather * 0.7) - pull) * approach(1.2, dt)
 	fit_distance *= 1.0 - 0.12 * c.charge + 0.12 * c.flash + 0.32 * pull
 	if cinematic:
@@ -128,16 +131,15 @@ func update(camera: Camera3D, engine: LiquidFrequencyEngine, delta: float, view_
 	var target := Vector3(0.0, look_y, 0.0)
 	var forward := (target - position).normalized()
 	camera.transform = Transform3D(Basis.looking_at(forward, Vector3.UP), position)
-	update_pointer_ray(camera, engine, aspect)
+	update_pointer_ray(camera, engine, aspect, dt)
 	# The rim light must sit behind the subject, so it points the way the camera looks (-Z).
 	engine.env_rim_dir = -camera.transform.basis.z
-	engine.camera_position = camera.transform.origin
 	pass
 
 
 ## Cursor ray, for the magnetic disturbance: hit a proxy sphere around the sculpture, and if the ray
 ## misses, use the closest point on the ray to the centre.
-func update_pointer_ray(camera: Camera3D, engine: LiquidFrequencyEngine, aspect: float) -> void:
+func update_pointer_ray(camera: Camera3D, engine: LiquidFrequencyEngine, aspect: float, delta: float = 0.0) -> void:
 	var basis := camera.transform.basis
 	var tan_h := tan(deg_to_rad(camera.fov) * 0.5)
 	var mouse := engine.mouse
@@ -149,7 +151,15 @@ func update_pointer_ray(camera: Camera3D, engine: LiquidFrequencyEngine, aspect:
 	var cc := origin.length_squared() - PROXY_RADIUS * PROXY_RADIUS
 	var h := b * b - cc
 	var tt := -b - sqrt(h) if h > 0.0 else -b
-	mouse.world = origin + direction * tt
+	var hit := origin + direction * tt
+	# A deliberate tap lands immediately. Continuous motion pulls the liquid
+	# towards the cursor while the wake follows on a slower time scale.
+	if delta <= 0.0 or mouse.strength < 0.005 or mouse.world.is_zero_approx():
+		mouse.world = hit
+		mouse.wake = hit
+	else:
+		mouse.world = mouse.world.lerp(hit, approach(25.0, delta))
+		mouse.wake = mouse.wake.lerp(mouse.world, approach(6.0, delta))
 	pass
 
 

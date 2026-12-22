@@ -1198,9 +1198,22 @@ func live_gate_and_focus_follow_the_drive_test() -> void:
 			assert(lens.aim.distance_to(previous) < 0.0006)
 			previous = lens.aim
 			assert(lens.lens.visible and lens.focus_distance > effect.camera.near)
-			if frame < 100 or frame > 380:
+			# The first return follows the bolt, the second follows a folding
+			# guide and the third retains the wide view for the entire stroke.
+			if frame < 100 or (frame > 380 and cycle % 3 == 2):
 				assert(effect.camera.projection == Camera3D.PROJECTION_PERSPECTIVE)
 				assert(lens.aim == Vector2.ZERO and not lens.gate.visible)
+			if frame == 416 and cycle % 3 == 1:
+				var stay := effect.gearbox.brace_center - Vector3.UP * 0.287
+				var point := effect.cube.transform * stay
+				assert(is_equal_approx(lens.zoom, 3.71) and lens.gate.visible)
+				assert(is_equal_approx(lens.focus_distance, effect.camera.position.z - point.z))
+				assert(lens.aim.is_equal_approx(Vector2(point.x, point.y) * effect.camera.near / lens.focus_distance))
+			if frame == 480:
+				if cycle % 3 == 0:
+					assert(is_equal_approx(lens.zoom, 2.93))
+				else:
+					assert(lens.aim == Vector2.ZERO and not lens.gate.visible)
 			if frame == 240:
 				assert(lens.zoom > 3.0 and lens.gate.visible)
 				assert(effect.camera.projection == Camera3D.PROJECTION_FRUSTUM)
@@ -1279,6 +1292,9 @@ func live_macro_alpha_and_manual_handoff_test() -> void:
 	var camera := effect.camera
 	var lens := effect.optics
 	assert(lens.automatic and lens.lens.visible and lens.gate.visible)
+	if DisplayServer.get_name() != "headless":
+		for batch: MultiMesh in lens.lock_batches:
+			assert(batch.visible_instance_count >= 0 and batch.visible_instance_count < batch.instance_count)
 	assert(lens.gate.mouse_filter == Control.MOUSE_FILTER_IGNORE)
 	assert(lens.glass.get_shader_parameter("exposure") == 0.0)
 	if DisplayServer.get_name() != "headless":
@@ -1300,6 +1316,9 @@ func live_macro_alpha_and_manual_handoff_test() -> void:
 	scroll.position = panel.size * 0.5
 	scene._unhandled_input(scroll)
 	assert(not lens.automatic and not lens.lens.visible and not lens.gate.visible)
+	if DisplayServer.get_name() != "headless":
+		for batch: MultiMesh in lens.lock_batches:
+			assert(batch.visible_instance_count == -1)
 	assert(is_equal_approx(camera.size, before / 1.25))
 	assert(camera.frustum_offset.is_equal_approx(offset))
 	effect.advance(0.125, Vector2.ZERO)
@@ -1377,4 +1396,383 @@ func stop_at_lock_returns_to_rest_test() -> void:
 		assert(effect.locks.stroke == 0.0)
 		assert(effect.optics.zoom == 1.0 and not effect.optics.gate.visible)
 		effect.free()
+	pass
+
+
+func index_dogs_disengage_before_rotation_test() -> void:
+	const Parts := BlackRubiksCube.Gearbox.Parts
+	var effect := BlackRubiksCube.new()
+	effect.build_effect()
+	assert(Parts.DOG_WIDTH < Parts.DOG_PITCH)
+	for move: int in 9:
+		effect.set_assembly(effect.ASSEMBLY_DURATION)
+		effect.begin_layer_turn()
+		var overshoot := 0.0
+		var engaged := false
+		for tick: int in range(1, 100):
+			var t := tick * 0.01
+			effect.pose_layer_turn(t * effect.TURN_DURATION)
+			var angle := absf(effect.turn_pivot.rotation.dot(Vector3(effect.turn_axis)))
+			overshoot = maxf(angle - PI * 0.5, overshoot)
+			for rotor: MeshInstance3D in effect.rotors:
+				if not rotor.visible:
+					continue
+				var height := rotor.basis.y.length()
+				var gap := 2.0 * height * effect.THRUST_FACE
+				var reach := 0.0
+				for i: int in 2:
+					var deck := rotor.get_child(i) as MeshInstance3D
+					var dogs := deck.get_child(2) as MeshInstance3D
+					var live := rotor.basis * deck.basis * dogs.basis
+					assert(is_equal_approx(live.z.length(), 1.0))
+					var depth := dogs.mesh.get_aabb().end.z - absf(dogs.position.y) * height
+					assert(depth <= gap - Parts.DOG_STOP + 0.000001)
+					reach += depth
+				if reach > gap:
+					assert(is_zero_approx(angle) or is_equal_approx(angle, PI * 0.5))
+					engaged = engaged or t > 0.9
+				if t >= effect.SPIN_START and t <= effect.INDEXED:
+					assert(gap > reach)
+		assert(engaged and overshoot > 0.01 and overshoot < 0.013)
+		effect.step_layer_turn(effect.TURN_DURATION)
+	effect.free()
+	pass
+
+
+func bayonet_key_waits_for_the_rack_test() -> void:
+	const Locks := BlackRubiksCube.FaceLocks
+	var effect := BlackRubiksCube.new()
+	effect.build_effect()
+	var locks := effect.locks
+	effect.turn_index = effect.LOCK_TURN
+	assert(is_equal_approx(Locks.PINION_TEETH * Locks.RACK_PITCH, TAU * Locks.PITCH_RADIUS))
+	var engaged := 0
+	var released := 0
+	var travel := 0
+	for f: int in 241:
+		effect.turn_cooldown = effect.TURN_PAUSE * (1.0 - float(f) / 240.0)
+		effect.update_surfaces()
+		var pose: Vector4 = effect.plate_materials.values()[0].get_shader_parameter("lock_pose")
+		assert(pose.is_equal_approx(Vector4(locks.withdrawal.x, locks.withdrawal.y, locks.release_key, locks.key_turn)))
+		assert(locks.key_turn >= locks.release_key)
+		if locks.release_key < 1.0:
+			assert(locks.withdrawal == Vector2.ZERO)
+			engaged += 1
+		if locks.withdrawal == Vector2.ONE * Locks.TRAVEL:
+			released += 1
+		if locks.withdrawal.x != locks.withdrawal.y:
+			travel += 1
+		if DisplayServer.get_name() == "headless":
+			continue
+		for i: int in Locks.COUNT:
+			var local := locks.edges[i].pose(effect.cube).affine_inverse()
+			var wheel := local * locks.pinions.get_instance_transform(i)
+			var bolt := local * locks.bolts.get_instance_transform(i)
+			assert(wheel.origin.is_equal_approx(Locks.AXLE))
+			var turn := bolt.origin.x / Locks.PITCH_RADIUS
+			assert(wheel.basis.is_equal_approx(Basis(Vector3.BACK, turn)))
+			var key := locks.centers[i].pose(effect.cube).affine_inverse() * locks.keys.get_instance_transform(i)
+			assert(is_equal_approx(key.origin.x, Locks.KEY_X))
+			assert(key.basis.is_equal_approx(Basis(Vector3.BACK, -PI * 0.5 * locks.key_turn)))
+			if not locks.withdrawal.is_zero_approx():
+				var tip := key.origin.z + locks.keys.mesh.get_aabb().position.z
+				assert(tip > 0.040)
+	assert(engaged > 0 and released > 0 and travel > 0)
+	effect.free()
+	pass
+
+
+func folding_guides_and_barrels_test() -> void:
+	const Parts := BlackRubiksCube.Gearbox.Parts
+	var effect := BlackRubiksCube.new()
+	effect.build_effect()
+	var box := effect.gearbox
+	assert(box.stays.instance_count == 24 and box.hinges.instance_count == 44)
+	assert(box.tubes.instance_count == 16 and box.collars.instance_count == 32)
+	for frame: int in range(1, 120):
+		var phase := frame / 60.0
+		effect.set_assembly(phase)
+		var reach := box.extension
+		var pitch := box.pitch
+		assert(reach >= 0.0 and reach <= Parts.TUBE_THROW)
+		if frame == 12:
+			assert(reach > 0.01 and pitch == Vector2.ONE)
+		if frame == 22:
+			assert(pitch.x > 1.0 and pitch.y == 1.0)
+		effect.set_assembly(box.DURATION - phase)
+		assert(is_equal_approx(reach, box.extension) and pitch.is_equal_approx(box.pitch))
+		if not box.visible:
+			continue
+		var span := box.stay_step
+		assert(is_equal_approx(span.length(), Parts.STAY_LENGTH))
+		for piece: MeshInstance3D in effect.cubies:
+			var coord := effect.cubie_coordinates[piece.get_instance_id()]
+			if coord.x != 0 or coord.y != 0:
+				assert(is_equal_approx(piece.position.z, coord.z * (1.0 + reach)))
+		if DisplayServer.get_name() == "headless":
+			continue
+		# The open shutters hinge on the floor of the same cover. Before
+		# they can lift, the spindle ribs already have to fit in the gap.
+		for j: int in box.covers.multimesh.instance_count:
+			var panel := box.covers.multimesh.get_instance_transform(j)
+			var gap := pitch[(j >> 1) % 2] - Parts.CUBIE_SIZE
+			assert(box.covers.multimesh.mesh.get_aabb().end.z + 0.0225 < gap)
+			for k: int in Parts.VANES:
+				var blade := box.vanes.get_instance_transform(j * Parts.VANES + k)
+				var pivot := Parts.VANE_AXIS + Vector3.UP * (k * Parts.VANE_PITCH)
+				assert(blade.origin.is_equal_approx(panel * pivot))
+				assert(blade.basis.x.is_equal_approx(panel.basis.x))
+				var envelope := panel.inverse() * blade * box.vanes.mesh.get_aabb()
+				assert(envelope.end.z + 0.0225 < gap)
+				if frame == 12:
+					assert(blade.basis.is_equal_approx(panel.basis))
+				if frame == 94:
+					assert(acos(blade.basis.y.dot(panel.basis.y)) > 1.0)
+		for i: int in box.tubes.instance_count:
+			var tube := box.tubes.get_instance_transform(i)
+			var inner := box.collars.get_instance_transform(i * 2)
+			var outer := box.collars.get_instance_transform(i * 2 + 1)
+			assert(inner.basis.z.is_equal_approx(-outer.basis.z))
+			assert((tube.origin - (inner.origin + outer.origin) * 0.5).length() < 0.00001)
+			assert(inner.origin.distance_to(outer.origin) > Parts.COLLAR_DEPTH * 2.0)
+		for bank: int in 4:
+			var guide := box.hinges.get_instance_transform(bank * box.HINGES)
+			for j: int in Parts.STAY_BAYS:
+				var pin := bank * box.HINGES + j * 3
+				var cross := box.hinges.get_instance_transform(pin + 2)
+				for k: int in 2:
+					var bar := box.stays.get_instance_transform(2 * (bank * Parts.STAY_BAYS + j) + k)
+					assert(is_equal_approx(bar.basis.determinant(), 1.0))
+					var raised := guide.basis.z * (k * 2 - 1) * Parts.STAY_OFFSET
+					assert(bar.origin.is_equal_approx(cross.origin + raised))
+					for endpoint: int in 2:
+						var axle := box.hinges.get_instance_transform(pin + endpoint * 3 + (endpoint + k) % 2)
+						var tip := bar * Vector3((endpoint - 0.5) * Parts.STAY_LENGTH, 0, 0)
+						assert(tip.is_equal_approx(axle.origin + raised))
+	effect.free()
+	pass
+
+
+func hidden_cube_waits_for_first_visible_frame_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var effect := VisualControl.create_effect(VisualControl.Type.BLACK_RUBIKS_CUBE) as BlackRubiksCube
+	tree.root.add_child(effect)
+	var home := effect.cubie_coordinates.duplicate()
+	# A run may be cancelled before the first draw. The queued reflection
+	# setup must leave the hidden viewport and the mechanism at rest.
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	effect.set_visual_visible(false, false)
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+	await tree.process_frame
+	assert(effect.viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	assert(effect.environment.sky.sky_material == null)
+	assert(effect.turn_index == 0 and effect.drift_time == 0.0 and not effect.gearbox.visible)
+	assert(effect.cubie_coordinates == home)
+	effect.on_agent_start(2)
+	effect.set_visual_visible(true, false)
+	assert(effect.viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS)
+	assert(effect.locks.stroke == 0.0 and effect.center_piece.visible)
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		assert(effect.environment.sky.sky_material != null)
+	effect.free()
+	pass
+
+
+func visible_exit_waits_for_the_last_pin_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var panel := Control.new()
+	panel.size = Vector2(384, 384)
+	tree.root.add_child(panel)
+	for cycle: int in 3:
+		var effect := BlackRubiksCube.new()
+		panel.add_child(effect)
+		effect.on_agent_start(1)
+		effect.set_visual_visible(true, false)
+		effect.set_process(false)
+		effect.advance(1.09 if cycle == 0 else 5.41, Vector2.ZERO)
+		assert(effect.turn_active if cycle == 0 else effect.gearbox.visible)
+		effect.on_agent_end(1, "")
+		effect.set_visual_visible(false, true)
+		assert(effect.fade_after_lock)
+		for frame: int in 180:
+			if cycle == 2 and frame == 72:
+				var time := effect.assembly_time
+				effect.on_agent_start(2)
+				effect.set_visual_visible(true, false)
+				assert(effect.assembly_time == time and not effect.fade_after_lock)
+			effect._process(1.0 / 120.0)
+			if effect.fade_tween != null:
+				assert(cycle != 2 and frame > 80)
+				assert(not effect.turn_active and not effect.gearbox.visible)
+				assert(effect.park_time < 0.0 and effect.locks.release_key == 0.0)
+				assert(effect.locks.withdrawal == Vector2.ZERO and effect.locks.stroke == 0.0)
+				break
+			assert(effect.visible and effect.modulate.a == 1.0)
+		assert((effect.fade_tween == null) == (cycle == 2))
+		effect.free()
+	panel.free()
+	pass
+
+
+func guard_sections_register_on_both_strokes_test() -> void:
+	const Parts := BlackRubiksCube.Gearbox.Parts
+	var effect := BlackRubiksCube.new()
+	effect.build_effect()
+	var box := effect.gearbox
+	var previous := Vector2.ZERO
+	for frame: int in range(10, 181, 2):
+		var t := frame * 0.01
+		effect.set_assembly(t)
+		var draw := box.shield_travel
+		assert(draw.x >= previous.x - 0.000001 and draw.y >= previous.y - 0.000001)
+		if t < 0.92:
+			assert(draw == Vector2.ZERO)
+		if t > 0.94 and t < 1.45:
+			assert(draw.y > draw.x)
+		if box.engaged > 0.8:
+			assert(draw.x + Parts.THROAT > box.pitch.x - 0.5 * Parts.CUBIE_SIZE)
+		effect.set_assembly(box.DURATION - t)
+		assert(draw.distance_to(box.shield_travel) < 0.00001)
+		previous = draw
+		if DisplayServer.get_name() == "headless":
+			continue
+		assert(box.shields.mesh.get_aabb().size.z < Parts.SHIM)
+		if box.shields.visible_instance_count == 0:
+			assert(draw.x + Parts.THROAT > box.pitch.x - 0.5 * Parts.CUBIE_SIZE)
+			continue
+		for side: int in 4:
+			var seal := box.seals.get_instance_transform(side)
+			var corner := box.corners.get_instance_transform(side)
+			var apron := box.aprons.get_instance_transform(side)
+			assert(seal.basis.is_equal_approx(apron.basis))
+			var center := seal * (Vector3.RIGHT * (Parts.THROAT + Parts.SHIELD * 0.5))
+			assert(center.is_equal_approx(apron.origin))
+			assert(absf(absf(corner.origin.x) - draw.x) < 0.00001)
+			if draw == Vector2.ZERO:
+				assert(seal.is_equal_approx(corner))
+			for row: int in 3:
+				var front := box.shields.get_instance_transform(12 * row + side)
+				for column: int in range(1, 3):
+					var plate := box.shields.get_instance_transform(12 * row + column * 4 + side)
+					assert(is_equal_approx(plate.basis.determinant(), 1.0))
+					assert(is_equal_approx(front.origin.z - plate.origin.z, Parts.SHIM))
+					assert(absf(plate.origin.x - front.origin.x) < Parts.SHIELD)
+					front = plate
+	effect.free()
+	pass
+
+
+func slow_motion_replays_live_drive_in_both_directions_test() -> void:
+	const Preview := preload("res://agent/test/visual/black_rubiks_cube/BlackRubiksCubePreview.gd")
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var panel := Control.new()
+	panel.size = Vector2(820, 580)
+	tree.root.add_child(panel)
+	var scene := preload("res://agent/test/visual/black_rubiks_cube/BlackRubiksCubePreview.tscn").instantiate() as Preview
+	panel.add_child(scene)
+	var slow := scene.effect
+	var live := BlackRubiksCube.new()
+	panel.add_child(live)
+	live.on_agent_start(1)
+	live.set_visual_visible(true, false)
+	live.set_process(false)
+	var key := InputEventKey.new()
+	key.pressed = true
+	for cue: float in Preview.CUES:
+		key.keycode = KEY_6
+		scene._unhandled_input(key)
+		assert(scene.mode == Preview.Shot.MOTION and scene.is_processing() and not slow.is_processing())
+		assert(is_equal_approx(slow.drift_time, cue))
+		scene._process(0.025)
+		key.keycode = KEY_RIGHT
+		scene._unhandled_input(key)
+		assert(not scene.is_processing() and is_equal_approx(slow.drift_time, cue + 1.0 / 60.0))
+		key.keycode = KEY_LEFT
+		scene._unhandled_input(key)
+		scene._unhandled_input(key)
+		assert(is_equal_approx(slow.drift_time, cue))
+		while live.drift_time + 0.0000001 < cue:
+			live.advance(minf(1.0 / 24.0, cue - live.drift_time), Vector2.ZERO)
+		assert(slow.cubie_coordinates.size() == live.cubie_coordinates.size())
+		assert(slow.turn_index == live.turn_index and slow.turn_active == live.turn_active)
+		assert(slow.optics.aim.distance_to(live.optics.aim) < 0.00001 and is_equal_approx(slow.optics.zoom, live.optics.zoom))
+		assert(slow.cube.transform.is_equal_approx(live.cube.transform))
+		assert(slow.turn_pivot.transform.is_equal_approx(live.turn_pivot.transform))
+		assert(slow.gearbox.stay_step.is_equal_approx(live.gearbox.stay_step) or not live.gearbox.visible)
+		assert(slow.locks.withdrawal.is_equal_approx(live.locks.withdrawal))
+		for i: int in slow.cubies.size():
+			assert(slow.cubies[i].transform.is_equal_approx(live.cubies[i].transform))
+		assert(slow.optics.glass.get_shader_parameter("exposure") == 0.0)
+	scene.next_cue()
+	assert(is_equal_approx(slow.drift_time, Preview.CUES[0]))
+	key.keycode = KEY_R
+	scene._unhandled_input(key)
+	assert(slow.turn_index == 0 and slow.is_processing() and not scene.is_processing())
+	assert(slow.cubie_coordinates == scene.home and not slow.gearbox.visible)
+	panel.free()
+	pass
+
+
+func live_bearing_handoff_keeps_focus_test() -> void:
+	var effect := BlackRubiksCube.new()
+	effect.build_effect()
+	for i: int in effect.LiveOptics.BEARING_TURN:
+		effect.set_assembly(effect.ASSEMBLY_DURATION)
+		effect.begin_layer_turn()
+		if i < effect.LiveOptics.BEARING_TURN - 1:
+			effect.step_layer_turn(effect.TURN_DURATION)
+	effect.pose_layer_turn(effect.TURN_DURATION * 0.92)
+	effect.advance(0.0, Vector2.ZERO)
+	var caught := false
+	var rebound := 0.0
+	for frame: int in 153:
+		var previous := effect.optics.aim
+		var lift := effect.clearance
+		var zoom := effect.optics.zoom
+		effect.advance(1.0 / 120.0, Vector2.ZERO)
+		assert(previous.distance_to(effect.optics.aim) < 0.00035)
+		assert(absf(log(zoom / effect.optics.zoom)) < 0.031)
+		if effect.turn_active:
+			rebound = maxf(rebound, effect.clearance - lift)
+			assert(is_equal_approx(absf(effect.turn_pivot.rotation.x), PI * 0.5))
+		elif not caught:
+			caught = true
+			assert(effect.clearance == 0.0 and is_equal_approx(effect.optics.zoom, zoom))
+		if caught and not effect.optics.gate.visible:
+			break
+	assert(caught and rebound > 0.0 and rebound < 0.002)
+	assert(not effect.optics.gate.visible)
+	effect.free()
+	pass
+
+
+func bearing_stop_releases_the_mount_before_seating_test() -> void:
+	var effect := BlackRubiksCube.new()
+	effect.build_effect()
+	const LOOK := Vector2(-0.5, 0.0)
+	for takeover: bool in [false, true]:
+		effect.on_agent_start(1)
+		effect.set_assembly(effect.ASSEMBLY_DURATION)
+		effect.turn_index = effect.LiveOptics.BEARING_TURN - 1
+		effect.begin_layer_turn()
+		effect.pose_layer_turn(0.74889)
+		effect.update_pointer_rotation(2.0, LOOK)
+		effect.advance(0.0, LOOK)
+		assert(effect.optics.zoom > 4.0)
+		effect.on_agent_end(1, "Stop.")
+		for frame: int in 96:
+			if takeover and frame == 27:
+				effect.on_agent_start(2)
+			var before := effect.cube.quaternion
+			effect.advance(1.0 / 120.0, LOOK)
+			assert(before.angle_to(effect.cube.quaternion) < 0.035)
+		assert(not effect.turn_active and effect.clearance == 0.0)
+		assert(not effect.optics.gate.visible and effect.park_time < 0.0)
+	effect.free()
 	pass

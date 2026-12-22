@@ -1,5 +1,5 @@
 // Studio chrome environment shared by every metal surface of LIQUID FREQUENCY: the raymarched
-// liquid, the crystal shards and the orbit rings. Ported 1:1 from the reference's `chunks.ts`.
+// liquid, the crystal shards and the orbit rings. All layers sample the same moving light rig.
 //
 // The environment is analytic instead of a cubemap: infinitely sharp strip-light reflections are
 // what makes chrome read as chrome, and every light can be animated per frame — flashes on the
@@ -7,8 +7,8 @@
 
 #define LF_PI 3.14159265359
 // The Compatibility renderer writes an unshaded ALBEDO straight into an LDR target, so the metal
-// encodes `linear / LF_HDR_MAX` gamma 2.2 and the grading pass decodes it back. That keeps three
-// stops of highlight headroom (blown-out strip-light reflections) in an 8-bit buffer.
+// encodes `linear / LF_HDR_MAX` gamma 2.2 and the grading pass decodes it back. That keeps roughly
+// 1.6 stops of highlight headroom (blown-out strip-light reflections) in an 8-bit buffer.
 #define LF_HDR_MAX 3.0
 
 uniform mat3 u_env_rot;
@@ -46,56 +46,83 @@ float lf_s_rect(vec2 p, vec2 b, float w) {
 
 float lf_ang_diff(float a, float b) {
 	float d = a - b;
-	return atan(sin(d), cos(d));
+	return mod(d + LF_PI, 2.0 * LF_PI) - LF_PI;
 }
 
-// The procedural photo studio every surface reflects.
+// Studio cards in reflected direction space. Graded edges keep the curvature visible
+// even when a broad light fills most of a lobe.
+float lf_gauss(float d, float width) {
+	float q = d / width;
+	return exp(-q * q);
+}
+
+// Convolution of a Gaussian light strip and the specular footprint.
+// Keeping the integral fixed is particularly important on the thin outer torus.
+float lf_strip(float offset, float width, float blur) {
+	float variance = width * width + blur * blur;
+	return width * inversesqrt(variance) * exp(-offset * offset / variance);
+}
+
 vec3 lf_studio_env(vec3 dir, float rough) {
 	vec3 d = u_env_rot * dir;
-	float w = 0.006 + rough * 0.45;
 	float y = d.y;
 	float az = atan(d.z, d.x);
-	vec3 c = vec3(0.008, 0.009, 0.011);
+	float w = max(0.004, rough * 0.77);
+	vec3 ice = vec3(0.19, 0.62, 1.0);
+	vec3 amber = vec3(1.0, 0.47, 0.23);
+	vec3 silver = vec3(0.82, 0.91, 1.0);
 
-	// dim grey dome above, cool haze at the horizon, dark ground below
-	c += vec3(0.07, 0.074, 0.082) * smoothstep(-0.05, 0.95, y);
-	c += vec3(0.035, 0.04, 0.05) * exp(-abs(y + 0.03) * 6.0);
-	c *= mix(1.0, 0.35, smoothstep(0.0, -0.35, y));
-	c += vec3(0.022, 0.022, 0.024) * smoothstep(-0.15, -0.6, y);
+	// A dark sweep beneath the subject and a reflected silver floor.
+	float floor_line = y + 0.68 + 0.13 * d.x - 0.095 * d.z;
+	vec3 c = vec3(0.004, 0.008, 0.020);
+	c += vec3(0.14, 0.21, 0.32) * smoothstep(0.10, 0.95, y);
+	c += vec3(0.022, 0.043, 0.119) * lf_gauss(floor_line + 0.06, 0.27);
+	float wing = 0.34 + 0.66 * smoothstep(-0.78, 0.64, d.x);
+	c += silver * wing * (0.23 * lf_strip(floor_line, 0.066, w) + 0.48 * lf_strip(floor_line + 0.115, 0.009, w));
+	c += ice * (0.24 + 0.76 * d.z * d.z) * 0.14 * lf_strip(floor_line - 0.125, 0.023, w);
 
-	// thin horizon line: the classic chrome read
-	c += vec3(0.85, 0.9, 1.0) * 1.6 * exp(-pow((y + 0.045) / (0.008 + w * 0.6), 2.0));
+	// A dark flag on one side of the blue horizon gives a crisp line
+	// flanked by a broader gradient. It stays continuous around the sphere.
+	float horizon = y + 0.08 + 0.15 * d.z * d.x + 0.09 * d.x;
+	float band = 0.44 + 0.56 * (0.5 + 0.5 * sin(d.z * 5.0 + d.x + u_env_phase));
+	c *= 1.0 - 0.62 * lf_strip(horizon - 0.065, 0.033, w);
+	c += ice * band * (0.16 * lf_strip(horizon + 0.06, 0.115, w) + 1.55 * lf_strip(horizon, 0.021, w));
+	c += vec3(0.27, 0.47, 1.0) * band * 1.14 * lf_strip(horizon + 0.059, 0.009, w);
+	c += silver * band * 0.89 * lf_strip(horizon - 0.028, 0.006, w);
 
-	// big overhead softbox projected on the y = 1 plane
-	vec2 tp = d.xz / max(y, 0.05);
-	float top = lf_s_rect(tp - vec2(0.12, 0.0), vec2(0.95, 0.42), w * 3.0 + 0.04) * smoothstep(0.25, 0.5, y);
-	c += vec3(1.0, 0.975, 0.95) * 3.0 * top;
+	// The overhead softbox has a graduated diffuser and a narrow accent
+	// along the long side. A space between the cards stays deliberately dark.
+	vec2 top = d.xz / max(y, 0.05);
+	top *= lf_rot2(0.45);
+	float gate = smoothstep(0.12, 0.46, y);
+	float box = lf_s_rect(top - vec2(0.05, 0.0), vec2(1.22, 0.37), 0.069 + 2.1 * w);
+	float ramp = smoothstep(-0.42, 0.35, top.y);
+	float baffle = 1.0 - 0.90 * lf_strip(top.y - 0.22, 0.044, 1.5 * w);
+	c += vec3(1.0, 0.986, 0.965) * box * gate * baffle * (0.07 + 2.25 * ramp * ramp);
+	c += gate * silver * 1.9 * lf_strip(top.y + 0.46, 0.028, 1.6 * w) * lf_gauss(top.x - 0.1, 0.95);
+	float key = lf_ang_diff(az, 0.83 + 0.32 * y);
+	c += silver * 0.72 * lf_gauss(key, 0.55) * lf_strip(y - 0.36, 0.22, w);
 
-	// large soft key panel: broad silver sheen on one flank
-	float key = lf_s_rect(vec2(lf_ang_diff(az, 0.75), y - 0.22), vec2(0.42, 0.3), 0.12 + w);
-	c += vec3(1.0, 0.98, 0.96) * 0.95 * key;
-
-	// tall strip lights orbiting slowly: the flowing highlights
+	// Silver, ice and champagne cards sweep at different angular speeds.
 	for (int i = 0; i < 3; i++) {
-		float fi = float(i);
-		float a0 = fi * 2.094 + 1.9 + u_env_phase * (i == 1 ? -0.8 : 1.0);
-		float strip = lf_s_rect(vec2(lf_ang_diff(az, a0), y - 0.1), vec2(0.04 + 0.018 * fi, 0.72), w);
-		vec3 tint = i == 0 ? vec3(1.0) : (i == 1 ? mix(vec3(0.8, 0.88, 1.0), u_accent, 0.5) : vec3(1.0, 0.94, 0.88));
-		c += tint * (2.8 + u_env_flash * 5.0) * strip;
+		float a = float(i) * 2.094 + 1.93 + u_env_phase * (i == 1 ? -0.8 : 1.0);
+		float x = lf_ang_diff(az, a + (i == 1 ? -0.6 : 0.35) * y);
+		float mask = 1.0 - smoothstep(0.49, 0.94, abs(y - 0.05));
+		float gain = 0.62 + 0.38 * sin(4.3 * y + float(i) * 2.3);
+		vec3 tint = i == 0 ? silver : (i == 1 ? ice : amber);
+		float shoulder = lf_strip(x + 0.095, 0.16, w) * 0.31;
+		float strip = lf_strip(x, 0.038 + 0.019 * gain, w);
+		float edge = lf_strip(x - 0.112, 0.010, w);
+		float echo = lf_strip(x + 0.22, 0.014, w);
+		c += mask * gain * (tint * (shoulder + (3.1 + u_env_flash * 1.55) * strip + echo * 0.58)
+			+ mix(tint, silver, 0.68) * edge * 1.8);
 	}
 
-	// low cool fill bar for the underside
-	c += vec3(0.6, 0.7, 0.9) * 0.9 * lf_s_rect(vec2(lf_ang_diff(az, 3.7), y + 0.28), vec2(0.9, 0.035), w);
-
-	// beat flash halo near the zenith
-	c += vec3(0.9, 0.95, 1.0) * u_env_flash * 0.8 * exp(-pow((y - 0.78) / (0.025 + w), 2.0));
-
-	c *= u_env_i;
-
-	// rim light that always sits behind the subject relative to the camera
-	float rim = pow(max(dot(dir, u_rim_dir), 0.0), 9.0);
-	c += mix(vec3(0.78, 0.87, 1.0), u_accent, 0.35) * rim * u_rim_str;
-	return c;
+	float rim = max(dot(dir, u_rim_dir), 0.0);
+	float grazing = pow(rim, 23.0) * 0.9 + pow(rim, 8.0) * 0.16;
+	vec3 env = c * u_env_i + mix(ice, u_accent, 0.42) * grazing * u_rim_str;
+	// High-curvature pixels see a mixture of studio directions.
+	return mix(env, vec3(0.15, 0.21, 0.32) * u_env_i, smoothstep(0.09, 0.42, rough) * 0.86);
 }
 
 // Polished chrome: Schlick Fresnel over a silver F0, mirror env + sharp key spec.
@@ -109,7 +136,9 @@ vec3 lf_chrome(vec3 n, vec3 rd, float rough, float occ) {
 	vec3 r = reflect(rd, n);
 	vec3 col = lf_studio_env(r, rough) * lf_chrome_f(n, rd);
 	vec3 h = normalize(u_key_dir - rd);
-	float nh = max(dot(n, h), 0.0);
-	col += vec3(1.0, 0.98, 0.95) * (pow(nh, 700.0) * 16.0 + pow(nh, 70.0) * 0.25) * u_env_i;
+	float nh = clamp(dot(n, h), 0.0, 1.0);
+	float r2 = 0.00075 + rough * rough;
+	float spec = 0.0055 / r2 * exp((nh - 1.0) / r2);
+	col += vec3(1.0, 0.98, 0.95) * (spec + pow(nh, 97.0) * 0.23) * u_env_i;
 	return col * occ;
 }

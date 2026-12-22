@@ -13,11 +13,14 @@ var zoom := 1.0
 var aim := Vector2.ZERO
 var focus_distance := 0.0
 var close_weight := 0.0
+var return_weight := 0.0
+var follow_return := true
 var release := 0.0
 var held := Vector4.ZERO
 var gate: ColorRect
 var mask := ShaderMaterial.new()
 var dials: Array[MeshInstance3D] = []
+var lock_batches: Array[MultiMesh] = []
 var lens: MeshInstance3D
 var glass := ShaderMaterial.new()
 var previous_eye := Transform3D.IDENTITY
@@ -26,6 +29,9 @@ var last_clearance := 0.0
 var last_angle := 0.0
 var last_turn := 0.0
 var last_pitch := Vector2.ONE
+var last_stay := Vector2.ZERO
+var last_shield := Vector2.ZERO
+var last_axial := Vector2(0.0, 1.0)
 var last_rod := Vector4.ZERO
 var last_pump := Vector3.ZERO
 
@@ -37,6 +43,7 @@ func mount(viewport: SubViewport) -> void:
 	glass.set_shader_parameter("wheel_centers", Vector2(Parts.AXLE, Parts.AUX_AXIS))
 	glass.set_shader_parameter("gear_ratios", Vector2.ONE * Parts.DRIVE / Vector2(Parts.CRANK, Parts.IDLER))
 	glass.set_shader_parameter("spring_seat", Parts.SEAT)
+	glass.set_shader_parameter("guard", Vector3(Parts.THROAT, Parts.FRONT_GUARD, Parts.SHIM))
 	var plane := QuadMesh.new()
 	plane.size = Vector2.ONE * 2.0
 	plane.material = glass
@@ -62,6 +69,8 @@ func set_automatic(enabled: bool) -> void:
 	automatic = enabled
 	for dial: MeshInstance3D in dials:
 		dial.visible = true
+	for batch: MultiMesh in lock_batches:
+		batch.visible_instance_count = -1
 	gate.visible = false
 	lens.visible = false
 	previous_gate = Vector3.ZERO
@@ -76,7 +85,7 @@ func set_automatic(enabled: bool) -> void:
 static func support(effect: BlackRubiksCube, local: Vector3) -> float:
 	if effect.gearbox.visible:
 		var pitch := effect.gearbox.pitch
-		return local.abs().dot(Vector3(pitch.x + 0.53, pitch.y + 0.53, HALF_SHELL))
+		return local.abs().dot(Vector3(pitch.x + 0.54, pitch.y + 0.54, HALF_SHELL + effect.gearbox.extension))
 	if not effect.turn_active:
 		return local.abs().dot(Vector3.ONE) * HALF_SHELL
 	var axis := Vector3(effect.turn_axis)
@@ -112,6 +121,7 @@ static func distance_for(effect: BlackRubiksCube) -> float:
 
 
 func release_camera() -> void:
+	follow_return = false
 	if focus_distance <= 0.0:
 		return
 	held = Vector4(aim.x, aim.y, zoom, focus_distance)
@@ -128,28 +138,57 @@ static func detail_turn(index: int) -> bool:
 ## the rollers behind a corner. The user can still turn the assembly.
 func align_mount(effect: BlackRubiksCube) -> void:
 	close_weight = 0.0
+	return_weight = 0.0
+	if not effect.turn_active and not follow_return and effect.assembly_time >= Gearbox.DURATION:
+		effect.cube.rotation = effect.cube.rotation.lerp(effect.park_pose, smoothstep(0.0, 1.0, release))
+		return
+	if follow_return and not effect.turn_active and effect.assembly_time > 4.5:
+		var phase := effect.assembly_time
+		var dwell := 1.0 - effect.turn_cooldown / effect.TURN_PAUSE
+		var target := effect.cube.rotation
+		match effect.turn_index % effect.REVEAL_SEQUENCE:
+			effect.DOCK_TURN:
+				return_weight = Gearbox.stroke_fraction(6.39, 7.98, phase)
+				if phase >= Gearbox.DURATION:
+					return_weight *= 1.0 - Gearbox.stroke_fraction(0.28, 1.0, dwell)
+				target = Vector3(0.285, 0.64, -0.14)
+			effect.STAY_TURN:
+				# Let the hinge do the initial pan. Ease off the moving
+				# carriage only after its vertical travel has crested.
+				return_weight = Gearbox.stroke_fraction(4.51, 6.52, phase) * (1.0 - smoothstep(7.34, Gearbox.DURATION, phase))
+				target = Vector3(-0.086 + 0.21 * smoothstep(6.6, 7.76, phase), -0.17, 0.095)
+		effect.cube.rotation = effect.cube.rotation.lerp(target, 0.72 * return_weight)
 	if effect.inspecting_lock():
-		if effect.finishing:
-			effect.cube.rotation = effect.cube.rotation.lerp(effect.park_pose, smoothstep(0.0, 1.0, release))
-			return
 		var t := 1.0 - effect.turn_cooldown / effect.TURN_PAUSE
 		close_weight = smoothstep(0.0, 0.357, minf(t, 1.0 - t))
 		var target := Vector3(0.39 - 0.48 * t, 0.83 - 0.77 * t, -0.45 + 0.66 * t)
 		var weight := 0.86 * smoothstep(0.0, 0.43, minf(t, 1.0 - t))
 		effect.cube.rotation = effect.cube.rotation.lerp(target, weight)
 		return
-	if not effect.turn_active or not detail_turn(effect.turn_index):
+	if not detail_turn(effect.turn_index):
 		return
-	var t := effect.turn_elapsed / effect.TURN_DURATION
-	close_weight = smoothstep(0.0, 0.41, minf(t, 1.0 - t))
+	if not effect.turn_active:
+		if effect.turn_index % effect.TURN_SEQUENCE == BEARING_TURN:
+			close_weight = smoothstep(0.01, 0.98, effect.turn_cooldown / effect.TURN_PAUSE)
+			effect.cube.rotation = effect.cube.rotation.lerp(Vector3(0.678, -0.027, -0.28), 0.92 * close_weight)
+		return
+	# The turn can finish under braking with the bearing still square to
+	# the lens. Release that tilt over the whole deceleration, even if a
+	# new session takes over. Never pursue a later shot after a stop.
+	var parking := effect.park_time >= 0.0
+	var t := (effect.park_start if parking else effect.turn_elapsed) / effect.TURN_DURATION
+	var tracking := 1.0 - smoothstep(0.0, effect.PARK_TIME, effect.park_time)
+	close_weight = tracking * smoothstep(0.0, 0.41, minf(t, 1.0 - t))
 	var angle := effect.cube.rotation
 	var target := Vector3(0.37 - 0.29 * t, 0.49 - 0.40 * t, -0.24 + 0.39 * t)
-	var damping := 0.70
+	var weight := tracking * smoothstep(0.0, 0.465, t)
 	if effect.turn_index % effect.TURN_SEQUENCE == BEARING_TURN:
-		target = Vector3(0.68 - 0.59 * t, -0.027, 0.42 - 0.70 * t)
-		damping = 0.92
-	var weight := damping * smoothstep(0.0, 0.465, minf(t, 1.0 - t))
-	effect.cube.rotation = angle.lerp(target, weight)
+		close_weight = tracking * smoothstep(0.0, 0.41, t)
+		var approach := smoothstep(0.555, 0.897, t)
+		target = Vector3(lerpf(0.68 - 0.59 * t, 0.678, approach), -0.027, 0.42 - 0.70 * t)
+		effect.cube.rotation = angle.lerp(target, 0.92 * weight)
+		return
+	effect.cube.rotation = angle.lerp(target, 0.70 * tracking * smoothstep(0.0, 0.465, minf(t, 1.0 - t)))
 	pass
 
 
@@ -212,17 +251,29 @@ func frame(effect: BlackRubiksCube, step: float) -> void:
 		var hub := effect.cube.transform * Vector3(0.0, 0.0, z)
 		point = point.lerp(hub, close_weight)
 		power = 4.08
-	elif effect.turn_active and effect.turn_index % effect.TURN_SEQUENCE == BEARING_TURN:
+	elif effect.turn_index % effect.TURN_SEQUENCE == BEARING_TURN:
 		var radial := effect.cube.basis.transposed() * Vector3.BACK
 		radial.x = 0.0
 		var race := radial.normalized() * Gearbox.Parts.RACE
 		race.x = -0.5 * (1.0 + effect.clearance)
-		point = point.lerp(effect.cube.transform * race, close_weight)
-		power = 4.76
-	if effect.finishing or effect.park_time >= 0.0:
-		power = 1.0
-		point = Vector3(0.0, 0.0, 1.65)
+		# Follow a roller to the registering fork on the near corner.
+		# Stay on both halves until the actual dwell starts.
+		var seat := Gearbox.Parts.DOG_RADIUS * sqrt(0.5)
+		var corner := Vector3(race.x, seat, seat)
+		var index := smoothstep(0.544, 0.869, effect.turn_elapsed / effect.TURN_DURATION)
+		point = point.lerp(effect.cube.transform * race.lerp(corner, index), close_weight)
+		power = lerpf(4.76, 6.31, index)
 	zoom = pow(power, close_weight)
+	if return_weight > 0.0:
+		var stay := effect.turn_index % effect.REVEAL_SEQUENCE == effect.STAY_TURN
+		var seat := Vector3(-0.545 * box.pitch.x, -0.043, 1.515 + 0.55 * box.extension)
+		var subject := box.brace_center - Vector3.UP * 0.287 if stay else seat
+		point = point.lerp(effect.cube.transform * subject, return_weight)
+		zoom = exp(lerpf(log(zoom), log(3.71 if stay else 2.93), return_weight))
+		close_weight = lerpf(close_weight, 1.0, return_weight)
+	if effect.finishing or effect.park_time >= 0.0:
+		zoom = 1.0
+		point = Vector3(0.0, 0.0, 1.65)
 	focus_distance = camera.position.z - point.z
 	aim = Vector2(point.x, point.y) * camera.near / focus_distance
 	if release > 0.0:
@@ -259,7 +310,7 @@ func update_lens(effect: BlackRubiksCube, step: float) -> void:
 			rotating[1 - effect.turn_layer] = -1.0
 	var shutter := 0.0
 	if previous_gate.z > 0.0 and step > 0.00001 and step <= 0.1:
-		shutter = minf(2.0, 1.0 / (144.0 * step))
+		shutter = minf(2.0, 1.0 / ((178.0 if effect.turn_active else 157.0) * step))
 	var macro := smoothstep(1.0, 4.5, zoom)
 	lens.visible = true
 	glass.set_shader_parameter("focus_distance", focus_distance)
@@ -274,6 +325,11 @@ func update_lens(effect: BlackRubiksCube, step: float) -> void:
 	glass.set_shader_parameter("lift", effect.clearance - last_clearance)
 	glass.set_shader_parameter("gap", effect.clearance)
 	glass.set_shader_parameter("carriage", Vector4(box.pitch.x, box.pitch.y, travel.x, travel.y))
+	var axial := Vector2(box.extension, box.spindle.position.z if box.spindle != null else 1.0)
+	glass.set_shader_parameter("axial", Vector3(axial.x, axial.x - last_axial.x, axial.y - last_axial.y))
+	glass.set_shader_parameter("brace", Vector4(box.stay_step.x, box.stay_step.y, last_stay.x, last_stay.y))
+	var shift := box.shield_travel - last_shield
+	glass.set_shader_parameter("shield", Vector4(box.shield_travel.x, box.shield_travel.y, shift.x, shift.y))
 	glass.set_shader_parameter("revolution", wrapf(box.angle - last_angle, -PI, PI))
 	if box.visible:
 		# Sample the endpoints rather than inferring the piston speed from
@@ -294,4 +350,7 @@ func update_lens(effect: BlackRubiksCube, step: float) -> void:
 	last_clearance = effect.clearance
 	last_turn = turn
 	last_pitch = box.pitch
+	last_stay = box.stay_step
+	last_shield = box.shield_travel
+	last_axial = axial
 	pass

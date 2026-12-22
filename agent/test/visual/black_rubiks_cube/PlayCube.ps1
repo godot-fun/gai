@@ -1,7 +1,7 @@
 # Open the standalone Godot preview from any directory.
 [CmdletBinding()]
 param(
-    [ValidateSet('Tour', 'Inspect', 'Live')]
+    [ValidateSet('Tour', 'Inspect', 'Motion', 'Live')]
     [string]$Mode = 'Live',
     [switch]$Test
 )

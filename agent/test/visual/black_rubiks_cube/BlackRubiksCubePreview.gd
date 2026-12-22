@@ -4,10 +4,14 @@ extends ColorRect
 ## closed cube, a double bearing and the transmission. 4 starts a macro
 ## tour. In 5, drag to crank the drive, right-drag to orbit, Shift-drag to
 ## pan. Double-click a joint to follow it, double-click again to return.
-## Space toggles playback, arrows step, wheel zooms, R resets.
+## 6 jumps between slow-motion cues of the live drive. Space toggles
+## playback, arrows step, wheel zooms, R resets.
 const Tour := preload("res://agent/test/visual/black_rubiks_cube/BlackRubiksCubeTour.gd")
 const MAX_ZOOM := 8.0
-enum Shot { PLAY, CLOSED, BEARING, DRIVE, TOUR, INSPECT }
+enum Shot { PLAY, CLOSED, BEARING, DRIVE, TOUR, INSPECT, MOTION }
+## Lead in to the split, shield, return, opposed turn, rack, stays and
+## indexing fork. Cues are seconds of a run with no tool interruptions.
+const CUES := [0.18, 2.29, 9.73, 13.31, 22.73, 37.15, 41.52]
 
 @onready var effect: BlackRubiksCube = $BlackRubiksCube
 var home: Dictionary[int, Vector3i]
@@ -38,11 +42,15 @@ func _ready() -> void:
 		show_shot(Shot.TOUR)
 	elif options.has("--cube-inspect"):
 		show_shot(Shot.INSPECT)
+	elif options.has("--cube-motion"):
+		show_shot(Shot.MOTION)
 	pass
 
 
 func _process(delta: float) -> void:
-	if mode == Shot.INSPECT:
+	if mode == Shot.MOTION:
+		effect.advance(minf(delta, 0.1) / 3.0, Vector2.ZERO)
+	elif mode == Shot.INSPECT:
 		seek_drive(effect.assembly_time + 0.35 * minf(delta, 0.1))
 	else:
 		seek_tour(tour.seconds + minf(delta, 0.1))
@@ -53,8 +61,38 @@ func on_effect_resized() -> void:
 	if mode == Shot.TOUR:
 		tour.resize(effect)
 		seek_tour(tour.seconds)
-	elif mode == Shot.INSPECT:
+	elif mode == Shot.INSPECT or (mode == Shot.MOTION and not effect.optics.automatic):
 		frame_lens()
+	pass
+
+
+## Re-evaluate the real overlay from rest for a backwards step. The
+## centre pointer keeps the exact same orientation on the return pass.
+func seek_motion(seconds: float) -> void:
+	reset_pose()
+	effect.optics.previous_gate = Vector3.ZERO
+	effect.optics.release = 0.0
+	effect.optics.follow_return = true
+	effect.advance(maxf(0.0, seconds), Vector2.ZERO)
+	if not effect.optics.automatic:
+		frame_lens()
+	pass
+
+
+func next_cue() -> void:
+	if mode != Shot.MOTION:
+		show_shot(Shot.MOTION)
+		return
+	var next: float = CUES[0]
+	for cue: float in CUES:
+		if cue > effect.drift_time + 0.001:
+			next = cue
+			break
+	zoom = 1.0
+	focus = Vector2.ZERO
+	effect.optics.set_automatic(true)
+	seek_motion(next)
+	set_process(true)
 	pass
 
 
@@ -105,13 +143,16 @@ func show_shot(shot: Shot) -> void:
 		tour.detach(effect)
 		material = null
 	mode = shot
-	effect.optics.set_automatic(shot == Shot.PLAY)
-	set_process(mode == Shot.TOUR)
-	reset_pose()
+	effect.optics.set_automatic(shot == Shot.PLAY or shot == Shot.MOTION)
+	set_process(mode == Shot.TOUR or mode == Shot.MOTION)
 	zoom = 1.0
 	focus = Vector2.ZERO
 	effect.camera.projection = Camera3D.PROJECTION_PERSPECTIVE
 	effect.set_process(shot == Shot.PLAY)
+	if mode == Shot.MOTION:
+		seek_motion(CUES[0])
+		return
+	reset_pose()
 	if mode == Shot.INSPECT:
 		bearing = Vector2(0.15, 0.21)
 		seek_drive(2.72)
@@ -225,7 +266,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				if follow_zoom == 1.0:
 					stop_following()
 				return
-			if mode == Shot.PLAY and effect.optics.automatic:
+			var live := mode == Shot.PLAY or mode == Shot.MOTION
+			if live and effect.optics.automatic:
 				# Pick up the live film gate in place, even midway through a
 				# push-in. The first wheel notch must not jump back to 1x.
 				var span := 2.0 * effect.camera.near * tan(deg_to_rad(effect.camera.fov) * 0.5)
@@ -233,9 +275,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				focus = effect.optics.aim / span
 			var old := zoom
 			zoom = clampf(zoom * ratio, 1.0, MAX_ZOOM)
-			if mode == Shot.PLAY:
+			if live:
 				effect.optics.set_automatic(zoom == 1.0)
 				if zoom == 1.0:
+					if mode == Shot.MOTION:
+						seek_motion(effect.drift_time)
+						return
 					effect.optics.release_camera()
 			focus += point * (1.0 / old - 1.0 / zoom)
 			frame_lens()
@@ -250,6 +295,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			if mode == Shot.INSPECT and not motion.shift_pressed:
 				set_process(false)
 				seek_drive(effect.assembly_time + delta.x * BlackRubiksCube.ASSEMBLY_DURATION / zoom)
+			elif mode == Shot.MOTION and (motion.shift_pressed or effect.optics.automatic):
+				set_process(false)
+				seek_motion(effect.drift_time + delta.x * 2.0)
 			elif zoom > 1.0:
 				stop_following()
 				focus -= delta * axes / zoom
@@ -261,10 +309,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_3: show_shot(Shot.DRIVE)
 			KEY_4: show_shot(Shot.TOUR)
 			KEY_5: show_shot(Shot.INSPECT)
+			KEY_6: next_cue()
 			KEY_R: show_shot(Shot.PLAY)
 			KEY_SPACE:
-				if mode == Shot.TOUR or mode == Shot.INSPECT:
+				if mode == Shot.TOUR or mode == Shot.INSPECT or mode == Shot.MOTION:
 					set_process(not is_processing())
+					if mode == Shot.MOTION and effect.optics.automatic and not is_processing():
+						effect.optics.update_lens(effect, 0.0)
 				else:
 					effect.set_process(not effect.is_processing())
 					if mode == Shot.PLAY and effect.optics.automatic and not effect.is_processing():
@@ -277,6 +328,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				elif mode == Shot.INSPECT:
 					set_process(false)
 					seek_drive(effect.assembly_time + direction / 120.0)
+				elif mode == Shot.MOTION:
+					set_process(false)
+					seek_motion(effect.drift_time + direction / 120.0)
 			KEY_T: color = Colors.LIGHT_BACKGROUND if color == Colors.DARK_BACKGROUND else Colors.DARK_BACKGROUND
 			KEY_F11:
 				var window := get_window()

@@ -9,6 +9,7 @@ const RUN_TIME := DURATION - 2.0 * ENGAGED
 const RAMP := 0.142
 const SPAN := Parts.EXTENT - 1.0
 const BANKS := [-1, 1]
+const HINGES := Parts.STAY_BAYS * 3 + 2
 
 var stage := Node3D.new()
 var backplate: MeshInstance3D
@@ -17,6 +18,16 @@ var bushings: Array[MeshInstance3D] = []
 var screws: Array[MeshInstance3D] = []
 var end_plates := MultiMeshInstance3D.new()
 var covers := MultiMeshInstance3D.new()
+var vanes: MultiMesh
+var shields: MultiMesh
+var aprons: MultiMesh
+var seals: MultiMesh
+var corners: MultiMesh
+var stays: MultiMesh
+var hinges: MultiMesh
+var stay_guides: MultiMesh
+var tubes: MultiMesh
+var collars: MultiMesh
 var jaws: Array[MeshInstance3D] = []
 var cranks: Array[MeshInstance3D] = []
 var journals: Array[MultiMeshInstance3D] = []
@@ -33,6 +44,10 @@ var spindle: MeshInstance3D
 var mount := Basis.IDENTITY
 var spread := 0.0
 var pitch := Vector2.ONE
+var extension := 0.0
+var shield_travel := Vector2.ZERO
+var brace_center := Vector3.ZERO
+var stay_step := Vector2.ZERO
 var engaged := 0.0
 var angle := 0.0
 var speed_ratio := 0.0
@@ -104,6 +119,16 @@ func _init(parts: Parts = Parts.new()) -> void:
 	covers.multimesh = panels
 	covers.material_override = parts.material
 	add_child(covers)
+	vanes = hardware(parts, &"Vane", panels.instance_count * Parts.VANES)
+	shields = hardware(parts, &"Shield", 36)
+	aprons = hardware(parts, &"Apron", 12)
+	seals = hardware(parts, &"Seal", 4)
+	corners = hardware(parts, &"SealCorner", 4)
+	stays = hardware(parts, &"Stay", Parts.STAY_BAYS * 8)
+	hinges = hardware(parts, &"StayPivot", HINGES * 4)
+	stay_guides = hardware(parts, &"StayGuide", 8)
+	tubes = hardware(parts, &"DrawTube", 16)
+	collars = hardware(parts, &"Bayonet", 32)
 	for i: int in 8:
 		var slide := parts.part(&"Slide")
 		slides.append(slide)
@@ -116,6 +141,19 @@ func _init(parts: Parts = Parts.new()) -> void:
 			bushings.append(bushing)
 			add_child(bushing)
 	pass
+
+
+func hardware(parts: Parts, id: StringName, count: int) -> MultiMesh:
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = parts.mesh(id)
+	batch.instance_count = count
+	var body := MultiMeshInstance3D.new()
+	body.name = id
+	body.multimesh = batch
+	body.material_override = parts.material
+	add_child(body)
+	return batch
 
 
 ## Integrate a smoothstep velocity ramp. Both acceleration and speed join
@@ -178,24 +216,34 @@ static func position_link(rod: MeshInstance3D, head: MeshInstance3D, pin: Vector
 
 ## Tie bars stay attached to their two adjacent blocks throughout the stroke.
 func extend_guides() -> void:
+	extend_barrels()
 	for i: int in 4:
 		var wall := Basis(Vector3.BACK, i * PI * 0.5)
 		var width := pitch[i % 2]
-		var offset := width - 0.5 * Parts.CUBIE_SIZE + 0.061 * (1.0 - smoothstep(1.03, 1.31, width))
+		var offset := width - 0.5 * Parts.CUBIE_SIZE
+		var frame := wall * Basis(Vector3.UP, -PI * 0.5)
+		var lift := Basis(Vector3.RIGHT, 1.092 * stroke_fraction(1.067, 1.68, width))
 		for j: int in 2:
-			var frame := wall * Basis(Vector3.UP, -PI * 0.5)
-			covers.multimesh.set_instance_transform(i * 2 + j, Transform3D(frame, wall * Vector3(offset, 0.0, j)))
+			var seat := Transform3D(frame, wall * Vector3(offset, 0.0, j * (1.0 + extension)))
+			var index := i * 2 + j
+			covers.multimesh.set_instance_transform(index, seat)
+			for k: int in Parts.VANES:
+				var pivot := Parts.VANE_AXIS + Vector3.UP * (k * Parts.VANE_PITCH)
+				vanes.set_instance_transform(index * Parts.VANES + k, seat * Transform3D(lift, pivot))
 	for i: int in slides.size():
 		var axis := (i >> 1) % 2
 		var length := pitch[axis] - 0.94
 		var travel := Parts.SLIDE_TRAVEL * (pitch[axis] - 1.0) / SPAN
 		var lead := Basis(Vector3.UP, -TAU * travel / Parts.SCREW_PITCH)
 		var orientation := Basis(Vector3.BACK, float(i >> 1) * PI * 0.5)
-		var middle := Vector3(pitch[axis] * (-0.5 if i % 2 == 0 else 0.5), pitch[1 - axis], 0.56)
+		var middle := Vector3(pitch[axis] * (-0.5 if i % 2 == 0 else 0.5), pitch[1 - axis], 0.56 + extension)
 		var size := Vector3(length / (Parts.EXTENT - 0.94), 1.0, 1.0)
 		slides[i].transform = Transform3D(orientation * Basis.from_scale(size), orientation * middle)
 		var shaft := orientation * Basis(Vector3.BACK, -PI * 0.5) * lead
 		screws[i].transform = Transform3D(shaft, orientation * (middle + Vector3.BACK * 0.275))
+		if axis == 0:
+			var seat := Vector3(middle.x, middle.y, Parts.STAY_PLANE + extension)
+			extend_stay((i >> 2) * 2 + i % 2, Transform3D(orientation, orientation * seat))
 		for j: int in 2:
 			var x := (0.239 + travel) * (j * 2 - 1)
 			var basis_2d := orientation * Basis(Vector3.BACK, PI if j == 0 else 0.0)
@@ -206,6 +254,100 @@ func extend_guides() -> void:
 			var plate := middle + Vector3(seat * (j * 2 - 1), 0, 0.44)
 			var inward := orientation * Basis(Vector3.BACK, PI * j) * Basis(Vector3.UP, PI * 0.5)
 			end_plates.multimesh.set_instance_transform(i * 2 + j, Transform3D(inward, orientation * plate))
+	pass
+
+
+## The centre aprons share a plane with the first corner leaf. Each slides
+## into its neighbour at full width until the complete stack is behind
+## the shoulder. The opposite banks run the same path on the way home.
+func extend_shields(stroke: float) -> void:
+	const STOP := 1.586
+	var draw := Vector2(stroke_fraction(0.974, STOP, stroke), stroke_fraction(0.92, 1.495, stroke))
+	var span := (pitch - Vector2.ONE * (0.5 * Parts.CUBIE_SIZE + Parts.THROAT)).max(Vector2.ZERO)
+	shield_travel = (span + Vector2.ONE * 0.061) * draw
+	var show_leaves := stroke < STOP
+	for batch: MultiMesh in [shields, aprons, seals, corners]:
+		batch.visible_instance_count = -1 if show_leaves else 0
+	if not show_leaves:
+		return
+	var leading := Vector2.ONE * (Parts.THROAT + 0.5 * Parts.SHIELD)
+	for i: int in 3:
+		var lead := leading + shield_travel.lerp(span, i / 3.0)
+		for side: int in 4:
+			var axis := Basis(Vector3.BACK, side * PI * 0.5)
+			var z := Parts.FRONT_GUARD - i * Parts.SHIM
+			var center := Vector3(lead[side % 2], 0, z)
+			aprons.set_instance_transform(i * 4 + side, Transform3D(axis, axis * center))
+			if i == 0:
+				var p := Vector3(shield_travel[side % 2], 0, z)
+				seals.set_instance_transform(side, Transform3D(axis, axis * p))
+				var slide := Vector3(shield_travel.x * (1 if side == 0 or side == 3 else -1), 0, z)
+				corners.set_instance_transform(side, Transform3D(axis, slide))
+		for j: int in 3:
+			var y := leading.y + j * span.y / 3.0
+			var z := Parts.FRONT_GUARD - (i + j * 3) * Parts.SHIM
+			for quarter: int in 4:
+				var axis := Basis(Vector3.BACK, PI if quarter >= 2 else 0.0)
+				var center := Vector3(lead.x, y if quarter % 2 == 0 else -y, z)
+				shields.set_instance_transform((i + j * 3) * 4 + quarter, Transform3D(axis, axis * center))
+	pass
+
+
+## A short axial stroke precedes the cross slides. Opposing collars
+## retract into their shoulders on the final approach to the hard stops.
+func extend_barrels() -> void:
+	var gap := 1.0 + extension - Parts.CUBIE_SIZE
+	var reach := minf(Parts.COLLAR_DEPTH, gap * 0.48)
+	var twist := 0.5 * PI * extension / Parts.TUBE_THROW
+	var index := 0
+	for x: int in range(-1, 2):
+		for y: int in range(-1, 2):
+			if x == 0 and y == 0:
+				continue
+			for side: int in BANKS:
+				var axis := Basis(Vector3.UP, PI) if side < 0 else Basis.IDENTITY
+				var center := Vector3(pitch.x * x, pitch.y * y, 0.5 * (1.0 + extension) * side)
+				tubes.set_instance_transform(index, Transform3D(axis, center))
+				for j: int in 2:
+					var basis_3d := axis * Basis(Vector3.UP, PI * j) * Basis(Vector3.BACK, twist)
+					var origin := center - basis_3d.z * (0.5 * gap + Parts.COLLAR_DEPTH - reach)
+					collars.set_instance_transform(index * 2 + j, Transform3D(basis_3d, origin))
+				index += 1
+	pass
+
+
+## Three crossed pairs span one horizontal guide. The fixed upper pins
+## carry the load. Below them, the distance constraint places the rollers
+## on the vertical slots. The folded links park inside the end housings.
+func extend_stay(bank: int, mount_frame: Transform3D) -> void:
+	var span := pitch.x - Parts.CUBIE_SIZE - 2.0 * Parts.STAY_INSET
+	# Round the stop where the two housings start to swallow the linkage.
+	var blend := maxf(0.0, 0.21 - absf(span - 0.36))
+	span = maxf(0.36, span) + blend * blend / 0.84
+	var dx := span / Parts.STAY_BAYS
+	var drop := sqrt(Parts.STAY_LENGTH * Parts.STAY_LENGTH - dx * dx)
+	if bank == 1:
+		stay_step = Vector2(dx, drop)
+		brace_center = mount_frame * Vector3(0, Parts.STAY_TOP - drop * 0.5, 0)
+	var slope := atan2(drop, dx)
+	var h := bank * HINGES
+	for j: int in range(Parts.STAY_BAYS + 1):
+		var x := dx * j - 0.5 * span
+		var top := Vector3(x, Parts.STAY_TOP, 0)
+		var low := top - Vector3.UP * drop
+		hinges.set_instance_transform(h + j * 3, mount_frame.translated_local(top))
+		hinges.set_instance_transform(h + j * 3 + 1, mount_frame.translated_local(low))
+		if j == 0 or j == Parts.STAY_BAYS:
+			stay_guides.set_instance_transform(bank * 2 + int(j > 0), mount_frame.translated_local(Vector3.RIGHT * x))
+		if j == Parts.STAY_BAYS:
+			break
+		var center := top + Vector3(dx, -drop, 0) * 0.5
+		hinges.set_instance_transform(h + j * 3 + 2, mount_frame.translated_local(center))
+		for k: int in 2:
+			var hand := k * 2 - 1
+			var pin := center + Vector3.BACK * Parts.STAY_OFFSET * hand
+			var tilt := Basis(Vector3.BACK, slope * hand)
+			stays.set_instance_transform(2 * (bank * Parts.STAY_BAYS + j) + k, mount_frame * Transform3D(tilt, pin))
 	pass
 
 
@@ -221,8 +363,10 @@ func sample(seconds: float, pieces: Array[MeshInstance3D], coordinates: Dictiona
 	var stroke := minf(seconds, DURATION - seconds)
 	# The cross slide clears the vertical guides first. Run the same path
 	# backwards on closing, after the clutch has disengaged.
-	var travel := Vector2(stroke_fraction(0.16, 1.26, stroke), stroke_fraction(0.29, 1.37, stroke))
+	var travel := Vector2(stroke_fraction(0.249, 1.155, stroke), stroke_fraction(0.393, 1.258, stroke))
 	var last_pitch := pitch
+	var last_extension := extension
+	extension = Parts.TUBE_THROW * stroke_fraction(0.018, 0.565, stroke) - 0.142 * stroke_fraction(1.265, 1.715, stroke)
 	pitch = Vector2.ONE + SPAN * travel
 	spread = (travel.x + travel.y) * 0.5
 	engaged = smoothstep(1.375, ENGAGED, stroke)
@@ -230,7 +374,7 @@ func sample(seconds: float, pieces: Array[MeshInstance3D], coordinates: Dictiona
 	speed_ratio = smoothstep(0.0, 1.0, ramp)
 	# Peak reaction torque is halfway through the acceleration ramp.
 	reaction = signf(seconds - DURATION * 0.5) * 4.0 * ramp * (1.0 - ramp)
-	visible = spread > 0.0001
+	visible = extension > 0.0001
 	if not visible:
 		if spindle != null:
 			spindle.basis = mount
@@ -238,7 +382,8 @@ func sample(seconds: float, pieces: Array[MeshInstance3D], coordinates: Dictiona
 		angle = 0.0
 	for piece: MeshInstance3D in pieces:
 		var coord := coordinates[piece.get_instance_id()]
-		piece.position = Vector3(coord.x * pitch.x, coord.y * pitch.y, coord.z)
+		var z := coord.z * (1.0 + extension) if coord.x != 0 or coord.y != 0 else float(coord.z)
+		piece.position = Vector3(coord.x * pitch.x, coord.y * pitch.y, z)
 		if coord == Vector3i.ZERO:
 			piece.visible = not visible
 		elif coord == Vector3i(0, 0, 1) and visible:
@@ -252,12 +397,14 @@ func sample(seconds: float, pieces: Array[MeshInstance3D], coordinates: Dictiona
 	# gear train uniform so that every pitch circle stays round.
 	# The guides are stationary throughout the two drive revolutions.
 	# Avoid uploading their transforms again on every crank sample.
-	if pitch != last_pitch:
+	if pitch != last_pitch or extension != last_extension:
 		var size := (pitch - Vector2.ONE * 0.47) / (Parts.EXTENT - 0.47)
 		var reach := minf(size.x, size.y)
 		backplate.scale = Vector3(size.x, size.y, 0.68 + spread * 0.32)
 		stage.scale = Vector3(reach, reach, backplate.scale.z)
 		extend_guides()
+	if stroke < ENGAGED or pitch != last_pitch or extension != last_extension:
+		extend_shields(stroke)
 	var release := 1.0 - stroke_fraction(1.66, 1.845, stroke)
 	scroll.rotation.z = (release - 0.5) * Parts.SCROLL_ARC
 	var displacement := Parts.follower_radius(-scroll.rotation.z) - Parts.FOLLOWER

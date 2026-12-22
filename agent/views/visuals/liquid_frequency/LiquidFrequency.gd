@@ -15,13 +15,10 @@ extends VisualEffect
 ## | HUD, wordmark, intro, hotkeys, intro copy    | none — the effect is only the sculpture               |
 ## | 4 shapes chosen by the 1–4 keys              | the run's tools choose the shape                      |
 ## | GPGPU shard physics in float textures        | the same spring-damper on the CPU over packed arrays  |
-## | custom `gl_FragDepth` so shards depth-sort   | an SDF occlusion test in the shards' own shaders      |
-## | HDR mipmap bloom                             | the viewport's own glow behind the grading pass      |
+## | fragment depth for sorting the metal         | project the actual ray hit into the depth buffer     |
+## | HDR mipmap bloom                             | two reduced-resolution highlight passes              |
 ## | demo drop triggers the climax                | the end of a run, or a double click, triggers it      |
 ## | a full-bleed near-black backdrop             | a transparent overlay over the chat                   |
-##
-## The Compatibility renderer has no compute shaders, no float render targets, no HDR buffer and
-## cannot write a custom fragment depth, which is why the last five rows exist at all.
 ##
 ## The reference fills its frame with a near-black void. Here the sculpture viewport is transparent
 ## and the grading pass outputs the scene's own coverage as alpha, so the chat behind stays visible:
@@ -47,17 +44,18 @@ const PREWARM_FRAMES := 3
 ## Fraction of the display refresh rate that counts as "keeping up" for the adaptive render scale.
 const FPS_LOW_RATIO := 0.85
 const FPS_HIGH_RATIO := 0.98
-const ACCENT := Vector3(0.62, 0.74, 1.0)
 ## A light interface needs a dimmer studio, or the chrome's highlights merge into the chat behind it.
 const LIGHT_CHROME_GAIN := 0.72
 ## Film grain over the prose reads as dirt on a light interface, so it is halved there.
-const GRAIN := 0.028
+const GRAIN := 0.007
 
 var settings: LiquidFrequencyQuality.Settings
 var engine := LiquidFrequencyEngine.new()
 var camera_rig := LiquidFrequencyCamera.new()
 
-var container: SubViewportContainer
+var container: TextureRect
+var highlights: SubViewport
+var halo: SubViewport
 var viewport: SubViewport
 var post_material: ShaderMaterial
 var world_environment: WorldEnvironment
@@ -98,7 +96,12 @@ func _process(delta: float) -> void:
 	if viewport == null or prewarming:
 		return
 	var active := is_visible_in_tree()
-	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
+	var update_mode := SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
+	if viewport.render_target_update_mode != update_mode:
+		viewport.render_target_update_mode = update_mode
+		if settings.bloom:
+			highlights.render_target_update_mode = update_mode
+			halo.render_target_update_mode = update_mode
 	if not active:
 		return
 	advance(minf(delta, 0.1))
@@ -114,6 +117,9 @@ func prewarm() -> void:
 	if viewport == null or prewarming:
 		return
 	prewarming = true
+	sculpture.advance(engine, camera, float(viewport.size.y))
+	engine.apply_uniforms(shards.material)
+	engine.apply_uniforms(dust.material)
 	# Every ring draws with real uniforms so nothing touches an uninitialised uniform while the
 	# pipelines are being built.
 	for shock_material: ShaderMaterial in shock_rings.materials:
@@ -159,23 +165,20 @@ func update_post() -> void:
 	if post_material == null:
 		return
 	var c := engine.climax
-	var center := Vector2(0.5, 0.5)
 	var view_size := Vector2(maxf(1.0, viewport.size.x), maxf(1.0, viewport.size.y))
-	center = camera.unproject_position(Vector3.ZERO) / view_size
+	var center := camera.unproject_position(Vector3.ZERO) / view_size
 	post_material.set_shader_parameter("u_center", center)
 	post_material.set_shader_parameter("u_aspect", view_size.x / view_size.y)
 	post_material.set_shader_parameter("u_time", engine.time)
 	post_material.set_shader_parameter("u_grain", GRAIN * (1.0 if ThemeColor.is_dark_theme() else 0.55))
-	post_material.set_shader_parameter("u_flash", c.flash * 0.9 + engine.kick * 0.06)
-	post_material.set_shader_parameter("u_ca", 0.0009 + engine.kick * 0.0028 + engine.onset * 0.0018 + c.flash * 0.012 + c.charge * 0.003)
+	post_material.set_shader_parameter("u_flash", c.flash * 0.47 + engine.kick * 0.045)
+	post_material.set_shader_parameter("u_ca", 0.00055 + engine.kick * 0.0015 + engine.onset * 0.0008 + c.flash * 0.009 + c.charge * 0.0018)
 	post_material.set_shader_parameter("u_shock", c.shock)
-	post_material.set_shader_parameter("u_shock_str", 1.0)
-	post_material.set_shader_parameter("u_exposure", 1.0)
 	post_material.set_shader_parameter("u_fade", minf(1.0, engine.reveal * 1.25))
 	post_material.set_shader_parameter("u_energy", engine.energy)
 	post_material.set_shader_parameter("u_reveal", engine.reveal)
-	post_material.set_shader_parameter("u_accent", Color(ACCENT.x, ACCENT.y, ACCENT.z))
-	environment.glow_intensity = bloom_intensity()
+	post_material.set_shader_parameter("u_accent", engine.accent)
+	post_material.set_shader_parameter("u_bloom", bloom_intensity() * engine.chrome_gain)
 	pass
 
 
@@ -184,7 +187,7 @@ func bloom_intensity() -> float:
 	if not settings.bloom:
 		return 0.0
 	var c := engine.climax
-	return 0.7 + engine.kick * 0.3 + c.flash * 1.2 + c.charge * 0.3 + engine.mode_w[LiquidFrequencyEngine.MODE_SINGULARITY] * 0.25
+	return 0.7 + engine.kick * 0.3 + c.flash * 0.57 + c.charge * 0.22 + engine.mode_w[LiquidFrequencyEngine.MODE_SINGULARITY] * 0.25
 
 
 ## Adaptive render scale: the raymarch cost is linear in pixels, so dropping the viewport resolution
@@ -205,6 +208,8 @@ func track_frame_rate(delta: float) -> void:
 	var refresh := DisplayServer.screen_get_refresh_rate()
 	if refresh <= 1.0:
 		refresh = FALLBACK_REFRESH
+	if Engine.max_fps > 0:
+		refresh = minf(refresh, Engine.max_fps)
 	var next_scale := render_scale
 	if fps < refresh * FPS_LOW_RATIO:
 		next_scale = maxf(settings.scale_min, render_scale * SCALE_STEP)
@@ -223,12 +228,14 @@ func track_frame_rate(delta: float) -> void:
 
 
 func build_stage() -> void:
-	container = SubViewportContainer.new()
+	container = TextureRect.new()
 	container.name = "LiquidFrequencyViewport"
-	container.stretch = false
+	container.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	container.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	post_material = ShaderMaterial.new()
 	post_material.shader = POST_SHADER
+	post_material.set_shader_parameter("u_smooth", settings.bloom)
 	container.material = post_material
 	add_child(container)
 	pass
@@ -240,10 +247,20 @@ func build_viewport() -> void:
 	viewport.size = Vector2i(16, 16)
 	viewport.own_world_3d = true
 	viewport.transparent_bg = true
-	viewport.msaa_3d = Viewport.MSAA_DISABLED
+	viewport.msaa_3d = settings.msaa
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	viewport.handle_input_locally = false
-	container.add_child(viewport)
+	# Godot draws child viewports first. Nest the passes so the halo follows the
+	# current frame even during a camera drag or a single-frame burst.
+	if settings.bloom:
+		highlights = build_light_pass(viewport, "Highlights", true)
+		halo = build_light_pass(highlights, "Halo", false)
+		container.add_child(halo)
+		post_material.set_shader_parameter("u_halo", halo.get_texture())
+		post_material.set_shader_parameter("u_highlights", highlights.get_texture())
+	else:
+		container.add_child(viewport)
+	container.texture = viewport.get_texture()
 	pass
 
 
@@ -255,7 +272,6 @@ func build_environment() -> void:
 	# The grading pass tone maps the whole frame, so the viewport stays linear and untouched.
 	environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	environment.tonemap_exposure = 1.0
-	configure_glow()
 	world_environment = WorldEnvironment.new()
 	world_environment.name = "LiquidFrequencyEnvironment"
 	world_environment.environment = environment
@@ -263,28 +279,25 @@ func build_environment() -> void:
 	pass
 
 
-## The reference's HDR mipmap bloom, as close as the Compatibility renderer's glow gets: a wide,
-## additive, level-weighted blur of everything above the threshold. The intensity is driven per frame
-## from [method bloom_intensity].
-func configure_glow() -> void:
-	environment.glow_enabled = settings.bloom
-	environment.glow_normalized = false
-	environment.glow_intensity = 1.0
-	environment.glow_strength = 1.0
-	environment.glow_bloom = 0.0
-	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-	environment.glow_hdr_threshold = 0.6
-	environment.glow_hdr_scale = 2.0
-	environment.glow_hdr_luminance_cap = 12.0
-	# The reference blurs across seven mip levels with radius 0.72, i.e. a wide soft halo.
-	environment.set_glow_level(0, 0.0)
-	environment.set_glow_level(1, 1.0)
-	environment.set_glow_level(2, 1.0)
-	environment.set_glow_level(3, 1.0)
-	environment.set_glow_level(4, 0.9)
-	environment.set_glow_level(5, 0.7)
-	environment.set_glow_level(6, 0.5)
-	pass
+## Only the 3D viewport owns a world. Both bloom stages are fullscreen canvas draws.
+func build_light_pass(source: SubViewport, pass_name: String, extract: bool) -> SubViewport:
+	var target := SubViewport.new()
+	target.name = pass_name
+	target.disable_3d = true
+	target.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	target.add_child(source)
+	var quad := TextureRect.new()
+	quad.texture = source.get_texture()
+	quad.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	quad.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	quad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var shader_material := ShaderMaterial.new()
+	shader_material.shader = preload("res://agent/views/visuals/liquid_frequency/LiquidBloom.gdshader")
+	shader_material.set_shader_parameter("u_extract", extract)
+	quad.material = shader_material
+	target.add_child(quad)
+	quad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return target
 
 
 func build_camera() -> void:
@@ -323,10 +336,7 @@ func build_layers() -> void:
 	pass
 
 
-## The viewport renders at `render_scale` and the container is drawn scaled over the full rect.
-##
-## The viewport size is set first: a [SubViewportContainer] with `stretch` off reports the viewport
-## size as its minimum size, so shrinking the viewport first is what lets the container shrink too.
+## Only the render targets change resolution. Drag distances stay in display pixels.
 func layout_stage() -> void:
 	if container == null:
 		return
@@ -335,9 +345,11 @@ func layout_stage() -> void:
 		return
 	var render_size := (full * render_scale).floor()
 	viewport.size = Vector2i(render_size)
+	if highlights != null:
+		highlights.size = (viewport.size / 4).maxi(2)
+		halo.size = (viewport.size / 8).maxi(2)
 	container.position = Vector2.ZERO
-	container.size = render_size
-	container.scale = Vector2.ONE * render_scale
+	container.size = full
 	pass
 
 
@@ -358,11 +370,13 @@ func apply_palette() -> void:
 	if engine == null:
 		return
 	engine.chrome_gain = 1.0 if ThemeColor.is_dark_theme() else LIGHT_CHROME_GAIN
+	if post_material != null:
+		post_material.set_shader_parameter("u_haze", 1.0 if ThemeColor.is_dark_theme() else 0.55)
 	pass
 
 
 func _input(event: InputEvent) -> void:
-	if not visible or container == null:
+	if not is_visible_in_tree() or container == null:
 		return
 	var rect := get_global_rect()
 	var view_size := viewport.size
@@ -380,17 +394,21 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var button := event as InputEventMouseButton
 		if not rect.has_point(button.position):
+			if button.button_index == MOUSE_BUTTON_LEFT and not button.pressed:
+				camera_rig.drag_end()
 			return
 		match button.button_index:
 			MOUSE_BUTTON_LEFT:
 				if button.pressed:
 					if button.double_click:
-						engine.pulse_at(1.0)
+						engine.trigger_climax("manual")
 						return
 					camera_rig.drag_start(to_view(button.position))
 					camera_rig.last_input_at = engine.time
 				elif camera_rig.dragging and camera_rig.is_tap(to_view(button.position)):
 					camera_rig.drag_end()
+					update_pointer(button.position, true)
+					camera_rig.update_pointer_ray(camera, engine, float(view_size.x) / view_size.y)
 					engine.pulse_at(1.0)
 				else:
 					camera_rig.drag_end()
@@ -410,14 +428,14 @@ func update_pointer(pointer_position: Vector2, inside: bool) -> void:
 		engine.mouse.inside = false
 		return
 	var local := to_view(pointer_position)
-	engine.mouse.x = (local.x / maxf(viewport.size.x, 1.0)) * 2.0 - 1.0
-	engine.mouse.y = -((local.y / maxf(viewport.size.y, 1.0)) * 2.0 - 1.0)
+	engine.mouse.x = (local.x / maxf(container.size.x, 1.0)) * 2.0 - 1.0
+	engine.mouse.y = -((local.y / maxf(container.size.y, 1.0)) * 2.0 - 1.0)
 	engine.mouse.inside = true
 	engine.mouse.last_move = engine.time
 	pass
 
 
-## Because the container stretches, its own local space is exactly the viewport's pixel space.
+## Translate canvas coordinates into the displayed image, independent of render scale.
 func to_view(pointer_position: Vector2) -> Vector2:
 	return container.get_global_transform_with_canvas().affine_inverse() * pointer_position
 
@@ -445,9 +463,7 @@ func on_agent_start(session_id: int) -> void:
 
 ## A run ends: that is this piece's drop. Burst, scatter, gather, reform — then the overlay fades.
 func on_agent_end(_session_id: int, _error_message: String) -> void:
-	if not engine.trigger_climax("run"):
-		await get_tree().create_timer(0.5).timeout
-		return
+	engine.trigger_climax("run")
 	var deadline := 20.0
 	while is_inside_tree() and engine.climax.is_active() and deadline > 0.0:
 		await get_tree().process_frame

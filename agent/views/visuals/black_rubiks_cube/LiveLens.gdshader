@@ -20,6 +20,12 @@ uniform vec3 layers;
 uniform float lift;
 uniform float gap;
 uniform vec4 carriage;
+// Axial extension and displacement of the frame and central chuck.
+// The scissor pitch and drop are sampled at both ends of the shutter.
+uniform vec3 axial;
+uniform vec4 brace;
+uniform vec3 guard;
+uniform vec4 shield;
 uniform float revolution;
 uniform vec2 wheel_centers;
 uniform vec2 gear_ratios;
@@ -90,6 +96,50 @@ vec2 wheel_motion(vec3 p) {
 	return radius < 1.076 ? revolution * tangent(p.xy) : vec2(0.0);
 }
 
+vec3 slide_motion(vec3 p) {
+	vec2 uv = abs(p.xy);
+	vec2 outer = uv - carriage.xy;
+	vec2 travel = carriage.zw;
+	vec2 v = clamp(uv / carriage.xy, vec2(0.0), vec2(1.0)) * travel;
+	bool right = abs(outer.x) < 0.48;
+	bool top = abs(outer.y) < 0.48;
+	// Depth identifies the overlap of each guard leaf. The front
+	// carries a graduated arc and the rear two slide at different rates.
+	float layer = (guard.y - p.z) / guard.z;
+	if (layer >= -2.5 && layer < 8.5 && max(outer.x, outer.y) < -0.48) {
+		float level = clamp(floor(layer + 0.71), 0.0, 8.0);
+		vec2 speed = mix(shield.zw, travel, mod(level, 3.0) / 3.0);
+		if (uv.x < guard.x && uv.y >= guard.x + shield.y - 0.004) {
+			return vec3(0.0, sign(p.y) * speed.y, 0.0);
+		}
+		if (uv.x >= guard.x + shield.x - 0.004) {
+			return vec3(speed.x, floor(level / 3.0) * travel.y / 3.0, 0.0) * sign(p);
+		}
+	}
+	float dz = 0.0;
+	if (top || right) {
+		if (top) {
+			v.y = travel.y;
+		}
+		if (right) {
+			v.x = travel.x;
+		}
+		dz = axial.y * smoothstep(0.47, 0.53 + axial.x, abs(p.z));
+	} else if (max(uv.x, uv.y) < 0.5 && p.z > 0.50) {
+		dz = axial.z;
+		v = vec2(0.0);
+	}
+	// A point along a diagonal has independent horizontal and vertical
+	// velocities. Use the actual hinge drop, including the folded stop.
+	float x = uv.x - 0.5 * carriage.x;
+	if (top && !right && p.z > 1.102 + axial.x && abs(x) < 1.5 * brace.x + 0.053 && brace.x > 0.0) {
+		float row = clamp((0.353 - outer.y) / brace.y, 0.0, 1.0);
+		v.x = 0.5 * travel.x + x / brace.x * (brace.x - brace.z);
+		v.y -= row * (brace.y - brace.w);
+	}
+	return vec3(v, dz) * sign(p);
+}
+
 vec2 motion(vec3 view_point) {
 	vec3 p = (local_from_eye * vec4(view_point, 1.0)).xyz;
 	if (abs(spindle.w) + abs(lift) > 0.0) {
@@ -98,7 +148,8 @@ vec2 motion(vec3 view_point) {
 		float slab = z > 0.0 ? layers.z : layers.x;
 		float which = abs(z) < h ? layers.y : slab;
 		float slide = step(h, abs(z));
-		if (abs(abs(z) - h) < (gap + 0.04) * 0.5) {
+		float radial = length(p - spindle.xyz * z);
+		if (abs(abs(z) - h) < min(0.098, (gap + 0.04) * 0.5) && radial < 1.405) {
 			// The bearing cage lies halfway between the two thrust faces.
 			which = 0.5 * (layers.y + slab);
 			slide = 0.5;
@@ -107,8 +158,8 @@ vec2 motion(vec3 view_point) {
 		p -= slide * (abs(slab) + layers.y) * sign(z) * lift * spindle.xyz;
 	} else if (abs(revolution) > 0.0) {
 		p.xy -= wheel_motion(p);
-	} else {
-		p.xy -= clamp(p.xy / carriage.xy, vec2(-1.0), vec2(1.0)) * carriage.zw;
+	} else if (dot(abs(carriage.zw) + abs(shield.zw), vec2(1.0)) + abs(axial.y) + abs(axial.z) > 0.0) {
+		p -= slide_motion(p);
 	}
 	vec3 old = (previous_eye * vec4(p, 1.0)).xyz;
 	vec2 a = (view_point.xy / -view_point.z - gate_now.xy) * gate_now.z;

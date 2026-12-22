@@ -5,21 +5,30 @@ func visual_type_test() -> void:
 	pass
 
 
-func ink_landscape_uses_slow_fade_out_test() -> void:
+func main_dissolve_precedes_the_short_overlay_fade_test() -> void:
 	var effect := InkLandscape.new()
-	assert(effect.fade_out_seconds() > 0.0)
+	assert(effect.fade_out_seconds() > 0.0 and effect.fade_out_seconds() < InkLandscape.CLOSE_SECONDS)
 	effect.set_landscape_alpha(0.42)
 	assert(is_equal_approx(effect.exit_alpha, 0.42))
 	effect.free()
 	pass
 
 
-func reasoning_builds_mountain_test() -> void:
+func streams_drive_different_parts_of_the_painting_test() -> void:
 	var effect := InkLandscape.new()
-	effect.on_message_update(1, "Study the context, then compare the paths.", OpenAiClient.STREAM_KIND_REASONING)
-	assert(effect.cloud_count == 1)
-	assert(effect.mountains.is_empty())
+	effect.visible = true
+	effect.on_message_update(1, "", OpenAiClient.STREAM_KIND_REASONING)
+	assert(effect.reasoning_ink == 0.0)
+	effect.on_message_update(1, "Listen to the wind in the pines.", OpenAiClient.STREAM_KIND_REASONING)
+	effect._process(0.1)
 	assert(effect.reasoning_ink > 0.0)
+	assert(effect.wind > effect.elapsed)
+	assert(is_equal_approx(effect.current, effect.elapsed))
+	effect.on_message_update(1, "A ripple passes through the reflection.", OpenAiClient.STREAM_KIND_CONTENT)
+	effect._process(0.1)
+	assert(effect.reply_ink > 0.0)
+	assert(effect.current > effect.elapsed)
+	assert(effect.turn_serial == 0)
 	effect.free()
 	pass
 
@@ -91,7 +100,7 @@ func tool_birds_enter_from_both_screen_edges_test() -> void:
 	assert(second_spawn.x < second_target.x)
 	effect.visible = true
 	effect._process(0.5)
-	assert(float(effect.birds[0]["entry"]) > 0.0 and float(effect.birds[0]["entry"]) < 1.0)
+	assert(effect.birds[0].entry > 0.0 and effect.birds[0].entry < 1.0)
 	effect.free()
 	pass
 
@@ -110,7 +119,7 @@ func descending_birds_stay_in_distant_sky_test() -> void:
 	pass
 
 
-func tool_bird_crosses_and_exits_screen_test() -> void:
+func tool_bird_enters_the_sky_on_a_curve_test() -> void:
 	var effect := InkLandscape.new()
 	var args: Dictionary[String, Variant] = {}
 	effect.on_tool_execution_start(1, "cross-screen", ReadTool.NAME, args)
@@ -296,17 +305,17 @@ func completed_tool_keeps_flapping_until_entry_finishes_test() -> void:
 	var args: Dictionary[String, Variant] = {}
 	effect.on_tool_execution_start(1, "fast-tool", ReadTool.NAME, args)
 	effect.on_tool_execution_end(1, "fast-tool", ReadTool.NAME, AgentToolResult.ok("done"))
-	var initial_wing := float(effect.birds[0]["wing"])
+	var initial_wing := effect.birds[0].wing
 	effect.visible = true
 	effect._process(1.0)
-	assert(float(effect.birds[0]["entry"]) < 1.0)
-	assert(float(effect.birds[0]["wing"]) > initial_wing + 6.9)
-	assert(float(effect.birds[0]["departure"]) == 0.0)
+	assert(effect.birds[0].entry < 1.0)
+	assert(effect.birds[0].wing > initial_wing + 6.9)
+	assert(effect.birds[0].departure == 0.0)
 	for _frame in range(600):
 		effect._process(1.0 / 60.0)
-	assert(float(effect.birds[0]["entry"]) == 1.0)
+	assert(effect.birds[0].entry == 1.0)
 	effect._process(0.5)
-	assert(float(effect.birds[0]["departure"]) > 0.0)
+	assert(effect.birds[0].departure > 0.0)
 	effect.free()
 	pass
 
@@ -326,152 +335,363 @@ func completed_tool_bird_departs_after_glide_test() -> void:
 	pass
 
 
-func mountain_count_is_capped_test() -> void:
+func tool_ids_are_scoped_to_their_session_test() -> void:
 	var effect := InkLandscape.new()
-	for _index in range(96):
-		effect.on_turn_start(1)
-	assert(effect.mountains.size() == InkLandscape.MAX_MOUNTAINS)
-	assert(effect.cloud_count == InkLandscape.MAX_CLOUDS)
-	assert(effect.turn_serial == 96)
+	effect.on_tool_execution_start(10, "same", ReadTool.NAME, {})
+	effect.on_tool_execution_start(12, "same", ReadTool.NAME, {})
+	effect.on_tool_execution_start(12, "other", ReadTool.NAME, {})
+	effect.on_tool_execution_end(12, "same", ReadTool.NAME, AgentToolResult.error("failed"))
+	assert(effect.birds[0].result == InkLandscape.BirdResult.ACTIVE)
+	assert(effect.birds[1].result == InkLandscape.BirdResult.ERROR)
+	effect.on_session_detached(12)
+	assert(effect.find_active_bird("same", 10) == effect.birds[0])
+	assert(effect.birds[1].result == InkLandscape.BirdResult.ERROR)
+	assert(effect.birds[2].result == InkLandscape.BirdResult.SUCCESS)
 	effect.free()
 	pass
 
 
-func perspective_strictly_controls_size_test() -> void:
-	var distant := InkLandscape.mountain_dimensions(0.05)
-	var middle := InkLandscape.mountain_dimensions(0.5)
-	var foreground := InkLandscape.mountain_dimensions(0.95)
-	assert(distant.x < middle.x and middle.x < foreground.x)
-	assert(distant.y < middle.y and middle.y < foreground.y)
-	assert(distant.x >= 0.025 and foreground.x <= 0.12)
-	assert(distant.y >= 0.10 and foreground.y <= 0.56)
+func tool_bursts_bound_both_active_and_retiring_birds_test() -> void:
+	var effect := InkLandscape.new()
+	for index in range(256):
+		effect.on_tool_execution_start(1, str(index), ReadTool.NAME, {})
+		if index % 3 == 0:
+			effect.on_tool_execution_end(1, str(index), ReadTool.NAME, AgentToolResult.ok("done"))
+	assert(effect.birds.size() <= InkLandscape.MAX_BIRDS * 2)
+	var active := 0
+	for bird: InkLandscape.BirdState in effect.birds:
+		if bird.result == InkLandscape.BirdResult.ACTIVE:
+			active += 1
+	assert(active == InkLandscape.MAX_BIRDS - 1)
+	assert(effect.find_active_bird("255") == null)
+	assert(effect.find_active_bird("254") != null)
+	effect.on_session_detached(1)
+	for _frame in range(600):
+		effect.advance_birds(1.0 / 30.0)
+	assert(effect.birds.is_empty())
+	effect.free()
 	pass
 
 
-func mountain_canvas_is_cropped_to_its_bounds_test() -> void:
-	var mountain := InkLandscape.MountainState.new()
-	mountain.center = 0.5
-	mountain.width = 0.04
-	mountain.base = 0.62
-	mountain.height = 0.18
-	var bounds := InkLandscape.mountain_bounds(mountain)
-	assert(bounds.size.x < 1.0)
-	assert(bounds.size.y < 1.0)
-	assert(bounds.has_point(Vector2(0.5, 0.62)))
+func bursts_of_short_tools_preserve_a_running_tool_test() -> void:
+	var effect := InkLandscape.new()
+	effect.on_tool_execution_start(10, "slow", ReadTool.NAME, {})
+	for index in range(100):
+		effect.on_tool_execution_start(12, str(index), ReadTool.NAME, {})
+		effect.on_tool_execution_end(12, str(index), ReadTool.NAME, AgentToolResult.ok("done"))
+	assert(effect.find_active_bird("slow", 10) != null)
+	effect.free()
 	pass
 
 
-func first_three_mountains_span_screen_test() -> void:
-	var first_width := InkLandscape.mountain_dimensions(InkLandscape.mountain_depth(1)).x
-	var second_width := InkLandscape.mountain_dimensions(InkLandscape.mountain_depth(2)).x
-	var third_width := InkLandscape.mountain_dimensions(InkLandscape.mountain_depth(3)).x
-	var first := InkLandscape.mountain_center(1, first_width)
-	var second := InkLandscape.mountain_center(2, second_width)
-	var third := InkLandscape.mountain_center(3, third_width)
-	assert(first < 0.3)
-	assert(second > 0.4 and second < 0.6)
-	assert(third > 0.7)
-	assert(InkLandscape.mountain_depth(3) > InkLandscape.mountain_depth(1))
-	assert(InkLandscape.mountain_depth(3) > InkLandscape.mountain_depth(2))
+func first_turn_opens_the_entire_scroll_test() -> void:
+	var effect := InkLandscape.new()
+	effect.on_agent_start(1)
+	effect.on_turn_start(1)
+	effect.visible = true
+	effect._process(0.32)
+	assert(effect.spread > 0.0 and effect.spread < InkLandscape.OPEN_SECONDS)
+	assert(effect.wet.x > 0.0 and effect.wet.y == 0.0 and effect.wet.z == 0.0)
+	for _frame in range(250):
+		effect._process(1.0 / 60.0)
+	assert(effect.spread == InkLandscape.OPEN_SECONDS)
+	assert(effect.turn_serial == 1)
+	effect.free()
 	pass
 
 
-func one_mountain_is_added_per_turn_test() -> void:
+func turns_deepen_existing_ink_and_leave_the_valley_open_test() -> void:
 	var effect := InkLandscape.new()
 	effect.visible = true
 	effect.on_turn_start(1)
-	assert(effect.cloud_count == 1)
-	assert(effect.mountains.is_empty())
+	effect._process(0.08)
+	assert(effect.wet.x > 0.0 and effect.wet.y == 0.0)
+	effect.on_turn_start(2)
+	effect._process(0.08)
+	assert(effect.wet.y > 0.0 and effect.wet.z == 0.0)
 	effect.on_turn_start(1)
-	effect._process(0.25)
-	assert(effect.mountains.size() == 1)
-	var first_growth := float(effect.mountains[0]["growth"])
-	assert(first_growth > 0.0 and first_growth < 1.0)
-	effect.on_turn_end(1)
-	assert(float(effect.mountains[0]["growth"]) == 1.0)
-	effect.on_turn_start(1)
-	assert(effect.cloud_count == 2)
-	assert(effect.mountains.size() == 1)
-	effect.on_turn_start(1)
-	assert(effect.mountains.size() == 2)
-	assert(float(effect.mountains[0]["growth"]) == 1.0)
-	assert(float(effect.mountains[1]["growth"]) == 0.0)
+	effect._process(0.08)
+	assert(effect.wet.z > 0.0)
+	for index in range(200):
+		effect.on_turn_start(index % 2)
+		effect._process(0.05)
+		assert(effect.wet[effect.wet.min_axis_index()] >= 0.0)
+		assert(effect.wet[effect.wet.max_axis_index()] <= 1.0)
+	assert(effect.turn_serial == 203)
+	assert(effect.spread == InkLandscape.OPEN_SECONDS)
+	for _frame in range(160):
+		effect._process(0.1)
+	assert(effect.wet.length() < 0.001)
 	effect.free()
 	pass
 
 
-func cloud_appears_gradually_test() -> void:
+func hidden_scroll_keeps_its_position_test() -> void:
 	var effect := InkLandscape.new()
 	effect.visible = true
-	effect.on_turn_start(1)
-	assert(effect.cloud_count == 1)
-	assert(effect.cloud_reveal == 0.0)
-	effect._process(0.5)
-	assert(effect.cloud_reveal > 0.0 and effect.cloud_reveal < 1.0)
-	effect._process(2.0)
-	assert(effect.cloud_reveal == 1.0)
+	effect._process(0.4)
+	var age := effect.spread
+	effect.visible = false
+	effect._process(6.0)
+	assert(is_equal_approx(effect.spread, age))
+	assert(is_equal_approx(effect.elapsed, 0.4))
 	effect.free()
 	pass
 
 
-func cloud_turn_does_not_settle_previous_mountain_test() -> void:
+func brush_waits_for_all_plates_before_opening_test() -> void:
 	var effect := InkLandscape.new()
+	effect.visible = true
+	effect.scroll.visible = false
+	effect.on_agent_start(1)
 	effect.on_turn_start(1)
-	effect.on_turn_start(1)
-	assert(effect.current_turn_has_mountain)
-	effect.mountains[0]["growth"] = 0.42
-	effect.on_turn_start(1)
-	assert(not effect.current_turn_has_mountain)
-	effect.on_turn_end(1)
-	assert(is_equal_approx(float(effect.mountains[0]["growth"]), 0.42))
+	effect._process(5.0)
+	assert(effect.elapsed == 0.0 and effect.spread == 0.0)
+	assert(effect.fresh.x == 1.0)
+	effect.scroll.visible = true
+	effect._process(0.10)
+	assert(effect.spread > 0.0 and effect.spread < 0.2)
+	assert(effect.wet.x > 0.0)
 	effect.free()
 	pass
 
 
-func cloud_layers_are_vertically_cropped_test() -> void:
-	for index in range(3):
-		var bounds := InkLandscape.cloud_layer_bounds(index)
-		assert(bounds.position.y >= 0.0)
-		assert(bounds.end.y <= 1.0)
-		assert(bounds.size.y < 1.0)
+func each_reply_leaves_a_finite_ripple_test() -> void:
+	var effect := InkLandscape.new()
+	effect.visible = true
+	assert(effect.drop.z == 1.0)
+	effect.on_turn_start(1)
+	effect.on_message_complete(1, null)
+	var first := effect.drop
+	assert(first.x >= 0.35 and first.x <= 0.70)
+	assert(first.y > 0.82 and first.y < 0.92 and first.z == 0.0)
+	effect._process(InkLandscape.RIPPLE_SECONDS * 0.5)
+	assert(is_equal_approx(effect.drop.z, 0.5))
+	effect.on_turn_start(2)
+	effect.on_message_complete(2, null)
+	assert(effect.drop.x != first.x and effect.drop.z == 0.0)
+	effect._process(InkLandscape.RIPPLE_SECONDS * 2.0)
+	assert(effect.drop.z == 1.0)
+	effect.free()
+	pass
+
+
+func only_a_successful_run_leaves_a_seal_test() -> void:
+	var effect := InkLandscape.new()
+	effect.visible = true
+	effect._process(InkLandscape.OPEN_SECONDS)
+	for ending: String in ["", "Stop.", "Stop..", "Stop...", "request failed"]:
+		effect.on_agent_start(1)
+		assert(is_zero_approx(float(effect.wash.get_shader_parameter("impression"))))
+		effect.on_agent_end(1, ending)
+		assert(effect.completing and effect.signed_scroll == ending.is_empty())
+		effect.finish_scroll(0.22, effect.run_serial)
+		var stamp := float(effect.wash.get_shader_parameter("impression"))
+		assert(is_equal_approx(stamp, 1.0 if ending.is_empty() else 0.0))
+		effect.finish_scroll(1.0, effect.run_serial)
+		assert(is_zero_approx(effect.exit_alpha))
+	effect.free()
+	pass
+
+
+func banking_tool_bird_joins_the_glide_without_turning_back_test() -> void:
+	var effect := InkLandscape.new()
+	effect.on_tool_execution_start(1, "slow", ReadTool.NAME, {})
+	var bird := effect.birds[0]
+	bird.entry = 0.999
+	var before := InkLandscape.bird_flight_position(bird)
+	bird.phase = InkLandscape.BirdPhase.ACTIVE
+	var target := InkLandscape.bird_flight_position(bird)
+	assert(target.is_equal_approx(bird.target))
+	bird.orbit = 0.001
+	var after := InkLandscape.bird_flight_position(bird)
+	assert(before.direction_to(target).dot(target.direction_to(after)) > 0.999)
+	bird.orbit = 1.35
+	before = InkLandscape.bird_flight_position(bird)
+	bird.orbit += 0.001
+	var bank := InkLandscape.bird_flight_position(bird)
+	bird.phase = InkLandscape.BirdPhase.DEPARTING
+	assert(InkLandscape.bird_flight_position(bird).is_equal_approx(bank))
+	bird.departure = 0.001
+	after = InkLandscape.bird_flight_position(bird)
+	assert(before.direction_to(bank).dot(bank.direction_to(after)) > 0.999)
+	effect.free()
+	pass
+
+
+func queued_run_cancels_the_previous_dissolve_test() -> void:
+	var effect := InkLandscape.new()
+	effect.visible = true
+	effect.on_agent_start(1)
+	effect._process(4.0)
+	var previous := effect.run_serial
+	effect.on_agent_end(1, "")
+	effect.finish_scroll(0.65, previous)
+	var opacity := effect.exit_alpha
+	assert(opacity > 0.0 and opacity < 1.0)
+	effect.on_agent_start(2)
+	assert(not effect.completing and not effect.signed_scroll)
+	effect.finish_scroll(1.0, previous)
+	assert(is_equal_approx(effect.exit_alpha, opacity))
+	effect._process(1.0)
+	assert(is_equal_approx(effect.exit_alpha, 1.0))
+	assert(effect.spread == InkLandscape.OPEN_SECONDS)
+	effect.free()
 	pass
 
 
 func render_smoke_test() -> void:
-	var effect := InkLandscape.new()
-	effect.size = Vector2(1280.0, 720.0)
-	Engine.get_main_loop().root.add_child.call_deferred(effect)
-	await Engine.get_main_loop().process_frame
-	assert(effect.cloud_canvas != null)
-	assert(effect.cloud_material != null)
-	assert(effect.cloud_material.shader != null)
-	assert(effect.cloud_canvases.size() == 3)
-	assert(effect.cloud_canvases[0].z_index < effect.cloud_canvases[1].z_index)
-	assert(effect.cloud_canvases[1].z_index < effect.cloud_canvases[2].z_index)
-	effect.set_landscape_alpha(0.37)
-	assert(is_equal_approx(float(effect.cloud_material.get_shader_parameter("fade_alpha")), 0.37))
-	effect.visible = true
-	effect.on_turn_start(1)
-	effect.on_turn_start(1)
-	effect.on_message_update(1, "Consider the evidence, compare it, then answer.", OpenAiClient.STREAM_KIND_REASONING)
-	effect.on_message_update(1, "The answer follows from the evidence.", OpenAiClient.STREAM_KIND_CONTENT)
-	var args: Dictionary[String, Variant] = {"path": "res://project.godot"}
-	effect.on_tool_execution_start(1, "render-tool", ReadTool.NAME, args)
-	effect.on_tool_execution_end(1, "render-tool", ReadTool.NAME, AgentToolResult.ok("done"))
-	effect._process(0.3)
-	await Engine.get_main_loop().process_frame
-	assert(effect.z_index == 100)
-	var mountain_canvas: ColorRect = effect.mountains[0]["canvas"]
-	var mountain_material: ShaderMaterial = effect.mountains[0]["material"]
-	var initial_strength := float(mountain_material.get_shader_parameter("strength"))
-	assert(mountain_canvas.z_index < 0)
-	assert(mountain_canvas.z_index < effect.cloud_canvas.z_index)
-	assert(effect.cloud_canvases[0].z_index < mountain_canvas.z_index)
-	effect.set_landscape_alpha(0.23)
-	assert(is_equal_approx(float(mountain_material.get_shader_parameter("fade_alpha")), 0.23))
-	for _index in range(12):
+	var host := Control.new()
+	var effect := await seasonal_effect(host)
+	assert(effect.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(effect.scroll.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(effect.scroll.show_behind_parent and effect.clip_contents)
+	assert(effect.scroll.material == effect.wash and effect.material == effect.brush)
+	assert(effect.wash.shader != null and effect.brush.shader != null)
+	for key: StringName in InkLandscape.InkPage.CHANNELS:
+		var plate := effect.wash.get_shader_parameter(key) as Texture2D
+		assert(plate != null and plate.get_width() > 0 and plate.get_height() > 0)
+	var layers := effect.get_child_count()
+	for _turn in range(96):
 		effect.on_turn_start(1)
-	assert(is_equal_approx(float(mountain_material.get_shader_parameter("strength")), initial_strength))
-	effect.get_parent().remove_child(effect)
-	effect.free()
+		effect._process(0.05)
+	assert(effect.get_child_count() == layers)
+	assert(effect.boat.visible and effect.boat.use_parent_material)
+	assert(effect.boat.position.x > host.size.x * 0.4 and effect.boat.position.x < host.size.x * 0.65)
+	var before := effect.elapsed
+	host.size = Vector2(540, 810)
+	assert(effect.elapsed == before and effect.turn_serial == 96)
+	assert(effect.scroll.size == host.size)
+	assert(effect.wash.get_shader_parameter("extent") == host.size)
+	assert(effect.boat.position.y > host.size.y * 0.7 and effect.boat.position.y < host.size.y)
+	effect.on_theme_changed()
+	assert(effect.wash.get_shader_parameter("night") == ThemeColor.is_dark_theme())
+	assert(effect.brush.get_shader_parameter("night") == ThemeColor.is_dark_theme())
+	effect.set_landscape_alpha(0.37)
+	assert(is_equal_approx(effect.self_modulate.a, 0.37))
+	assert(is_equal_approx(effect.scroll.self_modulate.a, 0.37))
+	assert(is_equal_approx(effect.boat.self_modulate.a, 0.37))
+	assert(is_equal_approx(float(effect.wash.get_shader_parameter("drying")), 0.63))
+	host.free()
+	pass
+
+
+func wind_carries_blossoms_and_maple_leaves_to_the_water_test() -> void:
+	var page := InkLandscape.InkPage.new()
+	for canvas: Vector2 in [Vector2(540, 960), Vector2(1200, 840), Vector2(2560, 900)]:
+		for spring: bool in [true, false]:
+			page.season = InkLandscape.InkPage.SPRING if spring else InkLandscape.InkPage.AUTUMN
+			page.fit(canvas)
+			var twigs: Array = InkLandscape.SeasonAir.PETALS if spring else InkLandscape.SeasonAir.LEAVES
+			for i in range(twigs.size()):
+				var start := page.twig(twigs[i])
+				var end := Vector2(0.33 if spring else 0.67, 0.88)
+				assert(start.x < 0.5 if spring else start.x > 0.5)
+				assert(start.y >= 0.0 and start.y < end.y)
+				assert(InkLandscape.SeasonAir.leaf_path(start, end, i, 0.0, canvas.aspect()).is_equal_approx(start))
+				assert(InkLandscape.SeasonAir.leaf_path(start, end, i, 1.0, canvas.aspect()).is_equal_approx(end))
+				var afloat := InkLandscape.SeasonAir.leaf_path(start, end, i, 1.3, canvas.aspect())
+				assert(afloat.x > end.x and absf(afloat.y - end.y) < 0.003)
+				assert(InkLandscape.SeasonAir.landing_time(i, true) < InkLandscape.SeasonAir.landing_time(i, false))
+	page.free()
+	pass
+
+
+func weather_follows_the_moving_shore_test() -> void:
+	var air := InkLandscape.SeasonAir.new()
+	air.passage = 0.5
+	assert(air.strength(0.2) == 0.0 and air.strength(0.8) == 1.0)
+	for x: float in [0.1, 0.41, 0.5, 0.57, 0.9]:
+		air.outgoing = true
+		var old := air.strength(x)
+		air.outgoing = false
+		assert(is_equal_approx(air.strength(x) + old, 1.0))
+	air.free()
+	pass
+
+
+func wait_for_page(effect: InkLandscape) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var deadline := Time.get_ticks_msec() + 5000
+	while effect.loading_page and Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+	assert(not effect.loading_page and effect.scroll.visible)
+	pass
+
+
+func seasonal_effect(host: Control) -> InkLandscape:
+	var tree := Engine.get_main_loop() as SceneTree
+	host.size = Vector2(1280, 720)
+	tree.root.add_child.call_deferred(host)
+	await tree.process_frame
+	var effect := InkLandscape.new()
+	effect.start_season = InkLandscape.InkPage.SPRING
+	host.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	effect.set_process(false)
+	await wait_for_page(effect)
+	return effect
+
+
+func a_long_run_visits_all_four_seasons_without_losing_its_session_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var host := Control.new()
+	var effect := await seasonal_effect(host)
+	var child_count := effect.get_child_count()
+	effect.on_turn_start(1)
+	effect.on_tool_execution_start(1, "long", ReadTool.NAME, {})
+	var bird := effect.find_active_bird("long", 1)
+	for index in range(4):
+		assert(effect.scroll.season == index and effect.departing == null)
+		assert(effect.get_child_count() == child_count)
+		var old := effect.scroll
+		for i in range(InkLandscape.InkPage.CHANNELS.size()):
+			var plate := effect.wash.get_shader_parameter(InkLandscape.InkPage.CHANNELS[i]) as Texture2D
+			assert(plate.resource_path == InkLandscape.InkPage.FOLDER + InkLandscape.InkPage.PLATES[index][i])
+		effect._process(InkLandscape.InkPage.SECONDS - old.age - 0.01)
+		assert(effect.scroll == old and not effect.loading_page)
+		effect._process(0.02)
+		await wait_for_page(effect)
+		assert(effect.departing == old and effect.scroll.season == (index + 1) % 4)
+		assert(effect.get_child_count() == child_count + 1)
+		host.size = Vector2(540, 810) if index % 2 == 0 else Vector2(1720, 720)
+		effect.on_theme_changed()
+		effect.on_message_complete(1, null)
+		effect._process(InkLandscape.PASSAGE_SECONDS * 0.5)
+		for page: InkLandscape.InkPage in [old, effect.scroll]:
+			assert(page.wash.get_shader_parameter("extent") == host.size)
+			assert(page.wash.get_shader_parameter("night") == ThemeColor.is_dark_theme())
+			assert(is_equal_approx(page.wash.get_shader_parameter("passage"), 0.5))
+			assert(page.wash.get_shader_parameter("drop") == effect.drop)
+		assert(not effect.boat.visible and effect.air.last_page == old)
+		effect._process(InkLandscape.PASSAGE_SECONDS * 0.5 + 0.01)
+		await tree.process_frame
+		assert(not is_instance_valid(old) and effect.air.last_page == null)
+		assert(effect.boat.visible and effect.boat.season == effect.scroll.season)
+		assert(effect.turn_serial == 1 and effect.spread == InkLandscape.OPEN_SECONDS)
+		assert(effect.find_active_bird("long", 1) == bird)
+	effect.on_tool_execution_end(1, "long", ReadTool.NAME, AgentToolResult.ok("done"))
+	assert(bird.result == InkLandscape.BirdResult.SUCCESS)
+	host.free()
+	pass
+
+
+func a_new_selection_supersedes_a_pending_season_test() -> void:
+	var host := Control.new()
+	var effect := await seasonal_effect(host)
+	effect.open_season(InkLandscape.InkPage.SUMMER)
+	await wait_for_page(effect)
+	effect.open_season(InkLandscape.InkPage.AUTUMN)
+	effect.open_season(InkLandscape.InkPage.WINTER)
+	effect.open_season(-1)
+	assert(effect.requested_season == InkLandscape.InkPage.WINTER)
+	effect._process(InkLandscape.PASSAGE_SECONDS + 0.01)
+	await wait_for_page(effect)
+	assert(effect.departing.season == InkLandscape.InkPage.SUMMER)
+	assert(effect.scroll.season == InkLandscape.InkPage.WINTER)
+	effect._process(InkLandscape.PASSAGE_SECONDS + 0.01)
+	assert(effect.departing == null and effect.passage == 1.0)
+	host.free()
 	pass

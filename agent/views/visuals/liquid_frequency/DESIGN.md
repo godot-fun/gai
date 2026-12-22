@@ -7,8 +7,8 @@ VISIBLE). The reference is React + React Three Fiber + TypeScript, raymarches it
 integrates its shard cloud with GPGPU float textures, analyses music with a Web Audio FFT, and ships a
 scripted 30 s demo score with an intro screen, HUD, wordmark and hotkeys.
 
-This port keeps the sculpture, the material, the physics and the choreography, and drops everything
-that is interface: no text, no HUD, no intro, no music.
+This version uses a transparent studio-lit sculpture over the conversation. The host supplies
+all text and controls. The effect has no soundtrack.
 
 ## Design Intent
 
@@ -27,19 +27,20 @@ so the reference's feature frame is rebuilt from `AgentEvents` instead of an FFT
 | Chat entry added | a low transient | Soft beat |
 | Run finished | the drop | The climax: burst, scatter, gather, reform — then the overlay fades |
 | Pointer moving | — | A bump is pulled out of the liquid under the cursor |
-| Double click | manual pulse | Energy pulse plus a shockwave |
+| Click | manual pulse | Energy pulse plus a shockwave |
+| Double click | manual drop | Run the full burst and reform sequence |
 
 The four shapes are the reference's four presets, chosen by the run rather than by the `1`–`4` keys:
 the first shape of a run is picked from the session id, and a tool reshapes the sculpture once the
 previous morph has settled (`MODE_SETTLE_SECONDS`), so tool churn cannot make the metal flicker.
 
-Interaction is drag-to-orbit with inertia, wheel to zoom, and double click to pulse. The overlay only
+Interaction is drag-to-orbit with inertia, wheel to zoom, click to pulse and double click to burst. The overlay only
 listens inside its own rect, so the chat underneath keeps working.
 
 ## Architecture
 
 ```
-LiquidFrequency.gd          VisualEffect: SubViewport + container, per-frame tick, input, event hooks
+LiquidFrequency.gd          VisualEffect: SubViewport + TextureRect, per-frame tick, input, event hooks
 LiquidFrequencyEngine.gd    Shared per-frame state and the studio light rig; pushes uniforms
 LiquidFrequencySignals.gd   Agent events → bass / mid / treble / kick / onset / energy / tension
 LiquidFrequencyClimax.gd    pre → burst → scatter → gather → reform state machine
@@ -50,123 +51,98 @@ LiquidDust.gd               Analytic dust trails: one MultiMesh, all motion in t
 LiquidOrbitRings.gd         SINGULARITY's gimbal rings
 LiquidShockRings.gd         Pool of eight expanding energy rings
 LiquidStudioEnv.gdshaderinc The procedural photo studio and the chrome BRDF
-LiquidSdf.gdshaderinc       The liquid SDF (all four modes) and the occlusion test
+LiquidState.gdshaderinc     Shared motion, impulses and world-to-object basis
+LiquidSdf.gdshaderinc       Blended distance field evaluated by the liquid pass
+LiquidBloom.gdshader        Quarter-size highlights and eighth-size halo
+LiquidFrequencyPost.gdshader Transparent composite, exposure, tone map and grain
 ```
 
 `LiquidFrequency.advance()` runs once per frame in this order: engine, camera, sculpture, shards, dust,
 orbit rings, shock rings, grading pass. Every material reads the same engine state, so the liquid,
 the shards and the post pass cannot drift apart.
 
-## Transparent Overlay
+## Shape and motion
 
-The reference is a full-screen experience with a near-black void behind the sculpture. This overlay
-sits on top of the chat, so it stays transparent instead:
+The studio reacts immediately to a kick. The body follows two exponential
+envelopes, `pressure` and `swell`, so even an instantaneous event has an attack.
+The phase of the finer surface current integrates independently of the slower
+bulk flow. A shear field bends the two capillary waves in object space. Its
+analytic gradient only affects the normal at the final ray hit.
 
-- The sculpture `SubViewport` uses `transparent_bg` and a clear-colour environment, so the scene
-  carries its own coverage in alpha.
-- `LiquidFrequencyPost.gdshader` outputs `alpha = scene coverage + haze`, never 1.0. Only the body,
-  the shards, the dust and the rings draw anything; everywhere else the interface shows through.
-- The void behind the sculpture survives as a faint cool haze: `HAZE_CORE_ALPHA` (0.24) at the
-  sculpture, falling to `HAZE_RIM_ALPHA` (0.04) at the frame edges, so the chrome keeps something to
-  read against while buttons and prose stay legible underneath.
-- Additive surfaces had to change: a purely additive dust trail or shock ring contributes no alpha,
-  so it would vanish in the composite. Both are now drawn `over` with their own strength as alpha,
-  which reads like the reference's additive glow on the dark theme and brightens rather than hides
-  the prose on the light one.
-- The metal follows the interface theme: `LIGHT_CHROME_GAIN` (0.72) dims the studio on the light
-  theme so the chrome's highlights do not wash into white panels; the dust keeps a lower profile
-  there (a white trail cannot brighten a white panel) and the film grain is halved and weighted by
-  the overlay's own alpha, so the prose underneath never looks dirty.
+A tap records its origin in the same coordinates as the metal. Four recent
+impulses retain their own origins, ages and amplitudes as the body turns.
+A moving pointer pulls the surface with a short lag. A second, slower
+position drives the wake. A click bypasses both delays.
 
-## What the Compatibility Renderer Forces
+- **Chrome Heart** keeps its three gimbals, variable-width ribbons and pulsing
+  core. `LiquidSculpture` computes each ribbon basis and the five satellite
+  spheres once per frame, including during morphs.
+- **Mercury Ocean** has six droplets. A capillary ripple forms at the contact
+  line as a droplet leaves or rejoins the surface. All coordinates remain
+  continuous across the poles.
+- **Shattered Reality** follows the same trefoil in `LiquidShards.knot` and
+  `LiquidDust.dust_pos`. A table of 512 moving frames with a duplicate
+  endpoint lets crystals travel at different speeds along a closed curve.
+  Three finer particle streams wind around its tangent.
+- **Singularity** keeps a circular eclipse in the view plane. The two
+  narrow light filaments use integer angular frequencies so the seam closes.
+  Orbiting dust clamps its history to the last respawn.
 
+At the burst, launch directions sample a Fibonacci sphere independently of
+shard size and speed. Six streams start in a plane tilted towards the viewer.
+Their orientation stays fixed in the world while the camera moves. Outer
+particles follow the inner ones back. Excess crystals shrink during capture,
+leaving space for the returning metal.
 
-The project renders with `gl_compatibility`. Three things the reference does on the GPU are not
-available there, and each has a documented stand-in:
+## Rendering and cost
 
-1. **No custom fragment depth.** The reference writes `gl_FragDepth` from its raymarch so shards and
-   particles depth-sort against the liquid. Writing `DEPTH` compiles but is ignored in this renderer,
-   and the bounding sphere's own depth is far too large to stand in. Instead the liquid is drawn first
-   (render priority 0) and every surface that can fall behind it — shards, dust, orbit rings — asks
-   `liquid_occludes()` in the shard SDF include: a one-line billboard gate rejects almost every
-   fragment, and only view rays that cross the body pay for a short sphere trace.
-2. **No compute shaders or float render targets.** The GPGPU shard sim becomes the same
-   spring-damper, forces and per-shard staggered mode switch, integrated in GDScript over packed
-   arrays at 30 Hz. Shard counts are therefore far below the reference's 4096 (see
-   `LiquidFrequencyQuality`): each simulated mote draws a three-crystal cluster so the cloud still
-   reads dense.
-3. **No HDR buffer.** An unshaded `ALBEDO` is written straight into an LDR target, so every metal
-   shader encodes `linear / LF_HDR_MAX` (gamma 2.2) and the grading pass decodes it with the same
-   constant. That keeps three stops of highlight headroom, which is what makes strip-light
-   reflections blow out to white like the reference. Bloom is the viewport's own glow, level-weighted
-   to the reference's wide radius, driven per frame from `bloom_intensity()`.
+The sculpture traces the field inside a bounding sphere. The last two
+distances refine the ray hit before six centered samples estimate the normal
+and curvature. Curvature and incident angle control the reflection footprint.
+The studio filters each strip light while keeping its integrated brightness
+stable. High quality traces a second reflection and softens partial hits.
 
-The grading pass decodes the scene to linear, applies the reference's exposure flash, ACES fit, cool
-shadow grade, vignette and perceptual grain, and encodes again at the end.
+The shader projects the actual hit into the depth buffer. Compatibility needs
+the clip depth mapped from [−1, 1] to [0, 1]. Crystals, dust, gimbals and shock
+rings use hardware depth tests, including in the openings between ribbons.
+The unindexed crystal mesh carries radial normals. Each facet blends towards
+those normals within a narrow screen-space bevel.
 
-## Fidelity Audit
+The transparent target stores gamma-encoded radiance divided by `LF_HDR_MAX`
+(3.0). Nested viewports extract highlights at quarter size and blur them at
+eighth size. On the two higher tiers the grading pass filters high-contrast
+edges along their tangent and combines three bloom radii. Dispersion only
+applies to solid portions of the surface. The parent opacity scales both
+the body and the glow, leaving the surrounding chat visible.
 
-Every reference module was re-read against this port. What the audit changed:
+| Tier | March steps | Crystal clusters | Trails | Segments per trail | Bloom | MSAA |
+|---|---:|---:|---:|---:|---|---|
+| High | 96 | 1444 | 9000 | 5 | Yes | 2× |
+| Medium | 76 | 784 | 6000 | 3 | Yes | Off |
+| Low | 56 | 324 | 3500 | 2 | Off | Off |
 
-| Issue found | Fix |
-|---|---|
-| `uRimDir` used `+basis.z`, the opposite of Three.js' `getWorldDirection()` | the rim light now points along the way the camera looks, so it sits behind the subject |
-| The orbit rings used `EULER_ORDER_YXZ`; Three's `rotation.set(x, y, z)` is XYZ | `EULER_ORDER_XYZ` |
-| Shock rings had no occlusion test — the reference hides them behind the liquid with the depth buffer it writes | `LiquidShockRing.gdshader` includes the SDF and discards where the body is in front; the rings get the shared uniforms each frame |
-| The occlusion gate radius (1.75) was smaller than MERCURY OCEAN's flung droplets and the outer heart satellites | raised to 2.4, matching where the SDF can actually reach |
-| The dust was drawn before the orbit rings | draw order now liquid → shards → orbit rings → dust → shock rings, as in the reference (opaque rings, then additive dust) |
+Each cluster draws five crystals through one MultiMesh. Dormant clusters
+skip the spring solve and retain a zero transform. The dust uses a second
+MultiMesh. Each vertex evaluates its age on the orbit. The projected tangent
+sets the width, with reduced opacity for subpixel trails. Light mode uses
+a steel-blue trail body and a reflective tip.
 
-Everything else matched line for line: all four mode SDFs with every constant, the studio environment
-and the chrome BRDF, the raymarch (step budget, hit epsilon, closest-approach anti-aliasing, AO,
-second bounce, energy veins), the shard forces (spring, damping, swirl, cursor repulsion, impulses,
-speed clamp, scale easing, staggered mode switch), the analytic dust orbits and trails, the shock-ring
-profile, the orbit-ring table, the camera rig (aspect fit, inertia, elevation easing, shake, cursor
-proxy sphere), the adaptive quality thresholds, and the climax timings.
-
-Deliberately not ported: the audio pipeline (`AudioEngine`, `FeatureExtractor`, `DemoSynth`,
-`demoScore`, `DemoConductor`), every piece of interface (`HUD`, `Intro`, `Overlays`, `global.css`,
-the store's UI state), the keyboard and mobile gestures that only drive that interface (aspect
-framing, cinematic mode, per-mode keys), and the dev hooks (`__lf.bench`, `__lf.scrub`).
-
-## Performance
-
-The effect runs on top of a live chat, so its per-frame cost is kept well inside a 60 Hz budget and,
-more importantly, *flat*: a spike is what reads as stutter, not the average.
-
-- **The shard simulation runs once per rendered frame**, like the reference's `useFrame`, with the
-  step clamped to 1/30. An earlier 30 Hz step halved the CPU cost but made the cloud move at half the
-  frame rate, which was the main source of visible judder.
-- **Seed-only terms are precomputed once** in `LiquidShards.build()`: the spin axis, the knot frame,
-  `pow` radii, the far-ring radii, the hidden direction, and `cos`/`sin` of every seed angle. Branch
-  angles of the form "seed + global" then cost a multiply instead of two transcendentals per shard.
-- **Uniform payloads are rebuilt in place** (`wave_vectors`, `mode_weight`, the key direction, the
-  accent) instead of allocating a fresh array per material per frame.
-- **Every pipeline is prewarmed** behind a hidden container for three frames when the effect is
-  created (`prewarm()`). Without it the first visible frame — and the first beat, when the shock
-  rings draw for the first time — stalled for tens of milliseconds while Godot built its pipelines.
-- **One mote is a five-crystal cluster** (`LiquidShards.SATELLITES`). The port simulates fewer shards
-  than the reference's 4096, so each simulated mote draws more crystals to keep the cloud dense.
-- **The adaptive render scale follows the panel**: thresholds are a fraction of
-  `DisplayServer.screen_get_refresh_rate()`, so a 144 Hz display does not get treated as "slow" the
-  way the reference's fixed 47/58 fps pair would.
-- **The signal mapping keeps a music-like range**: `ENERGY_GAIN` scales the smoothed energy to the
-  0-0.7 band an FFT analysis reports, so a tool call punches the sculpture without dissolving the
-  shard cloud (SHATTERED REALITY's spring weakens with energy, exactly like the reference).
-
-Measured on the CI machine (RTX 4090, 2560x1440, high tier, vsync off, 1444 motes): 3.0 ms per frame
-for CHROME HEART, 3.7 ms for SHATTERED REALITY, 3.5 ms for SINGULARITY, 3.6 ms average / 6.2 ms worst
-during a climax. The shard integration is 2.4-2.6 ms of that in the two modes where every mote is
-visible.
+The camera fits the shorter side of the viewport. Adaptive resolution
+follows the refresh rate and any explicit frame cap. Only the render targets
+resize, so pointer coordinates and drag inertia remain in display space.
 
 ## Verification
 
-Unit tests: `godot --headless --path . res://agent/test/visual/liquid_frequency/LiquidFrequencyTest.tscn`
-(registration, event mapping, climax phases, camera fit, shard seeding, tiers, HDR round trip,
-occlusion wiring, transparent compositing, theme handoff, draw order, "no audio, no text").
+Run the unit scene from the repository root.
 
-Visual checks were done by rendering the effect offscreen at 1600×900 and 2560×1440 through the four
-shapes, a full climax, and over both a light and a dark fake chat: the chrome reads correctly, shards
-and dust sort behind the body, the four shapes morph, the burst/gather/reform sequence runs end to
-end, and the chat text and buttons stay readable through the overlay. Frame times are in the
-Performance section above; the first visible frame after the prewarm costs the same as every other
-frame.
+```powershell
+godot --headless --path . res://agent/test/visual/liquid_frequency/LiquidFrequencyTest.tscn
+```
+
+Run the same scene without `--headless` to check real MultiMesh transforms
+and read back the depth probe before, inside and behind the liquid surface.
+For an interactive check, open [VisualEffectPreview.tscn](../../../test/visual/VisualEffectPreview.tscn)
+in Godot and select **Liquid Frequency**.
+For visual review, check all four modes, the transitions and the full climax on
+both themes. Verify that changing resolution keeps the pointer and image aligned
+and that fading the parent removes the halo along with the sculpture.

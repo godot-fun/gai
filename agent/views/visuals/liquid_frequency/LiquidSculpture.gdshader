@@ -1,13 +1,10 @@
 shader_type spatial;
-render_mode unshaded, blend_mix, cull_front, depth_draw_never, depth_test_disabled, shadows_disabled;
+render_mode unshaded, blend_mix, cull_front, depth_draw_always, shadows_disabled;
 
 // Raymarched liquid chrome, rendered inside a bounding sphere so the fragment shader can trace the
 // analytic entry and exit of the field. The SDF, the studio environment and the mode blending all
 // live in the two includes below; this pass only marches, shades and anti-aliases the silhouette.
 //
-// Depth: the Compatibility renderer cannot write a custom fragment depth, so this pass does not
-// try to. It is drawn before every other surface of the effect (render_priority 0) and the surfaces
-// that must fall behind it ask [method liquid_occludes] instead — see LiquidSdf.gdshaderinc.
 
 #include "res://agent/views/visuals/liquid_frequency/LiquidStudioEnv.gdshaderinc"
 #include "res://agent/views/visuals/liquid_frequency/LiquidSdf.gdshaderinc"
@@ -18,6 +15,7 @@ uniform float u_pixel = 0.001;
 uniform float u_mode_bounce : hint_range(0.0, 1.0) = 1.0;
 // Raymarch step budget; a uniform with a constant loop bound keeps one compiled shader per tier.
 uniform int u_steps = 96;
+uniform vec3 u_wake;
 
 varying vec3 v_world;
 
@@ -34,16 +32,124 @@ vec3 trace_normal(vec3 p, float e) {
 		k.xxx * liquid_map(p + k.xxx * e));
 }
 
-float trace_ao(vec3 p, vec3 n) {
-	float occ = 0.0;
-	float sca = 1.0;
-	for (int i = 0; i < 4; i++) {
-		float h = 0.03 + 0.12 * float(i);
-		float d = liquid_map(p + n * h);
-		occ += (h - d) * sca;
-		sca *= 0.8;
+// A pair of waves advected by a continuous shear. Differentiate the shear
+// as well as the phase so the reflected stripe bends around the swell.
+vec3 surface_current(vec3 p, vec3 n, float pixel) {
+	float t = u_current;
+	vec3 phase = p.yzx * vec3(2.6, 2.2, 2.9) + vec3(t * 0.78, -t * 0.92, t * 0.61);
+	vec3 q = p + 0.23 * sin(phase);
+	vec3 k1 = vec3(3.2, 11.0, -5.8);
+	vec3 k2 = vec3(-5.2, 17.4, 9.0);
+	float f1 = dot(k1, q) - t * 2.1;
+	float f2 = dot(k2, q) + t * 2.5;
+	vec3 g = 0.00084 * k1 * cos(f1) + 0.00034 * k2 * sin(f2);
+	g += (g * 0.23 * vec3(2.6, 2.2, 2.9) * cos(phase)).zxy;
+	g *= (0.85 + u_mid * 0.48 + u_treble * 0.68 + u_charge) * (1.0 - smoothstep(0.02, 0.08, pixel));
+
+	// The contact line of a pinching-off droplet emits a short capillary
+	// train. It bends the reflection locally without changing the silhouette.
+	if (u_mode_w.y > 0.002) {
+		for (int i = 0; i < 6; i++) {
+			vec4 drop = u_drops[i];
+			vec3 d = p - drop.xyz;
+			float radius = length(d);
+			float contact = lf_gauss(length(drop.xyz) - 1.265, 0.128);
+			float travel = radius - drop.w;
+			float crest = sin(travel * 36.0 - t * 4.2 + float(i) * 1.31);
+			float wake = contact * smoothstep(0.0, 0.09, travel) * lf_gauss(travel - 0.15, 0.20);
+			g += d / max(radius, 0.01) * (0.037 * u_mode_w.y * wake * crest);
+		}
 	}
-	return clamp(1.0 - 1.6 * occ, 0.0, 1.0);
+
+	// Each impact leaves a leading crest and a narrower dispersive tail.
+	for (int i = 0; i < 4; i++) {
+		vec2 wave = u_waves[i];
+		if (wave.y > 0.001 && wave.x < 1.4) {
+			vec3 from = p - u_sources[i];
+			float radius = length(from);
+			float d = radius - 1.95 * wave.x;
+			float envelope = lf_gauss(d + 0.09, 0.24 + wave.x * 0.085);
+			float ripple = sin(22.0 * d - 4.4 * d * d) * envelope;
+			float amplitude = wave.y * exp(-wave.x * 1.85) * smoothstep(0.0, 0.09, wave.x);
+			g += from / max(radius, 0.01) * (ripple * 0.105 * amplitude);
+		}
+	}
+	// Surface tension leaves two short ripples behind a moving pointer.
+	if (u_mouse_str > 0.001) {
+		vec3 path = u_wake - u_mouse_obj;
+		float reach = dot(path, path);
+		vec3 offset = p - u_mouse_obj;
+		float progress = clamp(dot(offset, path) / max(0.001, reach), 0.0, 1.0);
+		vec3 delta = offset - path * progress;
+		float dist = length(delta);
+		float ripple = sin(32.0 * dist - 3.2 * progress) * exp(-8.0 * dist * dist);
+		g -= delta / max(dist, 0.01) * ripple * smoothstep(0.0, 0.08, reach) * u_mouse_str * 0.062;
+	}
+	vec3 slope = transpose(u_rot) * g;
+	return normalize(n - (slope - n * dot(slope, n)));
+}
+
+// Centered differences keep opposing directions balanced on the narrow ribbons.
+vec3 surface_gradient(vec3 p, float e, float value, out float curvature) {
+	vec2 o = vec2(e, 0.0);
+	vec3 a = vec3(liquid_map(p + o.xyy), liquid_map(p + o.yxy), liquid_map(p + o.yyx));
+	vec3 b = vec3(liquid_map(p - o.xyy), liquid_map(p - o.yxy), liquid_map(p - o.yyx));
+	vec3 grad = (a - b) * (0.5 / e);
+	// The same six samples estimate curvature without hardware derivatives
+	// jumping across a gap or an adjacent fold at the silhouette.
+	curvature = length((a - value) + (b - value)) / (e * e * max(0.22, length(grad)));
+	return grad;
+}
+
+float trace_ao(vec3 p, vec3 n, float slope) {
+	// The mapped field has a conservative step scale. Normalize it at
+	// the hit so that an isolated mercury sphere does not shadow itself.
+	float occ = 0.0;
+	for (int i = 0; i < 4; i++) {
+		float h = (0.025 + 0.042 * float(i * i)) * u_scale;
+		occ += max(0.0, 1.0 - liquid_map(p + n * h) / (h * slope)) / (1.0 + float(i) * 0.25);
+	}
+	return exp(-0.72 * occ);
+}
+
+vec3 reflected_metal(vec3 p, vec3 n, vec3 rd, float pixel, float rough, vec3 studio, float ao) {
+	// A cone over the reflected pixel footprint replaces a binary hit test.
+	// Offset along the geometric normal to avoid a false reflection at grazing angles.
+	vec3 ray = reflect(rd, n);
+	float bias = max(0.0028 * u_scale, pixel * 0.68);
+	vec3 start = p + n * bias;
+	float travel = bias * 1.8;
+	float near_t = travel;
+	float nearest = 1.0;
+	float spread = min(0.16, 0.007 + rough * 1.22);
+	for (int i = 0; i < 28; i++) {
+		float d = liquid_map(start + ray * travel);
+		float cone = bias * 0.48 + spread * travel;
+		float closeness = d / cone;
+		if (closeness < nearest) {
+			nearest = closeness;
+			near_t = travel;
+		}
+		if (d < bias * 0.14) {
+			break;
+		}
+		travel += max(d * 1.18, cone * 0.42);
+		if (travel > 2.8 * u_scale) {
+			break;
+		}
+	}
+	if (nearest >= 1.0) {
+		return studio;
+	}
+	vec3 hit = start + ray * near_t;
+	float blur = min(0.5, 0.035 + spread * (1.42 + 3.65 * near_t / u_scale));
+	vec3 n2 = trace_normal(hit, min(0.016 * u_scale, bias + 0.005 * near_t));
+	vec3 reflected = lf_chrome(n2, ray, blur, 0.77) * lf_chrome_f(n, rd);
+	float amount = 1.0 - smoothstep(0.04, 1.0, nearest);
+	// When the footprint exceeds the width of a ribbon the reflected
+	// ray only samples part of it. Keep the surrounding studio visible.
+	amount *= 1.0 - 0.76 * smoothstep(0.03, 0.18, spread * near_t / u_scale);
+	return mix(studio, reflected * (0.42 + 0.58 * ao), amount * 0.94);
 }
 
 void fragment() {
@@ -59,15 +165,21 @@ void fragment() {
 	float t = max(-b - h, 0.0);
 	float t_end = -b + h;
 
-	float best = 1e9;
+	float best = 1e9; // angular clearance at the nearest silhouette
 	float t_best = t;
+	float last_distance = 0.0;
 	bool hit = false;
 	for (int i = 0; i < 128; i++) {
 		if (i >= u_steps) {
 			break;
 		}
 		float d = liquid_map(ro + rd * t);
-		if (d < 0.0015 * t) {
+		if (d < u_pixel * 0.23 * t) {
+			// Refine before differentiating the field. The last two samples
+			// give the slope along the ray, without another trace.
+			if (last_distance > d) {
+				t += clamp(d * last_distance / max(last_distance - d, 1e-6), -u_pixel * t, u_pixel * t * 1.5);
+			}
 			hit = true;
 			break;
 		}
@@ -76,6 +188,7 @@ void fragment() {
 			best = ratio;
 			t_best = t;
 		}
+		last_distance = d;
 		t += d;
 		if (t > t_end) {
 			break;
@@ -83,64 +196,77 @@ void fragment() {
 	}
 	float alpha = 1.0;
 	if (!hit) {
-		alpha = 1.0 - smoothstep(0.0, u_pixel * 2.5, best);
+		alpha = 1.0 - smoothstep(u_pixel * 0.23, u_pixel * 0.95, best);
 		if (alpha < 0.004) {
 			discard;
 		}
 		t = t_best;
 	}
 
+	float pixel = max(u_pixel * t, 0.00001);
 	vec3 p = ro + rd * t;
-	vec3 n = trace_normal(p, 0.0012 + 0.0003 * t);
-	vec3 po = u_rot * p;
-
-	// high-frequency shimmer from the stream activity, as a normal perturbation
-	float mv = u_treble * 0.1 + u_charge * 0.16;
-	n = normalize(n + mv * 0.3 * vec3(
-		sin(po.y * 48.0 + u_time * 30.0),
-		sin(po.z * 51.0 - u_time * 27.0),
-		sin(po.x * 46.0 + u_time * 33.0)));
-
-	float occ = trace_ao(p, n);
+	float e = clamp(pixel * 0.74, 0.0014 * u_scale, 0.007 * u_scale);
+	float value = liquid_map(p);
+	float curvature;
+	vec3 grad = surface_gradient(p, e, value, curvature);
+	float slope = clamp(length(grad), 0.22, 1.05);
+	vec3 normal = normalize(grad + vec3(1e-7));
+	vec3 po = (u_rot * p) / u_scale;
+	vec3 n = surface_current(po, normal, pixel / u_scale);
 	float NoV = clamp(dot(n, -rd), 0.0, 1.0);
-	vec3 col = lf_chrome(n, rd, 0.02, mix(1.0, occ, 0.85));
+	float aperture = pixel * curvature / max(NoV, 0.19);
+	float rough = 0.012 + min(0.20, aperture * 0.64);
+	float occ = trace_ao(p, normal, slope);
+	vec3 col = lf_chrome(n, rd, rough, 0.22 + 0.78 * occ);
 
 	if (u_mode_bounce > 0.5) {
-		// second-bounce self reflection: the chrome reflects its own other side
-		vec3 r = reflect(rd, n);
-		float t2 = 0.03;
-		bool hit2 = false;
-		for (int i = 0; i < 24; i++) {
-			float d = liquid_map(p + r * t2);
-			if (d < 0.002) {
-				hit2 = true;
-				break;
-			}
-			t2 += d;
-			if (t2 > 2.6) {
-				break;
-			}
-		}
-		if (hit2) {
-			vec3 p2 = p + r * t2;
-			vec3 n2 = trace_normal(p2, 0.003);
-			vec3 c2 = lf_chrome(n2, r, 0.05, 0.75) * lf_chrome_f(n, rd);
-			col = mix(col, c2 * occ, 0.9);
-		}
+		col = reflected_metal(p, n, rd, pixel, rough, col, occ);
 	}
 
 	// inner energy veins: charge before the burst, always alive in the singularity
 	float vt = u_time * 0.6;
 	float v = abs(sin(po.x * 5.0 + sin(po.y * 4.0 + vt)) * sin(po.y * 6.0 + sin(po.z * 5.0 - vt)) * sin(po.z * 5.5 + sin(po.x * 4.5 + vt * 1.3)));
-	float veins = smoothstep(0.045, 0.0, v);
+	float veins = 1.0 - smoothstep(0.0, 0.025, v);
 	float glow = u_charge + u_mode_w.w * (0.2 + u_energy * 0.6 + u_kick * 0.5) + u_heat * 0.3;
-	vec3 e_col = mix(vec3(0.74, 0.86, 1.0), u_accent, 0.4);
-	col += e_col * veins * glow * 5.5;
-	col += e_col * u_mode_w.w * pow(NoV, 3.0) * (0.5 + u_energy * 1.4 + u_kick * 2.0) * (1.0 + u_collapse * 4.0);
+	vec3 e_col = mix(vec3(0.04, 0.44, 1.0), vec3(1.0, 0.41, 0.12), u_heat);
+	col += e_col * veins * glow * 1.45;
+	// An eclipse with a hot photon ring. Work in the view plane so the aperture
+	// stays circular as the camera orbits; the outer surface still reflects the studio.
+	if (u_mode_w.w > 0.001) {
+		vec3 axis = normalize(ro);
+		vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), axis));
+		vec2 plane = vec2(dot(p, right), dot(p, cross(axis, right)));
+		float radius = length(plane) / (u_scale * (1.0 - 0.7 * u_collapse));
+		float a = atan(plane.y, plane.x);
+		float phase = 3.0 * a - u_flow * 3.0 + 27.0 * radius;
+		float arc = 0.5 + 0.5 * sin(phase);
+		float edge = radius - (0.405 + 0.025 * u_bass + 0.045 * u_kick);
+		float blur = pixel / max(0.01, u_scale * (1.0 - 0.7 * u_collapse));
+		float photon = lf_strip(edge, 0.015, blur) + 0.32 * lf_strip(edge + 0.046, 0.006, blur);
+		// Thin streams peel away from the same circular aperture. Integer
+		// harmonics make each stream periodic across the seam in atan.
+		float curl = 0.015 * sin(phase + 2.0 * a) + 0.008 * sin(9.0 * a + u_current * 2.1);
+		float thread = lf_strip(edge - 0.033 + curl, 0.004, blur);
+		thread += 0.40 * lf_strip(edge + 0.078 + curl * 0.35, 0.003, blur);
+		vec3 plasma = mix(vec3(0.025, 0.35, 1.0), vec3(1.0, 0.45, 0.14), pow(arc, 4.0));
+		vec3 eclipse = col * smoothstep(-0.025, 0.14, edge) * 0.60;
+		eclipse += plasma * (photon * 3.1 + lf_gauss(edge, 0.095) * (0.19 + arc * 0.39)) * (1.0 + u_energy + u_kick);
+		eclipse += mix(plasma, vec3(0.68, 0.89, 1.0), 0.51) * thread * (0.25 + 0.94 * arc);
+		eclipse += vec3(0.004, 0.009, 0.03) + e_col * u_charge * 0.65;
+		col = mix(col, eclipse, u_mode_w.w);
+	}
 	col += vec3(1.0, 0.93, 0.86) * (u_heat * 1.2 + u_charge * 0.5) * pow(1.0 - NoV, 3.0);
 
 	// The Compatibility renderer writes unshaded ALBEDO straight into an LDR target, so the linear
 	// value is gamma encoded here and decoded again by the grading pass.
 	ALBEDO = pow(clamp(col / LF_HDR_MAX, vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2));
+	// The proxy sphere only bounds the march. A particle crossing an opening
+	// in the ribbons must see the depth of the metal beyond the opening.
+	vec4 clip = PROJECTION_MATRIX * (VIEW_MATRIX * vec4(p, 1.0));
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	DEPTH = clip.z / clip.w * 0.5 + 0.5;
+#else
+	DEPTH = clip.z / clip.w;
+#endif
 	ALPHA = alpha;
 }

@@ -1,48 +1,34 @@
 class_name InkLandscape
 extends VisualEffect
 
-## Event-driven ink landscape built from independent depth-sorted canvas layers.
-## Odd turns reveal one cloud and even turns grow one mountain. Mountains are cropped
-## to local bounds for fill-rate; clouds use three shared full-screen depth passes.
-## Birds are CPU-drawn above both, one per tool execution.
-
-const MOUNTAIN_SHADER_PATH := "res://agent/views/visuals/ink_landscape/InkMountain.gdshader"
-const CLOUD_SHADER_PATH := "res://agent/views/visuals/ink_landscape/InkCloud.gdshader"
-const MAX_MOUNTAINS := 16
-const MAX_CLOUDS := 12
+## A handscroll on the desktop. The three ink plates share a single pass with
+## the water and sky. Figures are drawn separately with the same text mask.
+const FishingBoat := preload("FishingBoat.gd")
+const SeasonAir := preload("SeasonAir.gd")
+const InkPage := preload("InkPage.gd")
+const BRUSH := preload("Brush.gdshader")
+const PASSAGE_SECONDS := 3.4
 const MAX_BIRDS := 7
-const COMPLETION_SECONDS := 1.2
-const BIRD_ENTRY_SPEED := 0.10
+const BIRD_ENTRY_SPEED := 0.135
 const BIRD_DEPARTURE_SPEED := 0.18
+const OPEN_SECONDS := 3.8
+const CLOSE_SECONDS := 4.6
+const RIPPLE_SECONDS := 3.2
 
 enum BirdPhase { ENTERING, ACTIVE, FINISHING, DEPARTING }
 enum BirdResult { ACTIVE, SUCCESS, ERROR }
 
 
-class MountainState extends RefCounted:
-	var serial: int
-	var depth: float
-	var center: float
-	var width: float
-	var height: float
-	var base: float
-	var strength: float
-	var softness: float
-	var shape: float
-	var growth: float = 0.0
-	var settled: bool = false
-	var canvas: ColorRect
-	var material: ShaderMaterial
-
-
 class BirdState extends RefCounted:
 	var id: String
+	var session_id: int
 	var phase: BirdPhase = BirdPhase.ENTERING
 	var result: BirdResult = BirdResult.ACTIVE
 	var growth: float = 0.0
 	var wing: float
 	var flap_rate: float
 	var entry: float = 0.0
+	var orbit := 0.0
 	var departure: float = 0.0
 	var finish_phase: float = -1.0
 	var serial: int
@@ -56,202 +42,320 @@ class BirdState extends RefCounted:
 	var departure_tangent: Vector2
 
 
-var mountains: Array[MountainState] = []
+static var next_season := InkPage.SPRING
+
+var scroll := InkPage.new()
+var departing: InkPage
+var wash: ShaderMaterial:
+	get:
+		return scroll.wash
+
+var start_season := -1
+var requested_season := -1
+var loading_page := false
+var passage := 1.0
+var boat: FishingBoat
+var air: SeasonAir
+var brush := ShaderMaterial.new()
 var birds: Array[BirdState] = []
-var cloud_canvas: ColorRect
-var cloud_material: ShaderMaterial
-var cloud_canvases: Array[ColorRect] = []
-var cloud_materials: Array[ShaderMaterial] = []
-var elapsed: float = 0.0
-var reasoning_ink: float = 0.0
-var completing: bool = false
-var ended_with_error: bool = false
-var turn_serial: int = 0
-var bird_serial: int = 0
-var cloud_count: int = 0
-## Fractional reveal cursor: its integer part counts completed clouds and its
-## fractional part drives the newest cloud's ink-spreading animation.
-var cloud_reveal: float = 0.0
-## Shared end opacity. Shaders consume it directly because they overwrite COLOR,
-## which bypasses CanvasItem modulation in their output calculation.
-var exit_alpha: float = 1.0
-## True only when the current turn created a mountain. Cloud turns must not
-## accidentally settle the mountain created by the preceding turn.
-var current_turn_has_mountain: bool = false
+var bird_serial := 0
+var elapsed := 0.0
+var spread := 0.0
+var wind := 0.0
+var current := 0.0
+var reasoning_ink := 0.0
+var reply_ink := 0.0
+var turn_serial := 0
+var drop := Vector3(0, 0, 1)
+var fresh := Vector3.ZERO
+var wet := Vector3.ZERO
+var exit_alpha := 1.0
+var completing := false
+var signed_scroll := false
+var run_serial := 0
+
+
+func _init() -> void:
+	add_child(scroll)
+	pass
 
 
 func _ready() -> void:
 	super._ready()
-	# Parent-drawn birds stay above every relative negative-z landscape layer.
-	z_index = 100
-	create_cloud_canvas()
+	clip_contents = true
+	brush.shader = BRUSH
+	material = brush
+	scroll.visible = false
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	boat = FishingBoat.new()
+	add_child(boat)
+	air = SeasonAir.new()
+	add_child(air)
+	on_theme_changed()
+	on_resized()
+	if start_season < 0:
+		start_season = next_season
+		next_season = (next_season + 1) % InkPage.PLATES.size()
+	open_season(start_season)
 	pass
 
 
-func create_cloud_canvas() -> void:
-	if not cloud_canvases.is_empty():
+## Load one set at a time. If the preview changes its selection while the
+## loader is busy, only the last choice reaches the screen.
+func open_season(index: int) -> void:
+	if index < 0 or index >= InkPage.PLATES.size():
 		return
-	# These values interleave with mountain z [-87, -14], allowing cloud banks
-	# behind, among, and in front of different mountain ranges.
-	var layer_z := [-82, -52, -1]
-	for index in range(3):
-		var canvas := ColorRect.new()
-		canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		canvas.color = Color.WHITE
-		canvas.show_behind_parent = true
-		canvas.z_index = layer_z[index]
-		var base_material := ShaderMaterial.new()
-		base_material.shader = load(CLOUD_SHADER_PATH)
-		base_material.set_shader_parameter("layer_index", float(index))
-		base_material.set_shader_parameter("cloud_color", cloud_color())
-		base_material.set_shader_parameter("ink_color", ink_color())
-		base_material.set_shader_parameter("dark_theme", 1.0 if ThemeColor.is_dark_theme() else 0.0)
-		var bounds := cloud_layer_bounds(index)
-		base_material.set_shader_parameter("uv_origin", bounds.position)
-		base_material.set_shader_parameter("uv_scale", bounds.size)
-		canvas.material = base_material
-		add_child(canvas)
-		cloud_canvases.append(canvas)
-		cloud_materials.append(base_material)
-	cloud_canvas = cloud_canvases[-1]
-	cloud_material = cloud_materials[-1]
+	requested_season = index
+	if loading_page or departing != null or (scroll.visible and scroll.season == index):
+		return
+	loading_page = true
+	var plates := await InkPage.load_plates(index)
+	loading_page = false
+	if not is_inside_tree():
+		return
+	if requested_season != index:
+		open_season(requested_season)
+		return
+	if plates.is_empty() or (completing and scroll.visible):
+		requested_season = scroll.season
+		return
+	if scroll.visible:
+		departing = scroll
+		departing.wash.set_shader_parameter("outgoing", true)
+		departing.wash.set_shader_parameter("passage", 0.0)
+		scroll = InkPage.new()
+		add_child(scroll)
+		scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		passage = 0.0
+		wash.set_shader_parameter("impression", 0.0)
+	scroll.paint(index, plates)
+	paint_frame(scroll)
+	set_landscape_alpha(exit_alpha)
 	pass
 
 
-func fade_in_seconds() -> float:
-	return 0.5
+func advance_scroll(delta: float) -> void:
+	scroll.age += delta
+	if departing != null:
+		departing.age += delta
+		passage = minf(1.0, passage + delta / PASSAGE_SECONDS)
+		if passage >= 1.0:
+			departing.queue_free()
+			departing = null
+			if requested_season != scroll.season and not completing:
+				open_season(requested_season)
+		else:
+			paint_frame(departing)
+	elif scroll.age >= InkPage.SECONDS and not completing and not loading_page and is_inside_tree():
+		open_season((scroll.season + 1) % InkPage.PLATES.size())
+	paint_frame(scroll)
+	pass
 
 
-func fade_out_seconds() -> float:
-	# The landscape performs its own guaranteed fade inside on_agent_end().
-	return 0.15
+func paint_frame(page: InkPage) -> void:
+	page.wash.set_shader_parameter("spread", spread)
+	page.wash.set_shader_parameter("wind", wind)
+	page.wash.set_shader_parameter("current", current)
+	page.wash.set_shader_parameter("wet", wet)
+	page.wash.set_shader_parameter("front", Vector3.ONE - fresh)
+	page.wash.set_shader_parameter("drop", drop)
+	page.wash.set_shader_parameter("passage", passage)
+	pass
 
 
-func on_agent_start(_session_id: int) -> void:
-	reasoning_ink = 0.3
+func on_theme_changed() -> void:
+	brush.set_shader_parameter("night", ThemeColor.is_dark_theme())
+	brush.set_shader_parameter("paper_colour", Colors.app_background)
+	scroll.palette()
+	if departing != null:
+		departing.palette()
+	update_figures()
 	queue_redraw()
 	pass
 
 
+func on_resized() -> void:
+	scroll.fit(size)
+	if departing != null:
+		departing.fit(size)
+	update_figures()
+	queue_redraw()
+	pass
+
+
+func fade_in_seconds() -> float:
+	return 0.42
+
+
+func fade_out_seconds() -> float:
+	return 0.15
+
+
+func on_agent_start(_session_id: int) -> void:
+	run_serial += 1
+	completing = false
+	signed_scroll = false
+	set_impression(0.0)
+	reasoning_ink = 0.35
+	pass
+
+
 func on_agent_end(_session_id: int, error_message: String) -> void:
-	ended_with_error = StringUtils.is_not_blank(error_message)
 	completing = true
+	signed_scroll = StringUtils.is_blank(error_message)
+	var result := BirdResult.SUCCESS if signed_scroll else BirdResult.ERROR
 	for bird: BirdState in birds:
-		if bird.result == BirdResult.ACTIVE:
-			request_bird_departure(bird, BirdResult.ERROR if ended_with_error else BirdResult.SUCCESS)
+		request_bird_departure(bird, result)
 	if is_inside_tree():
-		await get_tree().create_timer(COMPLETION_SECONDS).timeout
 		var dissolve := create_tween()
-		# One uninterrupted curve avoids velocity changes between tween segments.
-		dissolve.tween_method(set_landscape_alpha, 1.0, 0.0, 4.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		dissolve.tween_method(finish_scroll.bind(run_serial, exit_alpha), 0.0, 1.0, CLOSE_SECONDS)
 		await dissolve.finished
+	pass
+
+
+## A queued run may reuse the same visible control during the dissolve.
+func finish_scroll(progress: float, serial: int, start_alpha: float = 1.0) -> void:
+	if serial != run_serial:
+		return
+	if signed_scroll:
+		var press := smoothstep(0.05, 0.19, progress) * smoothstep(1.28, 2.25, spread)
+		set_impression(press)
+	var opacity := lerpf(start_alpha, 1.0, smoothstep(0.0, 0.21, progress))
+	set_landscape_alpha(opacity * (1.0 - smoothstep(0.28, 1.0, progress)))
+	pass
+
+
+func set_impression(value: float) -> void:
+	wash.set_shader_parameter("impression", value)
+	if departing != null:
+		departing.wash.set_shader_parameter("impression", value)
 	pass
 
 
 func set_landscape_alpha(value: float) -> void:
 	exit_alpha = clampf(value, 0.0, 1.0)
-	for base_material: ShaderMaterial in cloud_materials:
-		# self_modulate is insufficient because InkCloud.gdshader assigns COLOR.
-		base_material.set_shader_parameter("fade_alpha", exit_alpha)
-	for mountain: MountainState in mountains:
-		var base_material := mountain.material
-		if base_material != null:
-			base_material.set_shader_parameter("fade_alpha", exit_alpha)
-	queue_redraw()
+	wash.set_shader_parameter("drying", 1.0 - exit_alpha)
+	scroll.self_modulate.a = exit_alpha
+	if departing != null:
+		departing.self_modulate.a = exit_alpha
+		departing.wash.set_shader_parameter("drying", 1.0 - exit_alpha)
+	self_modulate.a = exit_alpha
+	if boat != null:
+		boat.self_modulate.a = boat_opacity()
+	if air != null:
+		air.self_modulate.a = smoothstep(1.05, 2.32, spread) * exit_alpha
 	pass
 
 
 func on_turn_start(_session_id: int) -> void:
+	# Deepen one wash at a time instead of stacking more and more ridges.
+	fresh[turn_serial % 3] = 1.0
 	turn_serial += 1
-	current_turn_has_mountain = false
-	# Composition cadence is cloud -> mountain. Mountain geometry uses its own
-	# serial below so alternating turns do not skip shape/depth seeds.
-	if turn_serial % 2 == 1:
-		cloud_count = mini(cloud_count + 1, MAX_CLOUDS)
-		reasoning_ink = minf(2.0, reasoning_ink + 0.34)
-		update_cloud_shader_state()
-		queue_redraw()
-		return
-	if mountains.size() >= MAX_MOUNTAINS:
-		return
-	var mountain_serial := mountains.size() + 1
-	var depth := mountain_depth(mountain_serial)
-	var dimensions := mountain_dimensions(depth)
-	var mountain := MountainState.new()
-	mountain.serial = mountain_serial
-	mountain.depth = depth
-	mountain.center = mountain_center(mountain_serial, dimensions.x)
-	mountain.width = dimensions.x
-	mountain.height = dimensions.y
-	# Distant ranges begin near the top edge while foreground ranges still
-	# anchor below the viewport, using the complete canvas as a depth field.
-	mountain.base = lerpf(0.14, 1.04, depth)
-	mountain.strength = lerpf(0.07, 0.42, depth) * (1.12 if mountain_serial == 3 else 1.0)
-	mountain.softness = lerpf(0.94, 0.16, depth)
-	mountain.shape = 3.0 if mountain_serial == 3 else float((mountain_serial - 1) % 5)
-	mountains.append(mountain)
-	current_turn_has_mountain = true
-	if is_inside_tree():
-		mount_mountain(mountain)
-	reasoning_ink = minf(2.0, reasoning_ink + 0.52)
-	queue_redraw()
-	pass
-
-
-func on_turn_end(_session_id: int) -> void:
-	if current_turn_has_mountain and not mountains.is_empty():
-		mountains[-1].settled = true
-		mountains[-1].growth = 1.0
-	current_turn_has_mountain = false
-	queue_redraw()
 	pass
 
 
 func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> void:
 	if chunk.is_empty():
 		return
+	var ink := float(chunk.length()) / 80.0
 	if stream_kind == OpenAiClient.STREAM_KIND_REASONING:
-		ensure_landscape_mark()
-		reasoning_ink = minf(2.0, reasoning_ink + float(chunk.length()) / 90.0)
+		reasoning_ink = minf(1.0, reasoning_ink + ink)
+	elif stream_kind == OpenAiClient.STREAM_KIND_CONTENT:
+		reply_ink = minf(1.0, reply_ink + ink)
+	pass
+
+
+## The reply touches down in the open channel between the two shores.
+func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
+	var x := fposmod(turn_serial * 0.618034, 1.0)
+	drop = Vector3(lerpf(0.35, 0.70, x), 0.864 + 0.039 * sin(turn_serial * 1.73), 0.0)
+	pass
+
+
+func _process(delta: float) -> void:
+	# Loading time must never consume the opening brush strokes.
+	if not visible or not scroll.visible:
+		return
+	elapsed += delta
+	spread = minf(OPEN_SECONDS, spread + delta * (1.0 + 0.32 * reasoning_ink))
+	wind += delta * (1.0 + reasoning_ink * 1.3)
+	current += delta * (1.0 + reply_ink * 0.68)
+	reasoning_ink = move_toward(reasoning_ink, 0.0, delta * 0.46)
+	reply_ink = move_toward(reply_ink, 0.0, delta * 0.55)
+	wet = wet.lerp(fresh, 1.0 - exp(-delta * 3.4))
+	fresh *= exp(-delta * 0.52)
+	if not completing and exit_alpha < 1.0:
+		set_landscape_alpha(move_toward(exit_alpha, 1.0, delta * 1.3))
+	if drop.z < 1.0:
+		drop.z = minf(1.0, drop.z + delta / RIPPLE_SECONDS)
+	advance_scroll(delta)
+	update_figures()
+	advance_birds(delta)
 	queue_redraw()
 	pass
 
 
-func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
+func boat_opacity() -> float:
+	var reveal := smoothstep(0.0, 0.145, absf(passage - 0.5))
+	return smoothstep(1.42, 2.38, spread) * exit_alpha * reveal
+
+
+func update_figures() -> void:
+	if boat != null:
+		var page := departing if departing != null and passage < 0.5 else scroll
+		boat.drift(size, current, boat_opacity(), page)
+	if air != null:
+		air.advance(scroll, departing, passage, wind, smoothstep(1.05, 2.32, spread) * exit_alpha)
+	pass
+
+
+func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
 	bird_serial += 1
-	if birds.size() >= MAX_BIRDS:
-		# Retire the oldest active bird through the same phase sequence instead of
-		# deleting it or maintaining a second capacity-only animation path.
-		for existing_bird: BirdState in birds:
-			if existing_bird.result != BirdResult.ACTIVE:
-				continue
-			request_bird_departure(existing_bird, BirdResult.SUCCESS)
-			break
+	var active := 0
+	var oldest: BirdState
+	var retiring: BirdState
+	for existing: BirdState in birds:
+		if existing.result == BirdResult.ACTIVE:
+			active += 1
+			if oldest == null:
+				oldest = existing
+		elif retiring == null or existing.departure > retiring.departure:
+			retiring = existing
+	if active >= MAX_BIRDS:
+		request_bird_departure(oldest, BirdResult.SUCCESS)
+	# Keep a second flock for unfinished flights. Only recycle completed
+	# tools, even when a long-running tool outlives many short ones.
+	if birds.size() >= MAX_BIRDS * 2:
+		birds.erase(retiring)
 	var bird := BirdState.new()
 	bird.id = tool_call_id
-	bird.wing = float(birds.size()) * 0.83
-	bird.flap_rate = lerpf(0.82, 1.16, float(abs((tool_name + tool_call_id).hash()) % 1000) / 1000.0)
+	bird.session_id = session_id
+	bird.wing = float(bird_serial - 1) * 0.83
+	bird.flap_rate = lerpf(0.82, 1.16, float(absi((tool_name + tool_call_id).hash()) % 1000) / 1000.0)
 	bird.serial = bird_serial
-	bird.bird_seed = float(abs(tool_name.hash()) % 1000) / 1000.0
+	bird.bird_seed = float(absi(tool_name.hash()) % 1000) / 1000.0
 	initialize_bird_path(bird)
 	birds.append(bird)
-	reasoning_ink = minf(2.0, reasoning_ink + 0.36)
-	queue_redraw()
 	pass
 
 
-func on_tool_execution_end(_session_id: int, tool_call_id: String, _tool_name: String, result: AgentToolResult) -> void:
-	var bird := find_active_bird(tool_call_id)
-	if bird == null:
-		return
-	request_bird_departure(bird, BirdResult.ERROR if result.is_error else BirdResult.SUCCESS)
-	queue_redraw()
+func on_tool_execution_end(session_id: int, tool_call_id: String, _tool_name: String, result: AgentToolResult) -> void:
+	var bird := find_active_bird(tool_call_id, session_id)
+	if bird != null:
+		request_bird_departure(bird, BirdResult.ERROR if result.is_error else BirdResult.SUCCESS)
 	pass
 
 
-func find_active_bird(tool_call_id: String) -> BirdState:
+func on_session_detached(session_id: int) -> void:
 	for bird: BirdState in birds:
-		if bird.id == tool_call_id and bird.result == BirdResult.ACTIVE:
+		if bird.session_id == session_id:
+			request_bird_departure(bird, BirdResult.SUCCESS)
+	pass
+
+
+func find_active_bird(tool_call_id: String, session_id: int = -1) -> BirdState:
+	for bird: BirdState in birds:
+		if bird.id == tool_call_id and bird.result == BirdResult.ACTIVE and (session_id == -1 or bird.session_id == session_id):
 			return bird
 	return null
 
@@ -276,25 +380,14 @@ func initialize_bird_path(bird: BirdState) -> void:
 	pass
 
 
-func _process(delta: float) -> void:
-	if not visible:
-		return
-	elapsed += delta
-	var old_cloud_reveal := cloud_reveal
-	cloud_reveal = move_toward(cloud_reveal, float(cloud_count), delta * 0.55)
-	var changed := completing or reasoning_ink > 0.0 or old_cloud_reveal != cloud_reveal
-	for mountain: MountainState in mountains:
-		var old_growth := mountain.growth
-		mountain.growth = move_toward(old_growth, 1.0, delta * (0.22 + reasoning_ink * 0.46))
-		var base_material := mountain.material
-		if base_material != null:
-			base_material.set_shader_parameter("growth", mountain.growth)
-		changed = changed or old_growth != mountain.growth
-	var departed_birds: Array[BirdState] = []
-	for bird: BirdState in birds:
+func advance_birds(delta: float) -> void:
+	for index in range(birds.size() - 1, -1, -1):
+		var bird := birds[index]
 		bird.growth = move_toward(bird.growth, 1.0, delta * 3.4)
 		var phase := bird.phase
 		var flap_rate := bird.flap_rate
+		if phase == BirdPhase.ACTIVE or phase == BirdPhase.FINISHING:
+			bird.orbit += delta * 0.66 * flap_rate
 		if phase == BirdPhase.ENTERING:
 			bird.wing += delta * 7.0 * flap_rate
 			var flight_speed := bird_flight_speed(bird.wing)
@@ -314,214 +407,127 @@ func _process(delta: float) -> void:
 		elif phase == BirdPhase.DEPARTING:
 			bird.departure = minf(1.0, bird.departure + delta * BIRD_DEPARTURE_SPEED)
 			if bird.departure >= 1.0:
-				departed_birds.append(bird)
-	for bird: BirdState in departed_birds:
-		birds.erase(bird)
-	reasoning_ink = move_toward(reasoning_ink, 0.08, delta * 0.55)
-	update_canvas_rect()
-	update_cloud_shader_state()
-	if changed:
-		queue_redraw()
+				birds.remove_at(index)
 	pass
 
 
 func _draw() -> void:
-	if size.x < 220.0 or size.y < 180.0:
+	if size.x < 120.0 or size.y < 96.0:
 		return
-	var field := landscape_rect()
+	var unit := clampf(minf(size.x / 1280.0, size.y / 780.0), 0.5, 3.4)
+	var ink := Color("d1dbd6") if ThemeColor.is_dark_theme() else Color("1a2322")
+	if departing != null:
+		draw_wild_geese(departing, unit, ink)
+	draw_wild_geese(scroll, unit, ink)
 	for bird: BirdState in birds:
-		draw_tool_bird(bird, field)
+		draw_tool_bird(bird, unit, ink)
+	draw_set_transform(Vector2.ZERO)
 	pass
 
 
-func landscape_rect() -> Rect2:
-	return Rect2(Vector2.ZERO, size)
-
-
-func update_canvas_rect() -> void:
-	var field := landscape_rect()
-	for canvas: ColorRect in cloud_canvases:
-		var index := cloud_canvases.find(canvas)
-		var bounds := cloud_layer_bounds(index)
-		canvas.position = field.position + field.size * bounds.position
-		canvas.size = field.size * bounds.size
-	for mountain: MountainState in mountains:
-		var canvas := mountain.canvas
-		if is_instance_valid(canvas):
-			var bounds := mountain_bounds(mountain)
-			canvas.position = field.position + field.size * bounds.position
-			canvas.size = field.size * bounds.size
-	pass
-
-
-func update_cloud_shader_state() -> void:
-	for cloud_shader_material: ShaderMaterial in cloud_materials:
-		cloud_shader_material.set_shader_parameter("elapsed", elapsed)
-		cloud_shader_material.set_shader_parameter("presence", clampf(0.28 + float(mountains.size()) * 0.055, 0.28, 1.0))
-		cloud_shader_material.set_shader_parameter("cloud_reveal", cloud_reveal)
-	pass
-
-
-func mount_mountain(mountain: MountainState) -> void:
-	var canvas := ColorRect.new()
-	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	canvas.color = Color.WHITE
-	canvas.show_behind_parent = true
-	canvas.z_index = -90 + int(mountain.depth * 80.0)
-	var base_material := ShaderMaterial.new()
-	base_material.shader = load(MOUNTAIN_SHADER_PATH)
-	base_material.set_shader_parameter("ink_color", ink_color())
-	base_material.set_shader_parameter("background_color", Colors.app_background)
-	base_material.set_shader_parameter("center", mountain.center)
-	base_material.set_shader_parameter("mountain_width", mountain.width)
-	base_material.set_shader_parameter("mountain_height", mountain.height)
-	base_material.set_shader_parameter("base", mountain.base)
-	base_material.set_shader_parameter("strength", mountain.strength)
-	base_material.set_shader_parameter("softness", mountain.softness)
-	base_material.set_shader_parameter("depth", mountain.depth)
-	base_material.set_shader_parameter("shape", mountain.shape)
-	base_material.set_shader_parameter("seed", float(mountain.serial) * 1.137)
-	base_material.set_shader_parameter("growth", mountain.growth)
-	base_material.set_shader_parameter("dark_theme", 1.0 if ThemeColor.is_dark_theme() else 0.0)
-	base_material.set_shader_parameter("fade_alpha", exit_alpha)
-	var bounds := mountain_bounds(mountain)
-	base_material.set_shader_parameter("uv_origin", bounds.position)
-	base_material.set_shader_parameter("uv_scale", bounds.size)
-	canvas.material = base_material
-	add_child(canvas)
-	mountain.canvas = canvas
-	mountain.material = base_material
-	update_canvas_rect()
-	pass
-
-
-static func mountain_bounds(mountain: MountainState) -> Rect2:
-	# Include profile side lobes, noisy edges, and the opaque foot. Do not expand
-	# this to fullscreen: local bounds are the main mountain GPU optimization.
-	var center := mountain.center
-	var width := mountain.width
-	var base := mountain.base
-	var height := mountain.height
-	var left := maxf(0.0, center - width * 5.6)
-	var right := minf(1.0, center + width * 5.6)
-	var top := maxf(0.0, base - height * 1.55 - 0.045)
-	var bottom := minf(1.0, base + 0.085)
-	return Rect2(Vector2(left, top), Vector2(maxf(0.001, right - left), maxf(0.001, bottom - top)))
-
-
-static func mountain_depth(serial: int) -> float:
-	# Establish a composed opening: two distant supports, a dominant right-hand
-	# peak, then foreground companions. Later turns resume even depth coverage.
-	const OPENING_DEPTHS := [0.18, 0.34, 0.84, 0.48, 0.70, 0.27]
-	if serial <= OPENING_DEPTHS.size():
-		return OPENING_DEPTHS[serial - 1]
-	# Van der Corput sequence distributes unlimited turns evenly through the depth field.
-	var value := maxi(serial, 1)
-	var factor := 0.5
-	var depth := 0.0
-	while value > 0:
-		depth += float(value % 2) * factor
-		value /= 2
-		factor *= 0.5
-	return clampf(depth, 0.04, 0.96)
-
-
-static func mountain_dimensions(depth: float) -> Vector2:
-	var perspective := smoothstep(0.0, 1.0, clampf(depth, 0.0, 1.0))
-	return Vector2(lerpf(0.025, 0.12, perspective), lerpf(0.10, 0.56, perspective))
-
-
-static func mountain_center(serial: int, width: float) -> float:
-	const OPENING_CENTERS := [0.16, 0.48, 0.72, 0.34, 0.14, 0.88]
-	if serial <= OPENING_CENTERS.size():
-		var opening_margin := width * 1.8
-		return clampf(OPENING_CENTERS[serial - 1], opening_margin, 1.0 - opening_margin)
-	# The first three turns establish a complete left/center/right composition. Later
-	# cycles add bounded jitter and fill the gaps without creating visible columns.
-	var lane := (serial - 1) % 3
-	var cycle := (serial - 1) / 3
-	var lane_center := 0.18 + float(lane) * 0.32
-	var jitter := (fmod(float(cycle + 1) * 0.61803398875, 1.0) - 0.5) * 0.18
-	var golden_position := lane_center + jitter if cycle > 0 else lane_center
-	var margin := width * 1.8
-	return clampf(golden_position, margin, 1.0 - margin)
-
-
-func draw_tool_bird(bird: BirdState, field: Rect2) -> void:
-	var growth := bird.growth
-	if growth <= 0.0:
+## The summer geese fly high. Autumn's longer skein sinks into the mist
+## beneath the inscription. The winter page stays empty above the fisherman.
+func draw_wild_geese(page: InkPage, unit: float, ink: Color) -> void:
+	if page.season != InkPage.SUMMER and page.season != InkPage.AUTUMN:
 		return
-	var phase := bird.phase
-	var result := bird.result
-	var serial := bird.serial
-	var bird_seed := bird.bird_seed
-	var departure := bird.departure
-	var entry := bird.entry
-	var position_ratio := bird_path_position(bird.entry_points, bird.entry_lengths, bird.entry_length, entry)
-	if phase == BirdPhase.DEPARTING:
-		position_ratio += bird_departure_offset(bird.departure_tangent, departure, result == BirdResult.ERROR)
-	var center := field.position + field.size * position_ratio
-	var perspective := bird_perspective(position_ratio.y, bird_flies_down(serial))
-	var departure_scale := bird_departure_scale(departure)
-	var base_scale := (0.78 + bird_seed * 0.38) * perspective.x * ease(growth, -1.2)
-	var bird_scale := base_scale * departure_scale
-	var flap := sin(bird.wing)
-	# Keep the final flap offset as the glide anchor. Removing it at the exact
-	# lock-frame causes a small but visible backward snap.
-	center += bird_body_flap_offset(bird.wing, base_scale)
-	var wing_lift := flap * 11.0 * bird_scale
-	if phase == BirdPhase.DEPARTING and result == BirdResult.SUCCESS:
-		wing_lift = 3.0 * bird_scale
-	var downstroke_phase := flap if wing_lift < 0.0 else 0.0
-	var span := (24.0 + bird_seed * 11.0) * bird_scale * bird_wing_span_scale(downstroke_phase)
-	var ink := ink_color()
-	var departure_alpha := 1.0 - smoothstep(0.42, 1.0, departure)
-	var alpha := (0.56 if result == BirdResult.ERROR else 0.62) * departure_alpha * perspective.y * exit_alpha
-	# Layered strokes give each bird a soft ink belly and two calligraphic wings.
-	draw_circle(center, 4.2 * bird_scale, VisualColor.stroke(ink, alpha * 0.42))
-	draw_circle(center + Vector2(3.0, 0.8) * bird_scale, 2.4 * bird_scale, VisualColor.stroke(ink, alpha * 0.58))
-	var left_wing := bird_wing_curve(center, span, wing_lift, -1.0, 1.0)
-	var right_wing := bird_wing_curve(center, span, wing_lift, 1.0, 0.88)
-	draw_polyline(left_wing, VisualColor.stroke(ink, alpha * 0.18), 5.0 * bird_scale, true)
-	draw_polyline(right_wing, VisualColor.stroke(ink, alpha * 0.18), 5.0 * bird_scale, true)
-	draw_polyline(left_wing, VisualColor.stroke(ink, alpha), 1.45 * bird_scale, true)
-	draw_polyline(right_wing, VisualColor.stroke(ink, alpha), 1.45 * bird_scale, true)
-	draw_line(center + Vector2(3.5, 0.0) * bird_scale, center + Vector2(7.0, -1.0) * bird_scale, VisualColor.stroke(ink, alpha * 0.72), 1.0, true)
+	const FORMATION := [
+		Vector2.ZERO, Vector2(31, -12), Vector2(53, -21), Vector2(21, 20),
+		Vector2(40, 35), Vector2(69, 46), Vector2(77, -29),
+	]
+	var autumn := page.season == InkPage.AUTUMN
+	var time := page.age
+	var x := 0.686 - time * 0.020 if autumn else 0.54 - time * 0.019
+	var y := 0.206 + 0.060 * sin(x * 3.6 - 0.33)
+	if autumn:
+		y = 0.205 + (1.0 - smoothstep(0.396, 0.685, x)) * 0.208 + 0.016 * sin(time * 0.4)
+	var fade := 1.0 - smoothstep(0.09, 0.46, passage) if page == departing else smoothstep(0.55, 0.88, passage)
+	var alpha := fade * smoothstep(0.84, 1.91, spread) * smoothstep(0.115 if autumn else 0.035, 0.26, x)
+	if alpha < 0.005:
+		return
+	for index in range(7 if autumn else 5):
+		var offset: Vector2 = FORMATION[index]
+		var phase := time * (4.8 + index * 0.09) + float(index) * 1.73
+		var lift := sin(phase)
+		offset += Vector2(sin(phase * 0.16) * 3.5, -lift * 1.45)
+		var half_span := (11.0 - index * 0.83) * unit
+		var center := Vector2(x, y) * size + offset * unit
+		var hue := bird_ink(page, center, ink)
+		draw_goose(center, half_span, lift, sin(phase * 0.21) * 0.22, Color(hue, alpha * (0.88 - 0.065 * index)))
 	pass
 
 
-func ensure_landscape_mark() -> void:
-	if mountains.is_empty() and cloud_count == 0:
-		on_turn_start(0)
+## The first pass follows the cached entry curve. A long tool call adds
+## a banking turn tangent to its end, then the glide leaves that same arc.
+static func bird_flight_position(bird: BirdState) -> Vector2:
+	if bird.phase == BirdPhase.ENTERING:
+		return bird_path_position(bird.entry_points, bird.entry_lengths, bird.entry_length, bird.entry)
+	var forward := bird.departure_tangent
+	var across := forward.orthogonal() * 0.41
+	var arc := forward * sin(bird.orbit) + across * (1.0 - cos(bird.orbit))
+	var tangent := forward * cos(bird.orbit) + across * sin(bird.orbit)
+	var glide := bird_departure_offset(tangent, bird.departure, bird.result == BirdResult.ERROR)
+	return bird.target + arc * 0.095 + glide
+
+
+func draw_tool_bird(bird: BirdState, unit: float, ink: Color) -> void:
+	var uv := bird_flight_position(bird)
+	var falls := bird.result == BirdResult.ERROR
+	var perspective := bird_perspective(uv.y, bird_flies_down(bird.serial))
+	var weight := (0.84 + bird.bird_seed * 0.45) * perspective.x * ease(bird.growth, -1.2) * unit
+	var span := 15.0 * weight * bird_departure_scale(bird.departure)
+	var alpha := (1.0 - smoothstep(0.42, 1.0, bird.departure)) * perspective.y
+	if span < 0.6 or alpha < 0.01:
+		return
+	var center := uv * size + bird_body_flap_offset(bird.wing, weight * 0.65)
+	var bank := 0.14 * sin(elapsed * 1.2 + bird.serial) + 0.28 * sin(bird.orbit)
+	var facing := -signf(bird.departure_tangent.x) * cos(bird.orbit)
+	var page := departing if departing != null and passage < 0.5 else scroll
+	var hue := bird_ink(page, center, ink)
+	draw_goose(center, span, sin(bird.wing), bank + (0.4 * bird.departure if falls else 0.0), Color(hue, alpha * (0.65 if falls else 0.86)), facing)
 	pass
 
 
-static func cloud_layer_bounds(layer_index: int) -> Rect2:
-	# Procedural clouds in each pass occupy a known vertical depth band. Cropping
-	# those passes reduces fill-rate while retaining full horizontal distribution.
-	match layer_index:
-		0:
-			return Rect2(0.0, 0.0, 1.0, 0.48)
-		1:
-			return Rect2(0.0, 0.22, 1.0, 0.66)
-		_:
-			return Rect2(0.0, 0.50, 1.0, 0.50)
+## A bird passing over the moon briefly becomes a black silhouette.
+func bird_ink(page: InkPage, center: Vector2, ink: Color) -> Color:
+	if not ThemeColor.is_dark_theme():
+		return ink
+	var moon := page.sun
+	if page.season == InkPage.AUTUMN:
+		moon.x = 1.0 - moon.x
+	var radius := page.sun_radius * size.y
+	var fraction := center.distance_to(moon * size) / radius
+	var light := smoothstep(0.03, 0.28, absf(passage - 0.5))
+	return ink.lerp(Color("0f1621"), light * (1.0 - smoothstep(0.85, 1.17, fraction)))
 
 
-func ink_color() -> Color:
-	return Color(0.78, 0.82, 0.79) if ThemeColor.is_dark_theme() else Color(0.08, 0.11, 0.13)
-
-
-func cloud_color() -> Color:
-	# Light UI background is ~0.98; a pale gray wash must sit clearly below it to read as cloud.
-	return Color(0.48, 0.51, 0.49, 1.0) if ThemeColor.is_dark_theme() else Color(0.74, 0.77, 0.75, 1.0)
+## Each stroke has a heavy shoulder and a taper towards the primary feathers.
+func draw_goose(center: Vector2, span: float, flap: float, bank: float, ink: Color, facing: float = 1.0) -> void:
+	draw_set_transform(center, bank)
+	var width := maxf(0.6, span * 0.086)
+	var reach := span * bird_wing_span_scale(minf(0.0, flap))
+	for side: float in [-1.0, 1.0]:
+		var lift := span * (flap * 0.74 + 0.24)
+		var wing := bird_wing_curve(Vector2.ZERO, reach * (0.94 + 0.065 * side * facing), lift, side, 0.91 + 0.09 * side * facing)
+		draw_polyline(wing, Color(ink, ink.a * 0.81), width * 0.7, true)
+		if span >= 4.0:
+			var stroke := wing.duplicate()
+			for i in range(wing.size() - 2, -1, -1):
+				var u := float(i) / float(wing.size() - 1)
+				var pressure := (0.76 + 0.80 * sin(u * PI)) * (1.0 - u)
+				stroke.append(wing[i] + Vector2(0, width * pressure * 1.42))
+			draw_colored_polygon(stroke, ink)
+	var head := Vector2(-span * 0.255 * facing, -span * 0.042)
+	draw_line(head, Vector2.ZERO, ink, width * 0.88, true)
+	draw_circle(Vector2(0, 0.52 * width), width * 1.04, ink, true, -1.0, true)
+	draw_line(Vector2.ZERO, Vector2(span * 0.14 * facing, 1.65 * width), ink, width, true)
+	pass
 
 
 static func bird_position(serial: int, bird_seed: float) -> Vector2:
 	# Coprime low-discrepancy sequences keep repeated tool types spread across the sky.
 	var x := fmod(float(serial) * 0.61803398875 + bird_seed * 0.07, 1.0)
 	var y := fmod(float(serial) * 0.41421356237 + bird_seed * 0.05, 1.0)
-	return Vector2(lerpf(0.07, 0.93, x), lerpf(0.08, 0.82, y))
+	return Vector2(lerpf(0.28, 0.73, x), lerpf(0.19, 0.52, y))
 
 
 static func bird_exit_position(serial: int, bird_seed: float) -> Vector2:
@@ -529,7 +535,7 @@ static func bird_exit_position(serial: int, bird_seed: float) -> Vector2:
 	if bird_flies_down(serial):
 		# Birds entering from above may descend, but remain in the high, distant
 		# sky band instead of growing into foreground silhouettes.
-		target.y = lerpf(0.08, 0.34, inverse_lerp(0.08, 0.82, target.y))
+		target.y = lerpf(0.16, 0.33, inverse_lerp(0.19, 0.52, target.y))
 	return target
 
 
@@ -540,7 +546,7 @@ static func bird_flies_down(serial: int) -> bool:
 static func bird_spawn_position(target_x: float, serial: int = 0) -> Vector2:
 	var spawn_y := -0.08 if serial % 2 == 1 else 1.08
 	var direction := -1.0 if serial % 2 == 1 else 1.0
-	var spawn_x := clampf(target_x - direction * 0.12, 0.04, 0.96)
+	var spawn_x := clampf(target_x - direction * 0.245, 0.04, 0.96)
 	return Vector2(spawn_x, spawn_y)
 
 
@@ -637,11 +643,11 @@ static func bird_perspective(vertical_ratio: float, distant_only: bool = false) 
 	# and fade into atmospheric perspective. Do not clamp at y=0: the off-screen
 	# target must reach almost zero size/alpha instead of disappearing at medium size.
 	# Returns (scale, alpha multiplier).
-	var scale_depth := smoothstep(-0.10, 0.72, vertical_ratio)
-	var alpha_depth := smoothstep(-0.08, 0.45, vertical_ratio)
+	var scale_depth := smoothstep(-0.10, 0.58, vertical_ratio)
+	var alpha_depth := smoothstep(-0.08, 0.26, vertical_ratio)
 	var perspective := Vector2(lerpf(0.04, 1.18, scale_depth), alpha_depth)
 	if distant_only:
-		perspective *= Vector2(0.62, 0.82)
+		perspective *= Vector2(0.84, 0.86)
 	return perspective
 
 
@@ -670,10 +676,5 @@ static func bird_wing_curve(center: Vector2, span: float, wing_lift: float, dire
 	var points := PackedVector2Array()
 	for index in range(SAMPLES + 1):
 		var time := float(index) / float(SAMPLES)
-		points.append(cubic_bezier(center, control_1, control_2, wing_tip, time))
+		points.append(center.bezier_interpolate(control_1, control_2, wing_tip, time))
 	return points
-
-
-static func cubic_bezier(start: Vector2, control_1: Vector2, control_2: Vector2, end: Vector2, time: float) -> Vector2:
-	var inverse := 1.0 - time
-	return inverse * inverse * inverse * start + 3.0 * inverse * inverse * time * control_1 + 3.0 * inverse * time * time * control_2 + time * time * time * end

@@ -219,7 +219,7 @@ func shard_cloud_is_seeded_not_spawned_test() -> void:
 	pass
 
 
-## One crystal is eight triangles; the merged mote carries two satellites with it.
+## Each crystal has eight independent triangles, with a radial normal per vertex.
 func crystal_mesh_is_flat_shaded_clusters_test() -> void:
 	var mesh := LiquidShards.build_crystal_mesh()
 	assert(mesh.get_surface_count() == 1)
@@ -227,6 +227,11 @@ func crystal_mesh_is_flat_shaded_clusters_test() -> void:
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	# Four top fans and four bottom fans of six vertices each, once per crystal.
 	assert(vertices.size() == 24 * (1 + LiquidShards.SATELLITES.size()))
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	assert(arrays[Mesh.ARRAY_INDEX] == null)
+	assert(normals.size() == vertices.size())
+	for normal in normals:
+		assert(absf(normal.length() - 1.0) < 0.001)
 	pass
 
 
@@ -237,6 +242,9 @@ func quality_tiers_bound_the_work_test() -> void:
 	assert(high.steps > medium.steps and medium.steps > low.steps)
 	assert(high.shard_side > medium.shard_side and medium.shard_side > low.shard_side)
 	assert(high.dust > medium.dust and medium.dust > low.dust)
+	assert(high.bloom and medium.bloom and not low.bloom)
+	assert(high.msaa == Viewport.MSAA_2X)
+	assert(low.msaa == Viewport.MSAA_DISABLED)
 	assert(high.bounce)
 	assert(not low.bounce)
 	assert(LiquidFrequencyQuality.for_tier(LiquidFrequencyQuality.Tier.HIGH).name == "high")
@@ -286,20 +294,57 @@ func hdr_round_trip_matches_the_include_test() -> void:
 	pass
 
 
-## Depth is the one thing the port cannot do like the reference: no custom fragment depth in the
-## Compatibility renderer, so the surfaces that must fall behind the liquid test the SDF instead.
-func occlusion_replaces_the_depth_write_test() -> void:
-	var sdf_source := FileAccess.get_file_as_string("res://agent/views/visuals/liquid_frequency/LiquidSdf.gdshaderinc")
-	assert(sdf_source.contains("bool liquid_occludes(vec3 world_pos)"))
-	assert(sdf_source.contains("uniform vec3 u_cam_pos"))
-	for path: String in [
-		"res://agent/views/visuals/liquid_frequency/LiquidShard.gdshader",
-		"res://agent/views/visuals/liquid_frequency/LiquidDust.gdshader",
-		"res://agent/views/visuals/liquid_frequency/LiquidOrbitRing.gdshader",
-	]:
-		assert(FileAccess.get_file_as_string(path).contains("liquid_occludes(v_world)"))
+## The proxy sphere extends beyond all three probe positions. Only depth
+## written at the ray hit will hide the two back planes and show the front.
+func projected_hit_depth_test() -> void:
 	var sculpture_source := FileAccess.get_file_as_string(METAL_SHADERS[0])
-	assert(not sculpture_source.contains("DEPTH"))
+	assert(sculpture_source.contains("depth_draw_always"))
+	assert(sculpture_source.contains("DEPTH = clip.z / clip.w"))
+	for path: String in [METAL_SHADERS[1], METAL_SHADERS[2], "res://agent/views/visuals/liquid_frequency/LiquidDust.gdshader"]:
+		var source := FileAccess.get_file_as_string(path)
+		assert(not source.contains("depth_test_disabled"))
+		assert(not source.contains("liquid_occludes"))
+	if DisplayServer.get_name() == "headless":
+		return
+
+	var stage := SubViewport.new()
+	stage.own_world_3d = true
+	stage.transparent_bg = true
+	stage.size = Vector2i(128, 128)
+	stage.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	tree.root.add_child(stage)
+	var camera := Camera3D.new()
+	camera.position.z = 7.0
+	camera.fov = LiquidFrequencyCamera.FOV
+	stage.add_child(camera)
+	var body := LiquidSculpture.new()
+	body.build(LiquidFrequencyQuality.low())
+	stage.add_child(body)
+	var engine := LiquidFrequencyEngine.new()
+	engine.set_mode(LiquidFrequencyEngine.MODE_MERCURY_OCEAN)
+	for frame in 120:
+		engine.update(1.0 / 30.0)
+	body.advance(engine, camera, stage.size.y)
+
+	var probe := MeshInstance3D.new()
+	probe.mesh = QuadMesh.new()
+	var green := StandardMaterial3D.new()
+	green.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	green.albedo_color = Color.GREEN
+	green.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	green.render_priority = 4
+	probe.material_override = green
+	stage.add_child(probe)
+	var pixels := PackedColorArray()
+	for z: float in [-1.6, 0.0, 1.6]:
+		probe.position.z = z
+		await RenderingServer.frame_post_draw
+		pixels.append(stage.get_texture().get_image().get_pixel(64, 64))
+	stage.free()
+	assert(pixels[0].a > 0.95 and pixels[0].is_equal_approx(pixels[1]))
+	assert(pixels[0].b > 0.04 and pixels[2].g > 0.95 and pixels[2].b < 0.02)
 	pass
 
 
@@ -311,8 +356,9 @@ func overlay_stays_transparent_test() -> void:
 	assert(effect_source.contains("Environment.BG_CLEAR_COLOR"))
 	assert(effect_source.contains("Color(0.0, 0.0, 0.0, 0.0)"))
 	var post_source := FileAccess.get_file_as_string(POST_SHADER)
-	assert(post_source.contains("float alpha = clamp(cover + backdrop_alpha(r) * (1.0 - cover), 0.0, 1.0) * u_fade;"))
-	assert(post_source.contains("COLOR = vec4(clamp(col, vec3(0.0), vec3(1.0)) * u_fade, alpha);"))
+	assert(post_source.contains("float coverage = cover + backdrop_alpha(r) * (1.0 - cover);"))
+	assert(post_source.contains("float alpha = clamp(coverage, 0.0, 1.0) * u_fade * opacity;"))
+	assert(post_source.contains("COLOR = vec4(clamp(col, vec3(0.0), vec3(1.0)), alpha);"))
 	assert(post_source.contains("const float HAZE_CORE_ALPHA = 0.24;"))
 	# A purely additive trail would contribute no coverage and disappear in the composite.
 	for path: String in [
@@ -364,11 +410,11 @@ func rim_light_sits_behind_the_subject_test() -> void:
 	pass
 
 
-## Anything the liquid can cover asks the SDF instead of the depth buffer, shock rings included.
+## Shock rings read the liquid depth without blocking later transparent effects.
 func shock_rings_are_clipped_by_the_body_test() -> void:
 	var shader_source := FileAccess.get_file_as_string("res://agent/views/visuals/liquid_frequency/LiquidShockRing.gdshader")
-	assert(shader_source.contains("LiquidSdf.gdshaderinc"))
-	assert(shader_source.contains("liquid_occludes(v_world)"))
+	assert(shader_source.contains("depth_draw_never"))
+	assert(not shader_source.contains("depth_test_disabled"))
 	var rings_source := FileAccess.get_file_as_string("res://agent/views/visuals/liquid_frequency/LiquidShockRings.gd")
 	assert(rings_source.contains("engine.apply_uniforms(materials[index])"))
 	pass
@@ -442,4 +488,231 @@ func effect_prewarms_and_integrates_every_frame_test() -> void:
 	assert(shards_source.contains("simulate(minf(delta, MAX_STEP), engine)"))
 	assert(not shards_source.contains("accum"))
 	assert(shards_source.contains("seed_cos[index] = cos(seed_theta[index])"))
+	pass
+
+
+func render_scale_preserves_display_and_bloom_layout_test() -> void:
+	for tier: LiquidFrequencyQuality.Settings in [LiquidFrequencyQuality.low(), LiquidFrequencyQuality.medium(), LiquidFrequencyQuality.high()]:
+		var effect := LiquidFrequency.new()
+		effect.settings = tier
+		effect.build_stage()
+		effect.build_viewport()
+		for full: Vector2 in [Vector2(1317, 711), Vector2(533, 961)]:
+			effect.size = full
+			effect.render_scale = tier.scale_min
+			effect.layout_stage()
+			assert(effect.viewport.size == Vector2i(full * tier.scale_min))
+			assert(effect.container.size * effect.container.scale == full)
+			assert(effect.container.texture == effect.viewport.get_texture())
+			if tier.bloom:
+				assert(effect.highlights.size == effect.viewport.size / 4)
+				assert(effect.halo.size == effect.viewport.size / 8)
+				assert(effect.viewport.get_parent() == effect.highlights)
+				assert(effect.highlights.get_parent() == effect.halo)
+			else:
+				assert(effect.highlights == null and effect.halo == null)
+				assert(effect.bloom_intensity() == 0.0)
+		effect.free()
+	pass
+
+
+func magnetic_field_matches_rotating_liquid_test() -> void:
+	var engine := LiquidFrequencyEngine.new()
+	engine.update(0.05)
+	var material := ShaderMaterial.new()
+	engine.mouse.world = Vector3(0.47, 0.63, -0.12)
+	engine.apply_uniforms(material)
+	var world_to_object: Basis = material.get_shader_parameter("u_rot")
+	var mouse: Vector3 = material.get_shader_parameter("u_mouse_obj")
+	assert((world_to_object * engine.mouse.world / engine.liquid_scale()).is_equal_approx(mouse))
+	engine.climax.liquid = 0.0
+	engine.apply_uniforms(material)
+	assert(float(material.get_shader_parameter("u_scale")) > 0.0)
+	var collapsed_mouse: Vector3 = material.get_shader_parameter("u_mouse_obj")
+	assert(collapsed_mouse.is_finite())
+	pass
+
+
+func hidden_shards_keep_zero_area_test() -> void:
+	var shards := LiquidShards.new()
+	shards.build(LiquidFrequencyQuality.low())
+	shards.scales[0] = 1.0
+	shards.write_transforms()
+	assert(shards.drawn[0] == 1)
+	shards.scales[0] = 0.0
+	shards.write_transforms()
+	assert(shards.drawn[0] == 0)
+	assert(LiquidShards.HIDDEN_TRANSFORM.basis.x.is_zero_approx())
+	# The dummy renderer returns identity for every MultiMesh transform.
+	if DisplayServer.get_name() != "headless":
+		assert(shards.multimesh.get_instance_transform(0) == LiquidShards.HIDDEN_TRANSFORM)
+	shards.free()
+	pass
+
+
+func click_impulse_is_consumed_once_test() -> void:
+	var engine := LiquidFrequencyEngine.new()
+	engine.pulse_at(0.8)
+	engine.update(1.0 / 60.0)
+	assert(is_equal_approx(engine.shard_shock, 0.8))
+	engine.update(1.0 / 60.0)
+	assert(is_zero_approx(engine.shard_shock))
+	engine.signals.on_tool_start()
+	engine.update(1.0 / 60.0)
+	assert(engine.wave_vectors[0].x == 0.0)
+	assert(is_equal_approx(engine.wave_vectors[0].y, LiquidFrequencySignals.TOOL_BEAT))
+	pass
+
+
+func orbit_inertia_is_frame_rate_independent_test() -> void:
+	var result := PackedFloat32Array()
+	for hz: int in [30, 60, 144]:
+		var camera := Camera3D.new()
+		var rig := LiquidFrequencyCamera.new()
+		rig.configure(camera)
+		var engine := LiquidFrequencyEngine.new()
+		rig.drag_start(Vector2.ZERO)
+		rig.drag_move(Vector2(90.0, 0.0))
+		rig.drag_end()
+		for frame in hz:
+			rig.update(camera, engine, 1.0 / hz, Vector2(1280, 720), false, true)
+		result.append(rig.azimuth)
+		camera.free()
+	assert(is_equal_approx(result[0], result[1]) and is_equal_approx(result[1], result[2]))
+	pass
+
+
+## A burst should expand around the origin even when only a few hundred crystals are available.
+func burst_distribution_is_balanced_test() -> void:
+	var shards := LiquidShards.new()
+	shards.build(LiquidFrequencyQuality.low())
+	var center := Vector3.ZERO
+	for direction in shards.burst_directions:
+		assert(direction.is_normalized())
+		center += direction
+	assert((center / shards.shard_count).length() < 0.001)
+	shards.free()
+	pass
+
+
+## A kick excites light immediately. The pressure builds over several
+## samples without overshooting the input, including at low frame rates.
+func pressure_and_current_response_test() -> void:
+	for hz: int in [20, 30, 60, 120]:
+		var engine := LiquidFrequencyEngine.new()
+		engine.signals.on_tool_start()
+		var peak := 0.0
+		for i in (hz * 4):
+			var before := engine.current
+			engine.update(1.0 / hz)
+			assert(engine.current > before and engine.current - before < 2.0 / hz)
+			assert(engine.pressure >= 0.0 and engine.pressure <= 1.0)
+			assert(engine.swell >= 0.0 and engine.swell <= 0.55)
+			if i == 0:
+				assert(engine.pressure < engine.kick and engine.swell < engine.bass)
+			peak = maxf(peak, engine.pressure)
+		assert(peak > 0.48 and peak < 0.8)
+		assert(engine.pressure < 0.001 and engine.swell < 0.001)
+	pass
+
+
+func pulse_origin_follows_the_metal_test() -> void:
+	var engine := LiquidFrequencyEngine.new()
+	for i in 60:
+		engine.update(1.0 / 60.0)
+	var local_point := Vector3(0.43, 0.24, 0.87)
+	engine.mouse.inside = true
+	engine.mouse.world = engine.rot * local_point * engine.liquid_scale()
+	engine.pulse_at(0.75)
+	engine.update(0.05)
+	assert(engine.wave_sources[0].is_equal_approx(local_point))
+	for i in 3:
+		engine.push_wave(0.45, Vector3.RIGHT)
+		engine.update(0.05)
+	assert(engine.wave_sources[3].is_equal_approx(local_point))
+	assert(engine.wave_vectors[3].is_equal_approx(Vector2(0.2, 0.75)))
+	engine.push_wave(0.3, Vector3.UP)
+	assert(engine.wave_sources[3] == Vector3.RIGHT)
+	pass
+
+
+func pointer_wake_settles_test() -> void:
+	var engine := LiquidFrequencyEngine.new()
+	var rig := LiquidFrequencyCamera.new()
+	var camera := Camera3D.new()
+	rig.configure(camera)
+	engine.mouse.strength = 1.0
+	rig.update_pointer_ray(camera, engine, 1.0)
+	var start := engine.mouse.world
+	engine.mouse.x = 0.24
+	rig.update_pointer_ray(camera, engine, 1.0, 1.0 / 60.0)
+	assert(start.distance_to(engine.mouse.world) > start.distance_to(engine.mouse.wake))
+	assert(start.distance_to(engine.mouse.wake) > 0.0)
+	for i in 100:
+		rig.update_pointer_ray(camera, engine, 1.0, 1.0 / 60.0)
+	assert(engine.mouse.world.distance_to(engine.mouse.wake) < 0.0001)
+	camera.free()
+	pass
+
+
+func moving_knot_is_closed_test() -> void:
+	var shards := LiquidShards.new()
+	shards.build_knot_frames()
+	var count := LiquidShards.KNOT_SAMPLES
+	assert(shards.knot_centers.size() == count + 1)
+	assert(shards.knot_centers[0] == shards.knot_centers[count])
+	assert(shards.knot_normals[0] == shards.knot_normals[count])
+	assert(shards.knot_binormals[0] == shards.knot_binormals[count])
+	for i in count:
+		var center := shards.knot_centers[i].lerp(shards.knot_centers[i + 1], 0.5)
+		var reference := LiquidShards.knot(TAU * (i + 0.5) / count)
+		assert(center.distance_to(reference) < 0.0005)
+		assert(absf(shards.knot_normals[i].dot(shards.knot_binormals[i])) < 0.00001)
+	shards.free()
+	pass
+
+
+func liquid_drop_bounds_and_ribbon_axes_test() -> void:
+	var body := LiquidSculpture.new()
+	body.build(LiquidFrequencyQuality.low())
+	var engine := LiquidFrequencyEngine.new()
+	for i in 64:
+		engine.flow = 0.37 * i
+		engine.seed_value = i
+		engine.pressure = 1.0
+		engine.swell = 1.0
+		body.update_ribbons(engine)
+		body.update_drops(engine)
+		for name: String in ["u_ribbon_a", "u_ribbon_b", "u_ribbon_c"]:
+			var basis: Basis = body.material.get_shader_parameter(name)
+			assert(basis.is_equal_approx(basis.orthonormalized()) and is_equal_approx(basis.determinant(), 1.0))
+		for drop: Vector4 in body.satellites + body.drops:
+			assert(drop.is_finite() and drop.w > 0.0)
+			assert(Vector3(drop.x, drop.y, drop.z).length() + drop.w < LiquidSculpture.BOUND_RADIUS)
+	body.free()
+	pass
+
+
+func curved_trails_match_the_quality_budget_test() -> void:
+	var previous := 0
+	for tier: LiquidFrequencyQuality.Settings in [LiquidFrequencyQuality.low(), LiquidFrequencyQuality.medium(), LiquidFrequencyQuality.high()]:
+		var dust := LiquidDust.new()
+		dust.build(tier.dust)
+		var mesh := dust.multimesh.mesh as QuadMesh
+		assert(dust.multimesh.instance_count == tier.dust)
+		assert(mesh.subdivide_width > previous)
+		previous = mesh.subdivide_width
+		var engine := LiquidFrequencyEngine.new()
+		engine.mouse.ray_o = Vector3(3, 4, 5)
+		engine.burst = 1.0
+		dust.advance(engine)
+		var launch: Basis = dust.material.get_shader_parameter("u_launch")
+		assert(launch.z.is_equal_approx(engine.mouse.ray_o.normalized()))
+		engine.mouse.ray_o = Vector3(0, 1, 8)
+		engine.burst = 0.0
+		engine.chrome_gain = 0.72
+		dust.advance(engine)
+		assert(dust.material.get_shader_parameter("u_launch") == launch)
+		assert(bool(dust.material.get_shader_parameter("u_light_theme")))
+		dust.free()
 	pass
