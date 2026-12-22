@@ -31,7 +31,8 @@ esbuild through `tsx`, and `verbatimModuleSyntax` makes TypeScript reject ambigu
 
 On Windows, GAI runs headed Camoufox with one window per active task. The window pool replaces
 the tab when a task finishes. The toolbar shows and hides those same windows without restarting
-the browser or changing sessions.
+the browser or changing sessions. Camoufox still uses GeoIP for timezone and locale, and it does
+not use Windows location or open the system Location settings page.
 
 The server prepares a versioned runtime in `.cache/camoufox`, using hard links where available.
 It appends the bundled `src/services/browser/window-controller.cfg` only to the private copy of

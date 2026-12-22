@@ -217,6 +217,12 @@ export class BrowserService {
           "browser.link.open_newwindow": 2, // Site popups also get their own window.
           "browser.tabs.closeWindowWithLastTab": false,
           "browser.newtabpage.enabled": false,
+          // Camoufox geoip auto-grants site geolocation. Firefox 150+ then opens
+          // Windows Location settings when OS location is off. Keep GeoIP for
+          // timezone/locale, but never ask Windows or open that settings page.
+          "geo.prompt.open_system_prefs": false,
+          "geo.provider.use_winrt": false,
+          "geo.provider.ms-windows-location": false,
         } : {}),
         "browser.sessionstore.resume_from_crash": false,
         "browser.sessionstore.max_resumed_crashes": 0,
