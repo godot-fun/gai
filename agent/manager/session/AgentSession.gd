@@ -76,27 +76,32 @@ func get_prompt_tokens() -> int:
 
 
 ## Rough token estimate of [member messages] at four characters per token; 0 without messages.
-## A message contributes the text it carries: image URLs, reasoning text, and a tool call's name and
-## arguments count too, so it stays a plain string-length sum; null or unknown messages count as zero.
 func estimate_prompt_tokens() -> int:
-	var character_count := 0
+	var token_count := 0
 	for message: ChatMessage in messages:
-		if message is SystemChatMessage:
-			character_count += (message as SystemChatMessage).text.length()
-		elif message is UserChatMessage:
-			for part: ChatUserPart in (message as UserChatMessage).parts:
-				if part is UserTextPart:
-					character_count += (part as UserTextPart).text.length()
-				elif part is UserImageUrlPart:
-					character_count += (part as UserImageUrlPart).image_url.length()
-		elif message is AssistantChatMessage:
-			var assistant := message as AssistantChatMessage
-			character_count += assistant.text.length() + assistant.reasoning_content.length()
-			for tool_call: ToolCall in assistant.tool_calls:
-				if tool_call != null:
-					character_count += tool_call.function.name.length() + tool_call.function.arguments.length()
-		elif message is ToolResultChatMessage:
-			var tool_message := message as ToolResultChatMessage
-			character_count += tool_message.text.length() + tool_message.tool_call_id.length()
-	# Rounding up keeps a non-empty message from estimating to zero tokens.
-	return (character_count + 3) / 4
+		token_count += estimate_message_tokens(message)
+	return token_count
+
+
+## Estimate one token per four text characters, rounded up, plus 1,000 tokens per image.
+static func estimate_message_tokens(message: ChatMessage) -> int:
+	var character_count := 0
+	var image_tokens := 0
+	if message is SystemChatMessage:
+		character_count += (message as SystemChatMessage).text.length()
+	elif message is UserChatMessage:
+		for part: ChatUserPart in (message as UserChatMessage).parts:
+			if part is UserTextPart:
+				character_count += (part as UserTextPart).text.length()
+			elif part is UserImageUrlPart:
+				image_tokens += 1_000
+	elif message is AssistantChatMessage:
+		var assistant := message as AssistantChatMessage
+		character_count += assistant.text.length() + assistant.reasoning_content.length()
+		for tool_call: ToolCall in assistant.tool_calls:
+			if tool_call != null:
+				character_count += tool_call.function.name.length() + tool_call.function.arguments.length()
+	elif message is ToolResultChatMessage:
+		var tool_message := message as ToolResultChatMessage
+		character_count += tool_message.text.length() + tool_message.tool_call_id.length()
+	return (character_count + 3) / 4 + image_tokens

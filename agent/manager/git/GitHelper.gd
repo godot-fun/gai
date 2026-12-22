@@ -75,10 +75,10 @@ class Git:
 
 	func async_get_staged_numstat(ref: String) -> OSUtils.ExecResult:
 		# Treat renames as one deleted and one added path so every displayed path remains clickable.
-		return await async_execute(StringUtils.format("diff --cached --numstat --no-renames {} --", ref))
+		return await async_execute(StringUtils.format("diff --cached --ignore-cr-at-eol --numstat --no-renames {} --", ref))
 
 	func async_get_staged_diff(ref: String) -> OSUtils.ExecResult:
-		return await async_execute(StringUtils.format("diff --cached --binary {} --", ref))
+		return await async_execute(StringUtils.format("diff --cached --ignore-cr-at-eol --binary {} --", ref))
 
 	func async_get_file_at_reference(ref: String, relative_path: String) -> OSUtils.ExecResult:
 		return await async_execute_args(PackedStringArray(["show", ref + ":" + relative_path]))
@@ -120,7 +120,7 @@ static func async_diff_texts(old_text: String, new_text: String) -> OSUtils.Exec
 		DirAccess.remove_absolute(old_path)
 		DirAccess.remove_absolute(new_path)
 		return OSUtils.ExecResult.new()
-	var argv := PackedStringArray(["git", "--no-pager", "diff", "--no-index", "--unified=0", "--no-color", "--no-ext-diff", "--text", "--", old_path, new_path])
+	var argv := PackedStringArray(["git", "--no-pager", "diff", "--no-index", "--ignore-cr-at-eol", "--unified=0", "--no-color", "--no-ext-diff", "--text", "--", old_path, new_path])
 	var result := await OSUtils.async_execute(argv, false, 30 * TimeUtils.MILLIS_PER_SECOND)
 	DirAccess.remove_absolute(old_path)
 	DirAccess.remove_absolute(new_path)

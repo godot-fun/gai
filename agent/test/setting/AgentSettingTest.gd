@@ -97,15 +97,3 @@ static func auto_compact_round_trip_test() -> void:
 	AgentSetting.set_auto_compact_enabled(original_enabled)
 	AgentSetting.set_auto_compact_ratio(original_ratio)
 	pass
-
-
-static func compact_keep_rounds_round_trip_test() -> void:
-	var original := AgentSetting.get_compact_keep_rounds()
-	AgentSetting.set_compact_keep_rounds(4)
-	assert(AgentSetting.get_compact_keep_rounds() == 4)
-	AgentSetting.set_compact_keep_rounds(AgentSetting.MAX_COMPACT_KEEP_ROUNDS + 1)
-	assert(AgentSetting.get_compact_keep_rounds() == AgentSetting.MAX_COMPACT_KEEP_ROUNDS)
-	AgentSetting.set_compact_keep_rounds(AgentSetting.MIN_COMPACT_KEEP_ROUNDS - 1)
-	assert(AgentSetting.get_compact_keep_rounds() == AgentSetting.MIN_COMPACT_KEEP_ROUNDS)
-	AgentSetting.set_compact_keep_rounds(original)
-	pass

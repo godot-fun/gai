@@ -535,8 +535,6 @@
       "auto_compact_help": "Compact the context automatically when the last request used the threshold share of the model context window.",
       "auto_compact_ratio": "Compact threshold",
       "auto_compact_ratio_help": "Share of the model context window that triggers automatic compaction.",
-      "compact_keep_rounds": "Keep rounds",
-      "compact_keep_rounds_help": "Recent user rounds kept verbatim when the context is compacted.",
       "context_window": "Context window",
       "context_window_help": "Context window the model accepts; automatic compaction triggers at a share of it.",
       "local_model_service": "Local model service",

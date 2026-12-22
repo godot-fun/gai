@@ -216,25 +216,6 @@ static func set_auto_compact_ratio(ratio: float) -> void:
 	pass
 
 
-# --------------------------------------------- Compact kept rounds ---------------------------------------------------
-
-const COMPACT_KEEP_ROUNDS_KEY := "agent_compact_keep_rounds"
-const DEFAULT_COMPACT_KEEP_ROUNDS := 3
-const MIN_COMPACT_KEEP_ROUNDS := 1
-const MAX_COMPACT_KEEP_ROUNDS := 8
-
-
-## Recent user rounds kept verbatim when compaction replaces the older context with a summary; at least one.
-static func get_compact_keep_rounds() -> int:
-	return clampi(Setting.get_int(COMPACT_KEEP_ROUNDS_KEY, DEFAULT_COMPACT_KEEP_ROUNDS), MIN_COMPACT_KEEP_ROUNDS, MAX_COMPACT_KEEP_ROUNDS)
-
-
-static func set_compact_keep_rounds(rounds: int) -> void:
-	Setting.set_int(COMPACT_KEEP_ROUNDS_KEY, clampi(rounds, MIN_COMPACT_KEEP_ROUNDS, MAX_COMPACT_KEEP_ROUNDS))
-	Setting.save()
-	pass
-
-
 # ----------------------------------------------------------------------------------------------------------------------
 # Notifications
 # ----------------------------------------------------------------------------------------------------------------------

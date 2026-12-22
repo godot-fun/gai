@@ -10,14 +10,20 @@ extends Object
 ## Both requests start from [member AgentSession.messages]. The memory agent's prompt, tool calls,
 ## tool results, and final confirmation never enter the summary request or persisted chat history.
 ##
-## Compaction keeps the system context and the newest [method AgentSetting.get_compact_keep_rounds]
-## user rounds verbatim while the summary replaces everything older. Automatic compaction runs between
-## turns of a long run once the last request reached [method AgentSetting.get_auto_compact_ratio] of
-## the model context window.
+## Compaction keeps the system context and the newest user rounds that fit
+## [constant KEEP_TAIL_BUDGET_SHARE] of the auto-compact threshold verbatim while the summary replaces
+## everything older. The tail is sized in tokens rather than in rounds because a single round of a long run
+## — one question and dozens of tool turns — is what usually fills a window: it is summarized whole while it
+## alone is over budget. Automatic compaction runs between turns of a long run once the last request reached
+## [method AgentSetting.get_auto_compact_ratio] of the model context window.
 
 const ERROR_RUNNING := "running"
 const ERROR_EMPTY := "empty"
 const ERROR_REQUEST := "request"
+## Share of the auto-compact threshold the verbatim tail may take. Half of the threshold leaves the other
+## half for the summary, the system contexts, and the turns after the compaction, so a filled context drops
+## to about half the trigger instead of landing back on it and compacting again at the next turn.
+const KEEP_TAIL_BUDGET_SHARE := 0.5
 
 class CompactionState:
 	var summary := StringUtils.EMPTY
@@ -41,29 +47,39 @@ static func has_compacting_sessions() -> bool:
 # Automatic compaction
 # ---------------------------------------------------------------------------
 
-## Whether the session should compact before its next model request: over the configured share and with
-## conversation older than the kept rounds to summarize.
+## Whether the session should compact before its next model request: over the configured share and holding
+## conversation a compaction would actually replace.
 static func should_auto_compact(session: AgentSession) -> bool:
 	if session == null or not AgentSetting.get_auto_compact_enabled():
 		return false
 	if is_compacting(session.id) or session.get_usage_ratio() < AgentSetting.get_auto_compact_ratio():
 		return false
-	return has_older_conversation(session)
+	return find_compaction_boundary(session) >= 0
 
 
-## Whether the session holds a user round older than the kept rounds, so a compaction has conversation
-## to summarize. Kept rounds stay verbatim beside the summary.
-static func has_older_conversation(session: AgentSession) -> bool:
+## Returns the first kept index, or -1 if there is no conversation to summarize.
+static func find_compaction_boundary(session: AgentSession) -> int:
 	if session == null:
-		return false
-	var keep_rounds := AgentSetting.get_compact_keep_rounds()
-	var rounds := 0
-	for message: ChatMessage in session.messages:
+		return -1
+	var budget := int(ModelSetting.get_context_window(session.model) * AgentSetting.get_auto_compact_ratio() * KEEP_TAIL_BUDGET_SHARE)
+	var messages := session.messages
+	# Keep complete user rounds together.
+	var keep_start := messages.size()
+	var tokens := 0
+	for index in range(messages.size() - 1, -1, -1):
+		var message: ChatMessage = messages[index]
+		tokens += AgentSession.estimate_message_tokens(message)
 		if message is UserChatMessage and not CompactionPrompt.is_compaction_message(message):
-			rounds += 1
-			if rounds > keep_rounds:
-				return true
-	return false
+			if budget <= 0 or tokens > budget:
+				break
+			keep_start = index
+
+	# Skip system context and previous summaries.
+	for index in keep_start:
+		var message := messages[index]
+		if not (message is SystemChatMessage) and not CompactionPrompt.is_compaction_message(message):
+			return keep_start
+	return -1
 
 
 # ---------------------------------------------------------------------------
@@ -82,13 +98,13 @@ static func async_compact_session(session_id: int, auto: bool = false) -> String
 		AgentEvents.events.compaction_end.emit(session_id, false)
 		return ERROR_RUNNING
 	var session := AgentSessionStore.load_session(session_id)
-	# No request goes out: the session holds no conversation older than the kept rounds to compact.
-	if not has_older_conversation(session):
+	var keep_start := find_compaction_boundary(session)
+	if keep_start < 0:
 		AgentEvents.events.compaction_end.emit(session_id, false)
 		return ERROR_EMPTY
 	var state := CompactionState.new()
 	var summary_deadline := Time.get_ticks_msec() + OpenAiClient.REQUEST_TIMEOUT_MILLIS + TimeUtils.MILLIS_PER_SECOND
-	async_run_context_summary(session, state)
+	async_run_context_summary(session, state, keep_start)
 
 	compacting_sessions[session_id] = state
 	AgentEvents.events.compaction_start.emit(session_id)
@@ -111,53 +127,45 @@ static func async_compact_session(session_id: int, auto: bool = false) -> String
 	if session == null or not AgentSessionManager.has_index(session_id):
 		finish_compaction(session_id, false)
 		return ERROR_REQUEST
-	apply_summary(session, summary)
+	apply_summary(session, summary, keep_start)
 	finish_compaction(session_id, true)
 	await GitDiffManager.async_append_git_diff(session_id, checkpoint)
 	AgentSessionManager.persist_session(session_id)
 	return StringUtils.EMPTY
 
 
-## Runs the summary request and returns at its first await so it runs beside the memory maintenance
-## call that follows. Assembles the request from [param session]: only the conversation older
-## than the kept rounds is summarized — those kept rounds stay verbatim beside the summary, and the
-## memory prompt, its tool calls, and its confirmation never enter it — always at the cheapest reasoning
-## level. The caller checks [method has_older_conversation] first, so there is always something to
-## summarize. A GDScript coroutine cannot be stored and awaited later, so the result is handed back
-## through [param state] instead of a return value.
-static func async_run_context_summary(session: AgentSession, state: CompactionState) -> void:
-	var replaced: Array[ChatMessage] = []
-	replaced.assign(session.messages.slice(0, find_keep_chat_message_start(session.messages, AgentSetting.get_compact_keep_rounds())))
-	var messages := MemoryManager.collect_memory_messages(replaced)
-	messages.insert(0, ChatMessage.system(CompactionPrompt.SUMMARY_SYSTEM_PROMPT))
-	messages.append(ChatMessage.user(CompactionPrompt.SUMMARY_REQUEST))
+## Run beside memory maintenance. Only the replaced prefix enters the tool-free summary request.
+static func async_run_context_summary(session: AgentSession, state: CompactionState, keep_start: int) -> void:
+	var conversation := collect_compaction_messages(session.messages.slice(0, keep_start))
+	var messages: Array[ChatMessage] = [
+		ChatMessage.system(CompactionPrompt.SUMMARY_SYSTEM_PROMPT),
+		ChatMessage.user(CompactionPrompt.build_summary_request(conversation)),
+	]
 	var client := ModelSetting.get_client(session.model)
-	# Compaction is housekeeping: summarizing at the session's reasoning effort would stall a running
-	# turn for as long as high effort thinks, so the request always runs at the cheapest level.
-	client.reasoning_effort = ModelSetting.REASONING_EFFORT_LOW
-	client.cancel_scope = CancelScope.new()
 	state.summary = await client.async_chat_messages_text(messages)
 	state.summary_finished = true
 	pass
 
 
-## Replaces the session's older context with [param summary] while keeping the newest configured user
-## rounds verbatim. The summary message and its chat entry land just before the kept tail, so both the
-## request history and the transcript keep their order.
-static func apply_summary(session: AgentSession, summary: String) -> void:
-	var keep_rounds := AgentSetting.get_compact_keep_rounds()
-	var keep_start := find_keep_chat_message_start(session.messages, keep_rounds)
+## Replaces the session's older context with [param summary] while keeping the newest user rounds that fit
+## the tail budget verbatim. The summary message and its chat entry land just before the kept tail, so both
+## the request history and the transcript keep their order.
+static func apply_summary(session: AgentSession, summary: String, keep_start: int = -1) -> void:
+	if keep_start < 0:
+		keep_start = find_compaction_boundary(session)
+		if keep_start < 0:
+			return
+	var entry_keep_start := find_kept_chat_entry_start(session.chat_entries, session.messages, keep_start)
 	var kept_message_count := session.messages.size() - keep_start
-	var compacted_messages := collect_kept_chat_messages(session.messages, keep_rounds)
+	var compacted_messages := collect_kept_chat_messages(session.messages, keep_start)
 	summary = summary.strip_edges()
 	# Historical conversation is deliberately user-role data. Persisting it as system text would promote
 	# any user instruction copied into the summary above the next real user message.
 	compacted_messages.insert(compacted_messages.size() - kept_message_count, ChatMessage.user(CompactionPrompt.build_summary_context(summary)))
 	session.messages = compacted_messages
 
-	var entry_keep_start := find_keep_chat_entry_start(session.chat_entries, keep_rounds)
 	var kept_entry_count := session.chat_entries.size() - entry_keep_start
-	var compacted_entries := collect_kept_chat_entries(session.chat_entries, keep_rounds)
+	var compacted_entries := collect_kept_chat_entries(session.chat_entries, entry_keep_start)
 	compacted_entries.insert(compacted_entries.size() - kept_entry_count, ChatEntry.new(
 		ChatEntry.KIND_COMPACTION,
 		ChatEntry.TITLE_COMPACTION,
@@ -172,56 +180,36 @@ static func apply_summary(session: AgentSession, summary: String) -> void:
 
 
 # ---------------------------------------------------------------------------
-# Kept recent rounds
+# Kept tail
 # ---------------------------------------------------------------------------
 
-## Index of the oldest message in the newest [param keep_rounds] user rounds, or the message count when
-## nothing is kept. A round starts at a user message and owns every message after it until the next
-## user message, so a kept round never splits an assistant tool call from its results; compaction
-## summaries do not count as rounds. Fewer user rounds than requested are all kept.
-static func find_keep_chat_message_start(messages: Array[ChatMessage], keep_rounds: int) -> int:
-	if keep_rounds <= 0:
-		return messages.size()
-	var seen := 0
-	var start := messages.size()
-	for index in range(messages.size() - 1, -1, -1):
+## Visible-transcript counterpart of [method find_compaction_boundary]: every kept user message opens one
+## round in the transcript too, so the entries from the round [param keep_start] starts on stay and both
+## sides drop the same user rounds. A round keeps its whole transcript even while the request history holds
+## less of it.
+static func find_kept_chat_entry_start(entries: Array[ChatEntry], messages: Array[ChatMessage], keep_start: int) -> int:
+	var rounds := 0
+	for index in range(keep_start, messages.size()):
 		var message: ChatMessage = messages[index]
-		if not (message is UserChatMessage) or CompactionPrompt.is_compaction_message(message):
-			continue
-		seen += 1
-		if seen > keep_rounds:
-			break
-		start = index
-	return start
-
-
-## Visible-transcript counterpart of [method find_keep_chat_message_start]: each user round opens with
-## a [constant ChatEntry.KIND_USER] entry.
-static func find_keep_chat_entry_start(entries: Array[ChatEntry], keep_rounds: int) -> int:
-	if keep_rounds <= 0:
-		return entries.size()
-	var seen := 0
+		if message is UserChatMessage and not CompactionPrompt.is_compaction_message(message):
+			rounds += 1
 	var start := entries.size()
+	var seen := 0
 	for index in range(entries.size() - 1, -1, -1):
 		if entries[index].kind != ChatEntry.KIND_USER:
 			continue
 		seen += 1
-		if seen > keep_rounds:
+		if seen > rounds:
 			break
 		start = index
 	return start
 
 
-# ---------------------------------------------------------------------------
-# Compacted context
-# ---------------------------------------------------------------------------
-
-## Keeps system-level context plus the newest [param keep_rounds] user rounds verbatim while dropping
-## older user, assistant, tool, and previous summary turns. Only system messages survive from the older
-## part: current summaries are user-role messages and drop with the turns around them, while legacy
-## system-role summaries stay as ordinary system context.
-static func collect_kept_chat_messages(messages: Array[ChatMessage], keep_rounds: int = 0) -> Array[ChatMessage]:
-	var keep_start := find_keep_chat_message_start(messages, keep_rounds)
+## Keeps system-level context plus the verbatim tail from [param keep_start] on while dropping the older
+## user, assistant, tool, and previous summary turns. Only system messages survive from the dropped part:
+## current summaries are user-role messages and drop with the turns around them, while legacy system-role
+## summaries stay as ordinary system context.
+static func collect_kept_chat_messages(messages: Array[ChatMessage], keep_start: int) -> Array[ChatMessage]:
 	var kept: Array[ChatMessage] = []
 	for index in range(keep_start):
 		if messages[index] is SystemChatMessage:
@@ -230,9 +218,10 @@ static func collect_kept_chat_messages(messages: Array[ChatMessage], keep_rounds
 	return kept
 
 
-## Visible transcript counterpart of [method collect_kept_chat_messages].
-static func collect_kept_chat_entries(entries: Array[ChatEntry], keep_rounds: int = 0) -> Array[ChatEntry]:
-	var keep_start := find_keep_chat_entry_start(entries, keep_rounds)
+## Visible transcript counterpart of [method collect_kept_chat_messages]: context entries survive, the
+## entries from [param keep_start] on stay, and a previous compaction entry drops with the turns it stands
+## for.
+static func collect_kept_chat_entries(entries: Array[ChatEntry], keep_start: int) -> Array[ChatEntry]:
 	var kept: Array[ChatEntry] = []
 	for index in range(keep_start):
 		var entry: ChatEntry = entries[index]
@@ -249,3 +238,37 @@ static func finish_compaction(session_id: int, success: bool) -> void:
 	AgentEvents.events.compaction_end.emit(session_id, success)
 	RuntimeManager.try_run_next_message.call_deferred(session_id)
 	pass
+
+
+## Quote tool evidence alongside the conversation without replaying calls or sending reasoning.
+static func collect_compaction_messages(messages: Array[ChatMessage]) -> String:
+	var build := StringBuilder.new()
+	for message: ChatMessage in messages:
+		if message is UserChatMessage:
+			var summary := CompactionPrompt.extract_summary(CompactionPrompt.get_message_text(message))
+			if StringUtils.is_not_blank(summary):
+				build.append("[Previous Summary]: " + summary)
+				continue
+			var parts := PackedStringArray()
+			for part: ChatUserPart in (message as UserChatMessage).parts:
+				if part is UserTextPart:
+					parts.append((part as UserTextPart).text)
+				elif part is UserImageUrlPart:
+					parts.append("[image omitted]")
+			var user_text := "\n".join(parts).strip_edges()
+			if StringUtils.is_not_blank(user_text):
+				build.append("[User]: " + user_text)
+		elif message is AssistantChatMessage:
+			var assistant := message as AssistantChatMessage
+			if StringUtils.is_not_blank(assistant.text):
+				build.append("[Assistant]: " + assistant.text)
+			for call: ToolCall in assistant.tool_calls:
+				if call != null and call.function != null:
+					build.append(StringUtils.format("[Tool Call: {} ({})]: ", call.function.name, call.id) + call.function.arguments)
+		elif message is ToolResultChatMessage:
+			var result := message as ToolResultChatMessage
+			var text := result.text
+			if text.length() > 4_000:
+				text = text.left(2_000) + "\n[... omitted ...]\n" + text.right(2_000)
+			build.append(StringUtils.format("[Tool Result ({})]: ", result.tool_call_id) + text)
+	return build.build_joined("\n\n")

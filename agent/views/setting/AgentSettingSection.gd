@@ -11,8 +11,6 @@ var auto_compact_label: Label
 var auto_compact_toggle_button: CheckButton
 var auto_compact_ratio_label: Label
 var auto_compact_ratio_select: OptionButton
-var compact_keep_rounds_label: Label
-var compact_keep_rounds_spin: SpinBox
 var external_editor_label: Label
 var external_editor_edit: LineEdit
 var external_editor_dialog: FileDialog
@@ -56,9 +54,9 @@ func set_up(p_ui: AgentSettingWindow, parent: VBoxContainer, window: Window) -> 
 	max_context_images_spin.value = AgentSetting.get_max_context_images()
 	max_context_images_spin.value_changed.connect(on_max_context_images_changed)
 	context_image_parts[1].add_child(max_context_images_spin)
-	# The toggle, threshold and kept rounds share one 6-column row, so the switch and both fields
-	# line up with the sound-notification row above.
-	var auto_compact_parts := ui.make_setting_row(parent, 6)
+	# The toggle and threshold share one 4-column row, so the switch and the field line up with the
+	# sound-notification row above.
+	var auto_compact_parts := ui.make_setting_row(parent, 4)
 	auto_compact_label = ui.make_label(I18n.t("agent.settings.auto_compact"))
 	auto_compact_label.tooltip_text = I18n.t("agent.settings.auto_compact_help")
 	auto_compact_parts[0].add_child(auto_compact_label)
@@ -80,18 +78,6 @@ func set_up(p_ui: AgentSettingWindow, parent: VBoxContainer, window: Window) -> 
 	auto_compact_ratio_select.item_selected.connect(on_auto_compact_ratio_selected)
 	auto_compact_parts[3].add_child(auto_compact_ratio_select)
 	select_auto_compact_ratio()
-	compact_keep_rounds_label = ui.make_label(I18n.t("agent.settings.compact_keep_rounds"))
-	style_inline_row_label(compact_keep_rounds_label)
-	compact_keep_rounds_label.tooltip_text = I18n.t("agent.settings.compact_keep_rounds_help")
-	auto_compact_parts[4].add_child(compact_keep_rounds_label)
-	compact_keep_rounds_spin = ui.make_spin_box()
-	compact_keep_rounds_spin.min_value = AgentSetting.MIN_COMPACT_KEEP_ROUNDS
-	compact_keep_rounds_spin.max_value = AgentSetting.MAX_COMPACT_KEEP_ROUNDS
-	compact_keep_rounds_spin.step = 1
-	compact_keep_rounds_spin.tooltip_text = I18n.t("agent.settings.compact_keep_rounds_help")
-	compact_keep_rounds_spin.value = AgentSetting.get_compact_keep_rounds()
-	compact_keep_rounds_spin.value_changed.connect(on_compact_keep_rounds_changed)
-	auto_compact_parts[5].add_child(compact_keep_rounds_spin)
 	apply_auto_compact_controls(AgentSetting.get_auto_compact_enabled())
 	var local_model_parts := ui.make_setting_row(parent, 6)
 	local_model_service_label = ui.make_label(I18n.t("agent.settings.local_model_service"))
@@ -176,7 +162,6 @@ func refresh() -> void:
 	max_context_images_spin.set_value_no_signal(AgentSetting.get_max_context_images())
 	ui.refresh_check_button(auto_compact_toggle_button, AgentSetting.get_auto_compact_enabled())
 	select_auto_compact_ratio()
-	compact_keep_rounds_spin.set_value_no_signal(AgentSetting.get_compact_keep_rounds())
 	apply_auto_compact_controls(AgentSetting.get_auto_compact_enabled())
 	external_editor_edit.text = AgentSetting.get_custom_editor_path()
 	editor_field_typing = false
@@ -210,12 +195,10 @@ func on_auto_compact_toggled(enabled: bool) -> void:
 	pass
 
 
-## The threshold and kept rounds only matter while automatic compaction is on, so they hide with it off.
+## The threshold only matters while automatic compaction is on, so it hides with it off.
 func apply_auto_compact_controls(enabled: bool) -> void:
 	auto_compact_ratio_label.visible = enabled
 	auto_compact_ratio_select.visible = enabled
-	compact_keep_rounds_label.visible = enabled
-	compact_keep_rounds_spin.visible = enabled
 	pass
 
 
@@ -226,11 +209,6 @@ func select_auto_compact_ratio() -> void:
 
 func on_auto_compact_ratio_selected(index: int) -> void:
 	AgentSetting.set_auto_compact_ratio(float(auto_compact_ratio_select.get_item_metadata(index)))
-	pass
-
-
-func on_compact_keep_rounds_changed(rounds: float) -> void:
-	AgentSetting.set_compact_keep_rounds(roundi(rounds))
 	pass
 
 
@@ -347,9 +325,6 @@ func apply_locale() -> void:
 	auto_compact_ratio_label.text = I18n.t("agent.settings.auto_compact_ratio")
 	auto_compact_ratio_label.tooltip_text = I18n.t("agent.settings.auto_compact_ratio_help")
 	auto_compact_ratio_select.tooltip_text = I18n.t("agent.settings.auto_compact_ratio_help")
-	compact_keep_rounds_label.text = I18n.t("agent.settings.compact_keep_rounds")
-	compact_keep_rounds_label.tooltip_text = I18n.t("agent.settings.compact_keep_rounds_help")
-	compact_keep_rounds_spin.tooltip_text = I18n.t("agent.settings.compact_keep_rounds_help")
 	external_editor_label.text = I18n.t("agent.settings.external_editor")
 	external_editor_label.tooltip_text = I18n.t("agent.settings.external_editor_help")
 	external_editor_edit.placeholder_text = I18n.t("agent.settings.external_editor_placeholder")
@@ -390,8 +365,6 @@ func apply_theme() -> void:
 	auto_compact_ratio_select.get_popup().add_theme_stylebox_override("panel", StyleBoxHelper.create_style_box_flat(
 		ThemeColor.card_surface, ControlSize.radius_lg, Margin.ma_1, Margin.ma_1,
 		Colors.outline_variant, ControlSize.border_xs))
-	ui.style_field_label(compact_keep_rounds_label)
-	ui.style_spin_box(compact_keep_rounds_spin)
 	ui.style_field_label(external_editor_label)
 	LineEditStyle.apply(external_editor_edit)
 	FileDialogStyle.apply(external_editor_dialog, I18nHelper.file_dialog_label_texts())

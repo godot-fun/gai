@@ -133,7 +133,7 @@ static func compaction_keeps_only_context_entries_test() -> void:
 		ChatEntry.new(ChatEntry.KIND_AGENT, ChatEntry.TITLE_AGENT, "answer"),
 		ChatEntry.new(ChatEntry.KIND_COMPACTION, ChatEntry.TITLE_COMPACTION, "old summary"),
 	]
-	var compacted := CompactionManager.collect_kept_chat_entries(entries)
+	var compacted := CompactionManager.collect_kept_chat_entries(entries, entries.size())
 	assert(compacted.size() == 2)
 	assert(compacted[0].kind == ChatEntry.KIND_SYSTEM)
 	assert(compacted[1].kind == ChatEntry.KIND_MEMORY)
@@ -149,7 +149,7 @@ static func compaction_replaces_previous_summary_message_test() -> void:
 		ChatMessage.user(CompactionPrompt.build_summary_context("newer summary")),
 		ChatMessage.user("new question"),
 	]
-	var kept := CompactionManager.collect_kept_chat_messages(messages)
+	var kept := CompactionManager.collect_kept_chat_messages(messages, messages.size())
 	assert(kept.size() == 2)
 	assert((kept[0] as SystemChatMessage).text == "system")
 	assert((kept[1] as SystemChatMessage).text == CompactionPrompt.build_summary_context("old summary"))

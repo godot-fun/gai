@@ -20,6 +20,36 @@ static func git_diff_identical_texts_test() -> void:
 	pass
 
 
+static func git_diff_line_endings_test() -> void:
+	if not GitHelper.is_git_installed():
+		return
+	var root := CacheManager.get_diff_cache_dir().path_join(str(IdUtils.uuid()))
+	var work := root.path_join("work")
+	var path := work.path_join("a.txt")
+	var git := GitHelper.Git.new(root.path_join("repo.git"), work)
+	var before := "first\r\nremoved\r\nlast\r\n"
+	var after := "first\nlast\n"
+	assert(DirAccess.make_dir_recursive_absolute(work) == OK)
+	assert(FileUtils.write_string_to_file(path, before) == OK)
+	assert((await git.async_init_bare()).exit_code == 0)
+	assert((await git.async_stage_all()).exit_code == 0)
+	assert((await git.async_commit("baseline")).exit_code == 0)
+	assert(FileUtils.write_string_to_file(path, after) == OK)
+	assert((await git.async_stage_all()).exit_code == 0)
+	var stats := await GitDiffManager.async_diff_file_stats(git, "HEAD")
+	var patch := await git.async_get_staged_diff("HEAD")
+	assert(FileUtils.delete_file_or_directory(root) == OK)
+	assert(stats == PackedStringArray(["a.txt\t0\t1"]))
+	assert(patch.exit_code == 0)
+	var preview := await GitHelper.async_diff_texts(before, after)
+	assert(preview.exit_code == 1)
+	for result in [patch, preview]:
+		var changed := GitDiffParser.parse(result.output.build_string()).changed_lines
+		assert(changed.old_lines == [2])
+		assert(changed.new_lines.is_empty())
+	pass
+
+
 static func download_url_uses_official_git_site_test() -> void:
 	var url := GitHelper.get_download_url()
 	assert(url.begins_with("https://git-scm.com/"))

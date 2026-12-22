@@ -535,8 +535,6 @@
       "auto_compact_help": "上次请求使用达到模型上下文窗口阈值比例时，自动压缩上下文。",
       "auto_compact_ratio": "压缩阈值",
       "auto_compact_ratio_help": "达到模型上下文窗口的该比例时自动压缩上下文。",
-      "compact_keep_rounds": "保留轮次",
-      "compact_keep_rounds_help": "压缩上下文时原样保留的最近用户轮次数。",
       "context_window": "上下文窗口",
       "context_window_help": "模型支持的上下文窗口大小，自动压缩按它的比例触发。",
       "local_model_service": "本地大模型服务",
