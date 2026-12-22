@@ -110,12 +110,8 @@ tracked in [SNAPSHOT_OPTIMIZATION.md](SNAPSHOT_OPTIMIZATION.md).
 
 `steps` holds 1 to 12 entries. Supported actions are `click`, `type`, `press`, `hover`, `select`,
 `upload`, `scroll`, `back`, `forward`, and `reload`. Targeted actions take a ref from an elements observation
-or a Playwright selector. Use `upload` directly. A plain click or keypress that opens a file
-chooser is intercepted during the step and returns an upload hint. The listener is removed
-afterward so manual browsing still works. `upload` targets a file input (including hidden inputs) or its chooser
-button with `files`, a non-empty array of absolute local file paths. Direct inputs skip the wait.
-After a chooser event, the hidden Windows controller stays armed for 320 ms to send Escape only
-to a matching leftover Open dialog. Omit any follow-up Escape step. Selection can start a transfer
+or a Playwright selector. `upload` targets a file input (including hidden inputs) or its chooser
+button with `files`, a non-empty array of absolute local file paths. Selection can start a transfer
 immediately. Observe the page separately to verify completion. `type` requires `text`, `press` requires `key`, and `select` requires
 `value`. There is no wait step; page settling belongs to the session.
 

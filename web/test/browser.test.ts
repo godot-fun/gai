@@ -163,10 +163,7 @@ test("upload selects hidden input files and handles a chooser button by ref", as
     res.setHeader("Content-Type", "text/html");
     res.end(`<title>Waiting</title><input type="file" multiple hidden id="media"
       onchange="document.title=Array.from(this.files,f=>f.name).join(',')">
-      <button onclick="document.querySelector('#media').click()">Choose</button>
-      <script>document.addEventListener("keydown", e => {
-        if (e.key === "Escape") document.title = "Unexpected page Escape";
-      });</script>`);
+      <button onclick="document.querySelector('#media').click()">Choose</button>`);
   });
   try {
     await Promise.all(files.map((file) => writeFile(file, "test")));
@@ -184,12 +181,6 @@ test("upload selects hidden input files and handles a chooser button by ref", as
     const missing = await act([{ action: "upload", ref, files: [path.join(directory, "missing.txt")] }], screenshot, 92);
     assert.equal(missing.ok, false);
     assert.match(missing.error, /missing.txt/);
-    for (const step of [{ action: "click", selector: "button" }, { action: "press", selector: "button", key: "Enter" }]) {
-      const intercepted = await act([step], screenshot, 92);
-      assert.equal(intercepted.ok, false);
-      assert.match(intercepted.error, /File chooser intercepted.*upload/);
-      assert.equal(intercepted.title, "one file.txt,two.txt");
-    }
     const chooser = await act([{ action: "upload", ref, files: files.slice(1) }], screenshot, 92);
     assert.equal(chooser.ok, true, chooser.error);
     assert.equal(chooser.title, "two.txt");

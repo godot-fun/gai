@@ -1,5 +1,4 @@
 import { stat } from "node:fs/promises";
-import { setTimeout as delay } from "node:timers/promises";
 import type { Locator, Page } from "playwright-core";
 import { NAVIGATION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "../../config";
 import { errorMessage, isBlank, isErrorNamed, raceTimeout, requireHttpUrl, trimOrEmpty } from "../../utils";
@@ -8,7 +7,6 @@ import { type BrowserObserveMode, type BrowserResult, type BrowserStep } from ".
 import { maskPasswords, pruneSnapshot, secretValueRefs, shortenUrls } from "./aria";
 import { captureScreenshot } from "./screenshot-service";
 import { EMPTY_PAGE_SNAPSHOT, truncateSnapshot } from "./snapshot";
-import { guardFileDialog } from "./window-controller";
 
 const DEFAULT_STEP_TIMEOUT_MS = 10_000;
 const MAX_ERROR_CHARS = 1_000;
@@ -19,8 +17,6 @@ const MIN_BUDGET_MS = 2_000;
 const SNAPSHOT_ATTEMPTS = 2;
 /** The popup event arrives a few milliseconds after the click returns. */
 const POPUP_EVENT_WAIT_MS = 100;
-// Four 80 ms controller ticks for a native picker that appears after file selection.
-const UPLOAD_CLEANUP_MS = 320;
 const SNAPSHOT_RETRY_DELAY_MS = 300;
 
 /** Maps common key names to Playwright names. */
@@ -148,7 +144,7 @@ export class BrowserSession {
         break;
       }
       try {
-        await this.guardedStep(page, step, Math.min(remaining, DEFAULT_STEP_TIMEOUT_MS));
+        await this.applyStep(page, step, Math.min(remaining, DEFAULT_STEP_TIMEOUT_MS));
         page = await this.currentPage();
       } catch (failure) {
         error = describeFailure(step.action, failure);
@@ -178,30 +174,6 @@ export class BrowserSession {
       markdown,
       ...screenshot,
     };
-  }
-
-  private async guardedStep(page: Page, step: BrowserStep, timeout: number): Promise<void> {
-    if (!["click", "press", "upload"].includes(step.action)) return this.applyStep(page, step, timeout);
-    // Listening suppresses the OS picker. Do not clear existing files when a click was accidental.
-    let chooserOpened = false;
-    const intercepted = () => { chooserOpened = true; };
-    const activationKey = step.action === "press" && /^(Enter|Space| )$/i.test(step.key ?? "");
-    const release = browserService.internalWindowControl && (step.action !== "press" || activationKey)
-      ? guardFileDialog(page.url()) : undefined;
-    page.on("filechooser", intercepted);
-    try {
-      await this.applyStep(page, step, timeout);
-      if (activationKey && !chooserOpened) await delay(POPUP_EVENT_WAIT_MS);
-      if (!chooserOpened) return; // Direct setInputFiles needs no picker cleanup.
-      if (step.action !== "upload") {
-        throw new Error("File chooser intercepted. Use upload directly on the trigger with absolute file paths.");
-      }
-      // Keep native cleanup armed without sending Escape to the site's publish form.
-      if (release) await delay(UPLOAD_CLEANUP_MS);
-    } finally {
-      page.off("filechooser", intercepted);
-      release?.();
-    }
   }
 
   private async applyStep(page: Page, step: BrowserStep, timeout: number): Promise<void> {

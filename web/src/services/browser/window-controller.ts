@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,24 +7,8 @@ import { ensureCamoufoxInstalled, launchPath } from "camoufox/dist/pkgman.js";
 const webRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const cache = join(webRoot, ".cache");
 const flag = join(cache, `browser-${process.pid}.visible`);
-const pickerPrefix = join(cache, `picker-${randomUUID()}-`);
 const script = new URL("./window-controller.cfg", import.meta.url);
 let initialized = false;
-
-/** Short-lived, URL-free marker for the hidden Windows controller. Ambiguous windows are ignored. */
-export function guardFileDialog(url: string): (() => void) | undefined {
-  if (process.platform !== "win32" || existsSync(flag) || !/^https?:\/\//.test(url)) return;
-  const marker = pickerPrefix + createHash("sha256").update(url).digest("hex");
-  try {
-    writeFileSync(marker, "", { flag: "wx" });
-  } catch {
-    return;
-  }
-  return () => {
-    try { rmSync(marker, { force: true }); }
-    catch (error) { console.warn("Cannot retire picker marker", error); }
-  };
-}
 
 // Never write through a hard link to the vendor config. Other, immutable distribution
 // files (notably the 2 GB font bundle) can share disk space with the installed build.
@@ -94,5 +78,5 @@ export async function windowsLaunchOptions(profile: string) {
     rmSync(flag, { force: true });
     initialized = true;
   }
-  return { executable_path: runtime, env: { ...process.env, GAI_WINDOW_FLAG: flag, GAI_PICKER_PREFIX: pickerPrefix } };
+  return { executable_path: runtime, env: { ...process.env, GAI_WINDOW_FLAG: flag } };
 }
