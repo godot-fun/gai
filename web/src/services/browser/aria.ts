@@ -7,7 +7,9 @@
  * on top of it, both on the printed lines:
  *
  * - prose, headings and other static nodes are dropped, so a content page costs links and fields
- *   instead of its whole article ([function pruneSnapshot]);
+ *   instead of its whole article ([function pruneSnapshot]); a node Playwright flags
+ *   `[cursor=pointer]` survives even when its role is not interactive, because pages do wire
+ *   clicks onto plain `div`/`p` elements (a modal footer "Close" is the usual one);
  * - the value Playwright prints for a password field is replaced by a mask
  *   ([function secretValueRefs], [function maskPasswords]).
  */
@@ -66,6 +68,8 @@ interface AriaNode {
   line: string;
   /** `/url`, `/placeholder`, ... lines that belong to this node. */
   props: string[];
+  /** Playwright flags a node whose computed cursor is pointer, whether or not its role says so. */
+  clickable: boolean;
   children: AriaNode[];
 }
 
@@ -151,8 +155,15 @@ function parseTree(text: string): AriaNode[] {
       continue;
     }
     const depth = Math.floor((raw.length - trimmed.length) / INDENT);
-    const role = /^[A-Za-z0-9_-]+/.exec(trimmed.slice(2))?.[0] ?? "";
-    const node: AriaNode = { role, line: trimmed, props: [], children: [] };
+    // One tokenization feeds both the role and the cursor flag, so the two can never disagree.
+    const key = readKey(trimmed);
+    const node: AriaNode = {
+      role: key?.role ?? "",
+      line: trimmed,
+      props: [],
+      clickable: key?.flags.includes(CURSOR_POINTER_FLAG) ?? false,
+      children: [],
+    };
     while (ancestors.length > 0 && ancestors[ancestors.length - 1]!.depth >= depth) ancestors.pop();
     const parent = ancestors.at(-1);
     if (parent === undefined) roots.push(node);
@@ -167,14 +178,23 @@ function parseTree(text: string): AriaNode[] {
  * node hands the same depth down to its children, so they take its place in the tree.
  */
 function collect(node: AriaNode, depth: number, out: string[]): void {
-  const interactive = INTERACTIVE.has(node.role);
+  // A pointer cursor is how a page says "this is clickable" on elements whose role cannot, such as
+  // a `div` with a click handler; keeping it costs one line and is the only handle the model gets.
+  const actionable = INTERACTIVE.has(node.role) || node.clickable;
   const container = CONTAINERS.has(node.role);
-  const childDepth = depth + (interactive || container ? 1 : 0);
+  const childDepth = depth + (actionable || container ? 1 : 0);
   const children: string[] = [];
-  for (const child of node.children) collect(child, childDepth, children);
-  if (interactive || container) {
+  for (const child of node.children) {
+    // A clickable wrapper often carries its label as a bare text child (`<div onclick>Card with <a>
+    // link</a></div>` prints as a nameless generic with `- text:` below it), so that text stays.
+    if (node.clickable && child.role === TEXT_ROLE && child.children.length === 0)
+      children.push(`${" ".repeat(childDepth * INDENT)}${child.line}`);
+    else
+      collect(child, childDepth, children);
+  }
+  if (actionable || container) {
     // A landmark with nothing to act on is a line without a purpose.
-    if (!interactive && children.length === 0) return;
+    if (!actionable && children.length === 0) return;
     out.push(`${" ".repeat(depth * INDENT)}${node.line}`);
     for (const prop of node.props) out.push(`${" ".repeat(childDepth * INDENT)}${prop}`);
     out.push(...children);
@@ -183,16 +203,24 @@ function collect(node: AriaNode, depth: number, out: string[]): void {
   out.push(...children);
 }
 
+/** Playwright prints this flag on the outermost node whose computed `cursor` is `pointer`. */
+const CURSOR_POINTER_FLAG = "cursor=pointer";
+
+/** The role Playwright gives a bare text run inside a node. */
+const TEXT_ROLE = "text";
+
 /** Where a printed line keeps its key: everything left of `colon` is `- role "name" [flags]`. */
 interface LineKey {
   role: string;
   ref: string;
+  /** The `[...]` flags of the key, in printed order, e.g. `["active"]`, `["cursor=pointer"]`. */
+  flags: string[];
   /** Index of the `:` that ends the key, or -1 when the line carries no value. */
   colon: number;
 }
 
 /**
- * Reads the key part of one printed line: role, ref and where the value starts. Names are
+ * Reads the key part of one printed line: role, ref, flags and where the value starts. Names are
  * JSON-quoted and flags live in `[...]`, so the line is tokenized rather than split.
  */
 function readKey(line: string): LineKey | null {
@@ -204,6 +232,7 @@ function readKey(line: string): LineKey | null {
   // `- /url: /a` and `- /placeholder: ...` are properties, not nodes.
   if (roleMatch === null) return null;
   let ref = "";
+  const flags: string[] = [];
   let cursor = roleMatch[0].length;
   while (cursor < text.length) {
     const char = text[cursor];
@@ -218,14 +247,15 @@ function readKey(line: string): LineKey | null {
     if (char === "[") {
       const close = text.indexOf("]", cursor);
       const flag = close < 0 ? text.slice(cursor + 1) : text.slice(cursor + 1, close);
+      flags.push(flag);
       if (flag.startsWith("ref=")) ref = flag.slice(4);
       cursor = close < 0 ? text.length : close + 1;
       continue;
     }
-    if (char === ":") return { role: roleMatch[0], ref, colon: start + cursor };
+    if (char === ":") return { role: roleMatch[0], ref, flags, colon: start + cursor };
     cursor += 1;
   }
-  return { role: roleMatch[0], ref, colon: -1 };
+  return { role: roleMatch[0], ref, flags, colon: -1 };
 }
 
 /** Reads a YAML scalar Playwright wrote: JSON-quoted, single-quoted, or plain. */

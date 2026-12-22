@@ -101,6 +101,59 @@ test("pruneSnapshot unwraps plain containers and keeps landmarks inside them", (
   );
 });
 
+test("pruneSnapshot keeps a clickable node whose role is not interactive", () => {
+  // the-internet's entry_ad modal: the "Close" is a <p> with a click handler, so only Playwright's
+  // cursor flag says it can be clicked.
+  const text = [
+    "- main [ref=e1]:",
+    '  - heading "Entry Ad" [level=3] [ref=e2]',
+    "  - paragraph [ref=e3]: Displays an ad on page load.",
+    '  - link "click here" [ref=e4] [cursor=pointer]:',
+    '    - /url: ""',
+    "  - generic [ref=e5]:",
+    '    - heading "This is a modal window" [level=3] [ref=e6]',
+    '    - paragraph [ref=e7]: "It\'s commonly used to encourage a user to take an action."',
+    "    - paragraph [ref=e8] [cursor=pointer]: Close",
+  ].join("\n");
+  assert.equal(
+    pruneSnapshot(text),
+    ["- main [ref=e1]:", '  - link "click here" [ref=e4] [cursor=pointer]:', '    - /url: ""', "  - paragraph [ref=e8] [cursor=pointer]: Close"].join("\n"),
+  );
+});
+
+test("pruneSnapshot keeps a pointer-cursor container, its label text and its interactive children", () => {
+  const text = [
+    "- main [ref=e1]:",
+    "  - generic [ref=e2] [cursor=pointer]:",
+    "    - text: Card with",
+    '    - link "link" [ref=e3]:',
+    "      - /url: /x",
+    "    - text: trailing prose is kept under a clickable node only",
+    "  - generic [ref=e4]:",
+    "    - text: dropped prose",
+    '    - link "other" [ref=e5]:',
+    "      - /url: /y",
+  ].join("\n");
+  assert.equal(
+    pruneSnapshot(text),
+    [
+      "- main [ref=e1]:",
+      "  - generic [ref=e2] [cursor=pointer]:",
+      "    - text: Card with",
+      '    - link "link" [ref=e3]:',
+      "      - /url: /x",
+      "    - text: trailing prose is kept under a clickable node only",
+      '  - link "other" [ref=e5]:',
+      "    - /url: /y",
+    ].join("\n"),
+  );
+});
+
+test("a quoted name that spells a flag does not make a node clickable", () => {
+  const text = ["- main [ref=e1]:", '  - paragraph "see [cursor=pointer] docs" [ref=e2]: Only prose here.'].join("\n");
+  assert.equal(pruneSnapshot(text), "");
+});
+
 test("pruneSnapshot keeps a filled field's value and the props of kept nodes", () => {
   const text = [
     "- search [ref=e1]:",

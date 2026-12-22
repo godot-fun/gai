@@ -74,7 +74,9 @@ elements, readable text, or an image are needed.
 
 Elements are Playwright's own aria snapshot YAML (`ariaSnapshot({ mode: "ai" })`), cut down to what a
 task can act on: every interactive node and the landmarks that hold it, with prose, headings and
-static text dropped (read those with `mode: "markdown"`):
+static text dropped (read those with `mode: "markdown"`). A node Playwright marks `[cursor=pointer]`
+stays even when its role is not interactive — pages wire clicks onto plain `div`/`p` elements, and a
+modal `Close` is the usual one:
 
 ```yaml
 - banner [ref=e2]:
