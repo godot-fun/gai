@@ -54,9 +54,9 @@ func set_up(p_ui: AgentSettingWindow, parent: VBoxContainer, window: Window) -> 
 	max_context_images_spin.value = AgentSetting.get_max_context_images()
 	max_context_images_spin.value_changed.connect(on_max_context_images_changed)
 	context_image_parts[1].add_child(max_context_images_spin)
-	# The toggle and threshold share one 4-column row, so the switch and the field line up with the
-	# sound-notification row above.
-	var auto_compact_parts := ui.make_setting_row(parent, 4)
+	# The toggle and threshold share one 6-column row, so the switch, the threshold label and its
+	# field line up with the sound-notification row below.
+	var auto_compact_parts := ui.make_setting_row(parent, 6)
 	auto_compact_label = ui.make_label(I18n.t("agent.settings.auto_compact"))
 	auto_compact_label.tooltip_text = I18n.t("agent.settings.auto_compact_help")
 	auto_compact_parts[0].add_child(auto_compact_label)
