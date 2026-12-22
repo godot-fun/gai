@@ -108,6 +108,13 @@ test("observe supports markdown and screenshot modes", async () => {
     const screenshot = await observe("screenshot", screenshotPath, 6);
     assert.equal(screenshot.screenshotPath, screenshotPath);
     assert.ok((await stat(screenshotPath)).size > 0);
+
+    // The other views accept a screenshot path too, so their bubbles can carry a preview.
+    const previewPath = path.join(directory, "preview.png");
+    const elements = await observe("elements", previewPath, 6);
+    assert.equal(elements.screenshotPath, previewPath);
+    assert.ok(elements.snapshot.includes("[ref="));
+    assert.ok((await stat(previewPath)).size > 0);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

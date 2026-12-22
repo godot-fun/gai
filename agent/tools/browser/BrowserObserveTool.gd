@@ -10,7 +10,7 @@ const ARG_MODE := "mode"
 
 func _init() -> void:
 	name = NAME
-	description = "Read this agent session's current page without changing it. mode=elements (default) returns the page's actionable elements as indented YAML lines under the landmarks that hold them: role, name, state, the value of a filled field, and a [ref=e12] handle for browser_act. Static text, headings and paragraphs are left out. mode=markdown returns the readable text of the live page as Markdown, which is the way to read an article, docs, or a result list. mode=screenshot saves a screenshot and returns its path; use read_image only when layout, images, or canvas matter."
+	description = "Read this agent session's current page without changing it. mode=elements (default) returns the page's actionable elements as indented YAML lines under the landmarks that hold them: role, name, state, the value of a filled field, and a [ref=e12] handle for browser_act. Static text, headings and paragraphs are left out. mode=markdown returns the readable text of the live page as Markdown, which is the way to read an article, docs, or a result list. mode=screenshot returns only a screenshot of the visible page. Every mode also saves a screenshot and returns its path, which is also shown to the user; use read_image only when layout, images, or canvas matter."
 	pass
 
 # AgentTool-Interface-Implement-Start
@@ -26,7 +26,7 @@ func async_execute(session: AgentSession, args: Dictionary[String, Variant], can
 	var mode := BrowserStepHelper.normalize_mode(raw_mode)
 	if StringUtils.is_blank(mode):
 		return AgentToolResult.error(StringUtils.format("error: mode:[{}] is not supported allowed:[{}]", raw_mode, ", ".join(BrowserStepHelper.OBSERVE_MODES)))
-	var screenshot_path := create_screenshot_path() if mode == BrowserStepHelper.MODE_SCREENSHOT else StringUtils.EMPTY
-	var response := await WebServer.async_browser_observe(session.id, mode, screenshot_path, cancel_scope)
+	# Every view also captures the visible page, so UI bubbles always carry a preview.
+	var response := await WebServer.async_browser_observe(session.id, mode, create_screenshot_path(), cancel_scope)
 	return to_result(NAME, response, cancel_scope)
 # AgentTool-Interface-Implement-End

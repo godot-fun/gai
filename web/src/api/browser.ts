@@ -67,7 +67,8 @@ export class BrowserObserveApi implements ApiRoute {
   async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const body = requireObject(await readJsonBody(request));
     const mode = readObserveMode(body.mode);
-    const screenshotPath = mode === "screenshot" ? requireString(body.screenshotPath, "screenshotPath") : undefined;
+    // Only the screenshot view needs a path; the other views accept an optional one for their preview.
+    const screenshotPath = mode === "screenshot" ? requireString(body.screenshotPath, "screenshotPath") : optionalString(body.screenshotPath, "screenshotPath");
     validateScreenshotPath(screenshotPath);
     sendOk(response, await browserSessionManager.get(requireInteger(body.sessionId, "sessionId")).observe(mode, screenshotPath));
   }

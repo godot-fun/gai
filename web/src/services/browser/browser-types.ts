@@ -24,8 +24,9 @@ export interface BrowserResult {
   title: string;
   error: string;
   snapshot: string;
-  /** Readable Markdown of the live page; only a `markdown` step fills it. */
+  /** Readable Markdown of the live page; only a `markdown` observation fills it. */
   markdown: string;
+  /** Path of the captured screenshot, whenever the request supplied one. */
   screenshotPath: string;
   screenshotError: string;
 }
