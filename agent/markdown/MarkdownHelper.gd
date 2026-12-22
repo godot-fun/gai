@@ -44,7 +44,7 @@ const TABLE_V_SEPARATION := 0
 enum PathKind { AUTO, FILE, DIRECTORY }
 
 
-## Formats one local path for display in Markdown: images and video thumbnails render inline, other files
+## Formats one local path for display in Markdown: images render inline, other files
 ## are links (`[name](<path>)`), and a folder keeps both trailing slashes (`[name/](<path/>)`) — that is
 ## what makes [method FileColors.category_for_path] answer [constant FileColors.Category.FOLDER] for it and
 ## a click hand the path to the file manager instead of an editor tab.
@@ -64,7 +64,7 @@ static func format_path_as_markdown(path: String, path_kind: PathKind = PathKind
 	var file_name := normalized_path.get_file().replace("[", "(").replace("]", ")")
 	var link := StringUtils.format("[{}](<{}>)", file_name, normalized_path)
 	var extension := normalized_path.get_extension().to_lower()
-	if ImageHelper.EXTENSIONS.has(extension) or VideoHelper.is_video_path(normalized_path):
+	if ImageHelper.EXTENSIONS.has(extension):
 		return "!" + link
 	return link
 

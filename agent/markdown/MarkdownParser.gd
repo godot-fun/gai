@@ -734,6 +734,18 @@ static func replace_inline_match(match: RegExMatch, replacement: InlineReplaceme
 			var image_url := parse_link_destination(match.get_string(2))
 			if image_url.begins_with(COPY_CODE_PREFIX):
 				return protect(parts, escape_bbcode_literals(alt_text))
+			# Same chip as audio: `![name](clip.mp4)` is a file link, not an inline picture.
+			if VideoHelper.is_video_path(image_url):
+				var video_label := alt_text if StringUtils.is_not_blank(alt_text) else image_url.get_file()
+				var label := get_link_prefix(image_url) + inline_body(video_label, parts, result)
+				var destination := to_bbcode_option(image_url)
+				return protect(parts, StringUtils.format(
+						"[url href=\"{}\" tooltip=\"{}\"][color={}]{}[/color][/url]",
+						destination,
+						destination,
+						to_bbcode_color(Colors.info),
+						label
+				))
 			var url := escape_bbcode_literals(image_url)
 			result.images.append(MarkdownParseResult.MarkdownImage.new(alt_text, image_url))
 			return protect(parts, StringUtils.format("[img]{}[/img]", url))

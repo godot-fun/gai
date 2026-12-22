@@ -389,7 +389,7 @@ func dropped_file_markdown_test() -> void:
 	assert(MarkdownHelper.format_path_as_markdown(r"C:\My Files\notes.md") == "[notes.md](<C:/My Files/notes.md>)")
 	assert(MarkdownHelper.format_path_as_markdown(r"C:\My Files\voice.WAV") == "[voice.WAV](<C:/My Files/voice.WAV>)")
 	assert(MarkdownHelper.format_path_as_markdown(r"C:\My Files\photo.png") == "![photo.png](<C:/My Files/photo.png>)")
-	assert(MarkdownHelper.format_path_as_markdown(r"C:\My Files\demo.MP4") == "![demo.MP4](<C:/My Files/demo.MP4>)")
+	assert(MarkdownHelper.format_path_as_markdown(r"C:\My Files\demo.MP4") == "[demo.MP4](<C:/My Files/demo.MP4>)")
 	# A folder takes the same shape, with the trailing `/` on the label and on the destination that make
 	# the row and the click read as a folder.
 	assert(MarkdownHelper.format_path_as_markdown("C:/My Files/assets", MarkdownHelper.PathKind.DIRECTORY) == "[assets/](<C:/My Files/assets/>)")
@@ -523,8 +523,9 @@ func markdown_video_preview_test() -> void:
 	assert(VideoHelper.is_video_path("C:/clips/demo.WEBM"))
 	assert(VideoHelper.is_video_path("https://example.com/demo.mp4?token=1"))
 	assert(not VideoHelper.is_video_path("C:/clips/demo.png"))
-	var placeholder := MarkdownRender.VIDEO_PLACEHOLDER_TEXTURE
-	assert(placeholder.get_size() == Vector2(24, 24))
+	var video_bbcode := MarkdownParser.inline_to_bbcode("![GAI_零点二_电子05_4K.mp4](<D:/B站视频/10.GAI零点二/GAI_零点二_电子05_4K.mp4>)")
+	assert(Icons.icon("video") in video_bbcode and "GAI_零点二_电子05_4K.mp4" in video_bbcode)
+	assert("[img]D:/" not in video_bbcode)
 	pass
 
 

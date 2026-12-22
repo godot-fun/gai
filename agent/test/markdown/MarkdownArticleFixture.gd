@@ -116,7 +116,7 @@ The second matrix records the block-level coverage provided by this article. The
 | Horizontal rules | `---`, `* * *`, `___` | Sections 7 and conclusion | Full-width divider |
 | Local images | `![alt](res://path)` | Section 5 | Resource loading and scaling |
 | Remote images | `![alt](https://...)` | Section 5 | Download, cache, and replacement |
-| Local videos | `![alt](res://path.mp4)` | Section 5 | Video placeholder and clickable path |
+| Local videos | `[label](res://path.mp4)` | Section 5 | File link label and clickable path |
 | Local audio | `[label](res://path.wav)` | Section 5 | File link label and clickable path |
 | Local folders | `[label](res://folder)` | Section 5 | Folder character and clickable path |
 | Local files | `[label](res://path.gd)` | Section 5 | File character and clickable path |
@@ -153,11 +153,11 @@ The image below intentionally points to a missing remote file. It verifies the p
 
 ### Local Videos
 
-These two MP4 files verify that local videos render as video placeholders instead of being loaded as image textures. Clicking either placeholder should expose the original video path through the normal Markdown media link behavior.
+These two MP4 files verify that local videos render as clickable Markdown file links with readable labels.
 
-![Opening test video](res://.agents/skills/fixtures/video/opening.mp4)
+[Opening test video](res://.agents/skills/fixtures/video/opening.mp4)
 
-![Ending test video](res://.agents/skills/fixtures/video/ending.mp4)
+[Ending test video](res://.agents/skills/fixtures/video/ending.mp4)
 
 ### Local Audio
 
@@ -239,5 +239,5 @@ ___
 
 ## Conclusion
 
-The visual review passes when heading hierarchy, inline styles, lists, task boxes, code blocks, tables, links, Chinese text, all four local images, both local video placeholders, all three local audio links, the local folder and ordinary-file links, the remote image, scrolling, and text selection render correctly.
+The visual review passes when heading hierarchy, inline styles, lists, task boxes, code blocks, tables, links, Chinese text, all four local images, both local video links, all three local audio links, the local folder and ordinary-file links, the remote image, scrolling, and text selection render correctly.
 """
