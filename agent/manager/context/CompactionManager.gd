@@ -13,8 +13,8 @@ extends Object
 ## Compaction keeps the system context and the newest user rounds that fit
 ## [constant KEEP_TAIL_BUDGET_SHARE] of the auto-compact threshold verbatim while the summary replaces
 ## everything older. The tail is sized in tokens rather than in rounds because a single round of a long run
-## — one question and dozens of tool turns — is what usually fills a window: it is summarized whole while it
-## alone is over budget. Automatic compaction runs between turns of a long run once the last request reached
+## — one question and dozens of tool turns — may need to split at an assistant message.
+## Automatic compaction runs between turns of a long run once the last request reached
 ## [method AgentSetting.get_auto_compact_ratio] of the model context window.
 
 const ERROR_RUNNING := "running"
@@ -63,16 +63,21 @@ static func find_compaction_boundary(session: AgentSession) -> int:
 		return -1
 	var budget := int(ModelSetting.get_context_window(session.model) * AgentSetting.get_auto_compact_ratio() * KEEP_TAIL_BUDGET_SHARE)
 	var messages := session.messages
-	# Keep complete user rounds together.
+	# Prefer complete rounds. Only split the newest round, before an assistant and all its tool results.
 	var keep_start := messages.size()
+	var partial_start := messages.size()
 	var tokens := 0
 	for index in range(messages.size() - 1, -1, -1):
 		var message: ChatMessage = messages[index]
 		tokens += AgentSession.estimate_message_tokens(message)
+		if budget <= 0 or tokens > budget:
+			break
 		if message is UserChatMessage and not CompactionPrompt.is_compaction_message(message):
-			if budget <= 0 or tokens > budget:
-				break
 			keep_start = index
+		elif message is AssistantChatMessage:
+			partial_start = index
+	if keep_start == messages.size():
+		keep_start = partial_start
 
 	# Skip system context and previous summaries.
 	for index in keep_start:

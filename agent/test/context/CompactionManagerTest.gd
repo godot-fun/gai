@@ -288,8 +288,22 @@ static func kept_tail_budget_drops_whole_rounds_test() -> void:
 	pass
 
 
-## One long run — a single user round with many tool turns — is compactable: the round is summarized whole,
-## and the same run compacts again once it fills the window a second time.
+static func split_only_oversized_latest_round_test() -> void:
+	var messages: Array[ChatMessage] = [
+		ChatMessage.user("old"),
+		ChatMessage.assistant("old answer"),
+		ChatMessage.user("new"),
+		ChatMessage.assistant_tool_calls([read_tool_call("a"), read_tool_call("b")]),
+		ChatMessage.tool_result("a", "x".repeat(4_000)),
+		ChatMessage.tool_result("b", "done"),
+		ChatMessage.assistant_tool_calls([read_tool_call("c")]),
+		ChatMessage.tool_result("c", "done"),
+	]
+	assert(boundary_for_budget(messages, 100) == 6)
+	pass
+
+
+## A long run keeps recent tool turns and can compact again without another user message.
 static func auto_compact_compacts_a_single_long_round_test() -> void:
 	var original_enabled := AgentSetting.get_auto_compact_enabled()
 	var original_ratio := AgentSetting.get_auto_compact_ratio()
@@ -309,9 +323,10 @@ static func auto_compact_compacts_a_single_long_round_test() -> void:
 	session.usage.prompt_tokens = ModelSetting.get_context_window(session.model)
 	assert(CompactionManager.should_auto_compact(session))
 	CompactionManager.apply_summary(session, "summary")
-	# The round alone is over the tail budget, so the summary stands in for all of it.
-	assert(session.messages.size() == 1)
+	assert(session.messages.size() == 3)
 	assert(CompactionPrompt.is_compaction_message(session.messages[0]))
+	assert((session.messages[1] as AssistantChatMessage).tool_calls[0].id == "call-2")
+	assert((session.messages[2] as ToolResultChatMessage).tool_call_id == "call-2")
 	# The compaction reset the usage, so the run goes on until the window fills again — and then compacts again.
 	assert(not CompactionManager.should_auto_compact(session))
 	session.messages.append(ChatMessage.assistant_tool_calls([read_tool_call("call-3")]))
