@@ -81,8 +81,9 @@ float occupancy(vec2 screen) {
 	return paper_coverage(textureLod(page, screen, 3.0).rgb);
 }
 
-// The artist's titles are four columns on one square sheet, read from
-// left to right in season order. Each character finishes before the next one.
+// Each title atlas contains four vertical inscriptions, read left to right.
+// Each character finishes before the next one.
+uniform int title_column = 0;
 vec4 inscription(vec4 paint, vec2 uv, float fibre, float age, vec2 corner, vec2 span) {
 	float unit = min(extent.x * 1.27, extent.y);
 	if (unit < 260.0 || age < 0.0) {
@@ -104,7 +105,7 @@ vec4 inscription(vec4 paint, vec2 uv, float fibre, float age, vec2 corner, vec2 
 		return paint;
 	}
 	if (pos.y <= 4.0 && abs(pos.x) < 0.485) {
-		vec2 glyph = vec2(float(season % 4) + 0.5 + pos.x, pos.y) / 4.0;
+		vec2 glyph = vec2(float(title_column) + 0.5 + pos.x, pos.y) / 4.0;
 		float lod = max(0.0, log2(float(textureSize(titles, 0).y) / (4.0 * width)) - 0.55);
 		float ink = load_ink(titles, glyph, lod);
 		float reveal = age >= 1.38 ? 1.0 : hand(pos, age, fibre);

@@ -14,6 +14,8 @@ const NEAR := 0.1
 const FAR := 100.0
 ## Frame the compact mercury body closer than the wide orbital system.
 const FIT_RADIUS := 2.23
+## Accommodate the elongated tips at the apex without pulsing the zoom.
+const MERCURY_FIT_RADIUS := 1.95
 ## One screen pixel of drag, in radians. One window width is roughly a half turn.
 const DRAG_RADIANS_X := 0.0009
 const DRAG_RADIANS_Y := 0.0007
@@ -106,7 +108,8 @@ func update(camera: Camera3D, engine: LiquidFrequencyEngine, delta: float, view_
 
 	var aspect := view_size.x / maxf(1.0, view_size.y)
 	var tan_h := tan(deg_to_rad(camera.fov) * 0.5)
-	var radius := FIT_RADIUS - 0.36 * engine.mode_w[LiquidFrequencyEngine.MODE_MERCURY_OCEAN] + 0.26 * engine.mode_w[LiquidFrequencyEngine.MODE_SINGULARITY]
+	var radius := lerpf(FIT_RADIUS, MERCURY_FIT_RADIUS, engine.mode_w[LiquidFrequencyEngine.MODE_MERCURY_OCEAN])
+	radius += 0.26 * engine.mode_w[LiquidFrequencyEngine.MODE_SINGULARITY]
 	var fit_distance := radius * zoom / (tan_h * minf(aspect, 1.0))
 	pull += (c.explode * (1.0 - c.gather * 0.7) - pull) * approach(1.2, dt)
 	fit_distance *= 1.0 - 0.12 * c.charge + 0.12 * c.flash + 0.32 * pull

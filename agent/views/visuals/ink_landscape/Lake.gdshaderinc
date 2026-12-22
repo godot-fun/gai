@@ -51,6 +51,7 @@ vec4 lake(vec4 ground, vec2 p, float aspect, vec2 bank_uv, vec2 tree, float t, f
 	float chop = noise(wave * vec2(1.4, 2.6) + vec2(flow * 0.27, -flow * 0.3));
 	float gust = breeze(p);
 	vec2 slope = vec2(swell - 0.50, crest + 0.35 * chop - 0.675) * (0.76 + 0.61 * gust);
+	slope = eddies(p, aspect, slope);
 	float facets = smoothstep(0.18, 0.74, chop + 0.40 * slope.y);
 	float reflection = 0.0;
 	if (season != LOTUS && (season != WINTER || night)) {
@@ -75,6 +76,24 @@ vec4 lake(vec4 ground, vec2 p, float aspect, vec2 bank_uv, vec2 tree, float t, f
 	water *= smoothstep(shoreline, shoreline + 0.016, p.y);
 	float dist = abs((p.x - sun.x) * aspect + 0.026 * slope.x + 0.052 * depth * slope.y);
 	float path = 1.0 - smoothstep(0.0, 0.038 + depth * 0.114, dist);
+	float moon_brightness = night ? 0.043 + 0.957 * sqrt(max(0.0, 0.5 - 0.5 * terminator())) : 1.0;
+	float reach = moon_brightness * eclipse();
+	if (season == MOON_RIVER) {
+		float rise = smoothstep(2.65, 25.5, page_time);
+		reach *= 1.0 - smoothstep(0.013 + 0.331 * rise, 0.092 + rise * 0.34, p.y - far_bank);
+		reach *= smoothstep(-0.044, 0.176, far_bank - sun.y);
+	}
+	if (vision == STARS && night) {
+		vec2 ray = vec2(p.x + 0.017 * slope.x, 0.603 - 1.92 * (p.y - far_bank) + 0.051 * slope.y);
+		float glitter = (0.144 + 0.803 * smoothstep(0.40, 0.69, crest)) * smoothstep(0.018, 0.064, p.y - far_bank);
+		ground = milky_way(ground, ray, water * glitter, true);
+	}
+	if (season == LOTUS) {
+		ground = riverbed(ground, p, aspect, depth, slope, water, fibre);
+	}
+	if (season == LOTUS || season == MOON_RIVER) {
+		ground = broken_moon(ground, p, aspect, slope, reach, chop, water);
+	}
 	float glint = smoothstep(0.55, 0.81, chop) * smoothstep(0.43, 0.68, crest);
 	if (night && (season == LOTUS || season == MOON_RIVER || season == AUTUMN)) {
 		// Successively wider strips of broken light on the faces turned
@@ -85,10 +104,10 @@ vec4 lake(vec4 ground, vec2 p, float aspect, vec2 bank_uv, vec2 tree, float t, f
 		float shard = noise(wave * vec2(1.08, 2.96) + current * 0.16);
 		float gleam = smoothstep(0.46, 0.84, shard + 0.42 * slope.y);
 		float silver = beam * (0.059 + gleam * (0.31 + 0.43 * gust)) * (0.57 + 0.43 * chop);
-		ground = glaze(ground, MOON, silver * water * skylight());
+		ground = glaze(ground, MOON, silver * water * skylight() * reach);
 	}
 	float sun_strength = orb_strength() * (season == WINTER ? 0.50 : 1.0);
-	sun_strength *= night ? 0.71 - 0.29 * terminator() : 1.0;
+	sun_strength *= reach;
 	vec3 path_light = night ? MOON : CINNABAR;
 	if (season == LOTUS || season == MOON_RIVER) {
 		path_light = night ? vec3(0.87, 0.97, 0.94) : vec3(0.28, 0.543, 0.545);
@@ -104,6 +123,6 @@ vec4 lake(vec4 ground, vec2 p, float aspect, vec2 bank_uv, vec2 tree, float t, f
 	float ripple = smoothstep(0.57, 0.72, crest) * smoothstep(0.54, 0.74, chop);
 	float fizz = smoothstep(0.47, 0.79, patches) * ripple * (0.63 + 0.37 * fibre);
 	float circles = rings(season == AUTUMN ? vec2(1.0 - p.x, p.y) : p, aspect, swell) * (0.52 + 0.48 * chop);
-	float quiet = season == WINTER ? 0.21 : 0.80 + 0.38 * gust;
+	float quiet = season == WINTER ? 0.21 * (1.0 - airflow.y) : 0.80 + 0.38 * gust;
 	return glaze(ground, tint, water * (quiet * (0.026 * patches + 0.37 * fizz) + 0.57 * circles));
 }

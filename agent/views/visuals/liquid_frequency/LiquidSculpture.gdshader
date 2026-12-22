@@ -69,7 +69,7 @@ vec3 surface_current(vec3 p, vec3 n, float pixel) {
 			float width = 0.155 + 0.17 * age;
 			float wave = sin(27.0 * travel - 8.0 * travel * travel) * lf_gauss(travel + 0.11, width);
 			float energy = smoothstep(0.0, 0.095, age) * exp(-age * 2.65) * (0.075 + 0.092 * impact);
-			energy *= 1.0 - smoothstep(0.85, 1.65, age);
+			energy *= u_wave_strengths[i] * (1.0 - smoothstep(0.85, 1.65, age));
 			g += delta / max(dist, 0.02) * (wave * energy * u_mode_w.y * bath);
 		}
 	}

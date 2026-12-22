@@ -2,15 +2,53 @@ extends ColorRect
 
 ## A leaf of the handscroll. The layouts are specified in painted coordinates.
 ## Figures and weather use the same placements as the fragment shader.
-enum { SPRING, SUMMER, AUTUMN, WINTER, BAMBOO, LOTUS, PLUM, TEMPLE, MOON_RIVER, DESERT, SHU, JADE }
+enum {
+	SPRING, SUMMER, AUTUMN, WINTER, BAMBOO, LOTUS, PLUM, TEMPLE, MOON_RIVER, DESERT, SHU, JADE,
+	STUDY, HOME, REEDS, ORCHID, HARBOR, ISLE,
+}
+enum Vision { NONE, KUN, DEER, STARS, DRAGON }
+enum Passage { MIST, PETAL, MIRROR, FROST, BRANCH, CLOUD, SUNSET, SMOKE, RINSE, MOON }
+
+# Key bindings follow the original twelve, then the six new paintings.
+# The recitals follow two different paths through the very same collection.
+const PILGRIM := [
+	SPRING, SUMMER, AUTUMN, WINTER, BAMBOO, STUDY, ORCHID, LOTUS, PLUM,
+	TEMPLE, SHU, ISLE, MOON_RIVER, REEDS, HARBOR, HOME, DESERT, JADE,
+]
+const RHYME := [
+	SPRING, LOTUS, WINTER, PLUM, TEMPLE, SHU, BAMBOO, STUDY, HOME,
+	ISLE, ORCHID, SUMMER, MOON_RIVER, REEDS, HARBOR, AUTUMN, DESERT, JADE,
+]
+
+# A study of each solar term can be opened directly from the viewer.
+const OBSERVATIONS := [
+	SPRING, STUDY, SPRING, ORCHID, SPRING, BAMBOO,
+	LOTUS, SUMMER, SUMMER, SUMMER, LOTUS, LOTUS,
+	AUTUMN, REEDS, REEDS, MOON_RIVER, REEDS, AUTUMN,
+	HOME, PLUM, HOME, WINTER, WINTER, PLUM,
+]
 
 const SECONDS := 36.0
+const STREAM := [
+	Vector2(0.797, 0.431), Vector2(0.777, 0.446), Vector2(0.749, 0.471), Vector2(0.791, 0.506),
+	Vector2(0.735, 0.532), Vector2(0.633, 0.557), Vector2(0.587, 0.595), Vector2(0.644, 0.644),
+	Vector2(0.538, 0.701), Vector2(0.464, 0.757), Vector2(0.571, 0.819), Vector2(0.721, 0.913),
+	Vector2(0.684, 0.966), Vector2(0.608, 1.016),
+]
 const SCROLL := preload("Scroll.gdshader")
+const Almanac := preload("Almanac.gd")
+const Voyage := preload("Voyage.gd")
 const Breeze := preload("Breeze.gd")
 const Lettering := preload("Lettering.gd")
 const FOLDER := "res://agent/views/visuals/ink_landscape/"
 const CHANNELS := [&"ranges", &"shore", &"bough", &"titles"]
-const NAMES := ["杏花春雨", "松風飛瀑", "霜林晚渡", "寒江獨釣", "竹林聽雨", "荷塘月色", "孤山梅影", "深山古寺", "春江花月", "大漠孤煙", "蜀道行旅", "萬里江山"]
+const NAMES := [
+	"杏花春雨", "松風飛瀑", "霜林晚渡", "寒江獨釣", "竹林聽雨", "荷塘月色", "孤山梅影", "深山古寺", "春江花月",
+	"大漠孤煙", "蜀道行旅", "萬里江山", "夜雨西窗", "雪夜歸人", "蘆汀宿雁", "曲水流觴", "漁火滿江", "雲海仙山",
+]
+# The last sheet contains the other three visions and the rice terraces.
+const VISIONS := ["", "鯤遊雲海", "白鹿飲泉", "星河入夢", "臥龍出岫"]
+const HARVEST_TITLE := "芒種水田"
 const PLATES := [
 	["Hills.png", "WillowBridge.webp", "Apricot.webp", "Titles.png"],
 	["Ranges.png", "Cliff.png", "Pine.png", "Titles.png"],
@@ -24,6 +62,12 @@ const PLATES := [
 	["Dunes.webp", "Dunes.webp", "Dunes.webp", "RoadTitles.png"],
 	["Ranges.png", "PlankRoad.webp", "PlankRoad.webp", "RoadTitles.png"],
 	["Ranges.png", "JadeRange.webp", "JadeRange.webp", "RoadTitles.png"],
+	["Hills.png", "Study.webp", "Plantain.webp", "EveningTitles.png"],
+	["SnowRidge.png", "Gate.webp", "Pine.png", "EveningTitles.png"],
+	["Hills.png", "Reeds.webp", "Reeds.webp", "EveningTitles.png"],
+	["Hills.png", "Orchid.webp", "Peach.webp", "EveningTitles.png"],
+	["Hills.png", "Harbor.webp", "Reeds.webp", "OceanTitles.png"],
+	["Ranges.png", "Isle.webp", "Pine.png", "OceanTitles.png"],
 ]
 
 # Registration marks on the original paintings. The shader samples the
@@ -32,25 +76,45 @@ const SHORE_ANCHOR: Array[Vector2] = [
 	Vector2(0.976, 0.744), Vector2(0.923, 0.924), Vector2(0.91, 0.928), Vector2(0.989, 0.844),
 	Vector2(1.0, 0.942), Vector2(1.0, 0.92), Vector2(0.989, 0.844), Vector2(0.995, 0.99),
 	Vector2(0.91, 0.928), Vector2(1.0, 1.0), Vector2(0.989, 0.991), Vector2(1.0, 0.835),
+	Vector2.ONE, Vector2.ONE, Vector2(0.0, 0.88), Vector2.ONE, Vector2(0.0, 0.778), Vector2(0.42, 0.0),
 ]
-const SHORE_LINE := [0.735, 0.785, 0.752, 0.783, 0.916, 0.624, 0.76, 1.0, 0.691, 1.0, 1.0, 0.759]
-const BOUGH_FOOT := [0.905, 0.891, 0.91, 0.91, 0.916, 0.917, 1.0, 0.891, 1.0, 1.0, 0.891, 0.891]
+const SHORE_LINE := [0.735, 0.785, 0.752, 0.783, 0.916, 0.624, 0.76, 1.0, 0.691, 1.0, 1.0, 0.759,
+	1.0, 1.0, 0.815, 1.0, 0.681, 1.0]
+const BOUGH_FOOT := [0.905, 0.891, 0.91, 0.91, 0.916, 0.917, 1.0, 0.891, 1.0, 1.0, 0.891, 0.891,
+	1.0, 0.891, 0.889, 1.0, 0.883, 0.891]
 const SUN: Array[Vector2] = [
 	Vector2(0.432, 0.258), Vector2(0.347, 0.226), Vector2(0.412, 0.303), Vector2(0.54, 0.238),
 	Vector2(0.542, 0.255), Vector2(0.664, 0.286), Vector2(0.312, 0.363), Vector2(0.301, 0.315),
 	Vector2(0.592, 0.347), Vector2(0.31, 0.381), Vector2(0.389, 0.184), Vector2(0.64, 0.229),
+	Vector2(0.361, 0.304), Vector2(0.276, 0.298), Vector2(0.663, 0.448),
+	Vector2(0.36, 0.196), Vector2(0.641, 0.277), Vector2(0.277, 0.332),
 ]
-const RADIUS := [0.036, 0.039, 0.065, 0.042, 0.041, 0.076, 0.06, 0.053, 0.086, 0.069, 0.039, 0.043]
+const RADIUS := [0.036, 0.039, 0.065, 0.042, 0.041, 0.076, 0.06, 0.053, 0.086, 0.069, 0.039, 0.043,
+	0.059, 0.054, 0.087, 0.051, 0.069, 0.072]
 const TITLE: Array[Vector2] = [
 	Vector2(0.066, 0.071), Vector2(0.527, 0.083), Vector2(0.331, 0.092), Vector2(0.901, 0.083),
 	Vector2(0.521, 0.079), Vector2(0.892, 0.101), Vector2(0.073, 0.106), Vector2(0.092, 0.092),
 	Vector2(0.89, 0.074), Vector2(0.536, 0.082), Vector2(0.105, 0.068), Vector2(0.799, 0.073),
+	Vector2(0.845, 0.092), Vector2(0.068, 0.082), Vector2(0.901, 0.115),
+	Vector2(0.286, 0.06), Vector2(0.887, 0.085), Vector2(0.088, 0.083),
 ]
 
 # x/y describe the direction in which the incoming ink spreads. For the
 # circular moon washes z/w carry the centre, in normalized screen space.
 var seam := Vector4(-1.0, 0.0, 0.0, 0.0)
 var wash := ShaderMaterial.new()
+var panorama: Voyage
+var almanac := Almanac.new()
+var vision := Vision.NONE
+var transition := Passage.MIST
+var sweep := -20.0
+var quiet := 0.0
+var stillness := 0.0
+var window_uv := Vector3.ZERO
+var moon_pool := Vector2.ZERO
+var strike := -99.0
+var occlusion := 0.0
+var clearing := 0.0
 var age := 0.0
 var day_length := SECONDS
 var season := SUMMER
@@ -76,10 +140,40 @@ func _init() -> void:
 	pass
 
 
-static func load_plates(index: int) -> Array[Texture2D]:
+static func name_for(index: int, apparition: Vision, term: int, voyage: bool) -> String:
+	if voyage:
+		return Voyage.TITLE
+	if apparition != Vision.NONE:
+		return VISIONS[apparition]
+	return HARVEST_TITLE if index == SUMMER and term == Almanac.GRAIN_IN_EAR else NAMES[index]
+
+
+## The glyphs and the animated stroke paths must refer to the same title.
+static func title_column(index: int, apparition: Vision, term: int, voyage: bool) -> int:
+	if voyage:
+		return 2
+	if apparition == Vision.KUN or (index == SUMMER and term == Almanac.GRAIN_IN_EAR):
+		return 3
+	return apparition - Vision.DEER if apparition >= Vision.DEER else index % 4
+
+
+static func load_plates(index: int, apparition: Vision = Vision.NONE, term: int = -1, voyage: bool = false) -> Array[Texture2D]:
 	var plates: Array[Texture2D] = []
-	for file: String in PLATES[index]:
-		var slot: int = PLATES[index].find(file)
+	var files: Array = PLATES[index].duplicate()
+	if voyage:
+		files = ["Ranges.png", Voyage.STATIONS[0], "Pine.png", "OceanTitles.png", Voyage.STATIONS[1], "Reeds.webp"]
+	elif apparition == Vision.KUN:
+		files[3] = "OceanTitles.png"
+	elif apparition >= Vision.DEER or (index == SUMMER and term == Almanac.GRAIN_IN_EAR):
+		files[3] = "DreamTitles.png"
+	if apparition == Vision.DEER:
+		files.append("Pine.png")
+	if index == ISLE and apparition == Vision.DRAGON:
+		files[1] = "SleepingRidge.webp"
+	if index == SUMMER and term in [Almanac.GRAIN_BUDS, Almanac.GRAIN_IN_EAR]:
+		files[0] = "Terraces.webp"
+	for file: String in files:
+		var slot := files.find(file)
 		if slot < plates.size():
 			plates.append(plates[slot])
 			continue
@@ -90,15 +184,70 @@ static func load_plates(index: int) -> Array[Texture2D]:
 	return plates
 
 
+static func duration(index: int) -> float:
+	match index:
+		SPRING, BAMBOO, STUDY:
+			return 60.0
+		MOON_RIVER:
+			return 96.0
+		HARBOR, ISLE, HOME:
+			return 48.0
+	return SECONDS
+
+
+static func passage_for(previous: int, incoming: int) -> Passage:
+	if previous == SPRING and incoming == LOTUS:
+		return Passage.PETAL
+	if (previous == AUTUMN or previous == LOTUS) and incoming == WINTER:
+		return Passage.MIRROR
+	if previous == WINTER and incoming == PLUM:
+		return Passage.FROST
+	if previous == PLUM and incoming == TEMPLE:
+		return Passage.BRANCH
+	if previous == TEMPLE and incoming == SHU:
+		return Passage.CLOUD
+	if previous == AUTUMN and incoming == DESERT:
+		return Passage.SUNSET
+	if previous == DESERT and incoming == JADE:
+		return Passage.SMOKE
+	if previous == JADE and incoming == SPRING:
+		return Passage.RINSE
+	if incoming in [LOTUS, MOON_RIVER]:
+		return Passage.MOON
+	return Passage.MIST
+
+
+func update_almanac() -> void:
+	wash.set_shader_parameter("term", almanac.term)
+	wash.set_shader_parameter("climate", almanac.climate)
+	wash.set_shader_parameter("phase", almanac.phase)
+	wash.set_shader_parameter("vision", vision)
+	pass
+
+
+func heading() -> String:
+	return name_for(season, vision, almanac.term, panorama != null)
+
+
 func paint(index: int, plates: Array[Texture2D]) -> void:
 	season = index
 	for i in range(CHANNELS.size()):
 		wash.set_shader_parameter(CHANNELS[i], plates[i])
 	wash.set_shader_parameter("season", season)
-	wash.set_shader_parameter("pen", Lettering.paths(NAMES[season]))
+	if vision == Vision.DEER and plates.size() > CHANNELS.size():
+		wash.set_shader_parameter("grove", plates[CHANNELS.size()])
+	if season == ORCHID:
+		wash.set_shader_parameter("stream", PackedVector2Array(STREAM))
+	wash.set_shader_parameter("title_column", title_column(season, vision, almanac.term, panorama != null))
+	wash.set_shader_parameter("pen", Lettering.paths(heading()))
+	wash.set_shader_parameter("voyage", panorama != null)
+	if panorama != null:
+		panorama.start(plates)
+		wash.set_shader_parameter("next_tree", plates[5])
 	wash.set_shader_parameter("shore_line", SHORE_LINE[season])
 	wash.set_shader_parameter("shore_foot", SHORE_ANCHOR[season].y)
 	wash.set_shader_parameter("bough_foot", BOUGH_FOOT[season])
+	update_almanac()
 	palette()
 	fit(size)
 	visible = true
@@ -107,6 +256,8 @@ func paint(index: int, plates: Array[Texture2D]) -> void:
 
 ## Both sheets must evaluate the very same edge, including after a resize.
 func choose_seam(previous: int) -> Vector4:
+	if season == LOTUS and previous == SPRING:
+		return Vector4(0.0, 0.0, 0.374, 0.864)
 	if season == WINTER or season == PLUM:
 		return Vector4(-0.21, 0.79, 0.0, 0.0)
 	elif previous == WINTER or previous == PLUM:
@@ -120,7 +271,9 @@ func choose_seam(previous: int) -> Vector4:
 	return Vector4(-1.0, 0.0, 0.0, 0.0)
 
 
-func set_seam(value: Vector4) -> void:
+func set_seam(value: Vector4, mode: Passage = Passage.MIST) -> void:
+	transition = mode
+	wash.set_shader_parameter("passage_kind", mode)
 	seam = value
 	wash.set_shader_parameter("seam", seam)
 	pass
@@ -134,8 +287,35 @@ func distance_across(point: Vector2, aspect: float) -> float:
 		var bound := center.max(Vector2.ONE - center)
 		var scale_by := Vector2(aspect, 1.0)
 		return ((point - center) * scale_by).length() / (bound * scale_by).length()
+	match transition:
+		Passage.MIRROR:
+			return 1.0 - point.y
+		Passage.FROST:
+			return 1.0 - point.y + 0.12 * (point.x - 0.5)
+		Passage.BRANCH:
+			return 1.0 - point.x + 0.09 * sin(point.y * 7.1 + 0.3)
+		Passage.CLOUD:
+			return 1.0 - point.y + 0.083 * sin(point.x * 6.4)
+		Passage.SUNSET:
+			return 0.72 * point.x + 0.28 * point.y
+		Passage.SMOKE:
+			return absf(point.x - 0.763) / 0.763 + (point.y - 0.4) * 0.11
+		Passage.RINSE:
+			return 0.25 * point.x + 0.75 * point.y
 	var axis := Vector2(seam.x, seam.y)
 	return axis.dot(point) - minf(0.0, axis.x) - minf(0.0, axis.y)
+
+
+func passage_front(progress: float) -> float:
+	if transition == Passage.MIRROR:
+		return smoothstep(0.37, 1.0, progress)
+	if transition == Passage.PETAL:
+		return smoothstep(0.24, 0.97, progress)
+	return progress
+
+
+static func ferry_course(travel: float) -> Vector2:
+	return Vector2(0.582 - 0.263 * travel, 0.834 - 0.041 * travel)
 
 
 func palette() -> void:
@@ -160,21 +340,68 @@ func place_orb() -> void:
 		offset = weather.x * 0.022 - 0.040 * weather.y
 	elif season == LOTUS or season == MOON_RIVER:
 		offset *= 0.28
+	if season == SUMMER and almanac.term == Almanac.SUMMER_SOLSTICE:
+		offset -= 0.076
+	if season == MOON_RIVER:
+		var rise := smoothstep(0.08, 0.72, time_of_day() / SECONDS)
+		offset = (river - noon.y + sun_radius * 0.84) * (1.0 - rise) - 0.096 * rise
 	sun = noon + Vector2(0.0, offset)
+	if panorama != null:
+		var progress := clampf(age / day_length, 0.0, 1.0)
+		sun = Vector2(0.729 - 0.427 * progress, 0.335 - 0.152 * sin(PI * progress) + 0.038 * progress)
 	wash.set_shader_parameter("sun", sun)
 	pass
 
 
 func read_air(wind: float) -> void:
 	clock = wind + 3.72 * variant
-	weather = Breeze.weather(time_of_day(), variant * 6.5)
-	breeze = Breeze.at(clock, Vector2(0.5, 0.67))
+	var t := time_of_day()
+	weather = Breeze.weather(t, variant * 2.8)
+	weather.z *= lerpf(0.72, 1.13, almanac.climate.y)
+	weather.z = minf(weather.z, 1.0)
+	if almanac.term == Almanac.CLEAR_BRIGHT and season == SPRING:
+		weather.z = minf(1.0, weather.z * 1.34)
+	quiet = 0.0
+	stillness = 0.0
+	sweep = -20.0
+	clearing = 0.0
+	occlusion = 0.0
+	if season in [SPRING, AUTUMN, BAMBOO, STUDY, REEDS]:
+		sweep = t - 11.3 - 0.87 * variant
+	if season in [SPRING, BAMBOO, STUDY]:
+		clearing = smoothstep(14.5, 22.7, t)
+		weather.z = (0.15 + 0.85 * weather.z) * (1.0 - clearing)
+	elif season == WINTER:
+		quiet = smoothstep(8.4, 11.0, t) * (1.0 - smoothstep(18.5, 22.0, t))
+		# Integrate the easing curves, so the clouds and boat slow to rest
+		# together and resume from the exact position where they stopped.
+		stillness = (held_time(t, 8.4, 11.0) - held_time(t, 18.5, 22.0)) * day_length / SECONDS
+		clock -= stillness
+	elif season == SHU or season == ISLE:
+		occlusion = smoothstep(8.0, 14.9, t) * (1.0 - smoothstep(17.0, 23.2, t))
+	breeze = gust(Vector2(0.5, 0.67))
+	wash.set_shader_parameter("airflow", Vector4(sweep, quiet, occlusion, clearing))
 	place_orb()
+	if season in [MOON_RIVER, LOTUS]:
+		moon_pool = Vector2(sun.x, 0.87 if season == MOON_RIVER else 0.762)
+		strike = (t - (16.17 if season == MOON_RIVER else 13.47)) * day_length / SECONDS
+		wash.set_shader_parameter("moon_pool", Vector3(moon_pool.x, moon_pool.y, strike))
+	if panorama != null:
+		panorama.frame(wash, age / day_length, maxf(0.1, size.x / maxf(1.0, size.y)))
+	wash.set_shader_parameter("seconds", age)
 	wash.set_shader_parameter("wind", clock)
 	wash.set_shader_parameter("weather", weather)
 	wash.set_shader_parameter("page_time", time_of_day())
 	pass
 
+
+static func held_time(t: float, a: float, b: float) -> float:
+	var u := clampf((t - a) / (b - a), 0.0, 1.0)
+	return (b - a) * u * u * u * (1.0 - 0.5 * u) + maxf(0.0, t - b)
+
+
+func gust(uv: Vector2) -> float:
+	return Breeze.at(clock, uv, sweep, quiet)
 
 func fit(canvas: Vector2) -> void:
 	var extent := canvas.max(Vector2.ONE)
@@ -284,6 +511,74 @@ func fit(canvas: Vector2) -> void:
 			shore_start.x = shore_size.x
 			title.x += 0.094 * (1.0 - wide)
 			sun.y -= 0.087 * (1.0 - wide)
+		STUDY:
+			river = 0.61
+			far_height = 0.48
+			shore_size.y = lerpf(0.406, 0.756, wide)
+			shore_size.x = minf(1.123, 1.5 * shore_size.y / aspect)
+			var center := Vector2(0.474, 0.334).lerp(Vector2(0.302, 0.409), smoothstep(0.62, 1.62, aspect))
+			var radius := minf(0.344, 0.323 * aspect)
+			window_uv = Vector3(center.x, center.y, radius)
+			wash.set_shader_parameter("window_uv", window_uv)
+			bough_size = Vector2(1.23 * radius / aspect, 2.08 * radius)
+			bough_start = center - Vector2(1.237 * radius / aspect, 0.937 * radius)
+			title.x = lerpf(0.856, 0.899, wide) - 0.127 * smoothstep(2.19, 3.3, aspect)
+		HOME:
+			river = 1.0
+			far_height = 0.801
+			shore_size = Vector2(clampf(1.49 / aspect, 0.48, 1.441), minf(1.0, 1.02 * aspect))
+			shore_start.x += 0.19 * portrait
+			bough_size = Vector2(clampf(0.41 / aspect, 0.12, 0.41), minf(0.314, aspect * 0.32))
+			bough_start.y = 1.055 - bough_size.y * BOUGH_FOOT[season]
+			sun.x -= 0.058 * portrait
+			sun.y -= 0.06 * portrait
+		REEDS:
+			river = 0.684
+			near_line = 0.948
+			far_height = 0.352
+			shore_size.x = clampf(1.27 / aspect, 0.396, 1.069)
+			shore_size.y = clampf(0.505 * shore_size.x * aspect, 0.375, 0.708)
+			shore_start.x = 0.0
+			bough_size = Vector2(0.52, 0.54)
+		ORCHID:
+			river = 1.0
+			far_height = 0.435
+			var gallery := smoothstep(1.89, 3.06, aspect)
+			shore_size.x = clampf((1.782 + 0.239 * gallery) / aspect, 0.537, 1.659)
+			shore_size.y = minf(1.0, 0.574 * aspect * shore_size.x)
+			shore_start.x = 1.0 + maxf(0.0, shore_size.x - 1.0) * 0.397
+			bough_size = Vector2(0.741 / aspect, 0.574)
+			bough_start = Vector2(-0.022, -0.017)
+			title.x = lerpf(0.163, 0.29, wide)
+			sun.x = lerpf(0.56, 0.407, wide) + 0.21 * gallery
+			sun.y = lerpf(0.305, 0.166, wide)
+		HARBOR:
+			river = 0.639
+			far_height = 0.562
+			shore_size.x = clampf(1.795 / aspect, 1.0, 2.055)
+			shore_size.y = minf(0.758, shore_size.x * aspect * 0.394)
+			shore_start.x = -0.187 * (shore_size.x - 1.0)
+			sun.x += portrait * 0.047
+			title.x = lerpf(0.129, 0.886, wide)
+		ISLE:
+			river = 1.0
+			far_height = 0.91
+			shore_size.y = lerpf(0.78, 1.03, wide)
+			shore_size.x = minf(1.57, shore_size.y / aspect)
+			shore_start = Vector2(lerpf(0.538, 0.657, wide), lerpf(0.18, 0.036, wide))
+			bough_size = Vector2(clampf(0.674 / aspect, 0.165, 0.46), minf(0.395, aspect * 0.35))
+			bough_start.y = 1.071 - bough_size.y * BOUGH_FOOT[season]
+			sun.y = lerpf(0.178, 0.332, wide)
+			if vision == Vision.DRAGON:
+				shore_size = Vector2(clampf(2.32 / aspect, 1.0, 2.14), minf(0.86, 0.427 * aspect * maxf(1.0, 2.14 * portrait) + 0.076))
+				shore_start = Vector2(0.583, 0.39 - shore_size.y * 0.27)
+				anchor.x = 0.535
+	if panorama != null:
+		river = Voyage.HORIZON - 0.051
+		far_height = 0.633
+		sun_radius = 0.062 * minf(1.0, aspect * 1.34)
+		title = Vector2(0.088, 0.073)
+		wash.set_shader_parameter("shore_line", Voyage.HORIZON)
 	if season <= WINTER and season != AUTUMN:
 		bough_start.y = near_line - bough_size.y * BOUGH_FOOT[season]
 	bank = Rect2(shore_start - anchor * shore_size, shore_size)

@@ -27,10 +27,12 @@ func _draw() -> void:
 	fur = Color("cb9262") if night else Color("82452a")
 	trim = Color("f2d5a6") if night else Color("f2c390")
 	rust = Color("da6836") if night else Color("9b3416")
-	var lead := 0.409 + time * 0.0127
-	var size := unit * 1.24 * (1.0 - 0.23 * clampf(time / InkPage.SECONDS, 0.0, 1.0))
+	var march := page.time_of_day()
+	var lead := 0.409 + march * 0.0127
+	var size := unit * 1.24 * (1.0 - 0.23 * clampf(march / InkPage.SECONDS, 0.0, 1.0))
 	var interval := 50.5 * size / extent.x
 	var t := time * 3.52
+	hoofprints(lead - 4.92 * interval, size, march)
 	var handler := trail(lead)
 	draw_set_transform(handler, 0.0, Vector2.ONE * size)
 	var knot := handler + guide(t * 1.47, gust_at(handler / extent)) * size
@@ -47,6 +49,27 @@ func _draw() -> void:
 		draw_camel(i, beat, muzzle)
 		knot = origin + Vector2(-11.0, -19.9 + 0.7 * sin(beat)) * size
 	draw_set_transform(Vector2.ZERO)
+	pass
+
+
+## The last animal leaves the clearest prints. The following wind front
+## fills the windward halves with sand before the leeward edges disappear.
+func hoofprints(x: float, size: float, t: float) -> void:
+	var step := 8.79 * unit / extent.x
+	var start := 0.409 - 4.92 * 50.5 * unit * 1.24 / extent.x
+	var last := floori((x - start) / step)
+	for i in range(maxi(0, last - 29), last + 1):
+		var at := start + i * step
+		var age := (x - at) / 0.014
+		var fade := 1.0 - smoothstep(1.36, 9.64, age + 1.37 * sin(time * 1.7 + at * 9.66))
+		if fade < 0.03:
+			continue
+		var side := 1.74 if i % 2 else -1.74
+		var p := trail(at) + Vector2(0.0, side) * size
+		mark(p, 3.69 * size, Color(ink, 0.48 * fade), -side * 0.12)
+		mark(p + Vector2(0, 0.94) * size, 3.31 * size, Color(trim, 0.47 * fade), -side * 0.11)
+		var drift := fposmod(t * 0.47 + i * 0.6173, 1.0)
+		mark(p + Vector2(-9.74 * drift, -1.96 * sin(PI * drift)) * size, size * 4.87, Color(fur, 0.23 * fade * sin(PI * drift)))
 	pass
 
 

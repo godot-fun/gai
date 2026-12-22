@@ -54,6 +54,8 @@ float load_ink(sampler2D plate, vec2 uv, float lod) {
 	return max(0.0, 0.976 - darkest(textureLod(plate, uv, lod).rgb)) * 1.06;
 }
 
+#include "Texture.gdshaderinc"
+
 vec4 paint_plate(vec4 ground, sampler2D plate, vec2 uv, vec2 size, float strength, float age, float water) {
 	if (age < -0.29 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
 		return ground;
@@ -76,9 +78,17 @@ vec4 paint_plate(vec4 ground, sampler2D plate, vec2 uv, vec2 size, float strengt
 	// so ridges, bark and needles never slide around on the paper.
 	float edge = 1.0 - smoothstep(-0.14, 0.59, age);
 	float cover = smoothstep(-0.209, 0.155, age);
+	if (ink > 0.024 && ink < 0.955) {
+		vec2 texel = uv * vec2(textureSize(plate, 0));
+		float detail = 1.0 - smoothstep(1.54, 3.33, lod);
+		ink += texture_stroke(texel, ink, (0.642 + 0.256 * edge) * detail);
+	}
 	if (age < 0.51) {
 		// A pale bleed advances into the fibres before the dark tide line
 		// and the sharp bristles arrive. Dry paper needs no extra sample.
+		vec2 tendrils = wick_load(plate, uv, lod, age, ink);
+		cover = smoothstep(-0.256, 0.123, tendrils.y);
+		ink = max(0.0, ink + tendrils.x);
 		float seep = load_ink(plate, uv, lod + 4.32);
 		float rim = 1.0 - smoothstep(0.0, 0.23, abs(age - 0.053));
 		bloom = mix(bloom, seep, 0.86 * (1.0 - smoothstep(-0.25, 0.25, age)));
@@ -98,7 +108,10 @@ vec4 paint_plate(vec4 ground, sampler2D plate, vec2 uv, vec2 size, float strengt
 		float pore = noise(uv * size * extent * 0.317);
 		float dilute = load_ink(plate, uv, lod + 1.93);
 		float line = max(0.0, ink - dilute);
-		ink += min(1.0, water) * (0.24 * line + 0.12 * max(0.0, dilute - ink) * pore);
+		float rim = smoothstep(0.02, 0.19, abs(dilute - ink));
+		float join = max(0.0, dilute - ink) * (0.16 + 0.37 * pore);
+		ink += min(1.0, water) * (0.32 * line + join + 0.063 * rim * pore);
+		mineral = mix(mineral, max(vec3(0.0), mineral * vec3(0.88, 0.93, 0.97)), min(1.0, water) * rim);
 	}
 	ink = clamp(ink * (1.0 + 0.16 * water + 0.32 * edge), 0.0, 1.0);
 	if (night) {

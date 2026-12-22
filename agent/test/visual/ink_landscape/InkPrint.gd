@@ -14,7 +14,7 @@ static func print_size(window: Vector2) -> Vector2i:
 
 func develop(source: InkLandscape, resolution: Vector2i) -> Image:
 	var sheet := source.scroll
-	if source.departing != null and source.passage < 0.5:
+	if source.departing != null and source.scroll.passage_front(source.passage) < 0.5:
 		sheet = source.departing
 	var moment := sheet.age
 	var day_length := sheet.day_length
@@ -36,6 +36,11 @@ func develop(source: InkLandscape, resolution: Vector2i) -> Image:
 	var print_effect := InkLandscape.new()
 	print_effect.start_season = season
 	print_effect.day_length = day_length
+	print_effect.almanac = sheet.almanac
+	print_effect.auto_turn = false
+	print_effect.allow_visions = false
+	print_effect.forced_vision = sheet.vision
+	print_effect.long_scroll = sheet.panorama != null
 	add_child(print_effect)
 	print_effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	print_effect.set_visual_visible(true, false)
@@ -55,6 +60,10 @@ func develop(source: InkLandscape, resolution: Vector2i) -> Image:
 	print_effect.drop = drop
 	print_effect.set_impression(1.0)
 	print_effect.paint_frame(print_effect.scroll)
+	if print_effect.scroll.panorama != null:
+		while print_effect.scroll.panorama.loading:
+			await get_tree().process_frame
+		print_effect.paint_frame(print_effect.scroll)
 	print_effect.update_figures()
 	print_effect.queue_redraw()
 	# The boat studio is a child viewport. Give both it and the enclosing

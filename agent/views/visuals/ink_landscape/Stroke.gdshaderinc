@@ -1,9 +1,17 @@
 // Three communicating clocks. The breeze travels from the top right across
 // the sail and reaches the water last. Keep this function in step with Breeze.at.
 float breeze(vec2 uv) {
-	float phase = wind + uv.x * 3.6 - uv.y * 2.5;
-	float gust = smoothstep(0.08, 0.95, sin(phase * 0.72) + 0.24 * sin(phase * 1.61));
-	return 0.13 + 0.78 * gust + 0.069 * sin(phase * 2.73 + uv.y * 4.0) + 0.038 * sin(phase * 4.21);
+	float angle = wind + uv.x * 3.6 - uv.y * 2.5;
+	float gust = smoothstep(0.08, 0.95, sin(angle * 0.72) + 0.24 * sin(angle * 1.61));
+	float ordinary = 0.13 + 0.78 * gust + 0.069 * sin(angle * 2.73 + uv.y * 4.0) + 0.038 * sin(angle * 4.21);
+	if (airflow.x < -8.0) {
+		return ordinary * (1.0 - airflow.y);
+	}
+	float front_time = airflow.x + uv.x * 3.6 - uv.y * 2.5;
+	float push = smoothstep(-0.83, 0.08, front_time) * (1.0 - smoothstep(0.24, 1.43, front_time));
+	float rebound = max(0.0, front_time - 1.09);
+	float ripple = sin(rebound * 5.13) * exp(-1.4 * rebound);
+	return max(0.018, ordinary * 0.42 + 0.96 * push - 0.31 * ripple) * (1.0 - airflow.y);
 }
 
 // A stroke advances along a broken spine. The tangent determines where a
@@ -68,13 +76,39 @@ vec3 arrival(vec2 p, vec2 hill, vec2 bank_uv, vec2 tree, bool overhang, float fi
 	} else if (season == BAMBOO) {
 		bank = stroke(bank_uv, bamboo_contact(), vec2(0.345, 0.424), vec2(0.324, 0.66), vec2(0.785, 0.831));
 	}
-	float start = season == DESERT || season == BAMBOO || season == JADE ? 0.38 : 0.92;
+	if (season == STUDY) {
+		bank = stroke(bank_uv, vec2(0.73, 0.17), vec2(0.719, 0.63), vec2(0.51, 0.69), vec2(0.85, 0.86));
+	} else if (season == HOME) {
+		bank = stroke(bank_uv, vec2(0.824, 0.105), vec2(0.955, 0.374), vec2(0.68, 0.58), vec2(0.236, 0.913));
+	} else if (season == REEDS) {
+		bank = stroke(bank_uv, vec2(0.08, 0.87), vec2(0.19, 0.367), vec2(0.36, 0.634), vec2(0.8, 0.87));
+	} else if (season == HARBOR) {
+		bank = stroke(bank_uv, vec2(0.21, 0.11), vec2(0.28, 0.45), vec2(0.072, 0.64), vec2(0.94, 0.676));
+	} else if (season == ISLE) {
+		bank = stroke(bank_uv, vec2(0.384, 0.093), vec2(0.36, 0.43), vec2(0.517, 0.56), vec2(0.486, 0.784));
+	}
+	float start = season == DESERT || season == BAMBOO || season == JADE || season >= STUDY ? 0.38 : 0.92;
 	float trunk = season == PLUM || season == LOTUS ? 0.73 : 1.47;
 	vec3 path = vec3(0.366 + tip, start + bank, trunk + woodcut(tree, overhang));
 	return spread + edge - min(path, vec3(2.965));
 }
 
 vec2 first_mark() {
+	if (season >= STUDY) {
+		vec2 nib = vec2(0.73, 0.13);
+		if (season == STUDY) {
+			nib.y = 0.17;
+		} else if (season == HOME) {
+			nib = vec2(0.824, 0.105);
+		} else if (season == REEDS) {
+			nib = vec2(0.08, 0.87);
+		} else if (season == HARBOR) {
+			nib = vec2(0.21, 0.11);
+		} else if (season == ISLE) {
+			nib = vec2(0.384, 0.093);
+		}
+		return clamp(shore_rect.xy + shore_rect.zw * nib, vec2(0.068, 0.083), vec2(0.942, 0.895));
+	}
 	if (season == DESERT) {
 		return shore_rect.xy + shore_rect.zw * vec2(0.773, 0.427);
 	}

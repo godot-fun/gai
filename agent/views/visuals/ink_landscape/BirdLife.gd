@@ -8,7 +8,7 @@ var blue: Color
 
 
 func _init() -> void:
-	scenes.assign([InkPage.PLUM, InkPage.SUMMER, InkPage.TEMPLE])
+	scenes.assign([InkPage.PLUM, InkPage.SUMMER])
 	pass
 
 
@@ -21,8 +21,6 @@ func _draw() -> void:
 			magpie()
 		InkPage.SUMMER:
 			egret()
-		InkPage.TEMPLE:
-			roost()
 	draw_set_transform(Vector2.ZERO)
 	pass
 
@@ -33,6 +31,7 @@ func magpie() -> void:
 	var landing := page.twig(Vector2(0.418, 0.319))
 	var anchor := landing * extent
 	var size := minf(page.branches.size.x * extent.x, page.branches.size.y * extent.y) / 623.0
+	anchor = perch(anchor, size)
 	var enter := smoothstep(1.97, 4.81, time)
 	var leave := smoothstep(12.57, 16.75, time)
 	if enter <= 0.0 or leave >= 1.0:
@@ -168,21 +167,33 @@ func egret() -> void:
 	pass
 
 
-## A small group leaves the treetops behind the bell tower at uneven intervals.
-func roost() -> void:
-	var start := page.shore_point(Vector2(0.623, 0.456))
-	var colour := Color("abbcb9") if night else Color("272824")
-	for i in range(5):
-		var age := time - 4.13 - 0.58 * i
-		if age < 0.0 or age > 8.6:
+## The bird actually stands on the tip that bends. Snow sheds from the
+## branch on landing and a second, smaller shower follows the rebound.
+static func bend(t: float) -> float:
+	var load_at := smoothstep(4.48, 4.96, t) * (1.0 - smoothstep(12.39, 12.81, t))
+	var contact := maxf(0.0, t - 4.74)
+	var takeoff := maxf(0.0, t - 12.58)
+	return 6.93 * load_at + 5.6 * sin(12.7 * contact) * exp(-4.1 * contact) - 6.21 * sin(14.3 * takeoff) * exp(-3.87 * takeoff)
+
+
+func perch(anchor: Vector2, size: float) -> Vector2:
+	var root := anchor + Vector2(28, 19) * size
+	var perch_at := anchor + Vector2(-21.0, -9.11 + bend(time)) * size
+	var edge := perch_at + Vector2(-21.7, -5.3 + 0.81 * bend(time)) * size
+	var bark := Color("533e34" if night else "35291f")
+	var tip := root.lerp(perch_at, 0.46) + Vector2(-3.0, -6.1) * size
+	stroke(root, tip, perch_at, 6.41 * size, bark, 0.87)
+	stroke(perch_at.lerp(root, 0.28), perch_at, edge, 3.46 * size, bark)
+	var cover := 1.0 - 0.57 * smoothstep(4.65, 4.85, time) - 0.43 * smoothstep(12.53, 12.94, time)
+	stroke(root - Vector2(0, 3.61) * size, tip - Vector2(0, 3.18) * size, perch_at, 4.8 * size, Color("e7eef0", cover))
+	draw_dot(edge, 4.72 * size, Color("bd211b"))
+	for i in range(24):
+		var age := time - (4.71 if i < 14 else 12.68) - fposmod(i * 0.618, 1.0) * 0.46
+		if age < 0.0 or age > 1.74:
 			continue
-		var t := age / 8.6
-		var p := start + Vector2(-0.67 * t + 0.017 * sin(i), -0.162 * sqrt(t) - 0.038 * sin(t * 5.61 + i))
-		var alpha := smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.68, 1.0, t))
-		var half_span := (4.6 + 1.09 * sin(float(i))) * unit
-		var lift := sin(age * 11.73 + i)
-		for side: float in [-1.0, 1.0]:
-			var bend := p * extent + Vector2(0.33 * side, -0.68 * lift) * half_span
-			var end := p * extent + Vector2(side, -0.32 * lift + 0.14 * side) * half_span
-			stroke(p * extent, bend, end, 1.39 * unit, Color(colour, alpha), 0.72)
-	pass
+		var at := root.lerp(edge, fposmod(i * 0.3819, 1.0))
+		at += Vector2(8.73 * sin(age * 3.68 + i * 2.31) - 18.11 * age, 96.33 * age * age / (0.46 + age)) * size
+		var opacity := 0.84 * (1.0 - smoothstep(0.47, 1.73, age))
+		draw_dot(at + Vector2(0.51, 1.13) * size, size * 3.08, Color("657b87", opacity * 0.49))
+		draw_dot(at, size * (2.16 + sin(i * 2.31)), Color("fffdfa", opacity))
+	return perch_at

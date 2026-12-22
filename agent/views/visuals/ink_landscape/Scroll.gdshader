@@ -18,6 +18,12 @@ uniform float shore_line;
 uniform float far_bank;
 uniform float near_line;
 uniform float page_time;
+uniform float seconds;
+uniform int term;
+uniform float phase = 0.5;
+uniform vec3 climate;
+uniform vec4 airflow;
+uniform int vision = 0;
 uniform vec3 weather;
 uniform float shore_foot;
 uniform float bough_foot;
@@ -46,36 +52,34 @@ const int MOON_RIVER = 8;
 const int DESERT = 9;
 const int SHU = 10;
 const int JADE = 11;
+const int STUDY = 12;
+const int HOME = 13;
+const int REEDS = 14;
+const int ORCHID = 15;
+const int HARBOR = 16;
+const int ISLE = 17;
+const int KUN = 1;
+const int DEER = 2;
+const int STARS = 3;
+const int DRAGON = 4;
 const vec3 CINNABAR = vec3(0.789, 0.211, 0.138);
 const vec3 MOON = vec3(1.0, 0.904, 0.727);
 
 #include "Pigment.gdshaderinc"
 #include "Stroke.gdshaderinc"
+#include "Passage.gdshaderinc"
+#include "Stars.gdshaderinc"
 #include "Sky.gdshaderinc"
+#include "Seasons.gdshaderinc"
 #include "Shore.gdshaderinc"
+#include "WaterLight.gdshaderinc"
 #include "Lake.gdshaderinc"
 #include "Vistas.gdshaderinc"
+#include "Courtyard.gdshaderinc"
+#include "Dream.gdshaderinc"
 #include "Reflection.gdshaderinc"
+#include "Voyage.gdshaderinc"
 #include "Seal.gdshaderinc"
-
-// Two leaves meet in a wet, ragged seam only during a change of season.
-// The seam is in page coordinates, independent of the motifs to either side.
-float passing_mist(vec2 uv, float aspect, float fibre) {
-	if (passage >= 1.0) {
-		return outgoing ? 0.0 : 1.0;
-	}
-	float billow = wash_noise(uv * vec2(aspect * 3.9, 5.5));
-	vec2 start = min(seam.xy, vec2(0.0));
-	float travel = dot(uv, seam.xy) - start.x - start.y;
-	if (seam.z > 0.0) {
-		vec2 frame = vec2(aspect, 1.0);
-		float limit = length(max(seam.zw, 1.0 - seam.zw) * frame);
-		travel = length((uv - seam.zw) * frame) / limit;
-	}
-	float distance = mix(-0.37, 1.37, passage) - travel;
-	distance += 0.31 * (billow - 0.5) + 0.023 * (fibre - 0.5);
-	return smoothstep(-0.148, 0.107, outgoing ? -distance : distance);
-}
 
 void fragment() {
 	float aspect = extent.x / extent.y;
@@ -133,58 +137,95 @@ void fragment() {
 	} else {
 		paint = glaze(paint, vec3(0.46, 0.53, 0.54), haze * 0.076);
 	}
-	float far_weight = (0.50 - 0.19 * smoothstep(0.24, 0.49, p.x)) * (1.0 - 0.43 * fog);
-	if (season == WINTER && !night) {
-		far_weight *= 0.44 * (1.0 - smoothstep(0.024, 0.54, p.x));
-	} else if (season == LOTUS || season == PLUM) {
-		far_weight *= 0.37;
-	} else if (season == JADE) {
-		far_weight *= 0.25;
+	paint = seasonal_air(paint, p, fog, cloud);
+	if (voyage) {
+		paint = journey(paint, p, aspect, fog, cloud, min(t, 4.35 - retreat * 1.83), fibre);
 	} else {
-		far_weight *= 1.0 - smoothstep(0.31, 0.55, bank_uv.x + bank_uv.y * 0.19);
-	}
-	vec3 paths = vec3(p.x * 1.27, bank_uv.y, length(tree - root));
-	vec3 travel = paths + 0.16 * (cloud - 0.5) - front * 1.41 + 0.21;
-	vec3 pigment = wet * (0.33 + 2.32 * (1.0 - smoothstep(vec3(0.0), vec3(0.4), abs(travel))));
-	bool snow = season == WINTER || season == PLUM;
-	bool show_bank = season != LOTUS && (season != WINTER || night);
-	if (night && snow) {
-		paint = snowcap(paint, distant, far_age);
-	}
-	if (season != DESERT && season != BAMBOO) {
-		paint = paint_plate(paint, ranges, distant, far_size, far_weight, far_age, pigment.x);
-	}
-	if (snow && show_bank) {
-		paint = hearth_smoke(paint, bank_uv, bank_age);
-	}
-	if (night && (season == SPRING || snow)) {
-		paint = moonlit_paper(paint, bank_uv, bank_age);
-	}
-	if (show_bank) {
-		float fade = shore_rect.y > 0.0 && season != JADE ? smoothstep(0.0, 0.106, bank_uv.y) : 1.0;
-		float strength = 1.0 - (season == DESERT ? 0.09 : 0.37) * fog;
-		if (season == JADE) {
-			float tideline = 0.817 + 0.047 * (cloud - 0.5) + 0.021 * (fibre - 0.5);
-			fade *= 1.0 - smoothstep(tideline - 0.048, tideline + 0.033, bank_uv.y);
+		float far_weight = (0.50 - 0.19 * smoothstep(0.24, 0.49, p.x)) * (1.0 - 0.43 * fog);
+		if (season == SUMMER && (term == 7 || term == 8)) {
+			far_weight = (0.69 + 0.22 * (1.0 - fog)) * (1.0 - smoothstep(0.16, 0.74, bank_uv.x + 0.043));
+		} else if (season == WINTER && !night) {
+			far_weight *= 0.44 * (1.0 - smoothstep(0.024, 0.54, p.x));
+		} else if (season == LOTUS || season == PLUM) {
+			far_weight *= 0.37;
+		} else if (season == JADE) {
+			far_weight *= 0.25;
+		} else {
+			far_weight *= 1.0 - smoothstep(0.31, 0.55, bank_uv.x + bank_uv.y * 0.19);
 		}
-		paint = paint_plate(paint, shore, bank_uv, shore_rect.zw, fade * strength, bank_age, pigment.y);
-	}
-	if (season == SUMMER) {
-		paint = cascade(paint, bank_uv, bank_age);
-	}
-	if (night && (season <= WINTER || season == PLUM || season == MOON_RIVER)) {
-		paint = lamplight(paint, bank_uv, bank_age);
-	}
-	paint = vista(paint, bank_uv, bank_age, cloud, fibre);
-	if (p.y > far_bank && season != BAMBOO) {
-		paint = lake(paint, p, aspect, bank_uv, tree, t, fibre);
-	}
-	paint = hull(paint, UV, fibre);
-	// The hanging maple and the low reeds share an atlas.
-	bool divided = season == AUTUMN || season == WINTER;
-	if (season < DESERT && (!divided || (overhang ? tree.y < 0.56 : tree.y > 0.65))) {
-		float weight_near = season == WINTER && !night ? 0.73 : 1.01;
-		paint = paint_plate(paint, bough, tree, bough_rect.zw, weight_near, tree_age, pigment.z);
+		vec3 paths = vec3(p.x * 1.27, bank_uv.y, length(tree - root));
+		vec3 travel = paths + 0.16 * (cloud - 0.5) - front * 1.41 + 0.21;
+		vec3 pigment = wet * (0.33 + 2.32 * (1.0 - smoothstep(vec3(0.0), vec3(0.4), abs(travel))));
+		bool snow = season == WINTER || season == PLUM;
+		bool show_bank = season != STUDY && season != LOTUS && (season != WINTER || night);
+		if (season == WINTER && vision != DEER) {
+			far_weight *= 1.0 - 0.93 * airflow.y;
+		}
+		if (night && snow) {
+			paint = snowcap(paint, distant, far_age);
+		}
+		if (season != DESERT && season != BAMBOO) {
+			paint = paint_plate(paint, ranges, distant, far_size, far_weight, far_age, pigment.x);
+		}
+		if (snow && show_bank) {
+			paint = hearth_smoke(paint, bank_uv, bank_age);
+		}
+		if (night && (season == SPRING || snow)) {
+			paint = moonlit_paper(paint, bank_uv, bank_age);
+		}
+		if (show_bank) {
+			float fade = shore_rect.y > 0.0 && season != JADE ? smoothstep(0.0, 0.106, bank_uv.y) : 1.0;
+			if (season == ORCHID && shore_rect.x > 0.0) {
+				float edge = bank_uv.x + 0.052 * (cloud - 0.5) + 0.021 * (fibre - 0.5);
+				float section = smoothstep(0.009, 0.162, shore_rect.x);
+				fade *= smoothstep(0.0, 0.039, bank_uv.x) * mix(1.0, smoothstep(0.013, 0.176, edge), section);
+			}
+			float strength = (1.0 - 0.49 * airflow.y) - (season == DESERT ? 0.09 : 0.37) * fog;
+			if (season == JADE) {
+				float tideline = 0.817 + 0.047 * (cloud - 0.5) + 0.021 * (fibre - 0.5);
+				fade *= 1.0 - smoothstep(tideline - 0.048, tideline + 0.033, bank_uv.y);
+			}
+			paint = paint_plate(paint, shore, bank_uv, shore_rect.zw, fade * strength, bank_age, pigment.y);
+		}
+		if (season == SUMMER) {
+			paint = cascade(paint, bank_uv, bank_age);
+		}
+		if (night && (season <= WINTER || season == PLUM || season == MOON_RIVER)) {
+			paint = lamplight(paint, bank_uv, bank_age);
+		}
+		paint = vista(paint, bank_uv, bank_age, cloud, fibre);
+		if (season == ORCHID) {
+			paint = winding_stream(paint, bank_uv, bank_age, fibre);
+			if (aspect > 2.2) {
+				paint = paint_plate(paint, bough, tree, bough_rect.zw, 0.789 * smoothstep(2.2, 3.15, aspect), tree_age, pigment.z);
+			}
+		}
+		if (season == HOME) {
+			paint = returning_light(paint, bank_uv, bank_age);
+		}
+		paint = sea_of_clouds(paint, p, cloud, fibre);
+		if (p.y > far_bank && season != BAMBOO && season != STUDY) {
+			paint = lake(paint, p, aspect, bank_uv, tree, t, fibre);
+		}
+		paint = sunbreak(paint, p, aspect, cloud, fibre);
+		if (season == STUDY) {
+			paint = moon_window(paint, p, tree, bank_uv, vec3(far_age, bank_age, tree_age), fibre);
+		}
+		paint = winter_in_water(paint, UV, fibre);
+		paint = hull(paint, UV, fibre);
+		// The hanging maple and the low reeds share an atlas.
+		bool divided = season == AUTUMN || season == WINTER;
+		if ((season < DESERT || season == HOME || season == ISLE) && (!divided || (overhang ? tree.y < 0.56 : tree.y > 0.65))) {
+			float weight_near = season == WINTER && !night ? 0.73 : 1.01;
+			if (season == WINTER && vision != DEER) { weight_near *= 1.0 - airflow.y; }
+			paint = paint_plate(paint, bough, tree, bough_rect.zw, weight_near, tree_age, pigment.z);
+		}
+		paint = frost_edge(paint, p, tree, fibre, tree_age);
+		if (vision == DEER) {
+			paint = deer_bank(paint, p, tree_age, fibre);
+		} else if (vision == DRAGON) {
+			paint = breathing_ridge(paint, bank_uv, bank_age, cloud);
+		}
 	}
 	paint += xuan_paper(UV * extent, fibre) * (1.0 - paint.a);
 	paint *= 1.0 - smoothstep(1.14, 2.85, retreat);
@@ -200,6 +241,7 @@ void fragment() {
 	} else {
 		paint = inscription(paint, UV, fibre, min(script_age, (passage - 0.57) * 3.52), corner, span);
 	}
+	paint = passage_veil(paint, UV, cloud, fibre);
 	paint *= COLOR.a;
 	if (drying > 0.51 && drying < 1.0 && spread > 0.18) {
 		// The last bead outlives the soaking paper, but leaves with the

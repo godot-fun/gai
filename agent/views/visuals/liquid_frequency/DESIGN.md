@@ -104,19 +104,27 @@ The body stretches along the pull and contracts across it. A kick briefly
 compresses it along the world vertical. The same radial profile drives the
 CPU contact test and the shader surface. Only active drops enter the shader.
 
-A rising meniscus feeds a bridge whose waist narrows with the two-thirds
-power of the remaining draw. The ends retract after pinch-off. A broad
-bridge can leave a small satellite bead behind. The main bead keeps its
-outward speed and falls back under a central attraction and weak downward
-gravity. Its axial stretch and two transverse stretches have product one.
-The oscillation frequency varies with the inverse three-halves power of
-the radius, so smaller beads settle faster.
+The six slots only store active beads. At each lift a local, seeded generator
+samples possible crests and a pressure profile. Flow, surface height, nearby
+beads and the last impact influence the choice. After a hidden lift there
+is a slight preference for an exposed one. Once selected, the site moves
+with the current, independently of the camera. The agent starts a fresh
+flow on each run. Returning from another mode continues the random stream.
 
-On impact the bead flattens, the contact patch widens and a depression
-rebounds into a low mound. Release and impact emit separate wave packets
-anchored to their sites on the turning body. The shader displaces the
-silhouette and adds shorter ripples to the reflected light. The cubic
-blend into the liquid keeps curvature continuous at the edge of the join.
+Two overlapping pushes feed a damped meniscus. A weak second push lets the
+tip round out and drain back. A sustained pull thins the waist with the
+two-thirds power of the remaining draw. The narrowing channel limits the
+flow before rupture. Broad bridges can leave a tiny satellite. The released
+drop carries both outward and sideways momentum and falls back under central
+attraction and weak downward gravity. Its axial and two transverse stretches
+have product one. Smaller beads oscillate faster and settle sooner.
+
+The closing speed relative to the moving surface sets the impact strength.
+The bead flattens, the contact patch widens and a depression rebounds into
+a low mound. Release and impact send separate ripples through both the
+silhouette and the reflected light. The returning wave can feed another
+draw when it reaches its root. The cubic blend keeps curvature continuous
+at the edge of the join.
 
 Each frame, 128 Fibonacci directions estimate body volume and first moment
 from the third and fourth powers of the surface radius. The body shrinks
@@ -193,10 +201,11 @@ on exit only if unchanged. Pass `-Test` to run the headless unit scene instead.
 
 Open [LiquidFrequencyPreview.tscn](../../../test/visual/liquid_frequency/LiquidFrequencyPreview.tscn)
 and press F6 to inspect Mercury Ocean without an agent session. The wide view
-accepts pointer strokes, orbit, zoom and clicks. M toggles a half-speed close-up
-of the first release and return. This camera tracks the drop with an off-axis
-frustum and leaves pointer input disabled. Space pauses or resumes, Right
-advances 1/120 s, R replays the current view and Escape exits.
+accepts pointer strokes, orbit, zoom and clicks. N starts a new wide take.
+R replays the current view with the same seed. M toggles a half-speed
+close-up of the reference release and return. This camera tracks the drop
+with an off-axis frustum and leaves pointer input disabled. Space pauses
+or resumes, Right advances 1/120 s and Escape exits.
 
 For a simulated session, open [VisualEffectPreview.tscn](../../../test/visual/VisualEffectPreview.tscn)
 and select **Liquid Frequency**.

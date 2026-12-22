@@ -29,6 +29,7 @@ func _draw() -> void:
 		InkPage.LOTUS:
 			draw_dew()
 		InkPage.AUTUMN, InkPage.WINTER:
+			self_modulate.a *= 1.0 - page.quiet
 			draw_grasses()
 	draw_set_transform(Vector2.ZERO)
 	pass
@@ -99,14 +100,14 @@ func draw_drip(anchor: Vector2, length: float, index: int, rain: float) -> void:
 	if swell < 0.019:
 		return
 	var stamp := page.clock - free
-	var gust := InkPage.Breeze.at(stamp, anchor)
+	var gust := InkPage.Breeze.at(stamp, anchor, page.sweep - free * InkPage.SECONDS / page.day_length)
 	var joint := anchor * extent + Vector2(-0.088 - 0.123 * gust, 0.158 - 0.026 * gust) * length
 	var angle := 0.87 + 0.29 * gust + 0.064 * sin(stamp * 3.19 + index * 1.4)
 	var point := joint + Vector2.DOWN.rotated(angle) * length * (0.63 + 0.33 * sin(1.4 * index))
 	var fall := Vector2(-51.17 * gust * free, 932.0 * free * free)
 	var radius := Vector2(1.82 - free, 2.19 + free * 6.41) * (swell * unit)
 	var pos := point + (fall + Vector2(0, 1.27)) * unit
-	var alpha := 0.49 + 0.5 * rain
+	var alpha := (0.49 + 0.5 * rain) * (1.0 - smoothstep(22.13, 26.4, page.time_of_day()))
 	draw_dab(pos, radius + Vector2.ONE * unit * 0.8, Color("284445", alpha * 0.68))
 	draw_dab(pos, radius, Color("deeff2", alpha))
 	draw_dot(pos - Vector2(0.38, 0.77) * unit, 0.54 * unit, Color(Color.WHITE, alpha))

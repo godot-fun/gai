@@ -15,6 +15,7 @@ uniform float u_ribbon_pressure = 0.0;
 uniform vec4 u_drops[6];
 uniform vec4 u_necks[6];
 uniform vec4 u_ripples[6];
+uniform float u_wave_strengths[6];
 uniform vec4 u_satellite;
 uniform int u_drop_count = 0;
 uniform vec4 u_mercury_motion;
@@ -124,7 +125,7 @@ float sd_mercury(vec3 p) {
 			float s = (sqrt(distance2 + 0.001) - crest) / (0.132 + age * 0.15);
 			float packet = (1.0 - 1.75 * s * s) * exp(-s * s);
 			float gain = r * (0.075 + 0.125 * contact) * smoothstep(0.0, 0.115, age) * exp(-age * 2.55);
-			d -= packet * gain * (1.0 - smoothstep(0.85, 1.60, age));
+			d -= packet * gain * u_wave_strengths[i] * (1.0 - smoothstep(0.85, 1.60, age));
 		}
 		if (neck.y < -1.95 * r) {
 			continue;

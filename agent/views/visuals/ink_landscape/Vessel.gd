@@ -19,6 +19,8 @@ const COVER := [
 
 var time := 0.0
 var gust := 0.0
+var quiet := 0.0
+var bite := -10.0
 var season := InkPage.SUMMER
 var ink: Color
 var light: Color
@@ -46,14 +48,18 @@ func _draw() -> void:
 		draw_canopy()
 		if under_sail:
 			draw_sail()
-		else:
-			if season == InkPage.SPRING:
+			if season == InkPage.AUTUMN:
 				draw_passenger()
-			else:
+		else:
+			if season == InkPage.MOON_RIVER:
 				draw_flautist()
 			draw_boatman(tilt)
 	else:
 		var nibble := smoothstep(0.59, 1.0, sin(time * 0.63)) * sin(time * 6.2)
+		if season == InkPage.WINTER:
+			nibble *= 1.0 - quiet
+			if bite >= 0.0 and bite < 1.0:
+				nibble += 2.63 * sin(bite * 16.81) * exp(-4.8 * bite)
 		var tip := Vector2(-82, -28 + sin(time * 1.23) + 1.6 * nibble)
 		var bob := Vector2(-85 + 1.2 * sin(time * 1.2), 3.4 - 0.5 * sin(time * 1.72) + 1.2 * nibble)
 		draw_float(bob)
@@ -147,11 +153,14 @@ func draw_canopy() -> void:
 
 
 func draw_float(bob: Vector2) -> void:
-	draw_line(bob, bob - Vector2(0, 2.0), lamp, 1.15, true)
+	draw_line(bob, bob - Vector2(0, 3.6), lamp, 1.49, true)
 	draw_set_transform(bob, 0.0, Vector2(1.0, 0.19))
 	for index in range(2):
 		var progress := fposmod(time * 0.32 + 0.5 * index, 1.0)
-		var alpha := sin(progress * PI) * 0.36
+		var alpha := sin(progress * PI) * 0.36 * (1.0 - quiet)
+		if quiet > 0.0 and bite > 0.0 and bite < 1.89:
+			progress = clampf((bite - 0.248 * index) / 1.49, 0.0, 1.0)
+			alpha += quiet * smoothstep(0.0, 0.169, progress) * (1.0 - progress) * 0.97
 		draw_arc(Vector2.ZERO, 2.0 + 19.0 * progress, -0.72, 3.82, 24, Color(glint, alpha), 1.6, true)
 	draw_set_transform(Vector2.ZERO)
 	pass

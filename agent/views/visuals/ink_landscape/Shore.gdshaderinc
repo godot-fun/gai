@@ -27,15 +27,15 @@ vec4 hearth_smoke(vec4 ground, vec2 uv, float age) {
 		return ground;
 	}
 	float rise = (0.439 - uv.y) / 0.439;
-	float phase = wind * 0.81 - rise * 8.9;
-	float eddy = noise(vec2(phase * 0.46, rise * 1.7 + 18.2)) - 0.5;
-	float center = 0.722 - (0.098 + 0.134 * breeze(vec2(0.87, 0.31))) * rise * rise + rise * (0.038 * sin(phase) + 0.098 * eddy);
+	float smoke_phase = wind * 0.81 - rise * 8.9;
+	float eddy = noise(vec2(smoke_phase * 0.46, rise * 1.7 + 18.2)) - 0.5;
+	float center = 0.722 - (0.098 + 0.134 * breeze(vec2(0.87, 0.31))) * rise * rise + rise * (0.038 * sin(smoke_phase) + 0.098 * eddy);
 	float width = 0.0017 + rise * (0.034 + 0.033 * rise);
 	float side = (uv.x - center) / width;
 	if (abs(side) > 2.4) {
 		return ground;
 	}
-	float strand = wash_noise(vec2(uv.x * 38.0 + eddy, phase * 1.33));
+	float strand = wash_noise(vec2(uv.x * 38.0 + eddy, smoke_phase * 1.33));
 	float curl = side + 1.31 * (strand - 0.48);
 	float body = 1.0 - smoothstep(0.0, 1.61, abs(curl));
 	body *= smoothstep(0.0, 0.12, rise) * (1.0 - smoothstep(0.09, 0.94, rise));
@@ -121,6 +121,22 @@ float lattice(vec2 uv, vec2 point, vec2 half_size) {
 	return (0.09 + 0.84 * grid) * (1.0 - smoothstep(-1.5, 1.5, d)) + 0.21 * halo * halo;
 }
 
+// A lamp is raised, then someone passes behind the paper screen once.
+// The shadow never crosses the dark mullions or the outer wall.
+float lamplit_room(vec2 uv, vec2 point, vec2 half_size, float lit_at, float pace) {
+	float lamp = smoothstep(lit_at, lit_at + 1.14, page_time);
+	if (lamp < 0.001 || abs(point.x) > half_size.x + 45.0 || abs(point.y) > half_size.y + 45.0) {
+		return 0.0;
+	}
+	vec2 q = point / half_size;
+	q.x -= (page_time - pace) * 1.12;
+	float head = length((q + vec2(0.0, 0.34)) * vec2(1.16, 1.0));
+	float shoulder = length((q - vec2(0.0, 0.71)) * vec2(1.66, 0.71));
+	float shape = 1.0 - smoothstep(0.18, 0.42, min(head, shoulder * 0.45));
+	float shadow = shape * (1.0 - smoothstep(0.76, 1.0, max(abs(point.x / half_size.x), abs(q.y))));
+	return lattice(uv, point, half_size) * lamp * (1.0 - 0.69 * shadow);
+}
+
 vec4 lamplight(vec4 ground, vec2 uv, float age) {
 	if (age < 0.0 || uv.x < 0.53 || uv.x > 1.0 || uv.y < 0.08 || uv.y > 0.77) {
 		return ground;
@@ -128,9 +144,9 @@ vec4 lamplight(vec4 ground, vec2 uv, float age) {
 	vec2 p = uv * vec2(1536.0, 1024.0);
 	float flame = 0.0;
 	if (season == SPRING) {
-		flame = 0.74 * lattice(uv, p - vec2(950.0, 622.0), vec2(23.0, 21.0));
-		flame += 0.61 * lattice(uv, p - vec2(1184.0, 588.0), vec2(31.0, 28.0));
-		flame += 0.47 * lattice(uv, p - vec2(1399.0, 552.0), vec2(20.0, 20.0));
+		flame = 0.74 * lamplit_room(uv, p - vec2(950.0, 622.0), vec2(23.0, 21.0), 2.43, 13.91);
+		flame += 0.61 * lamplit_room(uv, p - vec2(1184.0, 588.0), vec2(31.0, 28.0), 5.16, 20.12);
+		flame += 0.47 * lamplit_room(uv, p - vec2(1399.0, 552.0), vec2(20.0, 20.0), 7.52, 26.64);
 		float lantern = length((p - vec2(1048.0, 600.0)) * vec2(1.0, 0.78));
 		flame += 0.90 * (1.0 - smoothstep(6.0, 12.0, lantern)) + 0.30 * (1.0 - smoothstep(3.0, 46.0, lantern));
 	} else if (season == SUMMER) {
@@ -145,10 +161,12 @@ vec4 lamplight(vec4 ground, vec2 uv, float age) {
 			vec2 door = (p - vec2(1028.0, window_y)) * vec2(1.0, 0.73);
 			flame = 0.81 * (1.0 - smoothstep(3.0, 7.0, length(door)));
 			flame += 0.20 * (1.0 - smoothstep(2.0, 18.0, length(door)));
+			float lit_at = 1.21 + (378.5 - window_y) * 0.0257;
+			flame *= smoothstep(lit_at, lit_at + 0.87, page_time);
 		}
 	} else {
-		flame = lattice(uv, p - vec2(1059.0, 598.0), vec2(23.0, 26.0));
-		flame += lattice(uv, p - vec2(1147.0, 584.0), vec2(24.0, 23.0));
+		flame = lamplit_room(uv, p - vec2(1059.0, 598.0), vec2(23.0, 26.0), 2.34, 6.13);
+		flame += lamplit_room(uv, p - vec2(1147.0, 584.0), vec2(24.0, 23.0), 4.82, 24.28);
 	}
 	float flicker = 0.966 + 0.034 * sin(current * 2.48 + uv.x * 36.0);
 	return glaze(ground, vec3(1.0, 0.742, 0.377), flame * flicker * smoothstep(0.0, 0.72, age));

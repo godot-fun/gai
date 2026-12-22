@@ -454,6 +454,8 @@ func on_agent_start(session_id: int) -> void:
 	engine.mode_w = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 	engine.mode_w[engine.mode] = 1.0
 	camera_rig.azimuth = 0.7 + mode_rng.randf_range(-0.25, 0.25)
+	if sculpture != null:
+		sculpture.mercury.start_run()
 	camera_rig.elevation = 0.14
 	camera_rig.zoom_target = 1.0
 	camera_rig.look_y = 0.0

@@ -34,7 +34,7 @@ var white: Color
 
 
 func _init() -> void:
-	scenes.assign([InkPage.SPRING, InkPage.BAMBOO, InkPage.TEMPLE, InkPage.SHU])
+	scenes.assign([InkPage.SPRING, InkPage.BAMBOO, InkPage.TEMPLE, InkPage.SHU, InkPage.JADE])
 	pass
 
 
@@ -73,20 +73,29 @@ func _draw() -> void:
 	black = Color("090f17") if night else Color("1c1d1a")
 	white = Color("c3d2cf") if night else Color("ece2c7")
 	yellow = Color("e4af67") if night else Color("ba5620")
+	var t := page.time_of_day()
 	match kind:
 		InkPage.TEMPLE:
-			travel(0.035 + time * 0.033, 1)
-			travel(-0.083 + time * 0.033, 2)
+			var lead := 0.035 + t * 0.033
+			wet_steps(lead)
+			travel(lead, 1)
+			travel(lead - 0.118, 2)
 		InkPage.SHU:
 			var crop := 1.0 - smoothstep(0.48, 1.33, extent.aspect())
-			var lead := 0.025 + 0.222 * crop + time * (0.032 - 0.0071 * crop)
+			var lead := 0.025 + 0.222 * crop + t * (0.032 - 0.0071 * crop)
 			travel(lead, 1)
 			travel(lead - 0.079, 2)
 			travel(lead - 0.159, 3)
 		InkPage.BAMBOO:
-			travel(0.064 + time * 0.042, 0)
+			travel(0.064 + t * 0.052, 0)
+			var lean := smoothstep(17.13, 18.29, t)
+			folded(page.shore_point(Vector2(0.394, 0.661)) * extent, 1.08 * base_size, -0.223, lean)
 		InkPage.SPRING:
-			travel(0.033 + time * 0.057, 0)
+			travel(0.033 + t * 0.046, 0)
+		InkPage.JADE:
+			if page.panorama != null:
+				return
+			folded(page.shore_point(Vector2(0.891, 0.765)) * extent, 0.66 * base_size, 0.24, smoothstep(4.1, 8.67, t))
 	draw_set_transform(Vector2.ZERO)
 	pass
 
@@ -106,6 +115,11 @@ func travel(fraction: float, costume: int) -> void:
 		return
 	var monk := kind == InkPage.TEMPLE
 	var cliff := kind == InkPage.SHU
+	if cliff:
+		var drift := 0.31 + 0.38 * page.occlusion + 0.016 * sin(page.clock * 0.86)
+		opacity *= 1.0 - page.occlusion * (1.0 - smoothstep(0.013, 0.162, absf(fraction - drift + 0.218)))
+		if opacity < 0.007:
+			return
 	var size := base_size * (0.97 if cliff or monk else 1.04)
 	var count := 52 if monk else (72 if cliff else 38)
 	if cliff:
@@ -156,6 +170,9 @@ func travel(fraction: float, costume: int) -> void:
 			draw_rect(Rect2(pack, Vector2(6.77, 10.01)), ink)
 			stroke(pack + Vector2(1.6, 2.06), pack + Vector2(2.8, 5.1), pack + Vector2(1.7, 9.5), 3.71, dye)
 			draw_hat(head, ink, trim)
+			if costume == 1:
+				stroke(pack - Vector2(3.63, 5.81), pack + Vector2(2.1, 2.7), pack + Vector2(7.3, 14.69), 4.6, Color("d1351f", opacity), 1.1)
+				stroke(pack + Vector2(4.61, 9.2), pack + Vector2(6, 12), pack + Vector2(6.4, 18.6), 1.41, Color("e66634", opacity))
 		var end := hand + Vector2(1.8 - motion * 2.6, 13.8 - maxf(0.0, motion) * 3.02)
 		var top := hand - hand.direction_to(end) * 11.3
 		draw_line(end, top, ink, 1.18, true)
@@ -175,6 +192,33 @@ func travel(fraction: float, costume: int) -> void:
 	pass
 
 
+func wet_steps(fraction: float) -> void:
+	var count := floori(fraction * 52)
+	for i in range(maxi(0, count - 14), mini(51, count)):
+		var u := float(i) / 52.0
+		var age := (fraction - u) / 0.033
+		var mark_at := point_at(u) + Vector2(1.38 if i % 2 else -1.38, 0.0) * base_size
+		var strength := 1.0 - smoothstep(1.37, 7.73, age)
+		mark(mark_at, 4.01 * base_size, Color(black, strength * 0.69), -0.37)
+		mark(mark_at + Vector2(0.0, 0.96) * base_size, 3.21 * base_size, Color(white, strength * 0.49), -0.37)
+	pass
+
+
+func folded(place: Vector2, size: float, angle: float, opacity: float) -> void:
+	if opacity < 0.004:
+		return
+	draw_set_transform(place, angle, Vector2.ONE * size)
+	var cinnabar := Color("ef502e" if night else "b82c17", opacity)
+	stroke(Vector2(0, 0), Vector2(0, -12), Vector2(-0.76, -35), 2.86, Color(black, opacity))
+	for i in range(5):
+		var tip := Vector2(float(i - 2) * 1.76, -25.8 + sin(1.78 * i))
+		stroke(tip, tip * 0.53 + Vector2(i * 0.21, 0), Vector2(0, -2.1), 3.61, cinnabar.lerp(Color(black, opacity), 0.085 * i), 1.1)
+	stroke(Vector2(-3.53, -12.3), Vector2.ZERO - Vector2(0, 11.73), Vector2(3.53, -12.1), 1.77, Color(yellow, opacity))
+	stroke(Vector2(1, -13), Vector2(8, -11.67), Vector2(6.3 + 2.36 * sin(time), -6.7), 1.71, cinnabar)
+	draw_set_transform(Vector2.ZERO)
+	pass
+
+
 func draw_hat(head: Vector2, ink: Color, trim: Color) -> void:
 	var brim := PackedVector2Array([head + Vector2(-7.26, -1), head + Vector2(-1.37, -6.3), head + Vector2(6.51, -1.26)])
 	draw_colored_polygon(brim, ink)
@@ -184,7 +228,7 @@ func draw_hat(head: Vector2, ink: Color, trim: Color) -> void:
 
 func draw_parasol(hand: Vector2, head: Vector2, gust: float, ink: Color, trim: Color, opacity: float) -> void:
 	var top := head + Vector2(-1.4 - 3.6 * gust, -14.3)
-	var red := Color("bc4222" if kind == InkPage.BAMBOO else "ae6338", opacity)
+	var red := Color("ea502a" if night else "bc351d", opacity)
 	draw_line(hand, top, ink, 1.0, true)
 	draw_circle(head + Vector2(0.6, -3.1), 1.6, ink, true, -1.0, true)
 	var last := top + Vector2(-15, 8.1 + 1.84 * gust)

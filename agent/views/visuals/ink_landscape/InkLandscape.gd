@@ -10,6 +10,13 @@ const Caravan := preload("Caravan.gd")
 const Foliage := preload("Foliage.gd")
 const Pond := preload("Pond.gd")
 const BirdLife := preload("BirdLife.gd")
+const Hearth := preload("Hearth.gd")
+const Flights := preload("Flights.gd")
+const RiverLife := preload("RiverLife.gd")
+const Kun := preload("Kun.gd")
+const WhiteDeer := preload("WhiteDeer.gd")
+const Phenology := preload("Phenology.gd")
+const Riverside := preload("Riverside.gd")
 const SeasonAir := preload("SeasonAir.gd")
 const InkPage := preload("InkPage.gd")
 const BRUSH := preload("Brush.gdshader")
@@ -57,7 +64,18 @@ var wash: ShaderMaterial:
 		return scroll.wash
 
 var start_season := -1
-var day_length := InkPage.SECONDS
+var day_length := 0.0
+var almanac := InkPage.Almanac.new()
+var auto_turn := true
+var echo_route := false
+var forced_vision := InkPage.Vision.NONE
+var allow_visions := true
+var long_scroll := false
+var voyage_at := 0
+var last_vision := -180.0
+var leaf_count := 0
+var vision_seed := fposmod(Time.get_unix_time_from_system() * 0.0173, 1.0)
+var passage_seconds := PASSAGE_SECONDS
 var requested_season := -1
 var loading_page := false
 var passage := 1.0
@@ -98,7 +116,10 @@ func _ready() -> void:
 	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	boat = FishingBoat.new()
 	add_child(boat)
-	details.assign([BirdLife.new(), Pond.new(), Foliage.new(), Caravan.new(), Travellers.new()])
+	details.assign([
+		BirdLife.new(), Pond.new(), Foliage.new(), Caravan.new(), Hearth.new(), Flights.new(),
+		RiverLife.new(), Kun.new(), WhiteDeer.new(), Phenology.new(), Riverside.new(), Travellers.new(),
+	])
 	for detail: Detail in details:
 		add_child(detail)
 	air = SeasonAir.new()
@@ -114,14 +135,16 @@ func _ready() -> void:
 
 ## Load one set at a time. If the preview changes its selection while the
 ## loader is busy, only the last choice reaches the screen.
-func open_season(index: int) -> void:
+func open_season(index: int, panorama: bool = false) -> void:
 	if index < 0 or index >= InkPage.PLATES.size():
 		return
 	requested_season = index
-	if loading_page or departing != null or (scroll.visible and scroll.season == index):
+	if loading_page or departing != null or (scroll.visible and scroll.season == index and not panorama):
 		return
 	loading_page = true
-	var plates := await InkPage.load_plates(index)
+	var voyage := index == InkPage.JADE and (long_scroll or panorama)
+	var vision := InkPage.Vision.NONE if voyage else choose_vision(index)
+	var plates := await InkPage.load_plates(index, vision, almanac.term, voyage)
 	loading_page = false
 	if not is_inside_tree():
 		return
@@ -140,40 +163,100 @@ func open_season(index: int) -> void:
 		scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		passage = 0.0
 		wash.set_shader_parameter("impression", 0.0)
+	if vision != InkPage.Vision.NONE:
+		last_vision = elapsed
+	leaf_count += 1
+	scroll.vision = vision
+	scroll.almanac = almanac
 	scroll.variant = variant
-	scroll.day_length = day_length
+	scroll.day_length = InkPage.duration(index) if day_length <= 0.0 else day_length
+	if voyage:
+		voyage_at = leaf_count
+		scroll.panorama = InkPage.Voyage.new()
+		scroll.day_length = InkPage.Voyage.DURATION
 	scroll.paint(index, plates)
 	if departing != null:
 		var seam := scroll.choose_seam(departing.season)
-		scroll.set_seam(seam)
-		departing.set_seam(seam)
+		var mode := InkPage.passage_for(departing.season, index)
+		scroll.set_seam(seam, mode)
+		departing.set_seam(seam, mode)
+		passage_seconds = 6.8 if mode == InkPage.Passage.MIRROR else PASSAGE_SECONDS
+		if mode == InkPage.Passage.MIRROR:
+			departing.wash.set_shader_parameter("next_range", plates[0])
+			departing.wash.set_shader_parameter("next_tree", plates[2])
+			departing.wash.set_shader_parameter("next_shore", plates[1])
 	paint_frame(scroll)
+	align_sunset()
 	set_landscape_alpha(exit_alpha)
 	pass
+
+
+## A rare sight occupies one interval of a suitable leaf. Long runs keep a
+## quiet interval even when two consecutive subjects could carry a vision.
+func choose_vision(index: int) -> InkPage.Vision:
+	if forced_vision != InkPage.Vision.NONE:
+		return forced_vision
+	if not allow_visions or elapsed - last_vision < 178.0:
+		return InkPage.Vision.NONE
+	var dice := fposmod(vision_seed + 11.41 * variant + 0.381966 * leaf_count + index * 0.217, 1.0)
+	if dice < 0.25 and index == InkPage.ISLE:
+		return InkPage.Vision.KUN if dice < 0.139 else InkPage.Vision.DRAGON
+	if dice < 0.19 and index in [InkPage.PLUM, InkPage.WINTER]:
+		return InkPage.Vision.DEER
+	if dice < 0.21 and ThemeColor.is_dark_theme() and index in [InkPage.JADE, InkPage.DESERT, InkPage.MOON_RIVER, InkPage.HARBOR]:
+		return InkPage.Vision.STARS
+	return InkPage.Vision.NONE
+
+
+func next_painting(index: int) -> int:
+	var route := InkPage.RHYME if echo_route else InkPage.PILGRIM
+	return route[(route.find(index) + 1) % route.size()]
 
 
 func advance_scroll(delta: float) -> void:
 	scroll.age += delta
 	if departing != null:
 		departing.age += delta
-		passage = minf(1.0, passage + delta / PASSAGE_SECONDS)
+		passage = minf(1.0, passage + delta / passage_seconds)
 		if passage >= 1.0:
+			if scroll.transition == InkPage.Passage.SUNSET:
+				scroll.wash.set_shader_parameter("sun_radius", scroll.sun_radius)
 			departing.queue_free()
 			departing = null
 			if requested_season != scroll.season and not completing:
 				open_season(requested_season)
 		else:
 			paint_frame(departing)
-	elif scroll.age >= InkPage.SECONDS and not completing and not loading_page and is_inside_tree():
-		open_season((scroll.season + 1) % InkPage.PLATES.size())
+	elif auto_turn and scroll.age >= scroll.day_length and not completing and not loading_page and is_inside_tree():
+		if scroll.season == InkPage.JADE and scroll.panorama == null and day_length <= 0.0 and leaf_count - voyage_at >= InkPage.PLATES.size():
+			open_season(InkPage.JADE, true)
+		else:
+			if scroll.season == InkPage.JADE:
+				echo_route = not echo_route
+			open_season(next_painting(scroll.season))
 	paint_frame(scroll)
+	align_sunset()
+	pass
+
+
+## The autumn painting is mirrored. Share one disc in screen coordinates
+## between it and the desert, including while paused or changing palettes.
+func align_sunset() -> void:
+	if departing != null and scroll.transition == InkPage.Passage.SUNSET:
+		var old_sun := Vector2(1.0 - departing.sun.x, departing.sun.y)
+		var joint := old_sun.lerp(scroll.sun, smoothstep(0.0, 1.0, passage))
+		var radius := lerpf(departing.sun_radius, scroll.sun_radius, passage)
+		departing.wash.set_shader_parameter("sun", Vector2(1.0 - joint.x, joint.y))
+		departing.wash.set_shader_parameter("sun_radius", radius)
+		scroll.wash.set_shader_parameter("sun", joint)
+		scroll.wash.set_shader_parameter("sun_radius", radius)
 	pass
 
 
 func paint_frame(page: InkPage) -> void:
 	page.wash.set_shader_parameter("spread", spread)
 	page.read_air(wind)
-	page.wash.set_shader_parameter("current", current)
+	page.wash.set_shader_parameter("current", current - page.stillness)
 	page.wash.set_shader_parameter("wet", wet)
 	page.wash.set_shader_parameter("front", Vector3.ONE - fresh)
 	page.wash.set_shader_parameter("drop", drop)
@@ -187,6 +270,7 @@ func on_theme_changed() -> void:
 	scroll.palette()
 	if departing != null:
 		departing.palette()
+		align_sunset()
 	update_figures()
 	queue_redraw()
 	pass
@@ -194,8 +278,14 @@ func on_theme_changed() -> void:
 
 func on_resized() -> void:
 	scroll.fit(size)
+	# A paused painting has no next process tick to realign the moon's
+	# reflection or a moving bank after a window resize.
+	if scroll.visible:
+		paint_frame(scroll)
 	if departing != null:
 		departing.fit(size)
+		paint_frame(departing)
+		align_sunset()
 	update_figures()
 	queue_redraw()
 	pass
@@ -320,13 +410,13 @@ func _process(delta: float) -> void:
 
 
 func boat_opacity() -> float:
-	var reveal := smoothstep(0.0, 0.145, absf(passage - 0.5))
+	var reveal := smoothstep(0.0, 0.145, absf(scroll.passage_front(passage) - 0.5))
 	return smoothstep(1.42, 2.38, spread) * exit_alpha * reveal
 
 
 func update_figures() -> void:
 	if boat != null:
-		var page := departing if departing != null and passage < 0.5 else scroll
+		var page := departing if departing != null and scroll.passage_front(passage) < 0.5 else scroll
 		boat.drift(size, current, boat_opacity(), page)
 		for detail: Detail in details:
 			detail.follow(page, boat_opacity())

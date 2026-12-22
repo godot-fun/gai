@@ -2,8 +2,6 @@
 // share the live studio texture, including the hands, pole and swaying lantern.
 // ship_at.xy is the keel in page space. zw is the pitch of a design unit.
 uniform sampler2D ship : filter_linear, repeat_disable;
-uniform vec4 ship_at;
-uniform float ship_strength = 0.0;
 
 vec4 studio_ink(vec2 p) {
 	vec2 uv = (p + vec2(96.0, 106.0)) / vec2(192.0, 120.0);

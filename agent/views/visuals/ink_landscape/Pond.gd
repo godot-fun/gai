@@ -15,13 +15,19 @@ func _init() -> void:
 
 
 func _draw() -> void:
+	var strike := page.strike
+	var swimming := smoothstep(-3.61, -1.07, strike) * (1.0 - smoothstep(0.673, 2.91, strike))
+	if swimming > 0.0:
+		swim(3, strike, swimming)
+	if strike >= 0.0 and strike < 2.78:
+		splash(strike)
 	if page.season == InkPage.MOON_RIVER:
 		var visit := smoothstep(6.0, 8.6, time) * (1.0 - smoothstep(13.7, 17.6, time))
 		if visit > 0.001:
 			swim(2, time + 3.6, visit * 0.68)
 		return
-	swim(1, time, 0.82)
-	swim(0, time, 1.0)
+	swim(1, time, 0.82 * (1.0 - 0.59 * swimming))
+	swim(0, time, 1.0 - 0.78 * swimming)
 	pass
 
 
@@ -34,13 +40,39 @@ static func course(t: float, index: int) -> Vector2:
 	return Vector2(x, y)
 
 
+## The head leads the fin by 51 design units. At t = 0 the tail taps the
+## centre of the reflected moon, the origin of the shader's travelling waves.
+func glider(t: float) -> Vector2:
+	var dx := 51.2 + t * (63.0 + 15.4 * smoothstep(-0.06, 0.26, t))
+	var dy := -9.6 * t * t + 4.0 * sin(t * 2.0) * t
+	return page.moon_pool + Vector2(dx, dy) * unit / extent
+
+
+func splash(t: float) -> void:
+	var center := page.moon_pool * extent
+	ripples(center, 87.0 * unit, t / 1.91, 0.86, 3)
+	for i in range(9):
+		var u := (t - i * 0.023) / (0.47 + i * 0.029)
+		if u <= 0.0 or u > 1.0:
+			continue
+		var dx := u * (23.16 + 13.31 * cos(7.41 * i)) * (-1 if i % 2 else 1)
+		var height := -u * (1.0 - u) * (67.0 + i * 9.13)
+		var tint := Color("fff3cf" if night else "668b91", sin(PI * u) * 0.84)
+		draw_dot(center + Vector2(dx, height) * unit, (1.69 - i * 0.084) * unit, tint)
+	pass
+
+
 func swim(index: int, t: float, opacity: float) -> void:
-	var here := course(t, index)
-	var next := course(t + 0.036, index)
+	var here := glider(t) if index == 3 else course(t, index)
+	var next := glider(t + 0.036) if index == 3 else course(t + 0.036, index)
 	var facing := ((next - here) * extent).angle()
 	var pulse := t * 4.41 - index + 0.27 * sin(t * 1.73)
 	var surface := smoothstep(-0.92, 0.78, sin(0.72 * t - 1.44 + 2.69 * index))
 	var size := unit * (1.21 - 0.199 * index) * (0.91 + 0.09 * surface)
+	if index == 3:
+		size = unit
+		surface = 1.0 - smoothstep(0.28, 1.97, absf(t))
+		pulse = t * 5.4 + 4.46 + 1.68 * sin(10.4 * t) * exp(-t * t * 8.46)
 	var alpha := (0.28 + 0.62 * surface) * opacity
 	var p := here * extent
 	var tilt := Vector2(size, size * (0.89 + 0.11 * sin(t * 2.11)))
@@ -92,6 +124,19 @@ func swim(index: int, t: float, opacity: float) -> void:
 		var u := fposmod(t * 0.33 + BANKS[i], 1.0)
 		var water := p + Vector2(8.5 * cos(t * 1.3 + 23.0 * i), (u - 0.5) * 36.0) * size
 		mark(water, 12.61 * size, Color(gleam, gleam.a * sin(u * PI)))
+	if index == 3:
+		return
+	for i in range(3):
+		var rise := fposmod(t * 0.47 - 0.21 * i + index * 1.33, 3.64)
+		if rise > 1.0:
+			continue
+		var depth := 1.0 - surface
+		var center := course(t - 1.61 * rise, index) * extent
+		var air := center + Vector2(6.8 * sin(rise * 5.77 + i), -12.7 * rise) * size
+		var rim := Color("abcfd0" if night else "5d999c", (0.084 + 0.47 * depth) * sin(PI * rise) * opacity)
+		var radius := (1.36 + 0.54 * i + 1.42 * rise) * size
+		draw_arc(air, radius, 0.26, 5.83, 14, rim, 1.04 * size, true)
+		draw_dot(air - Vector2(0.5, 0.6) * radius, 0.73 * size, Color("fff8e6", 0.76 * sin(PI * rise) * opacity))
 	var breath := fposmod(t - 4.29 + 3.73 * index, 8.73)
 	if breath < 1.96:
 		var center := course(t - breath, index) * extent

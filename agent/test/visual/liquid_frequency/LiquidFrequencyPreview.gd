@@ -2,11 +2,13 @@ extends ColorRect
 
 ## F6 opens Mercury Ocean directly. Move from the centre through the rim to
 ## draw a bead. M toggles a half-speed close-up of the first release and
-## return. Space pauses, Right steps 1/120 s, R replays the current view.
+## return. N starts a fresh wide take, R replays the current view.
+## Space pauses and Right steps 1/120 s.
 const SHOT_LENGTH := 4.8
 const STEP := 1.0 / 120.0
 
 var effect: LiquidFrequency
+var wide_seed := 0
 var close_up := false
 var paused := false
 
@@ -19,7 +21,7 @@ func _ready() -> void:
 
 ## Reset the camera, signals and particles together. The inspection camera
 ## follows one unperturbed drop, so pointer input belongs to the wide view.
-func replay() -> void:
+func replay(new_flow: bool = false) -> void:
 	var previous := effect
 	if previous != null:
 		previous.set_process_input(false)
@@ -32,6 +34,10 @@ func replay() -> void:
 	engine.mode_w = PackedFloat32Array([0.0, 1.0, 0.0, 0.0])
 	engine.update(0.0)
 	add_child(effect)
+	if not close_up and (new_flow or wide_seed != 0):
+		var mercury := effect.sculpture.mercury
+		mercury.start_run(-1 if new_flow else wide_seed)
+		wide_seed = mercury.run_seed
 	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	effect.set_visual_visible(true, false)
 	effect.set_process(false)
@@ -92,6 +98,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	match event.keycode:
+		KEY_N:
+			close_up = false
+			replay(true)
 		KEY_M:
 			close_up = not close_up
 			replay()

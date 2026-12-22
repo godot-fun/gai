@@ -153,6 +153,132 @@ func outward_stroke_test() -> void:
 	pass
 
 
+## A long quiet take covers several passes through the storage slots.
+## Bound the spread of actual pinch times without prescribing a timeline.
+func mercury_rhythm_test() -> void:
+	var engine := sample_engine()
+	var model := LiquidMercury.new()
+	var camera := Camera3D.new()
+	var rig := LiquidFrequencyCamera.new()
+	rig.configure(camera)
+	var slope := tan(deg_to_rad(camera.fov * 0.5))
+	var phases := PackedInt32Array()
+	phases.resize(LiquidMercury.COUNT)
+	var intervals := PackedFloat64Array()
+	var last_release := -1.0
+	var retreats := 0
+	var shortest_return := INF
+	var longest_return := 0.0
+	for frame in 90 * 30:
+		engine.update(1.0 / 30.0)
+		rig.update(camera, engine, 1.0 / 30.0, Vector2(960.0, 960.0), false, true)
+		model.advance(engine)
+		var to_camera := camera.transform.basis.transposed() * engine.rot
+		for i in LiquidMercury.COUNT:
+			var drop := model.sites[i]
+			if phases[i] == LiquidMercury.Phase.DRAW:
+				if drop.phase == LiquidMercury.Phase.FLIGHT:
+					if last_release >= 0.0:
+						intervals.append(engine.time - last_release)
+					last_release = engine.time
+				elif drop.phase == LiquidMercury.Phase.MERGE:
+					retreats += 1
+			elif phases[i] == LiquidMercury.Phase.FLIGHT and drop.phase == LiquidMercury.Phase.MERGE:
+				shortest_return = minf(shortest_return, 1.0 / drop.return_rate)
+				longest_return = maxf(longest_return, 1.0 / drop.return_rate)
+			phases[i] = drop.phase
+			if drop.phase == LiquidMercury.Phase.REST or drop.height <= 0.0:
+				continue
+			# In a square gate, both axes are as tight as the short side
+			# of a wide or tall frame. Include the entire stretched tip.
+			var p := to_camera * (model.center_offset + drop.center)
+			var reach := drop.radius * maxf(drop.stretch, 1.0 / sqrt(drop.stretch))
+			var edge := maxf(absf(p.x), absf(p.y)) + reach * sqrt(1.0 + slope * slope)
+			assert(edge < (rig.distance - p.z) * slope)
+	camera.free()
+	assert(intervals.size() > 22 and retreats > 0)
+	intervals.sort()
+	var tail := intervals.size() / 10
+	assert(intervals[tail] < 1.75 and intervals[-tail - 1] > 2.95)
+	assert(intervals[-1] < 8.0)
+	assert(longest_return > 1.22 * shortest_return)
+	pass
+
+
+## Compare successive displacements in sculpture space. A clipped last
+## step or an immediate switch to the bath velocity produces a one-frame
+## kink even if the stored radial speeds look continuous.
+func mercury_contact_velocity_test() -> void:
+	var engine := sample_engine()
+	var model := LiquidMercury.new()
+	model.advance(engine)
+	var bead := model.sites[0]
+	var previous := bead.center
+	var velocity := Vector3.ZERO
+	var transitions := 0
+	for frame in 235:
+		var phase := bead.phase
+		engine.update(STEP)
+		model.advance(engine)
+		var motion := (bead.center - previous) / STEP
+		if phase != bead.phase:
+			assert(motion.distance_to(velocity) < 0.14)
+			transitions += 1
+		velocity = motion
+		previous = bead.center
+	assert(transitions == 2)
+	pass
+
+
+## A visit after a morph keeps the random stream moving. Only starting a
+## fresh take with the same seed should reproduce the first crest.
+func mercury_flow_seed_test() -> void:
+	var engine := sample_engine()
+	var model := LiquidMercury.new()
+	model.start_run(437)
+	model.advance(engine)
+	var first := model.sites[0].axis
+	var size := model.sites[0].radius
+	var duration := model.sites[0].duration
+	for frame in 18:
+		engine.update(STEP)
+	model.advance(engine)
+	assert(model.sites[0].axis.distance_to(first) > 0.01)
+	model.start_run(437)
+	engine = sample_engine()
+	model.advance(engine)
+	assert(model.sites[0].axis == first and model.sites[0].radius == size)
+	assert(model.sites[0].duration == duration)
+	model.start_run(818)
+	model.advance(engine)
+	assert(model.sites[0].axis.distance_to(first) > 0.01)
+	pass
+
+
+## Strength and position of the pressure front follow the same return
+## time as the rendered wave. A light withdrawal leaves a much fainter rim.
+func mercury_return_wave_test() -> void:
+	var model := LiquidMercury.new()
+	var bead := model.sites[0]
+	bead.begin(Vector3.UP, 0.18, LiquidMercury.Phase.FLIGHT)
+	model.land(bead, 1.0)
+	bead.elapsed = 0.4
+	var chord := 1.12 * bead.elapsed + 0.82 * bead.radius
+	var front := Vector3.UP.rotated(Vector3.RIGHT, 2.0 * asin(0.5 * chord))
+	var far := model.surface_head(Vector3.DOWN)
+	var crest := model.surface_head(front) - far
+	assert(crest > 0.06 and model.surface_head(Vector3.UP) - far < 0.01)
+	bead.elapsed = 1.4
+	assert(model.surface_head(front) - far < 0.01)
+	bead.begin(Vector3.UP, 0.18, LiquidMercury.Phase.DRAW)
+	model.land(bead, 0.22)
+	bead.elapsed = 0.4
+	assert(model.surface_head(front) - far < 0.3 * crest)
+	model.pack_surfaces()
+	assert(is_equal_approx(model.wave_strengths[0], 0.22))
+	pass
+
+
 func mercury_reentry_test() -> void:
 	var engine := sample_engine()
 	var model := LiquidMercury.new()
@@ -313,5 +439,20 @@ func mercury_preview_controls_test() -> void:
 	stage.size = Vector2i(360, 640)
 	await tree.process_frame
 	assert(camera.size > width and is_equal_approx(preview.effect.engine.time, Preview.STEP))
+	key.keycode = KEY_N
+	stage.push_input(key, true)
+	for i in LiquidFrequency.PREWARM_FRAMES + 1:
+		await tree.process_frame
+	preview.advance_preview(STEP)
+	var fresh := preview.wide_seed
+	var axis := preview.effect.sculpture.mercury.sites[0].axis
+	assert(fresh != 0 and not preview.close_up and preview.effect.is_processing_input())
+	key.keycode = KEY_R
+	stage.push_input(key, true)
+	for i in LiquidFrequency.PREWARM_FRAMES + 1:
+		await tree.process_frame
+	preview.advance_preview(STEP)
+	assert(preview.effect.sculpture.mercury.run_seed == fresh)
+	assert(preview.effect.sculpture.mercury.sites[0].axis == axis)
 	stage.free()
 	pass
