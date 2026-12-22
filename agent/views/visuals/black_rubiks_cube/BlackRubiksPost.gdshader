@@ -1,38 +1,64 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-uniform float bloom_strength : hint_range(0.0, 1.0) = 0.035;
-uniform float vignette_strength : hint_range(0.0, 1.0) = 0.08;
-uniform float grain_strength : hint_range(0.0, 0.1) = 0.012;
+varying vec4 tint;
 
-float random_grain(vec2 point) {
-	return fract(sin(dot(point, vec2(12.9898, 78.233))) * 43758.5453);
+void vertex() {
+	tint = COLOR;
 }
 
 void fragment() {
-	// SubViewportContainer exposes its rendered viewport through the CanvasItem's own
-	// TEXTURE. SCREEN_TEXTURE is the already-rendered parent canvas and is empty here when
-	// the viewport background is transparent.
-	vec2 uv = UV;
-	vec2 center_vector = uv - vec2(0.5);
-	vec4 base = texture(TEXTURE, uv);
-	vec3 color = base.rgb;
-
-	vec2 pixel = TEXTURE_PIXEL_SIZE * 2.0;
-	vec3 blur = base.rgb * 0.40;
-	blur += texture(TEXTURE, uv + vec2(pixel.x, 0.0)).rgb * 0.15;
-	blur += texture(TEXTURE, uv - vec2(pixel.x, 0.0)).rgb * 0.15;
-	blur += texture(TEXTURE, uv + vec2(0.0, pixel.y)).rgb * 0.15;
-	blur += texture(TEXTURE, uv - vec2(0.0, pixel.y)).rgb * 0.15;
-	float highlights = smoothstep(0.68, 1.0, max(blur.r, max(blur.g, blur.b)));
-	color += blur * highlights * bloom_strength;
-
-	float radius = length(center_vector * vec2(1.0, 0.88));
-	color *= 1.0 - smoothstep(0.20, 0.72, radius) * vignette_strength;
-	float grain = random_grain(FRAGCOORD.xy + vec2(TIME * 43.0, TIME * 17.0)) - 0.5;
-	color += grain * grain_strength * base.a;
-
-	// Never manufacture opacity outside the SubViewport. This keeps the effect composable
-	// over the chat UI while retaining Spline's bloom/noise/chromatic treatment on the cube.
-	COLOR = vec4(color, base.a);
+	vec4 base = texture(TEXTURE, UV);
+	if (base.a > 0.0) {
+		// Reconstruct high-contrast subpixel features without blurring the alpha edge.
+		vec2 x = vec2(TEXTURE_PIXEL_SIZE.x, 0.0);
+		vec2 y = vec2(0.0, TEXTURE_PIXEL_SIZE.y);
+		vec4 a = texture(TEXTURE, UV + x);
+		vec4 b = texture(TEXTURE, UV - x);
+		vec4 c = texture(TEXTURE, UV + y);
+		vec4 d = texture(TEXTURE, UV - y);
+		vec3 mean = 0.25 * (a.rgb + b.rgb + c.rgb + d.rgb);
+		float opaque = min(min(a.a, b.a), min(c.a, d.a));
+		float contrast = abs(dot(base.rgb - mean, vec3(0.25, 0.60, 0.15)));
+		base.rgb = mix(base.rgb, mean, opaque * 0.41 * smoothstep(0.14, 0.58, contrast));
+		// Resolve a small diffusion circle in linear light. The near samples
+		// carry thin highlights, the diagonal pairs spread the brightest
+		// glints over the adjacent facet. Never borrow the page underneath.
+		vec2 r = 1.45 * TEXTURE_PIXEL_SIZE;
+		vec3 nw = texture(TEXTURE, UV + r).rgb;
+		vec3 se = texture(TEXTURE, UV - r).rgb;
+		r.x = -r.x;
+		vec3 sw = texture(TEXTURE, UV + r).rgb;
+		vec3 ne = texture(TEXTURE, UV - r).rgb;
+		vec3 inner = 0.25 * (a.rgb * a.rgb + b.rgb * b.rgb + c.rgb * c.rgb + d.rgb * d.rgb);
+		vec3 ring = 0.25 * (nw * nw + se * se + sw * sw + ne * ne);
+		vec3 flare = 0.57 * inner + 0.43 * ring;
+		float peak = max(flare.r, max(flare.g, flare.b));
+		float spill = smoothstep(0.026, 0.187, peak);
+		vec3 density = base.rgb * base.rgb;
+		base.rgb = sqrt(mix(density, flare, 0.135 * spill * opaque));
+		// Roll the highlights together to retain the tint of the stock.
+		float crest = max(base.r, max(base.g, base.b));
+		base.rgb = 0.011 + base.rgb * (1.0 - 0.094 * smoothstep(0.69, 1.35, crest));
+	}
+	if (base.a < 0.999) {
+		// Project only the resolved silhouette onto the surface behind the cube.
+		// Sources outside the viewport are transparent. The same kernel works
+		// on the open frame, the small cutouts and the closing outer shell.
+		float phase = 6.283185 * fract(52.982 * fract(dot(floor(UV / TEXTURE_PIXEL_SIZE), vec2(0.06711, 0.00584))));
+		vec2 ray = vec2(cos(phase), sin(phase));
+		mat2 spiral = mat2(vec2(-0.73737, 0.67549), vec2(-0.67549, -0.73737));
+		float shade = 0.0;
+		for (int i = 0; i < 24; i++) {
+			float t = (float(i) + 0.5) / 24.0;
+			vec2 offset = ray * (0.002 + 0.036 * t) + vec2(0.004, 0.015) * (0.35 + t);
+			shade += texture(TEXTURE, UV - offset).a;
+			ray = spiral * ray;
+		}
+		vec2 edge = min(UV, vec2(1.0) - UV);
+		shade *= (0.34 / 24.0) * smoothstep(0.0, 0.025, min(edge.x, edge.y)) * (1.0 - base.a);
+		base.rgb = (base.rgb * base.a + vec3(0.01, 0.018, 0.032) * shade) / max(base.a + shade, 0.00001);
+		base.a += shade;
+	}
+	COLOR = base * tint;
 }
