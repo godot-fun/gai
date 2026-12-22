@@ -475,7 +475,7 @@ func layout_queue_panel() -> void:
 	var wrap_width := get_wrap_width(true)
 	var width := wrap_width * QUEUE_WIDTH_RATIO
 	var content_height := minf(queue_scroll.get_combined_minimum_size().y + Margin.ma_2, ControlSize.image_sm)
-	var right := input_bar.size.x - ControlSize.md * 5.0
+	var right := input_bar.size.x - composer_inset()
 	queue_panel.position = Vector2(right - width, input_wrap.offset_top - content_height - Margin.ma_5)
 	queue_panel.size = Vector2(width, content_height)
 	emit_chat_input_height()
@@ -717,13 +717,19 @@ func prepare_field_for_expand_measure() -> void:
 	pass
 
 
+## Side inset grows with the chat area, so the send button stays off the right edge.
+func composer_inset() -> float:
+	var bar_width: float = maxf(input_bar.size.x, 1.0)
+	return clampf(bar_width * 0.18, float(ControlSize.md) * 2.0, float(ControlSize.md) * 8.0)
+
+
 func get_wrap_width(is_expanded: bool) -> float:
 	var bar_width: float = maxf(input_bar.size.x, 1.0)
 	if not is_expanded:
 		# The collapsed control remains a fixed circle, only its right edge moves inward.
-		return minf(ControlSize.xl, maxf(1.0, bar_width - ControlSize.md * 5.0))
+		return minf(ControlSize.xl, maxf(1.0, bar_width - composer_inset()))
 	# Expanded input uses the same inset on both sides, so its horizontal margins stay symmetric.
-	return maxf(1.0, bar_width - ControlSize.md * 10.0)
+	return maxf(1.0, bar_width - composer_inset() * 2.0)
 
 
 func get_expanded_height_max() -> float:
@@ -784,7 +790,7 @@ func layout_bar() -> void:
 	var bar_size: Vector2 = input_bar.size
 	var wrap_w: float = get_wrap_width(expanded)
 	var wrap_h: float = get_wrap_height(expanded)
-	var wrap_right: float = bar_size.x - ControlSize.md * 5.0
+	var wrap_right: float = bar_size.x - composer_inset()
 	input_wrap.offset_left = wrap_right - wrap_w
 	input_wrap.offset_right = wrap_right
 	input_wrap.offset_top = bar_size.y - Margin.ma_4 - wrap_h
@@ -924,7 +930,7 @@ func set_expanded(is_expanded: bool, animate: bool) -> void:
 	compaction_target_offsets = get_compaction_offsets(is_expanded)
 	# Only the settled, expanded control can accept a compaction click.
 	compaction_button.set_passive(true)
-	var wrap_right: float = tween_bar_size.x - ControlSize.md * 5.0
+	var wrap_right: float = tween_bar_size.x - composer_inset()
 	tween_target_left = wrap_right - get_wrap_width(is_expanded)
 	tween_expand_target = is_expanded
 	var start_chat_input_height := current_chat_input_height
@@ -938,7 +944,7 @@ func set_expanded(is_expanded: bool, animate: bool) -> void:
 func apply_input_tween_step(value: float, start_chat_input_height: float, target_chat_input_height: float) -> void:
 	var height: float = lerpf(tween_start_h, tween_target_h, value)
 	# Keep the right edge fixed throughout the tween; only the left edge and height are animated.
-	var wrap_right: float = tween_bar_size.x - ControlSize.md * 5.0
+	var wrap_right: float = tween_bar_size.x - composer_inset()
 	input_wrap.offset_left = lerpf(tween_start_left, tween_target_left, value)
 	input_wrap.offset_right = wrap_right
 	input_wrap.offset_top = tween_bar_size.y - Margin.ma_4 - height
