@@ -132,6 +132,11 @@ static func tool_image_message_does_not_hide_the_preview_test() -> void:
 	var image_path := write_image("shot.png", Vector2i(800, 600))
 	session.messages.append(UserChatMessage.with_text_and_data_url(
 		StringUtils.format("Image read: {}", image_path), "data:image/png;base64,QQ=="))
+	for i in 36:
+		session.messages.append(UserChatMessage.with_text_and_data_url(str(i), "data:image/png;base64,QQ=="))
+	ContextImageManager.limit_images(session.messages)
+	assert((session.messages[0] as UserChatMessage).first_image_data_url().is_empty())
+	assert(not (session.messages[33] as UserChatMessage).first_image_data_url().is_empty())
 	var host := add_host()
 	var bubble := append_entry(host, create_image_entry(image_path), session.id)
 	await wait_for_images(bubble, 1)
@@ -146,8 +151,9 @@ static func user_message_mentioning_the_image_hides_the_preview_test() -> void:
 	clear_images()
 	var session := AgentSessionStore.create_session()
 	var image_path := write_image("shot.png", Vector2i(800, 600))
-	session.messages.append(UserChatMessage.with_text(
-		StringUtils.format("what is in ![shot.png](<{}>)?", image_path)))
+	var prompt := StringUtils.format("what is in ![shot.png](<{}>)?", image_path)
+	session.messages.append(UserChatMessage.with_text(prompt))
+	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_USER, ChatEntry.TITLE_USER, prompt))
 	var host := add_host()
 	var bubble := append_entry(host, create_image_entry(image_path), session.id)
 	var tree := Engine.get_main_loop() as SceneTree

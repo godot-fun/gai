@@ -128,18 +128,10 @@ func is_visible_image(session: AgentSession, image_path: String) -> bool:
 			continue
 		if session.chat_entries[index].details.get(ChatEntry.DETAIL_SCREENSHOT_PATH, "") == image_path:
 			return false
-	# An image the user attached to one of their own messages shows there already.
-	for message: ChatMessage in session.messages:
-		if not message is UserChatMessage:
-			continue
-		var user_message := message as UserChatMessage
-		# Only read_image injects an image part, as the user-role block the API wants back — the user never sends
-		# one — so its "Image read: <path>" caption says nothing about what the user attached.
-		if StringUtils.is_not_blank(user_message.first_image_data_url()):
-			continue
-		for part: ChatUserPart in user_message.parts:
-			if part is UserTextPart and FileUtils.text_contains_path((part as UserTextPart).text, image_path):
-				return false
+	# Only actual user bubbles show attachments. Tool captions survive image eviction in model history.
+	for entry: ChatEntry in session.chat_entries:
+		if entry.kind == ChatEntry.KIND_USER and FileUtils.text_contains_path(entry.body, image_path):
+			return false
 	return true
 
 

@@ -94,7 +94,7 @@ static func estimate_message_tokens(message: ChatMessage) -> int:
 			if part is UserTextPart:
 				character_count += (part as UserTextPart).text.length()
 			elif part is UserImageUrlPart:
-				image_tokens += 1_000
+				image_tokens += ContextImageManager.ESTIMATED_TOKENS_PER_IMAGE
 	elif message is AssistantChatMessage:
 		var assistant := message as AssistantChatMessage
 		character_count += assistant.text.length() + assistant.reasoning_content.length()

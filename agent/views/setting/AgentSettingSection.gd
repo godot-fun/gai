@@ -5,8 +5,6 @@ var sandbox_toggle_button: CheckButton
 var sandbox_label: Label
 var max_turns_label: Label
 var max_turns_spin: SpinBox
-var max_context_images_label: Label
-var max_context_images_spin: SpinBox
 var auto_compact_label: Label
 var auto_compact_toggle_button: CheckButton
 var auto_compact_ratio_label: Label
@@ -42,18 +40,6 @@ func set_up(p_ui: AgentSettingWindow, parent: VBoxContainer, window: Window) -> 
 	max_turns_spin.value = AgentSetting.get_max_turns()
 	max_turns_spin.value_changed.connect(on_max_turns_changed)
 	max_turns_parts[1].add_child(max_turns_spin)
-	max_context_images_label = ui.make_label(I18n.t("agent.settings.max_context_images"))
-	max_context_images_label.tooltip_text = I18n.t("agent.settings.max_context_images_help")
-	var context_image_parts := ui.make_setting_row(parent)
-	context_image_parts[0].add_child(max_context_images_label)
-	max_context_images_spin = ui.make_spin_box()
-	max_context_images_spin.min_value = AgentSetting.MIN_MAX_CONTEXT_IMAGES
-	max_context_images_spin.max_value = AgentSetting.MAX_MAX_CONTEXT_IMAGES
-	max_context_images_spin.step = 1
-	max_context_images_spin.tooltip_text = I18n.t("agent.settings.max_context_images_help")
-	max_context_images_spin.value = AgentSetting.get_max_context_images()
-	max_context_images_spin.value_changed.connect(on_max_context_images_changed)
-	context_image_parts[1].add_child(max_context_images_spin)
 	# The toggle and threshold share one 6-column row, so the switch, the threshold label and its
 	# field line up with the sound-notification row below.
 	var auto_compact_parts := ui.make_setting_row(parent, 6)
@@ -159,7 +145,6 @@ func style_inline_row_label(label: Label) -> void:
 func refresh() -> void:
 	ui.refresh_check_button(sandbox_toggle_button, SandboxPolicy.is_enabled())
 	max_turns_spin.set_value_no_signal(AgentSetting.get_max_turns())
-	max_context_images_spin.set_value_no_signal(AgentSetting.get_max_context_images())
 	ui.refresh_check_button(auto_compact_toggle_button, AgentSetting.get_auto_compact_enabled())
 	select_auto_compact_ratio()
 	apply_auto_compact_controls(AgentSetting.get_auto_compact_enabled())
@@ -181,11 +166,6 @@ func on_sandbox_toggled(enabled: bool) -> void:
 
 func on_max_turns_changed(turns: float) -> void:
 	AgentSetting.set_max_turns(roundi(turns))
-	pass
-
-
-func on_max_context_images_changed(images: float) -> void:
-	AgentSetting.set_max_context_images(roundi(images))
 	pass
 
 
@@ -316,9 +296,6 @@ func apply_locale() -> void:
 	max_turns_label.text = I18n.t("agent.settings.max_turns")
 	max_turns_label.tooltip_text = I18n.t("agent.settings.max_turns_help")
 	max_turns_spin.tooltip_text = I18n.t("agent.settings.max_turns_help")
-	max_context_images_label.text = I18n.t("agent.settings.max_context_images")
-	max_context_images_label.tooltip_text = I18n.t("agent.settings.max_context_images_help")
-	max_context_images_spin.tooltip_text = I18n.t("agent.settings.max_context_images_help")
 	auto_compact_label.text = I18n.t("agent.settings.auto_compact")
 	auto_compact_label.tooltip_text = I18n.t("agent.settings.auto_compact_help")
 	auto_compact_toggle_button.tooltip_text = I18n.t("agent.settings.auto_compact_help")
@@ -356,8 +333,6 @@ func apply_theme() -> void:
 	CheckButtonStyle.apply(sandbox_toggle_button)
 	ui.style_field_label(max_turns_label)
 	ui.style_spin_box(max_turns_spin)
-	ui.style_field_label(max_context_images_label)
-	ui.style_spin_box(max_context_images_spin)
 	ui.style_field_label(auto_compact_label)
 	CheckButtonStyle.apply(auto_compact_toggle_button)
 	ui.style_field_label(auto_compact_ratio_label)

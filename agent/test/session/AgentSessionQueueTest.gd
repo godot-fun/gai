@@ -21,29 +21,26 @@ static func session_messages_save_shape_roundtrip_test() -> void:
 	pass
 
 
-static func request_messages_keep_only_newest_context_images_test() -> void:
-	var messages: Array[ChatMessage] = [
-		UserChatMessage.with_text_and_data_url("first", "data:image/png;base64,QQ=="),
-		ChatMessage.assistant("first reply"),
-		UserChatMessage.with_text_and_data_url("second", "data:image/png;base64,Qg=="),
-		ChatMessage.assistant("second reply"),
-		UserChatMessage.with_text_and_data_url("third", "data:image/png;base64,Qw=="),
-	]
-	var original_limit := AgentSetting.get_max_context_images()
-	AgentSetting.set_max_context_images(3)
-	var unchanged_messages := ChatHelper.limit_context_images(messages)
-	assert(unchanged_messages.size() == messages.size())
-	assert(unchanged_messages[0] == messages[0])
-	assert(unchanged_messages[2] == messages[2])
-	assert(unchanged_messages[4] == messages[4])
-	AgentSetting.set_max_context_images(2)
-	var request_messages := ChatHelper.limit_context_images(messages)
-	AgentSetting.set_max_context_images(original_limit)
-	assert(request_messages.size() == messages.size())
-	assert((messages[0] as UserChatMessage).first_image_data_url() == "data:image/png;base64,QQ==")
-	assert((request_messages[0] as UserChatMessage).first_image_data_url().is_empty())
-	assert((request_messages[2] as UserChatMessage).first_image_data_url() == "data:image/png;base64,Qg==")
-	assert((request_messages[4] as UserChatMessage).first_image_data_url() == "data:image/png;base64,Qw==")
+static func context_images_trim_on_turn_start_test() -> void:
+	var session := AgentSessionStore.create_session()
+	RuntimeManager.get_or_create_runtime(session.id)
+	var messages := session.messages
+	for i in 36:
+		messages.append(UserChatMessage.with_text_and_data_url(str(i), "data:image/png;base64,QQ=="))
+	AgentEvents.events.turn_start.emit(session.id)
+	assert(not (messages[0] as UserChatMessage).first_image_data_url().is_empty())
+	for i in range(36, 40):
+		messages.append(UserChatMessage.with_text_and_data_url(str(i), "data:image/png;base64,QQ=="))
+	AgentEvents.events.turn_start.emit(session.id)
+	assert(messages.size() == 40)
+	for i in messages.size():
+		var user := messages[i] as UserChatMessage
+		assert(user.first_image_data_url().is_empty() == (i < 36))
+		assert((user.parts[0] as UserTextPart).text == str(i))
+	AgentEvents.events.turn_start.emit(session.id)
+	assert(not (messages[36] as UserChatMessage).first_image_data_url().is_empty())
+	RuntimeManager.remove_runtime(session.id)
+	AgentSessionStore.sessions.remove(session.id)
 	pass
 
 

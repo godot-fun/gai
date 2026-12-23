@@ -5,6 +5,7 @@ extends RefCounted
 static func run(session: AgentSession, ai_client: OpenAiClient) -> void:
 	var turn := 0
 	AgentEvents.events.agent_start.emit(session.id)
+	var tool_schemas := AgentToolRegistry.schemas.duplicate()
 	while turn < AgentSetting.get_max_turns():
 		turn += 1
 		if RuntimeManager.should_stop(session.id):
@@ -15,8 +16,7 @@ static func run(session: AgentSession, ai_client: OpenAiClient) -> void:
 		
 		AgentEvents.events.turn_start.emit(session.id)
 		var on_chunk := func(chunk: String, stream_kind: String) -> void: AgentEvents.events.message_update.emit(session.id, chunk, stream_kind)
-		var request_messages := ChatHelper.limit_context_images(session.messages)
-		var completion := await ai_client.async_chat_messages_stream(request_messages, AgentToolRegistry.schemas, on_chunk)
+		var completion := await ai_client.async_chat_messages_stream(session.messages, tool_schemas, on_chunk)
 		AgentEvents.events.message_complete.emit(session.id, completion.usage)
 
 		if RuntimeManager.should_stop(session.id):

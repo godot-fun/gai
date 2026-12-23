@@ -73,18 +73,6 @@ static func notification_sound_volume_round_trip_test() -> void:
 	pass
 
 
-static func max_context_images_round_trip_test() -> void:
-	var original := AgentSetting.get_max_context_images()
-	AgentSetting.set_max_context_images(2)
-	assert(AgentSetting.get_max_context_images() == 2)
-	AgentSetting.set_max_context_images(AgentSetting.MAX_MAX_CONTEXT_IMAGES + 1)
-	assert(AgentSetting.get_max_context_images() == AgentSetting.MAX_MAX_CONTEXT_IMAGES)
-	AgentSetting.set_max_context_images(AgentSetting.MIN_MAX_CONTEXT_IMAGES - 1)
-	assert(AgentSetting.get_max_context_images() == AgentSetting.MIN_MAX_CONTEXT_IMAGES)
-	AgentSetting.set_max_context_images(original)
-	pass
-
-
 static func auto_compact_round_trip_test() -> void:
 	var original_enabled := AgentSetting.get_auto_compact_enabled()
 	var original_ratio := AgentSetting.get_auto_compact_ratio()

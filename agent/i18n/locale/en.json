@@ -529,8 +529,6 @@
       "sandbox_mode_help": "File tools are limited to the current workspace; Bash blocks common high-risk commands but cannot provide complete isolation.",
       "max_turns": "Maximum turns",
       "max_turns_help": "Maximum number of model and tool rounds allowed in one agent run (up to 256).",
-      "max_context_images": "Context image limit",
-      "max_context_images_help": "Maximum number of images included in each model request. Older images remain in the conversation but are omitted from the request.",
       "auto_compact": "Automatic compaction",
       "auto_compact_help": "Compact the context automatically when the last request used the threshold share of the model context window.",
       "auto_compact_ratio": "Compact threshold",

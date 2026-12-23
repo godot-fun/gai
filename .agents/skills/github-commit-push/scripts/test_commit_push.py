@@ -95,6 +95,28 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(self.git("show", ":a"), "local")
         self.assertEqual(self.git("show", "HEAD:file [1]"), "new")
 
+    def test_deleted_and_edited_additions(self):
+        old, new = self.repo / "old", self.repo / "new"
+        old.write_bytes(b"old")
+        new.write_bytes(b"draft")
+        self.git("add", "old", "new")
+        old.unlink()
+        new.write_bytes(b"final")
+        self.publish()
+        self.assertEqual(self.git("show", "main:new", cwd=self.remote), "final")
+        self.assertNotIn("old", self.git("ls-tree", "--name-only", "main", cwd=self.remote).splitlines())
+        self.assertFalse(self.git("status", "--porcelain"))
+
+    def test_only_deleted_addition(self):
+        self.git("restore", "a")
+        old = self.repo / "old"
+        old.write_bytes(b"draft")
+        self.git("add", "old")
+        old.unlink()
+        self.assertIn("No changes", self.publish())
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
+        self.assertFalse(self.git("status", "--porcelain"))
+
     def test_partial_and_sensitive(self):
         self.git("add", "a")
         self.file.write_text("more\n", newline="\n")

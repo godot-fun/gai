@@ -78,10 +78,21 @@ def selected_paths() -> list[str]:
             raise ValueError(f"Review sensitive path separately: {path}")
         if Path(path).is_dir():
             raise ValueError(f"Directories and submodules are unsupported: {path}")
-    partial = names("diff", "--cached", "--no-renames", "--name-only", "-z") & names("diff", "--no-renames", "--name-only", "-z")
+    staged_existing = names("diff", "--cached", "--diff-filter=a", "--no-renames", "--name-only", "-z")
+    partial = staged_existing & names("diff", "--no-renames", "--name-only", "-z")
     if partial & selected:
         raise ValueError("Partially staged files require separate review.")
     return sorted(selected)
+
+
+def unstage_deleted_additions() -> None:
+    added = names("diff", "--cached", "--diff-filter=A", "--no-renames", "--name-only", "-z")
+    if added:
+        deleted = names("diff", "--diff-filter=D", "--no-renames", "--name-only", "-z")
+        cancelled = sorted(added & deleted)
+        if cancelled:
+            git("restore", "--staged", "--", *cancelled)
+            print("Unstaged deleted additions:", *cancelled, sep="\n")
 
 
 def patch(*revisions: str, paths: list[str]) -> str:
@@ -105,6 +116,7 @@ def run(subject: str) -> None:
     os.chdir(git("rev-parse", "--show-toplevel"))
     branch = check_state()
     paths = selected_paths()
+    unstage_deleted_additions()
     if not paths:
         print("No changes")
         return
