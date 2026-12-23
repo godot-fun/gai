@@ -50,7 +50,6 @@ enum Type {
 	# Styles
 	INK_LANDSCAPE,
 	PIXEL_CITY,
-	KINTSUGI,
 	HOLO_FOIL,
 	STAINED_GLASS,
 	SERVAL_LIFE_COAT,
@@ -171,8 +170,6 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return InkLandscape.new()
 		Type.PIXEL_CITY:
 			return PixelCity.new()
-		Type.KINTSUGI:
-			return Kintsugi.new()
 		Type.HOLO_FOIL:
 			return HoloFoil.new()
 		Type.STAINED_GLASS:

@@ -42,6 +42,46 @@ static func bash_environment_honors_proxy_test() -> void:
 	pass
 
 
+static func grep_skips_dependencies_test() -> void:
+	var process_id := BashProcessManager.start("""
+tmp=$(mktemp -d) || exit 1
+cd "$tmp" || exit 1
+trap 'rm -f "source file" .dependency/data; rmdir .dependency; cd ..; rmdir "$tmp"' EXIT
+mkdir .dependency || exit 1
+printf 'match source\\n' > "source file"
+printf 'match dependency\\n' > .dependency/data
+grep -rh 'match ' . | grep -v missing
+grep match .dependency/data
+command grep -rh dependency .
+""")
+	var result := await BashProcessManager.async_poll(process_id, TimeUtils.MILLIS_PER_SECOND * 5)
+	assert(result.status == BashProcessResult.STATUS_EXITED)
+	assert(result.exit_code == 0)
+	assert(result.output.strip_edges() == "match source\nmatch dependency\nmatch dependency")
+	pass
+
+
+## Caller exclusions accumulate with the defaults, even when repeated or combined with file globs.
+static func grep_combines_exclusions_test() -> void:
+	var process_id := BashProcessManager.start("""
+tmp=$(mktemp -d) || exit 1
+cd "$tmp" || exit 1
+trap 'rm -f source.gd notes.txt .dependency/lib.gd "extra dir/test.gd"; rmdir .dependency "extra dir"; cd ..; rmdir "$tmp"' EXIT
+mkdir .dependency "extra dir" || exit 1
+printf 'match source\\n' > source.gd
+printf 'match notes\\n' > notes.txt
+printf 'match dependency\\n' > .dependency/lib.gd
+printf 'match extra\\n' > "extra dir/test.gd"
+grep -rh --exclude-dir=.dependency --exclude-dir="extra dir" --include='*.gd' match . || exit 1
+grep -rh match --exclude-dir "extra dir" --include='*.gd' .
+""")
+	var result := await BashProcessManager.async_poll(process_id, TimeUtils.MILLIS_PER_SECOND * 5)
+	assert(result.status == BashProcessResult.STATUS_EXITED)
+	assert(result.exit_code == 0)
+	assert(result.output.strip_edges() == "match source\nmatch source")
+	pass
+
+
 static func poll_completed_process_test() -> void:
 	var process_id := BashProcessManager.start("printf process-ok")
 	assert(process_id.begins_with("p_"))

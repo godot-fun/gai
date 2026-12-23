@@ -25,11 +25,21 @@ static func build_argv(command: String) -> PackedStringArray:
 		bash = GitHelper.find_windows_git_bash()
 	var working_directory := Workspace.get_workspace_dir()
 	var proxy_exports := build_proxy_exports(NetworkSetting.get_proxy_address())
-	var bash_command := StringUtils.format("{}cd -- '{}' && {}", proxy_exports, working_directory, command)
+	var grep_defaults := build_grep_defaults()
+	var bash_command := StringUtils.format("{}cd -- '{}' && {}", proxy_exports + grep_defaults, working_directory, command)
 	if OSUtils.is_windows():
-		var encoded_command := Marshalls.raw_to_base64(command.to_utf8_buffer())
+		var encoded_command := Marshalls.raw_to_base64((grep_defaults + command).to_utf8_buffer())
 		bash_command = StringUtils.format("{}cd -- '{}' && /bin/bash --noprofile --norc <(printf %s {} | /usr/bin/base64 --decode)", proxy_exports, working_directory, encoded_command)
 	return PackedStringArray([bash, "--noprofile", "--norc", "-c", bash_command])
+
+
+## Skip dependency trees and browser caches during traversal. Use command grep for a full scan.
+static func build_grep_defaults() -> String:
+	var options := PackedStringArray()
+	for dir in GitIgnore.search_ignore_dirs:
+		# Workspace rules can contain shell metacharacters and single quotes.
+		options.append(StringUtils.format("--exclude-dir='{}'", dir.replace("'", "'\\''")))
+	return StringUtils.format('grep() { command grep {} "$@"; }; ', " ".join(options))
 
 
 ## Child processes only inherit the app environment, which carries no proxy: the address lives in

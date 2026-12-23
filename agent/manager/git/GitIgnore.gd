@@ -166,7 +166,6 @@ const WORKSPACE_IGNORE_FILES: Array[String] = [".gitignore", ".cursorignore", ".
 ## [method refresh_ignore_rules] on startup and on every workspace switch.
 static var ignore_rules: Array[String] = []
 
-
 static func _static_init() -> void:
 	# Rules follow the workspace root, so rebuild them whenever it is switched.
 	gdf.events.workspace_change_ready.connect(on_workspace_change_ready)
@@ -190,18 +189,8 @@ static func refresh_ignore_rules() -> void:
 	append_rule_lines(rules, MANDATORY_EXCLUDE_RULES)
 	append_workspace_ignore_rules(rules)
 	ignore_rules = rules
+	refresh_search_cache()
 	pass
-
-
-## Rules for workspace walks (glob / grep / path resolution / `@` completion): the checkpoint blocks without
-## the media assets, which only checkpoints skip — a search must still find `**/*.svg`.
-static func search_ignore_rules() -> Array[String]:
-	var rules: Array[String] = []
-	append_rule_lines(rules, COMMON_EXCLUDE_RULES)
-	append_rule_lines(rules, LARGE_FILE_EXCLUDE_RULES)
-	append_rule_lines(rules, MANDATORY_EXCLUDE_RULES)
-	append_workspace_ignore_rules(rules)
-	return rules
 
 
 ## Appends the workspace's own ignore files ([constant WORKSPACE_IGNORE_FILES]) and the agent data folders.
@@ -220,4 +209,44 @@ static func append_rule_lines(rules: Array[String], text: String) -> void:
 		var rule := line.strip_edges()
 		if not rule.is_empty() and not rules.has(rule):
 			rules.append(rule)
+	pass
+
+
+# ---------------------------------------------------------------------------
+# Grep directory exclusions
+# ---------------------------------------------------------------------------
+
+static var search_ignore_dirs := PackedStringArray()
+
+
+## Rules for workspace walks (glob / grep / path resolution / `@` completion): the checkpoint blocks without
+## the media assets, which only checkpoints skip — a search must still find `**/*.svg`.
+static func search_ignore_rules() -> Array[String]:
+	var rules: Array[String] = []
+	append_rule_lines(rules, COMMON_EXCLUDE_RULES)
+	append_rule_lines(rules, LARGE_FILE_EXCLUDE_RULES)
+	append_rule_lines(rules, MANDATORY_EXCLUDE_RULES)
+	append_workspace_ignore_rules(rules)
+	return rules
+
+
+## grep matches directory basenames everywhere. Never turn web/build/ into a global build exclusion.
+static func refresh_search_cache() -> void:
+	var dirs := PackedStringArray()
+	for rule in search_ignore_rules():
+		if rule.begins_with("#"):
+			continue
+		if rule.begins_with("!"):
+			for i in range(dirs.size() - 1, -1, -1):
+				if GlobUtils.glob_match_pattern(rule.substr(1), dirs[i], true):
+					dirs.remove_at(i)
+			continue
+		if not rule.ends_with("/"):
+			continue
+		var dir := rule.trim_suffix("/")
+		if dir.is_empty() or dir in [".", ".."] or dir.contains("/") or dir.contains("\\"):
+			continue
+		if not dir.contains("*") and not dir.contains("?") and not dir.contains("["):
+			dirs.append(dir)
+	search_ignore_dirs = dirs
 	pass

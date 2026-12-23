@@ -65,7 +65,6 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 		"effects": [
 			{"type": VisualControl.Type.INK_LANDSCAPE, "label": "Ink Landscape"},
 			{"type": VisualControl.Type.PIXEL_CITY, "label": "Pixel City"},
-			{"type": VisualControl.Type.KINTSUGI, "label": "Kintsugi"},
 			{"type": VisualControl.Type.HOLO_FOIL, "label": "Holo Foil"},
 			{"type": VisualControl.Type.STAINED_GLASS, "label": "Stained Glass"},
 			{"type": VisualControl.Type.SERVAL_LIFE_COAT, "label": "Serval Life Coat"},

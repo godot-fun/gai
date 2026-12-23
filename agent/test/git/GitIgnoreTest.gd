@@ -3,6 +3,17 @@ extends RefCounted
 ## GitIgnore — agent data folders never reach the user's repository.
 
 
+static func search_ignore_dirs_test() -> void:
+	var dirs := GitIgnore.search_ignore_dirs
+	var rules := GitIgnore.search_ignore_rules()
+	assert(dirs.has(".dependency"))
+	for dir in dirs:
+		assert(rules.has(dir + "/"))
+		assert(not dir.contains("/") and not dir.contains("*"))
+		assert(dirs.count(dir) == 1)
+	pass
+
+
 static func data_dir_rules_test() -> void:
 	GitIgnore.refresh_ignore_rules()
 	# The active folder plus the default name, because another launch mode writes that one.
@@ -46,9 +57,20 @@ static func search_glob_finds_svg_test() -> void:
 	DirAccess.make_dir_recursive_absolute(workspace.path_join("icon"))
 	FileUtils.write_string_to_file(workspace.path_join("icon/logo.svg"), "<svg/>")
 	assert(Workspace.set_workspace_dir(workspace))
+	GitIgnore.refresh_ignore_rules()
+	var ignore_path := workspace.path_join(".gitignore")
+	FileUtils.write_string_to_file(ignore_path, "generated-cache/")
+	assert(not GitIgnore.search_ignore_dirs.has("generated-cache"))
+	GitIgnore.refresh_search_cache()
+	assert(GitIgnore.search_ignore_dirs.has("generated-cache"))
+	GitIgnore.refresh_ignore_rules()
+	assert(GitIgnore.search_ignore_rules().has("generated-cache/"))
+	assert(GitIgnore.search_ignore_dirs.has("generated-cache"))
+	assert(GitIgnore.ignore_rules.has("generated-cache/"))
 	var matches: Array[String] = await GlobUtils.async_glob(workspace, "**/*.svg", true, 0, GitIgnore.search_ignore_rules())
 	assert(matches.size() == 1)
 	assert(matches[0].replace("\\", "/").ends_with("icon/logo.svg"))
 	Workspace.set_workspace_dir(previous_workspace)
+	GitIgnore.refresh_ignore_rules()
 	FileUtils.delete_file_or_directory(workspace)
 	pass
