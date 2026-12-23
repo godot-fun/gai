@@ -1,5 +1,33 @@
 ## Unit coverage for persisted per-session drafts and pending message order.
 
+static func session_total_usage_test() -> void:
+	var session := AgentSessionStore.create_session()
+	var usage := OpenAiUsage.new()
+	usage.prompt_tokens = 100
+	usage.completion_tokens = 10
+	usage.prompt_cache_hit_tokens = 75
+	usage.prompt_cache_miss_tokens = 25
+	AgentSessionManager.on_message_complete(session.id, usage)
+	var second := OpenAiUsage.new()
+	second.prompt_tokens = 200
+	second.completion_tokens = 20
+	second.total_tokens = 220
+	AgentSessionManager.on_message_complete(session.id, second)
+	AgentSessionManager.on_message_complete(session.id, OpenAiUsage.new())
+	AgentSessionStore.sessions.remove(session.id)
+	assert(session.usage.prompt_tokens == 200)
+	var snapshot := session.deep_clone()
+	session.total_usage.add(usage)
+	var restored: AgentSession = JsonUtils.json_to_object(JsonUtils.object_to_json(snapshot), AgentSession)
+	assert(restored.total_usage.prompt_tokens == 300)
+	assert(restored.total_usage.completion_tokens == 30)
+	assert(restored.total_usage.total_tokens == 330)
+	assert(is_equal_approx(restored.total_usage.get_cache_hit_rate(), 0.75))
+	var legacy: AgentSession = JsonUtils.json_to_object('{"id":42,"usage":{"prompt_tokens":123}}', AgentSession)
+	assert(legacy.usage.prompt_tokens == 123 and not legacy.total_usage.has_data())
+	pass
+
+
 static func session_messages_save_shape_roundtrip_test() -> void:
 	var tool_call := ToolCall.new()
 	tool_call.id = "call-1"

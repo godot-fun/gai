@@ -412,4 +412,5 @@ static func on_message_complete(session_id: int, usage: OpenAiUsage) -> void:
 	var session := AgentSessionStore.load_session(session_id)
 	if session != null:
 		session.usage.copy_from(usage)
+		session.total_usage.add(usage)
 	pass

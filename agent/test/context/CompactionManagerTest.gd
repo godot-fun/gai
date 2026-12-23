@@ -219,7 +219,10 @@ static func apply_summary_keeps_rounds_that_fit_the_tail_test() -> void:
 	session.messages.append(ChatMessage.assistant("b".repeat(400)))
 	session.messages.append(ChatMessage.user("c".repeat(150)))
 	session.messages.append(ChatMessage.assistant("c".repeat(150)))
+	session.total_usage.prompt_tokens = 12345
 	CompactionManager.apply_summary(session, "summary")
+	assert(session.total_usage.prompt_tokens == 12345)
+	assert(not session.usage.has_data())
 	AgentSetting.set_memory_in_prompt_enabled(original_memory)
 	AgentSetting.set_auto_compact_ratio(original_ratio)
 	ModelSetting.get_active_profile().context_window = original_window

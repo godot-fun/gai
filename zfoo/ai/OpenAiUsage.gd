@@ -17,7 +17,19 @@ func has_cache_usage() -> bool:
 
 
 func get_cache_hit_rate() -> float:
-	return float(prompt_cache_hit_tokens) / prompt_tokens if has_cache_usage() else -1.0
+	# Aggregates may include requests that reported no cache breakdown.
+	var known := prompt_cache_hit_tokens + prompt_cache_miss_tokens
+	return float(prompt_cache_hit_tokens) / known if has_cache_usage() and known > 0 else -1.0
+
+
+func add(other: OpenAiUsage) -> void:
+	prompt_tokens += other.prompt_tokens
+	completion_tokens += other.completion_tokens
+	total_tokens += other.total_tokens if other.total_tokens > 0 else other.prompt_tokens + other.completion_tokens
+	if other.has_cache_usage():
+		prompt_cache_hit_tokens = maxi(0, prompt_cache_hit_tokens) + other.prompt_cache_hit_tokens
+		prompt_cache_miss_tokens = maxi(0, prompt_cache_miss_tokens) + other.prompt_cache_miss_tokens
+	pass
 
 
 func has_data() -> bool:

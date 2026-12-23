@@ -495,6 +495,7 @@
       "tooltip": "Context window · {}%\n  Input: {} tokens\n  Output: {} tokens\n  Total: {} tokens",
       "cache_usage": "Cache hit rate · {}%\n  Hits: {} tokens\n  Misses: {} tokens",
       "request_cost": "Last request · ≈ {}",
+      "total_cost": "Session at current rates · ≈ {}",
       "compact_hint": "Click to compact the context",
       "compacting": "Compacting context…",
       "compact_success": "Context compacted",
