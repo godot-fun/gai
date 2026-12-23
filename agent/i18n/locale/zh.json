@@ -492,7 +492,8 @@
     },
     "tokens": {
       "label": "{} Token",
-      "tooltip": "上下文：{} Token（{}%）· 回复：{} Token · 总计：{} Token（上次请求）",
+      "tooltip": "上下文窗口 · {}%\n  输入：{} Token\n  回复：{} Token\n  总计：{} Token",
+      "cache_usage": "缓存命中率 · {}%\n  命中：{} Token\n  未命中：{} Token",
       "compact_hint": "点击压缩上下文",
       "compacting": "正在压缩上下文…",
       "compact_success": "上下文已压缩",

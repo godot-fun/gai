@@ -6,6 +6,17 @@ extends RefCounted
 var prompt_tokens: int = 0
 var completion_tokens: int = 0
 var total_tokens: int = 0
+## DeepSeek reports both counts. Zero is a valid count, -1 means unreported.
+var prompt_cache_hit_tokens: int = -1
+var prompt_cache_miss_tokens: int = -1
+
+
+func has_cache_usage() -> bool:
+	return prompt_tokens > 0 and prompt_cache_hit_tokens >= 0 and prompt_cache_miss_tokens >= 0
+
+
+func get_cache_hit_rate() -> float:
+	return float(prompt_cache_hit_tokens) / prompt_tokens if has_cache_usage() else -1.0
 
 
 func has_data() -> bool:
@@ -16,4 +27,6 @@ func copy_from(other: OpenAiUsage) -> void:
 	prompt_tokens = other.prompt_tokens
 	completion_tokens = other.completion_tokens
 	total_tokens = other.total_tokens
+	prompt_cache_hit_tokens = other.prompt_cache_hit_tokens
+	prompt_cache_miss_tokens = other.prompt_cache_miss_tokens
 	pass

@@ -1,6 +1,18 @@
 var client := OpenAiClient.new("test-key", "https://api.example.com/v1/chat/completions", "test-model")
 
 
+func stream_cache_usage_test() -> void:
+	var usage := client.parse_stream_completion('data: {"usage":{"prompt_tokens":800,"prompt_cache_hit_tokens":700,"prompt_cache_miss_tokens":100}}\n\ndata: [DONE]').usage
+	var saved := OpenAiUsage.new()
+	saved.copy_from(usage)
+	assert(saved.has_cache_usage())
+	assert(saved.prompt_cache_miss_tokens == 100)
+	assert(is_equal_approx(saved.get_cache_hit_rate(), 0.875))
+	saved.copy_from(client.parse_stream_completion('data: {"usage":{"prompt_tokens":800}}').usage)
+	assert(not saved.has_cache_usage())
+	pass
+
+
 func consume_sse_buffer_test() -> void:
 	var deltas: Array[String] = []
 	var on_delta := func(delta: String, stream_kind: String) -> void:

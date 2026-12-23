@@ -168,11 +168,14 @@ func refresh(_session_id: int = 0, _previous_session_id: int = 0) -> void:
 	usage_color = text_color_for_ratio(usage_ratio)
 	usage_tooltip = StringUtils.format(
 		I18n.t("agent.tokens.tooltip"),
-		format_count(session.get_prompt_tokens()),
 		int(round(usage_ratio * 100.0)),
+		format_count(session.get_prompt_tokens()),
 		format_count(session.usage.completion_tokens),
 		format_count(session.usage.total_tokens)
-	) + "\n" + I18n.t("agent.tokens.compact_hint")
+	)
+	if session.usage.has_cache_usage():
+		usage_tooltip += "\n\n" + format_cache_usage(session.usage)
+	usage_tooltip += "\n\n" + I18n.t("agent.tokens.compact_hint")
 	sync_tooltip()
 	queue_redraw()
 	pass
@@ -265,6 +268,11 @@ func apply_theme() -> void:
 	apply_interaction()
 	refresh()
 	pass
+
+
+static func format_cache_usage(usage: OpenAiUsage) -> String:
+	var rate := "%.2f" % (usage.get_cache_hit_rate() * 100.0)
+	return StringUtils.format(I18n.t("agent.tokens.cache_usage"), rate, usage.prompt_cache_hit_tokens, usage.prompt_cache_miss_tokens)
 
 
 ## Compact badge text: 999 → "999", 1500 → "1.5k", 12000 → "12k", 2M+ → "2M".
