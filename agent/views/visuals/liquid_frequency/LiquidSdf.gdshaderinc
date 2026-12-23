@@ -14,13 +14,26 @@ uniform float u_ribbon_pressure = 0.0;
 // axial stretch, height, signed waist radius (in drop radii) and lift.
 uniform vec4 u_drops[6];
 uniform vec4 u_necks[6];
+// Surface root and contact spread. The matching wave packet carries
+// the crest distance, reciprocal width, amplitude and remaining strength.
 uniform vec4 u_ripples[6];
-uniform float u_wave_strengths[6];
+uniform vec4 u_wavefronts[6];
+// Inverse width squared and the fraction drawn from the surrounding bath.
+uniform vec2 u_pressure_profiles[6];
 uniform vec4 u_satellite;
 uniform int u_drop_count = 0;
 uniform vec4 u_mercury_motion;
+uniform vec3 u_mercury_swell;
 uniform vec2 u_mercury_shape;
-uniform mat3 u_mercury_strain;
+uniform float u_mercury_squeeze;
+uniform mat3 u_body_shear;
+uniform mat3 u_body_strain;
+uniform vec3 u_body_drift;
+uniform vec2 u_body_poles;
+uniform vec4 u_body_l3;
+uniform vec2 u_body_l3_high;
+uniform vec4 u_body_l4;
+uniform vec4 u_body_l4_high;
 uniform vec3 u_mercury_up;
 uniform vec3 u_mercury_offset;
 uniform float u_mercury_grip = 0.0;
@@ -78,22 +91,99 @@ float sd_heart(vec3 p) {
 }
 
 // ---- MODE 02 · MERCURY OCEAN: a floating body of quicksilver -----------------
+// The same real harmonics as LiquidMercuryBody.Field.project. Each band
+// is summed on the CPU, so the cost is independent of the number of pulls.
+float mercury_overtones(vec3 n) {
+	vec3 a = n * n;
+	float z = n.z;
+	vec2 q = vec2(a.x - a.y, 2.0 * n.x * n.y);
+	vec2 t = n.xy * vec2(a.x - 3.0 * a.y, 3.0 * a.x - a.y);
+	vec2 w = vec2(q.x * q.x - q.y * q.y, 2.0 * q.x * q.y);
+	vec2 polar = vec2(0.5 * z * (5.0 * a.z - 3.0), 0.125 * ((35.0 * a.z - 30.0) * a.z + 3.0));
+	vec4 l3 = vec4(0.612372436 * (5.0 * a.z - 1.0) * n.xy, 1.936491673 * z * q);
+	vec4 l4 = vec4(0.790569415 * z * (7.0 * a.z - 3.0) * n.xy, 0.559016994 * (7.0 * a.z - 1.0) * q);
+	vec4 l4_high = vec4(2.091650066 * z * t, 0.739509973 * w);
+	return dot(polar, u_body_poles) + dot(l3, u_body_l3)
+		+ dot(0.790569415 * t, u_body_l3_high) + dot(l4, u_body_l4) + dot(l4_high, u_body_l4_high);
+}
+
 // Match LiquidMercury.radial_profile. Parameterising by unit direction makes
 // the contact radius independent of the ray's distance from the surface.
-float mercury_radius(vec3 n) {
+vec3 mercury_backtrace(vec3 n, vec3 swell) {
+	return n - 1.55 * (swell + u_body_drift) - cross(u_body_shear * n, n);
+}
+
+float mercury_radius(vec3 n, vec3 inlet) {
 	vec4 m = u_mercury_motion;
 	float t = u_mercury_shape.x;
-	vec2 q = n.xz * lf_rot2(m.x + n.y * m.y);
-	float big = sin(q.x * 2.1 + t * 0.8) * sin(n.y * 2.4 - t * 0.6) * sin(q.y * 1.8 + t * 0.55);
-	float ripple = sin(10.0 * n.y + 3.2 * sin(q.x * 3.0 + t) - t * 2.0 + q.y * 4.0);
-	return u_mercury_shape.y * (1.0 + m.z * big + m.w * ripple + dot(n, u_mercury_strain * n));
+	// Backtrace the surface pattern as the bath flows into the neck.
+	vec3 swell = u_body_strain * n;
+	vec3 axis = mercury_backtrace(n, swell) - inlet;
+	axis *= inversesqrt(max(dot(axis, axis), 1e-8));
+	vec2 q = axis.xz * lf_rot2(m.x + axis.y * m.y);
+	vec3 wave = sin(vec3(q.x, axis.y, q.y) * vec3(2.1, 2.4, 1.8) + u_mercury_swell);
+	float big = wave.x * wave.y * wave.z;
+	// The short fold rides the shoulder. A shallower return passes under
+	// it obliquely, opening out the reflection as the shoulder subsides.
+	float crest = sin(q.x * 2.7 + t + 0.4 * wave.z);
+	float fold = sin(8.6 * axis.y + 2.38 * crest - t - u_mercury_swell.z + u_mercury_swell.y + q.y * 3.8);
+	float under = sin(6.1 * q.y - 5.2 * axis.y + 2.5 * wave.x + u_mercury_swell.x + u_mercury_swell.z);
+	float ripple = (0.83 + 0.16 * wave.z) * fold + (0.46 - 0.12 * crest) * under;
+	float vertical = dot(n, u_mercury_up);
+	float strain = dot(n, swell) + mercury_overtones(n) - u_mercury_squeeze * (1.5 * vertical * vertical - 0.5);
+	return u_mercury_shape.y * (1.0 + m.z * big + m.w * ripple + strain);
+}
+
+// Add every shoulder and travelling crest to a single surface first.
+// A later wave must never deform a bead that has already separated.
+float mercury_surface(vec3 n, out vec3 inlet, out mat3 compression) {
+	float lift = 0.0;
+	inlet = vec3(0.0);
+	compression = mat3(0.0);
+	for (int i = 0; i < 6; i++) {
+		if (i >= u_drop_count) {
+			break;
+		}
+		vec2 profile = u_pressure_profiles[i];
+		vec3 pole = u_ripples[i].xyz;
+		float c = min(dot(n, pole), 1.0);
+		float chord2 = 2.0 - 2.0 * c;
+		float bell = exp(-chord2 * profile.x);
+		float pressure = u_necks[i].w * bell;
+		// The rise is the negative surface divergence of the same
+		// converging current that transports the reflections.
+		float rise = c - (1.0 - c * c) * profile.x;
+		lift += pressure * mix(1.34 * bell - 0.34, rise, profile.y);
+		if (profile.y > 0.0) {
+			vec3 tangent = pole - n * c;
+			float speed = 1.85 * profile.y * pressure;
+			inlet += speed * tangent;
+			// Transposed derivative of the backtrace, needed at the hit.
+			vec3 d = speed * (n - 2.0 * profile.x * tangent);
+			compression += mat3(speed * c) + mat3(pole * d.x, pole * d.y, pole * d.z);
+		}
+		vec4 front = u_wavefronts[i];
+		if (front.z > 0.0) {
+			// The raised lip and flanking troughs have zero integrated
+			// displacement across the width of a complete wave packet.
+			float s = (sqrt(chord2 + 0.001) - front.x) * front.y;
+			lift += (1.0 - 2.0 * s * s) * exp(-s * s) * front.z * front.w;
+		}
+	}
+	return mercury_radius(n, inlet) + lift;
+}
+
+float mercury_surface(vec3 n) {
+	vec3 inlet;
+	mat3 compression;
+	return mercury_surface(n, inlet, compression);
 }
 
 float sd_mercury(vec3 p) {
 	p -= u_mercury_offset;
 	float radius = length(p);
 	vec3 n = p / max(radius, 1e-4);
-	float d = radius - mercury_radius(n);
+	float d = radius - mercury_surface(n);
 	// Displace the bath before adding the beads. A passing cursor must
 	// never inflate a detached bead. The shallow trough feeds the crest.
 	if (u_mouse_str > 0.001) {
@@ -107,29 +197,11 @@ float sd_mercury(vec3 p) {
 		}
 		vec4 drop = u_drops[i];
 		vec4 neck = u_necks[i];
-		vec3 axis = normalize(drop.xyz);
 		float r = drop.w;
-		float chord2 = max(0.0, 2.0 - 2.0 * dot(n, axis));
-		// A mass of liquid rises with the bead. Inward momentum produces
-		// the opposite sign on impact. A broad trough surrounds the crest.
-		float bell = exp(-chord2 / (6.9 * r * r));
-		d -= neck.w * (1.34 * bell * bell - 0.34 * bell);
-		vec4 pulse = u_ripples[i];
-		float age = abs(pulse.w);
-		if (age < 1.60) {
-			// A displaced rim travels across the bath. Its trailing trough
-			// changes the silhouette as well as the reflected strip lights.
-			float distance2 = max(0.0, 2.0 - 2.0 * dot(n, pulse.xyz));
-			float contact = step(0.0, pulse.w);
-			float crest = age * (0.99 + 0.13 * contact) + 0.82 * r;
-			float s = (sqrt(distance2 + 0.001) - crest) / (0.132 + age * 0.15);
-			float packet = (1.0 - 1.75 * s * s) * exp(-s * s);
-			float gain = r * (0.075 + 0.125 * contact) * smoothstep(0.0, 0.115, age) * exp(-age * 2.55);
-			d -= packet * gain * u_wave_strengths[i] * (1.0 - smoothstep(0.85, 1.60, age));
-		}
 		if (neck.y < -1.95 * r) {
 			continue;
 		}
+		vec3 axis = normalize(drop.xyz);
 		vec3 v = p - drop.xyz;
 		float z = dot(v, axis);
 		vec3 across = v - z * axis;
@@ -137,10 +209,16 @@ float sd_mercury(vec3 p) {
 		float radial2 = dot(across, across);
 		float bead = sqrt(radial2 * neck.x + z * z * inv_stretch * inv_stretch) - r;
 		bead *= min(inv_stretch, sqrt(neck.x));
+		// Let the mound lead the buried bead. As the tip surfaces, its
+		// shoulder stays broad until the actual throat begins to drain.
+		float height = neck.y / r;
+		float joined = 1.0 - smoothstep(0.32, 1.52, height);
+		joined += (1.0 - joined) * 0.60 * smoothstep(0.12, 0.70, neck.z);
+		float exposure = 0.30 + 0.70 * smoothstep(-1.95, -0.72, height);
+		float gathering = u_pressure_profiles[i].y;
+		exposure *= 1.0 - 0.40 * gathering * gathering;
 		// A returning drop needs to touch before the contact patch spreads.
-		float joined = 1.0 - smoothstep(0.32, 1.52, neck.y / r);
-		float spread = pulse.w >= 0.0 ? sqrt(smoothstep(0.0, 0.24, age)) : 0.0;
-		float width = r * (0.47 + 1.70 * max(joined, spread)) * (0.3 + 0.7 * smoothstep(-1.95, -0.72, neck.y / r));
+		float width = r * (0.47 + 1.70 * max(joined, u_ripples[i].w)) * exposure;
 		d = liquid_join(d, bead, width);
 
 		if (neck.z > -1.0 && neck.y > 0.0) {
@@ -160,7 +238,10 @@ float sd_mercury(vec3 p) {
 			float cap = z - at;
 			vec3 bend = u_mercury_up - dot(axis, u_mercury_up) * axis;
 			vec3 offset = across + bend * (1.20 * r * u * u * (1.0 - u) * (1.0 - u));
-			float bridge = sqrt(dot(offset, offset) + cap * cap) - r * waist;
+			// Round the two newly exposed ends as the thread retracts.
+			// A bare length at a negative waist leaves a cusp on the axis.
+			float rounded = 0.40 * r * smoothstep(0.015, 0.54, -neck.z);
+			float bridge = sqrt(dot(offset, offset) + cap * cap + rounded * rounded) - r * waist;
 			d = liquid_join(d, bridge * 0.82, r * 0.92);
 		}
 	}

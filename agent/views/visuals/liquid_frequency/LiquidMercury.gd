@@ -5,6 +5,7 @@ extends RefCounted
 ## surface. Once the bridge pinches off the bead has its own momentum until
 ## it intersects the moving body again. Positions are in sculpture space.
 
+const Body := preload("res://agent/views/visuals/liquid_frequency/LiquidMercuryBody.gd")
 const COUNT := 6
 const OPENING_AXIS := Vector3(0.82, 0.44, -0.37)
 const SAMPLE_COUNT := 128
@@ -12,6 +13,7 @@ const MAX_STEP := 1.0 / 120.0
 const PINCH_HEIGHT := 3.16
 const DRAW_START := -1.62
 const BURIED := -2.0
+const CONTACT_SHARE := 0.32
 
 enum Phase { REST, DRAW, FLIGHT, MERGE, PULL }
 
@@ -37,22 +39,26 @@ class Drop extends RefCounted:
 	var velocity := Vector3.ZERO
 	var height := 0.0
 	var speed := 0.0
+	var surface_speed := 0.0
 	var closing_speed := 0.0
 	var feed_speed := 0.0
 	var stretch := 1.0
 	var stretch_speed := 0.0
 	var throat := -1.0
 	var pressure := 0.0
+	var upstream := Vector3.ZERO
+	var lead := 0.0
+	var fill := 0.0
+	var gathering := 0.0
+	var width_squared := 0.0
 	var wave_strength := 0.0
+	var pending_fraction := 0.0
 	var origin := Vector3.UP
-	var strain := 0.0
-	var strain_rate := 0.0
 
-	func begin(normal: Vector3, size: float, state: Phase) -> void:
+	func begin(normal: Vector3, size: float, state: Phase, stream: Vector3 = Vector3.ZERO) -> void:
 		phase = state
 		axis = normal
 		direction = normal
-		origin = normal
 		radius = size
 		elapsed = 0.0
 		reach = PINCH_HEIGHT
@@ -60,16 +66,60 @@ class Drop extends RefCounted:
 		stretch = 1.0
 		throat = -1.0
 		pressure = 0.0
+		upstream = -stream * radius
+		lead = 0.0
+		fill = 0.0
+		focus_inlet(1.0 if state == Phase.DRAW or state == Phase.PULL else 0.0)
 		height = size * DRAW_START
 		speed = 0.0
+		surface_speed = 0.0
 		closing_speed = 0.0
 		feed_speed = 0.0
 		velocity = Vector3.ZERO
 		stretch_speed = 0.0
-		strain = 0.0
-		strain_rate = 0.0
 		wave_strength = 0.0
+		pending_fraction = 0.0
 		pass
+
+	## Fraction of the ellipsoid above the local tangent plane.
+	func exposed() -> float:
+		var cap := clampf(0.5 + 0.5 * height / (radius * stretch), 0.0, 1.0)
+		return cap * cap * (3.0 - 2.0 * cap)
+
+	func wave_front() -> float:
+		return (1.12 if phase == Phase.MERGE else 0.99) * elapsed + 0.82 * radius
+
+	## Evaluate the envelope once. Geometry and reflection both sample
+	## this crest, inverse width, amplitude and contact strength.
+	func wave_packet() -> Vector4:
+		var impact := phase == Phase.MERGE
+		if not impact and phase != Phase.FLIGHT:
+			return Vector4.ZERO
+		var gain := 0.285 if impact else 0.13
+		var decay := 1.88 if impact else 2.8
+		var lifetime := 1.60 if impact else 0.96
+		var fade := smoothstep(0.0, 0.135, elapsed) * (1.0 - smoothstep(0.67 * lifetime, lifetime, elapsed))
+		if not impact and speed < 0.0:
+			fade *= smoothstep(1.2, 1.93, height / radius)
+		var width := 0.068 + radius * 0.46 + 0.155 * elapsed
+		return Vector4(wave_front(), 1.0 / width, radius * gain * fade * exp(-decay * elapsed), wave_strength)
+
+	## Resolve the footprint once per substep. Pressure travels from
+	## upstream into the neck as the broad supply narrows to a collar.
+	func focus_inlet(remaining: float) -> void:
+		gathering = remaining
+		width_squared = 6.9 * radius * radius + gathering * (0.11 + 0.59 * radius)
+		origin = direction
+		if gathering > 0.0:
+			origin = (direction + upstream * (gathering * (1.0 - fill))).normalized()
+		pass
+
+	## After release the footprint stays at the pinch point. After
+	## landing the wake drifts with the tangential impact velocity.
+	func wave_origin() -> Vector3:
+		if phase != Phase.MERGE:
+			return origin
+		return (origin + velocity.slide(origin) * (0.26 * (1.0 - exp(-elapsed * 3.7)))).normalized()
 
 
 var sites: Array[Drop] = []
@@ -78,7 +128,9 @@ var samples := PackedVector3Array()
 var drops := PackedVector4Array()
 var necks := PackedVector4Array()
 var ripples := PackedVector4Array()
-var wave_strengths := PackedFloat32Array()
+var wavefronts := PackedVector4Array()
+var profiles := PackedVector2Array()
+var collecting: Array[Drop] = []
 var active_count := 0
 var next_site := 0
 var next_lift := 0.0
@@ -92,8 +144,11 @@ var current := Vector3.ZERO
 var current_target := Vector3.ZERO
 var rebound := 0.0
 var since_release := 0.0
+var prior_head := -0.16
 var impact_axis := Vector3.ZERO
 var pearl_source: Drop
+var pearl_start := Vector3.ZERO
+var pearl_velocity := Vector3.ZERO
 var held: Drop
 var armed := false
 var rearm_at := 0.0
@@ -102,13 +157,14 @@ var pull_height := 0.0
 var grip := 0.0
 
 var phase := 0.0
+var swell_phase := Vector3.ZERO
 var drive := Vector3.ZERO
 var drive_rate := Vector3.ZERO
 var up := Vector3.UP
 var motion := Vector4.ZERO
 var squeeze := 0.0
 var squeeze_rate := 0.0
-var strain_tensor := Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
+var body := Body.new()
 var radius_scale := 1.0
 var center_offset := Vector3.ZERO
 var free_volume := 0.0
@@ -120,7 +176,8 @@ func _init() -> void:
 	drops.resize(COUNT)
 	necks.resize(COUNT)
 	ripples.resize(COUNT)
-	wave_strengths.resize(COUNT)
+	wavefronts.resize(COUNT)
+	profiles.resize(COUNT)
 	for i in COUNT:
 		sites.append(Drop.new())
 		drops[i] = Vector4(0.0, 0.0, 0.0, 0.15)
@@ -128,7 +185,9 @@ func _init() -> void:
 		var y := (i + 0.5) * 2.0 / SAMPLE_COUNT - 1.0
 		var a := i * 2.39996323
 		var r := sqrt(1.0 - y * y)
-		samples.append(Vector3(r * cos(a), y, r * sin(a)))
+		var n := Vector3(r * cos(a), y, r * sin(a))
+		samples.append(n)
+		body.cache_direction(n)
 	pass
 
 
@@ -151,8 +210,11 @@ func reset(engine: LiquidFrequencyEngine) -> void:
 	opening = restart and run_seed == 0 and engine.seed_value == 0
 	if restart:
 		rng.seed = run_seed ^ ((engine.seed_value + 1) * 0x4D413B)
+		body.start_currents(rng.seed)
+	collecting.clear()
 	for site in sites:
 		site.phase = Phase.REST
+		site.gathering = 0.0
 	last_time = engine.time
 	last_seed = engine.seed_value
 	next_site = 0
@@ -161,15 +223,17 @@ func reset(engine: LiquidFrequencyEngine) -> void:
 	last_axis = Vector3.ZERO
 	rebound = 0.0
 	since_release = 0.0
+	prior_head = -0.16
 	impact_axis = Vector3.ZERO
 	pearl_source = null
-	strain_tensor = Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
+	body.reset()
 	held = null
 	armed = false
 	rearm_at = 0.0
 	grip = 0.0
 	next_lift = 0.0
 	phase = engine.flow
+	swell_phase = (Vector3(0.8, -0.6, 0.55) * phase).posmod(TAU)
 	drive = Vector3(engine.mid, engine.treble, engine.swell)
 	drive_rate = Vector3.ZERO
 	squeeze = 0.0
@@ -205,7 +269,12 @@ func advance(engine: LiquidFrequencyEngine, allow_pull: bool = true) -> void:
 		rebound *= exp(-1.35 * dt)
 		since_release += dt
 		var flow := 1.0 + current.z * 0.26 + 0.49 * rebound
-		phase += dt * (0.22 * flow + drive.x * 0.85 + engine.energy * 0.3 + engine.climax.twist * 1.6)
+		# The three components of the swell slide at different speeds.
+		# The slower return current outlasts each turn of the rising flow.
+		var travel := dt * (0.22 * flow + drive.x * 0.85 + engine.energy * 0.3 + engine.climax.twist * 1.6)
+		phase += travel * (0.91 + 0.33 * body.transport.y)
+		var advection := Vector3(0.68, -0.51, 0.47) - body.transport * Vector3(0.74, 0.81, 0.68)
+		swell_phase = (swell_phase + advection * travel).posmod(TAU)
 		motion = Vector4((0.606 + drive.x * 1.56) * sin(phase * 0.35) + current.x * 0.16, 0.4 + drive.x * 0.74 + current.y * 0.12,
 			0.19 + 0.10 * drive.z + 0.04 * drive.y, 0.012 + 0.007 * drive.y)
 		next_lift -= dt * (flow + 0.22 * engine.energy + 0.52 * engine.pressure + 0.32 * smoothstep(2.6, 4.8, since_release))
@@ -214,41 +283,66 @@ func advance(engine: LiquidFrequencyEngine, allow_pull: bool = true) -> void:
 		for drop in sites:
 			if drop.phase != Phase.REST:
 				step_drop(drop, dt)
-		update_strain()
+		body.advance(dt)
 	pack_surfaces()
 	pass
 
 
-## A draw stretches the whole bath along its axis. The two transverse
-## directions contract equally, keeping the first-order volume change zero.
-func update_strain() -> void:
-	var diagonal := Vector3.ZERO
-	var mixed := Vector3.ZERO
-	for i in range(-1, COUNT):
-		var axis := up
-		var amplitude := -squeeze
-		if i >= 0:
-			var drop := sites[i]
-			if drop.phase == Phase.REST:
-				continue
-			axis = drop.direction
-			amplitude = drop.strain
-			if drop.phase == Phase.MERGE:
-				amplitude *= 1.0 - smoothstep(1.20, 1.68, drop.elapsed)
-		diagonal += (axis * axis * 1.5 - Vector3.ONE * 0.5) * amplitude
-		mixed += Vector3(axis.y * axis.z, axis.x * axis.z, axis.x * axis.y) * (1.5 * amplitude)
-	strain_tensor = Basis(Vector3(diagonal.x, mixed.z, mixed.y), Vector3(mixed.z, diagonal.y, mixed.x), Vector3(mixed.y, mixed.x, diagonal.z))
-	pass
+## A converging surface current carries the pattern into the future neck.
+## During the volume solve only the gathering sites need to be visited.
+func inlet_flow(n: Vector3, packed: bool = false) -> Vector3:
+	var inlet := Vector3.ZERO
+	var candidates := collecting if packed else sites
+	for drop in candidates:
+		if drop.gathering <= 0.0:
+			continue
+		var cosine := minf(1.0, n.dot(drop.origin))
+		var bell := exp((2.0 * cosine - 2.0) / drop.width_squared)
+		inlet += (drop.origin - n * cosine) * (1.85 * drop.gathering * drop.pressure * bell)
+	return inlet
 
 
 ## Keep the angular profile in sync with mercury_radius in LiquidSdf.
 ## Evaluating the very same surface at a bead's foot gives a moving
 ## contact point, even when the drop lands on the back of a passing wave.
-func radial_profile(n: Vector3) -> float:
-	var q := Vector2(n.x, n.z).rotated(motion.x + n.y * motion.y)
-	var big := sin(q.x * 2.1 + phase * 0.8) * sin(n.y * 2.4 - phase * 0.6) * sin(q.y * 1.8 + phase * 0.55)
-	var ripple := sin(10.0 * n.y + 3.2 * sin(q.x * 3.0 + phase) - phase * 2.0 + q.y * 4.0)
-	return 1.0 + big * motion.z + ripple * motion.w + n.dot(strain_tensor * n)
+func radial_profile(n: Vector3, sample_index: int = -1) -> float:
+	var inlet := Vector3.ZERO
+	if sample_index < 0 or not collecting.is_empty():
+		inlet = inlet_flow(n, sample_index >= 0)
+	var axis := body.material_axis(n, inlet)
+	var q := Vector2(axis.x, axis.z).rotated(motion.x + axis.y * motion.y)
+	var wx := sin(q.x * 2.1 + swell_phase.x)
+	var wz := sin(q.y * 1.8 + swell_phase.z)
+	var big := wx * sin(axis.y * 2.4 + swell_phase.y) * wz
+	var crest := sin(q.x * 2.7 + phase + 0.4 * wz)
+	var fold := sin(8.6 * axis.y + 2.38 * crest - phase - swell_phase.z + swell_phase.y + q.y * 3.8)
+	var under := sin(6.1 * q.y - 5.2 * axis.y + 2.5 * wx + swell_phase.x + swell_phase.z)
+	var ripple := (0.83 + 0.16 * wz) * fold + (0.46 - 0.12 * crest) * under
+	var vertical := up.dot(n)
+	return 1.0 + big * motion.z + ripple * motion.w + body.displacement(n, sample_index) - squeeze * (1.5 * vertical * vertical - 0.5)
+
+
+## The root sits on the moving surface, including other drops' shoulders
+## and passing crests. Its own neck height is measured from underneath
+## its meniscus. Keep in sync with mercury_surface in LiquidSdf.
+func contact_radius(n: Vector3, source: Drop = null) -> float:
+	var radius := radial_profile(n) * radius_scale
+	for other in sites:
+		if other == source or other.phase == Phase.REST:
+			continue
+		var cosine := minf(n.dot(other.wave_origin()), 1.0)
+		var chord2 := 2.0 - 2.0 * cosine
+		var inv_width2 := 1.0 / other.width_squared
+		var bell := exp(-chord2 * inv_width2)
+		# Minus half the spherical divergence of bell * axis.slide(n).
+		# This raises the tip and draws the same amount out of the skirt.
+		var rise := cosine - (1.0 - cosine * cosine) * inv_width2
+		radius += other.pressure * bell * lerpf(1.34 * bell - 0.34, rise, other.gathering)
+		var front := other.wave_packet()
+		if front.z > 0.0:
+			var s := (sqrt(chord2 + 0.001) - front.x) * front.y
+			radius += (1.0 - 2.0 * s * s) * exp(-s * s) * front.z * front.w
+	return radius
 
 
 ## A stroke can borrow any idle site. The source sequence remains independent
@@ -288,7 +382,7 @@ func sample_pointer(engine: LiquidFrequencyEngine, allow_pull: bool) -> void:
 			held = null
 			return
 		pull_axis = axis
-		pull_height = reach - radial_profile(axis) * radius_scale
+		pull_height = reach - contact_radius(axis, held)
 		return
 	if not active or engine.time < rearm_at:
 		armed = false
@@ -307,10 +401,10 @@ func sample_pointer(engine: LiquidFrequencyEngine, allow_pull: bool) -> void:
 	var drop := vacant_site(next_site + COUNT / 2)
 	if drop == null:
 		return
-	drop.begin(axis, 0.158, Phase.PULL)
+	drop.begin(axis, 0.158, Phase.PULL, body.current_at(axis))
 	held = drop
 	pull_axis = axis
-	pull_height = reach - radial_profile(axis) * radius_scale
+	pull_height = reach - contact_radius(axis, held)
 	rearm_at = engine.time + 1.5
 	next_lift = maxf(next_lift, 1.2)
 	pass
@@ -319,15 +413,20 @@ func sample_pointer(engine: LiquidFrequencyEngine, allow_pull: bool) -> void:
 func pull_bridge(drop: Drop, dt: float) -> void:
 	var top := drop.radius * PINCH_HEIGHT
 	var target := BURIED * drop.radius
+	var demand := 0.0
 	if held == drop:
 		drop.axis = drop.axis.lerp(pull_axis, LiquidFrequencyEngine.approach(7.0, dt)).normalized()
 		target = clampf(pull_height, target, top + 0.12)
+		# Replace the cursor mound as grip fades it out. A short stroke
+		# can still drain this supply without starting a new column.
+		demand = lerpf(0.27, 0.90, smoothstep(-1.8, 0.15, target / drop.radius))
 	elif drop.height > 0.72 * top and drop.speed >= 0.0:
 		target = top + 0.08
+	drop.fill = lerpf(drop.fill, demand, LiquidFrequencyEngine.approach(12.0, dt))
 	feed_bridge(drop, target, top, 9.4, dt)
 	if drop.phase == Phase.FLIGHT:
 		held = null
-	elif held != drop and drop.height < -0.8 * drop.radius and drop.speed < 0.0:
+	elif held != drop and drop.height < -0.8 * drop.radius and drop.gathering * drop.fill < 0.008:
 		land(drop, 0.32)
 	pass
 
@@ -350,8 +449,11 @@ func choose_crest(view: Vector3) -> Vector3:
 		if occupied(n):
 			continue
 		var rim := maxf(0.0, 1.0 - absf(n.dot(impact_axis) - 0.48) * 2.45)
-		var height := radial_profile(n) - 1.0
-		var score := 2.4 * height + 0.21 * n.dot(current) + 0.72 * rim * rebound
+		var height := contact_radius(n) - 1.0
+		# Favour a ridge still carrying metal outward over an equally high
+		# patch which is already draining.
+		var rise := clampf(0.42 * body.rise_speed(n), -0.055, 0.055)
+		var score := 2.4 * (height + rise) + 0.21 * n.dot(current) + 0.72 * rim * rebound
 		score += 0.46 * bias - 0.54 * smoothstep(0.35, 0.93, n.dot(last_axis))
 		score -= (0.16 + 0.28 * hidden) * smoothstep(0.48, 0.91, -n.dot(view))
 		if score > best:
@@ -370,7 +472,7 @@ func lift(engine: LiquidFrequencyEngine) -> void:
 		next_lift = 0.19
 		return
 	var radius := 0.192 if opening else rng.randf_range(0.114, 0.194) + 0.009 * engine.energy
-	drop.begin(axis, radius, Phase.DRAW)
+	drop.begin(axis, radius, Phase.DRAW, 1.95 * body.current_at(axis))
 	if opening:
 		# Keep the first unseeded crest in reach of the preview's macro lens.
 		drop.duration = 1.92
@@ -390,6 +492,12 @@ func lift(engine: LiquidFrequencyEngine) -> void:
 		var reserve := rng.randf()
 		drop.supply = 0.98 + 0.30 * reserve - 0.22 * (1.0 - smoothstep(0.0, 0.25, reserve))
 		drop.supply += current.z * 0.067 + 0.068 * rebound + 0.13 * smoothstep(2.3, 4.6, since_release)
+	# A stronger first push shortens the time available to gather metal.
+	# A ridge already rising into the inlet can start lifting sooner.
+	var head := drop.crest + surface_head(axis)
+	var rise_time := drop.duration * drop.rise * sqrt(0.56 / maxf(0.56, head))
+	var rising := tanh(8.0 * body.rise_speed(axis))
+	drop.lead = clampf(0.48 * (1.16 - rise_time) - 0.14 * rising, 0.0, 0.46)
 	last_axis = axis
 	current_target = Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0))
 	next_site = (next_site + 1) % COUNT
@@ -399,13 +507,20 @@ func lift(engine: LiquidFrequencyEngine) -> void:
 	next_lift += rng.randf_range(0.64, 3.25) + cost
 	if opening:
 		next_lift = maxf(next_lift, 2.28)
+	else:
+		# In quiet passages a strong cross-current can carry the returning
+		# metal past the next feeding site. Preserve closely spaced surges.
+		var crossflow := smoothstep(0.18, 0.93, body.transport.slide(axis).length())
+		var recovery := smoothstep(1.88, 3.0, next_lift) * smoothstep(0.93, 1.075, drop.supply)
+		var quiet := 1.0 - smoothstep(0.02, 0.34, engine.energy + engine.pressure)
+		next_lift += 2.15 * crossflow * recovery * quiet * (1.0 - smoothstep(-0.78, 0.15, current_target.z))
 	opening = false
 	pass
 
 
 func step_drop(drop: Drop, dt: float) -> void:
-	# On contact, elapsed tracks capillary time for the neck, ripple and
-	# strain together. The incoming velocity stays in real seconds.
+	# On contact, elapsed tracks capillary time for the neck and ripple.
+	# The incoming velocity and bulk inertia stay in real seconds.
 	drop.elapsed += dt * drop.return_rate
 	match drop.phase:
 		Phase.DRAW:
@@ -416,23 +531,35 @@ func step_drop(drop: Drop, dt: float) -> void:
 			advance_flight(drop, dt)
 		Phase.MERGE:
 			absorb(drop, dt)
-	var stress := 0.42 * drop.pressure if drop.phase == Phase.DRAW or drop.phase == Phase.PULL else 0.0
-	drop.strain_rate += (32.0 * (stress - drop.strain) - 4.6 * drop.strain_rate) * dt
-	drop.strain += drop.strain_rate * dt
+	if drop.phase == Phase.DRAW or drop.phase == Phase.PULL:
+		# Shoulder load depends on both the feed pressure and the weight
+		# of the exposed cap. A thinning thread gradually loses its grip.
+		var size := drop.radius / 0.19
+		var exposed := smoothstep(-0.75, 2.5, drop.height / drop.radius)
+		var load := 0.55 * drop.pressure / (0.46 * drop.radius) + 0.45 * exposed
+		load *= 0.80 + 0.20 * smoothstep(0.0, 0.21, drop.throat)
+		body.pull(drop.wave_origin(), size * size * load, dt)
 	pass
+
+
+## A neighbouring meniscus feels the pressure loss over a finite time.
+## A second release can overlap the first without a step in the supply.
+func shared_head() -> float:
+	var head := 0.21 * smoothstep(2.65, 4.85, since_release)
+	head -= 0.16 * (1.0 - smoothstep(0.0, 0.68, since_release))
+	return lerpf(prior_head, head, smoothstep(0.0, 0.27, since_release))
 
 
 ## A release briefly draws fluid away from other crests. On re-entry
 ## the rim travels over the metal with the same speed as in sd_mercury.
 ## Delay its push until the front reaches this site.
 func surface_head(axis: Vector3) -> float:
-	var head := 0.21 * smoothstep(2.65, 4.85, since_release)
-	head -= 0.16 * (1.0 - smoothstep(0.0, 0.68, since_release))
+	var head := shared_head()
 	for wave in sites:
 		if wave.phase != Phase.MERGE or wave.elapsed >= 1.6:
 			continue
 		var age := wave.elapsed
-		var distance := axis.distance_to(wave.origin) - (age * 1.12 + 0.82 * wave.radius)
+		var distance := axis.distance_to(wave.wave_origin()) - wave.wave_front()
 		var width := 0.24 + 0.18 * age
 		head += 0.25 * wave.wave_strength * exp(-1.9 * age - distance * distance / (width * width))
 	return head
@@ -442,16 +569,21 @@ func surface_head(axis: Vector3) -> float:
 ## meniscus lags this pressure, occasionally retreats, then either pinches
 ## or drains back in place. Use its actual launch speed for the free bead.
 func stretch_bridge(drop: Drop, dt: float) -> void:
-	var t := drop.elapsed / drop.duration
+	var t := maxf(0.0, drop.elapsed - drop.lead) / drop.duration
 	var first := smoothstep(0.0, drop.rise, t)
 	var second := smoothstep(drop.refill, 1.08, t)
 	var pause := smoothstep(0.65 * drop.rise, 0.70, t) * (1.0 - smoothstep(0.70, 1.03, t))
 	var head := drop.crest * first + (drop.supply - drop.crest) * second - drop.loss * pause
 	head += (0.135 * drive.z + surface_head(drop.direction) + 0.46 * squeeze) * first
 	head *= 1.0 - smoothstep(1.095, 1.52, t)
+	# The first flow reaches a broad patch before the column can rise.
+	var response := LiquidFrequencyEngine.approach(9.5 * sqrt(0.18 / drop.radius), dt)
+	var inflow := smoothstep(0.0, drop.duration * drop.rise * 0.61 + drop.lead * 0.52, drop.elapsed)
+	var demand := 0.62 * inflow + 0.38 * smoothstep(0.0, 0.40, head)
+	drop.fill = lerpf(drop.fill, demand, response)
 	# A long, heavy column rising from an existing bulge needs less
 	# extra height to break. Re-evaluate the load as the bath moves.
-	var radius := radial_profile(drop.direction) * radius_scale
+	var radius := contact_radius(drop.direction, drop)
 	var stretch := maxf(0.0, radius + (1.0 + drop.reach) * drop.radius - 1.64)
 	var top := drop.radius * drop.reach - stretch * stretch / (0.17 + stretch)
 	var target := lerpf(drop.radius * DRAW_START, top, head)
@@ -470,30 +602,67 @@ func stretch_bridge(drop: Drop, dt: float) -> void:
 ## closes. Limit the flow progressively so neither a fast stroke nor a
 ## sudden surge changes the bead's velocity on the frame it comes free.
 func feed_bridge(drop: Drop, target: float, top: float, omega: float, dt: float) -> void:
+	var gap := drop.span - drop.height
+	var start := drop.center
+	var velocity := drop.velocity
+	var speed := drop.speed
 	var damping := 1.54 + 0.15 * absf(drop.feed_speed)
 	drop.feed_speed += omega * (omega * (target - drop.height) - damping * drop.feed_speed) * dt
-	var fullness := smoothstep(1.46, 1.76, drop.center.length() + drop.radius)
-	var terminal := lerpf(0.78, 0.39, fullness)
+	# The advancing shoulder already supplies part of the tip velocity.
+	# Throttle the feed upstream instead of braking a released bead.
+	var tip := drop.center.length() + drop.radius * drop.stretch + maxf(0.0, center_offset.dot(drop.direction))
+	var fullness := smoothstep(1.46, 1.76, tip)
+	var terminal := lerpf(0.78, 0.39 - clampf(drop.surface_speed, 0.0, 0.18), fullness)
 	var limit := 1.05 if drop.feed_speed < 0.0 else lerpf(1.28, terminal, smoothstep(0.0, top, drop.height))
 	drop.speed = drop.feed_speed / pow(1.0 + pow(drop.feed_speed / limit, 4.0), 0.25)
+	var last_surface := drop.center.length() - drop.height
 	drop.height += drop.speed * dt
 	var draw := clampf(inverse_lerp(DRAW_START * drop.radius, top, drop.height), 0.0, 1.0)
 	var previous := drop.direction
 	var fall := -up.slide(drop.axis)
 	drop.direction = (drop.axis + fall * (0.072 * draw)).normalized()
-	drop.center = drop.direction * (radial_profile(drop.direction) * radius_scale + drop.height)
+	var surface := contact_radius(drop.direction, drop)
+	drop.center = drop.direction * (surface + drop.height)
 	if dt > 0.0:
+		# Height is relative to moving metal. Keep the velocity of that
+		# surface when the bead becomes an independent mass.
+		if drop.elapsed > dt:
+			drop.surface_speed = lerpf(drop.surface_speed, (surface - last_surface) / dt, LiquidFrequencyEngine.approach(38.0, dt))
 		var lateral := (drop.direction - previous).slide(drop.direction) * (drop.center.length() / dt)
-		drop.velocity = drop.direction * drop.speed + lateral.limit_length(0.32)
+		drop.velocity = drop.direction * (drop.speed + clampf(drop.surface_speed, -0.28, 0.18)) + lateral.limit_length(0.32)
+	# The moving pinch point can cross the tip between two substeps.
+	# Hand the bead its velocity at that instant and use the rest for flight.
+	var released := drop.height >= top
+	var flight := 0.0
+	if released and gap > 0.0:
+		var overshoot := drop.height - top
+		var fraction := overshoot / (gap + overshoot)
+		flight = dt * fraction
+		drop.center = drop.center.lerp(start, fraction)
+		drop.direction = drop.center.normalized()
+		drop.velocity = drop.velocity.lerp(velocity, fraction)
+		drop.speed = lerpf(drop.speed, speed, fraction)
+		top = lerpf(top, drop.span, fraction)
+		drop.height = top
 	drop.span = top
-	shape_bridge(drop, draw, dt)
-	if drop.height >= top:
-		since_release = 0.0
+	shape_bridge(drop, draw, dt - flight)
+	if released:
+		if drop == pearl_source:
+			# The waist carries only 42% of the relative extension, but
+			# shares the angular motion of the whole column at release.
+			pearl_start = waist_position(drop)
+			var lateral := drop.velocity.slide(drop.direction) * (pearl_start.length() / drop.center.length())
+			var outward := drop.velocity.dot(drop.direction) - 0.58 * drop.speed
+			pearl_velocity = lateral + drop.direction * outward
+		prior_head = shared_head()
+		since_release = flight
 		drop.phase = Phase.FLIGHT
-		drop.elapsed = 0.0
-		drop.origin = drop.direction
+		drop.speed = drop.velocity.dot(drop.direction)
+		drop.elapsed = flight
 		drop.wave_strength = drop.pressure / (drop.radius * 0.46)
-		drop.strain_rate -= drop.radius * 0.68 * drop.wave_strength
+		body.recoil(drop.origin, drop.wave_strength * pow(drop.radius / 0.19, 2.0))
+		if flight > 0.0:
+			advance_flight(drop, flight)
 	pass
 
 
@@ -509,6 +678,16 @@ func shape_bridge(drop: Drop, draw: float, dt: float) -> void:
 	var refill := 0.22 * (0.65 - tension) * smoothstep(0.41, 0.83, draw)
 	drop.throat = 0.78 * (1.0 + refill) * pow(remaining, 2.0 / 3.0)
 	drop.pressure = r * (0.28 + 0.26 * tension) * smoothstep(0.17, 0.74, draw)
+	# Once the column has taken the gathered metal, a retreat cannot
+	# draw it up a second time on the way back down.
+	var supply := 1.0 - smoothstep(-0.92, 0.79, drop.height / r)
+	if drop.phase == Phase.DRAW and drop.duration > 0.0:
+		var age := drop.elapsed - drop.lead
+		supply = minf(supply, 1.0 - smoothstep(0.90 * drop.duration, 1.09 * drop.duration, age))
+	elif drop.phase == Phase.PULL and held != drop:
+		supply = minf(supply, smoothstep(0.0, 0.12, drop.fill))
+	drop.focus_inlet(minf(drop.gathering, supply))
+	drop.pressure += 0.61 * r * drop.fill * drop.gathering
 	if r > 0.16 and draw > 0.84 and pearl_source == null:
 		pearl_source = drop
 	pass
@@ -536,7 +715,7 @@ func advance_flight(drop: Drop, dt: float) -> void:
 	# Impact depends on the relative motion of the bead and its landing
 	# patch. Smooth out the small steps from the per-frame volume solve.
 	var previous := drop.height
-	drop.height = drop.center.length() - radial_profile(drop.direction) * radius_scale
+	drop.height = drop.center.length() - contact_radius(drop.direction, drop)
 	drop.speed = drop.velocity.dot(drop.direction)
 	if dt > 0.0:
 		drop.closing_speed = lerpf(drop.closing_speed, (previous - drop.height) / dt, LiquidFrequencyEngine.approach(31.0, dt))
@@ -557,15 +736,18 @@ func land(drop: Drop, strength: float) -> void:
 		pearl_source = null
 	if drop.phase == Phase.FLIGHT:
 		impact_axis = drop.direction
-		rebound = clampf(rebound + strength * pow(drop.radius / 0.19, 3.0), 0.0, 1.4)
+		var mass := pow(drop.radius / 0.19, 3.0)
+		rebound = clampf(rebound + strength * mass, 0.0, 1.4)
+		drop.pending_fraction = drop.exposed()
+		var initial := 1.0 - (1.0 - CONTACT_SHARE) * drop.pending_fraction
+		body.impact(drop.direction, strength, drop.velocity.slide(drop.direction), initial * mass)
+	drop.focus_inlet(0.0)
 	drop.phase = Phase.MERGE
 	drop.return_rate = clampf(pow(0.17 / drop.radius, 0.84) * (0.83 + 0.245 * strength), 0.74, 1.54)
-	drop.origin = drop.direction
 	drop.wave_strength = strength
 	drop.elapsed = 0.0
 	drop.pressure = 0.0
 	drop.throat = -1.0
-	drop.strain_rate -= drop.radius * 2.05 * strength
 	pass
 
 
@@ -579,33 +761,49 @@ func absorb(drop: Drop, dt: float) -> void:
 	# the bead in the moving surface as the contact patch spreads.
 	var slide := drop.velocity.slide(drop.direction) * exp(-age * 7.0)
 	drop.direction = (drop.center + slide * dt).normalized()
-	var surface := radial_profile(drop.direction) * radius_scale
+	var surface := contact_radius(drop.direction, drop)
 	var depth := lerpf(drop.center.length() - surface, drop.height, smoothstep(0.0, 0.28, age))
 	drop.speed += rate * (21.0 * rate * (BURIED * r - depth) - 7.95 * drop.speed) * dt
 	drop.height = depth + dt * drop.speed
 	drop.center = drop.direction * (surface + drop.height)
 	oscillate(drop, 1.0 - drop.wave_strength * 0.22 * exp(-age * 4.2), dt)
+	# Transfer the remaining impulse with the volume actually swallowed
+	# by the bath. Track the smallest exposed cap so a passing trough
+	# can't transfer the same momentum twice.
+	var exposed := drop.exposed()
+	if exposed < drop.pending_fraction:
+		var absorbed := drop.pending_fraction - exposed
+		drop.pending_fraction = exposed
+		var mass := (1.0 - CONTACT_SHARE) * absorbed * pow(r / 0.19, 3.0)
+		body.impact(drop.direction, drop.wave_strength, drop.velocity.slide(drop.direction), mass)
 	drop.pressure = -r * drop.wave_strength * 0.81 * sin(age * 9.3) * exp(-age * 2.9) * (1.0 - smoothstep(1.20, 1.68, age))
 	if age >= 1.68:
 		drop.phase = Phase.REST
 	pass
 
 
-## Integrate the same two Gaussian footprints as sd_mercury. On the unit
-## sphere squared chord length is uniform on [0, 4], so their weighted
-## mean is (1.34 / 2 - 0.34) * 6.9 * r² / 4. The bridge and the blend
+## The converging flow has zero angular mean. On the ordinary collar the
+## two Gaussians have mean (1.34 / 2 - 0.34) * width² / 4. The bridge and blend
 ## with the bulb are approximated by a flared collar, in sphere volumes.
 func collar_volume(drop: Drop) -> float:
 	var r := drop.radius
 	var h := drop.height / r
 	var mouth := drop.center.length() - drop.height
-	var rim := 1.708 * r * r * mouth * mouth * drop.pressure
+	var rim := 0.2475 * (1.0 - drop.gathering) * drop.width_squared * mouth * mouth * drop.pressure
+	# At the widest point the first-order terms cancel. Retain the
+	# quadratic term from integrating the raised and drained patches.
+	rim += 0.1875 * mouth * drop.pressure * drop.pressure * drop.gathering * drop.width_squared
 	var collar := 0.56 * smoothstep(-1.58, 0.36, h) * smoothstep(-0.86, 0.02, drop.throat)
 	if drop.phase == Phase.MERGE:
 		# The widest contact patch occurs near the equator of the bead.
 		collar = 1.23 * exp(-1.52 * h * h) * smoothstep(0.0, 0.13, drop.elapsed)
 	var column := 0.75 * maxf(0.0, h - drop.stretch) * pow(maxf(0.0, drop.throat), 2.0)
 	return rim + r * r * r * (collar + column)
+
+
+func waist_position(drop: Drop) -> Vector3:
+	var inset := 0.58 * drop.height + 0.15 * drop.radius
+	return drop.center - drop.direction * inset - up.slide(drop.direction) * (0.075 * drop.radius)
 
 
 ## A sufficiently wide bridge can leave a tiny satellite at its narrowest
@@ -615,29 +813,32 @@ func update_satellite(drop: Drop) -> void:
 	var r := drop.radius
 	if drop != pearl_source:
 		return
-	var h := drop.height
 	var fraction := smoothstep(0.16, 0.19, r)
 	var point := Vector3.ZERO
 	if drop.phase == Phase.DRAW:
-		fraction *= smoothstep(drop.span - 0.48 * r, drop.span, h)
-		point = drop.center - drop.direction * (0.58 * h + 0.15 * r) - up.slide(drop.direction) * (0.075 * r)
+		fraction *= smoothstep(drop.span - 0.48 * r, drop.span, drop.height)
+		point = waist_position(drop)
 	elif drop.phase == Phase.FLIGHT and drop.elapsed < 0.72:
 		var t := drop.elapsed
-		var base := radial_profile(drop.origin) * radius_scale
-		var height := 0.42 * drop.span - 0.15 * r + 0.14 * drop.wave_strength * t - 1.52 * t * t
-		point = drop.origin * (base + height) - up.slide(drop.origin) * (0.075 * r + 0.33 * t * t)
+		var fall := 1.52 * drop.origin + up.slide(drop.origin) * 0.33
+		point = pearl_start + pearl_velocity * t - fall * t * t
 		fraction *= 1.0 - smoothstep(0.52, 0.72, t)
 	else:
 		return
 	var size := r * 0.19 * fraction
-	if size > satellite.w:
-		satellite = Vector4(point.x, point.y, point.z, size)
+	satellite = Vector4(point.x, point.y, point.z, size)
+	if size > 0.001:
+		var gap := point.length() - contact_radius(point.normalized(), drop)
+		var amount := size * size * size * smoothstep(-size, size, gap)
+		free_volume += amount
+		center_offset -= point * amount
 	pass
 
 
 ## The radial integrals of volume and first moment use the third and
 ## fourth powers respectively. The fine travelling waves are unbudgeted.
 func pack_surfaces() -> void:
+	collecting.clear()
 	active_count = 0
 	free_volume = 0.0
 	bridge_volume = 0.0
@@ -647,30 +848,33 @@ func pack_surfaces() -> void:
 		if drop.phase == Phase.REST:
 			continue
 		var r := drop.radius
-		var cap := clampf(0.5 + 0.5 * drop.height / (r * drop.stretch), 0.0, 1.0)
-		var amount := r * r * r * cap * cap * (3.0 - 2.0 * cap)
+		var amount := r * r * r * drop.exposed()
 		update_satellite(drop)
 		var collar := collar_volume(drop)
 		free_volume += amount
 		bridge_volume += collar
 		center_offset -= drop.center * amount + drop.direction * collar
 		var p := drop.center
-		var axis := drop.origin
-		var age := -2.0
-		if drop.phase == Phase.FLIGHT:
-			age = -drop.elapsed
-		elif drop.phase == Phase.MERGE:
-			age = drop.elapsed
+		var axis := drop.wave_origin()
+		if drop.gathering > 0.0:
+			# Even a balanced mound shifts the first moment. Weight the two
+			# footprints by cos(angle) = 1 - chord²/2 before integrating.
+			collecting.append(drop)
+			var width2 := drop.width_squared
+			var shift := 0.375 * width2 * width2 * (1.0 - 0.5 * width2) * drop.gathering
+			center_offset -= axis * (shift * drop.pressure * pow(p.length() - drop.height, 3.0))
+		var spread := sqrt(smoothstep(0.0, 0.24, drop.elapsed)) if drop.phase == Phase.MERGE else 0.0
 		drops[active_count] = Vector4(p.x, p.y, p.z, r)
 		necks[active_count] = Vector4(drop.stretch, drop.height, drop.throat, drop.pressure)
-		ripples[active_count] = Vector4(axis.x, axis.y, axis.z, age)
-		wave_strengths[active_count] = drop.wave_strength
+		ripples[active_count] = Vector4(axis.x, axis.y, axis.z, spread)
+		profiles[active_count] = Vector2(1.0 / drop.width_squared, drop.gathering)
+		wavefronts[active_count] = drop.wave_packet()
 		active_count += 1
-	free_volume += satellite.w * satellite.w * satellite.w
 	var volume := 0.0
 	var moment := Vector3.ZERO
-	for n in samples:
-		var r := radial_profile(n)
+	for i in SAMPLE_COUNT:
+		var n := samples[i]
+		var r := radial_profile(n, i)
 		volume += r * r * r
 		moment += n * (r * r * r * r)
 	radius_scale = pow((1.0 - free_volume - bridge_volume) * SAMPLE_COUNT / volume, 1.0 / 3.0)
@@ -681,14 +885,18 @@ func pack_surfaces() -> void:
 func apply(material: ShaderMaterial) -> void:
 	material.set_shader_parameter("u_mercury_grip", grip)
 	material.set_shader_parameter("u_mercury_motion", motion)
-	material.set_shader_parameter("u_mercury_shape", Vector2(phase, radius_scale))
+	material.set_shader_parameter("u_mercury_swell", swell_phase)
+	# Keep the shader's single-precision angle small even on long runs.
+	material.set_shader_parameter("u_mercury_shape", Vector2(fposmod(phase, TAU), radius_scale))
 	material.set_shader_parameter("u_mercury_up", up)
-	material.set_shader_parameter("u_mercury_strain", strain_tensor)
+	material.set_shader_parameter("u_mercury_squeeze", squeeze)
+	body.apply(material)
 	material.set_shader_parameter("u_mercury_offset", center_offset)
 	material.set_shader_parameter("u_drop_count", active_count)
 	material.set_shader_parameter("u_satellite", satellite)
 	material.set_shader_parameter("u_drops", drops)
 	material.set_shader_parameter("u_necks", necks)
 	material.set_shader_parameter("u_ripples", ripples)
-	material.set_shader_parameter("u_wave_strengths", wave_strengths)
+	material.set_shader_parameter("u_wavefronts", wavefronts)
+	material.set_shader_parameter("u_pressure_profiles", profiles)
 	pass

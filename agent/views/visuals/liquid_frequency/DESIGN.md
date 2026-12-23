@@ -47,7 +47,8 @@ LiquidFrequencySignals.gd   Agent events → bass / mid / treble / kick / onset 
 LiquidFrequencyClimax.gd    pre → burst → scatter → gather → reform state machine
 LiquidFrequencyCamera.gd    Aspect-fitted orbit camera, drag inertia, zoom, kick shake, cursor ray
 LiquidSculpture.gd          Bounding sphere for the raymarch, plus per-frame uniforms
-LiquidMercury.gd            Bead motion, capillary bridges, bulk strain and volume correction
+LiquidMercury.gd            Bead motion, capillary bridges, contact and volume correction
+LiquidMercuryBody.gd        Subsurface currents, recoil and directional impact response
 LiquidShards.gd             Seeded shard cloud: CPU spring-damper, one MultiMesh
 LiquidDust.gd               Analytic dust trails: one MultiMesh, all motion in the vertex shader
 LiquidOrbitRings.gd         SINGULARITY's gimbal rings
@@ -67,9 +68,9 @@ the shards and the post pass cannot drift apart.
 
 The studio reacts immediately to a kick. The body follows two exponential
 envelopes, `pressure` and `swell`, so even an instantaneous event has an attack.
-The phase of the finer surface current integrates independently of the slower
-bulk flow. A shear field bends the two capillary waves in object space. Its
-analytic gradient only affects the normal at the final ray hit.
+A shear field bends two fine capillary waves in object space. Their analytic
+gradient affects the normal at the final ray hit. On the mercury bath these
+waves follow the local flow. Other surfaces use the independent current clock.
 
 A tap records its origin in the same coordinates as the metal. Four recent
 impulses retain their own origins, ages and amplitudes as the body turns.
@@ -100,36 +101,86 @@ leaving space for the returning metal.
 ### Mercury motion
 
 `LiquidMercury` advances a reduced model in steps of at most 1/120 s.
-The body stretches along the pull and contracts across it. A kick briefly
-compresses it along the world vertical. The same radial profile drives the
-CPU contact test and the shader surface. Only active drops enter the shader.
+All beads load one surface in sculpture space. `LiquidMercuryBody` stores
+displacement and velocity in the 21 real spherical harmonics of degrees
+2, 3 and 4. Each band behaves as a damped oscillator with squared frequency
+proportional to ℓ(ℓ−1)(ℓ+2). The broad swell settles last. The odd band
+lets the near shoulder respond before the far side. The flow also pulls
+the existing surface pattern toward the neck. A kick briefly compresses
+the body along the world vertical.
+
+Two subsurface currents keep moving even when all six slots are empty.
+Each follows a curved path, steering toward irregularly timed changes in
+speed, heading and pressure. Each turn splits the step at its actual time.
+A broad rise and a trailing trough load the same damped modes as the beads.
+The currents have their own random stream, so replaying an idle interval
+does not consume any of the random draws used to choose a bead.
+
+A delayed flow vector transports the three components of the swell at
+different rates. A shallower fold crosses the main one obliquely. The
+surface coordinates also follow the strain of the bath and a tangential
+shear. The shader transforms the fine ripple slopes through the derivative
+of that same mapping, including normalization. A narrowing patch therefore
+bends the studio reflections even with the camera and lights held still.
+
+The shader receives the combined bands once per frame. The CPU and GPU
+use the same angular profile, pressure footprints and moving wave crests.
+Each bead measures its height above the body and the waves from its
+neighbours. All of these displacements are applied to the bath before
+the shader joins any beads, so passing waves cannot stretch free drops.
 
 The six slots only store active beads. At each lift a local, seeded generator
-samples possible crests and a pressure profile. Flow, surface height, nearby
-beads and the last impact influence the choice. After a hidden lift there
-is a slight preference for an exposed one. Once selected, the site moves
-with the current, independently of the camera. The agent starts a fresh
-flow on each run. Returning from another mode continues the random stream.
+samples possible crests and a pressure profile. The flow favours a ridge
+that is still rising. Surface height, nearby beads and the last impact also
+influence the choice. After a hidden lift, a visible one is slightly more
+likely. Once selected, the site moves with the current, independently of
+the camera. The agent starts a fresh flow on each run. Returning from
+another mode continues the random stream.
+During quiet passages a strong sideways current can lengthen a lull after
+a sustained draw. Short bursts and pointer pulls remain responsive.
+
+Before the tip emerges, the two rolling currents locate a supply of metal
+upstream of the chosen crest. A strong, fast draw starts gathering earlier.
+A ridge already moving outwards needs less time. Pressure builds in a
+broad patch and travels into the neck, loading the same surface modes as
+the exposed bead. The two sides feed a raised centre from a shallow trough.
+The height profile is proportional to the negative surface divergence of
+this converging flow, so it has zero angular mean. The same field transports
+both the broad folds and the fine slopes that bend the reflected strip lights.
+
+As the column takes up metal, the broad patch narrows to a collar. The
+fraction of the original patch still feeding the column can only decrease,
+so a receding tip cannot raise a second mound. During a pointer pull,
+the supply takes over as the cursor deformation fades. When one neck
+breaks, the pressure feeding other sites relaxes over a short interval.
 
 Two overlapping pushes feed a damped meniscus. A weak second push lets the
 tip round out and drain back. A sustained pull thins the waist with the
 two-thirds power of the remaining draw. The narrowing channel limits the
-flow before rupture. Broad bridges can leave a tiny satellite. The released
-drop carries both outward and sideways momentum and falls back under central
-attraction and weak downward gravity. Its axial and two transverse stretches
-have product one. Smaller beads oscillate faster and settle sooner.
+flow before rupture, accounting for the velocity of the rising shoulder.
+The gap between tip and moving rupture height determines how much of the
+last step belongs to free flight. The bead inherits the surface velocity
+and its own momentum at that instant.
+A broad bridge can leave a tiny satellite with the velocity of the waist.
+The ends round off and the shoulder recoils at the original break site.
+The drop falls back under central attraction and weak downward gravity.
+Its axial and two transverse stretches have product one. Smaller beads
+oscillate faster and settle sooner.
 
 The closing speed relative to the moving surface sets the impact strength.
-The bead flattens, the contact patch widens and a depression rebounds into
-a low mound. Release and impact send separate ripples through both the
-silhouette and the reflected light. The returning wave can feed another
-draw when it reaches its root. The cubic blend keeps curvature continuous
-at the edge of the join.
+First contact transfers part of the impulse. The rest follows the fraction
+of the bead that sinks below the surface as it flattens. An oblique landing
+raises the downstream lip and leaves a shallower wake behind it. The wave
+travels through both the silhouette and the reflected light, and can feed
+another draw when it reaches its root. The bulk motion persists even when
+a slot is released. The cubic blend keeps curvature continuous at the join.
 
 Each frame, 128 Fibonacci directions estimate body volume and first moment
 from the third and fourth powers of the surface radius. The body shrinks
-and shifts to compensate for exposed caps and their collars. This balance
-is approximate. The bridge volume is estimated and fine waves are omitted.
+and shifts to compensate for exposed caps and their collars. The gathering
+patch contributes an extra first moment and a small quadratic correction to
+volume. This balance is approximate. The bridge volume is estimated and
+fine waves are omitted.
 
 To pull a bead, move the pointer from the centre through an unoccupied edge
 without pressing a button. Turning back early lets the bridge subside.
@@ -187,8 +238,13 @@ godot --headless --path . res://agent/test/visual/liquid_frequency/LiquidFrequen
 Run the same scene without `--headless` to check real MultiMesh transforms
 and read back the depth probe before, inside and behind the liquid surface.
 The mercury tests also read the bridge silhouette through separation and
-re-entry. The motion checks cover pull and release, frame rate, volume,
-landing sites, mode re-entry and delayed pressure.
+re-entry. They compare the shader surface with CPU contact radii in 128
+directions during gathering, pull, flight and return. A finite difference
+check compares the change in flow along the surface to the derivative
+that bends the highlights. Motion checks cover balanced inflow, upstream
+supply, interrupted strokes, weak draws, recoil, directional impacts,
+damping, frame rate, volume, landing sites, mode re-entry and delayed
+pressure.
 
 On Windows, [PlayMercury.ps1](../../../test/visual/liquid_frequency/PlayMercury.ps1)
 runs the preview with separate local app data. If `web/.env` is absent it uses
@@ -201,11 +257,15 @@ on exit only if unchanged. Pass `-Test` to run the headless unit scene instead.
 
 Open [LiquidFrequencyPreview.tscn](../../../test/visual/liquid_frequency/LiquidFrequencyPreview.tscn)
 and press F6 to inspect Mercury Ocean without an agent session. The wide view
-accepts pointer strokes, orbit, zoom and clicks. N starts a new wide take.
-R replays the current view with the same seed. M toggles a half-speed
-close-up of the reference release and return. This camera tracks the drop
-with an off-axis frustum and leaves pointer input disabled. Space pauses
-or resumes, Right advances 1/120 s and Escape exits.
+accepts pointer strokes, orbit, zoom and clicks. B toggles a closer view
+of the bath with automatic lifts and pointer input disabled. N chooses a
+new seed for the bath or a new wide take. R replays the current view with
+the same seed. G shows the first two seconds at quarter speed. Watch
+the blue and gold strips bend towards the forming bead. M follows the
+same bead through release and return at half speed. Both close-ups use
+an off-axis frustum and disable pointer input. Press the same key again
+to return to the wide view. Space pauses or resumes, Right advances
+1/120 s and Escape exits.
 
 For a simulated session, open [VisualEffectPreview.tscn](../../../test/visual/VisualEffectPreview.tscn)
 and select **Liquid Frequency**.

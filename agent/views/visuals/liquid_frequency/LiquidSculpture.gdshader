@@ -34,17 +34,39 @@ vec3 trace_normal(vec3 p, float e) {
 
 // A pair of waves advected by a continuous shear. Differentiate the shear
 // as well as the phase so the reflected stripe bends around the swell.
-vec3 surface_current(vec3 p, vec3 n, float pixel) {
-	float t = u_current;
-	vec3 phase = p.yzx * vec3(2.6, 2.2, 2.9) + vec3(t * 0.78, -t * 0.92, t * 0.61);
+vec3 fine_slope(vec3 p, vec3 bend, vec2 travel) {
+	vec3 phase = p.yzx * vec3(2.6, 2.2, 2.9) + bend;
 	vec3 q = p + 0.23 * sin(phase);
 	vec3 k1 = vec3(3.2, 11.0, -5.8);
 	vec3 k2 = vec3(-5.2, 17.4, 9.0);
-	float f1 = dot(k1, q) - t * 2.1;
-	float f2 = dot(k2, q) + t * 2.5;
+	float f1 = dot(k1, q) - travel.x;
+	float f2 = dot(k2, q) + travel.y;
 	vec3 g = 0.00084 * k1 * cos(f1) + 0.00034 * k2 * sin(f2);
 	g += (g * 0.23 * vec3(2.6, 2.2, 2.9) * cos(phase)).zxy;
-	g *= (0.85 + u_mid * 0.48 + u_treble * 0.68 + u_charge) * (1.0 - smoothstep(0.02, 0.08, pixel));
+	return g;
+}
+
+// The fine ripples travel with the same material as the broad swell.
+// Pull their slope back through normalization and the transposed
+// derivative of mercury_backtrace so compressed highlights tighten.
+vec3 mercury_slope(vec3 n, float r, vec3 inlet, mat3 compression) {
+	vec3 trace = mercury_backtrace(n, u_body_strain * n) - inlet;
+	float inv_len = inversesqrt(max(dot(trace, trace), 1e-8));
+	vec3 axis = trace * inv_len;
+	vec3 s = u_mercury_swell;
+	vec3 bend = vec3(s.x + s.z, s.y - s.x, s.z - s.y);
+	vec2 travel = vec2(s.x - s.y + s.z + u_mercury_shape.x, 2.0 * (s.x - s.y) + s.z);
+	vec3 g = fine_slope(axis, bend, travel);
+	g = (g - axis * dot(g, axis)) * inv_len;
+	g += compression * g - 1.55 * (u_body_strain * g) - u_body_shear * cross(n, g) - cross(g, u_body_shear * n);
+	return (g - n * dot(n, g)) / max(r, 0.4);
+}
+
+vec3 surface_current(vec3 p, vec3 n, float pixel) {
+	float t = u_current;
+	vec3 g = fine_slope(p, vec3(0.78, -0.92, 0.61) * t, vec2(2.1, 2.5) * t);
+	float gain = (0.85 + u_mid * 0.48 + u_treble * 0.68 + u_charge) * (1.0 - smoothstep(0.02, 0.08, pixel));
+	g *= gain;
 
 	// The release and the impact leave different wave packets behind.
 	// Their origins stay on the metal rather than following the flying bead.
@@ -52,25 +74,27 @@ vec3 surface_current(vec3 p, vec3 n, float pixel) {
 		vec3 radial = p - u_mercury_offset;
 		float r = length(radial);
 		vec3 direction = radial / max(r, 1e-4);
-		float bath = 1.0 - smoothstep(0.05, 0.23, r - mercury_radius(direction));
+		vec3 inlet;
+		mat3 compression;
+		float surface = mercury_surface(direction, inlet, compression);
+		float bath = 1.0 - smoothstep(0.05, 0.23, r - surface);
+		g = mix(g, mercury_slope(direction, r, inlet, compression) * gain, bath * u_mode_w.y);
 		for (int i = 0; i < 6; i++) {
 			if (i >= u_drop_count) {
 				break;
 			}
-			vec4 source = u_ripples[i];
-			float age = abs(source.w);
-			if (age > 1.65) {
+			vec4 front = u_wavefronts[i];
+			if (front.z <= 0.0) {
 				continue;
 			}
-			float impact = step(0.0, source.w);
-			vec3 delta = direction - source.xyz;
-			float dist = length(delta);
-			float travel = dist - age * (1.05 + 0.23 * impact);
-			float width = 0.155 + 0.17 * age;
-			float wave = sin(27.0 * travel - 8.0 * travel * travel) * lf_gauss(travel + 0.11, width);
-			float energy = smoothstep(0.0, 0.095, age) * exp(-age * 2.65) * (0.075 + 0.092 * impact);
-			energy *= u_wave_strengths[i] * (1.0 - smoothstep(0.85, 1.65, age));
-			g += delta / max(dist, 0.02) * (wave * energy * u_mode_w.y * bath);
+			// The finer capillary tail follows the geometric crest. Its
+			// slope vanishes at the lip and fades as the packet widens.
+			vec3 delta = direction - u_ripples[i].xyz;
+			float dist = sqrt(dot(delta, delta) + 0.001);
+			float s = (dist - front.x) * front.y;
+			float wave = sin(6.7 * s - 0.42 * s * s) * lf_gauss(s + 0.48, 1.12);
+			float slope = 0.45 * front.y * front.z * front.w;
+			g -= delta / dist * (wave * slope * u_mode_w.y * bath);
 		}
 	}
 
