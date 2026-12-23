@@ -1,80 +1,110 @@
 class_name PixelCityLayer
 extends Node2D
 
+## The two rows travel in world space. Recycle only the block leaving the frame,
+## keeping the cached facades of its neighbours intact when the camera advances.
 const CLUSTER_SIZE := 6
+const NEAR_PARALLAX := 0.24
 
-@export var parallax_factor: float = 0.24
-@export var horizon_ratio: float = 0.56
-@export var distant: bool = false
-
+var parallax_factor := NEAR_PARALLAX
+var distant := false
 var buildings: Array[PixelBuilding] = []
-var occlusion_rectangles: Array[Rect2] = []
+var first_index := 0
+var foreground: PixelCityLayer
+var layout_size := Vector2.ZERO
+var layout_pixel := 0.0
+var layout_day := -1.0
+var layout_energy := -1.0
 
 
-func update_visual(viewport_size: Vector2, pixel: float, camera_x: float, elapsed: float, daylight: float, city_energy: float, rain_intensity: float) -> void:
-	var spacing := pixel * (10.0 if distant else 8.0)
-	var desired_count := ceili(viewport_size.x / spacing) + 3
-	ensure_buildings(desired_count)
-	var layer_camera := camera_x * parallax_factor
-	var first_world_index := floori(layer_camera / spacing) - 1
-	var offset := fposmod(layer_camera, spacing)
-	for pool_index in range(buildings.size()):
-		var building := buildings[pool_index]
-		var world_index := first_world_index + pool_index
-		var x := float(pool_index - 1) * spacing - offset
-		var depth := PixelCity.stable_random(world_index, 59 + (100 if distant else 0))
-		var min_height := 0.055 if distant else 0.09
-		var max_height := 0.16 if distant else 0.29
-		var height := viewport_size.y * lerpf(min_height, max_height, cluster_height_mix(world_index, distant))
-		var profile := building.profile if building.world_index == world_index and building.profile != null else PixelBuildingProfile.new(world_index, distant)
-		var group_gap := pixel * 3.0 if posmod(world_index, CLUSTER_SIZE) == CLUSTER_SIZE - 1 else 0.0
-		var width_variation := pixel * float(profile.width_steps)
-		var width := spacing - pixel * 2.0 - width_variation * 0.5 if distant else spacing - pixel - width_variation * 0.35
-		width = maxf(pixel * 4.0, width - group_gap)
-		# City visuals live above chat. Broad building fills therefore stay lighter
-		# than compact overlay controls, while the distant layer recedes even further.
-		var body_opacity := lerpf(0.045, 0.08, depth) if distant else lerpf(0.18, 0.26, depth)
-		body_opacity *= 0.88 + rain_intensity * 0.12
-		# Keep the authored geometry on the pixel grid, but let the node transform move
-		# continuously. Quantizing this x position made slow parallax jump a full pixel
-		# block at a time (up to eight screen pixels on large windows).
-		building.position = Vector2(x, snappedf(viewport_size.y * horizon_ratio, pixel))
-		building.configure(profile, pixel, width, height, elapsed, daylight, city_energy, body_opacity)
-		building.set_occlusion_rectangles(occlusion_rectangles)
+func update_visual(view_size: Vector2, pixel: float, camera_x: float, elapsed: float, daylight: float, energy: float, _rain: float) -> void:
+	var grid := view_size / pixel
+	var stride := 10 if distant else 20
+	var scroll := camera_x * parallax_factor / pixel
+	var start := floori(scroll / stride) - 1
+	var rebuild := start != first_index or view_size != layout_size or layout_pixel != pixel
+	if rebuild or layout_day != daylight or layout_energy != energy:
+		layout_size = view_size
+		layout_pixel = pixel
+		layout_day = daylight
+		layout_energy = energy
+		sync_pool(start, ceili(grid.x / stride) + 3)
+		layout_district(grid, stride)
+	for building in buildings:
+		building.track_camera(scroll * pixel, elapsed)
 	pass
 
 
-func set_occlusion_rectangles(new_rectangles: Array[Rect2]) -> void:
-	occlusion_rectangles = new_rectangles
+func layout_district(grid: Vector2, stride: int) -> void:
+	var shore := PixelCity.shoreline(layout_size, layout_pixel)
+	for index in buildings.size():
+		var building := buildings[index]
+		var world := first_index + index
+		var x := block_edge(world, stride)
+		var gap := 1 + (2 if posmod(world, CLUSTER_SIZE) == 5 else 0)
+		var width := block_edge(world + 1, stride) - x - gap
+		var center := (x + 0.5 * width) / grid.x
+		var height := roundi(grid.y * height_ratio(world, center))
+		building.block_x = x * layout_pixel
+		building.position.y = shore
+		var profile := building.profile if building.world_index == world else PixelBuildingProfile.new(world, distant)
+		building.foreground = foreground
+		building.configure(profile, layout_pixel, width * layout_pixel, height * layout_pixel, layout_day, layout_energy, 0.43 if distant else 1.0)
 	pass
 
 
-func body_occlusion_rectangles() -> Array[Rect2]:
-	var result: Array[Rect2] = []
-	for building: PixelBuilding in buildings:
-		for body_rect: Rect2 in building.body_rects():
-			result.append(Rect2(building.position + body_rect.position, body_rect.size))
-	return result
-
-
-## Buildings share a group-scale height envelope with a smaller per-building
-## variation. This produces readable districts instead of uniform random teeth.
-static func cluster_height_mix(world_index: int, is_distant: bool) -> float:
-	var cluster_index := floori(float(world_index) / float(CLUSTER_SIZE))
-	var local_index := posmod(world_index, CLUSTER_SIZE)
-	var cluster_base := PixelCity.stable_random(cluster_index, 131 + (40 if is_distant else 0))
-	var center_emphasis := 1.0 - absf(float(local_index) - 2.5) / 3.5
-	var local_variation := PixelCity.stable_random(world_index, 137 + (40 if is_distant else 0)) - 0.5
-	return clampf(cluster_base * 0.68 + center_emphasis * 0.24 + local_variation * 0.20, 0.0, 1.0)
-
-
-func ensure_buildings(count: int) -> void:
+func sync_pool(start: int, count: int) -> void:
 	while buildings.size() < count:
 		var building := PixelBuilding.new()
-		building.name = "Building_%02d" % buildings.size()
 		add_child(building)
 		buildings.append(building)
 	while buildings.size() > count:
-		var building: PixelBuilding = buildings.pop_back()
-		building.queue_free()
+		var last: PixelBuilding = buildings.pop_back()
+		last.queue_free()
+	if absi(first_index - start) < count:
+		while first_index < start:
+			buildings.push_back(buildings.pop_front())
+			first_index += 1
+		while first_index > start:
+			buildings.push_front(buildings.pop_back())
+			first_index -= 1
+	first_index = start
 	pass
+
+
+func block_edge(index: int, stride: int) -> int:
+	var variation := 2.0 if distant else 4.0
+	return index * stride + roundi((PixelCity.stable_random(index, 25) * 2.0 - 1.0) * variation)
+
+
+## Leave a low stretch at the mouth of the river. Two groups of glass towers
+## frame it, with room for the lattice tower and the wheel along the quay.
+func height_ratio(world: int, center: float) -> float:
+	var phase := fposmod(center, 1.0)
+	var rhythm := cluster_height_mix(world, distant)
+	var local := PixelCity.stable_random(world, 89)
+	if distant:
+		return 0.081 + 0.103 * rhythm + 0.080 * local + 0.048 * cos(phase * TAU)
+	var west := 1.0 - smoothstep(0.0, 0.126, absf(phase - 0.123))
+	var center_west := 1.0 - smoothstep(0.0, 0.088, absf(phase - 0.362))
+	var east := 1.0 - smoothstep(0.0, 0.148, absf(phase - 0.851))
+	var peaks := maxf(west, maxf(east, center_west * 0.61))
+	return 0.047 + rhythm * 0.061 + local * 0.074 + peaks * (0.126 + 0.136 * local)
+
+
+func body_occlusion_rectangles() -> Array[Rect2]:
+	var rectangles: Array[Rect2] = []
+	for building in buildings:
+		for body: Rect2 in building.body_rects():
+			rectangles.append(Rect2(building.position + body.position, body.size))
+	return rectangles
+
+
+static func cluster_height_mix(world: int, is_distant: bool) -> float:
+	var cluster := floori(float(world) / CLUSTER_SIZE)
+	var local := posmod(world, CLUSTER_SIZE)
+	var salt := 40 if is_distant else 0
+	var base := PixelCity.stable_random(cluster, 131 + salt)
+	var peak := 1.0 - absf(local - 2.5) / 3.5
+	var variation := PixelCity.stable_random(world, 137 + salt) - 0.5
+	return clampf(base * 0.68 + peak * 0.24 + variation * 0.20, 0.0, 1.0)

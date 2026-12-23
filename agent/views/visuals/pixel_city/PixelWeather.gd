@@ -1,103 +1,69 @@
 class_name PixelWeather
 extends Node2D
 
-const MIN_RAIN_AMOUNT := 56
-const MAX_RAIN_EXTRA := 112
-const MAX_RAIN_AMOUNT := MIN_RAIN_AMOUNT + MAX_RAIN_EXTRA
-const FALL_SPEED := 250.0
+## Keep the emitter in art pixels. Scaling the weather node with the scenery
+## preserves the apparent length, inclination and speed of rain on high DPI.
+const MAX_RAIN_AMOUNT := 760
+const FALL_SPEED := 194.0
 
-var viewport_size := Vector2.ZERO
-var pixel: float = 4.0
-var elapsed: float = 0.0
-var rain_intensity: float = 0.0
-
-var rain_particles: GPUParticles2D
-var rain_material: ParticleProcessMaterial
-var layout_viewport_size := Vector2.ZERO
-var layout_pixel := 0.0
+var rain_particles := GPUParticles2D.new()
+var rain_material := ParticleProcessMaterial.new()
+var emission_area := Vector2.ZERO
 
 
-func _ready() -> void:
-	ensure_rain_particles()
-	pass
-
-
-func update_visual(new_size: Vector2, new_pixel: float, new_elapsed: float, new_rain: float) -> void:
-	viewport_size = new_size
-	pixel = new_pixel
-	elapsed = new_elapsed
-	rain_intensity = new_rain
-	ensure_rain_particles()
-	sync_rain_particles()
-	pass
-
-
-func ensure_rain_particles() -> void:
-	if rain_particles != null or not is_inside_tree():
-		return
-	build_rain_particles()
-	pass
-
-
-func build_rain_particles() -> void:
-	rain_particles = GPUParticles2D.new()
+func _init() -> void:
 	rain_particles.name = "Rain"
 	rain_particles.z_index = 10
 	rain_particles.amount = MAX_RAIN_AMOUNT
 	rain_particles.local_coords = true
+	rain_particles.fixed_fps = 60
+	rain_particles.use_fixed_seed = true
+	rain_particles.seed = 21473
+	rain_particles.emitting = false
+	rain_particles.visible = false
 	rain_particles.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	rain_particles.texture = make_rain_texture()
-	rain_material = ParticleProcessMaterial.new()
 	rain_material.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	rain_material.direction = Vector3(-1.0, 3.0, 0.0).normalized()
-	rain_material.spread = 4.0
+	rain_material.direction = Vector3(-0.31, 1.0, 0.0).normalized()
+	rain_material.spread = 3.0
 	rain_material.gravity = Vector3.ZERO
-	rain_material.initial_velocity_min = FALL_SPEED * 0.96
-	rain_material.initial_velocity_max = FALL_SPEED * 1.04
+	rain_material.initial_velocity_min = FALL_SPEED * 0.87
+	rain_material.initial_velocity_max = FALL_SPEED * 1.17
+	rain_material.scale_min = 0.44
+	rain_material.scale_max = 0.92
 	rain_material.set_particle_flag(ParticleProcessMaterial.PARTICLE_FLAG_ALIGN_Y_TO_VELOCITY, true)
 	rain_particles.process_material = rain_material
 	add_child(rain_particles)
-	sync_rain_particles()
 	pass
 
 
-func sync_rain_particles() -> void:
-	if rain_particles == null or viewport_size == Vector2.ZERO:
-		return
-	var active := rain_intensity > 0.01
-	rain_particles.emitting = active
-	rain_particles.visible = active
+func update_visual(view_size: Vector2, pixel: float, _elapsed: float, intensity: float) -> void:
+	var active := intensity > 0.01
+	if active != rain_particles.emitting:
+		rain_particles.emitting = active
+		rain_particles.visible = active
 	if not active:
 		return
-	if viewport_size != layout_viewport_size or not is_equal_approx(pixel, layout_pixel):
-		apply_rain_layout()
-	var density := MIN_RAIN_AMOUNT + rain_intensity * MAX_RAIN_EXTRA
-	rain_particles.amount_ratio = clampf(density / float(MAX_RAIN_AMOUNT), 0.08, 1.0)
-	rain_particles.modulate = Color(0.49, 0.76, 0.96, rain_intensity * 0.34)
-	pass
-
-
-func apply_rain_layout() -> void:
-	layout_viewport_size = viewport_size
-	layout_pixel = pixel
-	var half_width := viewport_size.x * 0.5
-	var half_height := viewport_size.y * 0.62
-	rain_material.emission_box_extents = Vector3(half_width, half_height, 1.0)
-	rain_particles.position = Vector2(half_width, viewport_size.y * 0.44)
-	var streak_scale := pixel * 0.25
-	rain_material.scale_min = streak_scale * 0.92
-	rain_material.scale_max = streak_scale * 1.08
-	rain_particles.lifetime = clampf(viewport_size.y / FALL_SPEED * 1.15, 1.4, 4.8)
-	rain_particles.preprocess = rain_particles.lifetime
-	rain_particles.visibility_rect = Rect2(-half_width, -half_height, viewport_size.x, viewport_size.y + half_height).grow(maxf(viewport_size.x, viewport_size.y) * 0.15)
+	scale = Vector2.ONE * pixel
+	var grid := view_size / pixel
+	if emission_area != grid:
+		emission_area = grid
+		# Offset the source upwind to cover the right edge at the waterline.
+		var span := grid.x + grid.y * 0.46
+		rain_material.emission_box_extents = Vector3(span * 0.5, 4.0, 1.0)
+		rain_particles.position = Vector2(span * 0.5, -4.0)
+		rain_particles.lifetime = (grid.y + 12.0) / FALL_SPEED * 1.24
+		rain_particles.preprocess = rain_particles.lifetime
+		rain_particles.visibility_rect = Rect2(-span * 0.5, -8.0, span, grid.y + 28.0)
+	var density := (0.14 + intensity) * (grid.x * grid.y / 129600.0)
+	rain_particles.amount_ratio = clampf(density, 0.1, 1.0)
+	var mist := Color("bfdbff") if ThemeColor.is_dark_theme() else Color("f3fcff")
+	rain_particles.modulate = Color(mist, intensity * 0.65)
 	pass
 
 
 static func make_rain_texture() -> ImageTexture:
-	const HEIGHT := 12
-	var image := Image.create(1, HEIGHT, false, Image.FORMAT_RGBA8)
-	for y in range(HEIGHT):
-		var t := float(y) / float(HEIGHT - 1)
-		var alpha := smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.82, 1.0, t))
-		image.set_pixel(0, y, Color(1.0, 1.0, 1.0, alpha))
+	var image := Image.create(1, 8, false, Image.FORMAT_RGBA8)
+	for y in 8:
+		image.set_pixel(0, y, Color(1.0, 1.0, 1.0, 1.0 - y * 0.105))
 	return ImageTexture.create_from_image(image)
