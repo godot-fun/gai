@@ -280,4 +280,10 @@ func extract_stream_usage(chunks: Array[OpenAiStreamChunk]) -> OpenAiUsage:
 	for chunk: OpenAiStreamChunk in chunks:
 		if chunk.usage.has_data():
 			usage = chunk.usage
+	# Normalize OpenAI-compatible cache reads to the same counts as DeepSeek.
+	if usage.prompt_cache_hit_tokens < 0 and usage.prompt_tokens_details.has("cached_tokens"):
+		var cached = usage.prompt_tokens_details.cached_tokens
+		if (cached is int or cached is float) and cached >= 0 and cached <= usage.prompt_tokens:
+			usage.prompt_cache_hit_tokens = int(cached)
+			usage.prompt_cache_miss_tokens = usage.prompt_tokens - int(cached)
 	return usage

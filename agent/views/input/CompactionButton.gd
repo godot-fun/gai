@@ -31,8 +31,6 @@ var spinner_tween: Tween = null
 var hovered: bool = false
 ## Display only: the collapsed ring wraps the send button and must not take its clicks or hover.
 var passive: bool = false
-## Usage part of the tooltip, before the interactive states override it.
-var usage_tooltip: String = ""
 
 
 func setup() -> void:
@@ -166,7 +164,18 @@ func refresh(_session_id: int = 0, _previous_session_id: int = 0) -> void:
 	# trigger can never disagree.
 	usage_ratio = session.get_usage_ratio()
 	usage_color = text_color_for_ratio(usage_ratio)
-	usage_tooltip = StringUtils.format(
+	pass
+
+
+func _get_tooltip(_at_position: Vector2) -> String:
+	if passive:
+		return ""
+	if compacting:
+		return I18n.t("agent.tokens.compacting")
+	var session := AgentSessionStore.load_session(AgentSessionManager.active_session_id)
+	if session == null:
+		return ""
+	var usage_tooltip := StringUtils.format(
 		I18n.t("agent.tokens.tooltip"),
 		int(round(usage_ratio * 100.0)),
 		format_count(session.get_prompt_tokens()),
@@ -175,30 +184,18 @@ func refresh(_session_id: int = 0, _previous_session_id: int = 0) -> void:
 	)
 	if session.usage.has_cache_usage():
 		usage_tooltip += "\n\n" + format_cache_usage(session.usage)
-	usage_tooltip += "\n\n" + I18n.t("agent.tokens.compact_hint")
-	sync_tooltip()
-	queue_redraw()
-	pass
+	var cost := PriceHelper.format_cost(session.model, session.usage)
+	if not cost.is_empty():
+		usage_tooltip += "\n\n" + StringUtils.format(I18n.t("agent.tokens.request_cost"), cost)
+	return usage_tooltip + "\n\n" + I18n.t("agent.tokens.compact_hint")
 
 
-## Display-only rings explain nothing and offer nothing: the tooltip belongs to the interactive one.
-func sync_tooltip() -> void:
-	if passive:
-		tooltip_text = ""
-	elif compacting:
-		tooltip_text = I18n.t("agent.tokens.compacting")
-	else:
-		tooltip_text = usage_tooltip
-	pass
-
-
-## Mouse filter, cursor and tooltip follow the passive / compacting state in one place.
+## Mouse filter and cursor follow the passive / compacting state.
 func apply_interaction() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE if passive else Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_ARROW if passive or compacting else Control.CURSOR_POINTING_HAND
 	if passive:
 		hovered = false
-	sync_tooltip()
 	pass
 
 
