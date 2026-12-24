@@ -10,6 +10,7 @@
 #include <windows.h>
 #include <tlhelp32.h>
 
+#include <optional>
 #include <unordered_map>
 
 namespace {
@@ -59,61 +60,89 @@ void mask_window(HWND hwnd) {
 	}
 }
 
+enum class WindowAction { Hide, Show, ShowInactive, Focus, Restore };
+
 struct WindowScan {
 	DWORD server;
-	bool visible;
+	WindowAction action;
+	std::optional<Parents> parents;
+	HWND target = nullptr;
 	int changed = 0;
-	Parents parents = snapshot_parents();
+
+	bool focus_only() const {
+		return action == WindowAction::Focus || action == WindowAction::Restore;
+	}
+
+	bool matches(HWND hwnd) {
+		if (action == WindowAction::Restore && !IsIconic(hwnd)) {
+			return false;
+		}
+		if (focus_only() && !IsWindowVisible(hwnd)) {
+			return false;
+		}
+		const DWORD pid = browser_pid(hwnd);
+		if (!pid) {
+			return false;
+		}
+		// The internal controller may leave a masked window visible during startup.
+		if (focus_only() && ((GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE) || !GetWindowTextLengthW(hwnd))) {
+			return false;
+		}
+		// Failed restore checks and early focus retries usually stop above. Only walk
+		// the process tree for a candidate, sharing one snapshot for the whole scan.
+		if (pid == server) {
+			return true;
+		}
+		if (!parents) {
+			parents = snapshot_parents();
+		}
+		return belongs_to_server(pid, server, *parents);
+	}
 };
 
 BOOL CALLBACK visit_window(HWND hwnd, LPARAM data) {
 	auto &scan = *reinterpret_cast<WindowScan *>(data);
-	const DWORD pid = browser_pid(hwnd);
-	if (!pid || !belongs_to_server(pid, scan.server, scan.parents)) {
+	if (!scan.matches(hwnd)) {
 		return TRUE;
 	}
-	if (scan.visible) {
-		SetWindowRgn(hwnd, nullptr, TRUE);
-	} else {
+	if (scan.focus_only()) {
+		scan.target = hwnd;
+		return FALSE;
+	}
+	if (scan.action == WindowAction::Hide) {
 		mask_window(hwnd);
-	}
-	// Firefox also owns untitled helper windows. Never explicitly show those.
-	if (scan.visible && !GetWindowTextLengthW(hwnd)) {
-		return TRUE;
-	}
-	if (scan.visible) {
-		// A minimized window is still "visible", so it needs SW_RESTORE: SW_SHOWNOACTIVATE
-		// would leave it on the taskbar.
-		const bool shrunk = IsIconic(hwnd) != 0;
-		if ((shrunk || !IsWindowVisible(hwnd)) && ShowWindowAsync(hwnd, shrunk ? SW_RESTORE : SW_SHOWNOACTIVATE)) {
+		if (IsWindowVisible(hwnd) && ShowWindowAsync(hwnd, SW_HIDE)) {
 			++scan.changed;
 		}
 		return TRUE;
 	}
-	if (IsWindowVisible(hwnd) && ShowWindowAsync(hwnd, SW_HIDE)) {
+
+	SetWindowRgn(hwnd, nullptr, TRUE);
+	// Unmask Firefox helpers too, but never explicitly show an untitled window.
+	if (!GetWindowTextLengthW(hwnd)) {
+		return TRUE;
+	}
+	if (scan.action == WindowAction::Show && !scan.target) {
+		scan.target = hwnd;
+	} else if ((IsIconic(hwnd) || !IsWindowVisible(hwnd)) && ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE)) {
 		++scan.changed;
 	}
 	return TRUE;
 }
 
-struct RestoreScan {
-	DWORD server;
-	HWND target = nullptr;
-	Parents parents = snapshot_parents();
-};
-
-BOOL CALLBACK visit_restore(HWND hwnd, LPARAM data) {
-	auto &scan = *reinterpret_cast<RestoreScan *>(data);
-	const DWORD pid = browser_pid(hwnd);
-	// Firefox also owns untitled helper windows; only titled ones are the browser window.
-	if (!pid || !belongs_to_server(pid, scan.server, scan.parents) || !GetWindowTextLengthW(hwnd) || !IsIconic(hwnd)) {
-		return TRUE;
+bool run_window_scan(WindowScan &scan) {
+	EnumWindows(visit_window, reinterpret_cast<LPARAM>(&scan));
+	const HWND hwnd = scan.target;
+	if (!hwnd) {
+		return false;
 	}
-	SetWindowRgn(hwnd, nullptr, TRUE);
-	// Synchronous: the following SetForegroundWindow needs the window restored already.
-	ShowWindow(hwnd, SW_RESTORE);
-	scan.target = hwnd;
-	return FALSE;
+	// Show one target synchronously and last so it can receive foreground activation.
+	const bool minimized = IsIconic(hwnd);
+	if (minimized || (scan.action == WindowAction::Show && !IsWindowVisible(hwnd))) {
+		ShowWindow(hwnd, minimized ? SW_RESTORE : SW_SHOW);
+		++scan.changed;
+	}
+	return GetForegroundWindow() == hwnd || SetForegroundWindow(hwnd);
 }
 
 // Installed and removed on Godot's main thread.
@@ -166,7 +195,7 @@ void NativeOS::stop_browser_window_hook() {
 }
 #endif
 
-int NativeOS::set_browser_window_visible(int process_id, bool visible) {
+int NativeOS::set_browser_window_visible(int process_id, bool visible, bool activate) {
 #ifdef _WIN32
 	if (process_id <= 0) {
 		return 0;
@@ -185,34 +214,39 @@ int NativeOS::set_browser_window_visible(int process_id, bool visible) {
 			}
 		}
 	}
-	WindowScan scan{ server, visible };
-	EnumWindows(visit_window, reinterpret_cast<LPARAM>(&scan));
+	const auto show = activate ? WindowAction::Show : WindowAction::ShowInactive;
+	WindowScan scan{ server, visible ? show : WindowAction::Hide };
+	run_window_scan(scan);
 	return scan.changed;
 #else
 	(void)process_id;
 	(void)visible;
+	(void)activate;
 	return 0;
 #endif
 }
 
-bool NativeOS::restore_browser_window(int process_id) {
+static bool request_browser_focus(int process_id, bool minimized_only) {
 #ifdef _WIN32
 	if (process_id <= 0) {
 		return false;
 	}
 	ERR_FAIL_COND_V(!Thread::is_main_thread(), false);
-	RestoreScan scan{ static_cast<DWORD>(process_id) };
-	EnumWindows(visit_restore, reinterpret_cast<LPARAM>(&scan));
-	if (scan.target == nullptr) {
-		return false;
-	}
-	// The toolbar click happens while this process owns the foreground, so it may hand it over.
-	if (GetForegroundWindow() != scan.target) {
-		SetForegroundWindow(scan.target);
-	}
-	return true;
+	WindowScan scan{ static_cast<DWORD>(process_id), minimized_only ? WindowAction::Restore : WindowAction::Focus };
+	const bool focused = run_window_scan(scan);
+	// A restore consumes the toolbar click even if Windows denies foreground access.
+	return minimized_only ? scan.target != nullptr : focused;
 #else
 	(void)process_id;
+	(void)minimized_only;
 	return false;
 #endif
+}
+
+bool NativeOS::focus_browser_window(int process_id) {
+	return request_browser_focus(process_id, false);
+}
+
+bool NativeOS::restore_browser_window(int process_id) {
+	return request_browser_focus(process_id, true);
 }

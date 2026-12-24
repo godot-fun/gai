@@ -15,6 +15,8 @@ static var server_pid: int = 0
 static var internal_window_control: bool = false
 ## Whether the real browser window stays on screen: the toolbar toggle, hidden by default.
 static var browser_window_visible: bool = false
+## The toolbar is usable before the first health response supplies the browser's server PID.
+static var browser_focus_pending: bool = false
 static var server_host: String = "127.0.0.1"
 static var server_port: int = 33713
 
@@ -85,8 +87,12 @@ static func async_start() -> int:
 
 
 ## Camoufox reads only the presence of this per-server flag. Older servers use NativeOS.
-static func set_browser_window_visible(visible: bool) -> void:
-	if server_pid > 0 and internal_window_control:
+## Only an explicit show should transfer focus. Health checks just synchronize visibility.
+static func set_browser_window_visible(visible: bool, activate: bool = true) -> void:
+	var focus := visible and activate
+	if server_pid <= 0:
+		browser_focus_pending = focus
+	elif internal_window_control:
 		var path := Workspace.get_app_dir().path_join("web/.cache/browser-%d.visible" % server_pid)
 		var error := OK
 		if visible:
@@ -96,17 +102,30 @@ static func set_browser_window_visible(visible: bool) -> void:
 		if error != OK:
 			Log.error("browser visibility update failed path:[{}] error:[{}]", path, error)
 			return
-	elif server_pid > 0:
-		NativeOS.set_browser_window_visible(server_pid, visible)
+	else:
+		NativeOS.set_browser_window_visible(server_pid, visible, activate)
 	browser_window_visible = visible
+	if focus and server_pid > 0 and internal_window_control:
+		async_focus_browser_window(server_pid)
+	pass
+
+
+## Camoufox checks the flag every 80 ms. Let it finish restoring the window before
+## handing over focus, and stop if the user hides it or switches to another app.
+static func async_focus_browser_window(pid: int) -> void:
+	var deadline := Time.get_ticks_msec() + TimeUtils.MILLIS_PER_SECOND
+	while Time.get_ticks_msec() < deadline:
+		if server_pid != pid or not internal_window_control or not browser_window_visible or not ScreenUtils.window_is_focused():
+			return
+		if NativeOS.focus_browser_window(pid):
+			return
+		await ThreadUtils.async_sleep(40)
 	pass
 
 
 ## Brings a minimized browser window back on screen and in front of the app.
 ## False when no window is minimized, so the caller keeps its normal toggle.
 static func restore_browser_window() -> bool:
-	if server_pid <= 0:
-		return false
 	return NativeOS.restore_browser_window(server_pid)
 
 
@@ -137,6 +156,7 @@ static func stop_process() -> void:
 	process_id = 0
 	server_pid = 0
 	internal_window_control = false
+	browser_focus_pending = false
 	if pid > 0:
 		OSUtils.kill_process(pid, 0)
 		Log.info("web server stopped pid:[{}]", pid)
@@ -240,10 +260,12 @@ static func async_health() -> bool:
 		return false
 	if server_pid != result.pid or internal_window_control != result.internalWindowControl:
 		if server_pid > 0 and not internal_window_control and result.internalWindowControl:
-			NativeOS.set_browser_window_visible(server_pid, true)
+			NativeOS.set_browser_window_visible(server_pid, true, false)
 		server_pid = result.pid
 		internal_window_control = result.internalWindowControl
-		set_browser_window_visible(browser_window_visible)
+		var activate := browser_focus_pending and ScreenUtils.window_is_focused()
+		browser_focus_pending = false
+		set_browser_window_visible(browser_window_visible, activate)
 	return true
 
 

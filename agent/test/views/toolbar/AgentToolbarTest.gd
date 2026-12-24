@@ -34,3 +34,31 @@ func AgentToolbar_accent_color_repaint_test() -> void:
 static func expected_logo_color() -> Color:
 	var accent := ThemeColor.accent_theme_color()
 	return accent if ThemeColor.is_dark_theme() else accent.darkened(0.08)
+
+
+## Restoring a minimized browser resyncs the pressed state without firing a second toggle.
+func browser_toggle_sync_test() -> void:
+	assert(WebServer.server_pid == 0)
+	var button := Button.new()
+	button.toggle_mode = true
+	add_child(button)
+	var browser := BrowserButton.new()
+	browser.setup(button)
+	var normal := button.get_theme_stylebox("normal")
+	var toggles: Array[bool] = []
+	button.toggled.connect(func(pressed: bool) -> void: toggles.append(pressed))
+
+	button.button_pressed = true
+	assert(WebServer.browser_window_visible and WebServer.browser_focus_pending)
+	assert(button.tooltip_text == I18n.t("browser.hide"))
+	button.set_pressed_no_signal(false)
+	browser.sync_button()
+	assert(button.button_pressed and toggles == [true])
+
+	button.button_pressed = false
+	assert(not WebServer.browser_window_visible and not WebServer.browser_focus_pending)
+	assert(button.tooltip_text == I18n.t("browser.show"))
+	assert(toggles == [true, false])
+	assert(button.get_theme_stylebox("normal") == normal)
+	button.free()
+	pass

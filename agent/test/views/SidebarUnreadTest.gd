@@ -49,8 +49,9 @@ func row_finished_in_background_stays_unread_test() -> void:
 	assert(not row.run_fx.visible and not row.run_fx.is_processing())
 
 	AgentEvents.events.session_unread_changed.disconnect(sidebar.on_session_unread_changed)
-	AgentSessionManager.active_session_id = saved_active
+	# The open chat lives on the index object, so the index has to go back first.
 	AgentSessionManager.session_indexes = saved_indexes
+	AgentSessionManager.active_session_id = saved_active
 	AgentSessionScope.resolved_dir = saved_dir
 	sidebar.free()
 	host.queue_free()

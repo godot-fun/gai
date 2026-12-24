@@ -2,12 +2,18 @@ class_name AgentSessionIndexes
 extends RefCounted
 
 ## Persists the session list as `index.gai` inside the workspace's session folder
-## (see [method AgentSessionScope.get_dir]), so each workspace keeps its own order and pins.
+## (see [method AgentSessionScope.get_dir]), so each workspace keeps its own order, pins and
+## open chat. [member active_session_id] is the one field that lives here and is read at runtime
+## through [member AgentSessionManager.active_session_id], which forwards every access to it, so
+## "the chat that is open" and "the chat that was open at shutdown" can never disagree.
 
 const INDEX_FILE := "index.gai"
 
 var pinned_indexes: Array[SessionIndex] = []
 var indexes: Array[SessionIndex] = []
+## The chat that was open when the app last closed; restored on boot when the index still holds it,
+## otherwise the boot falls back to the first listed session. 0 before any session was ever opened.
+var active_session_id: int = 0
 
 class SessionIndex:
 	var id: int = -1
@@ -57,6 +63,7 @@ func collect_session_ids(max_count: int = 0) -> Array[int]:
 
 func deep_clone() -> AgentSessionIndexes:
 	var cloned := AgentSessionIndexes.new()
+	cloned.active_session_id = active_session_id
 	cloned.pinned_indexes.resize(pinned_indexes.size())
 	for index in pinned_indexes.size():
 		if pinned_indexes[index] == null:

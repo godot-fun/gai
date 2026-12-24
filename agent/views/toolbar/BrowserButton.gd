@@ -17,20 +17,22 @@ func setup(p_button: Button) -> void:
 
 
 func on_toggled(visible: bool) -> void:
-	# A minimized browser is counted as visible by the toggle but is nowhere on screen: that click
-	# restores it to the front instead of hiding it.
+	# Restoring a minimized window consumes the click and leaves the toggle on.
 	if visible or not WebServer.restore_browser_window():
 		WebServer.set_browser_window_visible(visible)
-	apply_theme()
+	sync_button()
+	pass
+
+
+func sync_button() -> void:
+	var visible := WebServer.browser_window_visible
+	button.set_pressed_no_signal(visible)
+	button.tooltip_text = I18n.t("browser.hide") if visible else I18n.t("browser.show")
 	pass
 
 
 func apply_theme() -> void:
-	var visible := WebServer.browser_window_visible
-	var tooltip := I18n.t("browser.hide") if visible else I18n.t("browser.show")
-	AgentToolbarButton.style(button, tooltip)
+	sync_button()
+	AgentToolbarButton.style(button, button.tooltip_text)
 	button.text = I18n.t("browser.title")
-	button.set_block_signals(true)
-	button.button_pressed = visible
-	button.set_block_signals(false)
 	pass

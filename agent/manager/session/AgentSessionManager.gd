@@ -4,8 +4,14 @@ extends Object
 ## Manages multiple agent sessions and the active selection.
 
 static var session_indexes := AgentSessionIndexes.new()
-## Selected session. 0 only before [method load_from_disk]; from then on this is always a live session id.
-static var active_session_id: int = 0
+## Selected session — a plain view of [member AgentSessionIndexes.active_session_id], so the open chat
+## and its persisted record are one value. 0 only before [method load_from_disk]; from then on this
+## is always a live session id.
+static var active_session_id: int:
+	get:
+		return session_indexes.active_session_id
+	set(value):
+		session_indexes.active_session_id = value
 
 
 # ---------------------------------------------------------------------------
@@ -26,7 +32,8 @@ static func _static_init() -> void:
 # Persistence
 # ---------------------------------------------------------------------------
 
-## Boot: reload this workspace's index, then select the first session (create one if the list is empty).
+## Boot: reload this workspace's index — which also hands over the chat that was open at shutdown —
+## then select it, or the first session (create one if the list is empty).
 static func load_from_disk() -> void:
 	AgentSessionStore.sessions.clear()
 	# Unread flags ride on the session index, so they survive a restart — only the session that
@@ -95,20 +102,31 @@ static func delete_session(session_id: int) -> void:
 # Session selection
 # ---------------------------------------------------------------------------
 
-## Selects the first pinned or normal entry, creating a session when the index is empty.
+## Selects the chat that was open when the app last closed; failing that the first pinned or normal
+## entry, creating a session when the index is empty. The recorded chat counts only while the loaded
+## index still holds it and its session still loads — a chat deleted elsewhere, a stale index or a
+## missing file falls back to the default entry.
 static func select_default_session() -> void:
-	var session_index_id := 0
-	if not session_indexes.pinned_indexes.is_empty():
-		session_index_id = session_indexes.pinned_indexes[0].id
-	elif not session_indexes.indexes.is_empty():
-		session_index_id = session_indexes.indexes[0].id
-	else:
-		session_index_id = create_session().id
+	var session_index_id := active_session_id
+	# The index may have been written on another machine or edited by hand, so the recorded id is a
+	# candidate rather than a promise; asking the store keeps "does this chat exist" in one place and
+	# warms the session the selection is about to open.
+	if not has_index(session_index_id) or AgentSessionStore.load_session(session_index_id) == null:
+		session_index_id = 0
+	if session_index_id == 0:
+		if not session_indexes.pinned_indexes.is_empty():
+			session_index_id = session_indexes.pinned_indexes[0].id
+		elif not session_indexes.indexes.is_empty():
+			session_index_id = session_indexes.indexes[0].id
+		else:
+			session_index_id = create_session().id
 	select_session(session_index_id)
 	pass
 
 
-## Selects [param session_id]; ids missing from the index are ignored.
+## Selects [param session_id] and records it as the chat to restore on the next boot; ids missing
+## from the index are ignored. The index is written once here, covering both the new selection and
+## the cleared unread flag.
 static func select_session(session_id: int) -> void:
 	if not has_index(session_id):
 		return
@@ -118,7 +136,14 @@ static func select_session(session_id: int) -> void:
 		AgentSessionStore.sessions.put(session_id, session)
 	var previous_session_id := active_session_id
 	active_session_id = session_id
-	set_unread(session_id, false)
+	var session_index := get_session_index(session_id)
+	var index_changed := previous_session_id != session_id
+	if session_index.unread:
+		session_index.unread = false
+		AgentEvents.events.session_unread_changed.emit(session_id, false)
+		index_changed = true
+	if index_changed:
+		AgentSessionIndexes.save_index(session_indexes)
 	AgentEvents.events.session_selected.emit(session_id, previous_session_id)
 	pass
 

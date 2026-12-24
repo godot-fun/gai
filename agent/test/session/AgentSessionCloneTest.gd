@@ -50,6 +50,7 @@ static func agent_session_indexes_deep_clone_is_independent_test() -> void:
 	normal.title = "Normal"
 	normal.unread = true
 	var session_indexes := AgentSessionIndexes.new()
+	session_indexes.active_session_id = 2
 	session_indexes.pinned_indexes.append(pinned)
 	session_indexes.indexes.append(normal)
 

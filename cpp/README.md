@@ -163,8 +163,9 @@ Native OS helpers for the foreground app while Godot is unfocused:
 | --- | --- |
 | `paste_clipboard()` | Synthesize Ctrl+V into the foreground window (after clipboard set) |
 | `apply_title_bar_dark_mode(window_id, dark_mode)` | Windows DWM immersive dark title bar; returns `bool` |
-| `set_browser_window_visible(process_id, visible)` | Hide or show the windows of the process tree rooted at `process_id`; returns how many changed |
-| `restore_browser_window(process_id)` | Restore a minimized browser window and bring it in front of the app; false when none is minimized |
+| `set_browser_window_visible(process_id, visible, activate = true)` | Hide or show Camoufox windows under the server PID. Showing requests the foreground for one window. The count excludes focus-only changes. |
+| `focus_browser_window(process_id)` | Request the foreground for a visible, activatable Camoufox window. Returns false if none is ready or Windows denies activation. |
+| `restore_browser_window(process_id)` | Restore one minimized browser window and request the foreground. Returns true once a restore is requested, even if Windows denies activation. |
 | `drag_files(paths)` | Start a native OLE `CF_HDROP` file drag and block until drop/cancel; returns whether copied |
 
 ```gdscript
@@ -175,8 +176,9 @@ NativeOS.paste_clipboard()
 Notes:
 
 - `paste_clipboard` uses Win32 `SendInput` (Ctrl+V). Put text on the clipboard first (`DisplayServer.clipboard_set`).
-- `set_browser_window_visible` hides or shows the top-level windows of the process tree through Win32 `ShowWindowAsync`; showing only touches titled browser windows, because Firefox also owns hidden helper windows. While hidden, a WinEvent hook cuts each browser window's region at creation (zero drawable pixels) and hides it when shown, so a window Firefox opens never draws a frame on screen. The browser is spawned below the web server process, so the agent passes the web server pid and the real headed browser stays hidden.
-- **Linux / macOS:** `paste_clipboard` and `hide_browser_window` are not implemented and return a no-op.
+- Pass the web server PID to the browser helpers on the main thread. With internal window control, Camoufox restores its own styles and visibility. Godot then calls `focus_browser_window` while it still has focus.
+- The native fallback masks new windows with a WinEvent hook while hidden. On show, it skips untitled Firefox helpers and synchronously shows or restores one target before asking Windows for the foreground. Pass `activate = false` for background synchronization.
+- **Linux / macOS:** `paste_clipboard` and the browser window helpers are not implemented and return a no-op.
 
 ## Test
 
@@ -186,4 +188,4 @@ From the repository root:
 godot --headless --path . res://test/cpp/CppTest.tscn
 ```
 
-Covers `Summator`, `GlobalHotkey` register / replace / unregister / key-mapping checks, and `NativeOS` caret / foreground remember-restore / screen-capture smoke. Does not simulate real keypresses in headless mode.
+Covers `Summator`, `GlobalHotkey` registration and key mapping, and `NativeOS` file drag, title bar, and browser window checks. The headless browser tests use invalid or unrelated process IDs and leave desktop windows untouched.

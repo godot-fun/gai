@@ -260,7 +260,8 @@ void NativeOS::destroy_singleton() {
 void NativeOS::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("paste_clipboard"), &NativeOS::paste_clipboard);
 	ClassDB::bind_method(D_METHOD("apply_title_bar_dark_mode", "window_id", "dark_mode"), &NativeOS::apply_title_bar_dark_mode);
-	ClassDB::bind_method(D_METHOD("set_browser_window_visible", "process_id", "visible"), &NativeOS::set_browser_window_visible);
+	ClassDB::bind_method(D_METHOD("set_browser_window_visible", "process_id", "visible", "activate"), &NativeOS::set_browser_window_visible, DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("focus_browser_window", "process_id"), &NativeOS::focus_browser_window);
 	ClassDB::bind_method(D_METHOD("restore_browser_window", "process_id"), &NativeOS::restore_browser_window);
 	ClassDB::bind_method(D_METHOD("drag_files", "paths"), &NativeOS::drag_files);
 }

@@ -34,10 +34,13 @@ public:
 	/// Windows DWM immersive dark title bar ([param dark_mode]). Returns [code]false[/code] off Windows or when HWND is missing.
 	bool apply_title_bar_dark_mode(int window_id, bool dark_mode);
 	/// Main thread only. Toggle Camoufox windows under the web server PID, including new windows while hidden.
-	/// Showing restores a minimized window without activating it. Returns the number of visibility changes requested.
-	int set_browser_window_visible(int process_id, bool visible);
-	/// Main thread only. Brings a minimized Camoufox window back on screen and in front of the app.
-	/// Returns false and touches nothing when no window is minimized.
+	/// Showing requests the foreground for one browser window unless activate is false.
+	/// Returns the number of visibility changes requested, excluding focus-only changes.
+	int set_browser_window_visible(int process_id, bool visible, bool activate = true);
+	/// Main thread only. Returns true if a visible Camoufox window is already in front or Windows accepts activation.
+	bool focus_browser_window(int process_id);
+	/// Main thread only. Restore one minimized Camoufox window and request the foreground.
+	/// Returns true when a restore was requested, even if Windows denies activation.
 	bool restore_browser_window(int process_id);
 	/// Start a native Windows OLE file drag and block until the user drops or cancels it.
 	/// The paths are exposed as CF_HDROP, so Godot windows receive them through files_dropped.
