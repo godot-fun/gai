@@ -334,11 +334,13 @@ static func format_code_fence_bbcode(body: String, language: String, index: int)
 			"[url href=\"{}{}\" tooltip=\"{}\" underline=never]",
 			COPY_CODE_PREFIX, index, to_bbcode_option(I18n.t("common.copy_code"))
 	)
+	var icon_path := FileIcon.language_icon_path(language)
+	var icon := "</> " if icon_path.is_empty() else format_link_icon(icon_path)
 	var caption := escape_bbcode_literals(language) if not language.is_empty() else "Code"
 	var title := ("[table=2][cell shrink=false expand=1 padding=0,0,%d,0]%s" +
-			"[font_size=%d][color=%s][b]%s[/b][/color][/font_size][/url][/cell]" +
+			"[font_size=%d][color=%s][b]%s %s[/b][/color][/font_size][/url][/cell]" +
 			"[cell shrink=false]%s[color=%s]⧉[/color][/url][/cell][/table]\n") % [
-		Margin.ma_2, copy_link, Typography.label_large, title_color, caption, copy_link, title_color,
+		Margin.ma_2, copy_link, Typography.label_large, title_color, icon, caption, copy_link, title_color,
 	]
 	# The newline after the title also supplies the bottom gap through line_separation.
 	return ("[table=1][cell shrink=false expand=1 bg=%s padding=%d,%d,%d,0]%s[/cell]" +

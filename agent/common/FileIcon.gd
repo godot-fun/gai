@@ -6,8 +6,7 @@ extends RefCounted
 ## Directories reuse the colorless Material Symbols folders from [code]res://agent/asset/mdi[/code],
 ## tinted with the accent color so they follow the theme like the toolbar app icons.
 ##
-## Shared by the editor file tree, the editor tabs, and the markdown link prefix
-## ([method MarkdownParser.get_link_prefix]), so one path reads the same everywhere.
+## Shared by the editor file tree, editor tabs, Markdown links and code block headers.
 
 ## Glyph for a path the icon set does not know, and the answer of [method icon_stem] for it.
 const GENERIC_STEM := "file"
@@ -42,6 +41,7 @@ const EXTENSIONS: Dictionary[String, String] = {
 	"py": "python",
 	"pyw": "python",
 	"pyi": "python",
+	"jl": "julia",
 	"rb": "ruby",
 	"rake": "ruby",
 	"pl": "prolog",
@@ -64,6 +64,7 @@ const EXTENSIONS: Dictionary[String, String] = {
 	"kt": "kotlin",
 	"kts": "kotlin",
 	"rs": "rust",
+	"sol": "solidity",
 	"yml": "yaml",
 	"jsonc": "json",
 	"json5": "json",
@@ -77,6 +78,10 @@ const EXTENSIONS: Dictionary[String, String] = {
 	"md": "markdown",
 	"mdown": "markdown",
 	"mkd": "markdown",
+	"mdc": "markdown",
+	"mmd": "markdown",
+	"qmd": "markdown",
+	"rmd": "markdown",
 	"scss": "sass",
 	"sh": "console",
 	"bash": "console",
@@ -167,6 +172,19 @@ static var textures: Dictionary[String, Texture2D] = {}
 ## Resource path of the SVG for [param file_path]; always loadable, [code]file.svg[/code] when nothing matches.
 static func icon_path(file_path: String) -> String:
 	return Icons.icon(icon_stem(file_path))
+
+
+## Return an empty path when the caller should use its own fallback.
+## Prefer the language name because an extension can be ambiguous (Perl and Prolog share .pl).
+static func language_icon_path(language: String) -> String:
+	var name := language.strip_edges().to_lower()
+	if name.is_empty():
+		return StringUtils.EMPTY
+	var stem := icon_stem(name)
+	if stem == GENERIC_STEM:
+		var suffix: String = CommonHighlighter.LANGUAGE_ALIASES.get(name, name)
+		stem = icon_stem("." + suffix.trim_prefix("."))
+	return StringUtils.EMPTY if stem == GENERIC_STEM else Icons.icon(stem)
 
 
 ## Stem of the SVG this path maps to, or [constant GENERIC_STEM] when the set has no glyph for it — the

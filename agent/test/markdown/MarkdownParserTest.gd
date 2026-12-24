@@ -160,9 +160,26 @@ func code_fence_copy_test() -> void:
 	assert(result.bbcode.count("[table=2][cell shrink=false expand=1 ") == 2)
 	assert(result.bbcode.count('href="copy-code://0"') == 2)
 	assert(result.bbcode.count('href="copy-code://1"') == 2)
-	assert("[b]gdscript[/b]" in result.bbcode and "[b]Code[/b]" in result.bbcode)
+	assert(Icons.GODOT in result.bbcode and "gdscript[/b]" in result.bbcode)
+	assert("[b]</>  Code[/b]" in result.bbcode)
 	var links := MarkdownParser.to_bbcode("[link](copy-code://0) ![image](copy-code://1)")
 	assert("copy-code://" not in links.bbcode and links.image_urls.is_empty())
+	pass
+
+
+func code_fence_language_icon_test() -> void:
+	var cases := {
+		"Java": Icons.JAVA, "python3": Icons.PYTHON, "py": Icons.PYTHON, "gd": Icons.GODOT,
+		"JS": Icons.JAVASCRIPT, "tsx": Icons.REACT_TS, "C++": Icons.CPP, "C#": Icons.CSHARP,
+		"perl": Icons.PERL, "jl": Icons.JULIA, "sol": Icons.SOLIDITY, "Dockerfile": Icons.DOCKER, "qmd": Icons.MARKDOWN,
+	}
+	for language: String in cases:
+		assert(FileIcon.language_icon_path(language) == cases[language], language)
+	var result := MarkdownParser.to_bbcode("~~~Java\na\n~~~\n![icon](" + Icons.MDI_BROKEN_IMAGE + ")\n~~~unknown-language\nb\n~~~")
+	assert(Icons.JAVA in result.bbcode and "Java[/b]" in result.bbcode)
+	assert("</>  unknown-language" in result.bbcode)
+	assert(result.images.size() == 1 and result.images[0].image_url == Icons.MDI_BROKEN_IMAGE)
+	assert(result.code_blocks == ["a", "b"])
 	pass
 
 
