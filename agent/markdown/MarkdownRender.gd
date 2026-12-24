@@ -19,20 +19,18 @@ static func render_markdown_with_images(markdown_label: MarkdownRichTextLabel, r
 		if image_start < 0 or image_end < 0:
 			break
 		markdown_label.append_text(result.bbcode.substr(cursor, image_start - cursor))
-		append_markdown_image(markdown_label, image)
+		append_markdown_image(markdown_label, image.image_url)
 		cursor = image_end + 6
 	markdown_label.append_text(result.bbcode.substr(cursor))
 	pass
 
 
-static func append_markdown_image(markdown_label: MarkdownRichTextLabel, markdown_image: MarkdownParseResult.MarkdownImage) -> void:
-	var image_url := markdown_image.image_url
+static func append_markdown_image(markdown_label: MarkdownRichTextLabel, image_url: String) -> void:
 	var is_video := VideoHelper.is_video_path(image_url)
 	markdown_label.push_meta(image_url, RichTextLabel.META_UNDERLINE_NEVER)
 	var placeholder := VIDEO_PLACEHOLDER_TEXTURE if is_video else IMAGE_PLACEHOLDER_TEXTURE
 	var image_tooltip := image_url if HttpUtils.is_valid_http_url(image_url) else FileUtils.normalize_path(image_url)
-	# Each occurrence has its own layout, even when a table and a paragraph share a URL.
-	markdown_label.add_image(placeholder, 0, 0, Color.WHITE, INLINE_ALIGNMENT_CENTER, Rect2(), markdown_image, false, image_tooltip)
+	markdown_label.add_image(placeholder, 0, 0, Color.WHITE, INLINE_ALIGNMENT_CENTER, Rect2(), image_url, false, image_tooltip)
 	markdown_label.pop()
 	if is_video:
 		return
@@ -74,10 +72,8 @@ static func download_remote_image(markdown_label: MarkdownRichTextLabel, image_u
 
 static func update_label_image(markdown_label: MarkdownRichTextLabel, image_url: String, texture: Texture2D) -> void:
 	var mask := RichTextLabel.UPDATE_TEXTURE | RichTextLabel.UPDATE_SIZE
-	for image in markdown_label.images:
-		if image.image_url == image_url:
-			image.preferred_width = mini(texture.get_width(), ControlSize.image_lg)
-			markdown_label.update_image(image, mask, texture, markdown_label.image_width(image), 0)
+	var width := mini(texture.get_width(), ControlSize.image_lg)
+	markdown_label.update_image(image_url, mask, texture, width, 0)
 	pass
 
 

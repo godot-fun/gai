@@ -465,7 +465,6 @@ static func strip_blockquote_prefix(line: String) -> String:
 
 ## Keep all lines in a single cell so the bar is continuous and copying preserves newlines.
 static func format_blockquote_bbcode(lines: PackedStringArray, result: MarkdownParseResult) -> String:
-	var first_image := result.images.size()
 	var alert := parse_admonition(lines[0])
 	var color: Color = alert.get("color", Colors.outline)
 	var background: Color = alert.get("surface", Color.TRANSPARENT)
@@ -477,7 +476,6 @@ static func format_blockquote_bbcode(lines: PackedStringArray, result: MarkdownP
 		chunks.append("[color=%s][b]%s[/b][/color]" % [to_bbcode_color(ink), alert.title])
 	for line in lines:
 		chunks.append(inline_to_bbcode(line, result))
-	result.set_image_layout(first_image, ControlSize.border_md + 2 * Margin.ma_3)
 	var body := FileUtils.NEWLINE_LF.join(chunks)
 	if alert.is_empty():
 		body = "[color=%s]%s[/color]" % [to_bbcode_color(Colors.secondary_text), body]
@@ -551,7 +549,6 @@ static func parse_table_cells(line: String) -> PackedStringArray:
 ## Apply each GFM column alignment to the header and the data beneath it.
 static func format_table_bbcode(rows: Array[PackedStringArray], alignment: PackedStringArray, result: MarkdownParseResult) -> String:
 	var columns := alignment.size()
-	var first_image := result.images.size()
 	var chunks: PackedStringArray = ["[table=%d]" % columns]
 	var border := to_bbcode_color(Color(Colors.outline_variant, Weights.w_9))
 	var stripe := Colors.surface.lerp(Colors.surface_container, Weights.w_7)
@@ -584,9 +581,6 @@ static func format_table_bbcode(rows: Array[PackedStringArray], alignment: Packe
 				content = "[%s]%s[/%s]" % [align, content, align]
 			chunks.append(cell + content + "[/cell]")
 	chunks.append("[/table]")
-	if first_image < result.images.size():
-		var separator := Fonts.regular().get_string_size(NBSP, HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.body_large)
-		result.set_image_layout(first_image, 2 * Margin.ma_2 + ceili(separator.x), columns)
 	return "".join(chunks)
 
 
@@ -615,11 +609,7 @@ static func format_list_line(line: String, result: MarkdownParseResult) -> Strin
 		color = Colors.success
 		item = item.substr(4)
 	var inset := Margin.ma_1 + mini(indent, 12) * Margin.ma_2
-	var first_image := result.images.size()
 	var body := inline_to_bbcode(item, result)
-	if first_image < result.images.size():
-		var marker_size := Fonts.regular().get_string_size(marker + " ", HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.body_large)
-		result.set_image_layout(first_image, inset + Margin.ma_1 + ceili(marker_size.x))
 	return ("[table=2][cell shrink=false padding=%d,0,%d,0][color=%s]%s [/color][/cell]" +
 			"[cell shrink=false expand=1]%s[/cell][/table]") % [
 		inset, Margin.ma_1, to_bbcode_color(color), marker, body,

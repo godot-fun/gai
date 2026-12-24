@@ -644,71 +644,38 @@ func remote_image_download_state_test() -> void:
 	pass
 
 
-func create_photo_label() -> MarkdownRichTextLabel:
-	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, "", true)
-	var image := MarkdownParseResult.MarkdownImage.new("Photo", "photo")
-	label.images.append(image)
-	label.add_image(MarkdownRender.IMAGE_PLACEHOLDER_TEXTURE, 0, 0, Color.WHITE, INLINE_ALIGNMENT_CENTER, Rect2(), image)
-	label.size = Vector2(720, 300)
-	gdf.gdf_node.add_child(label)
-	return label
-
-
 func markdown_image_max_width_test() -> void:
-	var label := create_photo_label()
+	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, "", true)
+	label.add_image(MarkdownRender.IMAGE_PLACEHOLDER_TEXTURE, 0, 0, Color.WHITE, INLINE_ALIGNMENT_CENTER, Rect2(), "photo")
+	gdf.gdf_node.add_child(label)
 	for source_width: int in [1200, 200]:
 		var texture := ImageTexture.create_from_image(Image.create_empty(source_width, source_width / 2, false, Image.FORMAT_RGBA8))
 		MarkdownRender.update_label_image(label, "photo", texture)
-		await label.get_tree().process_frame
 		var expected := mini(source_width, ControlSize.image_lg)
+		label.size.x = 720
+		await label.get_tree().process_frame
 		assert(label.get_content_width() == expected)
 		assert(label.get_content_height() == expected / 2 + Margin.ma_1)
-	label.free()
-	pass
-
-
-func image_follows_label_width_test() -> void:
-	var label := create_photo_label()
-	var texture := ImageTexture.create_from_image(Image.create_empty(1200, 600, false, Image.FORMAT_RGBA8))
-	MarkdownRender.update_label_image(label, "photo", texture)
-	for width: int in [720, 280, 333, 640]:
-		label.size.x = width
+		label.size.x = 280
 		await label.get_tree().process_frame
-		await label.get_tree().process_frame
-		var expected := mini(width, ControlSize.image_lg)
 		assert(label.get_content_width() == expected)
-		assert(label.get_content_height() == ceili(expected * 0.5) + Margin.ma_1)
 	MarkdownHelper.update_rich_text_label_text(label, "new body", false)
-	MarkdownRender.update_label_image(label, "photo", texture)
-	assert(label.images.is_empty() and label.get_parsed_text() == "new body")
+	MarkdownRender.update_label_image(label, "photo", MarkdownRender.IMAGE_PLACEHOLDER_TEXTURE)
+	assert(label.get_parsed_text() == "new body")
 	label.free()
 	pass
 
 
-## The same local texture needs different widths in a paragraph, a list and a table.
-func repeated_image_fits_each_block_test() -> void:
+func repeated_image_url_test() -> void:
 	var photo := "![Tank](res://.agents/skills/fixtures/image/tank1.jpg)"
-	var text := "%s\n\n    10. %s\n\n> %s\n\n| A | B |\n|---|---|\n| %s | %s |" % [photo, photo, photo, photo, photo]
-	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, text, true)
+	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, photo + photo, true)
+	label.size.x = 3 * ControlSize.image_lg
 	gdf.gdf_node.add_child(label)
-	label.size.x = ControlSize.image_lg
-	assert(label.images.size() == 5)
 	for frame in 120:
-		if label.images.back().preferred_width > 0:
+		await label.get_tree().process_frame
+		if label.get_content_width() == 2 * ControlSize.image_lg:
 			break
-		await label.get_tree().process_frame
-	assert(label.images.back().preferred_width > 0)
-	for width: int in [ControlSize.image_lg, 350, 850]:
-		label.size.x = width
-		await label.get_tree().process_frame
-		await label.get_tree().process_frame
-		assert(label.get_content_width() <= width)
-		assert(label.image_width(label.images[0]) == mini(width, ControlSize.image_lg))
-		var cell_width := label.image_width(label.images[3])
-		assert(cell_width > 0 and cell_width < width / 2.0)
-		assert(cell_width == label.image_width(label.images[4]))
-		if width <= ControlSize.image_lg:
-			assert(label.image_width(label.images[1]) < width and label.image_width(label.images[2]) < width)
+	assert(label.get_content_width() == 2 * ControlSize.image_lg)
 	label.free()
 	pass
 

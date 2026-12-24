@@ -156,7 +156,6 @@ static func copy_to_clipboard(text: String) -> void:
 static func update_rich_text_label_text(markdown_label: MarkdownRichTextLabel, raw_text: String, markdown_enabled: bool) -> void:
 	markdown_label.raw_text = raw_text
 	if not markdown_enabled:
-		markdown_label.images.clear()
 		markdown_label.code_blocks.clear()
 		if markdown_label.bbcode_enabled:
 			markdown_label.bbcode_enabled = false
@@ -165,7 +164,6 @@ static func update_rich_text_label_text(markdown_label: MarkdownRichTextLabel, r
 
 	var result := MarkdownParser.to_bbcode(raw_text)
 	markdown_label.code_blocks = result.code_blocks
-	markdown_label.images = result.images
 	# Enabling BBCode reparses the current text. Replace raw Markdown first, as it
 	# may contain literal table tags that RichTextLabel cannot parse safely.
 	var has_images := not result.images.is_empty()
