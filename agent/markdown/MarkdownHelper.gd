@@ -166,7 +166,7 @@ static func update_rich_text_label_text(markdown_label: MarkdownRichTextLabel, r
 	markdown_label.code_blocks = result.code_blocks
 	# Enabling BBCode reparses the current text. Replace raw Markdown first, as it
 	# may contain literal table tags that RichTextLabel cannot parse safely.
-	var has_images := not result.images.is_empty()
+	var has_images := not result.image_urls.is_empty()
 	markdown_label.text = StringUtils.EMPTY if has_images else result.bbcode
 	if not markdown_label.bbcode_enabled:
 		markdown_label.bbcode_enabled = true

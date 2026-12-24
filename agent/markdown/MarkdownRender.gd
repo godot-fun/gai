@@ -3,7 +3,6 @@ extends Object
 
 const MAX_REMOTE_IMAGE_BYTES := 20 * FileUtils.BYTES_PER_MB
 const IMAGE_PLACEHOLDER_TEXTURE: Texture2D = preload(Icons.MDI_BROKEN_IMAGE)
-const VIDEO_PLACEHOLDER_TEXTURE: Texture2D = preload(Icons.MDI_VIDEO_FILE)
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -13,28 +12,25 @@ const VIDEO_PLACEHOLDER_TEXTURE: Texture2D = preload(Icons.MDI_VIDEO_FILE)
 static func render_markdown_with_images(markdown_label: MarkdownRichTextLabel, result: MarkdownParseResult) -> void:
 	markdown_label.clear()
 	var cursor := 0
-	for image in result.images:
+	for image_url in result.image_urls:
 		var image_start := result.bbcode.find("[img]", cursor)
 		var image_end := result.bbcode.find("[/img]", image_start + 5)
 		if image_start < 0 or image_end < 0:
 			break
 		markdown_label.append_text(result.bbcode.substr(cursor, image_start - cursor))
-		append_markdown_image(markdown_label, image.image_url)
+		append_markdown_image(markdown_label, image_url)
 		cursor = image_end + 6
 	markdown_label.append_text(result.bbcode.substr(cursor))
 	pass
 
 
 static func append_markdown_image(markdown_label: MarkdownRichTextLabel, image_url: String) -> void:
-	var is_video := VideoHelper.is_video_path(image_url)
+	var is_remote := HttpUtils.is_valid_http_url(image_url)
 	markdown_label.push_meta(image_url, RichTextLabel.META_UNDERLINE_NEVER)
-	var placeholder := VIDEO_PLACEHOLDER_TEXTURE if is_video else IMAGE_PLACEHOLDER_TEXTURE
-	var image_tooltip := image_url if HttpUtils.is_valid_http_url(image_url) else FileUtils.normalize_path(image_url)
-	markdown_label.add_image(placeholder, 0, 0, Color.WHITE, INLINE_ALIGNMENT_CENTER, Rect2(), image_url, false, image_tooltip)
+	var image_tooltip := image_url if is_remote else FileUtils.normalize_path(image_url)
+	markdown_label.add_image(IMAGE_PLACEHOLDER_TEXTURE, 0, 0, Color.WHITE, INLINE_ALIGNMENT_CENTER, Rect2(), image_url, false, image_tooltip)
 	markdown_label.pop()
-	if is_video:
-		return
-	if HttpUtils.is_valid_http_url(image_url):
+	if is_remote:
 		var cache_path := CacheManager.get_markdown_remote_image_cache_path(image_url)
 		if FileAccess.file_exists(cache_path):
 			load_image_into_label(markdown_label, image_url, cache_path)

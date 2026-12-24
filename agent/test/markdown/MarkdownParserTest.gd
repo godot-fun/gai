@@ -162,7 +162,7 @@ func code_fence_copy_test() -> void:
 	assert(result.bbcode.count('href="copy-code://1"') == 2)
 	assert("[b]gdscript[/b]" in result.bbcode and "[b]Code[/b]" in result.bbcode)
 	var links := MarkdownParser.to_bbcode("[link](copy-code://0) ![image](copy-code://1)")
-	assert("copy-code://" not in links.bbcode and links.images.is_empty())
+	assert("copy-code://" not in links.bbcode and links.image_urls.is_empty())
 	pass
 
 
@@ -464,14 +464,15 @@ func literal_tag_in_block_escaped_test() -> void:
 	pass
 
 
-func image_metadata_test() -> void:
+func image_urls_test() -> void:
 	var result := MarkdownParser.to_bbcode("before ![Landscape](https://example.com/image.png) after")
 	assert(result.bbcode == "before [img]https://example.com/image.png[/img] after")
-	assert(result.images.size() == 1)
-	assert(result.images[0].alt_text == "Landscape")
-	assert(result.images[0].image_url == "https://example.com/image.png")
+	assert(result.image_urls == ["https://example.com/image.png"])
+	var mixed := MarkdownParser.to_bbcode("![A](a.png) ![Clip](demo.mp4) ![](<photos/b [1].jpg>) ![B](a.png)")
+	assert(mixed.image_urls == ["a.png", "photos/b [1].jpg", "a.png"])
+	assert("Clip" in mixed.bbcode and mixed.bbcode.count("[img]") == 3)
 	var code_result := MarkdownParser.to_bbcode("```\n![not an image](https://example.com/code.png)\n```")
-	assert(code_result.images.is_empty())
+	assert(code_result.image_urls.is_empty())
 	pass
 
 

@@ -698,9 +698,8 @@ static func replace_inline_match(match: RegExMatch, replacement: InlineReplaceme
 						to_bbcode_color(Colors.info),
 						label
 				))
-			var url := escape_bbcode_literals(image_url)
-			result.images.append(MarkdownParseResult.MarkdownImage.new(alt_text, image_url))
-			return protect(parts, StringUtils.format("[img]{}[/img]", url))
+			result.image_urls.append(image_url)
+			return protect(parts, StringUtils.format("[img]{}[/img]", escape_bbcode_literals(image_url)))
 		InlineReplacement.LINK:
 			var link_destination := parse_link_destination(match.get_string(2))
 			if link_destination.begins_with(COPY_CODE_PREFIX):
