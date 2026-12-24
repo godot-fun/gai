@@ -3,20 +3,6 @@ extends Object
 
 ## Creates a theme-aware highlighter from a file path, suffix or language name.
 
-## Language names that differ from the suffix or file name accepted by create().
-const LANGUAGE_ALIASES := {
-	"gdscript": "gd", "python": "py", "python3": "py", "ruby": "rb", "perl": "pl", "julia": "jl",
-	"c++": "cpp", "csharp": "cs", "c#": "cs", "rust": "rs", "golang": "go", "kotlin": "kt",
-	"objective-c": "m", "objectivec": "m", "objc": "m", "objective-c++": "mm", "objcpp": "mm",
-	"javascript": "js", "typescript": "ts", "javascriptreact": "jsx", "typescriptreact": "tsx",
-	"solidity": "sol", "protobuf": "proto", "shader": "glsl", "godot-shader": "gdshader",
-	"shell": "sh", "shellscript": "sh", "powershell": "ps1", "pwsh": "ps1", "batch": "bat",
-	"postgres": "psql", "postgresql": "psql", "mysql": "sql", "sqlite": "sql",
-	"latex": "tex", "bibtex": "bib", "docker": "dockerfile", "make": "makefile", "scons": "sconstruct",
-	"gitignore": ".gitignore", "gitattributes": ".gitattributes", "editorconfig": ".editorconfig",
-	"config": "cfg", "dotenv": "env", "godot-scene": "tscn", "godot-resource": "tres",
-}
-
 const DATA_FILE_NAMES := ["dockerfile", "makefile", ".gitignore", ".gitattributes", ".editorconfig"]
 const SCRIPT_FILE_NAMES := ["sconstruct", "sconscript"]
 
@@ -49,7 +35,7 @@ const SQL_KEYWORDS := ["ADD", "ALL", "ALTER", "AND", "AS", "ASC", "BEGIN", "BETW
 
 static func create(source: String) -> SyntaxHighlighter:
 	var key := FileUtils.normalize_path(source).to_lower()
-	var file_name: String = LANGUAGE_ALIASES.get(key, key.get_file())
+	var file_name: String = FileIcon.LANGUAGE_ALIASES.get(key, key.get_file())
 	var extension := StringUtils.substring_after_last(file_name, ".")
 	if extension.is_empty():
 		extension = file_name.trim_prefix(".")

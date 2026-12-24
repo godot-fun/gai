@@ -178,7 +178,7 @@ func code_fence_language_icon_test() -> void:
 	var result := MarkdownParser.to_bbcode("~~~Java\na\n~~~\n![icon](" + Icons.MDI_BROKEN_IMAGE + ")\n~~~unknown-language\nb\n~~~")
 	assert(Icons.JAVA in result.bbcode and "Java[/b]" in result.bbcode)
 	assert("</>  unknown-language" in result.bbcode)
-	assert(result.images.size() == 1 and result.images[0].image_url == Icons.MDI_BROKEN_IMAGE)
+	assert(result.image_urls == [Icons.MDI_BROKEN_IMAGE])
 	assert(result.code_blocks == ["a", "b"])
 	pass
 
@@ -231,7 +231,8 @@ func highlighted_fence_keeps_source_test() -> void:
 
 
 func fenced_language_aliases_test() -> void:
-	for language: String in CommonHighlighter.LANGUAGE_ALIASES:
+	for language: String in FileIcon.LANGUAGE_ALIASES:
+		assert(not FileIcon.language_icon_path(language).is_empty(), language)
 		var code := "return 42"
 		var result := MarkdownParser.to_bbcode("~~~" + language + "\n" + code + "\n~~~")
 		assert("[color=" in StringUtils.substring_after(result.bbcode, "[code]"), language)

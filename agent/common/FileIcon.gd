@@ -11,6 +11,20 @@ extends RefCounted
 ## Glyph for a path the icon set does not know, and the answer of [method icon_stem] for it.
 const GENERIC_STEM := "file"
 
+## Language names mapped to file extensions or filenames for icons and syntax highlighting.
+const LANGUAGE_ALIASES: Dictionary[String, String] = {
+	"gdscript": "gd", "python": "py", "python3": "py", "ruby": "rb", "perl": "pl", "julia": "jl",
+	"c++": "cpp", "csharp": "cs", "c#": "cs", "rust": "rs", "golang": "go", "kotlin": "kt",
+	"objective-c": "m", "objectivec": "m", "objc": "m", "objective-c++": "mm", "objcpp": "mm",
+	"javascript": "js", "typescript": "ts", "javascriptreact": "jsx", "typescriptreact": "tsx",
+	"solidity": "sol", "protobuf": "proto", "shader": "glsl", "godot-shader": "gdshader",
+	"shell": "sh", "shellscript": "sh", "powershell": "ps1", "pwsh": "ps1", "batch": "bat",
+	"postgres": "psql", "postgresql": "psql", "mysql": "sql", "sqlite": "sql",
+	"latex": "tex", "bibtex": "bib", "docker": "dockerfile", "make": "makefile", "scons": "sconstruct",
+	"gitignore": ".gitignore", "gitattributes": ".gitattributes", "editorconfig": ".editorconfig",
+	"config": "cfg", "dotenv": "env", "godot-scene": "tscn", "godot-resource": "tres",
+}
+
 const FILE_NAMES: Dictionary[String, String] = {
 	"dockerfile": "docker",
 	"gnumakefile": "makefile",
@@ -182,7 +196,7 @@ static func language_icon_path(language: String) -> String:
 		return StringUtils.EMPTY
 	var stem := icon_stem(name)
 	if stem == GENERIC_STEM:
-		var suffix: String = CommonHighlighter.LANGUAGE_ALIASES.get(name, name)
+		var suffix: String = LANGUAGE_ALIASES.get(name, name)
 		stem = icon_stem("." + suffix.trim_prefix("."))
 	return StringUtils.EMPTY if stem == GENERIC_STEM else Icons.icon(stem)
 
