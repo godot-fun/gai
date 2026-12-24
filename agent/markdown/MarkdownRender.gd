@@ -13,13 +13,13 @@ const VIDEO_PLACEHOLDER_TEXTURE: Texture2D = preload(Icons.MDI_VIDEO_FILE)
 static func render_markdown_with_images(markdown_label: MarkdownRichTextLabel, result: MarkdownParseResult) -> void:
 	markdown_label.clear()
 	var cursor := 0
-	for index in result.images.size():
+	for image in result.images:
 		var image_start := result.bbcode.find("[img]", cursor)
 		var image_end := result.bbcode.find("[/img]", image_start + 5)
 		if image_start < 0 or image_end < 0:
 			break
 		markdown_label.append_text(result.bbcode.substr(cursor, image_start - cursor))
-		append_markdown_image(markdown_label, result.images[index])
+		append_markdown_image(markdown_label, image)
 		cursor = image_end + 6
 	markdown_label.append_text(result.bbcode.substr(cursor))
 	pass
@@ -31,7 +31,8 @@ static func append_markdown_image(markdown_label: MarkdownRichTextLabel, markdow
 	markdown_label.push_meta(image_url, RichTextLabel.META_UNDERLINE_NEVER)
 	var placeholder := VIDEO_PLACEHOLDER_TEXTURE if is_video else IMAGE_PLACEHOLDER_TEXTURE
 	var image_tooltip := image_url if HttpUtils.is_valid_http_url(image_url) else FileUtils.normalize_path(image_url)
-	markdown_label.add_image(placeholder, 0, 0, Color.WHITE, INLINE_ALIGNMENT_CENTER, Rect2(), image_url, false, image_tooltip)
+	# Each occurrence has its own layout, even when a table and a paragraph share a URL.
+	markdown_label.add_image(placeholder, 0, 0, Color.WHITE, INLINE_ALIGNMENT_CENTER, Rect2(), markdown_image, false, image_tooltip)
 	markdown_label.pop()
 	if is_video:
 		return
@@ -72,17 +73,12 @@ static func download_remote_image(markdown_label: MarkdownRichTextLabel, image_u
 
 
 static func update_label_image(markdown_label: MarkdownRichTextLabel, image_url: String, texture: Texture2D) -> void:
-	var display_size := get_image_display_size(texture)
-	markdown_label.update_image(image_url, RichTextLabel.UPDATE_TEXTURE | RichTextLabel.UPDATE_SIZE, texture, display_size.x, display_size.y)
+	var mask := RichTextLabel.UPDATE_TEXTURE | RichTextLabel.UPDATE_SIZE
+	for image in markdown_label.images:
+		if image.image_url == image_url:
+			image.preferred_width = mini(texture.get_width(), ControlSize.image_lg)
+			markdown_label.update_image(image, mask, texture, markdown_label.image_width(image), 0)
 	pass
-
-
-static func get_image_display_size(texture: Texture2D) -> Vector2i:
-	var source_size := texture.get_size()
-	if source_size.x <= ControlSize.image_lg:
-		return Vector2i(source_size.round())
-	var scale := ControlSize.image_lg / source_size.x
-	return Vector2i(maxi(1, roundi(source_size.x * scale)), maxi(1, roundi(source_size.y * scale)))
 
 
 static func download_remote_image_texture(image_url: String, cache_path: String) -> Texture2D:

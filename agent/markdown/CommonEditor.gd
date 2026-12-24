@@ -52,13 +52,11 @@ var text: String:
 		return text_edit.text
 	set(value):
 		if text_edit.text == value:
-			if shows_preview():
-				refresh_preview()
+			refresh_preview()
 			return
 		# CodeEdit does not emit text_changed for a programmatic assignment.
 		text_edit.text = value
-		if shows_preview():
-			refresh_preview()
+		refresh_preview()
 		text_changed.emit()
 		pass
 
@@ -149,6 +147,8 @@ func build_layout() -> void:
 	markdown_label.clip_contents = true
 	markdown_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	markdown_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	markdown_label.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	markdown_label.resized.connect(update_preview_insets)
 	preview_panel.clip_contents = true
 	preview_panel.add_child(markdown_label)
 
@@ -159,7 +159,6 @@ func build_layout() -> void:
 	mode_bar = HBoxContainer.new()
 	mode_bar.visible = false
 	mode_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mode_bar.add_theme_constant_override("separation", Margin.ma_1)
 	mode_bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	mode_bar.anchor_left = 1.0
 	mode_bar.anchor_top = 0.0
@@ -184,9 +183,6 @@ func make_mode_button(mode: ViewMode, icon_path: String) -> Button:
 	button.expand_icon = false
 	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	button.custom_minimum_size = ControlSize.square(ControlSize.sm)
-	button.add_theme_constant_override("icon_max_width", ControlSize.icon_sm)
-	button.add_theme_constant_override("icon_max_height", ControlSize.icon_sm)
 	button.set_meta("markdown_edit_icon_path", icon_path)
 	button.pressed.connect(func() -> void: set_view_mode(mode))
 	return button
@@ -202,6 +198,7 @@ func apply_locale() -> void:
 	find_next_button.tooltip_text = I18n.t("markdown.find_next")
 	replace_button.tooltip_text = I18n.t("markdown.replace")
 	replace_all_button.tooltip_text = I18n.t("markdown.replace_all")
+	refresh_preview()
 	position_find_bar()
 	pass
 
@@ -209,10 +206,11 @@ func apply_locale() -> void:
 func apply_theme() -> void:
 	split_container.add_theme_icon_override("grabber", make_transparent_grabber())
 	style_text_edit()
-	style_preview()
 	style_mode_buttons()
+	style_preview()
 	style_find_bar()
 	apply_highlighter()
+	refresh_preview()
 	position_mode_bar()
 	position_find_bar()
 	pass
@@ -240,23 +238,31 @@ func style_text_edit() -> void:
 
 func style_preview() -> void:
 	var style := StyleBoxHelper.create_style_box_flat(Colors.surface, 0, Margin.ma_4, Margin.ma_2)
+	# Reserve space above the scrollable area so the mode buttons never cover a copy link.
+	style.content_margin_top = Margin.ma_3 + mode_bar.get_combined_minimum_size().y
 	if view_mode == ViewMode.SPLIT and is_markdown():
 		style.border_color = Colors.outline_variant
 		style.set_border_width(SIDE_LEFT, ControlSize.border_xs)
 	preview_panel.add_theme_stylebox_override("panel", style)
-	# The label clips its own drawing, so a table cell border landing on the clip edge loses its
-	# outer pixel column and the table's left line disappears. The body therefore keeps its own
-	# inset, which also sets the table away from the pane edge.
-	var body_style := StyleBoxEmpty.new()
-	StyleBoxHelper.apply_margin(body_style, Margin.ma_2, Margin.ma_2, Margin.ma_2, Margin.ma_2)
-	markdown_label.add_theme_stylebox_override("normal", body_style)
+	MarkdownHelper.apply_typography(markdown_label)
+	MarkdownHelper.apply_markdown_spacing(markdown_label)
+	update_preview_insets()
 	markdown_label.add_theme_color_override("default_color", Colors.primary_text)
 	MarkdownHelper.apply_selection_theme(markdown_label)
 	ScrollBarStyle.apply(markdown_label.get_v_scroll_bar(), ScrollBarStyle.Thickness.LG)
 	pass
 
 
+## Inset the text inside the label so the scrollbar stays against the pane edge. The small
+## minimum inset also keeps table borders off the clip boundary in narrow split views.
+func update_preview_insets() -> void:
+	var inset := MarkdownHelper.reading_inset(markdown_label.size.x, Margin.ma_2)
+	StyleBoxHelper.apply_margin(markdown_label.get_theme_stylebox("normal"), Margin.ma_2, inset, Margin.ma_4, inset)
+	pass
+
+
 func style_mode_buttons() -> void:
+	mode_bar.add_theme_constant_override("separation", Margin.ma_1)
 	style_mode_button(edit_mode_button)
 	style_mode_button(split_mode_button)
 	style_mode_button(preview_mode_button)
@@ -273,6 +279,9 @@ func position_mode_bar() -> void:
 
 
 func style_mode_button(button: Button) -> void:
+	button.custom_minimum_size = ControlSize.square(ControlSize.sm)
+	button.add_theme_constant_override("icon_max_width", ControlSize.icon_sm)
+	button.add_theme_constant_override("icon_max_height", ControlSize.icon_sm)
 	var normal := StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT, ControlSize.radius_sm)
 	var accent := ThemeColor.accent_theme_color()
 	var hover := StyleBoxHelper.duplicate_with_bg_color(normal, Color(accent, 0.16))
@@ -280,7 +289,7 @@ func style_mode_button(button: Button) -> void:
 	ButtonStyle.apply_style(button, normal, hover, pressed)
 	button.add_theme_stylebox_override("disabled", normal.duplicate())
 	var icon_path := str(button.get_meta("markdown_edit_icon_path", ""))
-	var icon_color := ThemeColor.accent_theme_color() if button.button_pressed else Colors.primary_text
+	var icon_color := ThemeColor.mix_with_theme_color(Colors.primary_text, Weights.w_7) if button.button_pressed else Colors.primary_text
 	button.icon = ImageHelper.tint_svg(icon_path, icon_color)
 	pass
 
@@ -298,12 +307,9 @@ func set_view_mode(mode: ViewMode) -> void:
 	edit_mode_button.set_pressed_no_signal(mode == ViewMode.EDIT)
 	split_mode_button.set_pressed_no_signal(mode == ViewMode.SPLIT)
 	preview_mode_button.set_pressed_no_signal(mode == ViewMode.PREVIEW)
+	style_mode_buttons()
 	style_preview()
-	style_mode_button(edit_mode_button)
-	style_mode_button(split_mode_button)
-	style_mode_button(preview_mode_button)
-	if shows_preview():
-		refresh_preview()
+	refresh_preview()
 	if is_markdown() and mode == ViewMode.SPLIT:
 		reset_split.call_deferred()
 	focus_editor()
@@ -321,8 +327,7 @@ func focus_editor() -> void:
 
 
 func on_text_changed() -> void:
-	if shows_preview():
-		refresh_preview()
+	refresh_preview()
 	if is_instance_valid(find_bar) and find_bar.visible and not replacing_matches:
 		update_find_count()
 	text_changed.emit()
@@ -330,7 +335,8 @@ func on_text_changed() -> void:
 
 
 func refresh_preview() -> void:
-	MarkdownHelper.update_rich_text_label_text(markdown_label, text_edit.text, true)
+	if preview_panel.visible:
+		MarkdownHelper.update_rich_text_label_text(markdown_label, text_edit.text, true)
 	pass
 
 
@@ -385,10 +391,6 @@ func is_markdown() -> bool:
 	return text_edit.syntax_highlighter is MarkdownHighlighter
 
 
-func shows_preview() -> bool:
-	return is_markdown() and view_mode != ViewMode.EDIT
-
-
 func apply_format() -> void:
 	apply_highlighter()
 	var markdown := is_markdown()
@@ -398,8 +400,7 @@ func apply_format() -> void:
 	apply_view_visibility()
 	style_text_edit()
 	style_preview()
-	if shows_preview():
-		refresh_preview()
+	refresh_preview()
 	if markdown and view_mode == ViewMode.SPLIT:
 		reset_split.call_deferred()
 	position_mode_bar()
@@ -407,12 +408,9 @@ func apply_format() -> void:
 
 
 func apply_view_visibility() -> void:
-	if not is_markdown():
-		text_edit.visible = true
-		preview_panel.visible = false
-		return
-	text_edit.visible = view_mode != ViewMode.PREVIEW
-	preview_panel.visible = view_mode != ViewMode.EDIT
+	var markdown := is_markdown()
+	text_edit.visible = not markdown or view_mode != ViewMode.PREVIEW
+	preview_panel.visible = markdown and view_mode != ViewMode.EDIT
 	pass
 
 

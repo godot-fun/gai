@@ -31,12 +31,8 @@ extends Object
 
 const TABLE_H_SEPARATION := 0
 const TABLE_V_SEPARATION := 0
-# Inline chip box (`[bgcolor]`): RichTextLabel draws it `line_height + 2 * padding` tall
-# (`_draw_line`), so the engine default of 3 spills 3px over the line above and below and
-# paints on their text. 0 already fits the line box; the negative value hugs the glyphs so
-# the box reads as a chip instead of a full-height row. Padding is plain arithmetic in the
-# draw code, and a future clamp to 0 would only make the box line-height again.
-
+## Keep long-form previews near 54 full-width characters. Chat bubbles use the available space.
+const READING_WIDTH_EM := 54
 
 ## What the caller already knows about a path, so the shared formatter need not ask the disk: the `@`
 ## completion rows read their kind from the workspace index. [constant PathKind.AUTO] classifies the path
@@ -88,27 +84,39 @@ static func apply_typography(markdown_label: MarkdownRichTextLabel) -> void:
 	pass
 
 
+## Neither bundled face has an italic cut.
+static func oblique(base: Font) -> FontVariation:
+	var font := FontVariation.new()
+	font.base_font = base
+	font.variation_transform = Transform2D(Vector2(1.0, 0.18), Vector2.DOWN, Vector2.ZERO)
+	return font
+
+
+static func apply_markdown_spacing(markdown_label: MarkdownRichTextLabel) -> void:
+	markdown_label.add_theme_constant_override("line_separation", Margin.ma_1)
+	# A negative vertical inset keeps inline highlights inside the line box.
+	markdown_label.add_theme_constant_override("text_highlight_h_padding", ControlSize.border_md)
+	markdown_label.add_theme_constant_override("text_highlight_v_padding", -ControlSize.border_xs)
+	markdown_label.custom_minimum_size = Vector2(0, ControlSize.icon_lg)
+	pass
+
+
+static func reading_inset(width: float, minimum: int) -> int:
+	return maxi(minimum, floori((width - Typography.body_large * READING_WIDTH_EM) * 0.5))
+
+
 static func create_rich_text_label(text_color: Color, raw_text: String, markdown_enabled: bool) -> MarkdownRichTextLabel:
-	var markdown_label := MarkdownRichTextLabel.new()
-	markdown_label.scroll_active = false
-	markdown_label.fit_content = true
+	var markdown_label := create_plain_rich_text_label(text_color)
 	markdown_label.clip_contents = false
 	markdown_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	markdown_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	markdown_label.add_theme_color_override("default_color", text_color)
-	apply_selection_theme(markdown_label)
-	markdown_label.add_theme_font_override("normal_font", Fonts.regular())
 	markdown_label.add_theme_font_override("bold_font", Fonts.bold())
-	markdown_label.add_theme_font_override("italics_font", Fonts.regular())
-	markdown_label.add_theme_font_override("bold_italics_font", Fonts.bold())
+	markdown_label.add_theme_font_override("italics_font", oblique(Fonts.regular()))
+	markdown_label.add_theme_font_override("bold_italics_font", oblique(Fonts.bold()))
 	markdown_label.add_theme_font_override("mono_font", Fonts.code())
-	apply_typography(markdown_label)
+	apply_markdown_spacing(markdown_label)
 	markdown_label.add_theme_constant_override("table_h_separation", TABLE_H_SEPARATION)
 	markdown_label.add_theme_constant_override("table_v_separation", TABLE_V_SEPARATION)
-	markdown_label.add_theme_constant_override("text_highlight_h_padding", ControlSize.border_md)
-	markdown_label.add_theme_constant_override("text_highlight_v_padding", -ControlSize.border_md)
-	markdown_label.custom_minimum_size = Vector2(0, ControlSize.icon_lg)
-	# RichTextLabel copies what it draws, so a selection carries `[code]` NBSPs and
+	# RichTextLabel copies what it draws, so a selection carries table separators and
 	# inline-chip thin margins; restore the source characters before copying.
 	markdown_label.gui_input.connect(
 			func(event: InputEvent) -> void:
@@ -148,6 +156,7 @@ static func copy_to_clipboard(text: String) -> void:
 static func update_rich_text_label_text(markdown_label: MarkdownRichTextLabel, raw_text: String, markdown_enabled: bool) -> void:
 	markdown_label.raw_text = raw_text
 	if not markdown_enabled:
+		markdown_label.images.clear()
 		markdown_label.code_blocks.clear()
 		if markdown_label.bbcode_enabled:
 			markdown_label.bbcode_enabled = false
@@ -156,6 +165,7 @@ static func update_rich_text_label_text(markdown_label: MarkdownRichTextLabel, r
 
 	var result := MarkdownParser.to_bbcode(raw_text)
 	markdown_label.code_blocks = result.code_blocks
+	markdown_label.images = result.images
 	# Enabling BBCode reparses the current text. Replace raw Markdown first, as it
 	# may contain literal table tags that RichTextLabel cannot parse safely.
 	var has_images := not result.images.is_empty()
@@ -164,6 +174,11 @@ static func update_rich_text_label_text(markdown_label: MarkdownRichTextLabel, r
 		markdown_label.bbcode_enabled = true
 	if has_images:
 		MarkdownRender.render_markdown_with_images(markdown_label, result)
+	# When a document ends inside a multi-line cell, Godot 4.8 stops select_all at its
+	# first newline. Close the selection outside the table without adding a character.
+	if result.bbcode.ends_with("[/table]"):
+		markdown_label.push_normal()
+		markdown_label.pop()
 	pass
 
 ## Absolute path of the local file a Markdown link points at, or "" when the destination is not a

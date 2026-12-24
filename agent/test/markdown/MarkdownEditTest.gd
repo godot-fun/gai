@@ -86,6 +86,53 @@ func common_editor_preview_follows_editor_scroll_test() -> void:
 	pass
 
 
+func preview_reflows_below_mode_bar_test() -> void:
+	var editor := CommonEditor.new()
+	gdf.gdf_node.add_child(editor)
+	editor.set_document("~~~gdscript\nprint(42)\n~~~\n\n" + "中英文 Markdown ".repeat(35), "md")
+	editor.set_view_mode(CommonEditor.ViewMode.PREVIEW)
+	var label := editor.markdown_label
+	for width: int in [1600, 420, 1100]:
+		editor.size = Vector2(width, 540)
+		for frame in 4:
+			await editor.get_tree().process_frame
+		var style := label.get_theme_stylebox("normal")
+		var available := label.size.x - style.get_minimum_size().x
+		assert(editor.mode_bar.get_global_rect().end.y <= label.global_position.y)
+		assert(style.get_margin(SIDE_LEFT) == style.get_margin(SIDE_RIGHT))
+		var expected := minf(label.size.x - 2 * Margin.ma_2, Typography.body_large * MarkdownHelper.READING_WIDTH_EM)
+		assert(absf(available - expected) <= 1.0)
+		assert(label.get_content_width() <= available)
+		assert(label.code_blocks == ["print(42)"])
+	editor.free()
+	pass
+
+
+## Reusing a completed code block after a theme switch must also switch its syntax colors.
+func preview_follows_theme_test() -> void:
+	var editor := CommonEditor.new()
+	gdf.gdf_node.add_child(editor)
+	editor.set_document("~~~gdscript\nvar value := 42\n~~~", "md")
+	var label := editor.markdown_label
+	var original := ThemeColor.current_theme
+	var before := label.text
+	ThemeColor.current_theme = ThemeColor.ThemeEnum.LIGHT if ThemeColor.is_dark_theme() else ThemeColor.ThemeEnum.DARK
+	ThemeColor.refresh_derived_colors()
+	AgentEvents.events.theme_change_ready.emit()
+	AgentEvents.events.theme_changed.emit()
+	var after := label.text
+	var surface := MarkdownParser.to_bbcode_color(Colors.surface_container)
+	ThemeColor.current_theme = original
+	ThemeColor.refresh_derived_colors()
+	AgentEvents.events.theme_change_ready.emit()
+	AgentEvents.events.theme_changed.emit()
+	assert("bg=" + surface in after)
+	assert(StringUtils.substring_after(before, "[code]") != StringUtils.substring_after(after, "[code]"))
+	assert(label.text == before and label.code_blocks == ["var value := 42"])
+	editor.free()
+	pass
+
+
 func common_editor_find_navigation_test() -> void:
 	I18nHelper.init_i18n()
 	var editor := CommonEditor.new()

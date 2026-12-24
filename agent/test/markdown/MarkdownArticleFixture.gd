@@ -110,7 +110,7 @@ The second matrix records the block-level coverage provided by this article. The
 | Unordered lists | `-`, `*`, `+` | Section 2 | Stable bullet alignment |
 | Ordered lists | `1.` and `3)` | Section 2 | Preserved numbering |
 | Task lists | `- [x]`, `- [ ]` | Sections 2 and 6 | Checked and empty boxes |
-| Fenced code | Triple backticks plus language | Section 3 | Colored keyboard title and preserved whitespace |
+| Fenced code | Triple backticks plus language | Section 3 | Syntax colors, indentation and copy action |
 | Tilde fence | Triple tildes | Section 3 | Same code treatment |
 | Tables | Header separator row | Section 4 and 6 | Grid, padding, header fill |
 | Horizontal rules | `---`, `* * *`, `___` | Sections 7 and conclusion | Full-width divider |
@@ -127,7 +127,7 @@ The second matrix records the block-level coverage provided by this article. The
 
 The images in this section are read directly from `.agents/skills/fixtures/image`. The first PNG checks portrait scaling and fine visual detail.
 
-![Portrait test image](C:/github/gai/.agents/skills/fixtures/image/girl.png)
+![Portrait test image](res://.agents/skills/fixtures/image/girl.png)
 
 ### Armored Vehicle Series
 
@@ -173,15 +173,15 @@ These WAV files verify that local audio paths render as clickable Markdown file 
 
 These links verify that the parser adds distinct, colored characters for folders and file categories while keeping every path clickable.
 
-[Markdown folder](res://zfoo/markdown)
+[Markdown folder](res://agent/markdown/)
 
 [Ordinary file](res://LICENSE)
 
-[Markdown parser source](res://zfoo/markdown/MarkdownParser.gd)
+[Markdown parser source](res://agent/markdown/MarkdownParser.gd)
 
 [Project configuration](res://project.godot)
 
-[PowerShell executable script](res://sync-godot-framework.ps1)
+[PowerShell executable script](res://agent.ps1)
 
 ## 6. 中文排版测试
 

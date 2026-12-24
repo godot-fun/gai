@@ -4,61 +4,99 @@ func heading_and_inline_test() -> void:
 	assert("# Title" not in bbcode)
 	assert("[b]bold[/b]" in bbcode)
 	assert("[i]italic[/i]" in bbcode)
-	assert("[font_size=32]" in bbcode)
-	assert("[b]Title[/b]" not in bbcode)
+	assert("[font_size=%d]" % Typography.headline_large in bbcode)
+	assert("[b]Title[/b]" in bbcode)
+	pass
+
+
+func heading_hierarchy_test() -> void:
+	var sizes := MarkdownParser.heading_font_sizes()
+	assert(sizes.size() == 6)
+	for level in sizes.size():
+		if level > 0:
+			assert(sizes[level - 1] > sizes[level])
+		var heading := MarkdownParser.to_bbcode("#".repeat(level + 1) + " 标题").bbcode
+		assert("[font_size=%d]" % sizes[level] in heading)
+		assert("[b]标题[/b]" in heading)
+	var with_code := MarkdownParser.to_bbcode("# 运行 `project.godot`").bbcode
+	assert(with_code.count("[font_size=") == 1 and "[code]project.godot[/code]" in with_code)
 	pass
 
 
 func ordered_list_test() -> void:
-	var bbcode := MarkdownParser.to_bbcode("1. first\n2. second").bbcode
-	assert("1. first" in bbcode)
-	assert("2. second" in bbcode)
-	assert("•" not in bbcode)
+	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, "1. first\n12. second", true)
+	assert(label.get_parsed_text() == "1. first\n12. second")
+	label.free()
 	pass
 
 
 func task_list_test() -> void:
 	var bbcode := MarkdownParser.to_bbcode("- [ ] todo\n- [x] done").bbcode
 	assert("☐" in bbcode)
-	assert("☑" in bbcode)
+	assert("🗹" in bbcode)
+	assert(MarkdownParser.to_bbcode_color(Colors.success) in bbcode)
+	pass
+
+
+## Probe actual link positions after wrapping, including the nested list's extra inset.
+func list_hanging_indent_test() -> void:
+	var text := "- [这是一段会在窄窗口里自动换行的列表文字，用来检查换行后是否仍然对齐](first)\n  - [子项](child)"
+	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, text, true)
+	label.size = Vector2(240, 140)
+	gdf.gdf_node.add_child(label)
+	await label.get_tree().process_frame
+	var starts: Array[int] = []
+	var child_start := 0
+	var step := Fonts.regular().get_height(Typography.body_large) + Margin.ma_1
+	for row in label.get_content_height() / step:
+		for x in int(label.size.x):
+			var link := label.get_tooltip(Vector2(x, step * (row + 0.5)))
+			if link == "first":
+				starts.append(x)
+				break
+			if link == "child":
+				child_start = x
+				break
+	assert(starts.size() > 1 and starts.min() == starts.max())
+	assert(starts[0] > 0 and child_start > starts[0])
+	label.free()
 	pass
 
 
 func blockquote_multiline_test() -> void:
 	var bbcode := MarkdownParser.to_bbcode("> line one\n> line two").bbcode
-	assert("[indent]" in bbcode)
 	assert("[table=2]" in bbcode)
-	assert(bbcode.count("bg=" + MarkdownParser.to_bbcode_color(Colors.info)) == 2)
-	assert(bbcode.count("[/cell]") == 4)
+	assert(bbcode.count("bg=" + MarkdownParser.to_bbcode_color(Colors.outline)) == 1)
+	assert(bbcode.count("[/cell]") == 2)
 	assert("[color=" + MarkdownParser.to_bbcode_color(Colors.secondary_text) + "]" in bbcode)
-	assert("[/table][/indent]" in bbcode)
+	assert(bbcode.ends_with("[/table]"))
 	assert("[bgcolor=" not in bbcode)
-	assert("line one" in bbcode and "line two" in bbcode)
+	assert("line one\nline two" in bbcode)
 	pass
 
 
 func blockquote_single_line_test() -> void:
 	var bbcode := MarkdownParser.to_bbcode("> 快乐韭菜网使用的 chatgpt 3.5 模型").bbcode
-	assert("[indent]" in bbcode)
 	assert("[table=2]" in bbcode)
-	assert("bg=" + MarkdownParser.to_bbcode_color(Colors.info) in bbcode)
+	assert("bg=" + MarkdownParser.to_bbcode_color(Colors.outline) in bbcode)
 	assert("快乐韭菜网" in bbcode)
 	pass
 
 
 func github_admonition_test() -> void:
 	var cases := {
-		"NOTE": ["ℹ", Colors.info],
-		"WARNING": ["⚠", Colors.warning],
-		"TIP": ["✓", Colors.success],
-		"IMPORTANT": ["ℹ", Colors.info],
-		"CAUTION": ["✕", Colors.error],
+		"NOTE": [Colors.info, Colors.info_surface],
+		"WARNING": [Colors.warning, Colors.warning_surface],
+		"TIP": [Colors.success, Colors.success_surface],
+		"IMPORTANT": [Colors.purple, Colors.purple_surface],
+		"CAUTION": [Colors.error, Colors.error_surface],
 	}
 	for kind: String in cases:
 		var bbcode := MarkdownParser.to_bbcode("> [!%s]\n> **body**" % kind).bbcode
 		var expectation: Array = cases[kind]
 		assert(kind.capitalize() in bbcode)
 		assert("[b]body[/b]" in bbcode)
+		assert("bg=" + MarkdownParser.to_bbcode_color(expectation[0]) in bbcode)
 		assert("bg=" + MarkdownParser.to_bbcode_color(expectation[1]) in bbcode)
 	assert("[!NOTE]" not in MarkdownParser.to_bbcode("> [!NOTE]\n> body").bbcode)
 	pass
@@ -94,8 +132,24 @@ func bold_does_not_add_font_size_test() -> void:
 
 
 func blank_lines_preserved_test() -> void:
-	var bbcode := MarkdownParser.to_bbcode("para one\n\npara two").bbcode
-	assert(bbcode == "para one\n\npara two")
+	var source := "para one\n\npara two\n\n\n末尾"
+	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, source, true)
+	assert(label.get_parsed_text() == source)
+	label.free()
+	pass
+
+
+## select_all used to stop at the first line of a final, multi-line table cell.
+func final_block_selection_test() -> void:
+	for source: String in ["> first\n> last", "> [!NOTE]\n> first\n> last", "~~~gdscript\n# first\n# last\n~~~"]:
+		var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, source, true)
+		label.size = Vector2(480, 160)
+		gdf.gdf_node.add_child(label)
+		await label.get_tree().process_frame
+		label.select_all()
+		assert(label.get_selected_text() == label.get_parsed_text())
+		assert(label.get_selected_text().ends_with("last"))
+		label.free()
 	pass
 
 
@@ -104,10 +158,9 @@ func code_fence_copy_test() -> void:
 	var result := MarkdownParser.to_bbcode("~~~gdscript\n" + source + "\n~~~\n~~~\npartial")
 	assert(result.code_blocks == [source, "partial"])
 	assert(result.bbcode.count("[table=2][cell shrink=false expand=1 ") == 2)
-	assert("⌨ Code" in result.bbcode)
 	assert(result.bbcode.count('href="copy-code://0"') == 2)
 	assert(result.bbcode.count('href="copy-code://1"') == 2)
-	assert("⌨ gdscript[/color][/url]" in result.bbcode and "⌨ Code[/color][/url]" in result.bbcode)
+	assert("[b]gdscript[/b]" in result.bbcode and "[b]Code[/b]" in result.bbcode)
 	var links := MarkdownParser.to_bbcode("[link](copy-code://0) ![image](copy-code://1)")
 	assert("copy-code://" not in links.bbcode and links.images.is_empty())
 	pass
@@ -121,8 +174,7 @@ func code_fence_stream_update_test() -> void:
 	assert(label.code_blocks == ["partial"])
 	var visible_text := label.get_parsed_text()
 	assert("partial" in visible_text and "⧉" in visible_text)
-	var title_color := MarkdownParser.to_bbcode_color(ThemeColor.accent_theme_color().lightened(Weights.w_3))
-	assert("[color=" + title_color + "]⧉[/color]" in label.text)
+	assert("⧉[/color][/url]" in label.text)
 	assert(I18n.t("common.copy_code") not in visible_text)
 	assert('tooltip="' + I18n.t("common.copy_code") + '"' in label.text)
 	MarkdownHelper.update_rich_text_label_text(label, "plain", false)
@@ -145,10 +197,52 @@ func code_fence_blank_lines_test() -> void:
 	pass
 
 
+func highlighted_fence_keeps_source_test() -> void:
+	var code := "func greet() -> void:\n\tprint(\"[b]原样[/b] **word** {}\")\n\n\tpass  "
+	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, "```gdscript\n" + code + "\n```", true)
+	assert(label.code_blocks == [code])
+	assert(label.get_parsed_text().ends_with("\n" + code.replace("\t", "    ")))
+	var body := StringUtils.substring_after(label.text, "[code]")
+	assert("[color=" in body and "[lb]b[rb]" in body)
+	assert("[b]原样" not in body)
+	for language: String in ["python", "javascript", "json"]:
+		var highlighted := MarkdownParser.format_fenced_code("\"key\": 123", language)
+		assert("[color=" in highlighted)
+	assert(MarkdownParser.format_fenced_code("plain [x]", "text") == "[code]plain [lb]x[rb][/code]")
+	label.free()
+	pass
+
+
+func fenced_language_aliases_test() -> void:
+	for language: String in CommonHighlighter.LANGUAGE_ALIASES:
+		var code := "return 42"
+		var result := MarkdownParser.to_bbcode("~~~" + language + "\n" + code + "\n~~~")
+		assert("[color=" in StringUtils.substring_after(result.bbcode, "[code]"), language)
+		assert(result.code_blocks == [code])
+	assert(MarkdownParser.format_fenced_code("return 42", "unknown") == MarkdownParser.wrap_code("return 42"))
+	pass
+
+
+func streamed_and_large_fences_test() -> void:
+	var code := "var value := values[0]"
+	var streaming := MarkdownParser.to_bbcode("~~~gdscript\n" + code)
+	assert(streaming.code_blocks == [code])
+	assert(MarkdownParser.wrap_code(code) in streaming.bbcode)
+	var complete := MarkdownParser.to_bbcode("~~~gdscript\n" + code + "\n~~~")
+	assert(complete.code_blocks == [code])
+	assert("[color=" in StringUtils.substring_after(complete.bbcode, "[code]"))
+	var large := (code + "\n").repeat(1500) + "return value"
+	var pasted := MarkdownParser.to_bbcode("~~~gdscript\n" + large + "\n~~~")
+	assert(pasted.code_blocks == [large])
+	assert("[color=" in StringUtils.substring_after(pasted.bbcode, "[code]"))
+	pass
+
+
 ## The fence fill follows the shared surface role instead of a hex the caller passes in.
 func code_block_bg_themed_test() -> void:
 	var bbcode := MarkdownParser.to_bbcode("```\nx\n```").bbcode
 	assert("bg=" + MarkdownParser.to_bbcode_color(Colors.surface_container_high) in bbcode)
+	assert("bg=" + MarkdownParser.to_bbcode_color(Colors.surface_container) in bbcode)
 	pass
 
 
@@ -164,6 +258,7 @@ func inline_code_tinted_test() -> void:
 	assert(bbcode.begins_with(MarkdownParser.INLINE_CODE_MARGIN))
 	assert(bbcode.ends_with(MarkdownParser.INLINE_CODE_MARGIN))
 	assert("[bgcolor=" + MarkdownParser.to_bbcode_color(Colors.surface_container) + "]" in bbcode)
+	assert("[color=" + MarkdownParser.to_bbcode_color(Colors.teal) + "]" in bbcode)
 	assert("[code]x[/code]" in bbcode)
 	assert("[table=" not in bbcode)
 	pass
@@ -173,7 +268,10 @@ func inline_code_tinted_test() -> void:
 ## below it, so the box is pinned to the glyphs instead.
 func inline_code_box_padding_test() -> void:
 	var markdown_label := MarkdownHelper.create_rich_text_label(Color.WHITE, "`x`", true)
-	assert(markdown_label.get_theme_constant("text_highlight_v_padding") == -ControlSize.border_md)
+	assert(markdown_label.get_theme_constant("text_highlight_v_padding") == -ControlSize.border_xs)
+	assert(markdown_label.get_theme_constant("line_separation") == Margin.ma_1)
+	assert(markdown_label.get_theme_font("italics_font") != markdown_label.get_theme_font("normal_font"))
+	assert(markdown_label.get_theme_font("bold_italics_font") != markdown_label.get_theme_font("bold_font"))
 	assert(markdown_label.get_theme_constant("text_highlight_h_padding") == ControlSize.border_md)
 	assert(markdown_label.get_theme_constant("table_h_separation") == MarkdownHelper.TABLE_H_SEPARATION)
 	assert(markdown_label.get_theme_font_size("normal_font_size") == Typography.body_large)
@@ -223,6 +321,8 @@ func inline_code_protects_markdown_test() -> void:
 	assert("[code]" in bold_in_code)
 	assert("[b]" not in bold_in_code)
 	assert("**x**" in bold_in_code)
+	var nested := MarkdownParser.inline_to_bbcode("`` `code()` ``")
+	assert("[code]`code()`[/code]" in nested and nested.count("[code]") == 1)
 	pass
 
 
@@ -260,9 +360,8 @@ func url_with_parens_test() -> void:
 
 func link_label_blue_test() -> void:
 	var bbcode := MarkdownParser.inline_to_bbcode("[hi](https://a.com)")
-	# A site keeps its emoji marker in link blue; only a file link draws a [FileIcon] glyph.
-	assert("🔗 " in bbcode)
-	assert("[color=%s]🔗 [/color]" % MarkdownParser.to_bbcode_color(Colors.info) in bbcode)
+	# A site uses a text arrow in link blue. Only a file link draws a FileIcon.
+	assert("[color=%s]↗ [/color]" % MarkdownParser.to_bbcode_color(Colors.info) in bbcode)
 	assert("[img=" not in bbcode)
 	assert("[color=%s]" % MarkdownParser.to_bbcode_color(Colors.info) in bbcode)
 	var bold_label := MarkdownParser.inline_to_bbcode("[**hi**](https://a.com)")
@@ -333,8 +432,9 @@ func indented_heading_test() -> void:
 
 
 func ordered_paren_list_test() -> void:
-	var bbcode := MarkdownParser.to_bbcode("1) first").bbcode
-	assert("1. first" in bbcode)
+	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, "1) first", true)
+	assert(label.get_parsed_text() == "1. first")
+	label.free()
 	pass
 
 
@@ -357,7 +457,9 @@ func brackets_inside_emphasis_escaped_test() -> void:
 
 
 func literal_tag_in_block_escaped_test() -> void:
-	assert(MarkdownParser.to_bbcode("- use [i] for italic").bbcode == "• use [lb]i[rb] for italic")
+	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, "- use [i] for italic", true)
+	assert(label.get_parsed_text() == "• use [i] for italic")
+	label.free()
 	assert("[lb]center[rb]" in MarkdownParser.to_bbcode("# [center] title").bbcode)
 	pass
 
@@ -491,9 +593,9 @@ func local_file_link_prefix_test() -> void:
 	assert(("[color=%s]" % MarkdownParser.to_bbcode_color(FileColors.audio_color)) not in audio_bbcode)
 	# `.bin` has no glyph in the set, so it keeps the generic file emoji in its category color.
 	assert("[color=%s]📄 [/color]" % MarkdownParser.to_bbcode_color(FileColors.generic_color) in file_bbcode)
-	# Folder, web, and mailto have no icon in the set and keep their emoji in the category color.
+	# Folder, web, and mailto use text markers in their category color.
 	assert("[color=%s]📁 [/color]" % MarkdownParser.to_bbcode_color(FileColors.folder_color) in folder_bbcode)
-	assert("[color=%s]🔗 [/color]" % MarkdownParser.to_bbcode_color(Colors.info) in website_bbcode)
+	assert("[color=%s]↗ [/color]" % MarkdownParser.to_bbcode_color(Colors.info) in website_bbcode)
 	assert("[color=%s]✉ [/color]" % MarkdownParser.to_bbcode_color(Colors.info) in email_bbcode)
 	pass
 
@@ -542,13 +644,72 @@ func remote_image_download_state_test() -> void:
 	pass
 
 
+func create_photo_label() -> MarkdownRichTextLabel:
+	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, "", true)
+	var image := MarkdownParseResult.MarkdownImage.new("Photo", "photo")
+	label.images.append(image)
+	label.add_image(MarkdownRender.IMAGE_PLACEHOLDER_TEXTURE, 0, 0, Color.WHITE, INLINE_ALIGNMENT_CENTER, Rect2(), image)
+	label.size = Vector2(720, 300)
+	gdf.gdf_node.add_child(label)
+	return label
+
+
 func markdown_image_max_width_test() -> void:
-	var image := Image.create_empty(1200, 600, false, Image.FORMAT_RGBA8)
-	var texture := ImageTexture.create_from_image(image)
-	assert(MarkdownRender.get_image_display_size(texture) == Vector2i(480, 240))
-	var small_image := Image.create_empty(200, 100, false, Image.FORMAT_RGBA8)
-	var small_texture := ImageTexture.create_from_image(small_image)
-	assert(MarkdownRender.get_image_display_size(small_texture) == Vector2i(200, 100))
+	var label := create_photo_label()
+	for source_width: int in [1200, 200]:
+		var texture := ImageTexture.create_from_image(Image.create_empty(source_width, source_width / 2, false, Image.FORMAT_RGBA8))
+		MarkdownRender.update_label_image(label, "photo", texture)
+		await label.get_tree().process_frame
+		var expected := mini(source_width, ControlSize.image_lg)
+		assert(label.get_content_width() == expected)
+		assert(label.get_content_height() == expected / 2 + Margin.ma_1)
+	label.free()
+	pass
+
+
+func image_follows_label_width_test() -> void:
+	var label := create_photo_label()
+	var texture := ImageTexture.create_from_image(Image.create_empty(1200, 600, false, Image.FORMAT_RGBA8))
+	MarkdownRender.update_label_image(label, "photo", texture)
+	for width: int in [720, 280, 333, 640]:
+		label.size.x = width
+		await label.get_tree().process_frame
+		await label.get_tree().process_frame
+		var expected := mini(width, ControlSize.image_lg)
+		assert(label.get_content_width() == expected)
+		assert(label.get_content_height() == ceili(expected * 0.5) + Margin.ma_1)
+	MarkdownHelper.update_rich_text_label_text(label, "new body", false)
+	MarkdownRender.update_label_image(label, "photo", texture)
+	assert(label.images.is_empty() and label.get_parsed_text() == "new body")
+	label.free()
+	pass
+
+
+## The same local texture needs different widths in a paragraph, a list and a table.
+func repeated_image_fits_each_block_test() -> void:
+	var photo := "![Tank](res://.agents/skills/fixtures/image/tank1.jpg)"
+	var text := "%s\n\n    10. %s\n\n> %s\n\n| A | B |\n|---|---|\n| %s | %s |" % [photo, photo, photo, photo, photo]
+	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, text, true)
+	gdf.gdf_node.add_child(label)
+	label.size.x = ControlSize.image_lg
+	assert(label.images.size() == 5)
+	for frame in 120:
+		if label.images.back().preferred_width > 0:
+			break
+		await label.get_tree().process_frame
+	assert(label.images.back().preferred_width > 0)
+	for width: int in [ControlSize.image_lg, 350, 850]:
+		label.size.x = width
+		await label.get_tree().process_frame
+		await label.get_tree().process_frame
+		assert(label.get_content_width() <= width)
+		assert(label.image_width(label.images[0]) == mini(width, ControlSize.image_lg))
+		var cell_width := label.image_width(label.images[3])
+		assert(cell_width > 0 and cell_width < width / 2.0)
+		assert(cell_width == label.image_width(label.images[4]))
+		if width <= ControlSize.image_lg:
+			assert(label.image_width(label.images[1]) < width and label.image_width(label.images[2]) < width)
+	label.free()
 	pass
 
 
@@ -586,11 +747,16 @@ func table_inline_in_cell_test() -> void:
 	pass
 
 
-## A long table wraps inside the label instead of running past its right edge. The cell gutter has
-## to live in the text ([constant MarkdownParser.TABLE_CELL_GUTTER]): RichTextLabel measures a
-## column as `width + padding` but lays the cell text out across the whole `width`, so horizontal
-## `[cell]` padding made a full-width table (long cells wrap to fill their column) end that much
-## past the label box, and the right-hand columns were clipped.
+func table_column_alignment_test() -> void:
+	var table := "| A | B | C |\n| :--- | :---: | ---: |\n| left | middle | right |"
+	var bbcode := MarkdownParser.to_bbcode(table).bbcode
+	assert(bbcode.count("[center]") == 2 and bbcode.count("[right]") == 2)
+	assert("[center][b]B[/b]" in bbcode and "[center]middle" in bbcode)
+	assert("[right][b]C[/b]" in bbcode and "[right]right" in bbcode)
+	pass
+
+
+## The table and its padded cells must fit at both split-pane and full document widths.
 func table_fits_label_width_test() -> void:
 	var cell := "两个入口：async_fetch(url, screenshot_path) / async_search(query, count, screenshot_path)；10s 超时；浏览器 UA"
 	var md := StringUtils.format(

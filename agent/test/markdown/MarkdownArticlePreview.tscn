@@ -3,7 +3,6 @@
 [ext_resource type="Script" uid="uid://b7v2m5q9x4k8n" path="res://agent/test/markdown/MarkdownArticlePreview.gd" id="1_article"]
 
 [node name="MarkdownArticlePreview" type="Control"]
-custom_minimum_size = Vector2(1100, 800)
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -35,6 +34,5 @@ layout_mode = 2
 size_flags_horizontal = 3
 
 [node name="ArticleBody" type="VBoxContainer" parent="ContentScroll/PageMargin"]
-custom_minimum_size = Vector2(860, 0)
 layout_mode = 2
 size_flags_horizontal = 3

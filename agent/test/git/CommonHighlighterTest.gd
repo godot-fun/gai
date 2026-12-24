@@ -12,6 +12,15 @@ static func recognizes_bare_suffix_test() -> void:
 	pass
 
 
+static func recognizes_language_names_test() -> void:
+	assert(CommonHighlighter.create("GDScript") is GdScriptHighlighter)
+	assert(CommonHighlighter.create("Python").has_keyword_color("lambda"))
+	assert(CommonHighlighter.create("docker").has_keyword_color("FROM"))
+	assert(CommonHighlighter.create("python/main.ts").has_keyword_color("keyof"))
+	assert(not CommonHighlighter.create("tools/python").has_keyword_color("lambda"))
+	pass
+
+
 static func recognizes_gdscript_test() -> void:
 	var highlighter := CommonHighlighter.create("scripts/player.gd")
 	assert(highlighter is GdScriptHighlighter)

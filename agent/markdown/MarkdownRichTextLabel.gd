@@ -15,6 +15,7 @@ extends RichTextLabel
 ## one holds this very text; the rendered text itself has already lost its markers.
 var raw_text: String = ""
 var code_blocks: Array[String] = []
+var images: Array[MarkdownParseResult.MarkdownImage] = []
 
 
 func _init() -> void:
@@ -25,6 +26,25 @@ func _init() -> void:
 	deselect_on_focus_loss_enabled = true
 	gui_input.connect(on_body_gui_input)
 	focus_exited.connect(stop_outside_press_watch)
+	resized.connect(fit_images, CONNECT_DEFERRED)
+	get_v_scroll_bar().visibility_changed.connect(fit_images, CONNECT_DEFERRED)
+	pass
+
+
+func fit_images() -> void:
+	for image in images:
+		if image.preferred_width > 0:
+			update_image(image, UPDATE_SIZE, null, image_width(image), 0)
+	pass
+
+
+## Account for the containing block. RichTextLabel derives the height from the texture.
+func image_width(image: MarkdownParseResult.MarkdownImage) -> int:
+	var available := size.x - get_theme_stylebox("normal").get_minimum_size().x
+	var bar := get_v_scroll_bar()
+	if scroll_active and bar.visible:
+		available -= bar.size.x
+	return clampi(floori(available / image.columns) - image.inset, 1, image.preferred_width)
 
 
 ## A script `_input` is auto-enabled on ready; only a highlight needs it here.
