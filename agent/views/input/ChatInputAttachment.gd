@@ -49,9 +49,9 @@ func paste_clipboard() -> void:
 ## Persists copied pixel data before inserting it, so the chat message references a stable file.
 ## A copied image file is not pixel data and continues through the platform file-list path below.
 func save_clipboard_image() -> String:
-	if not DisplayServer.clipboard_has_image():
+	if not ClipboardHelper.has_image():
 		return StringUtils.EMPTY
-	var image: Image = DisplayServer.clipboard_get_image()
+	var image: Image = ClipboardHelper.get_image()
 	if image == null or image.is_empty():
 		return StringUtils.EMPTY
 	var cache_path := CacheManager.get_clipboard_cache_dir().path_join("clipboard_" + str(IdUtils.uuid()) + ".png")
@@ -99,40 +99,12 @@ func clear_drop_focus_guard() -> void:
 	pass
 
 
-## Godot exposes clipboard text and images, but not Explorer's CF_HDROP file list. Explorer may
-## publish both FileDropList and text flavors for copied files, so always inspect FileDropList on
-## Windows; an empty result lets pixels and ordinary text continue.
 func get_pasted_file_markdown() -> String:
-	if not OSUtils.is_windows():
-		return StringUtils.EMPTY
-	# Get-Clipboard passes FileDropList as one collection object on some PowerShell versions, causing
-	# a direct pipeline to join all paths into one invalid path. Expand FullName before encoding items.
-	# Base64 keeps Unicode paths intact; commas are safe delimiters because Base64 never contains them.
-	var script := "$paths = (Get-Clipboard -Format FileDropList -ErrorAction SilentlyContinue).FullName; " \
-		+ "$encoded = foreach ($path in $paths) { " \
-		+ "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($path)) }; " \
-		+ "[Console]::Out.Write(($encoded -join ','))"
-	# Spawning PowerShell costs a few hundred milliseconds, so the probe runs on the thread pool
-	# instead of stalling the frame the paste arrived on. The timeout keeps a hung shell from
-	# swallowing the paste: it gives up and lets pixels or plain text through.
-	var result: OSUtils.ExecResult = await OSUtils.async_execute(PackedStringArray([
-		"powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", script
-	]), false, 3000)
-	if result.exit_code != 0:
-		return StringUtils.EMPTY
 	var files := PackedStringArray()
-	var output := result.output.build_string().strip_edges()
-	for path in decode_clipboard_paths(output):
+	for path in await ClipboardHelper.async_get_file_paths():
 		if FileUtils.exists(path):
 			files.append(path)
 	return join_markdown_for_attachments(files)
-
-
-func decode_clipboard_paths(output: String) -> PackedStringArray:
-	var paths := PackedStringArray()
-	for encoded_path in output.split(",", false):
-		paths.append(Marshalls.base64_to_utf8(encoded_path.strip_edges()))
-	return paths
 
 
 ## Joins composer insert text from raw OS paths. Skips Godot `.uid` and `.import` sidecars. An empty

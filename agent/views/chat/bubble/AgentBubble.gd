@@ -61,6 +61,6 @@ func refresh(entry: ChatEntry) -> void:
 static func on_copy_pressed(entry: ChatEntry) -> void:
 	if entry == null or StringUtils.is_blank(entry.body):
 		return
-	OSUtils.copy_to_clipboard(entry.body)
+	ClipboardHelper.copy_text(entry.body)
 	Alert.alert(I18n.t("common.copied"), Colors.success)
 	pass

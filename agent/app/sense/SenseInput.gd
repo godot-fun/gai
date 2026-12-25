@@ -100,7 +100,7 @@ func on_hotkey_released(id: int) -> void:
 	busy = false
 	if StringUtils.is_blank(voice_text):
 		return
-	DisplayServer.clipboard_set(voice_text)
+	ClipboardHelper.copy_text(voice_text)
 	if Engine.has_singleton("NativeOS"):
 		await ThreadUtils.async_sleep(PASTE_DELAY_MILLIS)
 		NativeOS.paste_clipboard()

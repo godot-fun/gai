@@ -124,7 +124,7 @@ static func create_rich_text_label(text_color: Color, raw_text: String, markdown
 					return
 				markdown_label.accept_event()
 				var selected := markdown_label.get_selected_text()
-				OSUtils.copy_to_clipboard(MarkdownParser.strip_layout_spacing(selected) if markdown_label.bbcode_enabled else selected)
+				ClipboardHelper.copy_text(MarkdownParser.strip_layout_spacing(selected) if markdown_label.bbcode_enabled else selected)
 	)
 	markdown_label.meta_clicked.connect(handle_meta_clicked.bind(markdown_label))
 	update_rich_text_label_text(markdown_label, raw_text, markdown_enabled)
@@ -265,7 +265,7 @@ static func handle_meta_clicked(meta: Variant, markdown_body: MarkdownRichTextLa
 		var suffix := url.trim_prefix(MarkdownParser.COPY_CODE_PREFIX)
 		var index := suffix.to_int()
 		if suffix == str(index) and index >= 0 and index < markdown_body.code_blocks.size():
-			DisplayServer.clipboard_set(markdown_body.code_blocks[index])
+			ClipboardHelper.copy_text(markdown_body.code_blocks[index])
 			Alert.alert(I18n.t("common.copied"), Colors.success)
 		return
 	var lower := url.to_lower()
