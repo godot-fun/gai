@@ -98,8 +98,8 @@ func unread_glint_moves_between_resting_beads_test() -> void:
 	sidebar.set_process(false)
 	var first := sidebar.session_rows[1].run_fx
 	var second := sidebar.session_rows[2].run_fx
-	sidebar.set_row_unread(1, true)
-	sidebar.set_row_unread(2, true)
+	AgentSessionManager.set_unread(1, true)
+	AgentSessionManager.set_unread(2, true)
 	await settle()
 	var bounds := first.get_global_rect()
 	sidebar.update_dew_glint(AgentSessionSidebar.DEW_REST_SECONDS)

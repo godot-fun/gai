@@ -1,4 +1,5 @@
-﻿extends ShaderMaterial
+﻿class_name SessionScrollEffect
+extends ShaderMaterial
 
 ## Paint only the native grabber. Godot keeps its rounded mask, page length, hit tests
 ## and mouse capture, even when a drag leaves the narrow gutter.

@@ -6,54 +6,19 @@ extends Control
 const TITLE: String = "GAI"
 const SUBTITLE: String = "GAI Code Agent"
 
-@onready var toolbar_panel: PanelContainer = $Root/Toolbar
-@onready var toolbar_row: HBoxContainer = $Root/Toolbar/ToolbarRow
-@onready var toolbar_logo: Label = $Root/Toolbar/ToolbarRow/Logo
+@onready var agent_toolbar: AgentToolbar = $Root/Toolbar
 @onready var body_split: HSplitContainer = $Root/Body
 @onready var agent_session_sidebar: AgentSessionSidebar = $Root/Body/Sidebar
 @onready var chat_area_panel: Panel = $Root/Body/ChatArea
 @onready var chat_scroll_node: ScrollContainer = $Root/Body/ChatArea/ChatScroll
 @onready var chat_lists_container: MarginContainer = $Root/Body/ChatArea/ChatScroll/ChatListsContainer
-@onready var memory_toggle_button: Button = $Root/Toolbar/ToolbarRow/MemoryToggleWrap/MemoryToggleButton
-@onready var visuals_button_node: Button = $Root/Toolbar/ToolbarRow/VisualsButtonWrap/VisualsButton
-@onready var agent_prompt_toggle_button: Button = $Root/Toolbar/ToolbarRow/AgentPromptToggleWrap/AgentPromptToggleButton
-@onready var system_prompt_toggle_button: Button = $Root/Toolbar/ToolbarRow/SystemPromptToggleWrap/SystemPromptToggleButton
-@onready var skill_toggle_button: Button = $Root/Toolbar/ToolbarRow/SkillToggleWrap/SkillToggleButton
 @onready var input_bar: Control = $Root/Body/ChatArea/InputBar
 @onready var input_wrap: PanelContainer = $Root/Body/ChatArea/InputBar/InputWrap
 @onready var input_inner: Control = $Root/Body/ChatArea/InputBar/InputWrap/InputInner
 @onready var input_field: CodeEdit = $Root/Body/ChatArea/InputBar/InputWrap/InputInner/InputField
 @onready var send_button: Button = $Root/Body/ChatArea/InputBar/InputWrap/InputInner/SendButton
-@onready var workspace_button_node: Button = $Root/Toolbar/ToolbarRow/WorkspaceButton
-@onready var workflow_button_node: Button = $Root/Toolbar/ToolbarRow/WorkflowButton
-@onready var editor_button_node: Button = $Root/Toolbar/ToolbarRow/EditorButtonWrap/EditorButton
-@onready var editor_select_button_node: Button = $Root/Toolbar/ToolbarRow/EditorButtonWrap/EditorSelectButton
-@onready var note_button_node: Button = $Root/Toolbar/ToolbarRow/NoteButton
-@onready var browser_button_node: Button = $Root/Toolbar/ToolbarRow/BrowserButton
-@onready var search_button_node: Button = $Root/Toolbar/ToolbarRow/SearchButtonWrap/SearchButton
-@onready var log_button_node: Button = $Root/Toolbar/ToolbarRow/LogButtonWrap/LogButton
-@onready var theme_color_select_node: Button = $Root/Toolbar/ToolbarRow/ThemeColorSelectWrap/ThemeColorSelect
-@onready var theme_toggle_button: Button = $Root/Toolbar/ToolbarRow/ThemeToggleWrap/ThemeToggleButton
-@onready var setting_button_node: Button = $Root/Toolbar/ToolbarRow/AgentSettingWrap/SettingButton
-@onready var agent_setting_wrap: MarginContainer = $Root/Toolbar/ToolbarRow/AgentSettingWrap
 
-var agent_toolbar: AgentToolbar = AgentToolbar.new()
-var workspace_button: WorkspaceButton = WorkspaceButton.new()
-var workflow_button: WorkflowButton = WorkflowButton.new()
-var editor_button: EditorButton = EditorButton.new()
-var note_button: NoteButton = NoteButton.new()
-var browser_button: BrowserButton = BrowserButton.new()
-var search_button: SearchButton = SearchButton.new()
-var log_button: LogButton = LogButton.new()
-var agent_chat_input: AgentChatInput = AgentChatInput.new()
-var theme_toggle: ThemeToggle = ThemeToggle.new()
-var theme_color_select: ThemeColorSelect = ThemeColorSelect.new()
-var visuals_button: VisualsButton = VisualsButton.new()
-var skill_toggle: SkillToggle = SkillToggle.new()
-var agent_prompt_toggle: AgentPromptToggle = AgentPromptToggle.new()
-var system_prompt_toggle: SystemPromptToggle = SystemPromptToggle.new()
-var memory_toggle: MemoryToggle = MemoryToggle.new()
-var setting_button: SettingButton = SettingButton.new()
+@onready var agent_chat_input := AgentChatInput.new()
 var agent_chat_view: AgentChatView = AgentChatView.new()
 var agent_notification: AgentNotification = AgentNotification.new()
 var trace_log: TraceLog = TraceLog.new()
@@ -73,29 +38,14 @@ func _ready() -> void:
 	AgentEvents.events.theme_changed.connect(apply_theme)
 	AgentEvents.events.theme_color_changed.connect(apply_theme)
 	AgentEvents.events.ui_scale_changed.connect(on_ui_scale_changed)
-	
-	agent_toolbar.setup(toolbar_panel, toolbar_logo, workspace_button_node)
+
+	agent_toolbar.setup()
 	trace_log.setup()
 	agent_notification.setup()
 	agent_session_sidebar.setup()
-	memory_toggle.setup(memory_toggle_button)
-	visuals_button.setup(visuals_button_node)
-	skill_toggle.setup(skill_toggle_button)
-	agent_prompt_toggle.setup(agent_prompt_toggle_button)
-	system_prompt_toggle.setup(system_prompt_toggle_button)
 	agent_chat_view.setup(chat_scroll_node, chat_lists_container)
 
 	agent_chat_input.setup(input_bar, input_wrap, input_inner, input_field, send_button)
-	theme_color_select.setup(theme_color_select_node)
-	theme_toggle.setup(theme_toggle_button)
-	setting_button.setup(setting_button_node)
-	workspace_button.setup(workspace_button_node)
-	workflow_button.setup(workflow_button_node)
-	editor_button.setup(editor_button_node, editor_select_button_node, workspace_button_node)
-	note_button.setup(note_button_node)
-	browser_button.setup(browser_button_node)
-	search_button.setup(search_button_node)
-	log_button.setup(log_button_node)
 	sense_input.setup()
 	gdf.callable_deferred(apply_theme)
 	# session
@@ -123,11 +73,8 @@ func on_ui_scale_changed(_scale: float) -> void:
 
 
 func apply_layout() -> void:
-	toolbar_panel.custom_minimum_size.y = AgentLayout.toolbar_height
 	body_split.split_offset = AgentLayout.sidebar_default_width
 	agent_session_sidebar.custom_minimum_size.x = AgentLayout.sidebar_min_width
-	toolbar_row.add_theme_constant_override("separation", Margin.ma_4)
-	agent_setting_wrap.add_theme_constant_override("margin_right", Margin.ma_3)
 	chat_lists_container.add_theme_constant_override("margin_left", Margin.ma_5)
 	chat_lists_container.add_theme_constant_override("margin_right", Margin.ma_5)
 	chat_lists_container.add_theme_constant_override("margin_top", Margin.ma_3)

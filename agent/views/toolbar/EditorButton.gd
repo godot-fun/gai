@@ -1,40 +1,23 @@
 class_name EditorButton
-extends RefCounted
+extends HBoxContainer
 
-## Toolbar entry point for the editor window. Its button marks the start of the chat content.
+## Toolbar entry point for the editor window.
 
-var button: Button
-var select_button: Button
-var workspace_button: Button
-var popup: PopupMenu
+@onready var button: Button = $EditorButton
+@onready var select_button: Button = $EditorSelectButton
+@onready var popup: PopupMenu = $EditorSelectButton/PopupMenu
 var available_editors: Array[EditorApplication] = []
 
-func setup(p_button: Button, p_select_button: Button, p_workspace_button: Button) -> void:
-	button = p_button
-	select_button = p_select_button
-	workspace_button = p_workspace_button
-	build_popup()
+
+func setup() -> void:
+	popup.id_pressed.connect(on_editor_selected)
 	button.pressed.connect(on_button_pressed)
 	select_button.pressed.connect(on_select_pressed)
 	AgentEvents.events.theme_changed.connect(apply_theme)
 	AgentEvents.events.theme_color_changed.connect(apply_theme)
-	AgentEvents.events.locale_changed.connect(on_locale_changed)
-	AgentEvents.events.ui_scale_changed.connect(on_ui_scale_changed)
+	AgentEvents.events.locale_changed.connect(reload_editors.bind(true))
 	apply_theme()
-	update_alignment.call_deferred()
-	await reload_editors()
-	pass
-
-
-func on_locale_changed() -> void:
-	await reload_editors(true)
-	pass
-
-
-func on_ui_scale_changed(_scale: float) -> void:
-	# Agent refreshes its shared layout from the same signal. Defer until containers
-	# have applied the new scale so global_position and size describe the final row.
-	update_alignment.call_deferred()
+	reload_editors()
 	pass
 
 
@@ -45,53 +28,53 @@ func on_button_pressed() -> void:
 	if editor.id == EditorDiscovery.BUILTIN_ID:
 		EditorWindow.show_editor()
 		return
+	if not open_external_editor(editor, Workspace.get_workspace_dir()):
+		Alert.alert(StringUtils.format(I18n.t("editor.launch_failed"), editor.label), Colors.error)
+	pass
+
+
+func open_external_editor(editor: EditorApplication, workspace: String) -> bool:
 	if editor.id == EditorDiscovery.FILE_EXPLORER_ID:
-		if not EditorDiscovery.open_in_file_explorer(Workspace.get_workspace_dir()):
-			Alert.alert(StringUtils.format(I18n.t("editor.launch_failed"), editor.label), Colors.error)
-		return
+		return EditorDiscovery.open_in_file_explorer(workspace)
 	if editor.id == EditorDiscovery.GIT_BASH_ID:
-		if not EditorDiscovery.open_in_git_bash(Workspace.get_workspace_dir()):
-			Alert.alert(StringUtils.format(I18n.t("editor.launch_failed"), editor.label), Colors.error)
-		return
-	var executable := str(editor.executable)
-	var arguments: PackedStringArray = editor.arguments.duplicate()
-	var workspace := Workspace.get_workspace_dir()
+		return EditorDiscovery.open_in_git_bash(workspace)
+	var executable := editor.executable
+	var arguments := editor.arguments.duplicate()
 	arguments.append(workspace)
 	if executable.get_extension().to_lower() == "cmd":
 		arguments = PackedStringArray(["/c", executable]) + arguments
 		executable = "cmd.exe"
-	var process_id := OS.create_process(executable, arguments, false)
-	if process_id < 0:
-		Alert.alert(StringUtils.format(I18n.t("editor.launch_failed"), editor.label), Colors.error)
-	pass
+	return OS.create_process(executable, arguments, false) >= 0
 
 
 func apply_theme() -> void:
 	var editor := selected_editor()
 	var tooltip := I18n.t("editor.title") if editor == null else StringUtils.format(I18n.t("editor.open_with"), editor.label)
-	AgentToolbarButton.style_round(button, tooltip)
-	button.icon = null if editor == null else editor_icon(editor)
-	AgentToolbarButton.style(select_button, I18n.t("editor.select_tooltip"))
-	select_button.text = ""
+	AgentToolbarButton.style_tool(button, tooltip, Icons.MDI_CODE)
+	if editor != null:
+		button.icon = editor_icon(editor)
+		# External icons and the GAI logo already carry their own palette.
+		ButtonStyle.apply_icon_colors(button, Color.WHITE, Color.WHITE, Color.WHITE)
+	AgentToolbarButton.style_tool(select_button, I18n.t("editor.select_tooltip"), Icons.MDI_KEYBOARD_ARROW_DOWN, false, ControlSize.icon_sm)
 	select_button.custom_minimum_size.x = ControlSize.xs
-	select_button.add_theme_constant_override("icon_max_width", ControlSize.icon_sm)
-	select_button.icon = IconStyle.tinted(Icons.MDI_KEYBOARD_ARROW_DOWN, Colors.secondary_text)
-	style_split_buttons()
+	style_split_button(button, true)
+	style_split_button(select_button, false)
 	PopupMenuStyle.apply(popup)
 	style_popup_spacing()
-	update_popup_items()
 	pass
 
 
-func style_split_buttons() -> void:
-	var main_normal := split_style(true, Colors.control_surface)
-	var select_normal := split_style(false, Colors.control_surface)
-	ButtonStyle.apply_style(button, main_normal,
-		split_style(true, Colors.hover(Colors.control_surface)), split_style(true, ThemeColor.selected_surface))
-	ButtonStyle.apply_style(select_button, select_normal,
-		split_style(false, Colors.hover(Colors.control_surface)), split_style(false, ThemeColor.selected_surface))
-	button.add_theme_stylebox_override("hover_pressed", split_style(true, ThemeColor.promote(ThemeColor.selected_surface, Weights.w_2)))
-	select_button.add_theme_stylebox_override("hover_pressed", split_style(false, ThemeColor.promote(ThemeColor.selected_surface, Weights.w_2)))
+func style_split_button(part: Button, main: bool) -> void:
+	var normal := StyleBoxHelper.create_style_box_flat(Color(Colors.primary_text, 0.055), 0, Margin.ma_1, Margin.ma_1)
+	normal.set_corner_radius(CORNER_TOP_LEFT if main else CORNER_TOP_RIGHT, ControlSize.radius_lg)
+	normal.set_corner_radius(CORNER_BOTTOM_LEFT if main else CORNER_BOTTOM_RIGHT, ControlSize.radius_lg)
+	if not main:
+		normal.border_width_left = ControlSize.border_xs
+		normal.border_color = Color(Colors.primary_text, 0.12)
+	var accent := AgentToolbarButton.ink()
+	var hover := StyleBoxHelper.duplicate_with_bg_color(normal, Color(accent, 0.14))
+	var pressed := StyleBoxHelper.duplicate_with_bg_color(normal, Color(accent, 0.23))
+	ButtonStyle.apply_style(part, normal, hover, pressed, hover, normal, pressed)
 	pass
 
 
@@ -106,31 +89,14 @@ func style_popup_spacing() -> void:
 	pass
 
 
-static func split_style(is_main: bool, background: Color) -> StyleBoxFlat:
-	var style := StyleBoxHelper.create_style_box_flat(background, 0, Margin.ma_1, Margin.ma_1,
-		Colors.outline_variant, ControlSize.border_xs)
-	style.corner_radius_top_left = ControlSize.radius_md if is_main else 0
-	style.corner_radius_bottom_left = ControlSize.radius_md if is_main else 0
-	style.corner_radius_top_right = 0 if is_main else ControlSize.radius_md
-	style.corner_radius_bottom_right = 0 if is_main else ControlSize.radius_md
-	if is_main:
-		style.border_width_right = 0
-	return style
-
-
-func build_popup() -> void:
-	popup = PopupMenu.new()
-	popup.id_pressed.connect(on_editor_selected)
-	select_button.add_child(popup)
-	pass
-
-
 func reload_editors(invalidate_cache: bool = false) -> void:
 	button.disabled = true
 	select_button.disabled = true
 	if invalidate_cache:
 		EditorDiscovery.invalidate_cache()
 	var discovered: Variant = await ExecutorHelper.async_execute_pooled(EditorDiscovery.discover)
+	if not is_instance_valid(button):
+		return
 	var editors := discovered as Array[EditorApplication]
 	available_editors = editors if editors != null else []
 	var selected_id := AgentSetting.get_workspace_editor()
@@ -139,7 +105,6 @@ func reload_editors(invalidate_cache: bool = false) -> void:
 	button.disabled = available_editors.is_empty()
 	select_button.disabled = available_editors.is_empty()
 	apply_theme()
-	update_alignment.call_deferred()
 	pass
 
 
@@ -163,18 +128,13 @@ func editor_icon(editor: EditorApplication) -> Texture2D:
 	return IconStyle.tinted(icon_path, ThemeColor.accent_theme_color(), icon_size)
 
 
-func update_popup_items() -> void:
+func on_select_pressed() -> void:
 	popup.clear()
 	var selected_id := AgentSetting.get_workspace_editor()
 	for index in available_editors.size():
 		var editor := available_editors[index]
 		popup.add_icon_radio_check_item(editor_icon(editor), editor.label, index)
 		popup.set_item_checked(index, editor.id == selected_id)
-	pass
-
-
-func on_select_pressed() -> void:
-	update_popup_items()
 	var content_size := popup.get_contents_minimum_size()
 	var popup_min_width := ControlSize.image_sm - Margin.ma_5
 	var popup_size := Vector2i(maxi(int(content_size.x), popup_min_width), int(content_size.y))
@@ -189,11 +149,4 @@ func on_editor_selected(index: int) -> void:
 		return
 	AgentSetting.set_workspace_editor(available_editors[index].id)
 	apply_theme()
-	pass
-
-
-## Places this button at the shared chat-content boundary after toolbar layout settles.
-func update_alignment() -> void:
-	var offset := AgentLayout.chat_content_left - button.global_position.x
-	workspace_button.custom_minimum_size.x = maxf(0.0, workspace_button.size.x + offset)
 	pass

@@ -12,7 +12,6 @@ const SECTION_RULE := preload("res://agent/views/sidebar/section_rule.gdshader")
 const SELECTION := preload("res://agent/views/sidebar/selection.gdshader")
 const SESSION_FLOW := preload("res://agent/views/sidebar/session_flow.gdshader")
 const HOVER := preload("res://agent/views/sidebar/hover.gdshader")
-const ScrollEffect := preload("res://agent/views/sidebar/SessionScrollEffect.gd")
 const LANDSCAPE_CYCLE_SECONDS := 180.0
 const WIND_STARTS := [1.5, 34.5, 73.5, 108.0, 145.5]
 const WIND_DURATION := 7.0
@@ -40,7 +39,7 @@ var landscape_material := ShaderMaterial.new()
 var wind_material := ShaderMaterial.new()
 var wind_layers: Array[ShaderMaterial] = []
 var rule_material := ShaderMaterial.new()
-var scroll_material := ScrollEffect.new()
+var scroll_material := SessionScrollEffect.new()
 var selection_material := ShaderMaterial.new()
 var flow_material := ShaderMaterial.new()
 var hover_material := ShaderMaterial.new()
@@ -60,6 +59,12 @@ var dew_age := 0.0
 
 func _ready() -> void:
 	set_process(false)
+	pass
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_DRAG_END:
+		session_row_drag.end_drag()
 	pass
 
 
@@ -96,12 +101,12 @@ func setup() -> void:
 	AgentEvents.events.session_removed.connect(remove_row)
 	AgentEvents.events.session_selected.connect(select_item)
 	AgentEvents.events.session_unread_changed.connect(on_session_unread_changed)
-	AgentEvents.events.session_title_changed.connect(on_session_refresh)
+	AgentEvents.events.session_title_changed.connect(refresh_item.unbind(1))
 	AgentEvents.events.session_select_pressed.connect(on_session_row_pressed)
 	AgentEvents.events.session_delete_pressed.connect(on_session_delete_pressed)
-	AgentEvents.events.agent_start.connect(on_session_refresh)
+	AgentEvents.events.agent_start.connect(on_agent_start)
 	AgentEvents.events.session_stop.connect(on_session_stop)
-	AgentEvents.events.compaction_start.connect(on_compaction_start)
+	AgentEvents.events.compaction_start.connect(refresh_item)
 	AgentEvents.events.compaction_end.connect(on_compaction_end)
 	gdf.events.workspace_changed.connect(on_workspace_changed)
 
@@ -112,6 +117,17 @@ func setup() -> void:
 
 	apply_theme()
 	apply_locale()
+	pass
+
+
+## Keep the selected row and session status marks during a run.
+func show_scenery(enabled: bool) -> void:
+	landscape.visible = enabled
+	pinned_section.rule.visible = enabled
+	chats_section.rule.visible = enabled
+	new_session_button.sky.set_shader_parameter("decorated", enabled)
+	selection_material.set_shader_parameter("decorated", enabled)
+	begin_row_hover()
 	pass
 
 
@@ -237,18 +253,17 @@ func on_glint_moved(progress: float) -> void:
 	pass
 
 
-func on_session_refresh(session_id: int, _arg: Variant = null) -> void:
+func on_agent_start(session_id: int) -> void:
+	if landscape.visible and AgentSetting.get_visual_type() != VisualControl.Type.NONE:
+		show_scenery(false)
 	refresh_item(session_id)
 	pass
 
 
 func on_session_stop(session_id: int, _error_message: String) -> void:
+	if not landscape.visible and not RuntimeManager.has_running_sessions():
+		show_scenery(true)
 	mark_session_finished(session_id, ScreenUtils.window_is_focused())
-	pass
-
-
-func on_compaction_start(session_id: int) -> void:
-	refresh_item(session_id)
 	pass
 
 
@@ -266,7 +281,7 @@ func on_compaction_end(session_id: int, _success: bool) -> void:
 func mark_session_finished(session_id: int, window_focused: bool) -> void:
 	# Publish the result before lowering the running flag so the current
 	# flows straight into the unread bead without passing through idle.
-	set_row_unread(session_id, not (window_focused and AgentSessionManager.is_active(session_id)))
+	AgentSessionManager.set_unread(session_id, not (window_focused and AgentSessionManager.is_active(session_id)))
 	refresh_item(session_id)
 	pass
 
@@ -274,7 +289,7 @@ func mark_session_finished(session_id: int, window_focused: bool) -> void:
 ## The open session was flagged while the window sat in the background — bringing the window back
 ## means the user is looking at it, so the flag clears with the focus.
 func on_window_focus_entered() -> void:
-	set_row_unread(AgentSessionManager.active_session_id, false)
+	AgentSessionManager.set_unread(AgentSessionManager.active_session_id, false)
 	pass
 
 
@@ -310,8 +325,8 @@ func update_landscape() -> void:
 
 func apply_theme() -> void:
 	theme = SessionSidebarTheme.tooltip_theme()
-	add_theme_stylebox_override("panel", StyleBoxCache.empty)
 	var surface := SessionSidebarTheme.surface()
+	add_theme_stylebox_override("panel", StyleBoxHelper.create_style_box_flat(surface))
 	var accent := SessionSidebarTheme.accent()
 	var mineral := SessionSidebarTheme.mineral()
 	landscape_material.set_shader_parameter("surface", surface)
@@ -389,7 +404,7 @@ func select_item(session_id: int, _previous_session_id: int = 0) -> void:
 	# Covers selection changes that no click triggered (e.g. the fallback after a delete).
 	commit_open_rename()
 	refresh_item(session_id)
-	set_row_unread(session_id, false)
+	AgentSessionManager.set_unread(session_id, false)
 	var row: SessionRow = session_rows.get(session_id)
 	if row != selected_row:
 		if selected_row != null:
@@ -401,13 +416,6 @@ func select_item(session_id: int, _previous_session_id: int = 0) -> void:
 			row.set_selected(true)
 	if row != null and row.is_inside_tree():
 		reveal_selected_row(session_id)
-	pass
-
-
-## Rows only render what [AgentSessionManager] holds, so the flag is written there and the row
-## follows through [method on_session_unread_changed].
-func set_row_unread(session_id: int, unread: bool) -> void:
-	AgentSessionManager.set_unread(session_id, unread)
 	pass
 
 

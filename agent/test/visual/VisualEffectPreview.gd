@@ -153,15 +153,13 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 @onready var hint_label: Label = $UiLayer/Scroll/Ui/Intro/Hint
 @onready var status_label: Label = $UiLayer/Scroll/Ui/Run/Status
 @onready var stop_button: Button = $UiLayer/Scroll/Ui/Run/Controls/Stop
-@onready var theme_color_select_node: Button = $UiLayer/Scroll/Ui/Run/Controls/ThemeColorSelect
-@onready var theme_toggle_button: Button = $UiLayer/Scroll/Ui/Run/Controls/ThemeToggle
+@onready var theme_color_select: ThemeColorSelect = $UiLayer/Scroll/Ui/Run/Controls/ThemeColorSelect
+@onready var theme_toggle: ThemeToggle = $UiLayer/Scroll/Ui/Run/Controls/ThemeToggle
 @onready var payload_label: Label = $UiLayer/Scroll/Ui/Run/Payload/PayloadLabel
 @onready var small_payload_button: Button = $UiLayer/Scroll/Ui/Run/Payload/SmallPayload
 @onready var large_payload_button: Button = $UiLayer/Scroll/Ui/Run/Payload/LargePayload
 @onready var effects_label: Label = $UiLayer/Scroll/Ui/Effects/Label
 @onready var effect_groups: VBoxContainer = $UiLayer/Scroll/Ui/Effects/Groups
-var theme_toggle: ThemeToggle = ThemeToggle.new()
-var theme_color_select: ThemeColorSelect = ThemeColorSelect.new()
 
 var demo_generation: int = 0
 var simulate_agent := SimulateAgent.new()
@@ -177,8 +175,8 @@ func _ready() -> void:
 	DisplayScale.apply_ui_scale()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	AgentSessionManager.load_from_disk()
-	theme_color_select.setup(theme_color_select_node)
-	theme_toggle.setup(theme_toggle_button)
+	theme_color_select.setup()
+	theme_toggle.setup()
 	setup_payload_buttons()
 	build_effect_buttons()
 	stop_button.pressed.connect(on_stop_pressed)

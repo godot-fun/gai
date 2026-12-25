@@ -8,6 +8,7 @@ uniform float radius;
 uniform float label_end;
 uniform float action;
 uniform bool hovered;
+uniform bool decorated = true;
 uniform vec4 surface : source_color;
 uniform vec4 accent : source_color;
 uniform vec4 mineral : source_color;
@@ -54,7 +55,7 @@ void fragment() {
 	vec2 straight = 0.5 * rect_size - radius;
 	vec2 q = abs(center) - straight;
 	float depth = radius - length(max(q, 0.0)) - min(max(q.x, q.y), 0.0);
-	float settle = 1.0 - pow(1.0 - arrival, 3.0);
+	float settle = decorated ? 1.0 - pow(1.0 - arrival, 3.0) : 1.0;
 	vec3 tint = mix(accent.rgb, mineral.rgb, smoothstep(0.08, 0.92, UV.x));
 	vec3 gold = night ? vec3(1.0, 0.89, 0.58) : vec3(0.88, 0.47, 0.09);
 	float wash = 0.14 + 0.10 * (1.0 - UV.x) + 0.044 * (1.0 - UV.y);
@@ -72,14 +73,14 @@ void fragment() {
 		gap = min(gap, p.x - action * px);
 	}
 	float free = smoothstep(0.0, 0.85, gap) * (1.0 - smoothstep(1.9, 3.8, p.x));
-	if (free > 0.0) {
+	if (decorated && free > 0.0) {
 		p.y -= 0.21 * (1.0 - settle);
 		color = mix(color, silk(color, p, px, tint, gold), free * settle);
 	}
 	color += (hash(floor(UV * rect_size)) - 0.5) * 0.014;
 
 	// A pair of fronts draws the selection once, then hands off to a slow orbit.
-	if (depth < radius) {
+	if (decorated && depth < radius) {
 		float path = perimeter(center, straight);
 		float head = 18.0 * phase / TAU; // One lap every ten seconds.
 		float tail = beam(path, head);

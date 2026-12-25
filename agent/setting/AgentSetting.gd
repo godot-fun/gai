@@ -81,7 +81,7 @@ static func set_markdown_enabled(enabled: bool) -> void:
 
 # ---------------------------------------------------- Skill prompt ----------------------------------------------------
 
-## [SkillToggle] — keep the generated skill index inside new sessions.
+## Include the generated skill index in new sessions.
 const SKILL_IN_PROMPT_ENABLED_KEY := "agent_skill_in_prompt_enabled"
 
 
@@ -97,7 +97,7 @@ static func set_skill_in_prompt_enabled(enabled: bool) -> void:
 
 # --------------------------------------------------- Memory prompt ----------------------------------------------------
 
-## [MemoryToggle] — keep the generated memory index inside new sessions.
+## Include the generated memory index in new sessions.
 const MEMORY_IN_PROMPT_ENABLED_KEY := "agent_memory_in_prompt_enabled"
 
 
@@ -113,7 +113,7 @@ static func set_memory_in_prompt_enabled(enabled: bool) -> void:
 
 # -------------------------------------------------- AGENTS.md prompt -------------------------------------------------
 
-## [AgentPromptToggle] — keep the project prompt (AGENTS.md) inside new sessions.
+## Include the project prompt (AGENTS.md) in new sessions.
 const AGENT_PROMPT_IN_PROMPT_ENABLED_KEY := "agent_agents_md_in_prompt_enabled"
 
 
@@ -129,7 +129,7 @@ static func set_agent_prompt_in_prompt_enabled(enabled: bool) -> void:
 
 # -------------------------------------------------- System prompt ----------------------------------------------------
 
-## [SystemPromptToggle] — keep the system prompt (SYSTEM.md) inside new sessions.
+## Include the system prompt (SYSTEM.md) in new sessions.
 const SYSTEM_PROMPT_IN_PROMPT_ENABLED_KEY := "agent_system_prompt_in_prompt_enabled"
 
 

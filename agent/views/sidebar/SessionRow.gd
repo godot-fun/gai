@@ -274,11 +274,7 @@ func set_lifted(value: bool) -> void:
 	pass
 
 
-## [constant Node.NOTIFICATION_DRAG_END] reaches every node, not only the dragged one, so the row
-## reports its own end and the drag controller picks the one it is holding.
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_DRAG_END:
-		AgentEvents.events.session_drag_ended.emit(session_id)
 	if pointer_inside and (what == NOTIFICATION_DRAG_BEGIN or what == NOTIFICATION_DRAG_END):
 		refresh_appearance.call_deferred()
 	pass

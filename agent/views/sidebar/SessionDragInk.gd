@@ -1,4 +1,5 @@
-﻿extends ColorRect
+﻿class_name SessionDragInk
+extends ColorRect
 
 ## One temporary layer follows the insertion slot between sections. On drop it
 ## takes the sheet back from Godot's drag preview and lets the ink settle.

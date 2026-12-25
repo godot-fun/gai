@@ -1,7 +1,7 @@
 extends Node
 
 ## Exercise the shared bridge with transient runtimes. No saved sessions or real tool calls.
-const Score := NeuralAurora.AuroraScore
+const Score := preload("res://agent/views/visuals/neural_aurora/AuroraScore.gd")
 const FIRST := -53721
 const SECOND := -53722
 const EDGE_SECONDS := 0.00000001

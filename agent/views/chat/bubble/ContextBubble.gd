@@ -2,8 +2,8 @@ class_name ContextBubble
 extends BubbleContainer
 
 ## Context chat bubble for the system prompt, the skill index, memory, AGENTS.md, and the
-## compaction summary — expand/collapse with Markdown preview. Session / toolbar toggles live in
-## SystemPromptToggle, SkillToggle, MemoryToggle, and AgentPromptToggle.
+## compaction summary — expand/collapse with Markdown preview. [AgentToolbar] controls which
+## sources are included in new sessions.
 
 var markdown_label: MarkdownRichTextLabel
 

@@ -2,13 +2,15 @@ extends Node
 
 ## Replay the actual AgentEvents -> VisualControl bridge with transient
 ## runtimes. No sessions are saved and no model or tool is invoked.
+# Load the bridge before the effect aliases so standalone runs use the app's initialization order.
+var bridge := VisualControl.new()
+
 const Action := Shiba3D.Action
 const Kind := Shiba3D.Edge.Kind
 const Member := Shiba3D.Member
 const FIRST := -31001
 const SECOND := -31002
 const QUEUED := -31003
-var bridge := VisualControl.new()
 var dog: Shiba3D
 var events := AgentEvents.events
 

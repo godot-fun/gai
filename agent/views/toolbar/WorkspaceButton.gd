@@ -1,41 +1,22 @@
 class_name WorkspaceButton
-extends RefCounted
+extends Button
 
-## Toolbar workspace button — shows the agent workspace root and opens the folder picker.
-## A confirmed folder goes through [method Workspace.set_workspace_dir], which announces the
-## switch on [signal gdf.events.workspace_changed].
-
-var button: Button
+## Show the workspace path and open the workspace picker.
 
 
-func setup(p_button: Button) -> void:
-	button = p_button
-	button.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	button.tooltip_text = workspace_tooltip()
-	button.pressed.connect(on_button_pressed)
-	AgentEvents.events.locale_changed.connect(apply_locale)
+func setup() -> void:
+	text = Workspace.get_workspace_dir()
 	gdf.events.workspace_changed.connect(on_workspace_changed)
-	refresh()
+	AgentToolbarButton.bind_theme(apply_theme)
 	pass
 
 
-func apply_locale() -> void:
-	button.tooltip_text = workspace_tooltip()
+func apply_theme() -> void:
+	AgentToolbarButton.style_tool(self, text + "\n" + I18n.t("agent.workspace.choose"))
 	pass
 
 
-func workspace_tooltip() -> String:
-	return "Code Agent Workspace · " + I18n.t("agent.workspace.choose")
-
-
-## Sync the button label and the picker start folder with [method Workspace.get_workspace_dir].
-func refresh() -> void:
-	button.text = Workspace.get_workspace_dir()
-	pass
-
-
-func on_button_pressed() -> void:
+func _pressed() -> void:
 	if RuntimeManager.has_running_sessions() or CompactionManager.has_compacting_sessions():
 		Alert.alert(I18n.t("agent.workspace.running"), Colors.error)
 		return
@@ -43,6 +24,7 @@ func on_button_pressed() -> void:
 	pass
 
 
-func on_workspace_changed(_path: String) -> void:
-	refresh()
+func on_workspace_changed(new_path: String) -> void:
+	text = new_path
+	apply_theme()
 	pass

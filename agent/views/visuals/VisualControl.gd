@@ -328,23 +328,20 @@ func prepare_effect() -> VisualEffect:
 
 func on_session_stop(session_id: int, error_message: String) -> void:
 	ChatEntryCursor.remove_session(session_id)
-	# Keep the global overlay alive while any other session is still running.
 	var effect := current_effect
-	if not RuntimeManager.runtimes.is_empty():
-		if is_instance_valid(effect):
-			effect.on_session_detached(session_id)
+	if not is_instance_valid(effect):
+		return
+	if RuntimeManager.has_running_sessions():
+		effect.on_session_detached(session_id)
 		return
 	var completed_run := run_id
 	finishing = true
-	if is_instance_valid(effect):
-		# The override is a coroutine that plays the completion film and hides the overlay
-		# itself, so fading out here without waiting cuts the film off on its first frame.
-		@warning_ignore("redundant_await")
-		await effect.on_agent_end(session_id, error_message)
-	if completed_run != run_id or not RuntimeManager.runtimes.is_empty():
+	# Some effects play a completion animation before the final fade.
+	@warning_ignore("redundant_await")
+	await effect.on_agent_end(session_id, error_message)
+	if completed_run != run_id or RuntimeManager.has_running_sessions() or not is_instance_valid(effect):
 		return
-	if is_instance_valid(effect):
-		effect.set_visual_visible(false, true)
+	effect.set_visual_visible(false, true)
 	pass
 
 

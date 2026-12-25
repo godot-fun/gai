@@ -113,15 +113,16 @@ func apply_theme() -> void:
 
 
 func show_mode(next: Mode, active_session_id: int) -> void:
-	if next == mode and session_id == active_session_id:
+	var session_changed := session_id != active_session_id
+	if next == mode and not session_changed:
 		return
 	mode = next
-	if mode != Mode.IDLE or session_id != active_session_id:
+	if mode != Mode.IDLE or session_changed:
 		clear_ending()
 	start_pose = pose
 	target_pose = Vector3(float(mode == Mode.READY), float(mode == Mode.RUNNING), float(mode == Mode.STOP))
 	transition = 0.0
-	if session_id != active_session_id:
+	if session_changed:
 		session_id = active_session_id
 		set_flight(1.0)
 		return_at_ms = 0
@@ -415,7 +416,6 @@ func advance(delta: float) -> void:
 
 	if mode == Mode.RUNNING or pose.y > 0.0 or ending != Ending.NONE:
 		advance_pilot(delta)
-	elif transition == 1.0 and flight == 1.0:
-		if hover == float(hovered) and pointer == pointer_target:
-			set_process(false)
+	elif transition == 1.0 and flight == 1.0 and hover == float(hovered) and pointer == pointer_target:
+		set_process(false)
 	pass

@@ -7,9 +7,7 @@ extends RefCounted
 ## cursor, so a drop lands where the row already sits. A drag that ends without a drop puts the row
 ## back where it was picked up.
 
-const DragInk := preload("res://agent/views/sidebar/SessionDragInk.gd")
-
-var ink: DragInk
+var ink: SessionDragInk
 
 var pinned_list: VBoxContainer
 var unpinned_list: VBoxContainer
@@ -27,7 +25,6 @@ func setup(p_pinned_list: VBoxContainer, p_unpinned_list: VBoxContainer, p_backd
 	pinned_list = p_pinned_list
 	unpinned_list = p_unpinned_list
 	backdrop = p_backdrop
-	AgentEvents.events.session_drag_ended.connect(end_drag)
 	pass
 
 
@@ -71,7 +68,7 @@ func begin_drag(row: SessionRow) -> void:
 	origin_index = row.get_index()
 	if is_instance_valid(ink):
 		ink.dismiss()
-	ink = DragInk.new()
+	ink = SessionDragInk.new()
 	ink.attach(row)
 	pass
 
@@ -134,10 +131,9 @@ func commit_drop() -> bool:
 	return true
 
 
-## Cancels the drag in flight and puts the row back where it was picked up. Every row reports the
-## engine's drag end, so a [param session_id] other than the row in flight is ignored.
-func end_drag(session_id: int = 0) -> void:
-	if dragged_row == null or (session_id != 0 and dragged_row.session_id != session_id):
+## A successful drop already cleared the drag. Otherwise restore the original position.
+func end_drag() -> void:
+	if dragged_row == null:
 		return
 	var row := dragged_row
 	clear_drag()

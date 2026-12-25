@@ -325,6 +325,7 @@
     },
     "toolbar": {
       "view_log": "View system log",
+      "workflow": "Workflow",
       "open_workflow": "Open workflow",
       "theme_color": "Theme color",
       "light_theme": "Switch to light theme",

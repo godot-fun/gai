@@ -11,6 +11,7 @@ uniform vec4 base : source_color;
 uniform vec4 mineral : source_color;
 uniform float hover : hint_range(0.0, 1.0) = 0.0;
 uniform bool pressed = false;
+uniform bool decorated = true;
 
 float line_coverage(float d, float px) {
 	return 1.0 - smoothstep(0.0, px, abs(d));
@@ -106,7 +107,7 @@ void fragment() {
 	float reveal = smoothstep(0.0, 0.38, gap * (1.0 + max(0.0, UV.y - 0.66) * 2.0));
 	c = mix(start, c, 0.32 + 0.68 * smoothstep(-0.08, 0.65, gap + 0.43 * (UV.y - 0.5)));
 	c += 0.068 * (0.83 - UV.y);
-	if (x > 0.47 && reveal > 0.0) {
+	if (decorated && x > 0.47 && reveal > 0.0) {
 		// Leave the full label clear of the moving star at the narrowest split.
 		float inset = mix(0.64, 1.0, smoothstep(3.9, 5.0, aspect));
 		vec2 q = vec2((UV.x - 1.0) * aspect + inset, 0.54 - UV.y);
@@ -114,7 +115,7 @@ void fragment() {
 	}
 	// A broad wash travels around the label without crossing its ink.
 	float edge_light = smoothstep(0.24, 0.50, abs(UV.y - 0.5));
-	float sweep = 0.5 + 0.5 * sin(x * 8.0 + UV.y * 2.1 - phase * 27.0);
+	float sweep = decorated ? 0.5 + 0.5 * sin(x * 8.0 + UV.y * 2.1 - phase * 27.0) : 0.0;
 	c = mix(c, mineral.rgb, edge_light * (1.0 - reveal) * sweep * (0.16 + 0.085 * hover));
 	c += (hash(floor(UV * rect_size)) - 0.5) * 0.024;
 	float rim = smoothstep(-1.4, -0.33, d);

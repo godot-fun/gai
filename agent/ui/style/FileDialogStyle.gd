@@ -227,7 +227,7 @@ static func style_item_list(list: ItemList) -> void:
 		panel = panel.get_parent()
 	if panel is Control:
 		list.add_theme_font_size_override("font_size", Typography.title_large)
-		list.fixed_icon_size = Vector2i(ControlSize.icon_md, ControlSize.icon_md)
+		list.fixed_icon_size = Vector2i(ControlSize.icon_lg, ControlSize.icon_lg)
 		# FileDialog pins the column to 128px, which clipped the enlarged captions.
 		(panel as Control).custom_minimum_size.x = maxf((panel as Control).custom_minimum_size.x, float(Typography.title_large * 9))
 	list.add_theme_color_override("font_hovered_selected_color", ThemeColor.title_color)

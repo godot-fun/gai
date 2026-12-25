@@ -1,0 +1,191 @@
+﻿[gd_scene format=3]
+
+[ext_resource type="Script" uid="uid://c8p5bvonulwvk" path="res://agent/views/toolbar/AgentToolbar.gd" id="1_toolbar"]
+[ext_resource type="Script" uid="uid://dscl8u8714bfa" path="res://agent/views/toolbar/ToolbarSky.gd" id="2_sky"]
+[ext_resource type="Script" uid="uid://rw3c7wale3mo" path="res://agent/views/toolbar/WorkspaceButton.gd" id="3_workspace"]
+[ext_resource type="Script" uid="uid://cxfg8la36rpge" path="res://agent/views/toolbar/EditorButton.gd" id="4_editor"]
+[ext_resource type="Script" uid="uid://cnq6bytexkr3" path="res://agent/views/toolbar/BrowserButton.gd" id="5_browser"]
+[ext_resource type="Script" uid="uid://cjvmjps1f0d2p" path="res://agent/views/toolbar/VisualsButton.gd" id="6_visuals"]
+[ext_resource type="Script" path="res://agent/views/toolbar/PromptToggle.gd" id="7_prompt"]
+[ext_resource type="Script" uid="uid://dj1m7fasqp6xm" path="res://agent/views/toolbar/ThemeColorSelect.gd" id="8_color"]
+[ext_resource type="Script" uid="uid://c4k8m2themebtn1" path="res://agent/views/toolbar/ThemeToggle.gd" id="9_theme"]
+
+[node name="Toolbar" type="PanelContainer"]
+script = ExtResource("1_toolbar")
+
+[node name="Sky" type="ColorRect" parent="."]
+layout_mode = 2
+mouse_filter = 2
+script = ExtResource("2_sky")
+
+[node name="Strip" type="ScrollContainer" parent="."]
+layout_mode = 2
+horizontal_scroll_mode = 3
+vertical_scroll_mode = 0
+
+[node name="ToolbarRow" type="HBoxContainer" parent="Strip"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="Identity" type="HBoxContainer" parent="Strip/ToolbarRow"]
+layout_mode = 2
+
+[node name="Logo" type="Label" parent="Strip/ToolbarRow/Identity"]
+layout_mode = 2
+text = "GAI"
+vertical_alignment = 1
+
+[node name="Divider" type="ColorRect" parent="Strip/ToolbarRow/Identity"]
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+
+[node name="WorkspaceButton" type="Button" parent="Strip/ToolbarRow/Identity"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+focus_mode = 0
+mouse_default_cursor_shape = 2
+clip_text = true
+text_overrun_behavior = 3
+script = ExtResource("3_workspace")
+
+[node name="Actions" type="HBoxContainer" parent="Strip/ToolbarRow"]
+layout_mode = 2
+
+[node name="EditorButtonWrap" type="HBoxContainer" parent="Strip/ToolbarRow/Actions"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_constants/separation = 0
+script = ExtResource("4_editor")
+
+[node name="EditorButton" type="Button" parent="Strip/ToolbarRow/Actions/EditorButtonWrap"]
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+mouse_default_cursor_shape = 2
+
+[node name="EditorSelectButton" type="Button" parent="Strip/ToolbarRow/Actions/EditorButtonWrap"]
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+mouse_default_cursor_shape = 2
+
+[node name="PopupMenu" type="PopupMenu" parent="Strip/ToolbarRow/Actions/EditorButtonWrap/EditorSelectButton"]
+
+[node name="WorkflowButton" type="Button" parent="Strip/ToolbarRow/Actions"]
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+mouse_default_cursor_shape = 2
+
+[node name="NoteButton" type="Button" parent="Strip/ToolbarRow/Actions"]
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+mouse_default_cursor_shape = 2
+
+[node name="BrowserButton" type="Button" parent="Strip/ToolbarRow/Actions"]
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+mouse_default_cursor_shape = 2
+toggle_mode = true
+script = ExtResource("5_browser")
+
+[node name="SearchButton" type="Button" parent="Strip/ToolbarRow/Actions"]
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+mouse_default_cursor_shape = 2
+
+[node name="ToolbarSpacer" type="Control" parent="Strip/ToolbarRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 1
+
+[node name="Context" type="PanelContainer" parent="Strip/ToolbarRow"]
+layout_mode = 2
+size_flags_vertical = 4
+
+[node name="Toggles" type="HBoxContainer" parent="Strip/ToolbarRow/Context"]
+layout_mode = 2
+
+[node name="MemoryToggleButton" type="Button" parent="Strip/ToolbarRow/Context/Toggles"]
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+mouse_default_cursor_shape = 2
+toggle_mode = true
+text = "ME"
+script = ExtResource("7_prompt")
+prompt = "memory"
+
+[node name="SkillToggleButton" type="Button" parent="Strip/ToolbarRow/Context/Toggles"]
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+mouse_default_cursor_shape = 2
+toggle_mode = true
+text = "SK"
+script = ExtResource("7_prompt")
+prompt = "skills"
+
+[node name="AgentPromptToggleButton" type="Button" parent="Strip/ToolbarRow/Context/Toggles"]
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+mouse_default_cursor_shape = 2
+toggle_mode = true
+text = "AG"
+script = ExtResource("7_prompt")
+prompt = "agents"
+
+[node name="SystemPromptToggleButton" type="Button" parent="Strip/ToolbarRow/Context/Toggles"]
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+mouse_default_cursor_shape = 2
+toggle_mode = true
+text = "SY"
+script = ExtResource("7_prompt")
+prompt = "system"
+
+[node name="Utilities" type="HBoxContainer" parent="Strip/ToolbarRow"]
+layout_mode = 2
+
+[node name="LogButton" type="Button" parent="Strip/ToolbarRow/Utilities"]
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+mouse_default_cursor_shape = 2
+
+[node name="VisualsButton" type="Button" parent="Strip/ToolbarRow/Utilities"]
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+mouse_default_cursor_shape = 2
+script = ExtResource("6_visuals")
+
+[node name="PopupMenu" type="PopupMenu" parent="Strip/ToolbarRow/Utilities/VisualsButton"]
+
+[node name="ThemeColorSelect" type="Button" parent="Strip/ToolbarRow/Utilities"]
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+mouse_default_cursor_shape = 2
+script = ExtResource("8_color")
+
+[node name="ThemeToggleButton" type="Button" parent="Strip/ToolbarRow/Utilities"]
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+mouse_default_cursor_shape = 2
+script = ExtResource("9_theme")
+
+[node name="SettingButton" type="Button" parent="Strip/ToolbarRow/Utilities"]
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+mouse_default_cursor_shape = 2

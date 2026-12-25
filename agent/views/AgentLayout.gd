@@ -3,7 +3,7 @@ extends Object
 
 ## Shared structural dimensions for the Code Agent interface.
 
-## Top toolbar row height, applied by Agent.apply_layout().
+## Shared top row height for the agent and workspace editor.
 const TOOLBAR_HEIGHT := 48
 const SIDEBAR_DEFAULT_WIDTH := 320
 const SIDEBAR_MIN_WIDTH := 260

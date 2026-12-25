@@ -49,7 +49,7 @@ func engine_drag_end_puts_the_row_back_test() -> void:
 	drag.begin_drag(rows[1])
 	drag.place_at_cursor(list, 10000.0)
 	assert(rows[1].get_index() == 2)
-	rows[1].notification(Node.NOTIFICATION_DRAG_END)
+	rig["host"].notification(Node.NOTIFICATION_DRAG_END)
 	assert(drag.dragged_row == null)
 	assert(rows[1].modulate.a == 1.0)
 	assert(list.get_child(1) == rows[1])
@@ -111,7 +111,7 @@ func drag_across_sections_follows_the_cursor_test() -> void:
 	drag.begin_drag(row_before)
 	drag.place_at_cursor(pinned, 100.0)
 	assert(row_before.get_parent() == pinned)
-	AgentEvents.events.session_drag_ended.emit(row_before.session_id)
+	rig["host"].notification(Node.NOTIFICATION_DRAG_END)
 	assert(row_before.get_parent() == unpinned)
 	assert(not AgentSessionManager.is_pinned(row_before.session_id))
 	await cleanup(rig)
@@ -171,35 +171,22 @@ func build_rig(tag: String) -> Dictionary:
 	var rig := {
 		"saved_dir": AgentSessionScope.resolved_dir,
 		"saved_indexes": AgentSessionManager.session_indexes,
-		"session_rows": {} as Dictionary[int, SessionRow],
 	}
 	AgentSessionScope.resolved_dir = "user://drag_" + tag
 	DirAccess.make_dir_recursive_absolute(AgentSessionScope.resolved_dir)
 	AgentSessionManager.session_indexes = AgentSessionIndexes.new()
 
-	var host := Control.new()
+	var host: AgentSessionSidebar = preload("res://agent/views/sidebar/AgentSessionSidebar.tscn").instantiate()
 	host.size = tree.root.size
 	tree.root.add_child(host)
+	host.setup()
 	rig["host"] = host
 
-	var pinned := VBoxContainer.new()
-	var unpinned := VBoxContainer.new()
-	host.add_child(pinned)
-	host.add_child(unpinned)
-	rig["pinned_list"] = pinned
-	rig["unpinned_list"] = unpinned
-
-	var drag := SessionRowDrag.new()
-	drag.setup(pinned, unpinned, host)
-	rig["drag"] = drag
-
-	var pinned_row := append_row(pinned, rig, 10)
-	drag.bind_row(pinned_row)
-	rig["pinned_row"] = pinned_row
-
-	var rows: Array[SessionRow] = [append_row(unpinned, rig, 11), append_row(unpinned, rig, 12), append_row(unpinned, rig, 13)]
-	for row: SessionRow in rows:
-		drag.bind_row(row)
+	rig["pinned_list"] = host.pinned_section.rows
+	rig["unpinned_list"] = host.chats_section.rows
+	rig["drag"] = host.session_row_drag
+	rig["pinned_row"] = append_row(host, 10, true)
+	var rows: Array[SessionRow] = [append_row(host, 11), append_row(host, 12), append_row(host, 13)]
 	rig["rows"] = rows
 
 	# Laid-out rows carry the rects the cursor boundary is derived from.
@@ -210,21 +197,16 @@ func build_rig(tag: String) -> Dictionary:
 	return rig
 
 
-func append_row(list: VBoxContainer, rig: Dictionary, session_id: int) -> SessionRow:
-	var row := SessionRow.new()
-	row.build(session_id, "chat %d" % session_id)
-	list.add_child(row)
-	var session_rows: Dictionary[int, SessionRow] = rig["session_rows"]
-	session_rows[session_id] = row
-
+func append_row(host: AgentSessionSidebar, session_id: int, pinned: bool = false) -> SessionRow:
 	var session_index := AgentSessionIndexes.SessionIndex.new()
 	session_index.id = session_id
-	session_index.title = row.title_button.text
-	if list == rig["pinned_list"]:
+	session_index.title = "chat %d" % session_id
+	if pinned:
 		AgentSessionManager.session_indexes.pinned_indexes.append(session_index)
 	else:
 		AgentSessionManager.session_indexes.indexes.append(session_index)
-	return row
+	host.append_row(session_id, session_index.title, pinned)
+	return host.session_rows[session_id]
 
 
 func cleanup(rig: Dictionary) -> void:

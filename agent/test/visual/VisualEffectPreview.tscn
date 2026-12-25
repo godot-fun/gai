@@ -1,7 +1,9 @@
-[gd_scene load_steps=3 format=3 uid="uid://cvisualeffectprev01"]
+[gd_scene load_steps=5 format=3 uid="uid://cvisualeffectprev01"]
 
 [ext_resource type="Script" path="res://agent/test/visual/VisualEffectPreview.gd" id="1_preview"]
 [ext_resource type="Script" path="res://agent/views/visuals/VisualControl.gd" id="2_visual"]
+[ext_resource type="Script" uid="uid://dj1m7fasqp6xm" path="res://agent/views/toolbar/ThemeColorSelect.gd" id="3_color"]
+[ext_resource type="Script" uid="uid://c4k8m2themebtn1" path="res://agent/views/toolbar/ThemeToggle.gd" id="4_theme"]
 
 [node name="VisualEffectPreview" type="Control"]
 layout_mode = 3
@@ -128,10 +130,11 @@ custom_minimum_size = Vector2(28, 28)
 layout_mode = 2
 focus_mode = 0
 mouse_default_cursor_shape = 2
+script = ExtResource("3_color")
 
 [node name="ThemeToggle" type="Button" parent="UiLayer/Scroll/Ui/Run/Controls"]
 layout_mode = 2
-tooltip_text = "Switch theme"
+script = ExtResource("4_theme")
 
 [node name="Language" type="Button" parent="UiLayer/Scroll/Ui/Run/Controls"]
 layout_mode = 2
