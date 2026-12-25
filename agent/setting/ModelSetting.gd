@@ -8,7 +8,7 @@ extends RefCounted
 const DEFAULT_API_URL := "https://api.deepseek.com/chat/completions"
 const DEFAULT_MODEL := "deepseek-flash"
 ## Context window assumed when a profile does not configure one.
-const DEFAULT_CONTEXT_WINDOW := 1_000_000
+const DEFAULT_CONTEXT_WINDOW := 512_000
 const REASONING_EFFORT_LOW := "low"
 const REASONING_EFFORT_HIGH := "high"
 const REASONING_EFFORT_MAX := "max"

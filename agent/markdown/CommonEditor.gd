@@ -31,9 +31,8 @@ var markdown_label: MarkdownRichTextLabel
 var edit_mode_button: Button
 var split_mode_button: Button
 var preview_mode_button: Button
-var mode_button_group: ButtonGroup
+var mode_button_group := ButtonGroup.new()
 var find_bar: PanelContainer
-var find_row: HBoxContainer
 var replace_row: HBoxContainer
 var find_edit: LineEdit
 var replace_edit: LineEdit
@@ -44,8 +43,8 @@ var replace_button: Button
 var replace_all_button: Button
 ## Caret where this find session started. Typing in the query keeps searching from here.
 var find_anchor: Vector2i = Vector2i.ZERO
-var selecting_match: bool = false
-var replacing_matches: bool = false
+## Selecting or replacing a match moves the caret without starting a new search.
+var updating_match := false
 
 var text: String:
 	get:
@@ -152,18 +151,14 @@ func build_layout() -> void:
 	preview_panel.clip_contents = true
 	preview_panel.add_child(markdown_label)
 
-	mode_button_group = ButtonGroup.new()
-	edit_mode_button = make_mode_button(ViewMode.EDIT, Icons.MDI_EDIT)
-	split_mode_button = make_mode_button(ViewMode.SPLIT, Icons.MDI_VERTICAL_SPLIT)
-	preview_mode_button = make_mode_button(ViewMode.PREVIEW, Icons.MDI_VISIBILITY)
+	edit_mode_button = make_mode_button(ViewMode.EDIT)
+	split_mode_button = make_mode_button(ViewMode.SPLIT)
+	preview_mode_button = make_mode_button(ViewMode.PREVIEW)
 	mode_bar = HBoxContainer.new()
 	mode_bar.visible = false
 	mode_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mode_bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	mode_bar.anchor_left = 1.0
-	mode_bar.anchor_top = 0.0
-	mode_bar.anchor_right = 1.0
-	mode_bar.anchor_bottom = 0.0
+	mode_bar.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	mode_bar.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	mode_bar.grow_vertical = Control.GROW_DIRECTION_END
 	mode_bar.add_child(edit_mode_button)
@@ -174,17 +169,19 @@ func build_layout() -> void:
 	pass
 
 
-func make_mode_button(mode: ViewMode, icon_path: String) -> Button:
+func make_icon_button(action: Callable) -> Button:
 	var button := Button.new()
+	button.focus_mode = Control.FOCUS_NONE
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.pressed.connect(action)
+	return button
+
+
+func make_mode_button(mode: ViewMode) -> Button:
+	var button := make_icon_button(set_view_mode.bind(mode))
 	button.toggle_mode = true
 	button.button_group = mode_button_group
-	button.focus_mode = Control.FOCUS_NONE
-	button.text = ""
-	button.expand_icon = false
-	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	button.set_meta("markdown_edit_icon_path", icon_path)
-	button.pressed.connect(func() -> void: set_view_mode(mode))
 	return button
 
 
@@ -263,9 +260,9 @@ func update_preview_insets() -> void:
 
 func style_mode_buttons() -> void:
 	mode_bar.add_theme_constant_override("separation", Margin.ma_1)
-	style_mode_button(edit_mode_button)
-	style_mode_button(split_mode_button)
-	style_mode_button(preview_mode_button)
+	style_icon_button(edit_mode_button, Icons.MDI_EDIT)
+	style_icon_button(split_mode_button, Icons.MDI_VERTICAL_SPLIT)
+	style_icon_button(preview_mode_button, Icons.MDI_VISIBILITY)
 	pass
 
 
@@ -278,7 +275,7 @@ func position_mode_bar() -> void:
 	pass
 
 
-func style_mode_button(button: Button) -> void:
+func style_icon_button(button: Button, icon_path: String) -> void:
 	button.custom_minimum_size = ControlSize.square(ControlSize.sm)
 	button.add_theme_constant_override("icon_max_width", ControlSize.icon_sm)
 	button.add_theme_constant_override("icon_max_height", ControlSize.icon_sm)
@@ -287,10 +284,10 @@ func style_mode_button(button: Button) -> void:
 	var hover := StyleBoxHelper.duplicate_with_bg_color(normal, Color(accent, 0.16))
 	var pressed := StyleBoxHelper.duplicate_with_bg_color(normal, Color(accent, 0.28))
 	ButtonStyle.apply_style(button, normal, hover, pressed)
-	button.add_theme_stylebox_override("disabled", normal.duplicate())
-	var icon_path := str(button.get_meta("markdown_edit_icon_path", ""))
-	var icon_color := ThemeColor.mix_with_theme_color(Colors.primary_text, Weights.w_7) if button.button_pressed else Colors.primary_text
-	button.icon = ImageHelper.tint_svg(icon_path, icon_color)
+	if button.toggle_mode:
+		button.add_theme_stylebox_override("disabled", normal.duplicate())
+	var color := ThemeColor.mix_with_theme_color(Colors.primary_text, Weights.w_7) if button.button_pressed else Colors.primary_text
+	button.icon = IconStyle.tinted(icon_path, color)
 	pass
 
 
@@ -303,15 +300,11 @@ func make_transparent_grabber() -> ImageTexture:
 func set_view_mode(mode: ViewMode) -> void:
 	var changed := view_mode != mode
 	view_mode = mode
-	apply_view_visibility()
 	edit_mode_button.set_pressed_no_signal(mode == ViewMode.EDIT)
 	split_mode_button.set_pressed_no_signal(mode == ViewMode.SPLIT)
 	preview_mode_button.set_pressed_no_signal(mode == ViewMode.PREVIEW)
 	style_mode_buttons()
-	style_preview()
-	refresh_preview()
-	if is_markdown() and mode == ViewMode.SPLIT:
-		reset_split.call_deferred()
+	update_view_layout()
 	focus_editor()
 	if changed:
 		view_mode_changed.emit(mode)
@@ -328,7 +321,7 @@ func focus_editor() -> void:
 
 func on_text_changed() -> void:
 	refresh_preview()
-	if is_instance_valid(find_bar) and find_bar.visible and not replacing_matches:
+	if is_instance_valid(find_bar) and find_bar.visible and not updating_match:
 		update_find_count()
 	text_changed.emit()
 	pass
@@ -397,20 +390,20 @@ func apply_format() -> void:
 	mode_bar.visible = markdown
 	text_edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY if markdown else TextEdit.LINE_WRAPPING_NONE
 	text_edit.gutters_draw_line_numbers = not markdown and not source_path.is_empty()
-	apply_view_visibility()
 	style_text_edit()
-	style_preview()
-	refresh_preview()
-	if markdown and view_mode == ViewMode.SPLIT:
-		reset_split.call_deferred()
+	update_view_layout()
 	position_mode_bar()
 	pass
 
 
-func apply_view_visibility() -> void:
+func update_view_layout() -> void:
 	var markdown := is_markdown()
 	text_edit.visible = not markdown or view_mode != ViewMode.PREVIEW
 	preview_panel.visible = markdown and view_mode != ViewMode.EDIT
+	style_preview()
+	refresh_preview()
+	if markdown and view_mode == ViewMode.SPLIT:
+		reset_split.call_deferred()
 	pass
 
 
@@ -432,18 +425,14 @@ func handle_find_shortcut(event: InputEvent) -> bool:
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:
 		return false
-	if key.keycode == KEY_ESCAPE and not key.ctrl_pressed and not key.alt_pressed and not key.meta_pressed and not key.shift_pressed:
-		if find_bar.visible:
-			close_find()
-			return true
+	if key.alt_pressed or key.shift_pressed:
 		return false
-	if key.alt_pressed or key.shift_pressed or not (key.ctrl_pressed or key.meta_pressed):
-		return false
-	if key.keycode == KEY_F:
-		open_find(false)
+	var command := key.ctrl_pressed or key.meta_pressed
+	if key.keycode == KEY_ESCAPE and not command and find_bar.visible:
+		close_find()
 		return true
-	if key.keycode == KEY_R:
-		open_find(true)
+	if command and key.keycode in [KEY_F, KEY_R]:
+		open_find(key.keycode == KEY_R)
 		return true
 	return false
 
@@ -452,12 +441,6 @@ func build_find_bar() -> void:
 	find_bar = PanelContainer.new()
 	find_bar.visible = false
 	find_bar.mouse_filter = Control.MOUSE_FILTER_STOP
-	find_bar.anchor_left = 0.0
-	find_bar.anchor_top = 0.0
-	find_bar.anchor_right = 0.0
-	find_bar.anchor_bottom = 0.0
-	find_bar.grow_horizontal = Control.GROW_DIRECTION_END
-	find_bar.grow_vertical = Control.GROW_DIRECTION_END
 	content.add_child(find_bar)
 
 	var grid := GridContainer.new()
@@ -468,10 +451,9 @@ func build_find_bar() -> void:
 
 	find_edit = make_find_line_edit()
 	find_edit.text_changed.connect(on_find_query_changed)
-	find_edit.gui_input.connect(on_find_edit_gui_input)
 	grid.add_child(find_edit)
 
-	find_row = HBoxContainer.new()
+	var find_row := HBoxContainer.new()
 	find_row.add_theme_constant_override("separation", Margin.ma_1)
 	find_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	grid.add_child(find_row)
@@ -482,17 +464,14 @@ func build_find_bar() -> void:
 	find_count_label.custom_minimum_size = Vector2(ControlSize.xl, ControlSize.sm)
 	find_row.add_child(find_count_label)
 
-	find_previous_button = make_find_icon_button(Icons.MDI_KEYBOARD_ARROW_UP)
-	find_previous_button.pressed.connect(find_previous)
+	find_previous_button = make_icon_button(find_previous)
 	find_row.add_child(find_previous_button)
 
-	find_next_button = make_find_icon_button(Icons.MDI_KEYBOARD_ARROW_DOWN)
-	find_next_button.pressed.connect(find_next)
+	find_next_button = make_icon_button(find_next)
 	find_row.add_child(find_next_button)
 
 	replace_edit = make_find_line_edit()
 	replace_edit.visible = false
-	replace_edit.gui_input.connect(on_replace_edit_gui_input)
 	grid.add_child(replace_edit)
 
 	replace_row = HBoxContainer.new()
@@ -506,12 +485,10 @@ func build_find_bar() -> void:
 	replace_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	replace_row.add_child(replace_spacer)
 
-	replace_button = make_find_icon_button(Icons.MDI_FIND_REPLACE)
-	replace_button.pressed.connect(replace_current)
+	replace_button = make_icon_button(replace_current)
 	replace_row.add_child(replace_button)
 
-	replace_all_button = make_find_icon_button(Icons.MDI_DONE_ALL)
-	replace_all_button.pressed.connect(replace_all_matches)
+	replace_all_button = make_icon_button(replace_all_matches)
 	replace_row.add_child(replace_all_button)
 	pass
 
@@ -520,53 +497,24 @@ func make_find_line_edit() -> LineEdit:
 	var edit := LineEdit.new()
 	edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	edit.custom_minimum_size = Vector2(ControlSize.image_md, ControlSize.sm)
+	edit.gui_input.connect(on_find_line_input.bind(edit))
 	return edit
-
-
-func make_find_icon_button(icon_path: String) -> Button:
-	var button := Button.new()
-	button.focus_mode = Control.FOCUS_NONE
-	button.text = ""
-	button.expand_icon = false
-	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	button.custom_minimum_size = ControlSize.square(ControlSize.sm)
-	button.add_theme_constant_override("icon_max_width", ControlSize.icon_sm)
-	button.add_theme_constant_override("icon_max_height", ControlSize.icon_sm)
-	button.set_meta("find_icon_path", icon_path)
-	return button
 
 
 func style_find_bar() -> void:
 	var panel := StyleBoxHelper.create_style_box_flat(Colors.surface_container_high, ControlSize.radius_md, Margin.ma_2, Margin.ma_2, Colors.outline_variant, ControlSize.border_xs)
 	find_bar.add_theme_stylebox_override("panel", panel)
-	LineEditStyle.apply(find_edit)
-	LineEditStyle.apply(replace_edit)
-	style_find_line_edit(find_edit)
-	style_find_line_edit(replace_edit)
+	for edit: LineEdit in [find_edit, replace_edit]:
+		LineEditStyle.apply(edit)
+		edit.add_theme_font_override("font", Fonts.regular())
+		edit.add_theme_font_size_override("font_size", Typography.label_large)
 	find_count_label.add_theme_font_override("font", Fonts.regular())
 	find_count_label.add_theme_font_size_override("font_size", Typography.label_medium)
 	find_count_label.add_theme_color_override("font_color", Colors.secondary_text)
-	style_find_icon_button(find_previous_button)
-	style_find_icon_button(find_next_button)
-	style_find_icon_button(replace_button)
-	style_find_icon_button(replace_all_button)
-	pass
-
-
-func style_find_line_edit(edit: LineEdit) -> void:
-	edit.add_theme_font_override("font", Fonts.regular())
-	edit.add_theme_font_size_override("font_size", Typography.label_large)
-	pass
-
-
-func style_find_icon_button(button: Button) -> void:
-	var normal := StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT, ControlSize.radius_sm)
-	var accent := ThemeColor.accent_theme_color()
-	var hover := StyleBoxHelper.duplicate_with_bg_color(normal, Color(accent, 0.16))
-	var pressed := StyleBoxHelper.duplicate_with_bg_color(normal, Color(accent, 0.28))
-	ButtonStyle.apply_style(button, normal, hover, pressed)
-	var icon_path := str(button.get_meta("find_icon_path", ""))
-	button.icon = ImageHelper.tint_svg(icon_path, Colors.primary_text)
+	style_icon_button(find_previous_button, Icons.MDI_KEYBOARD_ARROW_UP)
+	style_icon_button(find_next_button, Icons.MDI_KEYBOARD_ARROW_DOWN)
+	style_icon_button(replace_button, Icons.MDI_FIND_REPLACE)
+	style_icon_button(replace_all_button, Icons.MDI_DONE_ALL)
 	pass
 
 
@@ -592,22 +540,23 @@ func open_find(replace_mode: bool) -> void:
 		# Caret sits at the end of a selection, so anchor on the selection start.
 		if text_edit.has_selection():
 			find_anchor = Vector2i(text_edit.get_selection_from_line(), text_edit.get_selection_from_column())
+			var selected := text_edit.get_selected_text()
+			if not selected.is_empty() and not selected.contains("\n"):
+				find_edit.text = selected
 		else:
 			find_anchor = Vector2i(text_edit.get_caret_line(), text_edit.get_caret_column())
 	find_bar.visible = true
 	set_replace_visible(replace_mode)
-	if opening:
-		seed_query_from_selection()
 	update_replace_buttons()
 	var origin := current_match_origin(find_edit.text)
 	position_find_bar()
 	# Focusing the field clears the editor selection, so restore it afterwards.
 	focus_find_input(replace_mode)
 	if opening:
-		select_nearest_match()
-	elif origin.x >= 0:
-		select_match(origin, find_edit.text.length())
+		select_find_match()
 	else:
+		if origin.x >= 0:
+			select_match(origin, find_edit.text.length())
 		update_find_count()
 	pass
 
@@ -633,16 +582,6 @@ func set_replace_visible(show_replace: bool) -> void:
 	pass
 
 
-func seed_query_from_selection() -> bool:
-	if not text_edit.has_selection():
-		return false
-	var selected := text_edit.get_selected_text()
-	if selected.is_empty() or selected.contains("\n"):
-		return false
-	set_find_query(selected)
-	return true
-
-
 func focus_find_input(replace_mode: bool) -> void:
 	if not is_inside_tree():
 		return
@@ -656,78 +595,48 @@ func focus_find_input(replace_mode: bool) -> void:
 
 func on_find_query_changed(_query: String) -> void:
 	update_replace_buttons()
-	select_nearest_match()
+	select_find_match()
 	pass
 
 
 func on_editor_caret_changed() -> void:
-	if selecting_match or replacing_matches or not is_instance_valid(find_bar) or not find_bar.visible:
+	if updating_match or not is_instance_valid(find_bar) or not find_bar.visible:
 		return
 	find_anchor = Vector2i(text_edit.get_caret_line(), text_edit.get_caret_column())
 	pass
 
 
-func on_find_edit_gui_input(event: InputEvent) -> void:
-	var key := find_line_key(event)
-	if key == null:
+func on_find_line_input(event: InputEvent, edit: LineEdit) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo or key.ctrl_pressed or key.alt_pressed or key.meta_pressed:
 		return
-	if key.keycode == KEY_ESCAPE:
+	if key.keycode == KEY_ESCAPE and not key.shift_pressed:
 		close_find()
+	elif key.keycode not in [KEY_ENTER, KEY_KP_ENTER]:
+		return
+	elif edit == replace_edit:
+		replace_current()
 	elif key.shift_pressed:
 		find_previous()
 	else:
 		find_next()
-	find_edit.accept_event()
+	edit.accept_event()
 	pass
 
 
-func on_replace_edit_gui_input(event: InputEvent) -> void:
-	var key := find_line_key(event)
-	if key == null:
-		return
-	if key.keycode == KEY_ESCAPE:
-		close_find()
-	else:
-		replace_current()
-	replace_edit.accept_event()
-	pass
-
-
-func find_line_key(event: InputEvent) -> InputEventKey:
-	var key := event as InputEventKey
-	if key == null or not key.pressed or key.echo:
-		return null
-	if key.ctrl_pressed or key.alt_pressed or key.meta_pressed:
-		return null
-	if key.keycode == KEY_ESCAPE and not key.shift_pressed:
-		return key
-	if key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER:
-		return key
-	return null
-
-
-## Selects the next match after the current one, wrapping to the first.
 func find_next() -> void:
-	var query := find_edit.text
-	if query.is_empty():
-		clear_find_highlight()
-		return
-	var matches := collect_matches(query)
-	if matches.is_empty():
-		show_find_count(0, 0)
-		return
-	var origin := current_match_origin(query)
-	var index := index_of_match(matches, origin)
-	if index >= 0:
-		index = (index + 1) % matches.size()
-	else:
-		index = nearest_match_index(matches, find_anchor)
-	select_match(matches[index], query.length())
+	select_find_match(1)
 	pass
 
 
-## Selects the previous match, wrapping to the last.
 func find_previous() -> void:
+	select_find_match(-1)
+	pass
+
+
+## A new query starts at the original caret. Navigation steps from the selection
+## when possible. Otherwise include a match exactly at the caret in either direction.
+func select_find_match(step: int = 0) -> void:
 	var query := find_edit.text
 	if query.is_empty():
 		clear_find_highlight()
@@ -736,13 +645,20 @@ func find_previous() -> void:
 	if matches.is_empty():
 		show_find_count(0, 0)
 		return
-	var origin := current_match_origin(query)
-	var index := index_of_match(matches, origin)
+	# The (line, column) pairs are already in Vector2i sort order.
+	var index := matches.find(current_match_origin(query)) if step != 0 else -1
 	if index >= 0:
-		index = (index - 1 + matches.size()) % matches.size()
+		index += step
+	elif step < 0:
+		index = matches.bsearch(find_anchor, false) - 1
 	else:
-		index = match_at_or_before(matches, find_anchor)
+		index = matches.bsearch(find_anchor)
+	index = posmod(index, matches.size())
 	select_match(matches[index], query.length())
+	if find_bar.visible:
+		show_find_count(index + 1, matches.size())
+	else:
+		clear_find_highlight()
 	pass
 
 
@@ -758,11 +674,11 @@ func replace_current() -> void:
 		find_next()
 		return
 	var replacement := replace_edit.text
-	replacing_matches = true
+	updating_match = true
 	text_edit.begin_complex_operation()
 	text_edit.insert_text_at_caret(replacement)
 	text_edit.end_complex_operation()
-	replacing_matches = false
+	updating_match = false
 	find_next()
 	pass
 
@@ -777,39 +693,25 @@ func replace_all_matches() -> void:
 	var matches := collect_matches(query)
 	var replacement := replace_edit.text
 	if not matches.is_empty():
-		replacing_matches = true
+		updating_match = true
 		text_edit.begin_complex_operation()
 		for index in range(matches.size() - 1, -1, -1):
 			var origin := matches[index]
 			text_edit.select(origin.x, origin.y, origin.x, origin.y + query.length())
 			text_edit.insert_text_at_caret(replacement)
 		text_edit.end_complex_operation()
-		replacing_matches = false
+		updating_match = false
 	find_count_label.text = StringUtils.format(I18n.t("markdown.replaced_count"), matches.size())
 	apply_find_highlight(query)
 	position_find_bar()
 	pass
 
 
-func select_nearest_match() -> void:
-	var query := find_edit.text
-	if query.is_empty():
-		clear_find_highlight()
-		return
-	var matches := collect_matches(query)
-	if matches.is_empty():
-		show_find_count(0, 0)
-		return
-	select_match(matches[nearest_match_index(matches, find_anchor)], query.length())
-	pass
-
-
 func select_match(origin: Vector2i, length: int) -> void:
-	selecting_match = true
+	updating_match = true
 	text_edit.select(origin.x, origin.y, origin.x, origin.y + length)
 	text_edit.center_viewport_to_caret()
-	selecting_match = false
-	update_find_count()
+	updating_match = false
 	pass
 
 
@@ -819,9 +721,7 @@ func update_find_count() -> void:
 		clear_find_highlight()
 		return
 	var matches := collect_matches(query)
-	var index := index_of_match(matches, current_match_origin(query))
-	var current := index + 1 if index >= 0 else 0
-	show_find_count(current, matches.size())
+	show_find_count(matches.find(current_match_origin(query)) + 1, matches.size())
 	pass
 
 
@@ -875,34 +775,3 @@ func current_match_origin(query: String) -> Vector2i:
 	if text_edit.get_selected_text() != query:
 		return Vector2i(-1, -1)
 	return Vector2i(text_edit.get_selection_from_line(), text_edit.get_selection_from_column())
-
-
-func index_of_match(matches: Array[Vector2i], origin: Vector2i) -> int:
-	for index in matches.size():
-		if matches[index] == origin:
-			return index
-	return -1
-
-
-func nearest_match_index(matches: Array[Vector2i], anchor: Vector2i) -> int:
-	for index in matches.size():
-		if not is_match_before(matches[index], anchor):
-			return index
-	return 0
-
-
-func match_at_or_before(matches: Array[Vector2i], anchor: Vector2i) -> int:
-	var index := -1
-	for match_index in matches.size():
-		if is_match_before(anchor, matches[match_index]):
-			break
-		index = match_index
-	if index < 0:
-		return matches.size() - 1
-	return index
-
-
-func is_match_before(point: Vector2i, other: Vector2i) -> bool:
-	if point.x != other.x:
-		return point.x < other.x
-	return point.y < other.y

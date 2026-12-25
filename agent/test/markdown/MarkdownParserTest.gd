@@ -649,6 +649,18 @@ func tilde_fence_test() -> void:
 	pass
 
 
+func block_marker_boundaries_test() -> void:
+	# Only a matching, sufficiently long fence with no trailing text closes the block.
+	var body := "~~~\n````\n~~~~ extra\n    ~~~~"
+	var result := MarkdownParser.to_bbcode("   ~~~~text info\r\n" + body + "\n  ~~~~~ \t\n# After")
+	assert(result.code_blocks == [body])
+	assert("[b]After[/b]" in result.bbcode)
+	assert(MarkdownParser.to_bbcode("    ~~~\nplain").code_blocks.is_empty())
+	assert(MarkdownParser.to_bbcode("   > quote").bbcode == MarkdownParser.to_bbcode("> quote").bbcode)
+	assert(MarkdownParser.to_bbcode("    > quote").backgrounds.is_empty())
+	pass
+
+
 func heading_trailing_hashes_test() -> void:
 	var bbcode := MarkdownParser.to_bbcode("# Title ##").bbcode
 	assert(bbcode == MarkdownParser.to_bbcode("# Title").bbcode)

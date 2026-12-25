@@ -34,7 +34,7 @@ func _init() -> void:
 	selection_enabled = true
 	deselect_on_focus_loss_enabled = true
 	gui_input.connect(on_body_gui_input)
-	focus_exited.connect(stop_outside_press_watch)
+	focus_exited.connect(set_process_input.bind(false))
 	meta_hover_started.connect(on_copy_hover.bind(true))
 	meta_hover_ended.connect(on_copy_hover.bind(false))
 	pass
@@ -42,7 +42,7 @@ func _init() -> void:
 
 ## A script `_input` is auto-enabled on ready; only a highlight needs it here.
 func _ready() -> void:
-	stop_outside_press_watch()
+	set_process_input(false)
 	pass
 
 
@@ -212,37 +212,30 @@ func track_image(image: MarkdownParseResult.InlineImage) -> void:
 	pass
 
 
-## Left press inside — RichTextLabel starts (or clears) a highlight from here.
+## RichTextLabel includes table separators and inline padding in selected text.
+## Plain source text must keep all of its original whitespace.
+func on_copy_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_copy"):
+		accept_event()
+		var selected := get_selected_text()
+		ClipboardHelper.copy_text(MarkdownParser.strip_layout_spacing(selected) if bbcode_enabled else selected)
+	pass
+
+
+static func is_left_press(mouse: InputEventMouseButton) -> bool:
+	return mouse != null and mouse.pressed and mouse.button_index == MOUSE_BUTTON_LEFT
+
+
 func on_body_gui_input(event: InputEvent) -> void:
-	if not event is InputEventMouseButton:
-		return
-	var mouse := event as InputEventMouseButton
-	if mouse.pressed and mouse.button_index == MOUSE_BUTTON_LEFT:
-		start_outside_press_watch()
+	if is_left_press(event as InputEventMouseButton):
+		set_process_input(true)
 	pass
 
 
-## Input processing is the watch: outside this window [method _input] is not called at all.
-func start_outside_press_watch() -> void:
-	set_process_input(true)
-	pass
-
-
-func stop_outside_press_watch() -> void:
-	set_process_input(false)
-	pass
-
-
-## Right click opens the copy menu and the wheel only scrolls the chat history — both read the
-## highlight, so a left press outside is the one that clears it.
+## Right click and wheel events leave the highlight available for copying.
 func _input(event: InputEvent) -> void:
-	if not event is InputEventMouseButton:
-		return
 	var mouse := event as InputEventMouseButton
-	if not mouse.pressed or mouse.button_index != MOUSE_BUTTON_LEFT:
-		return
-	if get_global_rect().has_point(mouse.position):
-		return
-	stop_outside_press_watch()
-	deselect()
+	if is_left_press(mouse) and not get_global_rect().has_point(mouse.position):
+		set_process_input(false)
+		deselect()
 	pass

@@ -2,18 +2,17 @@ class_name MarkdownRender
 extends Object
 
 const MAX_REMOTE_IMAGE_BYTES := 20 * FileUtils.BYTES_PER_MB
+const IMAGE_OPEN := "[img]"
+const IMAGE_CLOSE := "[/img]"
 
 
-# ----------------------------------------------------------------------------------------------------------------------
-# Markdown media rendering
-## Appends parsed BBCode and image tags in source order. Local images are inserted
-## immediately; remote images use a keyed placeholder that is replaced after download.
+## Insert icons and media placeholders in source order, then resolve each URL once.
 static func render_markdown_with_images(markdown_label: MarkdownRichTextLabel, result: MarkdownParseResult) -> void:
 	markdown_label.clear()
 	var cursor := 0
 	for image in result.images:
-		var image_start := result.bbcode.find("[img]", cursor)
-		var image_end := result.bbcode.find("[/img]", image_start + 5)
+		var image_start := result.bbcode.find(IMAGE_OPEN, cursor)
+		var image_end := result.bbcode.find(IMAGE_CLOSE, image_start + IMAGE_OPEN.length())
 		if image_start < 0 or image_end < 0:
 			break
 		markdown_label.append_text(result.bbcode.substr(cursor, image_start - cursor))
@@ -27,7 +26,7 @@ static func render_markdown_with_images(markdown_label: MarkdownRichTextLabel, r
 			markdown_label.add_image(image.icon, size, size, Color.WHITE, INLINE_ALIGNMENT_CENTER, region, image.key)
 		else:
 			append_markdown_image(markdown_label, image)
-		cursor = image_end + 6
+		cursor = image_end + IMAGE_CLOSE.length()
 	markdown_label.append_text(result.bbcode.substr(cursor))
 	# Add all occurrences first. A cached texture may resolve synchronously.
 	for image_url: String in markdown_label.image_textures:
@@ -54,38 +53,24 @@ static func append_markdown_image(markdown_label: MarkdownRichTextLabel, image: 
 	pass
 
 
+## Local files and cached downloads use the same loader. Only a cache miss needs
+## a pending flag, since a streaming update may ask for the same URL again.
 static func load_markdown_image(markdown_label: MarkdownRichTextLabel, image_url: String) -> void:
-	if HttpUtils.is_valid_http_url(image_url):
-		var cache_path := CacheManager.get_markdown_remote_image_cache_path(image_url)
-		if FileAccess.file_exists(cache_path):
-			load_image_into_label(markdown_label, image_url, cache_path)
-			return
+	var remote := HttpUtils.is_valid_http_url(image_url)
+	var path := CacheManager.get_markdown_remote_image_cache_path(image_url) if remote else image_url
+	var download := remote and not FileAccess.file_exists(path)
+	var texture: Texture2D
+	if download:
 		if markdown_label.has_meta(image_download_meta_key(image_url)):
 			return
 		set_image_downloading(markdown_label, image_url, true)
-		download_remote_image(markdown_label, image_url, cache_path)
-		return
-	load_image_into_label(markdown_label, image_url, image_url)
-	pass
-
-
-# ----------------------------------------------------------------------------------------------------------------------
-# Image loading and display
-static func load_image_into_label(markdown_label: MarkdownRichTextLabel, image_url: String, path: String) -> void:
-	var texture: Texture2D = await ResourceHelper.async_load(path)
+		texture = await download_remote_image_texture(image_url, path)
+	else:
+		texture = await ResourceHelper.async_load(path)
 	if not is_instance_valid(markdown_label):
 		return
-	update_label_image(markdown_label, image_url, texture)
-	pass
-
-
-# ----------------------------------------------------------------------------------------------------------------------
-# Remote image download and cache
-static func download_remote_image(markdown_label: MarkdownRichTextLabel, image_url: String, cache_path: String) -> void:
-	var texture := await download_remote_image_texture(image_url, cache_path)
-	if not is_instance_valid(markdown_label):
-		return
-	set_image_downloading(markdown_label, image_url, false)
+	if download:
+		set_image_downloading(markdown_label, image_url, false)
 	update_label_image(markdown_label, image_url, texture)
 	pass
 

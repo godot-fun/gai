@@ -246,6 +246,32 @@ func common_editor_find_navigation_test() -> void:
 	pass
 
 
+func common_editor_find_anchor_test() -> void:
+	I18nHelper.init_i18n()
+	var editor := CommonEditor.new()
+	gdf.gdf_node.add_child(editor)
+	editor.set_document("  cat cat\nother\ncat", "md")
+	editor.text_edit.set_caret_column(6)
+	editor.open_find(false)
+	editor.set_find_query("cat")
+	assert(editor.text_edit.get_selection_from_column() == 6)
+	editor.text_edit.deselect()
+	editor.find_previous()
+	assert(editor.text_edit.get_selection_from_column() == 6)
+
+	var enter := InputEventKey.new()
+	enter.pressed = true
+	enter.keycode = KEY_KP_ENTER
+	enter.shift_pressed = true
+	editor.find_edit.gui_input.emit(enter)
+	assert(editor.text_edit.get_selection_from_column() == 2)
+	editor.find_previous()
+	assert(editor.text_edit.get_selection_from_line() == 2)
+	assert(editor.find_count_label.text == StringUtils.format(I18n.t("markdown.find_count"), 3, 3))
+	editor.free()
+	pass
+
+
 func common_editor_replace_test() -> void:
 	I18nHelper.init_i18n()
 	var editor := CommonEditor.new()
@@ -257,8 +283,8 @@ func common_editor_replace_test() -> void:
 	assert(editor.find_edit.get_parent() == editor.replace_edit.get_parent())
 	assert(editor.find_edit.custom_minimum_size.x == ControlSize.image_md)
 	assert(editor.replace_edit.custom_minimum_size.x == ControlSize.image_md)
-	assert(editor.replace_button.get_meta("find_icon_path") == Icons.MDI_FIND_REPLACE)
-	assert(editor.replace_all_button.get_meta("find_icon_path") == Icons.MDI_DONE_ALL)
+	assert(editor.replace_button.icon == IconStyle.tinted(Icons.MDI_FIND_REPLACE, Colors.primary_text))
+	assert(editor.replace_all_button.icon == IconStyle.tinted(Icons.MDI_DONE_ALL, Colors.primary_text))
 	assert(editor.replace_button.text == "")
 	assert(editor.replace_all_button.text == "")
 	editor.set_find_query("cat")

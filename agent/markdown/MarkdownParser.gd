@@ -92,6 +92,12 @@ const PYTHON_SPECIAL_NAMES := [
 const LINK_DEST := r"((?:<[^>]+>|[^()\s]+|\([^)]*\))+)"
 const LINK_TITLE := r"""(?:\s+(?:"[^"]*"|'[^']*'))?"""
 
+# Headings, fences and quotes allow up to three leading spaces. Keep the source
+# line intact for lists and ordinary text, where indentation is significant.
+static var re_heading := compile_regex(r"^ {0,3}(#{1,6})[ \t](.*)$")
+static var re_fence := compile_regex(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+static var re_quote := compile_regex(r"^ {0,3}> ?(.*)$")
+
 # Flanking: marker must touch the word (`*em*`), so `3 * 4 * 5` stays plain.
 static var re_inline_code: RegEx = compile_regex(r"(?<!`)(`+)(?!`)([^\n]+?)(?<!`)\1(?!`)")
 static var re_cjk := compile_regex(r"[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]")
@@ -112,17 +118,17 @@ static var re_cell_tag := compile_regex(r"""\[img[^\]]*\].*?\[/img\]|\[(?!lb\]|r
 static var re_list_prefix: RegEx = compile_regex(r"^([ \t]*)(?:[-*+]|([0-9]+)[.)])[ \t]") # indent, optional number
 
 enum InlineReplacement {
-	INLINE_CODE,
-	HEADING_CODE,
-	TABLE_CODE,
-	HTML_UNDERLINE,
-	IMAGE,
-	LINK,
-	DUNDER_LITERAL,
-	BOLD_ITALIC,
-	BOLD,
-	STRIKE,
-	ITALIC,
+	INLINE_CODE, HEADING_CODE, TABLE_CODE,
+	IMAGE, LINK, DUNDER_LITERAL,
+	HTML_UNDERLINE, BOLD_ITALIC, BOLD, STRIKE, ITALIC,
+}
+
+const INLINE_FORMATS := {
+	InlineReplacement.HTML_UNDERLINE: "[u]%s[/u]",
+	InlineReplacement.BOLD_ITALIC: "[b][i]%s[/i][/b]",
+	InlineReplacement.BOLD: "[b]%s[/b]",
+	InlineReplacement.STRIKE: "[s]%s[/s]",
+	InlineReplacement.ITALIC: "[i]%s[/i]",
 }
 
 
@@ -145,7 +151,7 @@ static func to_bbcode(markdown: String) -> MarkdownParseResult:
 	if StringUtils.is_blank(markdown):
 		return result
 
-	var lines := normalize_newlines(markdown).split(FileUtils.NEWLINE_LF)
+	var lines := FileUtils.normalize_line_endings_to_lf(markdown).split(FileUtils.NEWLINE_LF)
 	var out: PackedStringArray = []
 	var heading_sizes := heading_font_sizes()
 	var last_heading := -2
@@ -153,23 +159,25 @@ static func to_bbcode(markdown: String) -> MarkdownParseResult:
 	var i := 0
 	while i < lines.size():
 		var line: String = lines[i]
-		var heading_level := parse_heading_level(line)
+		var heading := re_heading.search(line)
+		var title_text := strip_closing_atx_hashes(heading.get_string(2).strip_edges()) if heading != null else ""
 		# Size only the newline of a blank source line. Selection keeps both line breaks,
 		# and a fence consumes all its own lines before we get here again.
 		if i > 0:
 			paragraph += 1
 			if StringUtils.is_blank(lines[i - 1]):
-				var gap := MarkdownStyle.blank_line_size(heading_level > 0, last_heading == i - 2)
+				var gap := MarkdownStyle.blank_line_size(not title_text.is_empty(), last_heading == i - 2)
 				out.append("[font_size=%d]\n[/font_size]" % gap)
 			else:
 				out.append(FileUtils.NEWLINE_LF)
 
 		# ```lang / ~~~  …  ``` / ~~~  →  [code]…[/code]
 		# Unclosed fence swallows the rest of the document (same as CommonMark).
-		var fence := parse_code_fence(line)
-		if StringUtils.is_not_empty(fence):
+		var opening := re_fence.search(line)
+		if opening != null:
 			var above := block_gap(lines, i - 1)
-			var language := parse_code_fence_language(line, fence)
+			var fence := opening.get_string(1)
+			var language := opening.get_string(2).strip_edges().get_slice(" ", 0)
 			i += 1
 			var first_line := i
 			while i < lines.size() and not is_closing_fence(lines[i], fence):
@@ -196,24 +204,25 @@ static func to_bbcode(markdown: String) -> MarkdownParseResult:
 			i += 1
 			continue
 
-		# # Title
-		if heading_level > 0:
+		if not title_text.is_empty():
 			last_heading = i
-			var size := heading_sizes[heading_level - 1]
-			var title := inline_to_bbcode(extract_heading_text(line, heading_level), result, InlineReplacement.HEADING_CODE)
-			var heading := "[font_size=%d][b]%s[/b][/font_size]" % [size, title]
+			var size := heading_sizes[heading.get_string(1).length() - 1]
+			var title := inline_to_bbcode(title_text, result, InlineReplacement.HEADING_CODE)
+			var formatted := "[font_size=%d][b]%s[/b][/font_size]" % [size, title]
 			var above := block_gap(lines, i - 1, Margin.ma_4)
-			out.append(result.space_block(heading, paragraph, above, block_gap(lines, i + 1)))
+			out.append(result.space_block(formatted, paragraph, above, block_gap(lines, i + 1)))
 			i += 1
 			continue
 
 		# Consecutive quote lines share one background and rule.
-		if is_blockquote_line(line):
+		var quote_line := re_quote.search(line)
+		if quote_line != null:
 			var above := block_gap(lines, i - 1)
 			var quote_lines: PackedStringArray = []
-			while i < lines.size() and is_blockquote_line(lines[i]):
-				quote_lines.append(strip_blockquote_prefix(lines[i]))
+			while quote_line != null:
+				quote_lines.append(quote_line.get_string(1))
 				i += 1
+				quote_line = re_quote.search(lines[i]) if i < lines.size() else null
 			var quote := format_blockquote_bbcode(quote_lines, result, paragraph)
 			out.append(result.space_block(quote, paragraph, above, block_gap(lines, i)))
 			continue
@@ -250,18 +259,6 @@ static func block_gap(lines: PackedStringArray, neighbor: int, gap: int = Margin
 	return gap if neighbor >= 0 and neighbor < lines.size() and StringUtils.is_not_blank(lines[neighbor]) else 0
 
 
-## CRLF / lone CR → LF so Windows sources do not leave `\r` on markers.
-static func normalize_newlines(text: String) -> String:
-	return text.replace(FileUtils.NEWLINE_CRLF, FileUtils.NEWLINE_LF).replace(FileUtils.NEWLINE_CR, FileUtils.NEWLINE_LF)
-
-
-static func count_leading_spaces(line: String) -> int:
-	var n := 0
-	while n < line.length() and line[n] == " ":
-		n += 1
-	return n
-
-
 # ---------------------------------------------------------------------------
 # Headings
 # ---------------------------------------------------------------------------
@@ -279,91 +276,20 @@ static func heading_font_sizes() -> PackedInt32Array:
 	return sizes
 
 
-## CommonMark ATX: 0–3 leading spaces. 4+ is indented code, not a heading.
-static func atx_content_source(line: String) -> String:
-	var leading := count_leading_spaces(line)
-	if leading == 0 or leading > 3:
-		return line
-	return line.substr(leading)
-
-
-## `# Title` / `## Title` … `###### Title` (space/tab required). `#not-a-heading` → 0.
-static func parse_heading_level(line: String) -> int:
-	var source := atx_content_source(line)
-	if StringUtils.is_empty(source) or source[0] != "#":
-		return 0
-	var level := 0
-	while level < source.length() and level < 6 and source[level] == "#":
-		level += 1
-	if level == 0 or level >= source.length():
-		return 0
-	if source[level] != " " and source[level] != "\t":
-		return 0
-	var content := strip_closing_atx_hashes(source.substr(level).strip_edges())
-	return level if StringUtils.is_not_blank(content) else 0
-
-
-static func extract_heading_text(line: String, level: int) -> String:
-	var source := atx_content_source(line)
-	return strip_closing_atx_hashes(source.substr(level).strip_edges())
-
-
 ## `# Title ##` → `Title`. Closing `#` run is stripped only when a space precedes it.
 static func strip_closing_atx_hashes(content: String) -> String:
-	if StringUtils.is_empty(content):
-		return content
-	var i := content.length() - 1
-	while i >= 0 and content[i] == "#":
-		i -= 1
-	if i >= 0 and i < content.length() - 1 and (content[i] == " " or content[i] == "\t"):
-		return content.substr(0, i).strip_edges()
-	return content
+	var title := content.rstrip("#")
+	return title.strip_edges() if title.ends_with(" ") or title.ends_with("\t") else content
 
 
 # ---------------------------------------------------------------------------
 # Fenced code blocks
 # ---------------------------------------------------------------------------
 
-## Opening fence: ` ``` ` or ` ~~~ ` (run ≥ 3). An info string provides the language title.
-static func parse_code_fence(line: String) -> String:
-	var leading := count_leading_spaces(line)
-	if leading > 3:
-		return StringUtils.EMPTY
-	var rest := line.substr(leading)
-	var fence_char := ""
-	if rest.begins_with("`"):
-		fence_char = "`"
-	elif rest.begins_with("~"):
-		fence_char = "~"
-	else:
-		return StringUtils.EMPTY
-	var n := 0
-	while n < rest.length() and rest[n] == fence_char:
-		n += 1
-	if n < 3:
-		return StringUtils.EMPTY
-	return rest.substr(0, n)
-
-
-static func parse_code_fence_language(line: String, fence: String) -> String:
-	var rest := line.substr(count_leading_spaces(line) + fence.length()).strip_edges()
-	if StringUtils.is_empty(rest):
-		return StringUtils.EMPTY
-	return rest.split(" ", false, 1)[0]
-
-
-## Closer: same character as [param fence], no info string, length ≥ opening run.
+## A closer repeats the opening marker (or more of it) without a language or other text.
 static func is_closing_fence(line: String, fence: String) -> bool:
-	var leading := count_leading_spaces(line)
-	if leading > 3:
-		return false
-	var rest := line.substr(leading).strip_edges(false, true)
-	if rest.length() < fence.length():
-		return false
-	for index in rest.length():
-		if rest[index] != fence[0]:
-			return false
-	return true
+	var closing := re_fence.search(line)
+	return closing != null and closing.get_string(1).begins_with(fence) and closing.get_string(2).strip_edges().is_empty()
 
 
 ## Put the language and copy links above the already escaped and formatted code.
@@ -468,12 +394,13 @@ static func wrap_code(code: String) -> String:
 ## Keep real spaces for selection. A wide pane uses their natural width. In a narrow
 ## pane the gutter yields to 48 columns of code, without adding height when spaces wrap.
 static func keep_code_indent(line: String) -> String:
-	var indent := count_leading_spaces(line)
-	if indent == 0 or indent == line.length():
+	var content := line.lstrip(" ")
+	var indent := line.length() - content.length()
+	if indent == 0 or content.is_empty():
 		return line
 	var height := ceili(Fonts.code().get_height(Typography.body_medium))
 	var gutter := "[font top_spacing=-%d bottom_spacing=-%d]%s[/font]" % [height, height, NBSP.repeat(indent)]
-	return "[table=2][cell shrink=true expand=%d]%s[/cell][cell shrink=false expand=48]%s[/cell][/table]" % [indent, gutter, line.substr(indent)]
+	return "[table=2][cell shrink=true expand=%d]%s[/cell][cell shrink=false expand=48]%s[/cell][/table]" % [indent, gutter, content]
 
 
 ## Expand tabs for consistent indentation. Keep ordinary spaces as wrap opportunities.
@@ -488,19 +415,10 @@ static func escape_code(code: String) -> String:
 ## Thematic break: `---`, `***`, `___`, or `- - -`. Mixed `-_*-` is not an HR.
 static func is_horizontal_rule_line(line: String) -> bool:
 	var trimmed := line.strip_edges()
-	if trimmed.length() < 3:
+	if trimmed.length() < 3 or trimmed[0] not in ["-", "*", "_"]:
 		return false
-	var hr_char := trimmed[0]
-	if hr_char != "-" and hr_char != "*" and hr_char != "_":
-		return false
-	var marker_count := 0
-	for index in trimmed.length():
-		var ch: String = trimmed[index]
-		if ch == hr_char:
-			marker_count += 1
-		elif ch != " ":
-			return false
-	return marker_count >= 3
+	var marks := trimmed.replace(" ", "")
+	return marks.length() >= 3 and marks == marks[0].repeat(marks.length())
 
 
 ## `---` → full-width rule in the table grid color, so rules and table lines match.
@@ -512,24 +430,6 @@ static func format_horizontal_rule_line() -> String:
 # ---------------------------------------------------------------------------
 # Blockquotes and GitHub-style alerts
 # ---------------------------------------------------------------------------
-
-## `>` after 0–3 spaces. Nested `>>` is left as leftover `>` in the quote body.
-static func is_blockquote_line(line: String) -> bool:
-	var leading := count_leading_spaces(line)
-	if leading > 3:
-		return false
-	return line.substr(leading).begins_with(">")
-
-
-static func strip_blockquote_prefix(line: String) -> String:
-	var leading := count_leading_spaces(line)
-	var rest := line.substr(leading) if leading <= 3 else line
-	if rest.begins_with(">"):
-		rest = rest.substr(1)
-		if rest.begins_with(" "):
-			rest = rest.substr(1)
-	return rest
-
 
 ## Keep the marker separate so a wrapped body keeps its left edge.
 static func format_blockquote_bbcode(lines: PackedStringArray, result: MarkdownParseResult, paragraph: int) -> String:
@@ -763,46 +663,27 @@ static func inline_to_bbcode(text: String, result: MarkdownParseResult = null, c
 	return rendered
 
 
-## Converted text with every leftover `[` / `]` escaped, tags still stashed in [param parts].
-## Escaping before [method restore_protected] is what keeps a literal `[b]` in the source
-## from turning into a live tag; tokens hold no brackets, so they survive untouched.
-## Emphasis and link labels go through here too — their bodies land inside [param parts]
-## and are never scanned again, so `**a[0]b**` must be escaped on the way in.
+## Recurse into emphasis and link labels, escaping literal brackets at each level.
+## Only the protected tags survive, so `**a[0]b**` keeps its brackets as text.
 static func inline_body(text: String, parts: Array[String], result: MarkdownParseResult, whole_line: bool = false) -> String:
 	# Short Chinese links and emphasis read as a phrase. Avoid stranding a single
 	# bold, struck or underlined character across a line break.
 	if not whole_line and re_short_label.search(text) != null:
 		return WORD_JOINER.join(text.split(""))
-	return escape_bbcode_literals(apply_inline(text, parts, result))
 
-
-## Order is load-bearing: code, then images (so `![a](u)` is not a link), then
-## links, then `__init__` as literal, then `***` / `**` / `__` / `~~` / `*` / `_`,
-## plus inline HTML `<u>`.
-## Recurse into link labels and emphasis so `**foo *bar* baz**` / `[**b**](url)` work.
-static func apply_inline(text: String, parts: Array[String], result: MarkdownParseResult) -> String:
-	var s := text
-	# <u>html</u> → [u]html[/u]  (CommonMark has no native underline)
-	s = regex_sub(s, re_html_underline, InlineReplacement.HTML_UNDERLINE, parts, result)
-	# ![alt](url "title") → [img]url[/img]
+	# Images precede links, Python special names precede emphasis, and the
+	# longest emphasis markers take priority. Code spans are already protected.
+	var s := regex_sub(text, re_html_underline, InlineReplacement.HTML_UNDERLINE, parts, result)
 	s = regex_sub(s, re_image, InlineReplacement.IMAGE, parts, result)
-	# [label](url "title") → [url href="url" tooltip="url"][color]label[/color][/url]
 	s = regex_sub(s, re_link, InlineReplacement.LINK, parts, result)
-	# `__init__` would otherwise become `[b]init[/b]` (and then `_init_` italic).
 	s = regex_sub(s, re_dunder, InlineReplacement.DUNDER_LITERAL, parts, result)
-	# ***both*** → [b][i]both[/i][/b]
 	s = regex_sub(s, re_bold_italic, InlineReplacement.BOLD_ITALIC, parts, result)
-	# **bold** → [b]bold[/b]
 	s = regex_sub(s, re_bold, InlineReplacement.BOLD, parts, result)
-	# __bold__ → [b]bold[/b]  (not __init__)
 	s = regex_sub(s, re_bold_underscore, InlineReplacement.BOLD, parts, result)
-	# ~~strike~~ → [s]strike[/s]
 	s = regex_sub(s, re_strike, InlineReplacement.STRIKE, parts, result)
-	# *italic* → [i]italic[/i]
 	s = regex_sub(s, re_italic, InlineReplacement.ITALIC, parts, result)
-	# _italic_ → [i]italic[/i]  (not my_var_name)
 	s = regex_sub(s, re_italic_underscore, InlineReplacement.ITALIC, parts, result)
-	return s
+	return escape_bbcode_literals(s)
 
 
 static func replace_inline_match(match: RegExMatch, replacement: InlineReplacement, parts: Array[String], result: MarkdownParseResult) -> String:
@@ -812,59 +693,40 @@ static func replace_inline_match(match: RegExMatch, replacement: InlineReplaceme
 			if code.begins_with(" ") and code.ends_with(" ") and StringUtils.is_not_blank(code):
 				code = code.substr(1, code.length() - 2)
 			return protect(parts, add_code_background(code, replacement))
-		InlineReplacement.HTML_UNDERLINE:
-			return protect(parts, StringUtils.format("[u]{}[/u]", inline_body(match.get_string(1), parts, result)))
-		InlineReplacement.IMAGE:
-			var alt_text := match.get_string(1)
-			var image_url := parse_link_destination(match.get_string(2))
-			if image_url.begins_with(COPY_CODE_PREFIX):
-				return protect(parts, escape_bbcode_literals(alt_text))
-			# Same chip as audio: `![name](clip.mp4)` is a file link, not an inline picture.
-			if VideoHelper.is_video_path(image_url):
-				var video_label := alt_text if StringUtils.is_not_blank(alt_text) else image_url.get_file()
-				var label := get_link_prefix(image_url) + inline_body(video_label, parts, result)
-				var destination := to_bbcode_option(image_url)
-				return protect(parts, StringUtils.format(
-						"[url href=\"{}\" tooltip=\"{}\" underline=hover][color={}]{}[/color][/url]",
-						destination,
-						destination,
-						to_bbcode_color(Colors.info),
-						label
-				))
-			if alt_text.contains(PROTECT_START):
-				alt_text = strip_layout_spacing(visible_text(restore_protected(alt_text, parts)))
-			result.images.append(MarkdownParseResult.InlineImage.new(image_url, alt_text))
-			return protect(parts, StringUtils.format("[img]{}[/img]", escape_bbcode_literals(image_url)))
-		InlineReplacement.LINK:
-			var link_destination := parse_link_destination(match.get_string(2))
-			if link_destination.begins_with(COPY_CODE_PREFIX):
-				return protect(parts, escape_bbcode_literals(match.get_string(1)))
-			var prefix := get_link_prefix(link_destination, match.subject.strip_edges() == match.get_string(0))
-			var label := prefix + inline_body(match.get_string(1), parts, result)
-			var destination := to_bbcode_option(link_destination)
-			return protect(parts, StringUtils.format(
-					"[url href=\"{}\" tooltip=\"{}\" underline=hover][color={}]{}[/color][/url]",
-					destination,
-					destination,
-					to_bbcode_color(Colors.info),
-					label
-			))
+		InlineReplacement.IMAGE, InlineReplacement.LINK:
+			return protect(parts, format_inline_link(match, replacement == InlineReplacement.IMAGE, parts, result))
 		InlineReplacement.DUNDER_LITERAL:
 			var word := match.get_string(0)
 			var qualified := match.get_start() > 0 and match.subject[match.get_start() - 1] == "."
 			var call := match.get_end() < match.subject.length() and match.subject[match.get_end()] == "("
 			# Ordinary words such as `__strong__` must reach the Markdown emphasis pass.
 			return protect(parts, word) if qualified or call or word in PYTHON_SPECIAL_NAMES else word
-		InlineReplacement.BOLD_ITALIC:
-			return protect(parts, StringUtils.format("[b][i]{}[/i][/b]", inline_body(match.get_string(1), parts, result)))
-		InlineReplacement.BOLD:
-			return protect(parts, StringUtils.format("[b]{}[/b]", inline_body(match.get_string(1), parts, result)))
-		InlineReplacement.STRIKE:
-			return protect(parts, StringUtils.format("[s]{}[/s]", inline_body(match.get_string(1), parts, result)))
-		InlineReplacement.ITALIC:
-			return protect(parts, StringUtils.format("[i]{}[/i]", inline_body(match.get_string(1), parts, result)))
-	assert(false, "Unhandled inline replacement: %s" % replacement)
-	return StringUtils.EMPTY
+		_:
+			var body := inline_body(match.get_string(1), parts, result)
+			return protect(parts, INLINE_FORMATS[replacement] % body)
+
+
+## A video written as an image still opens as a file link. Preserve its icon
+## even in prose, and use the file name when the author omitted the label.
+static func format_inline_link(match: RegExMatch, is_image: bool, parts: Array[String], result: MarkdownParseResult) -> String:
+	var label := match.get_string(1)
+	var url := parse_link_destination(match.get_string(2))
+	if url.begins_with(COPY_CODE_PREFIX):
+		return escape_bbcode_literals(label)
+	if is_image and not VideoHelper.is_video_path(url):
+		if label.contains(PROTECT_START):
+			label = strip_layout_spacing(visible_text(restore_protected(label, parts)))
+		result.images.append(MarkdownParseResult.InlineImage.new(url, label))
+		return "[img]%s[/img]" % escape_bbcode_literals(url)
+
+	if is_image and StringUtils.is_blank(label):
+		label = url.get_file()
+	var prefix := get_link_prefix(url, is_image or match.subject.strip_edges() == match.get_string(0))
+	var body := prefix + inline_body(label, parts, result)
+	var destination := to_bbcode_option(url)
+	return '[url href="%s" tooltip="%s" underline=hover][color=%s]%s[/color][/url]' % [
+		destination, destination, to_bbcode_color(Colors.info), body,
+	]
 
 
 # ---------------------------------------------------------------------------
@@ -939,14 +801,11 @@ static func protect(parts: Array[String], bbcode: String) -> String:
 	return "%s%d%s" % [PROTECT_START, index, PROTECT_END]
 
 
-## High → low so token `1` does not replace the prefix of token `10`.
+## An outer span can contain earlier tokens. Restore it before expanding its children.
 static func restore_protected(text: String, parts: Array[String]) -> String:
-	var s := text
-	var index := parts.size() - 1
-	while index >= 0:
-		s = s.replace("%s%d%s" % [PROTECT_START, index, PROTECT_END], parts[index])
-		index -= 1
-	return s
+	for index in range(parts.size() - 1, -1, -1):
+		text = text.replace("%s%d%s" % [PROTECT_START, index, PROTECT_END], parts[index])
+	return text
 
 
 static func regex_sub(text: String, regex: RegEx, replacement: InlineReplacement, parts: Array[String], result: MarkdownParseResult) -> String:

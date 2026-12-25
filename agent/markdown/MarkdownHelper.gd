@@ -3,31 +3,9 @@ extends Object
 
 ## RichTextLabel construction and interaction helpers for rendered Markdown bodies.
 ##
-## TODO
-## ----
-## Transient substring highlight (e.g. chat search jump). Godot 4.8 only exposes
-## [method RichTextLabel.select_all] and [method RichTextLabel.deselect] — no range
-## [code]select(from, to)[/code]. Wait for engine PR godotengine/godot#84715 (proposal
-## godotengine/godot-proposals#5517), then add:
-##
-## - [code]highlight_matching_text(markdown_label: MarkdownRichTextLabel, needle: String) -> void[/code]
-##   Case-insensitive match in [method RichTextLabel.get_parsed_text]; highlight every
-##   non-overlapping occurrence (or first only — pick one). Uses [method apply_selection_theme]
-##   colors via [method RichTextLabel.select] / [method RichTextLabel.deselect] after
-##   a short hold (~2s), not BBCode [bgcolor].
-## - [code]select_parsed_range(markdown_label: MarkdownRichTextLabel, start: int, end: int) -> void[/code]
-##   Map parsed-text indices to engine selection (exact API TBD when #84715 merges).
-## - [code]find_all_match_starts(text: String, needle: String) -> Array[int][/code]
-##   Shared index scan for [method highlight_matching_text].
-##
-## Call site: extend [code]BubbleContainer.flash_highlight(search_needle)[/code] →
-## [code]flash_search_needle(needle)[/code] → [method highlight_matching_text] (from
-## [code]ChatScroll.reveal_entry[/code] when [code]chat_search_result_selected[/code] carries
-## the query).
-
-# ---------------------------------------------------------------------------
-# RichTextLabel body (markdown UI)
-# ---------------------------------------------------------------------------
+## TODO: Support temporary search highlights when RichTextLabel can select a
+## range of parsed text (godotengine/godot#84715, proposal #5517). Pass the
+## query from ChatScroll.reveal_entry through BubbleContainer.flash_highlight.
 
 const TABLE_H_SEPARATION := 0
 const TABLE_V_SEPARATION := 0
@@ -76,11 +54,8 @@ static func apply_selection_theme(markdown_label: MarkdownRichTextLabel) -> void
 
 ## Reapplies the live typography tokens after the user changes the interface scale.
 static func apply_typography(markdown_label: MarkdownRichTextLabel) -> void:
-	markdown_label.add_theme_font_size_override("normal_font_size", Typography.body_large)
-	markdown_label.add_theme_font_size_override("bold_font_size", Typography.body_large)
-	markdown_label.add_theme_font_size_override("italics_font_size", Typography.body_large)
-	markdown_label.add_theme_font_size_override("bold_italics_font_size", Typography.body_large)
-	markdown_label.add_theme_font_size_override("mono_font_size", Typography.body_large)
+	for setting: StringName in [&"normal_font_size", &"bold_font_size", &"italics_font_size", &"bold_italics_font_size", &"mono_font_size"]:
+		markdown_label.add_theme_font_size_override(setting, Typography.body_large)
 	pass
 
 
@@ -115,16 +90,7 @@ static func create_rich_text_label(text_color: Color, raw_text: String, markdown
 	apply_markdown_spacing(markdown_label)
 	markdown_label.add_theme_constant_override("table_h_separation", TABLE_H_SEPARATION)
 	markdown_label.add_theme_constant_override("table_v_separation", TABLE_V_SEPARATION)
-	# RichTextLabel copies what it draws, so a selection carries table separators and
-	# inline-chip thin margins; restore the source characters before copying.
-	markdown_label.gui_input.connect(
-			func(event: InputEvent) -> void:
-				if not event.is_action_pressed("ui_copy"):
-					return
-				markdown_label.accept_event()
-				var selected := markdown_label.get_selected_text()
-				ClipboardHelper.copy_text(MarkdownParser.strip_layout_spacing(selected) if markdown_label.bbcode_enabled else selected)
-	)
+	markdown_label.gui_input.connect(markdown_label.on_copy_input)
 	markdown_label.meta_clicked.connect(handle_meta_clicked.bind(markdown_label))
 	update_rich_text_label_text(markdown_label, raw_text, markdown_enabled)
 	return markdown_label
@@ -176,29 +142,26 @@ static func update_rich_text_label_text(markdown_label: MarkdownRichTextLabel, r
 		markdown_label.pop()
 	pass
 
-## Absolute path of the local file a Markdown link points at, or "" when the destination is not a
-## local path. Accepts absolute paths ([code]res://[/code] / [code]user://[/code] included),
-## [code]file://[/code] URLs, and workspace-relative paths — replies link workspace files without a
-## prefix. A GitHub-style [code]#L671[/code] anchor names a line inside the file, not part of the path.
+
+## A GitHub-style line anchor such as #L671 is separate from the file name.
+static func without_link_anchor(path: String) -> String:
+	var index := path.find("#")
+	return path.left(index) if index > 0 else path
+
+
+## Resolve file URLs, absolute paths and existing workspace-relative paths.
 static func resolve_local_link(destination: String) -> String:
-	var path := destination.strip_edges()
-	var anchor_index := path.find("#")
-	if anchor_index > 0:
-		path = path.substr(0, anchor_index)
+	var path := without_link_anchor(destination.strip_edges())
 	if path.begins_with("file://"):
 		path = path.trim_prefix("file://")
 		# `file:///C:/dir/a.md` keeps the slash before the drive letter.
 		if path.begins_with("/") and path.length() > 3 and path[2] == ":":
 			path = path.substr(1)
-	# Any other scheme (`https://…`) reads as an absolute path to the engine, so it must be
-	# rejected before the local branches below.
+	# Reject other schemes before the engine can treat them as absolute paths.
 	if path.is_empty() or path.contains("://"):
 		return StringUtils.EMPTY
-	# An absolute path — `res://` / `user://` included — is local whatever its state, and
-	# [method FileUtils.normalize_path] globalizes the resource prefixes; the editor reports a
-	# missing file itself. Relative destinations resolve against the workspace root, like every
-	# agent tool path, and only count when they exist, so a bare `example.com/page` link still opens
-	# in the browser.
+	# Let the editor handle missing absolute paths. A missing relative path
+	# could still be a bare web address such as example.com/page.
 	if path.is_absolute_path():
 		return FileUtils.normalize_path(path)
 	var workspace_path := Workspace.resolve_workspace_path(path)
@@ -228,9 +191,7 @@ static func async_search_link_file(destination: String, markdown_body: MarkdownR
 	var local_path := resolve_local_link(path)
 	if path.is_absolute_path() or path.contains("://"):
 		return local_path
-	var anchor_index := path.find("#")
-	if anchor_index > 0:
-		path = path.substr(0, anchor_index)
+	path = without_link_anchor(path)
 	var file_name := path.get_file()
 	if file_name.is_empty() or file_name.get_extension().is_empty():
 		return local_path
@@ -276,15 +237,9 @@ static func handle_meta_clicked(meta: Variant, markdown_body: MarkdownRichTextLa
 	if lower.begins_with("javascript:") or lower.begins_with("data:"):
 		Log.info("blocked unsafe link:[{}]", url)
 		return
-	if HttpUtils.is_valid_http_url(url):
-		var http_error := OS.shell_open(url)
-		if http_error != OK:
-			Log.error("open link failed url:[{}] err:[{}]", url, http_error)
-		return
-	# An existing local path wins over the `https://` guess below: replies link workspace files
-	# relative to the workspace root, and that guess sent them to the browser. A bare name from a
-	# subfolder is found by searching the workspace and comparing candidates with this very body.
-	var local_path := await async_search_link_file(url, markdown_body)
+	# Resolve workspace files before treating a bare domain as a web address.
+	var is_http := HttpUtils.is_valid_http_url(lower)
+	var local_path := "" if is_http else await async_search_link_file(url, markdown_body)
 	if StringUtils.is_not_blank(local_path):
 		# A folder has nothing to show in the editor, so the OS file manager takes it.
 		if DirAccess.dir_exists_absolute(local_path):
@@ -297,7 +252,7 @@ static func handle_meta_clicked(meta: Variant, markdown_body: MarkdownRichTextLa
 			return
 		await EditorDiscovery.async_open_file(local_path)
 		return
-	if not lower.begins_with("http://") and not lower.begins_with("https://") and not lower.begins_with("mailto:"):
+	if not is_http and not lower.begins_with("mailto:"):
 		if url.begins_with("//"):
 			url = "https:" + url
 		elif url.contains(".") and not url.contains(" "):
