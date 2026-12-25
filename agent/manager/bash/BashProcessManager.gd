@@ -3,6 +3,7 @@ extends RefCounted
 
 const MAX_BUFFERED_OUTPUT_BYTES: int = FileUtils.BYTES_PER_KB * 128
 const FINISH_TIMEOUT: int = TimeUtils.MILLIS_PER_MINUTE * 5
+const WAIT_TIMEOUT: int = TimeUtils.MILLIS_PER_MINUTE * 8
 
 ## Loopback and wildcard hosts stay direct so local servers remain reachable inside bash commands.
 const NO_PROXY_HOSTS: String = "localhost,127.0.0.1,::1,0.0.0.0"
@@ -92,12 +93,14 @@ static func async_poll(process_id: String, wait_millis: int = TimeUtils.MILLIS_P
 	return consume_result(process_id)
 
 
-## Waits until the process exits, however long that takes. The wait loop runs on the main loop so the
+## Waits until the process exits or [param timeout_millis] passes; a timeout leaves the process running,
+## so one that never exits cannot hold the agent run forever. The wait loop runs on the main loop so the
 ## UI stays responsive. A process started by this run is killed when the scope cancels; one started by
 ## an earlier run has no kill hook on the current scope, so the loop also leaves on cancellation — the
 ## process keeps running and a later poll still sees its output.
-static func async_wait(process_id: String, cancel_scope: CancelScope) -> BashProcessResult:
-	while is_running(process_id) and not cancel_scope.cancelled:
+static func async_wait(process_id: String, cancel_scope: CancelScope, timeout_millis: int = WAIT_TIMEOUT) -> BashProcessResult:
+	var deadline := Time.get_ticks_msec() + timeout_millis
+	while is_running(process_id) and not cancel_scope.cancelled and Time.get_ticks_msec() < deadline:
 		await Engine.get_main_loop().process_frame
 	return consume_result(process_id)
 

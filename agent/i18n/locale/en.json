@@ -473,7 +473,8 @@
     "reasoning_effort": {
       "low": "Low",
       "high": "Medium",
-      "max": "High"
+      "max": "High",
+      "goal": "Persistent ∞"
     },
     "input": {
       "placeholder": "Ask gai Code Agent to read, edit, or run commands…  (Enter to send, Shift+Enter for newline, / for skills, @ for files, or drag files and folders in)",

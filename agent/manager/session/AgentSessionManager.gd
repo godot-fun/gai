@@ -409,8 +409,7 @@ static func message_index_for_chat_entry(session: AgentSession, entry_idx: int) 
 	var seen_users := 0
 	for i in range(session.messages.size()):
 		var msg: ChatMessage = session.messages[i]
-		# Compaction summaries are user-role history without a user entry, so they never take a slot.
-		if msg.role != ChatMessage.ROLE_USER or CompactionPrompt.is_compaction_message(msg):
+		if not ChatHelper.is_user_turn(msg):
 			continue
 		if seen_users == user_slot:
 			return i

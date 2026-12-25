@@ -12,8 +12,10 @@ const DEFAULT_CONTEXT_WINDOW := 512_000
 const REASONING_EFFORT_LOW := "low"
 const REASONING_EFFORT_HIGH := "high"
 const REASONING_EFFORT_MAX := "max"
+## Persistent mode (see [GoalManager]). The API does not know it and gets "high" instead. The run ends when the model calls update_goal.
+const REASONING_EFFORT_GOAL := "goal"
 const DEFAULT_REASONING_EFFORT := REASONING_EFFORT_LOW
-const REASONING_EFFORTS: Array[String] = [REASONING_EFFORT_LOW, REASONING_EFFORT_HIGH, REASONING_EFFORT_MAX]
+const REASONING_EFFORTS: Array[String] = [REASONING_EFFORT_LOW, REASONING_EFFORT_HIGH, REASONING_EFFORT_MAX, REASONING_EFFORT_GOAL]
 ## File name inside the synced cloud folder, so models and credentials follow the user.
 const CONFIG_FILE_PATH := "model.dat"
 
@@ -102,6 +104,11 @@ static func context_window_text(tokens: int) -> String:
 
 static func get_reasoning_effort() -> String:
 	return config.reasoning_effort
+
+
+## Effort sent to the API. Persistent mode is stored as "goal" and runs as "high".
+static func get_api_reasoning_effort(reasoning_effort: String) -> String:
+	return REASONING_EFFORT_HIGH if reasoning_effort == REASONING_EFFORT_GOAL else reasoning_effort
 
 
 # ----------------------------------------------------------------------------------------------------------------------

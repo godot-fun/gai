@@ -58,7 +58,7 @@ static func request_stop(session_id: int) -> void:
 	pass
 
 
-static func should_stop(session_id: int) -> bool:
+static func is_stop_requested(session_id: int) -> bool:
 	var runtime := get_runtime(session_id)
 	return runtime == null or runtime.stop_requested
 
@@ -112,6 +112,7 @@ static func try_run_next_message(session_id: int) -> void:
 	if StringUtils.is_not_blank(checkpoint):
 		details[ChatEntry.DETAIL_CHECKPOINT] = checkpoint
 	AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_USER, ChatEntry.TITLE_USER, queued, details)
+	AgentEvents.events.before_agent_start.emit(session_id, queued)
 	AgentSessionManager.persist_session(session_id)
 	await run_agent(session)
 	pass
@@ -132,7 +133,7 @@ static func run_agent(session: AgentSession) -> void:
 	ChatHelper.sanitize(session.messages)
 	var runtime := get_or_create_runtime(session.id)
 	var ai_client := ModelSetting.get_client(session.model)
-	ai_client.reasoning_effort = session.reasoning_effort
+	ai_client.reasoning_effort = ModelSetting.get_api_reasoning_effort(session.reasoning_effort)
 	ai_client.cancel_scope = runtime.cancel_scope
 	await AgentLoop.run(session, ai_client)
 	pass
@@ -154,18 +155,20 @@ static func on_agent_end(session_id: int, error_message: String) -> void:
 	if session == null:
 		remove_runtime(session_id)
 		return
-	var has_session_index := AgentSessionManager.has_index(session_id)
-	# Capture before removing the runtime; a missing runtime is treated as stopped.
-	var should_continue_queue := has_session_index and not should_stop(session_id) and StringUtils.is_blank(error_message)
 	if StringUtils.is_not_blank(error_message):
 		AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_ERROR, ChatEntry.TITLE_ERROR, error_message)
 	await GitDiffManager.async_append_git_diff(session_id, get_latest_user_checkpoint(session))
 	AgentSessionManager.persist_session(session_id)
 
+	# Read after the diff, since the stop button still works meanwhile; a missing runtime is treated as stop requested.
+	var stop_requested := is_stop_requested(session_id)
 	remove_runtime(session_id)
 	AgentEvents.events.session_stop.emit(session_id, error_message)
-	if should_continue_queue:
+	if stop_requested:
+		return
+	if AgentSessionManager.has_index(session_id) and StringUtils.is_blank(error_message):
 		try_run_next_message.call_deferred(session_id)
+	AgentEvents.events.after_agent_end.emit(session_id, error_message)
 	pass
 
 

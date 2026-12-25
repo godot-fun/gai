@@ -87,6 +87,14 @@ static func profile_context_window_round_trip_test() -> void:
 	pass
 
 
+static func api_reasoning_effort_maps_goal_to_high_test() -> void:
+	assert(ModelSetting.get_api_reasoning_effort(ModelSetting.REASONING_EFFORT_GOAL) == ModelSetting.REASONING_EFFORT_HIGH)
+	assert(ModelSetting.get_api_reasoning_effort(ModelSetting.REASONING_EFFORT_LOW) == ModelSetting.REASONING_EFFORT_LOW)
+	assert(ModelSetting.get_api_reasoning_effort(ModelSetting.REASONING_EFFORT_HIGH) == ModelSetting.REASONING_EFFORT_HIGH)
+	assert(ModelSetting.get_api_reasoning_effort(ModelSetting.REASONING_EFFORT_MAX) == ModelSetting.REASONING_EFFORT_MAX)
+	pass
+
+
 static func context_window_text_test() -> void:
 	assert(ModelSetting.context_window_text(32_000) == "32K")
 	assert(ModelSetting.context_window_text(256_000) == "256K")

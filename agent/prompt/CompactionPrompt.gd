@@ -61,15 +61,7 @@ static func build_summary_context(summary: String) -> String:
 
 ## Returns whether [param message] is a user-role compaction message with a complete wrapper.
 static func is_compaction_message(message: ChatMessage) -> bool:
-	return StringUtils.is_not_blank(extract_summary(get_message_text(message)))
-
-
-static func get_message_text(message: ChatMessage) -> String:
-	if message is UserChatMessage:
-		var user := message as UserChatMessage
-		if user.parts.size() == 1 and user.parts[0] is UserTextPart:
-			return (user.parts[0] as UserTextPart).text
-	return StringUtils.EMPTY
+	return message is UserChatMessage and StringUtils.is_not_blank(extract_summary((message as UserChatMessage).plain_text()))
 
 
 ## Recognize complete wrappers from both new and previously saved conversations.

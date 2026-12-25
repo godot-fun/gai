@@ -72,7 +72,7 @@ static func find_compaction_boundary(session: AgentSession) -> int:
 		tokens += AgentSession.estimate_message_tokens(message)
 		if budget <= 0 or tokens > budget:
 			break
-		if message is UserChatMessage and not CompactionPrompt.is_compaction_message(message):
+		if ChatHelper.is_user_turn(message):
 			keep_start = index
 		elif message is AssistantChatMessage:
 			partial_start = index
@@ -196,7 +196,7 @@ static func find_kept_chat_entry_start(entries: Array[ChatEntry], messages: Arra
 	var rounds := 0
 	for index in range(keep_start, messages.size()):
 		var message: ChatMessage = messages[index]
-		if message is UserChatMessage and not CompactionPrompt.is_compaction_message(message):
+		if ChatHelper.is_user_turn(message):
 			rounds += 1
 	var start := entries.size()
 	var seen := 0
@@ -250,7 +250,7 @@ static func collect_compaction_messages(messages: Array[ChatMessage]) -> String:
 	var build := StringBuilder.new()
 	for message: ChatMessage in messages:
 		if message is UserChatMessage:
-			var summary := CompactionPrompt.extract_summary(CompactionPrompt.get_message_text(message))
+			var summary := CompactionPrompt.extract_summary((message as UserChatMessage).plain_text())
 			if StringUtils.is_not_blank(summary):
 				build.append("[Previous Summary]: " + summary)
 				continue

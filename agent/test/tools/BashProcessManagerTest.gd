@@ -170,6 +170,16 @@ static func wait_leaves_on_cancel_and_keeps_process_alive_test() -> void:
 	pass
 
 
+static func wait_times_out_and_keeps_process_alive_test() -> void:
+	assert(BashProcessManager.WAIT_TIMEOUT == TimeUtils.MILLIS_PER_MINUTE * 8)
+	var process_id := BashProcessManager.start("sleep 10")
+	var result := await BashProcessManager.async_wait(process_id, CancelScope.new(), 100)
+	assert(result.status == BashProcessResult.STATUS_RUNNING)
+	assert(BashProcessManager.is_running(process_id))
+	assert(BashProcessManager.kill(process_id))
+	pass
+
+
 static func wait_action_blocks_until_process_exits_test() -> void:
 	var process_id := BashProcessManager.start("sleep 0.3; printf waited")
 	var tool := BashProcessTool.new()

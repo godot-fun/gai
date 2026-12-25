@@ -32,6 +32,12 @@ func chat_message_plain_user_api_shape_test() -> void:
 	pass
 
 
+func user_chat_message_plain_text_test() -> void:
+	assert(ChatMessage.user("hello").plain_text() == "hello")
+	assert(UserChatMessage.with_text_and_data_url("caption", "data:image/png;base64,AAAA").plain_text() == StringUtils.EMPTY)
+	pass
+
+
 func chat_message_user_api_omits_null_parts_test() -> void:
 	var parts: Array[ChatUserPart] = [UserTextPart.new("hello"), null, UserImageUrlPart.new("data:image/png;base64,AAAA")]
 	var content: Array = UserChatMessage.new(parts).to_api_dict()["content"]

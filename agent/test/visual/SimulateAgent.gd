@@ -18,6 +18,7 @@ const TOOL_CATALOG: Array[Dictionary] = [
 	{"name": GlobTool.NAME, "args": {"pattern": "**/*.tscn"}},
 	{"name": ListDirTool.NAME, "args": {"path": "res://agent/views/visuals", "recursive": false}},
 	{"name": DeleteTool.NAME, "args": {"path": "res://agent/tmp_preview.gd"}},
+	{"name": UpdateGoalTool.NAME, "args": {"status": GoalManager.STATUS_COMPLETE}},
 	# These fixtures deliberately pause after tool_execution_start so long-running tool visuals
 	# are visible in both the small and large preview payloads.
 	{"name": ReadImageTool.NAME, "args": {"path": Icons.APP_ICON, "prompt": "Describe this icon briefly."}, "simulated_delay_seconds": LONG_TOOL_WAIT_SECONDS},

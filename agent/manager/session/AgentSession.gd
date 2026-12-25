@@ -6,8 +6,10 @@ extends RefCounted
 var id: int = -1
 ## Model selected for this conversation. New sessions copy the current default model.
 var model: String
-## Reasoning effort selected for this conversation (`low`, `high`, or `max`).
+## Reasoning effort selected for this conversation (one of [constant ModelSetting.REASONING_EFFORTS]).
 var reasoning_effort: String = ModelSetting.DEFAULT_REASONING_EFFORT
+## Persistent-mode goal state (see [GoalManager]).
+var goal: AgentGoal = AgentGoal.new()
 var messages: Array[ChatMessage] = []
 var chat_entries: Array[ChatEntry] = []
 ## Per-session composer text, restored when the user switches back to this chat.
@@ -37,6 +39,7 @@ func deep_clone() -> AgentSession:
 	var cloned := AgentSession.new(id)
 	cloned.model = model
 	cloned.reasoning_effort = reasoning_effort
+	cloned.goal = goal.deep_clone()
 	cloned.messages.resize(messages.size())
 	for index in messages.size():
 		if messages[index] == null:

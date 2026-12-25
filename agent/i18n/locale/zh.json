@@ -473,7 +473,8 @@
     "reasoning_effort": {
       "low": "低",
       "high": "中",
-      "max": "高"
+      "max": "高",
+      "goal": "持续 ∞"
     },
     "input": {
       "placeholder": "让 gai Code Agent 读取、编辑文件或运行命令…（Enter 发送，Shift+Enter 换行，/ 调用技能，@ 引用文件，也可以把文件或文件夹直接拖进来）",

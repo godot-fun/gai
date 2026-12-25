@@ -5,10 +5,9 @@ extends RefCounted
 static func run(session: AgentSession, ai_client: OpenAiClient) -> void:
 	var turn := 0
 	AgentEvents.events.agent_start.emit(session.id)
-	var tool_schemas := AgentToolRegistry.schemas.duplicate()
 	while turn < AgentSetting.get_max_turns():
 		turn += 1
-		if RuntimeManager.should_stop(session.id):
+		if RuntimeManager.is_stop_requested(session.id):
 			AgentEvents.events.agent_end.emit(session.id, "Stop.")
 			return
 		# A long run compacts between turns instead of carrying a full context into the next request.
@@ -16,10 +15,10 @@ static func run(session: AgentSession, ai_client: OpenAiClient) -> void:
 		
 		AgentEvents.events.turn_start.emit(session.id)
 		var on_chunk := func(chunk: String, stream_kind: String) -> void: AgentEvents.events.message_update.emit(session.id, chunk, stream_kind)
-		var completion := await ai_client.async_chat_messages_stream(session.messages, tool_schemas, on_chunk)
+		var completion := await ai_client.async_chat_messages_stream(session.messages, AgentToolRegistry.get_session_schemas(session), on_chunk)
 		AgentEvents.events.message_complete.emit(session.id, completion.usage)
 
-		if RuntimeManager.should_stop(session.id):
+		if RuntimeManager.is_stop_requested(session.id):
 			AgentEvents.events.agent_end.emit(session.id, "Stop..")
 			return
 		if completion.has_error():
@@ -31,13 +30,15 @@ static func run(session: AgentSession, ai_client: OpenAiClient) -> void:
 
 		if tool_calls.is_empty():
 			session.messages.append(ChatMessage.assistant(content, completion.reasoning_content))
+			if GoalManager.try_continue(session, content):
+				continue
 			AgentEvents.events.agent_end.emit(session.id, StringUtils.EMPTY)
 			return
 
 		session.messages.append(ChatMessage.assistant_tool_calls(tool_calls, content, completion.reasoning_content))
 		var deferred_messages: Array[ChatMessage] = []
 		for tool_call: ToolCall in tool_calls:
-			if RuntimeManager.should_stop(session.id):
+			if RuntimeManager.is_stop_requested(session.id):
 				ChatHelper.sanitize(session.messages)
 				AgentEvents.events.agent_end.emit(session.id, "Stop...")
 				return

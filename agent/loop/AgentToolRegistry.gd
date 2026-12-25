@@ -41,6 +41,7 @@ static func reload_tools() -> void:
 	register(GrepTool.new())
 	register(GlobTool.new())
 	register(ListDirTool.new())
+	register(UpdateGoalTool.new())
 
 	# web tools
 	register(WebFetchTool.new())
@@ -69,3 +70,16 @@ static func register(tool: AgentTool) -> void:
 	tools[tool.name] = tool
 	schemas.append(tool.get_schema())
 	pass
+
+
+## Schemas sent for [param session]. update_goal is removed unless persistent mode is on.
+static func get_session_schemas(session: AgentSession) -> Array[ToolDef]:
+	var tool_schemas := schemas.duplicate()
+	if session != null and session.reasoning_effort == ModelSetting.REASONING_EFFORT_GOAL:
+		return tool_schemas
+	for index in tool_schemas.size():
+		var schema: ToolDef = tool_schemas[index]
+		if schema is FunctionToolDef and (schema as FunctionToolDef).function.name == UpdateGoalTool.NAME:
+			tool_schemas.remove_at(index)
+			break
+	return tool_schemas

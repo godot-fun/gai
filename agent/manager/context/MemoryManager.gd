@@ -130,10 +130,10 @@ static func collect_memory_messages(messages: Array[ChatMessage]) -> Array[ChatM
 	var transcript: Array[ChatMessage] = []
 	for message: ChatMessage in messages:
 		# A current summary is the only wrapped user-role message, so a non-blank extraction is the match.
-		var summary := CompactionPrompt.extract_summary(CompactionPrompt.get_message_text(message))
+		var summary := CompactionPrompt.extract_summary((message as UserChatMessage).plain_text()) if message is UserChatMessage else StringUtils.EMPTY
 		if StringUtils.is_not_blank(summary):
 			transcript.append(ChatMessage.user(MemoryPrompt.build_previous_context(summary)))
-		elif message is UserChatMessage:
+		elif ChatHelper.is_user_turn(message):
 			var user := message as UserChatMessage
 			var user_text := StringUtils.EMPTY
 			for part: ChatUserPart in user.parts:

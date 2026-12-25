@@ -12,14 +12,16 @@ extends RefCounted
 ## Pi agent-core event names. Multi-session: agent/turn signals include session_id.
 
 # prompt("...")
-# ├─ agent_start              # whole run begins
-# │   ├─ turn_start           # one LLM round + tools
-# │   │   ├─ message_update   (assistant streaming)
-# │   │   ├─ message_complete (assistant response received)
-# │   │   ├─ tool_execution_start
-# │   │   └─ tool_execution_end
-# │   └─ turn_end
-# └─ agent_end                # whole run ends
+# ├─ before_agent_start       # user message ready, run about to start
+# │   ├─ agent_start          # whole run begins
+# │   │   ├─ turn_start       # one LLM round + tools
+# │   │   │   ├─ message_update   (assistant streaming)
+# │   │   │   ├─ message_complete (assistant response received)
+# │   │   │   ├─ tool_execution_start
+# │   │   │   └─ tool_execution_end
+# │   │   └─ turn_end
+# │   └─ agent_end            # whole run ends
+# └─ after_agent_end          # wrap-up done, session idle
 
 
 static var events := Events.new()
@@ -29,6 +31,12 @@ class Events:
 	# ===========================================================================
 	# AGENT RUNTIME EVENTS — AgentLoop -> manager/UI
 	# ===========================================================================
+
+	# Around the agent lifecycle
+	## A user message is about to run. Not emitted on resume.
+	signal before_agent_start(session_id: int, message: String)
+	## The session is idle again. Not emitted after a manual stop.
+	signal after_agent_end(session_id: int, error_message: String)
 
 	# Agent lifecycle
 	signal agent_start(session_id: int)

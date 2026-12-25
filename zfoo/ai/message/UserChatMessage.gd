@@ -17,6 +17,13 @@ func first_image_data_url() -> String:
 	return StringUtils.EMPTY
 
 
+## Plain text of a text-only user message. Mixed or empty parts return empty.
+func plain_text() -> String:
+	if parts.size() == 1 and parts[0] is UserTextPart:
+		return (parts[0] as UserTextPart).text
+	return StringUtils.EMPTY
+
+
 func to_api_dict() -> Dictionary:
 	if parts.size() == 1 and parts[0] is UserTextPart:
 		return {"role": role, "content": (parts[0] as UserTextPart).text}
