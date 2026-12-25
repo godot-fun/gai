@@ -1,4 +1,4 @@
-﻿[gd_scene format=3]
+[gd_scene format=3]
 
 [ext_resource type="Script" path="res://agent/test/visual/stellar_field/StellarFieldPreview.gd" id="1_preview"]
 [ext_resource type="Script" path="res://agent/views/visuals/stellar_field/StellarField.gd" id="2_effect"]

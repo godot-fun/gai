@@ -1,4 +1,4 @@
-﻿[gd_scene load_steps=2 format=3 uid="uid://digmkubwo5fbx"]
+[gd_scene load_steps=2 format=3 uid="uid://digmkubwo5fbx"]
 
 [ext_resource type="Script" path="res://agent/test/visual/particle_assembly_art/preview/ProjectionGallery.gd" id="1"]
 
