@@ -16,3 +16,36 @@ func copy_button_precedes_revert_test() -> void:
 	await (Engine.get_main_loop() as SceneTree).process_frame
 	bubble.free()
 	pass
+
+
+## Messages and document previews share one renderer, including after a streamed fence closes.
+func message_markdown_stream_test() -> void:
+	var previous := AgentSetting.get_markdown_enabled()
+	AgentSetting.set_markdown_enabled(true)
+	var question := ChatEntry.new(ChatEntry.KIND_USER, ChatEntry.TITLE_USER, "# Example\nShow some code.")
+	var reply := ChatEntry.new(ChatEntry.KIND_AGENT, ChatEntry.TITLE_AGENT, "# Example\n~~~gdscript\npri")
+	var user := UserBubble.new()
+	var agent := AgentBubble.new()
+	user.apply(1, question)
+	agent.apply(1, reply)
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var editor := CommonEditor.new()
+	editor.set_document(question.body, "md")
+	assert(user.markdown_label.text == editor.markdown_label.text)
+	var body := agent.markdown_label
+	assert(body.code_blocks == ["pri"])
+	reply.body += "nt(42)\n~~~"
+	agent.refresh(reply)
+	editor.set_document(reply.body, "md")
+	assert(body.text == editor.markdown_label.text)
+	assert(agent.markdown_label == body and body.code_blocks == ["print(42)"])
+	AgentSetting.set_markdown_enabled(false)
+	agent.refresh(reply)
+	user.refresh(question)
+	assert(body.text == reply.body and not body.code_background.visible)
+	assert(user.markdown_label.text == question.body)
+	AgentSetting.set_markdown_enabled(previous)
+	editor.free()
+	user.free()
+	agent.free()
+	pass

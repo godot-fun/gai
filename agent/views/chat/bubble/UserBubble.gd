@@ -28,10 +28,7 @@ func apply(session_id: int, entry: ChatEntry) -> void:
 	inset_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	inset_panel.set_offsets_preset(Control.PRESET_FULL_RECT)
 	inset_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var panel_color_value := panel_color()
-	var panel_style_key := StringName(StringUtils.format("agent.chat.bubble.panel:{}", panel_color_value.to_html(true)))
-	inset_panel.add_theme_stylebox_override("panel",
-		StyleBoxCache.get_shared(panel_style_key, create_panel_style.bind(panel_color_value)) as StyleBoxFlat)
+	inset_panel.add_theme_stylebox_override("panel", message_panel_style(panel_color()))
 	host.add_child(inset_panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
@@ -123,7 +120,7 @@ func refresh(entry: ChatEntry) -> void:
 static func on_copy_pressed(entry: ChatEntry) -> void:
 	if entry == null or StringUtils.is_blank(entry.body):
 		return
-	MarkdownHelper.copy_to_clipboard(entry.body)
+	OSUtils.copy_to_clipboard(entry.body)
 	Alert.alert(I18n.t("common.copied"), Colors.success)
 	pass
 

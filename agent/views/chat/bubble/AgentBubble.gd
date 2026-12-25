@@ -10,7 +10,7 @@ func panel_color() -> Color:
 
 
 func apply(_session_id: int, entry: ChatEntry) -> void:
-	apply_panel_style(panel_color())
+	add_theme_stylebox_override("panel", message_panel_style(panel_color()))
 
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -61,6 +61,6 @@ func refresh(entry: ChatEntry) -> void:
 static func on_copy_pressed(entry: ChatEntry) -> void:
 	if entry == null or StringUtils.is_blank(entry.body):
 		return
-	MarkdownHelper.copy_to_clipboard(entry.body)
+	OSUtils.copy_to_clipboard(entry.body)
 	Alert.alert(I18n.t("common.copied"), Colors.success)
 	pass

@@ -82,6 +82,16 @@ func apply_panel_style(bg_color: Color) -> void:
 	pass
 
 
+## Give conversation text a little more room at the edges. Tool rows keep their compact panel.
+static func message_panel_style(bg_color: Color) -> StyleBoxFlat:
+	var key := StringName(StringUtils.format("agent.chat.message.panel:{}", bg_color.to_html(true)))
+	return StyleBoxCache.get_shared(key, func() -> StyleBoxFlat:
+		var style := create_panel_style(bg_color)
+		StyleBoxHelper.apply_margin(style, Margin.ma_3, Margin.ma_5, Margin.ma_4, Margin.ma_5)
+		return style
+	) as StyleBoxFlat
+
+
 ## Panel that receives the pulse; override when the visible card is not [code]self[/code] (e.g. [UserBubble]).
 func flash_panel() -> PanelContainer:
 	return self
@@ -134,10 +144,8 @@ static func style_header_button(button: Button, bubble_bg: Color, tooltip: Strin
 	button.focus_mode = Control.FOCUS_NONE
 	button.tooltip_text = tooltip
 	button.custom_minimum_size = Vector2(min_width, ControlSize.xs)
-	button.add_theme_font_size_override("font_size", Typography.label_small)
-
-	var theme_color: Color = ThemeColor.accent_theme_color()
-	ButtonStyle.apply_font_colors(button, theme_color, ThemeColor.promote(theme_color, Weights.w_2), ThemeColor.demote(theme_color, Weights.w_2))
+	button.add_theme_font_size_override("font_size", Typography.label_medium)
+	ButtonStyle.apply_font_colors(button, Colors.secondary_text, Colors.primary_text, ThemeColor.title_color)
 
 	var key := StringName("agent.chat.bubble.header:" + bubble_bg.to_html(true))
 	apply_cached_button_style(button, key, create_header_button_style.bind(bubble_bg),
@@ -147,7 +155,7 @@ static func style_header_button(button: Button, bubble_bg: Color, tooltip: Strin
 
 static func create_header_button_style(bubble_bg: Color) -> StyleBoxFlat:
 	return StyleBoxHelper.create_style_box_flat(bubble_bg, ControlSize.radius_sm, Margin.ma_2, Margin.ma_0,
-		ThemeColor.alpha_theme_color(0.45), ControlSize.border_xs)
+		Colors.outline_variant, ControlSize.border_xs)
 
 
 static func create_header_button_hover_style(bubble_bg: Color) -> StyleBoxFlat:

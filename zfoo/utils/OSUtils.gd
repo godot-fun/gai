@@ -239,6 +239,14 @@ static func is_headless() -> bool:
 	return DisplayServer.get_name() == "headless"
 
 
+## Copy nonblank text verbatim, preserving leading and trailing whitespace.
+static func copy_to_clipboard(text: String) -> void:
+	if StringUtils.is_blank(text):
+		return
+	DisplayServer.clipboard_set(text)
+	pass
+
+
 ## This app's data folder outside the app folder itself — `<user data root>/<project name>`, so state
 ## kept there survives moving or reinstalling the app. Named after the project the way `user://` names
 ## it, but anchored to the user profile: `%LOCALAPPDATA%` on Windows (deliberately never `APPDATA`,

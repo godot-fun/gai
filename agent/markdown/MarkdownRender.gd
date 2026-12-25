@@ -2,7 +2,6 @@ class_name MarkdownRender
 extends Object
 
 const MAX_REMOTE_IMAGE_BYTES := 20 * FileUtils.BYTES_PER_MB
-const IMAGE_PLACEHOLDER_TEXTURE: Texture2D = preload(Icons.MDI_BROKEN_IMAGE)
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -12,25 +11,38 @@ const IMAGE_PLACEHOLDER_TEXTURE: Texture2D = preload(Icons.MDI_BROKEN_IMAGE)
 static func render_markdown_with_images(markdown_label: MarkdownRichTextLabel, result: MarkdownParseResult) -> void:
 	markdown_label.clear()
 	var cursor := 0
-	for image_url in result.image_urls:
+	for image in result.images:
 		var image_start := result.bbcode.find("[img]", cursor)
 		var image_end := result.bbcode.find("[/img]", image_start + 5)
 		if image_start < 0 or image_end < 0:
 			break
 		markdown_label.append_text(result.bbcode.substr(cursor, image_start - cursor))
-		append_markdown_image(markdown_label, image_url)
+		append_markdown_image(markdown_label, image)
 		cursor = image_end + 6
 	markdown_label.append_text(result.bbcode.substr(cursor))
+	# Add all occurrences first. A cached texture may resolve synchronously.
+	for image_url: String in markdown_label.image_widths:
+		load_markdown_image(markdown_label, image_url)
 	pass
 
 
-static func append_markdown_image(markdown_label: MarkdownRichTextLabel, image_url: String) -> void:
-	var is_remote := HttpUtils.is_valid_http_url(image_url)
+static func append_markdown_image(markdown_label: MarkdownRichTextLabel, image: MarkdownParseResult.InlineImage) -> void:
+	var index := markdown_label.images.size()
+	var image_url := image.url
+	markdown_label.track_image(image)
 	markdown_label.push_meta(image_url, RichTextLabel.META_UNDERLINE_NEVER)
-	var image_tooltip := image_url if is_remote else FileUtils.normalize_path(image_url)
-	markdown_label.add_image(IMAGE_PLACEHOLDER_TEXTURE, 0, 0, Color.WHITE, INLINE_ALIGNMENT_CENTER, Rect2(), image_url, false, image_tooltip)
+	var image_tooltip := image_url if HttpUtils.is_valid_http_url(image_url) else FileUtils.normalize_path(image_url)
+	if not image.alt_text.is_empty():
+		image_tooltip = image.alt_text + FileUtils.NEWLINE_LF + image_tooltip
+	var placeholder := IconStyle.tinted(Icons.MDI_BROKEN_IMAGE, Colors.secondary_text, ControlSize.icon_lg)
+	markdown_label.add_image(placeholder, 0, 0, Color.WHITE, INLINE_ALIGNMENT_CENTER, Rect2(), index, false,
+			image_tooltip, RichTextLabel.IMAGE_UNIT_PIXEL, RichTextLabel.IMAGE_UNIT_PIXEL, image.alt_text)
 	markdown_label.pop()
-	if is_remote:
+	pass
+
+
+static func load_markdown_image(markdown_label: MarkdownRichTextLabel, image_url: String) -> void:
+	if HttpUtils.is_valid_http_url(image_url):
 		var cache_path := CacheManager.get_markdown_remote_image_cache_path(image_url)
 		if FileAccess.file_exists(cache_path):
 			load_image_into_label(markdown_label, image_url, cache_path)
@@ -67,9 +79,15 @@ static func download_remote_image(markdown_label: MarkdownRichTextLabel, image_u
 
 
 static func update_label_image(markdown_label: MarkdownRichTextLabel, image_url: String, texture: Texture2D) -> void:
+	# A stream delta or an editor change may have replaced the image during the load.
+	if not markdown_label.image_widths.has(image_url):
+		return
+	markdown_label.image_widths[image_url] = texture.get_width()
 	var mask := RichTextLabel.UPDATE_TEXTURE | RichTextLabel.UPDATE_SIZE
-	var width := mini(texture.get_width(), ControlSize.image_lg)
-	markdown_label.update_image(image_url, mask, texture, width, 0)
+	var available := markdown_label.image_area_width()
+	for index in markdown_label.images.size():
+		if markdown_label.images[index].url == image_url:
+			markdown_label.update_image(index, mask, texture, markdown_label.image_width(index, available), 0)
 	pass
 
 

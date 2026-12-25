@@ -123,7 +123,8 @@ static func create_rich_text_label(text_color: Color, raw_text: String, markdown
 				if not event.is_action_pressed("ui_copy"):
 					return
 				markdown_label.accept_event()
-				copy_to_clipboard(markdown_label.get_selected_text())
+				var selected := markdown_label.get_selected_text()
+				OSUtils.copy_to_clipboard(MarkdownParser.strip_layout_spacing(selected) if markdown_label.bbcode_enabled else selected)
 	)
 	markdown_label.meta_clicked.connect(handle_meta_clicked.bind(markdown_label))
 	update_rich_text_label_text(markdown_label, raw_text, markdown_enabled)
@@ -146,27 +147,21 @@ static func create_plain_rich_text_label(text_color: Color) -> MarkdownRichTextL
 	return markdown_label
 
 
-## Put [param text] on the clipboard without markdown's rendering-only spacing.
-static func copy_to_clipboard(text: String) -> void:
-	if StringUtils.is_blank(text):
-		return
-	DisplayServer.clipboard_set(text.replace(MarkdownParser.NBSP, StringUtils.SPACE).replace(MarkdownParser.INLINE_CODE_MARGIN, StringUtils.EMPTY).strip_edges())
-	pass
-
 static func update_rich_text_label_text(markdown_label: MarkdownRichTextLabel, raw_text: String, markdown_enabled: bool) -> void:
 	markdown_label.raw_text = raw_text
+	markdown_label.reset_images()
 	if not markdown_enabled:
-		markdown_label.code_blocks.clear()
+		markdown_label.set_code_blocks(null)
 		if markdown_label.bbcode_enabled:
 			markdown_label.bbcode_enabled = false
 		markdown_label.text = raw_text
 		return
 
 	var result := MarkdownParser.to_bbcode(raw_text)
-	markdown_label.code_blocks = result.code_blocks
+	markdown_label.set_code_blocks(result)
 	# Enabling BBCode reparses the current text. Replace raw Markdown first, as it
 	# may contain literal table tags that RichTextLabel cannot parse safely.
-	var has_images := not result.image_urls.is_empty()
+	var has_images := not result.images.is_empty()
 	markdown_label.text = StringUtils.EMPTY if has_images else result.bbcode
 	if not markdown_label.bbcode_enabled:
 		markdown_label.bbcode_enabled = true

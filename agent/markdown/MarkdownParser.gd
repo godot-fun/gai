@@ -41,17 +41,6 @@ extends Object
 # Constants and patterns
 # ---------------------------------------------------------------------------
 
-# H4 bridges title and body sizes. Keep each step distinct at the active UI scale.
-static func heading_font_sizes() -> PackedInt32Array:
-	return PackedInt32Array([
-		Typography.headline_large,
-		Typography.headline_small,
-		Typography.title_large,
-		(Typography.title_large + Typography.title_medium) / 2,
-		Typography.title_medium,
-		Typography.title_small,
-	])
-
 # Private-use tokens; must not appear in source markdown.
 # ESCAPE_SENTINEL: `[lb]` itself contains `]`, so `[`/`]` cannot be replaced in place.
 const PROTECT_START := "\uE000"
@@ -89,12 +78,25 @@ static var highlighted_fences := LruCacheString.new(16)
 # chip its air; the padding inside the box stays tight. Two of them — one thin space still
 # left the box close to the neighbouring words.
 const INLINE_CODE_MARGIN := "\u2009\u2009"
+## Let a wrapped member access break after the dot, before splitting an identifier.
+const MEMBER_DOT := ".\u200B"
+const WORD_JOINER := "\u2060"
+const SHORT_CODE_LENGTH := 16
+# Bare Python special names seen in prose. A method call or qualified attribute
+# is unambiguous even when it isn't in this list.
+const PYTHON_SPECIAL_NAMES := [
+	"__init__", "__new__", "__del__", "__name__", "__main__", "__file__", "__all__", "__future__",
+	"__class__", "__dict__", "__doc__", "__module__", "__slots__", "__version__", "__package__", "__annotations__",
+	"__call__", "__str__", "__repr__", "__len__", "__iter__", "__next__", "__enter__", "__exit__",
+	"__getitem__", "__setitem__", "__getattr__", "__setattr__", "__eq__", "__hash__", "__bool__",
+]
 # Dest allows one `(...)` nest (Wikipedia). Title is optional `"..."` / `'...'`.
 const LINK_DEST := r"((?:<[^>]+>|[^()\s]+|\([^)]*\))+)"
 const LINK_TITLE := r"""(?:\s+(?:"[^"]*"|'[^']*'))?"""
 
 # Flanking: marker must touch the word (`*em*`), so `3 * 4 * 5` stays plain.
 static var re_inline_code: RegEx = compile_regex(r"(?<!`)(`+)(?!`)([^\n]+?)(?<!`)\1(?!`)")
+static var re_cjk := compile_regex(r"[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]")
 static var re_image: RegEx = compile_regex(r"!\[([^\]]*)\]\(" + LINK_DEST + LINK_TITLE + r"\)") # ![alt](url) → [img]
 static var re_link: RegEx = compile_regex(r"\[([^\]]+)\]\(" + LINK_DEST + LINK_TITLE + r"\)") # [label](url) → [url]
 static var re_dunder: RegEx = compile_regex("(?<![A-Za-z0-9])__[A-Za-z_][A-Za-z0-9_]*__(?![A-Za-z0-9])") # keep __init__
@@ -106,11 +108,13 @@ static var re_italic: RegEx = compile_regex(r"(?<!\*)\*(?!\*|\s)([^\n]+?)(?<!\s|
 static var re_italic_underscore: RegEx = compile_regex(r"(?<![A-Za-z0-9])_(?![\s_])([^_\n]+)(?<![\s_])_(?![A-Za-z0-9])") # _italic_
 static var re_html_underline: RegEx = compile_regex(r"(?i)<u>([^<\n]+)</u>") # <u>html underline</u>
 static var re_table_separator_cell: RegEx = compile_regex(r"^\s*:?-+:?\s*$") # --- / :---:
+static var re_cell_tag := compile_regex(r"""\[img[^\]]*\].*?\[/img\]|\[(?!lb\]|rb\])(?:[^\]"]|"[^"]*")*\]""")
 static var re_list_prefix: RegEx = compile_regex(r"^([ \t]*)(?:[-*+]|([0-9]+)[.)])[ \t]") # indent, optional number
 
 enum InlineReplacement {
 	INLINE_CODE,
 	HEADING_CODE,
+	TABLE_CODE,
 	HTML_UNDERLINE,
 	IMAGE,
 	LINK,
@@ -143,6 +147,9 @@ static func to_bbcode(markdown: String) -> MarkdownParseResult:
 
 	var lines := normalize_newlines(markdown).split(FileUtils.NEWLINE_LF)
 	var out: PackedStringArray = []
+	var heading_sizes := heading_font_sizes()
+	var last_heading := -2
+	var paragraph := 0
 	var i := 0
 	while i < lines.size():
 		var line: String = lines[i]
@@ -150,8 +157,9 @@ static func to_bbcode(markdown: String) -> MarkdownParseResult:
 		# Size only the newline of a blank source line. Selection keeps both line breaks,
 		# and a fence consumes all its own lines before we get here again.
 		if i > 0:
+			paragraph += 1
 			if StringUtils.is_blank(lines[i - 1]):
-				var gap := Margin.ma_2 if heading_level > 0 else Margin.ma_1
+				var gap := MarkdownStyle.blank_line_size(heading_level > 0, last_heading == i - 2)
 				out.append("[font_size=%d]\n[/font_size]" % gap)
 			else:
 				out.append(FileUtils.NEWLINE_LF)
@@ -171,6 +179,7 @@ static func to_bbcode(markdown: String) -> MarkdownParseResult:
 			var body := format_fenced_code(code, language) if closed else wrap_code(code)
 			out.append(format_code_fence_bbcode(body, language, result.code_blocks.size()))
 			result.code_blocks.append(code)
+			result.code_paragraphs.append(paragraph)
 			if closed:
 				i += 1
 			continue
@@ -183,9 +192,19 @@ static func to_bbcode(markdown: String) -> MarkdownParseResult:
 
 		# # Title
 		if heading_level > 0:
-			var size := heading_font_sizes()[heading_level - 1]
-			var title := inline_to_bbcode(extract_heading_text(line, heading_level), result, true)
-			out.append("[font_size=%d][b]%s[/b][/font_size]" % [size, title])
+			last_heading = i
+			var size := heading_sizes[heading_level - 1]
+			var title := inline_to_bbcode(extract_heading_text(line, heading_level), result, InlineReplacement.HEADING_CODE)
+			var heading := "[font_size=%d][b]%s[/b][/font_size]" % [size, title]
+			# Chat replies often omit blank lines. Pad the heading without inserting
+			# extra newlines into the selection or doubling the author's own gaps.
+			var above := i > 0 and StringUtils.is_not_blank(lines[i - 1])
+			var below := i + 1 < lines.size() and StringUtils.is_not_blank(lines[i + 1])
+			if above or below:
+				heading = "[table=1][cell shrink=false expand=1 padding=0,%d,0,%d]%s[/cell][/table]" % [
+					Margin.ma_3 if above else 0, Margin.ma_1 if below else 0, heading,
+				]
+			out.append(heading)
 			i += 1
 			continue
 
@@ -239,6 +258,14 @@ static func count_leading_spaces(line: String) -> int:
 # ---------------------------------------------------------------------------
 # Headings
 # ---------------------------------------------------------------------------
+
+## Space H3 and H4 evenly between the two title sizes at the current UI scale.
+static func heading_font_sizes() -> PackedInt32Array:
+	var large := Typography.title_large
+	var medium := Typography.title_medium
+	return PackedInt32Array([Typography.headline_medium, large, (2 * large + medium) / 3,
+			(large + 2 * medium) / 3, medium, Typography.title_small])
+
 
 ## CommonMark ATX: 0–3 leading spaces. 4+ is indented code, not a heading.
 static func atx_content_source(line: String) -> String:
@@ -329,25 +356,27 @@ static func is_closing_fence(line: String, fence: String) -> bool:
 
 ## Put the language and copy links above the already escaped and formatted code.
 static func format_code_fence_bbcode(body: String, language: String, index: int) -> String:
-	var title_color := to_bbcode_color(Colors.secondary_text.lerp(Colors.primary_text, Weights.w_6))
+	var title_color := to_bbcode_color(Colors.secondary_text.lerp(Colors.primary_text, Weights.w_4))
 	var copy_link := StringUtils.format(
 			"[url href=\"{}{}\" tooltip=\"{}\" underline=never]",
 			COPY_CODE_PREFIX, index, to_bbcode_option(I18n.t("common.copy_code"))
 	)
 	var icon_path := FileIcon.language_icon_path(language)
 	var icon := "</> " if icon_path.is_empty() else format_link_icon(icon_path)
-	var caption := escape_bbcode_literals(language) if not language.is_empty() else "Code"
-	var title := ("[table=2][cell shrink=false expand=1 padding=0,0,%d,0]%s" +
-			"[font_size=%d][color=%s][b]%s %s[/b][/color][/font_size][/url][/cell]" +
-			"[cell shrink=false]%s[color=%s]⧉[/color][/url][/cell][/table]\n") % [
-		Margin.ma_2, copy_link, Typography.label_large, title_color, icon, caption, copy_link, title_color,
+	var caption := escape_bbcode_literals(MarkdownStyle.language_label(language))
+	var copy_icon := "[img=%dx%d color=%s]%s[/img]" % [
+		ControlSize.icon_sm, ControlSize.icon_sm, title_color, Icons.MDI_CONTENT_COPY,
 	]
-	# The newline after the title also supplies the bottom gap through line_separation.
-	return ("[table=1][cell shrink=false expand=1 bg=%s padding=%d,%d,%d,0]%s[/cell]" +
-			"[cell bg=%s padding=%s][font_size=%d]%s[/font_size][/cell][/table]") % [
-		to_bbcode_color(Colors.surface_container_high), Margin.ma_4, Margin.ma_1, Margin.ma_4, title,
-		to_bbcode_color(Colors.surface_container), cell_padding(Margin.ma_4, Margin.ma_3),
-		Typography.body_medium, body,
+	var title := ("[table=2][cell shrink=false expand=1 padding=0,0,%d,0]%s" +
+			"[font_size=%d][color=%s][b]%s%s[/b][/color][/font_size][/url][/cell]" +
+			"[cell shrink=false]%s%s[/url][/cell][/table]\n") % [
+		Margin.ma_2, copy_link, Typography.label_large, title_color, icon, caption, copy_link, copy_icon,
+	]
+	# The label draws one rounded surface behind both rows. A newline keeps the selected code on its own line.
+	return ("[table=1][cell shrink=false expand=1 padding=%d,%d,%d,0]%s[/cell]" +
+			"[cell padding=%d,%d,%d,%d][font_size=%d]%s[/font_size][/cell][/table]") % [
+		Margin.ma_3, Margin.ma_2, Margin.ma_3, title,
+		Margin.ma_3, Margin.ma_1, Margin.ma_3, Margin.ma_3, Typography.body_medium, body,
 	]
 
 
@@ -386,28 +415,48 @@ static func highlight_code_line(line: String, spans: Dictionary, base: Color) ->
 	for start: int in starts:
 		if start > cursor:
 			var text := escape_code(line.substr(cursor, start - cursor))
-			if color != base and color != CodeColors.symbol:
-				var ink := Colors.secondary_text if color == CodeColors.comment else color.lerp(Colors.primary_text, Weights.w_4)
+			if color == CodeColors.symbol:
+				text = text.replace(".", MEMBER_DOT)
+			elif color != base:
+				var ink := MarkdownStyle.syntax_color(color)
 				text = "[color=%s]%s[/color]" % [to_bbcode_color(ink), text]
 			chunks.append(text)
 		if start < line.length():
 			color = spans[start]["color"]
 		cursor = start
-	return StringUtils.EMPTY.join(chunks)
+	return keep_code_indent(StringUtils.EMPTY.join(chunks))
 
 
 ## Inline code uses the same monospace wrapper with a compact themed background.
-static func add_code_background(code: String, in_heading: bool = false) -> String:
+static func add_code_background(code: String, context: InlineReplacement = InlineReplacement.INLINE_CODE) -> String:
+	# CJK breaks between any two characters. Keep short snippets together like English
+	# identifiers. Longer snippets and table cells still wrap freely in narrow panes.
+	if context == InlineReplacement.INLINE_CODE and code.length() <= SHORT_CODE_LENGTH and re_cjk.search(code) != null:
+		code = WORD_JOINER.join(code.split(""))
 	var body := wrap_code(code)
-	if not in_heading:
+	if context == InlineReplacement.INLINE_CODE:
 		body = "[font_size=%d]%s[/font_size]" % [Typography.body_medium, body]
+	var margin := "" if context == InlineReplacement.TABLE_CODE else INLINE_CODE_MARGIN
 	return "%s[bgcolor=%s][color=%s]%s[/color][/bgcolor]%s" % [
-		INLINE_CODE_MARGIN, to_bbcode_color(Colors.surface_container), to_bbcode_color(Colors.teal), body, INLINE_CODE_MARGIN,
+		margin, to_bbcode_color(Colors.surface_container), to_bbcode_color(MarkdownStyle.inline_code_color()), body, margin,
 	]
 
 
 static func wrap_code(code: String) -> String:
-	return "[code]%s[/code]" % escape_code(code)
+	var escaped := escape_code(code)
+	if escaped.begins_with(" ") or escaped.contains("\n "):
+		var lines := escaped.split(FileUtils.NEWLINE_LF)
+		for index in lines.size():
+			lines[index] = keep_code_indent(lines[index])
+		escaped = FileUtils.NEWLINE_LF.join(lines)
+	return "[code]%s[/code]" % escaped
+
+
+## Keep indentation with the first token on narrow screens. Ordinary spaces inside
+## an expression remain wrap opportunities. The copy action uses the original code.
+static func keep_code_indent(line: String) -> String:
+	var indent := count_leading_spaces(line)
+	return NBSP.repeat(indent) + line.substr(indent) if indent > 0 else line
 
 
 ## Expand tabs for consistent indentation. Keep ordinary spaces as wrap opportunities.
@@ -469,31 +518,39 @@ static func strip_blockquote_prefix(line: String) -> String:
 static func format_blockquote_bbcode(lines: PackedStringArray, result: MarkdownParseResult) -> String:
 	var alert := parse_admonition(lines[0])
 	var color: Color = alert.get("color", Colors.outline)
-	var background: Color = alert.get("surface", Color.TRANSPARENT)
-	var padding := Margin.ma_1 if alert.is_empty() else Margin.ma_2
-	var chunks: PackedStringArray = []
+	var background := Color.TRANSPARENT
+	var padding := Margin.ma_1
+	var title := ""
 	if not alert.is_empty():
 		lines.remove_at(0)
+		background = MarkdownStyle.alert_surface(alert.surface)
+		padding = Margin.ma_2
 		var ink := color.lerp(Colors.primary_text, Weights.w_2)
-		chunks.append("[color=%s][b]%s[/b][/color]" % [to_bbcode_color(ink), alert.title])
+		title = "[color=%s][b]%s[/b][/color]" % [to_bbcode_color(ink), alert.title]
+		if not lines.is_empty():
+			var compact := lines.size() == 1 and alert.has("compact")
+			title += "   " if compact else FileUtils.NEWLINE_LF
+	var first_image := result.images.size()
+	var chunks: PackedStringArray = []
 	for line in lines:
 		chunks.append(inline_to_bbcode(line, result))
+	result.inset_images(first_image, ControlSize.border_md + 2 * Margin.ma_3)
 	var body := FileUtils.NEWLINE_LF.join(chunks)
 	if alert.is_empty():
-		body = "[color=%s]%s[/color]" % [to_bbcode_color(Colors.secondary_text), body]
+		body = "[color=%s]%s[/color]" % [to_bbcode_color(MarkdownStyle.quote_color()), body]
 	return ("[table=2][cell bg=%s padding=%d,0,0,0][/cell]" +
-			"[cell shrink=false expand=1 bg=%s padding=%s]%s[/cell][/table]") % [
+			"[cell shrink=false expand=1 bg=%s padding=%s]%s%s[/cell][/table]") % [
 		to_bbcode_color(color), ControlSize.border_md,
-		to_bbcode_color(background), cell_padding(Margin.ma_3, padding), body,
+		to_bbcode_color(background), cell_padding(Margin.ma_3, padding), title, body,
 	]
 
 
 ## Resolve each GitHub-style alert against the active theme.
 static func parse_admonition(line: String) -> Dictionary:
 	match line.strip_edges().to_upper():
-		"[!NOTE]": return {"title": "ⓘ  Note", "color": Colors.info, "surface": Colors.info_surface}
+		"[!NOTE]": return {"title": "ⓘ  Note", "color": Colors.info, "surface": Colors.info_surface, "compact": true}
 		"[!WARNING]": return {"title": "[code]⚠[/code]  Warning", "color": Colors.warning, "surface": Colors.warning_surface}
-		"[!TIP]": return {"title": "✓  Tip", "color": Colors.success, "surface": Colors.success_surface}
+		"[!TIP]": return {"title": "✓  Tip", "color": Colors.success, "surface": Colors.success_surface, "compact": true}
 		"[!IMPORTANT]": return {"title": "✦  Important", "color": Colors.purple, "surface": Colors.purple_surface}
 		"[!CAUTION]": return {"title": "⊗  Caution", "color": Colors.error, "surface": Colors.error_surface}
 		_: return {}
@@ -548,40 +605,72 @@ static func parse_table_cells(line: String) -> PackedStringArray:
 	return cells
 
 
-## Apply each GFM column alignment to the header and the data beneath it.
+## Ignore markup and icon paths, keeping escaped brackets and literals inside code.
+static func visible_text(content: String) -> String:
+	if not content.contains("["):
+		return content
+	return re_cell_tag.sub(content, "", true).replace("[lb]", "[").replace("[rb]", "]")
+
+
+## A long link destination must not change a column's width.
+static func table_cell_width(content: String, font_size: int, is_header: bool) -> float:
+	var font := Fonts.bold() if is_header else Fonts.regular()
+	if content.contains("[code]"):
+		font = Fonts.code()
+	return font.get_string_size(visible_text(content), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+
+
+## Measure and format once in source order so image metadata follows the cells. Native
+## expand ratios then adapt to a splitter drag without reparsing or clearing a selection.
 static func format_table_bbcode(rows: Array[PackedStringArray], alignment: PackedStringArray, result: MarkdownParseResult) -> String:
 	var columns := alignment.size()
+	var font_size := Typography.body_medium
+	var horizontal := Margin.ma_1 + ControlSize.border_xs if columns >= 4 else Margin.ma_2
+	var border := to_bbcode_color(Color(Colors.outline_variant, Weights.w_8))
+	var first_image := result.images.size()
+	var image_columns := PackedInt32Array()
+	var weights := PackedInt32Array()
+	weights.resize(columns)
+	for row_index in rows.size():
+		var row := rows[row_index]
+		for column in columns:
+			row[column] = inline_to_bbcode(row[column], result, InlineReplacement.TABLE_CODE)
+			while first_image + image_columns.size() < result.images.size():
+				image_columns.append(column)
+			# Sublinear weights give a description more room without starving IDs or headings.
+			var width := table_cell_width(row[column], font_size, row_index == 0)
+			weights[column] = maxi(weights[column], clampi(1 + roundi(sqrt(width / font_size)), 2, 5))
+
+	if not image_columns.is_empty():
+		var total := 0
+		for weight in weights:
+			total += weight
+		result.inset_images(first_image, horizontal * 2)
+		for index in image_columns.size():
+			result.images[first_image + index].width_share = float(weights[image_columns[index]]) / total
+
 	var chunks: PackedStringArray = ["[table=%d]" % columns]
-	var border := to_bbcode_color(Color(Colors.outline_variant, Weights.w_9))
-	var stripe := Colors.surface.lerp(Colors.surface_container, Weights.w_7)
-	# Let short columns (IDs, counts) yield room to descriptions.
-	var lengths: Array[int] = []
-	for column in columns:
-		var longest := 0
-		for row in rows:
-			longest = maxi(longest, row[column].length())
-		lengths.append(longest)
-	var widest: int = lengths.max()
 	for row_index in rows.size():
 		var is_header := row_index == 0
-		var row := rows[row_index]
-		var fill := Colors.surface if row_index % 2 else stripe
-		var background := to_bbcode_color(Colors.surface_container if is_header else fill)
-		var padding := cell_padding(Margin.ma_2, Margin.ma_2 if is_header else Margin.ma_1 + ControlSize.border_sm)
-		for column in row.size():
+		var background := to_bbcode_color(MarkdownStyle.table_background(row_index))
+		var padding := cell_padding(horizontal, Margin.ma_2 if is_header else Margin.ma_1 + ControlSize.border_sm)
+		for column in columns:
 			var expand := ""
+			var content := rows[row_index][column]
+			# Images already contribute a space to the selection. A trailing NBSP would
+			# wrap onto a blank line under a picture filling the cell.
+			var separator := "" if content.ends_with("[/img]") else NBSP
 			if is_header:
-				expand = " expand=1" if lengths[column] * 2 < widest else " expand=1 shrink=false"
-			var cell := "[cell border=%s bg=%s padding=%s%s]" % [border, background, padding, expand]
-			var content := inline_to_bbcode(row[column], result)
-			if is_header:
+				expand = " expand=%d shrink=false" % weights[column]
 				content = "[b]%s[/b]" % content
 			# RichTextLabel concatenates selected cells without a separator.
-			content += NBSP
+			content = "[font_size=%d]%s%s[/font_size]" % [font_size, content, separator]
 			var align := alignment[column]
 			if not align.is_empty():
 				content = "[%s]%s[/%s]" % [align, content, align]
-			chunks.append(cell + content + "[/cell]")
+			chunks.append("[cell border=%s bg=%s padding=%s%s]%s[/cell]" % [
+				border, background, padding, expand, content,
+			])
 	chunks.append("[/table]")
 	return "".join(chunks)
 
@@ -610,11 +699,18 @@ static func format_list_line(line: String, result: MarkdownParseResult) -> Strin
 		marker = "🗹"
 		color = Colors.success
 		item = item.substr(4)
-	var inset := Margin.ma_1 + mini(indent, 12) * Margin.ma_2
+	# Right-align one- and two-digit markers in the same gutter. Keep checkboxes and
+	# bullets centred so switching list types leaves the text at the same x coordinate.
+	var width := ceili(Fonts.regular().get_string_size(marker + " ", HORIZONTAL_ALIGNMENT_LEFT, -1, Typography.body_large).x)
+	var extra := maxi(0, Margin.ma_7 - width)
+	var left := extra / 2 if number.is_empty() else maxi(0, extra - Margin.ma_1)
+	var offset := mini(indent, 12) * Margin.ma_2
+	var first_image := result.images.size()
 	var body := inline_to_bbcode(item, result)
+	result.inset_images(first_image, offset + width + extra)
 	return ("[table=2][cell shrink=false padding=%d,0,%d,0][color=%s]%s [/color][/cell]" +
 			"[cell shrink=false expand=1]%s[/cell][/table]") % [
-		inset, Margin.ma_1, to_bbcode_color(color), marker, body,
+		offset + left, extra - left, to_bbcode_color(color), marker, body,
 	]
 
 
@@ -623,7 +719,7 @@ static func format_list_line(line: String, result: MarkdownParseResult) -> Strin
 # ---------------------------------------------------------------------------
 
 ## Inline Markdown → BBCode. Protect → escape leftover brackets → restore.
-static func inline_to_bbcode(text: String, result: MarkdownParseResult = null, in_heading: bool = false) -> String:
+static func inline_to_bbcode(text: String, result: MarkdownParseResult = null, code_mode: InlineReplacement = InlineReplacement.INLINE_CODE) -> String:
 	if StringUtils.is_empty(text):
 		return StringUtils.EMPTY
 	if result == null:
@@ -631,8 +727,7 @@ static func inline_to_bbcode(text: String, result: MarkdownParseResult = null, i
 	var parts: Array[String] = []
 	# Code spans are literal, even inside links or emphasis. Protect them once, before
 	# recursing, and let those in headings inherit the surrounding title size.
-	var mode := InlineReplacement.HEADING_CODE if in_heading else InlineReplacement.INLINE_CODE
-	var protected := regex_sub(text, re_inline_code, mode, parts, result)
+	var protected := regex_sub(text, re_inline_code, code_mode, parts, result)
 	return restore_protected(inline_body(protected, parts, result), parts)
 
 
@@ -676,11 +771,11 @@ static func apply_inline(text: String, parts: Array[String], result: MarkdownPar
 
 static func replace_inline_match(match: RegExMatch, replacement: InlineReplacement, parts: Array[String], result: MarkdownParseResult) -> String:
 	match replacement:
-		InlineReplacement.INLINE_CODE, InlineReplacement.HEADING_CODE:
+		InlineReplacement.INLINE_CODE, InlineReplacement.HEADING_CODE, InlineReplacement.TABLE_CODE:
 			var code := match.get_string(2)
 			if code.begins_with(" ") and code.ends_with(" ") and StringUtils.is_not_blank(code):
 				code = code.substr(1, code.length() - 2)
-			return protect(parts, add_code_background(code, replacement == InlineReplacement.HEADING_CODE))
+			return protect(parts, add_code_background(code, replacement))
 		InlineReplacement.HTML_UNDERLINE:
 			return protect(parts, StringUtils.format("[u]{}[/u]", inline_body(match.get_string(1), parts, result)))
 		InlineReplacement.IMAGE:
@@ -700,13 +795,16 @@ static func replace_inline_match(match: RegExMatch, replacement: InlineReplaceme
 						to_bbcode_color(Colors.info),
 						label
 				))
-			result.image_urls.append(image_url)
+			if alt_text.contains(PROTECT_START):
+				alt_text = strip_layout_spacing(visible_text(restore_protected(alt_text, parts)))
+			result.images.append(MarkdownParseResult.InlineImage.new(image_url, alt_text))
 			return protect(parts, StringUtils.format("[img]{}[/img]", escape_bbcode_literals(image_url)))
 		InlineReplacement.LINK:
 			var link_destination := parse_link_destination(match.get_string(2))
 			if link_destination.begins_with(COPY_CODE_PREFIX):
 				return protect(parts, escape_bbcode_literals(match.get_string(1)))
-			var label := get_link_prefix(link_destination) + inline_body(match.get_string(1), parts, result)
+			var prefix := get_link_prefix(link_destination, match.subject.strip_edges() == match.get_string(0))
+			var label := prefix + inline_body(match.get_string(1), parts, result)
 			var destination := to_bbcode_option(link_destination)
 			return protect(parts, StringUtils.format(
 					"[url href=\"{}\" tooltip=\"{}\"][color={}]{}[/color][/url]",
@@ -716,7 +814,11 @@ static func replace_inline_match(match: RegExMatch, replacement: InlineReplaceme
 					label
 			))
 		InlineReplacement.DUNDER_LITERAL:
-			return protect(parts, escape_bbcode_literals(match.get_string(0)))
+			var word := match.get_string(0)
+			var qualified := match.get_start() > 0 and match.subject[match.get_start() - 1] == "."
+			var call := match.get_end() < match.subject.length() and match.subject[match.get_end()] == "("
+			# Ordinary words such as `__strong__` must reach the Markdown emphasis pass.
+			return protect(parts, word) if qualified or call or word in PYTHON_SPECIAL_NAMES else word
 		InlineReplacement.BOLD_ITALIC:
 			return protect(parts, StringUtils.format("[b][i]{}[/i][/b]", inline_body(match.get_string(1), parts, result)))
 		InlineReplacement.BOLD:
@@ -735,9 +837,9 @@ static func replace_inline_match(match: RegExMatch, replacement: InlineReplaceme
 ## Marker before a link label: a file link shows the same [FileIcon] glyph as the editor row that opens it,
 ## and text markers cover other file types, folders, web and mailto links. The composer
 ## [MarkdownHighlighter] paints `(file)` only, since a CodeEdit can draw text but not images.
-static func get_link_prefix(path: String) -> String:
+static func get_link_prefix(path: String, standalone: bool = true) -> String:
 	if HttpUtils.is_valid_http_url(path):
-		return format_link_prefix(WEB_PREFIX, Colors.info)
+		return format_link_prefix(WEB_PREFIX, Colors.info) if standalone else StringUtils.EMPTY
 	if path.to_lower().begins_with("mailto:"):
 		return format_link_prefix(EMAIL_PREFIX, Colors.info)
 	if not (path.is_absolute_path() or path.begins_with("res://") or path.begins_with("user://")):
@@ -786,6 +888,11 @@ static func parse_link_destination(raw: String) -> String:
 # ---------------------------------------------------------------------------
 # Protected replacement and BBCode utilities
 # ---------------------------------------------------------------------------
+
+## Remove presentation-only wrap hints and spacing from selected text and image tooltips.
+static func strip_layout_spacing(text: String) -> String:
+	return text.replace(NBSP, " ").replace(INLINE_CODE_MARGIN, "").replace(MEMBER_DOT, ".").replace(WORD_JOINER, "")
+
 
 ## Stash finished BBCode and leave a token that no inline regex will match.
 static func protect(parts: Array[String], bbcode: String) -> String:

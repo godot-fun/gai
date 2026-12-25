@@ -108,6 +108,33 @@ func preview_reflows_below_mode_bar_test() -> void:
 	pass
 
 
+## At the initial split the square image just fits if the scrollbar gutter is reserved.
+## Keep dragging the same pane through the scrollbar threshold without reloading its body.
+func preview_image_follows_split_test() -> void:
+	var editor := CommonEditor.new()
+	editor.size = Vector2(1200, 600)
+	gdf.gdf_node.add_child(editor)
+	var path := "res://.agents/skills/fixtures/image/tank1.jpg"
+	editor.set_document("![Tank](%s)" % path, "md")
+	var label := editor.markdown_label
+	for frame in 120:
+		await editor.get_tree().process_frame
+		if label.image_widths.get(path, 0) > 0:
+			break
+	assert(label.image_widths.get(path, 0) > ControlSize.image_xl)
+	for ratio: float in [0.5, 0.7, 0.35, 0.2, 0.5]:
+		editor.set_split_ratio(ratio)
+		for frame in 4:
+			await editor.get_tree().process_frame
+		var available := label.size.x - label.get_theme_stylebox("normal").get_minimum_size().x
+		available -= label.get_v_scroll_bar().get_combined_minimum_size().x
+		var expected := mini(floori(available), ControlSize.image_xl)
+		assert(label.get_content_width() == expected)
+		assert(label.get_content_height() == expected + label.get_theme_constant("line_separation"))
+	editor.free()
+	pass
+
+
 ## Reusing a completed code block after a theme switch must also switch its syntax colors.
 func preview_follows_theme_test() -> void:
 	var editor := CommonEditor.new()
@@ -116,17 +143,19 @@ func preview_follows_theme_test() -> void:
 	var label := editor.markdown_label
 	var original := ThemeColor.current_theme
 	var before := label.text
+	var before_panel := MarkdownStyle.code_panel()
 	ThemeColor.current_theme = ThemeColor.ThemeEnum.LIGHT if ThemeColor.is_dark_theme() else ThemeColor.ThemeEnum.DARK
 	ThemeColor.refresh_derived_colors()
 	AgentEvents.events.theme_change_ready.emit()
 	AgentEvents.events.theme_changed.emit()
 	var after := label.text
-	var surface := MarkdownParser.to_bbcode_color(Colors.surface_container)
+	var after_panel := MarkdownStyle.code_panel()
+	var surface := Colors.surface_container
 	ThemeColor.current_theme = original
 	ThemeColor.refresh_derived_colors()
 	AgentEvents.events.theme_change_ready.emit()
 	AgentEvents.events.theme_changed.emit()
-	assert("bg=" + surface in after)
+	assert(before_panel.bg_color != after_panel.bg_color and after_panel.bg_color == surface)
 	assert(StringUtils.substring_after(before, "[code]") != StringUtils.substring_after(after, "[code]"))
 	assert(label.text == before and label.code_blocks == ["var value := 42"])
 	editor.free()
