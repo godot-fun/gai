@@ -125,8 +125,9 @@ static func select_default_session() -> void:
 
 
 ## Selects [param session_id] and records it as the chat to restore on the next boot; ids missing
-## from the index are ignored. The index is written once here, covering both the new selection and
-## the cleared unread flag.
+## from the index are ignored. The selection and the cleared unread flag ride on one write, which is
+## rate-limited to one per 30 seconds — clicking through the sidebar persists the state it settled
+## on, and whatever is open when the next write is due.
 static func select_session(session_id: int) -> void:
 	if not has_index(session_id):
 		return
@@ -142,7 +143,7 @@ static func select_session(session_id: int) -> void:
 		session_index.unread = false
 		AgentEvents.events.session_unread_changed.emit(session_id, false)
 		index_changed = true
-	if index_changed:
+	if index_changed and not RateLimitUtils.limit_second_30():
 		AgentSessionIndexes.save_index(session_indexes)
 	AgentEvents.events.session_selected.emit(session_id, previous_session_id)
 	pass
