@@ -16,8 +16,8 @@ var remaining_seconds := 0.0
 
 
 func setup() -> void:
-	# Deferred: AgentSessionManager appends the outcome chat entry in its own agent_end handler.
-	AgentEvents.events.agent_end.connect(on_agent_end, CONNECT_DEFERRED)
+	# after_agent_end follows wrap-up, so the error bubble is already in the chat and a manual stop never arrives here.
+	AgentEvents.events.after_agent_end.connect(on_after_agent_end)
 	# The playlist is polled once per second instead of one delayed stop per run — see
 	# [method check_sound_notifications].
 	SchedulerBus.schedule_at_fixed_rate(check_sound_notifications, TimeUtils.MILLIS_PER_SECOND, "agent_notification_sound")
@@ -25,22 +25,28 @@ func setup() -> void:
 
 
 ## Desktop toast when a run ends, always in the bottom-right corner of the active screen.
-func on_agent_end(session_id: int, error_message: String) -> void:
-	# A stop comes from the app window, so the user is already looking at it.
-	if error_message.begins_with("Stop"):
-		return
+func on_after_agent_end(session_id: int, _error_message: String) -> void:
 	var session := AgentSessionStore.load_session(session_id)
-	if session == null or session.chat_entries.is_empty():
+	if session == null:
 		return
-	# The newest chat entry is the outcome: AgentSessionManager already appended the error
-	# bubble for a failed run, otherwise it is the agent reply.
-	var entry: ChatEntry = session.chat_entries.back()
+	# Git and asset diffs land after the reply during wrap-up, so the outcome is the newest error or agent entry.
+	var entry := find_outcome_entry(session)
+	if entry == null:
+		return
 	if AgentSetting.get_notification_window():
 		var accent := Colors.error if entry.kind == ChatEntry.KIND_ERROR else Colors.success
 		DesktopToast.show_toast(entry.title, entry.body, accent)
 	if AgentSetting.get_notification_sound():
 		play_sound_notifications()
 	pass
+
+
+func find_outcome_entry(session: AgentSession) -> ChatEntry:
+	for index in range(session.chat_entries.size() - 1, -1, -1):
+		var entry: ChatEntry = session.chat_entries[index]
+		if entry.kind == ChatEntry.KIND_ERROR or entry.kind == ChatEntry.KIND_AGENT:
+			return entry
+	return null
 
 
 ## Play the configured folder as one continuous playlist, silenced once every run that asked for a

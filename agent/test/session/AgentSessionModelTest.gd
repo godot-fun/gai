@@ -4,6 +4,8 @@ static func session_model_round_trip_test() -> void:
 	assert(session.reasoning_effort == ModelSetting.DEFAULT_REASONING_EFFORT)
 	session.model = "deepseek-chat"
 	session.reasoning_effort = "max"
+	session.goal.status = GoalManager.STATUS_BLOCKED
+	session.goal.empty_replies = 3
 	var json := JsonUtils.object_to_json(session)
 	var restored: AgentSession = JsonUtils.json_to_object(json, AgentSession)
 
@@ -11,6 +13,9 @@ static func session_model_round_trip_test() -> void:
 	assert(restored.id == 42)
 	assert(restored.model == "deepseek-chat")
 	assert(restored.reasoning_effort == "max")
+	assert(restored.goal.status == GoalManager.STATUS_BLOCKED)
+	assert(restored.goal.empty_replies == 3)
 	assert(session.deep_clone().model == "deepseek-chat")
 	assert(session.deep_clone().reasoning_effort == "max")
+	assert(session.deep_clone().goal.status == GoalManager.STATUS_BLOCKED)
 	pass

@@ -11,6 +11,8 @@ static func agent_session_deep_clone_is_independent_test() -> void:
 	var session := AgentSession.new(42)
 	session.model = "deepseek-chat"
 	session.reasoning_effort = "low"
+	session.goal.status = GoalManager.STATUS_ACTIVE
+	session.goal.empty_replies = 2
 	session.messages.append(message)
 	session.chat_entries.append(entry)
 	session.pending_messages.append("pending")
@@ -25,10 +27,15 @@ static func agent_session_deep_clone_is_independent_test() -> void:
 	session.chat_entries[0].details["key"] = "changed"
 	session.pending_messages[0] = "changed"
 	session.usage.prompt_tokens = 200
+	session.goal.status = GoalManager.STATUS_COMPLETE
+	session.goal.empty_replies = 0
 
 	assert(cloned != session)
 	assert(cloned.model == "deepseek-chat")
 	assert(cloned.reasoning_effort == "low")
+	assert(cloned.goal != session.goal)
+	assert(cloned.goal.status == GoalManager.STATUS_ACTIVE)
+	assert(cloned.goal.empty_replies == 2)
 	assert(cloned.messages[0] != session.messages[0])
 	assert((cloned.messages[0] as AssistantChatMessage).text == "answer")
 	assert((cloned.messages[0] as AssistantChatMessage).tool_calls[0] != (session.messages[0] as AssistantChatMessage).tool_calls[0])

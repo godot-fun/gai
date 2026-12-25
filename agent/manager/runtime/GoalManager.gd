@@ -16,6 +16,11 @@ const CHECK_PREFIX := "# Persistent mode check"
 const CHECK_MESSAGE := CHECK_PREFIX + "\nAutomatic continuation, not a new request from the user. Keep working toward the original request. Call update_goal when it is complete or blocked."
 
 
+## Hidden continuation checks are user-role messages without a chat entry.
+static func is_check_message(message: ChatMessage) -> bool:
+	return message is UserChatMessage and (message as UserChatMessage).plain_text().begins_with(CHECK_PREFIX)
+
+
 static func _static_init() -> void:
 	AgentEvents.events.before_agent_start.connect(on_before_agent_start)
 	AgentEvents.events.agent_start.connect(on_agent_start)
@@ -40,18 +45,27 @@ static func on_agent_start(session_id: int) -> void:
 	pass
 
 
-## A finished tool turn is progress, so the empty-reply count starts over.
+## A finished tool turn is progress, so the empty-reply count starts over. Text turns leave the count to [method try_continue].
 static func on_turn_end(session_id: int, _turn: int) -> void:
 	var session := AgentSessionStore.load_session(session_id)
-	if session != null:
-		session.goal.empty_replies = 0
+	if session == null or session.reasoning_effort != ModelSetting.REASONING_EFFORT_GOAL or session.messages.is_empty():
+		return
+	var last: ChatMessage = session.messages.back()
+	if last is AssistantChatMessage and (last as AssistantChatMessage).tool_calls.is_empty():
+		return
+	session.goal.empty_replies = 0
 	pass
 
 
 ## After a text reply. Three empty replies in a row block the goal, matching Codex.
 ## Returns true after appending a hidden check, so the loop keeps going.
 static func try_continue(session: AgentSession, content: String) -> bool:
-	if session.reasoning_effort != ModelSetting.REASONING_EFFORT_GOAL or not session.pending_messages.is_empty() or session.goal.status != STATUS_ACTIVE:
+	if session.reasoning_effort != ModelSetting.REASONING_EFFORT_GOAL or not session.pending_messages.is_empty():
+		return false
+	# Switching persistent mode on mid-run leaves status blank until the next text reply.
+	if StringUtils.is_blank(session.goal.status):
+		session.goal.status = STATUS_ACTIVE
+	if session.goal.status != STATUS_ACTIVE:
 		return false
 	if StringUtils.is_blank(content):
 		session.goal.empty_replies += 1

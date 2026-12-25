@@ -77,7 +77,7 @@ static func run_continues_until_update_goal_test() -> void:
 	# A text reply does not end the run. The goal tool does, and the reply after it is the last one.
 	assert(await async_run(session, client) == [""] and client.requests == 5)
 	assert(session.goal.status == GoalManager.STATUS_COMPLETE and client.offered_goal_tool)
-	var checks := session.messages.filter(func(message: ChatMessage) -> bool: return message is UserChatMessage and (message as UserChatMessage).plain_text().begins_with(GoalManager.CHECK_PREFIX)).map(func(message: ChatMessage) -> String: return (message as UserChatMessage).plain_text())
+	var checks := session.messages.filter(func(message: ChatMessage) -> bool: return GoalManager.is_check_message(message)).map(func(message: ChatMessage) -> String: return (message as UserChatMessage).plain_text())
 	assert(checks == [GoalManager.CHECK_MESSAGE, GoalManager.CHECK_MESSAGE])
 	assert((session.messages.back() as AssistantChatMessage).text == "all done")
 	# The chat never shows a check.
@@ -100,6 +100,16 @@ static func run_ends_without_a_check_test() -> void:
 		client.on_request = actions[session]
 		assert(await async_run(session, client) == [""] and client.requests == 1)
 		assert(client.offered_goal_tool == (session != normal))
+	pass
+
+
+## Switching persistent mode on while the agent works continues the current run.
+static func switching_on_continues_the_run_test() -> void:
+	var session := create_session(ModelSetting.REASONING_EFFORT_HIGH)
+	var client := ScriptedClient.new(["part one", GoalManager.STATUS_COMPLETE, "all done"])
+	client.on_request = func() -> void: session.reasoning_effort = ModelSetting.REASONING_EFFORT_GOAL
+	assert(await async_run(session, client) == [""] and client.requests == 3)
+	assert(session.goal.status == GoalManager.STATUS_COMPLETE and client.offered_goal_tool)
 	pass
 
 

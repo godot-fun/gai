@@ -9,7 +9,7 @@ extends Object
 
 ## Compaction summaries and goal checks are user-role messages without a user entry in the chat.
 static func is_user_turn(message: ChatMessage) -> bool:
-	return message is UserChatMessage and not CompactionPrompt.is_compaction_message(message) and not (message as UserChatMessage).plain_text().begins_with(GoalManager.CHECK_PREFIX)
+	return message is UserChatMessage and not CompactionPrompt.is_compaction_message(message) and not GoalManager.is_check_message(message)
 
 
 ## Repairs the history in place, touching nothing before the first unpaired turn. A valid history
