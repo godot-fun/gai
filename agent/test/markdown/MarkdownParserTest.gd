@@ -4,7 +4,7 @@ func heading_and_inline_test() -> void:
 	assert("# Title" not in bbcode)
 	assert("[b]bold[/b]" in bbcode)
 	assert("[i]italic[/i]" in bbcode)
-	assert("[font_size=%d]" % Typography.headline_medium in bbcode)
+	assert("[font_size=%d]" % MarkdownParser.heading_font_sizes()[0] in bbcode)
 	assert("[b]Title[/b]" in bbcode)
 	pass
 
@@ -23,6 +23,19 @@ func heading_hierarchy_test() -> void:
 	pass
 
 
+func heading_scale_test() -> void:
+	var original := DisplayScale.get_ui_scale()
+	var sizes: Array[PackedInt32Array] = []
+	for scale in DisplayScale.UI_SCALE_PRESETS:
+		Typography.apply_scale(scale)
+		sizes.append(MarkdownParser.heading_font_sizes())
+	Typography.apply_scale(original)
+	for steps in sizes:
+		for index in range(1, steps.size()):
+			assert(steps[index - 1] > steps[index])
+	pass
+
+
 ## Compact replies frequently have no blank lines. Visual spacing must not become
 ## extra characters in a selection, even when a streaming update ends at a heading.
 func heading_spacing_and_alerts_test() -> void:
@@ -36,6 +49,27 @@ func heading_spacing_and_alerts_test() -> void:
 	assert("\n" not in label.get_parsed_text())
 	MarkdownHelper.update_rich_text_label_text(label, "> [!TIP]\n> First\n> Second", true)
 	assert(label.get_parsed_text().ends_with("\nFirst\nSecond"))
+	label.free()
+	pass
+
+
+## A compact reply needs air between panels without adding line breaks to a selection.
+func adjacent_panels_test() -> void:
+	var blocks := ["正文", "~~~gdscript\n    var x := 1\n~~~", "> [!TIP]\n> Check", "| A | B |\n|---|---|\n| `a`、`b` | 中文 |", "end"]
+	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, "\n".join(blocks), true)
+	label.size.x = 420
+	gdf.gdf_node.add_child(label)
+	await label.get_tree().process_frame
+	assert(label.backgrounds.keys() == [1, 2, 3, 4])
+	assert(label.backgrounds[1].expand_margin_top == -Margin.ma_1)
+	assert(label.backgrounds[1].expand_margin_bottom == MarkdownStyle.line_spacing())
+	assert(label.backgrounds[2].expand_margin_bottom == -Margin.ma_1)
+	label.select_all()
+	var selected := MarkdownParser.strip_layout_spacing(label.get_selected_text())
+	assert(selected.count("\n") == 5 and "\n    var x := 1\n" in selected)
+	assert(selected.ends_with("Check\nA B a、b 中文\nend"))
+	var spaced := MarkdownParser.to_bbcode("\n\n".join(blocks))
+	assert(spaced.backgrounds[2].expand_margin_top == 0 and spaced.backgrounds[3].expand_margin_bottom == 0)
 	label.free()
 	pass
 
@@ -64,7 +98,7 @@ func list_hanging_indent_test() -> void:
 	await label.get_tree().process_frame
 	var starts: Array[int] = []
 	var child_start := 0
-	var step := Fonts.regular().get_height(Typography.body_large) + Margin.ma_1
+	var step := Fonts.regular().get_height(Typography.body_large) + label.get_theme_constant("line_separation")
 	for row in label.get_content_height() / step:
 		for x in int(label.size.x):
 			var link := label.get_tooltip(Vector2(x, step * (row + 0.5)))
@@ -97,10 +131,12 @@ func mixed_list_alignment_test() -> void:
 
 
 func blockquote_multiline_test() -> void:
-	var bbcode := MarkdownParser.to_bbcode("> line one\n> line two").bbcode
-	assert("[table=2]" in bbcode)
-	assert(bbcode.count("bg=" + MarkdownParser.to_bbcode_color(Colors.outline)) == 1)
-	assert(bbcode.count("[/cell]") == 2)
+	var result := MarkdownParser.to_bbcode("> line one\n> line two")
+	var bbcode := result.bbcode
+	assert(result.backgrounds.keys() == [0])
+	assert(result.backgrounds[0].border_width_left == ControlSize.border_md)
+	assert(result.backgrounds[0].border_color == MarkdownStyle.marker_color())
+	assert(bbcode.count("[/cell]") == 1)
 	assert("[color=%s]" % MarkdownParser.to_bbcode_color(MarkdownStyle.quote_color()) in bbcode)
 	assert(bbcode.ends_with("[/table]"))
 	assert("[bgcolor=" not in bbcode)
@@ -109,28 +145,30 @@ func blockquote_multiline_test() -> void:
 
 
 func blockquote_single_line_test() -> void:
-	var bbcode := MarkdownParser.to_bbcode("> 快乐韭菜网使用的 chatgpt 3.5 模型").bbcode
-	assert("[table=2]" in bbcode)
-	assert("bg=" + MarkdownParser.to_bbcode_color(Colors.outline) in bbcode)
+	var result := MarkdownParser.to_bbcode("> 快乐韭菜网使用的 chatgpt 3.5 模型")
+	var bbcode := result.bbcode
+	assert("[table=1]" in bbcode)
+	assert(result.backgrounds[0] == MarkdownStyle.quote_panel())
 	assert("快乐韭菜网" in bbcode)
 	pass
 
 
 func github_admonition_test() -> void:
 	var cases := {
-		"NOTE": [Colors.info, Colors.info_surface],
-		"WARNING": [Colors.warning, Colors.warning_surface],
-		"TIP": [Colors.success, Colors.success_surface],
-		"IMPORTANT": [Colors.purple, Colors.purple_surface],
-		"CAUTION": [Colors.error, Colors.error_surface],
+		"NOTE": [Icons.MDI_INFO, Colors.info_surface],
+		"WARNING": [Icons.MDI_WARNING, Colors.warning_surface],
+		"TIP": [Icons.MDI_CHECK_CIRCLE, Colors.success_surface],
+		"IMPORTANT": [Icons.MDI_STAR, Colors.purple_surface],
+		"CAUTION": [Icons.MDI_ERROR, Colors.error_surface],
 	}
 	for kind: String in cases:
-		var bbcode := MarkdownParser.to_bbcode("> [!%s]\n> **body**" % kind).bbcode
+		var result := MarkdownParser.to_bbcode("> [!%s]\n> **body**" % kind)
 		var expectation: Array = cases[kind]
-		assert(kind.capitalize() in bbcode)
-		assert("[b]body[/b]" in bbcode)
-		assert("bg=" + MarkdownParser.to_bbcode_color(expectation[0]) in bbcode)
-		assert("bg=" + MarkdownParser.to_bbcode_color(MarkdownStyle.alert_surface(expectation[1])) in bbcode)
+		assert(I18n.t("markdown." + kind.to_lower()) in result.bbcode)
+		assert("[b]body[/b]" in result.bbcode)
+		assert(result.images[0].url == expectation[0] and result.images[0].icon != null)
+		assert(result.backgrounds[0].bg_color == MarkdownStyle.alert_surface(expectation[1]))
+		assert(result.image_urls.is_empty())
 	assert("[!NOTE]" not in MarkdownParser.to_bbcode("> [!NOTE]\n> body").bbcode)
 	pass
 
@@ -213,9 +251,31 @@ func code_header_and_indentation_test() -> void:
 		var copy := I18n.t("common.copy_code")
 		assert(label.get_tooltip(Vector2(Margin.ma_4, y)) == copy)
 		assert(label.get_tooltip(Vector2(label.size.x - Margin.ma_4, y)) == copy)
+		# Include the transparent padding on both sides of the copy icon.
+		var right := label.size.x - Margin.ma_2
+		assert(label.get_tooltip(Vector2(right - 1, y)) == copy)
+		assert(label.get_tooltip(Vector2(right - ControlSize.icon_lg + 1, y)) == copy)
 		assert(label.code_blocks == [code])
-		assert(label.get_parsed_text().contains(MarkdownParser.NBSP.repeat(8) + "ImagePreviewWindow"))
-		assert(MarkdownParser.strip_layout_spacing(label.get_parsed_text()).ends_with(code.replace("\t", "    ")))
+		label.select_all()
+		assert(MarkdownParser.strip_layout_spacing(label.get_selected_text()).ends_with(code.replace("\t", "    ")))
+		label.deselect()
+	label.free()
+	pass
+
+
+## Indentation can shrink with a split pane. A wrapped gutter must not add a blank row.
+func narrow_code_indent_test() -> void:
+	var code := "    a\n        b\n            c\n                d\n                        e"
+	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, "~~~python\n" + code + "\n~~~", true)
+	gdf.gdf_node.add_child(label)
+	label.size.x = Typography.body_medium * 60
+	await label.get_tree().process_frame
+	var full_height := label.get_content_height()
+	label.size.x = Typography.body_medium * 16
+	await label.get_tree().process_frame
+	assert(label.get_content_width() <= label.size.x and label.get_content_height() == full_height)
+	label.select_all()
+	assert(MarkdownParser.strip_layout_spacing(label.get_selected_text()).ends_with(code))
 	label.free()
 	pass
 
@@ -240,23 +300,49 @@ func code_fence_stream_update_test() -> void:
 	var label := MarkdownRichTextLabel.new()
 	MarkdownHelper.update_rich_text_label_text(label, "~~~\npart", true)
 	assert(label.code_blocks == ["part"])
-	var background := label.code_background
+	var background := label.background_layer
 	assert(background.visible and background.show_behind_parent)
 	MarkdownHelper.update_rich_text_label_text(label, "~~~\npartial\n~~~", true)
 	assert(label.code_blocks == ["partial"])
 	var visible_text := label.get_parsed_text()
 	assert("partial" in visible_text and Icons.MDI_CONTENT_COPY not in visible_text)
-	assert(Icons.MDI_CONTENT_COPY + "[/img][/url]" in label.text)
+	var result := MarkdownParser.to_bbcode(label.raw_text)
+	assert(result.images[0].key == "copy-code://0" and result.images[0].url == Icons.MDI_CONTENT_COPY)
 	assert(I18n.t("common.copy_code") not in visible_text)
-	assert('tooltip="' + I18n.t("common.copy_code") + '"' in label.text)
+	assert('tooltip="' + I18n.t("common.copy_code") + '"' in result.bbcode)
 	MarkdownHelper.update_rich_text_label_text(label, "plain", false)
 	assert(label.code_blocks.is_empty())
 	assert(not background.visible)
 	MarkdownHelper.update_rich_text_label_text(label, "![icon](" + Icons.MDI_BROKEN_IMAGE + ")\n~~~\nnext\n~~~", true)
 	assert(label.bbcode_enabled and label.code_blocks == ["next"])
-	assert(label.code_background == background and background.visible)
-	assert(label.code_paragraphs == PackedInt32Array([1]))
+	assert(label.background_layer == background and background.visible)
+	assert(label.backgrounds.keys() == [1, 2])
 	assert("next" in label.get_parsed_text() and "plain" not in label.get_parsed_text())
+	MarkdownHelper.update_rich_text_label_text(label, "", true)
+	assert(label.get_parsed_text().is_empty() and not background.visible)
+	label.free()
+	pass
+
+
+func code_copy_feedback_test() -> void:
+	var source := "~~~py\nprint(42)\n~~~"
+	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, source, true)
+	gdf.gdf_node.add_child(label)
+	var key := MarkdownParser.COPY_CODE_PREFIX + "0"
+	var idle := label.copy_icon(key)
+	label.meta_hover_started.emit(key)
+	assert(label.copy_icon(key) != idle)
+	label.show_code_copied(key)
+	var first := label.copy_feedback[key]
+	label.meta_hover_ended.emit(key)
+	label.show_code_copied(key)
+	MarkdownHelper.update_rich_text_label_text(label, source + "\nMore text", true)
+	first.time_left = 0
+	await label.get_tree().process_frame
+	await label.get_tree().process_frame
+	assert(label.copy_icon(key) == IconStyle.tinted(Icons.MDI_CHECK, Colors.success))
+	MarkdownHelper.update_rich_text_label_text(label, "~~~js\nrun()\n~~~", true)
+	assert(label.copy_icon(key) == idle)
 	label.free()
 	pass
 
@@ -276,7 +362,7 @@ func highlighted_fence_keeps_source_test() -> void:
 	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, "```gdscript\n" + code + "\n```", true)
 	assert(label.code_blocks == [code])
 	assert(MarkdownParser.strip_layout_spacing(label.get_parsed_text()).ends_with("\n" + code.replace("\t", "    ")))
-	var body := StringUtils.substring_after(label.text, "[code]")
+	var body := StringUtils.substring_after(MarkdownParser.to_bbcode(label.raw_text).bbcode, "[code]")
 	assert("[color=" in body and "[lb]b[rb]" in body)
 	assert("[b]原样" not in body)
 	for language: String in ["python", "javascript", "json"]:
@@ -321,18 +407,45 @@ func code_block_bg_themed_test() -> void:
 	gdf.gdf_node.add_child(label)
 	await label.get_tree().process_frame
 	assert(label.get_line_count() > label.get_paragraph_count())
-	assert(label.code_paragraphs == PackedInt32Array([4, 6]))
-	assert(label.get_paragraph_count() == 7)
-	assert(MarkdownStyle.code_panel().bg_color == Colors.surface_container)
-	assert(MarkdownStyle.code_panel().corner_radius_top_left == ControlSize.radius_lg)
+	assert(label.backgrounds.keys() == [2, 4, 5, 6, 7, 8])
+	assert(label.backgrounds[6].bg_color == Colors.surface_container)
+	assert(label.backgrounds[6].corner_radius_top_left == ControlSize.radius_lg)
+	assert(label.get_paragraph_count() == 9)
+	for index: int in [4, 7]:
+		var header := label.backgrounds[index]
+		var panel := label.backgrounds[index + 1]
+		assert(header.bg_color == Colors.surface_container_high and panel.bg_color == Colors.surface_container)
+		assert(header.bg_color != panel.bg_color)
+		assert(header.corner_radius_top_left == ControlSize.radius_lg and header.corner_radius_bottom_left == 0)
+		assert(panel.corner_radius_top_left == 0 and panel.corner_radius_bottom_left == ControlSize.radius_lg)
 	label.free()
 	pass
 
 
 func code_fence_full_width_test() -> void:
 	var bbcode := MarkdownParser.to_bbcode("```\nx\n```").bbcode
-	assert(bbcode.begins_with("[table=1][cell shrink=false expand=1 padding="))
+	assert(bbcode.begins_with("[table=2][cell shrink=false expand=1 padding="))
+	assert("[/table]\n[table=1][cell shrink=false expand=1 padding=" in bbcode)
 	assert(bbcode.ends_with("[/cell][/table]"))
+	pass
+
+
+## A long filename wraps in the header. The code must start below its last line.
+func wrapped_code_header_test() -> void:
+	var title := "path/to/a/very/long/filename/that/wraps.gd"
+	var source := "~~~%s\n    first\n        second\n    last\n~~~" % title
+	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, source, true)
+	gdf.gdf_node.add_child(label)
+	label.size.x = 620
+	await label.get_tree().process_frame
+	var wide := label.get_paragraph_offset(1)
+	label.size.x = 225
+	await label.get_tree().process_frame
+	assert(label.get_paragraph_offset(1) > wide)
+	assert(label.get_paragraph_count() == 2 and label.get_content_width() <= label.size.x)
+	label.select_all()
+	assert(MarkdownParser.strip_layout_spacing(label.get_selected_text()).ends_with(label.code_blocks[0]))
+	label.free()
 	pass
 
 
@@ -347,32 +460,53 @@ func short_cjk_code_test() -> void:
 	pass
 
 
+func chinese_line_breaks_test() -> void:
+	var source := "今天调整图片预览尺寸。\n展开目录后阅读[查看文档](target)。\n按下按钮即可**打开图片**"
+	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, source, true)
+	label.size.x = Typography.body_large * 9 + 2
+	gdf.gdf_node.add_child(label)
+	await label.get_tree().process_frame
+	var lines: PackedStringArray = []
+	for i in label.get_line_count():
+		var bounds := label.get_line_range(i)
+		var line := label.get_parsed_text().substr(bounds.x, bounds.y - bounds.x)
+		lines.append(MarkdownParser.strip_layout_spacing(line).strip_edges())
+	assert("尺寸。" in lines and "查看文档。" in lines and "打开图片" in lines)
+	assert(collect_link_tooltips(label) == ["target"])
+	label.select_all()
+	assert(MarkdownParser.strip_layout_spacing(label.get_selected_text()) == "今天调整图片预览尺寸。\n展开目录后阅读查看文档。\n按下按钮即可打开图片")
+	label.free()
+	pass
+
+
 func inline_code_tinted_test() -> void:
 	var bbcode := MarkdownParser.inline_to_bbcode("`x`")
 	assert(bbcode.begins_with(MarkdownParser.INLINE_CODE_MARGIN))
 	assert(bbcode.ends_with(MarkdownParser.INLINE_CODE_MARGIN))
-	assert("[bgcolor=" + MarkdownParser.to_bbcode_color(Colors.surface_container) + "]" in bbcode)
+	assert("[bgcolor=" + MarkdownParser.to_bbcode_color(MarkdownStyle.inline_code_surface()) + "]" in bbcode)
 	assert("[color=" + MarkdownParser.to_bbcode_color(MarkdownStyle.inline_code_color()) + "]" in bbcode)
 	assert("[code]x[/code]" in bbcode)
 	assert("[table=" not in bbcode)
 	pass
 
 
-## The engine's default 3px highlight padding paints the chip over the line above and
-## below it, so the box is pinned to the glyphs instead.
+## Only a label containing inline code needs the corner shader. Text remains selectable.
 func inline_code_box_padding_test() -> void:
 	var markdown_label := MarkdownHelper.create_rich_text_label(Color.WHITE, "`x`", true)
-	assert(markdown_label.get_theme_constant("text_highlight_v_padding") == -ControlSize.border_xs)
-	assert(markdown_label.get_theme_constant("line_separation") == Margin.ma_1)
+	assert(markdown_label.get_theme_constant("text_highlight_v_padding") == 0)
+	assert(markdown_label.material == MarkdownStyle.inline_material)
+	assert(markdown_label.get_theme_constant("line_separation") == MarkdownStyle.line_spacing())
 	assert(markdown_label.get_theme_font("italics_font") != markdown_label.get_theme_font("normal_font"))
 	assert(markdown_label.get_theme_font("bold_italics_font") != markdown_label.get_theme_font("bold_font"))
-	assert(markdown_label.get_theme_constant("text_highlight_h_padding") == ControlSize.border_md)
+	assert(markdown_label.get_theme_constant("text_highlight_h_padding") == Margin.ma_1 + ControlSize.border_xs)
 	assert(markdown_label.get_theme_constant("table_h_separation") == MarkdownHelper.TABLE_H_SEPARATION)
 	assert(markdown_label.get_theme_font_size("normal_font_size") == Typography.body_large)
 	assert(markdown_label.get_theme_font_size("bold_font_size") == Typography.body_large)
 	assert(markdown_label.get_theme_font_size("italics_font_size") == Typography.body_large)
 	assert(markdown_label.get_theme_font_size("bold_italics_font_size") == Typography.body_large)
 	assert(markdown_label.get_theme_font_size("mono_font_size") == Typography.body_large)
+	MarkdownHelper.update_rich_text_label_text(markdown_label, "plain", true)
+	assert(markdown_label.material == null and markdown_label.get_parsed_text() == "plain")
 	markdown_label.free()
 	pass
 
@@ -393,7 +527,7 @@ func selection_theme_test() -> void:
 
 func html_underline_test() -> void:
 	var bbcode := MarkdownParser.inline_to_bbcode("<u>图生图</u>, plain")
-	assert(bbcode == "[u]图生图[/u], plain")
+	assert(MarkdownParser.strip_layout_spacing(bbcode) == "[u]图生图[/u], plain")
 	assert("<u>" not in bbcode)
 	pass
 
@@ -425,7 +559,8 @@ func dunder_not_bold_test() -> void:
 	assert("__init__" in bbcode)
 	assert("[b]" not in bbcode)
 	assert("[i]" not in bbcode)
-	assert(MarkdownParser.inline_to_bbcode("__strong__ and __中文__") == "[b]strong[/b] and [b]中文[/b]")
+	var emphasis := MarkdownParser.inline_to_bbcode("__strong__ and __中文__")
+	assert(MarkdownParser.strip_layout_spacing(emphasis) == "[b]strong[/b] and [b]中文[/b]")
 	var python := "__name__ == '__main__', obj.__custom__, __custom__()"
 	assert(MarkdownParser.inline_to_bbcode(python) == python)
 	pass
@@ -441,7 +576,7 @@ func nested_emphasis_test() -> void:
 
 func link_title_stripped_test() -> void:
 	var bbcode := MarkdownParser.inline_to_bbcode("[hi](https://a.com \"t\")")
-	assert("[url href=\"https://a.com\" tooltip=\"https://a.com\"]" in bbcode)
+	assert("[url href=\"https://a.com\" tooltip=\"https://a.com\" underline=hover]" in bbcode)
 	assert("[url]hi[/url]" not in bbcode)
 	assert("hi" in bbcode)
 	assert("\"t\"" not in bbcode)
@@ -451,7 +586,7 @@ func link_title_stripped_test() -> void:
 func url_with_parens_test() -> void:
 	var bbcode := MarkdownParser.inline_to_bbcode("[w](https://en.wikipedia.org/wiki/Foo_(bar))")
 	assert("Foo_(bar)" in bbcode)
-	assert("[url href=\"https://en.wikipedia.org/wiki/Foo_(bar)\" tooltip=\"https://en.wikipedia.org/wiki/Foo_(bar)\"]" in bbcode)
+	assert("[url href=\"https://en.wikipedia.org/wiki/Foo_(bar)\" tooltip=\"https://en.wikipedia.org/wiki/Foo_(bar)\" underline=hover]" in bbcode)
 	pass
 
 
@@ -680,6 +815,8 @@ func local_file_link_prefix_test() -> void:
 	var document_bbcode := MarkdownParser.inline_to_bbcode("[README.md](<C:/My Files/README.md>)")
 	var website_bbcode := MarkdownParser.inline_to_bbcode("[website](https://example.com/file.txt)")
 	var email_bbcode := MarkdownParser.inline_to_bbcode("[email](mailto:user@example.com)")
+	var inline_link := MarkdownParser.inline_to_bbcode("打开 [文件](res://agent/markdown/MarkdownParser.gd) 或 [目录](res://agent/markdown/)。")
+	assert("[img=" not in inline_link and "📁" not in inline_link and inline_link.count("[url ") == 2)
 	var image_bbcode := MarkdownParser.inline_to_bbcode("[sprite.png](<C:/assets/sprite.png>)")
 	var video_bbcode := MarkdownParser.inline_to_bbcode("[clip.mp4](<C:/clips/clip.mp4>)")
 	# A file link draws the same [FileIcon] glyph as the editor row: known type, own fill, body size.
@@ -757,10 +894,58 @@ func markdown_image_max_width_test() -> void:
 			await label.get_tree().process_frame
 			var expected := mini(width, mini(source_width, ControlSize.image_xl))
 			assert(label.get_content_width() == expected)
-			assert(label.get_content_height() == expected / 2 + Margin.ma_1)
+			assert(label.get_content_height() == expected / 2 + label.get_theme_constant("line_separation"))
 	MarkdownHelper.update_rich_text_label_text(label, "new body", false)
 	MarkdownRender.update_label_image(label, "photo", placeholder)
-	assert(label.get_parsed_text() == "new body" and label.image_widths.is_empty())
+	assert(label.get_parsed_text() == "new body" and label.image_textures.is_empty())
+	label.free()
+	pass
+
+
+## Simulate a loaded picture between an alert and a streaming code block.
+## UI glyphs must never consume an image index or start a file request.
+func streaming_media_test() -> void:
+	var url := "res://.agents/skills/fixtures/image/tank1.jpg"
+	var source := "> [!TIP]\n> Screenshot\n![image](%s)\n~~~gdscript\nprint" % url
+	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, source, true)
+	label.size.x = 420
+	gdf.gdf_node.add_child(label)
+	var texture := ImageTexture.create_from_image(Image.create_empty(240, 120, false, Image.FORMAT_RGBA8))
+	MarkdownRender.update_label_image(label, url, texture)
+	MarkdownHelper.update_rich_text_label_text(label, source + "(42)\n~~~", true)
+	assert(label.images.size() == 1 and label.image_textures[url] == texture)
+	assert(label.image_width(0, 420) == 240 and label.code_blocks == ["print(42)"])
+	assert(label.backgrounds.keys() == [0, 2, 3])
+	MarkdownRender.update_label_image(label, url, null)
+	assert(label.image_textures[url] == IconStyle.tinted(Icons.MDI_BROKEN_IMAGE, Colors.warning, ControlSize.icon_lg))
+	MarkdownHelper.update_rich_text_label_text(label, "new text", true)
+	assert(label.images.is_empty() and label.image_textures.is_empty() and not label.background_layer.visible)
+	label.free()
+	pass
+
+
+## A late image above the viewport must preserve even a partially visible line.
+func preview_image_scroll_test() -> void:
+	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, "", true)
+	label.fit_content = false
+	label.scroll_active = true
+	label.size = Vector2(500, 240)
+	gdf.gdf_node.add_child(label)
+	MarkdownRender.append_markdown_image(label, MarkdownParseResult.InlineImage.new("photo", ""))
+	label.append_text("\n" + "paragraph\n".repeat(40))
+	await label.get_tree().process_frame
+	label.scroll_to_paragraph(12)
+	var bar := label.get_v_scroll_bar()
+	bar.value += 4
+	var before := bar.value
+	var texture := ImageTexture.create_from_image(Image.create_empty(400, 200, false, Image.FORMAT_RGBA8))
+	MarkdownRender.update_label_image(label, "photo", texture)
+	await label.get_tree().process_frame
+	assert(bar.value > before and bar.value == label.get_paragraph_offset(12) + 4)
+	label.size.x = 280
+	await label.get_tree().process_frame
+	await label.get_tree().process_frame
+	assert(bar.value == label.get_paragraph_offset(12) + 4)
 	label.free()
 	pass
 
@@ -790,15 +975,15 @@ func nested_image_widths_test() -> void:
 	gdf.gdf_node.add_child(label)
 	for frame in 120:
 		await label.get_tree().process_frame
-		if label.image_widths.get(url, 0) > 0:
+		if label.image_textures.get(url) != null:
 			break
-	assert(label.images.size() == 4 and label.image_widths.size() == 1)
+	assert(label.images.size() == 4 and label.image_textures.size() == 1)
 	for width: int in [370, 300, 440]:
 		label.size.x = width
 		for frame in 3:
 			await label.get_tree().process_frame
 		assert(label.get_content_width() <= width)
-		assert(label.get_line_height(0) == width + Margin.ma_1)
+		assert(label.get_line_height(0) == width + label.get_theme_constant("line_separation"))
 		assert(label.get_line_height(1) == label.get_line_height(0) - Margin.ma_7)
 		assert(label.get_line_height(2) < label.get_line_height(0))
 		assert(label.get_line_height(3) < label.get_line_height(2))
@@ -822,8 +1007,8 @@ func gfm_table_test() -> void:
 	var bbcode := MarkdownParser.to_bbcode(md).bbcode
 	assert("[table=3]" in bbcode)
 	assert("[/table]" in bbcode)
-	assert("border=" in bbcode)
-	assert(bbcode.count("[/cell]") == 9)
+	assert("border=" not in bbcode)
+	assert(bbcode.count("padding=0,%d,0,0][/cell]" % ControlSize.border_xs) == 9)
 	assert("[b]时段[/b]" in bbcode)
 	assert("[b]天气[/b]" in bbcode)
 	assert("12–13时" in bbcode)
@@ -845,7 +1030,7 @@ func table_column_alignment_test() -> void:
 	var table := "| A | B | C |\n| :--- | :---: | ---: |\n| left | middle | right |"
 	var bbcode := MarkdownParser.to_bbcode(table).bbcode
 	assert(bbcode.count("[center]") == 2 and bbcode.count("[right]") == 2)
-	var font := "[font_size=%d]" % Typography.body_medium
+	var font := "[font_size=%d]" % ((Typography.body_medium + Typography.body_large) / 2)
 	assert("[center]" + font + "[b]B[/b]" in bbcode and "[center]" + font + "middle" in bbcode)
 	assert("[right]" + font + "[b]C[/b]" in bbcode and "[right]" + font + "right" in bbcode)
 	pass

@@ -93,10 +93,9 @@ static func oblique(base: Font) -> FontVariation:
 
 
 static func apply_markdown_spacing(markdown_label: MarkdownRichTextLabel) -> void:
-	markdown_label.add_theme_constant_override("line_separation", Margin.ma_1)
-	# A negative vertical inset keeps inline highlights inside the line box.
-	markdown_label.add_theme_constant_override("text_highlight_h_padding", ControlSize.border_md)
-	markdown_label.add_theme_constant_override("text_highlight_v_padding", -ControlSize.border_xs)
+	markdown_label.add_theme_constant_override("line_separation", MarkdownStyle.line_spacing())
+	markdown_label.add_theme_constant_override("text_highlight_h_padding", Margin.ma_1 + ControlSize.border_xs)
+	markdown_label.add_theme_constant_override("text_highlight_v_padding", 0)
 	markdown_label.custom_minimum_size = Vector2(0, ControlSize.icon_lg)
 	pass
 
@@ -148,17 +147,20 @@ static func create_plain_rich_text_label(text_color: Color) -> MarkdownRichTextL
 
 
 static func update_rich_text_label_text(markdown_label: MarkdownRichTextLabel, raw_text: String, markdown_enabled: bool) -> void:
-	markdown_label.raw_text = raw_text
-	markdown_label.reset_images()
+	var result := MarkdownParser.to_bbcode(raw_text) if markdown_enabled else null
+	markdown_label.set_blocks(raw_text, result)
+	if result != null and result.bbcode.contains("[bgcolor="):
+		markdown_label.material = MarkdownStyle.inline_material
+		markdown_label.set_instance_shader_parameter(&"code_fill", MarkdownStyle.inline_code_surface())
+		markdown_label.set_instance_shader_parameter(&"corner_radius", float(ControlSize.radius_sm))
+	else:
+		markdown_label.material = null
 	if not markdown_enabled:
-		markdown_label.set_code_blocks(null)
 		if markdown_label.bbcode_enabled:
 			markdown_label.bbcode_enabled = false
 		markdown_label.text = raw_text
 		return
 
-	var result := MarkdownParser.to_bbcode(raw_text)
-	markdown_label.set_code_blocks(result)
 	# Enabling BBCode reparses the current text. Replace raw Markdown first, as it
 	# may contain literal table tags that RichTextLabel cannot parse safely.
 	var has_images := not result.images.is_empty()
@@ -265,8 +267,10 @@ static func handle_meta_clicked(meta: Variant, markdown_body: MarkdownRichTextLa
 		var suffix := url.trim_prefix(MarkdownParser.COPY_CODE_PREFIX)
 		var index := suffix.to_int()
 		if suffix == str(index) and index >= 0 and index < markdown_body.code_blocks.size():
-			ClipboardHelper.copy_text(markdown_body.code_blocks[index])
-			Alert.alert(I18n.t("common.copied"), Colors.success)
+			var code := markdown_body.code_blocks[index]
+			if StringUtils.is_not_blank(code):
+				ClipboardHelper.copy_text(code)
+				markdown_body.show_code_copied(url)
 		return
 	var lower := url.to_lower()
 	if lower.begins_with("javascript:") or lower.begins_with("data:"):

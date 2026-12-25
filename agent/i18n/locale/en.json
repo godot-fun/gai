@@ -152,6 +152,11 @@
     "close_others": "Close Others"
   },
   "markdown": {
+    "note": "Note",
+    "tip": "Tip",
+    "important": "Important",
+    "warning": "Warning",
+    "caution": "Caution",
     "mode_edit": "Edit mode",
     "mode_split": "Edit and preview Markdown",
     "mode_preview": "Markdown preview mode",

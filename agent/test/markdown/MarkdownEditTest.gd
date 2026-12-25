@@ -119,9 +119,9 @@ func preview_image_follows_split_test() -> void:
 	var label := editor.markdown_label
 	for frame in 120:
 		await editor.get_tree().process_frame
-		if label.image_widths.get(path, 0) > 0:
+		if label.image_textures.get(path) != null:
 			break
-	assert(label.image_widths.get(path, 0) > ControlSize.image_xl)
+	assert(label.image_textures[path].get_width() > ControlSize.image_xl)
 	for ratio: float in [0.5, 0.7, 0.35, 0.2, 0.5]:
 		editor.set_split_ratio(ratio)
 		for frame in 4:
@@ -139,25 +139,36 @@ func preview_image_follows_split_test() -> void:
 func preview_follows_theme_test() -> void:
 	var editor := CommonEditor.new()
 	gdf.gdf_node.add_child(editor)
-	editor.set_document("~~~gdscript\nvar value := 42\n~~~", "md")
+	editor.set_document("~~~gdscript\nvar value := 42\n~~~\n\nRead `value`", "md")
 	var label := editor.markdown_label
 	var original := ThemeColor.current_theme
-	var before := label.text
-	var before_panel := MarkdownStyle.code_panel()
+	var before := MarkdownParser.to_bbcode(label.raw_text).bbcode
+	var before_header := label.backgrounds[0]
+	var before_panel := label.backgrounds[1]
+	var before_chip: Color = label.get_instance_shader_parameter(&"code_fill")
 	ThemeColor.current_theme = ThemeColor.ThemeEnum.LIGHT if ThemeColor.is_dark_theme() else ThemeColor.ThemeEnum.DARK
 	ThemeColor.refresh_derived_colors()
 	AgentEvents.events.theme_change_ready.emit()
 	AgentEvents.events.theme_changed.emit()
-	var after := label.text
-	var after_panel := MarkdownStyle.code_panel()
+	var after := MarkdownParser.to_bbcode(label.raw_text).bbcode
+	var after_header := label.backgrounds[0]
+	var after_panel := label.backgrounds[1]
+	var after_chip: Color = label.get_instance_shader_parameter(&"code_fill")
+	var chip := MarkdownStyle.inline_code_surface()
 	var surface := Colors.surface_container
+	var header := Colors.surface_container_high
 	ThemeColor.current_theme = original
 	ThemeColor.refresh_derived_colors()
 	AgentEvents.events.theme_change_ready.emit()
 	AgentEvents.events.theme_changed.emit()
 	assert(before_panel.bg_color != after_panel.bg_color and after_panel.bg_color == surface)
-	assert(StringUtils.substring_after(before, "[code]") != StringUtils.substring_after(after, "[code]"))
-	assert(label.text == before and label.code_blocks == ["var value := 42"])
+	assert(before_header.bg_color != after_header.bg_color and after_header.bg_color == header)
+	assert(before_chip != after_chip and after_chip.is_equal_approx(chip))
+	assert(before_chip.is_equal_approx(label.get_instance_shader_parameter(&"code_fill")))
+	assert(label.backgrounds[0].bg_color == before_header.bg_color and label.backgrounds[1].bg_color == before_panel.bg_color)
+	assert(before.get_slice("[code]", 1).get_slice("[/code]", 0) != after.get_slice("[code]", 1).get_slice("[/code]", 0))
+	assert(MarkdownParser.strip_layout_spacing(label.get_parsed_text()).ends_with("var value := 42\n\nRead value"))
+	assert(label.code_blocks == ["var value := 42"])
 	editor.free()
 	pass
 

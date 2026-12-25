@@ -17,12 +17,22 @@ static func render_markdown_with_images(markdown_label: MarkdownRichTextLabel, r
 		if image_start < 0 or image_end < 0:
 			break
 		markdown_label.append_text(result.bbcode.substr(cursor, image_start - cursor))
-		append_markdown_image(markdown_label, image)
+		if image.icon != null:
+			var size := ControlSize.icon_sm
+			var region := Rect2()
+			if not image.key.is_empty():
+				# Expand the copy target around the SVG's transparent edges, keeping the glyph at 16/24.
+				size = ControlSize.icon_lg
+				region = Rect2(Vector2.ZERO, image.icon.get_size()).grow(image.icon.get_width() * 0.25)
+			markdown_label.add_image(image.icon, size, size, Color.WHITE, INLINE_ALIGNMENT_CENTER, region, image.key)
+		else:
+			append_markdown_image(markdown_label, image)
 		cursor = image_end + 6
 	markdown_label.append_text(result.bbcode.substr(cursor))
 	# Add all occurrences first. A cached texture may resolve synchronously.
-	for image_url: String in markdown_label.image_widths:
-		load_markdown_image(markdown_label, image_url)
+	for image_url: String in markdown_label.image_textures:
+		if markdown_label.image_textures[image_url] == null:
+			load_markdown_image(markdown_label, image_url)
 	pass
 
 
@@ -34,8 +44,11 @@ static func append_markdown_image(markdown_label: MarkdownRichTextLabel, image: 
 	var image_tooltip := image_url if HttpUtils.is_valid_http_url(image_url) else FileUtils.normalize_path(image_url)
 	if not image.alt_text.is_empty():
 		image_tooltip = image.alt_text + FileUtils.NEWLINE_LF + image_tooltip
-	var placeholder := IconStyle.tinted(Icons.MDI_BROKEN_IMAGE, Colors.secondary_text, ControlSize.icon_lg)
-	markdown_label.add_image(placeholder, 0, 0, Color.WHITE, INLINE_ALIGNMENT_CENTER, Rect2(), index, false,
+	var texture := markdown_label.image_textures[image_url]
+	var width := markdown_label.image_width(index, markdown_label.image_area_width())
+	if texture == null:
+		texture = IconStyle.tinted(Icons.MDI_HOURGLASS_EMPTY, Colors.secondary_text, ControlSize.icon_lg)
+	markdown_label.add_image(texture, width, 0, Color.WHITE, INLINE_ALIGNMENT_CENTER, Rect2(), index, false,
 			image_tooltip, RichTextLabel.IMAGE_UNIT_PIXEL, RichTextLabel.IMAGE_UNIT_PIXEL, image.alt_text)
 	markdown_label.pop()
 	pass
@@ -60,7 +73,7 @@ static func load_markdown_image(markdown_label: MarkdownRichTextLabel, image_url
 # Image loading and display
 static func load_image_into_label(markdown_label: MarkdownRichTextLabel, image_url: String, path: String) -> void:
 	var texture: Texture2D = await ResourceHelper.async_load(path)
-	if texture == null or not is_instance_valid(markdown_label):
+	if not is_instance_valid(markdown_label):
 		return
 	update_label_image(markdown_label, image_url, texture)
 	pass
@@ -73,21 +86,18 @@ static func download_remote_image(markdown_label: MarkdownRichTextLabel, image_u
 	if not is_instance_valid(markdown_label):
 		return
 	set_image_downloading(markdown_label, image_url, false)
-	if texture != null:
-		update_label_image(markdown_label, image_url, texture)
+	update_label_image(markdown_label, image_url, texture)
 	pass
 
 
 static func update_label_image(markdown_label: MarkdownRichTextLabel, image_url: String, texture: Texture2D) -> void:
 	# A stream delta or an editor change may have replaced the image during the load.
-	if not markdown_label.image_widths.has(image_url):
+	if not markdown_label.image_textures.has(image_url):
 		return
-	markdown_label.image_widths[image_url] = texture.get_width()
-	var mask := RichTextLabel.UPDATE_TEXTURE | RichTextLabel.UPDATE_SIZE
-	var available := markdown_label.image_area_width()
-	for index in markdown_label.images.size():
-		if markdown_label.images[index].url == image_url:
-			markdown_label.update_image(index, mask, texture, markdown_label.image_width(index, available), 0)
+	if texture == null:
+		texture = IconStyle.tinted(Icons.MDI_BROKEN_IMAGE, Colors.warning, ControlSize.icon_lg)
+	markdown_label.image_textures[image_url] = texture
+	markdown_label.resize_images(image_url)
 	pass
 
 

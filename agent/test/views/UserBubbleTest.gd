@@ -37,12 +37,18 @@ func message_markdown_stream_test() -> void:
 	reply.body += "nt(42)\n~~~"
 	agent.refresh(reply)
 	editor.set_document(reply.body, "md")
-	assert(body.text == editor.markdown_label.text)
+	assert(body.get_parsed_text() == editor.markdown_label.get_parsed_text())
+	assert(body.backgrounds.keys() == editor.markdown_label.backgrounds.keys())
+	for paragraph: int in body.backgrounds:
+		var panel := body.backgrounds[paragraph]
+		var preview := editor.markdown_label.backgrounds[paragraph]
+		assert(panel.bg_color == preview.bg_color)
+		assert(panel.expand_margin_top == preview.expand_margin_top and panel.expand_margin_bottom == preview.expand_margin_bottom)
 	assert(agent.markdown_label == body and body.code_blocks == ["print(42)"])
 	AgentSetting.set_markdown_enabled(false)
 	agent.refresh(reply)
 	user.refresh(question)
-	assert(body.text == reply.body and not body.code_background.visible)
+	assert(body.text == reply.body and not body.background_layer.visible)
 	assert(user.markdown_label.text == question.body)
 	AgentSetting.set_markdown_enabled(previous)
 	editor.free()

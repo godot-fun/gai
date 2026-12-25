@@ -15,12 +15,16 @@ extends RichTextLabel
 ## one holds this very text; the rendered text itself has already lost its markers.
 var raw_text: String = ""
 var code_blocks: Array[String] = []
-var code_paragraphs := PackedInt32Array()
-var code_background: Node2D
+var backgrounds: Dictionary[int, StyleBoxFlat] = {}
+var background_layer: Node2D
+var hovered_copy := ""
+var copy_feedback: Dictionary[String, SceneTreeTimer] = {}
 var images: Array[MarkdownParseResult.InlineImage] = []
-## Intrinsic widths for the current body only. Zero means the placeholder is still loading.
-var image_widths: Dictionary[String, int] = {}
+## One texture per URL in this body. Null means the image is still loading.
+var image_textures: Dictionary[String, Texture2D] = {}
 var last_image_area := 0
+var reading_paragraph := 0
+var reading_offset := 0.0
 
 
 func _init() -> void:
@@ -31,6 +35,8 @@ func _init() -> void:
 	deselect_on_focus_loss_enabled = true
 	gui_input.connect(on_body_gui_input)
 	focus_exited.connect(stop_outside_press_watch)
+	meta_hover_started.connect(on_copy_hover.bind(true))
+	meta_hover_ended.connect(on_copy_hover.bind(false))
 	pass
 
 
@@ -40,29 +46,46 @@ func _ready() -> void:
 	pass
 
 
-## A single drawing layer per label with fences. The code, copy links and surrounding
-## text all stay inside the same selectable RichTextLabel, including during streaming.
-func set_code_blocks(result: MarkdownParseResult) -> void:
+## One drawing layer for every panel in the label. The text remains selectable
+## across code, alerts and ordinary paragraphs, including during streaming.
+func set_blocks(source: String, result: MarkdownParseResult) -> void:
+	# A streaming update can reuse decoded images without briefly collapsing them
+	# to icons. A new document or explicit refresh must still reload edited files.
+	var previous := image_textures
+	image_textures = {}
+	images.clear()
+	last_image_area = 0
+	reading_paragraph = 0
+	reading_offset = 0.0
+	if result != null and not raw_text.is_empty() and source.length() > raw_text.length() and source.begins_with(raw_text):
+		for image in result.images:
+			if image.icon == null and previous.has(image.url):
+				image_textures[image.url] = previous[image.url]
+			elif not image.key.is_empty() and (image.key == hovered_copy or copy_feedback.has(image.key)):
+				image.icon = copy_icon(image.key)
+	else:
+		hovered_copy = ""
+		copy_feedback.clear()
+	raw_text = source
 	if result == null:
 		code_blocks.clear()
-		code_paragraphs.clear()
+		backgrounds.clear()
 	else:
 		code_blocks = result.code_blocks
-		code_paragraphs = result.code_paragraphs
-	if code_background == null and not code_paragraphs.is_empty():
-		code_background = Node2D.new()
-		code_background.show_behind_parent = true
-		add_child(code_background)
-		code_background.draw.connect(draw_code_backgrounds)
-		draw.connect(code_background.queue_redraw)
-	if code_background != null:
-		code_background.visible = not code_paragraphs.is_empty()
+		backgrounds = result.backgrounds
+	if background_layer == null and not backgrounds.is_empty():
+		background_layer = Node2D.new()
+		background_layer.show_behind_parent = true
+		add_child(background_layer)
+		background_layer.draw.connect(draw_backgrounds)
+		draw.connect(background_layer.queue_redraw)
+	if background_layer != null:
+		background_layer.visible = not backgrounds.is_empty()
 	pass
 
 
-## A fence is one outer paragraph, even when its nested table spans many wrapped lines.
-## Use the engine's layout so scrolling, image loads and split dragging need no second text layout.
-func draw_code_backgrounds() -> void:
+## Follow the engine's paragraph offsets, even for wrapped titles or a resized split view.
+func draw_backgrounds() -> void:
 	var style := get_theme_stylebox("normal")
 	var origin := style.get_offset()
 	var width := size.x - style.get_minimum_size().x
@@ -72,8 +95,7 @@ func draw_code_backgrounds() -> void:
 		width -= scroll.size.x
 	var gap := get_theme_constant("line_separation")
 	var count := get_paragraph_count()
-	var panel := MarkdownStyle.code_panel()
-	for paragraph in code_paragraphs:
+	for paragraph: int in backgrounds:
 		if paragraph >= count:
 			break
 		var top := get_paragraph_offset(paragraph)
@@ -81,7 +103,37 @@ func draw_code_backgrounds() -> void:
 			break
 		var bottom := get_paragraph_offset(paragraph + 1) if paragraph + 1 < count else float(get_content_height())
 		if bottom + origin.y > 0.0 and bottom > top + gap and width > 0.0:
-			code_background.draw_style_box(panel, Rect2(origin.x, origin.y + top, width, bottom - top - gap))
+			background_layer.draw_style_box(backgrounds[paragraph], Rect2(origin.x, origin.y + top, width, bottom - top - gap))
+	pass
+
+
+## The language and the icon share a link. Hovering either lights up the same action.
+func on_copy_hover(meta: Variant, active: bool) -> void:
+	var key := str(meta)
+	if not key.begins_with(MarkdownParser.COPY_CODE_PREFIX):
+		return
+	hovered_copy = key if active else ""
+	if not copy_feedback.has(key):
+		update_image(key, UPDATE_TEXTURE, copy_icon(key))
+	pass
+
+
+func copy_icon(key: String) -> Texture2D:
+	if copy_feedback.has(key):
+		return IconStyle.tinted(Icons.MDI_CHECK, Colors.success)
+	var color := Colors.teal if key == hovered_copy else MarkdownStyle.code_title_color()
+	return IconStyle.tinted(Icons.MDI_CONTENT_COPY, color)
+
+
+## Only the latest click in this document can restore its icon.
+func show_code_copied(key: String) -> void:
+	var timer := get_tree().create_timer(1.2)
+	copy_feedback[key] = timer
+	update_image(key, UPDATE_TEXTURE, copy_icon(key))
+	await timer.timeout
+	if copy_feedback.get(key) == timer:
+		copy_feedback.erase(key)
+		update_image(key, UPDATE_TEXTURE, copy_icon(key))
 	pass
 
 
@@ -100,38 +152,63 @@ func image_area_width() -> int:
 
 func image_width(index: int, available: int) -> int:
 	var image := images[index]
+	var texture := image_textures[image.url]
+	if texture == null:
+		return 0
 	var column := maxi(floori(available * image.width_share) - image.inset, 1)
-	return mini(image_widths[image.url], mini(column, ControlSize.image_xl))
+	return mini(texture.get_width(), mini(column, ControlSize.image_xl))
 
 
-## Wait until the editor has updated its insets. Resizing the image can change the
-## label's height again, so only touch the engine's image items on width changes.
-func resize_images() -> void:
-	if image_widths.is_empty():
+## Remember the top paragraph before a resize. Godot may scroll to a line
+## boundary while laying out the old image at the new width.
+func remember_reading_position(top: float) -> void:
+	if image_textures.is_empty() or (last_image_area > 0 and last_image_area != image_area_width()):
 		return
-	var available := image_area_width()
-	if last_image_area == available:
-		return
-	last_image_area = available
-	for index in images.size():
-		var width := image_width(index, available)
-		if width > 0:
-			update_image(index, UPDATE_SIZE, null, width, 0)
+	var first := 0
+	var end := get_paragraph_count()
+	while top > 0.0 and first + 1 < end:
+		var middle := (first + end) / 2
+		if get_paragraph_offset(middle) <= top:
+			first = middle
+		else:
+			end = middle
+	reading_paragraph = first
+	reading_offset = top - get_paragraph_offset(first)
 	pass
 
 
-func reset_images() -> void:
-	images.clear()
-	image_widths.clear()
-	last_image_area = 0
+## A picture above the reader can grow after download or when the split moves.
+## Keep the same paragraph at the same distance from the top of the preview.
+func resize_images(changed_url: String = "") -> void:
+	if image_textures.is_empty():
+		return
+	var available := image_area_width()
+	var width_changed := last_image_area != available
+	if not width_changed and changed_url.is_empty():
+		return
+	var anchor := reading_paragraph
+	var offset := reading_offset
+	for index in images.size():
+		var url := images[index].url
+		if not width_changed and url != changed_url:
+			continue
+		var width := image_width(index, available)
+		if width > 0:
+			update_image(index, UPDATE_TEXTURE | UPDATE_SIZE, image_textures[url], width, 0)
+	if anchor > 0:
+		get_v_scroll_bar().value = get_paragraph_offset(anchor) + offset
+	last_image_area = available
 	pass
 
 
 func track_image(image: MarkdownParseResult.InlineImage) -> void:
 	if not resized.is_connected(resize_images):
 		resized.connect(resize_images, CONNECT_DEFERRED)
+		if scroll_active:
+			get_v_scroll_bar().value_changed.connect(remember_reading_position)
 	images.append(image)
-	image_widths[image.url] = 0
+	if not image_textures.has(image.url):
+		image_textures[image.url] = null
 	pass
 
 
