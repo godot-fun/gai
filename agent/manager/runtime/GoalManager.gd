@@ -23,8 +23,7 @@ static func is_check_message(message: ChatMessage) -> bool:
 
 static func _static_init() -> void:
 	AgentEvents.events.before_agent_start.connect(on_before_agent_start)
-	AgentEvents.events.agent_start.connect(on_agent_start)
-	AgentEvents.events.turn_end.connect(on_turn_end)
+	AgentEvents.events.tool_execution_start.connect(on_tool_execution_start)
 	pass
 
 
@@ -37,23 +36,11 @@ static func on_before_agent_start(session_id: int, _message: String) -> void:
 	pass
 
 
-## Continue keeps an unfinished goal going. A session saved before goal status existed starts active.
-static func on_agent_start(session_id: int) -> void:
+## A tool call is progress, so the empty-reply count starts over.
+static func on_tool_execution_start(session_id: int, _tool_call_id: String, _tool_name: String, _args: Dictionary[String, Variant]) -> void:
 	var session := AgentSessionStore.load_session(session_id)
-	if session != null and session.reasoning_effort == ModelSetting.REASONING_EFFORT_GOAL and StringUtils.is_blank(session.goal.status):
-		session.goal.status = STATUS_ACTIVE
-	pass
-
-
-## A finished tool turn is progress, so the empty-reply count starts over. Text turns leave the count to [method try_continue].
-static func on_turn_end(session_id: int, _turn: int) -> void:
-	var session := AgentSessionStore.load_session(session_id)
-	if session == null or session.reasoning_effort != ModelSetting.REASONING_EFFORT_GOAL or session.messages.is_empty():
-		return
-	var last: ChatMessage = session.messages.back()
-	if last is AssistantChatMessage and (last as AssistantChatMessage).tool_calls.is_empty():
-		return
-	session.goal.empty_replies = 0
+	if session != null and session.reasoning_effort == ModelSetting.REASONING_EFFORT_GOAL:
+		session.goal.empty_replies = 0
 	pass
 
 
@@ -62,7 +49,7 @@ static func on_turn_end(session_id: int, _turn: int) -> void:
 static func try_continue(session: AgentSession, content: String) -> bool:
 	if session.reasoning_effort != ModelSetting.REASONING_EFFORT_GOAL or not session.pending_messages.is_empty():
 		return false
-	# Switching persistent mode on mid-run leaves status blank until the next text reply.
+	# Continue, or switching persistent mode on mid-run, can leave status blank until the next text reply.
 	if StringUtils.is_blank(session.goal.status):
 		session.goal.status = STATUS_ACTIVE
 	if session.goal.status != STATUS_ACTIVE:

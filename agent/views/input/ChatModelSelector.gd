@@ -85,8 +85,6 @@ func on_reasoning_effort_selected(index: int) -> void:
 	if session == null or session.reasoning_effort == ModelSetting.REASONING_EFFORTS[index]:
 		return
 	session.reasoning_effort = ModelSetting.REASONING_EFFORTS[index]
-	if session.reasoning_effort == ModelSetting.REASONING_EFFORT_GOAL and StringUtils.is_blank(session.goal.status):
-		session.goal.status = GoalManager.STATUS_ACTIVE
 	AgentSessionManager.persist_session(session.id)
 	refresh()
 	pass
