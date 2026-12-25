@@ -16,6 +16,8 @@ var draft_text: String = ""
 var pending_messages: Array[String] = []
 ## Latest LLM request usage; prompt_tokens is the current context length.
 var usage: OpenAiUsage = OpenAiUsage.new()
+## Every main agent request of the current user round; reset when the next round starts.
+var round_usage: OpenAiUsage = OpenAiUsage.new()
 ## Main agent requests with reported usage, preserved across context compactions.
 var total_usage: OpenAiUsage = OpenAiUsage.new()
 
@@ -48,6 +50,7 @@ func deep_clone() -> AgentSession:
 	cloned.draft_text = draft_text
 	cloned.pending_messages.assign(pending_messages)
 	cloned.usage.copy_from(usage)
+	cloned.round_usage.copy_from(round_usage)
 	cloned.total_usage.copy_from(total_usage)
 	return cloned
 

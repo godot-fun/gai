@@ -1,9 +1,60 @@
-class_name PriceHelper
+class_name PriceManager
 extends Object
+
+## Estimates model usage cost and tracks each session's round and total usage through events.
 
 ## Approximate conversion only for providers with a single billing currency.
 const CNY_PER_USD := 7.0
 
+static func _static_init() -> void:
+	AgentEvents.events.chat_entry_add.connect(on_chat_entry_add)
+	AgentEvents.events.message_complete.connect(on_message_complete)
+	AgentEvents.events.chat_entry_delete.connect(on_chat_entry_delete)
+	pass
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Usage bookkeeping
+
+## A user entry opens a round whose usage starts at zero.
+static func on_chat_entry_add(session_id: int, entry: ChatEntry) -> void:
+	if entry.kind != ChatEntry.KIND_USER:
+		return
+	var session := AgentSessionStore.load_session(session_id)
+	if session == null:
+		return
+	session.round_usage = OpenAiUsage.new()
+	pass
+
+
+## Adds each main-agent request to the current round and the session total.
+static func on_message_complete(session_id: int, usage: OpenAiUsage) -> void:
+	if not usage.has_data():
+		return
+	var session := AgentSessionStore.load_session(session_id)
+	if session == null:
+		return
+	session.usage.copy_from(usage)
+	session.round_usage.add(usage)
+	session.total_usage.add(usage)
+	pass
+
+
+## Deleting from a user entry clears the session's usage totals.
+static func on_chat_entry_delete(session_id: int, _entry_idx: int, delete_from_here: bool) -> void:
+	if not delete_from_here:
+		return
+	var session := AgentSessionStore.load_session(session_id)
+	if session == null:
+		return
+	session.usage = OpenAiUsage.new()
+	session.round_usage = OpenAiUsage.new()
+	session.total_usage = OpenAiUsage.new()
+	pass
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Formatting
 
 static func format_cost(model: String, usage: OpenAiUsage) -> String:
 	var index := ModelSetting.find_profile_index(model)
@@ -14,6 +65,16 @@ static func format_cost(model: String, usage: OpenAiUsage) -> String:
 	if cost < 0.0:
 		return ""
 	return ("¥" if yuan else "$") + ("%.6f" % cost)
+
+
+## Cost of every main-agent request in the current user round, at current rates.
+static func format_round_cost(session: AgentSession) -> String:
+	return format_cost(session.model, session.round_usage)
+
+
+## Cost of every main-agent request the session accumulated.
+static func format_total_cost(session: AgentSession) -> String:
+	return format_cost(session.model, session.total_usage)
 
 
 ## Standard rates per million tokens. Missing cache data is estimated at the regular input rate.

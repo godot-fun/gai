@@ -2,18 +2,20 @@
 
 static func session_total_usage_test() -> void:
 	var session := AgentSessionStore.create_session()
+	# Loads PriceManager's static event wiring before the events fire.
+	assert(PriceManager.format_total_cost(session).is_empty())
 	var usage := OpenAiUsage.new()
 	usage.prompt_tokens = 100
 	usage.completion_tokens = 10
 	usage.prompt_cache_hit_tokens = 75
 	usage.prompt_cache_miss_tokens = 25
-	AgentSessionManager.on_message_complete(session.id, usage)
+	AgentEvents.events.message_complete.emit(session.id, usage)
 	var second := OpenAiUsage.new()
 	second.prompt_tokens = 200
 	second.completion_tokens = 20
 	second.total_tokens = 220
-	AgentSessionManager.on_message_complete(session.id, second)
-	AgentSessionManager.on_message_complete(session.id, OpenAiUsage.new())
+	AgentEvents.events.message_complete.emit(session.id, second)
+	AgentEvents.events.message_complete.emit(session.id, OpenAiUsage.new())
 	AgentSessionStore.sessions.remove(session.id)
 	assert(session.usage.prompt_tokens == 200)
 	var snapshot := session.deep_clone()
@@ -25,6 +27,88 @@ static func session_total_usage_test() -> void:
 	assert(is_equal_approx(restored.total_usage.get_cache_hit_rate(), 0.75))
 	var legacy: AgentSession = JsonUtils.json_to_object('{"id":42,"usage":{"prompt_tokens":123}}', AgentSession)
 	assert(legacy.usage.prompt_tokens == 123 and not legacy.total_usage.has_data())
+	pass
+
+
+## One round sums every main-agent request while session usage keeps only the newest request.
+static func session_round_usage_test() -> void:
+	var session := AgentSessionStore.create_session()
+	assert(PriceManager.format_total_cost(session).is_empty())
+	AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_USER, ChatEntry.TITLE_USER, "question")
+	var first := OpenAiUsage.new()
+	first.prompt_tokens = 100
+	first.completion_tokens = 10
+	first.total_tokens = 110
+	first.prompt_cache_hit_tokens = 75
+	first.prompt_cache_miss_tokens = 25
+	AgentEvents.events.message_complete.emit(session.id, first)
+	var second := OpenAiUsage.new()
+	second.prompt_tokens = 200
+	second.completion_tokens = 20
+	second.total_tokens = 220
+	second.prompt_cache_hit_tokens = 150
+	second.prompt_cache_miss_tokens = 50
+	AgentEvents.events.message_complete.emit(session.id, second)
+	assert(session.usage.prompt_tokens == 200)
+	assert(session.round_usage.prompt_tokens == 300)
+	assert(session.round_usage.completion_tokens == 30)
+	assert(session.total_usage.prompt_tokens == 300)
+	var restored: AgentSession = JsonUtils.json_to_object(JsonUtils.object_to_json(session.deep_clone()), AgentSession)
+	assert(restored.round_usage.prompt_tokens == 300)
+	assert(restored.round_usage.prompt_cache_miss_tokens == 75)
+	AgentSessionStore.sessions.remove(session.id)
+	pass
+
+
+## Deleting a user entry truncates the chat and clears all usage totals.
+static func delete_chat_entry_clears_session_usage_test() -> void:
+	var session := AgentSessionStore.create_session()
+	assert(PriceManager.format_total_cost(session).is_empty())
+	session.messages.append(ChatMessage.system("system"))
+	session.messages.append(ChatMessage.user("first"))
+	AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_USER, ChatEntry.TITLE_USER, "first")
+	var first := OpenAiUsage.new()
+	first.prompt_tokens = 100
+	first.completion_tokens = 10
+	first.total_tokens = 110
+	AgentEvents.events.message_complete.emit(session.id, first)
+	session.messages.append(ChatMessage.user("second"))
+	var second_entry := AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_USER, ChatEntry.TITLE_USER, "second")
+	var second := OpenAiUsage.new()
+	second.prompt_tokens = 200
+	second.completion_tokens = 20
+	second.total_tokens = 220
+	AgentEvents.events.message_complete.emit(session.id, second)
+	assert(session.total_usage.prompt_tokens == 300)
+	assert(session.round_usage.prompt_tokens == 200)
+	AgentSessionManager.delete_chat_from_entry(session.id, second_entry)
+	assert(session.chat_entries.size() == 1)
+	assert(session.messages.size() == 2)
+	assert(not session.total_usage.has_data())
+	assert(not session.round_usage.has_data())
+	assert(not session.usage.has_data())
+	AgentSessionStore.sessions.remove(session.id)
+	pass
+
+
+## Deleting a single non-user entry leaves the session's usage totals alone.
+static func delete_other_entry_keeps_session_usage_test() -> void:
+	var session := AgentSessionStore.create_session()
+	session.messages.append(ChatMessage.system("system"))
+	session.messages.append(ChatMessage.user("question"))
+	AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_USER, ChatEntry.TITLE_USER, "question")
+	var error_entry := AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_ERROR, ChatEntry.TITLE_ERROR, "boom")
+	var usage := OpenAiUsage.new()
+	usage.prompt_tokens = 60
+	usage.completion_tokens = 6
+	usage.total_tokens = 66
+	AgentEvents.events.message_complete.emit(session.id, usage)
+	AgentSessionManager.delete_chat_from_entry(session.id, error_entry)
+	assert(session.chat_entries.size() == 1)
+	assert(session.total_usage.prompt_tokens == 60)
+	assert(session.round_usage.prompt_tokens == 60)
+	assert(session.usage.prompt_tokens == 60)
+	AgentSessionStore.sessions.remove(session.id)
 	pass
 
 

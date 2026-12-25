@@ -9,13 +9,13 @@ static func deepseek_request_cost_test() -> void:
 
 	usage.prompt_cache_hit_tokens = 9000
 	usage.prompt_cache_miss_tokens = 1000
-	assert(is_equal_approx(PriceHelper.estimate(profile, usage, true, peak), 0.00636))
-	assert(is_equal_approx(PriceHelper.estimate(profile, usage, false, peak), 0.000954))
-	assert(is_equal_approx(PriceHelper.estimate(profile, usage, true, peak + 3 * 3600), 0.00318))
+	assert(is_equal_approx(PriceManager.estimate(profile, usage, true, peak), 0.00636))
+	assert(is_equal_approx(PriceManager.estimate(profile, usage, false, peak), 0.000954))
+	assert(is_equal_approx(PriceManager.estimate(profile, usage, true, peak + 3 * 3600), 0.00318))
 	profile.model = "deepseek-v4-pro"
-	assert(is_equal_approx(PriceHelper.estimate(profile, usage, true, peak), 0.0252))
+	assert(is_equal_approx(PriceManager.estimate(profile, usage, true, peak), 0.0252))
 	profile.api_url = "https://example.com/chat/completions"
-	assert(PriceHelper.estimate(profile, usage, true, peak) < 0)
+	assert(PriceManager.estimate(profile, usage, true, peak) < 0)
 	pass
 
 
@@ -23,12 +23,12 @@ static func provider_prices_test() -> void:
 	var usage := OpenAiUsage.new()
 	usage.prompt_tokens = 10000
 	var profile := ModelSetting.ApiModelProfile.new("gpt-5", "https://api.openai.com/v1/chat/completions")
-	assert(is_equal_approx(PriceHelper.estimate(profile, usage, false, 0), 0.0125))
-	assert(is_equal_approx(PriceHelper.estimate(profile, usage, true, 0), 0.0875))
+	assert(is_equal_approx(PriceManager.estimate(profile, usage, false, 0), 0.0125))
+	assert(is_equal_approx(PriceManager.estimate(profile, usage, true, 0), 0.0875))
 	profile = ModelSetting.ApiModelProfile.new("gemini-2.5-flash", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
-	assert(is_equal_approx(PriceHelper.estimate(profile, usage, false, 0), 0.003))
+	assert(is_equal_approx(PriceManager.estimate(profile, usage, false, 0), 0.003))
 	profile = ModelSetting.ApiModelProfile.new("qwen-plus", "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions")
-	assert(is_equal_approx(PriceHelper.estimate(profile, usage, true, 0), 0.008))
+	assert(is_equal_approx(PriceManager.estimate(profile, usage, true, 0), 0.008))
 	pass
 
 
@@ -51,9 +51,9 @@ static func domestic_prices_test() -> void:
 	]
 	for item: Array in cases:
 		var profile := ModelSetting.ApiModelProfile.new(item[1], "https://%s/v1/chat/completions" % item[0])
-		assert(is_equal_approx(PriceHelper.estimate(profile, usage, true, 0), item[2]), item[1])
-		assert(is_equal_approx(PriceHelper.estimate(profile, usage, false, 0), item[2] / PriceHelper.CNY_PER_USD), item[1])
+		assert(is_equal_approx(PriceManager.estimate(profile, usage, true, 0), item[2]), item[1])
+		assert(is_equal_approx(PriceManager.estimate(profile, usage, false, 0), item[2] / PriceManager.CNY_PER_USD), item[1])
 	var glm := ModelSetting.ApiModelProfile.new("glm-5", "https://open.bigmodel.cn/api/paas/v4/chat/completions")
 	usage.prompt_tokens = 32768
-	assert(is_equal_approx(PriceHelper.estimate(glm, usage, true, 0), 0.182608))
+	assert(is_equal_approx(PriceManager.estimate(glm, usage, true, 0), 0.182608))
 	pass

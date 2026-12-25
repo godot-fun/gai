@@ -184,10 +184,10 @@ func _get_tooltip(_at_position: Vector2) -> String:
 	)
 	if session.usage.has_cache_usage():
 		usage_tooltip += "\n\n" + format_cache_usage(session.usage)
-	var cost := PriceHelper.format_cost(session.model, session.usage)
+	var cost := PriceManager.format_round_cost(session)
 	if not cost.is_empty():
-		usage_tooltip += "\n\n" + StringUtils.format(I18n.t("agent.tokens.request_cost"), cost)
-	var total_cost := PriceHelper.format_cost(session.model, session.total_usage)
+		usage_tooltip += "\n\n" + StringUtils.format(I18n.t("agent.tokens.round_cost"), cost)
+	var total_cost := PriceManager.format_total_cost(session)
 	if not total_cost.is_empty():
 		usage_tooltip += ("\n\n" if cost.is_empty() else "\n") + StringUtils.format(I18n.t("agent.tokens.total_cost"), total_cost)
 	return usage_tooltip + "\n\n" + I18n.t("agent.tokens.compact_hint")

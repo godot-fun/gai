@@ -23,8 +23,6 @@ static func _static_init() -> void:
 	AgentEvents.events.session_title_changed.connect(on_persist_session)
 	# Session persistence — auto-save after each finished turn so tool progress survives a crash
 	AgentEvents.events.turn_end.connect(on_turn_end)
-	# Turn & streaming
-	AgentEvents.events.message_complete.connect(on_message_complete)
 	pass
 
 
@@ -377,8 +375,9 @@ static func delete_chat_from_entry(session_id: int, entry: ChatEntry) -> void:
 		session.chat_entries.remove_at(entry_idx)
 		if message_idx >= 0:
 			session.messages.remove_at(message_idx)
-	persist_session(session_id)
+	# Observers react before the truncated session is saved.
 	AgentEvents.events.chat_entry_delete.emit(session_id, entry_idx, delete_from_here)
+	persist_session(session_id)
 	pass
 
 
@@ -429,14 +428,4 @@ static func on_turn_end(session_id: int, turn: int) -> void:
 	if turn % 5 != 0 or not has_index(session_id):
 		return
 	AgentSessionStore.save_session(session_id)
-	pass
-
-
-static func on_message_complete(session_id: int, usage: OpenAiUsage) -> void:
-	if not usage.has_data():
-		return
-	var session := AgentSessionStore.load_session(session_id)
-	if session != null:
-		session.usage.copy_from(usage)
-		session.total_usage.add(usage)
 	pass
