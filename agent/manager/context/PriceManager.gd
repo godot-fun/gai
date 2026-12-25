@@ -64,7 +64,7 @@ static func format_cost(model: String, usage: OpenAiUsage) -> String:
 	var cost := estimate(ModelSetting.config.profiles[index], usage, yuan, int(Time.get_unix_time_from_system()))
 	if cost < 0.0:
 		return ""
-	return ("¥" if yuan else "$") + ("%.6f" % cost)
+	return StringUtils.format("{}{}", "¥" if yuan else "$", "%.4f" % cost)
 
 
 ## Cost of every main-agent request in the current user round, at current rates.
