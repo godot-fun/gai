@@ -1,4 +1,4 @@
-﻿[gd_scene format=3]
+[gd_scene format=3]
 
 [ext_resource type="Script" uid="uid://c8p5bvonulwvk" path="res://agent/views/toolbar/AgentToolbar.gd" id="1_toolbar"]
 [ext_resource type="Script" uid="uid://dscl8u8714bfa" path="res://agent/views/toolbar/ToolbarSky.gd" id="2_sky"]
