@@ -23,6 +23,12 @@ static func OSUtils_is_headless_test() -> void:
 	pass
 
 
+static func OSUtils_get_physical_memory_bytes_test() -> void:
+	assert(OSUtils.get_physical_memory_bytes() == int(OS.get_memory_info().get("physical", 0)))
+	assert(OSUtils.get_physical_memory_bytes() >= 0)
+	pass
+
+
 ## The folder is either a usable one under the user profile or nothing at all — never a path relative
 ## to the working directory, which an unset environment variable would otherwise produce.
 static func OSUtils_get_app_data_dir_test() -> void:

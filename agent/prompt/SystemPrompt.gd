@@ -117,8 +117,7 @@ static func build_cpu_context() -> String:
 
 ## Builds one line containing total physical memory reported by the operating system.
 static func build_memory_context() -> String:
-	var memory_info := OS.get_memory_info()
-	var physical := int(memory_info.get("physical", 0))
+	var physical := OSUtils.get_physical_memory_bytes()
 	if physical > 0:
 		return StringUtils.format("Memory: {}", String.humanize_size(physical))
 	return "Memory: unknown"

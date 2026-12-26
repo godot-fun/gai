@@ -239,6 +239,11 @@ static func is_headless() -> bool:
 	return DisplayServer.get_name() == "headless"
 
 
+## Total physical RAM in bytes, or 0 when the OS does not report it.
+static func get_physical_memory_bytes() -> int:
+	return int(OS.get_memory_info().get("physical", 0))
+
+
 ## This app's data folder outside the app folder itself — `<user data root>/<project name>`, so state
 ## kept there survives moving or reinstalling the app. Named after the project the way `user://` names
 ## it, but anchored to the user profile: `%LOCALAPPDATA%` on Windows (deliberately never `APPDATA`,

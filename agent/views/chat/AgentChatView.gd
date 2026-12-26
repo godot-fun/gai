@@ -31,6 +31,7 @@ func setup(p_chat_scroll_node: ScrollContainer, p_chat_lists_container: MarginCo
 	AgentEvents.events.session_selected.connect(on_session_selected)
 	AgentEvents.events.session_removed.connect(on_session_removed)
 	AgentEvents.events.agent_start.connect(on_agent_start)
+	AgentEvents.events.turn_end.connect(on_turn_end)
 	AgentEvents.events.session_stop.connect(on_session_stop)
 	AgentEvents.events.compaction_end.connect(on_compaction_end)
 	AgentEvents.events.chat_entry_add.connect(on_chat_entry_add)
@@ -69,6 +70,27 @@ func on_agent_start(session_id: int) -> void:
 		return
 	chat_scroll.reset_stick_to_bottom()
 	refresh_error_resume_buttons()
+	pass
+
+
+func on_turn_end(session_id: int, _turn: int) -> void:
+	var chat_list := chat_list_cache.get_list(session_id)
+	var limit := ChatListTrim.bubble_limit()
+	if chat_list == null or chat_list.get_child_count() <= limit:
+		return
+	var remove_count := chat_list.get_child_count() - (limit - limit / 4)
+	var removed := 0
+	var index := 0
+	while index < chat_list.get_child_count():
+		if removed >= remove_count:
+			return
+		var bubble := chat_list.get_child(index) as BubbleContainer
+		if bubble != null and bubble.chat_entry != null and ChatListTrim.TRIMMABLE_KINDS.has(bubble.chat_entry.kind):
+			chat_list.remove_child(bubble)
+			bubble.queue_free()
+			removed += 1
+			continue
+		index += 1
 	pass
 
 
