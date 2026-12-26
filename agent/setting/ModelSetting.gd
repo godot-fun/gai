@@ -69,6 +69,11 @@ static func get_profiles() -> Array[ApiModelProfile]:
 	return result
 
 
+static func get_profile(model: String) -> ApiModelProfile:
+	var index := find_profile_index(model)
+	return config.profiles[index] if index >= 0 else null
+
+
 static func get_active_profile() -> ApiModelProfile:
 	var index := find_profile_index(config.active_model)
 	return config.profiles[index]
@@ -120,6 +125,26 @@ static func add_model(model: String, api_url: String, api_token: String, context
 	if not profile.is_valid() or find_profile_index(profile.model) >= 0:
 		return false
 	config.profiles.append(profile)
+	save_config()
+	return true
+
+
+## Updates the profile currently named [param original_model]. Renaming the default model keeps it default.
+## Returns false when the original is missing, the new values are invalid, or the new model ID already
+## belongs to another profile.
+static func update_model(original_model: String, model: String, api_url: String, api_token: String, context_window: int = 0) -> bool:
+	var index := find_profile_index(original_model)
+	if index < 0:
+		return false
+	var profile := ApiModelProfile.new(model, api_url, api_token, context_window)
+	if not profile.is_valid():
+		return false
+	var duplicate := find_profile_index(profile.model)
+	if duplicate >= 0 and duplicate != index:
+		return false
+	config.profiles[index] = profile
+	if config.active_model == original_model.strip_edges():
+		config.active_model = profile.model
 	save_config()
 	return true
 

@@ -95,6 +95,46 @@ static func api_reasoning_effort_maps_goal_to_high_test() -> void:
 	pass
 
 
+static func update_model_test() -> void:
+	var original := ModelSetting.config
+	var stored := ModelSetting.ApiConfig.new()
+	stored.profiles.append(ModelSetting.ApiModelProfile.new("model-a", "https://a.example.com/chat", "token-a", 128_000))
+	stored.profiles.append(ModelSetting.ApiModelProfile.new("model-b", "https://b.example.com/chat", "token-b", 256_000))
+	stored.active_model = "model-a"
+	ModelSetting.config = stored
+	var updated_fields := ModelSetting.update_model("model-a", "model-a", "https://a2.example.com/chat", "token-a2", 64_000)
+	var updated_url := stored.profiles[0].api_url
+	var updated_token := stored.profiles[0].api_token
+	var updated_window := stored.profiles[0].context_window
+	var active_after_fields := stored.active_model
+	var renamed := ModelSetting.update_model("model-a", "model-c", "https://c.example.com/chat", "token-c", 32_000)
+	var renamed_model := stored.profiles[0].model
+	var active_after_rename := stored.active_model
+	var kept_other := stored.profiles[1].model
+	var duplicate_rejected := not ModelSetting.update_model("model-c", "model-b", "https://c.example.com/chat", "token-c", 32_000)
+	var model_after_duplicate := stored.profiles[0].model
+	var missing_rejected := not ModelSetting.update_model("missing", "model-d", "https://d.example.com/chat", "token-d")
+	var invalid_rejected := not ModelSetting.update_model("model-c", "model-c", "not-a-url", "token-c")
+	var url_after_invalid := stored.profiles[0].api_url
+	ModelSetting.config = original
+	ModelSetting.save_config()
+	assert(updated_fields)
+	assert(updated_url == "https://a2.example.com/chat")
+	assert(updated_token == "token-a2")
+	assert(updated_window == 64_000)
+	assert(active_after_fields == "model-a")
+	assert(renamed)
+	assert(renamed_model == "model-c")
+	assert(active_after_rename == "model-c")
+	assert(kept_other == "model-b")
+	assert(duplicate_rejected)
+	assert(model_after_duplicate == "model-c")
+	assert(missing_rejected)
+	assert(invalid_rejected)
+	assert(url_after_invalid == "https://c.example.com/chat")
+	pass
+
+
 static func context_window_text_test() -> void:
 	assert(ModelSetting.context_window_text(32_000) == "32K")
 	assert(ModelSetting.context_window_text(256_000) == "256K")

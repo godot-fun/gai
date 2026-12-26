@@ -528,6 +528,7 @@
       "model_id": "Model ID",
       "model_placeholder": "Enter a model ID",
       "add_model": "Add model",
+      "edit_model": "Edit model",
       "model_duplicate": "This model ID already exists",
       "keep_one_model": "At least one model is required",
       "move_up": "Move up",

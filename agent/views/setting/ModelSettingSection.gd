@@ -22,6 +22,8 @@ var add_form: VBoxContainer
 var api_url_help_label: Label
 var api_token_help_label: Label
 var context_window_help_label: Label
+## Model ID currently loaded in the form for editing; empty while adding a new profile.
+var editing_model: String = ""
 
 
 func set_up(p_ui: AgentSettingWindow, parent: VBoxContainer, window: Window) -> void:
@@ -122,9 +124,9 @@ func set_up_add_form(parent: VBoxContainer) -> void:
 		context_window_select, I18n.t("agent.settings.context_window_help"))
 	context_window_label = context_window_result[1]
 	context_window_help_label = context_window_result[2]
-	model_edit.text_submitted.connect(func(_text: String) -> void: confirm_add_model())
-	api_url_edit.text_submitted.connect(func(_text: String) -> void: confirm_add_model())
-	api_token_edit.text_submitted.connect(func(_text: String) -> void: confirm_add_model())
+	model_edit.text_submitted.connect(func(_text: String) -> void: confirm_model_form())
+	api_url_edit.text_submitted.connect(func(_text: String) -> void: confirm_model_form())
+	api_token_edit.text_submitted.connect(func(_text: String) -> void: confirm_model_form())
 	var action_parts := ui.make_setting_row(add_form)
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", Margin.ma_2)
@@ -138,7 +140,7 @@ func set_up_add_form(parent: VBoxContainer) -> void:
 	confirm_add_button = Button.new()
 	confirm_add_button.text = I18n.t("agent.settings.add_model")
 	confirm_add_button.custom_minimum_size.y = ControlSize.md
-	confirm_add_button.pressed.connect(confirm_add_model)
+	confirm_add_button.pressed.connect(confirm_model_form)
 	actions.add_child(confirm_add_button)
 	pass
 
@@ -162,11 +164,31 @@ func refresh() -> void:
 
 
 func show_add_form() -> void:
+	editing_model = ""
 	var active := ModelSetting.get_active_profile()
 	model_edit.clear()
 	api_url_edit.text = active.api_url
 	api_token_edit.text = active.api_token
 	select_context_window(ModelSetting.profile_context_window(active))
+	show_model_form()
+	pass
+
+
+func show_edit_form(model: String) -> void:
+	var profile := ModelSetting.get_profile(model)
+	if profile == null:
+		return
+	editing_model = profile.model
+	model_edit.text = profile.model
+	api_url_edit.text = profile.api_url
+	api_token_edit.text = profile.api_token
+	select_context_window(ModelSetting.profile_context_window(profile))
+	show_model_form()
+	pass
+
+
+func show_model_form() -> void:
+	confirm_add_button.text = I18n.t("common.save" if not editing_model.is_empty() else "agent.settings.add_model")
 	add_form.visible = true
 	add_model_button.visible = false
 	model_edit.grab_focus()
@@ -191,11 +213,12 @@ func select_context_window(tokens: int) -> void:
 func hide_add_form() -> void:
 	add_form.visible = false
 	add_model_button.visible = true
+	editing_model = ""
 	model_edit.clear()
 	pass
 
 
-func confirm_add_model() -> void:
+func confirm_model_form() -> void:
 	var model := model_edit.text.strip_edges()
 	var api_url := api_url_edit.text.strip_edges()
 	if model.is_empty():
@@ -206,7 +229,10 @@ func confirm_add_model() -> void:
 		api_url_edit.grab_focus()
 		return
 	var context_window := int(context_window_select.get_item_metadata(context_window_select.selected))
-	if not ModelSetting.add_model(model, api_url, api_token_edit.text, context_window):
+	var saved := (ModelSetting.update_model(editing_model, model, api_url, api_token_edit.text, context_window)
+		if not editing_model.is_empty()
+		else ModelSetting.add_model(model, api_url, api_token_edit.text, context_window))
+	if not saved:
 		Alert.alert(I18n.t("agent.settings.model_duplicate"), Colors.error)
 		model_edit.grab_focus()
 		return
@@ -253,6 +279,18 @@ func refresh_models() -> void:
 		model_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		model_name.custom_minimum_size.y = ControlSize.sm
 		content.add_child(model_name)
+		var edit_button := Button.new()
+		edit_button.text = ""
+		edit_button.tooltip_text = I18n.t("agent.settings.edit_model")
+		edit_button.focus_mode = Control.FOCUS_NONE
+		edit_button.expand_icon = false
+		edit_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		edit_button.custom_minimum_size = ControlSize.square(ControlSize.sm)
+		edit_button.add_theme_constant_override("icon_max_width", ControlSize.icon_sm)
+		edit_button.add_theme_constant_override("icon_max_height", ControlSize.icon_sm)
+		edit_button.set_meta("edit_icon_path", Icons.MDI_EDIT)
+		edit_button.pressed.connect(show_edit_form.bind(profile.model))
+		content.add_child(edit_button)
 		var move_up_button := Button.new()
 		move_up_button.text = ""
 		move_up_button.tooltip_text = I18n.t("agent.settings.move_up")
@@ -295,6 +333,7 @@ func refresh_models() -> void:
 		content.add_child(delete_button)
 		style_model_row(row)
 		style_model_name(model_name)
+		style_edit_button(edit_button)
 		style_move_button(move_up_button)
 		style_move_button(move_down_button)
 		style_delete_button(delete_button)
@@ -329,7 +368,7 @@ func apply_locale() -> void:
 	api_url_help_label.text = I18n.t("agent.settings.api_url_help")
 	api_token_help_label.text = I18n.t("agent.settings.token_help")
 	add_model_button.text = I18n.t("agent.settings.add_model")
-	confirm_add_button.text = I18n.t("agent.settings.add_model")
+	confirm_add_button.text = I18n.t("common.save" if not editing_model.is_empty() else "agent.settings.add_model")
 	cancel_add_button.text = I18n.t("common.cancel")
 	refresh_models()
 	pass
@@ -356,9 +395,10 @@ func apply_theme() -> void:
 		var content := row.get_child(0) as HBoxContainer
 		style_model_row(row)
 		style_model_name(content.get_child(0) as Label)
-		style_move_button(content.get_child(1) as Button)
+		style_edit_button(content.get_child(1) as Button)
 		style_move_button(content.get_child(2) as Button)
-		style_delete_button(content.get_child(3) as Button)
+		style_move_button(content.get_child(3) as Button)
+		style_delete_button(content.get_child(4) as Button)
 	pass
 
 
@@ -373,6 +413,14 @@ func style_model_name(label: Label) -> void:
 	label.add_theme_color_override("font_color", Colors.primary_text)
 	label.add_theme_font_override("font", Fonts.regular())
 	label.add_theme_font_size_override("font_size", Typography.body_medium)
+	pass
+
+
+func style_edit_button(button: Button) -> void:
+	button.flat = true
+	var icon_path := str(button.get_meta("edit_icon_path", ""))
+	button.icon = ImageHelper.tint_svg(icon_path, Color.WHITE, ButtonStyle.ICON_RASTER_SCALE)
+	ButtonStyle.apply_flat_icon_button(button)
 	pass
 
 
