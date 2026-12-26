@@ -306,11 +306,8 @@ static func async_browser_observe(session_id: int, mode: String, screenshot_path
 	return await async_browser_request("/browser/observe", payload, cancel_scope)
 
 
-## POST /browser/action. Runs steps and always captures their final visual state.
-static func async_browser_action(session_id: int, steps: Array[BrowserStep], screenshot_path: String, cancel_scope: CancelScope) -> BrowserResult:
-	if steps.is_empty():
-		Log.error("browser action steps are empty")
-		return null
+## POST /browser/action. Forward the model JSON so the server validates the entire batch before execution.
+static func async_browser_action(session_id: int, steps: Variant, screenshot_path: String, cancel_scope: CancelScope) -> BrowserResult:
 	return await async_browser_request("/browser/action", {"sessionId": session_id, "steps": steps, "screenshotPath": screenshot_path}, cancel_scope)
 
 
@@ -329,6 +326,8 @@ static func async_browser_request(path: String, payload: Dictionary, cancel_scop
 	if await async_ensure_server_running() != OK:
 		return null
 	var response := await HttpHelper.async_post(server_url() + path, JsonUtils.object_to_json(payload), PackedStringArray(), REQUEST_TIMEOUT_MILLIS, StringUtils.EMPTY, Callable(), cancel_scope)
+	if response.code == HTTPClient.RESPONSE_BAD_REQUEST and not cancel_scope.cancelled:
+		return BrowserResult.request_error(response)
 	if not response.is_ok():
 		# A cancelled request is the user stopping the run, not a server failure.
 		if cancel_scope.cancelled:

@@ -69,19 +69,9 @@ static func get_tool_call_summary(tool_name: String, args: Dictionary[String, Va
 		BrowserOpenTool.NAME:
 			body = str(args.get(BrowserOpenTool.ARG_URL, ""))
 		BrowserObserveTool.NAME:
-			body = str(args.get(BrowserObserveTool.ARG_MODE, BrowserStepHelper.MODE_ELEMENTS))
+			body = str(args.get(BrowserObserveTool.ARG_MODE, BrowserObserveTool.MODE_ELEMENTS))
 		BrowserActTool.NAME:
-			# The first step is what the call is about; a missing or invalid batch summarizes as nothing.
-			var raw_steps: Variant = args.get(BrowserActTool.ARG_STEPS, [])
-			if typeof(raw_steps) == TYPE_ARRAY:
-				var batch := BrowserStepHelper.normalize_steps(raw_steps)
-				if not batch.steps.is_empty():
-					var step: BrowserStep = batch.steps[0]
-					body = step.action
-					for detail: String in [step.ref, step.text, step.key, step.value]:
-						if StringUtils.is_not_blank(detail):
-							body = StringUtils.format("{} {}", step.action, detail)
-							break
+			body = browser_action_summary(args.get(BrowserActTool.ARG_STEPS))
 		_:
 			for key: Variant in args.keys():
 				var value := str(args[key])
@@ -89,3 +79,17 @@ static func get_tool_call_summary(tool_name: String, args: Dictionary[String, Va
 					body = value
 					break
 	return body
+
+
+## Show the first requested action without exposing typed text or file paths.
+static func browser_action_summary(steps: Variant) -> String:
+	if steps is not Array or steps.is_empty() or steps[0] is not Dictionary:
+		return ""
+	var step: Dictionary = steps[0]
+	if step.get("action") is not String:
+		return ""
+	var action: String = step.action.strip_edges()
+	for field in ["ref", "key", "value"]:
+		if step.get(field) is String and StringUtils.is_not_blank(step[field]):
+			return action + " " + step[field].strip_edges()
+	return action

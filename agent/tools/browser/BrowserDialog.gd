@@ -5,7 +5,7 @@ extends RefCounted
 ## `BrowserDialog` interface of the browser server, like [BrowserResult].
 ##
 ## A dialog freezes the whole page, so while one is open the reply carries no fresh title and no
-## screenshot, and only [constant BrowserStep.ACTION_DIALOG] runs until it is answered.
+## screenshot, and only a `dialog` step runs until it is answered.
 
 var type: String = StringUtils.EMPTY
 var message: String = StringUtils.EMPTY

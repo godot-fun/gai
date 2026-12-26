@@ -17,7 +17,7 @@ static func to_result(tool_name: String, response: BrowserResult, cancel_scope: 
 		if cancel_scope.cancelled:
 			return AgentToolResult.error("error: browser request cancelled")
 		return AgentToolResult.error("error: the local browser server is unavailable; it may still be starting, retry in a moment")
-	var text := BrowserStepHelper.describe(response)
+	var text := response.describe()
 	var details := AgentToolResult.ui_web_details(tool_name, text, response.screenshotPath)
 	if not response.ok:
 		return AgentToolResult.error(text, details)

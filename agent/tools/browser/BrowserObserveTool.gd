@@ -6,27 +6,44 @@ extends BrowserTool
 
 const NAME := "browser_observe"
 const ARG_MODE := "mode"
+const MODE_ELEMENTS := "elements"
+const MODE_MARKDOWN := "markdown"
+const MODE_SCREENSHOT := "screenshot"
+const OBSERVE_MODES: Array[String] = [MODE_ELEMENTS, MODE_MARKDOWN, MODE_SCREENSHOT]
 
 
 func _init() -> void:
 	name = NAME
-	description = "Read this agent session's current page without changing it. mode=elements (default) returns the page's actionable elements as indented YAML lines under the landmarks that hold them: role, name, state, the value of a filled field, and a [ref=e12] handle for browser_act. Static text, headings and paragraphs are left out. mode=markdown returns the readable text of the live page as Markdown, which is the way to read an article, docs, or a result list. mode=screenshot returns only a screenshot of the visible page. Every mode also saves a screenshot and returns its path, which is also shown to the user; use read_image only when layout, images, or canvas matter."
+	description = """
+		Read the current page without changing it. Every mode saves a screenshot and returns its path for preview.
+		elements (default) lists actionable elements as indented YAML with role, name, state, field value and a [ref=e12] handle for browser_act. Static text is omitted.
+		markdown returns the readable page text, including articles, documentation and result lists.
+		screenshot returns only the visible page image. Use read_image when layout, images or canvas matter.
+	""".dedent().strip_edges()
 	pass
 
 # AgentTool-Interface-Implement-Start
 func get_parameters() -> ToolParameters.Parameters:
 	var params := ToolParameters.Parameters.new()
-	params.enum_prop(ARG_MODE, BrowserStepHelper.OBSERVE_MODES, "View of the page (default elements)", false)
+	params.enum_prop(ARG_MODE, OBSERVE_MODES, "View of the page (default elements)", false)
 	return params
 
 
 func async_execute(session: AgentSession, args: Dictionary[String, Variant], cancel_scope: CancelScope) -> AgentToolResult:
-	# Tool arguments arrive untyped; narrow to the string this tool expects before validating it.
 	var raw_mode := str(args.get(ARG_MODE, StringUtils.EMPTY))
-	var mode := BrowserStepHelper.normalize_mode(raw_mode)
+	var mode := normalize_mode(raw_mode)
 	if StringUtils.is_blank(mode):
-		return AgentToolResult.error(StringUtils.format("error: mode:[{}] is not supported allowed:[{}]", raw_mode, ", ".join(BrowserStepHelper.OBSERVE_MODES)))
+		return AgentToolResult.error(StringUtils.format("error: mode:[{}] is not supported allowed:[{}]", raw_mode, ", ".join(OBSERVE_MODES)))
 	# Every view also captures the visible page, so UI bubbles always carry a preview.
 	var response := await WebServer.async_browser_observe(session.id, mode, create_screenshot_path(), cancel_scope)
 	return to_result(NAME, response, cancel_scope)
 # AgentTool-Interface-Implement-End
+
+
+## Validates `browser_observe`'s mode. A blank mode means the default; an unsupported one returns
+## an empty string so the caller can report it with the raw value.
+static func normalize_mode(raw_mode: String) -> String:
+	var mode := raw_mode.strip_edges().to_lower()
+	if StringUtils.is_blank(mode):
+		return MODE_ELEMENTS
+	return mode if OBSERVE_MODES.has(mode) else StringUtils.EMPTY

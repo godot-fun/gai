@@ -25,7 +25,7 @@ const TOOL_CATALOG: Array[Dictionary] = [
 	{"name": WebFetchTool.NAME, "args": {"url": "https://docs.godotengine.org", "max_chars": 2000}, "simulated_delay_seconds": LONG_TOOL_WAIT_SECONDS},
 	{"name": WebSearchTool.NAME, "args": {"query": "godot visual effects"}},
 	{"name": BrowserOpenTool.NAME, "args": {"url": "https://docs.godotengine.org"}},
-	{"name": BrowserObserveTool.NAME, "args": {"mode": BrowserStepHelper.MODE_ELEMENTS}},
+	{"name": BrowserObserveTool.NAME, "args": {"mode": BrowserObserveTool.MODE_ELEMENTS}},
 	{"name": BrowserActTool.NAME, "args": {"steps": [{"action": "click", "ref": "e3"}, {"action": "press", "key": "Enter"}]}},
 	{"name": MCP_FIXTURE_NAME, "args": {"message": "visual preview"}},
 ]

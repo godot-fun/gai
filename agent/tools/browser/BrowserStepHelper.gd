@@ -1,37 +1,22 @@
 class_name BrowserStepHelper
 extends Object
 
-## Static rules for browser steps: validation, model-JSON coercion, and reply rendering.
-##
-## Model JSON is untyped, so the `Variant` stops here: a step array becomes [BrowserStep] objects as
-## soon as it is validated, and nothing downstream touches loose dictionaries.
-##
-## Kept apart from [BrowserTool] on purpose: nothing here touches [WebServer], so the rules can be
-## unit tested without the local web server, whose static initializer starts the browser.
+## Converts model arguments into a typed batch. A rejected batch never exposes partial steps.
 
-## Views [BrowserObserveTool] can read the page in.
-const MODE_ELEMENTS := "elements"
-const MODE_MARKDOWN := "markdown"
-const MODE_SCREENSHOT := "screenshot"
-const OBSERVE_MODES: Array[String] = [MODE_ELEMENTS, MODE_MARKDOWN, MODE_SCREENSHOT]
-
-
-## Outcome of [method normalize_steps]: a usable typed batch, or the reason it was rejected.
 class ParseResult extends RefCounted:
-	## Empty whenever [member error] is set.
 	var steps: Array[BrowserStep] = []
 	var error: String = StringUtils.EMPTY
 
 	func is_valid() -> bool:
-		return StringUtils.is_blank(error)
+		return error.is_empty()
 	pass
 
 
-## Validates the model's steps and turns them into typed steps.
-## [param raw_steps] is untyped on purpose: a model's JSON array holds Variants, so only the
-## per-element `Variant` remains. The caller guarantees it is an array.
-static func normalize_steps(raw_steps: Array) -> ParseResult:
+static func normalize_steps(raw_steps: Variant) -> ParseResult:
 	var result := ParseResult.new()
+	if raw_steps is not Array:
+		result.error = "error: steps must be an array of step objects"
+		return result
 	if raw_steps.is_empty():
 		result.error = "error: at least one step is required"
 		return result
@@ -39,137 +24,78 @@ static func normalize_steps(raw_steps: Array) -> ParseResult:
 	var steps: Array[BrowserStep] = []
 	for index in raw_steps.size():
 		var entry: Variant = raw_steps[index]
-		if typeof(entry) != TYPE_DICTIONARY:
+		if entry is not Dictionary:
 			result.error = StringUtils.format("error: steps[{}] must be an object", index)
 			return result
-		var step := read_step(entry)
-		var step_error := validate_step(step, index)
-		if StringUtils.is_not_blank(step_error):
-			result.error = step_error
+		var step := BrowserStep.create(read_string(entry, "action"))
+		result.error = read_fields(step, entry, index)
+		if not result.is_valid():
 			return result
 		steps.append(step)
 	result.steps = steps
 	return result
 
 
-## Maps one raw JSON object onto the typed step.
-##
-## The action is read first and decides which fields exist: a model that writes `text` on a click
-## gets that field dropped instead of forwarded, so the wire only carries what the step means.
-static func read_step(entry: Dictionary) -> BrowserStep:
-	var step := BrowserStep.create(read_string(entry, "action"))
-	# press and scroll can also act without a target.
-	if BrowserStep.is_targeted(step.action) or step.action == BrowserStep.ACTION_PRESS or step.action == BrowserStep.ACTION_SCROLL:
+## Read only the fields accepted by this action. Return the first validation error.
+static func read_fields(step: BrowserStep, entry: Dictionary, index: int) -> String:
+	var prefix := StringUtils.format("error: steps[{}]", index)
+	if not BrowserStep.ACTIONS.has(step.action):
+		return StringUtils.format("{}.action is not supported action:[{}] allowed:[{}]", prefix, step.action, ", ".join(BrowserStep.ACTIONS))
+
+	var needs_target := BrowserStep.TARGETED_ACTIONS.has(step.action)
+	if needs_target or step.action in [BrowserStep.ACTION_PRESS, BrowserStep.ACTION_SCROLL]:
 		step.ref = read_string(entry, "ref")
 		step.selector = read_string(entry, "selector")
+
 	match step.action:
+		BrowserStep.ACTION_TYPE:
+			step.text = read_string(entry, "text")
+			if step.text.is_empty():
+				return prefix + " type needs a non-empty text"
+		BrowserStep.ACTION_PRESS:
+			step.key = read_string(entry, "key")
+			if step.key.is_empty():
+				return prefix + " press needs a non-empty key"
+		BrowserStep.ACTION_SELECT:
+			step.value = read_string(entry, "value")
+			if step.value.is_empty():
+				return prefix + " select needs a non-empty value"
 		BrowserStep.ACTION_DRAG:
 			step.to_ref = read_string(entry, "toRef")
 			step.to_selector = read_string(entry, "toSelector")
-		BrowserStep.ACTION_TYPE:
-			step.text = read_string(entry, "text")
-		BrowserStep.ACTION_PRESS:
-			step.key = read_string(entry, "key")
 		BrowserStep.ACTION_UPLOAD:
-			var files: Variant = entry.get("files")
-			if files is Array:
-				for path: Variant in files:
-					if path is not String or not path.is_absolute_path() or path.contains("://"):
-						step.files.clear()
-						break
-					step.files.append(path)
-		BrowserStep.ACTION_SELECT:
-			step.value = read_string(entry, "value")
+			step.files = read_files(entry.get("files"))
+			if step.files.is_empty():
+				return prefix + ".files must be a non-empty array of absolute local paths"
 		BrowserStep.ACTION_SCROLL:
 			step.direction = read_string(entry, "direction").to_lower()
+			if step.direction not in ["", BrowserStep.DIRECTION_UP, BrowserStep.DIRECTION_DOWN]:
+				return StringUtils.format("{}.direction must be up or down, got: [{}]", prefix, step.direction)
 		BrowserStep.ACTION_DIALOG:
 			step.value = read_string(entry, "value").to_lower()
-			# Only a `prompt` takes text; `confirm` and `alert` have nowhere to put it.
 			step.text = read_string(entry, "text")
-		_:
-			pass
-	return step
+			if step.value not in [BrowserStep.ANSWER_ACCEPT, BrowserStep.ANSWER_DISMISS]:
+				return StringUtils.format("{}.value must be accept or dismiss, got: [{}]", prefix, step.value)
 
-
-## Field checks that must fail before a step costs a browser action.
-static func validate_step(step: BrowserStep, index: int) -> String:
-	if not BrowserStep.ACTIONS.has(step.action):
-		return StringUtils.format("error: steps[{}].action is not supported action:[{}] allowed:[{}]", index, step.action, ", ".join(BrowserStep.ACTIONS))
-	match step.action:
-		BrowserStep.ACTION_TYPE:
-			if StringUtils.is_blank(step.text):
-				return missing_field(index, step.action, "text")
-		BrowserStep.ACTION_PRESS:
-			if StringUtils.is_blank(step.key):
-				return missing_field(index, step.action, "key")
-		BrowserStep.ACTION_UPLOAD:
-			if step.files.is_empty():
-				return StringUtils.format("error: steps[{}].files must be a non-empty array of absolute local paths", index)
-		BrowserStep.ACTION_SELECT:
-			if StringUtils.is_blank(step.value):
-				return missing_field(index, step.action, "value")
-		BrowserStep.ACTION_SCROLL:
-			if StringUtils.is_not_blank(step.direction) and step.direction != BrowserStep.DIRECTION_UP and step.direction != BrowserStep.DIRECTION_DOWN:
-				return StringUtils.format("error: steps[{}].direction must be {} or {}, got: [{}]", index, BrowserStep.DIRECTION_UP, BrowserStep.DIRECTION_DOWN, step.direction)
-		BrowserStep.ACTION_DIALOG:
-			if step.value != BrowserStep.ANSWER_ACCEPT and step.value != BrowserStep.ANSWER_DISMISS:
-				return StringUtils.format("error: steps[{}].value must be {} or {}, got: [{}]", index, BrowserStep.ANSWER_ACCEPT, BrowserStep.ANSWER_DISMISS, step.value)
-		_:
-			pass
-	if BrowserStep.is_targeted(step.action) and StringUtils.is_blank(step.ref) and StringUtils.is_blank(step.selector):
-		return StringUtils.format("error: steps[{}] {} needs a ref from the last snapshot, or a selector", index, step.action)
-	if step.action == BrowserStep.ACTION_DRAG and StringUtils.is_blank(step.to_ref) and StringUtils.is_blank(step.to_selector):
-		return StringUtils.format("error: steps[{}] drag needs a drop target (toRef or toSelector)", index)
+	if needs_target and step.ref.is_empty() and step.selector.is_empty():
+		return StringUtils.format("{} {} needs a ref from the last snapshot, or a selector", prefix, step.action)
+	if step.action == BrowserStep.ACTION_DRAG and step.to_ref.is_empty() and step.to_selector.is_empty():
+		return prefix + " drag needs a drop target (toRef or toSelector)"
 	return StringUtils.EMPTY
 
 
-## Model-facing text: the failure first, then page metadata and whichever observation was requested.
-static func describe(response: BrowserResult) -> String:
-	var build := StringBuilder.new()
-	if StringUtils.is_not_blank(response.error):
-		build.append_line("error: " + response.error)
-		build.append_line()
-	build.append_line(StringUtils.format("url: {}", response.url))
-	build.append_line(StringUtils.format("title: {}", response.title))
-	# A missing dialog field leaves the blank instance behind, which is not a dialog.
-	if response.dialog != null and StringUtils.is_not_blank(response.dialog.type):
-		build.append_line()
-		build.append_line(describe_dialog(response.dialog))
-	if StringUtils.is_not_blank(response.snapshot):
-		build.append_line()
-		build.append(response.snapshot)
-	if StringUtils.is_not_blank(response.markdown):
-		build.append_line()
-		build.append_line("markdown:")
-		build.append(response.markdown)
-	if StringUtils.is_not_blank(response.screenshotPath):
-		build.append_line(FileUtils.NEWLINE_LF + StringUtils.format("screenshot: {} (use read_image to view it)", response.screenshotPath))
-	elif StringUtils.is_not_blank(response.screenshotError):
-		build.append_line(FileUtils.NEWLINE_LF + "screenshot failed: " + response.screenshotError)
-	return StringUtils.truncate(build.build_string().strip_edges(), AgentTool.MAX_OUTPUT, AgentTool.TRUNCATED_SUFFIX)
+static func read_files(raw: Variant) -> Array[String]:
+	var files: Array[String] = []
+	if raw is not Array:
+		return files
+	for path: Variant in raw:
+		if path is not String or not path.is_absolute_path() or path.contains("://"):
+			return []
+		files.append(path)
+	return files
 
 
-## The dialog the page is blocked on: the answer is a step of its own, so the line says what it takes.
-static func describe_dialog(dialog: BrowserDialog) -> String:
-	return StringUtils.format("dialog: {} \"{}\" is open; answer it with a dialog step (value {} or {}, prompt text in \"text\")", dialog.type, dialog.message, BrowserStep.ANSWER_ACCEPT, BrowserStep.ANSWER_DISMISS)
-
-
-static func missing_field(index: int, action: String, field: String) -> String:
-	return StringUtils.format("error: steps[{}] {} needs a non-empty {}", index, action, field)
-
-
-## Raw model values are JSON: a key can be missing, `null`, or even a number for a text field.
-## Everything a step carries is text on the wire, so the coercion lives here instead of at eight
-## call sites — and `str(null)` would otherwise become the literal text "<null>".
+## Preserve numeric input as text without converting null to the literal "<null>".
 static func read_string(entry: Dictionary, field: String) -> String:
-	var raw: Variant = entry.get(field, StringUtils.EMPTY)
+	var raw: Variant = entry.get(field)
 	return StringUtils.EMPTY if raw == null else str(raw).strip_edges()
-
-
-## Validates `browser_observe`'s mode. A blank mode means the default; an unsupported one returns
-## an empty string so the caller can report it with the raw value.
-static func normalize_mode(raw_mode: String) -> String:
-	var mode := raw_mode.strip_edges().to_lower()
-	if StringUtils.is_blank(mode):
-		return MODE_ELEMENTS
-	return mode if OBSERVE_MODES.has(mode) else StringUtils.EMPTY

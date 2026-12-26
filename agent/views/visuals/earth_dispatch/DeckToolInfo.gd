@@ -104,8 +104,8 @@ func _init(name: String, args: Dictionary[String, Variant]) -> void:
 		WebFetchTool.NAME, BrowserOpenTool.NAME:
 			subject = hostname(argument(args, WebFetchTool.ARG_URL))
 		BrowserObserveTool.NAME:
-			var mode := BrowserStepHelper.normalize_mode(argument(args, BrowserObserveTool.ARG_MODE))
-			if mode == BrowserStepHelper.MODE_MARKDOWN:
+			var mode := BrowserObserveTool.normalize_mode(argument(args, BrowserObserveTool.ARG_MODE))
+			if mode == BrowserObserveTool.MODE_MARKDOWN:
 				subject = "Markdown"
 			elif not mode.is_empty():
 				subject_key = PREFIX + mode

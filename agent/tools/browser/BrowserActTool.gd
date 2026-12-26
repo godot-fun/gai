@@ -46,13 +46,7 @@ func get_parameters() -> ToolParameters.Parameters:
 
 
 func async_execute(session: AgentSession, args: Dictionary[String, Variant], cancel_scope: CancelScope) -> AgentToolResult:
-	# Tool arguments arrive untyped; this is the one place that narrows them before validation.
-	var raw_steps: Variant = args.get(ARG_STEPS, [])
-	if typeof(raw_steps) != TYPE_ARRAY:
-		return AgentToolResult.error(StringUtils.format("error: {} must be an array of step objects", ARG_STEPS))
-	var batch := BrowserStepHelper.normalize_steps(raw_steps)
-	if not batch.is_valid():
-		return AgentToolResult.error(batch.error)
-	var response := await WebServer.async_browser_action(session.id, batch.steps, create_screenshot_path(), cancel_scope)
+	var steps: Variant = args.get(ARG_STEPS, [])
+	var response := await WebServer.async_browser_action(session.id, steps, create_screenshot_path(), cancel_scope)
 	return to_result(NAME, response, cancel_scope)
 # AgentTool-Interface-Implement-End

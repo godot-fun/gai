@@ -6,74 +6,21 @@ import { NAVIGATION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "../../config";
 import { errorMessage, isBlank, isErrorNamed, raceTimeout, requireHttpUrl, trimOrEmpty } from "../../utils";
 import { browserService, PAGE_SETTLE_TIMEOUT_MS } from "./browser-service";
 import { type BrowserObserveMode, type BrowserResult, type BrowserStep } from "./browser-types";
-import { maskPasswords, pruneSnapshot, secretValueRefs, shortenUrls } from "./aria";
-import { captureScreenshot } from "./screenshot-service";
-import { EMPTY_PAGE_SNAPSHOT, truncateSnapshot } from "./snapshot";
+import { captureScreenshot, type ScreenshotResult } from "./screenshot-service";
+import { takeSnapshot } from "./snapshot";
 
 const DEFAULT_STEP_TIMEOUT_MS = 10_000;
 const MAX_ERROR_CHARS = 1_000;
 /** Keeps the reply ahead of the HTTP request timeout, so the agent gets the reason instead of a 504. */
 const BUDGET_MARGIN_MS = 5_000;
 const MIN_BUDGET_MS = 2_000;
-/** A capture that lands mid-document is retried once after the page settles. */
-const SNAPSHOT_ATTEMPTS = 2;
 /**
  * The grace a click gets for its `popup` event. A popup that reuses a warm browser window lands
  * within a few milliseconds, but the first one can take over a second to create its window.
  */
 const POPUP_EVENT_WAIT_MS = 1_500;
-const SNAPSHOT_RETRY_DELAY_MS = 300;
 /** A reply that captured nothing, because no path was given or a dialog froze the page. */
 const NO_SCREENSHOT = { screenshotPath: "", screenshotError: "" };
-
-/** Maps common key names to Playwright names. */
-const KEY_ALIASES: Readonly<Record<string, string>> = {
-  ctrl: "Control",
-  control: "Control",
-  cmd: "Meta",
-  command: "Meta",
-  meta: "Meta",
-  super: "Meta",
-  win: "Meta",
-  alt: "Alt",
-  option: "Alt",
-  opt: "Alt",
-  shift: "Shift",
-  esc: "Escape",
-  escape: "Escape",
-  return: "Enter",
-  enter: "Enter",
-  tab: "Tab",
-  space: "Space",
-  spacebar: "Space",
-  backspace: "Backspace",
-  del: "Delete",
-  delete: "Delete",
-  ins: "Insert",
-  left: "ArrowLeft",
-  right: "ArrowRight",
-  up: "ArrowUp",
-  down: "ArrowDown",
-  pageup: "PageUp",
-  pagedown: "PageDown",
-  home: "Home",
-  end: "End",
-};
-
-/** Translates `Alt+Left` into `Alt+ArrowLeft`; unknown parts are passed through untouched. */
-export function normalizeKey(raw: string): string {
-  const parts = raw.split("+").map((part) => part.trim()).filter((part) => !isBlank(part));
-  if (parts.length === 0) return trimOrEmpty(raw);
-  const lastIndex = parts.length - 1;
-  return parts
-    .map((part, index) => {
-      const alias = KEY_ALIASES[part.toLowerCase()];
-      if (alias !== undefined) return alias;
-      // Function keys are spelled `F5`, not `f5`.
-      return index === lastIndex && /^f\d{1,2}$/i.test(part) ? part.toUpperCase() : part;
-    })
-    .join("+");
-}
 
 export class BrowserSession {
   private page: Page | null = null;
@@ -109,10 +56,10 @@ export class BrowserSession {
     return this.enqueue(async (page) => {
       const refusal = this.dialogRefusal();
       if (refusal !== null) return this.result(page, refusal);
-      const snapshot = mode === "elements" ? await this.takeSnapshot(page) : "";
+      const snapshot = mode === "elements" ? await takeSnapshot(page, PAGE_SETTLE_TIMEOUT_MS) : "";
       const markdown = mode === "markdown" ? (await browserService.extractPageMarkdown(page)).content : "";
       const screenshot = await captureScreenshot(page, screenshotPath);
-      return this.result(page, "", snapshot, markdown, screenshot);
+      return this.result(page, "", { snapshot, markdown, ...screenshot });
     });
   }
 
@@ -179,15 +126,13 @@ export class BrowserSession {
     // A click may promote a newly opened tab to the shared page. Report and capture that final page,
     // not the page on which the batch started. A page frozen by a dialog cannot be shot at all.
     const screenshot = this.pendingDialog === null ? await captureScreenshot(page, screenshotPath) : NO_SCREENSHOT;
-    return this.result(page, error, "", "", screenshot);
+    return this.result(page, error, screenshot);
   }
 
   private async result(
     page: Page,
     error: string,
-    snapshot = "",
-    markdown = "",
-    screenshot = NO_SCREENSHOT,
+    content: ScreenshotResult & { snapshot?: string; markdown?: string } = NO_SCREENSHOT,
   ): Promise<BrowserResult> {
     const dialog = this.pendingDialog;
     return {
@@ -196,10 +141,10 @@ export class BrowserSession {
       // A dialog blocks every page call, so the title waits for the answer.
       title: dialog === null ? await page.title().catch(() => "") : "",
       error,
-      snapshot,
-      markdown,
+      snapshot: "",
+      markdown: "",
       dialog: dialog === null ? null : { type: dialog.type(), message: dialog.message() },
-      ...screenshot,
+      ...content,
     };
   }
 
@@ -285,24 +230,23 @@ export class BrowserSession {
     for (const file of files) {
       if (!(await stat(file)).isFile()) throw new Error(`Expected a regular file: ${file}`);
     }
-    await this.withTarget(page, step, async (target) => {
-      const isInput = (element: Element) => element.matches('input[type="file"]');
-      if (await target.evaluate(isInput, undefined, { timeout })) {
-        await target.setInputFiles(files, { timeout });
-        return;
-      }
+    const target = await this.resolveTarget(page, step);
+    const isInput = (element: Element) => element.matches('input[type="file"]');
+    if (await target.evaluate(isInput, undefined, { timeout })) {
+      await target.setInputFiles(files, { timeout });
+      return;
+    }
 
-      const controller = new AbortController();
-      try {
-        const [chooser] = await Promise.all([
-          page.waitForEvent("filechooser", { timeout, signal: controller.signal }),
-          target.click({ timeout }),
-        ]);
-        await chooser.setFiles(files, { timeout });
-      } finally {
-        controller.abort();
-      }
-    });
+    const controller = new AbortController();
+    try {
+      const [chooser] = await Promise.all([
+        page.waitForEvent("filechooser", { timeout, signal: controller.signal }),
+        target.click({ timeout }),
+      ]);
+      await chooser.setFiles(files, { timeout });
+    } finally {
+      controller.abort();
+    }
   }
 
   private async goto(page: Page, rawUrl: string, timeout: number): Promise<void> {
@@ -385,38 +329,6 @@ export class BrowserSession {
     if ((await locator.count()) === 0) throw new Error(`no element matches selector: ${selector}`);
     return locator;
   }
-
-  /** Collects a snapshot, retrying once when the page is still loading. */
-  private async takeSnapshot(page: Page): Promise<string> {
-    // A step that navigated may still be parsing; waiting here is what replaces a model-driven `wait`.
-    await waitForDocument(page);
-    let text = "";
-    for (let attempt = 0; attempt < SNAPSHOT_ATTEMPTS; attempt += 1) {
-      // An empty snapshot usually means the document is still parsing or about to be replaced.
-      if (attempt > 0) await page.waitForTimeout(SNAPSHOT_RETRY_DELAY_MS);
-      text = await readAriaSnapshot(page);
-      if (text.trim() !== "") break;
-    }
-    if (text.trim() === "") return EMPTY_PAGE_SNAPSHOT;
-    const elements = pruneSnapshot(text);
-    if (elements === "") return EMPTY_PAGE_SNAPSHOT;
-    return truncateSnapshot(maskPasswords(shortenUrls(elements, page.url()), await this.passwordRefs(page, elements)));
-  }
-
-  /** A typed secret must never travel back to the model, whatever the field is labelled. */
-  private async passwordRefs(page: Page, text: string): Promise<Set<string>> {
-    const masked = new Set<string>();
-    await Promise.all(secretValueRefs(text).map(async (ref) => {
-      const isPassword = await page
-        .locator(`aria-ref=${ref}`)
-        .evaluate((element: Element) => element instanceof HTMLInputElement && element.type === "password", undefined, {
-          timeout: PAGE_SETTLE_TIMEOUT_MS,
-        })
-        .catch(() => false);
-      if (isPassword) masked.add(ref);
-    }));
-    return masked;
-  }
 }
 
 /** Page-side shim required by esbuild's `keepNames` transform. */
@@ -440,25 +352,6 @@ async function installNameHelper(page: Page): Promise<void> {
   await page.evaluate(NAME_HELPER);
 }
 
-/** Waits for a document that is still loading, so the next capture reads real content. */
-async function waitForDocument(page: Page): Promise<void> {
-  await page.waitForLoadState("domcontentloaded", { timeout: PAGE_SETTLE_TIMEOUT_MS }).catch(() => undefined);
-}
-
-/**
- * Playwright's agent-facing aria snapshot of the whole document: it prunes the tree, inlines iframe
- * content and hands out `[ref=...]` handles that `aria-ref=` selectors resolve again.
- */
-async function readAriaSnapshot(page: Page): Promise<string> {
-  try {
-    return await page.locator("body").ariaSnapshot({ mode: "ai", timeout: PAGE_SETTLE_TIMEOUT_MS });
-  } catch (error) {
-    // A document without a body (an XML or SVG response) has nothing to read.
-    console.error("Browser aria snapshot failed", error);
-    return "";
-  }
-}
-
 /** Playwright appends a call log full of noise; the first line is the part the model can act on. */
 function describeFailure(action: string, failure: unknown): string {
   const message = errorMessage(failure);
@@ -466,4 +359,53 @@ function describeFailure(action: string, failure: unknown): string {
   const timeout = isErrorNamed(failure, "TimeoutError") ? "timeout: " : "";
   const text = `${action} failed: ${timeout}${reason}`;
   return text.length > MAX_ERROR_CHARS ? `${text.slice(0, MAX_ERROR_CHARS)}…` : text;
+}
+
+/** Maps common key names to Playwright names. */
+const KEY_ALIASES: Readonly<Record<string, string>> = {
+  ctrl: "Control",
+  control: "Control",
+  cmd: "Meta",
+  command: "Meta",
+  meta: "Meta",
+  super: "Meta",
+  win: "Meta",
+  alt: "Alt",
+  option: "Alt",
+  opt: "Alt",
+  shift: "Shift",
+  esc: "Escape",
+  escape: "Escape",
+  return: "Enter",
+  enter: "Enter",
+  tab: "Tab",
+  space: "Space",
+  spacebar: "Space",
+  backspace: "Backspace",
+  del: "Delete",
+  delete: "Delete",
+  ins: "Insert",
+  left: "ArrowLeft",
+  right: "ArrowRight",
+  up: "ArrowUp",
+  down: "ArrowDown",
+  pageup: "PageUp",
+  pagedown: "PageDown",
+  home: "Home",
+  end: "End",
+};
+
+/** Translates `Alt+Left` into `Alt+ArrowLeft`; unknown parts are passed through untouched. */
+export function normalizeKey(raw: string): string {
+  const parts = raw.split("+").map((part) => part.trim()).filter((part) => !isBlank(part));
+  if (parts.length === 0) return trimOrEmpty(raw);
+  const lastIndex = parts.length - 1;
+  return parts
+    .map((part, index) => {
+      const alias = KEY_ALIASES[part.toLowerCase()];
+      if (alias !== undefined) return alias;
+      // Function keys are spelled `F5`, not `f5`.
+      return index === lastIndex && /^f\d{1,2}$/i.test(part) ? part.toUpperCase() : part;
+    })
+    .join("+");
 }

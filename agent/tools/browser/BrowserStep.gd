@@ -1,19 +1,7 @@
 class_name BrowserStep
 extends IJsonSerializable
 
-## One step of `POST /browser/action`.
-##
-## Typed counterpart of the raw model JSON, so the tool layer never passes loose dictionaries and
-## the server contract lives in one place. Only the fields a step sets are serialized: the server
-## reads an absent field as "not requested", and a stray `ref: ""` would make it look for an element
-## instead of typing into the focused one.
-##
-## History and reload keep their own actions: synthetic key events stop at the content process, so
-## `Alt+Left` or `Ctrl+R` never reach Firefox's browser chrome. Waiting is not an action at all —
-## the server settles the document before it snapshots.
-##
-## `dialog` answers a native dialog the page is blocked on, its answer in [member value]; every
-## other step, from the same batch or a later one, is refused until the dialog is answered.
+## One browser action. Unset fields are omitted from the request.
 
 const ACTION_CLICK := "click"
 const ACTION_TYPE := "type"
@@ -29,7 +17,10 @@ const ACTION_BACK := "back"
 const ACTION_FORWARD := "forward"
 const ACTION_RELOAD := "reload"
 
-const ACTIONS: PackedStringArray = [ACTION_CLICK, ACTION_TYPE, ACTION_PRESS, ACTION_HOVER, ACTION_HOLD, ACTION_DRAG, ACTION_UPLOAD, ACTION_SELECT, ACTION_SCROLL, ACTION_DIALOG, ACTION_BACK, ACTION_FORWARD, ACTION_RELOAD]
+const ACTIONS: PackedStringArray = [
+	ACTION_CLICK, ACTION_TYPE, ACTION_PRESS, ACTION_HOVER, ACTION_HOLD, ACTION_DRAG,
+	ACTION_UPLOAD, ACTION_SELECT, ACTION_SCROLL, ACTION_DIALOG, ACTION_BACK, ACTION_FORWARD, ACTION_RELOAD,
+]
 ## Actions that need an element handle from the last snapshot (or an explicit selector).
 const TARGETED_ACTIONS: PackedStringArray = [ACTION_CLICK, ACTION_TYPE, ACTION_HOVER, ACTION_HOLD, ACTION_DRAG, ACTION_UPLOAD, ACTION_SELECT]
 
@@ -65,13 +56,6 @@ static func create(step_action: String) -> BrowserStep:
 	return step
 
 
-## True when the step targets an element rather than the page.
-static func is_targeted(step_action: String) -> bool:
-	return TARGETED_ACTIONS.has(step_action)
-
-
-## Wire payload: only the fields that are set, so "absent" stays distinguishable from "empty".
-## Fields are listed one by one on purpose: each line is the wire contract and stays greppable.
 func to_dict() -> Dictionary[String, Variant]:
 	var data: Dictionary[String, Variant] = {"action": action}
 	set_if_not_blank(data, "ref", ref)
@@ -87,8 +71,6 @@ func to_dict() -> Dictionary[String, Variant]:
 	return data
 
 
-## A blank field means "not requested": the server reads a missing key that way, and a stray
-## `ref: ""` would make it look for an element instead of typing into the focused one.
 static func set_if_not_blank(data: Dictionary[String, Variant], field: String, field_value: String) -> void:
 	if StringUtils.is_not_blank(field_value):
 		data[field] = field_value
