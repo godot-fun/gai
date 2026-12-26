@@ -150,18 +150,18 @@ static func set_system_prompt_in_prompt_enabled(enabled: bool) -> void:
 # ----------------------------------------------- Maximum agent turns -------------------------------------------------
 
 const MAX_TURNS_KEY := "agent_max_turns"
-const DEFAULT_MAX_TURNS := 64
-const MIN_MAX_TURNS := 1
-const MAX_MAX_TURNS := 256
+const DEFAULT_MAX_TURNS := 256
+const MAX_TURN_OPTIONS: Array[int] = [64, 128, 256, 512, 1024, 2048]
 
 
 ## Maximum number of model/tool rounds allowed in a single agent run.
 static func get_max_turns() -> int:
-	return clampi(Setting.get_int(MAX_TURNS_KEY, DEFAULT_MAX_TURNS), MIN_MAX_TURNS, MAX_MAX_TURNS)
+	var turns := Setting.get_int(MAX_TURNS_KEY, DEFAULT_MAX_TURNS)
+	return turns if MAX_TURN_OPTIONS.has(turns) else DEFAULT_MAX_TURNS
 
 
 static func set_max_turns(turns: int) -> void:
-	Setting.set_int(MAX_TURNS_KEY, clampi(turns, MIN_MAX_TURNS, MAX_MAX_TURNS))
+	Setting.set_int(MAX_TURNS_KEY, turns if MAX_TURN_OPTIONS.has(turns) else DEFAULT_MAX_TURNS)
 	Setting.save()
 	pass
 

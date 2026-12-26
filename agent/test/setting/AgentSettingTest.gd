@@ -73,6 +73,16 @@ static func notification_sound_volume_round_trip_test() -> void:
 	pass
 
 
+static func max_turns_round_trip_test() -> void:
+	var original := AgentSetting.get_max_turns()
+	AgentSetting.set_max_turns(256)
+	assert(AgentSetting.get_max_turns() == 256)
+	AgentSetting.set_max_turns(2048)
+	assert(AgentSetting.get_max_turns() == 2048)
+	AgentSetting.set_max_turns(original)
+	pass
+
+
 static func auto_compact_round_trip_test() -> void:
 	var original_enabled := AgentSetting.get_auto_compact_enabled()
 	var original_ratio := AgentSetting.get_auto_compact_ratio()
