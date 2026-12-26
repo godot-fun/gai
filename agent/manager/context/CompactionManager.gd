@@ -246,6 +246,7 @@ static func finish_compaction(session_id: int, success: bool) -> void:
 
 
 ## Quote tool evidence alongside the conversation without replaying calls or sending reasoning.
+## Goal checks are user-role messages the chat never shows, so they stay out of the summary transcript.
 static func collect_compaction_messages(messages: Array[ChatMessage]) -> String:
 	var build := StringBuilder.new()
 	for message: ChatMessage in messages:
@@ -253,6 +254,8 @@ static func collect_compaction_messages(messages: Array[ChatMessage]) -> String:
 			var summary := CompactionPrompt.extract_summary((message as UserChatMessage).plain_text())
 			if StringUtils.is_not_blank(summary):
 				build.append("[Previous Summary]: " + summary)
+				continue
+			if not ChatHelper.is_user_turn(message):
 				continue
 			var parts := PackedStringArray()
 			for part: ChatUserPart in (message as UserChatMessage).parts:

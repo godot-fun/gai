@@ -138,4 +138,5 @@ static func check_does_not_shift_user_entries_test() -> void:
 	assert(AgentSessionManager.message_index_for_chat_entry(session, 1) == 4)
 	assert(CompactionManager.find_kept_chat_entry_start(session.chat_entries, session.messages, 1) == 1)
 	assert(MemoryManager.collect_memory_messages(session.messages).size() == 4)
+	assert(not CompactionManager.collect_compaction_messages(session.messages).contains(GoalManager.CHECK_PREFIX))
 	pass

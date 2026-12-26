@@ -140,6 +140,22 @@ static func compaction_boundary_keeps_rounds_that_fit_the_budget_test() -> void:
 	pass
 
 
+## Goal checks are hidden user-role messages, so the summary transcript must not quote them as user speech.
+static func collect_compaction_messages_skips_goal_checks_test() -> void:
+	var messages: Array[ChatMessage] = [
+		ChatMessage.user("task"),
+		ChatMessage.assistant("part one"),
+		ChatMessage.user(GoalManager.CHECK_MESSAGE),
+		ChatMessage.assistant("part two"),
+	]
+	var conversation := CompactionManager.collect_compaction_messages(messages)
+	assert(conversation.contains("[User]: task"))
+	assert(not conversation.contains(GoalManager.CHECK_PREFIX))
+	assert(conversation.contains("[Assistant]: part one"))
+	assert(conversation.contains("[Assistant]: part two"))
+	pass
+
+
 static func collect_kept_chat_messages_keeps_tool_round_whole_test() -> void:
 	var tool_call := ToolCall.new()
 	tool_call.id = "call-1"
