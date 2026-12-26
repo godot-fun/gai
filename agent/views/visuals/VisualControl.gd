@@ -51,7 +51,7 @@ enum Type {
 	INK_LANDSCAPE,
 	PIXEL_CITY,
 	HOLO_FOIL,
-	STAINED_GLASS,
+	AURORA_FJORD,
 	SERVAL_LIFE_COAT,
 	VERTICAL_LINE_GLYPH_DITHER,
 	# Physics
@@ -172,8 +172,8 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return PixelCity.new()
 		Type.HOLO_FOIL:
 			return HoloFoil.new()
-		Type.STAINED_GLASS:
-			return StainedGlass.new()
+		Type.AURORA_FJORD:
+			return AuroraFjord.new()
 		Type.TAI_CHI:
 			return TaiChi.new()
 		Type.FERROFLUID:

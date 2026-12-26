@@ -130,7 +130,13 @@ def run(subject: str) -> None:
     base = git("rev-parse", "HEAD")
     if check_state() != branch or selected_paths() != paths or snapshot(paths) != before:
         raise ValueError("Changes differ after pull. Review and regenerate the message.")
-    git("add", "-A", "--", *paths)
+    # Staged deletions (including rename sources) no longer match git add.
+    # Keep them in paths for commit --only and patch verification.
+    unstaged = names("diff", "--no-renames", "--name-only", "-z")
+    untracked = names("ls-files", "--others", "--exclude-standard", "-z")
+    to_add = sorted((unstaged | untracked).intersection(paths))
+    if to_add:
+        git("add", "-A", "--", *to_add)
     expected = patch("--cached", paths=paths)
     if (not expected or git("diff", "--name-only", "--", *paths)
             or git("rev-parse", "HEAD") != base or check_state() != branch):

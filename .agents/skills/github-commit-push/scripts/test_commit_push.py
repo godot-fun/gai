@@ -62,6 +62,23 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(self.git("show", "HEAD:b"), "remote")
         self.assertEqual(self.git("log", "-1", "--format=%s"), "fix[ui]: handle input")
 
+    def test_staged_deletion_only(self):
+        self.git("rm", "-f", "a")
+        self.assertIn("Verified push", self.publish())
+        self.assertEqual(self.git("ls-tree", "--name-only", "main", cwd=self.remote), "")
+
+    def test_staged_rename_with_untracked_file(self):
+        self.git("restore", "a")
+        self.git("mv", "a", "b")
+        (self.repo / "c").write_bytes(b"new\n")
+        self.publish()
+        self.assertEqual(self.git("ls-tree", "--name-only", "main", cwd=self.remote), "b\nc")
+
+    def test_recreated_staged_deletion(self):
+        self.git("rm", "--cached", "a")
+        self.publish()
+        self.assertEqual(self.git("show", "main:a", cwd=self.remote), "local")
+
     def test_default_coauthor(self):
         self.publish()
         self.assertEqual(self.git("log", "-1", "--format=%b", cwd=self.remote),
