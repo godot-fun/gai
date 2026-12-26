@@ -9,13 +9,14 @@ const TRIMMABLE_KINDS: Array[String] = [
 	ChatEntry.KIND_RESULT, ChatEntry.KIND_WEB_RESULT,
 ]
 
-
-static func bubble_limit() -> int:
-	return bubble_limit_for_physical(OSUtils.get_physical_memory_bytes())
-
-
 ## 8 GiB → 64, 16 → 128, 32 → 256, 64 → 512. Unknown RAM uses the 16 GiB cap.
-static func bubble_limit_for_physical(physical_bytes: int) -> int:
+static var bubble_limit: int = 128
+
+
+static func _static_init() -> void:
+	var physical_bytes := OSUtils.get_physical_memory_bytes()
 	if physical_bytes <= 0:
-		return 128
-	return clampi(int(round(float(physical_bytes) / float(FileUtils.BYTES_PER_GB))) * 8, 64, 512)
+		return
+	var physical_gb := int(round(float(physical_bytes) / float(FileUtils.BYTES_PER_GB)))
+	bubble_limit = clampi(physical_gb * 8, 64, 512)
+	pass

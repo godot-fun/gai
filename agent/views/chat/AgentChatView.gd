@@ -75,7 +75,7 @@ func on_agent_start(session_id: int) -> void:
 
 func on_turn_end(session_id: int, _turn: int) -> void:
 	var chat_list := chat_list_cache.get_list(session_id)
-	var limit := ChatListTrim.bubble_limit()
+	var limit := ChatListTrim.bubble_limit
 	if chat_list == null or chat_list.get_child_count() <= limit:
 		return
 	var session: AgentSession = AgentSessionStore.load_session(session_id)
