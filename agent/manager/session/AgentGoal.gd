@@ -5,12 +5,12 @@ extends RefCounted
 
 ## `active`, `complete`, or `blocked`. Empty until a persistent-mode run starts; complete and blocked stay until the next user message.
 var status: String = ""
-## Consecutive empty replies. Codex blocks the goal after three.
-var empty_replies: int = 0
+## Consecutive replies without a tool call.
+var replies_without_tools: int = 0
 
 
 func deep_clone() -> AgentGoal:
 	var cloned := AgentGoal.new()
 	cloned.status = status
-	cloned.empty_replies = empty_replies
+	cloned.replies_without_tools = replies_without_tools
 	return cloned

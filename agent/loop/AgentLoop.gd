@@ -31,7 +31,7 @@ static func run(session: AgentSession, ai_client: OpenAiClient) -> void:
 		if tool_calls.is_empty():
 			session.messages.append(ChatMessage.assistant(content, completion.reasoning_content))
 			AgentEvents.events.turn_end.emit(session.id, turn)
-			if GoalManager.try_continue(session, content):
+			if GoalManager.try_continue(session):
 				continue
 			AgentEvents.events.agent_end.emit(session.id, StringUtils.EMPTY)
 			return

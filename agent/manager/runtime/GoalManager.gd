@@ -7,8 +7,8 @@ extends Object
 const STATUS_ACTIVE := "active"
 const STATUS_COMPLETE := "complete"
 const STATUS_BLOCKED := "blocked"
-## Codex stops an active goal after this many empty replies in a row.
-const EMPTY_REPLY_LIMIT := 3
+## Bound automatic checks even when the model keeps paraphrasing its final answer.
+const NO_TOOL_REPLY_LIMIT := 3
 
 ## Identifies the check in saved sessions, so it must not change.
 const CHECK_PREFIX := "# Persistent mode check"
@@ -32,21 +32,21 @@ static func on_before_agent_start(session_id: int, _message: String) -> void:
 	var session := AgentSessionStore.load_session(session_id)
 	if session != null and session.is_goal_mode():
 		session.goal.status = STATUS_ACTIVE
-		session.goal.empty_replies = 0
+		session.goal.replies_without_tools = 0
 	pass
 
 
-## A tool call is progress, so the empty-reply count starts over.
+## A tool call is progress, so the count of replies without tools starts over.
 static func on_tool_execution_start(session_id: int, _tool_call_id: String, _tool_name: String, _args: Dictionary[String, Variant]) -> void:
 	var session := AgentSessionStore.load_session(session_id)
 	if session != null and session.is_goal_mode():
-		session.goal.empty_replies = 0
+		session.goal.replies_without_tools = 0
 	pass
 
 
-## After a text reply. Three empty replies in a row block the goal, matching Codex.
+## A text summary alone cannot confirm success or keep the run alive indefinitely.
 ## Returns true after appending a hidden check, so the loop keeps going.
-static func try_continue(session: AgentSession, content: String) -> bool:
+static func try_continue(session: AgentSession) -> bool:
 	if not session.is_goal_mode() or not session.pending_messages.is_empty():
 		return false
 	# Continue, or switching persistent mode on mid-run, can leave status blank until the next text reply.
@@ -54,12 +54,9 @@ static func try_continue(session: AgentSession, content: String) -> bool:
 		session.goal.status = STATUS_ACTIVE
 	if session.goal.status != STATUS_ACTIVE:
 		return false
-	if StringUtils.is_blank(content):
-		session.goal.empty_replies += 1
-		if session.goal.empty_replies >= EMPTY_REPLY_LIMIT:
-			session.goal.status = STATUS_BLOCKED
-			return false
-	else:
-		session.goal.empty_replies = 0
+	session.goal.replies_without_tools += 1
+	if session.goal.replies_without_tools >= NO_TOOL_REPLY_LIMIT:
+		session.goal.status = STATUS_BLOCKED
+		return false
 	session.messages.append(ChatMessage.user(CHECK_MESSAGE))
 	return true

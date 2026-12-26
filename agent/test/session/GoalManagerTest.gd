@@ -114,8 +114,8 @@ static func switching_on_continues_the_run_test() -> void:
 	pass
 
 
-## Three empty replies in a row block the goal, the same stop Codex uses for an idle spin.
-static func empty_replies_block_the_goal_test() -> void:
+## Empty replies also count toward the limit.
+static func replies_without_tools_block_the_goal_test() -> void:
 	var session := create_session(ModelSetting.REASONING_EFFORT_GOAL)
 	var client := ScriptedClient.new([""])
 	assert(await async_run(session, client) == [""] and client.requests == 3)
@@ -156,4 +156,25 @@ static func check_does_not_shift_user_entries_test() -> void:
 	assert(CompactionManager.find_kept_chat_entry_start(session.chat_entries, session.messages, 1) == 1)
 	assert(MemoryManager.collect_memory_messages(session.messages).size() == 4)
 	assert(not CompactionManager.collect_compaction_messages(session.messages).contains(GoalManager.CHECK_PREFIX))
+	pass
+
+
+static func repeated_summaries_stop_after_tool_reset_test() -> void:
+	var session := create_session(ModelSetting.REASONING_EFFORT_GOAL)
+	var client := ScriptedClient.new(["done", "tool", "verified", "nothing left", "done", GoalManager.STATUS_COMPLETE, "unexpected"])
+	assert(await async_run(session, client) == [""] and client.requests == 5)
+	assert(session.goal.status == GoalManager.STATUS_BLOCKED)
+	assert((session.messages.back() as AssistantChatMessage).text == "done")
+	pass
+
+
+static func update_goal_wire_schema_test() -> void:
+	var session := AgentSession.new(42)
+	session.reasoning_effort = ModelSetting.REASONING_EFFORT_GOAL
+	var request := OpenAiRequest.new("model", [ChatMessage.user(GoalManager.CHECK_MESSAGE)], true)
+	request.tools = AgentToolRegistry.get_session_schemas(session)
+	var body: Dictionary = JSON.parse_string(request.to_json())
+	var goals: Array = body.tools.filter(func(tool: Dictionary) -> bool: return tool.function.name == "update_goal")
+	assert(goals.size() == 1)
+	assert(goals[0].function.parameters.properties.status["enum"] == ["complete", "blocked"])
 	pass

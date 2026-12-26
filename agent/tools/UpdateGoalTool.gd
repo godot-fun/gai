@@ -30,6 +30,6 @@ func async_execute(session: AgentSession, args: Dictionary[String, Variant], _ca
 	if StringUtils.is_not_blank(session.goal.status) and session.goal.status != GoalManager.STATUS_ACTIVE:
 		return AgentToolResult.error("error: goal is not active")
 	session.goal.status = status
-	session.goal.empty_replies = 0
+	session.goal.replies_without_tools = 0
 	return AgentToolResult.ok("goal " + status)
 # AgentTool-Interface-Implement-End
