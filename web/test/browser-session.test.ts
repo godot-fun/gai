@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { BrowserContext, Page } from "playwright-core";
+import type { BrowserContext, Dialog, Page } from "playwright-core";
 import { BrowserSession, normalizeKey } from "../src/services/browser/browser-session";
 import { BrowserSessionManager } from "../src/services/browser/browser-session-manager";
 import type { BrowserStep } from "../src/services/browser/browser-types";
@@ -21,6 +21,8 @@ interface FakePageOptions {
   html?: string;
   url?: string;
   popup?: Page;
+  /** Dialog the click opens; `answers` collects what the session answered it. */
+  dialog?: { type: string; message?: string; answers?: DialogAnswer[] };
   onClick?: () => void;
   onClose?: () => void | Promise<void>;
 }
@@ -29,6 +31,7 @@ interface FakePageOptions {
 function createFakePage(options: FakePageOptions = {}): Page {
   const pages: Page[] = [];
   const popupListeners: Array<(popup: Page) => void> = [];
+  const dialogListeners: Array<(dialog: Dialog) => void> = [];
   let selector = "";
   const matches = (): boolean => options.matched === undefined || options.matched.includes(selector);
   const locator = {
@@ -38,6 +41,9 @@ function createFakePage(options: FakePageOptions = {}): Page {
     evaluate: async () => options.passwordRefs?.includes(selector) ?? false,
     click: async () => {
       options.onClick?.();
+      if (options.dialog !== undefined) {
+        for (const listener of dialogListeners) listener(createFakeDialog(options.dialog));
+      }
       if (options.popup === undefined) return;
       pages.push(options.popup);
       for (const listener of popupListeners) listener(options.popup);
@@ -48,8 +54,9 @@ function createFakePage(options: FakePageOptions = {}): Page {
     url: () => options.url ?? "https://example.com/",
     title: async () => "Example",
     context: () => ({ pages: () => pages }) as unknown as BrowserContext,
-    on: (event: string, listener: (popup: Page) => void) => {
-      if (event === "popup") popupListeners.push(listener);
+    on: (event: string, listener: (value: never) => void) => {
+      if (event === "popup") popupListeners.push(listener as (popup: Page) => void);
+      if (event === "dialog") dialogListeners.push(listener as (dialog: Dialog) => void);
     },
     off: (event: string, listener: (popup: Page) => void) => {
       if (event !== "popup") return;
@@ -77,6 +84,19 @@ function createFakePage(options: FakePageOptions = {}): Page {
   };
   pages.push(page as unknown as Page);
   return page as unknown as Page;
+}
+
+type DialogAnswer = { accepted: boolean; text: string };
+
+/** A native dialog stand-in that records the answer the session gave it. */
+function createFakeDialog(spec: NonNullable<FakePageOptions["dialog"]>): Dialog {
+  const dialog = {
+    type: () => spec.type,
+    message: () => spec.message ?? "",
+    accept: async (text?: string) => { spec.answers?.push({ accepted: true, text: text ?? "" }); },
+    dismiss: async () => { spec.answers?.push({ accepted: false, text: "" }); },
+  };
+  return dialog as unknown as Dialog;
 }
 
 function step(action: BrowserStep["action"], extra: Partial<BrowserStep> = {}): BrowserStep {
@@ -142,6 +162,54 @@ test("act continues a batch on a popup promoted by a click", async () => {
   assert.equal(result.url, "https://popup.example/");
   assert.equal(popupClicks, 1);
   assert.equal(originalClosed, 1);
+});
+
+test("a dialog freezes the page until a step answers it", async () => {
+  const answers: DialogAnswer[] = [];
+  const session = new BrowserSession(async () => createFakePage({ dialog: { type: "confirm", message: "Are you sure?", answers } }));
+  const opened = await session.act([step("click", { selector: "#go" })], "C:/cache/shot.webp");
+  assert.equal(opened.ok, true);
+  assert.deepEqual(opened.dialog, { type: "confirm", message: "Are you sure?" });
+  // A frozen page has no title and cannot be shot, and the dialog is still waiting for an answer.
+  assert.equal(opened.title, "");
+  assert.equal(opened.screenshotPath, "");
+  assert.deepEqual(answers, []);
+
+  // Nothing but a dialog answer runs while the dialog is open.
+  const refused = await session.act([step("click", { selector: "#go" })], "");
+  assert.equal(refused.ok, false);
+  assert.ok(refused.error.includes("confirm dialog"));
+  assert.deepEqual(refused.dialog, { type: "confirm", message: "Are you sure?" });
+  assert.ok((await session.observe("elements")).error.includes("confirm dialog"));
+
+  const answered = await session.act([step("dialog", { value: "accept" })], "");
+  assert.equal(answered.ok, true);
+  assert.equal(answered.dialog, null);
+  assert.deepEqual(answers, [{ accepted: true, text: "" }]);
+});
+
+test("a prompt takes the step text, in the same batch as the click or a later one", async () => {
+  const answers: DialogAnswer[] = [];
+  const session = new BrowserSession(async () => createFakePage({ dialog: { type: "prompt", message: "Your name?", answers } }));
+  const result = await session.act([step("click", { selector: "#go" }), step("dialog", { value: "accept", text: "GAI42" })], "");
+  assert.equal(result.ok, true);
+  assert.equal(result.dialog, null);
+  assert.deepEqual(answers, [{ accepted: true, text: "GAI42" }]);
+
+  // A dialog opened by an earlier batch is answered by a later one.
+  const opened = await session.act([step("click", { selector: "#go" })], "");
+  assert.deepEqual(opened.dialog, { type: "prompt", message: "Your name?" });
+  const dismissed = await session.act([step("dialog", { value: "dismiss" })], "");
+  assert.equal(dismissed.ok, true);
+  assert.equal(dismissed.dialog, null);
+  assert.deepEqual(answers.at(-1), { accepted: false, text: "" });
+});
+
+test("answering when no dialog is open is an ordinary step failure", async () => {
+  const session = new BrowserSession(async () => createFakePage());
+  const result = await session.act([step("dialog", { value: "dismiss" })], "");
+  assert.equal(result.ok, false);
+  assert.ok(result.error.includes("no dialog is open"));
 });
 
 test("open serializes concurrent requests over the shared page", async () => {

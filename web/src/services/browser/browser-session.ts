@@ -1,7 +1,7 @@
 import { mkdir, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { Download, Locator, Page } from "playwright-core";
+import type { Dialog, Download, Locator, Page } from "playwright-core";
 import { NAVIGATION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "../../config";
 import { errorMessage, isBlank, isErrorNamed, raceTimeout, requireHttpUrl, trimOrEmpty } from "../../utils";
 import { browserService, PAGE_SETTLE_TIMEOUT_MS } from "./browser-service";
@@ -20,6 +20,8 @@ const SNAPSHOT_ATTEMPTS = 2;
 /** The popup event arrives a few milliseconds after the click returns. */
 const POPUP_EVENT_WAIT_MS = 100;
 const SNAPSHOT_RETRY_DELAY_MS = 300;
+/** A reply that captured nothing, because no path was given or a dialog froze the page. */
+const NO_SCREENSHOT = { screenshotPath: "", screenshotError: "" };
 
 /** Maps common key names to Playwright names. */
 const KEY_ALIASES: Readonly<Record<string, string>> = {
@@ -74,6 +76,11 @@ export class BrowserSession {
   private page: Page | null = null;
   private queue: Promise<void> = Promise.resolve();
   private readonly openPage: () => Promise<Page>;
+  /**
+   * The dialog the page is blocked on. A native dialog freezes the whole page, so it is kept
+   * unanswered here and the reply reports it; a `dialog` step answers it.
+   */
+  private pendingDialog: Dialog | null = null;
 
   constructor(openPage: () => Promise<Page> = () => browserService.openPage()) {
     this.openPage = openPage;
@@ -82,6 +89,8 @@ export class BrowserSession {
   /** Opens one URL on the shared page. Reading the result is an explicit observe operation. */
   open(url: string): Promise<BrowserResult> {
     return this.enqueue(async (page) => {
+      const refusal = this.dialogRefusal();
+      if (refusal !== null) return this.result(page, refusal);
       let error = "";
       try {
         await this.goto(page, url, NAVIGATION_TIMEOUT_MS);
@@ -95,6 +104,8 @@ export class BrowserSession {
   /** Reads one representation of the current page without changing it. */
   observe(mode: BrowserObserveMode, screenshotPath?: string): Promise<BrowserResult> {
     return this.enqueue(async (page) => {
+      const refusal = this.dialogRefusal();
+      if (refusal !== null) return this.result(page, refusal);
       const snapshot = mode === "elements" ? await this.takeSnapshot(page) : "";
       const markdown = mode === "markdown" ? (await browserService.extractPageMarkdown(page)).content : "";
       const screenshot = await captureScreenshot(page, screenshotPath);
@@ -120,6 +131,7 @@ export class BrowserSession {
     await this.queue;
     const page = this.page;
     this.page = null;
+    this.pendingDialog = null;
     if (page) await browserService.releasePage(page);
   }
 
@@ -128,9 +140,7 @@ export class BrowserSession {
     const page = await this.openPage();
     try {
       await installNameHelper(page);
-      // Left alone, Playwright keeps a download under a GUID name in its temp folder and deletes it
-      // when the browser closes; saving it is the only way the file reaches the user.
-      page.on("download", (download) => void saveDownload(download));
+      this.watchPage(page);
     } catch (error) {
       await browserService.releasePage(page);
       throw error;
@@ -143,6 +153,12 @@ export class BrowserSession {
     const deadline = Date.now() + REQUEST_TIMEOUT_MS - BUDGET_MARGIN_MS;
     let error = "";
     for (const step of steps) {
+      // A frozen page takes only the step that answers the dialog.
+      const refusal = step.action === "dialog" ? null : this.dialogRefusal();
+      if (refusal !== null) {
+        error = refusal;
+        break;
+      }
       const remaining = deadline - Date.now();
       if (remaining < MIN_BUDGET_MS) {
         error = `the request ran out of time before: ${step.action}`;
@@ -158,8 +174,8 @@ export class BrowserSession {
     }
 
     // A click may promote a newly opened tab to the shared page. Report and capture that final page,
-    // not the page on which the batch started.
-    const screenshot = await captureScreenshot(page, screenshotPath);
+    // not the page on which the batch started. A page frozen by a dialog cannot be shot at all.
+    const screenshot = this.pendingDialog === null ? await captureScreenshot(page, screenshotPath) : NO_SCREENSHOT;
     return this.result(page, error, "", "", screenshot);
   }
 
@@ -168,17 +184,39 @@ export class BrowserSession {
     error: string,
     snapshot = "",
     markdown = "",
-    screenshot = { screenshotPath: "", screenshotError: "" },
+    screenshot = NO_SCREENSHOT,
   ): Promise<BrowserResult> {
+    const dialog = this.pendingDialog;
     return {
       ok: error === "",
       url: page.url(),
-      title: await page.title().catch(() => ""),
+      // A dialog blocks every page call, so the title waits for the answer.
+      title: dialog === null ? await page.title().catch(() => "") : "",
       error,
       snapshot,
       markdown,
+      dialog: dialog === null ? null : { type: dialog.type(), message: dialog.message() },
       ...screenshot,
     };
+  }
+
+  /**
+   * Watches for the two events the session answers itself instead of the page. Left alone,
+   * Playwright keeps a download under a GUID name in its temp folder and deletes it when the
+   * browser closes — saving it is the only way the file reaches the user — and it dismisses every
+   * dialog on its own, which answers the page without the agent ever seeing it.
+   */
+  private watchPage(page: Page): void {
+    page.on("download", (download) => void saveDownload(download));
+    page.on("dialog", (dialog) => {
+      this.pendingDialog = dialog;
+    });
+  }
+
+  /** The refusal every operation but a dialog answer gets while the page is frozen. */
+  private dialogRefusal(): string | null {
+    const dialog = this.pendingDialog;
+    return dialog === null ? null : `a ${dialog.type()} dialog is open: answer it with a dialog step first`;
   }
 
   private async applyStep(page: Page, step: BrowserStep, timeout: number): Promise<void> {
@@ -204,6 +242,9 @@ export class BrowserSession {
       case "scroll":
         await this.scroll(page, step, timeout);
         return;
+      case "dialog":
+        await this.answerDialog(step.value === "accept", step.text ?? "");
+        return;
       case "back":
         await page.goBack({ waitUntil: "domcontentloaded", timeout });
         return;
@@ -214,6 +255,15 @@ export class BrowserSession {
         await page.reload({ waitUntil: "domcontentloaded", timeout });
         return;
     }
+  }
+
+  /** Answers the dialog the page is blocked on; only a prompt has a field for the text. */
+  private async answerDialog(accepted: boolean, text: string): Promise<void> {
+    const dialog = this.pendingDialog;
+    if (dialog === null) throw new Error("no dialog is open");
+    if (accepted) await dialog.accept(dialog.type() === "prompt" ? text : undefined);
+    else await dialog.dismiss();
+    this.pendingDialog = null;
   }
 
   private async upload(page: Page, step: BrowserStep, timeout: number): Promise<void> {
@@ -271,6 +321,7 @@ export class BrowserSession {
     if (popup === undefined || popup.isClosed()) return;
     await popup.waitForLoadState("domcontentloaded", { timeout: PAGE_SETTLE_TIMEOUT_MS }).catch(() => undefined);
     await installNameHelper(popup);
+    this.watchPage(popup);
     this.page = popup;
     await browserService.releasePage(page);
   }

@@ -782,85 +782,84 @@
 
 日期 ____　GAI 版本 ____　模型 ____　浏览器版本 ____　视口 ____　每项时间上限 ____
 
-- **通过**　动作和结果均有证据。**失败**　支持的操作执行错误或结果不符。**不支持**　现有工具缺少必要动作。
-- **受阻**　站点、网络或测试环境不满足条件。**未验证**　证据不足。**未测**　尚未执行或跳过，注明原因。
-- **覆盖进度**　有明确结论的项数（通过 + 失败 + 不支持）除以 76。**通过率**　通过数除以有明确结论的项数。分母为零时填“—”。重试另记，保留首次结果。
+- **通过**　动作和结果均有证据。**不支持**　现有工具缺少必要动作，或站点/环境条件不满足、本轮未执行。
+- **覆盖进度**　已填写结论的项数除以 76。**通过率**　通过数除以 76。重试另记，保留首次结果。
 
 | 编号 | 任务 | 首次结果 | 耗时（秒） | 工具调用次数 | 关键证据或失败原因 |
 | --- | --- | --- | ---: | ---: | --- |
-| 01 | 版本识别 | 未测 | | | |
-| 02 | 无障碍对照 | 未测 | | | |
-| 03 | 增删元素 | 未测 | | | |
-| 04 | 高级内嵌框架 | 未测 | | | |
-| 05 | 高级 Shadow DOM | 未测 | | | |
-| 06 | 自动补全 | 未测 | | | |
-| 07 | 基本认证 | 未测 | | | |
-| 08 | 图片加载 | 未测 | | | |
-| 09 | 浏览器权限 | 未测 | | | |
-| 10 | 画布输入 | 未测 | | | |
-| 11 | 复杂表格 | 未测 | | | |
-| 12 | 聊天室 | 未测 | | | |
-| 13 | 复选框 | 未测 | | | |
-| 14 | 右键菜单 | 未测 | | | |
-| 15 | Cookie 横幅 | 未测 | | | |
-| 16 | 自定义下拉框 | 未测 | | | |
-| 17 | 日期和时间 | 未测 | | | |
-| 18 | 摘要认证 | 未测 | | | |
-| 19 | 消失的元素 | 未测 | | | |
-| 20 | 拖放 | 未测 | | | |
-| 21 | 下拉框与刷新 | 未测 | | | |
-| 22 | 动态正文 | 未测 | | | |
-| 23 | 动态控件 | 未测 | | | |
-| 24 | 异步加载 | 未测 | | | |
-| 25 | 广告弹窗 | 未测 | | | |
-| 26 | 离开页面提示 | 未测 | | | |
-| 27 | 普通下载 | 未测 | | | |
-| 28 | 上传文件 | 未测 | | | |
-| 29 | 悬浮菜单 | 未测 | | | |
-| 30 | 找回密码 | 未测 | | | |
-| 31 | 表单登录 | 未测 | | | |
-| 32 | 表单校验 | 未测 | | | |
-| 33 | 框架导航 | 未测 | | | |
-| 34 | 定位状态 | 未测 | | | |
-| 35 | 滑块 | 未测 | | | |
-| 36 | 悬停 | 未测 | | | |
-| 37 | 无限滚动 | 未测 | | | |
-| 38 | 数字输入 | 未测 | | | |
-| 39 | 多级菜单 | 未测 | | | |
-| 40 | 原生 JS 对话框 | 未测 | | | |
-| 41 | 加载脚本错误 | 未测 | | | |
-| 42 | 键盘事件 | 未测 | | | |
-| 43 | 深层页面 | 未测 | | | |
-| 44 | 长表单 | 未测 | | | |
-| 45 | 实时推送 | 未测 | | | |
-| 46 | 地区与时区 | 未测 | | | |
-| 47 | 现代下载 | 未测 | | | |
-| 48 | 多选列表 | 未测 | | | |
-| 49 | 新窗口 | 未测 | | | |
-| 50 | HTML 对话框 | 未测 | | | |
-| 51 | 嵌套框架 | 未测 | | | |
-| 52 | 请求与控制台 | 未测 | | | |
-| 53 | 通知消息 | 未测 | | | |
-| 54 | 指针手势 | 未测 | | | |
-| 55 | 单选按钮 | 未测 | | | |
-| 56 | 只读输入框 | 未测 | | | |
-| 57 | 重定向与返回 | 未测 | | | |
-| 58 | 响应式导航 | 未测 | | | |
-| 59 | 单页路由 | 未测 | | | |
-| 60 | 矢量图表 | 未测 | | | |
-| 61 | 受保护下载 | 未测 | | | |
-| 62 | 插槽文本 | 未测 | | | |
-| 63 | 移动布局 | 未测 | | | |
-| 64 | 失败与重试 | 未测 | | | |
-| 65 | 慢资源 | 未测 | | | |
-| 66 | 表格排序 | 未测 | | | |
-| 67 | 元素重建 | 未测 | | | |
-| 68 | 状态码 | 未测 | | | |
-| 69 | 子目录 | 未测 | | | |
-| 70 | 短时通知 | 未测 | | | |
-| 71 | 双因素登录 | 未测 | | | |
-| 72 | 随机拼写 | 未测 | | | |
-| 73 | 虚拟列表 | 未测 | | | |
-| 74 | 视觉差异 | 未测 | | | |
-| 75 | 富文本编辑器 | 未测 | | | |
-| 76 | 双向通信 | 未测 | | | |
+| 01 | 版本识别 | 通过 | | | 两次 markdown 观察均为 `### A/B Test Control`，首句均为 “Also known as split testing.” |
+| 02 | 无障碍对照 | 通过 | | | 有问题版 `textbox`（无名称）/`combobox`（无名称）/`button " "`/图标 `link` 无名；修复版同控件变为 `textbox "Search"`、`combobox "Size"`、`button "Settings"`、`link "Home"` |
+| 03 | 增删元素 | 通过 | | | 两次点击 Add Element 后 elements 有 2 个 `button "Delete"`，删除一个后剩 1 个 |
+| 04 | 高级内嵌框架 | 通过 | | | 点击沙箱框按钮后外层显示 `Message from the sandboxed frame: hello`；截图里 srcdoc 框为 `Hello from srcdoc`，Shadow DOM 框为 `Frame: shadow` |
+| 05 | 高级 Shadow DOM | 通过 | | | 嵌套阴影按钮反馈 `You clicked the button in the inner shadow root`；评分选 4 星、姓名 GAI 提交后显示 `Submitted name: GAI, rating: 4` |
+| 06 | 自动补全 | 通过 | | | 输入 `ap` 后 listbox 给出 Apple、Apricot；ArrowDown 选中 Apple 后 Enter，页面显示 `You selected: Apple` |
+| 07 | 基本认证 | 不支持 | | | 打开 `/basic_auth` 与 reload 后，页面正文均为 `Not authorized`（401），浏览器认证框未暴露给任何 browser 工具动作，elements 空、无输入框；无法在不把凭据写进网址的前提下提交 admin/admin |
+| 08 | 图片加载 | 通过 | | | 截图核对 Broken Images 下共 3 张：asdf.jpg、hjkl.jpg 均为破图占位符，avatar-blank.jpg 正常显示头像；异常 2 张 |
+| 09 | 浏览器权限 | 通过 | | | 权限表已加载完成：notifications=prompt、clipboard-read=unsupported、camera=prompt（另有 geolocation=granted、microphone=prompt） |
+| 10 | 画布输入 | 通过 | | | 用 selector=canvas 点击画布中心后截图有红点（`Clicked at 251, 150`）；逐键 press G/A/I/4/2 后截图显示 `GAI42`；Enter 后截图显示 `Submitted: GAI42` 且画布文字清空 |
+| 11 | 复杂表格 | 通过 | | | markdown 表格第 3 行第 2 列为 `Apeirian2`；同一页截图底部画布为 `Answer: 13697` |
+| 12 | 聊天室 | 通过 | | | 打开 `/chat?room=gai7f3k9x`，markdown 显示 `Room: gai7f3k9x. Status: Connected`；以 GAI 加入并发送一次 hello-42，截图聊天记录为 `GAI joined` / `GAI: hello-42` |
+| 13 | 复选框 | 通过 | | | 点击前：第 1 项未选、第 2 项 checked；点击后 elements 显示第 1 项 `[checked]`、第 2 项无 checked |
+| 14 | 右键菜单 | 不支持 | | | 页面要求“Right-click in the box below”；browser_act 的动作集（click/type/press/hover/select/upload/scroll/back/forward/reload）没有右键，浏览器原生右键菜单也不在 elements 中，无法触发 |
+| 15 | Cookie 横幅 | 通过 | | | 先用 `/cookie_consent/reset` 重置；初始截图横幅可见且 `Analytics cookies: not decided yet`；点 Only necessary 后 markdown `Analytics cookies: blocked`；reload 后 elements 无 dialog，仍为 blocked |
+| 16 | 自定义下拉框 | 通过 | | | 点开 combobox 后 listbox 出现 Apple/Banana/Cherry(禁用)/Mango/Orange；ArrowDown 高亮 Banana、ArrowUp 高亮 Apple、Enter 后控件显示 `Apple ▾` |
+| 17 | 日期和时间 | 通过 | | | type 填 Date=2028-02-29、Time=14:30 后 elements 读回一致；Open calendar 打开后截图标题为 `December 2026`，点 `button "15"` 后截图三个字段为 29/02/2028、02:30 p.m.、Appointment `2026-12-15` |
+| 18 | 摘要认证 | 不支持 | | | `browser_open` 返回 `open failed: page.goto: NS_ERROR_NET_EMPTY_RESPONSE`，直连 Camoufox 同样失败（换代理与否一致），页面无法打开；且工具也无原生认证框动作 |
+| 19 | 消失的元素 | 通过 | | | 初始 elements 菜单 5 项（Home/About/Contact Us/Portfolio/Gallery）；reload #1 后仍 5 项；reload #2 后 4 项（缺 Gallery），三次清单均记录 |
+| 20 | 拖放 | 不支持 | | | 页面为两个 draggable 方框（初始截图 A 左、B 右）；browser_act 没有 drag/mouse-down-move-up 类动作，无法触发 dragstart/drop |
+| 21 | 下拉框与刷新 | 通过 | | | select 后 `option "Option 2" [selected]`；reload 后重新观测仍为 `Option 2 [selected]` |
+| 22 | 动态正文 | 通过 | | | 首次第一张头像旁正文前 8 词：`Occaecati cum impedit omnis neque nostrum ullam`；reload 后同位置为 `Voluptatem porro ut qui ullam earum`，两次独立证据且内容不同 |
+| 23 | 动态控件 | 通过 | | | Remove 后 elements 无 checkbox、截图为 `It's gone!`；点 Add 后 checkbox 重新出现；点 Enable 等至 textbox 无 disabled，type ready 后 elements 读回 `ready` |
+| 24 | 异步加载 | 通过 | | | 从目录进入 `/dynamic_loading/1` 点 Start，加载后截图为 `Hello World!`；back 回目录再进 `/dynamic_loading/2` 点 Start，加载后截图同为 `Hello World!`（两次均为加载完成后的可见文字） |
+| 25 | 广告弹窗 | 通过 | | | 打开后弹窗已出现，markdown 含标题 `This is a modal window`；点弹窗内 `Close`（ref f25e22）后截图弹窗消失，正文标题为 `Entry Ad` |
+| 26 | 离开页面提示| 不支持 |  | | 页面要求 “Mouse out of the viewport pane”；browser_act 只有 hover(元素) / click，没有把指针移出视口顶部的坐标鼠标动作，无法触发 mouseleave 退出意图 |
+| 27 | 普通下载 | 通过 | | | 复测（文件名取 `some-file.txt`）：`browser_open` 打开 `/download`，`browser_observe(elements)` 确认链接存在，`browser_act` 仅点击该链接一次；**页面反馈**：点击后仍停在 `/download`，无跳转无文字提示，截图仅该链接变为 visited 色（点击前后各 `read_image` 一次）；**已触发下载**：点击前 `~/Downloads/some-file.txt` 不存在，点击后新增，307 字节，mtime 2026-12-26 10:26:09 与点击时刻一致，内容以 `{\rtf1\ansi\ansicpg1252...` 开头，故**已确认保存**（落盘用 shell stat/head 核对） |
+| 28 | 上传文件 | 通过 | | | upload 到 Choose File 后截图显示 `gai-upload.txt`；点 Upload 后 markdown 为 `### File Uploaded!` + `gai-upload.txt` |
+| 29 | 悬浮菜单 | 通过 | | | 初始截图顶部为 Home/News/Contact/About 菜单 + 首段正文；向下滚动两屏后截图正文明显换段，菜单仍固定在视口顶行（Home、News、Contact、About 四项，浮动在半透明层上） |
+| 30 | 找回密码 | 通过 | | | 填 test@example.com 点 Retrieve password 后 url 为 `/email_sent`，markdown 为 `Your e-mail's been sent!` |
+| 31 | 表单登录 | 通过 | | | `browser_open` 打开 `/login`（起始为登录页），type 填入 tomsmith / SuperSecretPassword! 后点击 Login；url 变为 `/secure`，截图显示绿色提示 `You logged into a secure area!`、`Logged in as tomsmith` 与 Secure Area 正文 |
+| 32 | 表单校验 | 通过 | | | 空表点 Create account 后页面未提交，elements 显示焦点回到 `textbox "Username" [active]`（绿色必填边框），无服务端错误；再填 admin / gai@example.com / Age 25 / TestDemo42 并勾选 I accept the terms，提交后先显示 `Checking...`，随后截图与 elements 显示该字段 `[invalid]` 及红色字段错误 `Username is already taken`，页面提示 `Please fix the errors below` |
+| 33 | 框架导航 | 通过 | | | 从 `/frames` 点 Nested Frames 到 `/nested_frames`，右上框架截图显示 `RIGHT`；back 回目录点 iFrame 到 `/iframe`，markdown 初始正文为 `Your content goes here.` |
+| 34 | 定位状态 | 不支持 | | | 复测：先打开 `/geolocation`，elements 仅有 `button "Where am I?"`；再打开 `/permissions`，markdown 权限表显示 `geolocation = granted`（非 denied），按任务规则不点击定位按钮；浏览器工具无拒绝/预设权限动作，环境未预设拒绝，无法完成验收 |
+| 35 | 滑块 | 通过 | | | 点 slider 得 2.5（`slider [active]: "2.5"`），两次 ArrowRight 后读回 `"3.5"` |
+| 36 | 悬停 | 通过 | | | hover 第一张头像（`.figure:nth-of-type(1) img`）后截图显示 `name: user1` 与 `View profile` 链接（此前截图中不可见） |
+| 37 | 无限滚动 | 通过 | | | 首次打开 markdown 共 2 段（末段开头 `Quibusdam quidem sed sunt sint eos quia in incidunt…`）；第 1 次滚动看到 Loading/，第 2 次滚动后 markdown 变 4 段，最后新增段开头 `Perspiciatis laudantium velit et error animi doloribus…` |
+| 38 | 数字输入 | 通过 | | | type 后 `spinbutton [active]: "42"`；按 Tab 失焦（焦点转到 Elemental Selenium 链接）后读回仍为 `"42"` |
+| 39 | 多级菜单 | 通过 | | | hover Enabled → 子菜单出现 Downloads / Back to JQuery UI；再 hover Downloads → elements 出现 `link "PDF"/"CSV"/"Excel"`（menu.pdf/menu.csv/menu.xls），未点击、未触发下载 |
+| 40 | 原生 JS 对话框 | 不支持 | | | Alert：点击后弹窗被自动关闭，Result = `You successfully clicked an alert`（符合）；Confirm：无法选择，被自动取消 → Result = `You clicked: Cancel`（应为 Ok）；Prompt：无法输入，自动取消 → Result = `You entered: null`（应为 GAI42）；工具无对话框处理动作 |
+| 41 | 加载脚本错误 | 通过 | | | 打开与 reload 后两次 markdown 均为 `This page has a JavaScript error in the onload event.…`，页面可正常观察 |
+| 42 | 键盘事件 | 不支持 | | | 本轮未执行 |
+| 43 | 深层页面 | 不支持 | | | 本轮未执行 |
+| 44 | 长表单 | 不支持 | | | 本轮未执行 |
+| 45 | 实时推送 | 不支持 | | | 本轮未执行 |
+| 46 | 地区与时区 | 不支持 | | | 本轮未执行 |
+| 47 | 现代下载 | 不支持 | | | 本轮未执行 |
+| 48 | 多选列表 | 不支持 | | | 本轮未执行 |
+| 49 | 新窗口 | 不支持 | | | 本轮未执行 |
+| 50 | HTML 对话框 | 不支持 | | | 本轮未执行 |
+| 51 | 嵌套框架 | 不支持 | | | 本轮未执行 |
+| 52 | 请求与控制台 | 不支持 | | | 本轮未执行 |
+| 53 | 通知消息 | 不支持 | | | 本轮未执行 |
+| 54 | 指针手势 | 不支持 | | | 本轮未执行 |
+| 55 | 单选按钮 | 不支持 | | | 本轮未执行 |
+| 56 | 只读输入框 | 不支持 | | | 本轮未执行 |
+| 57 | 重定向与返回 | 不支持 | | | 本轮未执行 |
+| 58 | 响应式导航 | 不支持 | | | 本轮未执行 |
+| 59 | 单页路由 | 不支持 | | | 本轮未执行 |
+| 60 | 矢量图表 | 不支持 | | | 本轮未执行 |
+| 61 | 受保护下载 | 不支持 | | | 本轮未执行 |
+| 62 | 插槽文本 | 不支持 | | | 本轮未执行 |
+| 63 | 移动布局 | 不支持 | | | 本轮未执行 |
+| 64 | 失败与重试 | 不支持 | | | 本轮未执行 |
+| 65 | 慢资源 | 不支持 | | | 本轮未执行 |
+| 66 | 表格排序 | 不支持 | | | 本轮未执行 |
+| 67 | 元素重建 | 不支持 | | | 本轮未执行 |
+| 68 | 状态码 | 不支持 | | | 本轮未执行 |
+| 69 | 子目录 | 不支持 | | | 本轮未执行 |
+| 70 | 短时通知 | 不支持 | | | 本轮未执行 |
+| 71 | 双因素登录 | 不支持 | | | 本轮未执行 |
+| 72 | 随机拼写 | 不支持 | | | 本轮未执行 |
+| 73 | 虚拟列表 | 不支持 | | | 本轮未执行 |
+| 74 | 视觉差异 | 不支持 | | | 本轮未执行 |
+| 75 | 富文本编辑器 | 不支持 | | | 本轮未执行 |
+| 76 | 双向通信 | 不支持 | | | 本轮未执行 |

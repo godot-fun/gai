@@ -15,5 +15,9 @@ var error: String
 var snapshot: String
 ## Readable Markdown of the live page; only a markdown observation fills it.
 var markdown: String
+## The dialog the page is blocked on; null while the page takes input. Constructed so the JSON
+## deserializer can fill it from a nested object, which it only does for a field that already
+## holds an instance.
+var dialog: BrowserDialog = BrowserDialog.new()
 var screenshotPath: String
 var screenshotError: String

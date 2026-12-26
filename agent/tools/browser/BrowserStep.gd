@@ -11,6 +11,9 @@ extends IJsonSerializable
 ## History and reload keep their own actions: synthetic key events stop at the content process, so
 ## `Alt+Left` or `Ctrl+R` never reach Firefox's browser chrome. Waiting is not an action at all —
 ## the server settles the document before it snapshots.
+##
+## `dialog` answers a native dialog the page is blocked on, its answer in [member value]; every
+## other step, from the same batch or a later one, is refused until the dialog is answered.
 
 const ACTION_CLICK := "click"
 const ACTION_TYPE := "type"
@@ -19,13 +22,18 @@ const ACTION_HOVER := "hover"
 const ACTION_UPLOAD := "upload"
 const ACTION_SELECT := "select"
 const ACTION_SCROLL := "scroll"
+const ACTION_DIALOG := "dialog"
 const ACTION_BACK := "back"
 const ACTION_FORWARD := "forward"
 const ACTION_RELOAD := "reload"
 
-const ACTIONS: PackedStringArray = [ACTION_CLICK, ACTION_TYPE, ACTION_PRESS, ACTION_HOVER, ACTION_UPLOAD, ACTION_SELECT, ACTION_SCROLL, ACTION_BACK, ACTION_FORWARD, ACTION_RELOAD]
+const ACTIONS: PackedStringArray = [ACTION_CLICK, ACTION_TYPE, ACTION_PRESS, ACTION_HOVER, ACTION_UPLOAD, ACTION_SELECT, ACTION_SCROLL, ACTION_DIALOG, ACTION_BACK, ACTION_FORWARD, ACTION_RELOAD]
 ## Actions that need an element handle from the last snapshot (or an explicit selector).
 const TARGETED_ACTIONS: PackedStringArray = [ACTION_CLICK, ACTION_TYPE, ACTION_HOVER, ACTION_UPLOAD, ACTION_SELECT]
+
+## [member value] of [constant ACTION_DIALOG]: click OK, or click Cancel.
+const ANSWER_ACCEPT := "accept"
+const ANSWER_DISMISS := "dismiss"
 
 const DIRECTION_UP := "up"
 const DIRECTION_DOWN := "down"
@@ -38,6 +46,8 @@ var selector: String = StringUtils.EMPTY
 var text: String = StringUtils.EMPTY
 var key: String = StringUtils.EMPTY
 var files: Array[String] = []
+## `select` option value, or the [constant ACTION_DIALOG] answer in [constant ANSWER_ACCEPT] or
+## [constant ANSWER_DISMISS].
 var value: String = StringUtils.EMPTY
 ## [constant DIRECTION_UP] or [constant DIRECTION_DOWN]; blank means down. `scroll` always
 ## moves one viewport, so there is no distance to configure.

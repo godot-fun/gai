@@ -207,6 +207,64 @@ func read_step_keeps_only_the_fields_of_its_action_test() -> void:
 	assert(batch.steps[1].text == "hello")
 	pass
 
+## One `dialog` step answers the dialog with its `value`: accept or dismiss, plus the prompt text.
+## It needs no target, because the page opens the dialog, not an element.
+func dialog_step_answers_with_its_value_test() -> void:
+	var batch := BrowserStepHelper.normalize_steps([{"action": "dialog", "value": "ACCEPT", "text": "GAI42"}])
+	assert(batch.is_valid())
+	assert(batch.steps[0].action == BrowserStep.ACTION_DIALOG)
+	assert(batch.steps[0].value == BrowserStep.ANSWER_ACCEPT)
+	assert(batch.steps[0].text == "GAI42")
+	assert(batch.steps[0].to_dict() == {"action": "dialog", "value": "accept", "text": "GAI42"})
+
+	var dismissed := BrowserStepHelper.normalize_steps([{"action": "dialog", "value": "dismiss"}])
+	assert(dismissed.is_valid())
+	assert(dismissed.steps[0].to_dict() == {"action": "dialog", "value": "dismiss"})
+
+	# The answer is the one thing a dialog step cannot leave out.
+	for raw: Dictionary in [{"action": "dialog"}, {"action": "dialog", "value": "ok"}]:
+		var invalid := BrowserStepHelper.normalize_steps([raw])
+		assert(not invalid.is_valid())
+		assert(invalid.error.contains("value"))
+	pass
+
+
+func describe_reports_the_open_dialog_test() -> void:
+	var response := BrowserResult.new()
+	response.ok = false
+	response.url = "https://example.com/"
+	response.title = StringUtils.EMPTY
+	response.error = "a confirm dialog is open: answer it with a dialog step first"
+	var dialog := BrowserDialog.new()
+	dialog.type = "confirm"
+	dialog.message = "Are you sure?"
+	response.dialog = dialog
+	var text := BrowserStepHelper.describe(response)
+	assert(text.begins_with("error: a confirm dialog is open"))
+	assert(text.contains("dialog: confirm \"Are you sure?\" is open; answer it with a dialog step (value accept or dismiss, prompt text in \"text\")"))
+
+	# A page that takes input carries no dialog line at all.
+	response.error = StringUtils.EMPTY
+	response.dialog = null
+	assert(not BrowserStepHelper.describe(response).contains("dialog:"))
+	pass
+
+
+## The wire contract for the dialog fields, checked without a running server.
+func dialog_wire_format_test() -> void:
+	var body := "{\"ok\":true,\"url\":\"https://example.com/\",\"title\":\"\",\"error\":\"\",\"snapshot\":\"\",\"markdown\":\"\",\"dialog\":{\"type\":\"prompt\",\"message\":\"Your name?\"},\"screenshotPath\":\"\",\"screenshotError\":\"\"}"
+	var response: BrowserResult = JsonUtils.json_to_object(body, BrowserResult)
+	assert(response != null)
+	assert(response.dialog != null)
+	assert(response.dialog.type == "prompt")
+	assert(response.dialog.message == "Your name?")
+
+	# A page without a dialog reports null, not a missing field.
+	var plain := "{\"ok\":true,\"url\":\"about:blank\",\"title\":\"\",\"error\":\"\",\"snapshot\":\"\",\"markdown\":\"\",\"dialog\":null,\"screenshotPath\":\"\",\"screenshotError\":\"\"}"
+	assert((JsonUtils.json_to_object(plain, BrowserResult) as BrowserResult).dialog == null)
+	pass
+
+
 func upload_step_test() -> void:
 	var files := ["C:/media/视频.mp4", "C:/media/cover image.png"]
 	var step := {"action": "upload", "ref": "e5", "files": files}

@@ -19,6 +19,7 @@ const FIELDS: Readonly<Record<BrowserStepAction, readonly StepField[]>> = {
   select: ["ref", "selector", "value"],
   upload: ["ref", "selector"],
   scroll: ["ref", "selector"],
+  dialog: ["value", "text"],
   back: [],
   forward: [],
   reload: [],
@@ -122,6 +123,9 @@ function readStep(value: unknown, index: number): BrowserStep {
     const direction = optionalString(step.direction, `steps[${index}].direction`);
     if (direction === "up" || direction === "down") parsed.direction = direction;
     else if (direction !== undefined) throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", `steps[${index}].direction must be up or down`);
+  }
+  if (action === "dialog" && parsed.value !== "accept" && parsed.value !== "dismiss") {
+    throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", `steps[${index}].value must be accept or dismiss`);
   }
 
   const required = REQUIRED[action];

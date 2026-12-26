@@ -89,6 +89,10 @@ static func read_step(entry: Dictionary) -> BrowserStep:
 		BrowserStep.ACTION_SCROLL:
 			read_target(entry, step)
 			step.direction = read_string(entry, "direction").to_lower()
+		BrowserStep.ACTION_DIALOG:
+			step.value = read_string(entry, "value").to_lower()
+			# Only a `prompt` takes text; `confirm` and `alert` have nowhere to put it.
+			step.text = read_string(entry, "text")
 		_:
 			pass
 	return step
@@ -121,6 +125,9 @@ static func validate_step(step: BrowserStep, index: int) -> String:
 		BrowserStep.ACTION_SCROLL:
 			if StringUtils.is_not_blank(step.direction) and step.direction != BrowserStep.DIRECTION_UP and step.direction != BrowserStep.DIRECTION_DOWN:
 				return StringUtils.format("error: steps[{}].direction must be {} or {}, got: [{}]", index, BrowserStep.DIRECTION_UP, BrowserStep.DIRECTION_DOWN, step.direction)
+		BrowserStep.ACTION_DIALOG:
+			if step.value != BrowserStep.ANSWER_ACCEPT and step.value != BrowserStep.ANSWER_DISMISS:
+				return StringUtils.format("error: steps[{}].value must be {} or {}, got: [{}]", index, BrowserStep.ANSWER_ACCEPT, BrowserStep.ANSWER_DISMISS, step.value)
 		_:
 			pass
 	if BrowserStep.is_targeted(step.action) and StringUtils.is_blank(step.ref) and StringUtils.is_blank(step.selector):
@@ -136,6 +143,10 @@ static func describe(response: BrowserResult) -> String:
 		build.append_line()
 	build.append_line(StringUtils.format("url: {}", response.url))
 	build.append_line(StringUtils.format("title: {}", response.title))
+	# A missing dialog field leaves the blank instance behind, which is not a dialog.
+	if response.dialog != null and StringUtils.is_not_blank(response.dialog.type):
+		build.append_line()
+		build.append_line(describe_dialog(response.dialog))
 	if StringUtils.is_not_blank(response.snapshot):
 		build.append_line()
 		build.append(response.snapshot)
@@ -148,6 +159,11 @@ static func describe(response: BrowserResult) -> String:
 	elif StringUtils.is_not_blank(response.screenshotError):
 		build.append_line(FileUtils.NEWLINE_LF + "screenshot failed: " + response.screenshotError)
 	return StringUtils.truncate(build.build_string().strip_edges(), AgentTool.MAX_OUTPUT, AgentTool.TRUNCATED_SUFFIX)
+
+
+## The dialog the page is blocked on: the answer is a step of its own, so the line says what it takes.
+static func describe_dialog(dialog: BrowserDialog) -> String:
+	return StringUtils.format("dialog: {} \"{}\" is open; answer it with a dialog step (value {} or {}, prompt text in \"text\")", dialog.type, dialog.message, BrowserStep.ANSWER_ACCEPT, BrowserStep.ANSWER_DISMISS)
 
 
 static func missing_field(index: int, action: String, field: String) -> String:
