@@ -29,32 +29,24 @@ static func request_error(response: HttpResponse) -> BrowserResult:
 	return result
 
 
-## Model-facing text: the failure first, then page metadata and whichever observation was requested.
+## Keep the error, dialog and screenshot path visible when a long page is truncated.
 func describe() -> String:
-	if not error.is_empty() and url.is_empty():
-		return "error: " + error
-	var build := StringBuilder.new()
+	var sections := PackedStringArray()
 	if StringUtils.is_not_blank(error):
-		build.append_line("error: " + error)
-		build.append_line()
-	build.append_line(StringUtils.format("url: {}", url))
-	build.append_line(StringUtils.format("title: {}", title))
-	# A missing dialog field leaves the blank instance behind, which is not a dialog.
+		sections.append("error: " + error)
+	if not url.is_empty() or error.is_empty():
+		sections.append(StringUtils.format("url: {}\ntitle: {}", url, title))
 	if dialog != null and StringUtils.is_not_blank(dialog.type):
-		build.append_line()
-		build.append_line(describe_dialog())
-	if StringUtils.is_not_blank(snapshot):
-		build.append_line()
-		build.append(snapshot)
-	if StringUtils.is_not_blank(markdown):
-		build.append_line()
-		build.append_line("markdown:")
-		build.append(markdown)
+		sections.append(describe_dialog())
 	if StringUtils.is_not_blank(screenshotPath):
-		build.append_line(FileUtils.NEWLINE_LF + StringUtils.format("screenshot: {} (use read_image to view it)", screenshotPath))
+		sections.append(StringUtils.format("screenshot: {} (use read_image to view it)", screenshotPath))
 	elif StringUtils.is_not_blank(screenshotError):
-		build.append_line(FileUtils.NEWLINE_LF + "screenshot failed: " + screenshotError)
-	return StringUtils.truncate(build.build_string().strip_edges(), AgentTool.MAX_OUTPUT, AgentTool.TRUNCATED_SUFFIX)
+		sections.append("screenshot failed: " + screenshotError)
+	if StringUtils.is_not_blank(snapshot):
+		sections.append(snapshot)
+	if StringUtils.is_not_blank(markdown):
+		sections.append("markdown:\n" + markdown)
+	return StringUtils.truncate("\n\n".join(sections).strip_edges(), AgentTool.MAX_OUTPUT, AgentTool.TRUNCATED_SUFFIX)
 
 
 ## The dialog the page is blocked on: the answer is a step of its own, so the line says what it takes.

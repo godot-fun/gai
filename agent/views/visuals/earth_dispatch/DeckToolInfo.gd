@@ -110,7 +110,7 @@ func _init(name: String, args: Dictionary[String, Variant]) -> void:
 			elif not mode.is_empty():
 				subject_key = PREFIX + mode
 		BrowserActTool.NAME:
-			var steps: Variant = args.get(BrowserTool.ARG_STEPS)
+			var steps: Variant = args.get(BrowserActTool.ARG_STEPS)
 			if steps is Array and not steps.is_empty():
 				quantity = steps.size()
 				subject_key = PREFIX + "steps"

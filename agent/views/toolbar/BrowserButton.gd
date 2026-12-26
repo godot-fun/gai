@@ -10,9 +10,7 @@ func setup() -> void:
 
 
 func on_toggled(show_browser: bool) -> void:
-	# Restoring a minimized window consumes the click and leaves the toggle on.
-	if show_browser or not WebServer.restore_browser_window():
-		WebServer.set_browser_window_visible(show_browser)
+	WebServer.set_browser_window_visible(show_browser)
 	sync_button()
 	pass
 

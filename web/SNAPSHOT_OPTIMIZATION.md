@@ -13,12 +13,12 @@
 <a id="pipeline"></a>
 ## 1. 当前流水线
 
-[aria.ts](src/services/browser/aria.ts) 和 [browser-session.ts](src/services/browser/browser-session.ts) 的分工：
+[snapshot.ts](src/services/browser/snapshot.ts) 负责采集快照，[aria.ts](src/services/browser/aria.ts) 负责处理可访问性树。
 
 1. `page.locator("body").ariaSnapshot({ mode: "ai", timeout })` —— Playwright 在页面内构建可访问性树、为节点分配 `[ref=e12]` / `[ref=f1e2]`，iframe 内容内联。空快照重试一次（文档可能还在解析）。
 2. `pruneSnapshot` —— 只保留可交互角色（link / button / textbox / checkbox / combobox / option / menuitem* / tab / switch / slider / spinbutton / summary / treeitem 等）和承载它们的结构容器（navigation / main / banner / contentinfo / complementary / form / dialog / region / search / menu / menubar / tablist / toolbar / tree / grid / iframe）；带 `[cursor=pointer]` 标记的节点即使角色是 `paragraph` / `generic` 也保留（页面把点击处理绑在普通 `div`/`p` 上，例如模态框的 Close，见 [已知行为](#notes)）；其余 `heading` / `paragraph` / `text` / `generic` 丢弃并把子孙上提；没有可交互子孙的 landmark 整段丢弃。保留节点自己的 `/url`、`/placeholder` 属性和 `: value`。
 3. `shortenUrls(text, page.url())` —— 同源链接打印成路径（`/url: /next?x=1`），跨域保留主机名。这是手写版 Playwright 1.66 行为（见第 2 节）。原值若是 JSON 引号仍保持引号。
-4. `maskPasswords` —— 对带值的 `textbox` 用 `aria-ref=` 回查 `input[type=password]`，命中把值换成 `••••`（Playwright 会明文打印密码值）。
+4. `maskPasswords` —— 对带值的 `textbox` 用 `aria-ref=` 回查字段类型。密码框和回查失败的字段都把值换成 `••••`。
 5. `truncateSnapshot` —— 24k 字符（`MAX_SNAPSHOT_CHARS`）按行截断并加提示后缀。
 
 `mode=markdown`（Defuddle 抽正文）保留，正文阅读用它；`mode=elements` 只管可操作面。空结果提示：`(page has no interactive elements; use mode=markdown to read its text)`。

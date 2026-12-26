@@ -49,6 +49,8 @@ The three browser endpoints share one Camoufox page for the active agent run ide
 `sessionId`, preserving login state and scroll position while that run is in progress. The page is
 automatically closed when the Agent run ends. The next run starts with a fresh page. Navigation,
 observation, and mutation remain separate operations. `sessionId` is required on every browser request.
+Open the page before observing it or running steps. A missing session returns HTTP 400 with
+`BROWSER_SESSION_NOT_FOUND`.
 
 ### Open
 
@@ -66,7 +68,7 @@ elements, readable text, or an image are needed.
 `POST /browser/observe` reads exactly one representation without changing the page:
 
 ```json
-{ "mode": "elements" }
+{ "sessionId": 123, "mode": "elements" }
 ```
 
 `mode` is `elements`, `markdown`, or `screenshot`. Screenshot mode also requires an absolute
@@ -88,7 +90,7 @@ modal `Close` is the usual one:
 ```
 
 The snapshot walks every frame and open shadow root and keeps only rendered nodes, and prints the
-value a field holds — a **password** value is the one thing swapped out, for `••••`. A link target on
+value a field holds. Passwords and values whose field type can no longer be verified appear as `••••`. A link target on
 the page's own origin is printed as its path (`/url: /login`) and another origin keeps its host, so
 the URL never costs more than it has to. The output is cut at a line boundary once it reaches the tool
 output budget. `[ref=eN]` is a main-frame handle; iframe content uses prefixes such as `[ref=f1e2]`,
@@ -100,7 +102,7 @@ tracked in [SNAPSHOT_OPTIMIZATION.md](SNAPSHOT_OPTIMIZATION.md).
 
 ### Action
 
-`POST /browser/action` mutates the current page for that session and always captures its final visual state:
+`POST /browser/action` runs a batch on the current page and captures its final state when no dialog is open.
 
 ```json
 {
@@ -119,7 +121,13 @@ e.g. `{"action":"drag","ref":"e3","toRef":"e4"}`.
 `upload` targets a file input (including hidden inputs) or its chooser
 button with `files`, a non-empty array of absolute local file paths. Selection can start a transfer
 immediately. Observe the page separately to verify completion. `type` requires `text`, `press` requires `key`, and `select` requires
-`value`. There is no wait step; page settling belongs to the session.
+`value`. The session handles page settling. A click follows a popup opened by its own page.
+When the current tab finishes parsing a new document, the next step can run immediately.
+
+An `alert`, `confirm` or `prompt` blocks the page. The response includes `dialog` with its `type` and
+`message` and leaves the title and screenshot fields empty. Answer with
+`{"action":"dialog","value":"accept"}` or `{"action":"dialog","value":"dismiss"}`.
+For prompts, supply the answer in `text`. If another dialog opens immediately, answer it before continuing.
 
 An action response contains metadata and screenshot fields, but no snapshot. A failed step answers
 with HTTP 200 and `ok: false` so the caller receives its error and screenshot; malformed requests
@@ -128,10 +136,10 @@ use a 4xx response. Observe elements explicitly when new refs are needed.
 All browser endpoints use the common response shape:
 
 ```text
-{ ok, url, title, error, snapshot, markdown, screenshotPath, screenshotError }
+{ ok, url, title, error, snapshot, markdown, dialog, screenshotPath, screenshotError }
 ```
 
-Fields not produced by the selected operation are empty strings.
+`dialog` is `null` when the page accepts input. Unused text fields are empty strings.
 
 `POST /browser/close` closes and forgets one session's page:
 

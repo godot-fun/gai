@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { errorMessage, isBlank, isErrorNamed, isOneOf, parseHttpUrl, requireHttpUrl, sanitizeName, trimOrEmpty } from "../src/utils";
+import { errorMessage, isBlank, isErrorNamed, isOneOf, parseHttpUrl, raceTimeout, requireHttpUrl, sanitizeName, trimOrEmpty } from "../src/utils";
+
+test("raceTimeout returns the result, propagates failures and times out unfinished work", async () => {
+  assert.equal(await raceTimeout(Promise.resolve("ready"), 100), "ready");
+  await assert.rejects(raceTimeout(Promise.reject(new Error("failed")), 100), /failed/);
+  assert.equal(await raceTimeout(new Promise(() => {}), 1), undefined);
+});
 
 test("sanitizeName replaces characters rejected by tool registries", () => {
   assert.equal(sanitizeName("google.drive search/files"), "google_drive_search_files");

@@ -4,6 +4,7 @@ extends BrowserTool
 ## Runs an ordered batch of steps against the current page in this agent session and returns a screenshot.
 
 const NAME := "browser_act"
+const ARG_STEPS := "steps"
 
 const STEP_EXAMPLES := """
 [
@@ -48,5 +49,5 @@ func get_parameters() -> ToolParameters.Parameters:
 func async_execute(session: AgentSession, args: Dictionary[String, Variant], cancel_scope: CancelScope) -> AgentToolResult:
 	var steps: Variant = args.get(ARG_STEPS, [])
 	var response := await WebServer.async_browser_action(session.id, steps, create_screenshot_path(), cancel_scope)
-	return to_result(NAME, response, cancel_scope)
+	return to_result(response, cancel_scope)
 # AgentTool-Interface-Implement-End

@@ -87,15 +87,24 @@ export class BrowserSession {
 
   private async currentPage(): Promise<Page> {
     if (this.page !== null && !this.page.isClosed()) return this.page;
-    const page = await this.openPage();
+    return this.adoptPage(await this.openPage());
+  }
+
+  /** Set up the session's first page, a replacement for a closed page, or a popup. */
+  private async adoptPage(page: Page): Promise<Page> {
     try {
       await installNameHelper(page);
-      this.watchPage(page);
     } catch (error) {
       await browserService.releasePage(page);
       throw error;
     }
     this.page = page;
+    this.pendingDialog = null;
+    // Playwright otherwise discards downloads on shutdown and dismisses dialogs automatically.
+    page.on("download", (download) => void saveDownload(download));
+    page.on("dialog", (dialog) => {
+      if (page === this.page) this.pendingDialog = dialog;
+    });
     return page;
   }
 
@@ -148,19 +157,6 @@ export class BrowserSession {
     };
   }
 
-  /**
-   * Watches for the two events the session answers itself instead of the page. Left alone,
-   * Playwright keeps a download under a GUID name in its temp folder and deletes it when the
-   * browser closes — saving it is the only way the file reaches the user — and it dismisses every
-   * dialog on its own, which answers the page without the agent ever seeing it.
-   */
-  private watchPage(page: Page): void {
-    page.on("download", (download) => void saveDownload(download));
-    page.on("dialog", (dialog) => {
-      this.pendingDialog = dialog;
-    });
-  }
-
   /** The refusal every operation but a dialog answer gets while the page is frozen. */
   private dialogRefusal(): string | null {
     const dialog = this.pendingDialog;
@@ -201,7 +197,7 @@ export class BrowserSession {
         await this.scroll(page, step, timeout);
         return;
       case "dialog":
-        await this.answerDialog(step.value === "accept", step.text ?? "");
+        await this.answerDialog(page, step.value === "accept", step.text ?? "");
         return;
       case "back":
         await page.goBack({ waitUntil: "domcontentloaded", timeout });
@@ -216,12 +212,24 @@ export class BrowserSession {
   }
 
   /** Answers the dialog the page is blocked on; only a prompt has a field for the text. */
-  private async answerDialog(accepted: boolean, text: string): Promise<void> {
+  private async answerDialog(page: Page, accepted: boolean, text: string): Promise<void> {
     const dialog = this.pendingDialog;
     if (dialog === null) throw new Error("no dialog is open");
     if (accepted) await dialog.accept(dialog.type() === "prompt" ? text : undefined);
     else await dialog.dismiss();
+    if (this.pendingDialog !== dialog) return;
     this.pendingDialog = null;
+
+    // Firefox acknowledges the answer before the page resumes. A second dialog can
+    // block the next step or screenshot before the first page script finishes.
+    const next = Promise.withResolvers<Dialog>();
+    page.on("dialog", next.resolve);
+    try {
+      const resumed = page.evaluate(() => true).catch(() => undefined);
+      await raceTimeout(Promise.race([resumed, next.promise]), PAGE_SETTLE_TIMEOUT_MS);
+    } finally {
+      page.off("dialog", next.resolve);
+    }
   }
 
   private async upload(page: Page, step: BrowserStep, timeout: number): Promise<void> {
@@ -258,29 +266,34 @@ export class BrowserSession {
 
   /** Clicks the target and follows a popup (`target=_blank`) the click opened. */
   private async click(page: Page, step: BrowserStep, timeout: number): Promise<void> {
-    // Popups belong to the page that opened them: other sessions share the browser context and open
-    // tabs of their own, so a context-wide page diff would adopt their new tab.
-    let popup: Page | undefined;
-    const arrived = Promise.withResolvers<void>();
-    const onPopup = (opened: Page): void => {
-      popup ??= opened;
-      arrived.resolve();
+    const target = await this.resolveTarget(page, step);
+    const controller = new AbortController();
+    // A full navigation in this tab also settles the click. Keep the grace period
+    // on unchanged pages because a script can open a new window after the click.
+    const destination = Promise.withResolvers<Page | undefined>();
+    const onNavigation = (): void => destination.resolve(undefined);
+    // Firefox can keep the click pending until someone answers the dialog.
+    const onDialog = (): void => {
+      controller.abort();
+      destination.resolve(undefined);
     };
-    page.on("popup", onPopup);
+    let popup: Page | undefined;
+    page.on("popup", destination.resolve);
+    page.on("domcontentloaded", onNavigation);
+    page.on("dialog", onDialog);
     try {
-      await this.withTarget(page, step, (target) => target.click({ timeout }));
-      // The popup event lands after the click returns: at once when a window is already warm,
-      // otherwise once the new window exists. The grace tells a popup click apart from one that
-      // opens nothing.
-      await raceTimeout(arrived.promise, POPUP_EVENT_WAIT_MS);
+      await target.click({ timeout, signal: controller.signal });
+      popup = await raceTimeout(destination.promise, POPUP_EVENT_WAIT_MS);
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
     } finally {
-      page.off("popup", onPopup);
+      page.off("popup", destination.resolve);
+      page.off("domcontentloaded", onNavigation);
+      page.off("dialog", onDialog);
     }
     if (popup === undefined || popup.isClosed()) return;
     await popup.waitForLoadState("domcontentloaded", { timeout: PAGE_SETTLE_TIMEOUT_MS }).catch(() => undefined);
-    await installNameHelper(popup);
-    this.watchPage(popup);
-    this.page = popup;
+    await this.adoptPage(popup);
     await browserService.releasePage(page);
   }
 

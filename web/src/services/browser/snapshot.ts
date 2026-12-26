@@ -35,13 +35,12 @@ export async function takeSnapshot(page: Page, timeout: number): Promise<string>
 async function passwordRefs(page: Page, text: string, timeout: number): Promise<Set<string>> {
   const masked = new Set<string>();
   await Promise.all(secretValueRefs(text).map(async (ref) => {
-    const isPassword = await page
+    const shouldMask = await page
       .locator(`aria-ref=${ref}`)
-      .evaluate((element: Element) => element instanceof HTMLInputElement && element.type === "password", undefined, {
-        timeout,
-      })
-      .catch(() => false);
-    if (isPassword) masked.add(ref);
+      .evaluate((element: Element) => element instanceof HTMLInputElement && element.type === "password", undefined, { timeout })
+      // A field detached since the snapshot could have contained a password.
+      .catch(() => true);
+    if (shouldMask) masked.add(ref);
   }));
   return masked;
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { test } from "node:test";
-import type { BrowserContext, Dialog, Page } from "playwright-core";
+import type { Dialog, Page } from "playwright-core";
 import { BrowserSession, normalizeKey } from "../src/services/browser/browser-session";
 import { BrowserSessionManager } from "../src/services/browser/browser-session-manager";
 import type { BrowserStep } from "../src/services/browser/browser-types";
@@ -25,51 +26,38 @@ interface FakePageOptions {
   popupDelayMs?: number;
   /** Dialog the click opens; `answers` collects what the session answered it. */
   dialog?: { type: string; message?: string; answers?: DialogAnswer[] };
-  onClick?: () => void;
+  onClick?: (signal?: AbortSignal) => void;
   onClose?: () => void | Promise<void>;
 }
 
 /** Minimal stand-in for the agent page; only the calls the session actually makes are implemented. */
 function createFakePage(options: FakePageOptions = {}): Page {
-  const pages: Page[] = [];
-  const popupListeners: Array<(popup: Page) => void> = [];
-  const dialogListeners: Array<(dialog: Dialog) => void> = [];
+  let closed = false;
   let selector = "";
   const matches = (): boolean => options.matched === undefined || options.matched.includes(selector);
   const locator = {
     first: () => locator,
     ariaSnapshot: async () => options.aria ?? "",
     count: async () => (matches() ? 1 : 0),
-    evaluate: async () => options.passwordRefs?.includes(selector) ?? false,
-    click: async () => {
-      options.onClick?.();
-      if (options.dialog !== undefined) {
-        for (const listener of dialogListeners) listener(createFakeDialog(options.dialog));
-      }
+    evaluate: async () => {
+      if (!matches()) throw new Error("element detached");
+      return options.passwordRefs?.includes(selector) ?? false;
+    },
+    click: async ({ signal }: { signal?: AbortSignal }) => {
+      options.onClick?.(signal);
+      if (options.dialog) page.emit("dialog", createFakeDialog(options.dialog));
+      signal?.throwIfAborted();
       const opened = options.popup;
       if (opened === undefined) return;
-      const open = (): void => {
-        pages.push(opened);
-        for (const listener of popupListeners) listener(opened);
-      };
+      const open = () => page.emit("popup", opened);
       if (options.popupDelayMs === undefined) open();
       else setTimeout(open, options.popupDelayMs);
     },
   };
-  const page = {
-    isClosed: () => false,
+  const page = Object.assign(new EventEmitter(), {
+    isClosed: () => closed,
     url: () => options.url ?? "https://example.com/",
     title: async () => "Example",
-    context: () => ({ pages: () => pages }) as unknown as BrowserContext,
-    on: (event: string, listener: (value: never) => void) => {
-      if (event === "popup") popupListeners.push(listener as (popup: Page) => void);
-      if (event === "dialog") dialogListeners.push(listener as (dialog: Dialog) => void);
-    },
-    off: (event: string, listener: (popup: Page) => void) => {
-      if (event !== "popup") return;
-      const index = popupListeners.indexOf(listener);
-      if (index >= 0) popupListeners.splice(index, 1);
-    },
     addInitScript: async () => undefined,
     goto: async () => {
       if (options.goto !== undefined) {
@@ -87,9 +75,11 @@ function createFakePage(options: FakePageOptions = {}): Page {
       selector = value;
       return locator;
     },
-    close: async () => { await options.onClose?.(); },
-  };
-  pages.push(page as unknown as Page);
+    close: async () => {
+      closed = true;
+      await options.onClose?.();
+    },
+  });
   return page as unknown as Page;
 }
 
@@ -183,9 +173,14 @@ test("act waits for a popup whose window opens after the click returns", async (
 
 test("a dialog freezes the page until a step answers it", async () => {
   const answers: DialogAnswer[] = [];
-  const session = new BrowserSession(async () => createFakePage({ dialog: { type: "confirm", message: "Are you sure?", answers } }));
+  let clickSignal: AbortSignal | undefined;
+  const session = new BrowserSession(async () => createFakePage({
+    dialog: { type: "confirm", message: "Are you sure?", answers },
+    onClick: (signal) => { clickSignal = signal; },
+  }));
   const opened = await session.act([step("click", { selector: "#go" })], "C:/cache/shot.webp");
   assert.equal(opened.ok, true);
+  assert.ok(clickSignal?.aborted, "the click must stop waiting as soon as the dialog opens");
   assert.deepEqual(opened.dialog, { type: "confirm", message: "Are you sure?" });
   // A frozen page has no title and cannot be shot, and the dialog is still waiting for an answer.
   assert.equal(opened.title, "");
@@ -203,6 +198,17 @@ test("a dialog freezes the page until a step answers it", async () => {
   assert.equal(answered.ok, true);
   assert.equal(answered.dialog, null);
   assert.deepEqual(answers, [{ accepted: true, text: "" }]);
+});
+
+test("a closed page cannot block its replacement with an old dialog", async () => {
+  const page = createFakePage({ dialog: { type: "alert" } });
+  const session = new BrowserSession(async () => page.isClosed() ? createFakePage() : page);
+  const opened = await session.act([step("click", { ref: "e3" })], "");
+  assert.equal(opened.dialog?.type, "alert");
+  await page.close();
+  const next = await session.open("https://example.com/");
+  assert.ok(next.ok, next.error);
+  assert.equal(next.dialog, null);
 });
 
 test("a prompt takes the step text, in the same batch as the click or a later one", async () => {
@@ -275,7 +281,7 @@ test("session manager gives each session its own session object", () => {
 
 test("session manager reports a missing session instead of creating one", () => {
   const manager = new BrowserSessionManager();
-  assert.throws(() => manager.get(99), /browser session not found/);
+  assert.throws(() => manager.get(99), { status: 400, code: "BROWSER_SESSION_NOT_FOUND", message: /browser_open/ });
 });
 
 test("session manager removes a closed session", async () => {
@@ -360,6 +366,12 @@ test("observe elements never echoes a typed password", async () => {
   const result = await session.observe("elements");
   assert.equal(result.snapshot, ['- main [ref=e1]:', '  - textbox "Email" [ref=e2]: a@b.com', '  - textbox "Password" [ref=e3]: ••••'].join("\n"));
   assert.ok(!result.snapshot.includes("hunter2"));
+});
+
+test("observe masks a filled field if it disappears before its type can be checked", async () => {
+  const page = createFakePage({ aria: '- textbox "Account" [ref=e2]: sensitive', matched: [] });
+  const result = await new BrowserSession(async () => page).observe("elements");
+  assert.equal(result.snapshot, '- textbox "Account" [ref=e2]: ••••');
 });
 
 test("act resolves a ref through the aria-ref selector", async () => {

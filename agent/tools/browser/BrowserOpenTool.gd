@@ -4,6 +4,7 @@ extends BrowserTool
 ## Opens a URL in the current agent session's browser page. Observation is an explicit follow-up operation.
 
 const NAME := "browser_open"
+const ARG_URL := "url"
 
 
 func _init() -> void:
@@ -13,9 +14,7 @@ func _init() -> void:
 
 # AgentTool-Interface-Implement-Start
 func get_parameters() -> ToolParameters.Parameters:
-	var params := ToolParameters.Parameters.new()
-	params.string_prop(ARG_URL, "Absolute http or https URL to open", true)
-	return params
+	return ToolParameters.Parameters.new().string_prop(ARG_URL, "Absolute HTTP or HTTPS URL to open", true)
 
 
 func async_execute(session: AgentSession, args: Dictionary[String, Variant], cancel_scope: CancelScope) -> AgentToolResult:
@@ -23,5 +22,5 @@ func async_execute(session: AgentSession, args: Dictionary[String, Variant], can
 	if not HttpUtils.is_valid_http_url(url):
 		return AgentToolResult.error("error: url must start with http:// or https://")
 	var response := await WebServer.async_browser_open(session.id, url, cancel_scope)
-	return to_result(NAME, response, cancel_scope)
+	return to_result(response, cancel_scope)
 # AgentTool-Interface-Implement-End

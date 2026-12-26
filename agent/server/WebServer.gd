@@ -123,12 +123,6 @@ static func async_focus_browser_window(pid: int) -> void:
 	pass
 
 
-## Brings a minimized browser window back on screen and in front of the app.
-## False when no window is minimized, so the caller keeps its normal toggle.
-static func restore_browser_window() -> bool:
-	return NativeOS.restore_browser_window(server_pid)
-
-
 ## Heavy stop/start cycle. Reserve it for changes the running process cannot pick up (proxy address,
 ## browser mode) and for explicit user restarts.
 static func async_restart() -> int:

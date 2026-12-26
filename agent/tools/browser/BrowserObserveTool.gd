@@ -24,9 +24,7 @@ func _init() -> void:
 
 # AgentTool-Interface-Implement-Start
 func get_parameters() -> ToolParameters.Parameters:
-	var params := ToolParameters.Parameters.new()
-	params.enum_prop(ARG_MODE, OBSERVE_MODES, "View of the page (default elements)", false)
-	return params
+	return ToolParameters.Parameters.new().enum_prop(ARG_MODE, OBSERVE_MODES, "View of the page (default elements)")
 
 
 func async_execute(session: AgentSession, args: Dictionary[String, Variant], cancel_scope: CancelScope) -> AgentToolResult:
@@ -36,7 +34,7 @@ func async_execute(session: AgentSession, args: Dictionary[String, Variant], can
 		return AgentToolResult.error(StringUtils.format("error: mode:[{}] is not supported allowed:[{}]", raw_mode, ", ".join(OBSERVE_MODES)))
 	# Every view also captures the visible page, so UI bubbles always carry a preview.
 	var response := await WebServer.async_browser_observe(session.id, mode, create_screenshot_path(), cancel_scope)
-	return to_result(NAME, response, cancel_scope)
+	return to_result(response, cancel_scope)
 # AgentTool-Interface-Implement-End
 
 

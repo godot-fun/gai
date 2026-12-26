@@ -224,7 +224,7 @@ func toolbar_context_clicks_update_each_setting_once_test() -> void:
 	pass
 
 
-## Restoring a minimized browser resyncs the pressed state without firing a second toggle.
+## sync_button restores the pressed state from WebServer without firing a second toggle.
 func browser_toggle_sync_test() -> void:
 	assert(WebServer.server_pid == 0)
 	var button := BrowserButton.new()

@@ -14,6 +14,17 @@ func browser_action_examples_test() -> void:
 	pass
 
 
+func browser_result_uses_tool_name_test() -> void:
+	var response := BrowserResult.new()
+	response.ok = true
+	response.url = "https://example.com/"
+	for tool: BrowserTool in [BrowserOpenTool.new(), BrowserObserveTool.new(), BrowserActTool.new()]:
+		var result := tool.to_result(response, CancelScope.new())
+		assert(result.details[ChatEntry.DETAIL_TITLE] == tool.name)
+		assert(result.content == response.describe())
+	pass
+
+
 func browser_bad_request_test() -> void:
 	var response := HttpResponse.new()
 	response.code = HTTPClient.RESPONSE_BAD_REQUEST
@@ -51,6 +62,19 @@ func describe_reports_the_screenshot_path_test() -> void:
 	response.screenshotPath = StringUtils.EMPTY
 	response.screenshotError = "target closed"
 	assert(response.describe().contains("screenshot failed: target closed"))
+	pass
+
+
+func long_page_keeps_screenshot_path_test() -> void:
+	var response := BrowserResult.new()
+	response.url = "https://example.com/docs"
+	response.markdown = "x".repeat(AgentTool.MAX_OUTPUT)
+	response.screenshotPath = "C:/cache/docs.webp"
+	var text := response.describe()
+	assert(text.contains("screenshot: C:/cache/docs.webp"))
+	assert(text.contains("markdown:"))
+	assert(text.length() <= AgentTool.MAX_OUTPUT)
+	assert(text.ends_with(AgentTool.TRUNCATED_SUFFIX))
 	pass
 
 

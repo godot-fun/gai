@@ -1,11 +1,14 @@
 // ---------------------------------------------------------------------------------------------------------------------
 // Async
 
-/** Waits for `task` until `timeoutMs`; a task that loses the race is left to finish on its own. */
-export async function raceTimeout(task: Promise<unknown>, timeoutMs: number): Promise<void> {
+/** Returns the task result, or undefined on timeout. The task can still finish on its own. */
+export async function raceTimeout<T>(task: Promise<T>, timeoutMs: number): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await Promise.race([task, new Promise<void>((resolve) => { timer = setTimeout(resolve, timeoutMs); })]);
+    const timeout = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), timeoutMs);
+    });
+    return await Promise.race([task, timeout]);
   } finally {
     clearTimeout(timer);
   }
