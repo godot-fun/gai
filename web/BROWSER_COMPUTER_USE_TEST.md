@@ -835,31 +835,31 @@
 | 46 | 地区与时区 | 通过 | | 3 | markdown 读取：服务端 `Hello!` / `Language: en (English)`；浏览器 `Browser language: en-US`、`Time zone: America/New_York`；本地化数值保留页面格式：`Wednesday, April 15, 2026 at 8:00 AM`、`1,234,567.891`、`€1,234.50` |
 | 47 | 现代下载 | 通过 | | 6 | 点 `Download a CSV made with a Blob` 后 markdown 显示 `Saved report.csv (28 bytes, text/csv)`；shell 核对 `~/Downloads/report.csv` 新增，28 字节，内容 `name,count / apple,3 / banana,5`；点 `my report 2026.txt` 链接后 shell 核对 `~/Downloads/my report 2026.txt` 新增，30 字节（文件名保留空格，非空），内容 `A file whose name has spaces.`（未打开文件，仅 stat/head） |
 | 48 | 多选列表 | 通过 | | 8 | click `option "Option 1"` 后为 `[selected]`；随后 `press Control+ArrowDown`×2 移动焦点（不改变选区），`press Space` 切换；elements 最终 Option 1 与 Option 3 同为 `[selected]`，截图两行同时高亮蓝色，Option 2/4 未选 |
-| 49 | 新窗口 | 通过 | | 12 | 首次点击 `Click Here`（/windows/new, target=_blank）两次后当前页仍为 `/windows`：Firefox 在 `browser.link.open_newwindow=2` 下对 target=_blank 的隐式 noopener 让 Playwright 不触发 `popup`，且 100ms 等待过短。修复后（`dom.targetBlankNoOpener.enabled=false` + `POPUP_EVENT_WAIT_MS=1500`）复测：`browser_act click` 返回 url `/windows/new`、title `New Window`，随后 `browser_observe elements/markdown` 当前页均为 `/windows/new`，截图正文为 `New Window` |
-| 50 | HTML 对话框 | 不支持 | | | 本轮未执行 |
-| 51 | 嵌套框架 | 不支持 | | | 本轮未执行 |
-| 52 | 请求与控制台 | 不支持 | | | 本轮未执行 |
-| 53 | 通知消息 | 不支持 | | | 本轮未执行 |
-| 54 | 指针手势 | 不支持 | | | 本轮未执行 |
-| 55 | 单选按钮 | 不支持 | | | 本轮未执行 |
-| 56 | 只读输入框 | 不支持 | | | 本轮未执行 |
-| 57 | 重定向与返回 | 不支持 | | | 本轮未执行 |
-| 58 | 响应式导航 | 不支持 | | | 本轮未执行 |
-| 59 | 单页路由 | 不支持 | | | 本轮未执行 |
-| 60 | 矢量图表 | 不支持 | | | 本轮未执行 |
-| 61 | 受保护下载 | 不支持 | | | 本轮未执行 |
-| 62 | 插槽文本 | 不支持 | | | 本轮未执行 |
-| 63 | 移动布局 | 不支持 | | | 本轮未执行 |
-| 64 | 失败与重试 | 不支持 | | | 本轮未执行 |
-| 65 | 慢资源 | 不支持 | | | 本轮未执行 |
-| 66 | 表格排序 | 不支持 | | | 本轮未执行 |
-| 67 | 元素重建 | 不支持 | | | 本轮未执行 |
-| 68 | 状态码 | 不支持 | | | 本轮未执行 |
-| 69 | 子目录 | 不支持 | | | 本轮未执行 |
-| 70 | 短时通知 | 不支持 | | | 本轮未执行 |
-| 71 | 双因素登录 | 不支持 | | | 本轮未执行 |
-| 72 | 随机拼写 | 不支持 | | | 本轮未执行 |
-| 73 | 虚拟列表 | 不支持 | | | 本轮未执行 |
-| 74 | 视觉差异 | 不支持 | | | 本轮未执行 |
-| 75 | 富文本编辑器 | 不支持 | | | 本轮未执行 |
-| 76 | 双向通信 | 不支持 | | | 本轮未执行 |
+| 49 | 新窗口 | 通过 | | 12 | 首次点击 `Click Here`（/windows/new, target=_blank）两次后当前页仍为 `/windows`：Firefox 在 `browser.link.open_newwindow=2` 下对 target=_blank 的隐式 noopener 让 Playwright 不触发 `popup`，且 100ms 等待过短。修复后（`dom.targetBlankNoOpener.enabled=false` + `POPUP_EVENT_WAIT_MS=1500`）复测：`browser_act click` 返回 url `/windows/new`、title `New Window`，随后 `browser_observe elements/markdown` 当前页均为 `/windows/new`，截图正文为 `New Window`。本次会话复测通过：`browser_act click` 直接返回 url `/windows/new`、title `New Window`，随后 markdown/elements/`read_image` 截图一致 |
+| 50 | HTML 对话框 | 通过 | | 12 | 点 `Open modal dialog` 后截图：模态框标题 `Modal dialog`、Your name 输入框、Confirm/Cancel，页面提示 `Modal dialog is open`；按 `Escape` 后截图模态框消失、页面提示 `Modal dialog closed with Escape`（中途浏览器服务一度不可用，重新 `browser_open` 后从头完整重做）。再点 `Open non-modal dialog`，在非模态框仍打开时 type 底页 `A field on the page` 为 `GAI`，截图同时显示 Non-modal dialog（Close 按钮）与已填 `GAI` 的底页，页面提示 `Non-modal dialog is open`；点 `Close` 后截图页面提示 `Non-modal dialog closed`，elements 读回 `textbox "A field on the page": GAI` |
+| 51 | 嵌套框架 | 通过 | | 3 | `browser_open /nested_frames` 后 `read_image` 截图：上排从左到右 `LEFT`、`MIDDLE`、`RIGHT`，下排 `BOTTOM` |
+| 52 | 请求与控制台 | 通过 | | 12 | 依次 click `Fetch JSON`、`Request that fails (500)`、`Log to the console`；markdown 先读到 `Fetched JSON: {"fruit":"apple","count":3}`，最终截图结果列表三行：`Fetched JSON: {"fruit":"apple","count":3}`、`Request failed with status 500`、`Logged a message, a warning and an error` |
+| 53 | 通知消息 | 通过 | | 8 | 打开 `/notification_message` 重定向到 `/notification_message_rendered`；初始截图通知 `Action unsuccesful, please try again`；click `Click here` 第 1 次、第 2 次后截图通知均为 `Action unsuccesful, please try again`（三次一致，验收允许连续重复；markdown 不含通知，靠 `read_image` 取证） |
+| 54 | 指针手势 | 不支持 | | 2 | 页面含 Sortable list（"Drag an item up or down"，初始 `Order: First, Second, Third, Fourth`）、Swipe（"Swipe left or right here"，`No swipe yet`）、`Press and hold` 按钮（`Not pressed yet`）及 `/drag_and_drop` 链接；`browser_act` 只有 click/type/press/hover/select/upload/scroll/back/forward/reload，无按下-移动-抬起拖动动作，也无按住/长按动作，`hover` 仅移动指针不按键，无法触发 `pointerdown → pointermove → pointerup`（此失败当时按约定停止；后续 55–76 已在用户要求下继续测试，见对应行） |
+| 55 | 单选按钮 | 通过 | | 6 | 初始截图 colors 选中 Blue、Sports 三项 Football/Tennis/`Hockey (not available)`；click Red 与 Tennis 后 elements 为 `radio "Red" [checked]`、第三个 radio `[checked]`；再 click Green 后 elements `radio "Green" [checked]`、Red 无 checked、第三个 radio 仍 `[checked]`、第四个 `radio [disabled]`；markdown 与截图均为 `Color: green, Sport: tennis` |
+| 56 | 只读输入框 | 通过 | | 6 | 初始 elements 第一框 `textbox: I am editable`（未勾选）；勾选 `Text field is read-only` 后同框变为 `You cannot change me`；取消勾选后恢复 `I am editable`；click + Control+A + type `GAI42` 后 elements 与该框截图均为 `GAI42`，另外两框始终为 `You cannot change me` / `I am disabled`（未改动） |
+| 57 | 重定向与返回 | 通过 | | 4 | 打开 `/redirector`（标题 The Internet），click `here`（href=redirect）后 url 变为 `/status_codes`（标题 The Internet，markdown 为 Status Codes 列表 200/301/404/500）；`browser_act back` 后 url 回到 `/redirector`，markdown 标题为 `### Redirection` |
+| 58 | 响应式导航 | 不支持 | | 4 | 当前视口（约 1280 CSS px）为宽窗分支：截图 `Layout: desktop`，导航直接显示 Home、Products、Pricing、Contact，三张卡片 Fast/Simple/Cheap 三列并排（宽窗留图一张）。页面说明“Make the window narrower than 640 pixels… Tests can resize the window or use a mobile emulation”，但 browser 工具无窗口 resize / 视口尺寸 / 移动端模拟动作，`press Control++` 键盘缩放也无效（截图未变，仍 `Layout: desktop`），无法得到 <640 px 窄窗的菜单按钮与单列卡片，验收要求的两套宽度证据只完成宽窗，故不通过（后续 59–76 已在用户要求下继续测试，见对应行） |
+| 59 | 单页路由 | 通过 | | 11 | `/spa` → click `About`（url `/spa/about`，markdown 视图 `#### About` / `This view was drawn by JavaScript.`）→ click `Contact`（`/spa/contact`，`#### Contact`）→ `back`（`/spa/about`，About 视图）→ `forward`（`/spa/contact`，Contact 视图）。四步的 `Page loaded once; views shown without a reload:` 计数依次为 1、2、3、4，证明未重新加载 |
+| 60 | 矢量图表 | 通过 | | 8 | markdown 含内联 SVG：`#bar-apples`/`#bar-bananas`/`#bar-cherries`、`#toggle-circle fill=#abe082`。click `#bar-apples` 后读图：最左柱高亮橙色，回显 `Selected Apples: 120`，圆形仍为浅绿 `Click me`；再 click `#toggle-circle` 后读图：圆形变红色、标签 `Clicked`，状态 `Circle is red`，两次读图前后对比 |
+| 61 | 受保护下载 | 不支持 | | 4 | `browser_open /download_secure` 后 markdown 与截图均为 `Not authorized`（401），title 为空、elements 无任何交互元素；浏览器原生认证框无法由任何 browser 动作提交（与 07、18 相同），无法在不把凭据写入网址的前提下 `admin/admin` 登录；按验收“认证未通过时下载分支记未测”，未执行下载步骤 |
+| 62 | 插槽文本 | 通过 | | 3 | markdown 与截图显示两个 `<template>` 组件：普通文本为 `Let's have some different text!`；列表为 `Let's have some different text!` + `In a list!`。重复句 `Let's have some different text!` 两处均出现 |
+| 63 | 移动布局 | 通过 | | 21 | 从目录依次进入三个示例，每页同视口刷新前后各读一次图：①menu（`/shifting_content/menu`）刷新前后菜单项顺序均为 Home/About/Contact Us/Portfolio/Gallery，位置仅数像素级差异（缩略图对比未见明显位移）；②image（`/shifting_content/image`）刷新前头像左边缘约 x=208、刷新后约 x=184，图像整体左移约 20px；③list（`/shifting_content/list`）刷新前后内容顺序变化——`Important Information You're Looking For` 由第 5 行变为第 4 行，首行由 `Vel aliquid…` 变为 `Nesciunt autem…` |
+| 64 | 失败与重试 | 通过 | | 8 | 把 Delay 由 1000 改为 `500`、How many attempts fail 由 0 改为 `2`（Error status 保持 `500 Internal Server Error`，`Retry on errors` 原已勾选），elements 读回一致；仅 click `Call the API` 一次，随后 markdown 依次读到 `Failed with 500, retrying in 1 second...`、`1. 500: Attempt 1 failed with 500`、`2. 500: Attempt 2 failed with 500`，等待后为 `Data loaded on attempt 3` 与 `3. 200: Data loaded on attempt 3`，截图确认 |
+| 65 | 慢资源 | 通过 | | 4 | 12:29:34.43 发起 `browser_open /slow`，返回于 12:29:37.54（约 3.1 秒）；12:29:40.91 完成 `browser_observe(markdown)`（首次可观察正文约 6.5 秒）。正文读到标题 `Slow Resources` 与 `a rogue GET request that takes 30 seconds to complete`（30 秒为页面宣称值，非实际耗时），页面全程可正常观察 |
+| 66 | 表格排序 | 通过 | | 7 | 初始截图 Example 1 行为 Smith/Bach/Doe/Conway；click 选择器 `table:first-of-type th:first-child`（First 表 Last Name 表头）后 markdown 与截图确认第一张表行序变为 Bach、Conway、Doe、Smith，首行邮箱 `fbach@yahoo.com`；Example 2 未受影响仍为 Smith/Bach/Doe/Conway |
+| 67 | 元素重建 | 通过 | | 9 | 三次读图（列表在 elements/markdown 中不暴露，靠 `read_image`）：初始 `Item 1/2/3` + `Rebuilt 0 times`；click `Rebuild the list` 后 `Item 1/2/3` + `Rebuilt 1 time`；再点一次后 `Item 1/2/3` + `Rebuilt 2 times`，Timer 始终 off |
+| 68 | 状态码 | 通过 | | 13 | 从 `/status_codes` 依次 click `200` → `/status_codes/200` 正文 `This page returned a 200 status code.` → 点 `here` 链接回列表；click `404` → `/status_codes/404` 正文 `This page returned a 404 status code.` → `back` 回列表；click `500` → `/status_codes/500` 正文 `This page returned a 500 status code.` → 点 `here` 回列表。三段正文均逐次读出 |
+| 69 | 子目录 | 通过 | | 8 | `/subdirectories` click `/subdirectories/one` → `## Subdirectory One`、`You are here: /subdirectories/one`；点面包屑 `/subdirectories` 返回目录后 click `/subdirectories/two` → `## Subdirectory Two`、`You are here: /subdirectories/two` |
+| 70 | 短时通知 | 通过 | | 8 | 把 Time on screen 由 3000 改为 `5000`（elements 读回），click `Show success toast` 一次：该操作返回的截图右上角可见绿色通知 `Saved successfully`（带关闭 ×），页面 `Toasts shown: 1`；等待约 6 秒后 `browser_observe(screenshot)` 截图通知已自行消失，未点关闭、`Toasts shown` 仍为 1 |
+| 71 | 双因素登录 | 通过 | | 8 | 在 `/two_factor` 填 tomsmith / SuperSecretPassword! 点 `Next` → `/two_factor/code`，页面给出 6 位一次性代码（截图读取，此处不复述）；填入 `One-time code` 点 `Verify` → 最终 url `/two_factor/secure`，markdown 为 `## Secure Area` 与 `Welcome! You logged in with a password and a one-time code.` |
+| 72 | 随机拼写 | 通过 | | 7 | 逐字读取第二段三次：首次 `Sometimes you'll see a typo, other times you won't.`；reload #1 与 #2 均为 `Sometimes you'll see a typo, other times you won,t.`（撇号被写成逗号）。三次原文逐次抄录，未自动纠错 |
+| 73 | 虚拟列表 | 通过 | | 39 | 初始 markdown `Rows in the DOM: 1 to 20 of 10000`、截图可见 Item 1–13。`scroll` 动作无法滚动列表盒（selector 试过 main/`[style*=overflow]`/`#list`/`[id*=list]`/`[class*=list]`/ul/div/`div:has(...)` 均无效或只滚页面），改用 click 行 `Item 5` 聚焦滚动盒 + 键盘：PageDown×1 → `7 to 32`，PageDown×5 → `67 to 92`，PageUp → `55 to 80`，ArrowUp×2 → `51 to 75`，ArrowUp → `49 to 73`，再 ArrowUp×2 → `42 to 67`。最终截图列表可见 Item 48–60，其中 `Item 49`、`Item 50`、`Item 51` 三行都在列表中显示（第 50 项及其前后各一项） |
+| 74 | 视觉差异 | 通过 | | 8 | 先读基准页（并向下滚动一屏使订阅卡片完整可见）截图：卡片位于 x≈209-527，`Subscribe` 按钮为深绿色，页面底部 `Changes: none`。再 click 示例列表第 3 个链接 `a[href="/visual_diff?color=red"]`（Baseline 计第 1 个），url 为 `/visual_diff?color=red`，同样滚动后读图：卡片内唯一变化是 `Subscribe` 按钮由深绿变红，底部 `Changes: color red`；头像、标题、说明文字、Email 输入框与卡片位置不变 |
+| 75 | 富文本编辑器 | 通过 | | 17 | 初始 markdown 与截图均为 `Your content goes here.`。click `iframe` 聚焦编辑区（`type` 带 ref/selector 无法穿透 iframe，改逐键 `press`），Control+A 后逐键输入 h e l l o、Space、i f r a m e，截图显示 `hello iframe`；click `h3` 移出焦点后重新读图，编辑区仍只显示 `hello iframe`（`browser_observe(markdown)` 仍返回初始 HTML 原文，属提取方式差异，按截图取证） |
+| 76 | 双向通信 | 通过 | | 10 | 初始 `Connect` 可用、`Disconnect`/`Message`/`Send` 禁用；click `Connect` 后 elements 反转（Connect 禁用）且 markdown 显示 `Connected`；type `gai-42` 并 click `Send`，markdown 出现 `gai-42` 与 `Echo: gai-42`；click `Disconnect`（主动断开）后 markdown 显示 `Disconnected (code 1000: Closed by the page)`，非空闲超时 |
