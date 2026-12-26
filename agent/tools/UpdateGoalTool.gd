@@ -11,7 +11,7 @@ func _init() -> void:
 	name = NAME
 	description = """
 		Update the persistent-mode goal. The run keeps going until this is called.
-		Set status to complete only when the original request is actually done and verified against the current files, command output, and results. Do not mark complete just because you are stopping.
+		Set status to complete only when the latest user request is actually done and verified against the current files, command output, and results. Do not mark complete just because you are stopping.
 		Set status to blocked only when the same blocker needs the user and you cannot make progress yourself. Do not use blocked because the work is hard, slow, uncertain, or would benefit from clarification.
 	"""
 	pass
