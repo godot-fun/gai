@@ -40,7 +40,6 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 	{
 		"title": "Space",
 		"effects": [
-			{"type": VisualControl.Type.PARTICLE_ASSEMBLY_ART, "label": "Particle Assembly Art"},
 			{"type": VisualControl.Type.NEURAL_AURORA, "label": "Neural Aurora"},
 			{"type": VisualControl.Type.SEMANTIC_BLACK_HOLE, "label": "Semantic Black Hole"},
 			{"type": VisualControl.Type.EVENT_HORIZON, "label": "Event Horizon"},
@@ -54,6 +53,7 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 	{
 		"title": "Geometry",
 		"effects": [
+			{"type": VisualControl.Type.PARTICLE_ASSEMBLY_ART, "label": "Particle Assembly Art"},
 			{"type": VisualControl.Type.BLACK_RUBIKS_CUBE, "label": "Black Rubik's Cube"},
 			{"type": VisualControl.Type.GEOMETRIC_GENESIS, "label": "Geometric Genesis"},
 			{"type": VisualControl.Type.CHROME_BLOB, "label": "Chrome Blob"},
@@ -64,10 +64,20 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 		"title": "Styles",
 		"effects": [
 			{"type": VisualControl.Type.INK_LANDSCAPE, "label": "Ink Landscape"},
-			{"type": VisualControl.Type.PIXEL_CITY, "label": "Pixel City"},
 			{"type": VisualControl.Type.HOLO_FOIL, "label": "Holo Foil"},
-			{"type": VisualControl.Type.AURORA_FJORD, "label": "Aurora Fjord"},
 			{"type": VisualControl.Type.SERVAL_LIFE_COAT, "label": "Gilded Silk"},
+		],
+	},
+	{
+		"title": "Nature",
+		"effects": [
+			{"type": VisualControl.Type.AURORA_FJORD, "label": "Aurora Fjord"},
+		],
+	},
+	{
+		"title": "Pixel",
+		"effects": [
+			{"type": VisualControl.Type.PIXEL_CITY, "label": "Pixel City"},
 			{"type": VisualControl.Type.VERTICAL_LINE_GLYPH_DITHER, "label": "Vertical-Line Glyph Dither"},
 		],
 	},
