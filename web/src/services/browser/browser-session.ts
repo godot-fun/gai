@@ -1,5 +1,7 @@
-import { stat } from "node:fs/promises";
-import type { Locator, Page } from "playwright-core";
+import { mkdir, stat } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import type { Download, Locator, Page } from "playwright-core";
 import { NAVIGATION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "../../config";
 import { errorMessage, isBlank, isErrorNamed, raceTimeout, requireHttpUrl, trimOrEmpty } from "../../utils";
 import { browserService, PAGE_SETTLE_TIMEOUT_MS } from "./browser-service";
@@ -126,6 +128,9 @@ export class BrowserSession {
     const page = await this.openPage();
     try {
       await installNameHelper(page);
+      // Left alone, Playwright keeps a download under a GUID name in its temp folder and deletes it
+      // when the browser closes; saving it is the only way the file reaches the user.
+      page.on("download", (download) => void saveDownload(download));
     } catch (error) {
       await browserService.releasePage(page);
       throw error;
@@ -351,6 +356,18 @@ export class BrowserSession {
 
 /** Page-side shim required by esbuild's `keepNames` transform. */
 const NAME_HELPER = "globalThis.__name = globalThis.__name || ((target) => target)";
+
+/** Saves one download into the OS Downloads folder under the name the site suggested. */
+async function saveDownload(download: Download): Promise<void> {
+  try {
+    const dir = path.join(os.homedir(), "Downloads");
+    const name = path.basename(download.suggestedFilename()) || "download";
+    await mkdir(dir, { recursive: true });
+    await download.saveAs(path.join(dir, name));
+  } catch (error) {
+    console.error("Download save failed", error);
+  }
+}
 
 /** Installs the shim in the current document and future navigations. */
 async function installNameHelper(page: Page): Promise<void> {

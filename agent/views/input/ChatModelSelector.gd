@@ -6,7 +6,6 @@ extends RefCounted
 
 var model_button: MenuButton
 var reasoning_effort_button: MenuButton
-var expanded: bool = false
 
 
 func setup(parent: Control) -> void:
@@ -129,9 +128,8 @@ func apply_button_theme(button: MenuButton) -> void:
 
 
 func layout(is_expanded: bool) -> void:
-	expanded = is_expanded
-	model_button.visible = expanded
-	reasoning_effort_button.visible = expanded
+	model_button.visible = is_expanded
+	reasoning_effort_button.visible = is_expanded
 	pass
 
 
