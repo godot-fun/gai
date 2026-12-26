@@ -1,7 +1,7 @@
 ﻿class_name ToolbarSky
 extends ColorRect
 
-## The shader handles the resting landscape. Animate only one hover, flight path and
+## The shader handles the resting landscape. Animate only one hover, glint and
 ## click wave for the whole row, stopping CPU updates when they settle.
 
 const SKY := preload("res://agent/views/toolbar/toolbar_sky.gdshader")
@@ -39,8 +39,8 @@ func setup(row: HBoxContainer, gap: Control) -> void:
 	paint.shader = SKY
 	material = paint
 	spacer = gap
-	spacer.gui_input.connect(on_flight_input)
-	spacer.mouse_exited.connect(release_plane)
+	spacer.gui_input.connect(on_sky_input)
+	spacer.mouse_exited.connect(release_glint)
 	spacer.item_rect_changed.connect(update_geometry)
 	row.item_rect_changed.connect(update_geometry)
 	for button: Button in row.find_children("*", "Button"):
@@ -85,7 +85,7 @@ func send_pulse(button: Button) -> void:
 	pass
 
 
-func on_flight_input(event: InputEvent) -> void:
+func on_sky_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and spacer.size.x > spacer.size.y:
 		var offset := (event as InputEventMouseMotion).position / spacer.size - Vector2(0.5, 0.5)
 		target = Vector3(2.0 * offset.x, -2.0 * offset.y, 1.0)
@@ -93,7 +93,7 @@ func on_flight_input(event: InputEvent) -> void:
 	pass
 
 
-func release_plane() -> void:
+func release_glint() -> void:
 	target = Vector3.ZERO
 	set_process(true)
 	pass

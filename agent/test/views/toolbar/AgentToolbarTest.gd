@@ -169,7 +169,7 @@ func move_to(control: Control, offset: Vector2 = Vector2.ZERO) -> void:
 	pass
 
 
-## Crossing the open gap steers the plane, never a button. After the crossing and the
+## Crossing the open gap guides the glint, never a button. After the crossing and the
 ## press wave, the shader keeps its quiet motion without a per-frame script callback.
 func toolbar_sky_tracks_pointer_then_rests_test() -> void:
 	await build_toolbar()
@@ -180,6 +180,7 @@ func toolbar_sky_tracks_pointer_then_rests_test() -> void:
 	assert(sky.is_processing())
 	sky._process(0.08)
 	assert(sky.steering.x > 0.0 and sky.steering.y > 0.0)
+	assert(sky.paint.get_shader_parameter("steering") == sky.steering)
 	move_to(toolbar.search_button)
 	sky._process(2.0)
 	assert(sky.steering == Vector3.ZERO and not sky.is_processing())

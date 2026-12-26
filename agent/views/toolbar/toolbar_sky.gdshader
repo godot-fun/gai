@@ -12,95 +12,59 @@ uniform vec2 hover;
 uniform vec2 pulse = vec2(0.0, 1.0);
 uniform vec3 steering;
 
-float stroke(float d, float px) {
-	return 1.0 - smoothstep(0.0, px, abs(d));
+// The light slides on a world-space curve. Only the stretch under the
+// pointer bends, so moving the mouse never translates the whole sky.
+float ribbon_height(float x, float cycle) {
+	return 0.096 * sin(1.56 * x - cycle * 9.0) + 0.041 * sin(2.3 * x + cycle * 13.0);
 }
 
-float edge(vec2 p, vec2 a, vec2 b) {
-	vec2 v = normalize(b - a);
-	return dot(p - a, vec2(-v.y, v.x));
-}
-
-// The folded glider and the last point of its wake share the same moving origin.
-vec3 glider(vec3 sky, vec2 p, float px, vec3 tint) {
-	vec2 tip = vec2(0.23, 0.145);
-	vec2 upper = vec2(-0.24, 0.025);
-	vec2 crease = vec2(-0.067, -0.046);
-	vec2 tail = vec2(-0.057, -0.16);
-	vec2 lower = vec2(0.063, -0.142);
-	float wing = max(edge(p, upper, tip), max(edge(p, tip, crease), edge(p, crease, upper)));
-	float fold = max(edge(p, crease, tip), max(edge(p, tip, tail), edge(p, tail, crease)));
-	float fin = max(edge(p, crease, tip), max(edge(p, tip, lower), edge(p, lower, crease)));
-	float body = min(wing, min(fold, fin));
-	vec3 silk = night ? mix(tint, vec3(1.0), 0.93) : tint * 0.49;
-	vec3 paper = mix(tint * 0.32, mix(silk, tint, 0.68), 1.0 - smoothstep(-px, px, fin));
-	paper = mix(paper, silk, 1.0 - smoothstep(-px, px, wing));
-	sky = mix(sky, tint, 0.18 * exp(-length(p) * 10.0));
-	return mix(sky, paper, 1.0 - smoothstep(-px, px, body));
-}
-
-// The sky is in button-row heights. Increasing the gap reveals more landscape
-// without stretching the wings, mountain slopes or individual points of light.
+// Scale the panorama by row height so resizing reveals more of the horizon.
 vec3 panorama(vec3 base, vec2 p, float span, float px, vec3 tint, vec3 gold) {
-	float t = TIME;
-	float drift = sin(0.49 * t);
-	// A narrow slot has room for the glider and its wake. Bring in the rest of
-	// the landscape only when it can fade naturally into the toolbar.
+	float cycle = TAU * (TIME / 180.0);
+	float drift = sin(14.0 * cycle);
 	float detail = smoothstep(1.15, 3.6, span);
-	float plane_x = min(0.095 * span, 1.32) * (0.65 + 0.76 * sin(t * 0.32));
-	float plane_y = mix(0.01, 0.12, detail) + 0.034 * drift + 0.024 * sin(1.24 * t);
-	// Leave a margin at the ends of a narrow opening so the nose never meets a control.
-	plane_x *= 1.0 - 0.86 * steering.z;
-	plane_x += steering.x * clamp((span - 1.35) * 0.32, 0.0, 3.8);
-	plane_y = min(0.275, plane_y + 0.114 * steering.y + 0.042 * steering.z + 0.048 * sin(PI * pulse.y));
-	vec2 q = p - vec2(plane_x, plane_y);
+	float glint_x = min(0.088 * span, 1.56) * (0.32 + 0.86 * sin(cycle * 8.0));
+	glint_x *= 1.0 - 0.86 * steering.z;
+	glint_x += steering.x * clamp((span - 1.35) * 0.32, 0.0, 3.8);
+	float lift = 0.115 * steering.y + 0.045 * steering.z + 0.048 * sin(PI * pulse.y);
+	float dx = p.x - glint_x;
+	float bend = exp(-dx * dx * 0.65);
+	float path = (0.127 + 0.83 * ribbon_height(p.x, cycle)) * detail;
+	// Keep the star clear of the peaks and the top edge, even during a click.
+	path += lift * bend * (lift > 0.0 ? 1.0 - smoothstep(0.09, 0.27, path) : smoothstep(-0.02, 0.09, path));
+	vec2 q = vec2(dx, p.y - path);
 	float glow = exp(-1.9 * length(q * vec2(0.42, 1.0)));
 	float haze = exp(-3.8 * abs(p.y + 0.16));
 	vec3 pale = mix(tint, vec3(1.0), 0.65);
 	vec3 c = mix(base, tint, 0.12 * haze + 0.078 * glow);
 	c = mix(c, night ? pale : vec3(1.0), 0.23 * haze + 0.18 * glow);
 
-	// Two banks of translucent ink with a broken gilt edge.
-	for (int i = 0; i < 2; i++) {
-		float k = float(i);
-		float x = p.x + 1.3 * k + 0.28 * sin(p.x * 1.37 - k);
-		float y = -0.245 - 0.095 * k + 0.095 * sin(2.5 * x - 1.5) + 0.036 * sin(6.7 * x + 1.1);
-		y += 0.017 * sin(14.4 * x) + 0.009 * sin(32.3 * x + 1.3);
-		y += (0.06 - 0.04 * k) * sin(1.15 * x - 0.83);
-		float d = p.y - y;
-		float light = 0.5 + 0.5 * sin(3.1 * x - 0.58 * t);
-		vec3 slope = mix(base, tint, (0.32 - 0.08 * k) * exp(4.3 * min(d, 0.0)));
-		c = mix(c, slope, 1.0 - smoothstep(-px, px, d));
-		c = mix(c, mix(tint, gold, light), stroke(d, px) * (0.20 + 0.36 * light));
+	float dust = sky_dust(p, cycle, px);
+	c = mix(c, night ? pale : tint, dust * (night ? 0.84 : 0.32));
+
+	// A low veil of light travels between the sky and the distant peaks.
+	float veil = p.y + 0.09 - 0.048 * sin(2.2 * p.x - cycle * 7.0);
+	float shaft = 0.5 + 0.5 * cos(p.x * 2.1 - p.y * 3.2 - cycle * 6.0);
+	c = mix(c, night ? pale : vec3(1.0), exp(-abs(veil) * 9.0) * (0.08 + 0.22 * shaft));
+	float arc = p.y - 0.10 - 0.14 * sin(1.15 * p.x - 0.5 + 0.14 * drift + 0.34 * sin(p.x * 0.94));
+	float shimmer = pow(0.5 + 0.5 * cos(1.64 * p.x - 16.0 * cycle), 5.0);
+	c = mix(c, tint, (0.25 + 0.35 * shimmer) * sky_stroke(arc, px));
+	c = mix(c, tint, 0.14 * exp(-abs(arc) * 18.0));
+
+	if (p.y < 0.12) {
+		for (int i = 0; i < 3; i++) {
+			float k = float(i);
+			float x = p.x * (1.20 - 0.16 * k) + 1.3 * k + 0.26 * sin(p.x * 1.37 - k);
+			float y = -0.177 - 0.105 * k + mountain_profile(x) * (0.72 + 0.15 * k);
+			y += 0.046 * sin(1.15 * x - 0.83);
+			float sun = 0.5 + 0.5 * sin(3.1 * x - 11.0 * cycle);
+			c = sky_ridge(c, base, tint, p.y - y, 1.0 - 0.5 * k, sun, px);
+		}
 	}
-
-	vec2 cell = p * vec2(4.8, 5.2);
-	float seed = hash(floor(cell));
-	vec2 dot_pos = fract(cell) - 0.16 - 0.68 * vec2(seed, hash(floor(cell) + 3.0));
-	float dust = stroke(length(dot_pos), px * 5.4) * smoothstep(0.55, 1.0, seed);
-	c = mix(c, night ? pale : tint, dust * (0.62 + 0.28 * sin(1.52 * t + seed * TAU)));
-
-	float x = q.x + 0.09;
-	float wind = 1.64 * x - 0.55 * t;
-	float path = 0.105 * sin(1.80 * x) + 0.056 * (sin(wind) - sin(-0.55 * t));
-	float wake = q.y + 0.033 - path;
-	float tail = (1.0 - smoothstep(-0.04, 0.025, x)) * exp((0.19 - 0.09 * steering.z) * min(x, 0.0));
-	float arc = p.y - 0.07 - 0.135 * sin(1.15 * p.x - 0.5 + 0.14 * drift + 0.34 * sin(p.x * 0.94));
-	float shimmer = pow(0.5 + 0.5 * cos(wind), 5.0);
-	c = mix(c, tint, (0.24 + 0.33 * shimmer) * stroke(arc, px));
-	c = mix(c, tint, 0.16 * exp(-abs(arc) * 18.0));
 	c = mix(base, c, 0.08 + 0.92 * detail);
-	c = mix(c, gold, tail * (0.78 * stroke(wake, px) + 0.19 * exp(-abs(wake) * 23.0)));
-	vec2 spark = vec2(p.x - min(0.25 * span, 2.36) * sin(0.42 * t + 1.9), arc);
-	float glint = detail * smoothstep(0.30, 0.72, abs(spark.x - q.x));
-	c = mix(c, gold, glint * 0.34 * exp(-length(spark) * 17.0));
-	c = mix(c, night ? vec3(1.0, 0.97, 0.84) : gold, glint * star(spark, 0.091 + 0.017 * drift));
-	float bank = 0.11 * sin(0.83 * t) - 0.29 * steering.y;
-	q = mat2(vec2(cos(bank), sin(bank)), vec2(-sin(bank), cos(bank))) * q;
-	if (abs(q.x) < 0.48 && abs(q.y) < 0.39) {
-		c = glider(c, q, px, tint);
-	}
-	return c;
+	float tail = exp(-abs(dx) * (dx < 0.0 ? 0.24 - 0.09 * steering.z : 0.84));
+	c = mix(c, gold, tail * (0.78 * sky_stroke(q.y, px) + 0.19 * exp(-abs(q.y) * 23.0)));
+	return trail_glint(c, q, 0.162 + 0.016 * drift + 0.028 * steering.z);
 }
 
 void fragment() {
@@ -109,7 +73,7 @@ void fragment() {
 	vec2 pos = size * UV;
 	float bottom = size.y - pos.y;
 	vec3 tint = mix(accent.rgb, mineral.rgb, 0.56);
-	vec3 gold = night ? vec3(1.0, 0.83, 0.52) : vec3(0.81, 0.42, 0.12);
+	vec3 gold = sky_gold();
 	float wash = exp(-pos.x * px * 0.45);
 	vec3 c = mix(surface.rgb, tint, 0.022 + 0.080 * wash + 0.028 * UV.y * UV.y);
 

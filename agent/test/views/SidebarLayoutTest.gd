@@ -558,6 +558,7 @@ func wind_keeps_to_the_gutter_when_titles_fill_the_list_test() -> void:
 	var original_width := row.title_button.size.x
 	var sky_width := trail.size.x
 	assert(trail.mouse_filter == Control.MOUSE_FILTER_IGNORE and trail.material == paint)
+	assert(trail.position.x == 0.0)
 	assert(is_equal_approx(paint.get_shader_parameter("list_height"), sidebar.session_list.size.y))
 	for id in range(3, 24):
 		add_chat(id, row.title_button.text)
@@ -567,13 +568,15 @@ func wind_keeps_to_the_gutter_when_titles_fill_the_list_test() -> void:
 	sidebar._process(AgentSessionSidebar.WIND_STARTS[0] + 3.0)
 	assert(trail.visible and trail.size.x < sky_width and row.title_button.size.x == original_width)
 	assert(is_equal_approx(paint.get_shader_parameter("list_height"), scroll.size.y))
-	assert(is_equal_approx(paint.get_shader_parameter("gutter"), float(Margin.ma_3)))
+	assert(is_equal_approx(paint.get_shader_parameter("gutter"), float(Margin.ma_2)))
+	assert(sidebar.landscape_material.get_shader_parameter("gutter") == paint.get_shader_parameter("gutter"))
 	for width in [AgentLayout.sidebar_min_width, AgentLayout.sidebar_default_width * 2]:
 		sidebar.size.x = width
 		await settle()
-		var right := row.title_button.get_global_rect().end.x - row.title_button.get_theme_stylebox("normal").get_margin(SIDE_RIGHT)
+		var text_left := row.title_button.get_global_rect().position.x + row.title_button.get_theme_stylebox("normal").get_margin(SIDE_LEFT)
 		var bounds := trail.get_global_rect()
-		assert(bounds.position.x >= right and bounds.end == scroll.get_global_rect().end)
+		assert(bounds.position == scroll.get_global_rect().position)
+		assert(bounds.size.x == 2.0 * Margin.ma_2 and bounds.end.x + Margin.ma_1 <= text_left)
 		assert(paint.get_shader_parameter("rect_size") == bounds.size)
 		scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value)
 		await settle()

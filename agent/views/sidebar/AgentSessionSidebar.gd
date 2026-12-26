@@ -309,12 +309,14 @@ func update_landscape() -> void:
 	landscape_material.set_shader_parameter("list_end", list_end)
 	landscape_material.set_shader_parameter("span", span)
 
-	# A full list leaves just the outer gutter and the title's own padding.
-	# Only extend the wind over the mountains when there is sky below the last row.
-	var width := 2.0 * Margin.ma_3
+	# Leave a quiet strip before the first glyph. Only empty sky allows a wider turn.
+	var light_inset := float(Margin.ma_2)
+	landscape_material.set_shader_parameter("gutter", light_inset)
+	wind_material.set_shader_parameter("gutter", light_inset)
+	var width := 2.0 * light_inset
 	if list_end < landscape.size.y:
 		width += ceilf(span * 0.26)
-	wind_trail.position = Vector2(landscape.size.x - width, list_top)
+	wind_trail.position = Vector2(0.0, list_top)
 	wind_trail.size = Vector2(width, maxf(0.0, landscape.size.y - list_top))
 	wind_material.set_shader_parameter("rect_size", wind_trail.size)
 	wind_material.set_shader_parameter("list_height", list_end - list_top)
@@ -330,7 +332,6 @@ func apply_theme() -> void:
 	var accent := SessionSidebarTheme.accent()
 	var mineral := SessionSidebarTheme.mineral()
 	landscape_material.set_shader_parameter("surface", surface)
-	wind_material.set_shader_parameter("gutter", float(Margin.ma_3))
 	selection_material.set_shader_parameter("surface", surface)
 	for paint: ShaderMaterial in [landscape_material, wind_material, rule_material, scroll_material,
 			selection_material, hover_material, flow_material]:

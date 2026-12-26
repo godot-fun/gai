@@ -21,7 +21,7 @@ void fragment() {
 	float gust = descending_wind(run);
 	// Turn toward the sun or moon only over empty sky.
 	float clear = smoothstep(0.0, 0.15 * span, y - list_height);
-	float inset = (1.0 - UV.x) * rect_size.x / gutter;
+	float inset = UV.x * rect_size.x / gutter;
 	float turn = clamp((0.91 - height) / 0.36, 0.0, 1.0);
 	float x = inset - (rect_size.x / gutter - 2.0) * turn * turn * turn * clear;
 
@@ -31,7 +31,7 @@ void fragment() {
 	float other = 1.18 + 0.50 * sin(twist + 1.76);
 	float d = abs(x - fold);
 	float tip = gust * gust;
-	float width = 0.051 + 0.089 * tip + 0.64 / gutter;
+	float width = 0.065 + 0.10 * tip + 0.78 / gutter;
 	float rim = 1.0 - smoothstep(0.0, width, d);
 	float silk = 1.0 - smoothstep(0.0, 0.74 * width, abs(x - other));
 	float mask = smoothstep(0.4, 0.69, inset) * (1.0 - smoothstep(1.54, 1.79, x));
@@ -41,7 +41,7 @@ void fragment() {
 	vec3 ink = mix(mineral.rgb, accent.rgb, 0.55);
 	vec3 gold = night ? vec3(1.0, 0.91, 0.67) : vec3(0.78, 0.37, 0.10);
 	float veil = exp(-d * 2.14);
-	vec3 color = mix(ink, gold, 0.87 * rim);
-	float strength = 0.24 * veil + 0.17 * silk + 0.29 * gust * rim;
+	vec3 color = mix(ink, gold, 0.76 * rim);
+	float strength = 0.20 * veil + 0.14 * silk + 0.21 * gust * rim;
 	COLOR = vec4(color, mask * tip * strength);
 }

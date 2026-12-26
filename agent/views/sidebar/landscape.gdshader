@@ -8,6 +8,7 @@ uniform vec4 mineral : source_color;
 uniform float list_top;
 uniform float list_end;
 uniform float span = 1.0;
+uniform float gutter = 1.0;
 uniform float travel : hint_range(0.0, 1.0) = 0.0;
 
 #include "res://agent/views/sidebar/sky_math.gdshaderinc"
@@ -147,10 +148,10 @@ vec3 landscape(vec2 p, float px, float clear, out vec4 silhouettes) {
 	c = mix(c, pale, haze * haze * 0.82);
 	c = mix(c, night ? light : gold, (night ? 0.08 : 0.35) * exp(-dist * 5.0));
 	c += light * (night ? 0.10 : 0.27) * exp(-abs(dist - radius) * 18.0);
-	// The mist follows the breeze down the right bank, then across the water.
+	// The mist follows the breeze down the left bank, then across the water.
 	float room = mix(0.55 * smoothstep(0.28, 0.76, p.x), 1.0, clear);
-	float valley = wind_at(2.94 + 0.84 * (1.0 - clamp(p.x, 0.0, 1.0))) * room;
-	vec2 air = (p - source) * vec2(3.5, 2.8) + vec2(0.22, -0.047) * valley;
+	float valley = wind_at(2.94 + 0.84 * clamp(p.x, 0.0, 1.0)) * room;
+	vec2 air = (p - source) * vec2(3.5, 2.8) + vec2(-0.22, -0.047) * valley;
 	float wind = sky_wind(air) * (0.86 + 0.34 * clear + 0.28 * valley);
 	if (night) {
 		c += mix(tint, light, 0.28) * wind * 0.33;
@@ -185,7 +186,7 @@ vec3 landscape(vec2 p, float px, float clear, out vec4 silhouettes) {
 		// Keep the fine grain stationary. Move only the reflected contours and their light.
 		float grain = mix(ripple, stripe, 0.6);
 		// A soft front moves diagonally from the far bank toward the viewer.
-		ripples = wind_at(3.45 + depth * 5.2 + 0.47 * (1.0 - clamp(p.x, 0.0, 1.0)));
+		ripples = wind_at(3.45 + depth * 5.2 + 0.47 * clamp(p.x, 0.0, 1.0));
 		ripples *= mix(0.28 * smoothstep(0.35, 0.76, p.x), 1.0, clear);
 		float wave = smoothstep(0.0, 0.035, depth) * swell(p) * (1.0 + mix(0.64, 0.94, clear) * ripples);
 		value = clamp(grain + wave * 0.26, 0.0, 1.0);
@@ -268,7 +269,7 @@ vec3 landscape(vec2 p, float px, float clear, out vec4 silhouettes) {
 			float stern = swell(center - vec2(0.026, 0.0));
 			float bow = swell(center + vec2(0.026, 0.0));
 			center.y += (bow + stern) * 0.0015;
-			float gust = wind_at(3.65 + 0.40 * (1.0 - center.x)) * mix(0.23, 1.0, clear);
+			float gust = wind_at(3.65 + 0.40 * center.x) * mix(0.23, 1.0, clear);
 			float tilt = (bow - stern) * 0.028 - 0.078 * gust;
 			// The sail catches the reflection as a whole, independent of each small ripple.
 			float beam = 1.0 - smoothstep(0.0, 0.13, abs(center.x - source.x));
@@ -279,20 +280,19 @@ vec3 landscape(vec2 p, float px, float clear, out vec4 silhouettes) {
 	return c;
 }
 
-// One soft ribbon rises along the right edge. Its light is spread over a long
-// section of the curve so no isolated spark competes with the text.
+// Measure X in left gutters so resizing cannot push the ribbon into a title.
 vec3 edge_light(vec3 color, vec2 p, float gust) {
 	float bend = sin(6.1 * p.y - 12.0 * phase + 0.84 * gust);
 	float curl = sin(9.3 * p.y - 18.0 * phase + 0.55 * bend + 1.0);
-	float d = p.x - (0.071 + 0.041 * bend - 0.012 * curl + 0.012 * gust);
+	float d = p.x - (0.92 + 0.52 * bend - 0.15 * curl + 0.15 * gust);
 	float sheen = 0.5 + 0.5 * sin(7.3 * p.y - 15.0 * phase + 0.5 * curl - 1.1);
-	float width = mix(0.016, 0.005, sheen) + 0.6 / span;
+	float width = mix(0.24, 0.09, sheen) + 0.75 / gutter;
 	float rim = exp(-abs(d) / width);
-	float veil = exp(-abs(d + 0.032 * curl) * 24.0);
+	float veil = exp(-abs(d + 0.40 * curl) * 1.85);
 	vec3 tint = mix(mineral.rgb, accent.rgb, 0.42);
 	vec3 light = night ? vec3(1.0, 0.91, 0.70) : vec3(0.94, 0.51, 0.18);
-	color = mix(color, tint, (0.12 + 0.14 * sheen + 0.046 * gust) * veil);
-	return mix(color, light, (0.062 + 0.135 * sheen) * rim);
+	color = mix(color, tint, (0.105 + 0.12 * sheen + 0.04 * gust) * veil);
+	return mix(color, light, (0.048 + 0.10 * sheen) * rim);
 }
 
 void fragment() {
@@ -305,14 +305,11 @@ void fragment() {
 	float run = wind_progress(list_y, rect_size.y - list_top, span);
 	float upper = upper_list_weight(run);
 	float band = smoothstep(0.0, 0.18 * span, list_y) * smoothstep(0.55, 0.95, p.y);
-	// Broad shifts in the mist at the far edge leave the title column still.
-	float drift = sin(3.6 * p.y + 2.8 * UV.x - 13.0 * phase);
-	float bank = sin(7.2 * p.y - 4.2 * UV.x + 0.8 * drift + 9.0 * phase);
-	float mist = smoothstep(0.54, 1.0, UV.x) * (0.025 + 0.14 * smoothstep(-1.18, 1.38, drift + 0.60 * bank));
-	color = mix(color, mineral.rgb, mist * (1.0 - 0.40 * upper * band));
-	float margin = smoothstep(0.68, 0.84, UV.x) * band * edge_light_opacity * (1.0 - 0.56 * upper);
+	// Fade the moving light before the first glyph.
+	float inset = point.x / gutter;
+	float margin = (1.0 - smoothstep(1.25, 2.0, inset)) * band * edge_light_opacity * (1.0 - 0.56 * upper);
 	if (margin > 0.0) {
-		vec2 side = vec2((rect_size.x - point.x) / span, p.y);
+		vec2 side = vec2(inset, p.y);
 		color = mix(color, edge_light(color, side, descending_wind(run)), margin);
 	}
 	if (p.y < 1.0) {
