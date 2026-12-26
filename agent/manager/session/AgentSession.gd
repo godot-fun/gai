@@ -29,6 +29,11 @@ func _init(_id: int = -1) -> void:
 	pass
 
 
+## Persistent mode is stored as the goal reasoning effort.
+func is_goal_mode() -> bool:
+	return reasoning_effort == ModelSetting.REASONING_EFFORT_GOAL
+
+
 # ---------------------------------------------------------------------------
 # Deep clone
 # ---------------------------------------------------------------------------

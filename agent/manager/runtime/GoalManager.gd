@@ -30,7 +30,7 @@ static func _static_init() -> void:
 ## A new user message starts the goal again. Persistent mode stays on after the goal ends.
 static func on_before_agent_start(session_id: int, _message: String) -> void:
 	var session := AgentSessionStore.load_session(session_id)
-	if session != null and session.reasoning_effort == ModelSetting.REASONING_EFFORT_GOAL:
+	if session != null and session.is_goal_mode():
 		session.goal.status = STATUS_ACTIVE
 		session.goal.empty_replies = 0
 	pass
@@ -39,7 +39,7 @@ static func on_before_agent_start(session_id: int, _message: String) -> void:
 ## A tool call is progress, so the empty-reply count starts over.
 static func on_tool_execution_start(session_id: int, _tool_call_id: String, _tool_name: String, _args: Dictionary[String, Variant]) -> void:
 	var session := AgentSessionStore.load_session(session_id)
-	if session != null and session.reasoning_effort == ModelSetting.REASONING_EFFORT_GOAL:
+	if session != null and session.is_goal_mode():
 		session.goal.empty_replies = 0
 	pass
 
@@ -47,7 +47,7 @@ static func on_tool_execution_start(session_id: int, _tool_call_id: String, _too
 ## After a text reply. Three empty replies in a row block the goal, matching Codex.
 ## Returns true after appending a hidden check, so the loop keeps going.
 static func try_continue(session: AgentSession, content: String) -> bool:
-	if session.reasoning_effort != ModelSetting.REASONING_EFFORT_GOAL or not session.pending_messages.is_empty():
+	if not session.is_goal_mode() or not session.pending_messages.is_empty():
 		return false
 	# Continue, or switching persistent mode on mid-run, can leave status blank until the next text reply.
 	if StringUtils.is_blank(session.goal.status):

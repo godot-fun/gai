@@ -23,7 +23,7 @@ func get_parameters() -> ToolParameters.Parameters:
 
 func async_execute(session: AgentSession, args: Dictionary[String, Variant], _cancel_scope: CancelScope) -> AgentToolResult:
 	var status := str(args.get(ARG_STATUS, ""))
-	if session.reasoning_effort != ModelSetting.REASONING_EFFORT_GOAL:
+	if not session.is_goal_mode():
 		return AgentToolResult.error("error: persistent mode is off")
 	if status != GoalManager.STATUS_COMPLETE and status != GoalManager.STATUS_BLOCKED:
 		return AgentToolResult.error("error: status must be complete or blocked")

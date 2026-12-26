@@ -2,6 +2,7 @@ static func session_model_round_trip_test() -> void:
 	var session := AgentSession.new(42)
 	assert(session.model.is_empty())
 	assert(session.reasoning_effort == ModelSetting.DEFAULT_REASONING_EFFORT)
+	assert(not session.is_goal_mode())
 	session.model = "deepseek-chat"
 	session.reasoning_effort = "max"
 	session.goal.status = GoalManager.STATUS_BLOCKED
@@ -18,4 +19,6 @@ static func session_model_round_trip_test() -> void:
 	assert(session.deep_clone().model == "deepseek-chat")
 	assert(session.deep_clone().reasoning_effort == "max")
 	assert(session.deep_clone().goal.status == GoalManager.STATUS_BLOCKED)
+	session.reasoning_effort = ModelSetting.REASONING_EFFORT_GOAL
+	assert(session.is_goal_mode())
 	pass

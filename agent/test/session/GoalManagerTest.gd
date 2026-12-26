@@ -123,6 +123,23 @@ static func empty_replies_block_the_goal_test() -> void:
 	pass
 
 
+## Persistent mode keeps going after the turn budget; the goal tool still ends the run.
+static func persistent_mode_ignores_max_turns_test() -> void:
+	var original := AgentSetting.get_max_turns()
+	AgentSetting.set_max_turns(64)
+	var session := create_session(ModelSetting.REASONING_EFFORT_GOAL)
+	var replies: Array[String] = []
+	for _index in range(AgentSetting.get_max_turns()):
+		replies.append("tool")
+	replies.append(GoalManager.STATUS_COMPLETE)
+	replies.append("all done")
+	var client := ScriptedClient.new(replies)
+	assert(await async_run(session, client) == [""] and client.requests == AgentSetting.get_max_turns() + 2)
+	assert(session.goal.status == GoalManager.STATUS_COMPLETE)
+	AgentSetting.set_max_turns(original)
+	pass
+
+
 ## A check has no user entry in the chat, so deleting, compaction and memory must not count it.
 static func check_does_not_shift_user_entries_test() -> void:
 	var session := AgentSession.new(42)

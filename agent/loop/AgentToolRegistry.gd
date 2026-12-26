@@ -75,7 +75,7 @@ static func register(tool: AgentTool) -> void:
 ## Schemas sent for [param session]. update_goal is removed unless persistent mode is on.
 static func get_session_schemas(session: AgentSession) -> Array[ToolDef]:
 	var tool_schemas := schemas.duplicate()
-	if session != null and session.reasoning_effort == ModelSetting.REASONING_EFFORT_GOAL:
+	if session != null and session.is_goal_mode():
 		return tool_schemas
 	for index in tool_schemas.size():
 		var schema: ToolDef = tool_schemas[index]

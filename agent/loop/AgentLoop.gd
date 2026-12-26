@@ -5,7 +5,7 @@ extends RefCounted
 static func run(session: AgentSession, ai_client: OpenAiClient) -> void:
 	var turn := 0
 	AgentEvents.events.agent_start.emit(session.id)
-	while turn < AgentSetting.get_max_turns():
+	while turn < AgentSetting.get_max_turns() or session.is_goal_mode():
 		turn += 1
 		if RuntimeManager.is_stop_requested(session.id):
 			AgentEvents.events.agent_end.emit(session.id, "Stop.")
