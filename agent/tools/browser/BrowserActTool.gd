@@ -5,21 +5,44 @@ extends BrowserTool
 
 const NAME := "browser_act"
 
-## Every place a step can take, as one run-on example list; the description interpolates it whole so
-## the template keeps no literal braces for StringUtils.format to misread.
-const STEP_EXAMPLES := "{\"action\":\"click\",\"ref\":\"e3\"}, {\"action\":\"type\",\"ref\":\"e4\",\"text\":\"hello\"}, {\"action\":\"press\",\"key\":\"Enter\"}, {\"action\":\"scroll\",\"direction\":\"down\"}, {\"action\":\"select\",\"ref\":\"e5\",\"value\":\"x\"}, {\"action\":\"hover\",\"ref\":\"e6\"}, {\"action\":\"drag\",\"ref\":\"e6\",\"toRef\":\"e7\"}, {\"action\":\"upload\",\"ref\":\"e7\",\"files\":[\"C:/videos/demo.mp4\"]}, {\"action\":\"back\"}, {\"action\":\"reload\"}, {\"action\":\"dialog\",\"value\":\"accept\",\"text\":\"GAI42\"}"
+const STEP_EXAMPLES := """
+[
+{"action":"click","ref":"e3"},
+{"action":"type","ref":"e4","text":"hello"},
+{"action":"press","key":"Enter"},
+{"action":"scroll","direction":"down"},
+{"action":"select","ref":"e5","value":"x"},
+{"action":"hover","ref":"e6"},
+{"action":"hold","ref":"e6"},
+{"action":"drag","ref":"e6","toRef":"e7"},
+{"action":"upload","ref":"e7","files":["C:/videos/demo.mp4"]},
+{"action":"back"},
+{"action":"forward"},
+{"action":"reload"},
+{"action":"dialog","value":"accept","text":"GAI42"}
+]
+"""
 
 
 func _init() -> void:
 	name = NAME
-	description = StringUtils.format("Act on the current page in this agent session: up to {} steps run in order, then a screenshot comes back. Each step is an object with \"action\" plus that action's fields, e.g. {}. drag takes a source (ref or selector) and a drop target (toRef or toSelector). upload takes absolute local paths and targets a file input or chooser button directly. Use only files and destinations authorized by the user. press sends keys to the page (Enter, Escape, Tab, Control+A, ArrowDown); use back, forward, and reload for history and reloading. A native alert, confirm, or prompt dialog freezes the page: the reply reports it as \"dialog\" and carries no screenshot, and nothing else runs until a dialog step answers it. Refs come from browser_observe mode=elements and go stale as soon as the page changes; observe again before the next targeted action.", BrowserStepHelper.MAX_STEPS, STEP_EXAMPLES)
+	description = StringUtils.format("""
+		Run steps in order on the current page and return a screenshot. Each line below shows one available action.
+		{}
+
+		Target elements by ref from browser_observe(mode=elements) or by selector. Refresh refs after page changes.
+		hold presses the left mouse button for one second, then releases it.
+		drag moves the source element to a target specified by toRef or toSelector.
+		press sends a key or shortcut to the focused or specified element. Use back, forward and reload for navigation.
+		scroll moves one screen up or down, or brings a target into view.
+		upload takes absolute paths and targets a file input or chooser button. Files may transfer immediately.
+		An open dialog blocks other actions and screenshots. Answer with accept or dismiss. Only prompts take text.
+	""".dedent().strip_edges(), STEP_EXAMPLES.strip_edges())
 	pass
 
 # AgentTool-Interface-Implement-Start
 func get_parameters() -> ToolParameters.Parameters:
-	var params := ToolParameters.Parameters.new()
-	params.array_prop(ARG_STEPS, "object", "Ordered steps; each object needs \"action\" plus that action's fields", true)
-	return params
+	return ToolParameters.Parameters.new().array_prop(ARG_STEPS, "object", "One or more steps, each with an action and its fields", true)
 
 
 func async_execute(session: AgentSession, args: Dictionary[String, Variant], cancel_scope: CancelScope) -> AgentToolResult:

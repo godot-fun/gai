@@ -9,9 +9,6 @@ extends Object
 ## Kept apart from [BrowserTool] on purpose: nothing here touches [WebServer], so the rules can be
 ## unit tested without the local web server, whose static initializer starts the browser.
 
-## One HTTP request carries the whole batch and is bounded by the server timeout, so keep it small.
-const MAX_STEPS := 6
-
 ## Views [BrowserObserveTool] can read the page in.
 const MODE_ELEMENTS := "elements"
 const MODE_MARKDOWN := "markdown"
@@ -38,9 +35,6 @@ static func normalize_steps(raw_steps: Array) -> ParseResult:
 	if raw_steps.is_empty():
 		result.error = "error: at least one step is required"
 		return result
-	if raw_steps.size() > MAX_STEPS:
-		result.error = StringUtils.format("error: at most {} steps per call, split the work across calls", MAX_STEPS)
-		return result
 
 	var steps: Array[BrowserStep] = []
 	for index in raw_steps.size():
@@ -63,23 +57,20 @@ static func normalize_steps(raw_steps: Array) -> ParseResult:
 ## The action is read first and decides which fields exist: a model that writes `text` on a click
 ## gets that field dropped instead of forwarded, so the wire only carries what the step means.
 static func read_step(entry: Dictionary) -> BrowserStep:
-	var step := BrowserStep.new()
-	step.action = read_string(entry, "action")
+	var step := BrowserStep.create(read_string(entry, "action"))
+	# press and scroll can also act without a target.
+	if BrowserStep.is_targeted(step.action) or step.action == BrowserStep.ACTION_PRESS or step.action == BrowserStep.ACTION_SCROLL:
+		step.ref = read_string(entry, "ref")
+		step.selector = read_string(entry, "selector")
 	match step.action:
-		BrowserStep.ACTION_CLICK, BrowserStep.ACTION_HOVER:
-			read_target(entry, step)
 		BrowserStep.ACTION_DRAG:
-			read_target(entry, step)
 			step.to_ref = read_string(entry, "toRef")
 			step.to_selector = read_string(entry, "toSelector")
 		BrowserStep.ACTION_TYPE:
-			read_target(entry, step)
 			step.text = read_string(entry, "text")
 		BrowserStep.ACTION_PRESS:
-			read_target(entry, step)
 			step.key = read_string(entry, "key")
 		BrowserStep.ACTION_UPLOAD:
-			read_target(entry, step)
 			var files: Variant = entry.get("files")
 			if files is Array:
 				for path: Variant in files:
@@ -88,10 +79,8 @@ static func read_step(entry: Dictionary) -> BrowserStep:
 						break
 					step.files.append(path)
 		BrowserStep.ACTION_SELECT:
-			read_target(entry, step)
 			step.value = read_string(entry, "value")
 		BrowserStep.ACTION_SCROLL:
-			read_target(entry, step)
 			step.direction = read_string(entry, "direction").to_lower()
 		BrowserStep.ACTION_DIALOG:
 			step.value = read_string(entry, "value").to_lower()
@@ -100,13 +89,6 @@ static func read_step(entry: Dictionary) -> BrowserStep:
 		_:
 			pass
 	return step
-
-
-## The element a step acts on: a handle from the last snapshot, or a selector once the handle is stale.
-static func read_target(entry: Dictionary, step: BrowserStep) -> void:
-	step.ref = read_string(entry, "ref")
-	step.selector = read_string(entry, "selector")
-	pass
 
 
 ## Field checks that must fail before a step costs a browser action.

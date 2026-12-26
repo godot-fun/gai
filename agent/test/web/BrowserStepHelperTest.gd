@@ -31,6 +31,15 @@ func normalize_steps_accepts_a_selector_instead_of_a_ref_test() -> void:
 	pass
 
 
+func hold_step_test() -> void:
+	var steps := [{"action": "hold", "ref": "e3"}, {"action": "hold", "selector": "#button"}]
+	var batch := BrowserStepHelper.normalize_steps(steps)
+	assert(batch.is_valid())
+	assert(JSON.parse_string(JsonUtils.object_to_json(batch.steps)) == steps)
+	assert(not BrowserStepHelper.normalize_steps([{"action": "hold"}]).is_valid())
+	pass
+
+
 func drag_step_test() -> void:
 	var steps := [
 		{"action": "drag", "ref": "e3", "toRef": "e4"},
@@ -62,10 +71,23 @@ func normalize_steps_rejects_a_malformed_batch_test() -> void:
 	# A non-array is rejected by BrowserActTool before it reaches here, which is untyped tool args.
 	assert(StringUtils.is_not_blank(BrowserStepHelper.normalize_steps([]).error))
 	assert(StringUtils.is_not_blank(BrowserStepHelper.normalize_steps(["click"]).error))
-	var too_many: Array = []
-	for index in BrowserStepHelper.MAX_STEPS + 1:
-		too_many.append({"action": "reload"})
-	assert(StringUtils.is_not_blank(BrowserStepHelper.normalize_steps(too_many).error))
+	pass
+
+
+func normalize_steps_accepts_all_examples_in_one_batch_test() -> void:
+	var examples: Array = JSON.parse_string(BrowserActTool.STEP_EXAMPLES)
+	var batch := BrowserStepHelper.normalize_steps(examples)
+	assert(batch.is_valid())
+	assert(batch.steps.size() == examples.size())
+	for action in BrowserStep.ACTIONS:
+		assert(batch.steps.any(func(step: BrowserStep) -> bool: return step.action == action))
+	pass
+
+
+func optional_targets_test() -> void:
+	assert(BrowserStepHelper.read_step({"action": "press", "ref": "e3"}).ref == "e3")
+	assert(BrowserStepHelper.read_step({"action": "scroll", "selector": "#list"}).selector == "#list")
+	assert(BrowserStepHelper.read_step({"action": "reload", "ref": "e3"}).ref.is_empty())
 	pass
 
 

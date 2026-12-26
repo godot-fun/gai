@@ -110,9 +110,10 @@ tracked in [SNAPSHOT_OPTIMIZATION.md](SNAPSHOT_OPTIMIZATION.md).
 }
 ```
 
-`steps` holds one or more entries. Supported actions are `click`, `type`, `press`, `hover`, `drag`, `select`,
+`steps` holds one or more entries. Supported actions are `click`, `type`, `press`, `hover`, `hold`, `drag`, `select`,
 `upload`, `scroll`, `dialog`, `back`, `forward`, and `reload`. Targeted actions take a ref from an elements observation
-or a Playwright selector. `drag` moves from `ref` or `selector` to `toRef` or `toSelector` in one step,
+or a Playwright selector. `{"action":"hold","ref":"e3"}` holds the left mouse button on the element
+for one second and releases it. `drag` moves from `ref` or `selector` to `toRef` or `toSelector` in one step,
 e.g. `{"action":"drag","ref":"e3","toRef":"e4"}`.
 
 `upload` targets a file input (including hidden inputs) or its chooser

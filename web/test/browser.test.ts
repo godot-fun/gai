@@ -152,6 +152,30 @@ test("action validates fields belonging to each action", async () => {
   await rm(screenshotPath, { force: true });
 });
 
+test("hold presses the left button for one second and releases it", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "gai-hold-"));
+  const screenshot = path.join(directory, "hold.png");
+  const server = createServer((_req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    res.end(`<title>Waiting</title><button onpointerdown="if(event.button===0) this.start=event.timeStamp"
+      onpointerup="document.title=event.timeStamp-this.start">Hold</button>`);
+  });
+  try {
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const opened = await open(`http://127.0.0.1:${address.port}/`, 95);
+    assert.equal(opened.ok, true, opened.error);
+    const result = await act([{ action: "hold", selector: "button" }], screenshot, 95);
+    assert.equal(result.ok, true, result.error);
+    assert.ok(Number(result.title) >= 900 && Number(result.title) < 2000, result.title);
+  } finally {
+    server.close();
+    await rm(directory, { recursive: true, force: true });
+    await client.post(`${baseUrl}/browser/close`, { sessionId: 95 });
+  }
+});
+
 test("drag requires both a source and a drop target before touching the page", async () => {
   const screenshotPath = path.join(os.tmpdir(), "drag.png");
   for (const step of [{ toRef: "e2" }, { ref: "e1" }, { selector: "#card", toSelector: " " }]) {

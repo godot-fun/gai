@@ -16,6 +16,7 @@ const FIELDS: Readonly<Record<BrowserStepAction, readonly StepField[]>> = {
   type: ["ref", "selector", "text"],
   press: ["ref", "selector", "key"],
   hover: ["ref", "selector"],
+  hold: ["ref", "selector"],
   drag: ["ref", "selector", "toRef", "toSelector"],
   select: ["ref", "selector", "value"],
   upload: ["ref", "selector"],
@@ -34,7 +35,7 @@ const REQUIRED: Readonly<Partial<Record<BrowserStepAction, StepField>>> = {
 };
 
 /** Actions that require a ref or selector. */
-const NEEDS_TARGET: readonly BrowserStepAction[] = ["click", "type", "hover", "drag", "select", "upload"];
+const NEEDS_TARGET: readonly BrowserStepAction[] = ["click", "type", "hover", "hold", "drag", "select", "upload"];
 
 /** Runs steps on the session's page. Step failures return `200` with `ok: false`; malformed requests return 4xx. */
 export class BrowserActionApi implements ApiRoute {

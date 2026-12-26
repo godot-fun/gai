@@ -236,6 +236,9 @@ export class BrowserSession {
       case "hover":
         await this.withTarget(page, step, (target) => target.hover({ timeout }));
         return;
+      case "hold":
+        await this.withTarget(page, step, (target) => target.click({ delay: 1_000, timeout }));
+        return;
       case "drag": {
         const source = await this.resolveTarget(page, step);
         const target = await this.resolveTarget(page, { ref: step.toRef, selector: step.toSelector });
