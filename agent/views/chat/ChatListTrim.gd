@@ -1,7 +1,7 @@
 class_name ChatListTrim
 extends Object
 
-## RAM cap for the on-screen chat list. Thinking and tool bubbles are the ones a turn may drop.
+## RAM cap for the chat list. Thinking and tool entries are the ones a turn may drop.
 
 const TRIMMABLE_KINDS: Array[String] = [
 	ChatEntry.KIND_THINKING, ChatEntry.KIND_TOOL, ChatEntry.KIND_BASH_TOOL, ChatEntry.KIND_WEB_TOOL,

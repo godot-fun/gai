@@ -78,19 +78,25 @@ func on_turn_end(session_id: int, _turn: int) -> void:
 	var limit := ChatListTrim.bubble_limit()
 	if chat_list == null or chat_list.get_child_count() <= limit:
 		return
+	var session: AgentSession = AgentSessionStore.load_session(session_id)
+	if session == null:
+		return
 	var remove_count := chat_list.get_child_count() - (limit - limit / 4)
 	var removed := 0
 	var index := 0
 	while index < chat_list.get_child_count():
 		if removed >= remove_count:
-			return
+			break
 		var bubble := chat_list.get_child(index) as BubbleContainer
 		if bubble != null and bubble.chat_entry != null and ChatListTrim.TRIMMABLE_KINDS.has(bubble.chat_entry.kind):
+			session.chat_entries.erase(bubble.chat_entry)
 			chat_list.remove_child(bubble)
 			bubble.queue_free()
 			removed += 1
 			continue
 		index += 1
+	if removed > 0:
+		AgentSessionManager.persist_session(session_id)
 	pass
 
 
