@@ -19,6 +19,7 @@ const ACTION_CLICK := "click"
 const ACTION_TYPE := "type"
 const ACTION_PRESS := "press"
 const ACTION_HOVER := "hover"
+const ACTION_DRAG := "drag"
 const ACTION_UPLOAD := "upload"
 const ACTION_SELECT := "select"
 const ACTION_SCROLL := "scroll"
@@ -27,9 +28,9 @@ const ACTION_BACK := "back"
 const ACTION_FORWARD := "forward"
 const ACTION_RELOAD := "reload"
 
-const ACTIONS: PackedStringArray = [ACTION_CLICK, ACTION_TYPE, ACTION_PRESS, ACTION_HOVER, ACTION_UPLOAD, ACTION_SELECT, ACTION_SCROLL, ACTION_DIALOG, ACTION_BACK, ACTION_FORWARD, ACTION_RELOAD]
+const ACTIONS: PackedStringArray = [ACTION_CLICK, ACTION_TYPE, ACTION_PRESS, ACTION_HOVER, ACTION_DRAG, ACTION_UPLOAD, ACTION_SELECT, ACTION_SCROLL, ACTION_DIALOG, ACTION_BACK, ACTION_FORWARD, ACTION_RELOAD]
 ## Actions that need an element handle from the last snapshot (or an explicit selector).
-const TARGETED_ACTIONS: PackedStringArray = [ACTION_CLICK, ACTION_TYPE, ACTION_HOVER, ACTION_UPLOAD, ACTION_SELECT]
+const TARGETED_ACTIONS: PackedStringArray = [ACTION_CLICK, ACTION_TYPE, ACTION_HOVER, ACTION_DRAG, ACTION_UPLOAD, ACTION_SELECT]
 
 ## [member value] of [constant ACTION_DIALOG]: click OK, or click Cancel.
 const ANSWER_ACCEPT := "accept"
@@ -43,6 +44,9 @@ var action: String = StringUtils.EMPTY
 var ref: String = StringUtils.EMPTY
 ## Playwright selector, used when [member ref] is blank.
 var selector: String = StringUtils.EMPTY
+## Drop target for [constant ACTION_DRAG]. The source uses [member ref] or [member selector].
+var to_ref: String = StringUtils.EMPTY
+var to_selector: String = StringUtils.EMPTY
 var text: String = StringUtils.EMPTY
 var key: String = StringUtils.EMPTY
 var files: Array[String] = []
@@ -71,6 +75,8 @@ func to_dict() -> Dictionary[String, Variant]:
 	var data: Dictionary[String, Variant] = {"action": action}
 	set_if_not_blank(data, "ref", ref)
 	set_if_not_blank(data, "selector", selector)
+	set_if_not_blank(data, "toRef", to_ref)
+	set_if_not_blank(data, "toSelector", to_selector)
 	set_if_not_blank(data, "text", text)
 	set_if_not_blank(data, "key", key)
 	set_if_not_blank(data, "value", value)

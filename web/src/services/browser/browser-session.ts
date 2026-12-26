@@ -236,6 +236,13 @@ export class BrowserSession {
       case "hover":
         await this.withTarget(page, step, (target) => target.hover({ timeout }));
         return;
+      case "drag": {
+        const source = await this.resolveTarget(page, step);
+        const target = await this.resolveTarget(page, { ref: step.toRef, selector: step.toSelector });
+        // Sortable controls can use the first move to start dragging and later moves to pick the target.
+        await source.dragTo(target, { timeout, steps: 5 });
+        return;
+      }
       case "select":
         await this.withTarget(page, step, (target) => target.selectOption(step.value ?? "", { timeout }));
         return;
@@ -357,8 +364,8 @@ export class BrowserSession {
     return run(await this.resolveTarget(page, step));
   }
 
-  /** Resolves a ref handle or a selector into something clickable. */
-  private async resolveTarget(page: Page, step: BrowserStep): Promise<Locator> {
+  /** Resolves a snapshot ref or selector to the first matching element. */
+  private async resolveTarget(page: Page, step: Pick<BrowserStep, "ref" | "selector">): Promise<Locator> {
     if (step.ref !== undefined) {
       const ref = trimOrEmpty(step.ref);
       if (ref === "") throw new Error("the step needs a ref from the last snapshot, or a CSS selector");

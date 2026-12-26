@@ -68,6 +68,10 @@ static func read_step(entry: Dictionary) -> BrowserStep:
 	match step.action:
 		BrowserStep.ACTION_CLICK, BrowserStep.ACTION_HOVER:
 			read_target(entry, step)
+		BrowserStep.ACTION_DRAG:
+			read_target(entry, step)
+			step.to_ref = read_string(entry, "toRef")
+			step.to_selector = read_string(entry, "toSelector")
 		BrowserStep.ACTION_TYPE:
 			read_target(entry, step)
 			step.text = read_string(entry, "text")
@@ -132,6 +136,8 @@ static func validate_step(step: BrowserStep, index: int) -> String:
 			pass
 	if BrowserStep.is_targeted(step.action) and StringUtils.is_blank(step.ref) and StringUtils.is_blank(step.selector):
 		return StringUtils.format("error: steps[{}] {} needs a ref from the last snapshot, or a selector", index, step.action)
+	if step.action == BrowserStep.ACTION_DRAG and StringUtils.is_blank(step.to_ref) and StringUtils.is_blank(step.to_selector):
+		return StringUtils.format("error: steps[{}] drag needs a drop target (toRef or toSelector)", index)
 	return StringUtils.EMPTY
 
 

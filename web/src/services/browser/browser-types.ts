@@ -1,5 +1,5 @@
 /** Supported mutations. Navigation and observation use separate operations. */
-export const BROWSER_STEP_ACTIONS = ["click", "type", "press", "hover", "select", "upload", "scroll", "dialog", "back", "forward", "reload"] as const;
+export const BROWSER_STEP_ACTIONS = ["click", "type", "press", "hover", "drag", "select", "upload", "scroll", "dialog", "back", "forward", "reload"] as const;
 export type BrowserStepAction = (typeof BROWSER_STEP_ACTIONS)[number];
 
 export const BROWSER_OBSERVE_MODES = ["elements", "markdown", "screenshot"] as const;
@@ -11,6 +11,9 @@ export interface BrowserStep {
   ref?: string;
   /** Playwright selector; used when `ref` is absent. */
   selector?: string;
+  /** Drop target for `drag`. The source uses the usual `ref` or `selector`. */
+  toRef?: string;
+  toSelector?: string;
   text?: string;
   key?: string;
   /** `select` option value, or the `dialog` answer: `accept` or `dismiss`. */

@@ -152,6 +152,52 @@ test("action validates fields belonging to each action", async () => {
   await rm(screenshotPath, { force: true });
 });
 
+test("drag requires both a source and a drop target before touching the page", async () => {
+  const screenshotPath = path.join(os.tmpdir(), "drag.png");
+  for (const step of [{ toRef: "e2" }, { ref: "e1" }, { selector: "#card", toSelector: " " }]) {
+    const body = { sessionId: 93, steps: [{ action: "drag", ...step }], screenshotPath };
+    const response = await client.post(`${baseUrl}/browser/action`, body, { validateStatus: () => true });
+    assert.equal(response.status, 400);
+    assert.equal(response.data.error.code, "INVALID_REQUEST");
+  }
+});
+
+test("drag supports HTML drops by ref and pointer drags by selector", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "gai-drag-"));
+  const screenshot = path.join(directory, "result.png");
+  const server = createServer((_req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    res.end(`<title>Waiting</title>
+      <div role="button" id="card" draggable="true" ondragstart="event.dataTransfer.setData('text/plain',this.id)">Card</div>
+      <div role="button" id="box" ondragover="event.preventDefault()"
+        ondrop="event.preventDefault();document.title='Dropped '+event.dataTransfer.getData('text/plain')">Box</div>
+      <div id="handle" style="user-select:none" onpointerdown="this.moves=0;this.setPointerCapture(event.pointerId)"
+        onpointermove="if(event.buttons) this.moves++"
+        onpointerup="if(this.moves>1) document.title=document.elementFromPoint(event.clientX,event.clientY).id">Handle</div>`);
+  });
+  try {
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const opened = await open(`http://127.0.0.1:${address.port}/`, 94);
+    assert.equal(opened.ok, true, opened.error);
+    const observed = await observe("elements", undefined, 94);
+    const ref = /button "Card" \[ref=(\w+)\]/.exec(observed.snapshot)?.[1];
+    const toRef = /button "Box" \[ref=(\w+)\]/.exec(observed.snapshot)?.[1];
+    assert.ok(ref && toRef, observed.snapshot);
+    const first = await act([{ action: "drag", ref, toRef }], screenshot, 94);
+    assert.equal(first.ok, true, first.error);
+    assert.equal(first.title, "Dropped card");
+    const second = await act([{ action: "drag", selector: "#handle", toSelector: "#box" }], screenshot, 94);
+    assert.equal(second.ok, true, second.error);
+    assert.equal(second.title, "box");
+    assert.equal(second.screenshotPath, screenshot);
+  } finally {
+    server.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("upload rejects invalid files before opening the page", async () => {
   for (const files of [[], "file", [123], ["relative.txt"]]) {
     const steps = [{ action: "upload", ref: "e1", files }];

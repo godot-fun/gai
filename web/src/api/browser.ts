@@ -8,7 +8,7 @@ import { isBlank, isOneOf } from "../utils";
 import { registerApi, type ApiRoute } from "./route";
 
 /** String fields copied from an incoming step. */
-type StepField = "ref" | "selector" | "text" | "key" | "value";
+type StepField = "ref" | "selector" | "toRef" | "toSelector" | "text" | "key" | "value";
 
 /** Fields accepted by each action; unrelated fields are dropped. */
 const FIELDS: Readonly<Record<BrowserStepAction, readonly StepField[]>> = {
@@ -16,6 +16,7 @@ const FIELDS: Readonly<Record<BrowserStepAction, readonly StepField[]>> = {
   type: ["ref", "selector", "text"],
   press: ["ref", "selector", "key"],
   hover: ["ref", "selector"],
+  drag: ["ref", "selector", "toRef", "toSelector"],
   select: ["ref", "selector", "value"],
   upload: ["ref", "selector"],
   scroll: ["ref", "selector"],
@@ -33,7 +34,7 @@ const REQUIRED: Readonly<Partial<Record<BrowserStepAction, StepField>>> = {
 };
 
 /** Actions that require a ref or selector. */
-const NEEDS_TARGET: readonly BrowserStepAction[] = ["click", "type", "hover", "select", "upload"];
+const NEEDS_TARGET: readonly BrowserStepAction[] = ["click", "type", "hover", "drag", "select", "upload"];
 
 /** Runs steps on the session's page. Step failures return `200` with `ok: false`; malformed requests return 4xx. */
 export class BrowserActionApi implements ApiRoute {
@@ -134,6 +135,9 @@ function readStep(value: unknown, index: number): BrowserStep {
   }
   if (NEEDS_TARGET.includes(action) && isBlank(parsed.ref) && isBlank(parsed.selector)) {
     throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", `steps[${index}] ${action} needs a ref from the last snapshot, or a selector`);
+  }
+  if (action === "drag" && isBlank(parsed.toRef) && isBlank(parsed.toSelector)) {
+    throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", `steps[${index}] drag needs a drop target (toRef or toSelector)`);
   }
   return parsed;
 }

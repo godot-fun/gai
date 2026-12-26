@@ -1,6 +1,14 @@
 ## Offline tests for [BrowserStepHelper]: step validation, JSON coercion, and reply rendering.
 ## No browser and no server needed.
 
+## Load FunctionToolDef before BrowserStepHelper pulls in the tool registries.
+func browser_act_describes_drag_test() -> void:
+	var schema: FunctionToolDef = BrowserActTool.new().get_schema()
+	assert(schema.function.description.contains("\"action\":\"drag\""))
+	assert(schema.function.description.contains("toRef") and schema.function.description.contains("toSelector"))
+	pass
+
+
 func normalize_steps_accepts_a_batch_test() -> void:
 	var batch := BrowserStepHelper.normalize_steps([
 		{"action": "click", "ref": "e3"},
@@ -20,6 +28,19 @@ func normalize_steps_accepts_a_selector_instead_of_a_ref_test() -> void:
 	assert(batch.is_valid())
 	assert(batch.steps[0].selector == "#submit")
 	assert(StringUtils.is_blank(batch.steps[0].ref))
+	pass
+
+
+func drag_step_test() -> void:
+	var steps := [
+		{"action": "drag", "ref": "e3", "toRef": "e4"},
+		{"action": "drag", "selector": "#card", "toSelector": "#bin"},
+	]
+	var batch := BrowserStepHelper.normalize_steps(steps)
+	assert(batch.is_valid())
+	assert(JSON.parse_string(JsonUtils.object_to_json(batch.steps)) == steps)
+	assert(BrowserStepHelper.normalize_steps([{"action": "drag", "toRef": "e4"}]).error.contains("ref"))
+	assert(BrowserStepHelper.normalize_steps([{"action": "drag", "ref": "e3", "toSelector": " "}]).error.contains("toRef"))
 	pass
 
 
