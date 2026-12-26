@@ -347,6 +347,23 @@ func code_copy_feedback_test() -> void:
 	pass
 
 
+func code_copy_alert_test() -> void:
+	var source := "~~~py\nprint(42)\n~~~"
+	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, source, true)
+	gdf.gdf_node.add_child(label)
+	var stacked := Alert.alerts.size()
+	await MarkdownHelper.handle_meta_clicked(MarkdownParser.COPY_CODE_PREFIX + "0", label)
+	assert(label.copy_feedback.has(MarkdownParser.COPY_CODE_PREFIX + "0"))
+	assert(Alert.alerts.size() == stacked + 1)
+	var card: Alert = Alert.alerts[Alert.alerts.size() - 1]
+	assert(card.label.text == I18n.t("common.copied"))
+	await MarkdownHelper.handle_meta_clicked(MarkdownParser.COPY_CODE_PREFIX + "9", label)
+	assert(Alert.alerts.size() == stacked + 1)
+	await card.dismiss()
+	label.free()
+	pass
+
+
 func code_fence_blank_lines_test() -> void:
 	var bbcode := MarkdownParser.to_bbcode("```\nline1\n\nline2\n```").bbcode
 	assert("[table=1]" in bbcode)

@@ -232,6 +232,7 @@ static func handle_meta_clicked(meta: Variant, markdown_body: MarkdownRichTextLa
 			if StringUtils.is_not_blank(code):
 				ClipboardHelper.copy_text(code)
 				markdown_body.show_code_copied(url)
+				Alert.alert(I18n.t("common.copied"), Colors.success)
 		return
 	var lower := url.to_lower()
 	if lower.begins_with("javascript:") or lower.begins_with("data:"):
