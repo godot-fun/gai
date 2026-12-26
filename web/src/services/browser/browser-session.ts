@@ -17,8 +17,11 @@ const BUDGET_MARGIN_MS = 5_000;
 const MIN_BUDGET_MS = 2_000;
 /** A capture that lands mid-document is retried once after the page settles. */
 const SNAPSHOT_ATTEMPTS = 2;
-/** The popup event arrives a few milliseconds after the click returns. */
-const POPUP_EVENT_WAIT_MS = 100;
+/**
+ * The grace a click gets for its `popup` event. A popup that reuses a warm browser window lands
+ * within a few milliseconds, but the first one can take over a second to create its window.
+ */
+const POPUP_EVENT_WAIT_MS = 1_500;
 const SNAPSHOT_RETRY_DELAY_MS = 300;
 /** A reply that captured nothing, because no path was given or a dialog froze the page. */
 const NO_SCREENSHOT = { screenshotPath: "", screenshotError: "" };
@@ -312,8 +315,9 @@ export class BrowserSession {
     page.on("popup", onPopup);
     try {
       await this.withTarget(page, step, (target) => target.click({ timeout }));
-      // The popup event lands just after the click returns; a short grace tells a popup click apart
-      // without holding back clicks that open nothing.
+      // The popup event lands after the click returns: at once when a window is already warm,
+      // otherwise once the new window exists. The grace tells a popup click apart from one that
+      // opens nothing.
       await raceTimeout(arrived.promise, POPUP_EVENT_WAIT_MS);
     } finally {
       page.off("popup", onPopup);

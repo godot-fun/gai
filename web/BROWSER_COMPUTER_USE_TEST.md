@@ -826,16 +826,16 @@
 | 37 | 无限滚动 | 通过 | | | 首次打开 markdown 共 2 段（末段开头 `Quibusdam quidem sed sunt sint eos quia in incidunt…`）；第 1 次滚动看到 Loading/，第 2 次滚动后 markdown 变 4 段，最后新增段开头 `Perspiciatis laudantium velit et error animi doloribus…` |
 | 38 | 数字输入 | 通过 | | | type 后 `spinbutton [active]: "42"`；按 Tab 失焦（焦点转到 Elemental Selenium 链接）后读回仍为 `"42"` |
 | 39 | 多级菜单 | 通过 | | | hover Enabled → 子菜单出现 Downloads / Back to JQuery UI；再 hover Downloads → elements 出现 `link "PDF"/"CSV"/"Excel"`（menu.pdf/menu.csv/menu.xls），未点击、未触发下载 |
-| 40 | 原生 JS 对话框 | 不支持 | | | Alert：点击后弹窗被自动关闭，Result = `You successfully clicked an alert`（符合）；Confirm：无法选择，被自动取消 → Result = `You clicked: Cancel`（应为 Ok）；Prompt：无法输入，自动取消 → Result = `You entered: null`（应为 GAI42）；工具无对话框处理动作 |
+| 40 | 原生 JS 对话框 | 通过 | | 13 | 复测：Alert 弹出后 `dialog accept` 关闭，markdown Result = `You successfully clicked an alert`；Confirm 弹出后 `dialog accept`（选确定），Result = `You clicked: Ok`；Prompt 弹出后 `dialog accept` + text `GAI42`，Result = `You entered: GAI42`，最终读图核对绿色回显 |
 | 41 | 加载脚本错误 | 通过 | | | 打开与 reload 后两次 markdown 均为 `This page has a JavaScript error in the onload event.…`，页面可正常观察 |
-| 42 | 键盘事件 | 不支持 | | | 本轮未执行 |
-| 43 | 深层页面 | 不支持 | | | 本轮未执行 |
-| 44 | 长表单 | 不支持 | | | 本轮未执行 |
-| 45 | 实时推送 | 不支持 | | | 本轮未执行 |
-| 46 | 地区与时区 | 不支持 | | | 本轮未执行 |
-| 47 | 现代下载 | 不支持 | | | 本轮未执行 |
-| 48 | 多选列表 | 不支持 | | | 本轮未执行 |
-| 49 | 新窗口 | 不支持 | | | 本轮未执行 |
+| 42 | 键盘事件 | 通过 | | 5 | 打开 `/key_presses` 后 `browser_act press Enter`，markdown 显示 `You entered: ENTER`；再 `press Escape`，markdown 显示 `You entered: ESCAPE`，两次独立核对 |
+| 43 | 深层页面 | 通过 | | 3 | `browser_observe(markdown)` 返回 Table 部分 50×50 表格：第 10 数据行第 10 列为 `10.10`，末行末列（右下角）为 `50.50`；上方 Siblings 1.1~50.3 的嵌套数字已排除 |
+| 44 | 长表单 | 通过 | | 8 | 填入后 elements 读回 First name=`Gai`、Last name=`Demo`、Email=`gai@example.com`、Age spinbutton=`25`、Testing 复选框 `[checked]`（截图 Interesets 行确认 Testing 已勾选）；点 Reset 后 elements 五项均恢复初始空值/未勾选，URL 未变化、未提交 |
+| 45 | 实时推送 | 通过 | | 6 | 点击 Start updates 后 markdown 依次读到 `Connected, waiting for updates`、`Update 1 of 5`；最终 markdown 为 `Done: the server sent all updates`，截图列出 Update 1 of 5 至 Update 5 of 5，共 5 条，最后一条为 `Update 5 of 5`（结束提示不计入） |
+| 46 | 地区与时区 | 通过 | | 3 | markdown 读取：服务端 `Hello!` / `Language: en (English)`；浏览器 `Browser language: en-US`、`Time zone: America/New_York`；本地化数值保留页面格式：`Wednesday, April 15, 2026 at 8:00 AM`、`1,234,567.891`、`€1,234.50` |
+| 47 | 现代下载 | 通过 | | 6 | 点 `Download a CSV made with a Blob` 后 markdown 显示 `Saved report.csv (28 bytes, text/csv)`；shell 核对 `~/Downloads/report.csv` 新增，28 字节，内容 `name,count / apple,3 / banana,5`；点 `my report 2026.txt` 链接后 shell 核对 `~/Downloads/my report 2026.txt` 新增，30 字节（文件名保留空格，非空），内容 `A file whose name has spaces.`（未打开文件，仅 stat/head） |
+| 48 | 多选列表 | 通过 | | 8 | click `option "Option 1"` 后为 `[selected]`；随后 `press Control+ArrowDown`×2 移动焦点（不改变选区），`press Space` 切换；elements 最终 Option 1 与 Option 3 同为 `[selected]`，截图两行同时高亮蓝色，Option 2/4 未选 |
+| 49 | 新窗口 | 通过 | | 12 | 首次点击 `Click Here`（/windows/new, target=_blank）两次后当前页仍为 `/windows`：Firefox 在 `browser.link.open_newwindow=2` 下对 target=_blank 的隐式 noopener 让 Playwright 不触发 `popup`，且 100ms 等待过短。修复后（`dom.targetBlankNoOpener.enabled=false` + `POPUP_EVENT_WAIT_MS=1500`）复测：`browser_act click` 返回 url `/windows/new`、title `New Window`，随后 `browser_observe elements/markdown` 当前页均为 `/windows/new`，截图正文为 `New Window` |
 | 50 | HTML 对话框 | 不支持 | | | 本轮未执行 |
 | 51 | 嵌套框架 | 不支持 | | | 本轮未执行 |
 | 52 | 请求与控制台 | 不支持 | | | 本轮未执行 |

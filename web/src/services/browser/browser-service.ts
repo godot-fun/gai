@@ -215,6 +215,11 @@ export class BrowserService {
       firefox_user_prefs: {
         ...(process.platform === "win32" ? {
           "browser.link.open_newwindow": 2, // Site popups also get their own window.
+          // Firefox implies rel=noopener on target=_blank links, which leaves a popup window
+          // without an opener. Camoufox only reports an opener for a new tab in the same window,
+          // and with open_newwindow=2 the page opens in a window of its own: Playwright then
+          // never fires `popup` on the page that opened it and the click is not followed.
+          "dom.targetBlankNoOpener.enabled": false,
           "browser.tabs.closeWindowWithLastTab": false,
           "browser.newtabpage.enabled": false,
           // Camoufox geoip auto-grants site geolocation. Firefox 150+ then opens

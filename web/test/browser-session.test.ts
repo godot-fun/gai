@@ -21,6 +21,8 @@ interface FakePageOptions {
   html?: string;
   url?: string;
   popup?: Page;
+  /** Milliseconds a click waits before opening its popup, the way a new browser window takes a moment. */
+  popupDelayMs?: number;
   /** Dialog the click opens; `answers` collects what the session answered it. */
   dialog?: { type: string; message?: string; answers?: DialogAnswer[] };
   onClick?: () => void;
@@ -44,9 +46,14 @@ function createFakePage(options: FakePageOptions = {}): Page {
       if (options.dialog !== undefined) {
         for (const listener of dialogListeners) listener(createFakeDialog(options.dialog));
       }
-      if (options.popup === undefined) return;
-      pages.push(options.popup);
-      for (const listener of popupListeners) listener(options.popup);
+      const opened = options.popup;
+      if (opened === undefined) return;
+      const open = (): void => {
+        pages.push(opened);
+        for (const listener of popupListeners) listener(opened);
+      };
+      if (options.popupDelayMs === undefined) open();
+      else setTimeout(open, options.popupDelayMs);
     },
   };
   const page = {
@@ -162,6 +169,16 @@ test("act continues a batch on a popup promoted by a click", async () => {
   assert.equal(result.url, "https://popup.example/");
   assert.equal(popupClicks, 1);
   assert.equal(originalClosed, 1);
+});
+
+test("act waits for a popup whose window opens after the click returns", async () => {
+  // Firefox creates the popup window after the click already resolved; the click must keep its
+  // grace for the `popup` event instead of dropping a window that is still opening.
+  const popup = createFakePage({ url: "https://popup.example/" });
+  const session = new BrowserSession(async () => createFakePage({ popup, popupDelayMs: 40 }));
+  const result = await session.act([step("click", { selector: "a[target=_blank]" })], "");
+  assert.equal(result.ok, true);
+  assert.equal(result.url, "https://popup.example/");
 });
 
 test("a dialog freezes the page until a step answers it", async () => {
