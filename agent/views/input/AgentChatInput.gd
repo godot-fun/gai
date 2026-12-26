@@ -17,6 +17,7 @@ var input_wrap: PanelContainer
 var input_inner: Control
 var input_field: CodeEdit
 var send_button: Button
+var actions_bar: HBoxContainer
 var model_selector := ChatModelSelector.new()
 var compaction_button := CompactionButton.new()
 var send_effect: SendButtonEffect
@@ -52,7 +53,10 @@ func setup(p_input_bar: Control, p_input_wrap: PanelContainer, p_input_inner: Co
 	send_effect = SendButtonEffect.new()
 	send_effect.setup(send_button)
 	setup_queue_controls()
-	model_selector.setup(input_inner)
+	setup_actions_bar()
+	model_selector.setup(actions_bar)
+	send_button.reparent(actions_bar)
+	send_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 	input_wrap.set_anchors_preset(Control.PRESET_TOP_LEFT)
 
@@ -76,7 +80,6 @@ func setup(p_input_bar: Control, p_input_wrap: PanelContainer, p_input_inner: Co
 	AgentEvents.events.session_selected.connect(on_session_selected)
 	AgentEvents.events.session_queue_changed.connect(on_session_queue_changed)
 	AgentEvents.events.chat_input_prefill.connect(on_chat_input_prefill)
-	AgentEvents.events.model_settings_changed.connect(layout_compaction_button)
 	setup_moving_border()
 	setup_compaction_button()
 	AgentEvents.events.agent_start.connect(on_agent_start)
@@ -106,16 +109,39 @@ func setup_queue_controls() -> void:
 	pass
 
 
-## The context ring rides on the composer's inner bottom-right anchor, like the send button:
-## collapsed it hugs the send button's rim, expanded it sits left of the model controls.
+## Bottom row of the composer: expanded it holds the context ring, model, effort and send.
+## Collapsed it keeps only the send button; the ring leaves the row and wraps the send rim.
+func setup_actions_bar() -> void:
+	actions_bar = HBoxContainer.new()
+	actions_bar.name = "ComposerActions"
+	actions_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	actions_bar.layout_mode = 1
+	actions_bar.alignment = BoxContainer.ALIGNMENT_END
+	actions_bar.add_theme_constant_override("separation", Margin.ma_2)
+	input_inner.add_child(actions_bar)
+	pass
+
+
+## Collapsed, and while the expand tween is running, the ring rides on the inner bottom-right
+## anchor. Settled expanded, it sits in [member actions_bar] left of the model controls.
 func setup_compaction_button() -> void:
 	compaction_button.name = "CompactionRing"
 	compaction_button.z_index = 1
 	input_inner.add_child(compaction_button)
+	input_inner.move_child(compaction_button, actions_bar.get_index())
+	pin_compaction_to_inner()
+	compaction_button.setup()
+	pass
+
+
+func pin_compaction_to_inner() -> void:
+	compaction_button.layout_mode = 1
 	compaction_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	compaction_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	compaction_button.grow_vertical = Control.GROW_DIRECTION_BOTH
-	compaction_button.setup()
+	compaction_button.custom_minimum_size = Vector2.ZERO
+	compaction_button.size_flags_horizontal = Control.SIZE_FILL
+	compaction_button.size_flags_vertical = Control.SIZE_FILL
 	pass
 
 
@@ -763,6 +789,7 @@ func layout_bar() -> void:
 	if not expanded:
 		input_field.scroll_fit_content_height = true
 	apply_locale()
+	layout_actions_bar()
 	layout_send_button()
 	model_selector.layout(expanded)
 	layout_compaction_button()
@@ -775,20 +802,23 @@ func layout_bar() -> void:
 	pass
 
 
+func layout_actions_bar() -> void:
+	if actions_bar == null:
+		return
+	actions_bar.layout_mode = 1
+	actions_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	actions_bar.offset_left = Margin.ma_1
+	actions_bar.offset_right = -Margin.ma_1
+	actions_bar.offset_top = -Margin.ma_1 - ControlSize.md
+	actions_bar.offset_bottom = -Margin.ma_1
+	actions_bar.add_theme_constant_override("separation", Margin.ma_2)
+	pass
+
+
 func layout_send_button() -> void:
 	send_button.visible = true
-	# Always pin bottom-right. Switching to CENTER when collapsed moves the button because the
-	# wrap right edge stays fixed while the center of a shrinking circle drifts left.
-	# Inset = (xl - 2 * wrap content margin - md) / 2 so the collapsed FAB stays centered.
-	send_button.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	send_button.grow_vertical = Control.GROW_DIRECTION_BOTH
 	send_button.custom_minimum_size = Vector2(ControlSize.md, ControlSize.md)
-	send_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	var inset: float = Margin.ma_1
-	send_button.offset_left = -ControlSize.md - inset
-	send_button.offset_top = -ControlSize.md - inset
-	send_button.offset_right = -inset
-	send_button.offset_bottom = -inset
+	send_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	send_button.z_index = 2
 	refresh_send_button()
 	pass
@@ -796,13 +826,14 @@ func layout_send_button() -> void:
 
 ## Offsets of the context ring relative to the composer's inner bottom-right anchor.
 ## Collapsed: concentric with the send button, its inner edge flush on the button's rim so the ring
-## still fits inside the round bubble. Expanded: a [constant ControlSize.sm] ring centred on the
-## model selectors' row, immediately left of them.
+## still fits inside the round bubble. Expanded: the destination slot left of the model controls,
+## used only while the expand tween is carrying the ring there.
 func get_compaction_offsets(is_expanded: bool) -> Rect2:
 	if is_expanded:
 		var ring_size: float = float(ControlSize.sm)
 		var bottom: float = Margin.ma_1 + (ControlSize.md - ControlSize.sm) * 0.5
-		return Rect2(-model_selector.get_leading_right_offset() - ring_size, -bottom - ring_size, ring_size, ring_size)
+		var from_right: float = Margin.ma_1 + expanded_trailing_width() + Margin.ma_2
+		return Rect2(-from_right - ring_size, -bottom - ring_size, ring_size, ring_size)
 	# Ring inner edge sits flush on the painted disc of the send button, not on its control rect.
 	# The big collapsed ring draws with [constant ControlSize.border_lg], hence the half-stroke here.
 	var disc_radius: float = float(ControlSize.md) * SendButtonEffect.DISC_RADIUS
@@ -811,6 +842,14 @@ func get_compaction_offsets(is_expanded: bool) -> Rect2:
 	var right: float = ring_size * 0.5 - center_inset
 	return Rect2(right - ring_size, right - ring_size, ring_size, ring_size)
 	pass
+
+
+## Width of the settled expanded row to the right of the context ring: model, effort, send, and the gaps between them.
+func expanded_trailing_width() -> float:
+	var send_width: float = float(ControlSize.md) if send_button == null else send_button.get_combined_minimum_size().x
+	var effort_width: float = 0.0 if model_selector.reasoning_effort_button == null else model_selector.reasoning_effort_button.get_combined_minimum_size().x
+	var model_width: float = 0.0 if model_selector.model_button == null else model_selector.model_button.get_combined_minimum_size().x
+	return send_width + effort_width + model_width + Margin.ma_2 * 2.0
 
 
 func apply_compaction_offsets(offsets: Rect2) -> void:
@@ -822,11 +861,57 @@ func apply_compaction_offsets(offsets: Rect2) -> void:
 	pass
 
 
+func offsets_from_global_rect(rect: Rect2) -> Rect2:
+	var inner := input_inner.get_global_rect()
+	return Rect2(rect.position.x - inner.end.x, rect.position.y - inner.end.y, rect.size.x, rect.size.y)
+
+
+func seat_compaction_in_bar() -> void:
+	if actions_bar == null:
+		return
+	if compaction_button.get_parent() != actions_bar:
+		compaction_button.reparent(actions_bar)
+	actions_bar.move_child(compaction_button, 0)
+	compaction_button.custom_minimum_size = Vector2(ControlSize.sm, ControlSize.sm)
+	compaction_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	compaction_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pass
+
+
+func seat_compaction_on_inner() -> void:
+	if input_inner == null:
+		return
+	if compaction_button.get_parent() != input_inner:
+		compaction_button.reparent(input_inner)
+	if actions_bar != null:
+		input_inner.move_child(compaction_button, actions_bar.get_index())
+	pin_compaction_to_inner()
+	pass
+
+
+## Lift the ring out of the actions row so the expand tween can carry it in inner-anchor space.
+func release_compaction_for_tween() -> void:
+	if input_inner == null:
+		return
+	var offsets := compaction_offsets
+	if compaction_button.get_parent() == actions_bar and input_inner.is_inside_tree():
+		offsets = offsets_from_global_rect(compaction_button.get_global_rect())
+	elif not offsets.has_area():
+		offsets = get_compaction_offsets(expanded)
+	seat_compaction_on_inner()
+	apply_compaction_offsets(offsets)
+	pass
+
+
 func layout_compaction_button() -> void:
 	# A running expand/collapse tween owns the ring's offsets until it lands.
 	if layout_tween != null:
 		return
-	apply_compaction_offsets(get_compaction_offsets(expanded))
+	if expanded and actions_bar != null:
+		seat_compaction_in_bar()
+	else:
+		seat_compaction_on_inner()
+		apply_compaction_offsets(get_compaction_offsets(false))
 	compaction_button.self_modulate.a = 1.0
 	compaction_button.set_passive(not expanded)
 	pass
@@ -868,10 +953,14 @@ func set_expanded(is_expanded: bool, animate: bool) -> void:
 		prepare_field_for_expand_measure()
 	else:
 		input_field.visible = false
-		model_selector.layout(false)
 	if not animate or not input_bar.is_inside_tree():
 		layout_bar()
 		return
+	# Lift the ring before hiding the selectors, otherwise the row reflows under it first.
+	release_compaction_for_tween()
+	layout_actions_bar()
+	layout_send_button()
+	model_selector.layout(is_expanded)
 	# Flip badge ↔ icon immediately. Queue list stays hidden until expand tween finishes.
 	refresh_send_button()
 	# Collapse: hide list immediately. Expand: keep hidden until tween finishes, then fade in.
@@ -891,6 +980,7 @@ func set_expanded(is_expanded: bool, animate: bool) -> void:
 	# The ring travels between the send button's rim and its slot beside the model controls.
 	compaction_start_offsets = compaction_offsets if compaction_offsets.has_area() else get_compaction_offsets(not is_expanded)
 	compaction_target_offsets = get_compaction_offsets(is_expanded)
+	apply_compaction_offsets(compaction_start_offsets)
 	# Only the settled, expanded control can accept a compaction click.
 	compaction_button.set_passive(true)
 	var start_chat_input_height := current_chat_input_height

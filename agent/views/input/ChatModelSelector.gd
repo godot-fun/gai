@@ -2,6 +2,7 @@ class_name ChatModelSelector
 extends RefCounted
 
 ## Owns the model and reasoning-effort controls shown in the expanded chat composer.
+## Both buttons live in the composer's actions row, so a wider label reflows the row on its own.
 
 var model_button: MenuButton
 var reasoning_effort_button: MenuButton
@@ -23,6 +24,9 @@ func create_button(parent: Control, button_name: String, on_selected: Callable) 
 	button.name = button_name
 	button.focus_mode = Control.FOCUS_NONE
 	button.clip_text = false
+	button.custom_minimum_size = Vector2(0, ControlSize.md)
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	button.z_index = 2
 	button.get_popup().id_pressed.connect(on_selected)
 	parent.add_child(button)
 	return button
@@ -33,8 +37,6 @@ func refresh() -> void:
 		return
 	refresh_model()
 	refresh_reasoning_effort()
-	if expanded:
-		layout(true)
 	pass
 
 
@@ -116,6 +118,7 @@ func apply_theme() -> void:
 
 
 func apply_button_theme(button: MenuButton) -> void:
+	button.custom_minimum_size = Vector2(0, ControlSize.md)
 	ButtonStyle.apply_font_colors(button, Colors.secondary_text, Colors.primary_text, Colors.primary_text)
 	var normal := StyleBoxHelper.create_style_box_flat(Colors.surface_container_high,
 		ControlSize.radius_md, Margin.ma_2, Margin.ma_1)
@@ -129,33 +132,6 @@ func layout(is_expanded: bool) -> void:
 	expanded = is_expanded
 	model_button.visible = expanded
 	reasoning_effort_button.visible = expanded
-	if not expanded:
-		return
-	place_button(reasoning_effort_button, ControlSize.md + Margin.ma_2)
-	var effort_width := reasoning_effort_button.get_combined_minimum_size().x
-	place_button(model_button, effort_width + ControlSize.md + Margin.ma_3)
-	pass
-
-
-## Right offset from the composer's inner bottom-right corner for a control placed left of both
-## selectors, keeping the same gap they leave between each other.
-func get_leading_right_offset() -> float:
-	var effort_width := reasoning_effort_button.get_combined_minimum_size().x
-	var model_width := model_button.get_combined_minimum_size().x
-	return effort_width + model_width + ControlSize.md + Margin.ma_3 + Margin.ma_1
-
-
-func place_button(button: MenuButton, right_offset: float) -> void:
-	button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	button.grow_vertical = Control.GROW_DIRECTION_BOTH
-	button.custom_minimum_size = Vector2(0, ControlSize.md)
-	var button_width := button.get_combined_minimum_size().x
-	button.offset_left = -button_width - right_offset
-	button.offset_top = -ControlSize.md - Margin.ma_1
-	button.offset_right = -right_offset
-	button.offset_bottom = -Margin.ma_1
-	button.z_index = 2
 	pass
 
 
