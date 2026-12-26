@@ -13,7 +13,7 @@ const EMPTY_REPLY_LIMIT := 3
 ## Identifies the check in saved sessions, so it must not change.
 const CHECK_PREFIX := "# Persistent mode check"
 ## Only the model sees the check; the chat never shows it. The tool description holds the complete/blocked rules.
-const CHECK_MESSAGE := CHECK_PREFIX + "\nAutomatic continuation, not a new request from the user. Keep working toward the original request. Call update_goal when it is complete or blocked."
+const CHECK_MESSAGE := CHECK_PREFIX + "\nAutomatic continuation, not a new user request. Keep working on the original request. Call the update_goal tool only if it is offered."
 
 
 ## Hidden continuation checks are user-role messages without a chat entry.

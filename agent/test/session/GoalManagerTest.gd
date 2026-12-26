@@ -14,6 +14,7 @@ class ScriptedClient extends OpenAiClient:
 		replies = p_replies
 		pass
 
+
 	func async_chat_messages_stream(_messages: Array[ChatMessage], tools: Array[ToolDef] = [], _on_delta: Callable = Callable()) -> OpenAiCompletion:
 		await Engine.get_main_loop().process_frame
 		offered_goal_tool = tools.any(func(tool: ToolDef) -> bool: return tool is FunctionToolDef and (tool as FunctionToolDef).function.name == UpdateGoalTool.NAME)
