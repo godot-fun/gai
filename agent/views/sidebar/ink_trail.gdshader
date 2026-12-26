@@ -61,10 +61,10 @@ vec4 wash_ink(vec2 p, vec2 extent, float outside, float px) {
 	float fringe = 1.0 - smoothstep(pool - 0.066, pool + 0.045, t);
 	float glaze = 1.0 - smoothstep(0.0, 0.046, abs(t - pool));
 	float foil = d + 0.062 * sin(6.3 * u + seed) + 0.046 * (wet - 0.5);
-	float gild = 1.0 - smoothstep(0.0, 0.019 + px, abs(foil));
-	gild *= (0.45 + 0.54 * smoothstep(0.15, 0.65, fiber)) * (1.0 - smoothstep(0.36, 0.91, u));
+	float glint = 1.0 - smoothstep(0.0, 0.019 + px, abs(foil));
+	glint *= (0.45 + 0.54 * smoothstep(0.15, 0.65, fiber)) * (1.0 - smoothstep(0.36, 0.91, u));
 	float ink = (0.18 + 0.44 * wet) * fringe + 0.15 * glaze;
-	ink += (plume * (0.25 + 0.43 * wet) + 0.31 * core) * sqrt(taper) + gild * 0.52;
+	ink += (plume * (0.25 + 0.43 * wet) + 0.31 * core) * sqrt(taper) + glint * 0.52;
 	ink *= 0.84 + 0.24 * fiber;
 
 	// A pair of small droplets draws out of the wash and dissolves.
@@ -77,7 +77,7 @@ vec4 wash_ink(vec2 p, vec2 extent, float outside, float px) {
 	float strength = smoothstep(0.012, 0.13, length(drag)) * (0.76 + 0.24 * speed);
 	vec3 color = mix(mineral.rgb, accent.rgb, wet) * (night ? 0.92 : 0.68);
 	color = mix(color, night ? accent.rgb : color * 0.42, 0.63 * core);
-	color = mix(color, ink_gold(), min(1.0, gild + 0.10 * glaze));
+	color = mix(color, starlight.rgb, min(1.0, glint + 0.10 * glaze));
 	return vec4(color, min(0.94, ink) * weight * strength * (1.0 - smoothstep(0.83, 1.0, t)));
 }
 

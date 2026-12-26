@@ -1,8 +1,6 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-uniform vec4 accent : source_color;
-uniform vec4 mineral : source_color;
 instance uniform bool pinned = false;
 
 #include "res://agent/views/sidebar/sky_math.gdshaderinc"
@@ -35,7 +33,7 @@ void fragment() {
 	float wash = (1.0 - smoothstep(-px, px, y - max(peaks.x, peaks.y))) * smoothstep(0.0, 0.21, y);
 	float water = (1.0 - smoothstep(0.0, hair, abs(y + 0.50 * peaks.y + 0.035))) * smoothstep(0.0, 0.055, peaks.y);
 
-	// Only the gilding moves. Reading fades it away with the light beside the list.
+	// Only the reflection moves. Reading fades it away with the light beside the list.
 	float sun = 0.446 + 0.25 * sin(phase * 12.0 + (pinned ? 0.0 : 2.2));
 	float light = edge_light_opacity * exp(-abs(x - sun) * 9.0);
 	// Carry the reflection from the foothills toward the tip in each section.
@@ -44,10 +42,9 @@ void fragment() {
 	light += (1.0 - light) * sweep * fit;
 	float tip = star(vec2(u - 0.14, y), 0.15);
 	vec3 tint = mix(accent.rgb, mineral.rgb, 0.24);
-	vec3 gold = night ? vec3(1.0, 0.84, 0.52) : vec3(0.82, 0.39, 0.06);
-	vec3 color = mix(tint, gold, 0.37 * rim.x + 0.51 * light + 0.57 * tip);
+	vec3 color = mix(tint, starlight.rgb, 0.37 * rim.x + 0.51 * light + 0.57 * tip);
 	alpha += rim.x * (0.36 + light * 0.43) + rim.y * (0.39 + light * 0.22) + wash * 0.22 + water * 0.21;
 	alpha += sweep * (0.15 * wash + 0.23 * water);
 	alpha = max(alpha, (0.80 + 0.16 * sweep) * tip);
-	COLOR = vec4(color, min(alpha, 0.94) * smoothstep(0.4, 1.0, width));
+	COLOR = vec4(color, 0.72 * min(alpha, 0.94) * smoothstep(0.4, 1.0, width));
 }

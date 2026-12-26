@@ -7,8 +7,6 @@ render_mode unshaded;
 uniform vec2 rect_size;
 uniform float radius;
 uniform float label_end;
-uniform vec4 base : source_color;
-uniform vec4 mineral : source_color;
 uniform float hover : hint_range(0.0, 1.0) = 0.0;
 uniform bool pressed = false;
 uniform bool decorated = true;
@@ -17,10 +15,9 @@ uniform bool decorated = true;
 vec3 sky(vec2 q, vec3 color, float px, float inset) {
 	float pulse = sin(phase * 33.0);
 	float drift = 0.72 * sin(phase * 27.0) + 0.28 * sin(phase * 49.0);
-	vec3 gold = sky_gold();
-	vec3 pearl = vec3(1.0, 0.97, 0.84);
+	vec3 pearl = mix(accent.rgb, vec3(1.0), 0.80);
 	vec2 p = q - vec2(0.04 * hover - 0.12, 0.018 * hover + 0.06);
-	vec3 light = mix(mix(base.rgb, mineral.rgb, 0.5), pearl, 0.48);
+	vec3 light = mix(mix(accent.rgb, mineral.rgb, 0.5), pearl, 0.48);
 	float halo = exp(-length(p * vec2(0.65, 1.0)) * 2.5);
 	// A soft crest crosses only the exposed sky, never the translated label.
 	float gust = wind_at(0.65 * smoothstep(-1.5, 0.84, q.x));
@@ -34,7 +31,7 @@ vec3 sky(vec2 q, vec3 color, float px, float inset) {
 		color = mix(color, vec3(1.0), wind * 0.56);
 	}
 
-	// The moving glint follows the same parabola that draws the gold thread.
+	// The moving glint follows the same parabola as the trail.
 	float a = 0.28 + 0.045 * hover + sin(phase * 18.0) * 0.043;
 	p = mat2(vec2(cos(a), -sin(a)), vec2(sin(a), cos(a))) * p;
 	p.y += 0.028 * hover - 0.026 * sin(phase * 23.0 - p.x * 3.0);
@@ -42,17 +39,17 @@ vec3 sky(vec2 q, vec3 color, float px, float inset) {
 	float lower = p.y - 0.12 - p.x * 0.17 + 0.08 * p.x * p.x;
 	float x = mix(-0.64 + 0.16 * drift, inset * 0.46 + 0.085 * drift, hover);
 	float thread = exp(-abs(p.x - x) * 4.4);
-	color = mix(color, gold, (0.60 + 0.34 * thread) * sky_stroke(arc, px));
-	color = mix(color, gold, 0.16 * thread * exp(-abs(arc) * 23.0));
+	color = mix(color, starlight.rgb, (0.40 + 0.23 * thread) * sky_stroke(arc, px));
+	color = mix(color, starlight.rgb, 0.10 * thread * exp(-abs(arc) * 23.0));
 	float streak = pow(0.5 + 0.5 * cos(4.8 * p.x - 37.0 * phase), 6.0);
-	color = mix(color, mineral.rgb, (0.42 + 0.35 * streak) * sky_stroke(lower, px));
+	color = mix(color, mineral.rgb, (0.28 + 0.23 * streak) * sky_stroke(lower, px));
 	color = mix(color, mineral.rgb, 0.16 * exp(-abs(lower) * 18.0));
 	// Stretch the reflection along the curve, leaving the full star to the toolbar.
 	vec2 reflection = vec2(0.52 * (p.x - x), 2.4 * arc);
 	color = trail_glint(color, reflection, 0.12 + 0.012 * pulse + 0.022 * hover);
 
 	// Keep the near bank deep and backlight the far ridge with the moving sky.
-	vec3 foothill = night ? base.rgb * 0.16 + vec3(0.01, 0.025, 0.05) : mix(light, vec3(1.0), 0.72);
+	vec3 foothill = night ? accent.rgb * 0.16 + vec3(0.01, 0.025, 0.05) : mix(light, vec3(1.0), 0.72);
 	if (q.y < 0.30) {
 		for (int i = 0; i < 3; i++) {
 			float k = float(i);
@@ -73,7 +70,7 @@ void fragment() {
 	float px = 1.0 / max(rect_size.y, 1.0);
 	float aspect = rect_size.x * px;
 	float x = 1.0 - (1.0 - UV.x) * max(1.0, aspect / 5.7);
-	vec3 tint = mix(base.rgb, mineral.rgb, 0.38);
+	vec3 tint = mix(accent.rgb, mineral.rgb, 0.38);
 	vec3 deep = tint * 0.26 + vec3(0.025, 0.05, 0.09);
 	vec3 start = night ? mix(deep * 0.67, tint, 0.075 + 0.07 * hover) : mix(tint, vec3(1.0), 0.70 - hover * 0.07);
 	vec3 horizon = night ? deep : mix(vec3(1.0), mineral.rgb, 0.28);
@@ -101,7 +98,7 @@ void fragment() {
 	float rim = smoothstep(-1.4, -0.33, d);
 	vec3 ink = vec3(night ? 1.0 : 0.0);
 	c = mix(c, mix(tint, ink, 0.41), rim * 0.71);
-	c = mix(c, sky_gold(), 0.66 * rim * pow(sweep, 9.0));
+	c = mix(c, starlight.rgb, 0.44 * rim * pow(sweep, 9.0));
 	if (pressed) {
 		c = mix(c, ink, 0.09);
 	}

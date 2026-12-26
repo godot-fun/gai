@@ -3,8 +3,6 @@ render_mode unshaded;
 
 uniform vec2 rect_size;
 uniform vec4 surface : source_color;
-uniform vec4 accent : source_color;
-uniform vec4 mineral : source_color;
 uniform float list_top;
 uniform float list_end;
 uniform float span = 1.0;
@@ -140,14 +138,14 @@ vec3 landscape(vec2 p, float px, float clear, out vec4 silhouettes) {
 	vec3 shadow = night ? surface.rgb * 0.49 + tint * 0.026 : tint * 0.36 + vec3(0.045);
 	vec3 sky = night ? tint * 0.55 + surface.rgb : mix(surface.rgb, tint, 0.19);
 	vec3 pale = night ? mix(tint, vec3(1.0), 0.61) : vec3(1.0);
-	vec3 gold = night ? vec3(1.0, 0.82, 0.47) : vec3(0.90, 0.52, 0.24);
-	vec3 light = night ? vec3(0.84, 0.94, 1.0) : vec3(1.0, 0.68, 0.36);
+	// Daytime trails need dark ink, but reflected light must still brighten the lake.
+	vec3 light = night ? star_core.rgb : mix(starlight.rgb, vec3(1.0), 0.82);
 	float dist = length(p - source);
 	float haze = exp(-3.7 * abs(p.y - 0.27));
 	vec3 c = mix(surface.rgb, sky, haze * (night ? 1.4 : 0.9));
 	c = mix(c, pale, haze * haze * 0.82);
-	c = mix(c, night ? light : gold, (night ? 0.08 : 0.35) * exp(-dist * 5.0));
-	c += light * (night ? 0.10 : 0.27) * exp(-abs(dist - radius) * 18.0);
+	c = mix(c, starlight.rgb, (night ? 0.08 : 0.18) * exp(-dist * 5.0));
+	c += light * (night ? 0.10 : 0.14) * exp(-abs(dist - radius) * 18.0);
 	// The mist follows the breeze down the left bank, then across the water.
 	float room = mix(0.55 * smoothstep(0.28, 0.76, p.x), 1.0, clear);
 	float valley = wind_at(2.94 + 0.84 * clamp(p.x, 0.0, 1.0)) * room;
@@ -156,7 +154,7 @@ vec3 landscape(vec2 p, float px, float clear, out vec4 silhouettes) {
 	if (night) {
 		c += mix(tint, light, 0.28) * wind * 0.33;
 	} else {
-		c = mix(c, mix(tint, gold, 0.45), wind * 0.22);
+		c = mix(c, mix(tint, starlight.rgb, 0.45), wind * 0.22);
 	}
 	if (night && p.y >= lake) {
 		c += glints(p, px, 0.65 + 0.35 * clear) * light * (0.52 + 0.48 * clear);
@@ -166,12 +164,10 @@ vec3 landscape(vec2 p, float px, float clear, out vec4 silhouettes) {
 	if (clear > 0.0) {
 		vec2 arcs = vec2(p.y - orbit(p.x), p.y - orbit(p.x - 0.16) - 0.035);
 		vec2 lines = 1.0 - smoothstep(vec2(0.0), px * vec2(1.0, 1.25), abs(arcs));
-		trails = mix(c, gold, dot(lines, vec2(0.60, 0.27)) * smoothstep(0.30, 0.68, p.y));
+		trails = mix(c, starlight.rgb, dot(lines, vec2(0.42, 0.19)) * smoothstep(0.30, 0.68, p.y));
 		float sx = 0.49 + 0.33 * travel + 0.084 * sin(phase * 23.0) + 0.023 * sin(phase * 43.0);
 		vec2 spark = p - vec2(sx, orbit(sx));
-		float shimmer = sin(phase * 33.0);
-		trails += gold * (star(spark, 0.024 + 0.005 * shimmer) + (0.5 + 0.12 * shimmer) * exp(-length(spark) * 95.0));
-		trails = mix(c, trails, clear);
+		trails = mix(c, trail_glint(trails, spark, 0.024 + 0.005 * sin(phase * 33.0)), clear);
 	}
 	c = sun_or_moon(c, trails, (p - source) / radius, px / radius);
 
@@ -234,7 +230,7 @@ vec3 landscape(vec2 p, float px, float clear, out vec4 silhouettes) {
 		ink = mix(ink, pale, tone + fog * distance * (night ? 0.38 : 0.31));
 		ink = mix(ink, pale, (0.42 - 0.13 * clear + 0.20 * valley) * distance * smoothstep(0.02, 0.5, mist[i]) * (0.5 + 0.5 * breeze[i]));
 		float rim = (1.0 - smoothstep(0.0, px * 1.5, abs(z[i]))) * distance;
-		ink = mix(ink, gold, 0.39 * rim);
+		ink = mix(ink, starlight.rgb, 0.27 * rim);
 		ink = mix(ink, light, shafts * (0.26 + 0.41 * rim) * distance);
 		c = mix(c, ink, rock[i]);
 	}
@@ -290,9 +286,8 @@ vec3 edge_light(vec3 color, vec2 p, float gust) {
 	float rim = exp(-abs(d) / width);
 	float veil = exp(-abs(d + 0.40 * curl) * 1.85);
 	vec3 tint = mix(mineral.rgb, accent.rgb, 0.42);
-	vec3 light = night ? vec3(1.0, 0.91, 0.70) : vec3(0.94, 0.51, 0.18);
 	color = mix(color, tint, (0.105 + 0.12 * sheen + 0.04 * gust) * veil);
-	return mix(color, light, (0.048 + 0.10 * sheen) * rim);
+	return mix(color, star_core.rgb, (0.048 + 0.10 * sheen) * rim);
 }
 
 void fragment() {

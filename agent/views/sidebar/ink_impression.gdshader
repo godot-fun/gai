@@ -18,7 +18,6 @@ void fragment() {
 	float wet = pigment(vec2(x * 3.6, UV.y * 6.0));
 	float fiber = noise_ink(vec2(x * 8.0, UV.y * 96.0));
 	vec3 tint = mix(accent.rgb, mineral.rgb, wet);
-	vec3 gold = ink_gold();
 	float opacity;
 	vec3 color;
 	if (dry < 0.0) {
@@ -31,7 +30,7 @@ void fragment() {
 		float body = 1.0 - smoothstep(edge * 0.47, edge + px * 1.8, d);
 		float rim = 1.0 - smoothstep(0.0, 1.9, depth);
 		float glint = exp(-34.0 * abs(UV.y - 0.54 + curve)) * smoothstep(0.01, 0.32, tip);
-		color = mix(tint, gold, glint);
+		color = mix(tint, starlight.rgb, glint);
 		opacity = 0.07 + 0.10 * wet + 0.48 * rim + body * (0.16 + 0.68 * fiber) + glint * 0.34;
 	} else {
 		// Fixed, overlapping scales of paper grain guide two wet fronts. The
@@ -98,7 +97,7 @@ void fragment() {
 		float foil = min(1.0, (1.05 * glint + 0.81 * hair) * base + contour) * (0.39 + 0.61 * wick);
 		vec3 deep = night ? mix(tint, accent.rgb, 0.32) * 0.91 : mix(0.44 * tint, vec3(0.025, 0.09, 0.16), 0.37);
 		color = mix(tint, deep, min(1.0, wash + 0.58 * trace + 0.19 * wet));
-		color = mix(color, gold, foil);
+		color = mix(color, starlight.rgb, foil);
 		float grain = 0.34 + 0.41 * wet + 0.53 * wick + 0.16 * fiber;
 		float edge = smoothstep(0.0, 0.059 + 0.086 * wet, depth * px) * smoothstep(0.0, 0.32, min(x, aspect - x));
 		float release = smoothstep(0.0, 0.05, dry) * (1.0 - smoothstep(0.43 + 0.47 * bleed, 1.0, dry));

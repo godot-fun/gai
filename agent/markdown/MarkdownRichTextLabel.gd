@@ -14,6 +14,8 @@ extends RichTextLabel
 ## Markdown this body was rendered from. Two files can share a name, and a link click has to know which
 ## one holds this very text; the rendered text itself has already lost its markers.
 var raw_text: String = ""
+## File this body was rendered from. Relative links resolve against its folder when it is an absolute path.
+var document_path: String = ""
 var code_blocks: Array[String] = []
 var backgrounds: Dictionary[int, StyleBoxFlat] = {}
 var background_layer: Node2D

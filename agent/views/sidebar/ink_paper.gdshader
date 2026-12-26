@@ -11,7 +11,7 @@ uniform vec2 motion;
 uniform float contact = 0.0;
 
 // Keep the ink low under long titles. Where the paper is blank, the stroke
-// opens into a mountain wash edged in gold. The fibers stay on the paper.
+// opens into a mountain wash with a luminous edge. The fibers stay on the paper.
 vec3 paint_paper(vec2 point, float px, float depth) {
 	vec2 uv = point / rect_size;
 	float x = (rect_size.x - point.x) * px;
@@ -30,8 +30,7 @@ vec3 paint_paper(vec2 point, float px, float depth) {
 	vec3 tone = mix(mineral.rgb, accent.rgb, 0.43 + grain * 0.11);
 	vec3 paper = mix(surface.rgb, tone, (night ? 0.088 : 0.060) + 0.028 * wet);
 	vec3 deep = night ? mix(tone, surface.rgb, 0.55) : mix(tone * 0.42, vec3(0.025, 0.09, 0.16), 0.46);
-	vec3 pale = night ? mix(tone, vec3(0.95, 0.99, 0.87), 0.4) : mix(tone, vec3(1.0), 0.30);
-	vec3 gold = ink_gold();
+	vec3 pale = night ? mix(tone, starlight.rgb, 0.4) : mix(tone, vec3(1.0), 0.30);
 	float rise = 0.38 + 0.135 * sin(x * 3.34 + 0.27) + 0.084 * cos(x * 5.8) + flow;
 	float edge = 0.045 + 0.105 * wet + side * rise;
 	float back = edge + (stone - 0.42) * (0.05 + 0.51 * side) + 0.075 * side;
@@ -46,12 +45,12 @@ vec3 paint_paper(vec2 point, float px, float depth) {
 	vec3 color = mix(paper, tone, wash * (0.26 + 0.28 * wet));
 	color = mix(color, pale, bank * (0.28 + 0.49 * wet));
 	color = mix(color, deep, ridge * (0.61 + 0.36 * fibers));
-	color = mix(color, gold, (hair * (0.60 + 0.28 * fibers) + glaze * 0.12));
+	color = mix(color, starlight.rgb, (hair * (0.60 + 0.28 * fibers) + glaze * 0.12));
 	color = mix(paper, color, room * soak);
 	float rim = 1.0 - smoothstep(0.0, 1.25 + wet * 1.4, depth);
 	float halo = exp(-max(0.0, depth) * px * 15.0);
 	color = mix(color, tone, halo * (0.20 + 0.25 * wet));
-	color = mix(color, mix(deep, gold, stone * fibers), rim * (0.5 + 0.45 * soak) * (1.0 - 0.72 * contact));
+	color = mix(color, mix(deep, starlight.rgb, stone * fibers), rim * (0.5 + 0.45 * soak) * (1.0 - 0.72 * contact));
 	return color + grain * 0.029 + (fibers - 0.5) * 0.011;
 }
 

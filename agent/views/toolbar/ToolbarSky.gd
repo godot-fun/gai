@@ -53,9 +53,7 @@ func setup(row: HBoxContainer, gap: Control) -> void:
 
 func apply_theme() -> void:
 	paint.set_shader_parameter("surface", Colors.deep_surface)
-	paint.set_shader_parameter("accent", AgentToolbarButton.ink())
-	paint.set_shader_parameter("mineral", SessionSidebarTheme.mineral())
-	paint.set_shader_parameter("night", ThemeColor.is_dark_theme())
+	SessionSidebarTheme.apply_palette([paint], AgentToolbarButton.ink())
 	paint.set_shader_parameter("rim_width", float(ControlSize.border_xs))
 	pass
 

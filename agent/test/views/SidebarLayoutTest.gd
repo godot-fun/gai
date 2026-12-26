@@ -341,34 +341,58 @@ func landscape_follows_the_list_and_button_test() -> void:
 	pass
 
 
+func check_palette(materials: Array[ShaderMaterial]) -> void:
+	var light: Color = sidebar.landscape_material.get_shader_parameter("starlight")
+	var core: Color = sidebar.landscape_material.get_shader_parameter("star_core")
+	if ThemeColor.is_dark_theme():
+		assert(core.get_luminance() > light.get_luminance())
+	else:
+		assert(core.get_luminance() < light.get_luminance())
+	for paint in materials:
+		assert(paint.get_shader_parameter("night") == ThemeColor.is_dark_theme())
+		assert(paint.get_shader_parameter("starlight") == light)
+		assert(paint.get_shader_parameter("star_core") == core)
+	pass
+
+
 func button_and_landscape_follow_theme_changes_during_hover_test() -> void:
 	await build_sidebar()
 	var original := ThemeColor.current_theme
 	var button := sidebar.new_session_button
 	sidebar.select_item(2)
 	button.move_glint(0.5)
-	var button_modes: Array[bool] = []
-	var lake_modes: Array[bool] = []
-	var rule_modes: Array[bool] = []
-	var selection_modes: Array[bool] = []
-	var hover_modes: Array[bool] = []
 	# Exercise the live theme signal without saving anything to the user's settings.
 	for theme: ThemeColor.ThemeEnum in [ThemeColor.ThemeEnum.LIGHT, ThemeColor.ThemeEnum.DARK, original]:
 		ThemeColor.current_theme = theme
 		ThemeColor.refresh_derived_colors()
+		AgentEvents.events.theme_change_ready.emit()
 		AgentEvents.events.theme_changed.emit()
-		button_modes.append(button.sky.get_shader_parameter("night"))
-		lake_modes.append(sidebar.landscape_material.get_shader_parameter("night"))
-		rule_modes.append(sidebar.rule_material.get_shader_parameter("night"))
-		selection_modes.append(sidebar.selection_material.get_shader_parameter("night"))
-		hover_modes.append(sidebar.hover_material.get_shader_parameter("night"))
-	assert(button_modes == [false, true, ThemeColor.is_dark_theme()])
-	assert(lake_modes == button_modes and rule_modes == button_modes)
-	assert(selection_modes == button_modes and sidebar.session_rows[2].material == sidebar.selection_material)
-	assert(hover_modes == button_modes)
+		check_palette([button.sky, sidebar.landscape_material, sidebar.wind_material, sidebar.rule_material,
+				sidebar.selection_material, sidebar.hover_material, sidebar.flow_material, sidebar.scroll_material])
+	assert(sidebar.session_rows[2].material == sidebar.selection_material)
 	assert(is_equal_approx(button.sky.get_shader_parameter("hover"), 0.5))
 	assert(is_equal_approx(sidebar.landscape_material.get_shader_parameter("travel"), 0.5))
 	cleanup()
+	pass
+
+
+func accent_changes_reach_the_active_drag_test() -> void:
+	await build_sidebar()
+	var original := ThemeColor.theme_color
+	var drag := sidebar.session_row_drag
+	drag.begin_drag(sidebar.session_rows[1])
+	var ink := drag.ink
+	var lights: Array[Color] = []
+	for color: Color in [Color("#271454"), Color("#98fff2"), original]:
+		ThemeColor.theme_color = color
+		ThemeColor.refresh_derived_colors()
+		AgentEvents.events.theme_color_change_ready.emit()
+		AgentEvents.events.theme_color_changed.emit()
+		check_palette([ink.mark, ink.paper, ink.wash, sidebar.new_session_button.sky, sidebar.selection_material])
+		lights.append(ink.paper.get_shader_parameter("starlight"))
+	drag.end_drag()
+	cleanup()
+	assert(lights[0].b > lights[0].g and lights[1].g > lights[1].b)
 	pass
 
 

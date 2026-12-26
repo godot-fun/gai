@@ -27,6 +27,22 @@ static func accent() -> Color:
 	return color
 
 
+## Buttons can tint their backgrounds separately. Use the same contrast-adjusted
+## accent for moving highlights across the toolbar, sidebar and drag preview.
+static func apply_palette(materials: Array[ShaderMaterial], tint: Color = accent()) -> void:
+	var night := ThemeColor.is_dark_theme()
+	var stone := mineral()
+	var light := accent().lerp(Colors.primary_text, 0.46 if night else 0.34)
+	var core := ThemeColor.promote(light, 0.62 if night else 0.22)
+	for paint in materials:
+		paint.set_shader_parameter("night", night)
+		paint.set_shader_parameter("accent", tint)
+		paint.set_shader_parameter("mineral", stone)
+		paint.set_shader_parameter("starlight", light)
+		paint.set_shader_parameter("star_core", core)
+	pass
+
+
 static func title_veil() -> StyleBox:
 	return StyleBoxCache.get_shared(&"session_title_veil", func() -> StyleBoxFlat:
 		var style := StyleBoxHelper.create_style_box_flat(Color.TRANSPARENT, ControlSize.radius_lg)

@@ -36,10 +36,10 @@ func attach(source: SessionRow) -> void:
 	material = mark
 	grip = row.get_local_mouse_position().clamp(Vector2.ZERO, row.size).round()
 	last_pointer = row.get_global_mouse_position()
+	AgentEvents.events.theme_changed.connect(apply_theme)
+	AgentEvents.events.theme_color_changed.connect(apply_theme)
+	apply_theme()
 	for paint: ShaderMaterial in [mark, paper, wash]:
-		paint.set_shader_parameter("accent", SessionSidebarTheme.accent())
-		paint.set_shader_parameter("mineral", SessionSidebarTheme.mineral())
-		paint.set_shader_parameter("night", ThemeColor.is_dark_theme())
 		paint.set_shader_parameter("radius", float(ControlSize.radius_lg))
 		paint.set_shader_parameter("origin", grip.x / maxf(1.0, row.size.x))
 
@@ -47,6 +47,14 @@ func attach(source: SessionRow) -> void:
 	row.modulate.a = 0.62
 	row.add_child(self)
 	row.move_child(self, 0)
+	pass
+
+
+func apply_theme() -> void:
+	SessionSidebarTheme.apply_palette([mark, paper, wash])
+	paper.set_shader_parameter("surface", SessionSidebarTheme.surface())
+	if is_instance_valid(caption):
+		caption.add_theme_color_override("font_color", Colors.primary_text)
 	pass
 
 
@@ -70,7 +78,6 @@ func build_preview(backdrop: Control) -> Control:
 	sheet.position = -grip - padding
 	sheet.size = row.size + 2.0 * padding
 	sheet.material = paper
-	paper.set_shader_parameter("surface", SessionSidebarTheme.surface())
 	paper.set_shader_parameter("rect_size", row.size)
 	paper.set_shader_parameter("padding", padding.x)
 	paper.set_shader_parameter("label_end", Margin.ma_3 + row.title_button.text_width())

@@ -5,6 +5,7 @@ func common_editor_text_and_view_mode_test() -> void:
 	var edits: Array[String] = []
 	editor.text_changed.connect(func() -> void: edits.append(editor.text))
 	editor.set_document("# Hello\n\nbody", "md")
+	assert(editor.markdown_label.document_path.is_empty())
 	assert(editor.text == "# Hello\n\nbody")
 	assert(edits.size() == 1)
 	assert(edits[0] == "# Hello\n\nbody")
@@ -58,6 +59,9 @@ func common_editor_text_and_view_mode_test() -> void:
 
 	editor.set_document("", "")
 	assert(not editor.text_edit.gutters_draw_line_numbers)
+	var readme := FileUtils.normalize_path(FileUtils.get_project_root_path().path_join("AGENTS.md"))
+	editor.set_document("# Hello", readme)
+	assert(editor.markdown_label.document_path == readme)
 
 	editor.free()
 	pass

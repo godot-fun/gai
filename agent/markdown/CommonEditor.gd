@@ -102,6 +102,7 @@ func set_suffix(suffix: String) -> void:
 	if suffix == source_path:
 		return
 	source_path = suffix
+	markdown_label.document_path = suffix if suffix.is_absolute_path() else StringUtils.EMPTY
 	apply_format()
 	pass
 

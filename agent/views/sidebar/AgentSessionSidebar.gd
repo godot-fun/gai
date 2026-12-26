@@ -329,15 +329,10 @@ func apply_theme() -> void:
 	theme = SessionSidebarTheme.tooltip_theme()
 	var surface := SessionSidebarTheme.surface()
 	add_theme_stylebox_override("panel", StyleBoxHelper.create_style_box_flat(surface))
-	var accent := SessionSidebarTheme.accent()
-	var mineral := SessionSidebarTheme.mineral()
 	landscape_material.set_shader_parameter("surface", surface)
 	selection_material.set_shader_parameter("surface", surface)
-	for paint: ShaderMaterial in [landscape_material, wind_material, rule_material, scroll_material,
-			selection_material, hover_material, flow_material]:
-		paint.set_shader_parameter("accent", accent)
-		paint.set_shader_parameter("mineral", mineral)
-		paint.set_shader_parameter("night", ThemeColor.is_dark_theme())
+	SessionSidebarTheme.apply_palette([landscape_material, wind_material, rule_material, scroll_material,
+			selection_material, hover_material, flow_material])
 	selection_material.set_shader_parameter("radius", float(ControlSize.radius_lg))
 	update_landscape()
 	column.add_theme_constant_override("separation", Margin.ma_4)

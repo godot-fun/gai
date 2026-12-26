@@ -63,6 +63,8 @@ func AgentToolbar_accent_color_repaint_test() -> void:
 	var workspace := toolbar.workspace_button
 	assert(workspace.get_theme_color("font_pressed_color") == first)
 	assert(toolbar.sky.paint.get_shader_parameter("accent") == first)
+	var first_light: Color = toolbar.sky.paint.get_shader_parameter("starlight")
+	assert(first_light.r > first_light.g)
 
 	ThemeColor.set_theme_color(Color("#35c2a0"))
 	assert(toolbar.theme_color_select.color_picker.color == ThemeColor.theme_color)
@@ -70,6 +72,8 @@ func AgentToolbar_accent_color_repaint_test() -> void:
 	assert(second.g > second.r and second == AgentToolbarButton.ink())
 	assert(workspace.get_theme_color("font_pressed_color") == second)
 	assert(toolbar.sky.paint.get_shader_parameter("accent") == second)
+	var second_light: Color = toolbar.sky.paint.get_shader_parameter("starlight")
+	assert(second_light.g > second_light.r)
 	assert(memory.get_theme_color("font_pressed_color") == second)
 	assert(memory.button_pressed and toggles.is_empty())
 	ThemeColor.set_theme_color(original)

@@ -1,9 +1,8 @@
 ﻿shader_type canvas_item;
 render_mode unshaded;
 
-uniform vec4 accent : source_color;
-uniform vec4 mineral : source_color;
-uniform bool night;
+#include "res://agent/views/sidebar/starlight.gdshaderinc"
+
 uniform vec2 flow = vec2(0.0);
 uniform vec2 touch = vec2(0.0);
 uniform float pointer_y = 0.0;
@@ -35,7 +34,6 @@ void fragment() {
 	float focus = spot * (0.28 * contact.x + 0.51 * contact.y);
 
 	vec3 stone = mix(accent.rgb, mineral.rgb, 0.51 + 0.26 * vein);
-	vec3 pearl = night ? vec3(1.0, 0.95, 0.77) : vec3(1.0, 0.92, 0.68);
 	vec3 jade = mix(stone, night ? vec3(0.28, 0.82, 0.72) : vec3(0.0, 0.47, 0.42), 0.26);
 	vec3 color = jade * (0.67 + 0.10 * grain + 0.10 * vein + 0.11 * contact.x);
 	color = mix(color, jade, 0.28 + 0.35 * caustic);
@@ -43,7 +41,7 @@ void fragment() {
 	// Preserve a shaded side when the pointer covers a very short grabber.
 	float side = smoothstep(-0.04, 0.32, x);
 	float gleam = min(0.86, sheen + (0.52 * trail + 0.73 * focus) * (1.0 - 0.82 * side));
-	color = mix(color, pearl, gleam);
+	color = mix(color, starlight.rgb, gleam);
 	float opacity = (night ? 0.56 : 0.64) + 0.058 * vein + 0.039 * grain + 0.25 * sheen;
 	opacity += 0.19 * contact.x + 0.21 * flow.y + 0.33 * focus;
 	if (!night) {

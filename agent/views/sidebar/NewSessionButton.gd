@@ -34,9 +34,7 @@ func apply_theme() -> void:
 
 	var ink := Colors.LIGHT_SURFACE if ThemeColor.is_dark_theme() else Colors.DARK_DEEP_SURFACE
 	ButtonStyle.apply_font_colors(self, ink, ink, ink)
-	sky.set_shader_parameter("base", ThemeColor.accent_theme_color())
-	sky.set_shader_parameter("mineral", SessionSidebarTheme.mineral())
-	sky.set_shader_parameter("night", ThemeColor.is_dark_theme())
+	SessionSidebarTheme.apply_palette([sky], ThemeColor.accent_theme_color())
 	apply_locale()
 	update_geometry()
 	pass

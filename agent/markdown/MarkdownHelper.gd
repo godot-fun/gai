@@ -188,10 +188,16 @@ const BODY_PROBE_LENGTH := 200
 ## "" means the click belongs to the browser guess.
 static func async_search_link_file(destination: String, markdown_body: MarkdownRichTextLabel) -> String:
 	var path := destination.strip_edges()
-	var local_path := resolve_local_link(path)
-	if path.is_absolute_path() or path.contains("://"):
-		return local_path
+	if path.contains("://") or without_link_anchor(path).is_absolute_path():
+		return resolve_local_link(path)
 	path = without_link_anchor(path)
+	# Markdown links are relative to the document first: `../Preview.tscn` from a nested README is a
+	# sibling folder, not a website, and the workspace root often has no such path.
+	if StringUtils.is_not_blank(markdown_body.document_path):
+		var beside := FileUtils.normalize_path(markdown_body.document_path.get_base_dir().path_join(path))
+		if FileUtils.exists(beside):
+			return beside
+	var local_path := resolve_local_link(path)
 	var file_name := path.get_file()
 	if file_name.is_empty() or file_name.get_extension().is_empty():
 		return local_path
@@ -256,6 +262,9 @@ static func handle_meta_clicked(meta: Variant, markdown_body: MarkdownRichTextLa
 	if not is_http and not lower.begins_with("mailto:"):
 		if url.begins_with("//"):
 			url = "https:" + url
+		elif url.begins_with("./") or url.begins_with("../") or url.begins_with(".\\") or url.begins_with("..\\"):
+			Log.info("unresolved relative link:[{}]", url)
+			return
 		elif url.contains(".") and not url.contains(" "):
 			url = "https://" + url
 		else:

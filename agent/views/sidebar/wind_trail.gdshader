@@ -1,11 +1,9 @@
 ﻿shader_type canvas_item;
 render_mode unshaded;
 
+#include "res://agent/views/sidebar/starlight.gdshaderinc"
 #include "res://agent/views/sidebar/valley_wind.gdshaderinc"
 
-uniform bool night;
-uniform vec4 accent : source_color;
-uniform vec4 mineral : source_color;
 uniform float phase;
 uniform vec2 rect_size;
 uniform float span = 1.0;
@@ -39,9 +37,8 @@ void fragment() {
 	mask *= smoothstep(0.0, 2.0 * gutter, y);
 	mask *= 1.0 - 0.28 * upper_list_weight(run);
 	vec3 ink = mix(mineral.rgb, accent.rgb, 0.55);
-	vec3 gold = night ? vec3(1.0, 0.91, 0.67) : vec3(0.78, 0.37, 0.10);
 	float veil = exp(-d * 2.14);
-	vec3 color = mix(ink, gold, 0.76 * rim);
+	vec3 color = mix(ink, starlight.rgb, 0.52 * rim);
 	float strength = 0.20 * veil + 0.14 * silk + 0.21 * gust * rim;
 	COLOR = vec4(color, mask * tip * strength);
 }

@@ -10,8 +10,6 @@ uniform float action;
 uniform bool hovered;
 uniform bool decorated = true;
 uniform vec4 surface : source_color;
-uniform vec4 accent : source_color;
-uniform vec4 mineral : source_color;
 uniform float arrival : hint_range(0.0, 1.0) = 1.0;
 
 // Clockwise distance from the left midpoint. The round corners contribute their
@@ -33,7 +31,7 @@ float beam(float path, float head) {
 	return smoothstep(-0.24, 0.0, t) * (1.0 - smoothstep(0.0, 0.075, t));
 }
 
-vec3 silk(vec3 paper, vec2 p, float px, vec3 tint, vec3 gold) {
+vec3 silk(vec3 paper, vec2 p, float px, vec3 tint) {
 	float drift = sin(phase * 15.0 + p.x * 1.6);
 	float bend = sin(phase * 11.0 - p.x * 2.5);
 	float curve = 0.28 + 0.23 * p.x + 0.12 * sin(2.1 * p.x - 0.7) + 0.05 * drift;
@@ -45,8 +43,8 @@ vec3 silk(vec3 paper, vec2 p, float px, vec3 tint, vec3 gold) {
 	vec3 color = mix(paper, tint, halo * (0.23 + 0.19 * gleam));
 	float hair = 1.0 - smoothstep(0.0, px * 1.25, abs(a));
 	float thread = 1.0 - smoothstep(0.0, px, abs(b));
-	color = mix(color, gold, (0.28 + 0.53 * gleam) * hair + 0.27 * thread);
-	return mix(color, gold, 0.30 * gleam * exp(-abs(a) * 30.0));
+	color = mix(color, starlight.rgb, (0.19 + 0.35 * gleam) * hair + 0.27 * thread);
+	return mix(color, starlight.rgb, 0.20 * gleam * exp(-abs(a) * 30.0));
 }
 
 void fragment() {
@@ -57,7 +55,6 @@ void fragment() {
 	float depth = radius - length(max(q, 0.0)) - min(max(q.x, q.y), 0.0);
 	float settle = decorated ? 1.0 - pow(1.0 - arrival, 3.0) : 1.0;
 	vec3 tint = mix(accent.rgb, mineral.rgb, smoothstep(0.08, 0.92, UV.x));
-	vec3 gold = night ? vec3(1.0, 0.89, 0.58) : vec3(0.88, 0.47, 0.09);
 	float wash = 0.14 + 0.10 * (1.0 - UV.x) + 0.044 * (1.0 - UV.y);
 	wash += hovered ? 0.018 : 0.0;
 	// A pale accent can lighten the paper almost as much as the lettering.
@@ -75,7 +72,7 @@ void fragment() {
 	float free = smoothstep(0.0, 0.85, gap) * (1.0 - smoothstep(1.9, 3.8, p.x));
 	if (decorated && free > 0.0) {
 		p.y -= 0.21 * (1.0 - settle);
-		color = mix(color, silk(color, p, px, tint, gold), free * settle);
+		color = mix(color, silk(color, p, px, tint), free * settle);
 	}
 	color += (hash(floor(UV * rect_size)) - 0.5) * 0.014;
 
@@ -92,21 +89,20 @@ void fragment() {
 		float current = (tail + 0.76 * secondary) * orbit;
 		float energy = min(1.0, current + sweep);
 		float focus = max(pow(tail, 3.0) * orbit, sweep);
-		vec3 edge = mix(tint, gold, smoothstep(0.22, 0.78, focus));
-		vec3 glint = night ? vec3(1.0, 0.99, 0.89) : vec3(1.0, 0.76, 0.20);
-		edge = mix(edge, glint, 0.75 * pow(focus, 5.0));
+		vec3 edge = mix(tint, starlight.rgb, smoothstep(0.22, 0.78, focus));
+		edge = mix(edge, star_core.rgb, 0.75 * pow(focus, 5.0));
 		// Broaden just the moving highlights. The base outline and title stay still.
 		float glow = (1.0 - smoothstep(0.0, radius, depth)) * exp(-max(depth, 0.0) * px * 10.5);
-		color = mix(color, tint, 0.80 * glow * energy);
+		color = mix(color, tint, 0.52 * glow * energy);
 		float width = 0.021 * rect_size.y + (0.70 + 0.011 * rect_size.y) * energy;
 		float rim = 1.0 - smoothstep(width - 0.5, width + 0.5, depth);
-		color = mix(color, edge, rim * (0.28 + 0.72 * energy));
+		color = mix(color, edge, rim * (0.28 + 0.46 * energy));
 	}
 
 	// Keep the marker inside the existing padding without displacing the label.
 	vec2 pin = vec2(UV.x * rect_size.x * px - 0.041, max(0.0, abs(UV.y - 0.5) - (0.07 + 0.17 * settle)));
 	float stroke = 1.0 - smoothstep(0.025 - 0.5 * px, 0.034 + 0.5 * px, length(pin));
 	color = mix(color, accent.rgb, 0.44 * exp(-length(pin) * 13.0));
-	color = mix(color, mix(accent.rgb, gold, 0.60 * (1.0 - UV.y)), stroke);
+	color = mix(color, mix(accent.rgb, starlight.rgb, 0.60 * (1.0 - UV.y)), stroke);
 	COLOR = vec4(color, COLOR.a * smoothstep(-0.5, 0.5, depth));
 }

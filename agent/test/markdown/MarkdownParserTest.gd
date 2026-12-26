@@ -835,6 +835,25 @@ func workspace_link_search_test() -> void:
 	pass
 
 
+## Nested documents link with `./` and `../`. Those destinations are files beside the document, and a
+## miss used to become `https://../…` and open the browser.
+func document_relative_link_search_test() -> void:
+	var previous_workspace := Workspace.get_workspace_dir()
+	assert(Workspace.set_workspace_dir(FileUtils.get_project_root_path()))
+	var readme_path := Workspace.resolve_workspace_path("agent/test/visual/ink_landscape/README.md")
+	var preview_path := Workspace.resolve_workspace_path("agent/test/visual/VisualEffectPreview.tscn")
+	var landscape_path := Workspace.resolve_workspace_path("agent/views/visuals/ink_landscape/InkLandscape.gd")
+	var body := MarkdownHelper.create_rich_text_label(Color.WHITE, FileUtils.read_file_to_string(readme_path), true)
+	body.document_path = readme_path
+	assert(await MarkdownHelper.async_search_link_file("../VisualEffectPreview.tscn#top", body) == preview_path)
+	assert(await MarkdownHelper.async_search_link_file("../../../views/visuals/ink_landscape/InkLandscape.gd", body) == landscape_path)
+	assert(await MarkdownHelper.async_search_link_file("./README.md", body) == readme_path)
+	assert(await MarkdownHelper.async_search_link_file("../missing.tscn", body) == StringUtils.EMPTY)
+	body.free()
+	assert(Workspace.set_workspace_dir(previous_workspace))
+	pass
+
+
 func local_file_link_prefix_test() -> void:
 	var folder_path := ProjectSettings.globalize_path("res://agent/markdown").replace("\\", "/")
 	var file_bbcode := MarkdownParser.inline_to_bbcode(MarkdownHelper.format_path_as_markdown(r"C:\My Files\notes.bin"))

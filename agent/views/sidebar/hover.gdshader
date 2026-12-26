@@ -1,13 +1,12 @@
 shader_type canvas_item;
 render_mode unshaded;
 
+#include "res://agent/views/sidebar/starlight.gdshaderinc"
+
 uniform vec2 rect_size;
 uniform float label_end;
 uniform float action;
 uniform float seconds;
-uniform vec4 accent : source_color;
-uniform vec4 mineral : source_color;
-uniform bool night;
 
 varying vec2 point;
 

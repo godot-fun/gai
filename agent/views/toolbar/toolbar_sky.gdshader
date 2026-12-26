@@ -4,8 +4,6 @@ render_mode unshaded;
 #include "res://agent/views/sidebar/sky_math.gdshaderinc"
 
 uniform vec4 surface : source_color;
-uniform vec4 accent : source_color;
-uniform vec4 mineral : source_color;
 uniform float rim_width;
 uniform vec2 opening;
 uniform vec2 hover;
@@ -19,7 +17,7 @@ float ribbon_height(float x, float cycle) {
 }
 
 // Scale the panorama by row height so resizing reveals more of the horizon.
-vec3 panorama(vec3 base, vec2 p, float span, float px, vec3 tint, vec3 gold) {
+vec3 panorama(vec3 base, vec2 p, float span, float px, vec3 tint) {
 	float cycle = TAU * (TIME / 180.0);
 	float drift = sin(14.0 * cycle);
 	float detail = smoothstep(1.15, 3.6, span);
@@ -37,7 +35,7 @@ vec3 panorama(vec3 base, vec2 p, float span, float px, vec3 tint, vec3 gold) {
 	float haze = exp(-3.8 * abs(p.y + 0.16));
 	vec3 pale = mix(tint, vec3(1.0), 0.65);
 	vec3 c = mix(base, tint, 0.12 * haze + 0.078 * glow);
-	c = mix(c, night ? pale : vec3(1.0), 0.23 * haze + 0.18 * glow);
+	c = mix(c, night ? pale : vec3(1.0), 0.17 * haze + 0.12 * glow);
 
 	float dust = sky_dust(p, cycle, px);
 	c = mix(c, night ? pale : tint, dust * (night ? 0.84 : 0.32));
@@ -48,7 +46,7 @@ vec3 panorama(vec3 base, vec2 p, float span, float px, vec3 tint, vec3 gold) {
 	c = mix(c, night ? pale : vec3(1.0), exp(-abs(veil) * 9.0) * (0.08 + 0.22 * shaft));
 	float arc = p.y - 0.10 - 0.14 * sin(1.15 * p.x - 0.5 + 0.14 * drift + 0.34 * sin(p.x * 0.94));
 	float shimmer = pow(0.5 + 0.5 * cos(1.64 * p.x - 16.0 * cycle), 5.0);
-	c = mix(c, tint, (0.25 + 0.35 * shimmer) * sky_stroke(arc, px));
+	c = mix(c, tint, (0.17 + 0.24 * shimmer) * sky_stroke(arc, px));
 	c = mix(c, tint, 0.14 * exp(-abs(arc) * 18.0));
 
 	if (p.y < 0.12) {
@@ -63,7 +61,7 @@ vec3 panorama(vec3 base, vec2 p, float span, float px, vec3 tint, vec3 gold) {
 	}
 	c = mix(base, c, 0.08 + 0.92 * detail);
 	float tail = exp(-abs(dx) * (dx < 0.0 ? 0.24 - 0.09 * steering.z : 0.84));
-	c = mix(c, gold, tail * (0.78 * sky_stroke(q.y, px) + 0.19 * exp(-abs(q.y) * 23.0)));
+	c = mix(c, starlight.rgb, tail * (0.52 * sky_stroke(q.y, px) + 0.12 * exp(-abs(q.y) * 23.0)));
 	return trail_glint(c, q, 0.162 + 0.016 * drift + 0.028 * steering.z);
 }
 
@@ -73,7 +71,6 @@ void fragment() {
 	vec2 pos = size * UV;
 	float bottom = size.y - pos.y;
 	vec3 tint = mix(accent.rgb, mineral.rgb, 0.56);
-	vec3 gold = sky_gold();
 	float wash = exp(-pos.x * px * 0.45);
 	vec3 c = mix(surface.rgb, tint, 0.022 + 0.080 * wash + 0.028 * UV.y * UV.y);
 
@@ -82,7 +79,7 @@ void fragment() {
 	float reveal = smoothstep(0.0, clamp(0.24 * span, 0.4, 2.6), 0.5 * span - abs(p.x));
 	reveal *= smoothstep(0.70, 1.22, span) * (1.0 - 0.84 * smoothstep(3.2, 10.0, abs(p.x)));
 	if (reveal > 0.0) {
-		c = mix(c, panorama(c, p, span, px, tint, gold), reveal);
+		c = mix(c, panorama(c, p, span, px, tint), reveal);
 	}
 
 	// One pool of light changes targets. A press sends a short wave along the rim.
@@ -91,10 +88,10 @@ void fragment() {
 	float wave = abs(abs(pos.x - pulse.x) * px - 3.9 * pulse.y);
 	float flash = (1.0 - pulse.y) * exp(-wave * 4.6);
 	c = mix(c, accent.rgb, spot * (0.04 + 0.23 * exp(-bottom * px * 7.5)));
-	c = mix(c, gold, flash * 0.44 * exp(-bottom * px * 12.0));
+	c = mix(c, starlight.rgb, flash * 0.30 * exp(-bottom * px * 12.0));
 	c += (hash(floor(pos)) - 0.5) * 0.010;
 	if (bottom < rim_width) {
-		c = mix(c, mix(tint, gold, flash), min(1.0, 0.16 + 0.15 * wash + 0.68 * spot + 0.85 * flash));
+		c = mix(c, mix(tint, starlight.rgb, flash), min(1.0, 0.16 + 0.15 * wash + 0.68 * spot + 0.56 * flash));
 	}
 	COLOR = vec4(c, 1.0);
 }

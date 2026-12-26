@@ -1,7 +1,5 @@
-﻿#include "res://agent/views/sidebar/sky_math.gdshaderinc"
+﻿#include "res://agent/views/sidebar/starlight.gdshaderinc"
 
-uniform vec4 accent : source_color;
-uniform vec4 mineral : source_color;
 uniform float radius;
 uniform float seconds;
 uniform float origin;
@@ -22,8 +20,4 @@ float pigment(vec2 p) {
 float paper_depth(vec2 point, vec2 size) {
 	vec2 q = abs(point - size * 0.5) - size * 0.5 + radius;
 	return radius - length(max(q, 0.0)) - min(max(q.x, q.y), 0.0);
-}
-
-vec3 ink_gold() {
-	return night ? vec3(1.0, 0.84, 0.49) : vec3(0.85, 0.49, 0.13);
 }

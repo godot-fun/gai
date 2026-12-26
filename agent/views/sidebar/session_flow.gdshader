@@ -1,9 +1,8 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-uniform vec4 accent : source_color;
-uniform vec4 mineral : source_color;
-uniform bool night;
+#include "res://agent/views/sidebar/starlight.gdshaderinc"
+
 uniform float edge_light_opacity = 1.0;
 // Clock, current width, visibility, and the outward ripple on reading.
 instance uniform vec4 motion;
@@ -33,22 +32,22 @@ vec3 reflected_light(vec3 body, vec2 p, float z, float aa, float pool) {
 	float veil = exp(-12.0 * (d + 0.11) * (d + 0.11));
 	float fade = smoothstep(0.02, 0.32, dew_glint) * (1.0 - smoothstep(0.68, 0.98, dew_glint));
 	float light = exp(-2.8 * across * across) * smoothstep(0.05, 0.54, z);
-	// The last light pools briefly in the warm reflection along the lower lip.
+	// The last light pools briefly in the reflection along the lower lip.
 	float tail = dew_glint - 0.74;
 	float foot = p.x - 0.29 - 1.34 * tail;
 	float caustic = pool * exp(-8.0 * foot * foot - 46.0 * tail * tail);
-	vec3 pearl = mix(vec3(1.0, 0.94, 0.76), vec3(1.0, 1.0, 0.98), ray);
+	vec3 pearl = mix(starlight.rgb, vec3(1.0), ray);
 	float glimmer = (0.51 * ray + 0.19 * veil) * light + 0.50 * caustic;
 	return mix(body, pearl, glimmer * fade * edge_light_opacity);
 }
 
 // A single lens changes from reflected sunlight to jade as it fills.
 // The glint slides over the curved face. Light collects on the opposite lip.
-vec3 jade(vec2 p, vec3 ink, vec3 gold, float gather, float tension, float aa) {
+vec3 jade(vec2 p, vec3 ink, vec3 highlight, float gather, float tension, float aa) {
 	float r = length(p);
 	float z = sqrt(max(0.0, 1.0 - r * r));
 	float sun = 1.0 - smoothstep(0.01, 0.78, gather);
-	vec3 tint = mix(ink, gold, sun);
+	vec3 tint = mix(ink, highlight, sun);
 	float curl = 0.10 * sin(3.1 * p.x + 2.3 * p.y) + 0.043 * sin(6.6 * p.x - 1.1 * p.y);
 	float light = smoothstep(-0.42, 0.85, 0.29 * p.x - p.y + curl);
 	vec3 milk = mix(tint, vec3(1.0), night ? 0.25 : 0.37);
@@ -58,7 +57,7 @@ vec3 jade(vec2 p, vec3 ink, vec3 gold, float gather, float tension, float aa) {
 	float lip = abs(length(p + vec2(-0.17, 0.085)) - 0.64);
 	float pool = smoothstep(0.21, 0.93, -p.y + 0.58 * p.x);
 	pool *= exp(-lip / (0.056 + 0.66 * aa));
-	body = mix(body, mix(gold, vec3(1.0), 0.51), pool);
+	body = mix(body, mix(highlight, vec3(1.0), 0.51), pool);
 	float band = smoothstep(0.64, 0.98, r);
 	vec3 rim = night ? mix(tint, vec3(1.0), 0.55) : tint * 0.63;
 	body = mix(body, rim, band);
@@ -70,12 +69,12 @@ vec3 jade(vec2 p, vec3 ink, vec3 gold, float gather, float tension, float aa) {
 	float gloss = exp(-dot(spot * vec2(6.8, 19.0), spot));
 	float glint = exp(-dot(spot * vec2(18.0, 49.0), spot));
 	float arc = exp(-abs(r - 0.84) / (0.025 + 0.44 * aa)) * smoothstep(0.35, 1.0, p.y - 0.46 * p.x);
-	body = mix(body, vec3(1.0, 1.0, 0.98), min(1.0, 0.80 * gloss + glint + 0.80 * arc));
+	body = mix(body, vec3(1.0), min(1.0, 0.80 * gloss + glint + 0.80 * arc));
 	if (dew_glint > 0.0 && z > 0.0) {
 		body = reflected_light(body, p, z, aa, pool);
 	}
-	vec3 warm = mix(gold, vec3(1.0, 0.99, 0.89), night ? 0.76 : 0.07);
-	return mix(body, warm, sun * (0.24 + 0.54 * smoothstep(0.13, 0.64, aa)));
+	vec3 reflected = mix(highlight, vec3(1.0), night ? 0.76 : 0.07);
+	return mix(body, reflected, sun * (0.24 + 0.54 * smoothstep(0.13, 0.64, aa)));
 }
 
 void fragment() {
@@ -86,7 +85,6 @@ void fragment() {
 	float presence = motion.z;
 	float ripple = motion.w;
 	float glow = 0.48 + 0.52 * edge_light_opacity;
-	vec3 gold = night ? vec3(1.0, 0.86, 0.51) : vec3(0.85, 0.48, 0.075);
 	vec3 jade_color = mix(accent.rgb, mineral.rgb, 0.29);
 	vec3 silk = night ? mix(accent.rgb, vec3(1.0), 0.34) : accent.rgb * 0.81;
 
@@ -97,7 +95,7 @@ void fragment() {
 	// between the fading tips and the selection rim, even at low UI scales.
 	float current = smoothstep(0.32, 0.96, lift);
 	float crest = current * (0.74 + 0.26 * emphasis);
-	gold = mix(gold, night ? vec3(1.0, 0.71, 0.19) : vec3(0.93, 0.43, 0.04), current);
+	vec3 highlight = mix(starlight.rgb, accent.rgb, 0.35 * current);
 	float span = (0.072 + 0.362 * flow + 0.058 * tension) * (0.26 + 0.74 * presence);
 	float room = max(0.0, 0.5 - 1.5 * px - span);
 	span += min(0.038 * current, room);
@@ -129,7 +127,7 @@ void fragment() {
 		// A traveling reflection keeps the current flowing through each turn.
 		float surge = smoothstep(-0.3, 1.0, cos(3.35 * u - 2.0 * t)) * current;
 		float wash = (0.23 + 0.24 * crest * roll + 0.16 * surge) * (1.0 - smoothstep(-px, 0.046, fold));
-		// The gold trail shortens as the moving bead changes direction.
+		// The highlight trail shortens as the moving bead changes direction.
 		float lag = u - lead + 0.27 * speed;
 		float wake = crest * exp(-6.2 * lag * lag);
 		wash += (glow * 0.30 + 0.24 * crest + 0.34 * wake + 0.22 * surge) * exp(-(16.0 - 1.8 * crest) * dist.y);
@@ -143,10 +141,10 @@ void fragment() {
 		vec3 bank = mix(mineral.rgb, night ? silk : silk * 0.54, (0.19 + edge) * crest);
 		bank = mix(bank, night ? mix(silk, vec3(1.0), 0.55) : silk * 0.41, surge * (0.34 + 0.46 * line.x));
 		color = mix(bank, silk, 0.20 + line.y * (0.59 + 0.20 * clamp(ridge, -1.0, 1.0)));
-		color = mix(color, night ? vec3(0.90, 1.0, 1.0) : silk * 0.5, line.y * surge * 0.54);
-		color = mix(color, gold, line.y * wake);
+		color = mix(color, night ? star_core.rgb : silk * 0.5, line.y * surge * 0.54);
+		color = mix(color, highlight, 0.70 * line.y * wake);
 		color = mix(color, mix(silk, vec3(1.0), 0.63), sheen * line.y);
-		color = mix(color, mix(gold, vec3(1.0), (night ? 0.45 : 0.22) * gleam), thread);
+		color = mix(color, mix(highlight, vec3(1.0), (night ? 0.45 : 0.22) * gleam), 0.70 * thread);
 		alpha = min(1.0, wash + (0.58 + 0.31 * crest) * line.x + 0.83 * line.y + thread);
 		alpha *= tip * smoothstep(0.13, 0.52, flow);
 		color = mix(jade_color, color, min(1.0, 2.0 * alpha));
@@ -167,13 +165,15 @@ void fragment() {
 	float r = length(drop);
 	float bead = 1.0 - smoothstep(1.0 - 0.57 * px / radius, 1.0 + 0.57 * px / radius, r);
 	float halo = glow * exp(-max(0.0, r - 0.87) * 2.35) * (0.31 + 0.11 * tension);
-	vec3 glass = jade(drop, jade_color, gold, gather, tension, px / radius);
-	glass = mix(glass, vec3(1.0, 0.99, 0.94), 0.24 * settle * exp(-abs(drop.x + 0.35 * drop.y - 0.17) * 4.1));
 	color = mix(color, jade_color, halo);
-	// A thin band of shade keeps the moving gold legible against the crest.
+	// A thin band of shade keeps the moving highlight legible against the crest.
 	float shade = current * (1.0 - smoothstep(0.90, 1.46, r));
 	color = mix(color, night ? jade_color * 0.16 : vec3(1.0), shade * 0.74);
-	color = mix(color, glass, bead);
+	if (bead > 0.0) {
+		vec3 glass = jade(drop, jade_color, highlight, gather, tension, px / radius);
+		glass = mix(glass, vec3(1.0), 0.24 * settle * exp(-abs(drop.x + 0.35 * drop.y - 0.17) * 4.1));
+		color = mix(color, glass, bead);
+	}
 	alpha = max(alpha, bead + (1.0 - bead) * halo);
 	alpha *= smoothstep(0.0, 0.68, presence);
 	float ring = abs(length(p) - 0.14 - 0.30 * ripple);
