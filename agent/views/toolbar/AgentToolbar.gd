@@ -14,8 +14,9 @@ extends PanelContainer
 @onready var actions: HBoxContainer = $Strip/ToolbarRow/Actions
 @onready var editor_button: EditorButton = $Strip/ToolbarRow/Actions/EditorButtonWrap
 @onready var workflow_button: Button = $Strip/ToolbarRow/Actions/WorkflowButton
-@onready var note_button: Button = $Strip/ToolbarRow/Actions/NoteButton
 @onready var browser_button: BrowserButton = $Strip/ToolbarRow/Actions/BrowserButton
+@onready var log_button: Button = $Strip/ToolbarRow/Actions/LogButton
+@onready var note_button: Button = $Strip/ToolbarRow/Actions/NoteButton
 @onready var search_button: Button = $Strip/ToolbarRow/Actions/SearchButton
 @onready var spacer: Control = $Strip/ToolbarRow/ToolbarSpacer
 @onready var context: PanelContainer = $Strip/ToolbarRow/Context
@@ -25,13 +26,12 @@ extends PanelContainer
 @onready var agent_prompt_toggle: PromptToggle = $Strip/ToolbarRow/Context/Toggles/AgentPromptToggleButton
 @onready var system_prompt_toggle: PromptToggle = $Strip/ToolbarRow/Context/Toggles/SystemPromptToggleButton
 @onready var utilities: HBoxContainer = $Strip/ToolbarRow/Utilities
-@onready var log_button: Button = $Strip/ToolbarRow/Utilities/LogButton
 @onready var visuals_button: VisualsButton = $Strip/ToolbarRow/Utilities/VisualsButton
 @onready var theme_color_select: ThemeColorSelect = $Strip/ToolbarRow/Utilities/ThemeColorSelect
 @onready var theme_toggle: ThemeToggle = $Strip/ToolbarRow/Utilities/ThemeToggleButton
 @onready var setting_button: Button = $Strip/ToolbarRow/Utilities/SettingButton
 
-@onready var caption_buttons: Array[Button] = [workflow_button, note_button, browser_button, log_button]
+@onready var caption_buttons: Array[Button] = [workflow_button, browser_button, log_button, note_button]
 var captions: Array[String]
 var caption_widths: Array[float] = []
 var wide_width := 0.0
@@ -126,7 +126,7 @@ func apply_logo_theme() -> void:
 ## Measure each caption in the actual font and locale. Each threshold includes
 ## enough room for a small patch of sky between the two sets of controls.
 func measure_labels() -> void:
-	captions = [I18n.t("agent.toolbar.workflow"), I18n.t("note.title"), I18n.t("browser.title"), I18n.t("common.log")]
+	captions = [I18n.t("agent.toolbar.workflow"), I18n.t("browser.title"), I18n.t("common.log"), I18n.t("note.title")]
 	spacing = -1.0
 	set_spacing(0.0)
 	caption_widths.clear()

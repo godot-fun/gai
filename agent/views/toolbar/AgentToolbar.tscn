@@ -80,12 +80,6 @@ size_flags_vertical = 4
 focus_mode = 0
 mouse_default_cursor_shape = 2
 
-[node name="NoteButton" type="Button" parent="Strip/ToolbarRow/Actions"]
-layout_mode = 2
-size_flags_vertical = 4
-focus_mode = 0
-mouse_default_cursor_shape = 2
-
 [node name="BrowserButton" type="Button" parent="Strip/ToolbarRow/Actions"]
 layout_mode = 2
 size_flags_vertical = 4
@@ -93,6 +87,18 @@ focus_mode = 0
 mouse_default_cursor_shape = 2
 toggle_mode = true
 script = ExtResource("5_browser")
+
+[node name="LogButton" type="Button" parent="Strip/ToolbarRow/Actions"]
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+mouse_default_cursor_shape = 2
+
+[node name="NoteButton" type="Button" parent="Strip/ToolbarRow/Actions"]
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+mouse_default_cursor_shape = 2
 
 [node name="SearchButton" type="Button" parent="Strip/ToolbarRow/Actions"]
 layout_mode = 2
@@ -154,12 +160,6 @@ prompt = "system"
 
 [node name="Utilities" type="HBoxContainer" parent="Strip/ToolbarRow"]
 layout_mode = 2
-
-[node name="LogButton" type="Button" parent="Strip/ToolbarRow/Utilities"]
-layout_mode = 2
-size_flags_vertical = 4
-focus_mode = 0
-mouse_default_cursor_shape = 2
 
 [node name="VisualsButton" type="Button" parent="Strip/ToolbarRow/Utilities"]
 layout_mode = 2

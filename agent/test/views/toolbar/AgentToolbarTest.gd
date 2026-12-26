@@ -146,7 +146,7 @@ func toolbar_search_shortcut_test() -> void:
 
 func toolbar_captions_return_one_at_a_time_test() -> void:
 	await build_toolbar()
-	var actions := [toolbar.workflow_button, toolbar.note_button, toolbar.browser_button, toolbar.log_button]
+	var actions := [toolbar.workflow_button, toolbar.browser_button, toolbar.log_button, toolbar.note_button]
 	for count in range(1, actions.size() + 1):
 		stage.size.x = ceili(toolbar.caption_widths[count - 1])
 		await settle()
