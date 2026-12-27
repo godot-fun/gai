@@ -58,7 +58,6 @@ enum Type {
 	VERTICAL_LINE_GLYPH_DITHER,
 	# Physics
 	TAI_CHI,
-	FERROFLUID,
 	SOAP_BUBBLES,
 	LAVA_LAMP,
 	MURMURATION,
@@ -178,8 +177,6 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			return AuroraFjord.new()
 		Type.TAI_CHI:
 			return TaiChi.new()
-		Type.FERROFLUID:
-			return Ferrofluid.new()
 		Type.SOAP_BUBBLES:
 			return SoapBubbles.new()
 		Type.LAVA_LAMP:

@@ -85,7 +85,6 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 		"title": "Physics",
 		"effects": [
 			{"type": VisualControl.Type.TAI_CHI, "label": "Tai Chi"},
-			{"type": VisualControl.Type.FERROFLUID, "label": "Ferrofluid"},
 			{"type": VisualControl.Type.SOAP_BUBBLES, "label": "Soap Bubbles"},
 			{"type": VisualControl.Type.LAVA_LAMP, "label": "Lava Lamp"},
 			{"type": VisualControl.Type.MURMURATION, "label": "Murmuration"},
