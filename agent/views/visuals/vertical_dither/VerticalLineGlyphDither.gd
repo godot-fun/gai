@@ -62,7 +62,10 @@ const SHAPE_SIDE_RATIO := 0.92
 const INK_OPACITY := 0.18
 const INK_PULSE := 0.12
 const PULSE_DECAY_PER_SECOND := 0.45
-const STREAM_PULSE := 0.12
+const RESULT_SECONDS := 0.85
+const STREAM_RELEASE := 1.6
+const STREAM_FLOOR := 0.32
+const STREAM_CHARACTERS := 24.0
 const ASSEMBLY_SECONDS := 0.58
 const SWEEP_SECONDS := 2.4
 const TOOL_SWEEP_SECONDS := 1.1
@@ -79,6 +82,17 @@ const INK_LIGHT := Color(0.212, 0.212, 0.235)
 static var sdf_texture: ImageTexture = null
 static var glyph_texture: ImageTexture = null
 
+## A single visual can serve several sessions, including tools with identical call IDs.
+class SessionActivity extends RefCounted:
+	var stream := Vector2.ZERO
+	var tools: Dictionary[String, bool] = {}
+
+
+var sessions: Dictionary[int, SessionActivity] = {}
+## Reasoning, answer and tool weights can overlap. Results fade independently.
+var activity := Vector3.ZERO
+var results := Vector2.ZERO
+var stopped := false
 var background: CyberAmbientOverlay
 var scene_viewport: SubViewport
 var raymarch_material: ShaderMaterial
@@ -239,6 +253,10 @@ static func glyph_atlas() -> ImageTexture:
 
 
 func on_agent_start(session_id: int) -> void:
+	sessions.clear()
+	activity = Vector3.ZERO
+	results = Vector2.ZERO
+	stopped = false
 	elapsed_ms = 0.0
 	frame_accumulator = 0.0
 	pulse = 0.0
@@ -252,23 +270,37 @@ func on_agent_start(session_id: int) -> void:
 		dither_material.set_shader_parameter("assembly", assembly)
 		dither_material.set_shader_parameter("dissolving", false)
 		dither_material.set_shader_parameter("sweep", sweep)
+		apply_activity()
 	if background != null:
 		background.on_agent_start(session_id)
 	pass
 
 
 func on_agent_end(session_id: int, error_message: String) -> void:
-	pulse = 1.0
+	sessions.clear()
+	activity = Vector3.ZERO
+	stopped = is_user_stop(error_message)
+	pulse = 0.0 if stopped else 1.0
 	finishing = true
+	if stopped:
+		results = Vector2.ZERO
+		sweep = 1.0
+	else:
+		results = Vector2(0.0, 1.0) if StringUtils.is_not_blank(error_message) else Vector2(1.0, 0.0)
+		start_sweep(FINAL_SWEEP_SECONDS)
 	if dither_material != null:
 		dither_material.set_shader_parameter("dissolving", true)
-		start_sweep(FINAL_SWEEP_SECONDS)
+		dither_material.set_shader_parameter("sweep", sweep)
+		apply_activity()
 	if background != null:
 		background.on_agent_end(session_id, error_message)
 	pass
 
 
 func on_turn_start(session_id: int) -> void:
+	if finishing:
+		return
+	clear_stream(session_id)
 	pulse = maxf(pulse, 0.7)
 	if background != null:
 		background.on_turn_start(session_id)
@@ -276,14 +308,54 @@ func on_turn_start(session_id: int) -> void:
 
 
 func on_message_update(session_id: int, chunk: String, stream_kind: String) -> void:
-	if not chunk.is_empty() and stream_kind == OpenAiClient.STREAM_KIND_CONTENT:
-		pulse = minf(1.0, pulse + STREAM_PULSE)
+	if finishing or chunk.is_empty() or stream_kind not in [OpenAiClient.STREAM_KIND_CONTENT, OpenAiClient.STREAM_KIND_REASONING]:
+		return
+	var state := session_activity(session_id)
+	# Short deltas get a visible floor. Subsequent energy scales with character count.
+	var energy := float(chunk.length()) / STREAM_CHARACTERS
+	if stream_kind == OpenAiClient.STREAM_KIND_CONTENT:
+		state.stream = Vector2(0.0, minf(1.0, maxf(STREAM_FLOOR, state.stream.y) + energy))
+		pulse = maxf(pulse, 0.12)
+	else:
+		state.stream = Vector2(minf(1.0, maxf(STREAM_FLOOR, state.stream.x) + energy), 0.0)
 	if background != null:
 		background.on_message_update(session_id, chunk, stream_kind)
 	pass
 
 
+func session_activity(session_id: int) -> SessionActivity:
+	if not sessions.has(session_id):
+		sessions[session_id] = SessionActivity.new()
+	return sessions[session_id]
+
+
+func clear_stream(session_id: int) -> void:
+	if sessions.has(session_id):
+		sessions[session_id].stream = Vector2.ZERO
+	pass
+
+
+func on_message_complete(session_id: int, _usage: OpenAiUsage) -> void:
+	clear_stream(session_id)
+	pass
+
+
+func on_turn_end(session_id: int) -> void:
+	clear_stream(session_id)
+	pass
+
+
+func on_session_detached(session_id: int) -> void:
+	sessions.erase(session_id)
+	pass
+
+
 func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: String, args: Dictionary[String, Variant]) -> void:
+	if finishing:
+		return
+	var state := session_activity(session_id)
+	state.stream = Vector2.ZERO
+	state.tools[tool_call_id] = true
 	pulse = minf(1.0, pulse + 0.5)
 	# A burst of parallel calls should not keep resetting the beam at the left edge.
 	if sweep >= 1.0:
@@ -296,6 +368,14 @@ func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: S
 
 
 func on_tool_execution_end(session_id: int, tool_call_id: String, tool_name: String, result: AgentToolResult) -> void:
+	if finishing:
+		return
+	if sessions.has(session_id):
+		sessions[session_id].tools.erase(tool_call_id)
+	if result.is_error:
+		results.y = 1.0
+	else:
+		results.x = 1.0
 	pulse = maxf(pulse, 0.8)
 	if background != null:
 		background.on_tool_execution_end(session_id, tool_call_id, tool_name, result)
@@ -366,11 +446,40 @@ func sync_ripples() -> void:
 	pass
 
 
+func step_activity() -> void:
+	var target := Vector3.ZERO
+	for session_id: int in sessions:
+		var state := sessions[session_id]
+		target.x = maxf(target.x, state.stream.x)
+		target.y = maxf(target.y, state.stream.y)
+		if not state.tools.is_empty():
+			target.z = 1.0
+		state.stream = state.stream.move_toward(Vector2.ZERO, STEP_SECONDS * STREAM_RELEASE)
+	activity = activity.move_toward(target, STEP_SECONDS * 4.0)
+	results.x = move_toward(results.x, 0.0, STEP_SECONDS / RESULT_SECONDS)
+	results.y = move_toward(results.y, 0.0, STEP_SECONDS / RESULT_SECONDS)
+	pass
+
+
+func apply_activity() -> void:
+	dither_material.set_shader_parameter("activity", activity)
+	dither_material.set_shader_parameter("results", results)
+	dither_material.set_shader_parameter("success_ink", Colors.success)
+	dither_material.set_shader_parameter("error_ink", Colors.error)
+	dither_material.set_shader_parameter("stopped", stopped)
+	var strength := maxf(pulse, activity.y * 0.68 + activity.x * 0.24)
+	dither_material.set_shader_parameter("ink_opacity", INK_OPACITY + strength * INK_PULSE)
+	pass
+
+
 func step_field() -> void:
+	if stopped:
+		return
 	elapsed_ms += STEP_SECONDS * 1000.0
 	pulse = move_toward(pulse, 0.0, STEP_SECONDS * PULSE_DECAY_PER_SECOND)
 	if dither_material != null:
-		dither_material.set_shader_parameter("ink_opacity", INK_OPACITY + pulse * INK_PULSE)
+		step_activity()
+		apply_activity()
 	if raymarch_material == null or sdf_texture == null:
 		return
 	step_lighting()

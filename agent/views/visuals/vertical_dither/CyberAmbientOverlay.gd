@@ -155,6 +155,8 @@ const TINT_DECAY_PER_SECOND := 0.6
 
 ## One expanding ring. [member speed] is in pixels per [constant STEP_SECONDS].
 class Ripple extends RefCounted:
+	var tint := Color.TRANSPARENT
+	var tint_amount := 0.0
 	var center: Vector2 = Vector2.ZERO
 	var radius: float = 0.0
 	var speed: float = 0.3
@@ -219,16 +221,26 @@ func on_agent_start(_session_id: int) -> void:
 	frame_accumulator = 0.0
 	stream_energy = 0.0
 	status_tint_amount = 0.0
-	seed_field()
+	if layout_size == size:
+		seed_field()
+	else:
+		ensure_layout()
+	if not glyphs.is_empty():
+		emit_burst(size * 0.5, 0.8)
 	queue_redraw()
 	pass
 
 
 func on_agent_end(_session_id: int, error_message: String) -> void:
 	stream_energy = 0.0
+	if is_user_stop(error_message):
+		status_tint_amount = 0.0
+		bursts.clear()
+		queue_redraw()
+		return
 	status_tint = Colors.error if StringUtils.is_not_blank(error_message) else Colors.success
 	status_tint_amount = 1.0
-	emit_burst(size * Vector2(0.5, 0.42), 1.1)
+	emit_burst(size * Vector2(0.5, 0.42), 1.1, status_tint)
 	queue_redraw()
 	pass
 
@@ -243,9 +255,9 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 	if chunk.is_empty():
 		return
 	if stream_kind == OpenAiClient.STREAM_KIND_CONTENT:
-		stream_energy = minf(1.0, stream_energy + 0.06 + float(chunk.length()) / 260.0)
-	else:
-		stream_energy = minf(1.0, stream_energy + 0.02)
+		stream_energy = minf(1.0, stream_energy + float(chunk.length()) / 80.0)
+	elif stream_kind == OpenAiClient.STREAM_KIND_REASONING:
+		stream_energy = minf(1.0, stream_energy + float(chunk.length()) / 180.0)
 	pass
 
 
@@ -258,7 +270,7 @@ func on_tool_execution_start(_session_id: int, tool_call_id: String, _tool_name:
 func on_tool_execution_end(_session_id: int, tool_call_id: String, _tool_name: String, result: AgentToolResult) -> void:
 	status_tint = Colors.error if result.is_error else Colors.success
 	status_tint_amount = 1.0
-	emit_burst(burst_center(tool_call_id, size), 1.0)
+	emit_burst(burst_center(tool_call_id, size), 1.0, status_tint)
 	queue_redraw()
 	pass
 
@@ -376,10 +388,12 @@ static func burst_center(key: String, field: Vector2) -> Vector2:
 	return Vector2(clampf(x_ratio * field.x, 0.0, maxf(field.x, 0.0)), clampf(y_ratio * field.y * 0.85, 0.0, maxf(field.y, 0.0)))
 
 
-func emit_burst(center: Vector2, strength: float) -> Ripple:
+func emit_burst(center: Vector2, strength: float, tint: Color = Color.TRANSPARENT) -> Ripple:
 	if bursts.size() >= MAX_BURSTS:
 		bursts.remove_at(0)
 	var burst := Ripple.new()
+	burst.tint = tint
+	burst.tint_amount = tint.a
 	burst.center = center
 	burst.speed = BURST_SPEED
 	burst.band = BURST_BAND + randf() * BURST_BAND_SPREAD
@@ -460,6 +474,7 @@ func step_ripples() -> void:
 			waves[index] = create_ripple(index, push_away(wave.center, index), size.length())
 	for index in range(bursts.size() - 1, -1, -1):
 		var burst := bursts[index]
+		burst.tint_amount = move_toward(burst.tint_amount, 0.0, STEP_SECONDS * TINT_DECAY_PER_SECOND)
 		burst.radius += burst.speed
 		burst.strength = wave_strength(burst.base_strength, burst.radius, burst.target_radius)
 		if burst.radius >= burst.target_radius:
@@ -649,7 +664,10 @@ func draw_glow_span(ripple: Ripple, primary: Ripple, cell_y: float, from_dx: flo
 		var to_primary := Vector2(cell_x - primary.center.x, cell_y - primary.center.y)
 		var hue := fposmod(to_primary.length() * 0.14 + primary.radius * 0.9, 360.0)
 		var rect := Rect2(cell_x - CELL_SIZE * 0.5 + 1.0, cell_y - CELL_SIZE * 0.5 + 1.0, CELL_SIZE - 2.0, CELL_SIZE - 2.0)
-		draw_rect(rect, hsl_color(hue, GLOW_SATURATION, lightness, intensity * base_alpha))
+		var color := hsl_color(hue, GLOW_SATURATION, lightness, intensity * base_alpha)
+		if ripple.tint_amount > 0.0:
+			color = color.lerp(Color(ripple.tint, color.a), ripple.tint_amount)
+		draw_rect(rect, color)
 	pass
 
 

@@ -259,6 +259,84 @@ func assembly_sweeps_and_restart_test() -> void:
 	pass
 
 
+func stream_activity_follows_characters_and_pauses_test() -> void:
+	var effect := VerticalLineGlyphDither.new()
+	effect.build_layers()
+	effect.on_agent_start(1)
+	effect.on_message_update(1, "", OpenAiClient.STREAM_KIND_CONTENT)
+	effect.on_message_update(1, "ignored", "unknown")
+	assert(effect.sessions.is_empty())
+	effect.on_message_update(1, "thinking", OpenAiClient.STREAM_KIND_REASONING)
+	effect.step_field()
+	assert(effect.activity.x > 0.0 and effect.activity.y == 0.0)
+	effect.on_message_update(1, "abcdef", OpenAiClient.STREAM_KIND_CONTENT)
+	effect.on_message_update(2, "ab", OpenAiClient.STREAM_KIND_CONTENT)
+	effect.on_message_update(2, "cdef", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(effect.sessions[1].stream.is_equal_approx(effect.sessions[2].stream))
+	effect.on_message_complete(2, null)
+	assert(effect.sessions[2].stream == Vector2.ZERO)
+	for index in range(4):
+		effect.step_field()
+	assert(effect.activity.y > 0.0 and effect.activity.x == 0.0)
+	for index in range(32):
+		effect.step_field()
+	assert(effect.activity == Vector3.ZERO)
+	effect.on_message_update(1, "next", OpenAiClient.STREAM_KIND_CONTENT)
+	effect.on_turn_end(1)
+	assert(effect.sessions[1].stream == Vector2.ZERO)
+	effect.free()
+	pass
+
+
+func parallel_tools_and_detached_sessions_test() -> void:
+	var effect := VerticalLineGlyphDither.new()
+	effect.build_layers()
+	var args: Dictionary[String, Variant] = {}
+	effect.on_agent_start(1)
+	effect.on_tool_execution_start(1, "a", "grep", args)
+	effect.on_tool_execution_start(2, "a", "grep", args)
+	effect.on_tool_execution_start(2, "b", "read", args)
+	effect.on_session_detached(1)
+	for index in range(96):
+		effect.step_field()
+	assert(effect.pulse == 0.0 and effect.activity.z == 1.0)
+	effect.on_tool_execution_end(2, "a", "grep", AgentToolResult.new())
+	effect.step_field()
+	assert(effect.activity.z > 0.0 and effect.sessions.size() == 1)
+	effect.on_tool_execution_end(2, "b", "read", AgentToolResult.new("", true))
+	effect.step_field()
+	assert(effect.results.x > 0.0 and effect.results.y > 0.0)
+	assert(effect.background.bursts[-2].tint == Colors.success)
+	assert(effect.background.bursts[-1].tint == Colors.error)
+	for index in range(24):
+		effect.step_field()
+	assert(effect.activity == Vector3.ZERO and effect.results == Vector2.ZERO)
+	effect.free()
+	pass
+
+
+func completion_error_and_stop_test() -> void:
+	var effect := VerticalLineGlyphDither.new()
+	effect.build_layers()
+	for message: String in ["", "failed", "Stop.", "Stop..", "Stop..."]:
+		effect.on_agent_start(1)
+		assert(not effect.stopped and effect.results == Vector2.ZERO)
+		effect.on_turn_start(1)
+		effect.on_agent_end(1, message)
+		if message.is_empty():
+			assert(effect.results.x == 1.0 and effect.results.y == 0.0)
+		elif message == "failed":
+			assert(effect.results.x == 0.0 and effect.results.y == 1.0)
+		else:
+			assert(effect.stopped and effect.pulse == 0.0 and effect.sweep == 1.0)
+			assert(effect.background.bursts.is_empty() and effect.background.status_tint_amount == 0.0)
+			assert(effect.dither_material.get_shader_parameter("results") == Vector2.ZERO)
+			effect.on_tool_execution_end(1, "late", "read", AgentToolResult.new("", true))
+			assert(effect.results == Vector2.ZERO)
+	effect.free()
+	pass
+
+
 func ripple_uniforms_follow_the_square_test() -> void:
 	var effect := VerticalLineGlyphDither.new()
 	effect.size = Vector2(1600, 1000)

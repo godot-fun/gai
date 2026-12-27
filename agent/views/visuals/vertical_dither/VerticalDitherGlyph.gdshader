@@ -16,6 +16,11 @@ uniform float assembly = 0.0;
 uniform bool dissolving = false;
 uniform float sweep = 1.0;
 uniform float glyph_time = 0.0;
+uniform vec3 activity = vec3(0.0); // reasoning, answer, tools
+uniform vec2 results = vec2(0.0); // success and failure can arrive in the same frame
+uniform vec3 success_ink;
+uniform vec3 error_ink;
+uniform bool stopped = false;
 // Three ambient waves and up to three event bursts, in the square's local pixels.
 uniform vec4 ripples[6]; // centre.xy, radius, strength
 uniform float bands[6];
@@ -81,12 +86,12 @@ void fragment() {
 	float reveal = smoothstep(0.0, 0.42, assembly - 0.58 * phase);
 	if (dissolving) {
 		// Give the final sweep the first part of the existing 0.6 s fade.
-		float remaining = min(1.0, fade / 0.63);
+		float remaining = stopped ? fade : min(1.0, fade / 0.63);
 		reveal *= smoothstep(0.0, 0.45, remaining - 0.55 * (1.0 - phase));
 	}
 	float diagonal = pixelated_uv.x + (pixelated_uv.y - 0.5) * 0.34;
 	float beam = 1.0 - smoothstep(0.0, 0.065, abs(diagonal - mix(-0.18, 1.18, sweep)));
-	float crest = crest_at(pixelated_uv * resolution);
+	float crest = stopped ? 0.0 : crest_at(pixelated_uv * resolution);
 	float accent = min(1.0, beam + 0.75 * crest);
 
 	float glyph_height = max(glyph_size.y, 1.0);
@@ -108,7 +113,27 @@ void fragment() {
 	// Modulate only existing ink. Leave the atlas index, silhouette and peak accents alone.
 	float quiet = smoothstep(0.7, 1.0, assembly) * (1.0 - accent) * fade;
 	light *= 1.0 + quiet * local_light(cell, phase);
+	// Small clusters pulse in place during reasoning. Output travels across columns,
+	// while a vertical chase keeps long-running tools visible after their first sweep.
+	if (any(greaterThan(activity, vec3(0.0)))) {
+		float cluster = cell_phase(floor(cell / 2.0));
+		float thinking = smoothstep(0.45, 1.0, sin(TAU * (cluster + glyph_time * 0.53)));
+		float writing = smoothstep(0.10, 1.0, cos(TAU * (pixelated_uv.x * 2.0 - glyph_time * 1.1)));
+		float working = smoothstep(0.40, 1.0, cos(TAU * (pixelated_uv.y * 3.0 - glyph_time * 0.85)));
+		vec3 gains = vec3(0.32 * thinking, 0.24 * writing, 0.30 * working);
+		light *= 1.0 + quiet * min(0.36, dot(gains, activity));
+	}
+	// Separate cell sets keep concurrent green/red feedback legible.
+	float ok = results.x * (1.0 - smoothstep(0.14, 0.24, phase));
+	float failed = results.y * smoothstep(0.76, 0.86, phase);
+	if (dissolving) {
+		ok = max(ok, results.x * beam);
+		failed = max(failed, results.y * beam);
+	}
+	float signal_gain = max(ok, failed);
+	light *= 1.0 + 0.32 * signal_gain;
 	float alpha = smoothstep(0.0, 1.0, bar) * ink_opacity * light * fade;
 
 	COLOR = vec4(ink, alpha);
+	COLOR.rgb = mix(ink, failed > ok ? error_ink : success_ink, 0.85 * signal_gain);
 }
