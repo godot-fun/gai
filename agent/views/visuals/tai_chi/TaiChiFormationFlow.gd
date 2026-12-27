@@ -107,9 +107,44 @@ func draw_outer_morph(canvas: Control, center: Vector2, radius: float, half_widt
 		var angle := PI * 0.5 + TAU * ratio
 		var target := center + Vector2.from_angle(angle) * radius
 		points.append(source.lerp(target, bend))
+	draw_temper(canvas, points, radius, TaiChiEvolutionFlow.Lineage.metal(true), sin(reveal * PI) * alpha)
 	TaiChiGlowDrawing.draw_polyline(canvas, points, CONSTRUCTION_WIDTH, line_alpha)
-	for end in [points[0], points[-1]]:
-		TaiChiGlowDrawing.draw_star(canvas, end, maxf(1.45, radius * 0.012), sin(reveal * PI) * alpha)
+	pass
+
+
+## Heat both edges of a bending line, keeping every thread on the moving
+## construction path. The two tips leave sparks as they meet at the rim.
+func draw_temper(canvas: Control, path: PackedVector2Array, radius: float, tint: Color, heat: float) -> void:
+	if heat <= 0.001:
+		return
+	var pale := TaiChiGlowDrawing.rice_paper()
+	var count := path.size() - 1
+	var left := PackedVector2Array()
+	var right := PackedVector2Array()
+	var colors := PackedColorArray()
+	var edge := PackedColorArray()
+	var pen := maxf(1.0, radius * 0.0082)
+	for j in count + 1:
+		var u := float(j) / count
+		var normal := path[maxi(0, j - 1)].direction_to(path[mini(count, j + 1)]).orthogonal()
+		var flicker := 0.56 + 0.44 * sin(u * 23.4 - elapsed * 7.2)
+		var wave := sin(u * 11.3 + elapsed * 4.7) * (0.61 + 0.32 * flicker)
+		var spread := radius * (0.035 + 0.031 * flicker) * sin(u * PI)
+		var offset := normal * spread
+		left.append(path[j] - offset * (0.8 + 0.53 * wave))
+		right.append(path[j] + offset * (0.8 - 0.53 * wave))
+		colors.append(Color(tint, heat * (0.17 + 0.14 * flicker)))
+		edge.append(Color(tint.lerp(pale, 0.43 * flicker), heat * (0.42 + 0.47 * flicker)))
+		if j % 5 == 2:
+			var spark := path[j] + offset * (1.03 + wave) * sin(u * 122.9 + elapsed * 3.0)
+			TaiChiGlowDrawing.draw_bead(canvas, spark, pen * 0.76, Color(pale, heat * (0.46 + 0.5 * flicker)))
+	canvas.draw_polyline_colors(path, colors, pen * 7.52, true)
+	canvas.draw_polyline_colors(path, edge, pen * 2.16, true)
+	canvas.draw_polyline_colors(left, edge, pen * 0.63, true)
+	canvas.draw_polyline_colors(right, edge, pen * 0.63, true)
+	for end: Vector2 in [path[0], path[-1]]:
+		TaiChiGlowDrawing.draw_halo(canvas, end, radius * 0.27, Color(tint, heat * 0.97))
+		TaiChiGlowDrawing.draw_star(canvas, end, pen * 1.64, heat)
 	pass
 
 
@@ -138,6 +173,7 @@ func draw_inner_morph(canvas: Control, center: Vector2, radius: float, half_widt
 			var ratio := float(index) / float(CURVE_STEPS)
 			var angle := TAU * ratio
 			points.append(shape_center + Vector2(cos(angle) * radius_x, sin(angle) * radius_y))
+		draw_temper(canvas, points, radius, TaiChiEvolutionFlow.Lineage.metal(false), sin(PI * reveal) * alpha)
 		TaiChiGlowDrawing.draw_polyline(canvas, points, 1.6, alpha * CONSTRUCTION_ALPHA)
 		var focus := smoothstep(0.35, 0.92, eased_reveal) * alpha
 		var angle := elapsed * 4.2 + side * PI
@@ -157,20 +193,22 @@ func draw_divider(canvas: Control, center: Vector2, radius: float, reveal: float
 	var lower_reveal := clampf(reveal * 2.0 - 1.0, 0.0, 1.0)
 	var upper_steps := maxi(2, int(ceil(float(CURVE_STEPS / 2) * upper_reveal)))
 	for index in range(upper_steps + 1):
-		var ratio := minf(float(index) / float(CURVE_STEPS / 2), upper_reveal)
+		var ratio := upper_reveal * float(index) / upper_steps
 		var upper_angle := -PI * 0.5 + PI * ratio
 		upper_points.append(upper_center + Vector2.from_angle(upper_angle) * radius * 0.5)
 	var line_alpha := alpha * CONSTRUCTION_ALPHA
 	if lower_reveal <= 0.0:
 		TaiChiGlowDrawing.draw_glint(canvas, upper_points[-1], 2.2, alpha)
+	draw_temper(canvas, upper_points, radius, TaiChiEvolutionFlow.Lineage.metal(false), alpha * sin(PI * upper_reveal * 0.83))
 	TaiChiGlowDrawing.draw_polyline(canvas, upper_points, CONSTRUCTION_WIDTH, line_alpha)
 	if lower_reveal > 0.0:
 		var lower_steps := maxi(2, int(ceil(float(CURVE_STEPS / 2) * lower_reveal)))
 		for index in range(lower_steps + 1):
-			var ratio := minf(float(index) / float(CURVE_STEPS / 2), lower_reveal)
+			var ratio := lower_reveal * float(index) / lower_steps
 			var lower_angle := -PI * 0.5 - PI * ratio
 			lower_points.append(lower_center + Vector2.from_angle(lower_angle) * radius * 0.5)
 		TaiChiGlowDrawing.draw_glint(canvas, lower_points[-1], 2.2, alpha * (1.0 - smoothstep(0.9, 1.0, lower_reveal)))
+		draw_temper(canvas, lower_points, radius, TaiChiEvolutionFlow.Lineage.metal(true), alpha * sin(PI * lower_reveal * 0.83))
 		TaiChiGlowDrawing.draw_polyline(canvas, lower_points, CONSTRUCTION_WIDTH, line_alpha)
 	pass
 

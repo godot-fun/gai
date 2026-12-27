@@ -1,20 +1,22 @@
 class_name TaiChiEvolutionFlow
 extends RefCounted
 
-## Expands the completed taiji into four generations. Rows rise from the taiji,
-## while every row reveals its symbols in reading order from left to right.
-
-## The deliberately long duration gives every generation enough time to travel
-## from outside the viewport and settle before the next generation takes focus.
+## A branch grows from each parent, carrying the existing lines to its two
+## children. An incoming star inscribes one additional line at the top.
+const Lineage := preload("res://agent/views/visuals/tai_chi/TaiChiLineage.gd")
+const SPIN_SECONDS := 4.01
+const ROW_CUES := [Vector2(2.93, 4.30), Vector2(SPIN_SECONDS, 6.72), Vector2(6.81, 9.61), Vector2(9.78, 12.96)]
+const VERSES := ["太极生两仪", "两仪生四象", "四象生八卦"]
+const SUBTITLES := ["The two primary forces emerge from the Great Ultimate.",
+	"The two primary forces generate the four images.", "The four images generate the eight trigrams."]
 const TRANSITION_SECONDS := 14.4
 const ROW_COUNT := 4
-const ROW_TOP_RATIO := 0.16
-const CONTENT_LEFT_RATIO := 0.25
-const CONTENT_WIDTH_RATIO := 0.5
-const ROW_LABEL_X_RATIO := 0.2
-const SYMBOL_WIDTH := 54.0
-# Values are stored top line first because [draw_line_symbol] lays lines out from
-# top to bottom. This produces 乾 ☰ through 坤 ☷ in the displayed name order.
+const ROW_TOP_RATIO := 0.128
+const CONTENT_LEFT_RATIO := 0.19
+const CONTENT_WIDTH_RATIO := 0.62
+const ROW_LABEL_X_RATIO := 0.129
+const SYMBOL_WIDTH := 68.0
+# The lowest bit is always drawn at the top. Adding a line shifts the parent left.
 const DUALITY_NAMES := ["阳", "阴"]
 const DUALITY_VALUES := [1, 0]
 const FOUR_IMAGE_NAMES := ["太阳", "少阴", "少阳", "太阴"]
@@ -48,19 +50,16 @@ func progress() -> float:
 
 
 func row_progress(row_from_bottom: int) -> float:
-	# Rows overlap slightly, but their starts remain bottom-to-top: 太极、两仪、四象、八卦.
-	var start := 0.26 + float(row_from_bottom) * 0.15
-	return smoothstep(start, minf(start + 0.18, 1.0), progress())
+	var cue: Vector2 = ROW_CUES[row_from_bottom]
+	return clampf(inverse_lerp(cue.x, cue.y, elapsed), 0.0, 1.0)
 
 
 func shrink_progress() -> float:
-	# Shrinking finishes before movement begins so the large completed taiji does
-	# not sweep across the whole screen at full size.
-	return smoothstep(0.0, 0.18, progress())
+	return smoothstep(0.39, 4.05, elapsed)
 
 
 func final_caption_progress() -> float:
-	return smoothstep(0.34, 0.42, progress())
+	return smoothstep(3.65, 4.41, elapsed)
 
 
 func symbol_radius(canvas_size: Vector2) -> float:
@@ -81,68 +80,65 @@ func row_y(canvas_size: Vector2, row_from_bottom: int) -> float:
 	return lerpf(bottom, top, float(row_from_bottom) / float(ROW_COUNT - 1))
 
 
+## Turn counterclockwise so the bright pearl is facing left when it
+## lifts off. Complete the turn before the two branches are inked in.
+static func jade_angle(time: float) -> float:
+	return -TAU * smoothstep(0.0, SPIN_SECONDS, time)
+
+
+## From their second mounting in the sky the two bodies descend into
+## the very same sockets as the two branches. The moon follows the sun.
+func descent(index: int) -> float:
+	var local := item_progress(row_progress(1), index, 2)
+	return smoothstep(0.02, 0.83, local)
+
+
+func sky_position(view: Vector2, index: int) -> Vector2:
+	var u := descent(index)
+	var target := node_position(view, 1, index)
+	var side := minf(view.x, view.y)
+	var signum := -1.0 if index == 0 else 1.0
+	var rise := smoothstep(2.41, 3.76, elapsed)
+	var peak := view * Vector2(0.5 + 0.19 * signum, 0.165)
+	var origin := symbol_center(view)
+	var eye := (source_position(view, 1, index) - origin).rotated(jade_angle(elapsed))
+	var start := (origin + eye).lerp(peak, rise)
+	start.x += signum * side * 0.082 * sin(PI * rise)
+	var bend := signum * side * 0.052 * sin(u * PI)
+	return start.lerp(target, u) + Vector2.RIGHT * bend
+
+
+func node_position(view: Vector2, row: int, index: int) -> Vector2:
+	var area := content_area(view)
+	return Vector2(area.position.x + (index + 0.5) * area.size.x / (1 << row), row_y(view, row))
+
+
 func draw(canvas: Control, opacity: float = 1.0, draw_trigrams: bool = true) -> void:
 	if not active:
 		return
 	draw_departing_caption(canvas)
-	draw_branches(canvas, opacity)
-	draw_taiji_row(canvas, row_progress(0) * opacity)
-	draw_symbol_row(canvas, "两仪", DUALITY_NAMES, DUALITY_VALUES, 1,
-		row_y(canvas.size, 1), row_progress(1), opacity)
-	draw_symbol_row(canvas, "四象", FOUR_IMAGE_NAMES, FOUR_IMAGE_VALUES, 2,
-		row_y(canvas.size, 2), row_progress(2), opacity)
-	if draw_trigrams:
-		# The bagua phase passes false and takes ownership of these same trigrams,
-		# allowing them to move continuously into the circle without a cross-fade.
-		draw_symbol_row(canvas, "八卦", TaiChiHexagramCatalog.TRIGRAM_NAMES, TaiChiHexagramCatalog.TRIGRAM_VALUES, 3,
-			row_y(canvas.size, 3), row_progress(3), opacity)
-	pass
-
-
-## Each pair shares a parent. Grow the links as the children land, independently
-## of the flight progress so fading out never sends a settled symbol back up.
-func draw_branches(canvas: Control, opacity: float) -> void:
-	if opacity <= 0.0 or canvas.size.y < 520.0:
+	if opacity <= 0.0:
 		return
-	var area := content_area(canvas.size)
+	var root := smoothstep(0.0, 1.0, row_progress(0)) * opacity
+	# Keep every flight behind all tablets, including parents of later rows.
 	for row in range(1, ROW_COUNT):
 		var count := 1 << row
-		var cell := area.size.x / count
-		var y := row_y(canvas.size, row)
-		for index in count:
-			var local := item_progress(row_progress(row), index, count)
-			var reveal := smoothstep(0.74, 1.0, local)
-			if reveal <= 0.0:
-				continue
-			var child_x := area.position.x + (index + 0.5) * cell
-			var parent_x := child_x + (0.5 if index % 2 == 0 else -0.5) * cell
-			var parent := Vector2(parent_x, row_y(canvas.size, row - 1))
-			var child := Vector2(child_x, y)
-			var start := parent - Vector2.DOWN * (name_offset(canvas.size) + name_size(canvas.size) * 0.82)
-			if row == 1:
-				start = parent.move_toward(child, symbol_radius(canvas.size) * 1.14)
-			var finish := child + Vector2.DOWN * (row * 3.0 + 4.0)
-			if start.y <= finish.y:
-				continue
-			var points := PackedVector2Array()
-			var colors := PackedColorArray()
-			var pulse := fposmod(elapsed * 0.88 - row + 1.0, 3.0)
-			var ink := TaiChiGlowDrawing.inner_ring_color(1.0)
-			var gold := TaiChiGlowDrawing.gold()
-			for sample in 21:
-				var t := reveal * float(sample) / 20.0
-				points.append(branch_point(start, finish, t))
-				var light := smoothstep(0.0, 0.39, 0.39 - absf(t - pulse))
-				colors.append(Color(ink.lerp(gold, light), (0.42 + light * 0.51) * opacity * reveal))
-			canvas.draw_polyline_colors(points, colors, 1.25, true)
-			if pulse < reveal:
-				var alpha := sin(pulse * PI) * opacity * reveal
-				TaiChiGlowDrawing.draw_star(canvas, branch_point(start, finish, pulse), 1.64, alpha * 0.82)
+		for i in count:
+			var local := item_progress(row_progress(row), i, count)
+			if local <= 0.0:
+				break
+			var target := node_position(canvas.size, row, i)
+			var parent := source_position(canvas.size, row, i)
+			Lineage.draw_branch(canvas, parent, target, row, i, local, elapsed, opacity)
+			if row > 1:
+				var top := target - Vector2.DOWN * line_gap(canvas.size) * 0.5 * (row - 1)
+				draw_flight_trail(canvas, top, smoothstep(0.17, 0.81, local), i, count)
+	draw_row_label(canvas, "太极", row_y(canvas.size, 0), root)
+	draw_final_caption(canvas, opacity)
+	draw_symbol_row(canvas, "两仪", DUALITY_NAMES, DUALITY_VALUES, 1, opacity)
+	draw_symbol_row(canvas, "四象", FOUR_IMAGE_NAMES, FOUR_IMAGE_VALUES, 2, opacity)
+	draw_symbol_row(canvas, "八卦", TaiChiHexagramCatalog.TRIGRAM_NAMES, TaiChiHexagramCatalog.TRIGRAM_VALUES, 3, opacity, draw_trigrams)
 	pass
-
-
-static func branch_point(start: Vector2, finish: Vector2, t: float) -> Vector2:
-	return Vector2(lerpf(start.x, finish.x, t), lerpf(start.y, finish.y, smoothstep(0.0, 1.0, t)))
 
 
 func draw_departing_caption(canvas: Control) -> void:
@@ -160,58 +156,122 @@ func draw_departing_caption(canvas: Control) -> void:
 
 
 func symbol_width(canvas_size: Vector2) -> float:
-	return minf(SYMBOL_WIDTH, content_area(canvas_size).size.x * 0.082)
+	return minf(SYMBOL_WIDTH, minf(canvas_size.y * 0.068, content_area(canvas_size).size.x * 0.076))
+
+
+func socket_radius(view: Vector2, row: int) -> float:
+	return minf(content_area(view).size.x / (1 << row) * 0.38, minf(view.x, view.y) * 0.0395)
 
 
 func name_offset(canvas_size: Vector2) -> float:
-	return minf(34.0, canvas_size.y * 0.048)
+	return minf(canvas_size.y * 0.058, maxf(17.0, minf(canvas_size.x, canvas_size.y) * 0.056))
 
 
 func name_size(canvas_size: Vector2) -> int:
-	return clampi(int(minf(canvas_size.y * 0.026, canvas_size.x * 0.042)), 9, 23)
+	return clampi(int(minf(canvas_size.y * 0.025, canvas_size.x * 0.035)), 8, 26)
 
 
-func draw_taiji_row(canvas: Control, reveal: float) -> void:
-	if reveal <= 0.0:
-		return
-	draw_row_label(canvas, "太极", row_y(canvas.size, 0), reveal)
-	draw_final_caption(canvas, reveal * final_caption_progress())
-	pass
+func verse_index() -> int:
+	return 2 if elapsed >= ROW_CUES[3].x else (1 if elapsed >= ROW_CUES[2].x else 0)
+
+
+func verse_opacity() -> float:
+	var index := verse_index()
+	var amount := final_caption_progress()
+	if index > 0:
+		amount *= smoothstep(0.0, 0.35, elapsed - ROW_CUES[index + 1].x)
+	if index < 2:
+		amount *= smoothstep(0.0, 0.29, ROW_CUES[index + 2].x - elapsed)
+	return amount
 
 
 func draw_final_caption(canvas: Control, reveal: float) -> void:
-	if reveal <= 0.0:
+	var amount := reveal * verse_opacity()
+	if amount <= 0.0:
 		return
-	var center := symbol_center(canvas.size)
-	var radius := symbol_radius(canvas.size)
-	var chinese_position := center + Vector2(0.0, radius + clampf(canvas.size.y * 0.04, 16.0, 38.0))
-	TaiChiGlowDrawing.draw_light_centered_text(canvas, "两仪生四象，四象生八卦", chinese_position,
-		clampi(int(minf(canvas.size.y * 0.024, canvas.size.x * 0.08)), 12, 26), reveal * 0.82)
-	TaiChiGlowDrawing.draw_subtitle(canvas,
-		["The two primary forces generate the four images.", "The four images generate the eight trigrams."],
-		chinese_position + Vector2.DOWN * clampf(canvas.size.y * 0.035, 20.0, 34.0),
-		clampi(int(canvas.size.y * 0.014), 10, 15), reveal * 0.68, canvas.size.x * 0.94)
+	var index := verse_index()
+	var side := minf(canvas.size.x, canvas.size.y)
+	var font_size := clampi(int(side * 0.039), 13, 42)
+	var at := symbol_center(canvas.size) + Vector2.DOWN * (symbol_radius(canvas.size) + maxf(17.0, canvas.size.y * 0.046))
+	var glyph_gap := font_size * 1.16
+	var title: String = VERSES[index]
+	for i in title.length():
+		var point := at + Vector2.RIGHT * ((i - 2) * glyph_gap)
+		TaiChiGlowDrawing.draw_light_centered_text(canvas, title[i], point, font_size, amount * 0.98)
+	for direction: float in [-1.0, 1.0]:
+		var axis := Vector2.RIGHT * direction
+		var pin := at + axis * (glyph_gap * 3.16)
+		var color := Lineage.metal(direction < 0.0)
+		canvas.draw_line(pin, pin + axis * (glyph_gap * amount * 1.68), Color(color, amount * 0.78), 1.1, true)
+		TaiChiGlowDrawing.draw_star(canvas, pin, maxf(1.0, side * 0.0025), amount)
+	var subtitle := at + Vector2.DOWN * maxf(16.0, side * 0.039)
+	TaiChiGlowDrawing.draw_subtitle(canvas, [SUBTITLES[index]], subtitle, clampi(int(side * 0.016), 10, 17), amount * 0.82, canvas.size.x * 0.90)
 	pass
 
 
-func draw_symbol_row(canvas: Control, title: String, names: Array, values: Array, line_count: int, y: float, reveal: float, opacity: float) -> void:
-	if reveal <= 0.0 or opacity <= 0.0:
+func line_gap(view: Vector2) -> float:
+	return minf(view.x * 0.014, clampf(view.y * 0.009, 3.4, 9.0))
+
+
+func line_width(view: Vector2) -> float:
+	return maxf(1.2, line_gap(view) * 0.46)
+
+
+## The first two branches emerge from the lower and upper pearls.
+func source_position(view: Vector2, row: int, index: int) -> Vector2:
+	var parent := node_position(view, row - 1, index >> 1)
+	if row == 1:
+		parent.y += symbol_radius(view) * (0.5 if index == 0 else -0.5)
+	return parent
+
+
+func draw_symbol_row(canvas: Control, title: String, names: Array, values: Array, row: int,
+		opacity: float, show_symbols: bool = true) -> void:
+	var reveal := row_progress(row)
+	if reveal <= 0.0:
 		return
-	draw_row_label(canvas, title, y, reveal * opacity)
-	var area := content_area(canvas.size)
-	var item_count := values.size()
-	var cell_width := area.size.x / float(item_count)
-	for index in item_count:
-		var local := item_progress(reveal, index, item_count)
+	var view := canvas.size
+	draw_row_label(canvas, title, row_y(view, row), smoothstep(0.03, 0.35, reveal) * opacity)
+	if not show_symbols:
+		return
+	var width := symbol_width(view)
+	var spacing := line_gap(view)
+	var weight := line_width(view)
+	var alpha := opacity * TaiChiTrigramDrawing.SOURCE_ALPHA
+	var radius := socket_radius(view, row)
+	for i in values.size():
+		var local := item_progress(reveal, i, values.size())
 		if local <= 0.0:
 			continue
-		var target_center := Vector2(area.position.x + (float(index) + 0.5) * cell_width, y)
-		var center := flying_position(canvas.size, target_center, local, index, item_count)
-		var scale := lerpf(0.38, 1.0, ease(local, -1.8))
-		draw_flight_trail(canvas, target_center, local, index, item_count)
-		draw_line_symbol(canvas, center, values[index], line_count, symbol_width(canvas.size) * scale, local * opacity)
-		TaiChiGlowDrawing.draw_light_centered_text(canvas, names[index], center + Vector2(0.0, -name_offset(canvas.size) * scale),
-			maxi(8, int(round(name_size(canvas.size) * scale))), local * 0.76 * opacity)
+		var value: int = values[i]
+		var target := node_position(view, row, i)
+		var from := source_position(view, row, i)
+		var landed := smoothstep(0.58, 1.0, local)
+		var head := Lineage.branch_point(from, target, smoothstep(0.0, 0.84, local))
+		Lineage.draw_socket(canvas, target, radius, row, value, landed, elapsed, opacity)
+		# Since bit zero is the top line, every inherited stroke slides down
+		# by half a spacing unit to make room for the new one.
+		if row > 1:
+			var pos := head + Vector2.DOWN * spacing * 0.5
+			var carried := smoothstep(0.19, 0.79, local)
+			TaiChiTrigramDrawing.draw_symbol(canvas, pos, value >> 1, row - 1, width * lerpf(0.28, 1.0, carried), spacing, weight, alpha * carried)
+		var top := target - Vector2.DOWN * spacing * 0.5 * (row - 1)
+		var birth := smoothstep(0.74, 0.94, local)
+		Lineage.draw_birth_line(canvas, top, width, weight, value & 1, birth, alpha)
+		var name_pos := target - Vector2.DOWN * name_offset(view)
+		draw_name(canvas, names[i], name_pos, name_size(view), landed * opacity)
+	pass
+
+
+## Clear the small areas where a child branch passes behind the parent name.
+static func draw_name(canvas: Control, name: String, pos: Vector2, font_size: int, opacity: float) -> void:
+	if opacity <= 0.0:
+		return
+	var shadow := Color("050e19") if ThemeColor.is_dark_theme() else Color("fff8e9")
+	for i in name.length():
+		var point := pos + Vector2.RIGHT * (i - (name.length() - 1) * 0.5) * font_size
+		TaiChiGlowDrawing.draw_halo(canvas, point, font_size * 1.72, Color(shadow, opacity * 0.94))
+	TaiChiGlowDrawing.draw_centered_text(canvas, Fonts.medium(), name, pos, font_size, opacity * 0.98)
 	pass
 
 
@@ -221,10 +281,9 @@ func content_area(canvas_size: Vector2) -> Rect2:
 
 
 func item_progress(reveal: float, index: int, count: int) -> float:
-	# Stagger each item across 70% of its row window. The remaining 30% is the
-	# individual flight duration, preserving a clear left-to-right launch order.
-	var start := float(index) / float(count) * 0.7
-	return smoothstep(start, minf(start + 0.3, 1.0), reveal)
+	var spread := 0.26 if count == 2 else (0.49 if count == 4 else 0.65)
+	var start := index * spread / (count - 1)
+	return smoothstep(start, start + 1.0 - spread, reveal)
 
 
 func flying_position(canvas_size: Vector2, target: Vector2, local: float, index: int, count: int) -> Vector2:
@@ -245,24 +304,17 @@ func draw_flight_trail(canvas: Control, target: Vector2, local: float, index: in
 		return
 	var points := PackedVector2Array()
 	var colors := PackedColorArray()
-	for step in 14:
-		var t := float(step) / 13.0
-		points.append(flying_position(canvas.size, target, maxf(0.0, local - 0.12 * t), index, count))
-		colors.append(TaiChiGlowDrawing.inner_ring_color(strength * (1.0 - t) * 0.55))
+	for step in 24:
+		var t := float(step) / 23.0
+		points.append(flying_position(canvas.size, target, maxf(0.0, local - 0.32 * t), index, count))
+		colors.append(Color(Lineage.metal(index % 2 == 0), strength * (1.0 - t)))
 	canvas.draw_polyline_colors(points, colors, 1.4, true)
-	TaiChiGlowDrawing.draw_glint(canvas, points[0], 1.7, strength)
+	TaiChiGlowDrawing.draw_star(canvas, points[0], maxf(1.54, symbol_width(canvas.size) * 0.058), strength)
 	pass
 
 
 func draw_row_label(canvas: Control, text: String, y: float, reveal: float) -> void:
-	var font_size := clampi(int(minf(canvas.size.y * 0.034, canvas.size.x * 0.044)), 10, 34)
+	var font_size := clampi(int(minf(canvas.size.y * 0.032, canvas.size.x * 0.041)), 10, 35)
 	var x := canvas.size.x * ROW_LABEL_X_RATIO
-	TaiChiGlowDrawing.draw_light_centered_text(canvas, text, Vector2(x, y), font_size, reveal * 0.84)
-	pass
-
-
-func draw_line_symbol(canvas: Control, center: Vector2, value: int, line_count: int, width: float, reveal: float) -> void:
-	var line_gap := 7.0 if line_count == 3 else 5.0
-	TaiChiTrigramDrawing.draw_symbol(canvas, center, value, line_count, width, line_gap, 3.0,
-		reveal * TaiChiTrigramDrawing.SOURCE_ALPHA)
+	TaiChiGlowDrawing.draw_light_centered_text(canvas, text, Vector2(x, y), font_size, reveal * 0.93)
 	pass

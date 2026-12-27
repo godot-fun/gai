@@ -16,6 +16,18 @@ const JUSTIFICATION := TextServer.JUSTIFICATION_KASHIDA | TextServer.JUSTIFICATI
 ## Share the same radial falloff across all lanterns, stars and moving tips.
 ## A textured quad stays smooth at 4K without tessellating nested discs.
 static var halo_texture: GradientTexture2D
+static var bead_texture: GradientTexture2D
+
+
+static func radial_texture(gradient: Gradient, resolution: int = 192) -> GradientTexture2D:
+	var texture := GradientTexture2D.new()
+	texture.width = resolution
+	texture.height = resolution
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(1.0, 0.5)
+	texture.gradient = gradient
+	return texture
 
 
 static func draw_halo(canvas: Control, pos: Vector2, radius: float, tint: Color) -> void:
@@ -28,15 +40,25 @@ static func draw_halo(canvas: Control, pos: Vector2, radius: float, tint: Color)
 		for i in range(1, 16):
 			var u := i / 16.0
 			gradient.add_point(u, Color(Color.WHITE, pow(1.0 - u, 2.6)))
-		halo_texture = GradientTexture2D.new()
-		halo_texture.width = 192
-		halo_texture.height = 192
-		halo_texture.fill = GradientTexture2D.FILL_RADIAL
-		halo_texture.fill_from = Vector2(0.5, 0.5)
-		halo_texture.fill_to = Vector2(1.0, 0.5)
-		halo_texture.gradient = gradient
+		halo_texture = radial_texture(gradient)
 	var half_extent := Vector2.ONE * radius
 	canvas.draw_texture_rect(halo_texture, Rect2(pos - half_extent, half_extent * 2.0), false, tint)
+	pass
+
+
+## Tiny lights have a softer edge than the large painted circles. A single
+## quad per point avoids rebuilding antialiased polygons for every droplet.
+static func draw_bead(canvas: Control, pos: Vector2, radius: float, tint: Color) -> void:
+	if tint.a <= 0.0 or radius <= 0.0:
+		return
+	if bead_texture == null:
+		var gradient := Gradient.new()
+		gradient.set_color(0, Color.WHITE)
+		gradient.set_color(1, Color(Color.WHITE, 0.0))
+		gradient.add_point(0.58, Color.WHITE)
+		bead_texture = radial_texture(gradient, 32)
+	var extent := Vector2.ONE * (radius * 1.27)
+	canvas.draw_texture_rect(bead_texture, Rect2(pos - extent, extent * 2.0), false, tint)
 	pass
 
 

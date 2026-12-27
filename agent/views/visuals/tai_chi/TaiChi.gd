@@ -1,13 +1,15 @@
 class_name TaiChi
 extends VisualEffect
 
-## A quiet, center-out visual inspired by the opening gesture of a Chinese ink scroll.
+## A falling star opens the scroll. The same landscape returns after the final seal.
 ## Each lifecycle concern lives in its own flow so later sequences stay isolated.
 
 ## Enables the complete eight-trigram showcase for visual previews and tests.
 ## Production keeps the ordinary short completion wait.
 static var complete_animation_on_agent_end: bool = false
 
+const Asterisms := preload("res://agent/views/visuals/tai_chi/TaiChiAsterisms.gd")
+const Genesis := preload("res://agent/views/visuals/tai_chi/TaiChiGenesis.gd")
 const Koi := preload("res://agent/views/visuals/tai_chi/TaiChiKoi.gd")
 const Air := preload("res://agent/views/visuals/tai_chi/TaiChiAir.gd")
 const COMPLETION_SECONDS := 1.25
@@ -25,6 +27,8 @@ const STAGE_SECONDS := [
 	TaiChiHexagramFlow.TRANSITION_SECONDS, TaiChiDivinationFlow.TOTAL_SECONDS,
 ]
 
+var asterisms := Asterisms.new()
+var genesis := Genesis.new()
 var tai_chi_opening_flow := TaiChiOpeningFlow.new()
 var tai_chi_duality_flow := TaiChiDualityFlow.new()
 var tai_chi_formation_flow := TaiChiFormationFlow.new()
@@ -54,6 +58,7 @@ func _ready() -> void:
 	set_process_input(chat_overlay)
 	prepare_label_fonts()
 	tai_chi_element_background.create(self)
+	genesis.create(self)
 	update_backing()
 	create_fill_layer()
 	foreground = Control.new()
@@ -150,6 +155,7 @@ func update_reading(delta: float) -> void:
 		return
 	reading_blend = next
 	var amount := smoothstep(0.0, 1.0, reading_blend)
+	genesis.layer.self_modulate.a = lerpf(1.0, 0.047, amount)
 	foreground.self_modulate.a = lerpf(1.0, 0.034, amount)
 	fill_layer.self_modulate.a = lerpf(1.0, 0.068, amount)
 	tai_chi_element_background.material.set_shader_parameter("reading", amount)
@@ -245,10 +251,28 @@ func update_layers() -> void:
 		foreground.scale = Vector2.ONE * (unit * lens)
 		foreground.position = size * (0.5 - 0.5 * lens)
 		foreground.queue_redraw()
-	update_fill_layer()
 	tai_chi_element_background.update(area, painting_time(), lens, tai_chi_bagua_flow, tai_chi_carousel_flow,
 		tai_chi_hexagram_flow, tai_chi_divination_flow)
+	var disc := update_fill_layer()
+	genesis.update(area, scroll_time, tai_chi_element_background.horizon, Vector2(disc.x, disc.y), disc.z, tai_chi_duality_flow.progress(),
+		tai_chi_formation_flow.outer_progress(), tai_chi_formation_flow.fill_progress(), tai_chi_evolution_flow, tai_chi_bagua_flow)
 	pass
+
+
+## Resolve the geometry once for the jade disc and its surrounding light.
+func update_fill_layer() -> Vector3:
+	var unit := art_scale(size)
+	var area := size / unit
+	var origin := tai_chi_formation_flow.symbol_center(area)
+	var radius := tai_chi_formation_flow.symbol_radius(area)
+	if tai_chi_bagua_flow.active:
+		radius = tai_chi_bagua_flow.taiji_radius(area, tai_chi_evolution_flow)
+		origin = tai_chi_bagua_flow.taiji_center(area, tai_chi_evolution_flow)
+	elif tai_chi_evolution_flow.active:
+		radius = tai_chi_evolution_flow.symbol_radius(area)
+		origin = tai_chi_evolution_flow.symbol_center(area)
+	position_fill(origin * unit, radius * unit)
+	return Vector3(origin.x, origin.y, radius)
 
 
 func create_fill_layer() -> void:
@@ -266,7 +290,7 @@ func create_fill_layer() -> void:
 	pass
 
 
-func update_fill_layer() -> void:
+func position_fill(symbol_center: Vector2, disc_radius: float) -> void:
 	if fill_layer == null or fill_material == null:
 		return
 	var reveal := tai_chi_formation_flow.fill_progress() if tai_chi_formation_flow.active else 0.0
@@ -278,23 +302,14 @@ func update_fill_layer() -> void:
 		fill_material.set_shader_parameter("accent", ThemeColor.accent_theme_color())
 		var time := tai_chi_formation_flow.elapsed + tai_chi_evolution_flow.elapsed + tai_chi_bagua_flow.elapsed + tai_chi_carousel_flow.elapsed
 		fill_material.set_shader_parameter("elapsed", time)
-		var unit := art_scale(size)
-		var area := size / unit
-		var radius := tai_chi_formation_flow.symbol_radius(area)
-		var symbol_center := tai_chi_formation_flow.symbol_center(area)
-		if tai_chi_bagua_flow.active:
-			radius = tai_chi_bagua_flow.taiji_radius(area, tai_chi_evolution_flow)
-			symbol_center = tai_chi_bagua_flow.taiji_center(area, tai_chi_evolution_flow)
-		elif tai_chi_evolution_flow.active:
-			radius = tai_chi_evolution_flow.symbol_radius(area)
-			symbol_center = tai_chi_evolution_flow.symbol_center(area)
-		radius *= FILL_EXTENT * unit
-		symbol_center *= unit
+		var radius := disc_radius * FILL_EXTENT
 		fill_layer.position = symbol_center - Vector2(radius, radius)
 		fill_layer.size = Vector2.ONE * radius * 2.0
 		fill_layer.pivot_offset = fill_layer.size * 0.5
+		var spin := Genesis.jade_angle(scroll_time) if scroll_time < Genesis.STILL else 0.0
+		fill_material.set_shader_parameter("birth_rotation", spin)
 		fill_layer.rotation = tai_chi_carousel_flow.taiji_rotation() if tai_chi_carousel_flow.active else 0.0
-		fill_material.set_shader_parameter("lamp_dir", Vector2.from_angle(-2.22 - fill_layer.rotation))
+		fill_material.set_shader_parameter("lamp_dir", Vector2.from_angle(-2.22 - fill_layer.rotation - spin))
 	pass
 
 
@@ -308,6 +323,10 @@ func draw_foreground() -> void:
 		tai_chi_hexagram_flow.split_progress(), tai_chi_divination_flow.flight_progress(), tai_chi_carousel_flow, sky_time)
 	tai_chi_carousel_flow.passage.draw_bloom(foreground, sky_time, tai_chi_hexagram_flow.split_progress())
 	TaiChiOpeningFlow.draw_flock(foreground, scroll_time)
+	if not tai_chi_bagua_flow.active:
+		Genesis.draw_corona(foreground, tai_chi_evolution_flow.symbol_center(area), tai_chi_evolution_flow.symbol_radius(area), scroll_time)
+	if tai_chi_evolution_flow.active and not tai_chi_bagua_flow.active:
+		asterisms.draw(foreground, tai_chi_evolution_flow)
 	if tai_chi_evolution_flow.active and not tai_chi_hexagram_flow.active:
 		var gather := tai_chi_bagua_flow.taiji_progress()
 		var opacity := smoothstep(0.79, 1.0, tai_chi_evolution_flow.shrink_progress()) * tai_chi_carousel_flow.taiji_opacity()

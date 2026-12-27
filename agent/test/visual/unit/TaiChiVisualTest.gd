@@ -275,12 +275,14 @@ func chat_reading_fade_preserves_playback_and_host_opacity_test() -> void:
 	effect._input(wheel)
 	effect._process(TaiChi.READING_FADE_SECONDS)
 	assert(effect.foreground.self_modulate.a < 0.1 and effect.fill_layer.self_modulate.a < 0.1)
+	assert(effect.genesis.layer.self_modulate.a < 0.1)
 	assert(is_equal_approx(effect.modulate.a, 0.67))
 	effect.on_message_update(-1, "answer", OpenAiClient.STREAM_KIND_CONTENT)
 	effect._process(TaiChi.READING_SECONDS)
 	assert(effect.reading_blend == 1.0)
 	effect._process(TaiChi.READING_RETURN_SECONDS)
 	assert(effect.foreground.self_modulate.a == 1.0 and effect.fill_layer.self_modulate.a == 1.0)
+	assert(effect.genesis.layer.self_modulate.a == 1.0)
 	assert(is_equal_approx(effect.scroll_time, TaiChi.READING_FADE_SECONDS + TaiChi.READING_SECONDS + TaiChi.READING_RETURN_SECONDS))
 	assert(is_equal_approx(effect.modulate.a, 0.67))
 	view.free()
@@ -448,4 +450,291 @@ func painting_cache_tracks_the_two_live_plates_even_across_a_skip_test() -> void
 	assert(bg.paintings.is_empty())
 	assert(bg.current_painting == -1 and bg.next_painting == -1)
 	effect.free()
+	pass
+
+
+func falling_star_reaches_the_horizontal_stroke_test() -> void:
+	for view: Vector2 in [Vector2(390, 844), Vector2(320, 320), Vector2(1920, 1080), Vector2(2048, 720)]:
+		var target := view * 0.5 + Vector2.DOWN * minf(132.0, view.y * 0.17)
+		var previous := TaiChi.Genesis.drop_position(view, 0.0)
+		assert(previous.y < 0.0 and previous.x > target.x)
+		for frame in range(1, 121):
+			var pos := TaiChi.Genesis.drop_position(view, TaiChi.Genesis.ARRIVAL * frame / 120.0)
+			assert(pos.x <= previous.x and pos.y > previous.y)
+			previous = pos
+		assert(previous.is_equal_approx(target))
+		assert(TaiChi.Genesis.drop_position(view, 1.5).is_equal_approx(target))
+	pass
+
+
+func eclipses_become_the_two_pearls_test() -> void:
+	var formation := TaiChiFormationFlow.new()
+	var tree := TaiChiEvolutionFlow.new()
+	for view: Vector2 in [Vector2(390, 844), Vector2(800, 600), Vector2(1920, 1080), Vector2(2048, 720)]:
+		var center := formation.symbol_center(view)
+		var pearl := Vector2.DOWN * formation.symbol_radius(view) * 0.5
+		var sun := TaiChi.Genesis.luminary(view, 4.45, 1.0, true)
+		var moon := TaiChi.Genesis.luminary(view, 4.45, 1.0, false)
+		assert(sun.x < center.x and sun.y < center.y)
+		assert(moon.x > center.x and moon.y > center.y)
+		assert((sun + moon).is_equal_approx(view))
+		for index in 2:
+			var light := TaiChi.Genesis.luminary(view, 6.81, 1.0, index == 0)
+			var expected := center + (pearl if index == 0 else -pearl)
+			tree.reset()
+			assert(light.is_equal_approx(expected))
+			assert(tree.source_position(view, 1, index).is_equal_approx(light))
+			assert(tree.sky_position(view, index).is_equal_approx(light))
+			tree.elapsed = 2.41
+			var turn := tree.jade_angle(tree.elapsed)
+			var offset := tree.source_position(view, 1, index) - center
+			assert(tree.sky_position(view, index).is_equal_approx(center + offset.rotated(turn)))
+			tree.elapsed = tree.ROW_CUES[1].y
+			assert(tree.descent(index) == 1.0)
+			assert(tree.sky_position(view, index).is_equal_approx(tree.node_position(view, 1, index)))
+	pass
+
+
+func jade_rotation_stays_inside_its_bounds_test() -> void:
+	var effect := TaiChi.new()
+	effect.create_fill_layer()
+	effect.size = Vector2(3840, 2160)
+	var birth := TaiChiOpeningFlow.REVEAL_SECONDS + TaiChiDualityFlow.TRANSITION_SECONDS + TaiChiFormationFlow.TRANSITION_SECONDS
+	assert(is_equal_approx(birth, TaiChi.Genesis.BIRTH))
+	effect.advance_timeline(birth + 0.5 * TaiChiEvolutionFlow.SPIN_SECONDS)
+	effect.update_fill_layer()
+	var angle: float = effect.fill_material.get_shader_parameter("birth_rotation")
+	assert(is_equal_approx(angle, -PI))
+	assert(effect.fill_layer.rotation == 0.0)
+	var view := effect.size / TaiChi.art_scale(effect.size)
+	var center := effect.tai_chi_evolution_flow.symbol_center(view)
+	assert(effect.fill_layer.get_rect().get_center().is_equal_approx(center * 2.0))
+	effect.advance_timeline(0.5 * TaiChiEvolutionFlow.SPIN_SECONDS + 0.001)
+	effect.update_fill_layer()
+	assert(effect.fill_material.get_shader_parameter("birth_rotation") == 0.0)
+	assert(is_equal_approx(TaiChi.Genesis.jade_angle(effect.scroll_time), -TAU))
+	assert(effect.tai_chi_evolution_flow.row_progress(1) > 0.0)
+	effect.free()
+	pass
+
+
+func inherited_lines_and_new_top_strokes_test() -> void:
+	var tree := TaiChiEvolutionFlow.new()
+	var values := [[], tree.DUALITY_VALUES, tree.FOUR_IMAGE_VALUES, TaiChiHexagramCatalog.TRIGRAM_VALUES]
+	tree.begin()
+	tree.advance(tree.TRANSITION_SECONDS)
+	for view: Vector2 in [Vector2(390, 844), Vector2(320, 320), Vector2(1920, 1080), Vector2(2048, 720)]:
+		for row in range(1, tree.ROW_COUNT):
+			var count := 1 << row
+			var pitch := tree.content_area(view).size.x / count
+			assert(tree.symbol_width(view) < pitch)
+			for index in count:
+				var value: int = values[row][index]
+				var source := tree.source_position(view, row, index)
+				var target := tree.node_position(view, row, index)
+				assert((value & 1) == 1 - index % 2)
+				if row > 1:
+					assert((value >> 1) == values[row - 1][index >> 1])
+					assert(source.is_equal_approx(tree.node_position(view, row - 1, index >> 1)))
+				assert(tree.Lineage.branch_point(source, target, 0.0).is_equal_approx(source))
+				assert(tree.Lineage.branch_point(source, target, 1.0).is_equal_approx(target))
+				assert(target.y - tree.name_offset(view) > 0.5 * tree.name_size(view))
+				assert(source.y > target.y)
+				if row == 3:
+					var dir := Vector2.from_angle(TaiChiHexagramCatalog.compass_angle_from_trigram(index))
+					var ring := 0.5 * view + dir * minf(view.x, view.y) * TaiChiHexagramCatalog.ORBIT_RADIUS_RATIO
+					assert(TaiChiBaguaFlow.flight_position(view, target, ring, index, 0.0).is_equal_approx(target))
+					assert(TaiChiBaguaFlow.flight_position(view, target, ring, index, 1.0).is_equal_approx(ring))
+	pass
+
+
+func constellation_centers_and_seven_lights_test() -> void:
+	var tree := TaiChiEvolutionFlow.new()
+	tree.elapsed = 9.21
+	for view: Vector2 in [Vector2(390, 844), Vector2(320, 320), Vector2(1280, 720), Vector2(2048, 720)]:
+		var auras := TaiChi.Asterisms.aura(view, tree.elapsed)
+		assert(auras.size() == 4)
+		for index in 4:
+			var center := TaiChi.Asterisms.guardian_center(view, index, tree.elapsed)
+			var scale := TaiChi.Asterisms.guardian_scale(view)
+			var offset := Vector2(auras[index].x, auras[index].y) * minf(view.x, view.y)
+			assert(center.is_equal_approx(view * 0.5 + offset))
+			assert(auras[index].w == 1.0)
+			assert(TaiChi.Asterisms.STARS[index].size() == 7)
+			for anchor: Vector2 in TaiChi.Asterisms.STARS[index]:
+				var pos := center + anchor * scale
+				assert(Rect2(Vector2.ZERO, view).has_point(pos))
+				assert(pos.y < tree.row_y(view, 2) - tree.name_offset(view))
+			assert(TaiChi.Asterisms.depart(index, tree.ROW_CUES[3].y) == 1.0)
+	pass
+
+
+func three_verses_follow_their_own_lines_test() -> void:
+	var tree := TaiChiEvolutionFlow.new()
+	for row in range(1, 4):
+		var cue: Vector2 = tree.ROW_CUES[row]
+		tree.elapsed = cue.x
+		assert(tree.verse_index() == row - 1)
+		if row > 1:
+			assert(tree.verse_opacity() == 0.0)
+		tree.elapsed = lerpf(cue.x, cue.y, 0.52)
+		assert(tree.verse_opacity() == 1.0)
+		var count := 1 << row
+		var last := 1.0
+		for index in count:
+			var local := tree.item_progress(tree.row_progress(row), index, count)
+			assert(local <= last and local >= 0.0)
+			last = local
+		tree.elapsed = cue.y
+		assert(tree.item_progress(tree.row_progress(row), count - 1, count) == 1.0)
+	pass
+
+
+func both_koi_enter_the_inner_ring_test() -> void:
+	for view: Vector2 in [Vector2(390, 844), Vector2(320, 320), Vector2(1920, 1080)]:
+		var side := minf(view.x, view.y)
+		for frame in 140:
+			var time := 11.12 + frame * 0.12
+			var gather := smoothstep(23.25, 25.51, time)
+			var pool := TaiChi.Koi.pond(view, time, gather)
+			var heads := TaiChi.Koi.swim(view, time, gather)
+			var yin := Vector2(heads.x, heads.y)
+			var yang := Vector2(heads.z, heads.w)
+			assert(yin.lerp(yang, 0.5).is_equal_approx(Vector2(pool.x, pool.y)))
+			assert(Rect2(Vector2.ZERO, view).has_point(yin) and Rect2(Vector2.ZERO, view).has_point(yang))
+			if gather == 1.0:
+				assert(is_equal_approx(yin.distance_to(view * 0.5), side * 0.184))
+				assert(is_equal_approx(yang.distance_to(view * 0.5), side * 0.184))
+	pass
+
+
+func seals_and_names_stay_clear_in_flight_test() -> void:
+	var flow := TaiChiBaguaFlow.new()
+	assert(flow.seals.size() == TaiChiHexagramCatalog.TRIGRAM_COUNT)
+	assert(flow.FLIGHT_CURVES.size() == flow.seals.size())
+	var tree := TaiChiEvolutionFlow.new()
+	tree.begin()
+	tree.advance(tree.TRANSITION_SECONDS)
+	for view: Vector2 in [Vector2(180, 320), Vector2(390, 844), Vector2(540, 1520), Vector2(640, 480),
+			Vector2(960, 640), Vector2(1920, 1080), Vector2(2048, 720), Vector2(2400, 540)]:
+		flow.begin()
+		for frame in 175:
+			flow.position_seals(view, tree)
+			var center := flow.taiji_center(view, tree)
+			var jade := flow.taiji_radius(view, tree)
+			for a in flow.seals:
+				if frame == 0:
+					assert(a.position.is_equal_approx(tree.node_position(view, 3, a.index)))
+					assert(is_equal_approx(a.radius, tree.socket_radius(view, 3)))
+					assert(is_equal_approx(a.width, tree.symbol_width(view)))
+				var half := a.font_size * 0.5
+				assert(Rect2(Vector2.ZERO, view).grow(-half).has_point(a.label))
+				assert(a.position.distance_to(center) > a.radius + jade)
+				assert(a.label.distance_to(center) > half + jade)
+				for b in flow.seals:
+					if a.index == b.index:
+						continue
+					assert(a.position.distance_to(b.position) > a.radius + b.radius)
+					assert(a.label.distance_to(b.label) > half + b.font_size * 0.5)
+					assert(a.label.distance_to(b.position) > half + b.radius)
+			flow.advance(1.0 / 30.0)
+	pass
+
+
+func fish_skin_and_fin_mesh_indices_test() -> void:
+	var koi := TaiChi.Koi
+	assert(koi.SADDLES.size() == koi.JOINTS + 1)
+	for part in 2:
+		var rows := koi.JOINTS + 1 if part == 0 else koi.RAYS
+		var cols := koi.RIB if part == 0 else koi.FIN_STEPS + 1
+		var indices: PackedInt32Array = koi.faces if part == 0 else koi.fin_faces
+		assert(indices.size() == 6 * (rows - 1) * (cols - 1))
+		for index in indices:
+			assert(index >= 0 and index < rows * cols)
+	pass
+
+
+func compass_burst_waits_for_all_eight_seals_test() -> void:
+	var effect := TaiChi.new()
+	effect.advance_timeline(TaiChi.Genesis.LOCK - 0.14)
+	var flow := effect.tai_chi_bagua_flow
+	assert(flow.active and flow.frame_progress() < 1.0)
+	for i in 8:
+		assert(flow.trigram_progress(i) == 1.0)
+	effect.advance_timeline(0.14)
+	assert(flow.frame_progress() == 1.0)
+	assert(flow.taiji_progress() == 1.0)
+	assert(not effect.tai_chi_carousel_flow.active)
+	effect.free()
+	pass
+
+
+func star_field_and_water_follow_the_same_frame_on_resize_test() -> void:
+	var effect := TaiChi.new()
+	effect.genesis.create(effect)
+	effect.create_fill_layer()
+	effect.advance_timeline(16.95)
+	var material := effect.genesis.material
+	for screen: Vector2 in [Vector2(1920, 1080), Vector2(390, 844), Vector2(320, 320), Vector2(3840, 2160)]:
+		effect.size = screen
+		effect.on_resized()
+		var scale := TaiChi.art_scale(screen)
+		var view := screen / scale
+		var side := minf(view.x, view.y)
+		var center := view * 0.5
+		assert(is_equal_approx(effect.scroll_time, 16.95))
+		assert(material.get_shader_parameter("view") == view)
+		var jade: Vector4 = material.get_shader_parameter("jade")
+		var pixel := (center + Vector2(jade.x, jade.y) * side) * scale
+		assert(pixel.is_equal_approx(effect.fill_layer.get_rect().get_center()))
+		assert(is_equal_approx(jade.z * side * scale * TaiChi.FILL_EXTENT, effect.fill_layer.size.x * 0.5))
+		var stars: PackedVector4Array = material.get_shader_parameter("auras")
+		assert(stars.size() == 4)
+		for i in 4:
+			var point := center + Vector2(stars[i].x, stars[i].y) * side
+			var expected := TaiChi.Asterisms.guardian_center(view, i, effect.tai_chi_evolution_flow.elapsed)
+			assert(point.is_equal_approx(expected))
+		var wakes: PackedVector4Array = material.get_shader_parameter("wakes")
+		assert(wakes.size() == 3)
+		for i in 3:
+			var spawn := (floorf(effect.scroll_time * 1.86) - i) / 1.86
+			var heads := TaiChi.Koi.swim(view, spawn, 0.0)
+			var offset := Vector4(center.x, center.y, center.x, center.y)
+			assert((offset + wakes[i] * side).is_equal_approx(heads))
+	effect.free()
+	pass
+
+
+func intro_layer_disappears_and_resets_on_reuse_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var host := Control.new()
+	tree.root.add_child(host)
+	host.size = Vector2(1600, 900)
+	var effect := TaiChi.new()
+	host.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	assert(effect.size == host.size)
+	effect.set_visual_visible(true, false)
+	effect.set_process(false)
+	var layer := effect.genesis.layer
+	assert(not layer.visible and layer.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(layer.z_index < effect.fill_layer.z_index)
+	effect._process(TaiChi.Genesis.ARRIVAL)
+	assert(layer.visible)
+	assert(is_equal_approx(effect.genesis.material.get_shader_parameter("drop_time"), TaiChi.Genesis.ARRIVAL))
+	effect._process(TaiChi.Genesis.LOCK - effect.scroll_time)
+	var impact: Vector2 = effect.genesis.material.get_shader_parameter("impact")
+	assert(is_zero_approx(impact.y))
+	assert(layer.visible)
+	effect._process(TaiChi.Genesis.END + 0.01 - effect.scroll_time)
+	assert(effect.tai_chi_carousel_flow.active and not layer.visible)
+	effect._process(110.0)
+	assert(not layer.visible)
+	effect.on_agent_start(5)
+	assert(not layer.visible and effect.stage_index == 0)
+	effect._process(0.36)
+	assert(layer.visible and not effect.fill_layer.visible)
+	assert(effect.genesis.material.get_shader_parameter("growth") == Vector4.ZERO)
+	host.free()
 	pass

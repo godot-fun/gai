@@ -3,6 +3,7 @@ extends RefCounted
 
 ## The opening stroke spreads across the lake while the four characters are written.
 
+const Genesis := preload("res://agent/views/visuals/tai_chi/TaiChiGenesis.gd")
 const Brush := preload("res://agent/views/visuals/tai_chi/TaiChiBrush.gd")
 const REVEAL_SECONDS := 2.25
 const TITLE := "一画开天"
@@ -46,7 +47,7 @@ func draw(canvas: Control, center: Vector2, available_width: float) -> void:
 func draw_first_light(canvas: Control, target: Vector2) -> void:
 	var side := minf(canvas.size.x, canvas.size.y)
 	var gold := TaiChiGlowDrawing.gold()
-	var arrival := 0.78
+	var arrival := Genesis.ARRIVAL
 	if elapsed < arrival + 0.21:
 		var tip := minf(1.0, elapsed / arrival)
 		var tail := PackedVector2Array()
@@ -55,13 +56,32 @@ func draw_first_light(canvas: Control, target: Vector2) -> void:
 		for i in 36:
 			var u := float(i) / 35.0
 			var t := maxf(0.0, tip - u * 0.43)
-			var x := target.x + side * 0.18 * pow(1.0 - t, 3.0)
-			tail.append(Vector2(x, lerpf(-0.05 * side, target.y, t * t)))
+			tail.append(Genesis.drop_position(canvas.size, t * arrival))
 			colors.append(Color(gold, (1.0 - u) * alpha * 0.89))
 		canvas.draw_polyline_colors(tail, colors, maxf(1.0, side * 0.0021), true)
 		TaiChiGlowDrawing.draw_star(canvas, tail[0], maxf(1.6, side * (0.004 + tip * 0.002)), alpha)
 	if elapsed < arrival:
 		return
+	# Droplets leave successive points on the expanding crest. Integrating
+	# velocity with constant gravity gives each one a matching short tail.
+	for i in 196:
+		var phase := fposmod(0.618034 * i, 1.0)
+		var birth := phase * phase * 0.72
+		var age := elapsed - arrival - birth
+		var life := 0.32 + 0.64 * fposmod(0.44123 * i, 1.0)
+		if age <= 0.0 or age >= life:
+			continue
+		var direction := 1.0 if i % 2 == 0 else -1.0
+		var launch := direction * 1.36 * (1.0 - exp(-2.15 * birth))
+		var velocity := Vector2(direction * (0.15 + 0.72 * absf(cos(i * 82.23))), 0.44 * sin(i * 6.981))
+		var offset := Vector2(launch, 0.0) + velocity * age + Vector2.DOWN * 0.56 * age * age
+		var pos := target + side * offset
+		var tint := gold.lerp(TaiChiGlowDrawing.rice_paper(), 0.42 + 0.4 * cos(i * 3.28))
+		var alpha := (1.0 - smoothstep(0.18, 1.0, age / life)) * (1.0 - smoothstep(1.96, 2.25, elapsed))
+		var tail := side * (velocity + Vector2.DOWN * (1.12 * age)) * minf(age, 0.017)
+		canvas.draw_line(pos - tail, pos, Color(tint, alpha * 0.78), maxf(1.0, side * 0.00134), true)
+		if i % 7 == 1:
+			TaiChiGlowDrawing.draw_star(canvas, pos, maxf(0.88, side * 0.0021), alpha)
 	canvas.draw_set_transform(target, 0.0, Vector2(1.0, 0.16))
 	for i in 3:
 		var t := clampf((elapsed - arrival - i * 0.115) / 1.11, 0.0, 1.0)
@@ -83,7 +103,7 @@ func draw_title(canvas: Control, center: Vector2, opacity: float = 1.0) -> void:
 	brush.wet_strokes.clear()
 	if opacity <= 0.0:
 		return
-	var side := minf(canvas.size.y * 0.149, canvas.size.x * 0.157)
+	var side := minf(canvas.size.y * 0.157, canvas.size.x * 0.159)
 	var ink := TaiChiGlowDrawing.rice_paper()
 	for index in TITLE.length():
 		var local := clampf((elapsed - 0.06 - index * 0.24) / (0.52 if index == 0 else 0.87), 0.0, 1.0)

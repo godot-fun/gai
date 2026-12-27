@@ -37,45 +37,7 @@ uniform sampler2D peach : hint_default_white, filter_linear_mipmap, repeat_disab
 uniform sampler2D reeds : hint_default_white, filter_linear_mipmap, repeat_disable;
 uniform sampler2D painting : hint_default_white, filter_linear_mipmap, repeat_disable;
 
-
-uniform sampler2D noise_tile : filter_linear, repeat_enable;
-
-vec3 star_cell(vec2 cell) {
-	return textureLod(noise_tile, (cell + 0.5) / vec2(textureSize(noise_tile, 0)), 0.0).gba;
-}
-
-
-float cloud_noise(vec2 p) {
-	vec2 local = smoothstep(vec2(0.0), vec2(1.0), fract(p));
-	return textureLod(noise_tile, (floor(p) + local + 0.5) / vec2(textureSize(noise_tile, 0)), 0.0).r;
-}
-
-
-float fbm(vec2 point, float grain) {
-	float result = 0.0;
-	float weight = 0.5;
-	for (int octave = 0; octave < 4; octave++) {
-		result += cloud_noise(point + vec2(1.89, 0.513) * grain) * weight;
-		point = point * 2.03 + vec2(7.1, 3.7);
-		weight *= 0.5;
-	}
-	return result;
-}
-
-
-// Stable across changes of trigram, unlike the seeded weather noise.
-float paper_hash(vec2 p) {
-	vec3 v = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
-	v += dot(v, v.yzx + 33.33);
-	return fract((v.x + v.y) * v.z);
-}
-
-
-// Premultiplied over, converted back to straight alpha only at the canvas boundary.
-vec4 wash(vec4 under, vec3 tint, float amount) {
-	return mix(under, vec4(tint, 1.0), clamp(amount, 0.0, 1.0));
-}
-
+#include "TaiChiNoise.gdshaderinc"
 #include "TaiChiSky.gdshaderinc"
 #include "TaiChiWeather.gdshaderinc"
 #include "TaiChiCrossing.gdshaderinc"
@@ -171,6 +133,7 @@ vec4 valley(vec2 uv) {
 	// Lunar disc rises out of the wash, then moves into the outer margin.
 	float left_margin = smoothstep(0.63, 0.94, aspect);
 	float moon_x = mix(0.5, mix(mix(0.153, 0.224, wide), 0.119, max(spread, hierarchy)) + drift * 0.62, left_margin);
+	moon_x -= 0.081 * hierarchy * left_margin;
 	float moon_y = 0.198 + (1.0 - open) * 0.145 - 0.076 * max(spread, hierarchy) + 0.02 * cos(t * 0.09);
 	moon_y = mix(0.103, moon_y, wide);
 	vec2 m = (uv - vec2(moon_x, moon_y)) * vec2(aspect, 1.0);
@@ -191,6 +154,10 @@ vec4 valley(vec2 uv) {
 	float blaze = smoothstep(0.54, 0.85, wave) * exp(-abs(m.x) / (0.022 + depth * 0.23));
 	moon += water * blaze * (1.0 - smoothstep(0.08, 0.31, depth)) * 0.82;
 	float sky_room = 1.0 - hierarchy * (1.0 - smoothstep(0.848, 0.926, aspect));
+	// Only the moving sun and crescent occupy the sky during the two
+	// separations. Fade the landscape moon and its lake reflection together.
+	sky_room *= 1.0 - smoothstep(1.94, 2.88, t) * (1.0 - smoothstep(7.38, 8.85, t));
+	sky_room *= 1.0 - smoothstep(9.15, 10.46, t) * (1.0 - smoothstep(21.73, 24.41, t));
 	sky_room *= mix(1.0, smoothstep(0.455, 0.53, radial), spread);
 	vec3 lunar_tint = mix(gilt, vec3(1.0, 0.96, 0.79), disc * dark_theme * 0.64);
 	float front = 1.0 - clamp(map * ridge, 0.0, 1.0);

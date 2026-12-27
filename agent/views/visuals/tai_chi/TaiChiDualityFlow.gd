@@ -3,11 +3,13 @@ extends RefCounted
 
 ## Splits the opening stroke into the unbroken yang line and broken yin line.
 
+const Brush := preload("res://agent/views/visuals/tai_chi/TaiChiBrush.gd")
 const TRANSITION_SECONDS := 2.2
 const BOTTOM_TITLE := "一阴一阳之谓道"
 
 var elapsed: float = 0.0
 var active: bool = false
+var brush := Brush.new()
 
 
 func reset() -> void:
@@ -62,34 +64,41 @@ func draw(canvas: Control, center: Vector2, available_width: float) -> void:
 
 
 func draw_labels(canvas: Control, center: Vector2, half_width: float, yang_y: float, yin_y: float, reveal: float, opacity: float = 1.0) -> void:
-	var label_alpha := smoothstep(0.48, 0.9, reveal) * opacity
+	brush.wet_strokes.clear()
+	var label_alpha := smoothstep(0.37, 0.60, reveal) * opacity
 	if label_alpha <= 0.0:
 		return
-	var chinese_font := Fonts.light()
 	var latin_font := Fonts.medium()
-	var chinese_size := clampi(int(minf(canvas.size.y * 0.065, canvas.size.x * 0.08)), 14, 62)
+	var side := minf(canvas.size.y * 0.084, canvas.size.x * 0.082)
 	var latin_size := clampi(int(minf(canvas.size.y * 0.025, canvas.size.x * 0.026)), 8, 24)
 	var left_x := center.x - half_width - minf(105.0, canvas.size.x * 0.07)
 	var right_x := center.x + half_width + minf(92.0, canvas.size.x * 0.06)
-	draw_centered_label(canvas, chinese_font, "阳", Vector2(left_x, yang_y), chinese_size, label_alpha)
-	draw_centered_label(canvas, chinese_font, "阴", Vector2(left_x, yin_y), chinese_size, label_alpha)
-	draw_centered_label(canvas, latin_font, "Y A N G", Vector2(right_x, yang_y), latin_size, label_alpha * 0.72)
-	draw_centered_label(canvas, latin_font, "Y I N", Vector2(right_x, yin_y), latin_size, label_alpha * 0.72)
+	var sun := TaiChiGlowDrawing.gold().lerp(TaiChiGlowDrawing.rice_paper(), 0.42)
+	var moon := Color("a8efff") if ThemeColor.is_dark_theme() else Color("104460")
+	var origin := Vector2(left_x, yang_y) - Vector2.ONE * side * 0.5
+	brush.draw_glyph(canvas, Brush.YANG, origin, side, smoothstep(0.38, 0.82, reveal), Color(sun, label_alpha))
+	origin.y += yin_y - yang_y
+	brush.draw_glyph(canvas, Brush.YIN, origin, side, smoothstep(0.47, 0.93, reveal), Color(moon, label_alpha))
+	var width := latin_font.get_string_size("Y A N G", HORIZONTAL_ALIGNMENT_LEFT, -1, latin_size).x
+	if right_x + width * 0.54 < canvas.size.x:
+		TaiChiGlowDrawing.draw_centered_text(canvas, latin_font, "Y A N G", Vector2(right_x, yang_y), latin_size, label_alpha * 0.95, sun)
+		TaiChiGlowDrawing.draw_centered_text(canvas, latin_font, "Y I N", Vector2(right_x, yin_y), latin_size, label_alpha * 0.95, moon)
 	pass
 
 
-func draw_centered_label(canvas: Control, font: Font, text: String, pos: Vector2, font_size: int, alpha: float) -> void:
-	TaiChiGlowDrawing.draw_centered_text(canvas, font, text, pos, font_size, alpha * 0.72,
-		Colors.secondary_text)
-	pass
+## On a square or narrow canvas keep the last character below the
+## descending moon. The shader uses the same baseline for its ink wash.
+static func title_offset(view: Vector2, row_gap: float) -> float:
+	var narrow := 1.0 - smoothstep(1.03, 1.47, view.x / view.y)
+	return row_gap * 1.72 + narrow * minf(view.y, view.x) * 0.078
 
 
 func draw_bottom_title(canvas: Control, center: Vector2, row_gap: float, reveal: float, opacity: float = 1.0) -> void:
 	var font := Fonts.light()
-	var font_size := clampi(int(minf(canvas.size.y * 0.058, canvas.size.x * 0.11)), 18, 56)
+	var font_size := clampi(int(minf(canvas.size.y * 0.058, canvas.size.x * 0.064)), 11, 56)
 	var glyph_width := font.get_string_size("道", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	var final_gap := glyph_width * 1.08
-	var title_y := center.y + row_gap * 1.72
+	var title_y := center.y + title_offset(canvas.size, row_gap)
 	var middle := (float(BOTTOM_TITLE.length()) - 1.0) * 0.5
 	for index in BOTTOM_TITLE.length():
 		var outward_index := absf(float(index) - middle) / middle
@@ -101,5 +110,5 @@ func draw_bottom_title(canvas: Control, center: Vector2, row_gap: float, reveal:
 		var glyph := BOTTOM_TITLE.substr(index, 1)
 		var glyph_size := font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 		var baseline := glyph_position + Vector2(-glyph_size.x * 0.5, glyph_size.y * 0.34)
-		TaiChiGlowDrawing.draw_text(canvas, font, baseline, glyph, font_size, local_progress * opacity * 0.72)
+		TaiChiGlowDrawing.draw_text(canvas, font, baseline, glyph, font_size, local_progress * opacity * 0.95)
 	pass

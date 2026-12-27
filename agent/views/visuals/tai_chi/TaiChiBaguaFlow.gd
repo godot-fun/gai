@@ -8,18 +8,46 @@ const TRANSITION_SECONDS := 5.8
 ## Two control points per trigram, expressed in short-side units. Give the
 ## departing row separate lanes so 兑/离 and 坎/艮 do not cross one another.
 const FLIGHT_CURVES := [
-	Vector4(-0.290, -0.460, -0.135, -0.380),
-	Vector4(-0.215, -0.170, -0.435, -0.375),
-	Vector4(-0.200, -0.100, -0.330, -0.220),
-	Vector4(-0.170, 0.000, -0.265, -0.055),
-	Vector4(0.075, -0.275, 0.145, -0.320),
-	Vector4(0.165, -0.285, 0.220, -0.185),
-	Vector4(0.250, -0.050, 0.215, -0.090),
-	Vector4(0.345, 0.100, 0.260, 0.120),
+	Vector4(-0.370, -0.440, -0.160, -0.375),
+	Vector4(-0.270, -0.120, -0.485, -0.415),
+	Vector4(-0.210, -0.055, -0.395, -0.185),
+	Vector4(-0.135, -0.010, -0.265, -0.065),
+	Vector4(0.005, -0.285, 0.090, -0.330),
+	Vector4(0.115, -0.295, 0.215, -0.190),
+	Vector4(0.245, -0.005, 0.230, -0.110),
+	Vector4(0.460, 0.090, 0.310, 0.175),
 ]
 
+
+## All drawings of a flying seal use the same position, radius and angle.
+## Keep eight records so computing their swept paths allocates no nodes.
+class Seal:
+	var index: int
+	var source: Vector2
+	var target: Vector2
+	var local: float
+	var position: Vector2
+	var rotation: float
+	var radius: float
+	var width: float
+	var gap: float
+	var weight: float
+	var label: Vector2
+	var font_size: int
+
+
+var seals: Array[Seal] = []
 var elapsed: float = 0.0
 var active: bool = false
+
+
+func _init() -> void:
+	for index in TaiChiHexagramCatalog.TRIGRAM_COUNT:
+		var seal := Seal.new()
+		seal.index = index
+		seals.append(seal)
+	pass
+
 
 
 func reset() -> void:
@@ -48,7 +76,7 @@ func progress() -> float:
 func hierarchy_opacity() -> float:
 	# Only the supporting hierarchy fades. The trigrams and taiji are redrawn by
 	# this flow at their current positions, so their motion remains continuous.
-	return 1.0 - smoothstep(0.0, 0.28, progress())
+	return 1.0 - smoothstep(0.003, 0.146, progress())
 
 
 func trigram_progress(index: int) -> float:
@@ -77,58 +105,163 @@ func taiji_radius(canvas_size: Vector2, evolution: TaiChiEvolutionFlow) -> float
 	return lerpf(source_radius, target_radius, ease(taiji_progress(), -1.35))
 
 
-func draw(canvas: Control, evolution: TaiChiEvolutionFlow) -> void:
-	if not active:
-		return
-	var center := canvas.size * 0.5
-	var short_side := minf(canvas.size.x, canvas.size.y)
-	var orbit_radius := short_side * TaiChiHexagramCatalog.ORBIT_RADIUS_RATIO
-	for index in TaiChiHexagramCatalog.TRIGRAM_COUNT:
-		draw_moving_trigram(canvas, evolution, center, orbit_radius, index)
-	draw_frame(canvas, center, short_side)
+func position_seals(view: Vector2, evolution: TaiChiEvolutionFlow) -> void:
+	var side := minf(view.x, view.y)
+	var orbit := side * TaiChiHexagramCatalog.ORBIT_RADIUS_RATIO
+	var scale := TaiChiHexagramCatalog.orbit_scale(side)
+	var destination_width := TaiChiHexagramCatalog.orbit_trigram_width(side)
+	var label_gap := TaiChiHexagramCatalog.fitted_label_gap(side)
+	var font_size := TaiChiHexagramCatalog.orbit_label_font_size(side)
+	for seal in seals:
+		var local := trigram_progress(seal.index)
+		var angle := TaiChiHexagramCatalog.compass_angle_from_trigram(seal.index)
+		seal.local = local
+		seal.source = evolution.node_position(view, 3, seal.index)
+		seal.target = view * 0.5 + Vector2.from_angle(angle) * orbit
+		seal.position = flight_position(view, seal.source, seal.target, seal.index, local)
+		var turn := angle + PI * 0.5
+		if turn > PI:
+			turn -= TAU
+		seal.rotation = turn * local
+		var pulse := sin(PI * local)
+		var clearance := 1.0 - 0.25 * pulse
+		seal.width = lerpf(evolution.symbol_width(view), destination_width, local) * clearance
+		seal.gap = lerpf(evolution.line_gap(view), TaiChiHexagramCatalog.ORBIT_TRIGRAM_LINE_GAP * scale, local) * clearance
+		seal.weight = lerpf(evolution.line_width(view), TaiChiHexagramCatalog.ORBIT_TRIGRAM_LINE_WIDTH * scale, local) * clearance
+		var lift := smoothstep(0.0, 0.12, local)
+		seal.radius = lerpf(evolution.socket_radius(view, 3), seal.width * (0.68 + 0.1 * pulse), lift)
+		var offset := lerpf(evolution.name_offset(view), label_gap, local)
+		seal.label = seal.position + Vector2.UP.rotated(seal.rotation) * offset
+		seal.font_size = roundi(lerpf(evolution.name_size(view), font_size, local))
 	pass
 
 
-func draw_moving_trigram(canvas: Control, evolution: TaiChiEvolutionFlow, center: Vector2, orbit_radius: float, index: int) -> void:
-	var local := trigram_progress(index)
-	var short_side := minf(canvas.size.x, canvas.size.y)
-	var scale := TaiChiHexagramCatalog.orbit_scale(short_side)
-	var area := evolution.content_area(canvas.size)
-	# Source geometry intentionally matches TaiChiEvolutionFlow.draw_symbol_row.
-	# At local == 0 the handoff is pixel-aligned; at local == 1 it is radial.
-	var source := Vector2(area.position.x + (float(index) + 0.5) * area.size.x / float(TaiChiHexagramCatalog.TRIGRAM_COUNT), evolution.row_y(canvas.size, 3))
-	var angle := TaiChiHexagramCatalog.compass_angle_from_trigram(index)
-	var target := center + Vector2.from_angle(angle) * orbit_radius
-	var position := flight_position(canvas.size, source, target, index, local)
-	if local > 0.0 and local < 1.0:
-		var wake := PackedVector2Array()
-		var shades := PackedColorArray()
-		var intensity := sin(PI * local)
-		for sample in 21:
-			var u := float(sample) / 20.0
-			var past := maxf(0.0, local - 0.28 * u)
-			wake.append(flight_position(canvas.size, source, target, index, past))
-			shades.append(TaiChiGlowDrawing.outer_ring_color(0.63 * intensity * (1.0 - u)))
-		canvas.draw_polyline_colors(wake, shades, 1.35, true)
-		TaiChiGlowDrawing.draw_star(canvas, wake[4], clampf(short_side * 0.0024, 0.9, 3.0), intensity * 0.8)
-	var turn := angle + PI * 0.5
-	if turn > PI:
-		turn -= TAU
-	var rotation := turn * local
-	var clearance := 1.0 - 0.25 * sin(PI * local)
-	var source_width := evolution.symbol_width(canvas.size)
-	var target_width := TaiChiHexagramCatalog.orbit_trigram_width(short_side)
-	var width := lerpf(source_width, target_width, local) * clearance
-	var line_gap := lerpf(7.0, TaiChiHexagramCatalog.ORBIT_TRIGRAM_LINE_GAP * scale, local) * clearance
-	var line_width := lerpf(3.0, TaiChiHexagramCatalog.ORBIT_TRIGRAM_LINE_WIDTH * scale, local) * clearance
+func draw(canvas: Control, evolution: TaiChiEvolutionFlow) -> void:
+	if not active:
+		return
+	position_seals(canvas.size, evolution)
+	for seal in seals:
+		draw_comet(canvas, seal)
+	for seal in seals:
+		draw_moving_trigram(canvas, seal, evolution.elapsed + elapsed)
+	draw_frame(canvas, canvas.size * 0.5, minf(canvas.size.x, canvas.size.y))
+	pass
+
+
+## Lay all the wakes down before printing any of the moving glyphs. Each
+## stream is sampled backwards along the actual cubic used by the seal.
+func draw_comet(canvas: Control, seal: Seal) -> void:
+	var index := seal.index
+	var local := seal.local
+	if local <= 0.0:
+		return
+	var age := progress() - (0.04 + index * 0.035 + 0.48)
+	if age >= 0.162:
+		return
+	var side := minf(canvas.size.x, canvas.size.y)
+	var target := seal.target
+	var color: Color = TaiChiCarouselFlow.BACKGROUND_COLORS[index]
+	var light := color.lerp(TaiChiGlowDrawing.rice_paper(), 0.68)
+	var born := smoothstep(0.004, 0.29, local)
+	var strength := born * (1.0 - smoothstep(-0.13, 0.069, age))
+	if strength > 0.001:
+		var source := seal.source
+		var speed := minf(local, 0.49 - maxf(0.0, age) * 5.6)
+		var path := PackedVector2Array()
+		var tints := PackedColorArray()
+		var haze := PackedColorArray()
+		var gold := PackedVector2Array()
+		var blue := PackedVector2Array()
+		var edges := PackedColorArray()
+		var previous := flight_position(canvas.size, source, target, index, minf(1.0, local + 0.01))
+		for j in 34:
+			var u := float(j) / 33.0
+			var pos := flight_position(canvas.size, source, target, index, local - speed * u)
+			var normal := pos.direction_to(previous).orthogonal()
+			var offset := side * (0.012 + 0.005 * sin(11.6 * u + index + elapsed * 4.2)) * sin(PI * u)
+			var weight := strength * (1.0 - u * u)
+			path.append(pos)
+			gold.append(pos + offset * normal)
+			blue.append(pos - offset * normal)
+			tints.append(Color(light, weight * (1.0 - u)))
+			haze.append(Color(color, weight * 0.44))
+			edges.append(Color(color.lerp(light, 0.37), weight * 0.79))
+			if j % 5 == 3:
+				var star := pos + normal * offset * 2.1 * sin(4.259 * j - elapsed * 2.7)
+				TaiChiGlowDrawing.draw_halo(canvas, star, 0.014 * side, Color(color, weight))
+				TaiChiGlowDrawing.draw_bead(canvas, star, maxf(0.84, side * 0.00181), Color(light, weight))
+			previous = pos
+		var pen := maxf(0.94, 0.00167 * side)
+		canvas.draw_polyline_colors(path, haze, pen * 8.3, true)
+		canvas.draw_polyline_colors(path, tints, pen * 1.56, true)
+		canvas.draw_polyline_colors(gold, edges, pen * 0.82, true)
+		canvas.draw_polyline_colors(blue, edges, pen * 0.82, true)
+		TaiChiGlowDrawing.draw_star(canvas, path[7], pen * 1.86, strength)
+	var hit := smoothstep(-0.074, 0.0, age) * (1.0 - smoothstep(0.001, 0.162, age))
+	if hit > 0.0:
+		var expansion := smoothstep(-0.08, 0.162, age)
+		var radius := side * (0.044 + 0.079 * expansion)
+		TaiChiGlowDrawing.draw_halo(canvas, target, radius * 1.93, Color(color, hit * 0.87))
+		canvas.draw_arc(target, radius, -PI, PI, 61, Color(light, hit * 0.61), maxf(0.8, side * 0.00157), true)
+		for i in 18:
+			var dir := Vector2.from_angle(i * TAU / 18.0 + 0.27 * index)
+			var tip := target + dir * radius * (1.04 + 0.21 * sin(22.21 * i))
+			canvas.draw_line(tip, tip + dir * side * 0.008 * hit, Color(light, hit * 0.86), 1.25, true)
+	pass
+
+
+## Continue the round seals in flight. A narrow moving glint follows
+## the rim until the circular compass takes over from the eight seals.
+func draw_medallion(canvas: Control, seal: Seal, time: float) -> void:
+	var reveal := 1.0 - smoothstep(0.0, 0.87, frame_progress())
+	if reveal <= 0.0:
+		return
+	var index := seal.index
+	var local := seal.local
+	var point := seal.position
+	var value: int = TaiChiHexagramCatalog.TRIGRAM_VALUES[index]
+	var lift := smoothstep(0.0, 0.12, local)
+	var intensity := sin(PI * local)
+	var r := seal.radius
+	if r < 3.2:
+		return
+	# The same piece of jade lifts off. Its three pins become the moving tips
+	# of the rim, and each seal takes on the color of its future landscape.
+	var original := TaiChiEvolutionFlow.Lineage.metal((value & 1) == 1)
+	var color := original.lerp(TaiChiCarouselFlow.BACKGROUND_COLORS[index], lift)
+	var phase := time * 0.95 + value
+	var head := local * TAU + index * 0.71
+	var halo := r * lerpf(2.55, 2.38, lift)
+	TaiChiGlowDrawing.draw_halo(canvas, point, halo, Color(color, reveal * lerpf(0.48, 0.72, lift)))
+	TaiChiEvolutionFlow.Lineage.draw_enamel(canvas, point, r, color, phase + local * TAU, reveal)
+	if lift < 1.0:
+		TaiChiEvolutionFlow.Lineage.draw_rim(canvas, point, r, 3, color, phase, local * TAU, 1.0 - lift)
+	if lift <= 0.0:
+		return
+	reveal *= lift
+	var ink := color.lerp(TaiChiGlowDrawing.rice_paper(), 0.38)
+	var edge := maxf(0.91, minf(canvas.size.x, canvas.size.y) * 0.00164)
+	for half in 2:
+		var angle := head + PI * half
+		canvas.draw_arc(point, r, angle - 2.87, angle, 32, Color(ink, reveal * 0.84), edge, true)
+		TaiChiGlowDrawing.draw_star(canvas, point + Vector2.from_angle(angle) * r, edge * 1.23, reveal * (0.33 + 0.58 * intensity))
+	pass
+
+
+func draw_moving_trigram(canvas: Control, seal: Seal, time: float) -> void:
+	var index := seal.index
+	var local := seal.local
+	draw_medallion(canvas, seal, time)
 	var alpha := lerpf(TaiChiTrigramDrawing.SOURCE_ALPHA, TaiChiTrigramDrawing.BASE_ALPHA, local)
-	draw_trigram(canvas, position, rotation, TaiChiHexagramCatalog.TRIGRAM_VALUES[index], width, line_gap, line_width, alpha)
-	var offset := lerpf(evolution.name_offset(canvas.size), TaiChiHexagramCatalog.fitted_label_gap(short_side), local)
-	var moving_name_position := position + Vector2.UP.rotated(rotation) * offset
-	var target_font_size := TaiChiHexagramCatalog.orbit_label_font_size(short_side)
-	var font_size := int(round(lerpf(float(evolution.name_size(canvas.size)), float(target_font_size), local)))
-	TaiChiGlowDrawing.draw_light_centered_text(canvas, TaiChiHexagramCatalog.TRIGRAM_NAMES[index], moving_name_position, font_size,
-		lerpf(0.76, TaiChiTrigramDrawing.LABEL_BASE_ALPHA, local) * (1.0 - 0.7 * sin(PI * local)))
+	alpha += (0.11 + 0.13 * local) * smoothstep(0.02, 0.19, progress()) * (1.0 - smoothstep(0.71, 1.0, progress()))
+	draw_trigram(canvas, seal.position, seal.rotation, TaiChiHexagramCatalog.TRIGRAM_VALUES[index], seal.width, seal.gap, seal.weight, alpha)
+	var title: String = TaiChiHexagramCatalog.TRIGRAM_NAMES[index]
+	var strength := 1.0 - 0.6 * sin(PI * local)
+	var fading := smoothstep(0.10, 0.83, frame_progress())
+	if fading < 1.0:
+		TaiChiEvolutionFlow.draw_name(canvas, title, seal.label, seal.font_size, strength * (1.0 - fading))
+	if fading > 0.0:
+		TaiChiGlowDrawing.draw_light_centered_text(canvas, title, seal.label, seal.font_size, fading * TaiChiTrigramDrawing.LABEL_BASE_ALPHA)
 	pass
 
 
@@ -137,6 +270,12 @@ static func flight_position(canvas_size: Vector2, source: Vector2, target: Vecto
 	var curve: Vector4 = FLIGHT_CURVES[index]
 	var depart := Vector2(canvas_size.x * 0.5, source.y) + Vector2(curve.x, curve.y + TaiChiHexagramCatalog.ORBIT_RADIUS_RATIO) * side
 	var approach := canvas_size * 0.5 + Vector2(curve.z, curve.w) * side
+	# On a tall canvas the later seals have further to fall. Lead their
+	# control points down so they stay clear of the earlier flight paths.
+	var extra := (canvas_size.y - side) * (0.5 - TaiChiEvolutionFlow.ROW_TOP_RATIO)
+	var lead := extra * (index - 3.5) * 0.21
+	depart.y += lead
+	approach.y += lead
 	return source.bezier_interpolate(depart, approach, target, local)
 
 
@@ -204,7 +343,7 @@ func draw_lunar_marks(canvas: Control, center: Vector2, radius: float, reveal: f
 		var pos := center + Vector2.from_angle(angle) * radius
 		var major := index % 7 == 0
 		var color := TaiChiGlowDrawing.outer_ring_color(alpha * (0.88 if major else 0.51))
-		canvas.draw_circle(pos, 2.3 if major else 1.25, color, true, -1.0, true)
+		TaiChiGlowDrawing.draw_bead(canvas, pos, 2.3 if major else 1.25, color)
 		if major:
 			canvas.draw_circle(pos, 4.7, Color(color, alpha * 0.45), false, 1.0, true)
 		canvas.draw_arc(center, radius, angle + 0.023, angle + step - 0.023, 10, Color(color, alpha * 0.17), 1.0, true)

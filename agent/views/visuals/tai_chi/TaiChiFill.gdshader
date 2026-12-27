@@ -4,6 +4,7 @@ render_mode unshaded;
 uniform float opacity : hint_range(0.0, 1.0) = 0.58;
 uniform vec4 accent : source_color;
 uniform float elapsed;
+uniform float birth_rotation = 0.0;
 uniform float wetting = 1.0;
 uniform vec2 lamp_dir = vec2(-0.62, -0.78);
 
@@ -26,6 +27,10 @@ float pigment(vec2 p) {
 
 void fragment() {
 	vec2 p = (UV * 2.0 - 1.0) * extent;
+	// Turn the jade inside its socket while the pearl trajectories still
+	// depend on the rect. Resizing never rotates the layout bounds.
+	vec2 axis = vec2(cos(birth_rotation), sin(birth_rotation));
+	p = vec2(dot(p, axis), dot(p, vec2(-axis.y, axis.x)));
 	float pixel = length(dFdx(p));
 	float aa = pixel * 0.65;
 	float r = length(p);
