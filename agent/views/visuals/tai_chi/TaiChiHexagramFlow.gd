@@ -5,6 +5,7 @@ extends RefCounted
 ## the inner ring rotates one position after each round. Eight sector frames show
 ## the current pairings, then the eight resulting hexagrams fly to their slots.
 
+const StarTrails := preload("res://agent/views/visuals/tai_chi/TaiChiStarTrails.gd")
 const SETTLE_SECONDS := 1.0
 const SPLIT_SECONDS := 1.0
 const ROUND_SECONDS := 1.0
@@ -63,8 +64,10 @@ func panorama_progress() -> float:
 
 
 func ring_rotation() -> float:
-	var settle := smoothstep(0.0, 1.0, clampf(elapsed / SETTLE_SECONDS, 0.0, 1.0))
-	return lerpf(source_rotation, 0.0, ease(settle, -1.4))
+	# The eight identical sectors need only settle to the nearest bearing.
+	var step := TAU / ROUND_COUNT
+	var settle := smoothstep(0.0, SETTLE_SECONDS, elapsed)
+	return lerpf(source_rotation, snappedf(source_rotation, step), settle)
 
 
 func active_round() -> int:
@@ -120,26 +123,12 @@ func draw(canvas: Control, bagua: TaiChiBaguaFlow) -> void:
 		return
 	var center := canvas.size * 0.5
 	var short_side := minf(canvas.size.x, canvas.size.y)
-	draw_frame(canvas, center, short_side)
+	bagua.draw_frame(canvas, center, short_side, ring_rotation(), 1.0 - split_progress(), panorama_progress())
+	draw_stellar_arrivals(canvas, center, short_side)
 	draw_sector_frames(canvas, center, short_side)
 	draw_trigram_layers(canvas, bagua, center, short_side)
 	draw_hexagrams(canvas, center, short_side)
 	draw_caption(canvas, center)
-	pass
-
-
-func draw_frame(canvas: Control, center: Vector2, short_side: float) -> void:
-	var final_fade := 1.0 - panorama_progress() * 0.45
-	var rotation := ring_rotation()
-	var orbit_radius := short_side * TaiChiHexagramCatalog.ORBIT_RADIUS_RATIO
-	canvas.draw_arc(center, TaiChiHexagramCatalog.hexagram_inner_ring_radius(short_side),
-		rotation, rotation + TAU, 160,
-		TaiChiGlowDrawing.outer_ring_color(0.16 * final_fade), 1.4, true)
-	canvas.draw_arc(center, TaiChiHexagramCatalog.hexagram_outer_ring_radius(short_side),
-		-rotation, -rotation + TAU, 160,
-		TaiChiGlowDrawing.outer_ring_color(0.09 * final_fade), 1.0, true)
-	canvas.draw_arc(center, orbit_radius * 0.63, -rotation, -rotation + TAU, 120,
-		TaiChiGlowDrawing.inner_ring_color(0.12 * final_fade), 1.2, true)
 	pass
 
 
@@ -177,13 +166,14 @@ func draw_trigram_layers(canvas: Control, bagua: TaiChiBaguaFlow, center: Vector
 	var source_radius := short_side * TaiChiHexagramCatalog.ORBIT_RADIUS_RATIO
 	var outer_radius := lerpf(source_radius, short_side * 0.275, split)
 	var inner_radius := lerpf(source_radius, short_side * 0.225, split)
-	var source_width := TaiChiHexagramCatalog.orbit_trigram_width(canvas.size.y)
-	var outer_width := lerpf(source_width, minf(70.0, canvas.size.y * 0.078), split)
-	var inner_width := lerpf(source_width, minf(56.0, canvas.size.y * 0.062), split)
-	var outer_line_gap := lerpf(TaiChiHexagramCatalog.ORBIT_TRIGRAM_LINE_GAP, OUTER_LINE_GAP, split)
-	var inner_line_gap := lerpf(TaiChiHexagramCatalog.ORBIT_TRIGRAM_LINE_GAP, INNER_LINE_GAP, split)
-	var outer_line_width := lerpf(TaiChiHexagramCatalog.ORBIT_TRIGRAM_LINE_WIDTH, OUTER_LINE_WIDTH, split)
-	var inner_line_width := lerpf(TaiChiHexagramCatalog.ORBIT_TRIGRAM_LINE_WIDTH, INNER_LINE_WIDTH, split)
+	var source_width := TaiChiHexagramCatalog.orbit_trigram_width(short_side)
+	var outer_width := lerpf(source_width, minf(70.0, short_side * 0.078), split)
+	var inner_width := lerpf(source_width, minf(56.0, short_side * 0.062), split)
+	var scale := TaiChiHexagramCatalog.orbit_scale(short_side)
+	var outer_line_gap := lerpf(TaiChiHexagramCatalog.ORBIT_TRIGRAM_LINE_GAP, OUTER_LINE_GAP, split) * scale
+	var inner_line_gap := lerpf(TaiChiHexagramCatalog.ORBIT_TRIGRAM_LINE_GAP, INNER_LINE_GAP, split) * scale
+	var outer_line_width := lerpf(TaiChiHexagramCatalog.ORBIT_TRIGRAM_LINE_WIDTH, OUTER_LINE_WIDTH, split) * scale
+	var inner_line_width := lerpf(TaiChiHexagramCatalog.ORBIT_TRIGRAM_LINE_WIDTH, INNER_LINE_WIDTH, split) * scale
 	for slot in ROUND_COUNT:
 		var angle := slot_angle(slot)
 		var upper_index: int = TaiChiHexagramCatalog.COMPASS_ORDER[slot]
@@ -191,12 +181,12 @@ func draw_trigram_layers(canvas: Control, bagua: TaiChiBaguaFlow, center: Vector
 		bagua.draw_trigram(canvas, outer_position, angle + PI * 0.5,
 			TaiChiHexagramCatalog.TRIGRAM_VALUES[upper_index], outer_width,
 			outer_line_gap, outer_line_width, final_fade * TaiChiTrigramDrawing.BASE_ALPHA)
-		var source_label_gap := TaiChiHexagramCatalog.orbit_label_gap(canvas.size.y)
-		var target_label_gap := minf(58.0, canvas.size.y * 0.065)
+		var source_label_gap := TaiChiHexagramCatalog.fitted_label_gap(short_side)
+		var target_label_gap := minf(58.0, short_side * 0.065)
 		var label_gap := lerpf(source_label_gap, target_label_gap, split)
 		var label_position := center + Vector2.from_angle(angle) * (outer_radius + label_gap)
-		var source_font_size := TaiChiHexagramCatalog.orbit_label_font_size(canvas.size.y)
-		var target_font_size := clampi(int(canvas.size.y * 0.026), 17, 27)
+		var source_font_size := TaiChiHexagramCatalog.orbit_label_font_size(short_side)
+		var target_font_size := clampi(int(short_side * 0.026), 17, 27)
 		var font_size := int(round(lerpf(float(source_font_size), float(target_font_size), split)))
 		TaiChiGlowDrawing.draw_light_centered_text(canvas, TaiChiHexagramCatalog.TRIGRAM_NAMES[upper_index], label_position,
 			font_size, final_fade * lerpf(TaiChiTrigramDrawing.LABEL_BASE_ALPHA, 0.54, split))
@@ -214,6 +204,39 @@ func draw_trigram_layers(canvas: Control, bagua: TaiChiBaguaFlow, center: Vector
 	pass
 
 
+func destination_slot(slot: int, round_index: int) -> int:
+	var upper: int = TaiChiHexagramCatalog.COMPASS_ORDER[slot]
+	return fuxi_circle_position(hexagram_value(upper, lower_index_for_slot(slot, round_index)))
+
+
+## Each round has two converging paths. An incoming star from outside the
+## wheel and an outgoing six-line figure meet on the same Fuxi division.
+func draw_stellar_arrivals(canvas: Control, center: Vector2, side: float) -> void:
+	if elapsed < ROUND_START_SECONDS or elapsed >= FINAL_START_SECONDS:
+		return
+	var round_index := active_round()
+	var phase := round_phase() / FLIGHT_END
+	var flash := smoothstep(0.79, 0.997, phase) * (1.0 - smoothstep(1.0, 1.44, phase))
+	for slot in ROUND_COUNT:
+		var division := destination_slot(slot, round_index)
+		var axis := Vector2.from_angle(-PI * 0.5 + TAU * division / TaiChiHexagramCatalog.HEXAGRAM_COUNT)
+		var rim := axis * TaiChiHexagramCatalog.hexagram_ring_radius(1.0)
+		var opacity := smoothstep(0.0, 0.27, phase) * (1.0 - smoothstep(0.91, 1.21, phase))
+		var pos := StarTrails.incoming(canvas, rim, division, phase, side, opacity, false)
+		var hue := Color(TaiChiCarouselFlow.BACKGROUND_COLORS[TaiChiHexagramCatalog.COMPASS_ORDER[slot]])
+		hue = hue.lerp(TaiChiGlowDrawing.gold(), 0.48)
+		TaiChiGlowDrawing.draw_halo(canvas, pos, side * 0.046, Color(hue, opacity * 0.87))
+		TaiChiGlowDrawing.draw_star(canvas, pos, maxf(1.3, side * 0.0036), opacity)
+		if flash > 0.0:
+			var origin := center + rim * side
+			TaiChiGlowDrawing.draw_halo(canvas, origin, side * 0.079, Color(hue, flash * 0.74))
+			var radius := TaiChiHexagramCatalog.hexagram_outer_ring_radius(side) + side * 0.006
+			var reach := 0.016 + 0.073 * smoothstep(0.76, 1.44, phase)
+			canvas.draw_arc(center, radius, axis.angle() - reach, axis.angle() + reach, 24, Color(hue, flash), 1.92, true)
+			TaiChiGlowDrawing.draw_star(canvas, center + axis * radius, maxf(1.3, side * 0.0047), flash)
+	pass
+
+
 func draw_hexagrams(canvas: Control, center: Vector2, short_side: float) -> void:
 	for slot in ROUND_COUNT:
 		for round_index in ROUND_COUNT:
@@ -227,21 +250,32 @@ func draw_hexagrams(canvas: Control, center: Vector2, short_side: float) -> void
 
 func draw_hexagram(canvas: Control, center: Vector2, short_side: float, slot: int, round_index: int, reveal: float) -> void:
 	var target_radius := TaiChiHexagramCatalog.hexagram_ring_radius(short_side)
-	var width := clampf(short_side * 0.027, 18.0, 32.0)
-	var line_gap := clampf(short_side * 0.0048, 3.5, 5.5)
+	var width := TaiChiHexagramCatalog.wheel_symbol_width(short_side)
+	var line_gap := TaiChiHexagramCatalog.wheel_line_gap(short_side)
 	var source_angle := slot_angle(slot)
-	var upper_index: int = TaiChiHexagramCatalog.COMPASS_ORDER[slot]
-	var lower_index := lower_index_for_slot(slot, round_index)
-	var value := hexagram_value(upper_index, lower_index)
-	var target_index := fuxi_circle_position(value)
+	var target_index := destination_slot(slot, round_index)
+	var value := TaiChiHexagramCatalog.value_from_fuxi_position(target_index)
 	var target_angle := -PI * 0.5 + TAU * float(target_index) / float(TaiChiHexagramCatalog.HEXAGRAM_COUNT)
 	var flight := ease(reveal, -1.5)
 	var angle := lerp_angle(source_angle, target_angle, flight)
 	var radius := lerpf(short_side * 0.25, target_radius, flight)
 	var position := center + Vector2.from_angle(angle) * radius
+	if reveal < 1.0:
+		var trail := PackedVector2Array()
+		var tint := Color(TaiChiCarouselFlow.BACKGROUND_COLORS[TaiChiHexagramCatalog.COMPASS_ORDER[slot]])
+		tint = tint.lerp(TaiChiGlowDrawing.rice_paper(), 0.53)
+		var strength := sin(PI * reveal)
+		for sample in 16:
+			var u := float(sample) / 15.0
+			var past := ease(maxf(0.0, reveal - u * 0.19), -1.5)
+			var bearing := lerp_angle(source_angle, target_angle, past)
+			var distance := lerpf(short_side * 0.25, target_radius, past)
+			trail.append(center + Vector2.from_angle(bearing) * distance)
+		StarTrails.trail(canvas, trail, tint, maxf(1.35, short_side * 0.0021), strength * 0.84, true)
+		TaiChiGlowDrawing.draw_star(canvas, position, maxf(1.25, width * 0.09), strength * 0.85)
 	TaiChiTrigramDrawing.draw_symbol(canvas, position, value, TaiChiHexagramCatalog.HEXAGRAM_LINE_COUNT,
-		width * lerpf(0.72, 1.0, reveal), line_gap, 2.1, reveal * TaiChiTrigramDrawing.BASE_ALPHA,
-		target_angle + PI * 0.5)
+		width * lerpf(0.72, 1.0, reveal), line_gap, minf(2.0, line_gap * 0.6), reveal * TaiChiTrigramDrawing.BASE_ALPHA,
+		angle + PI * 0.5)
 	pass
 
 
@@ -254,19 +288,26 @@ func slot_angle_float(slot: float) -> float:
 
 
 func draw_caption(canvas: Control, center: Vector2) -> void:
+	var short_side := minf(canvas.size.x, canvas.size.y)
 	var split := split_progress()
 	var panorama := panorama_progress()
-	var explanation_alpha := split * (1.0 - panorama)
+	var explanation_alpha := split * (1.0 - smoothstep(0.0, 0.5, panorama))
 	if explanation_alpha > 0.0:
-		TaiChiGlowDrawing.draw_light_centered_text(canvas, "八卦相荡", center - Vector2(0.0, canvas.size.y * 0.025),
-			clampi(int(canvas.size.y * 0.06), 38, 64), explanation_alpha * 0.82)
-		TaiChiGlowDrawing.draw_light_centered_text(canvas, "八上卦 × 八下卦", center + Vector2(0.0, canvas.size.y * 0.055),
-			clampi(int(canvas.size.y * 0.022), 15, 23), explanation_alpha * 0.55)
+		TaiChiGlowDrawing.draw_light_centered_text(canvas, "八卦相荡", center - Vector2(0.0, short_side * 0.025),
+			clampi(int(short_side * 0.06), 14, 64), explanation_alpha * 0.82)
+		TaiChiGlowDrawing.draw_light_centered_text(canvas, "八上卦 × 八下卦", center + Vector2(0.0, short_side * 0.055),
+			clampi(int(short_side * 0.022), 9, 23), explanation_alpha * 0.55)
+	panorama = smoothstep(0.5, 1.0, panorama)
+	draw_panorama_caption(canvas, center, short_side, panorama)
+	pass
+
+
+static func draw_panorama_caption(canvas: Control, center: Vector2, short_side: float, panorama: float) -> void:
 	if panorama > 0.0:
-		TaiChiGlowDrawing.draw_light_centered_text(canvas, "六十四卦", center - Vector2(0.0, canvas.size.y * 0.025),
-			clampi(int(canvas.size.y * 0.064), 42, 70), panorama * 0.88)
-		TaiChiGlowDrawing.draw_light_centered_text(canvas, "变动不居，周流六虚", center + Vector2(0.0, canvas.size.y * 0.058),
-			clampi(int(canvas.size.y * 0.023), 16, 25), panorama * 0.58)
-		TaiChiGlowDrawing.draw_light_centered_text(canvas, "（变化之象，周流不息）", center + Vector2(0.0, canvas.size.y * 0.092),
-			clampi(int(canvas.size.y * 0.016), 12, 17), panorama * 0.4)
+		TaiChiGlowDrawing.draw_light_centered_text(canvas, "六十四卦", center - Vector2(0.0, short_side * 0.025),
+			clampi(int(short_side * 0.064), 14, 70), panorama * 0.88)
+		TaiChiGlowDrawing.draw_light_centered_text(canvas, "变动不居，周流六虚", center + Vector2(0.0, short_side * 0.058),
+			clampi(int(short_side * 0.023), 9, 25), panorama * 0.58)
+		TaiChiGlowDrawing.draw_light_centered_text(canvas, "（变化之象，周流不息）", center + Vector2(0.0, short_side * 0.092),
+			clampi(int(short_side * 0.016), 8, 17), panorama * 0.4)
 	pass

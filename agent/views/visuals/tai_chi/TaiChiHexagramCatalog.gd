@@ -154,20 +154,37 @@ static func hexagram_ring_radius(short_side: float) -> float:
 	return short_side * HEXAGRAM_RING_RADIUS_RATIO
 
 
-static func orbit_trigram_width(canvas_height: float) -> float:
-	return minf(ORBIT_TRIGRAM_MAX_WIDTH, canvas_height * ORBIT_TRIGRAM_WIDTH_RATIO)
+static func orbit_trigram_width(short_side: float) -> float:
+	return minf(ORBIT_TRIGRAM_MAX_WIDTH, short_side * ORBIT_TRIGRAM_WIDTH_RATIO)
 
 
-static func orbit_label_gap(canvas_height: float) -> float:
-	return minf(ORBIT_LABEL_MAX_GAP, canvas_height * ORBIT_LABEL_GAP_RATIO)
+static func orbit_label_gap(short_side: float) -> float:
+	return minf(ORBIT_LABEL_MAX_GAP, short_side * ORBIT_LABEL_GAP_RATIO)
 
 
-static func orbit_label_font_size(canvas_height: float) -> int:
-	return clampi(int(canvas_height * 0.035), 20, 36)
+static func fitted_label_gap(short_side: float) -> float:
+	var room := hexagram_inner_ring_radius(short_side) - short_side * ORBIT_RADIUS_RATIO
+	return minf(orbit_label_gap(short_side), room - orbit_label_font_size(short_side) * 0.7)
+
+
+static func orbit_label_font_size(short_side: float) -> int:
+	return clampi(int(short_side * 0.035), 9, 36)
+
+
+static func wheel_symbol_width(short_side: float) -> float:
+	return minf(short_side * 0.029, 32.0)
+
+
+static func wheel_line_gap(short_side: float) -> float:
+	return clampf(short_side * 0.0055, 1.6, 5.5)
+
+
+static func orbit_scale(short_side: float) -> float:
+	return minf(short_side / 640.0, 1.0)
 
 
 static func hexagram_ring_half_height(short_side: float) -> float:
-	var line_gap := clampf(short_side * 0.0048, 3.5, 5.5)
+	var line_gap := wheel_line_gap(short_side)
 	var symbol_half_height := float(HEXAGRAM_LINE_COUNT - 1) * 0.5 * line_gap * HEXAGRAM_HIGHLIGHT_SCALE
 	return symbol_half_height + clampf(short_side * 0.003, 2.5, 4.0)
 

@@ -6,7 +6,7 @@ extends RefCounted
 
 const TRANSITION_SECONDS := 3.2
 const TITLE := "易有太极，是生两仪"
-const SUBTITLE := "There is in the Changes the Great Primal Beginning. This generates the two primary forces."
+const SUBTITLE := ["There is in the Changes the Great Primal Beginning.", "This generates the two primary forces."]
 const CURVE_STEPS := 72
 const DOT_RADIUS_RATIO := 0.105
 const CONSTRUCTION_WIDTH := 2.0
@@ -98,6 +98,7 @@ func draw_outer_morph(canvas: Control, center: Vector2, radius: float, half_widt
 		TaiChiGlowDrawing.draw_circle(canvas, center, radius, CONSTRUCTION_WIDTH, line_alpha)
 		return
 	var points := PackedVector2Array()
+	var bend := ease(reveal, -1.4)
 	for index in range(CURVE_STEPS + 1):
 		var ratio := float(index) / float(CURVE_STEPS)
 		var source := Vector2(center.x + lerpf(-half_width, half_width, ratio), source_y)
@@ -105,8 +106,10 @@ func draw_outer_morph(canvas: Control, center: Vector2, radius: float, half_widt
 		# lifted upward first, forming an arch before it closes into a circle.
 		var angle := PI * 0.5 + TAU * ratio
 		var target := center + Vector2.from_angle(angle) * radius
-		points.append(source.lerp(target, ease(reveal, -1.4)))
+		points.append(source.lerp(target, bend))
 	TaiChiGlowDrawing.draw_polyline(canvas, points, CONSTRUCTION_WIDTH, line_alpha)
+	for end in [points[0], points[-1]]:
+		TaiChiGlowDrawing.draw_star(canvas, end, maxf(1.45, radius * 0.012), sin(reveal * PI) * alpha)
 	pass
 
 
@@ -118,6 +121,9 @@ func draw_inner_morph(canvas: Control, center: Vector2, radius: float, half_widt
 		var eased_reveal := ease(reveal, -1.4)
 		var source_start := -half_width if side == 0 else gap
 		var source_end := -gap if side == 0 else half_width
+		if reveal <= 0.0:
+			TaiChiGlowDrawing.draw_line(canvas, Vector2(center.x + source_start, source_y), Vector2(center.x + source_end, source_y), CONSTRUCTION_WIDTH, alpha * CONSTRUCTION_ALPHA)
+			continue
 		var source_center := Vector2(center.x + (source_start + source_end) * 0.5, source_y)
 		var source_radius_x := absf(source_end - source_start) * 0.5
 		var target_radius := radius * DOT_RADIUS_RATIO
@@ -133,6 +139,10 @@ func draw_inner_morph(canvas: Control, center: Vector2, radius: float, half_widt
 			var angle := TAU * ratio
 			points.append(shape_center + Vector2(cos(angle) * radius_x, sin(angle) * radius_y))
 		TaiChiGlowDrawing.draw_polyline(canvas, points, 1.6, alpha * CONSTRUCTION_ALPHA)
+		var focus := smoothstep(0.35, 0.92, eased_reveal) * alpha
+		var angle := elapsed * 4.2 + side * PI
+		var spark := shape_center + Vector2.from_angle(angle) * Vector2(radius_x, radius_y)
+		TaiChiGlowDrawing.draw_star(canvas, spark, maxf(1.0, radius * 0.01), focus)
 	pass
 
 
@@ -151,6 +161,8 @@ func draw_divider(canvas: Control, center: Vector2, radius: float, reveal: float
 		var upper_angle := -PI * 0.5 + PI * ratio
 		upper_points.append(upper_center + Vector2.from_angle(upper_angle) * radius * 0.5)
 	var line_alpha := alpha * CONSTRUCTION_ALPHA
+	if lower_reveal <= 0.0:
+		TaiChiGlowDrawing.draw_glint(canvas, upper_points[-1], 2.2, alpha)
 	TaiChiGlowDrawing.draw_polyline(canvas, upper_points, CONSTRUCTION_WIDTH, line_alpha)
 	if lower_reveal > 0.0:
 		var lower_steps := maxi(2, int(ceil(float(CURVE_STEPS / 2) * lower_reveal)))
@@ -158,18 +170,19 @@ func draw_divider(canvas: Control, center: Vector2, radius: float, reveal: float
 			var ratio := minf(float(index) / float(CURVE_STEPS / 2), lower_reveal)
 			var lower_angle := -PI * 0.5 - PI * ratio
 			lower_points.append(lower_center + Vector2.from_angle(lower_angle) * radius * 0.5)
+		TaiChiGlowDrawing.draw_glint(canvas, lower_points[-1], 2.2, alpha * (1.0 - smoothstep(0.9, 1.0, lower_reveal)))
 		TaiChiGlowDrawing.draw_polyline(canvas, lower_points, CONSTRUCTION_WIDTH, line_alpha)
 	pass
 
 
-func draw_caption(canvas: Control, pos: Vector2, reveal: float) -> void:
+static func draw_caption(canvas: Control, pos: Vector2, reveal: float, opacity: float = 1.0) -> void:
 	var title_reveal := smoothstep(0.62, 1.0, reveal)
 	if title_reveal <= 0.0:
 		return
 	var font := Fonts.light()
-	var font_size := clampi(int(canvas.size.y * 0.046), 26, 46)
+	var font_size := clampi(int(minf(canvas.size.y * 0.046, canvas.size.x * 0.092)), 14, 46)
 	var glyph_width := font.get_string_size("极", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	var gap := maxf(30.0, glyph_width * 1.06)
+	var gap := glyph_width * 1.06
 	var middle := (float(TITLE.length()) - 1.0) * 0.5
 	for index in TITLE.length():
 		var outward := absf(float(index) - middle) / middle
@@ -179,12 +192,8 @@ func draw_caption(canvas: Control, pos: Vector2, reveal: float) -> void:
 		var glyph := TITLE.substr(index, 1)
 		var glyph_size := font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 		var target_x := (float(index) - middle) * gap
-		var baseline := pos + Vector2(target_x * ease(local, -1.5) - glyph_size.x * 0.5, glyph_size.y * 0.34)
-		TaiChiGlowDrawing.draw_text(canvas, font, baseline, glyph, font_size, local * 0.72)
-	var subtitle_font := Fonts.medium()
-	var subtitle_size := clampi(int(canvas.size.y * 0.014), 10, 15)
-	var subtitle_width := subtitle_font.get_string_size(SUBTITLE, HORIZONTAL_ALIGNMENT_LEFT, -1, subtitle_size).x
-	TaiChiGlowDrawing.draw_text(canvas, subtitle_font,
-		pos + Vector2(-subtitle_width * 0.5, font_size * 1.25), SUBTITLE, subtitle_size,
-		title_reveal * 0.58, Colors.secondary_text)
+		var baseline := pos + Vector2(target_x * lerpf(0.8, 1.0, ease(local, -1.5)) - glyph_size.x * 0.5, glyph_size.y * 0.34)
+		TaiChiGlowDrawing.draw_text(canvas, font, baseline, glyph, font_size, local * 0.82 * opacity)
+	TaiChiGlowDrawing.draw_subtitle(canvas, SUBTITLE, pos + Vector2.DOWN * font_size * 1.08,
+		clampi(int(canvas.size.y * 0.014), 10, 15), title_reveal * 0.68 * opacity, canvas.size.x * 0.94)
 	pass

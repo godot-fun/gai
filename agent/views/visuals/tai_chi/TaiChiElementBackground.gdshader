@@ -8,29 +8,54 @@ uniform vec4 accent_color : source_color = vec4(0.3, 0.4, 0.7, 1.0);
 uniform float dark_theme : hint_range(0.0, 1.0) = 0.0;
 uniform int effect_mode = 0;
 uniform float seed = 1.0;
+uniform float crossing;
+uniform int incoming_mode;
+uniform vec4 incoming_color : source_color;
+uniform float incoming_seed;
+uniform sampler2D incoming : hint_default_white, filter_linear_mipmap, repeat_disable;
+uniform sampler2D ranges : hint_default_white, filter_linear_mipmap, repeat_disable;
+uniform sampler2D temple : hint_default_white, filter_linear_mipmap, repeat_disable;
+uniform vec4 theme_tint : source_color;
+uniform vec4 paper : source_color = vec4(0.0);
+uniform float reading = 0.0;
+uniform float scroll_time;
+uniform float horizon;
+uniform float spread;
+uniform float closing;
+uniform float dial_reveal;
+uniform float dome;
+uniform float lens = 1.0;
+uniform float currents;
+uniform vec2 active_axis;
+uniform vec2 wheel_radii;
+uniform vec2 bearing;
+uniform float sweep;
+uniform float item_phase;
+uniform float quote_y;
+uniform float quote_alpha;
+uniform sampler2D peach : hint_default_white, filter_linear_mipmap, repeat_disable;
+uniform sampler2D reeds : hint_default_white, filter_linear_mipmap, repeat_disable;
+uniform sampler2D painting : hint_default_white, filter_linear_mipmap, repeat_disable;
 
 
-float hash21(vec2 point) {
-	point = fract(point * vec2(123.34, 345.45));
-	point += dot(point, point + 34.345 + seed);
-	return fract(point.x * point.y);
+uniform sampler2D noise_tile : filter_linear, repeat_enable;
+
+vec3 star_cell(vec2 cell) {
+	return textureLod(noise_tile, (cell + 0.5) / vec2(textureSize(noise_tile, 0)), 0.0).gba;
 }
 
 
-float value_noise(vec2 point) {
-	vec2 cell = floor(point);
-	vec2 local = fract(point);
-	local = local * local * (3.0 - 2.0 * local);
-	return mix(mix(hash21(cell), hash21(cell + vec2(1.0, 0.0)), local.x),
-		mix(hash21(cell + vec2(0.0, 1.0)), hash21(cell + vec2(1.0)), local.x), local.y);
+float cloud_noise(vec2 p) {
+	vec2 local = smoothstep(vec2(0.0), vec2(1.0), fract(p));
+	return textureLod(noise_tile, (floor(p) + local + 0.5) / vec2(textureSize(noise_tile, 0)), 0.0).r;
 }
 
 
-float fbm(vec2 point) {
+float fbm(vec2 point, float grain) {
 	float result = 0.0;
 	float weight = 0.5;
 	for (int octave = 0; octave < 4; octave++) {
-		result += value_noise(point) * weight;
+		result += cloud_noise(point + vec2(1.89, 0.513) * grain) * weight;
 		point = point * 2.03 + vec2(7.1, 3.7);
 		weight *= 0.5;
 	}
@@ -38,206 +63,220 @@ float fbm(vec2 point) {
 }
 
 
-float cloud_effect(vec2 uv, vec2 point) {
-	vec2 drift = vec2(elapsed * 0.025, sin(elapsed * 0.08) * 0.08);
-	float broad = fbm(uv * 3.0 + drift + seed);
-	float detail = fbm(uv * 7.0 - drift * 1.7 + seed * 0.31);
-	return smoothstep(0.38, 0.82, broad * 0.72 + detail * 0.38) * (1.0 - length(point) * 0.22);
+// Stable across changes of trigram, unlike the seeded weather noise.
+float paper_hash(vec2 p) {
+	vec3 v = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
+	v += dot(v, v.yzx + 33.33);
+	return fract((v.x + v.y) * v.z);
 }
 
 
-float ripple_effect(vec2 uv, vec2 point) {
-	// The compass and its inner circle are drawn at the canvas center. Keep the
-	// ripple origin on that same point; seed may vary texture, never alignment.
-	vec2 origin = vec2(0.5);
-	float distance_to_origin = length((uv - origin) * vec2(viewport_size.x / max(viewport_size.y, 1.0), 1.0));
-	float waves = 0.5 + 0.5 * sin(distance_to_origin * 42.0 - elapsed * 2.0);
-	float rings = smoothstep(0.62, 0.98, waves) * exp(-distance_to_origin * 1.25);
-	float water = fbm(vec2(uv.x * 5.0 + elapsed * 0.025, uv.y * 8.0));
-	return rings * 0.72 + water * 0.22 + max(0.0, -point.y) * 0.08;
+// Premultiplied over, converted back to straight alpha only at the canvas boundary.
+vec4 wash(vec4 under, vec3 tint, float amount) {
+	return mix(under, vec4(tint, 1.0), clamp(amount, 0.0, 1.0));
 }
 
+#include "TaiChiSky.gdshaderinc"
+#include "TaiChiWeather.gdshaderinc"
+#include "TaiChiCrossing.gdshaderinc"
+#include "TaiChiGalaxy.gdshaderinc"
 
-float fire_effect(vec2 uv) {
-	float flames = 0.0;
-	for (int index = 0; index < 11; index++) {
-		float flame_index = float(index);
-		float random_x = hash21(vec2(flame_index + 2.1, seed));
-		float random_shape = hash21(vec2(seed + 8.3, flame_index));
-		float center_x = (flame_index + 0.5 + (random_x - 0.5) * 0.8) / 11.0;
-		float width = mix(0.045, 0.095, random_shape);
-		float height = mix(0.24, 0.52, random_x);
-		float sway = sin(elapsed * mix(1.15, 1.9, random_shape) + flame_index * 1.7 + uv.y * 8.0) * width * 0.28;
-		float horizontal = abs(uv.x - center_x - sway);
-		float normalized_x = horizontal / width;
-		float tip_y = 1.02 - height;
-		float flame_boundary = tip_y + pow(clamp(normalized_x, 0.0, 1.0), 1.45) * height;
-		float body = smoothstep(flame_boundary - 0.025, flame_boundary + 0.018, uv.y);
-		float side_fade = 1.0 - smoothstep(0.72, 1.0, normalized_x);
-		float flicker = 0.76 + 0.24 * sin(elapsed * 3.1 + flame_index * 2.4);
-		flames += body * side_fade * flicker;
+// The close branch and near bank frame the scroll at different depths.
+// Their original rice-paper ground is removed by measuring ink coverage.
+vec4 garden(vec4 base, vec2 uv, float aspect, float t, float wide, float hierarchy, vec3 gilt) {
+	float retreat = spread + 0.22 * sin(t * 0.18);
+	float margin = mix(0.236, 0.31, wide) - retreat * 0.042;
+	float alpha = (1.0 - 0.93 * opacity) * (1.0 - 0.75 * dome * (1.0 - closing));
+	if (uv.x > 1.0 - margin && uv.y < 0.45) {
+		float scale = min(margin * aspect, 0.49);
+		vec2 st = vec2((1.0 - uv.x) * aspect / scale, uv.y * 1.5 / scale + 0.04);
+		vec3 bloom = textureLod(peach, st, 0.78).rgb;
+		float edge = (1.0 - smoothstep(0.84, 1.0, st.x)) * (1.0 - smoothstep(0.87, 0.99, st.y));
+		float branch = 1.0 - bloom.r;
+		float color = max(0.0, bloom.r - bloom.g);
+		vec3 wood = mix(vec3(0.13, 0.11, 0.12), vec3(0.38, 0.55, 0.61), dark_theme);
+		vec3 petal = mix(vec3(0.87, 0.11, 0.24), vec3(1.0, 0.57, 0.47), dark_theme);
+		float strength = alpha * edge * (1.0 - 0.74 * hierarchy) * (1.0 - 0.42 * spread);
+		base = wash(base, wood, strength * branch * 0.86);
+		base = wash(base, mix(petal, gilt, 0.21), strength * smoothstep(0.014, 0.57, color));
 	}
-	vec2 spark_grid = uv * vec2(34.0, 20.0);
-	spark_grid.y += elapsed * 1.15;
-	vec2 spark_cell = floor(spark_grid);
-	vec2 spark_center = vec2(hash21(spark_cell), hash21(spark_cell + 6.7));
-	float spark_shape = 1.0 - smoothstep(0.018, 0.075, length(fract(spark_grid) - spark_center));
-	float spark = spark_shape * step(0.9, hash21(spark_cell + seed));
-	float heat_haze = fbm(vec2(uv.x * 4.0, uv.y * 7.0 + elapsed * 0.18)) * (1.0 - smoothstep(0.35, 0.72, uv.y)) * 0.12;
-	return clamp(flames * 0.72 + spark * 0.8 + heat_haze, 0.0, 1.0);
-}
-
-
-float lightning_effect(vec2 uv, vec2 point) {
-	float bolts = 0.0;
-	for (int index = 0; index < 6; index++) {
-		float bolt_index = float(index);
-		float random_a = hash21(vec2(bolt_index + 2.3, seed));
-		float random_b = hash21(vec2(seed + 7.1, bolt_index));
-		float offset = mix(-0.72, 0.72, (bolt_index + random_a) / 6.0);
-		float crooked = sin(point.y * mix(8.0, 14.0, random_a) + random_b * 9.0) * mix(0.025, 0.065, random_b);
-		crooked += sin(point.y * mix(25.0, 39.0, random_b) - elapsed * 1.7) * 0.012;
-		float distance_to_bolt = abs(point.x - offset - crooked);
-		float core = 1.0 - smoothstep(0.0012, 0.0055, distance_to_bolt);
-		float glow = (1.0 - smoothstep(0.005, 0.019, distance_to_bolt)) * 0.24;
-		float flash = pow(max(0.0, sin(elapsed * mix(2.1, 3.4, random_a) + random_b * 11.0)), 10.0);
-		float visibility = 0.16 + flash * 0.84;
-		bolts += (core + glow) * visibility;
+	if (uv.x < margin && uv.y > 0.65) {
+		float scale = min(margin * 1.09 * aspect, 0.54);
+		vec2 st = vec2(uv.x * aspect, (uv.y - 1.0) * 2.0) / scale + vec2(0.013, 0.78);
+		vec3 stem = textureLod(reeds, st, 0.56).rgb;
+		float edge = (1.0 - smoothstep(0.75, 1.0, st.x)) * smoothstep(0.02, 0.22, st.y);
+		float reed = (1.0 - stem.b) * edge * alpha;
+		vec3 ochre = mix(vec3(0.10, 0.19, 0.22), vec3(0.49, 0.61, 0.57), dark_theme);
+		base = wash(base, mix(ochre, gilt, clamp((stem.r - stem.b) * 5.0, 0.0, 1.0)), reed * 0.91);
 	}
-	float storm_haze = fbm(uv * 4.5 + vec2(elapsed * 0.012, seed)) * 0.1;
-	return clamp(bolts + storm_haze, 0.0, 1.0);
+	return base;
 }
 
 
-float marsh_effect(vec2 uv) {
-	float horizon = 0.67 + (value_noise(vec2(uv.x * 5.0, seed)) - 0.5) * 0.014;
-	float waterline = 1.0 - smoothstep(0.001, 0.007, abs(uv.y - horizon));
-	float reeds = 0.0;
-	for (int index = 0; index < 24; index++) {
-		float reed_index = float(index);
-		float random_x = hash21(vec2(reed_index + 1.4, seed));
-		float random_height = hash21(vec2(seed + 6.8, reed_index));
-		float root_x = random_x;
-		float tip_y = mix(0.38, 0.61, random_height);
-		float height_ratio = clamp((uv.y - tip_y) / max(1.0 - tip_y, 0.001), 0.0, 1.0);
-		float sway = sin(elapsed * 0.34 + reed_index * 1.9) * 0.012 * (1.0 - height_ratio);
-		float stem_x = root_x + sway + sin(height_ratio * 2.2 + reed_index) * 0.008;
-		float stem = (1.0 - smoothstep(0.0008, 0.0032, abs(uv.x - stem_x))) * step(tip_y, uv.y);
-		float head_distance = length((uv - vec2(root_x + sway, tip_y + 0.018)) * vec2(85.0, 32.0));
-		float reed_head = (1.0 - smoothstep(0.72, 1.0, head_distance)) * step(0.57, random_height);
-		reeds += stem * mix(0.32, 0.72, random_height) + reed_head * 0.82;
+vec4 valley(vec2 uv) {
+	float aspect = viewport_size.x / max(1.0, viewport_size.y);
+	float t = scroll_time;
+	float wide = smoothstep(0.75, 1.45, aspect);
+	float open = smoothstep(0.0, 2.15, t);
+	float compass = spread * (1.0 - closing * 0.2);
+	float hierarchy = smoothstep(7.2, 11.0, t) * (1.0 - spread);
+	float duality = smoothstep(2.2, 3.45, t) * (1.0 - smoothstep(4.45, 5.8, t));
+	float depth = max(0.0, uv.y - horizon);
+	float water = smoothstep(0.0, 0.003, depth);
+	float noise = paper_hash(floor(uv * viewport_size));
+	float wave = 0.0;
+	vec2 q = uv;
+	if (depth > 0.0) {
+		vec2 pool = vec2(uv.x * 17.0 * aspect, sqrt(depth) * 220.0 - t * 1.7);
+		wave = cloud_noise(pool) * 0.68 + cloud_noise(pool * vec2(3.8, 2.1) + vec2(t, t * 0.45)) * 0.32;
+		q.y = horizon - depth * 1.42 + (wave - 0.5) * 0.17 * smoothstep(0.0, 0.05, depth);
+		q.x += (wave - 0.5) * 0.048;
 	}
-	float mist_noise = fbm(vec2(uv.x * 2.0 - elapsed * 0.014, uv.y * 9.0 + seed));
-	float mist_band = exp(-pow((uv.y - 0.55) * 9.0, 2.0)) * mist_noise;
-	vec2 light_grid = uv * vec2(25.0, 13.0);
-	vec2 light_cell = floor(light_grid);
-	vec2 light_center = vec2(hash21(light_cell), hash21(light_cell + 4.9));
-	float floating_light = (1.0 - smoothstep(0.025, 0.09, length(fract(light_grid) - light_center)))
-		* step(0.94, hash21(light_cell + seed)) * exp(-pow((uv.y - 0.58) * 5.5, 2.0));
-	return clamp(waterline * 0.44 + reeds * 0.72 + mist_band * 0.3 + floating_light * 0.65, 0.0, 1.0);
-}
-
-
-float mountain_ridge(float x, float layer_seed, float base_y, float highest_peak, float lowest_peak) {
-	float ridge = base_y;
-	for (int index = 0; index < 7; index++) {
-		float peak_index = float(index);
-		float random_x = hash21(vec2(peak_index + 1.7, seed + layer_seed));
-		float random_width = hash21(vec2(seed + layer_seed * 2.3, peak_index + 5.1));
-		float random_height = hash21(vec2(peak_index + 9.4, seed * 0.37 + layer_seed));
-		float center = (peak_index + 0.5 + (random_x - 0.5) * 0.72) / 7.0;
-		float half_width = mix(0.12, 0.235, random_width);
-		float peak_y = mix(highest_peak, lowest_peak, random_height);
-		float distance_from_peak = abs(x - center) / half_width;
-		float rounded_dome = exp(-pow(distance_from_peak * 1.42, 2.0));
-		float candidate = mix(base_y, peak_y, rounded_dome);
-		if (distance_from_peak <= 1.65) {
-			ridge = min(ridge, candidate);
-		}
+	float drift = 0.018 * sin(t * 0.095);
+	float fog = cloud_noise(vec2(q.x * 4.0 + t * 0.053, q.y * 24.0)) - 0.5;
+	// Keep the pass in proportion when a tall, narrow window crops the scroll.
+	float distance_y = (horizon - q.y) * mix(1.54, 1.0, smoothstep(0.42, 1.24, aspect));
+	float x = (q.x - 0.5) * mix(0.9, 0.81, compass) + 0.5;
+	// A distant pass, a nearer monastery, then their broken reflections.
+	vec2 far_uv = vec2(x + drift, 0.79 - distance_y * 1.57);
+	vec2 near_uv = vec2(1.0 - (1.0 - q.x) * (1.98 + compass * 0.44) - 0.029 + drift * 1.4, 0.95 - distance_y * 1.85);
+	float ridge = 1.0 - textureLod(ranges, far_uv, 0.5 + water * 1.7).r;
+	vec3 monastery = textureLod(temple, near_uv, 0.1 + water * 1.5).rgb;
+	float stone = (1.0 - min(monastery.g, monastery.b)) * smoothstep(0.0, 0.23, near_uv.x);
+	float map = smoothstep(0.0, 0.12, distance_y + fog * 0.027);
+	float veil = smoothstep(0.05, 0.45, abs(uv.x - 0.5)) * 0.86 + 0.14;
+	veil *= mix(0.5, 1.0, wide) * (1.0 - smoothstep(0.12, 0.34, depth));
+	veil *= mix(1.0, 0.23 + wave * 0.34, water);
+	// Reserve an empty aperture for the compass and a quiet band behind the labels.
+	float radial = length((uv - vec2(0.5)) * vec2(aspect, 1.0)) / min(1.0, aspect);
+	veil *= 1.0 - 0.91 * spread * (1.0 - smoothstep(0.45, 0.59, radial));
+	veil *= 1.0 - 0.75 * duality * (1.0 - smoothstep(0.04, 0.17, abs(uv.y - 0.5)));
+	veil *= mix(0.9, 1.0, wide) * (1.0 - hierarchy * (1.0 - smoothstep(0.24, 0.39, abs(uv.x - 0.5))) * 0.78);
+	float ink = (ridge * (0.83 + fog * 0.33) + stone * 0.92) * map * veil;
+	vec3 jade = mix(vec3(0.04, 0.15, 0.18), vec3(0.42, 0.74, 0.76), dark_theme);
+	jade = mix(jade, theme_tint.rgb, 0.19);
+	vec3 gilt = mix(vec3(0.68, 0.23, 0.10), vec3(1.0, 0.77, 0.43), dark_theme);
+	// Thin banks of drifting mist separate the dark shore from the lit crests.
+	float mist = cloud_noise(vec2(q.x * 5.0 - t * 0.04, distance_y * 23.0 + fog));
+	float vapor = smoothstep(0.32, 0.84, mist) * exp(-abs(distance_y - 0.09) * 8.4);
+	vec3 shade = mix(jade, vec3(0.07, 0.18, 0.34), dark_theme * 0.79);
+	float high = smoothstep(0.035, 0.42, distance_y + 0.09 * fog);
+	vec3 cliff = mix(shade, jade, 0.27 + 0.73 * high);
+	vec4 paint = wash(vec4(0.0), cliff, ink * (0.75 + noise * 0.07));
+	paint = wash(paint, jade, vapor * veil * (0.17 + 0.14 * high));
+	float waterlight = water * (0.16 + 0.42 * wave) * (1.0 - smoothstep(0.02, 0.31, depth));
+	paint = wash(paint, jade, waterlight * 0.25 * (1.0 - 0.92 * spread * (1.0 - smoothstep(0.42, 0.57, radial))));
+	float window = max(monastery.r - monastery.b, 0.0) * 3.2 * map * veil;
+	paint = wash(paint, gilt, window);
+	// Lunar disc rises out of the wash, then moves into the outer margin.
+	float left_margin = smoothstep(0.63, 0.94, aspect);
+	float moon_x = mix(0.5, mix(mix(0.153, 0.224, wide), 0.119, max(spread, hierarchy)) + drift * 0.62, left_margin);
+	float moon_y = 0.198 + (1.0 - open) * 0.145 - 0.076 * max(spread, hierarchy) + 0.02 * cos(t * 0.09);
+	moon_y = mix(0.103, moon_y, wide);
+	vec2 m = (uv - vec2(moon_x, moon_y)) * vec2(aspect, 1.0);
+	float r = length(m);
+	float radius = mix(0.053, 0.036, max(spread, hierarchy)) * min(1.0, aspect);
+	float pixel = 1.0 / viewport_size.y;
+	float halo = exp(-r * 14.0) * 0.38;
+	float disc = 1.0 - smoothstep(radius - pixel, radius + pixel, r);
+	float cloud = cloud_noise(vec2(uv.x * 12.0 - t * 0.04, uv.y * 83.0)) * 0.12 + fog * 0.25;
+	float lunar_ink = 0.0;
+	if (r < radius * 1.15) {
+		vec2 crust = m / radius;
+		float marble = cloud_noise(crust * 2.4 + 3.0) + 0.48 * cloud_noise(crust * 8.1);
+		lunar_ink = smoothstep(0.54, 1.26, marble) * 0.17 + smoothstep(0.33, 1.0, r / radius) * 0.09;
 	}
-	float rock_detail = (value_noise(vec2(x * 19.0 + layer_seed, seed * 0.61)) - 0.5) * 0.012;
-	return ridge + rock_detail;
-}
-
-
-float mountain_effect(vec2 uv) {
-	float back_ridge = mountain_ridge(uv.x, 2.4, 0.67, 0.2, 0.4);
-	float front_ridge = mountain_ridge(uv.x, 8.7, 0.83, 0.34, 0.56);
-	float back_fill = smoothstep(back_ridge - 0.015, back_ridge + 0.11, uv.y) * 0.26;
-	float front_fill = smoothstep(front_ridge - 0.02, front_ridge + 0.13, uv.y) * 0.38;
-	float back_edge = 1.0 - smoothstep(0.004, 0.024, abs(uv.y - back_ridge));
-	float front_edge = 1.0 - smoothstep(0.004, 0.027, abs(uv.y - front_ridge));
-	float mist = fbm(vec2(uv.x * 3.2 - elapsed * 0.012, uv.y * 7.0 + seed)) * 0.1;
-	return clamp(back_fill + front_fill + back_edge * 0.48 + front_edge * 0.68 + mist, 0.0, 1.0);
-}
-
-
-float earth_effect(vec2 uv) {
-	float strata = 0.5 + 0.5 * sin(uv.y * 34.0 + value_noise(vec2(uv.x * 5.0, seed)) * 3.0);
-	strata = smoothstep(0.72, 0.98, strata) * smoothstep(0.36, 0.92, uv.y) * 0.34;
-	vec2 dust_grid = vec2(uv.x * 38.0, uv.y * 22.0 + elapsed * 0.32);
-	vec2 dust_cell = floor(dust_grid);
-	vec2 dust_center = vec2(hash21(dust_cell), hash21(dust_cell + 9.17));
-	float dust_shape = 1.0 - smoothstep(0.035, 0.13, length(fract(dust_grid) - dust_center));
-	float dust = dust_shape * step(0.84, hash21(dust_cell + 3.4)) * smoothstep(0.28, 0.95, uv.y);
-	return strata + dust * 0.62 + fbm(uv * 3.2 + vec2(0.0, elapsed * 0.012)) * 0.12;
-}
-
-
-float wind_effect(vec2 uv) {
-	float streams = 0.0;
-	for (int index = 0; index < 20; index++) {
-		float line_index = float(index);
-		float random_a = hash21(vec2(line_index, seed + 2.7));
-		float random_b = hash21(vec2(seed + 5.3, line_index));
-		float base_y = mix(-0.06, 1.06, (line_index + random_a * 0.7) / 20.0);
-		float frequency = mix(2.2, 5.6, random_b);
-		float amplitude = mix(0.012, 0.048, random_a);
-		float curve = base_y + sin(uv.x * frequency + line_index * 1.73 + elapsed * 0.22) * amplitude;
-		curve += sin(uv.x * 11.0 - elapsed * 0.13 + random_b * 8.0) * 0.008;
-		float thickness = mix(0.0007, 0.0017, random_b);
-		float stroke = 1.0 - smoothstep(thickness, thickness * 3.2, abs(uv.y - curve));
-		float travel = fract(uv.x * mix(0.72, 1.08, random_a) - elapsed * mix(0.055, 0.11, random_b) + random_a);
-		float segment = smoothstep(0.015, 0.11, travel) * (1.0 - smoothstep(0.68, 0.96, travel));
-		streams += stroke * segment * mix(0.42, 0.9, random_a);
+	float moon = disc * (0.97 - cloud - noise * 0.06 - lunar_ink) + halo * (1.0 - disc * 0.78);
+	moon += (1.0 - smoothstep(0.0, pixel * 1.3, abs(r - radius * 1.19))) * 0.43;
+	float blaze = smoothstep(0.54, 0.85, wave) * exp(-abs(m.x) / (0.022 + depth * 0.23));
+	moon += water * blaze * (1.0 - smoothstep(0.08, 0.31, depth)) * 0.82;
+	float sky_room = 1.0 - hierarchy * (1.0 - smoothstep(0.848, 0.926, aspect));
+	sky_room *= mix(1.0, smoothstep(0.455, 0.53, radial), spread);
+	vec3 lunar_tint = mix(gilt, vec3(1.0, 0.96, 0.79), disc * dark_theme * 0.64);
+	float front = 1.0 - clamp(map * ridge, 0.0, 1.0);
+	float ray = exp(-abs(m.x + m.y * 0.17) * 8.0) * smoothstep(0.0, 0.12, m.y);
+	ray *= 1.0 - smoothstep(0.19, 0.42, m.y);
+	paint = wash(paint, gilt, ray * front * sky_room * (0.096 + fog * 0.09));
+	paint = wash(paint, lunar_tint, moon * front * sky_room);
+	float shore = exp(-abs(uv.y - horizon) * 154.0) * (0.62 + fog);
+	paint = wash(paint, jade, shore * veil * 0.36);
+	// On a tall canvas the moon is centered above the subtitles and source
+	// passages. Soften its reflected highlights only while that type is visible.
+	if (aspect < 1.45 && uv.y > 0.54) {
+		float captions = smoothstep(2.6, 3.5, t) * (1.0 - smoothstep(8.1, 9.8, t));
+		float below_wheel = (uv.y - 0.5) * viewport_size.y - 0.5 * viewport_size.x;
+		float notes = closing * (1.0 - smoothstep(55.0, 95.0, abs(below_wheel - 47.0)));
+		float reserved = max(captions * (1.0 - smoothstep(0.76, 0.94, uv.y)), notes);
+		paint *= 1.0 - 0.95 * reserved * (1.0 - wide) * smoothstep(0.54, 0.66, uv.y);
 	}
-	float breeze_haze = fbm(vec2(uv.x * 2.4 - elapsed * 0.045, uv.y * 8.0 + seed)) * 0.12;
-	return clamp(streams * 0.48 + breeze_haze, 0.0, 1.0);
+	float reveal = 1.0 - smoothstep(open * 0.84 - 0.14, open * 0.84 + 0.1, abs(uv.x - 0.5) + fog * 0.1);
+	float gap = (1.0 - disc) * (1.0 - smoothstep(0.04, 0.39, ink));
+	gap *= 1.0 - hierarchy * 0.88 * (1.0 - smoothstep(0.3, 0.4, abs(uv.x - 0.5)));
+	paint = heavens(paint, uv, gap, gilt);
+	paint *= 1.0 - opacity * 0.56;
+	paint = garden(paint, uv, aspect, t, wide, hierarchy, gilt);
+	return paint * reveal * smoothstep(0.0, 0.36, t);
+}
+
+// Only the live chat supplies paper. Keep a feathered patch beneath the
+// inscription, then draw it inwards to follow the compass. Leave the rest
+// of the interface and the corners of the lake transparent.
+float ink_backing(vec2 uv) {
+	float side = min(viewport_size.x, viewport_size.y);
+	vec2 p = (uv - 0.5) * viewport_size / side;
+	float radius = length(p);
+	float disk = 1.0 - smoothstep(0.465, 0.575, radius);
+	if (spread >= 1.0) {
+		// Narrow windows place the quotation and source passages below the rim.
+		float note = max(quote_y / side, closing * (0.5 * viewport_size.y / side + 0.68));
+		float below = 1.0 - smoothstep(note + 0.045, note + 0.135, uv.y * viewport_size.y / side);
+		return max(disk, below * smoothstep(0.38, 0.47, p.y) * (1.0 - smoothstep(0.43, 0.53, abs(p.x))));
+	}
+	float t = scroll_time;
+	vec2 margins = vec2(min(0.4 * viewport_size.x, 680.0), 0.187 * side) / side;
+	float title = 1.0 - smoothstep(0.0, 0.14, length(max(abs(p) - margins, vec2(0.0))));
+	float jade = 1.0 - smoothstep(0.38, 0.535, length(p - vec2(0.0, 0.033)));
+	float marks = mix(title, jade, smoothstep(4.5, 5.64, t));
+	vec2 region = abs(uv - vec2(0.48, 0.365)) - vec2(0.323, 0.246);
+	float tree = 1.0 - smoothstep(0.0, 0.112, length(max(region, vec2(0.0))));
+	marks = mix(marks, tree, smoothstep(8.1, 10.94, t));
+	return mix(marks, disk, spread) * smoothstep(0.0, 0.46, t);
 }
 
 
 void fragment() {
-	vec2 uv = UV;
-	float aspect = viewport_size.x / max(viewport_size.y, 1.0);
-	vec2 point = (uv - vec2(0.5)) * vec2(aspect, 1.0) * 2.0;
-	float effect = 0.0;
-	if (effect_mode == 0) {
-		effect = cloud_effect(uv, point);
-	} else if (effect_mode == 1) {
-		effect = ripple_effect(uv, point);
-	} else if (effect_mode == 2) {
-		effect = fire_effect(uv);
-	} else if (effect_mode == 3) {
-		effect = mountain_effect(uv);
-	} else if (effect_mode == 4) {
-		effect = wind_effect(uv);
-	} else if (effect_mode == 5) {
-		effect = earth_effect(uv);
-	} else if (effect_mode == 6) {
-		effect = lightning_effect(uv, point);
-	} else {
-		effect = marsh_effect(uv);
+	vec2 dial_uv = (UV - 0.5) / lens + 0.5;
+	vec4 paint = vec4(0.0);
+	if (dome < 1.0 || impact_time > 0.58) {
+		paint = valley(UV);
 	}
-	float center_haze = exp(-dot(point, point) * 0.42) * 0.055;
-	float edge_fade = 1.0 - smoothstep(0.25, 1.35, length(point * vec2(0.68, 1.0)));
-	// Light surfaces need pigment rather than additive-looking glow: whitening the
-	// accent makes the animation vanish into the app background. On dark surfaces
-	// keep the original luminous treatment, while light mode uses a darker ink
-	// derived from the same element color and a little more visible density.
-	float effect_strength = mix(0.40, 0.32, dark_theme);
-	float maximum_alpha = mix(0.38, 0.30, dark_theme);
-	float alpha = clamp((effect * effect_strength + center_haze) * edge_fade * opacity, 0.0, maximum_alpha);
-	vec3 luminous_color = mix(accent_color.rgb, vec3(1.0), 0.2);
-	vec3 ink_color = mix(accent_color.rgb, vec3(0.10, 0.15, 0.14), 0.42);
-	COLOR = vec4(mix(ink_color, luminous_color, dark_theme), alpha);
+	if (opacity > 0.0) {
+		paint = changing_landscape(paint, UV);
+		if (quote_y > 0.0 && quote_alpha > 0.0) {
+			float gap = abs(UV.y * viewport_size.y - quote_y);
+			float margin = 1.0 - smoothstep(0.29, 0.49, abs(UV.x - 0.5));
+			paint *= 1.0 - quote_alpha * margin * 0.95 * (1.0 - smoothstep(7.0, 46.0, gap));
+		}
+	}
+	if (dome > 0.0) {
+		paint = firmament(paint, dial_uv);
+	}
+	if (dial_reveal > 0.0) {
+		paint = astrolabe(paint, dial_uv);
+	}
+	if (paper.a > 0.0) {
+		float backing = ink_backing(UV);
+		// In the chat, show the sky as transparent stardust around the
+		// instrument. Preserve the host window in the quieter lanes.
+		vec3 contrast = abs(paint.rgb - paint.a * paper.rgb);
+		float lights = smoothstep(0.04, 0.67, max(contrast.r, max(contrast.g, contrast.b)));
+		paint *= 1.0 - dome * (1.0 - closing) * (1.0 - backing) * (0.88 - 0.69 * lights);
+		paint += vec4(paper.rgb, 1.0) * (paper.a * backing * (1.0 - paint.a));
+		float shore = max(smoothstep(0.23, 0.48, abs(UV.x - 0.5)), smoothstep(0.74, 1.0, UV.y));
+		// The center recedes first. A little light remains on the mountains.
+		paint *= mix(1.0, 0.055 + 0.185 * shore, reading);
+		float corners = smoothstep(0.19, 0.38, abs(UV.x - 0.5));
+		paint *= 1.0 - corners * (1.0 - smoothstep(0.01, 0.103, UV.y)) * 0.92;
+	}
+	COLOR *= vec4(paint.rgb / max(paint.a, 0.0001), paint.a);
 }

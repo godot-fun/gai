@@ -37,7 +37,7 @@ func title_opacity() -> float:
 	return 1.0 - smoothstep(0.0, 0.42, progress())
 
 
-func draw(canvas: Control, center: Vector2, available_width: float, opacity: float = 1.0) -> void:
+func draw(canvas: Control, center: Vector2, available_width: float) -> void:
 	if not active:
 		return
 	var reveal := progress()
@@ -46,16 +46,18 @@ func draw(canvas: Control, center: Vector2, available_width: float, opacity: flo
 	var row_gap := minf(105.0, canvas.size.y * 0.14)
 	var yang_y := lerpf(origin_y, center.y - row_gap * 0.5, reveal)
 	var yin_y := lerpf(origin_y, center.y + row_gap * 0.5, reveal)
-	var line_alpha := 0.62 * opacity
+	var line_alpha := 0.62
+	TaiChiGlowDrawing.draw_current(canvas, Vector2(center.x, yin_y), half_width, TaiChiOpeningFlow.REVEAL_SECONDS + elapsed, (1.0 - smoothstep(0.0, 0.64, reveal)))
 	TaiChiGlowDrawing.draw_line(canvas, Vector2(center.x - half_width, yang_y),
 		Vector2(center.x + half_width, yang_y), 2.0, line_alpha)
+	line_alpha *= smoothstep(0.0, 3.0, yin_y - yang_y)
 	var gap_half := half_width * 0.13 * ease(reveal, -1.5)
 	TaiChiGlowDrawing.draw_line(canvas, Vector2(center.x - half_width, yin_y),
 		Vector2(center.x - gap_half, yin_y), 2.0, line_alpha)
 	TaiChiGlowDrawing.draw_line(canvas, Vector2(center.x + gap_half, yin_y),
 		Vector2(center.x + half_width, yin_y), 2.0, line_alpha)
-	draw_labels(canvas, center, half_width, yang_y, yin_y, reveal, opacity)
-	draw_bottom_title(canvas, center, row_gap, reveal, opacity)
+	draw_labels(canvas, center, half_width, yang_y, yin_y, reveal)
+	draw_bottom_title(canvas, center, row_gap, reveal, 1.0)
 	pass
 
 
@@ -65,8 +67,8 @@ func draw_labels(canvas: Control, center: Vector2, half_width: float, yang_y: fl
 		return
 	var chinese_font := Fonts.light()
 	var latin_font := Fonts.medium()
-	var chinese_size := clampi(int(canvas.size.y * 0.065), 32, 62)
-	var latin_size := clampi(int(canvas.size.y * 0.025), 14, 24)
+	var chinese_size := clampi(int(minf(canvas.size.y * 0.065, canvas.size.x * 0.08)), 14, 62)
+	var latin_size := clampi(int(minf(canvas.size.y * 0.025, canvas.size.x * 0.026)), 8, 24)
 	var left_x := center.x - half_width - minf(105.0, canvas.size.x * 0.07)
 	var right_x := center.x + half_width + minf(92.0, canvas.size.x * 0.06)
 	draw_centered_label(canvas, chinese_font, "阳", Vector2(left_x, yang_y), chinese_size, label_alpha)
@@ -84,9 +86,9 @@ func draw_centered_label(canvas: Control, font: Font, text: String, pos: Vector2
 
 func draw_bottom_title(canvas: Control, center: Vector2, row_gap: float, reveal: float, opacity: float = 1.0) -> void:
 	var font := Fonts.light()
-	var font_size := clampi(int(canvas.size.y * 0.058), 30, 56)
+	var font_size := clampi(int(minf(canvas.size.y * 0.058, canvas.size.x * 0.11)), 18, 56)
 	var glyph_width := font.get_string_size("道", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	var final_gap := maxf(glyph_width * 1.08, 38.0)
+	var final_gap := glyph_width * 1.08
 	var title_y := center.y + row_gap * 1.72
 	var middle := (float(BOTTOM_TITLE.length()) - 1.0) * 0.5
 	for index in BOTTOM_TITLE.length():
@@ -95,7 +97,7 @@ func draw_bottom_title(canvas: Control, center: Vector2, row_gap: float, reveal:
 		if local_progress <= 0.0:
 			continue
 		var final_x := (float(index) - middle) * final_gap
-		var glyph_position := Vector2(center.x + final_x * ease(local_progress, -1.5), title_y)
+		var glyph_position := Vector2(center.x + final_x * lerpf(0.76, 1.0, ease(local_progress, -1.5)), title_y)
 		var glyph := BOTTOM_TITLE.substr(index, 1)
 		var glyph_size := font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 		var baseline := glyph_position + Vector2(-glyph_size.x * 0.5, glyph_size.y * 0.34)
