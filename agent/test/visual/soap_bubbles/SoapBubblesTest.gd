@@ -627,6 +627,147 @@ func burst_retains_drift_and_drops_slow_down_test() -> void:
 	pass
 
 
+func spray_pair(effect: SoapBubbles, velocity: Vector2 = Vector2.ZERO) -> void:
+	effect.rng.seed = 742
+	if not effect.is_inside_tree():
+		effect.size = Vector2(1600, 1000)
+	var source := effect.add_bubble(Vector2(0.689, 0.55), 0.11, 0.11)
+	var target := effect.add_bubble(Vector2(0.919, 0.55), 0.09, 0.09)
+	source.depth = SoapBubbles.Depth.NEAR
+	target.depth = source.depth
+	source.noise_seed = 0.87
+	source.strain = -source.visible_strain(0.0)
+	target.strain = -target.visible_strain(0.0)
+	target.velocity = velocity
+	pass
+
+
+func spray_lands_once_and_moves_with_the_receiver_test() -> void:
+	for rate: int in [30, 60, 120, 144, 240]:
+		var effect := SoapBubbles.new()
+		spray_pair(effect)
+		var source := effect.bubbles[0]
+		var target := effect.bubbles[1]
+		effect.start_pop(source, 0.0)
+		assert(effect.spray_contacts.size() == 1)
+		var contact := effect.spray_contacts[0]
+		assert(contact.receiver == target and contact.index == 0)
+		var original := source.rupture.sites.duplicate()
+		effect.step_bubbles(0.04)
+		assert(contact.age < 0.0 and source.rupture.absorbed == 0)
+		# Isolate the water impact from the earlier air pulse.
+		target.stop_waves()
+		for frame in ceili(rate * 0.04):
+			effect.step_bubbles(1.0 / rate)
+			if contact.age >= 0.0:
+				break
+		var impact := effect.bubble_time - contact.age
+		assert(impact > 0.055 and impact < 0.060)
+		assert(contact.axis.x < -0.95 and target.waves_active and target.pop < 0.0)
+		assert(source.rupture.absorbed == 1 and contact.age < SoapBubbles.SPRAY_ABSORPTION)
+		effect.step_bubbles(0.2)
+		assert(effect.spray_contacts.is_empty() and source.rupture.absorbed == 1)
+		assert(source.rupture.sites == original and target.pop < 0.0)
+		effect.free()
+	pass
+
+
+func spray_follows_a_moving_elliptical_rim_test() -> void:
+	var last := 0.0
+	for speed: float in [-0.04, 0.0, 0.04]:
+		var effect := SoapBubbles.new()
+		spray_pair(effect, Vector2(speed, -0.03))
+		var target := effect.bubbles[1]
+		target.strain = Vector2(0.035, 0.02)
+		effect.start_pop(effect.bubbles[0], 0.0)
+		var contact := effect.spray_contacts[0]
+		for frame in 12:
+			effect.step_bubbles(0.01)
+			if contact.age >= 0.0:
+				break
+		assert(contact.age >= 0.0)
+		var hit := effect.bubble_time - contact.age
+		assert(hit > last)
+		last = hit
+		var wet := contact.bead_at(effect.bubble_time, effect.size.y)
+		var shift := Vector2(0.013, -0.005)
+		target.position += shift
+		var moved := contact.bead_at(effect.bubble_time, effect.size.y)
+		assert(Vector2(moved.x - wet.x, moved.y - wet.y).distance_to(shift * effect.size.y) < 0.001)
+		effect.step_bubbles(0.03)
+		var soaked := contact.bead_at(effect.bubble_time, effect.size.y)
+		assert(soaked.z < wet.z and soaked.w < wet.w)
+		var local := target.to_film_space(effect.bubble_time) * (Vector2(soaked.x, soaked.y) / effect.size.y - target.position)
+		assert(local.length() < 1.0 and local.normalized().dot(contact.axis) > 0.9999)
+		effect.free()
+	pass
+
+
+func resize_does_not_sweep_a_drop_through_the_film_test() -> void:
+	var effect := SoapBubbles.new()
+	spray_pair(effect)
+	effect.on_resized()
+	var source := effect.bubbles[0]
+	effect.start_pop(source, 0.0)
+	effect.step_bubbles(0.04)
+	assert(effect.spray_contacts.size() == 1 and source.rupture.absorbed == 0)
+	# Rescaling the centres places the bead inside the new outline. It did
+	# not physically cross the rim and must not deliver an impact.
+	effect.size.x = 1450.0
+	effect.on_resized()
+	effect.step_bubbles(0.08)
+	assert(source.rupture.absorbed == 0)
+	effect.free()
+	pass
+
+
+func spray_respects_depth_tools_and_film_lifetime_test() -> void:
+	for scenario in ["depth", "far", "tool", "distant", "natural", "evicted", "popped", "merged", "reset"]:
+		var effect := SoapBubbles.new()
+		spray_pair(effect)
+		var source := effect.bubbles[0]
+		var target := effect.bubbles[1]
+		match scenario:
+			"depth": target.depth = SoapBubbles.Depth.MIDDLE
+			"far":
+				target.depth = SoapBubbles.Depth.FAR
+				source.depth = target.depth
+			"tool": target.key = "active"
+			"distant": target.position.x += 0.3
+		effect.start_pop(source, INF if scenario == "natural" else 0.0)
+		match scenario:
+			"evicted": effect.bubbles.erase(target)
+			"popped": effect.start_pop(target)
+			"merged": effect.merge_pair(target, effect.add_bubble(Vector2(1.05, 0.55), 0.04, 0.04))
+			"reset": effect.on_agent_start(1)
+			_: assert(effect.spray_contacts.is_empty())
+		effect.step_bubbles(0.12)
+		assert(effect.spray_contacts.is_empty() and source.rupture.absorbed == 0)
+		effect.free()
+	pass
+
+
+func concurrent_spray_is_bounded_test() -> void:
+	var effect := SoapBubbles.new()
+	effect.size = Vector2(1600, 1000)
+	effect.rng.seed = 749
+	for i in SoapBubbles.MAX_BUBBLES:
+		effect.add_bubble(Vector2(0.45 + 0.204 * (i % 4), 0.3 + 0.204 * floorf(i / 4.0)), 0.1, 0.1)
+	var previous := 0
+	for i in 8:
+		effect.start_pop(effect.bubbles[i], 0.0)
+		assert(effect.spray_contacts.size() - previous <= SoapBubbles.SPRAY_PER_BURST)
+		previous = effect.spray_contacts.size()
+	assert(previous == SoapBubbles.SPRAY_TRACK_LIMIT)
+	for contact in effect.spray_contacts:
+		assert(contact.index < contact.source.rupture.sites.size() - 1)
+	for i in 3:
+		effect.step_bubbles(0.2)
+	assert(effect.spray_contacts.is_empty())
+	effect.free()
+	pass
+
+
 func stream_burst_spreads_emission_over_time_test() -> void:
 	var effect := SoapBubbles.new()
 	effect.on_agent_start(1)
@@ -1165,6 +1306,83 @@ func refill_after_pointer_pop_stops_at_run_end_test() -> void:
 	for _i in 108:
 		effect.step_bubbles(SoapBubbles.MAX_STEP)
 	assert(effect.bubbles.is_empty() and effect.spawn_budget == 0.0)
+	effect.free()
+	pass
+
+
+## Tool films still experience the same air movement, so use one as a
+## control for the extra capillary response without duplicating the wind math.
+func brush_sample(gap: float, tool: bool, speed: float = 2.0, depth: SoapBubbles.Depth = SoapBubbles.Depth.NEAR) -> SoapBubbles.Bubble:
+	var effect := SoapBubbles.new()
+	effect.size = Vector2(1600, 1000)
+	effect.rng.seed = 742
+	effect.spawning = true
+	var bubble := effect.add_bubble(Vector2(0.8, 0.55), 0.118, 0.118)
+	bubble.strain = -bubble.visible_strain(0.0)
+	bubble.depth = depth
+	bubble.key = "tool" if tool else ""
+	var midpoint := Vector2(800, 432 - gap)
+	var offset := Vector2.RIGHT * speed * 25.0
+	effect.observe_pointer(midpoint - offset, 0.05)
+	effect.observe_pointer(midpoint + offset, 0.05)
+	effect.free()
+	return bubble
+
+
+func near_miss_only_ripples_the_film_test() -> void:
+	var free := brush_sample(4.0, false)
+	var tool := brush_sample(4.0, true)
+	assert(free.pop < 0.0 and tool.pop < 0.0 and free.wake == tool.wake and free.spin == tool.spin)
+	assert(free.velocity == Vector2.ZERO and free.draft == Vector2.ZERO)
+	assert(free.wave_sin_speed.x > tool.wave_sin_speed.x + 0.06)
+	var peak := 0.0
+	for i in 210:
+		free.relax(1.0 / 60.0)
+		tool.relax(1.0 / 60.0)
+		peak = maxf(peak, free.strain.distance_to(tool.strain) * 118.0)
+	assert(peak > 0.5 and peak < 1.25 and not free.waves_active)
+	for gap in [0.0, -1.0]:
+		assert(brush_sample(gap, false).pop == 0.0)
+	pass
+
+
+func brush_ignores_slow_distant_and_background_passes_test() -> void:
+	assert(brush_sample(3.0, false, 0.25).strain_speed == brush_sample(3.0, true, 0.25).strain_speed)
+	assert(brush_sample(14.0, false).strain_speed == brush_sample(14.0, true).strain_speed)
+	var far := SoapBubbles.Depth.FAR
+	assert(brush_sample(2.0, false, 2.0, far).strain_speed == brush_sample(2.0, true, 2.0, far).strain_speed)
+	pass
+
+
+func graze_is_local_and_rearms_per_film_test() -> void:
+	var effect := SoapBubbles.new()
+	effect.size = Vector2(1600, 1000)
+	effect.spawning = true
+	var left := effect.add_bubble(Vector2(0.62, 0.52), 0.07, 0.07)
+	var right := effect.add_bubble(Vector2(0.82, 0.52), 0.07, 0.07)
+	var hidden := effect.add_bubble(right.position, right.radius, right.radius)
+	hidden.depth = SoapBubbles.Depth.FAR
+	var start := Vector2(520, 447)
+	var end := Vector2(920, 447)
+	effect.observe_pointer(start, 0.09)
+	effect.observe_pointer(end, 0.09)
+	assert(left.graze_after > 0.0 and right.graze_after == left.graze_after)
+	assert(hidden.graze_after == 0.0)
+	var rearm := left.graze_after
+	effect.bubble_time = 0.05
+	effect.observe_pointer(start, 0.09)
+	assert(left.graze_after == rearm and right.graze_after == rearm)
+	effect.bubble_time = rearm + 0.01
+	effect.observe_pointer(end, 0.09)
+	assert(left.graze_after > rearm and right.graze_after == left.graze_after)
+	# A foreground film hides the closest point on the left rim only.
+	var cover := effect.add_bubble(Vector2(0.62, 0.447), 0.04, 0.04)
+	cover.key = "tool"
+	cover.depth = left.depth
+	rearm = left.graze_after
+	effect.bubble_time = rearm + 0.01
+	effect.observe_pointer(start, 0.09)
+	assert(left.graze_after == rearm and right.graze_after > rearm and cover.graze_after == 0.0)
 	effect.free()
 	pass
 
@@ -1805,6 +2023,58 @@ func rupture_and_droplet_render_test() -> void:
 		assert(stage.get_texture().get_image().get_pixelv(pixel) == stroke.color)
 		effect.bubbles.clear()
 		effect.bubbles.append(bubble)
+	stage.free()
+	pass
+
+
+## A captured bead still uses the spray's stroke protection while it
+## shrinks. Check that the mask is actually hiding a visible highlight.
+func absorbed_spray_preserves_strokes_render_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var stage := SubViewport.new()
+	stage.size = Vector2i(1600, 1000)
+	stage.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var background := ColorRect.new()
+	background.size = stage.size
+	stage.add_child(background)
+	var stroke := ColorRect.new()
+	stroke.size = Vector2(2, 24)
+	stage.add_child(stroke)
+	var effect := SoapBubbles.new()
+	stage.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var tree := Engine.get_main_loop() as SceneTree
+	tree.root.add_child.call_deferred(stage)
+	await stage.ready
+	effect.set_process(false)
+	effect.set_visual_visible(true, false)
+	spray_pair(effect)
+	effect.start_pop(effect.bubbles[0], 0.0)
+	effect.step_bubbles(0.064)
+	var contact := effect.spray_contacts[0]
+	var wet := contact.bead_at(effect.bubble_time, effect.size.y)
+	# The lower rim remains visible even against a white background.
+	var pixel := Vector2i(wet.x, wet.y) + Vector2i.DOWN
+	stroke.position = Vector2(pixel) - Vector2(1, 12)
+	for light in [false, true]:
+		effect.film.set_shader_parameter("light_mode", light)
+		background.color = Color.WHITE if light else Color.BLACK
+		stroke.color = Color.BLACK if light else Color.WHITE
+		stroke.hide()
+		effect.spray_contacts.clear()
+		effect.apply_shader_state()
+		await RenderingServer.frame_post_draw
+		var bare := stage.get_texture().get_image().get_pixelv(pixel)
+		effect.spray_contacts.append(contact)
+		effect.apply_shader_state()
+		await RenderingServer.frame_post_draw
+		var bead := stage.get_texture().get_image().get_pixelv(pixel)
+		assert(absf(bead.get_luminance() - bare.get_luminance()) > 0.02)
+		stroke.show()
+		await RenderingServer.frame_post_draw
+		var protected := stage.get_texture().get_image().get_pixelv(pixel)
+		assert(absf(protected.get_luminance() - stroke.color.r) < 0.02)
 	stage.free()
 	pass
 

@@ -19,6 +19,8 @@ extends VisualEffect
 ## drains independently as the films press together or slide past one another.
 ## A moving pointer punctures free films at the rim. The first drops carry
 ## some of the stroke, and nearby films recoil as the tear reaches them.
+## A few incoming drops can wet an intact neighbour and sink into its rim.
+## A close pass excites a small capillary wave without moving the centre.
 
 const BUBBLE_SHADER: Shader = preload("res://agent/views/visuals/soap_bubbles/SoapBubbles.gdshader")
 const DROP_SHADER: Shader = preload("res://agent/views/visuals/soap_bubbles/Droplet.gdshader")
@@ -83,6 +85,11 @@ const BURST_DRAG := 2.8
 const RECOIL_WIDTH := 0.038 # Seconds over which a neighbouring film unloads.
 const RECOIL_DELAY_SCALE := 0.62 # The air starts moving ahead of the liquid rim.
 const MAX_DROP_CARRY := 8.0 # Logical pixels of extra drift on a fast swipe.
+const GRAZE_INTERVAL := 0.16 # Seconds between near misses on the same film.
+const SPRAY_TRACK_LIMIT := 8
+const SPRAY_PER_BURST := 2
+const SPRAY_FLIGHT := 0.19 # Stop testing small drops as they fade.
+const SPRAY_ABSORPTION := 0.055
 
 
 ## Geometry of the original pair in units of the final radius. No references
@@ -247,6 +254,7 @@ class Rupture extends RefCounted:
 	var bias: float
 	var sites := PackedVector4Array() # Relative position, release, radius fraction.
 	var flights := PackedVector4Array() # Launch speed, drag time, terminal fall speed.
+	var absorbed := 0 # One bit per spent drop. Keep its original launch data intact.
 
 	func _init(bubble: Bubble, source_angle: float, at_rim: bool = false, carry: Vector2 = Vector2.ZERO) -> void:
 		var drain := bubble.drainage()
@@ -314,6 +322,35 @@ class Rupture extends RefCounted:
 		var travel := flight.z * (1.0 - exp(-seconds / flight.z))
 		return Vector2(flight.x, flight.y) * travel + Vector2.DOWN * flight.w * (seconds - travel)
 
+	## Match the visible radius and opacity at the instant the bead lands.
+	static func drop_profile(site: Vector4, elapsed: float, pixels: float) -> Vector2:
+		var t := elapsed / (1.0 - site.z)
+		var radius := clampf(pixels * site.w, 0.75, 3.4) * (1.0 - t * 0.45)
+		return Vector2(radius, 1.0 - smoothstep(0.22, 1.0, t))
+
+	## At rupture, approximate the short flight by a chord. Include the
+	## receiver's drift while the rim is still retracting. Leave the heavier
+	## terminal bead alone, and follow only the best candidate for this film.
+	func incoming_drop(relative: Vector2, drift: Vector2, radius: float, reach: float, taken: int) -> int:
+		var nearest := INF
+		var chosen := -1
+		for i in sites.size() - 1:
+			if taken & (1 << i):
+				continue
+			var site := sites[i]
+			var to_film := relative - drift * (site.z / POP_PER_SECOND) - Vector2(site.x, site.y) * radius
+			var path := displacement(i, SPRAY_FLIGHT) * radius + drift * SPRAY_FLIGHT
+			var along := to_film.dot(path)
+			if along <= 0.0:
+				continue
+			var end := path * minf(1.0, along / path.length_squared())
+			var miss := to_film.distance_to(end)
+			var score := miss + 0.03 * site.z
+			if miss < reach + 0.011 and score < nearest:
+				nearest = score
+				chosen = i
+		return chosen
+
 
 ## One liquid film shared by two neighbours. No references back to either
 ## bubble. Squeeze flow slows as thickness h falls (dh/dt proportional to
@@ -364,6 +401,7 @@ class Bubble extends RefCounted:
 	var session_id := 0
 	var anchor := Vector2.ZERO
 	var wake := Vector2.ZERO # Direct pointer impulse.
+	var graze_after := 0.0
 	var recoils := PackedVector4Array() # Normal.xy, impulse, time since arrival (negative while waiting).
 	var trail_head := Vector2.ZERO
 	var trail_tail := Vector2.ZERO
@@ -492,6 +530,10 @@ class Bubble extends RefCounted:
 		var scale := 1.0 / (radius * (1.0 - s.length_squared()))
 		return Transform2D(Vector2(1.0 + s.x, s.y) * scale, Vector2(s.y, 1.0 - s.x) * scale, Vector2.ZERO)
 
+	func rim_offset(axis: Vector2, seconds: float) -> Vector2:
+		var s := visible_strain(seconds)
+		return Vector2((1.0 - s.x) * axis.x - s.y * axis.y, (1.0 + s.x) * axis.y - s.y * axis.x) * radius
+
 	func covers(point: Vector2, seconds: float, pixel: float) -> bool:
 		# Allow the antialiased edge and subpixel motion of the resting rim.
 		var margin := 0.006 + pixel / radius
@@ -508,18 +550,27 @@ class Bubble extends RefCounted:
 		var move := inverse * travel
 		if fusion != null:
 			return fusion.pointer_entry(start, move)
+		var along := entry_fraction(start, move)
+		if not is_finite(along):
+			return Vector2.INF
+		return Vector2(along, (start + move * along).angle())
+
+	## First crossing of a unit circle. Accept roundoff at tangency without
+	## widening the hit area by a visible fraction of a pixel.
+	static func entry_fraction(start: Vector2, move: Vector2) -> float:
 		var outside := start.length_squared() - 1.0
 		var toward := -start.dot(move)
 		if outside <= 0.0 or toward <= 0.0:
-			return Vector2.INF
-		var det := toward * toward - outside * move.length_squared()
+			return INF
+		var length_squared := move.length_squared()
+		var det := toward * toward - outside * length_squared
 		if det < 0.0:
-			return Vector2.INF
+			var cross := start.cross(move)
+			if cross * cross > length_squared * 1.000002:
+				return INF
 		# Rationalise the near root to avoid cancellation at slow speeds.
-		var along := outside / (toward + sqrt(det))
-		if along > 1.0:
-			return Vector2.INF
-		return Vector2(along, (start + move * along).angle())
+		var along := outside / (toward + sqrt(maxf(0.0, det)))
+		return along if along <= 1.0 else INF
 
 	## Only shear along the actual rim carries liquid. The ellipse transform
 	## is symmetric, so its inverse also transforms the surface gradient.
@@ -730,11 +781,9 @@ class Drip extends RefCounted:
 		var fill := smoothstep(0.0, 0.78, t)
 		source.shed = source.drainage() * fill * 0.76
 		axis = Vector2(source.pool_tilt, 1.0).normalized()
-		var s := source.visible_strain(seconds)
-		var rim := Vector2((1.0 - s.x) * axis.x - s.y * axis.y, (1.0 + s.x) * axis.y - s.y * axis.x)
 		var stretch := -0.5 + 1.3 * fill + 1.1 * t * t * t
 		radius = minf(0.041 * source.radius, 4.5 / height) * (0.66 + 0.34 * fill)
-		center = source.position + rim * source.radius + axis * (stretch * radius)
+		center = source.position + source.rim_offset(axis, seconds) + axis * (stretch * radius)
 		neck = Vector2(maxf(0.0, stretch + 0.28), 1.0 - smoothstep(0.58, 1.0, t))
 		opacity = smoothstep(0.0, 0.46, t) * 0.85
 		velocity = source.travel_velocity()
@@ -792,6 +841,80 @@ class Drip extends RefCounted:
 		pass
 
 
+## A possible meeting between one spray bead and a moving film. Before
+## contact, sweep in film space. After contact, carry the bead on the
+## deforming rim until the liquid has spread out.
+class SprayContact extends RefCounted:
+	var source: Bubble
+	var receiver: Bubble
+	var index: int
+	var previous := Vector2.INF
+	var axis := Vector2.ZERO
+	var age := -1.0
+	var radius := 0.0
+	var opacity := 0.0
+
+	func _init(from: Bubble, to: Bubble, drop: int) -> void:
+		source = from
+		receiver = to
+		index = drop
+		pass
+
+	## Return true once the trajectory can be retired.
+	func advance(delta: float, seconds: float, height: float) -> bool:
+		if receiver.pop >= 0.0 or receiver.fusion != null or receiver.depth != source.depth or not receiver.key.is_empty():
+			return true
+		if age >= 0.0:
+			age += delta
+			return age >= SPRAY_ABSORPTION
+		var burst := source.rupture
+		var site := burst.sites[index]
+		var elapsed := source.pop - site.z
+		var flight := elapsed / POP_PER_SECOND
+		if flight > SPRAY_FLIGHT or source.pop > 0.85 or receiver.pop_delay >= 0.0:
+			return true
+		if flight <= 0.0:
+			return false
+		var step := minf(delta, flight)
+		var inverse := receiver.to_film_space(seconds)
+		var relative := source.position - receiver.position + Vector2(site.x, site.y) * source.radius
+		var point := inverse * (relative + burst.displacement(index, flight) * source.radius)
+		if not previous.is_finite():
+			# At launch or after a resize, reconstruct a short segment in
+			# the current layout, never a sweep from the old window.
+			var start := relative - (source.velocity - receiver.travel_velocity()) * step
+			if flight > step:
+				start += burst.displacement(index, flight - step) * source.radius
+			previous = inverse * start
+		var move := point - previous
+		var profile := Rupture.drop_profile(site, elapsed, source.radius * height)
+		radius = profile.x
+		var reach := 1.0 + radius / (receiver.radius * height)
+		var fraction := Bubble.entry_fraction(previous / reach, move / reach)
+		# A drop released directly against a neighbour can start touching.
+		if flight <= step and previous.length_squared() <= reach * reach and previous.dot(move) < 0.0:
+			fraction = 0.0
+		if not is_finite(fraction):
+			previous = point
+			return false
+		axis = (previous + move * fraction).normalized()
+		var closing := maxf(0.0, -move.dot(axis) * receiver.radius / step)
+		opacity = profile.y * DEPTH_SCALE[source.depth]
+		receiver.squeeze((inverse * axis).normalized(), minf(0.12, closing * 0.34) * smoothstep(0.0, 1.8, radius) * opacity)
+		burst.absorbed |= 1 << index
+		age = step * (1.0 - fraction)
+		return false
+
+	## Position.xy, radius and opacity in the same coordinate system as the spray.
+	func bead_at(seconds: float, height: float) -> Vector4:
+		var t := clampf(age / SPRAY_ABSORPTION, 0.0, 1.0)
+		var fade := smoothstep(0.0, 1.0, t)
+		var center := (receiver.position + receiver.rim_offset(axis, seconds)) * height
+		# Keep moving inward at contact, then slow as the bead spreads.
+		center += axis * radius * (1.0 - 1.7 * t * (2.0 - t))
+		return Vector4(center.x, center.y, radius * (1.0 - fade * 0.65), opacity * (1.0 - fade))
+
+
 var films: Node2D
 var film := ShaderMaterial.new()
 var states := PackedVector4Array()
@@ -808,6 +931,7 @@ var contact_counts := PackedInt32Array()
 var last_pointer := Vector2.INF
 var pointer_inside := true
 var spray: BackBufferCopy
+var spray_contacts: Array[SprayContact] = []
 var drip: Drip
 var bead: Node2D
 var bead_material := ShaderMaterial.new()
@@ -884,6 +1008,7 @@ func fade_out_seconds() -> float:
 
 func on_agent_start(_session_id: int) -> void:
 	reset_pointer()
+	spray_contacts.clear()
 	bubbles.clear()
 	drip = null
 	previous_aspect = current_aspect()
@@ -1051,6 +1176,8 @@ func start_pop(bubble: Bubble, touch_angle: float = INF, carry: Vector2 = Vector
 	bubble.air_target = Vector3.ZERO
 	# Use the tear's own travel time, including the slower wet foot.
 	var pole := Vector2.from_angle(touch_angle) if touched else Vector2.ZERO
+	var limit := mini(SPRAY_TRACK_LIMIT, spray_contacts.size() + SPRAY_PER_BURST)
+	var taken := 0
 	for other: Bubble in bubbles:
 		if other == bubble or other.pop >= 0.0 or other.depth != bubble.depth:
 			continue
@@ -1067,6 +1194,14 @@ func start_pop(bubble: Bubble, touch_angle: float = INF, carry: Vector2 = Vector
 			var delay := RECOIL_DELAY_SCALE * bubble.rupture.arrival(direction.dot(pole)) / POP_PER_SECOND
 			impulse *= DEPTH_SCALE[other.depth] * (0.93 if other.key.is_empty() else 0.32)
 			other.recoils.append(Vector4(normal.x, normal.y, impulse, -delay))
+			if spray_contacts.size() >= limit or bubble.depth == Depth.FAR or bubble.fusion != null:
+				continue
+			if not other.key.is_empty() or other.pop_delay >= 0.0 or gap > 0.95 * bubble.radius:
+				continue
+			var index := bubble.rupture.incoming_drop(offset, bubble.velocity - other.travel_velocity(), bubble.radius, other.radius, taken)
+			if index >= 0:
+				spray_contacts.append(SprayContact.new(bubble, other, index))
+				taken |= 1 << index
 	pass
 
 
@@ -1115,6 +1250,34 @@ func covered_by_film(index: int, point: Vector2) -> bool:
 	return false
 
 
+## Excite the existing surface modes only as the stroke passes its closest
+## point on the ellipse. A half-open segment counts a shared endpoint once.
+func graze_film(index: int, origin: Vector2, travel: Vector2, speed: float, across: float) -> void:
+	var bubble := bubbles[index]
+	if bubble.depth == Depth.FAR or bubble.fusion != null or bubble_time < bubble.graze_after:
+		return
+	var pixels := bubble.radius * size.y
+	var band := clampf(0.12 * pixels, 4.0, 12.0)
+	if absf(absf(across) - bubble.radius) * size.y > band + 0.08 * pixels:
+		return
+	var inverse := bubble.to_film_space(bubble_time)
+	var start := inverse * (origin - bubble.position)
+	var move := inverse * travel
+	var t := -start.dot(move) / move.length_squared()
+	if t < 0.0 or t >= 1.0:
+		return
+	var closest := start + move * t
+	var gap := (closest.length() - 1.0) * pixels
+	if gap <= 0.0 or gap >= band or covered_by_film(index, origin + travel * t):
+		return
+	var strength: float = smoothstep(0.38, 1.55, speed) * (1.0 - smoothstep(0.0, band, gap)) * DEPTH_WIND[bubble.depth]
+	if strength < 0.04:
+		return
+	bubble.squeeze((inverse * closest).normalized(), 0.22 * strength * minf(1.0, 120.0 / pixels))
+	bubble.graze_after = bubble_time + GRAZE_INTERVAL
+	pass
+
+
 ## Passive sampling only. Never register a GUI target or consume input events.
 func observe_pointer(local: Vector2, delta: float) -> void:
 	if not spawning or delta <= 0.0 or delta > 0.1 or not Rect2(Vector2.ZERO, size).has_point(local):
@@ -1129,7 +1292,8 @@ func observe_pointer(local: Vector2, delta: float) -> void:
 	# Reject cursor warps. Slow movement can puncture a rim without a gust.
 	if distance > 0.45:
 		return
-	var strength := smoothstep(0.18, 1.45, distance / delta)
+	var speed := distance / delta
+	var strength := smoothstep(0.18, 1.45, speed)
 	var forward := travel / distance
 	var side := forward.orthogonal()
 	var origin := start / size.y
@@ -1155,6 +1319,8 @@ func observe_pointer(local: Vector2, delta: float) -> void:
 				if not covered_by_film(i, point):
 					start_pop(bubble, hit.y, bubble.spray_carry(point, travel / delta, bubble_time, size.y))
 					continue
+			elif in_wind and speed > 0.38:
+				graze_film(i, origin, travel, speed, across)
 		if not in_wind or strength <= 0.0:
 			continue
 		var lateral := across / reach
@@ -1183,6 +1349,8 @@ func on_resized() -> void:
 			bubble.position.x *= aspect / previous_aspect
 		if drip != null:
 			drip.center.x *= aspect / previous_aspect
+		for contact: SprayContact in spray_contacts:
+			contact.previous = Vector2.INF
 	previous_aspect = aspect
 	pass
 
@@ -1232,6 +1400,11 @@ func advance(delta: float, aspect: float) -> void:
 				drip = Drip.new(bubble)
 	if drip != null:
 		advance_drip(delta)
+	if not spray_contacts.is_empty():
+		for i in range(spray_contacts.size() - 1, -1, -1):
+			var contact := spray_contacts[i]
+			if not bubbles.has(contact.receiver) or not bubbles.has(contact.source) or contact.advance(delta, bubble_time, maxf(size.y, 1.0)):
+				spray_contacts.remove_at(i)
 	pass
 
 
@@ -1743,18 +1916,24 @@ func draw_spray() -> void:
 		for index in rupture.sites.size():
 			var site := rupture.sites[index]
 			var elapsed := bubble.pop - site.z
-			if elapsed <= 0.0:
+			if elapsed <= 0.0 or rupture.absorbed & (1 << index):
 				continue
-			var t := elapsed / (1.0 - site.z)
 			var offset := Vector2(site.x, site.y) + rupture.displacement(index, elapsed / POP_PER_SECOND)
 			var center := bubble.position * size.y + offset * radius
-			var drop := clampf(radius * site.w, 0.75, 3.4) * (1.0 - t * 0.45)
-			var extent := Vector2.ONE * drop * DROP_EXTENT
-			var alpha: float = (1.0 - smoothstep(0.22, 1.0, t)) * DEPTH_SCALE[bubble.depth]
+			var profile := Rupture.drop_profile(site, elapsed, radius)
+			var extent := Vector2.ONE * profile.x * DROP_EXTENT
+			var alpha: float = profile.y * DEPTH_SCALE[bubble.depth]
 			var rect := Rect2(center - extent, extent * 2.0)
 			spray.draw_rect(rect, Color(tint, alpha))
 			if capture:
 				bounds = bounds.merge(rect) if bounds.has_area() else rect
+	# A wet rim is always on a visible film, which already captured the screen.
+	for contact: SprayContact in spray_contacts:
+		if contact.age < 0.0 or contact.receiver.pop >= 0.0:
+			continue
+		var wet := contact.bead_at(bubble_time, size.y)
+		var extent := Vector2.ONE * wet.z * DROP_EXTENT
+		spray.draw_rect(Rect2(Vector2(wet.x, wet.y) - extent, extent * 2.0), Color(base, wet.w))
 	# Films already captured the screen. During the spray-only tail, copy only
 	# the occupied area plus the two-pixel margin for text protection.
 	if capture and bounds.has_area():
