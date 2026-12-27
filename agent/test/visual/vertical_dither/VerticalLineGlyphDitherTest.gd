@@ -139,6 +139,8 @@ func layers_compose_behind_the_bars_test() -> void:
 	assert(effect.dither_material.get_shader_parameter("glyph_tex") != null)
 	var viewport_texture: ViewportTexture = effect.dither_material.get_shader_parameter("ray_tex")
 	assert(viewport_texture != null)
+	assert(effect.background.material == effect.backdrop_material)
+	assert(effect.backdrop_material.get_shader_parameter("ray_tex") == viewport_texture)
 	assert(effect.dither_rect.get_index() > effect.background.get_index(), "bars must paint over the field")
 	effect.queue_free()
 	await scene_tree.process_frame
@@ -224,8 +226,12 @@ func assembly_sweeps_and_restart_test() -> void:
 	effect.build_layers()
 	effect.on_agent_start(1)
 	assert(effect.dither_material.get_shader_parameter("assembly") == 0.0)
+	assert(effect.dither_material.get_shader_parameter("glyph_time") == 0.0)
+	effect.elapsed_ms = 1250.0
 	for index in range(15):
 		effect.step_lighting()
+	assert(effect.dither_material.get_shader_parameter("glyph_time") == 1.25)
+	assert(effect.backdrop_material.get_shader_parameter("assembly") == 1.0)
 	assert(effect.assembly == 1.0)
 	assert(effect.sweep > 0.0 and effect.sweep < 1.0)
 	var initial_progress := effect.sweep
@@ -245,6 +251,8 @@ func assembly_sweeps_and_restart_test() -> void:
 	assert(effect.dither_material.get_shader_parameter("dissolving"))
 	assert(effect.sweep_seconds == VerticalLineGlyphDither.FINAL_SWEEP_SECONDS)
 	effect.on_agent_start(2)
+	assert(effect.dither_material.get_shader_parameter("glyph_time") == 0.0)
+	assert(effect.backdrop_material.get_shader_parameter("assembly") == 0.0)
 	assert(not effect.dither_material.get_shader_parameter("dissolving"))
 	assert(effect.assembly == 0.0 and effect.sweep == 1.0)
 	effect.free()
@@ -257,6 +265,8 @@ func ripple_uniforms_follow_the_square_test() -> void:
 	effect.build_layers()
 	effect.layout_shape()
 	var field := effect.background
+	assert(effect.backdrop_material.get_shader_parameter("shape_origin") == Vector2(340, 40))
+	assert(effect.backdrop_material.get_shader_parameter("shape_side") == 920.0)
 	# Off-tree controls have no layout pass to resolve the full-rect anchors.
 	field.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	field.size = effect.size
@@ -273,6 +283,7 @@ func ripple_uniforms_follow_the_square_test() -> void:
 	assert(is_equal_approx(bands[-1], burst.band))
 	effect.size = Vector2(1000, 1600)
 	effect.layout_shape()
+	assert(effect.backdrop_material.get_shader_parameter("shape_origin") == Vector2(40, 340))
 	field.size = effect.size
 	field.ensure_layout()
 	effect.sync_ripples()

@@ -10,7 +10,7 @@ extends VisualEffect
 ##    Felzenszwalb distance transform. The bake is identical on every run, so it is cached in
 ##    [member sdf_texture] and shared by all sessions.
 ## 2. [constant RAYMARCH_SHADER] extrudes that field into a slab and raymarches it while it tumbles,
-##    writing a lit greyscale image into [member scene_viewport].
+##    writing lighting and soft occlusion into the red and green channels of [member scene_viewport].
 ## 3. [constant GLYPH_SHADER] pixelates that image onto a ~51-cell grid; each cell's luminance picks
 ##    one of nine vertical bars (width 4 px per step). The bars are the only ink — the source page's
 ##    #101014 background and its headline are deliberately dropped, so the cyber field shows through.
@@ -35,6 +35,7 @@ extends VisualEffect
 
 const RAYMARCH_SHADER: Shader = preload("res://agent/views/visuals/vertical_dither/VerticalDitherRaymarch.gdshader")
 const GLYPH_SHADER: Shader = preload("res://agent/views/visuals/vertical_dither/VerticalDitherGlyph.gdshader")
+const BACKDROP_SHADER: Shader = preload("res://agent/views/visuals/vertical_dither/VerticalDitherBackdrop.gdshader")
 
 ## The silhouette extruded into the slab — swap for any mark.
 const SILHOUETTE_TEXT := "GAI"
@@ -83,6 +84,7 @@ var scene_viewport: SubViewport
 var raymarch_material: ShaderMaterial
 var dither_rect: ColorRect
 var dither_material: ShaderMaterial
+var backdrop_material: ShaderMaterial
 var elapsed_ms: float = 0.0
 var frame_accumulator: float = 0.0
 var pulse: float = 0.0
@@ -146,6 +148,11 @@ func build_layers() -> void:
 	raymarch_material.set_shader_parameter("view_extent", CAMERA_VIEW)
 	slab.material = raymarch_material
 	scene_viewport.add_child(slab)
+
+	backdrop_material = ShaderMaterial.new()
+	backdrop_material.shader = BACKDROP_SHADER
+	backdrop_material.set_shader_parameter("ray_tex", scene_viewport.get_texture())
+	background.material = backdrop_material
 
 	dither_rect = ColorRect.new()
 	dither_rect.name = "DitherBars"
@@ -240,6 +247,8 @@ func on_agent_start(session_id: int) -> void:
 	sweep_wait = ASSEMBLY_SECONDS
 	finishing = false
 	if dither_material != null:
+		backdrop_material.set_shader_parameter("assembly", assembly)
+		dither_material.set_shader_parameter("glyph_time", 0.0)
 		dither_material.set_shader_parameter("assembly", assembly)
 		dither_material.set_shader_parameter("dissolving", false)
 		dither_material.set_shader_parameter("sweep", sweep)
@@ -333,6 +342,9 @@ func step_lighting() -> void:
 	if not finishing and sweep_wait <= 0.0:
 		start_sweep(SWEEP_SECONDS)
 	sweep = minf(1.0, sweep + STEP_SECONDS / sweep_seconds)
+	# Keep the local light and slab on the same 24 Hz clock, even across hidden frames.
+	dither_material.set_shader_parameter("glyph_time", elapsed_ms / 1000.0)
+	backdrop_material.set_shader_parameter("assembly", assembly)
 	dither_material.set_shader_parameter("assembly", assembly)
 	dither_material.set_shader_parameter("sweep", sweep)
 	sync_ripples()
@@ -376,6 +388,8 @@ func layout_shape() -> void:
 	var side := minf(size.x, size.y) * SHAPE_SIDE_RATIO
 	dither_rect.size = Vector2(side, side)
 	dither_rect.position = (size - Vector2(side, side)) * 0.5
+	backdrop_material.set_shader_parameter("shape_origin", dither_rect.position)
+	backdrop_material.set_shader_parameter("shape_side", side)
 	dither_material.set_shader_parameter("resolution", Vector2(side, side))
 	pass
 

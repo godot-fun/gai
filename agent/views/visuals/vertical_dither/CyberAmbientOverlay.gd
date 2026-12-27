@@ -27,8 +27,9 @@ extends VisualEffect
 ## Trail (maintainers)
 ## - The source canvas paints a translucent surface rect every frame instead of clearing, which
 ##   leaves a fade trail. An overlay must never wash the chat below it, so every glyph keeps its own
-##   short paint history and ages those samples by the same 0.82 per frame. Same persistence, and
-##   nothing is painted over the interface.
+##   short paint history. Near glyphs retain 82% per step and distant glyphs retain 56%.
+## - Depth changes colour, character cycling and trail persistence without moving the lattice.
+##   The parent supplies a shader that dims the field behind the spinning mark.
 ##
 ## Integration
 ## - A tool call bursts an extra ripple at its own spot (green after success, red after failure),
@@ -100,7 +101,10 @@ const GLOW_ALPHA_LIGHT := 0.08
 const GLOW_MAX_ALPHA := 0.16
 
 const GRID_COLOR: Color = Color("6c6e8a")
-const GRID_ALPHA := 0.06
+const GRID_ALPHA := 0.034
+## Two distant, two middle and one near character per group. Keep the original
+## random sequence for placement, walking, wave centres and burst timing.
+const DEPTHS: Array[float] = [0.0, 0.5, 0.0, 0.5, 1.0]
 ## Vertical grid lines are split into segments so the bottom mask can fade them.
 const GRID_SEGMENTS := 8
 
@@ -163,6 +167,7 @@ class Ripple extends RefCounted:
 
 ## One lattice character plus the short history of what it painted.
 class FieldGlyph extends RefCounted:
+	var depth := 1.0
 	var column: int = 0
 	var row: int = 0
 	var glyph_offset: int = 0
@@ -302,6 +307,7 @@ func seed_field() -> void:
 		return
 	for index in range(glyph_count_for(columns, rows)):
 		var glyph := FieldGlyph.new()
+		glyph.depth = DEPTHS[index % DEPTHS.size()]
 		glyph.column = randi() % columns
 		glyph.row = randi() % rows
 		glyph.glyph_offset = randi() % GLYPH_SET.length()
@@ -466,7 +472,8 @@ func step_glyphs() -> void:
 	var reference_radius := waves[2].radius if waves.size() >= WAVE_COUNT else 0.0
 	for glyph: FieldGlyph in glyphs:
 		age_trail(glyph)
-		glyph.drift += DRIFT_STEP
+		var rate := lerpf(0.42, 1.0, glyph.depth)
+		glyph.drift += DRIFT_STEP * rate
 		if randf() < WALK_CHANCE:
 			glyph.column = posmod(glyph.column + (1 if randf() < 0.5 else -1), columns)
 			glyph.row = posmod(glyph.row + (1 if randf() < 0.5 else -1), rows)
@@ -498,11 +505,11 @@ func step_glyphs() -> void:
 		glyph.glow = glow
 		if glow < GLYPH_MIN_GLOW:
 			continue
-		var base_rotation := float(glyph.glyph_offset) + elapsed_ms / GLYPH_ROTATE_MS + glyph.drift * 4.0 \
+		var base_rotation := float(glyph.glyph_offset) + elapsed_ms * rate / GLYPH_ROTATE_MS + glyph.drift * 4.0 \
 			+ last_distance * GLYPH_DISTANCE_HUE_GAIN + reference_radius * GLYPH_WAVE_RADIUS_HUE_GAIN \
 			+ glow * float(GLYPH_SET.length())
 		glyph.glyph_index = posmod(floori(base_rotation), GLYPH_SET.length())
-		glyph.hue = fposmod(glyph.hue_offset + elapsed_ms * GLYPH_HUE_SPEED + glow * GLYPH_HUE_GLOW_SHIFT, 360.0)
+		glyph.hue = fposmod(glyph.hue_offset + elapsed_ms * rate * GLYPH_HUE_SPEED + glow * GLYPH_HUE_GLOW_SHIFT, 360.0)
 		push_trail(glyph)
 	pass
 
@@ -511,7 +518,7 @@ func step_glyphs() -> void:
 func age_trail(glyph: FieldGlyph) -> void:
 	var count := glyph.trail_alphas.size()
 	for index in range(count):
-		glyph.trail_alphas[index] *= TRAIL_DECAY
+		glyph.trail_alphas[index] *= lerpf(0.56, TRAIL_DECAY, glyph.depth)
 	var keep := count
 	for index in range(count - 1, -1, -1):
 		if glyph.trail_alphas[index] >= TRAIL_MIN_ALPHA:
@@ -531,6 +538,7 @@ func push_trail(glyph: FieldGlyph) -> void:
 	# brightness is what the eye sees; the trail samples below carry its fading history.
 	var alpha := minf(painted * TRAIL_ACCUMULATION, GLYPH_MAX_ALPHA)
 	alpha *= bottom_mask(glyph.position.y, size.y) * CANVAS_OPACITY
+	alpha *= lerpf(0.40, 0.96, glyph.depth)
 	glyph.trail_positions.insert(0, glyph.position)
 	glyph.trail_glyphs.insert(0, glyph.glyph_index)
 	glyph.trail_hues.insert(0, glyph.hue)
@@ -650,30 +658,39 @@ func draw_glyphs() -> void:
 		draw_glyph_trail(glyph)
 		if glyph.glow < GLYPH_MIN_GLOW or glyph.trail_alphas.is_empty():
 			continue
-		draw_glyph_sample(glyph.trail_positions[0], glyph.trail_glyphs[0], glyph.trail_hues[0], glyph.trail_alphas[0], glyph.glow)
+		draw_glyph_sample(glyph, 0)
 	pass
 
 
 func draw_glyph_trail(glyph: FieldGlyph) -> void:
 	for index in range(glyph.trail_alphas.size() - 1, 0, -1):
-		draw_glyph_sample(glyph.trail_positions[index], glyph.trail_glyphs[index], glyph.trail_hues[index], glyph.trail_alphas[index], 0.0)
+		draw_glyph_sample(glyph, index)
 	pass
 
 
-func draw_glyph_sample(pos: Vector2, glyph_index: int, hue: float, alpha: float, glow: float) -> void:
+func draw_glyph_sample(glyph: FieldGlyph, index: int) -> void:
+	var pos := glyph.trail_positions[index]
+	var alpha := glyph.trail_alphas[index]
+	# Older samples often overlap in one cell. Keep their combined ink below the head.
+	if index > 0:
+		alpha *= 0.30
 	if alpha < TRAIL_MIN_ALPHA or pos.y < -CELL_SIZE or pos.y > size.y + CELL_SIZE:
 		return
-	var text := GLYPH_SET.substr(glyph_index, 1)
+	var glow := glyph.glow if index == 0 else 0.0
+	var hue := glyph.trail_hues[index]
+	var saturation := lerpf(0.38, 1.0, glyph.depth)
+	var text := GLYPH_SET.substr(glyph.trail_glyphs[index], 1)
 	var baseline := pos + Vector2(-glyph_half_advance, glyph_ascent)
-	var color: Color = hsl_color(hue, 1.0, GLYPH_LIGHTNESS_DARK if dark_theme else GLYPH_LIGHTNESS_LIGHT, alpha)
+	var color := hsl_color(hue, saturation, GLYPH_LIGHTNESS_DARK if dark_theme else GLYPH_LIGHTNESS_LIGHT, alpha)
 	if status_tint_amount > 0.0:
 		color = color.lerp(Color(status_tint, alpha), status_tint_amount * TINT_MIX * maxf(glow, 0.35))
-	if glow > 0.0:
+	if glow > 0.0 and glyph.depth > 0.0:
 		var shadow_lightness: float = GLYPH_SHADOW_LIGHTNESS_DARK if dark_theme else GLYPH_SHADOW_LIGHTNESS_LIGHT
 		var shadow_alpha := minf((GLYPH_SHADOW_BASE + glow * GLYPH_SHADOW_GAIN) * TRAIL_ACCUMULATION,
 			GLYPH_SHADOW_MAX_ALPHA) * bottom_mask(pos.y, size.y) * CANVAS_OPACITY
+		shadow_alpha *= glyph.depth
 		var shadow_width := clampi(roundi(GLYPH_SHADOW_MIN_WIDTH + glow * GLYPH_SHADOW_WIDTH_GAIN), 1, GLYPH_SHADOW_MAX_WIDTH)
 		draw_string_outline(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, shadow_width,
-			hsl_color(hue, 1.0, shadow_lightness, shadow_alpha))
+			hsl_color(hue, saturation, shadow_lightness, shadow_alpha))
 	draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, color)
 	pass

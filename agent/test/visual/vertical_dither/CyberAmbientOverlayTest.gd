@@ -170,6 +170,29 @@ func grid_cache_follows_the_surface_test() -> void:
 	pass
 
 
+func depth_reduces_ink_and_trail_persistence_test() -> void:
+	var field := CyberAmbientOverlay.new()
+	field.size = Vector2(800, 600)
+	field.ensure_layout()
+	var previous_alpha := 0.0
+	var previous_decay := 0.0
+	for index in [0, 1, 4]:
+		var glyph := field.glyphs[index]
+		glyph.position = Vector2(100, 100)
+		glyph.glow = 0.8
+		field.push_trail(glyph)
+		var alpha := glyph.trail_alphas[0]
+		field.age_trail(glyph)
+		var decay := glyph.trail_alphas[0] / alpha
+		assert(alpha > previous_alpha)
+		assert(decay > previous_decay)
+		assert(glyph.trail_positions[0] == glyph.position)
+		previous_alpha = alpha
+		previous_decay = decay
+	field.free()
+	pass
+
+
 func trail_samples_age_and_drop_test() -> void:
 	var effect := CyberAmbientOverlay.new()
 	var glyph := CyberAmbientOverlay.FieldGlyph.new()

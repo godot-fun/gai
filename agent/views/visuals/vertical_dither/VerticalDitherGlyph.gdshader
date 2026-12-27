@@ -15,6 +15,7 @@ uniform float ink_opacity = 0.3;
 uniform float assembly = 0.0;
 uniform bool dissolving = false;
 uniform float sweep = 1.0;
+uniform float glyph_time = 0.0;
 // Three ambient waves and up to three event bursts, in the square's local pixels.
 uniform vec4 ripples[6]; // centre.xy, radius, strength
 uniform float bands[6];
@@ -39,6 +40,22 @@ float cell_phase(vec2 cell) {
 	vec3 p = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
 	p += dot(p, p.yzx + 33.33);
 	return fract((p.x + p.y) * p.z);
+}
+
+// Nearby bars breathe together at first, then drift apart over 5–8 second cycles.
+// Stagger the one-second flash windows so cells never reroll on a shared frame.
+float local_light(vec2 cell, float phase) {
+	float seed = cell_phase(cell + vec2(17.0, 43.0));
+	float angle = TAU * (glyph_time / mix(5.0, 8.0, seed) + 0.22 * phase);
+	float breath = sin(angle + dot(cell, vec2(0.37, -0.24)));
+	float clock_s = glyph_time + phase;
+	float slot = floor(clock_s);
+	float roll = cell_phase(cell + mod(slot, 4096.0) * vec2(1.7, -2.3) + vec2(31.0, 11.0));
+	// 5% chance per second x 0.30 s mean duration ≈ 1.5% of cells active.
+	float duration = mix(0.225, 0.375, seed);
+	float pulse = 1.0 - smoothstep(0.0, 0.5 * duration, abs(fract(clock_s) - 0.5));
+	float flash = (1.0 - step(0.05, roll)) * pulse;
+	return 0.045 * breath + 0.14 * flash;
 }
 
 void fragment() {
@@ -88,6 +105,9 @@ void fragment() {
 	vec2 sprite_uv = vec2(sprite_index * inv_count, 0.0) + vec2(local.x * inv_count, local.y);
 	float bar = texture(glyph_tex, sprite_uv).r;
 	float light = 0.88 + 0.30 * luminance + 0.17 * accent;
+	// Modulate only existing ink. Leave the atlas index, silhouette and peak accents alone.
+	float quiet = smoothstep(0.7, 1.0, assembly) * (1.0 - accent) * fade;
+	light *= 1.0 + quiet * local_light(cell, phase);
 	float alpha = smoothstep(0.0, 1.0, bar) * ink_opacity * light * fade;
 
 	COLOR = vec4(ink, alpha);

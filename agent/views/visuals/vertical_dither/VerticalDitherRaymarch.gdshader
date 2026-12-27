@@ -2,7 +2,7 @@ shader_type canvas_item;
 render_mode blend_disabled, unshaded;
 
 // Pass 1 of the vertical-bar dither: raymarch the silhouette's signed distance field extruded into
-// a slab, while the slab slowly tumbles. Output is lit greyscale — pass 2 pixelates it.
+// a slab, while the slab slowly tumbles. R carries lighting, G carries backdrop occlusion.
 //
 // Ported from the standalone CodeRabbit recreation (statico/cool-web-fx, Unlicense). Their scene
 // is a Unicorn Studio WebGL embed; the constants below are the compiled shader's values, except
@@ -85,10 +85,12 @@ void fragment() {
 	vec3 origin = vec3(plane, CAMERA_DEPTH);
 	vec3 direction = vec3(0.0, 0.0, -1.0);
 	float travel = 0.0;
+	float nearest = RAY_FAR;
 	float luminance = 0.0;
 	bool hit = false;
 	for (int step = 0; step < RAY_STEPS; step++) {
 		float field = map(origin + direction * travel);
+		nearest = min(nearest, field);
 		if (field < RAY_EPSILON) {
 			hit = true;
 			break;
@@ -113,5 +115,8 @@ void fragment() {
 		float face_light = 0.42 + key * diffuse;
 		luminance = mix(wall_light, face_light, face) + 0.24 * rim;
 	}
-	COLOR = vec4(vec3(clamp(luminance, 0.0, 1.0)), 1.0);
+	// Missed rays still tell us how close they came. Feather over ~2.5 grid cells
+	// without blurring the foreground or sampling the SDF again.
+	float occlusion = 1.0 - smoothstep(0.0, 0.05 * view_extent, nearest);
+	COLOR = vec4(clamp(luminance, 0.0, 1.0), occlusion, 0.0, 1.0);
 }
