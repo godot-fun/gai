@@ -31,6 +31,21 @@ uniform vec3 ink = vec3(0.8941176470588236, 0.8941176470588236, 0.90588235294117
 const vec2 GRID_ORIGIN = vec2(0.5225128644939966, 0.5120068610634648);
 const float GRID_DENSITY = 0.6780;
 
+// Ordered thresholds stay on the bar lattice as the slab turns. mod also wraps
+// the negative cell coordinates left of and above GRID_ORIGIN.
+const float BAYER_4X4[16] = {
+	 0.0,  8.0,  2.0, 10.0,
+	12.0,  4.0, 14.0,  6.0,
+	 3.0, 11.0,  1.0,  9.0,
+	15.0,  7.0, 13.0,  5.0
+};
+
+float ordered_bar(float level, vec2 cell) {
+	ivec2 tile = ivec2(mod(cell, 4.0));
+	float threshold = (BAYER_4X4[tile.y * 4 + tile.x] + 0.5) / 16.0;
+	return floor(level) + step(threshold, fract(level));
+}
+
 float crest_at(vec2 point) {
 	float crest = 0.0;
 	for (int i = 0; i < ripple_count; i++) {
@@ -99,7 +114,7 @@ void fragment() {
 	float scale_factor = grid_size / glyph_height;
 	// Quantize after lighting. Index zero is empty, index eight is the brightest bar.
 	float level = luminance * (sprite_count - 1.0) + 1.5 * accent;
-	float sprite_index = floor(min(level, sprite_count - 1.0) * reveal + 0.5);
+	float sprite_index = ordered_bar(min(level, sprite_count - 1.0) * reveal, cell);
 	float inv_count = 1.0 / sprite_count;
 
 	vec2 sprite_size = vec2(glyph_height / aspect, glyph_height) * scale_factor * aspect_correction;

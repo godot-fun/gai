@@ -41,6 +41,47 @@ static func glyph_atlas_matches_the_sprite_strip_test() -> void:
 	pass
 
 
+## Render four adjacent Bayer tiles around the grid origin. At level 4 + n/16
+## exactly n cells per tile must select bar 5, including at negative coordinates.
+func ordered_bar_coverage_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(320, 320)
+	viewport.transparent_bg = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var bars := ColorRect.new()
+	# Magnify each cell to 40 pixels so each atlas texel maps to one pixel.
+	bars.size = Vector2.ONE * (40.0 / 0.01949)
+	bars.position = Vector2(160, 160) - bars.size * Vector2(0.52251286, 0.51200686)
+	var material := ShaderMaterial.new()
+	material.shader = VerticalLineGlyphDither.GLYPH_SHADER
+	material.set_shader_parameter("glyph_tex", VerticalLineGlyphDither.glyph_atlas())
+	material.set_shader_parameter("assembly", 1.0)
+	material.set_shader_parameter("ink_opacity", 1.0)
+	bars.material = material
+	viewport.add_child(bars)
+	tree.root.add_child.call_deferred(viewport)
+	await tree.process_frame
+	var patch := Image.create(1, 1, false, Image.FORMAT_RF)
+	var ranks := [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+	for n in range(17):
+		patch.fill(Color((4.0 + float(n) / 16.0) / 8.0, 0, 0))
+		material.set_shader_parameter("ray_tex", ImageTexture.create_from_image(patch))
+		material.set_shader_parameter("glyph_time", float(n))
+		await RenderingServer.frame_post_draw
+		var frame := viewport.get_texture().get_image()
+		for y in range(8):
+			for x in range(8):
+				# Bar 4 extends 8 pixels from centre, bar 5 extends 10.
+				var wide := frame.get_pixel(x * 40 + 29, y * 40 + 20).a > 0.5
+				assert(wide == (ranks[(y % 4) * 4 + x % 4] < n), "Bayer cell (%d, %d), step %d" % [x, y, n])
+	viewport.queue_free()
+	await tree.process_frame
+	pass
+
+
 static func distance_transform_of_one_source_test() -> void:
 	var side := 11
 	var mask := PackedByteArray()
