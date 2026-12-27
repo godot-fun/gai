@@ -2,8 +2,7 @@ shader_type canvas_item;
 render_mode unshaded;
 
 // Pass 2 of the vertical-bar dither: pixelate the lit slab onto a fixed cell grid and let each
-// cell's luminance pick one of the nine vertical bars from the glyph strip. Near-verbatim port of
-// the source's `glyphDither` shader.
+// cell's luminance pick one of the nine vertical bars from the glyph strip.
 //
 // The source paints this over its own #101014 page; here the bars are the only ink, so everything
 // the grid does not cover stays transparent and the cyber field behind it shows through.
@@ -13,11 +12,34 @@ uniform sampler2D glyph_tex : filter_linear, repeat_disable;
 uniform vec2 glyph_size = vec2(360.0, 40.0);
 uniform vec2 resolution = vec2(1.0, 1.0);
 uniform float ink_opacity = 0.3;
+uniform float assembly = 0.0;
+uniform bool dissolving = false;
+uniform float sweep = 1.0;
+// Three ambient waves and up to three event bursts, in the square's local pixels.
+uniform vec4 ripples[6]; // centre.xy, radius, strength
+uniform float bands[6];
+uniform int ripple_count = 0;
 uniform vec3 ink = vec3(0.8941176470588236, 0.8941176470588236, 0.9058823529411765);
 
 // Grid origin and density exactly as captured from their scene JSON.
 const vec2 GRID_ORIGIN = vec2(0.5225128644939966, 0.5120068610634648);
 const float GRID_DENSITY = 0.6780;
+
+float crest_at(vec2 point) {
+	float crest = 0.0;
+	for (int i = 0; i < ripple_count; i++) {
+		float gap = abs(distance(point, ripples[i].xy) - ripples[i].z);
+		crest = max(crest, ripples[i].w * (1.0 - smoothstep(0.0, 1.6 * bands[i], gap)));
+	}
+	return min(crest, 1.0);
+}
+
+// Stable ordering on the fixed grid, independent of the rotating silhouette.
+float cell_phase(vec2 cell) {
+	vec3 p = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
+	p += dot(p, p.yzx + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
 
 void fragment() {
 	// The incoming color already carries the CanvasItem modulate chain, which is how the effect
@@ -34,13 +56,28 @@ void fragment() {
 	vec2 cell = floor(offset_uv / cell_size);
 	vec2 pixelated_uv = (cell + 0.5) * cell_size + GRID_ORIGIN;
 
-	float luminance = dot(texture(ray_tex, pixelated_uv).rgb, vec3(0.2126, 0.7152, 0.0722));
-	float gamma = pow(mix(0.2, 2.2, 1.4000), 2.2);
+	float luminance = texture(ray_tex, pixelated_uv).r;
+	if (luminance < 0.06) {
+		discard;
+	}
+	float phase = cell_phase(cell);
+	float reveal = smoothstep(0.0, 0.42, assembly - 0.58 * phase);
+	if (dissolving) {
+		// Give the final sweep the first part of the existing 0.6 s fade.
+		float remaining = min(1.0, fade / 0.63);
+		reveal *= smoothstep(0.0, 0.45, remaining - 0.55 * (1.0 - phase));
+	}
+	float diagonal = pixelated_uv.x + (pixelated_uv.y - 0.5) * 0.34;
+	float beam = 1.0 - smoothstep(0.0, 0.065, abs(diagonal - mix(-0.18, 1.18, sweep)));
+	float crest = crest_at(pixelated_uv * resolution);
+	float accent = min(1.0, beam + 0.75 * crest);
 
 	float glyph_height = max(glyph_size.y, 1.0);
 	float sprite_count = max(1.0, glyph_size.x / glyph_height);
 	float scale_factor = grid_size / glyph_height;
-	float sprite_index = clamp(floor(luminance * sprite_count * gamma), 0.0, sprite_count - 1.0);
+	// Quantize after lighting. Index zero is empty, index eight is the brightest bar.
+	float level = luminance * (sprite_count - 1.0) + 1.5 * accent;
+	float sprite_index = floor(min(level, sprite_count - 1.0) * reveal + 0.5);
 	float inv_count = 1.0 / sprite_count;
 
 	vec2 sprite_size = vec2(glyph_height / aspect, glyph_height) * scale_factor * aspect_correction;
@@ -50,7 +87,8 @@ void fragment() {
 
 	vec2 sprite_uv = vec2(sprite_index * inv_count, 0.0) + vec2(local.x * inv_count, local.y);
 	float bar = texture(glyph_tex, sprite_uv).r;
-	float alpha = smoothstep(0.0, 1.0, bar) * ink_opacity * fade;
+	float light = 0.88 + 0.30 * luminance + 0.17 * accent;
+	float alpha = smoothstep(0.0, 1.0, bar) * ink_opacity * light * fade;
 
 	COLOR = vec4(ink, alpha);
 }

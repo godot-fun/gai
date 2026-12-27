@@ -57,11 +57,15 @@ float op_extrusion(vec3 p, float field, float h) {
 	return min(max(w.x, w.y), 0.0) + length(max(w, vec2(0.0)));
 }
 
-float map(vec3 p) {
+vec3 object_position(vec3 p) {
 	// A gentle swing at the layer's speed, kept as an oscillation so a text glyph never turns
 	// fully edge-on the way the original artwork could.
 	float angle = sin(glyph_time * SPIN_SPEED * SPIN_SCALE) * SPIN_AMPLITUDE;
-	p = rotate_x(rotate_y(p, angle), BASE_TILT);
+	return rotate_x(rotate_y(p, angle), BASE_TILT);
+}
+
+float map(vec3 p) {
+	p = object_position(p);
 	return op_extrusion(p, sd_2d(p.xy), half_thickness);
 }
 
@@ -99,8 +103,15 @@ void fragment() {
 		vec3 normal = calc_normal(position);
 		vec3 light = normalize(vec3(0.45, 0.7, 0.85));
 		float diffuse = clamp(dot(normal, light), 0.0, 1.0);
-		float rim = pow(1.0 - clamp(dot(normal, -direction), 0.0, 1.0), 2.0);
-		luminance = 0.28 + 0.72 * diffuse + 0.25 * rim;
+		// Light a narrow strip on the face just inside the original contour. Grazing
+		// normals alone would highlight the entire extruded wall of a flat-sided slab.
+		vec3 local_pos = object_position(position);
+		float face = smoothstep(half_thickness - 0.012, half_thickness, local_pos.z);
+		float rim = face * smoothstep(-0.055, 0.0, sd_2d(local_pos.xy));
+		float key = 0.42 - 0.22 * plane.y + 0.08 * plane.x;
+		float wall_light = 0.32 + 0.22 * diffuse;
+		float face_light = 0.42 + key * diffuse;
+		luminance = mix(wall_light, face_light, face) + 0.24 * rim;
 	}
 	COLOR = vec4(vec3(clamp(luminance, 0.0, 1.0)), 1.0);
 }

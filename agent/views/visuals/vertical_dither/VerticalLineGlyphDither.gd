@@ -62,6 +62,12 @@ const INK_OPACITY := 0.18
 const INK_PULSE := 0.12
 const PULSE_DECAY_PER_SECOND := 0.45
 const STREAM_PULSE := 0.12
+const ASSEMBLY_SECONDS := 0.58
+const SWEEP_SECONDS := 2.4
+const TOOL_SWEEP_SECONDS := 1.1
+const FINAL_SWEEP_SECONDS := 0.32
+const SWEEP_INTERVAL := 11.0
+const RIPPLE_CAPACITY := CyberAmbientOverlay.WAVE_COUNT + CyberAmbientOverlay.MAX_BURSTS
 ## The source is dark-only (`#E4E4E7` bars on `#101014`). On the light theme the same bars would be
 ## invisible, so the ink flips to the dark end of the same zinc ramp — "ink on paper", the same swap
 ## [EarthDispatch] makes.
@@ -80,6 +86,13 @@ var dither_material: ShaderMaterial
 var elapsed_ms: float = 0.0
 var frame_accumulator: float = 0.0
 var pulse: float = 0.0
+var assembly := 0.0
+var sweep := 1.0
+var sweep_seconds := SWEEP_SECONDS
+var sweep_wait := 0.0
+var finishing := false
+var ripples := PackedVector4Array()
+var bands := PackedFloat32Array()
 var layout_size: Vector2 = Vector2.ZERO
 var baking: bool = false
 ## Which end of the ink ramp the bars currently use; the app can switch theme mid-run.
@@ -104,6 +117,10 @@ func _ready() -> void:
 ## The ambient field is the backdrop; the dither bars are the only foreground ink.
 func build_layers() -> void:
 	background = CyberAmbientOverlay.new()
+	# Sample the crests after the backdrop has advanced on this frame.
+	background.process_priority = process_priority - 1
+	ripples.resize(RIPPLE_CAPACITY)
+	bands.resize(RIPPLE_CAPACITY)
 	background.name = "CyberAmbientField"
 	add_child(background)
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -218,6 +235,14 @@ func on_agent_start(session_id: int) -> void:
 	elapsed_ms = 0.0
 	frame_accumulator = 0.0
 	pulse = 0.0
+	assembly = 0.0
+	sweep = 1.0
+	sweep_wait = ASSEMBLY_SECONDS
+	finishing = false
+	if dither_material != null:
+		dither_material.set_shader_parameter("assembly", assembly)
+		dither_material.set_shader_parameter("dissolving", false)
+		dither_material.set_shader_parameter("sweep", sweep)
 	if background != null:
 		background.on_agent_start(session_id)
 	pass
@@ -225,6 +250,10 @@ func on_agent_start(session_id: int) -> void:
 
 func on_agent_end(session_id: int, error_message: String) -> void:
 	pulse = 1.0
+	finishing = true
+	if dither_material != null:
+		dither_material.set_shader_parameter("dissolving", true)
+		start_sweep(FINAL_SWEEP_SECONDS)
 	if background != null:
 		background.on_agent_end(session_id, error_message)
 	pass
@@ -247,6 +276,11 @@ func on_message_update(session_id: int, chunk: String, stream_kind: String) -> v
 
 func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: String, args: Dictionary[String, Variant]) -> void:
 	pulse = minf(1.0, pulse + 0.5)
+	# A burst of parallel calls should not keep resetting the beam at the left edge.
+	if sweep >= 1.0:
+		start_sweep(TOOL_SWEEP_SECONDS)
+	else:
+		sweep_seconds = minf(sweep_seconds, TOOL_SWEEP_SECONDS)
 	if background != null:
 		background.on_tool_execution_start(session_id, tool_call_id, tool_name, args)
 	pass
@@ -285,6 +319,41 @@ func refresh_ink() -> void:
 	pass
 
 
+func start_sweep(seconds: float) -> void:
+	sweep_seconds = seconds
+	sweep = 0.0
+	sweep_wait = SWEEP_INTERVAL
+	pass
+
+
+## Delay assembly until the first SDF is ready, including on a cold start.
+func step_lighting() -> void:
+	assembly = minf(1.0, assembly + STEP_SECONDS / ASSEMBLY_SECONDS)
+	sweep_wait -= STEP_SECONDS
+	if not finishing and sweep_wait <= 0.0:
+		start_sweep(SWEEP_SECONDS)
+	sweep = minf(1.0, sweep + STEP_SECONDS / sweep_seconds)
+	dither_material.set_shader_parameter("assembly", assembly)
+	dither_material.set_shader_parameter("sweep", sweep)
+	sync_ripples()
+	pass
+
+
+## The ambient field fills the control, while the bars occupy a centred square.
+func sync_ripples() -> void:
+	var count := 0
+	for group: Array in [background.waves, background.bursts]:
+		for wave: CyberAmbientOverlay.Ripple in group:
+			var center := wave.center - dither_rect.position
+			ripples[count] = Vector4(center.x, center.y, wave.radius, wave.strength)
+			bands[count] = wave.band
+			count += 1
+	dither_material.set_shader_parameter("ripples", ripples)
+	dither_material.set_shader_parameter("bands", bands)
+	dither_material.set_shader_parameter("ripple_count", count)
+	pass
+
+
 func step_field() -> void:
 	elapsed_ms += STEP_SECONDS * 1000.0
 	pulse = move_toward(pulse, 0.0, STEP_SECONDS * PULSE_DECAY_PER_SECOND)
@@ -292,6 +361,7 @@ func step_field() -> void:
 		dither_material.set_shader_parameter("ink_opacity", INK_OPACITY + pulse * INK_PULSE)
 	if raymarch_material == null or sdf_texture == null:
 		return
+	step_lighting()
 	raymarch_material.set_shader_parameter("glyph_time", elapsed_ms / 1000.0)
 	scene_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	pass

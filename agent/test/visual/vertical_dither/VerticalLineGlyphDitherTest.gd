@@ -217,3 +217,67 @@ func events_reach_the_backdrop_test() -> void:
 	assert(effect.pulse >= 0.8)
 	effect.free()
 	pass
+
+
+func assembly_sweeps_and_restart_test() -> void:
+	var effect := VerticalLineGlyphDither.new()
+	effect.build_layers()
+	effect.on_agent_start(1)
+	assert(effect.dither_material.get_shader_parameter("assembly") == 0.0)
+	for index in range(15):
+		effect.step_lighting()
+	assert(effect.assembly == 1.0)
+	assert(effect.sweep > 0.0 and effect.sweep < 1.0)
+	var initial_progress := effect.sweep
+	effect.on_tool_execution_start(1, "early", "grep", {} as Dictionary[String, Variant])
+	assert(effect.sweep == initial_progress)
+	assert(effect.sweep_seconds == VerticalLineGlyphDither.TOOL_SWEEP_SECONDS)
+	for index in range(60):
+		effect.step_lighting()
+	assert(effect.sweep == 1.0)
+	effect.on_tool_execution_start(1, "first", "grep", {} as Dictionary[String, Variant])
+	effect.step_lighting()
+	var progress := effect.sweep
+	assert(progress > 0.0 and progress < 1.0)
+	effect.on_tool_execution_start(1, "second", "grep", {} as Dictionary[String, Variant])
+	assert(effect.sweep == progress, "concurrent tools must not restart the beam")
+	effect.on_agent_end(1, "")
+	assert(effect.dither_material.get_shader_parameter("dissolving"))
+	assert(effect.sweep_seconds == VerticalLineGlyphDither.FINAL_SWEEP_SECONDS)
+	effect.on_agent_start(2)
+	assert(not effect.dither_material.get_shader_parameter("dissolving"))
+	assert(effect.assembly == 0.0 and effect.sweep == 1.0)
+	effect.free()
+	pass
+
+
+func ripple_uniforms_follow_the_square_test() -> void:
+	var effect := VerticalLineGlyphDither.new()
+	effect.size = Vector2(1600, 1000)
+	effect.build_layers()
+	effect.layout_shape()
+	var field := effect.background
+	# Off-tree controls have no layout pass to resolve the full-rect anchors.
+	field.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	field.size = effect.size
+	field.ensure_layout()
+	for index in range(CyberAmbientOverlay.MAX_BURSTS):
+		field.emit_burst(Vector2(800, 500), 0.75)
+	field.step_ripples()
+	effect.sync_ripples()
+	var data: PackedVector4Array = effect.dither_material.get_shader_parameter("ripples")
+	var bands: PackedFloat32Array = effect.dither_material.get_shader_parameter("bands")
+	assert(effect.dither_material.get_shader_parameter("ripple_count") == VerticalLineGlyphDither.RIPPLE_CAPACITY)
+	var burst := field.bursts.back() as CyberAmbientOverlay.Ripple
+	assert(data[-1].is_equal_approx(Vector4(460, 460, burst.radius, burst.strength)))
+	assert(is_equal_approx(bands[-1], burst.band))
+	effect.size = Vector2(1000, 1600)
+	effect.layout_shape()
+	field.size = effect.size
+	field.ensure_layout()
+	effect.sync_ripples()
+	data = effect.dither_material.get_shader_parameter("ripples")
+	assert(effect.dither_material.get_shader_parameter("ripple_count") == CyberAmbientOverlay.WAVE_COUNT)
+	assert(Vector2(data[0].x, data[0].y).is_equal_approx(field.waves[0].center - Vector2(40, 340)))
+	effect.free()
+	pass
