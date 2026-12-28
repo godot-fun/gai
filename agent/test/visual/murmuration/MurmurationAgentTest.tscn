@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://agent/test/visual/murmuration/MurmurationAgentTest.gd" id="1"]
+
+[node name="MurmurationAgentTest" type="Node"]
+script = ExtResource("1")
