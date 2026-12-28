@@ -1264,8 +1264,8 @@ func cache_geometry(form: Form, data: PackedFloat32Array) -> void:
 
 
 ## Built-in tool names decide the sculpture first. Substring matching alone misfiled tools
-## (`memory_read` matched "read" and became DOCUMENT, `browser_open` matched "browser" and became a
-## magnifier); only the git workflow stays keyword-based because it arrives through bash, and any
+## such as `memory_read`, which matched "read" and became DOCUMENT.
+## Only the git workflow stays keyword-based because it arrives through bash, and any
 ## remaining name — MCP servers, future registries — falls back to GEAR.
 func tool_dye(tool_name: String, form: Form) -> Score.Tapestry.Dye:
 	if tool_name in [WriteTool.NAME, EditTool.NAME, DeleteTool.NAME, MemoryToolRegistry.MemoryWriteTool.NAME]:
@@ -1289,7 +1289,7 @@ func form_for_tool(tool_name: String) -> Form:
 			return Form.TERMINAL
 		BashProcessTool.NAME:
 			return Form.HOURGLASS
-		WebSearchTool.NAME, WebFetchTool.NAME, BrowserOpenTool.NAME, BrowserObserveTool.NAME, BrowserActTool.NAME:
+		WebSearchTool.NAME, WebFetchTool.NAME, BrowserTool.NAME:
 			return Form.SEARCH
 		MemoryToolRegistry.MemoryReadTool.NAME, MemoryToolRegistry.MemoryWriteTool.NAME:
 			return Form.MEMORY

@@ -1,7 +1,6 @@
 class_name ToolHelper
 extends Object
 
-
 ## Effective id of [param tool_call]. Providers that omit ids make the agent answer with the
 ## function name, so history sanitizing has to apply the same fallback.
 static func resolve_tool_call_id(tool_call: ToolCall) -> String:
@@ -37,13 +36,7 @@ static func is_bash_tool(tool_name: String) -> bool:
 
 
 static func is_web_tool(tool_name: String) -> bool:
-	return (
-		tool_name == WebSearchTool.NAME
-		or tool_name == WebFetchTool.NAME
-		or tool_name == BrowserOpenTool.NAME
-		or tool_name == BrowserObserveTool.NAME
-		or tool_name == BrowserActTool.NAME
-	)
+	return tool_name in [WebSearchTool.NAME, WebFetchTool.NAME, BrowserTool.NAME]
 
 
 static func is_computer_tool(tool_name: String) -> bool:
@@ -70,14 +63,10 @@ static func get_tool_call_summary(tool_name: String, args: Dictionary[String, Va
 			body = str(args.get(WebSearchTool.ARG_QUERY, ""))
 		WebFetchTool.NAME:
 			body = str(args.get(WebFetchTool.ARG_URL, ""))
-		BrowserOpenTool.NAME:
-			body = str(args.get(BrowserOpenTool.ARG_URL, ""))
-		BrowserObserveTool.NAME:
-			body = str(args.get(BrowserObserveTool.ARG_MODE, BrowserObserveTool.MODE_ELEMENTS))
+		BrowserTool.NAME:
+			body = browser_action_summary(args.get(BrowserTool.ARG_ACTIONS))
 		ComputerTool.NAME:
 			body = computer_action_summary(args.get(ComputerTool.ARG_ACTIONS))
-		BrowserActTool.NAME:
-			body = browser_action_summary(args.get(BrowserActTool.ARG_STEPS))
 		_:
 			for key: Variant in args.keys():
 				var value := str(args[key])
@@ -101,15 +90,38 @@ static func computer_action_summary(actions: Variant) -> String:
 	return "\n".join(lines)
 
 
-## Show the first requested action without exposing typed text or file paths.
-static func browser_action_summary(steps: Variant) -> String:
-	if steps is not Array or steps.is_empty() or steps[0] is not Dictionary:
+static func browser_display_field(item: Dictionary, key: String) -> String:
+	var value: Variant = item.get(key)
+	return value.strip_edges() if value is String else ""
+
+
+## Display only. Never include form text, selectors, file paths or URL credentials in a call summary.
+static func browser_action_summary(actions: Variant) -> String:
+	if actions is not Array:
 		return ""
-	var step: Dictionary = steps[0]
-	if step.get("action") is not String:
-		return ""
-	var action: String = step.action.strip_edges()
-	for field in ["ref", "key", "value"]:
-		if step.get(field) is String and StringUtils.is_not_blank(step[field]):
-			return action + " " + step[field].strip_edges()
-	return action
+	var lines := PackedStringArray()
+	for item: Variant in actions:
+		if item is not Dictionary:
+			continue
+		var action := browser_display_field(item, "action")
+		if action.is_empty():
+			continue
+		var label := ""
+		var ref := browser_display_field(item, "ref")
+		match action:
+			"open":
+				label = HttpUtils.get_host_from_url(browser_display_field(item, "url"))
+			"press":
+				label = browser_display_field(item, "key")
+			"scroll":
+				label = browser_display_field(item, "direction") if ref.is_empty() else ref
+			"drag":
+				var dest := browser_display_field(item, "toRef")
+				label = ref + " → " + dest if not ref.is_empty() and not dest.is_empty() else ref
+			"dialog":
+				label = browser_display_field(item, "value")
+			_:
+				label = ref
+		var line := action if label.is_empty() else StringUtils.format("{}({})", action, label)
+		lines.append(line.replace("\r", "\\r").replace("\n", "\\n"))
+	return "\n".join(lines)

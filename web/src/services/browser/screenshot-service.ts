@@ -31,14 +31,17 @@ export function validateScreenshotPath(requestedPath?: string): void {
 }
 
 /** Captures the visible page when a non-blank absolute output path was requested. */
-export async function captureScreenshot(page: Page, requestedPath?: string): Promise<ScreenshotResult> {
+export async function captureScreenshot(page: Page, requestedPath?: string, timeout = 10_000, signal?: AbortSignal): Promise<ScreenshotResult> {
   const options = resolveScreenshotOptions(requestedPath);
   if (options === null) return { screenshotPath: "", screenshotError: "" };
 
   try {
     await mkdir(path.dirname(options.path), { recursive: true });
-    await waitForLayout(page);
+    signal?.throwIfAborted();
+    await waitForLayout(page, signal);
+    signal?.throwIfAborted();
     await page.screenshot({
+      signal,
       path: options.path,
       type: options.type,
       quality: options.quality,
@@ -46,12 +49,12 @@ export async function captureScreenshot(page: Page, requestedPath?: string): Pro
       animations: "allow",
       caret: "hide",
       scale: "device",
-      timeout: 10_000,
+      timeout: Math.min(timeout, 10_000),
     });
     return { screenshotPath: options.path, screenshotError: "" };
   } catch (error) {
     const screenshotError = errorMessage(error);
-    console.error("Screenshot failed", { screenshotPath: options.path, error: screenshotError });
+    if (!signal?.aborted) console.error("Screenshot failed", { screenshotPath: options.path, error: screenshotError });
     return { screenshotPath: "", screenshotError };
   }
 }
@@ -59,8 +62,8 @@ export async function captureScreenshot(page: Page, requestedPath?: string): Pro
 function resolveScreenshotOptions(requestedPath?: string): ScreenshotOptions | null {
   const screenshotPath = trimOrEmpty(requestedPath);
   if (screenshotPath === "") return null;
-  if (!path.isAbsolute(screenshotPath)) {
-    throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_SCREENSHOT_PATH", "screenshotPath must be absolute");
+  if (!path.isAbsolute(screenshotPath) || screenshotPath.includes("\0")) {
+    throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_SCREENSHOT_PATH", "screenshotPath must be a valid absolute path");
   }
 
   const type = SCREENSHOT_FORMATS.get(path.extname(screenshotPath).toLowerCase());
@@ -71,8 +74,8 @@ function resolveScreenshotOptions(requestedPath?: string): ScreenshotOptions | n
 }
 
 /** Waits two animation frames so late layout work lands in the capture, bounded by a timeout. */
-async function waitForLayout(page: Page): Promise<void> {
+async function waitForLayout(page: Page, signal?: AbortSignal): Promise<void> {
   const frames = page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   // A page that cannot evaluate scripts still gets its screenshot.
-  await raceTimeout(frames, LAYOUT_SETTLE_TIMEOUT_MS).catch(() => undefined);
+  await raceTimeout(frames, LAYOUT_SETTLE_TIMEOUT_MS, signal).catch(() => undefined);
 }

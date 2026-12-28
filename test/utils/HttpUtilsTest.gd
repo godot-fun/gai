@@ -20,10 +20,25 @@ func get_host_from_url_test() -> void:
 	assert(HttpUtils.get_host_from_url("https://www.google.com") == "www.google.com")
 	assert(HttpUtils.get_host_from_url("http://localhost:8080") == "localhost")
 	assert(HttpUtils.get_host_from_url("https://www.google.com/search") == "www.google.com")
+	assert(HttpUtils.get_host_from_url("https://alice:secret@Example.org.:6543/path?token=secret") == "example.org")
+	assert(HttpUtils.get_host_from_url("127.0.0.1:10809") == "127.0.0.1")
+	assert(HttpUtils.get_host_from_url("https://[2001:db8::1]") == "[2001:db8::1]")
+	assert(HttpUtils.get_host_from_url("http://[::1]:8000/#fragment") == "[::1]")
+	assert(HttpUtils.get_host_from_url("https://docs.example?name=hidden") == "docs.example")
+	for url: String in ["file://private", "data:text/plain,secret", "https://bad\\@private", "https://not a host", "https://"]:
+		assert(HttpUtils.get_host_from_url(url).is_empty())
 	pass
 
 
 func get_port_from_url_test() -> void:
+	for url: String in ["http://host:0", "http://host:65536", "http://host:abc", "http://host:+1"]:
+		assert(HttpUtils.get_port_from_url(url) == 0)
+		assert(HttpUtils.get_host_from_url(url).is_empty())
+	assert(HttpUtils.get_port_from_url("127.0.0.1:10809") == 10809)
+	assert(HttpUtils.get_port_from_url("https://alice:secret@example.org:6543?query=:1") == 6543)
+	assert(HttpUtils.get_port_from_url("https://alice:secret@example.org#section:1") == 443)
+	assert(HttpUtils.get_port_from_url("http://[::1]:8000/") == 8000)
+	assert(HttpUtils.get_port_from_url("https://[::1]") == 443)
 	assert(HttpUtils.get_port_from_url("https://www.google.com") == 443)
 	assert(HttpUtils.get_port_from_url("http://example.com") == 80)
 	assert(HttpUtils.get_port_from_url("http://localhost:8080") == 8080)

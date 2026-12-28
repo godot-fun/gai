@@ -214,7 +214,7 @@ static func get_client(model: String = StringUtils.EMPTY) -> OpenAiClient:
 
 
 static func is_official_deepseek(profile: ApiModelProfile) -> bool:
-	return profile.model.to_lower().contains("deepseek") and HttpUtils.get_host_from_url(profile.api_url).to_lower() == "api.deepseek.com"
+	return profile.model.to_lower().contains("deepseek") and HttpUtils.get_host_from_url(profile.api_url) == "api.deepseek.com"
 
 
 # ----------------------------------------------------------------------------------------------------------------------

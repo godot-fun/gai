@@ -1,4 +1,4 @@
-﻿extends RefCounted
+extends RefCounted
 
 ## Only retain the parts of a tool call that belong on the overlay. It is
 ## shared across chats, so never copy the arguments, query or response body.
@@ -101,19 +101,26 @@ func _init(name: String, args: Dictionary[String, Variant]) -> void:
 			var count := NumberUtils.parse_int(args.get(WebSearchTool.ARG_MAX_RESULTS), WebSearchTool.DEFAULT_MAX_RESULTS)
 			quantity = clampi(count, 1, WebSearchTool.MAX_RESULTS_CAP)
 			subject_key = PREFIX + "limit"
-		WebFetchTool.NAME, BrowserOpenTool.NAME:
-			subject = hostname(argument(args, WebFetchTool.ARG_URL))
-		BrowserObserveTool.NAME:
-			var mode := BrowserObserveTool.normalize_mode(argument(args, BrowserObserveTool.ARG_MODE))
-			if mode == BrowserObserveTool.MODE_MARKDOWN:
-				subject = "Markdown"
-			elif not mode.is_empty():
-				subject_key = PREFIX + mode
-		BrowserActTool.NAME, ComputerTool.NAME:
-			var steps: Variant = args.get(ComputerTool.ARG_ACTIONS if ToolHelper.is_computer_tool(name) else BrowserActTool.ARG_STEPS)
-			if steps is Array and not steps.is_empty():
-				quantity = steps.size()
+		WebFetchTool.NAME:
+			subject = HttpUtils.get_host_from_url(argument(args, WebFetchTool.ARG_URL))
+		BrowserTool.NAME, ComputerTool.NAME:
+			var actions: Variant = args.get(BrowserTool.ARG_ACTIONS if name == BrowserTool.NAME else ComputerTool.ARG_ACTIONS)
+			if actions is Array and not actions.is_empty():
+				quantity = actions.size()
 				subject_key = PREFIX + "steps"
+				if name == BrowserTool.NAME and actions[0] is Dictionary:
+					var first: Dictionary = actions[0]
+					if first.get("action") == "open":
+						subject = HttpUtils.get_host_from_url(str(first.get("url", "")))
+						subject_key = ""
+					elif actions.size() == 1:
+						match first.get("action"):
+							"markdown":
+								subject = "Markdown"
+								subject_key = ""
+							"elements", "screenshot":
+								subject_key = PREFIX + str(first.action)
+								quantity = 0
 		_:
 			action_key = ""
 			var parts := single_line(name).split("__", false, 2)
@@ -197,22 +204,3 @@ static func program(command: String) -> String:
 			return ""
 	var name := leaf(first)
 	return "" if name.length() > 64 or name.begins_with("-") else name
-
-
-static func hostname(url: String) -> String:
-	if not HttpUtils.is_valid_http_url(url):
-		return ""
-	var authority := url.split("://", true, 1)[1].get_slice("/", 0).get_slice("?", 0).get_slice("#", 0)
-	if authority.contains("\\"):
-		return ""
-	var host := authority.substr(authority.rfind("@") + 1)
-	if host.begins_with("[") and host.contains("]"):
-		var ip := host.get_slice("]", 0).substr(1)
-		return "[" + ip + "]" if ip.is_valid_ip_address() else ""
-	host = host.get_slice(":", 0).trim_suffix(".").to_lower()
-	if host.is_empty() or host.length() > 253:
-		return ""
-	for part in host.split("."):
-		if part.is_empty() or not ("h" + part.replace("-", "_")).is_valid_unicode_identifier():
-			return ""
-	return host

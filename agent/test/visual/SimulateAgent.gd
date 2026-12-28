@@ -24,9 +24,7 @@ const TOOL_CATALOG: Array[Dictionary] = [
 	{"name": ReadImageTool.NAME, "args": {"path": Icons.APP_ICON, "prompt": "Describe this icon briefly."}, "simulated_delay_seconds": LONG_TOOL_WAIT_SECONDS},
 	{"name": WebFetchTool.NAME, "args": {"url": "https://docs.godotengine.org", "max_chars": 2000}, "simulated_delay_seconds": LONG_TOOL_WAIT_SECONDS},
 	{"name": WebSearchTool.NAME, "args": {"query": "godot visual effects"}},
-	{"name": BrowserOpenTool.NAME, "args": {"url": "https://docs.godotengine.org"}},
-	{"name": BrowserObserveTool.NAME, "args": {"mode": BrowserObserveTool.MODE_ELEMENTS}},
-	{"name": BrowserActTool.NAME, "args": {"steps": [{"action": "click", "ref": "e3"}, {"action": "press", "key": "Enter"}]}},
+	{"name": BrowserTool.NAME, "args": {"actions": [{"action": "open", "url": "https://docs.godotengine.org"}, {"action": "elements"}]}},
 	{"name": ComputerTool.NAME, "args": {"actions": [{"action": "screenshot_window"}]}},
 	{"name": MCP_FIXTURE_NAME, "args": {"message": "visual preview"}},
 ]

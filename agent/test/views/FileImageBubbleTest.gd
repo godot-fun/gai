@@ -43,7 +43,7 @@ static func computer_screenshot_bubbles_test() -> void:
 	assert(thumbnail.texture.get_size() == Vector2(1024, 576))
 	assert(Image.load_from_file(path).get_size() == Vector2i(1920, 1080))
 	assert(host.get_child_count() == 2)
-	var browser := ChatEntry.new(ChatEntry.KIND_WEB_RESULT, BrowserActTool.NAME, "page")
+	var browser := ChatEntry.new(ChatEntry.KIND_WEB_RESULT, BrowserTool.NAME, "page")
 	assert(ChatBubbleFactory.append(host, TEST_SESSION_ID, browser) is WebResultBubble)
 	var ordinary := ChatEntry.new(ChatEntry.KIND_RESULT, ComputerTool.NAME, "done")
 	assert(ChatBubbleFactory.append(host, TEST_SESSION_ID, ordinary).get_script() == ResultBubble)
@@ -236,8 +236,8 @@ static func screenshot_shown_earlier_hides_the_preview_test() -> void:
 	clear_images()
 	var session := AgentSessionStore.create_session()
 	var image_path := write_image("shot.png", Vector2i(800, 600))
-	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_WEB_RESULT, "browser_act", "some page",
-		AgentToolResult.ui_web_details("browser_act", "some page", image_path)))
+	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_WEB_RESULT, BrowserTool.NAME, "some page",
+		AgentToolResult.ui_web_details(BrowserTool.NAME, "some page", image_path)))
 	var other_path := write_image("other.png", Vector2i(800, 600))
 	var read_entry := create_image_entry(other_path)
 	read_entry.append_image_path(image_path)

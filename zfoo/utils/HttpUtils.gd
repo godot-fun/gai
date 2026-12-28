@@ -20,35 +20,48 @@ static func is_https_url(url: String) -> bool:
 static func is_valid_http_url(url: String) -> bool:
 	return url.begins_with("http://") || url.begins_with("https://")
 
-# https://www.google.com -> www.google.com
+## Parse once for HTTP connections. Proxies may use a bare host:port.
+static func get_host_port_from_url(url: String) -> PairString:
+	var authority := _remove_protocol(url).get_slice("/", 0).get_slice("?", 0).get_slice("#", 0)
+	if authority.contains("\\"):
+		return PairString.new("", 0)
+	var address := authority.substr(authority.rfind("@") + 1)
+	var colon := address.rfind(":")
+	var has_port := colon > address.rfind("]")
+	if not is_valid_http_url(url) and (address != url or not has_port):
+		return PairString.new("", 0)
+	var port := 443 if is_https_url(url) else 80
+	if has_port:
+		var raw := address.substr(colon + 1)
+		if raw.length() > 5 or not raw.is_valid_int() or raw.begins_with("+"):
+			return PairString.new("", 0)
+		port = int(raw)
+		if port < 1 or port > 65535:
+			return PairString.new("", 0)
+		address = address.left(colon)
+	return PairString.new(normalize_host(address), port)
+
+
+## Keep IPv6 brackets for HTTPClient and display.
+static func normalize_host(address: String) -> String:
+	if address.begins_with("[") and address.ends_with("]"):
+		var ip := address.substr(1, address.length() - 2)
+		return address if ip.contains(":") and ip.is_valid_ip_address() else ""
+	var host := address.trim_suffix(".").to_lower()
+	if host.is_empty() or host.length() > 253:
+		return ""
+	for part in host.split("."):
+		if part.is_empty() or not ("h" + part.replace("-", "_")).is_valid_unicode_identifier():
+			return ""
+	return host
+
+
 static func get_host_from_url(url: String) -> String:
-	var no_protocol := _remove_protocol(url)
-	var slash_index := no_protocol.find("/")
-	if slash_index != -1:
-		no_protocol = no_protocol.substr(0, slash_index)
-
-	var colon_index := no_protocol.find(":")
-	if colon_index != -1:
-		return no_protocol.substr(0, colon_index)
-
-	return no_protocol
+	return get_host_port_from_url(url).key
 
 
-# https://www.google.com -> 443
-# http://localhost:8080 -> 8080
 static func get_port_from_url(url: String) -> int:
-	var no_protocol := _remove_protocol(url)
-	var slash_index := no_protocol.find("/")
-	if slash_index != -1:
-		no_protocol = no_protocol.substr(0, slash_index)
-
-	var colon_index := no_protocol.find(":")
-	if colon_index != -1:
-		return int(no_protocol.substr(colon_index + 1))
-
-	if is_https_url(url):
-		return 443
-	return 80
+	return get_host_port_from_url(url).value
 
 
 # https://www.google.com/search -> /search

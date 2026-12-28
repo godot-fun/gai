@@ -1,6 +1,6 @@
 # video-publish usage
 
-Invoke with natural language in GAI. The skill uses browser_open, browser_observe and browser_act directly.
+Invoke with natural language in GAI. The skill calls the `browser` tool with an ordered `actions` array.
 
 | Request | Expected behavior |
 |---|---|

@@ -30,7 +30,7 @@ class Job:
 		name = tool
 		started = now
 		work = kind
-		if work == Work.COMMAND or tool == BrowserActTool.NAME:
+		if work == Work.COMMAND or tool == BrowserTool.NAME:
 			action = Action.RUN
 		elif work in [Work.READ, Work.PHOTO, Work.SEARCH, Work.WEB]:
 			action = Action.WALK

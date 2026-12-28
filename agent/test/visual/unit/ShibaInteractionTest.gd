@@ -250,7 +250,7 @@ static func shiba_tool_cues_test() -> void:
 	var dog := create_dog()
 	var samples := {
 		ReadTool.NAME: "read", GrepTool.NAME: "search", ReadImageTool.NAME: "photo",
-		WebSearchTool.NAME: "web", BrowserActTool.NAME: "web", BashTool.NAME: "command",
+		WebSearchTool.NAME: "web", BrowserTool.NAME: "web", BashTool.NAME: "command",
 		EditTool.NAME: "write", DeleteTool.NAME: "erase", "mcp__demo__echo": "tool",
 	}
 	var read_pitch := 0.0

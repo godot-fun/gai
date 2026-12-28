@@ -82,7 +82,7 @@ static func estimate(profile: ModelSetting.ApiModelProfile, usage: OpenAiUsage, 
 	if usage.prompt_tokens <= 0:
 		return -1.0
 	var model := profile.model.to_lower()
-	var host := HttpUtils.get_host_from_url(profile.api_url).to_lower()
+	var host := HttpUtils.get_host_from_url(profile.api_url)
 	var cny := -1.0
 	match host:
 		"api.deepseek.com":

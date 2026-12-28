@@ -1,6 +1,6 @@
 # 浏览器元素快照的体积与依赖优化备忘
 
-适用于 GAI 本地 WebServer 的 `/browser/observe`（`mode=elements`）。实现基线是提交 `cec9587f`（`shortenUrls`）与 `b4a13837`（aria YAML 化）。接口说明见 [README](README.md)，浏览器进程与窗口机制见 [CAMOUFOX_WINDOW_CONTROL.md](CAMOUFOX_WINDOW_CONTROL.md)。
+适用于 GAI 本地 WebServer 的 `POST /browser/execute` 的 `elements` 动作。实现基线是提交 `cec9587f`（`shortenUrls`）与 `b4a13837`（aria YAML 化）。接口说明见 [README](README.md)，浏览器进程与窗口机制见 [CAMOUFOX_WINDOW_CONTROL.md](CAMOUFOX_WINDOW_CONTROL.md)。
 
 **一句话现状。** 元素快照 = Playwright 的 `ariaSnapshot({ mode: "ai" })` 原始 YAML，按行裁剪掉正文与结构壳、同源 `/url` 缩短成路径、密码值脱敏，最后按 24k 字符截断。想再优化，先看第 2 节的阻塞项和第 4 节还没做的几项。
 
@@ -21,7 +21,7 @@
 4. `maskPasswords` —— 对带值的 `textbox` 用 `aria-ref=` 回查字段类型。密码框和回查失败的字段都把值换成 `••••`。
 5. `truncateSnapshot` —— 24k 字符（`MAX_SNAPSHOT_CHARS`）按行截断并加提示后缀。
 
-`mode=markdown`（Defuddle 抽正文）保留，正文阅读用它；`mode=elements` 只管可操作面。空结果提示：`(page has no interactive elements; use mode=markdown to read its text)`。
+`markdown`（Defuddle 抽正文）保留，正文阅读用它；`elements` 只管可操作面。空结果提示：`(page has no interactive elements; use the markdown action to read its text)`。
 
 <a id="upgrade-blocked"></a>
 ## 2. 为什么没有升级 playwright-core
@@ -64,7 +64,7 @@
 <a id="measurements"></a>
 ## 3. 体积数据（2026-12-20，真实抓取）
 
-未截断的完整 `ariaSnapshot({ mode: "ai" })`、当前裁剪后（`shortenUrls` 之前测的，所以 `/url` 行还是绝对值）、以及 `mode=markdown`：
+未截断的完整 `ariaSnapshot({ mode: "ai" })`、当前裁剪后（`shortenUrls` 之前测的，所以 `/url` 行还是绝对值）、以及 `markdown`：
 
 | 页面 | 完整 YAML | 裁剪后 elements | 被 24k 截断 | 链接数 | `/url` 行（字符数） | 去掉 `/url` 后 | markdown |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -79,9 +79,8 @@
 量法（服务器已启动时）：
 
 ```ts
-const opened = await client.post(`${base}/browser/open`, { sessionId, url });
-const el = await client.post(`${base}/browser/observe`, { sessionId, mode: "elements" });
-const md = await client.post(`${base}/browser/observe`, { sessionId, mode: "markdown" });
+const el = await client.post(`${base}/browser/execute`, { sessionId, actions: [{ action: "open", url }, { action: "elements" }] });
+const md = await client.post(`${base}/browser/execute`, { sessionId, actions: [{ action: "markdown" }] });
 console.log(el.data.snapshot.length, el.data.snapshot.includes("snapshot truncated"), md.data.markdown.length);
 ```
 
@@ -94,7 +93,7 @@ console.log(el.data.snapshot.length, el.data.snapshot.includes("snapshot truncat
 
 | 项 | 怎么做 | 收益 | 代价 / 备注 |
 | --- | --- | --- | --- |
-| `observe` 增加 `target`（ref 或选择器）和 `depth` | 把 `page.locator("body").ariaSnapshot(...)` 换成目标 locator，并传 `depth` | 大页面只读子树，不受 24k 截断影响；playwright-mcp 的 `browser_snapshot { target, depth }` 就是这个 | 本轮实现过又按需求撤掉：多两个工具参数和一套错误路径，暂时认为复杂度不值。注意读子树会替换最新快照的 ref 表，旧 ref 立即失效 |
+| `elements` 增加 `target`（ref 或选择器）和 `depth` | 把 `page.locator("body").ariaSnapshot(...)` 换成目标 locator，并传 `depth` | 大页面只读子树，不受 24k 截断影响；playwright-mcp 的 `browser_snapshot { target, depth }` 就是这个 | 本轮实现过又按需求撤掉：多两个工具参数和一套错误路径，暂时认为复杂度不值。注意读子树会替换最新快照的 ref 表，旧 ref 立即失效 |
 | `browser_find` 式搜索 | 在快照文本里按 `text`/`regex` 找，只回匹配行 + 几句上下文 + 从根路径，用 `...` 省中间层 | 大页面里定位单个元素时比整份快照便宜得多（playwright-mcp 的卖点） | 要处理“从根路径”就得回到树结构 |
 | 大快照落盘 | 像 `screenshotPath` 一样给 `observe` 一个 `path`，写文件后在响应里只回路径，模型用 `read` 读 | 避免一次 observe 吃掉整个上下文 | 需要新的 tool 参数与文件命名规则 |
 | 动作后附带快照 | `act` 的响应里带一份新 `elements` 快照 | 省一轮 `observe` 往返；playwright-mcp 默认这样 | 快照要花时间；我们目前只回截图，模型需再调 `observe` |
@@ -116,5 +115,5 @@ console.log(el.data.snapshot.length, el.data.snapshot.includes("snapshot truncat
 - **非语义化点击目标**：只按 ARIA 角色筛会漏掉页面把 click 绑在 `div`/`p` 上的控件（典型是 the-internet `entry_ad` 的 `<div class="modal-footer"><p>Close</p></div>`，ARIA 里只是一个 paragraph，ref 有但行被剪掉，模型看得到 ref 号空档却看不到元素）。`pruneSnapshot` 因此额外保留 Playwright 标了 `[cursor=pointer]` 的节点：它只标在计算样式 `cursor: pointer` 的最外层节点上（子节点不会重复标），所以命中率等于页面自己给的可点提示。误报仅在页面给纯装饰元素设了 pointer 光标时，代价是多一行（例如 `<label>` 会显示成可点的 `generic: Username`），且保留下来的可点节点会额外保留其直接 `- text:` 子行，这样 `<div onclick>Card with <a>…</a></div>` 这类无名可点容器仍带着自己的文字标签；注意别把引号名字里出现的 `[cursor=pointer]` 当成标记（`readKey` 会跳过 JSON 引号字符串，有用例覆盖）。
 - **帧前缀**：同一个页面被窗口池复用后，主帧的 ref 会带帧序号前缀（见过 `f1e13`、`f3e13`），`aria-ref=f3e13` 照样解析。测试里写正则要允许 `(?:f\d+)?e\d+`，不能假设主帧没有前缀。
 - **密码**：Playwright 的 AI 快照会打印 `input[type=password]` 的明文值（`- textbox [ref=e7]: secret`），脱敏只能我们自己做；同时确保 `secretValueRefs` 只看 `textbox` 且带值的行。
-- **`mode=markdown` 不能删**：见第 3 节数据，链接多的内容页 elements 会撞 24k 截断，markdown 只有它的 1/10–1/6。
+- **`markdown` 不能删**：见第 3 节数据，链接多的内容页 elements 会撞 24k 截断，markdown 只有它的 1/10–1/6。
 - **`page.locator("body")` 在无 `body` 的文档（XML/SVG 响应）返回空串**，不是抛错；`readAriaSnapshot` 里 catch 只为兜底。

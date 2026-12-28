@@ -17,6 +17,6 @@ func cancelled_browser_request_returns_immediately_test() -> void:
 	var scope := CancelScope.new()
 	scope.cancel()
 	var stop_watch := StopWatch.new()
-	assert(await WebServer.async_browser_open(1, "https://example.com/", scope) == null)
+	assert(await WebServer.async_browser_execute(1, [{"action": "open", "url": "https://example.com/"}], "", scope) == null)
 	assert(stop_watch.cost_seconds() < 0.5)
 	pass

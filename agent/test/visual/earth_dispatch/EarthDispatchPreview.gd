@@ -5,12 +5,12 @@ extends ColorRect
 ## Space pauses, R restarts, T switches theme, L changes language, Escape exits.
 ## F and X preview the error and stop sequences. No preferences are saved.
 const SKY := preload("flyby.gdshader")
-const TOOLS := ["read", "web_search", "bash", "edit", "grep", "browser_observe", "list_dir", "write"]
+const TOOLS := ["read", "web_search", "bash", "edit", "grep", "browser", "list_dir", "write"]
 # A fixed sample payload exercises the same summary path as real events.
 const EXAMPLES: Array[Dictionary] = [
 	{"path": "res://project.godot"}, {"query": "Godot shaders", "max_results": 8},
 	{"command": "godot --headless"}, {"path": "res://shaders/atmosphere.gdshader"},
-	{"glob": "*.gd", "pattern": "class_name"}, {"mode": "elements"},
+	{"glob": "*.gd", "pattern": "class_name"}, {"actions": [{"action": "elements"}]},
 	{"path": "res://agent/views/visuals/"}, {"path": "res://OrbitCamera.gd"},
 ]
 const STARTS := [2.20, 2.52, 3.03, 3.38, 4.07, 4.45, 4.83, 5.27]

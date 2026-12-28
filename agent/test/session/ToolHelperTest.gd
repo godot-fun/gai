@@ -26,22 +26,22 @@ static func image_tool_is_a_file_tool_test() -> void:
 	pass
 
 
-## The browser tools drive the page the web tools already own, so they share the web bubble.
 static func browser_tool_classification_test() -> void:
-	assert(ToolHelper.is_web_tool(BrowserOpenTool.NAME))
-	assert(ToolHelper.is_web_tool(BrowserObserveTool.NAME))
-	assert(ToolHelper.is_web_tool(BrowserActTool.NAME))
+	assert(ToolHelper.is_web_tool(BrowserTool.NAME))
 	assert(not ToolHelper.is_web_tool(ReadTool.NAME))
-	var args: Dictionary[String, Variant] = {"steps": [{"action": "click", "ref": "e3"}, {"action": "reload"}]}
-	assert(ToolHelper.get_tool_call_summary(BrowserActTool.NAME, args) == "click e3")
-	var open_args: Dictionary[String, Variant] = {"url": "https://example.com"}
-	assert(ToolHelper.get_tool_call_summary(BrowserOpenTool.NAME, open_args) == "https://example.com")
-	var goto_args: Dictionary[String, Variant] = {"steps": [{"action": "goto", "url": "https://a.b"}]}
-	assert(ToolHelper.get_tool_call_summary(BrowserActTool.NAME, goto_args) == "goto")
-	var broken_args: Dictionary[String, Variant] = {"steps": "click"}
-	assert(StringUtils.is_blank(ToolHelper.get_tool_call_summary(BrowserActTool.NAME, broken_args)))
-	var empty_args: Dictionary[String, Variant] = {"steps": []}
-	assert(StringUtils.is_blank(ToolHelper.get_tool_call_summary(BrowserActTool.NAME, empty_args)))
+	var args: Dictionary[String, Variant] = {"actions": [
+		{"action": "open", "url": "https://alice:secret@Example.org:1234/path?token=secret"},
+		{"action": "click", "ref": "e3"}, {"action": "type", "ref": "e4", "text": "secret"},
+		{"action": "press", "key": "Enter"}, {"action": "scroll", "direction": "down"},
+		{"action": "drag", "ref": "e8", "toRef": "e15"},
+		{"action": "upload", "selector": "#input", "files": ["C:/private.txt"]},
+		{"action": "dialog", "value": "accept", "text": "secret"}, {"action": "elements"}
+	]}
+	var summary := ToolHelper.get_tool_call_summary(BrowserTool.NAME, args)
+	assert(summary == "open(example.org)\nclick(e3)\ntype(e4)\npress(Enter)\nscroll(down)\ndrag(e8 → e15)\nupload\ndialog(accept)\nelements")
+	for raw: Variant in [null, "click", [], [null, {}, {"action": 1}]]:
+		args.actions = raw
+		assert(ToolHelper.get_tool_call_summary(BrowserTool.NAME, args).is_empty())
 	pass
 
 
@@ -79,6 +79,6 @@ static func computer_summary_test() -> void:
 	args.actions = [{"action":"click","y":2}, {"action":"unknown"}, {"action":"wait"}]
 	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "wait")
 	assert(ToolHelper.is_computer_tool(ComputerTool.NAME))
-	assert(not ToolHelper.is_computer_tool(BrowserActTool.NAME))
+	assert(not ToolHelper.is_computer_tool(BrowserTool.NAME))
 	assert(not ToolHelper.is_web_tool(ComputerTool.NAME))
 	pass

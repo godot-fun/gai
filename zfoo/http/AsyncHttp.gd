@@ -167,15 +167,19 @@ func async_request(method: HTTPClient.Method, url: String, body: String = "", he
 		var invalid_message := StringUtils.format("Http is not valid http url:[{}]", url)
 		Log.error(invalid_message)
 		return HttpResponse.failure(invalid_message)
-	var host := HttpUtils.get_host_from_url(url)
-	var port := HttpUtils.get_port_from_url(url)
+	var endpoint := HttpUtils.get_host_port_from_url(url)
+	var host := endpoint.key
+	var port: int = endpoint.value
+	if host.is_empty():
+		return HttpResponse.failure("Invalid HTTP host or port")
 	var client := HTTPClient.new()
 	if StringUtils.is_not_blank(proxy):
-		var proxy_host := HttpUtils.get_host_from_url(proxy)
-		var proxy_port := HttpUtils.get_port_from_url(proxy)
-		client.set_http_proxy(proxy_host, proxy_port)
-		client.set_https_proxy(proxy_host, proxy_port)
-		Log.info("Http proxy:[{}], host:[{}], port:[{}]", proxy, proxy_host, proxy_port)
+		var proxy_endpoint := HttpUtils.get_host_port_from_url(proxy)
+		if proxy_endpoint.key.is_empty():
+			return HttpResponse.failure("Invalid HTTP proxy host or port")
+		client.set_http_proxy(proxy_endpoint.key, proxy_endpoint.value)
+		client.set_https_proxy(proxy_endpoint.key, proxy_endpoint.value)
+		Log.info("Http proxy host:[{}], port:[{}]", proxy_endpoint.key, proxy_endpoint.value)
 	var err := client.connect_to_host(host, port, TLSOptions.client()) if HttpUtils.is_https_url(url) else client.connect_to_host(host, port)
 	if err != OK:
 		var connect_message := StringUtils.format("Http connect error:[{}] url:[{}]", err, url)

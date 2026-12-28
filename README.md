@@ -73,8 +73,8 @@ Hand [`Dependency.md`](Dependency.md) to a coding agent — it provisions Godot,
 ask    →    explore    →    search    →    edit    →    verify    →    review
             list_dir        web_search     edit         bash           diff
             glob            web_fetch      write        read_image     checkpoint
-            grep            browser_open   delete                      restore file
-            read            browser_act                                git revert
+            grep            browser        delete                      restore file
+            read                                                       git revert
               ↑                                         │
               └────────────────── fix ──────────────────┘
 ```

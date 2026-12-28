@@ -2,15 +2,18 @@
 // Async
 
 /** Returns the task result, or undefined on timeout. The task can still finish on its own. */
-export async function raceTimeout<T>(task: Promise<T>, timeoutMs: number): Promise<T | undefined> {
+export async function raceTimeout<T>(task: Promise<T>, timeoutMs: number, signal?: AbortSignal): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = Promise.withResolvers<undefined>();
+  const abort = (): void => stop.reject(signal?.reason);
   try {
-    const timeout = new Promise<undefined>((resolve) => {
-      timer = setTimeout(() => resolve(undefined), timeoutMs);
-    });
-    return await Promise.race([task, timeout]);
+    timer = setTimeout(() => stop.resolve(undefined), timeoutMs);
+    if (signal?.aborted) abort();
+    else signal?.addEventListener("abort", abort, { once: true });
+    return await Promise.race([task, stop.promise]);
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
   }
 }
 

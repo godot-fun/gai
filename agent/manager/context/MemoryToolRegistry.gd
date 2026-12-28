@@ -8,13 +8,19 @@ const ARG_FILE := "file"
 const ARG_CONTENT := "content"
 
 static var tools: Dictionary[String, AgentTool] = {}
-static var schemas: Array[ToolDef] = []
+## Loading WebServer can initialize this registry before FunctionToolDef is ready.
+## Build schemas on first use, after the tool scripts have finished loading.
+static var schemas: Array[ToolDef] = []:
+	get:
+		if schemas.is_empty():
+			for tool: AgentTool in tools.values():
+				schemas.append(tool.get_schema())
+		return schemas
 
 
 static func _static_init() -> void:
 	for tool: AgentTool in [MemoryReadTool.new(), MemoryWriteTool.new()]:
 		tools[tool.name] = tool
-		schemas.append(tool.get_schema())
 	pass
 
 

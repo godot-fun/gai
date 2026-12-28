@@ -45,38 +45,38 @@ to its native window hook after the server becomes ready. `GET /healthy` answers
 the last Camoufox window ends the browser process, so the server relaunches it in the background and
 the next browser request opens a fresh page instead of failing.
 
-The three browser endpoints share one Camoufox page for the active agent run identified by the integer
-`sessionId`, preserving login state and scroll position while that run is in progress. The page is
-automatically closed when the Agent run ends. The next run starts with a fresh page. Navigation,
-observation, and mutation remain separate operations. `sessionId` is required on every browser request.
-Open the page before observing it or running steps. A missing session returns HTTP 400 with
-`BROWSER_SESSION_NOT_FOUND`.
+### Run an action batch
 
-### Open
-
-`POST /browser/open` navigates the page belonging to a session:
-
-```json
-{ "sessionId": 123, "url": "https://example.com" }
-```
-
-It returns page metadata but does not observe the page. Call `/browser/observe` afterwards when
-elements, readable text, or an image are needed.
-
-### Observe
-
-`POST /browser/observe` reads exactly one representation without changing the page:
+The GAI tool `browser` accepts a single non-empty `actions` array. Godot adds the integer
+`sessionId` and a cache path for previews and sends the batch unchanged to `POST /browser/execute`.
+The server validates every action before acquiring the session's page. Supply string fields as
+JSON strings (for example, `"text": "42"`) and omit unused optional fields. Each session queues complete
+batches, including the final observation, so two calls cannot interleave. Begin a new session with
+`open` and an absolute HTTP or HTTPS URL. A missing session otherwise returns HTTP 400 with
+`BROWSER_SESSION_NOT_FOUND`. The page stays open until the agent run ends.
 
 ```json
-{ "sessionId": 123, "mode": "elements" }
+{
+  "sessionId": 123,
+  "actions": [
+    { "action": "open", "url": "https://example.com/" },
+    { "action": "elements" }
+  ]
+}
 ```
 
-`mode` is `elements`, `markdown`, or `screenshot`. Screenshot mode also requires an absolute
-`screenshotPath` ending in `.png`, `.jpg`, `.jpeg`, or `.webp`.
+Use at most one observation, always at the end. `elements` returns interactive handles in
+`snapshot`, `markdown` extracts the readable page and `screenshot` returns the visible page image to the
+model. An explicit screenshot requires an absolute `screenshotPath` ending in `.png`, `.jpg`, `.jpeg`
+or `.webp`. For other batches, supplying a path requests a UI preview. A single `open` skips the
+preview. Each batch takes at most one screenshot. Godot keeps the path in the UI details and
+omits it from the text sent to the model.
+
+### Element references
 
 Elements are Playwright's own aria snapshot YAML (`ariaSnapshot({ mode: "ai" })`), cut down to what a
 task can act on: every interactive node and the landmarks that hold it, with prose, headings and
-static text dropped (read those with `mode: "markdown"`). A node Playwright marks `[cursor=pointer]`
+static text dropped (read those with `markdown`). A node Playwright marks `[cursor=pointer]`
 stays even when its role is not interactive — pages wire clicks onto plain `div`/`p` elements, and a
 modal `Close` is the usual one:
 
@@ -100,21 +100,25 @@ changes, so observe elements again after navigation or a page-changing action.
 Snapshot sizes, the blocked `playwright-core` upgrade and the optimizations still on the table are
 tracked in [SNAPSHOT_OPTIMIZATION.md](SNAPSHOT_OPTIMIZATION.md).
 
-### Action
+### Interact with the current page
 
-`POST /browser/action` runs a batch on the current page and captures its final state when no dialog is open.
+For example, use the ref returned by the previous call to click a link and read the destination.
 
 ```json
 {
   "sessionId": 123,
-  "steps": [{ "action": "click", "ref": "e3" }],
+  "actions": [{ "action": "click", "ref": "e3" }, { "action": "markdown" }],
   "screenshotPath": "C:/tmp/action.webp"
 }
 ```
 
-`steps` holds one or more entries. Supported actions are `click`, `type`, `press`, `hover`, `hold`, `drag`, `select`,
-`upload`, `scroll`, `dialog`, `back`, `forward`, and `reload`. Targeted actions take a ref from an elements observation
-or a Playwright selector. `{"action":"hold","ref":"e3"}` holds the left mouse button on the element
+Navigate with `open`, `back`, `forward` or `reload`. For page interaction, use `click`, `type`, `press`,
+`hover`, `hold`, `drag`, `select`, `upload`, `scroll` or `dialog`. `press` defaults to the focused
+element. `scroll` brings an optional target into view or scrolls one screen `down` (default) or `up`.
+Targeted actions take a ref from an elements observation
+or a Playwright selector. Playwright waits for a selector to appear, including after a previous
+action changes the page. An expired ref fails immediately even if a selector was also supplied.
+`{"action":"hold","ref":"e3"}` holds the left mouse button on the element
 for one second and releases it. `drag` moves from `ref` or `selector` to `toRef` or `toSelector` in one step,
 e.g. `{"action":"drag","ref":"e3","toRef":"e4"}`.
 
@@ -123,23 +127,32 @@ button with `files`, a non-empty array of absolute local file paths. Selection c
 immediately. Observe the page separately to verify completion. `type` requires `text`, `press` requires `key`, and `select` requires
 `value`. The session handles page settling. A click follows a popup opened by its own page.
 When the current tab finishes parsing a new document, the next step can run immediately.
+Simple controls get a 300 ms window for a popup. New-window targets, inline popup handlers
+and pages with script tags retain the 1.5 s window for delayed or delegated opens.
 
 An `alert`, `confirm` or `prompt` blocks the page. The response includes `dialog` with its `type` and
 `message` and leaves the title and screenshot fields empty. Answer with
 `{"action":"dialog","value":"accept"}` or `{"action":"dialog","value":"dismiss"}`.
 For prompts, supply the answer in `text`. If another dialog opens immediately, answer it before continuing.
 
-An action response contains metadata and screenshot fields, but no snapshot. A failed step answers
-with HTTP 200 and `ok: false` so the caller receives its error and screenshot; malformed requests
-use a 4xx response. Observe elements explicitly when new refs are needed.
+### Results and failures
 
-All browser endpoints use the common response shape:
+`POST /browser/execute` returns the following fields.
 
 ```text
-{ ok, url, title, error, snapshot, markdown, dialog, screenshotPath, screenshotError }
+{ ok, completedActions, failedAction, observation, url, title, error,
+  snapshot, markdown, dialog, screenshotPath, screenshotError }
 ```
 
-`dialog` is `null` when the page accepts input. Unused text fields are empty strings.
+- Invalid parameters, an invalid preview path or a misplaced observation return HTTP 400 before any actions run.
+- A page failure returns HTTP 200 with `ok: false`. The server stops at the first failure.
+  `completedActions` counts successful actions and `failedAction` is the one-based failure position
+  (zero on success). Earlier actions remain in effect. Check the page before retrying a submission.
+- `observation` is the completed observation name or `null`. Automatic previews never attach a model image.
+  A failed preview sets `screenshotError` without failing the batch. An explicit screenshot failure fails its action.
+- `dialog` is `null` when the page accepts input. Unused text fields are empty strings.
+
+### Release a session
 
 `POST /browser/close` closes and forgets one session's page:
 

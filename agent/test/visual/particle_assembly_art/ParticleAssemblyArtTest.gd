@@ -88,7 +88,7 @@ func particle_shader_runtime_test() -> void:
 func tool_semantic_form_test() -> void:
 	var effect := ParticleAssemblyArt.new()
 	assert(effect.form_for_tool("web_search") == ParticleAssemblyArt.Form.SEARCH)
-	assert(effect.form_for_tool("browser_act") == ParticleAssemblyArt.Form.SEARCH)
+	assert(effect.form_for_tool(BrowserTool.NAME) == ParticleAssemblyArt.Form.SEARCH)
 	assert(effect.form_for_tool("read") == ParticleAssemblyArt.Form.DOCUMENT)
 	assert(effect.form_for_tool("edit") == ParticleAssemblyArt.Form.DOCUMENT)
 	assert(effect.form_for_tool("read_image") == ParticleAssemblyArt.Form.IMAGE)

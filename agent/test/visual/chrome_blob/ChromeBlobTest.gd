@@ -424,7 +424,7 @@ static func form_for_tool_maps_every_tool_test() -> void:
 	assert(ChromeBlob.form_for_tool("bash_process") == ChromeBlob.Form.SPIKE)
 	assert(ChromeBlob.form_for_tool("web_search") == ChromeBlob.Form.GLOBE)
 	assert(ChromeBlob.form_for_tool("web_fetch") == ChromeBlob.Form.GLOBE)
-	assert(ChromeBlob.form_for_tool("browser_open") == ChromeBlob.Form.GLOBE)
+	assert(ChromeBlob.form_for_tool(BrowserTool.NAME) == ChromeBlob.Form.GLOBE)
 	# MCP tools never match ToolHelper, so they are recognised by name instead.
 	assert(ChromeBlob.form_for_tool("github_create_pull_request") == ChromeBlob.Form.BLOCK)
 	assert(ChromeBlob.form_for_tool("filesystem_read_file") == ChromeBlob.Form.PAGE)

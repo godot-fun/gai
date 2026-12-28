@@ -1,16 +1,14 @@
 ## Offline browser tool and response tests.
-func browser_act_describes_drag_test() -> void:
-	var schema: FunctionToolDef = BrowserActTool.new().get_schema()
-	assert(schema.function.description.contains("\"action\":\"drag\""))
-	assert(schema.function.description.contains("toRef") and schema.function.description.contains("toSelector"))
-	pass
-
-
-func browser_action_examples_test() -> void:
-	var steps: Array = JSON.parse_string(BrowserActTool.STEP_EXAMPLES)
-	assert(not steps.is_empty())
-	var payload: Dictionary = JSON.parse_string(JsonUtils.object_to_json({"steps": steps}))
-	assert(payload.steps == steps)
+func browser_schema_test() -> void:
+	var definition: FunctionToolDef = BrowserTool.new().get_schema()
+	var tool := definition.function
+	var schema := tool.parameters
+	assert(tool.name == "browser" and AgentToolRegistry.tools[tool.name] is BrowserTool)
+	assert(schema.properties.keys() == ["actions"] and schema.required == ["actions"])
+	for action: String in ["elements", "markdown", "screenshot", "open", "back", "forward", "reload", "click", "hover", "hold", "drag", "scroll", "type", "press", "select", "upload", "dialog"]:
+		assert(tool.description.contains("\n" + action + "("))
+		assert(tool.description.contains('"action": "' + action + '"'))
+	assert(tool.description.contains("toRef") and tool.description.contains("toSelector"))
 	pass
 
 
@@ -18,20 +16,56 @@ func browser_result_uses_tool_name_test() -> void:
 	var response := BrowserResult.new()
 	response.ok = true
 	response.url = "https://example.com/"
-	for tool: BrowserTool in [BrowserOpenTool.new(), BrowserObserveTool.new(), BrowserActTool.new()]:
-		var result := tool.to_result(response, CancelScope.new())
-		assert(result.details[ChatEntry.DETAIL_TITLE] == tool.name)
-		assert(result.content == response.describe())
+	var result := await BrowserTool.new().to_result(response, CancelScope.new())
+	assert(result.details[ChatEntry.DETAIL_TITLE] == "browser")
+	assert(result.content == response.describe() and result.deferred_messages.is_empty())
+	pass
+
+
+func browser_explicit_screenshot_test() -> void:
+	var path := BrowserTool.create_screenshot_path()
+	var image := Image.create(64, 32, false, Image.FORMAT_RGB8)
+	image.fill(Color.CORNFLOWER_BLUE)
+	assert(FileUtils.write_byte_array_to_file(path, image.save_webp_to_buffer()) == OK)
+	var tool := BrowserTool.new()
+	var response := BrowserResult.new()
+	response.ok = true
+	response.screenshotPath = path
+	response.completedActions = 2
+	for observation: Variant in [null, "elements", "markdown", "screenshot"]:
+		response.observation = observation
+		var result := await tool.to_result(response, CancelScope.new())
+		assert(not result.is_error)
+		assert(result.details[ChatEntry.DETAIL_SCREENSHOT_PATH] == path)
+		assert(not result.content.contains(path))
+		if observation == "screenshot":
+			assert(result.deferred_messages.size() == 1)
+			var message := result.deferred_messages[0] as UserChatMessage
+			assert(message.first_image_data_url().begins_with("data:image/webp;base64,"))
+		else:
+			assert(result.deferred_messages.is_empty())
+	response.ok = false
+	assert((await tool.to_result(response, CancelScope.new())).deferred_messages.is_empty())
+	DirAccess.remove_absolute(path)
+	pass
+
+
+func browser_cancelled_before_request_test() -> void:
+	var scope := CancelScope.new()
+	scope.cancel()
+	var args: Dictionary[String, Variant] = {"actions": [{"action": "open", "url": "https://example.com/"}]}
+	var result := await BrowserTool.new().async_execute(AgentSession.new(1), args, scope)
+	assert(result.is_error and result.content.contains("cancelled") and result.deferred_messages.is_empty())
 	pass
 
 
 func browser_bad_request_test() -> void:
 	var response := HttpResponse.new()
 	response.code = HTTPClient.RESPONSE_BAD_REQUEST
-	response.body = JSON.stringify({"error": {"code": "INVALID_REQUEST", "message": "steps[1] press needs a non-empty key"}}).to_utf8_buffer()
+	response.body = JSON.stringify({"error": {"code": "INVALID_REQUEST", "message": "Step 2 (press): needs a non-empty key"}}).to_utf8_buffer()
 	var result := BrowserResult.request_error(response)
 	assert(not result.ok)
-	assert(result.describe() == "error: steps[1] press needs a non-empty key")
+	assert(result.describe() == "error: Step 2 (press): needs a non-empty key")
 	pass
 
 
@@ -51,27 +85,27 @@ func describe_puts_the_failure_first_test() -> void:
 	pass
 
 
-func describe_reports_the_screenshot_path_test() -> void:
+func describe_reports_screenshot_failure_once_test() -> void:
 	var response := BrowserResult.new()
 	response.ok = true
-	response.url = "https://example.com/"
-	response.title = "Example"
-	response.snapshot = "- link \"Learn more\" [e0]"
-	response.screenshotPath = "C:/cache/browser_1.webp"
-	assert(response.describe().contains("screenshot: C:/cache/browser_1.webp"))
-	response.screenshotPath = StringUtils.EMPTY
 	response.screenshotError = "target closed"
 	assert(response.describe().contains("screenshot failed: target closed"))
+	response.ok = false
+	response.error = "screenshot failed: target closed"
+	assert(response.describe().count("target closed") == 1)
 	pass
 
 
-func long_page_keeps_screenshot_path_test() -> void:
+func long_page_keeps_progress_and_dialog_test() -> void:
 	var response := BrowserResult.new()
 	response.url = "https://example.com/docs"
 	response.markdown = "x".repeat(AgentTool.MAX_OUTPUT)
-	response.screenshotPath = "C:/cache/docs.webp"
+	response.completedActions = 2
+	response.dialog.type = "confirm"
+	response.dialog.message = "Continue?"
 	var text := response.describe()
-	assert(text.contains("screenshot: C:/cache/docs.webp"))
+	assert(text.begins_with("Completed 2 actions"))
+	assert(text.contains("Continue?"))
 	assert(text.contains("markdown:"))
 	assert(text.length() <= AgentTool.MAX_OUTPUT)
 	assert(text.ends_with(AgentTool.TRUNCATED_SUFFIX))
@@ -87,12 +121,13 @@ func describe_without_a_snapshot_test() -> void:
 	pass
 
 
-## The wire contract with `POST /browser/action`, checked without a running server.
+## The wire contract with `POST /browser/execute`, checked without a running server.
 func browser_wire_format_test() -> void:
-	var body := "{\"ok\":false,\"url\":\"https://example.com/\",\"title\":\"Example\",\"error\":\"click failed: ref e9 is stale\",\"snapshot\":\"\",\"markdown\":\"\",\"screenshotPath\":\"C:/cache/action.webp\",\"screenshotError\":\"\"}"
+	var body := "{\"ok\":false,\"completedActions\":1,\"failedAction\":2,\"observation\":null,\"url\":\"https://example.com/\",\"title\":\"Example\",\"error\":\"click failed: ref e9 is stale\",\"snapshot\":\"\",\"markdown\":\"\",\"screenshotPath\":\"C:/cache/action.webp\",\"screenshotError\":\"\"}"
 	var response: BrowserResult = JsonUtils.json_to_object(body, BrowserResult)
 	assert(response != null)
-	assert(not response.ok)
+	assert(not response.ok and response.completedActions == 1 and response.failedAction == 2)
+	assert(response.observation == null and response.describe().begins_with("Step 2 (1 action completed): click failed"))
 	assert(response.url == "https://example.com/")
 	assert(response.title == "Example")
 	assert(response.error.contains("stale"))
@@ -101,12 +136,10 @@ func browser_wire_format_test() -> void:
 	pass
 
 
-## `browser_observe` asks for one view at a time; the element tree is the default.
-func observe_mode_selects_one_view_test() -> void:
-	assert(BrowserObserveTool.normalize_mode(StringUtils.EMPTY) == BrowserObserveTool.MODE_ELEMENTS)
-	assert(BrowserObserveTool.normalize_mode("MARKDOWN") == BrowserObserveTool.MODE_MARKDOWN)
-	assert(BrowserObserveTool.normalize_mode(" screenshot ") == BrowserObserveTool.MODE_SCREENSHOT)
-	assert(StringUtils.is_blank(BrowserObserveTool.normalize_mode("dom")))
+func observation_wire_format_test() -> void:
+	var response: BrowserResult = JsonUtils.json_to_object('{"ok":true,"completedActions":2,"failedAction":0,"observation":"elements","dialog":null}', BrowserResult)
+	assert(response.ok and response.observation == "elements" and response.dialog == null)
+	assert(response.describe().begins_with("Completed 2 actions"))
 	pass
 
 
@@ -128,14 +161,14 @@ func describe_reports_the_open_dialog_test() -> void:
 	response.ok = false
 	response.url = "https://example.com/"
 	response.title = StringUtils.EMPTY
-	response.error = "a confirm dialog is open: answer it with a dialog step first"
+	response.error = "a confirm dialog is open: answer it with a dialog action first"
 	var dialog := BrowserDialog.new()
 	dialog.type = "confirm"
 	dialog.message = "Are you sure?"
 	response.dialog = dialog
 	var text := response.describe()
 	assert(text.begins_with("error: a confirm dialog is open"))
-	assert(text.contains("dialog: confirm \"Are you sure?\" is open; answer it with a dialog step (value accept or dismiss, prompt text in \"text\")"))
+	assert(text.contains("dialog: confirm \"Are you sure?\" is open; answer it with a dialog action (value accept or dismiss, prompt text in \"text\")"))
 
 	# A page that takes input carries no dialog line at all.
 	response.error = StringUtils.EMPTY

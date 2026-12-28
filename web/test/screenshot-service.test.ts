@@ -19,6 +19,7 @@ test("validateScreenshotPath rejects unusable paths before a page is opened", ()
   assert.doesNotThrow(() => validateScreenshotPath("  "));
   assert.doesNotThrow(() => validateScreenshotPath(path.join(os.tmpdir(), "page.PNG")));
   assert.throws(() => validateScreenshotPath("page.webp"), HttpError);
+  assert.throws(() => validateScreenshotPath(path.join(os.tmpdir(), "bad\0name.png")), HttpError);
   assert.throws(() => validateScreenshotPath(path.join(os.tmpdir(), "page.bmp")), HttpError);
 });
 

@@ -1,9 +1,13 @@
 class_name BrowserResult
 extends RefCounted
 
-## Shared response from the browser endpoints.
+## Response from POST /browser/execute.
 
 var ok: bool
+var completedActions: int
+var failedAction: int
+## Name of the completed observation, or JSON null for an ordinary batch.
+var observation: Variant = null
 var url: String
 var title: String
 var error: String
@@ -29,18 +33,21 @@ static func request_error(response: HttpResponse) -> BrowserResult:
 	return result
 
 
-## Keep the error, dialog and screenshot path visible when a long page is truncated.
+## Keep failures and dialogs ahead of long page text. Local preview paths belong in UI details.
 func describe() -> String:
 	var sections := PackedStringArray()
-	if StringUtils.is_not_blank(error):
+	var unit := "action" if completedActions == 1 else "actions"
+	if failedAction > 0:
+		sections.append(StringUtils.format("Step {} ({} {} completed): {}", failedAction, completedActions, unit, error))
+	elif StringUtils.is_not_blank(error):
 		sections.append("error: " + error)
+	elif completedActions > 0:
+		sections.append(StringUtils.format("Completed {} {}", completedActions, unit))
 	if not url.is_empty() or error.is_empty():
 		sections.append(StringUtils.format("url: {}\ntitle: {}", url, title))
 	if dialog != null and StringUtils.is_not_blank(dialog.type):
 		sections.append(describe_dialog())
-	if StringUtils.is_not_blank(screenshotPath):
-		sections.append(StringUtils.format("screenshot: {} (use read_image to view it)", screenshotPath))
-	elif StringUtils.is_not_blank(screenshotError):
+	if StringUtils.is_not_blank(screenshotError) and not error.contains(screenshotError):
 		sections.append("screenshot failed: " + screenshotError)
 	if StringUtils.is_not_blank(snapshot):
 		sections.append(snapshot)
@@ -49,6 +56,6 @@ func describe() -> String:
 	return StringUtils.truncate("\n\n".join(sections).strip_edges(), AgentTool.MAX_OUTPUT, AgentTool.TRUNCATED_SUFFIX)
 
 
-## The dialog the page is blocked on: the answer is a step of its own, so the line says what it takes.
+## The dialog the page is blocked on: the answer is an action of its own, so the line says what it takes.
 func describe_dialog() -> String:
-	return StringUtils.format("dialog: {} \"{}\" is open; answer it with a dialog step (value accept or dismiss, prompt text in \"text\")", dialog.type, dialog.message)
+	return StringUtils.format("dialog: {} \"{}\" is open; answer it with a dialog action (value accept or dismiss, prompt text in \"text\")", dialog.type, dialog.message)

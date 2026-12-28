@@ -220,8 +220,12 @@ func action_subjects_follow_the_tool_schema_test() -> void:
 	assert(grep.subject == "*.gd")
 	var search := EarthDispatch.DeckToolInfo.new(WebSearchTool.NAME, {"query": "private", "max_results": 800.0})
 	assert(search.quantity == WebSearchTool.MAX_RESULTS_CAP and search.subject.is_empty())
-	var steps := EarthDispatch.DeckToolInfo.new(BrowserActTool.NAME, {"steps": [{"text": "private"}, {"action": "press"}]})
+	var steps := EarthDispatch.DeckToolInfo.new(BrowserTool.NAME, {"actions": [{"action": "type", "text": "private"}, {"action": "press"}]})
 	assert(steps.quantity == 2 and steps.subject_key.ends_with(".steps") and steps.subject.is_empty())
+	var read := EarthDispatch.DeckToolInfo.new(BrowserTool.NAME, {"actions": [{"action": "markdown"}]})
+	assert(read.context() == "Markdown")
+	var elements := EarthDispatch.DeckToolInfo.new(BrowserTool.NAME, {"actions": [{"action": "elements"}]})
+	assert(elements.subject_key.ends_with(".elements"))
 	var mcp := EarthDispatch.DeckToolInfo.new("mcp__demo__lookup_documentation", {"token": "hidden"})
 	assert(mcp.label("") == "Lookup Documentation" and mcp.context() == "MCP  /  demo")
 	var unknown := EarthDispatch.DeckToolInfo.new("third_party", {"path": "private.txt"})
@@ -235,12 +239,8 @@ func overlay_omits_shell_arguments_and_url_credentials_test() -> void:
 	for unsafe: String in ["TOKEN=secret run", "echo;secret", "\"name with spaces\"", "curl\tsecret", "$token", "git\nprivate"]:
 		assert(EarthDispatch.DeckToolInfo.program(unsafe).is_empty())
 	var link := "https://alice:secret@Example.org:6543/path/to/file?token=secret#fragment"
-	var page := EarthDispatch.DeckToolInfo.new(BrowserOpenTool.NAME, {"url": link})
-	assert(page.subject == "example.org")
-	assert(EarthDispatch.DeckToolInfo.hostname("http://[::1]:8000/#fragment") == "[::1]")
-	assert(EarthDispatch.DeckToolInfo.hostname("https://docs.example?name=hidden") == "docs.example")
-	for url: String in ["file://private", "data:text/plain,secret", "https://bad\\@private", "https://not a host", "https://"]:
-		assert(EarthDispatch.DeckToolInfo.hostname(url).is_empty())
+	var page := EarthDispatch.DeckToolInfo.new(BrowserTool.NAME, {"actions": [{"action": "open", "url": link}, {"action": "elements"}]})
+	assert(page.context() == "example.org")
 	assert(EarthDispatch.DeckToolInfo.leaf(link).is_empty())
 	assert(EarthDispatch.DeckToolInfo.leaf("safe\u202efdp.exe").is_empty())
 	assert(EarthDispatch.DeckToolInfo.leaf("name\nsecret").is_empty())

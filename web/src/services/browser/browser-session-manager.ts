@@ -14,7 +14,7 @@ export class BrowserSessionManager {
   get(sessionId: number): BrowserSession {
     const session = this.sessions.get(sessionId);
     if (session === undefined) {
-      throw new HttpError(HttpStatus.BAD_REQUEST, "BROWSER_SESSION_NOT_FOUND", "No page is open in this session. Call browser_open first.");
+      throw new HttpError(HttpStatus.BAD_REQUEST, "BROWSER_SESSION_NOT_FOUND", "No page is open in this session. Start the actions array with open.");
     }
     return session;
   }

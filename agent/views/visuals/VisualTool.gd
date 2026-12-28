@@ -21,7 +21,7 @@ static func icon_path(tool_name: String) -> String:
 			return Icons.MDI_TERMINAL
 		WebSearchTool.NAME, WebFetchTool.NAME:
 			return Icons.MDI_PUBLIC
-		BrowserActTool.NAME, BrowserObserveTool.NAME, BrowserOpenTool.NAME:
+		BrowserTool.NAME:
 			return Icons.MDI_LANGUAGE
 		ReadImageTool.NAME:
 			return Icons.MDI_IMAGE

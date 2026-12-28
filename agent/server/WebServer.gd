@@ -296,22 +296,37 @@ static func async_fetch(url: String, screenshot_path: String, cancel_scope: Canc
 	return result
 
 
-## POST /browser/open. Navigates the shared browser; observation is a separate request.
-static func async_browser_open(session_id: int, url: String, cancel_scope: CancelScope) -> BrowserResult:
-	return await async_browser_request("/browser/open", {"sessionId": session_id, "url": url}, cancel_scope)
-
-
-## POST /browser/observe. Reads exactly one representation of the current page.
-static func async_browser_observe(session_id: int, mode: String, screenshot_path: String, cancel_scope: CancelScope) -> BrowserResult:
-	var payload := {"sessionId": session_id, "mode": mode}
-	if StringUtils.is_not_blank(screenshot_path):
-		payload["screenshotPath"] = screenshot_path
-	return await async_browser_request("/browser/observe", payload, cancel_scope)
-
-
-## POST /browser/action. Forward the model JSON so the server validates the entire batch before execution.
-static func async_browser_action(session_id: int, steps: Variant, screenshot_path: String, cancel_scope: CancelScope) -> BrowserResult:
-	return await async_browser_request("/browser/action", {"sessionId": session_id, "steps": steps, "screenshotPath": screenshot_path}, cancel_scope)
+## Forward the raw actions in one request. The Web server owns validation and execution.
+static func async_browser_execute(session_id: int, actions: Variant, screenshot_path: String, cancel_scope: CancelScope) -> BrowserResult:
+	const PATH := "/browser/execute"
+	# A stopped run issues nothing more: no request after the cancel, and no waiting for a server
+	# that is still starting.
+	if cancel_scope.cancelled:
+		return null
+	if await async_ensure_server_running(cancel_scope) != OK:
+		return null
+	if cancel_scope.cancelled:
+		return null
+	var payload := {"sessionId": session_id, "actions": actions, "screenshotPath": screenshot_path}
+	var response := await HttpHelper.async_post(server_url() + PATH, JsonUtils.object_to_json(payload), PackedStringArray(), REQUEST_TIMEOUT_MILLIS, StringUtils.EMPTY, Callable(), cancel_scope)
+	if response.code == HTTPClient.RESPONSE_BAD_REQUEST and not cancel_scope.cancelled:
+		return BrowserResult.request_error(response)
+	if not response.is_ok():
+		# A cancelled request is the user stopping the run, not a server failure.
+		if cancel_scope.cancelled:
+			Log.info("web server request cancelled path:[{}]", PATH)
+		else:
+			Log.error("web server request failed path:[{}] code:[{}] error:[{}]", PATH, response.code, response.get_error_string())
+		return null
+	var result: BrowserResult = JsonUtils.json_to_object(response.get_body_string(), BrowserResult)
+	if result == null:
+		Log.error("web server returned invalid JSON path:[{}]", PATH)
+	elif not result.screenshotPath.is_empty() and result.screenshotPath != screenshot_path:
+		# Never read a different local file as an inline image.
+		result.screenshotPath = ""
+		result.ok = false
+		result.error = "Unexpected browser screenshot path"
+	return result
 
 
 ## Closes one agent session's browser page without stopping the shared browser process.
@@ -329,31 +344,6 @@ static func async_browser_close(session_id: int, cancel_scope: CancelScope = Can
 			Log.error("web server browser session close failed session_id:[{}] code:[{}] error:[{}]", session_id, response.code, response.get_error_string())
 		return false
 	return true
-
-
-static func async_browser_request(path: String, payload: Dictionary, cancel_scope: CancelScope) -> BrowserResult:
-	# A stopped run issues nothing more: no request after the cancel, and no waiting for a server
-	# that is still starting.
-	if cancel_scope.cancelled:
-		return null
-	if await async_ensure_server_running(cancel_scope) != OK:
-		return null
-	if cancel_scope.cancelled:
-		return null
-	var response := await HttpHelper.async_post(server_url() + path, JsonUtils.object_to_json(payload), PackedStringArray(), REQUEST_TIMEOUT_MILLIS, StringUtils.EMPTY, Callable(), cancel_scope)
-	if response.code == HTTPClient.RESPONSE_BAD_REQUEST and not cancel_scope.cancelled:
-		return BrowserResult.request_error(response)
-	if not response.is_ok():
-		# A cancelled request is the user stopping the run, not a server failure.
-		if cancel_scope.cancelled:
-			Log.info("web server request cancelled path:[{}]", path)
-		else:
-			Log.error("web server request failed path:[{}] code:[{}] error:[{}]", path, response.code, response.get_error_string())
-		return null
-	var result: BrowserResult = JsonUtils.json_to_object(response.get_body_string(), BrowserResult)
-	if result == null:
-		Log.error("web server returned invalid JSON path:[{}]", path)
-	return result
 
 
 ## POST /search. Returns up to count results (Google with a configured proxy, otherwise Bing).
