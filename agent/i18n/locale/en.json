@@ -502,7 +502,7 @@
       "tooltip": "Context window · {}%\n  Input: {} tokens\n  Output: {} tokens\n  Total: {} tokens",
       "cache_usage": "Cache hit rate · {}%\n  Hits: {} tokens\n  Misses: {} tokens",
       "round_cost": "This round · ≈ {}",
-      "total_cost": "Session at current rates · ≈ {}",
+      "total_cost": "Session total · ≈ {}",
       "compact_hint": "Click to compact the context",
       "compacting": "Compacting context…",
       "compact_success": "Context compacted",

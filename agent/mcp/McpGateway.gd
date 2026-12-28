@@ -6,10 +6,10 @@ const EMPTY_RESULT_TEXT := "(MCP tool returned no content)"
 ## Marks the machine-readable payload so it is not confused with the tool's own text output.
 const STRUCTURED_CONTENT_LABEL := "[structuredContent] "
 
-static func async_list_tools() -> Array[Dictionary]:
-	if await WebServer.async_ensure_server_running() != OK:
+static func async_list_tools(cancel_scope: CancelScope = CancelScope.new()) -> Array[Dictionary]:
+	if await WebServer.async_ensure_server_running(cancel_scope) != OK:
 		return []
-	var response := await HttpHelper.async_get(WebServer.server_url() + "/mcp/tools", WebServer.REQUEST_TIMEOUT_MILLIS)
+	var response := await HttpHelper.async_get(WebServer.server_url() + "/mcp/tools", WebServer.REQUEST_TIMEOUT_MILLIS, StringUtils.EMPTY, PackedStringArray(), cancel_scope)
 	if not response.is_ok():
 		Log.error("MCP tool listing failed code:[{}] error:[{}]", response.code, describe_error(response))
 		return []

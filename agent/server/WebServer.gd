@@ -158,11 +158,14 @@ static func stop_process() -> void:
 
 ## Starts npm from the bundled Node.js dependency and waits until Camoufox is ready.
 ## Concurrent callers share the same startup instead of spawning duplicate processes.
-static func async_ensure_server_running() -> int:
-	if await async_health():
+## A cancelled caller stops waiting at once (ERR_SKIP); the shared server keeps starting in the background.
+static func async_ensure_server_running(cancel_scope: CancelScope = CancelScope.new()) -> int:
+	if await async_health(cancel_scope):
 		return OK
+	if cancel_scope.cancelled:
+		return ERR_SKIP
 	if is_running():
-		return await async_wait_for_startup(process_id)
+		return await async_wait_for_startup(process_id, cancel_scope)
 	process_id = 0
 	var node := FileUtils.globalize_writable_path(DependencyManifest.get_runtime_bin("node"))
 	var web_path := FileUtils.globalize_writable_path(WEB_ENV_PATH.get_base_dir())
@@ -186,20 +189,22 @@ static func async_ensure_server_running() -> int:
 		Log.error("failed to start web server node:[{}]", node)
 		process_id = 0
 		return ERR_CANT_FORK
-	return await async_wait_for_startup(process_id)
+	return await async_wait_for_startup(process_id, cancel_scope)
 
 
-static func async_wait_for_startup(pid: int) -> int:
+static func async_wait_for_startup(pid: int, cancel_scope: CancelScope = CancelScope.new()) -> int:
 	var deadline := Time.get_ticks_msec() + TimeUtils.MILLIS_PER_SECOND_30
 	while Time.get_ticks_msec() < deadline:
 		await ThreadUtils.async_sleep(TimeUtils.MILLIS_PER_SECOND)
+		if cancel_scope.cancelled:
+			return ERR_SKIP
 		if process_id != pid:
-			return await async_ensure_server_running()
+			return await async_ensure_server_running(cancel_scope)
 		if not is_running():
 			Log.error("web server exited during startup")
 			process_id = 0
 			return FAILED
-		if await async_health():
+		if await async_health(cancel_scope):
 			Log.info("web server started pid:[{}] url:[{}]", pid, server_url())
 			return OK
 	Log.error("web server startup timed out")
@@ -245,8 +250,8 @@ static func load_server_config() -> void:
 # ----------------------------------------------------------------------------------------------------------------------
 ## Probes the HTTP endpoint only: a healthy server started by an earlier run is just as usable as one
 ## owned by this process, and ownership is what the stop path needs, not the request path.
-static func async_health() -> bool:
-	var response := await HttpHelper.async_get(server_url() + "/healthy", TimeUtils.MILLIS_PER_SECOND_5)
+static func async_health(cancel_scope: CancelScope = CancelScope.new()) -> bool:
+	var response := await HttpHelper.async_get(server_url() + "/healthy", TimeUtils.MILLIS_PER_SECOND_5, StringUtils.EMPTY, PackedStringArray(), cancel_scope)
 	if not response.is_ok():
 		return false
 	var result: HealthyResponse = JsonUtils.json_to_object(response.get_body_string(), HealthyResponse)
@@ -268,7 +273,11 @@ static func async_fetch(url: String, screenshot_path: String, cancel_scope: Canc
 	if StringUtils.is_blank(url):
 		Log.error("web fetch url is empty")
 		return null
-	if await async_ensure_server_running() != OK:
+	if cancel_scope.cancelled:
+		return null
+	if await async_ensure_server_running(cancel_scope) != OK:
+		return null
+	if cancel_scope.cancelled:
 		return null
 	var payload := {"url": url}
 	if StringUtils.is_not_blank(screenshot_path):
@@ -306,18 +315,30 @@ static func async_browser_action(session_id: int, steps: Variant, screenshot_pat
 
 
 ## Closes one agent session's browser page without stopping the shared browser process.
-static func async_browser_close(session_id: int) -> bool:
-	if not await async_health():
+static func async_browser_close(session_id: int, cancel_scope: CancelScope = CancelScope.new()) -> bool:
+	if cancel_scope.cancelled:
 		return true
-	var response := await HttpHelper.async_post(server_url() + "/browser/close", JsonUtils.object_to_json({"sessionId": session_id}), PackedStringArray(), REQUEST_TIMEOUT_MILLIS)
+	if not await async_health(cancel_scope):
+		return true
+	var response := await HttpHelper.async_post(server_url() + "/browser/close", JsonUtils.object_to_json({"sessionId": session_id}), PackedStringArray(), REQUEST_TIMEOUT_MILLIS, StringUtils.EMPTY, Callable(), cancel_scope)
 	if not response.is_ok():
-		Log.error("web server browser session close failed session_id:[{}] code:[{}] error:[{}]", session_id, response.code, response.get_error_string())
+		# A cancelled request is the user stopping the run, not a server failure.
+		if cancel_scope.cancelled:
+			Log.info("web server request cancelled path:[/browser/close]")
+		else:
+			Log.error("web server browser session close failed session_id:[{}] code:[{}] error:[{}]", session_id, response.code, response.get_error_string())
 		return false
 	return true
 
 
 static func async_browser_request(path: String, payload: Dictionary, cancel_scope: CancelScope) -> BrowserResult:
-	if await async_ensure_server_running() != OK:
+	# A stopped run issues nothing more: no request after the cancel, and no waiting for a server
+	# that is still starting.
+	if cancel_scope.cancelled:
+		return null
+	if await async_ensure_server_running(cancel_scope) != OK:
+		return null
+	if cancel_scope.cancelled:
 		return null
 	var response := await HttpHelper.async_post(server_url() + path, JsonUtils.object_to_json(payload), PackedStringArray(), REQUEST_TIMEOUT_MILLIS, StringUtils.EMPTY, Callable(), cancel_scope)
 	if response.code == HTTPClient.RESPONSE_BAD_REQUEST and not cancel_scope.cancelled:
@@ -343,7 +364,11 @@ static func async_search(query: String, count: int, screenshot_path: String, can
 	if count < 1 or count > 100:
 		Log.error("web search count must be between 1 and 100 count:[{}]", count)
 		return null
-	if await async_ensure_server_running() != OK:
+	if cancel_scope.cancelled:
+		return null
+	if await async_ensure_server_running(cancel_scope) != OK:
+		return null
+	if cancel_scope.cancelled:
 		return null
 	var payload := {"query": query, "count": count}
 	if StringUtils.is_not_blank(screenshot_path):
