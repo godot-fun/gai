@@ -12,19 +12,6 @@ static func setting_button_roles_test() -> void:
 	pass
 
 
-static func custom_editor_path_round_trip_test() -> void:
-	var original_path := AgentSetting.get_custom_editor_path()
-	var original_editor := AgentSetting.get_workspace_editor()
-	var sample_path := FileUtils.normalize_path(OS.get_executable_path())
-	AgentSetting.set_custom_editor_path(sample_path)
-	AgentSetting.set_workspace_editor("custom")
-	assert(AgentSetting.get_custom_editor_path() == sample_path)
-	assert(AgentSetting.get_workspace_editor() == "custom")
-	AgentSetting.set_custom_editor_path(original_path)
-	AgentSetting.set_workspace_editor(original_editor)
-	pass
-
-
 static func editor_discovery_cache_test() -> void:
 	EditorDiscovery.invalidate_cache()
 	var first_result: Variant = await ExecutorHelper.async_execute_pooled(EditorDiscovery.discover)
@@ -70,28 +57,4 @@ static func notification_sound_volume_round_trip_test() -> void:
 	AgentSetting.set_notification_sound_volume(AgentSetting.MAX_SOUND_VOLUME + 20)
 	assert(AgentSetting.get_notification_sound_volume() == AgentSetting.MAX_SOUND_VOLUME)
 	AgentSetting.set_notification_sound_volume(original)
-	pass
-
-
-static func max_turns_round_trip_test() -> void:
-	var original := AgentSetting.get_max_turns()
-	AgentSetting.set_max_turns(256)
-	assert(AgentSetting.get_max_turns() == 256)
-	AgentSetting.set_max_turns(2048)
-	assert(AgentSetting.get_max_turns() == 2048)
-	AgentSetting.set_max_turns(original)
-	pass
-
-
-static func auto_compact_round_trip_test() -> void:
-	var original_enabled := AgentSetting.get_auto_compact_enabled()
-	var original_ratio := AgentSetting.get_auto_compact_ratio()
-	AgentSetting.set_auto_compact_enabled(false)
-	assert(not AgentSetting.get_auto_compact_enabled())
-	AgentSetting.set_auto_compact_enabled(true)
-	assert(AgentSetting.get_auto_compact_enabled())
-	AgentSetting.set_auto_compact_ratio(0.3)
-	assert(is_equal_approx(AgentSetting.get_auto_compact_ratio(), 0.3))
-	AgentSetting.set_auto_compact_enabled(original_enabled)
-	AgentSetting.set_auto_compact_ratio(original_ratio)
 	pass

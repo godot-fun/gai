@@ -10,6 +10,7 @@ static func _static_init() -> void:
 	reload_tools()
 	AgentEvents.events.proxy_address_changed.connect(on_proxy_address_changed)
 	AgentEvents.events.mcp_tools_changed.connect(on_mcp_tools_changed)
+	AgentEvents.events.computer_tool_changed.connect(on_computer_tool_changed)
 	pass
 
 
@@ -19,6 +20,11 @@ static func on_proxy_address_changed() -> void:
 
 
 static func on_mcp_tools_changed() -> void:
+	reload_tools()
+	pass
+
+
+static func on_computer_tool_changed() -> void:
 	reload_tools()
 	pass
 
@@ -43,7 +49,7 @@ static func reload_tools() -> void:
 	register(ListDirTool.new())
 	register(UpdateGoalTool.new())
 
-	if OSUtils.is_windows():
+	if OSUtils.is_windows() and AgentSetting.get_computer_tool_enabled():
 		register(ComputerTool.new())
 
 	# web tools

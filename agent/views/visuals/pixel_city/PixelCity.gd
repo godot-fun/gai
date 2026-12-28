@@ -152,17 +152,15 @@ func on_resized() -> void:
 	pass
 
 
-## The app also has a landscape in the sidebar. Limit the harbour to the chat
-## panel, measuring in local canvas coordinates across the two CanvasLayers.
-## The composer is a cutout in the composite, never an input to camera framing.
+## Frame the full overlay and map the input cutout across CanvasLayers.
 func layout_waterfront() -> void:
 	var area := Rect2(Vector2.ZERO, size)
 	var inset := Vector4(-1.0, -1.0, -1.0, -1.0)
 	var radius := 0.0
 	if is_instance_valid(chat_panel):
 		var local := get_global_transform_with_canvas().affine_inverse()
-		var panel := local * chat_panel.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, chat_panel.size)
-		area = area.intersection(panel) if chat_panel.is_visible_in_tree() else Rect2()
+		if not chat_panel.is_visible_in_tree():
+			area = Rect2()
 		if is_instance_valid(composer) and composer.is_visible_in_tree() and area.has_area():
 			var rect := local * composer.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, composer.size)
 			var begin := (rect.position - area.position) / area.size

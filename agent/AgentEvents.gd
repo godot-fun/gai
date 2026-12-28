@@ -128,6 +128,8 @@ class Events:
 	signal proxy_address_changed
 	## API model profiles, active model, or default reasoning effort changed.
 	signal model_settings_changed
+	## Desktop computer tool switched (see [method AgentSetting.set_computer_tool_enabled]).
+	signal computer_tool_changed
 
 	# ---------------------------------------------------------------------------
 

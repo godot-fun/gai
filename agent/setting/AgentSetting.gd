@@ -197,6 +197,24 @@ static func set_auto_compact_ratio(ratio: float) -> void:
 	pass
 
 
+# ------------------------------------------------ Computer use tool ---------------------------------------------------
+
+const COMPUTER_TOOL_ENABLED_KEY := "agent_computer_tool_enabled"
+
+## Desktop control tool (Windows only), off by default so it is only exposed to the model when opted in.
+static func get_computer_tool_enabled() -> bool:
+	return Setting.get_bool(COMPUTER_TOOL_ENABLED_KEY, false)
+
+
+## Announces the switch on [signal AgentEvents.events.computer_tool_changed] so the tool registry
+## re-registers [ComputerTool].
+static func set_computer_tool_enabled(enabled: bool) -> void:
+	Setting.set_bool(COMPUTER_TOOL_ENABLED_KEY, enabled)
+	Setting.save()
+	AgentEvents.events.computer_tool_changed.emit()
+	pass
+
+
 # ----------------------------------------------------------------------------------------------------------------------
 # Notifications
 # ----------------------------------------------------------------------------------------------------------------------

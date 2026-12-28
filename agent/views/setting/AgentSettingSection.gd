@@ -9,6 +9,9 @@ var auto_compact_label: Label
 var auto_compact_toggle_button: CheckButton
 var auto_compact_ratio_label: Label
 var auto_compact_ratio_select: OptionButton
+var computer_tool_row: HBoxContainer
+var computer_tool_label: Label
+var computer_tool_toggle_button: CheckButton
 var external_editor_label: Label
 var external_editor_edit: LineEdit
 var external_editor_dialog: FileDialog
@@ -67,6 +70,16 @@ func set_up(p_ui: AgentSettingWindow, parent: VBoxContainer, window: Window) -> 
 	auto_compact_parts[3].add_child(auto_compact_ratio_select)
 	select_auto_compact_ratio()
 	apply_auto_compact_controls(AgentSetting.get_auto_compact_enabled())
+	# Desktop control exists on Windows only, so other platforms hide the row.
+	var computer_tool_parts := ui.make_setting_row(parent)
+	computer_tool_row = computer_tool_parts[0].get_parent() as HBoxContainer
+	computer_tool_row.visible = OSUtils.is_windows()
+	computer_tool_label = ui.make_label(I18n.t("agent.settings.computer_tool"))
+	computer_tool_label.tooltip_text = I18n.t("agent.settings.computer_tool_help")
+	computer_tool_parts[0].add_child(computer_tool_label)
+	computer_tool_toggle_button = ui.add_check_button(computer_tool_parts[1], "", AgentSetting.get_computer_tool_enabled())
+	computer_tool_toggle_button.tooltip_text = I18n.t("agent.settings.computer_tool_help")
+	computer_tool_toggle_button.toggled.connect(on_computer_tool_toggled)
 	var local_model_parts := ui.make_setting_row(parent, 6)
 	local_model_service_label = ui.make_label(I18n.t("agent.settings.local_model_service"))
 	style_browser_row_label(local_model_service_label)
@@ -150,6 +163,7 @@ func refresh() -> void:
 	ui.refresh_check_button(auto_compact_toggle_button, AgentSetting.get_auto_compact_enabled())
 	select_auto_compact_ratio()
 	apply_auto_compact_controls(AgentSetting.get_auto_compact_enabled())
+	ui.refresh_check_button(computer_tool_toggle_button, AgentSetting.get_computer_tool_enabled())
 	external_editor_edit.text = AgentSetting.get_custom_editor_path()
 	editor_field_typing = false
 	refresh_local_model_service_button()
@@ -196,6 +210,11 @@ func select_auto_compact_ratio() -> void:
 
 func on_auto_compact_ratio_selected(index: int) -> void:
 	AgentSetting.set_auto_compact_ratio(float(auto_compact_ratio_select.get_item_metadata(index)))
+	pass
+
+
+func on_computer_tool_toggled(enabled: bool) -> void:
+	AgentSetting.set_computer_tool_enabled(enabled)
 	pass
 
 
@@ -309,6 +328,9 @@ func apply_locale() -> void:
 	auto_compact_ratio_label.text = I18n.t("agent.settings.auto_compact_ratio")
 	auto_compact_ratio_label.tooltip_text = I18n.t("agent.settings.auto_compact_ratio_help")
 	auto_compact_ratio_select.tooltip_text = I18n.t("agent.settings.auto_compact_ratio_help")
+	computer_tool_label.text = I18n.t("agent.settings.computer_tool")
+	computer_tool_label.tooltip_text = I18n.t("agent.settings.computer_tool_help")
+	computer_tool_toggle_button.tooltip_text = I18n.t("agent.settings.computer_tool_help")
 	external_editor_label.text = I18n.t("agent.settings.external_editor")
 	external_editor_label.tooltip_text = I18n.t("agent.settings.external_editor_help")
 	external_editor_edit.placeholder_text = I18n.t("agent.settings.external_editor_placeholder")
@@ -350,6 +372,8 @@ func apply_theme() -> void:
 	auto_compact_ratio_select.get_popup().add_theme_stylebox_override("panel", StyleBoxHelper.create_style_box_flat(
 		ThemeColor.card_surface, ControlSize.radius_lg, Margin.ma_1, Margin.ma_1,
 		Colors.outline_variant, ControlSize.border_xs))
+	ui.style_field_label(computer_tool_label)
+	CheckButtonStyle.apply(computer_tool_toggle_button)
 	ui.style_field_label(external_editor_label)
 	LineEditStyle.apply(external_editor_edit)
 	FileDialogStyle.apply(external_editor_dialog, I18nHelper.file_dialog_label_texts())

@@ -154,14 +154,16 @@ func inspect_chat_layout() -> String:
 		return "panel stage unavailable"
 	var start := city.stage.size
 	var origin := panel.position + layer.offset
-	if not city.surface.visible or city.surface.position != origin or city.view_size != panel.size:
-		return "chat coordinate conversion"
+	if not city.surface.visible or city.surface.get_rect() != Rect2(Vector2.ZERO, city.size) or city.view_size != city.size:
+		return "waterfront does not cover the full overlay"
 	var inset: Vector4 = city.composite.get_shader_parameter("composer")
+	if not Vector2(inset.x, inset.y).is_equal_approx((origin + composer.position) / city.size):
+		return "input cutout offset"
 	composer.position = Vector2(50, 284)
 	composer.size = Vector2(600, 146)
 	city.update_child_nodes()
 	var expanded: Vector4 = city.composite.get_shader_parameter("composer")
-	if city.stage.size != start or city.view_size != panel.size or inset == expanded:
+	if city.stage.size != start or city.view_size != city.size or inset == expanded:
 		return "input changed the framing"
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
