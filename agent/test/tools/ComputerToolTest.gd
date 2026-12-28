@@ -20,7 +20,7 @@ static func schema_and_validation_test() -> void:
 	var tool := ComputerTool.new()
 	var schema := tool.get_parameters()
 	assert(schema.properties.keys() == ["actions"] and schema.required == ["actions"])
-	assert(AgentToolRegistry.tools.has("computer") == OSUtils.is_windows())
+	assert(AgentToolRegistry.tools.has("computer") == (OSUtils.is_windows() and AgentSetting.get_computer_tool_enabled()))
 	for mouse in ["left", "right", "wheel", "back", "forward"]:
 		var click := JsonUtils.dict_to_object({"action":"click","x":1,"y":0,"mouse":mouse}, ComputerAction) as ComputerAction
 		assert(click != null and click.mouse == mouse and click.validate().is_empty())
@@ -298,7 +298,8 @@ static func session_stop_cancels_running_batch_test() -> void:
 	var started := Time.get_ticks_msec()
 	var result := await tool.async_execute(session, args, runtime.cancel_scope)
 	RuntimeManager.remove_runtime(session.id)
-	assert(Time.get_ticks_msec() - started >= 3 * TimeUtils.MILLIS_PER_SECOND)
+	# Stop ends the wait at once instead of holding the run for its full three seconds.
+	assert(Time.get_ticks_msec() - started < TimeUtils.MILLIS_PER_SECOND)
 	assert(runtime.stop_requested and result.is_error)
 	assert(result.content == "After 1 completed actions: Cancelled")
 	pass

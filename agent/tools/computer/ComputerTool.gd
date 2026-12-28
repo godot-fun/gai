@@ -60,7 +60,8 @@ func async_execute(_session: AgentSession, args: Dictionary[String, Variant], ca
 		var step := actions[i]
 		var result: AgentToolResult
 		if step is ComputerAction.Wait:
-			await ThreadUtils.async_sleep(3 * TimeUtils.MILLIS_PER_SECOND)
+			# Frame by frame, so stopping the run ends the pause at once instead of after 3 seconds.
+			await ThreadUtils.async_sleep_cancel(TimeUtils.MILLIS_PER_SECOND_3, cancel_scope)
 		elif step is ComputerAction.ListWindows:
 			result = AgentToolResult.ok("\n".join(NativeOS.list_windows()))
 		elif step is ComputerAction.ListApps or step is ComputerAction.OpenApp:

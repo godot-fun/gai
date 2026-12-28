@@ -4,6 +4,7 @@ extends Object
 const NANO_PER_SECOND: int = 1_000_000_000
 
 const MILLIS_PER_SECOND: int = 1 * 1000
+const MILLIS_PER_SECOND_3: int = 3 * 1000
 const MILLIS_PER_SECOND_5: int = 5 * 1000
 const MILLIS_PER_SECOND_10: int = 10 * 1000
 const MILLIS_PER_SECOND_30: int = 30 * 1000

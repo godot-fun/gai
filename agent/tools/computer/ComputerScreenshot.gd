@@ -54,7 +54,7 @@ static func async_capture(step: ComputerAction.Screenshot, cancel_scope: CancelS
 		elif window != foreground:
 			if not NativeOS.focus_window(window):
 				return AgentToolResult.error("Cannot focus window. Use list_windows")
-			await ThreadUtils.async_sleep(250)
+			await ThreadUtils.async_sleep_cancel(TimeUtils.MILLIS_PER_SECOND, cancel_scope)
 			foreground = NativeOS.foreground_window()
 		if cancel_scope.cancelled or not window or foreground != window:
 			return AgentToolResult.error("Capture cancelled or focus changed")
