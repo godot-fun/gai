@@ -43,6 +43,9 @@ static func reload_tools() -> void:
 	register(ListDirTool.new())
 	register(UpdateGoalTool.new())
 
+	if OSUtils.is_windows():
+		register(ComputerTool.new())
+
 	# web tools
 	register(WebFetchTool.new())
 	register(WebSearchTool.new())

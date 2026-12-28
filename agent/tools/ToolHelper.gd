@@ -46,6 +46,10 @@ static func is_web_tool(tool_name: String) -> bool:
 	)
 
 
+static func is_computer_tool(tool_name: String) -> bool:
+	return tool_name == ComputerTool.NAME
+
+
 static func get_tool_call_summary(tool_name: String, args: Dictionary[String, Variant]) -> String:
 	var body := ""
 	match tool_name:
@@ -70,6 +74,8 @@ static func get_tool_call_summary(tool_name: String, args: Dictionary[String, Va
 			body = str(args.get(BrowserOpenTool.ARG_URL, ""))
 		BrowserObserveTool.NAME:
 			body = str(args.get(BrowserObserveTool.ARG_MODE, BrowserObserveTool.MODE_ELEMENTS))
+		ComputerTool.NAME:
+			body = computer_action_summary(args.get(ComputerTool.ARG_ACTIONS))
 		BrowserActTool.NAME:
 			body = browser_action_summary(args.get(BrowserActTool.ARG_STEPS))
 		_:
@@ -79,6 +85,20 @@ static func get_tool_call_summary(tool_name: String, args: Dictionary[String, Va
 					body = value
 					break
 	return body
+
+
+## Show positional arguments in schema order, with optional keys last.
+static func computer_action_summary(actions: Variant) -> String:
+	if actions is not Array:
+		return ""
+	var lines := PackedStringArray()
+	for step: Variant in actions:
+		if step is not Dictionary:
+			continue
+		var action := JsonUtils.dict_to_object(step, ComputerAction) as ComputerAction
+		if action != null and action.validate().is_empty():
+			lines.append(str(action).replace("\r", "\\r").replace("\n", "\\n"))
+	return "\n".join(lines)
 
 
 ## Show the first requested action without exposing typed text or file paths.

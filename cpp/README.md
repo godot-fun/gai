@@ -180,6 +180,17 @@ Notes:
 - The native fallback masks new windows with a WinEvent hook while hidden. On show, it skips untitled Firefox helpers and synchronously shows or restores one target before asking Windows for the foreground. Pass `activate = false` for background synchronization.
 - **Linux / macOS:** `paste_clipboard` and the browser window helpers are not implemented and return a no-op.
 
+### Desktop automation (Windows)
+
+Rebuild the debug DLL with the repository SCons command above when changing native bindings.
+
+- Godot captures the full monitor under the pointer. Map preview coordinates through the
+  captured monitor rectangle, including the desktop offset.
+- `send_screen_input(action)` checks focus within a single drag or text input. Pointer positions
+  may be anywhere on the captured monitor. Keyboard input goes to the focused external application.
+  Always call `release_inputs()` on batch exit.
+- Other platforms expose inert methods. The agent only registers `computer` on Windows.
+
 ## Test
 
 From the repository root:

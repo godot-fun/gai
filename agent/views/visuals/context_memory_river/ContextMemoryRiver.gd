@@ -202,7 +202,7 @@ func on_chat_entry_add(_session_id: int, entry: ChatEntry) -> void:
 	# Source events need immediate feedback, but their detailed bodies would make
 	# the intake river noisy. The type label keeps the event recognizable.
 	var label := label_for_type(stream_type as StreamType)
-	if entry.kind in [ChatEntry.KIND_RESULT, ChatEntry.KIND_WEB_RESULT]:
+	if entry.kind in [ChatEntry.KIND_RESULT, ChatEntry.KIND_WEB_RESULT, ChatEntry.KIND_COMPUTER_RESULT]:
 		label = I18n.t("agent.visuals.result")
 	elif stream_type in [StreamType.FILE, StreamType.WEB, StreamType.TOOL]:
 		label = ToolVisualDisplay.localized_name(entry.title, label)
@@ -968,11 +968,11 @@ static func stream_type_for_entry(entry: ChatEntry) -> int:
 	match entry.kind:
 		ChatEntry.KIND_USER:
 			return StreamType.USER
-		ChatEntry.KIND_FILE_TOOL, ChatEntry.KIND_FILE_IMAGE_TOOL, ChatEntry.KIND_EXPLORER_TOOL, ChatEntry.KIND_WEB_TOOL, ChatEntry.KIND_BASH_TOOL, ChatEntry.KIND_TOOL:
+		ChatEntry.KIND_FILE_TOOL, ChatEntry.KIND_FILE_IMAGE_TOOL, ChatEntry.KIND_EXPLORER_TOOL, ChatEntry.KIND_WEB_TOOL, ChatEntry.KIND_BASH_TOOL, ChatEntry.KIND_COMPUTER_TOOL, ChatEntry.KIND_TOOL:
 			return stream_type_for_tool_name(entry.title)
 		ChatEntry.KIND_WEB_RESULT:
 			return StreamType.WEB
-		ChatEntry.KIND_RESULT:
+		ChatEntry.KIND_RESULT, ChatEntry.KIND_COMPUTER_RESULT:
 			return StreamType.TOOL
 		ChatEntry.KIND_GIT_DIFF, ChatEntry.KIND_ASSET_DIFF:
 			return StreamType.FILE

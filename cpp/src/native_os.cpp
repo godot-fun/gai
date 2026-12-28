@@ -250,6 +250,7 @@ void NativeOS::destroy_singleton() {
 		return;
 	}
 #ifdef _WIN32
+	singleton->release_inputs();
 	singleton->stop_browser_window_hook();
 #endif
 	Engine::get_singleton()->unregister_singleton("NativeOS");
@@ -258,6 +259,19 @@ void NativeOS::destroy_singleton() {
 }
 
 void NativeOS::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("list_windows"), &NativeOS::list_windows);
+	ClassDB::bind_method(D_METHOD("foreground_window"), &NativeOS::foreground_window);
+	ClassDB::bind_method(D_METHOD("window_title", "window"), &NativeOS::window_title);
+	ClassDB::bind_method(D_METHOD("focus_window", "window"), &NativeOS::focus_window);
+	ClassDB::bind_method(D_METHOD("window_rect", "window"), &NativeOS::window_rect);
+	ClassDB::bind_method(D_METHOD("mouse_move", "point"), &NativeOS::mouse_move);
+	ClassDB::bind_method(D_METHOD("mouse_click", "point", "mouse", "keys"), &NativeOS::mouse_click);
+	ClassDB::bind_method(D_METHOD("mouse_double_click", "point"), &NativeOS::mouse_double_click);
+	ClassDB::bind_method(D_METHOD("mouse_scroll", "point", "scroll_x", "scroll_y", "keys"), &NativeOS::mouse_scroll);
+	ClassDB::bind_method(D_METHOD("mouse_drag", "point", "keys", "start", "end"), &NativeOS::mouse_drag);
+	ClassDB::bind_method(D_METHOD("keypress", "keys"), &NativeOS::keypress);
+	ClassDB::bind_method(D_METHOD("type_text", "text", "start", "end"), &NativeOS::type_text);
+	ClassDB::bind_method(D_METHOD("release_inputs"), &NativeOS::release_inputs);
 	ClassDB::bind_method(D_METHOD("paste_clipboard"), &NativeOS::paste_clipboard);
 	ClassDB::bind_method(D_METHOD("apply_title_bar_dark_mode", "window_id", "dark_mode"), &NativeOS::apply_title_bar_dark_mode);
 	ClassDB::bind_method(D_METHOD("set_browser_window_visible", "process_id", "visible", "activate"), &NativeOS::set_browser_window_visible, DEFVAL(true));
@@ -321,20 +335,13 @@ bool NativeOS::drag_files(const PackedStringArray &paths) const {
 
 void NativeOS::paste_clipboard() {
 #ifdef _WIN32
-	INPUT inputs[4] = {};
-	inputs[0].type = INPUT_KEYBOARD;
-	inputs[0].ki.wVk = VK_CONTROL;
-	inputs[1].type = INPUT_KEYBOARD;
-	inputs[1].ki.wVk = 'V';
-	inputs[2].type = INPUT_KEYBOARD;
-	inputs[2].ki.wVk = 'V';
-	inputs[2].ki.dwFlags = KEYEVENTF_KEYUP;
-	inputs[3].type = INPUT_KEYBOARD;
-	inputs[3].ki.wVk = VK_CONTROL;
-	inputs[3].ki.dwFlags = KEYEVENTF_KEYUP;
-	const UINT sent = SendInput(4, inputs, sizeof(INPUT));
-	if (sent != 4) {
-		UtilityFunctions::printerr("NativeOS.paste_clipboard: SendInput failed");
+	PackedInt32Array keys;
+	keys.push_back(VK_CONTROL);
+	keys.push_back('V');
+	const String error = keypress(keys);
+	if (!error.is_empty()) {
+		release_inputs();
+		UtilityFunctions::printerr("NativeOS.paste_clipboard: ", error);
 	}
 #else
 	UtilityFunctions::printerr("NativeOS.paste_clipboard: only implemented on Windows");

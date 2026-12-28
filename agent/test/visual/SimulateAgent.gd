@@ -27,6 +27,7 @@ const TOOL_CATALOG: Array[Dictionary] = [
 	{"name": BrowserOpenTool.NAME, "args": {"url": "https://docs.godotengine.org"}},
 	{"name": BrowserObserveTool.NAME, "args": {"mode": BrowserObserveTool.MODE_ELEMENTS}},
 	{"name": BrowserActTool.NAME, "args": {"steps": [{"action": "click", "ref": "e3"}, {"action": "press", "key": "Enter"}]}},
+	{"name": ComputerTool.NAME, "args": {"actions": [{"action": "screenshot"}]}},
 	{"name": MCP_FIXTURE_NAME, "args": {"message": "visual preview"}},
 ]
 

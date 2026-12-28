@@ -42,6 +42,14 @@ static func active_screen() -> int:
 	return screen if screen >= 0 else window_screen()
 
 
+## Full monitor bounds in global coordinates, including the taskbar. Defaults to the pointer screen.
+static func screen_rect(screen: int = -1) -> Rect2i:
+	var target := active_screen() if screen < 0 else screen
+	if target < 0 or target >= DisplayServer.get_screen_count():
+		return Rect2i()
+	return Rect2i(DisplayServer.screen_get_position(target), DisplayServer.screen_get_size(target))
+
+
 ## Usable area of [param screen] — the screen minus docked bars such as the Windows taskbar.
 ## [param screen] below zero means [method active_screen]. Returns an empty rect when there is no such
 ## screen, which is also what a headless run reports, so callers that divide by its size keep their

@@ -15,6 +15,7 @@ static var bubble_types: Dictionary[String, Script] = {
 	ChatEntry.KIND_TOOL: ToolBubble,
 	ChatEntry.KIND_BASH_TOOL: BashToolBubble,
 	ChatEntry.KIND_WEB_TOOL: WebToolBubble,
+	ChatEntry.KIND_COMPUTER_TOOL: ComputerToolBubble,
 	ChatEntry.KIND_FILE_TOOL: FileBubble,
 	ChatEntry.KIND_FILE_IMAGE_TOOL: FileImageBubble,
 	ChatEntry.KIND_EXPLORER_TOOL: ExplorerBubble,
@@ -22,6 +23,7 @@ static var bubble_types: Dictionary[String, Script] = {
 	ChatEntry.KIND_ASSET_DIFF: AssetBubble,
 	ChatEntry.KIND_RESULT: ResultBubble,
 	ChatEntry.KIND_WEB_RESULT: WebResultBubble,
+	ChatEntry.KIND_COMPUTER_RESULT: ComputerResultBubble,
 	ChatEntry.KIND_ERROR: ErrorBubble,
 }
 

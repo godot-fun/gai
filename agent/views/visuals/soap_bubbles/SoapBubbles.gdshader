@@ -199,9 +199,13 @@ float detail_mask(vec2 uv, vec3 source, vec3 low, vec2 pixel) {
 	vec3 a = textureLod(screen_texture, uv + offset, 0.0).rgb;
 	vec3 b = textureLod(screen_texture, uv - offset, 0.0).rgb;
 	vec3 contrast = max(abs(source - low), (abs(a - source) + abs(b - source)) * 0.8);
-	// A corner can lie between both diagonal taps.
-	contrast = max(contrast, 0.65 * fwidth(source));
-	return smoothstep(0.012, 0.105, dot(contrast, vec3(0.28, 0.55, 0.17)));
+	// Also protect the far side of a thin stroke. Use derivatives of the
+	// existing taps so an antialiased corner cannot fall between them.
+	vec3 detail = fwidth(source);
+	vec3 edges = max(max(abs(a - source), abs(b - source)), max(detail, 0.67 * max(fwidth(a), fwidth(b))));
+	vec3 weights = vec3(0.28, 0.55, 0.17);
+	float ink = smoothstep(0.010, 0.033, dot(edges, weights));
+	return max(ink, 0.98 * smoothstep(0.012, 0.105, dot(max(contrast, 0.65 * detail), weights)));
 }
 
 // Normal-based projection folds the scene back at the rim. Use only coarse
@@ -330,7 +334,11 @@ void fragment() {
 		wave.z += 0.48 * max(ridge.x * intact.x, ridge.y * rear_only);
 		coverage *= 1.0 - smoothstep(0.89, 0.987, state.z);
 	}
-	if (coverage <= 0.0) {
+	// Evaluate screen derivatives on both sides of the rim before discarding.
+	vec3 seen = textureLod(screen_texture, SCREEN_UV, 0.0).rgb;
+	vec3 low = textureLod(screen_texture, SCREEN_UV, 2.6).rgb;
+	float ink = detail_mask(SCREEN_UV, seen, low, SCREEN_PIXEL_SIZE);
+	if (coverage <= 0.0 || ink >= 1.0) {
 		discard;
 	}
 
@@ -355,13 +363,9 @@ void fragment() {
 	// A common light source shifts with screen position as bubbles drift.
 	vec2 glint_pos = normal.xy + lights.xy + (SCREEN_UV - 0.5) * vec2(0.22, 0.14);
 	float shine = reflections(glint_pos, length(glint_pos), edge);
-	// Keep the original pixel under the film. Suppress highlights over glyphs and fine strokes.
-	vec3 seen = textureLod(screen_texture, SCREEN_UV, 0.0).rgb;
-	vec3 low = textureLod(screen_texture, SCREEN_UV, 2.6).rgb;
-	float ink = detail_mask(SCREEN_UV, seen, low, SCREEN_PIXEL_SIZE);
 	vec3 environment = environment_light(SCREEN_UV, SCREEN_PIXEL_SIZE, local, normal.xy, normal.z, px);
 	// Let a rear film show through the clear centre, without blurring the UI.
-	coverage *= (1.0 - 0.98 * ink) * (0.92 - 0.48 * softness);
+	coverage *= (1.0 - ink) * (0.92 - 0.48 * softness);
 	coverage *= 0.48 + 0.52 * smoothstep(0.25, 0.74, r);
 	vec3 result;
 	if (light_mode) {

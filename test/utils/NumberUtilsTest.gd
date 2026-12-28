@@ -1,3 +1,20 @@
+func is_number_test() -> void:
+	assert(NumberUtils.is_number(1))
+	assert(NumberUtils.is_number(1.5))
+	for value: Variant in [true, "1", null, [], {}]:
+		assert(not NumberUtils.is_number(value))
+		assert(not NumberUtils.is_int32(value))
+	pass
+
+
+func is_int32_test() -> void:
+	for value: Variant in [0, -1.0, NumberUtils.INT32_MIN, NumberUtils.INT32_MAX, 2147483647.0]:
+		assert(NumberUtils.is_int32(value))
+	for value: Variant in [1.5, -0.5, NumberUtils.INT32_MIN - 1, NumberUtils.INT32_MAX + 1, INF, -INF, NAN]:
+		assert(not NumberUtils.is_int32(value))
+	pass
+
+
 func parse_bool_test() -> void:
 	assert(NumberUtils.parse_bool(true))
 	assert(NumberUtils.parse_bool(1))

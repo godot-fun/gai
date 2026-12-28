@@ -1,13 +1,6 @@
 extends RefCounted
 
 
-static func bash_tools_are_bash_tools_test() -> void:
-	assert(ToolHelper.is_bash_tool(BashTool.NAME))
-	assert(ToolHelper.is_bash_tool(BashProcessTool.NAME))
-	assert(not ToolHelper.is_bash_tool(ReadTool.NAME))
-	pass
-
-
 static func empty_proxy_exports_nothing_test() -> void:
 	assert(BashProcessManager.build_proxy_exports(StringUtils.EMPTY) == StringUtils.EMPTY)
 	assert(BashProcessManager.build_proxy_exports("   ") == StringUtils.EMPTY)

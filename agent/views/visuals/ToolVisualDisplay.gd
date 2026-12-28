@@ -33,7 +33,7 @@ const TOOL_PREFIX := "agent.visuals.tools."
 const BUILT_INS := [
 	ReadTool.NAME, WriteTool.NAME, EditTool.NAME, DeleteTool.NAME, ReadImageTool.NAME,
 	ListDirTool.NAME, GlobTool.NAME, GrepTool.NAME, BashTool.NAME, BashProcessTool.NAME,
-	WebSearchTool.NAME, WebFetchTool.NAME, BrowserOpenTool.NAME, BrowserObserveTool.NAME, BrowserActTool.NAME,
+	WebSearchTool.NAME, WebFetchTool.NAME, BrowserOpenTool.NAME, BrowserObserveTool.NAME, BrowserActTool.NAME, ComputerTool.NAME,
 ]
 
 
@@ -106,6 +106,8 @@ static func glyph(tool_name: String) -> String:
 			return "BV"
 		BrowserActTool.NAME:
 			return "BA"
+		ComputerTool.NAME:
+			return "PC"
 		ReadImageTool.NAME:
 			return "IM"
 		DeleteTool.NAME:
@@ -137,6 +139,8 @@ static func glyph_emoji(tool_name: String) -> String:
 			return "👁️"
 		BrowserActTool.NAME:
 			return "🖱️"
+		ComputerTool.NAME:
+			return "🖥️"
 		ReadTool.NAME:
 			return "📚"
 		WriteTool.NAME:

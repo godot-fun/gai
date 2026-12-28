@@ -14,11 +14,19 @@ func bubble_limit_follows_marketed_ram_test() -> void:
 	pass
 
 
-func user_and_agent_entries_stay_test() -> void:
-	assert(not ChatListTrim.TRIMMABLE_KINDS.has(ChatEntry.KIND_USER))
-	assert(not ChatListTrim.TRIMMABLE_KINDS.has(ChatEntry.KIND_AGENT))
-	assert(ChatListTrim.TRIMMABLE_KINDS.has(ChatEntry.KIND_THINKING))
-	assert(ChatListTrim.TRIMMABLE_KINDS.has(ChatEntry.KIND_TOOL))
+func important_entries_stay_test() -> void:
+	for kind: String in [ChatEntry.KIND_USER, ChatEntry.KIND_AGENT, ChatEntry.KIND_GIT_DIFF]:
+		assert(ChatListTrim.should_keep(kind), kind)
+	pass
+
+
+func other_entries_are_trimmable_by_default_test() -> void:
+	for kind: String in [
+		ChatEntry.KIND_ERROR, ChatEntry.KIND_ASSET_DIFF, ChatEntry.KIND_SYSTEM, ChatEntry.KIND_SKILL,
+		ChatEntry.KIND_MEMORY, ChatEntry.KIND_AGENT_PROMPT, ChatEntry.KIND_COMPACTION,
+		ChatEntry.KIND_THINKING, ChatEntry.KIND_TOOL, ChatEntry.KIND_COMPUTER_RESULT, "future_tool",
+	]:
+		assert(not ChatListTrim.should_keep(kind), kind)
 	pass
 
 

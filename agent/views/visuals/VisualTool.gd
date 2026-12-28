@@ -7,6 +7,8 @@ extends RefCounted
 
 static func icon_path(tool_name: String) -> String:
 	match tool_name:
+		ComputerTool.NAME:
+			return Icons.MDI_COMPUTER
 		ReadTool.NAME:
 			return Icons.MDI_FILE_OPEN
 		EditTool.NAME:

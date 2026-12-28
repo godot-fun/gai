@@ -219,16 +219,16 @@ static func on_tool_execution_start(session_id: int, _tool_call_id: String, tool
 	if ToolHelper.is_file_tool(tool_name):
 		return
 	var session := AgentSessionStore.load_session(session_id)
+	var kind := ChatEntry.KIND_TOOL
 	if ToolHelper.is_bash_tool(tool_name):
-		AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_BASH_TOOL, tool_name, ToolHelper.get_tool_call_summary(tool_name, args))
-		return
-	if ToolHelper.is_explorer_tool(tool_name):
-		AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_EXPLORER_TOOL, tool_name, ToolHelper.get_tool_call_summary(tool_name, args))
-		return
-	if ToolHelper.is_web_tool(tool_name):
-		AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_WEB_TOOL, tool_name, ToolHelper.get_tool_call_summary(tool_name, args))
-		return
-	AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_TOOL, tool_name, ToolHelper.get_tool_call_summary(tool_name, args))
+		kind = ChatEntry.KIND_BASH_TOOL
+	elif ToolHelper.is_explorer_tool(tool_name):
+		kind = ChatEntry.KIND_EXPLORER_TOOL
+	elif ToolHelper.is_web_tool(tool_name):
+		kind = ChatEntry.KIND_WEB_TOOL
+	elif ToolHelper.is_computer_tool(tool_name):
+		kind = ChatEntry.KIND_COMPUTER_TOOL
+	AgentSessionManager.add_chat_entry(session, kind, tool_name, ToolHelper.get_tool_call_summary(tool_name, args))
 	pass
 
 
@@ -243,7 +243,11 @@ static func on_tool_execution_end(session_id: int, _tool_call_id: String, tool_n
 		return
 	var title: String = agent_tool_result.details.get(ChatEntry.DETAIL_TITLE, "")
 	var body: String = agent_tool_result.details.get(ChatEntry.DETAIL_BODY, "")
-	var kind := ChatEntry.KIND_WEB_RESULT if ToolHelper.is_web_tool(tool_name) else ChatEntry.KIND_RESULT
+	var kind := ChatEntry.KIND_RESULT
+	if ToolHelper.is_web_tool(tool_name):
+		kind = ChatEntry.KIND_WEB_RESULT
+	elif ToolHelper.is_computer_tool(tool_name):
+		kind = ChatEntry.KIND_COMPUTER_RESULT
 	AgentSessionManager.add_chat_entry(session, kind, title, body, agent_tool_result.details)
 	pass
 

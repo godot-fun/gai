@@ -1,6 +1,8 @@
 class_name UserChatMessage
 extends ChatMessage
 
+const IMAGE_MAX_EDGE := 1920
+
 var parts: Array[ChatUserPart] = []
 
 
@@ -74,7 +76,7 @@ static func async_from_image_path(caption: String, image_path: String) -> UserCh
 ## Only touches thread-safe Godot APIs, so [method async_from_image_path] may run it on the worker pool.
 ## When the encoded image exceeds [param max_image_bytes], the longest edge is reduced and the image is
 ## encoded again until it fits or reaches the minimum edge size.
-static func encode_image_path_to_data_url(image_path: String, max_image_bytes: int = 8 * 1024 * 1024) -> String:
+static func encode_image_path_to_data_url(image_path: String, max_image_bytes: int = 8 * FileUtils.BYTES_PER_MB) -> String:
 	if max_image_bytes <= 0:
 		return StringUtils.EMPTY
 	var image_bytes := FileUtils.read_file_to_byte_array(image_path)
@@ -90,17 +92,15 @@ static func encode_image_path_to_data_url(image_path: String, max_image_bytes: i
 	if image_format.is_empty():
 		image_format = decoded_image.format
 	var mime_subtype := ImageHelper.png if image_format == ImageHelper.png or image_format == ImageHelper.svg else ImageHelper.webp if image_format == ImageHelper.webp else ImageHelper.jpeg
-	var initial_edge := 1300
 	var source_edge := maxi(decoded_image.image.get_width(), decoded_image.image.get_height())
-	var current_edge := mini(initial_edge, source_edge)
+	var current_edge := mini(IMAGE_MAX_EDGE, source_edge)
 	var original_bytes := image_bytes.size()
 	var can_reuse_original := image_format == ImageHelper.jpg or image_format == ImageHelper.png or image_format == ImageHelper.webp
-	if can_reuse_original and source_edge <= initial_edge and original_bytes <= max_image_bytes:
+	if can_reuse_original and source_edge <= IMAGE_MAX_EDGE and original_bytes <= max_image_bytes:
 		return StringUtils.format("data:image/{};base64,{}", mime_subtype, Marshalls.raw_to_base64(image_bytes))
 	for attempt in 8:
 		var candidate := decoded_image.image.duplicate() as Image
-		ImageHelper.resize_image_to_max_size(candidate, Vector2i(current_edge, current_edge))
-		var encoded_bytes := encode_image_candidate(candidate, image_format)
+		var encoded_bytes := resize_and_encode_image(candidate, image_format, current_edge)
 		if not encoded_bytes.is_empty() and encoded_bytes.size() <= max_image_bytes:
 			Log.info("UserChatMessage image encoded path:[{}] original_bytes:[{}] encoded_bytes:[{}] edge:[{}] attempts:[{}]", image_path, original_bytes, encoded_bytes.size(), current_edge, attempt + 1)
 			return StringUtils.format("data:image/{};base64,{}", mime_subtype, Marshalls.raw_to_base64(encoded_bytes))
@@ -114,9 +114,11 @@ static func encode_image_path_to_data_url(image_path: String, max_image_bytes: i
 	return StringUtils.EMPTY
 
 
-static func encode_image_candidate(image: Image, image_format: String) -> PackedByteArray:
+## Resize in place so callers can use the encoded image dimensions for coordinates.
+static func resize_and_encode_image(image: Image, image_format: String, max_edge: int = IMAGE_MAX_EDGE) -> PackedByteArray:
 	if image == null or image.is_empty():
 		return PackedByteArray()
+	ImageHelper.resize_image_to_max_size(image, Vector2i(max_edge, max_edge))
 	if image_format == ImageHelper.png or image_format == ImageHelper.svg:
 		return image.save_png_to_buffer()
 	if image_format == ImageHelper.webp:

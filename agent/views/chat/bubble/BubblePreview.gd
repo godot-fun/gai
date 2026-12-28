@@ -1,9 +1,10 @@
 class_name BubblePreview
 extends Object
 
-## Formats plain-text previews without Markdown or RichText rendering.
+## Builds plain-text previews and screenshot thumbnails for chat bubbles.
 ## The receiving TextEdit owns selection, copying, and its preview window height.
 
+const SCREENSHOT_MAX_EDGE := 1024
 const PREVIEW_LINES := 3
 ## Only bounds the work on a huge single line; it must stay far above what [constant PREVIEW_LINES]
 ## wrapped rows hold, so it never takes part in the window height.
@@ -96,3 +97,38 @@ static func more_lines_text(extra_lines: int) -> String:
 		return StringUtils.EMPTY
 	var line_key := "agent.chat.more_line" if extra_lines == 1 else "agent.chat.more_lines"
 	return StringUtils.format(I18n.t(line_key), extra_lines)
+
+
+## Downscale before creating the texture so each bubble keeps only a thumbnail in memory.
+## The full cached screenshot is loaded on demand when clicked.
+static func async_add_scaled_screenshot(parent: VBoxContainer, entry: ChatEntry) -> void:
+	var screenshot_path: String = entry.details.get(ChatEntry.DETAIL_SCREENSHOT_PATH, "")
+	if StringUtils.is_blank(screenshot_path) or not FileAccess.file_exists(screenshot_path):
+		return
+	var thumbnail := await ExecutorHelper.async_execute_pooled(func() -> Image:
+		var image := Image.load_from_file(screenshot_path)
+		ImageHelper.resize_image_to_max_size(image, Vector2i(SCREENSHOT_MAX_EDGE, SCREENSHOT_MAX_EDGE))
+		return image
+	) as Image
+	if thumbnail == null or thumbnail.is_empty():
+		Log.error("failed to load screenshot path:[{}]", screenshot_path)
+		return
+	if not is_instance_valid(parent):
+		return
+	var preview := TextureRect.new()
+	preview.texture = ImageTexture.create_from_image(thumbnail)
+	preview.custom_minimum_size = thumbnail.get_size()
+	preview.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	preview.tooltip_text = screenshot_path
+	preview.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	preview.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			if FileAccess.file_exists(screenshot_path):
+				ImagePreviewWindow.show_window(screenshot_path)
+			else:
+				ImagePreviewWindow.show_image(preview.texture, screenshot_path.get_file())
+	)
+	parent.add_child(preview)
+	pass

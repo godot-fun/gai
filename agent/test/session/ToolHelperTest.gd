@@ -3,6 +3,13 @@ extends RefCounted
 ## Unit coverage for tool categories used by chat-bubble dispatch.
 
 
+static func bash_tools_are_bash_tools_test() -> void:
+	assert(ToolHelper.is_bash_tool(BashTool.NAME))
+	assert(ToolHelper.is_bash_tool(BashProcessTool.NAME))
+	assert(not ToolHelper.is_bash_tool(ReadTool.NAME))
+	pass
+
+
 static func explorer_tool_classification_test() -> void:
 	assert(ToolHelper.is_explorer_tool(GlobTool.NAME))
 	assert(ToolHelper.is_explorer_tool(GrepTool.NAME))
@@ -46,4 +53,32 @@ static func workspace_cd_prefix_is_hidden_in_summary_test() -> void:
 	assert(ToolHelper.get_tool_call_summary(BashTool.NAME, plain) == "git status --porcelain")
 	var no_separator: Dictionary[String, Variant] = {BashTool.ARG_COMMAND: "cd /tmp"}
 	assert(ToolHelper.get_tool_call_summary(BashTool.NAME, no_separator) == "cd /tmp")
+	pass
+
+
+static func computer_summary_test() -> void:
+	var args: Dictionary[String, Variant] = {"actions":[{"action":"screenshot"}]}
+	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "screenshot")
+	args.actions = [
+		{"action":"click","x":1,"y":2,"mouse":"left"}, {"action":"type","text":"hello\nworld"},
+		{"action":"click","x":3,"y":4,"mouse":"left"}, {"action":"screenshot"}
+	]
+	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "click(1, 2)\ntype(hello\\nworld)\nclick(3, 4)\nscreenshot")
+	args.actions = [{"action":"keypress","keys":["CTRL","L"]}]
+	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "keypress(CTRL, L)")
+	args.actions = [{"action":"drag","x":1,"y":2,"to_x":3,"to_y":4,"keys":["SHIFT"]}]
+	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "drag(1, 2 → 3, 4, SHIFT)")
+	args.actions = [
+		{"action":"click","keys":["CTRL"],"mouse":"right","y":2,"x":1},
+		{"action":"scroll","keys":["ALT"],"scroll_y":-4,"scroll_x":3,"y":2,"x":1},
+		{"action":"move","y":6,"x":5}, {"action":"double_click","y":8,"x":7}
+	]
+	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "click(1, 2, right, CTRL)\nscroll(1, 2, 3, -4, ALT)\nmove(5, 6)\ndouble_click(7, 8)")
+	args.actions = [null, {}, {"action":"unknown"}, {"action":"wait"}]
+	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "wait")
+	args.actions = [{"action":"click","y":2}, {"action":"unknown"}, {"action":"wait"}]
+	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "wait")
+	assert(ToolHelper.is_computer_tool(ComputerTool.NAME))
+	assert(not ToolHelper.is_computer_tool(BrowserActTool.NAME))
+	assert(not ToolHelper.is_web_tool(ComputerTool.NAME))
 	pass

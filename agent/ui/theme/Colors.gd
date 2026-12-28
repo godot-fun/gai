@@ -143,6 +143,7 @@ const DARK_ERROR := Color(0.85, 0.30, 0.30)
 const DARK_PURPLE := Color(0.72, 0.58, 0.88)
 ## Teal is the brand hue of #009688 lifted to a dark-surface foreground, paired with [constant DARK_TEAL_SURFACE].
 const DARK_TEAL := Color(0.302, 0.784, 0.737) # #4DC8BC
+const DARK_SAGE := Color(0.761, 0.835, 0.659) # #C2D5A8
 
 const LIGHT_INFO := Color(0.15, 0.39, 0.92)
 const LIGHT_SUCCESS := Color(0.05, 0.50, 0.20)
@@ -151,6 +152,7 @@ const LIGHT_ERROR := Color(0.86, 0.15, 0.15)
 const LIGHT_PURPLE := Color(0.49, 0.23, 0.93)
 ## The same #009688 family, darkened until it reads on the pale [constant LIGHT_TEAL_SURFACE] card.
 const LIGHT_TEAL := Color(0.0, 0.412, 0.361) # #00695C
+const LIGHT_SAGE := Color(0.267, 0.361, 0.176) # #445C2D
 
 ## Active semantic foreground colors. Use these for text, icons and status marks.
 static var info: Color = DARK_INFO
@@ -159,6 +161,7 @@ static var warning: Color = DARK_WARNING
 static var error: Color = DARK_ERROR
 static var purple: Color = DARK_PURPLE
 static var teal: Color = DARK_TEAL
+static var sage: Color = DARK_SAGE
 
 
 # =============================================================================
@@ -177,6 +180,7 @@ const DARK_PURPLE_SURFACE := Color(0.19, 0.18, 0.30)
 ## sits between the green [constant DARK_SUCCESS_SURFACE] and the blue info surface, so a generic
 ## tool card reads as its own category next to both of them.
 const DARK_TEAL_SURFACE := Color(0.087, 0.230, 0.217) # #163B37
+const DARK_SAGE_SURFACE := Color(0.169, 0.200, 0.153) # #2B3327
 
 const LIGHT_INFO_SURFACE := Color(0.93, 0.98, 1.00)
 const LIGHT_SUCCESS_SURFACE := Color(0.94, 0.99, 0.96)
@@ -188,6 +192,7 @@ const LIGHT_PURPLE_SURFACE := Color(0.96, 0.95, 1.00)
 ## The pale step of the same #009688 hue; it keeps enough chroma to stay clear of the white agent
 ## surface and the accent-tinted user card, which the old near-white tint could not.
 const LIGHT_TEAL_SURFACE := Color(0.851, 0.990, 0.977) # #D9FCF9
+const LIGHT_SAGE_SURFACE := Color(0.929, 0.953, 0.894) # #EDF3E4
 
 ## Low-emphasis semantic fills paired with their matching foreground colors above.
 static var info_surface: Color = DARK_INFO_SURFACE
@@ -198,6 +203,7 @@ static var blue_grey_surface: Color = DARK_BLUE_GREY_SURFACE
 static var grey_surface: Color = DARK_GREY_SURFACE
 static var purple_surface: Color = DARK_PURPLE_SURFACE
 static var teal_surface: Color = DARK_TEAL_SURFACE
+static var sage_surface: Color = DARK_SAGE_SURFACE
 
 
 # =============================================================================
@@ -231,6 +237,7 @@ static func refresh() -> void:
 	error = DARK_ERROR if dark else LIGHT_ERROR
 	purple = DARK_PURPLE if dark else LIGHT_PURPLE
 	teal = DARK_TEAL if dark else LIGHT_TEAL
+	sage = DARK_SAGE if dark else LIGHT_SAGE
 	info_surface = DARK_INFO_SURFACE if dark else LIGHT_INFO_SURFACE
 	success_surface = DARK_SUCCESS_SURFACE if dark else LIGHT_SUCCESS_SURFACE
 	warning_surface = DARK_WARNING_SURFACE if dark else LIGHT_WARNING_SURFACE
@@ -239,4 +246,5 @@ static func refresh() -> void:
 	grey_surface = DARK_GREY_SURFACE if dark else LIGHT_GREY_SURFACE
 	purple_surface = DARK_PURPLE_SURFACE if dark else LIGHT_PURPLE_SURFACE
 	teal_surface = DARK_TEAL_SURFACE if dark else LIGHT_TEAL_SURFACE
+	sage_surface = DARK_SAGE_SURFACE if dark else LIGHT_SAGE_SURFACE
 	pass

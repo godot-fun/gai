@@ -109,8 +109,8 @@ func _init(name: String, args: Dictionary[String, Variant]) -> void:
 				subject = "Markdown"
 			elif not mode.is_empty():
 				subject_key = PREFIX + mode
-		BrowserActTool.NAME:
-			var steps: Variant = args.get(BrowserActTool.ARG_STEPS)
+		BrowserActTool.NAME, ComputerTool.NAME:
+			var steps: Variant = args.get(ComputerTool.ARG_ACTIONS if ToolHelper.is_computer_tool(name) else BrowserActTool.ARG_STEPS)
 			if steps is Array and not steps.is_empty():
 				quantity = steps.size()
 				subject_key = PREFIX + "steps"

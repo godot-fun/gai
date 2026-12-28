@@ -26,6 +26,20 @@ func ScreenUtils_window_is_focused_test() -> void:
 	pass
 
 
+func ScreenUtils_screen_rect_test() -> void:
+	var count := DisplayServer.get_screen_count()
+	assert(ScreenUtils.screen_rect(count) == Rect2i())
+	if count == 0:
+		assert(ScreenUtils.screen_rect() == Rect2i())
+		return
+	for screen in count:
+		var rect := ScreenUtils.screen_rect(screen)
+		assert(rect.position == DisplayServer.screen_get_position(screen))
+		assert(rect.size == DisplayServer.screen_get_size(screen))
+	assert(ScreenUtils.screen_rect() == ScreenUtils.screen_rect(ScreenUtils.active_screen()))
+	pass
+
+
 ## The usable rect is the display server's own, for an explicit screen and for the active one.
 func ScreenUtils_usable_rect_test() -> void:
 	if DisplayServer.get_screen_count() == 0:

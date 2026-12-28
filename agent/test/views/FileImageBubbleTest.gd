@@ -7,6 +7,67 @@ const TEST_SESSION_ID := 987654321
 const IMAGE_DIR := "user://file_image_bubble_test"
 
 
+static func computer_screenshot_bubbles_test() -> void:
+	clear_images()
+	var host := add_host() as VBoxContainer
+	var path := write_image("computer.jpg", Vector2i(1920, 1080))
+	var session := AgentSession.new(TEST_SESSION_ID)
+	AgentSessionStore.sessions.put(session.id, session)
+	var result := AgentToolResult.ok("preview")
+	result.details[ChatEntry.DETAIL_SCREENSHOT_PATH] = path
+	RuntimeManager.on_tool_execution_start(session.id, "call", ComputerTool.NAME, {"actions":[{"action":"keypress","keys":["CTRL","S"]},{"action":"screenshot"}]})
+	RuntimeManager.on_tool_execution_end(session.id, "call", ComputerTool.NAME, result)
+	AgentSessionStore.sessions.remove(session.id)
+	assert(session.chat_entries.size() == 2)
+	var call := ChatBubbleFactory.append(host, session.id, session.chat_entries[0]) as ComputerToolBubble
+	assert(call != null and call.panel_color() == Colors.sage_surface)
+	assert(call.body.get_parent() is HBoxContainer)
+	assert(call.body.text == "keypress(CTRL, S) → screenshot")
+	assert(call.body.tooltip_text == session.chat_entries[0].body)
+	call.refresh(ChatEntry.new(ChatEntry.KIND_COMPUTER_TOOL, ComputerTool.NAME, "wait"))
+	assert(call.body.text == "wait")
+	var bubble := ChatBubbleFactory.append(host, session.id, session.chat_entries[1])
+	assert(bubble is ComputerResultBubble and not bubble is ResultBubble)
+	var computer := bubble as ComputerResultBubble
+	assert(computer.body.text == "preview")
+	session.chat_entries[1].body = "updated"
+	computer.refresh(session.chat_entries[1])
+	assert(computer.body.text == "updated")
+	for _step in 300:
+		if not bubble.find_children("*", "TextureRect", true, false).is_empty():
+			break
+		await host.get_tree().process_frame
+	var textures := bubble.find_children("*", "TextureRect", true, false)
+	assert(textures.size() == 1)
+	var thumbnail := textures[0] as TextureRect
+	assert(thumbnail.texture.get_size() == Vector2(1024, 576))
+	assert(Image.load_from_file(path).get_size() == Vector2i(1920, 1080))
+	assert(host.get_child_count() == 2)
+	var browser := ChatEntry.new(ChatEntry.KIND_WEB_RESULT, BrowserActTool.NAME, "page")
+	assert(ChatBubbleFactory.append(host, TEST_SESSION_ID, browser) is WebResultBubble)
+	var ordinary := ChatEntry.new(ChatEntry.KIND_RESULT, ComputerTool.NAME, "done")
+	assert(ChatBubbleFactory.append(host, TEST_SESSION_ID, ordinary).get_script() == ResultBubble)
+	var text := ChatEntry.new(ChatEntry.KIND_COMPUTER_RESULT, ChatEntry.TITLE_RESULT, "done")
+	assert(ChatBubbleFactory.append(host, TEST_SESSION_ID, text) is ComputerResultBubble)
+	teardown(host)
+	pass
+
+
+static func web_screenshot_thumbnail_test() -> void:
+	clear_images()
+	var host := add_host() as VBoxContainer
+	for size in [Vector2i(80, 64), Vector2i(600, 2400)]:
+		var path := write_image("web_%d.png" % size.x, size)
+		var details := AgentToolResult.ui_web_details("page", "preview", path)
+		var entry := ChatEntry.new(ChatEntry.KIND_WEB_RESULT, "page", "preview", details)
+		await BubblePreview.async_add_scaled_screenshot(host, entry)
+	assert(host.get_child_count() == 2)
+	assert((host.get_child(0) as TextureRect).texture.get_size() == Vector2(80, 64))
+	assert((host.get_child(1) as TextureRect).texture.get_size() == Vector2(256, 1024))
+	teardown(host)
+	pass
+
+
 static func single_image_keeps_full_preview_test() -> void:
 	clear_images()
 	var host := add_host()
@@ -332,7 +393,10 @@ static func write_image(file_name: String, image_size: Vector2i) -> String:
 	var image_path := image_dir.path_join(file_name)
 	var image := Image.create_empty(image_size.x, image_size.y, false, Image.FORMAT_RGBA8)
 	image.fill(Color.ORANGE)
-	assert(image.save_png(image_path) == OK)
+	if file_name.ends_with(".jpg"):
+		assert(not ComputerScreenshot.save_preview(image, image_path).is_empty())
+	else:
+		assert(image.save_png(image_path) == OK)
 	return image_path
 
 

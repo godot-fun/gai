@@ -32,3 +32,22 @@ func browser_focus_ignores_unrelated_windows_test() -> void:
 	assert(not NativeOS.restore_browser_window(pid))
 	assert(NativeOS.set_browser_window_visible(pid, true) == 0)
 	pass
+
+
+static func computer_invalid_target_test() -> void:
+	var point := Vector2i(2147483647, 0)
+	var keys := PackedInt32Array()
+	assert(not NativeOS.mouse_move(point).is_empty())
+	assert(not NativeOS.mouse_click(point, "left", keys).is_empty())
+	assert(not NativeOS.mouse_double_click(point).is_empty())
+	assert(not NativeOS.mouse_scroll(point, 0, 1, keys).is_empty())
+	assert(not NativeOS.mouse_drag(point, keys, true, false).is_empty())
+	assert(not NativeOS.keypress(keys).is_empty())
+	assert(not NativeOS.type_text("", true, true).is_empty())
+	pass
+
+static func computer_windows_test() -> void:
+	assert(NativeOS.list_windows() is PackedStringArray)
+	assert(not NativeOS.focus_window(0))
+	assert(NativeOS.window_rect(0) == Rect2i())
+	pass

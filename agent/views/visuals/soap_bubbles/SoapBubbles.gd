@@ -21,7 +21,18 @@ extends VisualEffect
 ## some of the stroke, and nearby films recoil as the tear reaches them.
 ## A few incoming drops can wet an intact neighbour and sink into its rim.
 ## A close pass excites a small capillary wave without moving the centre.
+## An occasional seed and falling petals share the passing air and pointer wake.
+## The seed follows the air around a nearby film. The tips trace its
+## curve and spring free. A grazing petal rolls along the rim and excites
+## only the small surface waves.
+## A tear sends a brief puff to nearby drifters. A turning petal pushes
+## air ahead and briefly carries the canopy in its wake.
+## The lighter tips bend first, then the suspended seed swings back.
+## Uneven flow across a wake banks the petal and shifts the timing of its roll.
+## Air above a rising cap lifts a petal. Its edge can part a few passing
+## fibres, which spring back independently of the canopy's overall lean.
 
+const Breeze = preload("res://agent/views/visuals/soap_bubbles/Breeze.gd")
 const BUBBLE_SHADER: Shader = preload("res://agent/views/visuals/soap_bubbles/SoapBubbles.gdshader")
 const DROP_SHADER: Shader = preload("res://agent/views/visuals/soap_bubbles/Droplet.gdshader")
 enum Depth { FAR, MIDDLE, NEAR }
@@ -45,6 +56,10 @@ const MIN_WAVE_STRENGTH := 0.005
 const WAKE_DECAY := 4.8
 const TRAIL_LENGTH := 3.2 # Behind the surface, in source radii.
 const MAX_DRAFT := 0.034 # Viewport heights per second.
+const SEED_AIR_REACH := 1.56 # In film radii, plus the canopy.
+const PETAL_AIR_REACH := 2.10 # In film radii, plus the petal.
+const MAX_UPDRAFT := 0.074 # Combined lift from nearby caps, in viewport heights per second.
+const PETAL_GIVE := 0.40 # Logical pixels of give at the rim.
 const MAX_AIR_SPIN := 0.16 # Radians per second from wake shear alone.
 const DRAFT_RESPONSE := 3.4
 const RETURN_SPEED := 0.31 # Film radii per second at maximum tension gradient.
@@ -434,6 +449,10 @@ class Bubble extends RefCounted:
 	func travel_velocity() -> Vector2:
 		return velocity + wake + draft
 
+	func can_brush(height: float) -> bool:
+		return (depth == Depth.NEAR and radius * height > 16.0 and not entering and key.is_empty()
+				and pop < 0.0 and pop_delay < 0.0 and fusion == null)
+
 	## Signed clearances in radii, ordered left, right, top, bottom.
 	func wall_gaps(aspect: float) -> Vector4:
 		var distances := Vector4(position.x, aspect - position.x, position.y, 1.0 - position.y)
@@ -677,11 +696,17 @@ class Bubble extends RefCounted:
 		if fusion != null or pop >= 0.0 or normal.is_zero_approx():
 			return
 		surfactant = (surfactant + normal * (0.42 * strength)).limit_length(1.0)
+		ripple(normal, strength)
+		pass
+
+	## A light brush can excite orders 3..6 without changing the pointer
+	## ellipse, the liquid distribution or the motion of the bubble.
+	func ripple(normal: Vector2, strength: float) -> void:
 		if not waves_active and strength < MIN_WAVE_STRENGTH:
 			return
 		# Project the impulse into the same angular basis as the shader.
 		var turn := Transform2D(normal, Vector2(-normal.y, normal.x), Vector2.ZERO)
-		var third := turn * axis
+		var third := turn * (turn * normal)
 		var fourth := turn * third
 		var fifth := turn * fourth
 		var sixth := turn * fifth
@@ -915,6 +940,7 @@ class SprayContact extends RefCounted:
 		return Vector4(center.x, center.y, radius * (1.0 - fade * 0.65), opacity * (1.0 - fade))
 
 
+var breeze := Breeze.new()
 var films: Node2D
 var film := ShaderMaterial.new()
 var states := PackedVector4Array()
@@ -984,6 +1010,7 @@ func _ready() -> void:
 	bead.material = bead_material
 	bead.draw.connect(draw_bead)
 	spray.add_child(bead)
+	breeze.mount(self)
 	update_theme_presentation()
 	pass
 
@@ -1012,6 +1039,7 @@ func on_agent_start(_session_id: int) -> void:
 	bubbles.clear()
 	drip = null
 	previous_aspect = current_aspect()
+	breeze.start(rng.state, previous_aspect)
 	spawning = true
 	turbulence_floor = RUN_TURBULENCE
 	turbulence = RUN_TURBULENCE
@@ -1031,6 +1059,7 @@ func on_agent_start(_session_id: int) -> void:
 
 func on_agent_end(_session_id: int, error_message: String) -> void:
 	spawning = false
+	breeze.stop()
 	spawn_budget = 0.0
 	turbulence_floor = 0.0
 	var tint := 1.0 if StringUtils.is_not_blank(error_message) and not is_user_stop(error_message) else 0.0
@@ -1051,6 +1080,7 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 
 func on_turn_start(_session_id: int) -> void:
 	var gust := Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-0.4, 0.1)).normalized() * GUST_SPEED
+	breeze.gust(gust)
 	for bubble: Bubble in bubbles:
 		bubble.velocity = (bubble.velocity + gust * rng.randf_range(0.6, 1.2) * DEPTH_WIND[bubble.depth]).limit_length(0.21)
 		bubble.squeeze(-gust.normalized(), 0.8 * DEPTH_WIND[bubble.depth])
@@ -1164,6 +1194,7 @@ func find_bubble(key: String, session_id: int = -1) -> Bubble:
 func start_pop(bubble: Bubble, touch_angle: float = INF, carry: Vector2 = Vector2.ZERO) -> void:
 	if bubble.pop >= 0.0:
 		return
+	var stir := spawning and bubble.error == 0.0 and bubble.can_brush(size.y)
 	bubble.pop = 0.0
 	bubble.recoils.clear()
 	release_contacts(bubble)
@@ -1174,6 +1205,8 @@ func start_pop(bubble: Bubble, touch_angle: float = INF, carry: Vector2 = Vector
 	bubble.wake = Vector2.ZERO
 	bubble.draft = Vector2.ZERO
 	bubble.air_target = Vector3.ZERO
+	if stir:
+		send_air_pulse(bubble)
 	# Use the tear's own travel time, including the slower wet foot.
 	var pole := Vector2.from_angle(touch_angle) if touched else Vector2.ZERO
 	var limit := mini(SPRAY_TRACK_LIMIT, spray_contacts.size() + SPRAY_PER_BURST)
@@ -1202,6 +1235,44 @@ func start_pop(bubble: Bubble, touch_angle: float = INF, carry: Vector2 = Vector
 			if index >= 0:
 				spray_contacts.append(SprayContact.new(bubble, other, index))
 				taken |= 1 << index
+	pass
+
+
+## Sample only on rupture. The near side feels the tear before the far
+## side. Keep no reference to a burst film once its impulse is scheduled.
+func send_air_pulse(bubble: Bubble) -> void:
+	var tear := bubble.rupture
+	var pole := Vector2.from_angle(tear.angle) * tear.projection.x
+	var inverse := bubble.to_film_space(bubble_time)
+	for piece: Breeze.Drifter in breeze.pieces:
+		if not piece.airborne() or piece.pulses.size() >= Breeze.MAX_PULSES:
+			continue
+		var offset := piece.center - bubble.position
+		var extent := piece.visible_radius(size)
+		var reach := bubble.radius * 2.3 + extent
+		if offset.length_squared() >= reach * reach:
+			continue
+		var local := inverse * offset
+		var distance := local.length()
+		if distance < 0.78:
+			continue
+		var gap := maxf(0.0, (distance - 1.0) * bubble.radius - extent)
+		var delay := RECOIL_DELAY_SCALE * tear.arrival(local.dot(pole) / distance) / POP_PER_SECOND
+		delay += 0.009 + 0.20 * gap
+		# A drifter leaving the neighbourhood before the front arrives
+		# should not be pulled back into the burst.
+		var drift := (1.0 - exp(-BURST_DRAG * delay)) / BURST_DRAG
+		var predicted := offset + piece.travel_velocity() * delay - bubble.velocity * drift
+		var arrival := (inverse * predicted).length()
+		if arrival < 0.75:
+			continue
+		gap = maxf(gap, (arrival - 1.0) * bubble.radius - extent)
+		var strength := 1.0 - smoothstep(0.06, 1.20, gap / bubble.radius)
+		strength *= piece.exposure() * minf(1.0, bubble.radius / TOOL_RADIUS)
+		if strength < 0.04:
+			continue
+		var impulse := predicted.normalized() * strength
+		piece.pulses.append(Vector3(impulse.x, impulse.y, -delay))
 	pass
 
 
@@ -1300,6 +1371,8 @@ func observe_pointer(local: Vector2, delta: float) -> void:
 	# Integrate along the swept path. A fast pass can cross a small bubble between frames.
 	var samples := ceili(distance / 0.035)
 	var stride := distance / samples
+	if strength > 0.0:
+		breeze.sweep(origin, forward, distance, strength, samples, stride)
 	for i in bubbles.size():
 		var bubble := bubbles[i]
 		if bubble.pop >= 0.0:
@@ -1324,12 +1397,7 @@ func observe_pointer(local: Vector2, delta: float) -> void:
 		if not in_wind or strength <= 0.0:
 			continue
 		var lateral := across / reach
-		var weight := 0.0
-		for index in samples:
-			var x := (along - (index + 0.5) * stride) / reach
-			var falloff := maxf(0.0, 1.0 - x * x - lateral * lateral)
-			weight += falloff * falloff
-		var impulse: float = strength * weight * stride / reach * DEPTH_WIND[bubble.depth]
+		var impulse: float = Breeze.stroke_impulse(along, lateral, reach, samples, stride, strength) * DEPTH_WIND[bubble.depth]
 		if impulse > 0.0:
 			var wind := forward * 0.085 + side * lateral * 0.12
 			bubble.wake = (bubble.wake + wind * impulse).limit_length(0.15)
@@ -1341,10 +1409,19 @@ func observe_pointer(local: Vector2, delta: float) -> void:
 ## Preserve horizontal screen coordinates when the window changes shape.
 func on_resized() -> void:
 	reset_pointer()
+	# The pixel cap can change the projected size even at a fixed aspect.
+	# Drop old arrival predictions and contact geometry but let the drift settle.
+	breeze.parachute.canopy.clear()
+	breeze.parachute.brush.clear()
+	for piece: Breeze.Drifter in breeze.pieces:
+		piece.film_id = 0
+		piece.updraft = Vector2.ZERO
+		piece.pulses.clear()
 	if size.x <= 0.0 or size.y <= 0.0:
 		return
 	var aspect := current_aspect()
 	if previous_aspect > 0.0 and not is_equal_approx(aspect, previous_aspect):
+		breeze.resize(aspect / previous_aspect)
 		for bubble: Bubble in bubbles:
 			bubble.position.x *= aspect / previous_aspect
 		if drip != null:
@@ -1372,6 +1449,7 @@ func advance(delta: float, aspect: float) -> void:
 	turbulence = move_toward(turbulence, turbulence_floor, TURBULENCE_DECAY_PER_SECOND * delta)
 	# Integrate speed so a burst of tokens never jumps the film to a new phase.
 	flow_time += delta * (0.55 + turbulence)
+	advance_breeze(delta, aspect)
 	for index in range(bubbles.size() - 1, -1, -1):
 		var bubble := bubbles[index]
 		bubble.age += delta
@@ -1398,6 +1476,16 @@ func advance(delta: float, aspect: float) -> void:
 			keep_inside(bubble, aspect, delta)
 			if drip == null and bubble.can_drip(size.y):
 				drip = Drip.new(bubble)
+	# Use the settled ellipse, including any wall or pair correction this step.
+	var has_seed := breeze.parachute.airborne()
+	if has_seed:
+		support_canopy(delta)
+	if breeze.petal.airborne():
+		brush_petal(breeze.petal, delta)
+	if breeze.companion.airborne():
+		brush_petal(breeze.companion, delta)
+	if has_seed:
+		breeze.brush_fibres(delta, size, spawning)
 	if drip != null:
 		advance_drip(delta)
 	if not spray_contacts.is_empty():
@@ -1405,6 +1493,226 @@ func advance(delta: float, aspect: float) -> void:
 			var contact := spray_contacts[i]
 			if not bubbles.has(contact.receiver) or not bubbles.has(contact.source) or contact.advance(delta, bubble_time, maxf(size.y, 1.0)):
 				spray_contacts.remove_at(i)
+	pass
+
+
+## Sample the wake and the air displaced ahead of the rim in the same pass.
+## The seed never takes a bubble slot or feeds momentum back into the solver.
+func advance_breeze(delta: float, aspect: float) -> void:
+	var seed := breeze.parachute
+	var diversion := Vector2.ZERO
+	var extent := seed.visible_radius(size) if seed.airborne() else 0.0
+	for piece: Breeze.Drifter in breeze.pieces:
+		if not piece.airborne():
+			continue
+		var draft := Vector2.ZERO
+		var shear := 0.0
+		var lift := Vector2.ZERO
+		var free_petal := not piece.is_seed and spawning and piece.film_id == 0
+		var span := piece.visible_radius(size) if free_petal else 0.0
+		for bubble: Bubble in bubbles:
+			if bubble.depth != Depth.NEAR or bubble.pop >= 0.0:
+				continue
+			var offset := piece.center - bubble.position
+			var distance := offset.length()
+			var gap := distance - bubble.radius - piece.radius
+			if gap > 0.0 and gap < bubble.radius * TRAIL_LENGTH:
+				var air := bubble.airflow_at(offset, gap, piece.radius)
+				draft += Vector2(air.x, air.y)
+				if air.z != 0.0 and not piece.is_seed and spawning and bubble.error == 0.0 and bubble.can_brush(size.y):
+					shear += air.z
+			if (piece.is_seed and distance < SEED_AIR_REACH * bubble.radius + extent
+					and distance > 0.87 * bubble.radius and bubble.can_brush(size.y)):
+				diversion += divert_seed(bubble, offset, distance, extent)
+			elif (free_petal and offset.y < 0.0 and distance > bubble.radius
+					and distance < PETAL_AIR_REACH * bubble.radius + span and bubble.error == 0.0
+					and bubble.can_brush(size.y) and bubble.interfaces.is_empty()):
+				lift += petal_updraft(piece, bubble, offset, distance, span)
+		piece.updraft = lift.limit_length(MAX_UPDRAFT)
+		piece.draft = draft.limit_length(MAX_DRAFT)
+		piece.wake_shear = shear
+	breeze.advance(delta, aspect, turbulence)
+	if seed.airborne():
+		var carried := Vector2.ZERO
+		if spawning and extent > 0.0:
+			carried = breeze.petal_air(breeze.petal, size, extent) + breeze.petal_air(breeze.companion, size, extent)
+		seed.follow_air(delta, diversion, carried.limit_length(0.041))
+		seed.flex_canopy(delta)
+	pass
+
+
+## The air in front of a rising cap slows a falling petal before its edge
+## touches. Fade through head-on crossings on other depth planes, and let
+## film sliding take over once the gap closes.
+func petal_updraft(petal: Breeze.Drifter, bubble: Bubble, offset: Vector2, distance: float, extent: float) -> Vector2:
+	var motion := bubble.travel_velocity()
+	var normal := offset / distance
+	var speed := motion.dot(normal)
+	if motion.y >= -0.01 or speed <= 0.012:
+		return Vector2.ZERO
+	var relative := petal.travel_velocity() - motion
+	var closing := -normal.dot(relative)
+	if closing <= 0.013:
+		return Vector2.ZERO
+	var radius := bubble.radius
+	var miss := absf(offset.cross(relative)) / (radius * relative.length())
+	var face := petal.projected_face()
+	var clearance := distance - radius
+	var gap := (clearance - (0.44 + 0.43 * face) * extent) / radius
+	var gain := smoothstep(0.18, 0.72, miss) * smoothstep(0.012, 0.09, speed)
+	gain *= smoothstep(0.01, 0.04, -motion.y) * smoothstep(0.013, 0.045, closing)
+	gain *= smoothstep(0.0, 0.59 * extent, clearance) * (1.0 - smoothstep(0.05, PETAL_AIR_REACH - 1.0, gap))
+	gain *= smoothstep(0.01, 0.42, -normal.y) * minf(1.0, radius / 0.060)
+	gain *= petal.exposure() * (0.12 + 0.88 * face)
+	# Divert the flow around the shoulders without pulling the petal down.
+	var radial := speed * normal
+	var flow := 0.87 * radial - 0.32 * (motion - radial)
+	flow.y = minf(0.0, flow.y)
+	return flow.limit_length(MAX_UPDRAFT) * gain
+
+
+## Leave central crossings on separate depth planes. On an oblique approach,
+## cushion the inward drift and carry the canopy a little faster along the flank.
+func divert_seed(bubble: Bubble, offset: Vector2, distance: float, extent: float) -> Vector2:
+	var seed := breeze.parachute
+	var relative := seed.velocity + seed.push + seed.pulse_velocity - bubble.travel_velocity()
+	var speed := relative.length()
+	if speed < 0.018:
+		return Vector2.ZERO
+	var radius := bubble.radius + 0.65 * extent
+	var miss := absf(offset.cross(relative)) / (speed * radius)
+	if miss <= 0.36:
+		return Vector2.ZERO
+	var normal := offset / distance
+	var outward := relative.dot(normal)
+	var reach := SEED_AIR_REACH * bubble.radius + extent
+	var weight := smoothstep(0.36, 0.74, miss) * (1.0 - smoothstep(radius, reach, distance))
+	weight *= smoothstep(0.87, 1.07, distance / bubble.radius) * (1.0 - smoothstep(0.12, 0.58, outward / speed))
+	var along := relative - outward * normal
+	return (normal * maxf(0.0, -outward) * 1.04 + along * 0.21) * weight
+
+
+## A grazing canopy can rest against one free rim. Estimate the contact
+## patch from the projected crown, then let the shader resolve individual tips.
+func support_canopy(delta: float) -> void:
+	var seed := breeze.parachute
+	var contact := seed.canopy
+	var exposure := seed.exposure()
+	if not spawning or exposure <= 0.0 or bubbles.is_empty():
+		contact.relax(delta)
+		return
+	var extent := seed.visible_radius(size)
+	var selected := 0
+	var target := Vector4.ZERO
+	var axes := Vector4.ZERO
+	for bubble: Bubble in bubbles:
+		if bubble.depth != Depth.NEAR:
+			continue
+		var offset := seed.center - bubble.position
+		var radius := bubble.radius
+		var reach := FILM_EXTENT * radius + 1.48 * extent
+		var square := offset.length_squared()
+		if square >= reach * reach or square <= radius * radius:
+			continue
+		# Release the first rim before picking up a second, even across a pop.
+		if contact.film_id != 0 and contact.film_id != bubble.get_instance_id():
+			continue
+		if not bubble.can_brush(size.y) or bubble.error > 0.0 or not bubble.interfaces.is_empty():
+			continue
+		var relative := seed.velocity + seed.push + seed.pulse_velocity - bubble.travel_velocity()
+		var speed := relative.length()
+		if speed <= 0.013:
+			continue
+		var miss := absf(offset.cross(relative)) / (speed * (radius + 0.65 * extent))
+		if miss <= 0.49:
+			continue
+		var side := Vector2.from_angle(seed.rotation + seed.tilt.angle)
+		var down := Vector2(-side.y, side.x)
+		var inverse := bubble.to_film_space(bubble_time)
+		var origin := inverse * offset
+		var x_axis := (inverse * side) * extent
+		var y_axis := (inverse * down) * extent
+		var hub := origin - 0.14 * y_axis
+		var clearance := (hub.length() - 1.0) * radius / extent
+		if clearance <= 0.16:
+			continue
+		# The inverse strain is symmetric. Its transpose takes the radial
+		# direction back to the normal of the displayed film.
+		var crown := seed.crown_center()
+		var mid := origin + x_axis * crown.x + y_axis * crown.y
+		var normal := (inverse * mid).normalized()
+		var radial := Vector2(normal.dot(side), normal.dot(down))
+		var span := (radial * Breeze.CROWN_RADII).length()
+		var overlap := span - (mid.length() - 1.0) * radius / extent
+		var gain := smoothstep(-0.28, 0.0, overlap) * (1.0 - smoothstep(0.29, 0.83, overlap))
+		gain *= smoothstep(0.16, 0.54, clearance) * smoothstep(0.09, 0.40, (sqrt(square) - radius) / extent)
+		gain *= smoothstep(0.49, 0.73, miss) * smoothstep(0.013, 0.027, speed) * exposure
+		if gain <= maxf(0.002, target.w):
+			continue
+		var slip := clampf(relative.cross(normal) / 0.15, -1.0, 1.0)
+		selected = bubble.get_instance_id()
+		target = Vector4(origin.x, origin.y, slip, gain)
+		axes = Vector4(x_axis.x, x_axis.y, y_axis.x, y_axis.y)
+		if contact.film_id != 0:
+			break
+	if selected != 0:
+		contact.settle(delta, selected, target, axes)
+	else:
+		contact.relax(delta)
+	pass
+
+
+## A petal can slide on just one free rim. Remember its identity rather than
+## a slot, since a tool, a merge or a pop can replace a bubble mid-slide.
+func brush_petal(petal: Breeze.Drifter, delta: float) -> void:
+	var sliding := petal.film_id != 0
+	var elapsed := petal.age - petal.brushed_at
+	if not sliding and (elapsed < 0.72 or petal.age < 0.45 or petal.lifetime - petal.age < 1.25):
+		return
+	var extent := petal.visible_radius(size)
+	var velocity := petal.travel_velocity()
+	for bubble: Bubble in bubbles:
+		if bubble.depth != Depth.NEAR or (sliding and petal.film_id != bubble.get_instance_id()):
+			continue
+		var offset := petal.center - bubble.position
+		var reach := 1.08 * bubble.radius + 1.25 * extent
+		var distance_squared := offset.length_squared()
+		if distance_squared > reach * reach or distance_squared < 0.91 * bubble.radius * bubble.radius:
+			continue
+		if not bubble.can_brush(size.y) or not bubble.interfaces.is_empty():
+			continue
+		var relative := velocity - bubble.travel_velocity()
+		var speed := relative.length()
+		if not sliding:
+			if speed < 0.03 or speed > 0.42 or offset.dot(relative) > 0.0:
+				continue
+			if absf(offset.cross(relative)) < 0.82 * bubble.radius * speed:
+				continue
+		var inverse := bubble.to_film_space(bubble_time)
+		var edge := petal.closest_edge(offset, extent, inverse)
+		var local := inverse * (offset + edge)
+		var gap := (local.length() - 1.0) * bubble.radius
+		var normal := (inverse * local).normalized()
+		var closing := -relative.dot(normal)
+		if not sliding:
+			# A late change of direction must not catch a petal already
+			# crossing the film at a different depth or snap it to the edge.
+			var entry := minf(Breeze.MAX_SLIDE_SPEED, closing + 0.06) * delta + PETAL_GIVE / size.y
+			if gap > 0.48 / size.y or gap < -entry or closing < 0.025:
+				continue
+			var power := smoothstep(0.012, 0.12, closing)
+			var turn := clampf(edge.cross(normal) / extent - 0.66 * normal.cross(relative) / speed, -1.0, 1.0)
+			petal.film_id = bubble.get_instance_id()
+			petal.brushed_at = petal.age
+			petal.tilt.speed = (3.0 + 5.9 * power) * turn
+			petal.roll_kick = 2.25 * power * turn
+			bubble.ripple(local.normalized(), (0.044 + 0.18 * power) * minf(1.0, 113.0 / (size.y * bubble.radius)))
+			elapsed = 0.0
+		var duration := clampf(0.145 + 1.55 * bubble.radius, 0.19, 0.32)
+		var detach := elapsed + delta >= duration or gap * size.y > 1.1 or closing < -0.02
+		petal.slide_along(delta, offset.normalized(), normal, relative, -gap - PETAL_GIVE / size.y, detach)
+		return
+	petal.film_id = 0
 	pass
 
 
@@ -1868,6 +2176,7 @@ func apply_shader_state() -> void:
 	spray.visible = has_spray or drip != null
 	if spray.visible:
 		spray.queue_redraw()
+	breeze.present(size, has_film)
 	pass
 
 

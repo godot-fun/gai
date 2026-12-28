@@ -130,6 +130,18 @@ func async_user_chat_message_missing_file_has_no_data_url_test() -> void:
 	pass
 
 
+func portrait_image_max_edge_test() -> void:
+	var image := Image.create_empty(1080, 2160, false, Image.FORMAT_RGB8)
+	var path := OS.get_cache_dir().path_join("portrait_%s.png" % IdUtils.uuid())
+	assert(image.save_png(path) == OK)
+	var data_url := UserChatMessage.encode_image_path_to_data_url(path)
+	DirAccess.remove_absolute(path)
+	assert(data_url.begins_with("data:image/png;base64,"))
+	var decoded := ImageHelper.decode_image(Marshalls.base64_to_raw(data_url.get_slice(",", 1)))
+	assert(decoded.image.get_size() == Vector2i(960, 1920))
+	pass
+
+
 func image_encoding_reduces_edge_until_byte_limit_test() -> void:
 	var image := Image.create(1024, 1024, false, Image.FORMAT_RGBA8)
 	for y in image.get_height():

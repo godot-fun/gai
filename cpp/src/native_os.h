@@ -2,8 +2,9 @@
 
 #include <godot_cpp/classes/object.hpp>
 #include <godot_cpp/variant/string.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
-#include <godot_cpp/variant/variant.hpp>
+#include <godot_cpp/variant/rect2i.hpp>
 
 using namespace godot;
 
@@ -45,6 +46,20 @@ public:
 	/// Start a native Windows OLE file drag and block until the user drops or cancels it.
 	/// The paths are exposed as CF_HDROP, so Godot windows receive them through files_dropped.
 	bool drag_files(const PackedStringArray &paths) const;
+
+	PackedStringArray list_windows();
+	int64_t foreground_window();
+	String window_title(int64_t window);
+	bool focus_window(int64_t window);
+	Rect2i window_rect(int64_t window);
+	String mouse_move(const Vector2i &point);
+	String mouse_click(const Vector2i &point, const String &mouse, const PackedInt32Array &keys);
+	String mouse_double_click(const Vector2i &point);
+	String mouse_scroll(const Vector2i &point, int scroll_x, int scroll_y, const PackedInt32Array &keys);
+	String mouse_drag(const Vector2i &point, const PackedInt32Array &keys, bool start, bool end);
+	String keypress(const PackedInt32Array &keys);
+	String type_text(const String &text, bool start, bool end);
+	void release_inputs();
 
 protected:
 	static void _bind_methods();

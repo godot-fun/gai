@@ -16,11 +16,20 @@ const INT64_MIN_TEXT := "9223372036854775808"
 const TRUE_TOKENS: PackedStringArray = ["true", "1", "yes", "y", "on"]
 
 
+static func is_number(value: Variant) -> bool:
+	return value is int or value is float
+
+
+## Accept whole JSON numbers that fit in a signed 32-bit integer.
+static func is_int32(value: Variant) -> bool:
+	return is_number(value) and value >= INT32_MIN and value <= INT32_MAX and floorf(value) == value
+
+
 ## Accepts bool, any non zero number, and text like "true" / "1" / "yes" / "y" / "on".
 static func parse_bool(raw: Variant) -> bool:
 	if typeof(raw) == TYPE_BOOL:
 		return bool(raw)
-	if typeof(raw) == TYPE_INT or typeof(raw) == TYPE_FLOAT:
+	if is_number(raw):
 		return raw != 0
 	return TRUE_TOKENS.has(str(raw).strip_edges().to_lower())
 

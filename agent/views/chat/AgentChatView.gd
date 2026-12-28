@@ -88,7 +88,7 @@ func on_turn_end(session_id: int, _turn: int) -> void:
 		if removed >= remove_count:
 			break
 		var bubble := chat_list.get_child(index) as BubbleContainer
-		if bubble != null and bubble.chat_entry != null and ChatListTrim.TRIMMABLE_KINDS.has(bubble.chat_entry.kind):
+		if bubble != null and bubble.chat_entry != null and not ChatListTrim.should_keep(bubble.chat_entry.kind):
 			session.chat_entries.erase(bubble.chat_entry)
 			chat_list.remove_child(bubble)
 			bubble.queue_free()
