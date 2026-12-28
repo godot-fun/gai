@@ -49,7 +49,9 @@ static func async_capture_window(window: int, cancel_scope: CancelScope) -> Agen
 			return AgentToolResult.error("Cannot focus window. Use list_windows")
 		await ThreadUtils.async_sleep_cancel(TimeUtils.MILLIS_PER_SECOND, cancel_scope)
 		foreground = NativeOS.foreground_window()
-	if cancel_scope.cancelled or not window or foreground != window:
+	if cancel_scope.cancelled:
+		return AgentToolResult.error("Cancelled")
+	if not window or foreground != window:
 		return AgentToolResult.error("Capture cancelled or focus changed")
 	var frame := NativeOS.window_rect(window)
 	var screen := ScreenUtils.screen_of_rect(frame)
@@ -71,10 +73,14 @@ static func async_capture(screen: int, cancel_scope: CancelScope, window: int = 
 
 	var path := CacheManager.get_web_screenshot_cache_dir().path_join(StringUtils.format("computer_{}.jpg", IdUtils.uuid()))
 	var data_url: String = await ExecutorHelper.async_execute_pooled(save_preview.bind(image, path))
+	if cancel_scope.cancelled:
+		if not data_url.is_empty():
+			DirAccess.remove_absolute(path)
+		return AgentToolResult.error("Cancelled")
 	if data_url.is_empty():
 		return AgentToolResult.error("Screenshot encoding or write failed")
 	var mapping := ComputerScreenshot.new(screen, window, rect, image.get_size())
-	if cancel_scope.cancelled or mapping.target_changed():
+	if mapping.target_changed():
 		DirAccess.remove_absolute(path)
 		return AgentToolResult.error("Capture cancelled or target changed, take a new screenshot")
 

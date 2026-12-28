@@ -39,16 +39,7 @@ func async_execute(_session: AgentSession, args: Dictionary[String, Variant], ca
 	for i in raw_actions.size():
 		var data: Variant = raw_actions[i]
 		var step := JsonUtils.dict_to_object(data, ComputerAction) as ComputerAction if data is Dictionary else null
-		var error := step.validate() if step != null else "Invalid action"
-		if error.is_empty() and step is ComputerAction.MouseAction:
-			if mapping == null:
-				error = "Take a screenshot before using coordinates"
-			elif mapping.target_changed():
-				error = "Target changed, take a new screenshot"
-			elif not step.within_image(mapping):
-				error = "Point outside the latest image"
-		elif error.is_empty() and step is ComputerAction.ObservationAction and i < raw_actions.size() - 1:
-			error = StringUtils.format("{} must be last", step.action)
+		var error := step.validate_step(mapping, i == raw_actions.size() - 1) if step != null else "Invalid action"
 		if not error.is_empty():
 			return AgentToolResult.error(StringUtils.format("{} at step {}", error, i + 1))
 		actions.append(step)
@@ -57,33 +48,11 @@ func async_execute(_session: AgentSession, args: Dictionary[String, Variant], ca
 		return AgentToolResult.error("Cancelled")
 
 	for i in actions.size():
-		var step := actions[i]
-		var result: AgentToolResult
-		if step is ComputerAction.Wait:
-			# Frame by frame, so stopping the run ends the pause at once instead of after 3 seconds.
-			await ThreadUtils.async_sleep_cancel(TimeUtils.MILLIS_PER_SECOND_3, cancel_scope)
-		elif step is ComputerAction.ListWindows:
-			result = AgentToolResult.ok("\n".join(NativeOS.list_windows()))
-		elif step is ComputerAction.ListApps or step is ComputerAction.OpenApp:
-			result = await ComputerHelper.async_app(step, cancel_scope)
-		elif step is ComputerAction.ScreenshotMonitor:
-			result = await ComputerScreenshot.async_capture_monitor(step.screen, cancel_scope)
-		elif step is ComputerAction.ScreenshotWindow:
-			result = await ComputerScreenshot.async_capture_window(step.window, cancel_scope)
-		else:
-			# Earlier steps can move a window or open a modal dialog.
-			if i > 0 and step is ComputerAction.MouseAction and mapping.window != -1 and mapping.target_changed():
-				return failure(i, "Target changed, take a new screenshot")
-			var error := await ComputerHelper.async_input(step, mapping, cancel_scope)
-			if not error.is_empty():
-				NativeOS.release_inputs()
-				return failure(i, error)
-
-		var failed := result != null and result.is_error
-		if cancel_scope.cancelled:
-			return failure(i if failed else i + 1, "Cancelled")
-		if failed:
+		var result := await actions[i].async_execute(mapping, cancel_scope)
+		if result != null and result.is_error:
 			return failure(i, result.content)
+		if cancel_scope.cancelled:
+			return failure(i + 1, "Cancelled")
 		if result != null and i == actions.size() - 1:
 			return result
 	return AgentToolResult.ok(StringUtils.format("Completed {} actions", actions.size()))

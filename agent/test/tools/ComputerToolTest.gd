@@ -1,5 +1,14 @@
 extends RefCounted
 
+
+class MouseProbe extends ComputerAction.MouseAction:
+	var executed := false
+
+	func async_mouse(_mapping: ComputerScreenshot, _cancel_scope: CancelScope) -> String:
+		executed = true
+		return ""
+
+
 static func observe() -> void:
 	var screen := DisplayServer.get_primary_screen()
 	ComputerScreenshot.latest = ComputerScreenshot.new(screen, -1, ScreenUtils.screen_rect(screen), Vector2i(80, 64))
@@ -66,6 +75,18 @@ static func schema_and_validation_test() -> void:
 		args.assign(invalid)
 		var result := await tool.async_execute(AgentSession.new(1), args, scope)
 		assert(result.is_error and result.content != "Cancelled")
+	pass
+
+
+static func step_validation_order_test() -> void:
+	var monitor := ComputerAction.ScreenshotMonitor.new()
+	monitor.screen = -2
+	assert(monitor.validate_step(null, false) == "Invalid screen")
+	var click := ComputerAction.Click.new()
+	assert(click.validate_step(null, true) == "Invalid coordinate")
+	click.x = 0
+	click.y = 0
+	assert(click.validate_step(null, true) == "Take a screenshot before using coordinates")
 	pass
 
 
@@ -231,6 +252,19 @@ static func screenshot_monitor_test() -> void:
 	pass
 
 
+static func mouse_rechecks_window_before_input_test() -> void:
+	var step := MouseProbe.new()
+	var scope := CancelScope.new()
+	var mapping := ComputerScreenshot.new(0, 0, Rect2i(0, 0, 80, 64), Vector2i(80, 64))
+	var result := await step.async_execute(mapping, scope)
+	assert(result.is_error and result.content == "Target changed, take a new screenshot")
+	assert(not step.executed)
+	mapping.window = -1
+	result = await step.async_execute(mapping, scope)
+	assert(result == null and step.executed)
+	pass
+
+
 static func selected_display_bounds_change_test() -> void:
 	var click := {"action":"click","x":5,"y":5,"mouse":"left"}
 	observe()
@@ -292,7 +326,8 @@ static func cancelled_text_input_test() -> void:
 	scope.cancel()
 	var step := ComputerAction.TypeText.new()
 	step.text = "cancelled"
-	assert(await ComputerHelper.async_input(step, null, scope) == "Cancelled, text may be partially entered")
+	var result := await step.async_execute(null, scope)
+	assert(result.is_error and result.content == "Cancelled, text may be partially entered")
 	pass
 
 
@@ -301,7 +336,8 @@ static func cancelled_drag_input_test() -> void:
 	scope.cancel()
 	var drag := JsonUtils.dict_to_object({"action":"drag","x":1,"y":2,"to_x":20,"to_y":30}, ComputerAction) as ComputerAction.Drag
 	var mapping := ComputerScreenshot.new(0, -1, Rect2i(0, 0, 80, 64), Vector2i(80, 64))
-	assert(await ComputerHelper.async_input(drag, mapping, scope) == "Drag cancelled")
+	var result := await drag.async_execute(mapping, scope)
+	assert(result.is_error and result.content == "Drag cancelled")
 	pass
 
 

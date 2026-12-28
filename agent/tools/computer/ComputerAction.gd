@@ -2,18 +2,18 @@ class_name ComputerAction
 extends IJsonSerializable
 
 const LIST_APPS := "list_apps"
-const OPEN_APP := "open_app"
 const LIST_WINDOWS := "list_windows"
 const SCREENSHOT_MONITOR := "screenshot_monitor"
 const SCREENSHOT_WINDOW := "screenshot_window"
-const CLICK := "click"
-const DOUBLE_CLICK := "double_click"
-const MOVE := "move"
-const DRAG := "drag"
-const SCROLL := "scroll"
+const OPEN_APP := "open_app"
+const WAIT := "wait"
 const TYPE := "type"
 const KEYPRESS := "keypress"
-const WAIT := "wait"
+const MOVE := "move"
+const DOUBLE_CLICK := "double_click"
+const CLICK := "click"
+const SCROLL := "scroll"
+const DRAG := "drag"
 
 const KEYS := {
 	"ctrl": 17, "shift": 16, "alt": 18, "win": 91,
@@ -22,14 +22,46 @@ const KEYS := {
 	"left": 37, "up": 38, "right": 39, "down": 40, "minus": 189, "plus": 187
 }
 
+
+# ---------------------------------------------------------------------------
 var action := ""
+
+
+## JSON deserialization instantiates this base class. Concrete actions return null on success without output.
+func async_execute(_mapping: ComputerScreenshot, _cancel_scope: CancelScope) -> AgentToolResult:
+	return AgentToolResult.error("Unsupported action")
+
+
+func validate_step(mapping: ComputerScreenshot, is_last: bool) -> String:
+	var error := validate()
+	return validate_context(mapping, is_last) if error.is_empty() else error
+
+
+func validate() -> String:
+	return ""
+
+
+func validate_context(_mapping: ComputerScreenshot, _is_last: bool) -> String:
+	return ""
+
+
+func _to_string() -> String:
+	return action
+
+
+func format_action(params: String, keys: Array[String]) -> String:
+	if not keys.is_empty():
+		return StringUtils.format("{}({}, {})", action, params, ", ".join(keys))
+	return StringUtils.format("{}({})", action, params)
 
 
 # ---------------------------------------------------------------------------
 ## Observations return data to the model and must end the action batch.
 @abstract
 class ObservationAction extends ComputerAction:
-	pass
+
+	func validate_context(_mapping: ComputerScreenshot, is_last: bool) -> String:
+		return "" if is_last else StringUtils.format("{} must be last", action)
 
 
 # ---------------------------------------------------------------------------
@@ -40,23 +72,11 @@ class ListApps extends ObservationAction:
 		action = LIST_APPS
 		pass
 
+	func async_execute(_mapping: ComputerScreenshot, cancel_scope: CancelScope) -> AgentToolResult:
+		return await ComputerHelper.async_app(query, false, cancel_scope)
+
 	func _to_string() -> String:
 		return action if query.is_empty() else StringUtils.format("{}({})", action, query)
-
-
-# ---------------------------------------------------------------------------
-class OpenApp extends ComputerAction:
-	var app: String
-
-	func _init() -> void:
-		action = OPEN_APP
-		pass
-
-	func validate() -> String:
-		return "Missing app" if app.strip_edges().is_empty() else ""
-
-	func _to_string() -> String:
-		return StringUtils.format("{}({})", action, app)
 
 
 # ---------------------------------------------------------------------------
@@ -66,6 +86,9 @@ class ListWindows extends ObservationAction:
 		action = LIST_WINDOWS
 		pass
 
+	func async_execute(_mapping: ComputerScreenshot, _cancel_scope: CancelScope) -> AgentToolResult:
+		return AgentToolResult.ok("\n".join(NativeOS.list_windows()))
+
 
 # ---------------------------------------------------------------------------
 class ScreenshotMonitor extends ObservationAction:
@@ -74,6 +97,9 @@ class ScreenshotMonitor extends ObservationAction:
 	func _init() -> void:
 		action = SCREENSHOT_MONITOR
 		pass
+
+	func async_execute(_mapping: ComputerScreenshot, cancel_scope: CancelScope) -> AgentToolResult:
+		return await ComputerScreenshot.async_capture_monitor(screen, cancel_scope)
 
 	func validate() -> String:
 		return "" if screen == -1 or (screen >= 0 and screen < DisplayServer.get_screen_count()) else "Invalid screen"
@@ -90,11 +116,32 @@ class ScreenshotWindow extends ObservationAction:
 		action = SCREENSHOT_WINDOW
 		pass
 
+	func async_execute(_mapping: ComputerScreenshot, cancel_scope: CancelScope) -> AgentToolResult:
+		return await ComputerScreenshot.async_capture_window(window, cancel_scope)
+
 	func validate() -> String:
 		return "Invalid window" if window < 0 else ""
 
 	func _to_string() -> String:
 		return action if window == 0 else StringUtils.format("{}({})", action, window)
+
+
+# ---------------------------------------------------------------------------
+class OpenApp extends ComputerAction:
+	var app: String
+
+	func _init() -> void:
+		action = OPEN_APP
+		pass
+
+	func async_execute(_mapping: ComputerScreenshot, cancel_scope: CancelScope) -> AgentToolResult:
+		return await ComputerHelper.async_app(app, true, cancel_scope)
+
+	func validate() -> String:
+		return "Missing app" if app.strip_edges().is_empty() else ""
+
+	func _to_string() -> String:
+		return StringUtils.format("{}({})", action, app)
 
 
 # ---------------------------------------------------------------------------
@@ -104,14 +151,32 @@ class Wait extends ComputerAction:
 		action = WAIT
 		pass
 
+	func async_execute(_mapping: ComputerScreenshot, cancel_scope: CancelScope) -> AgentToolResult:
+		await ThreadUtils.async_sleep_cancel(TimeUtils.MILLIS_PER_SECOND_3, cancel_scope)
+		return null
+
 
 # ---------------------------------------------------------------------------
-class TypeText extends ComputerAction:
+@abstract
+class InputAction extends ComputerAction:
+
+	func input_result(error: String) -> AgentToolResult:
+		if error.is_empty():
+			return null
+		NativeOS.release_inputs()
+		return AgentToolResult.error(error)
+
+
+# ---------------------------------------------------------------------------
+class TypeText extends InputAction:
 	var text: String
 
 	func _init() -> void:
 		action = TYPE
 		pass
+
+	func async_execute(_mapping: ComputerScreenshot, cancel_scope: CancelScope) -> AgentToolResult:
+		return input_result(await ComputerHelper.async_type_text(text, cancel_scope))
 
 	func validate() -> String:
 		return "Expected non-empty text" if text.is_empty() else ""
@@ -121,12 +186,15 @@ class TypeText extends ComputerAction:
 
 
 # ---------------------------------------------------------------------------
-class Keypress extends ComputerAction:
+class Keypress extends InputAction:
 	var keys: Array[String] = []
 
 	func _init() -> void:
 		action = KEYPRESS
 		pass
+
+	func async_execute(_mapping: ComputerScreenshot, _cancel_scope: CancelScope) -> AgentToolResult:
+		return input_result(NativeOS.keypress(key_codes(keys)))
 
 	func validate() -> String:
 		if keys.is_empty():
@@ -139,9 +207,25 @@ class Keypress extends ComputerAction:
 
 # ---------------------------------------------------------------------------
 @abstract
-class MouseAction extends ComputerAction:
+class MouseAction extends InputAction:
 	var x := -1
 	var y := -1
+
+	func validate_context(mapping: ComputerScreenshot, _is_last: bool) -> String:
+		if mapping == null:
+			return "Take a screenshot before using coordinates"
+		if mapping.target_changed():
+			return "Target changed, take a new screenshot"
+		return "" if within_image(mapping) else "Point outside the latest image"
+
+	## Earlier steps can move the window or open a modal dialog after batch validation.
+	func async_execute(mapping: ComputerScreenshot, cancel_scope: CancelScope) -> AgentToolResult:
+		if mapping.window != -1 and mapping.target_changed():
+			return AgentToolResult.error("Target changed, take a new screenshot")
+		return input_result(await async_mouse(mapping, cancel_scope))
+
+	@abstract
+	func async_mouse(mapping: ComputerScreenshot, cancel_scope: CancelScope) -> String
 
 	func point() -> Vector2i:
 		return Vector2i(x, y)
@@ -168,6 +252,9 @@ class Move extends MouseAction:
 		action = MOVE
 		pass
 
+	func async_mouse(mapping: ComputerScreenshot, _cancel_scope: CancelScope) -> String:
+		return NativeOS.mouse_move(mapping.image_to_screen(point()))
+
 
 # ---------------------------------------------------------------------------
 class DoubleClick extends MouseAction:
@@ -175,6 +262,9 @@ class DoubleClick extends MouseAction:
 	func _init() -> void:
 		action = DOUBLE_CLICK
 		pass
+
+	func async_mouse(mapping: ComputerScreenshot, _cancel_scope: CancelScope) -> String:
+		return NativeOS.mouse_double_click(mapping.image_to_screen(point()))
 
 
 # ---------------------------------------------------------------------------
@@ -185,6 +275,9 @@ class Click extends MouseAction:
 	func _init() -> void:
 		action = CLICK
 		pass
+
+	func async_mouse(mapping: ComputerScreenshot, _cancel_scope: CancelScope) -> String:
+		return NativeOS.mouse_click(mapping.image_to_screen(point()), mouse, key_codes(keys))
 
 	func validate() -> String:
 		if mouse not in ["left", "right", "wheel", "back", "forward"]:
@@ -206,6 +299,9 @@ class Scroll extends MouseAction:
 		action = SCROLL
 		pass
 
+	func async_mouse(mapping: ComputerScreenshot, _cancel_scope: CancelScope) -> String:
+		return NativeOS.mouse_scroll(mapping.image_to_screen(point()), scroll_x, scroll_y, key_codes(keys))
+
 	func validate() -> String:
 		if absi(scroll_x) > 1000 or absi(scroll_y) > 1000 or (scroll_x == 0 and scroll_y == 0):
 			return "Invalid scroll amount"
@@ -224,6 +320,11 @@ class Drag extends MouseAction:
 	func _init() -> void:
 		action = DRAG
 		pass
+
+	func async_mouse(mapping: ComputerScreenshot, cancel_scope: CancelScope) -> String:
+		var start := mapping.image_to_screen(point())
+		var end := mapping.image_to_screen(target_point())
+		return await ComputerHelper.async_drag(start, end, key_codes(keys), cancel_scope)
 
 	func target_point() -> Vector2i:
 		return Vector2i(to_x, to_y)
@@ -246,14 +347,14 @@ func deserialize(data: Dictionary) -> Variant:
 	match data.get("action"):
 		LIST_APPS:
 			result = ListApps.new()
-		OPEN_APP:
-			result = OpenApp.new()
 		LIST_WINDOWS:
 			result = ListWindows.new()
 		SCREENSHOT_MONITOR:
 			result = ScreenshotMonitor.new()
 		SCREENSHOT_WINDOW:
 			result = ScreenshotWindow.new()
+		OPEN_APP:
+			result = OpenApp.new()
 		WAIT:
 			result = Wait.new()
 		TYPE:
@@ -293,20 +394,7 @@ func deserialize(data: Dictionary) -> Variant:
 	return JsonDeserializer.deserialize_object(result, data)
 
 
-func _to_string() -> String:
-	return action
-
-
-func format_action(params: String, keys: Array[String]) -> String:
-	if not keys.is_empty():
-		return StringUtils.format("{}({}, {})", action, params, ", ".join(keys))
-	return StringUtils.format("{}({})", action, params)
-
-
-func validate() -> String:
-	return ""
-
-
+# ---------------------------------------------------------------------------
 static func validate_keys(keys: Array[String]) -> String:
 	if not keys.is_empty() and key_codes(keys).is_empty():
 		return "Unknown key combination"
