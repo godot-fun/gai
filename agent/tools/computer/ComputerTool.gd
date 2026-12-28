@@ -47,7 +47,7 @@ func async_execute(_session: AgentSession, args: Dictionary[String, Variant], ca
 				error = "Target changed, take a new screenshot"
 			elif not step.within_image(mapping):
 				error = "Point outside the latest image"
-		elif error.is_empty() and i < raw_actions.size() - 1 and step.action in ComputerAction.LAST_ONLY:
+		elif error.is_empty() and step is ComputerAction.ObservationAction and i < raw_actions.size() - 1:
 			error = StringUtils.format("{} must be last", step.action)
 		if not error.is_empty():
 			return AgentToolResult.error(StringUtils.format("{} at step {}", error, i + 1))

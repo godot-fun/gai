@@ -15,8 +15,6 @@ const TYPE := "type"
 const KEYPRESS := "keypress"
 const WAIT := "wait"
 
-const LAST_ONLY := [LIST_APPS, LIST_WINDOWS, SCREENSHOT_MONITOR, SCREENSHOT_WINDOW]
-
 const KEYS := {
 	"ctrl": 17, "shift": 16, "alt": 18, "win": 91,
 	"enter": 13, "return": 13, "tab": 9, "escape": 27, "esc": 27, "space": 32, "backspace": 8,
@@ -28,7 +26,14 @@ var action := ""
 
 
 # ---------------------------------------------------------------------------
-class ListApps extends ComputerAction:
+## Observations return data to the model and must end the action batch.
+@abstract
+class ObservationAction extends ComputerAction:
+	pass
+
+
+# ---------------------------------------------------------------------------
+class ListApps extends ObservationAction:
 	var query: String
 
 	func _init() -> void:
@@ -55,7 +60,7 @@ class OpenApp extends ComputerAction:
 
 
 # ---------------------------------------------------------------------------
-class ListWindows extends ComputerAction:
+class ListWindows extends ObservationAction:
 
 	func _init() -> void:
 		action = LIST_WINDOWS
@@ -63,7 +68,7 @@ class ListWindows extends ComputerAction:
 
 
 # ---------------------------------------------------------------------------
-class ScreenshotMonitor extends ComputerAction:
+class ScreenshotMonitor extends ObservationAction:
 	var screen := -1
 
 	func _init() -> void:
@@ -78,7 +83,7 @@ class ScreenshotMonitor extends ComputerAction:
 
 
 # ---------------------------------------------------------------------------
-class ScreenshotWindow extends ComputerAction:
+class ScreenshotWindow extends ObservationAction:
 	var window := 0
 
 	func _init() -> void:
