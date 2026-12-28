@@ -4,7 +4,8 @@ extends IJsonSerializable
 const LIST_APPS := "list_apps"
 const OPEN_APP := "open_app"
 const LIST_WINDOWS := "list_windows"
-const SCREENSHOT := "screenshot"
+const SCREENSHOT_MONITOR := "screenshot_monitor"
+const SCREENSHOT_WINDOW := "screenshot_window"
 const CLICK := "click"
 const DOUBLE_CLICK := "double_click"
 const MOVE := "move"
@@ -13,6 +14,8 @@ const SCROLL := "scroll"
 const TYPE := "type"
 const KEYPRESS := "keypress"
 const WAIT := "wait"
+
+const LAST_ONLY := [LIST_APPS, LIST_WINDOWS, SCREENSHOT_MONITOR, SCREENSHOT_WINDOW]
 
 const KEYS := {
 	"ctrl": 17, "shift": 16, "alt": 18, "win": 91,
@@ -60,25 +63,33 @@ class ListWindows extends ComputerAction:
 
 
 # ---------------------------------------------------------------------------
-class Screenshot extends ComputerAction:
+class ScreenshotMonitor extends ComputerAction:
 	var screen := -1
-	var window := -1
 
 	func _init() -> void:
-		action = SCREENSHOT
+		action = SCREENSHOT_MONITOR
 		pass
 
 	func validate() -> String:
-		if window < -1:
-			return "Invalid window"
-		if screen != -1 and window != -1:
-			return "Specify either screen or window"
 		return "" if screen == -1 or (screen >= 0 and screen < DisplayServer.get_screen_count()) else "Invalid screen"
 
 	func _to_string() -> String:
-		if window != -1:
-			return StringUtils.format("{}(window={})", action, window)
-		return action if screen == -1 else StringUtils.format("{}(screen={})", action, screen)
+		return action if screen == -1 else StringUtils.format("{}({})", action, screen)
+
+
+# ---------------------------------------------------------------------------
+class ScreenshotWindow extends ComputerAction:
+	var window := 0
+
+	func _init() -> void:
+		action = SCREENSHOT_WINDOW
+		pass
+
+	func validate() -> String:
+		return "Invalid window" if window < 0 else ""
+
+	func _to_string() -> String:
+		return action if window == 0 else StringUtils.format("{}({})", action, window)
 
 
 # ---------------------------------------------------------------------------
@@ -234,8 +245,10 @@ func deserialize(data: Dictionary) -> Variant:
 			result = OpenApp.new()
 		LIST_WINDOWS:
 			result = ListWindows.new()
-		SCREENSHOT:
-			result = Screenshot.new()
+		SCREENSHOT_MONITOR:
+			result = ScreenshotMonitor.new()
+		SCREENSHOT_WINDOW:
+			result = ScreenshotWindow.new()
 		WAIT:
 			result = Wait.new()
 		TYPE:
@@ -262,7 +275,7 @@ func deserialize(data: Dictionary) -> Variant:
 		match typeof(result.get(field)):
 			TYPE_INT:
 				if field == "window":
-					if not NumberUtils.is_number(value) or value < -1 or value > 0xffffffff or floorf(value) != value:
+					if not NumberUtils.is_number(value) or value < 0 or value > 0xffffffff or floorf(value) != value:
 						return null
 				elif not NumberUtils.is_int32(value):
 					return null

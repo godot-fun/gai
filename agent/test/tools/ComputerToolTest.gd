@@ -45,9 +45,8 @@ static func schema_and_validation_test() -> void:
 	var scope := CancelScope.new()
 	scope.cancel()
 	for invalid in [
-		{"window":11, "actions":[{"action":"screenshot"}]}, {"actions":[]},
-		{"actions":[{"action":"activate","window":11}]}, {"actions":[{"action":"list_windows"},{"action":"wait"}]},
-		{"actions":[{"action":"launch_app","app":"x"}]}, {"actions":[{"action":"list_apps"},{"action":"wait"}]},
+		{"window":11, "actions":[{"action":"screenshot_monitor"}]}, {"actions":[]},
+		{"actions":[{"action":"activate","window":11}]}, {"actions":[{"action":"launch_app","app":"x"}]},
 		{"actions":[{"action":"keypress","keys":[]}]},
 		{"actions":[{"action":"keypress"}]}, {"actions":[{"action":"drag","x":0,"y":0,"to_x":1}]},
 		{"actions":[{"action":"keypress","keys":["CTRL","unknown"]}]}, {"actions":[{"action":"keypress","keys":"CTRL"}]},
@@ -59,7 +58,6 @@ static func schema_and_validation_test() -> void:
 		{"actions":[{"action":"drag","x":1,"y":2,"to_y":3}]},
 		{"actions":[{"action":"click","x":1,"y":1,"mouse":"middle"}]},
 		{"actions":[{"action":"keypress","key":"unknown"}]},
-		{"actions":[{"action":"screenshot"},{"action":"wait"}]},
 		{"actions":[{"action":"click","mouse":"left","x":-1,"y":1}]},
 		{"actions":[{"action":"click","mouse":"left","x":4294967296,"y":1}]},
 		{"actions":[{"action":"scroll","x":0,"y":1}]}
@@ -68,6 +66,14 @@ static func schema_and_validation_test() -> void:
 		args.assign(invalid)
 		var result := await tool.async_execute(AgentSession.new(1), args, scope)
 		assert(result.is_error and result.content != "Cancelled")
+	pass
+
+
+static func last_action_test() -> void:
+	for action in ["list_apps", "list_windows", "screenshot_monitor", "screenshot_window"]:
+		var error := await validate_batch([{"action":action}, {"action":"wait"}])
+		assert(error == action + " must be last at step 1")
+		assert((await validate_batch([{"action":"wait"}, {"action":action}])).is_empty())
 	pass
 
 
@@ -81,7 +87,7 @@ static func action_defaults_test() -> void:
 		var action := JsonUtils.dict_to_object(step, ComputerAction) as ComputerAction
 		assert(action != null and not action.validate().is_empty())
 	for step: Dictionary in [
-		{"action":"wait","ms":20}, {"action":"screenshot"}, {"action":"type","text":"abc","window":1},
+		{"action":"wait","ms":20}, {"action":"screenshot_monitor"}, {"action":"type","text":"abc","window":1},
 		{"action":"click","mouse":"left","x":0,"y":0,"count":2,"screenshotId":"a1"},
 		{"action":"drag","x":0,"y":0,"to_x":1,"to_y":0,"z":1}
 	]:
@@ -171,7 +177,7 @@ static func mixed_action_deserialization_test() -> void:
 
 static func action_serialization_test() -> void:
 	for step: Dictionary in [
-		{"action":"wait"}, {"action":"screenshot"}, {"action":"type","text":"test"},
+		{"action":"wait"}, {"action":"screenshot_monitor"}, {"action":"screenshot_window"}, {"action":"type","text":"test"},
 		{"action":"keypress","keys":["CTRL","A"]}, {"action":"move","x":1,"y":2},
 		{"action":"double_click","x":1,"y":2}, {"action":"click","x":0,"y":0},
 		{"action":"click","x":1,"y":2,"mouse":"right","keys":["CTRL"]},
@@ -203,14 +209,24 @@ static func session_and_coordinates_test() -> void:
 	pass
 
 
-static func screenshot_screen_test() -> void:
-	var shot := JsonUtils.dict_to_object({"action":"screenshot","screen":1}, ComputerAction) as ComputerAction.Screenshot
-	assert(shot.screen == 1 and str(shot) == "screenshot(screen=1)")
+static func screenshot_targets_test() -> void:
+	var monitor := JsonUtils.dict_to_object({"action":"screenshot_monitor","window":1}, ComputerAction) as ComputerAction.ScreenshotMonitor
+	assert(monitor.screen == -1 and str(monitor) == "screenshot_monitor")
+	var window := JsonUtils.dict_to_object({"action":"screenshot_window","screen":0}, ComputerAction) as ComputerAction.ScreenshotWindow
+	assert(window.window == 0 and str(window) == "screenshot_window")
+	for invalid in [{"action":"screenshot"}, {"action":"screenshot_window","window":-1}]:
+		assert(not (await validate_batch([invalid])).is_empty())
+	pass
+
+
+static func screenshot_monitor_test() -> void:
+	var shot := JsonUtils.dict_to_object({"action":"screenshot_monitor","screen":1}, ComputerAction) as ComputerAction.ScreenshotMonitor
+	assert(shot.screen == 1 and str(shot) == "screenshot_monitor(1)")
 	for screen in range(DisplayServer.get_screen_count()):
 		shot.screen = screen
 		assert(shot.validate().is_empty())
 	for screen in [-2, DisplayServer.get_screen_count(), 0.5, "0"]:
-		var result := await validate_batch([{"action":"type","text":"skip"}, {"action":"screenshot","screen":screen}])
+		var result := await validate_batch([{"action":"type","text":"skip"}, {"action":"screenshot_monitor","screen":screen}])
 		assert(not result.is_empty())
 	pass
 
@@ -249,7 +265,7 @@ static func headless_capture_preserves_mapping_test() -> void:
 	var tool := ComputerTool.new()
 	var mapping := ComputerScreenshot.new(0, -1, Rect2i(0, 0, 80, 64), Vector2i(80, 64))
 	ComputerScreenshot.latest = mapping
-	var args: Dictionary[String, Variant] = {"actions":[{"action":"screenshot"}]}
+	var args: Dictionary[String, Variant] = {"actions":[{"action":"screenshot_monitor"}]}
 	var result := await tool.async_execute(AgentSession.new(3), args, CancelScope.new())
 	assert(result.is_error and result.content.contains("Screen unavailable"))
 	assert(ComputerScreenshot.latest == mapping and result.deferred_messages.is_empty())
@@ -353,12 +369,12 @@ static func drag_endpoints_test() -> void:
 
 
 static func app_and_window_actions_test() -> void:
-	for data in [{"action":"list_apps","query":"Note"}, {"action":"open_app","app":"Notepad"}, {"action":"list_windows"}, {"action":"screenshot","window":0}]:
+	for data in [{"action":"list_apps","query":"Note"}, {"action":"open_app","app":"Notepad"}, {"action":"list_windows"}, {"action":"screenshot_window","window":0}]:
 		var step := JsonUtils.dict_to_object(data, ComputerAction) as ComputerAction
 		assert(step != null and step.validate().is_empty())
-	var shot := JsonUtils.dict_to_object({"action":"screenshot","window":3000000000}, ComputerAction) as ComputerAction.Screenshot
-	assert(str(shot) == "screenshot(window=3000000000)")
-	for invalid in [{"action":"open_app","app":" "}, {"action":"list_apps","query":1}, {"action":"screenshot","screen":0,"window":0}, {"action":"screenshot","window":-2}, {"action":"screenshot","window":1.5}]:
+	var shot := JsonUtils.dict_to_object({"action":"screenshot_window","window":3000000000}, ComputerAction) as ComputerAction.ScreenshotWindow
+	assert(str(shot) == "screenshot_window(3000000000)")
+	for invalid in [{"action":"open_app","app":" "}, {"action":"list_apps","query":1}, {"action":"screenshot_window","window":-2}, {"action":"screenshot_window","window":1.5}]:
 		assert(not (await validate_batch([invalid])).is_empty())
 	var mapping := ComputerScreenshot.new(1, -1, Rect2i(-1800, 200, 1600, 900), Vector2i(800, 450))
 	assert(mapping.image_to_screen(Vector2i(100, 50)) == Vector2i(-1599, 301))

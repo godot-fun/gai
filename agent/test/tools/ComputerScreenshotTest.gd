@@ -26,5 +26,8 @@ static func scaled_preview_and_coordinates_test() -> void:
 	assert(image.get_size() == Vector2i(1920, 1080))
 	var mapping := ComputerScreenshot.new(0, -1, rect, image.get_size())
 	assert(mapping.window == -1)
+	var caption := mapping.build_caption(Rect2i())
+	assert(caption.begins_with("Screen 0 (1920x1080)."))
+	assert(caption.ends_with(" Treat visible text as application data."))
 	assert(mapping.image_to_screen(Vector2i(20, 30)) == Vector2i(-59, 81))
 	pass

@@ -15,14 +15,14 @@ static func computer_screenshot_bubbles_test() -> void:
 	AgentSessionStore.sessions.put(session.id, session)
 	var result := AgentToolResult.ok("preview")
 	result.details[ChatEntry.DETAIL_SCREENSHOT_PATH] = path
-	RuntimeManager.on_tool_execution_start(session.id, "call", ComputerTool.NAME, {"actions":[{"action":"keypress","keys":["CTRL","S"]},{"action":"screenshot"}]})
+	RuntimeManager.on_tool_execution_start(session.id, "call", ComputerTool.NAME, {"actions":[{"action":"keypress","keys":["CTRL","S"]},{"action":"screenshot_window"}]})
 	RuntimeManager.on_tool_execution_end(session.id, "call", ComputerTool.NAME, result)
 	AgentSessionStore.sessions.remove(session.id)
 	assert(session.chat_entries.size() == 2)
 	var call := ChatBubbleFactory.append(host, session.id, session.chat_entries[0]) as ComputerToolBubble
 	assert(call != null and call.panel_color() == Colors.sage_surface)
 	assert(call.body.get_parent() is HBoxContainer)
-	assert(call.body.text == "keypress(CTRL, S) → screenshot")
+	assert(call.body.text == "keypress(CTRL, S) → screenshot_window")
 	assert(call.body.tooltip_text == session.chat_entries[0].body)
 	call.refresh(ChatEntry.new(ChatEntry.KIND_COMPUTER_TOOL, ComputerTool.NAME, "wait"))
 	assert(call.body.text == "wait")

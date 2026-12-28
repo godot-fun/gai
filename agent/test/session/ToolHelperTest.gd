@@ -57,13 +57,13 @@ static func workspace_cd_prefix_is_hidden_in_summary_test() -> void:
 
 
 static func computer_summary_test() -> void:
-	var args: Dictionary[String, Variant] = {"actions":[{"action":"screenshot"}]}
-	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "screenshot")
+	var args: Dictionary[String, Variant] = {"actions":[{"action":"screenshot_window"}]}
+	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "screenshot_window")
 	args.actions = [
 		{"action":"click","x":1,"y":2,"mouse":"left"}, {"action":"type","text":"hello\nworld"},
-		{"action":"click","x":3,"y":4,"mouse":"left"}, {"action":"screenshot"}
+		{"action":"click","x":3,"y":4,"mouse":"left"}, {"action":"screenshot_window"}
 	]
-	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "click(1, 2)\ntype(hello\\nworld)\nclick(3, 4)\nscreenshot")
+	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "click(1, 2)\ntype(hello\\nworld)\nclick(3, 4)\nscreenshot_window")
 	args.actions = [{"action":"keypress","keys":["CTRL","L"]}]
 	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "keypress(CTRL, L)")
 	args.actions = [{"action":"drag","x":1,"y":2,"to_x":3,"to_y":4,"keys":["SHIFT"]}]
