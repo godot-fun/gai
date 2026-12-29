@@ -68,7 +68,7 @@ static func _static_init() -> void:
 	load_server_config()
 	gdf.events.application_end.connect(stop_process)
 	AgentEvents.events.proxy_address_changed.connect(on_proxy_address_changed)
-	AgentEvents.events.agent_end.connect(on_agent_end)
+	AgentEvents.events.session_removed.connect(on_session_removed)
 	pass
 
 
@@ -138,8 +138,8 @@ static func on_proxy_address_changed() -> void:
 	pass
 
 
-## Releases the browser page as soon as an agent run completes, fails, or is cancelled.
-static func on_agent_end(session_id: int, _error_message: String) -> void:
+## Keep the page across agent runs until its chat session is removed.
+static func on_session_removed(session_id: int) -> void:
 	await async_browser_close(session_id)
 	pass
 

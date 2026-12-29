@@ -53,17 +53,13 @@ static func async_run(session: AgentSession, client: ScriptedClient) -> Array[St
 	var on_end := func(_session_id: int, error_message: String) -> void: ends.append(error_message)
 	RuntimeManager.get_or_create_runtime(session.id)
 	AgentEvents.events.agent_end.disconnect(RuntimeManager.on_agent_end)
-	# Loop tests do not need the browser close or the workspace asset scan.
-	if AgentEvents.events.agent_end.is_connected(WebServer.on_agent_end):
-		AgentEvents.events.agent_end.disconnect(WebServer.on_agent_end)
+	# Loop tests do not need the workspace asset scan.
 	if AgentEvents.events.agent_start.is_connected(AssetTracker.on_agent_start):
 		AgentEvents.events.agent_start.disconnect(AssetTracker.on_agent_start)
 	AgentEvents.events.agent_end.connect(on_end)
 	await AgentLoop.run(session, client)
 	AgentEvents.events.agent_end.disconnect(on_end)
 	AgentEvents.events.agent_end.connect(RuntimeManager.on_agent_end)
-	if not AgentEvents.events.agent_end.is_connected(WebServer.on_agent_end):
-		AgentEvents.events.agent_end.connect(WebServer.on_agent_end)
 	if not AgentEvents.events.agent_start.is_connected(AssetTracker.on_agent_start):
 		AgentEvents.events.agent_start.connect(AssetTracker.on_agent_start)
 	AssetTracker.assets.clear()

@@ -2,7 +2,7 @@ import { HttpError, HttpStatus } from "../../http";
 import { BrowserSession } from "./browser-session";
 
 /**
- * Owns one isolated browser page per active agent run, keyed by session ID.
+ * Keeps one isolated browser page per chat session across agent runs.
  *
  * A BrowserSession still serializes its own operations, but sessions do not share a Page. The
  * manager keeps the session itself lazy, so creating a session does not open a browser tab until
