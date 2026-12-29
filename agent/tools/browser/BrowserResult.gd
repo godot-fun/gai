@@ -4,10 +4,11 @@ extends RefCounted
 ## Response from POST /browser/execute.
 
 var ok: bool
+## Display only. The model already has the actions in its tool call.
+var summary: String
 var completedActions: int
 var failedAction: int
-## Name of the completed observation, or JSON null for an ordinary batch.
-var observation: Variant = null
+var observation: String
 var url: String
 var title: String
 var error: String

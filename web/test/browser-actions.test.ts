@@ -30,6 +30,22 @@ test("all 17 actions have a parser and executor", () => {
   assert.deepEqual(names, new Set(BROWSER_ACTIONS));
 });
 
+test("summaries fall back to refs without exposing selectors, form data, files or URL credentials", () => {
+  const actions = readActions([
+    { action: "open", url: "https://alice:secret@example.org:1234/path?token=secret" },
+    { action: "click", ref: "e2" },
+    { action: "type", selector: "#private", text: "secret" },
+    { action: "press", key: "ctrl+enter" },
+    { action: "scroll" },
+    { action: "drag", ref: "e3", toRef: "e4" },
+    { action: "select", ref: "e5", value: "secret" },
+    { action: "upload", selector: "#private", files: [path.resolve("secret.txt")] },
+    { action: "dialog", value: "accept", text: "secret" },
+    { action: "screenshot" },
+  ]);
+  assert.deepEqual(actions.map(String), ["open(example.org)", "click(e2)", "type", "press(Control+Enter)", "scroll(down)", "drag(e3, e4)", "select(e5)", "upload", "dialog(accept)", "screenshot"]);
+});
+
 test("normalize model fields and preserve literal text without copying unrelated values", () => {
   const actions = readActions([
     { action: " click ", selector: "#go", text: "unused" },

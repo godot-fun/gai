@@ -235,8 +235,6 @@ static func on_tool_execution_start(session_id: int, _tool_call_id: String, tool
 	if session == null:
 		return
 	var summary := ToolHelper.get_tool_call_summary(tool_name, args)
-
-	# Extend the last browser or computer call unless a stop has been requested.
 	var entries := session.chat_entries
 	var runtime := get_runtime(session_id)
 	if ends_with_computer_or_browser_pair(entries, tool_name) and (runtime == null or not runtime.stop_requested):
@@ -290,9 +288,25 @@ static func on_tool_execution_end(session_id: int, _tool_call_id: String, tool_n
 		AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_FILE_TOOL, tool_name, path, details)
 		return
 
-	# Recheck the tail so a message inserted during execution breaks the group.
+	# A merged call precedes its result. A new call is still the last entry.
+	var merge := ends_with_computer_or_browser_pair(entries, tool_name)
+	if tool_name == BrowserTool.NAME:
+		var actions := str(details.get(ChatEntry.DETAIL_SUMMARY, "")).split("\n", false)
+		details.erase(ChatEntry.DETAIL_SUMMARY)
+		if not actions.is_empty() and not entries.is_empty():
+			var call := entries[-2] if merge else entries[-1]
+			if call.kind == ChatEntry.KIND_WEB_TOOL and call.title == tool_name:
+				var summary := ToolHelper.BROWSER_SEPARATOR.join(actions)
+				if merge:
+					var parts := call.body.rsplit(ToolHelper.BROWSER_SEPARATOR, true, actions.size())
+					if parts.size() > actions.size():
+						summary = parts[0] + ToolHelper.BROWSER_SEPARATOR + summary
+				if call.body != summary:
+					call.body = summary
+					AgentEvents.events.chat_entry_update.emit(session_id, call, StringUtils.EMPTY)
+
 	var body: String = details.get(ChatEntry.DETAIL_BODY, "")
-	if ends_with_computer_or_browser_pair(entries, tool_name):
+	if merge:
 		var result := entries[-1]
 		result.append_action_result(body, details.get(ChatEntry.DETAIL_IMAGE_PATHS, ""))
 		AgentEvents.events.chat_entry_update.emit(session.id, result, StringUtils.EMPTY)

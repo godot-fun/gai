@@ -188,18 +188,15 @@ static func action_group_round_trip_test() -> void:
 	pass
 
 
-static func action_group_matches_single_call_summary_test() -> void:
-	for tool: String in [BrowserTool.NAME, ComputerTool.NAME]:
-		var session := AgentSessionStore.create_session()
-		var actions := [{"action": "elements"}, {"action": "markdown"}]
-		if tool == ComputerTool.NAME:
-			actions = [{"action": "wait"}, {"action": "screenshot_window"}]
-		for id: String in ["1", "2"]:
-			RuntimeManager.on_tool_execution_start(session.id, id, tool, {"actions": actions})
-			RuntimeManager.on_tool_execution_end(session.id, id, tool, AgentToolResult.ok(id))
-		assert(session.chat_entries.size() == 2)
-		assert(session.chat_entries[0].body == ToolHelper.get_tool_call_summary(tool, {"actions": actions + actions}))
-		AgentSessionStore.delete_session(session.id)
+static func computer_group_matches_single_call_summary_test() -> void:
+	var session := AgentSessionStore.create_session()
+	var actions := [{"action": "wait"}, {"action": "screenshot_window"}]
+	for id: String in ["1", "2"]:
+		RuntimeManager.on_tool_execution_start(session.id, id, ComputerTool.NAME, {"actions": actions})
+		RuntimeManager.on_tool_execution_end(session.id, id, ComputerTool.NAME, AgentToolResult.ok(id))
+	assert(session.chat_entries.size() == 2)
+	assert(session.chat_entries[0].body == ToolHelper.computer_action_summary(actions + actions))
+	AgentSessionStore.delete_session(session.id)
 	pass
 
 
@@ -257,26 +254,76 @@ static func action_group_interleaved_sessions_test() -> void:
 	assert(session.chat_entries.size() == 2)
 	assert(session.chat_entries[1].body == "first\n\nsecond")
 	assert(other.chat_entries.size() == 2 and other.chat_entries[1].body == "other")
+	RuntimeManager.on_tool_execution_start(other.id, "4", BrowserTool.NAME, args)
 	RuntimeManager.request_stop(other.id)
-	action_result(other, BrowserTool.NAME, "4", "cancelled", "", true)
-	assert(other.chat_entries.size() == 4)
-	assert(other.chat_entries[1].body == "other" and other.chat_entries[3].body == "cancelled")
+	RuntimeManager.on_tool_execution_end(other.id, "4", BrowserTool.NAME, AgentToolResult.error("cancelled"))
+	assert(other.chat_entries.size() == 2)
+	assert(other.chat_entries[1].body == "other\n\ncancelled")
 	for item: AgentSession in [session, other]:
 		RuntimeManager.remove_runtime(item.id)
 		AgentSessionStore.delete_session(item.id)
 	pass
 
 
+static func browser_summary_replaces_current_batch_test() -> void:
+	var session := AgentSessionStore.create_session()
+	RuntimeManager.get_or_create_runtime(session.id)
+	var args: Dictionary[String, Variant] = {"actions": [{"action": "click", "ref": "e1"}, {"action": "screenshot"}]}
+	RuntimeManager.on_tool_execution_start(session.id, "1", BrowserTool.NAME, args)
+	assert(session.chat_entries.size() == 1 and session.chat_entries[0].body == "click › screenshot")
+	var first := AgentToolResult.ok("first")
+	first.details[ChatEntry.DETAIL_SUMMARY] = "click(搜索)\nscreenshot"
+	RuntimeManager.on_tool_execution_end(session.id, "1", BrowserTool.NAME, first)
+	assert(session.chat_entries.size() == 2)
+	assert(session.chat_entries[1].body == "first")
+	assert(not session.chat_entries[1].details.has(ChatEntry.DETAIL_SUMMARY))
+	var call := session.chat_entries[0]
+	assert(call.body == "click(搜索) › screenshot")
+	RuntimeManager.on_tool_execution_start(session.id, "2", BrowserTool.NAME, args)
+	assert(session.chat_entries.size() == 2 and call.body == "click(搜索) › screenshot › click › screenshot")
+	var failure := AgentToolResult.error("failed")
+	RuntimeManager.get_runtime(session.id).stop_requested = true
+	failure.details[ChatEntry.DETAIL_SUMMARY] = "click(Next › Page)\nscreenshot(skipped)"
+	RuntimeManager.on_tool_execution_end(session.id, "2", BrowserTool.NAME, failure)
+	assert(call.body == "click(搜索) › screenshot › click(Next › Page) › screenshot(skipped)")
+	assert(session.chat_entries.size() == 2 and session.chat_entries[1].body == "first\n\nfailed")
+	RuntimeManager.remove_runtime(session.id)
+	AgentSessionStore.delete_session(session.id)
+	pass
+
+
+static func browser_without_server_summary_keeps_result_test() -> void:
+	var session := AgentSessionStore.create_session()
+	RuntimeManager.get_or_create_runtime(session.id)
+	RuntimeManager.on_tool_execution_start(session.id, "1", BrowserTool.NAME, {"actions": [{"action": "click"}]})
+	RuntimeManager.on_tool_execution_end(session.id, "1", BrowserTool.NAME, AgentToolResult.error("request failed"))
+	assert(session.chat_entries[0].body == "click" and session.chat_entries[1].body == "request failed")
+	RuntimeManager.on_tool_execution_start(session.id, "2", BrowserTool.NAME, {"actions": [{"action": "elements"}]})
+	RuntimeManager.on_tool_execution_end(session.id, "2", BrowserTool.NAME, AgentToolResult.ok("legacy server"))
+	assert(session.chat_entries[0].body == "click › elements")
+	assert(session.chat_entries[1].body == "request failed\n\nlegacy server")
+	RuntimeManager.remove_runtime(session.id)
+	AgentSessionStore.delete_session(session.id)
+	pass
+
+
 static func action_group_interrupted_during_execution_test() -> void:
 	var session := AgentSessionStore.create_session()
+	RuntimeManager.get_or_create_runtime(session.id)
 	action_result(session, BrowserTool.NAME, "1", "first", "")
-	RuntimeManager.on_tool_execution_start(session.id, "2", BrowserTool.NAME, {"actions": [{"action": "elements"}]})
+	RuntimeManager.on_tool_execution_start(session.id, "2", BrowserTool.NAME, {"actions": [{"action": "click", "ref": "e2"}]})
 	AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_AGENT, ChatEntry.TITLE_AGENT, "break")
-	RuntimeManager.on_tool_execution_end(session.id, "2", BrowserTool.NAME, AgentToolResult.ok("second"))
+	var second := AgentToolResult.ok("second")
+	second.details[ChatEntry.DETAIL_SUMMARY] = "click(Go)"
+	RuntimeManager.on_tool_execution_end(session.id, "2", BrowserTool.NAME, second)
 	assert(session.chat_entries.size() == 4)
-	assert(session.chat_entries[1].body == "first" and session.chat_entries[3].body == "second")
+	assert(session.chat_entries[0].body == "elements › click" and session.chat_entries[1].body == "first")
+	assert(session.chat_entries[2].body == "break")
+	assert(session.chat_entries[3].body == "second")
 	action_result(session, BrowserTool.NAME, "3", "third", "")
 	assert(session.chat_entries.size() == 6)
+	assert(session.chat_entries[4].body == "elements")
+	RuntimeManager.remove_runtime(session.id)
 	AgentSessionStore.delete_session(session.id)
 	pass
 
@@ -286,6 +333,8 @@ static func action_result(session: AgentSession, tool: String, call_id: String, 
 	var args: Dictionary[String, Variant] = {"actions": [{"action": action}]}
 	var details := AgentToolResult.ui_image_details(tool, text, path)
 	var result := AgentToolResult.error(text, details) if failed else AgentToolResult.ok(text, details)
+	if tool == BrowserTool.NAME:
+		result.details[ChatEntry.DETAIL_SUMMARY] = action
 	RuntimeManager.on_tool_execution_start(session.id, call_id, tool, args)
 	RuntimeManager.on_tool_execution_end(session.id, call_id, tool, result)
 	return result

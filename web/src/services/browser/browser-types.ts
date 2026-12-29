@@ -8,11 +8,13 @@ export interface BrowserDialog {
 
 export interface BrowserResult {
   ok: boolean;
+  /** One line per requested action. Steps after a failure are marked skipped. */
+  summary: string;
   completedActions: number;
   /** One-based action number, or zero when the batch succeeded. */
   failedAction: number;
   /** Only a successfully completed observation is reported, never an automatic preview. */
-  observation: BrowserObservation | null;
+  observation: BrowserObservation | "";
   url: string;
   title: string;
   error: string;

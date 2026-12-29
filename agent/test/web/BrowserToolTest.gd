@@ -23,6 +23,18 @@ func browser_result_uses_tool_name_test() -> void:
 	pass
 
 
+func browser_summary_is_ui_only_test() -> void:
+	var response: BrowserResult = JsonUtils.json_to_object('{"ok":true,"summary":"click(Search)\\ntype(Search, Godot Engine)","completedActions":2}', BrowserResult)
+	for success: bool in [true, false]:
+		response.ok = success
+		var result := await BrowserTool.new().to_result(response, CancelScope.new())
+		assert(result.is_error != success)
+		assert(result.details[ChatEntry.DETAIL_SUMMARY] == "click(Search)\ntype(Search, Godot Engine)")
+		assert(not result.content.contains("Godot Engine"))
+		assert(not result.details[ChatEntry.DETAIL_BODY].contains("Godot Engine"))
+	pass
+
+
 func browser_explicit_screenshot_test() -> void:
 	var path := BrowserTool.create_screenshot_path()
 	var image := Image.create(64, 32, false, Image.FORMAT_RGB8)
@@ -33,7 +45,7 @@ func browser_explicit_screenshot_test() -> void:
 	response.ok = true
 	response.screenshotPath = path
 	response.completedActions = 2
-	for observation: Variant in [null, "elements", "markdown", "screenshot"]:
+	for observation: String in ["", "elements", "markdown", "screenshot"]:
 		response.observation = observation
 		var result := await tool.to_result(response, CancelScope.new())
 		assert(not result.is_error)
@@ -124,11 +136,11 @@ func describe_without_a_snapshot_test() -> void:
 
 ## The wire contract with `POST /browser/execute`, checked without a running server.
 func browser_wire_format_test() -> void:
-	var body := "{\"ok\":false,\"completedActions\":1,\"failedAction\":2,\"observation\":null,\"url\":\"https://example.com/\",\"title\":\"Example\",\"error\":\"click failed: ref e9 is stale\",\"snapshot\":\"\",\"markdown\":\"\",\"screenshotPath\":\"C:/cache/action.webp\",\"screenshotError\":\"\"}"
+	var body := "{\"ok\":false,\"completedActions\":1,\"failedAction\":2,\"observation\":\"\",\"url\":\"https://example.com/\",\"title\":\"Example\",\"error\":\"click failed: ref e9 is stale\",\"snapshot\":\"\",\"markdown\":\"\",\"screenshotPath\":\"C:/cache/action.webp\",\"screenshotError\":\"\"}"
 	var response: BrowserResult = JsonUtils.json_to_object(body, BrowserResult)
 	assert(response != null)
 	assert(not response.ok and response.completedActions == 1 and response.failedAction == 2)
-	assert(response.observation == null and response.describe().begins_with("Step 2 (1 action completed): click failed"))
+	assert(response.observation.is_empty() and response.describe().begins_with("Step 2 (1 action completed): click failed"))
 	assert(response.url == "https://example.com/")
 	assert(response.title == "Example")
 	assert(response.error.contains("stale"))

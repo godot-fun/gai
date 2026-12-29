@@ -22,6 +22,7 @@ interface FakePageOptions {
   passwordRefs?: readonly string[];
   /** Selectors the fake page resolves; anything else resolves to zero matches. */
   matched?: readonly string[];
+  label?: (selector: string) => string;
   html?: string;
   url?: string;
   popup?: Page;
@@ -44,10 +45,13 @@ function createFakePage(options: FakePageOptions = {}): Page {
     first: () => locator,
     ariaSnapshot: async () => options.aria ?? "",
     count: async () => (matches() ? 1 : 0),
-    evaluate: async () => {
+    evaluate: async (_fn: unknown, click?: boolean) => {
       if (!matches()) throw new Error("element detached");
-      return options.popupExpected ?? options.passwordRefs?.includes(selector) ?? false;
+      const sensitive = options.passwordRefs?.includes(selector) ?? false;
+      if (click === undefined) return sensitive;
+      return { name: options.label?.(selector) ?? "", sensitive, popupExpected: click && !!options.popupExpected };
     },
+    fill: async () => undefined,
     click: async ({ signal }: { signal?: AbortSignal }) => {
       options.onClick?.(signal);
       if (options.dialog) page.emit("dialog", createFakeDialog(options.dialog));
@@ -141,9 +145,10 @@ test("a runtime failure reports progress and skips all later actions", async () 
   const result = await session.execute(readActions([open, { action: "click", ref: "e7" }, open, { action: "elements" }]));
   assert.equal(result.ok, false);
   assert.match(result.error, /click failed: ref e7 is stale/);
+  assert.equal(result.summary, "open(example.com)\nclick(e7)\nopen(skipped)\nelements(skipped)");
   assert.equal(result.completedActions, 1);
   assert.equal(result.failedAction, 2);
-  assert.equal(result.observation, null);
+  assert.equal(result.observation, "");
   assert.equal(navigations, 1);
 });
 
@@ -241,7 +246,7 @@ test("a dialog during layout, capture or title collection is reported and remain
       phase === "title" ? undefined : path.join(os.tmpdir(), "preview.webp"));
     assert.equal(result.ok, !explicit);
     assert.equal(result.completedActions, explicit ? 0 : 1);
-    assert.equal(result.observation, explicit ? null : "elements");
+    assert.equal(result.observation, explicit ? "" : "elements");
     assert.deepEqual(result.dialog, { type: "confirm", message: phase });
     assert.equal(result.screenshotPath, "");
     assert.equal(result.title, "");
@@ -456,12 +461,48 @@ test("observe masks a filled field if it disappears before its type can be check
   assert.equal(result.snapshot, '- textbox "Account" [ref=e2]: ••••');
 });
 
+test("type shows the full input with literal line escapes unless the field is sensitive or unknown", async () => {
+  const page = createFakePage({
+    passwordRefs: ["#pw"],
+    label: (selector) => {
+      if (selector === "#unknown") throw new Error("inspection failed");
+      return selector === "#pw" ? "Password" : "";
+    },
+  });
+  const text = "  first  line\r\n" + "第二行".repeat(50) + "  ";
+  const result = await new BrowserSession(async () => page).execute(readActions([
+    { action: "type", selector: "textarea", text },
+    { action: "type", selector: "#pw", text: "hidden" },
+    { action: "type", selector: "#unknown", text: "also hidden" },
+  ]));
+  assert.ok(result.ok, result.error);
+  assert.equal(result.summary, "type(  first  line\\r\\n" + "第二行".repeat(50) + "  )\ntype(Password, ••••)\ntype");
+});
+
+test("a failed label lookup still follows delayed popups without exposing selectors", async () => {
+  let clicks = 0;
+  const popup = createFakePage({ url: "https://popup.example/", onClick: () => { clicks++; } });
+  const page = createFakePage({
+    popup, popupDelayMs: 450,
+    label: () => { throw new Error("label unavailable"); },
+    onClick: () => { clicks++; },
+  });
+  const result = await new BrowserSession(async () => page).execute(readActions([
+    { action: "click", ref: "e1" }, { action: "click", selector: "#private" },
+  ]));
+  assert.ok(result.ok, result.error);
+  assert.equal(clicks, 2);
+  assert.equal(result.url, "https://popup.example/");
+  assert.equal(result.summary, "click(e1)\nclick");
+});
+
 test("execute resolves a ref through the aria-ref selector", async () => {
   let clicks = 0;
-  const page = createFakePage({ matched: ["aria-ref=e7"], onClick: () => { clicks += 1; } });
+  const page = createFakePage({ matched: ["aria-ref=e7"], label: () => "Sign in", onClick: () => { clicks += 1; } });
   const session = new BrowserSession(async () => page);
   const result = await session.execute(readActions([{ action: "click", ref: "e7" }]));
   assert.equal(result.ok, true);
+  assert.equal(result.summary, "click(Sign in)");
   assert.equal(clicks, 1);
 });
 
@@ -493,7 +534,7 @@ test("one screenshot per batch, only explicit screenshots are model observations
   const session = new BrowserSession(async () => createFakePage({ onScreenshot: () => { shots++; } }));
   const open = { action: "open", url: "https://example.com/" };
   const opened = await session.execute(readActions([open]), screenshot);
-  assert.equal(opened.observation, null);
+  assert.equal(opened.observation, "");
   assert.equal(shots, 0);
   for (const action of ["elements", "markdown", "screenshot"]) {
     const before: number = shots;
@@ -519,7 +560,7 @@ test("preview errors are nonfatal, an explicit screenshot failure is reported on
   assert.equal(explicit.ok, false);
   assert.equal(explicit.completedActions, 0);
   assert.equal(explicit.failedAction, 1);
-  assert.equal(explicit.observation, null);
+  assert.equal(explicit.observation, "");
   assert.equal(attempts, 2);
 });
 

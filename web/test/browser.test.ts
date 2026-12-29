@@ -169,6 +169,7 @@ test("fill, press and observe the resulting page in a single request", async (t)
   const result = await execute([{ action: "type", ref, text: "Ada" }, { action: "press", key: "Enter" }, { action: "elements" }], 82, screenshot);
   assert.ok(result.ok, result.error);
   assert.equal(result.title, "Ada");
+  assert.equal(result.summary, "type(Name, Ada)\npress(Enter)\nelements");
   assert.match(result.snapshot, /Ada/);
   assert.equal(result.observation, "elements");
   assert.equal(result.completedActions, 3);
@@ -176,10 +177,38 @@ test("fill, press and observe the resulting page in a single request", async (t)
   assert.equal(result.screenshotPath, screenshot);
 });
 
+test("summary shows typed text with pre-action labels, excluding passwords, codes and existing values", async (t) => {
+  await openFixture(t, 108, `
+    <label for="pw">Password</label><input id="pw" type="password">
+    <label for="search"><input id="nested" type="password" aria-label="PIN"></label>
+    <input autocomplete="one-time-code" aria-label="OTP">
+    <input id="search" placeholder="Search">
+    <span id="label">保存</span><button aria-labelledby="label" onclick="this.remove()">Go</button>
+    <div contenteditable="true">private draft</div>
+    <textarea>private notes</textarea>
+    <label><span>User</span><input id="user" value="private name"></label>
+    <input type="submit" value="Sign in">
+    <button title="Close"></button>`);
+  const result = await execute([
+    { action: "type", selector: "#pw", text: "secret" },
+    { action: "type", selector: "#nested", text: "9876" },
+    { action: "type", selector: "[autocomplete]", text: "123456" },
+    { action: "type", selector: "[placeholder]", text: "Godot Engine" },
+    { action: "click", selector: "[aria-labelledby]" },
+    { action: "hover", selector: "[contenteditable]" },
+    { action: "hover", selector: "textarea" },
+    { action: "hover", selector: "#user" },
+    { action: "hover", selector: "[type=submit]" },
+    { action: "hover", selector: "[title]" },
+  ], 108);
+  assert.ok(result.ok, result.error);
+  assert.equal(result.summary, "type(Password, ••••)\ntype(PIN, ••••)\ntype(OTP, ••••)\ntype(Search, Godot Engine)\nclick(保存)\nhover\nhover\nhover(User)\nhover(Sign in)\nhover(Close)");
+});
+
 test("hover, select and scroll to a target before observing the result", async (t) => {
   const { screenshot } = await openFixture(t, 83, `<title>Ready</title>
     <button onmouseenter="document.title='Hovered'">Start</button>
-    <select onchange="document.title+=' '+this.value"><option>A</option><option>B</option></select>
+    <select aria-label="Choice" onchange="document.title+=' '+this.value"><option>A</option><option>B</option></select>
     <div style="height:200vh"></div><button id="last">End</button>`);
   const result = await execute([
     { action: "hover", selector: "button" },
@@ -190,6 +219,7 @@ test("hover, select and scroll to a target before observing the result", async (
   ], 83, screenshot);
   assert.ok(result.ok, result.error);
   assert.equal(result.title, "Hovered B");
+  assert.equal(result.summary, "hover(Start)\nselect(Choice)\nscroll(down)\nscroll(End)\nscreenshot");
   assert.equal(result.completedActions, 5);
   assert.equal(result.observation, "screenshot");
   assert.ok((await stat(screenshot)).size > 0);
@@ -217,7 +247,8 @@ test("a runtime miss reports the completed prefix and skips subsequent edits", a
   assert.equal(result.completedActions, 1);
   assert.equal(result.failedAction, 2);
   assert.equal(result.title, "Done");
-  assert.equal(result.observation, null);
+  assert.equal(result.summary, "type(Name, Done)\nclick(e999)\ntype(skipped)\nscreenshot(skipped)");
+  assert.equal(result.observation, "");
   assert.equal(result.screenshotPath, screenshot);
 });
 
@@ -287,6 +318,7 @@ test("a click can navigate in place and the next click can open a delayed popup"
   const popup = await execute([{ action: "click", selector: "button" }, { action: "elements" }], 98, screenshot);
   assert.ok(popup.ok, popup.error);
   assert.equal(new URL(popup.url).pathname, "/popup");
+  assert.equal(popup.summary, "click(Open)\nelements");
   assert.equal(popup.observation, "elements");
   assert.match(popup.snapshot, /button "Open"/);
 });
@@ -301,6 +333,7 @@ test("a click on a nested link label follows target=_blank before the next actio
   assert.ok(result.ok, result.error);
   assert.equal(new URL(result.url).pathname, "/linked");
   assert.equal(result.title, "popup");
+  assert.equal(result.summary, "click(Visit)\ntype(popup)");
 });
 
 test("a delegated handler can open a popup after an ordinary button has settled", async (t) => {
@@ -372,9 +405,11 @@ test("drag supports HTML drops by ref and pointer drags by selector", async (t) 
   const first = await execute([{ action: "drag", ref, toRef }], 94, screenshot);
   assert.equal(first.ok, true, first.error);
   assert.equal(first.title, "Dropped card");
+  assert.equal(first.summary, "drag(Card, Box)");
   const second = await execute([{ action: "drag", selector: "#handle", toSelector: "#box" }], 94, screenshot);
   assert.equal(second.ok, true, second.error);
   assert.equal(second.title, "box");
+  assert.equal(second.summary, "drag(Handle, Box)");
   assert.equal(second.screenshotPath, screenshot);
 });
 
@@ -397,6 +432,7 @@ test("upload selects hidden input files and handles a chooser button by ref", as
   const direct = await execute([{ action: "upload", selector: "#media", files }], 92, screenshot);
   assert.equal(direct.ok, true, direct.error);
   assert.equal(direct.title, "one file.txt,two.txt");
+  assert.equal(direct.summary, "upload");
   const observed = await execute([{ action: "elements" }], 92);
   const ref = /Choose"[^\n]*\[ref=((?:f\d+)?e\d+)\]/.exec(observed.snapshot)?.[1];
   assert.ok(ref, observed.snapshot);
@@ -406,4 +442,5 @@ test("upload selects hidden input files and handles a chooser button by ref", as
   const chooser = await execute([{ action: "upload", ref, files: files.slice(1) }], 92, screenshot);
   assert.equal(chooser.ok, true, chooser.error);
   assert.equal(chooser.title, "two.txt");
+  assert.equal(chooser.summary, "upload(Choose)");
 });

@@ -44,6 +44,7 @@ const TITLE_COMPACTION := "Context Summary"
 ## [member body].
 const DETAIL_TITLE := "title"
 const DETAIL_BODY := "body"
+const DETAIL_SUMMARY := "summary"
 ## Image reads and tool screenshots share one ordered list, one path per line.
 const DETAIL_IMAGE_PATHS := "image_paths"
 

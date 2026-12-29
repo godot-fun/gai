@@ -140,15 +140,21 @@ For prompts, supply the answer in `text`. If another dialog opens immediately, a
 `POST /browser/execute` returns the following fields.
 
 ```text
-{ ok, completedActions, failedAction, observation, url, title, error,
+{ ok, summary, completedActions, failedAction, observation, url, title, error,
   snapshot, markdown, dialog, screenshotPath, screenshotError }
 ```
 
 - Invalid parameters, an invalid preview path or a misplaced observation return HTTP 400 before any actions run.
+- `summary` contains one line per requested action, such as `click(Search)\ntype(Search, Godot)\npress(Enter)`.
+  Chat shows action names immediately, then replaces them with this summary.
+  Steps after a failure appear as `type(skipped)`, for example. Targets use page labels when available,
+  falling back to refs or just the action. Ordinary typed text appears in chat history with line breaks escaped.
+  Password and one-time-code fields identified by type or autocomplete are masked. If the target cannot
+  be inspected, the text is omitted. Selector strings and upload paths are omitted.
 - A page failure returns HTTP 200 with `ok: false`. The server stops at the first failure.
   `completedActions` counts successful actions and `failedAction` is the one-based failure position
   (zero on success). Earlier actions remain in effect. Check the page before retrying a submission.
-- `observation` is the completed observation name or `null`. Automatic previews never attach a model image.
+- `observation` is the completed observation name or `""`. Automatic previews never attach a model image.
   A failed preview sets `screenshotError` without failing the batch. An explicit screenshot failure fails its action.
 - `dialog` is `null` when the page accepts input. Unused text fields are empty strings.
 

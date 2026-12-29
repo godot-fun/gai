@@ -1,6 +1,8 @@
 class_name ToolHelper
 extends Object
 
+const BROWSER_SEPARATOR := " › "
+
 ## Effective id of [param tool_call]. Providers that omit ids make the agent answer with the
 ## function name, so history sanitizing has to apply the same fallback.
 static func resolve_tool_call_id(tool_call: ToolCall) -> String:
@@ -45,7 +47,16 @@ static func get_tool_call_summary(tool_name: String, args: Dictionary[String, Va
 		WebFetchTool.NAME:
 			return str(args.get(WebFetchTool.ARG_URL, ""))
 		BrowserTool.NAME:
-			return browser_action_summary(args.get(BrowserTool.ARG_ACTIONS))
+			# Log only action names until the browser can identify sensitive fields.
+			var actions: Variant = args.get(BrowserTool.ARG_ACTIONS)
+			var names: Array[String] = []
+			if actions is Array:
+				for step: Variant in actions:
+					if step is Dictionary and step.get("action") is String:
+						var action: String = step.action.strip_edges()
+						if action.is_valid_ascii_identifier():
+							names.append(action)
+			return join_action_summaries(tool_name, names)
 		ComputerTool.NAME:
 			return computer_action_summary(args.get(ComputerTool.ARG_ACTIONS))
 	for key: String in args:
@@ -57,7 +68,7 @@ static func get_tool_call_summary(tool_name: String, args: Dictionary[String, Va
 
 ## Use the same separator within one call and across consecutive calls.
 static func join_action_summaries(tool_name: String, summaries: Array[String]) -> String:
-	var separator := " → " if tool_name == ComputerTool.NAME else " › "
+	var separator := " → " if tool_name == ComputerTool.NAME else BROWSER_SEPARATOR
 	return separator.join(summaries.filter(StringUtils.is_not_empty))
 
 
@@ -73,39 +84,3 @@ static func computer_action_summary(actions: Variant) -> String:
 		if action != null and action.validate().is_empty():
 			lines.append(str(action).replace("\r", "\\r").replace("\n", "\\n"))
 	return join_action_summaries(ComputerTool.NAME, lines)
-
-
-static func browser_display_field(item: Dictionary, key: String) -> String:
-	var value: Variant = item.get(key)
-	return value.strip_edges() if value is String else ""
-
-
-## Display only. Never include form text, selectors, file paths or URL credentials in a call summary.
-static func browser_action_summary(actions: Variant) -> String:
-	if actions is not Array:
-		return ""
-	var lines: Array[String] = []
-	for item: Variant in actions:
-		if item is not Dictionary:
-			continue
-		var action := browser_display_field(item, "action")
-		if action.is_empty():
-			continue
-		var label := browser_display_field(item, "ref")
-		match action:
-			"open":
-				label = HttpUtils.get_host_from_url(browser_display_field(item, "url"))
-			"press":
-				label = browser_display_field(item, "key")
-			"scroll":
-				if label.is_empty():
-					label = browser_display_field(item, "direction")
-			"drag":
-				var dest := browser_display_field(item, "toRef")
-				if not label.is_empty() and not dest.is_empty():
-					label += " → " + dest
-			"dialog":
-				label = browser_display_field(item, "value")
-		var line := action if label.is_empty() else StringUtils.format("{}({})", action, label)
-		lines.append(line.replace("\r", "\\r").replace("\n", "\\n"))
-	return join_action_summaries(BrowserTool.NAME, lines)

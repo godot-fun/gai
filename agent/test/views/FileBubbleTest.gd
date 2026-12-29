@@ -28,18 +28,12 @@ static func long_file_path_button_fills_the_row_test() -> void:
 
 static func browser_actions_show_chevrons_test() -> void:
 	var host := add_host()
-	var args: Dictionary[String, Variant] = {"actions": [
-		{"action": "open", "url": "https://the-internet.herokuapp.com/"},
-		{"action": "click", "selector": "button"},
-		{"action": "markdown"}
-	]}
-	var summary := ToolHelper.get_tool_call_summary(BrowserTool.NAME, args)
+	var summary := "open(example.com) › click(Search) › type(Search, Godot) › markdown"
 	var entry := ChatEntry.new(ChatEntry.KIND_WEB_TOOL, BrowserTool.NAME, summary)
 	var bubble := ChatBubbleFactory.append(host, 1, entry) as WebToolBubble
 	var edit := bubble.find_children("*", "LineEdit", true, false)[0] as LineEdit
-	assert(entry.body == "open(the-internet.herokuapp.com) › click › markdown")
-	assert(edit.text == entry.body)
-	assert(edit.tooltip_text == entry.body)
+	assert(edit.text == summary)
+	assert(edit.tooltip_text == summary)
 	host.free()
 	pass
 

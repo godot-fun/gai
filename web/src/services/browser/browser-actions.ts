@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Locator, Page } from "playwright-core";
 import { HttpError, HttpStatus, optionalString, requireString } from "../../http";
 import { errorMessage, isBlank, isOneOf, parseHttpUrl, raceTimeout, trimOrEmpty } from "../../utils";
+import { PASSWORD_MASK } from "./aria";
 import { browserService, PAGE_SETTLE_TIMEOUT_MS } from "./browser-service";
 import type { BrowserResult } from "./browser-types";
 import { takeSnapshot } from "./snapshot";
@@ -26,6 +27,16 @@ export abstract class BrowserAction {
   constructor(readonly action: BrowserActionName, _data: Fields) {}
 
   validateContext(_isLast: boolean): void {}
+
+  toString(): string {
+    return this.action;
+  }
+
+  protected format(label: string, input?: string): string {
+    const text = label.replace(/\s+/g, " ").trim();
+    const args = [text, input].filter(Boolean).join(", ");
+    return args ? `${this.action}(${args})` : this.action;
+  }
 
   abstract execute(context: ActionContext): Promise<void>;
 }
@@ -65,18 +76,22 @@ class Screenshot extends ObservationAction {
 // Navigation
 
 class Open extends BrowserAction {
-  readonly url: string;
+  readonly url: URL;
 
   constructor(action: BrowserActionName, data: Fields) {
     super(action, data);
     const raw = requireString(data.url, "url").trim();
     const url = parseHttpUrl(raw);
     if (url === null || !/^https?:\/\//i.test(raw)) throw new Error("url must be an absolute HTTP or HTTPS URL");
-    this.url = url.href;
+    this.url = url;
+  }
+
+  override toString(): string {
+    return this.format(this.url.hostname);
   }
 
   async execute({ page, timeout, signal }: ActionContext): Promise<void> {
-    await page.goto(this.url, { waitUntil: "domcontentloaded", timeout, signal });
+    await page.goto(this.url.href, { waitUntil: "domcontentloaded", timeout, signal });
     // A chatty page can keep requests open forever. Waiting for load is best effort.
     await page.waitForLoadState("load", { timeout: Math.min(timeout, PAGE_SETTLE_TIMEOUT_MS), signal }).catch(() => undefined);
   }
@@ -105,6 +120,11 @@ class Reload extends BrowserAction {
 interface Target {
   ref: string;
   selector: string;
+  info?: ReturnType<typeof describeTarget>;
+}
+
+function targetName(target: Target): string {
+  return target.info?.name || target.ref;
 }
 
 function readTarget(data: Fields, drop = false): Target | null {
@@ -116,13 +136,59 @@ function readTarget(data: Fields, drop = false): Target | null {
 }
 
 /** Resolve on the current page at execution time. A stale ref must never fall back to another element. */
-async function resolveTarget(page: Page, { ref, selector }: Target): Promise<Locator> {
+async function resolveTarget({ page, signal, timeout }: ActionContext, target: Target, action: BrowserActionName): Promise<Locator> {
+  const { ref, selector } = target;
   const locator = page.locator(ref ? `aria-ref=${ref}` : selector).first();
   // Playwright waits for a selector to appear. A snapshot ref is tied to the original node.
   if (ref && (await locator.count().catch(() => 0)) === 0) {
     throw new Error(`ref ${ref} is stale: the page changed since the last snapshot, use elements to refresh refs`);
   }
+  // Press displays only the key. Other actions use a best-effort label before the page changes.
+  if (action !== "press") {
+    // A newly opened page may still be rendering the field needed for the privacy check.
+    const wait = Math.min(timeout, action === "type" ? 1_500 : 300);
+    target.info = await locator.evaluate(describeTarget, action === "click", { timeout: wait, signal }).catch(() => undefined);
+  }
   return locator;
+}
+
+/** Read the label before a click navigates or a fill changes the page. Never read editable values. */
+function describeTarget(element: Element, click: boolean) {
+  // Share the label lookup with the popup check. Delegated handlers may have no hint on the node.
+  let popupExpected = click && document.scripts.length > 0;
+  if (click && !popupExpected) {
+    const target = element.closest("[formtarget]")?.getAttribute("formtarget")
+      ?? element.closest("a[target],area[target],form[target]")?.getAttribute("target")
+      ?? document.querySelector("base[target]")?.getAttribute("target");
+    const handler = element.closest("[onclick]")?.getAttribute("onclick") ?? "";
+    popupExpected = (!!target && !/^_(self|parent|top)$/i.test(target)) || /\b(open|setTimeout|setInterval)\b/.test(handler);
+  }
+  const editable = 'input, textarea, select, [contenteditable], [role="textbox"], [role="searchbox"], [role="combobox"]';
+  const text = (node?: Node | null): string => {
+    if (node?.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
+    if (!(node instanceof HTMLElement) || node.closest(editable) || node.isContentEditable) return "";
+    if (node.querySelector(editable)) {
+      // A wrapping label can contain both a caption and a live field.
+      if (!(node instanceof HTMLLabelElement)) return "";
+      return Array.from(node.childNodes, text).join(" ").trim();
+    }
+    return node.innerText.trim();
+  };
+  const root = element.getRootNode() as Document | ShadowRoot;
+  const labelledBy = element.getAttribute("aria-labelledby")?.trim().split(/\s+/)
+    .map(id => text(root.getElementById(id))).join(" ").trim();
+  const label = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement
+    ? element.labels?.[0] : null;
+  // Only button inputs use the value attribute as their visible caption.
+  const caption = element.matches('input[type="button"], input[type="submit"], input[type="reset"]')
+    ? element.getAttribute("value")?.trim() : "";
+  const name = labelledBy || element.getAttribute("aria-label")?.trim() || text(label)
+    || element.getAttribute("placeholder")?.trim() || element.getAttribute("title")?.trim()
+    || element.getAttribute("alt")?.trim() || caption || text(element);
+  // Playwright can redirect a fill on a label to its associated control.
+  const control = element instanceof HTMLInputElement ? element : element.closest("label")?.control ?? element;
+  const sensitive = control.matches('input[type="password"], [autocomplete~="current-password" i], [autocomplete~="new-password" i], [autocomplete~="one-time-code" i]');
+  return { name: name.replace(/\s+/g, " ").slice(0, 80), sensitive, popupExpected };
 }
 
 abstract class TargetAction extends BrowserAction {
@@ -135,8 +201,12 @@ abstract class TargetAction extends BrowserAction {
     this.target = target;
   }
 
+  override toString(): string {
+    return this.format(targetName(this.target));
+  }
+
   async execute(context: ActionContext): Promise<void> {
-    const target = await resolveTarget(context.page, this.target);
+    const target = await resolveTarget(context, this.target, this.action);
     return this.executeTarget(target, context);
   }
 
@@ -150,21 +220,10 @@ abstract class TargetAction extends BrowserAction {
 const POPUP_EVENT_WAIT_MS = 1_500;
 const CLICK_SETTLE_MS = 300;
 
-function expectsPopup(element: Element): boolean {
-  // Scripts can register delegated handlers with no visible hint on the clicked node.
-  // Avoid scanning script bodies or patching window.open in the page.
-  if (document.scripts.length) return true;
-  const target = element.closest("[formtarget]")?.getAttribute("formtarget")
-    ?? element.closest("a[target],area[target],form[target]")?.getAttribute("target")
-    ?? document.querySelector("base[target]")?.getAttribute("target");
-  if (target && !/^_(self|parent|top)$/i.test(target)) return true;
-  const handler = element.closest("[onclick]")?.getAttribute("onclick") ?? "";
-  return /\b(open|setTimeout|setInterval)\b/.test(handler);
-}
-
 class Click extends TargetAction {
   async executeTarget(target: Locator, { page, timeout, adoptPopup, signal, dialogSignal }: ActionContext): Promise<void> {
-    const popupExpected = await target.evaluate(expectsPopup, undefined, { timeout, signal });
+    // A late selector may have missed the optional inspection. Allow the full popup window then.
+    const popupExpected = this.target.info?.popupExpected ?? true;
     const destination = Promise.withResolvers<Page | undefined>();
     const onNavigation = (): void => destination.resolve(undefined);
     let popup: Page | undefined;
@@ -206,8 +265,15 @@ class Drag extends TargetAction {
     this.drop = drop;
   }
 
-  async executeTarget(source: Locator, { page, timeout, signal }: ActionContext): Promise<void> {
-    const target = await resolveTarget(page, this.drop);
+  override toString(): string {
+    const from = targetName(this.target);
+    const to = targetName(this.drop);
+    return from || to ? this.format(`${from || "?"}, ${to || "?"}`) : this.action;
+  }
+
+  async executeTarget(source: Locator, context: ActionContext): Promise<void> {
+    const { timeout, signal } = context;
+    const target = await resolveTarget(context, this.drop, this.action);
     // Sortable controls can use the first move to start dragging and later moves to pick the target.
     await source.dragTo(target, { timeout, steps: 5, signal });
   }
@@ -224,9 +290,14 @@ class Scroll extends BrowserAction {
     if (this.direction !== "up" && this.direction !== "down") throw new Error("direction must be up or down");
   }
 
-  async execute({ page, timeout, signal }: ActionContext): Promise<void> {
+  override toString(): string {
+    return this.format(this.target ? targetName(this.target) : this.direction);
+  }
+
+  async execute(context: ActionContext): Promise<void> {
+    const { page, timeout, signal } = context;
     if (this.target) {
-      const target = await resolveTarget(page, this.target);
+      const target = await resolveTarget(context, this.target, this.action);
       await target.scrollIntoViewIfNeeded({ timeout, signal });
       return;
     }
@@ -248,6 +319,13 @@ class TypeText extends TargetAction {
     if (!this.text) throw new Error("needs non-empty text");
   }
 
+  override toString(): string {
+    // Omit input if the field could not be checked. Match ComputerTool's line escapes otherwise.
+    if (!this.target.info) return super.toString();
+    const input = this.target.info.sensitive ? PASSWORD_MASK : this.text.replaceAll("\r", "\\r").replaceAll("\n", "\\n");
+    return this.format(targetName(this.target), input);
+  }
+
   async executeTarget(target: Locator, { timeout, signal }: ActionContext): Promise<void> {
     await target.fill(this.text, { timeout, signal });
   }
@@ -263,9 +341,14 @@ class Press extends BrowserAction {
     this.key = normalizeKey(requireString(data.key, "key"));
   }
 
-  async execute({ page, timeout, signal }: ActionContext): Promise<void> {
+  override toString(): string {
+    return this.format(this.key);
+  }
+
+  async execute(context: ActionContext): Promise<void> {
+    const { page, timeout, signal } = context;
     if (!this.target) return page.keyboard.press(this.key);
-    const target = await resolveTarget(page, this.target);
+    const target = await resolveTarget(context, this.target, this.action);
     await target.press(this.key, { timeout, signal });
   }
 }
@@ -327,6 +410,10 @@ class Dialog extends BrowserAction {
     this.value = requireString(data.value, "value").trim().toLowerCase();
     if (this.value !== "accept" && this.value !== "dismiss") throw new Error("value must be accept or dismiss");
     this.text = optionalString(data.text, "text") ?? "";
+  }
+
+  override toString(): string {
+    return this.format(this.value);
   }
 
   async execute({ answerDialog }: ActionContext): Promise<void> {

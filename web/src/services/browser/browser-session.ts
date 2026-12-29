@@ -18,7 +18,7 @@ const MIN_BUDGET_MS = 2_000;
 /** The time spent waiting in the queue counts against this request too. */
 class Batch {
   readonly result: BrowserResult = {
-    ok: true, completedActions: 0, failedAction: 0, observation: null,
+    ok: true, summary: "", completedActions: 0, failedAction: 0, observation: "",
     url: "", title: "", error: "", snapshot: "", markdown: "", dialog: null,
     screenshotPath: "", screenshotError: "",
   };
@@ -120,6 +120,9 @@ export class BrowserSession {
         break;
       }
     }
+    result.summary = actions.map((action, index) =>
+      result.failedAction && index >= result.failedAction ? `${action.action}(skipped)` : action.toString()
+    ).join("\n");
     const openOnly = actions.length === 1 && actions[0].action === "open";
     return this.collectResult(batch, openOnly);
   }

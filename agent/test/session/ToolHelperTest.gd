@@ -43,25 +43,12 @@ static func fallback_summary_uses_first_non_blank_argument_test() -> void:
 	pass
 
 
-static func browser_summary_test() -> void:
+static func browser_start_does_not_log_raw_actions_test() -> void:
 	var args: Dictionary[String, Variant] = {"actions": [
-		{"action": "open", "url": "https://alice:secret@Example.org:1234/path?token=secret"},
-		{"action": "click", "ref": "e3"}, {"action": "type", "ref": "e4", "text": "secret"},
-		{"action": "press", "key": "Enter"}, {"action": "scroll", "direction": "down"},
-		{"action": "drag", "ref": "e8", "toRef": "e15"},
-		{"action": "upload", "selector": "#input", "files": ["C:/private.txt"]},
-		{"action": "dialog", "value": "accept", "text": "secret"}, {"action": "elements"}
+		{"action": "click", "ref": "e1"}, {"action": "type", "selector": "#password", "text": "secret"},
+		null, {}, {"action": 1}, {"action": "screenshot"}
 	]}
-	var summary := ToolHelper.get_tool_call_summary(BrowserTool.NAME, args)
-	assert(summary == "open(example.org) › click(e3) › type(e4) › press(Enter) › scroll(down) › drag(e8 → e15) › upload › dialog(accept) › elements")
-	args.actions = [
-		{"action": "scroll", "ref": "e3", "direction": "down"}, {"action": "scroll", "ref": " ", "direction": "up"},
-		{"action": "drag", "ref": "e8"}, {"action": "drag", "toRef": "e15"}
-	]
-	assert(ToolHelper.get_tool_call_summary(BrowserTool.NAME, args) == "scroll(e3) › scroll(up) › drag(e8) › drag")
-	for raw: Variant in [null, "click", [], [null, {}, {"action": 1}]]:
-		args.actions = raw
-		assert(ToolHelper.get_tool_call_summary(BrowserTool.NAME, args).is_empty())
+	assert(ToolHelper.get_tool_call_summary(BrowserTool.NAME, args) == "click › type › screenshot")
 	pass
 
 

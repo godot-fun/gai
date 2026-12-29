@@ -94,19 +94,27 @@ static func action_group_live_bubbles_test() -> void:
 		var session := AgentSessionStore.create_session()
 		RuntimeManager.get_or_create_runtime(session.id)
 		var list := view.chat_list_cache.show(session.id, container)
-		var action := "elements" if tool == BrowserTool.NAME else "wait"
-		var args: Dictionary[String, Variant] = {"actions": [{"action": action}]}
+		var action := {"action": "click", "ref": "e1"} if tool == BrowserTool.NAME else {"action": "wait"}
+		var args: Dictionary[String, Variant] = {"actions": [action]}
 		for i in 3:
 			var path := write_image("%s_%d.png" % [tool, i], Vector2i(640, 360))
 			var details := AgentToolResult.ui_image_details(tool, str(i), path)
 			var result := AgentToolResult.error(str(i), details) if i == 1 else AgentToolResult.ok(str(i), details)
+			if tool == BrowserTool.NAME:
+				result.details[ChatEntry.DETAIL_SUMMARY] = "click(Tab %d)" % i
 			RuntimeManager.on_tool_execution_start(session.id, str(i), tool, args)
+			if i == 0:
+				assert(list.get_child_count() == 1)
+				if tool == BrowserTool.NAME:
+					assert((list.get_child(0) as WebToolBubble).summary.text == "click")
 			RuntimeManager.on_tool_execution_end(session.id, str(i), tool, result)
 		await view.chat_bubble_flusher.flush()
 		assert(list.get_child_count() == 2)
 		var summary := list.get_child(0).find_children("*", "LineEdit", true, false)[0] as LineEdit
-		var expected := "elements › elements › elements" if tool == BrowserTool.NAME else "wait → wait → wait"
+		var expected := "click(Tab 0) › click(Tab 1) › click(Tab 2)" if tool == BrowserTool.NAME else "wait → wait → wait"
 		assert(summary.text == expected)
+		if tool == BrowserTool.NAME:
+			assert(summary.tooltip_text == expected)
 		var bubble := list.get_child(1) as ImageResultBubble
 		await wait_for_gallery(bubble.gallery, 3)
 		assert(bubble.body.text == "1\n\n2")
@@ -116,6 +124,8 @@ static func action_group_live_bubbles_test() -> void:
 		for entry: ChatEntry in saved.chat_entries:
 			view.chat_list_cache.append_entry(session.id, entry)
 		assert(rebuilt.get_child_count() == 2)
+		if tool == BrowserTool.NAME:
+			assert((rebuilt.get_child(0) as WebToolBubble).summary.text == expected)
 		await wait_for_gallery((rebuilt.get_child(1) as ImageResultBubble).gallery, 3)
 		RuntimeManager.remove_runtime(session.id)
 		AgentSessionStore.delete_session(session.id)
