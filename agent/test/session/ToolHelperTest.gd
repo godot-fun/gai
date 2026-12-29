@@ -86,14 +86,30 @@ static func join_action_summaries_skips_empty_strings_test() -> void:
 	pass
 
 
+static func computer_observation_summary_test() -> void:
+	assert(ToolHelper.computer_action_summary([{"action":"screenshot_window"}]) == "screenshot_window(0)")
+	assert(ToolHelper.computer_action_summary([{"action":"screenshot_window","window":0}]) == "screenshot_window(0)")
+	assert(ToolHelper.computer_action_summary([{"action":"wait"}, {"action":"screenshot_window","window":123}]) == "wait → screenshot_window(123)")
+	assert(ToolHelper.computer_action_summary([{"action":"screenshot_monitor"}]) == "screenshot_monitor(-1)")
+	assert(ToolHelper.computer_action_summary([{"action":"screenshot_monitor","screen":-1}]) == "screenshot_monitor(-1)")
+	assert(ToolHelper.computer_action_summary([{"action":"list_apps"}]) == "list_apps")
+	assert(ToolHelper.computer_action_summary([{"action":"list_apps","query":""}]) == "list_apps")
+	assert(ToolHelper.computer_action_summary([{"action":"list_apps","query":"Note"}]) == "list_apps(Note)")
+	assert(ToolHelper.computer_action_summary([{"action":"list_windows"}]) == "list_windows")
+	pass
+
+
 static func computer_summary_test() -> void:
-	var args: Dictionary[String, Variant] = {"actions":[{"action":"screenshot_window"}]}
-	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "screenshot_window")
-	args.actions = [
+	var args: Dictionary[String, Variant] = {"actions":[
 		{"action":"click","x":1,"y":2,"mouse":"left"}, {"action":"type","text":"hello\nworld"},
-		{"action":"click","x":3,"y":4,"mouse":"left"}, {"action":"screenshot_window"}
+		{"action":"click","x":3,"y":4}, {"action":"screenshot_window"}
+	]}
+	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "click(1, 2, left) → type(hello\\nworld) → click(3, 4, left) → screenshot_window(0)")
+	args.actions = [
+		{"action":"open_app","app":"Notepad"}, {"action":"wait"}, {"action":"click","x":1,"y":2,"keys":["CTRL","SHIFT"]},
+		{"action":"scroll","x":1,"y":2,"scroll_y":3}, {"action":"drag","x":1,"y":2,"to_x":3,"to_y":4}
 	]
-	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "click(1, 2) → type(hello\\nworld) → click(3, 4) → screenshot_window")
+	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "open_app(Notepad) → wait → click(1, 2, left, CTRL, SHIFT) → scroll(1, 2, 0, 3) → drag(1, 2 → 3, 4)")
 	args.actions = [{"action":"keypress","keys":["CTRL","L"]}]
 	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "keypress(CTRL, L)")
 	args.actions = [{"action":"drag","x":1,"y":2,"to_x":3,"to_y":4,"keys":["SHIFT"]}]

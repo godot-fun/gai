@@ -232,9 +232,9 @@ static func session_and_coordinates_test() -> void:
 
 static func screenshot_targets_test() -> void:
 	var monitor := JsonUtils.dict_to_object({"action":"screenshot_monitor","window":1}, ComputerAction) as ComputerAction.ScreenshotMonitor
-	assert(monitor.screen == -1 and str(monitor) == "screenshot_monitor")
+	assert(monitor.screen == -1 and str(monitor) == "screenshot_monitor(-1)")
 	var window := JsonUtils.dict_to_object({"action":"screenshot_window","screen":0}, ComputerAction) as ComputerAction.ScreenshotWindow
-	assert(window.window == 0 and str(window) == "screenshot_window")
+	assert(window.window == 0 and str(window) == "screenshot_window(0)")
 	for invalid in [{"action":"screenshot"}, {"action":"screenshot_window","window":-1}]:
 		assert(not (await validate_batch([invalid])).is_empty())
 	pass
@@ -246,6 +246,7 @@ static func screenshot_monitor_test() -> void:
 	for screen in range(DisplayServer.get_screen_count()):
 		shot.screen = screen
 		assert(shot.validate().is_empty())
+		assert(str(shot) == "screenshot_monitor(%d)" % screen)
 	for screen in [-2, DisplayServer.get_screen_count(), 0.5, "0"]:
 		var result := await validate_batch([{"action":"type","text":"skip"}, {"action":"screenshot_monitor","screen":screen}])
 		assert(not result.is_empty())

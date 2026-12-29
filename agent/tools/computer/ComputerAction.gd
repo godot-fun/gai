@@ -92,6 +92,7 @@ class ListWindows extends ObservationAction:
 
 # ---------------------------------------------------------------------------
 class ScreenshotMonitor extends ObservationAction:
+	## -1 selects the primary display at capture time.
 	var screen := -1
 
 	func _init() -> void:
@@ -105,11 +106,12 @@ class ScreenshotMonitor extends ObservationAction:
 		return "" if screen == -1 or (screen >= 0 and screen < DisplayServer.get_screen_count()) else "Invalid screen"
 
 	func _to_string() -> String:
-		return action if screen == -1 else StringUtils.format("{}({})", action, screen)
+		return StringUtils.format("{}({})", action, screen)
 
 
 # ---------------------------------------------------------------------------
 class ScreenshotWindow extends ObservationAction:
+	## Zero selects the foreground window at capture time.
 	var window := 0
 
 	func _init() -> void:
@@ -123,7 +125,7 @@ class ScreenshotWindow extends ObservationAction:
 		return "Invalid window" if window < 0 else ""
 
 	func _to_string() -> String:
-		return action if window == 0 else StringUtils.format("{}({})", action, window)
+		return StringUtils.format("{}({})", action, window)
 
 
 # ---------------------------------------------------------------------------
@@ -285,8 +287,7 @@ class Click extends MouseAction:
 		return validate_mouse(keys)
 
 	func _to_string() -> String:
-		var params := StringUtils.format("{}, {}", x, y) if mouse == "left" else StringUtils.format("{}, {}, {}", x, y, mouse)
-		return format_action(params, keys)
+		return format_action(StringUtils.format("{}, {}, {}", x, y, mouse), keys)
 
 
 # ---------------------------------------------------------------------------
