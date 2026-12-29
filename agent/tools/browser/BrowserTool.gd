@@ -91,9 +91,10 @@ func to_result(response: BrowserResult, cancel_scope: CancelScope) -> AgentToolR
 			text = "Browser screenshot could not be encoded for the model.\n" + text
 
 	var details := AgentToolResult.ui_image_details(name, text, response.screenshotPath)
-	var result := AgentToolResult.ok(text, details) if ok else AgentToolResult.error(text, details)
 	if not response.summary.is_empty():
 		details[ChatEntry.DETAIL_SUMMARY] = response.summary
+
+	var result := AgentToolResult.ok(text, details) if ok else AgentToolResult.error(text, details)
 	if ok and message != null:
 		result.deferred_messages.append(message)
 	return result
