@@ -8,6 +8,7 @@ Usage
 import argparse
 import json
 import os
+import re
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -23,6 +24,7 @@ HOSTS = {
     "bilibili": ("bilibili.com", "b23.tv"),
     "douyin": ("douyin.com",),
     "tiktok": ("tiktok.com",),
+    "xiaohongshu": ("xiaohongshu.com",),
     "zhihu": ("zhihu.com",),
     "reddit": ("reddit.com", "redd.it"),
     "x": ("x.com", "twitter.com"),
@@ -37,6 +39,11 @@ def validate_url(platform, url):
             or host in ("studio.youtube.com", "member.bilibili.com", "creator.douyin.com")
             or not any(host == domain or host.endswith("." + domain) for domain in HOSTS[platform])):
         raise ValueError("Expected an HTTPS viewer permalink for the selected platform")
+    if platform == "xiaohongshu" and (
+            host not in ("www.xiaohongshu.com", "xiaohongshu.com")
+            or not re.fullmatch(r"/(?:explore|discovery/item)/[a-zA-Z0-9_-]+/?", parts.path)
+            or parts.query or parts.fragment):
+        raise ValueError("Use a clean Xiaohongshu note permalink or supply the verified note ID alone")
 
 
 def save(path, data):

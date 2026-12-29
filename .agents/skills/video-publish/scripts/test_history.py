@@ -29,16 +29,29 @@ class HistoryTests(unittest.TestCase):
             self.assertTrue(history(self.source, "begin", **args)["allowed"])
             self.assertFalse(history(self.source, "begin", **args)["allowed"])
             history(self.source, "record", **args, status="submitted", post_id="123")
-            url = f"https://www.{hosts[0]}/demo/123"
+            url = f"https://www.{hosts[0]}/explore/123"
             history(self.source, "record", **args, status="published", url=url)
             self.assertFalse(history(self.source, "begin", **args)["allowed"])
             row = history(self.source)["records"][-1]
             self.assertEqual((row["url"], row["id"]), (url, "123"))
-        self.assertEqual(len(history(self.source)["records"]), 7)
+        self.assertEqual(len(history(self.source)["records"]), len(HOSTS))
         self.assertTrue(self.path.is_file())
         self.assertEqual(self.source.read_bytes(), b"master")
         self.source.unlink()
-        self.assertEqual(len(history(self.source)["records"]), 7)
+        self.assertEqual(len(history(self.source)["records"]), len(HOSTS))
+
+    def test_xiaohongshu_notes(self):
+        args = dict(platform="xiaohongshu", account="demo")
+        for url in ("https://creator.xiaohongshu.com/publish/publish",
+                    "https://www.xiaohongshu.com/user/profile/demo",
+                    "https://www.xiaohongshu.com/explore/123?xsec_token=private"):
+            with self.assertRaises(ValueError):
+                history(self.source, "record", **args, status="published", url=url)
+        for edition, note in [("default", "123"), ("image_post", "456")]:
+            self.assertTrue(history(self.source, "begin", **args, edition=edition)["allowed"])
+            history(self.source, "record", **args, edition=edition, status="published", post_id=note)
+            self.assertFalse(history(self.source, "begin", **args, edition=edition)["allowed"])
+        self.assertEqual([row["id"] for row in history(self.source)["records"]], ["123", "456"])
 
     def test_scopes(self):
         for account, community in [("a", "demo"), ("b", "demo"), ("b", "other")]:

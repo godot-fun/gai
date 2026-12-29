@@ -6,7 +6,9 @@ Invoke with natural language in GAI. The skill calls the `browser` tool with an 
 |---|---|
 | 给 demo.mp4 写 B站和 YouTube 文案，别上传 | Two localized drafts in chat, no browser actions |
 | 把 final.mp4 和 cover.png 上传到 B站，填好先别发 | Check account, attach video and cover separately, fill fields and stop |
-| 把 final.mp4 发到所有视频平台 | YouTube first, then Bilibili, Douyin and TikTok. Skip X |
+| 把 final.mp4 发到所有视频平台 | YouTube first, then Bilibili, Douyin and TikTok. Prepare a local Xiaohongshu preview |
+| 把 final.mp4 和 cover.png 发到小红书 | Return Chinese video note copy and separate local video and cover paths for manual posting |
+| 给这组图写小红书图文笔记 | Preview ordered images, title, body and topics locally |
 | 先发 YouTube，再把链接发到推特 | Upload once to YouTube, verify viewer access, post the URL alone on X |
 | 视频发 B站和 YouTube，再写知乎和 Reddit 文章 | Link Zhihu to Bilibili and Reddit to YouTube when community rules permit |
 | 用已有的 B站链接写知乎文章 | Reuse the supplied playback URL once without uploading |
@@ -27,12 +29,16 @@ operate on local records only.
 ```powershell
 .dependency/python/python.exe .agents/skills/video-publish/scripts/test_history.py
 .dependency/python/python.exe .agents/skills/video-publish/scripts/history.py list --source "D:/video/final.mp4"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py begin --source "D:/video/final.mp4" --platform xiaohongshu --account "XHS_ID" --edition image_post
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform xiaohongshu --account "XHS_ID" --edition image_post --status published --id "NOTE_ID"
 .dependency/python/python.exe .agents/skills/video-publish/scripts/history.py begin --source "D:/video/final.mp4" --platform youtube --account "CHANNEL_ID"
 .dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform youtube --account "CHANNEL_ID" --status published --url "https://www.youtube.com/watch?v=VIDEO_ID"
 .dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform bilibili --account "UID" --status submitted --id "BV_ID"
 .dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform reddit --account "HANDLE" --community "example" --status published --url "https://www.reddit.com/r/example/comments/POST_ID/"
 ```
 
+The Xiaohongshu example tracks an image note derived from the video. For a video note use
+`default` instead of `image_post` in both commands. Skip begin for local preparation.
 Use the same account, platform, optional edition and Reddit community for begin and record.
 Only begin with allowed=true permits a new submission. A nonzero exit blocks submission.
 Use record directly to reconcile an existing verified post. States include unknown, submitted,

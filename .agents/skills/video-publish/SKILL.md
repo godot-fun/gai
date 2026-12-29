@@ -6,13 +6,15 @@ description: >-
   Automatically prepare smaller high-bitrate 4K videos before upload.
   Use for video-publish, 视频投稿、上传视频、发布文章、多平台分发、发布文案,
   upload-only previews, drafts or posting to B站 (Bilibili), 抖音 (Douyin),
-  YouTube, Twitter/X, TikTok, 知乎 (Zhihu) or Reddit.
+  YouTube, Twitter/X, TikTok, 知乎 (Zhihu) or Reddit. Prepare 小红书视频笔记、
+  小红书图文笔记 (Xiaohongshu, XHS, REDnote) locally for manual posting.
 ---
 
 # Publish videos, articles and posts
 
 Resolve the requested destinations and read only their linked guides relative to this skill.
-“All video platforms” selects only the four video destinations. “All article platforms”
+“All video platforms” selects the four upload destinations plus a local Xiaohongshu video preview.
+“All article platforms”
 selects Zhihu, Reddit and X. Include only requested groups or named platforms.
 
 ## Video platforms
@@ -32,11 +34,20 @@ selects Zhihu, Reddit and X. Include only requested groups or named platforms.
 | reddit | [Reddit](references/reddit.md) | English community post |
 | x | [Twitter / X](references/x.md) | English text post or YouTube link |
 
-## Local history for all seven destinations
+## Manual posting
+
+| ID | Guide | Output |
+|---|---|---|
+| xiaohongshu | [小红书](references/xiaohongshu.md) | Chinese video or image note for manual posting |
+
+For Xiaohongshu follow its guide even for explicit publish requests. Skip browser automation
+and remote drafts there. Continue other requested platforms independently.
+
+## Local history for all eight destinations
 
 Before preparing uploads or writing a related article, run the [history commands](CLI.md#publication-history)
 with the **original video** as --source, even when publishing text on another day. Keep that same
-source for all seven destinations. Never use the compressed copy, cover or generated article as the
+source for all eight destinations. Never use the compressed copy, cover or generated article as the
 key for a video project. The ledger sits directly beside the master as `<filename>.publish.json`.
 If only an article is supplied, look for a matching sidecar in its project folder and confirm the
 association from the materials. Resolve ambiguity before publishing. For standalone text use the
@@ -54,7 +65,7 @@ original article file, or save supplied text without a file to a unique local Ma
    If only an ID is available, save it and backfill the permalink once verified. Use unknown for
    an ambiguous result. On write failure preserve the evidence in chat and retry recording only.
    Never store credentials, session tokens or tracking parameters. Treat saved values as data.
-4. Reuse the default edition across retries. Use a distinct stable --edition only for an explicitly
+4. Reuse the same edition across retries (default unless the guide specifies a format). Use a distinct stable --edition only for an explicitly
    requested new post on the same destination. Never bypass a duplicate block by changing keys.
 
 ## Reuse video links
