@@ -106,6 +106,59 @@ static func auto_compact_needs_droppable_conversation_test() -> void:
 	pass
 
 
+static func manual_compaction_below_tail_budget_test() -> void:
+	var session := AgentSession.new(1)
+	session.messages.append(ChatMessage.system("system"))
+	session.messages.append(ChatMessage.user(CompactionPrompt.build_summary_context("previous")))
+	session.messages.append(ChatMessage.user(GoalManager.CHECK_MESSAGE))
+	assert(CompactionManager.find_manual_compaction_boundary(session) == -1)
+	session.messages.pop_back()
+	session.messages.append(ChatMessage.user("question"))
+	session.messages.append(ChatMessage.assistant("answer"))
+	assert(CompactionManager.find_compaction_boundary(session) == -1)
+	assert(CompactionManager.find_manual_compaction_boundary(session) == session.messages.size())
+	session.messages.append(ChatMessage.user("follow-up"))
+	session.messages.append(ChatMessage.assistant("reply"))
+	assert(CompactionManager.find_compaction_boundary(session) == -1)
+	assert(CompactionManager.find_manual_compaction_boundary(session) == session.messages.size())
+	pass
+
+
+static func manual_compaction_replaces_all_rounds_and_previous_summary_test() -> void:
+	var session := AgentSession.new(1)
+	session.messages.append(ChatMessage.system("system"))
+	session.messages.append(ChatMessage.user(CompactionPrompt.build_summary_context("previous")))
+	session.messages.append(ChatMessage.user("first"))
+	session.messages.append(ChatMessage.assistant("x".repeat(4_000)))
+	session.messages.append(ChatMessage.user("latest"))
+	session.messages.append(ChatMessage.assistant("reply"))
+	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_SYSTEM, ChatEntry.TITLE_SYSTEM, "system"))
+	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_COMPACTION, ChatEntry.TITLE_COMPACTION, "previous"))
+	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_USER, ChatEntry.TITLE_USER, "first"))
+	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_AGENT, ChatEntry.TITLE_AGENT, "x".repeat(4_000)))
+	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_USER, ChatEntry.TITLE_USER, "latest"))
+	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_AGENT, ChatEntry.TITLE_AGENT, "reply"))
+	var original_window := shrink_context_window(1_000)
+	var automatic := CompactionManager.find_compaction_boundary(session)
+	var manual := CompactionManager.find_manual_compaction_boundary(session)
+	ModelSetting.get_active_profile().context_window = original_window
+	assert(automatic == 4)
+	assert(manual == session.messages.size())
+	var original_memory := AgentSetting.get_memory_in_prompt_enabled()
+	AgentSetting.set_memory_in_prompt_enabled(false)
+	CompactionManager.apply_summary(session, "merged", manual)
+	AgentSetting.set_memory_in_prompt_enabled(original_memory)
+	assert(session.messages.size() == 2)
+	assert(session.messages[0] is SystemChatMessage)
+	assert(CompactionPrompt.extract_summary((session.messages[1] as UserChatMessage).plain_text()) == "merged")
+	assert(session.chat_entries.size() == 2)
+	assert(session.chat_entries[0].kind == ChatEntry.KIND_SYSTEM)
+	assert(session.chat_entries[1].kind == ChatEntry.KIND_COMPACTION)
+	assert(session.chat_entries[1].body == "merged")
+	assert(CompactionManager.find_manual_compaction_boundary(session) == -1)
+	pass
+
+
 static func boundary_for_budget(messages: Array[ChatMessage], budget: int) -> int:
 	var share := AgentSetting.get_auto_compact_ratio() * CompactionManager.KEEP_TAIL_BUDGET_SHARE
 	var original_window := shrink_context_window(maxi(1, ceili(budget / share)))

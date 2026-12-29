@@ -10,7 +10,8 @@ extends Object
 ## Both requests start from [member AgentSession.messages]. The memory agent's prompt, tool calls,
 ## tool results, and final confirmation never enter the summary request or persisted chat history.
 ##
-## Compaction keeps the system context and the newest user rounds that fit
+## Manual compaction replaces the entire conversation with a summary and keeps the system context.
+## Automatic compaction also keeps the newest user rounds that fit
 ## [constant KEEP_TAIL_BUDGET_SHARE] of the auto-compact threshold verbatim while the summary replaces
 ## everything older. The tail is sized in tokens rather than in rounds because a single round of a long run
 ## — one question and dozens of tool turns — may need to split at an assistant message.
@@ -91,6 +92,16 @@ static func find_compaction_boundary(session: AgentSession) -> int:
 # Compaction run
 # ---------------------------------------------------------------------------
 
+## A manual request includes every round and merges any previous summary with the new conversation.
+static func find_manual_compaction_boundary(session: AgentSession) -> int:
+	if session == null:
+		return -1
+	for message: ChatMessage in session.messages:
+		if ChatHelper.is_user_turn(message) or message is AssistantChatMessage or message is ToolResultChatMessage:
+			return session.messages.size()
+	return -1
+
+
 ## Runs memory maintenance and continuation summarization concurrently, then persists the summary.
 ## Returns an empty string when the context was replaced, otherwise one of the [code]ERROR_*[/code]
 ## codes for the caller to report. [param auto] marks an automatic trigger: the busy check is skipped
@@ -103,7 +114,7 @@ static func async_compact_session(session_id: int, auto: bool = false) -> String
 		AgentEvents.events.compaction_end.emit(session_id, false)
 		return ERROR_RUNNING
 	var session := AgentSessionStore.load_session(session_id)
-	var keep_start := find_compaction_boundary(session)
+	var keep_start := find_compaction_boundary(session) if auto else find_manual_compaction_boundary(session)
 	if keep_start < 0:
 		AgentEvents.events.compaction_end.emit(session_id, false)
 		return ERROR_EMPTY
@@ -152,8 +163,8 @@ static func async_run_context_summary(session: AgentSession, state: CompactionSt
 	pass
 
 
-## Replaces the session's older context with [param summary] while keeping the newest user rounds that fit
-## the tail budget verbatim. The summary message and its chat entry land just before the kept tail, so both
+## Replaces the conversation before [param keep_start] with [param summary]. Manual runs keep no tail.
+## The summary message and its chat entry land just before any kept tail, so both
 ## the request history and the transcript keep their order.
 static func apply_summary(session: AgentSession, summary: String, keep_start: int = -1) -> void:
 	if keep_start < 0:
