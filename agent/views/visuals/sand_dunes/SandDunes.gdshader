@@ -1,108 +1,250 @@
 shader_type canvas_item;
 render_mode unshaded, blend_mix;
 
-// Adapted for Godot from cool-web-fx's Unlicense-licensed Sand Dunes WebGL shader.
+#include "res://agent/views/visuals/sand_dunes/DuneField.gdshaderinc"
+
+const float LENS = 0.89;
+const float PIXEL_COVERAGE = 0.80;
+const float DRIFT_SPEED = 0.67;
+const float HOP_SPEED = 0.53;
+const vec2 TRAVELER_FOOT = vec2(1.82, 7.91);
+const vec2 ECLIPSE_CENTER = vec2(0.708, 0.214);
+
+uniform sampler2D underlay : hint_screen_texture, repeat_disable, filter_linear;
+uniform bool light_theme = false;
 uniform vec2 pointer = vec2(0.0);
 uniform vec2 render_size = vec2(1280.0, 720.0);
-uniform float elapsed = 8.0;
-uniform float overlay_opacity : hint_range(0.0, 1.0) = 0.48;
+uniform float elapsed = 0.0;
+uniform float gust = 0.0;
+uniform float wind_time = 0.0;
+uniform float wind_speed = 1.0;
+uniform float gust_history[16];
+uniform vec2 gust_grid = vec2(4.0, 0.0);
+uniform float meteor = 1.0;
+uniform float overlay_opacity : hint_range(0.0, 1.0) = 0.76;
 
-const float LAYERS = 70.0;
-const int MARCH_STEPS = 140;
-
-float hash_2d(vec2 p) {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-float value_noise(vec2 p) {
+float noise2(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
 	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash_2d(i), hash_2d(i + vec2(1.0, 0.0)), f.x),
-		mix(hash_2d(i + vec2(0.0, 1.0)), hash_2d(i + vec2(1.0)), f.x), f.y);
+	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1)), f.x), f.y);
 }
 
-float dune_height(vec2 q, float time) {
-	vec2 p = q * 1.7;
-	float t = time * 0.18;
-	float height = 0.55 * (1.0 - abs(sin(p.x * 0.55 + p.y * 0.30 + t)));
-	height += 0.35 * sin(p.x * 0.32 - p.y * 0.55 - t * 0.7);
-	height += 0.18 * sin(p.x * 1.1 + p.y * 0.8 + t * 1.3);
-	height += 0.45 * value_noise(p * 0.35 + vec2(t * 0.15, 0.0));
-	return height * 0.9 + q.y * 0.16;
+float dust(vec2 p) {
+	return 0.55 * noise2(p) + 0.28 * noise2(p * 2.13 + 17.3) + 0.17 * noise2(p * 4.32);
 }
 
-float terrace_jitter(vec2 p, float height) {
-	float layer = floor(height * LAYERS);
-	return hash_2d(vec2(floor(p.x * 22.0 + layer * 3.1), layer)) * 0.55;
+float bell(float x) {
+	return exp(-x * x);
+}
+
+// One grain per cell. Leave enough space for its soft edge before the cell boundary.
+float grains(vec2 p, float radius, float t, float shutter) {
+	vec2 cell = floor(p);
+	float seed = hash(cell);
+	float inset = shutter > 0.0 ? 0.29 : 0.22;
+	vec2 offset = fract(p) - inset - (1.0 - 2.0 * inset) * vec2(seed, hash(cell + 7.0));
+	float blink = 0.5 + 0.5 * sin(t * (1.4 + seed) + 135.0 * seed);
+	// The local x axis follows the grain path. Approximate the exposure
+	// with a widened Gaussian of equal integral to avoid strobing in gusts.
+	float r = min(0.14, radius);
+	float along = min(0.17, sqrt(r * r + shutter * shutter / 6.0));
+	vec2 uv = offset / vec2(along, r);
+	return smoothstep(0.74, 0.98, seed) * blink * exp(-dot(uv, uv)) * r / along;
+}
+
+// Pull back vertically in a narrow panel. The skyline, the view ray and
+// the shape of the traveller all use the same lens adjustment.
+float vertical_scale(float aspect) {
+	return 1.0 + 0.62 * (1.0 - smoothstep(0.37, 1.29, aspect));
+}
+
+#include "res://agent/views/visuals/sand_dunes/Eclipse.gdshaderinc"
+
+// Reduce coverage on type and its immediate surroundings without mipmaps.
+float background_mask(vec2 uv, vec2 pixel) {
+	vec3 base = textureLod(underlay, uv, 0.0).rgb;
+	vec2 d = pixel * 1.28;
+	vec3 local = 0.25 * (textureLod(underlay, uv + d, 0.0).rgb + textureLod(underlay, uv - d, 0.0).rgb +
+	                     textureLod(underlay, uv + vec2(d.x, -d.y), 0.0).rgb +
+	                     textureLod(underlay, uv + vec2(-d.x, d.y), 0.0).rgb);
+	vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+	float ink = dot(base, luma);
+	vec3 sides =
+	    textureLod(underlay, uv + vec2(d.x, 0.0), 0.0).rgb + textureLod(underlay, uv - vec2(d.x, 0.0), 0.0).rgb +
+	    textureLod(underlay, uv + vec2(0.0, d.y), 0.0).rgb + textureLod(underlay, uv - vec2(0.0, d.y), 0.0).rgb;
+	float near_ink = dot(0.44 * local + 0.14 * sides, luma);
+	if (light_theme) {
+		ink = 1.0 - ink;
+		near_ink = 1.0 - near_ink;
+	}
+	float stroke = smoothstep(0.16, 0.64, ink);
+	float halo = smoothstep(0.118, 0.493, near_ink);
+	return (light_theme ? 0.81 : 1.0) * (1.0 - 0.99 * stroke) * (1.0 - 0.69 * halo);
+}
+
+uniform sampler2D lighting : repeat_disable, filter_linear;
+uniform sampler2D terrain : repeat_disable, filter_linear;
+
+float height_at(vec2 p) {
+	vec3 field = textureLod(terrain, field_uv(p), 0.0).rgb;
+	float height = unpack_height(field.rg);
+	// Bilinear filtering rounds a sharp summit by a different amount in
+	// each row. Reconstruct its narrow tip where the lip mask is nonzero.
+	if (field.b > 0.14 && p.y < 8.0 && p.y > 2.0) {
+		float side = p.x - crest_x(p.y);
+		float tip = crest_height(p.y) - abs(side) * (side < 0.0 ? 0.86 : 0.70);
+		height = mix(height, max(height, tip), smoothstep(0.14, 0.51, field.b));
+	}
+	return height;
+}
+
+#include "res://agent/views/visuals/sand_dunes/Traveler.gdshaderinc"
+#include "res://agent/views/visuals/sand_dunes/SandMaterial.gdshaderinc"
+
+// Integrate low dust along the viewing ray. The same ridges that cast
+// shadows on the bed also occlude the suspended grains in the valley.
+vec3 air_light(vec3 color, vec3 eye, vec3 ray, float z, float t) {
+	float span = min(17.0, z - 3.6);
+	if (span <= 0.0) {
+		return color;
+	}
+	float forward = bell((ray.x - 0.365) * 3.28);
+	float fog = 1.0 - exp(-0.064 * span);
+	vec3 air = vec3(0.331, 0.209, 0.265) + vec3(0.50, 0.282, 0.072) * forward;
+	vec3 result = mix(color, air, fog);
+	float total = 0.0;
+	float step_length = span / 14.0;
+	for (int i = 0; i < 14; i++) {
+		float d = 3.6 + step_length * (float(i) + 0.5);
+		vec3 p = eye + d * ray;
+		vec2 uv = field_uv(p.xz);
+		float height = unpack_height(textureLod(terrain, uv, 0.0).rg);
+		float ceiling = max(0.0, 0.5 - textureLod(lighting, uv, 0.0).b) * SHADOW_RANGE;
+		float h = max(0.0, p.y - height);
+		float sun = smoothstep(-0.055, 0.14, h - ceiling);
+		float stream = noise2(vec2((p.x - 0.47 * p.z) * 1.19 + 0.087 * t, p.z * 0.47));
+		total += (0.09 + 0.91 * sun) * exp(-1.4 * h) * (0.37 + 1.26 * stream);
+	}
+	float shaft = 1.0 - exp(-0.113 * total * step_length);
+	result += vec3(0.54, 0.23, 0.082) * shaft * (0.86 + 1.51 * forward);
+	result += vec3(0.52, 0.348, 0.161) * bell((ray.x - 0.313) * 6.7) * smoothstep(7.6, 11.7, z);
+	return result;
+}
+
+vec3 sand_surface(vec3 origin, vec3 ray, vec3 sky, float t, float px, float z) {
+	vec3 p = origin + z * ray;
+	vec4 lightmap = textureLod(lighting, field_uv(p.xz), 0.0);
+	float lip = textureLod(terrain, field_uv(p.xz), 0.0).b;
+	vec2 slope = lightmap.rg * 2.0 - 1.0;
+	vec3 normal = vec3(slope.x, sqrt(max(0.0, 1.0 - dot(slope, slope))), slope.y);
+	lightmap.b = max(0.0, 2.0 * lightmap.b - 1.0);
+	vec3 col = sand_light(p, normal, lightmap.ba, lip, ray, z, px, wind_time);
+
+	col = air_light(col, origin, ray, z, t);
+	col = mix(col, sky, max(smoothstep(18.0, 27.0, z), smoothstep(15.0, 18.5, abs(p.x))));
+	if (ray.x > 0.0 && ray.x < 0.55) {
+		col = footprints(col, p.xz, TRAVELER_FOOT, px * z);
+		float trail = segment(p.xz, TRAVELER_FOOT, vec2(1.19, 7.14));
+		col *= 1.0 - 0.32 * bell(trail * 12.0) * bell((p.z - 7.91) * 2.8);
+		col = pilgrim(col, origin, ray, TRAVELER_FOOT, 0.36, z, wind_time);
+	}
+	return col;
+}
+
+#include "res://agent/views/visuals/sand_dunes/SandDrift.gdshaderinc"
+
+vec3 landscape(vec3 origin, vec3 ray, vec3 sky, float t, float px, out float depth) {
+	// Keep the first visible depth for the wind pass.
+	float z = 0.65;
+	float last = z;
+	const float HIT_SLOPE = 0.00024;
+	float gap = 0.0;
+
+	for (int i = 0; i < 224; i++) {
+		vec3 p = origin + z * ray;
+		gap = p.y - height_at(p.xz);
+		if (gap <= HIT_SLOPE * z || p.z > 28.0 || abs(p.x) > 18.5) {
+			break;
+		}
+		last = z;
+		// Resolve narrow crests even when a ray only grazes the surface.
+		// Relax the minimum step only for long tangents that would stall the march.
+		float step_size = max(i < 144 ? 0.012 : 0.085, gap * 0.49);
+
+		z += step_size;
+	}
+	vec3 col = sky;
+	if (gap <= HIT_SLOPE * z) {
+		for (int i = 0; i < 6; i++) {
+			float mid = (last + z) * 0.5;
+			vec3 hit = origin + ray * mid;
+			if (hit.y > height_at(hit.xz) + HIT_SLOPE * mid) {
+				last = mid;
+			} else {
+				z = mid;
+			}
+		}
+		col = sand_surface(origin, ray, sky, t, px, z);
+	}
+	depth = z;
+	return col;
 }
 
 void fragment() {
-	// Use this effect's own rect, not the root viewport. This stays correct inside scaled UI,
-	// embedded windows, and the visual preview scene.
-	vec2 uv = vec2((UV.x - 0.5) * render_size.x / render_size.y, 0.5 - UV.y);
-	uv *= 1.0 + 0.08 * dot(uv, uv);
-
-	vec3 ray_origin = vec3(pointer.x * 0.6, 1.9 + pointer.y * 0.3, 0.0);
-	float pitch = -0.3;
-	vec3 forward = normalize(vec3(0.12, sin(pitch), cos(pitch)));
-	vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), forward));
-	vec3 up = cross(forward, right);
-	vec3 ray_direction = normalize(forward + uv.x * right * 0.9 + uv.y * up * 0.9);
-
-	float distance_along_ray = 0.5;
-	float hit = 0.0;
-	for (int index = 0; index < MARCH_STEPS; index++) {
-		vec3 sample_point = ray_origin + ray_direction * distance_along_ray;
-		float gap = sample_point.y - dune_height(sample_point.xz, elapsed);
-		if (gap < 0.002 * distance_along_ray) {
-			hit = 1.0;
-			break;
-		}
-		distance_along_ray += gap * 0.45;
-		if (distance_along_ray > 45.0) {
-			break;
-		}
+	float aspect = render_size.x / render_size.y;
+	float px = PIXEL_COVERAGE * fwidth(UV.y);
+	float t = elapsed;
+	float framing = clamp(aspect, 1.35, 2.24);
+	vec2 view = (UV - 0.5) * vec2(framing, vertical_scale(aspect));
+	vec3 origin =
+	    vec3(-0.31 + pointer.x * 0.72 + 0.25 * sin(t * 0.21), 2.135 + pointer.y * 0.2, 0.59 + 0.5 * sin(t * 0.16));
+	vec3 ray = vec3(view.x * LENS + 0.036, -0.104 - view.y * LENS, 1.0);
+	vec3 sky = vec3(0.0);
+	if (UV.y < 0.56) {
+		sky = sunset(UV, aspect, px, t);
 	}
-	// The reference stops at the first threshold crossing. A few cheap bisection-style
-	// corrections remove the visible forward/backward shimmer of thin terraces in motion.
-	if (hit > 0.5) {
-		for (int index = 0; index < 4; index++) {
-			vec3 refine_point = ray_origin + ray_direction * distance_along_ray;
-			float refine_gap = refine_point.y - dune_height(refine_point.xz, elapsed);
-			distance_along_ray += refine_gap * 0.35;
-		}
+	vec2 pixel = fwidth(view) * LENS;
+	px = max(px, max(pixel.x, pixel.y) * PIXEL_COVERAGE / LENS);
+	vec3 col = sky;
+	float depth = 30.0;
+	if (ray.y < 0.0) {
+		col = landscape(origin, ray, sky, t, px, depth);
 	}
-
-	vec3 point = ray_origin + ray_direction * distance_along_ray;
-	float height = dune_height(point.xz, elapsed);
-	vec2 epsilon = vec2(0.02, 0.0);
-	vec3 normal = normalize(vec3(
-		dune_height(point.xz - epsilon.xy, elapsed) - dune_height(point.xz + epsilon.xy, elapsed),
-		2.0 * epsilon.x,
-		dune_height(point.xz - epsilon.yx, elapsed) - dune_height(point.xz + epsilon.yx, elapsed)));
-
-	float stratum = fract(height * LAYERS + terrace_jitter(point.xz, height));
-	float edge = smoothstep(0.0, 0.28, stratum);
-	float lip = smoothstep(0.7, 1.0, stratum) * 0.6;
-	vec3 terracotta = vec3(0.58, 0.40, 0.34);
-	vec3 cream = vec3(0.86, 0.81, 0.77);
-	vec3 grey = vec3(0.48, 0.42, 0.40);
-	float band = value_noise(point.xz * vec2(0.25, 0.5) + vec2(height * 1.6 + elapsed * 0.02));
-	vec3 color = mix(terracotta, cream, smoothstep(0.35, 0.75, band));
-	color = mix(color, grey, smoothstep(0.55, 0.95, value_noise(point.xz * 0.18 + vec2(7.0))) * 0.7);
-
-	vec3 light_direction = normalize(vec3(-0.7, 0.55, 0.25));
-	float diffuse = clamp(dot(normal, light_direction), 0.0, 1.0);
-	float facing = clamp(dot(normal, -ray_direction), 0.0, 1.0);
-	vec3 light = vec3(1.0, 0.93, 0.86) * (0.12 + diffuse) + vec3(0.18, 0.14, 0.14) * facing;
-	color *= light;
-	color *= mix(0.62, 1.0, edge);
-	color += lip * diffuse * vec3(0.25, 0.22, 0.20);
-
-	vec3 haze = mix(vec3(0.30, 0.22, 0.19), vec3(0.16, 0.13, 0.13), smoothstep(-0.3, 0.9, uv.x));
-	color = mix(color, haze, hit > 0.5 ? smoothstep(4.0, 30.0, distance_along_ray) * 0.75 : 1.0);
-	color *= 1.0 - 0.45 * dot(uv * 0.8, uv * 0.8);
-	color = pow(max(color, vec3(0.0)), vec3(0.95));
-	COLOR = vec4(color, overlay_opacity);
+	// Only resample silhouettes. The sky already uses analytic pixel coverage.
+	float contrast = fwidth(dot(col, vec3(0.30, 0.55, 0.15)));
+	if (ray.y < 0.0 && contrast > 0.09) {
+		vec2 offset = vec2(0.19, 0.42);
+		vec3 sum = vec3(0.0);
+		for (int i = 0; i < 4; i++) {
+			float edge_depth;
+			sum += landscape(origin, ray + vec3(offset * pixel, 0.0), sky, t, px, edge_depth);
+			offset = vec2(offset.y, -offset.x);
+		}
+		col = mix(col, sum * 0.25, 0.87 * smoothstep(0.09, 0.24, contrast));
+	}
+	// The low sun grazes broken cloud. A little forward scattering in
+	// the distant air reveals the gaps without washing out the near lip.
+	if (UV.y > 0.27 && UV.y < 0.565 && depth > 6.7) {
+		vec2 delta = (UV - ECLIPSE_CENTER) * vec2(aspect, 1.0);
+		float u = delta.x / delta.y;
+		float zenith = bell((UV.y - 0.38) * 12.0) * smoothstep(0.27, 0.315, UV.y);
+		float scatter = zenith * bell((u + 0.41) * 0.84) * smoothstep(6.7, 12.6, depth);
+		float rays = dust(vec2(u * 5.25 + t * 0.051, 3.64));
+		col += vec3(0.18, 0.123, 0.062) * scatter * (smoothstep(0.34, 0.77, rays) - 0.32);
+	}
+	col = blowing_sand(col, origin, ray, depth, px, wind_time);
+	col *= 1.0 - 0.56 * dot(UV - 0.5, UV - 0.5);
+	// Ease the intensities around the solar disc into a warm white.
+	float peak = max(col.r, max(col.g, col.b));
+	float highlight = smoothstep(0.86, 1.53, peak);
+	col = mix(col, vec3(1.0, 0.89, 0.71), 0.23 * highlight);
+	if (light_theme) {
+		col = vec3(0.037, 0.027, 0.079) + col * vec3(1.02, 0.967, 0.903);
+	} else {
+		col = mix(col, col * col * (3.0 - 2.0 * clamp(col, vec3(0.0), vec3(1.0))), 0.13);
+	}
+	col += (hash(FRAGCOORD.xy) - 0.5) * 0.03;
+	COLOR = vec4(clamp(col, vec3(0.0), vec3(1.0)), min(1.0, overlay_opacity * (1.0 + 0.22 * highlight)) * COLOR.a *
+	                                                   background_mask(SCREEN_UV, SCREEN_PIXEL_SIZE));
 }

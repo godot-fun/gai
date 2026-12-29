@@ -28,3 +28,172 @@ static func locales_have_label_test() -> void:
 	for locale_path: String in ["res://agent/i18n/locale/en.json", "res://agent/i18n/locale/zh.json"]:
 		assert(FileAccess.get_file_as_string(locale_path).contains("\"visual_sand_dunes\""))
 	pass
+
+
+func local_parallax_and_reset_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var effect := SandDunes.new()
+	tree.root.add_child.call_deferred(effect)
+	await tree.process_frame
+	effect.set_visual_visible(true, false)
+	effect.position = Vector2(90, 60)
+	effect.size = Vector2(480, 720)
+	effect.scale = Vector2(0.75, 0.75)
+	assert(effect.shader_material.get_shader_parameter("render_size") == effect.size)
+	assert(effect.shader_material.get_shader_parameter("light_theme") == (not ThemeColor.is_dark_theme()))
+	var motion := InputEventMouseMotion.new()
+	motion.position = effect.get_global_transform_with_canvas() * (effect.size * Vector2(0.75, 0.25))
+	effect._input(motion)
+	assert(effect.pointer_target.is_equal_approx(Vector2(0.25, -0.25)))
+	motion.position = effect.get_global_transform_with_canvas() * Vector2(-50, 800)
+	effect._input(motion)
+	assert(effect.pointer_target == Vector2(-0.5, 0.5))
+	effect._process(0.05)
+	assert(effect.pointer.x < 0.0 and effect.pointer.x > -0.5)
+	assert(effect.shader_material.get_shader_parameter("pointer") == effect.pointer)
+	effect.on_agent_start(2)
+	assert(effect.pointer == Vector2.ZERO and effect.pointer_target == Vector2.ZERO)
+	assert(effect.shader_material.get_shader_parameter("pointer") == Vector2.ZERO)
+	assert(is_equal_approx(effect.shader_material.get_shader_parameter("elapsed"), SandDunes.START_TIME))
+	effect.free()
+	pass
+
+
+func wind_and_meteor_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var effect := SandDunes.new()
+	tree.root.add_child.call_deferred(effect)
+	await tree.process_frame
+	effect.set_process(false)
+	effect.set_visual_visible(true, false)
+	effect.on_agent_start(7)
+	effect.on_message_update(7, "", "content")
+	effect._process(0.1)
+	assert(is_zero_approx(effect.gust))
+	effect.on_message_update(7, "wind", "content")
+	effect.on_tool_execution_start(7, "first", "search", {})
+	effect._process(0.1)
+	assert(effect.gust > 0.0 and effect.gust < 1.0)
+	assert(effect.wind_offset > 0.0)
+	var age := effect.meteor_age
+	assert(age > 0.0 and age < SandDunes.METEOR_SECONDS)
+	effect.on_tool_execution_start(7, "second", "search", {})
+	assert(effect.meteor_age == age)
+	for index in range(30):
+		effect._process(0.1)
+	assert(effect.gust < 0.01)
+	assert(effect.shader_material.get_shader_parameter("meteor") == 1.0)
+	effect.on_tool_execution_start(7, "third", "search", {})
+	assert(is_zero_approx(effect.meteor_age))
+	effect.on_agent_start(8)
+	assert(is_zero_approx(effect.wind_offset))
+	assert(is_zero_approx(effect.wind_time))
+	assert(is_zero_approx(effect.gust))
+	var samples: PackedFloat32Array = effect.shader_material.get_shader_parameter("gust_history")
+	assert(samples.size() == SandDunes.HISTORY_SAMPLES)
+	for sample in samples:
+		assert(is_zero_approx(sample))
+	assert(effect.shader_material.get_shader_parameter("meteor") == 1.0)
+	effect.free()
+	pass
+
+
+func wind_distance_is_frame_rate_independent_test() -> void:
+	var effect := SandDunes.new()
+	var reference := Vector2.ZERO
+	for fps: int in [30, 60, 120]:
+		effect.on_agent_start(1)
+		effect.on_message_update(1, "gust", "content")
+		for frame in range(fps):
+			var before := effect.wind_offset
+			effect.advance_wind(1.0 / fps)
+			assert(effect.wind_offset > before)
+		var state := Vector2(effect.gust, effect.wind_offset)
+		if fps == 30:
+			reference = state
+		else:
+			assert(state.is_equal_approx(reference))
+	effect.free()
+	pass
+
+
+## The breeze at the lip can already be dying out while sand carried by
+## an earlier gust is still in flight. Resampling should survive FPS changes.
+func launch_history_test() -> void:
+	var effect := SandDunes.new()
+	var reference := PackedFloat32Array()
+	for fps: int in [30, 60, 120]:
+		effect.on_agent_start(1)
+		effect.on_message_update(1, "gust", "content")
+		for frame in range(2 * fps):
+			effect.advance_wind(1.0 / fps)
+		assert(effect.gust < 0.02)
+		assert(effect.gust_history[0] < 0.05)
+		assert(effect.gust_history[6] > 0.3)
+		assert(is_zero_approx(effect.gust_history[-1]))
+		if reference.is_empty():
+			reference = effect.gust_history.duplicate()
+		else:
+			for i in range(reference.size()):
+				assert(absf(reference[i] - effect.gust_history[i]) < 0.002)
+		for frame in range(6 * fps):
+			effect.advance_wind(1.0 / fps)
+		for sample in effect.gust_history:
+			assert(sample < 0.01)
+	effect.free()
+	pass
+
+
+## Hold the view, sky and grain exposure fixed. Only the transport clock
+## advances, so the test detects both a frozen plume and full-frame flicker.
+func crest_transport_render_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(640, 360)
+	viewport.disable_3d = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	tree.root.add_child(viewport)
+	var background := ColorRect.new()
+	background.color = Color.BLACK
+	background.size = viewport.size
+	viewport.add_child(background)
+	var effect := SandDunes.new()
+	viewport.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.set_visual_visible(true, false)
+	effect.set_process(false)
+	effect.shader_material.set_shader_parameter("light_theme", false)
+	await RenderingServer.frame_post_draw
+	var frames: Array[Image] = []
+	for phase: float in [0.0, 1.0 / 60.0, 0.75]:
+		effect.shader_material.set_shader_parameter("wind_time", phase)
+		await RenderingServer.frame_post_draw
+		frames.append(viewport.get_texture().get_image())
+	# Only change the old gusts. This must affect airborne sand even
+	# when the instantaneous wind and transport clock stay constant.
+	effect.gust_history.fill(0.94)
+	effect.shader_material.set_shader_parameter("gust_history", effect.gust_history)
+	await RenderingServer.frame_post_draw
+	var wake := viewport.get_texture().get_image()
+	viewport.free()
+	var crest := Rect2i(78, 142, 104, 57)
+	var sky := Rect2i(100, 30, 104, 57)
+	var step := region_delta(frames[0], frames[1], crest)
+	var drift := region_delta(frames[0], frames[2], crest)
+	assert(drift > 0.005)
+	assert(step > 0.0 and step < drift * 0.65)
+	assert(region_delta(frames[0], frames[2], sky) < 0.0001)
+	assert(region_delta(frames[2], wake, crest) > 0.002)
+	assert(region_delta(frames[2], wake, sky) < 0.0001)
+	pass
+
+
+func region_delta(a: Image, b: Image, region: Rect2i) -> float:
+	var total := 0.0
+	for y in range(region.position.y, region.end.y):
+		for x in range(region.position.x, region.end.x):
+			total += absf(a.get_pixel(x, y).r - b.get_pixel(x, y).r)
+	return total / region.get_area()
