@@ -4,12 +4,14 @@ Run through default python from .dependency/manifest.json. Never use host python
 Usage
     .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video path/to/clip.mp4 --cover path/to/cover.png
     .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video path/to/clip.mp4 --max-bytes 1000000000
+    .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video path/to/clip.mp4 --cover a.png --cover b.png --cover-max-bytes 2000000
 """
 
 import argparse
 import hashlib
 import io
 import json
+import random
 import subprocess
 import sys
 import tempfile
@@ -190,23 +192,34 @@ def prepare(source, cover=None, *, max_bytes=None, size_rejected=False):
 
 
 COVER_LIMIT = 1_000_000
+COVER_SIZE = (2560, 1440)
 
 
-def prepare_cover(path):
+def choose_cover(paths):
+    candidates = list(dict.fromkeys(path.expanduser().resolve(strict=True) for path in paths))
+    return random.choice(candidates) if len(candidates) > 1 else candidates[0]
+
+
+def prepare_cover(path, max_bytes=COVER_LIMIT):
+    if max_bytes <= 0:
+        raise ValueError("--cover-max-bytes must be positive")
     source = path.expanduser().resolve(strict=True)
     size = source.stat().st_size
-    report = dict(upload_path=str(source), compressed=False, original_size_bytes=size)
+    report = dict(source_path=str(source), upload_path=str(source), compressed=False,
+                  original_size_bytes=size, max_bytes=max_bytes)
     with Image.open(source) as image:
         if getattr(image, "is_animated", False):
             raise ValueError("Use a still image for the cover")
-        image.load()
-        if size <= COVER_LIMIT:
-            return dict(report, reason="within_limit")
         oriented = ImageOps.exif_transpose(image)
+        bounds = COVER_SIZE if oriented.width >= oriented.height else COVER_SIZE[::-1]
+        if size <= max_bytes and oriented.width <= bounds[0] and oriented.height <= bounds[1]:
+            return dict(report, reason="within_limit", resolution=f"{oriented.width}x{oriented.height}")
         alpha = oriented.has_transparency_data and oriented.convert("RGBA").getchannel("A").getextrema()[0] < 255
         frame = oriented.convert("RGBA" if alpha else "RGB")
     # Preserve actual transparency. Strip source metadata after applying orientation.
     frame.info.clear()
+    # Downsample once from the original before spending the platform's byte budget.
+    frame.thumbnail(bounds, Image.Resampling.LANCZOS)
     suffix = "png" if alpha else "jpg"
     while True:
         for quality in ([None] if alpha else [92, 85, 78]):
@@ -216,10 +229,12 @@ def prepare_cover(path):
             else:
                 frame.save(buffer, "JPEG", quality=quality, optimize=True)
             payload = buffer.getvalue()
-            if len(payload) <= COVER_LIMIT:
+            if len(payload) <= max_bytes:
                 break
-        if len(payload) <= COVER_LIMIT:
+        if len(payload) <= max_bytes:
             break
+        if frame.size == (1, 1):
+            raise ValueError("Cover size limit is too small")
         frame.thumbnail(tuple(max(1, int(side * 0.8)) for side in frame.size), Image.Resampling.LANCZOS)
 
     # Content-based names let multiple covers coexist without replacing user files.
@@ -248,7 +263,8 @@ def main():
     configure_utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--video", required=True)
-    parser.add_argument("--cover", type=Path, help="Optional still image for the video")
+    parser.add_argument("--cover", type=Path, action="append", help="Repeat to choose one random video cover")
+    parser.add_argument("--cover-max-bytes", type=int, default=COVER_LIMIT, help="Separate thumbnail byte limit")
     limits = parser.add_mutually_exclusive_group()
     limits.add_argument("--max-bytes", type=int, help="Confirmed maximum file size for this destination in bytes")
     limits.add_argument("--size-rejected", action="store_true", help="Site rejected the original for size without stating a cap")
@@ -257,8 +273,9 @@ def main():
     if source is None:
         return 1
     try:
-        cover = prepare_cover(args.cover) if args.cover else None
-        report = prepare(source, args.cover.expanduser() if cover else None,
+        selected = choose_cover(args.cover) if args.cover else None
+        cover = prepare_cover(selected, args.cover_max_bytes) if selected else None
+        report = prepare(source, selected,
                          max_bytes=args.max_bytes, size_rejected=args.size_rejected)
         report["first_frame_replaced"] = bool(cover and report["compressed"])
         if cover:

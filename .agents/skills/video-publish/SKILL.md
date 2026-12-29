@@ -165,7 +165,7 @@ report what is missing and continue independent destinations. On retry, check ex
 - **Copy only** — return the requested text in chat or the requested file. Do not open a composer.
 - **Upload or preview** — upload only when authorized. A file selection can immediately transfer data or create a remote draft. For a local preview, show the copy and file choices in chat. Stop before submitting. Save a draft only when requested or automatically saved by the site.
 - **Publish** — an explicit request to publish to the identified destinations authorizes submission there. Respect review requests, visibility, account, timing and exclusions. Decide routine choices yourself from the conversation and material; never expand the audience on your own.
-- Resolve the actual local video and optional cover for each video destination. Check files exist and distinguish final renders from source clips. Pick the final render and cover yourself (prefer the master and any platform-sized export), and ask only when no reasonable choice exists. Articles can use supplied text or project material without a video.
+- Resolve the final master and any video cover candidates. Check files exist and distinguish final renders from source clips. Follow the [cover selection rules](#video-cover-selection) below. Articles can use supplied text or project material without a video.
 - Preserve supplied copy, language and formatting unless asked to adapt them. Generate missing fields from relevant subtitles, storyboard, video observations or project notes. Do not invent claims, timestamps, links or affiliations. Keep private notes, credentials and unrelated source files out of posts. No mandatory output files.
 - Use the platform's current limits, required fields and validation messages. For required declarations such as ownership, audience, sponsorship or synthetic media, decide from the request and material; ask only when no basis exists and never invent claims.
 
@@ -192,11 +192,24 @@ sharing, articles, copy-only requests and local previews.
    the original, the conversion fails, the source is not 4K or 2K is still too large, pause that
    destination and report the issue. Continue independent destinations unless login is required.
 
-For a supplied cover, append `--cover` to a needed conversion. For cover preparation alone run
-the same command with the original and `--cover` without size flags. This leaves the video untouched.
-Images over 1,000,000 bytes are optimized separately. Use `cover.upload_path` only in a custom
-thumbnail control. Never attach a cover as another video or gallery item. A supplied cover also
-replaces frame zero of a newly rendered 2K copy, never of the master.
+## Video cover selection
+
+Honor an explicitly chosen cover. Otherwise gather the distinct still covers belonging to this
+video from the supplied files or project cover folder. Exclude unrelated artwork, generated
+upload copies and gallery images. For multiple suitable covers, pass each as a separate
+`--cover` to the [preparation script](CLI.md#local-preparation) so it randomly selects one.
+Choose once per video per run. Report and reuse `cover.source_path` as the only candidate for
+compatible destinations, 2K renders and retries after login. If another aspect ratio is required,
+choose from matching variants. Do not randomize an ordered image note.
+
+Always prepare a separate video thumbnail through the script, even if the original fits the
+file-size limit. It scales down to fit 2560×1440 in landscape or 1440×2560 in portrait
+without cropping or upscaling, then applies the site's cover file limit via `--cover-max-bytes`.
+When unknown the default is 1,000,000 bytes. Start from the selected original for each different
+limit. Check the preview for crop, legibility and aspect ratio. Attach `cover.upload_path` only
+to the thumbnail control. Never upload it as another video or gallery item.
+Cover preparation alone uses no video size flags and leaves the video untouched. A supplied
+original cover replaces frame zero only in a newly rendered 2K copy.
 
 ## Browser procedure
 

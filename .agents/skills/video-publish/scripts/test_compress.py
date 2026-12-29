@@ -111,6 +111,45 @@ class UploadTests(unittest.TestCase):
             self.assertEqual(compress.prepare_cover(source)["reason"], "reused")
             self.assertEqual(source.read_bytes(), original)
 
+    def test_random_cover_and_platform_limit(self):
+        fixture = Path(__file__).resolve().parents[2] / "fixtures/video/opening.mp4"
+        with tempfile.TemporaryDirectory() as folder:
+            a, b = (Path(folder) / name for name in ("a.png", "b.png"))
+            for path, color in [(a, "red"), (b, "blue")]:
+                Image.new("RGB", (3840, 2160), color).save(path, compress_level=0)
+            with patch.object(compress.random, "choice", return_value=b.resolve()) as choose:
+                self.assertEqual(compress.choose_cover([a, b, a]), b.resolve())
+                choose.assert_called_once_with([a.resolve(), b.resolve()])
+            args = [sys.executable, compress.__file__, "--video", fixture, "--cover", a, "--cover", b]
+            result = json.loads(subprocess.check_output([*args, "--cover-max-bytes", "500000"]))
+            selected = Path(result["cover"]["source_path"])
+            self.assertIn(selected, (a.resolve(), b.resolve()))
+            self.assertFalse(result["compressed"])
+            self.assertFalse(result["first_frame_replaced"])
+            self.assertLessEqual(result["cover"]["output_size_bytes"], 500000)
+            with Image.open(result["cover"]["upload_path"]) as image:
+                self.assertEqual(image.size, (2560, 1440))
+                self.assertEqual(image.getpixel((0, 0))[0] > 128, selected == a.resolve())
+            relaxed = compress.prepare_cover(selected, selected.stat().st_size)
+            self.assertEqual(relaxed["resolution"], "2560x1440")
+            self.assertEqual(relaxed["upload_path"], result["cover"]["upload_path"])
+            with Image.open(selected) as image:
+                self.assertEqual(image.size, (3840, 2160))
+            with self.assertRaises(ValueError):
+                compress.prepare_cover(selected, 0)
+
+    def test_cover_dimensions_before_byte_limit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for original, expected in [((2160, 3840), (1440, 2560)), ((3840, 1600), (2560, 1067)),
+                                       ((2560, 1440), (2560, 1440)), ((720, 1280), (720, 1280))]:
+                source = Path(folder) / "cover.png"
+                Image.new("RGB", original, "blue").save(source)
+                self.assertLess(source.stat().st_size, compress.COVER_LIMIT)
+                result = compress.prepare_cover(source)
+                self.assertEqual(result["upload_path"] == str(source.resolve()), original == expected)
+                with Image.open(result["upload_path"]) as image:
+                    self.assertEqual(image.size, expected)
+
     def test_transparent_cover(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "cover.png"
