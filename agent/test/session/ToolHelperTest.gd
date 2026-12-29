@@ -38,7 +38,7 @@ static func browser_tool_classification_test() -> void:
 		{"action": "dialog", "value": "accept", "text": "secret"}, {"action": "elements"}
 	]}
 	var summary := ToolHelper.get_tool_call_summary(BrowserTool.NAME, args)
-	assert(summary == "open(example.org)\nclick(e3)\ntype(e4)\npress(Enter)\nscroll(down)\ndrag(e8 → e15)\nupload\ndialog(accept)\nelements")
+	assert(summary == "open(example.org) → click(e3) → type(e4) → press(Enter) → scroll(down) → drag(e8 → e15) → upload → dialog(accept) → elements")
 	for raw: Variant in [null, "click", [], [null, {}, {"action": 1}]]:
 		args.actions = raw
 		assert(ToolHelper.get_tool_call_summary(BrowserTool.NAME, args).is_empty())
@@ -63,7 +63,7 @@ static func computer_summary_test() -> void:
 		{"action":"click","x":1,"y":2,"mouse":"left"}, {"action":"type","text":"hello\nworld"},
 		{"action":"click","x":3,"y":4,"mouse":"left"}, {"action":"screenshot_window"}
 	]
-	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "click(1, 2)\ntype(hello\\nworld)\nclick(3, 4)\nscreenshot_window")
+	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "click(1, 2) → type(hello\\nworld) → click(3, 4) → screenshot_window")
 	args.actions = [{"action":"keypress","keys":["CTRL","L"]}]
 	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "keypress(CTRL, L)")
 	args.actions = [{"action":"drag","x":1,"y":2,"to_x":3,"to_y":4,"keys":["SHIFT"]}]
@@ -73,7 +73,7 @@ static func computer_summary_test() -> void:
 		{"action":"scroll","keys":["ALT"],"scroll_y":-4,"scroll_x":3,"y":2,"x":1},
 		{"action":"move","y":6,"x":5}, {"action":"double_click","y":8,"x":7}
 	]
-	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "click(1, 2, right, CTRL)\nscroll(1, 2, 3, -4, ALT)\nmove(5, 6)\ndouble_click(7, 8)")
+	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "click(1, 2, right, CTRL) → scroll(1, 2, 3, -4, ALT) → move(5, 6) → double_click(7, 8)")
 	args.actions = [null, {}, {"action":"unknown"}, {"action":"wait"}]
 	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "wait")
 	args.actions = [{"action":"click","y":2}, {"action":"unknown"}, {"action":"wait"}]

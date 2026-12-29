@@ -1,6 +1,8 @@
 class_name ToolHelper
 extends Object
 
+const ACTION_SEPARATOR := " → "
+
 ## Effective id of [param tool_call]. Providers that omit ids make the agent answer with the
 ## function name, so history sanitizing has to apply the same fallback.
 static func resolve_tool_call_id(tool_call: ToolCall) -> String:
@@ -87,7 +89,7 @@ static func computer_action_summary(actions: Variant) -> String:
 		var action := JsonUtils.dict_to_object(step, ComputerAction) as ComputerAction
 		if action != null and action.validate().is_empty():
 			lines.append(str(action).replace("\r", "\\r").replace("\n", "\\n"))
-	return "\n".join(lines)
+	return ACTION_SEPARATOR.join(lines)
 
 
 static func browser_display_field(item: Dictionary, key: String) -> String:
@@ -124,4 +126,4 @@ static func browser_action_summary(actions: Variant) -> String:
 				label = ref
 		var line := action if label.is_empty() else StringUtils.format("{}({})", action, label)
 		lines.append(line.replace("\r", "\\r").replace("\n", "\\n"))
-	return "\n".join(lines)
+	return ACTION_SEPARATOR.join(lines)

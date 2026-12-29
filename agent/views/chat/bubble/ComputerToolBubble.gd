@@ -29,7 +29,7 @@ func apply(_session_id: int, entry: ChatEntry) -> void:
 func refresh(entry: ChatEntry) -> void:
 	if not is_instance_valid(body) or entry == null:
 		return
-	body.text = entry.body.replace("\n", " → ")
+	body.text = entry.body
 	body.tooltip_text = entry.body
 	body.visible = StringUtils.is_not_blank(entry.body)
 	pass

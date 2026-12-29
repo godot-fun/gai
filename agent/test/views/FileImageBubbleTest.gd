@@ -22,7 +22,8 @@ static func computer_screenshot_bubbles_test() -> void:
 	var call := ChatBubbleFactory.append(host, session.id, session.chat_entries[0]) as ComputerToolBubble
 	assert(call != null and call.panel_color() == Colors.sage_surface)
 	assert(call.body.get_parent() is HBoxContainer)
-	assert(call.body.text == "keypress(CTRL, S) → screenshot_window")
+	assert(session.chat_entries[0].body == "keypress(CTRL, S) → screenshot_window")
+	assert(call.body.text == session.chat_entries[0].body)
 	assert(call.body.tooltip_text == session.chat_entries[0].body)
 	call.refresh(ChatEntry.new(ChatEntry.KIND_COMPUTER_TOOL, ComputerTool.NAME, "wait"))
 	assert(call.body.text == "wait")
