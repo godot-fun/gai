@@ -11,7 +11,7 @@ Batch asset tools — run from repo root; use each skill's bundled script when i
 | [AI](#ai) | Text-to-music, text-to-speech, music-to-SRT | 3 skills |
 | [Audio](#audio) | to-wav → trim → loudness → export / transcription | 10 skills |
 | [Image](#image) | to-png → inpaint → split → background → trim / resize | 9 skills |
-| [Video](#video) | mute / wav / split / BGM → 60fps → 4K → merge → compress / MP4 / OGV → publish | 13 skills |
+| [Video](#video) | lyric MV / mute / wav / split / BGM → 60fps → 4K → merge → compress / MP4 / OGV → publish | 14 skills |
 | [Storyboard](#storyboard) | Storyboard → narrated video or external clips → post-production | 4 skills |
 | [Other](#other) | Naming, Git, Godot diagnostics | 5 skills |
 
@@ -131,6 +131,7 @@ Source video (Veo / Gemini generated)
 | [video-to-wav](video-to-wav/SKILL.md) | Extract audio track → WAV |
 | [video-remove-audio](video-remove-audio/SKILL.md) | Remove all audio / mute video (stream copy) |
 | [video-cut](video-cut/SKILL.md) | Cut one video into two precisely timed MP4 parts |
+| [video-generate](video-generate/SKILL.md) | Music + timed SRT + reusable footage → 4K lyric MV, clean master and multi-ratio covers |
 | [video-bgm](video-bgm/SKILL.md) | Add one or more background audio tracks to a video |
 | [video-to-60fps](video-to-60fps/SKILL.md) | Interpolate → 60fps at source resolution (Video2X RIFE; skip if already 60) |
 | [video-to-4k](video-to-4k/SKILL.md) | Upscale → unified 4K H.265 Main10 master, source fps kept (Video2X + FFmpeg) |
