@@ -1,24 +1,13 @@
-# 小红书 (Xiaohongshu / REDnote)
+# 小红书 · xiaohongshu
 
-Prepare locally. The user reviews, uploads and publishes in the [creator center](https://creator.xiaohongshu.com/).
-Do not operate the composer, save remote drafts or automate interactions.
+Open https://creator.xiaohongshu.com/ and choose 发布笔记. Verify the creator identity and note format.
 
-1. Use a video note for a supplied video unless the user requests 图文. Use an image note
-   for an ordered set of photos. Clarify ambiguous selections. Prepare both only if requested.
-2. Run history list against the original video for either format derived from it. For standalone
-   images use the original article or a stable local Markdown file listing the images in order.
-   Reuse that file for retries. Match the stable 小红书号 and edition (video `default`,
-   image `image_post`). Flag existing records and resolve uncertain status before another post.
-3. Return a Chinese title, body and relevant #话题 based on supplied material. Preserve the
-   author's voice and avoid invented personal experiences. Omit automatic cross-platform links.
-   For video, list the local video and optional separate cover. For requested file preparation
-   use the shared compression workflow. For images, check files, show their order with the first
-   image as cover and flag missing assets. Skip video compression for image notes.
-4. Report `ready` for a complete local preview or `action_required` for missing material.
-   Ask the author to check account, visibility, current limits and applicable AI disclosures.
-   Never run begin for a preview or mark a handoff as published.
-5. If coordinating a manual submission, run begin only when the user confirms the account
-   and is about to submit. If blocked, show the existing entry. After the user supplies the
-   outcome, record it with the same edition. For an already published note, record directly.
-   Use a verified clean viewer URL under `/explore/` or `/discovery/item/`. If a short link
-   or signed link cannot be verified without parameters, use the confirmed note ID alone.
+- Use a video note for a supplied video unless the user requests 图文. Use an image note for an ordered set of images.
+- Attach the video, or upload the ordered images with the first one as cover. Check the preview and flag missing assets.
+- Write a Chinese title (keep it short, within the current limit) and body based on supplied material. Preserve the author's voice and avoid invented personal experiences. Add relevant #话题 with the topic picker and check the rendered topics. Omit automatic cross-platform links.
+- Use the supplied separate cover if available and check the crop; otherwise inspect the selected frame.
+- Check visibility, timing and warnings before 发布. Confirm the account and any required declarations such as 原创 or AI content; ask only when they cannot be resolved from the user's request and material.
+
+Submit when the user asked to publish; stop at the composer for preview-only or draft requests. After 发布, locate the matching note in 笔记管理 and report review separately from a public link. Use a verified clean viewer URL under `/explore/` or `/discovery/item/`; if a short or signed link cannot be verified without parameters, use the confirmed note ID alone.
+
+For history, use edition `default` for a video note and `image_post` for an image note derived from the same source.

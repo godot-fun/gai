@@ -140,7 +140,7 @@ Source video (Veo / Gemini generated)
 | [video-compress-to-size](video-compress-to-size/SKILL.md) | Re-encode under a max file size (GPU VBR preferred; CPU two-pass fallback) |
 | [video-to-mp4](video-to-mp4/SKILL.md) | Video → compatible H.264/AAC MP4 |
 | [video-to-ogv](video-to-ogv/SKILL.md) | Video → OGV |
-| [video-publish](video-publish/SKILL.md) | 4K video uploads to YouTube, Bilibili, Douyin and TikTok. Articles and posts on Zhihu, Reddit and X. Local video and image note preparation for 小红书 (Xiaohongshu) with manual posting |
+| [video-publish](video-publish/SKILL.md) | Video uploads to YouTube, Bilibili, Douyin, TikTok and 小红书 (Xiaohongshu). Articles and posts on Zhihu, Reddit and X |
 
 ## Storyboard
 

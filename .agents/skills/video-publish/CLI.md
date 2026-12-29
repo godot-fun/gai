@@ -7,7 +7,7 @@ Invoke with natural language in GAI. The skill calls the `browser` tool with an 
 | 给 demo.mp4 写 B站和 YouTube 文案，别上传 | Two localized drafts in chat, no browser actions |
 | 把 final.mp4 和 cover.png 上传到 B站，填好先别发 | Check account, attach video and cover separately, fill fields and stop |
 | 把 final.mp4 发到所有视频平台 | YouTube first, then Bilibili, Douyin and TikTok. Prepare a local Xiaohongshu preview |
-| 把 final.mp4 和 cover.png 发到小红书 | Return Chinese video note copy and separate local video and cover paths for manual posting |
+| 把 final.mp4 和 cover.png 发到小红书 | Publish a Chinese video note with title, body, #话题 and separate cover |
 | 给这组图写小红书图文笔记 | Preview ordered images, title, body and topics locally |
 | 先发 YouTube，再把链接发到推特 | Upload once to YouTube, verify viewer access, post the URL alone on X |
 | 视频发 B站和 YouTube，再写知乎和 Reddit 文章 | Link Zhihu to Bilibili and Reddit to YouTube when community rules permit |

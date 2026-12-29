@@ -6,14 +6,14 @@ description: >-
   Automatically prepare smaller high-bitrate 4K videos before upload.
   Use for video-publish, 视频投稿、上传视频、发布文章、多平台分发、发布文案,
   upload-only previews, drafts or posting to B站 (Bilibili), 抖音 (Douyin),
-  YouTube, Twitter/X, TikTok, 知乎 (Zhihu) or Reddit. Prepare 小红书视频笔记、
-  小红书图文笔记 (Xiaohongshu, XHS, REDnote) locally for manual posting.
+  小红书 (Xiaohongshu, XHS, REDnote), YouTube, Twitter/X, TikTok, 知乎 (Zhihu) or Reddit.
+  Prepare 小红书视频笔记 and 小红书图文笔记 (Xiaohongshu, XHS, REDnote).
 ---
 
 # Publish videos, articles and posts
 
 Resolve the requested destinations and read only their linked guides relative to this skill.
-“All video platforms” selects the four upload destinations plus a local Xiaohongshu video preview.
+“All video platforms” selects YouTube, Bilibili, Douyin, TikTok and Xiaohongshu.
 “All article platforms”
 selects Zhihu, Reddit and X. Include only requested groups or named platforms.
 
@@ -25,6 +25,7 @@ selects Zhihu, Reddit and X. Include only requested groups or named platforms.
 | bilibili | [B站](references/bilibili.md) | Chinese video submission |
 | douyin | [抖音](references/douyin.md) | Chinese short video |
 | tiktok | [TikTok](references/tiktok.md) | English short video |
+| xiaohongshu | [小红书](references/xiaohongshu.md) | Chinese video or image note |
 
 ## Article and text platforms
 
@@ -34,14 +35,7 @@ selects Zhihu, Reddit and X. Include only requested groups or named platforms.
 | reddit | [Reddit](references/reddit.md) | English community post |
 | x | [Twitter / X](references/x.md) | English text post or YouTube link |
 
-## Manual posting
-
-| ID | Guide | Output |
-|---|---|---|
-| xiaohongshu | [小红书](references/xiaohongshu.md) | Chinese video or image note for manual posting |
-
-For Xiaohongshu follow its guide even for explicit publish requests. Skip browser automation
-and remote drafts there. Continue other requested platforms independently.
+Continue other requested platforms independently after an error on one destination.
 
 ## Local history for all eight destinations
 
@@ -86,10 +80,10 @@ report what is missing and continue independent destinations. On retry, check ex
 
 - **Copy only** — return the requested text in chat or the requested file. Do not open a composer.
 - **Upload or preview** — upload only when authorized. A file selection can immediately transfer data or create a remote draft. For a local preview, show the copy and file choices in chat. Stop before submitting. Save a draft only when requested or automatically saved by the site.
-- **Publish** — an explicit request to publish to the identified destinations authorizes submission there. Respect review requests, visibility, account, timing and exclusions. If intent is unclear, ask before submitting. Never expand the audience on your own.
-- Resolve the actual local video and optional cover for each video destination. Check files exist and distinguish final renders from source clips. Ask if the selection is ambiguous. Articles can use supplied text or project material without a video.
+- **Publish** — an explicit request to publish to the identified destinations authorizes submission there. Respect review requests, visibility, account, timing and exclusions. Decide routine choices yourself from the conversation and material; never expand the audience on your own.
+- Resolve the actual local video and optional cover for each video destination. Check files exist and distinguish final renders from source clips. Pick the final render and cover yourself (prefer the master and any platform-sized export), and ask only when no reasonable choice exists. Articles can use supplied text or project material without a video.
 - Preserve supplied copy, language and formatting unless asked to adapt them. Generate missing fields from relevant subtitles, storyboard, video observations or project notes. Do not invent claims, timestamps, links or affiliations. Keep private notes, credentials and unrelated source files out of posts. No mandatory output files.
-- Use the platform's current limits, required fields and validation messages. Ask about unresolved declarations such as ownership, audience, sponsorship or synthetic media when required. Never guess them.
+- Use the platform's current limits, required fields and validation messages. For required declarations such as ownership, audience, sponsorship or synthetic media, decide from the request and material; ask only when no basis exists and never invent claims.
 
 ## Prepare video and optional cover before upload
 
