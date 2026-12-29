@@ -1,8 +1,9 @@
-"""Prepare a smaller 4K upload when the video bitrate is high.
+"""Keep the master by default. Render a 2K copy only for a file-size rejection or exceeded cap.
 
 Run through default python from .dependency/manifest.json. Never use host python/py.
 Usage
     .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video path/to/clip.mp4 --cover path/to/cover.png
+    .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video path/to/clip.mp4 --max-bytes 1000000000
 """
 
 import argparse
@@ -24,15 +25,12 @@ from common.output_utils import configure_utf8_stdio
 from common.video_utils import resolve_video_file
 
 
-def target_mbps(width, height, fps, bitrate):
-    if sorted((width, height)) not in ([2160, 3840], [2160, 4096]):
-        return 0, "not_4k"
-    if fps <= 0 or bitrate <= 0:
-        return 0, "unknown_rate"
-    threshold, target = (20, 15) if fps <= 30 else (30, 25)
-    if bitrate <= threshold * 1_000_000:
-        return 0, "within_limit"
-    return target, "high_bitrate"
+def target_dimensions(width, height, rotation=0):
+    if rotation % 180 == 90:
+        width, height = height, width
+    targets = {(3840, 2160): (2560, 1440), (4096, 2160): (2048, 1080)}
+    target = targets.get((max(width, height), min(width, height)))
+    return target[::-1] if target and width < height else target
 
 
 def number(value):
@@ -52,42 +50,46 @@ def probe(ffprobe, path):
         raise ValueError(f"No video stream in {path}")
     audio = [s for s in streams if s["codec_type"] == "audio"]
     duration = number(data["format"].get("duration")) or number(video.get("duration"))
-    bitrate = number(video.get("bit_rate"))
-    # Estimate only when other tracks can be accounted for.
-    others = [s for s in streams if s is not video]
-    if not bitrate and duration and all(number(s.get("bit_rate")) for s in others):
-        bitrate = path.stat().st_size * 8 / duration - sum(number(s["bit_rate"]) for s in others)
     rotation = next((s["rotation"] for s in video.get("side_data_list", []) if "rotation" in s), 0)
     return dict(width=video["width"], height=video["height"], duration=duration, rotation=rotation,
                 fps=number(video.get("avg_frame_rate")) or number(video.get("r_frame_rate")),
-                bitrate=round(bitrate), codec=video["codec_name"], pixel=video.get("pix_fmt", ""),
+                codec=video["codec_name"],
                 audio=[s["codec_name"] for s in audio])
 
 
-def encode_options(info, target):
-    pixel = "p010le" if "10" in info["pixel"] else "nv12"
-    audio = "copy" if all(c in ("aac", "mp3", "ac3", "eac3", "alac") for c in info["audio"]) else "aac"
-    return ["-map", "0:a?", "-c:v", "hevc_nvenc", "-preset", "p6",
-            "-rc", "vbr", "-b:v", f"{target}M", "-maxrate", f"{2 * target}M", "-pix_fmt", pixel,
-            "-fps_mode", "passthrough", "-tag:v", "hvc1", "-c:a", audio, "-movflags", "+faststart"]
+def encode_options(info, limit, encoder):
+    # Leave room for audio, muxing and rate-control variation. Verify actual bytes after encoding.
+    rate = int(limit * 8 * 0.90 / info["duration"]) - 192_000 * len(info["audio"])
+    if rate <= 0:
+        raise ValueError("File size limit leaves no room for the 2K video")
+    if encoder == "h264_nvenc":
+        video = ["-preset", "p5", "-rc", "vbr", "-cq", "19", "-b:v", "0", "-forced-idr", "1"]
+    else:
+        video = ["-preset", "fast", "-crf", "19"]
+    return ["-map", "0:a?", "-c:v", encoder, *video, "-maxrate", str(rate), "-bufsize", str(rate),
+            "-fps_mode", "passthrough", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
 
 
-def valid_output(ffprobe, path, source, size):
-    if not path.is_file() or not 0 < path.stat().st_size < size:
+def valid_output(ffprobe, path, source, target, limit):
+    if not path.is_file() or not 0 < path.stat().st_size <= limit:
         return False
     output = probe(ffprobe, path)
-    return (output["codec"] == "hevc" and output["duration"] > 0
+    return (output["codec"] == "h264" and output["duration"] > 0
             and abs(output["duration"] - source["duration"]) < 0.5
             and abs(output["fps"] - source["fps"]) < 0.1
-            and sorted((output["width"], output["height"])) == sorted((source["width"], source["height"]))
-            and len(output["audio"]) == len(source["audio"])
-            and ("10" not in source["pixel"] or "10" in output["pixel"]))
+            and (output["width"], output["height"]) == target and output["rotation"] == 0
+            and len(output["audio"]) == len(source["audio"]))
 
 
-def first_frame_options(info, cover, folder):
-    size = (info["width"], info["height"])
-    if info["rotation"] % 180 == 90:
-        size = size[::-1]
+def scale_options(size, cover, folder, *, cuda=False):
+    if cuda:
+        scale = f"format=yuv420p,hwupload_cuda,scale_cuda={size[0]}:{size[1]}:interp_algo=lanczos"
+        if cover is not None:
+            scale += ",hwdownload,format=yuv420p"
+    else:
+        scale = f"scale={size[0]}:{size[1]}:flags=lanczos,format=yuv420p"
+    if cover is None:
+        return ["-map", "0:V:0", "-vf", scale]
     still = Path(folder) / "first.png"
     with Image.open(io.BytesIO(cover)) as image:
         layer = ImageOps.exif_transpose(image).convert("RGBA")
@@ -95,42 +97,68 @@ def first_frame_options(info, cover, folder):
         frame.paste(layer, mask=layer.getchannel("A"))
         ImageOps.pad(frame, size, method=Image.Resampling.LANCZOS, color="black").save(still)
     # Keep the original timeline and prevent later frames from referencing the cover.
-    fmt = "yuv420p10" if "10" in info["pixel"] else "yuv420"
-    graph = f"[0:V:0][1:v]overlay=format={fmt}:enable='eq(n,0)'[video]"
+    graph = f"[0:V:0]{scale}[scaled];[scaled][1:v]overlay=enable='eq(n,0)'[video]"
     return ["-i", still, "-filter_complex", graph, "-map", "[video]",
-            "-force_key_frames", "expr:eq(n,1)", "-forced-idr", "1"]
+            "-force_key_frames", "expr:eq(n,1)"]
 
 
-def prepare(source, cover=None):
+def render_2k(ffmpeg, source, info, target, limit, payload, folder, report):
+    # Some builds support NVENC without the CUDA scaling filter. Keep hardware encoding in that case.
+    for encoder, cuda in (("h264_nvenc", True), ("h264_nvenc", False), ("libx264", False)):
+        scaler = "scale_cuda" if cuda else "scale"
+        temp = Path(folder) / f"{encoder}-{scaler}.mp4"
+        mapping = scale_options(target, payload, folder, cuda=cuda)
+        options = encode_options(info, limit, encoder)
+        try:
+            subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-i", source, *mapping, *options, temp],
+                           check=True, capture_output=True)
+        except subprocess.CalledProcessError as exc:
+            if encoder == "libx264":
+                raise
+            report.setdefault("fallbacks", []).append(dict(encoder=encoder, scaler=scaler, error=error_text(exc)))
+            temp.unlink(missing_ok=True)
+            continue
+        report.update(encoder=encoder, scaler=scaler)
+        return temp
+
+
+def prepare(source, cover=None, *, max_bytes=None, size_rejected=False):
+    source = source.resolve(strict=True)
+    stat = source.stat()
+    size = stat.st_size
+    if max_bytes is not None and max_bytes <= 0:
+        raise ValueError("--max-bytes must be positive")
+    if max_bytes is not None and size_rejected:
+        raise ValueError("Use either a known cap or an unquantified rejection")
+    if not size_rejected and (max_bytes is None or size <= max_bytes):
+        return dict(upload_path=str(source), compressed=False, original_size_bytes=size,
+                    reason="original" if max_bytes is None else "within_limit")
+
+    # Never offer a known oversized master as the fallback on an error.
+    report = dict(upload_path=None, compressed=False, original_size_bytes=size, max_bytes=max_bytes)
     ffmpeg = resolve_ffmpeg(Path(__file__).resolve())
     ffprobe = resolve_ffprobe(ffmpeg)
     info = probe(ffprobe, source)
-    stat = source.stat()
-    size = stat.st_size
-    target, reason = target_mbps(info["width"], info["height"], info["fps"], info["bitrate"])
-    report = dict(upload_path=str(source), compressed=False, reason=reason, original_size_bytes=size,
-                  fps=round(info["fps"], 3), duration=info["duration"], resolution=f"{info['width']}x{info['height']}",
-                  original_bitrate_mbps=round(info["bitrate"] / 1e6, 3), target_bitrate_mbps=target)
+    target = target_dimensions(info["width"], info["height"], info["rotation"])
     if not target:
-        return report
-    if not info["duration"]:
+        return dict(report, reason="oversized_non_4k")
+    if info["duration"] <= 0:
         return dict(report, reason="unknown_duration")
-
-    options = encode_options(info, target)
+    limit = max_bytes if max_bytes is not None else size - 1
+    report["resolution"] = f"{target[0]}x{target[1]}"
     payload = cover.read_bytes() if cover else None
     digest = hashlib.sha256(payload).hexdigest() if payload is not None else None
     suffix = f".cover-{digest[:16]}.mp4" if digest else ".mp4"
-    output = source.parent / "video-publish" / (source.stem + suffix)
+    output = source.parent / "video-publish" / (source.stem + ".2k" + suffix)
     cache = output.with_suffix(".mp4.json")
-    mapping = ["-map", "0:V:0"]
-    key = [str(source), size, stat.st_mtime_ns, mapping + options]
-    if digest:
-        key.append(["first-frame-v1", digest])
+    key = ["2k-v1", str(source), size, stat.st_mtime_ns, list(target), digest]
     try:
         output.parent.mkdir(exist_ok=True)
+        if output.is_symlink() or cache.is_symlink():
+            return dict(report, reason="output_conflict")
         if output.exists() or cache.exists():
             # Do not replace an unrelated file, even if the basename matches.
-            if not cache.is_file() or output.is_symlink() or cache.is_symlink():
+            if not cache.is_file():
                 return dict(report, reason="output_conflict")
             saved = json.loads(cache.read_text(encoding="utf-8"))
             if not isinstance(saved, dict) or saved.get("source") != str(source):
@@ -139,25 +167,26 @@ def prepare(source, cover=None):
                 current = output.stat()
                 if saved.get("output") != [current.st_size, current.st_mtime_ns]:
                     return dict(report, reason="output_modified")
-                if saved.get("key") == key and valid_output(ffprobe, output, info, size):
-                    return dict(report, compressed=True, reason="cached", upload_path=str(output), output_size_bytes=current.st_size)
+                if saved.get("key") == key and valid_output(ffprobe, output, info, target, limit):
+                    return dict(report, compressed=True, reason="cached", upload_path=str(output), output_size_bytes=current.st_size,
+                                encoder=saved.get("encoder", "libx264"), scaler=saved.get("scaler", "scale"))
 
         with tempfile.TemporaryDirectory(dir=output.parent) as folder:
-            temp = Path(folder) / "upload.mp4"
-            if payload is not None:
-                mapping = first_frame_options(info, payload, folder)
-            subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-i", source, *mapping, *options, temp], check=True, capture_output=True)
-            if not valid_output(ffprobe, temp, info, size):
-                return dict(report, reason="invalid_or_not_smaller")
+            temp = render_2k(ffmpeg, source, info, target, limit, payload, folder, report)
+            if temp.stat().st_size > limit:
+                return dict(report, reason="oversized_2k", output_size_bytes=temp.stat().st_size)
+            if not valid_output(ffprobe, temp, info, target, limit):
+                return dict(report, reason="invalid_2k")
             if source.stat().st_mtime_ns != stat.st_mtime_ns:
                 raise ValueError("Source changed during encoding")
             temp.replace(output)
             current = output.stat()
-            metadata = dict(source=str(source), key=key, output=[current.st_size, current.st_mtime_ns])
+            metadata = dict(source=str(source), key=key, output=[current.st_size, current.st_mtime_ns],
+                            encoder=report["encoder"], scaler=report["scaler"])
             cache.write_text(json.dumps(metadata), encoding="utf-8")
         return dict(report, compressed=True, reason="encoded", upload_path=str(output), output_size_bytes=current.st_size)
     except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
-        return dict(report, reason="compression_failed", warning=error_text(exc))
+        return dict(report, reason="conversion_failed", warning=error_text(exc))
 
 
 COVER_LIMIT = 1_000_000
@@ -220,13 +249,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--video", required=True)
     parser.add_argument("--cover", type=Path, help="Optional still image for the video")
+    limits = parser.add_mutually_exclusive_group()
+    limits.add_argument("--max-bytes", type=int, help="Confirmed maximum file size for this destination in bytes")
+    limits.add_argument("--size-rejected", action="store_true", help="Site rejected the original for size without stating a cap")
     args = parser.parse_args()
     source = resolve_video_file(args.video)
     if source is None:
         return 1
     try:
         cover = prepare_cover(args.cover) if args.cover else None
-        report = prepare(source, args.cover.expanduser() if cover else None)
+        report = prepare(source, args.cover.expanduser() if cover else None,
+                         max_bytes=args.max_bytes, size_rejected=args.size_rejected)
         report["first_frame_replaced"] = bool(cover and report["compressed"])
         if cover:
             report["cover"] = cover
@@ -234,7 +267,7 @@ def main():
         print(error_text(exc), file=sys.stderr)
         return 1
     print(json.dumps(report, ensure_ascii=False))
-    return 0
+    return 0 if report["upload_path"] else 1
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Test automatic upload preparation, including optional local NVENC checks.
+"""Test original-first uploads and size-limited 2K copies.
 
 Run through default python from .dependency/manifest.json. Never use host python/py.
 Usage
@@ -22,30 +22,75 @@ import compress
 class UploadTests(unittest.TestCase):
     def test_dimensions(self):
         for w, h in [(1920, 1080), (1440, 2560), (7680, 4320), (3840, 1600)]:
-            self.assertEqual(compress.target_mbps(w, h, 60, 100_000_000), (0, "not_4k"))
-        for w, h in [(2160, 3840), (3840, 2160), (4096, 2160), (2160, 4096)]:
-            self.assertEqual(compress.target_mbps(w, h, 60, 100_000_000)[0], 25)
+            self.assertIsNone(compress.target_dimensions(w, h))
+        for width, target in [(3840, (2560, 1440)), (4096, (2048, 1080))]:
+            self.assertEqual(compress.target_dimensions(width, 2160), target)
+            self.assertEqual(compress.target_dimensions(2160, width), target[::-1])
+            self.assertEqual(compress.target_dimensions(width, 2160, -90), target[::-1])
 
-    def test_rates(self):
-        for fps, limit, target in [(29.97, 20, 15), (30, 20, 15), (59.94, 30, 25), (60, 30, 25)]:
-            self.assertEqual(compress.target_mbps(3840, 2160, fps, limit * 10**6)[0], 0)
-            self.assertEqual(compress.target_mbps(3840, 2160, fps, limit * 10**6 + 1)[0], target)
-        self.assertEqual(compress.target_mbps(3840, 2160, 0, 99_000_000)[0], 0)
-        self.assertEqual(compress.number("0/0"), 0)
+    def test_original_without_probing(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(compress, "resolve_ffmpeg") as resolve:
+            source = Path(folder) / "4K.mp4"
+            source.write_bytes(b"original")
+            for cap in (None, 8, 9):
+                report = compress.prepare(source, max_bytes=cap)
+                self.assertEqual(report["upload_path"], str(source.resolve()))
+                self.assertFalse(report["compressed"])
+            with self.assertRaises(ValueError):
+                compress.prepare(source, max_bytes=0)
+            resolve.assert_not_called()
+            self.assertFalse((source.parent / "video-publish").exists())
 
-    def test_fallback(self):
-        info = dict(width=3840, height=2160, fps=60, bitrate=80_000_000, pixel="yuv420p", audio=[], duration=240)
+    def test_gpu_preference_and_fallback_order(self):
+        info = dict(duration=1, audio=[])
+        paths = [("h264_nvenc", "scale_cuda"), ("h264_nvenc", "scale"), ("libx264", "scale")]
+        for failures, expected in enumerate(paths):
+            with self.subTest(expected=expected), tempfile.TemporaryDirectory() as folder:
+                attempts = []
+                def render(cmd, **kwargs):
+                    encoder = cmd[cmd.index("-c:v") + 1]
+                    scaler = "scale_cuda" if "scale_cuda" in cmd[cmd.index("-vf") + 1] else "scale"
+                    attempts.append((encoder, scaler))
+                    if len(attempts) <= failures:
+                        cmd[-1].write_bytes(b"partial")
+                        raise subprocess.CalledProcessError(1, cmd, stderr=b"unavailable")
+                    cmd[-1].write_bytes(b"complete")
+
+                report = {}
+                with patch.object(subprocess, "run", side_effect=render):
+                    result = compress.render_2k("ffmpeg", "master.mp4", info, (2560, 1440), 500000, None, folder, report)
+                self.assertEqual(attempts, paths[:failures + 1])
+                self.assertEqual((report["encoder"], report["scaler"]), expected)
+                self.assertEqual(len(report.get("fallbacks", [])), failures)
+                self.assertEqual(list(Path(folder).iterdir()), [result])
+
+    def test_no_oversized_fallback(self):
+        info = dict(width=3840, height=2160, rotation=0, audio=[], duration=1)
         with tempfile.TemporaryDirectory() as folder, patch.object(compress, "probe", return_value=info):
             source = Path(folder) / "clip.mp4"
-            source.write_bytes(b"original")
+            source.write_bytes(b"x" * 50000)
             with patch.object(subprocess, "run", side_effect=subprocess.CalledProcessError(1, "ffmpeg")):
-                report = compress.prepare(source)
-                self.assertEqual(report["reason"], "compression_failed")
-                self.assertEqual(report["upload_path"], str(source))
-            other = source.parent / "video-publish" / source.name
+                report = compress.prepare(source, max_bytes=40000)
+                self.assertEqual(report["reason"], "conversion_failed")
+                self.assertIsNone(report["upload_path"])
+            def oversize(cmd, **kwargs):
+                cmd[-1].write_bytes(b"x" * 40001)
+            with patch.object(subprocess, "run", side_effect=oversize):
+                report = compress.prepare(source, max_bytes=40000)
+                self.assertEqual(report["reason"], "oversized_2k")
+                self.assertIsNone(report["upload_path"])
+            other = source.parent / "video-publish" / "clip.2k.mp4"
             other.write_bytes(b"unrelated")
-            self.assertEqual(compress.prepare(source)["reason"], "output_conflict")
+            self.assertEqual(compress.prepare(source, size_rejected=True)["reason"], "output_conflict")
             self.assertEqual(other.read_bytes(), b"unrelated")
+
+    def test_oversized_non_4k(self):
+        fixture = Path(__file__).resolve().parents[2] / "fixtures/video/opening.mp4"
+        result = subprocess.run([sys.executable, compress.__file__, "--video", fixture, "--max-bytes", "1"], capture_output=True)
+        self.assertEqual(result.returncode, 1)
+        report = json.loads(result.stdout)
+        self.assertIsNone(report["upload_path"])
+        self.assertEqual(report["reason"], "oversized_non_4k")
 
     def test_cover_with_non_4k_video(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -55,7 +100,7 @@ class UploadTests(unittest.TestCase):
             fixture = Path(__file__).resolve().parents[2] / "fixtures/video/opening.mp4"
             result = subprocess.check_output([sys.executable, compress.__file__, "--video", fixture, "--cover", source])
             report = json.loads(result)
-            self.assertEqual(report["reason"], "not_4k")
+            self.assertEqual(report["reason"], "original")
             self.assertFalse(report["first_frame_replaced"])
             cover = report["cover"]
             self.assertTrue(cover["compressed"])
@@ -88,47 +133,79 @@ class UploadTests(unittest.TestCase):
             cover = io.BytesIO()
             Image.new("RGB", (80, 40), "white").save(cover, "PNG")
             for pixel in ("yuv420p", "yuv420p10le"):
-                info = dict(width=64, height=64, rotation=0, pixel=pixel)
-                options = compress.first_frame_options(info, cover.getvalue(), folder)
                 base = [ffmpeg, "-v", "error", "-f", "lavfi", "-i",
-                        f"testsrc2=s=64x64:r=60:d=0.2,format={pixel}"]
-                def frames(mapping):
+                        f"testsrc2=s=128x128:r=60:d=0.2,format={pixel}"]
+                def frames(still):
+                    mapping = compress.scale_options((64, 64), still, folder)
                     return subprocess.check_output([*base, *mapping, "-c:v", "rawvideo",
                                                     "-f", "framemd5", "-"]).splitlines()[-12:]
-                original = frames([])
-                changed = frames(options)
+                original = frames(None)
+                changed = frames(cover.getvalue())
                 self.assertNotEqual(original[0], changed[0])
                 self.assertEqual(original[1:], changed[1:])
 
-    def test_nvenc(self):
+    def test_4k_to_2k_per_destination(self):
         ffmpeg = compress.resolve_ffmpeg(Path(__file__).resolve())
-        base = [ffmpeg, "-v", "error", "-f", "lavfi", "-i"]
-        check = subprocess.run([*base, "color=s=256x256", "-frames:v", "1", "-c:v", "hevc_nvenc", "-f", "null", "-"], capture_output=True)
-        if check.returncode:
-            self.skipTest("No working HEVC NVENC")
+        ffprobe = compress.resolve_ffprobe(ffmpeg)
         with tempfile.TemporaryDirectory() as folder:
-            for fps in (30, 60):
+            cover = Path(folder) / "cover.png"
+            Image.new("RGB", (160, 90), "white").save(cover)
+            for width, height, fps in [(3840, 2160, 30), (2160, 3840, 60), (4096, 2160, 24)]:
                 source = Path(folder) / f"样片 {fps}.mp4"
-                subprocess.run([*base, f"testsrc2=size=3840x2160:rate={fps}", "-f", "lavfi", "-i", "sine",
-                                "-t", "1", "-pix_fmt", "p010le", "-c:v", "hevc_nvenc", "-qp", "8", "-c:a", "aac", source], check=True)
-                before = source.stat()
-                result = compress.prepare(source)
+                subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s={width}x{height}:r={fps}",
+                                "-f", "lavfi", "-i", "sine", "-t", "0.4", "-c:v", "libx264", "-preset", "ultrafast",
+                                "-crf", "8", "-c:a", "aac", source], check=True)
+                original = source.read_bytes()
+                cap = len(original) // 2
+                args = [sys.executable, compress.__file__, "--video", source]
+                if fps == 60:
+                    args.extend(["--cover", cover])
+                raw = json.loads(subprocess.check_output(args))
+                self.assertEqual(raw["upload_path"], str(source.resolve()))
+                self.assertFalse(raw["first_frame_replaced"])
+                result = json.loads(subprocess.check_output([*args, "--max-bytes", str(cap)]))
                 self.assertEqual(result["reason"], "encoded", result)
-                self.assertLess(result["output_size_bytes"], before.st_size)
-                self.assertEqual(compress.prepare(source)["reason"], "cached")
-                cover = Path(folder) / "cover.png"
-                Image.new("RGB", (160, 90), "white").save(cover)
-                covered = compress.prepare(source, cover)
-                self.assertEqual(covered["reason"], "encoded", covered)
-                self.assertNotEqual(covered["upload_path"], result["upload_path"])
-                self.assertEqual(compress.prepare(source, cover)["reason"], "cached")
-                self.assertEqual(compress.prepare(source)["reason"], "cached")
-                self.assertEqual(source.stat().st_mtime_ns, before.st_mtime_ns)
-                self.assertEqual(source.stat().st_size, before.st_size)
-                source.touch()
-                self.assertEqual(compress.prepare(source)["reason"], "encoded")
-                Path(result["upload_path"]).write_bytes(b"edited")
-                self.assertEqual(compress.prepare(source)["reason"], "output_modified")
+                print(f'{width}x{height} {fps}fps: {result["scaler"]} + {result["encoder"]}')
+                self.assertIn(result["encoder"], ("h264_nvenc", "libx264"))
+                self.assertEqual(result["first_frame_replaced"], fps == 60)
+                output = Path(result["upload_path"])
+                self.assertIn(".2k.", output.name)
+                self.assertLessEqual(output.stat().st_size, cap)
+                info = compress.probe(ffprobe, output)
+                self.assertEqual((info["width"], info["height"]), compress.target_dimensions(width, height))
+                self.assertEqual(info["fps"], fps)
+                self.assertEqual(info["audio"], ["aac"])
+                cached = json.loads(subprocess.check_output([*args, "--size-rejected"]))
+                self.assertEqual(cached["reason"], "cached")
+                self.assertEqual(cached["encoder"], result["encoder"])
+                self.assertEqual(cached["scaler"], result["scaler"])
+                self.assertEqual(cached["upload_path"], str(output))
+                self.assertEqual(compress.prepare(source, max_bytes=len(original))["upload_path"], str(source.resolve()))
+                self.assertEqual(source.read_bytes(), original)
+                output.write_bytes(b"edited")
+                report = compress.prepare(source, cover if fps == 60 else None, max_bytes=cap)
+                self.assertEqual(report["reason"], "output_modified")
+                self.assertIsNone(report["upload_path"])
+
+    def test_real_cpu_encode_without_nvenc(self):
+        ffmpeg = compress.resolve_ffmpeg(Path(__file__).resolve())
+        run = subprocess.run
+
+        def without_nvenc(cmd, **kwargs):
+            if "h264_nvenc" in cmd:
+                raise subprocess.CalledProcessError(1, cmd, stderr=b"No NVENC device")
+            return run(cmd, **kwargs)
+
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "master.mp4"
+            run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=3840x2160:r=30:d=0.4",
+                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "8", source], check=True)
+            with patch.object(subprocess, "run", side_effect=without_nvenc):
+                result = compress.prepare(source, max_bytes=source.stat().st_size // 2)
+            self.assertEqual(result["reason"], "encoded", result)
+            self.assertEqual(result["encoder"], "libx264")
+            self.assertEqual(result["scaler"], "scale")
+            self.assertLessEqual(result["output_size_bytes"], result["max_bytes"])
 
 
 if __name__ == "__main__":

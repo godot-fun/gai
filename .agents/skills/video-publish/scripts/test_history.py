@@ -29,7 +29,14 @@ class HistoryTests(unittest.TestCase):
             self.assertTrue(history(self.source, "begin", **args)["allowed"])
             self.assertFalse(history(self.source, "begin", **args)["allowed"])
             history(self.source, "record", **args, status="submitted", post_id="123")
-            url = f"https://www.{hosts[0]}/explore/123"
+            url = {
+                "wechat_channels": "https://channels.weixin.qq.com/s/abc123",
+                "kuaishou": "https://www.kuaishou.com/short-video/abc123",
+                "toutiao": "https://www.toutiao.com/video/123/",
+                "facebook": "https://www.facebook.com/demo/posts/pfbid123",
+                "instagram": "https://www.instagram.com/stories/demo/123/",
+                "threads": "https://www.threads.com/@demo/post/abc123",
+            }.get(platform, f"https://www.{hosts[0]}/explore/123")
             history(self.source, "record", **args, status="published", url=url)
             self.assertFalse(history(self.source, "begin", **args)["allowed"])
             row = history(self.source)["records"][-1]
@@ -39,6 +46,44 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(self.source.read_bytes(), b"master")
         self.source.unlink()
         self.assertEqual(len(history(self.source)["records"]), len(HOSTS))
+
+    def test_youtube_shares(self):
+        viewer = "https://www.youtube.com/watch?v=abcdefghijk"
+        history(self.source, "record", "youtube", "channel", status="published", url=viewer)
+        for platform, invalid in (
+            ("instagram", ["https://www.instagram.com/demo/", "https://www.instagram.com/reel/abc/"]),
+            ("facebook", ["https://business.facebook.com/demo/posts/123", "https://www.facebook.com/reel/123"]),
+            ("threads", ["https://www.threads.com/@demo", "https://www.threads.com/intent/post?text=demo",
+                         "https://www.threads.com/@demo/post/abc?token=secret", "https://fake.threads.com/@demo/post/abc"]),
+        ):
+            args = dict(platform=platform, account="demo")
+            self.assertTrue(history(self.source, "begin", **args)["allowed"])
+            for url in [viewer, "https://youtu.be/abcdefghijk", *invalid]:
+                with self.subTest(platform=platform, url=url), self.assertRaises(ValueError):
+                    history(self.source, "record", **args, status="published", url=url)
+            self.assertFalse(history(self.source, "begin", **args)["allowed"])
+            history(self.source, "record", **args, status="published", post_id="123")
+            self.assertFalse(history(self.source, "begin", **args)["allowed"])
+        rows = history(self.source)["records"]
+        self.assertEqual([row["url"] for row in rows], [viewer, "", "", ""])
+
+    def test_toutiao_formats(self):
+        for edition in ("default", "article", "weitoutiao"):
+            args = dict(platform="toutiao", account="demo", edition=edition)
+            self.assertTrue(history(self.source, "begin", **args)["allowed"])
+            history(self.source, "record", **args, status="published", post_id=edition)
+            self.assertFalse(history(self.source, "begin", **args)["allowed"])
+        self.assertEqual(len(history(self.source)["records"]), 3)
+
+    def test_reject_creator_links(self):
+        for platform, url in (
+            ("wechat_channels", "https://channels.weixin.qq.com/platform/post/list?token=secret"),
+            ("wechat_channels", "https://channels.weixin.qq.com/platform/post/create"),
+            ("kuaishou", "https://cp.kuaishou.com/article/publish/video"),
+            ("toutiao", "https://mp.toutiao.com/profile_v4/manage/content/all"),
+        ):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                history(self.source, "record", platform, "demo", status="published", url=url)
 
     def test_xiaohongshu_notes(self):
         args = dict(platform="xiaohongshu", account="demo")

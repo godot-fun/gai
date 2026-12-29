@@ -23,11 +23,17 @@ HOSTS = {
     "youtube": ("youtube.com", "youtu.be"),
     "bilibili": ("bilibili.com", "b23.tv"),
     "douyin": ("douyin.com",),
+    "wechat_channels": ("channels.weixin.qq.com",),
+    "kuaishou": ("kuaishou.com",),
+    "toutiao": ("toutiao.com",),
     "tiktok": ("tiktok.com",),
     "xiaohongshu": ("xiaohongshu.com",),
     "zhihu": ("zhihu.com",),
     "reddit": ("reddit.com", "redd.it"),
     "x": ("x.com", "twitter.com"),
+    "instagram": ("instagram.com",),
+    "facebook": ("facebook.com",),
+    "threads": ("threads.com", "threads.net"),
 }
 STATES = ("unknown", "submitted", "processing", "scheduled", "published", "failed")
 
@@ -36,9 +42,29 @@ def validate_url(platform, url):
     parts = urlsplit(url)
     host = parts.hostname or ""
     if (parts.scheme != "https" or parts.username is not None or not parts.path.strip("/")
-            or host in ("studio.youtube.com", "member.bilibili.com", "creator.douyin.com")
+            or host in ("studio.youtube.com", "member.bilibili.com", "creator.douyin.com",
+                        "cp.kuaishou.com", "mp.toutiao.com")
             or not any(host == domain or host.endswith("." + domain) for domain in HOSTS[platform])):
         raise ValueError("Expected an HTTPS viewer permalink for the selected platform")
+    if platform == "threads" and (
+            host not in ("www.threads.com", "threads.com", "www.threads.net", "threads.net")
+            or not re.fullmatch(r"/@[A-Za-z0-9._]+/post/[A-Za-z0-9_-]+/?", parts.path)
+            or parts.query or parts.fragment):
+        raise ValueError("Use a clean Threads post permalink or supply the verified post ID alone")
+    if platform == "instagram" and (
+            host not in ("www.instagram.com", "instagram.com")
+            or not re.fullmatch(r"/stories/[A-Za-z0-9._]+/[0-9]+/?", parts.path)
+            or parts.query or parts.fragment):
+        raise ValueError("Use a clean Instagram Story permalink or supply the verified Story ID alone")
+    if platform == "facebook" and (
+            host not in ("www.facebook.com", "facebook.com", "m.facebook.com")
+            or not re.fullmatch(r"/[A-Za-z0-9._-]+/posts/[A-Za-z0-9_-]+/?", parts.path)
+            or parts.query or parts.fragment):
+        raise ValueError("Use a clean Facebook /<profile>/posts/<post> permalink or supply the verified post ID alone")
+    if platform == "wechat_channels" and (
+            host != "channels.weixin.qq.com" or not re.fullmatch(r"/s/[\w-]+/?", parts.path)
+            or parts.query or parts.fragment):
+        raise ValueError("Use a clean Channels viewer post URL or supply the verified video ID alone")
     if platform == "xiaohongshu" and (
             host not in ("www.xiaohongshu.com", "xiaohongshu.com")
             or not re.fullmatch(r"/(?:explore|discovery/item)/[a-zA-Z0-9_-]+/?", parts.path)

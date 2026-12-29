@@ -6,19 +6,29 @@ Invoke with natural language in GAI. The skill calls the `browser` tool with an 
 |---|---|
 | 给 demo.mp4 写 B站和 YouTube 文案，别上传 | Two localized drafts in chat, no browser actions |
 | 把 final.mp4 和 cover.png 上传到 B站，填好先别发 | Check account, attach video and cover separately, fill fields and stop |
-| 把 final.mp4 发到所有视频平台 | YouTube first, then Bilibili, Douyin and TikTok. Prepare a local Xiaohongshu preview |
+| 把 final.mp4 发到所有视频平台 | YouTube first, then Bilibili, Douyin, TikTok, WeChat Channels, Kuaishou and Toutiao video. Prepare a local Xiaohongshu preview |
 | 把 final.mp4 和 cover.png 发到小红书 | Publish a Chinese video note with title, body, #话题 and separate cover |
 | 给这组图写小红书图文笔记 | Preview ordered images, title, body and topics locally |
-| 先发 YouTube，再把链接发到推特 | Upload once to YouTube, verify viewer access, post the URL alone on X |
+| 先发 YouTube，再把链接发到推特 | Upload once to YouTube, verify viewer access, then post a concise teaser and the URL on X |
+| YouTube 已经发了，把链接分享到 Facebook 和 Instagram | Facebook Feed teaser and URL first, then Instagram Story text and a Link sticker if available without media. No uploads |
+| 把 final.mp4 分享到 FB 和 IG | Look up the published YouTube link in the original ledger. If missing, request the link. Skip compression and upload |
+| 只给我准备 Instagram 和 Facebook 的分享内容 | Return Story text with the sticker target and a Feed teaser with the viewer URL in chat. Do not open a composer |
+| 分享到 Facebook、Instagram、X 和 Threads，文案用中文 | Write short Chinese teasers and include the verified YouTube link once per destination. No media uploads |
+| 分享到 X 和 Facebook，只发链接 | Omit the teaser on both destinations. Reuse the same history keys |
+| 把 final.mp4 分享到 Threads | Use the published YouTube link with a short English teaser. No video preparation or upload |
+| 先给我看 Threads 中文文案 | Draft a Chinese teaser and include the matching YouTube URL once if available. No browser actions |
+| 把 YouTube 链接分享到 Threads，只发链接 | Omit the teaser. Use the same history entry as a captioned share |
 | 视频发 B站和 YouTube，再写知乎和 Reddit 文章 | Link Zhihu to Bilibili and Reddit to YouTube when community rules permit |
 | 用已有的 B站链接写知乎文章 | Reuse the supplied playback URL once without uploading |
 | B站还在审核，先发 Reddit | Use the accessible YouTube link for Reddit independently of Bilibili review |
-| 把这篇文章发到所有文章平台 | Zhihu, Reddit and X. No video preparation |
+| 把这篇文章发到所有文章平台 | Zhihu, Reddit, X and Toutiao article. No video preparation or 微头条 |
 | 把 x.md 原文发到 X | Text only. Check length before posting |
 | 把这个视频分享到 X，没有提供链接 | Ask for the YouTube link if unavailable. Do not upload media |
 | 用 notes.md 写知乎文章，先给我看 | Local Chinese preview |
 | 把 post.md 发到 Reddit 的 r/example | Check community rules and flair before submission |
 | 只继续上次没发成功的 YouTube | Check existing uploads first, skip any matching submission |
+| 给视频号和快手准备 final.mp4 的文案，别上传 | Two local Chinese drafts |
+| 把 final.mp4 发到头条，再发一篇相关文章和一条微头条 | Three independent Toutiao entries for the same source |
 
 ## Publication history
 
@@ -39,6 +49,31 @@ operate on local records only.
 
 The Xiaohongshu example tracks an image note derived from the video. For a video note use
 `default` instead of `image_post` in both commands. Skip begin for local preparation.
+Use wechat_channels and kuaishou with the default edition. For toutiao use default for video,
+article for 文章 and weitoutiao for 微头条.
+
+```powershell
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py begin --source "D:/video/final.mp4" --platform toutiao --account "AUTHOR_ID" --edition weitoutiao
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform toutiao --account "AUTHOR_ID" --edition weitoutiao --status submitted --id "POST_ID"
+```
+
+For YouTube shares on Facebook, Instagram, X and Threads, list the original ledger first.
+Add a short teaser unless explicitly excluded. Use one viewer link per post, as a sticker on Instagram.
+For a URL with no project ledger, use the same local
+`youtube-<video-id>.md` source on retries. Run begin only when that platform can submit without
+media. Use the destination's own verified ID when a clean permalink is unavailable.
+
+```powershell
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py begin --source "D:/video/final.mp4" --platform facebook --account "PAGE_ID"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform facebook --account "PAGE_ID" --status published --id "FACEBOOK_POST_ID"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py begin --source "D:/video/final.mp4" --platform instagram --account "IG_HANDLE"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform instagram --account "IG_HANDLE" --status published --id "STORY_ID"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py begin --source "D:/video/final.mp4" --platform x --account "X_HANDLE"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform x --account "X_HANDLE" --status published --id "X_POST_ID"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py begin --source "D:/video/final.mp4" --platform threads --account "THREADS_HANDLE"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform threads --account "THREADS_HANDLE" --status published --url "https://www.threads.com/@THREADS_HANDLE/post/POST_CODE"
+```
+
 Use the same account, platform, optional edition and Reddit community for begin and record.
 Only begin with allowed=true permits a new submission. A nonzero exit blocks submission.
 Use record directly to reconcile an existing verified post. States include unknown, submitted,
@@ -48,33 +83,55 @@ or moving it. If the original is offline, list can still read its history using 
 
 ## Local preparation
 
-Run from the repository root with the bundled Python and FFmpeg.
+Use the original video directly for ordinary uploads. No bitrate check or conversion is needed.
+For an oversized master, run from the repository root using the destination's actual file-size
+cap in bytes. The example uses 1,000,000,000 bytes. Use `--size-rejected` instead only after
+an explicit size rejection with no numeric cap. The two flags are mutually exclusive.
 
 ```powershell
 .dependency/python/python.exe .agents/skills/video-publish/scripts/test_compress.py
 .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video ".agents/skills/fixtures/video/opening.mp4"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "D:/video/final.mp4" --max-bytes 1000000000
+.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "D:/video/final.mp4" --size-rejected
 .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "D:/video/final.mp4" --cover "D:/video/cover.png"
 ```
 
-Omit `--cover` for video alone. With a still cover, read `cover.upload_path` independently of
-the video result. Up to 1,000,000 bytes passes through. Larger images use JPEG for opaque
-content or PNG for transparency. The script reduces dimensions proportionally only if needed,
-keeps the original and reuses identical output under `video-publish/`. Invalid or animated
-covers stop preparation. This size target is a local default, not a platform guarantee.
+| Condition | Result |
+|---|---|
+| Neither size flag, including the fixture example | `original` returns the original path without running FFmpeg or FFprobe |
+| Master size ≤ cap | `within_limit` returns the original even when a 2K copy exists |
+| 4K master exceeds the cap or was rejected for size | `encoded` or `cached` selects a smaller 2K copy for this platform |
+| Oversized non-4K input, failed conversion, output conflict or excessive output size | Nonzero exit. Do not upload either file |
 
-With `--cover`, compression replaces frame 0 with the original still, fitting it proportionally
-on black. Frame 1 onward uses the original timeline. No frames are inserted or removed.
-The result is `video-publish/<stem>.cover-<hash>.mp4` so different covers can coexist.
-`first_frame_replaced` is true only for a compressed or cached video with the cover applied.
-Pass-through and fallback videos keep their original opening.
+Check the exit code before using `upload_path`. The script never publishes. It scales UHD
+3840×2160 to 2560×1440 and DCI 4096×2160 to 2048×1080, reversing dimensions for portrait.
+The H.264/AAC MP4 keeps frame rate and orientation. Verify the site's acceptance when no
+numeric limit was available. A cached `video-publish/<stem>.2k.mp4` is reused only for the
+same source, cover and settings when the output is intact and fits. Keep the original as
+`--source` for all history operations. Do not use older same-resolution compressed exports.
 
-The fixture returns `not_4k`. Without a cover eligible inputs produce `video-publish/<stem>.mp4`
-and a JSON cache record beside the source, reusing the result when source path, size, modification
-time, encoding options and output metadata match. Inspect `reason` and `upload_path` in stdout.
-Only `encoded` and `cached` select the smaller file. Missing NVENC or unsuccessful compression
-returns the original path. The script never publishes anything.
+New 2K renders try CUDA scaling with NVIDIA NVENC (`scale_cuda` + `h264_nvenc`) first.
+If that fails, the script tries CPU scaling with NVENC, then CPU scaling with `libx264`.
+Each attempt reads the original. Check `scaler` and `encoder` for the selected path and
+`fallbacks` for any failed attempts. On cache hits these fields identify the saved copy's
+scaler and encoder. Original uploads and valid cache hits do not start a new encode.
+An oversized result still blocks upload.
+
+Add `--cover` to either size command if needed. Only the 2K render replaces frame zero with
+the supplied still, fitted proportionally on black. These copies use
+`video-publish/<stem>.2k.cover-<hash>.mp4`. Check `first_frame_replaced`.
+For the separate thumbnail control use `cover.upload_path`. A cover alone never triggers video
+conversion. Still images up to 1,000,000 bytes pass through. Larger ones use JPEG for opaque
+content or PNG for transparency, reducing dimensions if needed. Invalid or animated covers
+stop preparation. Originals are preserved.
 
 ## Manual checks
+
+For a multi-platform request, start signed out of the first platform. Expect `login_required`
+and an immediate end to the turn with the login page open and no visits to later platforms.
+After signing in and replying “已登录，继续”, verify that the same account and any existing
+work are checked before continuing. If login interrupted submission, check for the existing
+post before any retry.
 
 Use a test account and authorized sample files for upload checks. Verify that a missing file
 stops before transfer, a review request leaves the composer intact, and an uncertain submission
