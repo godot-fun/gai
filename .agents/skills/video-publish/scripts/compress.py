@@ -67,7 +67,7 @@ def probe(ffprobe, path):
 def encode_options(info, target):
     pixel = "p010le" if "10" in info["pixel"] else "nv12"
     audio = "copy" if all(c in ("aac", "mp3", "ac3", "eac3", "alac") for c in info["audio"]) else "aac"
-    return ["-map", "0:V:0", "-map", "0:a?", "-c:v", "hevc_nvenc", "-preset", "p6",
+    return ["-map", "0:a?", "-c:v", "hevc_nvenc", "-preset", "p6",
             "-rc", "vbr", "-b:v", f"{target}M", "-maxrate", f"{2 * target}M", "-pix_fmt", pixel,
             "-fps_mode", "passthrough", "-tag:v", "hvc1", "-c:a", audio, "-movflags", "+faststart"]
 
@@ -118,12 +118,14 @@ def prepare(source, cover=None):
 
     options = encode_options(info, target)
     payload = cover.read_bytes() if cover else None
-    suffix = ".mp4" if payload is None else f".cover-{hashlib.sha256(payload).hexdigest()[:16]}.mp4"
+    digest = hashlib.sha256(payload).hexdigest() if payload is not None else None
+    suffix = f".cover-{digest[:16]}.mp4" if digest else ".mp4"
     output = source.parent / "video-publish" / (source.stem + suffix)
     cache = output.with_suffix(".mp4.json")
-    key = [str(source), size, stat.st_mtime_ns, options]
-    if payload is not None:
-        key.append(["first-frame-v1", hashlib.sha256(payload).hexdigest()])
+    mapping = ["-map", "0:V:0"]
+    key = [str(source), size, stat.st_mtime_ns, mapping + options]
+    if digest:
+        key.append(["first-frame-v1", digest])
     try:
         output.parent.mkdir(exist_ok=True)
         if output.exists() or cache.exists():
@@ -142,8 +144,9 @@ def prepare(source, cover=None):
 
         with tempfile.TemporaryDirectory(dir=output.parent) as folder:
             temp = Path(folder) / "upload.mp4"
-            mapping = first_frame_options(info, payload, folder) if payload is not None else ["-map", "0:V:0"]
-            subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-i", source, *mapping, *options[2:], temp], check=True, capture_output=True)
+            if payload is not None:
+                mapping = first_frame_options(info, payload, folder)
+            subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-i", source, *mapping, *options, temp], check=True, capture_output=True)
             if not valid_output(ffprobe, temp, info, size):
                 return dict(report, reason="invalid_or_not_smaller")
             if source.stat().st_mtime_ns != stat.st_mtime_ns:

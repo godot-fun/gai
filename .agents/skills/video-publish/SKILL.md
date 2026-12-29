@@ -95,7 +95,10 @@ manifest Python. Skip for articles, X posts, copy-only requests, local previews 
 ```
 
 When the user supplies a video cover, append `--cover "C:/videos/cover.png"`. This works even
-when the video needs no compression. Images over 1,000,000 bytes are optimized separately.
+when the video needs no compression. During compression the original cover replaces only
+frame 0, with no added duration or fade. The cover fits inside the frame with black padding.
+Check `first_frame_replaced` in the result. Pass-through and fallback videos stay unchanged.
+Images over 1,000,000 bytes are optimized separately.
 Use `cover.upload_path` for the separate thumbnail control only on platforms supporting a custom
 cover. Never attach it as another video or gallery item. Reuse each prepared cover across compatible
 destinations. For different covers rerun with the original video and each requested image.

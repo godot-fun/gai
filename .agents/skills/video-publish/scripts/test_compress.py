@@ -5,6 +5,7 @@ Usage
     .dependency/python/python.exe .agents/skills/video-publish/scripts/test_compress.py
 """
 
+import io
 import json
 import subprocess
 import sys
@@ -55,6 +56,7 @@ class UploadTests(unittest.TestCase):
             result = subprocess.check_output([sys.executable, compress.__file__, "--video", fixture, "--cover", source])
             report = json.loads(result)
             self.assertEqual(report["reason"], "not_4k")
+            self.assertFalse(report["first_frame_replaced"])
             cover = report["cover"]
             self.assertTrue(cover["compressed"])
             self.assertLessEqual(cover["output_size_bytes"], compress.COVER_LIMIT)
@@ -80,6 +82,24 @@ class UploadTests(unittest.TestCase):
                 self.assertLess(image.width, 1600)
                 self.assertAlmostEqual(image.width / image.height, 2, places=2)
 
+    def test_only_frame_zero_changes(self):
+        ffmpeg = compress.resolve_ffmpeg(Path(__file__).resolve())
+        with tempfile.TemporaryDirectory() as folder:
+            cover = io.BytesIO()
+            Image.new("RGB", (80, 40), "white").save(cover, "PNG")
+            for pixel in ("yuv420p", "yuv420p10le"):
+                info = dict(width=64, height=64, rotation=0, pixel=pixel)
+                options = compress.first_frame_options(info, cover.getvalue(), folder)
+                base = [ffmpeg, "-v", "error", "-f", "lavfi", "-i",
+                        f"testsrc2=s=64x64:r=60:d=0.2,format={pixel}"]
+                def frames(mapping):
+                    return subprocess.check_output([*base, *mapping, "-c:v", "rawvideo",
+                                                    "-f", "framemd5", "-"]).splitlines()[-12:]
+                original = frames([])
+                changed = frames(options)
+                self.assertNotEqual(original[0], changed[0])
+                self.assertEqual(original[1:], changed[1:])
+
     def test_nvenc(self):
         ffmpeg = compress.resolve_ffmpeg(Path(__file__).resolve())
         base = [ffmpeg, "-v", "error", "-f", "lavfi", "-i"]
@@ -95,6 +115,13 @@ class UploadTests(unittest.TestCase):
                 result = compress.prepare(source)
                 self.assertEqual(result["reason"], "encoded", result)
                 self.assertLess(result["output_size_bytes"], before.st_size)
+                self.assertEqual(compress.prepare(source)["reason"], "cached")
+                cover = Path(folder) / "cover.png"
+                Image.new("RGB", (160, 90), "white").save(cover)
+                covered = compress.prepare(source, cover)
+                self.assertEqual(covered["reason"], "encoded", covered)
+                self.assertNotEqual(covered["upload_path"], result["upload_path"])
+                self.assertEqual(compress.prepare(source, cover)["reason"], "cached")
                 self.assertEqual(compress.prepare(source)["reason"], "cached")
                 self.assertEqual(source.stat().st_mtime_ns, before.st_mtime_ns)
                 self.assertEqual(source.stat().st_size, before.st_size)

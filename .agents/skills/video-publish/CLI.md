@@ -62,7 +62,13 @@ content or PNG for transparency. The script reduces dimensions proportionally on
 keeps the original and reuses identical output under `video-publish/`. Invalid or animated
 covers stop preparation. This size target is a local default, not a platform guarantee.
 
-The fixture returns `not_4k`. For eligible inputs the script writes `video-publish/<stem>.mp4`
+With `--cover`, compression replaces frame 0 with the original still, fitting it proportionally
+on black. Frame 1 onward uses the original timeline. No frames are inserted or removed.
+The result is `video-publish/<stem>.cover-<hash>.mp4` so different covers can coexist.
+`first_frame_replaced` is true only for a compressed or cached video with the cover applied.
+Pass-through and fallback videos keep their original opening.
+
+The fixture returns `not_4k`. Without a cover eligible inputs produce `video-publish/<stem>.mp4`
 and a JSON cache record beside the source, reusing the result when source path, size, modification
 time, encoding options and output metadata match. Inspect `reason` and `upload_path` in stdout.
 Only `encoded` and `cached` select the smaller file. Missing NVENC or unsuccessful compression
