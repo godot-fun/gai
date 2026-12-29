@@ -21,7 +21,7 @@ var quantity := 0
 var problem_key := ""
 var added := ""
 var removed := ""
-var file_tool := false
+var file_path_key := ""
 var heading := Line.new()
 var detail := Line.new()
 
@@ -80,7 +80,7 @@ func _init(name: String, args: Dictionary[String, Variant]) -> void:
 	action_key = PREFIX + name
 	match name:
 		ReadTool.NAME, ReadImageTool.NAME, EditTool.NAME, WriteTool.NAME, DeleteTool.NAME, ListDirTool.NAME:
-			file_tool = true
+			file_path_key = ChatEntry.DETAIL_IMAGE_PATHS if name == ReadImageTool.NAME else ChatEntry.DETAIL_FILE_PATH
 			subject = leaf(argument(args, ReadTool.ARG_PATH))
 			if name == ListDirTool.NAME and subject.is_empty():
 				subject_key = PREFIX + "workspace"
@@ -131,9 +131,9 @@ func _init(name: String, args: Dictionary[String, Variant]) -> void:
 
 
 func accept_result(result: AgentToolResult) -> void:
-	if not file_tool:
+	if file_path_key.is_empty():
 		return
-	var path := leaf(result.details.get(ChatEntry.DETAIL_FILE_PATH, ""))
+	var path := leaf(result.details.get(file_path_key, ""))
 	if subject.is_empty() and subject_key.is_empty() and not path.is_empty():
 		subject = path
 	if result.is_error:

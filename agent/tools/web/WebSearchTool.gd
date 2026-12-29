@@ -39,9 +39,9 @@ func async_execute(_session: AgentSession, args: Dictionary[String, Variant], ca
 		return AgentToolResult.error(StringUtils.format("error: web search request failed for: {}", query))
 	if response.results.is_empty():
 		var empty := StringUtils.format("No web results for: {}", query)
-		return AgentToolResult.ok(empty, AgentToolResult.ui_web_details(NAME, empty, response.screenshotPath))
+		return AgentToolResult.ok(empty, AgentToolResult.ui_image_details(NAME, empty, response.screenshotPath))
 	var formatted := format_results(response)
-	return AgentToolResult.ok(formatted, AgentToolResult.ui_web_details(NAME, formatted, response.screenshotPath))
+	return AgentToolResult.ok(formatted, AgentToolResult.ui_image_details(NAME, formatted, response.screenshotPath))
 # AgentTool-Interface-Implement-End
 
 

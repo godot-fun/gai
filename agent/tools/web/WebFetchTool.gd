@@ -43,7 +43,7 @@ func async_execute(_session: AgentSession, args: Dictionary[String, Variant], ca
 	if StringUtils.is_blank(response.content):
 		return AgentToolResult.error(StringUtils.format("error: empty response from {}", url))
 	var text := StringUtils.truncate(response.content.strip_edges(), max_chars, FileUtils.NEWLINE_LF + TRUNCATED_SUFFIX)
-	return AgentToolResult.ok(text, AgentToolResult.ui_web_details(NAME, text, response.screenshotPath))
+	return AgentToolResult.ok(text, AgentToolResult.ui_image_details(NAME, text, response.screenshotPath))
 # AgentTool-Interface-Implement-End
 
 

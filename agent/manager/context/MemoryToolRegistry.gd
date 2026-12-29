@@ -79,5 +79,5 @@ class MemoryWriteTool extends AgentTool:
 			return AgentToolResult.error(StringUtils.format("error: failed to write memory file: {} ({})", path, error_string(write_error)))
 		return AgentToolResult.ok(
 			StringUtils.format("wrote {} bytes to {}", content.length(), path),
-			AgentToolResult.ui_file_change_details(FileUtils.count_lines(content), FileUtils.count_lines(previous_content), path)
+			AgentToolResult.ui_file_diff_details(FileUtils.count_lines(content), FileUtils.count_lines(previous_content), path)
 		)

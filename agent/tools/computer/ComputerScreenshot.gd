@@ -86,8 +86,7 @@ static func async_capture(screen: int, cancel_scope: CancelScope, window: int = 
 
 	latest = mapping
 	var caption := mapping.build_caption(frame)
-	var result := AgentToolResult.ok(caption)
-	result.details[ChatEntry.DETAIL_SCREENSHOT_PATH] = path
+	var result := AgentToolResult.ok(caption, AgentToolResult.ui_image_details(ChatEntry.TITLE_RESULT, caption, path))
 	result.deferred_messages.append(UserChatMessage.with_text_and_data_url(caption, data_url))
 	return result
 

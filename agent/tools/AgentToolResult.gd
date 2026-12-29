@@ -20,8 +20,8 @@ extends RefCounted
 var content: String = ""
 ## True when the tool failed; the loop surfaces this back to the model as a failed tool call.
 var is_error: bool = false
-## UI-only metadata keyed by [constant ChatEntry.DETAIL_TITLE] and the other entry detail keys.
-## Values are strings because every entry is display text.
+## A new ChatEntry shares this dictionary and may extend it when later calls merge.
+## Listeners that need the original display values should read them during tool_execution_end.
 var details: Dictionary[String, String] = {}
 ## Messages injected after every tool result from the assistant turn has been appended.
 ## Image tools use this to return model-readable user image blocks without nesting an LLM call.
@@ -39,7 +39,6 @@ func _init(_content: String = "", _is_error: bool = false, _details: Dictionary[
 # UI detail builders
 # ---------------------------------------------------------------------------
 
-## Generic bubble: custom title plus a body copy of the tool output.
 static func ui_details(title: String, body: String = StringUtils.EMPTY) -> Dictionary[String, String]:
 	return {
 		ChatEntry.DETAIL_TITLE: title,
@@ -47,16 +46,19 @@ static func ui_details(title: String, body: String = StringUtils.EMPTY) -> Dicti
 	}
 
 
-static func ui_web_details(title: String, body: String, screenshot_path: String) -> Dictionary[String, String]:
+## An individual tool result can include an image. ChatEntry groups images across calls.
+static func ui_image_details(title: String, body: String, image_path: String, message: String = StringUtils.EMPTY) -> Dictionary[String, String]:
 	var result := ui_details(title, body)
-	if StringUtils.is_not_blank(screenshot_path):
-		result[ChatEntry.DETAIL_SCREENSHOT_PATH] = screenshot_path
+	if StringUtils.is_not_blank(image_path):
+		result[ChatEntry.DETAIL_IMAGE_PATHS] = image_path
+	if StringUtils.is_not_blank(message):
+		result[ChatEntry.DETAIL_FILE_MESSAGE] = message
 	return result
 
 
 ## File-change bubble: added/removed line counts drive the change badges while path and
 ## message provide the remaining details.
-static func ui_file_change_details(lines_added: int, lines_removed: int, path: String = StringUtils.EMPTY, message: String = StringUtils.EMPTY) -> Dictionary[String, String]:
+static func ui_file_diff_details(lines_added: int, lines_removed: int, path: String = StringUtils.EMPTY, message: String = StringUtils.EMPTY) -> Dictionary[String, String]:
 	var result := ui_details(ChatEntry.TITLE_RESULT)
 	if lines_added >= 0:
 		result[ChatEntry.DETAIL_FILE_LINES_ADDED] = str(lines_added)

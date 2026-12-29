@@ -136,7 +136,7 @@ func play_tools(now: float) -> void:
 			if TOOLS[i] == EditTool.NAME:
 				result = AgentToolResult.error("error", AgentToolResult.ui_file_details(EXAMPLES[i].path, "old string not found"))
 			elif TOOLS[i] == WriteTool.NAME:
-				result = AgentToolResult.ok("ok", AgentToolResult.ui_file_change_details(42, 6, EXAMPLES[i].path))
+				result = AgentToolResult.ok("ok", AgentToolResult.ui_file_diff_details(42, 6, EXAMPLES[i].path))
 			effect.on_tool_execution_end(run, str(i), TOOLS[i], result)
 	pass
 

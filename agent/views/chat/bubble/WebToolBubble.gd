@@ -3,6 +3,9 @@ extends BubbleContainer
 
 ## Web-tool call bubble showing the query, URL, or primary argument sent to the tool.
 
+var summary: LineEdit
+
+
 func panel_color() -> Color:
 	return Colors.info_surface
 
@@ -25,19 +28,19 @@ func apply(_session_id: int, entry: ChatEntry) -> void:
 	if HttpUtils.is_valid_http_url(body):
 		header.add_child(create_url_button(body))
 	else:
-		header.add_child(create_body_label(body))
+		summary = create_plain_text_line_edit(StringUtils.EMPTY)
+		header.add_child(summary)
+		refresh(entry)
 	pass
 
 
-func refresh(_entry: ChatEntry) -> void:
+func refresh(entry: ChatEntry) -> void:
+	if not is_instance_valid(summary) or entry == null:
+		return
+	summary.text = entry.body
+	summary.tooltip_text = entry.body
+	summary.visible = StringUtils.is_not_blank(entry.body)
 	pass
-
-
-static func create_body_label(body: String) -> LineEdit:
-	var edit := create_plain_text_line_edit(body)
-	edit.tooltip_text = body
-	edit.visible = StringUtils.is_not_blank(body)
-	return edit
 
 
 static func create_url_button(url: String) -> LinkButton:

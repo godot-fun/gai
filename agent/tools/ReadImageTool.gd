@@ -27,8 +27,9 @@ func async_execute(_session: AgentSession, args: Dictionary[String, Variant], ca
 	# Huge images decode and re-encode for seconds; the worker pool keeps the UI responsive.
 	var image_message := await UserChatMessage.async_from_image_path(StringUtils.EMPTY, path)
 	if StringUtils.is_blank(image_message.first_image_data_url()):
-		return AgentToolResult.error("error: image could not be encoded for the API", AgentToolResult.ui_file_details(path, "image encoding failed"))
-	var result := AgentToolResult.ok(StringUtils.format("Image read successfully: {}", path), AgentToolResult.ui_file_details(path))
+		var details := AgentToolResult.ui_image_details(NAME, StringUtils.EMPTY, path, "image encoding failed")
+		return AgentToolResult.error("error: image could not be encoded for the API", details)
+	var result := AgentToolResult.ok(StringUtils.format("Image read successfully: {}", path), path_result.details)
 	result.deferred_messages.append(image_message)
 	return result
 # AgentTool-Interface-Implement-End
@@ -36,12 +37,16 @@ func async_execute(_session: AgentSession, args: Dictionary[String, Variant], ca
 
 func resolve_image_path(raw_path: String) -> AgentToolResult:
 	if StringUtils.is_blank(raw_path):
-		return AgentToolResult.error("error: path is required", AgentToolResult.ui_file_details("", "path is required"))
+		var details := AgentToolResult.ui_image_details(NAME, StringUtils.EMPTY, StringUtils.EMPTY, "path is required")
+		return AgentToolResult.error("error: path is required", details)
 	var path := Workspace.resolve_workspace_path(raw_path)
 	if not SandboxPolicy.check_path_access(path):
-		return AgentToolResult.error(StringUtils.format("error: sandbox denied path outside workspace: {}", path), AgentToolResult.ui_file_details(path, "path outside workspace"))
+		var details := AgentToolResult.ui_image_details(NAME, StringUtils.EMPTY, path, "path outside workspace")
+		return AgentToolResult.error(StringUtils.format("error: sandbox denied path outside workspace: {}", path), details)
 	if not FileAccess.file_exists(path):
-		return AgentToolResult.error(StringUtils.format("error: image not found: {}", path), AgentToolResult.ui_file_details(path, "image not found"))
+		var details := AgentToolResult.ui_image_details(NAME, StringUtils.EMPTY, path, "image not found")
+		return AgentToolResult.error(StringUtils.format("error: image not found: {}", path), details)
 	if StringUtils.is_blank(ImageHelper.get_image_format(path, StringUtils.EMPTY)):
-		return AgentToolResult.error(StringUtils.format("error: unsupported image format: {}", path), AgentToolResult.ui_file_details(path, "unsupported image format"))
-	return AgentToolResult.ok(path, AgentToolResult.ui_file_details(path))
+		var details := AgentToolResult.ui_image_details(NAME, StringUtils.EMPTY, path, "unsupported image format")
+		return AgentToolResult.error(StringUtils.format("error: unsupported image format: {}", path), details)
+	return AgentToolResult.ok(path, AgentToolResult.ui_image_details(NAME, StringUtils.EMPTY, path))

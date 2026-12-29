@@ -34,5 +34,5 @@ func async_execute(_session: AgentSession, args: Dictionary[String, Variant], ca
 		var error_message := StringUtils.format("error: failed to delete file: {} ({})", path, error_string(delete_error))
 		return AgentToolResult.error(error_message, AgentToolResult.ui_file_details(path, "failed to delete file: " + error_string(delete_error)))
 	var message := StringUtils.format("deleted {}", path)
-	return AgentToolResult.ok(message, AgentToolResult.ui_file_change_details(0, removed_lines, path))
+	return AgentToolResult.ok(message, AgentToolResult.ui_file_diff_details(0, removed_lines, path))
 # AgentTool-Interface-Implement-End

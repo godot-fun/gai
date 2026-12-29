@@ -13,8 +13,7 @@ static func computer_screenshot_bubbles_test() -> void:
 	var path := write_image("computer.jpg", Vector2i(1920, 1080))
 	var session := AgentSession.new(TEST_SESSION_ID)
 	AgentSessionStore.sessions.put(session.id, session)
-	var result := AgentToolResult.ok("preview")
-	result.details[ChatEntry.DETAIL_SCREENSHOT_PATH] = path
+	var result := AgentToolResult.ok("preview", AgentToolResult.ui_image_details(ChatEntry.TITLE_RESULT, "preview", path))
 	RuntimeManager.on_tool_execution_start(session.id, "call", ComputerTool.NAME, {"actions":[{"action":"keypress","keys":["CTRL","S"]},{"action":"screenshot_window"}]})
 	RuntimeManager.on_tool_execution_end(session.id, "call", ComputerTool.NAME, result)
 	AgentSessionStore.sessions.remove(session.id)
@@ -34,10 +33,7 @@ static func computer_screenshot_bubbles_test() -> void:
 	session.chat_entries[1].body = "updated"
 	computer.refresh(session.chat_entries[1])
 	assert(computer.body.text == "updated")
-	for _step in 300:
-		if not bubble.find_children("*", "TextureRect", true, false).is_empty():
-			break
-		await host.get_tree().process_frame
+	await wait_for_gallery(computer.gallery, 1)
 	var textures := bubble.find_children("*", "TextureRect", true, false)
 	assert(textures.size() == 1)
 	var thumbnail := textures[0] as TextureRect
@@ -59,13 +55,136 @@ static func web_screenshot_thumbnail_test() -> void:
 	var host := add_host() as VBoxContainer
 	for size in [Vector2i(80, 64), Vector2i(600, 2400)]:
 		var path := write_image("web_%d.png" % size.x, size)
-		var details := AgentToolResult.ui_web_details("page", "preview", path)
+		var details := AgentToolResult.ui_image_details("page", "preview", path)
 		var entry := ChatEntry.new(ChatEntry.KIND_WEB_RESULT, "page", "preview", details)
-		await BubblePreview.async_add_scaled_screenshot(host, entry)
-	assert(host.get_child_count() == 2)
-	assert((host.get_child(0) as TextureRect).texture.get_size() == Vector2(80, 64))
-	assert((host.get_child(1) as TextureRect).texture.get_size() == Vector2(256, 1024))
+		var bubble := ChatBubbleFactory.append(host, TEST_SESSION_ID, entry) as WebResultBubble
+		await wait_for_gallery(bubble.gallery, 1)
+		var tile := bubble.gallery.tiles[path]
+		var expected := Vector2(80, 64) if size.x == 80 else Vector2(256, 1024)
+		assert(tile.texture.get_size() == expected)
+		assert(tile.custom_minimum_size == expected)
 	teardown(host)
+	pass
+
+
+static func wait_for_gallery(gallery: ImageGallery, count: int) -> void:
+	for _frame in 300:
+		await (Engine.get_main_loop() as SceneTree).process_frame
+		var loaded := 0
+		for tile: TextureRect in gallery.tiles.values():
+			if tile.texture != null:
+				loaded += 1
+		if loaded == count:
+			await settled()
+			return
+	assert(false, "Timed out loading screenshot thumbnails")
+	pass
+
+
+## Exercise the live chat signal path as well as a rebuild from the saved entries.
+static func action_group_live_bubbles_test() -> void:
+	clear_images()
+	var host := add_host()
+	var container := MarginContainer.new()
+	host.add_child(container)
+	var view := AgentChatView.new()
+	AgentEvents.events.chat_entry_add.connect(view.on_chat_entry_add)
+	AgentEvents.events.chat_entry_update.connect(view.on_chat_entry_update)
+	for tool: String in [BrowserTool.NAME, ComputerTool.NAME]:
+		var session := AgentSessionStore.create_session()
+		RuntimeManager.get_or_create_runtime(session.id)
+		var list := view.chat_list_cache.show(session.id, container)
+		var action := "elements" if tool == BrowserTool.NAME else "wait"
+		var args: Dictionary[String, Variant] = {"actions": [{"action": action}]}
+		for i in 3:
+			var path := write_image("%s_%d.png" % [tool, i], Vector2i(640, 360))
+			var details := AgentToolResult.ui_image_details(tool, str(i), path)
+			var result := AgentToolResult.error(str(i), details) if i == 1 else AgentToolResult.ok(str(i), details)
+			RuntimeManager.on_tool_execution_start(session.id, str(i), tool, args)
+			RuntimeManager.on_tool_execution_end(session.id, str(i), tool, result)
+		await view.chat_bubble_flusher.flush()
+		assert(list.get_child_count() == 2)
+		var summary := list.get_child(0).find_children("*", "LineEdit", true, false)[0] as LineEdit
+		var expected := "elements › elements › elements" if tool == BrowserTool.NAME else "wait → wait → wait"
+		assert(summary.text == expected)
+		var bubble := list.get_child(1) as ImageResultBubble
+		await wait_for_gallery(bubble.gallery, 3)
+		assert(bubble.body.text == "1\n\n2")
+		var saved := session.deep_clone()
+		view.chat_list_cache.remove(session.id)
+		var rebuilt := view.chat_list_cache.show(session.id, container)
+		for entry: ChatEntry in saved.chat_entries:
+			view.chat_list_cache.append_entry(session.id, entry)
+		assert(rebuilt.get_child_count() == 2)
+		await wait_for_gallery((rebuilt.get_child(1) as ImageResultBubble).gallery, 3)
+		RuntimeManager.remove_runtime(session.id)
+		AgentSessionStore.delete_session(session.id)
+	AgentEvents.events.chat_entry_add.disconnect(view.on_chat_entry_add)
+	AgentEvents.events.chat_entry_update.disconnect(view.on_chat_entry_update)
+	teardown(host)
+	pass
+
+
+static func screenshot_group_refresh_and_resize_test() -> void:
+	clear_images()
+	for kind: String in [ChatEntry.KIND_WEB_RESULT, ChatEntry.KIND_COMPUTER_RESULT]:
+		var host := add_host() as VBoxContainer
+		var entry := ChatEntry.new(kind, "preview", "First")
+		var bubble := ChatBubbleFactory.append(host, TEST_SESSION_ID, entry) as ImageResultBubble
+		var gallery := bubble.gallery
+		assert(not gallery.visible)
+		var paths: Array[String] = []
+		for i in 4:
+			var path := write_image("shot_%d.png" % i, Vector2i(1280, 720))
+			paths.append(path)
+			entry.append_action_result("Result %d" % i, path)
+			bubble.refresh(entry)
+			if i == 0:
+				await wait_for_gallery(gallery, 1)
+				DirAccess.remove_absolute(path)
+		await wait_for_gallery(gallery, 4)
+		assert(bubble.body.text.ends_with("Result 3") and bubble.view_button.visible)
+		assert(gallery.tiles.keys() == paths)
+		var first := gallery.tiles[paths[0]]
+		assert(first.texture.get_size() == Vector2(1024, 576))
+		await check_preview(gallery.tiles[paths[2]], Vector2(1280, 720))
+		await check_preview(first, Vector2(1024, 576))
+		var gap := Margin.ma_2
+		host.custom_minimum_size.x = 0
+		for columns in [3, 2, 1, 3]:
+			host.size.x = columns * (ControlSize.image_md + gap) + ControlSize.image_xs
+			await settled()
+			assert(gallery.columns == columns)
+			assert(gallery.get_child_count() == ceili(4.0 / columns))
+			assert(gallery.get_child(0).get_child(0) == first)
+			assert(gallery.get_child(-1).get_child(-1) == gallery.tiles[paths[3]])
+			assert(first.custom_minimum_size == gallery.tiles[paths[3]].custom_minimum_size)
+		host.size.x = 3840
+		await settled()
+		assert(gallery.columns == 3)
+		assert(first.custom_minimum_size == gallery.tiles[paths[3]].custom_minimum_size)
+		entry.append_action_result("Missing", paths[0] + ".gone")
+		bubble.refresh(entry)
+		assert(gallery.tiles.size() == 4)
+		teardown(host)
+	pass
+
+
+## A click opens the original while it exists, then falls back to the cached tile after eviction.
+static func check_preview(tile: TextureRect, expected: Vector2) -> void:
+	var tree := tile.get_tree()
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	tile.gui_input.emit(click)
+	for _frame in 300:
+		var window := tree.get_first_node_in_group(ImagePreviewWindow.GROUP_NAME) as ImagePreviewWindow
+		if window != null:
+			assert(window.image_viewer.get_texture().get_size() == expected)
+			window.free()
+			return
+		await tree.process_frame
+	assert(false, "Screenshot preview did not open")
 	pass
 
 
@@ -238,7 +357,8 @@ static func screenshot_shown_earlier_hides_the_preview_test() -> void:
 	var session := AgentSessionStore.create_session()
 	var image_path := write_image("shot.png", Vector2i(800, 600))
 	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_WEB_RESULT, BrowserTool.NAME, "some page",
-		AgentToolResult.ui_web_details(BrowserTool.NAME, "some page", image_path)))
+		AgentToolResult.ui_image_details(BrowserTool.NAME, "some page", "earlier.png")))
+	session.chat_entries[0].append_action_result("next page", image_path)
 	var other_path := write_image("other.png", Vector2i(800, 600))
 	var read_entry := create_image_entry(other_path)
 	read_entry.append_image_path(image_path)
@@ -257,11 +377,33 @@ static func screenshot_shown_earlier_hides_the_preview_test() -> void:
 	pass
 
 
+static func only_the_read_next_to_a_screenshot_hides_its_preview_test() -> void:
+	clear_images()
+	var session := AgentSessionStore.create_session()
+	var path := write_image("shared.png", Vector2i(400, 300))
+	var first := create_image_entry(path)
+	var second := create_image_entry(path, "image encoding failed")
+	var screenshot := ChatEntry.new(ChatEntry.KIND_COMPUTER_RESULT, ComputerTool.NAME)
+	screenshot.append_image_path(path)
+	session.chat_entries.append(first)
+	session.chat_entries.append(second)
+	session.chat_entries.append(screenshot)
+	var host := add_host()
+	var first_bubble := append_entry(host, first, session.id)
+	var second_bubble := append_entry(host, second, session.id)
+	await wait_for_images(first_bubble, 1)
+	assert(second_bubble.gallery == null and second_bubble.path_button.visible)
+	AgentSessionStore.delete_session(session.id)
+	teardown(host)
+	pass
+
+
 static func missing_path_shows_the_header_only_test() -> void:
 	clear_images()
 	var host := add_host()
 	var missing_path := ProjectSettings.globalize_path(IMAGE_DIR).path_join("gone.png")
 	var bubble := append_entry(host, create_image_entry(missing_path))
+	assert(bubble.path_button.text == missing_path)
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	assert(bubble.gallery == null)
@@ -321,8 +463,8 @@ static func repeated_path_is_kept_once_test() -> void:
 # ---------------------------------------------------------------------------
 
 static func create_image_entry(image_path: String, message: String = StringUtils.EMPTY) -> ChatEntry:
-	var details := AgentToolResult.ui_file_details(image_path, message)
-	return ChatEntry.new(ChatEntry.KIND_FILE_IMAGE_TOOL, ReadImageTool.NAME, image_path, details)
+	var details := AgentToolResult.ui_image_details(ReadImageTool.NAME, StringUtils.EMPTY, image_path, message)
+	return ChatEntry.new(ChatEntry.KIND_FILE_IMAGE_TOOL, ReadImageTool.NAME, StringUtils.EMPTY, details)
 
 
 ## One entry carrying every image of the round, exactly as the runtime builds it.

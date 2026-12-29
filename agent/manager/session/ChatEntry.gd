@@ -44,7 +44,8 @@ const TITLE_COMPACTION := "Context Summary"
 ## [member body].
 const DETAIL_TITLE := "title"
 const DETAIL_BODY := "body"
-const DETAIL_SCREENSHOT_PATH := "screenshot_path"
+## Image reads and tool screenshots share one ordered list, one path per line.
+const DETAIL_IMAGE_PATHS := "image_paths"
 
 ## File and image results: change counts, path, and the badge text shown when the tool failed.
 const DETAIL_FILE_LINES_ADDED := "file_lines_added"
@@ -75,21 +76,30 @@ func _init(_kind: String = "", _title: String = "", _body: String = "", _details
 	pass
 
 
-## Images an image-tool entry shows: its [member body] holds one path per line, since a tool round that reads
-## several images shares one entry — and one bubble — instead of opening one per image.
-func get_image_paths() -> Array[String]:
-	var image_paths: Array[String] = []
-	image_paths.assign(body.split(FileUtils.NEWLINE_LF, false))
-	return image_paths
+func get_image_paths() -> PackedStringArray:
+	var paths: String = details.get(DETAIL_IMAGE_PATHS, "")
+	return paths.split(FileUtils.NEWLINE_LF, false)
 
 
-## Adds another image of the same round to this entry's paths; false when it is blank or already there. A path
-## carries its whole folder and extension, so a plain substring test is the same file twice.
+## Compare complete paths so a filename that is a suffix of another is still kept.
 func append_image_path(image_path: String) -> bool:
-	if StringUtils.is_blank(image_path) or body.contains(image_path):
+	if StringUtils.is_blank(image_path):
 		return false
-	body = image_path if StringUtils.is_blank(body) else body + FileUtils.NEWLINE_LF + image_path
+	var paths := get_image_paths()
+	if paths.has(image_path):
+		return false
+	paths.append(image_path)
+	details[DETAIL_IMAGE_PATHS] = FileUtils.NEWLINE_LF.join(paths)
 	return true
+
+
+## Append only presentation data. Each tool execution keeps its own model response.
+func append_action_result(text: String, image_path: String) -> void:
+	if not text.is_empty():
+		body = text if body.is_empty() else body + "\n\n" + text
+		details[DETAIL_BODY] = body
+	append_image_path(image_path)
+	pass
 
 
 func open_full_view() -> void:

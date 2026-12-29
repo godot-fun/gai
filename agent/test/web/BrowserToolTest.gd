@@ -18,6 +18,7 @@ func browser_result_uses_tool_name_test() -> void:
 	response.url = "https://example.com/"
 	var result := await BrowserTool.new().to_result(response, CancelScope.new())
 	assert(result.details[ChatEntry.DETAIL_TITLE] == "browser")
+	assert(not result.details.has(ChatEntry.DETAIL_IMAGE_PATHS))
 	assert(result.content == response.describe() and result.deferred_messages.is_empty())
 	pass
 
@@ -36,7 +37,7 @@ func browser_explicit_screenshot_test() -> void:
 		response.observation = observation
 		var result := await tool.to_result(response, CancelScope.new())
 		assert(not result.is_error)
-		assert(result.details[ChatEntry.DETAIL_SCREENSHOT_PATH] == path)
+		assert(result.details[ChatEntry.DETAIL_IMAGE_PATHS] == path)
 		assert(not result.content.contains(path))
 		if observation == "screenshot":
 			assert(result.deferred_messages.size() == 1)

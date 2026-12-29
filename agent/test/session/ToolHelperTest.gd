@@ -38,7 +38,7 @@ static func browser_tool_classification_test() -> void:
 		{"action": "dialog", "value": "accept", "text": "secret"}, {"action": "elements"}
 	]}
 	var summary := ToolHelper.get_tool_call_summary(BrowserTool.NAME, args)
-	assert(summary == "open(example.org) → click(e3) → type(e4) → press(Enter) → scroll(down) → drag(e8 → e15) → upload → dialog(accept) → elements")
+	assert(summary == "open(example.org) › click(e3) › type(e4) › press(Enter) › scroll(down) › drag(e8 → e15) › upload › dialog(accept) › elements")
 	for raw: Variant in [null, "click", [], [null, {}, {"action": 1}]]:
 		args.actions = raw
 		assert(ToolHelper.get_tool_call_summary(BrowserTool.NAME, args).is_empty())
@@ -53,6 +53,16 @@ static func workspace_cd_prefix_is_hidden_in_summary_test() -> void:
 	assert(ToolHelper.get_tool_call_summary(BashTool.NAME, plain) == "git status --porcelain")
 	var no_separator: Dictionary[String, Variant] = {BashTool.ARG_COMMAND: "cd /tmp"}
 	assert(ToolHelper.get_tool_call_summary(BashTool.NAME, no_separator) == "cd /tmp")
+	pass
+
+
+static func join_action_summaries_skips_empty_strings_test() -> void:
+	assert(ToolHelper.join_action_summaries(BrowserTool.NAME, ["", "elements", "", "markdown", ""]) == "elements › markdown")
+	assert(ToolHelper.join_action_summaries(ComputerTool.NAME, ["wait", "", "screenshot_window"]) == "wait → screenshot_window")
+	assert(ToolHelper.join_action_summaries(BrowserTool.NAME, ["", "elements"]) == "elements")
+	assert(ToolHelper.join_action_summaries(ComputerTool.NAME, ["wait", ""]) == "wait")
+	assert(ToolHelper.join_action_summaries(BrowserTool.NAME, ["", ""]).is_empty())
+	assert(ToolHelper.join_action_summaries(ComputerTool.NAME, []).is_empty())
 	pass
 
 

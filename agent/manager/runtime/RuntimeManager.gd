@@ -215,10 +215,25 @@ static func on_message_update(session_id: int, chunk: String, stream_kind: Strin
 # Tool execution entries
 # ---------------------------------------------------------------------------
 
+## AgentLoop runs tools serially. A new call leaves a tool entry at the end, while a continuation
+## leaves the existing call and result together, including after a failure or a session reload.
+static func ends_with_computer_or_browser_pair(entries: Array[ChatEntry], tool_name: String) -> bool:
+	if entries.size() < 2 or entries[-2].title != tool_name:
+		return false
+	match tool_name:
+		BrowserTool.NAME:
+			return entries[-2].kind == ChatEntry.KIND_WEB_TOOL and entries[-1].kind == ChatEntry.KIND_WEB_RESULT
+		ComputerTool.NAME:
+			return entries[-2].kind == ChatEntry.KIND_COMPUTER_TOOL and entries[-1].kind == ChatEntry.KIND_COMPUTER_RESULT
+	return false
+
+
 static func on_tool_execution_start(session_id: int, _tool_call_id: String, tool_name: String, args: Dictionary[String, Variant]) -> void:
 	if ToolHelper.is_file_tool(tool_name):
 		return
 	var session := AgentSessionStore.load_session(session_id)
+	if session == null:
+		return
 	var kind := ChatEntry.KIND_TOOL
 	if ToolHelper.is_bash_tool(tool_name):
 		kind = ChatEntry.KIND_BASH_TOOL
@@ -228,45 +243,65 @@ static func on_tool_execution_start(session_id: int, _tool_call_id: String, tool
 		kind = ChatEntry.KIND_WEB_TOOL
 	elif ToolHelper.is_computer_tool(tool_name):
 		kind = ChatEntry.KIND_COMPUTER_TOOL
-	AgentSessionManager.add_chat_entry(session, kind, tool_name, ToolHelper.get_tool_call_summary(tool_name, args))
+	var summary := ToolHelper.get_tool_call_summary(tool_name, args)
+
+	# Extend the last browser or computer call unless a stop has been requested.
+	var entries := session.chat_entries
+	var runtime := get_runtime(session_id)
+	if ends_with_computer_or_browser_pair(entries, tool_name) and (runtime == null or not runtime.stop_requested):
+		var call := entries[-2]
+		var body := ToolHelper.join_action_summaries(tool_name, [call.body, summary])
+		if body != call.body:
+			call.body = body
+			AgentEvents.events.chat_entry_update.emit(session.id, call, StringUtils.EMPTY)
+		return
+	AgentSessionManager.add_chat_entry(session, kind, tool_name, summary)
 	pass
 
 
 static func on_tool_execution_end(session_id: int, _tool_call_id: String, tool_name: String, agent_tool_result: AgentToolResult) -> void:
-	if ToolHelper.is_image_file_tool(tool_name):
-		add_image_chat_entry(session_id, tool_name, agent_tool_result)
-		return
 	var session := AgentSessionStore.load_session(session_id)
-	if ToolHelper.is_file_tool(tool_name):
-		var path: String = agent_tool_result.details.get(ChatEntry.DETAIL_FILE_PATH, "")
-		AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_FILE_TOOL, tool_name, path, agent_tool_result.details)
+	if session == null:
 		return
-	var title: String = agent_tool_result.details.get(ChatEntry.DETAIL_TITLE, "")
-	var body: String = agent_tool_result.details.get(ChatEntry.DETAIL_BODY, "")
+	var entries := session.chat_entries
+	var details := agent_tool_result.details
+
+	# Consecutive read_image results share a bubble only when they show the same error badge.
+	# A duplicate path stays in the group without triggering another refresh.
+	if ToolHelper.is_image_file_tool(tool_name):
+		var image_path: String = details.get(ChatEntry.DETAIL_IMAGE_PATHS, "")
+		var previous: ChatEntry = entries.back() if not entries.is_empty() else null
+		if (
+			previous != null and previous.kind == ChatEntry.KIND_FILE_IMAGE_TOOL and previous.title == tool_name
+			and previous.details.get(ChatEntry.DETAIL_FILE_MESSAGE, "") == details.get(ChatEntry.DETAIL_FILE_MESSAGE, "")
+			and StringUtils.is_not_blank(image_path)
+		):
+			if previous.append_image_path(image_path):
+				AgentEvents.events.chat_entry_update.emit(session_id, previous, StringUtils.EMPTY)
+			return
+		AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_FILE_IMAGE_TOOL, tool_name, StringUtils.EMPTY, details)
+		return
+
+	if ToolHelper.is_file_tool(tool_name):
+		var path: String = details.get(ChatEntry.DETAIL_FILE_PATH, "")
+		AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_FILE_TOOL, tool_name, path, details)
+		return
+
 	var kind := ChatEntry.KIND_RESULT
 	if ToolHelper.is_web_tool(tool_name):
 		kind = ChatEntry.KIND_WEB_RESULT
 	elif ToolHelper.is_computer_tool(tool_name):
 		kind = ChatEntry.KIND_COMPUTER_RESULT
-	AgentSessionManager.add_chat_entry(session, kind, title, body, agent_tool_result.details)
-	pass
+	var title: String = details.get(ChatEntry.DETAIL_TITLE, "")
+	var body: String = details.get(ChatEntry.DETAIL_BODY, "")
 
-
-## Images read one after another in the same tool round share an entry, and with it one bubble. Entries are only
-## ever appended and the grid shows them in whatever order they arrived, so the new image simply joins the last
-## entry — the only neighbour a fresh read has. Only the bubble's header badge comes from the entry, so reads
-## that failed for a different reason stay apart instead of lending their message to the others.
-static func add_image_chat_entry(session_id: int, tool_name: String, agent_tool_result: AgentToolResult) -> void:
-	var image_path: String = agent_tool_result.details.get(ChatEntry.DETAIL_FILE_PATH, "")
-	var message: String = agent_tool_result.details.get(ChatEntry.DETAIL_FILE_MESSAGE, "")
-	var session := AgentSessionStore.load_session(session_id)
-	var previous: ChatEntry = session.chat_entries.back() if session != null and not session.chat_entries.is_empty() else null
-	if previous != null and previous.kind == ChatEntry.KIND_FILE_IMAGE_TOOL and previous.title == tool_name:
-		if previous.details.get(ChatEntry.DETAIL_FILE_MESSAGE, "") == message and previous.append_image_path(image_path):
-			# The bubble picks the new image up through the usual refresh.
-			AgentEvents.events.chat_entry_update.emit(session_id, previous, StringUtils.EMPTY)
-			return
-	AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_FILE_IMAGE_TOOL, tool_name, image_path, agent_tool_result.details)
+	# Recheck the tail so a message inserted during execution breaks the group.
+	if ends_with_computer_or_browser_pair(entries, tool_name):
+		var result := entries[-1]
+		result.append_action_result(body, details.get(ChatEntry.DETAIL_IMAGE_PATHS, ""))
+		AgentEvents.events.chat_entry_update.emit(session.id, result, StringUtils.EMPTY)
+		return
+	AgentSessionManager.add_chat_entry(session, kind, title, body, details)
 	pass
 
 

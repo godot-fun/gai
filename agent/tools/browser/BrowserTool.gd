@@ -79,7 +79,7 @@ func to_result(response: BrowserResult, cancel_scope: CancelScope) -> AgentToolR
 	if response == null:
 		return AgentToolResult.error("Browser request failed. Check the page state before repeating any actions.")
 	var text := response.describe()
-	var details := AgentToolResult.ui_web_details(name, text, response.screenshotPath)
+	var details := AgentToolResult.ui_image_details(name, text, response.screenshotPath)
 	if not response.ok:
 		return AgentToolResult.error(text, details)
 
@@ -91,6 +91,6 @@ func to_result(response: BrowserResult, cancel_scope: CancelScope) -> AgentToolR
 			return AgentToolResult.error("Browser request cancelled")
 		if message.first_image_data_url().is_empty():
 			var error := "Browser screenshot could not be encoded for the model.\n" + text
-			return AgentToolResult.error(error, AgentToolResult.ui_web_details(name, error, response.screenshotPath))
+			return AgentToolResult.error(error, AgentToolResult.ui_image_details(name, error, response.screenshotPath))
 		result.deferred_messages.append(message)
 	return result

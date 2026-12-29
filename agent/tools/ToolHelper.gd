@@ -1,8 +1,6 @@
 class_name ToolHelper
 extends Object
 
-const ACTION_SEPARATOR := " → "
-
 ## Effective id of [param tool_call]. Providers that omit ids make the agent answer with the
 ## function name, so history sanitizing has to apply the same fallback.
 static func resolve_tool_call_id(tool_call: ToolCall) -> String:
@@ -78,18 +76,24 @@ static func get_tool_call_summary(tool_name: String, args: Dictionary[String, Va
 	return body
 
 
+## Use the same separator within one call and across consecutive calls.
+static func join_action_summaries(tool_name: String, summaries: Array[String]) -> String:
+	var separator := " → " if tool_name == ComputerTool.NAME else " › "
+	return separator.join(summaries.filter(StringUtils.is_not_empty))
+
+
 ## Show positional arguments in schema order, with optional keys last.
 static func computer_action_summary(actions: Variant) -> String:
 	if actions is not Array:
 		return ""
-	var lines := PackedStringArray()
+	var lines: Array[String] = []
 	for step: Variant in actions:
 		if step is not Dictionary:
 			continue
 		var action := JsonUtils.dict_to_object(step, ComputerAction) as ComputerAction
 		if action != null and action.validate().is_empty():
 			lines.append(str(action).replace("\r", "\\r").replace("\n", "\\n"))
-	return ACTION_SEPARATOR.join(lines)
+	return join_action_summaries(ComputerTool.NAME, lines)
 
 
 static func browser_display_field(item: Dictionary, key: String) -> String:
@@ -101,7 +105,7 @@ static func browser_display_field(item: Dictionary, key: String) -> String:
 static func browser_action_summary(actions: Variant) -> String:
 	if actions is not Array:
 		return ""
-	var lines := PackedStringArray()
+	var lines: Array[String] = []
 	for item: Variant in actions:
 		if item is not Dictionary:
 			continue
@@ -126,4 +130,4 @@ static func browser_action_summary(actions: Variant) -> String:
 				label = ref
 		var line := action if label.is_empty() else StringUtils.format("{}({})", action, label)
 		lines.append(line.replace("\r", "\\r").replace("\n", "\\n"))
-	return ACTION_SEPARATOR.join(lines)
+	return join_action_summaries(BrowserTool.NAME, lines)

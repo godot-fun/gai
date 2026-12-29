@@ -33,5 +33,5 @@ func async_execute(_session: AgentSession, args: Dictionary[String, Variant], ca
 		return AgentToolResult.error(StringUtils.format("error: failed to write file: {}", path)
 				, AgentToolResult.ui_file_details(path, "failed to write file: " + error_string(write_error)))
 	var message := StringUtils.format("wrote {} bytes to {}", content.length(), path)
-	return AgentToolResult.ok(message, AgentToolResult.ui_file_change_details(FileUtils.count_lines(content), FileUtils.count_lines(previous_content), path))
+	return AgentToolResult.ok(message, AgentToolResult.ui_file_diff_details(FileUtils.count_lines(content), FileUtils.count_lines(previous_content), path))
 # AgentTool-Interface-Implement-End
