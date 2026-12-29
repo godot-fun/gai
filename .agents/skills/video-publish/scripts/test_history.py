@@ -26,13 +26,15 @@ class HistoryTests(unittest.TestCase):
         self.assertFalse(self.path.exists())
         for platform, hosts in HOSTS.items():
             args = dict(platform=platform, account="demo", community="r/demo" if platform == "reddit" else "")
+            if platform == "toutiao":
+                args["edition"] = "article"
             self.assertTrue(history(self.source, "begin", **args)["allowed"])
             self.assertFalse(history(self.source, "begin", **args)["allowed"])
             history(self.source, "record", **args, status="submitted", post_id="123")
             url = {
                 "wechat_channels": "https://channels.weixin.qq.com/s/abc123",
                 "kuaishou": "https://www.kuaishou.com/short-video/abc123",
-                "toutiao": "https://www.toutiao.com/video/123/",
+                "toutiao": "https://www.toutiao.com/article/123/",
                 "facebook": "https://www.facebook.com/demo/posts/pfbid123",
                 "instagram": "https://www.instagram.com/stories/demo/123/",
                 "threads": "https://www.threads.com/@demo/post/abc123",
@@ -90,12 +92,18 @@ class HistoryTests(unittest.TestCase):
         self.assertFalse(history(self.source, "begin", "weibo", "12345")["allowed"])
         self.assertEqual([row["url"] for row in history(self.source)["records"]], [viewer, post])
 
-    def test_toutiao_formats(self):
-        for edition in ("default", "article", "weitoutiao"):
+    def test_toutiao_article_only(self):
+        for edition in ("default", "weitoutiao"):
             args = dict(platform="toutiao", account="demo", edition=edition)
-            self.assertTrue(history(self.source, "begin", **args)["allowed"])
+            with self.assertRaises(ValueError):
+                history(self.source, "begin", **args)
             history(self.source, "record", **args, status="published", post_id=edition)
-            self.assertFalse(history(self.source, "begin", **args)["allowed"])
+        args = dict(platform="toutiao", account="demo", edition="article")
+        self.assertTrue(history(self.source, "begin", **args)["allowed"])
+        with self.assertRaises(ValueError):
+            history(self.source, "record", **args, status="published", url="https://www.douyin.com/video/123")
+        history(self.source, "record", **args, status="published", post_id="article")
+        self.assertFalse(history(self.source, "begin", **args)["allowed"])
         self.assertEqual(len(history(self.source)["records"]), 3)
 
     def test_reject_creator_links(self):

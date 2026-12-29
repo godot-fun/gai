@@ -124,6 +124,8 @@ def history(source, action="list", platform="", account="", community="", status
             key = dict(platform=platform, account=account, community=community, edition=edition)
             entry = next((row for row in data["records"] if all(row[k] == v for k, v in key.items())), None)
             if action == "begin":
+                if platform == "toutiao" and edition != "article":
+                    raise ValueError("Toutiao only supports illustrated articles. Use --edition article")
                 if status or url or post_id:
                     raise ValueError("Use record to supply the observed outcome")
                 if entry and entry["status"] != "failed":

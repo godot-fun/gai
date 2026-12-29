@@ -8,3 +8,6 @@ Attach the video and check its portrait preview and sound status.
 - Set the supplied cover or check the selected frame and profile crop. Leave location, product links and mentions unset unless requested.
 
 Check visibility, timing and warnings before 发布. Verify the matching item in 作品管理 and report any review status.
+
+For a related 今日头条图文, retain the verified Douyin viewer URL and publication state.
+Confirm the intended audience can watch it before linking. Never use the creator dashboard URL.

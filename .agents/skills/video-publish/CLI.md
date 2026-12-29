@@ -6,7 +6,7 @@ Invoke with natural language in GAI. The skill calls the `browser` tool with an 
 |---|---|
 | 给 demo.mp4 写 B站和 YouTube 文案，别上传 | Two localized drafts in chat, no browser actions |
 | 把 final.mp4 和 cover.png 上传到 B站，填好先别发 | Check account, attach video and cover separately, fill fields and stop |
-| 把 final.mp4 发到所有视频平台 | B站 → 抖音 → 微信视频号 → 快手 → 今日头条视频 → 小红书视频笔记 → YouTube → TikTok |
+| 把 final.mp4 发到所有视频平台 | B站 → 抖音 → 微信视频号 → 快手 → 小红书视频笔记 → YouTube → TikTok |
 | 视频投稿到 YouTube 和 B站，X 和微博发引流文案 | B站 → 微博 → YouTube → X when links are available |
 | 分享到 LinkedIn、微博、Threads 和知乎 | 微博 → 知乎 → Threads → LinkedIn using existing video links |
 | 把 final.mp4 和 cover.png 发到小红书 | Publish a Chinese video note with title, body, #话题 and separate cover |
@@ -32,17 +32,16 @@ Invoke with natural language in GAI. The skill calls the `browser` tool with an 
 | B站视频还在审核，等链接可用再发知乎 | Keep the draft in chat and report the pending review. Do not submit or repeat the upload |
 | 把这篇文章发到知乎，不要附视频链接 | Omit the video link |
 | B站还在审核，先发 Reddit | Use the accessible YouTube link for Reddit independently of Bilibili review |
-| 把这篇文章发到所有文章平台 | 今日头条文章 → 知乎 → X → Reddit. No video preparation or 微头条 |
+| 把这篇文章发到所有文章平台 | 今日头条图文 → 知乎 → X → Reddit. No video preparation or 微头条 |
 | 把 x.md 原文发到 X | Text only. Check length before posting |
 | 把这个视频分享到 X，没有提供链接 | Ask for the YouTube link if unavailable. Do not upload media |
 | 用 notes.md 写知乎文章，先给我看 | Local Chinese preview |
 | 把 post.md 发到 Reddit 的 r/example | Check community rules and flair before submission |
 | 只继续上次没发成功的 YouTube | Check existing uploads first, skip any matching submission |
 | 给视频号和快手准备 final.mp4 的文案，别上传 | Two local Chinese drafts |
-| 把 final.mp4 发到头条，再发一篇相关文章和一条微头条 | Three independent entries. Include the matching Bilibili link once in each text post only |
-| 把昨天的视频写成微头条 | Reuse the published Bilibili URL at the end of the draft. No video upload |
-| 头条文章已经有 B站视频卡片了 | Verify the existing card in preview without adding a duplicate URL |
-| B站还在审核，先准备头条文章和微头条 | Keep both drafts in chat until the video is accessible. Do not submit |
+| 把 final.mp4 发到今日头条 | Prepare one illustrated article with a verified Douyin link. No video upload or 微头条 |
+| 先发抖音，再发今日头条图文 | Verify the published Douyin viewer link, then include it once in the illustrated article |
+| 抖音还在审核，先准备头条图文 | Keep the draft in chat. Do not substitute a Bilibili link or submit without the Douyin link |
 
 ## Publication history
 
@@ -63,12 +62,11 @@ operate on local records only.
 
 The Xiaohongshu example tracks an image note derived from the video. For a video note use
 `default` instead of `image_post` in both commands. Skip begin for local preparation.
-Use wechat_channels and kuaishou with the default edition. For toutiao use default for video,
-article for 文章 and weitoutiao for 微头条.
+Use wechat_channels and kuaishou with the default edition. For Toutiao 图文 always use --edition article. Keep the Douyin link in the body and record the Toutiao article ID separately.
 
 ```powershell
-.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py begin --source "D:/video/final.mp4" --platform toutiao --account "AUTHOR_ID" --edition weitoutiao
-.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform toutiao --account "AUTHOR_ID" --edition weitoutiao --status submitted --id "POST_ID"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py begin --source "D:/video/final.mp4" --platform toutiao --account "AUTHOR_ID" --edition article
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform toutiao --account "AUTHOR_ID" --edition article --status submitted --id "POST_ID"
 ```
 
 For Weibo, use the original ledger's published Bilibili link in the text. Record the Weibo post separately.

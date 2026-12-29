@@ -7,7 +7,7 @@ description: >-
   Use for video-publish, 视频投稿、上传视频、发布文章、多平台分发、发布文案,
   upload-only previews, drafts or posting to B站 (Bilibili), 抖音 (Douyin),
   小红书 (Xiaohongshu, XHS, REDnote), YouTube, Twitter/X, TikTok, 知乎 (Zhihu) or Reddit.
-  Publish to 微信视频号 (WeChat Channels), 快手 (Kuaishou), 今日头条 (Toutiao, 头条号) and 微头条.
+  Publish to 微信视频号 (WeChat Channels), 快手 (Kuaishou) and 今日头条 (Toutiao, 头条号, 图文 only with a 抖音视频链接).
   Share B站视频链接 on 微博 (Weibo, 新浪微博) with Chinese 引流文案 and no media upload.
   Share an existing YouTube link with short promotional copy (引流文案) on Twitter/X, Threads (脆), LinkedIn (领英),
   Instagram (IG, Ins, Instagram Reels) and Facebook (FB, 脸书, Facebook Reels) without uploading media.
@@ -18,7 +18,7 @@ description: >-
 
 Resolve the requested destinations and read only their linked guides relative to this skill.
 “All video platforms” selects the two video rows below.
-“All article platforms” selects Toutiao article, Zhihu, X and Reddit. Publish 微头条 only when requested.
+“All article platforms” selects Toutiao 图文, Zhihu, X and Reddit. Toutiao is never a video destination.
 Weibo, Instagram, Facebook, Threads and LinkedIn are separate sharing destinations outside both groups.
 Include only requested groups or named platforms.
 
@@ -30,12 +30,12 @@ Work sequentially from top to bottom and left to right. Follow an explicit user 
 
 | Phase | Order within phase |
 |---|---|
-| 1. Domestic video | B站 → 抖音 → 微信视频号 → 快手 → 今日头条视频 → 小红书 |
-| 2. Domestic text | 微博 → 微头条 → 今日头条文章 → 知乎 |
+| 1. Domestic video | B站 → 抖音 → 微信视频号 → 快手 → 小红书 |
+| 2. Domestic text | 微博 → 今日头条图文 → 知乎 |
 | 3. Overseas video | YouTube → TikTok |
 | 4. Overseas text | X → Facebook → Instagram → Threads → LinkedIn → Reddit |
 
-Check the matching Bilibili or YouTube publication before dependent shares in each region.
+Check the matching Bilibili, Douyin or YouTube publication before dependent shares in each region.
 If review or processing blocks a share, keep its draft, report it as pending and continue
 with the next independent task in order. On login interruption stop the entire run. Resume
 at the interrupted task, then follow the same order for outstanding work.
@@ -51,13 +51,12 @@ at the interrupted task, then follow the same order for outstanding work.
 | xiaohongshu | [小红书](references/xiaohongshu.md) | Chinese video or image note |
 | wechat_channels | [微信视频号](references/wechat_channels.md) | Chinese video |
 | kuaishou | [快手](references/kuaishou.md) | Chinese video |
-| toutiao | [今日头条](references/toutiao.md) | Chinese video |
 
 ## Article and text platforms
 
 | ID | Guide | Output |
 |---|---|---|
-| toutiao | [今日头条](references/toutiao.md) | Chinese article or 微头条 with the matching Bilibili video link when available |
+| toutiao | [今日头条](references/toutiao.md) | 图文 only with one verified Douyin video link |
 | zhihu | [知乎](references/zhihu.md) | Chinese article with the matching Bilibili video link when available |
 | reddit | [Reddit](references/reddit.md) | English community post |
 | x | [Twitter / X](references/x.md) | Standalone English text post |
@@ -117,7 +116,7 @@ If only an article is supplied, look for a matching sidecar in its project folde
 association from the materials. Resolve ambiguity before publishing. For standalone text use the
 original article file, or save supplied text without a file to a unique local Markdown source first.
 For a standalone video URL, reuse a matching project ledger by video ID if available. Otherwise
-create or reuse `youtube-<video-id>.md` or `bilibili-<BV-id>.md` in the project with the verified viewer URL as its only
+create or reuse `youtube-<video-id>.md`, `douyin-<video-id>.md` or `bilibili-<BV-id>.md` in the project with the verified viewer URL as its only
 content and use it as --source for all related shares. Verify the ID before reuse. Never overwrite other work.
 
 1. Run list. Match the work, platform, stable account handle/channel ID, edition and Reddit community.
@@ -139,7 +138,7 @@ content and use it as --source for all related shares. Verify the ID before reus
 
 Follow the [default publishing order](#default-publishing-order). When requested, upload to
 Bilibili first in the domestic phase and YouTube first in the overseas phase.
-For the same video, link Weibo, Zhihu articles, Toutiao articles and 微头条 to Bilibili.
+For the same video, link Weibo and Zhihu to Bilibili. For [今日头条图文](references/toutiao.md) use only the matching Douyin playback link. Never upload video to Toutiao.
 Link Reddit, X, Threads, LinkedIn, Instagram and Facebook to YouTube. Use the matching viewer
 URL supplied by the user, read from a published local record or verified from the upload.
 Check audience access and include it once. For copy-only work use saved links without browsing
@@ -152,7 +151,7 @@ If no verified link is available, request it and stop these shares before begin.
 the YouTube URL or video ID as the destination post's permalink or ID.
 
 Even when only the text destination is requested, check the same project's published Bilibili
-record for [微博](references/weibo.md), [知乎](references/zhihu.md) and [今日头条文章 or 微头条](references/toutiao.md).
+record for [微博](references/weibo.md) and [知乎](references/zhihu.md).
 Include the verified playback link once per requested text format by default. Never upload to
 Bilibili just to obtain a link.
 Include the link by default in related articles when available and allowed. Respect no-link and
