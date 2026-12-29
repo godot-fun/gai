@@ -8,7 +8,8 @@ description: >-
   upload-only previews, drafts or posting to B站 (Bilibili), 抖音 (Douyin),
   小红书 (Xiaohongshu, XHS, REDnote), YouTube, Twitter/X, TikTok, 知乎 (Zhihu) or Reddit.
   Publish to 微信视频号 (WeChat Channels), 快手 (Kuaishou), 今日头条 (Toutiao, 头条号) and 微头条.
-  Share an existing YouTube link with short promotional copy (引流文案) on Twitter/X, Threads (脆),
+  Share B站视频链接 on 微博 (Weibo, 新浪微博) with Chinese 引流文案 and no media upload.
+  Share an existing YouTube link with short promotional copy (引流文案) on Twitter/X, Threads (脆), LinkedIn (领英),
   Instagram (IG, Ins, Instagram Reels) and Facebook (FB, 脸书, Facebook Reels) without uploading media.
   Prepare 小红书视频笔记 and 小红书图文笔记 (Xiaohongshu, XHS, REDnote).
 ---
@@ -18,7 +19,7 @@ description: >-
 Resolve the requested destinations and read only their linked guides relative to this skill.
 “All video platforms” selects YouTube, Bilibili, Douyin, TikTok, Xiaohongshu, WeChat Channels, Kuaishou and Toutiao video.
 “All article platforms” selects Zhihu, Reddit, X and Toutiao article. Publish 微头条 only when requested.
-Instagram, Facebook and Threads are separate YouTube sharing destinations outside both groups.
+Weibo, Instagram, Facebook, Threads and LinkedIn are separate sharing destinations outside both groups.
 Include only requested groups or named platforms.
 
 ## Video platforms
@@ -38,10 +39,11 @@ Include only requested groups or named platforms.
 
 | ID | Guide | Output |
 |---|---|---|
-| toutiao | [今日头条](references/toutiao.md) | Chinese article or 微头条 |
+| toutiao | [今日头条](references/toutiao.md) | Chinese article or 微头条 with the matching Bilibili video link when available |
 | zhihu | [知乎](references/zhihu.md) | Chinese article with the matching Bilibili video link when available |
 | reddit | [Reddit](references/reddit.md) | English community post |
 | x | [Twitter / X](references/x.md) | Standalone English text post |
+| weibo | [微博](references/weibo.md) | Short Chinese teaser and one Bilibili playback link, no media upload |
 
 ## Share existing YouTube links
 
@@ -51,8 +53,9 @@ Include only requested groups or named platforms.
 | instagram | [Instagram](references/instagram.md) | Story text and one clickable YouTube Link sticker on a blank canvas |
 | x | [Twitter / X](references/x.md) | Concise teaser and one YouTube URL in a single post |
 | threads | [Threads](references/threads.md) | Short English teaser and one YouTube viewer URL |
+| linkedin | [LinkedIn / 领英](references/linkedin.md) | English teaser and one YouTube viewer URL in a Feed post |
 
-For YouTube shares on these four platforms:
+For YouTube shares on the platforms above:
 
 - Default to one or two conversational English sentences. Respect the user's language and supplied
   wording. “分享链接” includes a teaser. Only an explicit link-only request such as “只发链接” omits it.
@@ -95,8 +98,8 @@ key for a video project. The ledger sits directly beside the master as `<filenam
 If only an article is supplied, look for a matching sidecar in its project folder and confirm the
 association from the materials. Resolve ambiguity before publishing. For standalone text use the
 original article file, or save supplied text without a file to a unique local Markdown source first.
-For a standalone YouTube URL, reuse a matching project ledger by video ID if available. Otherwise
-create or reuse `youtube-<video-id>.md` in the project with the verified viewer URL as its only
+For a standalone video URL, reuse a matching project ledger by video ID if available. Otherwise
+create or reuse `youtube-<video-id>.md` or `bilibili-<BV-id>.md` in the project with the verified viewer URL as its only
 content and use it as --source for all related shares. Verify the ID before reuse. Never overwrite other work.
 
 1. Run list. Match the work, platform, stable account handle/channel ID, edition and Reddit community.
@@ -117,20 +120,22 @@ content and use it as --source for all related shares. Verify the ID before reus
 ## Reuse video links
 
 Handle requested YouTube uploads first, then requested Bilibili uploads before their related posts.
-For the same video, link Zhihu to Bilibili and Reddit, X, Threads, Instagram and Facebook to YouTube. Use the matching viewer
+For the same video, link Weibo, Zhihu articles, Toutiao articles and 微头条 to Bilibili.
+Link Reddit, X, Threads, LinkedIn, Instagram and Facebook to YouTube. Use the matching viewer
 URL supplied by the user, read from a published local record or verified from the upload.
 Check audience access and include it once. For copy-only work use saved links without browsing
 and flag unverified availability. Never infer the article's own permalink from the linked video.
-Never substitute another host, paste a management URL or upload a video or cover to X, Threads, Instagram or Facebook.
-For X, Threads, Instagram and Facebook verify that the HTTPS YouTube watch, Shorts or youtu.be link
+Never substitute another host, paste a management URL or upload a video or cover to Weibo, X, Threads, LinkedIn, Instagram or Facebook.
+For X, Threads, LinkedIn, Instagram and Facebook verify that the HTTPS YouTube watch, Shorts or youtu.be link
 opens the intended video for the audience. Hold private, scheduled, processing or inaccessible videos.
 Share unlisted videos only when the user intends to distribute that link to this audience.
 If no verified link is available, request it and stop these shares before begin. Never record
 the YouTube URL or video ID as the destination post's permalink or ID.
 
-Even for a Zhihu-only request, check the same project's published Bilibili record and include
-the verified playback link once by default. Follow the [Zhihu guide](references/zhihu.md) for placement
-and preview checks. Never upload to Bilibili just to obtain a link.
+Even when only the text destination is requested, check the same project's published Bilibili
+record for [微博](references/weibo.md), [知乎](references/zhihu.md) and [今日头条文章 or 微头条](references/toutiao.md).
+Include the verified playback link once per requested text format by default. Never upload to
+Bilibili just to obtain a link.
 Include the link by default in related articles when available and allowed. Respect no-link and
 verbatim requests. Standalone articles need no video. A text request never authorizes a new upload.
 If a requested upload is pending or a required link is missing, keep the dependent draft in chat,

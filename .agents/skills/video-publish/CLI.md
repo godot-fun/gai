@@ -16,10 +16,15 @@ Invoke with natural language in GAI. The skill calls the `browser` tool with an 
 | 分享到 Facebook、Instagram、X 和 Threads，文案用中文 | Write short Chinese teasers and include the verified YouTube link once per destination. No media uploads |
 | 分享到 X 和 Facebook，只发链接 | Omit the teaser on both destinations. Reuse the same history keys |
 | 把 final.mp4 分享到 Threads | Use the published YouTube link with a short English teaser. No video preparation or upload |
+| 把 final.mp4 分享到领英 | Post a short English teaser and the existing YouTube viewer URL once. No media preparation or upload |
+| 先给我看看 LinkedIn 文案 | Return the English teaser and matching YouTube link locally. No browser actions |
 | 先给我看 Threads 中文文案 | Draft a Chinese teaser and include the matching YouTube URL once if available. No browser actions |
 | 把 YouTube 链接分享到 Threads，只发链接 | Omit the teaser. Use the same history entry as a captioned share |
 | 视频发 B站和 YouTube，再写知乎和 Reddit 文章 | Link Zhihu to Bilibili and Reddit to YouTube when community rules permit |
 | 用已有的 B站链接写知乎文章 | Reuse the supplied playback URL once without uploading |
+| 把 final.mp4 分享到微博 | Use the published Bilibili link once with a short Chinese teaser. No compression, video or cover upload |
+| 用这条 B站链接写条微博，先给我看看 | Return the teaser and link in chat without opening the composer |
+| B站还在审核，分享到微博和 X | Hold the Weibo draft. X may use the accessible YouTube viewer link independently |
 | 把昨天那个视频写成文章发到知乎 | Look up the matching published Bilibili video, add one link by default and verify it in preview |
 | 这篇文章里已经有 B站视频卡片了，发到知乎 | Verify the existing card without appending a duplicate link |
 | B站视频还在审核，等链接可用再发知乎 | Keep the draft in chat and report the pending review. Do not submit or repeat the upload |
@@ -32,7 +37,10 @@ Invoke with natural language in GAI. The skill calls the `browser` tool with an 
 | 把 post.md 发到 Reddit 的 r/example | Check community rules and flair before submission |
 | 只继续上次没发成功的 YouTube | Check existing uploads first, skip any matching submission |
 | 给视频号和快手准备 final.mp4 的文案，别上传 | Two local Chinese drafts |
-| 把 final.mp4 发到头条，再发一篇相关文章和一条微头条 | Three independent Toutiao entries for the same source |
+| 把 final.mp4 发到头条，再发一篇相关文章和一条微头条 | Three independent entries. Include the matching Bilibili link once in each text post only |
+| 把昨天的视频写成微头条 | Reuse the published Bilibili URL at the end of the draft. No video upload |
+| 头条文章已经有 B站视频卡片了 | Verify the existing card in preview without adding a duplicate URL |
+| B站还在审核，先准备头条文章和微头条 | Keep both drafts in chat until the video is accessible. Do not submit |
 
 ## Publication history
 
@@ -61,7 +69,14 @@ article for 文章 and weitoutiao for 微头条.
 .dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform toutiao --account "AUTHOR_ID" --edition weitoutiao --status submitted --id "POST_ID"
 ```
 
-For YouTube shares on Facebook, Instagram, X and Threads, list the original ledger first.
+For Weibo, use the original ledger's published Bilibili link in the text. Record the Weibo post separately.
+
+```powershell
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py begin --source "D:/video/final.mp4" --platform weibo --account "WEIBO_UID"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform weibo --account "WEIBO_UID" --status published --id "WEIBO_POST_ID"
+```
+
+For YouTube shares on Facebook, Instagram, X, Threads and LinkedIn, list the original ledger first.
 Add a short teaser unless explicitly excluded. Use one viewer link per post, as a sticker on Instagram.
 For a URL with no project ledger, use the same local
 `youtube-<video-id>.md` source on retries. Run begin only when that platform can submit without
@@ -76,6 +91,8 @@ media. Use the destination's own verified ID when a clean permalink is unavailab
 .dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform x --account "X_HANDLE" --status published --id "X_POST_ID"
 .dependency/python/python.exe .agents/skills/video-publish/scripts/history.py begin --source "D:/video/final.mp4" --platform threads --account "THREADS_HANDLE"
 .dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform threads --account "THREADS_HANDLE" --status published --url "https://www.threads.com/@THREADS_HANDLE/post/POST_CODE"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py begin --source "D:/video/final.mp4" --platform linkedin --account "in/demo"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform linkedin --account "in/demo" --status published --id "LINKEDIN_POST_ID"
 ```
 
 Use the same account, platform, optional edition and Reddit community for begin and record.

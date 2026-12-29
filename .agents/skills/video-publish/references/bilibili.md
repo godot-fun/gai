@@ -10,4 +10,4 @@ Attach the final video and check the part list for unintended duplicates or extr
 
 Review the submission summary. After 投稿, locate the matching title in 稿件管理. Report review separately from a public BV link.
 
-For a related Zhihu article, retain the matching Bilibili playback URL and review status. Verify viewer access before linking. A submission receipt or BV number alone does not confirm availability.
+For a related 微博, Zhihu article, Toutiao article or 微头条, retain the matching Bilibili playback URL and review status. Verify viewer access before linking. A submission receipt or BV number alone does not confirm availability.

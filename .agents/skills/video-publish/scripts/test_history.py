@@ -36,6 +36,8 @@ class HistoryTests(unittest.TestCase):
                 "facebook": "https://www.facebook.com/demo/posts/pfbid123",
                 "instagram": "https://www.instagram.com/stories/demo/123/",
                 "threads": "https://www.threads.com/@demo/post/abc123",
+                "linkedin": "https://www.linkedin.com/feed/update/urn:li:activity:123/",
+                "weibo": "https://weibo.com/12345/Abc123",
             }.get(platform, f"https://www.{hosts[0]}/explore/123")
             history(self.source, "record", **args, status="published", url=url)
             self.assertFalse(history(self.source, "begin", **args)["allowed"])
@@ -53,6 +55,8 @@ class HistoryTests(unittest.TestCase):
         for platform, invalid in (
             ("instagram", ["https://www.instagram.com/demo/", "https://www.instagram.com/reel/abc/"]),
             ("facebook", ["https://business.facebook.com/demo/posts/123", "https://www.facebook.com/reel/123"]),
+            ("linkedin", ["https://www.linkedin.com/in/demo/", "https://www.linkedin.com/feed/",
+                          "https://www.linkedin.com/posts/demo_activity-123-abc?trackingId=secret"]),
             ("threads", ["https://www.threads.com/@demo", "https://www.threads.com/intent/post?text=demo",
                          "https://www.threads.com/@demo/post/abc?token=secret", "https://fake.threads.com/@demo/post/abc"]),
         ):
@@ -65,7 +69,26 @@ class HistoryTests(unittest.TestCase):
             history(self.source, "record", **args, status="published", post_id="123")
             self.assertFalse(history(self.source, "begin", **args)["allowed"])
         rows = history(self.source)["records"]
-        self.assertEqual([row["url"] for row in rows], [viewer, "", "", ""])
+        self.assertEqual([row["url"] for row in rows], [viewer, "", "", "", ""])
+
+    def test_linkedin_profile_and_page(self):
+        url = "https://www.linkedin.com/posts/demo_activity-123-abc"
+        history(self.source, "record", "linkedin", "in/demo", status="published", url=url)
+        self.assertFalse(history(self.source, "begin", "linkedin", "in/demo")["allowed"])
+        self.assertTrue(history(self.source, "begin", "linkedin", "company/demo")["allowed"])
+
+    def test_weibo_share(self):
+        viewer = "https://www.bilibili.com/video/BV1234567890/"
+        history(self.source, "record", "bilibili", "author", status="published", url=viewer)
+        self.assertTrue(history(self.source, "begin", "weibo", "12345")["allowed"])
+        for url in (viewer, "https://youtu.be/example", "https://weibo.com/u/12345",
+                    "https://weibo.com/12345/Abc?token=secret", "https://fake.weibo.com/12345/Abc"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                history(self.source, "record", "weibo", "12345", status="published", url=url)
+        post = "https://m.weibo.cn/detail/1234567890"
+        history(self.source, "record", "weibo", "12345", status="published", url=post)
+        self.assertFalse(history(self.source, "begin", "weibo", "12345")["allowed"])
+        self.assertEqual([row["url"] for row in history(self.source)["records"]], [viewer, post])
 
     def test_toutiao_formats(self):
         for edition in ("default", "article", "weitoutiao"):

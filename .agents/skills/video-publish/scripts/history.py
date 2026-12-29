@@ -34,6 +34,8 @@ HOSTS = {
     "instagram": ("instagram.com",),
     "facebook": ("facebook.com",),
     "threads": ("threads.com", "threads.net"),
+    "linkedin": ("linkedin.com",),
+    "weibo": ("weibo.com", "weibo.cn"),
 }
 STATES = ("unknown", "submitted", "processing", "scheduled", "published", "failed")
 
@@ -46,6 +48,16 @@ def validate_url(platform, url):
                         "cp.kuaishou.com", "mp.toutiao.com")
             or not any(host == domain or host.endswith("." + domain) for domain in HOSTS[platform])):
         raise ValueError("Expected an HTTPS viewer permalink for the selected platform")
+    if platform == "weibo":
+        desktop = host in ("weibo.com", "www.weibo.com") and re.fullmatch(r"/[0-9]+/[A-Za-z0-9]+/?", parts.path)
+        mobile = host == "m.weibo.cn" and re.fullmatch(r"/(?:detail|status)/[0-9]+/?", parts.path)
+        if not (desktop or mobile) or parts.query or parts.fragment:
+            raise ValueError("Use a clean Weibo post permalink or supply the verified Weibo post ID alone")
+    if platform == "linkedin" and (
+            host not in ("www.linkedin.com", "linkedin.com")
+            or not re.fullmatch(r"/(?:feed/update/urn:li:(?:activity|share|ugcPost):[0-9]+|posts/[^/\s]+)/?", parts.path)
+            or parts.query or parts.fragment):
+        raise ValueError("Use a clean LinkedIn post permalink or supply the verified LinkedIn post ID alone")
     if platform == "threads" and (
             host not in ("www.threads.com", "threads.com", "www.threads.net", "threads.net")
             or not re.fullmatch(r"/@[A-Za-z0-9._]+/post/[A-Za-z0-9_-]+/?", parts.path)
