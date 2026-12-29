@@ -57,7 +57,8 @@ def probe(ffprobe, path):
     others = [s for s in streams if s is not video]
     if not bitrate and duration and all(number(s.get("bit_rate")) for s in others):
         bitrate = path.stat().st_size * 8 / duration - sum(number(s["bit_rate"]) for s in others)
-    return dict(width=video["width"], height=video["height"], duration=duration,
+    rotation = next((s["rotation"] for s in video.get("side_data_list", []) if "rotation" in s), 0)
+    return dict(width=video["width"], height=video["height"], duration=duration, rotation=rotation,
                 fps=number(video.get("avg_frame_rate")) or number(video.get("r_frame_rate")),
                 bitrate=round(bitrate), codec=video["codec_name"], pixel=video.get("pix_fmt", ""),
                 audio=[s["codec_name"] for s in audio])
@@ -83,7 +84,24 @@ def valid_output(ffprobe, path, source, size):
             and ("10" not in source["pixel"] or "10" in output["pixel"]))
 
 
-def prepare(source):
+def first_frame_options(info, cover, folder):
+    size = (info["width"], info["height"])
+    if info["rotation"] % 180 == 90:
+        size = size[::-1]
+    still = Path(folder) / "first.png"
+    with Image.open(io.BytesIO(cover)) as image:
+        layer = ImageOps.exif_transpose(image).convert("RGBA")
+        frame = Image.new("RGB", layer.size, "black")
+        frame.paste(layer, mask=layer.getchannel("A"))
+        ImageOps.pad(frame, size, method=Image.Resampling.LANCZOS, color="black").save(still)
+    # Keep the original timeline and prevent later frames from referencing the cover.
+    fmt = "yuv420p10" if "10" in info["pixel"] else "yuv420"
+    graph = f"[0:V:0][1:v]overlay=format={fmt}:enable='eq(n,0)'[video]"
+    return ["-i", still, "-filter_complex", graph, "-map", "[video]",
+            "-force_key_frames", "expr:eq(n,1)", "-forced-idr", "1"]
+
+
+def prepare(source, cover=None):
     ffmpeg = resolve_ffmpeg(Path(__file__).resolve())
     ffprobe = resolve_ffprobe(ffmpeg)
     info = probe(ffprobe, source)
@@ -99,9 +117,13 @@ def prepare(source):
         return dict(report, reason="unknown_duration")
 
     options = encode_options(info, target)
-    output = source.parent / "video-publish" / (source.stem + ".mp4")
+    payload = cover.read_bytes() if cover else None
+    suffix = ".mp4" if payload is None else f".cover-{hashlib.sha256(payload).hexdigest()[:16]}.mp4"
+    output = source.parent / "video-publish" / (source.stem + suffix)
     cache = output.with_suffix(".mp4.json")
     key = [str(source), size, stat.st_mtime_ns, options]
+    if payload is not None:
+        key.append(["first-frame-v1", hashlib.sha256(payload).hexdigest()])
     try:
         output.parent.mkdir(exist_ok=True)
         if output.exists() or cache.exists():
@@ -120,7 +142,8 @@ def prepare(source):
 
         with tempfile.TemporaryDirectory(dir=output.parent) as folder:
             temp = Path(folder) / "upload.mp4"
-            subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-i", source, *options, temp], check=True, capture_output=True)
+            mapping = first_frame_options(info, payload, folder) if payload is not None else ["-map", "0:V:0"]
+            subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-i", source, *mapping, *options[2:], temp], check=True, capture_output=True)
             if not valid_output(ffprobe, temp, info, size):
                 return dict(report, reason="invalid_or_not_smaller")
             if source.stat().st_mtime_ns != stat.st_mtime_ns:
@@ -200,7 +223,8 @@ def main():
         return 1
     try:
         cover = prepare_cover(args.cover) if args.cover else None
-        report = prepare(source)
+        report = prepare(source, args.cover.expanduser() if cover else None)
+        report["first_frame_replaced"] = bool(cover and report["compressed"])
         if cover:
             report["cover"] = cover
     except (Image.DecompressionBombError, ValueError, OSError, subprocess.CalledProcessError) as exc:

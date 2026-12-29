@@ -1,6 +1,18 @@
 extends RefCounted
 
 
+static func computer_tool_enabled_by_default_test() -> void:
+	var original := Setting.configFile
+	Setting.configFile = ConfigFile.new()
+	var enabled_by_default := AgentSetting.get_computer_tool_enabled()
+	Setting.set_bool(AgentSetting.COMPUTER_TOOL_ENABLED_KEY, false)
+	var enabled_after_disabling := AgentSetting.get_computer_tool_enabled()
+	Setting.configFile = original
+	assert(enabled_by_default)
+	assert(not enabled_after_disabling)
+	pass
+
+
 static func setting_button_roles_test() -> void:
 	var action := Button.new()
 	ButtonStyle.apply_action_button(action)
