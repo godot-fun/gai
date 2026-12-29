@@ -6,7 +6,9 @@ Invoke with natural language in GAI. The skill calls the `browser` tool with an 
 |---|---|
 | 给 demo.mp4 写 B站和 YouTube 文案，别上传 | Two localized drafts in chat, no browser actions |
 | 把 final.mp4 和 cover.png 上传到 B站，填好先别发 | Check account, attach video and cover separately, fill fields and stop |
-| 把 final.mp4 发到所有视频平台 | YouTube first, then Bilibili, Douyin, TikTok, WeChat Channels, Kuaishou and Toutiao video. Prepare a local Xiaohongshu preview |
+| 把 final.mp4 发到所有视频平台 | B站 → 抖音 → 微信视频号 → 快手 → 今日头条视频 → 小红书视频笔记 → YouTube → TikTok |
+| 视频投稿到 YouTube 和 B站，X 和微博发引流文案 | B站 → 微博 → YouTube → X when links are available |
+| 分享到 LinkedIn、微博、Threads 和知乎 | 微博 → 知乎 → Threads → LinkedIn using existing video links |
 | 把 final.mp4 和 cover.png 发到小红书 | Publish a Chinese video note with title, body, #话题 and separate cover |
 | 给这组图写小红书图文笔记 | Preview ordered images, title, body and topics locally |
 | 先发 YouTube，再把链接发到推特 | Upload once to YouTube, verify viewer access, then post a concise teaser and the URL on X |
@@ -30,7 +32,7 @@ Invoke with natural language in GAI. The skill calls the `browser` tool with an 
 | B站视频还在审核，等链接可用再发知乎 | Keep the draft in chat and report the pending review. Do not submit or repeat the upload |
 | 把这篇文章发到知乎，不要附视频链接 | Omit the video link |
 | B站还在审核，先发 Reddit | Use the accessible YouTube link for Reddit independently of Bilibili review |
-| 把这篇文章发到所有文章平台 | Zhihu, Reddit, X and Toutiao article. No video preparation or 微头条 |
+| 把这篇文章发到所有文章平台 | 今日头条文章 → 知乎 → X → Reddit. No video preparation or 微头条 |
 | 把 x.md 原文发到 X | Text only. Check length before posting |
 | 把这个视频分享到 X，没有提供链接 | Ask for the YouTube link if unavailable. Do not upload media |
 | 用 notes.md 写知乎文章，先给我看 | Local Chinese preview |

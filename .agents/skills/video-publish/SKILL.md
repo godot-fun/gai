@@ -17,10 +17,28 @@ description: >-
 # Publish videos, articles and posts
 
 Resolve the requested destinations and read only their linked guides relative to this skill.
-“All video platforms” selects YouTube, Bilibili, Douyin, TikTok, Xiaohongshu, WeChat Channels, Kuaishou and Toutiao video.
-“All article platforms” selects Zhihu, Reddit, X and Toutiao article. Publish 微头条 only when requested.
+“All video platforms” selects the two video rows below.
+“All article platforms” selects Toutiao article, Zhihu, X and Reddit. Publish 微头条 only when requested.
 Weibo, Instagram, Facebook, Threads and LinkedIn are separate sharing destinations outside both groups.
 Include only requested groups or named platforms.
+
+## Default publishing order
+
+Finish the requested domestic tasks before starting overseas tasks, including when mixing
+uploads and text shares. Filter this sequence to the requested destinations and formats first.
+Work sequentially from top to bottom and left to right. Follow an explicit user ordering if given.
+
+| Phase | Order within phase |
+|---|---|
+| 1. Domestic video | B站 → 抖音 → 微信视频号 → 快手 → 今日头条视频 → 小红书 |
+| 2. Domestic text | 微博 → 微头条 → 今日头条文章 → 知乎 |
+| 3. Overseas video | YouTube → TikTok |
+| 4. Overseas text | X → Facebook → Instagram → Threads → LinkedIn → Reddit |
+
+Check the matching Bilibili or YouTube publication before dependent shares in each region.
+If review or processing blocks a share, keep its draft, report it as pending and continue
+with the next independent task in order. On login interruption stop the entire run. Resume
+at the interrupted task, then follow the same order for outstanding work.
 
 ## Video platforms
 
@@ -119,7 +137,8 @@ content and use it as --source for all related shares. Verify the ID before reus
 
 ## Reuse video links
 
-Handle requested YouTube uploads first, then requested Bilibili uploads before their related posts.
+Follow the [default publishing order](#default-publishing-order). When requested, upload to
+Bilibili first in the domestic phase and YouTube first in the overseas phase.
 For the same video, link Weibo, Zhihu articles, Toutiao articles and 微头条 to Bilibili.
 Link Reddit, X, Threads, LinkedIn, Instagram and Facebook to YouTube. Use the matching viewer
 URL supplied by the user, read from a published local record or verified from the upload.
