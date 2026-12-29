@@ -19,16 +19,31 @@ static func explorer_tool_classification_test() -> void:
 	pass
 
 
-static func image_tool_is_a_file_tool_test() -> void:
-	assert(ToolHelper.is_file_tool(ReadImageTool.NAME))
-	assert(ToolHelper.is_image_file_tool(ReadImageTool.NAME))
-	assert(not ToolHelper.is_image_file_tool(ReadTool.NAME))
+static func file_tool_classification_test() -> void:
+	for tool: String in [ReadTool.NAME, ReadImageTool.NAME, WriteTool.NAME, EditTool.NAME, DeleteTool.NAME]:
+		assert(ToolHelper.is_file_tool(tool))
+	assert(not ToolHelper.is_file_tool(ListDirTool.NAME))
 	pass
 
 
-static func browser_tool_classification_test() -> void:
+static func web_tool_classification_test() -> void:
 	assert(ToolHelper.is_web_tool(BrowserTool.NAME))
+	assert(ToolHelper.is_web_tool(WebSearchTool.NAME))
+	assert(ToolHelper.is_web_tool(WebFetchTool.NAME))
 	assert(not ToolHelper.is_web_tool(ReadTool.NAME))
+	assert(not ToolHelper.is_web_tool(ComputerTool.NAME))
+	pass
+
+
+static func fallback_summary_uses_first_non_blank_argument_test() -> void:
+	assert(ToolHelper.get_tool_call_summary("custom", {"a": "  ", "b": 42, "c": "last"}) == "42")
+	assert(ToolHelper.get_tool_call_summary("custom", {"a": "", "b": "  "}).is_empty())
+	assert(ToolHelper.get_tool_call_summary("custom", {}).is_empty())
+	assert(ToolHelper.get_tool_call_summary(BrowserTool.NAME, {"text": "secret"}).is_empty())
+	pass
+
+
+static func browser_summary_test() -> void:
 	var args: Dictionary[String, Variant] = {"actions": [
 		{"action": "open", "url": "https://alice:secret@Example.org:1234/path?token=secret"},
 		{"action": "click", "ref": "e3"}, {"action": "type", "ref": "e4", "text": "secret"},
@@ -39,6 +54,11 @@ static func browser_tool_classification_test() -> void:
 	]}
 	var summary := ToolHelper.get_tool_call_summary(BrowserTool.NAME, args)
 	assert(summary == "open(example.org) › click(e3) › type(e4) › press(Enter) › scroll(down) › drag(e8 → e15) › upload › dialog(accept) › elements")
+	args.actions = [
+		{"action": "scroll", "ref": "e3", "direction": "down"}, {"action": "scroll", "ref": " ", "direction": "up"},
+		{"action": "drag", "ref": "e8"}, {"action": "drag", "toRef": "e15"}
+	]
+	assert(ToolHelper.get_tool_call_summary(BrowserTool.NAME, args) == "scroll(e3) › scroll(up) › drag(e8) › drag")
 	for raw: Variant in [null, "click", [], [null, {}, {"action": 1}]]:
 		args.actions = raw
 		assert(ToolHelper.get_tool_call_summary(BrowserTool.NAME, args).is_empty())
@@ -88,7 +108,4 @@ static func computer_summary_test() -> void:
 	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "wait")
 	args.actions = [{"action":"click","y":2}, {"action":"unknown"}, {"action":"wait"}]
 	assert(ToolHelper.get_tool_call_summary(ComputerTool.NAME, args) == "wait")
-	assert(ToolHelper.is_computer_tool(ComputerTool.NAME))
-	assert(not ToolHelper.is_computer_tool(BrowserTool.NAME))
-	assert(not ToolHelper.is_web_tool(ComputerTool.NAME))
 	pass

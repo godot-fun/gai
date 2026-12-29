@@ -10,70 +10,49 @@ static func resolve_tool_call_id(tool_call: ToolCall) -> String:
 
 
 static func is_file_tool(tool_name: String) -> bool:
-	return (
-		tool_name == ReadTool.NAME
-		or tool_name == ReadImageTool.NAME
-		or tool_name == WriteTool.NAME
-		or tool_name == EditTool.NAME
-		or tool_name == DeleteTool.NAME
-	)
-
-
-static func is_image_file_tool(tool_name: String) -> bool:
-	return tool_name == ReadImageTool.NAME
+	return tool_name in [ReadTool.NAME, ReadImageTool.NAME, WriteTool.NAME, EditTool.NAME, DeleteTool.NAME]
 
 
 static func is_explorer_tool(tool_name: String) -> bool:
-	return (
-		tool_name == GlobTool.NAME
-		or tool_name == GrepTool.NAME
-		or tool_name == ListDirTool.NAME
-	)
+	return tool_name in [GlobTool.NAME, GrepTool.NAME, ListDirTool.NAME]
 
 
 static func is_bash_tool(tool_name: String) -> bool:
-	return tool_name == BashTool.NAME or tool_name == BashProcessTool.NAME
+	return tool_name in [BashTool.NAME, BashProcessTool.NAME]
 
 
 static func is_web_tool(tool_name: String) -> bool:
 	return tool_name in [WebSearchTool.NAME, WebFetchTool.NAME, BrowserTool.NAME]
 
 
-static func is_computer_tool(tool_name: String) -> bool:
-	return tool_name == ComputerTool.NAME
-
-
 static func get_tool_call_summary(tool_name: String, args: Dictionary[String, Variant]) -> String:
-	var body := ""
 	match tool_name:
 		GrepTool.NAME:
-			body = str(args.get(GrepTool.ARG_PATTERN, ""))
+			return str(args.get(GrepTool.ARG_PATTERN, ""))
 		GlobTool.NAME:
-			body = str(args.get(GlobTool.ARG_PATTERN, ""))
+			return str(args.get(GlobTool.ARG_PATTERN, ""))
 		ListDirTool.NAME:
-			body = str(args.get(ListDirTool.ARG_PATH, ""))
+			return str(args.get(ListDirTool.ARG_PATH, ""))
 		BashTool.NAME:
 			# Bash already runs in the workspace root, so a leading `cd ... &&` is only noise here.
 			var command := str(args.get(BashTool.ARG_COMMAND, ""))
 			var tail := StringUtils.substring_after(command, "&&")
-			body = tail.strip_edges() if command.strip_edges().begins_with("cd") and StringUtils.is_not_blank(tail) else command
+			return tail.strip_edges() if command.strip_edges().begins_with("cd") and StringUtils.is_not_blank(tail) else command
 		BashProcessTool.NAME:
-			body = str(args.get(BashProcessTool.ARG_ACTION, "")) + " " + str(args.get(BashProcessTool.ARG_PROCESS_ID, ""))
+			return str(args.get(BashProcessTool.ARG_ACTION, "")) + " " + str(args.get(BashProcessTool.ARG_PROCESS_ID, ""))
 		WebSearchTool.NAME:
-			body = str(args.get(WebSearchTool.ARG_QUERY, ""))
+			return str(args.get(WebSearchTool.ARG_QUERY, ""))
 		WebFetchTool.NAME:
-			body = str(args.get(WebFetchTool.ARG_URL, ""))
+			return str(args.get(WebFetchTool.ARG_URL, ""))
 		BrowserTool.NAME:
-			body = browser_action_summary(args.get(BrowserTool.ARG_ACTIONS))
+			return browser_action_summary(args.get(BrowserTool.ARG_ACTIONS))
 		ComputerTool.NAME:
-			body = computer_action_summary(args.get(ComputerTool.ARG_ACTIONS))
-		_:
-			for key: Variant in args.keys():
-				var value := str(args[key])
-				if StringUtils.is_not_blank(value):
-					body = value
-					break
-	return body
+			return computer_action_summary(args.get(ComputerTool.ARG_ACTIONS))
+	for key: String in args:
+		var value := str(args[key])
+		if StringUtils.is_not_blank(value):
+			return value
+	return StringUtils.EMPTY
 
 
 ## Use the same separator within one call and across consecutive calls.
@@ -112,22 +91,21 @@ static func browser_action_summary(actions: Variant) -> String:
 		var action := browser_display_field(item, "action")
 		if action.is_empty():
 			continue
-		var label := ""
-		var ref := browser_display_field(item, "ref")
+		var label := browser_display_field(item, "ref")
 		match action:
 			"open":
 				label = HttpUtils.get_host_from_url(browser_display_field(item, "url"))
 			"press":
 				label = browser_display_field(item, "key")
 			"scroll":
-				label = browser_display_field(item, "direction") if ref.is_empty() else ref
+				if label.is_empty():
+					label = browser_display_field(item, "direction")
 			"drag":
 				var dest := browser_display_field(item, "toRef")
-				label = ref + " → " + dest if not ref.is_empty() and not dest.is_empty() else ref
+				if not label.is_empty() and not dest.is_empty():
+					label += " → " + dest
 			"dialog":
 				label = browser_display_field(item, "value")
-			_:
-				label = ref
 		var line := action if label.is_empty() else StringUtils.format("{}({})", action, label)
 		lines.append(line.replace("\r", "\\r").replace("\n", "\\n"))
 	return join_action_summaries(BrowserTool.NAME, lines)

@@ -1,7 +1,6 @@
 extends RefCounted
 
-## Image tool entries: the reads of one tool round share one entry — and so one bubble — while a failed read
-## keeps an entry of its own.
+## Consecutive image reads with the same outcome share a bubble when the incoming path is present.
 
 static func image_details_hold_one_path_per_line_test() -> void:
 	var entry := create_image_entry("a.png")
@@ -105,6 +104,20 @@ static func same_failure_still_shares_one_entry_test() -> void:
 	pass
 
 
+static func missing_image_paths_keep_separate_errors_test() -> void:
+	var session := AgentSessionStore.create_session()
+	var tool := ReadImageTool.new()
+	for id: String in ["1", "2"]:
+		RuntimeManager.on_tool_execution_end(session.id, id, ReadImageTool.NAME, tool.resolve_image_path(""))
+	assert(session.chat_entries.size() == 2)
+	for entry: ChatEntry in session.chat_entries:
+		assert(entry.kind == ChatEntry.KIND_FILE_IMAGE_TOOL)
+		assert(entry.get_image_paths().is_empty())
+		assert(entry.details[ChatEntry.DETAIL_FILE_MESSAGE] == "path is required")
+	AgentSessionStore.delete_session(session.id)
+	pass
+
+
 ## A success and a failure keep apart, so the error badge never covers images that were read fine.
 static func different_outcome_keeps_its_own_entry_test() -> void:
 	var session := AgentSessionStore.create_session()
@@ -141,6 +154,8 @@ static func action_group_round_trip_test() -> void:
 		var first := action_result(session, tool, "1", "first", "a.png")
 		var call := session.chat_entries[0]
 		var result := session.chat_entries[1]
+		assert(call.kind == (ChatEntry.KIND_WEB_TOOL if tool == BrowserTool.NAME else ChatEntry.KIND_COMPUTER_TOOL))
+		assert(result.kind == (ChatEntry.KIND_WEB_RESULT if tool == BrowserTool.NAME else ChatEntry.KIND_COMPUTER_RESULT))
 		var snapshot := session.deep_clone()
 		var summary := "elements" if tool == BrowserTool.NAME else "wait"
 		var separator := " › " if tool == BrowserTool.NAME else " → "
