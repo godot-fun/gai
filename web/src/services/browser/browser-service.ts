@@ -211,6 +211,8 @@ export class BrowserService {
       headless: process.platform !== "win32",
       proxy: config.proxy ? { server: config.proxy } : undefined,
       geoip: true,
+      // Allow image readback on every origin without Camoufox's Canvas permission prompt.
+      canvas_noise: false,
       i_know_what_im_doing: true,
       firefox_user_prefs: {
         ...(process.platform === "win32" ? {
