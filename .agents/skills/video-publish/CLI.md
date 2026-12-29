@@ -20,6 +20,10 @@ Invoke with natural language in GAI. The skill calls the `browser` tool with an 
 | 把 YouTube 链接分享到 Threads，只发链接 | Omit the teaser. Use the same history entry as a captioned share |
 | 视频发 B站和 YouTube，再写知乎和 Reddit 文章 | Link Zhihu to Bilibili and Reddit to YouTube when community rules permit |
 | 用已有的 B站链接写知乎文章 | Reuse the supplied playback URL once without uploading |
+| 把昨天那个视频写成文章发到知乎 | Look up the matching published Bilibili video, add one link by default and verify it in preview |
+| 这篇文章里已经有 B站视频卡片了，发到知乎 | Verify the existing card without appending a duplicate link |
+| B站视频还在审核，等链接可用再发知乎 | Keep the draft in chat and report the pending review. Do not submit or repeat the upload |
+| 把这篇文章发到知乎，不要附视频链接 | Omit the video link |
 | B站还在审核，先发 Reddit | Use the accessible YouTube link for Reddit independently of Bilibili review |
 | 把这篇文章发到所有文章平台 | Zhihu, Reddit, X and Toutiao article. No video preparation or 微头条 |
 | 把 x.md 原文发到 X | Text only. Check length before posting |

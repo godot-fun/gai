@@ -39,7 +39,7 @@ Include only requested groups or named platforms.
 | ID | Guide | Output |
 |---|---|---|
 | toutiao | [今日头条](references/toutiao.md) | Chinese article or 微头条 |
-| zhihu | [知乎](references/zhihu.md) | Chinese article |
+| zhihu | [知乎](references/zhihu.md) | Chinese article with the matching Bilibili video link when available |
 | reddit | [Reddit](references/reddit.md) | English community post |
 | x | [Twitter / X](references/x.md) | Standalone English text post |
 
@@ -128,6 +128,9 @@ Share unlisted videos only when the user intends to distribute that link to this
 If no verified link is available, request it and stop these shares before begin. Never record
 the YouTube URL or video ID as the destination post's permalink or ID.
 
+Even for a Zhihu-only request, check the same project's published Bilibili record and include
+the verified playback link once by default. Follow the [Zhihu guide](references/zhihu.md) for placement
+and preview checks. Never upload to Bilibili just to obtain a link.
 Include the link by default in related articles when available and allowed. Respect no-link and
 verbatim requests. Standalone articles need no video. A text request never authorizes a new upload.
 If a requested upload is pending or a required link is missing, keep the dependent draft in chat,

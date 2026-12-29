@@ -1,6 +1,25 @@
 # 知乎 · zhihu
 
-For a related video, link the verified Bilibili playback page once near the demonstration or conclusion using descriptive text such as “在 B 站观看完整演示”. Reuse an existing matching link. Verify the destination in the article preview.
+## Include the Bilibili video by default
+
+For a video-related article, even when only 知乎 is named:
+
+1. Check the supplied article and links, then the original video's `.publish.json` history for
+   a matching `bilibili` entry with `status=published`. Confirm the correct video and part.
+   Verify viewer access before publishing. For local drafts use supplied or saved links without
+   browsing and flag unverified access outside the article.
+2. Reuse an existing matching link or video card. Otherwise add one clickable link after the
+   relevant demonstration or near the conclusion, for example “在 B 站观看完整演示”. Use the
+   editor's link control if pasted Markdown stays literal. Respect verbatim and no-link requests.
+3. In preview, check that the link or card appears once and opens the intended Bilibili video.
+   If the editor strips the link, restore it and check again. Never substitute a creator page,
+   YouTube link or placeholder. Report whether the link was included.
+
+If the related upload is pending or an explicitly required link is unavailable, keep the draft
+in chat and explain what is missing. A standalone article needs no video. Never initiate a
+Bilibili upload from an article request.
+
+## Write and publish
 
 Use https://zhuanlan.zhihu.com/write or 写文章 on https://www.zhihu.com/. Confirm the author and intended column. Create an article, not a question or answer.
 
