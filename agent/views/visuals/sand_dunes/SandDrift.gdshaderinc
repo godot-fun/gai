@@ -32,6 +32,8 @@ vec3 blowing_sand(vec3 color, vec3 eye, vec3 ray, float distance_z, float px, fl
 	float density = 0.0;
 	float particles = 0.0;
 	float fine = 0.0;
+	float illuminated = 0.0;
+	bool crossing = (phase > 0.4 && phase < 9.6) || (phase > 19.0 && phase < 29.2);
 	const float DZ = 0.033;
 	int first = int(max(0.0, floor((mid - extent - start) / DZ) - 1.0));
 	float limit = min(end + DZ, mid + extent + DZ);
@@ -59,13 +61,21 @@ vec3 blowing_sand(vec3 color, vec3 eye, vec3 ray, float distance_z, float px, fl
 		float clipping = smoothstep(-DZ, DZ, end - z);
 		float path = travel - clock * DRIFT_SPEED;
 		float launch = launch_wind(travel / DRIFT_SPEED);
+		// The wave lifts a line of grains at the crest. Evaluate its arrival
+		// where each grain left the ground so the burst drifts downwind.
+		float surge = 0.0;
+		if (crossing) {
+			float age = wave_age(vec2(q.x + d, z)) - travel / DRIFT_SPEED;
+			surge = bell((age - (phase > 19.0 ? RETURN_WAVE : FIRST_WAVE)) * 3.9);
+		}
 		float pulse = flow_packet(path, z);
 		float eddy = noise2(vec2(path * 3.4 + z, z * 4.6 - 0.29 * clock));
 		float lane = noise2(vec2(path * 4.1 + z * 1.3, z * 12.8 - 1.4 * pulse));
-		float rise = 0.097 + 0.105 * launch + 0.17 * pulse + 0.14 * (eddy - 0.5);
+		float rise = 0.097 + 0.105 * launch + 0.121 * surge + 0.17 * pulse + 0.14 * (eddy - 0.5);
 		float lift = travel * (rise + 0.074 * (lane - 0.5)) * (horn ? 0.48 : 1.0);
 		float altitude = y - lift + 0.228 * travel * travel;
-		float spread = 0.019 + 0.011 * (1.0 - smoothstep(3.3, 5.6, z)) + travel * (0.071 + 0.063 * pulse);
+		float spread =
+		    0.019 + 0.011 * (1.0 - smoothstep(3.3, 5.6, z)) + travel * (0.071 + 0.063 * pulse + 0.021 * surge);
 		float h = altitude / spread;
 		float opacity = source * ramp * smoothstep(-0.64, -0.48, y) * clipping * (1.0 - smoothstep(0.33, 0.43, y));
 		if (abs(h) < 3.4) {
@@ -86,7 +96,9 @@ vec3 blowing_sand(vec3 color, vec3 eye, vec3 ray, float distance_z, float px, fl
 			vec2 mote_uv = vec2(path * 43.0, altitude * 102.0) + z * 73.0;
 			float motes = grains(mote_uv, clamp(px * (z - eye.z) * 74.0, 0.046, 0.132), clock,
 			                     sand_shutter() * (DRIFT_SPEED * 43.0) / (HOP_SPEED * 29.0));
-			particles += mass * bell((h - 0.25) * 0.82) * motes * (0.38 + 0.6 * pulse);
+			float beads = mass * bell((h - 0.25) * 0.82) * motes * (0.38 + 0.6 * pulse);
+			particles += beads;
+			illuminated += surge * (6.0 * beads + 0.16 * mass * strand * bell(h - 0.61));
 		}
 		// Heavier grains leave more slowly and land on the lee slope.
 		// Differentiate the ballistic arc from the longer suspended drift.
@@ -106,5 +118,8 @@ vec3 blowing_sand(vec3 color, vec3 eye, vec3 ray, float distance_z, float px, fl
 	}
 	float light = 0.73 * (1.0 - exp(-(density + 0.84 * fine) * DZ * 10.9));
 
-	return mix(color, vec3(1.37, 0.83, 0.43), light) + vec3(1.0, 0.75, 0.43) * particles * (15.0 * DZ);
+	vec3 sheet = mix(vec3(1.37, 0.83, 0.43), vec3(0.135, 0.916, 1.42), tide);
+	vec3 pinpoints = mix(vec3(1.0, 0.75, 0.43), vec3(1.43, 1.16, 0.79), tide);
+	vec3 glints = phase > 19.0 ? vec3(1.51, 0.74, 0.18) : vec3(0.27, 0.94, 1.56);
+	return mix(color, sheet, light) + (pinpoints * particles + glints * illuminated) * (15.0 * DZ);
 }

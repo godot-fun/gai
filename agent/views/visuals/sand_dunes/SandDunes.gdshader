@@ -3,14 +3,17 @@ render_mode unshaded, blend_mix;
 
 #include "res://agent/views/visuals/sand_dunes/DuneField.gdshaderinc"
 
-const float LENS = 0.89;
+#include "res://agent/views/visuals/sand_dunes/DuneLens.gdshaderinc"
 const float PIXEL_COVERAGE = 0.80;
 const float DRIFT_SPEED = 0.67;
 const float HOP_SPEED = 0.53;
-const vec2 TRAVELER_FOOT = vec2(1.82, 7.91);
 const vec2 ECLIPSE_CENTER = vec2(0.708, 0.214);
 
 uniform sampler2D underlay : hint_screen_texture, repeat_disable, filter_linear;
+uniform sampler2D starfall : repeat_disable, filter_linear;
+uniform sampler2D whale_map : repeat_disable, filter_linear;
+uniform float phase = 0.0;
+uniform float tide = 0.0;
 uniform bool light_theme = false;
 uniform vec2 pointer = vec2(0.0);
 uniform vec2 render_size = vec2(1280.0, 720.0);
@@ -53,12 +56,7 @@ float grains(vec2 p, float radius, float t, float shutter) {
 	return smoothstep(0.74, 0.98, seed) * blink * exp(-dot(uv, uv)) * r / along;
 }
 
-// Pull back vertically in a narrow panel. The skyline, the view ray and
-// the shape of the traveller all use the same lens adjustment.
-float vertical_scale(float aspect) {
-	return 1.0 + 0.62 * (1.0 - smoothstep(0.37, 1.29, aspect));
-}
-
+#include "res://agent/views/visuals/sand_dunes/StarTide.gdshaderinc"
 #include "res://agent/views/visuals/sand_dunes/Eclipse.gdshaderinc"
 
 // Reduce coverage on type and its immediate surroundings without mipmaps.
@@ -79,8 +77,10 @@ float background_mask(vec2 uv, vec2 pixel) {
 		near_ink = 1.0 - near_ink;
 	}
 	float stroke = smoothstep(0.16, 0.64, ink);
-	float halo = smoothstep(0.118, 0.493, near_ink);
-	return (light_theme ? 0.81 : 1.0) * (1.0 - 0.99 * stroke) * (1.0 - 0.69 * halo);
+	// Preserve thin strokes when the solar bead or a bright wave
+	// passes under a line of text.
+	float halo = smoothstep(0.122, 0.358, near_ink);
+	return (light_theme ? 0.81 : 1.0) * (1.0 - 0.99 * stroke) * (1.0 - 0.84 * halo);
 }
 
 uniform sampler2D lighting : repeat_disable, filter_linear;
@@ -112,6 +112,7 @@ vec3 air_light(vec3 color, vec3 eye, vec3 ray, float z, float t) {
 	float forward = bell((ray.x - 0.365) * 3.28);
 	float fog = 1.0 - exp(-0.064 * span);
 	vec3 air = vec3(0.331, 0.209, 0.265) + vec3(0.50, 0.282, 0.072) * forward;
+	air = mix(air, vec3(0.062, 0.172, 0.306) + vec3(0.388, 0.158, 0.043) * forward, tide);
 	vec3 result = mix(color, air, fog);
 	float total = 0.0;
 	float step_length = span / 14.0;
@@ -127,8 +128,9 @@ vec3 air_light(vec3 color, vec3 eye, vec3 ray, float z, float t) {
 		total += (0.09 + 0.91 * sun) * exp(-1.4 * h) * (0.37 + 1.26 * stream);
 	}
 	float shaft = 1.0 - exp(-0.113 * total * step_length);
-	result += vec3(0.54, 0.23, 0.082) * shaft * (0.86 + 1.51 * forward);
-	result += vec3(0.52, 0.348, 0.161) * bell((ray.x - 0.313) * 6.7) * smoothstep(7.6, 11.7, z);
+	result += mix(vec3(0.54, 0.23, 0.082), vec3(0.047, 0.211, 0.307), tide) * shaft * (0.86 + 1.51 * forward);
+	result += mix(vec3(0.52, 0.348, 0.161), vec3(0.614, 0.339, 0.14), tide) * bell((ray.x - 0.313) * 6.7) *
+	          smoothstep(7.6, 11.7, z);
 	return result;
 }
 
@@ -147,7 +149,7 @@ vec3 sand_surface(vec3 origin, vec3 ray, vec3 sky, float t, float px, float z) {
 		col = footprints(col, p.xz, TRAVELER_FOOT, px * z);
 		float trail = segment(p.xz, TRAVELER_FOOT, vec2(1.19, 7.14));
 		col *= 1.0 - 0.32 * bell(trail * 12.0) * bell((p.z - 7.91) * 2.8);
-		col = pilgrim(col, origin, ray, TRAVELER_FOOT, 0.36, z, wind_time);
+		col = pilgrim(col, origin, ray, TRAVELER_FOOT, TRAVELER_SIZE, z, wind_time);
 	}
 	return col;
 }
@@ -195,10 +197,8 @@ void fragment() {
 	float aspect = render_size.x / render_size.y;
 	float px = PIXEL_COVERAGE * fwidth(UV.y);
 	float t = elapsed;
-	float framing = clamp(aspect, 1.35, 2.24);
-	vec2 view = (UV - 0.5) * vec2(framing, vertical_scale(aspect));
-	vec3 origin =
-	    vec3(-0.31 + pointer.x * 0.72 + 0.25 * sin(t * 0.21), 2.135 + pointer.y * 0.2, 0.59 + 0.5 * sin(t * 0.16));
+	vec2 view = (UV - 0.5) * framing_size(aspect);
+	vec3 origin = eye_position(pointer, t);
 	vec3 ray = vec3(view.x * LENS + 0.036, -0.104 - view.y * LENS, 1.0);
 	vec3 sky = vec3(0.0);
 	if (UV.y < 0.56) {
@@ -232,6 +232,10 @@ void fragment() {
 		float scatter = zenith * bell((u + 0.41) * 0.84) * smoothstep(6.7, 12.6, depth);
 		float rays = dust(vec2(u * 5.25 + t * 0.051, 3.64));
 		col += vec3(0.18, 0.123, 0.062) * scatter * (smoothstep(0.34, 0.77, rays) - 0.32);
+	}
+	if (phase > -2.0 && phase < 25.0 && UV.y < STARFALL_HEIGHT && depth > 5.9) {
+		vec3 sparks = textureLod(starfall, UV / vec2(1.0, STARFALL_HEIGHT), 0.0).rgb;
+		col += sparks * smoothstep(5.9, 7.4, depth);
 	}
 	col = blowing_sand(col, origin, ray, depth, px, wind_time);
 	col *= 1.0 - 0.56 * dot(UV - 0.5, UV - 0.5);

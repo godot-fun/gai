@@ -6,6 +6,8 @@ extends VisualEffect
 const DUNES_SHADER: Shader = preload("res://agent/views/visuals/sand_dunes/SandDunes.gdshader")
 const TERRAIN_SHADER: Shader = preload("res://agent/views/visuals/sand_dunes/Terrain.gdshader")
 const SUNLIGHT_SHADER: Shader = preload("res://agent/views/visuals/sand_dunes/Sunlight.gdshader")
+const SandWhale := preload("res://agent/views/visuals/sand_dunes/SandWhale.gd")
+const TIDE_SECONDS := 36.0
 const GUST_RESPONSE := 3.0
 const ACTIVITY_DECAY := 1.4
 const WIND_BOOST := 0.8
@@ -16,6 +18,7 @@ const START_TIME := 0.0
 const OVERLAY_OPACITY := 0.76
 const METEOR_SECONDS := 1.65
 
+var whale: SandWhale
 var canvas: ColorRect
 var shader_material: ShaderMaterial
 var pointer_target := Vector2.ZERO
@@ -52,6 +55,11 @@ func _ready() -> void:
 	light_material.set_shader_parameter("terrain", terrain.get_texture())
 	shader_material.set_shader_parameter("terrain", terrain.get_texture())
 	shader_material.set_shader_parameter("lighting", lighting.get_texture())
+	whale = SandWhale.new()
+	add_child(whale)
+	whale.setup_starfall(terrain.get_texture())
+	shader_material.set_shader_parameter("starfall", whale.stars.get_texture())
+	shader_material.set_shader_parameter("whale_map", whale.get_texture())
 	canvas.material = shader_material
 	add_child(canvas)
 	on_theme_changed()
@@ -85,6 +93,8 @@ func on_theme_changed() -> void:
 
 func on_resized() -> void:
 	update_shader_size()
+	if whale != null and whale.stars != null:
+		update_animation()
 	pass
 
 
@@ -132,7 +142,14 @@ func record_wind(before: float, after: float, previous: float) -> void:
 	pass
 
 
+## Wrap while the sky is clear. Only the migration repeats. Wind history,
+## orbit and camera motion continue through the quiet part of each cycle.
 func update_animation() -> void:
+	var phase := fposmod(elapsed + 4.0, TIDE_SECONDS) - 4.0
+	var tide := smoothstep(-1.0, 6.5, phase) * (1.0 - smoothstep(17.5, 25.5, phase))
+	whale.pose(phase, elapsed, pointer, maxf(size.x, 1.0) / maxf(size.y, 1.0))
+	shader_material.set_shader_parameter("phase", phase)
+	shader_material.set_shader_parameter("tide", tide)
 	shader_material.set_shader_parameter("pointer", pointer)
 	shader_material.set_shader_parameter("elapsed", elapsed)
 	var speed := 1.0 + WIND_BOOST * gust + 0.27 * 1.23 * cos(1.23 * elapsed) + 0.091 * 2.07 * cos(2.07 * elapsed)

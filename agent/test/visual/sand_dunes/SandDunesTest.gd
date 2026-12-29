@@ -144,13 +144,77 @@ func launch_history_test() -> void:
 	pass
 
 
-## Hold the view, sky and grain exposure fixed. Only the transport clock
-## advances, so the test detects both a frozen plume and full-frame flicker.
-func crest_transport_render_test() -> void:
+func tide_cycle_and_reset_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var effect := create_stage(tree)
+	var viewport := effect.get_parent() as SubViewport
+	for time: float in [10.0, 10.0 + SandDunes.TIDE_SECONDS]:
+		effect.elapsed = time
+		effect.update_animation()
+		assert(is_equal_approx(effect.shader_material.get_shader_parameter("phase"), 10.0))
+		assert(is_equal_approx(effect.shader_material.get_shader_parameter("tide"), 1.0))
+		assert(is_equal_approx(effect.whale.surface.get_shader_parameter("phase"), 10.0))
+		assert(is_equal_approx(effect.whale.dust.get_shader_parameter("elapsed"), time))
+		assert(effect.whale.grains.visible_instance_count == SandDunes.SandWhale.RAIN_COUNT)
+	effect.elapsed = 20.0
+	effect.pointer = Vector2(0.39, -0.14)
+	effect.update_animation()
+	assert(effect.whale.grains.visible_instance_count == SandDunes.SandWhale.GRAIN_COUNT)
+	assert(effect.whale.dust.get_shader_parameter("pointer") == effect.pointer)
+	assert(is_equal_approx(effect.whale.dust.get_shader_parameter("phase"), 20.0))
+	assert(is_equal_approx(effect.whale.dust.get_shader_parameter("aspect"), effect.size.aspect()))
+	effect.elapsed = 28.0
+	effect.update_animation()
+	assert(is_zero_approx(effect.shader_material.get_shader_parameter("tide")))
+	effect.on_agent_start(5)
+	assert(is_zero_approx(effect.whale.surface.get_shader_parameter("phase")))
+	assert(is_zero_approx(effect.whale.dust.get_shader_parameter("elapsed")))
+	assert(effect.whale.dust.get_shader_parameter("pointer") == Vector2.ZERO)
+	viewport.free()
+	pass
+
+
+## Verify the real render targets, including the handoff to the returning
+## grains and the phase wrap during the quiet part of the crossing.
+func migration_render_test() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
+	var effect := create_stage(tree)
+	var viewport := effect.get_parent() as SubViewport
+	await RenderingServer.frame_post_draw
+	var empty_sky := effect.whale.stars.get_texture().get_image()
+	var bounds: Array[Rect2i] = []
+	for time: float in [7.8, 12.2]:
+		effect.elapsed = time
+		effect.update_animation()
+		await RenderingServer.frame_post_draw
+		var rect := effect.whale.get_texture().get_image().get_used_rect()
+		assert(rect.size.x > effect.whale.size.x / 2.0)
+		assert(rect.position.y > 0 and rect.end.y < effect.whale.size.y)
+		bounds.append(rect)
+	assert(bounds.front() != bounds.back())
+	effect.elapsed = 19.97
+	effect.update_animation()
+	await RenderingServer.frame_post_draw
+	var shower := effect.whale.stars.get_texture().get_image()
+	assert(region_delta(empty_sky, shower, Rect2i(920, 336, 418, 230)) > 0.001)
+	var frames: Array[Image] = []
+	for time: float in [31.999, 32.001]:
+		effect.elapsed = time
+		effect.update_animation()
+		await RenderingServer.frame_post_draw
+		frames.append(viewport.get_texture().get_image())
+	assert(effect.whale.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	assert(effect.whale.stars.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	assert(region_delta(frames[0], frames[1], Rect2i(Vector2i.ZERO, viewport.size)) < 0.003)
+	viewport.free()
+	pass
+
+
+func create_stage(tree: SceneTree) -> SandDunes:
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(640, 360)
 	viewport.disable_3d = true
@@ -166,6 +230,18 @@ func crest_transport_render_test() -> void:
 	effect.set_visual_visible(true, false)
 	effect.set_process(false)
 	effect.shader_material.set_shader_parameter("light_theme", false)
+	return effect
+
+
+## Hold the view, sky and grain exposure fixed. Only the transport clock
+## advances, so the test detects both a frozen plume and full-frame flicker.
+func crest_transport_render_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var effect := create_stage(tree)
+	var viewport := effect.get_parent() as SubViewport
 	await RenderingServer.frame_post_draw
 	var frames: Array[Image] = []
 	for phase: float in [0.0, 1.0 / 60.0, 0.75]:

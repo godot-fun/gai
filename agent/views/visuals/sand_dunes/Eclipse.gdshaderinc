@@ -9,6 +9,36 @@ float clouds(vec2 q) {
 	return value;
 }
 
+// The long axis of the galaxy bends into the last daylight at the
+// horizon. Cold star clouds, dark dust lanes and pinpoints have separate
+// spatial scales so the sky retains depth as the sun dims.
+vec3 deep_sky(vec2 uv, float aspect, float px, float t) {
+	float y = uv.y;
+	vec3 color = mix(vec3(0.008, 0.026, 0.088), vec3(0.047, 0.236, 0.391), smoothstep(0.012, 0.341, y));
+	color += vec3(0.281, 0.137, 0.131) * smoothstep(0.26, 0.43, y);
+	if (y > 0.42) {
+		return color;
+	}
+	vec2 p = uv * vec2(aspect, 1.0);
+	vec2 band = vec2(p.x + 0.001 * t, y - 0.29 + 0.231 * sin(uv.x * 3.32 + 0.09));
+	float plasma = clouds(band * vec2(5.4, 9.3) + vec2(9.6, 1.27));
+	float lanes = clouds(band * vec2(12.0, 23.0) + vec2(plasma * 2.3 + 1.7, -3.1));
+	float r = band.y + 0.19 * (plasma - 0.5) + 0.037 * (lanes - 0.5);
+	float halo = bell(r * 7.2);
+	float mist = bell((r - 0.021) * 18.4) * (0.24 + 0.98 * lanes);
+	float dust_lane = bell((r + 0.007) * 47.0) * smoothstep(0.22, 0.79, plasma);
+	float stars = grains(p * vec2(69.0, 72.0) + 19.0, max(px * 49.0, 0.037), t * 0.071, 0.0);
+	stars += grains(p * 132.0 + 5.3, max(px * 65.0, 0.038), t * 0.17, 0.0) * 0.61;
+	float spark = grains(p * 23.0 + 14.41, max(px * 27.0, 0.026), t * 0.29, 0.0);
+	vec3 gas = mix(vec3(0.21, 0.26, 0.635), vec3(0.20, 0.713, 0.89), smoothstep(0.13, 0.91, plasma));
+	color += gas * (0.22 * halo + 0.89 * mist) * smoothstep(0.23, 0.89, lanes);
+	color += vec3(0.63, 0.396, 0.272) * mist * pow(plasma, 2.0);
+	color *= 1.0 - 0.51 * dust_lane;
+	color += vec3(0.85, 0.94, 1.0) * (1.35 * stars * (0.23 + 0.51 * halo + mist) + 2.2 * spark) *
+	         (1.0 - smoothstep(0.15, 0.385, y));
+	return color;
+}
+
 vec3 sunset(vec2 p, float aspect, float px, float t) {
 	vec2 s = (p - ECLIPSE_CENTER) * vec2(aspect, 1.0);
 	float radius = 0.119 * min(1.0, aspect);
@@ -24,6 +54,9 @@ vec3 sunset(vec2 p, float aspect, float px, float t) {
 	sky += vec3(0.092, 0.155, 0.20) * smoothstep(0.24, 0.80, nebula) * belt;
 	float star = grains(p * vec2(aspect, 1.0) * 48.0, max(px * 42.0, 0.029), t * 0.28, 0.0);
 	sky += (0.3 + 0.8 * star + belt) * star * (1.0 - smoothstep(0.08, 0.29, h));
+	if (tide > 0.001) {
+		sky = mix(sky, deep_sky(p, aspect, px, t), tide);
+	}
 	if (meteor < 1.0) {
 		vec2 head = mix(vec2(0.43, 0.012), vec2(0.11, 0.226), meteor);
 		vec2 offset = (p - head) * vec2(aspect, 1.0);
@@ -36,31 +69,51 @@ vec3 sunset(vec2 p, float aspect, float px, float t) {
 		sky += vec3(1.0, 0.795, 0.48) * life * (streak * bell(across / (px + 0.00055)) + spark);
 	}
 	float rim = r - radius;
-	float fringe = noise2(6.0 * s + vec2(0, t * 0.02));
-	float corona = dust(s / max(r, 0.0001) * 7.0 + t * 0.025);
-	// A single bead of sunlight peeks past the lower limb. Move it on
-	// the circle so the glint stays attached for every aspect ratio.
-	float angle = 0.817 + 0.068 * sin(0.28 * t);
+	vec2 radial = s / max(r, 0.0001);
+	float extent = max(0.0, rim) / radius;
+	float totality = smoothstep(4.9, 9.4, phase) * (1.0 - smoothstep(15.4, 20.2, phase));
+	float contact = bell((phase - RETURN_WAVE) * 1.39);
+	float bead = 1.0 - totality + 0.36 * contact;
+	float angle = 0.817 + 0.068 * sin(0.28 * t) + 0.64 * tide;
 	vec2 point = s - radius * vec2(cos(angle), sin(angle));
-	float flare = bell(length(point) / (0.32 * radius));
-	float radiance = exp(-abs(rim) * (12.0 + 16.0 * fringe)) * (0.36 + 0.66 * corona + 0.15 * gust);
-	sky += vec3(0.93, 0.39, 0.075) * (radiance + 0.62 * exp(-r * 3.6));
-	sky += vec3(0.95, 0.47, 0.195) * exp(-abs(rim) * 100.0);
+	float flare = bell(length(point) / (0.31 * radius)) * bead;
+	float edge = abs(rim);
+	float plume = 0.0;
+	float cells = 0.0;
+	if (extent < 2.65 && rim > -2.0 * px) {
+		// Advect the corona outwards. Angular strands widen with radius,
+		// then bend back into the sky at the end of each streamer.
+		vec2 v = rotate_plane(0.12 * extent + 0.022 * sin(t * 0.52)) * radial;
+		float wisp = dust(v * 6.0 + vec2(t * 0.04, 1.5));
+		cells = noise2(43.0 * v + 0.96 * wisp + t * 0.107);
+		float atoms = noise2(v * 97.0 + 0.93 * cells - 0.36 * t);
+		float field = 0.24 + 0.51 * wisp + 0.17 * cells + 0.08 * atoms;
+		float stream = pow(smoothstep(0.21, 0.78, field), 1.52);
+		plume = exp(-extent * (4.7 - 2.76 * stream)) * (0.17 + 0.71 * stream + 0.088 * gust);
+		plume *= 1.0 - smoothstep(1.65, 2.65, extent);
+		sky += mix(vec3(0.91, 0.39, 0.089), vec3(0.52, 0.49, 0.73), totality) * plume;
+		sky += vec3(0.97, 0.42, 0.125) * exp(-edge * 112.0) * (0.87 + 0.29 * cells);
+	}
+	sky += vec3(0.92, 0.397, 0.076) * mix(0.61, 0.21, tide) * exp(-r * 3.6);
 	vec3 disc = vec3(0.006, 0.013, 0.035) + vec3(0.41, 0.12, 0.028) * pow(clamp(h / 0.35, 0.0, 1.0), 4.0);
+	disc = mix(disc, vec3(0.007, 0.017, 0.061) + vec3(0.042, 0.046, 0.105) * smoothstep(0.16, 0.38, h), tide);
 	sky = mix(disc, sky, smoothstep(-px, px, rim));
-	float ring = abs(length(s - vec2(0.0012, 0.0012)) - radius);
-	sky += vec3(1.8, 1.23, 0.93) * exp(-ring / (px + 0.0012 + 0.002 * flare));
-	sky += vec3(1.25, 0.8, 0.44) * flare * exp(-abs(rim) * 36.0);
-	sky += vec3(1.0, 0.44, 0.12) * glow * smoothstep(0.20, 0.39, h);
+	float ring = exp(-edge / (px + radius * (0.009 + 0.014 * flare)));
+	sky += vec3(1.8, 1.145, 0.676) * ring;
+	sky += vec3(1.24, 0.74, 0.39) * flare * exp(-edge * 42.0);
+	sky += vec3(1.0, 0.44, 0.12) * glow * smoothstep(0.20, 0.39, h) * (1.0 - 0.57 * tide);
+
+	sky = migration(sky, p, aspect, px);
 	// Stretched, wind-sheared filaments crossing the limb.
 	vec2 q = vec2(p.x * 3.6 + t * 0.016, p.y * 16.0 + p.x * 3.0);
 	float f = clouds(q + 1.64 * dust(q * 0.5));
 	float veil = smoothstep(0.44, 0.78, f) * (0.26 + 0.74 * smoothstep(0.08, 0.32, h));
 	vec3 mist = mix(vec3(0.23, 0.24, 0.33), vec3(1.45, 0.64, 0.25), smoothstep(0.1, 0.37, h) + glow * 0.26);
-	sky = mix(sky, mist, veil * 0.78);
+	mist = mix(mist, vec3(0.073, 0.19, 0.32) + vec3(0.298, 0.235, 0.219) * glow, tide);
+	sky = mix(sky, mist, veil * (0.78 - 0.47 * tide));
 	float bloom = 0.33 * exp(-length(point) * 23.0) + 1.87 * exp(-length(point) * 112.0);
 	float beam = bell(point.x * 12.0) * bell(point.y / (0.0015 + px));
-	sky += vec3(1.44, 1.11, 0.84) * (bloom + 0.245 * beam) * (1.0 - 0.52 * veil);
+	sky += vec3(1.44, 1.11, 0.84) * (bloom + 0.245 * beam) * (1.0 - 0.52 * veil) * bead;
 	if (h < 0.176) {
 		return sky;
 	}
@@ -86,6 +139,10 @@ vec3 sunset(vec2 p, float aspect, float px, float t) {
 			float sheen = pow(smoothstep(0.27, 0.82, cuts), 2.0);
 			rock += vec3(0.151, 0.082, 0.047) * face * (sheen - 0.21) * (0.46 + 0.31 * k);
 		}
+		rock = mix(rock,
+		           vec3(0.026, 0.043, 0.11) + rock * vec3(0.215, 0.42, 0.75) +
+		               vec3(0.003, 0.05, 0.089) * (2.0 - k) + vec3(0.46, 0.124, 0.026) * glow,
+		           tide);
 		sky = mix(sky, rock, smoothstep(-px, px, h - ridge));
 	}
 	return sky;

@@ -19,13 +19,13 @@ vec3 bed_normal(vec3 p, vec3 n, vec3 ray, float depth, float px, float apron, fl
 	vec2 q = vec2(st.x + st.y * 0.37, st.y - st.x * 0.37);
 	float curl = noise2(q * vec2(2.4, 4.8));
 	float bed = noise2(st * 1.9 + 14.4);
-	float phase =
+	float bed_phase =
 	    dot(p, k) + 12.0 * bed + 5.5 * curl + 1.43 * noise2(q * 11.0) + 0.65 * noise2(q * vec2(30.4, 18.2));
 	float offset = dot(q, vec2(-16.2, 7.9)) + 13.0 * patchiness;
 	float blend = smoothstep(0.16, 0.85, noise2(q * 3.1 + 7.4));
 	// The steep lee side occupies less of each cycle. Filter each harmonic
 	// independently as the footprint lengthens at a grazing angle.
-	vec2 w = vec2(phase, phase + offset);
+	vec2 w = vec2(bed_phase, bed_phase + offset);
 	vec2 profile = sin(w) - 0.46 * cos(2.0 * w) * (1.0 - smoothstep(0.6, 1.6, width));
 	float amplitude = mix(0.14, 1.0, smoothstep(0.22, 0.69, patchiness));
 	float slope = mix(profile.x, profile.y, blend) * coverage * apron * amplitude;
@@ -143,6 +143,7 @@ vec3 sand_light(vec3 p, vec3 normal, vec2 illumination, float lip, vec3 ray, flo
 		float glint = smoothstep(0.76, 0.96, grain) * smoothstep(0.44, 0.85, facet);
 		col += vec3(1.22, 0.91, 0.54) * glint * amount * (0.088 + 0.912 * visibility) * (1.0 + 0.72 * specular);
 	}
+	col = star_sand(col, p, ridge, lip, width, t, bed, patchiness);
 	// Compress the hottest part of the shoulder without clipping the troughs.
 	vec3 excess = max(vec3(0.0), col - 0.74);
 	return min(col, vec3(0.74)) + 0.34 * (1.0 - exp(-excess / 0.34));
