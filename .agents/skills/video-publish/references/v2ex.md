@@ -26,7 +26,8 @@ concrete details over ad copy. For original writing aim for a self-contained pos
 materials support it. Use only shareable excerpts from the user's actual code. Close with a
 specific question for replies. Avoid 推广 unless the user asked for that node.
 
-Enter the title once. Paste the Markdown body once. Use 预览主题 and check headings, lists,
+Enter the title once. Paste the Markdown body once. If images are used, put one at the start
+and one at the end; do not insert images in the middle. Use 预览主题 and check headings, lists,
 code, links and paragraph breaks. Never publish local file paths. If the account cannot post
 in the selected node, keep the draft and report the site message. Do not switch nodes to bypass
 the restriction.

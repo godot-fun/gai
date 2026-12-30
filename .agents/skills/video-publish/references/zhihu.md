@@ -4,7 +4,7 @@
 
 Write and preview Zhihu articles in Chinese Markdown by default. Keep the title separate.
 Use `##` and `###` for sections, lists for steps, fenced code blocks with a language tag for
-code, and descriptive Markdown links. In local drafts use relative paths for illustrations.
+code, and descriptive Markdown links. In local drafts use relative paths for the start and end illustrations.
 
 ## Include the Bilibili video by default
 
@@ -27,17 +27,18 @@ Bilibili upload from an article request.
 
 ## Write and publish
 
-Follow the [article illustration rules](../SKILL.md#article-illustrations). Choose a lead cover
-and place other relevant project images next to the examples or results they illustrate.
+Follow the [article illustration rules](../SKILL.md#article-illustrations). Put one image at the
+start of the body and one at the end. Do not insert images in the middle of the article.
 
 Use https://zhuanlan.zhihu.com/write or 写文章 on https://www.zhihu.com/. Confirm the author and intended column. Create an article, not a question or answer.
 
 For new writing, aim for 1500–3500 Chinese characters when supported by the material. Open with a specific question or result. Explain context, approach, concrete examples, tradeoffs and takeaways under descriptive headings. Use only shareable excerpts from the user's actual code. Avoid padding thin sources.
 
 Enter the title once. Use Markdown import or Markdown mode if available. If the editor shows
-literal markup, apply formatting with editor controls. In the rich editor, paste local images
-in place of file references with Ctrl+V. Before 发布, verify rendered headings, lists, code indentation, links,
-images and paragraph breaks in preview. Never publish raw local paths.
+literal markup, apply formatting with editor controls. In the rich editor, paste the start and
+end images with Ctrl+V. Before 发布, verify rendered headings, lists, code indentation, links,
+images and paragraph breaks in preview. Confirm no image sits in the middle of the article.
+Never publish raw local paths.
 
 ## 发布设置 → 投稿至问题
 

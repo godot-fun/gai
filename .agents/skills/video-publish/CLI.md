@@ -39,8 +39,8 @@ Invoke with natural language in GAI. The skill calls the `browser` tool with an 
 | 先给我看 V2EX 帖子草稿 | Return a separate title, 分享创造 node and Chinese Markdown body in chat. No browser actions |
 | 把 x.md 原文发到 X | Text only. Check length before posting |
 | 把这个视频分享到 X，没有提供链接 | Ask for the YouTube link if unavailable. Do not upload media |
-| 用 notes.md 写知乎文章，先给我看 | Return the title and Chinese Markdown body with relative image paths and the matching Bilibili link when available. No upload |
-| 用这个项目写知乎和头条图文，先给我看 | Select a lead cover and distinct images from the project's existing covers. Show filenames beside relevant sections without uploading |
+| 用 notes.md 写知乎文章，先给我看 | Return the title and Chinese Markdown body with start and end image paths and the matching Bilibili link when available. No upload |
+| 用这个项目写知乎和头条图文，先给我看 | Select start and end images from the project's existing covers. Show those two filenames without uploading |
 | 先给我看 Reddit 帖子草稿 | Return a separate title and English Markdown body in chat. No browser actions |
 | 把 post.md 发到 Reddit 的 r/example | Use Markdown mode when available. Check formatting, community rules and flair before submission |
 | 只继续上次没发成功的 YouTube | Check existing uploads first, skip any matching submission |
@@ -181,7 +181,7 @@ the clipboard with image data. Skip on local previews.
 & { $ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $picture = [System.Drawing.Bitmap]::new('D:\video\cover-A.png'); try { [System.Windows.Forms.Clipboard]::SetImage($picture) } finally { $picture.Dispose() } }
 ```
 
-Only after a successful copy, place the caret in the article body where the image belongs.
+Only after a successful copy, place the caret at the start or end of the article body.
 
 ```json
 {"actions":[{"action":"press","key":"Control+v"},{"action":"elements"}]}

@@ -19,9 +19,10 @@ Keep 同步发布 off. Never prepare, compress or upload a video to Toutiao.
      once. Pick 2–3 distinct, relevant portrait covers from the project's original images, strongest first.
      Use fewer if needed. Do not mix in landscape stills unless the user asked. If none are suitable, keep the draft and report the missing images.
      Paste the images or use 图片 if needed. Verify order and avoid duplicate attachments.
-   - **图文 / 文章** (`--edition article`, explicit only): enter the title separately, [reuse relevant project
-     covers](../SKILL.md#article-illustrations) in the body and place the Douyin link near
-     the demonstration or conclusion. Hold this draft if no suitable image is available.
+   - **图文 / 文章** (`--edition article`, explicit only): enter the title separately, put one
+     [project cover](../SKILL.md#article-illustrations) at the start of the body and one at the
+     end, and place the Douyin link near the demonstration or conclusion. Do not insert images
+     in the middle. Hold this draft if no suitable image is available.
 4. For each format check the copy, pictures, declarations, audience and link in preview.
    If the editor blocks or strips the link, hold that draft before begin. Otherwise run begin
    for this edition immediately before authorized submission and submit once if allowed.

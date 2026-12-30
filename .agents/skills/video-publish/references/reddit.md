@@ -9,8 +9,8 @@ Open https://www.reddit.com/ and visit the intended subreddit. If unspecified, s
 
 Choose Create Post → Text in that community. For original writing aim for 600–1500 English words when appropriate to the source and rules. Use a specific title, explain what happened, share useful details or real code, and close with a focused discussion question. Avoid ad copy and invented first-person experiences.
 
-If both the community and Text editor allow inline images, [reuse relevant project covers](../SKILL.md#article-illustrations)
-that explain the examples and suit the English audience. Otherwise keep the text post without images.
+If both the community and Text editor allow images, [reuse relevant project covers](../SKILL.md#article-illustrations)
+at the start and end of the post only. Do not insert images in the middle. Otherwise keep the text post without images.
 
 Enter the title once. Paste the body in Markdown mode when available. Otherwise apply the
 equivalent formatting in the rich editor. Before posting, check the rendered text, links,
