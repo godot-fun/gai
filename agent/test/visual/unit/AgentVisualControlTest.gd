@@ -6,15 +6,19 @@ const AGENT := preload("res://agent/Agent.tscn")
 ## Mount the real UI without starting services or opening saved sessions.
 class TestAgent extends Agent:
 	func _ready() -> void:
+		apply_theme()
 		agent_session_sidebar.setup()
 		agent_chat_input.setup(input_bar, input_wrap, input_inner, input_field, send_button)
+		pass
+
+	func apply_main_window_chrome() -> void:
 		pass
 
 	func _exit_tree() -> void:
 		pass
 
 
-func run_effect_hides_decorations_until_last_session_stops_test() -> void:
+func mount_agent() -> Agent:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	var stage := SubViewport.new()
@@ -23,6 +27,50 @@ func run_effect_hides_decorations_until_last_session_stops_test() -> void:
 	var app: Agent = AGENT.instantiate()
 	app.set_script(TestAgent)
 	stage.add_child(app)
+	# Let apply_theme's deferred window update finish before teardown.
+	await tree.process_frame
+	return app
+
+
+func switching_from_go_board_to_jarvis_restores_overlay_test() -> void:
+	var app := await mount_agent()
+	var visuals: VisualControl = app.get_node("VisualOverlay/VisualControl")
+	var canvas := visuals.get_canvas_layer_node()
+	var background: ColorRect = visuals.get_node("BaseLayer/Background")
+	var previous := AgentSetting.get_visual_type()
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.GO_BOARD)
+	visuals.on_agent_start(-1)
+	var board := visuals.current_effect as GoBoard
+	assert(board != null and board.visible)
+	assert(background.get_canvas_layer_node().layer < canvas.layer and canvas.layer < 0)
+	assert(background.color == Colors.app_background and background.size == app.size)
+	assert(background.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(app.chat_area_panel.get_theme_stylebox("panel") is StyleBoxEmpty)
+	assert(board.find_children("*", "BackBufferCopy", true, false).is_empty())
+	assert(board.get_global_rect() == app.get_global_rect())
+	var chat_rect := app.chat_area_panel.get_global_rect()
+	app.body_split.split_offset = roundi(app.agent_session_sidebar.size.x) + 80
+	await app.get_tree().process_frame
+	await app.get_tree().process_frame
+	assert(app.chat_area_panel.get_global_rect() != chat_rect)
+	assert(board.get_global_rect() == app.get_global_rect())
+
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.JARVIS)
+	visuals.on_session_stop(-1, "Stop.")
+	board.fade_tween.custom_step(board.fade_out_seconds() + 0.1)
+	visuals.on_agent_start(-2)
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, previous)
+	assert(visuals.current_effect is JarvisControl)
+	assert(visuals.get_node("BaseLayer/Background") == background)
+	assert(background.get_canvas_layer_node().layer == VisualLayer.BASE)
+	assert(visuals.current_effect.get_canvas_layer_node() == canvas and canvas.layer > 0)
+	assert(visuals.current_effect.get_rect() == Rect2(Vector2.ZERO, app.size))
+	app.get_viewport().free()
+	pass
+
+
+func run_effect_hides_decorations_until_last_session_stops_test() -> void:
+	var app := await mount_agent()
 	var toolbar := app.agent_toolbar
 	var sidebar := app.agent_session_sidebar
 	var visuals: VisualControl = app.get_node("VisualOverlay/VisualControl")
@@ -54,5 +102,5 @@ func run_effect_hides_decorations_until_last_session_stops_test() -> void:
 	assert(sidebar.pinned_section.rule.visible and sidebar.chats_section.rule.visible)
 	assert(sidebar.new_session_button.sky.get_shader_parameter("decorated"))
 	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, previous)
-	stage.free()
+	app.get_viewport().free()
 	pass

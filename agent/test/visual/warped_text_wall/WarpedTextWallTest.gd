@@ -89,8 +89,7 @@ static func answer_text_builds_dynamic_unicode_atlas_test() -> void:
 func prompt_survives_reasoning_and_tools_until_answer_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
-	var host := VisualControl.new()
-	tree.root.add_child(host)
+	var host := SimulateAgent.mount_visual_control(tree.root)
 	host.size = Vector2(960, 540)
 	var session := AgentSessionStore.create_session()
 	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_USER, ChatEntry.TITLE_USER, "旧问题"))
@@ -128,7 +127,7 @@ func prompt_survives_reasoning_and_tools_until_answer_test() -> void:
 	assert(wall.displayed_lines == WarpedTextWall.wrapped_lines("星光", WarpedTextWall.COLUMN_CELLS, wall.displayed_lines.size()))
 	RuntimeManager.remove_runtime(session.id)
 	AgentSessionStore.sessions.remove(session.id)
-	host.free()
+	host.get_canvas_layer_node().free()
 	pass
 
 
@@ -137,8 +136,7 @@ func prompt_survives_reasoning_and_tools_until_answer_test() -> void:
 func instant_reply_and_queued_restart_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
-	var host := VisualControl.new()
-	tree.root.add_child(host)
+	var host := SimulateAgent.mount_visual_control(tree.root)
 	host.size = Vector2(640, 360)
 	var wall := WarpedTextWall.new()
 	host.add_child(wall)
@@ -162,7 +160,7 @@ func instant_reply_and_queued_restart_test() -> void:
 	host.on_session_stop(session.id, "Stop.")
 	assert(wall.fade_tween != null)
 	AgentSessionStore.sessions.remove(session.id)
-	host.free()
+	host.get_canvas_layer_node().free()
 	pass
 
 

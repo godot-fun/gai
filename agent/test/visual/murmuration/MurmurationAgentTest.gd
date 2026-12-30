@@ -6,7 +6,7 @@ const FIRST := -47231
 const SECOND := -47232
 
 var stage := SubViewport.new()
-var bridge := VisualControl.new()
+var bridge: VisualControl
 var events := AgentEvents.events
 
 
@@ -16,7 +16,7 @@ func _ready() -> void:
 	stage.transparent_bg = true
 	stage.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(stage)
-	stage.add_child(bridge)
+	bridge = SimulateAgent.mount_visual_control(stage)
 	bridge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var previous := AgentSetting.get_visual_type()
 	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.MURMURATION)

@@ -27,7 +27,7 @@ float shadow_mask(vec2 p) {
 	return (1.0-smoothstep(-0.04,0.076,d))*0.53 + (1.0-smoothstep(-0.012,0.030,d))*0.47;
 }
 
-// Filter just the table's luminous details, keeping the chat behind it sharp.
+// Filter only the table's luminous details.
 void fragment() {
 	vec4 base = texture(TEXTURE,UV);
 	vec3 radiance = vec3(0.0);

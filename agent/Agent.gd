@@ -87,11 +87,9 @@ func apply_theme() -> void:
 	app_theme.default_font = Fonts.regular()
 	app_theme.default_font_size = Typography.body_medium
 	theme = app_theme
+	chat_area_panel.add_theme_stylebox_override("panel", StyleBoxCache.empty)
 	LogoHelper.apply_window_icon()
 
-	chat_area_panel.add_theme_stylebox_override("panel", StyleBoxHelper.create_style_box_flat(Colors.app_background))
-	chat_area_panel.queue_redraw()
-	add_theme_stylebox_override("panel", StyleBoxHelper.create_style_box_flat(Colors.app_background))
 	if OSUtils.is_windows():
 		NativeOS.apply_title_bar_dark_mode(DisplayServer.MAIN_WINDOW_ID, ThemeColor.is_dark_theme())
 		gdf.callable_deferred(apply_main_window_chrome)

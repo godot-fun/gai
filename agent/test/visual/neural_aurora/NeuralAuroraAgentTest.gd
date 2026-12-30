@@ -6,12 +6,12 @@ const FIRST := -53721
 const SECOND := -53722
 const EDGE_SECONDS := 0.00000001
 
-var bridge := VisualControl.new()
+var bridge: VisualControl
 var events := AgentEvents.events
 
 
 func _ready() -> void:
-	add_child(bridge)
+	bridge = SimulateAgent.mount_visual_control(self)
 	bridge.size = Vector2(960, 540)
 	var previous := AgentSetting.get_visual_type()
 	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.NEURAL_AURORA)

@@ -33,6 +33,16 @@ var active_session_ids: Array[int] = []
 var tool_serial: int = 0
 
 
+## Mirror the application's dedicated canvas in standalone visual tests.
+static func mount_visual_control(parent: Node) -> VisualControl:
+	var canvas := CanvasLayer.new()
+	canvas.layer = VisualLayer.OVERLAY
+	parent.add_child(canvas)
+	var control := VisualControl.new()
+	canvas.add_child(control)
+	return control
+
+
 func seed_user_prompt(session_id: int, large: bool) -> void:
 	var prompt := user_prompt(large)
 	var session := AgentSessionStore.load_session(session_id)

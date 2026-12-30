@@ -155,8 +155,6 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 	},
 ]
 
-@onready var background: ColorRect = $Background
-@onready var visual_control: VisualControl = $VisualOverlay/VisualControl
 @onready var title_label: Label = $UiLayer/Toolbar/Title
 @onready var language_button: Button = $UiLayer/Scroll/Ui/Run/Controls/Language
 @onready var hint_label: Label = $UiLayer/Scroll/Ui/Intro/Hint
@@ -287,7 +285,6 @@ func selected_turn_count() -> int:
 
 
 func apply_theme() -> void:
-	background.color = Colors.app_background
 	title_label.add_theme_font_override("font", Fonts.semibold())
 	title_label.add_theme_font_size_override("font_size", Typography.title_large)
 	title_label.add_theme_color_override("font_color", Colors.primary_text)

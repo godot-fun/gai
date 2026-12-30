@@ -114,6 +114,7 @@ var finishing := false
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(VisualBackground.new())
 	AgentEvents.events.agent_start.connect(on_agent_start)
 	AgentEvents.events.session_stop.connect(on_session_stop)
 	AgentEvents.events.session_queue_changed.connect(on_session_queue_changed)
@@ -321,7 +322,7 @@ func prepare_effect() -> VisualEffect:
 		return null
 	current_effect = effect
 	add_child(effect)
-	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.setup_layout()
 	return current_effect
 
 

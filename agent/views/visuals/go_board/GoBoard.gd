@@ -10,7 +10,6 @@ enum Stone { BLACK, WHITE }
 const BOARD_SIZE := 19
 const Cliffs := preload("res://agent/views/visuals/go_board/Cliffs.gd")
 const River := preload("res://agent/views/visuals/go_board/River.gd")
-const READING := preload("res://agent/views/visuals/go_board/Reading.gdshader")
 const LANDSCAPE := preload("res://agent/views/visuals/go_board/Shanshui.gdshader")
 const Goban := preload("res://agent/views/visuals/go_board/Goban.gd")
 const PITCH := 1.0 / 20.5
@@ -118,7 +117,6 @@ var river: River
 var landscape_room: float
 var portrait: float
 var scenery := ShaderMaterial.new()
-var reading_material := ShaderMaterial.new()
 var move_age := 1.0
 var impact := Vector3.ZERO
 var echo := Vector3.ZERO
@@ -128,21 +126,27 @@ var rng := RandomNumberGenerator.new()
 var starfield: GoBoardStarfield
 
 
+func canvas_layer() -> int:
+	return VisualLayer.BACKGROUND
+
+
 func _ready() -> void:
 	super._ready()
 	clip_contents = true
-	var desktop := BackBufferCopy.new()
-	desktop.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
-	desktop.show_behind_parent = true
-	add_child(desktop)
 	starfield = GoBoardStarfield.new()
 	starfield.name = "Starfield"
 	add_child(starfield)
 	relief = Cliffs.new()
 	add_child(relief)
 	visibility_changed.connect(sync_landscape_resolution)
+	scenery.shader = LANDSCAPE
 	scenery.set_shader_parameter("relief", relief.get_texture())
-	landscape = make_layer("Landscape", scenery, LANDSCAPE)
+	landscape = ColorRect.new()
+	landscape.name = "Landscape"
+	landscape.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	landscape.show_behind_parent = true
+	landscape.material = scenery
+	add_child(landscape)
 	river = River.new()
 	river.name = "River"
 	river.show_behind_parent = true
@@ -150,30 +154,15 @@ func _ready() -> void:
 	table = Goban.new()
 	add_child(table)
 	table.setup(BOARD_SIZE, PITCH)
-	var reading := make_layer("Reading", reading_material, READING)
-	reading.show_behind_parent = false
-	reading.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	sync_palette()
 	on_resized()
 	pass
-
-
-func make_layer(layer_name: String, paint: ShaderMaterial, shader: Shader) -> ColorRect:
-	var layer := ColorRect.new()
-	layer.name = layer_name
-	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.show_behind_parent = true
-	paint.shader = shader
-	layer.material = paint
-	add_child(layer)
-	return layer
 
 
 func on_resized() -> void:
 	if table == null or size.x <= 0.0 or size.y <= 0.0:
 		return
 	var rect := board_rect()
-	reading_material.set_shader_parameter("hud", Vector2(hud_center(rect).y / size.y, hud_font_size(rect) / size.y))
 	table.resize_stage(rect.size.x)
 	sync_landscape_resolution()
 	update_camera(0.0)

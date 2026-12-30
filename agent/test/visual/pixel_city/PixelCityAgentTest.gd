@@ -6,7 +6,7 @@ const FIRST := -83041
 const SECOND := -83042
 const CALL := "shared"
 
-var bridge := VisualControl.new()
+var bridge: VisualControl
 var events := AgentEvents.events
 
 
@@ -20,7 +20,7 @@ func _ready() -> void:
 	ink.position = Vector2(110, 100)
 	ink.size = Vector2(20, 20)
 	add_child(ink)
-	add_child(bridge)
+	bridge = SimulateAgent.mount_visual_control(self)
 	bridge.size = background.size
 	var previous := AgentSetting.get_visual_type()
 	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.PIXEL_CITY)

@@ -12,12 +12,22 @@ extends Control
 ## Switching chats must leave the animation running. Size the effect from its own rect and
 ## keep its layout and clipping stable when the chat input grows or shrinks.
 ##
-## Effects paint on a [CanvasLayer] above the chat. Most effects stay sparse overlays: draw
-## shapes, glyphs, and glows, but never an accidental full-surface translucent wash. Purpose-built
-## post-processing effects may cover the rect when their shader preserves and transforms the screen.
-## Neon/ink canvas colors live on [VisualColor], not [ThemeColor].
+## Keep overlays sparse unless the shader intentionally transforms the screen.
+## Background effects draw before the chat and can fill their entire rect.
+## Neon and ink colors live on [VisualColor].
 
 var fade_tween: Tween
+
+
+## Return [constant VisualLayer.BACKGROUND] to draw below the UI, above the theme color.
+func canvas_layer() -> int:
+	return VisualLayer.OVERLAY
+
+
+func setup_layout() -> void:
+	get_canvas_layer_node().layer = canvas_layer()
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pass
 
 
 func _ready() -> void:
