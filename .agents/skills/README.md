@@ -19,7 +19,7 @@ Batch asset tools — run from repo root; use each skill's bundled script when i
 
 | Skill | Purpose |
 |-------|---------|
-| [ai-text-to-music](ai-text-to-music/SKILL.md) | Style tags + lyrics → complete vocal song (YuE2 via yue2.cpp server; 48 kHz WAV + ABC score) |
+| [ai-text-to-music](ai-text-to-music/SKILL.md) | Style tags + lyrics → complete vocal song (YuE2 via yue2.cpp server; 48 kHz MP3 at 320 kbps or WAV + ABC score) |
 | [ai-text-to-speech](ai-text-to-speech/SKILL.md) | Text → speech with voice clone (IndexTTS2; single-line / trial) |
 | [ai-music-to-srt](ai-music-to-srt/SKILL.md) | Song / audio → timed SRT lyrics or subtitles with SenseVoice Small + FSMN-VAD; prefers Vulkan GPU and falls back to CPU; `--lyrics` aligns a canonical lyric file line by line |
 

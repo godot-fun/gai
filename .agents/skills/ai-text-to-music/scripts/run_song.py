@@ -28,6 +28,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from email.parser import BytesHeaderParser
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -43,7 +44,12 @@ DEFAULT_PORT = 18099
 DEFAULT_SEED = -1
 DEFAULT_STEPS = 32
 DEFAULT_COT = "full"
-DEFAULT_OUTPUT_FORMAT = "wav24"
+DEFAULT_OUTPUT_FORMAT = "mp3"
+DEFAULT_MP3_BITRATE = 320
+OUTPUT_FORMATS = ("mp3", "wav16", "wav24", "wav32")
+# MPEG-1 Layer III bitrate index and sample-rate bits for YuE2's 48 kHz output.
+MP3_HEADERS = {0x94: 128, 0xB4: 192, 0xD4: 256, 0xE4: 320}
+MP3_BITRATES = tuple(MP3_HEADERS.values())
 DEFAULT_VARIATIONS = 1
 MAX_VARIATIONS = 9
 DEFAULT_COUNT = 1
@@ -73,6 +79,7 @@ def build_request(
     steps: int = DEFAULT_STEPS,
     cot: str = DEFAULT_COT,
     output_format: str = DEFAULT_OUTPUT_FORMAT,
+    mp3_bitrate: int | None = None,
 ) -> dict:
     """Build the Yue2Request payload sent to POST /synth."""
     style_value = style.strip()
@@ -83,7 +90,14 @@ def build_request(
         raise ValueError("lyrics must not be empty")
     if not isinstance(variations, int) or not 1 <= variations <= MAX_VARIATIONS:
         raise ValueError(f"variations must be an integer in 1..{MAX_VARIATIONS}")
-    return {
+    if output_format not in OUTPUT_FORMATS:
+        raise ValueError(f"Unsupported audio format: {output_format}")
+    if mp3_bitrate is not None:
+        if output_format != "mp3":
+            raise ValueError("--mp3-bitrate requires --output-format mp3")
+        if mp3_bitrate not in MP3_BITRATES:
+            raise ValueError(f"Unsupported MP3 bitrate: {mp3_bitrate}")
+    request = {
         "style": style_value,
         "lyrics": lyrics_value,
         "cot": cot,
@@ -94,6 +108,9 @@ def build_request(
         "steps": steps,
         "output_format": output_format,
     }
+    if output_format == "mp3":
+        request["mp3_bitrate"] = mp3_bitrate or DEFAULT_MP3_BITRATE
+    return request
 
 
 def read_lyrics_file(path: Path) -> str:
@@ -134,9 +151,9 @@ def resolve_out_dir(output: str, input_root: Path) -> Path:
 
 def check_output_available(out_dir: Path) -> None:
     """Refuse to overwrite an earlier take in the same directory."""
-    if out_dir.exists() and any(out_dir.glob("track*.wav")):
+    if out_dir.exists() and any(path.suffix.lower() in {".wav", ".mp3"} for path in out_dir.glob("track*")):
         raise FileExistsError(
-            f"Output already holds track*.wav: {out_dir}. Pass -o <new dir> to keep the earlier take."
+            f"Output already holds MP3 or WAV tracks: {out_dir}. Pass -o <new dir> to keep the earlier take."
         )
 
 
@@ -147,6 +164,8 @@ def plan_requests(
     *,
     seed: int = DEFAULT_SEED,
     count: int = DEFAULT_COUNT,
+    output_format: str = DEFAULT_OUTPUT_FORMAT,
+    mp3_bitrate: int | None = None,
 ) -> list[dict]:
     """Build one request per song.
 
@@ -155,9 +174,9 @@ def plan_requests(
     """
     if count < 1:
         raise ValueError("count must be a positive integer")
-    if seed < 0:
-        return [build_request(style, lyrics, variations, seed=-1) for _ in range(count)]
-    return [build_request(style, lyrics, variations, seed=seed + index) for index in range(count)]
+    template = build_request(style, lyrics, variations, output_format=output_format, mp3_bitrate=mp3_bitrate)
+    seeds = range(seed, seed + count) if seed >= 0 else [-1] * count
+    return [dict(template, seed=value, lm_seed=value) for value in seeds]
 
 
 def server_url(port: int, path: str) -> str:
@@ -199,18 +218,15 @@ def is_server_up(port: int) -> bool:
     """Return True when GET /health answers ok."""
     try:
         _, body = http_request(server_url(port, "/health"), timeout=5.0)
-    except (OSError, RuntimeError, urllib.error.URLError):
-        return False
-    try:
-        return json.loads(body.decode("utf-8")).get("status") == "ok"
-    except (ValueError, AttributeError):
+        return json.loads(body).get("status") == "ok"
+    except (OSError, RuntimeError, ValueError, AttributeError):
         return False
 
 
 def get_props(port: int) -> dict:
     """Read GET /props."""
     _, body = http_request(server_url(port, "/props"), timeout=30.0)
-    return json.loads(body.decode("utf-8"))
+    return json.loads(body)
 
 
 def runtime_dir() -> Path:
@@ -321,7 +337,7 @@ def stop_server(port: int) -> int:
 def submit_job(port: int, request: dict) -> str:
     """POST /synth and return the job id."""
     _, body = http_request(server_url(port, "/synth"), payload=request, timeout=60.0)
-    data = json.loads(body.decode("utf-8"))
+    data = json.loads(body)
     job_id = data.get("id")
     if not job_id:
         raise RuntimeError(f"Server returned no job id: {body[:200]!r}")
@@ -334,7 +350,7 @@ def wait_job(port: int, job_id: str, timeout: float = RESULT_TIMEOUT_S, poll: fl
     last_report = 0.0
     while True:
         _, body = http_request(server_url(port, f"/job?id={urllib.parse.quote(job_id)}"), timeout=30.0)
-        info = json.loads(body.decode("utf-8"))
+        info = json.loads(body)
         status = info.get("status")
         if status == "done":
             return time.monotonic() - started
@@ -356,33 +372,21 @@ def fetch_result(port: int, job_id: str) -> tuple[str, bytes]:
 
 def boundary_from_content_type(content_type: str) -> str:
     """Extract the multipart boundary from a Content-Type header."""
-    for item in content_type.split(";"):
-        name, _, value = item.strip().partition("=")
-        if name.strip().lower() == "boundary" and value:
-            return value.strip().strip('"')
-    return MULTIPART_BOUNDARY_FALLBACK
+    headers = BytesHeaderParser().parsebytes(f"Content-Type: {content_type}".encode("ascii"))
+    return headers.get_boundary() or MULTIPART_BOUNDARY_FALLBACK
 
 
 def parse_multipart(data: bytes, boundary: str) -> list[tuple[str, bytes]]:
-    """Split a multipart body into (content_type, payload) parts."""
-    delimiter = b"--" + boundary.encode("ascii")
-    parts: list[tuple[str, bytes]] = []
-    for chunk in data.split(delimiter)[1:]:
+    """Parse headers only, keeping binary audio and latent data untouched."""
+    parts = []
+    parser = BytesHeaderParser()
+    for chunk in data.split(b"--" + boundary.encode("ascii"))[1:]:
         if chunk.startswith(b"--"):
             break
-        if chunk.startswith(b"\r\n"):
-            chunk = chunk[2:]
-        header_blob, separator, body = chunk.partition(b"\r\n\r\n")
-        if not separator:
-            continue
-        if body.endswith(b"\r\n"):
-            body = body[:-2]
-        content_type = "application/octet-stream"
-        for line in header_blob.split(b"\r\n"):
-            name, _, value = line.partition(b":")
-            if name.strip().lower() == b"content-type":
-                content_type = value.strip().decode("ascii", "replace")
-        parts.append((content_type, body))
+        headers, separator, body = chunk.removeprefix(b"\r\n").partition(b"\r\n\r\n")
+        if separator:
+            mime = parser.parsebytes(headers).get_content_type()
+            parts.append((mime, body.removesuffix(b"\r\n")))
     return parts
 
 
@@ -405,11 +409,42 @@ def wav_duration_seconds(data: bytes) -> float | None:
 
 def sha256_file(path: Path) -> str:
     """Return the hex sha256 of a file."""
-    digest = hashlib.sha256()
     with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def inspect_audio(data: bytes) -> dict:
+    """Inspect YuE2 PCM WAV or 48 kHz MPEG-1 Layer III frames without an external decoder."""
+    info = {"audio_bytes": len(data)}
+    if data.startswith(b"RIFF"):
+        duration = wav_duration_seconds(data)
+        if not duration:
+            raise ValueError("Invalid WAV payload")
+        return dict(info, audio_format="wav", audio_seconds=round(duration, 3))
+
+    offset = 0
+    if data.startswith(b"ID3") and len(data) >= 10:
+        # ID3v2 stores its length as four seven-bit bytes.
+        for byte in data[6:10]:
+            offset = (offset << 7) | byte
+        offset += 10
+    # YuE2 emits constant-rate 48 kHz frames (1152 samples = 24 ms).
+    end = -128 if data[-128:-125] == b"TAG" else None
+    audio = memoryview(data)[offset:end]
+    if len(audio) < 4:
+        raise ValueError("Missing MP3 frames")
+    header = audio[2] & 0xFE
+    kbps = MP3_HEADERS.get(header)
+    if not kbps:
+        raise ValueError("Unsupported MP3 bitrate or sample rate")
+    frame_bytes = kbps * 3  # 24 ms at 1 kbps = 3 bytes
+    frames, remainder = divmod(len(audio), frame_bytes)
+    if remainder:
+        raise ValueError("Truncated MP3 frame")
+    for pos in range(0, len(audio), frame_bytes):
+        if audio[pos] != 0xFF or audio[pos + 1] & 0xFE != 0xFA or audio[pos + 2] & 0xFE != header:
+            raise ValueError("Expected constant-rate 48 kHz MPEG-1 Layer III audio")
+    return dict(info, audio_format="mp3", audio_seconds=frames * 24 / 1000, bitrate_kbps=kbps)
 
 
 def save_result(out_dir: Path, content_type: str, body: bytes, first_track: int) -> list[dict]:
@@ -419,19 +454,15 @@ def save_result(out_dir: Path, content_type: str, body: bytes, first_track: int)
     if not parts:
         raise RuntimeError("Result payload holds no multipart parts")
     tracks: list[dict] = []
-    current: dict | None = None
-    for part_type, part in parts:
-        base = part_type.split(";")[0].strip().lower()
-        if base == "application/json" and current is not None and "audio" in current:
-            tracks.append(current)
-            current = None
-        if current is None:
-            current = {}
-        stem = f"track{first_track + len(tracks):02d}"
+    for base, part in parts:
+        if base == "application/json" or not tracks:
+            tracks.append({})
+        current = tracks[-1]
+        stem = f"track{first_track + len(tracks) - 1:02d}"
         if base == "application/json":
             replay_name = f"{stem}.replay.json"
             (out_dir / replay_name).write_bytes(part)
-            payload = json.loads(part.decode("utf-8"))
+            payload = json.loads(part)
             current["replay"] = replay_name
             current["lm_seed"] = payload.get("lm_seed")
             current["seed"] = payload.get("seed")
@@ -442,20 +473,15 @@ def save_result(out_dir: Path, content_type: str, body: bytes, first_track: int)
                 (out_dir / score_name).write_text(abc, encoding="utf-8")
                 current["score"] = score_name
         elif base.startswith("audio/"):
-            extension = ".wav" if "wav" in base else ".mp3"
-            name = f"{stem}{extension}"
-            (out_dir / name).write_bytes(part)
+            current.update(inspect_audio(part))
+            name = f"{stem}.{current['audio_format']}"
+            with (out_dir / name).open("xb") as audio:
+                audio.write(part)
             current["audio"] = name
-            if extension == ".wav":
-                duration = wav_duration_seconds(part)
-                if duration is not None:
-                    current["audio_seconds"] = round(duration, 3)
         else:
             name = f"{stem}.latent.f32"
             (out_dir / name).write_bytes(part)
             current["latents"] = name
-    if current is not None:
-        tracks.append(current)
     return tracks
 
 
@@ -467,11 +493,18 @@ def generate_song(port: int, request: dict, out_dir: Path, first_track: int) -> 
         print(f"Job {job_id} submitted; {request['synth_batch_size']} track(s) requested, seed {seeds_label}.")
         elapsed = wait_job(port, job_id)
         content_type, body = fetch_result(port, job_id)
-    except (OSError, RuntimeError, TimeoutError, urllib.error.URLError) as exc:
-        print(str(exc), file=sys.stderr)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        tracks = save_result(out_dir, content_type, body, first_track)
+        if len(tracks) != request["synth_batch_size"]:
+            raise ValueError("Unexpected number of result tracks")
+        for track in tracks:
+            if track.get("audio_format") != request["output_format"][:3]:
+                raise ValueError("Missing audio or unexpected audio format")
+            if track.get("bitrate_kbps") != request.get("mp3_bitrate"):
+                raise ValueError(f"Unexpected MP3 bitrate: {track.get('bitrate_kbps')} kbps")
+    except (ValueError, OSError, RuntimeError) as exc:
+        print(f"Song generation failed: {exc}", file=sys.stderr)
         return None
-    out_dir.mkdir(parents=True, exist_ok=True)
-    tracks = save_result(out_dir, content_type, body, first_track)
     return {
         "job_id": job_id,
         "elapsed_seconds": round(elapsed, 2),
@@ -489,7 +522,10 @@ def run_generate(args: argparse.Namespace) -> int:
         return 1
     lyrics, input_root = lyrics_input
     try:
-        requests = plan_requests(args.style, lyrics, args.variations, seed=args.seed, count=count)
+        requests = plan_requests(
+            args.style, lyrics, args.variations, seed=args.seed, count=count,
+            output_format=args.output_format, mp3_bitrate=args.mp3_bitrate,
+        )
     except ValueError as exc:
         print(f"Invalid input: {exc}", file=sys.stderr)
         return 2
@@ -540,6 +576,9 @@ def run_generate(args: argparse.Namespace) -> int:
                 audio = track.get("audio", "-")
                 seconds = track.get("audio_seconds")
                 suffix = f"  {seconds:.1f} s" if seconds is not None else ""
+                suffix += f"  {track['audio_bytes'] / 1_000_000:.2f} MB"
+                if "bitrate_kbps" in track:
+                    suffix += f"  {track['bitrate_kbps']} kbps"
                 score = track.get("score", "no score")
                 seed = track.get("lm_seed")
                 seed_note = f"  seed {seed}" if seed is not None else ""
@@ -634,6 +673,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             f"{format_default_output_dir_help(SKILL_NAME, input_root_label='current-dir')} for lyrics text"
         ),
     )
+    generate.add_argument("--output-format", choices=OUTPUT_FORMATS, default=DEFAULT_OUTPUT_FORMAT,
+                          help="Native YuE2 audio format (default: %(default)s)")
+    generate.add_argument("--mp3-bitrate", type=int, choices=MP3_BITRATES,
+                          help=f"MP3 only, in kbps (default: {DEFAULT_MP3_BITRATE})")
     generate.add_argument(
         "--variations",
         type=int,

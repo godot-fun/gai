@@ -2,14 +2,14 @@
 name: ai-text-to-music
 description: >-
   Generate a complete vocal song from style tags and section-tagged lyrics with
-  YuE2 (yue2.cpp server, 48 kHz stereo, ABC score + WAV). Use when the user wants
+  YuE2 (yue2.cpp server, 48 kHz stereo, ABC score + MP3 or WAV). Use when the user wants
   to make a song with YuE2, set lyrics to music, compose a full vocal track, or
   generate music from lyrics and style tags.
 ---
 
 # AI Text-to-Music (YuE2)
 
-Turn **style tags** and **section-tagged lyrics** into a complete **vocal song** (48 kHz stereo WAV) with **[YuE2](https://github.com/multimodal-art-projection/YuE)** running on the `yue2.cpp` HTTP server.
+Turn **style tags** and **section-tagged lyrics** into a complete **vocal song** (48 kHz stereo MP3 at 320 kbps by default) with **[YuE2](https://github.com/multimodal-art-projection/YuE)** running on the `yue2.cpp` HTTP server.
 
 ## Rules
 
@@ -19,8 +19,8 @@ When this skill applies, read and follow [AGENTS.md](../AGENTS.md) — run scrip
 - Do not hand-write HTTP calls, `curl` posts or raw `yue-server` command lines — use the bundled script.
 - The engine is the `yue2-studio` entry of `.dependency/manifest.json`: the compiled `yue-server.exe` shipped inside the **YuE2 Studio** portable app (source: [timoncool/YuE2-Studio](https://github.com/timoncool/YuE2-Studio), MIT).
 - `populated: false` or missing weights is not a reason to skip. Run **Setup** first, set `populated: true`, retry the same command.
-- **Never overwrite sources or earlier takes.** `generate` refuses an output directory that already holds `track*.wav`; pass `-o <new dir>` for another take.
-- `--lyrics` takes the words themselves (`.txt`/`.md` paths are read as lyrics files: plain text, or the `## lyrics` section of a Markdown file). Every song of one `generate` call lands in the same output directory as `track00.wav`, `track01.wav`, …
+- **Never overwrite sources or earlier takes.** `generate` refuses an output directory that already holds `track*.mp3` or `track*.wav`; pass `-o <new dir>` for another take.
+- `--lyrics` takes the words themselves (`.txt`/`.md` paths are read as lyrics files: plain text, or the `## lyrics` section of a Markdown file). Every song of one `generate` call lands in the same output directory as `track00.mp3`, `track01.mp3`, …
 
 ## Setup (first run)
 
@@ -91,13 +91,13 @@ Prints the engine version, its backend directory, the DLLs it finds, both weight
 
 ## Quick Start
 
-**Style + lyrics → WAV** (default output: `<current-dir>/ai-text-to-music/`, or `<lyrics-file-dir>/ai-text-to-music/` when `--lyrics` is a file):
+**Style + lyrics → MP3** (default output: `<current-dir>/ai-text-to-music/`, or `<lyrics-file-dir>/ai-text-to-music/` when `--lyrics` is a file):
 
 ```bash
 .dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py generate --style "English, warm piano pop, expressive female voice, acoustic piano, rounded bass and light drums, 88 BPM" --lyrics "[Verse]\nNeon fades along the lane\nFootsteps keep the time of rain\n\n[Chorus]\nLet the day come into view\nEvery road begins with you"
 ```
 
-Explains the output: `track00.wav` (48 kHz stereo), `track00.score.abc` (the ABC score the model composed), `track00.replay.json` (semantic codes + seeds), `track00.latent.f32`, `report.json`.
+Explains the output: `track00.mp3` (48 kHz stereo), `track00.score.abc` (the ABC score the model composed), `track00.replay.json` (semantic codes + seeds), `track00.latent.f32`, `report.json`.
 
 Two acoustic variations of the same song:
 
@@ -105,7 +105,7 @@ Two acoustic variations of the same song:
 .dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py generate --style "English, jazz-funk, warm lead vocal, Rhodes piano, 104 BPM" --lyrics "[Verse]\n..." -o tmp/take1 --variations 2
 ```
 
-Several different songs from the same style + lyrics, each with its own random seed; all of them land in the same output directory as `track00.wav` … `track09.wav`:
+Several different songs from the same style + lyrics, each with its own random seed; all of them land in the same output directory as `track00.mp3` … `track09.mp3`:
 
 ```bash
 .dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py generate --style "English, pop" --lyrics "[Verse]\n..." -o tmp/songs --count 10
@@ -119,7 +119,7 @@ Lyrics from a file — `--lyrics <path>` reads it and puts the default output di
 
 By default no seed is passed: every request sends `lm_seed: -1, seed: -1` and the engine draws a fresh random seed for each song. The resolved seeds are printed and saved in `report.json` / `trackNN.replay.json`; pass one back as `--seed <n>` to reproduce that song.
 
-Explicit output directory (required for a second take: existing `track*.wav` is refused):
+Explicit output directory (required for a second take: existing `track*.mp3` or `track*.wav` is refused):
 
 ```bash
 .dependency/python/python.exe .agents/skills/ai-text-to-music/scripts/run_song.py generate --style "Mandarin, city pop, bright female vocal, 112 BPM" --lyrics "[Verse]\n..." -o tmp/take2
@@ -163,13 +163,14 @@ Literal `\n` in `--lyrics` is converted to a real newline, so the whole value fi
 |---|---|---|
 | `--style` | required | Style tags; language first |
 | `--lyrics` | required | Section-tagged lyrics (`\n` accepted), or a `.txt` / `.md` lyrics file path |
-| `-o` / `--output` | `<lyrics-file-dir>/ai-text-to-music/` for a lyrics file, `<current-dir>/ai-text-to-music/` for lyrics text | Output directory for every `track*.wav`, `track*.score.abc`, `report.json`; existing `track*.wav` is refused |
+| `-o` / `--output` | `<lyrics-file-dir>/ai-text-to-music/` for a lyrics file, `<current-dir>/ai-text-to-music/` for lyrics text | Output directory for every `track*.mp3` or `track*.wav`, `track*.score.abc`, `report.json`; existing `track*.mp3` or `track*.wav` is refused |
 | `--variations` | `1` | `synth_batch_size` 1–9: same score and codes, another acoustic noise (`seed + j`) |
-| `--count` | `1` | Different songs from one style + lyrics: each runs as its own job, all land in the same `<output>/` directory as consecutive `trackNN.wav`, each with its own seed |
+| `--count` | `1` | Different songs from one style + lyrics: each runs as its own job, all land in the same `<output>/` directory as consecutive `trackNN.mp3`, each with its own seed |
 | `--seed` | `-1` (random) | Base `lm_seed` / `seed`. `-1` (default) asks the engine to draw a random seed for every song, printed and saved in `report.json`; an explicit `N` is deterministic, song i uses `N + i` |
 | `cot` | `full` | Compose a chord-annotated ABC score first, then render |
 | `steps` | `32` | NAR flow-matching midpoint steps |
-| `output_format` | `wav24` | 48 kHz stereo WAV |
+| `--output-format` | `mp3` | Native 48 kHz stereo output. Choose `wav16`, `wav24` or `wav32` for PCM editing. |
+| `--mp3-bitrate` | `320` | MP3 only. Choose 128, 192, 256 or 320 kbps. |
 | Port | `127.0.0.1:18099` | Engine comes up on demand with `--keep-loaded` and stays for later takes |
 | Model | `YuE2-3B-BF16.gguf` + `YuE2-Vae-F32.gguf` | Full-precision weights from `.dependency/yue2-studio/data/models/yue2-cpp/` |
 
@@ -178,7 +179,7 @@ Literal `\n` in `--lyrics` is converted to a real newline, so the whole value fi
 1. **Collect inputs** — a `style` tag line and lyrics with section tags. When the lyrics live in a file the user points at, pass that path to `--lyrics` (the songs land beside it); otherwise pass the words themselves (literal `\n` between lines).
 2. **Sanity check** — language first in `--style`, every section tagged, choruses written out, nothing but sung words in the lyrics, lyric language matches the style language.
 3. **Generate** — run `generate` with the defaults (no `--seed`: every song gets a random seed from the engine); add `--variations 2` when the user wants a choice of takes of one song, or `--count N` when the user wants N different songs from the same style + lyrics.
-4. **Report** — give the output directory, each `trackNN.wav` with its duration from the script output, its resolved seed, and whether `trackNN.score.abc` was produced.
+4. **Report** — give the output directory, each audio file with its size and duration from the script output, its resolved seed, and whether `trackNN.score.abc` was produced.
 5. **Another take** — a different `-o` directory, or `--count N` for more random songs; pass `--seed <n>` (a seed from an earlier `report.json`) to reproduce one song, or a different `--style`/`--lyrics` for a different song.
 6. **Missing install** — follow **Setup**, register `yue2-studio` in `manifest.json`, rerun `doctor`, retry the same command.
 
@@ -192,13 +193,13 @@ Literal `\n` in `--lyrics` is converted to a real newline, so the whole value fi
 | Runs on Vulkan instead of CUDA | The script starts the engine from `resources/yue2-cpp/cuda13/` (or `cuda12/` on older drivers) so ggml finds `ggml-cuda.dll`; without an NVIDIA driver it falls back to Vulkan |
 | `yue-server exited with code …` | Read `.dependency/yue2-studio/run/yue-server.log`; usually a missing DLL or an unsupported GPU driver |
 | Out of VRAM | Close other GPU apps (the studio window holds VRAM too); run one job at a time |
-| `Output already holds track*.wav` | Pass a new `-o <dir>` |
+| `Output already holds MP3 or WAV tracks` | Pass a new `-o <dir>` |
 | `Lyrics file not found` | Check the `.txt` / `.md` path passed to `--lyrics` |
 | `Job … failed: prompt too long` | Shorten the lyrics or the style |
 | Server on 18099, but another copy of the studio is open | Stop the studio, or the engine answers `doctor` and `generate` reuses it |
 | No `score.abc` | The server returned no score; check the job did not run in `cot=off` |
 | Song sounds like the previous take | That happens only when you pass the same `--seed <n>` with the same style + lyrics. Without `--seed` the engine draws a random seed each run; use `--count N` for several songs, or `--variations` for another acoustic rendering of one song |
-| Several songs wanted | One `--count N` call: every song gets its own random seed and lands in the same output directory as `track00.wav` …; pass `--seed <n>` only to reproduce a specific song |
+| Several songs wanted | One `--count N` call: every song gets its own random seed and lands in the same output directory as `track00.mp3` …; pass `--seed <n>` only to reproduce a specific song |
 | Downloads slow | Replace `huggingface.co` with `hf-mirror.com` |
 
 ## Scope

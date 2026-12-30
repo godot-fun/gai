@@ -57,7 +57,8 @@ Other engine flags (not exposed by the skill): `--device CUDA0|Vulkan0|CPU`, `--
   "lm_batch_size": 1,
   "synth_batch_size": 1,
   "steps": 32,
-  "output_format": "wav24"
+  "output_format": "mp3",
+  "mp3_bitrate": 320
 }
 ```
 
@@ -87,7 +88,7 @@ All files of one `generate` call — every song and every variation — land dir
 
 | File | Content |
 |---|---|
-| `trackNN.wav` | 48 kHz stereo PCM24 audio (one per track, song-major) |
+| `trackNN.mp3` | 48 kHz stereo MP3 at 320 kbps by default, or `trackNN.wav` for WAV formats (one per track, song-major) |
 | `trackNN.score.abc` | ABC score composed in `cot=full` (Vocal + Ins voices, chord symbols) — absent when the server returned no score |
 | `trackNN.replay.json` | Replay request: `abc`, `semantic_tokens`, resolved seeds. Feeding `semantic_tokens` back skips the AR stage (cheap re-render); editing `abc` re-renders the edited composition |
 | `trackNN.latent.f32` | Raw f32 `[T, 64]` VAE latents the audio was decoded from |

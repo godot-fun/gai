@@ -66,7 +66,8 @@ class RequestTest(unittest.TestCase):
                 "lm_batch_size": 1,
                 "synth_batch_size": 1,
                 "steps": 32,
-                "output_format": "wav24",
+                "output_format": "mp3",
+                "mp3_bitrate": 320,
             },
         )
 
@@ -153,6 +154,45 @@ class OutputTest(unittest.TestCase):
     def test_missing_lyrics_file_is_not_treated_as_text(self) -> None:
         self.assertIsNone(run_song.resolve_lyrics_input("songs/missing.txt"))
         self.assertIsNone(run_song.resolve_lyrics_input("songs/missing.md"))
+
+    def test_audio_options(self) -> None:
+        args = run_song.parse_args(["generate", "--style", "pop", "--lyrics", "hi"])
+        self.assertEqual(args.output_format, "mp3")
+        for fmt in ("wav16", "wav24", "wav32"):
+            request = run_song.plan_requests("pop", "hi", output_format=fmt)[0]
+            self.assertEqual(request["output_format"], fmt)
+            self.assertNotIn("mp3_bitrate", request)
+        for rate in run_song.MP3_BITRATES:
+            requests = run_song.plan_requests("pop", "hi", count=2, mp3_bitrate=rate)
+            self.assertEqual([r["mp3_bitrate"] for r in requests], [rate, rate])
+        with self.assertRaises(ValueError):
+            run_song.build_request("pop", "hi", output_format="wav24", mp3_bitrate=192)
+        with self.assertRaises(ValueError):
+            run_song.build_request("pop", "hi", mp3_bitrate=321)
+
+    def test_mp3_bitrates(self) -> None:
+        for header, rate in [(0x94, 128), (0xB4, 192), (0xD4, 256), (0xE4, 320)]:
+            frame = bytes([0xff, 0xfb, header, 0]) + bytes(rate * 3 - 4)
+            info = run_song.inspect_audio(frame * 5)
+            self.assertEqual(info["bitrate_kbps"], rate)
+            self.assertEqual(info["audio_seconds"], 0.12)
+
+    def test_mp3_tracks(self) -> None:
+        frame = bytes.fromhex("ff fb e4 00") + bytes(956)
+        audio = b"ID3" + bytes(7) + frame * 100
+        mime, body = make_multipart([({}, audio, b"x")])
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            tracks = run_song.save_result(folder, mime, body.replace(b"audio/wav", b"audio/mpeg"), 2)
+            self.assertEqual((folder / "track02.mp3").read_bytes(), audio)
+            self.assertEqual(tracks[0]["audio_seconds"], 2.4)
+            self.assertEqual(tracks[0]["bitrate_kbps"], 320)
+            self.assertEqual(tracks[0]["audio_bytes"], len(audio))
+            with self.assertRaises(FileExistsError):
+                run_song.check_output_available(folder)
+        for invalid in (b"", b"not audio", frame[:-1]):
+            with self.assertRaises(ValueError):
+                run_song.inspect_audio(invalid)
 
     def test_refuses_existing_take(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
