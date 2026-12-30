@@ -228,7 +228,6 @@ the ray integration and debris model from the WebGL film in `space/event-horizon
 | `systems/params.ts` | `EventHorizonParams.gd` |
 | `gl/CameraRig.ts` | `EventHorizonCamera.gd` |
 | `systems/Quality.ts` | `EventHorizonQuality.gd` |
-| `systems/Physics.ts` | `EventHorizonPhysics.gd` (field helpers) |
 | `systems/GravityEngine.ts` + `gl/Debris.ts` | `EventHorizonDebris.gd` (tremble → quad flight → orbiting beams) |
 | `gl/Renderer.ts` + `FullscreenPass` | `EventHorizonPipeline.gd` |
 | `systems/Director.ts` + GSAP | `EventHorizonTimeline.gd` + `EventHorizon.gd` |

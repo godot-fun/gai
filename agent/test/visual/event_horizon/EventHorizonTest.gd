@@ -910,23 +910,6 @@ static func timeline_tween_and_pause_test() -> void:
 	pass
 
 
-static func gravity_field_pulls_inward_test() -> void:
-	var params := EventHorizonParams.new()
-	params.gravity = 1.0
-	params.swirl = 1.0
-	var camera := EventHorizonCamera.new()
-	camera.set_viewport(1280.0, 720.0)
-	camera.set_lens(0.3)
-	camera.orbit(29.0, 0.13, 0.0)
-	var field := EventHorizonPhysics.GravityField.new()
-	field.set_frame(params, camera)
-	field.accel(10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
-	assert(field.ax < 0.0)
-	field.accel(-10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
-	assert(field.ax > 0.0)
-	pass
-
-
 static func embers_are_short_and_thick_test() -> void:
 	var source := FileAccess.get_file_as_string(DEBRIS_SCRIPT)
 	# Sparks are drawn along their velocity with a real width, not as long thin orbit arcs.
