@@ -36,6 +36,7 @@ HOSTS = {
     "threads": ("threads.com", "threads.net"),
     "linkedin": ("linkedin.com",),
     "weibo": ("weibo.com", "weibo.cn"),
+    "v2ex": ("v2ex.com",),
 }
 STATES = ("unknown", "submitted", "processing", "scheduled", "published", "failed")
 
@@ -82,6 +83,11 @@ def validate_url(platform, url):
             or not re.fullmatch(r"/(?:explore|discovery/item)/[a-zA-Z0-9_-]+/?", parts.path)
             or parts.query or parts.fragment):
         raise ValueError("Use a clean Xiaohongshu note permalink or supply the verified note ID alone")
+    if platform == "v2ex" and (
+            host not in ("www.v2ex.com", "v2ex.com")
+            or not re.fullmatch(r"/t/[0-9]+/?", parts.path)
+            or parts.query or parts.fragment):
+        raise ValueError("Use a clean V2EX topic permalink or supply the verified topic ID alone")
 
 
 def save(path, data):
@@ -116,11 +122,11 @@ def history(source, action="list", platform="", account="", community="", status
         try:
             data = read_history(path)
             account = account.strip().lstrip("@")
-            community = community.strip().lower().strip("/").removeprefix("r/")
+            community = community.strip().lower().strip("/").removeprefix("r/").removeprefix("go/")
             if not account or platform not in HOSTS or not edition.strip():
                 raise ValueError("Specify platform, account and a non-empty edition")
-            if (platform == "reddit") != bool(community):
-                raise ValueError("Specify --community only and always for Reddit")
+            if (platform in ("reddit", "v2ex")) != bool(community):
+                raise ValueError("Specify --community only and always for Reddit and V2EX")
             key = dict(platform=platform, account=account, community=community, edition=edition)
             entry = next((row for row in data["records"] if all(row[k] == v for k, v in key.items())), None)
             if action == "begin":

@@ -7,7 +7,7 @@ description: >-
   Upload original 4K videos by default. Use a 2K copy only when a platform file-size limit requires it.
   Use for video-publish, 视频投稿、上传视频、发布文章、多平台分发、发布文案,
   upload-only previews, drafts or posting to B站 (Bilibili), 抖音 (Douyin),
-  小红书 (Xiaohongshu, XHS, REDnote), YouTube, Twitter/X, TikTok, 知乎 (Zhihu) or Reddit.
+  小红书 (Xiaohongshu, XHS, REDnote), YouTube, Twitter/X, TikTok, 知乎 (Zhihu), Reddit or V2EX.
   Publish to 微信视频号 (WeChat Channels), 快手 (Kuaishou) and 今日头条 (Toutiao, 头条号).
   Default to 微头条 with covers and a 抖音视频链接. 头条图文 only on request.
   微博 (Weibo, 新浪微博): 中文引流文案、已有封面配图和 B站视频链接，不上传视频。
@@ -19,27 +19,33 @@ description: >-
 # Publish videos, articles and posts
 
 Resolve the requested destinations and read only their linked guides relative to this skill.
-“All video platforms” selects the two video rows below.
-“All article platforms” selects 微头条, Zhihu, X and Reddit. Only an explicit request for 头条图文 or 头条文章 includes the long article. Toutiao is never a video destination.
-Weibo, Instagram, Facebook, Threads and LinkedIn are separate sharing destinations outside both groups.
-Include only requested groups or named platforms.
+A general publish request such as “把视频发一下”, “发到所有平台” or “所有视频平台” means the
+whole default queue in order: domestic videos, domestic articles and posts, overseas videos,
+then overseas articles and posts.
+“All article platforms” selects 微头条, Zhihu, V2EX, X and Reddit. Only an explicit request for 头条图文 or 头条文章 includes the long article. Toutiao is never a video destination.
+Weibo, Instagram, Facebook, Threads and LinkedIn are separate sharing destinations outside both groups,
+included in the default queue after their video phase.
+Narrow the queue only when the user names specific platforms, excludes a group (for example “只发视频”
+or “不发文章”), or asks for a single destination.
 
 ## Default publishing order
 
 **国内视频 → 国内图文、文章和动态 → 海外视频 → 海外图文、文章和动态。**
 
-Build one queue for the entire request, even when the user asks for both “所有视频平台”
-and “所有文章平台”. Keep only requested destinations and formats. Process the rows in order,
-left to right, skipping empty phases. Follow an explicit user ordering if given.
+This is the queue for a general publish request: finish every domestic video before domestic
+articles, and every overseas video before overseas articles. Build one queue for the entire
+request, even when the user only asks to publish the video. Keep only explicitly excluded
+destinations or formats. Process the rows in order, left to right, skipping empty phases.
+Follow an explicit user ordering if given.
 
 | Phase | Order within phase |
 |---|---|
 | 1. Domestic video | B站 → 抖音 → 微信视频号 → 快手 → 小红书 |
-| 2. Domestic articles and posts | 微博 → 今日头条（默认仅微头条） → 知乎文章 |
+| 2. Domestic articles and posts | 微博 → 今日头条（默认仅微头条） → 知乎文章 → V2EX |
 | 3. Overseas video | YouTube → TikTok |
 | 4. Overseas articles and posts | X → Facebook → Instagram → Threads → LinkedIn → Reddit |
 
-After domestic videos, check B站 links for 微博 and 知乎 and the 抖音 link for 今日头条.
+After domestic videos, check B站 links for 微博, 知乎 and V2EX and the 抖音 link for 今日头条.
 Finish all actionable domestic articles and posts before opening YouTube or TikTok.
 After overseas videos, check the YouTube link for related overseas posts.
 If review or processing blocks a share, keep its draft, report it as pending and continue
@@ -67,6 +73,7 @@ at the interrupted task, then follow the same order for outstanding work.
 | reddit | [Reddit](references/reddit.md) | English Markdown text post with a YouTube link when community rules permit |
 | x | [Twitter / X](references/x.md) | Standalone English text post |
 | weibo | [微博](references/weibo.md) | Short Chinese teaser, 2–3 existing covers as images and one Bilibili playback link. No video upload |
+| v2ex | [V2EX](references/v2ex.md) | Chinese Markdown topic on 分享创造 by default, with the matching Bilibili link when available. No video upload |
 
 ## Share existing YouTube links
 
@@ -125,7 +132,7 @@ For a standalone video URL, reuse a matching project ledger by video ID if avail
 create or reuse `youtube-<video-id>.md`, `douyin-<video-id>.md` or `bilibili-<BV-id>.md` in the project with the verified viewer URL as its only
 content and use it as --source for all related shares. Verify the ID before reuse. Never overwrite other work.
 
-1. Run list. Match the work, platform, stable account handle/channel ID, edition and Reddit community.
+1. Run list. Match the work, platform, stable account handle/channel ID, edition, Reddit community and V2EX node.
    Check the live account before posting. Skip published entries and return their links. For
    unknown, submitted, scheduled or processing, reconcile with the platform first and record updates.
    Only mark failed after confirming no post exists. Never retry on a timeout alone.
@@ -144,7 +151,7 @@ content and use it as --source for all related shares. Verify the ID before reus
 
 Follow the [default publishing order](#default-publishing-order). When requested, upload to
 Bilibili first in the domestic phase and YouTube first in the overseas phase.
-For the same video, link Weibo and Zhihu to Bilibili. For [今日头条](references/toutiao.md) include the matching Douyin playback link once per requested post. Never upload video to Toutiao.
+For the same video, link Weibo, Zhihu and V2EX to Bilibili. For [今日头条](references/toutiao.md) include the matching Douyin playback link once per requested post. Never upload video to Toutiao or V2EX.
 Link Reddit, X, Threads, LinkedIn, Instagram and Facebook to YouTube. Use the matching viewer
 URL supplied by the user, read from a published local record or verified from the upload.
 Check audience access and include it once. For copy-only work use saved links without browsing
@@ -158,7 +165,7 @@ If no verified link is available, request it and stop these shares before begin.
 the YouTube URL or video ID as the destination post's permalink or ID.
 
 Even when only the text destination is requested, check the same project's published Bilibili
-record for [微博](references/weibo.md) and [知乎](references/zhihu.md).
+record for [微博](references/weibo.md), [知乎](references/zhihu.md) and [V2EX](references/v2ex.md).
 Include the verified playback link once per requested text format by default. Never upload to
 Bilibili just to obtain a link.
 Include the link by default in related articles when available and allowed. Respect no-link and
@@ -170,7 +177,7 @@ report what is missing and continue independent destinations. On retry, check ex
 
 - **Copy only** — return the requested text in chat or the requested file. Do not open a composer.
 - **Upload or preview** — upload only when authorized. A file selection can immediately transfer data or create a remote draft. For a local preview, show the copy and file choices in chat. Stop before submitting. Save a draft only when requested or automatically saved by the site.
-- **Publish** — an explicit request to publish to the identified destinations authorizes submission there. Respect review requests, visibility, account, timing and exclusions. Decide routine choices yourself from the conversation and material; never expand the audience on your own.
+- **Publish** — an explicit request to publish to the identified destinations authorizes submission there; the [default publishing order](#default-publishing-order) lists the destinations of a general publish request. Respect review requests, visibility, account, timing and exclusions. Decide routine choices yourself from the conversation and material; never expand the audience on your own.
 - Resolve the final master and any video cover candidates. Check files exist and distinguish final renders from source clips. Follow the [cover selection rules](#video-cover-selection) below. Articles can use supplied text or project material without a video.
 - Preserve supplied copy, language and formatting unless asked to adapt them. Generate missing fields from relevant subtitles, storyboard, video observations or project notes. Do not invent claims, timestamps, links or affiliations. Keep private notes, credentials and unrelated source files out of posts. No mandatory output files.
 - Use the platform's current limits, required fields and validation messages. For required declarations such as ownership, audience, sponsorship or synthetic media, decide from the request and material; ask only when no basis exists and never invent claims.

@@ -25,7 +25,7 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(history(self.source)["records"], [])
         self.assertFalse(self.path.exists())
         for platform, hosts in HOSTS.items():
-            args = dict(platform=platform, account="demo", community="r/demo" if platform == "reddit" else "")
+            args = dict(platform=platform, account="demo", community={"reddit": "r/demo", "v2ex": "create"}.get(platform, ""))
             if platform == "toutiao":
                 args["edition"] = "article"
             self.assertTrue(history(self.source, "begin", **args)["allowed"])
@@ -40,6 +40,7 @@ class HistoryTests(unittest.TestCase):
                 "threads": "https://www.threads.com/@demo/post/abc123",
                 "linkedin": "https://www.linkedin.com/feed/update/urn:li:activity:123/",
                 "weibo": "https://weibo.com/12345/Abc123",
+                "v2ex": "https://www.v2ex.com/t/123456",
             }.get(platform, f"https://www.{hosts[0]}/explore/123")
             history(self.source, "record", **args, status="published", url=url)
             self.assertFalse(history(self.source, "begin", **args)["allowed"])
@@ -129,6 +130,20 @@ class HistoryTests(unittest.TestCase):
             history(self.source, "record", **args, edition=edition, status="published", post_id=note)
             self.assertFalse(history(self.source, "begin", **args, edition=edition)["allowed"])
         self.assertEqual([row["id"] for row in history(self.source)["records"]], ["123", "456"])
+
+    def test_v2ex_topic(self):
+        args = dict(platform="v2ex", account="demo", community="create")
+        with self.assertRaises(ValueError):
+            history(self.source, "begin", "v2ex", "demo")
+        self.assertTrue(history(self.source, "begin", **args)["allowed"])
+        for url in ("https://www.v2ex.com/go/create", "https://www.v2ex.com/new",
+                    "https://www.v2ex.com/write", "https://www.v2ex.com/t/123456?p=1",
+                    "https://www.bilibili.com/video/BV1234567890/"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                history(self.source, "record", **args, status="published", url=url)
+        history(self.source, "record", **args, status="published", url="https://www.v2ex.com/t/123456")
+        self.assertFalse(history(self.source, "begin", **args)["allowed"])
+        self.assertTrue(history(self.source, "begin", "v2ex", "demo", "programmer")["allowed"])
 
     def test_scopes(self):
         for account, community in [("a", "demo"), ("b", "demo"), ("b", "other")]:

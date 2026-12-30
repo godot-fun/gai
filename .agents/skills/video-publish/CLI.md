@@ -6,8 +6,8 @@ Invoke with natural language in GAI. The skill calls the `browser` tool with an 
 |---|---|
 | 给 demo.mp4 写 B站和 YouTube 文案，别上传 | Two localized drafts in chat, no browser actions |
 | 把 final.mp4 和 cover.png 上传到 B站，填好先别发 | Check account, attach video and cover separately, fill fields and stop |
-| 把 final.mp4 发到所有视频平台 | B站 → 抖音 → 微信视频号 → 快手 → 小红书视频笔记 → YouTube → TikTok |
-| 发到所有视频平台和所有文章平台 | B站 → 抖音 → 微信视频号 → 快手 → 小红书视频笔记 → 微头条 → 知乎文章 → YouTube → TikTok → X → Reddit |
+| 把 final.mp4 发到所有视频平台 | Default queue: B站 → 抖音 → 微信视频号 → 快手 → 小红书视频笔记 → 微头条 → 知乎文章 → V2EX → YouTube → TikTok → X → Reddit (articles and shares included) |
+| 只发视频，不发文章 | B站 → 抖音 → 微信视频号 → 快手 → 小红书视频笔记 → YouTube → TikTok |
 | 视频投稿到 YouTube 和 B站，X 和微博发引流文案 | B站 → 微博 → YouTube → X when links are available |
 | 分享到 LinkedIn、微博、Threads 和知乎 | 微博 → 知乎 → Threads → LinkedIn using existing video links |
 | 把 final.mp4 和 cover.png 发到小红书 | Publish a Chinese video note with title, body, #话题 and separate cover |
@@ -34,7 +34,9 @@ Invoke with natural language in GAI. The skill calls the `browser` tool with an 
 | 把这篇文章发到知乎，不要附视频链接 | Omit the video link |
 | 把这篇文章发到知乎 | Choose a relevant existing question under 投稿至问题 and verify its title separately from 文章话题 before submission |
 | B站还在审核，先发 Reddit | Use the accessible YouTube link for Reddit independently of Bilibili review |
-| 把这篇文章发到所有文章平台 | 微头条 → 知乎 → X → Reddit. No video preparation |
+| 把这篇文章发到所有文章平台 | 微头条 → 知乎 → V2EX → X → Reddit. No video preparation |
+| 把 final.mp4 发到 V2EX | Publish a Chinese Markdown topic on 分享创造 with the matching Bilibili link when available. No video upload |
+| 先给我看 V2EX 帖子草稿 | Return a separate title, 分享创造 node and Chinese Markdown body in chat. No browser actions |
 | 把 x.md 原文发到 X | Text only. Check length before posting |
 | 把这个视频分享到 X，没有提供链接 | Ask for the YouTube link if unavailable. Do not upload media |
 | 用 notes.md 写知乎文章，先给我看 | Return the title and Chinese Markdown body with relative image paths and the matching Bilibili link when available. No upload |
@@ -62,6 +64,8 @@ operate on local records only.
 .dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform youtube --account "CHANNEL_ID" --status published --url "https://www.youtube.com/watch?v=VIDEO_ID"
 .dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform bilibili --account "UID" --status submitted --id "BV_ID"
 .dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform reddit --account "HANDLE" --community "example" --status published --url "https://www.reddit.com/r/example/comments/POST_ID/"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py begin --source "D:/video/final.mp4" --platform v2ex --account "V2EX_USERNAME" --community "create"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform v2ex --account "V2EX_USERNAME" --community "create" --status published --url "https://www.v2ex.com/t/TOPIC_ID"
 ```
 
 The Xiaohongshu example tracks an image note derived from the video. For a video note use
@@ -106,7 +110,7 @@ media. Use the destination's own verified ID when a clean permalink is unavailab
 .dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform linkedin --account "in/demo" --status published --id "LINKEDIN_POST_ID"
 ```
 
-Use the same account, platform, optional edition and Reddit community for begin and record.
+Use the same account, platform, optional edition, Reddit community and V2EX node for begin and record.
 Only begin with allowed=true permits a new submission. A nonzero exit blocks submission.
 Use record directly to reconcile an existing verified post. States include unknown, submitted,
 processing, scheduled, published and failed. Published requires a URL or ID.
