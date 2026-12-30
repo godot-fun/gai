@@ -30,16 +30,30 @@ class GenerateTest(unittest.TestCase):
             out.setparams((1,2,48000,0,"NONE","silent"))
             out.writeframes(bytes(2*14013))
 
-    def test_both_inputs_required_in_all_modes(self):
+    def test_required_inputs_in_all_modes(self):
         dest = self.root/"out"
+        inputs = {"--audio": self.wav, "--srt": self.caption, "--title": "用户指定的标题"}
         for mode in ([], ["--plan"], ["--covers-only"], ["--no-covers"]):
-            for missing, supplied in (("--audio", ["--srt", self.caption]), ("--srt", ["--audio", self.wav])):
+            for missing in inputs:
+                supplied = [arg for key,value in inputs.items() if key != missing for arg in (key,value)]
                 with self.subTest(mode=mode, missing=missing):
-                    result = subprocess.run([sys.executable, g.__file__, *mode, *supplied,
-                                             "--title", "test", "-o", dest], capture_output=True)
+                    result = subprocess.run([sys.executable, g.__file__, *mode, *supplied, "-o", dest], capture_output=True)
                     self.assertEqual(result.returncode, 2)
                     self.assertIn(missing.encode(), result.stderr.splitlines()[-1])
                     self.assertFalse(dest.exists())
+
+    def test_invalid_titles_stop_before_reading_assets(self):
+        dest = self.root/"out"
+        command = [sys.executable,g.__file__,"--audio",self.wav,"--srt",self.caption,
+                   "--title-ass",self.root/"missing.ass","--plan","-o",dest]
+        for title in (None,"","  \t　","第一行\n第二行","标题\r"):
+            with self.subTest(title=title):
+                args = [] if title is None else ["--title",title]
+                result = subprocess.run(command+args,capture_output=True)
+                self.assertEqual(result.returncode,2)
+                self.assertIn(b"--title",result.stderr.splitlines()[-1].split())
+                self.assertFalse(result.stdout)
+                self.assertFalse(dest.exists())
 
     def test_authoritative_text_and_boundaries(self):
         cues = g.read_srt(self.caption, 14000)
@@ -63,6 +77,24 @@ class GenerateTest(unittest.TestCase):
         plan.write_text(json.dumps([{"start":1,"file":"c.mp4"}]))
         with self.assertRaises(ValueError):
             g.schedule([],[],120,plan)
+
+    def test_custom_opening_and_closing(self):
+        path = self.root/"titles.ass"
+        layer = g.Titles()
+        layer.add(0,300,g.URL,r"{\an4\pos(140,680)}")
+        layer.save(path)
+        with self.assertRaisesRegex(ValueError,"both ends"):
+            g.title_layer(path,g.URL,1800)
+        layer.add(1500,1800,g.URL,r"{\an6\pos(1600,580)}")
+        layer.save(path)
+        with self.assertRaisesRegex(ValueError,"outside"):
+            g.title_layer(path,g.URL,1200)
+        titles = g.title_layer(path,g.URL,1800)
+        g.overlay(None,[(6000,7000,"歌词")],1800,self.root,False,None,titles)
+        film = (self.root/"film.ass").read_text("utf-8-sig")
+        self.assertEqual(film.count(g.URL),2)
+        self.assertEqual(film.count("Dialogue:"),3)
+        self.assertIn("0:00:06.00,0:00:07.00,Main,,0,0,0,,歌词",film)
 
     def test_replay_and_cover_only(self):
         g.FF = g.resolve_ffmpeg(Path(__file__))
@@ -104,7 +136,7 @@ class GenerateTest(unittest.TestCase):
     def test_removed_ratios(self):
         for ratio in ("4:3","3:4"):
             result = subprocess.run([sys.executable,g.__file__,"--audio",self.wav,"--srt",self.caption,
-                                     "--covers-only","--ratios",ratio,"--plan"],capture_output=True)
+                                     "--title","测试标题","--covers-only","--ratios",ratio,"--plan"],capture_output=True)
             self.assertEqual(result.returncode,2)
             self.assertIn(b"invalid choice",result.stderr)
 
@@ -114,8 +146,11 @@ class GenerateTest(unittest.TestCase):
         wav = self.wav
         g.run("-f","lavfi","-i","color=navy:s=320x180:r=30","-frames:v",4,"-c:v","libx264",self.root/"test.mp4")
         dest = self.root/"export"
-        command = [sys.executable,g.__file__,"--audio",wav,"--srt",self.caption,"--clips",self.root,"--encoder","cpu","--no-covers","-o",dest]
+        title = "用户指定 · 第二版"
+        command = [sys.executable,g.__file__,"--audio",wav,"--srt",self.caption,"--title",title,"--clips",self.root,"--encoder","cpu","--no-covers","-o",dest]
         subprocess.run(command,check=True)
+        self.assertEqual(json.loads((dest/"timeline.json").read_text("utf-8"))["title"],title)
+        self.assertIn(title,(dest/"film.ass").read_text("utf-8-sig"))
         self.assertEqual((dest/"lyrics.srt").read_bytes(),self.caption.read_bytes())
         self.assertEqual(len(g.probe(dest/"clean.mp4")["streams"]),1)
         result = g.probe(dest/"release.mp4")["streams"]

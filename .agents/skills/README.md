@@ -131,7 +131,7 @@ Source video (Veo / Gemini generated)
 | [video-to-wav](video-to-wav/SKILL.md) | Extract audio track → WAV |
 | [video-remove-audio](video-remove-audio/SKILL.md) | Remove all audio / mute video (stream copy) |
 | [video-cut](video-cut/SKILL.md) | Cut one video into two precisely timed MP4 parts |
-| [video-generate](video-generate/SKILL.md) | Music + timed SRT + reusable footage → 4K lyric MV, clean master and multi-ratio covers |
+| [video-generate](video-generate/SKILL.md) | Requires a user-specified video title, music and timed SRT → 4K lyric MV, clean master and multi-ratio covers |
 | [video-bgm](video-bgm/SKILL.md) | Add one or more background audio tracks to a video |
 | [video-to-60fps](video-to-60fps/SKILL.md) | Interpolate → 60fps at source resolution (Video2X RIFE; skip if already 60) |
 | [video-to-4k](video-to-4k/SKILL.md) | Upscale → unified 4K H.265 Main10 master, source fps kept (Video2X + FFmpeg) |

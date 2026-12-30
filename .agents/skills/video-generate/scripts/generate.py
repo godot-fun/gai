@@ -142,10 +142,38 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
         file.write_text("\n".join(self.lines)+"\n",encoding="utf-8-sig")
 
 
-def overlay(args, cues, frames, folder, gear, qr):
+def title_layer(path, url, frames):
+    """Read the title sequence as data. Keep lyric timing independent of custom titles."""
+    data = path.read_text("utf-8-sig").strip()
+    if not re.search(r"(?mi)^Style:\s*Main,", data) or not re.search(r"(?mi)^\[Events\]", data):
+        raise ValueError("Title ASS needs a Main style for lyrics and an [Events] section")
+    addresses = []
+    for line in data.splitlines():
+        if not line.startswith("Dialogue:"):
+            continue
+        row = line.split(",",9)
+        if len(row)!=10:
+            raise ValueError("Invalid title ASS dialogue")
+        start, stop = [sum(float(v)*m for v,m in zip(t.split(":"),(3600,60,1))) for t in row[1:3]]
+        if not 0 <= start < stop <= frames/FPS + .01:
+            raise ValueError("Title outside the audio timeline")
+        if url in re.sub(r"\{[^{}]*\}", "", row[9]):
+            addresses.append((start,stop))
+    edge = min(10,frames/FPS/3)
+    if not any(a<edge for a,b in addresses) or not any(b>frames/FPS-edge for a,b in addresses):
+        raise ValueError("Include the project URL at both ends of the title ASS")
+    return data
+
+
+def overlay(args, cues, frames, folder, gear, qr, titles=None):
     script = Titles()
+    if titles:
+        script.lines = [titles]
     for a,b,text in cues:
         script.add(round(a*FPS/1000),min(frames,round(b*FPS/1000)),text)
+    if titles:
+        script.save(folder/"film.ass")
+        return frames
     span = min(3*FPS, frames//2)
     ending = min(6*FPS,max(span,frames-round(cues[-1][1]*FPS/1000)))
     for start,stop in ([(0,frames)] if frames<6*FPS else [(0,span),(frames-ending,frames)]):
@@ -302,7 +330,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--audio", type=Path, required=True)
     parser.add_argument("--srt", type=Path, required=True)
-    parser.add_argument("--title")
+    parser.add_argument("--title",required=True,help="Video title explicitly supplied by the user")
+    parser.add_argument("--title-ass",type=Path,help="Custom timed ASS for this cut, including opening and closing URLs")
     parser.add_argument("--project",default="GAI")
     parser.add_argument("--version",default="")
     parser.add_argument("--url",default=URL)
@@ -320,6 +349,8 @@ def main():
     modes.add_argument("--no-covers",action="store_true")
     modes.add_argument("--covers-only",action="store_true")
     args = parser.parse_args()
+    if not args.title.strip() or args.title.splitlines() != [args.title]:
+        parser.error("--title must be a non-empty, single-line video title")
     FF = resolve_ffmpeg(Path(__file__))
     PROBE = resolve_ffprobe(FF)
     if not args.audio.is_file():
@@ -328,12 +359,11 @@ def main():
         parser.error(f"--srt must specify an existing .srt file: {args.srt}")
     args.audio = args.audio.resolve()
     source = args.srt.resolve()
-    args.title = args.title or args.audio.stem
     if args.project!="GAI" and args.url==URL:
         parser.error("Set --url for this project")
     if urlsplit(args.url).scheme not in ("https","http") or not urlsplit(args.url).netloc:
         parser.error("Expected a project URL")
-    if any("\n" in v or "\r" in v for v in (args.url,args.project,args.title,args.version)):
+    if any("\n" in v or "\r" in v for v in (args.url,args.project,args.version)):
         parser.error("Use single-line titles and URL")
     length = samples(args.audio)
     if length<STEP:
@@ -343,6 +373,10 @@ def main():
     except ValueError as exc:
         parser.error(f"--srt: {exc}")
     frames = math.ceil(length/STEP)
+    try:
+        titles = title_layer(args.title_ass,args.url,frames) if args.title_ass else None
+    except (OSError,ValueError) as exc:
+        parser.error(f"--title-ass: {exc}")
     library = args.library.resolve()
     root = args.clips.resolve() if args.clips else library/"01_Visuals"
     clips = sorted(f for f in root.glob("*") if f.suffix.lower() in (".mp4",".mov",".mkv",".webm"))
@@ -355,6 +389,8 @@ def main():
                   seconds=length/CLOCK,frames=frames,
                   cues=len(cues),title=args.title,project=args.project,version=args.version,url=args.url,
                   shots=[dict(start=n/FPS,file=str(p),frames=k) for n,k,p in shots])
+    if titles:
+        report["title_ass"] = str(args.title_ass.resolve())
     if args.plan:
         if args.covers_only:
             report = dict(title=args.title,ratios=args.ratios,cover_count=len(THEMES)*len(args.ratios))
@@ -373,8 +409,8 @@ def main():
         if not args.covers_only:
             shutil.copyfile(source,dst/"lyrics.srt")
             (dst/"timeline.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
-            qr = brand("GAI-GitHub-QR.png") if args.url==URL and frames>=6*FPS else None
-            ending = overlay(args,cues,frames,dst,shots[0][2].name=="03_Gear_Clear.mp4",qr)
+            qr = brand("GAI-GitHub-QR.png") if not titles and args.url==URL and frames>=6*FPS else None
+            ending = overlay(args,cues,frames,dst,shots[0][2].name=="03_Gear_Clear.mp4",qr,titles)
             render(args,dst,shots,length,frames,qr,ending)
         dst.rename(dest)
     print(dest/("covers" if args.covers_only else "release.mp4"))
