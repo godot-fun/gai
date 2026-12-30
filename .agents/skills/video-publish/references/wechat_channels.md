@@ -6,7 +6,7 @@ Verify the selected 视频号 and its stable ID, especially when managing multip
 Choose 发表视频 from the creation area. Use the default edition.
 
 - Attach the prepared video. Wait for upload and preview, then check framing, sound and duration.
-- Write a concise Chinese description and fill 短标题 separately when offered. Check topic rendering,
+- [Fill the Chinese description and spaced #话题 together](../SKILL.md#fill-the-video-description-once). Fill 短标题 separately when offered. Check topic rendering,
   cover frame and crop. Leave location, linked articles, shops and account mentions unset unless requested.
 - Check visibility, timing, originality and AI declarations. For scheduled posts verify the displayed time.
 

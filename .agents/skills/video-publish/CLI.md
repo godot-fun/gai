@@ -7,6 +7,7 @@ Invoke with natural language in GAI. The skill calls the `browser` tool with an 
 | 给 demo.mp4 写 B站和 YouTube 文案，别上传 | Two localized drafts in chat, no browser actions |
 | 把 final.mp4 和 cover.png 上传到 B站，填好先别发 | Check account, attach video and cover separately, fill fields and stop |
 | 把 final.mp4 发到所有视频平台 | B站 → 抖音 → 微信视频号 → 快手 → 小红书视频笔记 → YouTube → TikTok |
+| 发到所有视频平台和所有文章平台 | B站 → 抖音 → 微信视频号 → 快手 → 小红书视频笔记 → 微头条 → 知乎文章 → YouTube → TikTok → X → Reddit |
 | 视频投稿到 YouTube 和 B站，X 和微博发引流文案 | B站 → 微博 → YouTube → X when links are available |
 | 分享到 LinkedIn、微博、Threads 和知乎 | 微博 → 知乎 → Threads → LinkedIn using existing video links |
 | 把 final.mp4 和 cover.png 发到小红书 | Publish a Chinese video note with title, body, #话题 and separate cover |
@@ -24,24 +25,27 @@ Invoke with natural language in GAI. The skill calls the `browser` tool with an 
 | 把 YouTube 链接分享到 Threads，只发链接 | Omit the teaser. Use the same history entry as a captioned share |
 | 视频发 B站和 YouTube，再写知乎和 Reddit 文章 | Link Zhihu to Bilibili and Reddit to YouTube when community rules permit |
 | 用已有的 B站链接写知乎文章 | Reuse the supplied playback URL once without uploading |
-| 把 final.mp4 分享到微博 | Use the published Bilibili link once with a short Chinese teaser. No compression, video or cover upload |
-| 用这条 B站链接写条微博，先给我看看 | Return the teaser and link in chat without opening the composer |
+| 把 final.mp4 分享到微博 | Post a short Chinese teaser, 2–3 existing cover images and one verified Bilibili link. No video upload |
+| 用这条 B站链接写条微博，先给我看看 | Return the teaser, link and selected image filenames in order without opening the composer |
 | B站还在审核，分享到微博和 X | Hold the Weibo draft. X may use the accessible YouTube viewer link independently |
 | 把昨天那个视频写成文章发到知乎 | Look up the matching published Bilibili video, add one link by default and verify it in preview |
 | 这篇文章里已经有 B站视频卡片了，发到知乎 | Verify the existing card without appending a duplicate link |
 | B站视频还在审核，等链接可用再发知乎 | Keep the draft in chat and report the pending review. Do not submit or repeat the upload |
 | 把这篇文章发到知乎，不要附视频链接 | Omit the video link |
+| 把这篇文章发到知乎 | Choose a relevant existing question under 投稿至问题 and verify its title separately from 文章话题 before submission |
 | B站还在审核，先发 Reddit | Use the accessible YouTube link for Reddit independently of Bilibili review |
-| 把这篇文章发到所有文章平台 | 今日头条图文 → 知乎 → X → Reddit. No video preparation or 微头条 |
+| 把这篇文章发到所有文章平台 | 微头条 → 知乎 → X → Reddit. No video preparation |
 | 把 x.md 原文发到 X | Text only. Check length before posting |
 | 把这个视频分享到 X，没有提供链接 | Ask for the YouTube link if unavailable. Do not upload media |
-| 用 notes.md 写知乎文章，先给我看 | Local Chinese preview |
-| 把 post.md 发到 Reddit 的 r/example | Check community rules and flair before submission |
+| 用 notes.md 写知乎文章，先给我看 | Return the title and Chinese Markdown body with relative image paths and the matching Bilibili link when available. No upload |
+| 用这个项目写知乎和头条图文，先给我看 | Select a lead cover and distinct images from the project's existing covers. Show filenames beside relevant sections without uploading |
+| 先给我看 Reddit 帖子草稿 | Return a separate title and English Markdown body in chat. No browser actions |
+| 把 post.md 发到 Reddit 的 r/example | Use Markdown mode when available. Check formatting, community rules and flair before submission |
 | 只继续上次没发成功的 YouTube | Check existing uploads first, skip any matching submission |
 | 给视频号和快手准备 final.mp4 的文案，别上传 | Two local Chinese drafts |
-| 把 final.mp4 发到今日头条 | Prepare one illustrated article with a verified Douyin link. No video upload or 微头条 |
-| 先发抖音，再发今日头条图文 | Verify the published Douyin viewer link, then include it once in the illustrated article |
-| 抖音还在审核，先准备头条图文 | Keep the draft in chat. Do not substitute a Bilibili link or submit without the Douyin link |
+| 把 final.mp4 发到今日头条 | Publish only 微头条 with a Chinese teaser, 2–3 existing covers and the Douyin link. No video upload |
+| 先发抖音，再只发头条图文 | Verify the published Douyin viewer link, then include it once in the illustrated article |
+| 抖音还在审核，先准备头条图文和微头条 | Keep both drafts in chat. Do not substitute a Bilibili link or submit without the Douyin link |
 
 ## Publication history
 
@@ -62,11 +66,18 @@ operate on local records only.
 
 The Xiaohongshu example tracks an image note derived from the video. For a video note use
 `default` instead of `image_post` in both commands. Skip begin for local preparation.
-Use wechat_channels and kuaishou with the default edition. For Toutiao 图文 always use --edition article. Keep the Douyin link in the body and record the Toutiao article ID separately.
+Use wechat_channels and kuaishou with the default edition. For 今日头条 use --edition weitoutiao by default. Use --edition article only for an explicit long article request. When both are requested, run the article pair first, then the 微头条 pair. Check allowed=true separately before each submission.
+
+```powershell
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py begin --source "D:/video/final.mp4" --platform toutiao --account "AUTHOR_ID" --edition weitoutiao
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform toutiao --account "AUTHOR_ID" --edition weitoutiao --status submitted --id "WEITOUTIAO_ID"
+```
+
+Explicit 头条图文 only:
 
 ```powershell
 .dependency/python/python.exe .agents/skills/video-publish/scripts/history.py begin --source "D:/video/final.mp4" --platform toutiao --account "AUTHOR_ID" --edition article
-.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform toutiao --account "AUTHOR_ID" --edition article --status submitted --id "POST_ID"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/history.py record --source "D:/video/final.mp4" --platform toutiao --account "AUTHOR_ID" --edition article --status submitted --id "ARTICLE_ID"
 ```
 
 For Weibo, use the original ledger's published Bilibili link in the text. Record the Weibo post separately.
@@ -152,6 +163,25 @@ Preserve aspect ratio without cropping or enlarging. Only images within both lim
 through unchanged. Processed covers use JPEG for opaque
 content or PNG for transparency, reducing dimensions if needed. Invalid or animated covers
 stop preparation. Originals are preserved.
+
+## Paste an article image
+
+Use Ctrl+C on the selected image when available. For a local file on Windows, run this
+PowerShell equivalent in the browser's desktop session with the selected path. It replaces
+the clipboard with image data. Skip on local previews.
+
+```powershell
+& { $ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $picture = [System.Drawing.Bitmap]::new('D:\video\cover-A.png'); try { [System.Windows.Forms.Clipboard]::SetImage($picture) } finally { $picture.Dispose() } }
+```
+
+Only after a successful copy, place the caret in the article body where the image belongs.
+
+```json
+{"actions":[{"action":"press","key":"Control+v"},{"action":"elements"}]}
+```
+
+Confirm the correct image appears once. If the clipboard is unavailable or the editor
+only accepts text, use direct upload after checking no transfer is pending.
 
 ## Manual checks
 

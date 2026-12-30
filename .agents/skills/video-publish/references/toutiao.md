@@ -1,23 +1,30 @@
 # 今日头条 / 头条号 · toutiao
 
-Publish a single Chinese 图文 article (文章 editor), even when the source is a video.
-Never open 视频 or 微头条, enable 同步发布, compress video or attach a video file.
+Treat 今日头条 and 头条号 as one destination. For general requests, including “所有文章平台”,
+publish **only 微头条**. Adding pictures does not select the article editor. For an explicit
+“头条图文” or “头条文章” request, publish only the article unless both formats are requested.
+When both are requested, publish 图文 → 微头条 consecutively, once each.
+Keep 同步发布 off. Never prepare, compress or upload a video to Toutiao.
 
-1. Check the original source ledger for the author and `--edition article`. Reuse that key
-   for begin and record. Legacy video and 微头条 entries are separate from the article.
-2. Use the supplied Douyin playback link or the matching published `douyin` record for this
-   video. Check the destination and viewer access before posting. If only a draft was requested,
-   use supplied or saved links without browsing and flag unverified access outside the copy.
-   If the link is missing, under review or inaccessible, hold the draft in chat. Never replace
-   it with B站, YouTube or a dashboard URL. Do not initiate a Douyin upload just to get a link.
-3. Prepare a Chinese title and illustrated body from the source material. Use relevant supplied
-   images or the matching cover as an illustration. If none is available, keep the draft and
-   report the missing image. Include the Douyin link once after the demonstration or near
-   the end with an invitation such as “在抖音观看完整演示”. Reuse a matching link or card.
-4. Open https://mp.toutiao.com/ and verify the author ID. Follow the shared login stop rule.
-   Choose 图文 / 文章. Enter the title separately, insert the illustrations and verify the
-   cover crop, text, images, audience, declarations and link target in preview. If the editor
-   blocks or removes the link, stop before begin and return the draft with action_required.
-5. For authorized publication run begin, then submit once. Check 内容管理 under 文章 for
-   the matching title and author. Record the observed status and Toutiao article permalink
-   or ID, never the Douyin URL. Report pending review separately from publication.
+1. Check only the requested editions in the original source ledger for the same author.
+   Skip completed entries and reconcile pending ones. Never switch formats to bypass a duplicate.
+2. Verify the supplied Douyin viewer URL or the same video's published `douyin` record.
+   Include the same link once in each post. If missing, inaccessible or under review, keep
+   drafts in chat. Never substitute B站 or YouTube or start an unrequested Douyin upload.
+   For local drafts use supplied or saved links without browsing and flag unverified access.
+3. Open https://mp.toutiao.com/ and verify the author. Follow the shared login stop rule.
+   Select and verify the editor heading before entering each draft.
+   - **发布微头条** (`--edition weitoutiao`, default): write one or two Chinese sentences about
+     a specific highlight. Put the Douyin URL on its own final line and paste the complete text
+     once. Pick 2–3 distinct, relevant covers from the project's original images, strongest first.
+     Use fewer if needed. If none are suitable, keep the draft and report the missing images.
+     Paste the images or use 图片 if needed. Verify order and avoid duplicate attachments.
+   - **图文 / 文章** (`--edition article`, explicit only): enter the title separately, [reuse relevant project
+     covers](../SKILL.md#article-illustrations) in the body and place the Douyin link near
+     the demonstration or conclusion. Hold this draft if no suitable image is available.
+4. For each format check the copy, pictures, declarations, audience and link in preview.
+   If the editor blocks or strips the link, hold that draft before begin. Otherwise run begin
+   for this edition immediately before authorized submission and submit once if allowed.
+   Check 内容管理 for the matching format, author and title or opening text. Record its own
+   Toutiao permalink or ID and status before switching editors. Check for an existing
+   微头条 before posting it, including any automatic share. Report each requested outcome.

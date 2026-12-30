@@ -3,7 +3,7 @@
 Open https://cp.kuaishou.com/ and verify the 快手号. Choose 上传视频 in the creator workspace.
 Use the default edition. Attach the prepared video and wait for the matching preview.
 
-- Write a Chinese description with the main action or result first. Select relevant 话题 once.
+- Lead with the main action or result. [Fill the Chinese description and spaced #话题 together](../SKILL.md#fill-the-video-description-once).
 - Check the custom cover or selected frame in the feed and profile crops. Verify audio and orientation.
 - Check visibility, scheduling, declarations and warnings. Avoid adding a location, product,
   promotion or cross-posting destination without a request.

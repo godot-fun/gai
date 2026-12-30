@@ -92,19 +92,20 @@ class HistoryTests(unittest.TestCase):
         self.assertFalse(history(self.source, "begin", "weibo", "12345")["allowed"])
         self.assertEqual([row["url"] for row in history(self.source)["records"]], [viewer, post])
 
-    def test_toutiao_article_only(self):
-        for edition in ("default", "weitoutiao"):
-            args = dict(platform="toutiao", account="demo", edition=edition)
+    def test_toutiao_pair(self):
+        args = dict(platform="toutiao", account="demo")
+        for edition in ("default", "video"):
             with self.assertRaises(ValueError):
-                history(self.source, "begin", **args)
+                history(self.source, "begin", **args, edition=edition)
+        history(self.source, "record", **args, status="published", post_id="legacy-video")
+        for edition in ("article", "weitoutiao"):
+            args["edition"] = edition
+            self.assertTrue(history(self.source, "begin", **args)["allowed"])
+            with self.assertRaises(ValueError):
+                history(self.source, "record", **args, status="published", url="https://www.douyin.com/video/123")
             history(self.source, "record", **args, status="published", post_id=edition)
-        args = dict(platform="toutiao", account="demo", edition="article")
-        self.assertTrue(history(self.source, "begin", **args)["allowed"])
-        with self.assertRaises(ValueError):
-            history(self.source, "record", **args, status="published", url="https://www.douyin.com/video/123")
-        history(self.source, "record", **args, status="published", post_id="article")
-        self.assertFalse(history(self.source, "begin", **args)["allowed"])
-        self.assertEqual(len(history(self.source)["records"]), 3)
+            self.assertFalse(history(self.source, "begin", **args)["allowed"])
+        self.assertEqual([r["id"] for r in history(self.source)["records"]], ["legacy-video", "article", "weitoutiao"])
 
     def test_reject_creator_links(self):
         for platform, url in (

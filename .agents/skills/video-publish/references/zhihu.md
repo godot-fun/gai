@@ -1,5 +1,11 @@
 # 知乎 · zhihu
 
+## Markdown article format
+
+Write and preview Zhihu articles in Chinese Markdown by default. Keep the title separate.
+Use `##` and `###` for sections, lists for steps, fenced code blocks with a language tag for
+code, and descriptive Markdown links. In local drafts use relative paths for illustrations.
+
 ## Include the Bilibili video by default
 
 For a video-related article, even when only 知乎 is named:
@@ -21,8 +27,25 @@ Bilibili upload from an article request.
 
 ## Write and publish
 
+Follow the [article illustration rules](../SKILL.md#article-illustrations). Choose a lead cover
+and place other relevant project images next to the examples or results they illustrate.
+
 Use https://zhuanlan.zhihu.com/write or 写文章 on https://www.zhihu.com/. Confirm the author and intended column. Create an article, not a question or answer.
 
 For new writing, aim for 1500–3500 Chinese characters when supported by the material. Open with a specific question or result. Explain context, approach, concrete examples, tradeoffs and takeaways under descriptive headings. Use only shareable excerpts from the user's actual code. Avoid padding thin sources.
 
-Enter the title separately and omit a duplicate H1. Apply headings, lists and code through editor controls when Markdown is not rendered. Check paragraph breaks, code indentation and any authorized images. Set relevant topics and supplied cover where available. Check the preview before 发布. Verify the resulting article or management entry and report pending review accurately.
+Enter the title once. Use Markdown import or Markdown mode if available. If the editor shows
+literal markup, apply formatting with editor controls. In the rich editor, paste local images
+in place of file references with Ctrl+V. Before 发布, verify rendered headings, lists, code indentation, links,
+images and paragraph breaks in preview. Never publish raw local paths.
+
+## 发布设置 → 投稿至问题
+
+1. Set the cover and 文章话题. Separately open 投稿至问题. Use the user's specified question
+   if provided. Otherwise choose one existing question the article directly answers from the
+   suggestions. If needed, search using keywords from the title and main point.
+2. Before the shared begin check, verify the selected question title appears in place of 未选择.
+   If no relevant question is available or the selection does not persist, keep the draft and
+   report what is missing. Never create a new question or post a separate answer.
+3. After authorized publication, verify the article or management entry. Report the selected
+   question title and the observed publication or review status.

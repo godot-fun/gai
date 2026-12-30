@@ -4,7 +4,7 @@ Open https://creator.xiaohongshu.com/ and choose 发布笔记. Verify the creato
 
 - Use a video note for a supplied video unless the user requests 图文. Use an image note for an ordered set of images.
 - Attach the video, or upload the ordered images with the first one as cover. Check the preview and flag missing assets.
-- Write a Chinese title (keep it short, within the current limit) and body based on supplied material. Preserve the author's voice and avoid invented personal experiences. Add relevant #话题 with the topic picker and check the rendered topics. Omit automatic cross-platform links.
+- Write a short Chinese title separately. [Fill the body and spaced #话题 together](../SKILL.md#fill-the-video-description-once). Preserve the author's voice, avoid invented experiences and omit automatic cross-platform links.
 - Use the supplied separate cover if available and check the crop; otherwise inspect the selected frame.
 - Check visibility, timing and warnings before 发布. Confirm the account and any required declarations such as 原创 or AI content; ask only when they cannot be resolved from the user's request and material.
 
