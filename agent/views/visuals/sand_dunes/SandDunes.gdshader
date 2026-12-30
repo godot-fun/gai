@@ -1,6 +1,7 @@
 shader_type canvas_item;
 render_mode unshaded, blend_mix;
 
+#include "res://agent/views/visuals/VisualBlend.gdshaderinc"
 #include "res://agent/views/visuals/sand_dunes/DuneField.gdshaderinc"
 
 #include "res://agent/views/visuals/sand_dunes/DuneLens.gdshaderinc"
@@ -225,5 +226,6 @@ void fragment() {
 	}
 	col += (hash(FRAGCOORD.xy) - 0.5) * 0.03;
 	float opacity = min(1.0, overlay_opacity * (1.0 + 0.22 * highlight));
+	opacity *= 1.0 - protected_ui(SCREEN_UV).a;
 	COLOR = vec4(clamp(col, vec3(0.0), vec3(1.0)), opacity * (light_theme ? 0.81 : 1.0) * COLOR.a);
 }

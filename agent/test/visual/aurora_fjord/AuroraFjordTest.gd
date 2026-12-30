@@ -93,6 +93,8 @@ func mounted_restart_during_release_test() -> void:
 	assert(grid != null and grid == effect.lake.get_shader_parameter("noise_grid"))
 	assert(grid == effect.overlay.get_shader_parameter("noise_grid"))
 	assert(effect.overlay.get_shader_parameter("dawn") == ThemeColor.is_light_theme())
+	assert(effect.overlay.get_shader_parameter("paper") == Colors.app_background)
+	assert(effect.find_children("*", "BackBufferCopy", true, false).is_empty())
 	effect.on_agent_end(1, "")
 	effect.on_agent_start(2)
 	effect.on_tool_execution_start(2, "next", "grep", {} as Dictionary[String, Variant])

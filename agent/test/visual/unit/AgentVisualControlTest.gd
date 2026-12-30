@@ -37,7 +37,7 @@ static func every_effect_mounts_on_the_expected_layer_test() -> void:
 		var effect := SimulateAgent.prepare_effect(visuals, id as VisualControl.Type)
 		var name := str(Type.find_key(id))
 		assert(effect != null and effect.get_parent() == visuals, name)
-		var background := id in [Type.CIRCUIT_BOARD, Type.LAVA_LAMP, Type.SAND_DUNES, Type.NOISE_TERRAIN]
+		var background := id == Type.CIRCUIT_BOARD
 		var expected := VisualControl.BACKGROUND_LAYER if background else VisualControl.OVERLAY_LAYER
 		assert(visuals.layer == expected, name)
 		visuals.free()

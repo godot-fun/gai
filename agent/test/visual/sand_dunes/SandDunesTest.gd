@@ -221,7 +221,7 @@ func create_stage(tree: SceneTree) -> SandDunes:
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	tree.root.add_child(viewport)
 	var background := ColorRect.new()
-	background.color = Color.BLACK
+	background.color = Colors.app_background
 	background.size = viewport.size
 	viewport.add_child(background)
 	var effect := SandDunes.new()

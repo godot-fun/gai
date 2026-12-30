@@ -74,10 +74,6 @@ var surface := ShaderMaterial.new()
 var layers: Array[ShaderMaterial] = [surface, needles, falls, spray, masonry, lanterns, air, mist, clouds]
 
 
-func is_overlay() -> bool:
-	return false
-
-
 func _ready() -> void:
 	super._ready()
 	terrain = SubViewport.new()
@@ -278,6 +274,7 @@ func on_resized() -> void:
 
 
 func on_theme_changed() -> void:
+	shader_material.set_shader_parameter("paper", Colors.app_background)
 	shader_material.set_shader_parameter("light_theme", ThemeColor.is_light_theme())
 	pass
 

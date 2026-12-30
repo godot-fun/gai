@@ -96,7 +96,7 @@ func _ready() -> void:
 
 
 ## Allocate the render target on first presentation. The river samples only the
-## isolated scenery. The final pass applies rain and fades.
+## isolated scenery. The final pass blends the rainy city with the UI.
 func mount_stage() -> void:
 	stage = SubViewport.new()
 	stage.name = "Waterfront"
@@ -113,6 +113,7 @@ func mount_stage() -> void:
 		if layer is Node2D:
 			layer.reparent(stage, false)
 	composite.shader = COMPOSITE_SHADER
+	composite.set_shader_parameter("paper", Colors.app_background)
 	surface = TextureRect.new()
 	surface.name = "Composite"
 	surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -160,6 +161,8 @@ func on_resized() -> void:
 
 
 func on_theme_changed() -> void:
+	if stage != null:
+		composite.set_shader_parameter("paper", Colors.app_background)
 	if is_visible_in_tree():
 		update_child_nodes()
 	pass

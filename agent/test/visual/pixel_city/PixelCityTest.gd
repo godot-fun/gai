@@ -90,6 +90,17 @@ func river_reflections_only_show_in_dark_theme_test() -> void:
 	pass
 
 
+func composite_syncs_ui_background_test() -> void:
+	var effect := PixelCity.new()
+	effect.mount_stage()
+	assert(effect.composite.get_shader_parameter("paper") == Colors.app_background)
+	effect.composite.set_shader_parameter("paper", Color.TRANSPARENT)
+	effect.on_theme_changed()
+	assert(effect.composite.get_shader_parameter("paper") == Colors.app_background)
+	effect.free()
+	pass
+
+
 func river_uses_local_surface_shader_test() -> void:
 	var effect := VisualControl.create_effect(VisualControl.Type.PIXEL_CITY) as PixelCity
 	var river_node := effect.get_node("River") as PixelRiver

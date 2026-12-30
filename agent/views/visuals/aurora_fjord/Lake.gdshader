@@ -1,4 +1,4 @@
-﻿shader_type canvas_item;
+shader_type canvas_item;
 render_mode unshaded, blend_disabled;
 
 uniform float split;
@@ -97,7 +97,7 @@ vec3 water_color(vec3 radiance, float cos_incidence, float reflected_y) {
 	return mix(deep,water,0.47+0.46*sqrt(fresnel)+0.171*sky);
 }
 
-vec3 lake_color(vec2 screen, float depth, float aspect, float pixel, out float moon_distance) {
+vec3 lake_color(vec2 screen, float depth, float aspect, float pixel) {
 	// Project onto the lake plane. The derivative of its distance gives
 	// the length of a pixel on the water, independent of the display size.
 	float t = wave_time;
@@ -131,7 +131,7 @@ vec3 lake_color(vec2 screen, float depth, float aspect, float pixel, out float m
 	vec2 reflected = mirror(eye,normal,plane_uv,aspect);
 	float blur = 0.0017+0.0081*strength;
 	vec2 celestial = (reflected-moon)*vec2(aspect,1.0);
-	moon_distance = length(celestial);
+	float moon_distance = length(celestial);
 	float glare = 1.0-smoothstep(0.012,0.11,moon_distance);
 	vec2 spread = vec2(0.105,1.0)*blur + vec2(0.019,0.026)*glare;
 	vec3 radiance = reflection(reflected/vec2(1.0,shore_line),spread/vec2(aspect,shore_line),glare);
@@ -215,12 +215,6 @@ float flurries(vec2 p, float density, float t) {
 	return smoothstep(0.68,0.93,h) * exp(-dot(d,d) * 1160.0) * shimmer;
 }
 
-float scene_opacity(vec2 screen, float moon_distance) {
-	float center = 1.0 - smoothstep(0.16,0.53,length((screen-0.5)*vec2(1.12,1.0)));
-	float focal = 1.0 - smoothstep(0.046,0.175,moon_distance);
-	return mix(0.98 - 0.51*center,1.0,focal)*(dawn ? 0.83 : 1.0);
-}
-
 void fragment() {
 	// Map water from the bottom edge so each row lands on a pixel centre.
 	// The fractional shore position is still used for the reflected rays.
@@ -229,12 +223,10 @@ void fragment() {
 	vec2 aspect = vec2(view_aspect, 1.0);
 	float pixel = fwidth(screen.y);
 	float depth = (screen.y - shore_line) / (1.0 - shore_line);
-	float moon_distance;
 	vec3 scene;
 	if (UV.y >= split) {
-		scene = lake_color(screen, depth, aspect.x, pixel, moon_distance);
+		scene = lake_color(screen, depth, aspect.x, pixel);
 	} else {
-		moon_distance = length((screen-moon)*aspect);
 		vec4 panorama = textureLod(landscape,vec2(UV.x,UV.y/split),0.0);
 		// Reserve the static part of the shading for the native pass.
 		scene = panorama.rgb - panorama.a * detail * snow_tint();
@@ -246,7 +238,5 @@ void fragment() {
 	scene += vec3(0.83,0.95,1.0) * snowflakes * (0.46 + 0.39 * mist);
 	scene *= vignette(screen);
 	scene += (hash(floor(FRAGCOORD.xy)) - 0.5) / 180.0;
-
-	// Opacity follows the moon in the sky and along its reflection.
-	COLOR = vec4(scene,scene_opacity(screen,moon_distance));
+	COLOR = vec4(scene,dawn ? 0.83 : 1.0);
 }

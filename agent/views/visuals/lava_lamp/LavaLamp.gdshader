@@ -1,5 +1,7 @@
 shader_type canvas_item;
 
+#include "res://agent/views/visuals/VisualBlend.gdshaderinc"
+
 uniform float presence;
 uniform float lamp_time;
 uniform float aspect;
@@ -10,7 +12,6 @@ uniform vec4 blob_fx[32]; // tint (-1 - tint for tools), heat, error, glow
 uniform bool light_mode;
 uniform vec4 accent_color : source_color;
 uniform vec4 error_color : source_color;
-uniform vec4 background_color : source_color;
 
 // Studio lighting in linear radiance. Long rectangular lights read as moving
 // ribbons across the convex lobes and fold over the saddles when they merge.
@@ -214,7 +215,7 @@ void fragment() {
 	float opacity = 0.0;
 
 	if (aura > 0.0001 || coverage > 0.0) {
-		vec3 source = background_color.rgb;
+		vec3 source = paper.rgb;
 		result = atmosphere(source, uv, aura, warmth, h);
 		if (coverage > 0.0) {
 			vec3 surface = molten(uv, n, z, fx, tool, aa, layers);
@@ -226,7 +227,7 @@ void fragment() {
 			result = mix(result, mix(source, surface, light_mode ? 0.75 : 0.96), coverage);
 		}
 		result += flare * (light_mode ? 0.32 : 0.68);
-		opacity = presence;
+		opacity = presence * (1.0 - protected_ui(SCREEN_UV).a);
 	}
 	COLOR = vec4(result, opacity * COLOR.a);
 }

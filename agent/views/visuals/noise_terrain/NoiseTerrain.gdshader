@@ -1,6 +1,7 @@
 shader_type canvas_item;
 render_mode unshaded;
 
+#include "res://agent/views/visuals/VisualBlend.gdshaderinc"
 #include "Grain.gdshaderinc"
 
 uniform sampler2D landscape : filter_linear, repeat_disable;
@@ -71,6 +72,7 @@ void fragment() {
 	if (composite.a < 0.001) {
 		COLOR = vec4(0.0);
 	} else {
-		COLOR = vec4(composite.rgb/composite.a,composite.a*0.92*COLOR.a);
+		float visibility = 1.0 - protected_ui(SCREEN_UV).a;
+		COLOR = vec4(composite.rgb/composite.a, composite.a * 0.92 * visibility * COLOR.a);
 	}
 }

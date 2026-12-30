@@ -8,6 +8,7 @@ uniform float detail;
 uniform float split;
 uniform float water_span;
 
+#include "res://agent/views/visuals/VisualBlend.gdshaderinc"
 #include "res://agent/views/visuals/aurora_fjord/FjordCommon.gdshaderinc"
 #include "res://agent/views/visuals/aurora_fjord/Moonlight.gdshaderinc"
 
@@ -73,5 +74,6 @@ void fragment() {
 		scene.rgb = mix(scene.rgb,moon_color(moon_xy,pixel)*vignette(UV),amount);
 	}
 	scene.rgb = foreground(scene.rgb,UV);
-	COLOR = vec4(scene.rgb, scene.a * COLOR.a);
+	float visibility = 1.0 - protected_ui(SCREEN_UV).a;
+	COLOR = vec4(scene.rgb, scene.a * visibility * COLOR.a);
 }

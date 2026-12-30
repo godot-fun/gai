@@ -79,7 +79,7 @@ class WaxSurface extends ColorRect:
 		pass
 
 	func update_theme_presentation() -> void:
-		lava_material.set_shader_parameter("background_color", Colors.app_background)
+		lava_material.set_shader_parameter("paper", Colors.app_background)
 		lava_material.set_shader_parameter("accent_color", VisualColor.neon_color(ThemeColor.accent_theme_color()))
 		lava_material.set_shader_parameter("error_color", Colors.error)
 		lava_material.set_shader_parameter("light_mode", ThemeColor.is_light_theme())
@@ -144,10 +144,6 @@ var presence: float = 0.0
 var lamp_time: float = 0.0
 var last_size := Vector2.ZERO
 var rng := RandomNumberGenerator.new()
-
-
-func is_overlay() -> bool:
-	return false
 
 
 func _ready() -> void:

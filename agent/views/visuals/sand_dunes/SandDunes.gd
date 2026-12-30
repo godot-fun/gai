@@ -37,10 +37,6 @@ func _init() -> void:
 	pass
 
 
-func is_overlay() -> bool:
-	return false
-
-
 func _ready() -> void:
 	super._ready()
 	canvas = ColorRect.new()
@@ -91,6 +87,7 @@ func bake_field(parent: Node, field_name: String, field_material: ShaderMaterial
 
 func on_theme_changed() -> void:
 	if shader_material != null:
+		shader_material.set_shader_parameter("paper", Colors.app_background)
 		shader_material.set_shader_parameter("light_theme", not ThemeColor.is_dark_theme())
 	pass
 

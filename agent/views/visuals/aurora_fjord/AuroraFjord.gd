@@ -258,6 +258,7 @@ func animated_width(aspect: float, water_rows: int) -> int:
 func on_theme_changed() -> void:
 	render_delay = 0.0
 	var dawn := ThemeColor.is_light_theme()
+	overlay.set_shader_parameter("paper", Colors.app_background)
 	for layer: ShaderMaterial in [sky, lake, overlay]:
 		layer.set_shader_parameter("dawn", dawn)
 	pass
