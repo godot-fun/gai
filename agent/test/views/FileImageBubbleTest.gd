@@ -97,6 +97,8 @@ static func action_group_live_bubbles_test() -> void:
 		var action := {"action": "click", "ref": "e1"} if tool == BrowserTool.NAME else {"action": "wait"}
 		var args: Dictionary[String, Variant] = {"actions": [action]}
 		for i in 3:
+			if i == 1:
+				AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_THINKING, ChatEntry.TITLE_THINKING, "plan")
 			var path := write_image("%s_%d.png" % [tool, i], Vector2i(640, 360))
 			var details := AgentToolResult.ui_image_details(tool, str(i), path)
 			var result := AgentToolResult.error(str(i), details) if i == 1 else AgentToolResult.ok(str(i), details)
@@ -109,7 +111,8 @@ static func action_group_live_bubbles_test() -> void:
 					assert((list.get_child(0) as WebToolBubble).summary.text == "click")
 			RuntimeManager.on_tool_execution_end(session.id, str(i), tool, result)
 		await view.chat_bubble_flusher.flush()
-		assert(list.get_child_count() == 2)
+		assert(list.get_child_count() == 3)
+		assert((list.get_child(2) as ThinkingBubble).body.text == "plan")
 		var summary := list.get_child(0).find_children("*", "LineEdit", true, false)[0] as LineEdit
 		var expected := "click(Tab 0) › click(Tab 1) › click(Tab 2)" if tool == BrowserTool.NAME else "wait → wait → wait"
 		assert(summary.text == expected)
@@ -123,7 +126,8 @@ static func action_group_live_bubbles_test() -> void:
 		var rebuilt := view.chat_list_cache.show(session.id, container)
 		for entry: ChatEntry in saved.chat_entries:
 			view.chat_list_cache.append_entry(session.id, entry)
-		assert(rebuilt.get_child_count() == 2)
+		assert(rebuilt.get_child_count() == 3)
+		assert((rebuilt.get_child(2) as ThinkingBubble).body.text == "plan")
 		if tool == BrowserTool.NAME:
 			assert((rebuilt.get_child(0) as WebToolBubble).summary.text == expected)
 		await wait_for_gallery((rebuilt.get_child(1) as ImageResultBubble).gallery, 3)

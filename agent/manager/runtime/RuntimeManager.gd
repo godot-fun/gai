@@ -215,17 +215,26 @@ static func on_message_update(session_id: int, chunk: String, stream_kind: Strin
 # Tool execution entries
 # ---------------------------------------------------------------------------
 
-## AgentLoop runs tools serially. A new call leaves a tool entry at the end, while a continuation
-## leaves the existing call and result together, including after a failure or a session reload.
-static func ends_with_computer_or_browser_pair(entries: Array[ChatEntry], tool_name: String) -> bool:
-	if entries.size() < 2 or entries[-2].title != tool_name:
-		return false
-	match tool_name:
-		BrowserTool.NAME:
-			return entries[-2].kind == ChatEntry.KIND_WEB_TOOL and entries[-1].kind == ChatEntry.KIND_WEB_RESULT
-		ComputerTool.NAME:
-			return entries[-2].kind == ChatEntry.KIND_COMPUTER_TOOL and entries[-1].kind == ChatEntry.KIND_COMPUTER_RESULT
-	return false
+## Skip trailing thinking bubbles in place. Only the nearest complete call/result pair can continue.
+static func find_action_group_start(entries: Array[ChatEntry], tool_name: String) -> int:
+	if tool_name != BrowserTool.NAME and tool_name != ComputerTool.NAME:
+		return -1
+	var result_idx := entries.size() - 1
+	while result_idx >= 0 and entries[result_idx].kind == ChatEntry.KIND_THINKING:
+		result_idx -= 1
+	if result_idx < 1:
+		return -1
+	var call_idx := result_idx - 1
+	var call := entries[call_idx]
+	var result := entries[result_idx]
+	if call.title != tool_name:
+		return -1
+	if tool_name == BrowserTool.NAME:
+		if call.kind == ChatEntry.KIND_WEB_TOOL and result.kind == ChatEntry.KIND_WEB_RESULT:
+			return call_idx
+	elif call.kind == ChatEntry.KIND_COMPUTER_TOOL and result.kind == ChatEntry.KIND_COMPUTER_RESULT:
+		return call_idx
+	return -1
 
 
 static func on_tool_execution_start(session_id: int, _tool_call_id: String, tool_name: String, args: Dictionary[String, Variant]) -> void:
@@ -237,8 +246,9 @@ static func on_tool_execution_start(session_id: int, _tool_call_id: String, tool
 	var summary := ToolHelper.get_tool_call_summary(tool_name, args)
 	var entries := session.chat_entries
 	var runtime := get_runtime(session_id)
-	if ends_with_computer_or_browser_pair(entries, tool_name) and (runtime == null or not runtime.stop_requested):
-		var call := entries[-2]
+	var group_start := find_action_group_start(entries, tool_name)
+	if group_start >= 0 and (runtime == null or not runtime.stop_requested):
+		var call := entries[group_start]
 		var body := ToolHelper.join_action_summaries(tool_name, [call.body, summary])
 		if body != call.body:
 			call.body = body
@@ -289,12 +299,13 @@ static func on_tool_execution_end(session_id: int, _tool_call_id: String, tool_n
 		return
 
 	# A merged call precedes its result. A new call is still the last entry.
-	var merge := ends_with_computer_or_browser_pair(entries, tool_name)
+	var group_start := find_action_group_start(entries, tool_name)
+	var merge := group_start >= 0
 	if tool_name == BrowserTool.NAME:
 		var actions := str(details.get(ChatEntry.DETAIL_SUMMARY, "")).split("\n", false)
 		details.erase(ChatEntry.DETAIL_SUMMARY)
 		if not actions.is_empty() and not entries.is_empty():
-			var call := entries[-2] if merge else entries[-1]
+			var call := entries[group_start] if merge else entries[-1]
 			if call.kind == ChatEntry.KIND_WEB_TOOL and call.title == tool_name:
 				var summary := ToolHelper.BROWSER_SEPARATOR.join(actions)
 				if merge:
@@ -307,7 +318,7 @@ static func on_tool_execution_end(session_id: int, _tool_call_id: String, tool_n
 
 	var body: String = details.get(ChatEntry.DETAIL_BODY, "")
 	if merge:
-		var result := entries[-1]
+		var result := entries[group_start + 1]
 		result.append_action_result(body, details.get(ChatEntry.DETAIL_IMAGE_PATHS, ""))
 		AgentEvents.events.chat_entry_update.emit(session.id, result, StringUtils.EMPTY)
 		return
