@@ -176,3 +176,154 @@ func abacus_survives_a_full_event_sequence_in_tree_test() -> void:
 	effect.queue_free()
 	await scene_tree.process_frame
 	pass
+
+
+func reversing_mid_slide_never_crosses_a_neighbor_test() -> void:
+	var effect := new_abacus()
+	for step in range(150):
+		effect.set_value([4, 5, 8, 2, 0, 9, 1, 7, 3][step % 9])
+		effect.step_abacus(1.0 / float(20 + (step * 17) % 120))
+		var slides := effect.rods[0].slides
+		for row in range(Abacus.Instrument.ROWS):
+			assert(slides[row] >= 0.0 and slides[row] <= 1.0)
+			if row == 0 or row == Abacus.UPPER_BEADS:
+				continue
+			var near := Abacus.Instrument.bead_y(row - 1, slides[row - 1])
+			var far := Abacus.Instrument.bead_y(row, slides[row])
+			var spacing := (far - near) if row < Abacus.UPPER_BEADS else (near - far)
+			assert(spacing >= Abacus.Carving.PITCH - 0.00001, "bead crossed its neighbor")
+	effect.free()
+	pass
+
+
+func carry_waits_for_the_previous_rod_and_expires_test() -> void:
+	var effect := new_abacus()
+	effect.set_value(99)
+	for _frame in range(20):
+		effect.step_abacus(1.0 / 30.0)
+	effect.set_value(100)
+	assert(effect.carries.size() == 2)
+	effect.step_abacus(0.04)
+	assert(effect.rods[0].lower_pos < 4.0)
+	assert(effect.rods[1].lower_pos == 4.0)
+	assert(effect.rods[2].lower_pos == 0.0)
+	for _frame in range(60):
+		effect.step_abacus(1.0 / 60.0)
+	assert(effect.rods[2].lower_pos == 1.0)
+	assert(effect.carries.is_empty() and effect.clacks.is_empty())
+	effect.set_value(0)
+	assert(effect.carries.is_empty())
+	effect.free()
+	pass
+
+
+func stream_burst_bounds_the_count_and_transients_test() -> void:
+	var effect := new_abacus()
+	for index in range(240):
+		effect.set_value(index * 10 + 9)
+		effect.set_value(index * 10 + 10)
+		effect.step_abacus(0.001)
+	assert(effect.carries.size() <= Abacus.RODS)
+	assert(effect.clacks.size() <= Abacus.MAX_CLACKS)
+	effect.set_value(Abacus.CAPACITY + 1)
+	effect.on_message_update(1, "the count cannot overflow the nine rods", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(effect.value == Abacus.CAPACITY)
+	for rod: Abacus.Rod in effect.rods:
+		assert(Abacus.rod_value(rod.target_upper, rod.target_lower) == 9)
+	effect.free()
+	pass
+
+
+func same_tool_id_in_two_sessions_keeps_its_own_highlight_test() -> void:
+	var effect := new_abacus()
+	var args: Dictionary[String, Variant] = {}
+	effect.set_value(9)
+	effect.on_tool_execution_start(1, "call", "read", args)
+	assert(effect.active_rod == 1)
+	effect.set_value(99)
+	effect.on_tool_execution_start(2, "call", "read", args)
+	assert(effect.active_rod == 2 and effect.tools.size() == 2)
+	effect.on_session_detached(2)
+	assert(effect.active_rod == 1)
+	effect.on_tool_execution_end(2, "call", "read", AgentToolResult.ok("late"))
+	assert(effect.value == 99 and effect.active_rod == 1)
+	effect.on_tool_execution_end(1, "call", "read", AgentToolResult.ok("done"))
+	assert(effect.value == 100 and effect.active_rod == -1)
+	effect.free()
+	pass
+
+
+func clearing_rejects_late_events_and_restart_resets_flight_test() -> void:
+	var effect := new_abacus()
+	effect.set_value(99)
+	effect.on_tool_execution_start(1, "pending", "read", {} as Dictionary[String, Variant])
+	effect.on_agent_end(1, "Stop.")
+	effect.on_tool_execution_end(1, "pending", "read", AgentToolResult.ok("late"))
+	effect.on_message_update(1, "late content", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(effect.value == 0 and effect.tools.is_empty() and effect.carries.is_empty())
+	assert(effect.rods[0].shake == 0.0)
+	effect.step_abacus(0.12)
+	effect.on_agent_start(2)
+	assert(not effect.clearing and effect.clock == 0.0 and effect.end_age == 0.0)
+	assert(effect.active_rod == -1 and effect.preview_value == 0)
+	effect.free()
+	pass
+
+
+func stage_tracks_the_view_without_resetting_the_count_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(1440, 900)
+	tree.root.add_child(viewport)
+	var effect := Abacus.new()
+	viewport.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	effect.set_process(false)
+	effect.set_value(27)
+	for _frame in range(100):
+		effect.step_abacus(1.0 / 60.0)
+	for bounds: Vector2i in [Vector2i(390, 844), Vector2i(1280, 720), Vector2i(3840, 2160)]:
+		viewport.size = bounds
+		await tree.process_frame
+		effect.update_view(0.0)
+		assert(effect.value == 27 and effect.rods[0].lower_pos == 2.0)
+		assert(effect.instrument.stage.size.x <= 2048)
+		assert(effect.instrument.beads.instance_count == 63)
+		assert(effect.instrument.flights.count(0.0) == 63)
+		for node: Node in effect.find_children("*", "Control", true, false):
+			assert(node.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+		for x: float in [-4.96, 4.96]:
+			for y: float in [-3.2, 3.2]:
+				var point := effect.instrument.project(Vector3(x, y, 0.32))
+				assert(Rect2(Vector2.ZERO, Vector2(bounds)).has_point(point))
+	effect.set_visual_visible(false, false)
+	assert(effect.instrument.stage.size == Vector2i(2, 2))
+	viewport.free()
+	pass
+
+
+func ending_during_assembly_reverses_the_orbits_smoothly_test() -> void:
+	var effect := new_abacus()
+	for _frame in range(9):
+		effect.step_abacus(1.0 / 60.0)
+	effect.on_agent_end(1, "")
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	tree.root.add_child(effect)
+	effect.set_process(false)
+	effect.set_visual_visible(true, false)
+	var previous := effect.instrument.heads.duplicate()
+	for _frame in range(108):
+		effect.step_abacus(1.0 / 60.0)
+		effect.update_view(0.0)
+		for index in range(previous.size()):
+			var next := effect.instrument.heads[index]
+			assert(previous[index].distance_to(next) < effect.unit * 0.85, "flight jumped on reversal")
+			previous[index] = next
+	assert(effect.instrument.flights.count(1.0) == 63)
+	assert(effect.instrument.assembly == 0.0)
+	effect.free()
+	pass

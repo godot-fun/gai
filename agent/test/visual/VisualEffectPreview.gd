@@ -8,154 +8,112 @@ extends Control
 
 ## When reordering groups or effects within a group, update [enum Visuals.Type]
 ## in the same order so the toolbar matches this preview.
-const EFFECT_GROUPS: Array[Dictionary] = [
-	{
-		"title": "Core",
-		"effects": [
-			{"type": Visuals.Type.JARVIS, "label": "Jarvis"},
-			{"type": Visuals.Type.TRANSFORMER, "label": "Transformer"},
-		],
-	},
-	{
-		"title": "Tools",
-		"effects": [
-			{"type": Visuals.Type.REASONING_TREE, "label": "Reasoning Tree"},
-			{"type": Visuals.Type.TOOL_CONSTELLATION, "label": "Tool Constellation"},
-			{"type": Visuals.Type.EARTH_DISPATCH, "label": "Earth Dispatch"},
-			{"type": Visuals.Type.QUANTUM_CIRCUIT, "label": "Quantum Circuit"},
-			{"type": Visuals.Type.CIRCUIT_BOARD, "label": "Circuit Board"},
-			{"type": Visuals.Type.ORRERY, "label": "Orrery"},
-		],
-	},
-	{
-		"title": "Context",
-		"effects": [
-			{"type": Visuals.Type.CONTEXT_MEMORY_RIVER, "label": "Context Memory River"},
-			{"type": Visuals.Type.MATRIX_RAIN, "label": "Matrix Rain"},
-			{"type": Visuals.Type.MATRIX_RAIN_3D, "label": "Matrix Rain 3D"},
-			{"type": Visuals.Type.PIANO_RHYTHM, "label": "Piano Rhythm"},
-			{"type": Visuals.Type.PROMPT_VORTEX, "label": "Prompt Vortex"},
-			{"type": Visuals.Type.WARPED_TEXT_WALL, "label": "Warped Text Wall"},
-			{"type": Visuals.Type.ASCII_CLOUD_BANNER, "label": "ASCII Cloud Banner"},
-		],
-	},
-	{
-		"title": "Space",
-		"effects": [
-			{"type": Visuals.Type.NEURAL_AURORA, "label": "Neural Aurora"},
-			{"type": Visuals.Type.SEMANTIC_BLACK_HOLE, "label": "Semantic Black Hole"},
-			{"type": Visuals.Type.EVENT_HORIZON, "label": "Event Horizon"},
-			{"type": Visuals.Type.STELLAR_FIELD, "label": "Stellar Field"},
-			{"type": Visuals.Type.GALAXY, "label": "Galaxy"},
-			{"type": Visuals.Type.SOLAR_SYSTEM, "label": "Solar System"},
-			{"type": Visuals.Type.SHELLS, "label": "Shells"},
-			{"type": Visuals.Type.PILLARS, "label": "Pillars"},
-		],
-	},
-	{
-		"title": "Geometry",
-		"effects": [
-			{"type": Visuals.Type.PARTICLE_ASSEMBLY_ART, "label": "Particle Assembly Art"},
-			{"type": Visuals.Type.BLACK_RUBIKS_CUBE, "label": "Black Rubik's Cube"},
-			{"type": Visuals.Type.GEOMETRIC_GENESIS, "label": "Geometric Genesis"},
-			{"type": Visuals.Type.CHROME_BLOB, "label": "Chrome Blob"},
-			{"type": Visuals.Type.LIQUID_FREQUENCY, "label": "Liquid Frequency"},
-		],
-	},
-	{
-		"title": "Styles",
-		"effects": [
-			{"type": Visuals.Type.INK_LANDSCAPE, "label": "Ink Landscape"},
-			{"type": Visuals.Type.HOLO_FOIL, "label": "Holo Foil"},
-			{"type": Visuals.Type.SERVAL_LIFE_COAT, "label": "Gilded Silk"},
-		],
-	},
-	{
-		"title": "Nature",
-		"effects": [
-			{"type": Visuals.Type.AURORA_FJORD, "label": "Aurora Fjord"},
-			{"type": Visuals.Type.SAND_DUNES, "label": "Sand Dunes"},
-			{"type": Visuals.Type.NOISE_TERRAIN, "label": "Noise Terrain"},
-		],
-	},
-	{
-		"title": "Pixel",
-		"effects": [
-			{"type": Visuals.Type.PIXEL_CITY, "label": "Pixel City"},
-			{"type": Visuals.Type.VERTICAL_LINE_GLYPH_DITHER, "label": "Vertical-Line Glyph Dither"},
-		],
-	},
-	{
-		"title": "Physics",
-		"effects": [
-			{"type": Visuals.Type.TAI_CHI, "label": "Tai Chi"},
-			{"type": Visuals.Type.SOAP_BUBBLES, "label": "Soap Bubbles"},
-			{"type": Visuals.Type.LAVA_LAMP, "label": "Lava Lamp"},
-			{"type": Visuals.Type.MURMURATION, "label": "Murmuration"},
-			{"type": Visuals.Type.PERLIN_LANDSCAPE, "label": "Perlin Landscape"},
-		],
-	},
-	{
-		"title": "Instruments",
-		"effects": [
-			{"type": Visuals.Type.GO_BOARD, "label": "Go Board"},
-			{"type": Visuals.Type.ABACUS, "label": "Abacus"},
-		],
-	},
-	{
-		"title": "Screen",
-		"effects": [
-			{"type": Visuals.Type.FILTER_CAROUSEL, "label": "Filter Carousel"},
-			{"type": Visuals.Type.ELECTRONIC_CONTOURS, "label": "Electronic Contours"},
-			{"type": Visuals.Type.READING_LOUPE, "label": "Reading Loupe"},
-			{"type": Visuals.Type.PHOSPHOR_SCOPE, "label": "Phosphor Scope"},
-			{"type": Visuals.Type.HEAT_MIRAGE, "label": "Heat Mirage"},
-			{"type": Visuals.Type.EINK_REFRESH, "label": "E-ink Refresh"},
-			{"type": Visuals.Type.IMPOSSIBLE_ROOM, "label": "Impossible Room"},
-			{"type": Visuals.Type.PHASE_WEAVE, "label": "Phase Weave"},
-			{"type": Visuals.Type.TOPOLOGICAL_FOLD, "label": "Topological Fold"},
-			{"type": Visuals.Type.INTERFACE_DELAMINATION, "label": "Interface Delamination"},
-			{"type": Visuals.Type.ZERO_GRAVITY, "label": "Zero Gravity"},
-			{"type": Visuals.Type.RECURSIVE_REALITY_COLLAPSE, "label": "Recursive Reality Collapse"},
-		],
-	},
-	{
-		"title": "Simulation",
-		"effects": [
-			{"type": Visuals.Type.RIPPLE_SURFACE, "label": "Ripple Surface"},
-			{"type": Visuals.Type.TURING_BLOOM, "label": "Turing Bloom"},
-			{"type": Visuals.Type.THERMAL_TRACE, "label": "Thermal Trace"},
-			{"type": Visuals.Type.INK_FLUID, "label": "Ink Fluid"},
-			{"type": Visuals.Type.GLASS_RAIN, "label": "Glass Rain"},
-			{"type": Visuals.Type.CHLADNI_PLATE, "label": "Chladni Plate"},
-			{"type": Visuals.Type.DATAMOSH, "label": "Datamosh"},
-			{"type": Visuals.Type.DARKROOM, "label": "Darkroom"},
-			{"type": Visuals.Type.PHYSARUM_NETWORK, "label": "Physarum Network"},
-			{"type": Visuals.Type.FALLING_SAND, "label": "Falling Sand"},
-			{"type": Visuals.Type.GAME_OF_LIFE, "label": "Game of Life"},
-			{"type": Visuals.Type.DOOM_FIRE, "label": "Doom Fire"},
-			{"type": Visuals.Type.CHROMA_FLUID_FIELD, "label": "Chroma Fluid Field"},
-		],
-	},
-	{
-		"title": "Energy",
-		"effects": [
-			{"type": Visuals.Type.WARP_SPEED, "label": "Warp Speed"},
-			{"type": Visuals.Type.PIPES_3D, "label": "3D Pipes"},
-			{"type": Visuals.Type.FRACTAL_ZOOM, "label": "Fractal Zoom"},
-			{"type": Visuals.Type.TESLA_LIGHTNING, "label": "Tesla Lightning"},
-			{"type": Visuals.Type.EMBER_SNAP, "label": "Ember Snap"},
-		],
-	},
-	{
-		"title": "Game",
-		"effects": [
-			{"type": Visuals.Type.RETRO_SHOOTER, "label": "Retro Shooter"},
-			{"type": Visuals.Type.CAT_3D, "label": "3D Cat"},
-			{"type": Visuals.Type.SHIBA_3D, "label": "3D Shiba Inu"},
-		],
-	},
-]
+const EFFECT_GROUPS: Dictionary[String, Array] = {
+	"Core": [
+		Visuals.Type.JARVIS,
+		Visuals.Type.TRANSFORMER,
+	],
+	"Tools": [
+		Visuals.Type.REASONING_TREE,
+		Visuals.Type.TOOL_CONSTELLATION,
+		Visuals.Type.EARTH_DISPATCH,
+		Visuals.Type.QUANTUM_CIRCUIT,
+		Visuals.Type.CIRCUIT_BOARD,
+		Visuals.Type.ORRERY,
+	],
+	"Context": [
+		Visuals.Type.CONTEXT_MEMORY_RIVER,
+		Visuals.Type.MATRIX_RAIN,
+		Visuals.Type.MATRIX_RAIN_3D,
+		Visuals.Type.PIANO_RHYTHM,
+		Visuals.Type.PROMPT_VORTEX,
+		Visuals.Type.WARPED_TEXT_WALL,
+		Visuals.Type.ASCII_CLOUD_BANNER,
+	],
+	"Space": [
+		Visuals.Type.NEURAL_AURORA,
+		Visuals.Type.SEMANTIC_BLACK_HOLE,
+		Visuals.Type.EVENT_HORIZON,
+		Visuals.Type.STELLAR_FIELD,
+		Visuals.Type.GALAXY,
+		Visuals.Type.SOLAR_SYSTEM,
+		Visuals.Type.SHELLS,
+		Visuals.Type.PILLARS,
+	],
+	"Geometry": [
+		Visuals.Type.PARTICLE_ASSEMBLY_ART,
+		Visuals.Type.BLACK_RUBIKS_CUBE,
+		Visuals.Type.GEOMETRIC_GENESIS,
+		Visuals.Type.CHROME_BLOB,
+		Visuals.Type.LIQUID_FREQUENCY,
+	],
+	"Styles": [
+		Visuals.Type.INK_LANDSCAPE,
+		Visuals.Type.HOLO_FOIL,
+		Visuals.Type.SERVAL_LIFE_COAT,
+	],
+	"Nature": [
+		Visuals.Type.AURORA_FJORD,
+		Visuals.Type.SAND_DUNES,
+		Visuals.Type.NOISE_TERRAIN,
+	],
+	"Pixel": [
+		Visuals.Type.PIXEL_CITY,
+		Visuals.Type.VERTICAL_LINE_GLYPH_DITHER,
+	],
+	"Physics": [
+		Visuals.Type.TAI_CHI,
+		Visuals.Type.SOAP_BUBBLES,
+		Visuals.Type.LAVA_LAMP,
+		Visuals.Type.MURMURATION,
+		Visuals.Type.PERLIN_LANDSCAPE,
+	],
+	"Instruments": [
+		Visuals.Type.GO_BOARD,
+		Visuals.Type.ABACUS,
+	],
+	"Screen": [
+		Visuals.Type.FILTER_CAROUSEL,
+		Visuals.Type.ELECTRONIC_CONTOURS,
+		Visuals.Type.READING_LOUPE,
+		Visuals.Type.PHOSPHOR_SCOPE,
+		Visuals.Type.HEAT_MIRAGE,
+		Visuals.Type.EINK_REFRESH,
+		Visuals.Type.IMPOSSIBLE_ROOM,
+		Visuals.Type.PHASE_WEAVE,
+		Visuals.Type.TOPOLOGICAL_FOLD,
+		Visuals.Type.INTERFACE_DELAMINATION,
+		Visuals.Type.ZERO_GRAVITY,
+		Visuals.Type.RECURSIVE_REALITY_COLLAPSE,
+	],
+	"Simulation": [
+		Visuals.Type.RIPPLE_SURFACE,
+		Visuals.Type.TURING_BLOOM,
+		Visuals.Type.THERMAL_TRACE,
+		Visuals.Type.INK_FLUID,
+		Visuals.Type.GLASS_RAIN,
+		Visuals.Type.CHLADNI_PLATE,
+		Visuals.Type.DATAMOSH,
+		Visuals.Type.DARKROOM,
+		Visuals.Type.PHYSARUM_NETWORK,
+		Visuals.Type.FALLING_SAND,
+		Visuals.Type.GAME_OF_LIFE,
+		Visuals.Type.DOOM_FIRE,
+		Visuals.Type.CHROMA_FLUID_FIELD,
+	],
+	"Energy": [
+		Visuals.Type.WARP_SPEED,
+		Visuals.Type.PIPES_3D,
+		Visuals.Type.FRACTAL_ZOOM,
+		Visuals.Type.TESLA_LIGHTNING,
+		Visuals.Type.EMBER_SNAP,
+	],
+	"Game": [
+		Visuals.Type.RETRO_SHOOTER,
+		Visuals.Type.CAT_3D,
+		Visuals.Type.SHIBA_3D,
+	],
+}
 
 @onready var title_label: Label = $UiLayer/Toolbar/Title
 @onready var language_button: Button = $UiLayer/Scroll/Ui/Run/Controls/Language
@@ -223,19 +181,19 @@ func on_payload_toggled(pressed: bool) -> void:
 
 
 func build_effect_buttons() -> void:
-	for group: Dictionary in EFFECT_GROUPS:
-		add_effect_group(group)
+	for title: String in EFFECT_GROUPS:
+		add_effect_group(title, EFFECT_GROUPS[title])
 	pass
 
 
 ## A category is one table row: a fixed title column on the left, then its effect buttons,
 ## which wrap inside the button area so every line keeps the same columns.
-func add_effect_group(group: Dictionary) -> void:
+func add_effect_group(title: String, effects: Array) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", Margin.ma_2)
 	effect_groups.add_child(row)
 	var heading := Label.new()
-	heading.text = "%s：" % str(group["title"])
+	heading.text = "%s：" % title
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	# Keep the title the height of one button row so it centers on the first line, not the block.
@@ -247,18 +205,18 @@ func add_effect_group(group: Dictionary) -> void:
 	flow.add_theme_constant_override("v_separation", Margin.ma_4)
 	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(flow)
-	for spec: Dictionary in group["effects"]:
-		var button := make_effect_button(int(spec["type"]))
+	for visual_type: Visuals.Type in effects:
+		var button := make_effect_button(visual_type)
 		flow.add_child(button)
 		play_buttons.append(button)
 	pass
 
 
-func make_effect_button(visual_type: int) -> Button:
+func make_effect_button(visual_type: Visuals.Type) -> Button:
 	var button := Button.new()
 	button.set_meta("visual_type", visual_type)
 	button.focus_mode = Control.FOCUS_NONE
-	button.pressed.connect(func() -> void: start_demo(visual_type as Visuals.Type, selected_turn_count(), selected_large_payload()))
+	button.pressed.connect(func() -> void: start_demo(visual_type, selected_turn_count(), selected_large_payload()))
 	return button
 
 
@@ -266,7 +224,7 @@ func apply_locale() -> void:
 	language_button.text = "English" if I18n.get_locale() == I18n.ZH else "中文"
 	language_button.tooltip_text = "Switch effect language"
 	for button: Button in play_buttons:
-		button.text = visual_type_label(int(button.get_meta("visual_type")))
+		button.text = Visuals.label(button.get_meta("visual_type") as Visuals.Type)
 	apply_theme()
 	pass
 
@@ -373,20 +331,14 @@ func on_stop_pressed() -> void:
 
 
 func start_demo(visual_type: Visuals.Type, turn_count: int, large: bool) -> void:
-	select_visual(visual_type)
+	AgentSetting.set_visual_type(visual_type)
 	var session := AgentSessionManager.create_session()
 	simulate_agent.active_session_ids.append(session.id)
 	var generation := demo_generation
 	var is_active := func() -> bool: return demo_generation == generation
-	await simulate_agent.run_agent_events(self, session.id, turn_count, large, is_active, set_status, visual_label())
+	await simulate_agent.run_agent_events(self, session.id, turn_count, large, is_active, set_status, Visuals.label(visual_type))
 	var session_ids: Array[int] = [session.id]
 	simulate_agent.delete_sessions(session_ids)
-	pass
-
-
-func select_visual(visual_type: Visuals.Type) -> void:
-	if AgentSetting.get_visual_type() != visual_type:
-		AgentSetting.set_visual_type(visual_type as int)
 	pass
 
 
@@ -404,15 +356,3 @@ func stop_demo(status_text: String, as_error: bool = false) -> void:
 	if StringUtils.is_not_blank(status_text):
 		set_status(status_text)
 	pass
-
-
-func visual_label() -> String:
-	var visual_type := AgentSetting.get_visual_type()
-	return visual_type_label(visual_type)
-
-
-func visual_type_label(visual_type: int) -> String:
-	var visual_name := str(Visuals.Type.find_key(visual_type))
-	if visual_name.is_empty():
-		return I18n.t("agent.toolbar.visual_none")
-	return I18n.t("agent.toolbar.visual_" + visual_name.to_lower())

@@ -1,87 +1,179 @@
 class_name Abacus
 extends VisualEffect
 
-## 算盘 (abacus): a nine-rod suanpan floats in the middle of the interface and counts the run in
-## beads. Every streamed answer unit flicks one lower bead up to the beam; a full rod carries into
-## the rod beside it with a pulse of light running along the beam, so long answers visibly climb the
-## columns. Reasoning only previews the next flick as hollow ghost beads, and a new turn commits
-## them. Each tool call brackets a rod: success commits a beat with a carry clack, failure throws
-## the beads back to the snapshot taken when the tool started and shakes the rod. The run ends by
-## clearing the whole frame back to zero.
-
+## 天工算仪 — a nine-rod suanpan suspended in a moving star chart.
+## Count and tool snapshots are discrete. Each bead has its own travel and
+## momentum, independent of the camera, the viewport and the arrival of chunks.
+const Instrument := preload("res://agent/views/visuals/abacus/Instrument.gd")
+const Carving := preload("res://agent/views/visuals/abacus/Carving.gd")
+const Calendar := preload("res://agent/views/visuals/abacus/Calendar.gd")
+const CHARM := preload("res://agent/views/visuals/abacus/Charm.gdshader")
+const CHARM_EXTENT := Vector2(2.0, 3.52)
+const SKY := preload("res://agent/views/visuals/abacus/Sky.gdshader")
+const PROTECT := preload("res://agent/views/visuals/abacus/Protect.gdshader")
 const RODS := 9
 const UPPER_BEADS := 2
 const LOWER_BEADS := 5
-const FRAME_WIDTH_RATIO := 0.34
-const FRAME_HEIGHT_RATIO := 0.75
-const FRAME_MAX_HEIGHT_RATIO := 0.56
-const UPPER_DECK_RATIO := 0.32
-const BEAM_RATIO := 0.055
-const BEAD_GAP := 2.05
-## Rod spacing measured in bead radii, so the beads keep a suanpan's proportions at any size.
-const BEAD_SPACING_RATIO := 3.2
+const CAPACITY := 999_999_999
 const UNIT_COST := 0.12
 const CONTENT_GAIN := 2.6
 const REASONING_GAIN := 2.0
-const SPRING_STIFFNESS := 240.0
-const SPRING_DAMPING := 19.0
-const FLASH_DECAY := 2.6
-const SHAKE_DECAY := 1.6
-const CARRY_SECONDS := 0.55
-const CLACK_SECONDS := 0.4
+const CARRY_SECONDS := 0.34
+const CLACK_SECONDS := 0.5
 const MAX_CLACKS := 24
-const END_MSEC := 1200
+const END_SECONDS := 1.78
 
 
 class Rod extends RefCounted:
-	## Continuous bead positions, spring-animated toward the integer targets below.
-	var upper_pos: float = 0.0
-	var lower_pos: float = 0.0
-	var upper_velocity: float = 0.0
-	var lower_velocity: float = 0.0
-	var target_upper: int = 0
-	var target_lower: int = 0
-	var flash: float = 0.0
-	var shake: float = 0.0
+	var slides := PackedFloat32Array()
+	var speeds := PackedFloat32Array()
+	var upper_pos := 0.0
+	var lower_pos := 0.0
+	var target_upper := 0
+	var target_lower := 0
+	var delay := 0.0
+	var flash := 0.0
+	var shake := 0.0
+
+	func _init() -> void:
+		slides.resize(Instrument.ROWS)
+		speeds.resize(Instrument.ROWS)
+		pass
+
+	## Exact underdamped response between impacts. A stop absorbs the
+	## remaining velocity, so reversing a stream cannot push a bead past it.
+	func advance(delta: float) -> int:
+		flash = maxf(0.0, flash - delta * 2.5)
+		shake = maxf(0.0, shake - delta * 1.55)
+		var dt := maxf(0.0, delta - delay)
+		delay = maxf(0.0, delay - delta)
+		if dt == 0.0:
+			return -1
+		var impact := -1
+		var decay := exp(-16.0 * dt)
+		var cosine := cos(20.0 * dt)
+		var sine := sin(20.0 * dt)
+		upper_pos = 0.0
+		lower_pos = 0.0
+		for row in range(Instrument.ROWS):
+			var upper := row < UPPER_BEADS
+			var index := row if upper else row - UPPER_BEADS
+			var target := float(index < (target_upper if upper else target_lower))
+			var offset := slides[row] - target
+			if offset != 0.0 or speeds[row] != 0.0:
+				var velocity := speeds[row]
+				var travel := decay * (offset * cosine + (velocity + 16.0 * offset) * sine / 20.0)
+				speeds[row] = decay * (velocity * cosine - (16.0 * velocity + 656.0 * offset) * sine / 20.0)
+				var next := target + travel
+				if next <= 0.0 or next >= 1.0:
+					next = clampf(next, 0.0, 1.0)
+					speeds[row] = 0.0
+					if next == target:
+						impact = row
+				# Travel must decrease away from the beam, even mid-reversal.
+				if index > 0 and next > slides[row - 1]:
+					next = slides[row - 1]
+					speeds[row] = speeds[row - 1]
+				slides[row] = next
+			if upper:
+				upper_pos += slides[row]
+			else:
+				lower_pos += slides[row]
+		return impact
 
 
-class Carry extends RefCounted:
-	var from_rod: int = 0
-	var to_rod: int = 0
-	var age: float = 0.0
+class Tool extends RefCounted:
+	var session: int
+	var snapshot: int
+	var rod: int
 
 
-class Clack extends RefCounted:
-	var rod: int = 0
-	var age: float = 0.0
-	var upper: bool = false
+class Pulse extends RefCounted:
+	var column: int
+	var row: int
+	var age: float
+	var stop_y: float
+
+	func _init(rod_index: int, bead_index: int, wait: float = 0.0) -> void:
+		column = rod_index
+		row = bead_index
+		age = -wait
+		pass
 
 
 var rods: Array[Rod] = []
-## tool_call_id -> number of committed units when the tool started.
-var tools: Dictionary[String, int] = {}
-var carries: Array[Carry] = []
-var clacks: Array[Clack] = []
-var value: int = 0
-var preview_value: int = 0
-var content_charge: float = 0.0
-var reasoning_charge: float = 0.0
-var active_rod: int = -1
-var clearing: bool = false
-var clock: float = 0.0
-var bead_color: Color = Color(0.5, 0.72, 1.0)
-var bead_core: Color = Color(0.06, 0.08, 0.14)
-var frame_color: Color = Color(0.72, 0.58, 0.36)
-var rod_color: Color = Color(0.7, 0.78, 0.86)
-var accent_color: Color = Color(0.55, 0.75, 1.0)
-var error_color: Color = Color(1.0, 0.35, 0.35)
-var seal_color: Color = Color(0.8, 0.18, 0.16)
-var paper_color: Color = Color(1.0, 0.96, 0.92)
+var tools: Dictionary[String, Tool] = {}
+var carries: Array[Pulse] = []
+var clacks: Array[Pulse] = []
+var value := 0
+var preview_value := 0
+var content_charge := 0.0
+var reasoning_charge := 0.0
+var active_rod := -1
+var clearing := false
+var clock := 0.0
+var end_age := 0.0
+var energy := 0.0
+var thinking := 0.0
+var resonance := 0.0
+var winding := 0.0
+var dial_angle := 0.0
+var unit := 1.0
+var gold: Color
+var accent: Color
+var calendar: Calendar
+var instrument: Instrument
+var charm: ColorRect
+var charm_material := ShaderMaterial.new()
+var swing := 0.0
+var glow := GradientTexture2D.new()
+var sky := ShaderMaterial.new()
+var protect := ShaderMaterial.new()
 
 
 func _ready() -> void:
 	super._ready()
-	ensure_rods()
+	clip_contents = true
+	var capture := BackBufferCopy.new()
+	capture.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	capture.show_behind_parent = true
+	add_child(capture)
+	add_pass("StarChart", sky, SKY, true)
+	calendar = Calendar.new()
+	calendar.show_behind_parent = true
+	add_child(calendar)
+	instrument = Instrument.new()
+	instrument.show_behind_parent = true
+	add_child(instrument)
+	instrument.setup(RODS)
+	charm = ColorRect.new()
+	charm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	charm.show_behind_parent = true
+	charm_material.shader = CHARM
+	charm_material.set_shader_parameter("extent", CHARM_EXTENT)
+	charm.material = charm_material
+	add_child(charm)
+	glow.fill = GradientTexture2D.FILL_RADIAL
+	glow.fill_from = Vector2(0.5, 0.5)
+	glow.fill_to = Vector2(1.0, 0.5)
+	glow.gradient = Gradient.new()
+	glow.gradient.colors = PackedColorArray([Color.WHITE, Color(Color.WHITE, 0.4), Color(Color.WHITE, 0.08), Color(Color.WHITE, 0.0)])
+	glow.gradient.offsets = PackedFloat32Array([0.0, 0.16, 0.5, 1.0])
+	add_pass("ProtectText", protect, PROTECT, false)
+	sync_palette()
+	on_resized()
+	pass
+
+
+func add_pass(label: String, shader_material: ShaderMaterial, shader: Shader, behind: bool) -> void:
+	var layer := ColorRect.new()
+	layer.name = label
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shader_material.shader = shader
+	layer.material = shader_material
+	layer.show_behind_parent = behind
+	add_child(layer)
+	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	pass
 
 
@@ -95,12 +187,26 @@ func on_theme_color_changed() -> void:
 	pass
 
 
-func fade_in_seconds() -> float:
-	return 0.32
+func sync_palette() -> void:
+	var light := ThemeColor.is_light_theme()
+	gold = Color("935523") if light else Color("ffdb91")
+	accent = VisualColor.appearance_color(ThemeColor.accent_theme_color())
+	if instrument != null:
+		instrument.palette(light, VisualColor.neon_color(ThemeColor.accent_theme_color()))
+		sky.set_shader_parameter("daylight", light)
+		sky.set_shader_parameter("tint", accent)
+		protect.set_shader_parameter("paper", Colors.app_background)
+	pass
 
 
-func fade_out_seconds() -> float:
-	return 0.4
+func on_resized() -> void:
+	if instrument == null or size.x <= 0.0 or size.y <= 0.0:
+		return
+	unit = minf(size.x * 0.077, size.y * 0.095)
+	instrument.fit(unit)
+	sky.set_shader_parameter("field", size / unit)
+	update_view(0.0)
+	pass
 
 
 func on_agent_start(_session_id: int) -> void:
@@ -114,38 +220,43 @@ func on_agent_start(_session_id: int) -> void:
 	active_rod = -1
 	clearing = false
 	clock = 0.0
+	end_age = 0.0
+	energy = 0.0
+	thinking = 0.0
+	resonance = 0.0
+	winding = 0.0
+	dial_angle = 0.0
+	rods.clear()
+	for _index in range(RODS):
+		rods.append(Rod.new())
 	sync_palette()
-	ensure_rods()
-	for rod: Rod in rods:
-		rod.upper_pos = 0.0
-		rod.lower_pos = 0.0
-		rod.upper_velocity = 0.0
-		rod.lower_velocity = 0.0
-		rod.target_upper = 0
-		rod.target_lower = 0
-		rod.flash = 0.0
-		rod.shake = 0.0
+	if instrument != null:
+		instrument.aim = Vector2.ZERO
+		update_view(0.0)
 	pass
 
 
 func on_agent_end(_session_id: int, error_message: String) -> void:
 	clearing = true
+	tools.clear()
+	carries.clear()
+	clacks.clear()
 	preview_value = 0
 	active_rod = -1
-	if StringUtils.is_not_blank(error_message):
-		for rod: Rod in rods:
-			rod.shake = 1.0
 	set_value(0)
-	if not is_inside_tree():
-		return
-	await get_tree().create_timer(END_MSEC / 1000.0).timeout
+	var failed := StringUtils.is_not_blank(error_message) and not is_user_stop(error_message)
+	for index in range(RODS):
+		rods[index].delay = 0.046 * index
+		rods[index].shake = 1.0 if failed else 0.0
+	if is_inside_tree():
+		await get_tree().create_timer(END_SECONDS).timeout
 	pass
 
 
 func on_turn_start(_session_id: int) -> void:
-	# A turn boundary commits whatever the reasoning previewed.
-	set_value(maxi(value, preview_value))
-	preview_value = value
+	if not clearing:
+		set_value(maxi(value, preview_value))
+		preview_value = value
 	pass
 
 
@@ -158,120 +269,109 @@ func on_turn_end(_session_id: int) -> void:
 func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> void:
 	if chunk.is_empty() or clearing:
 		return
-	var energy := stream_energy_for_length(chunk.length())
+	var impulse := stream_energy_for_length(chunk.length())
 	if stream_kind == OpenAiClient.STREAM_KIND_REASONING:
-		reasoning_charge += energy * REASONING_GAIN
-		# The preview always starts from what is already committed, then leads it by a few units.
-		preview_value = maxi(preview_value, value)
-		while reasoning_charge >= UNIT_COST:
-			reasoning_charge -= UNIT_COST
-			preview_value = mini(preview_value + 1, max_value())
+		thinking = combine_energy(thinking, 0.22 + impulse * 8.0)
+		reasoning_charge += impulse * REASONING_GAIN
+		preview_value = mini(CAPACITY, maxi(preview_value, value) + int(reasoning_charge / UNIT_COST))
+		reasoning_charge = fmod(reasoning_charge, UNIT_COST)
 		return
-	content_charge += energy * CONTENT_GAIN
-	while content_charge >= UNIT_COST:
-		content_charge -= UNIT_COST
-		set_value(value + 1)
-		preview_value = maxi(preview_value, value)
+	energy = combine_energy(energy, 0.24 + impulse * 9.0)
+	content_charge += impulse * CONTENT_GAIN
+	set_value(value + int(content_charge / UNIT_COST))
+	content_charge = fmod(content_charge, UNIT_COST)
+	preview_value = maxi(preview_value, value)
 	pass
 
 
-func on_tool_execution_start(_session_id: int, tool_call_id: String, _tool_name: String, _args: Dictionary[String, Variant]) -> void:
+func on_tool_execution_start(session_id: int, tool_call_id: String, _tool_name: String, _args: Dictionary[String, Variant]) -> void:
 	if clearing:
 		return
-	tools[tool_call_id] = value
-	active_rod = carry_rod(value + 1) if not rods.is_empty() else -1
+	var tool := Tool.new()
+	tool.session = session_id
+	tool.snapshot = value
+	tool.rod = carry_rod(value)
+	tools[str(session_id) + "/" + tool_call_id] = tool
+	active_rod = tool.rod
 	pass
 
 
-func on_tool_execution_end(_session_id: int, tool_call_id: String, _tool_name: String, result: AgentToolResult) -> void:
-	if not tools.has(tool_call_id):
+func on_tool_execution_end(session_id: int, tool_call_id: String, _tool_name: String, result: AgentToolResult) -> void:
+	var key := str(session_id) + "/" + tool_call_id
+	if not tools.has(key):
 		return
-	var snapshot: int = tools[tool_call_id]
-	tools.erase(tool_call_id)
-	active_rod = -1
+	var tool := tools[key]
+	tools.erase(key)
+	refresh_tool()
 	if result.is_error:
-		var previous := value
-		set_value(snapshot)
-		if value != previous:
-			for index in range(rods.size()):
-				rods[index].shake = 1.0
+		set_value(tool.snapshot)
+		preview_value = value
+		carries.clear()
+		for rod: Rod in rods:
+			rod.shake = 1.0
 		return
 	set_value(maxi(value + 1, preview_value))
 	preview_value = value
+	resonance = 1.0
 	pass
 
 
-## Commits a new count, clacking on the rods whose digits changed and pulsing the beam on a carry.
+func on_session_detached(session_id: int) -> void:
+	for key: String in tools.keys():
+		if tools[key].session == session_id:
+			tools.erase(key)
+	refresh_tool()
+	pass
+
+
+func refresh_tool() -> void:
+	active_rod = -1
+	for tool: Tool in tools.values():
+		active_rod = tool.rod
+	pass
+
+
+## A carry is an upward decimal boundary crossing. Clearing the frame or
+## rolling a failed tool back through 9 must never launch a forward pulse.
 func set_value(new_value: int) -> void:
-	var clamped := clampi(new_value, 0, max_value())
+	var clamped := clampi(new_value, 0, CAPACITY)
 	if clamped == value:
 		return
-	var old_digits := digits_of(value, rods.size())
-	var new_digits := digits_of(clamped, rods.size())
+	var before := digits_of(value, RODS)
+	var after := digits_of(clamped, RODS)
+	var wait := 0.0
+	for index in range(RODS):
+		var rod := rods[index]
+		if before[index] != after[index]:
+			var targets := bead_targets(after[index])
+			rod.target_upper = targets.x
+			rod.target_lower = targets.y
+			rod.flash = 1.0
+			rod.delay = wait
+		if clamped > value and before[index] > after[index] and index + 1 < RODS:
+			carries.append(Pulse.new(index, -1, wait))
+			if carries.size() > RODS:
+				carries.pop_front()
+			wait += 0.072
+			resonance = 1.0
+	if not clearing:
+		# Advance the escapement one division per unit. Coalesce large jumps
+		# so committing a long reasoning preview never whips the dial around.
+		winding = clampf(winding + float(clamped - value) * TAU / 300.0, -0.44, 0.44)
 	value = clamped
-	for index in range(rods.size()):
-		if old_digits[index] == new_digits[index]:
-			continue
-		var targets := bead_targets(new_digits[index])
-		if rods[index].target_upper != targets.x:
-			add_clack(index, true)
-		if rods[index].target_lower != targets.y:
-			add_clack(index, false)
-		rods[index].target_upper = targets.x
-		rods[index].target_lower = targets.y
-		rods[index].flash = 1.0
-		if old_digits[index] == 9 and new_digits[index] == 0 and index + 1 < rods.size():
-			add_carry(index)
 	pass
 
 
-func max_value() -> int:
-	var result := 1
-	for _index in range(rods.size()):
-		result *= 10
-	return result - 1
-
-
-func ensure_rods() -> void:
-	if rods.size() == RODS:
-		return
-	rods.clear()
-	for _index in range(RODS):
-		rods.append(Rod.new())
-	pass
-
-
-func add_carry(from_rod: int) -> void:
-	var carry := Carry.new()
-	carry.from_rod = from_rod
-	carry.to_rod = from_rod + 1
-	carries.append(carry)
-	pass
-
-
-func add_clack(rod: int, upper: bool) -> void:
-	if clacks.size() >= MAX_CLACKS:
-		clacks.remove_at(0)
-	var clack := Clack.new()
-	clack.rod = rod
-	clack.upper = upper
-	clacks.append(clack)
-	pass
-
-
-## Digits of [param count], units first.
 static func digits_of(count: int, rod_count: int) -> PackedInt32Array:
 	var result := PackedInt32Array()
 	result.resize(rod_count)
 	var remaining := maxi(count, 0)
 	for index in range(rod_count):
-		var digit := remaining % 10
-		result[index] = digit
-		remaining = int(float(remaining - digit) / 10.0)
+		result[index] = remaining % 10
+		remaining /= 10
 	return result
 
 
-## Rod a +1 lands on: the lowest rod whose digit is not already full.
 static func carry_rod(count: int, rod_count: int = RODS) -> int:
 	var digits := digits_of(count, rod_count)
 	for index in range(rod_count):
@@ -280,12 +380,9 @@ static func carry_rod(count: int, rod_count: int = RODS) -> int:
 	return maxi(rod_count - 1, 0)
 
 
-## Active beads for a rod digit: one upper bead per five, the rest on the lower deck.
 static func bead_targets(digit: int) -> Vector2i:
-	var clamped := clampi(digit, 0, UPPER_BEADS * 5 + LOWER_BEADS)
-	var upper := int(float(clamped) / 5.0)
-	var lower := clamped - upper * 5
-	return Vector2i(mini(upper, UPPER_BEADS), lower)
+	var clamped := clampi(digit, 0, 9)
+	return Vector2i(clamped / 5, clamped % 5)
 
 
 static func rod_value(upper: int, lower: int) -> int:
@@ -294,342 +391,228 @@ static func rod_value(upper: int, lower: int) -> int:
 
 func step_abacus(delta: float) -> void:
 	clock += delta
-	for rod: Rod in rods:
-		var upper := spring_step(rod.upper_pos, float(rod.target_upper), rod.upper_velocity, delta)
-		rod.upper_pos = upper.x
-		rod.upper_velocity = upper.y
-		var lower := spring_step(rod.lower_pos, float(rod.target_lower), rod.lower_velocity, delta)
-		rod.lower_pos = lower.x
-		rod.lower_velocity = lower.y
-		rod.flash = maxf(rod.flash - FLASH_DECAY * delta, 0.0)
-		rod.shake = maxf(rod.shake - SHAKE_DECAY * delta, 0.0)
-	for index in range(carries.size() - 1, -1, -1):
-		carries[index].age += delta
-		if carries[index].age >= CARRY_SECONDS:
-			carries.remove_at(index)
-	for index in range(clacks.size() - 1, -1, -1):
-		clacks[index].age += delta
-		if clacks[index].age >= CLACK_SECONDS:
-			clacks.remove_at(index)
+	if clearing:
+		end_age += delta
+	energy = maxf(0.0, energy - delta * 1.34)
+	thinking = maxf(0.0, thinking - delta * 0.86)
+	resonance = maxf(0.0, resonance - delta * 1.18)
+	var turn := winding * (1.0 - exp(-delta * 7.4))
+	winding -= turn
+	dial_angle = fposmod(dial_angle + turn, TAU)
+	age_pulses(carries, CARRY_SECONDS, delta)
+	age_pulses(clacks, CLACK_SECONDS, delta)
+	for index in range(rods.size()):
+		var impact := rods[index].advance(delta)
+		if impact >= 0 and not clearing:
+			if clacks.size() >= MAX_CLACKS:
+				clacks.pop_front()
+			var clack := Pulse.new(index, impact)
+			clack.stop_y = Instrument.bead_y(impact, rods[index].slides[impact])
+			clacks.append(clack)
 	pass
 
 
-## Overdamped spring; returns (position, velocity) so a bead clacks slightly before it settles.
-static func spring_step(current: float, target: float, velocity: float, delta: float) -> Vector2:
-	var next_velocity := velocity + (target - current) * SPRING_STIFFNESS * delta
-	next_velocity *= exp(-SPRING_DAMPING * delta)
-	var next := current + next_velocity * delta
-	if absf(target - next) < 0.001 and absf(next_velocity) < 0.01:
-		return Vector2(target, 0.0)
-	return Vector2(next, next_velocity)
-
-
-func sync_palette() -> void:
-	var accent := ThemeColor.accent_theme_color()
-	bead_color = VisualColor.appearance_color(accent, 0.0, 0.9)
-	accent_color = VisualColor.appearance_color(accent, 0.0, 0.8)
-	# Warm lacquered wood for the frame, independent of the accent so it reads as furniture.
-	frame_color = VisualColor.appearance_color(Color(0.66, 0.45, 0.26), 0.0, 0.85, 1.0)
-	rod_color = VisualColor.appearance_color(accent, 0.5, 0.4)
-	bead_core = Color(0.05, 0.06, 0.09) if ThemeColor.is_dark_theme() else Color(0.26, 0.27, 0.3)
-	seal_color = VisualColor.appearance_color(Color(0.82, 0.16, 0.14), 0.0, 0.9, 1.0)
-	error_color = Colors.error
+func age_pulses(pulses: Array[Pulse], lifetime: float, delta: float) -> void:
+	for index in range(pulses.size() - 1, -1, -1):
+		pulses[index].age += delta
+		if pulses[index].age >= lifetime:
+			pulses.remove_at(index)
 	pass
-
-
-func view_size() -> Vector2:
-	return size if size.x > 1.0 and size.y > 1.0 else Vector2(1280.0, 720.0)
-
-
-## Centered in the window: the abacus is the instrument the run is measured on, not a footer.
-func frame_rect() -> Rect2:
-	var view := view_size()
-	var width := minf(view.x * FRAME_WIDTH_RATIO, view.y * FRAME_MAX_HEIGHT_RATIO / FRAME_HEIGHT_RATIO)
-	var height := width * FRAME_HEIGHT_RATIO
-	var origin := (view - Vector2(width, height)) * 0.5
-	return Rect2(origin, Vector2(width, height))
-
-
-func frame_padding() -> float:
-	return frame_rect().size.x * 0.02
-
-
-func rod_spacing() -> float:
-	return (frame_rect().size.x - frame_padding() * 2.0) / float(RODS)
-
-
-## Rod index 0 is the units column on the right, matching how a suanpan is read.
-func rod_x(index: int) -> float:
-	var rect := frame_rect()
-	return rect.position.x + frame_padding() + rod_spacing() * (float(RODS - 1 - index) + 0.5)
-
-
-func beam_top() -> float:
-	return frame_rect().position.y + frame_rect().size.y * UPPER_DECK_RATIO
-
-
-func beam_bottom() -> float:
-	return beam_top() + frame_rect().size.y * BEAM_RATIO
-
-
-func bead_radius() -> float:
-	return rod_spacing() / BEAD_SPACING_RATIO
-
-
-func upper_rest_y(index: int) -> float:
-	return frame_rect().position.y + frame_padding() + bead_radius() + float(index) * bead_radius() * BEAD_GAP
-
-
-func upper_active_y(index: int) -> float:
-	return beam_top() - bead_radius() - float(UPPER_BEADS - 1 - index) * bead_radius() * BEAD_GAP
-
-
-func lower_rest_y(index: int) -> float:
-	return frame_rect().end.y - frame_padding() - bead_radius() - float(index) * bead_radius() * BEAD_GAP
-
-
-func lower_active_y(index: int) -> float:
-	return beam_bottom() + bead_radius() + float(index) * bead_radius() * BEAD_GAP
 
 
 func _process(delta: float) -> void:
-	if not visible:
+	if not is_visible_in_tree() or size.x <= 0.0 or size.y <= 0.0:
 		return
-	step_abacus(minf(delta, 1.0 / 20.0))
+	step_abacus(minf(delta, 0.1))
+	update_view(delta)
+	pass
+
+
+func update_view(delta: float) -> void:
+	if rods.is_empty() or size.x <= 0.0 or size.y <= 0.0:
+		return
+	var aim := (get_local_mouse_position() / size * 2.0 - Vector2.ONE).clamp(-Vector2.ONE, Vector2.ONE)
+	var ending := smoothstep(0.32, END_SECONDS, end_age)
+	var pulse := Vector3(4 - active_rod, 0.0 if active_rod < 0 else 0.65 + 0.35 * sin(clock * 9.0), 0.0)
+	for carry: Pulse in carries:
+		if carry.age >= 0.0:
+			var t := carry.age / CARRY_SECONDS
+			pulse = Vector3(4 - carry.column - smoothstep(0.0, 0.7, t), 1.0 - t, 1.0 - t)
+	var recoil := Vector2(sin(clock * 57.0), 0.4 * sin(clock * 73.0)) * rods[0].shake * 0.065 * unit
+	instrument.pose(size * 0.5 + recoil, unit, clock, aim, delta, ending, pulse)
+	calendar.align(size * 0.5, unit, clock, ending, gold, dial_angle)
+	var anchor := instrument.project(Vector3(-Carving.POST, Carving.BEAM, 0.37))
+	swing = 0.099 * sin(clock * 1.93) + 0.051 * sin(clock * 3.2) + resonance * sin(PI * (1.0 - resonance)) * 0.12
+	charm.position = anchor - Vector2(1.83, 0.17) * instrument.scale_unit
+	charm.size = CHARM_EXTENT * instrument.scale_unit
+	charm.modulate.a = smoothstep(0.82, 1.0, instrument.assembly)
+	charm_material.set_shader_parameter("swing", swing)
+	charm_material.set_shader_parameter("phase", clock)
+	sky.set_shader_parameter("phase", clock)
+	sky.set_shader_parameter("winding", dial_angle)
+	sky.set_shader_parameter("activity", Vector4(energy, thinking, resonance, float(active_rod >= 0)))
+	sky.set_shader_parameter("ending", ending)
+	for index in range(RODS):
+		var rod := rods[index]
+		var echo := resonance * exp(-absf(8.0 * (1.0 - resonance) - index) * 1.6)
+		for row in range(Instrument.ROWS):
+			instrument.place(index, row, rod.slides[row], maxf(echo, rod.flash), rod.shake, clock, end_age)
 	queue_redraw()
 	pass
 
 
 func _draw() -> void:
-	if rods.is_empty():
+	if instrument == null or rods.is_empty():
 		return
-	draw_frame()
-	for index in range(rods.size()):
-		draw_rod(index, rods[index])
-	draw_carries()
-	draw_clacks()
-	draw_value()
-	draw_seal()
+	draw_marks()
+	if instrument.assembly > 0.98:
+		draw_reflections()
+		draw_ghosts()
+		draw_pulses()
+	draw_constellation()
 	pass
 
 
-func draw_frame() -> void:
-	var rect := frame_rect()
-	# A slow glint travels along the rails; modulating the highlight avoids painting a wash.
-	var glint := exp(-pow((fposmod(clock / 6.0, 1.0) - 0.5) * 3.2, 2.0))
-	var post := maxf(3.0, rect.size.y * 0.03)
-	var rail := maxf(2.0, rect.size.y * 0.016)
-	var hairline := maxf(1.0, rail * 0.4)
-	# Four lacquered rails with a lit top edge and a shadowed underside give the frame weight.
-	for bar: Rect2 in [
-			Rect2(rect.position, Vector2(rect.size.x, rail)),
-			Rect2(Vector2(rect.position.x, rect.end.y - rail), Vector2(rect.size.x, rail)),
-			Rect2(rect.position, Vector2(rail, rect.size.y)),
-			Rect2(Vector2(rect.end.x - rail, rect.position.y), Vector2(rail, rect.size.y))]:
-		draw_rect(bar, VisualColor.stroke(frame_color, 0.3))
-		draw_line(bar.position, bar.position + Vector2(bar.size.x, 0.0),
-			VisualColor.stroke(frame_color.lightened(0.45), 0.45 + 0.35 * glint), hairline, true)
-		draw_line(bar.end - Vector2(bar.size.x, 0.0), bar.end,
-			VisualColor.stroke(frame_color.darkened(0.4), 0.45), hairline, true)
-	for corner: Vector2 in [rect.position, Vector2(rect.end.x - post, rect.position.y),
-			Vector2(rect.position.x, rect.end.y - post), rect.end - Vector2(post, post)]:
-		draw_rect(Rect2(corner, Vector2(post, post)), VisualColor.stroke(frame_color.lightened(0.15), 0.55))
-	# A soft cast shadow keeps the frame from looking pasted flat on the chat.
-	var shadow := Rect2(Vector2(rect.position.x + post, rect.end.y + post * 0.4),
-		Vector2(rect.size.x - post * 2.0, post * 1.4))
-	draw_rect(shadow.grow(post * 0.5), VisualColor.stroke(frame_color.darkened(0.75), 0.05 / VisualColor.ink_alpha()))
-	draw_rect(shadow, VisualColor.stroke(frame_color.darkened(0.75), 0.09 / VisualColor.ink_alpha()))
-	var inner := Rect2(rect.position + Vector2(rail, rail), rect.size - Vector2(rail, rail) * 2.0)
-	draw_rect(inner, VisualColor.stroke(frame_color, 0.14), false, hairline)
-	var beam := Rect2(Vector2(inner.position.x, beam_top()), Vector2(inner.size.x, beam_bottom() - beam_top()))
-	draw_rect(beam, VisualColor.stroke(frame_color, 0.26))
-	draw_line(Vector2(beam.position.x, beam_top()), Vector2(beam.end.x, beam_top()),
-		VisualColor.stroke(frame_color.lightened(0.5), 0.58 + 0.3 * glint), maxf(1.0, hairline * 2.4), true)
-	draw_line(Vector2(beam.position.x, beam_bottom()), Vector2(beam.end.x, beam_bottom()),
-		VisualColor.stroke(frame_color.darkened(0.45), 0.5), maxf(1.0, hairline * 1.6), true)
-	# Brass pins where each rod meets the rails.
-	var pin := maxf(1.2, bead_radius() * 0.1)
+func draw_marks() -> void:
+	var center_seal := charm.position + (Vector2(1.17, 0.265) + Vector2(0.0, 0.54).rotated(swing)) * instrument.scale_unit
+	draw_set_transform(center_seal, swing, Vector2.ONE * instrument.scale_unit / 128.0)
+	draw_centered_text(Vector2(0, 13), "算", Fonts.semibold(), 38, Color(Color("ffe2a2"), charm.modulate.a))
+	var count := str(value)
 	for index in range(RODS):
-		var x := rod_x(index)
-		draw_circle(Vector2(x, inner.position.y + rail * 0.4), pin, VisualColor.stroke(frame_color.lightened(0.55), 0.55))
-		draw_circle(Vector2(x, inner.end.y - rail * 0.4), pin, VisualColor.stroke(frame_color.lightened(0.55), 0.55))
+		var center := instrument.project(Vector3(4 - index, Carving.BEAM, 0.25))
+		var right := instrument.project(Vector3(5 - index, Carving.BEAM, 0.25))
+		var down := instrument.project(Vector3(4 - index, Carving.BEAM - 1.0, 0.25))
+		draw_set_transform_matrix(Transform2D((right - center) / 128.0, (down - center) / 128.0, center))
+		var ink := Color("ffdf98") if index < count.length() else Color("947147")
+		ink.a = smoothstep(0.0, 0.18, instrument.assembly - absf(index - 4.0) * 0.15 - 0.08)
+		var digit := count.substr(count.length() - index - 1, 1) if index < count.length() else "·"
+		draw_centered_text(Vector2(0, 13), digit, Fonts.medium(), 34, ink)
+	draw_set_transform(Vector2.ZERO)
 	pass
 
 
-func draw_rod(index: int, rod: Rod) -> void:
-	var rect := frame_rect()
-	var rail := maxf(2.0, rect.size.y * 0.016)
-	var radius := bead_radius()
-	var x := rod_x(index) + sin(clock * 42.0) * rod.shake * radius * 0.25
-	var top := rect.position.y + rail
-	var bottom := rect.end.y - rail
-	draw_line(Vector2(x, top), Vector2(x, bottom), VisualColor.stroke(rod_color, 0.24), maxf(1.0, radius * 0.14), true)
-	draw_line(Vector2(x, top), Vector2(x, bottom), VisualColor.stroke(rod_color.lightened(0.5), 0.16), maxf(1.0, radius * 0.05), true)
-	if index == active_rod:
-		var pulse := 0.45 + 0.35 * sin(clock * 8.0)
-		var bracket := radius * 1.5
-		var top_y := beam_top() - bracket * 1.6
-		var bottom_y := beam_bottom() + bracket * 1.6
-		var color := VisualColor.stroke(accent_color, 0.55 * pulse)
-		draw_line(Vector2(x - bracket, top_y), Vector2(x - bracket, top_y + bracket * 0.6), color, maxf(1.0, radius * 0.12), true)
-		draw_line(Vector2(x - bracket, top_y), Vector2(x - bracket * 0.3, top_y), color, maxf(1.0, radius * 0.12), true)
-		draw_line(Vector2(x + bracket, bottom_y), Vector2(x + bracket, bottom_y - bracket * 0.6), color, maxf(1.0, radius * 0.12), true)
-		draw_line(Vector2(x + bracket, bottom_y), Vector2(x + bracket * 0.3, bottom_y), color, maxf(1.0, radius * 0.12), true)
-	draw_active_glow(x, rod, radius)
-	draw_upper_beads(x, rod, radius)
-	draw_lower_beads(x, rod, radius)
-	draw_ghost_beads(x, index, radius)
-	pass
-
-
-## One soft column of light behind the beads that left their rest stack, so the moved beads read
-## as a single cluster instead of a pile of glowing dots.
-func draw_active_glow(x: float, rod: Rod, radius: float) -> void:
-	var half := radius * 1.5
-	if rod.lower_pos > 0.05:
-		var height := rod.lower_pos * radius * BEAD_GAP + radius * 0.6
-		draw_rect(Rect2(Vector2(x - half, beam_bottom()), Vector2(half * 2.0, height)), VisualColor.stroke(accent_color, 0.045))
-	if rod.upper_pos > 0.05:
-		var height := rod.upper_pos * radius * BEAD_GAP + radius * 0.6
-		draw_rect(Rect2(Vector2(x - half, beam_top() - height), Vector2(half * 2.0, height)), VisualColor.stroke(accent_color, 0.045))
-	pass
-
-
-func draw_upper_beads(x: float, rod: Rod, radius: float) -> void:
-	# The bead resting closest to the beam travels first, so the upper deck fills from below.
-	for index in range(UPPER_BEADS):
-		var slide := clampf(rod.upper_pos - float(UPPER_BEADS - 1 - index), 0.0, 1.0)
-		draw_sliding_bead(Vector2(x, lerpf(upper_rest_y(index), upper_active_y(index), slide)), radius, slide, rod)
-	pass
-
-
-func draw_lower_beads(x: float, rod: Rod, radius: float) -> void:
-	for index in range(LOWER_BEADS):
-		var slide := clampf(rod.lower_pos - float(index), 0.0, 1.0)
-		draw_sliding_bead(Vector2(x, lerpf(lower_rest_y(index), lower_active_y(index), slide)), radius, slide, rod)
-	pass
-
-
-## A bead that travelled to the beam is the bead that counts, so it burns brighter.
-func draw_sliding_bead(center: Vector2, radius: float, slide: float, rod: Rod) -> void:
-	var heat := 0.5 + 0.5 * rod.flash
-	var color := bead_color if rod.shake <= 0.0 else bead_color.lerp(error_color, rod.shake)
-	var alpha := 0.34 + 0.22 * heat + 0.22 * slide
-	if slide > 0.05:
-		draw_circle(center, radius * 1.7, VisualColor.stroke(accent_color, 0.06 * slide))
-	draw_bead(center, radius, color, alpha)
-	pass
-
-
-## Reasoning previews the next flicks as hollow ghost beads until a turn or tool commits them.
-func draw_ghost_beads(x: float, index: int, radius: float) -> void:
-	if preview_value <= value or clearing:
-		return
-	var ghost := digits_of(preview_value, rods.size())
-	var committed := digits_of(value, rods.size())
-	var target := bead_targets(ghost[index])
-	var current := bead_targets(committed[index])
-	var pulse := 0.4 + 0.35 * sin(clock * 6.0)
-	if target.x > current.x:
-		draw_ghost(Vector2(x, upper_active_y(UPPER_BEADS - 1 - current.x)), radius, pulse)
-	if target.y > current.y:
-		draw_ghost(Vector2(x, lower_active_y(current.y)), radius, pulse)
-	pass
-
-
-func draw_ghost(center: Vector2, radius: float, alpha: float) -> void:
-	draw_arc(center, radius * 1.28, 0.0, TAU, 18, VisualColor.stroke(accent_color, 0.5 * alpha), maxf(1.0, radius * 0.14), true)
-	draw_circle(center, radius * 0.2, VisualColor.stroke(accent_color, 0.34 * alpha))
-	pass
-
-
-## A carry throws a pulse of light along the beam into the next rod.
-func draw_carries() -> void:
-	var beam_middle := (beam_top() + beam_bottom()) * 0.5
-	for carry: Carry in carries:
-		var t := clampf(carry.age / CARRY_SECONDS, 0.0, 1.0)
-		var from := Vector2(rod_x(carry.from_rod), beam_middle)
-		var to := Vector2(rod_x(carry.to_rod), beam_middle)
-		var head := from.lerp(to, clampf(t * 1.5, 0.0, 1.0))
-		var tail := from.lerp(to, clampf(t * 1.5 - 0.45, 0.0, 1.0))
-		var fade := 1.0 - t
-		var width := maxf(1.0, bead_radius() * 0.5)
-		draw_line(tail, head, VisualColor.stroke(accent_color, 0.5 * fade), width, true)
-		draw_circle(head, bead_radius() * 0.42, VisualColor.stroke(accent_color.lightened(0.5), 0.75 * fade))
-	pass
-
-
-func draw_clacks() -> void:
-	for clack: Clack in clacks:
-		var t := clampf(clack.age / CLACK_SECONDS, 0.0, 1.0)
-		var radius := bead_radius()
-		var x := rod_x(clack.rod)
-		var y := beam_top() - radius if clack.upper else beam_bottom() + radius
-		draw_arc(Vector2(x, y), radius * (0.7 + 1.5 * t), 0.0, TAU, 20, VisualColor.stroke(accent_color, 0.42 * (1.0 - t)),
-			maxf(1.0, radius * 0.12), true)
-	pass
-
-
-## A suanpan bead: lacquered lens with a dark rim, a specular cap and a drilled hole.
-func draw_bead(center: Vector2, radius: float, color: Color, alpha: float) -> void:
-	var shape := PackedVector2Array()
-	var body := PackedVector2Array()
-	var gloss := PackedVector2Array()
-	for index in range(20):
-		var heading := TAU * float(index) / 20.0
-		shape.append(center + Vector2(cos(heading) * radius * 1.34, sin(heading) * radius * 0.74))
-		body.append(center + Vector2(cos(heading) * radius * 1.22, sin(heading) * radius * 0.63))
-	for index in range(16):
-		var heading := TAU * float(index) / 16.0
-		gloss.append(center + Vector2(0.0, -radius * 0.24) + Vector2(cos(heading) * radius * 0.82, sin(heading) * radius * 0.26))
-	draw_colored_polygon(shape, VisualColor.stroke(color.darkened(0.5), alpha))
-	draw_colored_polygon(body, VisualColor.stroke(color, alpha))
-	draw_colored_polygon(gloss, VisualColor.stroke(color.lightened(0.55), alpha * 0.45))
-	draw_circle(center, radius * 0.2, VisualColor.stroke(bead_core, minf(alpha * 2.0, 0.95)))
-	pass
-
-
-## A cinnabar maker's seal on the frame corner, the one mark that says this is a suanpan.
-func draw_seal() -> void:
-	var rect := frame_rect()
-	var radius := bead_radius()
-	var seal_size := radius * 2.7
-	var center := Vector2(rect.position.x - seal_size * 0.15, rect.position.y + seal_size * 0.25)
-	var points := PackedVector2Array()
-	for index in range(4):
-		var heading := -0.07 + TAU * float(index) / 4.0 + PI * 0.25
-		points.append(center + Vector2.from_angle(heading) * seal_size * 0.66)
-	draw_colored_polygon(points, VisualColor.stroke(seal_color, 0.4 / VisualColor.ink_alpha()))
-	points.append(points[0])
-	draw_polyline(points, VisualColor.stroke(seal_color, 0.72), maxf(1.0, radius * 0.1), true)
-	var glyph_size := int(seal_size * 0.74)
-	draw_centered_text(center + Vector2(0.0, glyph_size * 0.36), "算", Fonts.bold(), glyph_size,
-		VisualColor.stroke(paper_color, 0.88))
-	pass
-
-
-## The count rides on a riveted plate above the frame, like a maker's tag on the instrument.
-func draw_value() -> void:
-	var rect := frame_rect()
-	var font_size := clampi(int(bead_radius() * 0.95), Typography.label_medium, Typography.headline_small)
-	var text := str(value)
-	var font := Fonts.bold()
-	var text_width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	var plate_width := maxf(text_width + bead_radius() * 3.4, rect.size.x * 0.12)
-	var plate_height := font_size * 1.95
-	var plate := Rect2(Vector2(rect.position.x + rect.size.x * 0.5 - plate_width * 0.5,
-		rect.position.y - plate_height - bead_radius() * 0.5), Vector2(plate_width, plate_height))
-	draw_rect(plate, VisualColor.stroke(frame_color, 0.16 / VisualColor.ink_alpha()))
-	draw_rect(plate, VisualColor.stroke(frame_color.lightened(0.4), 0.42), false, maxf(1.0, bead_radius() * 0.06))
-	var rivet := maxf(1.0, bead_radius() * 0.08)
+## Flashes slide over the raised corners, keyed to the same light as the rails.
+func draw_reflections() -> void:
+	var sweep := fposmod(clock * 2.34, 18.0) - 9.0
 	for side: float in [-1.0, 1.0]:
-		draw_circle(Vector2(plate.get_center().x + side * (plate_width * 0.5 - plate_height * 0.3), plate.get_center().y), rivet,
-			VisualColor.stroke(frame_color.lightened(0.55), 0.5))
-	draw_centered_text(Vector2(plate.get_center().x, plate.get_center().y + font_size * 0.37), text, font, font_size,
-		VisualColor.stroke(accent_color, 0.88))
+		var x := sweep - side * Carving.RAIL * 0.47
+		if absf(x) > Carving.POST + 0.7:
+			continue
+		var point := instrument.project(Vector3(clampf(x, -Carving.POST, Carving.POST), side * Carving.RAIL, 0.30))
+		var shimmer := 1.0 - smoothstep(0.0, 0.7, absf(absf(x) - Carving.POST))
+		var strength := 0.25 + 0.6 * shimmer + 0.15 * sin(clock * 8.0)
+		strength *= 1.0 - smoothstep(Carving.POST, Carving.POST + 0.7, absf(x))
+		draw_star(point, unit * (0.09 + shimmer * 0.18), Color(Color("fff4c8"), strength))
+	pass
+
+
+func draw_glow(point: Vector2, radius: float, color: Color) -> void:
+	draw_texture_rect(glow, Rect2(point - Vector2.ONE * radius, Vector2.ONE * 2.0 * radius), false, color)
+	pass
+
+
+func draw_star(point: Vector2, radius: float, color: Color) -> void:
+	draw_glow(point, 3.5 * radius, color)
+	draw_line(point - Vector2.RIGHT * radius, point + Vector2.RIGHT * radius, color, 1.0, true)
+	draw_line(point - Vector2.DOWN * radius, point + Vector2.DOWN * radius, color, 1.0, true)
+	draw_circle(point, radius * 0.25, color, true, -1.0, true)
+	pass
+
+
+## Draw the future stop on the same axis as its physical bead. Missing beads
+## are hollow, while beads about to be released get a narrow rim at home.
+func draw_ghosts() -> void:
 	if preview_value <= value or clearing:
 		return
-	var ghost := StringUtils.format(I18n.t("agent.visuals.abacus_preview"), preview_value - value)
-	draw_centered_text(Vector2(plate.get_center().x, plate.position.y - font_size * 0.5), ghost, Fonts.regular(), font_size - 2,
-		VisualColor.stroke(accent_color, 0.42))
+	var future := digits_of(preview_value, RODS)
+	var pulse := 0.66 + 0.22 * sin(clock * 5.0)
+	for index in range(RODS):
+		var targets := bead_targets(future[index])
+		var rod := rods[index]
+		for row in range(Instrument.ROWS):
+			var upper := row < UPPER_BEADS
+			var order := row if upper else row - UPPER_BEADS
+			var engaged := order < (rod.target_upper if upper else rod.target_lower)
+			var target := order < (targets.x if upper else targets.y)
+			if engaged == target:
+				continue
+			var y := Instrument.bead_y(row, float(target))
+			var point := instrument.project(Vector3(4 - index, y, 0.0))
+			var axis := instrument.project(Vector3(5 - index, y, 0.0)) - point
+			var color := accent.lerp(gold, 0.34)
+			draw_glow(point, axis.length() * 0.66, Color(color, pulse * 0.63))
+			draw_set_transform(point, axis.angle(), Vector2(1.0, 0.46))
+			draw_arc(Vector2.ZERO, axis.length() * 0.39, 0.0, TAU, 36, Color(color, pulse), maxf(1.5, unit * 0.025), true)
+			draw_set_transform(Vector2.ZERO)
+			draw_star(point, axis.length() * 0.13, Color(gold, pulse))
+	if unit > 33.0:
+		var label := StringUtils.format(I18n.t("agent.visuals.abacus_preview"), preview_value - value)
+		var font_size := clampi(roundi(unit * 0.2), Typography.label_small, Typography.title_medium)
+		var baseline := size * 0.5 + Vector2(0.0, unit * 3.58 + font_size * 0.34)
+		draw_centered_text(baseline, label, Fonts.medium(), font_size, Color(gold, 0.92))
+	pass
+
+
+func draw_pulses() -> void:
+	for clack: Pulse in clacks:
+		var t := clack.age / CLACK_SECONDS
+		var origin := instrument.project(Vector3(4 - clack.column, clack.stop_y, 0.29))
+		var strength := (1.0 - t) * (1.0 - t)
+		var color := Color(gold, strength)
+		draw_glow(origin, unit * (0.79 + t), color)
+		for spark in range(12):
+			var angle := float(spark) * 2.40 + clack.row
+			var speed := 0.54 + 0.44 * sin(angle * 5.0)
+			var ray := Vector2.from_angle(angle) * unit * speed
+			var offset := ray * (1.0 - strength) + Vector2.DOWN * 0.38 * unit * t * t
+			draw_line(origin + offset, origin + offset + ray * 0.095 * strength, color, 1.25, true)
+	for carry: Pulse in carries:
+		if carry.age < 0.0:
+			continue
+		var t := carry.age / CARRY_SECONDS
+		for knot in range(13):
+			var u := clampf(t * 1.65 - knot * 0.036, 0.0, 1.0)
+			var point := instrument.project(Vector3(4 - carry.column - u, Carving.BEAM + 0.27 * sin(PI * u), 0.34))
+			var intensity := (1.0 - float(knot) / 13.0) * (1.0 - smoothstep(0.68, 1.0, t))
+			draw_glow(point, unit * 0.22, Color(gold, intensity))
+			if knot == 0:
+				draw_star(point, unit * 0.24, Color(Color("fff7d6"), intensity))
+	if active_rod >= 0:
+		draw_tool()
+	pass
+
+
+func draw_tool() -> void:
+	var x := float(4 - active_rod)
+	for side: float in [-1.0, 1.0]:
+		var last := Vector2.ZERO
+		for index in range(26):
+			var t := float(index) / 25.0
+			var angle := 4.6 * clock - 2.4 * t
+			var p := Vector3(x + 0.46 * cos(angle) * side, Carving.BEAM + 0.76 * sin(angle * 0.5) * side, 0.47 * sin(angle) * side)
+			var point := instrument.project(p)
+			var visibility := smoothstep(-0.25, 0.11, p.z)
+			if index == 0:
+				draw_star(point, unit * 0.15, Color(gold, visibility))
+			else:
+				draw_line(last, point, Color(gold, (1.0 - t) * visibility), maxf(1.0, 0.024 * unit), true)
+			last = point
+	pass
+
+
+## Glints follow the same three-dimensional path as the spinning jade.
+func draw_constellation() -> void:
+	if not clearing and clock > 1.4:
+		return
+	for index in range(instrument.flights.size()):
+		var flight := instrument.flights[index]
+		if flight <= 0.0:
+			continue
+		var fade := minf(1.0, flight * 3.0) * (1.0 - smoothstep(1.53, END_SECONDS, end_age))
+		var point := instrument.heads[index]
+		var color := gold if index % Instrument.ROWS < UPPER_BEADS else accent.lerp(gold, 0.32)
+		draw_line(point, instrument.tails[index], Color(color, fade * 0.55), maxf(1.0, unit * 0.014), true)
+		draw_glow(point, unit * 0.43, Color(color, fade * 0.57))
+		if index % 4 == 0:
+			draw_star(point, unit * 0.13, Color(gold, fade))
 	pass

@@ -19,11 +19,33 @@ class TestAgent extends Agent:
 		pass
 
 
+static func visual_labels_follow_locale_test() -> void:
+	var original := TranslationServer.get_locale()
+	var failures: Array[String] = []
+	for language: String in [I18n.ZH, I18n.EN]:
+		var data := LocaleData.parse_json_file(I18nHelper.LOCALE_PATHS[language].locale_path)
+		var translation := I18n.create_translation(data)
+		TranslationServer.add_translation(translation)
+		TranslationServer.set_locale(data.locale)
+		for name: String in Type:
+			var key := "agent.toolbar.visual_" + name.to_lower()
+			var expected: String = data.data.get(key, "")
+			if expected.is_empty() or Visuals.label(Type[name]) != expected:
+				failures.append(language + " " + key)
+		var unknown := -1
+		if Visuals.label(unknown as Visuals.Type) != Visuals.label(Type.RANDOM):
+			failures.append(language + " unknown type")
+		TranslationServer.remove_translation(translation)
+	TranslationServer.set_locale(original)
+	assert(failures.is_empty(), str(failures))
+	pass
+
+
 static func visual_type_order_matches_preview_groups_test() -> void:
 	var ordered: Array[int] = [Type.NONE, Type.RANDOM]
-	for group: Dictionary in PREVIEW.EFFECT_GROUPS:
-		for effect: Dictionary in group["effects"]:
-			ordered.append(effect["type"])
+	for effects: Array in PREVIEW.EFFECT_GROUPS.values():
+		assert(not effects.is_empty())
+		ordered.append_array(effects)
 	assert(ordered == Type.values())
 	pass
 
@@ -74,6 +96,24 @@ func mount_agent() -> Agent:
 	# Let apply_theme's deferred window update finish before teardown.
 	await tree.process_frame
 	return app
+
+
+func toolbar_checks_only_the_effective_selection_test() -> void:
+	var app := await mount_agent()
+	var button := app.agent_toolbar.visuals_button
+	var original := Setting.configFile
+	Setting.configFile = ConfigFile.new()
+	var checked: Array[int] = []
+	for id: int in [-1, Type.values().max() + 1, Type.NONE, Type.GO_BOARD]:
+		Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, id)
+		button.refresh_menu()
+		for index in button.popup.item_count:
+			if button.popup.is_item_checked(index):
+				checked.append(button.popup.get_item_id(index))
+	Setting.configFile = original
+	app.get_viewport().free()
+	assert(checked == [Type.RANDOM, Type.RANDOM, Type.NONE, Type.GO_BOARD])
+	pass
 
 
 func switching_from_go_board_to_jarvis_keeps_overlay_test() -> void:

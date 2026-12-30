@@ -35,13 +35,17 @@ func update_icon() -> void:
 	pass
 
 
-func _pressed() -> void:
+func refresh_menu() -> void:
 	var selected := AgentSetting.get_visual_type()
 	popup.clear()
-	for visual_name: String in Visuals.Type:
-		var id: int = Visuals.Type[visual_name]
-		popup.add_radio_check_item(I18n.t("agent.toolbar.visual_" + visual_name.to_lower()), id)
+	for id: Visuals.Type in Visuals.Type.values():
+		popup.add_radio_check_item(Visuals.label(id), id)
 		popup.set_item_checked(popup.item_count - 1, id == selected)
+	pass
+
+
+func _pressed() -> void:
+	refresh_menu()
 	var content_size := popup.get_contents_minimum_size()
 	var popup_min_width := ControlSize.image_xs + Margin.ma_8
 	var popup_size := Vector2i(maxi(int(content_size.x), popup_min_width), int(content_size.y))

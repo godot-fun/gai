@@ -48,7 +48,7 @@ func prepare_effect() -> VisualEffect:
 			return current_effect
 		current_effect.queue_free()
 
-	current_effect = Visuals.create(AgentSetting.get_visual_type() as Visuals.Type)
+	current_effect = Visuals.create(AgentSetting.get_visual_type())
 	if current_effect == null:
 		return null
 	add_child(current_effect)

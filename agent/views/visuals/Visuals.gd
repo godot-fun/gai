@@ -99,11 +99,21 @@ enum Type {
 }
 
 
+## Unknown saved IDs fall back to random. NONE explicitly disables effects.
+static func resolve_type(id: int) -> Type:
+	return id as Type if Type.values().has(id) else Type.RANDOM
+
+
+static func label(visual_type: Type) -> String:
+	var key: String = Type.find_key(resolve_type(visual_type))
+	return I18n.t("agent.toolbar.visual_" + key.to_lower())
+
+
 static func create(visual_type: Type) -> VisualEffect:
+	visual_type = resolve_type(visual_type)
 	if visual_type == Type.NONE:
 		return null
-	# Unknown saved values fall back to random. Missing mappings must still fail.
-	if visual_type == Type.RANDOM or not Type.values().has(visual_type):
+	if visual_type == Type.RANDOM:
 		visual_type = Type.values().slice(2).pick_random() as Type
 		Log.info("Visuals: random effect:[{}]", Type.find_key(visual_type))
 	match visual_type:

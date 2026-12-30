@@ -46,14 +46,15 @@ static func set_custom_editor_path(path: String) -> void:
 
 ## [VisualsButton] — visual presentation id persisted as int (default matches random).
 const VISUAL_TYPE_KEY := "agent_visual_type"
-static func get_visual_type() -> int:
-	return Setting.get_int(VISUAL_TYPE_KEY, 1)
+static func get_visual_type() -> Visuals.Type:
+	return Visuals.resolve_type(Setting.get_int(VISUAL_TYPE_KEY, Visuals.Type.RANDOM))
 
 
 static func set_visual_type(visual_type: int) -> void:
-	if get_visual_type() == visual_type:
+	var selected := Visuals.resolve_type(visual_type)
+	if Setting.get_int(VISUAL_TYPE_KEY, Visuals.Type.RANDOM) == selected:
 		return
-	Setting.set_int(VISUAL_TYPE_KEY, visual_type)
+	Setting.set_int(VISUAL_TYPE_KEY, selected)
 	Setting.save()
 	pass
 

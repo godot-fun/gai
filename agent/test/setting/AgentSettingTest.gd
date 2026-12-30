@@ -1,6 +1,20 @@
 extends RefCounted
 
 
+static func visual_type_defaults_and_fallback_test() -> void:
+	var original := Setting.configFile
+	Setting.configFile = ConfigFile.new()
+	var initial := AgentSetting.get_visual_type()
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, -1)
+	var fallback := AgentSetting.get_visual_type()
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, Visuals.Type.NONE)
+	var disabled := AgentSetting.get_visual_type()
+	Setting.configFile = original
+	assert(initial == Visuals.Type.RANDOM and fallback == Visuals.Type.RANDOM)
+	assert(disabled == Visuals.Type.NONE)
+	pass
+
+
 static func computer_tool_enabled_by_default_test() -> void:
 	var original := Setting.configFile
 	Setting.configFile = ConfigFile.new()
