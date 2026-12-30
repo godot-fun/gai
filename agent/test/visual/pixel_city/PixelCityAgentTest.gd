@@ -127,7 +127,7 @@ func inspect_render(city: PixelCity) -> String:
 func inspect_chat_layout() -> String:
 	var layer := CanvasLayer.new()
 	layer.offset = Vector2(36, 18)
-	add_child(layer)
+	viewport.add_child(layer)
 	var panel := Control.new()
 	layer.add_child(panel)
 	panel.position = Vector2(164, 42)

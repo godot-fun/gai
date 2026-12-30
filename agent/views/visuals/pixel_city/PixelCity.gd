@@ -50,6 +50,7 @@ var riverside := Riverside.new()
 var weather := PixelWeather.new()
 
 var stage: SubViewport
+var backdrop: ColorRect
 var composite := ShaderMaterial.new()
 var surface: TextureRect
 var view_size := Vector2.ZERO
@@ -111,6 +112,10 @@ func mount_stage() -> void:
 	stage.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST
 	stage.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(stage)
+	# Keep translucent waterfront layers independent of the application theme.
+	backdrop = ColorRect.new()
+	backdrop.color = ProjectSettings.get_setting("rendering/environment/defaults/default_clear_color")
+	stage.add_child(backdrop)
 	for layer in get_children():
 		if layer is Node2D:
 			layer.reparent(stage, false)
@@ -191,6 +196,7 @@ func layout_waterfront() -> void:
 	var density := minf(1.0, minf(3.0 / pixel_size(), 1920.0 / view_size.x))
 	var target := Vector2i((view_size * density).round()).maxi(2)
 	if changed or stage.size != target:
+		backdrop.size = view_size
 		stage.size = target
 		stage.canvas_transform = Transform2D.IDENTITY.scaled(Vector2(target) / view_size)
 	pass

@@ -16,12 +16,15 @@ extends Control
 ## Background effects draw before the chat and can fill their entire rect.
 ## Neon and ink colors live on [VisualColor].
 
+## Ordinary UI controls draw on layer 0.
+enum Layer {
+	BACKGROUND = -10,
+	OVERLAY = 10,
+}
+
+## Read by VisualControl before the effect enters the scene tree.
+var canvas_layer: Layer = Layer.OVERLAY
 var fade_tween: Tween
-
-
-## Return [constant VisualLayer.BACKGROUND] to draw below the UI, above the theme color.
-func canvas_layer() -> int:
-	return VisualLayer.OVERLAY
 
 
 func _ready() -> void:

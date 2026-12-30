@@ -126,8 +126,9 @@ var rng := RandomNumberGenerator.new()
 var starfield: GoBoardStarfield
 
 
-func canvas_layer() -> int:
-	return VisualLayer.BACKGROUND
+func _init() -> void:
+	canvas_layer = Layer.BACKGROUND
+	pass
 
 
 func _ready() -> void:

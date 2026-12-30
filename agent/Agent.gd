@@ -87,6 +87,7 @@ func apply_theme() -> void:
 	app_theme.default_font = Fonts.regular()
 	app_theme.default_font_size = Typography.body_medium
 	theme = app_theme
+	RenderingServer.set_default_clear_color(Colors.app_background)
 	chat_area_panel.add_theme_stylebox_override("panel", StyleBoxCache.empty)
 	LogoHelper.apply_window_icon()
 

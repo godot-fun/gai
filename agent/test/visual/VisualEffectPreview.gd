@@ -285,6 +285,7 @@ func selected_turn_count() -> int:
 
 
 func apply_theme() -> void:
+	RenderingServer.set_default_clear_color(Colors.app_background)
 	title_label.add_theme_font_override("font", Fonts.semibold())
 	title_label.add_theme_font_size_override("font_size", Typography.title_large)
 	title_label.add_theme_color_override("font_color", Colors.primary_text)

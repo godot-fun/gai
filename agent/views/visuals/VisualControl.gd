@@ -113,8 +113,6 @@ var finishing := false
 
 
 func _ready() -> void:
-	layer = VisualLayer.OVERLAY
-	add_child(VisualBackground.new())
 	AgentEvents.events.agent_start.connect(on_agent_start)
 	AgentEvents.events.session_stop.connect(on_session_stop)
 	AgentEvents.events.session_queue_changed.connect(on_session_queue_changed)
@@ -321,7 +319,7 @@ func prepare_effect() -> VisualEffect:
 	if effect == null:
 		return null
 	current_effect = effect
-	layer = effect.canvas_layer()
+	layer = effect.canvas_layer
 	add_child(effect)
 	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return current_effect
