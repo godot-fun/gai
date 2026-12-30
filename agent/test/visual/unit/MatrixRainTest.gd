@@ -1210,3 +1210,33 @@ func seal_points_have_unique_destinations_and_two_owners_test() -> void:
 			amber += 1
 	assert(jade > 50 and amber > jade)
 	pass
+
+
+func reply_cache_eviction_keeps_current_sentence_test() -> void:
+	const Atlas := MatrixRain.ReplyAtlas
+	var saved := Atlas.reply_cell_cache
+	Atlas.reply_cell_cache = {}
+	var cell := Atlas.reply_cell_size()
+	var first := Atlas.reply_glyph_cell("A", cell)
+	for i in range(1, Atlas.MAX_REPLY_CELLS):
+		Atlas.reply_cell_cache[Vector3i(i, cell, -1)] = first
+	var image := Atlas.build_reply_texture("AB", cell).get_image()
+	var cache := Atlas.reply_cell_cache
+	Atlas.reply_cell_cache = saved
+	assert(cache.size() <= Atlas.MAX_REPLY_CELLS)
+	assert(not cache.has(Vector3i("A".unicode_at(0), cell, Typography.label_small)))
+	assert(cache.has(Vector3i("B".unicode_at(0), cell, Typography.label_small)))
+	assert(image.get_region(Rect2i(0, cell, cell, cell)).get_data() == first.get_data())
+	assert(image.get_region(Rect2i(0, 0, cell, cell)).get_used_rect().has_area())
+	pass
+
+
+func reply_cache_distinguishes_font_sizes_test() -> void:
+	var size := Typography.label_small
+	var first := MatrixRain.reply_glyph_cell("A", 32)
+	Typography.label_small = size + 1
+	var second := MatrixRain.reply_glyph_cell("A", 32)
+	Typography.label_small = size
+	assert(first != second)
+	assert(MatrixRain.reply_glyph_cell("A", 32) == first)
+	pass

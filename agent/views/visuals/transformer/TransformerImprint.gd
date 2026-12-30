@@ -101,11 +101,11 @@ func update_plate() -> void:
 static func center_glyph(text: String, size: int, fallback: Vector2) -> Vector2:
 	var server := TextServerManager.get_primary_interface()
 	var key := Vector2i(size, 0)
-	var glyph := GlyphAtlas.render_glyph(Fonts.medium(), text, server, key, size)
-	if glyph.is_empty():
+	var glyph := GlyphAtlas.render_glyph(Fonts.medium(), text, size)
+	if glyph == null:
 		return fallback
 	var rid: RID = glyph.rid
-	var index := server.font_get_glyph_index(rid, size, text.unicode_at(0), 0)
+	var index := glyph.index
 	var offset := server.font_get_glyph_offset(rid, key, index)
 	return -offset - server.font_get_glyph_size(rid, key, index) * 0.5
 
