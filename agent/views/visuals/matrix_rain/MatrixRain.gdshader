@@ -1,8 +1,6 @@
 shader_type canvas_item;
 render_mode unshaded;
 #include "res://agent/views/visuals/matrix_rain/MatrixThunder.gdshaderinc"
-#include "res://agent/views/visuals/matrix_rain/MatrixPaper.gdshaderinc"
-
 uniform sampler2D glyph_atlas : filter_linear_mipmap, repeat_disable;
 uniform float atlas_grid = 16.0;
 uniform float flicker_time = 0.0;
@@ -95,5 +93,5 @@ void fragment() {
 	vec3 rgb = mix(tint, core, front * (0.25 + 0.75 * ink));
 	alpha += halo * (1.0 - light_mode) * (1.0 - smoothstep(0.44, 0.60, abs(local.x)));
 	COLOR = vec4(rgb, min(alpha, 1.0) * COLOR.a * (1.0 - 0.94 * current.x));
-	COLOR.a *= (1.0 - smoothstep(0.30, 0.92, current.z)) * ink_space(SCREEN_UV, SCREEN_PIXEL_SIZE);
+	COLOR.a *= (1.0 - smoothstep(0.30, 0.92, current.z));
 }

@@ -38,6 +38,10 @@ var releasing: bool = false
 var anchor_refresh_clock: float = ANCHOR_REFRESH_SECONDS
 
 
+func is_overlay() -> bool:
+	return true
+
+
 func _ready() -> void:
 	super._ready()
 	screen_rect = ColorRect.new()
@@ -86,7 +90,7 @@ func on_turn_start(_session_id: int) -> void:
 func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> void:
 	if chunk.is_empty() or releasing:
 		return
-	var chunk_energy := stream_energy_for_length(chunk.length())
+	var chunk_energy := stream_energy_for_length(chunk.length(), 0.0016, 0.003, 0.040)
 	if stream_kind == OpenAiClient.STREAM_KIND_REASONING:
 		reasoning_rate = combine_energy(reasoning_rate, clampf(chunk_energy * 6.5, 0.08, 1.0))
 		add_approach(chunk_energy * 0.52)
@@ -289,16 +293,6 @@ func reset_shot() -> void:
 	anchor_refresh_clock = ANCHOR_REFRESH_SECONDS
 	apply_shader_state()
 	pass
-
-
-static func combine_energy(current: float, incoming: float) -> float:
-	var safe_current := clampf(current, 0.0, 1.0)
-	var safe_incoming := clampf(incoming, 0.0, 1.0)
-	return 1.0 - (1.0 - safe_current) * (1.0 - safe_incoming)
-
-
-static func stream_energy_for_length(length: int) -> float:
-	return clampf(float(length) * 0.0016, 0.003, 0.040)
 
 
 static func zoom_for_approach(amount: float, target_zoom: float) -> float:

@@ -32,17 +32,17 @@ static func zoom_grows_only_with_approach_test() -> void:
 	pass
 
 
-static func energy_composition_never_overflows_test() -> void:
-	assert(is_equal_approx(ReadingLoupe.combine_energy(0.0, 0.4), 0.4))
-	assert(ReadingLoupe.combine_energy(0.6, 0.5) > 0.6)
-	assert(ReadingLoupe.combine_energy(0.6, 0.5) < 1.0)
-	assert(ReadingLoupe.combine_energy(1.0, 1.0) == 1.0)
-	pass
-
-
 static func streamed_chunks_keep_approach_restrained_test() -> void:
-	assert(is_equal_approx(ReadingLoupe.stream_energy_for_length(1), 0.003))
-	assert(is_equal_approx(ReadingLoupe.stream_energy_for_length(1000), 0.040))
+	var effect := ReadingLoupe.new()
+	effect.on_message_update(1, "a", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(is_equal_approx(effect.target_approach, 0.003 * 0.22))
+	effect.target_approach = 0.0
+	effect.on_message_update(1, "a".repeat(10), OpenAiClient.STREAM_KIND_CONTENT)
+	assert(is_equal_approx(effect.target_approach, 0.016 * 0.22))
+	effect.target_approach = 0.0
+	effect.on_message_update(1, "a".repeat(1000), OpenAiClient.STREAM_KIND_CONTENT)
+	assert(is_equal_approx(effect.target_approach, 0.040 * 0.22))
+	effect.free()
 	pass
 
 

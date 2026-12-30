@@ -148,7 +148,7 @@ func tool_call_draws_a_stroke_at_its_own_anchor_test() -> void:
 	effect.on_tool_execution_start(1, "t1", "grep", {} as Dictionary[String, Variant])
 	assert(effect.pending_segments.size() == ChromaFluidField.TOOL_STROKE_SEGMENTS)
 	var origin := Vector2(effect.pending_segments[0].x, effect.pending_segments[0].y)
-	assert(origin.is_equal_approx(SimulationEffect.tool_anchor("grep")))
+	assert(origin.is_equal_approx(VisualEffect.tool_anchor("grep")))
 	effect.free()
 	pass
 

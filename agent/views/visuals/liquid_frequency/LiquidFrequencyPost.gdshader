@@ -121,7 +121,7 @@ void fragment() {
 	col /= max(cover, 0.034);
 	col = pow(max(col, vec3(0.0)), vec3(2.2)) * LF_HDR_MAX;
 
-	// The haze sits behind the sculpture but over the chat, so it is added on top of the body and
+	// The haze sits behind the sculpture. Its light adds to the body and
 	// its own opacity only counts where the scene does not already cover the pixel.
 	r /= min(u_aspect, 1.0);
 	vec3 spill = vec3(0.0);

@@ -1,8 +1,6 @@
 shader_type canvas_item;
 render_mode unshaded, blend_premul_alpha;
 
-#include "res://agent/views/visuals/murmuration/MurmurationPaper.gdshaderinc"
-
 uniform vec2 aperture;
 uniform vec3 height_above_toolbar = vec3(0.0, 0.0, 1.0);
 uniform bool ink;
@@ -27,5 +25,5 @@ void fragment() {
 		bird += scatter * (0.029 * aperture.y * (1.0 - bird.a));
 	}
 	float margin = dot(vec3(UV - 0.5, 1.0), height_above_toolbar);
-	COLOR = bird * (opacity * smoothstep(0.0, 1.0, margin) * clearance(SCREEN_UV));
+	COLOR = bird * (opacity * smoothstep(0.0, 1.0, margin));
 }

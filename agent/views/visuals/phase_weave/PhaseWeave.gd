@@ -21,6 +21,10 @@ var temporal_direction: float = 1.0
 var active_slice_count: float = MIN_SLICE_COUNT
 
 
+func is_overlay() -> bool:
+	return true
+
+
 func _ready() -> void:
 	super._ready()
 	screen_rect = ColorRect.new()
@@ -151,16 +155,6 @@ func reset_temporal_field() -> void:
 	temporal_direction = 1.0
 	apply_shader_state()
 	pass
-
-
-static func combine_energy(current: float, incoming: float) -> float:
-	var safe_current := clampf(current, 0.0, 1.0)
-	var safe_incoming := clampf(incoming, 0.0, 1.0)
-	return 1.0 - (1.0 - safe_current) * (1.0 - safe_incoming)
-
-
-static func stream_energy_for_length(length: int) -> float:
-	return clampf(float(length) * 0.0018, 0.004, 0.045)
 
 
 static func slice_count_for_width(viewport_width: float) -> float:

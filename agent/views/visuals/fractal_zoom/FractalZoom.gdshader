@@ -1,9 +1,8 @@
 shader_type canvas_item;
 
-// Mandelbrot set over the live interface. Escaping points near the set glow along its filaments
+// Mandelbrot set behind the interface. Escaping points near the set glow along its filaments
 // (distance estimate) and carry smooth iteration bands around the accent hue; far-away points
-// stay clear so the interface shows through. The set's interior is a faint tinted silhouette.
-uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear;
+// stay clear. The set's interior is a faint tinted silhouette.
 uniform float presence : hint_range(0.0, 1.0) = 0.0;
 uniform vec2 center = vec2(-0.6, 0.0);
 // Half of the viewport height in the complex plane.
@@ -31,9 +30,8 @@ vec3 hsv_to_rgb(vec3 c) {
 }
 
 void fragment() {
-	vec3 source = texture(screen_texture, SCREEN_UV).rgb;
 	vec2 viewport_px = vec2(1.0) / SCREEN_PIXEL_SIZE;
-	vec3 result = source;
+	vec4 result = vec4(0.0);
 	if (presence > 0.001) {
 		float aspect = viewport_px.x / viewport_px.y;
 		vec2 q = (SCREEN_UV - 0.5) * vec2(aspect, 1.0) * 2.0 * scale;
@@ -77,7 +75,7 @@ void fragment() {
 			}
 		}
 		color = mix(color, error_color.rgb, failure_tint * 0.6);
-		result = mix(source, color, alpha * presence);
+		result = vec4(color, alpha * presence);
 	}
-	COLOR = vec4(result, 1.0);
+	COLOR = vec4(result.rgb, result.a * COLOR.a);
 }

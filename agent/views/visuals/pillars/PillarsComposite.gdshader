@@ -1,9 +1,7 @@
 shader_type canvas_item;
-render_mode unshaded, blend_mix;
+render_mode unshaded, blend_premul_alpha;
 
-// The composite replaces the screen, so the VisualEffect fade is applied
-// explicitly to both emission and absorption.
-uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear;
+uniform vec3 background_color : source_color;
 uniform sampler2D nebula_tex : repeat_disable, filter_linear;
 uniform vec2 render_size = vec2(1280.0, 720.0);
 uniform float glow_gain : hint_range(0.0, 2.0) = 1.0;
@@ -82,18 +80,6 @@ vec3 starfield(vec2 uv) {
 	field += star_layer(uv, 35.0, 0.06, 1.0, 0.0, cool, warm) * 0.8;
 	field += star_layer(uv, 11.0, 0.092, 1.15, 0.05, cool, warm) * 1.45;
 	return field * star_strength;
-}
-
-// Keep the overlay quiet along the edges of text and controls. Measure only
-// local contrast, so the same blend mode covers each glyph on both themes.
-float detail_mask(vec2 uv, vec2 pixel, vec3 screen) {
-	vec2 d = pixel * 1.5;
-	vec2 e = vec2(d.x, -d.y);
-	vec3 contrast = abs(texture(screen_texture, uv + d).rgb - screen)
-		+ abs(texture(screen_texture, uv - d).rgb - screen)
-		+ abs(texture(screen_texture, uv + e).rgb - screen)
-		+ abs(texture(screen_texture, uv - e).rgb - screen);
-	return smoothstep(0.035, 0.52, dot(contrast, vec3(0.3, 0.6, 0.1)));
 }
 
 // Filter across the finite diameter of the cluster. A single texel here
@@ -292,8 +278,6 @@ void fragment() {
 		+ texture(nebula_tex, UV + vec2(-texel.x, texel.y)).rgb;
 	float sharpen = mix(0.13, 0.53, smoothstep(1.0, 1.7, texel.y * render_size.y));
 	nebula.rgb = clamp(nebula.rgb + (nebula.rgb - blur * 0.25) * sharpen, vec3(0.0), vec3(1.0));
-	vec3 screen = texture(screen_texture, SCREEN_UV).rgb;
-	fade *= 1.0 - 0.84 * detail_mask(SCREEN_UV, SCREEN_PIXEL_SIZE, screen);
 	// Distant stars disappear behind dense material.
 	Flight view = flight();
 	vec2 film = (UV - 0.5) * vec2(aspect, -1.0) * FIELD_SCALE;
@@ -352,9 +336,8 @@ void fragment() {
 			stars += core * spot.w * 1.34;
 		}
 	}
-	// Use one blend mode across each glyph, including antialiased edges.
 	float lit = clamp(bright_background, 0.0, 1.0);
-	// Thin gas only tints the interface.
+	// Thin gas only tints the sky.
 	float presence = 0.35 + 0.65 * smoothstep(0.1, 0.65, clamp(nebula.a, 0.0, 1.0));
 	// A bright surface has no headroom for additive light. Suppress it more strongly there so it
 	// cannot wash the newly darkened dust back towards white; a black surface keeps full emission.
@@ -370,6 +353,6 @@ void fragment() {
 	float opacity = min(0.64, 0.045 + absorption_mask * ABSORPTION_STRENGTH + 0.49 * chroma);
 	emission = mix(emission, pow(emission, vec3(0.83)) * (1.0 + 0.24 * chroma), lit);
 	float absorption = opacity * lit * fade;
-	emission *= mix(vec3(1.0) - screen, vec3(opacity * (1.0 - BRIGHT_EMISSION_REDUCTION * lit)), lit) * fade;
-	COLOR = vec4(screen * (1.0 - absorption) + emission, 1.0);
+	emission *= mix(vec3(1.0) - background_color, vec3(opacity * (1.0 - BRIGHT_EMISSION_REDUCTION * lit)), lit) * fade;
+	COLOR = vec4(emission, absorption);
 }

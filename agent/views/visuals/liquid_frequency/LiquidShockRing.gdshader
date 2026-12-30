@@ -32,6 +32,6 @@ void fragment() {
 		discard;
 	}
 	ALBEDO = pow(clamp(u_color / LF_HDR_MAX, vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2));
-	// Drawn over the chat rather than added to it, so the ring is capped well below opaque.
+	// Keep the translucent ring light enough to show the sculpture beneath it.
 	ALPHA = clamp((ring * 1.5 + inner) * fade * 0.6, 0.0, 1.0);
 }

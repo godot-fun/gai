@@ -8,8 +8,8 @@ static func visual_type_is_registered_test() -> void:
 func shader_canvas_builds_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var effect := NoiseTerrain.new()
-	tree.root.add_child.call_deferred(effect)
 	await tree.process_frame
+	tree.root.add_child(effect)
 	assert(effect.canvas != null)
 	assert(effect.shader_material != null)
 	assert(effect.shader_material.shader == NoiseTerrain.LANDSCAPE_SHADER)
@@ -38,8 +38,8 @@ func shader_canvas_builds_test() -> void:
 func frame_fits_resizes_without_restarting_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var host := Control.new()
-	tree.root.add_child.call_deferred(host)
 	await tree.process_frame
+	tree.root.add_child(host)
 	var effect := NoiseTerrain.new()
 	host.add_child(effect)
 	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -85,8 +85,8 @@ func transparent_composite_test() -> void:
 	target.size = Vector2i(600, 400)
 	target.transparent_bg = true
 	target.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	tree.root.add_child.call_deferred(target)
 	await tree.process_frame
+	tree.root.add_child(target)
 	var effect := NoiseTerrain.new()
 	target.add_child(effect)
 	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -115,8 +115,8 @@ func transparent_composite_test() -> void:
 func stationary_terrain() -> NoiseTerrain:
 	var tree := Engine.get_main_loop() as SceneTree
 	var effect := NoiseTerrain.new()
-	tree.root.add_child.call_deferred(effect)
 	await tree.process_frame
+	tree.root.add_child(effect)
 	effect.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	effect.size = Vector2(800, 450)
 	effect.set_visual_visible(true, false)
@@ -333,8 +333,8 @@ func model_events_drive_distinct_energies_test() -> void:
 func bursts_keep_propagating_and_preserve_failures_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var effect := NoiseTerrain.new()
-	tree.root.add_child.call_deferred(effect)
 	await tree.process_frame
+	tree.root.add_child(effect)
 	effect.set_visual_visible(true, false)
 	effect.set_process(false)
 	effect.on_tool_execution_start(1, "first", "test", {})

@@ -24,7 +24,7 @@ func fire_tools_burn_flares_and_throw_fireballs_test() -> void:
 	effect.impulse_shapes.clear()
 	effect.on_tool_execution_start(1, "t1", "grep", {} as Dictionary[String, Variant])
 	assert(effect.flares.has("t1"))
-	assert(is_equal_approx(effect.flares["t1"].x, SimulationEffect.tool_anchor("grep").x))
+	assert(is_equal_approx(effect.flares["t1"].x, VisualEffect.tool_anchor("grep").x))
 	for _index in range(30):
 		effect.step_field(1.0 / 60.0)
 	assert(effect.flares["t1"].y == 1.0)

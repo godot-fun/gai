@@ -46,7 +46,7 @@ func lava_tool_blob_shoots_up_or_bursts_test() -> void:
 	effect.on_tool_execution_start(1, "t1", "grep", {} as Dictionary[String, Variant])
 	var blob := effect.find_blob("t1")
 	assert(blob != null)
-	assert(blob.position.is_equal_approx(SimulationEffect.tool_anchor("grep") * effect.size))
+	assert(blob.position.is_equal_approx(VisualEffect.tool_anchor("grep") * effect.size))
 	effect.on_tool_execution_end(1, "t1", "grep", AgentToolResult.ok("done"))
 	assert(blob.temperature == 1.0 and blob.glow == 1.0)
 	assert(effect.find_blob("t1") == null)

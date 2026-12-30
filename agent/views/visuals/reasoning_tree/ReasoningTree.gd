@@ -1,7 +1,7 @@
 class_name ReasoningTree
 extends VisualEffect
 
-## A single tree for the global overlay. Only public tool names and event timing
+## A shared tree behind the conversation. Only public tool names and event timing
 ## enter the picture. Streams excite the fibers without advancing the turn clock.
 
 const Geometry := preload("ReasoningTreeGeometry.gd")
@@ -11,7 +11,6 @@ const LANDSCAPE := preload("Landscape.gdshader")
 const FILAMENTS := preload("Filaments.gdshader")
 const PETALS := preload("Petals.gdshader")
 const PHOENIX := preload("Phoenix.gdshader")
-const OVERLAY := preload("Overlay.gdshader")
 const REFLECTION := preload("Reflection.gdshader")
 const LANDING_TIME := 0.34
 const INTRO_SPEED := 0.82
@@ -145,9 +144,6 @@ func build_stage() -> void:
 	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	image.show_behind_parent = true
 	image.texture = stage.get_texture()
-	var overlay := ShaderMaterial.new()
-	overlay.shader = OVERLAY
-	image.material = overlay
 	add_child(image)
 
 	var geometry := await ExecutorHelper.async_execute_pooled(ReasoningTree.grow_tree) as Geometry
@@ -201,9 +197,6 @@ func make_paint(shader: Shader) -> ShaderMaterial:
 
 
 func sync_palette() -> void:
-	var overlay := image.material as ShaderMaterial
-	overlay.set_shader_parameter("night", ThemeColor.is_dark_theme())
-	overlay.set_shader_parameter("paper", Colors.app_background)
 	var accent := VisualColor.appearance_color(ThemeColor.accent_theme_color())
 	for paint in paints:
 		paint.set_shader_parameter("night", ThemeColor.is_dark_theme())

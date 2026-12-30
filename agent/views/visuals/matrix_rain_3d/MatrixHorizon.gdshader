@@ -163,5 +163,5 @@ void fragment() {
 	color += vec3(0.46, 1.0, 0.86) * (0.6 * output_wave + 1.34 * last_wave + burst * (0.92 * streak + 1.7 * flare));
 	color = mix(color, vec3(1.0, 0.19, 0.12) * max(color.g, color.b), error_pulse * 0.86);
 	color *= 1.0 - smoothstep(2.35, 2.96, distance_x);
-	COLOR = composite(color, COLOR.a, SCREEN_UV, SCREEN_PIXEL_SIZE);
+	COLOR = composite(color, COLOR.a);
 }

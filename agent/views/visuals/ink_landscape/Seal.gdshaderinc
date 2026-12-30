@@ -74,17 +74,10 @@ float hand(vec2 pos, float age, float fibre) {
 	return max(ink, smoothstep(0.89, 1.08, time));
 }
 
-// The original writing occupies a quarter of the short edge. In the app
-// the first bubble can start a little higher. Probe the blank paper under
-// the whole column so every glyph and the seal move together as a unit.
-float occupancy(vec2 screen) {
-	return paper_coverage(textureLod(page, screen, 3.0).rgb);
-}
-
 // Each title atlas contains four vertical inscriptions, read left to right.
 // Each character finishes before the next one.
 uniform int title_column = 0;
-vec4 inscription(vec4 paint, vec2 uv, float fibre, float age, vec2 corner, vec2 span) {
+vec4 inscription(vec4 paint, vec2 uv, float fibre, float age) {
 	float unit = min(extent.x * 1.27, extent.y);
 	if (unit < 260.0 || age < 0.0) {
 		return paint;
@@ -93,14 +86,7 @@ vec4 inscription(vec4 paint, vec2 uv, float fibre, float age, vec2 corner, vec2 
 	if (abs(uv.x - title_at.x) * extent.x > width * 0.6 || uv.y > 0.38) {
 		return paint;
 	}
-	vec2 anchor = title_at;
-	vec2 first = corner + title_at * span;
-	vec2 em = vec2(0.0, span.y * width / extent.y);
-	float compact = max(occupancy(first + 3.41 * em), occupancy(first + 4.73 * em));
-	compact = max(compact, occupancy(first + 2.41 * em));
-	anchor.y = mix(anchor.y, 0.023, compact);
-	width *= mix(1.0, 0.764, compact);
-	vec2 pos = (uv - anchor) * extent / width;
+	vec2 pos = (uv - title_at) * extent / width;
 	if (abs(pos.x) > 0.6 || pos.y < 0.0 || pos.y > 5.12) {
 		return paint;
 	}

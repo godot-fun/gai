@@ -1,8 +1,6 @@
 shader_type canvas_item;
 render_mode unshaded, blend_premul_alpha;
 
-#include "res://agent/views/visuals/murmuration/MurmurationPaper.gdshaderinc"
-
 uniform sampler2D birds : filter_linear, repeat_disable;
 uniform vec2 grid;
 uniform bool ink;
@@ -36,5 +34,5 @@ void fragment() {
 		}
 		bird += mist * ((0.012 + 0.009 * visibility.y) * (1.0 - 0.88 * bird.a));
 	}
-	COLOR = bird * (visibility.x * clearance(SCREEN_UV));
+	COLOR = bird * visibility.x;
 }

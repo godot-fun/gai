@@ -166,7 +166,7 @@ func tool_call_throws_one_jet_per_anchor_test() -> void:
 	var effect := make_effect()
 	effect.on_tool_execution_start(1, "a", "bash", {})
 	assert(effect.spots.size() == 1)
-	assert(effect.spots[0].center.is_equal_approx(SimulationEffect.tool_anchor("bash")))
+	assert(effect.spots[0].center.is_equal_approx(VisualEffect.tool_anchor("bash")))
 	effect.step(1.0)
 	effect.on_tool_execution_start(1, "b", "bash", {})
 	assert(effect.spots.size() == 1)
@@ -196,7 +196,7 @@ func tool_result_without_start_still_throws_test() -> void:
 	var effect := make_effect()
 	effect.on_tool_execution_end(1, "call", "read", AgentToolResult.new())
 	assert(effect.spots.size() == 1)
-	assert(effect.spots[0].center.is_equal_approx(SimulationEffect.tool_anchor("read")))
+	assert(effect.spots[0].center.is_equal_approx(VisualEffect.tool_anchor("read")))
 	effect.free()
 	pass
 
@@ -224,7 +224,7 @@ func shader_state_is_pushed_test() -> void:
 	assert(effect.shell_material.get_shader_parameter("spot_count") == 1)
 	var shapes: PackedVector4Array = effect.shell_material.get_shader_parameter("spot_shape")
 	assert(shapes.size() == Shells.MAX_SPOTS)
-	assert(Vector2(shapes[0].x, shapes[0].y).is_equal_approx(SimulationEffect.tool_anchor("write")))
+	assert(Vector2(shapes[0].x, shapes[0].y).is_equal_approx(VisualEffect.tool_anchor("write")))
 	effect.free()
 	pass
 
@@ -275,17 +275,17 @@ func theme_presentation_picks_the_blend_test() -> void:
 	assert(is_equal_approx(effect.composite_material.get_shader_parameter("glow_gain"), Shells.DARK_GLOW_GAIN))
 	assert(is_equal_approx(effect.composite_material.get_shader_parameter("ink_strength"), Shells.LIGHT_INK_STRENGTH))
 	var source: String = Shells.COMPOSITE_SHADER.code
-	# The composite keeps the screen and only adds the emission, which keeps the chat legible.
-	assert(source.contains("hint_screen_texture"))
-	assert(source.contains("screen + emission"))
+	assert(not source.contains("hint_screen_texture"))
+	assert(source.contains("blend_premul_alpha"))
+	assert(source.contains("vec4(emission, shadow)"))
 	assert(source.contains("nebula.rgb + stars"))
-	assert(source.contains("mix(screen, nebula.rgb"))
+	assert(source.contains("vec4(nebula.rgb, 1.0) * ink"))
 	effect.free()
 	pass
 
 
 ## The gas is several hundred noise samples per pixel, so it runs offscreen at a fraction of the
-## window size and never touches the screen; only the cheap composite reads it.
+## window size. The full-resolution pass composites that texture.
 func gas_runs_offscreen_at_a_fraction_of_the_window_test() -> void:
 	var effect := make_effect()
 	effect.size = Vector2(1000.0, 800.0)
@@ -386,7 +386,7 @@ func wind_and_ejecta_share_precession_test() -> void:
 
 
 ## All instances sample the same immutable volume. Ejecta are drawn inside
-## the gas target so they respect the screen-space text mask and theme.
+## the gas target so they share the same theme and fade.
 func volume_and_ejecta_resources_test() -> void:
 	var effect := make_effect()
 	effect.size = Vector2(1280, 720)

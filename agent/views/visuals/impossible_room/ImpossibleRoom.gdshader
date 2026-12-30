@@ -80,5 +80,5 @@ void fragment() {
 	// an event physically kicks the room.
 	room = mix(source, room, smoothstep(0.0, 0.035, motion_energy));
 
-	COLOR = vec4(room, 1.0);
+	COLOR.rgb = room;
 }

@@ -52,5 +52,5 @@ void fragment() {
 	float temporal_edge = clamp(abs(luminance(source) - luminance(prism)) * 2.0, 0.0, 1.0);
 	prism = mix(prism, accent_color.rgb, temporal_edge * temporal_energy * 0.055);
 	vec3 result = mix(source, prism, active_energy);
-	COLOR = vec4(result, 1.0);
+	COLOR.rgb = result;
 }

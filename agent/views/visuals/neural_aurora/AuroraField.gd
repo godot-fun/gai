@@ -1,6 +1,6 @@
 extends TextureRect
 
-## Render at most two live scenes, then protect the text behind the final image.
+## Render at most two live scenes, then composite the tool caption.
 ## The second buffer exists only after the first spatial transition. It never
 ## updates while the main camera is travelling alone.
 const DIRECTORY := "res://agent/views/visuals/neural_aurora/"
@@ -57,13 +57,12 @@ func make_buffer() -> SubViewport:
 
 
 ## Rasterize only when the text or typography changes, even if the glow moves every frame.
-func draw_caption(bounds: Vector2, center: Vector2, step_y: float) -> void:
+func draw_caption(bounds: Vector2, center: Vector2, tracks_core: bool) -> void:
 	caption.size = Vector2i(bounds.ceil()).maxi(2)
 	caption.render_target_update_mode = SubViewport.UPDATE_ONCE
 	caption_anchor = center
-	caption_tracks_core = step_y > 0.0
+	caption_tracks_core = tracks_core
 	overlay.set_shader_parameter("caption_center", center)
-	overlay.set_shader_parameter("line_step", step_y)
 	pass
 
 

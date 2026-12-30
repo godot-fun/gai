@@ -1,8 +1,6 @@
 shader_type canvas_item;
 render_mode unshaded;
 #include "res://agent/views/visuals/matrix_rain/MatrixThunder.gdshaderinc"
-#include "res://agent/views/visuals/matrix_rain/MatrixPaper.gdshaderinc"
-
 uniform sampler2D glyph_atlas : filter_linear_mipmap, repeat_disable;
 #include "res://agent/views/visuals/matrix_rain/MatrixMist.gdshaderinc"
 
@@ -288,5 +286,5 @@ void fragment() {
 	} else if (!light_mode) {
 		pigment = mix(pigment, vec3(1.0), glint * ink * 0.68);
 	}
-	COLOR = vec4(pigment, min(1.0, alpha * power * (1.0 + glint * 0.35)) * ink_space(SCREEN_UV, SCREEN_PIXEL_SIZE));
+	COLOR = vec4(pigment, min(1.0, alpha * power * (1.0 + glint * 0.35)));
 }

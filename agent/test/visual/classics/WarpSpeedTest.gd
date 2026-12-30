@@ -21,7 +21,7 @@ func warp_tool_jumps_to_hyperspace_and_drops_out_test() -> void:
 	effect.on_tool_execution_start(1, "t1", "grep", {} as Dictionary[String, Variant])
 	assert(effect.target_speed == WarpSpeed.WARP_SPEED)
 	assert(effect.jump_flash == 1.0)
-	assert(effect.steer_target.is_equal_approx(SimulationEffect.tool_anchor("grep") - Vector2(0.5, 0.5)))
+	assert(effect.steer_target.is_equal_approx(VisualEffect.tool_anchor("grep") - Vector2(0.5, 0.5)))
 	for _index in range(90):
 		effect.step_stars(1.0 / 60.0)
 	assert(effect.warp_amount() > 0.5)

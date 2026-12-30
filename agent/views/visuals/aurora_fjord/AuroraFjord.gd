@@ -292,7 +292,7 @@ func on_turn_start(_session_id: int) -> void:
 func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> void:
 	if chunk.is_empty():
 		return
-	var energy := SimulationEffect.stream_energy_for_length(chunk.length())
+	var energy := stream_energy_for_length(chunk.length())
 	if stream_kind == OpenAiClient.STREAM_KIND_REASONING:
 		thinking = minf(1.0, thinking + 5.0 * energy)
 	else:
@@ -316,7 +316,7 @@ func add_star(session_id: int, key: String, tool_name: String) -> ToolStar:
 	var star := ToolStar.new()
 	star.session = session_id
 	star.key = key
-	var anchor := SimulationEffect.tool_anchor("%d/%s/%s" % [session_id, key, tool_name])
+	var anchor := tool_anchor("%d/%s/%s" % [session_id, key, tool_name])
 	star.origin = Vector2(0.26 + anchor.x * 0.7, 0.36 * anchor.y)
 	stars.append(star)
 	return star

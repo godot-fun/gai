@@ -57,8 +57,7 @@ const STEP_SECONDS := 1.0 / RAYMARCH_STEPS_PER_SECOND
 
 ## Fraction of the shorter surface side the dither square covers.
 const SHAPE_SIDE_RATIO := 0.92
-## The source page paints the bars at 0.10 (and the standalone demo lifts it to 0.5). Over chat text
-## the bars stay calm but readable, and briefly brighten while an answer streams.
+## The background bars briefly brighten while an answer streams.
 const INK_OPACITY := 0.18
 const INK_PULSE := 0.12
 const PULSE_DECAY_PER_SECOND := 0.45

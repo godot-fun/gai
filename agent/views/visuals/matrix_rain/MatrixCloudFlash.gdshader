@@ -1,8 +1,6 @@
 shader_type canvas_item;
 render_mode unshaded;
 #include "res://agent/views/visuals/matrix_rain/MatrixThunder.gdshaderinc"
-#include "res://agent/views/visuals/matrix_rain/MatrixPaper.gdshaderinc"
-
 uniform sampler2D shadow_map : filter_linear, repeat_disable;
 uniform sampler2D vapor : filter_linear, repeat_enable;
 uniform int source_slot;
@@ -74,5 +72,5 @@ void fragment() {
 		rgb = mix(rgb, ember, max(eye, 0.27 * reflection));
 		alpha = max(alpha, eye * 0.75);
 	}
-	COLOR = vec4(rgb, min(1.0, alpha) * pulse * ink_space(SCREEN_UV, SCREEN_PIXEL_SIZE));
+	COLOR = vec4(rgb, min(1.0, alpha) * pulse);
 }

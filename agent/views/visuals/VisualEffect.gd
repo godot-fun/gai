@@ -12,18 +12,10 @@ extends Control
 ## Switching chats must leave the animation running. Size the effect from its own rect and
 ## keep its layout and clipping stable when the chat input grows or shrinks.
 ##
-## Keep overlays sparse unless the shader intentionally transforms the screen.
-## Background effects draw before the chat and can fill their entire rect.
-## Neon and ink colors live on [VisualColor].
+## Effects draw behind the UI by default. Override [method is_overlay] to draw above it.
+## Let [VisualControl] size the root. Preserve inherited alpha in the final draw so
+## [method set_visual_visible] can fade the effect. Neon and ink colors live on [VisualColor].
 
-## Ordinary UI controls draw on layer 0.
-enum Layer {
-	BACKGROUND = -10,
-	OVERLAY = 10,
-}
-
-## Read by VisualControl before the effect enters the scene tree.
-var canvas_layer: Layer = Layer.OVERLAY
 var fade_tween: Tween
 
 
@@ -46,6 +38,11 @@ func on_theme_color_changed() -> void:
 
 func on_resized() -> void:
 	pass
+
+
+## [VisualControl] queries this before the effect enters the scene tree.
+func is_overlay() -> bool:
+	return false
 
 
 func fade_in_seconds() -> float:
@@ -93,6 +90,26 @@ static func polygon_points(center: Vector2, radius: float, sides: int, base_rota
 	return points
 
 
+## Combine two normalized contributions without exceeding full intensity.
+static func combine_energy(current: float, incoming: float) -> float:
+	var safe_current := clampf(current, 0.0, 1.0)
+	var safe_incoming := clampf(incoming, 0.0, 1.0)
+	return 1.0 - (1.0 - safe_current) * (1.0 - safe_incoming)
+
+
+## Map a streamed text chunk to a bounded animation impulse.
+static func stream_energy_for_length(length: int, gain: float = 0.0018, minimum: float = 0.004, maximum: float = 0.045) -> float:
+	return clampf(float(length) * gain, minimum, maximum)
+
+
+## Stable screen UV for a tool name, kept clear of the toolbar and window edges.
+static func tool_anchor(tool_name: String) -> Vector2:
+	var hash_value := absi(tool_name.hash())
+	var x := 0.18 + float(hash_value % 1000) / 1000.0 * 0.64
+	var y := 0.26 + float((hash_value / 1000) % 1000) / 1000.0 * 0.5
+	return Vector2(x, y)
+
+
 func on_agent_start(_session_id: int) -> void:
 	pass
 
@@ -103,7 +120,7 @@ static func is_user_stop(message: String) -> bool:
 	return message.strip_edges() in ["Stop.", "Stop..", "Stop..."]
 
 
-## Drop state for one stopped session while other sessions keep the overlay alive.
+## Drop state for one stopped session while other sessions keep the effect alive.
 func on_session_detached(_session_id: int) -> void:
 	pass
 

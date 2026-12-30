@@ -5,17 +5,17 @@ static func visual_script_instantiates_test() -> void:
 	pass
 
 
-static func energy_composition_deepens_without_overflow_test() -> void:
-	assert(is_equal_approx(TopologicalFold.combine_energy(0.0, 0.5), 0.5))
-	assert(TopologicalFold.combine_energy(0.6, 0.5) > 0.6)
-	assert(TopologicalFold.combine_energy(0.6, 0.5) < 1.0)
-	assert(TopologicalFold.combine_energy(1.0, 1.0) == 1.0)
-	pass
-
-
 static func streamed_chunks_keep_fold_restrained_test() -> void:
-	assert(is_equal_approx(TopologicalFold.stream_energy_for_length(1), 0.003))
-	assert(is_equal_approx(TopologicalFold.stream_energy_for_length(1000), 0.036))
+	var effect := TopologicalFold.new()
+	effect.on_message_update(1, "a", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(is_equal_approx(effect.fold_energy, 0.003))
+	effect.fold_energy = 0.0
+	effect.on_message_update(1, "a".repeat(10), OpenAiClient.STREAM_KIND_CONTENT)
+	assert(is_equal_approx(effect.fold_energy, 0.015))
+	effect.fold_energy = 0.0
+	effect.on_message_update(1, "a".repeat(1000), OpenAiClient.STREAM_KIND_CONTENT)
+	assert(is_equal_approx(effect.fold_energy, 0.036))
+	effect.free()
 	pass
 
 

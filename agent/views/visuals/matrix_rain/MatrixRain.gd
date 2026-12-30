@@ -13,7 +13,6 @@ extends VisualEffect
 
 const Storm := preload("res://agent/views/visuals/matrix_rain/MatrixStorm.gd")
 const ReplyAtlas := preload("res://agent/views/visuals/matrix_rain/MatrixReplyAtlas.gd")
-const REPLY_SHADER := preload("res://agent/views/visuals/matrix_rain/MatrixReply.gdshader")
 const RAIN_SHADER: Shader = preload("res://agent/views/visuals/matrix_rain/MatrixRain.gdshader")
 ## Narrow columns pack the outer green rain densely: the count follows the width, and each column
 ## is only [constant MIN_COLUMN_STEP] wide, so a 1280 px window carries about 90 of them.
@@ -201,9 +200,6 @@ func fade_out_seconds() -> float:
 
 
 func create_rain_renderer() -> void:
-	var reply_material := ShaderMaterial.new()
-	reply_material.shader = REPLY_SHADER
-	material = reply_material
 	rain_multimesh = MultiMesh.new()
 	rain_multimesh.transform_format = MultiMesh.TRANSFORM_2D
 	rain_multimesh.use_colors = true

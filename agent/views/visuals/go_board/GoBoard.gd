@@ -126,11 +126,6 @@ var rng := RandomNumberGenerator.new()
 var starfield: GoBoardStarfield
 
 
-func _init() -> void:
-	canvas_layer = Layer.BACKGROUND
-	pass
-
-
 func _ready() -> void:
 	super._ready()
 	clip_contents = true
@@ -283,7 +278,7 @@ func on_turn_end(_session_id: int) -> void:
 func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> void:
 	if chunk.is_empty() or scoring or stopped:
 		return
-	var energy := SimulationEffect.stream_energy_for_length(chunk.length())
+	var energy := stream_energy_for_length(chunk.length())
 	if stream_kind == OpenAiClient.STREAM_KIND_REASONING:
 		reasoning_charge += energy * 1.4
 		while reasoning_charge >= CANDIDATE_COST:

@@ -10,7 +10,6 @@ extends VisualEffect
 
 const RAIN_SHADER: Shader = preload("res://agent/views/visuals/matrix_rain_3d/MatrixRain3D.gdshader")
 const HORIZON_SHADER: Shader = preload("res://agent/views/visuals/matrix_rain_3d/MatrixHorizon.gdshader")
-const REPLY_SHADER: Shader = preload("res://agent/views/visuals/matrix_rain/MatrixReply.gdshader")
 const ReplyAtlas := preload("res://agent/views/visuals/matrix_rain/MatrixReplyAtlas.gd")
 const RAIN_COUNT := 480
 ## Tool columns have their own slots so the visible rain never jumps to a new lane.
@@ -166,9 +165,6 @@ func create_rain_renderer() -> void:
 	rain.multimesh = rain_multimesh
 	rain.material = rain_material
 	add_child(rain)
-	var reply_material := ShaderMaterial.new()
-	reply_material.shader = REPLY_SHADER
-	material = reply_material
 	pass
 
 

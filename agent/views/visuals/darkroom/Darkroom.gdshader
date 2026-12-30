@@ -77,5 +77,5 @@ void fragment() {
 	}
 	float flash = sin(clamp(lights, 0.0, 1.0) * PI) * smoothstep(0.0, 0.02, activity);
 	result += vec3(1.0, 0.9, 0.72) * flash * 0.12;
-	COLOR = vec4(result, 1.0);
+	COLOR.rgb = result;
 }

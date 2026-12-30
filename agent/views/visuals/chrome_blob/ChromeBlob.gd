@@ -1,7 +1,7 @@
 class_name ChromeBlob
 extends VisualEffect
 
-## Liquid chrome above the chat. Each tool reshapes a single mesh, so the reflections
+## Liquid chrome behind the chat. Each tool reshapes a single mesh, so the reflections
 ## run across the moving surface throughout the transition. Drag anywhere on the stage
 ## to orbit it. [ChatEntryCursor] feeds the live inscription one sentence at a time.
 ##
@@ -1233,7 +1233,7 @@ func push_form_weights() -> void:
 
 
 ## The source's solid dot with a "+" cut out of it. Rasterised as coverage so the plus stays
-## transparent and the mark reads over the chat instead of punching a black hole in it.
+## transparent over the theme background.
 static func make_mark_texture() -> ImageTexture:
 	const PIXELS := 160
 	const UNITS := 80.0

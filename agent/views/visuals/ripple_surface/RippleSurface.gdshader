@@ -46,5 +46,5 @@ void fragment() {
 			result += tint * (clamp(glint, 0.0, 1.0) * 0.55 + caustic * 0.22) * live * highlight_gain;
 		}
 	}
-	COLOR = vec4(result, 1.0);
+	COLOR.rgb = result;
 }

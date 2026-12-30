@@ -27,6 +27,10 @@ var quake_progress: float = 1.2
 var active_line_count: float = MIN_LINE_COUNT
 
 
+func is_overlay() -> bool:
+	return true
+
+
 func _ready() -> void:
 	super._ready()
 	screen_rect = ColorRect.new()
@@ -37,12 +41,22 @@ func _ready() -> void:
 	relief_material.shader = CONTOURS_SHADER
 	relief_material.set_shader_parameter("toolbar_height_px", 0.0)
 	relief_material.set_shader_parameter("max_deflection_px", MAX_DEFLECTION_PX)
-	relief_material.set_shader_parameter("accent_color", ThemeColor.accent_theme_color())
-	relief_material.set_shader_parameter("background_color", Colors.app_background)
+	on_theme_color_changed()
+	on_theme_changed()
 	screen_rect.material = relief_material
 	add_child(screen_rect)
 	update_raster_layout()
 	apply_shader_state()
+	pass
+
+
+func on_theme_changed() -> void:
+	relief_material.set_shader_parameter("background_color", Colors.app_background)
+	pass
+
+
+func on_theme_color_changed() -> void:
+	relief_material.set_shader_parameter("accent_color", ThemeColor.accent_theme_color())
 	pass
 
 
@@ -79,7 +93,7 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 func on_message_update(_session_id: int, chunk: String, _stream_kind: String) -> void:
 	if chunk.is_empty():
 		return
-	relief_energy = combine_energy(relief_energy, stream_energy_for_length(chunk.length()))
+	relief_energy = combine_energy(relief_energy, stream_energy_for_length(chunk.length(), 0.0017, 0.004, 0.042))
 	pass
 
 
@@ -174,16 +188,6 @@ func reset_relief() -> void:
 	quake_progress = 1.2
 	apply_shader_state()
 	pass
-
-
-static func combine_energy(current: float, incoming: float) -> float:
-	var safe_current := clampf(current, 0.0, 1.0)
-	var safe_incoming := clampf(incoming, 0.0, 1.0)
-	return 1.0 - (1.0 - safe_current) * (1.0 - safe_incoming)
-
-
-static func stream_energy_for_length(length: int) -> float:
-	return clampf(float(length) * 0.0017, 0.004, 0.042)
 
 
 static func line_count_for_height(viewport_height: float) -> float:

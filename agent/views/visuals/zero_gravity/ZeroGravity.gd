@@ -73,6 +73,10 @@ var sidebar_reevaluation_clock: float = 0.0
 var chat_anchor_control: Control
 
 
+func is_overlay() -> bool:
+	return true
+
+
 func _ready() -> void:
 	super._ready()
 	screen_rect = ColorRect.new()
@@ -123,7 +127,7 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 func on_message_update(_session_id: int, chunk: String, _stream_kind: String) -> void:
 	if chunk.is_empty():
 		return
-	var chunk_energy := stream_energy_for_length(chunk.length())
+	var chunk_energy := stream_energy_for_length(chunk.length(), 0.0016, 0.003, 0.042)
 	field_energy = combine_energy(field_energy, chunk_energy)
 	drift_momentum = combine_energy(drift_momentum, chunk_energy * 0.78)
 	# Text streams left-to-right, so its arrival gives detached bodies a small opposite impulse.
@@ -484,16 +488,6 @@ func reset_zero_gravity() -> void:
 	body_refresh_requested = true
 	apply_shader_state()
 	pass
-
-
-static func combine_energy(current: float, incoming: float) -> float:
-	var safe_current := clampf(current, 0.0, 1.0)
-	var safe_incoming := clampf(incoming, 0.0, 1.0)
-	return 1.0 - (1.0 - safe_current) * (1.0 - safe_incoming)
-
-
-static func stream_energy_for_length(length: int) -> float:
-	return clampf(float(length) * 0.0016, 0.003, 0.042)
 
 
 static func should_reevaluate_sidebar(strength: float, momentum: float, elapsed: float) -> bool:

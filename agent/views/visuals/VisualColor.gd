@@ -1,7 +1,7 @@
 class_name VisualColor
 extends Object
 
-## Canvas color helpers for [VisualEffect] `_draw` above chat.
+## Canvas color helpers for [VisualEffect] drawing on either side of the UI.
 ##
 ## [ThemeColor] and [Colors] cover widgets, surfaces, and semantic UI text. Visuals instead
 ## paint sparse neon strokes and glows whose **authored alphas assume a dark desktop**. On a
@@ -19,8 +19,7 @@ extends Object
 ##   sat multipliers in that effect's `sync_palette`.
 ## - **Soft particles / shader glow uniforms** (e.g. [GoBoardStarfield]): [method glow] with
 ##   dark-desktop authored alphas. Prefer mix blending on light themes; additive neon washes out
-##   on white chat even after ink remapping. Never put a full-rect veil under particles — stay
-##   sparse and fully transparent per [VisualEffect].
+##   on a white background even after ink remapping. Keep unused areas transparent.
 ## - Do not use for solid panel fills that should match [Colors.surface] — only strokes,
 ##   particles, and tinted glow layers. Fills stay on theme tokens or effect-local `palette_fill`.
 ## - Reads [member ThemeColor.current_theme] each call; no cache here. Effects may cache derived

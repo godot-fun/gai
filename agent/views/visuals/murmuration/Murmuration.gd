@@ -1,7 +1,7 @@
 class_name Murmuration
 extends VisualEffect
 
-## A rolling flock above the chat. The distant birds and the individually
+## A rolling flock behind the chat. The distant birds and the individually
 ## steered swifts share a flight path, with three close passes in front.
 
 const Trail := preload("res://agent/views/visuals/murmuration/MurmurationTrail.gd")
@@ -306,7 +306,7 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 	if chunk.is_empty() or not running:
 		return
 	reasoning = stream_kind == OpenAiClient.STREAM_KIND_REASONING
-	var energy := SimulationEffect.stream_energy_for_length(chunk.length())
+	var energy := stream_energy_for_length(chunk.length())
 	hatch_charge = minf(hatch_charge + energy, HATCH_COST * MAX_BIRDS)
 	if not reasoning:
 		stream_heat = minf(stream_heat + energy * 8.0, 1.0)
@@ -314,7 +314,7 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 
 
 func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
-	roosts["%d/%s" % [session_id, tool_call_id]] = SimulationEffect.tool_anchor(tool_name)
+	roosts["%d/%s" % [session_id, tool_call_id]] = tool_anchor(tool_name)
 	refresh_roosts()
 	pass
 
@@ -323,7 +323,7 @@ func on_tool_execution_end(session_id: int, tool_call_id: String, tool_name: Str
 	if not roosts.erase("%d/%s" % [session_id, tool_call_id]):
 		return
 	refresh_roosts()
-	scare(SimulationEffect.tool_anchor(tool_name) * view_size(), result.is_error)
+	scare(tool_anchor(tool_name) * view_size(), result.is_error)
 	pass
 
 

@@ -18,10 +18,8 @@ extends VisualEffect
 ##
 ## The winds, dust lanes and nested shock fronts share a gas target that adapts to GPU
 ## time and updates at 30 Hz in repose and 60 Hz in flight. A full-resolution
-## composite resolves the photosphere, prominences and star field every frame. The chat stays sharp and
-## keeps its own contrast through an edge mask around text and icons. The
-## fade of [VisualEffect] is folded into the composite by hand because that pass replaces the
-## screen instead of blending over it.
+## composite resolves the photosphere, prominences and star field every frame. The final pass
+## uses premultiplied alpha to fade both emission and absorption with [VisualEffect].
 ##
 ## The sky is a separate six-layer star field in the composite pass: every layer drifts at its own
 ## speed on [member star_time] (so it parallaxes like a real star field and never jumps when the
@@ -102,13 +100,12 @@ const SPOT_MERGE_DISTANCE := 0.06
 const ACTIVITY_DECAY_PER_SECOND := 0.45
 const PRESSURE_RESPONSE := 5.0
 const FAILURE_DECAY_PER_SECOND := 0.6
-## [constant SimulationEffect.stream_energy_for_length] tops out near 0.045 per chunk; scale it
+## [method VisualEffect.stream_energy_for_length] tops out near 0.045 per chunk; scale it
 ## so a steady stream holds the gas thick without saturating on one long chunk.
 const STREAM_ACTIVITY_GAIN := 6.0
 const TURN_LOAD := 0.35
 const COMPLETE_LOAD := 0.25
-## The gas is added onto the screen, so the reference colours arrive at full strength while the
-## interface underneath keeps all of its own contrast.
+## The gas adds its light directly to the dark theme background.
 const DARK_GLOW_GAIN := 1.0
 ## Light themes cannot be brightened, so the same nebula is blended in as ink instead, and the
 ## star field is dropped: paper has no night sky.
@@ -281,31 +278,31 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 
 
 func on_turn_start(_session_id: int) -> void:
-	activity = SimulationEffect.combine_energy(activity, TURN_LOAD)
+	activity = combine_energy(activity, TURN_LOAD)
 	pass
 
 
 func on_message_update(_session_id: int, chunk: String, _stream_kind: String) -> void:
 	if chunk.is_empty():
 		return
-	var energy := SimulationEffect.stream_energy_for_length(chunk.length())
-	activity = SimulationEffect.combine_energy(activity, clampf(energy * STREAM_ACTIVITY_GAIN, 0.0, 0.6))
+	var energy := stream_energy_for_length(chunk.length())
+	activity = combine_energy(activity, clampf(energy * STREAM_ACTIVITY_GAIN, 0.0, 0.6))
 	pass
 
 
 func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
-	activity = SimulationEffect.combine_energy(activity, COMPLETE_LOAD)
+	activity = combine_energy(activity, COMPLETE_LOAD)
 	pass
 
 
 func on_tool_execution_start(_session_id: int, _tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
-	spawn_spot(SimulationEffect.tool_anchor(tool_name), 1.0, FLIGHT_SECONDS)
-	activity = SimulationEffect.combine_energy(activity, 0.4)
+	spawn_spot(tool_anchor(tool_name), 1.0, FLIGHT_SECONDS)
+	activity = combine_energy(activity, 0.4)
 	pass
 
 
 func on_tool_execution_end(_session_id: int, _tool_call_id: String, tool_name: String, agent_tool_result: AgentToolResult) -> void:
-	var anchor := SimulationEffect.tool_anchor(tool_name)
+	var anchor := tool_anchor(tool_name)
 	spawn_spot(anchor, 1.0, 0.0, true)
 	if agent_tool_result.is_error:
 		failure_tint = 1.0
@@ -769,6 +766,7 @@ func update_theme_presentation(dark: bool = ThemeColor.is_dark_theme()) -> void:
 	shell_material.set_shader_parameter("spark_tint", resolved_color(HOT_CORE_COLOR, dark))
 	shell_material.set_shader_parameter("failure_color", Colors.error)
 	shell_material.set_shader_parameter("light_mode", 0.0 if dark else 1.0)
+	composite_material.set_shader_parameter("background_color", Colors.app_background)
 	composite_material.set_shader_parameter("light_mode", 0.0 if dark else 1.0)
 	composite_material.set_shader_parameter("glow_gain", DARK_GLOW_GAIN)
 	composite_material.set_shader_parameter("ink_strength", LIGHT_INK_STRENGTH)

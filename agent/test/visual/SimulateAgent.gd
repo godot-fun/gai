@@ -42,6 +42,15 @@ static func create_visual_viewport(parent: Node, bounds: Vector2i) -> SubViewpor
 	return viewport
 
 
+## Exercise the real mount path without persisting the test's selection.
+static func prepare_effect(visuals: VisualControl, visual_type: VisualControl.Type) -> VisualEffect:
+	var previous := AgentSetting.get_visual_type()
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, visual_type)
+	var effect := visuals.prepare_effect()
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, previous)
+	return effect
+
+
 func seed_user_prompt(session_id: int, large: bool) -> void:
 	var prompt := user_prompt(large)
 	var session := AgentSessionStore.load_session(session_id)

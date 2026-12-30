@@ -71,9 +71,9 @@ func run_scenario() -> String:
 	for bounds in [Vector2(450, 800), Vector2(2560, 1080), Vector2(3840, 2160), Vector2(960, 540)]:
 		viewport.size = Vector2i(bounds)
 		await get_tree().process_frame
-		if city.view_size != bounds or city.surface.size != bounds or city.stage.size.x > 1920:
+		if city.size != bounds or city.surface.size != bounds or city.stage.size.x > 1920:
 			return "stage bounds %s" % bounds
-		var projected := city.stage.canvas_transform * city.view_size
+		var projected := city.stage.canvas_transform * city.size
 		if projected.distance_to(Vector2(city.stage.size)) > 0.01 or city.camera_x <= 0.0:
 			return "projection after resize %s" % bounds
 	if DisplayServer.get_name() != "headless":
@@ -121,11 +121,10 @@ func inspect_render(city: PixelCity) -> String:
 	return "" if changed > 160 else "shore reflection missing"
 
 
-## Put the chat on a different canvas, as it is in Agent.tscn. Changing the
-## input moves only the cutout. Losing the panel must never expose a full-screen
-## overlay or leave the rain emitter running in the background.
+## Changing or hiding the composer must leave the running waterfront in place.
 func inspect_chat_layout() -> String:
 	var layer := CanvasLayer.new()
+	layer.layer = 0
 	layer.offset = Vector2(36, 18)
 	viewport.add_child(layer)
 	var panel := Control.new()
@@ -137,13 +136,11 @@ func inspect_chat_layout() -> String:
 	composer.add_theme_stylebox_override("panel", ChatInputTheme.build_wrap_style(true))
 	composer.position = Vector2(500, 370)
 	composer.size = Vector2(60, 60)
-	var city := PixelCity.new()
-	bridge.add_child(city)
-	city.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	start_session(FIRST)
+	var city := bridge.current_effect as PixelCity
+	if city == null or bridge.layer != VisualControl.BACKGROUND_LAYER:
+		return "waterfront layer"
 	city.set_process(false)
-	city.chat_panel = panel
-	city.composer = composer
-	city.on_agent_start(FIRST)
 	city.set_visual_visible(true, false)
 	city.advance_animation(0.5, 0.62)
 	await get_tree().process_frame
@@ -151,16 +148,13 @@ func inspect_chat_layout() -> String:
 		return "panel stage unavailable"
 	var start := city.stage.size
 	var origin := panel.position + layer.offset
-	if not city.surface.visible or city.surface.get_rect() != Rect2(Vector2.ZERO, city.size) or city.view_size != city.size:
-		return "waterfront does not cover the full overlay"
-	var inset: Vector4 = city.composite.get_shader_parameter("composer")
-	if not Vector2(inset.x, inset.y).is_equal_approx((origin + composer.position) / city.size):
-		return "input cutout offset"
+	if not city.surface.visible or city.surface.get_rect() != Rect2(Vector2.ZERO, city.size) or city.size != Vector2(viewport.size):
+		return "waterfront does not cover the full viewport"
+	var camera := city.camera_x
 	composer.position = Vector2(50, 284)
 	composer.size = Vector2(600, 146)
 	city.update_child_nodes()
-	var expanded: Vector4 = city.composite.get_shader_parameter("composer")
-	if city.stage.size != start or city.view_size != city.size or inset == expanded:
+	if city.stage.size != start or city.surface.size != city.size or city.camera_x != camera:
 		return "input changed the framing"
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
@@ -173,12 +167,10 @@ func inspect_chat_layout() -> String:
 				return "input covered"
 	panel.hide()
 	city.update_child_nodes()
-	if city.surface.visible or city.stage.size != Vector2i(2, 2) or city.weather.rain_particles.emitting:
-		return "hidden chat kept rendering"
-	panel.show()
-	city.update_child_nodes()
 	if not city.surface.visible or city.stage.size != start or not city.weather.rain_particles.emitting:
-		return "chat did not resume"
-	city.free()
+		return "hiding the chat interrupted the background"
+	city.set_visual_visible(false, false)
+	if city.surface.visible or city.stage.size != Vector2i(2, 2) or city.weather.rain_particles.emitting:
+		return "hidden effect kept rendering"
 	layer.free()
 	return ""

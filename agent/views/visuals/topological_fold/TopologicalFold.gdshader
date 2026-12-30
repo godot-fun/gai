@@ -101,5 +101,5 @@ void fragment() {
 	float crease_shadow = clamp(chat_crease.y + sidebar_crease.y, 0.0, 1.0);
 	result *= 1.0 - crease_shadow * 0.075;
 	result = mix(result, accent_color.rgb, crease_line * 0.10);
-	COLOR = vec4(result, 1.0);
+	COLOR.rgb = result;
 }

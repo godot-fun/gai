@@ -115,7 +115,6 @@ var lens_close_progress: float = 0.0
 var lens_field: ColorRect
 var lens_material: ShaderMaterial
 var halo := GradientTexture2D.new()
-var packet_material := ShaderMaterial.new()
 
 
 func _ready() -> void:
@@ -138,9 +137,6 @@ func _ready() -> void:
 	if loaded_shader == null or not is_instance_valid(lens_material):
 		return
 	lens_material.shader = loaded_shader
-	packet_material.shader = loaded_shader
-	packet_material.set_shader_parameter("draw_packets", true)
-	material = packet_material
 	lens_material.set_shader_parameter("ring_radius", CONTEXT_RING_RADIUS)
 	lens_material.set_shader_parameter("spiral_sweep", TAU * OUTPUT_SPIRAL_TURNS)
 	lens_material.set_shader_parameter("ring_radius_close", RING_RADIUS_CLOSE)
@@ -834,9 +830,7 @@ func sync_lens_shader(center: Vector2) -> void:
 	lens_material.set_shader_parameter("lens_close", lens_close_progress)
 	lens_material.set_shader_parameter("context_usage", ratio)
 	lens_material.set_shader_parameter("flow_activity", maxf(output_activity, minf(float(items.size()) / 6.0, 1.0)))
-	var light_theme := 0.0 if ThemeColor.is_dark_theme() else 1.0
-	lens_material.set_shader_parameter("light_theme", light_theme)
-	packet_material.set_shader_parameter("light_theme", light_theme)
+	lens_material.set_shader_parameter("light_theme", 0.0 if ThemeColor.is_dark_theme() else 1.0)
 	lens_material.set_shader_parameter("pulse_color", VisualColor.appearance_color(pulse_color))
 	pass
 

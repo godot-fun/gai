@@ -1,9 +1,9 @@
 shader_type canvas_item;
+render_mode unshaded, blend_premul_alpha;
 
-// Life cells drawn as small rounded squares over the live interface. Living cells take the
+// Life cells drawn as small rounded squares behind the interface. Living cells take the
 // accent hue rotated by their species tag; dead cells leave a fading afterglow. Tag 1 marks
 // cells born from a failed tool and paints them in the error color.
-uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear;
 uniform sampler2D field_tex : repeat_disable, filter_nearest;
 uniform float activity : hint_range(0.0, 1.0) = 0.0;
 uniform float failure_tint : hint_range(0.0, 1.0) = 0.0;
@@ -29,10 +29,8 @@ vec3 hsv_to_rgb(vec3 c) {
 }
 
 void fragment() {
-	vec3 source = texture(screen_texture, SCREEN_UV).rgb;
-	vec2 viewport_px = vec2(1.0) / SCREEN_PIXEL_SIZE;
 	float live = smoothstep(0.0, 0.05, activity);
-	vec3 result = source;
+	vec4 result = vec4(0.0);
 	if (live > 0.001) {
 		vec2 field_size = vec2(textureSize(field_tex, 0));
 		vec2 cell_pos = SCREEN_UV * field_size;
@@ -46,14 +44,12 @@ void fragment() {
 		color = mix(color, error_color.rgb, max(step(0.97, s.b), failure_tint * 0.6));
 		float alive_alpha = s.r * square * cell_opacity;
 		float trail_alpha = s.g * (1.0 - s.r) * square * trail_opacity;
-		if (light_mode > 0.5) {
-			result = mix(result, color, alive_alpha + trail_alpha);
-		} else {
+		float opacity = alive_alpha + trail_alpha;
+		result = vec4(color * opacity, opacity);
+		if (light_mode < 0.5) {
 			float core = 1.0 - smoothstep(0.0, 0.3, edge);
-			result = mix(result, color, alive_alpha + trail_alpha);
-			result += color * s.r * core * 0.35;
+			result.rgb += color * s.r * core * 0.35;
 		}
-		result = mix(source, result, live);
 	}
-	COLOR = vec4(result, 1.0);
+	COLOR = result * (live * COLOR.a);
 }

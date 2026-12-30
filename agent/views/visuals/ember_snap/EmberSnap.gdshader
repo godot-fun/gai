@@ -375,5 +375,5 @@ void fragment() {
 		result = mix(result, mix(result, ash_color.rgb, 0.12), charred * 0.3);
 	}
 
-	COLOR = vec4(clamp(result, 0.0, 1.0), 1.0);
+	COLOR.rgb = clamp(result, 0.0, 1.0);
 }

@@ -348,7 +348,7 @@ func _draw() -> void:
 
 
 ## Keep the localized result close to the lens, with a quiet patch
-## behind the letters when the underlying chat contains dense text.
+## behind the letters against the moving globe.
 func draw_result_caption() -> void:
 	var enter := smoothstep(0.56, 0.722, scan_wave)
 	var opacity := enter * (1.0 - smoothstep(0.0, 0.43, projection.camera.departure))

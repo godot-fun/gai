@@ -1,9 +1,6 @@
 shader_type canvas_item;
 render_mode unshaded, blend_mix;
 
-// The lens draws first. Both passes sample the same pre-effect chat pixels.
-uniform sampler2D desktop : hint_screen_texture, repeat_disable, filter_linear;
-uniform bool draw_packets = false;
 uniform vec2 lens_center_px;
 uniform vec2 viewport_size;
 uniform float ring_radius = 36.0;
@@ -316,25 +313,6 @@ vec4 river(vec2 p) {
 }
 
 void fragment() {
-	vec4 paint = COLOR;
-	if (!draw_packets) {
-		paint = river(UV * viewport_size - lens_center_px);
-		paint.a *= COLOR.a;
-	}
-	// Leave glyphs and syntax highlights legible underneath moving strokes.
-	if (paint.a > 0.001) {
-		vec3 base = textureLod(desktop, SCREEN_UV, 0.0).rgb;
-		vec3 ink = mix(base, 1.0 - base, light_theme);
-		float stroke = smoothstep(0.21, 0.48, max(ink.r, max(ink.g, ink.b)));
-		// Protect the spaces inside small characters as well as their edges.
-		vec2 step_px = SCREEN_PIXEL_SIZE * 1.5;
-		vec3 local = textureLod(desktop, SCREEN_UV + step_px, 0.0).rgb;
-		local += textureLod(desktop, SCREEN_UV - step_px, 0.0).rgb;
-		step_px.y *= -1.0;
-		local += textureLod(desktop, SCREEN_UV + step_px, 0.0).rgb;
-		local += textureLod(desktop, SCREEN_UV - step_px, 0.0).rgb;
-		float contrast = length(base - local * 0.25);
-		paint.a *= 1.0 - max(0.97 * stroke, 0.74 * smoothstep(0.04, 0.32, contrast));
-	}
-	COLOR = paint;
+	vec4 paint = river(UV * viewport_size - lens_center_px);
+	COLOR = vec4(paint.rgb, paint.a * COLOR.a);
 }

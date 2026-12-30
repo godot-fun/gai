@@ -2,7 +2,7 @@
 
 The same run can take the viewer from a spiral galaxy in glass to a pair of koi, a stained-glass forest, a city flooded with light and the interior of a growing crystal. The train first appears after half an hour. Later, a flock of small luminous butterflies briefly assembles into an animated image of something seen earlier in the run.
 
-The effect runs above chat. Empty space stays transparent. Light surfaces receive colored ink and a pearl center. A local contrast estimate softens the effect near text and other sharp details.
+The aurora draws behind the chat. Empty space stays transparent. Light surfaces receive colored ink and a pearl center.
 
 ## Preview
 
@@ -136,8 +136,8 @@ Each stage draws only the active planes and batches. `AuroraScenery.gd` selects 
 2. The dust batch samples those same surfaces. Instance IDs supply stable seeds for speed, focus, scattering and brightness. `AuroraCrossing.gdshaderinc` defines the intermediate paths. The instance transforms remain fixed throughout a run. `AuroraFigures.gdshaderinc` defines the second set of spatial figures.
 3. `AuroraVisitors.gdshader` draws a separate batch of up to 40 smaller patches into the same light buffer. The visitor batch has zero visible instances while the host is alone and in the middle of crossings. A whale can obscure the light behind its body while its filaments remain additive.
 4. `NeuralAurora.gdshader` samples the isolated light buffer at several mip levels for glow and glass reflections. `AuroraCommon.gdshaderinc` shares the lens radius, spiral equations, projection helpers and tool path. The miniature galaxy and its released stars agree on the same arm angles and inclination.
-5. `AuroraOverlay.gdshader` composites the result over the application with premultiplied alpha. A local contrast estimate attenuates the light around text and other sharp details. The underlying page is sampled on the GPU and stays there.
-6. A small viewport renders a normal themed `Label` once when its text, size or color changes. For a short name the overlay compares three baselines inside the glass and picks a clearer line when there is one. A wide name goes above the orbit and can be ellipsized. The contrast estimate cannot guarantee free space on a densely printed page.
+5. `AuroraOverlay.gdshader` blends the aurora and caption on the background canvas using premultiplied alpha.
+6. A small viewport renders a normal themed `Label` once when its text, size or color changes. Short names follow the core. Longer names sit above the orbit and can be ellipsized.
 
 The light buffer follows the viewport up to 8,294,400 pixels and 8,192 pixels per edge, with one scale factor for both axes. Hiding the effect stops both stages and shrinks their light buffers to 2 × 2 pixels. The main costs are shading the visible folds, the two full-area passes and mip generation. The buffers require a real graphics backend for visual checks.
 

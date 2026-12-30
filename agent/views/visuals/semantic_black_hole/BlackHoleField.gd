@@ -1,12 +1,11 @@
 extends TextureRect
 
-## A private canvas keeps the lens and bloom independent of the chat behind it.
+## A private canvas keeps the lens and bloom confined to the black hole.
 ## Its coordinates and all orbital distances use the short side of the canvas as one unit.
 const DIR := "res://agent/views/visuals/semantic_black_hole/"
 const DISK := preload(DIR + "SemanticBlackHole.gdshader")
 const LIGHT := preload(DIR + "BlackHoleLight.gdshader")
 const MATTER := preload(DIR + "SemanticMatter.gdshader")
-const COMPOSITE := preload(DIR + "BlackHoleComposite.gdshader")
 const GRAIN_COUNT := 24576 + 3 * 512 # Dust and three concurrent return paths.
 const CHARACTERS := "空星云光引力场语意流影时序弦∞λΣΔΩπθφαβημψ0123456789{}[]<>@#$=+/ABCDEF"
 const MAX_PIXELS := 3840 * 2160
@@ -50,9 +49,6 @@ func _ready() -> void:
 	light.shader = LIGHT
 	light.set_shader_parameter("grains", grains)
 	add_layer(light)
-	var overlay := ShaderMaterial.new()
-	overlay.shader = COMPOSITE
-	material = overlay
 	texture = stage.get_texture()
 	resized.connect(update_stage)
 	visibility_changed.connect(update_stage)

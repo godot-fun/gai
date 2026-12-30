@@ -351,8 +351,7 @@ func queued_run_during_exit_test() -> void:
 	pass
 
 
-## Exercise real canvas blending, including the shader include and the screen
-## texture. Headless Godot uses the dummy renderer, so also run this scene on GL.
+## Check the rain and reflections on the effect's canvas, then draw a UI stroke on layer 0.
 func rendered_rain_and_text_contrast_test() -> void:
 	if OSUtils.is_headless():
 		return
@@ -363,18 +362,18 @@ func rendered_rain_and_text_contrast_test() -> void:
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	tree.root.add_child.call_deferred(view)
 	await tree.process_frame
+	var visuals := VisualControl.new()
+	view.add_child(visuals)
 	var backdrop := ColorRect.new()
 	backdrop.size = view.size
 	backdrop.visible = false
-	view.add_child(backdrop)
+	visuals.add_child(backdrop)
 	var stroke := ColorRect.new()
 	stroke.position = Vector2(0.0, 118.0)
 	stroke.size = Vector2(view.size.x, 3.0)
 	stroke.visible = false
 	view.add_child(stroke)
-	var effect := MatrixRain3D.new()
-	view.add_child(effect)
-	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var effect := SimulateAgent.prepare_effect(visuals, VisualControl.Type.MATRIX_RAIN_3D) as MatrixRain3D
 	effect.set_process(false)
 	effect.set_visual_visible(true, false)
 	effect.rng.seed = 81
@@ -423,6 +422,6 @@ func rendered_rain_and_text_contrast_test() -> void:
 		var frame := view.get_texture().get_image()
 		for x in view.size.x:
 			var difference := frame.get_pixel(x, 119) - stroke.color
-			assert(maxf(absf(difference.r), maxf(absf(difference.g), absf(difference.b))) < 0.05)
+			assert(maxf(absf(difference.r), maxf(absf(difference.g), absf(difference.b))) < 0.005)
 	view.queue_free()
 	pass

@@ -3,10 +3,7 @@ render_mode blend_premul_alpha, unshaded;
 
 #include "res://agent/views/visuals/stellar_field/sf_common.gdshaderinc"
 
-// Only the isolated field is deflected. The page supplies an unwarped contrast mask;
-// its glyphs, borders and buttons never enter the bloom chain.
 uniform sampler2D field_texture : filter_linear, repeat_disable;
-uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap, repeat_disable;
 
 uniform vec2 resolution = vec2(1280.0, 720.0);
 uniform vec2 hole_center = vec2(0.5);
@@ -23,12 +20,6 @@ uniform float pointer_strength = 0.0;
 uniform float exposure = 1.0;
 uniform float fade = 1.0;
 uniform bool ink = false;
-
-float sf_contrast(vec2 uv, float level) {
-	vec3 rgb = textureLod(screen_texture, uv, level).rgb;
-	float luma = dot(rgb, vec3(0.26, 0.63, 0.11));
-	return ink ? 1.0 - luma : luma;
-}
 
 // The inner image of the near rim sweeps across the lower part of the shadow.
 // Sample the actual orbit so both images share the same moving colour and knots.
@@ -113,17 +104,6 @@ void fragment() {
 		plasma = sf_foreground(sf_rotate(offset / rs, roll), 1.0 / (resolution.y * rs)) * hole_strength;
 	}
 
-	// A coarse luminance footprint protects the spaces between strokes as well as
-	// the letters themselves. A uniform card background contributes no edge.
-	float pixel = sf_contrast(SCREEN_UV, 0.0);
-	float nearby = sf_contrast(SCREEN_UV, 2.1);
-	float area = sf_contrast(SCREEN_UV, 3.6);
-	float block = sf_contrast(SCREEN_UV, 4.8);
-	float detail = max(abs(nearby - pixel), abs(area - pixel));
-	float mask = 1.0 - smoothstep(0.15, 0.36, pixel);
-	mask *= 1.0 - 0.79 * smoothstep(0.004, 0.13, detail);
-	mask *= 1.0 - 0.63 * smoothstep(0.005, 0.090, block - pixel);
-	float alpha = clamp(mask, 0.0, 1.0) * fade;
 	if (ink) {
 		// Ink is already premultiplied by the offscreen mix passes.
 		float coverage = min(field.a * (1.50 - 0.50 * field.a) * exposure, 0.95);
@@ -134,12 +114,12 @@ void fragment() {
 		float rim = smoothstep(0.78, 1.0, r);
 		vec4 eclipse = vec4(0.026, 0.08, 0.26, 1.0) * (0.055 + 0.75 * rim * rim);
 		vec4 image = mix(paint, eclipse * (1.0 - arc.a) + arc, shadow);
-		COLOR = (image * (1.0 - plasma.a) + plasma) * alpha;
+		COLOR = (image * (1.0 - plasma.a) + plasma) * fade;
 	} else {
 		vec3 lit = field.rgb * exposure;
 		float peak = max(lit.r, max(lit.g, lit.b));
 		lit *= 1.58 / (1.0 + 0.71 * peak);
 		// Premultiplied emission with zero coverage adds light in the clear sky.
-		COLOR = vec4(mix(lit, arc.rgb, shadow) + plasma.rgb, shadow * 0.96) * alpha;
+		COLOR = vec4(mix(lit, arc.rgb, shadow) + plasma.rgb, shadow * 0.96) * fade;
 	}
 }

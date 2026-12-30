@@ -5,17 +5,17 @@ static func visual_script_instantiates_test() -> void:
 	pass
 
 
-static func energy_composition_never_overflows_test() -> void:
-	assert(is_equal_approx(ElectronicContours.combine_energy(0.0, 0.5), 0.5))
-	assert(ElectronicContours.combine_energy(0.6, 0.5) > 0.6)
-	assert(ElectronicContours.combine_energy(0.6, 0.5) < 1.0)
-	assert(ElectronicContours.combine_energy(1.0, 1.0) == 1.0)
-	pass
-
-
 static func stream_energy_is_bounded_test() -> void:
-	assert(is_equal_approx(ElectronicContours.stream_energy_for_length(1), 0.004))
-	assert(is_equal_approx(ElectronicContours.stream_energy_for_length(1000), 0.042))
+	var effect := ElectronicContours.new()
+	effect.on_message_update(1, "a", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(is_equal_approx(effect.relief_energy, 0.004))
+	effect.relief_energy = 0.0
+	effect.on_message_update(1, "a".repeat(10), OpenAiClient.STREAM_KIND_CONTENT)
+	assert(is_equal_approx(effect.relief_energy, 0.017))
+	effect.relief_energy = 0.0
+	effect.on_message_update(1, "a".repeat(1000), OpenAiClient.STREAM_KIND_CONTENT)
+	assert(is_equal_approx(effect.relief_energy, 0.042))
+	effect.free()
 	pass
 
 

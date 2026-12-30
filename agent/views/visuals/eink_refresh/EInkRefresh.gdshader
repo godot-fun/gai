@@ -114,5 +114,5 @@ void fragment() {
 		}
 		result = mix(source, panel, presence);
 	}
-	COLOR = vec4(result, 1.0);
+	COLOR.rgb = result;
 }

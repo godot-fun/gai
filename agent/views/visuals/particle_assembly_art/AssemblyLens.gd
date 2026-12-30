@@ -1,18 +1,15 @@
 ﻿extends RefCounted
 
-## The isolated viewport lets us mask all particle layers together. Read UI
-## geometry on the main thread only. Never read message strings or selection text.
+## Use control bounds for the stage and ledges. Reading and editing dim the
+## whole performance without copying the desktop or accessing message text.
 const SHADER: Shader = preload("res://agent/views/visuals/particle_assembly_art/AssemblyLens.gdshader")
 const Ledges = preload("theatre/Ledges.gd")
 enum Mode { IMMERSIVE, READING, EDITING }
-const GRID := Vector2i(256, 144)
 var ledges := Ledges.new()
 var viewport := SubViewport.new()
 var stage := Control.new()
 var composite := ColorRect.new()
 var material := ShaderMaterial.new()
-var regions := Image.create_empty(GRID.x, GRID.y, false, Image.FORMAT_R8)
-var texture := ImageTexture.create_from_image(regions)
 var cooldown := 0.0
 var mode := Mode.IMMERSIVE
 var reading := 0.0
@@ -37,13 +34,12 @@ func mount(parent: Control) -> void:
 	parent.add_child(viewport)
 	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	viewport.add_child(stage)
-	composite.name = "ReadingProtection"
+	composite.name = "AssemblyComposite"
 	composite.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	composite.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	composite.material = material
 	material.shader = SHADER
 	material.set_shader_parameter("light_map", viewport.get_texture())
-	material.set_shader_parameter("regions", texture)
 	parent.add_child(composite)
 	var scene := parent.get_tree().current_scene
 	if scene != null:
@@ -102,7 +98,6 @@ func tick(parent: Control, delta: float) -> void:
 
 
 func refresh(parent: Control) -> void:
-	regions.fill(Color.BLACK)
 	selected = false
 	has_content = false
 	var root := parent.get_tree().current_scene
@@ -117,10 +112,6 @@ func refresh(parent: Control) -> void:
 	if root != null:
 		mark(root, parent, clip, inverse)
 	ledges.end_layout()
-
-	if has_content:
-		texture.update(regions)
-	material.set_shader_parameter("guard", has_content)
 	pass
 
 
@@ -139,32 +130,17 @@ func mark(node: Node, parent: Control, clip: Rect2, inverse: Transform2D) -> voi
 			return
 		if rect.intersects(clip):
 			observe_surface(node, rect)
-		var mask := 0.0
-		if node == input_bar:
-			mask = 1.0
-		elif node is TextEdit or node is LineEdit:
-			var highlighted: bool = node.has_selection()
-			if rect.intersects(clip) and highlighted:
-				selected = true
-			mask = 1.0 if node.editable or highlighted else 0.59
-		elif node is TextureRect or node is VideoStreamPlayer:
-			mask = 0.94
-		elif node is RichTextLabel:
-			var selection: bool = node.selection_enabled and node.get_selection_from() >= 0
-			mask = 1.0 if selection else 0.27
-			if rect.intersects(clip) and selection:
-				selected = true
-		elif node is Label or node is BaseButton:
-			mask = 0.55
-		if mask > 0.0 and rect.intersects(clip):
-			has_content = true
-			var box := rect.grow(3.0).intersection(clip)
-			var scale := Vector2(GRID) / parent.size
-			var start := Vector2i((box.position * scale).floor())
-			var end := Vector2i((box.end * scale).ceil())
-			regions.fill_rect(Rect2i(start, end - start), Color(mask, 0.0, 0.0))
-		if mask >= 0.94:
-			return
+			if node == input_bar or node is TextureRect or node is VideoStreamPlayer:
+				has_content = true
+				return
+			if node is TextEdit or node is LineEdit:
+				has_content = true
+				selected = selected or node.has_selection()
+			elif node is RichTextLabel:
+				has_content = true
+				selected = selected or (node.selection_enabled and node.get_selection_from() >= 0)
+			elif node is Label or node is BaseButton:
+				has_content = true
 	for child in node.get_children():
 		mark(child, parent, clip, inverse)
 	pass
@@ -188,8 +164,7 @@ func observe_surface(node: Control, rect: Rect2) -> void:
 
 
 func sync(rect: Vector2, origin: Vector2, scale_px: float, lens: float, dark: bool) -> void:
-	# Bound fill cost on ultra-wide and high DPI monitors. UI masks and the
-	# screen contrast pass still use native, unscaled pixel coordinates.
+	# Limit the particle buffer size while keeping stage geometry in logical pixels.
 	var density := minf(1.0, sqrt(3686400.0 / maxf(1.0, rect.x * rect.y)))
 	var extent := Vector2i((rect * density).ceil()).maxi(2)
 	if viewport.size != extent or stage.size != rect:

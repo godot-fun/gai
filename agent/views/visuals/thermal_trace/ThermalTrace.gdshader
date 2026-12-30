@@ -59,5 +59,5 @@ void fragment() {
 		float strength = mix(cold_gain, 1.6, smoothstep(0.02, 0.3, heat)) * live;
 		result = base + chroma * min(strength, gamut_limit(base, chroma));
 	}
-	COLOR = vec4(result, 1.0);
+	COLOR.rgb = result;
 }

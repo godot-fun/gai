@@ -108,7 +108,7 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 		return
 	reasoning = stream_kind == OpenAiClient.STREAM_KIND_REASONING
 	if not reasoning:
-		stream_speed = minf(stream_speed + SimulationEffect.stream_energy_for_length(chunk.length()) * STREAM_SPEED_GAIN, MAX_STREAM_SPEED)
+		stream_speed = minf(stream_speed + stream_energy_for_length(chunk.length()) * STREAM_SPEED_GAIN, MAX_STREAM_SPEED)
 	pass
 
 

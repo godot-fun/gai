@@ -55,6 +55,10 @@ var foil_time: float = 0.0
 var failure_tint: float = 0.0
 
 
+func is_overlay() -> bool:
+	return true
+
+
 func _ready() -> void:
 	super._ready()
 	screen_rect = ColorRect.new()
@@ -65,7 +69,7 @@ func _ready() -> void:
 	holo_material.shader = HOLO_SHADER
 	screen_rect.material = holo_material
 	add_child(screen_rect)
-	update_theme_presentation()
+	on_theme_changed()
 	apply_shader_state()
 	pass
 
@@ -113,7 +117,7 @@ func on_turn_start(_session_id: int) -> void:
 func on_message_update(_session_id: int, chunk: String, _stream_kind: String) -> void:
 	if chunk.is_empty():
 		return
-	var energy := SimulationEffect.stream_energy_for_length(chunk.length())
+	var energy := stream_energy_for_length(chunk.length())
 	sheen = minf(sheen + energy * STREAM_SHEEN_GAIN, MAX_SHEEN)
 	tilt_velocity += Vector2.from_angle(randf() * TAU) * energy * STREAM_KICK_GAIN
 	pass
@@ -125,14 +129,14 @@ func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
 
 
 func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
-	stamp_seal(tool_call_id, SimulationEffect.tool_anchor(tool_name))
+	stamp_seal(tool_call_id, tool_anchor(tool_name))
 	pass
 
 
 func on_tool_execution_end(_session_id: int, tool_call_id: String, tool_name: String, result: AgentToolResult) -> void:
 	var seal := find_seal(tool_call_id)
 	if seal == null:
-		seal = stamp_seal(tool_call_id, SimulationEffect.tool_anchor(tool_name))
+		seal = stamp_seal(tool_call_id, tool_anchor(tool_name))
 	seal.glow = 1.0
 	if result.is_error:
 		seal.error = 1.0
@@ -227,7 +231,7 @@ func apply_shader_state() -> void:
 	pass
 
 
-func update_theme_presentation() -> void:
+func on_theme_changed() -> void:
 	if holo_material == null:
 		return
 	var dark := ThemeColor.is_dark_theme()

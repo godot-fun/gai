@@ -2,7 +2,7 @@ class_name InkLandscape
 extends VisualEffect
 
 ## A handscroll on the desktop. The three ink plates share a single pass with
-## the water and sky. Figures are drawn separately with the same text mask.
+## the water and sky. Figures and scenery share the grain of the paper.
 const FishingBoat := preload("FishingBoat.gd")
 const Detail := preload("Detail.gd")
 const Travellers := preload("Travellers.gd")
@@ -265,8 +265,6 @@ func paint_frame(page: InkPage) -> void:
 
 
 func on_theme_changed() -> void:
-	brush.set_shader_parameter("night", ThemeColor.is_dark_theme())
-	brush.set_shader_parameter("paper_colour", Colors.app_background)
 	scroll.palette()
 	if departing != null:
 		departing.palette()

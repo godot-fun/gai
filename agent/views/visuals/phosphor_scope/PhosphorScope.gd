@@ -31,6 +31,10 @@ var phase_direction: float = 1.0
 var idle_shader_applied: bool = false
 
 
+func is_overlay() -> bool:
+	return true
+
+
 func _ready() -> void:
 	super._ready()
 	screen_rect = ColorRect.new()
@@ -45,6 +49,16 @@ func _ready() -> void:
 	update_theme_colors()
 	add_child(screen_rect)
 	apply_shader_state()
+	pass
+
+
+func on_theme_changed() -> void:
+	update_theme_colors()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	update_theme_colors()
 	pass
 
 
@@ -228,16 +242,6 @@ func reset_scope_field() -> void:
 	idle_shader_applied = false
 	apply_shader_state()
 	pass
-
-
-static func combine_energy(current: float, incoming: float) -> float:
-	var safe_current := clampf(current, 0.0, 1.0)
-	var safe_incoming := clampf(incoming, 0.0, 1.0)
-	return 1.0 - (1.0 - safe_current) * (1.0 - safe_incoming)
-
-
-static func stream_energy_for_length(length: int) -> float:
-	return clampf(float(length) * 0.0018, 0.004, 0.045)
 
 
 static func phase_speed_for_motion(motion: float) -> float:

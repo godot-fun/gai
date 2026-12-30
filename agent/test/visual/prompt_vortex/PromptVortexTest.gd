@@ -172,9 +172,9 @@ func rendered_vortex_motion_and_transparency_test() -> void:
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	tree.root.add_child.call_deferred(view)
 	await tree.process_frame
-	var effect := PromptVortex.new()
-	view.add_child(effect)
-	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var visuals := VisualControl.new()
+	view.add_child(visuals)
+	var effect := SimulateAgent.prepare_effect(visuals, VisualControl.Type.PROMPT_VORTEX) as PromptVortex
 	effect.set_visual_visible(true, false)
 	effect.set_process(false)
 	effect.advance(6.0)
@@ -230,7 +230,7 @@ func check_quadrants(before: Image, after: Image) -> void:
 	pass
 
 
-## A high-contrast UI stroke should survive even directly under the bright wordmark.
+## Foreground pixels must stay intact even where the wordmark is brightest.
 func check_chat_contrast(view: SubViewport, effect: PromptVortex) -> void:
 	var foreground := ColorRect.new()
 	foreground.size = Vector2(view.size)
@@ -245,7 +245,7 @@ func check_chat_contrast(view: SubViewport, effect: PromptVortex) -> void:
 			for x in range(275, 365):
 				var color := image.get_pixel(x, y)
 				var difference := color - foreground.color
-				assert(maxf(absf(difference.r), maxf(absf(difference.g), absf(difference.b))) < 0.05)
+				assert(maxf(absf(difference.r), maxf(absf(difference.g), absf(difference.b))) < 0.005)
 	pass
 
 

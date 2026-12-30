@@ -1,6 +1,5 @@
 shader_type canvas_item;
 
-uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 uniform float presence;
 uniform float lamp_time;
 uniform float aspect;
@@ -12,26 +11,6 @@ uniform bool light_mode;
 uniform vec4 accent_color : source_color;
 uniform vec4 error_color : source_color;
 uniform vec4 background_color : source_color;
-
-float luma(vec3 rgb) {
-	return dot(rgb, vec3(0.2126, 0.7152, 0.0722));
-}
-
-// The coarse screen levels find text blocks, the finer levels preserve glyphs
-// and widget borders. Smooth falloff avoids tracing a dark outline around letters.
-float legibility(vec3 source, vec2 uv, vec2 pixel_size) {
-	float base = luma(background_color.rgb);
-	vec2 span = pixel_size * 16.0;
-	vec3 area = textureLod(screen_texture, uv + span, 4.6).rgb + textureLod(screen_texture, uv - span, 4.6).rgb;
-	span.x *= -1.0;
-	area += textureLod(screen_texture, uv + span, 4.6).rgb + textureLod(screen_texture, uv - span, 4.6).rgb;
-	float block = abs(luma(area * 0.25) - base);
-	float line = abs(luma(textureLod(screen_texture, uv, 3.0).rgb) - base);
-	float pixel = abs(luma(source) - base);
-	float mask = 1.0 - 0.78 * smoothstep(0.002, 0.066, block);
-	mask *= 1.0 - 0.49 * smoothstep(0.016, 0.16, line);
-	return mask * (1.0 - smoothstep(0.05, 0.4, pixel));
-}
 
 // Studio lighting in linear radiance. Long rectangular lights read as moving
 // ribbons across the convex lobes and fold over the saddles when they merge.
@@ -235,7 +214,7 @@ void fragment() {
 	float opacity = 0.0;
 
 	if (aura > 0.0001 || coverage > 0.0) {
-		vec3 source = textureLod(screen_texture, SCREEN_UV, 0.0).rgb;
+		vec3 source = background_color.rgb;
 		result = atmosphere(source, uv, aura, warmth, h);
 		if (coverage > 0.0) {
 			vec3 surface = molten(uv, n, z, fx, tool, aa, layers);
@@ -244,11 +223,10 @@ void fragment() {
 			if (light_mode) {
 				surface = mix(surface, sqrt(surface) * vec3(1.05, 0.96, 1.06), 0.49);
 			}
-			vec3 lens = textureLod(screen_texture, SCREEN_UV - n.xy * SCREEN_PIXEL_SIZE * 2.0, 0.0).rgb;
-			result = mix(result, mix(mix(source, lens, 0.24), surface, light_mode ? 0.75 : 0.96), coverage);
+			result = mix(result, mix(source, surface, light_mode ? 0.75 : 0.96), coverage);
 		}
 		result += flare * (light_mode ? 0.32 : 0.68);
-		opacity = presence * legibility(source, SCREEN_UV, SCREEN_PIXEL_SIZE);
+		opacity = presence;
 	}
 	COLOR = vec4(result, opacity * COLOR.a);
 }

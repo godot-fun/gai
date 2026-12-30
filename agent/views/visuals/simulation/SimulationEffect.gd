@@ -3,7 +3,7 @@ class_name SimulationEffect
 extends VisualEffect
 
 ## Base for effects whose field persists on the GPU between frames. A [SimulationChain] steps
-## the field; one full-rect display pass reads it beside the live screen. Event hooks only queue
+## the field. The display shader paints a background or processes the UI. Event hooks only queue
 ## impulses and move CPU scalars, so they are safe before the effect enters the tree.
 ## [member activity] is the presence of the effect: the display is an identity pass at zero and
 ## the chain stops rendering once activity, impulses, and pending resets are all idle.
@@ -59,7 +59,7 @@ func apply_field_state() -> void:
 	pass
 
 
-## Configures the display material once after it has been created.
+## Refresh the display palette without resetting the field.
 func update_theme_presentation() -> void:
 	pass
 
@@ -85,6 +85,16 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(on_viewport_size_changed)
 	update_theme_presentation()
 	reset_field()
+	pass
+
+
+func on_theme_changed() -> void:
+	update_theme_presentation()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	update_theme_presentation()
 	pass
 
 
@@ -205,21 +215,3 @@ func bump_activity(amount: float) -> void:
 static func field_size_for_screen(screen_size: Vector2, downscale: float) -> Vector2i:
 	var safe_downscale := maxf(downscale, 1.0)
 	return Vector2i(maxi(16, ceili(screen_size.x / safe_downscale)), maxi(16, ceili(screen_size.y / safe_downscale)))
-
-
-static func combine_energy(current: float, incoming: float) -> float:
-	var safe_current := clampf(current, 0.0, 1.0)
-	var safe_incoming := clampf(incoming, 0.0, 1.0)
-	return 1.0 - (1.0 - safe_current) * (1.0 - safe_incoming)
-
-
-static func stream_energy_for_length(length: int) -> float:
-	return clampf(float(length) * 0.0018, 0.004, 0.045)
-
-
-## Stable screen UV for a tool name, kept clear of the toolbar and window edges.
-static func tool_anchor(tool_name: String) -> Vector2:
-	var hash_value := absi(tool_name.hash())
-	var x := 0.18 + float(hash_value % 1000) / 1000.0 * 0.64
-	var y := 0.26 + float((hash_value / 1000) % 1000) / 1000.0 * 0.5
-	return Vector2(x, y)

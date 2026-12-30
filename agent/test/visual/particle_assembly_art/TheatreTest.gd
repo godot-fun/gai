@@ -346,7 +346,7 @@ func chat_frame_respects_input_test() -> void:
 		art.lens.refresh(art)
 		assert(art.framing().end.y == top)
 		assert(art.has_drawing_space() == (top >= 120.0))
-		assert(art.lens.regions.get_pixel(128, 138).r > 0.99)
+		assert(art.lens.ledges.input == bar.get_global_rect())
 		assert(art.lens.ledges.cards.is_empty())
 		if top > 120.0:
 			assert(absf(art.camera_center().y - top * 0.5) < 0.01)

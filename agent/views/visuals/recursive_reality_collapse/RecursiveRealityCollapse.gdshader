@@ -135,5 +135,5 @@ void fragment() {
 
 	float visible_amount = smoothstep(0.0, 0.06, recursion_depth);
 	vec3 result = mix(source, nested, visible_amount);
-	COLOR = vec4(result, 1.0);
+	COLOR.rgb = result;
 }

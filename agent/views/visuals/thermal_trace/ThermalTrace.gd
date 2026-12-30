@@ -22,6 +22,10 @@ var stream_drive: float = 0.0
 var cooling: float = RUN_COOLING
 
 
+func is_overlay() -> bool:
+	return true
+
+
 func field_shader() -> Shader:
 	return FIELD_SHADER
 

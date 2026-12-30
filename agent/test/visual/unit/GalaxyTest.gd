@@ -18,7 +18,6 @@ const BACKDROP_BODY := "res://agent/views/visuals/galaxy/galaxy_backdrop_body.gd
 const LIGHT_SHADER := "res://agent/views/visuals/galaxy/galaxy_light.gdshader"
 const LIGHT_INK_SHADER := "res://agent/views/visuals/galaxy/galaxy_light_ink.gdshader"
 const LENS_SHADER := "res://agent/views/visuals/galaxy/galaxy_lens.gdshader"
-const READING_SHADER := "res://agent/views/visuals/galaxy/galaxy_reading.gdshader"
 
 const STEP := 1.0 / 60.0
 
@@ -43,7 +42,7 @@ static func preview_registers_effect_test() -> void:
 
 static func shaders_exist_test() -> void:
 	for path: String in [PARTICLE_SHADER, PARTICLE_INK_SHADER, MOTE_SHADER, MOTE_INK_SHADER,
-			BACKDROP_SHADER, BACKDROP_INK_SHADER, LIGHT_SHADER, LIGHT_INK_SHADER, LENS_SHADER, READING_SHADER]:
+			BACKDROP_SHADER, BACKDROP_INK_SHADER, LIGHT_SHADER, LIGHT_INK_SHADER, LENS_SHADER]:
 		assert(load(path) is Shader)
 	var effect := Galaxy.new()
 	assert(effect.star_count() > 0)
@@ -452,8 +451,7 @@ static func blast_is_throttled_test() -> void:
 
 
 static func interface_stays_readable_test() -> void:
-	# Matter only adds light. The reading pass restores the original page
-	# around fine details before the lens and the bloom sample the composite.
+	# The lens and bloom share a capture of the background stars before UI drawing.
 	for additive_path: String in [BACKDROP_SHADER, PARTICLE_SHADER, MOTE_SHADER, LIGHT_SHADER]:
 		assert(FileAccess.get_file_as_string(additive_path).contains("render_mode blend_add"))
 	# The light-theme twins paint ink instead of light: `blend_mix`, so nothing is added to the
@@ -568,12 +566,15 @@ static func tool_bursts_never_restart_a_light_wave_test() -> void:
 
 
 static func galaxy_has_only_render_layers_test() -> void:
-	var effect := Galaxy.new()
+	var visuals := VisualControl.new()
+	var effect := SimulateAgent.prepare_effect(visuals, VisualControl.Type.GALAXY) as Galaxy
 	effect.build_layers()
+	assert(visuals.layer == VisualControl.BACKGROUND_LAYER)
+	assert(effect.get_child_count() == 5)
 	for child in effect.get_children():
 		assert(child is ColorRect or child is MultiMeshInstance2D)
 		assert(child.material is ShaderMaterial)
-	effect.free()
+	visuals.free()
 	pass
 
 

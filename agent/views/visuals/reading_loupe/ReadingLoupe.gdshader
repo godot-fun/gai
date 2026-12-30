@@ -16,7 +16,7 @@ void fragment() {
 	vec3 source = sample_source(SCREEN_UV);
 	float zoom = max(zoom_scale, 1.0);
 	if (zoom <= 1.0005 && abs(lateral_uv.x) + abs(lateral_uv.y) <= 0.00001 && defocus <= 0.0008) {
-		COLOR = vec4(source, 1.0);
+		COLOR.rgb = source;
 	} else {
 		vec2 half_span = vec2(0.5) / zoom;
 		vec2 center = clamp(focus_uv + lateral_uv, half_span, vec2(1.0) - half_span);
@@ -29,6 +29,6 @@ void fragment() {
 		blurred += sample_source(zoom_uv + vec2(0.0, blur_px.y));
 		blurred += sample_source(zoom_uv - vec2(0.0, blur_px.y));
 		blurred *= 0.2;
-		COLOR = vec4(mix(sharp, blurred, defocus), 1.0);
+		COLOR.rgb = mix(sharp, blurred, defocus);
 	}
 }

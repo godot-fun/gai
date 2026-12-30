@@ -213,8 +213,7 @@ Seam slat_seam(vec2 p, float u, float px) {
 	return Seam(d, px, specular, vec2((0.5 - z) * spacing, (seed - 0.5) * 0.53) * pulse);
 }
 
-// Interpolate emitted light, not unassociated RGB. The outer overlay still
-// protects application text after both the image and the rim are combined.
+// Interpolate emitted light in premultiplied space.
 vec4 crossing_light(vec4 here, vec2 p, float px) {
 	float u = route.x;
 	vec2 point = p;

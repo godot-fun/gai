@@ -18,7 +18,7 @@ func lightning_tool_arc_crackles_until_strike_test() -> void:
 	effect.on_tool_execution_start(1, "t1", "grep", {} as Dictionary[String, Variant])
 	assert(effect.arcs.has("t1"))
 	var arc: Vector4 = effect.arcs["t1"]
-	assert(Vector2(arc.z, arc.w).is_equal_approx(SimulationEffect.tool_anchor("grep") * effect.size))
+	assert(Vector2(arc.z, arc.w).is_equal_approx(VisualEffect.tool_anchor("grep") * effect.size))
 	effect.step_lightning(TeslaLightning.ARC_REFORK_SECONDS * 1.01)
 	assert(effect.bolts.size() == 1)
 	effect.on_tool_execution_end(1, "t1", "grep", AgentToolResult.ok("done"))

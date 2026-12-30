@@ -63,8 +63,7 @@ func advance(engine: LiquidFrequencyEngine) -> void:
 	material.set_shader_parameter("u_burst_age", maxf(c.elapsed - c.pre, 0.0))
 	material.set_shader_parameter("u_gather", c.gather)
 	material.set_shader_parameter("u_collapse", c.collapse)
-	# The reference adds its dust; here each trail is drawn over the chat with its own strength as
-	# alpha, so the idle floor is higher than the reference's 0.22 to keep the streaks readable.
+	# The idle alpha keeps the trails visible against the theme background.
 	var intensity := (0.97 + engine.treble * 1.0 + engine.energy * 0.28 + c.explode * 0.67 - c.flash * 0.58) * engine.reveal * (1.0 - shatter * 0.18)
 	# A light interface cannot be brightened by a white trail, so the dust keeps a lower profile there.
 	material.set_shader_parameter("u_light_theme", engine.chrome_gain < 1.0)

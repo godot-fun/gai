@@ -282,13 +282,14 @@ func failed_tool_marks_vehicle_test() -> void:
 	pass
 
 
-func layout_keeps_bridge_below_reading_area_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.PIXEL_CITY) as PixelCity
-	effect.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	effect.size = Vector2(1280.0, 720.0)
-	var safe := effect.reading_safe_rect()
-	assert(safe.end.y <= effect.size.y * PixelCity.BRIDGE_TOP_RATIO)
-	effect.free()
+func bridge_tracks_the_lower_waterfront_test() -> void:
+	var city := PixelCity.new()
+	for bounds: Vector2 in [Vector2(1280, 720), Vector2(480, 960)]:
+		city.size = bounds
+		city.update_child_nodes()
+		assert(city.bridge_layer.position.y > city.river.top)
+		assert(absf(city.bridge_layer.position.y - bounds.y * PixelCity.BRIDGE_TOP_RATIO) <= city.pixel_size())
+	city.free()
 	pass
 
 

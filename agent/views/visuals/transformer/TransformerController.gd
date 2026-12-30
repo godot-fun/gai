@@ -14,6 +14,10 @@ var drawing: Drawing
 var transcript: VBoxContainer
 
 
+func is_overlay() -> bool:
+	return true
+
+
 func _ready() -> void:
 	super._ready()
 	set_process(false)

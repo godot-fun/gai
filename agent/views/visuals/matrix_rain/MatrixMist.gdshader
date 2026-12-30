@@ -1,8 +1,6 @@
 shader_type canvas_item;
 render_mode unshaded;
 #include "res://agent/views/visuals/matrix_rain/MatrixMist.gdshaderinc"
-#include "res://agent/views/visuals/matrix_rain/MatrixPaper.gdshaderinc"
-
 uniform bool light_mode;
 uniform float strength;
 
@@ -30,5 +28,5 @@ void fragment() {
 		color = mix(color, light_mode ? vec3(0.04, 0.45, 0.38) : vec3(0.43, 0.94, 0.78), inner);
 		alpha += cloud.z * (0.08 + 0.21 * soft_light) + lining * lit * 0.042 + inner * 0.09;
 	}
-	COLOR = vec4(color, alpha * strength * COLOR.a * ink_space(SCREEN_UV, SCREEN_PIXEL_SIZE));
+	COLOR = vec4(color, alpha * strength * COLOR.a);
 }

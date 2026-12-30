@@ -1,9 +1,9 @@
 shader_type canvas_item;
+render_mode unshaded, blend_premul_alpha;
 
-// Doom fire drawn as crisp pixels over the live interface. Heat is quantized to the 37 steps of
+// Doom fire drawn as crisp pixels behind the interface. Heat is quantized to the 37 steps of
 // the original palette (black, deep red, red, orange, yellow, white); cold cells stay clear.
 // Embers float up above the flames. A failed tool cools the palette toward the error color.
-uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear;
 uniform sampler2D field_tex : repeat_disable, filter_nearest;
 uniform float activity : hint_range(0.0, 1.0) = 0.0;
 uniform float failure_tint : hint_range(0.0, 1.0) = 0.0;
@@ -30,19 +30,18 @@ float hash12(vec2 p) {
 }
 
 void fragment() {
-	vec3 source = texture(screen_texture, SCREEN_UV).rgb;
 	vec2 viewport_px = vec2(1.0) / SCREEN_PIXEL_SIZE;
 	float live = smoothstep(0.0, 0.05, activity);
-	vec3 result = source;
+	vec4 result = vec4(0.0);
 	if (live > 0.001) {
 		float heat = texture(field_tex, SCREEN_UV).r;
 		float level = floor(heat * LEVELS + 0.5) / LEVELS;
 		vec3 color = fire_palette(level);
 		color = mix(color, error_color.rgb * (0.4 + level * 0.8), failure_tint * 0.65);
 		float alpha = smoothstep(0.02, light_mode > 0.5 ? 0.34 : 0.26, level) * fire_opacity;
-		result = mix(source, color, alpha);
+		result = vec4(color * alpha, alpha);
 		if (light_mode < 0.5) {
-			result += color * smoothstep(0.55, 1.0, level) * 0.2 * fire_opacity;
+			result.rgb += color * smoothstep(0.55, 1.0, level) * 0.2 * fire_opacity;
 		}
 		if (ember_rate > 0.001) {
 			vec2 grid_uv = vec2(SCREEN_UV.x * viewport_px.x / viewport_px.y, SCREEN_UV.y) * 70.0;
@@ -55,9 +54,8 @@ void fragment() {
 			float spark = (1.0 - smoothstep(0.05, 0.12, length(local))) * step(pick, 0.035 * ember_rate);
 			float height_fade = smoothstep(0.25, 0.85, SCREEN_UV.y);
 			vec3 ember = mix(vec3(1.0, 0.62, 0.18), error_color.rgb, failure_tint * 0.65);
-			result = mix(result, ember, spark * height_fade * 0.9 * fire_opacity);
+			result = mix(result, vec4(ember, 1.0), spark * height_fade * 0.9 * fire_opacity);
 		}
-		result = mix(source, result, live);
 	}
-	COLOR = vec4(result, 1.0);
+	COLOR = result * (live * COLOR.a);
 }

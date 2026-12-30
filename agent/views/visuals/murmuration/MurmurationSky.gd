@@ -1,7 +1,7 @@
 extends TextureRect
 
 ## The flock alone gets an oversampled, transparent render target. Spread light
-## from its actual density there, before compositing it over the application.
+## from its actual density there, before drawing behind the UI.
 const Flight := preload("res://agent/views/visuals/murmuration/MurmurationFlight.gd")
 const Wake := preload("res://agent/views/visuals/murmuration/MurmurationWake.gd")
 const VOLUME := preload("res://agent/views/visuals/murmuration/MurmurationVolume.gdshader")

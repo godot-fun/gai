@@ -213,7 +213,7 @@ func tool_call_ignites_one_star_per_anchor_test() -> void:
 	var effect := make_effect()
 	effect.on_tool_execution_start(1, "a", "bash", {})
 	assert(effect.spots.size() == 1)
-	assert(effect.spots[0].center.is_equal_approx(SimulationEffect.tool_anchor("bash")))
+	assert(effect.spots[0].center.is_equal_approx(VisualEffect.tool_anchor("bash")))
 	effect.step(1.0)
 	var previous := effect.spots[0].shape()
 	assert(previous.w > 0.0)
@@ -247,7 +247,7 @@ func tool_result_without_start_still_ignites_test() -> void:
 	var effect := make_effect()
 	effect.on_tool_execution_end(1, "call", "read", AgentToolResult.new())
 	assert(effect.spots.size() == 1)
-	assert(effect.spots[0].center.is_equal_approx(SimulationEffect.tool_anchor("read")))
+	assert(effect.spots[0].center.is_equal_approx(VisualEffect.tool_anchor("read")))
 	assert(effect.target_flare > 0.0)
 	effect.free()
 	pass
@@ -286,7 +286,7 @@ func shader_state_is_pushed_test() -> void:
 	effect.apply_shader_state()
 	assert(effect.composite_material.get_shader_parameter("spot_count") == 0)
 	assert(effect.gas_material.get_shader_parameter("spot_count") == 0)
-	assert(Vector2(shapes[0].x, shapes[0].y).is_equal_approx(SimulationEffect.tool_anchor("write")))
+	assert(Vector2(shapes[0].x, shapes[0].y).is_equal_approx(VisualEffect.tool_anchor("write")))
 	effect.free()
 	pass
 
@@ -351,14 +351,13 @@ static func thin_gas_only_tints_the_screen_test() -> void:
 	pass
 
 
-## The dark-background nebula keeps the screen and adds its emission after absorption.
+## The nebula emits light and absorbs the background through premultiplied alpha.
 func dark_presentation_uses_emissive_blend_test() -> void:
 	var effect := make_effect()
 	assert(is_equal_approx(effect.composite_material.get_shader_parameter("glow_gain"), Pillars.DARK_GLOW_GAIN))
 	var source: String = Pillars.COMPOSITE_SHADER.code
-	# The composite keeps the screen and adds the emission, which keeps the chat legible.
-	assert(source.contains("hint_screen_texture"))
-	assert(source.contains("+ emission"))
+	assert(not source.contains("hint_screen_texture"))
+	assert(source.contains("blend_premul_alpha"))
 	assert(source.contains("nebula.rgb * presence + stars"))
 	assert(not source.contains("light_mode"))
 	assert(not source.contains("ink_strength"))
@@ -366,35 +365,36 @@ func dark_presentation_uses_emissive_blend_test() -> void:
 	pass
 
 
-## Dark gas is zero emission rather than black paint. Its coverage must absorb a bright screen or
-## the whole effect mathematically disappears over white; luma gating preserves the black result.
+## The dust absorbs light on bright backgrounds so dark gas stays visible.
 static func dust_absorbs_bright_backgrounds_test() -> void:
 	var source: String = Pillars.COMPOSITE_SHADER.code
 	assert(source.contains("uniform float bright_background"))
 	assert(source.contains("ABSORPTION_COVERAGE_POWER"))
 	assert(source.contains("opacity * lit * fade"))
 	assert(source.contains("BRIGHT_EMISSION_REDUCTION * lit"))
-	assert(source.contains("screen * (1.0 - absorption) + emission"))
+	assert(source.contains("vec4(emission, absorption)"))
 	pass
 
 
-## One global composition mode preserves the relative coverage of glyph and border pixels. It is
-## selected once at construction and does not introduce a second palette or a theme listener.
-func text_uses_one_background_composition_mode_test() -> void:
-	var source: String = Pillars.COMPOSITE_SHADER.code
-	assert(not source.contains("surrounding_luminance"))
-	assert(not source.contains("fwidth("))
-	assert(source.contains("detail_mask(SCREEN_UV, SCREEN_PIXEL_SIZE, screen)"))
+func composition_follows_the_theme_without_rebuilding_the_gas_test() -> void:
 	var effect := make_effect()
-	var expected := 0.0 if ThemeColor.is_dark_theme() else 1.0
-	assert(is_equal_approx(effect.composite_material.get_shader_parameter("bright_background"), expected))
-	var script_source := FileAccess.get_file_as_string("res://agent/views/visuals/pillars/Pillars.gd")
-	assert(not script_source.contains("theme_changed.connect"))
+	var gas := effect.gas_material
+	var previous := ThemeColor.current_theme
+	for theme in [ThemeColor.ThemeEnum.LIGHT, ThemeColor.ThemeEnum.DARK]:
+		ThemeColor.current_theme = theme
+		ThemeColor.refresh_derived_colors()
+		effect.on_theme_changed()
+		var expected := 0.0 if ThemeColor.is_dark_theme() else 1.0
+		assert(is_equal_approx(effect.composite_material.get_shader_parameter("bright_background"), expected))
+		assert(effect.composite_material.get_shader_parameter("background_color") == Colors.app_background)
+		assert(effect.gas_material == gas)
+	ThemeColor.current_theme = previous
+	ThemeColor.refresh_derived_colors()
 	effect.free()
 	pass
 
 
-## The turbulent gas pass runs offscreen. Only the full-resolution composite reads the screen.
+## The turbulent gas pass runs offscreen and the composite stays at window resolution.
 func gas_starts_native_and_caps_at_4k_test() -> void:
 	var effect := make_effect()
 	effect.size = Vector2(1000.0, 800.0)

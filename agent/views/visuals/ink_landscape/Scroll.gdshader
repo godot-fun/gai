@@ -3,6 +3,9 @@ render_mode unshaded;
 
 #include "Paper.gdshaderinc"
 
+uniform bool night = false;
+uniform vec3 paper_colour : source_color;
+
 // These are ink-coverage plates. White is the unpainted canvas, including
 // the snow and mist. Plate order and normalized anchors live in InkPage.
 uniform sampler2D ranges : filter_linear_mipmap, repeat_disable;
@@ -232,27 +235,21 @@ void fragment() {
 	if (drying <= 0.51) {
 		paint = ink_drop(paint, p, aspect, fibre);
 	}
-	vec2 span = extent * SCREEN_PIXEL_SIZE;
-	vec2 corner = SCREEN_UV - UV * span;
 	float script_age = max(spread - 2.06, 1.4 * impression);
 	if (outgoing) {
 		float lift = 1.0 - smoothstep(0.075, 0.235, passage);
-		paint = mix(paint, inscription(paint, UV, fibre, script_age, corner, span), lift);
+		paint = mix(paint, inscription(paint, UV, fibre, script_age), lift);
 	} else {
-		paint = inscription(paint, UV, fibre, min(script_age, (passage - 0.57) * 3.52), corner, span);
+		paint = inscription(paint, UV, fibre, min(script_age, (passage - 0.57) * 3.52));
 	}
 	paint = passage_veil(paint, UV, cloud, fibre);
 	paint *= COLOR.a;
 	if (drying > 0.51 && drying < 1.0 && spread > 0.18) {
-		// The last bead outlives the soaking paper, but leaves with the
-		// parent control and still respects the text underneath the scroll.
+		// The last bead outlives the soaking paper and leaves with the parent.
 		float last = clamp(COLOR.a / max(0.058, 1.0 - drying), 0.0, 1.0);
 		vec4 bead = ink_drop(vec4(0.0), p, aspect, fibre) * last;
 		paint = bead + paint * (1.0 - bead.a);
 	}
 	float alpha = paint.a * weight * (0.98 + 0.04 * fibre);
-	if (alpha > 0.001) {
-		alpha *= clear_paper(SCREEN_UV);
-	}
 	COLOR = vec4(paint.rgb / max(0.0001, paint.a), alpha);
 }

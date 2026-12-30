@@ -202,7 +202,7 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 		return
 	reasoning = stream_kind == OpenAiClient.STREAM_KIND_REASONING
 	if not reasoning:
-		heat_boost = minf(heat_boost + SimulationEffect.stream_energy_for_length(chunk.length()) * HEAT_BOOST_GAIN, MAX_HEAT_BOOST)
+		heat_boost = minf(heat_boost + stream_energy_for_length(chunk.length()) * HEAT_BOOST_GAIN, MAX_HEAT_BOOST)
 	pass
 
 
@@ -211,7 +211,7 @@ func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: 
 		return
 	if blobs.size() >= MAX_BLOBS and not recycle_drop():
 		blobs.remove_at(0)
-	var anchor := SimulationEffect.tool_anchor(tool_name) * viewport_size()
+	var anchor := tool_anchor(tool_name) * viewport_size()
 	var blob := add_blob(tool_call_id, anchor, TOOL_RADIUS, hue_tag_for(tool_name))
 	blob.size_factor = 0.18
 	blob.temperature = 0.6

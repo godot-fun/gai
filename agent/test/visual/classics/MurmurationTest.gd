@@ -107,7 +107,7 @@ func flock_roosts_on_running_tools_and_flees_hawks_test() -> void:
 	var effect := Murmuration.new()
 	effect.size = Vector2(1280.0, 720.0)
 	effect.on_tool_execution_start(1, "t1", "grep", {} as Dictionary[String, Variant])
-	var anchor := SimulationEffect.tool_anchor("grep") * effect.size
+	var anchor := VisualEffect.tool_anchor("grep") * effect.size
 	effect.hatch(anchor + Vector2(300.0, 0.0), Vector2.ZERO, 0.5)
 	assert(effect.roost_force(0).x < 0.0)
 	effect.on_tool_execution_end(1, "t1", "grep", AgentToolResult.error("boom"))

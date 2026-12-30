@@ -97,5 +97,5 @@ void fragment() {
 		result = mix(result, glow_color, grid);
 	}
 
-	COLOR = vec4(result, 1.0);
+	COLOR.rgb = result;
 }

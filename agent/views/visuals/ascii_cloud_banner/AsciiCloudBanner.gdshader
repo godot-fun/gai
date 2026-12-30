@@ -1,7 +1,6 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-uniform sampler2D underlay : hint_screen_texture, filter_linear_mipmap, repeat_disable;
 uniform vec2 resolution = vec2(1920.0, 1080.0);
 uniform float elapsed = 0.0;
 uniform float event_energy : hint_range(0.0, 2.0) = 0.0;
@@ -52,17 +51,6 @@ float spray(vec2 pixel, float pitch, float t) {
 	float core = 1.0 - smoothstep(0.35, 1.65, length(p));
 	float rays = exp2(-min(abs(p.x), abs(p.y)) * 2.8 - length(p) * 0.39);
 	return flash * (core + rays + 0.19 * exp2(-dot(p, p) * 0.055));
-}
-
-// Compare the original strokes and their surroundings with a line-sized average.
-// Quiet surfaces keep the full wave, while chat text gets a soft margin on either theme.
-float readability(vec2 uv) {
-	vec3 pixel = textureLod(underlay, uv, 0.0).rgb;
-	vec3 local = textureLod(underlay, uv, 2.5).rgb;
-	vec3 line = textureLod(underlay, uv, 4.8).rgb;
-	vec3 contrast = max(abs(pixel - line), abs(local - line) * 1.25);
-	float threshold = mix(0.125, 0.094, light_mode);
-	return 1.0 - smoothstep(0.013, threshold, max(contrast.r, max(contrast.g, contrast.b)));
 }
 
 // Each current carries its own rows of type. Anchor the row to a fraction of the
@@ -187,6 +175,5 @@ void fragment() {
 	ink = mix(ink, vec3(1.0), (1.0 - light_mode) * min(highlight, 0.86));
 	float vertical_mask = smoothstep(0.02, 0.18, UV.y) * (1.0 - smoothstep(0.85, 1.0, UV.y));
 	float dissolve = smoothstep(0.0, 0.46, completion_fade - 0.54 * (1.0 - front));
-	alpha *= readability(SCREEN_UV);
 	COLOR = vec4(ink, min(alpha * (1.0 - 0.04 * light_mode), 0.9) * vertical_mask * dissolve * COLOR.a);
 }

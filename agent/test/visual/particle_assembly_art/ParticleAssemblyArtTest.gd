@@ -669,7 +669,7 @@ func editing_and_camera_guard_test() -> void:
 	var visual := effect.lens
 	visual.refresh(effect)
 	assert(visual.has_content)
-	assert(visual.regions.get_pixel(128, 124).r > 0.98)
+	assert(not visual.material.shader.code.contains("hint_screen_texture"))
 	effect.set_targets(ParticleAssemblyArt.Form.BRAIN, ParticleAssemblyArt.Form.BRAIN)
 	effect.director.duration = 8.0
 	effect.form_hold = 4.9

@@ -60,7 +60,7 @@ func life_tools_seed_acorns_and_launch_spaceships_test() -> void:
 	var effect := GameOfLife.new()
 	effect.on_tool_execution_start(1, "t1", "grep", {} as Dictionary[String, Variant])
 	assert(int(effect.impulse_vectors[0].x) == GameOfLife.Pattern.ACORN)
-	assert(Vector2(effect.impulse_shapes[0].x, effect.impulse_shapes[0].y).is_equal_approx(SimulationEffect.tool_anchor("grep")))
+	assert(Vector2(effect.impulse_shapes[0].x, effect.impulse_shapes[0].y).is_equal_approx(VisualEffect.tool_anchor("grep")))
 	assert(is_equal_approx(effect.impulse_vectors[0].z, GameOfLife.tool_tag("grep")))
 	effect.on_tool_execution_end(1, "t1", "grep", AgentToolResult.ok("done"))
 	assert(int(effect.impulse_vectors[1].x) == GameOfLife.Pattern.LWSS)

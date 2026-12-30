@@ -30,6 +30,10 @@ var inertia_displacements: Array[float] = [0.0, 0.0, 0.0]
 var inertia_velocities: Array[float] = [0.0, 0.0, 0.0]
 
 
+func is_overlay() -> bool:
+	return true
+
+
 func _ready() -> void:
 	super._ready()
 	screen_rect = ColorRect.new()
@@ -39,11 +43,16 @@ func _ready() -> void:
 	room_material = ShaderMaterial.new()
 	room_material.shader = ROOM_SHADER
 	room_material.set_shader_parameter("toolbar_height_px", 0.0)
-	room_material.set_shader_parameter("accent_color", ThemeColor.accent_theme_color())
+	on_theme_color_changed()
 	room_material.set_shader_parameter("anchor_enabled", 0.0)
 	room_material.set_shader_parameter("inertia_enabled", Vector3.ZERO)
 	screen_rect.material = room_material
 	add_child(screen_rect)
+	pass
+
+
+func on_theme_color_changed() -> void:
+	room_material.set_shader_parameter("accent_color", ThemeColor.accent_theme_color())
 	pass
 
 

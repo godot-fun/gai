@@ -52,17 +52,15 @@ static func birth_is_a_crane_descend_test() -> void:
 	pass
 
 
-static func interface_stays_visible_test() -> void:
-	# The universe is light over the app, never a backdrop: every layer that paints the
-	# universe only adds light. The lens is the one pass that replaces pixels, and it does so
-	# only inside the disk around the horizon.
+static func lens_uses_the_isolated_star_field_test() -> void:
 	for additive_shader_path: String in [SKY_SHADER, LIGHT_SHADER, PARTICLE_SHADER]:
 		var source := FileAccess.get_file_as_string(additive_shader_path)
 		assert(source.contains("render_mode blend_add"))
 	var lens_source := FileAccess.get_file_as_string(LENS_SHADER)
-	assert(lens_source.contains("hint_screen_texture"))
+	assert(not lens_source.contains("hint_screen_texture"))
 	assert(not lens_source.contains("render_mode blend_add"))
-	assert(lens_source.contains("clamp(mask, 0.0, 1.0) * fade"))
+	assert(lens_source.contains("field_texture"))
+	assert(lens_source.contains("blend_premul_alpha"))
 	var effect_source := FileAccess.get_file_as_string(EFFECT_SCRIPT)
 	assert(not effect_source.contains("letterbox"))
 	assert(effect_source.contains("func make_surface(node_name: String, base_material: ShaderMaterial) -> ColorRect:"))

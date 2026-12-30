@@ -46,7 +46,7 @@ void fragment() {
 	float amount = smoothstep(0.0, 0.045, relief_amount) * relief_amount * body_mask;
 
 	if (amount <= 0.0001) {
-		COLOR = vec4(original, 1.0);
+		COLOR.rgb = original;
 	} else {
 		float terrain_height = height_signal(uv, SCREEN_PIXEL_SIZE);
 		float quake_distance = uv.y - quake_progress;
@@ -97,6 +97,6 @@ void fragment() {
 		float underside = (1.0 - smoothstep(0.08, 0.22, underside_phase)) * terrain_height * visible_surface;
 		raster_field = mix(raster_field, field_background * 0.34, underside * amount * 0.68);
 		vec3 result = mix(original, raster_field, clamp(amount * 0.82, 0.0, 0.82));
-		COLOR = vec4(result, 1.0);
+		COLOR.rgb = result;
 	}
 }

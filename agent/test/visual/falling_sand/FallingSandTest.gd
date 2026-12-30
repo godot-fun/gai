@@ -86,7 +86,7 @@ func tools_pour_their_own_streams_and_failures_soak_the_column_test() -> void:
 	effect.on_tool_execution_start(1, "t2", "shell", {} as Dictionary[String, Variant])
 	effect.step_field(1.0 / 60.0)
 	assert(effect.impulse_shapes.size() == 2)
-	assert(is_equal_approx(effect.impulse_shapes[0].x, SimulationEffect.tool_anchor("grep").x))
+	assert(is_equal_approx(effect.impulse_shapes[0].x, VisualEffect.tool_anchor("grep").x))
 	assert(is_equal_approx(effect.impulse_vectors[0].y, FallingSand.tool_tag("grep")))
 	effect.impulse_shapes.clear()
 	effect.impulse_vectors.clear()
@@ -96,7 +96,7 @@ func tools_pour_their_own_streams_and_failures_soak_the_column_test() -> void:
 	assert(effect.faucets.is_empty())
 	assert(effect.failure_tint == 1.0)
 	assert(int(effect.impulse_vectors[0].x) == FallingSand.Stamp.WET)
-	assert(is_equal_approx(effect.impulse_shapes[0].x, SimulationEffect.tool_anchor("shell").x))
+	assert(is_equal_approx(effect.impulse_shapes[0].x, VisualEffect.tool_anchor("shell").x))
 	effect.free()
 	pass
 

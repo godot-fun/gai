@@ -5,17 +5,17 @@ static func visual_script_instantiates_test() -> void:
 	pass
 
 
-static func energy_composition_deepens_without_overflow_test() -> void:
-	assert(is_equal_approx(ZeroGravity.combine_energy(0.0, 0.5), 0.5))
-	assert(ZeroGravity.combine_energy(0.6, 0.5) > 0.6)
-	assert(ZeroGravity.combine_energy(0.6, 0.5) < 1.0)
-	assert(ZeroGravity.combine_energy(1.0, 1.0) == 1.0)
-	pass
-
-
 static func streamed_chunks_keep_pressure_restrained_test() -> void:
-	assert(is_equal_approx(ZeroGravity.stream_energy_for_length(1), 0.003))
-	assert(is_equal_approx(ZeroGravity.stream_energy_for_length(1000), 0.042))
+	var effect := ZeroGravity.new()
+	effect.on_message_update(1, "a", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(is_equal_approx(effect.field_energy, 0.003))
+	effect.field_energy = 0.0
+	effect.on_message_update(1, "a".repeat(10), OpenAiClient.STREAM_KIND_CONTENT)
+	assert(is_equal_approx(effect.field_energy, 0.016))
+	effect.field_energy = 0.0
+	effect.on_message_update(1, "a".repeat(1000), OpenAiClient.STREAM_KIND_CONTENT)
+	assert(is_equal_approx(effect.field_energy, 0.042))
+	effect.free()
 	pass
 
 

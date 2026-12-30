@@ -28,6 +28,10 @@ var sidebar_area_control: Control
 var anchor_refresh_clock: float = ANCHOR_REFRESH_SECONDS
 
 
+func is_overlay() -> bool:
+	return true
+
+
 func _ready() -> void:
 	super._ready()
 	screen_rect = ColorRect.new()
@@ -37,13 +41,18 @@ func _ready() -> void:
 	fold_material = ShaderMaterial.new()
 	fold_material.shader = FOLD_SHADER
 	fold_material.set_shader_parameter("toolbar_height_px", 0.0)
-	fold_material.set_shader_parameter("accent_color", ThemeColor.accent_theme_color())
+	on_theme_color_changed()
 	fold_material.set_shader_parameter("anchors_enabled", 0.0)
 	fold_material.set_shader_parameter("sidebar_enabled", 0.0)
 	fold_material.set_shader_parameter("sidebar_fold_strength", SIDEBAR_FOLD_STRENGTH)
 	screen_rect.material = fold_material
 	add_child(screen_rect)
 	apply_shader_state()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	fold_material.set_shader_parameter("accent_color", ThemeColor.accent_theme_color())
 	pass
 
 
@@ -75,7 +84,7 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 func on_message_update(_session_id: int, chunk: String, _stream_kind: String) -> void:
 	if chunk.is_empty():
 		return
-	fold_energy = combine_energy(fold_energy, stream_energy_for_length(chunk.length()))
+	fold_energy = combine_energy(fold_energy, stream_energy_for_length(chunk.length(), 0.0015, 0.003, 0.036))
 	pass
 
 
@@ -330,16 +339,6 @@ func reset_fold() -> void:
 	anchor_refresh_clock = ANCHOR_REFRESH_SECONDS
 	apply_shader_state()
 	pass
-
-
-static func combine_energy(current: float, incoming: float) -> float:
-	var safe_current := clampf(current, 0.0, 1.0)
-	var safe_incoming := clampf(incoming, 0.0, 1.0)
-	return 1.0 - (1.0 - safe_current) * (1.0 - safe_incoming)
-
-
-static func stream_energy_for_length(length: int) -> float:
-	return clampf(float(length) * 0.0015, 0.003, 0.036)
 
 
 static func fold_candidate_indices(visible_count: int) -> Vector2i:

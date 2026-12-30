@@ -74,6 +74,10 @@ var accents: Accents
 @onready var screen := TextureRect.new()
 
 
+func is_overlay() -> bool:
+	return true
+
+
 func _ready() -> void:
 	super._ready()
 	clip_contents = true

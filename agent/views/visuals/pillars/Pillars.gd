@@ -32,7 +32,7 @@ const SPOT_INITIAL_RADIUS := 0.045
 const ACTIVITY_DECAY_PER_SECOND := 0.45
 const FLARE_DECAY_PER_SECOND := 1.1
 const FAILURE_DECAY_PER_SECOND := 0.6
-## [constant SimulationEffect.stream_energy_for_length] tops out near 0.045 per chunk; scale it
+## [method VisualEffect.stream_energy_for_length] tops out near 0.045 per chunk; scale it
 ## so a steady stream brightens the ionised rim without saturating on one long chunk.
 const STREAM_ACTIVITY_GAIN := 2.5
 ## Events raise the target values below; the visible ones chase them through this slow response, so
@@ -42,7 +42,7 @@ const EVENT_RESPONSE := 1.6
 const TURN_FLARE := 0.25
 const COMPLETE_FLARE := 0.2
 const END_FLARE := 0.4
-## The composite limits this gain at glyph edges and on bright surfaces.
+## The composite scales this gain by the available headroom in the theme sky.
 const DARK_GLOW_GAIN := 1.0
 ## Keep the additive sky subordinate to the nebula. Near-white subpixel stars at full strength
 ## produce much harsher local contrast than the broad, filtered gas underneath.
@@ -172,20 +172,24 @@ func build_surface() -> void:
 	gas_material.set_shader_parameter("crimson_tint", CRIMSON_COLOR)
 	gas_material.set_shader_parameter("dust_tint", DUST_COLOR)
 	gas_material.set_shader_parameter("front_tint", FRONT_COLOR)
-	gas_material.set_shader_parameter("failure_color", Colors.error)
 	composite_material.set_shader_parameter("glow_gain", DARK_GLOW_GAIN)
 	composite_material.set_shader_parameter("star_strength", DARK_STAR_STRENGTH)
 	gas_material.set_shader_parameter("loop_seconds", LOOP_SECONDS)
 	composite_material.set_shader_parameter("loop_seconds", LOOP_SECONDS)
-	# This selects only the blend math. Both modes use the same authored dark nebula palette, and a
-	# new short-lived effect snapshots the current surface without subscribing to theme changes.
-	composite_material.set_shader_parameter("bright_background", 0.0 if ThemeColor.is_dark_theme() else 1.0)
+	on_theme_changed()
 	composite_rect = ColorRect.new()
 	composite_rect.name = "PillarsComposite"
 	composite_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	composite_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	composite_rect.material = composite_material
 	add_child(composite_rect)
+	pass
+
+
+func on_theme_changed() -> void:
+	gas_material.set_shader_parameter("failure_color", Colors.error)
+	composite_material.set_shader_parameter("bright_background", 0.0 if ThemeColor.is_dark_theme() else 1.0)
+	composite_material.set_shader_parameter("background_color", Colors.app_background)
 	pass
 
 
@@ -237,15 +241,15 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 
 func on_turn_start(_session_id: int) -> void:
 	target_flare = maxf(target_flare, TURN_FLARE)
-	target_activity = SimulationEffect.combine_energy(target_activity, 0.3)
+	target_activity = combine_energy(target_activity, 0.3)
 	pass
 
 
 func on_message_update(_session_id: int, chunk: String, _stream_kind: String) -> void:
 	if chunk.is_empty():
 		return
-	var energy := SimulationEffect.stream_energy_for_length(chunk.length())
-	target_activity = SimulationEffect.combine_energy(target_activity, clampf(energy * STREAM_ACTIVITY_GAIN, 0.0, 0.6))
+	var energy := stream_energy_for_length(chunk.length())
+	target_activity = combine_energy(target_activity, clampf(energy * STREAM_ACTIVITY_GAIN, 0.0, 0.6))
 	pass
 
 
@@ -257,13 +261,13 @@ func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
 
 
 func on_tool_execution_start(_session_id: int, _tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
-	spawn_spot(SimulationEffect.tool_anchor(tool_name), 1.0)
-	target_activity = SimulationEffect.combine_energy(target_activity, 0.4)
+	spawn_spot(tool_anchor(tool_name), 1.0)
+	target_activity = combine_energy(target_activity, 0.4)
 	pass
 
 
 func on_tool_execution_end(_session_id: int, _tool_call_id: String, tool_name: String, agent_tool_result: AgentToolResult) -> void:
-	var anchor := SimulationEffect.tool_anchor(tool_name)
+	var anchor := tool_anchor(tool_name)
 	spawn_spot(anchor, 1.0)
 	if agent_tool_result.is_error:
 		target_failure_tint = 1.0

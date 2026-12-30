@@ -24,6 +24,10 @@ var chat_area_control: Control
 var anchor_refresh_clock: float = ANCHOR_REFRESH_SECONDS
 
 
+func is_overlay() -> bool:
+	return true
+
+
 func _ready() -> void:
 	super._ready()
 	screen_rect = ColorRect.new()
@@ -34,12 +38,17 @@ func _ready() -> void:
 	delamination_material.shader = DELAMINATION_SHADER
 	delamination_material.set_shader_parameter("toolbar_height_px", 0.0)
 	delamination_material.set_shader_parameter("max_separation_px", MAX_SEPARATION_PX)
-	delamination_material.set_shader_parameter("accent_color", ThemeColor.accent_theme_color())
+	on_theme_color_changed()
 	delamination_material.set_shader_parameter("focus_enabled", 0.0)
 	delamination_material.set_shader_parameter("chat_area_enabled", 0.0)
 	screen_rect.material = delamination_material
 	add_child(screen_rect)
 	apply_shader_state()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	delamination_material.set_shader_parameter("accent_color", ThemeColor.accent_theme_color())
 	pass
 
 
@@ -71,7 +80,7 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 func on_message_update(_session_id: int, chunk: String, _stream_kind: String) -> void:
 	if chunk.is_empty():
 		return
-	delamination_energy = combine_energy(delamination_energy, stream_energy_for_length(chunk.length()))
+	delamination_energy = combine_energy(delamination_energy, stream_energy_for_length(chunk.length(), 0.0015, 0.003, 0.038))
 	pass
 
 
@@ -248,16 +257,6 @@ func reset_delamination() -> void:
 	anchor_refresh_clock = ANCHOR_REFRESH_SECONDS
 	apply_shader_state()
 	pass
-
-
-static func combine_energy(current: float, incoming: float) -> float:
-	var safe_current := clampf(current, 0.0, 1.0)
-	var safe_incoming := clampf(incoming, 0.0, 1.0)
-	return 1.0 - (1.0 - safe_current) * (1.0 - safe_incoming)
-
-
-static func stream_energy_for_length(length: int) -> float:
-	return clampf(float(length) * 0.0015, 0.003, 0.038)
 
 
 static func latest_focus_candidate_index(visible_count: int) -> int:

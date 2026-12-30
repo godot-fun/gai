@@ -28,6 +28,10 @@ var pending_echo_text: String = ""
 var text_echoes: Array[Label] = []
 
 
+func is_overlay() -> bool:
+	return true
+
+
 func _ready() -> void:
 	super._ready()
 	screen_rect = ColorRect.new()
@@ -267,9 +271,3 @@ static func echo_origin(current_depth: float, viewport_size: Vector2, current_ph
 	var radius := minf(viewport_size.x, viewport_size.y) * (0.018 + safe_depth * 0.006)
 	var angle := current_phase * 0.73 + safe_depth * 1.618 * current_direction
 	return viewport_size * 0.5 + Vector2(cos(angle), sin(angle) * 0.58) * radius
-
-
-static func combine_energy(current: float, incoming: float) -> float:
-	var safe_current := clampf(current, 0.0, 1.0)
-	var safe_incoming := clampf(incoming, 0.0, 1.0)
-	return 1.0 - (1.0 - safe_current) * (1.0 - safe_incoming)

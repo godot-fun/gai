@@ -2,8 +2,7 @@
 // GALAXY deep space — port of the backdrop pass in `src/shaders/postShaders.ts`
 // (`backdropFrag`) plus the `Backdrop.ts` star field, folded into one full-screen pass.
 //
-// The original draws this on black; here it is additive over the app, so only light is added:
-// the faint dust gradient and the far stars, never a gradient that hides the interface.
+// The dark palette adds faint dust and far stars to the theme sky.
 
 #include "res://agent/views/visuals/galaxy/galaxy_common.gdshaderinc"
 #include "res://agent/views/visuals/galaxy/galaxy_nursery.gdshaderinc"

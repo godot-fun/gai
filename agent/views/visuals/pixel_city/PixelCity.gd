@@ -53,9 +53,6 @@ var stage: SubViewport
 var backdrop: ColorRect
 var composite := ShaderMaterial.new()
 var surface: TextureRect
-var view_size := Vector2.ZERO
-var chat_panel: Control
-var composer: Control
 
 
 func _init() -> void:
@@ -94,16 +91,12 @@ func add_layer(layer: Node2D, title: String) -> void:
 
 func _ready() -> void:
 	super()
-	var app := get_parent().owner as Agent
-	if app != null and app.is_node_ready():
-		chat_panel = app.chat_area_panel
-		composer = app.input_wrap
 	visibility_changed.connect(sync_presentation)
 	pass
 
 
 ## Allocate the render target on first presentation. The river samples only the
-## isolated scenery. A single final pass protects desktop text and applies fades.
+## isolated scenery. The final pass applies rain and fades.
 func mount_stage() -> void:
 	stage = SubViewport.new()
 	stage.name = "Waterfront"
@@ -128,7 +121,6 @@ func mount_stage() -> void:
 	surface.texture = stage.get_texture()
 	surface.material = composite
 	add_child(surface)
-	composite.set_shader_parameter("in_app", chat_panel != null)
 	pass
 
 
@@ -138,6 +130,16 @@ func sync_presentation() -> void:
 		return
 	if stage == null:
 		mount_stage()
+	if surface.size.y > 0.0:
+		camera_x *= size.y / surface.size.y
+	surface.size = size
+	backdrop.size = size
+	# Up to three subpixels per art pixel keep tracking smooth on high-DPI displays.
+	var density := minf(1.0, minf(3.0 / pixel_size(), 1920.0 / size.x))
+	stage.size = Vector2i((size * density).round()).maxi(2)
+	stage.canvas_transform = Transform2D.IDENTITY.scaled(Vector2(stage.size) / size)
+	stage.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	surface.show()
 	update_child_nodes()
 	pass
 
@@ -148,57 +150,12 @@ func suspend_stage() -> void:
 	surface.hide()
 	stage.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	stage.size = Vector2i(2, 2)
-	weather.update_visual(view_size, pixel_size(), elapsed, 0.0)
+	weather.update_visual(size, pixel_size(), elapsed, 0.0)
 	pass
 
 
 func on_resized() -> void:
 	sync_presentation()
-	pass
-
-
-## Frame the full overlay and map the input cutout across CanvasLayers.
-func layout_waterfront() -> void:
-	var area := Rect2(Vector2.ZERO, size)
-	var inset := Vector4(-1.0, -1.0, -1.0, -1.0)
-	var radius := 0.0
-	if is_instance_valid(chat_panel):
-		var local := get_global_transform_with_canvas().affine_inverse()
-		if not chat_panel.is_visible_in_tree():
-			area = Rect2()
-		if is_instance_valid(composer) and composer.is_visible_in_tree() and area.has_area():
-			var rect := local * composer.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, composer.size)
-			var begin := (rect.position - area.position) / area.size
-			var end := (rect.end - area.position) / area.size
-			inset = Vector4(begin.x, begin.y, end.x, end.y)
-			var style := composer.get_theme_stylebox("panel") as StyleBoxFlat
-			if style != null and composer.size.y > 0.0:
-				radius = style.corner_radius_top_left * rect.size.y / composer.size.y / area.size.y
-	var previous := view_size
-	if previous.y > 0.0 and area.size.y > 0.0:
-		camera_x *= area.size.y / previous.y
-	view_size = area.size
-	if stage == null:
-		return
-	var changed := surface.size != view_size
-	surface.position = area.position
-	surface.size = view_size
-	if view_size.x < 2.0 or view_size.y < 2.0 or not is_visible_in_tree():
-		suspend_stage()
-		return
-	if stage.render_target_update_mode == SubViewport.UPDATE_DISABLED:
-		stage.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-		surface.show()
-	composite.set_shader_parameter("composer", inset)
-	composite.set_shader_parameter("composer_radius", radius)
-	# Up to three subpixels per art pixel keep slow tracking smooth while
-	# bounding the cost of reflections on high DPI and ultra-wide windows.
-	var density := minf(1.0, minf(3.0 / pixel_size(), 1920.0 / view_size.x))
-	var target := Vector2i((view_size * density).round()).maxi(2)
-	if changed or stage.size != target:
-		backdrop.size = view_size
-		stage.size = target
-		stage.canvas_transform = Transform2D.IDENTITY.scaled(Vector2(target) / view_size)
 	pass
 
 
@@ -273,7 +230,7 @@ func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: S
 	vehicle.speed = 0.12 + stable_random(vehicle.vehicle_seed, 3) * 0.035
 	vehicle_layer.add_child(vehicle)
 	vehicles.append(vehicle)
-	vehicle.update_layout(view_size, pixel_size())
+	vehicle.update_layout(size, pixel_size())
 	pass
 
 
@@ -302,7 +259,7 @@ func _process(delta: float) -> void:
 func advance_animation(delta: float, rain_override: float = -1.0) -> void:
 	elapsed += delta
 	camera_speed = move_toward(camera_speed, target_camera_speed, delta * 14.0)
-	camera_x += camera_speed * delta * view_size.y / 720.0
+	camera_x += camera_speed * delta * size.y / 720.0
 	time_of_day = fposmod(time_of_day + delta * (0.0012 + reasoning_energy * 0.0022), 1.0)
 	if not completing:
 		rain_target = ambient_rain_at(elapsed) if rain_override < 0.0 else clampf(rain_override, 0.0, 1.0)
@@ -315,7 +272,7 @@ func advance_animation(delta: float, rain_override: float = -1.0) -> void:
 ## Progress is relative to the screen, but even on a narrow panel the cars
 ## need about one body length and a little space between their bumpers.
 func vehicle_gap() -> float:
-	return clampf(28.0 * pixel_size() / view_size.x, 0.08, 0.36) if view_size.x > 0.0 else 0.1
+	return clampf(28.0 * pixel_size() / size.x, 0.08, 0.36) if size.x > 0.0 else 0.1
 
 
 func entry_position(vehicle: PixelVehicle, start: float, gap: float) -> float:
@@ -350,45 +307,38 @@ func advance_traffic(delta: float) -> void:
 
 
 func update_child_nodes() -> void:
-	layout_waterfront()
-	if view_size.x < 2.0 or view_size.y < 2.0:
+	if size.x < 2.0 or size.y < 2.0:
 		return
 	var pixel := pixel_size()
 	var night := ThemeColor.is_dark_theme()
 	var daylight := 0.0 if night else 1.0
 	if stage != null:
-		composite.set_shader_parameter("paper", Colors.app_background)
 		composite.set_shader_parameter("night", night)
 		composite.set_shader_parameter("rain", rain_intensity)
-	sun.update_visual(view_size, pixel, time_of_day, daylight, rain_intensity, false)
-	moon.update_visual(view_size, pixel, time_of_day, daylight, rain_intensity, true)
+	sun.update_visual(size, pixel, time_of_day, daylight, rain_intensity, false)
+	moon.update_visual(size, pixel, time_of_day, daylight, rain_intensity, true)
 	var light_source := moon.position if night else sun.position
-	sky_background.update_visual(view_size, pixel, elapsed, night, rain_intensity, light_source)
-	star_field.update_visual(view_size, pixel, elapsed, daylight, rain_intensity, camera_x, moon)
-	cloud_layer.update_visual(view_size, pixel, camera_x, elapsed, daylight, rain_intensity)
-	far_city_layer.update_visual(view_size, pixel, camera_x, elapsed, daylight, city_energy, rain_intensity)
-	near_city_layer.update_visual(view_size, pixel, camera_x, elapsed, daylight, city_energy, rain_intensity)
-	harbor.update_visual(view_size, pixel, camera_x, elapsed, night)
-	river.update_visual(view_size, pixel, camera_x, elapsed, rain_intensity, light_source.x)
-	ferry.update_visual(view_size, pixel, elapsed, night)
-	bridge_layer.update_visual(view_size, pixel, camera_x, elapsed)
-	train.update_visual(view_size, pixel, elapsed, night)
+	sky_background.update_visual(size, pixel, elapsed, night, rain_intensity, light_source)
+	star_field.update_visual(size, pixel, elapsed, daylight, rain_intensity, camera_x, moon)
+	cloud_layer.update_visual(size, pixel, camera_x, elapsed, daylight, rain_intensity)
+	far_city_layer.update_visual(size, pixel, camera_x, elapsed, daylight, city_energy, rain_intensity)
+	near_city_layer.update_visual(size, pixel, camera_x, elapsed, daylight, city_energy, rain_intensity)
+	harbor.update_visual(size, pixel, camera_x, elapsed, night)
+	river.update_visual(size, pixel, camera_x, elapsed, rain_intensity, light_source.x)
+	ferry.update_visual(size, pixel, elapsed, night)
+	bridge_layer.update_visual(size, pixel, camera_x, elapsed)
+	train.update_visual(size, pixel, elapsed, night)
 	train.update_signals(bridge_layer)
 	for vehicle in vehicles:
-		vehicle.update_layout(view_size, pixel)
-	riverside.update_visual(view_size, pixel, camera_x, elapsed, night)
-	weather.update_visual(view_size, pixel, elapsed, rain_intensity)
+		vehicle.update_layout(size, pixel)
+	riverside.update_visual(size, pixel, camera_x, elapsed, night)
+	weather.update_visual(size, pixel, elapsed, rain_intensity)
 	pass
 
 
 func pixel_size() -> float:
 	# Frame tall windows with a little more sky instead of shrinking the whole port.
-	var bounds := size if view_size == Vector2.ZERO else view_size
-	return maxf(MIN_PIXEL_SIZE, maxf(bounds.y / 344.0, minf(bounds.y / 270.0, bounds.x / 350.0)))
-
-
-func reading_safe_rect() -> Rect2:
-	return Rect2(size.x * 0.22, size.y * 0.16, size.x * 0.56, size.y * 0.50)
+	return maxf(MIN_PIXEL_SIZE, maxf(size.y / 344.0, minf(size.y / 270.0, size.x / 350.0)))
 
 
 static func shoreline(view: Vector2, pixel: float) -> float:

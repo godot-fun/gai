@@ -4,7 +4,6 @@ render_mode unshaded;
 #include "Grain.gdshaderinc"
 
 uniform sampler2D landscape : filter_linear, repeat_disable;
-uniform sampler2D desktop : hint_screen_texture, repeat_disable, filter_linear;
 uniform bool light_theme;
 uniform vec2 frame;
 uniform float span;
@@ -56,23 +55,6 @@ vec4 motes(vec2 p,float aa) {
 	return vec4(gold,1.0)*alpha;
 }
 
-// Keep chat strokes readable even under a snow cap. The four offset taps
-// soften the transition over the antialiased edges of text and icons.
-float ink(vec2 uv) {
-	vec4 sample_color = textureLod(desktop,uv,0.0);
-	float y = dot(sample_color.rgb,vec3(0.2126,0.7152,0.0722));
-	return sample_color.a*smoothstep(0.19,0.54,light_theme ? 1.0-y : y);
-}
-
-float clearance(vec2 uv,vec2 pixel) {
-	vec2 d = pixel*1.5;
-	vec2 e = vec2(d.x,-d.y);
-	vec4 nearby = vec4(ink(uv+d),ink(uv-d),ink(uv+e),ink(uv-e));
-	float edge = max(max(nearby.x,nearby.y),max(nearby.z,nearby.w));
-	float halo = min(0.80,0.43*edge + 0.24*dot(nearby,vec4(1.0)));
-	return 1.0-0.96*max(ink(uv),halo);
-}
-
 void fragment() {
 	vec2 p = (UV - 0.5) * frame;
 	float aa = fwidth(p.x);
@@ -89,6 +71,6 @@ void fragment() {
 	if (composite.a < 0.001) {
 		COLOR = vec4(0.0);
 	} else {
-		COLOR = vec4(composite.rgb/composite.a,composite.a*0.92*COLOR.a*clearance(SCREEN_UV,SCREEN_PIXEL_SIZE));
+		COLOR = vec4(composite.rgb/composite.a,composite.a*0.92*COLOR.a);
 	}
 }

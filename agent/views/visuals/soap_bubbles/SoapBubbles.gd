@@ -974,6 +974,10 @@ var spawning: bool = false
 var rng := RandomNumberGenerator.new()
 
 
+func is_overlay() -> bool:
+	return true
+
+
 func _ready() -> void:
 	super._ready()
 	clip_contents = true
@@ -1090,7 +1094,7 @@ func on_turn_start(_session_id: int) -> void:
 func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> void:
 	if chunk.is_empty():
 		return
-	var energy := SimulationEffect.stream_energy_for_length(chunk.length())
+	var energy := stream_energy_for_length(chunk.length())
 	turbulence = minf(turbulence + energy * TURBULENCE_GAIN, 1.0)
 	if stream_kind != OpenAiClient.STREAM_KIND_REASONING and spawning:
 		spawn_budget = minf(spawn_budget + energy * SPAWN_GAIN, 2.0)
@@ -1103,7 +1107,7 @@ func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
 
 
 func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
-	var anchor := SimulationEffect.tool_anchor(tool_name)
+	var anchor := tool_anchor(tool_name)
 	var bubble := add_bubble(Vector2(anchor.x * current_aspect(), anchor.y), TOOL_START_RADIUS, TOOL_RADIUS)
 	bubble.session_id = session_id
 	bubble.key = tool_call_id

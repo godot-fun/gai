@@ -1,10 +1,9 @@
 shader_type canvas_item;
 
-// Sand grains drawn as small square cells over the live interface. The tag picks the hue: the
+// Sand grains drawn as small square cells behind the interface. The tag picks the hue: the
 // accent rotated per tool, a pale grain for reasoning, and a dark grain for turn dividers. Wet
 // grains darken toward the error color, and grains facing open air catch a highlight so the
 // dunes read in relief.
-uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear;
 uniform sampler2D field_tex : repeat_disable, filter_nearest;
 uniform float activity : hint_range(0.0, 1.0) = 0.0;
 uniform float failure_tint : hint_range(0.0, 1.0) = 0.0;
@@ -45,9 +44,8 @@ vec3 grain_color(float tag) {
 }
 
 void fragment() {
-	vec3 source = texture(screen_texture, SCREEN_UV).rgb;
 	float live = smoothstep(0.0, 0.05, activity);
-	vec3 result = source;
+	vec4 result = vec4(0.0);
 	if (live > 0.001) {
 		ivec2 size = textureSize(field_tex, 0);
 		ivec2 cell = clamp(ivec2(floor(SCREEN_UV * vec2(size))), ivec2(0), size - ivec2(1));
@@ -59,9 +57,8 @@ void fragment() {
 			vec3 color = grain_color(s.g) * shade;
 			color = mix(color, error_color.rgb * 0.8, clamp(s.b, 0.0, 1.0) * 0.75);
 			color = mix(color, error_color.rgb, failure_tint * 0.35);
-			result = mix(source, color, sand_opacity);
+			result = vec4(color, sand_opacity * live);
 		}
-		result = mix(source, result, live);
 	}
-	COLOR = vec4(result, 1.0);
+	COLOR = vec4(result.rgb, result.a * COLOR.a);
 }

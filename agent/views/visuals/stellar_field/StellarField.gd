@@ -1,7 +1,7 @@
 class_name StellarField
 extends VisualEffect
 
-## A particle universe over the live page. An isolated color target lets the lens bend and
+## A particle universe behind the live page. An isolated color target lets the lens bend and
 ## bloom the stars without moving a single glyph. The director owns all animation clocks.
 
 const PLANET_SHADER: Shader = preload("res://agent/views/visuals/stellar_field/sf_planet.gdshader")

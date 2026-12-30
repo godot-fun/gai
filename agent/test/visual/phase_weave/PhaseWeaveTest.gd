@@ -5,23 +5,6 @@ static func visual_script_instantiates_test() -> void:
 	pass
 
 
-static func energy_composition_is_additive_without_overflow_test() -> void:
-	assert(is_equal_approx(PhaseWeave.combine_energy(0.0, 0.4), 0.4))
-	assert(PhaseWeave.combine_energy(0.6, 0.5) > 0.6)
-	assert(PhaseWeave.combine_energy(0.6, 0.5) < 1.0)
-	assert(PhaseWeave.combine_energy(1.0, 1.0) == 1.0)
-	pass
-
-
-static func streamed_chunks_have_restrained_energy_test() -> void:
-	var short_energy: float = PhaseWeave.stream_energy_for_length(1)
-	var long_energy: float = PhaseWeave.stream_energy_for_length(1000)
-	assert(short_energy > 0.0)
-	assert(long_energy > short_energy)
-	assert(is_equal_approx(long_energy, 0.045))
-	pass
-
-
 static func slice_count_adapts_to_viewport_width_test() -> void:
 	assert(PhaseWeave.slice_count_for_width(0.0) == 28.0)
 	assert(PhaseWeave.slice_count_for_width(800.0) == 28.0)

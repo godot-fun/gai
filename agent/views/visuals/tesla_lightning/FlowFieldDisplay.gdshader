@@ -26,7 +26,7 @@ void fragment() {
 	float hue_weight = trail.r / max(brightness, 0.0001);
 	// A single fresh stroke composites 60/255 like the source; crossings stack up and read bright.
 	// The gain and the gamma below lift the faint tail of an old trail so paths keep their length
-	// when they are painted over chat content instead of the source's own opaque canvas.
+	// against the theme background.
 	float intensity = pow(clamp(brightness * gain, 0.0, 1.0), 0.8);
 
 	vec3 thread_color = mix(current_color, drift_color, hue_weight);

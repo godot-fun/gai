@@ -665,5 +665,5 @@ void fragment() {
 	vec2 centered = uv * 2.0 - 1.0;
 	float vignette = 1.0 - dot(centered, centered) * vignette_strength;
 	filtered *= clamp(vignette, 0.25, 1.0);
-	COLOR = vec4(mix(source, clamp(filtered, 0.0, 1.0), strength), 1.0);
+	COLOR.rgb = mix(source, clamp(filtered, 0.0, 1.0), strength);
 }

@@ -49,8 +49,9 @@
 | `MatrixLightning.gd`、`MatrixLightning.gdshader`、`MatrixThunder.gdshaderinc` | 管理最近三次落雷和局部反光。 |
 | `MatrixCloudDragon.gd` | 在飞行间隙安排远雷，为选中的闪电投影一条盘旋的脊线。 |
 | `MatrixCloudDragon.gdshader`、`MatrixCloudFlash.gdshader` | 从同一份龙身字符生成剪影，按云层厚度和雷光强度显出眼睛、鳞脊与远处的轮廓。 |
-| `MatrixReplyAtlas.gd`、`MatrixReply.gdshader` | 缓存回复字形，按整句生成竖排纹理。 |
-| `MatrixPaper.gdshaderinc` | 比较屏幕笔画边缘与邻域亮度，仅调整叠加层透明度。 |
+| `MatrixReplyAtlas.gd` | 缓存回复字形，按整句生成竖排纹理。 |
+
+雨幕、龙、闪电和回复列都画在背景层。聊天界面在它们之后绘制，二维和三维数字雨都无需采样界面。
 
 ## 入云与出云
 

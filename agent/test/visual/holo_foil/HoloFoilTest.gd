@@ -29,7 +29,7 @@ func tool_stamps_seal_and_error_cracks_it_test() -> void:
 	effect.on_tool_execution_start(1, "t1", "grep", {} as Dictionary[String, Variant])
 	effect.on_tool_execution_start(1, "t2", "grep", {} as Dictionary[String, Variant])
 	assert(effect.seals.size() == 1)
-	assert(effect.seals[0].center.is_equal_approx(SimulationEffect.tool_anchor("grep")))
+	assert(effect.seals[0].center.is_equal_approx(VisualEffect.tool_anchor("grep")))
 	effect.on_tool_execution_end(1, "t2", "grep", AgentToolResult.error("boom"))
 	assert(effect.seals[0].error == 1.0)
 	assert(effect.failure_tint == 1.0)

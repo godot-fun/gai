@@ -686,12 +686,14 @@ func camera_exit_at_different_frame_rates_test() -> void:
 	pass
 
 
-func reading_strength_tracks_visible_text_area_test() -> void:
-	for dark: bool in [true, false]:
-		var full := Orrery.reading_strength(Vector2(80, 45), dark)
-		var narrow := Orrery.reading_strength(Vector2(28, 45), dark)
-		var short_area := Orrery.reading_strength(Vector2(80, 16), dark)
-		assert(narrow > full and short_area > full)
-		assert(Orrery.reading_strength(Vector2(40, 24), dark) > full)
-		assert(narrow < 1.0 and short_area < 1.0)
+func rings_render_behind_the_ui_without_a_screen_copy_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var visuals := VisualControl.new()
+	tree.root.add_child.call_deferred(visuals)
+	await tree.process_frame
+	var effect := SimulateAgent.prepare_effect(visuals, VisualControl.Type.ORRERY) as Orrery
+	assert(visuals.layer == VisualControl.BACKGROUND_LAYER)
+	assert(effect.find_children("*", "BackBufferCopy", true, false).is_empty())
+	assert(effect.screen_viewport != null and effect.screen_viewport.transparent_bg)
+	visuals.free()
 	pass

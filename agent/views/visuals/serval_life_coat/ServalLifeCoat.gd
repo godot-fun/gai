@@ -265,7 +265,6 @@ func update_theme_presentation() -> void:
 		layer.set_shader_parameter("error_tint", VisualColor.appearance_color(Colors.error))
 		layer.set_shader_parameter("night", dark)
 	composite.set_shader_parameter("night", dark)
-	composite.set_shader_parameter("paper", Colors.app_background)
 	pass
 
 
@@ -305,12 +304,12 @@ func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
 
 
 func on_tool_execution_start(_session_id: int, _tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
-	motion.ripple(SimulationEffect.tool_anchor(tool_name), 0.72)
+	motion.ripple(tool_anchor(tool_name), 0.72)
 	pass
 
 
 func on_tool_execution_end(_session_id: int, _tool_call_id: String, tool_name: String, result: AgentToolResult) -> void:
-	motion.ripple(SimulationEffect.tool_anchor(tool_name), -1.0 if result != null and result.is_error else 1.0)
+	motion.ripple(tool_anchor(tool_name), -1.0 if result != null and result.is_error else 1.0)
 	pass
 
 

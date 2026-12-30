@@ -17,7 +17,7 @@ Open [SemanticBlackHolePreview.tscn](../../../test/visual/semantic_black_hole/Se
 
 ## What drives the image
 
-[SemanticBlackHole.gd](SemanticBlackHole.gd) receives callbacks through `VisualEffect`. The parent `VisualControl` owns the shared overlay and decides when the last session has finished. Only the numeric envelopes, the tool name and the identifiers needed to match calls enter the effect. Glyphs come from a fixed character set. Chat entries contribute their length and never supply atlas text.
+[SemanticBlackHole.gd](SemanticBlackHole.gd) receives callbacks through `VisualEffect`. The parent `VisualControl` owns the shared canvas and decides when the last session has finished. Only the numeric envelopes, the tool name and the identifiers needed to match calls enter the effect. Glyphs come from a fixed character set. Chat entries contribute their length and never supply atlas text.
 
 | Event | Motion |
 | --- | --- |
@@ -29,7 +29,7 @@ Open [SemanticBlackHolePreview.tscn](../../../test/visual/semantic_black_hole/Se
 | Tool succeeds | A green packet follows the bridge for 1.15 seconds, stays on the ring for 0.22 seconds, then fades. Its brightness is independent of distance. |
 | Tool fails | A red front disturbs the gas and deflects the grains. The foreground failure label holds for one second. |
 | Last session ends | After formation and pending arrivals, the camera swings above the disk. A 2.3-second collapse, flare and expanding double shell release the glyphs. Errors tint the release red. |
-| User stops | Skip the closing sequence and let the parent fade the overlay. |
+| User stops | Skip the closing sequence and let the parent fade the background. |
 
 The controller integrates angular velocity over each frame, including the exact integral of the exponential response to a new target. Changes in reasoning density therefore preserve the current orbital phase. The effect clock drives every shader, including the star twinkle and both jets. Pausing the preview freezes the clock.
 
@@ -43,7 +43,7 @@ An invocation is identified by session and call ID together. The most recent cal
 2. [SemanticMatter.gdshader](SemanticMatter.gdshader) draws 26,112 instanced quads in a single MultiMesh. The vertex shader projects orbital grains, aligns streaks with their tangents and reuses the batch for the final explosion. Three groups of 512 grains carry the foreground packet and its two echoes.
 3. [BlackHoleLight.gdshader](BlackHoleLight.gdshader) uses mip levels of the private emission buffer for bloom. It adds glints, the shadow and the final shell, then maps light to luminous colors on dark backgrounds or colored ink on light backgrounds.
 
-[BlackHoleCommon.gdshaderinc](BlackHoleCommon.gdshaderinc) keeps the camera, transfer path and jet centrelines consistent across the three draws. The final TextureRect uses [BlackHoleComposite.gdshader](BlackHoleComposite.gdshader) to lower opacity around high-contrast page details. This last pass samples nearby screen colors on the GPU for contrast only. It leaves page geometry intact and keeps the page outside the emission buffer. The two-line annotation uses ordinary themed Godot labels.
+[BlackHoleCommon.gdshaderinc](BlackHoleCommon.gdshaderinc) keeps the camera, transfer path and jet centrelines consistent across the three draws. The final TextureRect draws the private viewport texture on the background canvas. Only the field is available to the lens and bloom. The two-line annotation uses ordinary themed Godot labels.
 
 ### Bending light
 

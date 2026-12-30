@@ -605,7 +605,7 @@ func preview_tour_visits_each_form_before_fading_test() -> void:
 
 
 ## Compare the rendered nucleus with the same pixel covered by a narrow text stroke.
-## The lens must preserve the stroke in both palettes, including when the star saturates.
+## UI draws after the star field in both palettes, even when the star saturates.
 func rendered_nucleus_preserves_foreground_strokes_test() -> void:
 	if OSUtils.is_headless():
 		return
@@ -615,15 +615,15 @@ func rendered_nucleus_preserves_foreground_strokes_test() -> void:
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	tree.root.add_child.call_deferred(view)
 	await tree.process_frame
+	var visuals := VisualControl.new()
+	view.add_child(visuals)
 	var background := ColorRect.new()
 	background.size = Vector2(view.size)
-	view.add_child(background)
+	visuals.add_child(background)
 	var stroke := ColorRect.new()
 	stroke.size = Vector2(3, 15)
 	view.add_child(stroke)
-	var field := StellarField.new()
-	view.add_child(field)
-	field.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var field := SimulateAgent.prepare_effect(visuals, VisualControl.Type.STELLAR_FIELD) as StellarField
 	field.set_process(false)
 	field.director.reset()
 	field.director.form_seed = 13.424

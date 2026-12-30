@@ -45,7 +45,7 @@ func tool_busy_region_resolves_to_partial_or_stuck_test() -> void:
 	effect.on_tool_execution_start(1, "t2", "read_file", {} as Dictionary[String, Variant])
 	var busy := effect.find_refresh("t1")
 	assert(busy.mode == EInkRefresh.MODE_BUSY)
-	assert(busy.rect.get_center().is_equal_approx(SimulationEffect.tool_anchor("grep")))
+	assert(busy.rect.get_center().is_equal_approx(VisualEffect.tool_anchor("grep")))
 	for _index in range(200):
 		effect.step_panel(1.0 / 60.0)
 	assert(effect.refreshes.has(busy))

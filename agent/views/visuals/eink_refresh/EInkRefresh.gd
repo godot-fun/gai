@@ -60,6 +60,10 @@ var panel_time: float = 0.0
 var rng := RandomNumberGenerator.new()
 
 
+func is_overlay() -> bool:
+	return true
+
+
 func _ready() -> void:
 	super._ready()
 	screen_rect = ColorRect.new()
@@ -70,7 +74,7 @@ func _ready() -> void:
 	eink_material.shader = EINK_SHADER
 	screen_rect.material = eink_material
 	add_child(screen_rect)
-	update_theme_presentation()
+	on_theme_changed()
 	apply_shader_state()
 	pass
 
@@ -153,7 +157,7 @@ func on_tool_execution_end(_session_id: int, tool_call_id: String, tool_name: St
 
 
 static func tool_rect(tool_name: String) -> Rect2:
-	var anchor := SimulationEffect.tool_anchor(tool_name)
+	var anchor := tool_anchor(tool_name)
 	return Rect2(anchor - TOOL_SIZE * 0.5, TOOL_SIZE)
 
 
@@ -275,7 +279,7 @@ func apply_shader_state() -> void:
 	pass
 
 
-func update_theme_presentation() -> void:
+func on_theme_changed() -> void:
 	if eink_material == null:
 		return
 	var dark := ThemeColor.is_dark_theme()

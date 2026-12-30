@@ -50,6 +50,16 @@ func _ready() -> void:
 	pass
 
 
+func on_theme_changed() -> void:
+	sync_palette()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	sync_palette()
+	pass
+
+
 func fade_out_seconds() -> float:
 	return 0.5
 
@@ -99,13 +109,13 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 		return
 	reasoning = stream_kind == OpenAiClient.STREAM_KIND_REASONING
 	if not reasoning:
-		stream_boost = minf(stream_boost + SimulationEffect.stream_energy_for_length(chunk.length()) * STREAM_BOOST_GAIN, MAX_STREAM_BOOST)
+		stream_boost = minf(stream_boost + stream_energy_for_length(chunk.length()) * STREAM_BOOST_GAIN, MAX_STREAM_BOOST)
 	update_target_speed()
 	pass
 
 
 func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
-	active_tools[tool_call_id] = SimulationEffect.tool_anchor(tool_name)
+	active_tools[tool_call_id] = tool_anchor(tool_name)
 	steer_target = active_tools[tool_call_id] - Vector2(0.5, 0.5)
 	jump_flash = 1.0
 	update_target_speed()

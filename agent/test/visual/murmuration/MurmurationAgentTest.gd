@@ -206,11 +206,6 @@ func has_depth_layers(density: Image) -> bool:
 ## Check the exact pixels where an unobstructed bird would cover a glyph.
 func preserves_lettering() -> bool:
 	var birds := await render_frame()
-	var paper := ColorRect.new()
-	paper.color = Color.BLACK
-	paper.size = stage.size
-	stage.add_child(paper)
-	stage.move_child(paper, 0)
 	var label := Label.new()
 	label.size = stage.size
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -218,20 +213,20 @@ func preserves_lettering() -> bool:
 	label.add_theme_font_size_override("font_size", Typography.body_large)
 	label.add_theme_color_override("font_color", Color.WHITE)
 	label.text = "Murmuration  群鸟展翼  ".repeat(180)
-	paper.add_child(label)
+	stage.add_child(label)
 	bridge.visible = false
 	var letters := await render_frame()
 	bridge.visible = true
-	var overlay := await render_frame()
-	paper.queue_free()
+	var composite := await render_frame()
+	label.queue_free()
 	var samples := 0
 	for y in range(0, stage.size.y, 3):
 		for x in range(0, stage.size.x, 3):
 			var glyph := letters.get_pixel(x, y)
-			if birds.get_pixel(x, y).a < 0.1 or glyph.r < 0.8:
+			if birds.get_pixel(x, y).a < 0.1 or glyph.a < 1.0:
 				continue
 			samples += 1
-			var difference := overlay.get_pixel(x, y) - glyph
+			var difference := composite.get_pixel(x, y) - glyph
 			if maxf(absf(difference.r), maxf(absf(difference.g), absf(difference.b))) > 0.01:
 				return false
 	return samples > 10

@@ -1,9 +1,6 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-// Just the prompt ink and the wordmark are composited over the chat. A small cross
-// estimates nearby text coverage so the brightest strokes leave room for the transcript.
-uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear;
 uniform sampler2D wall_texture : filter_linear, repeat_disable;
 uniform sampler2D logo_mask : filter_nearest, repeat_disable;
 uniform vec2 screen_px = vec2(1920.0, 1080.0);
@@ -154,15 +151,5 @@ void fragment() {
 	if (logo.a > vortex.a) {
 		vortex = logo;
 	}
-	vec4 here = texture(screen_texture, SCREEN_UV);
-	vec2 step_px = SCREEN_PIXEL_SIZE * 1.5;
-	vec4 nearby = 0.25 * (
-		texture(screen_texture, SCREEN_UV + step_px) + texture(screen_texture, SCREEN_UV - step_px) +
-		texture(screen_texture, SCREEN_UV + vec2(step_px.x, -step_px.y)) +
-		texture(screen_texture, SCREEN_UV + vec2(-step_px.x, step_px.y))
-	);
-	vec3 foreground = light_theme ? 1.0 - min(nearby.rgb, here.rgb) : max(nearby.rgb, here.rgb);
-	float contrast = dot(foreground, vec3(0.25, 0.62, 0.13));
-	float room = 1.0 - 0.96 * smoothstep(0.135, 0.257, contrast) * here.a;
-	COLOR = vec4(vortex.rgb, vortex.a * room * COLOR.a);
+	COLOR = vec4(vortex.rgb, vortex.a * COLOR.a);
 }

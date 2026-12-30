@@ -63,6 +63,10 @@ var target_rate := 30.0
 var story_layer: StoryLayer
 
 
+func is_overlay() -> bool:
+	return true
+
+
 func _ready() -> void:
 	super._ready()
 	effects = Effects.new()

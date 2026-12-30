@@ -17,7 +17,7 @@ func ripple_tool_stone_lands_on_tool_anchor_test() -> void:
 	var effect := RippleSurface.new()
 	effect.on_tool_execution_start(1, "t1", "grep", {} as Dictionary[String, Variant])
 	var shape: Vector4 = effect.impulse_shapes[0]
-	assert(Vector2(shape.x, shape.y).is_equal_approx(SimulationEffect.tool_anchor("grep")))
+	assert(Vector2(shape.x, shape.y).is_equal_approx(VisualEffect.tool_anchor("grep")))
 	assert(shape.w < 0.0)
 	effect.free()
 	pass
@@ -266,7 +266,7 @@ func darkroom_tools_rock_alternate_sides_and_errors_leak_test() -> void:
 	assert(effect.impulse_shapes[0].x != effect.impulse_shapes[1].x)
 	effect.on_tool_execution_end(1, "t1", "grep", AgentToolResult.error("boom"))
 	assert(effect.leak == 1.0)
-	assert(effect.leak_position.is_equal_approx(SimulationEffect.tool_anchor("grep")))
+	assert(effect.leak_position.is_equal_approx(VisualEffect.tool_anchor("grep")))
 	effect.free()
 	pass
 
@@ -295,7 +295,7 @@ func physarum_tool_drops_food_that_feeds_while_running_test() -> void:
 	effect.impulse_shapes.clear()
 	effect.step_field(1.0 / 60.0)
 	assert(effect.impulse_shapes.size() == 1)
-	assert(Vector2(effect.impulse_shapes[0].x, effect.impulse_shapes[0].y).is_equal_approx(SimulationEffect.tool_anchor("grep")))
+	assert(Vector2(effect.impulse_shapes[0].x, effect.impulse_shapes[0].y).is_equal_approx(VisualEffect.tool_anchor("grep")))
 	assert(effect.impulse_shapes[0].w > 0.0)
 	effect.free()
 	pass

@@ -172,7 +172,7 @@ func on_turn_start(_session_id: int) -> void:
 func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> void:
 	if chunk.is_empty():
 		return
-	var energy := SimulationEffect.stream_energy_for_length(chunk.length())
+	var energy := stream_energy_for_length(chunk.length())
 	if stream_kind == OpenAiClient.STREAM_KIND_REASONING:
 		tendril_charge += energy
 		target_flow_reasoning = minf(target_flow_reasoning + energy * FLOW_STREAM_GAIN, 1.0)
@@ -184,7 +184,7 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 
 func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
 	target_flow_tool = 1.0
-	var target := SimulationEffect.tool_anchor(tool_name) * view_size()
+	var target := tool_anchor(tool_name) * view_size()
 	var source := edge_point_toward(target)
 	arcs[tool_call_id] = Vector4(source.x, source.y, target.x, target.y)
 	pass
@@ -193,7 +193,7 @@ func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: 
 func on_tool_execution_end(_session_id: int, tool_call_id: String, tool_name: String, result: AgentToolResult) -> void:
 	var arc: Vector4 = arcs.get(tool_call_id, Vector4.ZERO)
 	arcs.erase(tool_call_id)
-	var target := SimulationEffect.tool_anchor(tool_name) * view_size()
+	var target := tool_anchor(tool_name) * view_size()
 	var source := Vector2(arc.x, arc.y) if arc != Vector4.ZERO else edge_point_toward(target)
 	if result.is_error:
 		target_flow_success = 0.0

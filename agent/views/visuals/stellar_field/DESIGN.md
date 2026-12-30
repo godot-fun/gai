@@ -41,7 +41,7 @@ Both stop drawing when the control is hidden or too small to draw.
 | Trails | `sf_trails.gdshaderinc` | Adjoining quads follow the orbits in 3D. One extra quad follows the leading star of each path. During a direct morph the curves follow individual stars between shapes. |
 | Planets | `sf_planet.gdshader` | Two shaded spheres in the gaps of the rings. Surface bands, crescent lighting, wakes and shadows follow the same orbits. |
 | Light | `sf_light_body.gdshaderinc` | Local glow, the sun, lensed plasma, polar jets, shock fronts and the final spark. Bloom samples only the field inside the viewport. |
-| Lens | `sf_lens.gdshader` | Composites the viewport above the app. The horizon, shock wave and pointer bend only the field texture. The near disk crosses the shadow. A contrast mask uses fixed screen coordinates to keep text and controls in place. |
+| Lens | `sf_lens.gdshader` | Draws the viewport behind the UI. The horizon, shock wave and pointer bend only the field texture. The near disk crosses the shadow. |
 
 The volume stores the square root of each emission band in RGB and the fraction
 of light absorbed along the ray in alpha. Four filtered samples reconstruct the same gas column for the sky
@@ -105,7 +105,7 @@ at detonation. Every other camera move is continuous.
   0.6-second fade. If the end event arrives during release, the final orbit starts
   at the current apparent radius. A new run resets camera, tool and pointer state.
 
-Pointer events pass through to the chat. The overlay samples motion relative to the
+Pointer events pass through to the chat. The effect samples motion relative to the
 shorter side of the viewport. Its local vortex and lens relax when the pointer stops.
 
 ## Budget and verification

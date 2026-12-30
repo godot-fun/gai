@@ -41,10 +41,9 @@ the camera moves. Its transmission only affects galaxy emission. The projected p
 footprint attenuates high-frequency noise at the far limb to reduce temporal shimmer.
 `GalaxyUniverse.disk_weight()` fades the gas through birth, morphs, blasts and collapse.
 
-The backdrop saves the page before adding starlight. The reading pass compares each pixel
-to two filtered neighbourhoods in that copy. It restores contrast around glyphs and icons
-while leaving the full exposure on a blank canvas. The first visible optical pass takes
-a fresh copy after that step. The lens and bloom share this second copy.
+The galaxy draws on the background canvas. After the sky, swarm and motes draw, the first
+visible optical pass captures their combined light. The lens and bloom share this copy.
+The UI draws afterwards and stays outside the lens.
 
 ## Files
 
@@ -60,7 +59,6 @@ a fresh copy after that step. The lens and bloom share this second copy.
 | `galaxy_nursery.gdshaderinc` | — | shared 3D coordinates for the six associations and their illumination |
 | `galaxy_backdrop_body.gdshaderinc` | `postShaders.ts` (`backdropFrag`), `gpu/Backdrop.ts` | distant stars, inclined spiral disk, gas and nearby stars |
 | `galaxy_backdrop.gdshader` / `_ink` | — | the two wrappers of the sky body |
-| `galaxy_reading.gdshader` | — | local contrast recovery for the underlying page |
 | `galaxy_light.gdshader` | `gpu/PostFX.ts` (bloom, flare), `lensFrag` (photon ring) | additive light: bloom, photon ring, shockwave, anamorphic streak, grain |
 | `galaxy_light_ink.gdshader` | the same passes, kept as shapes | light-theme ink: photon ring, shockwave, streak, hot core; **no bloom** |
 | `galaxy_lens.gdshader` | `postShaders.ts` (`lensFrag`) | Einstein deflection, event-horizon shadow, pointer micro-lens |
@@ -254,12 +252,11 @@ Manual form changes remain available through set_form().
 | 1 | `ColorRect` backdrop | `galaxy_backdrop.gdshader` | add | deep-space dust along the view ray, far stars |
 | 2 | `MultiMeshInstance2D` swarm | `galaxy_particle.gdshader` | add | 65 536 stars, one draw call |
 | 3 | `MultiMeshInstance2D` motes | `galaxy_motes.gdshader` | add | 24 576 field stars and up to 8 192 cluster members (8 192 and 2 560 on mobile) |
-| 4 | `ColorRect` readability | `galaxy_reading.gdshader` | mix, masked | the original page around local details |
-| 5 | `ColorRect` lens | `galaxy_lens.gdshader` | mix, masked | pointer lens and optional event-horizon shadow |
-| 6 | `ColorRect` light | `galaxy_light.gdshader` | add | bloom, photon ring, shockwave, flare, grain |
+| 4 | `ColorRect` lens | `galaxy_lens.gdshader` | mix, masked | pointer lens and optional event-horizon shadow |
+| 5 | `ColorRect` light | `galaxy_light.gdshader` | add | bloom, photon ring, shockwave, flare, grain |
 
-Layers 1–3 and 6 swap to their `_ink` twin on a light page. The reading and lens passes
-serve both themes. In the light palette, the hottest cells on a giant expose highlights
+Layers 1–3 and 5 swap to their `_ink` twins in the light theme. Both themes use the same
+lens pass. In the light palette, the hottest cells on a giant expose highlights
 of bare paper and cooler cells carry the stronger pigment.
 
 Each multimesh gets a single upload of identity transforms during construction. The vertex
@@ -271,8 +268,8 @@ uses the tail of the existing mote mesh. Outside the cloud the draw count exclud
 | Original | Port | Why |
 |---|---|---|
 | GPGPU ping-pong (`position.glsl`, `velocity.glsl`) integrating springs, vortex, blast | the same motion in closed form per vertex: blended target, flow turbulence, collapse pull, blast impulse | a 2D canvas has no persistent compute texture; closed form keeps every particle on the GPU and one draw call |
-| UnrealBloom + anamorphic blur chain | bright-pass over the backbuffer's mip chain in `galaxy_light` | no render-target chain in a 2D overlay; the mip taps bloom the star field just as well |
-| Final ACES grade, vignette, grain over the whole frame | additive bloom/flare/grain; no global grade | an agent overlay may add light but must not tint or darken the interface behind it |
+| UnrealBloom + anamorphic blur chain | bright-pass over the backbuffer's mip chain in `galaxy_light` | one shared copy supplies several scales of starlight |
+| Final ACES grade, vignette, grain over the whole frame | additive bloom/flare/grain; no global grade | the theme supplies the base sky color |
 | The original only ever runs on black | additive twins for the dark theme and `_ink` twins for the light one | an additive pass sums to nothing on a white page, so without the twins the effect is invisible there |
 | Letterbox bars (2.39:1) | none | requested |
 | Title, telemetry, hint, chapter cards, reticle, form labels | none | requested |

@@ -121,7 +121,7 @@ func pointer_enters_locally_leaves_a_wake_and_fades_test() -> void:
 
 func tool_events_share_an_anchor_and_signal_their_result_test() -> void:
 	var effect := ServalLifeCoat.new()
-	var anchor := SimulationEffect.tool_anchor("read_file")
+	var anchor := VisualEffect.tool_anchor("read_file")
 	effect.on_tool_execution_start(1, "a", "read_file", {})
 	var pulse := effect.motion.pulses[0]
 	assert(Vector2(pulse.x, pulse.y).is_equal_approx(anchor))
@@ -399,7 +399,7 @@ func changing_theme_and_accent_recolors_existing_points_test() -> void:
 	AgentEvents.events.theme_changed.emit()
 	var ink: Color = effect.lattice.get_shader_parameter("base_tint")
 	assert(not effect.lattice.get_shader_parameter("night") and not effect.composite.get_shader_parameter("night"))
-	assert(effect.composite.get_shader_parameter("paper") == Colors.app_background)
+	assert(not effect.composite.shader.code.contains("hint_screen_texture"))
 	assert(effect.motion.flow == phase)
 	effect.free()
 	ThemeColor.current_theme = original_theme
@@ -540,8 +540,7 @@ func mount_preview(dimensions: Vector2i) -> Preview:
 	return preview
 
 
-## Graphical runs also check the composited pixels, including the screen read,
-## the inherited fade and both palettes. The dummy renderer has no framebuffer.
+## Check the foreground glyphs and inherited fade in both palettes.
 func drawing_preserves_text_and_fades_to_the_untouched_frame_test() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
@@ -553,7 +552,6 @@ func drawing_preserves_text_and_fades_to_the_untouched_frame_test() -> void:
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	preview.add_child(label)
-	preview.move_child(label, 0)
 	preview.jump_to(1.3)
 	for palette in 2:
 		if palette == 1:
@@ -577,9 +575,9 @@ func drawing_preserves_text_and_fades_to_the_untouched_frame_test() -> void:
 			for x in stage.size.x:
 				var source := original.get_pixel(x, y)
 				var target := painted.get_pixel(x, y)
-				if absf(source.g - preview.color.g) > 0.4:
+				if absf(source.g - Colors.primary_text.g) < 0.003:
 					letters += 1
-					assert(source == target)
+					assert(absf(source.g - target.g) < 0.005)
 				elif absf(source.g - target.g) > 0.04:
 					lit += 1
 					brightness += absf(source.g - target.g)

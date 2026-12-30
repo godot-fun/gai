@@ -145,5 +145,5 @@ void fragment() {
 	float fade = enter * (1.0 - smoothstep(0.52, 1.08, leave));
 	rgb += exp2(-abs(leave - 0.64) * 19.0) * rgb * 0.92;
 	rgb += wave * rgb.g * vec3(0.46, 0.8, 1.0);
-	COLOR = composite(rgb, COLOR.a * fade, SCREEN_UV, SCREEN_PIXEL_SIZE);
+	COLOR = composite(rgb, COLOR.a * fade);
 }

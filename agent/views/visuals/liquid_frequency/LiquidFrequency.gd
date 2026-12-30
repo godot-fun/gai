@@ -18,7 +18,7 @@ extends VisualEffect
 ## | fragment depth for sorting the metal         | project the actual ray hit into the depth buffer     |
 ## | HDR mipmap bloom                             | two reduced-resolution highlight passes              |
 ## | demo drop triggers the climax                | the end of a run, or a double click, triggers it      |
-## | a full-bleed near-black backdrop             | a transparent overlay over the chat                   |
+## | a full-bleed near-black backdrop             | a transparent layer behind the chat                   |
 ##
 ## The reference fills its frame with a near-black void. Here the sculpture viewport is transparent
 ## and the grading pass outputs the scene's own coverage as alpha, so the chat behind stays visible:

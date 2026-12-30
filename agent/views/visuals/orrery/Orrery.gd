@@ -224,9 +224,6 @@ var screen_elapsed := SCREEN_INTERVAL
 var screen_viewport: SubViewport
 var screen: OrreryScreen
 var stage: OrreryStage
-var chat_area: Control
-var input_wrap: Control
-var reading_material: ShaderMaterial
 var draw_alpha: float = 1.0
 var palette_ink: Color = Color(0.92, 0.93, 0.95)
 var palette_back: Color = Color(0.02, 0.022, 0.028)
@@ -354,7 +351,7 @@ func on_turn_end(_session_id: int) -> void:
 func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> void:
 	if chunk.is_empty() or ending:
 		return
-	var energy := SimulationEffect.stream_energy_for_length(chunk.length()) * STREAM_GAIN
+	var energy := stream_energy_for_length(chunk.length()) * STREAM_GAIN
 	var reasoning := stream_kind == OpenAiClient.STREAM_KIND_REASONING
 	last_stream_kind = stream_kind
 	camera_stream = stream_kind
@@ -1026,54 +1023,9 @@ func ensure_children() -> void:
 	stage.clip_contents = true
 	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(stage)
-	var host := get_parent().owner
-	if host != null:
-		chat_area = host.get_node_or_null("Root/Body/ChatArea") as Control
-	if chat_area != null:
-		input_wrap = chat_area.get_node_or_null("InputBar/InputWrap") as Control
-		setup_reading_mask()
 	visibility_changed.connect(on_visibility_changed)
 	on_visibility_changed()
 	pass
-
-
-## Keep the preview unchanged. In chat, capture the UI before the lowest
-## ring layer and restore foreground pixels after all the moving layers.
-func setup_reading_mask() -> void:
-	var capture := BackBufferCopy.new()
-	capture.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
-	capture.z_index = stage.ring_mesh.z_index - 1
-	add_child(capture)
-	reading_material = ShaderMaterial.new()
-	reading_material.shader = preload("res://agent/views/visuals/orrery/OrreryReading.gdshader")
-	var mask := ColorRect.new()
-	mask.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mask.material = reading_material
-	add_child(mask)
-	mask.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	pass
-
-
-func sync_reading_mask() -> void:
-	var local := get_global_transform_with_canvas().affine_inverse()
-	var chat := local * chat_area.get_global_transform_with_canvas().origin
-	var top := size.y
-	if is_instance_valid(input_wrap) and input_wrap.is_visible_in_tree():
-		top = (local * input_wrap.get_global_transform_with_canvas().origin).y
-	# Use the visible space in text units. A wide sidebar or expanded composer
-	# can leave a compact reading area even on a large display.
-	var available := size.min(Vector2(size.x, top)) - chat.max(Vector2.ZERO)
-	var em := float(Typography.body_medium)
-	reading_material.set_shader_parameter("bounds", Vector4(chat.x, chat.y, top, em))
-	reading_material.set_shader_parameter("restore_chat", reading_strength(available / em, ThemeColor.is_dark_theme()))
-	reading_material.set_shader_parameter("dark", ThemeColor.is_dark_theme())
-	reading_material.set_shader_parameter("closing", end_progress)
-	pass
-
-
-static func reading_strength(text_area: Vector2, dark: bool) -> float:
-	var room := minf(smoothstep(30.0, 56.0, text_area.x), smoothstep(18.0, 32.0, text_area.y))
-	return lerpf(0.84, 0.72, room) if dark else lerpf(0.88, 0.82, room)
 
 
 func on_visibility_changed() -> void:
@@ -1110,8 +1062,6 @@ func _process(delta: float) -> void:
 	# The closing timer uses real frame time, including frames slower than 20 FPS.
 	step_orrery(delta if ending else minf(delta, 0.05))
 	sync_children()
-	if reading_material != null and is_instance_valid(chat_area):
-		sync_reading_mask()
 	# The ring rotates every frame, but its telemetry only needs a 10 Hz refresh.
 	screen_elapsed += delta
 	if screen != null and screen_elapsed >= SCREEN_INTERVAL:

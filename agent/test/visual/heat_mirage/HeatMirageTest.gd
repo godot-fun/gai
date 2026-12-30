@@ -6,13 +6,6 @@ static func visual_type_is_registered_test() -> void:
 	pass
 
 
-static func energy_composition_is_additive_without_overflow_test() -> void:
-	assert(is_equal_approx(HeatMirage.combine_energy(0.0, 0.4), 0.4))
-	assert(HeatMirage.combine_energy(0.6, 0.5) > 0.6)
-	assert(HeatMirage.combine_energy(1.0, 1.0) == 1.0)
-	pass
-
-
 func reasoning_stream_targets_mirage_strength_test() -> void:
 	var effect: Variant = HeatMirage.new()
 	effect.on_message_update(1, "reasoning through the current step", OpenAiClient.STREAM_KIND_REASONING)

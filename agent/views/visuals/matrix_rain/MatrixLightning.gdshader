@@ -1,8 +1,6 @@
 shader_type canvas_item;
 render_mode unshaded;
 #include "res://agent/views/visuals/matrix_rain/MatrixThunder.gdshaderinc"
-#include "res://agent/views/visuals/matrix_rain/MatrixPaper.gdshaderinc"
-
 uniform bool light_mode;
 varying flat vec4 strike;
 varying flat float age;
@@ -97,5 +95,5 @@ void fragment() {
 	vec3 tint = strike.w > 2.5 ? vec3(1.0,0.32,0.16) : (strike.w > 1.5 ? vec3(0.23,1.0,0.65) : vec3(0.32,0.70,1.0));
 	if (strike.w > 3.5) { tint = vec3(0.60, 0.89, 1.0); }
 	tint = light_mode ? tint * 0.6 : mix(tint, vec3(1.0), min(trunk, 1.0));
-	COLOR = vec4(tint, strength * COLOR.a * ink_space(SCREEN_UV, SCREEN_PIXEL_SIZE));
+	COLOR = vec4(tint, strength * COLOR.a);
 }

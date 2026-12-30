@@ -1,8 +1,7 @@
 extends SubViewport
 
 ## All individually steered birds share one orthographic stage. A cell is a
-## live 3D render, not a frame of a baked animation. Projection into the chat
-## happens later, so each silhouette receives the same text protection.
+## live 3D render projected into the background with the rest of the flock.
 const Swift := preload("res://agent/views/visuals/murmuration/MurmurationSwift.gd")
 const COMPANION := preload("res://agent/views/visuals/murmuration/MurmurationCompanion.gdshader")
 const COLUMNS := 16

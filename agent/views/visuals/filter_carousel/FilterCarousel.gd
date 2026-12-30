@@ -211,6 +211,10 @@ var transition_tween: Tween
 var current_preset_name: String = ""
 
 
+func is_overlay() -> bool:
+	return true
+
+
 func _ready() -> void:
 	super._ready()
 	# A white ColorRect makes the shader cover the viewport while SCREEN_UV samples everything

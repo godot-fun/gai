@@ -85,6 +85,16 @@ func _ready() -> void:
 	pass
 
 
+func on_theme_changed() -> void:
+	sync_palette()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	sync_palette()
+	pass
+
+
 func fade_in_seconds() -> float:
 	return 0.32
 
@@ -148,7 +158,7 @@ func on_turn_end(_session_id: int) -> void:
 func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> void:
 	if chunk.is_empty() or clearing:
 		return
-	var energy := SimulationEffect.stream_energy_for_length(chunk.length())
+	var energy := stream_energy_for_length(chunk.length())
 	if stream_kind == OpenAiClient.STREAM_KIND_REASONING:
 		reasoning_charge += energy * REASONING_GAIN
 		# The preview always starts from what is already committed, then leads it by a few units.

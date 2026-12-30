@@ -73,6 +73,10 @@ var end_red: float = 0.0
 var shader_time: float = 0.0
 
 
+func is_overlay() -> bool:
+	return true
+
+
 func _ready() -> void:
 	super._ready()
 	surface_rect = ColorRect.new()
@@ -144,7 +148,7 @@ func on_turn_end(_session_id: int) -> void:
 func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> void:
 	if chunk.is_empty() or stream_kind == OpenAiClient.STREAM_KIND_REASONING:
 		return
-	activity_energy = minf(activity_energy + SimulationEffect.stream_energy_for_length(chunk.length()) * ACTIVITY_GAIN, 1.0)
+	activity_energy = minf(activity_energy + stream_energy_for_length(chunk.length()) * ACTIVITY_GAIN, 1.0)
 	pass
 
 
@@ -156,7 +160,7 @@ func on_tool_execution_start(_session_id: int, tool_call_id: String, tool_name: 
 	rng.seed = hash(tool_call_id)
 	var zone := Zone.new()
 	zone.key = tool_call_id
-	zone.center = SimulationEffect.tool_anchor(tool_name) + Vector2(rng.randf_range(-ZONE_JITTER, ZONE_JITTER), rng.randf_range(-ZONE_JITTER, ZONE_JITTER))
+	zone.center = tool_anchor(tool_name) + Vector2(rng.randf_range(-ZONE_JITTER, ZONE_JITTER), rng.randf_range(-ZONE_JITTER, ZONE_JITTER))
 	zone.radius = ZONE_RADIUS * rng.randf_range(0.82, 1.18)
 	zone.noise_seed = rng.randf()
 	zones.append(zone)

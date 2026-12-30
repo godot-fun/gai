@@ -1,13 +1,16 @@
 class_name VisualControl
 extends CanvasLayer
 
-## Single global event bridge for the visual overlay. All active sessions feed one shared
-## effect, so their animation events may interleave. The overlay begins with the first
-## active run and finishes only after the last run stops; it is not a per-session view.
+## All active sessions share one effect. VisualControl places its canvas above or below
+## the UI and forwards events from the first active run until the last one stops.
 ##
 ## Lay out effects once when shown. Keep that layout for the run, even if the window
 ## changes size or a parent is hidden and shown. Override VisualEffect.on_resized only for
 ## size-dependent updates that preserve the running animation.
+
+## Ordinary UI controls draw on layer 0.
+const BACKGROUND_LAYER := -10
+const OVERLAY_LAYER := 10
 
 ## Visual presentation selected for an agent run.
 enum Type {
@@ -319,7 +322,7 @@ func prepare_effect() -> VisualEffect:
 	if effect == null:
 		return null
 	current_effect = effect
-	layer = effect.canvas_layer
+	layer = OVERLAY_LAYER if effect.is_overlay() else BACKGROUND_LAYER
 	add_child(effect)
 	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return current_effect

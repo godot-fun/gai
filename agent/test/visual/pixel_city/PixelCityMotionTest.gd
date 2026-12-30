@@ -165,7 +165,7 @@ static func signal_follows_the_tail_in_both_directions_test() -> void:
 	assert(lamp.signal_post)
 	var pole := signal_bay.position.x + lamp.position.x * bridge.pixel
 	for time in [1.0, 1.0 + train.HEADWAY]:
-		train.update_visual(city.view_size, bridge.pixel, time, true)
+		train.update_visual(city.size, bridge.pixel, time, true)
 		assert(train.visible)
 		assert((train.scale.x > 0) == (time < train.HEADWAY))
 		train.position.x = pole - 2.0 * train.scale.x

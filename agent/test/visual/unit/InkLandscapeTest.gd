@@ -565,7 +565,7 @@ func render_smoke_test() -> void:
 	assert(effect.boat.position.y > host.size.y * 0.7 and effect.boat.position.y < host.size.y)
 	effect.on_theme_changed()
 	assert(effect.wash.get_shader_parameter("night") == ThemeColor.is_dark_theme())
-	assert(effect.brush.get_shader_parameter("night") == ThemeColor.is_dark_theme())
+	assert(effect.wash.get_shader_parameter("paper_colour") == Colors.app_background)
 	effect.set_landscape_alpha(0.37)
 	assert(is_equal_approx(effect.self_modulate.a, 0.37))
 	assert(is_equal_approx(effect.scroll.self_modulate.a, 0.37))
@@ -587,29 +587,33 @@ func repeated_strokes_do_not_bury_a_chat_message_test() -> void:
 		var glyph := Color.WHITE if dark else Color.BLACK
 		var brush := ShaderMaterial.new()
 		brush.shader = InkLandscape.BRUSH
-		brush.set_shader_parameter("paper_colour", paper)
-		brush.set_shader_parameter("night", dark)
 		var viewport := SubViewport.new()
 		viewport.disable_3d = true
 		viewport.size = Vector2i(480, 160)
 		viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		await attach_stage(viewport)
+		var canvas := CanvasLayer.new()
+		canvas.layer = VisualControl.BACKGROUND_LAYER
+		viewport.add_child(canvas)
 		for i in range(3):
 			var swatch := ColorRect.new()
 			swatch.size = Vector2(160, 160)
 			swatch.position.x = 160.0 * i
 			swatch.color = [paper, panel, glyph][i]
-			viewport.add_child(swatch)
+			if i == 0:
+				canvas.add_child(swatch)
+			else:
+				viewport.add_child(swatch)
 		for _layer in range(12):
 			var dab := ColorRect.new()
 			dab.size = Vector2(viewport.size)
 			dab.color = Color(0.85, 0.81, 0.66) if dark else Color(0.21, 0.14, 0.08)
 			dab.material = brush
-			viewport.add_child(dab)
+			canvas.add_child(dab)
 		await RenderingServer.frame_post_draw
 		var image := viewport.get_texture().get_image()
 		assert(absf(image.get_pixel(80, 80).g - paper.g) > 0.5)
-		assert(absf(image.get_pixel(240, 80).g - panel.g) < 0.1)
+		assert(absf(image.get_pixel(240, 80).g - panel.g) < 0.01)
 		assert(absf(image.get_pixel(400, 80).g - glyph.g) < 0.01)
 		viewport.free()
 	pass

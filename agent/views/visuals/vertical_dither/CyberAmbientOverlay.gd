@@ -97,7 +97,7 @@ const GLOW_LIGHTNESS_DARK := 0.6
 const GLOW_LIGHTNESS_LIGHT := 0.52
 const GLOW_ALPHA_DARK := 0.06
 const GLOW_ALPHA_LIGHT := 0.08
-## The settled haze sits over chat text, so it is held below the fully accumulated value.
+## Limit the opacity of the accumulated haze.
 const GLOW_MAX_ALPHA := 0.16
 
 const GRID_COLOR: Color = Color("6c6e8a")

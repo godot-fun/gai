@@ -103,21 +103,19 @@ func refresh_label() -> void:
 	tool_label.add_theme_font_size_override("font_size", pixels)
 	var width := label_font.get_string_size(tool_label.text, HORIZONTAL_ALIGNMENT_CENTER, -1, pixels).x + Margin.ma_2
 	label_in_core = width < span * 0.19 and span > ControlSize.image_md
-	var step_y := roundf(minf(1.52 * pixels, span * 0.046))
 	var height := maxf(ControlSize.md, label_font.get_height(pixels))
 	var available := clampf(size.x - Margin.ma_8, 2.0, AuroraField.MAX_EDGE)
 	tool_label.size = Vector2(minf(width, available), height).ceil()
 	var center := size * 0.5
 	if not label_in_core:
 		center.y = minf(Margin.ma_8 + height * 0.5, center.y)
-		step_y = 0.0
 	tool_label.add_theme_constant_override("outline_size", ControlSize.border_sm)
 	tool_label.add_theme_color_override("font_outline_color", Colors.app_background)
 	var color := ThemeColor.accent_theme_color()
 	if tool_result_hold_seconds > 0.0:
 		color = Colors.success if success_pulse > 0.0 else Colors.error
 	tool_label.add_theme_color_override("font_color", VisualColor.appearance_color(color).lerp(Colors.primary_text, 0.33))
-	field.draw_caption(tool_label.size, center, step_y)
+	field.draw_caption(tool_label.size, center, label_in_core)
 	pass
 
 

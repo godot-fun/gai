@@ -1,6 +1,6 @@
 extends Node2D
 
-## All ink is drawn into a transparent sheet before compositing over the chat.
+## All ink is drawn into a transparent sheet behind the chat.
 ## Only the moving compass and nib redraw each frame. The wings are retained.
 const Curves := preload("GenesisCurves.gd")
 const Silk := preload("GenesisSilk.gd")
@@ -355,7 +355,6 @@ func sync_palette() -> void:
 	ice = Color("d6fbff") if night else Color("10385a")
 	for mat in paints:
 		paint_theme(mat, night)
-	(sheet.material as ShaderMaterial).set_shader_parameter("night", night)
 	refresh_ink()
 	if sheet.visible:
 		archive.refresh(true)

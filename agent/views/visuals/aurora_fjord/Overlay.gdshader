@@ -1,7 +1,6 @@
 ﻿shader_type canvas_item;
-render_mode unshaded, blend_disabled;
+render_mode unshaded;
 
-uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear;
 uniform sampler2D scenery : repeat_disable, filter_linear;
 uniform sampler2D pines : repeat_disable, filter_linear;
 uniform sampler2D mountains : repeat_disable, filter_linear;
@@ -11,8 +10,6 @@ uniform float water_span;
 
 #include "res://agent/views/visuals/aurora_fjord/FjordCommon.gdshaderinc"
 #include "res://agent/views/visuals/aurora_fjord/Moonlight.gdshaderinc"
-
-const vec3 LUMA = vec3(0.299, 0.587, 0.114);
 
 varying vec2 moon_xy;
 varying vec2 peak_uv;
@@ -55,22 +52,6 @@ void fragment() {
 		: 1.0 + (UV.y - 1.0) * (1.0 - split) / water_span;
 	vec4 scene = textureLod(scenery,vec2(UV.x,y),0.0);
 
-	vec4 under = textureLod(screen_texture,SCREEN_UV,0.0);
-	vec3 source = under.rgb;
-	float luma = dot(source, LUMA);
-	float background = dawn ? smoothstep(0.49, 0.94, luma) : 1.0 - smoothstep(0.16, 0.58, luma);
-	// Four bilinear taps cover the pixels adjacent to a glyph, without asking
-	// the renderer to generate a mip chain of the entire application every frame.
-	vec2 step_uv = SCREEN_PIXEL_SIZE * 1.5;
-	vec3 adjacent = textureLod(screen_texture, SCREEN_UV + step_uv, 0.0).rgb
-		+ textureLod(screen_texture, SCREEN_UV - step_uv, 0.0).rgb
-		+ textureLod(screen_texture, SCREEN_UV + vec2(step_uv.x, -step_uv.y), 0.0).rgb
-		+ textureLod(screen_texture, SCREEN_UV + vec2(-step_uv.x, step_uv.y), 0.0).rgb;
-	float local = dot(adjacent * 0.25, LUMA);
-	float reading = dawn ? 1.0 - smoothstep(0.72, 0.94, local) : smoothstep(0.14, 0.32, local);
-	float strokes = smoothstep(0.03, 0.32, length(adjacent * 0.25 - source));
-	float mask = background * (1.0 - 0.67 * max(reading, strokes));
-
 	float clear_sky = 1.0;
 	// Reapply exactly the light reserved in Lake, now at display resolution.
 	if (detail > 0.0 && peak_uv.y > 0.0 && peak_uv.y < 1.0) {
@@ -92,7 +73,5 @@ void fragment() {
 		scene.rgb = mix(scene.rgb,moon_color(moon_xy,pixel)*vignette(UV),amount);
 	}
 	scene.rgb = foreground(scene.rgb,UV);
-	// The screen read already contains the destination. Apply the fade here
-	// and write once instead of asking the hardware to blend it again.
-	COLOR = vec4(mix(source, scene.rgb, COLOR.a * scene.a * mask), mix(under.a, 1.0, COLOR.a));
+	COLOR = vec4(scene.rgb, scene.a * COLOR.a);
 }

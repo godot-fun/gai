@@ -99,5 +99,5 @@ void fragment() {
 
 	float exposed_edge = clamp(text_masks.x + accent_masks.y + highlight_masks.z, 0.0, 1.0);
 	result = mix(result, accent_color.rgb, exposed_edge * active * 0.025);
-	COLOR = vec4(result, 1.0);
+	COLOR.rgb = result;
 }

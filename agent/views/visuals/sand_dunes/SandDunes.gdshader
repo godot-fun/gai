@@ -9,7 +9,6 @@ const float DRIFT_SPEED = 0.67;
 const float HOP_SPEED = 0.53;
 const vec2 ECLIPSE_CENTER = vec2(0.708, 0.214);
 
-uniform sampler2D underlay : hint_screen_texture, repeat_disable, filter_linear;
 uniform sampler2D starfall : repeat_disable, filter_linear;
 uniform sampler2D whale_map : repeat_disable, filter_linear;
 uniform float phase = 0.0;
@@ -58,30 +57,6 @@ float grains(vec2 p, float radius, float t, float shutter) {
 
 #include "res://agent/views/visuals/sand_dunes/StarTide.gdshaderinc"
 #include "res://agent/views/visuals/sand_dunes/Eclipse.gdshaderinc"
-
-// Reduce coverage on type and its immediate surroundings without mipmaps.
-float background_mask(vec2 uv, vec2 pixel) {
-	vec3 base = textureLod(underlay, uv, 0.0).rgb;
-	vec2 d = pixel * 1.28;
-	vec3 local = 0.25 * (textureLod(underlay, uv + d, 0.0).rgb + textureLod(underlay, uv - d, 0.0).rgb +
-	                     textureLod(underlay, uv + vec2(d.x, -d.y), 0.0).rgb +
-	                     textureLod(underlay, uv + vec2(-d.x, d.y), 0.0).rgb);
-	vec3 luma = vec3(0.2126, 0.7152, 0.0722);
-	float ink = dot(base, luma);
-	vec3 sides =
-	    textureLod(underlay, uv + vec2(d.x, 0.0), 0.0).rgb + textureLod(underlay, uv - vec2(d.x, 0.0), 0.0).rgb +
-	    textureLod(underlay, uv + vec2(0.0, d.y), 0.0).rgb + textureLod(underlay, uv - vec2(0.0, d.y), 0.0).rgb;
-	float near_ink = dot(0.44 * local + 0.14 * sides, luma);
-	if (light_theme) {
-		ink = 1.0 - ink;
-		near_ink = 1.0 - near_ink;
-	}
-	float stroke = smoothstep(0.16, 0.64, ink);
-	// Preserve thin strokes when the solar bead or a bright wave
-	// passes under a line of text.
-	float halo = smoothstep(0.122, 0.358, near_ink);
-	return (light_theme ? 0.81 : 1.0) * (1.0 - 0.99 * stroke) * (1.0 - 0.84 * halo);
-}
 
 uniform sampler2D lighting : repeat_disable, filter_linear;
 uniform sampler2D terrain : repeat_disable, filter_linear;
@@ -249,6 +224,6 @@ void fragment() {
 		col = mix(col, col * col * (3.0 - 2.0 * clamp(col, vec3(0.0), vec3(1.0))), 0.13);
 	}
 	col += (hash(FRAGCOORD.xy) - 0.5) * 0.03;
-	COLOR = vec4(clamp(col, vec3(0.0), vec3(1.0)), min(1.0, overlay_opacity * (1.0 + 0.22 * highlight)) * COLOR.a *
-	                                                   background_mask(SCREEN_UV, SCREEN_PIXEL_SIZE));
+	float opacity = min(1.0, overlay_opacity * (1.0 + 0.22 * highlight));
+	COLOR = vec4(clamp(col, vec3(0.0), vec3(1.0)), opacity * (light_theme ? 0.81 : 1.0) * COLOR.a);
 }

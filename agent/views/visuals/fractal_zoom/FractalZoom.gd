@@ -2,7 +2,7 @@ class_name FractalZoom
 extends VisualEffect
 
 ## Infinite Mandelbrot zoom (分形无限缩放): glowing filaments of the set dive toward famous
-## boundary points over the interface. Streamed answers speed the dive, reasoning cycles the
+## boundary points behind the interface. Streamed answers speed the dive, reasoning cycles the
 ## palette, and every tool surfaces and dives into that tool's own point. A finished tool flashes
 ## the filaments; a failed one tints them red. The end of the run zooms back out to the whole set.
 
@@ -68,6 +68,16 @@ func _ready() -> void:
 	pass
 
 
+func on_theme_changed() -> void:
+	update_theme_presentation()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	update_theme_presentation()
+	pass
+
+
 func fade_out_seconds() -> float:
 	return 0.5
 
@@ -103,7 +113,7 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 		return
 	reasoning = stream_kind == OpenAiClient.STREAM_KIND_REASONING
 	if not reasoning:
-		dive_boost = minf(dive_boost + SimulationEffect.stream_energy_for_length(chunk.length()) * DIVE_BOOST_GAIN, MAX_DIVE_BOOST)
+		dive_boost = minf(dive_boost + stream_energy_for_length(chunk.length()) * DIVE_BOOST_GAIN, MAX_DIVE_BOOST)
 	pass
 
 

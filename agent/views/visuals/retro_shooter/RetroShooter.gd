@@ -150,7 +150,7 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 	if chunk.is_empty():
 		return
 	reasoning = stream_kind == OpenAiClient.STREAM_KIND_REASONING
-	shot_charge = minf(shot_charge + SimulationEffect.stream_energy_for_length(chunk.length()) * (2.0 if reasoning else 5.0), MAX_SHOT_CHARGE)
+	shot_charge = minf(shot_charge + stream_energy_for_length(chunk.length()) * (2.0 if reasoning else 5.0), MAX_SHOT_CHARGE)
 	pass
 
 
@@ -161,7 +161,7 @@ func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
 
 
 func on_tool_execution_start(event_session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
-	var anchor := SimulationEffect.tool_anchor(tool_name)
+	var anchor := tool_anchor(tool_name)
 	var label := take_next_enemy_token(event_session_id)
 	if label.is_empty():
 		label = ToolVisualDisplay.title_name(tool_name)

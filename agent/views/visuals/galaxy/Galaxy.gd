@@ -8,17 +8,15 @@ extends VisualEffect
 ##   * text — no title, telemetry, hint, chapter cards, form labels or reticle labels;
 ##   * audio — the synthesized WebAudio score is not ported;
 ##   * letterbox — no cinemascope bars, the frame keeps its full height;
-##   * the global grade — an overlay on a live interface may add light but must not tint or
-##     darken the app, so bloom/flare/grain are additive and the lens composites back only
-##     inside the disk around the horizon.
+##   * the global grade — bloom, flare and grain add light to the theme sky.
+##     The lens only affects the disk around the horizon and the pointer.
 ##
 ## Layers, bottom to top:
 ##   1. deep space (dust gradient + far stars)            — galaxy_backdrop.gdshader  (additive)
 ##   2. the swarm (procedural forms)                      — galaxy_particle.gdshader   (additive)
 ##   3. local stars and a young open cluster               — galaxy_motes.gdshader      (additive)
-##   4. preserve detail in the underlying UI               — galaxy_reading.gdshader    (masked)
-##   5. gravitational lens + event horizon                — galaxy_lens.gdshader       (masked)
-##   6. bloom, photon ring, shockwave, flare, grain       — galaxy_light.gdshader      (additive)
+##   4. gravitational lens + event horizon                — galaxy_lens.gdshader       (masked)
+##   5. bloom, photon ring, shockwave, flare, grain       — galaxy_light.gdshader      (additive)
 ##
 ## Additive light is invisible on white chat — adding light to white leaves white — so every
 ## additive layer has an `_ink` twin that compiles **the same body** with `blend_mix` and the
@@ -33,7 +31,6 @@ const BACKDROP_SHADER: Shader = preload("res://agent/views/visuals/galaxy/galaxy
 const BACKDROP_INK_SHADER: Shader = preload("res://agent/views/visuals/galaxy/galaxy_backdrop_ink.gdshader")
 const MOTE_SHADER: Shader = preload("res://agent/views/visuals/galaxy/galaxy_motes.gdshader")
 const MOTE_INK_SHADER: Shader = preload("res://agent/views/visuals/galaxy/galaxy_motes_ink.gdshader")
-const READING_SHADER: Shader = preload("res://agent/views/visuals/galaxy/galaxy_reading.gdshader")
 const LIGHT_SHADER: Shader = preload("res://agent/views/visuals/galaxy/galaxy_light.gdshader")
 const LIGHT_INK_SHADER: Shader = preload("res://agent/views/visuals/galaxy/galaxy_light_ink.gdshader")
 const LENS_SHADER: Shader = preload("res://agent/views/visuals/galaxy/galaxy_lens.gdshader")
@@ -150,7 +147,6 @@ func build_layers() -> void:
 	backdrop_material = ShaderMaterial.new()
 	backdrop_material.shader = backdrop_shader()
 	backdrop = make_surface("Backdrop", backdrop_material)
-	RenderingServer.canvas_item_set_copy_to_backbuffer(backdrop.get_canvas_item(), true, Rect2())
 
 	particle_material = ShaderMaterial.new()
 	particle_material.shader = particle_shader()
@@ -164,11 +160,7 @@ func build_layers() -> void:
 	motes.name = "Motes"
 	add_child(motes)
 
-	var reading_material := ShaderMaterial.new()
-	reading_material.shader = READING_SHADER
-	make_surface("Readability", reading_material)
-
-	# Both screen readers see the same backbuffer. Draw the rim after the lens
+	# The first visible screen reader captures the stars. Draw the rim after the lens
 	# so the shadow cannot replace it with the original, unlit star field.
 	lens_material = ShaderMaterial.new()
 	lens_material.shader = LENS_SHADER
@@ -177,16 +169,7 @@ func build_layers() -> void:
 	light_material = ShaderMaterial.new()
 	light_material.shader = light_shader()
 	light = make_surface("Light", light_material)
-	set_lens_active(false)
-	pass
-
-
-## Recapture after restoring text so both optical passes see the stars.
-## Only the first visible pass needs to request a second screen copy.
-func set_lens_active(active: bool) -> void:
-	lens.visible = active
-	RenderingServer.canvas_item_set_copy_to_backbuffer(lens.get_canvas_item(), active, Rect2())
-	RenderingServer.canvas_item_set_copy_to_backbuffer(light.get_canvas_item(), not active, Rect2())
+	lens.hide()
 	pass
 
 
@@ -350,9 +333,7 @@ func push_uniforms() -> void:
 	lens_material.set_shader_parameter("shock_strength", universe.shock_amp)
 	lens_material.set_shader_parameter("pointer", pointer / frame)
 	lens_material.set_shader_parameter("pointer_strength", pointer_strength)
-	var active := (hole_strength > 0.001 or pointer_strength > 0.001) and fade > 0.0
-	if lens.visible != active:
-		set_lens_active(active)
+	lens.visible = (hole_strength > 0.001 or pointer_strength > 0.001) and fade > 0.0
 	pass
 
 

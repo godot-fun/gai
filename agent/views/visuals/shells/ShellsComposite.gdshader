@@ -1,18 +1,10 @@
 shader_type canvas_item;
-render_mode unshaded, blend_mix;
+render_mode unshaded, blend_premul_alpha;
 
 // Composite pass of [Shells]: the moving star field plus the upscaled gas, so it can
 // run at full window resolution while the nebula itself is rendered small.
-//
-// Dark themes add the nebula and the stars to the interface, which tints it but never paints
-// over it, and step the glow back where the screen is already lit so bright text keeps its
-// contrast. Light themes cannot be brightened, so the same nebula is blended in as ink instead
-// and the stars are left out: paper does not have a night sky.
-//
-// This pass replaces the screen, so the fade of [VisualEffect] (modulate alpha) cannot come from
-// the output alpha and is folded into the blend by hand.
-
-uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear;
+// Premultiplied light adds to the night sky. On paper, pigments occlude it.
+uniform vec3 background_color : source_color;
 uniform sampler2D nebula_tex : repeat_disable, filter_linear;
 uniform vec2 render_size = vec2(1280.0, 720.0);
 
@@ -119,7 +111,7 @@ vec4 sample_gas(vec2 uv) {
 }
 
 // Diffuse only the nebula. Two rotated crosses give bright gas a soft skirt
-// while the underlying chat and pinpoint stars stay in focus.
+// while the pinpoint stars stay in focus.
 vec3 scatter(vec2 uv, vec2 d) {
 	vec2 n = vec2(-d.y, d.x);
 	vec2 pixel = 1.0 / render_size;
@@ -147,7 +139,6 @@ vec3 disk_glare(vec2 uv) {
 void fragment() {
 	float fade = clamp(COLOR.a, 0.0, 1.0);
 	vec4 nebula = sample_gas(UV);
-	vec3 screen = texture(screen_texture, SCREEN_UV).rgb;
 	vec2 p = (UV - 0.5) * render_size / render_size.y;
 	float aspect = render_size.x / render_size.y;
 	float focal = focal_length(aspect);
@@ -172,18 +163,11 @@ void fragment() {
 	// no longer punch a hole through the gas between us and the remnant.
 	star.a *= 1.0 - pulse_window(blast_age, vec4(0.0, 0.24, 6.0, 10.0));
 	star.rgb *= 1.0 - pulse_window(blast_age, vec4(2.1, 3.27, 5.5, 9.0));
-	float luma = dot(screen, vec3(0.299, 0.587, 0.114));
-	// Leave a narrow margin around high-contrast glyphs on either theme.
-	vec2 d = SCREEN_PIXEL_SIZE * 1.5;
-	vec3 nearby = (texture(screen_texture, SCREEN_UV + d).rgb + texture(screen_texture, SCREEN_UV - d).rgb
-		+ texture(screen_texture, SCREEN_UV + vec2(d.x, -d.y)).rgb + texture(screen_texture, SCREEN_UV - vec2(d.x, -d.y)).rgb) * 0.25;
-	float edge = length(nearby - screen);
-	fade *= 1.0 - 0.89 * smoothstep(0.025, 0.21, edge);
 	if (light_mode > 0.5) {
 		// Reserve the paper beneath the star, like a highlight in watercolour.
 		float reserve = clamp(star.b, 0.0, 1.0);
-		float ink = nebula.a * ink_strength * fade * smoothstep(0.36, 0.87, luma) * (1.0 - reserve);
-		vec3 wash = mix(screen, nebula.rgb, ink);
+		float ink = nebula.a * ink_strength * fade * (1.0 - reserve);
+		vec4 wash = vec4(nebula.rgb, 1.0) * ink;
 		if (horizon_path.z > 0.0) {
 			LightRay path = trace_light(sight);
 			float shadow = 1.0 - escape_fraction(path, horizon_path.y / render_size.y);
@@ -193,9 +177,9 @@ void fragment() {
 			float arc = (1.0 - shadow) * (1.0 - smoothstep(0.76, 1.0, nebula.a));
 			arc *= 1.0 - exp(-1.63 * max(sun.r, sun.b));
 			vec3 pigment = mix(vec3(0.043, 0.21, 0.61), vec3(0.67, 0.19, 0.045), smoothstep(0.0, 0.67, sun.r - sun.b));
-			wash = mix(wash, pigment, arc * fade * horizon_path.z * smoothstep(0.36, 0.87, luma));
+			wash = mix(wash, vec4(pigment, 1.0), arc * fade * horizon_path.z);
 			float density = shadow * (1.0 - nebula.a) * horizon_path.z;
-			wash = mix(wash, vec3(0.034, 0.052, 0.11), 0.86 * density * fade * smoothstep(0.36, 0.87, luma));
+			wash = mix(wash, vec4(0.034, 0.052, 0.11, 1.0), 0.86 * density * fade);
 		}
 		// Warm and cool ink let the eye follow each member of the pair
 		// even as they cross, leaving the shared flash white.
@@ -203,11 +187,11 @@ void fragment() {
 		vec2 channels = mix(star.br, star.rb, warm);
 		float magnet = max(star.a, channels.x - 0.35 * channels.y) * (1.0 - 0.72 * channels.y) * fade * beacon;
 		vec3 dye = mix(vec3(0.048, 0.24, 0.56), vec3(0.74, 0.097, 0.041), warm);
-		wash = mix(wash, dye, 0.72 * magnet * smoothstep(0.36, 0.87, luma));
+		wash = mix(wash, vec4(dye, 1.0), 0.72 * magnet);
 		vec3 pigment = mix(vec3(0.66, 0.075, 0.026), vec3(1.0, 0.79, 0.38), clamp(star.g, 0.0, 1.0));
 		float warmth = pulse_window(stellar_cycle, vec4(0.095, 0.18, 0.66, 0.705));
-		float paint = max(star.a, min(0.72, star.r)) * warmth * fade * smoothstep(0.36, 0.87, luma);
-		COLOR = vec4(mix(wash, pigment, paint * 0.72), 1.0);
+		float paint = max(star.a, min(0.72, star.r)) * warmth * fade;
+		COLOR = mix(wash, vec4(pigment, 1.0), paint * 0.72);
 	} else {
 		// The core only shines through the near bank. Background stars also
 		// pass through the luminous shells behind it.
@@ -219,9 +203,6 @@ void fragment() {
 		}
 		if (horizon_path.z > 0.0) {
 			stars = mix(stars, bent_starlight(sight, focal) * clear_sky * (1.0 - nebula.a), horizon_path.z);
-			// Darken only the unlit background beneath the shadow. Keep
-			// the chat, text and icons at their original positions.
-			screen *= 1.0 - 0.96 * nebula.a * horizon_path.z * fade * (1.0 - smoothstep(0.105, 0.23, luma));
 		}
 		stars *= 1.0 - 0.93 * pulse_window(blast_age, vec4(-0.09, 0.12, 5.71, 8.01));
 		stars = stars * (1.0 - star.a) + star.rgb * (1.0 - 0.71 * (1.0 - beacon) * nebula.a);
@@ -241,8 +222,7 @@ void fragment() {
 		// Near the photosphere the gas target also carries depth-tested
 		// foreground sparks. The gas pass has already masked the far side.
 		nebula.rgb *= 1.0 - star.a * (1.0 - near_surface());
-		// Limit the area-light contribution of a close photosphere on chat.
-		float lit = smoothstep(0.12, 0.69, luma);
+		float shadow = 0.96 * nebula.a * horizon_path.z * fade;
 		stars *= 1.0 - 0.12 * star.a * (1.0 - beacon);
 		// When the collision floods the gas with light, reserve headroom
 		// for the hot core. Keep the two cooler edges spectrally distinct.
@@ -250,9 +230,9 @@ void fragment() {
 		nebula.rgb *= 1.0 - 0.63 * burst * star.rgb;
 		vec3 source = nebula.rgb + stars;
 		vec3 over = max(source - 0.59, vec3(0.0));
-		vec3 shoulder = max(0.426 - screen, vec3(0.14));
+		vec3 shoulder = max(0.426 - background_color * (1.0 - shadow), vec3(0.14));
 		vec3 mapped = min(source, vec3(0.59)) + shoulder * (1.0 - exp(-over / shoulder));
-		vec3 emission = mix(source, mapped, 0.86 * burst) * (glow_gain * fade * (1.0 - lit));
-		COLOR = vec4(screen + emission, 1.0);
+		vec3 emission = mix(source, mapped, 0.86 * burst) * (glow_gain * fade);
+		COLOR = vec4(emission, shadow);
 	}
 }

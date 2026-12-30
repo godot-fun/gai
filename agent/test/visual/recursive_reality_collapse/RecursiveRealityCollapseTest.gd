@@ -8,12 +8,6 @@ static func visual_type_is_registered_test() -> void:
 	pass
 
 
-static func energy_combines_without_exceeding_one_test() -> void:
-	assert(is_equal_approx(RecursiveRealityCollapse.combine_energy(0.5, 0.5), 0.75))
-	assert(is_equal_approx(RecursiveRealityCollapse.combine_energy(1.0, 0.8), 1.0))
-	pass
-
-
 static func text_echo_waits_for_phrase_or_length_test() -> void:
 	assert(not RecursiveRealityCollapse.should_emit_echo("short", 0.0))
 	assert(RecursiveRealityCollapse.should_emit_echo("A complete phrase.", 0.0))
