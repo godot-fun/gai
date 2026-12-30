@@ -7,7 +7,7 @@ Choose 发表视频 from the creation area. Use the default edition.
 
 - Attach the prepared video. Wait for upload and preview, then check framing, sound and duration.
 - [Fill the Chinese description and spaced #话题 together](../SKILL.md#fill-the-video-description-once). Fill 短标题 separately when offered. Check topic rendering,
-  cover frame and crop. Leave location, linked articles, shops and account mentions unset unless requested.
+  cover frame and crop. Use a portrait 9:16 cover when a custom cover is set. Do not attach a landscape still. Leave location, linked articles, shops and account mentions unset unless requested.
 - Check visibility, timing, originality and AI declarations. For scheduled posts verify the displayed time.
 
 Before 发表 follow the shared begin check. Match the video in 内容管理 by account, preview,

@@ -153,10 +153,13 @@ An oversized result still blocks upload.
 Add `--cover` to either size command if needed. Only the 2K render replaces frame zero with
 the supplied still, fitted proportionally on black. These copies use
 `video-publish/<stem>.2k.cover-<hash>.mp4`. Check `first_frame_replaced`.
-Repeat `--cover` to draw one random cover from distinct candidate paths. Use the selected
-`cover.source_path` alone for subsequent calls in this run. Set `--cover-max-bytes` to the
-actual thumbnail cap (example above uses 2,000,000 bytes). This is independent of video
-`--max-bytes`. The default thumbnail cap is 1,000,000 bytes.
+Repeat `--cover` to draw one random cover from distinct candidate paths of the same
+orientation. Pass only landscape stills for Bilibili and YouTube, and only portrait stills
+for Douyin, Xiaohongshu, WeChat Channels, Kuaishou and TikTok. Mixed landscape and portrait
+candidates exit nonzero. Use the selected `cover.source_path` alone for later calls of that same
+orientation in this run. Set `--cover-max-bytes` to the actual thumbnail cap (example above
+uses 2,000,000 bytes). This is independent of video `--max-bytes`. The default thumbnail
+cap is 1,000,000 bytes.
 For the separate thumbnail control use `cover.upload_path`. A cover alone never triggers video
 conversion. Fit the cover within 2560×1440 (portrait 1440×2560) before applying the byte cap.
 Preserve aspect ratio without cropping or enlarging. Only images within both limits pass

@@ -214,6 +214,8 @@ sharing, articles, copy-only requests and local previews.
 For 图文 and long articles, look through the supplied images and the same project's cover
 folder before drafting. Use the full set of original covers, even if only one was chosen for
 video upload. Respect the user's image choices and text-only requests.
+Prefer one orientation in a single post: landscape for Zhihu and Weibo, portrait for 微头条
+when the post links a Douyin video. Keep landscape and portrait stills apart unless the user asked.
 
 - Pick a lead cover and use other distinct, relevant images beside the sections they illustrate.
   Aim for 2–3 inline images in a long article when suitable. Use fewer for short pieces or
@@ -228,19 +230,39 @@ video upload. Respect the user's image choices and text-only requests.
 
 ## Video cover selection
 
-Honor an explicitly chosen cover. Otherwise gather the distinct still covers belonging to this
-video from the supplied files or project cover folder. Exclude unrelated artwork, generated
-upload copies and gallery images. For multiple suitable covers, pass each as a separate
-`--cover` to the [preparation script](CLI.md#local-preparation) so it randomly selects one.
-Choose once per video per run. Report and reuse `cover.source_path` as the only candidate for
-compatible destinations, 2K renders and retries after login. If another aspect ratio is required,
-choose from matching variants. Do not randomize an ordered image note.
+Match the cover to the destination orientation before any random choice. Landscape videos
+still need a portrait cover on portrait platforms, and the reverse. Never reuse one still
+across both groups.
+
+| Destination | Cover |
+|---|---|
+| Bilibili, YouTube | Landscape 16:9. Prefer files named `landscape` or `16x9`. |
+| Douyin, Xiaohongshu, WeChat Channels, Kuaishou, TikTok | Portrait 9:16. Prefer files named `portrait` or `9x16`. |
+
+Classify each still by pixels after EXIF orientation. English filename tokens such as
+`landscape`, `portrait`, `16x9` and `9x16` are hints only. Skip a file when the name and
+pixels disagree. Ignore `.ass` layouts, QA crops, unrelated artwork, generated upload copies
+and gallery images. A square still matches neither slot unless the user explicitly chose it.
+
+Honor an explicitly chosen cover only on destinations whose required orientation matches it.
+For the other group, pick a matching variant from the same project. If none exists, do not
+attach the mismatched still. Use the platform frame picker when available and report the gap.
+
+Otherwise gather the distinct still covers for this video and split them into landscape and
+portrait sets. Pass only the required orientation to the [preparation script](CLI.md#local-preparation).
+Never mix landscape and portrait stills in one `--cover` list. For multiple suitable covers of that orientation,
+pass each as a separate `--cover` so the script randomly selects one.
+
+Choose once per orientation per run. Reuse the landscape `cover.source_path` on Bilibili and
+YouTube, and the portrait `cover.source_path` on the portrait platforms, including 2K renders
+and retries after login. Do not randomize an ordered image note.
 
 Always prepare a separate video thumbnail through the script, even if the original fits the
 file-size limit. It scales down to fit 2560×1440 in landscape or 1440×2560 in portrait
 without cropping or upscaling, then applies the site's cover file limit via `--cover-max-bytes`.
 When unknown the default is 1,000,000 bytes. Start from the selected original for each different
-limit. Check the preview for crop, legibility and aspect ratio. Attach `cover.upload_path` only
+limit. After attaching, check the preview for orientation, crop and legibility. If the preview
+is the wrong orientation, replace the cover before submit. Attach `cover.upload_path` only
 to the thumbnail control. Never upload it as another video or gallery item.
 Cover preparation alone uses no video size flags and leaves the video untouched. A supplied
 original cover replaces frame zero only in a newly rendered 2K copy.
@@ -256,7 +278,7 @@ original cover replaces frame zero only in a newly rendered 2K copy.
 ```
 
 4. Selection confirms only that the file was attached. Observe progress until the expected filename or preview appears and the site allows the next step. Check validation errors. If progress stalls, report the last observed state. Never attach a second copy to fix a slow transfer.
-5. Follow the guide for fields and optional cover. Verify the rendered text, media, audience, account and required choices. For articles, compare the beginning, ending, headings, links and code against the source. If the editor loses formatting or content, fix it or pause for review.
+5. Follow the guide for fields and optional cover. Verify the rendered text, media, cover orientation, audience, account and required choices. For articles, compare the beginning, ending, headings, links and code against the source. If the editor loses formatting or content, fix it or pause for review.
 6. Apply the local history begin check above. Submit once as the sole action in a separate `browser` call. Verify the result from a confirmation, management listing or matching permalink. Distinguish review, processing and publication.
 7. Persist the submission outcome with record immediately and report the history path. The session has one current page. Before navigating away from an unsaved preview or pending transfer, preserve it or pause and list remaining destinations.
 

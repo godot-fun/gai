@@ -41,7 +41,7 @@ images and paragraph breaks in preview. Never publish raw local paths.
 
 ## 发布设置 → 投稿至问题
 
-1. Set the cover and 文章话题. Separately open 投稿至问题. Use the user's specified question
+1. Set a landscape cover and 文章话题. Do not use a portrait still as the article cover. Separately open 投稿至问题. Use the user's specified question
    if provided. Otherwise choose one existing question the article directly answers from the
    suggestions. If needed, search using keywords from the title and main point.
 2. Before the shared begin check, verify the selected question title appears in place of 未选择.

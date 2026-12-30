@@ -16,8 +16,8 @@ Keep 同步发布 off. Never prepare, compress or upload a video to Toutiao.
    Select and verify the editor heading before entering each draft.
    - **发布微头条** (`--edition weitoutiao`, default): write one or two Chinese sentences about
      a specific highlight. Put the Douyin URL on its own final line and paste the complete text
-     once. Pick 2–3 distinct, relevant covers from the project's original images, strongest first.
-     Use fewer if needed. If none are suitable, keep the draft and report the missing images.
+     once. Pick 2–3 distinct, relevant portrait covers from the project's original images, strongest first.
+     Use fewer if needed. Do not mix in landscape stills unless the user asked. If none are suitable, keep the draft and report the missing images.
      Paste the images or use 图片 if needed. Verify order and avoid duplicate attachments.
    - **图文 / 文章** (`--edition article`, explicit only): enter the title separately, [reuse relevant project
      covers](../SKILL.md#article-illustrations) in the body and place the Douyin link near

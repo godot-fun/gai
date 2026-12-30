@@ -195,8 +195,19 @@ COVER_LIMIT = 1_000_000
 COVER_SIZE = (2560, 1440)
 
 
+def cover_orientation(path):
+    with Image.open(path) as image:
+        oriented = ImageOps.exif_transpose(image)
+        if oriented.width == oriented.height:
+            return "square"
+        return "landscape" if oriented.width > oriented.height else "portrait"
+
+
 def choose_cover(paths):
     candidates = list(dict.fromkeys(path.expanduser().resolve(strict=True) for path in paths))
+    orientations = {cover_orientation(path) for path in candidates}
+    if len(orientations) > 1:
+        raise ValueError("Cover candidates must share one orientation")
     return random.choice(candidates) if len(candidates) > 1 else candidates[0]
 
 
@@ -263,7 +274,7 @@ def main():
     configure_utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--video", required=True)
-    parser.add_argument("--cover", type=Path, action="append", help="Repeat to choose one random video cover")
+    parser.add_argument("--cover", type=Path, action="append", help="Repeat to choose one random video cover of the same orientation")
     parser.add_argument("--cover-max-bytes", type=int, default=COVER_LIMIT, help="Separate thumbnail byte limit")
     limits = parser.add_mutually_exclusive_group()
     limits.add_argument("--max-bytes", type=int, help="Confirmed maximum file size for this destination in bytes")

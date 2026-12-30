@@ -5,7 +5,7 @@ Attach the video and check its portrait preview and sound status.
 
 - Start the Chinese description with a concrete hook. Fill a separate short title only when offered.
 - [Fill the description and spaced #话题 together](../SKILL.md#fill-the-video-description-once).
-- Set the supplied cover or check the selected frame and profile crop. Leave location, product links and mentions unset unless requested.
+- Set a portrait 9:16 cover or check the selected frame and profile crop. Do not attach a landscape still. Leave location, product links and mentions unset unless requested.
 
 Check visibility, timing and warnings before 发布. Verify the matching item in 作品管理 and report any review status.
 

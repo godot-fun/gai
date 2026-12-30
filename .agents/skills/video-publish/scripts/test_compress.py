@@ -138,6 +138,18 @@ class UploadTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compress.prepare_cover(selected, 0)
 
+    def test_mixed_cover_orientations_rejected(self):
+        fixture = Path(__file__).resolve().parents[2] / "fixtures/video/opening.mp4"
+        with tempfile.TemporaryDirectory() as folder:
+            landscape, portrait = (Path(folder) / name for name in ("landscape-16x9.png", "portrait-9x16.png"))
+            Image.new("RGB", (160, 90), "red").save(landscape)
+            Image.new("RGB", (90, 160), "blue").save(portrait)
+            with self.assertRaises(ValueError):
+                compress.choose_cover([landscape, portrait])
+            result = subprocess.run([sys.executable, compress.__file__, "--video", fixture, "--cover", landscape, "--cover", portrait], capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(b"orientation", result.stderr)
+
     def test_cover_dimensions_before_byte_limit(self):
         with tempfile.TemporaryDirectory() as folder:
             for original, expected in [((2160, 3840), (1440, 2560)), ((3840, 1600), (2560, 1067)),

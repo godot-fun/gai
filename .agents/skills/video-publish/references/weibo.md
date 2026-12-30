@@ -11,10 +11,11 @@ attach video. A Weibo request alone does not authorize a B站 upload.
    from the title, transcript or project material and invite readers to watch the full video.
    Respect supplied wording. Put the playback link once at the end, reusing any matching link
    already in the text. Paste the complete text once.
-3. Choose 2–3 distinct, relevant covers from the same project's original images, strongest
-   first. Use fewer if needed. If none are suitable, keep the draft and report the missing
-   images unless the user wants text only. For local previews show the draft and selected
-   filenames in order without browsing, uploading or changing the clipboard.
+3. Choose 2–3 distinct, relevant landscape covers from the same project's original
+   images, strongest first. Use fewer if needed. Do not mix in portrait stills unless the user
+   asked. If none are suitable, keep the draft and report the missing images unless the user
+   wants text only. For local previews show the draft and selected filenames in order without
+   browsing, uploading or changing the clipboard.
 4. Open https://weibo.com/ and verify the account UID. If signed out,
    [end the turn for login](../SKILL.md#stop-the-entire-run-for-login). Use the home text
    composer. [Paste images](../SKILL.md#article-illustrations) in order or use 图片 if needed.

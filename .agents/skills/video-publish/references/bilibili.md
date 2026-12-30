@@ -5,7 +5,7 @@ Attach the final video and check the part list for unintended duplicates or extr
 
 - Write a searchable Chinese title naming the subject and result. Put highlights and verified chapters in 简介.
 - Select the closest supported 分区. Enter relevant Chinese keywords as separate 标签 and check the accepted chips. Keep # out of plain tag fields.
-- Use the supplied cover in 封面 and check the crop. Otherwise inspect the selected frame.
+- Use a landscape 16:9 cover in 封面 and check the crop. Otherwise inspect the selected frame. Do not attach a portrait still.
 - Confirm 自制 or 转载 from the user's material. For reposts obtain the required source and authorization information.
 
 Review the submission summary. After 投稿, locate the matching title in 稿件管理. Report review separately from a public BV link.
