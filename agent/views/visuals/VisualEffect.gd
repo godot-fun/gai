@@ -24,12 +24,6 @@ func canvas_layer() -> int:
 	return VisualLayer.OVERLAY
 
 
-func setup_layout() -> void:
-	get_canvas_layer_node().layer = canvas_layer()
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	pass
-
-
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_FULL_RECT)

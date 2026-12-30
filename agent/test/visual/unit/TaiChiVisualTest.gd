@@ -255,8 +255,9 @@ func resize_during_result_hold_keeps_same_landscape_test() -> void:
 func chat_reading_fade_preserves_playback_and_host_opacity_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
-	var view := SimulateAgent.mount_visual_control(tree.root)
-	view.size = Vector2(1280, 720)
+	var viewport := SimulateAgent.create_visual_viewport(tree.root, Vector2i(1280, 720))
+	var view := VisualControl.new()
+	viewport.add_child(view)
 	var effect := TaiChi.new()
 	view.add_child(effect)
 	effect.set_visual_visible(true, false)
@@ -284,7 +285,7 @@ func chat_reading_fade_preserves_playback_and_host_opacity_test() -> void:
 	assert(effect.genesis.layer.self_modulate.a == 1.0)
 	assert(is_equal_approx(effect.scroll_time, TaiChi.READING_FADE_SECONDS + TaiChi.READING_SECONDS + TaiChi.READING_RETURN_SECONDS))
 	assert(is_equal_approx(effect.modulate.a, 0.67))
-	view.get_canvas_layer_node().free()
+	viewport.free()
 	pass
 
 

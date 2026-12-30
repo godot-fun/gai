@@ -6,22 +6,19 @@ const FIRST := -83041
 const SECOND := -83042
 const CALL := "shared"
 
-var bridge: VisualControl
+var bridge := VisualControl.new()
+var viewport: SubViewport
 var events := AgentEvents.events
 
 
 func _ready() -> void:
-	var background := ColorRect.new()
-	background.color = Colors.app_background
-	background.size = Vector2(960, 540)
-	add_child(background)
+	viewport = SimulateAgent.create_visual_viewport(self, Vector2i(960, 540))
 	var ink := ColorRect.new()
 	ink.color = Colors.primary_text
 	ink.position = Vector2(110, 100)
 	ink.size = Vector2(20, 20)
-	add_child(ink)
-	bridge = SimulateAgent.mount_visual_control(self)
-	bridge.size = background.size
+	viewport.add_child(ink)
+	viewport.add_child(bridge)
 	var previous := AgentSetting.get_visual_type()
 	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.PIXEL_CITY)
 	var issue := await run_scenario()
@@ -72,7 +69,7 @@ func run_scenario() -> String:
 	if not city.vehicles[0].exiting or city.active_tool_count != 0 or city.completing:
 		return "session handover"
 	for bounds in [Vector2(450, 800), Vector2(2560, 1080), Vector2(3840, 2160), Vector2(960, 540)]:
-		bridge.size = bounds
+		viewport.size = Vector2i(bounds)
 		await get_tree().process_frame
 		if city.view_size != bounds or city.surface.size != bounds or city.stage.size.x > 1920:
 			return "stage bounds %s" % bounds
@@ -100,7 +97,7 @@ func run_scenario() -> String:
 ## the water samples live scenery. The desktop marker must remain unmodified.
 func inspect_render(city: PixelCity) -> String:
 	await RenderingServer.frame_post_draw
-	var frame := get_viewport().get_texture().get_image()
+	var frame := viewport.get_texture().get_image()
 	if frame.get_width() >= 130 and frame.get_height() >= 120:
 		var sample := frame.get_pixel(120, 110)
 		if absf(sample.get_luminance() - Colors.primary_text.get_luminance()) > 0.025:
@@ -167,7 +164,7 @@ func inspect_chat_layout() -> String:
 		return "input changed the framing"
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
-		var screen := get_viewport().get_texture().get_image()
+		var screen := viewport.get_texture().get_image()
 		var pixel := Vector2i(origin + composer.get_rect().get_center())
 		if screen.get_size().x > pixel.x and screen.get_size().y > pixel.y:
 			var sample := screen.get_pixelv(pixel)

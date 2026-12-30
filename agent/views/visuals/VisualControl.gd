@@ -1,5 +1,5 @@
 class_name VisualControl
-extends Control
+extends CanvasLayer
 
 ## Single global event bridge for the visual overlay. All active sessions feed one shared
 ## effect, so their animation events may interleave. The overlay begins with the first
@@ -113,7 +113,7 @@ var finishing := false
 
 
 func _ready() -> void:
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer = VisualLayer.OVERLAY
 	add_child(VisualBackground.new())
 	AgentEvents.events.agent_start.connect(on_agent_start)
 	AgentEvents.events.session_stop.connect(on_session_stop)
@@ -321,8 +321,9 @@ func prepare_effect() -> VisualEffect:
 	if effect == null:
 		return null
 	current_effect = effect
+	layer = effect.canvas_layer()
 	add_child(effect)
-	effect.setup_layout()
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return current_effect
 
 

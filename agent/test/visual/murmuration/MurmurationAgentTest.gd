@@ -16,8 +16,8 @@ func _ready() -> void:
 	stage.transparent_bg = true
 	stage.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(stage)
-	bridge = SimulateAgent.mount_visual_control(stage)
-	bridge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bridge = VisualControl.new()
+	stage.add_child(bridge)
 	var previous := AgentSetting.get_visual_type()
 	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.MURMURATION)
 	var issue := await replay()

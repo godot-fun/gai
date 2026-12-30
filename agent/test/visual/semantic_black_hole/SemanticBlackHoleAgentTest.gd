@@ -5,13 +5,14 @@ const FIRST := -78431
 const SECOND := -78432
 const EXTERNAL := "mcp__demo__search_with_a_very_long_localized_name_and_additional_parameters"
 
-var bridge: VisualControl
+var bridge := VisualControl.new()
+var viewport: SubViewport
 var events := AgentEvents.events
 
 
 func _ready() -> void:
-	bridge = SimulateAgent.mount_visual_control(self)
-	bridge.size = Vector2(960, 540)
+	viewport = SimulateAgent.create_visual_viewport(self, Vector2i(960, 540))
+	viewport.add_child(bridge)
 	var saved_type := AgentSetting.get_visual_type()
 	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.SEMANTIC_BLACK_HOLE)
 	var failure := await run_scenario()
@@ -61,7 +62,7 @@ func run_scenario() -> String:
 	if effect.focus == null or effect.focus.session != SECOND or effect.active_calls.size() != 1:
 		return "concurrent session handover"
 	for bounds: Vector2 in [Vector2(320, 240), Vector2(420, 800), Vector2(1280, 720)]:
-		bridge.size = bounds
+		viewport.size = Vector2i(bounds)
 		effect.advance_motion(0.1)
 		await get_tree().process_frame
 		if stage.size != Vector2i(bounds) or effect.size != bounds:

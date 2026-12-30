@@ -406,8 +406,9 @@ func streaming_fragments_only_drive_the_swell_test() -> void:
 func input_height_keeps_mask_and_notes_stable_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
-	var host := SimulateAgent.mount_visual_control(tree.root)
-	host.size = Vector2(1600, 960)
+	var viewport := SimulateAgent.create_visual_viewport(tree.root, Vector2i(1600, 960))
+	var host := VisualControl.new()
+	viewport.add_child(host)
 	var effect := PianoRhythm.new()
 	host.add_child(effect)
 	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -429,7 +430,7 @@ func input_height_keeps_mask_and_notes_stable_test() -> void:
 	assert(effect.floating_lines.size() == 1)
 	var line := effect.floating_lines[0]
 	assert(start.y - line.life * effect.captions.speed - line.font_size >= effect.captions.top)
-	host.get_canvas_layer_node().free()
+	viewport.free()
 	pass
 
 
@@ -437,7 +438,8 @@ func input_height_keeps_mask_and_notes_stable_test() -> void:
 func new_run_interrupts_the_coda_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
-	var host := SimulateAgent.mount_visual_control(tree.root)
+	var host := VisualControl.new()
+	tree.root.add_child(host)
 	var effect := PianoRhythm.new()
 	host.current_effect = effect
 	host.add_child(effect)
@@ -466,7 +468,7 @@ func new_run_interrupts_the_coda_test() -> void:
 	host.on_agent_start(19)
 	assert(effect.staff.visible and not effect.failed and effect.visible)
 	assert(effect.sea.visible and effect.sea.splash_cursor == 0)
-	host.get_canvas_layer_node().free()
+	host.free()
 	pass
 
 

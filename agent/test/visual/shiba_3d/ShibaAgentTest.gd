@@ -3,7 +3,8 @@ extends Node
 ## Replay the actual AgentEvents -> VisualControl bridge with transient
 ## runtimes. No sessions are saved and no model or tool is invoked.
 # Load the bridge before the effect aliases so standalone runs use the app's initialization order.
-var bridge: VisualControl
+var bridge := VisualControl.new()
+var viewport: SubViewport
 
 const Action := Shiba3D.Action
 const Kind := Shiba3D.Edge.Kind
@@ -16,8 +17,8 @@ var events := AgentEvents.events
 
 
 func _ready() -> void:
-	bridge = SimulateAgent.mount_visual_control(self)
-	bridge.size = Vector2(1024, 720)
+	viewport = SimulateAgent.create_visual_viewport(self, Vector2i(1024, 720))
+	viewport.add_child(bridge)
 	await get_tree().process_frame
 	var ok := await run_scenario()
 	AgentSessionStore.sessions.remove(FIRST)

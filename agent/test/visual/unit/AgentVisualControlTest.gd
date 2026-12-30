@@ -1,4 +1,4 @@
-﻿extends RefCounted
+extends RefCounted
 
 const AGENT := preload("res://agent/Agent.tscn")
 
@@ -34,15 +34,15 @@ func mount_agent() -> Agent:
 
 func switching_from_go_board_to_jarvis_restores_overlay_test() -> void:
 	var app := await mount_agent()
-	var visuals: VisualControl = app.get_node("VisualOverlay/VisualControl")
-	var canvas := visuals.get_canvas_layer_node()
+	var visuals: VisualControl = app.get_node("VisualControl")
+	assert(visuals.layer == VisualLayer.OVERLAY)
 	var background: ColorRect = visuals.get_node("BaseLayer/Background")
 	var previous := AgentSetting.get_visual_type()
 	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.GO_BOARD)
 	visuals.on_agent_start(-1)
 	var board := visuals.current_effect as GoBoard
 	assert(board != null and board.visible)
-	assert(background.get_canvas_layer_node().layer < canvas.layer and canvas.layer < 0)
+	assert(background.get_canvas_layer_node().layer < visuals.layer and visuals.layer < 0)
 	assert(background.color == Colors.app_background and background.size == app.size)
 	assert(background.mouse_filter == Control.MOUSE_FILTER_IGNORE)
 	assert(app.chat_area_panel.get_theme_stylebox("panel") is StyleBoxEmpty)
@@ -63,7 +63,7 @@ func switching_from_go_board_to_jarvis_restores_overlay_test() -> void:
 	assert(visuals.current_effect is JarvisControl)
 	assert(visuals.get_node("BaseLayer/Background") == background)
 	assert(background.get_canvas_layer_node().layer == VisualLayer.BASE)
-	assert(visuals.current_effect.get_canvas_layer_node() == canvas and canvas.layer > 0)
+	assert(visuals.current_effect.get_canvas_layer_node() == visuals and visuals.layer > 0)
 	assert(visuals.current_effect.get_rect() == Rect2(Vector2.ZERO, app.size))
 	app.get_viewport().free()
 	pass
@@ -73,7 +73,7 @@ func run_effect_hides_decorations_until_last_session_stops_test() -> void:
 	var app := await mount_agent()
 	var toolbar := app.agent_toolbar
 	var sidebar := app.agent_session_sidebar
-	var visuals: VisualControl = app.get_node("VisualOverlay/VisualControl")
+	var visuals: VisualControl = app.get_node("VisualControl")
 
 	var previous := AgentSetting.get_visual_type()
 	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.NONE)

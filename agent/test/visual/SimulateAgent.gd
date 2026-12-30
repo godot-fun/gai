@@ -33,14 +33,13 @@ var active_session_ids: Array[int] = []
 var tool_serial: int = 0
 
 
-## Mirror the application's dedicated canvas in standalone visual tests.
-static func mount_visual_control(parent: Node) -> VisualControl:
-	var canvas := CanvasLayer.new()
-	canvas.layer = VisualLayer.OVERLAY
-	parent.add_child(canvas)
-	var control := VisualControl.new()
-	canvas.add_child(control)
-	return control
+## Give full-window effects a resizable viewport independent of the test runner.
+static func create_visual_viewport(parent: Node, bounds: Vector2i) -> SubViewport:
+	var viewport := SubViewport.new()
+	viewport.size = bounds
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	parent.add_child(viewport)
+	return viewport
 
 
 func seed_user_prompt(session_id: int, large: bool) -> void:

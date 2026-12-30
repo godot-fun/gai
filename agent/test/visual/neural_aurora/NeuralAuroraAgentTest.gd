@@ -6,13 +6,14 @@ const FIRST := -53721
 const SECOND := -53722
 const EDGE_SECONDS := 0.00000001
 
-var bridge: VisualControl
+var bridge := VisualControl.new()
+var viewport: SubViewport
 var events := AgentEvents.events
 
 
 func _ready() -> void:
-	bridge = SimulateAgent.mount_visual_control(self)
-	bridge.size = Vector2(960, 540)
+	viewport = SimulateAgent.create_visual_viewport(self, Vector2i(960, 540))
+	viewport.add_child(bridge)
 	var previous := AgentSetting.get_visual_type()
 	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.NEURAL_AURORA)
 	var failure := await run_scenario()
@@ -53,7 +54,7 @@ func run_scenario() -> String:
 	await get_tree().process_frame
 	if effect.field.texture == null or effect.field.stage.sheets.multimesh.visible_instance_count != 4:
 		return "first comet draw"
-	bridge.size = Vector2(480, 800)
+	viewport.size = Vector2i(480, 800)
 	await get_tree().process_frame
 	if effect.field.stage.size != Vector2i(480, 800) or effect.tool_pulse <= 0.0:
 		return "portrait resize"
@@ -66,7 +67,7 @@ func run_scenario() -> String:
 	finish(FIRST)
 	if bridge.current_effect != effect or effect.playing_tool.get("session") != SECOND:
 		return "concurrent session handover"
-	if effect.label_in_core or effect.field.caption.size.x > int(bridge.size.x):
+	if effect.label_in_core or effect.field.caption.size.x > int(viewport.size.x):
 		return "caption bounds"
 	await get_tree().create_timer(NeuralAurora.MIN_TOOL_PLAY_SECONDS + 0.1).timeout
 	if effect.success_pulse <= 0.0 or effect.label_opacity <= 0.0:
@@ -125,7 +126,7 @@ func check_cycle(effect: NeuralAurora) -> String:
 		if first and Score.PREMIERES.has(form) and elapsed - score.arrival < Score.PREMIERES[form]:
 			return "premature appearance of %s" % Score.Form.find_key(form)
 		elapsed += score.hold + score.duration
-		bridge.size = Vector2(960, 540) if index % 2 == 0 else Vector2(480, 800)
+		viewport.size = Vector2i(960, 540) if index % 2 == 0 else Vector2i(480, 800)
 		effect.advance_flow(score.hold * 0.5)
 		effect.set_shader_parameters()
 		var scenery := effect.field.stage.scenery
