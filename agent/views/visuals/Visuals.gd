@@ -2,6 +2,7 @@ class_name Visuals
 
 ## Visual presentation selected for an agent run.
 enum Type {
+	# Keep NONE and RANDOM first. Random selection skips these two entries.
 	NONE,
 	RANDOM,
 	# Follow the group and effect order in VisualEffectPreview.gd's EFFECT_GROUPS.
@@ -103,12 +104,7 @@ static func create(visual_type: Type) -> VisualEffect:
 		return null
 	# Unknown saved values fall back to random. Missing mappings must still fail.
 	if visual_type == Type.RANDOM or not Type.values().has(visual_type):
-		var visual_types: Array[int] = []
-		for visual_name: String in Type:
-			var candidate: int = Type[visual_name]
-			if candidate != Type.NONE and candidate != Type.RANDOM:
-				visual_types.append(candidate)
-		visual_type = visual_types.pick_random() as Type
+		visual_type = Type.values().slice(2).pick_random() as Type
 		Log.info("Visuals: random effect:[{}]", Type.find_key(visual_type))
 	match visual_type:
 		Type.JARVIS:
