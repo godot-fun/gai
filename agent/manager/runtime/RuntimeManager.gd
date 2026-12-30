@@ -215,25 +215,18 @@ static func on_message_update(session_id: int, chunk: String, stream_kind: Strin
 # Tool execution entries
 # ---------------------------------------------------------------------------
 
-## Skip trailing thinking bubbles in place. Only the nearest complete call/result pair can continue.
+## A group ends with a call and its result, optionally followed by one thinking bubble.
 static func find_action_group_start(entries: Array[ChatEntry], tool_name: String) -> int:
-	if tool_name != BrowserTool.NAME and tool_name != ComputerTool.NAME:
+	if entries.size() < 2:
 		return -1
-	var result_idx := entries.size() - 1
-	while result_idx >= 0 and entries[result_idx].kind == ChatEntry.KIND_THINKING:
-		result_idx -= 1
-	if result_idx < 1:
+	var start := entries.size() - (3 if entries[-1].kind == ChatEntry.KIND_THINKING else 2)
+	if start < 0 or entries[start].title != tool_name:
 		return -1
-	var call_idx := result_idx - 1
-	var call := entries[call_idx]
-	var result := entries[result_idx]
-	if call.title != tool_name:
-		return -1
-	if tool_name == BrowserTool.NAME:
-		if call.kind == ChatEntry.KIND_WEB_TOOL and result.kind == ChatEntry.KIND_WEB_RESULT:
-			return call_idx
-	elif call.kind == ChatEntry.KIND_COMPUTER_TOOL and result.kind == ChatEntry.KIND_COMPUTER_RESULT:
-		return call_idx
+	match [tool_name, entries[start].kind, entries[start + 1].kind]:
+		[BrowserTool.NAME, ChatEntry.KIND_WEB_TOOL, ChatEntry.KIND_WEB_RESULT]:
+			return start
+		[ComputerTool.NAME, ChatEntry.KIND_COMPUTER_TOOL, ChatEntry.KIND_COMPUTER_RESULT]:
+			return start
 	return -1
 
 
