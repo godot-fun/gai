@@ -40,13 +40,20 @@ end images with Ctrl+V. Before 发布, verify rendered headings, lists, code ind
 images and paragraph breaks in preview. Confirm no image sits in the middle of the article.
 Never publish raw local paths.
 
-## 发布设置 → 投稿至问题
+## 发布设置 → 专栏收录 and 投稿至问题
 
-1. Set a landscape cover and 文章话题. Do not use a portrait still as the article cover. Separately open 投稿至问题. Use the user's specified question
-   if provided. Otherwise choose one existing question the article directly answers from the
-   suggestions. If needed, search using keywords from the title and main point.
-2. Before the shared begin check, verify the selected question title appears in place of 未选择.
+1. Set a landscape cover and 文章话题. Do not use a portrait still as the article cover.
+   Under 专栏收录, select 发布到专栏. Do not leave 不发布到专栏. Use the user's specified
+   column if provided. Otherwise choose the existing column that matches the article; for GAI
+   and AI articles, use 人工智能 when it is listed. Verify the radio is 发布到专栏 and the
+   chosen column name is shown. If 专栏收录 is missing, no matching column exists, or the
+   selection does not persist, keep the draft and report what is missing. Never create a new
+   column. Leave 定时发布 off unless the user asked for a schedule.
+2. Separately open 投稿至问题. Use the user's specified question if provided. Otherwise choose
+   one existing question the article directly answers from the suggestions. If needed, search
+   using keywords from the title and main point.
+3. Before the shared begin check, verify the selected question title appears in place of 未选择.
    If no relevant question is available or the selection does not persist, keep the draft and
    report what is missing. Never create a new question or post a separate answer.
-3. After authorized publication, verify the article or management entry. Report the selected
-   question title and the observed publication or review status.
+4. After authorized publication, verify the article or management entry. Report the selected
+   column, question title and the observed publication or review status.

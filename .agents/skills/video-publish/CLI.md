@@ -6,7 +6,7 @@ Invoke with natural language in GAI. The skill calls the `browser` tool with an 
 |---|---|
 | 给 demo.mp4 写 B站和 YouTube 文案，别上传 | Two localized drafts in chat, no browser actions |
 | 把 final.mp4 和 cover.png 上传到 B站，填好先别发 | Check account, attach video and cover separately, fill fields and stop |
-| 把 final.mp4 发到所有视频平台 | Default queue: B站 → 抖音 → 微信视频号 → 快手 → 小红书视频笔记 → 微头条 → 知乎文章 → V2EX → YouTube → TikTok → X → Reddit (articles and shares included) |
+| 把 final.mp4 发到所有视频平台 | Default queue: B站 → 抖音 → 微信视频号 → 快手 → 小红书视频笔记 → 微博 → 微头条 → 知乎文章 → V2EX → YouTube → TikTok → X → Facebook → Instagram → Threads → LinkedIn → Reddit. Reddit is last |
 | 只发视频，不发文章 | B站 → 抖音 → 微信视频号 → 快手 → 小红书视频笔记 → YouTube → TikTok |
 | 视频投稿到 YouTube 和 B站，X 和微博发引流文案 | B站 → 微博 → YouTube → X when links are available |
 | 分享到 LinkedIn、微博、Threads 和知乎 | 微博 → 知乎 → Threads → LinkedIn using existing video links |
@@ -32,9 +32,9 @@ Invoke with natural language in GAI. The skill calls the `browser` tool with an 
 | 这篇文章里已经有 B站视频卡片了，发到知乎 | Verify the existing card without appending a duplicate link |
 | B站视频还在审核，等链接可用再发知乎 | Keep the draft in chat and report the pending review. Do not submit or repeat the upload |
 | 把这篇文章发到知乎，不要附视频链接 | Omit the video link |
-| 把这篇文章发到知乎 | Choose a relevant existing question under 投稿至问题 and verify its title separately from 文章话题 before submission |
+| 把这篇文章发到知乎 | Select 发布到专栏 and a matching existing column, then choose a relevant existing question under 投稿至问题. Verify the column and question title separately from 文章话题 before submission |
 | B站还在审核，先发 Reddit | Use the accessible YouTube link for Reddit independently of Bilibili review |
-| 把这篇文章发到所有文章平台 | 微头条 → 知乎 → V2EX → X → Reddit. No video preparation |
+| 把这篇文章发到所有文章平台 | 微头条 → 知乎 → V2EX → X → Reddit. Reddit is last. No video preparation |
 | 把 final.mp4 发到 V2EX | Publish a Chinese Markdown topic on 分享创造 with the matching Bilibili link when available. No video upload |
 | 先给我看 V2EX 帖子草稿 | Return a separate title, 分享创造 node and Chinese Markdown body in chat. No browser actions |
 | 把 x.md 原文发到 X | Text only. Check length before posting |
@@ -48,6 +48,9 @@ Invoke with natural language in GAI. The skill calls the `browser` tool with an 
 | 把 final.mp4 发到今日头条 | Publish only 微头条 with a Chinese teaser, 2–3 existing covers and the Douyin link. No video upload |
 | 先发抖音，再只发头条图文 | Verify the published Douyin viewer link, then include it once in the illustrated article |
 | 抖音还在审核，先准备头条图文和微头条 | Keep both drafts in chat. Do not substitute a Bilibili link or submit without the Douyin link |
+| 发完了，统一评论一下 | After publishing is finished, open each published item and leave a new platform-native comment. Do not reuse the same text. Reddit comments last |
+| 给刚发的内容评论，先给我看 | Return distinct per-platform comment drafts in chat. Do not post |
+| 把 final.mp4 发到所有平台并评论 | Finish the full publish queue first, including Reddit last, then do one comment pass with different comments per platform |
 
 ## Publication history
 

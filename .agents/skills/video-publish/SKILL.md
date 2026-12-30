@@ -14,6 +14,7 @@ description: >-
   Share an existing YouTube link with short promotional copy (引流文案) on Twitter/X, Threads (脆), LinkedIn (领英),
   Instagram (IG, Ins, Instagram Reels) and Facebook (FB, 脸书, Facebook Reels) without uploading media.
   Prepare 小红书视频笔记 and 小红书图文笔记 (Xiaohongshu, XHS, REDnote).
+  After publishing, leave platform-native comments in one final pass when asked: 评论、统一评论.
 ---
 
 # Publish videos, articles and posts
@@ -22,7 +23,7 @@ Resolve the requested destinations and read only their linked guides relative to
 A general publish request such as “把视频发一下”, “发到所有平台” or “所有视频平台” means the
 whole default queue in order: domestic videos, domestic articles and posts, overseas videos,
 then overseas articles and posts.
-“All article platforms” selects 微头条, Zhihu, V2EX, X and Reddit. Only an explicit request for 头条图文 or 头条文章 includes the long article. Toutiao is never a video destination.
+“All article platforms” selects 微头条, Zhihu, V2EX, X and Reddit, with Reddit last. Only an explicit request for 头条图文 or 头条文章 includes the long article. Toutiao is never a video destination.
 Weibo, Instagram, Facebook, Threads and LinkedIn are separate sharing destinations outside both groups,
 included in the default queue after their video phase.
 Narrow the queue only when the user names specific platforms, excludes a group (for example “只发视频”
@@ -36,7 +37,9 @@ This is the queue for a general publish request: finish every domestic video bef
 articles, and every overseas video before overseas articles. Build one queue for the entire
 request, even when the user only asks to publish the video. Keep only explicitly excluded
 destinations or formats. Process the rows in order, left to right, skipping empty phases.
-Follow an explicit user ordering if given.
+Follow an explicit user ordering if given. Reddit is always last in a multi-destination run:
+finish every other requested destination first, then publish Reddit. Post Reddit earlier only
+when the user explicitly asks for that order, or when Reddit is the only destination.
 
 | Phase | Order within phase |
 |---|---|
@@ -51,6 +54,43 @@ After overseas videos, check the YouTube link for related overseas posts.
 If review or processing blocks a share, keep its draft, report it as pending and continue
 with the next independent task in order. On login interruption stop the entire run. Resume
 at the interrupted task, then follow the same order for outstanding work.
+Do not comment during this publish queue. Comments are a separate final pass after publishing;
+see [Comments](#comments).
+
+## Comments
+
+Publishing and commenting stay separate. Finish every requested publish destination first,
+including Reddit last. Do not open a comment box in the middle of the publish queue.
+
+When the user asks to comment, or asks to 统一评论 after publishing, do one comment pass
+after that publish run. A general publish request alone does not authorize comments.
+Use the published permalinks from this run or the local history. Comment only on items the
+audience can open and that show a comment box. Skip surfaces without comments, such as an
+Instagram Story. If a post is still in review or processing, skip it and report it.
+
+- Write a new comment for each platform. Never reuse the same sentence, translation or
+  template across destinations.
+- Match the platform language, length and tone. Domestic sites get Chinese. Overseas sites
+  get English unless the user asked otherwise.
+- Sound like the author leaving a real note: one concrete detail from that post, a short
+  reaction, or a specific question. Do not paste the title, description, hashtags or a
+  marketing slogan. Avoid emoji walls and identical openings.
+- Check existing comments from the same account first. Do not post a duplicate.
+- Follow the same destination order as publishing. Leave Reddit comments last.
+
+| Destination | Comment |
+|---|---|
+| B站 | 中文，补一个看点或问一句，别复读简介 |
+| 抖音、快手、微信视频号、小红书 | 短口语，一句具体感受或细节 |
+| 微博、微头条 | 作者补一句，短，不像广告 |
+| 知乎 | 稍完整，补充背景或抛一个具体问题 |
+| V2EX | 开发者口吻，补实现细节或已知限制 |
+| YouTube、TikTok | English, one concrete note or question |
+| X、Threads | Conversational reply, short |
+| Facebook、LinkedIn | Slightly fuller, still like a person |
+| Reddit | Discussion tone; add context or ask one specific question; follow the subreddit rules |
+
+For a local preview, return the per-platform comment drafts only. Do not open comment boxes.
 
 ## Video platforms
 
@@ -69,11 +109,11 @@ at the interrupted task, then follow the same order for outstanding work.
 | ID | Guide | Output |
 |---|---|---|
 | toutiao | [今日头条](references/toutiao.md) | 微头条 with a short Chinese teaser, 2–3 existing covers and one Douyin link. 图文 by explicit request only |
-| zhihu | [知乎](references/zhihu.md) | Chinese Markdown article with 投稿至问题 selected and the matching Bilibili link when available |
-| reddit | [Reddit](references/reddit.md) | English Markdown text post with a YouTube link when community rules permit |
+| zhihu | [知乎](references/zhihu.md) | Chinese Markdown article with 发布到专栏 and 投稿至问题 selected, and the matching Bilibili link when available |
 | x | [Twitter / X](references/x.md) | Standalone English text post |
 | weibo | [微博](references/weibo.md) | Short Chinese teaser, 2–3 existing covers as images and one Bilibili playback link. No video upload |
 | v2ex | [V2EX](references/v2ex.md) | Chinese Markdown topic on 分享创造 by default, with the matching Bilibili link when available. No video upload |
+| reddit | [Reddit](references/reddit.md) | English Markdown text post with a YouTube link when community rules permit. Publish last in a multi-destination run |
 
 ## Share existing YouTube links
 
@@ -152,7 +192,7 @@ content and use it as --source for all related shares. Verify the ID before reus
 Follow the [default publishing order](#default-publishing-order). When requested, upload to
 Bilibili first in the domestic phase and YouTube first in the overseas phase.
 For the same video, link Weibo, Zhihu and V2EX to Bilibili. For [今日头条](references/toutiao.md) include the matching Douyin playback link once per requested post. Never upload video to Toutiao or V2EX.
-Link Reddit, X, Threads, LinkedIn, Instagram and Facebook to YouTube. Use the matching viewer
+Link X, Threads, LinkedIn, Instagram, Facebook and Reddit to YouTube. Use the matching viewer
 URL supplied by the user, read from a published local record or verified from the upload.
 Check audience access and include it once. For copy-only work use saved links without browsing
 and flag unverified availability. Never infer the article's own permalink from the linked video.
@@ -294,6 +334,7 @@ original cover replaces frame zero only in a newly rendered 2K copy.
 ## Report
 
 Return each destination, observed status, real link or ID when available, and any needed action.
+If a comment pass ran, also report each comment, or why it was skipped.
 Use published, submitted (review), processing, scheduled, draft (confirmed saved), ready (unsubmitted), login_required, action_required, failed, unknown or skipped. Never infer publication from a successful click.
 
 See [usage examples](CLI.md).

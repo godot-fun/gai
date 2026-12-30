@@ -2,6 +2,7 @@
 
 Write and preview Reddit text posts in English Markdown by default. Keep the title separate
 from the body. Use headings, lists, code blocks and descriptive links where helpful.
+In a multi-destination run, publish Reddit last, after every other requested destination.
 
 Keep the discussion self-contained. When community rules permit, include the matching YouTube watch link once in the text body near the relevant example. Keep the Text post type. If links are prohibited, omit the optional link and report the omission. If the user requires the link, pause that post instead.
 
