@@ -2,6 +2,7 @@ class_name OpenAiClient
 extends RefCounted
 
 const REQUEST_TIMEOUT_MILLIS := 5 * TimeUtils.MILLIS_PER_MINUTE
+static var version_path_pattern := RegEx.create_from_string("/v[0-9]+$")
 
 var api_key: String
 var base_url: String
@@ -15,10 +16,23 @@ var cancel_scope: CancelScope = CancelScope.new()
 
 func _init(p_api_key: String, p_base_url: String, p_model: String, p_proxy_address: String = StringUtils.EMPTY) -> void:
 	api_key = p_api_key
-	base_url = p_base_url
+	base_url = normalize_chat_url(p_base_url)
 	model = p_model
 	proxy_address = p_proxy_address
 	pass
+
+
+## Expand bare hosts and versioned bases only. Custom endpoints may already route chat requests.
+static func normalize_chat_url(url: String) -> String:
+	var value := url.strip_edges()
+	if not HttpUtils.is_valid_http_url(value) or value.contains("?") or value.contains("#"):
+		return value
+	if HttpUtils.get_host_from_url(value).is_empty():
+		return value
+	var path := HttpUtils.get_path_from_url(value).rstrip("/")
+	if path.is_empty() or version_path_pattern.search(path) != null:
+		return value.rstrip("/") + "/chat/completions"
+	return value
 
 
 func build_headers(stream: bool = false) -> PackedStringArray:

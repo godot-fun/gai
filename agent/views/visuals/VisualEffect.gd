@@ -29,7 +29,6 @@ var fade_tween: Tween
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	set_anchors_preset(Control.PRESET_FULL_RECT)
 	visible = false
 	AgentEvents.events.theme_changed.connect(on_theme_changed)
 	AgentEvents.events.theme_color_changed.connect(on_theme_color_changed)

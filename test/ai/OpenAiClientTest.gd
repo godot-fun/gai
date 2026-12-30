@@ -1,6 +1,27 @@
 var client := OpenAiClient.new("test-key", "https://api.example.com/v1/chat/completions", "test-model")
 
 
+func normalize_chat_url_test() -> void:
+	for base: String in [
+		"https://api.deepseek.com",
+		"http://localhost:1234",
+		"http://[::1]:8080/v1",
+		"http://127.0.0.1:11434/v1",
+		"https://example.com/api/v12",
+		"https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1",
+	]:
+		var endpoint := base + "/chat/completions"
+		assert(OpenAiClient.new("test-key", base, "test-model").base_url == endpoint)
+		assert(OpenAiClient.normalize_chat_url(" " + base + "/ ") == endpoint)
+		assert(OpenAiClient.normalize_chat_url(endpoint) == endpoint)
+	for path: String in ["/custom/proxy/", "/v1/responses", "/v", "/v-1", "/v1beta", "/v1?key=test", "/v1#section"]:
+		var url := "https://example.com" + path
+		assert(OpenAiClient.normalize_chat_url(url) == url)
+	for url in ["", "https://", "https:///v1", "example.com/v1", "ftp://example.com/v1", "https://example.com:bad/v1", "http://localhost:65536"]:
+		assert(OpenAiClient.normalize_chat_url(url) == url)
+	pass
+
+
 func proxy_address_is_client_configuration_test() -> void:
 	var proxy_client := OpenAiClient.new("test-key", "https://api.example.com/v1/chat/completions", "test-model", "127.0.0.1:7890")
 	assert(proxy_client.proxy_address == "127.0.0.1:7890")
@@ -383,4 +404,16 @@ func open_ai_request_to_json_tool_calls_reasoning_test() -> void:
 
 func extract_finish_error_length_test() -> void:
 	assert(client.extract_finish_error("length") == "response truncated by the output token limit")
+	pass
+
+## Set QWEN_LIVE_TEST_KEY to opt into a billable request to the Beijing endpoint.
+func qwen_live_chat_test() -> void:
+	var key := OS.get_environment("QWEN_LIVE_TEST_KEY").strip_edges()
+	if key.is_empty():
+		return
+	var url := "https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1"
+	var qwen := OpenAiClient.new(key, url, "qwen3.8-omni-flash")
+	var reply := await qwen.async_chat_text("Reply with only the word OK.")
+	assert(reply.strip_edges() == "OK", "Expected OK from Qwen")
+	print("Qwen live reply: ", reply)
 	pass
