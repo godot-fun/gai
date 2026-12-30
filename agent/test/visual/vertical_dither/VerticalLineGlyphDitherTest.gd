@@ -5,13 +5,13 @@ extends RefCounted
 
 
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.VERTICAL_LINE_GLYPH_DITHER)
+	var effect := Visuals.create(Visuals.Type.VERTICAL_LINE_GLYPH_DITHER)
 	assert(effect is VerticalLineGlyphDither)
 	effect.free()
 	pass
 
 
-## The toolbar popup looks these keys up from the [VisualControl.Type] name, so a missing one shows
+## The toolbar popup looks these keys up from the [Visuals.Type] name, so a missing one shows
 ## the raw key instead of the effect's name.
 static func translations_exist_test() -> void:
 	for locale_path: String in ["res://agent/i18n/locale/en.json", "res://agent/i18n/locale/zh.json"]:

@@ -11,7 +11,7 @@ const Trip := Navigation.Trip
 const Mind := Shiba3D.Mind
 
 
-## Match VisualControl's order. A direct, unanimated preview keeps its
+## Match VisualLayer's order. A direct, unanimated preview keeps its
 ## normal greeting and does not spend a visit or enter from offscreen.
 static func enter(visit: int, right: bool, visit_seed: int = 0) -> Shiba3D:
 	Fixtures.reset_history()

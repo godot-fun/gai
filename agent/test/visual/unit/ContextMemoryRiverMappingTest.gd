@@ -2,7 +2,7 @@ extends RefCounted
 
 
 static func visual_type_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.CONTEXT_MEMORY_RIVER)
+	var effect := Visuals.create(Visuals.Type.CONTEXT_MEMORY_RIVER)
 	assert(effect is ContextMemoryRiver)
 	effect.free()
 	pass

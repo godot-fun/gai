@@ -231,7 +231,7 @@ func step_ember_snap(delta: float) -> void:
 	pass
 
 
-## The ambient drift lives for as long as a run does: [VisualControl] keeps this effect on
+## The ambient drift lives for as long as a run does: [VisualLayer] keeps this effect on
 ## screen while any run lasts and fades it out only once the last one settles, so visibility is
 ## the authoritative signal — concurrent sessions would otherwise end the drift early.
 func is_active() -> bool:

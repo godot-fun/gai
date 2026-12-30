@@ -102,7 +102,7 @@ func _init() -> void:
 
 func _ready() -> void:
 	super._ready()
-	in_app = get_parent() is VisualControl
+	in_app = get_parent() is VisualLayer
 	captions.modulate.a = 0.62 if in_app else 1.0
 	ensure_layout()
 	pass

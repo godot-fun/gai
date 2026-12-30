@@ -7,7 +7,7 @@ const Gesture := Idle.Gesture
 
 
 static func shiba_stage_test() -> void:
-	var dog := VisualControl.create_effect(VisualControl.Type.SHIBA_3D) as Shiba3D
+	var dog := Visuals.create(Visuals.Type.SHIBA_3D) as Shiba3D
 	assert(dog != null)
 	(Engine.get_main_loop() as SceneTree).root.add_child(dog)
 	dog.set_anchors_preset(Control.PRESET_TOP_LEFT)

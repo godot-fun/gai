@@ -32,7 +32,7 @@ const CHAPTERS := {
 	Act.LANTERN: [Act.BROCADE],
 	Act.LIBRARY: [Act.BINDING, Act.DANCE, Act.DROPS, Act.BROCADE, Act.LANTERN],
 }
-# VisualControl creates a new overlay for each run. Keep only the last few
+# VisualLayer creates a new overlay for each run. Keep only the last few
 # opening act numbers across overlays, never session IDs or task records.
 static var recent_openings: Array[int] = []
 var reel := Reel.new()

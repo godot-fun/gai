@@ -167,7 +167,7 @@ void fragment() {
 		paint += soft * 0.10 * (1.0 - paint.a);
 	}
 	// This is the last pass in the viewport. Unpremultiply for the ordinary
-	// CanvasItem fade inherited from VisualControl.
+	// CanvasItem fade inherited from VisualLayer.
 	float alpha = clamp(paint.a, 0.0, 1.0);
 	vec3 rgb = paint.rgb / max(alpha, 0.001);
 	vec2 margin = min(UV, 1.0 - UV);

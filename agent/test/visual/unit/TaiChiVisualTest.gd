@@ -256,7 +256,7 @@ func chat_reading_fade_preserves_playback_and_host_opacity_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	var viewport := SimulateAgent.create_visual_viewport(tree.root, Vector2i(1280, 720))
-	var view := VisualControl.new()
+	var view := VisualLayer.new()
 	viewport.add_child(view)
 	var effect := TaiChi.new()
 	view.add_child(effect)

@@ -1,5 +1,5 @@
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.PERLIN_LANDSCAPE)
+	var effect := Visuals.create(Visuals.Type.PERLIN_LANDSCAPE)
 	assert(effect is PerlinLandscape)
 	effect.free()
 	pass

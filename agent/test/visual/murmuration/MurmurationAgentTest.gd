@@ -6,7 +6,7 @@ const FIRST := -47231
 const SECOND := -47232
 
 var stage := SubViewport.new()
-var bridge: VisualControl
+var bridge: VisualLayer
 var events := AgentEvents.events
 
 
@@ -16,10 +16,10 @@ func _ready() -> void:
 	stage.transparent_bg = true
 	stage.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(stage)
-	bridge = VisualControl.new()
+	bridge = VisualLayer.new()
 	stage.add_child(bridge)
 	var previous := AgentSetting.get_visual_type()
-	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.MURMURATION)
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, Visuals.Type.MURMURATION)
 	var issue := await replay()
 	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, previous)
 	RuntimeManager.remove_runtime(FIRST)

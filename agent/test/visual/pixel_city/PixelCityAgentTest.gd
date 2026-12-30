@@ -1,12 +1,12 @@
 extends Node
 
-## Exercise the actual VisualControl event bridge without opening a saved chat.
+## Exercise the actual VisualLayer event bridge without opening a saved chat.
 ## A graphical run also checks the two separate color buffers by readback.
 const FIRST := -83041
 const SECOND := -83042
 const CALL := "shared"
 
-var bridge := VisualControl.new()
+var bridge := VisualLayer.new()
 var viewport: SubViewport
 var events := AgentEvents.events
 
@@ -15,7 +15,7 @@ func _ready() -> void:
 	viewport = SimulateAgent.create_visual_viewport(self, Vector2i(960, 540))
 	viewport.add_child(bridge)
 	var previous := AgentSetting.get_visual_type()
-	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.PIXEL_CITY)
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, Visuals.Type.PIXEL_CITY)
 	var issue := await run_scenario()
 	if issue.is_empty():
 		issue = await inspect_chat_layout()

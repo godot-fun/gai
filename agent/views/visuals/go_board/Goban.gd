@@ -173,7 +173,7 @@ func resize_stage(width: float) -> void:
 
 
 ## Reuse render targets during live resizing. Drop the large MSAA buffers
-## when the chat has finished and VisualControl keeps its last effect hidden.
+## when the chat has finished and VisualLayer keeps its last effect hidden.
 func sync_resolution() -> void:
 	var resolution := clampi(ceili(size.x * 1.60 / 128.0) * 128, 256, 4096)
 	stage.size = Vector2i.ONE * (resolution if is_visible_in_tree() else 2)

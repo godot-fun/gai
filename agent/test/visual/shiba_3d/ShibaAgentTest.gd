@@ -1,9 +1,9 @@
 extends Node
 
-## Replay the actual AgentEvents -> VisualControl bridge with transient
+## Replay the actual AgentEvents -> VisualLayer bridge with transient
 ## runtimes. No sessions are saved and no model or tool is invoked.
 # Load the bridge before the effect aliases so standalone runs use the app's initialization order.
-var bridge := VisualControl.new()
+var bridge := VisualLayer.new()
 var viewport: SubViewport
 
 const Action := Shiba3D.Action
@@ -36,7 +36,7 @@ func start_session(id: int) -> void:
 	RuntimeManager.get_or_create_runtime(id)
 	# Limit the preferred visual to this synchronous dispatch, without saving.
 	var previous := AgentSetting.get_visual_type()
-	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.SHIBA_3D)
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, Visuals.Type.SHIBA_3D)
 	events.agent_start.emit(id)
 	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, previous)
 	events.turn_start.emit(id)
@@ -51,7 +51,7 @@ func stop_session(id: int, message: String) -> void:
 
 func check_action(next: Action) -> bool:
 	if dog == null or not dog.visible or not dog.is_processing() or dog.motion.action != next:
-		Log.error("Shiba did not show {} through VisualControl", Action.keys()[next])
+		Log.error("Shiba did not show {} through VisualLayer", Action.keys()[next])
 		return false
 	return true
 

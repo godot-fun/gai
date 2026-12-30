@@ -11,7 +11,7 @@ const BLOSSOM := Vector4(0.0, 0.0, 0.0, 1.0)
 
 
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.SERVAL_LIFE_COAT)
+	var effect := Visuals.create(Visuals.Type.SERVAL_LIFE_COAT)
 	assert(effect is ServalLifeCoat)
 	effect.free()
 	pass

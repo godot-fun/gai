@@ -1,5 +1,5 @@
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.CHROMA_FLUID_FIELD)
+	var effect := Visuals.create(Visuals.Type.CHROMA_FLUID_FIELD)
 	assert(effect != null)
 	assert(effect.get_script() == ChromaFluidField)
 	effect.free()

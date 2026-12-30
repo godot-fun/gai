@@ -1,5 +1,5 @@
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.HEAT_MIRAGE)
+	var effect := Visuals.create(Visuals.Type.HEAT_MIRAGE)
 	assert(effect != null)
 	assert(effect.get_script() == HeatMirage)
 	effect.free()

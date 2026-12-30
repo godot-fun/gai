@@ -1,11 +1,11 @@
 extends Node
 
-## Replay concurrent sessions through VisualControl, without opening a chat or running tools.
+## Replay concurrent sessions through VisualLayer, without opening a chat or running tools.
 const FIRST := -78431
 const SECOND := -78432
 const EXTERNAL := "mcp__demo__search_with_a_very_long_localized_name_and_additional_parameters"
 
-var bridge := VisualControl.new()
+var bridge := VisualLayer.new()
 var viewport: SubViewport
 var events := AgentEvents.events
 
@@ -14,7 +14,7 @@ func _ready() -> void:
 	viewport = SimulateAgent.create_visual_viewport(self, Vector2i(960, 540))
 	viewport.add_child(bridge)
 	var saved_type := AgentSetting.get_visual_type()
-	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.SEMANTIC_BLACK_HOLE)
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, Visuals.Type.SEMANTIC_BLACK_HOLE)
 	var failure := await run_scenario()
 	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, saved_type)
 	RuntimeManager.remove_runtime(FIRST)

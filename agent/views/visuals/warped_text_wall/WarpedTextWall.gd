@@ -145,7 +145,7 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 
 
 ## A short reply can arrive and finish in the same frame. Let the opening
-## reveal and the first answer reach the screen before VisualControl fades it.
+## reveal and the first answer reach the screen before VisualLayer fades it.
 func on_agent_end(_session_id: int, error_message: String) -> void:
 	if not error_message.is_empty() or not is_inside_tree():
 		return

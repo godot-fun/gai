@@ -1,5 +1,5 @@
 func visual_type_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.INK_LANDSCAPE)
+	var effect := Visuals.create(Visuals.Type.INK_LANDSCAPE)
 	assert(effect is InkLandscape)
 	effect.free()
 	pass
@@ -592,7 +592,7 @@ func repeated_strokes_overlay_chat_and_reveal_it_when_hidden_test() -> void:
 		viewport.size = Vector2i(480, 160)
 		viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		await attach_stage(viewport)
-		var canvas := VisualControl.new()
+		var canvas := VisualLayer.new()
 		viewport.add_child(canvas)
 		for i in range(3):
 			var swatch := ColorRect.new()

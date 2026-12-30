@@ -1,5 +1,5 @@
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.CHROME_BLOB)
+	var effect := Visuals.create(Visuals.Type.CHROME_BLOB)
 	assert(effect is ChromeBlob)
 	effect.free()
 	pass

@@ -2,7 +2,7 @@ extends RefCounted
 
 
 static func visual_type_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.QUANTUM_CIRCUIT)
+	var effect := Visuals.create(Visuals.Type.QUANTUM_CIRCUIT)
 	assert(effect != null)
 	effect.free()
 	pass

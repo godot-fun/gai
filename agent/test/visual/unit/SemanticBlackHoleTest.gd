@@ -2,7 +2,7 @@ extends RefCounted
 
 
 static func semantic_black_hole_factory_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.SEMANTIC_BLACK_HOLE)
+	var effect := Visuals.create(Visuals.Type.SEMANTIC_BLACK_HOLE)
 	assert(effect is SemanticBlackHole)
 	effect.free()
 	pass

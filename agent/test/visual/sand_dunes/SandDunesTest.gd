@@ -1,5 +1,5 @@
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.SAND_DUNES)
+	var effect := Visuals.create(Visuals.Type.SAND_DUNES)
 	assert(effect is SandDunes)
 	effect.free()
 	pass

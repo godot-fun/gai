@@ -2,7 +2,7 @@ extends RefCounted
 
 
 static func visual_type_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.FILTER_CAROUSEL)
+	var effect := Visuals.create(Visuals.Type.FILTER_CAROUSEL)
 	assert(effect != null)
 	effect.free()
 	pass
@@ -44,9 +44,9 @@ func screen_filter_follows_parent_fade_test() -> void:
 	paper.color = Color("183978")
 	paper.size = view.size
 	view.add_child(paper)
-	var visuals := VisualControl.new()
+	var visuals := VisualLayer.new()
 	view.add_child(visuals)
-	var effect := SimulateAgent.prepare_effect(visuals, VisualControl.Type.FILTER_CAROUSEL) as FilterCarousel
+	var effect := SimulateAgent.prepare_effect(visuals, Visuals.Type.FILTER_CAROUSEL) as FilterCarousel
 	effect.apply_preset(effect.find_first_mode(5))
 	effect.set_filter_strength(1.0)
 	effect.set_visual_visible(true, false)

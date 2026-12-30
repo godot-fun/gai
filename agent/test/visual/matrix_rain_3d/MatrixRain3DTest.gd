@@ -1,5 +1,5 @@
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.MATRIX_RAIN_3D)
+	var effect := Visuals.create(Visuals.Type.MATRIX_RAIN_3D)
 	assert(effect is MatrixRain3D)
 	effect.free()
 	pass
@@ -362,7 +362,7 @@ func rendered_rain_and_text_contrast_test() -> void:
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	tree.root.add_child.call_deferred(view)
 	await tree.process_frame
-	var visuals := VisualControl.new()
+	var visuals := VisualLayer.new()
 	view.add_child(visuals)
 	var backdrop := ColorRect.new()
 	backdrop.size = view.size
@@ -373,7 +373,7 @@ func rendered_rain_and_text_contrast_test() -> void:
 	stroke.size = Vector2(view.size.x, 3.0)
 	stroke.visible = false
 	view.add_child(stroke)
-	var effect := SimulateAgent.prepare_effect(visuals, VisualControl.Type.MATRIX_RAIN_3D) as MatrixRain3D
+	var effect := SimulateAgent.prepare_effect(visuals, Visuals.Type.MATRIX_RAIN_3D) as MatrixRain3D
 	effect.set_process(false)
 	effect.set_visual_visible(true, false)
 	effect.rng.seed = 81

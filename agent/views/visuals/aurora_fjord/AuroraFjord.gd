@@ -360,7 +360,7 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 		if star.flight < 0.0:
 			launch(star, not error_message.is_empty())
 	if is_inside_tree():
-		# VisualControl owns the fade and guards against a new run during this await.
+		# VisualLayer owns the fade and guards against a new run during this await.
 		await get_tree().create_timer(RELEASE_SECONDS).timeout
 	pass
 

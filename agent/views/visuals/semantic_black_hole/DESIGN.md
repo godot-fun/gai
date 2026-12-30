@@ -17,7 +17,7 @@ Open [SemanticBlackHolePreview.tscn](../../../test/visual/semantic_black_hole/Se
 
 ## What drives the image
 
-[SemanticBlackHole.gd](SemanticBlackHole.gd) receives callbacks through `VisualEffect`. The parent `VisualControl` owns the shared canvas and decides when the last session has finished. Only the numeric envelopes, the tool name and the identifiers needed to match calls enter the effect. Glyphs come from a fixed character set. Chat entries contribute their length and never supply atlas text.
+[SemanticBlackHole.gd](SemanticBlackHole.gd) receives callbacks through `VisualEffect`. The parent `VisualLayer` owns the shared canvas and decides when the last session has finished. Only the numeric envelopes, the tool name and the identifiers needed to match calls enter the effect. Glyphs come from a fixed character set. Chat entries contribute their length and never supply atlas text.
 
 | Event | Motion |
 | --- | --- |

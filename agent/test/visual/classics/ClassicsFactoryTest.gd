@@ -2,18 +2,18 @@ extends RefCounted
 
 
 static func every_classic_type_creates_its_effect_test() -> void:
-	var expected: Dictionary[VisualControl.Type, String] = {
-		VisualControl.Type.WARP_SPEED: "WarpSpeed",
-		VisualControl.Type.GAME_OF_LIFE: "GameOfLife",
-		VisualControl.Type.PIPES_3D: "Pipes3D",
-		VisualControl.Type.LAVA_LAMP: "LavaLamp",
-		VisualControl.Type.DOOM_FIRE: "DoomFire",
-		VisualControl.Type.FRACTAL_ZOOM: "FractalZoom",
-		VisualControl.Type.TESLA_LIGHTNING: "TeslaLightning",
-		VisualControl.Type.MURMURATION: "Murmuration",
+	var expected: Dictionary[Visuals.Type, String] = {
+		Visuals.Type.WARP_SPEED: "WarpSpeed",
+		Visuals.Type.GAME_OF_LIFE: "GameOfLife",
+		Visuals.Type.PIPES_3D: "Pipes3D",
+		Visuals.Type.LAVA_LAMP: "LavaLamp",
+		Visuals.Type.DOOM_FIRE: "DoomFire",
+		Visuals.Type.FRACTAL_ZOOM: "FractalZoom",
+		Visuals.Type.TESLA_LIGHTNING: "TeslaLightning",
+		Visuals.Type.MURMURATION: "Murmuration",
 	}
-	for visual_type: VisualControl.Type in expected:
-		var effect := VisualControl.create_effect(visual_type)
+	for visual_type: Visuals.Type in expected:
+		var effect := Visuals.create(visual_type)
 		assert(effect != null)
 		assert(effect.get_script().get_global_name() == expected[visual_type])
 		effect.free()
@@ -30,10 +30,10 @@ static func every_classic_type_has_translations_test() -> void:
 
 func classic_effects_survive_a_full_event_sequence_in_tree_test() -> void:
 	var scene_tree := Engine.get_main_loop() as SceneTree
-	for visual_type: VisualControl.Type in [VisualControl.Type.WARP_SPEED, VisualControl.Type.GAME_OF_LIFE,
-			VisualControl.Type.PIPES_3D, VisualControl.Type.LAVA_LAMP, VisualControl.Type.DOOM_FIRE, VisualControl.Type.FRACTAL_ZOOM,
-			VisualControl.Type.TESLA_LIGHTNING, VisualControl.Type.MURMURATION]:
-		var effect := VisualControl.create_effect(visual_type)
+	for visual_type: Visuals.Type in [Visuals.Type.WARP_SPEED, Visuals.Type.GAME_OF_LIFE,
+			Visuals.Type.PIPES_3D, Visuals.Type.LAVA_LAMP, Visuals.Type.DOOM_FIRE, Visuals.Type.FRACTAL_ZOOM,
+			Visuals.Type.TESLA_LIGHTNING, Visuals.Type.MURMURATION]:
+		var effect := Visuals.create(visual_type)
 		scene_tree.root.add_child.call_deferred(effect)
 		await scene_tree.process_frame
 		effect.size = Vector2(1280.0, 720.0)

@@ -1,5 +1,5 @@
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.ASCII_CLOUD_BANNER)
+	var effect := Visuals.create(Visuals.Type.ASCII_CLOUD_BANNER)
 	assert(effect != null)
 	assert(effect.get_script() == AsciiCloudBanner)
 	effect.free()

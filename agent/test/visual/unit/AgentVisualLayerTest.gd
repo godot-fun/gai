@@ -2,7 +2,7 @@ extends RefCounted
 
 const AGENT := preload("res://agent/Agent.tscn")
 const PREVIEW := preload("res://agent/test/visual/VisualEffectPreview.gd")
-const Type := VisualControl.Type
+const Type := Visuals.Type
 
 ## Mount the real UI without starting services or opening saved sessions.
 class TestAgent extends Agent:
@@ -28,14 +28,26 @@ static func visual_type_order_matches_preview_groups_test() -> void:
 	pass
 
 
+## Test creation directly so the layer's random fallback cannot hide a missing mapping.
+static func factory_creates_every_selection_except_none_test() -> void:
+	assert(Visuals.create(Type.NONE) == null)
+	for id: int in Type.values():
+		if id == Type.NONE:
+			continue
+		var effect := Visuals.create(id as Visuals.Type)
+		assert(effect != null and effect.get_parent() == null, str(Type.find_key(id)))
+		effect.free()
+	pass
+
+
 static func every_effect_mounts_above_ui_test() -> void:
 	for id: int in Type.values():
 		if id == Type.NONE or id == Type.RANDOM:
 			continue
-		var visuals := VisualControl.new()
+		var visuals := VisualLayer.new()
 		var initial_layer := visuals.layer
 		assert(initial_layer > 0)
-		var effect := SimulateAgent.prepare_effect(visuals, id as VisualControl.Type)
+		var effect := SimulateAgent.prepare_effect(visuals, id as Visuals.Type)
 		var name := str(Type.find_key(id))
 		assert(effect != null and effect.get_parent() == visuals, name)
 		assert(visuals.layer == initial_layer, name)
@@ -59,10 +71,10 @@ func mount_agent() -> Agent:
 
 func switching_from_go_board_to_jarvis_keeps_overlay_test() -> void:
 	var app := await mount_agent()
-	var visuals: VisualControl = app.get_node("VisualControl")
+	var visuals: VisualLayer = app.get_node("VisualLayer")
 	assert(RenderingServer.get_default_clear_color().is_equal_approx(Colors.app_background))
 	var previous := AgentSetting.get_visual_type()
-	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.GO_BOARD)
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, Visuals.Type.GO_BOARD)
 	visuals.on_agent_start(-1)
 	var board := visuals.current_effect as GoBoard
 	assert(board != null and board.visible)
@@ -77,7 +89,7 @@ func switching_from_go_board_to_jarvis_keeps_overlay_test() -> void:
 	assert(app.chat_area_panel.get_global_rect() != chat_rect)
 	assert(board.get_global_rect() == app.get_global_rect())
 
-	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.JARVIS)
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, Visuals.Type.JARVIS)
 	visuals.on_session_stop(-1, "Stop.")
 	board.fade_tween.custom_step(board.fade_out_seconds() + 0.1)
 	visuals.on_agent_start(-2)
@@ -95,14 +107,14 @@ func run_effect_hides_decorations_until_last_session_stops_test() -> void:
 	var app := await mount_agent()
 	var toolbar := app.agent_toolbar
 	var sidebar := app.agent_session_sidebar
-	var visuals: VisualControl = app.get_node("VisualControl")
+	var visuals: VisualLayer = app.get_node("VisualLayer")
 
 	var previous := AgentSetting.get_visual_type()
-	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.NONE)
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, Visuals.Type.NONE)
 	AgentEvents.events.agent_start.emit(-1)
 	assert(visuals.current_effect == null and toolbar.sky.visible and sidebar.landscape.visible)
 	AgentEvents.events.session_stop.emit(-1, "")
-	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.PIXEL_CITY)
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, Visuals.Type.PIXEL_CITY)
 	AgentEvents.events.agent_start.emit(-1)
 	var effect := visuals.current_effect
 	assert(effect.visible and not toolbar.sky.visible and not sidebar.landscape.visible)

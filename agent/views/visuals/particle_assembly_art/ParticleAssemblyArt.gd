@@ -1142,7 +1142,7 @@ func set_targets(from: Form, to: Form) -> void:
 	var route: Array
 	preparing = dynamics != null and is_processing() and is_inside_tree()
 	if preparing:
-		# VisualControl may replace the initial idle flight on the same frame.
+		# VisualLayer may replace the initial idle flight on the same frame.
 		if not visible:
 			await get_tree().process_frame
 			if ticket != revision or not is_inside_tree() or is_queued_for_deletion():

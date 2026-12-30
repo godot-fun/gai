@@ -1,158 +1,158 @@
 extends Control
 
-## Unified visual-effect preview. Drives [VisualControl] by emitting real [AgentEvents]
+## Unified visual-effect preview. Drives [VisualLayer] by emitting real [AgentEvents]
 ## (same sequence as [AgentLoop]), with no direct effect-method calls.
 ##
 ## Effect buttons are grouped by function; each click creates a new agent session.
 ## Agent simulation payloads and playback live in [SimulateAgent].
 
-## When reordering groups or effects within a group, update [enum VisualControl.Type]
+## When reordering groups or effects within a group, update [enum Visuals.Type]
 ## in the same order so the toolbar matches this preview.
 const EFFECT_GROUPS: Array[Dictionary] = [
 	{
 		"title": "Core",
 		"effects": [
-			{"type": VisualControl.Type.JARVIS, "label": "Jarvis"},
-			{"type": VisualControl.Type.TRANSFORMER, "label": "Transformer"},
+			{"type": Visuals.Type.JARVIS, "label": "Jarvis"},
+			{"type": Visuals.Type.TRANSFORMER, "label": "Transformer"},
 		],
 	},
 	{
 		"title": "Tools",
 		"effects": [
-			{"type": VisualControl.Type.REASONING_TREE, "label": "Reasoning Tree"},
-			{"type": VisualControl.Type.TOOL_CONSTELLATION, "label": "Tool Constellation"},
-			{"type": VisualControl.Type.EARTH_DISPATCH, "label": "Earth Dispatch"},
-			{"type": VisualControl.Type.QUANTUM_CIRCUIT, "label": "Quantum Circuit"},
-			{"type": VisualControl.Type.CIRCUIT_BOARD, "label": "Circuit Board"},
-			{"type": VisualControl.Type.ORRERY, "label": "Orrery"},
+			{"type": Visuals.Type.REASONING_TREE, "label": "Reasoning Tree"},
+			{"type": Visuals.Type.TOOL_CONSTELLATION, "label": "Tool Constellation"},
+			{"type": Visuals.Type.EARTH_DISPATCH, "label": "Earth Dispatch"},
+			{"type": Visuals.Type.QUANTUM_CIRCUIT, "label": "Quantum Circuit"},
+			{"type": Visuals.Type.CIRCUIT_BOARD, "label": "Circuit Board"},
+			{"type": Visuals.Type.ORRERY, "label": "Orrery"},
 		],
 	},
 	{
 		"title": "Context",
 		"effects": [
-			{"type": VisualControl.Type.CONTEXT_MEMORY_RIVER, "label": "Context Memory River"},
-			{"type": VisualControl.Type.MATRIX_RAIN, "label": "Matrix Rain"},
-			{"type": VisualControl.Type.MATRIX_RAIN_3D, "label": "Matrix Rain 3D"},
-			{"type": VisualControl.Type.PIANO_RHYTHM, "label": "Piano Rhythm"},
-			{"type": VisualControl.Type.PROMPT_VORTEX, "label": "Prompt Vortex"},
-			{"type": VisualControl.Type.WARPED_TEXT_WALL, "label": "Warped Text Wall"},
-			{"type": VisualControl.Type.ASCII_CLOUD_BANNER, "label": "ASCII Cloud Banner"},
+			{"type": Visuals.Type.CONTEXT_MEMORY_RIVER, "label": "Context Memory River"},
+			{"type": Visuals.Type.MATRIX_RAIN, "label": "Matrix Rain"},
+			{"type": Visuals.Type.MATRIX_RAIN_3D, "label": "Matrix Rain 3D"},
+			{"type": Visuals.Type.PIANO_RHYTHM, "label": "Piano Rhythm"},
+			{"type": Visuals.Type.PROMPT_VORTEX, "label": "Prompt Vortex"},
+			{"type": Visuals.Type.WARPED_TEXT_WALL, "label": "Warped Text Wall"},
+			{"type": Visuals.Type.ASCII_CLOUD_BANNER, "label": "ASCII Cloud Banner"},
 		],
 	},
 	{
 		"title": "Space",
 		"effects": [
-			{"type": VisualControl.Type.NEURAL_AURORA, "label": "Neural Aurora"},
-			{"type": VisualControl.Type.SEMANTIC_BLACK_HOLE, "label": "Semantic Black Hole"},
-			{"type": VisualControl.Type.EVENT_HORIZON, "label": "Event Horizon"},
-			{"type": VisualControl.Type.STELLAR_FIELD, "label": "Stellar Field"},
-			{"type": VisualControl.Type.GALAXY, "label": "Galaxy"},
-			{"type": VisualControl.Type.SOLAR_SYSTEM, "label": "Solar System"},
-			{"type": VisualControl.Type.SHELLS, "label": "Shells"},
-			{"type": VisualControl.Type.PILLARS, "label": "Pillars"},
+			{"type": Visuals.Type.NEURAL_AURORA, "label": "Neural Aurora"},
+			{"type": Visuals.Type.SEMANTIC_BLACK_HOLE, "label": "Semantic Black Hole"},
+			{"type": Visuals.Type.EVENT_HORIZON, "label": "Event Horizon"},
+			{"type": Visuals.Type.STELLAR_FIELD, "label": "Stellar Field"},
+			{"type": Visuals.Type.GALAXY, "label": "Galaxy"},
+			{"type": Visuals.Type.SOLAR_SYSTEM, "label": "Solar System"},
+			{"type": Visuals.Type.SHELLS, "label": "Shells"},
+			{"type": Visuals.Type.PILLARS, "label": "Pillars"},
 		],
 	},
 	{
 		"title": "Geometry",
 		"effects": [
-			{"type": VisualControl.Type.PARTICLE_ASSEMBLY_ART, "label": "Particle Assembly Art"},
-			{"type": VisualControl.Type.BLACK_RUBIKS_CUBE, "label": "Black Rubik's Cube"},
-			{"type": VisualControl.Type.GEOMETRIC_GENESIS, "label": "Geometric Genesis"},
-			{"type": VisualControl.Type.CHROME_BLOB, "label": "Chrome Blob"},
-			{"type": VisualControl.Type.LIQUID_FREQUENCY, "label": "Liquid Frequency"},
+			{"type": Visuals.Type.PARTICLE_ASSEMBLY_ART, "label": "Particle Assembly Art"},
+			{"type": Visuals.Type.BLACK_RUBIKS_CUBE, "label": "Black Rubik's Cube"},
+			{"type": Visuals.Type.GEOMETRIC_GENESIS, "label": "Geometric Genesis"},
+			{"type": Visuals.Type.CHROME_BLOB, "label": "Chrome Blob"},
+			{"type": Visuals.Type.LIQUID_FREQUENCY, "label": "Liquid Frequency"},
 		],
 	},
 	{
 		"title": "Styles",
 		"effects": [
-			{"type": VisualControl.Type.INK_LANDSCAPE, "label": "Ink Landscape"},
-			{"type": VisualControl.Type.HOLO_FOIL, "label": "Holo Foil"},
-			{"type": VisualControl.Type.SERVAL_LIFE_COAT, "label": "Gilded Silk"},
+			{"type": Visuals.Type.INK_LANDSCAPE, "label": "Ink Landscape"},
+			{"type": Visuals.Type.HOLO_FOIL, "label": "Holo Foil"},
+			{"type": Visuals.Type.SERVAL_LIFE_COAT, "label": "Gilded Silk"},
 		],
 	},
 	{
 		"title": "Nature",
 		"effects": [
-			{"type": VisualControl.Type.AURORA_FJORD, "label": "Aurora Fjord"},
-			{"type": VisualControl.Type.SAND_DUNES, "label": "Sand Dunes"},
-			{"type": VisualControl.Type.NOISE_TERRAIN, "label": "Noise Terrain"},
+			{"type": Visuals.Type.AURORA_FJORD, "label": "Aurora Fjord"},
+			{"type": Visuals.Type.SAND_DUNES, "label": "Sand Dunes"},
+			{"type": Visuals.Type.NOISE_TERRAIN, "label": "Noise Terrain"},
 		],
 	},
 	{
 		"title": "Pixel",
 		"effects": [
-			{"type": VisualControl.Type.PIXEL_CITY, "label": "Pixel City"},
-			{"type": VisualControl.Type.VERTICAL_LINE_GLYPH_DITHER, "label": "Vertical-Line Glyph Dither"},
+			{"type": Visuals.Type.PIXEL_CITY, "label": "Pixel City"},
+			{"type": Visuals.Type.VERTICAL_LINE_GLYPH_DITHER, "label": "Vertical-Line Glyph Dither"},
 		],
 	},
 	{
 		"title": "Physics",
 		"effects": [
-			{"type": VisualControl.Type.TAI_CHI, "label": "Tai Chi"},
-			{"type": VisualControl.Type.SOAP_BUBBLES, "label": "Soap Bubbles"},
-			{"type": VisualControl.Type.LAVA_LAMP, "label": "Lava Lamp"},
-			{"type": VisualControl.Type.MURMURATION, "label": "Murmuration"},
-			{"type": VisualControl.Type.PERLIN_LANDSCAPE, "label": "Perlin Landscape"},
+			{"type": Visuals.Type.TAI_CHI, "label": "Tai Chi"},
+			{"type": Visuals.Type.SOAP_BUBBLES, "label": "Soap Bubbles"},
+			{"type": Visuals.Type.LAVA_LAMP, "label": "Lava Lamp"},
+			{"type": Visuals.Type.MURMURATION, "label": "Murmuration"},
+			{"type": Visuals.Type.PERLIN_LANDSCAPE, "label": "Perlin Landscape"},
 		],
 	},
 	{
 		"title": "Instruments",
 		"effects": [
-			{"type": VisualControl.Type.GO_BOARD, "label": "Go Board"},
-			{"type": VisualControl.Type.ABACUS, "label": "Abacus"},
+			{"type": Visuals.Type.GO_BOARD, "label": "Go Board"},
+			{"type": Visuals.Type.ABACUS, "label": "Abacus"},
 		],
 	},
 	{
 		"title": "Screen",
 		"effects": [
-			{"type": VisualControl.Type.FILTER_CAROUSEL, "label": "Filter Carousel"},
-			{"type": VisualControl.Type.ELECTRONIC_CONTOURS, "label": "Electronic Contours"},
-			{"type": VisualControl.Type.READING_LOUPE, "label": "Reading Loupe"},
-			{"type": VisualControl.Type.PHOSPHOR_SCOPE, "label": "Phosphor Scope"},
-			{"type": VisualControl.Type.HEAT_MIRAGE, "label": "Heat Mirage"},
-			{"type": VisualControl.Type.EINK_REFRESH, "label": "E-ink Refresh"},
-			{"type": VisualControl.Type.IMPOSSIBLE_ROOM, "label": "Impossible Room"},
-			{"type": VisualControl.Type.PHASE_WEAVE, "label": "Phase Weave"},
-			{"type": VisualControl.Type.TOPOLOGICAL_FOLD, "label": "Topological Fold"},
-			{"type": VisualControl.Type.INTERFACE_DELAMINATION, "label": "Interface Delamination"},
-			{"type": VisualControl.Type.ZERO_GRAVITY, "label": "Zero Gravity"},
-			{"type": VisualControl.Type.RECURSIVE_REALITY_COLLAPSE, "label": "Recursive Reality Collapse"},
+			{"type": Visuals.Type.FILTER_CAROUSEL, "label": "Filter Carousel"},
+			{"type": Visuals.Type.ELECTRONIC_CONTOURS, "label": "Electronic Contours"},
+			{"type": Visuals.Type.READING_LOUPE, "label": "Reading Loupe"},
+			{"type": Visuals.Type.PHOSPHOR_SCOPE, "label": "Phosphor Scope"},
+			{"type": Visuals.Type.HEAT_MIRAGE, "label": "Heat Mirage"},
+			{"type": Visuals.Type.EINK_REFRESH, "label": "E-ink Refresh"},
+			{"type": Visuals.Type.IMPOSSIBLE_ROOM, "label": "Impossible Room"},
+			{"type": Visuals.Type.PHASE_WEAVE, "label": "Phase Weave"},
+			{"type": Visuals.Type.TOPOLOGICAL_FOLD, "label": "Topological Fold"},
+			{"type": Visuals.Type.INTERFACE_DELAMINATION, "label": "Interface Delamination"},
+			{"type": Visuals.Type.ZERO_GRAVITY, "label": "Zero Gravity"},
+			{"type": Visuals.Type.RECURSIVE_REALITY_COLLAPSE, "label": "Recursive Reality Collapse"},
 		],
 	},
 	{
 		"title": "Simulation",
 		"effects": [
-			{"type": VisualControl.Type.RIPPLE_SURFACE, "label": "Ripple Surface"},
-			{"type": VisualControl.Type.TURING_BLOOM, "label": "Turing Bloom"},
-			{"type": VisualControl.Type.THERMAL_TRACE, "label": "Thermal Trace"},
-			{"type": VisualControl.Type.INK_FLUID, "label": "Ink Fluid"},
-			{"type": VisualControl.Type.GLASS_RAIN, "label": "Glass Rain"},
-			{"type": VisualControl.Type.CHLADNI_PLATE, "label": "Chladni Plate"},
-			{"type": VisualControl.Type.DATAMOSH, "label": "Datamosh"},
-			{"type": VisualControl.Type.DARKROOM, "label": "Darkroom"},
-			{"type": VisualControl.Type.PHYSARUM_NETWORK, "label": "Physarum Network"},
-			{"type": VisualControl.Type.FALLING_SAND, "label": "Falling Sand"},
-			{"type": VisualControl.Type.GAME_OF_LIFE, "label": "Game of Life"},
-			{"type": VisualControl.Type.DOOM_FIRE, "label": "Doom Fire"},
-			{"type": VisualControl.Type.CHROMA_FLUID_FIELD, "label": "Chroma Fluid Field"},
+			{"type": Visuals.Type.RIPPLE_SURFACE, "label": "Ripple Surface"},
+			{"type": Visuals.Type.TURING_BLOOM, "label": "Turing Bloom"},
+			{"type": Visuals.Type.THERMAL_TRACE, "label": "Thermal Trace"},
+			{"type": Visuals.Type.INK_FLUID, "label": "Ink Fluid"},
+			{"type": Visuals.Type.GLASS_RAIN, "label": "Glass Rain"},
+			{"type": Visuals.Type.CHLADNI_PLATE, "label": "Chladni Plate"},
+			{"type": Visuals.Type.DATAMOSH, "label": "Datamosh"},
+			{"type": Visuals.Type.DARKROOM, "label": "Darkroom"},
+			{"type": Visuals.Type.PHYSARUM_NETWORK, "label": "Physarum Network"},
+			{"type": Visuals.Type.FALLING_SAND, "label": "Falling Sand"},
+			{"type": Visuals.Type.GAME_OF_LIFE, "label": "Game of Life"},
+			{"type": Visuals.Type.DOOM_FIRE, "label": "Doom Fire"},
+			{"type": Visuals.Type.CHROMA_FLUID_FIELD, "label": "Chroma Fluid Field"},
 		],
 	},
 	{
 		"title": "Energy",
 		"effects": [
-			{"type": VisualControl.Type.WARP_SPEED, "label": "Warp Speed"},
-			{"type": VisualControl.Type.PIPES_3D, "label": "3D Pipes"},
-			{"type": VisualControl.Type.FRACTAL_ZOOM, "label": "Fractal Zoom"},
-			{"type": VisualControl.Type.TESLA_LIGHTNING, "label": "Tesla Lightning"},
-			{"type": VisualControl.Type.EMBER_SNAP, "label": "Ember Snap"},
+			{"type": Visuals.Type.WARP_SPEED, "label": "Warp Speed"},
+			{"type": Visuals.Type.PIPES_3D, "label": "3D Pipes"},
+			{"type": Visuals.Type.FRACTAL_ZOOM, "label": "Fractal Zoom"},
+			{"type": Visuals.Type.TESLA_LIGHTNING, "label": "Tesla Lightning"},
+			{"type": Visuals.Type.EMBER_SNAP, "label": "Ember Snap"},
 		],
 	},
 	{
 		"title": "Game",
 		"effects": [
-			{"type": VisualControl.Type.RETRO_SHOOTER, "label": "Retro Shooter"},
-			{"type": VisualControl.Type.CAT_3D, "label": "3D Cat"},
-			{"type": VisualControl.Type.SHIBA_3D, "label": "3D Shiba Inu"},
+			{"type": Visuals.Type.RETRO_SHOOTER, "label": "Retro Shooter"},
+			{"type": Visuals.Type.CAT_3D, "label": "3D Cat"},
+			{"type": Visuals.Type.SHIBA_3D, "label": "3D Shiba Inu"},
 		],
 	},
 ]
@@ -258,7 +258,7 @@ func make_effect_button(visual_type: int) -> Button:
 	var button := Button.new()
 	button.set_meta("visual_type", visual_type)
 	button.focus_mode = Control.FOCUS_NONE
-	button.pressed.connect(func() -> void: start_demo(visual_type as VisualControl.Type, selected_turn_count(), selected_large_payload()))
+	button.pressed.connect(func() -> void: start_demo(visual_type as Visuals.Type, selected_turn_count(), selected_large_payload()))
 	return button
 
 
@@ -372,7 +372,7 @@ func on_stop_pressed() -> void:
 	pass
 
 
-func start_demo(visual_type: VisualControl.Type, turn_count: int, large: bool) -> void:
+func start_demo(visual_type: Visuals.Type, turn_count: int, large: bool) -> void:
 	select_visual(visual_type)
 	var session := AgentSessionManager.create_session()
 	simulate_agent.active_session_ids.append(session.id)
@@ -384,7 +384,7 @@ func start_demo(visual_type: VisualControl.Type, turn_count: int, large: bool) -
 	pass
 
 
-func select_visual(visual_type: VisualControl.Type) -> void:
+func select_visual(visual_type: Visuals.Type) -> void:
 	if AgentSetting.get_visual_type() != visual_type:
 		AgentSetting.set_visual_type(visual_type as int)
 	pass
@@ -412,7 +412,7 @@ func visual_label() -> String:
 
 
 func visual_type_label(visual_type: int) -> String:
-	var visual_name := str(VisualControl.Type.find_key(visual_type))
+	var visual_name := str(Visuals.Type.find_key(visual_type))
 	if visual_name.is_empty():
 		return I18n.t("agent.toolbar.visual_none")
 	return I18n.t("agent.toolbar.visual_" + visual_name.to_lower())

@@ -120,7 +120,7 @@ func refresh_label() -> void:
 
 
 func on_agent_start(session_id: int) -> void:
-	# VisualControl can reuse this instance during a queued result, collapse or fade.
+	# VisualLayer can reuse this instance during a queued result, collapse or fade.
 	generation += 1
 	completing = false
 	if completion >= 0.5:

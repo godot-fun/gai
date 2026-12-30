@@ -7,7 +7,7 @@ extends RefCounted
 
 ## The class is no longer a toolbar entry, so it must not be reachable through the effect factory.
 static func owns_no_visual_type_test() -> void:
-	for visual_name: String in VisualControl.Type:
+	for visual_name: String in Visuals.Type:
 		assert(visual_name != "CYBER_AMBIENT_OVERLAY", "the field is the dither's backdrop, not a type")
 	pass
 

@@ -21,7 +21,7 @@ const METAL_SHADERS: Array[String] = [
 
 
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.LIQUID_FREQUENCY)
+	var effect := Visuals.create(Visuals.Type.LIQUID_FREQUENCY)
 	assert(effect != null)
 	assert(effect.get_script() == LiquidFrequency)
 	assert(effect is LiquidFrequency)
@@ -31,7 +31,7 @@ static func visual_type_is_registered_test() -> void:
 
 static func preview_registers_effect_test() -> void:
 	var source := FileAccess.get_file_as_string("res://agent/test/visual/VisualEffectPreview.gd")
-	assert(source.contains("VisualControl.Type.LIQUID_FREQUENCY"))
+	assert(source.contains("Visuals.Type.LIQUID_FREQUENCY"))
 	pass
 
 

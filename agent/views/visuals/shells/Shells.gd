@@ -32,7 +32,7 @@ extends VisualEffect
 ##   brightness would read as a regular blink that has nothing to do with the shell rhythm.
 ## - Tool call: a blue knot travels to the anchor. The result sends a warm knot back.
 ## - Tool error: the nebula shifts to the error tint.
-## - End: the gas settles as [VisualControl] fades the overlay out.
+## - End: the gas settles as [VisualLayer] fades the overlay out.
 
 const SHELLS_SHADER: Shader = preload("res://agent/views/visuals/shells/Shells.gdshader")
 const EJECTA_SHADER: Shader = preload("res://agent/views/visuals/shells/ShellEjecta.gdshader")

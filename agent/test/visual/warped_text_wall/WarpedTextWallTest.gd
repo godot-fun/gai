@@ -1,5 +1,5 @@
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.WARPED_TEXT_WALL)
+	var effect := Visuals.create(Visuals.Type.WARPED_TEXT_WALL)
 	assert(effect != null)
 	assert(effect.get_script() == WarpedTextWall)
 	effect.free()
@@ -90,7 +90,7 @@ func prompt_survives_reasoning_and_tools_until_answer_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	var viewport := SimulateAgent.create_visual_viewport(tree.root, Vector2i(960, 540))
-	var host := VisualControl.new()
+	var host := VisualLayer.new()
 	viewport.add_child(host)
 	var session := AgentSessionStore.create_session()
 	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_USER, ChatEntry.TITLE_USER, "旧问题"))
@@ -98,7 +98,7 @@ func prompt_survives_reasoning_and_tools_until_answer_test() -> void:
 	session.chat_entries.append(ChatEntry.new(ChatEntry.KIND_AGENT_PROMPT, "", "隐藏上下文"))
 	RuntimeManager.get_or_create_runtime(session.id)
 	var previous := AgentSetting.get_visual_type()
-	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.WARPED_TEXT_WALL)
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, Visuals.Type.WARPED_TEXT_WALL)
 	host.on_agent_start(session.id)
 	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, previous)
 	var wall := host.current_effect as WarpedTextWall
@@ -138,7 +138,7 @@ func instant_reply_and_queued_restart_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	var viewport := SimulateAgent.create_visual_viewport(tree.root, Vector2i(640, 360))
-	var host := VisualControl.new()
+	var host := VisualLayer.new()
 	viewport.add_child(host)
 	var wall := WarpedTextWall.new()
 	host.add_child(wall)

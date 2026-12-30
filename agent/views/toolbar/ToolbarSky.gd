@@ -24,7 +24,7 @@ func _ready() -> void:
 
 
 func on_agent_start(_session_id: int) -> void:
-	if AgentSetting.get_visual_type() != VisualControl.Type.NONE:
+	if AgentSetting.get_visual_type() != Visuals.Type.NONE:
 		hide()
 	pass
 

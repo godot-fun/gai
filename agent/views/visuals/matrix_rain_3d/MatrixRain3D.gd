@@ -56,7 +56,7 @@ const INSTANCE_STRIDE := 16
 
 enum ToolState { NONE, RUNNING, SUCCESS, FAILED }
 
-## Keep the atlas across runs. VisualControl recreates the effect when it is hidden.
+## Keep the atlas across runs. VisualLayer recreates the effect when it is hidden.
 static var shared_glyph_texture: ImageTexture
 
 

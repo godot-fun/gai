@@ -254,7 +254,7 @@ func on_glint_moved(progress: float) -> void:
 
 
 func on_agent_start(session_id: int) -> void:
-	if landscape.visible and AgentSetting.get_visual_type() != VisualControl.Type.NONE:
+	if landscape.visible and AgentSetting.get_visual_type() != Visuals.Type.NONE:
 		show_scenery(false)
 	refresh_item(session_id)
 	pass

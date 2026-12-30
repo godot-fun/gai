@@ -204,7 +204,7 @@ func on_resized() -> void:
 	pass
 
 
-## VisualControl can keep a hidden effect until the next run. Release large
+## VisualLayer can keep a hidden effect until the next run. Release large
 ## render targets after the fade and rebuild only their sizes when shown.
 func sync_render_targets() -> void:
 	var live := is_visible_in_tree() and size.x >= 2.0 and size.y >= 2.0

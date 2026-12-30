@@ -20,7 +20,7 @@ func tool_zone_scorches_and_success_reforms_test() -> void:
 
 func ambient_embers_stay_alive_between_tools_test() -> void:
 	var effect := EmberSnap.new()
-	# VisualControl shows the effect for the whole run and hides it only after the last session.
+	# VisualLayer shows the effect for the whole run and hides it only after the last session.
 	effect.visible = true
 	effect.on_agent_start(1)
 	assert(effect.is_active())
@@ -116,7 +116,7 @@ func end_snap_uses_error_intensity_test() -> void:
 
 
 func factory_creates_ember_snap_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.EMBER_SNAP)
+	var effect := Visuals.create(Visuals.Type.EMBER_SNAP)
 	assert(effect != null)
 	assert(effect.get_script().get_global_name() == "EmberSnap")
 	effect.free()

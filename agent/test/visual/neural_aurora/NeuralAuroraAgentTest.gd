@@ -6,7 +6,7 @@ const FIRST := -53721
 const SECOND := -53722
 const EDGE_SECONDS := 0.00000001
 
-var bridge := VisualControl.new()
+var bridge := VisualLayer.new()
 var viewport: SubViewport
 var events := AgentEvents.events
 
@@ -15,7 +15,7 @@ func _ready() -> void:
 	viewport = SimulateAgent.create_visual_viewport(self, Vector2i(960, 540))
 	viewport.add_child(bridge)
 	var previous := AgentSetting.get_visual_type()
-	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.NEURAL_AURORA)
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, Visuals.Type.NEURAL_AURORA)
 	var failure := await run_scenario()
 	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, previous)
 	RuntimeManager.remove_runtime(FIRST)

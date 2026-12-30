@@ -390,7 +390,7 @@ static func impact_eases_in_and_paused_uniforms_stay_still_test() -> void:
 
 static func restart_during_completion_keeps_new_projection_test() -> void:
 	var scene := Engine.get_main_loop() as SceneTree
-	var effect := VisualControl.create_effect(VisualControl.Type.TRANSFORMER) as TransformerController
+	var effect := Visuals.create(Visuals.Type.TRANSFORMER) as TransformerController
 	scene.root.add_child.call_deferred(effect)
 	await scene.process_frame
 	effect.begin_prompt(1, "旧")

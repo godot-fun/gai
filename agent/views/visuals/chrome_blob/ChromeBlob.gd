@@ -412,7 +412,7 @@ var ring_cursor := 0
 var ring_poll_timer := 0.0
 var ring_type_timer := 0.0
 
-## Rasterising the mark and prefiltering the HDRI are one-off costs, but [VisualControl] builds a
+## Rasterising the mark and prefiltering the HDRI are one-off costs, but [VisualLayer] builds a
 ## fresh effect for every run, so both are cached for the lifetime of the process.
 static var mark_cache: ImageTexture
 static var sky_cache: Sky
@@ -440,7 +440,7 @@ func _process(delta: float) -> void:
 		if viewport.render_target_update_mode != SubViewport.UPDATE_DISABLED:
 			stop_orbit()
 			ripple = RIPPLE_IDLE
-			# VisualControl may keep the hidden instance until the next run.
+			# VisualLayer may keep the hidden instance until the next run.
 			for target: SubViewport in [viewport, highlights, diffusion]:
 				target.render_target_update_mode = SubViewport.UPDATE_DISABLED
 				target.size = Vector2i(2, 2)

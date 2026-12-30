@@ -120,7 +120,7 @@ When the host is ready, a second camera animates an earlier composition inside a
 
 ## Timing and sessions
 
-`NeuralAurora.gd` receives lifecycle callbacks from `VisualControl`. No child registers agent event handlers. A fresh run seeds a local generator with the session ID and start time. Changing chats, starting another turn and resuming an early contraction leave the current choreography in place. Elapsed age drives the opening, the large folding cycle and the twinkle. The integral of signed velocity drives stream transport. Integrating the exponential velocity analytically keeps turn reversals consistent across frame rates.
+`NeuralAurora.gd` receives lifecycle callbacks from `VisualLayer`. No child registers agent event handlers. A fresh run seeds a local generator with the session ID and start time. Changing chats, starting another turn and resuming an early contraction leave the current choreography in place. Elapsed age drives the opening, the large folding cycle and the twinkle. The integral of signed velocity drives stream transport. Integrating the exponential velocity analytically keeps turn reversals consistent across frame rates.
 
 Each queued call carries its session, call ID, tool name and eventual success or failure flag. The queue releases tool content and images immediately. An early result waits for the full 1.05-second outward flight. A slow result leaves the comet at the edge. The 0.82-second result hold covers the 0.78-second spark flight. A detached session gives up its calls without disturbing another session with the same call ID.
 

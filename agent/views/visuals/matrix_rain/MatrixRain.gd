@@ -52,7 +52,7 @@ const INSTANCE_STRIDE := 16
 
 enum ToolState { NONE, RUNNING, SUCCESS, FAILED }
 
-## Rasterizing the atlas stalls the main thread for tens of milliseconds and [VisualControl]
+## Rasterizing the atlas stalls the main thread for tens of milliseconds and [VisualLayer]
 ## builds a fresh effect per run, so every instance shares one texture.
 static var shared_glyph_texture: ImageTexture
 

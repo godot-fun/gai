@@ -18,7 +18,7 @@ const AUDIO_SCRIPT := "res://agent/views/visuals/event_horizon/EventHorizonAudio
 
 
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.EVENT_HORIZON)
+	var effect := Visuals.create(Visuals.Type.EVENT_HORIZON)
 	assert(effect != null)
 	assert(effect.get_script() == EventHorizon)
 	assert(effect is EventHorizon)
@@ -30,7 +30,7 @@ static func showing_the_overlay_actually_shows_it_test() -> void:
 	# The override must hand the show/hide over to the base contract: when `super` was
 	# nested inside the hide branch, the overlay stayed invisible and the whole film never
 	# reached the screen.
-	var effect := VisualControl.create_effect(VisualControl.Type.EVENT_HORIZON)
+	var effect := Visuals.create(Visuals.Type.EVENT_HORIZON)
 	effect.set_visual_visible(true, false)
 	assert(effect.visible)
 	effect.set_visual_visible(false, false)
@@ -41,7 +41,7 @@ static func showing_the_overlay_actually_shows_it_test() -> void:
 
 static func preview_registers_effect_test() -> void:
 	var source := FileAccess.get_file_as_string("res://agent/test/visual/VisualEffectPreview.gd")
-	assert(source.contains("VisualControl.Type.EVENT_HORIZON"))
+	assert(source.contains("Visuals.Type.EVENT_HORIZON"))
 	pass
 
 
@@ -73,7 +73,7 @@ static func completion_film_waits_for_the_swallow_test() -> void:
 	# The film runs to the end before the overlay is hidden: swallowing the page takes the
 	# whole timeline, so the host must wait for the completion coroutine instead of fading
 	# the effect out on the spot.
-	var control_source := FileAccess.get_file_as_string("res://agent/views/visuals/VisualControl.gd")
+	var control_source := FileAccess.get_file_as_string("res://agent/views/visuals/VisualLayer.gd")
 	var stop_start := control_source.find("func on_session_stop(session_id: int, error_message: String) -> void:")
 	var stop_end := control_source.find("func on_turn_start", stop_start)
 	assert(stop_start >= 0 and stop_end > stop_start)

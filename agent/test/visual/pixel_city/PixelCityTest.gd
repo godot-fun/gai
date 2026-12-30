@@ -2,7 +2,7 @@ extends RefCounted
 
 
 static func visual_type_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.PIXEL_CITY)
+	var effect := Visuals.create(Visuals.Type.PIXEL_CITY)
 	assert(effect is PixelCity)
 	assert(effect.get_node("FarCityLayer") is PixelCityLayer)
 	assert(effect.get_node("NearCityLayer") is PixelCityLayer)
@@ -12,7 +12,7 @@ static func visual_type_test() -> void:
 
 
 func weather_uses_gpu_rain_particles_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.PIXEL_CITY) as PixelCity
+	var effect := Visuals.create(Visuals.Type.PIXEL_CITY) as PixelCity
 	Engine.get_main_loop().root.add_child.call_deferred(effect)
 	await Engine.get_main_loop().process_frame
 	var weather := effect.get_node("Weather") as PixelWeather
@@ -38,7 +38,7 @@ static func daylight_cycle_distinguishes_day_and_night_test() -> void:
 
 func theme_selects_sun_or_moon_test() -> void:
 	var original := ThemeColor.current_theme
-	var effect := VisualControl.create_effect(VisualControl.Type.PIXEL_CITY) as PixelCity
+	var effect := Visuals.create(Visuals.Type.PIXEL_CITY) as PixelCity
 	effect.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	effect.size = Vector2(1280.0, 720.0)
 	ThemeColor.current_theme = ThemeColor.ThemeEnum.LIGHT
@@ -102,7 +102,7 @@ func composite_syncs_ui_background_test() -> void:
 
 
 func river_uses_local_surface_shader_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.PIXEL_CITY) as PixelCity
+	var effect := Visuals.create(Visuals.Type.PIXEL_CITY) as PixelCity
 	var river_node := effect.get_node("River") as PixelRiver
 	var river_material := river_node.material as ShaderMaterial
 	assert(river_material != null)
@@ -189,7 +189,7 @@ func dark_theme_has_no_facade_highlight_and_distant_city_recedes_test() -> void:
 
 
 func city_layers_cut_distant_bodies_behind_foreground_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.PIXEL_CITY) as PixelCity
+	var effect := Visuals.create(Visuals.Type.PIXEL_CITY) as PixelCity
 	effect.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	effect.size = Vector2(1280.0, 720.0)
 	effect.update_child_nodes()
@@ -238,7 +238,7 @@ static func stars_stay_above_city_roofs_test() -> void:
 
 
 func tool_execution_only_changes_bridge_vehicle_state_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.PIXEL_CITY) as PixelCity
+	var effect := Visuals.create(Visuals.Type.PIXEL_CITY) as PixelCity
 	effect.on_agent_start(1)
 	var initial_speed := effect.target_camera_speed
 	var initial_rain := effect.rain_target
@@ -263,7 +263,7 @@ func tool_execution_only_changes_bridge_vehicle_state_test() -> void:
 
 
 func streaming_events_do_not_change_environment_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.PIXEL_CITY) as PixelCity
+	var effect := Visuals.create(Visuals.Type.PIXEL_CITY) as PixelCity
 	effect.target_camera_speed = PixelCity.CRUISE_SPEED
 	effect.reasoning_energy = 0.22
 	effect.city_energy = 0.3
@@ -285,7 +285,7 @@ static func ambient_weather_is_independent_test() -> void:
 
 
 func failed_tool_marks_vehicle_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.PIXEL_CITY) as PixelCity
+	var effect := Visuals.create(Visuals.Type.PIXEL_CITY) as PixelCity
 	effect.on_tool_execution_start(1, "tool-error", "write_file", {})
 	effect.on_tool_execution_end(1, "tool-error", "write_file", AgentToolResult.error("failed"))
 	assert(effect.vehicles[0].result == PixelCity.VehicleResult.FAILED)
@@ -305,7 +305,7 @@ func bridge_tracks_the_lower_waterfront_test() -> void:
 
 
 func vehicle_count_is_bounded_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.PIXEL_CITY) as PixelCity
+	var effect := Visuals.create(Visuals.Type.PIXEL_CITY) as PixelCity
 	for index in range(PixelCity.MAX_VEHICLES + 6):
 		effect.on_tool_execution_start(1, "tool-%d" % index, "read_file", {})
 	assert(effect.vehicles.size() == PixelCity.MAX_VEHICLES)
@@ -314,7 +314,7 @@ func vehicle_count_is_bounded_test() -> void:
 
 
 func render_smoke_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.PIXEL_CITY) as PixelCity
+	var effect := Visuals.create(Visuals.Type.PIXEL_CITY) as PixelCity
 	effect.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	effect.size = Vector2(1280.0, 720.0)
 	Engine.get_main_loop().root.add_child.call_deferred(effect)
@@ -341,7 +341,7 @@ func render_smoke_test() -> void:
 
 
 func parallax_layers_move_at_different_rates_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.PIXEL_CITY) as PixelCity
+	var effect := Visuals.create(Visuals.Type.PIXEL_CITY) as PixelCity
 	effect.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	effect.size = Vector2(1280.0, 720.0)
 	Engine.get_main_loop().root.add_child.call_deferred(effect)
@@ -363,7 +363,7 @@ func parallax_layers_move_at_different_rates_test() -> void:
 
 
 func slow_parallax_keeps_fractional_node_motion_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.PIXEL_CITY) as PixelCity
+	var effect := Visuals.create(Visuals.Type.PIXEL_CITY) as PixelCity
 	effect.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	effect.size = Vector2(1280.0, 720.0)
 	Engine.get_main_loop().root.add_child.call_deferred(effect)
@@ -379,7 +379,7 @@ func slow_parallax_keeps_fractional_node_motion_test() -> void:
 
 
 func only_foreground_buildings_emit_window_light_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.PIXEL_CITY) as PixelCity
+	var effect := Visuals.create(Visuals.Type.PIXEL_CITY) as PixelCity
 	effect.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	effect.size = Vector2(1280.0, 720.0)
 	Engine.get_main_loop().root.add_child.call_deferred(effect)

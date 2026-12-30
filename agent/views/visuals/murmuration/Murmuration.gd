@@ -87,7 +87,7 @@ func _ready() -> void:
 	pass
 
 
-## VisualControl retains the last hidden effect until the next session. Return
+## VisualLayer retains the last hidden effect until the next session. Return
 ## the oversampled targets to the driver when our own fade completes. Hiding
 ## a parent temporarily, or interrupting a departure, keeps the stages intact.
 func on_visibility_changed() -> void:

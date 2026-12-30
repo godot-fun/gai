@@ -2,7 +2,7 @@ extends RefCounted
 
 
 func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.CIRCUIT_BOARD)
+	var effect := Visuals.create(Visuals.Type.CIRCUIT_BOARD)
 	assert(effect is CircuitBoard)
 	effect.free()
 	pass

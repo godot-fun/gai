@@ -4,7 +4,7 @@ const Flight := MatrixRain.Storm.Dragon.Flight
 
 
 static func visual_type_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.MATRIX_RAIN)
+	var effect := Visuals.create(Visuals.Type.MATRIX_RAIN)
 	assert(effect != null)
 	effect.free()
 	pass

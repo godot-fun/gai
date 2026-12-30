@@ -4,7 +4,7 @@ const Geometry := preload("res://agent/views/visuals/reasoning_tree/ReasoningTre
 
 
 func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.REASONING_TREE)
+	var effect := Visuals.create(Visuals.Type.REASONING_TREE)
 	assert(effect is ReasoningTree)
 	effect.free()
 	pass
@@ -623,7 +623,7 @@ func closing_during_mesh_construction_releases_the_view_test() -> void:
 
 func stage_handles_events_during_mesh_construction_test() -> void:
 	var scene := Engine.get_main_loop() as SceneTree
-	var tree := VisualControl.create_effect(VisualControl.Type.REASONING_TREE) as ReasoningTree
+	var tree := Visuals.create(Visuals.Type.REASONING_TREE) as ReasoningTree
 	scene.root.add_child.call_deferred(tree)
 	await scene.process_frame
 	tree.set_process(false)

@@ -1,5 +1,5 @@
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.PROMPT_VORTEX)
+	var effect := Visuals.create(Visuals.Type.PROMPT_VORTEX)
 	assert(effect != null)
 	assert(effect.get_script() == PromptVortex)
 	effect.free()
@@ -13,7 +13,7 @@ static func visual_script_instantiates_test() -> void:
 	pass
 
 
-## The toolbar popup looks these keys up from the [VisualControl.Type] name, so a missing one shows
+## The toolbar popup looks these keys up from the [Visuals.Type] name, so a missing one shows
 ## the raw key instead of the effect's name.
 static func translations_exist_test() -> void:
 	for locale_path: String in ["res://agent/i18n/locale/en.json", "res://agent/i18n/locale/zh.json"]:
@@ -172,9 +172,9 @@ func rendered_vortex_motion_and_transparency_test() -> void:
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	tree.root.add_child.call_deferred(view)
 	await tree.process_frame
-	var visuals := VisualControl.new()
+	var visuals := VisualLayer.new()
 	view.add_child(visuals)
-	var effect := SimulateAgent.prepare_effect(visuals, VisualControl.Type.PROMPT_VORTEX) as PromptVortex
+	var effect := SimulateAgent.prepare_effect(visuals, Visuals.Type.PROMPT_VORTEX) as PromptVortex
 	effect.set_visual_visible(true, false)
 	effect.set_process(false)
 	effect.advance(6.0)

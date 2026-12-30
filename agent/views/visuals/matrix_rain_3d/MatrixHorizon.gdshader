@@ -117,7 +117,7 @@ vec3 sparks(vec2 p, float radius, float pixel) {
 }
 
 // The arc settles onto the water as the last run closes. The final wave
-// continues to propagate during VisualControl's fade.
+// continues to propagate during VisualLayer's fade.
 float wavefront(vec2 p, float progress, float pixel, float rough) {
 	float radius = progress * 3.0;
 	float d = length(vec2(p.x, p.y * 5.2 + radius * 0.95)) - radius;

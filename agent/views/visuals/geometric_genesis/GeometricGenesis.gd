@@ -241,7 +241,7 @@ func fade_out_seconds() -> float:
 	return 0.52
 
 
-## VisualControl keeps the last hidden effect until the next run. Release
+## VisualLayer keeps the last hidden effect until the next run. Release
 ## its full-size render targets when the fade actually finishes.
 func set_visual_visible(should_show: bool, animated: bool) -> void:
 	super.set_visual_visible(should_show, animated)
@@ -258,7 +258,7 @@ func set_visual_visible(should_show: bool, animated: bool) -> void:
 
 
 func on_agent_start(_session_id: int) -> void:
-	# VisualControl can reuse us while a previous finish is still fading.
+	# VisualLayer can reuse us while a previous finish is still fading.
 	seals.clear()
 	active_tools.clear()
 	active_seal = null

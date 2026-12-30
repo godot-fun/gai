@@ -1,5 +1,5 @@
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.READING_LOUPE)
+	var effect := Visuals.create(Visuals.Type.READING_LOUPE)
 	assert(effect != null)
 	assert(effect.get_script() == ReadingLoupe)
 	effect.free()

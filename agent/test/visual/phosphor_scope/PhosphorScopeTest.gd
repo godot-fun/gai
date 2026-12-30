@@ -1,5 +1,5 @@
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.PHOSPHOR_SCOPE)
+	var effect := Visuals.create(Visuals.Type.PHOSPHOR_SCOPE)
 	assert(effect != null)
 	assert(effect.get_script() == PhosphorScope)
 	effect.free()

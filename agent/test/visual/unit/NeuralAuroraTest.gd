@@ -4,7 +4,7 @@ const Score := NeuralAurora.AuroraScore
 
 
 static func neural_aurora_factory_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.NEURAL_AURORA)
+	var effect := Visuals.create(Visuals.Type.NEURAL_AURORA)
 	assert(effect is NeuralAurora)
 	effect.free()
 	pass

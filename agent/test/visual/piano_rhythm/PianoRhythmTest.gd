@@ -2,7 +2,7 @@ extends RefCounted
 
 
 static func visual_type_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.PIANO_RHYTHM)
+	var effect := Visuals.create(Visuals.Type.PIANO_RHYTHM)
 	assert(effect.get_script() == PianoRhythm)
 	effect.free()
 	pass
@@ -407,7 +407,7 @@ func input_height_keeps_mask_and_notes_stable_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	var viewport := SimulateAgent.create_visual_viewport(tree.root, Vector2i(1600, 960))
-	var host := VisualControl.new()
+	var host := VisualLayer.new()
 	viewport.add_child(host)
 	var effect := PianoRhythm.new()
 	host.add_child(effect)
@@ -434,11 +434,11 @@ func input_height_keeps_mask_and_notes_stable_test() -> void:
 	pass
 
 
-## Exercise the same stop/restart ordering as a queued run in VisualControl.
+## Exercise the same stop/restart ordering as a queued run in VisualLayer.
 func new_run_interrupts_the_coda_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
-	var host := VisualControl.new()
+	var host := VisualLayer.new()
 	tree.root.add_child(host)
 	var effect := PianoRhythm.new()
 	host.current_effect = effect

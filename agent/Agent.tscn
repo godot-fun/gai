@@ -1,7 +1,7 @@
 [gd_scene format=3 uid="uid://dmyulwuwu1hd5"]
 
 [ext_resource type="Script" uid="uid://dwsh1esychpp5" path="res://agent/Agent.gd" id="1_fwn8y"]
-[ext_resource type="Script" path="res://agent/views/visuals/VisualControl.gd" id="2_visual"]
+[ext_resource type="Script" path="res://agent/views/visuals/VisualLayer.gd" id="2_visual"]
 [ext_resource type="Script" path="res://agent/views/input/ChatInputEdit.gd" id="3_field"]
 [ext_resource type="PackedScene" path="res://agent/views/sidebar/AgentSessionSidebar.tscn" id="4_sidebar"]
 [ext_resource type="PackedScene" path="res://agent/views/toolbar/AgentToolbar.tscn" id="5_toolbar"]
@@ -108,5 +108,5 @@ grow_horizontal = 2
 grow_vertical = 2
 focus_mode = 0
 
-[node name="VisualControl" type="CanvasLayer" parent="."]
+[node name="VisualLayer" type="CanvasLayer" parent="."]
 script = ExtResource("2_visual")

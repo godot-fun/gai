@@ -3,7 +3,7 @@ extends RefCounted
 ## Visible time only. A dedicated random stream keeps the blink and typing sequences stable.
 enum Beat { NONE, BREAK, NOTE, FIREFLY, BUTTERFLY, FISH }
 const LENGTH := [0.0, 4.65, 4.3, 4.5, 4.45, 4.3]
-# VisualControl recreates the actor for each run. Remember only timing and
+# VisualLayer recreates the actor for each run. Remember only timing and
 # the last prop in this process, never session IDs or user content.
 static var next_rare_ms := 0
 static var recent_rare := Beat.NONE

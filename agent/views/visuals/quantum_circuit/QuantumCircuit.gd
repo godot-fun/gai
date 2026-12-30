@@ -291,7 +291,7 @@ func fade_out_seconds() -> float:
 
 
 func on_agent_start(_session_id: int) -> void:
-	# VisualControl may reuse this instance while the previous run is fading.
+	# VisualLayer may reuse this instance while the previous run is fading.
 	wires.clear()
 	for trace in traces:
 		trace.hide()
@@ -472,7 +472,7 @@ func _process(delta: float) -> void:
 	var motion_delta := delta
 	if completing:
 		var previous := finale.motion_time
-		# Keep sampling the small afterglow during VisualControl's final fade.
+		# Keep sampling the small afterglow during VisualLayer's final fade.
 		finale.sample(finale.seconds + delta)
 		collapse = minf(finale.seconds / COLLAPSE_SECONDS, 1.0)
 		motion_delta = maxf(0.0, finale.motion_time - previous)

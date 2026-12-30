@@ -175,7 +175,7 @@ func strike(u: float, weight: float, color: Color, notation: MusicNotationRender
 
 
 func advance(delta: float, now: float, swell: float, resolve: float) -> void:
-	# VisualControl can retain the hidden effect between runs. Once the
+	# VisualLayer can retain the hidden effect between runs. Once the
 	# staff has folded away, release the ink and stop submitting its draws.
 	if resolve >= 1.0:
 		if visible:

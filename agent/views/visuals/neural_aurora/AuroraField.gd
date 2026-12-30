@@ -67,7 +67,7 @@ func draw_caption(bounds: Vector2, center: Vector2, tracks_core: bool) -> void:
 
 
 func update_rendering() -> void:
-	# VisualControl can keep the last hidden effect around until the next run.
+	# VisualLayer can keep the last hidden effect around until the next run.
 	if not is_visible_in_tree() or size.x < 2.0 or size.y < 2.0:
 		stage.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		stage.size = PARKED_SIZE

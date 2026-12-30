@@ -2,10 +2,10 @@
 class_name VisualEffect
 extends Control
 
-## [VisualControl] shares one effect across all running sessions. Use session_id to identify
+## [VisualLayer] shares one effect across all running sessions. Use session_id to identify
 ## the source of each event.
 ##
-## Only [VisualControl] and [VisualEffect] may subscribe to AgentEvents. Effect subclasses and
+## Only [VisualLayer] and [VisualEffect] may subscribe to AgentEvents. Effect subclasses and
 ## their child nodes must never connect to AgentEvents directly. Override only the on_* hooks
 ## provided here. Ignore all other events, including session_selected and chat_input_height_changed.
 ##
@@ -15,7 +15,7 @@ extends Control
 ## keep its layout and clipping stable when the chat input grows or shrinks.
 ##
 ## Effects draw above the UI by default. Keep unused areas transparent and let input pass through.
-## Let [VisualControl] size the root. Preserve inherited alpha in the final draw so
+## Let [VisualLayer] size the root. Preserve inherited alpha in the final draw so
 ## [method set_visual_visible] can fade the effect. Neon and ink colors live on [VisualColor].
 
 var fade_tween: Tween
@@ -127,7 +127,7 @@ func on_session_queue_changed(_session_id: int) -> void:
 	pass
 
 
-## Runs the effect's optional completion animation before [VisualControl] fades it out.
+## Runs the effect's optional completion animation before [VisualLayer] fades it out.
 func on_agent_end(_session_id: int, _error_message: String) -> void:
 	pass
 

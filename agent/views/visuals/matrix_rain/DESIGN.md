@@ -38,7 +38,7 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `MatrixRain.gd`、`MatrixRain.gdshader` | 对接 VisualControl 的事件，分配工具与回复列。每列一条细分网格，字形固定在行上，亮点连续行进。 |
+| `MatrixRain.gd`、`MatrixRain.gdshader` | 对接 VisualLayer 的事件，分配工具与回复列。每列一条细分网格，字形固定在行上，亮点连续行进。 |
 | `MatrixStorm.gd` | 用父节点传入的时间推进飞行、落雷、云雾与合字。 |
 | `MatrixDragonFlight.gd` | 安排五种动作，抽取时长和速度，按弧长采样脊线，计算头部朝向、龙珠和角尖的屏幕位置。 |
 | `MatrixDragonGlimpse.gd` | 计算探头的视线、眨眼、转头与收回，以及翻身时的三维脊线、两处涡流和画面边界。 |

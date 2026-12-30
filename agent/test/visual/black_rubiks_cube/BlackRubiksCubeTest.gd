@@ -28,7 +28,7 @@ static func check_texture(texture: ImageTexture, expected: Image) -> void:
 
 
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.BLACK_RUBIKS_CUBE)
+	var effect := Visuals.create(Visuals.Type.BLACK_RUBIKS_CUBE)
 	assert(effect is BlackRubiksCube)
 	effect.free()
 	pass
@@ -785,7 +785,7 @@ func visible_overlay_lifecycle_test() -> void:
 	var parent := Control.new()
 	parent.size = Vector2(540, 360)
 	tree.root.add_child(parent)
-	var effect := VisualControl.create_effect(VisualControl.Type.BLACK_RUBIKS_CUBE) as BlackRubiksCube
+	var effect := Visuals.create(Visuals.Type.BLACK_RUBIKS_CUBE) as BlackRubiksCube
 	parent.add_child(effect)
 	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	assert(effect.viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED)
@@ -1598,7 +1598,7 @@ func folding_guides_and_barrels_test() -> void:
 func hidden_cube_waits_for_first_visible_frame_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
-	var effect := VisualControl.create_effect(VisualControl.Type.BLACK_RUBIKS_CUBE) as BlackRubiksCube
+	var effect := Visuals.create(Visuals.Type.BLACK_RUBIKS_CUBE) as BlackRubiksCube
 	tree.root.add_child(effect)
 	var home := effect.cubie_coordinates.duplicate()
 	# A run may be cancelled before the first draw. The queued reflection

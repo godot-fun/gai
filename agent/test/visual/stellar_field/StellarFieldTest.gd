@@ -614,7 +614,7 @@ func rendered_nucleus_overlays_ui_strokes_test() -> void:
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	tree.root.add_child.call_deferred(view)
 	await tree.process_frame
-	var visuals := VisualControl.new()
+	var visuals := VisualLayer.new()
 	view.add_child(visuals)
 	var background := ColorRect.new()
 	background.size = Vector2(view.size)
@@ -622,7 +622,7 @@ func rendered_nucleus_overlays_ui_strokes_test() -> void:
 	var stroke := ColorRect.new()
 	stroke.size = Vector2(3, 15)
 	view.add_child(stroke)
-	var field := SimulateAgent.prepare_effect(visuals, VisualControl.Type.STELLAR_FIELD) as StellarField
+	var field := SimulateAgent.prepare_effect(visuals, Visuals.Type.STELLAR_FIELD) as StellarField
 	field.set_process(false)
 	field.director.reset()
 	field.director.form_seed = 13.424

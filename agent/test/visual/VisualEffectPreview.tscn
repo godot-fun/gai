@@ -1,7 +1,7 @@
 [gd_scene load_steps=5 format=3 uid="uid://cvisualeffectprev01"]
 
 [ext_resource type="Script" path="res://agent/test/visual/VisualEffectPreview.gd" id="1_preview"]
-[ext_resource type="Script" path="res://agent/views/visuals/VisualControl.gd" id="2_visual"]
+[ext_resource type="Script" path="res://agent/views/visuals/VisualLayer.gd" id="2_visual"]
 [ext_resource type="Script" uid="uid://dj1m7fasqp6xm" path="res://agent/views/toolbar/ThemeColorSelect.gd" id="3_color"]
 [ext_resource type="Script" uid="uid://c4k8m2themebtn1" path="res://agent/views/toolbar/ThemeToggle.gd" id="4_theme"]
 
@@ -14,7 +14,7 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_preview")
 
-[node name="VisualControl" type="CanvasLayer" parent="."]
+[node name="VisualLayer" type="CanvasLayer" parent="."]
 script = ExtResource("2_visual")
 
 [node name="UiLayer" type="CanvasLayer" parent="."]

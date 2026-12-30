@@ -92,7 +92,7 @@ static func story_interruption_test() -> void:
 
 
 static func independent_cat_test() -> void:
-	var cat := VisualControl.create_effect(VisualControl.Type.CAT_3D) as Cat3D
+	var cat := Visuals.create(Visuals.Type.CAT_3D) as Cat3D
 	assert(cat != null)
 	cat.on_agent_start(1)
 	assert(cat.mood == Cat3D.Mood.THINK)

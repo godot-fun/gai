@@ -250,7 +250,7 @@ func finalize_orb_hidden() -> void:
 	active_tools.clear()
 	char_overlay.reset()
 	jarvis_orb.reset_growth()
-	# VisualControl keeps the hidden instance until the next run. Release
+	# VisualLayer keeps the hidden instance until the next run. Release
 	# the large MSAA, depth and bloom targets while it is parked.
 	viewport_container.size = Vector2(2, 2)
 	bloom.set_size(2)

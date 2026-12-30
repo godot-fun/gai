@@ -54,7 +54,7 @@ var reading_blend := 0.0
 
 func _ready() -> void:
 	super._ready()
-	chat_overlay = get_parent() is VisualControl and not complete_animation_on_agent_end
+	chat_overlay = get_parent() is VisualLayer and not complete_animation_on_agent_end
 	set_process_input(chat_overlay)
 	prepare_label_fonts()
 	tai_chi_element_background.create(self)

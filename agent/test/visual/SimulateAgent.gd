@@ -43,7 +43,7 @@ static func create_visual_viewport(parent: Node, bounds: Vector2i) -> SubViewpor
 
 
 ## Exercise the real mount path without persisting the test's selection.
-static func prepare_effect(visuals: VisualControl, visual_type: VisualControl.Type) -> VisualEffect:
+static func prepare_effect(visuals: VisualLayer, visual_type: Visuals.Type) -> VisualEffect:
 	var previous := AgentSetting.get_visual_type()
 	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, visual_type)
 	var effect := visuals.prepare_effect()

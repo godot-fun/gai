@@ -1,5 +1,5 @@
 func particle_assembly_factory_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.PARTICLE_ASSEMBLY_ART)
+	var effect := Visuals.create(Visuals.Type.PARTICLE_ASSEMBLY_ART)
 	assert(effect is ParticleAssemblyArt)
 	effect.free()
 	pass

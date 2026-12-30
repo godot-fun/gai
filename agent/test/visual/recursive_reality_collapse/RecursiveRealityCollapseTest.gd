@@ -2,7 +2,7 @@ extends RefCounted
 
 
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.RECURSIVE_REALITY_COLLAPSE)
+	var effect := Visuals.create(Visuals.Type.RECURSIVE_REALITY_COLLAPSE)
 	assert(effect is RecursiveRealityCollapse)
 	effect.free()
 	pass

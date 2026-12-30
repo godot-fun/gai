@@ -12,7 +12,7 @@ const LENS_SHADER := "res://agent/views/visuals/stellar_field/sf_lens.gdshader"
 
 
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.STELLAR_FIELD)
+	var effect := Visuals.create(Visuals.Type.STELLAR_FIELD)
 	assert(effect != null)
 	assert(effect is StellarField)
 	effect.free()
@@ -21,7 +21,7 @@ static func visual_type_is_registered_test() -> void:
 
 static func preview_registers_effect_test() -> void:
 	var source := FileAccess.get_file_as_string("res://agent/test/visual/VisualEffectPreview.gd")
-	assert(source.contains("VisualControl.Type.STELLAR_FIELD"))
+	assert(source.contains("Visuals.Type.STELLAR_FIELD"))
 	pass
 
 

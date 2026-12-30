@@ -11,7 +11,7 @@ func new_effect() -> SolarSystem:
 ## Asserted from source for the same reason as [GoBoard] and [Orrery]: loading the factory script
 ## makes the headless runner crash at shutdown, so it is not instantiated here.
 static func visual_type_is_registered_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/views/visuals/VisualControl.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/Visuals.gd")
 	assert(source.contains("\tSOLAR_SYSTEM,"))
 	assert(source.contains("Type.SOLAR_SYSTEM:"))
 	assert(source.contains("return SolarSystem.new()"))
@@ -26,9 +26,9 @@ static func translations_exist_test() -> void:
 
 
 static func terminal_starfield_is_not_a_standalone_visual_type_test() -> void:
-	var control_source := FileAccess.get_file_as_string("res://agent/views/visuals/VisualControl.gd")
+	var factory_source := FileAccess.get_file_as_string("res://agent/views/visuals/Visuals.gd")
 	var preview_source := FileAccess.get_file_as_string("res://agent/test/visual/VisualEffectPreview.gd")
-	assert(not control_source.contains("TERMINAL_STAR_FIELD"))
+	assert(not factory_source.contains("TERMINAL_STAR_FIELD"))
 	assert(not preview_source.contains("Terminal Star Field"))
 	for locale_path: String in ["res://agent/i18n/locale/en.json", "res://agent/i18n/locale/zh.json"]:
 		assert(not FileAccess.get_file_as_string(locale_path).contains("visual_terminal_star_field"))

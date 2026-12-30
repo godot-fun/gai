@@ -2,7 +2,7 @@ extends RefCounted
 
 
 static func visual_type_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.TOOL_CONSTELLATION)
+	var effect := Visuals.create(Visuals.Type.TOOL_CONSTELLATION)
 	assert(effect != null)
 	effect.free()
 	pass

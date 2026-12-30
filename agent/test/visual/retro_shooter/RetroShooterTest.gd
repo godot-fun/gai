@@ -1,5 +1,5 @@
 static func visual_type_is_registered_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.RETRO_SHOOTER)
+	var effect := Visuals.create(Visuals.Type.RETRO_SHOOTER)
 	assert(effect is RetroShooter)
 	effect.free()
 	pass

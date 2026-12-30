@@ -342,7 +342,7 @@ func on_effect_visibility_changed() -> void:
 		core.set_rendering(false)
 		nebula.set_rendering(false)
 		whale.rest()
-		# VisualControl keeps the last effect alive between runs. Relinquish
+		# VisualLayer keeps the last effect alive between runs. Relinquish
 		# the full-sized color, depth and MSAA targets while the chat is idle.
 		core.world.size = Vector2i(2, 2)
 		nebula.volume.size = Vector2i(2, 2)

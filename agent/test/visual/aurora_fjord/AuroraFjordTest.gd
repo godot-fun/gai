@@ -2,7 +2,7 @@
 
 
 func factory_and_locale_test() -> void:
-	var effect := VisualControl.create_effect(VisualControl.Type.AURORA_FJORD)
+	var effect := Visuals.create(Visuals.Type.AURORA_FJORD)
 	assert(effect is AuroraFjord)
 	for locale in ["en", "zh"]:
 		var text := FileAccess.get_file_as_string("res://agent/i18n/locale/%s.json" % locale)

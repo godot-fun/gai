@@ -43,7 +43,7 @@ const TURN_SEQUENCE := 12
 const LOCK_TURN := 5
 const CAMERA_POSITION := Vector3(0.0, 0.0, 12.4)
 
-## VisualControl creates a fresh effect for each run. Share immutable maps
+## VisualLayer creates a fresh effect for each run. Share immutable maps
 ## and stock meshes, keeping lighting, pivots and animated materials local.
 static var finish_textures: Dictionary[int, ImageTexture] = {}
 static var cubie_mesh: ArrayMesh

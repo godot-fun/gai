@@ -10,7 +10,7 @@ func new_deck() -> Orrery:
 
 ## Asserted from source for the same reason as [GoBoard]: the factory script is not loaded here.
 func visual_type_is_registered_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/views/visuals/VisualControl.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/Visuals.gd")
 	assert(source.contains("\tORRERY,"))
 	assert(source.contains("Type.ORRERY:"))
 	assert(source.contains("return Orrery.new()"))
@@ -688,10 +688,10 @@ func camera_exit_at_different_frame_rates_test() -> void:
 
 func rings_render_above_the_ui_without_a_screen_copy_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
-	var visuals := VisualControl.new()
+	var visuals := VisualLayer.new()
 	tree.root.add_child.call_deferred(visuals)
 	await tree.process_frame
-	var effect := SimulateAgent.prepare_effect(visuals, VisualControl.Type.ORRERY) as Orrery
+	var effect := SimulateAgent.prepare_effect(visuals, Visuals.Type.ORRERY) as Orrery
 	assert(visuals.layer > 0)
 	assert(effect.find_children("*", "BackBufferCopy", true, false).is_empty())
 	assert(effect.screen_viewport != null and effect.screen_viewport.transparent_bg)

@@ -30,7 +30,7 @@ func apply_theme() -> void:
 
 
 func update_icon() -> void:
-	var active := AgentSetting.get_visual_type() != VisualControl.Type.NONE
+	var active := AgentSetting.get_visual_type() != Visuals.Type.NONE
 	AgentToolbarButton.style_tool(self, I18n.t("agent.toolbar.visuals"), Icons.MDI_WAND_STARS, active)
 	pass
 
@@ -38,8 +38,8 @@ func update_icon() -> void:
 func _pressed() -> void:
 	var selected := AgentSetting.get_visual_type()
 	popup.clear()
-	for visual_name: String in VisualControl.Type:
-		var id: int = VisualControl.Type[visual_name]
+	for visual_name: String in Visuals.Type:
+		var id: int = Visuals.Type[visual_name]
 		popup.add_radio_check_item(I18n.t("agent.toolbar.visual_" + visual_name.to_lower()), id)
 		popup.set_item_checked(popup.item_count - 1, id == selected)
 	var content_size := popup.get_contents_minimum_size()

@@ -295,7 +295,7 @@ class Burst extends RefCounted:
 	var color: Color = Color.WHITE
 
 
-## VisualControl creates a fresh effect for each run. Continue the tour across short
+## VisualLayer creates a fresh effect for each run. Continue the tour across short
 ## runs in this app process without writing a setting or retaining any scene nodes.
 static var tour_cursor := -1
 static var previous_route: SolarDirector.Route
