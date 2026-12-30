@@ -1,7 +1,7 @@
 class_name Murmuration
 extends VisualEffect
 
-## A rolling flock behind the chat. The distant birds and the individually
+## A rolling flock over the chat. The distant birds and the individually
 ## steered swifts share a flight path, with three close passes in front.
 
 const Trail := preload("res://agent/views/visuals/murmuration/MurmurationTrail.gd")

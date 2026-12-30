@@ -1,7 +1,7 @@
 class_name FallingSand
 extends SimulationEffect
 
-## Falling sand hourglass (沙漏沉积): the run settles behind the interface as sand strata. Streamed
+## Falling sand hourglass (沙漏沉积): the run settles over the interface as sand strata. Streamed
 ## answers pour from a spout that sweeps along the window top like a typing caret and builds dunes,
 ## reasoning sifts a fine pale layer across the whole width, and each new turn lays a dark divider
 ## line. Every running tool pours its own colored stream from its column; a failed tool soaks the

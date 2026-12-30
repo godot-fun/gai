@@ -28,10 +28,6 @@ var pending_echo_text: String = ""
 var text_echoes: Array[Label] = []
 
 
-func is_overlay() -> bool:
-	return true
-
-
 func _ready() -> void:
 	super._ready()
 	screen_rect = ColorRect.new()

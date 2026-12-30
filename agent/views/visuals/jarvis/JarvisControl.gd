@@ -21,10 +21,6 @@ var phase_after_tools := OrbPhase.Phase.AWAKE
 @onready var char_overlay := JarvisOrbCharOverlay.new()
 
 
-func is_overlay() -> bool:
-	return true
-
-
 func _ready() -> void:
 	super._ready()
 	build_scene()

@@ -2,7 +2,7 @@ class_name FractalZoom
 extends VisualEffect
 
 ## Infinite Mandelbrot zoom (分形无限缩放): glowing filaments of the set dive toward famous
-## boundary points behind the interface. Streamed answers speed the dive, reasoning cycles the
+## boundary points over the interface. Streamed answers speed the dive, reasoning cycles the
 ## palette, and every tool surfaces and dives into that tool's own point. A finished tool flashes
 ## the filaments; a failed one tints them red. The end of the run zooms back out to the whole set.
 

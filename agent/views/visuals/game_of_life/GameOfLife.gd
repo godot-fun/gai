@@ -1,7 +1,7 @@
 class_name GameOfLife
 extends SimulationEffect
 
-## Conway's Game of Life (康威生命游戏) running on the GPU behind the interface. Every turn plants
+## Conway's Game of Life (康威生命游戏) running on the GPU over the interface. Every turn plants
 ## a Gosper glider gun, every tool seeds an acorn that blooms for hundreds of generations in its
 ## own hue, and a finished tool launches spaceships while a failed one spills red soup. Streamed
 ## answers sprinkle soup along a typing caret and reasoning releases stray gliders. After the

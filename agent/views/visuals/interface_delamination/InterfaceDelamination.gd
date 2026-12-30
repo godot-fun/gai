@@ -24,10 +24,6 @@ var chat_area_control: Control
 var anchor_refresh_clock: float = ANCHOR_REFRESH_SECONDS
 
 
-func is_overlay() -> bool:
-	return true
-
-
 func _ready() -> void:
 	super._ready()
 	screen_rect = ColorRect.new()

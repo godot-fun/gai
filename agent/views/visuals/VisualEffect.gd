@@ -12,7 +12,7 @@ extends Control
 ## Switching chats must leave the animation running. Size the effect from its own rect and
 ## keep its layout and clipping stable when the chat input grows or shrinks.
 ##
-## Effects draw behind the UI by default. Override [method is_overlay] to draw above it.
+## Effects draw above the UI by default. Keep unused areas transparent and let input pass through.
 ## Let [VisualControl] size the root. Preserve inherited alpha in the final draw so
 ## [method set_visual_visible] can fade the effect. Neon and ink colors live on [VisualColor].
 
@@ -40,9 +40,9 @@ func on_resized() -> void:
 	pass
 
 
-## [VisualControl] queries this before the effect enters the scene tree.
+## Return false to draw behind the UI. Called before entering the scene tree.
 func is_overlay() -> bool:
-	return false
+	return true
 
 
 func fade_in_seconds() -> float:

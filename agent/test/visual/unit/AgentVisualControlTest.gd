@@ -3,23 +3,6 @@ extends RefCounted
 const AGENT := preload("res://agent/Agent.tscn")
 const Type := VisualControl.Type
 
-## Expected foreground effects independent of each effect's implementation.
-const OVERLAYS := [
-	Type.JARVIS, Type.CAT_3D, Type.SHIBA_3D,
-	Type.TRANSFORMER, Type.EVENT_HORIZON, Type.HOLO_FOIL, Type.SOAP_BUBBLES,
-	Type.FILTER_CAROUSEL, Type.ELECTRONIC_CONTOURS, Type.READING_LOUPE,
-	Type.PHOSPHOR_SCOPE, Type.HEAT_MIRAGE, Type.EINK_REFRESH, Type.IMPOSSIBLE_ROOM,
-	Type.PHASE_WEAVE, Type.TOPOLOGICAL_FOLD, Type.INTERFACE_DELAMINATION,
-	Type.ZERO_GRAVITY, Type.RECURSIVE_REALITY_COLLAPSE, Type.EMBER_SNAP,
-	Type.RIPPLE_SURFACE, Type.THERMAL_TRACE, Type.INK_FLUID, Type.GLASS_RAIN,
-	Type.DATAMOSH, Type.DARKROOM,
-]
-
-
-class DefaultEffect extends VisualEffect:
-	pass
-
-
 ## Mount the real UI without starting services or opening saved sessions.
 class TestAgent extends Agent:
 	func _ready() -> void:
@@ -35,13 +18,6 @@ class TestAgent extends Agent:
 		pass
 
 
-static func new_effect_defaults_to_background_test() -> void:
-	var effect := DefaultEffect.new()
-	assert(not effect.is_overlay())
-	effect.free()
-	pass
-
-
 static func every_effect_mounts_on_the_expected_layer_test() -> void:
 	assert(VisualControl.BACKGROUND_LAYER < 0 and VisualControl.OVERLAY_LAYER > 0)
 	for id: int in Type.values():
@@ -51,15 +27,14 @@ static func every_effect_mounts_on_the_expected_layer_test() -> void:
 		var effect := SimulateAgent.prepare_effect(visuals, id as VisualControl.Type)
 		var name := str(Type.find_key(id))
 		assert(effect != null and effect.get_parent() == visuals, name)
-		var overlay := id in OVERLAYS
-		assert(effect.is_overlay() == overlay, name)
-		var expected := VisualControl.OVERLAY_LAYER if overlay else VisualControl.BACKGROUND_LAYER
+		var background := id in [Type.CIRCUIT_BOARD, Type.LAVA_LAMP, Type.SAND_DUNES, Type.NOISE_TERRAIN]
+		var expected := VisualControl.BACKGROUND_LAYER if background else VisualControl.OVERLAY_LAYER
 		assert(visuals.layer == expected, name)
 		visuals.free()
 	pass
 
 
-func simulation_layers_are_set_on_tree_entry_test() -> void:
+func switching_to_circuit_board_and_back_sets_layer_before_tree_entry_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	var stage := SimulateAgent.create_visual_viewport(tree.root, Vector2i(320, 180))
@@ -68,8 +43,9 @@ func simulation_layers_are_set_on_tree_entry_test() -> void:
 	var layers: Array[int] = []
 	visuals.child_entered_tree.connect(func(_child: Node) -> void: layers.append(visuals.layer))
 	SimulateAgent.prepare_effect(visuals, Type.RIPPLE_SURFACE)
+	SimulateAgent.prepare_effect(visuals, Type.CIRCUIT_BOARD)
 	SimulateAgent.prepare_effect(visuals, Type.GAME_OF_LIFE)
-	assert(layers == [VisualControl.OVERLAY_LAYER, VisualControl.BACKGROUND_LAYER])
+	assert(layers == [VisualControl.OVERLAY_LAYER, VisualControl.BACKGROUND_LAYER, VisualControl.OVERLAY_LAYER])
 	stage.free()
 	pass
 
@@ -88,7 +64,7 @@ func mount_agent() -> Agent:
 	return app
 
 
-func switching_from_go_board_to_jarvis_restores_overlay_test() -> void:
+func switching_from_go_board_to_jarvis_keeps_overlay_test() -> void:
 	var app := await mount_agent()
 	var visuals: VisualControl = app.get_node("VisualControl")
 	assert(RenderingServer.get_default_clear_color().is_equal_approx(Colors.app_background))
@@ -97,7 +73,7 @@ func switching_from_go_board_to_jarvis_restores_overlay_test() -> void:
 	visuals.on_agent_start(-1)
 	var board := visuals.current_effect as GoBoard
 	assert(board != null and board.visible)
-	assert(visuals.layer == VisualControl.BACKGROUND_LAYER)
+	assert(visuals.layer == VisualControl.OVERLAY_LAYER)
 	assert(app.chat_area_panel.get_theme_stylebox("panel") is StyleBoxEmpty)
 	assert(board.find_children("*", "BackBufferCopy", true, false).is_empty())
 	assert(board.get_global_rect() == app.get_global_rect())

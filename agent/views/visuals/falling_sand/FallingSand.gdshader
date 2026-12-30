@@ -1,6 +1,6 @@
 shader_type canvas_item;
 
-// Sand grains drawn as small square cells behind the interface. The tag picks the hue: the
+// Sand grains drawn as small square cells over the interface. The tag picks the hue: the
 // accent rotated per tool, a pale grain for reasoning, and a dark grain for turn dividers. Wet
 // grains darken toward the error color, and grains facing open air catch a highlight so the
 // dunes read in relief.

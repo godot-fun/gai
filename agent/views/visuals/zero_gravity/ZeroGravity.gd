@@ -73,10 +73,6 @@ var sidebar_reevaluation_clock: float = 0.0
 var chat_anchor_control: Control
 
 
-func is_overlay() -> bool:
-	return true
-
-
 func _ready() -> void:
 	super._ready()
 	screen_rect = ColorRect.new()

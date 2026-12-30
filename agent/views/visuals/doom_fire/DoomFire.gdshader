@@ -1,7 +1,7 @@
 shader_type canvas_item;
 render_mode unshaded, blend_premul_alpha;
 
-// Doom fire drawn as crisp pixels behind the interface. Heat is quantized to the 37 steps of
+// Doom fire drawn as crisp pixels over the interface. Heat is quantized to the 37 steps of
 // the original palette (black, deep red, red, orange, yellow, white); cold cells stay clear.
 // Embers float up above the flames. A failed tool cools the palette toward the error color.
 uniform sampler2D field_tex : repeat_disable, filter_nearest;

@@ -60,10 +60,6 @@ var panel_time: float = 0.0
 var rng := RandomNumberGenerator.new()
 
 
-func is_overlay() -> bool:
-	return true
-
-
 func _ready() -> void:
 	super._ready()
 	screen_rect = ColorRect.new()

@@ -1,7 +1,7 @@
 class_name ChromeBlob
 extends VisualEffect
 
-## Liquid chrome behind the chat. Each tool reshapes a single mesh, so the reflections
+## Liquid chrome over the chat. Each tool reshapes a single mesh, so the reflections
 ## run across the moving surface throughout the transition. Drag anywhere on the stage
 ## to orbit it. [ChatEntryCursor] feeds the live inscription one sentence at a time.
 ##

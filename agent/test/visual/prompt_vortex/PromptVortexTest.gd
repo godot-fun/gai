@@ -230,22 +230,19 @@ func check_quadrants(before: Image, after: Image) -> void:
 	pass
 
 
-## Foreground pixels must stay intact even where the wordmark is brightest.
+## The wordmark overlays the UI while the clear center shows the original UI color.
 func check_chat_contrast(view: SubViewport, effect: PromptVortex) -> void:
-	var foreground := ColorRect.new()
-	foreground.size = Vector2(view.size)
-	view.add_child(foreground)
-	view.move_child(foreground, 0)
+	var chat := ColorRect.new()
+	chat.size = Vector2(view.size)
+	view.add_child(chat)
 	for light: bool in [false, true]:
-		foreground.color = Color.BLACK if light else Color.WHITE
+		chat.color = Color.WHITE if light else Color.BLACK
 		effect.vortex_material.set_shader_parameter("light_theme", light)
 		await RenderingServer.frame_post_draw
 		var image := view.get_texture().get_image()
-		for y in range(160, 200):
-			for x in range(275, 365):
-				var color := image.get_pixel(x, y)
-				var difference := color - foreground.color
-				assert(maxf(absf(difference.r), maxf(absf(difference.g), absf(difference.b))) < 0.005)
+		assert(image.get_pixel(320, 195).is_equal_approx(chat.color))
+		var difference := image.get_pixel(283, 175) - chat.color
+		assert(maxf(absf(difference.r), maxf(absf(difference.g), absf(difference.b))) > 0.05)
 	pass
 
 

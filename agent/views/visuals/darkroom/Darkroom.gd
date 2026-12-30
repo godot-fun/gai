@@ -37,10 +37,6 @@ var lap_energy: float = 0.0
 var frame_delta: float = 0.0
 
 
-func is_overlay() -> bool:
-	return true
-
-
 func field_shader() -> Shader:
 	return FIELD_SHADER
 

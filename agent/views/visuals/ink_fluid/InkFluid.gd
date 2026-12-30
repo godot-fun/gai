@@ -24,10 +24,6 @@ var velocity_dissipation: float = RUN_VELOCITY_DISSIPATION
 var ink_dissipation: float = RUN_INK_DISSIPATION
 
 
-func is_overlay() -> bool:
-	return true
-
-
 func field_shader() -> Shader:
 	return FIELD_SHADER
 

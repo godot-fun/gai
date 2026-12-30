@@ -22,10 +22,6 @@ var caret: Vector2 = Vector2(0.22, 0.7)
 var damping: float = RUN_DAMPING
 
 
-func is_overlay() -> bool:
-	return true
-
-
 func field_shader() -> Shader:
 	return FIELD_SHADER
 

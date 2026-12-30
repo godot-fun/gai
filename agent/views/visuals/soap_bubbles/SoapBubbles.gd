@@ -974,10 +974,6 @@ var spawning: bool = false
 var rng := RandomNumberGenerator.new()
 
 
-func is_overlay() -> bool:
-	return true
-
-
 func _ready() -> void:
 	super._ready()
 	clip_contents = true

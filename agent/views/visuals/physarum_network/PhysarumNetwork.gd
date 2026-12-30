@@ -1,7 +1,7 @@
 class_name PhysarumNetwork
 extends SimulationEffect
 
-## Physarum (黏菌网络): tens of thousands of slime-mold agents crawl behind the interface, following
+## Physarum (黏菌网络): tens of thousands of slime-mold agents crawl over the interface, following
 ## and reinforcing each other's trails until they self-organize into a vein network. Every tool
 ## call drops food at its own spot and the mold grows toward it, so a run draws a transit map
 ## between the tools it used. Streamed answers speed the mold up, reasoning makes it wander, and

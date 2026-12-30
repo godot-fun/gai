@@ -31,10 +31,6 @@ var bead_budget: float = 0.0
 var faucets: Array[Vector3] = []
 
 
-func is_overlay() -> bool:
-	return true
-
-
 func field_shader() -> Shader:
 	return FIELD_SHADER
 

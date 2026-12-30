@@ -1,7 +1,7 @@
 extends TextureRect
 
 ## A single transparent surface keeps the notes, glows and ink together
-## before compositing behind the chat. The layout supplies a fixed bottom margin.
+## before compositing above the chat. The layout supplies a fixed bottom margin.
 const COMPOSITE := preload("composite.gdshader")
 const MAX_PIXELS := 5760000.0
 

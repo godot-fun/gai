@@ -69,10 +69,6 @@ var film_pending_wait := 0.0
 var _last_frame_us := 0
 
 
-func is_overlay() -> bool:
-	return true
-
-
 func _ready() -> void:
 	super._ready()
 	reduced_motion = OS.has_feature("mobile")

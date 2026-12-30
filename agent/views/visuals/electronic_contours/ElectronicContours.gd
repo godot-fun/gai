@@ -27,10 +27,6 @@ var quake_progress: float = 1.2
 var active_line_count: float = MIN_LINE_COUNT
 
 
-func is_overlay() -> bool:
-	return true
-
-
 func _ready() -> void:
 	super._ready()
 	screen_rect = ColorRect.new()

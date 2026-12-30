@@ -113,6 +113,10 @@ var pending_size := Vector2.ZERO
 var resize_delay := 0.0
 
 
+func is_overlay() -> bool:
+	return false
+
+
 func _ready() -> void:
 	super._ready()
 	stage = BoardStage.new()

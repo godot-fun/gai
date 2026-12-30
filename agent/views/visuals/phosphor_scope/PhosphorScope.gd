@@ -31,10 +31,6 @@ var phase_direction: float = 1.0
 var idle_shader_applied: bool = false
 
 
-func is_overlay() -> bool:
-	return true
-
-
 func _ready() -> void:
 	super._ready()
 	screen_rect = ColorRect.new()

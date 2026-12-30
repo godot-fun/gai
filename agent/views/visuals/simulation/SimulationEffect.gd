@@ -3,7 +3,7 @@ class_name SimulationEffect
 extends VisualEffect
 
 ## Base for effects whose field persists on the GPU between frames. A [SimulationChain] steps
-## the field. The display shader paints a background or processes the UI. Event hooks only queue
+## the field. The display shader draws over or processes the UI. Event hooks only queue
 ## impulses and move CPU scalars, so they are safe before the effect enters the tree.
 ## [member activity] is the presence of the effect: the display is an identity pass at zero and
 ## the chain stops rendering once activity, impulses, and pending resets are all idle.

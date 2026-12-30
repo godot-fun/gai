@@ -59,10 +59,6 @@ var keyframe: float = KEYFRAME_IDLE
 var sources: Array[MotionSource] = []
 
 
-func is_overlay() -> bool:
-	return true
-
-
 func field_shader() -> Shader:
 	return FIELD_SHADER
 

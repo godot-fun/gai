@@ -1,7 +1,7 @@
 shader_type canvas_item;
 render_mode unshaded, blend_premul_alpha;
 
-// Life cells drawn as small rounded squares behind the interface. Living cells take the
+// Life cells drawn as small rounded squares over the interface. Living cells take the
 // accent hue rotated by their species tag; dead cells leave a fading afterglow. Tag 1 marks
 // cells born from a failed tool and paints them in the error color.
 uniform sampler2D field_tex : repeat_disable, filter_nearest;

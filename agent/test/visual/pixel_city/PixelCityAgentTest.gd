@@ -13,11 +13,6 @@ var events := AgentEvents.events
 
 func _ready() -> void:
 	viewport = SimulateAgent.create_visual_viewport(self, Vector2i(960, 540))
-	var ink := ColorRect.new()
-	ink.color = Colors.primary_text
-	ink.position = Vector2(110, 100)
-	ink.size = Vector2(20, 20)
-	viewport.add_child(ink)
 	viewport.add_child(bridge)
 	var previous := AgentSetting.get_visual_type()
 	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, VisualControl.Type.PIXEL_CITY)
@@ -94,14 +89,22 @@ func run_scenario() -> String:
 
 
 ## A bright test strip belongs to the shore only. A change below it proves that
-## the water samples live scenery. The desktop marker must remain unmodified.
+## the water samples live scenery. The UI marker shows through the city overlay.
 func inspect_render(city: PixelCity) -> String:
+	var marker := ColorRect.new()
+	marker.position = Vector2(110, 100)
+	marker.size = Vector2(20, 20)
+	marker.color = Color.BLACK
+	viewport.add_child(marker)
 	await RenderingServer.frame_post_draw
-	var frame := viewport.get_texture().get_image()
-	if frame.get_width() >= 130 and frame.get_height() >= 120:
-		var sample := frame.get_pixel(120, 110)
-		if absf(sample.get_luminance() - Colors.primary_text.get_luminance()) > 0.025:
-			return "text marker covered"
+	var dark := viewport.get_texture().get_image().get_pixel(120, 110)
+	marker.color = Color.WHITE
+	await RenderingServer.frame_post_draw
+	var light := viewport.get_texture().get_image().get_pixel(120, 110)
+	marker.free()
+	var transmission := light.get_luminance() - dark.get_luminance()
+	if transmission <= 0.01 or transmission >= 0.99:
+		return "city and UI did not blend"
 	var before := city.stage.get_texture().get_image()
 	var lamp := ColorRect.new()
 	lamp.color = Color.GREEN
@@ -138,7 +141,7 @@ func inspect_chat_layout() -> String:
 	composer.size = Vector2(60, 60)
 	start_session(FIRST)
 	var city := bridge.current_effect as PixelCity
-	if city == null or bridge.layer != VisualControl.BACKGROUND_LAYER:
+	if city == null or bridge.layer != VisualControl.OVERLAY_LAYER:
 		return "waterfront layer"
 	city.set_process(false)
 	city.set_visual_visible(true, false)
@@ -158,17 +161,15 @@ func inspect_chat_layout() -> String:
 		return "input changed the framing"
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
-		var screen := viewport.get_texture().get_image()
-		var pixel := Vector2i(origin + composer.get_rect().get_center())
-		if screen.get_size().x > pixel.x and screen.get_size().y > pixel.y:
-			var sample := screen.get_pixelv(pixel)
-			var style := composer.get_theme_stylebox("panel") as StyleBoxFlat
-			if absf(sample.get_luminance() - style.bg_color.get_luminance()) > 0.025:
-				return "input covered"
+		var motion := InputEventMouseMotion.new()
+		motion.position = origin + composer.get_rect().get_center()
+		viewport.push_input(motion, true)
+		if viewport.gui_get_hovered_control() != composer:
+			return "city intercepted composer input"
 	panel.hide()
 	city.update_child_nodes()
 	if not city.surface.visible or city.stage.size != start or not city.weather.rain_particles.emitting:
-		return "hiding the chat interrupted the background"
+		return "hiding the chat interrupted the overlay"
 	city.set_visual_visible(false, false)
 	if city.surface.visible or city.stage.size != Vector2i(2, 2) or city.weather.rain_particles.emitting:
 		return "hidden effect kept rendering"

@@ -604,9 +604,8 @@ func preview_tour_visits_each_form_before_fading_test() -> void:
 	pass
 
 
-## Compare the rendered nucleus with the same pixel covered by a narrow text stroke.
-## UI draws after the star field in both palettes, even when the star saturates.
-func rendered_nucleus_preserves_foreground_strokes_test() -> void:
+## The nucleus must remain visible over a UI stroke in both palettes.
+func rendered_nucleus_overlays_ui_strokes_test() -> void:
 	if OSUtils.is_headless():
 		return
 	var tree := Engine.get_main_loop() as SceneTree
@@ -619,7 +618,7 @@ func rendered_nucleus_preserves_foreground_strokes_test() -> void:
 	view.add_child(visuals)
 	var background := ColorRect.new()
 	background.size = Vector2(view.size)
-	visuals.add_child(background)
+	view.add_child(background)
 	var stroke := ColorRect.new()
 	stroke.size = Vector2(3, 15)
 	view.add_child(stroke)
@@ -633,13 +632,13 @@ func rendered_nucleus_preserves_foreground_strokes_test() -> void:
 
 	var previous := ThemeColor.current_theme
 	var weakest_contrast := 1.0
-	var maximum_error := 0.0
+	var weakest_overlay := 1.0
 	for theme in [ThemeColor.ThemeEnum.DARK, ThemeColor.ThemeEnum.LIGHT]:
 		ThemeColor.current_theme = theme
 		ThemeColor.refresh_derived_colors()
 		field.on_theme_changed()
 		background.color = Color.BLACK if ThemeColor.is_dark_theme() else Color.WHITE
-		stroke.color = Color(0.76, 0.86, 0.91) if ThemeColor.is_dark_theme() else Color(0.12, 0.16, 0.24)
+		stroke.color = Color(0.45, 0.5, 0.55)
 		stroke.visible = true
 		field.set_visual_visible(false, false)
 		await RenderingServer.frame_post_draw
@@ -653,11 +652,11 @@ func rendered_nucleus_preserves_foreground_strokes_test() -> void:
 		stroke.visible = true
 		await RenderingServer.frame_post_draw
 		var difference := original - view.get_texture().get_image().get_pixelv(centre)
-		maximum_error = maxf(maximum_error, Vector3(difference.r, difference.g, difference.b).length())
+		weakest_overlay = minf(weakest_overlay, Vector3(difference.r, difference.g, difference.b).length())
 	ThemeColor.current_theme = previous
 	ThemeColor.refresh_derived_colors()
 	view.queue_free()
 	await tree.process_frame
 	assert(weakest_contrast > 0.35, "the unmasked nucleus should be visible in both themes")
-	assert(maximum_error < 0.012, "the foreground stroke must keep its original colour")
+	assert(weakest_overlay > 0.05, "the star must draw above the UI stroke")
 	pass

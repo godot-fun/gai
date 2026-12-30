@@ -1,7 +1,7 @@
 shader_type canvas_item;
 render_mode unshaded, blend_premul_alpha;
 
-// Slime-mold veins behind the interface. Trail density becomes tubular veins embossed from
+// Slime-mold veins over the interface. Trail density becomes tubular veins embossed from
 // their own gradient; food sources pulse as halos and spoiled food glows in the error color.
 // The same veins emit light at night and leave pigment on paper by day.
 uniform sampler2D field_tex : repeat_disable, filter_linear;

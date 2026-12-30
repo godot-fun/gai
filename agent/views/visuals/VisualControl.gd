@@ -1,8 +1,8 @@
 class_name VisualControl
 extends CanvasLayer
 
-## All active sessions share one effect. VisualControl places its canvas above or below
-## the UI and forwards events from the first active run until the last one stops.
+## All active sessions share one effect. VisualControl forwards events
+## from the first active run until the last one stops.
 ##
 ## Lay out effects once when shown. Keep that layout for the run, even if the window
 ## changes size or a parent is hidden and shown. Override VisualEffect.on_resized only for

@@ -74,6 +74,10 @@ var surface := ShaderMaterial.new()
 var layers: Array[ShaderMaterial] = [surface, needles, falls, spray, masonry, lanterns, air, mist, clouds]
 
 
+func is_overlay() -> bool:
+	return false
+
+
 func _ready() -> void:
 	super._ready()
 	terrain = SubViewport.new()

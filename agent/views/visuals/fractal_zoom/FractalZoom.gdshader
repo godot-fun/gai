@@ -1,6 +1,6 @@
 shader_type canvas_item;
 
-// Mandelbrot set behind the interface. Escaping points near the set glow along its filaments
+// Mandelbrot set over the interface. Escaping points near the set glow along its filaments
 // (distance estimate) and carry smooth iteration bands around the accent hue; far-away points
 // stay clear. The set's interior is a faint tinted silhouette.
 uniform float presence : hint_range(0.0, 1.0) = 0.0;

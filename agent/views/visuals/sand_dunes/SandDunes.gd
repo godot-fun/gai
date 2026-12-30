@@ -37,6 +37,10 @@ func _init() -> void:
 	pass
 
 
+func is_overlay() -> bool:
+	return false
+
+
 func _ready() -> void:
 	super._ready()
 	canvas = ColorRect.new()

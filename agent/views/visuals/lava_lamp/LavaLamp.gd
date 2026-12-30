@@ -146,6 +146,10 @@ var last_size := Vector2.ZERO
 var rng := RandomNumberGenerator.new()
 
 
+func is_overlay() -> bool:
+	return false
+
+
 func _ready() -> void:
 	super._ready()
 	surface = WaxSurface.new()

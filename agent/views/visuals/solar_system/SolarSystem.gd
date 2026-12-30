@@ -2,7 +2,7 @@ class_name SolarSystem
 extends VisualEffect
 
 ## Solar system (太阳系), adapted from the Godot 3D Planet Generator noise presets.
-## A [SubViewport] renders a real 3D scene behind the chat with the star, eight planets,
+## A [SubViewport] renders a real 3D scene over the chat with the star, eight planets,
 ## six moons, two ring systems, an asteroid belt and a comet against a parallax starfield.
 ## A new itinerary each lap links the planet, moon, comet, ring and gravity-assist shots.
 ## Ten encounters share that camera, from eclipses and eruptions to a

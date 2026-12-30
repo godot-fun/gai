@@ -73,10 +73,6 @@ var end_red: float = 0.0
 var shader_time: float = 0.0
 
 
-func is_overlay() -> bool:
-	return true
-
-
 func _ready() -> void:
 	super._ready()
 	surface_rect = ColorRect.new()

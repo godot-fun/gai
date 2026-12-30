@@ -1,6 +1,6 @@
 extends Node2D
 
-## All ink is drawn into a transparent sheet behind the chat.
+## All ink is drawn into a transparent sheet over the chat.
 ## Only the moving compass and nib redraw each frame. The wings are retained.
 const Curves := preload("GenesisCurves.gd")
 const Silk := preload("GenesisSilk.gd")

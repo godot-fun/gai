@@ -351,7 +351,7 @@ func queued_run_during_exit_test() -> void:
 	pass
 
 
-## Check the rain and reflections on the effect's canvas, then draw a UI stroke on layer 0.
+## The rain crosses a UI stroke on layer 0 while gaps leave the stroke visible.
 func rendered_rain_and_text_contrast_test() -> void:
 	if OSUtils.is_headless():
 		return
@@ -367,7 +367,7 @@ func rendered_rain_and_text_contrast_test() -> void:
 	var backdrop := ColorRect.new()
 	backdrop.size = view.size
 	backdrop.visible = false
-	visuals.add_child(backdrop)
+	view.add_child(backdrop)
 	var stroke := ColorRect.new()
 	stroke.position = Vector2(0.0, 118.0)
 	stroke.size = Vector2(view.size.x, 3.0)
@@ -415,13 +415,20 @@ func rendered_rain_and_text_contrast_test() -> void:
 	stroke.visible = true
 	for light: bool in [false, true]:
 		backdrop.color = Color.WHITE if light else Color.BLACK
-		stroke.color = Color.BLACK if light else Color.WHITE
+		stroke.color = Color(0.35, 0.35, 0.35) if light else Color(0.65, 0.65, 0.65)
 		for shader: ShaderMaterial in [effect.rain_material, effect.horizon_material]:
 			shader.set_shader_parameter("light_mode", 1.0 if light else 0.0)
 		await RenderingServer.frame_post_draw
 		var frame := view.get_texture().get_image()
+		var covered := 0
+		var untouched := 0
 		for x in view.size.x:
 			var difference := frame.get_pixel(x, 119) - stroke.color
-			assert(maxf(absf(difference.r), maxf(absf(difference.g), absf(difference.b))) < 0.005)
+			var contrast := maxf(absf(difference.r), maxf(absf(difference.g), absf(difference.b)))
+			if contrast > 0.03:
+				covered += 1
+			if contrast < 0.005:
+				untouched += 1
+		assert(covered > 0 and untouched > 0)
 	view.queue_free()
 	pass

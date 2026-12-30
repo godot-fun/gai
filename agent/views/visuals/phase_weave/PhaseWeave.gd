@@ -21,10 +21,6 @@ var temporal_direction: float = 1.0
 var active_slice_count: float = MIN_SLICE_COUNT
 
 
-func is_overlay() -> bool:
-	return true
-
-
 func _ready() -> void:
 	super._ready()
 	screen_rect = ColorRect.new()

@@ -577,7 +577,7 @@ func render_smoke_test() -> void:
 
 ## A dark user bubble can be just five green levels above the paper.
 ## Paint a dozen overlapping strokes across bare paper, a panel and a glyph.
-func repeated_strokes_do_not_bury_a_chat_message_test() -> void:
+func repeated_strokes_overlay_chat_and_reveal_it_when_hidden_test() -> void:
 	if OSUtils.is_headless():
 		return
 	for dark: bool in [true, false]:
@@ -592,18 +592,14 @@ func repeated_strokes_do_not_bury_a_chat_message_test() -> void:
 		viewport.size = Vector2i(480, 160)
 		viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		await attach_stage(viewport)
-		var canvas := CanvasLayer.new()
-		canvas.layer = VisualControl.BACKGROUND_LAYER
+		var canvas := VisualControl.new()
 		viewport.add_child(canvas)
 		for i in range(3):
 			var swatch := ColorRect.new()
 			swatch.size = Vector2(160, 160)
 			swatch.position.x = 160.0 * i
 			swatch.color = [paper, panel, glyph][i]
-			if i == 0:
-				canvas.add_child(swatch)
-			else:
-				viewport.add_child(swatch)
+			viewport.add_child(swatch)
 		for _layer in range(12):
 			var dab := ColorRect.new()
 			dab.size = Vector2(viewport.size)
@@ -613,6 +609,11 @@ func repeated_strokes_do_not_bury_a_chat_message_test() -> void:
 		await RenderingServer.frame_post_draw
 		var image := viewport.get_texture().get_image()
 		assert(absf(image.get_pixel(80, 80).g - paper.g) > 0.5)
+		assert(absf(image.get_pixel(240, 80).g - panel.g) > 0.5)
+		assert(absf(image.get_pixel(400, 80).g - glyph.g) > 0.05)
+		canvas.hide()
+		await RenderingServer.frame_post_draw
+		image = viewport.get_texture().get_image()
 		assert(absf(image.get_pixel(240, 80).g - panel.g) < 0.01)
 		assert(absf(image.get_pixel(400, 80).g - glyph.g) < 0.01)
 		viewport.free()

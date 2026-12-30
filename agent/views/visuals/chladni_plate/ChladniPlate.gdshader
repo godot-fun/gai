@@ -1,7 +1,7 @@
 shader_type canvas_item;
 render_mode unshaded, blend_premul_alpha;
 
-// Sand grains drawn behind the interface. Dense sand on the nodal lines reads as solid
+// Sand grains drawn over the interface. Dense sand on the nodal lines reads as solid
 // figures; sparse sand is a light scatter of grains that flicker where the plate still shakes.
 // A faint ghost of the current nodal figure hints where the sand is heading.
 #include "res://agent/views/visuals/chladni_plate/ChladniMode.gdshaderinc"
