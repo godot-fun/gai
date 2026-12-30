@@ -11,6 +11,7 @@ const BOARD_SIZE := 19
 const Cliffs := preload("res://agent/views/visuals/go_board/Cliffs.gd")
 const River := preload("res://agent/views/visuals/go_board/River.gd")
 const LANDSCAPE := preload("res://agent/views/visuals/go_board/Shanshui.gdshader")
+const UI_BLEND := preload("res://agent/views/visuals/go_board/UiBlend.gdshader")
 const Goban := preload("res://agent/views/visuals/go_board/Goban.gd")
 const PITCH := 1.0 / 20.5
 const BOARD_ASPECT := 1.29
@@ -124,11 +125,18 @@ var accent_color: Color = Color(0.55, 0.75, 1.0)
 var error_color: Color = Color(1.0, 0.35, 0.35)
 var rng := RandomNumberGenerator.new()
 var starfield: GoBoardStarfield
+var ui_blend := ShaderMaterial.new()
 
 
 func _ready() -> void:
 	super._ready()
 	clip_contents = true
+	# Capture the UI before the landscape, the 3D table and our own draw commands.
+	var capture := BackBufferCopy.new()
+	capture.name = "UiCapture"
+	capture.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	capture.show_behind_parent = true
+	add_child(capture)
 	starfield = GoBoardStarfield.new()
 	starfield.name = "Starfield"
 	add_child(starfield)
@@ -150,6 +158,13 @@ func _ready() -> void:
 	table = Goban.new()
 	add_child(table)
 	table.setup(BOARD_SIZE, PITCH)
+	ui_blend.shader = UI_BLEND
+	var blend := ColorRect.new()
+	blend.name = "UiBlend"
+	blend.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	blend.material = ui_blend
+	add_child(blend)
+	blend.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	sync_palette()
 	on_resized()
 	pass
@@ -813,6 +828,7 @@ func sync_palette() -> void:
 	accent_color = VisualColor.appearance_color(ThemeColor.accent_theme_color()).lerp(ink, 0.42)
 	error_color = Colors.error
 	if starfield != null:
+		ui_blend.set_shader_parameter("paper", Colors.app_background)
 		starfield.sync_palette()
 		table.set_light(light_theme, accent_color)
 		scenery.set_shader_parameter("daylight", light_theme)

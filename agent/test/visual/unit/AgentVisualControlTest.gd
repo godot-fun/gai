@@ -85,7 +85,7 @@ func switching_from_go_board_to_jarvis_keeps_overlay_test() -> void:
 	assert(board != null and board.visible)
 	assert(visuals.layer == VisualControl.OVERLAY_LAYER)
 	assert(app.chat_area_panel.get_theme_stylebox("panel") is StyleBoxEmpty)
-	assert(board.find_children("*", "BackBufferCopy", true, false).is_empty())
+	assert(board.find_children("*", "BackBufferCopy", true, false).size() == 1)
 	assert(board.get_global_rect() == app.get_global_rect())
 	var chat_rect := app.chat_area_panel.get_global_rect()
 	app.body_split.split_offset = roundi(app.agent_session_sidebar.size.x) + 80

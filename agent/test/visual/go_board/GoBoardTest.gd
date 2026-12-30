@@ -31,6 +31,62 @@ func visual_type_is_registered_test() -> void:
 	pass
 
 
+func ui_blend_preserves_text_and_keeps_board_visible_test() -> void:
+	if OSUtils.is_headless():
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var view := SubViewport.new()
+	view.size = Vector2i(640, 360)
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	tree.root.add_child(view)
+	var paper := ColorRect.new()
+	view.add_child(paper)
+	paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var label := Label.new()
+	label.text = "Go board 123"
+	label.position = Vector2(240, 140)
+	paper.add_child(label)
+	var canvas := CanvasLayer.new()
+	view.add_child(canvas)
+	var effect := GoBoard.new()
+	canvas.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.set_process(false)
+	effect.on_agent_start(1)
+	var previous := ThemeColor.current_theme
+	for theme in [ThemeColor.ThemeEnum.DARK, ThemeColor.ThemeEnum.LIGHT]:
+		ThemeColor.current_theme = theme
+		ThemeColor.refresh_derived_colors()
+		paper.color = Colors.app_background
+		label.add_theme_color_override("font_color", Colors.secondary_text)
+		effect.on_theme_changed()
+		effect.set_visual_visible(false, false)
+		await RenderingServer.frame_post_draw
+		var base := view.get_texture().get_image()
+		effect.set_visual_visible(true, false)
+		effect._process(0.016)
+		for frame in 4:
+			await RenderingServer.frame_post_draw
+		var blended := view.get_texture().get_image()
+		var glyph_pixels := 0
+		var board_pixels := 0
+		for y in range(120, 240):
+			for x in range(200, 440):
+				var before := base.get_pixel(x, y).get_luminance()
+				var change := absf(blended.get_pixel(x, y).get_luminance() - before)
+				if absf(before - paper.color.get_luminance()) > 0.2:
+					glyph_pixels += 1
+					assert(change < 0.03)
+				elif change > 0.05:
+					board_pixels += 1
+		assert(glyph_pixels > 50 and board_pixels > 500)
+	ThemeColor.current_theme = previous
+	ThemeColor.refresh_derived_colors()
+	view.free()
+	pass
+
+
 func translations_exist_test() -> void:
 	for locale_path: String in ["res://agent/i18n/locale/en.json", "res://agent/i18n/locale/zh.json"]:
 		var text := FileAccess.get_file_as_string(locale_path)

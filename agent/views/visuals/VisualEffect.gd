@@ -40,7 +40,10 @@ func on_resized() -> void:
 	pass
 
 
-## Return false to draw behind the UI. Called before entering the scene tree.
+## [VisualControl] calls this before mounting the effect to choose its draw order.
+## Return [code]false[/code] to draw behind the UI. Foreground effects use the default.
+## Effects that sample the UI must stay in front and handle blending in their own
+## shader using [code]hint_screen_texture[/code]. No separate blend layer is needed.
 func is_overlay() -> bool:
 	return true
 
