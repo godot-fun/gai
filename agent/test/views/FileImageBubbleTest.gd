@@ -92,13 +92,20 @@ static func action_group_live_bubbles_test() -> void:
 	AgentEvents.events.chat_entry_update.connect(view.on_chat_entry_update)
 	for tool: String in [BrowserTool.NAME, ComputerTool.NAME]:
 		var session := AgentSessionStore.create_session()
+		AgentSessionManager.add_session_index(session)
 		RuntimeManager.get_or_create_runtime(session.id)
 		var list := view.chat_list_cache.show(session.id, container)
 		var action := {"action": "click", "ref": "e1"} if tool == BrowserTool.NAME else {"action": "wait"}
 		var args: Dictionary[String, Variant] = {"actions": [action]}
 		for i in 3:
-			if i == 1:
-				AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_THINKING, ChatEntry.TITLE_THINKING, "plan")
+			if i > 0:
+				RuntimeManager.on_turn_start(session.id)
+				RuntimeManager.on_message_update(session.id, "step ", OpenAiClient.STREAM_KIND_REASONING)
+				assert(list.get_child_count() == 3)
+				RuntimeManager.on_message_update(session.id, str(i), OpenAiClient.STREAM_KIND_REASONING)
+				if i == 2:
+					await view.chat_bubble_flusher.flush()
+					assert((list.get_child(2) as ThinkingBubble).body.text == "step 1\n\nstep 2")
 			var path := write_image("%s_%d.png" % [tool, i], Vector2i(640, 360))
 			var details := AgentToolResult.ui_image_details(tool, str(i), path)
 			var result := AgentToolResult.error(str(i), details) if i == 1 else AgentToolResult.ok(str(i), details)
@@ -112,7 +119,8 @@ static func action_group_live_bubbles_test() -> void:
 			RuntimeManager.on_tool_execution_end(session.id, str(i), tool, result)
 		await view.chat_bubble_flusher.flush()
 		assert(list.get_child_count() == 3)
-		assert((list.get_child(2) as ThinkingBubble).body.text == "plan")
+		assert((list.get_child(2) as ThinkingBubble).body.text == "step 1\n\nstep 2")
+		assert(not RuntimeManager.is_stop_requested(session.id))
 		var summary := list.get_child(0).find_children("*", "LineEdit", true, false)[0] as LineEdit
 		var expected := "click(Tab 0) › click(Tab 1) › click(Tab 2)" if tool == BrowserTool.NAME else "wait → wait → wait"
 		assert(summary.text == expected)
@@ -127,11 +135,12 @@ static func action_group_live_bubbles_test() -> void:
 		for entry: ChatEntry in saved.chat_entries:
 			view.chat_list_cache.append_entry(session.id, entry)
 		assert(rebuilt.get_child_count() == 3)
-		assert((rebuilt.get_child(2) as ThinkingBubble).body.text == "plan")
+		assert((rebuilt.get_child(2) as ThinkingBubble).body.text == "step 1\n\nstep 2")
 		if tool == BrowserTool.NAME:
 			assert((rebuilt.get_child(0) as WebToolBubble).summary.text == expected)
 		await wait_for_gallery((rebuilt.get_child(1) as ImageResultBubble).gallery, 3)
 		RuntimeManager.remove_runtime(session.id)
+		AgentSessionManager.remove_session_index(session.id)
 		AgentSessionStore.delete_session(session.id)
 	AgentEvents.events.chat_entry_add.disconnect(view.on_chat_entry_add)
 	AgentEvents.events.chat_entry_update.disconnect(view.on_chat_entry_update)

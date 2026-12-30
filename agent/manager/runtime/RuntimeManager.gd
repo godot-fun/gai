@@ -207,7 +207,7 @@ static func on_message_update(session_id: int, chunk: String, stream_kind: Strin
 		runtime.step_entry = AgentSessionManager.add_chat_entry(session, entry_kind, entry_title, chunk)
 	else:
 		runtime.step_entry.body += chunk
-	AgentEvents.events.chat_entry_update.emit(session_id, runtime.step_entry, stream_kind)
+		AgentEvents.events.chat_entry_update.emit(session_id, runtime.step_entry, stream_kind)
 	pass
 
 

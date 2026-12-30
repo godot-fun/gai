@@ -347,8 +347,15 @@ static func has_chat_history(session: AgentSession) -> bool:
 static func add_chat_entry(session: AgentSession, kind: String, entry_title: String, body: String, details: Dictionary[String, String] = {}) -> ChatEntry:
 	if session == null:
 		return null
+	var entries := session.chat_entries
+	if kind == ChatEntry.KIND_THINKING and not entries.is_empty() and entries[-1].kind == kind:
+		var previous := entries[-1]
+		if not body.is_empty():
+			previous.body = body if previous.body.is_empty() else previous.body + "\n\n" + body
+			AgentEvents.events.chat_entry_update.emit(session.id, previous, OpenAiClient.STREAM_KIND_REASONING)
+		return previous
 	var entry := ChatEntry.new(kind, entry_title, body, details)
-	session.chat_entries.append(entry)
+	entries.append(entry)
 	AgentEvents.events.chat_entry_add.emit(session.id, entry)
 	return entry
 

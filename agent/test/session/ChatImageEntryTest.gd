@@ -224,16 +224,41 @@ static func action_group_across_thinking_test() -> void:
 		action_result(session, tool, "1", "first", "a.png")
 		var first := AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_THINKING, ChatEntry.TITLE_THINKING, "plan")
 		action_result(session, tool, "2", "second", "b.png")
-		var second := AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_THINKING, ChatEntry.TITLE_THINKING, "review")
+		var review := AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_THINKING, ChatEntry.TITLE_THINKING, "review")
+		assert(review == first and first.body == "plan\n\nreview")
+		AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_THINKING, ChatEntry.TITLE_THINKING, "verify")
+		assert(session.chat_entries.size() == 3)
 		action_result(session, tool, "3", "third", "c.png")
-		assert(session.chat_entries.size() == 4)
+		assert(session.chat_entries.size() == 3)
 		var expected := "elements › elements › elements" if tool == BrowserTool.NAME else "wait → wait → wait"
 		assert(session.chat_entries[0].body == expected)
 		assert(session.chat_entries[1].body == "first\n\nsecond\n\nthird")
 		assert(session.chat_entries[1].get_image_paths() == PackedStringArray(["a.png", "b.png", "c.png"]))
-		assert(session.chat_entries[2] == first and first.body == "plan")
-		assert(session.chat_entries[3] == second and second.body == "review")
+		assert(session.chat_entries[2] == first and first.body == "plan\n\nreview\n\nverify")
+		var other_tool := ComputerTool.NAME if tool == BrowserTool.NAME else BrowserTool.NAME
+		action_result(session, other_tool, "4", "other", "")
+		var next := AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_THINKING, ChatEntry.TITLE_THINKING, "other plan")
+		assert(session.chat_entries.size() == 6)
+		assert(session.chat_entries[5] == next and next.body == "other plan")
+		assert(first.body == "plan\n\nreview\n\nverify")
 		AgentSessionStore.delete_session(session.id)
+	pass
+
+
+static func consecutive_thinking_merges_regardless_of_tool_test() -> void:
+	var session := AgentSessionStore.create_session()
+	var first := AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_THINKING, ChatEntry.TITLE_THINKING, "first")
+	var second := AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_THINKING, ChatEntry.TITLE_THINKING, "second")
+	assert(session.chat_entries.size() == 1)
+	assert(first == second and first.body == "first\n\nsecond")
+	action_result(session, WebFetchTool.NAME, "1", "fetch", "")
+	var review := AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_THINKING, ChatEntry.TITLE_THINKING, "review")
+	AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_THINKING, ChatEntry.TITLE_THINKING, "verify")
+	assert(review != first and review.body == "review\n\nverify")
+	AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_AGENT, ChatEntry.TITLE_AGENT, "reply")
+	var next := AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_THINKING, ChatEntry.TITLE_THINKING, "next")
+	assert(next != review and next.body == "next")
+	AgentSessionStore.delete_session(session.id)
 	pass
 
 
