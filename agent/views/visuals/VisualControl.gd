@@ -8,10 +8,6 @@ extends CanvasLayer
 ## changes size or a parent is hidden and shown. Override VisualEffect.on_resized only for
 ## size-dependent updates that preserve the running animation.
 
-## Ordinary UI controls draw on layer 0.
-const BACKGROUND_LAYER := -10
-const OVERLAY_LAYER := 10
-
 ## Visual presentation selected for an agent run.
 enum Type {
 	NONE,
@@ -322,7 +318,6 @@ func prepare_effect() -> VisualEffect:
 	if effect == null:
 		return null
 	current_effect = effect
-	layer = OVERLAY_LAYER if effect.is_overlay() else BACKGROUND_LAYER
 	add_child(effect)
 	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return current_effect

@@ -1,6 +1,8 @@
 ﻿shader_type canvas_item;
 render_mode unshaded;
 
+#include "res://agent/views/visuals/VisualBlend.gdshaderinc"
+
 uniform bool light_board;
 uniform float defocus;
 uniform float speed;
@@ -137,6 +139,7 @@ void fragment() {
 	scene.rgb += (accent.rgb + vec3(0.36)) * shock * 0.235;
 	float vignette = 1.0 - smoothstep(0.65, 1.47, length(p)) * 0.45;
 	float visibility = 1.0 - pointer_fade * (1.0 - smoothstep(0.035, 0.17, length(UV - cursor_uv)));
+	visibility *= 1.0 - protected_ui(SCREEN_UV).a;
 	float bright = max(max(scene.r, scene.g), scene.b);
 	float structure = light_board ? 1.0 - smoothstep(0.27, 0.77, min(min(scene.r, scene.g), scene.b)) : smoothstep(0.074, 0.34, bright);
 	float alpha = mix(0.38, 0.98, mix(structure, 1.0, ignition)) * vignette * visibility;

@@ -569,7 +569,7 @@ static func galaxy_has_only_render_layers_test() -> void:
 	var visuals := VisualControl.new()
 	var effect := SimulateAgent.prepare_effect(visuals, VisualControl.Type.GALAXY) as Galaxy
 	effect.build_layers()
-	assert(visuals.layer == VisualControl.OVERLAY_LAYER)
+	assert(visuals.layer > 0)
 	assert(effect.get_child_count() == 5)
 	for child in effect.get_children():
 		assert(child is ColorRect or child is MultiMeshInstance2D)

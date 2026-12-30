@@ -113,10 +113,6 @@ var pending_size := Vector2.ZERO
 var resize_delay := 0.0
 
 
-func is_overlay() -> bool:
-	return false
-
-
 func _ready() -> void:
 	super._ready()
 	stage = BoardStage.new()
@@ -141,6 +137,7 @@ func _notification(what: int) -> void:
 
 func on_theme_changed() -> void:
 	dark = ThemeColor.is_dark_theme()
+	composite.set_shader_parameter("paper", Colors.app_background)
 	composite.set_shader_parameter("light_board", not dark)
 	pass
 

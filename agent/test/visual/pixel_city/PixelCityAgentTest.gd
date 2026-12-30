@@ -89,22 +89,33 @@ func run_scenario() -> String:
 
 
 ## A bright test strip belongs to the shore only. A change below it proves that
-## the water samples live scenery. The UI marker shows through the city overlay.
+## the water samples live scenery. The city should spare high-contrast UI ink.
 func inspect_render(city: PixelCity) -> String:
 	var marker := ColorRect.new()
-	marker.position = Vector2(110, 100)
-	marker.size = Vector2(20, 20)
-	marker.color = Color.BLACK
+	marker.size = Vector2(viewport.size)
+	marker.color = Colors.app_background
 	viewport.add_child(marker)
 	await RenderingServer.frame_post_draw
-	var dark := viewport.get_texture().get_image().get_pixel(120, 110)
-	marker.color = Color.WHITE
+	var scene := viewport.get_texture().get_image()
+	var contrast := 0.0
+	var sample := Vector2i.ZERO
+	for y in range(32, viewport.size.y - 32, 32):
+		for x in range(32, viewport.size.x - 32, 32):
+			var delta := absf(scene.get_pixel(x, y).get_luminance() - marker.color.get_luminance())
+			if delta > contrast:
+				contrast = delta
+				sample = Vector2i(x, y)
+	var ink := ColorRect.new()
+	ink.position = Vector2(sample) - Vector2(2, 2)
+	ink.size = Vector2(4, 4)
+	ink.color = Colors.primary_text
+	marker.add_child(ink)
 	await RenderingServer.frame_post_draw
-	var light := viewport.get_texture().get_image().get_pixel(120, 110)
+	var pixel := viewport.get_texture().get_image().get_pixelv(sample)
+	var error := absf(pixel.get_luminance() - ink.color.get_luminance())
 	marker.free()
-	var transmission := light.get_luminance() - dark.get_luminance()
-	if transmission <= 0.01 or transmission >= 0.99:
-		return "city and UI did not blend"
+	if contrast < 0.05 or error > 0.03:
+		return "city visibility or UI protection"
 	var before := city.stage.get_texture().get_image()
 	var lamp := ColorRect.new()
 	lamp.color = Color.GREEN
@@ -141,7 +152,7 @@ func inspect_chat_layout() -> String:
 	composer.size = Vector2(60, 60)
 	start_session(FIRST)
 	var city := bridge.current_effect as PixelCity
-	if city == null or bridge.layer != VisualControl.OVERLAY_LAYER:
+	if city == null or bridge.layer <= 0:
 		return "waterfront layer"
 	city.set_process(false)
 	city.set_visual_visible(true, false)

@@ -692,7 +692,7 @@ func rings_render_above_the_ui_without_a_screen_copy_test() -> void:
 	tree.root.add_child.call_deferred(visuals)
 	await tree.process_frame
 	var effect := SimulateAgent.prepare_effect(visuals, VisualControl.Type.ORRERY) as Orrery
-	assert(visuals.layer == VisualControl.OVERLAY_LAYER)
+	assert(visuals.layer > 0)
 	assert(effect.find_children("*", "BackBufferCopy", true, false).is_empty())
 	assert(effect.screen_viewport != null and effect.screen_viewport.transparent_bg)
 	visuals.free()

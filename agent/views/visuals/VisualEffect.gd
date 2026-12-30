@@ -9,6 +9,8 @@ extends Control
 ## their child nodes must never connect to AgentEvents directly. Override only the on_* hooks
 ## provided here. Ignore all other events, including session_selected and chat_input_height_changed.
 ##
+## Effects draw above the UI. Use VisualBlend.gdshaderinc in the final shader to protect text.
+##
 ## Switching chats must leave the animation running. Size the effect from its own rect and
 ## keep its layout and clipping stable when the chat input grows or shrinks.
 ##
@@ -38,14 +40,6 @@ func on_theme_color_changed() -> void:
 
 func on_resized() -> void:
 	pass
-
-
-## [VisualControl] calls this before mounting the effect to choose its draw order.
-## Return [code]false[/code] to draw behind the UI. Foreground effects use the default.
-## Effects that sample the UI must stay in front and handle blending in their own
-## shader using [code]hint_screen_texture[/code]. No separate blend layer is needed.
-func is_overlay() -> bool:
-	return true
 
 
 func fade_in_seconds() -> float:
