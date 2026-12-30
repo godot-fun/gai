@@ -6,6 +6,8 @@ extends Control
 ## Effect buttons are grouped by function; each click creates a new agent session.
 ## Agent simulation payloads and playback live in [SimulateAgent].
 
+## When reordering groups or effects within a group, update [enum VisualControl.Type]
+## in the same order so the toolbar matches this preview.
 const EFFECT_GROUPS: Array[Dictionary] = [
 	{
 		"title": "Core",
@@ -72,6 +74,8 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 		"title": "Nature",
 		"effects": [
 			{"type": VisualControl.Type.AURORA_FJORD, "label": "Aurora Fjord"},
+			{"type": VisualControl.Type.SAND_DUNES, "label": "Sand Dunes"},
+			{"type": VisualControl.Type.NOISE_TERRAIN, "label": "Noise Terrain"},
 		],
 	},
 	{
@@ -88,8 +92,6 @@ const EFFECT_GROUPS: Array[Dictionary] = [
 			{"type": VisualControl.Type.SOAP_BUBBLES, "label": "Soap Bubbles"},
 			{"type": VisualControl.Type.LAVA_LAMP, "label": "Lava Lamp"},
 			{"type": VisualControl.Type.MURMURATION, "label": "Murmuration"},
-			{"type": VisualControl.Type.SAND_DUNES, "label": "Sand Dunes"},
-			{"type": VisualControl.Type.NOISE_TERRAIN, "label": "Noise Terrain"},
 			{"type": VisualControl.Type.PERLIN_LANDSCAPE, "label": "Perlin Landscape"},
 		],
 	},

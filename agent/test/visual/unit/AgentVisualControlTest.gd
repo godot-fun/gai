@@ -1,6 +1,7 @@
 extends RefCounted
 
 const AGENT := preload("res://agent/Agent.tscn")
+const PREVIEW := preload("res://agent/test/visual/VisualEffectPreview.gd")
 const Type := VisualControl.Type
 
 ## Mount the real UI without starting services or opening saved sessions.
@@ -16,6 +17,15 @@ class TestAgent extends Agent:
 
 	func _exit_tree() -> void:
 		pass
+
+
+static func visual_type_order_matches_preview_groups_test() -> void:
+	var ordered: Array[int] = [Type.NONE, Type.RANDOM]
+	for group: Dictionary in PREVIEW.EFFECT_GROUPS:
+		for effect: Dictionary in group["effects"]:
+			ordered.append(effect["type"])
+	assert(ordered == Type.values())
+	pass
 
 
 static func every_effect_mounts_on_the_expected_layer_test() -> void:

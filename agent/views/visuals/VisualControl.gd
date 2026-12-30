@@ -16,7 +16,7 @@ const OVERLAY_LAYER := 10
 enum Type {
 	NONE,
 	RANDOM,
-	# Same groups and order as EFFECT_GROUPS in VisualEffectPreview.gd.
+	# Follow the group and effect order in VisualEffectPreview.gd's EFFECT_GROUPS.
 	# Core
 	JARVIS,
 	TRANSFORMER,
@@ -56,6 +56,8 @@ enum Type {
 	SERVAL_LIFE_COAT,
 	# Nature
 	AURORA_FJORD,
+	SAND_DUNES,
+	NOISE_TERRAIN,
 	# Pixel
 	PIXEL_CITY,
 	VERTICAL_LINE_GLYPH_DITHER,
@@ -64,8 +66,6 @@ enum Type {
 	SOAP_BUBBLES,
 	LAVA_LAMP,
 	MURMURATION,
-	SAND_DUNES,
-	NOISE_TERRAIN,
 	PERLIN_LANDSCAPE,
 	# Instruments
 	GO_BOARD,
@@ -137,7 +137,7 @@ static func create_effect(visual_type: Type) -> VisualEffect:
 			if candidate != Type.NONE and candidate != Type.RANDOM:
 				visual_types.append(candidate)
 		visual_type = visual_types.pick_random() as Type
-		Log.info("VisualControl: random effect:[{}]", Type.keys()[visual_type])
+		Log.info("VisualControl: random effect:[{}]", Type.find_key(visual_type))
 	match visual_type:
 		Type.JARVIS:
 			return JarvisControl.new()
