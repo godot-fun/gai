@@ -1,7 +1,7 @@
 class_name GoBoardStarfield
 extends Control
 
-## Soft dual-layer neon starfield used behind [GoBoard]. Real 3D MultiMesh point sprites
+## Slow gold dust and jade sparks used behind [GoBoard]. Real 3D MultiMesh point sprites
 ## in a fully transparent SubViewport — sparse points only, never a full-surface wash.
 
 const STAR_SHADER: Shader = preload("res://agent/views/visuals/go_board/GoBoardStar.gdshader")
@@ -9,17 +9,17 @@ const CYAN_COUNT := 2000
 const MAGENTA_COUNT := 2000
 const CYAN_SPREAD := 15.0
 const MAGENTA_SPREAD := 20.0
-const CYAN_POINT_SIZE := 0.045
-const MAGENTA_POINT_SIZE := 0.055
+const CYAN_POINT_SIZE := 0.036
+const MAGENTA_POINT_SIZE := 0.025
 const CAMERA_Z := 3.0
 const CAMERA_FOV := 75.0
 const CYAN_FOLLOW := 3.0
 const MAGENTA_FOLLOW := 1.8
-const CYAN_SPIN := 0.05
-const MAGENTA_SPIN := 0.03
-const MOUSE_TO_RAD := 0.001
-const BASE_CYAN := Color("06b6d4")
-const BASE_MAGENTA := Color("d946ef")
+const CYAN_SPIN := 0.016
+const MAGENTA_SPIN := 0.011
+const MOUSE_TO_RAD := 0.00016
+const BASE_CYAN := Color("ffcf75")
+const BASE_MAGENTA := Color("79d9c9")
 
 
 var container: SubViewportContainer
@@ -74,7 +74,10 @@ func on_visibility_changed() -> void:
 func update_viewport_active() -> void:
 	if viewport == null:
 		return
-	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if visible and is_visible_in_tree() else SubViewport.UPDATE_DISABLED
+	var active := is_visible_in_tree()
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
+	# Disabled subviewports retain their render buffers until resized.
+	container.stretch_shrink = 1 if active else 32
 	pass
 
 
@@ -196,8 +199,8 @@ func apply_layer_rotations() -> void:
 func sync_palette() -> void:
 	var dark := ThemeColor.is_dark_theme()
 	# Sparse points only: [VisualColor.glow] keeps light-theme ink readable without a wash.
-	var cyan_star := VisualColor.glow(BASE_CYAN, 0.72 if dark else 0.55)
-	var magenta_star := VisualColor.glow(BASE_MAGENTA, 0.48 if dark else 0.38, 0.0, 1.05, 1.45, 0.5)
+	var cyan_star := VisualColor.glow(BASE_CYAN, 0.65 if dark else 0.26)
+	var magenta_star := VisualColor.glow(BASE_MAGENTA, 0.38 if dark else 0.20, 0.0, 1.05, 1.45, 0.5)
 	cyan = Color(cyan_star.r, cyan_star.g, cyan_star.b)
 	magenta = Color(magenta_star.r, magenta_star.g, magenta_star.b)
 	if cyan_material != null:

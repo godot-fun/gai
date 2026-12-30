@@ -1,103 +1,94 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-uniform vec2 render_size = vec2(1280.0, 720.0);
-uniform float elapsed = 0.0;
-uniform float noise_phase = 0.0;
-uniform float response_energy : hint_range(0.0, 1.0) = 0.0;
-uniform float reasoning_energy : hint_range(0.0, 1.0) = 0.0;
-uniform float tool_pulse : hint_range(0.0, 1.0) = 0.0;
-uniform float success_pulse : hint_range(0.0, 1.0) = 0.0;
-uniform float failure_pulse : hint_range(0.0, 1.0) = 0.0;
+#include "Grain.gdshaderinc"
 
-float hash21(vec2 p) {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+uniform sampler2D landscape : filter_linear, repeat_disable;
+uniform sampler2D desktop : hint_screen_texture, repeat_disable, filter_linear;
+uniform bool light_theme;
+uniform vec2 frame;
+uniform float span;
+uniform float elapsed;
+uniform float flow;
+uniform vec4 activity;
+
+// Premultiplied over, matching the antialiased viewport silhouette.
+vec4 over(vec4 top,vec4 bottom) {
+	return top + bottom*(1.0-top.a);
 }
 
-float gradient_noise(vec2 p) {
-	vec2 cell = floor(p);
-	vec2 local = fract(p);
-	vec2 fade = local * local * local * (local * (local * 6.0 - 15.0) + 10.0);
-	float a = hash21(cell) * 6.2831853;
-	float b = hash21(cell + vec2(1.0, 0.0)) * 6.2831853;
-	float c = hash21(cell + vec2(0.0, 1.0)) * 6.2831853;
-	float d = hash21(cell + vec2(1.0, 1.0)) * 6.2831853;
-	float n00 = dot(vec2(cos(a), sin(a)), local);
-	float n10 = dot(vec2(cos(b), sin(b)), local - vec2(1.0, 0.0));
-	float n01 = dot(vec2(cos(c), sin(c)), local - vec2(0.0, 1.0));
-	float n11 = dot(vec2(cos(d), sin(d)), local - vec2(1.0));
-	return mix(mix(n00, n10, fade.x), mix(n01, n11, fade.x), fade.y);
+// Stagger the wing beats with gliding intervals as the flock crosses the valley.
+float swift(vec2 p,float wing,float phase,float aa) {
+	float x = abs(p.x)/wing;
+	float beat = 0.33*sin(elapsed*6.5+phase)*smoothstep(-0.2,0.6,sin(elapsed*1.3+phase));
+	float arc = (0.68+beat)*x - 0.59*x*x;
+	float d = abs(p.y + wing*arc + p.x*0.14);
+	float width = wing*(0.11-0.095*x);
+	return (1.0-smoothstep(width-aa*0.56,width+aa*0.56,d))*(1.0-smoothstep(0.88,1.0,x));
 }
 
-float fbm(vec2 p) {
-	float value = 0.0;
-	float amplitude = 0.5333;
-	for (int octave = 0; octave < 4; octave++) {
-		value += gradient_noise(p) * amplitude;
-		p = p * 2.03 + vec2(7.13, 3.71);
-		amplitude *= 0.5;
+float flock(vec2 p,float aa) {
+	vec2 q = p-vec2(0.75-mod(elapsed*0.13+0.73,1.62),-0.115+0.064*sin(elapsed*0.94));
+	float mask = 0.0;
+	if (abs(q.x)<0.29 && abs(q.y)<0.15) {
+		mask = swift(q,0.036,0.0,aa);
+		mask += swift(q-vec2(0.096,-0.043),0.028,1.3,aa);
+		mask += swift(q-vec2(0.144,0.029),0.034,4.6,aa);
+		mask += swift(q-vec2(0.227,-0.08),0.021,2.7,aa);
+		mask += swift(q-vec2(0.244,0.062),0.019,3.3,aa);
 	}
-	return value;
+	return min(mask,1.0)*(1.0-smoothstep(0.30,0.51,length(p)));
 }
 
-float terrain_height(vec2 world) {
-	vec2 flow = vec2(noise_phase, noise_phase * 0.63);
-	float base = fbm(world / 15.5 + flow);
-	float thought = gradient_noise(world / 27.0 - vec2(elapsed * 0.035, 0.0));
-	float detail = gradient_noise(world / 4.2 + flow * 2.4);
-	float distance_from_center = length(world - vec2(23.5));
-	float tool_wave = sin(distance_from_center * 0.68 - elapsed * 7.0) * exp(-distance_from_center * 0.025);
-	float completion_wave = sin(distance_from_center * 0.42 + elapsed * 4.0);
-	return base + thought * reasoning_energy * 0.42 + detail * response_energy * 0.25
-		+ tool_wave * tool_pulse * 0.24 + completion_wave * success_pulse * 0.06
-		- abs(tool_wave) * failure_pulse * 0.18;
+vec4 motes(vec2 p,float aa) {
+	vec2 uv = (p + vec2(-flow*0.049,elapsed*0.021))*8.0;
+	vec2 cell = floor(uv);
+	float seed = hash(cell);
+	vec2 point = fract(uv)-0.25-0.5*vec2(seed,hash(cell+6.7));
+	point.x += 0.096*sin(elapsed*0.67+seed*74.1);
+	float d = length(point)*0.125;
+	float flicker = 0.54+0.45*sin(elapsed*(1.0+seed)+seed*99.0);
+	float dust = (1.0-smoothstep(0.001,0.001+aa,d)) + 0.28*exp(-d*142.0);
+	float edge = 1.0-smoothstep(0.67,1.0,length((p+vec2(0.0,0.22))*vec2(0.66,1.15)));
+	edge *= 1.0-smoothstep(0.44,0.495,max(abs(p.x/frame.x),abs(p.y/frame.y)));
+	float alpha = min(1.0,dust*edge*flicker*smoothstep(0.52-0.25*activity.y,0.86,seed));
+	vec3 gold = light_theme ? vec3(0.86,0.42,0.11) : vec3(1.0,0.82,0.44);
+	return vec4(gold,1.0)*alpha;
 }
 
-vec3 palette(float height_value) {
-	float value = clamp(height_value * 0.72 + 0.5, 0.0, 1.0);
-	vec3 deep = vec3(0.047, 0.149, 0.361);
-	vec3 forest = vec3(0.129, 0.455, 0.337);
-	vec3 rock = vec3(0.451, 0.322, 0.204);
-	vec3 snow = vec3(0.949, 0.961, 0.980);
-	if (value < 0.35) {
-		return mix(deep, forest, smoothstep(0.0, 0.35, value));
-	}
-	if (value < 0.62) {
-		return mix(forest, rock, smoothstep(0.35, 0.62, value));
-	}
-	return mix(rock, snow, smoothstep(0.62, 1.0, value));
+// Keep chat strokes readable even under a snow cap. The four offset taps
+// soften the transition over the antialiased edges of text and icons.
+float ink(vec2 uv) {
+	vec4 sample_color = textureLod(desktop,uv,0.0);
+	float y = dot(sample_color.rgb,vec3(0.2126,0.7152,0.0722));
+	return sample_color.a*smoothstep(0.19,0.54,light_theme ? 1.0-y : y);
+}
+
+float clearance(vec2 uv,vec2 pixel) {
+	vec2 d = pixel*1.5;
+	vec2 e = vec2(d.x,-d.y);
+	vec4 nearby = vec4(ink(uv+d),ink(uv-d),ink(uv+e),ink(uv-e));
+	float edge = max(max(nearby.x,nearby.y),max(nearby.z,nearby.w));
+	float halo = min(0.80,0.43*edge + 0.24*dot(nearby,vec4(1.0)));
+	return 1.0-0.96*max(ink(uv),halo);
 }
 
 void fragment() {
-	vec2 pixel = UV * render_size;
-	float iso_x = clamp(render_size.x / 96.0, 8.0, 15.0);
-	float iso_y = iso_x * 0.5;
-	float height_pixels = 58.0 + reasoning_energy * 24.0 + response_energy * 9.0 + tool_pulse * 18.0;
-	float difference = (pixel.x - render_size.x * 0.5) / iso_x;
-	float sum = (pixel.y - (render_size.y * 0.22 - 38.0)) / iso_y;
-	vec2 world = vec2((sum + difference) * 0.5, (sum - difference) * 0.5);
-	float height_value = 0.0;
-	for (int iteration = 0; iteration < 5; iteration++) {
-		height_value = terrain_height(world);
-		sum = (pixel.y - (render_size.y * 0.22 - 38.0) + height_value * height_pixels) / iso_y;
-		world = vec2((sum + difference) * 0.5, (sum - difference) * 0.5);
-	}
-	float bounds = step(0.0, world.x) * step(world.x, 47.0) * step(0.0, world.y) * step(world.y, 47.0);
-	if (bounds < 0.5) {
+	vec2 p = (UV - 0.5) * frame;
+	float aa = fwidth(p.x);
+	vec2 pass_uv = p-vec2(0.315*span,-0.42);
+	// Resolve the subpixel treeline and narrow snow ridges in screen space.
+	vec2 d = fwidth(UV)*0.25;
+	vec2 e = vec2(d.x,-d.y);
+	vec4 scene = (texture(landscape,UV+d)+texture(landscape,UV-d)
+		+texture(landscape,UV+e)+texture(landscape,UV-e))*0.25;
+	float glow = exp(-dot(pass_uv,pass_uv)*5.2);
+	scene.rgb += vec3(0.18,0.075,0.024)*glow*scene.a;
+	vec4 composite = over(vec4(0.05,0.08,0.135,1.0)*flock(pass_uv,aa),scene);
+	composite = over(motes(p,aa),composite);
+	if (composite.a < 0.001) {
 		COLOR = vec4(0.0);
 	} else {
-		float hx = terrain_height(world + vec2(0.32, 0.0)) - terrain_height(world - vec2(0.32, 0.0));
-		float hy = terrain_height(world + vec2(0.0, 0.32)) - terrain_height(world - vec2(0.0, 0.32));
-		vec3 normal = normalize(vec3(-hx * 2.5, 1.0, -hy * 2.5));
-		float light = clamp(dot(normal, normalize(vec3(-0.45, 0.82, -0.34))) * 0.48 + 0.62, 0.34, 1.18);
-		vec2 cell = abs(fract(world) - 0.5);
-		float grid = smoothstep(0.485, 0.498, max(cell.x, cell.y));
-		vec3 color = palette(height_value) * light;
-		color += vec3(0.18, 0.65, 1.0) * reasoning_energy * 0.18;
-		color += vec3(0.22, 1.0, 0.56) * success_pulse * 0.22;
-		color += vec3(1.0, 0.18, 0.08) * failure_pulse * 0.28;
-		color = mix(color, vec3(0.88), grid * 0.10);
-		float alpha = 0.68 + grid * 0.08 + tool_pulse * 0.08;
-		COLOR = vec4(color, alpha);
+		COLOR = vec4(composite.rgb/composite.a,composite.a*0.92*COLOR.a*clearance(SCREEN_UV,SCREEN_PIXEL_SIZE));
 	}
 }

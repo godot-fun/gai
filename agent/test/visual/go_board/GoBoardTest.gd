@@ -9,6 +9,7 @@ func new_board() -> GoBoard:
 
 func place(effect: GoBoard, cell: Vector2i, side: int) -> void:
 	assert(effect.place_stone(cell, side, false))
+	pass
 
 
 func surround_white_stone(effect: GoBoard) -> void:
@@ -204,4 +205,303 @@ func board_survives_a_full_event_sequence_in_tree_test() -> void:
 		await scene_tree.process_frame
 	effect.queue_free()
 	await scene_tree.process_frame
+	pass
+
+
+func opening_places_alternating_stones_then_waits_test() -> void:
+	var effect := new_board()
+	for symmetry in range(8):
+		effect.on_agent_start(1)
+		effect.orientation = symmetry
+		for index in range(8):
+			effect.step_board(0.35)
+			assert(effect.move_number == index + 1)
+			assert(effect.stones[effect.last_move].side == index % 2)
+		assert(effect.stones.size() == 8)
+		effect.step_board(1.0)
+		assert(effect.move_number == 8)
+		assert(effect.growing.is_empty())
+	effect.free()
+	pass
+
+
+func message_burst_is_paced_and_restart_clears_pending_work_test() -> void:
+	var effect := new_board()
+	for index in range(80):
+		effect.on_message_update(1, "A long enough stream of answer text", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(effect.move_number == 1)
+	assert(effect.pending_moves == GoBoard.MAX_PENDING_MOVES)
+	effect.step_board(GoBoard.MOVE_INTERVAL)
+	assert(effect.move_number == 2)
+	assert(effect.impact.z > 0.0)
+	effect.start_scoring()
+	effect.step_board(1.0)
+	assert(effect.move_number == 2)
+	assert(effect.pending_moves == 0)
+	assert(effect.score_reveal > 0.0)
+	effect.on_agent_start(2)
+	assert(effect.stones.is_empty() and effect.growing.is_empty())
+	assert(effect.impact == Vector3.ZERO and effect.echo == Vector3.ZERO)
+	assert(effect.move_number == 0 and not effect.scoring)
+	effect.free()
+	pass
+
+
+func concurrent_tools_keep_independent_liberties_test() -> void:
+	var effect := new_board()
+	for cell: Vector2i in [Vector2i(3, 3), Vector2i(15, 15)]:
+		place(effect, cell, GoBoard.Stone.BLACK)
+	for id: String in ["a", "b"]:
+		effect.on_tool_execution_start(1, id, "read", {} as Dictionary[String, Variant])
+	assert(effect.fights["a"] != effect.fights["b"])
+	assert(effect.liberties.size() == 8)
+	effect.on_tool_execution_end(1, "a", "read", AgentToolResult.ok("ok"))
+	assert(effect.liberties.size() == 4)
+	effect.on_tool_execution_end(1, "missing", "read", AgentToolResult.ok("ok"))
+	assert(effect.liberties.size() == 4)
+	effect.on_tool_execution_end(1, "b", "read", AgentToolResult.error("failed"))
+	assert(effect.liberties.is_empty())
+	assert(effect.captures[GoBoard.Stone.WHITE] == 1)
+	effect.free()
+	pass
+
+
+func tool_before_first_token_contests_a_real_stone_test() -> void:
+	var effect := new_board()
+	effect.on_tool_execution_start(1, "first", "read", {} as Dictionary[String, Variant])
+	assert(effect.stones.has(effect.fights["first"]))
+	assert(effect.liberties.size() == 4)
+	effect.on_tool_execution_end(1, "first", "read", AgentToolResult.ok("ok"))
+	assert(effect.flashes.size() == 1)
+	effect.free()
+	pass
+
+
+func projected_stones_stay_in_bounds_after_resize_test() -> void:
+	var effect := new_board()
+	effect.play_move()
+	var first := effect.last_move
+	for view: Vector2 in [Vector2(320, 640), Vector2(1024, 768), Vector2(2560, 1080)]:
+		effect.size = view
+		assert(effect.stone_radius(Vector2i(0, 0)) < effect.stone_radius(Vector2i(0, 18)))
+		for corner: Vector2i in [Vector2i(0, 0), Vector2i(18, 0), Vector2i(0, 18), Vector2i(18, 18)]:
+			var center := effect.cell_center(corner)
+			assert(Rect2(Vector2.ZERO, view).grow(-effect.stone_radius(corner)).has_point(center))
+		assert(effect.hud_center(effect.board_rect()).y < view.y)
+		assert(effect.stones.has(first))
+	effect.free()
+	pass
+
+
+func long_run_releases_animations_and_scores_once_test() -> void:
+	var effect := new_board()
+	effect.rng.seed = 1234
+	for index in range(260):
+		effect.play_move()
+		effect.step_board(0.25)
+	assert(effect.move_number >= 200)
+	assert(effect.stones.size() + effect.captures[0] + effect.captures[1] == effect.move_number)
+	effect.start_scoring()
+	effect.start_scoring()
+	effect.step_board(2.0)
+	assert(effect.fading.is_empty() and effect.growing.is_empty())
+	assert(effect.score_reveal == 1.0)
+	assert(effect.black_score + effect.white_score <= GoBoard.BOARD_SIZE * GoBoard.BOARD_SIZE)
+	effect.free()
+	pass
+
+
+func detached_session_releases_only_its_contest_test() -> void:
+	var effect := new_board()
+	effect.on_tool_execution_start(1, "a", "read", {} as Dictionary[String, Variant])
+	effect.on_tool_execution_start(2, "b", "read", {} as Dictionary[String, Variant])
+	effect.on_session_detached(1)
+	assert(not effect.fights.has("a") and effect.fights.has("b"))
+	assert(effect.liberties.size() == 4)
+	effect.on_tool_execution_end(1, "a", "read", AgentToolResult.error("late"))
+	assert(effect.marks.is_empty())
+	effect.on_tool_execution_end(2, "b", "read", AgentToolResult.ok("ok"))
+	assert(effect.fights.is_empty() and effect.liberties.is_empty())
+	effect.free()
+	pass
+
+
+func user_stop_freezes_without_failure_or_scoring_test() -> void:
+	var effect := new_board()
+	effect.play_move()
+	await effect.on_agent_end(1, "Stop..")
+	effect.step_board(0.5)
+	assert(effect.move_number == 1)
+	assert(effect.marks.is_empty() and not effect.scoring)
+	effect.on_agent_start(2)
+	effect.step_board(0.5)
+	assert(effect.move_number == 1)
+	effect.free()
+	pass
+
+
+func last_liberty_is_playable_on_a_crowded_board_test() -> void:
+	var effect := new_board()
+	var last := Vector2i(9, 9)
+	for y in range(GoBoard.BOARD_SIZE):
+		for x in range(GoBoard.BOARD_SIZE):
+			var cell := Vector2i(x, y)
+			if cell != last:
+				place(effect, cell, GoBoard.Stone.WHITE)
+	effect.play_move()
+	assert(effect.last_move == last)
+	assert(effect.captures[GoBoard.Stone.BLACK] == GoBoard.BOARD_SIZE * GoBoard.BOARD_SIZE - 1)
+	assert(effect.stones.size() == 1)
+	effect.free()
+	pass
+
+
+## A surrounded point is legal when it takes an enemy stone. A single
+## recapture which would recreate the board must wait for an intervening move.
+func ko_expires_after_a_move_elsewhere_test() -> void:
+	var effect := new_board()
+	var victim := Vector2i(5, 5)
+	var take := Vector2i(5, 6)
+	for cell: Vector2i in [Vector2i(4, 5), Vector2i(6, 5), Vector2i(5, 4)]:
+		place(effect, cell, GoBoard.Stone.BLACK)
+	for cell: Vector2i in [Vector2i(4, 6), Vector2i(6, 6), Vector2i(5, 7), victim]:
+		place(effect, cell, GoBoard.Stone.WHITE)
+	assert(not effect.has_open_neighbor(take) and effect.survives(take))
+	assert(effect.tactical_points()[take] > 5.0)
+	var candidate := GoBoard.Shadow.new()
+	candidate.cell = take
+	effect.shadows.append(candidate)
+	effect.play_move()
+	assert(effect.last_move == take and effect.ko == victim)
+	assert(effect.captures[GoBoard.Stone.BLACK] == 1)
+	assert(not effect.can_place(victim))
+	effect.play_move()
+	assert(effect.can_place(victim))
+	effect.free()
+	pass
+
+
+func preview_closed_by_a_tool_is_rechecked_before_play_test() -> void:
+	var effect := new_board()
+	var candidate := GoBoard.Shadow.new()
+	candidate.cell = Vector2i(9, 9)
+	effect.shadows.append(candidate)
+	for cell: Vector2i in effect.neighbors(candidate.cell):
+		place(effect, cell, GoBoard.Stone.WHITE)
+	assert(not effect.survives(candidate.cell))
+	effect.play_move()
+	assert(effect.shadows.is_empty() and not effect.stones.has(candidate.cell))
+	assert(effect.move_number == 1 and effect.hand == GoBoard.Stone.WHITE)
+	effect.free()
+	pass
+
+
+func camera_and_projected_overlays_agree_throughout_the_shot_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var effect := GoBoard.new()
+	tree.root.add_child.call_deferred(effect)
+	await tree.process_frame
+	effect.set_process(false)
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	var table := effect.table
+	assert(table.stage.own_world_3d and table.stage.transparent_bg)
+	assert(table.camera.projection == Camera3D.PROJECTION_PERSPECTIVE)
+	for view: Vector2 in [Vector2(390, 844), Vector2(1024, 768), Vector2(3840, 2160)]:
+		effect.size = view
+		for phase: float in [0.0, 0.4, 7.5, 20.0]:
+			var reveal := 1.0 if phase > 10.0 else -1.0
+			table.frame(effect.board_rect(), phase, Vector2(0.8, -0.6), 0.25, Vector3.ZERO, Vector3.ZERO, reveal)
+			for cell: Vector2i in [Vector2i.ZERO, Vector2i(18, 0), Vector2i(9, 9), Vector2i(0, 18), Vector2i(18, 18)]:
+				var pos := effect.plane_point(cell)
+				var point := Vector3(pos.x, GoBoard.PITCH * 0.4, pos.y)
+				var expected := table.position + table.camera.unproject_position(point) * table.size / Vector2(table.stage.size)
+				assert(expected.distance_to(effect.cell_center(cell, 0.4)) < 0.1)
+				assert(Rect2(Vector2.ZERO, view).has_point(expected))
+	effect.queue_free()
+	await tree.process_frame
+	pass
+
+
+func stone_instances_and_effects_follow_the_game_and_reset_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var effect := GoBoard.new()
+	tree.root.add_child.call_deferred(effect)
+	await tree.process_frame
+	effect.set_process(false)
+	effect.size = Vector2(960, 720)
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	effect.play_move()
+	effect.add_shadow()
+	var preview := effect.shadows[0].cell
+	effect.step_board(0.2)
+	effect._process(0.016)
+	var table := effect.table
+	assert(table.pieces.visible_instance_count == 1)
+	assert(table.motes.visible_instance_count == table.SPARKS)
+	assert(table.occupancy.get_pixelv(preview).a < 0.0)
+	assert(table.occupancy.get_pixelv(effect.last_move).a == 1.0)
+	var resolution := table.stage.size
+	var atlas := effect.relief.size
+	effect.set_visual_visible(false, false)
+	assert(table.stage.size == Vector2i(2, 2))
+	assert(effect.relief.size == Vector2i(2, 2))
+	assert(effect.starfield.viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	effect.set_visual_visible(true, false)
+	assert(table.stage.size == resolution and table.pieces.visible_instance_count == 1)
+	assert(effect.relief.size == atlas)
+	assert(effect.starfield.container.stretch_shrink == 1)
+	effect.on_tool_execution_start(1, "read", "read", {} as Dictionary[String, Variant])
+	effect._process(0.016)
+	assert(table.occupancy.get_pixelv(effect.last_move).b == 1.0)
+	for point: Vector2i in effect.liberties:
+		assert(table.occupancy.get_pixelv(point).b == -1.0)
+	effect.on_agent_start(2)
+	effect._process(0.016)
+	assert(table.pieces.visible_instance_count == 0)
+	assert(table.motes.visible_instance_count == 0)
+	assert(table.occupancy.get_pixelv(preview).a == 0.0)
+	effect.queue_free()
+	await tree.process_frame
+	pass
+
+
+func chats_can_reuse_a_tool_id_and_finish_in_either_order_test() -> void:
+	for first: int in [1, 2]:
+		var effect := new_board()
+		for cell: Vector2i in [Vector2i(2, 2), Vector2i(15, 14)]:
+			place(effect, cell, GoBoard.Stone.BLACK)
+		for session_id: int in [1, 2, 2]:
+			effect.on_tool_execution_start(session_id, "call_1", "grep", {} as Dictionary[String, Variant])
+		assert(effect.fights.size() == 2)
+		assert(effect.liberties.size() == 8 and effect.contested.size() == 2)
+		effect.on_tool_execution_end(first, "call_1", "grep", AgentToolResult.ok("ok"))
+		assert(effect.contested.size() == 1 and effect.liberties.size() == 4)
+		effect.on_tool_execution_end(first, "call_1", "grep", AgentToolResult.error("late"))
+		assert(effect.marks.is_empty() and effect.fights.size() == 1)
+		effect.on_tool_execution_end(3 - first, "call_1", "grep", AgentToolResult.ok("ok"))
+		assert(effect.fights.is_empty() and effect.liberties.is_empty() and effect.contested.is_empty())
+		effect.free()
+	pass
+
+
+func capture_clears_the_last_tool_highlight_before_the_tool_returns_test() -> void:
+	var effect := new_board()
+	var victim := Vector2i(9, 9)
+	place(effect, victim, GoBoard.Stone.BLACK)
+	for cell: Vector2i in [Vector2i(8, 9), Vector2i(10, 9), Vector2i(9, 8)]:
+		place(effect, cell, GoBoard.Stone.WHITE)
+	effect.on_tool_execution_start(1, "a", "read", {} as Dictionary[String, Variant])
+	assert(effect.contested.has(victim) and effect.liberties.size() == 1)
+	effect.hand = GoBoard.Stone.WHITE
+	var capture := GoBoard.Shadow.new()
+	capture.cell = Vector2i(9, 10)
+	effect.shadows.append(capture)
+	effect.play_move()
+	assert(effect.captures[GoBoard.Stone.WHITE] == 1)
+	assert(effect.liberties.is_empty() and effect.contested.is_empty() and effect.fights.is_empty())
+	effect.on_tool_execution_end(1, "a", "read", AgentToolResult.error("late"))
+	assert(effect.marks.is_empty() and not effect.stones.has(victim))
+	effect.free()
 	pass
