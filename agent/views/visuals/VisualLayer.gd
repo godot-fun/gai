@@ -47,16 +47,12 @@ func prepare_effect() -> VisualEffect:
 		if current_effect.visible:
 			return current_effect
 		current_effect.queue_free()
-		current_effect = null
-	var visual_type := AgentSetting.get_visual_type() as Visuals.Type
-	var effect := Visuals.create(visual_type)
-	if effect == null and visual_type != Visuals.Type.NONE:
-		effect = Visuals.create(Visuals.Type.RANDOM)
-	if effect == null:
+
+	current_effect = Visuals.create(AgentSetting.get_visual_type() as Visuals.Type)
+	if current_effect == null:
 		return null
-	current_effect = effect
-	add_child(effect)
-	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(current_effect)
+	current_effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return current_effect
 
 

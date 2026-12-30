@@ -28,7 +28,6 @@ static func visual_type_order_matches_preview_groups_test() -> void:
 	pass
 
 
-## Test creation directly so the layer's random fallback cannot hide a missing mapping.
 static func factory_creates_every_selection_except_none_test() -> void:
 	assert(Visuals.create(Type.NONE) == null)
 	for id: int in Type.values():
@@ -36,6 +35,14 @@ static func factory_creates_every_selection_except_none_test() -> void:
 			continue
 		var effect := Visuals.create(id as Visuals.Type)
 		assert(effect != null and effect.get_parent() == null, str(Type.find_key(id)))
+		effect.free()
+	pass
+
+
+static func factory_falls_back_for_unknown_settings_test() -> void:
+	for id: int in [-1, Type.values().max() + 1]:
+		var effect := Visuals.create(id as Visuals.Type)
+		assert(effect != null and effect.get_parent() == null)
 		effect.free()
 	pass
 

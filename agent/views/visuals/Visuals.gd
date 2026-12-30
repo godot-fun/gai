@@ -99,7 +99,10 @@ enum Type {
 
 
 static func create(visual_type: Type) -> VisualEffect:
-	if visual_type == Type.RANDOM:
+	if visual_type == Type.NONE:
+		return null
+	# Unknown saved values fall back to random. Missing mappings must still fail.
+	if visual_type == Type.RANDOM or not Type.values().has(visual_type):
 		var visual_types: Array[int] = []
 		for visual_name: String in Type:
 			var candidate: int = Type[visual_name]
