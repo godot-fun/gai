@@ -46,6 +46,7 @@ static func domestic_prices_test() -> void:
 		["api.minimaxi.com", "MiniMax-M4", 0.0324],
 		["ark.cn-beijing.volces.com", "doubao-seed-1-8-251228", 0.01088],
 		["dashscope.aliyuncs.com", "qwen-max", 0.01824],
+		["dashscope.aliyuncs.com", "qwen3.8-flash", 0.0051],
 		["api.hunyuan.cloud.tencent.com", "hunyuan-turbos", 0.01],
 		["qianfan.baidubce.com", "ernie-4.5-turbo-128k", 0.0112],
 	]

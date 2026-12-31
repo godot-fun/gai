@@ -164,6 +164,8 @@ static func gemini_flash(usage: OpenAiUsage) -> float:
 static func qwen(model: String, usage: OpenAiUsage) -> float:
 	if model == "qwen-max":
 		return tokens(usage, 0.48, 2.4, 9.6)
+	if model == "qwen3.8-flash":
+		return tokens(usage, 0.1, 0.8, 2.7)
 	if model == "qwen-flash":
 		if usage.prompt_tokens <= 128 * 1024:
 			return tokens(usage, 0.03, 0.15, 1.5)
