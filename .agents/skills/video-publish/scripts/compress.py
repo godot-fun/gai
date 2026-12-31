@@ -1,10 +1,9 @@
-"""Prepare one shared 4K60 HEVC upload for all video platforms.
+"""Keep domestic originals and prepare one 4K60 HEVC upload for YouTube and TikTok.
 
 Run through default python from .dependency/manifest.json. Never use host python/py.
 Usage
-    .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video path/to/clip.mp4
-    .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video path/to/clip.mp4 --cover path/to/cover.png
-    .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video path/to/clip.mp4 --cover a.png --cover b.png --cover-max-bytes 2000000
+    .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video path/to/clip.mp4 --overseas
+    .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --cover a.png --cover b.png --cover-max-bytes 2000000
 """
 
 import argparse
@@ -42,13 +41,11 @@ def probe(ffprobe, path):
     video = next((s for s in streams if s["codec_type"] == "video" and not s.get("disposition", {}).get("attached_pic")), None)
     if video is None:
         raise ValueError(f"No video stream in {path}")
-    audio = [s for s in streams if s["codec_type"] == "audio"]
     duration = number(data["format"].get("duration")) or number(video.get("duration"))
     rotation = next((s["rotation"] for s in video.get("side_data_list", []) if "rotation" in s), 0)
     return dict(width=video["width"], height=video["height"], duration=duration, rotation=rotation,
                 fps=number(video.get("avg_frame_rate")) or number(video.get("r_frame_rate")),
-                codec=video["codec_name"],
-                audio=[s["codec_name"] for s in audio])
+                codec=video["codec_name"], audio=[s["codec_name"] for s in streams if s["codec_type"] == "audio"])
 
 
 def valid_output(ffprobe, path, source, target):
@@ -79,27 +76,29 @@ def render_4k(ffmpeg, source, target, folder, report):
                 raise
             report.setdefault("fallbacks", []).append(dict(encoder=encoder, error=error_text(exc)))
             continue
-        report.update(encoder=encoder, scaler="scale")
+        report["encoder"] = encoder
         return temp
 
 
-def prepare(source):
+def prepare(source, *, overseas=False):
     source = source.resolve(strict=True)
     stat = source.stat()
     size = stat.st_size
+    if not overseas:
+        return dict(upload_path=str(source), compressed=False, original_size_bytes=size, reason="original")
     report = dict(upload_path=None, compressed=False, original_size_bytes=size)
     ffmpeg = resolve_ffmpeg(Path(__file__).resolve())
     ffprobe = resolve_ffprobe(ffmpeg)
     info = probe(ffprobe, source)
-    portrait = info["height"] > info["width"]
+    width, height = info["width"], info["height"]
     if info["rotation"] % 180 == 90:
-        portrait = not portrait
-    target = (2160, 3840) if portrait else (3840, 2160)
+        width, height = height, width
+    target = (2160, 3840) if height > width else (3840, 2160)
     if info["duration"] <= 0:
         return dict(report, reason="unknown_duration")
-    report["resolution"] = f"{target[0]}x{target[1]}"
+    report.update(resolution=f"{target[0]}x{target[1]}", scaler="scale")
     profile = "4k60-hevc-25m"
-    output = source.parent / "video-publish" / f"{source.stem}.{profile}.mp4"
+    output = source.parent / "video-publish" / f"{source.stem}.YouTube-TikTok.{profile}.mp4"
     cache = output.with_suffix(".mp4.json")
     # Preserve existing 4K cache keys, including the empty cover slot.
     key = [profile + "-v1", str(source), size, stat.st_mtime_ns, list(target), None]
@@ -107,20 +106,21 @@ def prepare(source):
         output.parent.mkdir(exist_ok=True)
         if output.is_symlink() or cache.is_symlink():
             return dict(report, reason="output_conflict")
-        if output.exists() or cache.exists():
+        saved = {}
+        if cache.exists():
             # Do not replace an unrelated file, even if the basename matches.
-            if not cache.is_file():
-                return dict(report, reason="output_conflict")
             saved = json.loads(cache.read_text(encoding="utf-8"))
             if not isinstance(saved, dict) or saved.get("source") != str(source):
                 return dict(report, reason="output_conflict")
-            if output.exists():
-                current = output.stat()
-                if saved.get("output") != [current.st_size, current.st_mtime_ns]:
-                    return dict(report, reason="output_modified")
-                if saved.get("key") == key and valid_output(ffprobe, output, info, target):
-                    return dict(report, compressed=True, reason="cached", upload_path=str(output), output_size_bytes=current.st_size,
-                                encoder=saved.get("encoder", "libx265"), scaler=saved.get("scaler", "scale"))
+        if output.exists():
+            if not saved:
+                return dict(report, reason="output_conflict")
+            current = output.stat()
+            if saved.get("output") != [current.st_size, current.st_mtime_ns]:
+                return dict(report, reason="output_modified")
+            if saved.get("key") == key and valid_output(ffprobe, output, info, target):
+                return dict(report, compressed=True, reason="cached", upload_path=str(output),
+                            output_size_bytes=current.st_size, encoder=saved.get("encoder"))
 
         with tempfile.TemporaryDirectory(dir=output.parent) as folder:
             temp = render_4k(ffmpeg, source, target, folder, report)
@@ -152,10 +152,11 @@ def cover_orientation(path):
 
 def choose_cover(paths):
     candidates = list(dict.fromkeys(path.expanduser().resolve(strict=True) for path in paths))
-    orientations = {cover_orientation(path) for path in candidates}
-    if len(orientations) > 1:
+    if len(candidates) == 1:
+        return candidates[0]
+    if len({cover_orientation(path) for path in candidates}) > 1:
         raise ValueError("Cover candidates must share one orientation")
-    return random.choice(candidates) if len(candidates) > 1 else candidates[0]
+    return random.choice(candidates)
 
 
 def prepare_cover(path, max_bytes=COVER_LIMIT):
@@ -219,22 +220,26 @@ def error_text(exc):
 
 def main():
     configure_utf8_stdio()
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--video", required=True)
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--video")
     parser.add_argument("--cover", type=Path, action="append", help="Repeat to choose one random video cover of the same orientation")
     parser.add_argument("--cover-max-bytes", type=int, default=COVER_LIMIT, help="Separate thumbnail byte limit")
-    parser.add_argument("--overseas", action="store_true", help=argparse.SUPPRESS)  # Legacy alias for the default.
-    parser.add_argument("--cover-only", action="store_true", help="Prepare only a thumbnail without encoding video")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--overseas", action="store_true", help="Transcode for YouTube and TikTok only")
+    mode.add_argument("--cover-only", action="store_true", help="Prepare only a thumbnail without encoding video")
     args = parser.parse_args()
-    if args.cover_only and not args.cover:
-        parser.error("--cover-only requires --cover")
-    source = resolve_video_file(args.video)
-    if source is None:
+    if args.overseas and not args.video:
+        parser.error("--overseas requires --video")
+    video = None if args.cover_only else args.video
+    if not video and not args.cover:
+        parser.error("Provide --video or a cover with --cover")
+    source = resolve_video_file(video) if video else None
+    if video and source is None:
         return 1
     try:
-        selected = choose_cover(args.cover) if args.cover else None
-        cover = prepare_cover(selected, args.cover_max_bytes) if selected else None
-        report = dict(upload_path=None, compressed=False, reason="cover_only") if args.cover_only else prepare(source)
+        cover = prepare_cover(choose_cover(args.cover), args.cover_max_bytes) if args.cover else None
+        report = (prepare(source, overseas=args.overseas) if source else
+                  dict(upload_path=None, compressed=False, reason="cover_only"))
         report["first_frame_replaced"] = False
         if cover:
             report["cover"] = cover
@@ -242,7 +247,7 @@ def main():
         print(error_text(exc), file=sys.stderr)
         return 1
     print(json.dumps(report, ensure_ascii=False))
-    return 0 if args.cover_only or report["upload_path"] else 1
+    return 0 if not video or report["upload_path"] else 1
 
 
 if __name__ == "__main__":

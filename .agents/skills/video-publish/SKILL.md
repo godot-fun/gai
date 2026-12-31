@@ -4,7 +4,7 @@ description: >-
   Publish videos, articles and text posts through the GAI browser tool.
   Publish domestic content first.
   Save local publication history, reuse video links and prevent duplicate submissions.
-  Transcode once for all video platforms to 4K60 HEVC MP4 at 25 Mbps VBR.
+  Upload domestic originals directly. Only YouTube and TikTok share a 4K60 HEVC MP4 at 25 Mbps VBR.
   Use for video-publish, 视频投稿、上传视频、发布文章、多平台分发、发布文案,
   upload-only previews, drafts or posting to B站 (Bilibili), 抖音 (Douyin),
   小红书 (Xiaohongshu, XHS, REDnote), YouTube, Twitter/X, TikTok, 知乎 (Zhihu), Reddit or V2EX.
@@ -259,18 +259,18 @@ Paste the whole caption once. Never ask the user to type topics or append them o
 through suggestions. Check the preview for joined tags, broken links or duplicates. If needed,
 replace the whole caption. Fill required separate tag fields yourself without duplicating tags.
 
-## Prepare one shared 4K upload per master
+## Select the video for each platform
 
-After login and history checks, before the first video attachment, run the [preparation command](CLI.md#local-preparation)
-on the original master. Use the same successful `upload_path` for Bilibili, Douyin, WeChat Channels,
-Kuaishou, Xiaohongshu video, YouTube and TikTok. The MP4 uses H.265 at 4K 60 fps and 25 Mbps VBR.
-Keep the original as the history source. Different thumbnails and retries reuse the same encode.
-Skip video preparation for link sharing, articles, copy-only requests and local previews.
+After login and history checks, use the original master for history and select the upload file below.
 
-Check file size and format constraints on each platform before attachment. If a cap is exceeded or
-the uploader rejects the file, report the affected destination and continue independent destinations.
-Never silently lower resolution or upload the original. If preparation fails, skip all video uploads
-that depend on that master. Verify framing, audio and processing status before submission.
+| Destination | Video file |
+|---|---|
+| Bilibili, Douyin, WeChat Channels, Kuaishou, Xiaohongshu | Attach the master directly. Ignore cached exports. |
+| YouTube, TikTok | Run [`--overseas`](CLI.md#local-preparation) once per master before the first overseas upload. Share the returned `upload_path` across both platforms and retries. |
+
+Skip video preparation for links, articles, copy and local previews. Check each uploader's limits.
+On failure, report and skip affected destinations without switching files or lowering resolution.
+Continue independent uploads. Verify framing, audio and processing status before submission.
 
 ## Article illustrations
 
@@ -313,23 +313,11 @@ Honor an explicitly chosen cover only on destinations whose required orientation
 For the other group, pick a matching variant from the same project. If none exists, do not
 attach the mismatched still. Use the platform frame picker when available and report the gap.
 
-Otherwise gather the distinct still covers for this video and split them into landscape and
-portrait sets. Pass only the required orientation to the [preparation script](CLI.md#local-preparation).
-Never mix landscape and portrait stills in one `--cover` list. For multiple suitable covers of that orientation,
-pass each as a separate `--cover` so the script randomly selects one.
-
-Choose once per orientation per run. Reuse the landscape `cover.source_path` on Bilibili and
-YouTube, and the portrait `cover.source_path` on the portrait platforms, including retries after
-login. Do not randomize an ordered image note.
-
-Always prepare a separate video thumbnail through the script, even if the original fits the
-file-size limit. It scales down to fit 2560×1440 in landscape or 1440×2560 in portrait
-without cropping or upscaling, then applies the site's cover file limit via `--cover-max-bytes`.
-When unknown the default is 1,000,000 bytes. Start from the selected original for each different
-limit. After attaching, check the preview for orientation, crop and legibility. If the preview
-is the wrong orientation, replace the cover before submit. Attach `cover.upload_path` only
-to the thumbnail control. Never upload it as another video or gallery item.
-Use `--cover-only` for independent thumbnail preparation. Covers never replace video frames.
+For each orientation, [prepare the thumbnail](CLI.md#thumbnails) with one `--cover` per suitable
+still. The script picks one at random. Reuse its `cover.source_path` for that orientation across
+platforms and retries, applying each site's `--cover-max-bytes` to the selected original.
+Attach `cover.upload_path` only to the thumbnail control. Check orientation, crop and legibility
+before submission. Keep ordered gallery images separate.
 
 ## Browser procedure
 

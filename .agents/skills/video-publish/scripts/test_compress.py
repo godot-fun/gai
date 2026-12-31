@@ -27,9 +27,10 @@ class UploadTests(unittest.TestCase):
                 source = Path(folder) / f"{size}.mp4"
                 subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s={size}:r=30",
                                 "-f", "lavfi", "-i", "sine", "-t", "0.3", "-c:a", "aac", source], check=True)
-                args = [sys.executable, compress.__file__, "--video", source]
+                args = [sys.executable, compress.__file__, "--video", source, "--overseas"]
                 first = json.loads(subprocess.check_output(args))
                 self.assertEqual(first["reason"], "encoded")
+                self.assertEqual(Path(first["upload_path"]).name, f"{source.stem}.YouTube-TikTok.4k60-hevc-25m.mp4")
                 info = compress.probe(ffprobe, first["upload_path"])
                 self.assertEqual((info["width"], info["height"]), target)
                 self.assertEqual((info["codec"], info["fps"], info["audio"]), ("hevc", 60, ["aac"]))
@@ -39,7 +40,17 @@ class UploadTests(unittest.TestCase):
                 self.assertEqual(second["reason"], "cached")
                 self.assertEqual(second["upload_path"], first["upload_path"])
                 self.assertFalse(second["first_frame_replaced"])
-                self.assertEqual(compress.prepare(source)["reason"], "cached")
+                domestic = json.loads(subprocess.check_output(args[:-1]))
+                self.assertEqual(domestic["upload_path"], str(source.resolve()))
+                self.assertFalse(domestic["compressed"])
+
+    def test_domestic_skips_video_tools(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(compress, "resolve_ffmpeg") as resolve:
+            source = Path(folder) / "master.mp4"
+            source.write_bytes(b"original")
+            self.assertEqual(compress.prepare(source)["reason"], "original")
+            resolve.assert_not_called()
+            self.assertFalse((source.parent / "video-publish").exists())
 
     def test_encoder_failure_never_returns_master(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -48,18 +59,17 @@ class UploadTests(unittest.TestCase):
             info = dict(width=3840, height=2160, rotation=0, duration=10)
             with patch.object(compress, "probe", return_value=info), patch.object(
                     subprocess, "run", side_effect=subprocess.CalledProcessError(1, "ffmpeg")) as run:
-                result = compress.prepare(source)
+                result = compress.prepare(source, overseas=True)
             self.assertIsNone(result["upload_path"])
             self.assertEqual([c.args[0][c.args[0].index("-c:v") + 1] for c in run.call_args_list], ["hevc_nvenc", "libx265"])
             self.assertEqual(source.read_bytes(), b"original")
 
-    def test_cover_with_non_4k_video(self):
+    def test_cover_without_video(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "封面 test.png"
             Image.new("RGB", (1200, 600), "blue").save(source, compress_level=0)
             original = source.read_bytes()
-            fixture = Path(__file__).resolve().parents[2] / "fixtures/video/opening.mp4"
-            result = subprocess.check_output([sys.executable, compress.__file__, "--video", fixture, "--cover-only", "--cover", source])
+            result = subprocess.check_output([sys.executable, compress.__file__, "--cover", source])
             report = json.loads(result)
             self.assertEqual(report["reason"], "cover_only")
             self.assertFalse(report["first_frame_replaced"])
@@ -71,6 +81,11 @@ class UploadTests(unittest.TestCase):
                 self.assertEqual(image.size, (1200, 600))
             self.assertEqual(compress.prepare_cover(source)["reason"], "reused")
             self.assertEqual(source.read_bytes(), original)
+
+    def test_overseas_requires_video(self):
+        result = subprocess.run([sys.executable, compress.__file__, "--overseas", "--cover", "a.png"], capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"--overseas requires --video", result.stderr)
 
     def test_random_cover_and_platform_limit(self):
         fixture = Path(__file__).resolve().parents[2] / "fixtures/video/opening.mp4"

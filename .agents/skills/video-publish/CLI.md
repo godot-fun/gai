@@ -122,37 +122,34 @@ or moving it. If the original is offline, list can still read its history using 
 
 ## Local preparation
 
-For all video destinations, run once per master before attaching the video.
+Domestic uploads use the master directly. Run the following only for YouTube and TikTok.
 
 ```powershell
-.dependency/python/python.exe .agents/skills/video-publish/scripts/test_compress.py
-.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "D:/video/final.mp4"
-.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "D:/video/final.mp4" --cover-only --cover "D:/video/cover.png"
-.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "D:/video/final.mp4" --cover-only --cover "D:/video/cover-A.png" --cover "D:/video/cover-B.png" --cover-max-bytes 2000000
+.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "D:/video/final.mp4" --overseas
 ```
 
-All platforms share the returned `upload_path` under `video-publish/final.4k60-hevc-25m.mp4`.
-NVENC with libx265 fallback targets 25 Mbps VBR (40 Mbps peak), 60 fps and AAC 192 kbps.
-Fit the frame into 3840×2160 or 2160×3840 with padding as needed. Lower frame rates repeat
-frames. A matching cache is reused across runs. Optional `--cover` prepares a separate thumbnail
-without changing the video. Keep the original path for history.
-Use only successful `encoded` or `cached` results for video. Check the prepared file against each
-platform cap. Skip and report incompatible destinations without changing resolution.
+Use `upload_path` on success (`encoded` or `cached`). Both platforms share
+`video-publish/final.YouTube-TikTok.4k60-hevc-25m.mp4`. NVENC falls back to libx265. Output is HEVC at
+25 Mbps VBR (40 Mbps peak) with AAC at 192 kbps. Frames fit 3840×2160 or 2160×3840
+with padding as needed. Lower frame rates repeat frames to reach 60 fps.
 
 ### Thumbnails
 
-orientation. Pass only landscape stills for Bilibili and YouTube, and only portrait stills
-for Douyin, Xiaohongshu, WeChat Channels, Kuaishou and TikTok. Mixed landscape and portrait
-candidates exit nonzero. Use the selected `cover.source_path` alone for later calls of that same
-orientation in this run. Set `--cover-max-bytes` to the actual thumbnail cap (example above
-uses 2,000,000 bytes). The default thumbnail
-cap is 1,000,000 bytes.
-For the separate thumbnail control use `cover.upload_path`. The `--cover-only` flag skips video
-conversion. Fit the cover within 2560×1440 (portrait 1440×2560) before applying the byte cap.
-Preserve aspect ratio without cropping or enlarging. Only images within both limits pass
-through unchanged. Processed covers use JPEG for opaque
-content or PNG for transparency, reducing dimensions if needed. Invalid or animated covers
-stop preparation. Originals are preserved.
+```powershell
+.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --cover "D:/video/cover.png"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --cover "D:/video/a.png" --cover "D:/video/b.png" --cover-max-bytes 2000000
+```
+
+Omit `--video` for thumbnails alone. Repeat `--cover` only for stills of the same orientation.
+The default cap is 1,000,000 bytes. Covers fit 2560×1440 or 1440×2560 without cropping or
+upscaling. Compliant originals pass through. Otherwise the script produces JPEG for opaque
+images or PNG for transparency. Use `cover.upload_path` for the thumbnail.
+
+### Preparation tests
+
+```powershell
+.dependency/python/python.exe .agents/skills/video-publish/scripts/test_compress.py
+```
 
 ## Paste an article image
 
