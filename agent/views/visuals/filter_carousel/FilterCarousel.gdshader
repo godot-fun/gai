@@ -147,6 +147,16 @@ void fragment() {
 		filtered = wax_pencil(uv, screen_size);
 	} else if (mode == 95) {
 		filtered = intaglio(uv, screen_size);
+	} else if (mode == 8) {
+		filtered = cathode_ray(uv, screen_size);
+	} else if (mode == 43) {
+		filtered = character_display(uv, screen_size);
+	} else if (mode == 30) {
+		filtered = tracking(uv, screen_size);
+	} else if (mode == 96) {
+		filtered = trace_monitor(uv, screen_size);
+	} else if (mode == 41) {
+		filtered = column_sort(uv, screen_size);
 	}
 
 	// Shared finishing stage. Presets can add subtle animated grain and vignette without duplicating
@@ -186,7 +196,7 @@ void fragment() {
 		float shift = luminance(filtered - source);
 		// A preserved gray glyph can still disappear when a highlight reaches
 		// its brightness. Compress large excursions in the spaces around it.
-		float shoulder = 0.84 / (1.0 + 4.2 * max(0.0, abs(shift) - 0.13));
+		float shoulder = 0.54 / (1.0 + 5.2 * max(0.0, abs(shift) - 0.074));
 		amount *= mix(1.0, shoulder, surround);
 		filtered -= panel * 0.65 * sign(shift) * max(0.0, abs(shift) - 0.22);
 	}

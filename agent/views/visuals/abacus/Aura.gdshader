@@ -11,7 +11,8 @@ uniform float reveal;
 uniform bool daylight;
 uniform bool foreground;
 uniform float over;
-uniform vec2 near_side;
+uniform float weave;
+uniform sampler2D depth_map : filter_linear, repeat_disable;
 uniform vec2 power;
 varying float exposure;
 
@@ -93,9 +94,13 @@ void fragment() {
 	// Composite the near arc over the orrery and send the trailing
 	// body behind it. The two alphas reassemble the original silhouette
 	// exactly wherever there is no brass or enamel in the way.
-	vec2 dist = vec2(distance(p, pearl_a), distance(p, pearl_b));
-	vec2 arc = (1.0 - smoothstep(vec2(4.38), vec2(6.68), dist)) * near_side;
-	float crossing = max(arc.x, arc.y) * over;
+	float dist = min(distance(p, pearl_a), distance(p, pearl_b));
+	float near = 1.0 - smoothstep(4.38, 6.68, dist);
+	if (weave > 0.0) {
+		vec4 matte = texture(depth_map, UV);
+		near = mix(near, step(0.5 * matte.a, matte.r), weave * smoothstep(0.02, 0.45, matte.a));
+	}
+	float crossing = near * over;
 	float total = exposure * alpha;
 	float near_alpha = crossing * total;
 	float far_alpha = (total - near_alpha) / max(0.00001, 1.0 - near_alpha);

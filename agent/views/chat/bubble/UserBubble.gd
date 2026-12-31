@@ -68,23 +68,7 @@ func apply(session_id: int, entry: ChatEntry) -> void:
 	vbox.add_child(markdown_label)
 	refresh(entry)
 
-	# Node2D keeps the glow outside PanelContainer's automatic Control layout.
-	var overlay := Node2D.new()
-	add_child(overlay)
-	var border := MovingAccentBorder.new()
-	border.name = "MovingAccentBorder"
-	border.set_corner_radius(ControlSize.radius_lg)
-	border.set_highlight_strength(BORDER_HIGHLIGHT_STRENGTH)
-	overlay.add_child(border)
-	resized.connect(fit_border.bind(border))
-	fit_border(border)
-	pass
-
-
-func fit_border(border: MovingAccentBorder) -> void:
-	var padding := Vector2.ONE * Margin.ma_1
-	border.position = -padding
-	border.size = size + padding * 2.0
+	MovingAccentBorder.attach(self, ControlSize.radius_lg, BORDER_HIGHLIGHT_STRENGTH)
 	pass
 
 

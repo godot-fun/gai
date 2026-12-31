@@ -29,6 +29,11 @@ func expanded_effort_label_reflows_the_ring_test() -> void:
 	await tree.process_frame
 	await tree.process_frame
 	assert(chat.compaction_button.get_parent() == chat.actions_bar)
+	assert(chat.moving_border.visible)
+	assert(chat.moving_border.get_global_rect() == input_wrap.get_global_rect().grow(Margin.ma_1))
+	input_bar.size.x += 120
+	await tree.process_frame
+	assert(chat.moving_border.get_global_rect() == input_wrap.get_global_rect().grow(Margin.ma_1))
 	var short_ring_x := chat.compaction_button.global_position.x
 	chat.model_selector.reasoning_effort_button.text = "持续 ∞  ▾"
 	await tree.process_frame
@@ -38,5 +43,6 @@ func expanded_effort_label_reflows_the_ring_test() -> void:
 	await tree.process_frame
 	assert(chat.compaction_button.get_parent() == chat.input_inner)
 	assert(chat.compaction_button.passive)
+	assert(not chat.moving_border.visible)
 	input_bar.free()
 	pass

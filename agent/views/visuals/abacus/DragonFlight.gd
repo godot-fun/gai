@@ -5,7 +5,7 @@ extends RefCounted
 ## stations use analytic delays so the tail follows even on a slow frame.
 const DialMotion := preload("res://agent/views/visuals/abacus/DialMotion.gd")
 const COIL: Array[Vector3] = [
-	Vector3(-7.38, 1.82, 1.47), Vector3(-8.36, 1.37, 0.95),
+	Vector3(-7.15, 1.82, 1.29), Vector3(-8.36, 1.37, 0.95),
 	Vector3(-8.49, 0.18, 0.16), Vector3(-7.26, -0.41, -0.78),
 	Vector3(-6.29, 0.29, -1.37), Vector3(-5.71, -0.87, -0.79),
 	Vector3(-6.58, -1.91, 0.41), Vector3(-7.47, -2.54, 0.94),
@@ -36,7 +36,6 @@ var recoil := 0.0
 var roar := 0.0
 var rush := 0.0
 var dive := 0.0
-var near_side := 1.0
 var size := 1.0
 var tilt := Basis.IDENTITY
 var flying := false
@@ -64,7 +63,6 @@ func direct(motion: DialMotion, pursuit: float, turn: float, end: float) -> void
 	roar = smoothstep(-0.83 + lead, -0.37 + lead, t) * (1.0 - smoothstep(0.13, 0.57, t)) * strength
 	rush = smoothstep(-1.05 + lead, -0.748 + lead, t) * (1.0 - smoothstep(-0.681 + lead, -0.286 + lead, t)) * strength
 	dive = pass_at(0.0)
-	near_side = 1.0 - 0.96 * smoothstep(0.08, 0.72, -dive)
 	pass
 
 
@@ -95,7 +93,7 @@ func thrust(index: int, resting: Vector3) -> Vector3:
 	var tail := smoothstep(4.0, 11.0, d)
 	var wave := sin(6.28 * time - d * 1.18 + hand)
 	var point := COIL[index].lerp(STRIKE[index], lunge)
-	point.x += head * (0.54 * strike - 1.87 * answer - 0.37 * (1.0 - lunge))
+	point.x += head * (0.54 * strike - 1.87 * answer - 0.135 * (1.0 - lunge))
 	point.y += head * ((0.66 + 0.083 * hand) * sin(PI * lunge) - 0.46 * strike + 1.08 * answer)
 	point.z += head * (0.31 * strike - 2.71 * answer - 0.38 * lunge)
 	point.x += 0.45 * wave * smoothstep(1.0, 5.4, d)
@@ -134,12 +132,13 @@ func on_orbit(index: int, angle: float, phase: float, orbit: Vector2, reach: flo
 	var radius := orbit + Vector2.ONE * (inset + swell - absf(bank) * 1.04)
 	var where := outward * radius * hand * reach
 	var depth := 0.96 * sin(a - 1.13) * hand + 0.41 * cos(d * 1.36 - phase * 2.67)
-	return Vector3(where.x, where.y, depth * zoom + 3.32 * bank)
+	return Vector3(where.x, where.y, depth * zoom + 2.91 * bank)
 
 
 func heading(angle: float, focus: float, orbit: Vector2) -> Vector3:
 	var a := orbit_angle(angle, 0.0)
 	var tangent := Vector2(orbit.x * sin(a), orbit.y * cos(a)).normalized()
 	var inward := Vector2(cos(a), -sin(a))
-	var direction := (tangent + inward * (0.24 + 0.19 * focus + 0.41 * arc * cos(time * 5.6 + hand))) * hand
+	var turn := 0.24 + 0.19 * focus + 0.24 * arc * cos(time * 5.6 + hand)
+	var direction := (tangent + inward * (turn - 0.42 * maxf(0.0, dive))) * hand
 	return Vector3(direction.x, direction.y, 0.28 + arc * 0.37 * sin(5.45 * time - 2.1 * hand)).normalized()

@@ -167,27 +167,11 @@ func apply_locale() -> void:
 
 func setup_moving_border() -> void:
 	input_bar.clip_contents = false
-	moving_border = MovingAccentBorder.new()
-	moving_border.name = "MovingAccentBorder"
+	moving_border = MovingAccentBorder.attach(input_wrap, ControlSize.radius_xxl)
 	moving_border.z_index = -1
-	input_bar.add_child(moving_border)
-	input_bar.move_child(moving_border, 0)
 	send_button.z_index = 2
 	send_button.mouse_filter = Control.MOUSE_FILTER_STOP
-	layout_moving_border()
 	refresh_moving_border()
-	pass
-
-
-func layout_moving_border() -> void:
-	if moving_border == null:
-		return
-	var pad := Margin.ma_1
-	moving_border.offset_left = input_wrap.offset_left - pad
-	moving_border.offset_top = input_wrap.offset_top - pad
-	moving_border.offset_right = input_wrap.offset_right + pad
-	moving_border.offset_bottom = input_wrap.offset_bottom + pad
-	moving_border.sync_geometry_uniforms()
 	pass
 
 
@@ -795,7 +779,6 @@ func layout_bar() -> void:
 	sync_queue_panel_visibility()
 	layout_queue_panel()
 	ChatInputTheme.apply_wrap(input_wrap, expanded)
-	layout_moving_border()
 	refresh_moving_border()
 	emit_chat_input_height()
 	pass
@@ -983,7 +966,6 @@ func update_wrap_radius(height: float) -> void:
 		panel.set_corner_radius_all(radius)
 	if moving_border != null and moving_border.visible:
 		moving_border.set_corner_radius(radius)
-		layout_moving_border()
 	pass
 
 

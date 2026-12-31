@@ -104,8 +104,6 @@ class Guardian extends RefCounted:
 	func scale_at(depth: float) -> float:
 		return scale_base / (1.0 - 0.124 * clampf(depth - 1.19, 0.0, 4.19))
 
-
-
 	func resample() -> void:
 		var last := curve.size() - 1
 		samples[0] = curve[0]
@@ -118,7 +116,7 @@ class Guardian extends RefCounted:
 		pass
 
 	func animate(t: float, drift: Vector2, aspect_turn: float, rest_zoom: float, close: float) -> void:
-		var zoom := (0.79 + 0.066 * hand * sin(azimuth - 1.08) + 0.105 * maxf(flight.dive, 0.0)) * reach
+		var zoom := (0.79 + 0.066 * hand * sin(azimuth - 1.08) + 0.072 * maxf(flight.dive, 0.0)) * reach
 		var arc := flight.orbit_blend
 		scale_base = lerpf(lerpf(rest_zoom, 0.982 * flight.size, flight.brace), zoom, arc)
 		var phase := t + (2.91 if hand < 0.0 else 0.0)
@@ -207,6 +205,8 @@ class Guardian extends RefCounted:
 var motion: DialMotion
 var stage := SubViewport.new()
 var camera := Camera3D.new()
+var depth_map := SubViewport.new()
+var depth_camera := Camera3D.new()
 var pair: Array[Guardian] = []
 var aura := ShaderMaterial.new()
 var foreground := TextureRect.new()
@@ -234,8 +234,22 @@ func setup(movement: DialMotion) -> void:
 	camera.position.z = 12.0
 	camera.far = 27.0
 	stage.add_child(camera)
+	# Photograph the very same meshes from the same optical axis. Layer
+	# one alone selects the depth output in the shared spatial material.
+	depth_map.size = Vector2i(2, 2)
+	depth_map.world_3d = stage.find_world_3d()
+	depth_map.transparent_bg = true
+	depth_map.gui_disable_input = true
+	depth_map.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(depth_map)
+	depth_camera.projection = camera.projection
+	depth_camera.position = camera.position
+	depth_camera.far = camera.far
+	depth_camera.cull_mask = 1
+	depth_map.add_child(depth_camera)
 	texture = stage.get_texture()
 	aura.shader = AURA
+	aura.set_shader_parameter("depth_map", depth_map.get_texture())
 	material = aura
 	foreground.name = "NearArc"
 	foreground.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -243,6 +257,7 @@ func setup(movement: DialMotion) -> void:
 	foreground.show_behind_parent = true
 	foreground.texture = texture
 	near_aura.shader = AURA
+	near_aura.set_shader_parameter("depth_map", depth_map.get_texture())
 	near_aura.set_shader_parameter("foreground", true)
 	foreground.material = near_aura
 	if sculpture == null:
@@ -268,6 +283,7 @@ func setup(movement: DialMotion) -> void:
 		statue.material_override = guardian.skin
 		stage.add_child(statue)
 		var ribbon := MeshInstance3D.new()
+		ribbon.layers = 2
 		ribbon.mesh = strip
 		ribbon.material_override = guardian.wake
 		ribbon.custom_aabb = sculpture.custom_aabb
@@ -321,7 +337,7 @@ func fit(bounds: Vector2, pitch: float) -> void:
 		dragon.trail.scale = Vector2.ONE * pitch
 		dragon.orbit = radius
 		var axis := Vector2.from_angle(angle_for(bounds)).abs()
-		var extent := Vector2(18.93, 10.21)
+		var extent := Vector2(19.56, 10.41)
 		var rotated := Vector2(extent.dot(axis), extent.dot(Vector2(axis.y, axis.x)))
 		var room := bounds / (pitch * rotated)
 		dragon.flight.size = minf(1.0, minf(room.x, room.y))
@@ -329,6 +345,7 @@ func fit(bounds: Vector2, pitch: float) -> void:
 	turn = angle_for(bounds)
 	zoom = zoom_for(bounds)
 	camera.size = size.y / pitch
+	depth_camera.size = camera.size
 	aura.set_shader_parameter("field", size / pitch)
 	near_aura.set_shader_parameter("field", size / pitch)
 	foreground.size = size
@@ -341,8 +358,11 @@ func fit(bounds: Vector2, pitch: float) -> void:
 func sync_resolution() -> void:
 	if not is_visible_in_tree() or size.x < 2.0 or size.y < 2.0:
 		stage.size = Vector2i(2, 2)
+		depth_map.size = Vector2i(2, 2)
+		depth_map.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		return
 	stage.size = stage_size
+	depth_map.size = stage_size / 2
 	pass
 
 
@@ -383,6 +403,7 @@ func frame(phase: float, cursor: Vector2, flare: float, closing: float, failure:
 		dragon.wake.set_shader_parameter("energy", 0.16 + 0.69 * dragon.pursuit + 0.26 * dragon.focus)
 	var over := smoothstep(0.11, 0.91, pair[0].pursuit)
 	foreground.visible = over > 0.0
+	depth_map.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE if foreground.visible else SubViewport.UPDATE_DISABLED
 	sync_aura(aura, phase, light, reveal, over)
 	if foreground.visible:
 		sync_aura(near_aura, phase, light, reveal, over)
@@ -396,6 +417,6 @@ func sync_aura(layer: ShaderMaterial, phase: float, light: bool, reveal: float, 
 	layer.set_shader_parameter("daylight", light)
 	layer.set_shader_parameter("reveal", reveal)
 	layer.set_shader_parameter("over", over)
-	layer.set_shader_parameter("near_side", Vector2(pair[0].flight.near_side, pair[1].flight.near_side))
+	layer.set_shader_parameter("weave", pair[0].flight.arc)
 	layer.set_shader_parameter("power", Vector2(pair[0].focus, pair[1].focus))
 	pass

@@ -198,5 +198,11 @@ void fragment() {
 		color = mix(spectral, color, smoothstep(-0.68, 0.46, edge));
 		color += pearl_color * 1.04 * exp(-2.64 * abs(edge));
 	}
+	// The auxiliary camera sees layer one only. Resolve Z at the surface
+	// of the scales and claws, including the gap between the two jaws.
+	if (CAMERA_VISIBLE_LAYERS == 1u) {
+		float depth = world.z + 1.18 * (1.0 - smoothstep(1.9, 4.6, along));
+		color = vec3(smoothstep(-0.072, 0.072, depth));
+	}
 	ALBEDO = color;
 }

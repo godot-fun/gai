@@ -2,17 +2,41 @@ class_name MovingAccentBorder
 extends ColorRect
 
 ## Theme-accent highlight traveling along a rounded-rectangle border.
-## The caller aligns this non-interactive overlay to the decorated control.
+## Use [method attach] to follow a control without affecting its layout.
 ## Supports rounded rectangles, capsules, and circles. Applying the capsule shape to a square creates
 ## a circle; applying it to a non-square rectangle creates a capsule. Ellipses and arbitrary outlines
 ## are not supported.
 
+const DEFAULT_STRENGTH: float = 0.55
 const BORDER_SHADER: Shader = preload("res://agent/ui/shader/moving_accent_border.gdshader")
 
 ## A negative value selects the capsule shape and derives its radius from the current height.
 var corner_radius: float = -1.0
-var highlight_strength: float = 0.55
+var highlight_strength: float = DEFAULT_STRENGTH
 var border_material: ShaderMaterial
+
+
+## A negative radius follows the capsule shape. The target owns the returned border.
+static func attach(target: Control, radius: float = -1.0, strength: float = DEFAULT_STRENGTH) -> MovingAccentBorder:
+	# Containers only arrange Control children, so the glow can extend past the target.
+	var overlay := Node2D.new()
+	target.add_child(overlay)
+	var border := MovingAccentBorder.new()
+	border.name = "MovingAccentBorder"
+	if radius >= 0.0:
+		border.set_corner_radius(radius)
+	border.set_highlight_strength(strength)
+	overlay.add_child(border)
+	target.resized.connect(border.fit_target.bind(target))
+	border.fit_target(target)
+	return border
+
+
+func fit_target(target: Control) -> void:
+	var padding := Vector2.ONE * Margin.ma_1
+	position = -padding
+	size = target.size + padding * 2.0
+	pass
 
 
 func _ready() -> void:

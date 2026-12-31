@@ -14,21 +14,21 @@ vec3 newsprint(vec2 uv, vec2 size) {
 	float wide = plate_at(uv, 4.6);
 	float contour = abs(plate_at(uv, 1.4) - wide);
 	float pulp = fractal_noise(p * 0.017);
-	float shade = value_noise(p * 0.0046 + 0.52 * wide);
+	float shade = smoothstep(0.32, 0.75, value_noise(p * 0.0038 + 0.33 * wide));
 	vec2 register_error = vec2(pulp - 0.5, shade - 0.5) * 2.8;
-	float a = ink_dot(p + register_error, 0.262, 0.085 + 0.4 * shade + 0.65 * wide);
-	float b = ink_dot(p - register_error, 1.309, 0.41 - 0.33 * shade + 0.68 * plate_at(uv + 3.1 / size, 3.6));
-	float c = ink_dot(p + vec2(2.0, 3.5), 0.0, 0.03 + 0.39 * pulp + 0.54 * contour);
+	float a = ink_dot(p + register_error, 0.262, 0.022 + 0.51 * shade + 0.57 * wide);
+	float b = ink_dot(p - register_error, 1.309, 0.44 - 0.426 * shade + 0.47 * plate_at(uv + 3.1 / size, 3.6));
+	float c = ink_dot(p + vec2(2.0, 3.5), 0.0, 0.015 + 0.24 * pulp + 0.54 * contour);
 	float k = ink_dot(p, 0.785, 0.03 + 0.92 * contour + 0.2 * wide);
 	vec3 cyan = vec3(0.028, 0.64, 0.8);
 	vec3 red = vec3(0.99, 0.16, 0.32);
 	vec3 yellow = vec3(1.0, 0.76, 0.12);
 	vec3 print_color = vec3(0.99, 0.93, 0.78);
 	print_color *= mix(vec3(1.0), cyan, a) * mix(vec3(1.0), red, b) * mix(vec3(1.0), yellow, c);
-	print_color *= 1.0 - 0.86 * k;
+	print_color *= 1.0 - 0.65 * k;
 	vec3 ink = vec3(0.046, 0.069, 0.14) + 0.14 * wide;
-	ink += 0.59 * a * cyan + 0.66 * b * red + 0.35 * c * yellow;
-	return stock(ink * (1.0 - 0.81 * k), print_color) + (pulp - 0.5) * 0.18;
+	ink += 0.49 * a * cyan + 0.61 * b * red + 0.31 * c * yellow;
+	return stock(ink * (1.0 - 0.81 * k), mix(vec3(1.0, 0.95, 0.84), print_color, 0.79)) + (pulp - 0.5) * 0.18;
 }
 
 // Lay down slightly overlapping dabs. The palette knife turns along local
@@ -52,11 +52,11 @@ vec3 impasto(vec2 uv, vec2 size) {
 			angle = mix(angle, azimuth(slope) + 1.57, smoothstep(0.04, 0.26, length(slope)));
 			vec2 q = turn(p - centre, angle) / vec2(23.0 + 5.5 * seed, 9.0 + 6.0 * seed);
 			q.y += (seed - 0.41) * q.x * q.x * 0.69;
-			float bristle = value_noise(vec2(q.x, q.y * 12.0) + id * 18.0);
+			float bristle = value_noise(vec2(q.x, q.y * 7.2) + id * 18.0);
 			float d = length(vec2(q.x, q.y * 0.9)) + 0.23 * abs(q.x) * (bristle - 0.5);
 			float edge = 1.0 - smoothstep(0.87, 1.025, d);
 			float ridge = exp(-abs(d - 0.81) * 14.0);
-			float h = (0.32 + 0.27 * seed + 0.29 * bristle + 0.29 * ridge + 0.26 * density) * edge;
+			float h = (0.32 + 0.27 * seed + 0.21 * bristle + 0.3 * ridge + 0.26 * density) * edge;
 			float mix_paint = smoothstep(0.0, 0.13, h - relief);
 			float zone = value_noise(centre * 0.005 + 7.4) + 0.26 * density;
 			vec3 blue = mix(vec3(0.037, 0.11, 0.34), vec3(0.046, 0.64, 0.69), seed);
@@ -68,10 +68,10 @@ vec3 impasto(vec2 uv, vec2 size) {
 		}
 	}
 	vec2 slope = vec2(dFdx(relief), dFdy(relief)) * pattern_scale;
-	float light = dot(normalize(vec3(-slope, 0.18)), vec3(-0.48, -0.63, 0.61));
+	float light = dot(normalize(vec3(-slope, 0.21)), vec3(-0.48, -0.63, 0.61));
 	float glint = pow(max(0.0, light), 8.0);
-	vec3 color = pigment * (0.45 + 0.38 * light + 0.19 * pressure) + 0.33 * glint;
-	return stock(color * 0.88, mix(vec3(1.0, 0.94, 0.8), color, 0.69));
+	vec3 color = pigment * (0.45 + 0.38 * light + 0.19 * pressure) + 0.26 * glint;
+	return stock(color * 0.88, mix(vec3(1.0, 0.94, 0.8), color, 0.76));
 }
 
 // Each wet edge deposits more pigment than the wash behind it. The two
@@ -90,11 +90,11 @@ vec3 watercolor(vec2 uv, vec2 size) {
 	float ochre = dry + 0.14 * wash + 0.12 * (rough - 0.5);
 	float first = 0.14 * smoothstep(0.28, 0.43, cobalt) + 0.38 * smoothstep(0.445, 0.49, cobalt);
 	first += 0.38 * smoothstep(0.56, 0.69, cobalt) + 0.34 * exp(-abs(cobalt - 0.46) * 115.0);
-	float second = 0.54 * smoothstep(0.55, 0.61, ochre) + 0.31 * exp(-abs(ochre - 0.57) * 88.0);
+	float second = 0.7 * smoothstep(0.55, 0.67, ochre) + 0.31 * exp(-abs(ochre - 0.57) * 88.0);
 	float granule = (fibres - 0.5) * 0.1 + (rough - 0.5) * 0.23;
 	vec3 sheet = stock(vec3(0.054, 0.101, 0.15), vec3(0.995, 0.941, 0.815)) + granule;
-	vec3 blue = stock(vec3(0.19, 0.62, 0.81), vec3(0.055, 0.26, 0.51));
-	vec3 rust = mix(vec3(0.78, 0.19, 0.07), vec3(1.0, 0.78, 0.26), smoothstep(0.51, 0.72, dry));
+	vec3 blue = stock(vec3(0.087, 0.68, 0.58), vec3(0.027, 0.37, 0.39));
+	vec3 rust = mix(vec3(0.87, 0.09, 0.14), vec3(1.0, 0.63, 0.42), smoothstep(0.51, 0.72, dry));
 	vec3 image = mix(sheet, blue + granule, clamp(first, 0.0, 1.0));
 	return mix(image, rust + granule, second) + stock(vec3(0.26), vec3(-0.31)) * abs(density - wash);
 }
@@ -126,12 +126,12 @@ vec3 wax_pencil(vec2 uv, vec2 size) {
 	float tooth = 0.39 * fibre + 0.61 * random_noise(p);
 	vec2 grain = vec2(value_noise(axis * 0.007), value_noise(0.011 * axis + 45.0)) - 0.5;
 	vec2 tracks = axis + 42.0 * grain + 8.0 * sin(axis.yx * 0.017 + 3.1 * broad);
-	float pressure = 0.46 + 0.47 * pulp + 0.44 * detail;
-	float red = pencil_stroke(tracks, vec2(87.0, 8.3), pressure, tooth) * (0.94 + grain.x);
-	float blue = pencil_stroke(turn(axis - 32.0 * grain.yx, -1.14), vec2(74.0, 11.0), pressure, tooth) * (0.96 - grain.x);
+	float pressure = 0.07 + 0.54 * pulp + 0.42 * detail + 0.26 * grain.x;
+	float red = pencil_stroke(tracks, vec2(87.0, 8.3), pressure, tooth) * (0.79 + 1.14 * grain.x);
+	float blue = pencil_stroke(turn(axis - 32.0 * grain.yx, -1.14), vec2(74.0, 11.0), pressure, tooth) * (0.78 - 1.12 * grain.x);
 	float gold = pencil_stroke(turn(tracks, 0.14), vec2(52.0, 5.3), pressure, tooth);
 	vec3 night = vec3(0.11, 0.084, 0.155) + 0.15 * broad;
-	night += red * vec3(0.87, 0.11, 0.082) + blue * vec3(0.02, 0.38, 0.81) + gold * vec3(0.94, 0.73, 0.25);
+	night += red * vec3(0.87, 0.11, 0.082) + blue * vec3(0.02, 0.38, 0.81) + gold * vec3(0.76, 0.55, 0.17);
 	vec3 day = vec3(1.0, 0.944, 0.8) - 0.18 * broad;
 	day -= red * vec3(0.096, 0.72, 0.6) + blue * vec3(0.94, 0.56, 0.18) + gold * vec3(0.028, 0.32, 0.73);
 	return stock(night, day) + 0.17 * (pulp - 0.5);

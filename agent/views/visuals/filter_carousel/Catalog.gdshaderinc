@@ -118,3 +118,161 @@ vec3 thermogram(vec2 uv, vec2 size) {
 }
 
 // Electronic signals
+
+// Barrel distortion, defocused guns and phosphor apertures live in three
+// different spaces. The reflected highlights belong to the curved cover glass.
+vec3 cathode_ray(vec2 uv, vec2 size) {
+	vec2 p = uv * size;
+	vec2 q = 2.0 * uv - 1.0;
+	vec2 curved = q * (0.973 + 0.145 * q.yx * q.yx);
+	vec2 at = curved * 0.5 + 0.5;
+	vec2 shift = (1.1 + 3.1 * dot(q, q)) * q / size;
+	vec3 guns = vec3(plate_at(at + shift, 1.8), plate_at(at, 1.5), plate_at(at - shift, 1.8));
+	float halo = plate_at(at, 4.9);
+	float line = p.y + 0.016 * size.y * q.x * q.x * q.y;
+	float raster = 0.73 + 0.27 * cos(1.3963 * line);
+	float flyback = 0.88 + 0.12 * cos(27.0 * uv.y + 2.8 * signal_time);
+	vec3 bars = 0.54 + 0.46 * cos(1.0472 * p.x + vec3(0.0, 2.0944, 4.1888));
+	float corner = max(abs(curved.x), abs(curved.y));
+	float face = 1.0 - smoothstep(0.969, 1.007, corner);
+	float bezel = exp(-abs(corner - 1.016) * 95.0);
+	vec3 emission = (vec3(0.19, 0.39, 0.42) + 0.87 * guns + 0.26 * halo) * raster * flyback * (0.067 + 1.15 * bars);
+	vec3 tube = stock(vec3(0.008, 0.017, 0.035) + emission, vec3(1.0, 0.985, 0.91) - emission.bgr);
+	float glass = q.y + 0.33 * (q.x - 0.25) * (q.x - 0.25) + 0.09 * q.x;
+	float shine = exp(-abs(glass + 0.74) * 21.0) + 0.38 * exp(-abs(glass + 0.59) * 53.0);
+	float specular = 0.16 * shine + 0.086 * (1.0 - smoothstep(-0.75, -0.35, glass));
+	vec3 surround = stock(vec3(0.022, 0.027, 0.041), vec3(0.48, 0.49, 0.53));
+	return mix(surround, tube, face) + (0.19 * bezel + specular) * vec3(0.73, 0.89, 1.0);
+}
+
+// Five-bit rows, from a single dot through the denser glyphs. A whole
+// character reads a single patch of the source, including its stroke direction.
+float type_mask(vec2 local, float weight, vec2 slope) {
+	ivec2 pixel = ivec2(floor(local));
+	if (pixel.x >= 5 || pixel.y >= 7) return 0.0;
+	int y = pixel.y;
+	int row = 0;
+	if (weight < 0.1) row = y == 5 ? 4 : 0;
+	else if (weight < 0.2) row = (y == 2 || y == 5) ? 4 : 0;
+	else if (weight < 0.29) row = abs(slope.x) > abs(slope.y) ? 4 : (y == 3 ? 31 : 0);
+	else if (weight < 0.38) row = (y == 0 || y == 6) ? 0 : 1 << (slope.x * slope.y > 0.0 ? (y - 1) : (5 - y));
+	else if (weight < 0.46) row = y == 3 ? 31 : 4;
+	else if (weight < 0.54) row = (y == 2 || y == 4) ? 31 : 0;
+	else if (weight < 0.63) row = (y == 0 || y == 6) ? 14 : (y == 3 ? 21 : 17);
+	else if (weight < 0.72) row = (y == 0 || y == 6) ? 31 : (y == 1 || y == 5 ? 17 : 4);
+	else if (weight < 0.82) row = (y == 2 || y == 4) ? 31 : 10;
+	else if (weight < 0.93) row = (y == 0 || y == 6) ? 14 : (y == 3 || y == 4 ? 23 : 17);
+	else row = (y == 3 || y == 0 || y == 6) ? 31 : 21;
+	return float((row >> (4 - pixel.x)) & 1);
+}
+
+vec3 character_display(vec2 uv, vec2 size) {
+	vec2 grid = uv * size / vec2(12.0, 18.0);
+	vec2 cell = floor(grid);
+	vec2 centre = (cell + 0.5) * vec2(12.0, 18.0) / size;
+	float value = plate_at(centre, 3.3);
+	vec2 slope = plate_gradient(centre, vec2(5.0, 8.0) / size, 3.1);
+	float seed = random_noise(cell);
+	float cloud = value_noise(cell * vec2(0.081, 0.163));
+	float density = 0.93 * value + 0.38 * length(slope) + 0.54 * cloud + 0.28 * (seed - 0.34);
+	vec2 local = fract(grid) * vec2(6.0, 9.0);
+	float mark = type_mask(local, density, slope);
+	vec2 d = abs(fract(local) - 0.5);
+	mark *= 1.0 - smoothstep(0.24, 0.76, max(d.x, d.y));
+	float halo = plate_at(uv, 5.1);
+	vec3 dye = stock(mix(vec3(0.1, 0.95, 0.4), vec3(0.68, 1.0, 0.81), value),
+		mix(vec3(0.035, 0.36, 0.27), vec3(0.032, 0.096, 0.17), value));
+	vec3 field = stock(vec3(0.013, 0.077, 0.066), vec3(0.89, 0.98, 0.78));
+	float glow = 0.047 * cloud + 0.29 * halo + 0.12 * value;
+	float ink = mark * (0.4 + 0.5 * seed + 0.3 * cloud);
+	return mix(field, dye, min(1.0, glow + ink));
+}
+
+// Horizontal time-base error is coherent for a run of scanlines. The
+// chroma channel has less bandwidth and reaches the head later than luma.
+vec3 tracking(vec2 uv, vec2 size) {
+	vec2 p = uv * size;
+	float t = 0.56 * signal_time;
+	float row = floor(p.y / 2.0);
+	float band = value_noise(vec2(row * 0.059, t));
+	float fine = value_noise(vec2(row, t * 3.5));
+	float head = abs(fract(uv.y * 1.41 + 0.013 * sin(t) + 0.224) - 0.5);
+	float skew = exp(-head * 27.0);
+	float slip = (band - 0.5) * 13.0 + skew * (46.0 + 52.0 * fine);
+	vec2 at = uv + vec2(slip / size.x, 0.0);
+	float brightness = plate_at(at, 2.2);
+	float colour = plate_at(at - vec2(15.0, 1.0) / size, 3.4);
+	float echo = plate_at(at + vec2(21.0, 0.0) / size, 2.8);
+	float stripe = sin(17.9 * uv.y + 0.4 * band + 0.39 * t);
+	float roll = 0.5 + 0.5 * cos(8.1 * uv.y + 0.3 * t);
+	vec3 bleed = mix(vec3(0.065, 0.4, 0.75), vec3(0.99, 0.125, 0.33), 0.5 + 0.5 * stripe);
+	float noise = value_noise(vec2((p.x + slip) * 0.064, row * 5.1 + t));
+	float dropout = smoothstep(0.47, 0.81, noise) * (skew + 0.44 * smoothstep(0.8, 1.0, band));
+	float scan = 0.076 * cos(p.y * 2.0944) + (fine - 0.5) * 0.097;
+	vec3 image = vec3(0.037, 0.054, 0.12) + (0.1 + 0.24 * roll + 0.14 * band) * bleed;
+	image += vec3(0.58 * colour, 0.51 * brightness, 0.54 * echo) + scan + dropout * vec3(0.84, 0.73, 0.52);
+	return stock(image, vec3(1.04, 1.07, 1.04) - 0.8 * image.gbr);
+}
+
+// Integrate the neighbouring traces that can bend into this pixel.
+// A narrower white core inside the green phosphor bloom separates crossings.
+vec3 trace_monitor(vec2 uv, vec2 size) {
+	vec2 p = uv * size;
+	float pitch = 15.0;
+	float row = floor(p.y / pitch);
+	float core = 0.0;
+	float halo = 0.0;
+	float sweep = signal_time * 0.91;
+	for (int i = -1; i <= 4; i++) {
+		float beam = row + float(i);
+		float centre = (beam + 0.5) * pitch;
+		vec2 at = vec2(p.x, centre) / size;
+		float value = plate_at(at, 3.05);
+		float envelope = 0.32 + 0.68 * pow(0.5 + 0.5 * cos(0.012 * p.x + beam * 0.061 + 0.4 * sweep), 2.0);
+		float carrier = sin(0.027 * p.x + beam * 0.31 + sweep) + 0.48 * sin(0.043 * p.x - beam * 0.29);
+		float lift = 2.3 * value + envelope * carrier * (0.65 + 0.15 * activity);
+		float d = abs(p.y - centre + pitch * lift);
+		core = max(core, (1.0 - smoothstep(0.31, 1.35, d)) * (0.53 + 0.41 * envelope + 0.3 * value));
+		halo += exp(-d * 0.35) * (0.23 + 0.29 * value);
+	}
+	float grid = mesh(p, pitch * 5.0, 0.62);
+	float density = 0.11 * grid + halo + 0.86 * core;
+	vec3 negative = vec3(0.016, 0.055, 0.11) + vec3(0.01, 0.83, 0.86) * density + 0.38 * core * core;
+	vec3 positive = vec3(0.88, 0.97, 0.96) - vec3(0.9, 0.52, 0.33) * density;
+	return stock(negative, positive);
+}
+
+// Sort twelve samples along each column run on this frame. Adjacent runs
+// start at different heights. Interpolating ranks keeps the long streaks smooth.
+vec3 column_sort(vec2 uv, vec2 size) {
+	vec2 p = uv * size;
+	float col = floor(p.x / 5.0);
+	float seed = random_noise(vec2(col, 18.0));
+	float group = value_noise(vec2(col * 0.085, 9.0));
+	float span = min(size.y * 0.95, 73.0 + 226.0 * group + 51.0 * seed);
+	float start = (group + 0.41 * seed) * span;
+	float run = floor((p.y + start) / span);
+	float top = run * span - start;
+	float values[12];
+	for (int i = 0; i < 12; i++) {
+		vec2 at = vec2((col + 0.5) * 5.0, top + (float(i) + 0.5) * span / 12.0);
+		float sample_value = plate_at(at / size, 2.4);
+		for (int j = 0; j < i; j++) {
+			float previous = values[j];
+			values[j] = min(previous, sample_value);
+			sample_value = max(previous, sample_value);
+		}
+		values[i] = sample_value;
+	}
+	float local = (p.y - top) / span;
+	float rank = local * 11.0;
+	int index = min(10, int(floor(rank)));
+	float tone = mix(values[index], values[index + 1], fract(rank));
+	float peak = random_noise(vec2(col, run));
+	float fibre = 1.0 - 0.28 * ruling(p.x, 5.0, 0.43);
+	float density = (0.052 + 0.79 * tone + (0.14 + 0.72 * peak) * local * local) * fibre;
+	vec3 dye = mix(vec3(0.93, 0.26, 0.046), vec3(1.0, 0.94, 0.35), seed + 0.21 * tone);
+	vec3 negative = vec3(0.07, 0.037, 0.093) + density * dye + 0.26 * density * density;
+	vec3 positive = vec3(1.0, 0.95, 0.77) - density * mix(vec3(0.3, 0.81, 0.76), vec3(0.96, 0.49, 0.11), seed);
+	return stock(negative, positive);
+}
