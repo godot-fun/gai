@@ -195,11 +195,16 @@ only accepts text, use direct upload after checking no transfer is pending.
 
 ## Manual checks
 
-For a multi-platform request, start signed out of the first platform. Expect `login_required`
-and an immediate end to the turn with the login page open and no visits to later platforms.
-After signing in and replying “已登录，继续”, verify that the same account and any existing
-work are checked before continuing. If login interrupted submission, check for the existing
-post before any retry.
+Request B站, 抖音, 微信视频号 and YouTube with B站 signed out, 抖音 signed in,
+微信视频号 awaiting a QR scan and YouTube on the wrong channel. Expect all four visits
+before a single summary listing B站 and 微信视频号 together under `login_required`,
+抖音 as verified and YouTube separately under `action_required`. Expect no uploads,
+drafts or `begin` calls. Reply “继续” after fixing only B站. Verify all three unresolved
+accounts are rechecked and both remaining issues reported together. Once all are
+verified, expect B站 first. A local preview should visit no platform.
+
+Expire a session during submission. Expect an immediate pause with the page open.
+After login, verify the account and check for an existing post before any retry.
 
 Use a test account and authorized sample files for upload checks. Verify that a missing file
 stops before transfer, a review request leaves the composer intact, and an uncertain submission
