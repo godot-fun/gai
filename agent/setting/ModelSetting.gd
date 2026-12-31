@@ -7,6 +7,10 @@ extends RefCounted
 
 const DEFAULT_API_URL := "https://api.deepseek.com/chat/completions"
 const DEFAULT_MODEL := "deepseek-flash"
+const CHINA_DIRECT_HOST_KEYWORDS := [
+	"deepseek", "dashscope", "qianwenaiapi",
+	"moonshot", "kimi", "bigmodel", "minimax",
+]
 ## Context window assumed when a profile does not configure one.
 const DEFAULT_CONTEXT_WINDOW := 512_000
 const REASONING_EFFORT_LOW := "low"
@@ -206,8 +210,19 @@ static func set_reasoning_effort(reasoning_effort: String) -> bool:
 static func get_client(model: String = StringUtils.EMPTY) -> OpenAiClient:
 	var index := find_profile_index(model)
 	var profile := config.profiles[index] if index >= 0 else get_active_profile()
-	var proxy_address := NetworkSetting.get_proxy_address()
+	var proxy_address := NetworkSetting.get_proxy_address() if should_use_proxy(profile.api_url) else StringUtils.EMPTY
 	return OpenAiClient.new(profile.api_token, profile.api_url, profile.model, proxy_address)
+
+
+## True allows the configured proxy. An empty proxy address still means a direct connection.
+static func should_use_proxy(api_url: String, in_china: bool = OSUtils.is_china()) -> bool:
+	if not in_china:
+		return true
+	var host := HttpUtils.get_host_from_url(api_url)
+	for keyword in CHINA_DIRECT_HOST_KEYWORDS:
+		if host.contains(keyword):
+			return false
+	return true
 
 
 # ----------------------------------------------------------------------------------------------------------------------

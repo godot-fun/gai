@@ -44,6 +44,22 @@ static func default_config_imports_environment_profiles_test() -> void:
 	pass
 
 
+static func should_use_proxy_test() -> void:
+	var direct_hosts := [
+		"api.deepseek.com", "API.DEEPSEEK.COM", "deepseek.com", "regional.api.deepseek.com",
+		"dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com",
+		"qianwenaiapi.com", "cn-beijing.maas.qianwenaiapi.com",
+		"api.moonshot.cn", "api.kimi.com", "open.bigmodel.cn", "api.minimaxi.com",
+	]
+	for host in direct_hosts:
+		var url := "https://%s/v1/chat/completions" % host
+		assert(not ModelSetting.should_use_proxy(url, true), host)
+		assert(ModelSetting.should_use_proxy(url, false), host)
+	assert(ModelSetting.should_use_proxy("https://other.aliyuncs.com/v1/chat/completions", true))
+	assert(ModelSetting.should_use_proxy("https://openrouter.ai/deepseek?model=dashscope", true))
+	pass
+
+
 static func move_profile_test() -> void:
 	var profiles: Array[ModelSetting.ApiModelProfile] = []
 	profiles.append(ModelSetting.ApiModelProfile.new("a", "https://a.example.com/chat", "token"))
