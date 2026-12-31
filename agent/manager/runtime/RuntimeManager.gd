@@ -189,25 +189,26 @@ static func on_turn_start(session_id: int) -> void:
 	var runtime := get_runtime(session_id)
 	if runtime == null:
 		return
-	runtime.step_entry = null
+	runtime.step_entries.clear()
 	pass
 
 
 static func on_message_update(session_id: int, chunk: String, stream_kind: String) -> void:
-	if not AgentSessionManager.has_index(session_id):
-		return
 	var runtime := get_runtime(session_id)
-	if runtime == null:
+	if runtime == null or not AgentSessionManager.has_index(session_id):
 		return
-	var is_reasoning := stream_kind == OpenAiClient.STREAM_KIND_REASONING
-	var entry_kind := ChatEntry.KIND_THINKING if is_reasoning else ChatEntry.KIND_AGENT
-	var entry_title := ChatEntry.TITLE_THINKING if is_reasoning else ChatEntry.TITLE_AGENT
-	if runtime.step_entry == null or runtime.step_entry.kind != entry_kind:
-		var session := AgentSessionStore.load_session(session_id)
-		runtime.step_entry = AgentSessionManager.add_chat_entry(session, entry_kind, entry_title, chunk)
+
+	var entry: ChatEntry = runtime.step_entries.get(stream_kind)
+	if entry != null:
+		entry.body += chunk
+		AgentEvents.events.chat_entry_update.emit(session_id, entry, stream_kind)
+		return
+
+	var session := AgentSessionStore.load_session(session_id)
+	if stream_kind == OpenAiClient.STREAM_KIND_REASONING:
+		runtime.step_entries[stream_kind] = AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_THINKING, ChatEntry.TITLE_THINKING, chunk)
 	else:
-		runtime.step_entry.body += chunk
-		AgentEvents.events.chat_entry_update.emit(session_id, runtime.step_entry, stream_kind)
+		runtime.step_entries[stream_kind] = AgentSessionManager.add_chat_entry(session, ChatEntry.KIND_AGENT, ChatEntry.TITLE_AGENT, chunk)
 	pass
 
 

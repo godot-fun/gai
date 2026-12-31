@@ -174,3 +174,28 @@ static func update_goal_wire_schema_test() -> void:
 	assert(goals.size() == 1)
 	assert(goals[0].function.parameters.properties.status["enum"] == ["complete", "blocked"])
 	pass
+
+
+static func interleaved_stream_cards_test() -> void:
+	var session := create_session(ModelSetting.REASONING_EFFORT_GOAL)
+	AgentSessionManager.add_session_index(session)
+	var client := ScriptedClient.new(["part one", GoalManager.STATUS_COMPLETE, "Body is clean."])
+	client.on_request = func() -> void:
+		var reply := "The search dropdown" if client.requests == 2 else client.replies[client.requests - 1]
+		var split := reply.find(" ")
+		AgentEvents.events.message_update.emit(session.id, reply.left(split), OpenAiClient.STREAM_KIND_CONTENT)
+		AgentEvents.events.message_update.emit(session.id, "plan", OpenAiClient.STREAM_KIND_REASONING)
+		AgentEvents.events.message_update.emit(session.id, reply.substr(split), OpenAiClient.STREAM_KIND_CONTENT)
+		AgentEvents.events.message_update.emit(session.id, "ning", OpenAiClient.STREAM_KIND_REASONING)
+	var ends := await async_run(session, client)
+	AgentSessionManager.remove_session_index(session.id)
+	assert(ends == [""])
+	var texts := session.chat_entries.filter(func(entry: ChatEntry) -> bool: return entry.kind == ChatEntry.KIND_AGENT)
+	assert(texts.size() == 3)
+	assert(texts[0].body == "part one")
+	assert(texts[1].body == "The search dropdown")
+	assert(texts[2].body == "Body is clean.")
+	var thoughts := session.chat_entries.filter(func(entry: ChatEntry) -> bool: return entry.kind == ChatEntry.KIND_THINKING)
+	assert(thoughts.size() == 3)
+	assert(thoughts.all(func(entry: ChatEntry) -> bool: return entry.body == "planning"))
+	pass
