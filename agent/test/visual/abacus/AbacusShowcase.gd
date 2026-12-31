@@ -5,6 +5,8 @@ extends ColorRect
 ## cues. 7/8 freeze at the impacts, 9/0 at the two lead lunges.
 ## Q/W inspect the claw marks, E/R ride each spine. T holds the finished
 ## dial in eclipse, Y catches the wave as it reaches the lens.
+## A shows the connected cracks, D the broken glass. Z/X/C isolate
+## the twin entry and each close pass. V/B/N repeat with the other lead.
 ## S toggles quarter speed, L changes the light and Esc exits.
 ## This scene uses synthetic events and never starts a live session.
 const STEP := 1.0 / 60.0
@@ -19,12 +21,20 @@ const WAVE := roundi((Motion.TRANSIT - 0.15) / STEP)
 const SWIPE := 56
 const PASSING := 303
 const CLOSE_UP := 44
+const WEB := 89
+const SHATTER := roundi(Motion.TRANSIT / STEP)
+const TANDEM := 226
+const LEADER := 258
+const REPLY := 358
 const STILLS := {
 	KEY_7: FIRST + PEAK, KEY_8: SECOND + PEAK,
 	KEY_9: FIRST + CLOSE_UP, KEY_0: SECOND + CLOSE_UP,
 	KEY_Q: FIRST + SWIPE, KEY_W: SECOND + SWIPE,
 	KEY_E: FIRST + PASSING, KEY_R: SECOND + PASSING,
-	KEY_T: FIRST + ECLIPSE, KEY_Y: FIRST + WAVE
+	KEY_T: FIRST + ECLIPSE, KEY_Y: FIRST + WAVE,
+	KEY_A: FIRST + WEB, KEY_D: FIRST + SHATTER,
+	KEY_Z: FIRST + TANDEM, KEY_X: FIRST + LEADER, KEY_C: FIRST + REPLY,
+	KEY_V: SECOND + TANDEM, KEY_B: SECOND + LEADER, KEY_N: SECOND + REPLY
 }
 const CUES := [24, 258, FIRST - 6, 673, SECOND - 18, 1426]
 const CHUNK := "A passage of streamed text. "

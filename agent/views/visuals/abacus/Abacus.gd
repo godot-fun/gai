@@ -192,6 +192,7 @@ func _ready() -> void:
 	lens.stage.add_child(guardians)
 	guardians.setup(motion)
 	lens.glass.set_shader_parameter("silhouettes", guardians.depth_map.get_texture())
+	lens.pane.surface.set_shader_parameter("silhouettes", guardians.depth_map.get_texture())
 	instrument = Instrument.new()
 	instrument.show_behind_parent = true
 	lens.stage.add_child(instrument)
@@ -272,6 +273,7 @@ func sync_palette() -> void:
 	if instrument != null:
 		instrument.palette(light, VisualColor.neon_color(ThemeColor.accent_theme_color()))
 		sky.set_shader_parameter("daylight", light)
+		lens.pane.surface.set_shader_parameter("daylight", light)
 		current.set_shader_parameter("daylight", light)
 		sky.set_shader_parameter("tint", accent)
 		protect.set_shader_parameter("paper", Colors.app_background)
@@ -292,7 +294,7 @@ func on_resized() -> void:
 
 
 func models_ready() -> bool:
-	return guardians.sculpture.get_surface_count() > 0 and instrument.brass_frame.get_surface_count() > 0 \
+	return lens.pane.cut_ready() and guardians.sculpture.get_surface_count() > 0 and instrument.brass_frame.get_surface_count() > 0 \
 			and instrument.pond.sculpture.get_surface_count() > 0 and valley.banks[1].get_surface_count() > 0
 
 
@@ -320,6 +322,7 @@ func on_warm_frame() -> void:
 		return
 	# Exercise the short-lived passes without firing any synthetic events.
 	conjunction.prime(unit)
+	lens.pane.prime()
 	instrument.petals.visible = true
 	instrument.crown.visible = true
 	instrument.place_ghost(0, 0, 0, true)

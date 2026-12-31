@@ -1,6 +1,7 @@
 // A sphere centred on the axle expands past the camera. At tangency,
 // the sine of the angle of a viewing ray equals radius / eye distance.
 // The visible arc therefore accelerates out of the frame, even in portrait.
+uniform vec2 optics;
 uniform vec4 wavefront; // radius, strength, polarity, dolly
 uniform sampler2D vapour : filter_linear, repeat_enable;
 
@@ -22,7 +23,7 @@ vec2 cross_front(vec2 ray, float pixel, out vec3 light, out float compression, o
 	float r = length(ray);
 	vec2 radial = ray / max(0.0001, r);
 	vec2 tangent = vec2(-radial.y, radial.x);
-	float f = 0.675 - 0.044 * wavefront.w;
+	float f = optics.x - optics.y * wavefront.w;
 	float inv = inversesqrt(r * r + f * f);
 	float q = r * inv;
 	float d = q - t;

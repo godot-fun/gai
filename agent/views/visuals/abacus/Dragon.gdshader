@@ -477,7 +477,9 @@ void fragment() {
 		float offset = length(vec2(0.64 * (along - grazing.x), world.z - grazing.y));
 		float in_focus = 1.0 - smoothstep(0.39, 2.48, offset);
 		float hold = grazing.z > 0.0 ? in_focus : foreleg * rake.x;
-		color = vec3(smoothstep(-0.072, 0.072, depth), hold, sharp);
+		// The sign still splits the near arc at red = 0.5. Preserve
+		// surface depth for the flying glass on both sides of this plane.
+		color = vec3(clamp(0.5 + depth * 0.057, 0.0, 1.0), hold, sharp);
 	}
 	ALBEDO = color;
 }

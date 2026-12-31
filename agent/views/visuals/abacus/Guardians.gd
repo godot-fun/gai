@@ -44,6 +44,7 @@ class Guardian extends RefCounted:
 	var source := Vector2.ZERO
 	var light_position := Vector2.ZERO
 	var eye := Vector2.ZERO
+	var snout := Vector2.ZERO
 	var lip := Vector2.ZERO
 	var crossing := 0.0
 	var mouth := Vector2.ZERO
@@ -188,10 +189,12 @@ class Guardian extends RefCounted:
 			if sweep > 0.0:
 				var orbit_point := flight.on_orbit(i, angle, flight.orbit_phase + offset, orbit, reach, zoom)
 				v = v.lerp(orbit_point, sweep)
+			if flight.cue > 0.158 and flight.cue < 1.32:
+				v = flight.breach_point(v, d)
 			curve[i] = v
 		resample()
 		var passing := maxf(0.0, flight.dive)
-		var perspective := 0.108 * flight.pounce + 0.067 * passing
+		var perspective := 0.108 * flight.pounce + 0.067 * passing + 0.034 * flight.breach + 0.073 * flight.tandem
 		var k := 1
 		var nose := tilt * Vector3(hand, -hand * flight.stance * (0.33 + 0.14 * sin(phase * 1.16) + 0.15 * focus), 0.29 + 0.10 * cos(phase * 0.8)).normalized()
 		if flight.brace > 0.0:
@@ -210,6 +213,18 @@ class Guardian extends RefCounted:
 			shoulder += flight.departure * (1.59 * hand + 0.17) * flight.attack
 		var neck := 0.76 + (0.56 * flight.attack if flight.inverting else 0.0)
 		var dorsal := (Vector3.BACK * hand).cross(nose).normalized()
+		var untwist := 0.0
+		if flight.facing > 0.0:
+			var facing := flight.through_glass(nose)
+			dorsal = Quaternion(nose, facing) * dorsal
+			nose = facing
+			var upright := (flight.brow * Vector3.UP).slide(nose).normalized()
+			var cant := -0.213 * hand + 0.057 * sin(flight.cue * 13.0)
+			# Unwrap the roll about the expected side of the orbit. A
+			# shortest-arc blend flips halfway through the reverse bank.
+			var bearing := aspect_turn - (PI * hand if flight.lead > 0.0 and flight.cue > 1.5 else 0.0)
+			var roll := bearing + wrapf(upright.signed_angle_to(dorsal, nose) - bearing, -PI, PI)
+			untwist = (cant - banking - roll) * flight.facing
 		if flight.pounce > 0.0:
 			# Near the optical axis the screen-space tangent is tiny. Keep
 			# the brows level with the shot as the snout passes through it.
@@ -236,11 +251,12 @@ class Guardian extends RefCounted:
 			dorsal = (Quaternion(previous_axis, axis) * dorsal).slide(axis).normalized()
 			previous_axis = axis
 			var bank := lerpf(0.094, 0.35, smoothstep(0.0, 2.0, d)) * sin(phase * 1.07 - d * 1.26)
+			bank += untwist * (1.0 - smoothstep(0.02, 3.82, d))
 			bank += smoothstep(0.0, 1.97, d) * (0.52 * flight.pass_at(d) + 0.44 * flight.attack * sin(flight.time * 8.6 - d * 0.8))
 			var up := dorsal.rotated(axis, bank + lerpf(banking, shoulder, smoothstep(0.24, 2.62, d)))
 			var lens := scale_at(point.z)
 			var near := maxf(0.0, flight.pass_at(d))
-			lens *= 1.0 + 0.744 * flight.brush_at(d)
+			lens *= 1.0 + 0.744 * flight.brush_at(d) + 0.121 * flight.emerge(d)
 			lens *= 1.0 + (0.102 + 0.29 * smoothstep(0.61, 3.71, d)) * near * near
 			frames.set_pixel(i, 0, Color(point.x, point.y, point.z, lens))
 			frames.set_pixel(i, 1, Color(axis.x, axis.y, axis.z, 1.0))
@@ -253,6 +269,8 @@ class Guardian extends RefCounted:
 				var brow := axis * Dragon.EYE.x + up * Dragon.EYE.y + axis.cross(up) * (Dragon.EYE.z * hand)
 				var socket := project_head(point, brow * lens, perspective)
 				eye = Vector2(socket.x, -socket.y)
+				var bridge := project_head(point, (axis * 0.81 + up * 0.046) * lens, perspective)
+				snout = Vector2(bridge.x, -bridge.y)
 				var throat := project_head(point, (axis * 0.54 - up * 0.352) * lens, perspective)
 				lip = Vector2(throat.x, -throat.y)
 		source = Vector2(pearl.x, -pearl.y)
@@ -262,9 +280,9 @@ class Guardian extends RefCounted:
 		skin.set_shader_parameter("pearl", pearl)
 		skin.set_shader_parameter("action", Vector4(flight.brace, flight.roar, flight.recoil, flight.dive))
 		skin.set_shader_parameter("perspective", perspective)
-		skin.set_shader_parameter("pounce", flight.pounce)
+		skin.set_shader_parameter("pounce", maxf(flight.pounce, 0.84 * flight.facing))
 		var grip := flight.tilt * Vector3(hand, -0.42 * hand * flight.polarity, 0.14)
-		skin.set_shader_parameter("grip", grip.slerp(Vector3.BACK, 0.75 * flight.pounce + 0.81 * passing))
+		skin.set_shader_parameter("grip", grip.slerp(Vector3.BACK, 0.75 * flight.pounce + maxf(0.81 * passing, 0.75 * flight.tandem)))
 		wake.set_shader_parameter("phase", phase)
 		braid.set_shader_parameter("phase", phase)
 		pass

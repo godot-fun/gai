@@ -25,6 +25,7 @@ var aspect := Vector2.ONE
 var scratches := PackedVector4Array()
 var scratch := 0.0
 var shift := Vector3.ZERO
+var framed := false
 
 
 func _init() -> void:
@@ -110,12 +111,35 @@ func imprint(pose: Transform3D, i: int, flex: float) -> Vector2:
 	return Vector2(p.x, -p.y)
 
 
+static func touch(i: int) -> float:
+	return -0.042 + absf(i - 1.36) * 0.009
+
+
+## The pane is cut off-thread, before either paw has appeared. Use the
+## same wrist adjustment and the same hook tips as the live sculpture.
+func place_on_glass(side: float, reply: bool, field: Vector2, angle: float) -> void:
+	if hand != side or answering != reply or turn != angle or aspect != field or not framed:
+		hand = side
+		answering = reply
+		turn = angle
+		aspect = field
+		shift = frame_stroke()
+		framed = true
+	pass
+
+
+func puncture(i: int) -> Vector3:
+	var t := touch(i)
+	var point := imprint(grip(t), i, curl(t))
+	return Vector3(point.x, point.y, t + (REPLY if answering else LEAD))
+
+
 ## Six samples per claw form four curved hairline cuts on the film.
 ## They stay behind for a few frames after the paw lifts off the glass.
 func trace() -> void:
 	var step := REPLY_OUT if answering else RAKE_OUT
 	for i in range(Dragon.FINGERS):
-		var start := minf(phase, -0.042 + absf(i - 1.36) * 0.009)
+		var start := minf(phase, touch(i))
 		var end := clampf(phase, start, step)
 		for j in range(3):
 			var u := lerpf(start, end, j * 0.4)
@@ -127,9 +151,8 @@ func trace() -> void:
 
 
 func pose(flight: DragonFlight, frames: Image, skin: ShaderMaterial, bounds: Vector2, view: Transform2D, unit: float, angle: float) -> void:
-	hand = flight.hand
-	answering = flight.lead > 0.0
-	turn = angle
+	var span := minf(bounds.x, bounds.y)
+	place_on_glass(flight.hand, flight.lead > 0.0, bounds / span, angle)
 	phase = flight.cue - (REPLY if answering else LEAD)
 	var t := phase
 	var open := smoothstep(-0.344, -0.082, t) * (1.0 - smoothstep(RAKE_OUT, 0.357, t))
@@ -143,9 +166,6 @@ func pose(flight: DragonFlight, frames: Image, skin: ShaderMaterial, bounds: Vec
 	skin.set_shader_parameter("rake", Vector3(amount, flex, contact))
 	if amount <= 0.0:
 		return
-	var span := minf(bounds.x, bounds.y)
-	aspect = bounds / span
-	shift = frame_stroke()
 	if scratch > 0.0:
 		trace()
 	var metric := grip(t)

@@ -1,40 +1,53 @@
 class_name ReadingLoupe
 extends VisualEffect
 
-## One irreversible loupe zoom anchored at LENS_CENTER_UV on the viewport. Zoom
-## strength still follows the latest chat bubble; the run's end is the only pullback.
+## A reading glass over the live transcript. The focus ring can turn as text arrives,
+## but the type stays still once in focus. Only the end of a run pulls the lens back.
 
 const READING_LOUPE_SHADER: Shader = preload("res://agent/views/visuals/reading_loupe/ReadingLoupe.gdshader")
 const MAX_ZOOM := 1.75
 const MIN_FRAME_ZOOM := 1.13
 const LENS_CENTER_UV := Vector2(0.4, 0.6)
 const FRAME_PADDING := 0.04
-const APPROACH_POWER := 1.0
 const AMBIENT_APPROACH_PER_SECOND := 0.04
 const REASONING_APPROACH_PER_SECOND := 0.12
-const APPROACH_SPRING := 8.4
-const APPROACH_DAMPING := 9.6
-const RELEASE_SPRING := 24.0
-const RELEASE_DAMPING := 12.0
+const FOCUS_RATE := 6.0
 const FOCUS_SPEED := 0.12
+const FOLLOW_RATE := 26.0
 const ANCHOR_REFRESH_SECONDS := 0.16
-const IDLE_EPSILON := 0.0008
-const PULLBACK_WAIT_MSEC := 1800
+const LENS_RADIUS := 0.30
+const SHADOW_EXTENT := 1.32
+const ENTRY_SECONDS := 0.64
+const RELEASE_SECONDS := 0.68
+const STOP_SECONDS := 0.24
 
 
 var screen_rect: ColorRect
 var loupe_material: ShaderMaterial
+var magnification: Label
 var approach: float = 0.0
 var target_approach: float = 0.0
 var approach_velocity: float = 0.0
 var reasoning_rate: float = 0.0
 var focus_uv := LENS_CENTER_UV
 var target_focus_uv := LENS_CENTER_UV
-var frame_zoom: float = 1.0
+var pointer_uv := LENS_CENTER_UV
+var carriage_uv := LENS_CENTER_UV
+var following := false
+var pointer_weight := 0.0
+var frame_zoom := MAX_ZOOM
+var zoom := 1.0
+var engagement := 0.0
+var phase := 0.0
+var activity := 0.0
+var pulse := 0.0
+var displayed_hundredths := 0
 var frame_control: Control
-var frame_id: int = 0
-var chat_area_control: Control
+var transcript: Control
 var releasing: bool = false
+var release_duration := RELEASE_SECONDS
+var release_elapsed := 0.0
+var release_from := Vector3.ZERO
 var anchor_refresh_clock: float = ANCHOR_REFRESH_SECONDS
 
 
@@ -43,12 +56,79 @@ func _ready() -> void:
 	screen_rect = ColorRect.new()
 	screen_rect.name = "ReadingLoupeSurface"
 	screen_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	screen_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	loupe_material = ShaderMaterial.new()
 	loupe_material.shader = READING_LOUPE_SHADER
 	screen_rect.material = loupe_material
 	add_child(screen_rect)
+	magnification = Label.new()
+	magnification.name = "Magnification"
+	magnification.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	magnification.add_theme_font_override("font", Fonts.code())
+	magnification.add_theme_color_override("font_color", Colors.DARK_TEXT)
+	magnification.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	magnification.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	screen_rect.add_child(magnification)
+	sync_palette()
 	apply_shader_state()
+	pass
+
+
+func sync_palette() -> void:
+	var accent := ThemeColor.accent_theme_color()
+	loupe_material.set_shader_parameter("paper", Colors.app_background)
+	loupe_material.set_shader_parameter("accent", VisualColor.neon_color(accent))
+	loupe_material.set_shader_parameter("light_theme", ThemeColor.is_light_theme())
+	pass
+
+
+func on_theme_changed() -> void:
+	sync_palette()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	sync_palette()
+	pass
+
+
+func on_resized() -> void:
+	following = false
+	request_anchor_refresh()
+	apply_shader_state()
+	pass
+
+
+## Moving onto the glass guides it. The transcript still owns scrolling,
+## selection and clicks, including drags that started outside the lens.
+func _input(event: InputEvent) -> void:
+	if not is_visible_in_tree() or releasing or not event is InputEventMouseMotion:
+		return
+	var motion := event as InputEventMouseMotion
+	if not following and motion.button_mask != 0:
+		return
+	if not motion.relative.is_zero_approx() and screen_rect.visible:
+		guide_pointer(motion.position)
+	pass
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_MOUSE_EXIT or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		following = false
+	pass
+
+
+func guide_pointer(point: Vector2) -> void:
+	var area := chat_clip() if is_instance_valid(transcript) else Rect2(Vector2.ZERO, size)
+	if not area.has_point(point):
+		following = false
+		return
+	var radius := screen_rect.size.x / (2.0 * SHADOW_EXTENT)
+	if following or point.distance_to(screen_rect.get_rect().get_center()) <= radius:
+		pointer_uv = point / size
+		if not following:
+			carriage_uv = pointer_uv
+			add_approach(0.12)
+		following = true
 	pass
 
 
@@ -61,19 +141,37 @@ func fade_out_seconds() -> float:
 
 
 func on_agent_start(_session_id: int) -> void:
-	reset_shot()
+	# VisualLayer can reuse a still visible glass for a queued run during pullback.
+	if releasing and engagement > 0.0:
+		releasing = false
+		target_approach = approach
+	else:
+		reset_shot()
+	if is_inside_tree():
+		var viewport := get_viewport()
+		transcript = viewport.find_child("ChatListsContainer", true, false) as Control
+		# A standalone preview can open directly over the launching button's label.
+		if transcript == null and size.x > 0.0 and size.y > 0.0:
+			var button := viewport.gui_get_hovered_control() as BaseButton
+			if button != null:
+				target_focus_uv = button.get_global_rect().get_center() / size
 	refresh_frame_control()
 	update_focus_targets()
-	add_approach(0.22)
+	if engagement == 0.0:
+		focus_uv = target_focus_uv
+	add_approach(0.42)
 	pass
 
 
-func on_agent_end(_session_id: int, _error_message: String) -> void:
-	begin_pullback()
-	if not is_inside_tree():
-		return
-	var start_msec := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - start_msec < PULLBACK_WAIT_MSEC and approach > 0.04:
+func on_agent_end(_session_id: int, error_message: String) -> void:
+	begin_pullback(STOP_SECONDS if is_user_stop(error_message) else RELEASE_SECONDS)
+	# Use the same clock as step_shot, including during fixed-FPS capture.
+	# A queued run clears releasing and immediately cancels this wait.
+	while releasing and engagement > 0.0 and is_visible_in_tree():
+		if not is_processing() or not can_process() or is_zero_approx(Engine.time_scale):
+			step_shot(release_duration)
+			apply_shader_state()
+			break
 		await get_tree().process_frame
 	pass
 
@@ -87,6 +185,7 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 	if chunk.is_empty() or releasing:
 		return
 	var chunk_energy := stream_energy_for_length(chunk.length(), 0.0016, 0.003, 0.040)
+	activity = combine_energy(activity, 0.2 + chunk_energy * 6.0)
 	if stream_kind == OpenAiClient.STREAM_KIND_REASONING:
 		reasoning_rate = combine_energy(reasoning_rate, clampf(chunk_energy * 6.5, 0.08, 1.0))
 		add_approach(chunk_energy * 0.52)
@@ -97,34 +196,38 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 
 func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
 	request_anchor_refresh()
+	pulse = maxf(pulse, 0.55)
 	add_approach(0.032)
 	pass
 
 
 func on_tool_execution_start(_session_id: int, _tool_call_id: String, _tool_name: String, _args: Dictionary[String, Variant]) -> void:
 	request_anchor_refresh()
+	pulse = 1.0
 	add_approach(0.028)
 	pass
 
 
 func on_tool_execution_end(_session_id: int, _tool_call_id: String, _tool_name: String, _result: AgentToolResult) -> void:
 	request_anchor_refresh()
+	pulse = maxf(pulse, 0.78)
 	pass
 
 
 func on_chat_entry_add(_session_id: int, _entry: ChatEntry) -> void:
-	refresh_frame_control()
-	update_focus_targets()
+	# Container geometry is only authoritative after the layout pass.
+	request_anchor_refresh()
 	pass
 
 
 func _process(delta: float) -> void:
 	if not visible:
 		return
-	anchor_refresh_clock += delta
-	if anchor_refresh_clock >= ANCHOR_REFRESH_SECONDS:
-		refresh_frame_control()
-	update_focus_targets()
+	if not releasing:
+		anchor_refresh_clock += delta
+		if anchor_refresh_clock >= ANCHOR_REFRESH_SECONDS:
+			refresh_frame_control()
+		update_focus_targets()
 	step_shot(delta)
 	apply_shader_state()
 	pass
@@ -137,58 +240,128 @@ func add_approach(amount: float) -> void:
 	pass
 
 
-func begin_pullback() -> void:
+func begin_pullback(duration: float = RELEASE_SECONDS) -> void:
 	releasing = true
+	release_duration = maxf(duration, 0.001)
+	release_elapsed = 0.0
+	release_from = Vector3(approach, zoom, engagement)
 	target_approach = 0.0
+	approach_velocity = 0.0
 	reasoning_rate = 0.0
 	pass
 
 
 func step_shot(delta: float) -> void:
-	var safe_delta := minf(delta, 1.0 / 20.0)
+	var dt := clampf(delta, 0.0, 0.1)
 	if releasing:
-		step_release(safe_delta)
+		release_elapsed += maxf(delta, 0.0)
+		var weight := 1.0 - smoothstep(0.0, release_duration, release_elapsed)
+		approach = release_from.x * weight
+		zoom = lerpf(1.0, release_from.y, weight)
+		engagement = release_from.z * weight
 	else:
-		step_approach(safe_delta)
-	focus_uv = step_focus(focus_uv, target_focus_uv, safe_delta)
+		step_approach(dt)
+		focus_uv = step_focus(focus_uv, target_focus_uv, dt)
+		step_pointer(dt)
+	phase = fposmod(phase + dt * (0.28 + 0.40 * activity + 0.75 * reasoning_rate + 1.35 * pulse), TAU)
+	activity = move_toward(activity, 0.0, dt * 0.85)
+	pulse = move_toward(pulse, 0.0, dt * 1.45)
 	pass
 
 
+## Give only the frame some inertia. Even across a fast jump the pointer
+## remains inside the flat part of the glass, well away from the bevel.
+func step_pointer(delta: float) -> void:
+	pointer_weight = move_toward(pointer_weight, 1.0 if following else 0.0, delta / (0.18 if following else 0.32))
+	if pointer_weight <= 0.0 or size.x <= 0.0 or size.y <= 0.0:
+		return
+	var radius := minf(size.x, size.y) * LENS_RADIUS
+	var destination := fit_center(pointer_uv, radius)
+	carriage_uv = carriage_uv.lerp(destination, 1.0 - exp(-FOLLOW_RATE * delta))
+	var lag := (carriage_uv - pointer_uv) * size
+	carriage_uv = pointer_uv + lag.limit_length(radius * 0.38) / size
+	pass
+
+
+## Closed-form critically damped step. Bursts of deltas change the goal, never
+## the current magnification. A tall, newly wrapped bubble cannot reverse the lens.
 func step_approach(delta: float) -> void:
-	target_approach = clampf(target_approach + (AMBIENT_APPROACH_PER_SECOND + reasoning_rate * REASONING_APPROACH_PER_SECOND) * delta, 0.0, 1.0)
-	var acceleration := (target_approach - approach) * APPROACH_SPRING - approach_velocity * APPROACH_DAMPING
-	approach_velocity += acceleration * delta
-	var next_approach := approach + approach_velocity * delta
-	if next_approach < approach:
-		next_approach = approach
-		approach_velocity = maxf(approach_velocity, 0.0)
-	approach = clampf(next_approach, 0.0, 1.0)
-	if is_equal_approx(approach, target_approach):
-		approach_velocity = 0.0
+	engagement = minf(1.0, engagement + delta / ENTRY_SECONDS)
+	add_approach((AMBIENT_APPROACH_PER_SECOND + reasoning_rate * REASONING_APPROACH_PER_SECOND) * delta)
+	var offset := approach - target_approach
+	var slope := approach_velocity + FOCUS_RATE * offset
+	var decay := exp(-FOCUS_RATE * delta)
+	approach = clampf(target_approach + (offset + slope * delta) * decay, approach, target_approach)
+	approach_velocity = maxf(0.0, (approach_velocity - FOCUS_RATE * slope * delta) * decay)
+	var goal := zoom_for_approach(approach, MAX_ZOOM if following else frame_zoom)
+	zoom = lerpf(zoom, maxf(goal, zoom), 1.0 - exp(-10.0 * delta))
 	reasoning_rate = move_toward(reasoning_rate, 0.0, 0.55 * delta)
-	if reasoning_rate < IDLE_EPSILON:
-		reasoning_rate = 0.0
-	pass
-
-
-func step_release(delta: float) -> void:
-	var acceleration := (0.0 - approach) * RELEASE_SPRING - approach_velocity * RELEASE_DAMPING
-	approach_velocity += acceleration * delta
-	approach = clampf(approach + approach_velocity * delta, 0.0, 1.0)
-	if approach < IDLE_EPSILON and absf(approach_velocity) < 0.02:
-		approach = 0.0
-		approach_velocity = 0.0
 	pass
 
 
 func apply_shader_state() -> void:
 	if loupe_material == null:
 		return
-	loupe_material.set_shader_parameter("zoom_scale", zoom_for_approach(approach, frame_zoom))
-	loupe_material.set_shader_parameter("focus_uv", focus_uv)
-	loupe_material.set_shader_parameter("lateral_uv", Vector2.ZERO)
-	loupe_material.set_shader_parameter("defocus", 0.0)
+	screen_rect.visible = engagement > 0.0 and size.x > 0.0 and size.y > 0.0
+	if not screen_rect.visible:
+		return
+	# Bound the shader to the glass and its drop shadow, including on ultrawide displays.
+	var lift := smoothstep(0.0, 1.0, engagement)
+	var radius := minf(size.x, size.y) * LENS_RADIUS * lerpf(0.72, 1.0, lift)
+	var radius_uv := Vector2.ONE * radius / size
+	var extent := Vector2.ONE * ceilf(SHADOW_EXTENT * radius)
+	var guide := smoothstep(0.0, 1.0, pointer_weight)
+	var home := fit_center(focus_uv, radius)
+	var center := home.lerp(carriage_uv, guide)
+	var span := radius_uv / zoom
+	var source := home.lerp(focus_uv, lift).clamp(span, Vector2.ONE - span)
+	# Map the lagging glass centre through the same zoom as the rest of the
+	# plane. This keeps the actual hit target directly under the cursor.
+	source = source.lerp(sample_uv(carriage_uv, pointer_uv, Vector2.ZERO, zoom), guide)
+	screen_rect.position = (center * size - extent).round()
+	screen_rect.size = extent * 2.0
+	loupe_material.set_shader_parameter("radius_uv", radius_uv)
+	loupe_material.set_shader_parameter("center_uv", center)
+	loupe_material.set_shader_parameter("focus_uv", source)
+	loupe_material.set_shader_parameter("tilt", (pointer_uv - carriage_uv) / radius_uv * guide)
+	loupe_material.set_shader_parameter("zoom_scale", zoom)
+	loupe_material.set_shader_parameter("lift", lift)
+	loupe_material.set_shader_parameter("phase", phase)
+	loupe_material.set_shader_parameter("activity", activity)
+	loupe_material.set_shader_parameter("pulse", pulse)
+	engrave_scale(radius, lift, center * size - screen_rect.position)
 	pass
+
+
+## A live reading on the stationary part of the bezel. Hide it before the
+## numeral strokes would be less than a pixel wide.
+func engrave_scale(radius: float, lift: float, center: Vector2) -> void:
+	var opacity := smoothstep(150.0, 190.0, radius) * smoothstep(0.40, 0.86, lift)
+	loupe_material.set_shader_parameter("scale_opacity", opacity)
+	magnification.visible = opacity > 0.0
+	if not magnification.visible:
+		return
+	magnification.modulate.a = opacity
+	var font_size := maxi(10, roundi(radius * 0.054))
+	if magnification.get_theme_font_size("font_size") != font_size:
+		magnification.add_theme_font_size_override("font_size", font_size)
+	var hundredths := roundi(zoom * 100.0)
+	if displayed_hundredths != hundredths:
+		displayed_hundredths = hundredths
+		magnification.text = "%.2f×" % zoom
+	magnification.size = Vector2(radius * 0.26, radius * 0.12)
+	magnification.position = (center + Vector2.DOWN * radius * 0.952 - magnification.size * 0.5).round()
+	pass
+
+
+## The glass rests below the toolbar even when the first message sits right at
+## the top. Under direct control the optical axis instead coincides with the cursor.
+func fit_center(point_uv: Vector2, radius: float) -> Vector2:
+	var margin := Vector2.ONE * (radius * 1.03)
+	var top_left := margin
+	if is_instance_valid(transcript):
+		top_left.y = minf(chat_clip().position.y + margin.y, size.y - margin.y)
+	return (point_uv * size).clamp(top_left, size - margin) / size
 
 
 func request_anchor_refresh() -> void:
@@ -196,84 +369,89 @@ func request_anchor_refresh() -> void:
 	pass
 
 
+## ChatListCache keeps one visible VBox per transcript. Start at the bottom
+## of the visible history, skipping hidden sessions and nested Markdown.
 func refresh_frame_control() -> void:
 	anchor_refresh_clock = 0.0
 	frame_control = null
-	chat_area_control = null
-	if not is_inside_tree():
+	if not is_instance_valid(transcript) or not transcript.is_visible_in_tree():
 		return
-	var transcript_root := find_visible_control_named(get_tree().root, "ChatListsContainer")
-	if transcript_root != null:
-		chat_area_control = transcript_root.get_parent() as Control
-		var bubbles: Array[Control] = []
-		collect_bubbles(transcript_root, bubbles)
-		var clip_rect := chat_area_control.get_global_rect() if chat_area_control != null else Rect2(Vector2.ZERO, size)
-		var visible_bubbles := visible_controls(bubbles, clip_rect)
-		if not visible_bubbles.is_empty():
-			frame_control = visible_bubbles[visible_bubbles.size() - 1]
-	else:
-		var preview_buttons: Array[Control] = []
-		collect_preview_buttons(get_tree().root, preview_buttons)
-		var visible_buttons := visible_controls(preview_buttons, Rect2(Vector2.ZERO, size))
-		if not visible_buttons.is_empty():
-			frame_control = visible_buttons[visible_buttons.size() - 1]
-	frame_id = frame_control.get_instance_id() if is_instance_valid(frame_control) else 0
+	var clip := chat_clip()
+	if not clip.has_area():
+		return
+	for list: Node in transcript.get_children():
+		if not list is VBoxContainer or not (list as Control).is_visible_in_tree():
+			continue
+		for index in range(last_row_before(list, clip.end.y), -1, -1):
+			var bubble := list.get_child(index) as BubbleContainer
+			if bubble == null or not bubble.visible:
+				continue
+			var rect := bubble.get_global_rect()
+			if rect.end.y <= clip.position.y and rect.has_area():
+				break
+			var visible_rect := rect.intersection(clip)
+			if visible_rect.size.x >= 24.0 and visible_rect.size.y >= 12.0:
+				frame_control = bubble
+				return
 	pass
+
+
+## The common case is the newest row. When scrolled up, a VBox's ordered
+## rows let us skip thousands of later entries. Hidden rows have stale positions,
+## so fall back to walking the remaining interval if we encounter one.
+static func last_row_before(list: VBoxContainer, bottom: float) -> int:
+	var low := 0
+	var high := list.get_child_count()
+	if high == 0:
+		return -1
+	var last := list.get_child(-1) as Control
+	if last == null or last.global_position.y < bottom:
+		return high - 1
+	while low < high:
+		var mid := (low + high) >> 1
+		var row := list.get_child(mid) as Control
+		if row == null or not row.visible or row.size.y <= 0.0:
+			break
+		if row.global_position.y < bottom:
+			low = mid + 1
+		else:
+			high = mid
+	return high - 1
+
+
+func chat_clip() -> Rect2:
+	var viewport := Rect2(Vector2.ZERO, size)
+	var scroll := transcript.get_parent() as Control
+	if scroll == null:
+		return viewport
+	var clip := viewport.intersection(scroll.get_global_rect())
+	# AgentChatView reserves the bottom inset for the floating composer.
+	if transcript is MarginContainer:
+		clip.size.y = maxf(0.0, clip.size.y - transcript.get_theme_constant("margin_bottom"))
+	return clip
 
 
 func update_focus_targets() -> void:
-	if size.x <= 0.0 or size.y <= 0.0:
+	if size.x <= 0.0 or size.y <= 0.0 or not is_instance_valid(frame_control) or not frame_control.is_visible_in_tree():
 		return
-	if not is_instance_valid(frame_control):
-		return
-	var viewport_rect := Rect2(Vector2.ZERO, size)
-	var frame_rect := frame_control.get_global_rect().intersection(viewport_rect)
-	if frame_rect.size.x < 8.0 or frame_rect.size.y < 8.0:
+	var frame_rect := frame_control.get_global_rect().intersection(chat_clip())
+	if not frame_rect.has_area():
 		return
 	frame_zoom = fit_zoom_for_rect(frame_rect, size)
-	target_focus_uv = LENS_CENTER_UV
+	target_focus_uv = reading_anchor(frame_rect, size)
 	pass
 
 
-func find_visible_control_named(node: Node, target_name: String) -> Control:
-	if node is Control and node.name == target_name and (node as Control).is_visible_in_tree():
-		return node as Control
-	for child: Node in node.get_children():
-		var result := find_visible_control_named(child, target_name)
-		if result != null:
-			return result
-	return null
-
-
-func collect_bubbles(node: Node, bubbles: Array[Control]) -> void:
-	for child: Node in node.get_children():
-		if child is BubbleContainer:
-			bubbles.append(child as Control)
-		collect_bubbles(child, bubbles)
-	pass
-
-
-func collect_preview_buttons(node: Node, buttons: Array[Control]) -> void:
-	for child: Node in node.get_children():
-		if child is BaseButton:
-			buttons.append(child as Control)
-		collect_preview_buttons(child, buttons)
-	pass
-
-
-func visible_controls(candidates: Array[Control], clip_rect: Rect2) -> Array[Control]:
-	var viewport_rect := Rect2(Vector2.ZERO, size).intersection(clip_rect)
-	var result: Array[Control] = []
-	for candidate: Control in candidates:
-		if not candidate.is_visible_in_tree():
-			continue
-		var visible_rect := candidate.get_global_rect().intersection(viewport_rect)
-		if visible_rect.size.x >= 24.0 and visible_rect.size.y >= 12.0:
-			result.append(candidate)
-	result.sort_custom(func(first: Control, second: Control) -> bool:
-		return first.global_position.y < second.global_position.y
-	)
-	return result
+## Frame the start of a line even on a wide display. Keep the reading height
+## fixed as long as it falls inside the visible part of the reply.
+static func reading_anchor(rect: Rect2, viewport: Vector2) -> Vector2:
+	if not rect.has_area() or viewport.x <= 0.0 or viewport.y <= 0.0:
+		return LENS_CENTER_UV
+	var radius := minf(viewport.x, viewport.y) * LENS_RADIUS
+	var inset := (rect.size * 0.5).min(Vector2(radius * 0.44, radius * 0.50))
+	var point := rect.position + inset
+	point.y = clampf(LENS_CENTER_UV.y * viewport.y, point.y, rect.end.y - inset.y)
+	return point / viewport
 
 
 func reset_shot() -> void:
@@ -283,8 +461,15 @@ func reset_shot() -> void:
 	reasoning_rate = 0.0
 	focus_uv = LENS_CENTER_UV
 	target_focus_uv = LENS_CENTER_UV
-	frame_zoom = 1.0
-	frame_id = 0
+	following = false
+	pointer_weight = 0.0
+	frame_zoom = MAX_ZOOM
+	frame_control = null
+	zoom = 1.0
+	phase = 0.0
+	activity = 0.0
+	pulse = 0.0
+	engagement = 0.0
 	releasing = false
 	anchor_refresh_clock = ANCHOR_REFRESH_SECONDS
 	apply_shader_state()
@@ -292,7 +477,7 @@ func reset_shot() -> void:
 
 
 static func zoom_for_approach(amount: float, target_zoom: float) -> float:
-	var weight := pow(clampf(amount, 0.0, 1.0), APPROACH_POWER)
+	var weight := clampf(amount, 0.0, 1.0)
 	var safe_target := clampf(target_zoom, 1.0, MAX_ZOOM)
 	return lerpf(1.0, safe_target, weight)
 
@@ -353,10 +538,8 @@ static func scan_focus_uv(rect: Rect2, viewport: Vector2, zoom: float, amount: f
 
 
 static func view_center_uv(focus: Vector2, lateral: Vector2, zoom: float) -> Vector2:
-	var safe_zoom := maxf(zoom, 1.0)
-	var half := Vector2(0.5, 0.5) / safe_zoom
-	return (focus + lateral).clamp(half, Vector2.ONE - half)
+	return sample_uv(Vector2(0.5, 0.5), focus, lateral, zoom)
 
 
 static func sample_uv(screen_uv: Vector2, focus: Vector2, lateral: Vector2, zoom: float) -> Vector2:
-	return view_center_uv(focus, lateral, zoom) + (screen_uv - Vector2(0.5, 0.5)) / maxf(zoom, 1.0)
+	return (focus + lateral).lerp(screen_uv, 1.0 / maxf(zoom, 1.0))

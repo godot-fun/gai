@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Fracture := preload("res://agent/views/visuals/abacus/Fracture.gd")
+
 
 func new_abacus() -> Abacus:
 	var effect := Abacus.new()
@@ -285,6 +287,112 @@ func all_four_talons_meet_their_cuts_on_either_lead_test() -> void:
 	pass
 
 
+## Follow the tips through the actual wrist, dragon pass and camera.
+## Contact times differ slightly between fingers. Sampling at the end
+## of a swipe would miss a seam seeded at a moving tip.
+func the_eight_cracks_start_at_the_first_projected_contacts_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	effect.step_abacus(5.4)
+	for bounds: Vector2 in [Vector2(1600, 900), Vector2(720, 1280), Vector2(880, 800)]:
+		effect.size = bounds
+		for lead in range(2):
+			effect.motion.summon()
+			var sheet := Fracture.new()
+			sheet.cut(bounds, effect.guardians.turn, effect.motion.polarity)
+			assert(sheet.holes.size() == 2 * Fracture.HOOKS)
+			for reply in range(2):
+				var actor := effect.guardians.pair[lead ^ reply]
+				var paw := actor.paw
+				for finger: int in [1, 2, 0, 3]:
+					var hole := Fracture.HOOKS * reply + finger
+					var point := sheet.holes[hole]
+					advance_to_pose(effect, point.z)
+					effect.update_view(0.0)
+					var blade := paw.finger(paw.hooks[finger], finger, paw.curl(paw.phase))
+					var tip := paw.palm * blade
+					var pixel := effect.lens.framing * (bounds * 0.5 + Vector2(tip.x, -tip.y) * effect.unit)
+					var target := bounds * 0.5 + Vector2(point.x, point.y) * minf(bounds.x, bounds.y)
+					assert(paw.contact > 0.85 and absf(paw.phase - paw.touch(finger)) < 0.00001)
+					assert(pixel.distance_to(target) < 0.01)
+					var rays := 0
+					for edge in sheet.seams:
+						if edge.a == 4 + hole:
+							assert(is_equal_approx(edge.start, point.z) and edge.finish >= edge.start)
+							assert(signf(edge.power) == actor.hand)
+							rays += 1
+					assert(rays >= 5)
+			effect.step_abacus(effect.motion.CYCLE - effect.motion.age + 0.05)
+	effect.free()
+	pass
+
+
+## The cracks live in screen space during the hold. Only a positive
+## pressure time can open the second, moving plane of the glass.
+func shattering_tracks_the_spherical_front_on_both_leads_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var effect := mount_abacus()
+	var pane := effect.lens.pane
+	var limit := Time.get_ticks_msec() + 9000
+	while not pane.cut_ready() and Time.get_ticks_msec() < limit:
+		await tree.process_frame
+	assert(pane.cut_ready() and pane.layout.plates.size() == 2)
+	var motion := effect.motion
+	effect.step_abacus(5.4)
+	effect.update_view(0.0)
+	assert(pane.weight == 0.0)
+	for lead in range(2):
+		motion.summon()
+		for age: float in [0.81, motion.WIND_UP, motion.IGNITION, motion.CREST, motion.TRANSIT]:
+			effect.step_abacus(age - motion.age)
+			effect.update_view(0.0)
+			assert(pane.weight > 0.99 and pane.lead == lead and pane.facets.mesh == pane.layout.plates[lead])
+			assert(pane.render_target_update_mode == SubViewport.UPDATE_WHEN_VISIBLE)
+			var beat: Vector4 = pane.surface.get_shader_parameter("beat")
+			var travel: float = pane.surface.get_shader_parameter("travel")
+			assert(is_equal_approx(beat.x, motion.cue) and beat.z == motion.polarity)
+			assert(is_equal_approx(maxf(0.0, beat.y) / travel, motion.front))
+			assert(is_equal_approx(beat.y, effect.lens.glass.get_shader_parameter("flight")))
+			for layer: SubViewport in [pane.foreground, pane.velocity]:
+				assert((layer.render_target_update_mode == SubViewport.UPDATE_WHEN_VISIBLE) == (age > motion.WAVE_START))
+		effect.step_abacus(motion.CYCLE - motion.age + 0.05)
+		effect.update_view(0.0)
+		assert(pane.weight == 0.0 and pane.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	effect.set_visual_visible(false, false)
+	for layer: SubViewport in [pane, pane.foreground, pane.velocity]:
+		assert(layer.size == Vector2i(2, 2) and layer.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	effect.free()
+	pass
+
+
+func both_dragons_face_the_lens_before_the_two_close_passes_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	effect.step_abacus(5.4)
+	for bounds: Vector2 in [Vector2(1600, 900), Vector2(720, 1280), Vector2(880, 800)]:
+		effect.size = bounds
+		for lead in range(2):
+			effect.motion.summon()
+			for pose: float in [0.458, 0.8, 2.29]:
+				advance_to_pose(effect, pose)
+				effect.update_view(0.0)
+				for i in range(2):
+					var actor := effect.guardians.pair[lead ^ i]
+					if pose > 0.5 and i != int(pose > 2.0):
+						continue
+					assert(actor.flight.facing > 0.99 and actor.frames.get_pixel(0, 1).b > 0.86)
+					var eye := effect.lens.framing * (bounds * 0.5 + actor.eye * effect.unit)
+					assert(Rect2(Vector2.ZERO, bounds).grow(-20).has_point(eye))
+					var nose := effect.lens.framing * (bounds * 0.5 + actor.snout * effect.unit)
+					var span := minf(bounds.x, bounds.y)
+					assert(actor.magnification * effect.lens.zoom * effect.unit / span > 0.091)
+					assert(Rect2(Vector2.ZERO, bounds).has_point(nose))
+			effect.step_abacus(effect.motion.CYCLE - effect.motion.age + 0.05)
+	effect.free()
+	pass
+
+
 ## Before ignition there must be no light wall. The pressure sphere then
 ## sweeps the visible sensor as the dial starts to recede.
 func the_wave_crosses_the_lens_after_an_unbroken_hold_test() -> void:
@@ -377,6 +485,7 @@ func interruption_does_not_start_a_later_lunge_test() -> void:
 			effect.step_abacus(when)
 			effect.update_view(0.0)
 			var frozen := effect.motion.cue
+			var stopped_at := effect.motion.shot_age
 			if stop:
 				effect.on_agent_end(1, "")
 			else:
@@ -384,13 +493,16 @@ func interruption_does_not_start_a_later_lunge_test() -> void:
 			for i in range(18):
 				effect._process(1.0 / 30.0)
 				assert(effect.motion.cue == frozen)
+				assert(effect.motion.shot_age == stopped_at)
 				if when <= effect.motion.IGNITION:
 					assert(effect.motion.surge == 0.0 and effect.motion.flash == 0.0)
 					assert(effect.motion.dolly == 0.0 and effect.motion.front == 0.0)
 					assert(effect.conjunction.shock == Vector4.ZERO)
 			assert(effect.lens.framing.is_equal_approx(Transform2D.IDENTITY))
 			assert(effect.motion.shot_weight == 0.0 and not effect.conjunction.visible)
+			assert(effect.lens.pane.weight == 0.0)
 			for dragon in effect.guardians.pair:
+				assert(dragon.flight.facing == 0.0)
 				assert(dragon.flight.pounce == 0.0 and dragon.flight.dive == 0.0)
 	effect.set_visual_visible(false, false)
 	assert(effect.lens.film.size == Vector2i(2, 2) and effect.lens.last_time == -1.0)

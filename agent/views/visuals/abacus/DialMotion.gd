@@ -17,6 +17,7 @@ const HOLD := 0.33
 const IGNITION := WIND_UP + HOLD
 const STILL_END := HOLD * STILL_RATE
 const CREST := 2.95
+const WAVE_START := 2.796
 const TRANSIT := 3.25
 const LOCK := 6.86
 const RELEASE := 8.14
@@ -62,6 +63,7 @@ var light_time := READY
 ## Hold the director's cue on interruption. Let the mechanism coast, but
 ## never ask the camera or either skull to start the next close pass.
 var cue := READY
+var shot_age := 0.0
 var shot_weight := 1.0
 var retreat := 0.0
 var force := 0.0
@@ -166,6 +168,7 @@ func arrange() -> void:
 	shot_weight = 1.0 - ease_arc(retreat / 0.46)
 	if not muted:
 		cue = contact
+		shot_age = age
 	if not muted or light_time > STILL_END:
 		light_time = contact
 	charge = smoothstep(-1.19, -0.096, light_time) * (1.0 - smoothstep(0.003, 0.113, light_time)) * force
@@ -178,7 +181,7 @@ func arrange() -> void:
 	# overtakes it. No light or recoil can start on an interrupted hold.
 	var fire := force if light_time > STILL_END else 0.0
 	dolly = ease_arc((age - IGNITION) / 0.327) * (1.0 - ease_arc((age - 3.06) / 0.516)) * fire
-	front = maxf(0.0, (age - 2.796) / (TRANSIT - 2.796)) if fire > 0.0 and age < 3.57 else 0.0
+	front = maxf(0.0, (age - WAVE_START) / (TRANSIT - WAVE_START)) if fire > 0.0 and age < 3.57 else 0.0
 	var passage := maxf(age - TRANSIT + 0.103, 0.0)
 	jolt = sin(36.0 * passage) * smoothstep(0.0, 0.091, passage) * exp(-5.54 * passage) * fire
 	jolt *= 1.0 - smoothstep(0.56, 0.87, passage)

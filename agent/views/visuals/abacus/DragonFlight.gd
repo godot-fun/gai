@@ -57,6 +57,9 @@ var pounce := 0.0
 var cue := 0.0
 var shot_weight := 1.0
 var dive := 0.0
+var breach := 0.0
+var tandem := 0.0
+var facing := 0.0
 var size := 1.0
 var tilt := Basis.IDENTITY
 var brow := Basis.IDENTITY
@@ -100,6 +103,9 @@ func direct(motion: DialMotion, pursuit: float, turn: float, end: float) -> void
 	# onto the axle. The later dragon meets us as we pull back.
 	pounce = lunge_at(0.0) * strength
 	dive = pass_at(0.0)
+	breach = breakthrough(0.0)
+	tandem = emerge(0.0)
+	facing = 1.0 - (1.0 - breach) * (1.0 - tandem)
 	pass
 
 
@@ -120,6 +126,51 @@ func pass_at(distance: float) -> float:
 	var first := exp(-pow((age - 0.95) * 3.43, 2.0))
 	var second := exp(-pow((age - 2.43) * 3.09, 2.0))
 	return hand * polarity * (first - second) * arc * shot_weight
+
+
+## Each face comes out of the suspended glass before turning into the
+## close pass. The extra depth travels back along the neck and shoulders.
+func breakthrough(distance: float) -> float:
+	var age := cue - 0.038 * distance
+	var start := 0.478 if lead == 0.0 else 1.957
+	var hit := 0.788 if lead == 0.0 else 2.278
+	var rise := DialMotion.ease_arc((age - start) / (hit - start))
+	var leave := DialMotion.ease_arc((age - hit - 0.033) / 0.204)
+	return rise * (1.0 - leave) * strength * shot_weight * exp(-0.39 * distance)
+
+
+## Both heads punch through the same aperture before one peels off.
+## The answering dragon banks back into the ring, leaving a clear path
+## for the leader. The delayed shoulders carry the weight of the dive.
+func emerge(distance: float) -> float:
+	var age := cue - distance * 0.034 - lead * 0.143
+	if age <= 0.158 or age >= 0.804:
+		return 0.0
+	var rise := DialMotion.ease_arc((age - 0.158) / 0.269)
+	var leave := DialMotion.ease_arc((age - 0.461) / (0.343 if lead == 0.0 else 0.238))
+	return rise * (1.0 - leave) * strength * shot_weight * exp(-0.314 * distance)
+
+
+func breach_point(point: Vector3, distance: float) -> Vector3:
+	var thrust_out := emerge(distance)
+	var tight := 1.0 - 0.356 * thrust_out
+	var depth := lerpf(point.z, 5.195 + 0.159 * hand * polarity, thrust_out)
+	# Hand the momentum to the orbital pass without pulling the first
+	# skull backward between the twin entry and its close-up.
+	if lead == 0.0:
+		var t := cue - 0.034 * distance
+		var lift := smoothstep(0.493, 0.648, t) * (1.0 - smoothstep(0.648, 0.784, t))
+		depth += 1.63 * lift * strength * shot_weight * exp(-0.39 * distance)
+	return Vector3(point.x * tight, point.y * tight, depth)
+
+
+func through_glass(nose: Vector3) -> Vector3:
+	var tilt_down := -0.243 + 0.069 * hand
+	var across := 0.096 * polarity + 0.127 * sin(6.2 * cue + hand)
+	var bearing := Vector3(across, tilt_down, 1.0)
+	var twin := Vector3(0.131 * hand - 0.076 * polarity, -0.19 - 0.102 * polarity * hand, 1.0)
+	var direction := brow * bearing.lerp(twin, tandem).normalized()
+	return nose.slerp(direction, 0.91 * facing).normalized()
 
 
 func lunge_at(d: float) -> float:
@@ -244,6 +295,7 @@ func on_orbit(index: int, angle: float, phase: float, orbit: Vector2, reach: flo
 	var near := maxf(0.0, bank)
 	var crest := near * near * smoothstep(0.0, 1.9, d)
 	depth += 1.931 * crest
+	depth += 1.074 * breakthrough(d)
 	return Vector3(where.x, where.y, depth + lift_off)
 
 

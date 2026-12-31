@@ -8,6 +8,7 @@ uniform vec2 aspect;
 uniform vec2 focus;
 uniform vec2 center;
 uniform float aperture;
+uniform float breach;
 uniform vec3 glide;
 uniform vec3 impact;
 uniform vec2 pressure;
@@ -16,6 +17,7 @@ uniform mat3 to_dragon;
 uniform vec3 gate = vec3(0.0, 0.0, 1.0);
 uniform mat3 previous;
 uniform float shutter;
+#include "res://agent/views/visuals/abacus/GlassShutter.gdshaderinc"
 
 varying vec2 matte_coord;
 varying vec2 velocity;
@@ -34,7 +36,7 @@ vec2 dragon_offset(vec2 offset) {
 }
 
 vec2 subject(vec2 at) {
-	if (aperture + impact.x + abs(impact.z) < 0.001) { return vec2(0.0); }
+	if (aperture + breach + impact.x + abs(impact.z) < 0.001) { return vec2(0.0); }
 	vec4 surface = texture(silhouettes, at);
 	return surface.bg * smoothstep(0.0, 0.45, surface.a);
 }
@@ -57,6 +59,7 @@ void fragment() {
 	float layer = mix(clear.x, clear.y, glide.z);
 	float edge = smoothstep(0.18, 0.94, length(v));
 	float depth = aperture * (1.0 - layer) * (0.17 + 0.83 * edge);
+	depth += breach * (1.0 - layer) * (0.94 + edge);
 	// Throw the far side of the back out of focus. The top of the
 	// moving ridge stays crisp as the shutter drags along its tangent.
 	float graze = glide.z * (1.0 - clear.y);
@@ -103,6 +106,9 @@ void fragment() {
 		plate = vec4(sqrt(max(vec3(0.0), sum.rgb)), sum.a);
 	}
 	float energy = 0.92 * aperture + 0.44 * impact.x + 0.39 * shock;
+	if (breach > 0.0) {
+		plate.rgb *= vec3(1.0) - breach * (1.0 - layer) * vec3(0.41, 0.32, 0.21);
+	}
 	if (pressure.x > 0.001) {
 		// Hold the last breath as a silhouette against the weld. Leave
 		// the pupils, hot streams and metal highlights above the shadow.
@@ -137,5 +143,9 @@ void fragment() {
 	plate.a = max(plate.a, min(1.0, max(max(spray.r, spray.g), spray.b)));
 	plate.rgb = plate.rgb * (1.0 - bevel) + shine;
 	plate.a = max(plate.a, min(1.0, max(max(shine.r, shine.g), shine.b) + bevel));
+	if (broken > 0.0) {
+		vec4 shard = expose_glass(UV, aspect, pixel) * broken;
+		plate = plate * (1.0 - shard.a) + shard;
+	}
 	COLOR = vec4(plate.rgb / max(plate.a, 0.001), opacity * plate.a);
 }

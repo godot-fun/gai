@@ -5,10 +5,12 @@ extends TextureRect
 const DialMotion := preload("res://agent/views/visuals/abacus/DialMotion.gd")
 const Guardians := preload("res://agent/views/visuals/abacus/Guardians.gd")
 const Forepaw := preload("res://agent/views/visuals/abacus/Forepaw.gd")
+const Breakaway := preload("res://agent/views/visuals/abacus/Breakaway.gd")
 const GLASS := preload("res://agent/views/visuals/abacus/Lens.gdshader")
 const HALF := Vector2(0.5, 0.5)
 
 var film := SubViewport.new()
+var pane := Breakaway.new()
 var horizon := Control.new()
 var stage := Control.new()
 var glass := ShaderMaterial.new()
@@ -41,7 +43,13 @@ func setup() -> void:
 		group.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		film.add_child(group)
 	texture = film.get_texture()
+	add_child(pane)
+	pane.setup(texture)
 	glass.shader = GLASS
+	glass.set_shader_parameter("optics", Breakaway.OPTICS)
+	glass.set_shader_parameter("suspended", pane.get_texture())
+	glass.set_shader_parameter("crystal", pane.foreground.get_texture())
+	glass.set_shader_parameter("velocities", pane.velocity.get_texture())
 	material = glass
 	visibility_changed.connect(sync_resolution)
 	sync_resolution()
@@ -52,6 +60,7 @@ func fit(bounds: Vector2) -> void:
 	size = bounds
 	stage.size = bounds
 	horizon.size = bounds
+	pane.fit(bounds, Guardians.angle_for(bounds))
 	last_time = -1.0
 	sync_resolution()
 	pass
@@ -66,11 +75,14 @@ func sync_resolution() -> void:
 	if not active:
 		last_time = -1.0
 		film.size = Vector2i(2, 2)
+		pane.resolution(film.size, false)
+		glass.set_shader_parameter("broken", 0.0)
 		return
 	var pixels := (size * get_global_transform_with_canvas().get_scale().abs()).max(Vector2(2.0, 2.0))
 	var target := (pixels * minf(1.375, 5120.0 / maxf(pixels.x, pixels.y))).ceil()
 	film.size = Vector2i(target)
 	film.canvas_transform = Transform2D.IDENTITY.scaled(target / size)
+	pane.resolution(film.size, true)
 	pass
 
 
@@ -156,11 +168,12 @@ func frame(motion: DialMotion, dragons: Guardians, unit: float, core: Vector2) -
 	var second := 0.284 * duet
 	var punch := (0.363 + 0.16 * extra) * impact + (0.369 * motion.surge - 0.298 * motion.compression) * motion.shot_weight
 	punch += (0.071 * motion.dolly + 0.201 * motion.jolt * motion.jolt) * motion.shot_weight
-	var chase := 0.782 * pursuit
-	var echo := 0.397 * answer
+	var chase := 0.782 * pursuit + 0.41 * a.flight.breach
+	var echo := 0.397 * answer + 0.774 * b.flight.breach
 	var t := motion.cue
 	var kick := motion.release * (1.0 - smoothstep(0.17, 0.47, t))
-	zoom = 1.0 + rush + second + punch + chase + echo + 0.132 * kick * kick
+	var tandem := minf(a.flight.tandem, b.flight.tandem)
+	zoom = 1.0 + (0.204 + 0.137 * extra) * tandem + rush + second + punch + chase + echo + 0.132 * kick * kick
 	var pan := (follow(eye, 4.36 - 0.71 * extra) - HALF) * rush
 	pan += (follow(eye, 4.03) - HALF) * chase + (follow(other, 3.97) - HALF) * echo
 	pan += (follow(eye.lerp(other, 0.79), 3.1) - HALF) * second
@@ -169,6 +182,7 @@ func frame(motion: DialMotion, dragons: Guardians, unit: float, core: Vector2) -
 	var lean := -0.058 * approach + 0.061 * duet + 0.038 * impact - 0.063 * kick
 	lean += 0.062 * motion.surge - 0.029 * motion.compression - 0.114 * motion.jolt
 	lean += 0.083 * pursuit * cos(t * 3.1 - 2.31) - 0.053 * answer
+	lean += 0.092 * (a.flight.breach - b.flight.breach)
 	lean *= motion.polarity
 	# Let the head run past the camera. Follow successive spine stations
 	# through the shoulder, the broad back and finally the tapering tail.
@@ -202,6 +216,7 @@ func frame(motion: DialMotion, dragons: Guardians, unit: float, core: Vector2) -
 	glass.set_shader_parameter("focus", (framing * focus) / size)
 	glass.set_shader_parameter("center", (framing * origin) / size)
 	glass.set_shader_parameter("aperture", aperture)
+	glass.set_shader_parameter("breach", maxf(a.flight.facing, b.flight.facing))
 	glass.set_shader_parameter("impact", Vector3(impact, motion.flash, kick))
 	glass.set_shader_parameter("pressure", Vector2(motion.compression, motion.surge))
 	glass.set_shader_parameter("wavefront", Vector4(motion.front, motion.force, motion.polarity, motion.dolly))
@@ -216,10 +231,20 @@ func frame(motion: DialMotion, dragons: Guardians, unit: float, core: Vector2) -
 	if paw.scratch > 0.0:
 		glass.set_shader_parameter("grooves", paw.scratches)
 	glass.set_shader_parameter("gate", dragons.gate)
+	var span_pixels := minf(size.x, size.y)
+	var sun := (framing * eye - size * HALF) / span_pixels
+	var moon := (framing * other - size * HALF) / span_pixels
+	var hub := (framing * origin - size * HALF) / span_pixels
+	var bow := (framing * (size * HALF + a.snout * unit) - size * HALF) / span_pixels
+	var reply := (framing * (size * HALF + b.snout * unit) - size * HALF) / span_pixels
+	var heads := Vector4(bow.x, bow.y, reply.x, reply.y)
+	pane.expose(motion, matrix(lookup), dragons.gate, Vector4(sun.x, sun.y, moon.x, moon.y), heads, hub)
+	glass.set_shader_parameter("broken", pane.weight)
+	glass.set_shader_parameter("flight", motion.shot_age - DialMotion.WAVE_START)
 	var dt := motion.age - last_time
 	var shutter := 0.0
 	if last_time >= 0.0 and dt > 0.00001 and dt < 0.085 and not motion.opening:
-		shutter = minf(1.0, 1.0 / (125.0 * dt))
+		shutter = minf(1.0, Breakaway.SHUTTER_SECONDS / dt)
 	var to_previous := Transform2D.IDENTITY.scaled(Vector2.ONE / size) * old * inv * Transform2D.IDENTITY.scaled(size)
 	glass.set_shader_parameter("previous", matrix(to_previous))
 	glass.set_shader_parameter("shutter", shutter)
