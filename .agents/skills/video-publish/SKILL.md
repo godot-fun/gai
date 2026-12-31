@@ -4,7 +4,7 @@ description: >-
   Publish videos, articles and text posts through the GAI browser tool.
   Publish domestic content first.
   Save local publication history, reuse video links and prevent duplicate submissions.
-  Transcode once for YouTube and TikTok to 4K60 HEVC MP4 at 25 Mbps VBR. Domestic uploads prefer the original.
+  Transcode once for all video platforms to 4K60 HEVC MP4 at 25 Mbps VBR.
   Use for video-publish, 视频投稿、上传视频、发布文章、多平台分发、发布文案,
   upload-only previews, drafts or posting to B站 (Bilibili), 抖音 (Douyin),
   小红书 (Xiaohongshu, XHS, REDnote), YouTube, Twitter/X, TikTok, 知乎 (Zhihu), Reddit or V2EX.
@@ -259,36 +259,18 @@ Paste the whole caption once. Never ask the user to type topics or append them o
 through suggestions. Check the preview for joined tags, broken links or duplicates. If needed,
 replace the whole caption. Fill required separate tag fields yourself without duplicating tags.
 
-## Select the upload file separately for each destination
+## Prepare one shared 4K upload per master
 
+After login and history checks, before the first video attachment, run the [preparation command](CLI.md#local-preparation)
+on the original master. Use the same successful `upload_path` for Bilibili, Douyin, WeChat Channels,
+Kuaishou, Xiaohongshu video, YouTube and TikTok. The MP4 uses H.265 at 4K 60 fps and 25 Mbps VBR.
+Keep the original as the history source. Different thumbnails and retries reuse the same encode.
 Skip video preparation for link sharing, articles, copy-only requests and local previews.
 
-**YouTube and TikTok** — After login and history checks, before attaching a video to either
-platform, run the [overseas command](CLI.md#local-preparation) on the master with `--overseas`.
-Use only the successful `upload_path` (MP4, H.265, 4K 60 fps, 25 Mbps VBR). Share one encode
-across both platforms for the same edit, even with different thumbnails. Keep the master as
-the history source. If conversion fails, the file exceeds the platform cap or the uploader
-rejects it, report the affected destination and skip it. Never silently switch to the master
-or the domestic 2K fallback. Check framing, audio and processing status before submission.
-
-**Domestic video uploads** — Use the original master by default, including high-bitrate 4K.
-
-1. Check the current account's file-size limit in the uploader if shown. With no known cap or
-   when the master fits, attach the original directly. Ignore any cached copy for this decision.
-2. Only if the original exceeds a confirmed cap, use a matching 2K export that fits. Verify it
-   belongs to the same edit and has the right orientation, duration and audio. If none is available,
-   run the [2K fallback command](CLI.md#local-preparation) with the original and the actual
-   `--max-bytes`. It reuses a compatible cached copy or downscales directly from the master.
-   New renders prefer CUDA scaling and NVIDIA NVENC H.264 encoding. The script automatically
-   tries CPU scaling with NVENC, then CPU encoding if needed. No separate GPU check is required.
-3. If the site explicitly rejects the original for file size without giving a limit, check for
-   an existing transfer, draft or submission before switching to 2K. Use `--size-rejected` only
-   in this case. Slow transfers, codec, duration or network errors are not size rejections.
-4. Use `upload_path` only on success and only for the destination being checked. Keep the
-   original as the history source. Report which platforms used 2K. Never re-encode at 4K, feed a
-   derivative back into the script, or fall back to an oversized original. If the user requires
-   the original, the conversion fails, the source is not 4K or 2K is still too large, pause that
-   destination and report the issue. Continue independent destinations unless login is required.
+Check file size and format constraints on each platform before attachment. If a cap is exceeded or
+the uploader rejects the file, report the affected destination and continue independent destinations.
+Never silently lower resolution or upload the original. If preparation fails, skip all video uploads
+that depend on that master. Verify framing, audio and processing status before submission.
 
 ## Article illustrations
 
@@ -337,8 +319,8 @@ Never mix landscape and portrait stills in one `--cover` list. For multiple suit
 pass each as a separate `--cover` so the script randomly selects one.
 
 Choose once per orientation per run. Reuse the landscape `cover.source_path` on Bilibili and
-YouTube, and the portrait `cover.source_path` on the portrait platforms, including 2K renders
-and retries after login. Do not randomize an ordered image note.
+YouTube, and the portrait `cover.source_path` on the portrait platforms, including retries after
+login. Do not randomize an ordered image note.
 
 Always prepare a separate video thumbnail through the script, even if the original fits the
 file-size limit. It scales down to fit 2560×1440 in landscape or 1440×2560 in portrait
@@ -347,8 +329,7 @@ When unknown the default is 1,000,000 bytes. Start from the selected original fo
 limit. After attaching, check the preview for orientation, crop and legibility. If the preview
 is the wrong orientation, replace the cover before submit. Attach `cover.upload_path` only
 to the thumbnail control. Never upload it as another video or gallery item.
-Cover preparation alone uses no video size flags and leaves the video untouched. A supplied
-original cover replaces frame zero only in a newly rendered 2K copy.
+Use `--cover-only` for independent thumbnail preparation. Covers never replace video frames.
 
 ## Browser procedure
 

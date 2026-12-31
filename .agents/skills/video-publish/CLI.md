@@ -122,64 +122,32 @@ or moving it. If the original is offline, list can still read its history using 
 
 ## Local preparation
 
-For YouTube or TikTok, run once per master before attaching the video.
-
-```powershell
-.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "D:/video/final.mp4" --overseas
-```
-
-Both platforms use the returned `upload_path` under `video-publish/final.4k60-hevc-25m.mp4`.
-NVENC with libx265 fallback targets 25 Mbps VBR (40 Mbps peak), 60 fps and AAC 192 kbps.
-Fit the frame into 3840×2160 or 2160×3840 with padding as needed. Lower frame rates repeat
-frames. A matching cache is reused across runs. Optional `--cover` prepares a separate thumbnail
-without changing the video. Keep the original path for history. Size flags are domestic only.
-
-Use the original video directly for ordinary domestic uploads. No bitrate check or conversion is needed.
-For an oversized master, run from the repository root using the destination's actual file-size
-cap in bytes. The example uses 1,000,000,000 bytes. Use `--size-rejected` instead only after
-an explicit size rejection with no numeric cap. The two flags are mutually exclusive.
+For all video destinations, run once per master before attaching the video.
 
 ```powershell
 .dependency/python/python.exe .agents/skills/video-publish/scripts/test_compress.py
-.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video ".agents/skills/fixtures/video/opening.mp4"
-.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "D:/video/final.mp4" --max-bytes 1000000000
-.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "D:/video/final.mp4" --size-rejected
-.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "D:/video/final.mp4" --cover "D:/video/cover.png"
-.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "D:/video/final.mp4" --cover "D:/video/cover-A.png" --cover "D:/video/cover-B.png" --cover-max-bytes 2000000
+.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "D:/video/final.mp4"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "D:/video/final.mp4" --cover-only --cover "D:/video/cover.png"
+.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "D:/video/final.mp4" --cover-only --cover "D:/video/cover-A.png" --cover "D:/video/cover-B.png" --cover-max-bytes 2000000
 ```
 
-| Condition | Result |
-|---|---|
-| No size flag or overseas profile, including the fixture example | `original` returns the original path without running FFmpeg or FFprobe |
-| Master size ≤ cap | `within_limit` returns the original even when a 2K copy exists |
-| 4K master exceeds the cap or was rejected for size | `encoded` or `cached` selects a smaller 2K copy for this platform |
-| Oversized non-4K input, failed conversion, output conflict or excessive output size | Nonzero exit. Do not upload either file |
+All platforms share the returned `upload_path` under `video-publish/final.4k60-hevc-25m.mp4`.
+NVENC with libx265 fallback targets 25 Mbps VBR (40 Mbps peak), 60 fps and AAC 192 kbps.
+Fit the frame into 3840×2160 or 2160×3840 with padding as needed. Lower frame rates repeat
+frames. A matching cache is reused across runs. Optional `--cover` prepares a separate thumbnail
+without changing the video. Keep the original path for history.
+Use only successful `encoded` or `cached` results for video. Check the prepared file against each
+platform cap. Skip and report incompatible destinations without changing resolution.
 
-Check the exit code before using `upload_path`. The script never publishes. It scales UHD
-3840×2160 to 2560×1440 and DCI 4096×2160 to 2048×1080, reversing dimensions for portrait.
-The H.264/AAC MP4 keeps frame rate and orientation. Verify the site's acceptance when no
-numeric limit was available. A cached `video-publish/<stem>.2k.mp4` is reused only for the
-same source, cover and settings when the output is intact and fits. Keep the original as
-`--source` for all history operations. Do not use older same-resolution compressed exports.
+### Thumbnails
 
-New 2K renders try CUDA scaling with NVIDIA NVENC (`scale_cuda` + `h264_nvenc`) first.
-If that fails, the script tries CPU scaling with NVENC, then CPU scaling with `libx264`.
-Each attempt reads the original. Check `scaler` and `encoder` for the selected path and
-`fallbacks` for any failed attempts. On cache hits these fields identify the saved copy's
-scaler and encoder. Original uploads and valid cache hits do not start a new encode.
-An oversized result still blocks upload.
-
-Add `--cover` to either size command if needed. Only the 2K render replaces frame zero with
-the supplied still, fitted proportionally on black. These copies use
-`video-publish/<stem>.2k.cover-<hash>.mp4`. Check `first_frame_replaced`.
-Repeat `--cover` to draw one random cover from distinct candidate paths of the same
 orientation. Pass only landscape stills for Bilibili and YouTube, and only portrait stills
 for Douyin, Xiaohongshu, WeChat Channels, Kuaishou and TikTok. Mixed landscape and portrait
 candidates exit nonzero. Use the selected `cover.source_path` alone for later calls of that same
 orientation in this run. Set `--cover-max-bytes` to the actual thumbnail cap (example above
-uses 2,000,000 bytes). This is independent of video `--max-bytes`. The default thumbnail
+uses 2,000,000 bytes). The default thumbnail
 cap is 1,000,000 bytes.
-For the separate thumbnail control use `cover.upload_path`. A cover alone never triggers video
+For the separate thumbnail control use `cover.upload_path`. The `--cover-only` flag skips video
 conversion. Fit the cover within 2560×1440 (portrait 1440×2560) before applying the byte cap.
 Preserve aspect ratio without cropping or enlarging. Only images within both limits pass
 through unchanged. Processed covers use JPEG for opaque
