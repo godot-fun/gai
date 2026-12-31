@@ -10,6 +10,7 @@ const DEFAULT_MODEL := "deepseek-flash"
 const CHINA_DIRECT_HOST_KEYWORDS := [
 	"deepseek", "dashscope", "qianwenaiapi",
 	"moonshot", "kimi", "bigmodel", "minimax",
+	"doubao", "ark.cn-", "hunyuan", "tencentmaas", "qianfan", "siliconflow",
 ]
 ## Context window assumed when a profile does not configure one.
 const DEFAULT_CONTEXT_WINDOW := 512_000
