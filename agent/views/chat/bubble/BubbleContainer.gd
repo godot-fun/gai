@@ -34,7 +34,7 @@ static func create_plain_text_edit(text: String, text_color: Color = Colors.seco
 	edit.selecting_enabled = true
 	edit.context_menu_enabled = true
 	edit.shortcut_keys_enabled = true
-	edit.deselect_on_focus_loss_enabled = false
+	edit.deselect_on_focus_loss_enabled = true
 	edit.scroll_fit_content_height = true
 	edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -61,7 +61,7 @@ static func create_plain_text_line_edit(text: String, text_color: Color = Colors
 	edit.selecting_enabled = true
 	edit.context_menu_enabled = true
 	edit.shortcut_keys_enabled = true
-	edit.deselect_on_focus_loss_enabled = false
+	edit.deselect_on_focus_loss_enabled = true
 	edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	edit.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 	edit.add_theme_stylebox_override("hover", StyleBoxEmpty.new())

@@ -202,6 +202,31 @@ func narrower_column_keeps_the_tail_test() -> void:
 	pass
 
 
+func switching_bubble_selection_test() -> void:
+	var host := add_host()
+	var header := BubbleContainer.create_plain_text_line_edit("Tool")
+	var body := BubbleContainer.create_plain_text_edit("Thinking")
+	var reply := MarkdownHelper.create_rich_text_label(Color.WHITE, "Agent", true)
+	host.add_child(header)
+	host.add_child(body)
+	host.add_child(reply)
+	await settled()
+
+	header.grab_focus()
+	header.select_all()
+	assert(header.has_selection())
+	body.grab_focus()
+	body.select_all()
+	assert(not header.has_selection())
+	assert(body.has_selection())
+	reply.grab_focus()
+	reply.select_all()
+	assert(not body.has_selection())
+	assert(reply.get_selected_text() == "Agent")
+	host.queue_free()
+	pass
+
+
 static func add_host() -> Control:
 	var host := VBoxContainer.new()
 	host.size = Vector2(260.0, 0.0)
