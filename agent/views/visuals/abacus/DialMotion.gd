@@ -8,17 +8,24 @@ const BASE := 3.38
 const RADIUS := 1.0 / ANGLE + BASE
 const UNROLL := 1.48
 const INTRO := 2.88
-## Wall time runs from the accepted event. Only the sculpture and light
-## use the remapped time. Leave room for a second tool after the same
-## quiet interval as before, even with a longer flight.
-const WIND_UP := 2.40
+## Only the mechanism and light use remapped time. Streaming and tool
+## feedback continue on the event clock during the hold.
+const MATE := 2.86
+const INSERT := 3.09
+const SWING := 3.278
+const SEAL := 3.365
+const WIND_UP := 3.94
+## Relative poses on the slow clock. The hinge barrels must be coaxial
+## before the pin can drop. The last turn traps it under the cam.
+const MATED := -0.033
+const PINNED := -0.012
 const STILL_RATE := 0.006
 const HOLD := 0.33
 const IGNITION := WIND_UP + HOLD
 const STILL_END := HOLD * STILL_RATE
-const CREST := 2.95
-const WAVE_START := 2.796
-const TRANSIT := 3.25
+const CREST := IGNITION + 0.22
+const WAVE_START := IGNITION + 0.066
+const TRANSIT := IGNITION + 0.52
 const LOCK := 6.86
 const RELEASE := 8.14
 const CYCLE := 9.27
@@ -29,39 +36,34 @@ const FLAT := 4.39
 
 ## (elapsed seconds, seconds relative to the latch, playback rate).
 ## A cubic Hermite segment preserves both the pose and its velocity at
-## every cut. The jaws rush in, time nearly stops on the first pressure
-## front, then the two banks slow again as each dragon overtakes us.
+## every cut. Ease into the latch and coast as the crown opens.
 const TIMING: Array[Vector3] = [
-	Vector3(0.0, READY, 1.0), Vector3(0.53, -0.849, 0.74),
-	Vector3(0.732, -0.77, 0.237), Vector3(1.12, -0.56, 0.553),
-	Vector3(1.485, -0.394, 0.65),
-	Vector3(1.815, -0.116, 0.48), Vector3(2.14, -0.017, 0.143),
+	Vector3(0.0, READY, 1.0), Vector3(0.68, -0.855, 0.62),
+	Vector3(1.26, -0.58, 0.39), Vector3(1.78, -0.38, 0.36),
+	Vector3(2.14, -0.25, 0.41), Vector3(2.48, -0.114, 0.36),
+	Vector3(2.62, -0.066, 0.25), Vector3(MATE, MATED, 0.117),
+	Vector3(INSERT, PINNED, 0.049), Vector3(SWING, -0.007, 0.016), Vector3(SEAL, -0.0056, 0.015),
 	Vector3(WIND_UP - 0.09, -0.09 * STILL_RATE, STILL_RATE),
 	Vector3(WIND_UP, 0.0, STILL_RATE), Vector3(IGNITION, STILL_END, STILL_RATE),
-	Vector3(2.825, 0.0096, 0.159), Vector3(CREST, 0.036, 0.261),
-	Vector3(3.12, 0.088, 0.331), Vector3(3.37, 0.21, 0.68),
-	Vector3(4.21, 0.73, 0.84), Vector3(5.035, 1.19, 0.53),
-	Vector3(5.47, 1.67, 1.71), Vector3(5.854, 2.18, 1.14), Vector3(6.314, 2.52, 0.54),
-	Vector3(LOCK, UNLATCH, 1.37), Vector3(RELEASE, FLAT, 1.0)
+	Vector3(IGNITION + 0.095, 0.0096, 0.159), Vector3(CREST, 0.036, 0.261),
+	Vector3(IGNITION + 0.39, 0.088, 0.331), Vector3(TRANSIT + 0.12, 0.21, 0.68),
+	Vector3(5.62, 1.04, 1.49), Vector3(6.27, 2.10, 1.59),
+	Vector3(LOCK, UNLATCH, 1.14), Vector3(RELEASE, FLAT, 1.0)
 ]
 
 var age := 0.0
 var opening := true
-## Only an accepted turn exchanges the two dragons' roles.
+## Alternate the direction of rotation only on an accepted turn.
 var polarity := 1.0
-var departure := 1.0
 var fold := 1.0
 var rotation := 0.0
-var chase := 1.0
-var azimuth := 0.0
-## Signed time from first metal-to-metal contact. A wheel already present
+## Signed time from the final locking detent. A wheel already present
 ## at the opening must never play the impact.
 var contact := READY
 ## On cancellation the mechanism coasts, but the lighting cannot run
 ## past a contact the user never saw.
 var light_time := READY
-## Hold the director's cue on interruption. Let the mechanism coast, but
-## never ask the camera or either skull to start the next close pass.
+## Hold the framing cue on interruption while the mechanism coasts.
 var cue := READY
 var shot_age := 0.0
 var shot_weight := 1.0
@@ -70,6 +72,7 @@ var force := 0.0
 var muted := false
 var charge := 0.0
 var compression := 0.0
+var axial := 0.0
 var surge := 0.0
 var dolly := 0.0
 var front := 0.0
@@ -87,7 +90,6 @@ var center := Vector3.ZERO
 func start() -> void:
 	age = 0.0
 	opening = true
-	departure = 1.0
 	polarity = 1.0
 	muted = false
 	retreat = 0.0
@@ -100,7 +102,6 @@ func summon() -> void:
 	if age < (INTRO + 1.45 if opening else RELEASE + REST):
 		return
 	age = 0.0
-	departure = polarity
 	polarity = 1.0 if opening else -polarity
 	opening = false
 	muted = false
@@ -151,20 +152,19 @@ func arrange() -> void:
 		contact = READY
 		fold = 1.0 - ease_arc((age - UNROLL) / (INTRO - UNROLL))
 		rotation = -1.11 * (1.0 - ease_arc(age / 2.36)) + 0.16 * fold
-		chase = 1.0 - smoothstep(1.33, 2.75, age)
-		azimuth = -1.89 * (1.0 - smoothstep(0.0, 1.69, age))
 	else:
 		contact = shot_time(age)
 		var travel := contact - READY
-		# The long fan hesitates with a gap of 65 degrees. The closing
-		# stroke is the part of the cycle nearest the slow-motion hold.
+		# Fan, take up the slack on the outer ring, then engage the hinge.
+		# The last fraction travels into a hard stop before the pin drops.
 		var fan := 0.82 * ease_arc((travel - 0.065) / 1.12)
-		var latch := 0.074 * ease_arc(1.0 + contact / 0.247)
-		latch += 0.106 * ease_arc(1.0 + contact / 0.066)
-		fold = (fan + latch) * (1.0 - ease_arc((contact - UNLATCH) / (FLAT - UNLATCH)))
-		rotation = polarity * 0.83 * (2.0 * ease_arc((travel - 0.81) / 4.27) - 1.0) * smoothstep(0.49, 1.0, fold)
-		chase = smoothstep(0.12, 0.88, travel) * (1.0 - smoothstep(3.30, FLAT, contact))
-		azimuth = TAU * revolution((contact - 0.21) / 3.49)
+		var latch := 0.109 * ease_arc((contact + 0.253) / 0.156)
+		latch += 0.071 * ease_arc((contact + 0.104) / (MATED + 0.104))
+		var unroll := ease_arc((contact - UNLATCH) / (FLAT - UNLATCH))
+		fold = (1.0 if contact >= MATED else fan + latch) * (1.0 - unroll)
+		var bank := -0.618 * smoothstep(0.45, 0.81, fold) * (1.0 - ease_arc((contact + 0.404) / 0.358))
+		var turn := 0.86 * ease_arc((contact - STILL_END) / 3.46) * smoothstep(0.49, 1.0, fold)
+		rotation = polarity * (bank + turn)
 	shot_weight = 1.0 - ease_arc(retreat / 0.46)
 	if not muted:
 		cue = contact
@@ -175,13 +175,16 @@ func arrange() -> void:
 	# Last inhalation, metal contact, pressure striking the camera.
 	# Do not run a pressure pulse past a cancelled latch.
 	compression = ease_arc((light_time + 0.07) / 0.056) * (1.0 - ease_arc((light_time - 0.002) / 0.021)) * force
+	# Settle square to the audience at the final stop. The first
+	# motion after the hold is the perspective change of the dolly.
+	axial = ease_arc((shot_age - SEAL) / (WIND_UP - SEAL)) * (1.0 - ease_arc((light_time - STILL_END) / 0.026)) * force
 	surge = ease_arc((light_time - 0.004) / 0.027) * (1.0 - ease_arc((light_time - 0.043) / 0.096)) * force
 	flash = smoothstep(0.003, 0.018, light_time) * exp(-maxf(0.0, light_time - 0.032) * 8.16) * force
 	# The wheel travels towards the eye while a spherical pressure front
 	# overtakes it. No light or recoil can start on an interrupted hold.
 	var fire := force if light_time > STILL_END else 0.0
-	dolly = ease_arc((age - IGNITION) / 0.327) * (1.0 - ease_arc((age - 3.06) / 0.516)) * fire
-	front = maxf(0.0, (age - WAVE_START) / (TRANSIT - WAVE_START)) if fire > 0.0 and age < 3.57 else 0.0
+	dolly = ease_arc((age - IGNITION) / 0.327) * (1.0 - ease_arc((age - IGNITION - 0.33) / 0.516)) * fire
+	front = maxf(0.0, (age - WAVE_START) / (TRANSIT - WAVE_START)) if fire > 0.0 and age < TRANSIT + 0.32 else 0.0
 	var passage := maxf(age - TRANSIT + 0.103, 0.0)
 	jolt = sin(36.0 * passage) * smoothstep(0.0, 0.091, passage) * exp(-5.54 * passage) * fire
 	jolt *= 1.0 - smoothstep(0.56, 0.87, passage)
@@ -198,13 +201,6 @@ func arrange() -> void:
 
 func light() -> Vector4:
 	return Vector4(charge, flash, clampf(light_time, READY, 2.0), force)
-
-
-## The two swoops are separated by a glide on the far side of the dial.
-## All three terms are monotone, so a skipped frame cannot reverse flight.
-static func revolution(t: float) -> float:
-	var coast := smoothstep(0.0, 1.0, t)
-	return 0.42 * coast + 0.31 * smoothstep(0.0, 0.392, t) + 0.27 * smoothstep(0.48, 1.0, t)
 
 
 static func ease_arc(t: float) -> float:

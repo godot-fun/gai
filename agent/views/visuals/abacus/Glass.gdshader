@@ -2,18 +2,14 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_always, shadows_disabled, fog_disabled;
 
 uniform sampler2D painting : filter_linear, repeat_disable;
-uniform sampler2D silhouettes : filter_linear, repeat_disable;
 uniform vec2 aspect = vec2(1.0);
 uniform vec2 sheet = vec2(1.0);
-uniform vec4 beat; // pose, time since the wave began, leading hand, dolly
+uniform vec4 beat; // pose, time since the wave began, rotation direction, dolly
 uniform float travel;
 uniform vec2 optics;
 uniform vec2 exposure; // change in pose and wall time during a single shutter
 uniform vec2 hub;
-uniform mat3 sensor;
-uniform vec3 gate;
-uniform vec4 eyes;
-uniform vec4 snouts;
+uniform float fracture_age;
 uniform bool daylight;
 
 varying vec3 place;
@@ -27,7 +23,6 @@ varying flat vec3 facet;
 varying flat vec3 edge;
 varying flat vec3 life;
 varying flat vec3 randoms;
-varying flat vec2 pressure;
 
 #include "res://agent/views/visuals/abacus/GlassFlight.gdshaderinc"
 
@@ -51,9 +46,9 @@ void vertex() {
 	float radius = length(anchor - hub * (1.0 - smoothstep(0.385, 0.537, beat.y)));
 	float crossing = radius * inversesqrt(radius * radius + focus_depth * focus_depth);
 	float delay = travel * crossing + (salts.z - 0.5) * 0.012;
-	float dt = pane.w < -1.0 ? beat.x - incision.w - 0.019 * salts.y : beat.y - delay;
-	float launch = smoothstep(0.0, pane.w < -1.0 ? 0.009 : 0.068, dt);
-	float extent = fract(abs(pane.w));
+	float dt = beat.y - delay;
+	float launch = smoothstep(0.0, 0.068, dt);
+	float extent = abs(pane.w);
 	float grouping = smoothstep(0.013, 0.164, extent);
 	float height = 0.0;
 	bool strip = !chip && UV.x > 0.5 && UV.x < 3.0;
@@ -62,7 +57,7 @@ void vertex() {
 		if (UV.x < 1.5) {
 			height = -(tracking ? 1.0 : UV.y) * min(0.13 * extent, 0.00184 + 0.0046 * grouping);
 		} else {
-			float rim = pane.w < 1.0 ? mix(0.013, 0.0042, launch) : min(0.0042, 0.14 * extent);
+			float rim = mix(0.013, 0.0042, launch);
 			xy += incision.xy * UV.y * rim;
 			height = 0.000063;
 		}
@@ -70,7 +65,6 @@ void vertex() {
 	vec3 relative = vec3(xy - anchor, height);
 	mat3 spin;
 	vec3 pos = release_pose(anchor, salts, pane.z, pane.w, beat.x, dt, spin);
-	pressure = part_glass(pos, spin, beat.x, salts.x);
 	vec3 p = pos + spin * relative;
 	facet = spin[2];
 	edge = spin * vec3(incision.xy, 0.0);
@@ -79,10 +73,9 @@ void vertex() {
 	life = vec3(dt, launch, 1.0 - exp(-6.41 * max(0.0, dt)));
 	streak = vec2(0.0);
 	fast_plane = 0.0;
-	if (dt > 0.0 && beat.y > 0.0 && pane.w > -1.0) {
+	if (dt > 0.0 && beat.y > 0.0) {
 		mat3 previous;
 		vec3 prior = release_pose(anchor, salts, pane.z, pane.w, beat.x - exposure.x, dt - exposure.y, previous);
-		part_glass(prior, previous, beat.x - exposure.x, salts.x);
 		// Choose one layer per rigid body, not per vertex. The same
 		// sliver cannot straddle two exposures as it turns edge-on.
 		float speed = length(image_point(pos) - image_point(prior));
@@ -103,8 +96,8 @@ void vertex() {
 	}
 	sparkle = vec2(0.0);
 	if (UV.x >= 5.0) {
-		float contact = beat.x - incision.w;
-		float spike = abs(incision.z) > 0.56 && pane.w < 1.0 && !chip ? exp(-abs(contact - 0.007) * 137.0) : 0.0;
+		float contact = fracture_age - incision.w;
+		float spike = abs(incision.z) > 0.56 && !chip ? exp(-abs(contact - 0.007) * 137.0) : 0.0;
 		spike *= smoothstep(0.0, 0.006, contact) * smoothstep(0.22, 0.91, salts.z);
 		vec3 to_eye = normalize(vec3(-p.xy, optics.x - p.z));
 		vec3 lit = reflect(-to_eye, facet);
@@ -114,7 +107,6 @@ void vertex() {
 		float wave = exp(-abs(dt - 0.061) * 17.43);
 		float bright = beam * 0.93 + pulse * 0.67 + wave * 0.42 * pow(salts.x, 5.0);
 		bright *= launch * (chip ? 0.72 : 1.0);
-		bright += (pressure.x + pressure.y) * (0.34 + 0.81 * beam) * pow(salts.z, 3.0);
 		float flare = spike + bright;
 		float width = 0.014 + 0.023 * salts.y * salts.y + 0.017 * grouping;
 		width += 0.022 * smoothstep(0.0, 0.56, p.z);
@@ -123,8 +115,7 @@ void vertex() {
 		p.xy += (UV - vec2(5.5, 0.5)) * 2.0 * width * max(0.06, 1.0 - p.z / optics.x);
 		if (flare < 0.021) { p = vec3(0.0); }
 	}
-	if ((chip || pane.w >= 1.0) && dt <= 0.0) { p = vec3(0.0); }
-	if (pane.w < -1.0 && dt > 0.309) { p = vec3(0.0); }
+	if (chip && dt <= 0.0) { p = vec3(0.0); }
 	if (CAMERA_VISIBLE_LAYERS == FAR_MASK ? fast_plane >= 1.0 : fast_plane <= 0.0) { p = vec3(0.0); }
 	VERTEX = vec3(p.x, -p.y, p.z);
 }
@@ -149,40 +140,22 @@ void fragment() {
 	float open = life.y;
 	float airborne = life.z;
 	float grade = abs(incision.z);
-	float age = t - incision.w;
-	float size = fract(abs(pane.w));
+	float age = fracture_age - incision.w;
+	float size = abs(pane.w);
 	float fire = gaussian((dt + 0.005) * 24.0);
 	float flash = gaussian((dt - 0.02) * 7.9);
 	float pried = smoothstep(-0.077, 0.006, dt) * smoothstep(0.002, 0.0074, t);
-	float formed = smoothstep(0.0, 0.008, age);
-	if (grade < 0.2) { formed = pried; }
+	float formed = grade < 0.2 ? pried : max(smoothstep(0.0, 0.013, age), pried);
 	vec2 pixel = 1.0 / VIEWPORT_SIZE;
 	float px = pixel.y * aspect.y;
 	float fade = 1.0 - smoothstep(0.423, 0.655, place.z);
-	if (pane.w < -1.0) { fade *= 1.0 - smoothstep(0.079 + 0.076 * randoms.x, 0.306, dt); }
-	// Keep the far shards travelling behind the passing sculpture. Read
-	// the exact same cropped and banked depth image as the lens.
-	vec2 matte_uv = 0.5 + ((sensor * vec3(SCREEN_UV, 1.0)).xy - 0.5 - gate.xy) * gate.z;
-	vec4 dragon = textureLod(silhouettes, matte_uv, 0.0);
-	float plane = (dragon.r / max(0.01, dragon.a) - 0.5) * 0.754;
-	float clear = max(dragon.g, dragon.b);
-	float crossing = smoothstep(0.115, 0.49, t);
-	float behind = smoothstep(-0.025, 0.008, plane - place.z);
-	fade *= 1.0 - crossing * behind * smoothstep(0.044, 0.886, dragon.a);
-	fade *= 1.0 - 0.32 * crossing * clear;
-	if (pane.w >= 1.0) {
-		float rise = t - (pane.w < 2.0 ? 0.798 : 2.291);
-		fade *= smoothstep(0.0, 0.153, dt) * (0.39 + 0.61 * smoothstep(-0.62, -0.18, rise));
-	}
-	if (crossing > 0.01) {
-		vec2 offset = (SCREEN_UV - 0.5) * aspect;
-		float eye = min(length(offset - eyes.xy), length(offset - eyes.zw));
-		fade *= 1.0 - 0.95 * crossing * (1.0 - smoothstep(0.069, 0.159, eye)) * clear;
-	}
-	if (fade < 0.004) { discard; }
+	// Clear the central register first as the crown unfolds.
 	vec2 sensor_point = (SCREEN_UV - 0.5) * aspect;
 	vec2 ray = sensor_point - hub;
 	float rho = length(ray);
+	fade *= 1.0 - smoothstep(0.21, 0.56, t) * (1.0 - smoothstep(0.07, 0.31, rho));
+	if (fade < 0.004) { discard; }
+	float stress = mix(0.17, 0.88, smoothstep(0.025, 0.47, rho));
 	vec2 radial = ray / max(0.0001, rho);
 	vec3 view = normalize(vec3(-sensor_point, optics.x));
 	vec3 n = facet * sign(dot(facet, view));
@@ -191,9 +164,7 @@ void fragment() {
 	float roll = dot(n.xy, radial);
 	vec3 reflected = reflect(-view, n);
 	float cold = 0.5 + 0.5 * beat.z * smoothstep(0.0, 0.41, abs(ray.x)) * sign(ray.x);
-	float sun = exp(-3.17 * length(sensor_point - eyes.xy));
-	float moon = exp(-3.17 * length(sensor_point - eyes.zw));
-	cold = clamp(cold + (moon - sun) * beat.z + 0.36 * reflected.y, 0.0, 1.0);
+	cold = clamp(cold + 0.36 * reflected.y, 0.0, 1.0);
 	vec3 gold = vec3(1.0, 0.513, 0.123);
 	vec3 jade = vec3(0.061, 0.734, 1.0);
 	vec3 light = mix(gold, jade, cold);
@@ -214,17 +185,16 @@ void fragment() {
 		float v = exp(-k.y * 7.91) * gaussian(k.x / width);
 		float glow = exp(-6.67 * a) * 0.64;
 		float pulse = (glow + 1.92 * core + 1.51 * (v + h)) * sparkle.x;
-		opacity = min(1.0, pulse) * (1.0 - smoothstep(0.67, 0.99, a));
+		opacity = min(1.0, pulse) * (1.0 - smoothstep(0.67, 0.99, a)) * mix(stress, 1.0, open);
 		color = mix(light * 1.2, white, smoothstep(0.04, 0.63, pulse));
 	} else if (bevel) {
-		float strip = pane.w < 1.0 ? mix(0.013, 0.0042, open) : min(0.0042, 0.14 * size);
+		float strip = mix(0.013, 0.0042, open);
 		float h = UV.y * strip;
 		float grain = dot(surface_point, vec2(147.1, 219.3));
 		float nick = 0.31 * sin(2.41 * grain) * cos(4.11 * grain) + 0.42 * sin(grain) + 0.22 * sin(5.3 * grain + 1.68);
 		float heat = gaussian((age - 0.013) * 21.4);
 		float bite = exp(-max(0.0, age) * 5.12);
 		float growth = (0.39 + 0.68 * grade) * formed;
-		growth *= 1.0 - 0.34 * clear * smoothstep(0.097, 0.29, age) * (1.0 - pried);
 		float aa = max(px * 0.86, min(0.0017, fwidth(h)));
 		float direction_light = dot(edge.xy, vec2(0.51, -0.86));
 		float along = 0.46 + 0.54 * sin(26.7 * dot(surface_point, vec2(0.73, 0.69)) + 2.61 * beat.z);
@@ -232,7 +202,7 @@ void fragment() {
 		float dye = 0.5 - 0.5 * sign(incision.z);
 		vec3 lead = mix(gold, jade, dye);
 		vec3 base = mix(vec3(1.0, 0.857, 0.521), vec3(0.446, 0.984, 1.0), dye);
-		float width = (0.00028 + grade * grade * 0.00107 + 0.00061 * nick + 0.00056 * heat) * (1.0 + 0.85 * pried);
+		float width = (0.00021 + grade * grade * 0.00069 + 0.00037 * nick + 0.00023 * heat) * (1.0 + 1.27 * pried);
 		width = mix(max(0.00014, width), 0.0009, open);
 		width *= mix(0.14 + 0.86 * smoothstep(0.0, 0.019, age), 1.0, pried);
 		float core = 1.0 - smoothstep(width - 0.4 * aa, width + 0.76 * aa, h);
@@ -240,12 +210,7 @@ void fragment() {
 		float dark = (1.0 - smoothstep(0.0, 0.0022 + width, h)) * (1.0 - glint);
 		float rim = line * (0.53 + 0.47 * glint) * (0.71 + 0.29 * along);
 		float skirt = exp(-h * (348.0 + 143.0 * open)) * (1.0 - smoothstep(0.67, 1.0, UV.y));
-		// One travelling reflection runs back down the older cuts
-		// toward the clasp. Its last trace dies before the long hold.
-		float gather = 0.57 * length(aspect) * (1.0 - smoothstep(-0.929, -0.489, beat.y));
-		float pulse = gaussian((rho - gather) * 10.8) * smoothstep(-0.929, -0.847, beat.y);
-		pulse *= 1.0 - smoothstep(-0.561, -0.487, beat.y);
-		float bolt = heat + 0.29 * bite + 1.69 * fire + 0.87 * pulse;
+		float bolt = heat + 0.29 * bite + 1.69 * fire;
 		float tip_glow = gaussian((age - 0.005) * 123.0);
 		float echo = gaussian((age - 0.071) * 47.0);
 		bolt += tip_glow * 0.93 + 0.21 * echo;
@@ -275,7 +240,7 @@ void fragment() {
 			float lip = width + 0.0028 + 0.0037 * grade + 0.0017 * nick;
 			float split = 1.0 - smoothstep(width * 0.73, lip, h);
 			float flank = (1.0 - open) * split * formed * (0.68 + 0.32 * grade);
-			flank *= (0.84 - 0.46 * glint) * (1.0 - 0.51 * clear);
+			flank *= 0.84 - 0.46 * glint;
 			vec2 delta = incision.xy * (0.013 + 0.009 * bite + 0.021 * pried);
 			vec3 other = scene(SCREEN_UV + delta / aspect);
 			other.r = scene(SCREEN_UV + 1.18 * delta / aspect).r;
@@ -286,6 +251,7 @@ void fragment() {
 			color = (color * opacity + bank * backing) / max(0.0001, opacity + backing);
 			opacity += backing;
 		}
+		opacity *= mix(stress, 1.0, pried);
 		if (grade == 0.0) { opacity *= open; }
 		if (open > 0.012) {
 			float iris = smoothstep(-0.59, 0.81, dot(edge.xy, radial) - 0.42 * edge.z + 0.21 * nick);
@@ -349,12 +315,12 @@ void fragment() {
 		face += vec3(0.27,0.35,0.55) * sunline;
 		face += silver * (0.17 * fresnel + 0.14 * flash + 0.28 * rim);
 		face += light * 0.23 * pow(max(0.0, reflected.z), 3.0);
-		float intact = local_age * (0.071 + 0.18 * early + 0.21 * pried);
+		float intact = local_age * (stress * (0.057 + 0.14 * early) + 0.21 * pried);
 		if (chip) { intact = 0.0; }
 		float loose = 0.29 + 0.61 * min(1.0, 0.71 * shine + 0.37 * flash + 0.73 * caustic + 0.63 * rim);
 		opacity = mix(intact, loose, chip ? smoothstep(0.0, 0.038, dt) : open);
 		color = mix(bent * (0.85 + 0.16 * randoms.z), face, open);
-		if (!chip && pane.w < 1.0) {
+		if (!chip) {
 			// At grazing incidence the rotating slab reflects the night
 			// around the wheel before catching the full brightness of
 			// its face. Preserve the thin, incandescent unbroken rim.
@@ -366,12 +332,7 @@ void fragment() {
 			color = mix(color, deep, 0.83 * eclipse);
 			opacity += (1.0 - opacity) * eclipse * 0.86;
 		}
-		if (pane.w < -1.0) { color += light * exp(-dt * 10.8) * 0.58; }
 	}
-	// A flash of the oncoming crest travels down the new cut.
-	vec2 sources = beat.z > 0.0 ? pressure : pressure.yx;
-	vec3 reflected_light = vec3(1.0, 0.539, 0.147) * sources.x + vec3(0.14, 0.844, 1.0) * sources.y;
-	color += reflected_light * (0.227 + 0.38 * fresnel + (wall || bevel ? 0.52 : 0.0));
 	if (daylight) { color *= vec3(0.92, 0.95, 0.99); }
 	opacity *= fade;
 	if (CAMERA_VISIBLE_LAYERS == MOTION_MASK) {

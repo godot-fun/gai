@@ -5,6 +5,8 @@ extends VisualEffect
 ## but the type stays still once in focus. Only the end of a run pulls the lens back.
 
 const READING_LOUPE_SHADER: Shader = preload("res://agent/views/visuals/reading_loupe/ReadingLoupe.gdshader")
+const LensPose := preload("res://agent/views/visuals/reading_loupe/LensPose.gd")
+const ReadingField := preload("res://agent/views/visuals/reading_loupe/ReadingField.gd")
 const MAX_ZOOM := 1.75
 const MIN_FRAME_ZOOM := 1.13
 const LENS_CENTER_UV := Vector2(0.4, 0.6)
@@ -16,12 +18,18 @@ const FOCUS_SPEED := 0.12
 const FOLLOW_RATE := 26.0
 const ANCHOR_REFRESH_SECONDS := 0.16
 const LENS_RADIUS := 0.30
-const SHADOW_EXTENT := 1.32
-const ENTRY_SECONDS := 0.64
-const RELEASE_SECONDS := 0.68
+const SHADOW_EXTENT := 1.42
+const ENTRY_SECONDS := 0.96
+const RELEASE_SECONDS := 0.78
 const STOP_SECONDS := 0.24
 
 
+var pose := LensPose.new()
+var field := ReadingField.new()
+var radius_factor := 1.0
+var active_tools: Dictionary[String, int] = {}
+var tool_light := 0.0
+var completion := 0.0
 var screen_rect: ColorRect
 var loupe_material: ShaderMaterial
 var magnification: Label
@@ -64,10 +72,10 @@ func _ready() -> void:
 	magnification.name = "Magnification"
 	magnification.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	magnification.add_theme_font_override("font", Fonts.code())
-	magnification.add_theme_color_override("font_color", Colors.DARK_TEXT)
 	magnification.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	magnification.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	screen_rect.add_child(magnification)
+	loupe_material.set_shader_parameter("camera_distance", LensPose.CAMERA_DISTANCE)
 	sync_palette()
 	apply_shader_state()
 	pass
@@ -75,6 +83,7 @@ func _ready() -> void:
 
 func sync_palette() -> void:
 	var accent := ThemeColor.accent_theme_color()
+	magnification.add_theme_color_override("font_color", Colors.LIGHT_TEXT if ThemeColor.is_light_theme() else Colors.DARK_TEXT)
 	loupe_material.set_shader_parameter("paper", Colors.app_background)
 	loupe_material.set_shader_parameter("accent", VisualColor.neon_color(accent))
 	loupe_material.set_shader_parameter("light_theme", ThemeColor.is_light_theme())
@@ -92,6 +101,7 @@ func on_theme_color_changed() -> void:
 
 
 func on_resized() -> void:
+	pose.previous = Vector2.INF
 	following = false
 	request_anchor_refresh()
 	apply_shader_state()
@@ -124,6 +134,7 @@ func guide_pointer(point: Vector2) -> void:
 		return
 	var radius := screen_rect.size.x / (2.0 * SHADOW_EXTENT)
 	if following or point.distance_to(screen_rect.get_rect().get_center()) <= radius:
+		pose.still_seconds = 0.0
 		pointer_uv = point / size
 		if not following:
 			carriage_uv = pointer_uv
@@ -145,6 +156,8 @@ func on_agent_start(_session_id: int) -> void:
 	if releasing and engagement > 0.0:
 		releasing = false
 		target_approach = approach
+		completion = 0.0
+		pose.still_seconds = 0.0
 	else:
 		reset_shot()
 	if is_inside_tree():
@@ -159,6 +172,7 @@ func on_agent_start(_session_id: int) -> void:
 	update_focus_targets()
 	if engagement == 0.0:
 		focus_uv = target_focus_uv
+		radius_factor = field.radius_factor
 	add_approach(0.42)
 	pass
 
@@ -196,21 +210,32 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 
 func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
 	request_anchor_refresh()
+	completion = 1.0
 	pulse = maxf(pulse, 0.55)
 	add_approach(0.032)
 	pass
 
 
-func on_tool_execution_start(_session_id: int, _tool_call_id: String, _tool_name: String, _args: Dictionary[String, Variant]) -> void:
+func on_tool_execution_start(session_id: int, tool_call_id: String, _tool_name: String, _args: Dictionary[String, Variant]) -> void:
 	request_anchor_refresh()
+	active_tools[str(session_id) + "/" + tool_call_id] = session_id
 	pulse = 1.0
+	pose.still_seconds = 0.0
 	add_approach(0.028)
 	pass
 
 
-func on_tool_execution_end(_session_id: int, _tool_call_id: String, _tool_name: String, _result: AgentToolResult) -> void:
+func on_tool_execution_end(session_id: int, tool_call_id: String, _tool_name: String, _result: AgentToolResult) -> void:
 	request_anchor_refresh()
+	active_tools.erase(str(session_id) + "/" + tool_call_id)
 	pulse = maxf(pulse, 0.78)
+	pass
+
+
+func on_session_detached(session_id: int) -> void:
+	for key: String in active_tools.keys():
+		if active_tools[key] == session_id:
+			active_tools.erase(key)
 	pass
 
 
@@ -229,7 +254,7 @@ func _process(delta: float) -> void:
 			refresh_frame_control()
 		update_focus_targets()
 	step_shot(delta)
-	apply_shader_state()
+	apply_shader_state(clampf(delta, 0.0, 0.1))
 	pass
 
 
@@ -242,6 +267,7 @@ func add_approach(amount: float) -> void:
 
 func begin_pullback(duration: float = RELEASE_SECONDS) -> void:
 	releasing = true
+	active_tools.clear()
 	release_duration = maxf(duration, 0.001)
 	release_elapsed = 0.0
 	release_from = Vector3(approach, zoom, engagement)
@@ -258,12 +284,21 @@ func step_shot(delta: float) -> void:
 		var weight := 1.0 - smoothstep(0.0, release_duration, release_elapsed)
 		approach = release_from.x * weight
 		zoom = lerpf(1.0, release_from.y, weight)
-		engagement = release_from.z * weight
+		# Drive the leaves with a linear clock. Their own pivot motion eases
+		# at the mechanical stops, independently of the zoom's pullback.
+		engagement = release_from.z * maxf(0.0, 1.0 - release_elapsed / release_duration)
 	else:
 		step_approach(dt)
 		focus_uv = step_focus(focus_uv, target_focus_uv, dt)
 		step_pointer(dt)
-	phase = fposmod(phase + dt * (0.28 + 0.40 * activity + 0.75 * reasoning_rate + 1.35 * pulse), TAU)
+		field.advance(dt, engagement >= 0.78 and reasoning_rate > 0.04 and tool_light < 0.1 and not following)
+		var fit := lerpf(field.radius_factor, 1.0, pointer_weight)
+		radius_factor = lerpf(radius_factor, fit, 1.0 - exp(-dt * 5.0))
+	pose.set_focus(engagement, zoom, MAX_ZOOM)
+	tool_light = move_toward(tool_light, 0.0 if active_tools.is_empty() else 1.0, dt * 4.5)
+	completion = move_toward(completion, 0.0, dt * 1.6)
+	# This dial is motorized by agent events. The studio lights stay still.
+	phase = fposmod(phase + dt * (0.74 * activity + 0.66 * reasoning_rate + 1.73 * tool_light), TAU)
 	activity = move_toward(activity, 0.0, dt * 0.85)
 	pulse = move_toward(pulse, 0.0, dt * 1.45)
 	pass
@@ -275,7 +310,7 @@ func step_pointer(delta: float) -> void:
 	pointer_weight = move_toward(pointer_weight, 1.0 if following else 0.0, delta / (0.18 if following else 0.32))
 	if pointer_weight <= 0.0 or size.x <= 0.0 or size.y <= 0.0:
 		return
-	var radius := minf(size.x, size.y) * LENS_RADIUS
+	var radius := minf(size.x, size.y) * LENS_RADIUS * radius_factor
 	var destination := fit_center(pointer_uv, radius)
 	carriage_uv = carriage_uv.lerp(destination, 1.0 - exp(-FOLLOW_RATE * delta))
 	var lag := (carriage_uv - pointer_uv) * size
@@ -294,25 +329,35 @@ func step_approach(delta: float) -> void:
 	approach = clampf(target_approach + (offset + slope * delta) * decay, approach, target_approach)
 	approach_velocity = maxf(0.0, (approach_velocity - FOCUS_RATE * slope * delta) * decay)
 	var goal := zoom_for_approach(approach, MAX_ZOOM if following else frame_zoom)
-	zoom = lerpf(zoom, maxf(goal, zoom), 1.0 - exp(-10.0 * delta))
+	# A short dwell at the mechanical stop makes the registration visible.
+	# Incoming chunks can still raise the target during the dwell.
+	var dock := smoothstep(0.635, 0.77, engagement) * (1.0 - smoothstep(0.85, 1.0, engagement))
+	zoom = lerpf(zoom, maxf(goal, zoom), 1.0 - exp(-10.0 * delta * (1.0 - dock)))
 	reasoning_rate = move_toward(reasoning_rate, 0.0, 0.55 * delta)
 	pass
 
 
-func apply_shader_state() -> void:
+## The leaves pivot clear before the locking marks meet. During release
+## this same path runs backwards from the current aperture.
+func iris_opening() -> float:
+	return smoothstep(0.175, 0.725, engagement)
+
+
+func apply_shader_state(delta: float = 0.0) -> void:
 	if loupe_material == null:
 		return
 	screen_rect.visible = engagement > 0.0 and size.x > 0.0 and size.y > 0.0
 	if not screen_rect.visible:
 		return
 	# Bound the shader to the glass and its drop shadow, including on ultrawide displays.
-	var lift := smoothstep(0.0, 1.0, engagement)
-	var radius := minf(size.x, size.y) * LENS_RADIUS * lerpf(0.72, 1.0, lift)
+	var lift := smoothstep(0.02, 0.62, engagement)
+	var radius := minf(size.x, size.y) * LENS_RADIUS * radius_factor * lerpf(0.72, 1.0, lift)
 	var radius_uv := Vector2.ONE * radius / size
 	var extent := Vector2.ONE * ceilf(SHADOW_EXTENT * radius)
 	var guide := smoothstep(0.0, 1.0, pointer_weight)
 	var home := fit_center(focus_uv, radius)
 	var center := home.lerp(carriage_uv, guide)
+	pose.step(center * size, radius, engagement, delta)
 	var span := radius_uv / zoom
 	var source := home.lerp(focus_uv, lift).clamp(span, Vector2.ONE - span)
 	# Map the lagging glass centre through the same zoom as the rest of the
@@ -323,26 +368,44 @@ func apply_shader_state() -> void:
 	loupe_material.set_shader_parameter("radius_uv", radius_uv)
 	loupe_material.set_shader_parameter("center_uv", center)
 	loupe_material.set_shader_parameter("focus_uv", source)
-	loupe_material.set_shader_parameter("tilt", (pointer_uv - carriage_uv) / radius_uv * guide)
+	loupe_material.set_shader_parameter("tilt", pose.tilt)
+	loupe_material.set_shader_parameter("dial_turn", pose.dial_turn)
+	loupe_material.set_shader_parameter("motion", pose.motion)
+	loupe_material.set_shader_parameter("suspension", pose.suspension)
+	loupe_material.set_shader_parameter("stage", engagement)
+	loupe_material.set_shader_parameter("aperture", iris_opening())
+	loupe_material.set_shader_parameter("returning", releasing)
+	loupe_material.set_shader_parameter("tool_light", tool_light)
+	loupe_material.set_shader_parameter("completion", completion)
+	loupe_material.set_shader_parameter("thinking", reasoning_rate)
+	var reading_line := Vector4.ZERO
+	if is_instance_valid(frame_control) and not field.lines.is_empty() and guide < 1.0:
+		var origin := (frame_control.global_position + field.line.position) / size
+		var span_uv := field.line.size / size
+		reading_line = Vector4(origin.x, origin.y, span_uv.x, span_uv.y)
+	loupe_material.set_shader_parameter("reading_line", reading_line)
+	loupe_material.set_shader_parameter("guidance", guide)
+	var resting := smoothstep(2.0, 3.25, pose.still_seconds) * (1.0 - maxf(tool_light, pulse))
+	loupe_material.set_shader_parameter("resting", resting)
 	loupe_material.set_shader_parameter("zoom_scale", zoom)
 	loupe_material.set_shader_parameter("lift", lift)
 	loupe_material.set_shader_parameter("phase", phase)
 	loupe_material.set_shader_parameter("activity", activity)
 	loupe_material.set_shader_parameter("pulse", pulse)
-	engrave_scale(radius, lift, center * size - screen_rect.position)
+	engrave_scale(radius, resting, center * size - screen_rect.position)
 	pass
 
 
 ## A live reading on the stationary part of the bezel. Hide it before the
 ## numeral strokes would be less than a pixel wide.
-func engrave_scale(radius: float, lift: float, center: Vector2) -> void:
-	var opacity := smoothstep(150.0, 190.0, radius) * smoothstep(0.40, 0.86, lift)
+func engrave_scale(radius: float, resting: float, center: Vector2) -> void:
+	var opacity := smoothstep(150.0, 190.0, radius) * smoothstep(0.40, 0.66, engagement)
 	loupe_material.set_shader_parameter("scale_opacity", opacity)
 	magnification.visible = opacity > 0.0
 	if not magnification.visible:
 		return
-	magnification.modulate.a = opacity
-	var font_size := maxi(10, roundi(radius * 0.054))
+	magnification.modulate.a = opacity * (1.0 - 0.22 * resting)
+	var font_size := maxi(10, roundi(radius * 0.051))
 	if magnification.get_theme_font_size("font_size") != font_size:
 		magnification.add_theme_font_size_override("font_size", font_size)
 	var hundredths := roundi(zoom * 100.0)
@@ -350,7 +413,8 @@ func engrave_scale(radius: float, lift: float, center: Vector2) -> void:
 		displayed_hundredths = hundredths
 		magnification.text = "%.2f×" % zoom
 	magnification.size = Vector2(radius * 0.26, radius * 0.12)
-	magnification.position = (center + Vector2.DOWN * radius * 0.952 - magnification.size * 0.5).round()
+	var mark := pose.project(Vector2(0.0, 0.96))
+	magnification.position = (center + mark * radius - magnification.size * 0.5).round()
 	pass
 
 
@@ -375,9 +439,11 @@ func refresh_frame_control() -> void:
 	anchor_refresh_clock = 0.0
 	frame_control = null
 	if not is_instance_valid(transcript) or not transcript.is_visible_in_tree():
+		field.clear_layout()
 		return
 	var clip := chat_clip()
 	if not clip.has_area():
+		field.clear_layout()
 		return
 	for list: Node in transcript.get_children():
 		if not list is VBoxContainer or not (list as Control).is_visible_in_tree():
@@ -391,8 +457,14 @@ func refresh_frame_control() -> void:
 				break
 			var visible_rect := rect.intersection(clip)
 			if visible_rect.size.x >= 24.0 and visible_rect.size.y >= 12.0:
+				var body := ReadingField.text_body(bubble)
+				if is_instance_valid(body) and body.is_visible_in_tree() and body.size.y > 0.0 and not clip.intersects(body.get_global_rect()):
+					continue
 				frame_control = bubble
+				var preferred := reading_anchor(visible_rect, size) * size
+				field.measure(bubble, body, clip, preferred, minf(size.x, size.y) * LENS_RADIUS)
 				return
+	field.clear_layout()
 	pass
 
 
@@ -437,8 +509,16 @@ func update_focus_targets() -> void:
 	var frame_rect := frame_control.get_global_rect().intersection(chat_clip())
 	if not frame_rect.has_area():
 		return
-	frame_zoom = fit_zoom_for_rect(frame_rect, size)
+	frame_zoom = minf(fit_zoom_for_rect(frame_rect, size), field.zoom_limit)
 	target_focus_uv = reading_anchor(frame_rect, size)
+	if not field.lines.is_empty():
+		var point := field.anchor
+		# If the user already zoomed past the automatic fit, retain the first
+		# word instead of pulling back as the line grows.
+		if zoom > field.zoom_limit:
+			var radius := minf(size.x, size.y) * LENS_RADIUS * field.radius_factor
+			point.x = minf(point.x, field.lines[0].position.x + radius * ReadingField.CLEAR_DIAMETER * 0.5 / zoom)
+		target_focus_uv = (frame_control.global_position + point).clamp(frame_rect.position, frame_rect.end) / size
 	pass
 
 
@@ -455,6 +535,12 @@ static func reading_anchor(rect: Rect2, viewport: Vector2) -> Vector2:
 
 
 func reset_shot() -> void:
+	pose = LensPose.new()
+	field = ReadingField.new()
+	radius_factor = 1.0
+	active_tools.clear()
+	tool_light = 0.0
+	completion = 0.0
 	approach = 0.0
 	target_approach = 0.0
 	approach_velocity = 0.0

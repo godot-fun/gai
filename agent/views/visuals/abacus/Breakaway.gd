@@ -12,8 +12,10 @@ const SHUTTER_SECONDS := 1.0 / 125.0
 const MOTION_MASK := 1
 const NEAR_MASK := 2
 const FAR_MASK := 4
-const START := -0.814
-const END := 3.21
+## A clean hold precedes the first split. The crack clock is real time
+## even while the dial is almost still.
+const START := DialMotion.WIND_UP + DialMotion.HOLD * 0.54
+const END := 1.13
 
 class Layout extends RefCounted:
 	var field: Vector2
@@ -25,10 +27,10 @@ class Layout extends RefCounted:
 
 	## Only packed arrays cross the worker boundary. A resize or closing
 	## the preview can drop this layout without touching any scene nodes.
-	static func build(target: Layout, angle: float) -> void:
+	static func build(target: Layout) -> void:
 		var bounds := target.field
 		for side: float in [1.0, -1.0]:
-			var data: Array = await ExecutorHelper.async_execute_pooled(func() -> Array: return Prisms.new().build(bounds, angle, side))
+			var data: Array = await ExecutorHelper.async_execute_pooled(func() -> Array: return Prisms.new().build(bounds, side))
 			var mesh := ArrayMesh.new()
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data, [], {}, Prisms.FORMAT)
 			mesh.custom_aabb = AABB(Vector3(-16, -16, -10), Vector3(32, 32, 12))
@@ -40,7 +42,6 @@ static var recent: Layout
 var layout: Layout
 var pending: Layout
 var field := Vector2.ZERO
-var bank := 0.0
 var camera := Camera3D.new()
 var foreground := SubViewport.new()
 var velocity := SubViewport.new()
@@ -50,7 +51,7 @@ var surface := ShaderMaterial.new()
 var requested := false
 var enabled := false
 var weight := 0.0
-var lead := 0
+var pattern := 0
 
 
 func setup(film: Texture2D) -> void:
@@ -97,12 +98,11 @@ func setup(film: Texture2D) -> void:
 	pass
 
 
-func fit(bounds: Vector2, angle: float) -> void:
+func fit(bounds: Vector2) -> void:
 	var aspect := bounds / minf(bounds.x, bounds.y)
 	if field.is_equal_approx(aspect):
 		return
 	field = aspect
-	bank = angle
 	surface.set_shader_parameter("aspect", field)
 	for view in cameras:
 		view.fov = rad_to_deg(2.0 * atan(0.5 * field.y / OPTICS.x))
@@ -121,7 +121,7 @@ func prepare() -> void:
 	if pending == null:
 		if recent == null or not recent.field.is_equal_approx(field):
 			recent = Layout.new(field)
-			Layout.build(recent, bank)
+			Layout.build(recent)
 		pending = recent
 	if pending.plates.size() < 2:
 		# The connection dies with the viewport even if a worker outlives it.
@@ -129,7 +129,7 @@ func prepare() -> void:
 		return
 	layout = pending
 	pending = null
-	facets.mesh = layout.plates[lead]
+	facets.mesh = layout.plates[pattern]
 	surface.set_shader_parameter("sheet", layout.field)
 	if not cut_ready():
 		prepare.call_deferred()
@@ -169,18 +169,19 @@ func prime() -> void:
 
 ## The camera clock survives the interval where the sculptural clock
 ## almost stops. Rollback holds both clocks at the last presented frame.
-func expose(motion: DialMotion, sensor: Basis, gate: Vector3, eyes: Vector4, heads: Vector4, center: Vector2) -> void:
+func expose(motion: DialMotion, center: Vector2) -> void:
 	var t := motion.cue
-	weight = motion.force * (1.0 - smoothstep(2.79, END, t)) if enabled and t > START else 0.0
+	var elapsed := motion.shot_age - START
+	weight = motion.force * (1.0 - smoothstep(0.52, END, t)) if enabled and elapsed > 0.0 else 0.0
 	if weight <= 0.0 or layout == null:
 		weight = 0.0
 		render_target_update_mode = SubViewport.UPDATE_DISABLED
 		foreground.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		velocity.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		return
-	lead = 0 if motion.polarity > 0.0 else 1
-	if facets.mesh != layout.plates[lead]:
-		facets.mesh = layout.plates[lead]
+	pattern = 0 if motion.polarity > 0.0 else 1
+	if facets.mesh != layout.plates[pattern]:
+		facets.mesh = layout.plates[pattern]
 	render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	var pulse := motion.shot_age - DialMotion.WAVE_START
 	velocity.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE if pulse > 0.0 else SubViewport.UPDATE_DISABLED
@@ -188,9 +189,6 @@ func expose(motion: DialMotion, sensor: Basis, gate: Vector3, eyes: Vector4, hea
 	var earlier := DialMotion.shot_time(motion.shot_age - SHUTTER_SECONDS)
 	surface.set_shader_parameter("exposure", Vector2(t - earlier, SHUTTER_SECONDS))
 	surface.set_shader_parameter("beat", Vector4(t, pulse, motion.polarity, motion.dolly))
-	surface.set_shader_parameter("sensor", sensor)
-	surface.set_shader_parameter("gate", gate)
-	surface.set_shader_parameter("eyes", eyes)
-	surface.set_shader_parameter("snouts", heads)
+	surface.set_shader_parameter("fracture_age", elapsed)
 	surface.set_shader_parameter("hub", center)
 	pass

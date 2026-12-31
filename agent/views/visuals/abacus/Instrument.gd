@@ -2,6 +2,7 @@ extends TextureRect
 
 ## A transparent 3D stage. The camera also projects the engraved numbers and
 ## travelling sparks, so the two layers remain registered as the view tilts.
+const Clockwork := preload("res://agent/views/visuals/abacus/Clockwork.gd")
 const Pond := preload("res://agent/views/visuals/abacus/Pond.gd")
 const DialMotion := preload("res://agent/views/visuals/abacus/DialMotion.gd")
 const Carving := preload("res://agent/views/visuals/abacus/Carving.gd")
@@ -23,6 +24,7 @@ static var brass_frame: ArrayMesh
 static var stone: ArrayMesh
 
 var motion: DialMotion
+var machine := Clockwork.new()
 var pond := Pond.new()
 var spindles: Array[Transform3D] = []
 var last_bend := -1.0
@@ -72,11 +74,13 @@ func setup(count: int, movement: DialMotion) -> void:
 	stage.msaa_3d = Viewport.MSAA_4X
 	stage.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	add_child(stage)
-	camera.near = 5.0
+	camera.near = 1.35
 	camera.far = 32.0
 	stage.add_child(camera)
 	stage.add_child(pond)
 	pond.setup()
+	stage.add_child(machine)
+	machine.setup(motion, Vector2(camera.near, camera.far))
 	texture = stage.get_texture()
 	finish.shader = FINISH
 	finish.set_shader_parameter("field", FIELD)
@@ -193,6 +197,11 @@ func setup_trails(count: int) -> void:
 	pass
 
 
+## Leave a clear border for the swinging seal and the deployed crown.
+static func pitch_for(bounds: Vector2) -> float:
+	return minf(bounds.x / 13.5, bounds.y / 10.9)
+
+
 func fit(unit: float) -> void:
 	size = FIELD * unit
 	sync_resolution()
@@ -235,21 +244,28 @@ func pose(center: Vector2, unit: float, phase: float, gaze: Vector2, ending: flo
 	pitch += 0.29 * motion.draw - 0.054 * motion.recoil + 0.096 * motion.compression - 0.057 * motion.surge
 	yaw += motion.polarity * (0.21 * motion.draw + 0.071 * motion.release - 0.087 * motion.compression)
 	roll += motion.polarity * (0.128 * motion.draw + 0.18 * motion.recoil + 0.052 * motion.release - 0.056 * motion.compression)
+	# Drop beneath the front rail while the trains emerge, then come
+	# up and over the dial to see the separation between the races.
+	var t := motion.cue
+	var rake := motion.shot_weight * smoothstep(-1.19, -0.71, t) * (1.0 - smoothstep(-0.684, -0.214, t))
+	pitch -= 1.197 * rake
+	yaw -= motion.polarity * 0.37 * rake
 	# Let the rim face the audience at the latch. A real dolly changes
 	# the perspective of the spindles and the projected depth of the hub.
 	var frontal := motion.force * smoothstep(-0.07, -0.014, motion.light_time) * (1.0 - smoothstep(0.096, 0.287, motion.light_time))
 	pitch = lerpf(pitch, 0.036 - 0.17 * motion.dolly, frontal)
 	yaw = lerpf(yaw, motion.polarity * (-0.037 + 0.218 * motion.dolly), frontal)
+	pitch *= 1.0 - motion.axial
+	yaw *= 1.0 - motion.axial
+	roll *= 1.0 - motion.axial
 	roll += motion.polarity * (0.192 * motion.dolly - 0.032 * motion.jolt)
 	axes = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -pitch) * Basis(Vector3.BACK, roll)
 	var approach := 1.0 + 0.664 * motion.dolly
-	distance = DISTANCE / approach
+	distance = DISTANCE / (approach + 0.264 * rake)
 	camera.transform = Transform3D(axes, axes.z * distance)
 	# The transparent border travels with the wheel. The MSAA allocation
 	# is unchanged even when the blades move outside the original field.
 	var field := FIELD * approach
-	size = field * unit
-	finish.set_shader_parameter("field", field)
 	var zoom := 1.0 - 0.35 * arrival - 0.23 * ending
 	zoom *= 1.0 - 0.118 * motion.charge - 0.058 * motion.draw + 0.038 * motion.recoil + 0.061 * motion.release + 0.047 * motion.surge
 	zoom *= (1.0 + 0.142 * motion.compression) * approach
@@ -262,11 +278,10 @@ func pose(center: Vector2, unit: float, phase: float, gaze: Vector2, ending: flo
 	pivot = center + unit * offset
 	# Keep the render target centred on the window. Shift the optical axis
 	# inside it instead of moving the target's edges across the near rail.
-	position = center - size * 0.5
 	orbit_offset = (center - pivot) * Vector2(1.0, -1.0)
-	var film := camera.near / (scale_unit * distance)
-	camera.set_frustum(size.y * film, orbit_offset * film, camera.near, camera.far)
+	expose(center, field.x, unit)
 	assembly = clampf((phase - 0.28) / 0.62, 0.0, 1.0) * (1.0 - smoothstep(0.18, 0.87, ending))
+	machine.pose(assembly, axes.z)
 	var strike := motion.light()
 	metal.set_shader_parameter("strike_light", strike)
 	enamel.set_shader_parameter("strike_light", strike)
@@ -292,6 +307,27 @@ func pose(center: Vector2, unit: float, phase: float, gaze: Vector2, ending: flo
 	jade.set_shader_parameter("phase", phase)
 	mist.set_shader_parameter("phase", phase)
 	dust.set_shader_parameter("phase", phase)
+	pass
+
+
+func expose(center: Vector2, field: float, unit: float) -> void:
+	size = Vector2.ONE * field * unit
+	position = center - size * 0.5
+	finish.set_shader_parameter("field", Vector2.ONE * field)
+	var film := camera.near / (scale_unit * distance)
+	var shift := (center - pivot) * Vector2(1.0, -1.0)
+	camera.set_frustum(size.y * film, shift * film, camera.near, camera.far)
+	pass
+
+
+## Change the optical gate, never the MSAA allocation. At macro scale a
+## tooth that used to occupy six samples now gets the full sensor density.
+## The extra border is for the shutter taps, contact shadows and bloom.
+func detail(bounds: Vector2, inverse: Transform2D, unit: float) -> void:
+	var extent := inverse.x.abs() * bounds.x + inverse.y.abs() * bounds.y
+	var span := maxf(extent.x, extent.y) * 1.091
+	if span < size.x:
+		expose(inverse * (bounds * 0.5), span / unit, unit)
 	pass
 
 

@@ -34,7 +34,10 @@ vec3 leaf(vec2 uv, float x, float spread) {
 
 void vertex() {
 	sector = float(INSTANCE_ID) - 4.0;
-	open = smoothstep(0.065, 0.83, curvature.w);
+	float delay = 0.056 * abs(sector);
+	float deploy = smoothstep(-1.08 + delay, -0.664 + delay, strike_light.z);
+	float drive = strike_light.w * (1.0 - smoothstep(1.3, 1.9, strike_light.z));
+	open = mix(smoothstep(0.065, 0.83, curvature.w), deploy, drive);
 	float reveal = smoothstep(0.17, 0.93, assembly);
 	float width = open * reveal;
 	plate = leaf(UV, sector, width);
@@ -48,8 +51,7 @@ float wire(float d, float size, float aa) {
 	return 1.0 - smoothstep(max(0.0, size - 0.43 * aa), size + 0.67 * aa, abs(d));
 }
 
-// Scalloped edges echo the scales on the guardians. All enamel cells
-// taper towards the pointed gold tip instead of repeating rectangular UVs.
+// The scalloped enamel cells taper towards the pointed gold tip.
 void fragment() {
 	float u = 1.0 - 2.0 * abs(UV.x - 0.5);
 	bool outer = UV.y > 0.35374;

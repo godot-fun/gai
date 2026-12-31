@@ -3,10 +3,9 @@ extends RefCounted
 ## A sheet of glass in units of the shorter image dimension, Y down.
 ## Every segment has a single birth line and two half-edges. Cutting it
 ## again preserves that line on both halves, down to the last splinter.
-const Forepaw := preload("res://agent/views/visuals/abacus/Forepaw.gd")
 const WELD := 0.000004
 const BINS := 16
-const HOOKS := Forepaw.Dragon.FINGERS
+const SPOKES := 35
 const REBOUND := 0.14
 
 class Seam extends RefCounted:
@@ -29,7 +28,6 @@ class Seam extends RefCounted:
 
 
 var field := Vector2.ONE
-var holes := PackedVector3Array()
 var points := PackedVector2Array()
 var seams: Array[Seam] = []
 var pieces: Array[PackedInt32Array] = []
@@ -119,7 +117,7 @@ func run(origin: int, angle: float, t: float, weight: float) -> void:
 			for edge: Seam in bins[cell.x + cell.y * BINS]:
 				if (edge.a == at and edge.b == next) or (edge.b == at and edge.a == next):
 					return
-		var stop := minf(-0.073, t + step_time * p.distance_to(points[next]))
+		var stop := t + step_time * p.distance_to(points[next])
 		if at != next:
 			join(at, next, t, stop, weight)
 		if hit != null:
@@ -137,36 +135,13 @@ func branch(edge: Seam, weight: float, cross_cut: bool) -> void:
 	var at := split(edge, random.randf_range(0.21, 0.79))
 	var bank := 1.0 if random.randf() < 0.5 else -1.0
 	var angle := random.randf_range(0.38, 1.37) * bank
-	var start := minf(-0.078, edge.finish + random.randf_range(0.003, 0.045))
-	# Subdivision also visits the newly split perimeter. A crack
-	# reflected off the frame is pressure-only, never a boundary or
-	# a second claw strike travelling inward from the screen edge.
+	var start := edge.finish + random.randf_range(0.003, 0.038)
+	# Reflections from the perimeter are revealed only by the wave.
 	var side := signf(edge.power) if edge.power != 0.0 else bank
 	var power := side * (REBOUND if absf(edge.power) <= REBOUND else weight)
 	run(at, direction.angle() + angle, start, power)
 	if cross_cut:
 		run(at, direction.angle() - 1.456 * bank, start, power)
-	pass
-
-
-## A hook punches out a small cone of crushed glass before opening the
-## long radial splits. Join the spokes intermittently, leaving pinched
-## crescents at each of the eight contacts.
-func crush() -> void:
-	for i in range(4, seams.size()):
-		var edge := seams[i]
-		if edge.a < 4 or edge.a >= 4 + holes.size() or absf(edge.power) < 0.38:
-			continue
-		var ray := points[edge.b] - points[edge.a]
-		var extent := ray.length()
-		for ring in range(2):
-			var radius := random.randf_range(0.021, 0.042) if ring == 0 else random.randf_range(0.0054, 0.0147)
-			if radius > extent * 0.91 or random.randf() < 0.17:
-				continue
-			var pin_at := split(edge, radius / extent)
-			var weight := signf(edge.power) * random.randf_range(0.61, 1.04)
-			run(pin_at, ray.angle() + random.randf_range(1.27, 2.06), edge.finish + 0.002, weight)
-			extent = radius
 	pass
 
 
@@ -227,7 +202,7 @@ func polygon(face: PackedInt32Array) -> PackedVector2Array:
 
 
 ## The ear test uses an absolute tolerance. Work in subpixel units so
-## even a three-way fork beside a puncture triangulates consistently.
+## even a three-way fork near the hub triangulates consistently.
 static func triangulate(vertices: PackedVector2Array) -> PackedInt32Array:
 	if vertices.size() == 3:
 		return PackedInt32Array([0, 1, 2])
@@ -235,7 +210,7 @@ static func triangulate(vertices: PackedVector2Array) -> PackedInt32Array:
 	return Geometry2D.triangulate_polygon(projection * vertices)
 
 
-func cut(bounds: Vector2, angle: float, polarity: float) -> void:
+func cut(bounds: Vector2, polarity: float) -> void:
 	field = bounds / minf(bounds.x, bounds.y)
 	random.seed = 18819 if polarity > 0.0 else 53077
 	bins.resize(BINS * BINS)
@@ -243,28 +218,21 @@ func cut(bounds: Vector2, angle: float, polarity: float) -> void:
 		pin(corner * field * 0.5)
 	for i in range(4):
 		join(i, (i + 1) % 4, 0.0, 0.0, 0.0)
-	var nail := Forepaw.new()
-	for reply: bool in [false, true]:
-		nail.place_on_glass(-polarity if reply else polarity, reply, field, angle)
-		for i in range(HOOKS):
-			var tip := nail.puncture(i)
-			holes.append(tip)
-			pin(Vector2(tip.x, tip.y))
-	# Let all eight strikes send a long radial spoke before subdividing
-	# the gaps. The second hand lands in the remaining unbroken glass.
-	for j in range(11):
-		for i in range(holes.size()):
-			var tip := holes[i]
-			var side := polarity if i < HOOKS else -polarity
-			var radial := (-points[4 + i]).angle()
-			var theta := radial + (i % HOOKS - 1.5) * 0.41 + 2.39996 * j + random.randf_range(-0.115, 0.115)
-			var weight := random.randf_range(0.74, 1.11) * (1.0 if j < 7 else 0.63)
-			run(4 + i, theta, tip.z, side * weight)
+	# Let every primary split start on the optical axis. Lay out the
+	# long fractures before cutting shorter, offset forks between them.
+	var hub := pin(Vector2.ZERO)
+	for i in range(SPOKES):
+		var angle := TAU * (i + random.randf_range(-0.34, 0.34)) / SPOKES
+		# The first few stress lines catch the light. The rest open as
+		# the wavefront arrives, leaving the eclipse visible underneath.
+		var strength := random.randf_range(0.59, 0.97) if i % 2 == 0 else REBOUND
+		var weight := strength * polarity * signf(cos(angle))
+		run(hub, angle, random.randf_range(0.0, 0.035), weight)
 	var spokes := seams.size()
 	for i in range(4, spokes):
 		var edge := seams[i]
 		var span := points[edge.a].distance_to(points[edge.b])
-		if random.randf() < 6.83 * span:
+		if random.randf() < 8.51 * span:
 			branch(edge, random.randf_range(0.44, 0.79), random.randf() < 0.17)
 	var forks := seams.size()
 	for i in range(4, forks):
@@ -272,19 +240,12 @@ func cut(bounds: Vector2, angle: float, polarity: float) -> void:
 		var span := points[edge.a].distance_to(points[edge.b])
 		if random.randf() < 3.73 * span:
 			branch(edge, random.randf_range(0.21, 0.47), false)
-	# The hub punches through last. Mark these cuts with lower strength
-	# so the shock, rather than either claw, reveals them.
-	var hub := pin(Vector2.ZERO)
-	for j in range(21):
-		var axis := j * 2.39996 + random.randf_range(-0.074, 0.074)
-		run(hub, axis, -0.073, 0.17 * signf(cos(axis)))
 	var rim := seams.size()
 	for i in range(4, rim):
 		var edge := seams[i]
 		var span := points[edge.a].distance_to(points[edge.b])
 		if random.randf() < span * 4.83:
 			branch(edge, REBOUND, false)
-	crush()
 	bins.clear()
 	trace_faces()
 	pass

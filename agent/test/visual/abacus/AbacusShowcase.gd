@@ -2,11 +2,10 @@ extends ColorRect
 
 ## Standalone rehearsal for rare carries and tool rollbacks. Run this scene
 ## with F6. Space pauses. Comma/period step back/forward, 1–6 jump to
-## cues. 7/8 freeze at the impacts, 9/0 at the two lead lunges.
-## Q/W inspect the claw marks, E/R ride each spine. T holds the finished
-## dial in eclipse, Y catches the wave as it reaches the lens.
-## A shows the connected cracks, D the broken glass. Z/X/C isolate
-## the twin entry and each close pass. V/B/N repeat with the other lead.
+## cues. 7/8 freeze at the impacts, 9/0 at the closing clasps.
+## G catches the gear train, F the fan, P the pin, J the joined
+## stone, I the iris. T holds the eclipse, A the cracks, Y the
+## pressure front, D the shattered glass, and E/R the open crowns.
 ## S toggles quarter speed, L changes the light and Esc exits.
 ## This scene uses synthetic events and never starts a live session.
 const STEP := 1.0 / 60.0
@@ -18,23 +17,20 @@ const Motion := Abacus.Instrument.DialMotion
 const PEAK := roundi(Motion.CREST / STEP)
 const ECLIPSE := roundi((Motion.WIND_UP + Motion.HOLD * 0.5) / STEP)
 const WAVE := roundi((Motion.TRANSIT - 0.15) / STEP)
-const SWIPE := 56
-const PASSING := 303
-const CLOSE_UP := 44
-const WEB := 89
+const CLASP := roundi((Motion.MATE - 0.153) / STEP)
+const WEB := roundi(Motion.IGNITION / STEP)
 const SHATTER := roundi(Motion.TRANSIT / STEP)
-const TANDEM := 226
-const LEADER := 258
-const REPLY := 358
+const CROWN := roundi((Motion.TRANSIT + 0.81) / STEP)
 const STILLS := {
 	KEY_7: FIRST + PEAK, KEY_8: SECOND + PEAK,
-	KEY_9: FIRST + CLOSE_UP, KEY_0: SECOND + CLOSE_UP,
-	KEY_Q: FIRST + SWIPE, KEY_W: SECOND + SWIPE,
-	KEY_E: FIRST + PASSING, KEY_R: SECOND + PASSING,
+	KEY_9: FIRST + CLASP, KEY_0: SECOND + CLASP,
+	KEY_G: FIRST + roundi(0.894 / STEP), KEY_F: FIRST + roundi(1.61 / STEP),
+	KEY_P: FIRST + roundi((Motion.MATE + Motion.INSERT) * 0.5 / STEP),
+	KEY_J: FIRST + ceili(Motion.SEAL / STEP),
+	KEY_I: FIRST + roundi((Motion.WIND_UP - 0.209) / STEP),
 	KEY_T: FIRST + ECLIPSE, KEY_Y: FIRST + WAVE,
 	KEY_A: FIRST + WEB, KEY_D: FIRST + SHATTER,
-	KEY_Z: FIRST + TANDEM, KEY_X: FIRST + LEADER, KEY_C: FIRST + REPLY,
-	KEY_V: SECOND + TANDEM, KEY_B: SECOND + LEADER, KEY_N: SECOND + REPLY
+	KEY_E: FIRST + CROWN, KEY_R: SECOND + CROWN
 }
 const CUES := [24, 258, FIRST - 6, 673, SECOND - 18, 1426]
 const CHUNK := "A passage of streamed text. "
@@ -169,9 +165,10 @@ func sample_motion() -> void:
 ## No tool is actually invoked. The two large counts make an eight-place
 ## carry reproducible without waiting for millions of stream updates.
 func play_events(i: int) -> void:
-	if (i >= 153 and i < 216 and i % 6 == 0) or (i >= 614 and i < 662 and i % 5 == 0):
+	# Leave the first three-digit carry legible through the impact.
+	if (i >= 153 and i < 216 and i % 6 == 0) or (i >= 673 and i < 703 and i % 5 == 0):
 		effect.on_message_update(SESSION, CHUNK, OpenAiClient.STREAM_KIND_REASONING)
-	if (i >= 220 and i < 313) or (i >= 538 and i < 605 and i % 4 == 0):
+	if (i >= 220 and i < 313) or (i >= 674 and i < 702 and i % 4 == 0):
 		effect.on_message_update(SESSION, CHUNK, OpenAiClient.STREAM_KIND_CONTENT)
 		if i > 263 and i < 313 and i % 6 == 0:
 			effect.on_message_update(SESSION, CHUNK, OpenAiClient.STREAM_KIND_CONTENT)

@@ -7,7 +7,6 @@ extends VisualEffect
 const Instrument := preload("res://agent/views/visuals/abacus/Instrument.gd")
 const Carving := preload("res://agent/views/visuals/abacus/Carving.gd")
 const CinematicLens := preload("res://agent/views/visuals/abacus/CinematicLens.gd")
-const Guardians := preload("res://agent/views/visuals/abacus/Guardians.gd")
 const Conjunction := preload("res://agent/views/visuals/abacus/Conjunction.gd")
 const Clouds := preload("res://agent/views/visuals/abacus/Clouds.gd")
 const Valley := preload("res://agent/views/visuals/abacus/Valley.gd")
@@ -16,7 +15,7 @@ const Register := preload("res://agent/views/visuals/abacus/Register.gd")
 const Calendar := preload("res://agent/views/visuals/abacus/Calendar.gd")
 const CHARM := preload("res://agent/views/visuals/abacus/Charm.gdshader")
 const CHARM_EXTENT := Vector2(2.0, 3.52)
-const BREATH := preload("res://agent/views/visuals/abacus/Breath.gdshader")
+const SEAL := preload("res://agent/views/visuals/abacus/Seal.gdshader")
 const SKY := preload("res://agent/views/visuals/abacus/Sky.gdshader")
 const PROTECT := preload("res://agent/views/visuals/abacus/Protect.gdshader")
 const RODS := 9
@@ -141,7 +140,7 @@ var gold: Color
 var accent: Color
 var lens: CinematicLens
 var inlays: Node2D
-var guardians: Guardians
+var held := 0.0
 var conjunction: Conjunction
 var warmup: ShaderWarmup
 var register: Register
@@ -155,7 +154,7 @@ var swing := 0.0
 var glow := GradientTexture2D.new()
 static var grain: ImageTexture
 var sky := ShaderMaterial.new()
-var current := ShaderMaterial.new()
+var seal := ShaderMaterial.new()
 var protect := ShaderMaterial.new()
 
 
@@ -187,18 +186,11 @@ func _ready() -> void:
 	lens.horizon.add_child(calendar)
 	conjunction = Conjunction.new()
 	lens.stage.add_child(conjunction)
-	guardians = Guardians.new()
-	guardians.show_behind_parent = true
-	lens.stage.add_child(guardians)
-	guardians.setup(motion)
-	lens.glass.set_shader_parameter("silhouettes", guardians.depth_map.get_texture())
-	lens.pane.surface.set_shader_parameter("silhouettes", guardians.depth_map.get_texture())
 	instrument = Instrument.new()
 	instrument.show_behind_parent = true
 	lens.stage.add_child(instrument)
 	instrument.setup(RODS, motion)
 	# Both the engravings and the register sit on the moving mechanism.
-	# A near claw passes above them and the far tail passes behind.
 	inlays = Node2D.new()
 	inlays.name = "Inlays"
 	inlays.show_behind_parent = true
@@ -207,10 +199,9 @@ func _ready() -> void:
 	register = Register.new()
 	register.show_behind_parent = true
 	lens.stage.add_child(register)
-	lens.stage.add_child(guardians.foreground)
-	add_pass(lens.stage, "DragonBreath", current, BREATH)
+	add_pass(lens.stage, "SpindleSeal", seal, SEAL)
 	lens.stage.add_child(conjunction.front)
-	conjunction.setup(landscape_grain(), guardians)
+	conjunction.setup(landscape_grain())
 	charm = ColorRect.new()
 	charm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	charm.show_behind_parent = true
@@ -274,7 +265,7 @@ func sync_palette() -> void:
 		instrument.palette(light, VisualColor.neon_color(ThemeColor.accent_theme_color()))
 		sky.set_shader_parameter("daylight", light)
 		lens.pane.surface.set_shader_parameter("daylight", light)
-		current.set_shader_parameter("daylight", light)
+		seal.set_shader_parameter("daylight", light)
 		sky.set_shader_parameter("tint", accent)
 		protect.set_shader_parameter("paper", Colors.app_background)
 	pass
@@ -284,17 +275,16 @@ func on_resized() -> void:
 	if instrument == null or size.x <= 0.0 or size.y <= 0.0:
 		return
 	lens.fit(size)
-	unit = Guardians.pitch_for(size)
-	guardians.fit(size, unit)
+	unit = Instrument.pitch_for(size)
 	instrument.fit(unit)
 	sky.set_shader_parameter("field", size / unit)
-	current.set_shader_parameter("field", size / unit)
+	seal.set_shader_parameter("field", size / unit)
 	update_view(0.0)
 	pass
 
 
 func models_ready() -> bool:
-	return lens.pane.cut_ready() and guardians.sculpture.get_surface_count() > 0 and instrument.brass_frame.get_surface_count() > 0 \
+	return lens.pane.cut_ready() and instrument.machine.ready_to_draw() and instrument.brass_frame.get_surface_count() > 0 \
 			and instrument.pond.sculpture.get_surface_count() > 0 and valley.banks[1].get_surface_count() > 0
 
 
@@ -306,7 +296,7 @@ func set_visual_visible(should_show: bool, animated: bool) -> void:
 	super.set_visual_visible(should_show, animated)
 	if not (should_show and animated) or ShaderWarmup.completed or DisplayServer.get_name() == "headless":
 		return
-	warmup = ShaderWarmup.new([guardians.camera, instrument.camera])
+	warmup = ShaderWarmup.new([instrument.camera])
 	fade_tween.pause()
 	modulate.a = 0.01
 	RenderingServer.frame_post_draw.connect(on_warm_frame)
@@ -325,9 +315,9 @@ func on_warm_frame() -> void:
 	lens.pane.prime()
 	instrument.petals.visible = true
 	instrument.crown.visible = true
+	instrument.machine.prime()
 	instrument.place_ghost(0, 0, 0, true)
 	instrument.ghosts.visible_instance_count = 1
-	guardians.pair[0].trail.visible = true
 	charm.modulate.a = 1.0
 	valley.modulate.a = 1.0
 	valley.shells.visible = true
@@ -368,6 +358,7 @@ func on_agent_start(_session_id: int) -> void:
 	energy = 0.0
 	thinking = 0.0
 	resonance = 0.0
+	held = 0.0
 	chime = Vector2(1.0, 0.0)
 	chime_rod = 0
 	winding = 0.0
@@ -379,7 +370,6 @@ func on_agent_start(_session_id: int) -> void:
 	if instrument != null:
 		lens.last_time = -1.0
 		instrument.aim = Vector2.ZERO
-		guardians.reset()
 		valley.clear()
 		update_view(0.0)
 	pass
@@ -595,11 +585,7 @@ func step_abacus(delta: float) -> void:
 	thinking = maxf(0.0, thinking - delta * 0.86)
 	resonance = maxf(0.0, resonance - delta * 1.18)
 	chime.x = minf(1.0, chime.x + delta * 0.89)
-	if guardians != null:
-		var target := active_rod if active_rod >= 0 else lead_rod
-		if active_rod < 0 and thinking > energy and preview_value > value:
-			target = carry_rod(value)
-		guardians.advance(delta, energy, thinking, active_rod >= 0, 4.0 - target)
+	held = lerpf(held, float(active_rod >= 0), 1.0 - exp(-delta * 9.1))
 	var turn := winding * (1.0 - exp(-delta * 7.4))
 	winding -= turn
 	dial_angle = fposmod(dial_angle + turn, TAU)
@@ -649,9 +635,10 @@ func update_view(delta: float) -> void:
 	instrument.pose(size * 0.5 + recoil, unit, clock, gaze, ending, pulse)
 	instrument.seat_pond(clock, end_age, unit, resonance)
 	var lock := smoothstep(0.62, 0.90, motion.fold) * smoothstep(1.04, 1.35, clock)
-	# Give the two crossing pearls an open hub until the counter settles.
+	# A cancelled turn has no eclipse to wait for. Bring the restored
+	# amount back as the lock hardware clears the register.
 	if not motion.opening:
-		lock *= smoothstep(0.14, 0.41, motion.contact)
+		lock *= lerpf(1.0, smoothstep(0.14, 0.41, motion.contact), motion.force)
 	register.align(instrument.project(instrument.pond.position), unit, value, preview_value, lock)
 	calendar.align(size * 0.5, unit, clock, ending, gold, dial_angle)
 	valley.align(size, unit, clock, event_time, gaze, ending, resonance, ThemeColor.is_light_theme())
@@ -667,18 +654,12 @@ func update_view(delta: float) -> void:
 	sky.set_shader_parameter("phase", clock)
 	sky.set_shader_parameter("gaze", gaze)
 	sky.set_shader_parameter("winding", dial_angle)
-	var activity := Vector4(energy, thinking, resonance, guardians.tension)
-	if instrument.pond.visible:
-		for dragon in guardians.pair:
-			var lips := instrument.pond.mouth(clock, dragon.hand)
-			dragon.mouth = (instrument.project(lips) - size * 0.5) / unit
 	var center := conjunction.locate(instrument, unit)
-	guardians.frame(clock, gaze, resonance, ending, rods[0].shake, ThemeColor.is_light_theme(), center)
-	lens.frame(motion, guardians, unit, center)
-	conjunction.frame(instrument, guardians, unit, ThemeColor.is_light_theme())
-	update_currents(ending)
+	lens.frame(instrument, center, unit)
+	conjunction.frame(instrument, unit, ThemeColor.is_light_theme())
+	update_seal(ending)
 	sky.set_shader_parameter("shock", conjunction.shock)
-	sky.set_shader_parameter("activity", activity)
+	sky.set_shader_parameter("activity", Vector4(energy, thinking, resonance, held))
 	sky.set_shader_parameter("chime", chime)
 	sky.set_shader_parameter("ending", ending)
 	for index in range(RODS):
@@ -695,20 +676,18 @@ func update_view(delta: float) -> void:
 	pass
 
 
-func update_currents(ending: float) -> void:
-	var sun := guardians.pair[0]
-	var moon := guardians.pair[1]
-	var hit := instrument.on_frame(Vector3(guardians.beam_x, Carving.BEAM, 0.35))
+func update_seal(ending: float) -> void:
+	var target := active_rod if active_rod >= 0 else lead_rod
+	var hit := instrument.on_frame(Vector3(4 - target, Carving.BEAM, 0.35))
 	var struck := instrument.on_frame(Vector3(4 - chime_rod, Carving.BEAM, 0.35))
-	current.set_shader_parameter("impulse", Vector4((struck.x - size.x * 0.5) / unit, (struck.y - size.y * 0.5) / unit, chime.x, chime.y))
-	current.set_shader_parameter("sun", sun.source)
-	current.set_shader_parameter("moon", moon.source)
-	current.set_shader_parameter("strike", (hit - size * 0.5) / unit)
-	current.set_shader_parameter("phase", clock)
-	current.set_shader_parameter("charge", Vector4(sun.focus, moon.focus, resonance, guardians.tension))
-	current.set_shader_parameter("failure", rods[0].shake)
+	seal.set_shader_parameter("impulse", Vector4((struck.x - size.x * 0.5) / unit, (struck.y - size.y * 0.5) / unit, chime.x, chime.y))
+	seal.set_shader_parameter("strike", (hit - size * 0.5) / unit)
+	seal.set_shader_parameter("phase", clock)
+	seal.set_shader_parameter("held", held)
+	seal.set_shader_parameter("resonance", resonance)
+	seal.set_shader_parameter("failure", rods[0].shake)
 	var quiet := motion.force * smoothstep(-1.17, -0.65, motion.light_time) * (1.0 - smoothstep(0.24, 0.69, motion.light_time))
-	current.set_shader_parameter("exposure", smoothstep(0.66, 1.0, instrument.assembly) * (1.0 - ending) * (1.0 - quiet))
+	seal.set_shader_parameter("exposure", smoothstep(0.66, 1.0, instrument.assembly) * (1.0 - ending) * (1.0 - quiet))
 	pass
 
 

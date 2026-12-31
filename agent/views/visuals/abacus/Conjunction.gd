@@ -1,14 +1,12 @@
 extends ColorRect
 
-## The eclipse lives behind the two stages. The breath and the ejected
-## metal pass in front. Both use coordinates projected by the live camera.
+## Project the eclipse behind the dial and the weld and sparks over its rim.
 const Instrument := preload("res://agent/views/visuals/abacus/Instrument.gd")
-const Guardians := preload("res://agent/views/visuals/abacus/Guardians.gd")
 const CORONA := preload("res://agent/views/visuals/abacus/Corona.gdshader")
 const COLLISION := preload("res://agent/views/visuals/abacus/Collision.gdshader")
 const SHOWER := preload("res://agent/views/visuals/abacus/Shower.gdshader")
-# Debris, two jets at the jaws, the forward burst and the suspended foil.
-const COUNT := 4608 + 2 * 512 + 1280 + 384
+# Debris, the forward burst and the suspended foil.
+const COUNT := 4608 + 1280 + 384 + 9 * 96
 const START := -1.27
 const FINISH := 2.47
 
@@ -20,10 +18,12 @@ var spray := ShaderMaterial.new()
 var origin := Vector2.ZERO
 var shock := Vector4.ZERO
 var tips := Vector4.ZERO
+var joints := PackedVector4Array()
 
 
-func setup(grain: ImageTexture, dragons: Guardians) -> void:
+func setup(grain: ImageTexture) -> void:
 	name = "Eclipse"
+	joints.resize(9)
 	front.name = "Convergence"
 	for layer: ColorRect in [self, front]:
 		layer.show_behind_parent = true
@@ -34,7 +34,6 @@ func setup(grain: ImageTexture, dragons: Guardians) -> void:
 	material = corona
 	collision.shader = COLLISION
 	collision.set_shader_parameter("grain", grain)
-	collision.set_shader_parameter("silhouettes", dragons.depth_map.get_texture())
 	front.material = collision
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_2D
@@ -70,7 +69,7 @@ func locate(rig: Instrument, unit: float) -> Vector2:
 	return origin
 
 
-func frame(rig: Instrument, pair: Guardians, unit: float, light: bool) -> void:
+func frame(rig: Instrument, unit: float, light: bool) -> void:
 	var motion := rig.motion
 	var t := motion.light_time
 	var wave := Vector4.ZERO
@@ -79,14 +78,10 @@ func frame(rig: Instrument, pair: Guardians, unit: float, light: bool) -> void:
 	if shock != wave:
 		shock = wave
 		rig.finish.set_shader_parameter("shock", shock)
-		pair.aura.set_shader_parameter("shock", shock)
-		pair.near_aura.set_shader_parameter("shock", shock)
 	visible = motion.force > 0.0 and t > START and t < FINISH
 	front.visible = visible
 	if not visible:
 		return
-	var sun := pair.pair[0]
-	var moon := pair.pair[1]
 	var a := (rig.clasp(-1.0) - 0.5 * size) / unit
 	var b := (rig.clasp(1.0) - 0.5 * size) / unit
 	tips = Vector4(a.x, a.y, b.x, b.y)
@@ -102,19 +97,23 @@ func frame(rig: Instrument, pair: Guardians, unit: float, light: bool) -> void:
 		shader.set_shader_parameter("bearing", bearing.angle())
 	corona.set_shader_parameter("polarity", motion.polarity)
 	collision.set_shader_parameter("polarity", motion.polarity)
-	var throats := Vector4(sun.lip.x, sun.lip.y, moon.lip.x, moon.lip.y)
-	var jet := Vector2(sun.flight.pounce, moon.flight.pounce)
 	spray.set_shader_parameter("polarity", motion.polarity)
-	spray.set_shader_parameter("throats", throats)
-	spray.set_shader_parameter("jet", jet)
-	collision.set_shader_parameter("jet", jet)
-	var magnification := size / pair.size * pair.gate.z
-	var sensor := Vector4(magnification.x, magnification.y, 0.5 - pair.gate.x * pair.gate.z, 0.5 - pair.gate.y * pair.gate.z)
-	collision.set_shader_parameter("sensor", sensor)
 	spray.set_shader_parameter("unit", unit)
 	spray.set_shader_parameter("tips", tips)
 	collision.set_shader_parameter("tips", tips)
-	collision.set_shader_parameter("sun", Vector4(sun.lip.x, sun.lip.y, sun.source.x, sun.source.y))
-	collision.set_shader_parameter("moon", Vector4(moon.lip.x, moon.lip.y, moon.source.x, moon.source.y))
-	collision.set_shader_parameter("current", Vector2(sun.crossing, moon.crossing))
+	collision.set_shader_parameter("stop", rig.machine.detent)
+	# Project the real moving centres. Neither the jets nor the weld
+	# need a parallel estimate of camera roll, zoom or parallax.
+	var machine := rig.machine
+	var stone := Vector3(machine.Parts.CAM, 0.0, 0.177)
+	var at := (machine.cams[0] * stone + machine.cams[1] * stone) * 0.5
+	var axis := (rig.project(at) - 0.5 * size) / unit - origin
+	var cues := Vector4(axis.x, axis.y, motion.shot_age - motion.SEAL, motion.shot_age - motion.WIND_UP)
+	for i in range(9):
+		var drive := (rig.project(machine.drive_points[i]) - 0.5 * size) / unit - origin
+		var bolt := (rig.project(machine.bolt_points[i]) - 0.5 * size) / unit - origin
+		joints[i] = Vector4(drive.x, drive.y, bolt.x, bolt.y)
+	for layer: ShaderMaterial in [collision, spray]:
+		layer.set_shader_parameter("engage", cues)
+		layer.set_shader_parameter("joints", joints)
 	pass

@@ -11,8 +11,8 @@ uniform vec2 core;
 uniform vec4 tips;
 uniform bool daylight;
 uniform float polarity;
-uniform vec4 throats;
-uniform vec2 jet;
+uniform vec4 joints[9];
+uniform vec4 engage;
 
 varying flat vec3 dye;
 varying flat float light;
@@ -53,7 +53,7 @@ void vertex() {
 		light *= 1.0 - smoothstep(-0.23, -0.039, time);
 	} else if (id < 1536.0) {
 		// The solder jets skim the tangent of the clasp in opposite directions.
-		float t = max(0.0, time + 0.018 - spin * spin * 0.179);
+		float t = max(0.0, time - 0.0004 - spin * spin * 0.179);
 		float drag = (1.0 - exp(-4.61 * t)) / 4.61;
 		float side = mod(id, 2.0) * 2.0 - 1.0;
 		angle = bearing + side * PI * 0.5 + 1.74 * (height - 0.5);
@@ -96,33 +96,27 @@ void vertex() {
 		light *= (0.56 + 0.44 * tilt * tilt) * smoothstep(1.61, 3.7, d);
 		cold = step(0.87, seed);
 		foil = 1.0;
-	} else if (id < 6912.0) {
+	} else if (id < 5888.0) {
 		// The cone grazes the virtual camera. Perspective accelerates
 		// each glint as it approaches, then throws it out of focus.
-		bool nose = id < 5632.0;
-		bool moon = id >= 5120.0;
-		float side = moon ? -1.0 : 1.0;
-		float lag = side * polarity < 0.0 ? 0.352 : 0.0;
-		float birth = nose ? -0.977 + lag + 0.219 * seed : 0.003 + 0.047 * seed * seed;
-		float duration = nose ? (0.233 + 0.161 * height) : (0.113 + 0.176 * height);
+		float birth = 0.003 + 0.047 * seed * seed;
+		float duration = 0.113 + 0.176 * height;
 		float t = clamp((time - birth) / duration, 0.0, 1.0);
 		float z = 1.0 / (1.09 - t);
 		float sparkle = hash21(vec2(id, 61.49));
-		float radius = (0.27 + 1.41 * spin) * z * (t + 0.039) * (nose ? 1.0 : 2.73);
-		angle = arc + (nose ? side : polarity) * (0.86 * t - 0.21 * t * t);
+		float radius = (0.27 + 1.41 * spin) * z * (t + 0.039) * 2.73;
+		angle = arc + polarity * (0.86 * t - 0.21 * t * t);
 		vec2 axis = radial(angle);
-		point = (nose ? (moon ? throats.zw : throats.xy) : core) + axis * radius;
+		point = core + axis * radius;
 		blur = smoothstep(2.68, 8.51, z);
 		float size = 0.015 + 0.052 * sparkle * sparkle;
 		width = size * (z * 0.83 + 0.32) * (1.0 + 1.9 * blur);
-		streak = width + radius * (nose ? 0.172 : 0.294) * (0.36 + height * 1.32);
-		angle += (nose ? side : polarity) * (0.14 - 0.12 * t);
-		float under = smoothstep(-0.71, -0.11, axis.y);
-		float power = nose ? (moon ? jet.y : jet.x) * (0.12 + 0.88 * under) : 0.92;
-		light = power * smoothstep(0.06, 0.35, t) * (1.0 - smoothstep(0.78, 1.0, t));
+		streak = width + radius * 0.294 * (0.36 + height * 1.32);
+		angle += polarity * (0.14 - 0.12 * t);
+		light = 0.92 * smoothstep(0.06, 0.35, t) * (1.0 - smoothstep(0.78, 1.0, t));
 		light *= (0.76 + 0.66 * sparkle) * (1.0 - blur * 0.52);
-		cold = nose ? float(moon) : step(0.23, sin(arc * 3.0 + polarity * seed));
-	} else {
+		cold = step(0.23, sin(arc * 3.0 + polarity * seed));
+	} else if (id < 6272.0) {
 		// Metal filings spiral into the closing ring. The same pieces
 		// hang at the clasp and tumble towards the eye after ignition.
 		float shard = hash21(vec2(id, 1.97));
@@ -146,8 +140,31 @@ void vertex() {
 		light = smoothstep(birth, birth + 0.136, time) * (1.0 - smoothstep(0.58, 1.01, run));
 		light *= (0.42 + 0.39 * abs(tilt) + 0.68 * flare) * (1.0 - 0.65 * blur);
 		light *= smoothstep(2.21, 4.72, r) * (0.47 + 0.53 * smoothstep(0.22, 0.67, abs(sin(axis))));
+		float macro = smoothstep(-0.209, -0.121, time) * (1.0 - smoothstep(0.122, 0.463, engage.z));
+		light *= 1.0 - macro;
 		cold = step(0.17, polarity * sin(axis - 0.28) + 0.47 * (spin - 0.5));
 		foil = 2.0;
+	} else {
+		// One set of shavings on the locking dogs, another on the nine
+		// pressure ports. Retain the projected origin during the dolly.
+		float j = id - 6272.0;
+		int column = int(floor(j / 96.0));
+		vec4 pair = joints[column];
+		bool bolt = mod(j, 96.0) < 32.0;
+		vec2 src = bolt ? pair.zw : pair.xy;
+		float birth = bolt ? -0.023 + spin * 0.037 : 0.003 + spin * 0.009;
+		float dt = (bolt ? engage.w : time) - birth;
+		float t = clamp(dt / (bolt ? 0.198 : 0.104), 0.0, 1.0);
+		vec2 axis = src / max(0.001, length(src));
+		float azimuth = atan(axis.y, axis.x + 0.00001);
+		float fan = bolt ? (seed - 0.5) * 3.4 : (seed - 0.5) * 0.51;
+		angle = azimuth + fan + polarity * t * 0.093;
+		float range_m = (0.18 + height * height) * (bolt ? 0.85 : 8.6);
+		point += src + radial(angle) * t * range_m * (1.4 - 0.38 * t);
+		width = (0.009 + pow(spin, 3.0) * 0.037) * (bolt ? 0.86 : 1.91);
+		streak = width * 1.2 + range_m * (0.12 + 0.16 * height) * (1.0 - t);
+		light = smoothstep(0.0, 0.099, t) * (1.0 - smoothstep(0.3, 1.0, t));
+		cold = step(0.0, -polarity * axis.x + 0.312 * (spin - 0.5));
 	}
 	vec3 gold = mix(vec3(1.0, 0.372, 0.03), vec3(1.0, 0.959, 0.534), height);
 	vec3 jade = mix(vec3(0.017, 0.684, 0.774), vec3(0.495, 1.0, 0.937), spin);

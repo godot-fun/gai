@@ -4,126 +4,16 @@ render_mode unshaded;
 #include "res://agent/views/visuals/abacus/Solar.gdshaderinc"
 #include "res://agent/views/visuals/abacus/Shockwave.gdshaderinc"
 
-uniform vec4 sun;
-uniform vec4 moon;
 uniform vec4 tips;
-uniform vec2 current;
-uniform vec2 jet;
-uniform vec4 sensor;
-uniform sampler2D silhouettes : filter_linear, repeat_disable;
-
-// A stream starts inside the jaw. Past the pearl's resting place it
-// curls into the same quadratic spiral as the moving armillary sphere.
-vec3 torrent(vec2 p, vec4 jaw, float progress, float sign_side, float pixel) {
-	float lag = sign_side * polarity > 0.0 ? 0.0 : 0.167;
-	float charge = smoothstep(-0.935 + lag, -0.608 + lag, time);
-	charge *= 1.0 - smoothstep(0.024, 0.262, time);
-	if (charge < 0.001) { return vec3(0.0); }
-	vec2 root = jaw.xy - core;
-	vec2 start = jaw.zw - core;
-	float span = max(0.31, length(start));
-	float r = length(p);
-	float u = clamp(1.0 - r / span, 0.0, 1.0);
-	float twist = polarity * 2.48 * u * u;
-	vec2 axis = rot(twist) * start / span;
-	float x = dot(p, axis);
-	float d = dot(p, vec2(-axis.y, axis.x)) * inversesqrt(1.0 + 24.6 * u * u * (1.0 - u) * (1.0 - u));
-	float allow = smoothstep(-0.05, 0.26, x);
-	float from_lip = clamp(dot(p - root, start - root) / max(0.001, dot(start - root, start - root)), 0.0, 1.0);
-	float throat = length(p - mix(root, start, from_lip));
-	float width = 0.276 + 0.14 * sin(u * PI) + 0.055 * cos(33.12 * time + 16.0 * u);
-	// The current keeps its spin while falling into the core. Cut it
-	// from the throat forward as a separate return arc carries the pearl.
-	float head = time > 0.0 ? 1.0 : progress;
-	float front = smoothstep(-0.13, 0.061, head - u);
-	// The throat can face out of the dial during a lunge. Clip the
-	// spiral at its actual radius to avoid extending a second jet past
-	// the pearl. Its tangent is independent of the direction of the lip.
-	float sleeve = smoothstep(-0.11, 0.13, span - r);
-	allow *= front * sleeve * smoothstep(0.0, 0.093, head);
-	float edge = min(throat, abs(d) + (1.0 - allow) * 1.53);
-	if (edge > 1.47) { return vec3(0.0); }
-	float s = u * span * 1.35;
-	// A rolling flame inside the jaw feeds the spiral. Bend its spine
-	// back to the real lip and the pearl at either end of the segment.
-	vec2 tube = start - root;
-	float run = max(0.01, length(tube));
-	float section = dot(p - root, vec2(-tube.y, tube.x)) / run;
-	float arc = 4.0 * from_lip * (1.0 - from_lip);
-	float stream = from_lip * run;
-	float hot = smoke(vec2(stream * 4.8 - time * 23.3, section * 6.7 + sign_side * 9.29));
-	float offset = (hot - 0.5) * (0.21 + 0.37 * arc);
-	float delta = section + arc * offset;
-	float lash = sin(12.0 * stream + 2.3 * hot - 39.0 * time);
-	float strand = abs(delta - 0.119 * arc * lash);
-	float plume = exp(-abs(delta) * 6.1) * (0.23 + 1.06 * hot);
-	plume += exp(-strand * 27.0) * (0.24 + 1.36 * hot * hot);
-	plume *= arc * smoothstep(-0.573, -0.226, time);
-	float retreat = smoothstep(0.024, 0.202, time);
-	charge *= 1.0 - smoothstep(1.74 - 1.66 * retreat, 2.01 - 1.70 * retreat, r / span);
-	float advance = s * 3.87 - 22.4 * time;
-	vec2 uv = vec2(advance, d * 6.24 + 0.43 * sin(s * 4.34)) + sign_side * 8.31;
-	float warp = smoke(uv * 0.89) - 0.5;
-	float licks = smoke(uv * vec2(1.66, 2.04) + 3.29 * warp);
-	float fire = exp(-abs(d + warp * 0.26) / width * 1.67);
-	fire *= smoothstep(0.07, 0.66, licks + 0.44 * warp) * allow;
-	float blaze = exp(-throat * (8.6 - 3.4 * from_lip)) * (1.02 + licks + 0.28 * sin(14.0 * from_lip - 51.0 * time));
-	blaze += exp(-length(p - root) * 6.4) * (0.53 + 0.47 * warp);
-	float envelope = (1.0 - smoothstep(0.0, width * (2.41 + warp), edge)) * max(allow, exp(-throat * 4.3));
-	float strands = 0.0;
-	float ribbon = 0.0;
-	for (int i = 0; i < 6; i++) {
-		float k = float(i) * 1.0471976;
-		float a = 5.7 * s - 15.0 * time + k + 0.64 * cos(k * 3.21 + 1.8 * s);
-		float reach = (0.24 + 0.71 * sin((u * 0.83 + 0.09) * PI)) * from_lip;
-		float z = abs(d - width * reach * sin(a) - 0.166 * warp);
-		float flare = 0.14 + 0.86 * pow(0.5 + 0.5 * cos(a - 1.67 * s), 3.0);
-		strands += flare * line(z, 0.004 + 0.014 * flare, pixel);
-		ribbon += flare * exp(-27.0 * z);
-	}
-	vec3 ember = sign_side > 0.0 ? FIRE : ICE;
-	vec3 jewel = sign_side > 0.0 ? SUN : MOON;
-	vec3 white = sign_side > 0.0 ? WHITE : vec3(0.83, 1.0, 1.0);
-	float heat = 0.28 * envelope * (0.46 + licks) + fire * 1.28 + 0.64 * blaze + 0.91 * plume;
-	float wire = (0.57 * strands + 0.34 * ribbon) * allow + 0.54 * plume;
-	float core_light = 0.62 * max(0.0, blaze - 0.41) + max(0.0, fire - 0.18) * 2.72 + 1.41 * max(0.0, plume - 0.35);
-	return charge * (ember * heat + jewel * (wire + heat * heat * 0.53) + white * (core_light + strands * allow * 0.39));
-}
-
-// A rolling rim of condensation leaves each mouth as the jaws open.
-// Its crest reaches the viewer before the two streams turn inwards.
-vec3 plume(vec2 p, vec2 mouth, float energy, float side, float pixel) {
-	if (energy < 0.002) { return vec3(0.0); }
-	float dt = time + 0.951 - (side * polarity < 0.0 ? 0.352 : 0.0);
-	vec2 q = p + core - mouth;
-	float r = length(q);
-	if (dt <= 0.0 || dt > 0.51 || r > 4.4) { return vec3(0.0); }
-	float turn = atan(q.y, q.x + 0.0001);
-	vec2 norm = q / max(r, 0.0001);
-	float t = clamp(dt / 0.36, 0.0, 1.0);
-	float swell = (0.093 + 0.49 * t) / max(0.09, 1.10 - t);
-	float rim = r - swell;
-	float weight = smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.39, 1.0, t));
-	float wind = smoke(norm * 3.6 + vec2(rim * 3.7, -8.1 * dt));
-	float wave = rim + (wind - 0.53) * (0.08 + 0.36 * t);
-	float fall = 0.063 + 0.94 * smoothstep(-0.62, -0.07, norm.y);
-	float foam = weight * fall * (0.28 + 0.79 * wind);
-	float shine = smoothstep(0.0, 0.114, dt) * (1.0 - smoothstep(0.202, 0.459, dt));
-	float glint = exp(-8.7 * r) + 0.59 * exp(-3.8 * abs(q.x) - 51.0 * abs(q.y));
-	float stream = length(q * vec2(1.0, 0.87)) + wind * 0.088;
-	float flame = 0.5 + 0.5 * sin(9.0 * turn - side * (48.0 * dt + 4.6 * r) + 7.0 * wind);
-	float sheath = exp(-5.7 * abs(stream - 0.13)) * (0.26 + flame) * fall;
-	vec3 aura = (side > 0.0 ? FIRE : ICE) * (0.61 * exp(-abs(wave) * 5.11) + 1.29 * exp(-21.0 * abs(wave)));
-	aura += WHITE * (0.57 * line(wave, 0.008, pixel) + 0.27 * line(wave - 0.092, 0.003, pixel));
-	vec3 ember = (side > 0.0 ? SUN : MOON) * sheath * 1.14 + glint * WHITE * 4.36;
-	return energy * (foam * aura + shine * ember);
-}
+uniform float stop;
+uniform vec4 engage;
+uniform vec4 joints[9];
 
 // The two halves of the crown draw a live arc across the last gap.
 // Use distance in the rail's instantaneous basis, even through a roll.
 vec3 clasp(vec2 p, float pixel) {
-	float alpha = smoothstep(-1.15, -0.566, time) * (1.0 - smoothstep(0.056, 0.42, time));
-	if (alpha <= 0.0) { return vec3(0.0); }
+	float alpha = smoothstep(-1.15, -0.566, time) * (1.0 - smoothstep(-0.268, -0.101, time));
+	if (alpha <= 0.0 && stop <= 0.0) { return vec3(0.0); }
 	vec2 a = tips.xy - core;
 	vec2 b = tips.zw - core;
 	vec2 v = b - a;
@@ -134,7 +24,7 @@ vec3 clasp(vec2 p, float pixel) {
 	vec3 light = SUN * exp(-6.1 * d1) + MOON * exp(-6.1 * d2);
 	light += 2.83 * WHITE * exp(-16.5 * d);
 	light += 0.37 * (d1 < d2 ? FIRE : ICE) * exp(-2.14 * d);
-	float gap = smoothstep(-0.536, -0.221, time) * smoothstep(0.01, 0.39, span);
+	float gap = smoothstep(-0.536, -0.332, time) * smoothstep(0.01, 0.39, span);
 	if (gap > 0.0) {
 		vec2 q = p - a;
 		float u = dot(q, v) / (span * span);
@@ -151,11 +41,11 @@ vec3 clasp(vec2 p, float pixel) {
 		}
 	}
 	vec2 q = p - 0.5 * (a + b);
-	float weld = smoothstep(-0.035, 0.003, time) * exp(-max(0.0, time - 0.047) * 9.4);
+	float weld = smoothstep(0.89, 1.0, stop) * exp(-max(0.0, time - 0.047) * 9.4);
 	vec2 ray = rot(-bearing) * q;
 	float forge = exp(-1.63 * length(q)) + 8.27 * exp(-6.9 * length(q));
 	forge += 4.36 * exp(-abs(ray.x) * 1.27 - abs(ray.y) * 35.0);
-	return light * alpha + weld * forge * vec3(1.0, 0.75, 0.31);
+	return light * (alpha * 0.61) + weld * 0.213 * forge * vec3(1.0, 0.75, 0.31);
 }
 
 // The seam and the axle share a clock. A pinprick precedes the long
@@ -167,7 +57,7 @@ vec3 impact(vec2 q, float pixel) {
 	float angle = atan(q.y, q.x + 0.00001);
 	float t = max(0.0, time);
 	float ignition = smoothstep(0.004, 0.019, time) * exp(-max(0.0, time - 0.038) * 10.1);
-	float crush = smoothstep(-0.51, -0.027, time) * (1.0 - smoothstep(0.0, 0.192, t));
+	float crush = smoothstep(-0.066, 0.006, engage.w) * (1.0 - smoothstep(0.0, 0.192, t));
 	float star = 0.51 * crush * exp(-3.8 * r) + 0.82 * crush * exp(-8.2 * r);
 	float halo = exp(-1.2 * r) + 1.67 * exp(-4.54 * r);
 	float core_flash = ignition * (3.24 * halo + 1.86 * exp(-r * r * 1.54));
@@ -201,15 +91,14 @@ vec3 impact(vec2 q, float pixel) {
 	return rgb;
 }
 
-// The two currents enter opposite limbs of an eclipse. As the last
-// gap vanishes the silhouette implodes to a single point of light.
+// The solar disc collapses into the hub as the last gap closes.
 vec4 occult(vec2 p, float pixel, vec4 glow) {
 	float r = length(p);
-	float link = smoothstep(-0.112, -0.048, time) * (1.0 - smoothstep(0.006, 0.016, time));
+	float link = smoothstep(-0.065, 0.016, engage.w) * (1.0 - smoothstep(0.006, 0.016, time));
 	if (link < 0.0001 || r > 2.51) { return glow; }
-	float collapse = 0.41 * smoothstep(-0.031, -0.001, time);
+	float collapse = 0.41 * smoothstep(-0.021, 0.124, engage.w);
 	collapse += 0.59 * smoothstep(0.0024, 0.014, time);
-	float radius = (0.26 + 0.683 * smoothstep(-0.116, -0.032, time)) * (1.0 - collapse);
+	float radius = 0.453 * (1.0 - collapse);
 	float d = r - radius;
 	float a = atan(p.y, p.x + 0.0001);
 	vec2 dir = p / max(r, 0.001);
@@ -252,26 +141,65 @@ vec4 occult(vec2 p, float pixel, vec4 glow) {
 	return vec4(mix(rgb, edge.rgb, skin) / max(0.0001, alpha), alpha);
 }
 
+// The cam gives one short glint. Follow its central rail into the iris,
+// then pick out each actual bolt as it bottoms out on the toothed ring.
+vec3 relay(vec2 p, float pixel) {
+	if (engage.z < -0.08 || engage.w > 0.38) { return vec3(0.0); }
+	vec3 jade = vec3(0.131, 0.997, 0.883);
+	vec3 light = vec3(0.0);
+	if (engage.z < 0.41) {
+		vec2 v = engage.xy;
+		vec2 along = v / max(length(v), 0.001);
+		vec2 q = p - v;
+		float r = length(q);
+		float dt = engage.z;
+		float a = dot(q, along);
+		float b = dot(q, vec2(-along.y, along.x));
+		float click = smoothstep(-0.038, 0.0, dt) * exp(-max(0.0, dt) * 22.5);
+		float glint = 3.8 * exp(-47.0 * r) + 0.91 * exp(-10.0 * r);
+		glint += 1.26 * exp(-5.7 * abs(b) - 116.0 * abs(a));
+		glint += 0.79 * exp(-71.0 * abs(b) - 9.3 * abs(a));
+		light = click * (jade * glint + WHITE * 3.1 * exp(-94.0 * r));
+		float sweep = clamp((dt - 0.042) / 0.31, 0.0, 1.0);
+		float flame = sweep * length(v) + a;
+		float width = 0.012 + 0.057 * sweep;
+		float trail = exp(-7.1 * max(0.0, flame) - 57.0 * max(0.0, -flame));
+		float fade = smoothstep(0.0, 0.107, sweep) * (1.0 - smoothstep(0.76, 1.0, sweep));
+		float tracer = line(b, width, pixel) + 0.59 * exp(-12.0 * abs(b));
+		light += fade * trail * (1.8 * jade * tracer + WHITE * exp(-32.0 * abs(b)));
+	}
+	if (engage.w < -0.243) { return light; }
+	float dt = engage.w;
+	float r = length(p);
+	float click = smoothstep(-0.062, -0.003, dt) * exp(-max(0.0, dt) * 18.1);
+	float surge = clamp((dt + 0.189) / 0.219, 0.0, 1.0);
+	float fall = 1.0 - smoothstep(0.057, 0.245, dt);
+	for (int i = 0; i < 9; i++) {
+		vec4 anchor = joints[i];
+		float axis = length(anchor.xy);
+		vec2 normal = anchor.xy / max(0.001, axis);
+		vec2 q = p - anchor.xy;
+		float a = dot(q, normal);
+		float b = dot(q, vec2(-normal.y, normal.x));
+		float d = length(q);
+		vec3 hue = mix(ICE, SUN, smoothstep(-0.47, 0.47, polarity * normal.x));
+		float mark = 1.51 * exp(-12.0 * d) + 1.83 * exp(-3.8 * abs(a) - 68.0 * abs(b));
+		float hit = length(p - anchor.zw);
+		light += click * hue * (mark + 1.19 * exp(-10.1 * hit));
+		float phase = axis * (0.21 + 0.793 * surge);
+		float run = r - phase;
+		float shine = exp(-abs(b) * 17.0) + line(b, 0.011, pixel);
+		float flash = exp(-6.7 * abs(run)) * smoothstep(-0.78 * phase, -0.16 * phase, dot(p, normal));
+		light += fall * smoothstep(0.0, 0.146, surge) * (hue + 0.184 * WHITE) * flash * shine;
+	}
+	return light;
+}
+
 void fragment() {
 	vec2 p = (UV - 0.5) * field - core;
 	float pixel = max(fwidth(p.x), fwidth(p.y));
-	vec3 hot = torrent(p, sun, current.x, 1.0, pixel) + torrent(p, moon, current.y, -1.0, pixel);
-	hot += plume(p, sun.xy, jet.x, 1.0, pixel) + plume(p, moon.xy, jet.y, -1.0, pixel);
-	// The clasp travels behind the skull. Only the jets and shock
-	// can light the foreground when the metal crosses a dragon's face.
-	float cover = 0.0;
-	float fingers = 0.0;
-	if (time < 0.42) {
-		vec2 at = (UV - 0.5) * sensor.xy + sensor.zw;
-		vec4 matte = textureLod(silhouettes, at, 0.0);
-		cover = matte.b;
-		fingers = matte.g;
-	}
-	hot += (1.0 - 0.992 * cover) * clasp(p, pixel) + impact(p, pixel);
+	vec3 hot = clasp(p, pixel) + impact(p, pixel) + relay(p, pixel);
 	vec4 light = occult(p, pixel, emission(hot));
-	// The near talons reach beyond the plume. Retain a thin luminous
-	// outline at the silhouette without bleaching the enamel under it.
-	light.a *= 1.0 - 0.924 * smoothstep(0.13, 1.0, fingers);
 	if (daylight) { light.rgb *= mix(vec3(0.91, 0.73, 0.56), vec3(1.0), light.a); }
 	COLOR = vec4(light.rgb, COLOR.a * light.a);
 }

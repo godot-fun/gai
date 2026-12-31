@@ -23,7 +23,7 @@ float noise_at(vec2 q) {
 }
 
 // Advection in the plane of the dial. The last two octaves break the
-// smooth silhouettes of the jets into fine, wind-torn edges.
+// smooth rim of the eclipse into fine, wind-torn edges.
 float smoke(vec2 q) {
 	float v = 0.516 * noise_at(q);
 	q = OCTAVE * q;
