@@ -567,12 +567,13 @@ func update_currents(ending: float) -> void:
 func _draw() -> void:
 	if instrument == null or rods.is_empty():
 		return
-	draw_marks()
 	if instrument.assembly > 0.98:
 		draw_reflections()
 		draw_preview_label()
 		draw_pulses()
 	draw_constellation()
+	# Even at the peak of a carry the inlaid number must stay legible.
+	draw_marks()
 	pass
 
 
@@ -581,6 +582,7 @@ func draw_marks() -> void:
 	draw_set_transform(center_seal, swing, Vector2.ONE * instrument.scale_unit / 128.0)
 	draw_centered_text(Vector2(0, 13), "算", Fonts.semibold(), 38, Color(Color("ffe2a2"), charm.modulate.a))
 	var count := str(value)
+	var font := Fonts.medium()
 	for index in range(RODS):
 		var center := instrument.project(Vector3(4 - index, Carving.BEAM, 0.25))
 		var right := instrument.project(Vector3(5 - index, Carving.BEAM, 0.25))
@@ -589,7 +591,10 @@ func draw_marks() -> void:
 		var ink := Color("ffdf98") if index < count.length() else Color("947147")
 		ink.a = smoothstep(0.60, 0.81, instrument.assembly - absf(index - 4.0) * 0.04)
 		var digit := count.substr(count.length() - index - 1, 1) if index < count.length() else "·"
-		draw_centered_text(Vector2(0, 13), digit, Fonts.medium(), 34, ink)
+		var origin := Vector2(-32, 13)
+		if index < count.length():
+			draw_string_outline(font, origin, digit, HORIZONTAL_ALIGNMENT_CENTER, 64.0, 34, 6, Color(0.014, 0.034, 0.051, ink.a * 0.91))
+		draw_string(font, origin, digit, HORIZONTAL_ALIGNMENT_CENTER, 64.0, 34, ink)
 	draw_set_transform(Vector2.ZERO)
 	pass
 

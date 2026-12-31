@@ -100,10 +100,12 @@ vec3 corona(vec2 p, float pixel) {
 	float power = chime.y * smoothstep(0.0, 0.20, age) * (1.0 - smoothstep(0.36, 1.0, age));
 	float front = 3.42 + (1.0 - (1.0 - age) * (1.0 - age)) * 3.81;
 	float phase_angle = angle + 0.069 * age;
-	float ray = hash21(vec2(floor(phase_angle * 512.0 / TAU), 31.77));
+	float spoke = phase_angle * 512.0 / TAU;
+	float ray = mix(hash21(vec2(mod(floor(spoke), 512.0), 31.77)),
+			hash21(vec2(mod(floor(spoke) + 1.0, 512.0), 31.77)), smoothstep(0.0, 1.0, fract(spoke)));
 	float trail = exp(-abs(radius - front - 0.12 * sin(12.0 * angle)) * 2.62);
 	float sun = exp(-abs(radius - 4.77) * 1.55) * smoothstep(2.1, 3.72, radius);
-	float fan = (0.053 + 0.54 * pow(ray, 7.0)) * (0.38 * sun + trail);
+	float fan = (0.043 + 0.59 * pow(ray, 6.0)) * (0.38 * sun + trail);
 	float d = radius - front;
 	float crest = d + 0.098 * cos(phase_angle * 24.0);
 	float hoop = line(d, 0.013, pixel) + line(crest, 0.006, pixel);

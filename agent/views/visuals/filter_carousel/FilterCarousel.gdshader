@@ -76,7 +76,7 @@ void fragment() {
 	vec2 uv = SCREEN_UV;
 	vec2 screen_size = vec2(textureSize(ui, 0));
 	vec2 pixel = uv * screen_size;
-	vec4 backdrop = (protect_text && mode < 88) ? protected_ui(uv) : vec4(texture(ui, uv).rgb, 0.0);
+	vec4 backdrop = protect_text ? protected_ui(uv) : vec4(texture(ui, uv).rgb, 0.0);
 	vec3 source = backdrop.rgb;
 	vec3 filtered;
 	if (mode >= 88) {
@@ -100,14 +100,22 @@ void fragment() {
 	if (protect_text) {
 		float contrast_to_paper = visual_peak(abs(source - paper.rgb));
 		float ink = smoothstep(0.13, 0.49, contrast_to_paper);
+		// Let the surface pattern continue through empty panels, but soften it
+		// directly behind antialiased strokes, regardless of the chosen medium.
+		float stroke = visual_peak(abs(textureLod(ui, uv, 1.65).rgb - source));
+		amount *= 1.0 - 0.48 * smoothstep(0.035, 0.19, stroke);
 		if (mode >= 88) {
-			amount *= 1.0 - 0.94 * ink;
+			amount *= (1.0 - 0.96 * ink) * (1.0 - 0.18 * backdrop.a);
 		} else {
 			float lightness = luminance(filtered);
 			if (luminance(paper.rgb) < 0.5) {
 				filtered /= 1.0 + 0.85 * max(0.0, lightness);
 			} else {
-				filtered = 1.0 - (1.0 - filtered) / (1.0 + 0.85 * max(0.0, 1.0 - lightness));
+				// Treat a luminous mark on black as an absorbing dye on white.
+				// Preserve the hue while mapping its energy to paper coverage.
+				float peak = max(0.0, visual_peak(filtered));
+				vec3 absorption = 0.76 * peak - 0.48 * (filtered - lightness);
+				filtered = 1.0 - absorption / (1.0 + 0.53 * peak);
 			}
 			amount *= (1.0 - ink) * (1.0 - 0.28 * backdrop.a);
 		}

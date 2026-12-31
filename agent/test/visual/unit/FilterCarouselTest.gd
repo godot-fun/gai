@@ -11,11 +11,22 @@ static func visual_type_test() -> void:
 static func preset_catalog_test() -> void:
 	assert(FilterCarousel.PRESETS.size() >= 180)
 	var names: Dictionary[String, bool] = {}
+	var treatments: Dictionary[Vector2i, bool] = {}
+	var families: Dictionary[int, int] = {}
+	for family: Array in FilterCarousel.FAMILIES:
+		for mode: int in family:
+			assert(not families.has(mode))
+			families[mode] = 0
 	for preset: Dictionary in FilterCarousel.PRESETS:
 		var name := str(preset["name"])
 		assert(not names.has(name))
-		assert(int(preset["mode"]) > 0)
+		var mode := int(preset["mode"])
+		var key := Vector2i(mode, int(preset.get("treatment", 0)))
+		assert(families.has(mode) and not treatments.has(key))
+		treatments[key] = true
+		families[mode] += 1
 		names[name] = true
+	assert(not families.values().has(0))
 	pass
 
 
@@ -26,6 +37,8 @@ static func shader_and_presets_load_test() -> void:
 	for index in range(FilterCarousel.PRESETS.size()):
 		effect.apply_preset(index)
 		assert(not effect.current_preset_name.is_empty())
+		var expected := int(FilterCarousel.PRESETS[index].get("treatment", 0))
+		assert(int(effect.filter_material.get_shader_parameter("treatment")) == expected)
 	effect.free()
 	pass
 
@@ -64,19 +77,78 @@ func screen_filter_follows_parent_fade_test() -> void:
 
 static func deck_covers_catalog_and_rotates_opening_styles_test() -> void:
 	var effect := FilterCarousel.new()
+	var mode_count := 0
+	for family: Array in FilterCarousel.FAMILIES:
+		mode_count += family.size()
 	for cycle in range(12):
 		effect.rebuild_preset_order()
 		var order := effect.preset_order.duplicate()
-		var styles: Dictionary[int, bool] = {}
-		for slot in range(6):
+		var seen: Dictionary[int, bool] = {}
+		var families := FilterCarousel.FAMILIES.duplicate()
+		for slot in range(mode_count):
 			var mode := int(FilterCarousel.PRESETS[order[slot]]["mode"])
-			assert(mode >= FilterCarousel.FIRST_PRINT_MODE and not styles.has(mode))
-			styles[mode] = true
+			assert(not seen.has(mode))
+			seen[mode] = true
+			if slot < FilterCarousel.FAMILIES.size():
+				for family: Array in families:
+					if family.has(mode):
+						families.erase(family)
+						break
+		assert(families.is_empty())
 		order.sort()
 		assert(order.size() == FilterCarousel.PRESETS.size())
 		for i in range(order.size()):
 			assert(order[i] == i)
 	effect.free()
+	pass
+
+
+## With one neutral palette, two treatments of a mode must still make
+## different marks. Local luminance differences ignore a uniform brightness shift.
+func treatments_survive_a_shared_palette_test() -> void:
+	if OSUtils.is_headless():
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var view := SubViewport.new()
+	view.size = Vector2i(240, 144)
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	tree.root.add_child.call_deferred(view)
+	await view.ready
+	var paper := Colors.DARK_BACKGROUND
+	for i in range(4):
+		var panel := ColorRect.new()
+		panel.color = paper.lerp(Color.WHITE, [0.0, 0.07, 0.18, 1.0][i])
+		panel.position = Vector2(21 * i, 15 * i)
+		panel.size = Vector2(240 - 46 * i, 144 - 46 * i)
+		view.add_child(panel)
+	var effect := FilterCarousel.new()
+	view.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	effect.filter_material.set_shader_parameter("paper", paper)
+	var patterns: Dictionary[int, Array] = {}
+	for preset: Dictionary in FilterCarousel.PRESETS:
+		var neutral := preset.duplicate()
+		# Midtones leave room for both light-emitting and ink-absorbing processes.
+		neutral.merge({"ink": Color("303030"), "paper": Color("d0d0d0"), "tint": Color("999999"), "grain": 0.0, "vignette": 0.0}, true)
+		effect.configure_preset(effect.filter_material, neutral)
+		await RenderingServer.frame_post_draw
+		var frame := view.get_texture().get_image()
+		var pattern := PackedFloat32Array()
+		for y in range(4, 137, 7):
+			for x in range(3, 229, 7):
+				pattern.append(frame.get_pixel(x, y).get_luminance() - frame.get_pixel(x + 9, y + 5).get_luminance())
+		var mode := int(preset["mode"])
+		if not patterns.has(mode):
+			patterns[mode] = []
+		for other: PackedFloat32Array in patterns[mode]:
+			var difference := 0.0
+			for i in range(pattern.size()):
+				difference += absf(other[i] - pattern[i])
+			assert(difference / pattern.size() > 1.0 / 255.0, str(preset["name"]))
+		patterns[mode].append(pattern)
+	view.free()
 	pass
 
 

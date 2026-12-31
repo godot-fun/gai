@@ -1,7 +1,7 @@
 extends RefCounted
 
-## One shader mode can produce several looks through palette and tuning parameters. Keeping the
-## presets as data makes new variations cheap and keeps lifecycle behavior out of shader code.
+## Each preset selects a distinct spatial treatment. Keep variants of a mode
+## recognizable even under the same neutral palette, without grain or vignette.
 ##
 ## Preset keys:
 ## - name: Debug/editor-facing unique name. It is intentionally not localized.

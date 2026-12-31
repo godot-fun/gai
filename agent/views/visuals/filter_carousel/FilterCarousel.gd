@@ -7,8 +7,17 @@ const SHADER_PATH := "res://agent/views/visuals/filter_carousel/FilterCarousel.g
 const TRANSITION_SECONDS := 0.64
 const HOLD_SECONDS := 0.72
 const FAULT_SECONDS := 0.58
-const FIRST_PRINT_MODE := 88
 const PLAYBACK_STRENGTH := 0.86
+
+## Rotate media before repeating an algorithm in a different treatment.
+const FAMILIES := [
+	[1, 4, 5, 10, 11, 18, 19, 21, 22, 37, 51, 57, 70, 71, 75, 88], # Photography
+	[2, 3, 6, 14, 15, 20, 23, 31, 32, 47, 48, 53, 54, 55, 56, 67, 89, 92], # Print
+	[7, 8, 9, 16, 17, 36, 43, 44, 45, 46, 52, 64, 68, 69, 90], # Displays
+	[12, 24, 25, 33, 34, 35, 40, 49, 50, 58, 59, 60, 72, 84, 85, 91], # Optics
+	[13, 30, 38, 41, 42, 62, 63, 65, 66, 73, 74, 81, 82], # Signal processing
+	[26, 27, 28, 29, 39, 61, 76, 77, 78, 79, 80, 83, 86, 87, 93], # Geometry and materials
+]
 
 const PRESETS: Array[Dictionary] = preload("Presets.gd").PRESETS
 
@@ -155,34 +164,37 @@ func _process(delta: float) -> void:
 	pass
 
 
-## Distribute full-screen looks throughout a shuffled deck, with different styles at the opening.
+## Draw one treatment from every mode per round. Interleave shuffled families
+## within each round so short sessions also see a range of different processes.
 func rebuild_preset_order() -> void:
 	preset_order.clear()
-	var styles: Dictionary[int, Array] = {}
+	var remaining: Dictionary[int, Array] = {}
 	for index in range(PRESETS.size()):
 		var mode := int(PRESETS[index]["mode"])
-		if mode < FIRST_PRINT_MODE:
-			preset_order.append(index)
-		else:
-			if not styles.has(mode):
-				styles[mode] = []
-			styles[mode].append(index)
-	preset_order.shuffle()
-	var modes := styles.keys()
-	modes.shuffle()
-	for variants: Array in styles.values():
+		if not remaining.has(mode):
+			remaining[mode] = []
+		remaining[mode].append(index)
+	for variants: Array in remaining.values():
 		variants.shuffle()
-	# Show one of each print first. Interleave the other colorways with the catalog.
-	var opening := modes.size()
-	var count := PRESETS.size() - preset_order.size()
-	var i := 0
-	while not modes.is_empty():
-		for mode: int in modes.duplicate():
-			var slot := i if i < opening else roundi(remap(i, opening, count, opening + 3, PRESETS.size()))
-			preset_order.insert(slot, styles[mode].pop_back())
-			if styles[mode].is_empty():
-				modes.erase(mode)
-			i += 1
+	while not remaining.is_empty():
+		var groups: Array[Array] = []
+		for family: Array in FAMILIES:
+			var group := family.filter(func(mode: int) -> bool: return remaining.has(mode))
+			if not group.is_empty():
+				group.shuffle()
+				groups.append(group)
+		if groups.is_empty():
+			# Preserve new presets even when the family map has not caught up.
+			groups.append(remaining.keys())
+		groups.shuffle()
+		while not groups.is_empty():
+			for group: Array in groups.duplicate():
+				var mode := int(group.pop_back())
+				preset_order.append(remaining[mode].pop_back())
+				if remaining[mode].is_empty():
+					remaining.erase(mode)
+				if group.is_empty():
+					groups.erase(group)
 	preset_cursor = -1
 	pass
 
