@@ -292,7 +292,7 @@ func extract_finish_error(finish_reason: String) -> String:
 func extract_stream_usage(chunks: Array[OpenAiStreamChunk]) -> OpenAiUsage:
 	var usage := OpenAiUsage.new()
 	for chunk: OpenAiStreamChunk in chunks:
-		if chunk.usage.has_data():
+		if chunk.usage != null and chunk.usage.has_data():
 			usage = chunk.usage
 	# Normalize OpenAI-compatible cache reads to the same counts as DeepSeek.
 	if usage.prompt_cache_hit_tokens < 0 and usage.prompt_tokens_details.has("cached_tokens"):

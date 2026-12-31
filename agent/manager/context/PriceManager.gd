@@ -29,7 +29,7 @@ static func on_chat_entry_add(session_id: int, entry: ChatEntry) -> void:
 
 ## Adds each main-agent request to the current round and the session total.
 static func on_message_complete(session_id: int, usage: OpenAiUsage) -> void:
-	if not usage.has_data():
+	if usage == null or not usage.has_data():
 		return
 	var session := AgentSessionStore.load_session(session_id)
 	if session == null:

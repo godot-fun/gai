@@ -1,6 +1,19 @@
 var client := OpenAiClient.new("test-key", "https://api.example.com/v1/chat/completions", "test-model")
 
 
+func null_stream_usage_test() -> void:
+	var empty := 'data: {"choices":[{"delta":{"content":"ok"}}],"usage":null}'
+	var completion := client.parse_stream_completion(empty)
+	assert(completion.content == "ok")
+	assert(completion.usage != null and not completion.usage.has_data())
+	var body := empty + '\n\ndata: {"usage":{"prompt_tokens":100,"prompt_tokens_details":{"cached_tokens":40}}}\n\ndata: {"usage":null}'
+	var usage := client.parse_stream_completion(body).usage
+	assert(usage.prompt_tokens == 100)
+	assert(usage.prompt_cache_hit_tokens == 40)
+	assert(usage.prompt_cache_miss_tokens == 60)
+	pass
+
+
 func nested_cache_usage_test() -> void:
 	var usage := client.parse_stream_completion('data: {"usage":{"prompt_tokens":1000,"prompt_tokens_details":{"cached_tokens":750}}}').usage
 	assert(usage.prompt_cache_hit_tokens == 750)

@@ -32,6 +32,11 @@ static func provider_prices_test() -> void:
 	pass
 
 
+static func null_message_usage_test() -> void:
+	PriceManager.on_message_complete(0, null)
+	pass
+
+
 static func domestic_prices_test() -> void:
 	var usage := OpenAiUsage.new()
 	usage.prompt_tokens = 10000
