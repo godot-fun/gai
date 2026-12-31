@@ -237,7 +237,7 @@ static func send_mode(is_expanded: bool, has_text: bool, running: bool, compacti
 func refresh_send_button() -> void:
 	var id := AgentSessionManager.active_session_id
 	var compacting := CompactionManager.is_compacting(id)
-	var mode := send_mode(expanded, not get_trimmed_text().is_empty(), RuntimeManager.is_running(id), compacting)
+	var mode := send_mode(expanded, has_draft(), RuntimeManager.is_running(id), compacting)
 	send_effect.show_mode(mode, id)
 	match mode:
 		SendButtonEffect.Mode.RUNNING:
@@ -257,11 +257,10 @@ func refresh_send_button() -> void:
 func refresh_state(running: bool, no_history: bool = false) -> void:
 	force_expanded = no_history and not running
 	input_field.editable = true
-	if force_expanded:
+	if force_expanded or has_draft() or input_field.has_focus():
 		set_expanded(true, false)
-		focus_input_field.call_deferred()
-	elif input_field.text.strip_edges().length() > 0 or input_field.has_focus():
-		set_expanded(true, false)
+		if force_expanded:
+			focus_input_field.call_deferred()
 	elif can_collapse():
 		set_expanded(false, true)
 	else:
@@ -269,19 +268,8 @@ func refresh_state(running: bool, no_history: bool = false) -> void:
 	pass
 
 
-func get_trimmed_text() -> String:
-	return input_field.text.strip_edges()
-
-
-func clear_text() -> void:
-	input_field.text = ""
-	var session := AgentSessionStore.load_session(AgentSessionManager.active_session_id)
-	if session != null:
-		session.draft_text = ""
-	# Setting .text does not emit text_changed, so re-measure by hand. Deferred: a send collapses
-	# right after this, and that tween should still start from the current (capped) height.
-	relayout_if_height_changed.call_deferred()
-	pass
+func has_draft() -> bool:
+	return StringUtils.is_not_blank(input_field.text)
 
 
 func refresh_queue() -> void:
@@ -292,26 +280,28 @@ func refresh_queue() -> void:
 
 
 func collapse_after_send() -> void:
+	# add_pending_message already cleared and persisted the session draft.
+	input_field.text = ""
 	input_field.release_focus()
 	force_expanded = false
 	set_expanded(false, true)
 	pass
 
 
+static func is_left_press(event: InputEvent) -> bool:
+	return event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
+
+
 func on_global_input(event: InputEvent) -> void:
-	if not expanded or chat_input_attachment.is_drop_focus_guarded() or model_selector.is_popup_visible():
+	if not expanded or not is_left_press(event):
 		return
-	if event is InputEventMouseButton:
-		var mouse: InputEventMouseButton = event as InputEventMouseButton
-		if not mouse.pressed or mouse.button_index != MOUSE_BUTTON_LEFT:
-			return
-		# Window input coordinates are not guaranteed to use the same canvas transform as
-		# Control.global_rect (for example with viewport stretch/scaling). Query the mouse
-		# through the control so both values are in canvas coordinates.
-		if is_point_inside(input_wrap.get_global_mouse_position()):
-			return
-		input_field.release_focus()
-		try_collapse()
+	if chat_input_attachment.is_drop_focus_guarded() or model_selector.is_popup_visible():
+		return
+	# Use canvas coordinates for both the pointer and the control rects under viewport scaling.
+	if is_point_inside(input_wrap.get_global_mouse_position()):
+		return
+	input_field.release_focus()
+	try_collapse()
 	pass
 
 
@@ -323,7 +313,7 @@ func on_input_action_pressed() -> void:
 	var session: AgentSession = AgentSessionStore.load_session(AgentSessionManager.active_session_id)
 	if session == null:
 		return
-	var text := get_trimmed_text()
+	var text := input_field.text.strip_edges()
 	var mode := send_mode(expanded, not text.is_empty(), RuntimeManager.is_running(session.id), CompactionManager.is_compacting(session.id))
 	if mode == SendButtonEffect.Mode.STOP:
 		RuntimeManager.request_stop(session.id)
@@ -335,7 +325,6 @@ func on_input_action_pressed() -> void:
 		return
 	if AgentSessionManager.add_pending_message(session.id, text):
 		send_effect.launch()
-		clear_text()
 		collapse_after_send()
 	pass
 
@@ -418,21 +407,20 @@ func on_field_focus_entered() -> void:
 func on_field_focus_exited() -> void:
 	if chat_input_attachment.is_drop_focus_guarded() or model_selector.is_popup_visible():
 		return
-	# A blurred field cannot draw the list, so drop it instead of keeping the panel tall.
+	# A nonempty draft stays expanded, but no longer needs the popup's extra height.
+	var had_options := not chat_completion.options.is_empty()
 	chat_completion.cancel()
 	refresh_moving_border()
 	try_collapse.call_deferred()
+	if had_options:
+		relayout_if_height_changed.call_deferred()
 	pass
 
 
 func on_wrap_gui_input(event: InputEvent) -> void:
-	if expanded:
-		return
-	if event is InputEventMouseButton:
-		var mouse: InputEventMouseButton = event as InputEventMouseButton
-		if mouse.pressed and mouse.button_index == MOUSE_BUTTON_LEFT:
-			expand_and_focus()
-			input_wrap.get_viewport().set_input_as_handled()
+	if not expanded and is_left_press(event):
+		expand_and_focus()
+		input_wrap.get_viewport().set_input_as_handled()
 	pass
 
 
@@ -460,23 +448,16 @@ func expand_and_focus() -> void:
 
 
 func try_collapse() -> void:
-	if send_button.is_hovered():
-		return
-	if not can_collapse():
-		return
-	set_expanded(false, true)
+	if not send_button.is_hovered() and can_collapse():
+		set_expanded(false, true)
 	pass
 
 
 func can_collapse() -> bool:
-	if force_expanded or model_selector.is_popup_visible():
+	if force_expanded or input_field.has_focus() or model_selector.is_popup_visible() or has_draft():
 		return false
 	# Clicking the context ring blurs the field; stay open while that compaction is running.
-	if CompactionManager.is_compacting(AgentSessionManager.active_session_id):
-		return false
-	if input_field.text.strip_edges().length() > 0:
-		return false
-	return not input_field.has_focus()
+	return not CompactionManager.is_compacting(AgentSessionManager.active_session_id)
 
 
 # ---------------------------------------------------------------------------
@@ -587,9 +568,15 @@ func layout_bar() -> void:
 	if layout_tween == null:
 		compaction_layout.layout(expanded)
 	queue_panel.layout(input_wrap.get_rect(), expanded and layout_tween == null)
-	ChatInputTheme.apply_wrap(input_wrap, expanded)
 	refresh_moving_border()
 	emit_chat_input_height()
+	pass
+
+
+## Restore the endpoint radius and shadow after a snap, a cancelled tween or a completed tween.
+func settle_wrap_layout() -> void:
+	ChatInputTheme.apply_wrap_shape(input_wrap.get_theme_stylebox("panel") as StyleBoxFlat, expanded)
+	layout_bar()
 	pass
 
 
@@ -603,7 +590,7 @@ func set_expanded(is_expanded: bool, animate: bool) -> void:
 		layout_tween.kill()
 		layout_tween = null
 	if expanded == is_expanded:
-		layout_bar()
+		settle_wrap_layout()
 		return
 	expanded = is_expanded
 	refresh_moving_border()
@@ -616,7 +603,7 @@ func set_expanded(is_expanded: bool, animate: bool) -> void:
 	else:
 		input_field.visible = false
 	if not animate or not input_bar.is_inside_tree():
-		layout_bar()
+		settle_wrap_layout()
 		return
 	compaction_layout.begin_transition(is_expanded)
 	model_selector.layout(is_expanded)
@@ -660,7 +647,7 @@ func update_wrap_radius(height: float) -> void:
 
 func on_input_tween_finished() -> void:
 	layout_tween = null
-	layout_bar()
+	settle_wrap_layout()
 	if expanded:
 		sync_expanded_height_after_layout.call_deferred()
 		if input_field.editable and not input_field.has_focus():

@@ -9,17 +9,22 @@ static func apply_wrap(input_wrap: PanelContainer, expanded: bool) -> void:
 
 
 static func build_wrap_style(expanded: bool) -> StyleBoxFlat:
-	var radius := ControlSize.radius_xxl if expanded else int(ControlSize.xl / 2)
-	var wrap_style := StyleBoxHelper.create_style_box_flat(ThemeColor.demote(Colors.surface, Weights.w_3), radius, Margin.ma_1, Margin.ma_1)
+	var bg := ThemeColor.demote(Colors.surface, Weights.w_3)
+	var style := StyleBoxHelper.create_style_box_flat(bg, 0, Margin.ma_1, Margin.ma_1)
+	style.shadow_color = Color(0, 0, 0, 0.40 if ThemeColor.is_dark_theme() else 0.08)
+	apply_wrap_shape(style, expanded)
+	return style
+
+
+static func apply_wrap_shape(style: StyleBoxFlat, expanded: bool) -> void:
+	style.set_corner_radius_all(ControlSize.radius_xxl if expanded else int(ControlSize.xl / 2))
 	if ThemeColor.is_dark_theme():
-		wrap_style.shadow_color = Color(0, 0, 0, 0.40)
-		wrap_style.shadow_size = Margin.ma_4 if expanded else Margin.ma_3
-		wrap_style.shadow_offset = Vector2(0, Margin.ma_2 if expanded else Margin.ma_1)
+		style.shadow_size = Margin.ma_4 if expanded else Margin.ma_3
+		style.shadow_offset = Vector2(0, Margin.ma_2 if expanded else Margin.ma_1)
 	else:
-		wrap_style.shadow_color = Color(0, 0, 0, 0.08)
-		wrap_style.shadow_size = Margin.ma_3 if expanded else Margin.ma_2
-		wrap_style.shadow_offset = Vector2(0, Margin.ma_1 if expanded else ControlSize.radius_xs)
-	return wrap_style
+		style.shadow_size = Margin.ma_3 if expanded else Margin.ma_2
+		style.shadow_offset = Vector2(0, Margin.ma_1 if expanded else ControlSize.radius_xs)
+	pass
 
 
 static func apply_field(input_field: CodeEdit) -> void:

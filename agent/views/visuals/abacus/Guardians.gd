@@ -108,7 +108,7 @@ class Guardian extends RefCounted:
 		crossing = (leave + sink) * return_trip * force
 		var spin := -2.48 if time > 0.0 else 2.48
 		var ray := (source - target).rotated(flight.polarity * spin * crossing * crossing)
-		light_position = light_position.lerp(target + ray * (1.0 - crossing), force)
+		light_position = target + ray * (1.0 - crossing)
 		pass
 
 
@@ -142,7 +142,8 @@ class Guardian extends RefCounted:
 		var zoom := (0.79 + 0.066 * hand * sin(azimuth - 1.08) + 0.072 * maxf(flight.dive, 0.0)) * reach
 		var arc := flight.orbit_blend
 		scale_base = lerpf(lerpf(rest_zoom, 0.982 * flight.size, flight.brace), zoom, arc)
-		var phase := t + (2.91 if hand < 0.0 else 0.0)
+		var offset := 2.91 if hand < 0.0 else 0.0
+		var phase := t + offset
 		var bank_turn := smoothstep(0.0, 1.52, -aspect_turn)
 		var twist := bank_turn * (-0.315 if hand < 0.0 else -0.11)
 		var tilt := Basis(Vector3.BACK, aspect_turn + twist * (1.0 - flight.brace))
@@ -172,11 +173,12 @@ class Guardian extends RefCounted:
 			v.y *= hand
 			v += drift_3d * (0.08 + 0.04 * v.z)
 			v = tilt * v * rest_zoom
-			if flight.flying and flight.time < 1.26:
+			if flight.strength > 0.0 and flight.time < 1.26:
 				v = flight.thrust(i, v)
-			if arc > 0.0:
-				var orbit_point := flight.on_orbit(i, angle, phase, orbit, reach, zoom)
-				v = v.lerp(orbit_point, arc)
+			var sweep := flight.uncoil(d, pursuit)
+			if sweep > 0.0:
+				var orbit_point := flight.on_orbit(i, angle, flight.orbit_phase + offset, orbit, reach, zoom)
+				v = v.lerp(orbit_point, sweep)
 			curve[i] = v
 		resample()
 		var k := 1
@@ -192,7 +194,7 @@ class Guardian extends RefCounted:
 		banking += 0.17 * flight.rush - hand * 0.23 * flight.recoil + 0.356 * flight.dive
 		var shoulder := -PI if hand < 0.0 else 0.0
 		if flight.polarity < 0.0:
-			shoulder -= PI * hand * flight.attack
+			shoulder += (1.59 * hand + 0.17) * flight.attack
 		var neck := 0.76 + (0.56 * flight.attack if flight.polarity < 0.0 else 0.0)
 		var previous_axis := nose
 		var dorsal := (Vector3.BACK * hand).cross(nose).normalized()
@@ -208,8 +210,9 @@ class Guardian extends RefCounted:
 			var after := (samples[k - 1] - samples[mini(k + 1, samples.size() - 1)]).normalized()
 			var axis := nose.lerp(before.lerp(after, blend), smoothstep(0.0, neck, d)).normalized()
 			# Parallel transport keeps the crest continuous even when
-			# the tangent points straight at the viewer.
-			dorsal = (Quaternion(previous_axis, axis) * dorsal).normalized()
+			# the tangent points straight at the viewer. Reproject each
+			# step so roundoff cannot accumulate along the 128 bones.
+			dorsal = (Quaternion(previous_axis, axis) * dorsal).slide(axis).normalized()
 			previous_axis = axis
 			var bank := lerpf(0.094, 0.35, smoothstep(0.0, 2.0, d)) * sin(phase * 1.07 - d * 1.26)
 			bank += smoothstep(0.0, 1.97, d) * (0.52 * flight.pass_at(d) + 0.44 * flight.attack * sin(flight.time * 8.6 - d * 0.8))
@@ -376,19 +379,19 @@ func fit(bounds: Vector2, pitch: float) -> void:
 	size = resolution / density
 	position = (bounds - size) * 0.5
 	var radius := (bounds / pitch * 0.5 - Vector2(1.74, 1.73)).clamp(Vector2(3.66, 3.66), Vector2(7.77, 7.49))
+	turn = angle_for(bounds)
+	zoom = zoom_for(bounds)
+	var axis := Vector2.from_angle(turn).abs()
+	var extent := Vector2(19.56, 10.41)
+	var rotated := Vector2(extent.dot(axis), extent.dot(Vector2(axis.y, axis.x)))
+	var room := bounds / (pitch * rotated)
 	for dragon: Guardian in pair:
 		dragon.trail.position = size * 0.5
 		dragon.trail.scale = Vector2.ONE * pitch
 		dragon.orbit = radius
-		var axis := Vector2.from_angle(angle_for(bounds)).abs()
-		var extent := Vector2(19.56, 10.41)
-		var rotated := Vector2(extent.dot(axis), extent.dot(Vector2(axis.y, axis.x)))
-		var room := bounds / (pitch * rotated)
 		dragon.flight.size = minf(1.0, minf(room.x, room.y))
 		dragon.wake.set_shader_parameter("boundary", bounds / (2.0 * pitch))
 		dragon.braid.set_shader_parameter("boundary", bounds / (2.0 * pitch))
-	turn = angle_for(bounds)
-	zoom = zoom_for(bounds)
 	camera.size = size.y / pitch
 	depth_camera.size = camera.size
 	aura.set_shader_parameter("field", size / pitch)
@@ -440,8 +443,8 @@ func frame(phase: float, cursor: Vector2, flare: float, closing: float, failure:
 		dragon.flight.direct(motion, dragon.pursuit, turn, closing)
 		dragon.animate(phase, cursor, turn, zoom, closing)
 		dragon.pass_pearl(phase, closing, light)
-		if motion.contact > -0.74 and motion.contact < 0.58 and motion.force > 0.0:
-			dragon.breathe(target, motion.contact, motion.force)
+		if motion.light_time > -0.74 and motion.light_time < 0.58 and motion.force > 0.0:
+			dragon.breathe(target, motion.light_time, motion.force)
 		dragon.skin.set_shader_parameter("strike_light", motion.light())
 		dragon.skin.set_shader_parameter("reveal", reveal)
 		dragon.skin.set_shader_parameter("flare", flare)
@@ -457,7 +460,8 @@ func frame(phase: float, cursor: Vector2, flare: float, closing: float, failure:
 		dragon.wake.set_shader_parameter("energy", 0.16 + 0.69 * dragon.pursuit + 0.26 * dragon.focus)
 	var over := smoothstep(0.11, 0.91, pair[0].pursuit)
 	foreground.visible = over > 0.0
-	depth_map.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE if foreground.visible else SubViewport.UPDATE_DISABLED
+	var weaving := foreground.visible and pair[0].flight.arc > 0.0 and is_visible_in_tree()
+	depth_map.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE if weaving else SubViewport.UPDATE_DISABLED
 	sync_aura(aura, phase, light, reveal, over)
 	if foreground.visible:
 		sync_aura(near_aura, phase, light, reveal, over)

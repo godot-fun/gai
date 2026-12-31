@@ -12,9 +12,6 @@ func setup(parent: Control) -> void:
 	model_button = create_button(parent, "ModelSelector", on_model_selected)
 	reasoning_effort_button = create_button(parent, "ReasoningEffortSelector", on_reasoning_effort_selected)
 	AgentEvents.events.model_settings_changed.connect(refresh)
-	refresh()
-	apply_theme()
-	layout(false)
 	pass
 
 
@@ -23,7 +20,6 @@ func create_button(parent: Control, button_name: String, on_selected: Callable) 
 	button.name = button_name
 	button.focus_mode = Control.FOCUS_NONE
 	button.clip_text = false
-	button.custom_minimum_size = Vector2(0, ControlSize.md)
 	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	button.z_index = 2
 	button.get_popup().id_pressed.connect(on_selected)

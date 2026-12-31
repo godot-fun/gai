@@ -676,7 +676,7 @@ func update_currents(ending: float) -> void:
 	current.set_shader_parameter("phase", clock)
 	current.set_shader_parameter("charge", Vector4(sun.focus, moon.focus, resonance, guardians.tension))
 	current.set_shader_parameter("failure", rods[0].shake)
-	var quiet := motion.force * smoothstep(-1.17, -0.65, motion.contact) * (1.0 - smoothstep(0.24, 0.69, motion.contact))
+	var quiet := motion.force * smoothstep(-1.17, -0.65, motion.light_time) * (1.0 - smoothstep(0.24, 0.69, motion.light_time))
 	current.set_shader_parameter("exposure", smoothstep(0.66, 1.0, instrument.assembly) * (1.0 - ending) * (1.0 - quiet))
 	pass
 

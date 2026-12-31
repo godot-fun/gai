@@ -69,7 +69,7 @@ func locate(rig: Instrument, unit: float) -> Vector2:
 
 func frame(rig: Instrument, pair: Guardians, unit: float, light: bool) -> void:
 	var motion := rig.motion
-	var t := motion.contact
+	var t := motion.light_time
 	visible = motion.force > 0.0 and t > START and t < FINISH
 	front.visible = visible
 	if not visible:
@@ -79,7 +79,7 @@ func frame(rig: Instrument, pair: Guardians, unit: float, light: bool) -> void:
 	var a := (rig.clasp(-1.0) - 0.5 * size) / unit
 	var b := (rig.clasp(1.0) - 0.5 * size) / unit
 	tips = Vector4(a.x, a.y, b.x, b.y)
-	var bearing := (rig.on_frame(Vector3(0.0, -2.94, 0.0)) - 0.5 * size) / unit - origin
+	var bearing := (rig.on_frame(Vector3(0.0, -Instrument.Carving.RAIL, 0.0)) - 0.5 * size) / unit - origin
 	var strength := motion.force * smoothstep(START, -1.01, t) * (1.0 - smoothstep(1.92, FINISH, t))
 	modulate.a = strength
 	front.modulate.a = strength

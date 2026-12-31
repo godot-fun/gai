@@ -24,6 +24,9 @@ var azimuth := 0.0
 ## Signed time from first metal-to-metal contact. A wheel already present
 ## at the opening must never play the impact.
 var contact := -WIND_UP
+## On cancellation the mechanism coasts, but the lighting cannot run
+## past a contact the user never saw.
+var light_time := -WIND_UP
 var force := 0.0
 var muted := false
 var charge := 0.0
@@ -84,13 +87,15 @@ func arrange() -> void:
 		rotation = polarity * 0.83 * (2.0 * ease_arc((age - 0.81) / 4.27) - 1.0) * smoothstep(0.49, 1.0, fold)
 		chase = smoothstep(0.12, 0.88, age) * (1.0 - smoothstep(4.68, RELEASE, age))
 		azimuth = TAU * revolution((contact - 0.21) / 3.49)
-	charge = smoothstep(-1.19, -0.096, contact) * (1.0 - smoothstep(-0.014, 0.11, contact)) * force
-	flash = smoothstep(-0.038, 0.018, contact) * exp(-maxf(0.0, contact - 0.032) * 7.5) * force
-	recoil = smoothstep(0.012, 0.188, contact) * (1.0 - smoothstep(0.188, 0.66, contact)) * force
+	if not muted or light_time >= 0.0:
+		light_time = contact
+	charge = smoothstep(-1.19, -0.096, light_time) * (1.0 - smoothstep(-0.014, 0.11, light_time)) * force
+	flash = smoothstep(-0.038, 0.018, light_time) * exp(-maxf(0.0, light_time - 0.032) * 7.5) * force
+	recoil = smoothstep(0.012, 0.188, light_time) * (1.0 - smoothstep(0.188, 0.66, light_time)) * force
 	# A small wind backwards gives the springs room to overshoot. The
 	# impulse is evaluated in seconds even when a frame skips the latch.
-	draw = smoothstep(-1.33, -0.75, contact) * (1.0 - smoothstep(-0.75, -0.15, contact)) * force
-	var delay := maxf(0.0, contact - 0.014)
+	draw = smoothstep(-1.33, -0.75, light_time) * (1.0 - smoothstep(-0.75, -0.15, light_time)) * force
+	var delay := maxf(0.0, light_time - 0.014)
 	release = sin(delay * 23.0) * smoothstep(0.0, 0.067, delay) * exp(-delay * 6.6) * force
 	bend = curvature(fold)
 	center = Vector3(0.0, bend.y - bend.z, 0.0)
@@ -98,7 +103,7 @@ func arrange() -> void:
 
 
 func light() -> Vector4:
-	return Vector4(charge, flash, clampf(contact, -WIND_UP, 2.0), force)
+	return Vector4(charge, flash, clampf(light_time, -WIND_UP, 2.0), force)
 
 
 ## The two swoops are separated by a glide on the far side of the dial.

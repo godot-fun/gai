@@ -548,7 +548,7 @@ func compaction_ring_fades_through_overlap_test() -> void:
 	var ring := CompactionButton.new()
 	var layout := CompactionButtonLayout.new(ring)
 	layout.setup(inner, bar)
-	var rim := layout.get_offsets(false)
+	var rim := layout.collapsed_offsets()
 	var separate := Rect2(rim.position + Vector2.LEFT * ControlSize.xl * 2.0, rim.size)
 	layout.start_offsets = rim
 	layout.target_offsets = separate

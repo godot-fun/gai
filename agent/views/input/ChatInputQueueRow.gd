@@ -11,7 +11,6 @@ var hovered: bool = false
 
 func setup(text: String, tooltip: String, is_header: bool) -> void:
 	header = is_header
-	custom_minimum_size.y = ControlSize.lg
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 	var content := HBoxContainer.new()
@@ -40,14 +39,22 @@ func setup(text: String, tooltip: String, is_header: bool) -> void:
 	pass
 
 
-func apply_theme() -> void:
+func apply_theme(icon: Texture2D) -> void:
+	custom_minimum_size.y = ControlSize.lg
+	action_button.icon = icon
+	ChatInputTheme.apply_queue_action_button(action_button)
+	refresh_background()
+	pass
+
+
+func refresh_background() -> void:
 	ChatInputTheme.apply_queue_row(self, title, header, hovered)
 	pass
 
 
 func on_mouse_entered() -> void:
 	hovered = true
-	apply_theme()
+	refresh_background()
 	pass
 
 
@@ -55,5 +62,5 @@ func on_mouse_exited() -> void:
 	if get_global_rect().has_point(get_global_mouse_position()):
 		return
 	hovered = false
-	apply_theme()
+	refresh_background()
 	pass

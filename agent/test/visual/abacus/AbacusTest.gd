@@ -68,6 +68,175 @@ func value_commits_beads_and_carries_test() -> void:
 	effect.free()
 	pass
 
+## Neither surprise carries during the chase nor discarded requests
+## consume the answering dragon's turn.
+func only_accepted_turns_exchange_the_lead_dragon_test() -> void:
+	var motion := Abacus.Instrument.DialMotion.new()
+	motion.start()
+	motion.summon()
+	assert(motion.opening and motion.force == 0.0)
+	motion.advance(4.5)
+	for hand: float in [1.0, -1.0, 1.0]:
+		motion.summon()
+		assert(motion.polarity == hand and motion.age == 0.0)
+		motion.advance(0.9)
+		assert(motion.charge > 0.0 and motion.flash == 0.0)
+		motion.summon()
+		assert(motion.polarity == hand and motion.age == 0.9)
+		motion.advance(9.0)
+		assert(motion.fold == 0.0 and motion.chase == 0.0)
+	motion.start()
+	assert(motion.light().x == 0.0 and motion.light().y == 0.0 and motion.polarity == 1.0)
+	pass
+
+
+func the_seam_and_both_pearls_meet_on_the_same_beat_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	var rig := effect.instrument
+	var strike := effect.conjunction
+	var pair := effect.guardians.pair
+	effect.set_value(99)
+	effect.step_abacus(5.4)
+	for side: int in [0, 1]:
+		effect.motion.summon()
+		effect.step_abacus(0.9)
+		effect.update_view(0.0)
+		assert(pair[side].crossing > pair[1 - side].crossing)
+		assert(pair[side].flight.lead == 0.0 and pair[1 - side].flight.lead > 0.0)
+		effect.step_abacus(0.23)
+		effect.update_view(0.0)
+		assert(effect.motion.fold > 0.81 and effect.motion.fold < 0.83)
+		assert(rig.clasp(-1.0).distance_to(rig.clasp(1.0)) > effect.unit)
+		effect.step_abacus(effect.motion.WIND_UP - effect.motion.age)
+		for bounds: Vector2 in [Vector2(1600, 900), Vector2(720, 1280), Vector2(930, 860)]:
+			effect.size = bounds
+			rig.aim = Vector2.ONE if side == 0 else -Vector2.ONE
+			effect.update_view(0.0)
+			assert(strike.visible and strike.front.visible and not effect.register.visible)
+			assert(effect.motion.fold == 1.0 and effect.motion.flash > 0.7)
+			assert(rig.clasp(-1.0).distance_to(rig.clasp(1.0)) < 0.001)
+			assert(Vector2(strike.tips.x, strike.tips.y).distance_to(Vector2(strike.tips.z, strike.tips.w)) < 0.0001)
+			for dragon in pair:
+				var pearl := 0.5 * bounds + effect.unit * dragon.light_position
+				assert(pearl.distance_to(rig.project(effect.motion.center)) < 0.001)
+				assert(dragon.crossing == 1.0 and dragon.flight.roar == 1.0)
+		effect.step_abacus(0.62)
+		effect.update_view(0.0)
+		assert(effect.register.visible and effect.register.count == "99")
+		assert(pair[0].light_position == pair[0].source and pair[1].light_position == pair[1].source)
+		effect.step_abacus(7.5)
+		effect.update_view(0.0)
+		assert(not strike.visible and not strike.front.visible)
+	effect.free()
+	pass
+
+
+func stopping_or_rolling_back_just_before_the_latch_cancels_the_impact_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	for failed: bool in [false, true]:
+		effect.on_agent_start(1)
+		effect.set_value(99)
+		effect.step_abacus(5.0)
+		effect.on_tool_execution_start(1, "read", "scan", {} as Dictionary[String, Variant])
+		effect.step_abacus(effect.motion.WIND_UP - 0.062)
+		effect.update_view(0.0)
+		assert(effect.conjunction.visible and effect.motion.charge > 0.9)
+		if failed:
+			effect.on_tool_execution_end(1, "read", "scan", AgentToolResult.error("rollback"))
+		else:
+			effect.on_agent_end(1, "")
+		for i in range(21):
+			effect.step_abacus(1.0 / 60.0)
+			effect.update_view(0.0)
+			assert(effect.motion.flash == 0.0 and effect.motion.recoil == 0.0)
+		assert(effect.motion.contact > 0.0 and effect.motion.force == 0.0)
+		assert(not effect.conjunction.visible and not effect.conjunction.front.visible)
+		assert(effect.value == (99 if failed else 0))
+	effect.on_agent_start(2)
+	assert(effect.motion.opening and not effect.motion.muted and not effect.conjunction.front.visible)
+	effect.free()
+	pass
+
+
+func the_contact_impulse_is_independent_of_render_steps_test() -> void:
+	var motion := Abacus.Instrument.DialMotion.new()
+	motion.start()
+	motion.advance(5.0)
+	motion.summon()
+	var fine := Abacus.Instrument.DialMotion.new()
+	fine.start()
+	fine.advance(5.0)
+	fine.summon()
+	for ticks: int in [248, 69, 21, 39, 142, 257, 342, 277]:
+		motion.advance(ticks / 240.0)
+		for i in range(ticks):
+			fine.advance(1.0 / 240.0)
+		assert(motion.bend.is_equal_approx(fine.bend))
+		assert(motion.light().is_equal_approx(fine.light()))
+		assert(is_equal_approx(motion.release, fine.release))
+		assert(is_equal_approx(motion.azimuth, fine.azimuth))
+	pass
+
+
+## A near end-on tangent can reverse the crest even if the skeleton
+## looks correct in still frames. Check every adjacent pose in both turns.
+func neither_dragon_flips_its_crest_during_the_strike_or_chase_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	var crew := effect.guardians
+	for bounds: Vector2 in [Vector2(1280, 720), Vector2(670, 640), Vector2(540, 960)]:
+		effect.size = bounds
+		effect.on_agent_start(1)
+		effect.step_abacus(5.4)
+		for hand: float in [1.0, -1.0]:
+			effect.motion.summon()
+			assert(effect.motion.polarity == hand)
+			var last: Array[Image] = [Image.new(), Image.new()]
+			for frame in range(348):
+				effect.step_abacus(1.0 / 60.0)
+				crew.frame(effect.clock, Vector2.ZERO, 0.0, 0.0, 0.0, false, Vector2.ZERO)
+				for side in range(crew.pair.size()):
+					var dragon := crew.pair[side]
+					assert(dragon.lengths[-1] >= Abacus.Guardians.Dragon.LENGTH)
+					for i in range(Abacus.Guardians.BONES):
+						var direction := dragon.frames.get_pixel(i, 1)
+						var crest := dragon.frames.get_pixel(i, 2)
+						var axis := Vector3(direction.r, direction.g, direction.b)
+						var up := Vector3(crest.r, crest.g, crest.b)
+						assert(axis.is_normalized() and up.is_normalized() and absf(axis.dot(up)) < 0.00001)
+						if frame > 0:
+							var prior := last[side].get_pixel(i, 2)
+							assert(up.dot(Vector3(prior.r, prior.g, prior.b)) > 0.45)
+					last[side] = dragon.frames.duplicate()
+			effect.step_abacus(4.2)
+	effect.free()
+	pass
+
+
+func the_depth_camera_follows_the_crossing_and_releases_on_hide_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	var crew := effect.guardians
+	effect.step_abacus(5.0)
+	effect.motion.summon()
+	effect.step_abacus(effect.motion.WIND_UP + 0.95)
+	effect.update_view(0.0)
+	assert(crew.pair[0].flight.dive > 0.9 and crew.pair[1].flight.dive < -0.9)
+	assert(crew.foreground.visible and crew.depth_map.render_target_update_mode == SubViewport.UPDATE_WHEN_VISIBLE)
+	assert(crew.depth_map.find_world_3d() == crew.stage.find_world_3d())
+	effect.size = Vector2(740, 1280)
+	effect.update_view(0.0)
+	assert(crew.depth_map.size * 2 == crew.stage.size and crew.depth_camera.size == crew.camera.size)
+	effect.step_abacus(1.48)
+	effect.update_view(0.0)
+	assert(crew.pair[1].flight.dive > 0.9 and crew.pair[0].flight.dive < -0.9)
+	effect.set_visual_visible(false, false)
+	assert(crew.depth_map.size == Vector2i(2, 2) and crew.depth_map.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	effect.free()
+	pass
+
 
 ## The inner two-bead deck and the outer rail move by the same
 ## angle, so a turn cannot change the value or compress a stack.

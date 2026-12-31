@@ -4,6 +4,7 @@ extends PanelContainer
 ## Floating pending messages share the composer's right edge without moving chat history.
 const FADE_SECONDS := 0.25
 const WIDTH_RATIO := 0.5
+const MAX_VISIBLE_ROWS := 5
 
 var scroll := ScrollContainer.new()
 var rows := VBoxContainer.new()
@@ -55,16 +56,8 @@ func refresh(session: AgentSession) -> void:
 
 
 func apply_theme() -> void:
-	# Keep the queue visually quieter than the composer, without stacking another floating shadow.
-	var style := ChatInputTheme.build_wrap_style(true)
-	style.bg_color = ThemeColor.promote(Colors.info_surface, Weights.w_2)
-	style.shadow_color = Color.TRANSPARENT
-	style.shadow_size = 0
-	style.shadow_offset = Vector2.ZERO
-	style.content_margin_left = Margin.ma_0
-	style.content_margin_top = Margin.ma_1
-	style.content_margin_right = Margin.ma_0
-	style.content_margin_bottom = Margin.ma_1
+	var bg := ThemeColor.promote(Colors.info_surface, Weights.w_2)
+	var style := StyleBoxHelper.create_style_box_flat(bg, ControlSize.radius_xxl, Margin.ma_0, Margin.ma_1)
 	add_theme_stylebox_override("panel", style)
 	ChatInputTheme.apply_queue_scroll(scroll)
 	apply_row_styles()
@@ -74,15 +67,12 @@ func apply_theme() -> void:
 func apply_row_styles() -> void:
 	if rows.get_child_count() == 0:
 		return
-	scroll.custom_minimum_size.y = mini(rows.get_child_count(), 5) * ControlSize.lg
+	scroll.custom_minimum_size.y = mini(rows.get_child_count(), MAX_VISIBLE_ROWS) * ControlSize.lg
 	var accent := ThemeColor.accent_theme_color()
 	var resume_icon := ChatInputTheme.make_resume_icon(ControlSize.icon_md, accent)
 	var delete_icon := ChatInputTheme.make_trash_icon(ControlSize.icon_md, accent)
 	for row: ChatInputQueueRow in rows.get_children():
-		row.custom_minimum_size.y = ControlSize.lg
-		row.action_button.icon = resume_icon if row.header else delete_icon
-		ChatInputTheme.apply_queue_action_button(row.action_button)
-		row.apply_theme()
+		row.apply_theme(resume_icon if row.header else delete_icon)
 	pass
 
 

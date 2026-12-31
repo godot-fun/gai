@@ -28,14 +28,14 @@ const STRIKE: Array[Vector3] = [
 ## In the answering gesture the two muzzles scoop upwards from a
 ## lower loop. The shoulders clear the tail in depth during the crossing.
 const RETURN_STRIKE: Array[Vector3] = [
-	Vector3(-5.02, -1.48, 4.95), Vector3(-6.76, -1.91, 4.21),
-	Vector3(-8.18, -0.87, 3.09), Vector3(-8.47, 0.79, 1.78),
-	Vector3(-7.33, 1.98, 0.33), Vector3(-5.91, 1.41, -0.69),
-	Vector3(-5.58, 0.13, -1.39), Vector3(-6.65, -0.88, -1.36),
-	Vector3(-7.52, -1.73, -0.74), Vector3(-7.46, -3.06, -0.16),
-	Vector3(-6.29, -4.18, 0.26), Vector3(-4.95, -3.86, 0.66),
-	Vector3(-3.63, -3.64, 0.46), Vector3(-2.11, -4.23, 0.12),
-	Vector3(-0.68, -3.77, -0.24)
+	Vector3(-5.02, -1.48, 4.95), Vector3(-6.89, -1.83, 4.23),
+	Vector3(-8.26, -1.15, 3.09), Vector3(-8.48, 0.41, 1.86),
+	Vector3(-7.28, 1.02, 0.51), Vector3(-5.89, 1.33, -0.66),
+	Vector3(-5.66, 2.54, -1.23), Vector3(-6.79, 3.28, -0.94),
+	Vector3(-6.38, 4.17, 0.05), Vector3(-4.87, 4.23, 0.46),
+	Vector3(-3.51, 3.69, 0.26), Vector3(-2.11, 3.53, -0.16),
+	Vector3(-0.51, 4.13, -0.80), Vector3(1.11, 4.23, -0.47),
+	Vector3(2.78, 3.47, 0.24)
 ]
 
 var hand: float
@@ -44,6 +44,7 @@ var time := 0.0
 var lead := 0.0
 var arc := 0.0
 var orbit_blend := 0.0
+var orbit_phase := 0.0
 var attack := 0.0
 var brace := 0.0
 var recoil := 0.0
@@ -52,7 +53,7 @@ var rush := 0.0
 var dive := 0.0
 var size := 1.0
 var tilt := Basis.IDENTITY
-var flying := false
+var strength := 0.0
 
 
 func _init(side: float) -> void:
@@ -63,13 +64,17 @@ func _init(side: float) -> void:
 func direct(motion: DialMotion, pursuit: float, turn: float, end: float) -> void:
 	var t := motion.contact
 	var release := 1.0 - smoothstep(0.0, 0.52, end)
-	flying = not motion.opening and motion.age < motion.RELEASE and release > 0.0
+	strength = release if not motion.opening and motion.age < DialMotion.RELEASE else 0.0
 	time = t
 	tilt = Basis(Vector3.BACK, turn)
 	polarity = motion.polarity
+	# Synchronize the travelling bend with the turn itself. A tool can
+	# start on any frame of the resting swim, even during a tail reversal.
+	orbit_phase = motion.age
+	if not motion.opening:
+		orbit_phase += 5.4 if polarity > 0.0 else 15.5
 	lead = 0.0 if hand * polarity > 0.0 else 0.167
 	var entering := smoothstep(0.128, 0.742, t)
-	var strength := release if flying else 0.0
 	arc = strength * smoothstep(0.17, 0.66, t) * (1.0 - smoothstep(2.68, 3.52, t))
 	orbit_blend = pursuit * lerpf(1.0, entering, strength)
 	attack = smoothstep(-1.053 + lead, -0.523 + lead, t) * strength * (1.0 - entering)
@@ -79,6 +84,16 @@ func direct(motion: DialMotion, pursuit: float, turn: float, end: float) -> void
 	rush = smoothstep(-1.05 + lead, -0.748 + lead, t) * (1.0 - smoothstep(-0.681 + lead, -0.286 + lead, t)) * strength
 	dive = pass_at(0.0)
 	pass
+
+
+## The inverted S has more distance to unwind. Start the sweep at the
+## tail as the crest hits, keeping the skull still until the recoil.
+func uncoil(d: float, pursuit: float) -> float:
+	if polarity > 0.0 or strength == 0.0 or time <= 0.0 or time >= 0.87:
+		return orbit_blend
+	var arc_delay := 0.125 * smoothstep(1.0, 8.0, d)
+	var progress := smoothstep(0.128 - arc_delay, 0.742 + arc_delay, time)
+	return pursuit * lerpf(1.0, progress, strength)
 
 
 ## As one dragon banks toward the lens, the other threads behind the brass.
@@ -101,7 +116,8 @@ func thrust(index: int, resting: Vector3) -> Vector3:
 	var d := float(index)
 	var pulse := time - 0.039 * d
 	var wind := smoothstep(-1.36 + lead, -0.98 + lead, pulse + 0.017 * d)
-	var lunge := smoothstep(-1.053 + lead, -0.523 + lead, pulse)
+	var push := pulse if polarity > 0.0 else time - 0.0095 * d
+	var lunge := smoothstep(-1.053 + lead, -0.523 + lead, push)
 	var strike := smoothstep(-0.24, -0.018, pulse)
 	var answer := kick_at(d)
 	var head := exp(-0.348 * d)
@@ -115,10 +131,17 @@ func thrust(index: int, resting: Vector3) -> Vector3:
 	point.x += 0.34 * wave * smoothstep(1.0, 5.4, d)
 	point.y += (0.13 + 0.43 * tail) * cos(pulse * 7.42 - 0.83 * d + hand)
 	point.z += 0.45 * sin(pulse * 6.77 - 1.17 * d) * (1.0 - head)
+	if polarity < 0.0:
+		# The last loop passes behind the chest as the tail sweeps from
+		# floor to crown. Keep enough depth at the inflection to avoid
+		# folding the spine back on itself as it crosses the horizon.
+		var roll := sin(PI * lunge)
+		point.z -= roll * (1.59 * smoothstep(4.96, 6.2, d) - 1.36 * smoothstep(6.0, 10.2, d))
+		point.x -= roll * 0.39 * smoothstep(3.0, 7.8, d)
 	point *= size
 	point.x *= hand
 	point.y *= hand
-	return resting.lerp(tilt * point, wind * (1.0 - smoothstep(0.74, 1.26, time)))
+	return resting.lerp(tilt * point, wind * strength * (1.0 - smoothstep(0.74, 1.26, time)))
 
 
 func aim(resting: Vector3) -> Vector3:
@@ -127,6 +150,7 @@ func aim(resting: Vector3) -> Vector3:
 	var muzzle := Vector3(hand * cos(look), hand * sin(look), 0.17 + 0.18 * rush + 0.14 * recoil).normalized()
 	var target := rear.slerp(muzzle, smoothstep(-1.053 + lead, -0.523 + lead, time))
 	return resting.slerp(tilt * target, brace).normalized()
+
 
 ## A moving bend changes radius and depth independently. Keep the lead
 ## angle continuous through the transition between portrait and landscape.

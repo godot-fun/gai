@@ -188,3 +188,134 @@ func collapsed_ring_follows_scale_test() -> void:
 	assert(button.size == ControlSize.square(ControlSize.md))
 	assert(ring.get_center().distance_to(button.get_center()) <= 1.0)
 	pass
+
+
+func repeated_ring_layout_preserves_order_test() -> void:
+	var chat := await make_composer()
+	var ring := chat.compaction_button
+	var bar := chat.actions_bar
+	var inner := chat.input_inner
+	for expanded: bool in [false, true, false]:
+		chat.set_expanded(expanded, false)
+		var parent := ring.get_parent()
+		var order := parent.get_children()
+		var rect := ring.get_rect()
+		for step in 4:
+			chat.layout_bar()
+			assert(parent.get_children() == order)
+			assert(ring.get_rect() == rect)
+		if expanded:
+			assert(parent == bar and ring.get_index() == 0)
+		else:
+			assert(parent == inner and ring.get_index() + 1 == bar.get_index())
+	chat.input_bar.free()
+	pass
+
+
+func queue_row_style_and_shared_icons_test() -> void:
+	var panel := ChatInputQueuePanel.new()
+	var session := AgentSession.new()
+	session.pending_messages.assign(["one", "two", "three", "four", "five", "six"])
+	panel.refresh(session)
+	panel.apply_theme()
+	var style := panel.get_theme_stylebox("panel") as StyleBoxFlat
+	assert(style.shadow_size == 0 and style.corner_radius_top_left == ControlSize.radius_xxl)
+	assert(style.content_margin_left == Margin.ma_0 and style.content_margin_top == Margin.ma_1)
+	assert(panel.scroll.custom_minimum_size.y == ChatInputQueuePanel.MAX_VISIBLE_ROWS * ControlSize.lg)
+	var header := panel.rows.get_child(0) as ChatInputQueueRow
+	var first := panel.rows.get_child(1) as ChatInputQueueRow
+	var second := panel.rows.get_child(2) as ChatInputQueueRow
+	assert(header.custom_minimum_size.y == ControlSize.lg and first.custom_minimum_size.y == ControlSize.lg)
+	var icon := first.action_button.icon
+	assert(icon != null and icon == second.action_button.icon and icon != header.action_button.icon)
+	first.on_mouse_entered()
+	assert(first.hovered and first.action_button.icon == icon)
+	panel.free()
+	pass
+
+
+func blur_closes_completion_and_restores_draft_height_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var chat := await make_composer()
+	chat.set_expanded(true, false)
+	var field := chat.input_field
+	field.text = "/aud"
+	chat.focus_input_field()
+	await tree.process_frame
+	await tree.process_frame
+	var initial_height := chat.wrap_offset_height()
+	for index in ChatInputCompletion.POPUP_ROWS:
+		var command := "/aud" + str(index)
+		chat.chat_completion.options.append(ChatInputCompletionProvider.CompletionRow.new(command, command))
+	field.update_code_completion_options(true)
+	chat.layout_bar()
+	await tree.process_frame
+	assert(field.has_focus() and chat.chat_completion.is_popup_open())
+	assert(chat.wrap_offset_height() > initial_height)
+	field.release_focus()
+	await tree.process_frame
+	await tree.process_frame
+	assert(chat.expanded and field.text == "/aud")
+	assert(not chat.chat_completion.is_popup_open())
+	assert(is_equal_approx(chat.wrap_offset_height(), initial_height))
+	chat.input_bar.free()
+	pass
+
+
+func ordinary_layout_reuses_wrap_style_test() -> void:
+	var chat := await make_composer()
+	var style := chat.input_wrap.get_theme_stylebox("panel") as StyleBoxFlat
+	for expanded: bool in [false, true, false]:
+		chat.set_expanded(expanded, false)
+		chat.layout_bar()
+		assert(style == chat.input_wrap.get_theme_stylebox("panel"))
+		var expected := ChatInputTheme.build_wrap_style(expanded)
+		assert(style.corner_radius_top_left == expected.corner_radius_top_left)
+		assert(style.shadow_size == expected.shadow_size and style.shadow_offset == expected.shadow_offset)
+	chat.set_expanded(true, true)
+	chat.layout_tween.custom_step(1.0)
+	var open_style := ChatInputTheme.build_wrap_style(true)
+	assert(style.corner_radius_top_left == open_style.corner_radius_top_left)
+	assert(style.shadow_size == open_style.shadow_size and style.shadow_offset == open_style.shadow_offset)
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	chat.input_bar.free()
+	pass
+
+
+func reopen_after_send_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var chat := await make_composer()
+	chat.set_expanded(true, false)
+	var field := chat.input_field
+	field.text = "   \t\n"
+	assert(not chat.has_draft())
+	field.text = "long draft\n".repeat(50)
+	await tree.process_frame
+	chat.layout_bar()
+	assert(chat.has_draft() and not chat.can_collapse())
+	assert(not field.scroll_fit_content_height)
+	# Start after the queue accepts the message. Do not send or persist anything in this test.
+	chat.collapse_after_send()
+	assert(field.text.is_empty() and not chat.expanded)
+	chat.layout_tween.custom_step(0.08)
+	chat.set_expanded(true, false)
+	await tree.process_frame
+	assert(field.scroll_fit_content_height and not chat.has_draft())
+	assert(is_equal_approx(chat.wrap_offset_height(), ControlSize.lg * 2.0))
+	chat.input_bar.free()
+	pass
+
+
+func only_left_press_triggers_composer_test() -> void:
+	assert(not AgentChatInput.is_left_press(InputEventMouseMotion.new()))
+	assert(not AgentChatInput.is_left_press(InputEventKey.new()))
+	var mouse := InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	assert(not AgentChatInput.is_left_press(mouse))
+	mouse.pressed = true
+	assert(AgentChatInput.is_left_press(mouse))
+	mouse.button_index = MOUSE_BUTTON_RIGHT
+	assert(not AgentChatInput.is_left_press(mouse))
+	mouse.button_index = MOUSE_BUTTON_WHEEL_UP
+	assert(not AgentChatInput.is_left_press(mouse))
+	pass

@@ -1,18 +1,22 @@
 extends ColorRect
 
 ## Standalone rehearsal for rare carries and tool rollbacks. Run this scene
-## with F6. Space pauses, period advances one frame, 1–6 jump to cues,
-## S toggles quarter speed, L changes the light and Esc exits.
+## with F6. Space pauses. Comma/period step back/forward, 1–6 jump to
+## cues and 7/8 freeze at the two impacts. S toggles quarter speed,
+## L changes the light and Esc exits.
 ## This scene uses synthetic events and never starts a live session.
 const STEP := 1.0 / 60.0
+const SUBSTEPS := 4
 const FRAMES := 1440
 const CUES := [24, 258, 318, 673, 920, 1306]
+const CRESTS := [409, 1023]
 const CHUNK := "A passage of streamed text. "
 const SESSION := 1
 
 @onready var effect: Abacus = $Abacus
 
 var frame := 0
+var subframe := 0
 var elapsed := 0.0
 var paused := false
 var slow := false
@@ -53,6 +57,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	match event.keycode:
 		KEY_SPACE:
 			paused = not paused
+		KEY_COMMA:
+			paused = true
+			seek(maxi(0, frame - 1), subframe if frame > 0 else 0)
 		KEY_PERIOD:
 			paused = true
 			tick()
@@ -64,6 +71,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			gdf.shutdown()
 		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6:
 			seek(CUES[event.keycode - KEY_1])
+		KEY_7, KEY_8:
+			paused = true
+			seek(CRESTS[event.keycode - KEY_7])
 		_:
 			return
 	get_viewport().set_input_as_handled()
@@ -75,36 +85,57 @@ func _process(delta: float) -> void:
 		return
 	if not paused:
 		elapsed += minf(delta, 0.1) * (0.25 if slow else 1.0)
-		while elapsed >= STEP:
-			elapsed -= STEP
-			tick()
+		while elapsed >= STEP / SUBSTEPS:
+			elapsed -= STEP / SUBSTEPS
+			sample_motion()
 	# Keep the camera live even on a frozen frame.
 	effect.update_view(delta)
 	pass
 
 
 ## Replay simulation time without submitting the intermediate views.
-func seek(cue: int) -> void:
-	frame = 0
+func seek(cue: int, fraction: int = 0) -> void:
 	elapsed = 0.0
-	effect.on_agent_start(SESSION)
-	effect.set_visual_visible(true, false)
-	effect.modulate.a = 0.0
+	restart()
 	for i in range(cue):
 		tick()
+	for i in range(fraction):
+		sample_motion()
 	effect.update_view(0.0)
 	pass
 
 
+func restart() -> void:
+	frame = 0
+	subframe = 0
+	effect.on_agent_start(SESSION)
+	effect.set_visual_visible(true, false)
+	effect.modulate.a = 0.0
+	pass
+
+
 func tick() -> void:
+	for i in range(SUBSTEPS):
+		sample_motion()
+	pass
+
+
+## Shoot the fast closing stroke at 240 Hz. Slow playback shows each
+## pose at 60 Hz while tool events still run once per original frame.
+func sample_motion() -> void:
 	if frame >= FRAMES:
-		seek(0)
-	play_events(frame)
-	var enter := frame * STEP / effect.fade_in_seconds()
-	var leave := (FRAMES - frame - 1) * STEP / effect.fade_out_seconds()
+		restart()
+	if subframe == 0:
+		play_events(frame)
+	var cursor := frame + float(subframe) / SUBSTEPS
+	var enter := cursor * STEP / effect.fade_in_seconds()
+	var leave := maxf(0.0, FRAMES - cursor - 1.0) * STEP / effect.fade_out_seconds()
 	effect.modulate.a = minf(1.0, minf(enter, leave))
-	effect.step_abacus(STEP)
-	frame += 1
+	effect.step_abacus(STEP / SUBSTEPS)
+	subframe += 1
+	if subframe == SUBSTEPS:
+		subframe = 0
+		frame += 1
 	pass
 
 
