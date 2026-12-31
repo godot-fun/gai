@@ -12,7 +12,9 @@ uniform vec4 tips;
 uniform bool daylight;
 uniform float polarity;
 uniform vec4 joints[9];
-uniform vec4 engage;
+uniform vec4 wakes[9];
+uniform vec3 engage;
+uniform vec4 arrest_cue;
 
 varying flat vec3 dye;
 varying flat float light;
@@ -141,30 +143,90 @@ void vertex() {
 		light *= (0.42 + 0.39 * abs(tilt) + 0.68 * flare) * (1.0 - 0.65 * blur);
 		light *= smoothstep(2.21, 4.72, r) * (0.47 + 0.53 * smoothstep(0.22, 0.67, abs(sin(axis))));
 		float macro = smoothstep(-0.209, -0.121, time) * (1.0 - smoothstep(0.122, 0.463, engage.z));
-		light *= 1.0 - macro;
+		float return_sweep = smoothstep(0.0, 0.616, arrest_cue.y) * (1.0 - smoothstep(0.0, 0.102, arrest_cue.z));
+		light *= (1.0 - macro) * (1.0 - return_sweep);
 		cold = step(0.17, polarity * sin(axis - 0.28) + 0.47 * (spin - 0.5));
 		foil = 2.0;
-	} else {
-		// One set of shavings on the locking dogs, another on the nine
-		// pressure ports. Retain the projected origin during the dolly.
+	} else if (id < 8000.0) {
+		// The shoulder vents to either side of the steel taper. The
+		// shavings coast to a near standstill before falling back in.
 		float j = id - 6272.0;
-		int column = int(floor(j / 96.0));
+		int column = int(floor(j / 192.0));
+		float index = mod(j, 192.0);
 		vec4 pair = joints[column];
-		bool bolt = mod(j, 96.0) < 32.0;
+		bool bolt = index < 128.0;
 		vec2 src = bolt ? pair.zw : pair.xy;
-		float birth = bolt ? -0.023 + spin * 0.037 : 0.003 + spin * 0.009;
-		float dt = (bolt ? engage.w : time) - birth;
-		float t = clamp(dt / (bolt ? 0.198 : 0.104), 0.0, 1.0);
-		vec2 axis = src / max(0.001, length(src));
+		float len = max(0.001, length(src));
+		vec2 axis = src / len;
 		float azimuth = atan(axis.y, axis.x + 0.00001);
-		float fan = bolt ? (seed - 0.5) * 3.4 : (seed - 0.5) * 0.51;
-		angle = azimuth + fan + polarity * t * 0.093;
-		float range_m = (0.18 + height * height) * (bolt ? 0.85 : 8.6);
-		point += src + radial(angle) * t * range_m * (1.4 - 0.38 * t);
-		width = (0.009 + pow(spin, 3.0) * 0.037) * (bolt ? 0.86 : 1.91);
-		streak = width * 1.2 + range_m * (0.12 + 0.16 * height) * (1.0 - t);
-		light = smoothstep(0.0, 0.099, t) * (1.0 - smoothstep(0.3, 1.0, t));
-		cold = step(0.0, -polarity * axis.x + 0.312 * (spin - 0.5));
+		cold = step(0.0, -polarity * axis.x + 0.236 * (spin - 0.5));
+		if (bolt) {
+			float side = mod(index, 2.0) * 2.0 - 1.0;
+			vec2 port = src + side * vec2(-src.y, src.x) * 0.106;
+			float age = max(0.0, arrest_cue.x - 0.027 * spin * spin);
+			float fast = 1.0 - exp(-29.7 * age);
+			float drift = fast + 0.051 * age;
+			float extent = 0.083 + 0.916 * height * height;
+			float range_m = extent * drift;
+			float fall = smoothstep(0.007, 0.69 + 0.208 * spin, arrest_cue.y);
+			angle = azimuth + side * (0.36 + 1.465 * seed);
+			vec2 launch = port + radial(angle) * range_m;
+			launch.y += 0.053 * drift * drift;
+			point += radial(atan(launch.y, launch.x + 0.00001) + 0.643 * fall * polarity) * length(launch) * (1.0 - fall);
+			width = (0.013 + 0.043 * pow(spin, 3.0)) * (1.0 - 0.372 * fall);
+			streak = width * 1.52 + extent * (0.331 + 0.26 * height) * (1.0 - fast);
+			streak += 0.38 * fall * (1.0 - fall);
+			angle += (azimuth + PI - angle + polarity * 0.144) * smoothstep(0.008, 0.297, fall);
+			light = smoothstep(0.0, 0.011, age) * (1.0 - smoothstep(0.849, 1.0, fall));
+			light *= (2.151 - 0.937 * fast) * (1.0 - 0.546 * smoothstep(0.057, 0.366, age)) + 0.86 * fall;
+		} else {
+			float t = clamp((time - 0.003 - spin * 0.009) / 0.104, 0.0, 1.0);
+			angle = azimuth + (seed - 0.5) * 0.51 + polarity * t * 0.093;
+			float range_m = (0.18 + height * height) * 8.6;
+			point += src + radial(angle) * t * range_m * (1.4 - 0.38 * t);
+			width = (0.009 + pow(spin, 3.0) * 0.037) * 1.91;
+			streak = width * 1.2 + range_m * (0.12 + 0.16 * height) * (1.0 - t);
+			light = smoothstep(0.0, 0.099, t) * (1.0 - smoothstep(0.3, 1.0, t));
+		}
+	} else if (time > 0.009 && time < 0.087) {
+		// The luminous rivets leave a short exposure behind the breaking
+		// ring. A few grains of hot dust shear off either side of each.
+		int index = INSTANCE_ID - 8000;
+		int k = index % 48;
+		vec4 arc_path = wakes[index / 48];
+		vec2 path = arc_path.zw - arc_path.xy;
+		float span = length(path);
+		vec2 axis = path / max(0.0001, span);
+		vec2 cross_axis = vec2(-axis.y, axis.x);
+		float radius = length(arc_path.zw);
+		float alive = smoothstep(0.009, 0.032, time) * (1.0 - smoothstep(0.063, 0.087, time));
+		alive *= smoothstep(0.046, 0.5, span) * (1.0 - smoothstep(8.1, 15.7, radius));
+		cold = step(0.0, -polarity * axis.x + 0.124 * (spin - 0.5));
+		float z = clamp(radius * 0.296, 0.76, 2.47);
+		angle = atan(path.y, path.x + 0.00001);
+		if (k < 4) {
+			width = (k == 0 ? 0.072 : 0.246) * z;
+			streak = min(5.6, span * 1.36);
+			light = alive * (k == 0 ? 1.89 : 0.5);
+			if (k >= 2) {
+				angle += (k == 2 ? PI * 0.5 : 0.0);
+				width = (k == 2 ? 0.034 : 0.351) * z;
+				streak = (k == 2 ? 0.592 : 0.408) * z;
+				light = alive * (k == 2 ? 1.98 : 1.86);
+				foil = 3.0;
+			} else {
+				point -= axis * streak * 0.493;
+			}
+			point += arc_path.zw;
+		} else {
+			float u = 0.058 + 0.85 * pow(height, 0.821);
+			float spread = (spin - 0.5) * (0.318 + 0.503 * seed + 0.48 * (1.0 - u));
+			point += arc_path.xy + path * u + cross_axis * spread * z;
+			angle -= spread * 0.346;
+			width = (0.009 + 0.038 * pow(seed, 5.0)) * z;
+			streak = 0.057 + 0.376 * min(4.0, span) * seed;
+			light = alive * (0.57 + 1.04 * seed);
+		}
 	}
 	vec3 gold = mix(vec3(1.0, 0.372, 0.03), vec3(1.0, 0.959, 0.534), height);
 	vec3 jade = mix(vec3(0.017, 0.684, 0.774), vec3(0.495, 1.0, 0.937), spin);
@@ -185,7 +247,11 @@ void fragment() {
 		float streak = (1.0 - smoothstep(0.25, 0.98, abs(p.y))) * (1.0 - smoothstep(0.1, 0.96, abs(p.x)));
 		alpha = mix(alpha, streak, blur);
 	}
-	if (foil > 1.5) {
+	if (foil > 2.5) {
+		float r = length(p);
+		hot = exp(-r * r * 8.54);
+		alpha = 0.581 * exp(-4.07 * r) + 0.57 * hot;
+	} else if (foil > 1.5) {
 		// Two planes sharing a hammered fold catch the light in turn.
 		float v = p.y + 0.23 * p.x;
 		float outline = 1.0 - max(abs(v) + 0.59 * abs(p.x), abs(p.x) + 0.28 * v);

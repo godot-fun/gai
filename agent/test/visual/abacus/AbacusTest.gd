@@ -107,7 +107,7 @@ func advance_to_pose(effect: Abacus, contact: float) -> void:
 
 
 ## The cue interpolator must stay strictly forward through a skip, even
-## when the clasp advances just 2.52 ms in 420 ms of screen time.
+## when the mechanism advances only 1.8 ms during the entire hold.
 func speed_ramps_hold_contact_without_reversing_time_test() -> void:
 	var motion := Abacus.Instrument.DialMotion.new()
 	var prior := motion.READY
@@ -117,9 +117,10 @@ func speed_ramps_hold_contact_without_reversing_time_test() -> void:
 		assert(rate > motion.STILL_RATE - 0.0001 and rate < 2.0)
 		prior = stamp
 	assert(motion.shot_time(motion.WIND_UP) == 0.0)
-	for i in range(-9, 34):
+	assert(motion.STILL_RATE < 0.003 and motion.HOLD >= 0.7)
+	for i in range(-9, roundi(motion.HOLD * 100) + 1):
 		var stamp := motion.shot_time(motion.WIND_UP + i / 100.0)
-		assert(absf(stamp - 0.00006 * i) < 0.000001)
+		assert(absf(stamp - motion.STILL_RATE * i * 0.01) < 0.000001)
 	assert(is_equal_approx(motion.shot_time(motion.CREST), 0.036))
 	assert(is_equal_approx(motion.shot_time(motion.RELEASE), motion.FLAT))
 	for key: Vector3 in motion.TIMING:
@@ -130,6 +131,32 @@ func speed_ramps_hold_contact_without_reversing_time_test() -> void:
 		if u > 0.0:
 			var left := (motion.shot_time(u) - motion.shot_time(u - h)) / h
 			assert(absf(left - right) < 0.012)
+	pass
+
+
+## The live effect accumulates frame deltas. Rehearsal steps the same
+## events in quarters. Both clocks must register a single clean stop.
+func exact_contact_and_ignition_survive_accumulated_steps_test() -> void:
+	for fps: int in [20, 60, 120, 240]:
+		var m := Abacus.Instrument.DialMotion.new()
+		m.start()
+		m.advance(5.0)
+		m.summon()
+		var strike := roundi(m.WIND_UP * fps)
+		var ignite := roundi(m.IGNITION * fps)
+		for i in range(1, ignite + 2):
+			m.advance(1.0 / fps)
+			if i < strike:
+				assert(m.lock_age < 0.0 and m.contact < 0.0)
+			elif i == strike:
+				assert(m.lock_age == 0.0 and m.contact == 0.0 and m.shot_age == m.WIND_UP)
+			elif i == ignite:
+				assert(m.contact == m.STILL_END and m.shot_age == m.IGNITION)
+				assert(m.impact() == Vector4(m.HOLD, 1.0, 0.0, 0.0))
+			if i <= ignite:
+				assert(m.burst == 0.0 and m.dolly == 0.0)
+			else:
+				assert(m.burst > 0.0 and m.dolly > 0.0)
 	pass
 
 
@@ -203,8 +230,12 @@ func live_tool_tracks_the_clasp_then_settles_on_the_register_test() -> void:
 			assert(lens.glass.get_shader_parameter("shutter") == 0.0)
 			effect.step_abacus(motion.WIND_UP - motion.age)
 			effect.update_view(0.0)
+			var stop_zoom := lens.zoom
+			assert(stop_zoom > 2.31 and is_equal_approx(rig.machine.detent, 1.0))
+			effect.step_abacus(motion.SETTLED - motion.age)
+			effect.update_view(0.0)
 			var minimum := lens.zoom
-			assert(minimum < 1.37 and is_equal_approx(rig.machine.detent, 1.0))
+			assert(minimum < 1.37 and minimum < 0.5 * stop_zoom)
 			effect.step_abacus(motion.CREST - motion.age)
 			effect.update_view(0.0)
 			assert(motion.fold == 1.0 and motion.surge > 0.99)
@@ -290,15 +321,26 @@ func the_wave_crosses_the_lens_after_an_unbroken_hold_test() -> void:
 		var rig := effect.instrument
 		var sensor := rig.stage.size
 		var latch := effect.lens.framing * rig.clasp(1.0)
+		var still := Vector2.ZERO
 		var before := rig.distance
-		for i in range(11):
-			effect.step_abacus(m.HOLD / 11.0)
+		for i in range(45):
+			effect.step_abacus(m.HOLD / 45.0)
 			effect.update_view(0.0)
 			assert(m.fold == 1.0 and m.compression > 0.99)
 			assert(m.front == 0.0 and m.flash == 0.0 and m.jolt == 0.0 and effect.conjunction.shock == Vector4.ZERO)
 			var veil: Vector4 = effect.lens.glass.get_shader_parameter("wavefront")
 			assert(veil.x == 0.0 and veil.w == 0.0)
-			assert(latch.distance_to(effect.lens.framing * rig.clasp(1.0)) < effect.unit * 0.021)
+			var current := effect.lens.framing * rig.clasp(1.0)
+			if i == 0:
+				assert(latch.distance_to(current) > effect.unit * 0.21)
+			if m.age >= m.SETTLED:
+				if still == Vector2.ZERO:
+					still = current
+				assert(still.distance_to(current) < effect.unit * 0.021)
+				assert(rig.axes.is_equal_approx(Basis.IDENTITY))
+			assert(m.burst < 0.000001)
+			check_framing(effect)
+		assert(still != Vector2.ZERO and m.collapse == 1.0)
 		var wave := 0.0
 		for t: float in [m.CREST, m.IGNITION + 0.331, m.IGNITION + 0.42, m.TRANSIT, m.TRANSIT + 0.08]:
 			effect.step_abacus(t - m.age)
@@ -327,7 +369,14 @@ func the_wave_crosses_the_lens_after_an_unbroken_hold_test() -> void:
 func interruption_holds_the_cue_and_clears_the_lens_test() -> void:
 	await (Engine.get_main_loop() as SceneTree).process_frame
 	var effect := mount_abacus()
-	for when: float in [0.12, 0.72, 1.13, 2.39, 2.58, 2.86, 3.02, 3.15, 3.317, 3.51, 3.91, 4.18, 4.26, 4.48, 4.73, 5.03, 6.4]:
+	var m := effect.motion
+	var cuts := [
+		0.12, 0.72, 1.13, m.MATE - 0.09, m.MATE, m.INSERT, m.SWING, m.SEAL,
+		m.TRIP, m.WIND_UP - 0.018, m.WIND_UP, m.WIND_UP + 0.028, m.WIND_UP + 0.125,
+		m.DRAW_IN, m.SETTLED, m.IGNITION - 0.16, m.IGNITION - 0.033, m.IGNITION,
+		m.IGNITION + 0.012, m.WAVE_START, m.CREST, m.TRANSIT, m.TRANSIT + 0.23, 6.4
+	]
+	for when: float in cuts:
 		for stop: bool in [false, true]:
 			effect.on_agent_start(1)
 			effect.step_abacus(5.26)
@@ -346,11 +395,11 @@ func interruption_holds_the_cue_and_clears_the_lens_test() -> void:
 				assert(effect.motion.shot_age == stopped_at)
 				if when <= effect.motion.IGNITION:
 					assert(effect.motion.surge == 0.0 and effect.motion.flash == 0.0)
-					assert(effect.motion.dolly == 0.0 and effect.motion.front == 0.0)
+					assert(effect.motion.dolly == 0.0 and effect.motion.front == 0.0 and effect.motion.burst == 0.0)
 					assert(effect.conjunction.shock == Vector4.ZERO)
 			assert(effect.lens.framing.is_equal_approx(Transform2D.IDENTITY))
 			assert(effect.motion.shot_weight == 0.0 and not effect.conjunction.visible)
-			assert(effect.lens.pane.weight == 0.0)
+			assert(effect.lens.pane.weight == 0.0 and not effect.conjunction.threads.visible)
 	effect.set_visual_visible(false, false)
 	assert(effect.lens.film.size == Vector2i(2, 2) and effect.lens.last_time == -1.0)
 	effect.on_agent_start(2)
@@ -439,6 +488,7 @@ func the_contact_impulse_is_independent_of_render_steps_test() -> void:
 			fine.advance(1.0 / 240.0)
 		assert(motion.bend.is_equal_approx(fine.bend))
 		assert(motion.light().is_equal_approx(fine.light()))
+		assert(motion.impact().is_equal_approx(fine.impact()))
 		assert(is_equal_approx(motion.release, fine.release))
 		assert(is_equal_approx(motion.dolly, fine.dolly))
 		assert(is_equal_approx(motion.front, fine.front))

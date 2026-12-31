@@ -150,7 +150,7 @@ func all_nine_dogs_clear_the_rotor_before_it_spins_test() -> void:
 	for hand in range(2):
 		pose(machine, m.CYCLE + 0.1)
 		m.summon()
-		for sample in range(-24, 119):
+		for sample in range(-60, ceili(Motion.HOLD * 240.0) + 37):
 			pose(machine, Motion.WIND_UP + sample / 240.0)
 			var rotor := machine.batches[Part.ROTOR].get_instance_transform(0)
 			for i in range(9):
@@ -167,6 +167,100 @@ func all_nine_dogs_clear_the_rotor_before_it_spins_test() -> void:
 					var tip := (dog[2] + dog[3]) * 0.5
 					assert(tip.length() < Parts.RACE)
 					assert(absf(cos(tip.angle() * Parts.ROTOR_TEETH) + 1.0) < EPSILON)
+	machine.free()
+	pass
+
+
+## Screen-space sparks, the steel dogs and the two jaws share one
+## landing time. Sample inside a frame as well as on its boundaries.
+func nine_hammers_accelerate_to_one_stop_and_stay_seated_test() -> void:
+	var machine := new_machine()
+	var m := machine.motion
+	for hand: float in [1.0, -1.0]:
+		pose(machine, Motion.CYCLE + 0.1)
+		m.summon()
+		pose(machine, Motion.TRIP)
+		assert(m.polarity == hand and machine.stroke == 0.0)
+		assert(is_equal_approx(machine.clearance, Parts.THROW))
+		var reference := machine.torque
+		var last := machine.clearance
+		var velocity := 0.0
+		for i in range(1, 97):
+			pose(machine, lerpf(Motion.TRIP, Motion.WIND_UP, i / 96.0))
+			var step := last - machine.clearance
+			assert(step > velocity and machine.torque == reference)
+			velocity = step
+			last = machine.clearance
+			assert(m.burst == 0.0 and m.collapse == 0.0 and m.axial == 1.0)
+			for j in range(9):
+				var frame := m.spindle(j - 3.5)
+				var point := frame.affine_inverse() * machine.bolt_points[j]
+				var gap := m.RADIUS - point.y - Parts.MOUTH
+				assert(absf(gap - machine.clearance) < EPSILON)
+				assert(absf(point.x) < EPSILON)
+				assert(i == 96 or gap > EPSILON)
+		assert(machine.clearance == 0.0 and machine.stroke == 1.0)
+		assert(velocity * 96.0 > 2.36 * Parts.THROW)
+		var parked := machine.bolt_points.duplicate()
+		var previous := 0.0
+		for i in range(1, 181):
+			pose(machine, Motion.WIND_UP + Motion.HOLD * i / 180.0)
+			assert(machine.bolt_points == parked and machine.torque == reference)
+			assert(machine.shutter == 1.0 and machine.stroke == 1.0)
+			assert(m.collapse >= previous and m.collapse <= 1.0)
+			assert(m.front == 0.0 and m.flash == 0.0 and m.burst == 0.0)
+			previous = m.collapse
+		assert(previous == 1.0)
+		pose(machine, Motion.IGNITION + 1.0 / 30.0)
+		assert(m.burst > 0.98 and m.front == 0.0 and machine.kick == 0.0)
+		pose(machine, Motion.IGNITION + 0.087)
+		assert(machine.stroke == 0.0 and machine.kick > 0.0)
+	machine.free()
+	pass
+
+
+## The large shoulder and the narrow dog run on separate decks. Test
+## both shoulders in the coordinates of the actual moving rotor. The
+## working gap on each side must survive a change of handedness.
+func slides_fit_their_milled_banks_and_clear_the_hinge_pin_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var machine := new_machine()
+	var m := machine.motion
+	var outline := Parts.shoulder_profile()
+	var left := Parts.bank_profile(-1.0)
+	var right := Parts.bank_profile(1.0)
+	for hand: float in [1.0, -1.0]:
+		pose(machine, Motion.CYCLE + 0.1)
+		m.summon()
+		for j in range(31):
+			pose(machine, lerpf(Motion.MATE, Motion.INSERT, j / 30.0))
+			assert(machine.batches[Part.MORTISE].get_instance_custom_data(8).r == 0.0)
+		for j in range(61):
+			pose(machine, lerpf(Motion.TRIP, Motion.WIND_UP, j / 60.0))
+			var rotor := machine.batches[Part.ROTOR].get_instance_transform(0)
+			var pin := m.spindle(4.5).affine_inverse() * machine.key
+			var limit := (pin * Vector3(0.0, 1.227, 0.123)).y
+			for i in range(9):
+				var seat := rotor * Transform3D(Clockwork.spin((i - 3.5 - 3.0 * hand) * Motion.ANGLE), Vector3.ZERO)
+				var inverse := seat.affine_inverse()
+				var shoe := inverse * machine.batches[Part.BOLT].get_instance_transform(i)
+				var carriage := inverse * machine.batches[Part.PISTON].get_instance_transform(i)
+				assert(shoe.basis.is_equal_approx(Basis.IDENTITY))
+				assert(carriage.origin.y + 0.678 > shoe.origin.y - 1.1885)
+				assert(carriage.origin.y - 0.576 + m.RADIUS > limit)
+				assert(shoe.origin.y - 1.1885 + m.RADIUS > limit)
+				var face := PackedVector2Array()
+				for v in outline:
+					var a := shoe * Vector3(v.x, v.y, 0.186)
+					face.append(Vector2(a.x, a.y))
+				assert(Geometry2D.intersect_polygons(left, face).is_empty())
+				assert(Geometry2D.intersect_polygons(right, face).is_empty())
+				if j == 60:
+					assert(absf(face[2].y + Parts.LAND) < EPSILON)
+					assert(absf(face[1].y + Parts.MOUTH) < EPSILON)
+					assert(absf(right[0].x - face[1].x - Parts.PLAY) < EPSILON)
+					assert(absf(right[-1].x - face[2].x - Parts.PLAY) < EPSILON)
 	machine.free()
 	pass
 
@@ -196,7 +290,7 @@ func the_lens_keeps_the_steel_pin_and_both_cam_pivots_on_screen_test() -> void:
 		var sensor := rig.stage.size
 		var window := Rect2(Vector2.ZERO, bounds).grow(-0.03 * minf(bounds.x, bounds.y))
 		for i in range(30):
-			effect.step_abacus(2.54 + i / 32.0 - m.age)
+			effect.step_abacus(Motion.MATE - 0.32 + i / 32.0 - m.age)
 			effect.update_view(0.0)
 			assert(rig.stage.size == sensor)
 			if i == 16:
@@ -215,12 +309,147 @@ func the_lens_keeps_the_steel_pin_and_both_cam_pivots_on_screen_test() -> void:
 		effect.update_view(0.0)
 		assert(rig.axes.is_equal_approx(Basis.IDENTITY))
 		assert(effect.lens.stage.rotation == 0.0)
-		assert(rig.stage.size == sensor and rig.size.is_equal_approx(rig.FIELD * effect.unit))
+		assert(rig.stage.size == sensor and rig.size.x <= (rig.FIELD.x * effect.unit) + EPSILON)
+		effect.step_abacus(Motion.SETTLED - m.age)
+		effect.update_view(0.0)
+		assert(rig.size.is_equal_approx(rig.FIELD * effect.unit))
 		effect.step_abacus(Motion.CREST - m.age)
 		effect.update_view(0.0)
 		assert(rig.stage.size == sensor and rig.machine.launch_axis == rig.axes.z)
 		assert(rig.machine.kick > 2.0 and effect.lens.pane.weight > 0.99)
 	effect.free()
+	pass
+
+
+## Sweep the phase between a user event and the next refresh. A
+## 24 Hz presentation must still show the recoil, never a pre-echo.
+func the_hammer_survives_a_contact_between_frames_test() -> void:
+	assert(Abacus.CinematicLens.hammer(-0.016) == Vector3.ZERO)
+	assert(Abacus.CinematicLens.hammer(0.0) == Vector3.ZERO)
+	for fps: int in [20, 24, 30, 60, 90, 144]:
+		for phase in range(64):
+			var maximum := 0.0
+			var time := phase / (64.0 * fps)
+			while time < 0.18:
+				var impulse := Abacus.CinematicLens.hammer(time)
+				maximum = maxf(maximum, Vector2(impulse.x, impulse.y).length())
+				time += 1.0 / fps
+			assert(maximum > (0.022 if fps < 24 else 0.03) and maximum < 0.07)
+	assert(Abacus.CinematicLens.hammer(0.18) == Vector3.ZERO)
+	pass
+
+
+func all_nine_heads_fit_the_frame_and_the_intake_tracks_their_positions_test() -> void:
+	var effect := Abacus.new()
+	effect.size = Vector2(1600, 900)
+	effect.on_agent_start(1)
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	tree.root.add_child(effect)
+	effect.set_process(false)
+	effect.set_visual_visible(true, false)
+	var rig := effect.instrument
+	var m := effect.motion
+	var glass := effect.lens.glass
+	for bounds: Vector2 in [Vector2(1600, 900), Vector2(720, 1280), Vector2(900, 900), Vector2(2120, 900)]:
+		effect.size = bounds
+		effect.step_abacus(Motion.CYCLE + 0.1)
+		m.summon()
+		var short := minf(bounds.x, bounds.y)
+		var visible := Rect2(Vector2.ZERO, bounds).grow(-0.05 * short)
+		var initial := PackedVector2Array()
+		for i in range(37):
+			effect.step_abacus(lerpf(Motion.TRIP, Motion.WIND_UP, i / 36.0) - m.age)
+			effect.update_view(0.0)
+			for j in range(9):
+				var tip := rig.project(rig.machine.bolt_points[j])
+				var screen := effect.lens.framing * tip
+				assert(visible.has_point(screen))
+				if i == 0:
+					initial.append(screen)
+				elif i == 36:
+					assert(screen.distance_to(initial[j]) > 0.138 * short)
+					var radius: float = glass.get_shader_parameter("contact_radius")
+					assert(absf(radius - screen.distance_to(bounds * 0.5) / short) < EPSILON)
+		var fx := effect.conjunction
+		assert(not fx.threads.visible and effect.lens.pane.weight == 0.0)
+		effect.step_abacus(Motion.WIND_UP + 0.512 - m.age)
+		effect.update_view(0.0)
+		assert(fx.threads.visible and m.collapse > 0.25 and m.collapse < 0.64)
+		assert(effect.lens.pane.weight == 0.0 and effect.lens.stage.rotation == 0.0)
+		var feeds: PackedVector4Array = fx.intake.get_shader_parameter("joints")
+		assert(feeds.size() == 9 and fx.intake.get_shader_parameter("arrest_cue") == m.impact())
+		for j in range(9):
+			var tap := feeds[j]
+			var hub := rig.project(m.center)
+			assert((hub + Vector2(tap.x, tap.y) * effect.unit).distance_to(rig.project(rig.machine.drive_points[j])) < 0.001)
+			assert((hub + Vector2(tap.z, tap.w) * effect.unit).distance_to(rig.project(rig.machine.bolt_points[j])) < 0.001)
+		effect.step_abacus(Motion.IGNITION - m.age)
+		effect.update_view(0.0)
+		assert(not fx.threads.visible and m.collapse == 1.0 and m.burst == 0.0)
+		assert(glass.get_shader_parameter("contact_radius") == 0.0)
+		assert(not rig.machine.caps_airborne)
+		effect.step_abacus(Motion.CREST - m.age)
+		effect.update_view(0.0)
+		assert(rig.machine.caps_airborne)
+		var wakes: PackedVector4Array = fx.spray.get_shader_parameter("wakes")
+		assert(wakes.size() == 9)
+		for j in range(9):
+			var trace := wakes[j]
+			var head := Vector2(trace.z, trace.w)
+			var tail := Vector2(trace.x, trace.y)
+			assert(trace.is_finite() and head.length() > tail.length() + 0.18)
+			if DisplayServer.get_name() != "headless":
+				var pose_on_cap := rig.machine.batches[Part.VENT].get_instance_transform(j)
+				var jewel := rig.project(pose_on_cap * Parts.VENT_TIP)
+				assert((rig.project(m.center) + head * effect.unit).distance_to(jewel) < 0.001)
+		effect.step_abacus(Motion.TRANSIT - m.age)
+		effect.update_view(0.0)
+		assert(not rig.machine.caps_airborne)
+	effect.free()
+	pass
+
+
+## The ram cannot spin loose while the pin is seated. After the throw
+## back, guide, piston and bolt must pass the eye as one rigid cartridge.
+func cartridge_clears_the_race_before_it_flies_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var machine := new_machine()
+	var m := machine.motion
+	for side in range(2):
+		pose(machine, Motion.CYCLE + 0.1)
+		m.summon()
+		var frame := machine.batches[Part.MORTISE]
+		var blade := machine.batches[Part.BOLT]
+		var rod := machine.batches[Part.PISTON]
+		pose(machine, Motion.IGNITION)
+		var seated := frame.get_instance_transform(0)
+		for i in range(1, 14):
+			pose(machine, Motion.IGNITION + i / 240.0)
+			if machine.stroke > 0.0:
+				assert(frame.get_instance_transform(0).is_equal_approx(seated))
+				assert(machine.kick == 0.0)
+		pose(machine, Motion.IGNITION + 0.067)
+		assert(machine.stroke == 0.0)
+		var shell := frame.get_instance_transform(0).affine_inverse()
+		var key := shell * blade.get_instance_transform(0)
+		var piston := shell * rod.get_instance_transform(0)
+		for i in range(18, 91):
+			pose(machine, Motion.IGNITION + i / 240.0)
+			for j in range(9):
+				var mount := frame.get_instance_transform(j)
+				var relative := mount.affine_inverse()
+				assert((relative * blade.get_instance_transform(j)).is_equal_approx(key))
+				assert((relative * rod.get_instance_transform(j)).is_equal_approx(piston))
+				if i == 53:
+					assert(mount.origin.z > seated.origin.z + 3.0)
+					assert(frame.get_instance_custom_data(j).r == 1.0)
+		pose(machine, Motion.TRANSIT)
+		for j in range(9):
+			for batch: MultiMesh in [frame, blade, rod]:
+				assert(batch.get_instance_custom_data(j).r == 0.0)
+	machine.free()
 	pass
 
 

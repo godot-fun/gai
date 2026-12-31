@@ -7,6 +7,10 @@ const Carving := preload("res://agent/views/visuals/abacus/Carving.gd")
 const RIM := Motion.RADIUS + Carving.RAIL
 const OUTER := 9.27
 const AXLE := 1.637
+const TABLE_HEIGHT := 0.641
+const VENT_STONE := Vector3(0, 0, 0.236)
+const VENT_RADIUS := 0.124
+const VENT_TIP := VENT_STONE + Vector3.BACK * (VENT_RADIUS * TABLE_HEIGHT)
 const KNUCKLE := 0.298
 const DRIVER_TEETH := 20
 const PINION_TEETH := 12
@@ -24,8 +28,17 @@ const DOG := [
 	Vector2(-0.054, 0.857), Vector2(0.054, 0.857),
 	Vector2(0.031, 1.039), Vector2(-0.031, 1.039)
 ]
-const HOME := Motion.RADIUS - TOP_LAND - BOLT_REACH - 0.005
-enum Part { CRADLE, DRIVE, IDLER, ARM, CAP, LEFT, RIGHT, GUIDE, BARREL, KEY, CAM, TONGUE, TRACK, ROTOR, IRIS, BOLT, STRUT, MORTISE, VENT, COUNT }
+const LAND := TOP_LAND + 0.005
+const HOME := Motion.RADIUS - LAND - BOLT_REACH
+const SHOULDER := 0.55
+const MOUTH := LAND + BOLT_REACH - SHOULDER
+const NOSE := 0.151
+const HEEL := 0.201
+const PLAY := 0.006
+const THROW := 1.34
+## The guide mouth has 0.094 free travel behind the fully cocked head.
+const GUIDE_Y := HOME - THROW - 0.638
+enum Part { CRADLE, DRIVE, IDLER, ARM, CAP, LEFT, RIGHT, GUIDE, BARREL, KEY, CAM, TONGUE, TRACK, ROTOR, IRIS, BOLT, STRUT, MORTISE, VENT, PISTON, COUNT }
 
 
 func arrays() -> Array:
@@ -67,6 +80,8 @@ func arrays() -> Array:
 	result.append(take())
 	vent()
 	result.append(take())
+	piston()
+	result.append(take())
 	return result
 
 
@@ -82,7 +97,7 @@ func jewel(at: Vector3, r: float, stone: int) -> void:
 	var first := uv.size()
 	lathe(at, PackedVector2Array([
 		Vector2(0.7, 0.18) * r, Vector2(0.693, 0.33) * r,
-		Vector2(0.51, 0.537) * r, Vector2(0.28, 0.621) * r, Vector2(0.0, 0.641) * r
+		Vector2(0.51, 0.537) * r, Vector2(0.28, 0.621) * r, Vector2(0.0, TABLE_HEIGHT) * r
 	]), Finish.EMERALD if stone == Finish.JADE else Finish.GARNET, 14)
 	# Normalize the gem coordinates independently of its setting.
 	for i in range(first, uv.size()):
@@ -271,6 +286,7 @@ func rotor() -> void:
 	ring(Vector3(0, 0, 0.09), 1.374, 1.466, 0.067, Finish.GOLD, 144)
 	for i in range(9):
 		var a := i * Motion.ANGLE
+		locking_bay(a + 0.5 * Motion.ANGLE)
 		var u := Vector2.UP.rotated(a)
 		var p := Vector3(u.x, u.y, 0.0) * AXLE
 		plate(p + Vector3.BACK * 0.121, Vector3(0.29, 0.29, 0.083), 0.048, Finish.GOLD, a + PI * 0.25)
@@ -310,17 +326,78 @@ func iris() -> void:
 	pass
 
 
+## This pair of banks is machined into the upper face of the rotor.
+## The die for the wide shoulder and the die for the slot share both
+## tapers. The small steel dog still works in the gear one floor down.
+static func shoulder_profile() -> PackedVector2Array:
+	return PackedVector2Array([
+		Vector2(-HEEL, SHOULDER), Vector2(HEEL, SHOULDER),
+		Vector2(NOSE, BOLT_REACH), Vector2(-NOSE, BOLT_REACH)
+	])
+
+
+static func bank_profile(side: float) -> PackedVector2Array:
+	var path := PackedVector2Array([
+		Vector2(HEEL + PLAY, -MOUTH), Vector2(0.366, -MOUTH),
+		Vector2(0.512, -MOUTH + 0.16), Vector2(0.466, -2.046),
+		Vector2(0.347, -1.932), Vector2(NOSE + PLAY, -1.932),
+		Vector2(NOSE + PLAY, -LAND)
+	])
+	if side < 0.0:
+		for i in range(path.size()):
+			path[i].x *= -1.0
+		path.reverse()
+	return path
+
+
+func locking_bay(angle: float) -> void:
+	base = Transform3D(Basis(Vector3.BACK, angle), Vector3.ZERO)
+	var mid := (LAND + MOUTH) * 0.5
+	plate(Vector3(0, -mid + 0.08, 0.021), Vector3(0.782, MOUTH - LAND + 0.16, 0.019), 0.108, Finish.BRONZE)
+	plate(Vector3(0, -mid, 0.031), Vector3(0.435, MOUTH - LAND, 0.016), 0.035, Finish.INK)
+	plate(Vector3(0, -LAND + 0.074, 0.126), Vector3(0.378, 0.148, 0.186), 0.015, Finish.GOLD)
+	plate(Vector3(0, -LAND + 0.033, 0.221), Vector3(0.257, 0.028, 0.017), 0.006, Finish.LUME)
+	for side: float in [-1.0, 1.0]:
+		cut(bank_profile(side), 0.077, 0.263, 0.034, Finish.GOLD)
+		var p := Vector3(side * 0.317, -2.193, 0.217)
+		plate(p, Vector3(0.162, 0.405, 0.029), 0.059, Finish.BLUED, 0.082 * side)
+		screw(p + Vector3(-0.012 * side, 0.077, 0.017), 0.067, side * 0.68)
+		for j in range(3):
+			plate(p + Vector3(0.009 * side, -0.065 - 0.044 * j, 0.017), Vector3(0.095, 0.018, 0.013), 0.005, Finish.IVORY, side * 0.249)
+	base = Transform3D.IDENTITY
+	pass
+
+
 func bolt() -> void:
-	plate(Vector3(0.0, 0, -0.084), Vector3(0.278, 1.574, 0.153), 0.067, Finish.BRONZE)
-	plate(Vector3(0, 0.103, 0.016), Vector3(0.209, 1.308, 0.064), 0.058, Finish.GOLD)
-	plate(Vector3(0, 0.079, 0.048), Vector3(0.083, 0.9, 0.048), 0.031, Finish.BLUED)
-	plate(Vector3(0, 0.127, 0.082), Vector3(0.043, 0.806, 0.028), 0.014, Finish.LUME)
-	jewel(Vector3(0, -0.544, 0.054), 0.157, Finish.JADE)
-	plate(Vector3(0, 0.763, 0.07), Vector3(0.395, 0.326, 0.16), 0.072, Finish.GOLD)
-	plate(Vector3(0, 0.753, 0.164), Vector3(0.308, 0.107, 0.063), 0.038, Finish.ENAMEL)
-	# A narrow dog fits into every sixth tooth space. The wide shoulders
-	# stop five thousandths of a pitch short of the two adjacent lands.
+	# Recessed ram sliding under the bridge. The head never passes
+	# through the guides, even at full cock.
+	plate(Vector3(0, -0.396, -0.018), Vector3(0.423, 1.585, 0.182), 0.079, Finish.BRONZE)
+	plate(Vector3(0, -0.418, 0.092), Vector3(0.387, 1.461, 0.085), 0.079, Finish.GOLD)
+	plate(Vector3(0, -0.326, 0.149), Vector3(0.247, 1.384, 0.048), 0.078, Finish.BLUED)
+	plate(Vector3(0, -0.34, 0.176), Vector3(0.068, 1.19, 0.032), 0.026, Finish.LUME)
+	for side: float in [-1.0, 1.0]:
+		for i in range(5):
+			plate(Vector3(0.091 * side, -0.376 - i * 0.149, 0.178), Vector3(0.07, 0.034, 0.017), 0.01, Finish.IVORY, -side * 0.56)
+	# At home the silver taper fills the two jaw faces, the broad
+	# transverse gold land bottoms out and the dog seats below it.
 	cut(PackedVector2Array(DOG), -0.009, 0.102, 0.012, Finish.STEEL)
+	cut(shoulder_profile(), 0.186, 0.153, 0.027, Finish.STEEL)
+	var arrow := PackedVector2Array([
+		Vector2(-0.123, 0.616), Vector2(0, 0.672), Vector2(0.123, 0.616),
+		Vector2(0.087, 0.792), Vector2(0, 0.863), Vector2(-0.087, 0.792)
+	])
+	cut(arrow, 0.266, 0.024, 0.008, Finish.ENAMEL)
+	for side: float in [-1.0, 1.0]:
+		plate(Vector3(side * 0.044, 0.754, 0.279), Vector3(0.122, 0.043, 0.012), 0.008, Finish.LUME, -side * 0.71)
+	plate(Vector3(0, 0.242, 0.071), Vector3(0.579, 0.577, 0.324), 0.117, Finish.BRONZE)
+	plate(Vector3(0, 0.431, 0.126), Vector3(0.672, 2.0 * (SHOULDER - 0.431), 0.305), 0.058, Finish.GOLD)
+	plate(Vector3(0, 0.436, 0.284), Vector3(0.542, 0.104, 0.038), 0.034, Finish.ENAMEL)
+	plate(Vector3(0, 0.438, 0.304), Vector3(0.334, 0.041, 0.012), 0.021, Finish.IVORY)
+	plate(Vector3(0, 0.13, 0.217), Vector3(0.473, 0.398, 0.129), 0.09, Finish.GOLD)
+	plate(Vector3(0, 0.127, 0.28), Vector3(0.372, 0.331, 0.047), 0.068, Finish.BLUED)
+	jewel(Vector3(0, 0.124, 0.313), 0.163, Finish.JADE)
+	for side: float in [-1.0, 1.0]:
+		plate(Vector3(side * 0.104, -0.155, 0.201), Vector3(0.216, 0.068, 0.042), 0.022, Finish.STEEL, -side * 0.365)
 	pass
 
 
@@ -335,19 +412,34 @@ func strut() -> void:
 	pass
 
 
-## Slot on the beam for the moving bolt. The arch passes over the body
-## of the slider, leaving its narrow working face and jewel exposed.
+## Open guide on the upper beam. A bridge captures the ram from the
+## back and the two bronze cheeks leave clearance for its raised spine.
 func mortise() -> void:
-	plate(Vector3(0, 0.416, 0.14), Vector3(0.519, 1.124, 0.226), 0.116, Finish.BRONZE)
-	plate(Vector3(0, 0.414, 0.248), Vector3(0.34, 0.958, 0.062), 0.109, Finish.INK)
+	plate(Vector3(0, -0.087, -0.039), Vector3(0.842, 1.162, 0.169), 0.124, Finish.BRONZE)
+	plate(Vector3(0, -0.074, 0.041), Vector3(0.593, 1.068, 0.022), 0.061, Finish.INK)
 	for side: float in [-1.0, 1.0]:
-		var x := side * 0.211
-		plate(Vector3(x, 0.392, 0.353), Vector3(0.116, 1.061, 0.276), 0.033, Finish.GOLD)
-		plate(Vector3(x, 0.379, 0.498), Vector3(0.063, 0.952, 0.021), 0.013, Finish.BLUED)
-		for y: float in [0.003, 0.791]:
-			screw(Vector3(x, y, 0.527), 0.051, y * 4.1 + side)
-	plate(Vector3(0, 0.698, 0.574), Vector3(0.548, 0.165, 0.144), 0.07, Finish.GOLD)
-	plate(Vector3(0, 0.698, 0.656), Vector3(0.387, 0.088, 0.043), 0.029, Finish.ENAMEL)
+		var x := side * 0.342
+		plate(Vector3(x, -0.076, 0.259), Vector3(0.203, 1.146, 0.506), 0.078, Finish.GOLD)
+		plate(Vector3(x, -0.079, 0.513), Vector3(0.128, 1.003, 0.039), 0.061, Finish.BLUED)
+		for y: float in [-0.515, 0.054]:
+			screw(Vector3(x, y, 0.544), 0.072, y * 4.1 + side)
+		plate(Vector3(x, -0.232, 0.538), Vector3(0.042, 0.34, 0.026), 0.02, Finish.IVORY)
+	plate(Vector3(0, 0.319, 0.616), Vector3(0.944, 0.224, 0.175), 0.073, Finish.GOLD)
+	plate(Vector3(0, 0.319, 0.706), Vector3(0.762, 0.137, 0.043), 0.043, Finish.ENAMEL)
+	for i in range(-3, 4):
+		plate(Vector3(0.09 * i, 0.319, 0.731), Vector3(0.043, 0.091, 0.017), 0.013, Finish.IVORY if i else Finish.LUME, 0.25)
+	pass
+
+
+## The lower slider overlaps the shoe even at full extension, keeping
+## the back of the ram clear of the pin head on the ninth spindle.
+func piston() -> void:
+	plate(Vector3(0, 0.051, -0.189), Vector3(0.447, 1.254, 0.098), 0.043, Finish.STEEL)
+	plate(Vector3(0, 0.054, -0.133), Vector3(0.337, 1.189, 0.024), 0.056, Finish.BLUED)
+	for i in range(10):
+		var y := 0.573 - 0.113 * i
+		plate(Vector3(0, y, -0.12), Vector3(0.372, 0.068, 0.016), 0.016, Finish.GOLD, 0.084)
+	plate(Vector3(0, 0.044, -0.113), Vector3(0.089, 1.167, 0.006), 0.027, Finish.ENAMEL)
 	pass
 
 
@@ -370,5 +462,5 @@ func vent() -> void:
 		screw(Vector3(end.x, end.y, 0.118), 0.053, 0.56 * side)
 	plate(Vector3(0, 0, 0.132), Vector3(0.312, 0.312, 0.126), 0.051, Finish.GOLD, PI * 0.25)
 	ring(Vector3(0, 0, 0.199), 0.0, 0.175, 0.061, Finish.ENAMEL, 28)
-	jewel(Vector3(0, 0, 0.236), 0.124, Finish.JADE)
+	jewel(VENT_STONE, VENT_RADIUS, Finish.JADE)
 	pass

@@ -14,7 +14,7 @@ const NEAR_MASK := 2
 const FAR_MASK := 4
 ## A clean hold precedes the first split. The crack clock is real time
 ## even while the dial is almost still.
-const START := DialMotion.WIND_UP + DialMotion.HOLD * 0.54
+const START := DialMotion.IGNITION - 0.048
 const END := 1.13
 
 class Layout extends RefCounted:

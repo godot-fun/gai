@@ -285,6 +285,7 @@ func pose(center: Vector2, unit: float, phase: float, gaze: Vector2, ending: flo
 	var strike := motion.light()
 	metal.set_shader_parameter("strike_light", strike)
 	enamel.set_shader_parameter("strike_light", strike)
+	enamel.set_shader_parameter("arrest_cue", motion.impact())
 	jade.set_shader_parameter("strike_light", strike)
 	metal.set_shader_parameter("assembly", assembly)
 	petals.visible = motion.fold > 0.065 and assembly > 0.17

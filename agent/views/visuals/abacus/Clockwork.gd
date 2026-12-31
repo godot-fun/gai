@@ -10,7 +10,9 @@ const RELIEF := preload("res://agent/views/visuals/abacus/Relief.gdshader")
 const PITCH := Motion.ANGLE
 const RAIL := Parts.Carving.RAIL
 const KNUCKLE_Y := -2.217
-const COUNTS := [9, 9, 18, 18, 9, 9, 9, 9, 2, 1, 2, 2, 1, 1, 9, 9, 45, 9, 9]
+## All motion off the face waits for the lower dogs to clear the teeth.
+const CLEARED := 0.0064
+const COUNTS := [9, 9, 18, 18, 9, 9, 9, 9, 2, 1, 2, 2, 1, 1, 9, 9, 45, 9, 9, 9]
 
 static var stock: Array[ArrayMesh] = []
 var batches: Array[MultiMesh] = []
@@ -22,9 +24,12 @@ var detent := 0.0
 var seal := 0.0
 var swivel := 0.0
 var shutter := 0.0
+var stroke := 0.0
+var clearance := 0.0
 var torque := 0.0
 var lift := 0.0
 var kick := 0.0
+var thrust := 0.0
 var iris_center := Vector3.ZERO
 var launch_axis := Vector3.BACK
 var leaves: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY]
@@ -32,6 +37,9 @@ var cams: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY]
 var key := Transform3D.IDENTITY
 var drive_points := PackedVector3Array()
 var bolt_points := PackedVector3Array()
+var caps_airborne := false
+var cap_light := PackedVector3Array()
+var cap_tail := PackedVector3Array()
 
 
 ## Worker creates only packed arrays. Keep the same mesh handles even if
@@ -52,6 +60,8 @@ func setup(drive: Motion, planes: Vector2) -> void:
 	name = "Clockwork"
 	drive_points.resize(9)
 	bolt_points.resize(9)
+	cap_light.resize(9)
+	cap_tail.resize(9)
 	visible = false
 	if stock.is_empty():
 		mill()
@@ -102,6 +112,8 @@ func place(part: int, slot: int, pose: Transform3D, show: float, heat: float, in
 	match part:
 		Part.VENT: opening = -1.0
 		Part.BARREL: opening = 1.0
+		Part.BOLT: opening = 6.0
+		Part.MORTISE, Part.PISTON: opening = 7.0
 		Part.CRADLE, Part.DRIVE, Part.IDLER, Part.ARM, Part.CAP: opening = 2.0
 		Part.LEFT, Part.RIGHT: opening = 3.0
 		Part.STRUT: opening = 4.0
@@ -170,34 +182,46 @@ func pose(assembly: float, toward_eye: Vector3 = Vector3.BACK) -> void:
 		seal = 0.0
 		swivel = 0.0
 		shutter = 0.0
+		stroke = 0.0
+		clearance = 0.0
 		lift = 0.0
 		kick = 0.0
+		caps_airborne = false
+		thrust = 0.0
 		torque = 0.0
 		return
 	var engage := move(t, Motion.MATED, Motion.PINNED)
 	pin = engage * (1.0 - move(t, 2.32, 2.52))
-	# The last stop is on the wall clock. It still has a readable throw
-	# while the rotation of the face has slowed to 0.006 of normal speed.
+	# The sear runs on the wall clock even when the scenery almost stops.
 	var beat := motion.shot_age
 	var unlock := move(t, 2.13, 2.32)
 	swivel = move(beat, Motion.INSERT, Motion.SWING) * (1.0 - move(t, 2.21, 2.32))
 	seal = strike(beat, Motion.SWING, Motion.SEAL) * (1.0 - move(t, 2.13, 2.21))
 	var snap := move(beat, Motion.SEAL, Motion.WIND_UP)
 	detent = snap * (1.0 - unlock)
-	var take_up := move(beat, Motion.SEAL + 0.132, Motion.WIND_UP - 0.107)
-	var shut := 0.77 * take_up + 0.23 * strike(beat, Motion.WIND_UP - 0.117, Motion.WIND_UP)
+	var take_up := move(beat, Motion.SEAL + 0.132, Motion.TRIP)
+	# Cock against the bridge while the last tooth passes. From the trip
+	# onward one stroke drives every station, with finite speed at impact.
+	var cock := move(beat, Motion.SEAL + 0.23, Motion.TRIP - 0.021)
+	var free := move(t, Motion.STILL_END, CLEARED)
+	var impact := strike(beat, Motion.TRIP, Motion.WIND_UP)
+	stroke = impact * (1.0 - free)
+	clearance = Parts.THROW * (1.0 - stroke) * (0.719 + 0.281 * cock)
+	var shut := 0.714 * take_up + 0.286 * impact
 	shutter = (0.18 * move(t, -0.174, Motion.MATED) + 0.82 * shut) * (1.0 - move(t, 0.009, 0.139))
-	var align_race := move(beat, Motion.SEAL, Motion.WIND_UP - 0.09)
+	var align_race := move(beat, Motion.SEAL, Motion.TRIP)
 	torque = motion.polarity * PITCH * (1.232 * move(t, -0.87, -0.156) + 0.768 * engage + align_race)
 	var raised := move(t, -0.66, -0.365) * (1.0 - move(t, -0.317, -0.045))
-	lift = 1.81 * raised + 0.42 * (1.0 - engage) + 0.18 * (1.0 - snap)
-	kick = 1.86 * motion.surge + 0.43 * motion.dolly
+	lift = 1.81 * raised + 0.42 * (1.0 - engage) + 0.18 * (1.0 - take_up)
+	thrust = move(t, CLEARED, 0.016)
+	kick = (1.86 * motion.surge + 0.43 * motion.dolly) * thrust
 	relief.set_shader_parameter("strength", motion.force * move(t, -1.19, -0.847) * (1.0 - move(t, 2.57, 2.93)))
 	finish.set_shader_parameter("strike_light", motion.light())
 	finish.set_shader_parameter("cycle", Vector4(motion.force * assembly, motion.polarity, detent, motion.surge))
 	finish.set_shader_parameter("axle", motion.center)
 	finish.set_shader_parameter("rail_radius", motion.bend.y + RAIL)
-	finish.set_shader_parameter("latch", Vector4(pin, seal, beat - Motion.SEAL, beat - Motion.WIND_UP))
+	finish.set_shader_parameter("latch", Vector4(pin, seal, beat - Motion.SEAL, stroke))
+	finish.set_shader_parameter("arrest_cue", motion.impact())
 	for i in range(9):
 		station(i, t)
 	clasp(t)
@@ -301,37 +325,76 @@ func hub(t: float) -> void:
 	place(Part.ROTOR, 0, rotor, show, heat, 0.0)
 	var uncurl := 1.0 - shutter
 	var pivot := Basis(Vector3.BACK, -1.296 * uncurl) * Basis(Vector3.UP, -0.113 * uncurl)
+	var flight := clampf((t - CLEARED - 0.0003) / 0.059, 0.0, 1.36)
+	caps_airborne = flight > 0.0 and flight < 1.36
 	for i in range(9):
-		release_cap(i, rotor, t, show, heat)
+		release_cap(i, rotor, flight, show, heat)
 		var frame := spin(i * PITCH)
 		var bearing := iris_center + frame * Vector3(0, -Parts.AXLE, 0.242)
 		var blade := Transform3D(frame * pivot, bearing)
 		place(Part.IRIS, i, blade, show, heat, i - 4)
-		var x := i - 3.5
-		var delay := 0.029 * absf(x)
-		var aligned := move(t, -0.576 + delay, -0.234 + delay)
-		var plunge := move(motion.shot_age, Motion.SEAL + 0.139 + delay, Motion.WIND_UP - 0.089)
-		var land := strike(motion.shot_age, Motion.WIND_UP - 0.091, Motion.WIND_UP)
-		var unlock := 1.0 - move(t, Motion.STILL_END, 0.0054)
-		var slide := (0.27 * move(t, -0.133 + 0.45 * delay, Motion.PINNED) + 0.54 * plunge + 0.19 * land * unlock) * (1.0 - retract)
-		var pos := Vector3(0.0, lerpf(1.032, Parts.HOME, slide), 0.686 - 1.28 * (1.0 - aligned + retract))
-		pos.z += 0.29 * (1.0 - slide) + 0.52 * motion.surge
-		var gate := motion.spindle(x)
-		var shoe := gate.translated_local(pos)
-		var socket := gate.translated_local(Vector3(0.0, Parts.Carving.BEAM, pos.z - 0.303))
-		place(Part.MORTISE, i, socket, aligned * (1.0 - retract), heat, x)
-		bolt_points[i] = shoe * Vector3(0.0, -0.544, 0.158)
-		place(Part.BOLT, i, shoe, aligned * (1.0 - retract), heat + sin(PI * slide), x)
+		cartridge(i, t, heat)
 		var root := motion.spindle(i - 4) * Vector3(0, RAIL, 0.03)
 		var mount := iris_center + spin((i - 4) * PITCH) * Vector3(0, -1.74, -0.07)
 		join_ends(36 + i, root, mount, show, heat, i - 4)
 	pass
 
 
+## A cartridge stays on its spindle until the dog has cleared the
+## bronze race. Pressure then lifts the whole guide, with the ram still
+## captured in it. Both pieces bank about the same point on the shoe.
+func cartridge(i: int, t: float, heat: float) -> void:
+	var x := i - 3.5
+	var delay := 0.029 * absf(x)
+	var aligned := move(t, -0.576 + delay, -0.234 + delay)
+	# The hinge pin passes through the ninth well. Its bridge may
+	# rise only after the pin has travelled through all six bearings.
+	if i == 8:
+		aligned *= move(motion.shot_age, Motion.INSERT, Motion.SWING)
+	var feed := move(t, -0.136 + 0.45 * delay, Motion.PINNED)
+	var pos := Vector3(0.0, Parts.HOME - lerpf(Parts.THROW, clearance, feed), 0.686 - 1.28 * (1.0 - aligned))
+	pos.z += 0.18 * (1.0 - feed) + 0.52 * motion.surge * thrust
+	var gate := motion.spindle(x)
+	var flight := clampf((t - CLEARED - 0.0007) / 0.061, 0.0, 1.28)
+	var shoulder := pos + Vector3(0.0, Parts.SHOULDER, 0.267)
+	bolt_points[i] = gate * shoulder
+	if flight > 0.0:
+		var rise := flight * (0.37 + 0.63 * flight)
+		var bank := move(flight, 0.03, 0.917)
+		var flutter := sin(i * 4.781)
+		var pivot := pos + Vector3(0.0, -0.416, 0.0)
+		var angle := motion.polarity * (-0.56 + flutter * 0.224) * bank
+		var roll := spin(angle) * Basis(Vector3.UP, motion.polarity * (0.87 + 0.27 * flutter) * bank)
+		roll *= Basis(Vector3.RIGHT, bank * (0.324 + 0.59 * flutter))
+		var slip := Vector3(0.302 * flutter, -0.55, 0.0) * bank
+		gate = gate * Transform3D(roll, pivot - roll * pivot + slip)
+		gate.origin += launch_axis * (rise * (12.913 + 1.283 * flutter))
+		if flight == 1.28:
+			aligned = 0.0
+	var shoe := gate.translated_local(pos)
+	var socket := gate.translated_local(Vector3(0.0, Parts.GUIDE_Y, pos.z - 0.303))
+	var piston_y := Parts.GUIDE_Y + 0.433 - 0.315 * (Parts.HOME - pos.y)
+	var piston := gate.translated_local(Vector3(0.0, piston_y, pos.z))
+	place(Part.PISTON, i, piston, aligned, heat, x)
+	place(Part.MORTISE, i, socket, aligned, heat, x)
+	place(Part.BOLT, i, shoe, aligned, heat + sin(PI * stroke), x)
+	pass
+
+
 ## The cap leaves its seat as a ring. Only once it clears the gear
 ## do the nine sectors separate, bank edge-on and pass the camera.
-func release_cap(i: int, rotor: Transform3D, t: float, show: float, heat: float) -> void:
-	var flight := clampf((t - 0.0067) / 0.079, 0.0, 1.36)
+func release_cap(i: int, rotor: Transform3D, flight: float, show: float, heat: float) -> void:
+	var current := cap_pose(i, rotor, flight)
+	place(Part.VENT, i, current, show if flight < 1.36 else 0.0, heat, i - 4)
+	# A second sample under the same camera produces a continuous
+	# exposure on a seek, even when the last frame was before ignition.
+	if caps_airborne:
+		cap_light[i] = current * Parts.VENT_TIP
+		cap_tail[i] = cap_pose(i, rotor, maxf(flight - 0.263, 0.0)) * Parts.VENT_TIP
+	pass
+
+
+func cap_pose(i: int, rotor: Transform3D, flight: float) -> Transform3D:
 	var rise := flight * (0.27 + 0.73 * flight)
 	var spread := move(flight, 0.23, 1.21)
 	var flutter := sin(i * 2.96)
@@ -343,6 +406,4 @@ func release_cap(i: int, rotor: Transform3D, t: float, show: float, heat: float)
 	var center := rotor.origin + heading * Vector3(0, -travel, advance)
 	center += launch_axis * rise * (7.639 + flutter * 0.598)
 	var roll := Basis(Vector3.UP, cant) * Basis(Vector3.RIGHT, -0.51 * spread)
-	var pose_on_ring := Transform3D(heading * roll, center)
-	place(Part.VENT, i, pose_on_ring, show if flight < 1.36 else 0.0, heat, i - 4)
-	pass
+	return Transform3D(heading * roll, center)

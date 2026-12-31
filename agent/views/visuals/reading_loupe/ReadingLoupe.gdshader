@@ -82,8 +82,10 @@ vec3 typeset(vec2 uv, vec2 pixel) {
 
 #include "res://agent/views/visuals/reading_loupe/Studio.gdshaderinc"
 #include "res://agent/views/visuals/reading_loupe/Caustics.gdshaderinc"
+#include "res://agent/views/visuals/reading_loupe/Metal.gdshaderinc"
 #include "res://agent/views/visuals/reading_loupe/Iris.gdshaderinc"
 #include "res://agent/views/visuals/reading_loupe/Housing.gdshaderinc"
+#include "res://agent/views/visuals/reading_loupe/GlassEdge.gdshaderinc"
 #include "res://agent/views/visuals/reading_loupe/Optics.gdshaderinc"
 
 void vertex() {
@@ -105,12 +107,15 @@ vec3 focus_marks(vec2 n, float r, float aa, float lock) {
 	float angle = asin(clamp(abs(n.y), 0.0, 1.0));
 	float separation = (1.0 - converge) * 0.91;
 	float trail = band(angle - separation, 0.0, 0.24, 0.022);
-	float tick = strip(angle - separation, max(0.005, aa * 1.8));
+	float tick = strip(angle - separation, max(0.0028, aa * 1.40));
 	float track = strip(r - 0.885, max(aa * 1.36, 0.003)) * trail;
-	float dot_light = tick * band(r, 0.855, 0.927, aa);
-	float glint = strip(angle - separation, 0.066) * strip(r - 0.888, 0.027);
-	vec3 marker = (0.63 * accent.rgb + 0.37 * SILVER) * (track + dot_light + glint * 0.41);
-	vec3 spark = SILVER * lock * strip(angle, 0.018) * strip(r - 0.90, 0.065);
+	float dot_light = tick * (0.50 * band(r, 0.861, 0.912, aa) + 0.49 * strip(r - 0.886, 0.012));
+	float glint = strip(angle - separation, 0.048) * strip(r - 0.888, 0.021);
+	vec3 marker = mix(accent.rgb, KEY_RGB, 0.56) * (track * 0.58 + dot_light + glint * 0.27);
+	float star = 2.04 * strip(angle, max(aa * 1.7, 0.0057)) * strip(r - 0.884, 0.010);
+	star += 0.61 * strip(angle, 0.011) * strip(r - 0.896, 0.032);
+	star += 0.19 * strip(angle, 0.057) * strip(r - 0.886, 0.008);
+	vec3 spark = KEY_RGB * lock * star;
 	return marker * gate + spark;
 }
 
@@ -128,16 +133,21 @@ void fragment() {
 	float lock = returning ? 0.0 : strip(stage - 0.795, 0.055);
 	float opacity = smoothstep(0.045, 0.205, stage);
 	vec4 result = vec4(0.0);
-	if (r > 1.0 - aa) {
+	// Resolve the tooth tips into the silhouette only at sufficient scale.
+	float crown = 1.0;
+	if (r > 0.98 && aa < 0.003) {
+		crown -= 0.0011 * (1.0 - knurl(n, aa).x) * (1.0 - smoothstep(0.0007, 0.003, aa));
+	}
+	if (r > crown - aa) {
 		float rear = length(plane(p, nz, BARREL_DEPTH));
 		result = ground(p, p / distance_on_page, distance_on_page, rear, aa, SCREEN_UV, lock);
-		if (rear < 1.0 + aa) {
-			float depth = clamp((r - 1.0) / max(0.0001, r - rear), 0.0, 1.0);
-			vec3 wall = barrel(n, depth, aa);
-			result = mix(result, vec4(wall, 1.0), 1.0 - smoothstep(1.0 - aa, 1.0 + aa, rear));
+		if (rear < crown + aa) {
+			float depth = clamp((r - crown) / max(0.0001, r - rear), 0.0, 1.0);
+			vec3 wall = barrel(n, depth, nz, aa, page_bounce(p));
+			result = mix(result, vec4(wall, 1.0), 1.0 - smoothstep(crown - aa, crown + aa, rear));
 		}
 	}
-	if (r < 1.0 + aa) {
+	if (r < crown + aa) {
 		vec2 light = vec2(cos(phase), sin(phase));
 		float gleam = smoothstep(0.87, 1.0, dot(n, light)) * (0.52 * activity + 0.83 * pulse);
 		float bearing = acos(clamp(-n.y, -1.0, 1.0));
@@ -150,7 +160,7 @@ void fragment() {
 			color = glass(p, local, n, r, nz, gleam, lock, SCREEN_PIXEL_SIZE, aa);
 		}
 		if (r > GLASS - aa) {
-			vec3 metal = housing(n, r, aa, gleam, FRAGCOORD.xy);
+			vec3 metal = housing(p, n, r, nz, aa, gleam, page_bounce(p));
 			color = mix(color, metal, smoothstep(GLASS - aa, GLASS + aa, r));
 		}
 		if (r > 0.76) {
@@ -158,24 +168,24 @@ void fragment() {
 				vec3 marks = focus_marks(n, r, aa, lock);
 				if (light_theme) {
 					// A dark hairline keeps the registration legible against white.
-					color *= 1.0 - min(0.76, 1.6 * visual_peak(marks));
+					color *= 1.0 - min(0.65, 1.27 * visual_peak(marks));
 				}
-				color += marks;
+				color = add_light(color, marks);
 			}
 			float along = length(n - light);
 			float flare = strip(along, 0.083) * strip(r - GLASS, 0.013)
 				+ strip(along, 0.014) * strip(r - GLASS, 0.048);
-			color += mix(accent.rgb, SILVER, 0.65) * flare * (0.18 * activity + 0.76 * pulse);
+			color = add_light(color, mix(accent.rgb, SILVER, 0.76) * flare * (0.14 * activity + 0.69 * pulse));
 			float clasp = strip(PI - bearing - 1.56 * completion, 0.125);
-			color += mix(GOLD, SILVER, 0.6) * clasp * strip(r - 0.93, 0.017) * smoothstep(0.0, 0.28, completion);
+			color = add_light(color, mix(CARD_RGB, SILVER, 0.6) * clasp * strip(r - 0.93, 0.013) * smoothstep(0.0, 0.28, completion));
 		}
-		result = mix(result, vec4(color, 1.0), 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r));
+		result = mix(result, vec4(color, 1.0), 1.0 - smoothstep(crown - aa, crown + aa, r));
 	}
 	result.a *= opacity;
 	if (stage < 0.25) {
 		// A single reflection picks out the front edge before the case arrives.
 		float arc = strip(r - 0.988, max(0.006, 1.8 * aa)) + 0.24 * strip(r - 0.988, 0.055);
-		float beam = smoothstep(0.55, 1.0, dot(n, KEY_LIGHT)) * band(stage, 0.087, 0.153, 0.086);
+		float beam = smoothstep(0.55, 1.0, dot(n, key_axis())) * band(stage, 0.087, 0.153, 0.086);
 		result = mix(result, vec4(mix(accent.rgb, SILVER, 0.81), 1.0), min(1.0, arc * beam));
 	}
 	COLOR.rgb = result.rgb;

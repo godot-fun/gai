@@ -7,6 +7,7 @@ render_mode unshaded, cull_disabled;
 // A pair of repoussé leaves behind each rod. The two mirrored halves of a
 // petal meet between neighbouring rods just before the brass clasp shuts.
 uniform vec4 curvature;
+uniform vec4 arrest_cue;
 uniform float phase;
 uniform float assembly;
 uniform vec3 pulse;
@@ -132,5 +133,17 @@ void fragment() {
 	float current = 0.5 + 0.5 * cos(sector * 0.69813 - 1.72);
 	vec3 halo = mix(vec3(0.07, 0.91, 1.0), vec3(1.0, 0.562, 0.121), current);
 	color += arrest() * (halo * wire_light * 0.91 + 0.19 * enamel + 0.21 * gilt * trim);
+	// Leave a dark ground around the nine empty mortises. Light runs
+	// along the engraving only once the steel has hit the two banks.
+	float dt = arrest_cue.x;
+	float isolate = smoothstep(-0.491, -0.24, dt) * (1.0 - smoothstep(0.127, 0.35, dt));
+	float radius = length(plate.xy);
+	float wave = 2.47 + 7.13 * (1.0 - exp(-6.7 * max(0.0, dt)));
+	float load = exp(-2.17 * abs(radius - wave)) * smoothstep(0.0, 0.03, dt);
+	load *= 1.0 - smoothstep(0.218, 0.394, dt);
+	float falling = abs(radius - 9.442 * (1.0 - arrest_cue.y));
+	float return_wave = exp(-1.88 * falling) * smoothstep(0.004, 0.134, arrest_cue.y);
+	color *= 1.0 - 0.743 * isolate * strike_light.w;
+	color += halo * (wire_light + 0.137) * (load * 1.47 + return_wave * 1.18) * strike_light.w;
 	ALBEDO = color;
 }

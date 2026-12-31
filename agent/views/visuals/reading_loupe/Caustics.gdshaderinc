@@ -9,7 +9,7 @@ varying vec4 fan_right;
 
 vec2 beam_axis() {
 	// As the glass leans, a different part of the long source clears the lip.
-	return normalize(-KEY_LIGHT - 3.5 * tilt);
+	return normalize(-key_axis() - 3.5 * tilt);
 }
 
 float land(vec2 axis, float distance_from_axis, vec3 incoming, float nz, float height, float index) {
@@ -19,12 +19,13 @@ float land(vec2 axis, float distance_from_axis, vec3 incoming, float nz, float h
 }
 
 // x: caustic radius. y: marginal ray at the exit pupil.
-// z: separation of opposite spectral ends. w: width of the ray bundle.
+// z: spectral separation. w: image of the opposite edge of the strip.
 vec4 trace_fan(float u, float nz, float height) {
 	vec2 axis = beam_axis();
 	float azimuth = 0.57 * u;
 	axis = axis * cos(azimuth) + vec2(-axis.y, axis.x) * sin(azimuth);
-	float s = clamp(0.899 - 0.074 * u * u + 0.53 * dot(axis, tilt) - 0.016 * u, 0.68, 0.954);
+	float source = length(normalize(strip_point() - studio_origin(vec3(0.0))).xy);
+	float s = clamp(source - 0.074 * u * u + 0.53 * dot(axis, tilt) - 0.016 * u, 0.68, 0.954);
 	vec3 incoming = to_lens(vec3(axis * s, -sqrt(1.0 - s * s)), nz);
 	// At a grazing angle the front cap hides part of its own aperture.
 	// Bound the ray fan by the tangent before fitting the fold.
@@ -41,7 +42,12 @@ vec4 trace_fan(float u, float nz, float height) {
 	float warm = land(axis, pupil, incoming, nz, height, IOR - 0.006);
 	float cool = land(axis, pupil, incoming, nz, height, IOR + 0.006);
 	float marginal = land(axis, limit, incoming, nz, height, IOR);
-	return vec4((warm + cool) * 0.5, marginal, abs(warm - cool), max(left, right) - min(mid, min(left, right)));
+	// Project the other side of the finite strip through the same pupil.
+	// This branch runs into the fold where the two images merge.
+	float outer = s - 0.029 * smoothstep(-0.73, 0.63, u + 1.8 * dot(tilt, CROSS_LIGHT));
+	vec3 line = to_lens(vec3(axis * outer, -sqrt(1.0 - outer * outer)), nz);
+	float edge = land(axis, pupil, line, nz, height, IOR);
+	return vec4((warm + cool) * 0.5, marginal, abs(warm - cool), edge);
 }
 
 // Two cubic spans on each side of the central ray. Shared tangents keep
@@ -65,52 +71,56 @@ vec4 caustic_profile(float u) {
 }
 
 // RGB is the color of the light hitting the surface. Alpha is its coverage.
-vec4 focused_light(vec2 n, float r, float aa, float lock) {
+vec4 focused_light(vec2 n, float r, float aa, float lock, out float loss) {
 	vec2 axis = beam_axis();
 	float along = dot(n, axis);
+	loss = 0.0;
 	if (along < 0.84 || aperture < 0.002) {
 		return vec4(0.0);
 	}
 	float u = atan(dot(n, vec2(-axis.y, axis.x)), along) / 0.57;
 	vec4 ray = caustic_profile(u);
 	float separation = max(0.0, ray.y - ray.x);
-	float tail = min(0.085, separation);
-	float density = 1.0 / (1.0 + 14.0 * max(ray.w, 0.0) + 3.0 * separation);
-	float waist = strip(u + 0.105, 0.29);
-	float extent = 1.0 - smoothstep(0.54, 1.0, abs(u));
-	float sharp = clamp(0.51 * density + 0.54 * waist + 0.28 * lock - 0.32 * suspension, 0.0, 1.0);
+	float split = max(0.0, ray.x - ray.w);
+	float density = 1.0 / (1.0 + 6.5 * separation + 5.0 * split);
+	float lateral = dot(tilt, CROSS_LIGHT);
+	float center = -0.106 - 1.56 * lateral - 0.062 * suspension;
+	float waist = strip(u - center, 0.215);
+	float extent = 1.0 - smoothstep(0.41, 0.995, abs(u));
+	float sharp = clamp(0.50 * density + 0.63 * waist + 0.31 * lock - 0.23 * suspension, 0.0, 1.0);
 	float d = r - ray.x;
-	float width = max(1.25 * aa, mix(0.017, 0.0043, sharp));
-	float red = strip(d - ray.z * 0.60, width);
-	float blue = strip(d + ray.z * 0.60, width);
-	float core = strip(d, width * 0.81);
+	float width = max(1.22 * aa, mix(0.014, 0.00385, sharp));
+	float red = strip(d - ray.z * 0.58, width);
+	float blue = strip(d + ray.z * 0.58, width);
+	float core = strip(d, width * 0.85);
 	float soft = strip(d, width * 3.4);
-	// A second pool of unfocused light gathers between the fold and the
-	// marginal ray. The source narrows as the diaphragm closes.
-	// A fold has a steep inner boundary and a one-sided falloff on
-	// the illuminated side. Round the singularity by the source width.
+
+	// One-sided falloff into the pool of light behind the fold.
 	float spread = smoothstep(-0.22 * width, 1.15 * width, d) * inversesqrt(1.0 + max(d, 0.0) / width);
-	float pool = strip(d - 0.32 * tail, 0.020 + tail * 0.54);
-	pool *= 0.52 + 1.83 * spread;
-	float secondary = strip(d - separation, max(1.35 * aa, 0.78 * width)) * smoothstep(0.002, 0.038, separation);
-	float glow = strip(d, 0.064);
-	float beam = 0.57 * core + 0.24 * (red + blue) + 0.15 * soft + 0.18 * pool
-		+ 0.090 * glow + 0.52 * secondary * strip(u - 0.215, 0.34);
-	float strength = (0.36 + 0.40 * waist + 0.36 * density + lock * 0.30) * (1.0 - 0.36 * resting);
+	float tail = min(0.08, separation);
+	float pool = strip(d - 0.32 * tail, 0.018 + tail * 0.57) * (0.48 + 2.23 * spread);
+	float thin = max(aa * 1.32, 0.0044 + 0.0026 * suspension);
+	float fork = strip(d + split, thin) * smoothstep(0.001, 0.012, split) * strip(u - 0.135 + lateral, 0.364);
+	float marginal = strip(d - separation, thin + 0.003) * smoothstep(0.004, 0.047, separation);
+	marginal *= strip(u + 0.25 + lateral * 1.83, 0.275);
+	float banding = 0.59 + 0.41 * waist - 0.20 * strip(u - center - 0.43, 0.13);
+	float beam = (0.62 * core + 0.19 * (red + blue) + 0.16 * soft + 0.145 * pool) * banding;
+	beam += 0.078 * strip(d, 0.068) + 0.44 * fork + 0.28 * marginal;
+	float strength = (0.41 + 0.36 * waist + 0.416 * density + lock * 0.21) * (1.0 - 0.27 * resting);
 	float gate = aperture * smoothstep(0.0, 0.6, aperture - 0.15 * abs(u)) * extent;
-	vec3 ice = vec3(0.14, 0.81, 1.0);
-	vec3 warm = vec3(1.0, 0.75, 0.39);
-	if (light_theme) {
-		ice = vec3(0.40, 0.67, 0.98);
-		warm = vec3(1.0, 0.81, 0.49);
-	}
-	// The relative irradiance of the two wavelength samples determines
-	// the fringe. Broader spots lose saturation as the colours overlap.
-	float tint = 0.38 + 0.51 * (red - blue) + 0.26 * clamp(d / width, -1.0, 1.0);
-	vec3 spectrum = mix(ice, warm, clamp(tint + 0.14 * u, 0.0, 1.0));
-	spectrum = mix(spectrum, vec3(0.70, 0.77, 1.0), secondary * 0.59);
-	vec3 color = mix(spectrum, vec3(1.0, 0.996, 0.975), core * (0.26 + 0.71 * waist));
-	return vec4(color, min(0.995, beam * strength * gate));
+	// The paper just inside the fold receives less light than its neighbour.
+	loss = gate * strip(d + 0.024, 0.054 + 0.35 * split);
+
+	// White core with spectral colour only at a resolved wavelength split.
+	float purity = smoothstep(0.22, 1.94, ray.z / width);
+	float hue = clamp(0.46 + 0.47 * (red - blue) + 0.31 * clamp(d / width, -1.0, 1.0), 0.0, 1.0);
+	vec3 cold = mix(RIM_RGB, vec3(0.17, 0.82, 1.0), purity);
+	vec3 warm = mix(CARD_RGB, vec3(1.0, 0.725, 0.31), purity);
+	vec3 spectrum = mix(cold, warm, hue);
+	spectrum = mix(spectrum, KEY_RGB, 0.58 * fork);
+	spectrum = mix(spectrum, CARD_RGB, 0.77 * marginal);
+	vec3 light = mix(spectrum, vec3(1.0, 0.992, 0.965), core * (0.34 + 0.64 * waist));
+	return vec4(light, min(0.996, beam * strength * gate));
 }
 
 // Contact, penumbra and caustic all move with the height of the same
@@ -120,11 +130,12 @@ vec4 ground(vec2 p, vec2 n, float r, float rear, float aa, vec2 uv, float lock) 
 	float height = page_depth();
 	float local_gap = height - BARREL_DEPTH - dot(tilt, n);
 	float air = clamp((local_gap - 0.39) * 4.7, 0.0, 1.0);
-	vec2 cast = -KEY_LIGHT * (0.044 + 0.086 * air) - tilt * 0.21;
+	vec2 cast = -key_axis() * (0.044 + 0.086 * air) - tilt * 0.21;
 	float distance_to_edge = max(0.0, length(p - cast) - 1.0);
 	float contact = strip(rear - 1.0, 0.021 + 0.023 * air);
 	float penumbra = strip(distance_to_edge, 0.076 + 0.063 * air);
-	float shadow = (0.56 - 0.31 * air) * contact + (0.46 - 0.17 * air) * penumbra;
+	float ambient = strip(rear - 1.0, 0.165 + 0.038 * air);
+	float shadow = (0.63 - 0.40 * air) * contact + (0.40 - 0.19 * air) * penumbra + 0.095 * ambient;
 	vec4 page = protected_ui(uv);
 	vec3 average = textureLod(ui, uv, 3.1).rgb;
 	float contrast = visual_peak(abs(average - paper.rgb));
@@ -135,11 +146,21 @@ vec4 ground(vec2 p, vec2 n, float r, float rear, float aa, vec2 uv, float lock) 
 	ink *= 0.16 + 0.84 * smoothstep(-0.05, 0.085, foreground - contrast);
 	float occupied = smoothstep(0.065, 0.42, contrast);
 	float protection = max(ink, 0.47 * occupied + 0.14 * page.a);
-	vec4 light = focused_light(n, r, aa, lock);
-	light.a *= (1.0 - 0.94 * protection) * (1.0 - smoothstep(1.29, 1.39, r));
-	shadow *= (light_theme ? 0.43 : 1.0) * (1.0 - 0.94 * protection);
-	shadow *= 1.0 - smoothstep(1.28, 1.405, r);
-	vec3 shade = light_theme ? vec3(0.10, 0.16, 0.26) : vec3(0.004, 0.009, 0.019);
+	float loss;
+	vec4 light = focused_light(n, r, aa, lock, loss);
+	float mask = (1.0 - 0.94 * protection) * (1.0 - smoothstep(1.29, 1.398, r));
+	shadow = (shadow * (light_theme ? 0.396 : 0.94) + 0.115 * loss) * mask;
+	shadow = clamp(shadow, 0.0, 1.0);
+	light.a *= mask;
+	// Tint reflected illumination by the local diffuse surface without
+	// feeding letters into the image. Preserve the background under alpha.
+	vec3 shade = light_theme ? vec3(0.132, 0.168, 0.212) : vec3(0.006, 0.010, 0.015);
+	vec3 tint = average / max(0.10, visual_peak(average));
+	vec3 tint_light = light.rgb * mix(vec3(1.0), tint, 0.154);
+	vec3 unlit = mix(page.rgb, shade, shadow);
+	vec3 reflected = unlit + (1.0 - unlit) * tint_light;
+	// On bright surfaces keep the spectral shoulders of the penumbra.
+	reflected *= 1.0 - 0.33 * (1.0 - tint_light) * unlit;
 	float alpha = shadow * (1.0 - light.a) + light.a;
-	return vec4((shade * shadow * (1.0 - light.a) + light.rgb * light.a) / max(0.0001, alpha), alpha);
+	return vec4((shade * shadow * (1.0 - light.a) + reflected * light.a) / max(0.0001, alpha), alpha);
 }

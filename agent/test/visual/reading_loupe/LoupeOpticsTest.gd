@@ -340,6 +340,14 @@ func focusing_sharpens_a_stroke_without_displacing_it_test() -> void:
 	pass
 
 
+static func mount_paper(view: SubViewport) -> ColorRect:
+	var page := ColorRect.new()
+	page.color = Colors.DARK_BACKGROUND
+	page.size = view.size
+	view.add_child(page)
+	return page
+
+
 static func mount_glass(view: SubViewport, paper: Color) -> ReadingLoupe:
 	var effect := ReadingLoupe.new()
 	view.add_child(effect)
@@ -354,16 +362,82 @@ static func mount_glass(view: SubViewport, paper: Color) -> ReadingLoupe:
 	return effect
 
 
+## Follow the projected dial and sample halfway between tick marks.
+## Average three neighbours to avoid sampling a single knurl or cut.
+static func track_level(image: Image, effect: ReadingLoupe, track: float, notch: int) -> float:
+	var center := effect.size * ReadingLoupe.LENS_CENTER_UV
+	var radius := effect.size.y * ReadingLoupe.LENS_RADIUS
+	var level := 0.0
+	for i in range(notch - 1, notch + 2):
+		var theta := TAU * (i + 0.5) / 120.0
+		var q := Vector2(sin(theta), -cos(theta)) * lerpf(0.918, 1.0, track)
+		var point := Vector2i(center + effect.pose.project(q) * radius)
+		level += image.get_pixelv(point).g
+	return level / 3.0
+
+
+func brushed_dial_and_polished_cut_reflect_independently_test() -> void:
+	if OSUtils.is_headless():
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var view := SimulateAgent.create_visual_viewport(tree.root, Vector2i(1200, 800))
+	var page := mount_paper(view)
+	var effect := mount_glass(view, page.color)
+	var highlights: Array[Vector2] = []
+	for lean: float in [-0.11, 0.0, 0.11]:
+		effect.pose.tilt = Vector2(lean, 0.0)
+		effect.apply_shader_state()
+		await RenderingServer.frame_post_draw
+		var frame := view.get_texture().get_image()
+		var left := track_level(frame, effect, 0.55, -17)
+		var top := track_level(frame, effect, 0.55, -5)
+		highlights.append(Vector2(left, top))
+		if is_zero_approx(lean):
+			var cut := track_level(frame, effect, 0.826, -2)
+			var dial := track_level(frame, effect, 0.55, -2)
+			var unlit := track_level(frame, effect, 0.826, 13)
+			assert(cut > dial + 0.27 and cut > unlit + 0.29, str([cut, dial, unlit]))
+			assert(track_level(frame, effect, 0.55, -11) > dial + 0.18)
+	# The same group of ticks goes from bright to dark as the ring leans.
+	assert(highlights[0].y > highlights[2].y + 0.23 and highlights[2].x > highlights[0].x + 0.14, str(highlights))
+	view.free()
+	pass
+
+
+func clear_field_retains_neutral_and_coloured_paper_test() -> void:
+	if OSUtils.is_headless():
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var view := SimulateAgent.create_visual_viewport(tree.root, Vector2i(1200, 800))
+	var page := mount_paper(view)
+	var effect := mount_glass(view, page.color)
+	var center := effect.size * ReadingLoupe.LENS_CENTER_UV
+	var radius := effect.size.y * ReadingLoupe.LENS_RADIUS
+	effect.apply_shader_state()
+	for paper: Color in [Colors.DARK_BACKGROUND, Color(0.22, 0.50, 0.69), Color(0.87, 0.87, 0.87)]:
+		page.color = paper
+		effect.loupe_material.set_shader_parameter("paper", paper)
+		await RenderingServer.frame_post_draw
+		var image := view.get_texture().get_image()
+		# This meridian runs between the specular images of the lamps.
+		for fraction: float in [0.0, 0.5, 0.64, 0.75]:
+			var p := Vector2i(center + Vector2.RIGHT * (fraction * radius))
+			var sample := image.get_pixelv(p)
+			var delta := sample - paper
+			assert(maxf(absf(delta.r), maxf(absf(delta.g), absf(delta.b))) < 0.026, str([fraction, sample, paper]))
+	view.free()
+	pass
+
+
 func nine_blades_lock_and_dynamic_caustic_pixels_test() -> void:
 	if OSUtils.is_headless():
 		return
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	var view := SimulateAgent.create_visual_viewport(tree.root, Vector2i(1200, 800))
-	var page := ColorRect.new()
-	page.color = Colors.DARK_BACKGROUND
-	page.size = view.size
-	view.add_child(page)
+	var page := mount_paper(view)
 	var effect := mount_glass(view, page.color)
 	var center := effect.size * ReadingLoupe.LENS_CENTER_UV
 	var radius := effect.size.y * ReadingLoupe.LENS_RADIUS
@@ -392,6 +466,13 @@ func nine_blades_lock_and_dynamic_caustic_pixels_test() -> void:
 	for side: float in [-1.0, 1.0]:
 		var witness := Vector2i(center + Vector2(side * radius * 0.883, 0.0))
 		assert(locked.get_pixelv(witness).g > settled.get_pixelv(witness).g + 0.45)
+		# A small, bright core must not blow out the glass/metal boundary.
+		var clipped := 0
+		for offset in range(-12, 13):
+			var c := locked.get_pixelv(witness + Vector2i(offset, 0))
+			if minf(c.r, minf(c.g, c.b)) > 0.985:
+				clipped += 1
+		assert(clipped <= 2, str(clipped))
 	assert(blade_seams(settled, center, radius * 0.60).is_empty())
 	var rays: Array[Vector2] = []
 	for side: float in [-1.0, 1.0]:
@@ -462,22 +543,22 @@ func reflection_moves_while_the_reading_plane_stays_put_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	var view := SimulateAgent.create_visual_viewport(tree.root, Vector2i(1200, 800))
-	var page := ColorRect.new()
-	page.color = Colors.DARK_BACKGROUND
-	page.size = view.size
-	view.add_child(page)
+	var page := mount_paper(view)
 	var effect := mount_glass(view, page.color)
 	var center := effect.size * ReadingLoupe.LENS_CENTER_UV
 	var radius := effect.size.y * ReadingLoupe.LENS_RADIUS
 	var positions: Array[Vector2] = []
-	for lean: float in [-0.09, 0.0, 0.09]:
+	for step in range(-4, 5):
+		var lean := step * 0.03
 		effect.pose.tilt = Vector2(lean, 0.0)
 		effect.apply_shader_state()
 		await RenderingServer.frame_post_draw
 		var image := view.get_texture().get_image()
 		positions.append(reflection_center(image, center, radius))
 		assert(absf(image.get_pixelv(Vector2i(center)).g - page.color.g) < 0.007)
-	assert(positions[0].x > positions[1].x + 0.03 and positions[1].x > positions[2].x + 0.03, str(positions))
+	assert(positions[1].x > positions[4].x + 0.03 and positions[4].x > positions[7].x + 0.03, str(positions))
+	for i in range(1, positions.size()):
+		assert(positions[i].x < positions[i - 1].x, str(positions))
 	page.color = Color(0.97, 0.97, 0.97)
 	effect.loupe_material.set_shader_parameter("paper", page.color)
 	effect.loupe_material.set_shader_parameter("light_theme", true)
@@ -510,10 +591,7 @@ func projected_caustic_moves_with_height_and_preserves_ink_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	var view := SimulateAgent.create_visual_viewport(tree.root, Vector2i(1200, 800))
-	var page := ColorRect.new()
-	page.color = Colors.DARK_BACKGROUND
-	page.size = view.size
-	view.add_child(page)
+	var page := mount_paper(view)
 	var stroke := ColorRect.new()
 	stroke.color = Color.WHITE
 	stroke.size = Vector2(3, 36)

@@ -10,25 +10,30 @@ const UNROLL := 1.48
 const INTRO := 2.88
 ## Only the mechanism and light use remapped time. Streaming and tool
 ## feedback continue on the event clock during the hold.
-const MATE := 2.86
-const INSERT := 3.09
-const SWING := 3.278
-const SEAL := 3.365
-const WIND_UP := 3.94
+const MATE := 2.36
+const INSERT := MATE + 0.23
+const SWING := INSERT + 0.188
+const SEAL := SWING + 0.087
+## The race indexes first. One sear releases all nine slides, then
+## the camera recoils and clears the rim before the light drains away.
+const WIND_UP := 3.60
+const TRIP := WIND_UP - 0.158
+const SETTLED := WIND_UP + 0.384
+const DRAW_IN := WIND_UP + 0.257
 ## Relative poses on the slow clock. The hinge barrels must be coaxial
 ## before the pin can drop. The last turn traps it under the cam.
 const MATED := -0.033
 const PINNED := -0.012
-const STILL_RATE := 0.006
-const HOLD := 0.33
+const STILL_RATE := 0.0024
+const HOLD := 0.75
 const IGNITION := WIND_UP + HOLD
 const STILL_END := HOLD * STILL_RATE
 const CREST := IGNITION + 0.22
 const WAVE_START := IGNITION + 0.066
 const TRANSIT := IGNITION + 0.52
-const LOCK := 6.86
-const RELEASE := 8.14
-const CYCLE := 9.27
+const LOCK := IGNITION + 2.59
+const RELEASE := LOCK + 1.28
+const CYCLE := RELEASE + 1.13
 const REST := CYCLE - RELEASE
 const READY := -1.38
 const UNLATCH := 2.97
@@ -38,16 +43,16 @@ const FLAT := 4.39
 ## A cubic Hermite segment preserves both the pose and its velocity at
 ## every cut. Ease into the latch and coast as the crown opens.
 const TIMING: Array[Vector3] = [
-	Vector3(0.0, READY, 1.0), Vector3(0.68, -0.855, 0.62),
-	Vector3(1.26, -0.58, 0.39), Vector3(1.78, -0.38, 0.36),
-	Vector3(2.14, -0.25, 0.41), Vector3(2.48, -0.114, 0.36),
-	Vector3(2.62, -0.066, 0.25), Vector3(MATE, MATED, 0.117),
+	Vector3(0.0, READY, 1.0), Vector3(0.536, -0.855, 0.76),
+	Vector3(1.037, -0.58, 0.46), Vector3(1.452, -0.38, 0.449),
+	Vector3(1.726, -0.25, 0.523), Vector3(1.986, -0.114, 0.461),
+	Vector3(2.12, -0.066, 0.262), Vector3(MATE, MATED, 0.117),
 	Vector3(INSERT, PINNED, 0.049), Vector3(SWING, -0.007, 0.016), Vector3(SEAL, -0.0056, 0.015),
 	Vector3(WIND_UP - 0.09, -0.09 * STILL_RATE, STILL_RATE),
 	Vector3(WIND_UP, 0.0, STILL_RATE), Vector3(IGNITION, STILL_END, STILL_RATE),
-	Vector3(IGNITION + 0.095, 0.0096, 0.159), Vector3(CREST, 0.036, 0.261),
+	Vector3(IGNITION + 0.061, 0.0081, 0.159), Vector3(CREST, 0.036, 0.261),
 	Vector3(IGNITION + 0.39, 0.088, 0.331), Vector3(TRANSIT + 0.12, 0.21, 0.68),
-	Vector3(5.62, 1.04, 1.49), Vector3(6.27, 2.10, 1.59),
+	Vector3(IGNITION + 1.35, 1.04, 1.49), Vector3(IGNITION + 2.0, 2.10, 1.59),
 	Vector3(LOCK, UNLATCH, 1.14), Vector3(RELEASE, FLAT, 1.0)
 ]
 
@@ -73,6 +78,9 @@ var muted := false
 var charge := 0.0
 var compression := 0.0
 var axial := 0.0
+var lock_age := -WIND_UP
+var collapse := 0.0
+var burst := 0.0
 var surge := 0.0
 var dolly := 0.0
 var front := 0.0
@@ -168,7 +176,13 @@ func arrange() -> void:
 	shot_weight = 1.0 - ease_arc(retreat / 0.46)
 	if not muted:
 		cue = contact
+		# The metered stroke and the light must cross zero on the same
+		# sample as shot_time, including after hundreds of small steps.
 		shot_age = age
+		if contact == 0.0:
+			shot_age = WIND_UP
+		elif contact == STILL_END:
+			shot_age = IGNITION
 	if not muted or light_time > STILL_END:
 		light_time = contact
 	charge = smoothstep(-1.19, -0.096, light_time) * (1.0 - smoothstep(0.003, 0.113, light_time)) * force
@@ -177,7 +191,15 @@ func arrange() -> void:
 	compression = ease_arc((light_time + 0.07) / 0.056) * (1.0 - ease_arc((light_time - 0.002) / 0.021)) * force
 	# Settle square to the audience at the final stop. The first
 	# motion after the hold is the perspective change of the dolly.
-	axial = ease_arc((shot_age - SEAL) / (WIND_UP - SEAL)) * (1.0 - ease_arc((light_time - STILL_END) / 0.026)) * force
+	axial = ease_arc((shot_age - SEAL) / (TRIP - SEAL)) * (1.0 - ease_arc((light_time - STILL_END) / 0.026)) * force
+	# The stops, returning light and the first burst use the shutter
+	# clock. On rollback this clock freezes and only the exposure falls.
+	var beat := 0.0 if opening else shot_age
+	lock_age = HOLD if beat == IGNITION else beat - WIND_UP
+	var intake := clampf((beat - DRAW_IN) / (IGNITION - 0.046 - DRAW_IN), 0.0, 1.0)
+	collapse = intake * intake * (1.61 - 0.61 * intake)
+	var fired := lock_age - HOLD
+	burst = smoothstep(0.0, 0.026, fired) * (1.0 - smoothstep(0.028, 0.173, fired)) * force
 	surge = ease_arc((light_time - 0.004) / 0.027) * (1.0 - ease_arc((light_time - 0.043) / 0.096)) * force
 	flash = smoothstep(0.003, 0.018, light_time) * exp(-maxf(0.0, light_time - 0.032) * 8.16) * force
 	# The wheel travels towards the eye while a spherical pressure front
@@ -197,6 +219,12 @@ func arrange() -> void:
 	bend = curvature(fold)
 	center = Vector3(0.0, bend.y - bend.z, 0.0)
 	pass
+
+
+## The same presentation sample drives the metal, sparks and optics.
+## Seconds since contact, inward travel, seconds since ignition, flash.
+func impact() -> Vector4:
+	return Vector4(lock_age, collapse, lock_age - HOLD, burst)
 
 
 func light() -> Vector4:

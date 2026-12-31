@@ -7,7 +7,8 @@ render_mode unshaded, cull_back;
 uniform vec4 cycle; // presence, rotation direction, locked, pressure
 uniform vec3 axle;
 uniform float rail_radius;
-uniform vec4 latch; // pin, jade clasp, seconds from clasp and final stop
+uniform vec4 latch; // pin, jade clasp, seconds from clasp, slide stroke
+uniform vec4 arrest_cue; // seconds from contact, inward travel, seconds from ignition, flash
 
 varying flat vec4 state;
 varying flat float finish;
@@ -167,16 +168,59 @@ void fragment() {
 	}
 	color += current * shine * (0.196 * energy + 0.233 * arrest() + 0.213 * cycle.w);
 	vec2 echo = reflection_at(radius, station);
-	// Thin incandescent edges against the dark faces of the lifted keys.
+	// A plate crossing the pressure front turns its face away from the
+	// light. Only the bevel and the walls facing the hub catch the flash.
 	float pressure = 1.0;
-	if (state.w < -0.5) {
-		float lift = smoothstep(0.009, 0.044, t);
-		pressure = 0.13;
-		color *= 1.0 - 0.28 * lift;
-		float ridge = smoothstep(0.61, 0.97, occlusion) * (1.0 - smoothstep(0.77, 0.98, n.z));
-		color += lift * (current * 1.22 + 0.48 * ivory) * (0.92 * ridge + 0.13 * glint);
+	if (state.w < -0.5 || state.w >= 6.0) {
+		float lift = smoothstep(0.0064, 0.026, t);
+		pressure = state.w < -0.5 ? 0.13 : 0.27;
+		vec3 source = vec3(0.0, 0.0, 0.45 + 1.65 * cycle.w);
+		vec3 incident = normalize(mat3(VIEW_MATRIX) * (source - seat));
+		float side = max(0.0, dot(incident, n));
+		float facing = max(0.0, dot(incident, r));
+		float bevel = smoothstep(0.956, 0.995, occlusion);
+		float edge = bevel * (0.22 + 0.85 * side + 0.82 * f * f);
+		float rim_light = 1.43 * pow(facing, 8.0) + 1.124 * side + 1.24 * edge;
+		vec3 plasma = mix(vec3(0.079, 0.667, 1.0), vec3(1.0, 0.398, 0.072), smoothstep(-0.48, 0.48, seat.x * cycle.y));
+		vec3 specular = mix(plasma, vec3(1.0, 0.974, 0.84), 0.42 * side + 0.31 * bevel);
+		float shine_through = finish == 9.0 || finish == 7.0 ? 0.64 : 0.0;
+		float sweep_out = strip(radius - 3.71 - 0.15 * seat.z, 0.004, 0.19);
+		color *= 1.0 - lift * (0.692 - 0.42 * shine_through);
+		color += lift * (specular * rim_light + plasma * shine_through + ivory * sweep_out * (0.18 + 0.79 * bevel));
 	}
 	color += (ivory * echo.x + current * echo.y + gold * strike_light.y) * shine * pressure;
+	// The reflected hammer blow travels from the nine shoulders to
+	// the outer springs. Its return has the same radius as the intake.
+	float dt = arrest_cue.x;
+	float drain = arrest_cue.y;
+	float fired = arrest_cue.z;
+	if (dt > -0.41 && fired < 0.24) {
+		vec3 tint = mix(vec3(0.084, 0.772, 1.0), vec3(1.0, 0.414, 0.057), smoothstep(-0.65, 0.65, cycle.y * seat.x));
+		vec3 hot = mix(tint, vec3(1.0, 0.988, 0.88), 0.61);
+		float arm = smoothstep(-0.41, -0.184, dt) * (1.0 - smoothstep(0.133, 0.312, dt));
+		if (state.w == 6.0) {
+			float nose = smoothstep(0.33, 0.62, local.y);
+			float groove = finish == 9.0 ? 1.0 : 0.0;
+			float sweep_in = strip(local.y - 0.41 - (dt + 0.127) * 7.83, 0.013, 0.157);
+			float face_light = 0.36 * nose + 0.11 + 0.75 * sweep_in;
+			color += arm * (hot * shine * face_light + tint * (0.21 * nose + groove) * (1.01 + latch.w));
+			color += arm * 0.37 * latch.w * ivory * (1.0 - n.z * n.z);
+		} else if (state.w == 5.0) {
+			float banks = smoothstep(1.87, 2.04, radius);
+			color += arm * banks * (0.36 * shine * gold + 0.221 * hot * (1.0 - n.z * n.z));
+			color *= 1.0 - arm * (1.0 - banks) * 0.271;
+		}
+		float speed = max(dt, 0.0);
+		float wave = radius - (2.47 + 7.13 * (1.0 - exp(-6.7 * speed)));
+		float hot_edge = 0.65 * strip(wave, 0.042, 0.411) + 0.48 * exp(-1.91 * abs(wave));
+		hot_edge *= smoothstep(0.0, 0.017, dt) * (1.0 - smoothstep(0.246, 0.411, dt));
+		float inward = radius - (1.0 - drain) * 9.442;
+		float reverse = (0.75 * exp(-abs(inward) * 1.824) + 0.43 * strip(inward, 0.007, 0.172));
+		reverse *= smoothstep(0.01, 0.11, drain) * (1.0 - smoothstep(0.9, 1.0, drain));
+		float blast = radius - 127.0 * fired;
+		float head = 1.32 * exp(-0.8 * abs(blast)) * smoothstep(0.0, 0.018, fired);
+		color += (hot_edge + reverse + head) * mix(tint, hot, shine) * (0.17 + shine * 0.97) * pressure;
+	}
 	float glimmer = smoothstep(0.00011, 0.002, fwidth(slit));
 	color += mix(ivory, current, 0.54) * 0.68 * exp(-112.0 * slit) * glimmer;
 	float peak = max(color.r, max(color.g, color.b));

@@ -68,15 +68,20 @@ struct GlassPath {
 
 // The camera and the light source both use this exact two-interface path.
 // Normals face the incident medium at each interface.
-GlassPath through_glass(vec3 front, vec3 incident, float index) {
+GlassPath enter_glass(vec3 front, vec3 normal, vec3 incident, float index) {
 	GlassPath path;
 	path.front = front;
-	path.normal = (front - vec3(0.0, 0.0, front_center())) / FRONT_R;
+	path.normal = normal;
 	path.inside = refract(incident, path.normal, 1.0 / index);
 	path.rear = hit_cap(front, path.inside, rear_center(), REAR_R, 1.0);
 	path.back_normal = (vec3(0.0, 0.0, rear_center()) - path.rear) / REAR_R;
 	path.outgoing = refract(path.inside, path.back_normal, index);
 	return path;
+}
+
+GlassPath through_glass(vec3 front, vec3 incident, float index) {
+	vec3 normal = (front - vec3(0.0, 0.0, front_center())) / FRONT_R;
+	return enter_glass(front, normal, incident, index);
 }
 
 vec2 hit_page(GlassPath path, float nz, float height) {

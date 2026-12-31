@@ -8,6 +8,8 @@ uniform vec2 focus;
 uniform vec2 center;
 uniform float aperture;
 uniform vec3 impact;
+uniform vec4 arrest_cue;
+uniform float contact_radius;
 uniform vec2 pressure;
 uniform mat3 previous;
 uniform float shutter;
@@ -26,7 +28,35 @@ void fragment() {
 	vec3 spray;
 	float under;
 	float split_light;
-	vec2 bend = cross_front((UV - center) * aspect, pixel, spray, under, split_light);
+	vec2 sensor = (UV - center) * aspect;
+	vec2 bend = cross_front(sensor, pixel, spray, under, split_light);
+	// The stationary face lenses inward behind the falling light.
+	// Return to neutral before the outward spherical front reaches it.
+	float drain = arrest_cue.y;
+	float ignition = arrest_cue.z;
+	float flare = arrest_cue.w;
+	float closing = smoothstep(0.032, 0.923, drain) * (1.0 - smoothstep(0.0, 0.087, ignition)) * wavefront.y;
+	float inflow = max(0.0, 4.0 * drain * (1.0 - drain)) * wavefront.y;
+	float pull_radius = length(sensor);
+	float waist = exp(-8.34 * abs(pull_radius - 0.389 * (1.0 - drain)));
+	float suction = (0.081 * closing + 0.093 * inflow * waist) * (1.0 - smoothstep(0.221, 0.49, pull_radius));
+	bend += sensor * suction;
+	bend -= sensor * flare * (0.143 * exp(-6.7 * abs(pull_radius - 5.6 * ignition)) + 0.026);
+	// The first compression is launched from the circle of physical
+	// stops, not the hub. It only travels outward through the housing.
+	float hammer = 0.0;
+	if (contact_radius > 0.0) {
+		float dt = arrest_cue.x;
+		float delta = pull_radius - contact_radius;
+		float pass = delta - 4.24 * dt;
+		float envelope = wavefront.y * smoothstep(0.0, 0.021, dt) * (1.0 - smoothstep(0.041, 0.197, dt));
+		float front = crest(pass, 15.3);
+		float rebound = crest(pass + 0.109, 17.1);
+		hammer = envelope * smoothstep(0.0, 0.08, delta);
+		bend -= sensor * hammer * (0.048 * front - 0.024 * rebound);
+		under += hammer * (0.316 * rebound + 0.163 * crest(pass - 0.068, 11.7));
+		split_light += hammer * (0.0029 * front + 0.0016 * rebound);
+	}
 	vec2 uv = clamp(UV + bend / aspect, vec2(0.0001), vec2(0.9999));
 	vec2 v = (uv - focus) * aspect;
 	vec2 ray = (uv - center) * aspect;
@@ -34,10 +64,11 @@ void fragment() {
 	float edge = smoothstep(0.18, 0.94, length(v));
 	float depth = aperture * edge;
 	vec2 flow = velocity * (0.39 + 0.61 * edge);
-	float impulse = impact.y * 0.41 + abs(impact.z) + pressure.y * 0.56;
+	float impulse = impact.y * 0.41 + abs(impact.z) + pressure.y * 0.56 + flare * 1.43 + hammer * 0.85;
 	float shock = smoothstep(0.18, 0.727, r) * impulse;
 	flow += (uv - center) * (0.021 * shock + 0.0018 * impact.x);
 	flow -= 0.41 * bend / aspect;
+	flow -= (uv - center) * inflow * (0.0081 + 0.014 * waist);
 	flow *= min(1.0, 0.045 / max(0.00001, length(flow * aspect)));
 	// A disk of taps integrates defocus and the shutter together.
 	// Squaring before integration preserves the bright speculars.
@@ -66,7 +97,7 @@ void fragment() {
 		sum /= total;
 		plate = vec4(sqrt(max(vec3(0.0), sum.rgb)), sum.a);
 	}
-	float energy = 0.92 * aperture + 0.44 * impact.x + 0.39 * shock;
+	float energy = 0.92 * aperture + 0.44 * impact.x + 0.39 * shock + inflow * 0.337;
 	if (pressure.x > 0.001) {
 		// The weld and engraved highlights stay bright as the sky dims.
 		float luma = dot(plate.rgb, vec3(0.299, 0.587, 0.114));
@@ -98,6 +129,11 @@ void fragment() {
 	plate.rgb *= 1.0 - under;
 	plate.rgb += spray * (1.0 - 0.68 * plate.rgb);
 	plate.a = max(plate.a, min(1.0, max(max(spray.r, spray.g), spray.b)));
+	if (flare > 0.0) {
+		float wall = exp(-abs(pull_radius - 6.84 * ignition) * 12.73);
+		vec3 tint = mix(vec3(0.226, 0.791, 1.0), vec3(1.0, 0.574, 0.193), 0.5 + 0.5 * wavefront.z);
+		plate.rgb += (vec3(1.0) - plate.rgb) * flare * (0.031 + tint * (0.53 * wall + 0.294 * exp(-4.76 * r)));
+	}
 	if (broken > 0.0) {
 		vec4 shard = expose_glass(UV, aspect, pixel) * broken;
 		plate = plate * (1.0 - shard.a) + shard;

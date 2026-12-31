@@ -119,6 +119,16 @@ static func matrix(view: Transform2D) -> Basis:
 	return Basis(Vector3(view.x.x, view.x.y, 0.0), Vector3(view.y.x, view.y.y, 0.0), Vector3(view.origin.x, view.origin.y, 1.0))
 
 
+## Deterministic damped recoil on the camera mount. Zero displacement
+## on contact leaves one sharp, square-on exposure of all nine stops.
+## The first peak spans both a 30 Hz and a 60 Hz shutter.
+static func hammer(t: float) -> Vector3:
+	if t <= 0.0 or t >= 0.18:
+		return Vector3.ZERO
+	var envelope := exp(-14.1 * t) * (1.0 - smoothstep(0.096, 0.18, t))
+	return Vector3(0.042 * sin(73.6 * t), 0.088 * sin(46.7 * t), 0.057 * sin(88.0 * t)) * envelope
+
+
 ## Track the midpoint of the two clasp tips as the rails turn. Release
 ## the frame back to the axle before contact so the eclipse, radial cut
 ## and pressure front share an optical centre at every aspect ratio.
@@ -137,13 +147,18 @@ func frame(rig: Instrument, core: Vector2, unit: float) -> void:
 	var punch := 0.33 * impact + 0.37 * motion.surge - 0.258 * motion.compression
 	punch += 0.071 * motion.dolly + 0.19 * motion.jolt * motion.jolt + 0.132 * kick * kick
 	var beat := 0.0 if motion.opening else motion.shot_age
-	var close := weight * focus_pull(beat, 2.116, 2.897, DialMotion.SEAL + 0.019, DialMotion.SEAL + 0.341)
-	var follow := weight * focus_pull(beat, 1.972, 2.658, DialMotion.SEAL + 0.081, DialMotion.SEAL + 0.334)
+	var close := weight * focus_pull(beat, DialMotion.MATE - 0.657, DialMotion.MATE + 0.037, DialMotion.SEAL + 0.019, DialMotion.SEAL + 0.341)
+	var follow := weight * focus_pull(beat, DialMotion.MATE - 0.782, DialMotion.MATE - 0.202, DialMotion.SEAL + 0.081, DialMotion.SEAL + 0.334)
 	zoom = 1.0 + (span / 10.70 - 1.0) * wheel + 0.55 * seam + 2.307 * survey * span / 10.9 + punch
-	var iris := weight * focus_pull(beat, DialMotion.SEAL + 0.038, DialMotion.SEAL + 0.291, DialMotion.WIND_UP - 0.214, DialMotion.WIND_UP)
+	var iris := weight * focus_pull(beat, DialMotion.SEAL + 0.038, DialMotion.SEAL + 0.291, DialMotion.WIND_UP + 0.122, DialMotion.SETTLED)
+	var slap := hammer(motion.lock_age) * motion.force
 	var elapsed := maxf(beat - DialMotion.SEAL, 0.0)
 	var click := weight * sin(67.0 * elapsed) * exp(-25.0 * elapsed) * close
-	zoom += (4.73 * close + 1.874 * iris + 0.267 * click) * span / 10.9
+	# Hold the focal length through the throw. A simultaneous zoom in
+	# subtracts from the apparent travel of all nine rams.
+	var cock := DialMotion.ease_arc((beat - DialMotion.SEAL - 0.283) / (DialMotion.TRIP - DialMotion.SEAL - 0.283))
+	zoom += (4.73 * close + (1.427 - 0.18 * cock) * iris + 0.267 * click) * span / 10.9
+	zoom *= 1.0 + 2.137 * slap.y + 0.197 * motion.burst
 	var focus := origin
 	if survey > 0.0:
 		var drift := lerpf(-0.61, 0.65, smoothstep(-0.936, -0.555, t))
@@ -165,19 +180,26 @@ func frame(rig: Instrument, core: Vector2, unit: float) -> void:
 	var pan := (focus / size - HALF) * zoom * maxf(wheel, survey)
 	pan += Vector2(0.032 * motion.polarity, 0.019) * motion.jolt
 	pan += Vector2(-0.009, 0.019) * click
+	pan += Vector2(slap.x * motion.polarity, -slap.y) * minf(size.x, size.y) / size
 	var lean := -0.067 * seam + 0.038 * (impact - motion.axial) - 0.063 * kick
 	lean += 0.119 * survey - 0.038 * close + 0.014 * click
 	lean += 0.062 * motion.surge - 0.029 * motion.compression * (1.0 - motion.axial) - 0.114 * motion.jolt
-	lean *= motion.polarity
+	lean = (lean + slap.z) * motion.polarity
 	framing = compose(zoom, lean, pan)
 	apply_view(stage, framing)
 	var parallax := 0.56 - 0.21 * seam - 0.19 * motion.surge - 0.33 * survey - 0.36 * close
 	apply_view(horizon, compose(1.0 + (zoom - 1.0) * parallax, lean * parallax, pan * parallax))
 	glass.set_shader_parameter("focus", (framing * focus) / size)
 	glass.set_shader_parameter("center", (framing * origin) / size)
-	glass.set_shader_parameter("aperture", 0.62 * seam + 0.63 * close + 0.781 * survey + 0.82 * iris)
+	glass.set_shader_parameter("aperture", 0.62 * seam + 0.63 * close + 0.781 * survey + 0.35 * iris)
 	glass.set_shader_parameter("impact", Vector3(impact, motion.flash, kick))
 	glass.set_shader_parameter("pressure", Vector2(motion.compression, motion.surge))
+	glass.set_shader_parameter("arrest_cue", motion.impact())
+	var ring := 0.0
+	if motion.lock_age >= 0.0 and motion.lock_age < 0.197 and motion.force > 0.0:
+		var point := rig.project(rig.machine.bolt_points[4])
+		ring = origin.distance_to(point) * zoom / minf(size.x, size.y)
+	glass.set_shader_parameter("contact_radius", ring)
 	glass.set_shader_parameter("wavefront", Vector4(motion.front, motion.force, motion.polarity, motion.dolly))
 	glass.set_shader_parameter("aspect", size / minf(size.x, size.y))
 	var inv := framing.affine_inverse()
@@ -191,6 +213,9 @@ func frame(rig: Instrument, core: Vector2, unit: float) -> void:
 	var shutter := 0.0
 	if last_time >= 0.0 and dt > 0.00001 and dt < 0.085 and not motion.opening:
 		shutter = minf(1.0, Breakaway.SHUTTER_SECONDS / dt)
+		# Shorten only the contact exposure. Keep the teeth and the
+		# transverse jets distinct even through the strongest jolt.
+		shutter *= 1.0 - 0.73 * focus_pull(motion.lock_age, -0.011, 0.0, 0.094, 0.172)
 	var to_previous := Transform2D.IDENTITY.scaled(Vector2.ONE / size) * old * inv * Transform2D.IDENTITY.scaled(size)
 	glass.set_shader_parameter("previous", matrix(to_previous))
 	glass.set_shader_parameter("shutter", shutter)
