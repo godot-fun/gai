@@ -1,20 +1,24 @@
 extends ColorRect
 
 ## F6 runs a local loop with no sessions or tool calls. Space pauses, L changes
-## the light, T and E send normal and error waves, R restarts the mirage.
+## the theme, N changes the light, H compares clear air and a peak inversion.
+## T and E launch gusts, V switches desktop margins, R restarts.
 const SESSION := 1
 const TICK := 1.0 / 60.0
 const CYCLE := 960
+const INVERSION_CREST := 5.14
 
 @onready var mirage: HeatMirage = $HeatMirage
 var initial_theme := ThemeColor.current_theme
 var frame := 0
 var accumulated := 0.0
 var paused := false
+var full_frame := true
 
 
 func _ready() -> void:
 	color = Colors.app_background
+	mirage.mirage_material.set_shader_parameter("full_frame", full_frame)
 	restart()
 	pass
 
@@ -52,6 +56,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			ThemeColor.refresh_derived_colors()
 			color = Colors.app_background
 			mirage.on_theme_changed()
+		KEY_V:
+			full_frame = not full_frame
+			mirage.mirage_material.set_shader_parameter("full_frame", full_frame)
+		KEY_N:
+			var day := HeatMirage.ORBIT_SECONDS
+			mirage.solar_time = 0.0 if absf(mirage.solar_time - day * 0.5) < day * 0.25 else day * 0.5
+			mirage.apply_shader_state()
+		KEY_H:
+			# Change only the inversion. Pause first to compare the same
+			# angle, wave fronts, wind and lighting in both states.
+			var duct := HeatMirage.inversion_state(mirage.inversion_phase)
+			mirage.inversion_phase = 0.0 if cos(duct.x) > 0.65 else INVERSION_CREST
+			mirage.apply_shader_state()
 		KEY_T:
 			mirage.on_tool_execution_start(SESSION, "t", "grep", {})
 		KEY_E:

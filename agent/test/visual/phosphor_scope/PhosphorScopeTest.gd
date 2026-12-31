@@ -107,6 +107,35 @@ func one_character_steers_the_trace_without_a_phase_reset_test() -> void:
 	pass
 
 
+func cold_start_joins_the_pilot_sweep_without_advancing_the_clock_test() -> void:
+	var effect := PhosphorScope.new()
+	effect.on_agent_start(1)
+	assert(effect.sweep == 0.0 and effect.head == Vector2i.ZERO)
+	effect.on_message_update(1, "开始", OpenAiClient.STREAM_KIND_REASONING)
+	effect.step_scope_field(PhosphorScope.SAMPLE_TIME)
+	assert(effect.sample_index == 1 and effect.head == Vector2i.RIGHT)
+	var row := PhosphorScope.SWEEPS - 1
+	var at_zero := effect.history.get_pixel(0, 0)
+	var live := effect.history.get_pixelv(effect.head)
+	assert(effect.history.get_pixel(PhosphorScope.SWEEP_SAMPLES, row) == at_zero)
+	assert(absf(live.r - at_zero.r) < 0.03 and absf(live.g - at_zero.g) < 0.03)
+	var pilot := effect.history.get_pixel(900, row)
+	assert(pilot.b > 0.0 and pilot.a > 0.0)
+	assert(effect.history.get_pixel(900, 0) == Color(0, 0, 0, 0))
+	# A queued run keeps the previous sweep. After hiding, the next
+	# cold start must restore the pilot from its independent recording.
+	effect.history.set_pixel(900, row, Color.RED)
+	effect.on_agent_start(2)
+	effect.step_scope_field(PhosphorScope.SAMPLE_TIME)
+	assert(effect.history.get_pixel(900, row) == Color.RED)
+	effect.set_visual_visible(false, false)
+	effect.on_agent_start(3)
+	effect.step_scope_field(PhosphorScope.SAMPLE_TIME)
+	assert(effect.history.get_pixel(900, row) == pilot)
+	effect.free()
+	pass
+
+
 func frame_rate_independent_sweep_test() -> void:
 	var slow := PhosphorScope.new()
 	var fast := PhosphorScope.new()
@@ -126,6 +155,227 @@ func frame_rate_independent_sweep_test() -> void:
 	assert(is_equal_approx(slow.aperture, fast.aperture))
 	slow.free()
 	fast.free()
+	pass
+
+
+func streaming_packets_have_separate_attacks_and_sustain_test() -> void:
+	var effect := PhosphorScope.new()
+	effect.on_agent_start(1)
+	effect.on_message_update(1, "字", OpenAiClient.STREAM_KIND_REASONING)
+	assert(effect.packet_drive == Vector2.ZERO and effect.packet_charge.x > 0.0)
+	effect.step_scope_field(0.025)
+	var attack := effect.packet_drive.x
+	assert(attack > 0.10 and effect.packet_drive.y == 0.0)
+	effect.step_scope_field(0.2)
+	assert(effect.packet_drive.x < attack * 0.15 and effect.reasoning_drive > 0.25)
+	effect.on_message_update(1, "a much longer second packet", OpenAiClient.STREAM_KIND_CONTENT)
+	effect.step_scope_field(0.025)
+	assert(effect.packet_drive.y > attack and effect.packet_drive.x < attack * 0.15)
+	effect.on_agent_start(2)
+	assert(effect.packet_drive == Vector2.ZERO and effect.packet_charge == Vector2.ZERO)
+	effect.free()
+	pass
+
+
+## Irregular streams can change the brightness at any sample. They should
+## not add tiny reversals around the three and seven carrier cycles.
+func packets_preserve_the_carrier_turns_test() -> void:
+	var effect := PhosphorScope.new()
+	effect.on_agent_start(1)
+	effect.on_turn_start(1)
+	var turns := Vector2i.ZERO
+	var previous := effect.voltage
+	var slope := Vector2.ZERO
+	for i in 4 * PhosphorScope.SWEEP_SAMPLES:
+		if i % 97 == 0:
+			effect.on_message_update(1, "分析一下这个问题", OpenAiClient.STREAM_KIND_REASONING)
+		if i % 73 == 0:
+			effect.on_message_update(1, "输出下一段文字", OpenAiClient.STREAM_KIND_CONTENT)
+		effect.advance_beam()
+		var change := effect.voltage - previous
+		if i >= PhosphorScope.SWEEP_SAMPLES:
+			if slope.x * change.x < 0.0:
+				turns.x += 1
+			if slope.y * change.y < 0.0:
+				turns.y += 1
+		previous = effect.voltage
+		slope = change
+	# Count three complete sweeps, allowing a partial period at each end.
+	assert(absi(turns.x - 18) <= 2 and absi(turns.y - 42) <= 2)
+	effect.free()
+	pass
+
+
+func long_call_keeps_the_edges_locked_while_ringing_evolves_test() -> void:
+	var effect := PhosphorScope.new()
+	effect.on_agent_start(1)
+	effect.on_tool_execution_start(1, "a", "read", {})
+	for i in 12:
+		effect.step_scope_field(0.25)
+	var change := 0.0
+	for i in PhosphorScope.SWEEP_SAMPLES:
+		var first := effect.history.get_pixel(i, 1)
+		var second := effect.history.get_pixel(i, 2)
+		assert(absf(first.r - second.r) < 0.01)
+		change += absf(first.g - second.g)
+	assert(change / PhosphorScope.SWEEP_SAMPLES > 0.02)
+	effect.free()
+	pass
+
+
+func tool_gate_survives_flyback_and_multiple_sweeps_test() -> void:
+	var effect := PhosphorScope.new()
+	effect.on_agent_start(1)
+	for i in 4:
+		effect.step_scope_field(0.225)
+	effect.on_tool_execution_start(1, "a", "read", {})
+	effect.step_scope_field(0.2)
+	assert(effect.head == Vector2i(PhosphorScope.SWEEP_SAMPLES / 10, 1))
+	assert(effect.tool_gate == 1.0 and effect.active_pulse != null)
+	for i in 21:
+		effect.step_scope_field(0.25)
+	assert(effect.tool_gate == 1.0 and effect.active_pulse != null)
+	effect.on_tool_execution_end(1, "a", "read", AgentToolResult.ok("ok"))
+	effect.step_scope_field(0.225)
+	assert(effect.tool_gate == 0.0 and effect.active_pulse == null)
+	effect.free()
+	pass
+
+
+## Hold the trace still. The tool state should never add a readout or cursor
+## to this frame. The signal itself will change on the next sampling tick.
+func grid_stays_faint_and_tools_do_not_add_overlays_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var stage := SimulateAgent.create_visual_viewport(tree.root, Vector2i(640, 360))
+	var paper := ColorRect.new()
+	paper.color = Colors.app_background
+	stage.add_child(paper)
+	paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var effect := PhosphorScope.new()
+	stage.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	effect.set_process(false)
+	effect.aperture = 1.0
+	effect.apply_shader_state()
+	await RenderingServer.frame_post_draw
+	var reference := stage.get_texture().get_image()
+	for y in range(0, stage.size.y, 2):
+		for x in range(0, stage.size.x, 2):
+			var difference := reference.get_pixel(x, y) - paper.color
+			assert(maxf(absf(difference.r), maxf(absf(difference.g), absf(difference.b))) < 0.08)
+	effect.on_tool_execution_start(1, "a", "read", {})
+	effect.apply_shader_state()
+	await RenderingServer.frame_post_draw
+	assert(stage.get_texture().get_image().get_data() == reference.get_data())
+	effect.on_tool_execution_end(1, "a", "read", AgentToolResult.error("error"))
+	effect.apply_shader_state()
+	await RenderingServer.frame_post_draw
+	assert(stage.get_texture().get_image().get_data() == reference.get_data())
+	stage.queue_free()
+	await tree.process_frame
+	pass
+
+
+func overlapping_calls_restore_the_original_duty_test() -> void:
+	var effect := PhosphorScope.new()
+	effect.on_agent_start(1)
+	effect.on_tool_execution_start(1, "shared", "grep", {})
+	var first := effect.active_pulse
+	effect.step_scope_field(0.2)
+	effect.on_tool_execution_start(2, "shared", "read", {})
+	assert(effect.active_pulse != first and not is_equal_approx(effect.duty_cycle, first.duty))
+	effect.step_scope_field(0.2)
+	effect.on_tool_execution_end(2, "shared", "read", AgentToolResult.ok("ok"))
+	assert(effect.active_pulse == first and effect.duty_cycle == first.duty)
+	assert(effect.sample_index == 480)
+	effect.on_tool_execution_start(3, "shared", "write", {})
+	effect.on_session_detached(3)
+	effect.step_scope_field(0.1)
+	effect.on_tool_execution_end(3, "shared", "write", AgentToolResult.error("late"))
+	assert(effect.active_pulse == first and effect.sample_index == 600)
+	assert(effect.failure_tint == 0.0 and effect.trigger_age > 0.09)
+	effect.on_session_detached(1)
+	assert(effect.active_pulse == null and effect.tools.is_empty() and effect.trigger_age == 1.0)
+	effect.free()
+	pass
+
+
+func concurrent_calls_in_one_sample_restore_in_issue_order_test() -> void:
+	var effect := PhosphorScope.new()
+	effect.on_tool_execution_start(1, "a", "read", {})
+	effect.on_tool_execution_start(2, "b", "grep", {})
+	effect.on_tool_execution_start(1, "c", "write", {})
+	var third := effect.active_pulse
+	effect.on_tool_execution_start(3, "d", "read", {})
+	effect.on_session_detached(3)
+	assert(effect.active_pulse == third and effect.duty_cycle == third.duty)
+	effect.free()
+	pass
+
+
+func preview_interpolates_between_events_without_changing_the_recording_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var stage := SimulateAgent.create_visual_viewport(tree.root, Vector2i(640, 360))
+	var preview := preload("res://agent/test/visual/phosphor_scope/PhosphorScopePreview.tscn").instantiate()
+	stage.add_child(preview)
+	preview.set_process(false)
+	var scope: PhosphorScope = preview.scope
+	preview.seek_frame(328)
+	preview.paused = false
+	preview._process(1.0 / 144.0)
+	assert(preview.frame == 328 and scope.sample_index == 328 * 20 + 8)
+	assert(is_equal_approx(scope.trace.get_shader_parameter("sample_blend"), 1.0 / 3.0))
+	for i in 11:
+		preview._process(1.0 / 144.0)
+	assert(preview.frame == 333 and scope.call_sequence == 1)
+	var recording := scope.history.get_data()
+	preview.restart()
+	preview.seek_frame(333)
+	assert(scope.history.get_data() == recording)
+	preview.seek_frame(360)
+	assert(scope.head == Vector2i(0, 1))
+	assert(scope.trace.get_shader_parameter("head") == Vector2i(PhosphorScope.SWEEP_SAMPLES - 1, 0))
+	preview.paused = false
+	preview._process(1.0 / 240.0)
+	assert(scope.trace.get_shader_parameter("head") == Vector2i(4, 1))
+	stage.queue_free()
+	await tree.process_frame
+	pass
+
+
+func preview_frame_step_reconstructs_the_recording_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var stage := SimulateAgent.create_visual_viewport(tree.root, Vector2i(640, 360))
+	var preview := preload("res://agent/test/visual/phosphor_scope/PhosphorScopePreview.tscn").instantiate()
+	stage.add_child(preview)
+	var scope: PhosphorScope = preview.scope
+	preview.seek_frame(591)
+	var recorded := scope.history.get_data()
+	var head := scope.head
+	assert(preview.paused and scope.history.get_pixelv(scope.head).a < 0.0)
+	var press := InputEventKey.new()
+	press.pressed = true
+	press.keycode = KEY_LEFT
+	preview._unhandled_key_input(press)
+	assert(preview.frame == 590 and scope.history.get_pixelv(scope.head).a > 0.0)
+	press.keycode = KEY_RIGHT
+	preview._unhandled_key_input(press)
+	assert(preview.frame == 591 and scope.history.get_pixelv(scope.head).a < 0.0)
+	assert(scope.history.get_data() == recorded and scope.head == head)
+	await tree.process_frame
+	assert(preview.paused and scope.head == head)
+	press.keycode = KEY_R
+	preview._unhandled_key_input(press)
+	assert(not preview.paused and scope.sample_index == 0 and scope.active_pulse == null)
+	stage.queue_free()
+	await tree.process_frame
 	pass
 
 
@@ -181,7 +431,7 @@ func short_failure_only_colors_its_own_samples_test() -> void:
 	var before := effect.head
 	var old_sample := effect.history.get_pixelv(before)
 	effect.on_tool_execution_end(1, "a", "read", AgentToolResult.error("failure"))
-	assert(is_equal_approx(effect.trigger_x, -0.88))
+	assert(effect.head == before and effect.trigger_age == 0.0)
 	effect.step_scope_field(0.04)
 	var failed := effect.head
 	assert(effect.history.get_pixelv(failed).a < 0.0)
@@ -192,6 +442,68 @@ func short_failure_only_colors_its_own_samples_test() -> void:
 	assert(effect.history.get_pixelv(failed).a < 0.0)
 	assert(effect.trigger_age == 0.0 and effect.failure_tint == 0.0)
 	effect.free()
+	pass
+
+
+func tool_release_preserves_momentum_across_signal_phases_test() -> void:
+	for i in 24:
+		var effect := PhosphorScope.new()
+		effect.on_tool_execution_start(1, "read", "grep", {})
+		effect.step_scope_field(0.25)
+		effect.step_scope_field(i * 0.01)
+		var previous := effect.history.get_pixelv(effect.head)
+		var velocity := effect.velocity
+		var result := AgentToolResult.ok("ok") if i % 2 == 0 else AgentToolResult.error("error")
+		effect.on_tool_execution_end(1, "read", "grep", result)
+		assert(effect.velocity == velocity)
+		effect.step_scope_field(PhosphorScope.SAMPLE_TIME)
+		var current := effect.history.get_pixelv(effect.head)
+		assert(absf(current.g - previous.g) < 0.24)
+		assert((current.a < 0.0) == result.is_error)
+		effect.free()
+	pass
+
+
+func same_sample_retry_cannot_erase_the_error_pulse_test() -> void:
+	var effect := PhosphorScope.new()
+	effect.on_tool_execution_start(1, "a", "write", {})
+	effect.step_scope_field(0.2)
+	effect.on_tool_execution_end(1, "a", "write", AgentToolResult.error("failure"))
+	effect.on_tool_execution_start(1, "b", "write", {})
+	effect.step_scope_field(0.04)
+	assert(effect.history.get_pixelv(effect.head).a < 0.0)
+	effect.step_scope_field(0.15)
+	assert(effect.history.get_pixelv(effect.head).a > 0.0 and effect.tool_gate == 1.0)
+	effect.free()
+	pass
+
+
+func parallel_streams_still_modulate_their_own_channel_test() -> void:
+	var control := PhosphorScope.new()
+	var reasoning := PhosphorScope.new()
+	var answer := PhosphorScope.new()
+	for effect: PhosphorScope in [control, reasoning, answer]:
+		effect.on_tool_execution_start(1, "a", "read", {})
+		effect.step_scope_field(0.2)
+	reasoning.on_message_update(2, "分析", OpenAiClient.STREAM_KIND_REASONING)
+	answer.on_message_update(3, "输出一小段文字", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(answer.packet_charge.y > reasoning.packet_charge.x)
+	var upper := 0.0
+	var lower := 0.0
+	for i in 120:
+		control.advance_beam()
+		reasoning.advance_beam()
+		answer.advance_beam()
+		var original := control.history.get_pixelv(control.head)
+		var thought := reasoning.history.get_pixelv(reasoning.head)
+		var reply := answer.history.get_pixelv(answer.head)
+		assert(original.r == reply.r and original.g == thought.g)
+		upper = maxf(upper, absf(original.r - thought.r))
+		lower = maxf(lower, absf(original.g - reply.g))
+	assert(upper > 0.01 and lower > 0.01)
+	control.free()
+	reasoning.free()
+	answer.free()
 	pass
 
 
@@ -261,9 +573,17 @@ func shader_surface_enters_tree_test() -> void:
 	assert(effect.screen_rect.size == effect.size and effect.size == Vector2(stage.size))
 	effect.step_scope_field(0.25)
 	var phase := effect.sweep
-	stage.size = Vector2i(560, 810)
-	await scene_tree.process_frame
-	assert(effect.tube.size == stage.size and effect.sweep >= phase)
+	var point := effect.head
+	var sample := effect.history.get_pixelv(point)
+	for bounds: Vector2i in [Vector2i(560, 810), Vector2i(1536, 412), Vector2i(960, 640)]:
+		stage.size = bounds
+		await scene_tree.process_frame
+		assert(effect.tube.size == bounds and effect.screen_rect.size == Vector2(bounds))
+		assert(effect.sweep >= phase and effect.history.get_pixelv(point) == sample)
+		var frame: Vector4 = effect.scope_material.get_shader_parameter("frame")
+		assert(is_equal_approx(frame.x, frame.z) and is_equal_approx(frame.x + frame.z, bounds.x))
+		assert(frame.w > 0.42 * bounds.y and frame.y + frame.w < bounds.y)
+		assert(effect.trace.get_shader_parameter("frame") == frame)
 	effect.set_visual_visible(false, false)
 	assert(not effect.is_processing() and effect.tube.size == Vector2i(2, 2))
 	assert(effect.tube.render_target_update_mode == SubViewport.UPDATE_DISABLED)
@@ -272,11 +592,50 @@ func shader_surface_enters_tree_test() -> void:
 	pass
 
 
+func simultaneous_scopes_share_geometry_but_keep_independent_recordings_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var stage := SimulateAgent.create_visual_viewport(tree.root, Vector2i(480, 320))
+	var first := PhosphorScope.new()
+	var second := PhosphorScope.new()
+	for scope: PhosphorScope in [first, second]:
+		stage.add_child(scope)
+		scope.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		scope.on_agent_start(1)
+		scope.set_visual_visible(true, false)
+		scope.set_process(false)
+	var a := first.tube.get_node("Traces") as MultiMeshInstance2D
+	var b := second.tube.get_node("Traces") as MultiMeshInstance2D
+	assert(a.multimesh == b.multimesh and a.material != b.material)
+	assert(first.recording != second.recording and first.scope_material != second.scope_material)
+	first.on_tool_execution_start(1, "id", "read", {})
+	first.step_scope_field(0.15)
+	first.apply_shader_state()
+	second.apply_shader_state()
+	assert(first.tool_gate == 1.0 and second.tool_gate == 0.0)
+	assert(first.history.get_pixelv(first.head).b > 0.0 and second.history.get_pixelv(first.head).b == 0.0)
+	assert(first.trace.get_shader_parameter("head") != second.trace.get_shader_parameter("head"))
+	stage.queue_free()
+	await tree.process_frame
+	pass
+
+
 ## The dummy renderer has no screen texture. The GL run also verifies the
 ## composite, including pixels in the gaps between the two channels.
 func phosphor_preserves_ink_and_parent_alpha_test() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	var original_theme := ThemeColor.current_theme
+	for theme in [ThemeColor.ThemeEnum.DARK, ThemeColor.ThemeEnum.LIGHT]:
+		ThemeColor.current_theme = theme
+		ThemeColor.refresh_derived_colors()
+		await check_composite()
+	ThemeColor.current_theme = original_theme
+	ThemeColor.refresh_derived_colors()
+	pass
+
+
+func check_composite() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	var stage := SimulateAgent.create_visual_viewport(tree.root, Vector2i(640, 360))
@@ -327,6 +686,148 @@ func phosphor_preserves_ink_and_parent_alpha_test() -> void:
 	pass
 
 
+## Keep the beam highlight on the last interpolated sample. The bright
+## portion just behind it must remain a continuous ink stroke on light paper.
+func writing_spots_track_both_channels_without_bleaching_the_trail_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var stage := SimulateAgent.create_visual_viewport(tree.root, Vector2i(1280, 720))
+	var paper := ColorRect.new()
+	stage.add_child(paper)
+	paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var effect := PhosphorScope.new()
+	stage.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.set_visual_visible(true, false)
+	effect.set_process(false)
+	effect.aperture = 1.0
+	effect.head = Vector2i(901, 0)
+	effect.sample_remainder = 0.5
+	for x in PhosphorScope.SWEEP_SAMPLES + 1:
+		effect.history.set_pixel(x, 0, Color(0.26, -0.26, 1.15, 1.15))
+	# The last segment turns sharply. Only an interpolated spot can sit
+	# halfway up this edge instead of lighting either endpoint.
+	effect.history.set_pixelv(effect.head, Color(0.58, -0.58, 1.15, 1.15))
+	var initial_theme := ThemeColor.current_theme
+	var initial_color := ThemeColor.theme_color
+	ThemeColor.theme_color = ThemeColor.DEFAULT_THEME_COLOR
+	var frame: Vector4 = effect.scope_material.get_shader_parameter("frame")
+	var tip := floori(stage.size.x * 900.5 / PhosphorScope.SWEEP_SAMPLES)
+	for theme in [ThemeColor.ThemeEnum.DARK, ThemeColor.ThemeEnum.LIGHT]:
+		ThemeColor.current_theme = theme
+		ThemeColor.refresh_derived_colors()
+		paper.color = Colors.app_background
+		effect.on_theme_changed()
+		effect.apply_shader_state()
+		await RenderingServer.frame_post_draw
+		var result := stage.get_texture().get_image()
+		for side in [-1.0, 1.0]:
+			var y := floori(frame.y + side * (0.5 + 0.4 * 0.26) * frame.w)
+			var tip_y := floori(frame.y + side * (0.5 + 0.4 * 0.42) * frame.w)
+			var spot := result.get_pixel(tip, tip_y)
+			var trail := result.get_pixel(tip - 320, y)
+			assert(spot.r > trail.r + 0.20)
+			assert(trail.g > trail.b if side < 0.0 else trail.b > trail.r)
+			if ThemeColor.is_light_theme():
+				for x in range(tip - 40, tip - 10):
+					assert(result.get_pixel(x, y).r < 0.50)
+	ThemeColor.theme_color = initial_color
+	ThemeColor.current_theme = initial_theme
+	ThemeColor.refresh_derived_colors()
+	stage.queue_free()
+	await tree.process_frame
+	pass
+
+
+## Use a known pair of voltages on the previous sweep. Check the final
+## composite, because a full-width recording could still be masked by a bezel.
+func traces_reach_both_edges_in_wide_and_tall_windows_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var stage := SimulateAgent.create_visual_viewport(tree.root, Vector2i(896, 360))
+	var paper := ColorRect.new()
+	paper.color = Colors.app_background
+	stage.add_child(paper)
+	paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var effect := PhosphorScope.new()
+	stage.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	effect.set_process(false)
+	effect.aperture = 1.0
+	effect.head = Vector2i(0, 1)
+	for bounds: Vector2i in [Vector2i(896, 360), Vector2i(360, 800)]:
+		stage.size = bounds
+		effect.set_process(false)
+		effect.history.fill(Color.TRANSPARENT)
+		effect.apply_shader_state()
+		await RenderingServer.frame_post_draw
+		var background := stage.get_texture().get_image()
+		for col in PhosphorScope.SWEEP_SAMPLES + 1:
+			effect.history.set_pixel(col, 0, Color(1.15, -1.15, 1.0, 1.0))
+		effect.apply_shader_state()
+		await RenderingServer.frame_post_draw
+		var lit := stage.get_texture().get_image()
+		for x in [0, bounds.x - 1]:
+			var upper := 0.0
+			var lower := 0.0
+			for y in range(roundi(bounds.y * 0.16)):
+				var end := bounds.y - 1 - y
+				upper = maxf(upper, absf(lit.get_pixel(x, y).g - background.get_pixel(x, y).g))
+				lower = maxf(lower, absf(lit.get_pixel(x, end).g - background.get_pixel(x, end).g))
+			assert(upper > 0.12 and lower > 0.12)
+	stage.queue_free()
+	await tree.process_frame
+	pass
+
+
+## The phosphor buffer's alpha isolates the direct trace from its wide
+## halo. Probe a gap well away from either core, including after flyback.
+func only_matching_sweeps_share_afterglow_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var stage := SimulateAgent.create_visual_viewport(tree.root, Vector2i(1200, 720))
+	var effect := PhosphorScope.new()
+	stage.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.set_visual_visible(true, false)
+	effect.set_process(false)
+	effect.aperture = 1.0
+	var center := PhosphorScope.SWEEP_SAMPLES / 2
+	var last := PhosphorScope.SWEEPS - 1
+	var frame: Vector4 = effect.trace.get_shader_parameter("frame")
+	var y := roundi(frame.y + frame.w * (0.5 - 0.4 * 0.10))
+	for mode: String in ["blank", "parallel", "flyback", "reversed", "failed"]:
+		effect.head = Vector2i(101, 1) if mode == "flyback" else Vector2i(901, 0)
+		for i in range(-50, 51):
+			var slope := 0.006 * i
+			effect.history.set_pixel(center + i, 0, Color(0.0, 0.25 + slope, 0.0, 1.0))
+			var previous := -0.25 + (-slope if mode == "reversed" else slope)
+			var current := -1.0 if mode == "failed" else 1.0
+			if mode != "blank":
+				effect.history.set_pixel(center + i, last, Color(0.0, previous, 0.0, current))
+		effect.apply_shader_state()
+		await RenderingServer.frame_post_draw
+		var image := effect.tube.get_texture().get_image()
+		var charge := 0.0
+		for row in range(y - 3, y + 4):
+			charge = maxf(charge, image.get_pixel(roundi(frame.x), row).a)
+		if mode in ["parallel", "flyback"]:
+			assert(charge > 0.025)
+		else:
+			assert(charge < 0.01)
+	stage.queue_free()
+	await tree.process_frame
+	pass
+
+
 ## Leave a known voltage in the entire row, including ahead of the beam.
 ## Check clipping on the current pass, then the decay of old passes.
 func phosphor_writes_left_to_right_and_fades_in_place_test() -> void:
@@ -345,6 +846,7 @@ func phosphor_writes_left_to_right_and_fades_in_place_test() -> void:
 	for col in PhosphorScope.SWEEP_SAMPLES + 1:
 		effect.history.set_pixel(col, 0, Color(0.0, 0.0, 0.72, 0.72))
 	var last := 2.0
+	var fresh_width := 0
 	for row in PhosphorScope.SWEEPS:
 		effect.head = Vector2i(PhosphorScope.SWEEP_SAMPLES * 2 / 3, row)
 		effect.apply_shader_state()
@@ -352,13 +854,27 @@ func phosphor_writes_left_to_right_and_fades_in_place_test() -> void:
 		var tube := effect.tube.get_texture().get_image()
 		var peak := 0.0
 		var ahead := 0.0
+		var core_peak := 0.0
 		for y in range(100, 165):
-			peak = maxf(peak, tube.get_pixel(320, y).r)
+			var sample := tube.get_pixel(320, y)
+			peak = maxf(peak, sample.r)
+			core_peak = maxf(core_peak, sample.a)
 			ahead = maxf(ahead, tube.get_pixel(490, y).r)
 		if row == 0:
 			assert(peak > 0.35 and ahead < 0.03)
 		if row <= 2:
 			assert(peak > 0.015 and peak < last)
+		# RGB includes the bright halo. Alpha isolates the filament so
+		# its width can be compared at the same fraction of its own peak.
+		if row == 0 or row == 2:
+			var width := 0
+			for y in range(100, 165):
+				if tube.get_pixel(320, y).a > core_peak * 0.25:
+					width += 1
+			if row == 0:
+				fresh_width = width
+			else:
+				assert(fresh_width > 0 and width > fresh_width)
 		last = peak
 	assert(last < 0.01)
 	stage.queue_free()

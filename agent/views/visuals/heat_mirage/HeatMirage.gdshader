@@ -2,11 +2,11 @@ shader_type canvas_item;
 render_mode unshaded;
 
 #include "res://agent/views/visuals/VisualBlend.gdshaderinc"
-#include "res://agent/views/visuals/heat_mirage/Air.gdshaderinc"
-#include "res://agent/views/visuals/heat_mirage/Sunset.gdshaderinc"
-#include "res://agent/views/visuals/heat_mirage/Salt.gdshaderinc"
-
+#include "res://agent/views/visuals/heat_mirage/Atmosphere.gdshaderinc"
 uniform vec2 resolution;
+uniform bool full_frame = false; // F6 only. The UI guard is always active.
+uniform vec3 projection;
+uniform sampler2D photograph : repeat_disable, filter_linear;
 
 // White cards and pale code surfaces are only a few percent away from
 // the light canvas. Keep their margins and spaces between glyphs quiet.
@@ -22,42 +22,16 @@ float clear_space(vec4 reading, vec2 uv) {
 
 void fragment() {
 	vec4 reading = protected_ui(SCREEN_UV);
-	float unit = min(resolution.y, resolution.x*0.92);
+	float unit = projection.z;
 	float pixel = 1.0 / unit;
-	vec2 center = vec2(mix(0.52, 0.60, smoothstep(0.67,1.6,resolution.x/resolution.y)), 0.616);
-	vec2 world = (UV - center) * resolution * vec2(1.0,-1.0) * pixel;
-	vec2 p = world;
-	p.y -= 0.022*activity.x + 0.003*sin(clock.x*0.54);
-	vec3 air = convection(p);
-	vec3 wave = pressure(p, air.z);
-	vec2 ray = optical_path(p, air.xy, wave.x);
-	vec3 scene = sunlight(ray, pixel, activity.z);
-	scene = skyline(scene, ray, pixel, activity.z);
-	if (p.y < 0.0) {
-		scene = flats(scene, p, activity.z);
-	}
-	vec3 fire = mix(vec3(1.0,0.56,0.19), vec3(1.0,0.095,0.041), min(1.0,wave.z*1.8));
-	scene += fire*wave.y*(0.57 + air.z*0.22);
-	scene += inversion(p, air.z);
-	if (world.y < 0.0) {
-		scene = sand(scene, world, pixel, max(-0.525, 0.176 - center.x*resolution.x*pixel));
-	}
-	float near = dust(world, vec2(0.062,0.018), 17.0, pixel);
-	float far = dust(world, vec2(0.024,0.006), 42.0, pixel);
-	float drift = 0.15 + 0.85*bell((world.y + 0.112)*5.0);
-	scene += vec3(1.0,0.71,0.29)*(near + 0.48*far)*drift*(0.59 + activity.y*0.55 + wave.y);
-
-	// Borrow only defocused light from the live desktop. The sharp glyphs
-	// stay on the original pixel grid even inside a pressure front.
-	vec2 offset = (air.xy + vec2(0.003,-0.009)*wave.x)*unit*SCREEN_PIXEL_SIZE;
-	vec3 spill = textureLod(ui, SCREEN_UV + offset, 2.1).rgb - reading.rgb;
-	scene += clamp(spill, vec3(-0.09), vec3(0.09)) * bell(p.y*4.7);
-
-	float edge = smoothstep(0.0,0.37,UV.y) * (1.0 - smoothstep(0.84,1.0,UV.y));
-	float reach = clock.z*0.91;
-	float distance_to_haze = length(p*vec2(0.26,1.0)) + 0.048*air.z;
+	vec2 p = (UV*resolution - projection.xy)*vec2(1.0,-1.0)*pixel;
+	vec3 scene = textureLod(photograph,UV,0.0).rgb;
+	float wisp = cells(p*vec2(9.0,16.0) - vec2(0.67*clock.y,rise)).r - 0.5;
+	float edge = smoothstep(0.012,0.35,UV.y)*(1.0 - smoothstep(0.84,1.0,UV.y));
+	float reach = clock.z*0.951;
+	vec2 reveal_scale = vec2(min(0.26,0.48*unit/resolution.x),unit/resolution.y);
+	float distance_to_haze = length(p*reveal_scale) + 0.069*wisp;
 	float open = smoothstep(0.0,0.22,reach - distance_to_haze);
-	float coverage = clear_space(reading, SCREEN_UV)*edge*open;
-	float grain = fract(52.982*fract(dot(floor(FRAGCOORD.xy),vec2(0.06711056,0.00583715))));
-	COLOR = vec4(scene + (grain - 0.5)*0.017, COLOR.a * coverage);
+	float coverage = clear_space(reading,SCREEN_UV)*(full_frame ? 1.0 : edge)*open;
+	COLOR = vec4(scene, COLOR.a*coverage);
 }
