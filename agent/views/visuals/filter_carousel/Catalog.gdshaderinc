@@ -195,10 +195,12 @@ vec3 column_sort(vec2 uv, vec2 size) {
 		}
 		values[i] = sample_value;
 	}
-	float local = (p.y - top) / span;
+	// Reconstructing a run boundary at fractional DPI can put the first
+	// pixel just below zero. Keep both sample indices inside the column.
+	float local = clamp((p.y - top) / span, 0.0, 1.0);
 	float rank = local * 11.0;
-	int index = min(10, int(floor(rank)));
-	float tone = mix(values[index], values[index + 1], fract(rank));
+	int index = min(10, int(rank));
+	float tone = mix(values[index], values[index + 1], rank - float(index));
 	float peak = random_noise(vec2(col, run));
 	float fibre = 1.0 - 0.28 * ruling(p.x, 5.0, 0.43);
 	float density = (0.052 + 0.79 * tone + (0.14 + 0.72 * peak) * local * local) * fibre;

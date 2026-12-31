@@ -17,6 +17,7 @@ var age := 0.0
 var opening := true
 ## Only an accepted turn exchanges the two dragons' roles.
 var polarity := 1.0
+var departure := 1.0
 var fold := 1.0
 var rotation := 0.0
 var chase := 1.0
@@ -43,6 +44,7 @@ var center := Vector3.ZERO
 func start() -> void:
 	age = 0.0
 	opening = true
+	departure = 1.0
 	polarity = 1.0
 	muted = false
 	force = 0.0
@@ -54,6 +56,7 @@ func summon() -> void:
 	if age < (INTRO + 1.45 if opening else RELEASE + REST):
 		return
 	age = 0.0
+	departure = polarity
 	polarity = 1.0 if opening else -polarity
 	opening = false
 	muted = false

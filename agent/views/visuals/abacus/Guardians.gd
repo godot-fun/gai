@@ -146,9 +146,9 @@ class Guardian extends RefCounted:
 		var phase := t + offset
 		var bank_turn := smoothstep(0.0, 1.52, -aspect_turn)
 		var twist := bank_turn * (-0.315 if hand < 0.0 else -0.11)
-		var tilt := Basis(Vector3.BACK, aspect_turn + twist * (1.0 - flight.brace))
+		var tilt := Basis(Vector3.BACK, aspect_turn + flight.stance * twist * (1.0 - flight.brace))
 		var inset := (1.0 / rest_zoom - 1.0) * 5.61
-		var angle := 0.429 + azimuth - aspect_turn
+		var angle := flight.polarity * (0.429 + azimuth) - aspect_turn
 		var drift_3d := Vector3(drift.x, -drift.y, 0.0)
 		var entry := 1.0 - smoothstep(0.0, 1.42, t)
 		# Give the muzzle extra room at the oblique corners, leaving the
@@ -170,7 +170,7 @@ class Guardian extends RefCounted:
 			v.y -= focus * 0.16 * exp(-d) + 0.44 * close + entry * (0.51 + 0.21 * sin(d))
 			v.x -= 0.54 * close + entry * 0.93
 			v.x *= hand
-			v.y *= hand
+			v.y *= hand * flight.stance
 			v += drift_3d * (0.08 + 0.04 * v.z)
 			v = tilt * v * rest_zoom
 			if flight.strength > 0.0 and flight.time < 1.26:
@@ -182,7 +182,7 @@ class Guardian extends RefCounted:
 			curve[i] = v
 		resample()
 		var k := 1
-		var nose := tilt * Vector3(hand, -hand * (0.33 + 0.14 * sin(phase * 1.16) + 0.15 * focus), 0.29 + 0.10 * cos(phase * 0.8)).normalized()
+		var nose := tilt * Vector3(hand, -hand * flight.stance * (0.33 + 0.14 * sin(phase * 1.16) + 0.15 * focus), 0.29 + 0.10 * cos(phase * 0.8)).normalized()
 		if flight.brace > 0.0:
 			nose = flight.aim(nose)
 		if arc > 0.0:
@@ -193,9 +193,10 @@ class Guardian extends RefCounted:
 		banking = PI * hand * (1.0 - smoothstep(-0.72, 0.72, nose.x * hand)) * arc
 		banking += 0.17 * flight.rush - hand * 0.23 * flight.recoil + 0.356 * flight.dive
 		var shoulder := -PI if hand < 0.0 else 0.0
-		if flight.polarity < 0.0:
-			shoulder += (1.59 * hand + 0.17) * flight.attack
-		var neck := 0.76 + (0.56 * flight.attack if flight.polarity < 0.0 else 0.0)
+		shoulder += PI * 0.5 * (1.0 - lerpf(flight.stance, flight.polarity, arc))
+		if flight.inverting:
+			shoulder += flight.departure * (1.59 * hand + 0.17) * flight.attack
+		var neck := 0.76 + (0.56 * flight.attack if flight.inverting else 0.0)
 		var previous_axis := nose
 		var dorsal := (Vector3.BACK * hand).cross(nose).normalized()
 		for i in range(BONES):
@@ -378,11 +379,13 @@ func fit(bounds: Vector2, pitch: float) -> void:
 	var resolution := (bounds * (density / 128.0)).ceil() * 128.0
 	size = resolution / density
 	position = (bounds - size) * 0.5
-	var radius := (bounds / pitch * 0.5 - Vector2(1.74, 1.73)).clamp(Vector2(3.66, 3.66), Vector2(7.77, 7.49))
+	# The outward bank exposes the long whiskers at the end of the
+	# reverse sweep. Reserve their reach before clamping the orbit.
+	var radius := (bounds / pitch * 0.5 - Vector2(2.12, 1.79)).clamp(Vector2(3.66, 3.66), Vector2(7.77, 7.49))
 	turn = angle_for(bounds)
 	zoom = zoom_for(bounds)
 	var axis := Vector2.from_angle(turn).abs()
-	var extent := Vector2(19.56, 10.41)
+	var extent := Vector2(20.02, 10.56)
 	var rotated := Vector2(extent.dot(axis), extent.dot(Vector2(axis.y, axis.x)))
 	var room := bounds / (pitch * rotated)
 	for dragon: Guardian in pair:

@@ -8,13 +8,14 @@ const Carving := preload("res://agent/views/visuals/abacus/Carving.gd")
 const JADE := preload("res://agent/views/visuals/abacus/Jade.gdshader")
 const AFTERIMAGE := preload("res://agent/views/visuals/abacus/Afterimage.gdshader")
 const FRAME := preload("res://agent/views/visuals/abacus/Frame.gdshader")
+const CROWN := preload("res://agent/views/visuals/abacus/Crown.gdshader")
 const PETALS := preload("res://agent/views/visuals/abacus/Petals.gdshader")
 const STARDUST := preload("res://agent/views/visuals/abacus/Stardust.gdshader")
 const TRAIL_STEPS := 14
 const FINISH := preload("res://agent/views/visuals/abacus/Finish.gdshader")
 const EXIT_DURATION := 1.78
 const DISTANCE := 22.0
-const FIELD := Vector2(12.0, 9.0)
+const FIELD := Vector2(12.0, 12.0)
 const ROWS := 7
 
 static var brass_frame: ArrayMesh
@@ -34,6 +35,8 @@ var mist := ShaderMaterial.new()
 var metal := ShaderMaterial.new()
 var petals := MultiMeshInstance3D.new()
 var enamel := ShaderMaterial.new()
+var crown := MultiMeshInstance3D.new()
+var feathers := ShaderMaterial.new()
 var finish := ShaderMaterial.new()
 var pivot := Vector2.ZERO
 var orbit_offset := Vector2.ZERO
@@ -74,6 +77,7 @@ func setup(count: int, movement: DialMotion) -> void:
 	pond.setup()
 	texture = stage.get_texture()
 	finish.shader = FINISH
+	finish.set_shader_parameter("field", FIELD)
 	material = finish
 	if brass_frame == null:
 		prepare_frame()
@@ -144,6 +148,24 @@ func setup_petals(count: int) -> void:
 	enamel.shader = PETALS
 	petals.material_override = enamel
 	stage.add_child(petals)
+
+	var quill := PlaneMesh.new()
+	quill.orientation = PlaneMesh.FACE_Z
+	quill.subdivide_width = 39
+	quill.subdivide_depth = 55
+	var fan := MultiMesh.new()
+	fan.transform_format = MultiMesh.TRANSFORM_3D
+	fan.mesh = quill
+	fan.instance_count = count * 3
+	fan.custom_aabb = AABB(Vector3(-11, -11, -4), Vector3(22, 22, 6))
+	for i in range(fan.instance_count):
+		fan.set_instance_transform(i, Transform3D.IDENTITY)
+	feathers.shader = CROWN
+	feathers.set_shader_parameter("rim", DialMotion.RADIUS + Carving.RAIL)
+	crown.material_override = feathers
+	crown.multimesh = fan
+	crown.visible = false
+	stage.add_child(crown)
 	pass
 
 
@@ -178,7 +200,7 @@ func fit(unit: float) -> void:
 ## Quantize allocations during a live resize and release MSAA buffers when hidden.
 func sync_resolution() -> void:
 	var tiles := clampi(ceili(size.x * 1.25 / 128.0), 3, 16)
-	stage.size = Vector2i(128, 96) * tiles if is_visible_in_tree() else Vector2i(2, 2)
+	stage.size = Vector2i(128, 128) * tiles if is_visible_in_tree() else Vector2i(2, 2)
 	pass
 
 
@@ -240,6 +262,15 @@ func pose(center: Vector2, unit: float, phase: float, cursor: Vector2, delta: fl
 		enamel.set_shader_parameter("assembly", assembly)
 		enamel.set_shader_parameter("phase", phase)
 		enamel.set_shader_parameter("pulse", pulse)
+	# The hinges stay on the circular rail. Stow the last blade before
+	# the abacus starts to unfold, including an interrupted turn.
+	var contact := motion.light_time
+	var deployment := motion.force * (1.0 - smoothstep(2.37, 2.89, contact))
+	crown.visible = contact > 0.05 and deployment > 0.001
+	if crown.visible:
+		feathers.set_shader_parameter("contact", contact)
+		feathers.set_shader_parameter("deployment", deployment)
+		feathers.set_shader_parameter("polarity", motion.polarity)
 	metal.set_shader_parameter("phase", phase)
 	metal.set_shader_parameter("pulse", pulse)
 	metal.set_shader_parameter("wave", fposmod(phase * 2.34, 18.0) - 9.0)

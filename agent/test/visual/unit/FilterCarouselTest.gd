@@ -74,6 +74,45 @@ func screen_filter_follows_parent_fade_test() -> void:
 	pass
 
 
+## At fractional scale a bilinear read can stray into a neighbour by one
+## colour step. Check the whole raster including high-contrast one-pixel lines.
+func zero_strength_preserves_original_pixels_test() -> void:
+	if OSUtils.is_headless():
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var view := SubViewport.new()
+	view.size = Vector2i(3841, 57)
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	tree.root.add_child.call_deferred(view)
+	await view.ready
+	var image := Image.create_empty(view.size.x, view.size.y, false, Image.FORMAT_RGBA8)
+	image.fill(Color.BLACK)
+	for x in range(1, view.size.x, 2):
+		image.fill_rect(Rect2i(x, 0, 1, view.size.y), Color.WHITE)
+	image.fill_rect(Rect2i(0, 12, view.size.x, 1), Color("39bf75"))
+	var panel := TextureRect.new()
+	panel.texture = ImageTexture.create_from_image(image)
+	panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	view.add_child(panel)
+	await RenderingServer.frame_post_draw
+	var original := view.get_texture().get_image()
+	assert(original.get_pixel(1, 4).r > 0.99 and original.get_pixel(2, 4).r < 0.01)
+	var effect := FilterCarousel.new()
+	view.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	effect.set_process(false)
+	effect.set_shared("pattern_scale", 1.25)
+	effect.set_filter_strength(0.0)
+	for index in range(FilterCarousel.PRESETS.size()):
+		effect.apply_preset(index)
+		await RenderingServer.frame_post_draw
+		assert(view.get_texture().get_image().get_data() == original.get_data(), effect.current_preset_name)
+	view.free()
+	pass
+
+
 static func deck_covers_catalog_and_rotates_opening_styles_test() -> void:
 	var effect := FilterCarousel.new()
 	var previous := -1

@@ -70,11 +70,17 @@ void grasp(inout vec3 p, inout vec3 n, float joint, vec2 weights, mat3 frame) {
 		arm.yz = spread * arm.yz;
 		arm = normalize(arm);
 		vec3 reach_dir = vec3(hinge(flank * 0.32) * grip.xy, grip.z);
+		// Use the sine of the shoulder angle as the lever arm. As a
+		// target passes directly behind the socket, the torque vanishes
+		// and the paw draws in before it can reach around the other side.
 		vec3 goal = normalize(transpose(frame) * reach_dir + vec3(0.17 * flank, -0.12, 0.41 * flank));
 		vec3 axis = cross(arm, goal);
-		float angle = atan(length(axis), dot(arm, goal)) * 0.84 * action.y;
+		float bend = 1.0 - dot(arm, goal);
+		float torque = 1.0 + bend * (0.36 + 0.215 * bend);
+		float angle = length(axis) * torque * 0.84 * action.y * (1.0 - 0.86 * action.z);
 		axis /= max(length(axis), 0.00001);
-		p = pivot + swing(p - pivot, axis, angle) * (1.0 + (0.29 + 0.11 * flank) * action.y);
+		float extension = mix(0.29 + 0.11 * flank, -0.34, smoothstep(1.47, 1.95, bend));
+		p = pivot + swing(p - pivot, axis, angle) * (1.0 + extension * action.y * (1.0 - action.z));
 		n = swing(n, axis, angle);
 	}
 }

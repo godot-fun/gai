@@ -68,6 +68,7 @@ func value_commits_beads_and_carries_test() -> void:
 	effect.free()
 	pass
 
+
 ## Neither surprise carries during the chase nor discarded requests
 ## consume the answering dragon's turn.
 func only_accepted_turns_exchange_the_lead_dragon_test() -> void:
@@ -181,7 +182,7 @@ func the_contact_impulse_is_independent_of_render_steps_test() -> void:
 
 
 ## A near end-on tangent can reverse the crest even if the skeleton
-## looks correct in still frames. Check every adjacent pose in both turns.
+## looks correct in still frames. Cover the entrance and both reversals.
 func neither_dragon_flips_its_crest_during_the_strike_or_chase_test() -> void:
 	await (Engine.get_main_loop() as SceneTree).process_frame
 	var effect := mount_abacus()
@@ -190,8 +191,10 @@ func neither_dragon_flips_its_crest_during_the_strike_or_chase_test() -> void:
 		effect.size = bounds
 		effect.on_agent_start(1)
 		effect.step_abacus(5.4)
-		for hand: float in [1.0, -1.0]:
+		for hand: float in [1.0, -1.0, 1.0]:
+			var departure := effect.motion.polarity
 			effect.motion.summon()
+			assert(effect.motion.departure == departure)
 			assert(effect.motion.polarity == hand)
 			var last: Array[Image] = [Image.new(), Image.new()]
 			for frame in range(348):
@@ -210,7 +213,35 @@ func neither_dragon_flips_its_crest_during_the_strike_or_chase_test() -> void:
 							var prior := last[side].get_pixel(i, 2)
 							assert(up.dot(Vector3(prior.r, prior.g, prior.b)) > 0.45)
 					last[side] = dragon.frames.duplicate()
+			for dragon in crew.pair:
+				assert(dragon.flight.stance == hand)
 			effect.step_abacus(4.2)
+	effect.free()
+	pass
+
+
+func the_crown_stows_before_opening_and_restart_clears_the_shock_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	var crown := effect.instrument.crown
+	assert(not crown.visible and crown.multimesh.instance_count == 3 * Abacus.RODS)
+	for i in range(2):
+		effect.on_agent_start(1)
+		effect.step_abacus(5.0)
+		effect.motion.summon()
+		effect.step_abacus(effect.motion.WIND_UP)
+		effect.update_view(0.0)
+		assert(not crown.visible and effect.conjunction.shock == Vector4.ZERO)
+		effect.step_abacus(0.28)
+		effect.update_view(0.0)
+		assert(crown.visible and effect.conjunction.shock.w == 1.0)
+		if i == 0:
+			effect.step_abacus(effect.motion.LOCK - effect.motion.age)
+			effect.update_view(0.0)
+			assert(effect.motion.fold == 1.0 and not crown.visible)
+		effect.on_agent_start(2)
+		assert(not crown.visible and effect.conjunction.shock == Vector4.ZERO)
+		assert(not effect.conjunction.front.visible)
 	effect.free()
 	pass
 

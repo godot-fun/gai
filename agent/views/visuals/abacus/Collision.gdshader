@@ -2,6 +2,7 @@ shader_type canvas_item;
 render_mode unshaded;
 
 #include "res://agent/views/visuals/abacus/Solar.gdshaderinc"
+#include "res://agent/views/visuals/abacus/Shockwave.gdshaderinc"
 
 uniform vec4 sun;
 uniform vec4 moon;
@@ -132,9 +133,9 @@ vec3 impact(vec2 q, float pixel) {
 	vec3 rgb = (polarity > 0.0 ? SUN : mix(MOON, ICE, 0.19)) * (star + core_flash + 0.47 * ignition * spoke * exp(-0.24 * r));
 	rgb += WHITE * (shutter * streak + crush * glint);
 	if (t <= 0.0 || r < 0.08) { return rgb; }
-	float shell = 14.9 * (1.0 - exp(-2.15 * t));
+	float shell = shock_radius(t);
 	float front = r - shell;
-	float strength = smoothstep(0.0, 0.036, t) * (1.0 - smoothstep(0.324, 0.84, t));
+	float strength = shock_gain(t);
 	if (abs(front) < 3.3) {
 		float grain_a = smoke(unit * 8.83 + vec2(3.71 * front, 1.76 * t));
 		float grain_b = smoke(unit * 19.74 - 4.8 * t + grain_a * 2.17);

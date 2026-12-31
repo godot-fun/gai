@@ -2,7 +2,9 @@ shader_type canvas_item;
 render_mode unshaded;
 
 #include "res://agent/views/visuals/abacus/Metal.gdshaderinc"
+#include "res://agent/views/visuals/abacus/Shockwave.gdshaderinc"
 
+uniform vec4 shock;
 uniform vec2 field;
 uniform vec2 pearl_a;
 uniform vec2 pearl_b;
@@ -74,8 +76,17 @@ vec4 luminary(vec2 p, float t, float energy, float pixel, bool moon) {
 }
 
 void fragment() {
-	vec4 src = texture(TEXTURE, UV);
 	vec2 p = (UV - 0.5) * field;
+	vec2 delta = refract_wave(p, shock);
+	p += delta;
+	delta /= field;
+	vec2 coord = UV + delta;
+	vec4 src = texture(TEXTURE, coord);
+	if (dot(delta, delta) > 0.00000016) {
+		vec4 warm = textureLod(TEXTURE, coord + delta * 0.141, 0.0);
+		vec4 cool = textureLod(TEXTURE, coord - delta * 0.123, 0.0);
+		src = separate_channels(src, warm, cool);
+	}
 	float pixel = max(fwidth(p.x), fwidth(p.y));
 	float fade = smoothstep(0.0, 0.16, reveal);
 	src *= smoothstep(0.0, 0.32, reveal);
@@ -89,7 +100,7 @@ void fragment() {
 	for (int i = 0; i < 10; i++) {
 		float angle = float(i) * 2.39996;
 		vec2 tap = vec2(cos(angle), sin(angle)) * (float(i) + 0.5) * 0.014;
-		shadow += texture(TEXTURE, UV - (offset + tap) / field).a;
+		shadow += texture(TEXTURE, coord - (offset + tap) / field).a;
 	}
 	float alpha = src.a + (1.0 - src.a) * shadow * fade * (daylight ? 0.027 : 0.052);
 	vec3 rgb = src.rgb + a.rgb + b.rgb;
@@ -101,7 +112,7 @@ void fragment() {
 	dist = min(dist, min(distance(p, muzzles.xy), distance(p, muzzles.zw)));
 	float near = 1.0 - smoothstep(4.38, 6.68, dist);
 	if (weave > 0.0) {
-		vec4 matte = texture(depth_map, UV);
+		vec4 matte = texture(depth_map, coord);
 		near = mix(near, step(0.5 * matte.a, matte.r), weave * smoothstep(0.02, 0.45, matte.a));
 	}
 	float crossing = near * over;

@@ -1,7 +1,7 @@
 shader_type canvas_item;
 
 // Both layers use the same source. Structural scales are in logical pixels,
-// film grain in physical pixels. Only streamed activity advances signal_time.
+// film grain in physical pixels. The shared signal clock stops at rest.
 #include "res://agent/views/visuals/VisualBlend.gdshaderinc"
 
 uniform float reveal = 1.0;
@@ -124,7 +124,9 @@ void fragment() {
 	vec2 resolution = vec2(textureSize(ui, 0));
 	vec2 screen_size = resolution / pattern_scale;
 	vec2 pixel = uv * resolution;
-	vec3 source = textureLod(ui, uv, 0.0).rgb;
+	// Keep glyphs and zero-strength output byte-exact even on wide screens.
+	// Reserve interpolated reads for intentional offsets and blurred samples.
+	vec3 source = texelFetch(ui, ivec2(pixel), 0).rgb;
 	vec3 filtered = source;
 	if (mode == 1) {
 		filtered = noir(uv, screen_size);

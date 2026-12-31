@@ -17,6 +17,7 @@ var corona := ShaderMaterial.new()
 var collision := ShaderMaterial.new()
 var spray := ShaderMaterial.new()
 var origin := Vector2.ZERO
+var shock := Vector4.ZERO
 var tips := Vector4.ZERO
 
 
@@ -70,6 +71,14 @@ func locate(rig: Instrument, unit: float) -> Vector2:
 func frame(rig: Instrument, pair: Guardians, unit: float, light: bool) -> void:
 	var motion := rig.motion
 	var t := motion.light_time
+	var wave := Vector4.ZERO
+	if t > 0.0 and t < 0.84 and motion.force > 0.0:
+		wave = Vector4(origin.x, origin.y, t, motion.polarity * motion.force)
+	if shock != wave:
+		shock = wave
+		rig.finish.set_shader_parameter("shock", shock)
+		pair.aura.set_shader_parameter("shock", shock)
+		pair.near_aura.set_shader_parameter("shock", shock)
 	visible = motion.force > 0.0 and t > START and t < FINISH
 	front.visible = visible
 	if not visible:

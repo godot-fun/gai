@@ -2,7 +2,9 @@ shader_type canvas_item;
 render_mode unshaded;
 
 #include "res://agent/views/visuals/abacus/Metal.gdshaderinc"
+#include "res://agent/views/visuals/abacus/Shockwave.gdshaderinc"
 
+uniform vec4 shock;
 uniform bool daylight;
 uniform vec3 tint : source_color;
 uniform vec2 field;
@@ -178,6 +180,7 @@ float orbit(vec2 p, float tilt, vec2 axes, float pixel, float angle) {
 
 void fragment() {
 	vec2 p = (UV - 0.5) * field;
+	p += refract_wave(p, shock);
 	float pixel = max(fwidth(p.x), fwidth(p.y));
 	float t = phase;
 	float expand = smoothstep(0.0, 1.27, t);

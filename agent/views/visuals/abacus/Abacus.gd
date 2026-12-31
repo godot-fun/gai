@@ -303,6 +303,7 @@ func on_warm_frame() -> void:
 	# Exercise the short-lived passes without firing any synthetic events.
 	conjunction.prime(unit)
 	instrument.petals.visible = true
+	instrument.crown.visible = true
 	instrument.place_ghost(0, 0, 0, true)
 	instrument.ghosts.visible_instance_count = 1
 	guardians.pair[0].trail.visible = true
@@ -647,6 +648,7 @@ func update_view(delta: float) -> void:
 	guardians.frame(clock, instrument.aim, resonance, ending, rods[0].shake, ThemeColor.is_light_theme(), center)
 	conjunction.frame(instrument, guardians, unit, ThemeColor.is_light_theme())
 	update_currents(ending)
+	sky.set_shader_parameter("shock", conjunction.shock)
 	sky.set_shader_parameter("activity", activity)
 	sky.set_shader_parameter("chime", chime)
 	sky.set_shader_parameter("ending", ending)
