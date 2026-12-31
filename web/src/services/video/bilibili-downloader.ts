@@ -5,6 +5,8 @@ import { VideoError, type VideoInfo, type VideoTrack } from "./video-types";
 
 const pageHosts = new Set(["www.bilibili.com", "bilibili.com", "m.bilibili.com"]);
 const PLAYER_WINDOW_MS = 10_000;
+const PLAYER_START_TIMEOUT_MS = 15_000;
+const PLAYER_VIDEO = "#bilibili-player video, #bofqi video, .bpx-player-container video";
 const episodePath = /^\/bangumi\/play\/ep([1-9]\d*)\/?$/;
 const videoPath = /^\/video\/(BV[0-9a-zA-Z]{10})\/?$/;
 const missing = () => new VideoError("VIDEO_SOURCE_NOT_FOUND", "No matching complete MP4 or DASH source was found.");
@@ -173,6 +175,31 @@ function embedded<T>(scripts: string[], assignment: RegExp): T | undefined {
   }
 }
 
+/** Let the main player fetch real media before starting the quality selection window. */
+async function waitForPlayback(page: Page, signal: AbortSignal): Promise<void> {
+  const deadline = Date.now() + PLAYER_START_TIMEOUT_MS;
+  try {
+    await page.locator(PLAYER_VIDEO).first().evaluate((element) => {
+      const video = element as HTMLVideoElement;
+      if (!video.paused) return;
+      void video.play().catch((error: DOMException) => {
+        if (error.name !== "NotAllowedError" || video.muted || !video.paused) return;
+        video.muted = true;
+        return video.play().catch(() => { video.muted = false; });
+      });
+    }, undefined, { timeout: PLAYER_START_TIMEOUT_MS, signal });
+    const playing = await page.waitForFunction((selector) => {
+      const video = document.querySelector<HTMLVideoElement>(selector);
+      return !!video && !video.paused && video.readyState >= 2 && video.currentTime > 0;
+    }, PLAYER_VIDEO, { polling: 250, timeout: Math.max(1, deadline - Date.now()), signal });
+    await playing.dispose();
+  } catch (error) {
+    signal.throwIfAborted();
+    // Autoplay may be blocked even when the player already supplied usable URLs.
+    if (!(error instanceof Error && error.name === "TimeoutError")) throw error;
+  }
+}
+
 /** Start before navigation and keep response order even when JSON bodies finish out of order. */
 async function collectResponses(page: Page, url: URL, signal: AbortSignal): Promise<Candidate[]> {
   const received: Candidate[] = [];
@@ -186,11 +213,11 @@ async function collectResponses(page: Page, url: URL, signal: AbortSignal): Prom
     }).catch(() => {}));
   };
 
-  await page.route(/\.(m4s|mp4|flv)(\?|$)/i, (route) => route.abort());
   page.on("response", listen);
   try {
     const response = await page.goto(url.href, { waitUntil: "domcontentloaded", signal });
     if (response?.status() === 404) throw new VideoError("VIDEO_NOT_FOUND", "Video not found.");
+    await waitForPlayback(page, signal);
     await page.waitForTimeout(PLAYER_WINDOW_MS);
   } finally {
     page.off("response", listen);

@@ -49,7 +49,8 @@ test("DASH prefers highest resolution and compatible video and audio codecs", ()
 function fakePage(url: string, scripts: string[], onLoad?: (events: EventEmitter) => void) {
   const events = new EventEmitter();
   return Object.assign(events, {
-    route: async () => {},
+    locator: () => ({ first: () => ({ evaluate: async () => {} }) }),
+    waitForFunction: async () => ({ dispose: async () => {} }),
     goto: async () => { onLoad?.(events); },
     waitForTimeout: async () => {},
     waitForLoadState: async () => {},

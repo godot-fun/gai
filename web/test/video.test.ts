@@ -46,7 +46,8 @@ async function fixture(t: TestContext) {
   const client = await api(t);
   let media: object;
   t.mock.method(browserService, "openPage", async () => Object.assign(new EventEmitter(), {
-    route: async () => {},
+    locator: () => ({ first: () => ({ evaluate: async () => {} }) }),
+    waitForFunction: async () => ({ dispose: async () => {} }),
     goto: async () => {},
     waitForTimeout: async () => {},
     waitForLoadState: async () => {},

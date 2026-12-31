@@ -58,7 +58,11 @@ The default directory is a folder named after the video under Downloads. Existin
 numbered siblings. The server checks transfer sizes when known and preserves the original bytes.
 It does not inspect tracks or merge files. Duration comes from the site.
 
-After DOMContentLoaded the resolver listens for a full 10 seconds. It chooses the highest-resolution complete source for the requested episode or part and keeps its matching audio.
+The resolver listens before navigation and preserves the player's sound settings. If the
+browser blocks playback with `NotAllowedError`, it retries once muted. It waits up to 15 seconds
+for the main player to start, then collects responses for another 10 seconds even if autoplay
+was blocked. It chooses the highest-resolution complete source for the requested episode or
+part and keeps its matching audio.
 Episode selection uses the current player response and ignores the season-level `allow_download` flag.
 The service rejects previews (`VIDEO_PREVIEW_ONLY`), regular uploads with downloads disabled
 (`VIDEO_DOWNLOAD_DISABLED`) and DRM media

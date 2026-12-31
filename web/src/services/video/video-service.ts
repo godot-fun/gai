@@ -10,6 +10,8 @@ import { VideoError, type VideoInfo, type VideoTask } from "./video-types";
 const MAX_ACTIVE = 2;
 const MAX_QUEUED = 32;
 const RETENTION_MS = 60 * 60_000;
+// Navigation, player startup, the full observation window and pending response bodies.
+const PARSE_TIMEOUT_MS = 65_000;
 
 interface Job {
   task: VideoTask;
@@ -79,7 +81,7 @@ export class VideoService {
     const signal = AbortSignal.any([this.stop.signal, controller.signal]);
     try {
       signal.throwIfAborted();
-      const info = await raceTimeout(job.downloader.resolve(page, job.url, signal), 45_000, signal);
+      const info = await raceTimeout(job.downloader.resolve(page, job.url, signal), PARSE_TIMEOUT_MS, signal);
       if (!info) throw new VideoError("VIDEO_PARSE_TIMEOUT", "Video page took too long to load.");
       return info;
     } catch (error) {
