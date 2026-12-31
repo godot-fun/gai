@@ -92,19 +92,13 @@ static func message_panel_style(bg_color: Color) -> StyleBoxFlat:
 	) as StyleBoxFlat
 
 
-## Panel that receives the pulse; override when the visible card is not [code]self[/code] (e.g. [UserBubble]).
-func flash_panel() -> PanelContainer:
-	return self
-
-
 ## Pulses the panel background when this bubble is scrolled into view (e.g. chat search jump).
 func flash_highlight() -> void:
-	var panel := flash_panel()
 	var base_color := panel_color()
-	var style := panel.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
-	panel.add_theme_stylebox_override("panel", style)
+	var style := get_theme_stylebox("panel").duplicate() as StyleBoxFlat
+	add_theme_stylebox_override("panel", style)
 	var apply_pulse := func(weight: float) -> void: style.bg_color = base_color.lerp(Colors.warning, weight)
-	var tween := panel.create_tween()
+	var tween := create_tween()
 	for _i in 4:
 		tween.tween_method(apply_pulse, 0.0, 0.6, 0.18).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		tween.tween_method(apply_pulse, 0.6, 0.0, 0.34).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)

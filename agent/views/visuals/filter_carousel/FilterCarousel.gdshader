@@ -1,23 +1,7 @@
 shader_type canvas_item;
 
-// Each layer samples the unmodified screen. `mode` selects one algorithm while FilterCarousel.gd
-// supplies palette and strength parameters. SCREEN_UV is required: UV would sample the ColorRect
-// itself instead of the already-rendered application below it.
-//
-// Mode map:
-//   1-9   monochrome, ink, halftone, sepia, negative, poster, pixel and CRT/terminal
-//   10-18 night vision, thermal, RGB/glitch, blueprint, pencil, neon, handheld and dream
-//   19-30 solarize, emboss, duotone, hue, comic, optical distortion, mirrors, mosaic and VHS
-//   31-42 painting, watercolor, glass, blur, dither, X-ray, surveillance and corruption
-//   43-52 ASCII/display simulation, print textures, anaglyph, tunnel, afterglow and hologram
-//   53-63 physical media, exposure, prism, crystal, metal, JPEG and pseudo-Datamosh
-//   64-75 sci-fi scanners, reconstructed maps, signal processing, recording and low light
-//   76-87 polygonal, cubist, procedural material, polar, recursive and pop-art effects
-//   88-93 film, relief, phosphor, dispersion, risograph and foil
-//   94-99 photographic plates, line engraving, traces, caustics, phase gradients and cloth
-//
-// Datamosh and infinity-mirror modes are spatial approximations. True temporal feedback requires
-// a history texture or ping-pong SubViewports and should not be hidden inside this single pass.
+// Both layers use the same source. Structural scales are in logical pixels,
+// film grain in physical pixels. Only streamed activity advances signal_time.
 #include "res://agent/views/visuals/VisualBlend.gdshaderinc"
 
 uniform float reveal = 1.0;
@@ -27,16 +11,9 @@ uniform float signal_time = 0.0;
 uniform float pattern_scale = 1.0;
 uniform bool protect_text = false;
 uniform int mode = 1;
-uniform int treatment = 0;
-uniform float strength : hint_range(0.0, 1.0) = 0.82;
-uniform float contrast : hint_range(0.5, 2.5) = 1.0;
-uniform float levels : hint_range(2.0, 16.0) = 6.0;
-uniform float effect_scale : hint_range(1.0, 32.0) = 3.0;
-uniform float grain_strength : hint_range(0.0, 0.4) = 0.0;
-uniform float vignette_strength : hint_range(0.0, 0.8) = 0.08;
-uniform vec4 ink_color : source_color = vec4(0.08, 0.08, 0.08, 1.0);
-uniform vec4 paper_color : source_color = vec4(0.93, 0.93, 0.91, 1.0);
-uniform vec4 tint_color : source_color = vec4(1.0);
+uniform float strength : hint_range(0.0, 1.0) = 0.86;
+uniform float grain_strength = 0.0;
+uniform float vignette_strength = 0.0;
 
 float luminance(vec3 color) {
 	return dot(color, vec3(0.299, 0.587, 0.114));
@@ -70,8 +47,64 @@ float fractal_noise(vec2 position) {
 	return result / 0.9375;
 }
 
-#include "res://agent/views/visuals/filter_carousel/Catalog.gdshaderinc"
+bool light_stock() {
+	return luminance(paper.rgb) > 0.5;
+}
 
+vec3 stock(vec3 negative, vec3 positive) {
+	return light_stock() ? positive : negative;
+}
+
+// Normalize structure against the active paper instead of crushing the first
+// few levels of dark UI surfaces or clipping the last few levels of light ones.
+float exposure(vec3 c) {
+	float distance_to_paper = visual_peak(abs(c - paper.rgb));
+	return 1.0 - exp(-distance_to_paper * 3.8);
+}
+
+float plate_at(vec2 uv, float lod) {
+	return exposure(textureLod(ui, uv, lod + log2(pattern_scale)).rgb);
+}
+
+vec2 turn(vec2 p, float radians) {
+	vec2 axis = vec2(cos(radians), sin(radians));
+	return vec2(dot(p, axis), dot(p, vec2(-axis.y, axis.x)));
+}
+
+// The centre of an odd-sized viewport lies on a sample. atan(0, 0) is undefined.
+float azimuth(vec2 p) {
+	return abs(p.x) < 0.000001 ? 1.5707963 * sign(p.y) : atan(p.y, p.x);
+}
+
+// Distance to the nearest line, in pixels. A half-pixel feather keeps
+// the weave stable when the viewport dimensions aren't a multiple of the pitch.
+float ruling(float coordinate, float pitch, float width) {
+	float d = abs(fract(coordinate / pitch + 0.5) - 0.5) * pitch;
+	return 1.0 - smoothstep(width - 0.45, width + 0.45, d);
+}
+
+float mesh(vec2 p, float pitch, float width) {
+	return max(ruling(p.x, pitch, width), ruling(p.y, pitch, width));
+}
+
+vec2 plate_gradient(vec2 uv, vec2 delta, float lod) {
+	return vec2(
+		plate_at(uv + vec2(delta.x, 0.0), lod) - plate_at(uv - vec2(delta.x, 0.0), lod),
+		plate_at(uv + vec2(0.0, delta.y), lod) - plate_at(uv - vec2(0.0, delta.y), lod)
+	);
+}
+
+// The footprint follows the slope of a bent thread or cut. Keep line weight
+// stable through steep folds and blend subpixel periods into their mean.
+float engraved_line(float coordinate, float pitch, float width) {
+	float span = max(length(vec2(dFdx(coordinate), dFdy(coordinate))) * pattern_scale, 0.8);
+	float d = abs(fract(coordinate / pitch + 0.5) - 0.5) * pitch / span;
+	float feather = 0.5 / pattern_scale;
+	float line = 1.0 - smoothstep(width - feather, width + feather, d);
+	return mix(line, min(1.0, 2.0 * width * span / pitch), smoothstep(0.32, 0.67, span / (pitch * pattern_scale)));
+}
+
+#include "res://agent/views/visuals/filter_carousel/Catalog.gdshaderinc"
 #include "res://agent/views/visuals/filter_carousel/Prints.gdshaderinc"
 #include "res://agent/views/visuals/filter_carousel/Surfaces.gdshaderinc"
 
@@ -93,23 +126,27 @@ void fragment() {
 	vec2 pixel = uv * resolution;
 	vec4 backdrop = protect_text ? protected_ui(uv) : vec4(texture(ui, uv).rgb, 0.0);
 	vec3 source = backdrop.rgb;
-	vec3 filtered;
-	if (mode == 94) {
+	vec3 filtered = source;
+	if (mode == 1) {
+		filtered = noir(uv, screen_size);
+	} else if (mode == 94) {
 		filtered = photographic_plate(uv, screen_size);
+	} else if (mode == 57) {
+		filtered = light_leak(uv, screen_size);
+	} else if (mode == 14) {
+		filtered = cyanotype(uv, screen_size);
+	} else if (mode == 11) {
+		filtered = thermogram(uv, screen_size);
+	} else if (mode == 3) {
+		filtered = newsprint(uv, screen_size);
+	} else if (mode == 31) {
+		filtered = impasto(uv, screen_size);
+	} else if (mode == 32) {
+		filtered = watercolor(uv, screen_size);
+	} else if (mode == 56) {
+		filtered = wax_pencil(uv, screen_size);
 	} else if (mode == 95) {
-		filtered = security_engraving(uv, screen_size);
-	} else if (mode == 96) {
-		filtered = trace_monitor(uv, screen_size);
-	} else if (mode == 97) {
-		filtered = refractive_sheet(uv, screen_size);
-	} else if (mode == 98) {
-		filtered = phase_plate(uv, screen_size);
-	} else if (mode == 99) {
-		filtered = woven_cloth(uv, screen_size);
-	} else if (mode >= 88) {
-		filtered = print_filter(uv, screen_size, source);
-	} else {
-		filtered = catalog_filter(uv, screen_size, source);
+		filtered = intaglio(uv, screen_size);
 	}
 
 	// Shared finishing stage. Presets can add subtle animated grain and vignette without duplicating
@@ -122,7 +159,7 @@ void fragment() {
 	}
 	vec2 centered = uv * 2.0 - 1.0;
 	float vignette = 1.0 - dot(centered, centered) * vignette_strength;
-	filtered *= clamp(vignette, 0.25, 1.0);
+	filtered *= clamp(mix(vignette, 1.0, light_stock() ? 0.54 : 0.0), 0.25, 1.0);
 
 	// Identify strokes by local detail, including white ink on a dark swatch
 	// inside a light UI (and vice versa). Solid colour is still filterable.
@@ -144,15 +181,7 @@ void fragment() {
 		float adjacent = stroke_neighborhood(uv, 2.1 / screen_size, 1.85 + bias, source);
 		float surround = smoothstep(0.014, 0.086, max(adjacent, visual_peak(abs(source - region))));
 		amount *= (1.0 - ink) * (1.0 - 0.18 * backdrop.a) * (1.0 - 0.39 * panel);
-		if (mode < 88) {
-			float lightness = luminance(filtered);
-			vec3 luminous = filtered / (1.0 + 0.85 * max(0.0, lightness));
-			float peak = max(0.0, visual_peak(filtered));
-			vec3 absorption = 0.76 * peak - 0.48 * (filtered - lightness);
-			vec3 dye = 1.0 - absorption / (1.0 + 0.53 * peak);
-			float surface = mix(luminance(paper.rgb), luminance(line), panel);
-			filtered = mix(luminous, dye, smoothstep(0.29, 0.71, surface));
-		}
+
 		filtered += activity * 0.042 * (1.0 - filtered);
 		float shift = luminance(filtered - source);
 		// A preserved gray glyph can still disappear when a highlight reaches

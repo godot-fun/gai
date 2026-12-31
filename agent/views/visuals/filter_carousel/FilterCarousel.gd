@@ -10,18 +10,8 @@ const FAULT_SECONDS := 0.58
 const PLAYBACK_STRENGTH := 0.86
 const UNUSED_PRESETS := &"filter_carousel_unused_presets"
 
-## Rotate media before repeating an algorithm in a different treatment.
-## The last entry in each family is its current showcase.
-const FAMILIES := [
-	[1, 4, 5, 10, 11, 18, 19, 21, 22, 37, 51, 57, 70, 71, 75, 88, 94], # Photography
-	[2, 3, 6, 14, 15, 20, 23, 31, 32, 47, 48, 53, 54, 55, 56, 67, 89, 92, 95], # Print
-	[7, 8, 9, 16, 17, 36, 43, 44, 45, 46, 52, 64, 68, 69, 90, 96], # Displays
-	[12, 24, 25, 33, 34, 35, 40, 49, 50, 58, 59, 60, 72, 84, 85, 91, 97], # Optics
-	[13, 30, 38, 41, 42, 62, 63, 65, 66, 73, 74, 81, 82, 98], # Signal processing
-	[26, 27, 28, 29, 39, 61, 76, 77, 78, 79, 80, 83, 86, 87, 93, 99], # Geometry and materials
-]
-
-const PRESETS: Array[Dictionary] = preload("Presets.gd").PRESETS
+const Catalog := preload("Presets.gd")
+const PRESETS: Array[Dictionary] = Catalog.PRESETS
 
 var screen_rect: ColorRect
 var incoming: ColorRect
@@ -140,7 +130,9 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 	# The layer replaces its effect node between runs. Leave only unseen indices
 	# with that layer so independent windows and previews don't consume each other.
 	var layer := get_parent() as VisualLayer
-	if layer != null and preset_cursor + 1 < preset_order.size():
+	if layer != null:
+		if preset_cursor + 1 >= preset_order.size():
+			rebuild_preset_order()
 		layer.set_meta(UNUSED_PRESETS, preset_order.slice(preset_cursor + 1))
 	# VisualLayer owns the final fade and checks its run id after this await.
 	if StringUtils.is_not_blank(error_message) and not is_user_stop(error_message):
@@ -208,50 +200,31 @@ func resume_preset_order() -> void:
 	pass
 
 
-## Draw one treatment from every mode per round. Interleave shuffled families
-## within each round so short sessions also see a range of different processes.
+## Deal one of each medium before returning to any of them. Check the
+## previous family even across a fresh deck or a short session boundary.
 func rebuild_preset_order() -> void:
+	var previous_family := -1
+	if preset_cursor >= 0 and preset_cursor < preset_order.size():
+		previous_family = PRESETS[preset_order[preset_cursor]]["family"]
+	var groups: Dictionary[int, Array] = {}
+	for i in range(PRESETS.size()):
+		var family := int(PRESETS[i]["family"])
+		if not groups.has(family):
+			groups[family] = []
+		groups[family].append(i)
+	for group: Array in groups.values():
+		group.shuffle()
 	preset_order.clear()
-	var remaining: Dictionary[int, Array] = {}
-	for index in range(PRESETS.size()):
-		var mode := int(PRESETS[index]["mode"])
-		if not remaining.has(mode):
-			remaining[mode] = []
-		remaining[mode].append(index)
-	for variants: Array in remaining.values():
-		variants.shuffle()
-	var featured_mode := int(FAMILIES.pick_random().back())
-	while not remaining.is_empty():
-		var groups: Array[Array] = []
-		for family: Array in FAMILIES:
-			var group := family.filter(func(mode: int) -> bool: return remaining.has(mode))
-			if not group.is_empty():
-				group.shuffle()
-				# Reserve one of the first six places for a new process.
-				if preset_order.is_empty() and group.has(featured_mode):
-					group.erase(featured_mode)
-					group.append(featured_mode)
-				groups.append(group)
-		if groups.is_empty():
-			# Preserve new presets even when the family map has not caught up.
-			groups.append(remaining.keys())
-		groups.shuffle()
-		while not groups.is_empty():
-			for group: Array in groups.duplicate():
-				var mode := int(group.pop_back())
-				# At a round boundary even a single remaining treatment can
-				# repeat the previous mode. Swap the tail of the earlier round.
-				if preset_order.size() > 1 and PRESETS[preset_order.back()]["mode"] == mode:
-					var previous := int(preset_order.pop_back())
-					preset_order.insert(preset_order.size() - 1, previous)
-				preset_order.append(remaining[mode].pop_back())
-				if remaining[mode].is_empty():
-					remaining.erase(mode)
-				if group.is_empty():
-					groups.erase(group)
-	# The mode with the most treatments is also the last card of every deck.
-	if preset_order.size() > 1 and PRESETS[preset_order.front()]["mode"] == PRESETS[preset_order.back()]["mode"]:
-		preset_order.push_front(preset_order.pop_at(1))
+	while not groups.is_empty():
+		var round_order := groups.keys()
+		round_order.shuffle()
+		if round_order.size() > 1 and round_order.front() == previous_family:
+			round_order.push_back(round_order.pop_front())
+		for family: int in round_order:
+			preset_order.append(groups[family].pop_back())
+			previous_family = family
+			if groups[family].is_empty():
+				groups.erase(family)
 	preset_cursor = -1
 	pass
 
@@ -280,18 +253,9 @@ func apply_preset(index: int) -> void:
 
 
 func configure_preset(target: ShaderMaterial, preset: Dictionary) -> void:
-	# Every optional key is reset to a neutral default. Without this reset, omitted keys would leak
-	# values from the previous preset and make shuffled playback order affect the resulting look.
-	target.set_shader_parameter("mode", int(preset["mode"]))
-	target.set_shader_parameter("treatment", int(preset.get("treatment", 0)))
-	target.set_shader_parameter("contrast", float(preset.get("contrast", 1.0)))
-	target.set_shader_parameter("levels", float(preset.get("levels", 6.0)))
-	target.set_shader_parameter("effect_scale", float(preset.get("scale", 3.0)))
-	target.set_shader_parameter("grain_strength", float(preset.get("grain", 0.0)))
-	target.set_shader_parameter("vignette_strength", float(preset.get("vignette", 0.08)))
-	target.set_shader_parameter("ink_color", preset.get("ink", Color("181818")))
-	target.set_shader_parameter("paper_color", preset.get("paper", Color("eeeeea")))
-	target.set_shader_parameter("tint_color", preset.get("tint", Color.WHITE))
+	target.set_shader_parameter("mode", preset["mode"])
+	target.set_shader_parameter("grain_strength", preset["grain"])
+	target.set_shader_parameter("vignette_strength", preset["vignette"])
 	pass
 
 
@@ -299,7 +263,7 @@ func find_first_mode(mode: int) -> int:
 	for index in range(PRESETS.size()):
 		if int(PRESETS[index]["mode"]) == mode:
 			return index
-	return 0
+	return -1
 
 
 func set_filter_strength(value: float) -> void:

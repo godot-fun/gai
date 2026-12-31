@@ -7,7 +7,6 @@ uniform sampler2D spine : filter_linear, repeat_disable;
 uniform bool jade;
 uniform float phase;
 uniform float energy;
-uniform float zoom;
 uniform vec2 boundary;
 varying vec2 location;
 uniform float flare;
@@ -18,7 +17,9 @@ uniform bool daylight;
 void vertex() {
 	float u = UV.x * 1.124;
 	float s = (min(1.0, u) * 127.0 + 0.5) / 128.0;
-	vec3 p = textureLod(spine, vec2(s, 1.0 / 6.0), 0.0).xyz;
+	vec4 sample_point = textureLod(spine, vec2(s, 1.0 / 6.0), 0.0);
+	vec3 p = sample_point.xyz;
+	float zoom = sample_point.a;
 	vec3 tangent = textureLod(spine, vec2(s, 0.5), 0.0).xyz;
 	vec2 axis = tangent.xy / max(0.001, length(tangent.xy));
 	vec2 normal = vec2(-axis.y, axis.x);

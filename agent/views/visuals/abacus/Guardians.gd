@@ -3,6 +3,7 @@ extends TextureRect
 ## A pair of cast dragons on either side of the star chart. Both use the
 ## same geometry. Only the small tables of spine frames change during flight.
 const DialMotion := preload("res://agent/views/visuals/abacus/DialMotion.gd")
+const DragonFlight := preload("res://agent/views/visuals/abacus/DragonFlight.gd")
 const Dragon := preload("res://agent/views/visuals/abacus/Dragon.gd")
 const DRAGON := preload("res://agent/views/visuals/abacus/Dragon.gdshader")
 const WAKE := preload("res://agent/views/visuals/abacus/Wake.gdshader")
@@ -24,6 +25,7 @@ const GUIDE: Array[Vector3] = [
 static var sculpture: ArrayMesh
 
 class Guardian extends RefCounted:
+	var flight: DragonFlight
 	var skin := ShaderMaterial.new()
 	var wake := ShaderMaterial.new()
 	var frames := Image.create_empty(BONES, 3, false, Image.FORMAT_RGBAF)
@@ -44,9 +46,12 @@ class Guardian extends RefCounted:
 	var azimuth := 0.0
 	var reach := 1.0
 	var banking := 0.0
+	var scale_base := 1.0
+	var magnification := 1.0
 
 	func _init(side: float) -> void:
 		hand = side
+		flight = DragonFlight.new(side)
 		curve.resize(GUIDE.size())
 		samples.resize((GUIDE.size() - 1) * SAMPLES + 1)
 		lengths.resize(samples.size())
@@ -94,7 +99,13 @@ class Guardian extends RefCounted:
 		var u := 1.0 - t
 		return (a * u * u * u + b * (4.0 + t * t * (3.0 * t - 6.0)) + c * (4.0 + u * u * (3.0 * u - 6.0)) + d * t * t * t) / 6.0
 
-	## Reparameterise by distance so the scales cannot stretch on a bend.
+	## The skull can pass much closer to the lens than the tail. Integrate
+	## distance in bind space so the scutes keep their pitch in perspective.
+	func scale_at(depth: float) -> float:
+		return scale_base / (1.0 - 0.124 * clampf(depth - 1.19, 0.0, 4.19))
+
+
+
 	func resample() -> void:
 		var last := curve.size() - 1
 		samples[0] = curve[0]
@@ -102,25 +113,14 @@ class Guardian extends RefCounted:
 			for j in range(1, SAMPLES + 1):
 				var k := i * SAMPLES + j
 				samples[k] = sample_path(i, float(j) / SAMPLES)
-				lengths[k] = lengths[k - 1] + samples[k - 1].distance_to(samples[k])
+				var scale_factor := scale_at(0.5 * (samples[k].z + samples[k - 1].z))
+				lengths[k] = lengths[k - 1] + samples[k - 1].distance_to(samples[k]) / scale_factor
 		pass
 
-	## The skull leads the turn. The stations behind it drift and bank in a
-	## travelling wave, then the shared spline is sampled by actual length.
-	func on_orbit(index: int, angle: float, phase: float) -> Vector3:
-		var d := float(index)
-		var a := angle - 0.257 * d
-		var outward := Vector2(-cos(a), sin(a))
-		var wave := sin(phase * 2.53 - d * 1.14)
-		var flex := smoothstep(0.0, 4.0, d)
-		var inset := 0.11 * (1.0 - flex) + (0.18 + 0.29 * flex) * wave
-		var where := outward * (orbit + Vector2.ONE * inset) * hand * reach
-		var depth := 0.96 * sin(a - 1.13) * hand + 0.41 * cos(d * 1.36 - phase * 2.67)
-		return Vector3(where.x, where.y, depth)
-
-
 	func animate(t: float, drift: Vector2, aspect_turn: float, rest_zoom: float, close: float) -> void:
-		var zoom := lerpf(rest_zoom, (0.79 + 0.066 * hand * sin(azimuth - 1.08)) * reach, pursuit)
+		var zoom := (0.79 + 0.066 * hand * sin(azimuth - 1.08) + 0.105 * maxf(flight.dive, 0.0)) * reach
+		var arc := flight.orbit_blend
+		scale_base = lerpf(lerpf(rest_zoom, 0.982 * flight.size, flight.brace), zoom, arc)
 		var phase := t + (2.91 if hand < 0.0 else 0.0)
 		var bank_turn := smoothstep(0.0, 1.52, -aspect_turn)
 		var twist := bank_turn * (-0.315 if hand < 0.0 else -0.11)
@@ -150,24 +150,25 @@ class Guardian extends RefCounted:
 			v.x *= hand
 			v.y *= hand
 			v += drift_3d * (0.08 + 0.04 * v.z)
-			v = tilt * v
-			if pursuit > 0.0:
-				var orbit_point := on_orbit(i, angle, phase)
-				orbit_point.x /= zoom
-				orbit_point.y /= zoom
-				v = v.lerp(orbit_point, pursuit)
+			v = tilt * v * rest_zoom
+			if flight.flying and flight.time < 1.26:
+				v = flight.thrust(i, v)
+			if arc > 0.0:
+				var orbit_point := flight.on_orbit(i, angle, phase, orbit, reach, zoom)
+				v = v.lerp(orbit_point, arc)
 			curve[i] = v
 		resample()
 		var k := 1
 		var nose := tilt * Vector3(hand, -hand * (0.33 + 0.14 * sin(phase * 1.16) + 0.15 * focus), 0.29 + 0.10 * cos(phase * 0.8)).normalized()
-		if pursuit > 0.0:
-			var direction := Vector2(orbit.x * sin(angle), orbit.y * cos(angle)).normalized()
-			direction = (direction + Vector2(cos(angle), -sin(angle)) * (0.24 + 0.19 * focus)) * hand
-			nose = nose.slerp(Vector3(direction.x, direction.y, 0.28).normalized(), pursuit).normalized()
+		if flight.brace > 0.0:
+			nose = flight.aim(nose)
+		if arc > 0.0:
+			nose = nose.slerp(flight.heading(angle, focus, orbit), arc).normalized()
 		# Roll the head over the outside of the bend so we see the crown
 		# as it reverses direction. Let the ribcage bank independently,
 		# keeping the feet to the inside of the arc.
-		banking = PI * hand * (1.0 - smoothstep(-0.61, 0.61, nose.x * hand)) * pursuit
+		banking = PI * hand * (1.0 - smoothstep(-0.72, 0.72, nose.x * hand)) * arc
+		banking += 0.17 * flight.rush - hand * 0.23 * flight.recoil + 0.356 * flight.dive
 		var shoulder := -PI if hand < 0.0 else 0.0
 		for i in range(BONES):
 			var d := Dragon.LENGTH * float(i) / (BONES - 1)
@@ -182,20 +183,23 @@ class Guardian extends RefCounted:
 			var axis := nose.lerp(before.lerp(after, blend), smoothstep(0.0, 0.76, d)).normalized()
 			var up := (tilt.z * hand).cross(axis).normalized()
 			var bank := lerpf(0.094, 0.35, smoothstep(0.0, 2.0, d)) * sin(phase * 1.07 - d * 1.26)
+			bank += smoothstep(0.0, 1.97, d) * (0.52 * flight.pass_at(d) + 0.44 * flight.attack * sin(flight.time * 8.6 - d * 0.8))
 			up = up.rotated(axis, bank + lerpf(banking, shoulder, smoothstep(0.24, 2.62, d)))
-			frames.set_pixel(i, 0, Color(point.x * zoom, point.y * zoom, point.z, 1.0))
+			var lens := scale_at(point.z)
+			frames.set_pixel(i, 0, Color(point.x, point.y, point.z, lens))
 			frames.set_pixel(i, 1, Color(axis.x, axis.y, axis.z, 1.0))
 			frames.set_pixel(i, 2, Color(up.x, up.y, up.z, 1.0))
 			if i == 0:
-				var jaw := axis * 1.47 - up * (0.36 + 0.12 * sin(phase * 2.2))
-				pearl = Vector3(point.x * zoom, point.y * zoom, point.z) + jaw * zoom
+				magnification = lens
+				var opening := lerpf(0.36 + 0.12 * sin(phase * 2.2), 0.485, flight.roar)
+				var jaw := axis * (1.47 - 0.23 * flight.roar) - up * opening
+				pearl = point + jaw * lens
 		source = Vector2(pearl.x, -pearl.y)
 		texture.update(frames)
 		skin.set_shader_parameter("phase", phase)
 		skin.set_shader_parameter("breath", focus)
 		skin.set_shader_parameter("pearl", pearl)
-		skin.set_shader_parameter("zoom", zoom)
-		wake.set_shader_parameter("zoom", zoom)
+		skin.set_shader_parameter("action", Vector4(flight.brace, flight.roar, flight.recoil, flight.dive))
 		wake.set_shader_parameter("phase", phase)
 		pass
 
@@ -316,6 +320,11 @@ func fit(bounds: Vector2, pitch: float) -> void:
 		dragon.trail.position = size * 0.5
 		dragon.trail.scale = Vector2.ONE * pitch
 		dragon.orbit = radius
+		var axis := Vector2.from_angle(angle_for(bounds)).abs()
+		var extent := Vector2(18.93, 10.21)
+		var rotated := Vector2(extent.dot(axis), extent.dot(Vector2(axis.y, axis.x)))
+		var room := bounds / (pitch * rotated)
+		dragon.flight.size = minf(1.0, minf(room.x, room.y))
 		dragon.wake.set_shader_parameter("boundary", bounds / (2.0 * pitch))
 	turn = angle_for(bounds)
 	zoom = zoom_for(bounds)
@@ -363,6 +372,7 @@ func frame(phase: float, cursor: Vector2, flare: float, closing: float, failure:
 		dragon.pursuit = maxf(motion.chase, smoothstep(0.0, 0.59, closing))
 		dragon.azimuth = motion.azimuth + 2.27 * closing
 		dragon.reach = 1.0 - 0.37 * (1.0 - smoothstep(0.12, 1.07, phase)) - 0.36 * closing
+		dragon.flight.direct(motion, dragon.pursuit, turn, closing)
 		dragon.animate(phase, cursor, turn, zoom, closing)
 		dragon.pass_pearl(phase, closing, light)
 		dragon.skin.set_shader_parameter("reveal", reveal)
@@ -386,5 +396,6 @@ func sync_aura(layer: ShaderMaterial, phase: float, light: bool, reveal: float, 
 	layer.set_shader_parameter("daylight", light)
 	layer.set_shader_parameter("reveal", reveal)
 	layer.set_shader_parameter("over", over)
+	layer.set_shader_parameter("near_side", Vector2(pair[0].flight.near_side, pair[1].flight.near_side))
 	layer.set_shader_parameter("power", Vector2(pair[0].focus, pair[1].focus))
 	pass

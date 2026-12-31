@@ -55,3 +55,26 @@ func message_markdown_stream_test() -> void:
 	user.free()
 	agent.free()
 	pass
+
+
+func border_follows_message_size_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var bubble := UserBubble.new()
+	var entry := ChatEntry.new(ChatEntry.KIND_USER, ChatEntry.TITLE_USER, "short")
+	bubble.apply(1, entry)
+	tree.root.add_child(bubble)
+	bubble.size = Vector2(800, 0)
+	await tree.process_frame
+	var border := bubble.find_child("MovingAccentBorder", true, false) as MovingAccentBorder
+	var initial_height := bubble.size.y
+	assert(border.get_global_rect() == bubble.get_global_rect().grow(Margin.ma_1))
+	entry.body = "A longer message that wraps across lines. ".repeat(20)
+	bubble.refresh(entry)
+	bubble.size = Vector2(480, 0)
+	await tree.process_frame
+	await tree.process_frame
+	assert(bubble.size.y > initial_height)
+	assert(border.get_global_rect() == bubble.get_global_rect().grow(Margin.ma_1))
+	assert(border.border_material.get_shader_parameter("rect_size") == border.size)
+	bubble.free()
+	pass

@@ -96,7 +96,7 @@ func compose(card: BubbleContainer, body: MarkdownRichTextLabel, text: String, h
 	var lines := StyleBoxHelper.create_style_box_flat(Color(background, 0.79), ControlSize.radius_xxl, inset, roundi(inset * 0.68), Color(accent, 0.32), ControlSize.border_xs)
 	lines.shadow_color = Color(accent, 0.049)
 	lines.shadow_size = inset
-	card.flash_panel().add_theme_stylebox_override("panel", lines)
+	card.add_theme_stylebox_override("panel", lines)
 	var width := body.get_theme_font("normal_font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, height).x
 	card.custom_minimum_size.x = minf(transcript.size.x, width + 2 * inset + Margin.ma_2)
 	card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN if reply else Control.SIZE_SHRINK_END

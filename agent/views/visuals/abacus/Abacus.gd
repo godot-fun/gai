@@ -358,6 +358,7 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 	if warmup != null:
 		finish_warmup()
 	clearing = true
+	motion.muted = true
 	chime.y = 0.0
 	tools.clear()
 	carries.clear()
@@ -434,6 +435,7 @@ func on_tool_execution_end(session_id: int, tool_call_id: String, _tool_name: St
 	if result.is_error:
 		set_value(tool.snapshot)
 		preview_value = value
+		motion.muted = true
 		fault_rod = tool.rod
 		lead_rod = tool.rod
 		resonance = 0.0
@@ -548,10 +550,9 @@ func step_abacus(delta: float) -> void:
 		# deceleration so a stop mid-turn also works on a slow display.
 		var elapsed := end_age
 		end_age += delta
-		if elapsed < 0.42:
-			var a := 1.0 - elapsed / 0.42
-			var b := maxf(0.0, 1.0 - end_age / 0.42)
-			motion.advance(0.14 * (a * a * a - b * b * b))
+		var a := maxf(0.0, 1.0 - elapsed / 0.42)
+		var b := maxf(0.0, 1.0 - end_age / 0.42)
+		motion.advance(0.14 * (a * a * a - b * b * b), delta)
 	else:
 		motion.advance(delta)
 		if active_rod >= 0 and motion.opening:

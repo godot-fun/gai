@@ -16,6 +16,8 @@ var colors := PackedColorArray()
 var indices := PackedInt32Array()
 var joint := 0.0
 var movement := 0.0
+var forearm := 0.0
+var digit := 0
 
 
 ## Pure geometry, safe to prepare in a worker while the beads enter.
@@ -45,7 +47,8 @@ func vertex(point: Vector3, normal: Vector3, uv: Vector2, part: Part) -> void:
 	positions.append(point)
 	normals.append(normal.normalized())
 	coords.append(uv)
-	colors.append(Color(float(part) / 255.0, 0, 0))
+	var bend := smoothstep(0.31, 0.51, uv.x) if forearm < 0.0 else forearm
+	colors.append(Color(float(part) / 255.0, bend, float(digit) / 255.0))
 	var bind := clampf(-point.x, 0.0, LENGTH) if joint < 0.0 else joint
 	joints.append(Vector2(bind, movement))
 	pass
@@ -228,13 +231,18 @@ func leg(s: float, distance: float, rear: bool) -> void:
 	var paw := socket + Vector3((-0.14 if rear else 0.18) - 0.12 * s, -0.76 + 0.066 * s, s * 0.34)
 	var wrist := elbow.lerp(paw, 0.83)
 	var muscle := socket.lerp(elbow, 0.36) + Vector3(0.058, -0.047, 0.033 * s)
+	# The upper arm and forearm share a ring of weighted vertices at the elbow.
+	forearm = -1.0
 	sweep([socket, muscle, elbow, elbow.lerp(paw, 0.34), wrist, paw],
 			[0.143, 0.185, 0.121, 0.118, 0.072, 0.106], Part.LIMB, 0.94, 0, 14)
+	forearm = 0.0
 	oval(muscle, Vector3(0.155, 0.205, 0.16), Part.LIMB, -0.41 if rear else 0.53)
+	forearm = 1.0
 	oval(wrist, Vector3(0.113, 0.081, 0.108), Part.GOLD, -0.63 if rear else 0.63)
 	oval(wrist + Vector3(0, 0, s * 0.096), Vector3.ONE * 0.039, Part.GEM)
 	oval(paw, Vector3(0.135, 0.107, 0.092), Part.HIDE, 0.33)
 	for i in range(4):
+		digit = i + 1
 		var spread := float(i) - 1.5
 		var axis := Vector3.RIGHT.rotated(Vector3.BACK, -1.38 + spread * 0.64)
 		var knuckle := paw + axis * 0.176 + Vector3(0, 0, 0.051 * s)
@@ -243,6 +251,8 @@ func leg(s: float, distance: float, rear: bool) -> void:
 		oval(knuckle, Vector3.ONE * 0.052, Part.GOLD, 0.0, 10)
 		sweep([tip, tip + axis * 0.068 - Vector3(0.005 * spread, 0.008, 0.042 * s), tip + axis * 0.083 - Vector3(0.076 * spread, 0.042, 0.169 * s)],
 				[0.042, 0.031, 0.001], Part.IVORY, 0.86, 0, 9)
+	forearm = 0.0
+	digit = 0
 	for i in range(3):
 		var shift := float(i - 1) * 0.082
 		sweep([elbow, elbow + Vector3(-0.18, shift, 0.088 * s), elbow + Vector3(-0.32, shift * 1.4, 0.064 * s), elbow + Vector3(-0.52 - shift, shift * 2.1 + 0.088, s * 0.03)],

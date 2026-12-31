@@ -19,6 +19,14 @@ var fold := 1.0
 var rotation := 0.0
 var chase := 1.0
 var azimuth := 0.0
+## Signed time from first metal-to-metal contact. A wheel already present
+## at the opening must never play the impact.
+var contact := -WIND_UP
+var force := 0.0
+var muted := false
+var charge := 0.0
+var flash := 0.0
+var recoil := 0.0
 var bend := Vector4.ZERO
 var center := Vector3.ZERO
 
@@ -28,6 +36,8 @@ var center := Vector3.ZERO
 func start() -> void:
 	age = 0.0
 	opening = true
+	muted = false
+	force = 0.0
 	arrange()
 	pass
 
@@ -37,41 +47,50 @@ func summon() -> void:
 		return
 	age = 0.0
 	opening = false
+	muted = false
+	force = 1.0
 	arrange()
 	pass
 
 
-func advance(delta: float) -> void:
+func advance(delta: float, elapsed: float = -1.0) -> void:
 	age += delta
+	if muted:
+		force = maxf(0.0, force - (delta if elapsed < 0.0 else elapsed) * 4.6)
 	arrange()
 	pass
 
 
 func arrange() -> void:
 	if opening:
+		contact = -WIND_UP
 		fold = 1.0 - ease_arc((age - UNROLL) / (INTRO - UNROLL))
 		rotation = -1.11 * (1.0 - ease_arc(age / 2.36)) + 0.16 * fold
 		chase = 1.0 - smoothstep(1.33, 2.75, age)
 		azimuth = -1.89 * (1.0 - smoothstep(0.0, 1.69, age))
 	else:
-		fold = ease_arc(age / WIND_UP) * (1.0 - ease_arc((age - LOCK) / (RELEASE - LOCK)))
-		rotation = 0.83 * (2.0 * ease_arc((age - 0.67) / 4.4) - 1.0) * smoothstep(0.53, 1.0, fold)
-		chase = smoothstep(0.08, 1.09, age) * (1.0 - smoothstep(4.68, RELEASE, age))
-		azimuth = TAU * revolution((age - 0.86) / 4.08)
+		contact = age - WIND_UP
+		# The long fan hesitates with a gap of 65 degrees. Close the last
+		# two leaves in a quarter second, then let the bearings take the load.
+		var fan := 0.82 * ease_arc((age - 0.065) / 1.12)
+		var latch := 0.18 * ease_arc(1.0 + contact / 0.247)
+		fold = (fan + latch) * (1.0 - ease_arc((age - LOCK) / (RELEASE - LOCK)))
+		rotation = 0.83 * (2.0 * ease_arc((age - 0.81) / 4.27) - 1.0) * smoothstep(0.49, 1.0, fold)
+		chase = smoothstep(0.12, 0.88, age) * (1.0 - smoothstep(4.68, RELEASE, age))
+		azimuth = TAU * revolution((contact - 0.21) / 3.49)
+	charge = smoothstep(-1.19, -0.096, contact) * (1.0 - smoothstep(-0.014, 0.11, contact)) * force
+	flash = smoothstep(-0.038, 0.018, contact) * exp(-maxf(0.0, contact - 0.032) * 7.5) * force
+	recoil = smoothstep(0.012, 0.188, contact) * (1.0 - smoothstep(0.188, 0.66, contact)) * force
 	bend = curvature(fold)
 	center = Vector3(0.0, bend.y - bend.z, 0.0)
 	pass
 
 
-## One turn at constant speed with short acceleration and braking ramps.
+## The two swoops are separated by a glide on the far side of the dial.
+## All three terms are monotone, so a skipped frame cannot reverse flight.
 static func revolution(t: float) -> float:
-	const RAMP := 0.173
-	var u := clampf(t, 0.0, 1.0)
-	if u < RAMP:
-		return 0.5 * u * u / (RAMP * (1.0 - RAMP))
-	if u > 1.0 - RAMP:
-		return 1.0 - 0.5 * (1.0 - u) * (1.0 - u) / (RAMP * (1.0 - RAMP))
-	return (u - 0.5 * RAMP) / (1.0 - RAMP)
+	var coast := smoothstep(0.0, 1.0, t)
+	return 0.42 * coast + 0.31 * smoothstep(0.0, 0.392, t) + 0.27 * smoothstep(0.48, 1.0, t)
 
 
 static func ease_arc(t: float) -> float:

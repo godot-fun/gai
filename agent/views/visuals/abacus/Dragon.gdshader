@@ -6,7 +6,8 @@ render_mode unshaded, cull_back;
 uniform sampler2D spine : filter_linear, repeat_disable;
 uniform bool jade;
 uniform float phase;
-uniform float zoom;
+// Draw, roar, recoil and signed distance into the close pass.
+uniform vec4 action;
 uniform float breath;
 uniform float flare;
 uniform float reveal;
@@ -18,13 +19,51 @@ varying float front;
 varying vec3 bind_pose;
 varying flat float part;
 
+mat2 hinge(float a) {
+	return mat2(vec2(cos(a), sin(a)), vec2(-sin(a), cos(a)));
+}
+
+// Curl the four digits in sequence, unfold the elbow and finally rotate
+// the whole chain at the shoulder. The opposite side trails the stroke.
+void grasp(inout vec3 p, inout vec3 n, float joint, vec2 weights) {
+	bool hind = joint > 5.0;
+	float flank = sign(joint - (hind ? 7.41 : 2.84));
+	float gait = phase * 1.81 + joint * 1.36 + flank;
+	float draw = action.x * (1.0 - action.y);
+	float reach = action.y * (0.88 + 0.12 * flank) + abs(action.w) * 0.56;
+	float counter = hind ? -0.63 : 1.0;
+	vec2 elbow = vec2(hind ? 0.24 : -0.31, -0.408);
+	vec2 paw = vec2((hind ? -0.14 : 0.18) - 0.12 * flank, -0.798 + 0.066 * flank);
+	float digit = round(weights.y * 255.0);
+	if (digit > 0.5) {
+		float fan = digit - 2.5;
+		mat2 claw = hinge(0.23 * reach * fan - 0.33 * draw * fan + 0.19 * sin(gait - digit * 0.52));
+		p.xy = claw * (p.xy - paw) + paw;
+		n.xy = claw * n.xy;
+		mat2 grip = hinge(flank * (0.29 * draw - 0.43 * reach + 0.16 * sin(gait + fan)));
+		vec2 pivot = vec2(paw.y, 0.548 * flank);
+		p.yz = grip * (p.yz - pivot) + pivot;
+		n.yz = grip * n.yz;
+	}
+	mat2 lower = hinge(weights.x * counter * (0.21 * sin(gait - 1.37) + 0.41 * draw - 0.68 * reach + action.z * 0.38));
+	p.xy = lower * (p.xy - elbow) + elbow;
+	n.xy = lower * n.xy;
+	mat2 shoulder = hinge(0.29 * sin(gait) + counter * (0.97 * reach - 0.65 * draw - 0.41 * action.z - 0.09 * breath));
+	p.xy = shoulder * (p.xy + vec2(0.0, 0.038)) - vec2(0.0, 0.038);
+	n.xy = shoulder * n.xy;
+	mat2 spread = hinge(-flank * (0.28 * reach + 0.16 * cos(gait)));
+	vec2 socket = vec2(-0.038, 0.208 * flank);
+	p.yz = spread * (p.yz - socket) + socket;
+	n.yz = spread * n.yz;
+}
+
 void vertex() {
 	part = round(COLOR.r * 255.0);
 	along = UV2.x;
 	front = -VERTEX.x;
 	bind_pose = VERTEX;
 	float u = (clamp(along / 14.0, 0.0, 1.0) * 127.0 + 0.5) / 128.0;
-	vec3 center = textureLod(spine, vec2(u, 1.0/6.0), 0.0).xyz;
+	vec4 center = textureLod(spine, vec2(u, 1.0/6.0), 0.0);
 	vec3 x = normalize(textureLod(spine, vec2(u, 0.5), 0.0).xyz);
 	vec3 up = textureLod(spine, vec2(u, 5.0/6.0), 0.0).xyz;
 	vec3 z = normalize(cross(x, up));
@@ -34,25 +73,26 @@ void vertex() {
 		// A narrow blink follows the slant of the socket, pupil and catchlight.
 		float beat = phase * 1.19 + sin(phase * 0.64) * 0.26;
 		float blink = 0.91 * pow(max(0.0, cos(beat - 2.2)), 445.0) + breath * 0.064;
+		blink *= 1.0 - 0.97 * action.y;
 		p.y -= blink * (p.y - 0.069 + 0.29 * (p.x - 0.202));
 		NORMAL.y /= 1.0 - blink;
 	} else if (UV2.y < -1.5) {
-		float reach = smoothstep(0.31, 0.82, -p.y);
-		float gait = phase * 1.47 + along * 1.84 + sign(p.z);
-		float angle = 0.18 * sin(gait) + reach * 0.13 * sin(gait - 1.27) - 0.15 * breath;
-		mat2 shoulder = mat2(vec2(cos(angle), sin(angle)), vec2(-sin(angle), cos(angle)));
-		p.xy = shoulder * (p.xy + vec2(0.0, 0.05)) - vec2(0.0, 0.05);
-		NORMAL.xy = shoulder * NORMAL.xy;
+		grasp(p, NORMAL, along, COLOR.gb);
 	} else if (UV2.y < -0.5) {
-		float angle = -0.063 - 0.065 * sin(2.3 * phase) - 0.18 * breath;
-		mat2 jaw = mat2(vec2(cos(angle), sin(angle)), vec2(-sin(angle), cos(angle)));
+		float angle = -0.069 - 0.062 * sin(2.3 * phase) - 0.178 * breath;
+		mat2 jaw = hinge(mix(angle, -0.65 - 0.04 * cos(phase * 17.0), action.y));
 		p.xy = jaw * (p.xy + vec2(0.12, 0.08)) - vec2(0.12, 0.08);
 		NORMAL.xy = jaw * NORMAL.xy;
 	} else {
 		float t = phase * 2.72 + VERTEX.x * 2.22 + VERTEX.z * 1.87;
-		p.yz += vec2(0.23 * sin(t), 0.137 * cos(t + 0.85)) * UV2.y;
+		float wind = 0.39 * action.y + 0.54 * action.z + 0.22 * abs(action.w);
+		float gust = sin(phase * 10.62 + VERTEX.x * 3.86 - VERTEX.z * 1.36);
+		vec2 flutter = vec2(0.23 * sin(t), 0.137 * cos(t + 0.85));
+		flutter += wind * vec2(0.42 * gust + 0.19 * sign(p.y), 0.38 * sign(p.z));
+		p.yz += flutter * UV2.y;
+		p.x -= wind * 0.47 * UV2.y;
 	}
-	world = center + frame * p * zoom;
+	world = center.xyz + frame * p * center.a;
 	VERTEX = world;
 	NORMAL = frame * NORMAL;
 }
@@ -110,7 +150,7 @@ void fragment() {
 		float lens = smoothstep(0.02, 0.43, length(pupil)) * (1.0 - smoothstep(0.64, 1.04, length(pupil)));
 		vec3 iris = jade ? vec3(1.0, 0.51, 0.021) : vec3(0.026, 0.865, 0.80);
 		color = iris * (0.29 + 0.56 * lens + 0.24 * spokes + 0.48 * breath);
-		color += lens * (0.39 + window) * (jade ? gilt : opal);
+		color += lens * (0.39 + window + 1.82 * action.y) * (jade ? gilt : opal);
 	} else if (part == 5.0) {
 		float comb = 0.5 + 0.5 * sin(UV.y * 72.0 + 3.0 * UV.x);
 		vec3 silk = jade ? vec3(0.76, 0.98, 0.89) : vec3(1.0, 0.562, 0.122);
