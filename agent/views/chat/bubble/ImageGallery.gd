@@ -5,7 +5,6 @@ extends Control
 ## Only height contributes to the parent minimum so the chat can shrink and reflow.
 const FILE_COLUMNS := 6
 const SCREENSHOT_COLUMNS := 3
-const SCREENSHOT_MAX_EDGE := 1024
 
 var screenshots: bool
 var tiles: Dictionary[String, TextureRect] = {}
@@ -70,7 +69,7 @@ func load_texture(tile: TextureRect, path: String) -> void:
 
 static func load_thumbnail(path: String) -> Image:
 	var image := Image.load_from_file(path)
-	ImageHelper.resize_image_to_max_size(image, Vector2i(SCREENSHOT_MAX_EDGE, SCREENSHOT_MAX_EDGE))
+	ImageHelper.resize_image_to_max_size(image, Vector2i(UserChatMessage.IMAGE_MAX_EDGE, UserChatMessage.IMAGE_MAX_EDGE))
 	return image
 
 
@@ -112,7 +111,7 @@ func resize_row(row: HBoxContainer) -> float:
 	# Reserve the same share for each screenshot even on a partially filled last row.
 	var slots := mini(columns, tiles.size()) if screenshots else loaded.size()
 	var width := (size.x - Margin.ma_2 * (slots - 1)) * loaded.size() / slots
-	var height := minf(floorf(width / aspect_sum), SCREENSHOT_MAX_EDGE if screenshots else ControlSize.image_xxl)
+	var height := minf(floorf(width / aspect_sum), UserChatMessage.IMAGE_MAX_EDGE if screenshots else ControlSize.image_xxl)
 	if loaded.size() == 1 and slots == 1:
 		var pixels := loaded[0].texture.get_size()
 		height = minf(height, pixels.y)

@@ -37,7 +37,7 @@ static func computer_screenshot_bubbles_test() -> void:
 	var textures := bubble.find_children("*", "TextureRect", true, false)
 	assert(textures.size() == 1)
 	var thumbnail := textures[0] as TextureRect
-	assert(thumbnail.texture.get_size() == Vector2(1024, 576))
+	assert(thumbnail.texture.get_size() == Vector2(1920, 1080))
 	assert(Image.load_from_file(path).get_size() == Vector2i(1920, 1080))
 	assert(host.get_child_count() == 2)
 	var browser := ChatEntry.new(ChatEntry.KIND_WEB_RESULT, BrowserTool.NAME, "page")
@@ -60,7 +60,7 @@ static func web_screenshot_thumbnail_test() -> void:
 		var bubble := ChatBubbleFactory.append(host, TEST_SESSION_ID, entry) as WebResultBubble
 		await wait_for_gallery(bubble.gallery, 1)
 		var tile := bubble.gallery.tiles[path]
-		var expected := Vector2(80, 64) if size.x == 80 else Vector2(256, 1024)
+		var expected := Vector2(80, 64) if size.x == 80 else Vector2(0.25, 1) * UserChatMessage.IMAGE_MAX_EDGE
 		assert(tile.texture.get_size() == expected)
 		assert(tile.custom_minimum_size == expected)
 	teardown(host)
@@ -169,9 +169,9 @@ static func screenshot_group_refresh_and_resize_test() -> void:
 		assert(bubble.body.text.ends_with("Result 3") and bubble.view_button.visible)
 		assert(gallery.tiles.keys() == paths)
 		var first := gallery.tiles[paths[0]]
-		assert(first.texture.get_size() == Vector2(1024, 576))
+		assert(first.texture.get_size() == Vector2(1280, 720))
 		await check_preview(gallery.tiles[paths[2]], Vector2(1280, 720))
-		await check_preview(first, Vector2(1024, 576))
+		await check_preview(first, Vector2(1280, 720))
 		var gap := Margin.ma_2
 		host.custom_minimum_size.x = 0
 		for columns in [3, 2, 1, 3]:
