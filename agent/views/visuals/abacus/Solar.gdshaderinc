@@ -3,6 +3,7 @@ uniform vec2 field;
 uniform vec2 core;
 uniform float time;
 uniform float bearing;
+uniform float polarity = 1.0;
 uniform bool daylight;
 uniform sampler2D grain : filter_linear, repeat_enable;
 

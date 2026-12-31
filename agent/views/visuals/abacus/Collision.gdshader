@@ -11,7 +11,7 @@ uniform vec2 current;
 // A stream starts inside the jaw. Past the pearl's resting place it
 // curls into the same quadratic spiral as the moving armillary sphere.
 vec3 torrent(vec2 p, vec4 jaw, float progress, float sign_side, float pixel) {
-	float lag = sign_side > 0.0 ? 0.0 : 0.167;
+	float lag = sign_side * polarity > 0.0 ? 0.0 : 0.167;
 	float charge = smoothstep(-0.935 + lag, -0.608 + lag, time);
 	charge *= 1.0 - smoothstep(0.024, 0.262, time);
 	if (charge < 0.001) { return vec3(0.0); }
@@ -20,7 +20,7 @@ vec3 torrent(vec2 p, vec4 jaw, float progress, float sign_side, float pixel) {
 	float span = max(0.31, length(start));
 	float r = length(p);
 	float u = clamp(1.0 - r / span, 0.0, 1.0);
-	float twist = 2.48 * u * u;
+	float twist = polarity * 2.48 * u * u;
 	vec2 axis = rot(twist) * start / span;
 	float x = dot(p, axis);
 	float d = dot(p, vec2(-axis.y, axis.x)) * inversesqrt(1.0 + 24.6 * u * u * (1.0 - u) * (1.0 - u));
@@ -129,7 +129,7 @@ vec3 impact(vec2 q, float pixel) {
 	streak += 1.27 * exp(-abs(q.y) * 0.54 - abs(q.x) * 56.0);
 	float spoke = pow(max(0.0, cos((angle - bearing) * 9.0)), 44.0);
 	float glint = exp(-8.9 * r) * exp(-102.0 * abs(q.x * q.y));
-	vec3 rgb = SUN * (star + core_flash + 0.47 * ignition * spoke * exp(-0.24 * r));
+	vec3 rgb = (polarity > 0.0 ? SUN : mix(MOON, ICE, 0.19)) * (star + core_flash + 0.47 * ignition * spoke * exp(-0.24 * r));
 	rgb += WHITE * (shutter * streak + crush * glint);
 	if (t <= 0.0 || r < 0.08) { return rgb; }
 	float shell = 14.9 * (1.0 - exp(-2.15 * t));
@@ -142,7 +142,7 @@ vec3 impact(vec2 q, float pixel) {
 		float veil = 0.47 * exp(-abs(front) * 2.04) + 0.49 * exp(-abs(fold) * 7.41);
 		float fire = 1.6 * exp(-8.2 * abs(fold - 0.31 * grain_b));
 		float fringe = line(fold, 0.019, pixel) + 0.67 * line(fold + 0.154 * grain_a, 0.009, pixel);
-		float heat = 0.61 + 0.53 * sin(angle * 7.0 - time * 8.1 + grain_b * 2.1);
+		float heat = 0.51 + 0.53 * sin(angle * 4.0 - polarity * time * 8.1 + grain_b * 2.1);
 		vec3 hue = mix(FIRE, MOON, smoothstep(0.01, 0.96, heat));
 		rgb += strength * (hue * (veil + fire * grain_a) + WHITE * (fringe + fire * 0.38));
 	}

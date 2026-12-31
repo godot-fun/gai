@@ -210,8 +210,8 @@ func pose(center: Vector2, unit: float, phase: float, cursor: Vector2, delta: fl
 	yaw = lerpf(yaw, -0.136 + 0.156 * aim.x + 0.14 * cos(phase * 0.76) - 0.36 * arrival, arc)
 	roll = lerpf(roll, motion.rotation, arc)
 	pitch += 0.29 * motion.draw - 0.054 * motion.recoil
-	yaw += 0.21 * motion.draw + 0.071 * motion.release
-	roll += 0.128 * motion.draw + 0.18 * motion.recoil + 0.052 * motion.release
+	yaw += motion.polarity * (0.21 * motion.draw + 0.071 * motion.release)
+	roll += motion.polarity * (0.128 * motion.draw + 0.18 * motion.recoil + 0.052 * motion.release)
 	axes = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -pitch) * Basis(Vector3.BACK, roll)
 	camera.transform = Transform3D(axes, axes.z * DISTANCE)
 	var zoom := 1.0 - 0.35 * arrival - 0.23 * ending

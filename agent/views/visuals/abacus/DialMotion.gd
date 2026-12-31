@@ -15,6 +15,8 @@ const REST := 3.5
 
 var age := 0.0
 var opening := true
+## Only an accepted turn exchanges the two dragons' roles.
+var polarity := 1.0
 var fold := 1.0
 var rotation := 0.0
 var chase := 1.0
@@ -38,6 +40,7 @@ var center := Vector3.ZERO
 func start() -> void:
 	age = 0.0
 	opening = true
+	polarity = 1.0
 	muted = false
 	force = 0.0
 	arrange()
@@ -48,6 +51,7 @@ func summon() -> void:
 	if age < (INTRO + 1.45 if opening else RELEASE + REST):
 		return
 	age = 0.0
+	polarity = 1.0 if opening else -polarity
 	opening = false
 	muted = false
 	force = 1.0
@@ -77,7 +81,7 @@ func arrange() -> void:
 		var fan := 0.82 * ease_arc((age - 0.065) / 1.12)
 		var latch := 0.18 * ease_arc(1.0 + contact / 0.247)
 		fold = (fan + latch) * (1.0 - ease_arc((age - LOCK) / (RELEASE - LOCK)))
-		rotation = 0.83 * (2.0 * ease_arc((age - 0.81) / 4.27) - 1.0) * smoothstep(0.49, 1.0, fold)
+		rotation = polarity * 0.83 * (2.0 * ease_arc((age - 0.81) / 4.27) - 1.0) * smoothstep(0.49, 1.0, fold)
 		chase = smoothstep(0.12, 0.88, age) * (1.0 - smoothstep(4.68, RELEASE, age))
 		azimuth = TAU * revolution((contact - 0.21) / 3.49)
 	charge = smoothstep(-1.19, -0.096, contact) * (1.0 - smoothstep(-0.014, 0.11, contact)) * force

@@ -25,7 +25,21 @@ const STRIKE: Array[Vector3] = [
 	Vector3(3.61, -3.37, -0.37)
 ]
 
+## In the answering gesture the two muzzles scoop upwards from a
+## lower loop. The shoulders clear the tail in depth during the crossing.
+const RETURN_STRIKE: Array[Vector3] = [
+	Vector3(-5.02, -1.48, 4.95), Vector3(-6.76, -1.91, 4.21),
+	Vector3(-8.18, -0.87, 3.09), Vector3(-8.47, 0.79, 1.78),
+	Vector3(-7.33, 1.98, 0.33), Vector3(-5.91, 1.41, -0.69),
+	Vector3(-5.58, 0.13, -1.39), Vector3(-6.65, -0.88, -1.36),
+	Vector3(-7.52, -1.73, -0.74), Vector3(-7.46, -3.06, -0.16),
+	Vector3(-6.29, -4.18, 0.26), Vector3(-4.95, -3.86, 0.66),
+	Vector3(-3.63, -3.64, 0.46), Vector3(-2.11, -4.23, 0.12),
+	Vector3(-0.68, -3.77, -0.24)
+]
+
 var hand: float
+var polarity := 1.0
 var time := 0.0
 var lead := 0.0
 var arc := 0.0
@@ -52,7 +66,8 @@ func direct(motion: DialMotion, pursuit: float, turn: float, end: float) -> void
 	flying = not motion.opening and motion.age < motion.RELEASE and release > 0.0
 	time = t
 	tilt = Basis(Vector3.BACK, turn)
-	lead = 0.0 if hand > 0.0 else 0.167
+	polarity = motion.polarity
+	lead = 0.0 if hand * polarity > 0.0 else 0.167
 	var entering := smoothstep(0.128, 0.742, t)
 	var strength := release if flying else 0.0
 	arc = strength * smoothstep(0.17, 0.66, t) * (1.0 - smoothstep(2.68, 3.52, t))
@@ -72,7 +87,7 @@ func pass_at(distance: float) -> float:
 	var age := time - 0.056 * distance
 	var first := exp(-pow((age - 0.95) * 3.43, 2.0))
 	var second := exp(-pow((age - 2.43) * 3.09, 2.0))
-	return hand * (first - second) * arc
+	return hand * polarity * (first - second) * arc
 
 
 func kick_at(d: float) -> float:
@@ -92,9 +107,10 @@ func thrust(index: int, resting: Vector3) -> Vector3:
 	var head := exp(-0.348 * d)
 	var tail := smoothstep(4.0, 11.0, d)
 	var wave := sin(6.28 * time - d * 1.18 + hand)
-	var point := COIL[index].lerp(STRIKE[index], lunge)
+	var goal := STRIKE[index] if polarity > 0.0 else RETURN_STRIKE[index]
+	var point := COIL[index].lerp(goal, lunge)
 	point.x += head * (0.54 * strike - 1.87 * answer - 0.135 * (1.0 - lunge))
-	point.y += head * ((0.66 + 0.083 * hand) * sin(PI * lunge) - 0.46 * strike + 1.08 * answer)
+	point.y += polarity * head * ((0.66 + 0.083 * hand) * sin(PI * lunge) - 0.46 * strike + 1.08 * answer)
 	point.z += head * (0.31 * strike - 2.71 * answer - 0.38 * lunge)
 	point.x += 0.34 * wave * smoothstep(1.0, 5.4, d)
 	point.y += (0.13 + 0.43 * tail) * cos(pulse * 7.42 - 0.83 * d + hand)
@@ -107,7 +123,7 @@ func thrust(index: int, resting: Vector3) -> Vector3:
 
 func aim(resting: Vector3) -> Vector3:
 	var rear := Vector3(0.85 * hand, 0.31 * hand, 0.54).normalized()
-	var look := -0.319 + 0.316 * hand + 0.59 * recoil + 0.15 * rush
+	var look := 0.316 * hand + polarity * (-0.319 + 0.59 * recoil + 0.15 * rush)
 	var muzzle := Vector3(hand * cos(look), hand * sin(look), 0.17 + 0.18 * rush + 0.14 * recoil).normalized()
 	var target := rear.slerp(muzzle, smoothstep(-1.053 + lead, -0.523 + lead, time))
 	return resting.slerp(tilt * target, brace).normalized()
@@ -115,9 +131,9 @@ func aim(resting: Vector3) -> Vector3:
 ## A moving bend changes radius and depth independently. Keep the lead
 ## angle continuous through the transition between portrait and landscape.
 func orbit_angle(angle: float, d: float) -> float:
-	var t := time - 0.069 * d
-	var overtaking := 0.161 * hand * sin(t * 3.05 - 1.0)
-	return angle - 0.257 * d + arc * (overtaking + 0.078 * sin(4.45 * t - 0.84 * d))
+	var t := time - 0.042 * d
+	var overtaking := 0.226 * hand * sin(t * 3.05 - 1.0)
+	return angle - 0.257 * d + arc * (overtaking + 0.047 * sin(4.45 * t - 0.78 * d))
 
 
 func on_orbit(index: int, angle: float, phase: float, orbit: Vector2, reach: float, zoom: float) -> Vector3:
@@ -129,10 +145,19 @@ func on_orbit(index: int, angle: float, phase: float, orbit: Vector2, reach: flo
 	var inset := 0.11 * (1.0 - flex) + (0.18 + 0.29 * flex) * wave
 	var bank := pass_at(d)
 	var swell := arc * sin(phase * 4.43 - d * 1.17 + hand) * (0.19 + 0.22 * flex)
-	var radius := orbit + Vector2.ONE * (inset + swell - absf(bank) * 1.04)
+	# When the skull clears the rim there is still a full wave of
+	# flexion travelling down the back. Give the far dragon room to
+	# lift its muzzle outside the brass before the two trade places.
+	var bend := sin(1.38 * d - 4.66 * time + 0.86 * hand - 0.63)
+	var serpentine := smoothstep(0.45, 3.3, d) * arc * (1.0 - 0.39 * smoothstep(5.75, 9.75, d))
+	var ridge := (0.59 + 0.46 * absf(bank)) * bend - 0.19
+	var lift := 0.12 * smoothstep(0.1, 0.93, -bank)
+	var offset := lerpf(inset + swell, ridge, serpentine) - 1.04 * maxf(0.0, bank)
+	offset += lift - 0.58 * serpentine * maxf(0.0, -bank) - 0.205 * arc
+	var radius := orbit + Vector2.ONE * offset
 	var where := outward * radius * hand * reach
 	var depth := 0.96 * sin(a - 1.13) * hand + 0.41 * cos(d * 1.36 - phase * 2.67)
-	return Vector3(where.x, where.y, depth * zoom + 2.91 * bank)
+	return Vector3(where.x, where.y, depth * zoom + 2.91 * bank + 0.49 * serpentine * cos(1.13 * d - time * 4.39))
 
 
 func heading(angle: float, focus: float, orbit: Vector2) -> Vector3:

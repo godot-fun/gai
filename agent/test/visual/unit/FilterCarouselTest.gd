@@ -249,6 +249,34 @@ func short_runs_share_only_their_own_layers_deck_test() -> void:
 	pass
 
 
+## Ending on the final card still hands a fresh, correctly spaced deck
+## to a new node. Retain the family boundary even when the old node is freed.
+func short_run_at_end_of_deck_test() -> void:
+	var layer := VisualLayer.new()
+	var first := FilterCarousel.new()
+	layer.add_child(first)
+	first._ready()
+	first.on_agent_start(1)
+	first.preset_cursor = first.preset_order.size() - 1
+	var last := int(first.preset_order.back())
+	first.apply_preset(last)
+	await first.on_agent_end(1, "")
+	var saved := first.preset_order.duplicate()
+	first.free()
+	var second := FilterCarousel.new()
+	layer.add_child(second)
+	second._ready()
+	second.on_agent_start(2)
+	assert(saved.size() == FilterCarousel.PRESETS.size())
+	assert(second.preset_order == saved)
+	var opening := int(second.preset_order.front())
+	assert(FilterCarousel.PRESETS[last]["family"] != FilterCarousel.PRESETS[opening]["family"])
+	assert(second.current_preset_name == FilterCarousel.PRESETS[opening]["name"])
+	assert(not layer.has_meta(FilterCarousel.UNUSED_PRESETS))
+	layer.free()
+	pass
+
+
 ## The text colour can match the global theme background on an inverted panel.
 ## Verify both polarities and make sure a solid, saturated fill is still filtered.
 func inverted_panel_keeps_ink_and_receives_texture_test() -> void:

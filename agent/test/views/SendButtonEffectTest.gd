@@ -542,28 +542,33 @@ func pointer_stirs_only_the_mist_test() -> void:
 
 
 func compaction_ring_fades_through_overlap_test() -> void:
-	var chat := AgentChatInput.new()
-	var rim := chat.get_compaction_offsets(false)
+	var inner := Control.new()
+	var bar := HBoxContainer.new()
+	inner.add_child(bar)
+	var ring := CompactionButton.new()
+	var layout := CompactionButtonLayout.new(ring)
+	layout.setup(inner, bar)
+	var rim := layout.get_offsets(false)
 	var separate := Rect2(rim.position + Vector2.LEFT * ControlSize.xl * 2.0, rim.size)
-	chat.compaction_start_offsets = rim
-	chat.compaction_target_offsets = separate
-	chat.apply_compaction_tween_step(0.0)
-	assert(chat.compaction_button.self_modulate.a == 1.0)
-	chat.apply_compaction_tween_step(0.2)
-	assert(chat.compaction_button.self_modulate.a == 0.0)
-	chat.apply_compaction_tween_step(1.0)
-	assert(chat.compaction_button.self_modulate.a == 1.0)
+	layout.start_offsets = rim
+	layout.target_offsets = separate
+	layout.apply_transition(0.0)
+	assert(ring.self_modulate.a == 1.0)
+	layout.apply_transition(0.2)
+	assert(ring.self_modulate.a == 0.0)
+	layout.apply_transition(1.0)
+	assert(ring.self_modulate.a == 1.0)
 	# Reverse mid-fade. The new tween starts at the current brightness.
-	chat.apply_compaction_tween_step(Margin.ma_1 / (2.0 * ControlSize.xl))
-	var alpha := chat.compaction_button.self_modulate.a
+	layout.apply_transition(Margin.ma_1 / (2.0 * ControlSize.xl))
+	var alpha := ring.self_modulate.a
 	assert(alpha > 0.0 and alpha < 1.0)
-	chat.compaction_start_offsets = chat.compaction_offsets
-	chat.compaction_target_offsets = rim
-	chat.apply_compaction_tween_step(0.0)
-	assert(is_equal_approx(chat.compaction_button.self_modulate.a, alpha))
-	chat.layout_compaction_button()
-	assert(chat.compaction_button.passive and chat.compaction_button.self_modulate.a == 1.0)
-	chat.compaction_button.free()
+	layout.start_offsets = layout.offsets
+	layout.target_offsets = rim
+	layout.apply_transition(0.0)
+	assert(is_equal_approx(ring.self_modulate.a, alpha))
+	layout.layout(false)
+	assert(ring.passive and ring.self_modulate.a == 1.0)
+	inner.free()
 	pass
 
 

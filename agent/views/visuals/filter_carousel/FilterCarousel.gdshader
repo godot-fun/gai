@@ -132,8 +132,6 @@ void fragment() {
 		filtered = photographic_plate(uv, screen_size);
 	} else if (mode == 57) {
 		filtered = light_leak(uv, screen_size);
-	} else if (mode == 3) {
-		filtered = newsprint(uv, screen_size);
 	} else if (mode == 31) {
 		filtered = impasto(uv, screen_size);
 	} else if (mode == 32) {
@@ -212,17 +210,22 @@ void fragment() {
 		float adjacent = stroke_neighborhood(uv, 2.1 / screen_size, 1.85 + bias, source);
 		// At a solid swatch boundary the broad mip includes the neighbouring
 		// panel. Trust the small footprint there so the finish reaches the edge.
+		vec2 gutter = vec2(11.0 / screen_size.x, 0.0);
+		vec3 left_run = textureLod(ui, uv - gutter, 3.75 + bias).rgb;
+		vec3 right_run = textureLod(ui, uv + gutter, 3.75 + bias).rgb;
+		float run = max(line_detail, visual_peak(max(abs(left_run - source), abs(right_run - source))));
 		float band = visual_peak(abs(source - region)) * (1.0 - panel);
+		float reading = smoothstep(0.013, 0.119, run * 0.83 + band * 0.93) * (1.0 - panel);
 		float support = max(0.74 * adjacent, line_detail * (0.78 - 0.55 * panel));
 		float surround = smoothstep(0.009, 0.18, support + 0.42 * band);
-		float paper_mask = 0.99 - 0.16 * smoothstep(0.012, 0.13, distance_to_paper);
-		amount *= (1.0 - ink) * paper_mask * (1.0 - 0.44 * panel);
+		float paper_mask = 1.0 - 0.29 * smoothstep(0.015, 0.088, distance_to_paper);
+		amount *= (1.0 - ink) * paper_mask * (1.0 - 0.37 * panel) * (1.0 - 0.67 * reading);
 
 		filtered += activity * 0.042 * (1.0 - filtered);
 		float shift = luminance(filtered - source);
 		// A preserved gray glyph can still disappear when a highlight reaches
 		// its brightness. Compress large excursions in the spaces around it.
-		float shoulder = 0.55 / (1.0 + 6.5 * max(0.0, abs(shift) - 0.056));
+		float shoulder = 0.65 / (1.0 + 6.5 * max(0.0, abs(shift) - 0.056));
 		amount *= mix(1.0, shoulder, surround);
 		filtered -= panel * 0.65 * sign(shift) * max(0.0, abs(shift) - 0.22);
 	}

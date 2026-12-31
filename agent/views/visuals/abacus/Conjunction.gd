@@ -89,6 +89,8 @@ func frame(rig: Instrument, pair: Guardians, unit: float, light: bool) -> void:
 		shader.set_shader_parameter("time", t)
 		shader.set_shader_parameter("daylight", light)
 		shader.set_shader_parameter("bearing", bearing.angle())
+	corona.set_shader_parameter("polarity", motion.polarity)
+	collision.set_shader_parameter("polarity", motion.polarity)
 	spray.set_shader_parameter("unit", unit)
 	spray.set_shader_parameter("tips", tips)
 	collision.set_shader_parameter("tips", tips)

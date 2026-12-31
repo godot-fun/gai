@@ -9,7 +9,6 @@ const PRESETS: Array[Dictionary] = [
 	{"name": "Silver Collodion", "mode": 94, "family": Family.DARKROOM, "grain": 0.065, "vignette": 0.085},
 	{"name": "Halation Burn", "mode": 57, "family": Family.DARKROOM, "grain": 0.06, "vignette": 0.09},
 
-	{"name": "Rosette Press", "mode": 3, "family": Family.PRINT, "grain": 0.055, "vignette": 0.05},
 	{"name": "Palette Knife", "mode": 31, "family": Family.PRINT, "grain": 0.026, "vignette": 0.06},
 	{"name": "Mineral Wash", "mode": 32, "family": Family.PRINT, "grain": 0.065, "vignette": 0.03},
 	{"name": "Broken Pencil", "mode": 56, "family": Family.PRINT, "grain": 0.065, "vignette": 0.05},

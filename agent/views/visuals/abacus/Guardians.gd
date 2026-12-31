@@ -7,6 +7,7 @@ const DragonFlight := preload("res://agent/views/visuals/abacus/DragonFlight.gd"
 const Dragon := preload("res://agent/views/visuals/abacus/Dragon.gd")
 const DRAGON := preload("res://agent/views/visuals/abacus/Dragon.gdshader")
 const WAKE := preload("res://agent/views/visuals/abacus/Wake.gdshader")
+const STREAMERS := preload("res://agent/views/visuals/abacus/Streamers.gdshader")
 const PEARL_TRAIL := preload("res://agent/views/visuals/abacus/PearlTrail.gdshader")
 const AURA := preload("res://agent/views/visuals/abacus/Aura.gdshader")
 const BONES := 128
@@ -28,6 +29,8 @@ class Guardian extends RefCounted:
 	var flight: DragonFlight
 	var skin := ShaderMaterial.new()
 	var wake := ShaderMaterial.new()
+	var braid := ShaderMaterial.new()
+	var streamers := MultiMeshInstance3D.new()
 	var frames := Image.create_empty(BONES, 3, false, Image.FORMAT_RGBAF)
 	var texture := ImageTexture.create_from_image(frames)
 	var curve := PackedVector3Array()
@@ -63,6 +66,9 @@ class Guardian extends RefCounted:
 		wake.shader = WAKE
 		wake.set_shader_parameter("spine", texture)
 		wake.set_shader_parameter("jade", hand < 0.0)
+		braid.shader = STREAMERS
+		braid.set_shader_parameter("spine", texture)
+		braid.set_shader_parameter("jade", hand < 0.0)
 		pass
 
 	## The pearl follows a cubic with a tangent at the carp's mouth.
@@ -101,7 +107,7 @@ class Guardian extends RefCounted:
 		var return_trip := 1.0 - smoothstep(0.073, 0.495 + flight.lead * 0.39, time)
 		crossing = (leave + sink) * return_trip * force
 		var spin := -2.48 if time > 0.0 else 2.48
-		var ray := (source - target).rotated(spin * crossing * crossing)
+		var ray := (source - target).rotated(flight.polarity * spin * crossing * crossing)
 		light_position = light_position.lerp(target + ray * (1.0 - crossing), force)
 		pass
 
@@ -185,6 +191,9 @@ class Guardian extends RefCounted:
 		banking = PI * hand * (1.0 - smoothstep(-0.72, 0.72, nose.x * hand)) * arc
 		banking += 0.17 * flight.rush - hand * 0.23 * flight.recoil + 0.356 * flight.dive
 		var shoulder := -PI if hand < 0.0 else 0.0
+		if flight.polarity < 0.0:
+			shoulder -= PI * hand * flight.attack
+		var neck := 0.76 + (0.56 * flight.attack if flight.polarity < 0.0 else 0.0)
 		var previous_axis := nose
 		var dorsal := (Vector3.BACK * hand).cross(nose).normalized()
 		for i in range(BONES):
@@ -197,14 +206,10 @@ class Guardian extends RefCounted:
 			# would cause the long claws and dorsal fins to chatter.
 			var before := (samples[maxi(k - 2, 0)] - samples[k]).normalized()
 			var after := (samples[k - 1] - samples[mini(k + 1, samples.size() - 1)]).normalized()
-			var axis := nose.lerp(before.lerp(after, blend), smoothstep(0.0, 0.76, d)).normalized()
-			# Parallel transport survives a spine aimed straight at the
-			# viewer. Ease back toward the projected dorsal side only where
-			# the silhouette gives a reliable reference.
-			dorsal = Quaternion(previous_axis, axis) * dorsal
-			var outward := (Vector3.BACK * hand).cross(axis)
-			var lateral := outward - dorsal * dorsal.dot(outward)
-			dorsal = (dorsal + 0.24 * lateral).normalized()
+			var axis := nose.lerp(before.lerp(after, blend), smoothstep(0.0, neck, d)).normalized()
+			# Parallel transport keeps the crest continuous even when
+			# the tangent points straight at the viewer.
+			dorsal = (Quaternion(previous_axis, axis) * dorsal).normalized()
 			previous_axis = axis
 			var bank := lerpf(0.094, 0.35, smoothstep(0.0, 2.0, d)) * sin(phase * 1.07 - d * 1.26)
 			bank += smoothstep(0.0, 1.97, d) * (0.52 * flight.pass_at(d) + 0.44 * flight.attack * sin(flight.time * 8.6 - d * 0.8))
@@ -226,8 +231,9 @@ class Guardian extends RefCounted:
 		skin.set_shader_parameter("breath", focus)
 		skin.set_shader_parameter("pearl", pearl)
 		skin.set_shader_parameter("action", Vector4(flight.brace, flight.roar, flight.recoil, flight.dive))
-		skin.set_shader_parameter("grip", flight.tilt * Vector3(hand, -0.42 * hand, 0.14))
+		skin.set_shader_parameter("grip", flight.tilt * Vector3(hand, -0.42 * hand * flight.polarity, 0.14))
 		wake.set_shader_parameter("phase", phase)
+		braid.set_shader_parameter("phase", phase)
 		pass
 
 
@@ -295,6 +301,13 @@ func setup(movement: DialMotion) -> void:
 	strip.orientation = PlaneMesh.FACE_Z
 	strip.subdivide_width = 145
 	strip.subdivide_depth = 4
+	var braid := MultiMesh.new()
+	braid.mesh = strip
+	braid.transform_format = MultiMesh.TRANSFORM_3D
+	braid.instance_count = 4
+	braid.custom_aabb = sculpture.custom_aabb
+	for i in range(braid.instance_count):
+		braid.set_instance_transform(i, Transform3D.IDENTITY)
 	var thread := PlaneMesh.new()
 	thread.orientation = PlaneMesh.FACE_Z
 	thread.subdivide_width = 95
@@ -316,6 +329,9 @@ func setup(movement: DialMotion) -> void:
 		ribbon.material_override = guardian.wake
 		ribbon.custom_aabb = sculpture.custom_aabb
 		stage.add_child(ribbon)
+		guardian.streamers.multimesh = braid
+		guardian.streamers.material_override = guardian.braid
+		stage.add_child(guardian.streamers)
 		pair.append(guardian)
 	visibility_changed.connect(sync_resolution)
 	sync_resolution()
@@ -370,6 +386,7 @@ func fit(bounds: Vector2, pitch: float) -> void:
 		var room := bounds / (pitch * rotated)
 		dragon.flight.size = minf(1.0, minf(room.x, room.y))
 		dragon.wake.set_shader_parameter("boundary", bounds / (2.0 * pitch))
+		dragon.braid.set_shader_parameter("boundary", bounds / (2.0 * pitch))
 	turn = angle_for(bounds)
 	zoom = zoom_for(bounds)
 	camera.size = size.y / pitch
@@ -429,6 +446,12 @@ func frame(phase: float, cursor: Vector2, flare: float, closing: float, failure:
 		dragon.skin.set_shader_parameter("reveal", reveal)
 		dragon.skin.set_shader_parameter("flare", flare)
 		dragon.skin.set_shader_parameter("failure", failure)
+		var wind := 0.46 * dragon.pursuit + 0.45 * dragon.flight.rush + 0.71 * motion.recoil
+		wind += 0.48 * absf(dragon.flight.dive) + 0.26 * motion.charge
+		dragon.streamers.visible = wind > 0.002
+		dragon.braid.set_shader_parameter("wind", wind)
+		dragon.braid.set_shader_parameter("contact", motion.contact)
+		dragon.braid.set_shader_parameter("daylight", light)
 		dragon.wake.set_shader_parameter("daylight", light)
 		dragon.wake.set_shader_parameter("flare", flare)
 		dragon.wake.set_shader_parameter("energy", 0.16 + 0.69 * dragon.pursuit + 0.26 * dragon.focus)

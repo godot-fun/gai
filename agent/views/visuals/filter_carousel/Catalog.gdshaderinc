@@ -139,7 +139,9 @@ vec3 character_display(vec2 uv, vec2 size) {
 		mix(vec3(0.035, 0.36, 0.27), vec3(0.032, 0.096, 0.17), value));
 	vec3 field = stock(vec3(0.013, 0.077, 0.066), vec3(0.89, 0.98, 0.78));
 	float glow = 0.047 * cloud + 0.29 * halo + 0.12 * value;
-	float ink = mark * (0.4 + 0.5 * seed + 0.3 * cloud);
+	// Suppress glyphs across sharp text boundaries in the underlying UI.
+	float quiet = 1.0 - 0.52 * smoothstep(0.068, 0.29, length(slope) + abs(halo - value));
+	float ink = mark * quiet * (0.35 + 0.41 * seed + 0.31 * cloud);
 	return mix(field, dye, min(1.0, glow + ink));
 }
 

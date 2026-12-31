@@ -1,36 +1,5 @@
 // Ink and pigment
 
-// The screen frequency stays fixed. Vary dot area with the local ink load,
-// and turn each plate independently to form small rosettes where inks overlap.
-float ink_dot(vec2 p, float angle, float amount) {
-	vec2 cell = fract(turn(p, angle) / 13.0) - 0.5;
-	float radius = 0.55 * sqrt(clamp(amount, 0.0, 1.0));
-	float edge = 0.052 / pattern_scale;
-	return 1.0 - smoothstep(radius - edge, radius + edge, length(cell));
-}
-
-vec3 newsprint(vec2 uv, vec2 size) {
-	vec2 p = uv * size;
-	float wide = plate_at(uv, 4.6);
-	float contour = abs(plate_at(uv, 1.4) - wide);
-	float pulp = fractal_noise(p * 0.017);
-	float shade = smoothstep(0.32, 0.75, value_noise(p * 0.0038 + 0.33 * wide));
-	vec2 register_error = vec2(pulp - 0.5, shade - 0.5) * 2.8;
-	float a = ink_dot(p + register_error, 0.262, 0.022 + 0.51 * shade + 0.57 * wide);
-	float b = ink_dot(p - register_error, 1.309, 0.44 - 0.426 * shade + 0.47 * plate_at(uv + 3.1 / size, 3.6));
-	float c = ink_dot(p + vec2(2.0, 3.5), 0.0, 0.015 + 0.24 * pulp + 0.54 * contour);
-	float k = ink_dot(p, 0.785, 0.03 + 0.92 * contour + 0.2 * wide);
-	vec3 cyan = vec3(0.028, 0.64, 0.8);
-	vec3 red = vec3(0.99, 0.16, 0.32);
-	vec3 yellow = vec3(1.0, 0.76, 0.12);
-	vec3 print_color = vec3(0.99, 0.93, 0.78);
-	print_color *= mix(vec3(1.0), cyan, a) * mix(vec3(1.0), red, b) * mix(vec3(1.0), yellow, c);
-	print_color *= 1.0 - 0.65 * k;
-	vec3 ink = vec3(0.046, 0.069, 0.14) + 0.14 * wide;
-	ink += 0.49 * a * cyan + 0.61 * b * red + 0.31 * c * yellow;
-	return stock(ink * (1.0 - 0.81 * k), mix(vec3(1.0, 0.95, 0.84), print_color, 0.79)) + (pulp - 0.5) * 0.18;
-}
-
 // Lay down slightly overlapping dabs. The palette knife turns along local
 // isophotes. A high ridge catches raking light on the leading side of the dab.
 vec3 impasto(vec2 uv, vec2 size) {

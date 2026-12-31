@@ -8,7 +8,7 @@ render_mode unshaded;
 vec3 sun_blades(float r, float a, float t, float pixel) {
 	if (r < 3.4 || r > 8.8 || t <= 0.0) { return vec3(0.0); }
 	float turn = 1.0 - exp(-4.4 * t);
-	float angle = a - bearing + 0.68 * (turn - 1.0) - 0.046 * (r - 4.1);
+	float angle = polarity * (a - bearing) + 0.68 * (turn - 1.0) - 0.046 * (r - 4.1);
 	float count = angle * 27.0 / TAU;
 	float sector = round(count);
 	float local = (count - sector) * TAU / 27.0;
@@ -45,13 +45,13 @@ vec3 sun_blades(float r, float a, float t, float pixel) {
 vec3 vortex(vec2 p, float r, float a, float age, float pull, float burst) {
 	vec2 unit = p / max(r, 0.001);
 	float rush = 1.0 - exp(-age * 7.14);
-	float spin = 0.36 * r - 0.92 * time - 1.26 * rush;
+	float spin = polarity * (0.36 * r - 0.92 * time - 1.26 * rush);
 	vec2 curl = rot(spin) * unit;
 	vec2 flow = curl * (r * 0.92 + 2.31 + pull * 1.64 - rush * 1.23);
 	float f = smoke(flow + vec2(13.1, -2.74));
 	float g = smoke(flow * 1.87 + 2.77 * f + 3.81);
 	float ripple = 0.41 * sin(spin * 3.42 + 1.7 + 4.0 * g);
-	float arc = a + 0.35 * r + 0.39 * f - time * 1.63 - rush * 1.63;
+	float arc = polarity * a + 0.35 * r + 0.39 * f - time * 1.63 - rush * 1.63;
 	float roll = 0.5 + 0.5 * cos(2.0 * arc + 0.28 * ripple);
 	float ink = smoke(flow * 2.36 + vec2(2.4 * f, 2.3 * g) + ripple);
 	float billow = 0.52 * f + 0.31 * g + 0.17 * ink;
@@ -88,7 +88,7 @@ void fragment() {
 	vec3 ink = vec3(0.003, 0.013, 0.039);
 	vec3 light = vortex(p, r, a, t, pull, burst) * (1.0 - 0.42 * collapse);
 	float speed = 1.0 - exp(-t * 5.6);
-	vec2 rays = rot(-0.79 * speed + 0.09 * r + 0.63 * pull) * unit;
+	vec2 rays = rot(polarity * (-0.79 * speed + 0.09 * r + 0.63 * pull)) * unit;
 	float cloud = noise_at(rays * 34.63 + 2.42);
 	float fine = noise_at(rays * 153.18);
 	float dust = pow(cloud * 0.53 + fine * 0.47, 4.2);
@@ -96,7 +96,7 @@ void fragment() {
 	float rays_long = exp(-0.31 * abs(distance_to_rim));
 	float glow = exp(-1.91 * abs(distance_to_rim));
 	float gate = smoothstep(-1.16, -0.04, distance_to_rim);
-	vec3 warm = mix(SUN, WHITE, 0.28 + 0.31 * fine);
+	vec3 warm = mix(polarity > 0.0 ? SUN : MOON, WHITE, 0.28 + 0.31 * fine);
 	light += warm * rays_long * (0.26 + 2.91 * burst) * dust * (0.29 * pull + 1.28 * burst) * gate;
 	light += MOON * shutter * (0.18 + dust) * collapse;
 	light += warm * glow * (0.14 * pull + 0.91 * burst);

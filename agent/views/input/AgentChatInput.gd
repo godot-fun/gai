@@ -4,13 +4,8 @@ extends RefCounted
 ## Floating chat input with symmetric horizontal clearance and a fixed bottom margin:
 ## collapse/expand, styling, and send button.
 
-## Expanded panel height when empty or one line (wrap grows upward from bottom).
 ## Cap auto-grow so long paste does not cover most of the chat area.
 const EXPANDED_HEIGHT_MAX_RATIO: float = 0.55
-## Bottom-up reveal duration when the queue list appears after expand settles.
-const QUEUE_FADE_SECONDS: float = 0.25
-## Keep the pending-message panel quieter and shorter than the composer below it.
-const QUEUE_WIDTH_RATIO: float = 0.5
 
 var input_bar: Control
 var input_wrap: PanelContainer
@@ -20,10 +15,9 @@ var send_button: Button
 var actions_bar: HBoxContainer
 var model_selector := ChatModelSelector.new()
 var compaction_button := CompactionButton.new()
+var compaction_layout := CompactionButtonLayout.new(compaction_button)
 var send_effect: SendButtonEffect
-var queue_panel: PanelContainer
-var queue_scroll: ScrollContainer
-var queue_rows: VBoxContainer
+var queue_panel := ChatInputQueuePanel.new()
 var moving_border: MovingAccentBorder
 var chat_input_attachment := ChatInputAttachment.new()
 var chat_completion := ChatInputCompletion.new()
@@ -31,12 +25,6 @@ var chat_completion := ChatInputCompletion.new()
 var expanded: bool = false
 var force_expanded: bool = false
 var layout_tween: Tween
-var queue_tween: Tween
-
-## Ring offsets currently applied, in the inner bottom-right anchor space (see [method get_compaction_offsets]).
-var compaction_offsets: Rect2 = Rect2()
-var compaction_start_offsets: Rect2 = Rect2()
-var compaction_target_offsets: Rect2 = Rect2()
 var current_chat_input_height: float = 0.0
 
 
@@ -50,20 +38,19 @@ func setup(p_input_bar: Control, p_input_wrap: PanelContainer, p_input_inner: Co
 	input_inner = p_input_inner
 	input_field = p_input_field
 	send_button = p_send_button
-	send_effect = SendButtonEffect.new()
-	send_effect.setup(send_button)
-	setup_queue_controls()
+	input_bar.clip_contents = false
+	input_bar.add_child(queue_panel)
+	input_wrap.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	setup_actions_bar()
 	model_selector.setup(actions_bar)
-	send_button.reparent(actions_bar)
-	send_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-
-	input_wrap.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	setup_send_button()
+	compaction_layout.setup(input_inner, actions_bar)
+	moving_border = MovingAccentBorder.attach(input_wrap, ControlSize.radius_xxl)
+	moving_border.z_index = -1
 
 	# Engine updates TextEdit minimum height from wrapped lines; outer wrap reads it in get_wrap_height().
 	input_field.scroll_fit_content_height = true
 
-	send_button.pressed.connect(on_input_action_pressed)
 	input_field.gui_input.connect(on_field_gui_input)
 	input_field.minimum_size_changed.connect(relayout_if_height_changed)
 	input_field.text_changed.connect(on_field_text_changed)
@@ -72,7 +59,7 @@ func setup(p_input_bar: Control, p_input_wrap: PanelContainer, p_input_inner: Co
 	input_wrap.gui_input.connect(on_wrap_gui_input)
 	input_bar.resized.connect(layout_bar)
 	input_bar.get_window().window_input.connect(on_global_input)
-	chat_input_attachment.setup(input_bar, input_field, prepare_file_drop, focus_input_field, restore_caret)
+	chat_input_attachment.setup(input_bar, input_field, set_expanded.bind(true, false), focus_input_field, restore_caret)
 	chat_completion.setup(input_field)
 	AgentEvents.events.theme_changed.connect(on_ui_theme_changed)
 	AgentEvents.events.theme_color_changed.connect(on_ui_theme_changed)
@@ -80,8 +67,6 @@ func setup(p_input_bar: Control, p_input_wrap: PanelContainer, p_input_inner: Co
 	AgentEvents.events.session_selected.connect(on_session_selected)
 	AgentEvents.events.session_queue_changed.connect(on_session_queue_changed)
 	AgentEvents.events.chat_input_prefill.connect(on_chat_input_prefill)
-	setup_moving_border()
-	setup_compaction_button()
 	AgentEvents.events.agent_start.connect(on_agent_start)
 	AgentEvents.events.session_stop.connect(on_session_stop)
 	AgentEvents.events.compaction_start.connect(on_compaction_changed)
@@ -89,23 +74,6 @@ func setup(p_input_bar: Control, p_input_wrap: PanelContainer, p_input_inner: Co
 	apply_locale()
 	apply_theme()
 	refresh_from_active_session()
-	pass
-
-
-func setup_queue_controls() -> void:
-	queue_panel = PanelContainer.new()
-	queue_panel.name = "PendingMessages"
-	queue_panel.z_index = 3
-	queue_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	input_bar.add_child(queue_panel)
-	queue_scroll = ScrollContainer.new()
-	queue_scroll.name = "QueueScroll"
-	queue_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	queue_panel.add_child(queue_scroll)
-	queue_rows = VBoxContainer.new()
-	queue_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	queue_rows.add_theme_constant_override("separation", Margin.ma_0)
-	queue_scroll.add_child(queue_rows)
 	pass
 
 
@@ -117,37 +85,30 @@ func setup_actions_bar() -> void:
 	actions_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	actions_bar.layout_mode = 1
 	actions_bar.alignment = BoxContainer.ALIGNMENT_END
-	actions_bar.add_theme_constant_override("separation", Margin.ma_2)
 	input_inner.add_child(actions_bar)
+	actions_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	pass
 
 
-## Collapsed, and while the expand tween is running, the ring rides on the inner bottom-right
-## anchor. Settled expanded, it sits in [member actions_bar] left of the model controls.
-func setup_compaction_button() -> void:
-	compaction_button.name = "CompactionRing"
-	compaction_button.z_index = 1
-	input_inner.add_child(compaction_button)
-	input_inner.move_child(compaction_button, actions_bar.get_index())
-	pin_compaction_to_inner()
-	compaction_button.setup()
-	pass
-
-
-func pin_compaction_to_inner() -> void:
-	compaction_button.layout_mode = 1
-	compaction_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	compaction_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	compaction_button.grow_vertical = Control.GROW_DIRECTION_BOTH
-	compaction_button.custom_minimum_size = Vector2.ZERO
-	compaction_button.size_flags_horizontal = Control.SIZE_FILL
-	compaction_button.size_flags_vertical = Control.SIZE_FILL
+func setup_send_button() -> void:
+	send_button.reparent(actions_bar)
+	send_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	send_button.z_index = 2
+	send_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	send_button.pressed.connect(on_input_action_pressed)
+	send_effect = SendButtonEffect.new()
+	send_effect.setup(send_button)
 	pass
 
 
 func on_ui_theme_changed() -> void:
+	# A scale change also resizes the collapsed send button and its surrounding ring.
+	var size_changed := send_button.custom_minimum_size.x != ControlSize.md
 	apply_theme()
-	relayout_if_height_changed()
+	if size_changed and layout_tween == null:
+		layout_bar()
+	else:
+		relayout_if_height_changed()
 	pass
 
 
@@ -165,19 +126,7 @@ func apply_locale() -> void:
 	pass
 
 
-func setup_moving_border() -> void:
-	input_bar.clip_contents = false
-	moving_border = MovingAccentBorder.attach(input_wrap, ControlSize.radius_xxl)
-	moving_border.z_index = -1
-	send_button.z_index = 2
-	send_button.mouse_filter = Control.MOUSE_FILTER_STOP
-	refresh_moving_border()
-	pass
-
-
 func refresh_moving_border() -> void:
-	if moving_border == null:
-		return
 	moving_border.visible = expanded
 	if expanded:
 		moving_border.set_corner_radius(ControlSize.radius_xxl)
@@ -212,7 +161,7 @@ func on_session_stop(session_id: int, error_message: String) -> void:
 		return
 	var had_pilot := send_effect.mode == SendButtonEffect.Mode.RUNNING
 	refresh_from_active_session()
-	send_effect.finish_run(error_message, had_pilot and not expanded and get_pending_queue_count() == 0)
+	send_effect.finish_run(error_message, had_pilot and not expanded and queue_panel.message_count() == 0)
 	pass
 
 
@@ -232,11 +181,11 @@ func on_chat_input_prefill(text: String) -> void:
 	if session != null:
 		session.draft_text = text
 	force_expanded = false
-	expand_if_collapsed()
-	refresh_send_button()
+	if expanded:
+		refresh_send_button()
+	expand_and_focus()
 	# Setting .text does not emit text_changed, so ask for the (possibly capped) height by hand.
 	relayout_if_height_changed()
-	focus_input_field.call_deferred()
 	pass
 
 
@@ -246,14 +195,20 @@ func refresh_from_active_session() -> void:
 	var no_history: bool = session != null and not AgentSessionManager.has_chat_history(session)
 	input_field.text = session.draft_text if session != null else ""
 	chat_completion.cancel()
-	refresh_state(running, no_history)
 	model_selector.refresh()
-	refresh_queue()
+	queue_panel.refresh(session)
+	refresh_state(running, no_history)
 	relayout_if_height_changed()
 	pass
 
 
 func apply_theme() -> void:
+	actions_bar.offset_left = Margin.ma_1
+	actions_bar.offset_right = -Margin.ma_1
+	actions_bar.offset_top = -Margin.ma_1 - ControlSize.md
+	actions_bar.offset_bottom = -Margin.ma_1
+	actions_bar.add_theme_constant_override("separation", Margin.ma_2)
+	send_button.custom_minimum_size = ControlSize.square(ControlSize.md)
 	ChatInputTheme.apply_wrap(input_wrap, expanded)
 	moving_border.apply_accent_color()
 	ChatInputTheme.apply_field(input_field)
@@ -263,15 +218,8 @@ func apply_theme() -> void:
 	ChatInputTheme.apply_queue_badge(send_effect.queue_badge)
 	compaction_button.apply_theme()
 	model_selector.apply_theme()
-	apply_queue_theme()
+	queue_panel.apply_theme()
 	pass
-
-
-func get_pending_queue_count() -> int:
-	var session := AgentSessionStore.load_session(AgentSessionManager.active_session_id)
-	if session == null:
-		return 0
-	return session.pending_messages.size()
 
 
 ## Read live runtime state for both the icon and the action. Only an expanded, empty
@@ -300,7 +248,7 @@ func refresh_send_button() -> void:
 			send_button.tooltip_text = I18n.t("agent.input.click_to_ask")
 		SendButtonEffect.Mode.READY:
 			send_button.tooltip_text = I18n.t("agent.input.send")
-	var count := get_pending_queue_count()
+	var count := queue_panel.message_count()
 	send_effect.queue_badge.visible = not expanded and count > 0
 	send_effect.queue_badge.text = "9+" if count > 9 else str(count)
 	pass
@@ -308,7 +256,6 @@ func refresh_send_button() -> void:
 
 func refresh_state(running: bool, no_history: bool = false) -> void:
 	force_expanded = no_history and not running
-	ChatInputTheme.apply_field(input_field)
 	input_field.editable = true
 	if force_expanded:
 		set_expanded(true, false)
@@ -337,139 +284,10 @@ func clear_text() -> void:
 	pass
 
 
-## Queue list only after expand has fully settled; collapsed FAB shows the count badge alone.
-func sync_queue_panel_visibility() -> void:
-	var session := AgentSessionStore.load_session(AgentSessionManager.active_session_id)
-	var should_show := expanded and layout_tween == null and session != null and not session.pending_messages.is_empty()
-	if should_show:
-		show_queue_panel()
-	else:
-		hide_queue_panel()
-	pass
-
-
-func hide_queue_panel(notify_height: bool = true) -> void:
-	if queue_tween != null:
-		queue_tween.kill()
-		queue_tween = null
-	queue_panel.visible = false
-	queue_panel.modulate.a = 1.0
-	queue_panel.scale = Vector2.ONE
-	if notify_height:
-		emit_chat_input_height()
-	pass
-
-
-func show_queue_panel() -> void:
-	var already_shown := queue_panel.visible and queue_panel.modulate.a > 0.01
-	queue_panel.visible = true
-	layout_queue_panel()
-	emit_chat_input_height()
-	if already_shown:
-		if queue_tween == null:
-			queue_panel.modulate.a = 1.0
-			queue_panel.scale = Vector2.ONE
-		return
-	if queue_tween != null:
-		queue_tween.kill()
-		queue_tween = null
-	queue_panel.modulate.a = 0.0
-	queue_panel.pivot_offset = Vector2(0.0, queue_panel.size.y)
-	queue_panel.scale = Vector2(1.0, 0.0)
-	if not input_bar.is_inside_tree():
-		queue_panel.modulate.a = 1.0
-		queue_panel.scale = Vector2.ONE
-		return
-	queue_tween = input_bar.create_tween().set_parallel(true)
-	queue_tween.set_trans(Tween.TRANS_CUBIC)
-	queue_tween.set_ease(Tween.EASE_OUT)
-	queue_tween.tween_property(queue_panel, "modulate:a", 1.0, QUEUE_FADE_SECONDS)
-	queue_tween.tween_property(queue_panel, "scale:y", 1.0, QUEUE_FADE_SECONDS)
-	queue_tween.finished.connect(on_queue_tween_finished, CONNECT_ONE_SHOT)
-	pass
-
-
-func on_queue_tween_finished() -> void:
-	queue_tween = null
-	queue_panel.modulate.a = 1.0
-	queue_panel.scale = Vector2.ONE
-	pass
-
-
 func refresh_queue() -> void:
-	for child in queue_rows.get_children():
-		queue_rows.remove_child(child)
-		child.queue_free()
-	var session := AgentSessionStore.load_session(AgentSessionManager.active_session_id)
-	if session == null or session.pending_messages.is_empty():
-		sync_queue_panel_visibility()
-		refresh_send_button()
-		layout_queue_panel()
-		return
-
-	queue_scroll.custom_minimum_size.y = mini(
-		session.pending_messages.size() + 1, 5) * ControlSize.lg
-	var header := ChatInputQueueRow.new()
-	header.setup(
-		StringUtils.format(I18n.t("agent.input.queued"), session.pending_messages.size()),
-		I18n.t("agent.input.continue_queue"), true)
-	if not RuntimeManager.is_running(session.id):
-		header.action_pressed.connect(RuntimeManager.try_run_next_message.bind(session.id))
-	else:
-		header.action_button.visible = false
-	queue_rows.add_child(header)
-	for queued: String in session.pending_messages:
-		var row := ChatInputQueueRow.new()
-		row.setup(queued.replace(FileUtils.NEWLINE_LF, " "), I18n.t("agent.input.delete_queued"), false)
-		row.action_pressed.connect(AgentSessionManager.delete_pending_message.bind(session.id, queued))
-		queue_rows.add_child(row)
-	apply_queue_row_styles()
-	sync_queue_panel_visibility()
+	queue_panel.refresh(AgentSessionStore.load_session(AgentSessionManager.active_session_id))
+	queue_panel.layout(input_wrap.get_rect(), expanded and layout_tween == null)
 	refresh_send_button()
-	layout_queue_panel.call_deferred()
-	pass
-
-
-func apply_queue_theme() -> void:
-	# Keep the queue visually quieter than the composer, without stacking another floating shadow.
-	var style := ChatInputTheme.build_wrap_style(true)
-	style.bg_color = ThemeColor.promote(Colors.info_surface, Weights.w_2)
-	style.shadow_color = Color.TRANSPARENT
-	style.shadow_size = 0
-	style.shadow_offset = Vector2.ZERO
-	style.content_margin_left = Margin.ma_0
-	style.content_margin_top = Margin.ma_1
-	style.content_margin_right = Margin.ma_0
-	style.content_margin_bottom = Margin.ma_1
-	queue_panel.add_theme_stylebox_override("panel", style)
-	ChatInputTheme.apply_queue_scroll(queue_scroll)
-	apply_queue_row_styles()
-	pass
-
-
-func apply_queue_row_styles() -> void:
-	if queue_rows.get_child_count() == 0:
-		return
-	var accent := ThemeColor.accent_theme_color()
-	var resume_icon := ChatInputTheme.make_resume_icon(ControlSize.icon_md, accent)
-	var delete_icon := ChatInputTheme.make_trash_icon(ControlSize.icon_md, accent)
-	for row: ChatInputQueueRow in queue_rows.get_children():
-		row.action_button.icon = resume_icon if row.header else delete_icon
-		ChatInputTheme.apply_queue_action_button(row.action_button)
-		row.apply_theme()
-	pass
-
-
-func layout_queue_panel() -> void:
-	if not queue_panel.visible:
-		return
-	var wrap_width := get_wrap_width(true)
-	var width := wrap_width * QUEUE_WIDTH_RATIO
-	var content_height := minf(queue_scroll.get_combined_minimum_size().y + Margin.ma_2, ControlSize.image_sm)
-	var right := input_bar.size.x - composer_inset()
-	queue_panel.position = Vector2(right - width, input_wrap.offset_top - content_height - Margin.ma_5)
-	queue_panel.size = Vector2(width, content_height)
-	emit_chat_input_height()
 	pass
 
 
@@ -511,8 +329,7 @@ func on_input_action_pressed() -> void:
 		RuntimeManager.request_stop(session.id)
 		return
 	if text.is_empty():
-		expand_if_collapsed()
-		focus_input_field.call_deferred()
+		expand_and_focus()
 		return
 	if not ChatInputDependencyGuard.ensure_git_installed(session):
 		return
@@ -551,43 +368,24 @@ func relayout_if_height_changed() -> void:
 
 
 func on_field_gui_input(event: InputEvent) -> void:
-	if event is InputEventKey:
-		var key: InputEventKey = event as InputEventKey
-		if not key.pressed or key.echo:
-			return
-		# Escape and Enter open or close the completion list further down, so re-fit once they ran.
-		relayout_if_height_changed.call_deferred()
-		if key.is_action_pressed("ui_paste"):
-			# The composer owns paste: it inserts files, pixels, or plain text itself, so the field
-			# must not run its own paste on top.
-			chat_input_attachment.paste_clipboard()
-			input_field.accept_event()
-			input_field.get_viewport().set_input_as_handled()
-			return
-		var is_enter: bool = key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER
-		if not is_enter:
-			is_enter = key.physical_keycode == KEY_ENTER or key.physical_keycode == KEY_KP_ENTER
-		if not is_enter:
-			return
-		# An open `/skill` or `@file` list owns Enter: let CodeEdit confirm the highlighted option.
-		if not key.shift_pressed and input_field.get_code_completion_selected_index() >= 0:
-			return
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	var key := event as InputEventKey
+	# Refit once CodeEdit has opened or closed the completion list.
+	relayout_if_height_changed.call_deferred()
+	if key.is_action_pressed("ui_paste"):
+		chat_input_attachment.paste_clipboard()
+	elif key.keycode in [KEY_ENTER, KEY_KP_ENTER] or key.physical_keycode in [KEY_ENTER, KEY_KP_ENTER]:
 		if key.shift_pressed:
 			input_field.insert_text_at_caret(FileUtils.NEWLINE_LF)
-			input_field.accept_event()
-			input_field.get_viewport().set_input_as_handled()
+		elif chat_completion.is_popup_open():
 			return
-		on_input_action_pressed()
-		input_field.accept_event()
-		input_field.get_viewport().set_input_as_handled()
-	pass
-
-
-func prepare_file_drop() -> void:
-	if layout_tween != null:
-		layout_tween.kill()
-		layout_tween = null
-	set_expanded(true, false)
+		else:
+			on_input_action_pressed()
+	else:
+		return
+	input_field.accept_event()
+	input_field.get_viewport().set_input_as_handled()
 	pass
 
 
@@ -599,9 +397,10 @@ func focus_input_field() -> void:
 	if window != null:
 		window.grab_focus()
 	input_field.grab_click_focus()
-	if not input_field.has_focus():
+	if input_field.has_focus():
+		restore_caret()
+	else:
 		input_field.grab_focus()
-	restore_caret()
 	pass
 
 
@@ -610,7 +409,8 @@ func on_field_focus_entered() -> void:
 		set_expanded(true, true)
 	elif layout_tween == null:
 		layout_bar()
-	refresh_moving_border()
+	else:
+		refresh_moving_border()
 	restore_caret()
 	pass
 
@@ -631,7 +431,7 @@ func on_wrap_gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mouse: InputEventMouseButton = event as InputEventMouseButton
 		if mouse.pressed and mouse.button_index == MOUSE_BUTTON_LEFT:
-			expand()
+			expand_and_focus()
 			input_wrap.get_viewport().set_input_as_handled()
 	pass
 
@@ -640,16 +440,9 @@ func on_wrap_gui_input(event: InputEvent) -> void:
 # Expand / collapse
 # ---------------------------------------------------------------------------
 
-func expand_if_collapsed() -> void:
-	if not expanded:
-		expand()
-	pass
-
-
 func restore_caret() -> void:
 	if not input_field.editable:
 		return
-	ChatInputTheme.apply_field(input_field)
 	var line: int = maxi(0, input_field.get_line_count() - 1)
 	var col: int = input_field.get_line(line).length()
 	input_field.set_caret_line(line)
@@ -658,8 +451,9 @@ func restore_caret() -> void:
 	pass
 
 
-func expand() -> void:
-	set_expanded(true, true)
+func expand_and_focus() -> void:
+	if not expanded:
+		set_expanded(true, true)
 	if input_field.editable:
 		focus_input_field.call_deferred()
 	pass
@@ -788,122 +582,14 @@ func layout_bar() -> void:
 	if not expanded:
 		input_field.scroll_fit_content_height = true
 	apply_locale()
-	layout_actions_bar()
-	layout_send_button()
 	model_selector.layout(expanded)
-	layout_compaction_button()
-	sync_queue_panel_visibility()
-	layout_queue_panel()
+	refresh_send_button()
+	if layout_tween == null:
+		compaction_layout.layout(expanded)
+	queue_panel.layout(input_wrap.get_rect(), expanded and layout_tween == null)
 	ChatInputTheme.apply_wrap(input_wrap, expanded)
 	refresh_moving_border()
 	emit_chat_input_height()
-	pass
-
-
-func layout_actions_bar() -> void:
-	actions_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	actions_bar.offset_left = Margin.ma_1
-	actions_bar.offset_right = -Margin.ma_1
-	actions_bar.offset_top = -Margin.ma_1 - ControlSize.md
-	actions_bar.offset_bottom = -Margin.ma_1
-	actions_bar.add_theme_constant_override("separation", Margin.ma_2)
-	pass
-
-
-func layout_send_button() -> void:
-	send_button.visible = true
-	send_button.custom_minimum_size = Vector2(ControlSize.md, ControlSize.md)
-	send_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	send_button.z_index = 2
-	refresh_send_button()
-	pass
-
-
-## Offsets of the context ring relative to the composer's inner bottom-right anchor.
-## Collapsed: concentric with the send button, its inner edge flush on the button's rim so the ring
-## still fits inside the round bubble. Expanded: the destination slot left of the model controls,
-## used only while the expand tween is carrying the ring there.
-func get_compaction_offsets(is_expanded: bool) -> Rect2:
-	if is_expanded:
-		var ring_size: float = float(ControlSize.sm)
-		var bottom: float = Margin.ma_1 + (ControlSize.md - ControlSize.sm) * 0.5
-		var trailing := send_button.get_combined_minimum_size().x + model_selector.reasoning_effort_button.get_combined_minimum_size().x + model_selector.model_button.get_combined_minimum_size().x + Margin.ma_2 * 2.0
-		var from_right: float = Margin.ma_1 + trailing + Margin.ma_2
-		return Rect2(-from_right - ring_size, -bottom - ring_size, ring_size, ring_size)
-	# Ring inner edge sits flush on the painted disc of the send button, not on its control rect.
-	# The big collapsed ring draws with [constant ControlSize.border_lg], hence the half-stroke here.
-	var disc_radius: float = float(ControlSize.md) * SendButtonEffect.DISC_RADIUS
-	var ring_size: float = (disc_radius + float(ControlSize.border_lg) * 0.5) * 2.0 + float(Margin.ma_1) * 2.0
-	var center_inset: float = Margin.ma_1 + ControlSize.md * 0.5
-	var right: float = ring_size * 0.5 - center_inset
-	return Rect2(right - ring_size, right - ring_size, ring_size, ring_size)
-
-
-func apply_compaction_offsets(offsets: Rect2) -> void:
-	compaction_offsets = offsets
-	compaction_button.offset_left = offsets.position.x
-	compaction_button.offset_top = offsets.position.y
-	compaction_button.offset_right = offsets.position.x + offsets.size.x
-	compaction_button.offset_bottom = offsets.position.y + offsets.size.y
-	pass
-
-
-## Expanded settled: the ring sits in the actions row. Otherwise it rides the inner bottom-right anchor.
-func seat_compaction_button(in_bar: bool) -> void:
-	if in_bar:
-		if compaction_button.get_parent() != actions_bar:
-			compaction_button.reparent(actions_bar)
-		actions_bar.move_child(compaction_button, 0)
-		compaction_button.custom_minimum_size = Vector2(ControlSize.sm, ControlSize.sm)
-		compaction_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		compaction_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		return
-	if input_inner == null:
-		return
-	if compaction_button.get_parent() != input_inner:
-		compaction_button.reparent(input_inner)
-	input_inner.move_child(compaction_button, actions_bar.get_index())
-	pin_compaction_to_inner()
-	pass
-
-
-## Lift the ring out of the actions row so the expand tween can carry it in inner-anchor space.
-func release_compaction_for_tween() -> void:
-	var offsets := compaction_offsets
-	if compaction_button.get_parent() == actions_bar and input_inner.is_inside_tree():
-		var inner := input_inner.get_global_rect()
-		var rect := compaction_button.get_global_rect()
-		offsets = Rect2(rect.position.x - inner.end.x, rect.position.y - inner.end.y, rect.size.x, rect.size.y)
-	elif not offsets.has_area():
-		offsets = get_compaction_offsets(not expanded)
-	seat_compaction_button(false)
-	apply_compaction_offsets(offsets)
-	pass
-
-
-func layout_compaction_button() -> void:
-	# A running expand/collapse tween owns the ring's offsets until it lands.
-	if layout_tween != null:
-		return
-	seat_compaction_button(expanded)
-	if not expanded:
-		apply_compaction_offsets(get_compaction_offsets(false))
-	compaction_button.self_modulate.a = 1.0
-	compaction_button.set_passive(not expanded)
-	pass
-
-
-func apply_compaction_tween_step(value: float) -> void:
-	apply_compaction_offsets(Rect2(
-		compaction_start_offsets.position.lerp(compaction_target_offsets.position, value),
-		compaction_start_offsets.size.lerp(compaction_target_offsets.size, value)
-	))
-	# Fade through the overlap, then reveal the usage ring on the rim.
-	# Use the actual distance so reversing a fold cannot flash the ring.
-	var distance := compaction_offsets.get_center().distance_to(get_compaction_offsets(false).get_center())
-	var seated := 1.0 - smoothstep(0.0, Margin.ma_2, distance)
-	var separate := smoothstep(ControlSize.md, ControlSize.xl * 1.5, distance)
-	compaction_button.self_modulate.a = maxf(seated, separate)
 	pass
 
 
@@ -932,17 +618,10 @@ func set_expanded(is_expanded: bool, animate: bool) -> void:
 	if not animate or not input_bar.is_inside_tree():
 		layout_bar()
 		return
-	# Lift the ring before hiding the selectors, otherwise the row reflows under it first.
-	release_compaction_for_tween()
-	layout_actions_bar()
-	layout_send_button()
+	compaction_layout.begin_transition(is_expanded)
 	model_selector.layout(is_expanded)
-	# Flip badge ↔ icon immediately. Queue list stays hidden until expand tween finishes.
 	refresh_send_button()
-	# Collapse: hide list immediately. Expand: keep hidden until tween finishes, then fade in.
-	# The tween below reports the visible height on every step. Emitting here would announce the
-	# fully collapsed height before the first step and make the chat scrollbar jump.
-	hide_queue_panel(false)
+	queue_panel.set_open(false)
 	layout_tween = input_bar.create_tween()
 	layout_tween.set_trans(Tween.TRANS_CUBIC)
 	layout_tween.set_ease(Tween.EASE_OUT)
@@ -953,12 +632,6 @@ func set_expanded(is_expanded: bool, animate: bool) -> void:
 	var target_height := get_wrap_height(is_expanded)
 	var start_width := input_wrap.offset_right - input_wrap.offset_left
 	var target_width := get_wrap_width(is_expanded)
-	# The ring travels between the send button's rim and its slot beside the model controls.
-	compaction_start_offsets = compaction_offsets if compaction_offsets.has_area() else get_compaction_offsets(not is_expanded)
-	compaction_target_offsets = get_compaction_offsets(is_expanded)
-	apply_compaction_offsets(compaction_start_offsets)
-	# Only the settled, expanded control can accept a compaction click.
-	compaction_button.set_passive(true)
 	var start_chat_input_height := current_chat_input_height
 	var target_chat_input_height := (target_height + Margin.ma_4 + Margin.ma_2 if is_expanded else float(Margin.ma_2))
 
@@ -966,7 +639,7 @@ func set_expanded(is_expanded: bool, animate: bool) -> void:
 		var height := lerpf(start_height, target_height, value)
 		layout_wrap(lerpf(start_width, target_width, value), height)
 		update_wrap_radius(height)
-		apply_compaction_tween_step(value)
+		compaction_layout.apply_transition(value)
 		emit_chat_input_height(lerpf(start_chat_input_height, target_chat_input_height, value))
 	, 0.0, 1.0, 0.22)
 	layout_tween.finished.connect(on_input_tween_finished, CONNECT_ONE_SHOT)
@@ -980,7 +653,7 @@ func update_wrap_radius(height: float) -> void:
 	var panel := input_wrap.get_theme_stylebox("panel") as StyleBoxFlat
 	if panel != null and panel.corner_radius_top_left != radius:
 		panel.set_corner_radius_all(radius)
-	if moving_border != null and moving_border.visible:
+	if moving_border.visible:
 		moving_border.set_corner_radius(radius)
 	pass
 
@@ -990,7 +663,7 @@ func on_input_tween_finished() -> void:
 	layout_bar()
 	if expanded:
 		sync_expanded_height_after_layout.call_deferred()
-		if input_field.editable:
+		if input_field.editable and not input_field.has_focus():
 			focus_input_field()
 	pass
 
@@ -1018,6 +691,9 @@ func get_chat_input_height() -> float:
 
 
 func emit_chat_input_height(height: float = -1.0) -> void:
-	current_chat_input_height = get_chat_input_height() if height < 0.0 else height
+	var next_height := get_chat_input_height() if height < 0.0 else height
+	if is_equal_approx(current_chat_input_height, next_height):
+		return
+	current_chat_input_height = next_height
 	AgentEvents.events.chat_input_height_changed.emit(current_chat_input_height)
 	pass
