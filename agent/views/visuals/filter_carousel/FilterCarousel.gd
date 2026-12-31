@@ -8,15 +8,16 @@ const TRANSITION_SECONDS := 0.64
 const HOLD_SECONDS := 0.72
 const FAULT_SECONDS := 0.58
 const PLAYBACK_STRENGTH := 0.86
+const UNUSED_PRESETS := &"filter_carousel_unused_presets"
 
 ## Rotate media before repeating an algorithm in a different treatment.
 const FAMILIES := [
-	[1, 4, 5, 10, 11, 18, 19, 21, 22, 37, 51, 57, 70, 71, 75, 88], # Photography
-	[2, 3, 6, 14, 15, 20, 23, 31, 32, 47, 48, 53, 54, 55, 56, 67, 89, 92], # Print
-	[7, 8, 9, 16, 17, 36, 43, 44, 45, 46, 52, 64, 68, 69, 90], # Displays
-	[12, 24, 25, 33, 34, 35, 40, 49, 50, 58, 59, 60, 72, 84, 85, 91], # Optics
-	[13, 30, 38, 41, 42, 62, 63, 65, 66, 73, 74, 81, 82], # Signal processing
-	[26, 27, 28, 29, 39, 61, 76, 77, 78, 79, 80, 83, 86, 87, 93], # Geometry and materials
+	[1, 4, 5, 10, 11, 18, 19, 21, 22, 37, 51, 57, 70, 71, 75, 88, 94], # Photography
+	[2, 3, 6, 14, 15, 20, 23, 31, 32, 47, 48, 53, 54, 55, 56, 67, 89, 92, 95], # Print
+	[7, 8, 9, 16, 17, 36, 43, 44, 45, 46, 52, 64, 68, 69, 90, 96], # Displays
+	[12, 24, 25, 33, 34, 35, 40, 49, 50, 58, 59, 60, 72, 84, 85, 91, 97], # Optics
+	[13, 30, 38, 41, 42, 62, 63, 65, 66, 73, 74, 81, 82, 98], # Signal processing
+	[26, 27, 28, 29, 39, 61, 76, 77, 78, 79, 80, 83, 86, 87, 93, 99], # Geometry and materials
 ]
 
 const PRESETS: Array[Dictionary] = preload("Presets.gd").PRESETS
@@ -36,6 +37,7 @@ var opening_turn := false
 var fault := 0.0
 var activity := 0.0
 var energy := 0.0
+var signal_time := 0.0
 
 
 func _ready() -> void:
@@ -80,7 +82,7 @@ func on_agent_start(_session_id: int) -> void:
 	set_fault(0.0)
 	opening_turn = true
 	pending_turn = false
-	rebuild_preset_order()
+	resume_preset_order()
 	if visible and not current_preset_name.is_empty():
 		# A queued session can take over while the previous session is fading.
 		pending_turn = true
@@ -119,6 +121,11 @@ func on_tool_execution_end(_session_id: int, _tool_call_id: String, _tool_name: 
 
 func on_agent_end(_session_id: int, error_message: String) -> void:
 	pending_turn = false
+	# The layer replaces its effect node between runs. Leave only unseen indices
+	# with that layer so independent windows and previews don't consume each other.
+	var layer := get_parent() as VisualLayer
+	if layer != null and preset_cursor + 1 < preset_order.size():
+		layer.set_meta(UNUSED_PRESETS, preset_order.slice(preset_cursor + 1))
 	# VisualLayer owns the final fade and checks its run id after this await.
 	if StringUtils.is_not_blank(error_message) and not is_user_stop(error_message):
 		set_fault(1.0)
@@ -143,6 +150,16 @@ func update_feedback(delta: float) -> void:
 		set_shared("activity", activity)
 	if fault > 0.0:
 		set_fault(maxf(0.0, fault - delta / FAULT_SECONDS))
+	# Keep the two layers on one continuous clock. Noise and signal errors
+	# settle as the stream slows, leaving a stable frame for reading.
+	var drive := maxf(activity, fault)
+	if next_index >= 0:
+		drive = 1.0
+	elif hold > 0.0:
+		drive = maxf(drive, smoothstep(0.0, HOLD_SECONDS, hold))
+	if drive > 0.0:
+		signal_time += delta * drive
+		set_shared("signal_time", signal_time)
 	pass
 
 
@@ -161,6 +178,17 @@ func _process(delta: float) -> void:
 			pending_turn = false
 			show_next_preset()
 	set_process(next_index >= 0 or pending_turn or hold > 0.0 or fault > 0.0 or activity > 0.0 or energy > 0.0)
+	pass
+
+
+func resume_preset_order() -> void:
+	var layer := get_parent() as VisualLayer
+	if layer != null and layer.has_meta(UNUSED_PRESETS):
+		preset_order = layer.get_meta(UNUSED_PRESETS)
+		layer.remove_meta(UNUSED_PRESETS)
+		preset_cursor = -1
+	else:
+		rebuild_preset_order()
 	pass
 
 
@@ -206,7 +234,6 @@ func show_next_preset() -> void:
 	next_index = preset_order[preset_cursor]
 	progress = 0.0
 	configure_preset(incoming_material, PRESETS[next_index])
-	incoming_material.set_shader_parameter("strength", PLAYBACK_STRENGTH)
 	incoming_material.set_shader_parameter("reveal", 0.0)
 	incoming.show()
 	set_process(true)
@@ -248,7 +275,7 @@ func find_first_mode(mode: int) -> int:
 
 func set_filter_strength(value: float) -> void:
 	if filter_material != null:
-		filter_material.set_shader_parameter("strength", value)
+		set_shared("strength", clampf(value, 0.0, 1.0))
 	pass
 
 

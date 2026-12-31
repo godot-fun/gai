@@ -14,6 +14,7 @@ shader_type canvas_item;
 //   64-75 sci-fi scanners, reconstructed maps, signal processing, recording and low light
 //   76-87 polygonal, cubist, procedural material, polar, recursive and pop-art effects
 //   88-93 film, relief, phosphor, dispersion, risograph and foil
+//   94-99 photographic plates, line engraving, traces, caustics, phase gradients and cloth
 //
 // Datamosh and infinity-mirror modes are spatial approximations. True temporal feedback requires
 // a history texture or ping-pong SubViewports and should not be hidden inside this single pass.
@@ -22,6 +23,7 @@ shader_type canvas_item;
 uniform float reveal = 1.0;
 uniform float fault = 0.0;
 uniform float activity = 0.0;
+uniform float signal_time = 0.0;
 uniform bool protect_text = false;
 uniform int mode = 1;
 uniform int treatment = 0;
@@ -39,8 +41,7 @@ float luminance(vec3 color) {
 	return dot(color, vec3(0.299, 0.587, 0.114));
 }
 
-// Deterministic screen-space hash. Quantizing the input before calling it prevents sub-pixel noise
-// from shimmering excessively, while TIME is added explicitly by modes that need animated grain.
+// Integer screen-space hash. Grain and signal loss use the same event clock.
 float random_noise(vec2 position) {
 	vec3 h = fract(floor(position).xyx * vec3(0.1031, 0.1030, 0.0973));
 	h += dot(h, h.yzx + 33.33);
@@ -71,6 +72,7 @@ float fractal_noise(vec2 position) {
 #include "res://agent/views/visuals/filter_carousel/Catalog.gdshaderinc"
 
 #include "res://agent/views/visuals/filter_carousel/Prints.gdshaderinc"
+#include "res://agent/views/visuals/filter_carousel/Surfaces.gdshaderinc"
 
 void fragment() {
 	vec2 uv = SCREEN_UV;
@@ -79,7 +81,19 @@ void fragment() {
 	vec4 backdrop = protect_text ? protected_ui(uv) : vec4(texture(ui, uv).rgb, 0.0);
 	vec3 source = backdrop.rgb;
 	vec3 filtered;
-	if (mode >= 88) {
+	if (mode == 94) {
+		filtered = photographic_plate(uv, screen_size);
+	} else if (mode == 95) {
+		filtered = security_engraving(uv, screen_size);
+	} else if (mode == 96) {
+		filtered = trace_monitor(uv, screen_size);
+	} else if (mode == 97) {
+		filtered = refractive_sheet(uv, screen_size);
+	} else if (mode == 98) {
+		filtered = phase_plate(uv, screen_size);
+	} else if (mode == 99) {
+		filtered = woven_cloth(uv, screen_size);
+	} else if (mode >= 88) {
 		filtered = print_filter(uv, screen_size, source);
 	} else {
 		filtered = catalog_filter(uv, screen_size, source);
@@ -88,38 +102,41 @@ void fragment() {
 	// Shared finishing stage. Presets can add subtle animated grain and vignette without duplicating
 	// those operations in every branch; strength also guarantees a common path back to the source.
 	if (grain_strength > 0.0) {
-		filtered += (random_noise(pixel + floor(TIME * 8.0)) - 0.5) * grain_strength;
+		float frame = signal_time * 8.0;
+		vec2 seed = pixel + floor(frame) * vec2(37.0, 71.0);
+		float grain = mix(random_noise(seed), random_noise(seed + vec2(37.0, 71.0)), smoothstep(0.0, 1.0, fract(frame)));
+		filtered += (grain - 0.5) * grain_strength;
 	}
 	vec2 centered = uv * 2.0 - 1.0;
 	float vignette = 1.0 - dot(centered, centered) * vignette_strength;
 	filtered *= clamp(vignette, 0.25, 1.0);
 
-	// Apply the grade to the entire UI. Only attenuate it on high-contrast ink,
-	// leaving the spaces between text and panels free of visible cutout masks.
+	// Identify strokes by local detail, including white ink on a dark swatch
+	// inside a light UI (and vice versa). Solid colour is still filterable.
 	float amount = strength;
 	if (protect_text) {
-		float contrast_to_paper = visual_peak(abs(source - paper.rgb));
-		float ink = smoothstep(0.13, 0.49, contrast_to_paper);
-		// Let the surface pattern continue through empty panels, but soften it
-		// directly behind antialiased strokes, regardless of the chosen medium.
-		float stroke = visual_peak(abs(textureLod(ui, uv, 1.65).rgb - source));
-		amount *= 1.0 - 0.48 * smoothstep(0.035, 0.19, stroke);
-		if (mode >= 88) {
-			amount *= (1.0 - 0.96 * ink) * (1.0 - 0.18 * backdrop.a);
-		} else {
+		vec3 local = textureLod(ui, uv, 2.0).rgb;
+		vec3 line = textureLod(ui, uv, 3.4).rgb;
+		float detail = max(visual_peak(abs(source - local)), 0.72 * visual_peak(abs(source - line)));
+		float distance_to_paper = visual_peak(abs(source - paper.rgb));
+		float panel = smoothstep(0.115, 0.46, distance_to_paper);
+		// Avoid turning the spaces between strokes into a white or black outline.
+		float opposite_stock = smoothstep(0.32, 0.51, visual_peak(abs(line - paper.rgb)));
+		float core = max(opposite_stock, smoothstep(0.076, 0.23, distance_to_paper));
+		float ink = smoothstep(0.052, 0.236, detail) * mix(0.4, 1.0, core);
+		amount *= (1.0 - ink) * (1.0 - 0.18 * backdrop.a) * (1.0 - 0.39 * panel);
+		if (mode < 88) {
 			float lightness = luminance(filtered);
-			if (luminance(paper.rgb) < 0.5) {
-				filtered /= 1.0 + 0.85 * max(0.0, lightness);
-			} else {
-				// Treat a luminous mark on black as an absorbing dye on white.
-				// Preserve the hue while mapping its energy to paper coverage.
-				float peak = max(0.0, visual_peak(filtered));
-				vec3 absorption = 0.76 * peak - 0.48 * (filtered - lightness);
-				filtered = 1.0 - absorption / (1.0 + 0.53 * peak);
-			}
-			amount *= (1.0 - ink) * (1.0 - 0.28 * backdrop.a);
+			vec3 luminous = filtered / (1.0 + 0.85 * max(0.0, lightness));
+			float peak = max(0.0, visual_peak(filtered));
+			vec3 absorption = 0.76 * peak - 0.48 * (filtered - lightness);
+			vec3 dye = 1.0 - absorption / (1.0 + 0.53 * peak);
+			float surface = mix(luminance(paper.rgb), luminance(line), panel);
+			filtered = mix(luminous, dye, smoothstep(0.29, 0.71, surface));
 		}
 		filtered += activity * 0.042 * (1.0 - filtered);
+		float shift = luminance(filtered - source);
+		filtered -= panel * 0.65 * sign(shift) * max(0.0, abs(shift) - 0.22);
 	}
 	if (fault > 0.0) {
 		float band = random_noise(vec2(floor(pixel.y / 11.0), floor(TIME * 17.0)));

@@ -192,7 +192,94 @@ static func transient_feedback_preserves_preset_test() -> void:
 		effect._process(1.0 / 60.0)
 	assert(effect.fault == 0.0 and effect.activity == 0.0)
 	assert(effect.current_preset_name == name and not effect.is_processing())
+	var resting_time := effect.signal_time
+	assert(resting_time > 0.0)
+	effect._process(1.0)
+	assert(effect.signal_time == resting_time)
+	effect.set_filter_strength(0.42)
+	effect.show_next_preset()
+	effect._process(0.1)
+	assert(effect.signal_time > resting_time)
+	for material: ShaderMaterial in [effect.filter_material, effect.incoming_material]:
+		assert(is_equal_approx(float(material.get_shader_parameter("strength")), 0.42))
+		assert(is_equal_approx(float(material.get_shader_parameter("signal_time")), effect.signal_time))
 	effect.free()
+	pass
+
+
+## The next run gets a new node. Its deck should start immediately after the
+## last consumed preset, even if the previous node was destroyed mid-reveal.
+func short_runs_share_only_their_own_layers_deck_test() -> void:
+	var layer := VisualLayer.new()
+	var first := FilterCarousel.new()
+	layer.add_child(first)
+	first._ready()
+	first.on_agent_start(1)
+	first.show_next_preset()
+	var remaining := first.preset_order.slice(2)
+	await first.on_agent_end(1, "")
+	first.free()
+
+	var independent := VisualLayer.new()
+	var other := FilterCarousel.new()
+	independent.add_child(other)
+	other._ready()
+	other.on_agent_start(2)
+	assert(other.preset_order.size() == FilterCarousel.PRESETS.size())
+	independent.free()
+
+	var second := FilterCarousel.new()
+	layer.add_child(second)
+	second._ready()
+	second.on_agent_start(3)
+	assert(second.preset_order == remaining)
+	assert(second.current_preset_name == FilterCarousel.PRESETS[remaining[0]]["name"])
+	second.preset_cursor = remaining.size() - 1
+	second.show_next_preset()
+	assert(second.preset_cursor == 0 and second.preset_order.size() == FilterCarousel.PRESETS.size())
+	layer.free()
+	pass
+
+
+## The text colour can match the global theme background on an inverted panel.
+## Verify both polarities and make sure a solid, saturated fill is still filtered.
+func inverted_panel_keeps_ink_and_receives_texture_test() -> void:
+	if OSUtils.is_headless():
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var view := SubViewport.new()
+	view.size = Vector2i(192, 112)
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	tree.root.add_child.call_deferred(view)
+	await view.ready
+	var panel := ColorRect.new()
+	panel.size = view.size
+	view.add_child(panel)
+	var glyph := ColorRect.new()
+	glyph.position = Vector2(44, 18)
+	glyph.size = Vector2(2, 60)
+	view.add_child(glyph)
+	var effect := FilterCarousel.new()
+	view.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	for paper: Color in [Colors.DARK_BACKGROUND, Colors.LIGHT_BACKGROUND]:
+		effect.set_shared("paper", paper)
+		panel.color = Color("ebc359") if paper.r < 0.5 else Color("24549a")
+		glyph.color = paper
+		for mode: int in [14, 78, 90, 93, 95, 97, 99]:
+			effect.apply_preset(effect.find_first_mode(mode))
+			await RenderingServer.frame_post_draw
+			var frame := view.get_texture().get_image()
+			var delta := frame.get_pixel(45, 40) - glyph.color
+			assert(Vector3(delta.r, delta.g, delta.b).length() < 0.012, effect.current_preset_name)
+			var change := 0.0
+			for x in range(84, 168, 7):
+				var diff := frame.get_pixel(x, 63) - panel.color
+				change += Vector3(diff.r, diff.g, diff.b).length()
+			assert(change > 0.28, effect.current_preset_name)
+	view.free()
 	pass
 
 

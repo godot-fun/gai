@@ -8,6 +8,7 @@ uniform sampler2D layout_map : filter_nearest, repeat_disable;
 uniform vec3 pulse;
 uniform float wave;
 uniform float assembly;
+uniform vec4 curvature;
 varying vec3 point;
 varying vec2 joint;
 varying flat float finish;
@@ -22,9 +23,35 @@ void vertex() {
 	// a common pivot at the counting beam and lock against the collars.
 	const float beam = 0.86;
 	float spread = UV2.y > beam ? 0.28 : 0.16;
-	VERTEX.x += UV2.x * (reach - 1.0);
-	VERTEX.y += (UV2.y - beam) * (mix(spread, 1.0, slide) - 1.0);
-	VERTEX *= smoothstep(0.0, 0.086, assembly);
+	vec3 flat_pose = VERTEX;
+	flat_pose.x += UV2.x * (reach - 1.0);
+	flat_pose.y += (UV2.y - beam) * (mix(spread, 1.0, slide) - 1.0);
+	flat_pose *= smoothstep(0.0, 0.086, assembly);
+	if (curvature.x > 0.0) {
+		// The three long rails are continuous strips. Every other part
+		// (ruby, collar, pivot) turns rigidly with its attachment point.
+		float x = UV2.x;
+		float offset = joint.x;
+		bool strip = finish == 2.0 || (finish == 1.0 && abs(joint.x) < 0.0001);
+		float lock = smoothstep(0.24, 0.99, curvature.w);
+		if (strip) {
+			x *= mix(1.0, 4.5 / (finish == 2.0 ? 4.54 : 4.91), lock);
+		} else if (abs(x) > 4.69) {
+			// Twin halves of a clasp meet exactly opposite the middle rod.
+			float side = sign(x);
+			x -= side * 0.20 * lock;
+			offset = mix(offset, offset * 0.62 - 0.158 * side, smoothstep(0.92, 1.0, curvature.w));
+		}
+		float angle = x * curvature.x;
+		float half_sine = sin(0.5 * angle);
+		mat2 axes = mat2(vec2(cos(angle), sin(angle)), vec2(-sin(angle), cos(angle)));
+		vec2 socket = vec2(curvature.y * sin(angle), 2.0 * curvature.y * half_sine * half_sine - curvature.z);
+		VERTEX.xy = socket + axes * vec2(offset, VERTEX.y);
+		NORMAL.xy = axes * NORMAL.xy;
+		VERTEX *= smoothstep(0.0, 0.97, assembly);
+	} else {
+		VERTEX = flat_pose;
+	}
 }
 
 float band(float distance_to_line, float width, float aa) {
@@ -53,6 +80,11 @@ void fragment() {
 		color += vec3(0.16, 0.24, 0.27) * (light + sweep * 0.42);
 		if (finish == 1.0) {
 			// Interlocking gilded leaves and turquoise enamel centres.
+			if (abs(joint.x) < 0.0001) {
+				// As the metal unfolds, a second, finer filigree is revealed.
+				float denser = point.y < 0.0 ? 3.0 : 1.222222;
+				x *= mix(1.0, denser, smoothstep(0.0, 0.88, curvature.w));
+			}
 			float cycle = x * 2.0;
 			float dx = abs(fract(cycle + 0.5) - 0.5) * 0.5;
 			float stem = sin(x * TAU * 2.0);

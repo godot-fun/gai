@@ -30,10 +30,10 @@ func frame_arrays() -> Array:
 			if absi(rod) < 4:
 				stud(Vector3(rod, side * RAIL, 0.262), 0.042, Finish.PIN)
 	mount = Vector2(0, BEAM)
-	bar(Vector3(0, BEAM, 0), Vector3(4.54, BEAM_HALF, 0.24), Finish.BEAM)
+	rail(Vector3(0, BEAM, 0), Vector3(4.54, BEAM_HALF, 0.24), Finish.BEAM)
 	for side: float in [-1.0, 1.0]:
 		mount = Vector2(0.0, side * RAIL)
-		bar(Vector3(0, side * RAIL, 0), Vector3(4.91, 0.20, 0.26), Finish.RAIL)
+		rail(Vector3(0, side * RAIL, 0), Vector3(4.91, 0.20, 0.26), Finish.RAIL)
 		mount = Vector2(side * POST, 0.0)
 		bar(Vector3(side * POST, 0, 0), Vector3(INNER + 0.01, 0.20, 0.26), Finish.RAIL, PI / 2.0)
 		mount.y = BEAM
@@ -109,6 +109,44 @@ func lathe(center: Vector3, profile: PackedVector2Array, segments: int, finish: 
 	pass
 
 
+## Cross sections remain circular when the front, back and two bevels
+## roll from a straight rail into the three rings of the orrery.
+func rail(center: Vector3, half: Vector3, finish: Finish) -> void:
+	const STEPS := 144
+	const SIDES := 20
+	var first := vertices
+	var radius := 0.049
+	surface.set_color(Color(float(finish) / 255.0, 0.0, 0.0))
+	for step in range(STEPS + 1):
+		var x := half.x * (2.0 * step / STEPS - 1.0)
+		var ring := vertices
+		for i in range(SIDES):
+			var corner := i / 5
+			var angle := (corner + float(i % 5) / 4.0) * PI * 0.5
+			var dir := Vector2.from_angle(angle)
+			var y := (1.0 if corner == 0 or corner == 3 else -1.0) * (half.y - radius) + radius * dir.x
+			var z := (1.0 if corner < 2 else -1.0) * (half.z - radius) + radius * dir.y
+			surface.set_normal(Vector3(0, dir.x, dir.y))
+			surface.set_uv(Vector2(x, y))
+			surface.set_uv2(Vector2(x, center.y))
+			surface.add_vertex(center + Vector3(x, y, z))
+			vertices += 1
+		if step > 0:
+			for i in range(SIDES):
+				var a := ring + i
+				var b := ring + (i + 1) % SIDES
+				quad(a - SIDES, a, b, b - SIDES)
+	var last := vertices - SIDES
+	for i in range(1, SIDES - 1):
+		surface.add_index(first)
+		surface.add_index(first + i)
+		surface.add_index(first + i + 1)
+		surface.add_index(last)
+		surface.add_index(last + i + 1)
+		surface.add_index(last + i)
+	pass
+
+
 ## Sweep a rounded rectangle through the two quarter-round mouldings. The
 ## caps, gilded bevels and edge share positions and tangent normals.
 func bar(center: Vector3, half: Vector3, finish: Finish, angle: float = 0.0) -> void:
@@ -132,11 +170,8 @@ func bar(center: Vector3, half: Vector3, finish: Finish, angle: float = 0.0) -> 
 			# UV2 holds the attachment point. Pins and shoes move rigidly
 			# with their rail while the longer mouldings telescope.
 			var socket := mount
-			if finish == Finish.RAIL or finish == Finish.BEAM:
-				if angle == 0.0:
-					socket.x = sign_x * POST
-				else:
-					socket.y = sign_x * RAIL
+			if finish == Finish.RAIL:
+				socket.y = sign_x * RAIL
 			for i in range(STEPS + 1):
 				var dir := Vector2.from_angle(PI + 0.5 * PI * (corner + float(i) / STEPS))
 				var xy := arc_center + dir * roundness

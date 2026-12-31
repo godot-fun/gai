@@ -2,8 +2,10 @@ extends TextureRect
 
 ## A pair of cast dragons on either side of the star chart. Both use the
 ## same geometry. Only the small tables of spine frames change during flight.
+const Orrery := preload("res://agent/views/visuals/abacus/Orrery.gd")
 const Dragon := preload("res://agent/views/visuals/abacus/Dragon.gd")
 const DRAGON := preload("res://agent/views/visuals/abacus/Dragon.gdshader")
+const WAKE := preload("res://agent/views/visuals/abacus/Wake.gdshader")
 const AURA := preload("res://agent/views/visuals/abacus/Aura.gdshader")
 const BONES := 128
 const SAMPLES := 12
@@ -22,6 +24,7 @@ static var sculpture: ArrayMesh
 
 class Guardian extends RefCounted:
 	var skin := ShaderMaterial.new()
+	var wake := ShaderMaterial.new()
 	var frames := Image.create_empty(BONES, 3, false, Image.FORMAT_RGBAF)
 	var texture := ImageTexture.create_from_image(frames)
 	var curve := PackedVector3Array()
@@ -31,6 +34,11 @@ class Guardian extends RefCounted:
 	var focus := 0.0
 	var hand := 1.0
 	var source := Vector2.ZERO
+	var orbit := Vector2(7.54, 4.06)
+	var pursuit := 0.0
+	var azimuth := 0.0
+	var reach := 1.0
+	var banking := 0.0
 
 	func _init(side: float) -> void:
 		hand = side
@@ -40,6 +48,9 @@ class Guardian extends RefCounted:
 		skin.shader = DRAGON
 		skin.set_shader_parameter("spine", texture)
 		skin.set_shader_parameter("jade", hand < 0.0)
+		wake.shader = WAKE
+		wake.set_shader_parameter("spine", texture)
+		wake.set_shader_parameter("jade", hand < 0.0)
 		pass
 
 	## A cubic B-spline rounds the turns even when a travelling bend brings
@@ -63,12 +74,29 @@ class Guardian extends RefCounted:
 				lengths[k] = lengths[k - 1] + samples[k - 1].distance_to(samples[k])
 		pass
 
-	func animate(t: float, drift: Vector2, aspect_turn: float, zoom: float, close: float) -> void:
+	## The skull leads the turn. The stations behind it drift and bank in a
+	## travelling wave, then the shared spline is sampled by actual length.
+	func on_orbit(index: int, angle: float, phase: float) -> Vector3:
+		var d := float(index)
+		var a := angle - 0.257 * d
+		var outward := Vector2(-cos(a), sin(a))
+		var wave := sin(phase * 2.53 - d * 1.14)
+		var flex := smoothstep(0.0, 4.0, d)
+		var inset := 0.11 * (1.0 - flex) + (0.18 + 0.29 * flex) * wave
+		var where := outward * (orbit + Vector2.ONE * inset) * hand * reach
+		var depth := 0.96 * sin(a - 1.13) * hand + 0.41 * cos(d * 1.36 - phase * 2.67)
+		return Vector3(where.x, where.y, depth)
+
+
+	func animate(t: float, drift: Vector2, aspect_turn: float, rest_zoom: float, close: float) -> void:
+		var zoom := lerpf(rest_zoom, (0.79 + 0.066 * hand * sin(azimuth - 1.08)) * reach, pursuit)
 		var phase := t + (2.91 if hand < 0.0 else 0.0)
 		var bank_turn := smoothstep(0.0, 1.52, -aspect_turn)
 		var twist := bank_turn * (-0.315 if hand < 0.0 else -0.11)
 		var tilt := Basis(Vector3.BACK, aspect_turn + twist)
-		var inset := (1.0 / zoom - 1.0) * 5.61
+		var inset := (1.0 / rest_zoom - 1.0) * 5.61
+		var angle := 0.429 + azimuth - aspect_turn
+		var drift_3d := Vector3(drift.x, -drift.y, 0.0)
 		var entry := 1.0 - smoothstep(0.0, 1.42, t)
 		# Give the muzzle extra room at the oblique corners, leaving the
 		# outer sweep of the spine in place.
@@ -89,11 +117,27 @@ class Guardian extends RefCounted:
 			v.y -= focus * 0.16 * exp(-d) + 0.44 * close + entry * (0.51 + 0.21 * sin(d))
 			v.x -= 0.54 * close + entry * 0.93
 			v.x *= hand
-			v += Vector3(drift.x, -drift.y, 0.0) * (0.08 + 0.04 * v.z)
-			curve[i] = tilt * v
+			v.y *= hand
+			v += drift_3d * (0.08 + 0.04 * v.z)
+			v = tilt * v
+			if pursuit > 0.0:
+				var orbit_point := on_orbit(i, angle, phase)
+				orbit_point.x /= zoom
+				orbit_point.y /= zoom
+				v = v.lerp(orbit_point, pursuit)
+			curve[i] = v
 		resample()
 		var k := 1
-		var nose := tilt * Vector3(hand, -0.33 - 0.14 * sin(phase * 1.16) - 0.15 * focus, 0.29 + 0.10 * cos(phase * 0.8)).normalized()
+		var nose := tilt * Vector3(hand, -hand * (0.33 + 0.14 * sin(phase * 1.16) + 0.15 * focus), 0.29 + 0.10 * cos(phase * 0.8)).normalized()
+		if pursuit > 0.0:
+			var direction := Vector2(orbit.x * sin(angle), orbit.y * cos(angle)).normalized()
+			direction = (direction + Vector2(cos(angle), -sin(angle)) * (0.24 + 0.19 * focus)) * hand
+			nose = nose.slerp(Vector3(direction.x, direction.y, 0.28).normalized(), pursuit).normalized()
+		# Roll the head over the outside of the bend so we see the crown
+		# as it reverses direction. Let the ribcage bank independently,
+		# keeping the feet to the inside of the arc.
+		banking = PI * hand * (1.0 - smoothstep(-0.61, 0.61, nose.x * hand)) * pursuit
+		var shoulder := -PI if hand < 0.0 else 0.0
 		for i in range(BONES):
 			var d := Dragon.LENGTH * float(i) / (BONES - 1)
 			while k + 1 < lengths.size() and lengths[k] < d:
@@ -107,7 +151,7 @@ class Guardian extends RefCounted:
 			var axis := nose.lerp(before.lerp(after, blend), smoothstep(0.0, 0.76, d)).normalized()
 			var up := (tilt.z * hand).cross(axis).normalized()
 			var bank := lerpf(0.094, 0.35, smoothstep(0.0, 2.0, d)) * sin(phase * 1.07 - d * 1.26)
-			up = up.rotated(axis, bank)
+			up = up.rotated(axis, bank + lerpf(banking, shoulder, smoothstep(0.24, 2.62, d)))
 			frames.set_pixel(i, 0, Color(point.x * zoom, point.y * zoom, point.z, 1.0))
 			frames.set_pixel(i, 1, Color(axis.x, axis.y, axis.z, 1.0))
 			frames.set_pixel(i, 2, Color(up.x, up.y, up.z, 1.0))
@@ -120,13 +164,18 @@ class Guardian extends RefCounted:
 		skin.set_shader_parameter("breath", focus)
 		skin.set_shader_parameter("pearl", pearl)
 		skin.set_shader_parameter("zoom", zoom)
+		wake.set_shader_parameter("zoom", zoom)
+		wake.set_shader_parameter("phase", phase)
 		pass
 
 
+var motion := Orrery.new()
 var stage := SubViewport.new()
 var camera := Camera3D.new()
 var pair: Array[Guardian] = []
 var aura := ShaderMaterial.new()
+var foreground := TextureRect.new()
+var near_aura := ShaderMaterial.new()
 var turn := 0.0
 var zoom := 1.0
 var stage_size := Vector2i(2, 2)
@@ -152,14 +201,31 @@ func setup() -> void:
 	texture = stage.get_texture()
 	aura.shader = AURA
 	material = aura
+	foreground.name = "NearArc"
+	foreground.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	foreground.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	foreground.show_behind_parent = true
+	foreground.texture = texture
+	near_aura.shader = AURA
+	near_aura.set_shader_parameter("foreground", true)
+	foreground.material = near_aura
 	if sculpture == null:
 		prepare_sculpture()
+	var strip := PlaneMesh.new()
+	strip.orientation = PlaneMesh.FACE_Z
+	strip.subdivide_width = 145
+	strip.subdivide_depth = 4
 	for side: float in [1.0, -1.0]:
 		var guardian := Guardian.new(side)
 		var statue := MeshInstance3D.new()
 		statue.mesh = sculpture
 		statue.material_override = guardian.skin
 		stage.add_child(statue)
+		var ribbon := MeshInstance3D.new()
+		ribbon.mesh = strip
+		ribbon.material_override = guardian.wake
+		ribbon.custom_aabb = sculpture.custom_aabb
+		stage.add_child(ribbon)
 		pair.append(guardian)
 	visibility_changed.connect(sync_resolution)
 	sync_resolution()
@@ -188,8 +254,8 @@ static func zoom_for(bounds: Vector2) -> float:
 static func pitch_for(bounds: Vector2) -> float:
 	var angle := angle_for(bounds)
 	var scale_factor := zoom_for(bounds)
-	var span := Vector2(19.3, 10.56) * scale_factor
-	span.x += (1.0 - scale_factor) * 6.75
+	var span := Vector2(19.76, 10.72) * scale_factor
+	span.x += (1.0 - scale_factor) * 11.12
 	var clearance := Vector2(absf(cos(angle)), absf(sin(angle)))
 	var box := Vector2(span.dot(clearance), span.dot(Vector2(clearance.y, clearance.x)))
 	box = box.max(Vector2(13.5, 11.15))
@@ -203,10 +269,16 @@ func fit(bounds: Vector2, pitch: float) -> void:
 	var resolution := (bounds * (density / 128.0)).ceil() * 128.0
 	size = resolution / density
 	position = (bounds - size) * 0.5
+	var radius := (bounds / pitch * 0.5 - Vector2(1.74, 1.73)).clamp(Vector2(3.66, 3.66), Vector2(7.77, 7.49))
+	for dragon: Guardian in pair:
+		dragon.orbit = radius
 	turn = angle_for(bounds)
 	zoom = zoom_for(bounds)
 	camera.size = size.y / pitch
 	aura.set_shader_parameter("field", size / pitch)
+	near_aura.set_shader_parameter("field", size / pitch)
+	foreground.size = size
+	foreground.position = position
 	stage_size = Vector2i(resolution)
 	sync_resolution()
 	pass
@@ -243,14 +315,30 @@ func advance(delta: float, energy: float, thinking: float, active: bool, target_
 func frame(phase: float, cursor: Vector2, flare: float, closing: float, failure: float, light: bool) -> void:
 	var reveal := smoothstep(0.07, 1.67, phase) * (1.0 - closing)
 	for dragon: Guardian in pair:
+		dragon.pursuit = maxf(motion.chase, smoothstep(0.0, 0.59, closing))
+		dragon.azimuth = motion.azimuth + 2.27 * closing
+		dragon.reach = 1.0 - 0.37 * (1.0 - smoothstep(0.12, 1.07, phase)) - 0.36 * closing
 		dragon.animate(phase, cursor, turn, zoom, closing)
 		dragon.skin.set_shader_parameter("reveal", reveal)
 		dragon.skin.set_shader_parameter("flare", flare)
 		dragon.skin.set_shader_parameter("failure", failure)
-	aura.set_shader_parameter("pearl_a", pair[0].source)
-	aura.set_shader_parameter("pearl_b", pair[1].source)
-	aura.set_shader_parameter("phase", phase)
-	aura.set_shader_parameter("daylight", light)
-	aura.set_shader_parameter("reveal", reveal)
-	aura.set_shader_parameter("power", Vector2(pair[0].focus, pair[1].focus))
+		dragon.wake.set_shader_parameter("daylight", light)
+		dragon.wake.set_shader_parameter("flare", flare)
+		dragon.wake.set_shader_parameter("energy", 0.16 + 0.69 * dragon.pursuit + 0.26 * dragon.focus)
+	var over := smoothstep(0.11, 0.91, pair[0].pursuit)
+	foreground.visible = over > 0.0
+	sync_aura(aura, phase, light, reveal, over)
+	if foreground.visible:
+		sync_aura(near_aura, phase, light, reveal, over)
+	pass
+
+
+func sync_aura(layer: ShaderMaterial, phase: float, light: bool, reveal: float, over: float) -> void:
+	layer.set_shader_parameter("pearl_a", pair[0].source)
+	layer.set_shader_parameter("pearl_b", pair[1].source)
+	layer.set_shader_parameter("phase", phase)
+	layer.set_shader_parameter("daylight", light)
+	layer.set_shader_parameter("reveal", reveal)
+	layer.set_shader_parameter("over", over)
+	layer.set_shader_parameter("power", Vector2(pair[0].focus, pair[1].focus))
 	pass

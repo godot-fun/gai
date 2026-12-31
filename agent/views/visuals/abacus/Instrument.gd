@@ -2,10 +2,13 @@ extends TextureRect
 
 ## A transparent 3D stage. The camera also projects the engraved numbers and
 ## travelling sparks, so the two layers remain registered as the view tilts.
+const Pond := preload("res://agent/views/visuals/abacus/Pond.gd")
+const Orrery := preload("res://agent/views/visuals/abacus/Orrery.gd")
 const Carving := preload("res://agent/views/visuals/abacus/Carving.gd")
 const JADE := preload("res://agent/views/visuals/abacus/Jade.gdshader")
 const AFTERIMAGE := preload("res://agent/views/visuals/abacus/Afterimage.gdshader")
 const FRAME := preload("res://agent/views/visuals/abacus/Frame.gdshader")
+const PETALS := preload("res://agent/views/visuals/abacus/Petals.gdshader")
 const STARDUST := preload("res://agent/views/visuals/abacus/Stardust.gdshader")
 const TRAIL_STEPS := 14
 const FINISH := preload("res://agent/views/visuals/abacus/Finish.gdshader")
@@ -17,6 +20,11 @@ const ROWS := 7
 static var brass_frame: ArrayMesh
 static var stone: ArrayMesh
 
+var motion := Orrery.new()
+var pond := Pond.new()
+var spindles: Array[Transform3D] = []
+var last_bend := -1.0
+var moving := false
 var stage := SubViewport.new()
 var camera := Camera3D.new()
 var beads := MultiMesh.new()
@@ -24,6 +32,8 @@ var jade := ShaderMaterial.new()
 var ghosts := MultiMesh.new()
 var mist := ShaderMaterial.new()
 var metal := ShaderMaterial.new()
+var petals := MultiMeshInstance3D.new()
+var enamel := ShaderMaterial.new()
 var finish := ShaderMaterial.new()
 var pivot := Vector2.ZERO
 var orbit_offset := Vector2.ZERO
@@ -46,6 +56,7 @@ var layout_changed := false
 
 func setup(count: int) -> void:
 	name = "Instrument"
+	spindles.resize(count)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	stage.size = Vector2i(2, 2)
@@ -58,6 +69,8 @@ func setup(count: int) -> void:
 	camera.near = 5.0
 	camera.far = 32.0
 	stage.add_child(camera)
+	stage.add_child(pond)
+	pond.setup()
 	texture = stage.get_texture()
 	finish.shader = FINISH
 	material = finish
@@ -70,6 +83,7 @@ func setup(count: int) -> void:
 	frame.mesh = brass_frame
 	frame.material_override = metal
 	stage.add_child(frame)
+	setup_petals(count)
 	jade.shader = JADE
 	layout = Image.create_empty(ROWS, count, false, Image.FORMAT_RGBAF)
 	layout_texture = ImageTexture.create_from_image(layout)
@@ -107,8 +121,28 @@ func setup(count: int) -> void:
 ## leaving time to prepare the static mouldings off the main thread.
 static func prepare_frame() -> void:
 	brass_frame = ArrayMesh.new()
+	brass_frame.custom_aabb = AABB(Vector3(-12, -9, -1), Vector3(24, 18, 2))
 	var arrays: Array = await ExecutorHelper.async_execute_pooled(func() -> Array: return Carving.new().frame_arrays())
 	brass_frame.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	pass
+
+
+func setup_petals(count: int) -> void:
+	var leaf := PlaneMesh.new()
+	leaf.orientation = PlaneMesh.FACE_Z
+	leaf.subdivide_width = 31
+	leaf.subdivide_depth = 27
+	var wreath := MultiMesh.new()
+	wreath.mesh = leaf
+	wreath.transform_format = MultiMesh.TRANSFORM_3D
+	wreath.instance_count = count
+	wreath.custom_aabb = brass_frame.custom_aabb
+	for i in range(count):
+		wreath.set_instance_transform(i, Transform3D.IDENTITY)
+	petals.multimesh = wreath
+	enamel.shader = PETALS
+	petals.material_override = enamel
+	stage.add_child(petals)
 	pass
 
 
@@ -148,6 +182,7 @@ func sync_resolution() -> void:
 
 
 func palette(light: bool, accent: Color) -> void:
+	pond.glaze.set_shader_parameter("daylight", light)
 	jade.set_shader_parameter("tint", accent)
 	mist.set_shader_parameter("tint", accent)
 	mist.set_shader_parameter("daylight", light)
@@ -162,15 +197,36 @@ func pose(center: Vector2, unit: float, phase: float, cursor: Vector2, delta: fl
 	var pitch := 0.305 + 0.038 * sin(phase * 0.43) + aim.y * 0.11 + arrival * 0.65 + ending * 0.32
 	var yaw := 0.135 + 0.084 * sin(phase * 0.33) + aim.x * 0.15 + arrival * 0.81 - ending * 0.27
 	var roll := -0.142 + 0.023 * sin(phase * 0.35) + arrival * 0.16
+	moving = last_bend != motion.fold
+	if moving:
+		last_bend = motion.fold
+		for i in range(spindles.size()):
+			spindles[i] = motion.spindle(4.0 - i)
+		metal.set_shader_parameter("curvature", motion.bend)
+		enamel.set_shader_parameter("curvature", motion.bend)
+	var arc := smoothstep(0.0, 0.49, motion.fold)
+	pitch = lerpf(pitch, 0.147 + 0.11 * aim.y + 0.14 * sin(0.84 * phase) + 0.53 * arrival, arc)
+	yaw = lerpf(yaw, -0.136 + 0.156 * aim.x + 0.14 * cos(phase * 0.76) - 0.36 * arrival, arc)
+	roll = lerpf(roll, motion.rotation, arc)
 	axes = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -pitch) * Basis(Vector3.BACK, roll)
 	camera.transform = Transform3D(axes, axes.z * DISTANCE)
 	scale_unit = unit * (1.0 - 0.35 * arrival - 0.23 * ending)
 	pivot = center + unit * Vector2(-1.05 * yaw, -0.18 + 0.057 * sin(phase * 1.04) + 0.6 * arrival)
-	position = pivot - size * 0.5
+	if motion.bend.x > 0.0:
+		frame_arc(center)
+	# Keep the render target centred on the window. Shift the optical axis
+	# inside it instead of moving the target's edges across the near rail.
+	position = center - size * 0.5
 	orbit_offset = (center - pivot) * Vector2(1.0, -1.0)
-	camera.fov = rad_to_deg(2.0 * atan(0.5 * size.y / (scale_unit * DISTANCE)))
-	assembly = smoothstep(0.18, 0.88, phase) * (1.0 - smoothstep(0.18, 0.87, ending))
+	var film := camera.near / (scale_unit * DISTANCE)
+	camera.set_frustum(size.y * film, orbit_offset * film, camera.near, camera.far)
+	assembly = clampf((phase - 0.28) / 0.62, 0.0, 1.0) * (1.0 - smoothstep(0.18, 0.87, ending))
 	metal.set_shader_parameter("assembly", assembly)
+	petals.visible = motion.fold > 0.065 and assembly > 0.17
+	if petals.visible:
+		enamel.set_shader_parameter("assembly", assembly)
+		enamel.set_shader_parameter("phase", phase)
+		enamel.set_shader_parameter("pulse", pulse)
 	metal.set_shader_parameter("phase", phase)
 	metal.set_shader_parameter("pulse", pulse)
 	metal.set_shader_parameter("wave", fposmod(phase * 2.34, 18.0) - 9.0)
@@ -178,6 +234,50 @@ func pose(center: Vector2, unit: float, phase: float, cursor: Vector2, delta: fl
 	mist.set_shader_parameter("phase", phase)
 	dust.set_shader_parameter("phase", phase)
 	pass
+
+
+## The open fan is wider than the closed disk. Frame its projected
+## silhouette, including the near rim, before choosing the camera lens.
+func frame_arc(center: Vector2) -> void:
+	var low := Vector2(INF, INF)
+	var high := -low
+	var edge := lerpf(4.91, 4.5, smoothstep(0.24, 0.99, motion.fold))
+	for i in range(33):
+		var spindle := motion.spindle(lerpf(-edge, edge, i / 32.0))
+		for end: float in [-3.24, 3.24]:
+			var view := (spindle.origin + spindle.basis.y * end + Vector3.BACK * 0.35) * axes
+			var p := Vector2(view.x, -view.y) * DISTANCE / (DISTANCE - view.z)
+			low = low.min(p)
+			high = high.max(p)
+	var extent := 0.5 * (high - low) + Vector2(0.20, 0.19)
+	var fit := minf(5.60 / extent.x, 4.18 / extent.y)
+	var shift := smoothstep(0.0, 0.042, motion.fold)
+	scale_unit *= lerpf(1.0, minf(1.0, fit), shift)
+	pivot = pivot.lerp(center - 0.5 * (high + low) * scale_unit, shift)
+	pass
+
+
+func seat_pond(phase: float, end_age: float, unit: float, flare: float) -> void:
+	var lift := maxf(1.0 - smoothstep(0.46, 1.06, phase), smoothstep(0.83, 1.43, end_age))
+	var dock := smoothstep(0.43, 0.94, motion.fold)
+	var depth := 4.26 * lift
+	var factor := 1.0 - depth / DISTANCE
+	var radius := lerpf(1.72 * dock, 2.64 * unit / scale_unit, lift) * factor
+	pond.visible = radius > 0.001
+	if not pond.visible:
+		return
+	enamel.set_shader_parameter("flare", flare)
+	var basin := motion.center
+	basin.y = minf(basin.y, 3.26)
+	var front := Vector3(factor * orbit_offset.x / scale_unit, factor * orbit_offset.y / scale_unit, 4.26)
+	var normal := Basis.IDENTITY.slerp(axes, lift)
+	pond.transform = Transform3D(normal.scaled(Vector3.ONE * radius), basin.lerp(axes * front, lift))
+	pond.ripple(phase, flare)
+	pass
+
+
+func on_frame(flat: Vector3) -> Vector2:
+	return project(motion.point(flat))
 
 
 func project(point: Vector3) -> Vector2:
@@ -220,7 +320,7 @@ func flight_point(column: int, row: int, target: Vector3, flight: float, time: f
 
 
 static func flight_at(phase: float, end_age: float, stagger: float) -> float:
-	var entering := 1.0 - smoothstep(0.2 + stagger, 1.18 + stagger, phase)
+	var entering := 1.0 - smoothstep(0.43 + stagger, 1.23 + stagger, phase)
 	var leaving := smoothstep(0.42 + stagger, 1.40 + stagger, end_age)
 	return maxf(entering, leaving)
 
@@ -246,10 +346,11 @@ func place(column: int, row: int, slide: float, flash: float, shake: float, phas
 	var state := Color(slide, flash, float(upper), shake)
 	# A settled instrument moves with the camera alone. Do not dirty the
 	# instance buffer just because the background is still moving.
-	if phase >= 1.4 and end_age == 0.0 and flights[index] == 0.0 and state == previous[index]:
+	if not moving and phase >= 1.4 and end_age == 0.0 and flights[index] == 0.0 and state == previous[index]:
 		return
-	var target := Vector3(4 - column, bead_y(row, slide), 0.0)
-	var pose_on_rod := Transform3D(Basis.IDENTITY, target)
+	var height := bead_y(row, slide)
+	var pose_on_rod := spindles[column].translated_local(Vector3(0, height, 0.0))
+	var target := pose_on_rod.origin
 	var stagger := 0.015 * absf(column - 4.0) + 0.018 * row
 	var flight := flight_at(phase, end_age, stagger)
 	if flights[index] > 0.0 and flight == 0.0:
@@ -263,12 +364,13 @@ func place(column: int, row: int, slide: float, flash: float, shake: float, phas
 		heads[index] = project(center)
 		if end_age < EXIT_DURATION:
 			trace(column, row, target, time, phase, end_age, stagger, flight)
-		var spin := Basis(Vector3.BACK, (0.54 * column + time * 1.8) * flight) * Basis(Vector3.RIGHT, 1.5 * flight)
+		var swivel := motion.bend.x * (4.0 - column)
+		var spin := Basis(Vector3.BACK, lerpf(swivel, 0.54 * column + time * 1.8, flight)) * Basis(Vector3.RIGHT, 1.5 * flight)
 		var radius := (1.0 - 0.74 * smoothstep(0.0, 0.79, flight)) * (1.0 - smoothstep(1.48, EXIT_DURATION, end_age))
 		pose_on_rod = Transform3D(spin.scaled(Vector3.ONE * maxf(0.001, radius)), center)
 		state.g = maxf(flash, flight)
-	# World height, engagement, local light and proximity to the spindle.
-	layout.set_pixel(row, column, Color(target.y, slide, flash, 1.0 - smoothstep(0.0, 0.18, flight)))
+	# Measure contacts along the rod, even while it rotates away from vertical.
+	layout.set_pixel(row, column, Color(height, slide, flash, 1.0 - smoothstep(0.0, 0.18, flight)))
 	layout_changed = true
 	previous[index] = state
 	beads.set_instance_transform(index, pose_on_rod)
@@ -277,8 +379,8 @@ func place(column: int, row: int, slide: float, flash: float, shake: float, phas
 
 
 func place_ghost(slot: int, column: int, row: int, engaged: bool) -> void:
-	var stop := Vector3(4 - column, bead_y(row, float(engaged)), 0.021)
-	ghosts.set_instance_transform(slot, Transform3D(Basis.IDENTITY, stop))
+	var stop := Vector3(0.0, bead_y(row, float(engaged)), 0.021)
+	ghosts.set_instance_transform(slot, spindles[column].translated_local(stop))
 	ghosts.set_instance_custom_data(slot, Color(float(engaged), column * ROWS + row, 0.0, 1.0))
 	pass
 

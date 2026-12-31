@@ -9,6 +9,8 @@ uniform vec2 pearl_b;
 uniform float phase;
 uniform float reveal;
 uniform bool daylight;
+uniform bool foreground;
+uniform float over;
 uniform vec2 power;
 varying float exposure;
 
@@ -86,5 +88,13 @@ void fragment() {
 	float alpha = src.a + (1.0 - src.a) * shadow * fade * (daylight ? 0.027 : 0.052);
 	vec3 rgb = src.rgb + a.rgb + b.rgb;
 	alpha = max(alpha, max(a.a, b.a));
-	COLOR = vec4(rgb / max(0.001, alpha), exposure * alpha);
+	// Composite the near arc over the orrery and send the trailing
+	// body behind it. The two alphas reassemble the original silhouette
+	// exactly wherever there is no brass or enamel in the way.
+	float dist = min(distance(p, pearl_a), distance(p, pearl_b));
+	float crossing = (1.0 - smoothstep(4.38, 6.68, dist)) * over;
+	float total = exposure * alpha;
+	float near_alpha = crossing * total;
+	float far_alpha = (total - near_alpha) / max(0.00001, 1.0 - near_alpha);
+	COLOR = vec4(rgb / max(0.001, alpha), foreground ? near_alpha : far_alpha);
 }

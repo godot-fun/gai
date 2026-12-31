@@ -46,6 +46,11 @@ vec2 turn(vec2 p, float radians) {
 	return vec2(dot(p, axis), dot(p, vec2(-axis.y, axis.x)));
 }
 
+// The centre of an odd-sized viewport lies on a sample. atan(0, 0) is undefined.
+float azimuth(vec2 p) {
+	return abs(p.x) < 0.000001 ? 1.5707963 * sign(p.y) : atan(p.y, p.x);
+}
+
 // Distance to the nearest line, in pixels. A half-pixel feather keeps
 // the weave stable when the viewport dimensions aren't a multiple of the pitch.
 float ruling(float coordinate, float pitch, float width) {
@@ -115,6 +120,9 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 	vec2 texel = 1.0 / screen_size;
 	vec2 p = uv * screen_size;
 	vec2 q = uv - 0.5;
+	// The diagonal fixes the range at the corners without stretching circular
+	// optics into ellipses on portrait or ultrawide displays.
+	vec2 radial = q * screen_size * (1.41421356 / length(screen_size));
 	float k = float(treatment);
 	float s = effect_scale;
 	float g = exposure(source);
@@ -197,7 +205,7 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		if (mode == 8) filtered = mask * 1.32 + (source - luminance(source)) + edge * 0.31;
 		else filtered = paper_color.rgb + ink_color.rgb * (mask * 1.54 + 0.16 * edge);
 	} else if (mode == 10) {
-		float scintillation = random_noise(floor(p / 2.0) + floor(TIME * 11.0)) - 0.5;
+		float scintillation = random_noise(floor(p / 2.0) + floor(signal_time * 11.0)) - 0.5;
 		float amplifier = pow(max(0.0, 1.0 - dot(q, q) * 1.68), 2.0);
 		filtered = ink_mix((0.23 + sqrt(g) * 0.46 + wide * 0.38) * amplifier + 0.21 * scintillation + 0.17 * edge);
 	} else if (mode == 11) {
@@ -212,7 +220,7 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		}
 	} else if (mode == 12 || mode == 13) {
 		float line = floor(p.y / (treatment == 0 ? 6.0 : 21.0));
-		float seed = random_noise(vec2(line, floor(TIME * 5.0)));
+		float seed = random_noise(vec2(line, floor(signal_time * 5.0)));
 		vec2 jump = mode == 13 ? vec2((seed - 0.5) * step(0.53, seed) * s * 8.0, 0.0) : vec2(0.0);
 		vec2 shift = mode == 12 ? vec2(1.0, k * 0.54) * s * 1.8 : vec2(seed * s * 2.0, k * 2.0);
 		vec2 at = uv + jump * texel;
@@ -286,12 +294,12 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		float sheen = pow(max(0.0, slope.x + k * 0.5), 3.0) * (0.39 + wide);
 		filtered = (0.09 + 0.64 * refracted + 0.22 * sheen) * tint_color.rgb + 0.18 * source;
 	} else if (mode == 25 || mode == 60) {
-		float r2 = dot(q, q);
+		float r2 = dot(radial, radial);
 		float bend = (mode == 25 ? 0.23 : -0.093) * s;
 		float curvature = 1.0 + bend * (0.26 - r2);
 		if (mode == 25 && treatment == 1) curvature = 0.56 + 1.85 * r2;
 		vec2 at = 0.5 + q * curvature;
-		vec2 offset = q * texel * (mode == 25 ? 2.0 : s * 2.1);
+		vec2 offset = radial * texel * (mode == 25 ? 2.0 : s * 2.1);
 		vec3 refract_rgb = vec3(plate_at(at + offset, 1.0), plate_at(at, 1.0), plate_at(at - offset, 1.0));
 		filtered = 0.075 + refract_rgb * 0.88 + 0.18 * source;
 		if (mode == 25) {
@@ -299,7 +307,7 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 			filtered += vec3(0.42, 0.56, 0.67) * reflection * (0.34 + 0.52 * k);
 		} else {
 			// Concentric grooves split the reflected light into spectral lobes.
-			float groove = length(q) * (8.0 + k * 9.0) + 0.18 * wide;
+			float groove = length(radial) * (8.0 + k * 9.0) + 0.18 * wide;
 			float caustic = pow(abs(cos(groove * 3.14159)), 11.0);
 			vec3 spectrum = 0.54 + 0.46 * cos(4.0 * q.x + groove * 1.62 + vec3(0.0, 2.09, 4.18));
 			filtered += spectrum * (0.08 + 0.22 * caustic) + 0.13 * abs(q.x - q.y);
@@ -310,7 +318,7 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		if (mode == 28) {
 			vec2 metric = q * screen_size / min(screen_size.x, screen_size.y);
 			float wedge = 6.283185 / s;
-			float angle = abs(mod(atan(metric.y, metric.x) + 0.5 * wedge, wedge) - 0.5 * wedge);
+			float angle = abs(mod(azimuth(metric) + 0.5 * wedge, wedge) - 0.5 * wedge);
 			at = vec2(cos(angle), sin(angle)) * length(metric) + vec2(0.07, 0.15);
 		}
 		if (mode == 40) {
@@ -334,7 +342,7 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		filtered = vec3(0.78, 0.94, 1.0) * (tile - 0.23 * (local.x + local.y) * cut) * (1.0 - 0.75 * face);
 	} else if (mode == 30 || mode == 38) {
 		float line = floor(p.y / s);
-		float jitter = random_noise(vec2(line, floor(TIME * 10.0)));
+		float jitter = random_noise(vec2(line, floor(signal_time * 10.0)));
 		float tear = step(0.79 - k * 0.17, jitter);
 		vec2 at = uv + texel * vec2((jitter - 0.5) * s * 3.1 * tear, 0.0);
 		float scan = 0.76 + 0.24 * cos(p.y * (1.2 + k * 0.51));
@@ -419,7 +427,7 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 	} else if (mode == 41 || mode == 42 || mode == 63) {
 		vec2 grid = mode == 41 ? vec2(s, 83.0 + k * 107.0) : vec2(s * 2.6, s);
 		vec2 cell = floor(p / grid);
-		float seed = random_noise(cell + floor(TIME * (mode == 41 ? 0.45 : 2.7)));
+		float seed = random_noise(cell + floor(signal_time * (mode == 41 ? 0.45 : 2.7)));
 		float gate = step(0.31, seed);
 		vec2 offset = (vec2(seed, random_noise(cell + 71.0)) - 0.5) * grid;
 		vec2 at = uv + gate * offset * texel * 2.8;
@@ -479,8 +487,8 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		filtered += 0.54 * abs(left - right);
 		if (treatment == 1) filtered *= 0.27 + 0.73 * step(0.5, fract(p.y / 12.0));
 	} else if (mode == 50) {
-		float radius = max(length(q), 0.018);
-		float angle = atan(q.y, q.x) / 6.283185 + 0.5;
+		float radius = max(length(radial), 0.018);
+		float angle = azimuth(radial) / 6.283185 + 0.5;
 		vec2 at = vec2(angle, fract(s * 0.08 / radius - TIME * 0.1));
 		filtered = vec3(0.6, 0.81, 1.0) * (0.1 + 0.82 * plate_at(at, 1.35));
 	} else if (mode == 51 || mode == 52) {
@@ -634,10 +642,10 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		filtered = ink_mix(0.068 + 0.29 * g + response);
 	} else if (mode == 73 || mode == 74) {
 		float band = floor(p.y / s);
-		float seed = random_noise(vec2(band, floor(TIME * 7.0)));
+		float seed = random_noise(vec2(band, floor(signal_time * 7.0)));
 		float shift = mode == 73 ? s * step(0.63, seed) * (seed - 0.5) * 7.0 : s * 0.84;
 		float bleed = plate_at(uv - texel * vec2(shift, k * 2.0), 1.42);
-		float scan = 0.67 + 0.33 * cos(p.y * (1.83 - k * 0.93) + (mode == 73 ? TIME * 3.0 : 0.0));
+		float scan = 0.67 + 0.33 * cos(p.y * (1.83 - k * 0.93) + (mode == 73 ? signal_time * 3.0 : 0.0));
 		if (mode == 74 && treatment == 0) {
 			scan *= 0.32 + 0.82 * ruling(p.y, 8.0, 1.66);
 			bleed += 0.37 * value_noise(vec2(p.x * 0.009, band * 0.22));
@@ -649,7 +657,7 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		}
 		filtered = ink_mix((0.15 + 0.48 * soft + 0.64 * bleed) * scan + (mode == 73 ? seed * 0.15 : 0.0));
 	} else if (mode == 75) {
-		float sensor = random_noise(floor(p / (1.0 + k * 2.5)) + floor(TIME * 8.0));
+		float sensor = random_noise(floor(p / (1.0 + k * 2.5)) + floor(signal_time * 8.0));
 		filtered = ink_mix(0.08 + sqrt(soft) * 0.66 + sensor * (0.18 + k * 0.19));
 	} else if (mode == 76 || mode == 77) {
 		float pitch = mode == 76 ? s * 1.73 : s * 3.4;
@@ -745,15 +753,15 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		float melt = plate_at(uv + texel * vec2(0.0, distortion), 1.83);
 		filtered = (0.08 + 0.21 * phase + 0.63 * melt) * tint_color.rgb + 0.083 * ruling(p.x, s, 0.51);
 	} else if (mode == 84) {
-		float radius = length(q);
-		float angle = atan(q.y, q.x) / 6.2831853 + 0.5;
+		float radius = length(radial);
+		float angle = azimuth(radial) / 6.2831853 + 0.5;
 		vec2 at = vec2(fract(angle + TIME * 0.015), pow(radius * 1.4142, 0.44 + s * 0.068));
 		filtered = vec3(0.17, 0.083, 0.048) + plate_at(at, 1.5) * vec3(0.94, 0.75, 0.49);
 	} else if (mode == 85) {
 		float echoes = 0.0;
 		for (int i = 0; i < 5; i++) {
 			float f = float(i);
-			vec2 at = turn(q, k * f * 0.13) * (1.0 + f * s * 0.048) + 0.5;
+			vec2 at = turn(q * screen_size, k * f * 0.13) * texel * (1.0 + f * s * 0.048) + 0.5;
 			echoes += plate_at(1.0 - abs(mod(at, 2.0) - 1.0), 1.32) * (0.3 - f * 0.046);
 		}
 		filtered = 0.08 + tint_color.rgb * echoes;

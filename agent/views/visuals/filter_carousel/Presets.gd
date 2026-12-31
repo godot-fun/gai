@@ -12,7 +12,8 @@ extends RefCounted
 ##
 ## Modes are grouped broadly by number: 1-18 foundational print/display effects, 19-30 optical
 ## and glitch effects, 31-42 painterly/distortion effects, 43-52 display and scanning effects,
-## 53-63 physical-media effects, 64-75 signal processing, 76-87 abstract transformations, and 88-93 full-screen color and print treatments.
+## 53-63 physical-media effects, 64-75 signal processing, 76-87 abstract transformations,
+## 88-93 colour and print treatments, 94-99 photographic, optical and woven surfaces.
 const PRESETS: Array[Dictionary] = [
 	{"name": "Mono Film", "mode": 1, "contrast": 1.18, "levels": 8.0, "grain": 0.08},
 	{"name": "Noir", "mode": 1, "treatment": 1, "contrast": 1.75, "levels": 4.0, "grain": 0.13, "vignette": 0.32},
@@ -219,4 +220,16 @@ const PRESETS: Array[Dictionary] = [
 	{"name": "Rose Foil", "mode": 93, "treatment": 1, "ink": Color("311128"), "paper": Color("ffe8ee"), "tint": Color("ffa1bc"), "grain": 0.012},
 	{"name": "Peacock Foil", "mode": 93, "treatment": 2, "ink": Color("042c32"), "paper": Color("dcfff4"), "tint": Color("21ccbb"), "grain": 0.012},
 	{"name": "Silver Foil", "mode": 93, "treatment": 3, "ink": Color("1b2237"), "paper": Color("e5e8f7"), "tint": Color("b2bbee"), "grain": 0.012},
+	{"name": "Silver Collodion", "mode": 94, "ink": Color("12151c"), "paper": Color("f3eada"), "tint": Color("b4c9d4"), "grain": 0.055, "vignette": 0.11},
+	{"name": "Autochrome", "mode": 94, "treatment": 1, "ink": Color("14111c"), "paper": Color("fff1db"), "tint": Color("ffd293"), "grain": 0.032, "vignette": 0.13},
+	{"name": "Jade Guilloche", "mode": 95, "ink": Color("041e23"), "paper": Color("e7f7ed"), "tint": Color("62ebbd"), "scale": 8.0},
+	{"name": "Gilt Intaglio", "mode": 95, "treatment": 1, "ink": Color("1a1424"), "paper": Color("fff2de"), "tint": Color("ffbb68"), "scale": 11.0},
+	{"name": "Vector Scope", "mode": 96, "ink": Color("04151b"), "paper": Color("e7f9f8"), "tint": Color("52ffc4"), "scale": 12.0},
+	{"name": "Column Spectrum", "mode": 96, "treatment": 1, "ink": Color("0d0b22"), "paper": Color("f2efff"), "tint": Color("a591ff"), "scale": 17.0},
+	{"name": "Lagoon Caustics", "mode": 97, "ink": Color("031933"), "paper": Color("dffbff"), "tint": Color("31dceb"), "scale": 21.0, "vignette": 0.14},
+	{"name": "Amber Cascade", "mode": 97, "treatment": 1, "ink": Color("230e20"), "paper": Color("fff2e6"), "tint": Color("ff9144"), "scale": 32.0, "vignette": 0.14},
+	{"name": "Schlieren", "mode": 98, "ink": Color("081728"), "paper": Color("eaf7fc"), "tint": Color("81dffe"), "scale": 8.0},
+	{"name": "Crossed Polarizers", "mode": 98, "treatment": 1, "ink": Color("131124"), "paper": Color("f9effa"), "tint": Color("f295bc"), "scale": 17.0},
+	{"name": "Silk Brocade", "mode": 99, "ink": Color("240c17"), "paper": Color("ffefd8"), "tint": Color("ffbf60"), "scale": 6.0},
+	{"name": "Herringbone Twill", "mode": 99, "treatment": 1, "ink": Color("0c1332"), "paper": Color("eff3fe"), "tint": Color("96ccff"), "scale": 8.0},
 ]
