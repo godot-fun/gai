@@ -3,6 +3,8 @@ render_mode unshaded, cull_disabled;
 
 #include "res://agent/views/visuals/abacus/Metal.gdshaderinc"
 
+#include "res://agent/views/visuals/abacus/Water.gdshaderinc"
+
 uniform float phase;
 uniform float flare;
 varying flat float part;
@@ -31,11 +33,19 @@ void vertex() {
 	vec3 center = swim(station, phase, jade);
 	vec3 axis = normalize(swim(station + 0.001, phase, jade) - swim(station - 0.001, phase, jade));
 	vec3 lateral = normalize(mix(vec3(-axis.y, axis.x, 0.0), vec3(normalize(center.xy), 0.0), 0.72));
+	lateral = normalize(lateral - axis * dot(lateral, axis) * 0.74);
 	float undulation = 6.17 * phase - 7.69 * station;
 	float wave = 0.071 * sin(undulation + jade) + 0.33 * COLOR.g * sin(undulation * 1.26);
 	lateral = lateral * cos(wave) + cross(axis, lateral) * sin(wave);
 	mat3 basis = mat3(axis, lateral, cross(axis, lateral));
 	local = center + basis * vec3(0.0, 0.873 * VERTEX.y + COLOR.g * 0.019 * sin(undulation * 1.17), 0.83 * VERTEX.z);
+	// The long pectorals curl inwards as they brush the rim.
+	float radius = length(local.xy);
+	if (radius > 0.694) {
+		float reach = radius - 0.694;
+		local.xy *= (0.694 + reach / (1.0 + 12.0 * reach)) / radius;
+		local.z -= 0.57 * reach;
+	}
 	VERTEX = local;
 	NORMAL = basis * NORMAL;
 }
@@ -52,37 +62,51 @@ void fragment() {
 	float second = sparkle(r, vec3(0.72, -0.68, 0.39), 9.0);
 	vec3 color = gilt;
 	if (part == 0.0) {
-		vec2 p = UV * vec2(17.0, 27.0);
+		vec2 p = UV * vec2(19.0, 30.0);
 		p.x += 0.5 * mod(floor(p.y), 2.0);
 		vec2 cell = fract(p) - 0.5;
-		float curl = fract(p.x + 0.84 * cell.y * cell.y);
-		float lip = 1.0 - smoothstep(0.042, 0.116, abs(curl - 0.854));
-		float relief = 0.46 + 0.47 * smoothstep(0.07, 0.84, curl) - 0.76 * cell.y * cell.y;
-		float coat = smoothstep(0.23, 0.33, UV.x);
-		float grain = stone_noise(vec2(resting.xy * 19.7) + vec2(9.1, 5.2) * jade);
-		float freckle = stone_noise(resting.xy * 78.0);
-		float patch = smoothstep(0.51, 0.673, grain + 0.09 * freckle);
-		float spots = smoothstep(0.52, 0.70, stone_noise(9.3 * resting.xy + 0.21 * grain + jade) + 0.091 * freckle);
-		patch *= smoothstep(0.24, 0.42, UV.x) * (1.0 - smoothstep(0.72, 0.93, UV.x));
-		float plates = mix(0.95, relief, coat);
-		vec3 enamel = mix(dark, gilt, 0.25 + 0.77 * sun);
-		color = mix(enamel, dark, 0.47 * spots);
-		color = mix(color, pearl, 0.78 * patch);
-		color *= 0.44 + 0.63 * plates + (freckle - 0.5) * 0.086;
-		color += pearl * coat * (lip * (0.43 + 0.24 * sun) + 0.13 * plates);
-		float cheek = abs(UV.x + 0.18 * abs(resting.y) - 0.284);
+		float curl = fract(p.x + 0.83 * cell.y * cell.y);
+		float lip = 1.0 - smoothstep(0.031, 0.119, abs(curl - 0.856));
+		float relief = 0.32 + 0.57 * smoothstep(0.07, 0.84, curl) - 0.55 * cell.y * cell.y;
+		float coat = smoothstep(0.244, 0.315, UV.x);
+		vec2 skin = resting.xy + jade * vec2(3.655, 9.455);
+		float grain = stone_noise(27.5 * skin);
+		float freckle = stone_noise(131.0 * skin);
+		float fleck = stone_noise(64.0 * skin + 0.11 * grain);
+		float cloud = stone_noise(9.9 * skin + 0.19 * grain);
+		float sumi = smoothstep(0.57, 0.708, cloud + 0.13 * fleck);
+		float patch = smoothstep(0.64, 0.734, stone_noise(12.9 * skin) + grain * 0.14 + 0.086 * freckle);
+		vec2 cap = (resting.xy - vec2(0.106, 0.003)) / vec2(0.063, 0.094);
+		float crown = 1.0 - smoothstep(0.86, 1.03, length(cap) + 0.26 * grain - 0.17 * fleck);
+		float spots = mix(1.0 - crown, patch, coat);
+		float plates = mix(0.91, relief, coat);
+		vec3 enamel = mix(dark, gilt, 0.12 + 0.74 * sun);
+		vec3 pigment = mix(vec3(0.93, 0.114, 0.034), vec3(0.004, 0.252, 0.308), jade);
+		color = mix(enamel, pigment, 0.66 * sumi * coat + 0.53 * crown);
+		color = mix(color, pearl, (0.63 + 0.34 * grain) * spots);
+		color *= (0.35 + 0.83 * plates + (freckle - 0.5) * 0.115) * (0.72 + 0.31 * sun);
+		float edge = smoothstep(0.75, 0.92, curl) * coat;
+		vec3 nacre = mix(gilt, pearl, 0.34 + 0.44 * fleck);
+		color += nacre * coat * (lip * (0.39 + 0.47 * sun) + 0.14 * plates);
+		color += (0.073 + 0.26 * glint) * gilt * edge;
+		float cheek = abs(UV.x + 0.17 * abs(resting.y) - 0.284);
 		color *= 1.0 - 0.38 * exp(-cheek * 178.0);
-		color += pearl * (0.28 * exp(-abs(cheek - 0.012) * 263.0) + rim * 0.41 + glint * 0.72 + 0.26 * second);
+		color += pearl * (0.26 * exp(-abs(cheek - 0.012) * 263.0) + rim * 0.38 + glint * 0.53 + 0.21 * second);
+		color += 0.74 * vec3(1.0, 0.81, 0.388) * smoothstep(0.868, 0.949, freckle);
 	} else if (part == 1.0) {
-		float rib = 0.5 + 0.5 * cos(99.0 * UV.y + 1.47 * sin(5.0 * UV.x));
-		float fringe = smoothstep(0.61, 0.97, UV.x);
-		color = mix(dark, gilt, 0.16 + 0.44 * rib + 0.26 * sun);
-		color = mix(color, pearl, 0.57 * fringe + 0.31 * pow(rib, 6.0));
-		color += 0.23 * glint + rim * gilt * 0.32;
+		float f = 86.2 * UV.y + 1.47 * sin(5.0 * UV.x);
+		float rib = 0.5 + 0.5 * cos(f);
+		float split = 0.5 + 0.5 * sin(f * 1.97 + UV.x * 4.71);
+		float fringe = smoothstep(0.54, 0.97, UV.x + 0.074 * sin(f * 0.44));
+		float streak = 0.5 + 0.5 * cos(15.7 * UV.y + 2.11 * UV.x);
+		color = mix(dark, gilt, 0.1 + 0.39 * rib + 0.22 * sun + 0.26 * streak);
+		color = mix(color, pearl, 0.52 * fringe + 0.33 * pow(rib, 6.0) + 0.14 * split);
+		color += 0.21 * glint + rim * gilt * 0.32;
+		color = mix(color, vec3(1.0, 0.83, 0.44), 0.73 * smoothstep(0.955, 1.0, UV.x) * rib);
 	} else if (part == 2.0) {
 		color = dark * 0.25;
 	} else if (part == 3.0) {
-		color = vec3(1.0, 0.85, 0.376) * (0.64 + sun * 0.52);
+		color = vec3(1.0, 0.81, 0.314) * (0.34 + sun * 0.72 + 0.54 * rim + 0.082 * sin(94.0 * UV.y));
 	} else if (part == 4.0) {
 		color = vec3(0.01, 0.007, 0.01) + glint * 0.43;
 	} else if (part == 5.0) {
@@ -92,8 +116,8 @@ void fragment() {
 	} else {
 		color = mix(dark, gilt, sun);
 	}
-	float net = sin(14.0 * local.x + 3.17 * sin(7.1 * local.y + phase)) + sin(9.0 * local.y - 1.74 * phase);
-	color += pearl * exp(-abs(net) * 17.0) * 0.176;
+	float net = caustics(local.xy + 0.047 * local.z, phase);
+	color += pearl * net * 0.33;
 	color += gilt * (flare + 0.08) * 0.104;
 	ALBEDO = color;
 }

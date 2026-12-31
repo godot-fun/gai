@@ -87,7 +87,7 @@ static func curvature(amount: float) -> Vector4:
 	var angle := amount * ANGLE
 	var radius := 1.0 / angle + BASE
 	var edge := cos(PI * amount)
-	var rise := 0.5 * (radius * (1.0 - edge) + 3.14 * (sqrt(edge * edge + 0.01) - sqrt(1.01)))
+	var rise := 0.5 * (radius * (1.0 - edge) + 3.14 * (sqrt(edge * edge + 0.28) - sqrt(1.28)))
 	return Vector4(angle, radius, rise, amount)
 
 

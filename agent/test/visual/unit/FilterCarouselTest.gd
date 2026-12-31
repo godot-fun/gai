@@ -85,6 +85,7 @@ static func deck_covers_catalog_and_rotates_opening_styles_test() -> void:
 		var order := effect.preset_order.duplicate()
 		var seen: Dictionary[int, bool] = {}
 		var families := FilterCarousel.FAMILIES.duplicate()
+		var has_showcase := false
 		for slot in range(mode_count):
 			var mode := int(FilterCarousel.PRESETS[order[slot]]["mode"])
 			assert(not seen.has(mode))
@@ -92,9 +93,12 @@ static func deck_covers_catalog_and_rotates_opening_styles_test() -> void:
 			if slot < FilterCarousel.FAMILIES.size():
 				for family: Array in families:
 					if family.has(mode):
+						has_showcase = has_showcase or mode == family.back()
 						families.erase(family)
 						break
-		assert(families.is_empty())
+		assert(families.is_empty() and has_showcase)
+		for slot in range(order.size()):
+			assert(FilterCarousel.PRESETS[order[slot]]["mode"] != FilterCarousel.PRESETS[order[slot - 1]]["mode"])
 		order.sort()
 		assert(order.size() == FilterCarousel.PRESETS.size())
 		for i in range(order.size()):
@@ -279,6 +283,19 @@ func inverted_panel_keeps_ink_and_receives_texture_test() -> void:
 				var diff := frame.get_pixel(x, 63) - panel.color
 				change += Vector3(diff.r, diff.g, diff.b).length()
 			assert(change > 0.28, effect.current_preset_name)
+	# A bright negative can wash out gray type even if the stem itself is
+	# untouched. Compare the space beside the stem with equally exposed paper.
+	panel.color = Colors.DARK_BACKGROUND
+	glyph.color = Color("999999")
+	effect.set_shared("paper", panel.color)
+	effect.set_shared("pattern_scale", 1.0)
+	effect.apply_preset(effect.find_first_mode(5))
+	await RenderingServer.frame_post_draw
+	var negative := view.get_texture().get_image()
+	var adjacent := negative.get_pixel(42, 40).get_luminance()
+	var exposed := negative.get_pixel(149, 40).get_luminance()
+	assert(exposed - adjacent > 0.09)
+	assert(absf(negative.get_pixel(45, 40).r - glyph.color.r) < 0.012)
 	view.free()
 	pass
 
@@ -358,7 +375,7 @@ func full_frame_prints_follow_the_ui_test() -> void:
 		for paper: Color in [Colors.DARK_BACKGROUND, Colors.LIGHT_BACKGROUND]:
 			effect.filter_material.set_shader_parameter("paper", paper)
 			var opposite := Color.BLACK if paper.r > 0.5 else Color.WHITE
-			for mode in range(88, 94):
+			for mode in range(88, 100):
 				background.color = paper
 				effect.apply_preset(effect.find_first_mode(mode))
 				effect.filter_material.set_shader_parameter("grain_strength", 0.0)
@@ -374,6 +391,74 @@ func full_frame_prints_follow_the_ui_test() -> void:
 				var delta := view.get_texture().get_image().get_pixelv(center) - frame.get_pixelv(center)
 				assert(Vector3(delta.r, delta.g, delta.b).length() > 0.04)
 	view.free()
+	pass
+
+
+## The same logical area at double density should carry the same number of
+## lines, threads and optical folds. Allow for subpixel coverage at the edges.
+func texture_spacing_follows_ui_scale_test() -> void:
+	if OSUtils.is_headless():
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var view := SubViewport.new()
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	tree.root.add_child.call_deferred(view)
+	await view.ready
+	var paper := ColorRect.new()
+	paper.color = Colors.DARK_BACKGROUND
+	paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	view.add_child(paper)
+	var effect := FilterCarousel.new()
+	view.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	effect.set_process(false)
+	effect.set_shared("paper", paper.color)
+	var size := Vector2i(192, 112)
+	for mode: int in [14, 43, 95, 96, 97, 98, 99]:
+		effect.apply_preset(effect.find_first_mode(mode))
+		effect.set_shared("grain_strength", 0.0)
+		view.size = size
+		effect.set_shared("pattern_scale", 1.0)
+		await RenderingServer.frame_post_draw
+		var normal := view.get_texture().get_image()
+		view.size = size * 2
+		effect.set_shared("pattern_scale", 2.0)
+		await RenderingServer.frame_post_draw
+		var dense := view.get_texture().get_image()
+		dense.resize(size.x, size.y, Image.INTERPOLATE_BILINEAR)
+		var difference := 0.0
+		for y in range(0, size.y, 4):
+			for x in range(0, size.x, 4):
+				var delta := dense.get_pixel(x, y) - normal.get_pixel(x, y)
+				difference += maxf(absf(delta.r), maxf(absf(delta.g), absf(delta.b)))
+		assert(difference * 16.0 / (size.x * size.y) < 0.055, effect.current_preset_name)
+	view.free()
+	pass
+
+
+func takeover_during_fade_preserves_opacity_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var effect := FilterCarousel.new()
+	tree.root.add_child.call_deferred(effect)
+	await effect.ready
+	await tree.process_frame
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	await effect.on_agent_end(1, "")
+	effect.set_visual_visible(false, true)
+	var fade := effect.fade_tween
+	fade.pause()
+	fade.custom_step(effect.fade_out_seconds() * 0.5)
+	assert(is_equal_approx(effect.modulate.a, 0.5))
+	effect.on_agent_start(2)
+	effect.set_visual_visible(true, false)
+	assert(not fade.is_valid() and is_equal_approx(effect.modulate.a, 0.5))
+	effect.fade_tween.pause()
+	effect.fade_tween.custom_step(effect.fade_in_seconds())
+	assert(effect.visible and is_equal_approx(effect.modulate.a, 1.0))
+	effect.free()
 	pass
 
 

@@ -8,6 +8,8 @@ uniform bool jade;
 uniform float phase;
 uniform float energy;
 uniform float zoom;
+uniform vec2 boundary;
+varying vec2 location;
 uniform float flare;
 uniform bool daylight;
 
@@ -27,6 +29,7 @@ void vertex() {
 	p.xy -= axis * extension * zoom;
 	p.xy += normal * zoom * (0.19 * sin(f) * w + t * (1.19 + 0.36 * w) + 0.096 * extension * extension * sin(f));
 	p.z += -0.67 + 0.76 * cos(f * 0.65) * w + t * 0.24;
+	location = p.xy;
 	VERTEX = p;
 }
 
@@ -36,9 +39,10 @@ void fragment() {
 	float hand = jade ? -1.0 : 1.0;
 	float wind = x * 12.06 - phase * 1.51 + hand;
 	float y = v + 0.21 * sin(wind * 1.24) + 0.08 * cos(wind * 1.59);
-	float fan = sin(x * PI);
+	vec2 margin = boundary - abs(location);
 	float edge = smoothstep(0.0, 0.079, x) * (1.0 - smoothstep(0.77, 1.0, x));
 	edge *= 1.0 - smoothstep(0.65, 1.0, abs(v));
+	edge *= smoothstep(0.12, 0.76, min(margin.x, margin.y));
 	float band = exp(-5.37 * y * y);
 	float core = x * 71.0 - 5.14 * phase;
 	float roll = sin(wind * 0.77 + 0.41 * sin(wind * 1.75));

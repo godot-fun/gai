@@ -21,7 +21,7 @@ func arrays() -> Array:
 		caudal(side)
 		eye(side)
 		barbel(side)
-		oval(Vector3(0.027, 0.048 * side, -0.009), Vector3(0.024, 0.072, 0.026), Part.LIP)
+		oval(Vector3(0.014, 0.032 * side, -0.004), Vector3(0.021, 0.047, 0.026), Part.LIP)
 	dorsal()
 	var data := []
 	data.resize(Mesh.ARRAY_MAX)
@@ -56,7 +56,8 @@ func stitch(first: int, count: int) -> void:
 
 static func girth(t: float) -> float:
 	var nose := sqrt(maxf(0.0, 1.0 - pow(1.0 - minf(1.0, t * 4.2), 2.0)))
-	return nose * (0.04 + 0.191 * (1.0 - smoothstep(0.25, 0.935, t))) + 0.001
+	var jaw := 0.69 + 0.31 * smoothstep(0.0, 0.33, t)
+	return jaw * nose * (0.035 + 0.173 * (1.0 - smoothstep(0.25, 0.935, t))) + 0.001
 
 
 func body() -> void:
@@ -93,11 +94,11 @@ func oval(center: Vector3, radii: Vector3, part: Part) -> void:
 
 
 func eye(side: float) -> void:
-	var socket := Vector3(0.086, side * 0.16, 0.079)
-	oval(socket, Vector3(0.030, 0.043, 0.034), Part.SOCKET)
-	oval(socket + Vector3(-0.002, side * 0.008, 0.013), Vector3(0.023, 0.034, 0.031), Part.IRIS)
-	oval(socket + Vector3(-0.005, side * 0.011, 0.021), Vector3(0.016, 0.025, 0.024), Part.PUPIL)
-	oval(socket + Vector3(-0.009, side * 0.019, 0.042), Vector3(0.004, 0.007, 0.006), Part.REFLEX)
+	var socket := Vector3(0.087, side * 0.112, 0.062)
+	oval(socket, Vector3(0.025, 0.036, 0.031), Part.SOCKET)
+	oval(socket + Vector3(-0.002, side * 0.008, 0.013), Vector3(0.018, 0.026, 0.024), Part.IRIS)
+	oval(socket + Vector3(-0.005, side * 0.011, 0.021), Vector3(0.013, 0.019, 0.018), Part.PUPIL)
+	oval(socket + Vector3(-0.009, side * 0.018, 0.036), Vector3(0.004, 0.006, 0.006), Part.REFLEX)
 	pass
 
 
@@ -105,7 +106,7 @@ func barbel(side: float) -> void:
 	for i in range(26):
 		var t := float(i) / 25.0
 		var x := 0.03 - 0.049 * sin(PI * t) + 0.124 * t * t
-		var y := 0.079 + 0.197 * t + 0.017 * sin(4.3 * t)
+		var y := 0.047 + 0.209 * t + 0.017 * sin(4.3 * t)
 		for edge: float in [-1.0, 1.0]:
 			vertex(Vector3(x + edge * 0.006 * (1.0 - 0.91 * t), y * side, 0.018 + t * 0.04),
 					Vector3.BACK, Vector2(t, edge), Part.BARBEL, 0.35 * t * t)
@@ -122,10 +123,10 @@ func fin(side: float, x: float, root: float, span: float, reach: float, depth: f
 		var first := vertices.size()
 		for j in range(RAYS + 1):
 			var v := float(j) / RAYS
-			var rim := 0.009 * sin(v * 18.0) * t * t
+			var rim := (0.033 * sin(v * 18.0) + 0.016 * sin(v * 43.0)) * t * t
 			var length := t * (1.0 - 0.53 * v + 0.16 * sin(PI * v))
-			var along := x + span * (length + v * (0.28 + 0.42 * t))
-			var width := root + reach * (1.33 * sin(length * 2.03) - 0.86 * t * v + rim)
+			var along := x + span * (1.16 * length + v * (0.28 + 0.48 * t) + rim)
+			var width := root + reach * (1.18 * sin(length * 2.03) - 0.83 * t * v + rim)
 			width *= 0.48 + 0.52 * smoothstep(0.0, 0.42, t)
 			var lift := depth + 0.048 * sin(PI * t) + 0.014 * t * cos(PI * v * 8.0)
 			vertex(Vector3(along, side * width, lift), Vector3(-0.3 * cos(PI * t), side * 0.39 * sin(PI * v * 8.0), 1),
@@ -143,7 +144,7 @@ func caudal(side: float) -> void:
 		var first := vertices.size()
 		for j in range(RAYS + 1):
 			var v := float(j) / RAYS
-			var tip := 0.205 + 0.164 * smoothstep(0.0, 1.0, v) + 0.006 * sin(v * 18.0)
+			var tip := 0.182 + 0.184 * smoothstep(0.0, 1.0, v) + 0.012 * sin(v * 17.0) + 0.006 * sin(v * 36.0)
 			var x := 0.612 + t * tip
 			var y := v * (0.026 + 0.162 * sin(2.87 * t) + 0.033 * t)
 			var lift := t * (0.043 * sin(v * 6.3) + 0.019 * sin(v * 27.2))
@@ -162,7 +163,7 @@ func dorsal() -> void:
 		for j in range(6):
 			var v := float(j) / 5.0
 			var x := 0.217 + 0.362 * t + 0.087 * v
-			var ridge := sin(PI * t) * (0.052 + 0.004 * cos(t * 25.0))
+			var ridge := sin(PI * t) * (0.075 + 0.011 * cos(t * 25.0))
 			var z := 0.77 * girth(x / 0.683) + 0.083 * v - 0.032
 			vertex(Vector3(x, v * ridge, z), Vector3(0, v - 0.7, 0.54), Vector2(v, t), Part.FIN, 0.28 * v)
 		if i > 0:

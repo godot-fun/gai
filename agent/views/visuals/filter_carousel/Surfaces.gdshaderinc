@@ -11,10 +11,11 @@ vec3 develop(float density, vec3 dye) {
 // The footprint follows the slope of a bent thread or cut. Keep line weight
 // stable through steep folds and blend subpixel periods into their mean.
 float engraved_line(float coordinate, float pitch, float width) {
-	float span = max(length(vec2(dFdx(coordinate), dFdy(coordinate))), 0.8);
+	float span = max(length(vec2(dFdx(coordinate), dFdy(coordinate))) * pattern_scale, 0.8);
 	float d = abs(fract(coordinate / pitch + 0.5) - 0.5) * pitch / span;
-	float line = 1.0 - smoothstep(width - 0.5, width + 0.5, d);
-	return mix(line, min(1.0, 2.0 * width * span / pitch), smoothstep(0.32, 0.67, span / pitch));
+	float feather = 0.5 / pattern_scale;
+	float line = 1.0 - smoothstep(width - feather, width + feather, d);
+	return mix(line, min(1.0, 2.0 * width * span / pitch), smoothstep(0.32, 0.67, span / (pitch * pattern_scale)));
 }
 
 vec3 photographic_plate(vec2 uv, vec2 size) {
@@ -44,7 +45,7 @@ vec3 photographic_plate(vec2 uv, vec2 size) {
 	float seed = random_noise(cell);
 	vec3 dye = seed < 0.32 ? vec3(0.9, 0.29, 0.13) : (seed < 0.74 ? vec3(0.32, 0.88, 0.51) : vec3(0.36, 0.43, 1.0));
 	vec2 at = (cell + 0.5 - vec2(mod(cell.y, 2.0) * 0.5, 0.0)) * 5.4 / size;
-	vec3 sample_color = textureLod(ui, at, 1.5).rgb;
+	vec3 sample_color = textureLod(ui, at, 1.5 + log2(pattern_scale)).rgb;
 	float transmission = dot(dye, abs(sample_color - paper.rgb));
 	float aperture = 1.0 - smoothstep(0.3, 0.53, length(local));
 	float develop_grain = aperture * (0.18 + 0.65 * transmission + 0.16 * random_noise(cell + 18.0));
@@ -93,7 +94,7 @@ vec3 trace_monitor(vec2 uv, vec2 size) {
 	float core = 0.0;
 	float halo = 0.0;
 	float sweep = signal_time * 1.52;
-	for (int i = -1; i <= 2; i++) {
+	for (int i = -1; i <= 3; i++) {
 		float beam = row + float(i);
 		float centre = (beam + 0.5) * pitch;
 		vec2 scan = vec2(p.x, centre);
@@ -145,14 +146,14 @@ vec3 refractive_sheet(vec2 uv, vec2 size) {
 	}
 	vec3 eta = vec3(1.48, 1.56, 1.63) + 0.26 * broad;
 	vec3 area = 1.0 + eta * (h.x + h.y) + eta * eta * (h.x * h.y - h.z * h.z);
-	vec3 beam = 0.105 + 0.31 * min(fwidth(area), vec3(1.0));
-	vec3 caustic = beam / (beam + abs(area));
+	vec3 beam = 0.116 + 0.44 * min(fwidth(area), vec3(1.0));
+	vec3 caustic = beam * inversesqrt(beam * beam + area * area);
 	vec2 ray = slope * effect_scale * 0.79 / size;
 	float refraction = plate_at(uv + ray, 2.21);
 	float sheen = pow(clamp(slope.x * 0.29 + slope.y * 0.23 + 0.37, 0.0, 1.0), 4.0);
 	float side = luminance(paper.rgb) > 0.5 ? -1.0 : 1.0;
-	vec3 color = develop(0.041 + 0.22 * broad + 0.37 * refraction + 0.49 * caustic.g + 0.17 * sheen, tint_color.rgb);
-	return color + side * (0.13 * caustic + 0.22 * caustic * caustic);
+	vec3 color = develop(0.041 + 0.22 * broad + 0.37 * refraction + 0.43 * caustic.g + 0.17 * sheen, tint_color.rgb);
+	return color + side * (0.12 * caustic + 0.19 * caustic * caustic);
 }
 
 // A phase plate converts amplitude gradients into false colour. Sample the
@@ -178,12 +179,17 @@ vec3 phase_plate(vec2 uv, vec2 size) {
 		float boundary = 1.0 - smoothstep(0.002, 0.021, abs(slope));
 		return develop(0.055 + 1.47 * abs(slope) + 0.32 * broad, dye) + side * 0.22 * boundary;
 	}
-	float delay = (length(normal) + 0.24 * broad) * 31.0 + 5.0 * tension;
-	float angle = azimuth(normal) * 2.0 + 0.33 * signal_time;
-	float transmission = 0.14 + 0.33 * pow(abs(sin(angle)), 2.0);
-	vec3 bands = 0.5 - 0.46 * cos(delay * vec3(0.78, 1.0, 1.35)) / (1.0 + 0.26 * fwidth(delay));
-	vec3 dye = mix(tint_color.rgb, bands, 0.87);
-	return develop(0.037 + transmission, dye) + 0.11 * (bands - 0.5);
+	// The crossed analyser suppresses light along the stress axes. Use
+	// the double-angle identity so an unstressed point has no singularity.
+	vec2 stress = 0.24 * strain + 0.49 * tilt / (1.0 + 2.5 * length(tilt));
+	float delay = 41.0 * (length(stress) + 0.11 * broad) + 3.5 * tension;
+	vec2 axes = vec2(stress.x * stress.x - stress.y * stress.y, 2.0 * stress.x * stress.y);
+	float analyser = turn(axes, 0.28 * signal_time).y / (dot(stress, stress) + 0.003);
+	float transmission = 0.13 + 0.49 * analyser * analyser;
+	vec3 bands = 0.5 - 0.5 * cos(delay * vec3(0.82, 1.0, 1.23)) / (1.0 + 0.36 * fwidth(delay));
+	vec3 dye = bands.r * vec3(0.89, 0.25, 0.24) + bands.g * vec3(0.07, 0.75, 0.57) + bands.b * vec3(0.35, 0.35, 0.94);
+	dye = mix(dye, tint_color.rgb, 0.055);
+	return develop(0.035 + transmission, dye) + 0.06 * (dye - 0.5);
 }
 
 vec3 woven_cloth(vec2 uv, vec2 size) {

@@ -1,4 +1,4 @@
-// Modes 88–93. All spatial coordinates are measured in display pixels. Each
+// Modes 88–93. All spatial coordinates are measured in scaled pixels. Each
 // treatment has its own optical transfer or printing geometry independent of RGB.
 vec3 print_filter(vec2 uv, vec2 size, vec3 source) {
 	vec2 p = uv * size;
@@ -62,6 +62,12 @@ vec3 print_filter(vec2 uv, vec2 size, vec3 source) {
 		color += sign_of_ink * (0.092 + 0.23 * soft + texture_height) + bevel * mix(vec3(1.0), dye, 0.24);
 	} else if (mode == 90) {
 		vec3 mask = phosphors(p, treatment, 0.29 + 0.61 * soft + 0.57 * wide);
+		if (treatment == 3) {
+			// Alternate banks of long slots behind a curved shadow mask.
+			vec2 beam = p + (uv - 0.5) * dot(uv - 0.5, uv - 0.5) * 42.0;
+			beam.y += 9.0 * mod(floor(beam.x / 12.0), 2.0);
+			mask = phosphors(beam * 0.5, 3, 0.43 + 0.57 * soft + 0.38 * wide);
+		}
 		vec3 phosphor = day ? 1.0 - dye * 0.78 : dye;
 		color = stock + sign_of_ink * (phosphor * (mask * 1.14 + 0.21 * wide) + vec3(0.053 + 0.16 * abs(detail)));
 		color += chroma * 0.45;

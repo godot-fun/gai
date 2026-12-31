@@ -2,10 +2,11 @@ extends TextureRect
 
 ## A pair of cast dragons on either side of the star chart. Both use the
 ## same geometry. Only the small tables of spine frames change during flight.
-const Orrery := preload("res://agent/views/visuals/abacus/Orrery.gd")
+const DialMotion := preload("res://agent/views/visuals/abacus/DialMotion.gd")
 const Dragon := preload("res://agent/views/visuals/abacus/Dragon.gd")
 const DRAGON := preload("res://agent/views/visuals/abacus/Dragon.gdshader")
 const WAKE := preload("res://agent/views/visuals/abacus/Wake.gdshader")
+const PEARL_TRAIL := preload("res://agent/views/visuals/abacus/PearlTrail.gdshader")
 const AURA := preload("res://agent/views/visuals/abacus/Aura.gdshader")
 const BONES := 128
 const SAMPLES := 12
@@ -34,6 +35,10 @@ class Guardian extends RefCounted:
 	var focus := 0.0
 	var hand := 1.0
 	var source := Vector2.ZERO
+	var light_position := Vector2.ZERO
+	var mouth := Vector2.ZERO
+	var trail := MeshInstance2D.new()
+	var silk := ShaderMaterial.new()
 	var orbit := Vector2(7.54, 4.06)
 	var pursuit := 0.0
 	var azimuth := 0.0
@@ -52,6 +57,32 @@ class Guardian extends RefCounted:
 		wake.set_shader_parameter("spine", texture)
 		wake.set_shader_parameter("jade", hand < 0.0)
 		pass
+
+	## The pearl follows a cubic with a tangent at the carp's mouth.
+	## Its wake samples that same arc, including when the user ends a
+	## session mid-entrance or resizes the window.
+	func pass_pearl(time: float, closing: float, light: bool) -> void:
+		var leaving := smoothstep(0.13, 0.84, time)
+		var arriving := smoothstep(0.36, 0.91, closing)
+		var u := minf(leaving, 1.0 - arriving)
+		light_position = source
+		trail.visible = u < 1.0 and u > 0.0
+		if u >= 1.0:
+			return
+		if u <= 0.0:
+			light_position = mouth
+			return
+		var start := mouth + (mouth * 0.21 + mouth.rotated(-PI * 0.5)) * 2.96
+		var end := source * 0.83 + source.rotated(PI * 0.5) * 0.66
+		light_position = mouth.bezier_interpolate(start, end, source, u)
+		silk.set_shader_parameter("control_a", Vector4(mouth.x, mouth.y, start.x, start.y))
+		silk.set_shader_parameter("control_b", Vector4(end.x, end.y, source.x, source.y))
+		silk.set_shader_parameter("progress", u)
+		silk.set_shader_parameter("inward", arriving > 0.0)
+		silk.set_shader_parameter("daylight", light)
+		silk.set_shader_parameter("phase", time)
+		pass
+
 
 	## A cubic B-spline rounds the turns even when a travelling bend brings
 	## two controls close together. Extrapolate the ends to pin the skull.
@@ -169,7 +200,7 @@ class Guardian extends RefCounted:
 		pass
 
 
-var motion := Orrery.new()
+var motion: DialMotion
 var stage := SubViewport.new()
 var camera := Camera3D.new()
 var pair: Array[Guardian] = []
@@ -183,7 +214,8 @@ var beam_x := 4.0
 var tension := 0.0
 
 
-func setup() -> void:
+func setup(movement: DialMotion) -> void:
+	motion = movement
 	name = "Guardians"
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -215,8 +247,18 @@ func setup() -> void:
 	strip.orientation = PlaneMesh.FACE_Z
 	strip.subdivide_width = 145
 	strip.subdivide_depth = 4
+	var thread := PlaneMesh.new()
+	thread.orientation = PlaneMesh.FACE_Z
+	thread.subdivide_width = 95
+	thread.custom_aabb = AABB(Vector3(-16, -16, -1), Vector3(32, 32, 2))
 	for side: float in [1.0, -1.0]:
 		var guardian := Guardian.new(side)
+		guardian.trail.mesh = thread
+		guardian.silk.shader = PEARL_TRAIL
+		guardian.silk.set_shader_parameter("jade", side < 0.0)
+		guardian.trail.material = guardian.silk
+		guardian.trail.show_behind_parent = true
+		foreground.add_child(guardian.trail)
 		var statue := MeshInstance3D.new()
 		statue.mesh = sculpture
 		statue.material_override = guardian.skin
@@ -271,7 +313,10 @@ func fit(bounds: Vector2, pitch: float) -> void:
 	position = (bounds - size) * 0.5
 	var radius := (bounds / pitch * 0.5 - Vector2(1.74, 1.73)).clamp(Vector2(3.66, 3.66), Vector2(7.77, 7.49))
 	for dragon: Guardian in pair:
+		dragon.trail.position = size * 0.5
+		dragon.trail.scale = Vector2.ONE * pitch
 		dragon.orbit = radius
+		dragon.wake.set_shader_parameter("boundary", bounds / (2.0 * pitch))
 	turn = angle_for(bounds)
 	zoom = zoom_for(bounds)
 	camera.size = size.y / pitch
@@ -319,6 +364,7 @@ func frame(phase: float, cursor: Vector2, flare: float, closing: float, failure:
 		dragon.azimuth = motion.azimuth + 2.27 * closing
 		dragon.reach = 1.0 - 0.37 * (1.0 - smoothstep(0.12, 1.07, phase)) - 0.36 * closing
 		dragon.animate(phase, cursor, turn, zoom, closing)
+		dragon.pass_pearl(phase, closing, light)
 		dragon.skin.set_shader_parameter("reveal", reveal)
 		dragon.skin.set_shader_parameter("flare", flare)
 		dragon.skin.set_shader_parameter("failure", failure)
@@ -334,8 +380,8 @@ func frame(phase: float, cursor: Vector2, flare: float, closing: float, failure:
 
 
 func sync_aura(layer: ShaderMaterial, phase: float, light: bool, reveal: float, over: float) -> void:
-	layer.set_shader_parameter("pearl_a", pair[0].source)
-	layer.set_shader_parameter("pearl_b", pair[1].source)
+	layer.set_shader_parameter("pearl_a", pair[0].light_position)
+	layer.set_shader_parameter("pearl_b", pair[1].light_position)
 	layer.set_shader_parameter("phase", phase)
 	layer.set_shader_parameter("daylight", light)
 	layer.set_shader_parameter("reveal", reveal)

@@ -69,6 +69,304 @@ func value_commits_beads_and_carries_test() -> void:
 	pass
 
 
+## The inner two-bead deck and the outer rail move by the same
+## angle, so a turn cannot change the value or compress a stack.
+func each_spindle_keeps_its_pitch_as_the_frame_turns_test() -> void:
+	var motion := Abacus.Instrument.DialMotion.new()
+	for step in range(201):
+		motion.bend = motion.curvature(step / 200.0)
+		for column in range(Abacus.RODS):
+			var x := float(4 - column)
+			var frame := motion.spindle(x)
+			assert(frame.basis.is_conformal() and is_equal_approx(frame.basis.determinant(), 1.0))
+			var upper := motion.point(Vector3(x, Abacus.Carving.INNER, 0))
+			var lower := motion.point(Vector3(x, -Abacus.Carving.INNER, 0))
+			assert(is_equal_approx(upper.distance_to(lower), 2.0 * Abacus.Carving.INNER))
+			if column < 8:
+				var neighbor := motion.point(Vector3(x - 1.0, Abacus.Carving.INNER, 0))
+				assert(upper.distance_to(neighbor) > 0.87)
+	# After locking the two ends, the bead decks form concentric rings.
+	for x in range(-4, 5):
+		var socket := motion.spindle(float(x))
+		assert(is_equal_approx(socket.origin.length(), motion.RADIUS))
+		assert(is_equal_approx(socket.origin.normalized().dot(socket.basis.y), -1.0))
+	assert(motion.point(Vector3(-4.5, 2.94, 0)).distance_to(motion.point(Vector3(4.5, 2.94, 0))) < 0.00001)
+	pass
+
+
+func the_orrery_completes_one_turn_without_restarting_on_a_burst_test() -> void:
+	var effect := new_abacus()
+	effect.step_abacus(4.5)
+	assert(effect.motion.fold == 0.0 and effect.motion.chase == 0.0)
+	effect.set_value(99)
+	effect.set_value(100)
+	assert(not effect.motion.opening and effect.motion.age == 0.0)
+	var previous := 0.0
+	for i in range(400):
+		if i % 8 == 0:
+			effect.motion.summon()
+		effect.step_abacus(1.0 / 60.0)
+		assert(effect.motion.azimuth >= previous and effect.motion.azimuth <= TAU)
+		assert(effect.motion.fold >= 0.0 and effect.motion.fold <= 1.0)
+		if i == 137:
+			assert(effect.motion.fold == 1.0 and effect.motion.chase == 1.0)
+		previous = effect.motion.azimuth
+	assert(is_equal_approx(previous, TAU))
+	assert(effect.motion.fold == 0.0 and effect.motion.chase == 0.0)
+	assert(effect.value == 100)
+	effect.free()
+	pass
+
+
+func a_long_tool_can_outlast_the_opening_without_losing_its_turn_test() -> void:
+	var effect := new_abacus()
+	effect.on_tool_execution_start(1, "long", "inspect", {} as Dictionary[String, Variant])
+	for i in range(360):
+		effect.step_abacus(1.0 / 60.0)
+	assert(effect.active_rod == 0 and effect.motion.fold == 1.0 and not effect.motion.opening)
+	effect.on_tool_execution_end(1, "long", "inspect", AgentToolResult.ok("ok"))
+	assert(effect.value == 1)
+	effect.free()
+	pass
+
+
+func an_uncommitted_turn_does_not_move_the_actual_beads_test() -> void:
+	var effect := new_abacus()
+	effect.step_abacus(4.8)
+	for i in range(16):
+		effect.on_message_update(1, "a sustained series of reasoning events", OpenAiClient.STREAM_KIND_REASONING)
+	effect.step_abacus(1.62)
+	assert(effect.motion.fold == 1.0 and not effect.motion.opening)
+	assert(effect.preview_value >= 10 and effect.value == 0)
+	for rod in effect.rods:
+		assert(rod.upper_pos == 0.0 and rod.lower_pos == 0.0)
+	effect.free()
+	pass
+
+
+func preview_and_rollback_follow_a_turning_rod_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	var rig := effect.instrument
+	var args: Dictionary[String, Variant] = {}
+	effect.step_abacus(5.0)
+	effect.set_value(9)
+	effect.on_tool_execution_start(1, "check", "verify", args)
+	for i in range(2):
+		effect.on_message_update(1, "enough reasoning to show another digit", OpenAiClient.STREAM_KIND_REASONING)
+	for i in range(63):
+		effect.step_abacus(1.0 / 60.0)
+		effect.update_view(0.0)
+		assert(rig.ghosts.visible_instance_count == 6)
+		if DisplayServer.get_name() != "headless":
+			var stop := rig.spindles[0] * Vector3(0.0, rig.bead_y(0, 0.0), 0.021)
+			assert(rig.ghosts.get_instance_transform(0).origin.is_equal_approx(stop))
+	effect.set_value(15)
+	effect.step_abacus(0.06)
+	effect.on_tool_execution_end(1, "check", "verify", AgentToolResult.error("rollback"))
+	assert(effect.value == 9 and effect.motion.fold > 0.6)
+	for i in range(50):
+		effect.step_abacus(1.0 / 60.0)
+		effect.update_view(0.0)
+	assert(rig.ghosts.visible_instance_count == 0 and effect.register.visible)
+	assert(effect.register.count == "9" and effect.register.pending.is_empty())
+	assert(effect.rods[0].upper_pos == 1.0 and effect.rods[0].lower_pos == 4.0)
+	assert(rig.pond.visible and rig.petals.visible)
+	effect.free()
+	pass
+
+
+func folding_lens_has_no_jump_at_the_widest_silhouette_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	effect.step_abacus(4.6)
+	effect.set_value(99_999_999)
+	effect.on_tool_execution_start(1, "a", "read", {} as Dictionary[String, Variant])
+	var rig := effect.instrument
+	var prev := Vector2.ZERO
+	var speed := Vector2.ZERO
+	for i in range(360):
+		rig.aim = Vector2(-0.91, 0.87)
+		effect.step_abacus(1.0 / 60.0)
+		effect.update_view(0.0)
+		var corner := rig.on_frame(Vector3(4, Abacus.Carving.BEAM, 0.25))
+		var next_speed := (corner - prev) / effect.unit
+		if i > 1:
+			assert((next_speed - speed).length() < 0.065, "camera acceleration discontinuity")
+		prev = corner
+		speed = next_speed
+		if DisplayServer.get_name() != "headless" and i % 15 == 0:
+			var projected := rig.camera.unproject_position(rig.spindles[3].origin)
+			var pixel := rig.position + projected * (rig.size.x / rig.stage.size.x)
+			assert(pixel.distance_to(rig.on_frame(Vector3(1, 0, 0))) < 0.02)
+		if i == 136:
+			assert(effect.register.count == "99,999,999")
+			effect.on_tool_execution_end(1, "a", "read", AgentToolResult.ok("ok"))
+		if i == 142:
+			assert(effect.register.count == "100,000,000")
+	assert(not effect.register.visible and not rig.petals.visible and not rig.pond.visible)
+	assert(effect.value == 100_000_000)
+	effect.free()
+	pass
+
+
+func ending_during_a_turn_releases_the_stage_and_restarts_cleanly_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	effect.step_abacus(4.8)
+	effect.on_tool_execution_start(1, "scan", "read", {} as Dictionary[String, Variant])
+	effect.step_abacus(0.61)
+	effect.update_view(0.0)
+	assert(effect.motion.fold > 0.0 and effect.motion.fold < 1.0)
+	effect.on_agent_end(1, "Stop.")
+	for i in range(116):
+		effect.step_abacus(1.0 / 60.0)
+		effect.update_view(0.0)
+	assert(effect.instrument.pond.visible and not effect.instrument.ribbons.visible)
+	assert(not effect.register.visible and effect.tools.is_empty())
+	effect.set_visual_visible(false, false)
+	assert(effect.guardians.stage.size == Vector2i(2, 2) and effect.instrument.stage.size == Vector2i(2, 2))
+	effect.on_agent_start(2)
+	effect.set_visual_visible(true, false)
+	effect.update_view(0.0)
+	assert(effect.motion.fold == 1.0 and effect.motion.opening)
+	assert(effect.value == 0 and effect.end_age == 0.0)
+	assert(effect.valley.ascent == 0.0 and effect.instrument.flights.count(1.0) == 63)
+	effect.free()
+	pass
+
+
+func fireworks_follow_the_carry_and_cancel_on_rollback_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	var valley := effect.valley
+	effect.step_abacus(4.5)
+	effect.set_value(9)
+	effect.set_value(10)
+	effect.update_view(0.0)
+	assert(not valley.shells.visible)
+	effect.set_value(99)
+	effect.set_value(100)
+	effect.update_view(0.0)
+	assert(valley.shells.visible)
+	assert(valley.shells.multimesh.visible_instance_count == 2 * valley.INSTANCES_PER_SHELL)
+	var started := valley.launch_time
+	effect.step_abacus(0.81)
+	effect.set_value(999)
+	effect.set_value(1000)
+	assert(valley.launch_time == started)
+	effect.step_abacus(valley.SHOW_DURATION)
+	effect.update_view(0.0)
+	assert(not valley.shells.visible)
+	effect.set_value(99_999_999)
+	effect.on_tool_execution_start(1, "check", "read", {} as Dictionary[String, Variant])
+	effect.set_value(100_000_000)
+	effect.update_view(0.0)
+	assert(valley.shells.visible)
+	assert(valley.shells.multimesh.visible_instance_count == 8 * valley.INSTANCES_PER_SHELL)
+	effect.on_tool_execution_end(1, "check", "read", AgentToolResult.error("rollback"))
+	effect.update_view(0.0)
+	assert(not valley.shells.visible and effect.value == 99_999_999)
+	effect.on_agent_start(2)
+	assert(not valley.shells.visible and valley.ascent == 0.0)
+	effect.free()
+	pass
+
+
+func the_sun_and_moon_travel_from_the_koi_to_the_guardians_and_back_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	var rig := effect.instrument
+	var pair := effect.guardians.pair
+	for bounds: Vector2 in [Vector2(1920, 1080), Vector2(720, 1280), Vector2(840, 840)]:
+		effect.size = bounds
+		effect.on_agent_start(1)
+		for dragon in pair:
+			var point := rig.project(rig.pond.mouth(0.0, dragon.hand))
+			assert(point.distance_to(bounds * 0.5 + effect.unit * dragon.light_position) < 0.001)
+		for frame in range(120):
+			effect.step_abacus(1.0 / 120.0)
+			effect.update_view(0.0)
+			for dragon in pair:
+				assert(dragon.light_position.is_finite())
+				assert(Rect2(Vector2.ZERO, bounds).has_point(bounds * 0.5 + effect.unit * dragon.light_position))
+				if frame == 54:
+					assert(dragon.trail.visible and dragon.light_position.distance_to(dragon.mouth) > 0.1)
+				if frame > 104:
+					assert(not dragon.trail.visible and dragon.light_position == dragon.source)
+		effect.step_abacus(3.4)
+		effect.on_agent_end(1, "")
+		effect.step_abacus(1.20)
+		effect.update_view(0.0)
+		assert(pair[0].trail.visible and pair[1].trail.visible)
+		effect.step_abacus(0.57)
+		effect.update_view(0.0)
+		for dragon in pair:
+			assert(not dragon.trail.visible and dragon.light_position.is_equal_approx(dragon.mouth))
+	effect.free()
+	pass
+
+
+func a_cold_draw_restores_every_camera_and_geometry_layer_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	var cached := Abacus.ShaderWarmup.completed
+	var first := effect.instrument.camera
+	var second := effect.guardians.camera
+	var masks := Vector2i(first.cull_mask, second.cull_mask)
+	var primer := Abacus.ShaderWarmup.new([first, second])
+	primer.start -= 2 * Abacus.ShaderWarmup.PROBE_MSEC
+	assert(not primer.advance(false))
+	assert(primer.stagger and first.cull_mask == primer.PREVIEW_LAYER)
+	assert(not primer.advance(true))
+	var seen: Array[GeometryInstance3D] = []
+	for i in range(20):
+		if primer.advance(true):
+			break
+		assert(primer.current.layers == primer.PREVIEW_LAYER)
+		seen.append(primer.current)
+	assert(Abacus.ShaderWarmup.completed and seen.size() >= 8)
+	primer.restore()
+	for mesh in seen:
+		assert(mesh.layers == 1)
+	assert(masks == Vector2i(first.cull_mask, second.cull_mask))
+	Abacus.ShaderWarmup.completed = cached
+	effect.free()
+	pass
+
+
+func interrupting_preparation_keeps_real_events_and_releases_the_driver_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	var cached := Abacus.ShaderWarmup.completed
+	Abacus.ShaderWarmup.completed = false
+	var camera := effect.instrument.camera
+	var mask := camera.cull_mask
+	effect.set_visual_visible(true, true)
+	effect.set_value(99)
+	effect.on_tool_execution_start(1, "read", "read_file", {} as Dictionary[String, Variant])
+	if DisplayServer.get_name() != "headless":
+		assert(effect.warmup != null and not effect.fade_tween.is_running())
+		effect.on_warm_frame()
+		assert(effect.instrument.ghosts.visible_instance_count == 1)
+	effect.set_visual_visible(true, false)
+	assert(effect.warmup == null and camera.cull_mask == mask)
+	assert(not RenderingServer.frame_post_draw.is_connected(effect.on_warm_frame))
+	assert(not effect.valley.shells.visible and effect.instrument.ghosts.visible_instance_count == 0)
+	effect.on_tool_execution_end(1, "read", "read_file", AgentToolResult.ok("ok"))
+	assert(effect.value == 100 and effect.tools.is_empty())
+	effect.on_agent_start(2)
+	effect.set_visual_visible(true, true)
+	effect.on_agent_end(2, "Stop.")
+	assert(effect.warmup == null and camera.cull_mask == mask)
+	effect.set_visual_visible(false, false)
+	assert(not RenderingServer.frame_post_draw.is_connected(effect.on_warm_frame))
+	assert(effect.guardians.stage.size == Vector2i(2, 2) and effect.instrument.stage.size == Vector2i(2, 2))
+	Abacus.ShaderWarmup.completed = cached
+	effect.free()
+	pass
+
+
 func content_stream_counts_units_test() -> void:
 	var effect := new_abacus()
 	for _index in range(6):

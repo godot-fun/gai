@@ -3,7 +3,7 @@ extends TextureRect
 ## A transparent 3D stage. The camera also projects the engraved numbers and
 ## travelling sparks, so the two layers remain registered as the view tilts.
 const Pond := preload("res://agent/views/visuals/abacus/Pond.gd")
-const Orrery := preload("res://agent/views/visuals/abacus/Orrery.gd")
+const DialMotion := preload("res://agent/views/visuals/abacus/DialMotion.gd")
 const Carving := preload("res://agent/views/visuals/abacus/Carving.gd")
 const JADE := preload("res://agent/views/visuals/abacus/Jade.gdshader")
 const AFTERIMAGE := preload("res://agent/views/visuals/abacus/Afterimage.gdshader")
@@ -20,7 +20,7 @@ const ROWS := 7
 static var brass_frame: ArrayMesh
 static var stone: ArrayMesh
 
-var motion := Orrery.new()
+var motion: DialMotion
 var pond := Pond.new()
 var spindles: Array[Transform3D] = []
 var last_bend := -1.0
@@ -54,7 +54,8 @@ var layout_texture: ImageTexture
 var layout_changed := false
 
 
-func setup(count: int) -> void:
+func setup(count: int, movement: DialMotion) -> void:
+	motion = movement
 	name = "Instrument"
 	spindles.resize(count)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -210,10 +211,13 @@ func pose(center: Vector2, unit: float, phase: float, cursor: Vector2, delta: fl
 	roll = lerpf(roll, motion.rotation, arc)
 	axes = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -pitch) * Basis(Vector3.BACK, roll)
 	camera.transform = Transform3D(axes, axes.z * DISTANCE)
-	scale_unit = unit * (1.0 - 0.35 * arrival - 0.23 * ending)
-	pivot = center + unit * Vector2(-1.05 * yaw, -0.18 + 0.057 * sin(phase * 1.04) + 0.6 * arrival)
-	if motion.bend.x > 0.0:
-		frame_arc(center)
+	var zoom := 1.0 - 0.35 * arrival - 0.23 * ending
+	scale_unit = unit * zoom * lens_scale(motion.fold)
+	var offset := Vector2(-(1.05 + 0.50 * arc) * sin(yaw), 1.51 * arc * sin(pitch))
+	offset.y += arc * 0.61 * exp(-pow(motion.fold - 0.66, 2.0) / 0.029)
+	offset = offset.rotated(roll) * zoom
+	offset.y += (-0.18 + 0.057 * sin(phase * 1.04) + 0.6 * arrival) * (1.0 - arc)
+	pivot = center + unit * offset
 	# Keep the render target centred on the window. Shift the optical axis
 	# inside it instead of moving the target's edges across the near rail.
 	position = center - size * 0.5
@@ -236,37 +240,26 @@ func pose(center: Vector2, unit: float, phase: float, cursor: Vector2, delta: fl
 	pass
 
 
-## The open fan is wider than the closed disk. Frame its projected
-## silhouette, including the near rim, before choosing the camera lens.
-func frame_arc(center: Vector2) -> void:
-	var low := Vector2(INF, INF)
-	var high := -low
-	var edge := lerpf(4.91, 4.5, smoothstep(0.24, 0.99, motion.fold))
-	for i in range(33):
-		var spindle := motion.spindle(lerpf(-edge, edge, i / 32.0))
-		for end: float in [-3.24, 3.24]:
-			var view := (spindle.origin + spindle.basis.y * end + Vector3.BACK * 0.35) * axes
-			var p := Vector2(view.x, -view.y) * DISTANCE / (DISTANCE - view.z)
-			low = low.min(p)
-			high = high.max(p)
-	var extent := 0.5 * (high - low) + Vector2(0.20, 0.19)
-	var fit := minf(5.60 / extent.x, 4.18 / extent.y)
-	var shift := smoothstep(0.0, 0.042, motion.fold)
-	scale_unit *= lerpf(1.0, minf(1.0, fit), shift)
-	pivot = pivot.lerp(center - 0.5 * (high + low) * scale_unit, shift)
-	pass
+## Continuous lens travel through three silhouettes. The long rail
+## broadens first. The small extra pullback at three quarters of a turn
+## clears the upper clasp as it rolls across the far side of the lens.
+## A moving min of the horizontal and vertical bounds would jerk here.
+static func lens_scale(fold: float) -> float:
+	var fan := 0.49 + 0.51 / (1.0 + pow(fold / 0.102, 1.82))
+	var clasp := 0.038 * exp(-pow(fold - 0.741, 2.0) / 0.02)
+	return fan - clasp
 
 
 func seat_pond(phase: float, end_age: float, unit: float, flare: float) -> void:
-	var lift := maxf(1.0 - smoothstep(0.46, 1.06, phase), smoothstep(0.83, 1.43, end_age))
+	var lift := maxf(1.0 - smoothstep(0.59, 1.18, phase), smoothstep(0.83, 1.43, end_age))
 	var dock := smoothstep(0.43, 0.94, motion.fold)
+	enamel.set_shader_parameter("flare", flare)
 	var depth := 4.26 * lift
 	var factor := 1.0 - depth / DISTANCE
-	var radius := lerpf(1.72 * dock, 2.64 * unit / scale_unit, lift) * factor
+	var radius := lerpf(1.72 * dock, 2.76 * unit / scale_unit, lift) * factor
 	pond.visible = radius > 0.001
 	if not pond.visible:
 		return
-	enamel.set_shader_parameter("flare", flare)
 	var basin := motion.center
 	basin.y = minf(basin.y, 3.26)
 	var front := Vector3(factor * orbit_offset.x / scale_unit, factor * orbit_offset.y / scale_unit, 4.26)
@@ -315,7 +308,12 @@ func flight_point(column: int, row: int, target: Vector3, flight: float, time: f
 	var xy := (Vector2.from_angle(angle) * radius + orbit_offset * spread) * (DISTANCE - depth) / (DISTANCE * scale_unit)
 	var arc := axes * Vector3(xy.x, xy.y, depth)
 	var center := target.lerp(arc, smoothstep(0.0, 0.67, flight))
-	center += axes.z * (sin(PI * flight) * 1.48)
+	# Lift the centre of the arc toward the camera without pushing the
+	# uppermost or lowermost bead over the edge of the film.
+	var lift := sin(PI * flight) * 1.48
+	var view := center * axes
+	var y := absf(view.y * scale_unit / size.y) * DISTANCE / (DISTANCE - view.z)
+	center += axes.z * (lift * (1.0 - 0.94 * smoothstep(0.36, 0.457, y)))
 	return center
 
 

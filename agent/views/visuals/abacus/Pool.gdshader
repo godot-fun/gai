@@ -3,6 +3,8 @@ render_mode unshaded, cull_disabled;
 
 #include "res://agent/views/visuals/abacus/Metal.gdshaderinc"
 
+#include "res://agent/views/visuals/abacus/Water.gdshaderinc"
+
 uniform float phase;
 uniform float flare;
 uniform bool daylight;
@@ -64,6 +66,22 @@ void fragment() {
 		float shade = exp(-35.0 * pow(abs(radius - depth), 2.0)) * sin(station * PI);
 		color *= 1.0 - 0.77 * shade;
 		color += silver * 0.26 * exp(-5.6 * distance_to_nose);
+	}
+	float sunbeam = caustics(p, phase);
+	color += mix(tint, silver, 0.23) * (0.23 + 0.18 * vein) * sunbeam;
+	// Tiny reflective air pockets shear around the two currents.
+	for (int layer = 0; layer < 2; layer++) {
+		vec2 bubbles = vec2(a * 8.0 / PI, radius * 6.9 + 0.46 * sin(2.0 * orbit));
+		bubbles.x += float(layer) * 8.766 - phase * (2.14 + 1.15 * float(layer));
+		vec2 cell = floor(bubbles);
+		float seed = hash21(vec2(mod(cell.x, 16.0), cell.y));
+		vec2 offset = (fract(bubbles) - 0.5) * vec2(PI * radius / 8.0, 0.145);
+		float size = 0.004 + 0.019 * seed * seed;
+		float rim = line(length(offset) - size, 0.002, pixel);
+		vec2 lamp = vec2(-0.46, 0.49) * size;
+		float highlight = exp(-3.1 * length(offset - lamp) / max(pixel, size));
+		float density = smoothstep(0.21, 0.49, radius) * smoothstep(0.58, 0.87, seed);
+		color += silver * density * (0.48 * rim + 1.27 * highlight);
 	}
 	float dust = stone_noise(q * 149.0);
 	color += gold * 0.64 * smoothstep(0.886, 0.976, dust);

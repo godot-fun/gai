@@ -75,8 +75,9 @@ void fragment() {
 	float pixel = max(fwidth(p.x), fwidth(p.y));
 	float fade = smoothstep(0.0, 0.16, reveal);
 	src *= smoothstep(0.0, 0.32, reveal);
-	vec4 a = luminary(p - pearl_a, phase * 2.3, power.x, pixel, false) * fade;
-	vec4 b = luminary(p - pearl_b, -phase * 2.1, power.y, pixel, true) * fade;
+	float pearl_light = max(fade, smoothstep(0.0, 0.12, phase));
+	vec4 a = luminary(p - pearl_a, phase * 2.3, power.x, pixel, false) * pearl_light;
+	vec4 b = luminary(p - pearl_b, -phase * 2.1, power.y, pixel, true) * pearl_light;
 	// A soft cast shadow gives the sculpture some distance from the sky.
 	vec2 offset = vec2(0.051, 0.116);
 	float shadow = 0.0;

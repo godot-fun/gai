@@ -11,6 +11,7 @@ const PLAYBACK_STRENGTH := 0.86
 const UNUSED_PRESETS := &"filter_carousel_unused_presets"
 
 ## Rotate media before repeating an algorithm in a different treatment.
+## The last entry in each family is its current showcase.
 const FAMILIES := [
 	[1, 4, 5, 10, 11, 18, 19, 21, 22, 37, 51, 57, 70, 71, 75, 88, 94], # Photography
 	[2, 3, 6, 14, 15, 20, 23, 31, 32, 47, 48, 53, 54, 55, 56, 67, 89, 92, 95], # Print
@@ -67,6 +68,21 @@ func create_layer() -> ColorRect:
 
 func on_theme_changed() -> void:
 	set_shared("paper", Colors.app_background)
+	# Theme refresh follows a UI scale change. Keep fine rulings at least one
+	# physical pixel wide on small layouts and enlarge them with the type.
+	set_shared("pattern_scale", maxf(1.0, DisplayScale.get_ui_scale()))
+	pass
+
+
+## A queued run reuses a visible node. Reverse a partial fade from its current
+## opacity so the next reveal never flashes at full intensity for one frame.
+func set_visual_visible(should_show: bool, animated: bool) -> void:
+	if should_show and visible and pending_turn and modulate.a < 1.0 and fade_tween != null and fade_tween.is_valid():
+		fade_tween.kill()
+		fade_tween = create_tween()
+		fade_tween.tween_property(self, "modulate:a", 1.0, fade_in_seconds() * (1.0 - modulate.a))
+		return
+	super.set_visual_visible(should_show, animated)
 	pass
 
 
@@ -204,12 +220,17 @@ func rebuild_preset_order() -> void:
 		remaining[mode].append(index)
 	for variants: Array in remaining.values():
 		variants.shuffle()
+	var featured_mode := int(FAMILIES.pick_random().back())
 	while not remaining.is_empty():
 		var groups: Array[Array] = []
 		for family: Array in FAMILIES:
 			var group := family.filter(func(mode: int) -> bool: return remaining.has(mode))
 			if not group.is_empty():
 				group.shuffle()
+				# Reserve one of the first six places for a new process.
+				if preset_order.is_empty() and group.has(featured_mode):
+					group.erase(featured_mode)
+					group.append(featured_mode)
 				groups.append(group)
 		if groups.is_empty():
 			# Preserve new presets even when the family map has not caught up.
@@ -218,11 +239,19 @@ func rebuild_preset_order() -> void:
 		while not groups.is_empty():
 			for group: Array in groups.duplicate():
 				var mode := int(group.pop_back())
+				# At a round boundary even a single remaining treatment can
+				# repeat the previous mode. Swap the tail of the earlier round.
+				if preset_order.size() > 1 and PRESETS[preset_order.back()]["mode"] == mode:
+					var previous := int(preset_order.pop_back())
+					preset_order.insert(preset_order.size() - 1, previous)
 				preset_order.append(remaining[mode].pop_back())
 				if remaining[mode].is_empty():
 					remaining.erase(mode)
 				if group.is_empty():
 					groups.erase(group)
+	# The mode with the most treatments is also the last card of every deck.
+	if preset_order.size() > 1 and PRESETS[preset_order.front()]["mode"] == PRESETS[preset_order.back()]["mode"]:
+		preset_order.push_front(preset_order.pop_at(1))
 	preset_cursor = -1
 	pass
 

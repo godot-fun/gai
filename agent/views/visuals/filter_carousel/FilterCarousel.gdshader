@@ -24,6 +24,7 @@ uniform float reveal = 1.0;
 uniform float fault = 0.0;
 uniform float activity = 0.0;
 uniform float signal_time = 0.0;
+uniform float pattern_scale = 1.0;
 uniform bool protect_text = false;
 uniform int mode = 1;
 uniform int treatment = 0;
@@ -74,10 +75,22 @@ float fractal_noise(vec2 position) {
 #include "res://agent/views/visuals/filter_carousel/Prints.gdshaderinc"
 #include "res://agent/views/visuals/filter_carousel/Surfaces.gdshaderinc"
 
+// An averaged sample alone misses thin or widely spaced lettering. Cover the
+// four corners of a stroke-sized area and retain the strongest local contrast.
+float stroke_neighborhood(vec2 uv, vec2 offset, float lod, vec3 source) {
+	vec2 diagonal = vec2(offset.x, -offset.y);
+	vec3 a = abs(textureLod(ui, uv + offset, lod).rgb - source);
+	vec3 b = abs(textureLod(ui, uv - offset, lod).rgb - source);
+	vec3 c = abs(textureLod(ui, uv + diagonal, lod).rgb - source);
+	vec3 d = abs(textureLod(ui, uv - diagonal, lod).rgb - source);
+	return visual_peak(max(max(a, b), max(c, d)));
+}
+
 void fragment() {
 	vec2 uv = SCREEN_UV;
-	vec2 screen_size = vec2(textureSize(ui, 0));
-	vec2 pixel = uv * screen_size;
+	vec2 resolution = vec2(textureSize(ui, 0));
+	vec2 screen_size = resolution / pattern_scale;
+	vec2 pixel = uv * resolution;
 	vec4 backdrop = protect_text ? protected_ui(uv) : vec4(texture(ui, uv).rgb, 0.0);
 	vec3 source = backdrop.rgb;
 	vec3 filtered;
@@ -115,8 +128,9 @@ void fragment() {
 	// inside a light UI (and vice versa). Solid colour is still filterable.
 	float amount = strength;
 	if (protect_text) {
-		vec3 local = textureLod(ui, uv, 2.0).rgb;
-		vec3 line = textureLod(ui, uv, 3.4).rgb;
+		float bias = log2(pattern_scale);
+		vec3 local = textureLod(ui, uv, 2.0 + bias).rgb;
+		vec3 line = textureLod(ui, uv, 3.4 + bias).rgb;
 		float detail = max(visual_peak(abs(source - local)), 0.72 * visual_peak(abs(source - line)));
 		float distance_to_paper = visual_peak(abs(source - paper.rgb));
 		float panel = smoothstep(0.115, 0.46, distance_to_paper);
@@ -124,6 +138,11 @@ void fragment() {
 		float opposite_stock = smoothstep(0.32, 0.51, visual_peak(abs(line - paper.rgb)));
 		float core = max(opposite_stock, smoothstep(0.076, 0.23, distance_to_paper));
 		float ink = smoothstep(0.052, 0.236, detail) * mix(0.4, 1.0, core);
+		// Thin out dense patterns behind whole lines of copy. Uniform coloured
+		// panels have no local contrast and keep their surface texture.
+		vec3 region = textureLod(ui, uv, 4.6 + bias).rgb;
+		float adjacent = stroke_neighborhood(uv, 2.1 / screen_size, 1.85 + bias, source);
+		float surround = smoothstep(0.014, 0.086, max(adjacent, visual_peak(abs(source - region))));
 		amount *= (1.0 - ink) * (1.0 - 0.18 * backdrop.a) * (1.0 - 0.39 * panel);
 		if (mode < 88) {
 			float lightness = luminance(filtered);
@@ -136,6 +155,10 @@ void fragment() {
 		}
 		filtered += activity * 0.042 * (1.0 - filtered);
 		float shift = luminance(filtered - source);
+		// A preserved gray glyph can still disappear when a highlight reaches
+		// its brightness. Compress large excursions in the spaces around it.
+		float shoulder = 0.84 / (1.0 + 4.2 * max(0.0, abs(shift) - 0.13));
+		amount *= mix(1.0, shoulder, surround);
 		filtered -= panel * 0.65 * sign(shift) * max(0.0, abs(shift) - 0.22);
 	}
 	if (fault > 0.0) {

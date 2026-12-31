@@ -9,6 +9,8 @@ const Carving := preload("res://agent/views/visuals/abacus/Carving.gd")
 const Guardians := preload("res://agent/views/visuals/abacus/Guardians.gd")
 const Clouds := preload("res://agent/views/visuals/abacus/Clouds.gd")
 const Valley := preload("res://agent/views/visuals/abacus/Valley.gd")
+const ShaderWarmup := preload("res://agent/views/visuals/abacus/ShaderWarmup.gd")
+const Register := preload("res://agent/views/visuals/abacus/Register.gd")
 const Calendar := preload("res://agent/views/visuals/abacus/Calendar.gd")
 const CHARM := preload("res://agent/views/visuals/abacus/Charm.gdshader")
 const CHARM_EXTENT := Vector2(2.0, 3.52)
@@ -106,7 +108,7 @@ class Pulse extends RefCounted:
 		pass
 
 
-var motion := Instrument.Orrery.new()
+var motion := Instrument.DialMotion.new()
 var rods: Array[Rod] = []
 var tools: Dictionary[String, Tool] = {}
 var carries: Array[Pulse] = []
@@ -135,6 +137,8 @@ var unit := 1.0
 var gold: Color
 var accent: Color
 var guardians: Guardians
+var warmup: ShaderWarmup
+var register: Register
 var valley: Valley
 var calendar: Calendar
 var clouds: Array[Clouds] = []
@@ -172,15 +176,13 @@ func _ready() -> void:
 	calendar.show_behind_parent = true
 	add_child(calendar)
 	guardians = Guardians.new()
-	guardians.motion = motion
 	guardians.show_behind_parent = true
 	add_child(guardians)
-	guardians.setup()
+	guardians.setup(motion)
 	instrument = Instrument.new()
-	instrument.motion = motion
 	instrument.show_behind_parent = true
 	add_child(instrument)
-	instrument.setup(RODS)
+	instrument.setup(RODS, motion)
 	add_child(guardians.foreground)
 	add_pass("DragonBreath", current, BREATH, true)
 	charm = ColorRect.new()
@@ -196,6 +198,8 @@ func _ready() -> void:
 	glow.gradient = Gradient.new()
 	glow.gradient.colors = PackedColorArray([Color.WHITE, Color(Color.WHITE, 0.4), Color(Color.WHITE, 0.08), Color(Color.WHITE, 0.0)])
 	glow.gradient.offsets = PackedFloat32Array([0.0, 0.16, 0.5, 1.0])
+	register = Register.new()
+	add_child(register)
 	add_pass("ProtectText", protect, PROTECT, false)
 	sync_palette()
 	on_resized()
@@ -263,6 +267,59 @@ func on_resized() -> void:
 	pass
 
 
+func models_ready() -> bool:
+	return guardians.sculpture.get_surface_count() > 0 and instrument.brass_frame.get_surface_count() > 0 \
+			and instrument.pond.sculpture.get_surface_count() > 0 and valley.banks[1].get_surface_count() > 0
+
+
+## Keep the live stream connected during the first draw. The clock and
+## fade start together, after the graphics driver has seen the materials.
+func set_visual_visible(should_show: bool, animated: bool) -> void:
+	if warmup != null:
+		finish_warmup()
+	super.set_visual_visible(should_show, animated)
+	if not (should_show and animated) or ShaderWarmup.completed or DisplayServer.get_name() == "headless":
+		return
+	warmup = ShaderWarmup.new([guardians.camera, instrument.camera])
+	fade_tween.pause()
+	modulate.a = 0.01
+	RenderingServer.frame_post_draw.connect(on_warm_frame)
+	pass
+
+
+func on_warm_frame() -> void:
+	if not is_inside_tree():
+		finish_warmup()
+		return
+	if warmup.advance(models_ready()):
+		finish_warmup()
+		return
+	# Exercise the short-lived passes without firing any synthetic events.
+	instrument.petals.visible = true
+	instrument.place_ghost(0, 0, 0, true)
+	instrument.ghosts.visible_instance_count = 1
+	guardians.pair[0].trail.visible = true
+	charm.modulate.a = 1.0
+	valley.modulate.a = 1.0
+	valley.shells.visible = true
+	valley.sparks.set_shader_parameter("unit", unit)
+	valley.sparks.set_shader_parameter("field", size / unit)
+	pass
+
+
+func finish_warmup() -> void:
+	RenderingServer.frame_post_draw.disconnect(on_warm_frame)
+	warmup.restore()
+	warmup = null
+	last_preview = -1
+	modulate.a = 0.0
+	if fade_tween != null and fade_tween.is_valid():
+		fade_tween.play()
+	if is_inside_tree():
+		update_view(0.0)
+	pass
+
+
 func on_agent_start(_session_id: int) -> void:
 	motion.start()
 	tools.clear()
@@ -292,11 +349,14 @@ func on_agent_start(_session_id: int) -> void:
 	if instrument != null:
 		instrument.aim = Vector2.ZERO
 		guardians.reset()
+		valley.clear()
 		update_view(0.0)
 	pass
 
 
 func on_agent_end(_session_id: int, error_message: String) -> void:
+	if warmup != null:
+		finish_warmup()
 	clearing = true
 	chime.y = 0.0
 	tools.clear()
@@ -335,8 +395,13 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 	if stream_kind == OpenAiClient.STREAM_KIND_REASONING:
 		thinking = combine_energy(thinking, 0.22 + impulse * 8.0)
 		reasoning_charge += impulse * REASONING_GAIN
+		var last_tens := preview_value / 10
 		preview_value = mini(CAPACITY, maxi(preview_value, value) + int(reasoning_charge / UNIT_COST))
 		reasoning_charge = fmod(reasoning_charge, UNIT_COST)
+		# Long stretches of reasoning can turn the dial before there is a
+		# committed answer. Crossing a decade never commits the preview.
+		if preview_value / 10 > last_tens and preview_value > value:
+			motion.summon()
 		return
 	energy = combine_energy(energy, 0.24 + impulse * 9.0)
 	content_charge += impulse * CONTENT_GAIN
@@ -373,6 +438,8 @@ func on_tool_execution_end(session_id: int, tool_call_id: String, _tool_name: St
 		lead_rod = tool.rod
 		resonance = 0.0
 		chime.y = 0.0
+		if valley != null:
+			valley.cancel_salvo()
 		carries.clear()
 		clacks.clear()
 		for rod: Rod in rods:
@@ -417,8 +484,9 @@ func set_value(new_value: int) -> void:
 		return
 	var before := digits_of(value, RODS)
 	var after := digits_of(clamped, RODS)
-	var wait := 0.0
+	var carried := 0
 	for index in range(RODS):
+		var wait := CARRY_DELAY * carried
 		var rod := rods[index]
 		if before[index] != after[index]:
 			lead_rod = index
@@ -431,11 +499,13 @@ func set_value(new_value: int) -> void:
 			carries.append(Pulse.new(index, -1, wait))
 			if carries.size() > RODS:
 				carries.pop_front()
-			wait += CARRY_DELAY
-	if wait > CARRY_DELAY:
+			carried += 1
+	if carried >= 2:
 		motion.summon()
-	if wait > 0.0:
-		ring(lead_rod, 1.0 if wait > CARRY_DELAY else 0.42)
+		if valley != null:
+			valley.celebrate(clock, carried)
+	if carried > 0:
+		ring(lead_rod, 1.0 if carried >= 2 else 0.42)
 	if not clearing:
 		# Advance the escapement one division per unit. Coalesce large jumps
 		# so committing a long reasoning preview never whips the dial around.
@@ -474,9 +544,18 @@ static func rod_value(upper: int, lower: int) -> int:
 func step_abacus(delta: float) -> void:
 	clock += delta
 	if clearing:
+		# Carry the shutter into the cut for a few frames. Integrate the
+		# deceleration so a stop mid-turn also works on a slow display.
+		var elapsed := end_age
 		end_age += delta
+		if elapsed < 0.42:
+			var a := 1.0 - elapsed / 0.42
+			var b := maxf(0.0, 1.0 - end_age / 0.42)
+			motion.advance(0.14 * (a * a * a - b * b * b))
 	else:
 		motion.advance(delta)
+		if active_rod >= 0 and motion.opening:
+			motion.summon()
 	energy = maxf(0.0, energy - delta * 1.34)
 	thinking = maxf(0.0, thinking - delta * 0.86)
 	resonance = maxf(0.0, resonance - delta * 1.18)
@@ -511,7 +590,7 @@ func age_pulses(pulses: Array[Pulse], lifetime: float, delta: float) -> void:
 
 
 func _process(delta: float) -> void:
-	if not is_visible_in_tree() or size.x <= 0.0 or size.y <= 0.0:
+	if warmup != null or not is_visible_in_tree() or size.x <= 0.0 or size.y <= 0.0:
 		return
 	step_abacus(minf(delta, 0.1))
 	update_view(delta)
@@ -532,6 +611,8 @@ func update_view(delta: float) -> void:
 	var recoil := Vector2(sin(recoil_time * 27.0), 0.38 * sin(recoil_time * 36.0)) * rods[0].shake * 0.044 * unit
 	instrument.pose(size * 0.5 + recoil, unit, clock, aim, delta, ending, pulse)
 	instrument.seat_pond(clock, end_age, unit, resonance)
+	var lock := smoothstep(0.62, 0.90, motion.fold) * smoothstep(1.04, 1.35, clock)
+	register.align(instrument.project(instrument.pond.position), unit, value, preview_value, lock)
 	calendar.align(size * 0.5, unit, clock, ending, gold, dial_angle)
 	valley.align(size, unit, clock, instrument.aim, ending, resonance, ThemeColor.is_light_theme())
 	for cloud: Clouds in clouds:
@@ -547,6 +628,10 @@ func update_view(delta: float) -> void:
 	sky.set_shader_parameter("gaze", instrument.aim)
 	sky.set_shader_parameter("winding", dial_angle)
 	var activity := Vector4(energy, thinking, resonance, guardians.tension)
+	if instrument.pond.visible:
+		for dragon in guardians.pair:
+			var lips := instrument.pond.mouth(clock, dragon.hand)
+			dragon.mouth = (instrument.project(lips) - size * 0.5) / unit
 	guardians.frame(clock, instrument.aim, resonance, ending, rods[0].shake, ThemeColor.is_light_theme())
 	update_currents(ending)
 	sky.set_shader_parameter("activity", activity)
@@ -684,7 +769,7 @@ func draw_preview_label() -> void:
 		var label := StringUtils.format(I18n.t("agent.visuals.abacus_preview"), preview_value - value)
 		var font_size := clampi(roundi(unit * 0.2), Typography.label_small, Typography.title_medium)
 		var baseline := size * 0.5 + Vector2(0.0, unit * 3.58 + font_size * 0.34)
-		draw_centered_text(baseline, label, Fonts.medium(), font_size, Color(gold, 0.92))
+		draw_centered_text(baseline, label, Fonts.medium(), font_size, Color(gold, 0.92 * (1.0 - smoothstep(0.0, 0.2, motion.fold))))
 	pass
 
 

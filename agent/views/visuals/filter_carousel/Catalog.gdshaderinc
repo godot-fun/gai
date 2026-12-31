@@ -38,7 +38,7 @@ float exposure(vec3 c) {
 }
 
 float plate_at(vec2 uv, float lod) {
-	return exposure(textureLod(ui, uv, lod).rgb);
+	return exposure(textureLod(ui, uv, lod + log2(pattern_scale)).rgb);
 }
 
 vec2 turn(vec2 p, float radians) {
@@ -116,6 +116,23 @@ float glyph_mask(vec2 local, float tone) {
 	return float((row >> (4 - p.x)) & 1);
 }
 
+// Stagger the beginning of each stroke. Vary the pressure and let the
+// pencil lift off the tooth of the paper towards either end of its path.
+float pencil_stroke(vec2 axis, vec2 stroke, float pressure, float tooth) {
+	vec2 grid = axis / stroke;
+	grid.x += random_noise(vec2(floor(grid.y), 7.0));
+	vec2 id = floor(grid);
+	vec2 local = fract(grid) - 0.5;
+	float weight = random_noise(id);
+	float tilt = (random_noise(id + 19.0) - 0.5) * 0.48;
+	float bend = (weight - 0.5) * (0.28 - 1.2 * local.x * local.x);
+	float d = abs(local.y + local.x * tilt + bend + 0.13 * (tooth - 0.5));
+	float taper = 1.0 - smoothstep(0.11 + 0.17 * weight, 0.5, abs(local.x));
+	float radius = (0.14 + 0.24 * pressure) * taper;
+	float wax = 1.0 - smoothstep(radius * 0.45, radius + 0.04, d);
+	return wax * taper * (0.55 + 0.45 * weight) * (0.43 + 0.77 * tooth);
+}
+
 vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 	vec2 texel = 1.0 / screen_size;
 	vec2 p = uv * screen_size;
@@ -138,7 +155,13 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		// Four stocks: soft grain, hard noir, bleach retention and silver diffusion.
 		float tone = g * 0.66 + 0.28 * soft + 0.1;
 		if (treatment == 0) tone += 0.24 * (value_noise(p * 0.33) - 0.5);
-		if (treatment == 1) tone = smoothstep(0.23, 0.31, tone + edge * 0.65) * 0.82 + 0.05;
+		if (treatment == 1) {
+			// Hard key light through angled slats, softened by distance from the film.
+			float gate = p.y + p.x * 0.42 + 11.0 * wide;
+			float light = smoothstep(0.02, 0.5, cos(gate * 0.057) + 0.29 * q.x);
+			tone = 0.05 + 0.69 * smoothstep(0.23, 0.31, tone + edge * 0.65);
+			tone = tone * (0.28 + 0.72 * light) + 0.22 * light;
+		}
 		if (treatment == 2) tone = 0.22 + g * 0.64 + (g - wide) * 1.65 + 0.09 * ruling(p.y, 7.0, 0.62);
 		if (treatment == 3) tone = 0.19 + sqrt(wide) * 0.54 + 0.32 * edge + 0.22 * (value_noise(p * vec2(0.019, 0.28)) - 0.5);
 		filtered = vec3(tone) + (source - luminance(source)) * (treatment == 2 ? 0.56 : 0.0);
@@ -161,7 +184,10 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		if (protect_text) {
 			// Invert density against the UI stock, including when the stock is white.
 			float density = 0.77 - 0.57 * sqrt(soft) - 0.21 * wide + 0.28 * (g - soft);
-			filtered = vec3(density) - (source - luminance(source)) * 1.55;
+			float emulsion = fractal_noise(p * vec2(0.018, 0.13)) - 0.5;
+			float border = max(0.0, wide - soft);
+			vec3 mask = mix(vec3(0.73, 0.87, 1.0), vec3(1.0, 0.52, 0.27), smoothstep(0.09, 0.44, wide));
+			filtered = mask * (density + 0.21 * emulsion) - (source - luminance(source)) * 1.55 - border * 0.38;
 		}
 	} else if (mode == 6) {
 		float steps = max(2.0, levels);
@@ -182,14 +208,18 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 	} else if (mode == 7 || mode == 17) {
 		float pitch = max(3.0, s * 1.65);
 		vec2 at = (floor(p / pitch) + 0.5) * pitch * texel;
-		vec3 sample_color = textureLod(ui, at, max(log2(pitch) - 1.0, 0.0)).rgb;
+		vec3 sample_color = textureLod(ui, at, max(log2(pitch * pattern_scale) - 1.0, 0.0)).rgb;
 		float cell = floor(exposure(sample_color) * levels + 0.5) / levels;
 		float grid = mesh(p, pitch, min(1.15, pitch * 0.12));
 		if (mode == 7) {
 			filtered = vec3(0.16 + cell * 0.73) + (sample_color - luminance(sample_color)) * 1.4;
 			filtered *= 1.0 - 0.7 * grid;
 			if (treatment == 0) filtered += 0.092 * mod(dot(floor(p / pitch), vec2(1.0)), 2.0);
-			if (treatment == 2) filtered += 0.24 * step(0.5, bayer4(p / pitch));
+			if (treatment == 2) {
+				float screen = bayer4(p / pitch);
+				float fill = 0.17 + 0.52 * cell + 0.24 * sin(0.041 * p.y + 6.0 * wide);
+				filtered += vec3(0.2, 0.35, 0.44) * step(screen, fill);
+			}
 			if (treatment == 3) filtered += 0.11 * (fract(p.y / pitch) - 0.5);
 		} else {
 			float shadow = mesh(p - 1.0, pitch, 0.52);
@@ -202,8 +232,18 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		vec3 mask = phosphors(bent * screen_size, mode == 8 ? 3 - treatment * 3 : treatment, charge);
 		if (mode == 9 && treatment == 0) mask += 0.29 * ruling(p.y, 11.0, 1.0);
 		if (mode == 9 && treatment == 3) mask += 0.18 * ruling(p.x, 9.0, 1.3);
-		if (mode == 8) filtered = mask * 1.32 + (source - luminance(source)) + edge * 0.31;
-		else filtered = paper_color.rgb + ink_color.rgb * (mask * 1.54 + 0.16 * edge);
+		if (mode == 8) {
+			// Electron guns diverge towards the rim of the glass.
+			vec2 error = texel * radial * (5.0 + 19.0 * dot(radial, radial));
+			vec3 image = vec3(plate_at(bent - error, 1.7), soft, plate_at(bent + error, 1.7));
+			filtered = mask * 1.32 + (source - luminance(source)) + image * 0.47;
+			if (treatment == 1) {
+				float roll = cos(32.0 * bent.y + 0.4 * signal_time);
+				filtered += vec3(0.09, 0.2, 0.28) * (0.55 + 0.45 * roll) + 0.17 * edge;
+			}
+		} else {
+			filtered = paper_color.rgb + ink_color.rgb * (mask * 1.54 + 0.16 * edge);
+		}
 	} else if (mode == 10) {
 		float scintillation = random_noise(floor(p / 2.0) + floor(signal_time * 11.0)) - 0.5;
 		float amplifier = pow(max(0.0, 1.0 - dot(q, q) * 1.68), 2.0);
@@ -226,7 +266,11 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		vec2 at = uv + jump * texel;
 		vec3 rgb = vec3(plate_at(at + shift * texel, 1.35), plate_at(at, 0.9), plate_at(at - shift * texel, 1.35));
 		filtered = 0.054 + 0.83 * rgb + wide * 0.16;
-		if (mode == 12 && treatment == 0) filtered += 0.12 * vec3(1.0, 0.31, 0.22) * ruling(p.x, 9.0, 1.6);
+		if (mode == 12 && treatment == 0) {
+			vec3 registration = 3.0 * abs(rgb - rgb.gbr);
+			vec3 bars = cos(vec3(0.0, 2.094, 4.189) + p.x * 0.61 - 3.0 * wide);
+			filtered += 0.102 * (1.0 + bars) + 0.41 * registration;
+		}
 		if (mode == 12 && treatment == 1) filtered += vec3(0.29, 0.1, 0.18) * ruling(p.x - p.y, 15.0, 1.6);
 		if (mode == 13) filtered += step(0.75, seed) * vec3(0.14, 0.03, 0.22) * (0.4 + random_noise(floor(p / 8.0)));
 	} else if (mode == 14) {
@@ -235,7 +279,13 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		if (treatment == 2) grid = turn(p, 0.7854);
 		float plan = 0.31 * mesh(grid, 56.0, 0.83) + 0.14 * mesh(grid, 14.0, 0.5);
 		if (treatment == 1) plan += 0.16 * ruling(p.y, 24.25, 0.66);
-		if (treatment == 2) plan = 0.38 * spot_screen(grid, 14.0, 0.068, 0) + 0.15 * mesh(grid, 70.0, 0.68);
+		if (treatment == 2) {
+			// A rotated drafting lattice with subdivisions and registration ticks.
+			vec2 local = abs(mod(grid + 39.0, 78.0) - 39.0);
+			float ticks = mesh(grid, 78.0, 1.5) * (1.0 - smoothstep(7.0, 9.0, max(local.x, local.y)));
+			plan = 0.54 * spot_screen(grid, 13.0, 0.07, 0) + 0.27 * mesh(grid, 78.0, 0.83) + 0.59 * ticks;
+			plan += 0.2 * ruling(grid.x + grid.y + 9.0 * wide, 14.0, 0.7) * smoothstep(0.03, 0.19, soft);
+		}
 		filtered = ink_mix(g * 0.23 + edge * 1.21 + plan);
 	} else if (mode == 15) {
 		float tooth = value_noise(p * (treatment == 0 ? vec2(0.07, 0.63) : vec2(0.25, 0.18)));
@@ -269,7 +319,15 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		vec2 axis = texel * vec2(1.0, 1.0 - k * 2.0) * s;
 		float slope = plate_at(uv + axis, 1.1) - plate_at(uv - axis, 1.1);
 		float brushed = value_noise(p * vec2(0.018, 0.75)) - 0.5;
-		filtered = (0.33 + slope * 0.65 + brushed * (0.1 + k * 0.29)) * tint_color.rgb;
+		float grazing = plate_at(uv + axis * 4.0, 3.1) - plate_at(uv - axis * 4.0, 3.1);
+		float specular = 0.0;
+		if (treatment == 0) {
+			vec2 facet = abs(fract(turn(p, 0.57) / vec2(63.0, 34.0)) - 0.5);
+			float groove = max(facet.x, facet.y);
+			specular = 0.14 * (smoothstep(0.36, 0.43, groove) - 2.0 * smoothstep(0.43, 0.49, groove));
+			specular += 0.18 * sin(0.017 * p.x - 0.008 * p.y + 2.0 * wide);
+		}
+		filtered = (0.34 + slope * 0.79 + grazing * 0.47 + brushed * (0.1 + k * 0.29) + specular) * tint_color.rgb;
 	} else if (mode == 21) {
 		float split = treatment == 0 ? wide : (treatment == 1 ? edge : soft);
 		float pattern = treatment == 0 ? sin(0.37 * p.y + 9.0 * split) : (treatment == 1 ? cos(0.19 * p.x) : sin(0.58 * (p.x + p.y)));
@@ -277,9 +335,17 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		filtered = 0.87 * ink_mix(0.86 - 0.56 * split - 0.12 * pattern);
 	} else if (mode == 22) {
 		float phase = TIME * 0.28 + 4.0 * wide + 2.0 * g;
-		if (treatment == 1) phase += floor(uv.x * 18.0 + uv.y * 5.0) * 0.68;
+		float light = 0.33;
+		if (treatment == 0) {
+			float radius = length(radial);
+			float sweep = 2.0 * azimuth(radial) + 7.0 * radius + 1.5 * sin(p.y * 0.013);
+			phase += sweep;
+			light += 0.09 + 0.18 * sin(3.0 * sweep + 4.0 * soft);
+		} else {
+			phase += floor(uv.x * 18.0 + uv.y * 5.0) * 0.68;
+		}
 		vec3 hue = 0.5 + 0.5 * cos(phase + vec3(0.0, 2.09, 4.19));
-		filtered = hue * (0.33 + g * 0.41 + (0.26 + k * 0.54) * edge) + 0.19 * rotate_hue(source, phase);
+		filtered = hue * (light + g * 0.41 + (0.26 + k * 0.54) * edge) + 0.19 * rotate_hue(source, phase);
 	} else if (mode == 23) {
 		float dots = spot_screen(turn(p, 0.52), 7.0 + 6.0 * k, 0.22 + 0.41 * soft, treatment * 2);
 		vec3 comic = mix(vec3(0.13, 0.21, 0.44), vec3(1.0, 0.34, 0.22), floor(wide * levels) / levels);
@@ -349,10 +415,24 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		if (mode == 30) {
 			float v = plate_at(at, 1.25);
 			filtered = vec3(plate_at(at + texel * s, 1.6), v, plate_at(at - texel * s, 1.3));
-			filtered = (0.15 + filtered * 0.76 + 0.21 * tear * noise) * scan;
+			// The head switch produces a wide band of time-base error at the foot
+			// of the recording. Chroma loses lock before the luminance signal.
+			float roll = smoothstep(0.81, 0.97, uv.y);
+			float loss = smoothstep(0.52, 0.94, jitter + 0.38 * roll);
+			vec3 tint = vec3(0.11, 0.31, 0.39) + 0.18 * sin(line * 0.09 + vec3(0.0, 2.1, 4.2));
+			vec3 chroma = treatment == 0 ? tint * (0.3 + 0.66 * loss) : tint.bgr * tear;
+			filtered = (0.097 + filtered * 0.76 + chroma + roll * loss * noise * 0.43) * scan;
 		} else {
 			float sensor = plate_at(at, 1.2 + 1.8 * k);
-			if (treatment == 1) sensor = 0.12 + 0.53 * floor(sensor * 4.0) + 0.2 * step(0.62, jitter);
+			if (treatment == 1) {
+				// The IR illuminator overexposes the central range of the sensor.
+				float beam = max(0.0, 1.0 - 2.6 * dot(q, q));
+				float thermal_cell = plate_at((floor(p / 13.0) + 0.5) * 13.0 * texel, 3.2);
+				sensor = floor((thermal_cell + 0.21 * beam) * 5.0) * 0.23;
+				sensor += 0.29 * beam + 0.14 * mesh(p, 13.0, 0.68);
+			} else {
+				sensor += 0.09 * jitter + 0.14 * value_noise(vec2(p.x * 0.06, line));
+			}
 			filtered = ink_mix(0.12 + 0.61 * sensor + edge * (0.29 + k * 0.71)) * scan;
 		}
 	} else if (mode == 31 || mode == 32 || mode == 33) {
@@ -439,7 +519,7 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		if (mode == 63) error_color = 0.5 + 0.5 * cos(seed * 12.0 + vec3(0.0, 2.1, 4.2));
 		filtered = 0.046 + vec3(plate * 0.63) + error_color * damage * tint_color.rgb;
 	} else if (mode == 43) {
-		vec2 pitch = vec2(6.0, 9.0) * (2.0 + k);
+		vec2 pitch = vec2(6.0, 9.0) * round((2.0 + k) * pattern_scale) / pattern_scale;
 		vec2 cell = floor(p / pitch);
 		float tone = plate_at((cell + 0.5) * pitch * texel, log2(pitch.x) - 0.51);
 		float ink = glyph_mask(fract(p / pitch), sqrt(tone) * 0.97 + 0.24 * random_noise(cell));
@@ -501,7 +581,16 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 			charge += sample_light * (0.33 - f * 0.045);
 		}
 		float scan = 1.0;
-		if (mode == 51 && treatment == 1) scan = 0.48 + 0.67 * ruling(p.y, 8.0, 2.2);
+		if (mode == 51) {
+			if (treatment == 0) {
+				float phosphor = exp(-fract((p.x + charge * 27.0) / 29.0) * 2.61);
+				charge += 0.09 + phosphor * (0.28 + 0.76 * wide);
+				scan = 0.42 + 0.83 * ruling(p.y, 5.0, 1.35);
+			} else {
+				charge += 0.31 * pow(max(0.0, sin(0.09 * p.y + 0.011 * p.x + wide * 4.1)), 3.0);
+				scan = 0.48 + 0.67 * ruling(p.y, 8.0, 2.2);
+			}
+		}
 		if (mode == 52) {
 			float stripe = p.y + TIME * 1.3 + k * (0.63 * p.x + 6.0 * soft);
 			scan = 0.38 + 0.62 * ruling(stripe, 7.0 + 8.0 * k, 1.3 + k);
@@ -531,11 +620,27 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 			float rim = exp(-abs(wet - 0.43) * 24.0);
 			filtered = ink_mix(0.19 + 0.54 * smoothstep(0.21, 0.68, wet) + 0.19 * rim);
 		} else {
-			float nib = ruling(axis.y + fiber * 3.0, 4.5 + k * 3.0, 0.56 + soft);
-			float cross_line = ruling(axis.x - axis.y * 0.25 + pulp * 4.0, 8.0, 0.87 + wide);
-			vec3 wax = vec3(0.63, 0.56, 0.46) - vec3(0.09, 0.23, 0.38) * nib;
-			wax -= vec3(0.46, 0.23, 0.09) * cross_line * (0.15 + 0.62 * k + 0.41 * soft);
-			filtered = wax - 0.41 * edge + 0.41 * (pulp - 0.5) + (source - luminance(source)) * 2.0;
+			// Thin wax follows the paper tooth. Heavy strokes leave broken,
+			// overlapping arcs whose pressure follows the image underneath.
+			vec3 wax = vec3(0.66, 0.59, 0.47);
+			float tooth = 0.39 * fiber + 0.61 * noise;
+			vec2 grain = vec2(value_noise(axis * 0.009), value_noise(0.014 * axis + 45.0)) - 0.5;
+			if (treatment == 0) {
+				vec2 tracks = axis + 12.0 * grain + 6.0 * wide;
+				float nib = pencil_stroke(tracks, vec2(75.0, 5.0), 0.54 + soft, tooth);
+				float cross_line = pencil_stroke(turn(tracks, 0.47), vec2(46.0, 6.5), 0.24 + wide, tooth);
+				wax -= vec3(0.15, 0.31, 0.56) * nib + vec3(0.53, 0.34, 0.13) * cross_line;
+				wax += 0.19 * (pulp - 0.5) + vec3(0.12, 0.04, -0.14) * grain.x;
+			} else {
+				vec2 tracks = axis + 43.0 * grain + 9.0 * sin(axis.yx * 0.018 + 3.1 * wide);
+				float pressure = 0.56 + 0.59 * pulp + 0.29 * soft;
+				float red = pencil_stroke(tracks, vec2(99.0, 9.0), pressure, tooth);
+				float blue = pencil_stroke(turn(axis - 32.0 * grain.yx, -1.14), vec2(71.0, 13.0), pressure, tooth);
+				float gold = pencil_stroke(turn(tracks, 0.14), vec2(59.0, 6.0), pressure, tooth);
+				wax -= red * vec3(0.13, 0.58, 0.43) * (0.93 + grain.x) + blue * vec3(0.62, 0.36, 0.06) * (0.95 - grain.x);
+				wax += gold * vec3(0.27, 0.12, -0.18) + 0.16 * (pulp - 0.5);
+			}
+			filtered = wax - 0.41 * edge + (source - luminance(source)) * 2.0;
 		}
 	} else if (mode == 57) {
 		float emulsion = fractal_noise(uv * vec2(14.0, 5.0)) - 0.5;
@@ -592,8 +697,19 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		filtered = vec3(0.35, 0.39, 0.54) + n * 0.32 + dot(n, lamp) * 0.29;
 		if (treatment == 1) filtered += pow(max(0.0, dot(lamp, n)), 8.0) * 0.62 - 0.18 * step(0.01, length(n.xy));
 	} else if (mode == 67) {
-		float cut = ruling(p.y + p.x * (0.18 + k * 0.64) + 13.0 * soft + 26.0 * wide, s + 2.0, 1.0);
-		filtered = ink_mix(0.06 + 0.46 * cut + edge * 0.63);
+		float cut;
+		if (treatment == 0) {
+			float slide = p.y + p.x * 0.18 + 13.0 * soft + 26.0 * wide;
+			cut = 0.46 * ruling(slide, s + 2.0, 1.0) + 0.19 * ruling(slide + 2.0, 24.0, 0.57);
+		} else {
+			// Acid opens a lattice of grooves most deeply where the resist is thin.
+			vec2 grooves = turn(p, 0.67) + 10.0 * sin(0.04 * p.yx + 2.0 * wide);
+			float etch = fractal_noise(p * 0.021 + soft);
+			float resist = 0.95 + 2.4 * etch + soft;
+			cut = 0.29 * mesh(grooves + 22.0 * wide, s * 2.6, resist);
+			cut += 0.57 * ruling(etch * 83.0 + 51.0 * wide, 19.0, 0.94);
+		}
+		filtered = ink_mix(0.06 + cut + edge * 0.63);
 	} else if (mode == 68) {
 		vec2 cell = (floor(p / s) + 0.5) * s * texel;
 		float local = plate_at(cell, 1.0 + k * 1.71);
@@ -613,7 +729,16 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		float sensor = plate_at(at, 1.4);
 		float scan = 0.32 + 0.68 * ruling(p.y, 5.0 + k * 7.0, 1.35 + k * 1.5);
 		float gain = 0.09 + 0.29 * max(0.0, 1.0 - r2 * 4.1);
-		if (treatment == 1) sensor = floor(5.0 * pow(sensor, 0.64)) * 0.24;
+		if (treatment == 0) {
+			float row = floor(p.y / 13.0);
+			float shear = 1.0 - smoothstep(0.0, 0.26, abs(uv.y - 0.49));
+			sensor += 0.34 * plate_at(at + texel * vec2(20.0 * shear, 0.0), 2.0);
+			sensor += 0.16 * value_noise(vec2(row * 0.21, floor(p.x / 26.0) * 0.16));
+		} else {
+			float heat = plate_at((floor(p / s) + 0.5) * s * texel, 2.85);
+			sensor = floor(5.0 * pow(heat, 0.64)) * 0.24;
+			sensor += 0.31 * step(0.41, abs(heat - plate_at(at, 4.2))) + 0.19 * mesh(p, 60.0, 1.0);
+		}
 		filtered = ink_mix((gain + 0.64 * sensor + 0.53 * abs(sensor - wide)) * scan);
 	} else if (mode == 70) {
 		if (treatment == 0) {
@@ -628,17 +753,26 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		}
 	} else if (mode == 71) {
 		float mid = sqrt(smoothstep(0.02, 0.85, g));
-		float poster = floor((mid + 0.33 * wide) * 4.0) * 0.25;
-		poster += 0.24 * ruling(soft * 90.0 + p.x * 0.27, 12.0, 1.15);
-		filtered = ink_mix(0.06 + (treatment == 0 ? mid + 0.21 * edge : poster));
+		if (treatment == 0) {
+			// Local contrast separates the exposed and unexposed sides of an edge.
+			float shoulder = smoothstep(0.016, 0.24, wide);
+			float screen = spot_screen(turn(p, 0.68), 13.0, 0.08 + 0.31 * shoulder, 2);
+			filtered = ink_mix(0.042 + 0.64 * mid + 0.51 * edge + 0.21 * shoulder - 0.22 * screen);
+		} else {
+			float poster = floor((mid + 0.33 * wide) * 4.0) * 0.25;
+			poster += 0.24 * ruling(soft * 90.0 + p.x * 0.27, 12.0, 1.15);
+			filtered = ink_mix(0.06 + poster);
+		}
 	} else if (mode == 72) {
 		float response = 0.0;
 		for (int i = 1; i <= 4; i++) {
 			float f = float(i);
 			vec2 offset = turn(vec2(f * s, 0.0), 1.57 * k);
+			if (treatment == 0) offset *= 1.7 + f;
 			float echo = plate_at(uv - offset * texel, 1.32);
 			response += abs(echo - wide) * (0.78 - 0.14 * f);
 		}
+		if (treatment == 0) response += 0.13 * ruling(p.x + 17.0 * response, 21.0, 0.69);
 		filtered = ink_mix(0.068 + 0.29 * g + response);
 	} else if (mode == 73 || mode == 74) {
 		float band = floor(p.y / s);
@@ -646,6 +780,12 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		float shift = mode == 73 ? s * step(0.63, seed) * (seed - 0.5) * 7.0 : s * 0.84;
 		float bleed = plate_at(uv - texel * vec2(shift, k * 2.0), 1.42);
 		float scan = 0.67 + 0.33 * cos(p.y * (1.83 - k * 0.93) + (mode == 73 ? signal_time * 3.0 : 0.0));
+		if (mode == 73 && treatment == 1) {
+			float fold = p.x + 19.0 * sin(p.y * 0.053 + 2.5 * seed) + shift;
+			float pulse = ruling(fold + 21.0 * wide, 32.0, 2.2 + 3.1 * seed);
+			bleed += 0.59 * pulse + 0.23 * step(0.83, seed);
+			scan *= 1.0 - 0.73 * step(0.77, random_noise(vec2(band, floor(fold / 61.0))));
+		}
 		if (mode == 74 && treatment == 0) {
 			scan *= 0.32 + 0.82 * ruling(p.y, 8.0, 1.66);
 			bleed += 0.37 * value_noise(vec2(p.x * 0.009, band * 0.22));
@@ -756,7 +896,16 @@ vec3 catalog_filter(vec2 uv, vec2 screen_size, vec3 source) {
 		float radius = length(radial);
 		float angle = azimuth(radial) / 6.2831853 + 0.5;
 		vec2 at = vec2(fract(angle + TIME * 0.015), pow(radius * 1.4142, 0.44 + s * 0.068));
-		filtered = vec3(0.17, 0.083, 0.048) + plate_at(at, 1.5) * vec3(0.94, 0.75, 0.49);
+		float falloff = 1.0;
+		if (treatment == 1) {
+			// Log-polar sampling converts adjacent rows into a continuous spiral.
+			// Mirror each repeated plate so its two boundaries meet.
+			float depth = -log2(max(radius, 0.002));
+			at.x = fract(at.x + depth * 0.27);
+			at.y = 1.0 - abs(mod(depth * 1.18 + 2.0 * angle, 2.0) - 1.0);
+			falloff = (0.54 + 0.46 * smoothstep(0.0, 0.17, at.y)) * smoothstep(0.005, 0.082, radius);
+		}
+		filtered = (vec3(0.17, 0.083, 0.048) + plate_at(at, 1.5) * vec3(0.94, 0.75, 0.49)) * falloff;
 	} else if (mode == 85) {
 		float echoes = 0.0;
 		for (int i = 0; i < 5; i++) {

@@ -45,6 +45,18 @@ static func prepare() -> void:
 	pass
 
 
+## Swim station zero in Koi.gdshader. Project the point just ahead of
+## the lips so the sun and moon can leave the basin with the two fish.
+func mouth(phase: float, side: float) -> Vector3:
+	var index := 0.0 if side > 0.0 else 1.0
+	var angle := phase * 1.59 + index * PI + 0.077 * sin(1.92 * phase)
+	var wave := sin(5.33 * phase + index)
+	var radius := 0.407 + 0.103 * sin(-0.2) + 0.017 * wave
+	var point := Vector2(radius, 0.076).rotated(angle)
+	var lift := 0.043 * cos(phase * 2.1) + 0.024 * wave
+	return transform * Vector3(point.x, point.y, lift)
+
+
 func ripple(phase: float, flare: float) -> void:
 	glaze.set_shader_parameter("phase", phase)
 	glaze.set_shader_parameter("flare", flare)
