@@ -124,8 +124,7 @@ void fragment() {
 	vec2 resolution = vec2(textureSize(ui, 0));
 	vec2 screen_size = resolution / pattern_scale;
 	vec2 pixel = uv * resolution;
-	vec4 backdrop = protect_text ? protected_ui(uv) : vec4(texture(ui, uv).rgb, 0.0);
-	vec3 source = backdrop.rgb;
+	vec3 source = textureLod(ui, uv, 0.0).rgb;
 	vec3 filtered = source;
 	if (mode == 1) {
 		filtered = noir(uv, screen_size);
@@ -133,10 +132,6 @@ void fragment() {
 		filtered = photographic_plate(uv, screen_size);
 	} else if (mode == 57) {
 		filtered = light_leak(uv, screen_size);
-	} else if (mode == 14) {
-		filtered = cyanotype(uv, screen_size);
-	} else if (mode == 11) {
-		filtered = thermogram(uv, screen_size);
 	} else if (mode == 3) {
 		filtered = newsprint(uv, screen_size);
 	} else if (mode == 31) {
@@ -151,8 +146,6 @@ void fragment() {
 		filtered = cathode_ray(uv, screen_size);
 	} else if (mode == 43) {
 		filtered = character_display(uv, screen_size);
-	} else if (mode == 30) {
-		filtered = tracking(uv, screen_size);
 	} else if (mode == 96) {
 		filtered = trace_monitor(uv, screen_size);
 	} else if (mode == 41) {
@@ -169,14 +162,10 @@ void fragment() {
 		filtered = topography(uv, screen_size);
 	} else if (mode == 97) {
 		filtered = refractive_sheet(uv, screen_size);
-	} else if (mode == 98) {
-		filtered = phase_plate(uv, screen_size);
 	} else if (mode == 59) {
 		filtered = fluted_glass(uv, screen_size);
 	} else if (mode == 60) {
 		filtered = fresnel_lens(uv, screen_size);
-	} else if (mode == 16) {
-		filtered = neon(uv, screen_size);
 	} else if (mode == 78) {
 		filtered = leaded_glass(uv, screen_size);
 	} else if (mode == 80) {
@@ -208,25 +197,32 @@ void fragment() {
 		float bias = log2(pattern_scale);
 		vec3 local = textureLod(ui, uv, 2.0 + bias).rgb;
 		vec3 line = textureLod(ui, uv, 3.4 + bias).rgb;
-		float detail = max(visual_peak(abs(source - local)), 0.72 * visual_peak(abs(source - line)));
+		float fine_detail = visual_peak(abs(source - local));
+		float line_detail = visual_peak(abs(source - line));
+		float detail = max(fine_detail, 0.62 * line_detail);
 		float distance_to_paper = visual_peak(abs(source - paper.rgb));
 		float panel = smoothstep(0.115, 0.46, distance_to_paper);
 		// Avoid turning the spaces between strokes into a white or black outline.
 		float opposite_stock = smoothstep(0.32, 0.51, visual_peak(abs(line - paper.rgb)));
 		float core = max(opposite_stock, smoothstep(0.076, 0.23, distance_to_paper));
-		float ink = smoothstep(0.052, 0.236, detail) * mix(0.4, 1.0, core);
+		float ink = smoothstep(0.041, 0.218, detail) * mix(0.22, 1.0, core);
 		// Thin out dense patterns behind whole lines of copy. Uniform coloured
 		// panels have no local contrast and keep their surface texture.
 		vec3 region = textureLod(ui, uv, 4.6 + bias).rgb;
 		float adjacent = stroke_neighborhood(uv, 2.1 / screen_size, 1.85 + bias, source);
-		float surround = smoothstep(0.014, 0.086, max(adjacent, visual_peak(abs(source - region))));
-		amount *= (1.0 - ink) * (1.0 - 0.18 * backdrop.a) * (1.0 - 0.39 * panel);
+		// At a solid swatch boundary the broad mip includes the neighbouring
+		// panel. Trust the small footprint there so the finish reaches the edge.
+		float band = visual_peak(abs(source - region)) * (1.0 - panel);
+		float support = max(0.74 * adjacent, line_detail * (0.78 - 0.55 * panel));
+		float surround = smoothstep(0.009, 0.18, support + 0.42 * band);
+		float paper_mask = 0.99 - 0.16 * smoothstep(0.012, 0.13, distance_to_paper);
+		amount *= (1.0 - ink) * paper_mask * (1.0 - 0.44 * panel);
 
 		filtered += activity * 0.042 * (1.0 - filtered);
 		float shift = luminance(filtered - source);
 		// A preserved gray glyph can still disappear when a highlight reaches
 		// its brightness. Compress large excursions in the spaces around it.
-		float shoulder = 0.54 / (1.0 + 5.2 * max(0.0, abs(shift) - 0.074));
+		float shoulder = 0.55 / (1.0 + 6.5 * max(0.0, abs(shift) - 0.056));
 		amount *= mix(1.0, shoulder, surround);
 		filtered -= panel * 0.65 * sign(shift) * max(0.0, abs(shift) - 0.22);
 	}

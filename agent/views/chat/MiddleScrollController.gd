@@ -38,13 +38,12 @@ func _init() -> void:
 func setup(p_scroll: ScrollContainer) -> void:
 	scroll = p_scroll
 	scroll.get_window().window_input.connect(on_window_input)
-	AgentEvents.events.theme_changed.connect(apply_theme)
-	AgentEvents.events.theme_color_changed.connect(apply_theme)
-	apply_theme()
+	AgentEvents.events.theme_color_changed.connect(apply_accent_color)
+	apply_accent_color()
 	pass
 
 
-func apply_theme() -> void:
+func apply_accent_color() -> void:
 	shader_material.set_shader_parameter("accent_color", ThemeColor.accent_theme_color())
 	pass
 

@@ -123,6 +123,18 @@ func bottom_below_a_tall_reply_keeps_the_previous_reply_test() -> void:
 	pass
 
 
+func middle_scroll_indicator_uses_accent_only_test() -> void:
+	var nav := build_history()
+	var indicator := MiddleScrollController.new()
+	nav.chat_scroll.add_child(indicator)
+	indicator.setup(nav.chat_scroll)
+	assert(indicator.shader_material.get_shader_parameter("accent_color") == ThemeColor.accent_theme_color())
+	assert(AgentEvents.events.theme_color_changed.is_connected(indicator.apply_accent_color))
+	assert(not AgentEvents.events.theme_changed.is_connected(indicator.apply_accent_color))
+	nav.chat_scroll.queue_free()
+	pass
+
+
 func uncached_history_follows_late_layout_until_user_scrolls_test() -> void:
 	var nav := build_history()
 	nav.middle_scroll_controller = MiddleScrollController.new()

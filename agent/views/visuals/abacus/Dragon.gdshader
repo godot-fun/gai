@@ -9,6 +9,7 @@ uniform bool jade;
 uniform float phase;
 // Draw, roar, recoil and signed distance into the close pass.
 uniform vec4 action;
+uniform vec3 grip;
 uniform float breath;
 uniform float flare;
 uniform float reveal;
@@ -26,7 +27,11 @@ mat2 hinge(float a) {
 
 // Curl the four digits in sequence, unfold the elbow and finally rotate
 // the whole chain at the shoulder. The opposite side trails the stroke.
-void grasp(inout vec3 p, inout vec3 n, float joint, vec2 weights) {
+vec3 swing(vec3 value, vec3 axis, float a) {
+	return value * cos(a) + cross(axis, value) * sin(a) + axis * dot(axis, value) * (1.0 - cos(a));
+}
+
+void grasp(inout vec3 p, inout vec3 n, float joint, vec2 weights, mat3 frame) {
 	bool hind = joint > 5.0;
 	float flank = sign(joint - (hind ? 7.41 : 2.84));
 	float gait = phase * 1.81 + joint * 1.36 + flank;
@@ -41,10 +46,10 @@ void grasp(inout vec3 p, inout vec3 n, float joint, vec2 weights) {
 		mat2 claw = hinge(0.23 * reach * fan - 0.33 * draw * fan + 0.19 * sin(gait - digit * 0.52));
 		p.xy = claw * (p.xy - paw) + paw;
 		n.xy = claw * n.xy;
-		mat2 grip = hinge(flank * (0.29 * draw - 0.43 * reach + 0.16 * sin(gait + fan)));
+		mat2 curl = hinge(flank * (0.29 * draw - 0.43 * reach + 0.16 * sin(gait + fan)));
 		vec2 pivot = vec2(paw.y, 0.548 * flank);
-		p.yz = grip * (p.yz - pivot) + pivot;
-		n.yz = grip * n.yz;
+		p.yz = curl * (p.yz - pivot) + pivot;
+		n.yz = curl * n.yz;
 	}
 	mat2 lower = hinge(weights.x * counter * (0.21 * sin(gait - 1.37) + 0.41 * draw - 0.68 * reach + action.z * 0.38));
 	p.xy = lower * (p.xy - elbow) + elbow;
@@ -56,6 +61,22 @@ void grasp(inout vec3 p, inout vec3 n, float joint, vec2 weights) {
 	vec2 socket = vec2(-0.038, 0.208 * flank);
 	p.yz = spread * (p.yz - socket) + socket;
 	n.yz = spread * n.yz;
+	if (!hind && action.y > 0.0) {
+		// Solve the shoulder swing from the articulated wrist to the grip
+		// direction, retaining the distinct depth of the left and right paws.
+		vec3 pivot = vec3(0.0, socket);
+		vec2 hand = lower * (paw - elbow) + elbow;
+		vec3 arm = vec3(shoulder * (hand - pivot.xy), 0.34 * flank);
+		arm.yz = spread * arm.yz;
+		arm = normalize(arm);
+		vec3 reach_dir = vec3(hinge(flank * 0.32) * grip.xy, grip.z);
+		vec3 goal = normalize(transpose(frame) * reach_dir + vec3(0.17 * flank, -0.12, 0.41 * flank));
+		vec3 axis = cross(arm, goal);
+		float angle = atan(length(axis), dot(arm, goal)) * 0.84 * action.y;
+		axis /= max(length(axis), 0.00001);
+		p = pivot + swing(p - pivot, axis, angle) * (1.0 + (0.29 + 0.11 * flank) * action.y);
+		n = swing(n, axis, angle);
+	}
 }
 
 void vertex() {
@@ -78,7 +99,7 @@ void vertex() {
 		p.y -= blink * (p.y - 0.069 + 0.29 * (p.x - 0.202));
 		NORMAL.y /= 1.0 - blink;
 	} else if (UV2.y < -1.5) {
-		grasp(p, NORMAL, along, COLOR.gb);
+		grasp(p, NORMAL, along, COLOR.gb, frame);
 	} else if (UV2.y < -0.5) {
 		float angle = -0.069 - 0.062 * sin(2.3 * phase) - 0.178 * breath;
 		mat2 jaw = hinge(mix(angle, -0.65 - 0.04 * cos(phase * 17.0), action.y));

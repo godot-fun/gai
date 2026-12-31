@@ -6,8 +6,8 @@ extends RefCounted
 const DialMotion := preload("res://agent/views/visuals/abacus/DialMotion.gd")
 const COIL: Array[Vector3] = [
 	Vector3(-7.15, 1.82, 1.29), Vector3(-8.36, 1.37, 0.95),
-	Vector3(-8.49, 0.18, 0.16), Vector3(-7.26, -0.41, -0.78),
-	Vector3(-6.29, 0.29, -1.37), Vector3(-5.71, -0.87, -0.79),
+	Vector3(-8.49, 0.18, 0.16), Vector3(-7.43, 0.24, -0.64),
+	Vector3(-6.28, -0.23, -0.89), Vector3(-5.97, -1.35, -0.46),
 	Vector3(-6.58, -1.91, 0.41), Vector3(-7.47, -2.54, 0.94),
 	Vector3(-7.18, -3.52, 0.71), Vector3(-5.76, -4.06, -0.11),
 	Vector3(-4.38, -3.62, -0.72), Vector3(-2.61, -3.38, -0.41),
@@ -18,7 +18,7 @@ const STRIKE: Array[Vector3] = [
 	Vector3(-5.06, 1.53, 4.99), Vector3(-6.83, 2.03, 4.26),
 	Vector3(-8.27, 1.86, 2.85), Vector3(-8.64, 0.41, 1.35),
 	Vector3(-7.58, -0.79, 0.33), Vector3(-6.20, -1.02, -0.47),
-	Vector3(-5.62, -1.96, -0.93), Vector3(-6.49, -3.13, -0.71),
+	Vector3(-5.83, -2.09, -0.93), Vector3(-6.33, -3.13, -0.71),
 	Vector3(-5.68, -4.21, 0.06), Vector3(-4.11, -4.04, 0.68),
 	Vector3(-2.75, -3.42, 0.39), Vector3(-1.32, -3.42, -0.23),
 	Vector3(0.59, -4.18, -0.69), Vector3(2.36, -3.97, -0.87),
@@ -85,7 +85,7 @@ func kick_at(d: float) -> float:
 func thrust(index: int, resting: Vector3) -> Vector3:
 	var d := float(index)
 	var pulse := time - 0.039 * d
-	var wind := smoothstep(-1.36 + lead, -0.98 + lead, pulse)
+	var wind := smoothstep(-1.36 + lead, -0.98 + lead, pulse + 0.017 * d)
 	var lunge := smoothstep(-1.053 + lead, -0.523 + lead, pulse)
 	var strike := smoothstep(-0.24, -0.018, pulse)
 	var answer := kick_at(d)
@@ -96,8 +96,8 @@ func thrust(index: int, resting: Vector3) -> Vector3:
 	point.x += head * (0.54 * strike - 1.87 * answer - 0.135 * (1.0 - lunge))
 	point.y += head * ((0.66 + 0.083 * hand) * sin(PI * lunge) - 0.46 * strike + 1.08 * answer)
 	point.z += head * (0.31 * strike - 2.71 * answer - 0.38 * lunge)
-	point.x += 0.45 * wave * smoothstep(1.0, 5.4, d)
-	point.y += (0.13 + 0.54 * tail) * cos(pulse * 7.42 - 0.83 * d + hand)
+	point.x += 0.34 * wave * smoothstep(1.0, 5.4, d)
+	point.y += (0.13 + 0.43 * tail) * cos(pulse * 7.42 - 0.83 * d + hand)
 	point.z += 0.45 * sin(pulse * 6.77 - 1.17 * d) * (1.0 - head)
 	point *= size
 	point.x *= hand

@@ -71,11 +71,7 @@ static func apply_send_button(send_button: Button) -> void:
 	pass
 
 
-static func apply_queue_badge(badge: Label, collapsed: bool, queue_count: int) -> void:
-	badge.visible = collapsed and queue_count > 0
-	if not badge.visible:
-		return
-	badge.text = "9+" if queue_count > 9 else str(queue_count)
+static func apply_queue_badge(badge: Label) -> void:
 	badge.add_theme_font_override("font", Fonts.semibold())
 	badge.add_theme_font_size_override("font_size", Typography.label_small)
 	badge.add_theme_color_override("font_color", Color.WHITE)

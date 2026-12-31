@@ -124,15 +124,16 @@ vec3 wax_pencil(vec2 uv, vec2 size) {
 	float fibre = value_noise(axis * vec2(0.018, 0.41));
 	float pulp = fractal_noise(p * vec2(0.037, 0.023));
 	float tooth = 0.39 * fibre + 0.61 * random_noise(p);
-	vec2 grain = vec2(value_noise(axis * 0.007), value_noise(0.011 * axis + 45.0)) - 0.5;
+	vec2 grain = vec2(value_noise(axis * 0.006), value_noise(0.012 * axis + 45.0)) - 0.5;
+	float area = smoothstep(0.21, 0.81, value_noise(axis * 0.005 + 39.0) + 0.23 * broad);
 	vec2 tracks = axis + 42.0 * grain + 8.0 * sin(axis.yx * 0.017 + 3.1 * broad);
 	float pressure = 0.07 + 0.54 * pulp + 0.42 * detail + 0.26 * grain.x;
-	float red = pencil_stroke(tracks, vec2(87.0, 8.3), pressure, tooth) * (0.79 + 1.14 * grain.x);
-	float blue = pencil_stroke(turn(axis - 32.0 * grain.yx, -1.14), vec2(74.0, 11.0), pressure, tooth) * (0.78 - 1.12 * grain.x);
-	float gold = pencil_stroke(turn(tracks, 0.14), vec2(52.0, 5.3), pressure, tooth);
-	vec3 night = vec3(0.11, 0.084, 0.155) + 0.15 * broad;
+	float red = pencil_stroke(tracks, vec2(87.0, 8.3), pressure, tooth) * (0.12 + 0.86 * area);
+	float blue = pencil_stroke(turn(axis - 32.0 * grain.yx, -1.14), vec2(74.0, 11.0), pressure, tooth) * (1.0 - 0.91 * area);
+	float gold = pencil_stroke(turn(tracks, 0.14), vec2(52.0, 7.1), pressure, tooth) * (0.41 + 0.72 * grain.y);
+	vec3 night = mix(vec3(0.041, 0.107, 0.22), vec3(0.28, 0.063, 0.067), area) + 0.16 * broad;
 	night += red * vec3(0.87, 0.11, 0.082) + blue * vec3(0.02, 0.38, 0.81) + gold * vec3(0.76, 0.55, 0.17);
-	vec3 day = vec3(1.0, 0.944, 0.8) - 0.18 * broad;
+	vec3 day = mix(vec3(0.75, 0.92, 0.94), vec3(1.0, 0.83, 0.61), area) - 0.18 * broad;
 	day -= red * vec3(0.096, 0.72, 0.6) + blue * vec3(0.94, 0.56, 0.18) + gold * vec3(0.028, 0.32, 0.73);
 	return stock(night, day) + 0.17 * (pulp - 0.5);
 }
@@ -284,11 +285,11 @@ vec3 mirror_cut(vec2 uv, vec2 size) {
 	float glint = exp(-bevel * 36.0) + 0.61 * exp(-facet * 73.0);
 	float tilts = 0.5 + 0.5 * cos(3.14159 * dot(floor(diamond), vec2(1.0, 0.5)) + 0.14 * signal_time);
 	float cut = local.x > local.y ? 0.78 : 0.38;
-	float level = 0.116 + cut * (0.56 * tilts + 0.45 * facet) + 0.42 * print_value + 0.24 * reflection;
+	float level = 0.136 + cut * (0.66 * tilts + 0.54 * facet) + 0.42 * print_value + 0.24 * reflection;
 	vec3 jewel = mix(vec3(0.059, 0.44, 0.72), vec3(0.69, 0.15, 0.67), local.x);
 	jewel = mix(jewel, vec3(0.99, 0.72, 0.31), smoothstep(0.72, 0.93, local.y));
 	vec3 color = pow(max(0.0, level), 1.44) * jewel + vec3(0.36, 0.41, 0.48) * glint;
-	return stock(vec3(0.032, 0.04, 0.13) + color, mix(vec3(0.88, 0.89, 1.0), color, 0.56) + 0.22 * glint);
+	return stock(vec3(0.032, 0.04, 0.13) + color, mix(vec3(0.98, 0.92, 1.0), color, 0.53) + 0.22 * glint);
 }
 
 // One turn advances by an integer number of arms. Wrapping only that

@@ -139,7 +139,7 @@ class Guardian extends RefCounted:
 		var phase := t + (2.91 if hand < 0.0 else 0.0)
 		var bank_turn := smoothstep(0.0, 1.52, -aspect_turn)
 		var twist := bank_turn * (-0.315 if hand < 0.0 else -0.11)
-		var tilt := Basis(Vector3.BACK, aspect_turn + twist)
+		var tilt := Basis(Vector3.BACK, aspect_turn + twist * (1.0 - flight.brace))
 		var inset := (1.0 / rest_zoom - 1.0) * 5.61
 		var angle := 0.429 + azimuth - aspect_turn
 		var drift_3d := Vector3(drift.x, -drift.y, 0.0)
@@ -185,6 +185,8 @@ class Guardian extends RefCounted:
 		banking = PI * hand * (1.0 - smoothstep(-0.72, 0.72, nose.x * hand)) * arc
 		banking += 0.17 * flight.rush - hand * 0.23 * flight.recoil + 0.356 * flight.dive
 		var shoulder := -PI if hand < 0.0 else 0.0
+		var previous_axis := nose
+		var dorsal := (Vector3.BACK * hand).cross(nose).normalized()
 		for i in range(BONES):
 			var d := Dragon.LENGTH * float(i) / (BONES - 1)
 			while k + 1 < lengths.size() and lengths[k] < d:
@@ -196,10 +198,17 @@ class Guardian extends RefCounted:
 			var before := (samples[maxi(k - 2, 0)] - samples[k]).normalized()
 			var after := (samples[k - 1] - samples[mini(k + 1, samples.size() - 1)]).normalized()
 			var axis := nose.lerp(before.lerp(after, blend), smoothstep(0.0, 0.76, d)).normalized()
-			var up := (tilt.z * hand).cross(axis).normalized()
+			# Parallel transport survives a spine aimed straight at the
+			# viewer. Ease back toward the projected dorsal side only where
+			# the silhouette gives a reliable reference.
+			dorsal = Quaternion(previous_axis, axis) * dorsal
+			var outward := (Vector3.BACK * hand).cross(axis)
+			var lateral := outward - dorsal * dorsal.dot(outward)
+			dorsal = (dorsal + 0.24 * lateral).normalized()
+			previous_axis = axis
 			var bank := lerpf(0.094, 0.35, smoothstep(0.0, 2.0, d)) * sin(phase * 1.07 - d * 1.26)
 			bank += smoothstep(0.0, 1.97, d) * (0.52 * flight.pass_at(d) + 0.44 * flight.attack * sin(flight.time * 8.6 - d * 0.8))
-			up = up.rotated(axis, bank + lerpf(banking, shoulder, smoothstep(0.24, 2.62, d)))
+			var up := dorsal.rotated(axis, bank + lerpf(banking, shoulder, smoothstep(0.24, 2.62, d)))
 			var lens := scale_at(point.z)
 			frames.set_pixel(i, 0, Color(point.x, point.y, point.z, lens))
 			frames.set_pixel(i, 1, Color(axis.x, axis.y, axis.z, 1.0))
@@ -217,6 +226,7 @@ class Guardian extends RefCounted:
 		skin.set_shader_parameter("breath", focus)
 		skin.set_shader_parameter("pearl", pearl)
 		skin.set_shader_parameter("action", Vector4(flight.brace, flight.roar, flight.recoil, flight.dive))
+		skin.set_shader_parameter("grip", flight.tilt * Vector3(hand, -0.42 * hand, 0.14))
 		wake.set_shader_parameter("phase", phase)
 		pass
 

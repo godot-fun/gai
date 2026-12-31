@@ -9,24 +9,19 @@ static func visual_type_test() -> void:
 
 
 static func preset_catalog_test() -> void:
-	assert(FilterCarousel.PRESETS.size() >= 180)
 	var names: Dictionary[String, bool] = {}
-	var treatments: Dictionary[Vector2i, bool] = {}
-	var families: Dictionary[int, int] = {}
-	for family: Array in FilterCarousel.FAMILIES:
-		for mode: int in family:
-			assert(not families.has(mode))
-			families[mode] = 0
+	var modes: Dictionary[int, bool] = {}
+	var families := FilterCarousel.Catalog.Family.values()
 	for preset: Dictionary in FilterCarousel.PRESETS:
 		var name := str(preset["name"])
-		assert(not names.has(name))
 		var mode := int(preset["mode"])
-		var key := Vector2i(mode, int(preset.get("treatment", 0)))
-		assert(families.has(mode) and not treatments.has(key))
-		treatments[key] = true
-		families[mode] += 1
+		assert(not name.is_empty() and not names.has(name))
+		assert(mode > 0 and not modes.has(mode), name)
+		assert(FilterCarousel.Catalog.Family.values().has(preset["family"]))
+		families.erase(preset["family"])
 		names[name] = true
-	assert(not families.values().has(0))
+		modes[mode] = true
+	assert(families.is_empty())
 	pass
 
 
@@ -36,9 +31,12 @@ static func shader_and_presets_load_test() -> void:
 	assert(effect.filter_material.shader != null)
 	for index in range(FilterCarousel.PRESETS.size()):
 		effect.apply_preset(index)
-		assert(not effect.current_preset_name.is_empty())
-		var expected := int(FilterCarousel.PRESETS[index].get("treatment", 0))
-		assert(int(effect.filter_material.get_shader_parameter("treatment")) == expected)
+		var preset := FilterCarousel.PRESETS[index]
+		assert(effect.current_preset_name == preset["name"])
+		assert(int(effect.filter_material.get_shader_parameter("mode")) == preset["mode"])
+		assert(is_equal_approx(float(effect.filter_material.get_shader_parameter("grain_strength")), preset["grain"]))
+		assert(is_equal_approx(float(effect.filter_material.get_shader_parameter("vignette_strength")), preset["vignette"]))
+	assert(effect.find_first_mode(-1) == -1)
 	effect.free()
 	pass
 
@@ -60,12 +58,13 @@ func screen_filter_follows_parent_fade_test() -> void:
 	var visuals := VisualLayer.new()
 	view.add_child(visuals)
 	var effect := SimulateAgent.prepare_effect(visuals, Visuals.Type.FILTER_CAROUSEL) as FilterCarousel
-	effect.apply_preset(effect.find_first_mode(5))
+	effect.apply_preset(effect.find_first_mode(94))
 	effect.set_filter_strength(1.0)
 	effect.set_visual_visible(true, false)
 	await RenderingServer.frame_post_draw
 	var filtered := view.get_texture().get_image().get_pixel(32, 32)
-	assert(absf(filtered.r - paper.color.r) > 0.5)
+	var shift := filtered - paper.color
+	assert(Vector3(shift.r, shift.g, shift.b).length() > 0.3)
 	effect.modulate.a = 0.5
 	await RenderingServer.frame_post_draw
 	var half := view.get_texture().get_image().get_pixel(32, 32)
@@ -77,81 +76,86 @@ func screen_filter_follows_parent_fade_test() -> void:
 
 static func deck_covers_catalog_and_rotates_opening_styles_test() -> void:
 	var effect := FilterCarousel.new()
-	var mode_count := 0
-	for family: Array in FilterCarousel.FAMILIES:
-		mode_count += family.size()
-	for cycle in range(12):
+	var previous := -1
+	for cycle in range(24):
 		effect.rebuild_preset_order()
 		var order := effect.preset_order.duplicate()
-		var seen: Dictionary[int, bool] = {}
-		var families := FilterCarousel.FAMILIES.duplicate()
-		var has_showcase := false
-		for slot in range(mode_count):
-			var mode := int(FilterCarousel.PRESETS[order[slot]]["mode"])
-			assert(not seen.has(mode))
-			seen[mode] = true
-			if slot < FilterCarousel.FAMILIES.size():
-				for family: Array in families:
-					if family.has(mode):
-						has_showcase = has_showcase or mode == family.back()
-						families.erase(family)
-						break
-		assert(families.is_empty() and has_showcase)
-		for slot in range(order.size()):
-			assert(FilterCarousel.PRESETS[order[slot]]["mode"] != FilterCarousel.PRESETS[order[slot - 1]]["mode"])
-		order.sort()
 		assert(order.size() == FilterCarousel.PRESETS.size())
+		var remaining: Dictionary[int, int] = {}
+		for preset: Dictionary in FilterCarousel.PRESETS:
+			var family := int(preset["family"])
+			remaining[family] = remaining.get(family, 0) + 1
+		var round_order := remaining.keys()
+		for index in order:
+			var family := int(FilterCarousel.PRESETS[index]["family"])
+			assert(family != previous)
+			previous = family
+			assert(round_order.has(family))
+			round_order.erase(family)
+			remaining[family] -= 1
+			if remaining[family] == 0:
+				remaining.erase(family)
+			if round_order.is_empty():
+				round_order = remaining.keys()
+		assert(remaining.is_empty())
+		effect.preset_cursor = order.size() - 1
+		order.sort()
 		for i in range(order.size()):
 			assert(order[i] == i)
 	effect.free()
 	pass
 
 
-## With one neutral palette, two treatments of a mode must still make
-## different marks. Local luminance differences ignore a uniform brightness shift.
-func treatments_survive_a_shared_palette_test() -> void:
+## Remove colour, grain and vignette. Normalised luminance differences
+## reject both flat tints and the same pattern at another contrast or polarity.
+func distinct_screen_patterns_test() -> void:
 	if OSUtils.is_headless():
 		return
 	var tree := Engine.get_main_loop() as SceneTree
 	var view := SubViewport.new()
-	view.size = Vector2i(240, 144)
+	view.size = Vector2i(384, 240)
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	tree.root.add_child.call_deferred(view)
 	await view.ready
-	var paper := Colors.DARK_BACKGROUND
-	for i in range(4):
-		var panel := ColorRect.new()
-		panel.color = paper.lerp(Color.WHITE, [0.0, 0.07, 0.18, 1.0][i])
-		panel.position = Vector2(21 * i, 15 * i)
-		panel.size = Vector2(240 - 46 * i, 144 - 46 * i)
-		view.add_child(panel)
+	var background := ColorRect.new()
+	background.size = view.size
+	view.add_child(background)
 	var effect := FilterCarousel.new()
 	view.add_child(effect)
 	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	effect.on_agent_start(1)
 	effect.set_visual_visible(true, false)
-	effect.filter_material.set_shader_parameter("paper", paper)
-	var patterns: Dictionary[int, Array] = {}
-	for preset: Dictionary in FilterCarousel.PRESETS:
-		var neutral := preset.duplicate()
-		# Midtones leave room for both light-emitting and ink-absorbing processes.
-		neutral.merge({"ink": Color("303030"), "paper": Color("d0d0d0"), "tint": Color("999999"), "grain": 0.0, "vignette": 0.0}, true)
-		effect.configure_preset(effect.filter_material, neutral)
-		await RenderingServer.frame_post_draw
-		var frame := view.get_texture().get_image()
-		var pattern := PackedFloat32Array()
-		for y in range(4, 137, 7):
-			for x in range(3, 229, 7):
-				pattern.append(frame.get_pixel(x, y).get_luminance() - frame.get_pixel(x + 9, y + 5).get_luminance())
-		var mode := int(preset["mode"])
-		if not patterns.has(mode):
-			patterns[mode] = []
-		for other: PackedFloat32Array in patterns[mode]:
-			var difference := 0.0
+	effect.set_process(false)
+	effect.set_shared("pattern_scale", 1.0)
+	for paper: Color in [Colors.DARK_BACKGROUND, Colors.LIGHT_BACKGROUND]:
+		background.color = paper
+		effect.set_shared("paper", paper)
+		var patterns: Array[PackedFloat32Array] = []
+		for index in range(FilterCarousel.PRESETS.size()):
+			effect.apply_preset(index)
+			effect.set_shared("grain_strength", 0.0)
+			effect.set_shared("vignette_strength", 0.0)
+			await RenderingServer.frame_post_draw
+			var frame := view.get_texture().get_image()
+			var pattern := PackedFloat32Array()
+			var power := 0.0
+			for y in range(5, 221, 11):
+				for x in range(3, 358, 13):
+					var step := frame.get_pixel(x, y).get_luminance() - frame.get_pixel(x + 23, y + 17).get_luminance()
+					pattern.append(step)
+					power += step * step
+			var norm := sqrt(power)
+			var rms := norm / sqrt(pattern.size())
+			assert(rms > 0.04, effect.current_preset_name)
 			for i in range(pattern.size()):
-				difference += absf(other[i] - pattern[i])
-			assert(difference / pattern.size() > 1.0 / 255.0, str(preset["name"]))
-		patterns[mode].append(pattern)
+				pattern[i] /= norm
+			for other in range(patterns.size()):
+				var correlation := 0.0
+				var earlier := patterns[other]
+				for i in range(pattern.size()):
+					correlation += earlier[i] * pattern[i]
+				assert(absf(correlation) < 0.75, "%s / %s" % [FilterCarousel.PRESETS[other]["name"], effect.current_preset_name])
+			patterns.append(pattern)
 	view.free()
 	pass
 
@@ -268,12 +272,14 @@ func inverted_panel_keeps_ink_and_receives_texture_test() -> void:
 	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	effect.on_agent_start(1)
 	effect.set_visual_visible(true, false)
+	effect.set_process(false)
+	effect.set_shared("pattern_scale", 1.0)
 	for paper: Color in [Colors.DARK_BACKGROUND, Colors.LIGHT_BACKGROUND]:
 		effect.set_shared("paper", paper)
 		panel.color = Color("ebc359") if paper.r < 0.5 else Color("24549a")
 		glyph.color = paper
-		for mode: int in [14, 78, 90, 93, 95, 97, 99]:
-			effect.apply_preset(effect.find_first_mode(mode))
+		for index in range(FilterCarousel.PRESETS.size()):
+			effect.apply_preset(index)
 			await RenderingServer.frame_post_draw
 			var frame := view.get_texture().get_image()
 			var delta := frame.get_pixel(45, 40) - glyph.color
@@ -283,19 +289,23 @@ func inverted_panel_keeps_ink_and_receives_texture_test() -> void:
 				var diff := frame.get_pixel(x, 63) - panel.color
 				change += Vector3(diff.r, diff.g, diff.b).length()
 			assert(change > 0.28, effect.current_preset_name)
-	# A bright negative can wash out gray type even if the stem itself is
-	# untouched. Compare the space beside the stem with equally exposed paper.
-	panel.color = Colors.DARK_BACKGROUND
-	glyph.color = Color("999999")
-	effect.set_shared("paper", panel.color)
-	effect.set_shared("pattern_scale", 1.0)
-	effect.apply_preset(effect.find_first_mode(5))
-	await RenderingServer.frame_post_draw
-	var negative := view.get_texture().get_image()
-	var adjacent := negative.get_pixel(42, 40).get_luminance()
-	var exposed := negative.get_pixel(149, 40).get_luminance()
-	assert(exposed - adjacent > 0.09)
-	assert(absf(negative.get_pixel(45, 40).r - glyph.color.r) < 0.012)
+	# A stem with unchanged RGB can still disappear in a highlight. Measure
+	# the actual background beside the stem for every exposure and polarity.
+	for paper: Color in [Colors.DARK_BACKGROUND, Colors.LIGHT_BACKGROUND]:
+		panel.color = paper
+		glyph.color = Color("999999") if paper.r < 0.5 else Color("666666")
+		effect.set_shared("paper", paper)
+		for index in range(FilterCarousel.PRESETS.size()):
+			effect.apply_preset(index)
+			await RenderingServer.frame_post_draw
+			var frame := view.get_texture().get_image()
+			for y in range(25, 71):
+				var ink := frame.get_pixel(45, y)
+				var adjacent := frame.get_pixel(42, y).get_luminance()
+				var delta := ink - glyph.color
+				assert(Vector3(delta.r, delta.g, delta.b).length() < 0.012, effect.current_preset_name)
+				var contrast := ink.get_luminance() - adjacent if paper.r < 0.5 else adjacent - ink.get_luminance()
+				assert(contrast > 0.31, effect.current_preset_name)
 	view.free()
 	pass
 
@@ -324,12 +334,13 @@ func reveal_preserves_glyphs_and_parent_opacity_test() -> void:
 	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	effect.on_agent_start(1)
 	effect.set_visual_visible(true, false)
-	effect.apply_preset(effect.find_first_mode(5))
+	effect.apply_preset(effect.find_first_mode(94))
 	effect.set_process(false)
 	effect.modulate.a = 0.5
+	effect.set_shared("grain_strength", 0.0)
 	await RenderingServer.frame_post_draw
 	var before := view.get_texture().get_image()
-	var target := effect.find_first_mode(90)
+	var target := effect.find_first_mode(43)
 	effect.preset_order[1] = target
 	effect.show_next_preset()
 	effect._process(FilterCarousel.TRANSITION_SECONDS * 0.5)
@@ -353,8 +364,9 @@ func reveal_preserves_glyphs_and_parent_opacity_test() -> void:
 	pass
 
 
-## Check the entire frame, then change the underlying panel to prove the grade follows it.
-func full_frame_prints_follow_the_ui_test() -> void:
+## Disable text protection and the original RGB contribution so a fixed
+## overlay cannot pass this test simply because the source got brighter.
+func full_frame_filters_follow_the_ui_test() -> void:
 	if OSUtils.is_headless():
 		return
 	var tree := Engine.get_main_loop() as SceneTree
@@ -370,26 +382,43 @@ func full_frame_prints_follow_the_ui_test() -> void:
 	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	effect.on_agent_start(1)
 	effect.set_visual_visible(true, false)
+	effect.set_process(false)
+	effect.set_shared("pattern_scale", 1.0)
+	effect.set_filter_strength(1.0)
+	effect.set_shared("protect_text", false)
 	for bounds: Vector2i in [Vector2i(240, 144), Vector2i(144, 240)]:
 		view.size = bounds
 		for paper: Color in [Colors.DARK_BACKGROUND, Colors.LIGHT_BACKGROUND]:
 			effect.filter_material.set_shader_parameter("paper", paper)
 			var opposite := Color.BLACK if paper.r > 0.5 else Color.WHITE
-			for mode in range(88, 100):
+			for index in range(FilterCarousel.PRESETS.size()):
 				background.color = paper
-				effect.apply_preset(effect.find_first_mode(mode))
-				effect.filter_material.set_shader_parameter("grain_strength", 0.0)
+				effect.apply_preset(index)
+				effect.set_shared("grain_strength", 0.0)
+				effect.set_shared("vignette_strength", 0.0)
 				await RenderingServer.frame_post_draw
 				var frame := view.get_texture().get_image()
+				# A single pixel may land between threads or on a dark cut.
+				# Check a small area at each corner and one at the centre.
 				for uv: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.DOWN, Vector2.ONE, Vector2(0.5, 0.5)]:
-					var pos := Vector2i(uv * Vector2(bounds - Vector2i.ONE))
-					var diff := frame.get_pixelv(pos) - paper
-					assert(Vector3(diff.r, diff.g, diff.b).length() > 0.018)
+					var origin := Vector2i(uv * Vector2(bounds - Vector2i(32, 32)))
+					var coverage := 0.0
+					for dy in range(0, 32, 5):
+						for dx in range(0, 32, 5):
+							var diff := frame.get_pixelv(origin + Vector2i(dx, dy)) - paper
+							coverage += Vector3(diff.r, diff.g, diff.b).length()
+					assert(coverage / 49.0 > 0.025, effect.current_preset_name)
 				background.color = paper.lerp(opposite, 0.18)
 				await RenderingServer.frame_post_draw
-				var center := Vector2i(Vector2(bounds) * 0.5)
-				var delta := view.get_texture().get_image().get_pixelv(center) - frame.get_pixelv(center)
-				assert(Vector3(delta.r, delta.g, delta.b).length() > 0.04)
+				var changed := view.get_texture().get_image()
+				var change := 0.0
+				var samples := 0
+				for y in range(5, bounds.y, 15):
+					for x in range(5, bounds.x, 15):
+						var delta := changed.get_pixel(x, y) - frame.get_pixel(x, y)
+						change += Vector3(delta.r, delta.g, delta.b).length()
+						samples += 1
+				assert(change / samples > 0.04, effect.current_preset_name)
 	view.free()
 	pass
 
@@ -416,8 +445,8 @@ func texture_spacing_follows_ui_scale_test() -> void:
 	effect.set_process(false)
 	effect.set_shared("paper", paper.color)
 	var size := Vector2i(192, 112)
-	for mode: int in [14, 43, 95, 96, 97, 98, 99]:
-		effect.apply_preset(effect.find_first_mode(mode))
+	for index in range(FilterCarousel.PRESETS.size()):
+		effect.apply_preset(index)
 		effect.set_shared("grain_strength", 0.0)
 		view.size = size
 		effect.set_shared("pattern_scale", 1.0)

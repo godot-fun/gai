@@ -69,54 +69,6 @@ vec3 light_leak(vec2 uv, vec2 size) {
 	return mix(dye, vec3(1.0, 0.97, 0.69), flash * (0.76 + 0.13 * streak));
 }
 
-// Draw solid, offset and hidden edges from the same plan. Dashed projections
-// also expose the contours when the original text is masked at its true position.
-vec3 cyanotype(vec2 uv, vec2 size) {
-	vec2 p = uv * size;
-	float broad = plate_at(uv, 4.8);
-	float fine = plate_at(uv, 1.9);
-	float contour = length(plate_gradient(uv, 2.0 / size, 1.3));
-	vec2 offset = vec2(26.0, -15.0) / size;
-	vec2 slopes = abs(plate_gradient(uv - offset, 4.8 / size, 3.1));
-	float ghost = max(slopes.x, slopes.y) - 0.84 * min(slopes.x, slopes.y);
-	float projection = abs(plate_at(uv - offset, 3.0) - fine);
-	float minor = mesh(p, 16.0, 0.39);
-	float grid = mesh(p, 96.0, 0.65);
-	float ticks = max(ruling(p.x, 8.0, 0.48) * ruling(p.y, 96.0, 4.1),
-		ruling(p.y, 8.0, 0.48) * ruling(p.x, 96.0, 4.1));
-	vec2 axis = turn(p, -0.526);
-	float hatch = ruling(axis.y, 6.5, 0.76);
-	float guide = ruling(axis.y, 83.2, 0.56);
-	float hidden = ruling(p.x + p.y, 12.0, 3.83);
-	float dimension = ruling(p.y, 96.0, 0.54) * ruling(p.x + 0.5 * p.y, 384.0, 82.0);
-	float key = 0.077 * minor + 0.23 * grid + 0.48 * ticks + 0.13 * guide;
-	key += 0.24 * broad + 1.18 * contour + 0.34 * hidden * ghost + 0.52 * hatch * projection;
-	float fibre = fractal_noise(p * 0.008);
-	vec3 base = stock(vec3(0.022, 0.14, 0.34), vec3(0.86, 0.93, 0.98)) + 0.12 * (fibre - 0.5);
-	vec3 line = stock(vec3(0.74, 0.98, 1.0), vec3(0.018, 0.13, 0.39));
-	vec3 image = mix(base, line, clamp(key, 0.0, 1.0));
-	return mix(image, stock(vec3(1.0, 0.75, 0.33), vec3(0.85, 0.22, 0.045)), max(0.27 * smoothstep(0.07, 0.23, ghost) * hidden, dimension * 0.85));
-}
-
-// Treat local contrast as an emitter and diffuse it over several radii.
-// The cold end has its own long wavelength field even on unprinted paper.
-vec3 thermogram(vec2 uv, vec2 size) {
-	vec2 p = uv * size;
-	float core = plate_at(uv, 2.5);
-	float spread = plate_at(uv, 5.3);
-	float ambient = plate_at(uv, 7.1);
-	float plume = fractal_noise(p * vec2(0.004, 0.008) + 0.47 * spread);
-	float current = fractal_noise(p * 0.0057 + vec2(1.9, 3.8) * plume);
-	float energy = 0.24 * core + 0.53 * spread + 0.48 * ambient + 0.56 * abs(spread - core);
-	float heat = clamp(0.016 + 0.29 * plume + 0.74 * (current - 0.41) + energy, 0.0, 1.0);
-	vec3 cold = mix(vec3(0.016, 0.013, 0.102), vec3(0.19, 0.075, 0.65), smoothstep(0.02, 0.31, heat));
-	vec3 mid = mix(cold, vec3(0.82, 0.045, 0.28), smoothstep(0.27, 0.56, heat));
-	vec3 hot = mix(mid, vec3(1.0, 0.55, 0.038), smoothstep(0.48, 0.78, heat));
-	vec3 image = mix(hot, vec3(1.0, 1.0, 0.83), smoothstep(0.71, 0.97, heat));
-	float pixels = 0.074 * mesh(p, 5.0, 0.31);
-	return stock(image * (1.0 - pixels), mix(vec3(1.0, 0.96, 0.86), image, 0.45 + 0.53 * heat) + pixels);
-}
-
 // Electronic signals
 
 // Barrel distortion, defocused guns and phosphor apertures live in three
@@ -189,32 +141,6 @@ vec3 character_display(vec2 uv, vec2 size) {
 	float glow = 0.047 * cloud + 0.29 * halo + 0.12 * value;
 	float ink = mark * (0.4 + 0.5 * seed + 0.3 * cloud);
 	return mix(field, dye, min(1.0, glow + ink));
-}
-
-// Horizontal time-base error is coherent for a run of scanlines. The
-// chroma channel has less bandwidth and reaches the head later than luma.
-vec3 tracking(vec2 uv, vec2 size) {
-	vec2 p = uv * size;
-	float t = 0.56 * signal_time;
-	float row = floor(p.y / 2.0);
-	float band = value_noise(vec2(row * 0.059, t));
-	float fine = value_noise(vec2(row, t * 3.5));
-	float head = abs(fract(uv.y * 1.41 + 0.013 * sin(t) + 0.224) - 0.5);
-	float skew = exp(-head * 27.0);
-	float slip = (band - 0.5) * 13.0 + skew * (46.0 + 52.0 * fine);
-	vec2 at = uv + vec2(slip / size.x, 0.0);
-	float brightness = plate_at(at, 2.2);
-	float colour = plate_at(at - vec2(15.0, 1.0) / size, 3.4);
-	float echo = plate_at(at + vec2(21.0, 0.0) / size, 2.8);
-	float stripe = sin(17.9 * uv.y + 0.4 * band + 0.39 * t);
-	float roll = 0.5 + 0.5 * cos(8.1 * uv.y + 0.3 * t);
-	vec3 bleed = mix(vec3(0.065, 0.4, 0.75), vec3(0.99, 0.125, 0.33), 0.5 + 0.5 * stripe);
-	float noise = value_noise(vec2((p.x + slip) * 0.064, row * 5.1 + t));
-	float dropout = smoothstep(0.47, 0.81, noise) * (skew + 0.44 * smoothstep(0.8, 1.0, band));
-	float scan = 0.076 * cos(p.y * 2.0944) + (fine - 0.5) * 0.097;
-	vec3 image = vec3(0.037, 0.054, 0.12) + (0.1 + 0.24 * roll + 0.14 * band) * bleed;
-	image += vec3(0.58 * colour, 0.51 * brightness, 0.54 * echo) + scan + dropout * vec3(0.84, 0.73, 0.52);
-	return stock(image, vec3(1.04, 1.07, 1.04) - 0.8 * image.gbr);
 }
 
 // Integrate the neighbouring traces that can bend into this pixel.

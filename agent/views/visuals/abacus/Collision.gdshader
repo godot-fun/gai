@@ -42,14 +42,15 @@ vec3 torrent(vec2 p, vec4 jaw, float progress, float sign_side, float pixel) {
 	if (edge > 1.47) { return vec3(0.0); }
 	float s = mix(extension, u * span * 1.35, jet);
 	float retreat = smoothstep(0.024, 0.202, time);
-	charge *= 1.0 - smoothstep(0.92 - retreat, 1.35 - retreat, r / span);
+	charge *= 1.0 - smoothstep(1.74 - 1.66 * retreat, 2.01 - 1.70 * retreat, r / span);
 	float advance = s * 3.87 - 22.4 * time;
 	vec2 uv = vec2(advance, d * 6.24 + 0.43 * sin(s * 4.34)) + sign_side * 8.31;
 	float warp = smoke(uv * 0.89) - 0.5;
 	float licks = smoke(uv * vec2(1.66, 2.04) + 3.29 * warp);
 	float fire = exp(-abs(d + warp * 0.26) / width * 1.67);
 	fire *= smoothstep(0.07, 0.66, licks + 0.44 * warp) * allow;
-	float blaze = exp(-throat * (9.8 - 4.0 * from_lip)) * (1.19 + licks);
+	float blaze = exp(-throat * (8.6 - 3.4 * from_lip)) * (1.19 + licks);
+	blaze += exp(-length(p - root) * 6.4) * (0.53 + 0.47 * warp);
 	float envelope = (1.0 - smoothstep(0.0, width * (2.41 + warp), edge));
 	float strands = 0.0;
 	float ribbon = 0.0;
@@ -65,9 +66,9 @@ vec3 torrent(vec2 p, vec4 jaw, float progress, float sign_side, float pixel) {
 	vec3 ember = sign_side > 0.0 ? FIRE : ICE;
 	vec3 jewel = sign_side > 0.0 ? SUN : MOON;
 	vec3 white = sign_side > 0.0 ? WHITE : vec3(0.83, 1.0, 1.0);
-	float heat = 0.28 * envelope * (0.46 + licks) + fire * 1.28 + 0.33 * blaze;
+	float heat = 0.28 * envelope * (0.46 + licks) + fire * 1.28 + 0.64 * blaze;
 	float wire = (0.57 * strands + 0.34 * ribbon) * allow;
-	float core_light = 0.42 * max(0.0, blaze - 0.41) + max(0.0, fire - 0.18) * 2.72;
+	float core_light = 0.62 * max(0.0, blaze - 0.41) + max(0.0, fire - 0.18) * 2.72;
 	return charge * (ember * heat + jewel * (wire + heat * heat * 0.53) + white * (core_light + strands * allow * 0.39));
 }
 

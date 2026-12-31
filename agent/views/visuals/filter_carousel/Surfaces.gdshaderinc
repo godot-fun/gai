@@ -38,30 +38,6 @@ vec3 refractive_sheet(vec2 uv, vec2 size) {
 	return color + stock(focus, -focus.bgr);
 }
 
-// A phase plate converts amplitude gradients into false colour. Sample the
-// height difference along both axes, then use its direction as an analyser.
-vec3 phase_plate(vec2 uv, vec2 size) {
-	vec2 p = uv * size;
-	float broad = plate_at(uv, 4.8);
-	vec2 tilt = plate_gradient(uv, 17.0 / size, 2.7);
-	vec2 field = p * 0.0087;
-	float tension = fractal_noise(field + 0.62 * broad);
-	float warp = 0.78 * sin(field.y * 1.56) + 0.57 * sin(field.x + 0.61 * field.y) + tension * 1.3;
-	vec2 strain = vec2(cos(2.3 * field.x + warp), sin(1.9 * field.y - warp));
-	// The crossed analyser suppresses light along the stress axes. Use
-	// the double-angle identity so an unstressed point has no singularity.
-	vec2 stress = 0.24 * strain + 0.49 * tilt / (1.0 + 2.5 * length(tilt));
-	float delay = 53.0 * (length(stress) + 0.11 * broad) + 3.5 * tension;
-	vec2 axes = vec2(stress.x * stress.x - stress.y * stress.y, 2.0 * stress.x * stress.y);
-	float analyser = turn(axes, 0.28 * signal_time).y / (dot(stress, stress) + 0.003);
-	float transmission = 0.092 + 0.69 * analyser * analyser;
-	vec3 bands = 0.5 - 0.5 * cos(delay * vec3(0.81, 0.96, 1.174)) / (1.0 + 0.28 * fwidth(delay) * pattern_scale);
-	vec3 dye = bands.r * vec3(0.89, 0.25, 0.24) + bands.g * vec3(0.07, 0.75, 0.57) + bands.b * vec3(0.35, 0.35, 0.94);
-	vec3 negative = vec3(0.055, 0.036, 0.12) + dye * transmission;
-	vec3 positive = vec3(1.0, 0.92, 0.98) - (1.0 - 0.93 * dye) * (0.19 + 0.8 * transmission);
-	return stock(negative, positive);
-}
-
 // Refract the source through parallel cylindrical flutes. The three
 // wavelengths leave at slightly different angles on either side of a rib.
 vec3 fluted_glass(vec2 uv, vec2 size) {
@@ -82,9 +58,9 @@ vec3 fluted_glass(vec2 uv, vec2 size) {
 	vec3 lens = tint + refraction * 0.44 + 0.18 * wide;
 	lens += beam * mix(vec3(0.94, 0.52, 0.14), spectrum, 0.57) * (0.63 + 0.45 * bend);
 	vec3 shine = vec3(1.0, 0.95, 0.78) * (rim + 0.52 * ridge + 0.18 * beam);
-	vec3 daylight = mix(vec3(0.64, 0.82, 0.91), vec3(0.96, 0.87, 0.68), 0.48 + 0.45 * bend);
+	vec3 daylight = mix(vec3(0.29, 0.61, 0.71), vec3(0.98, 0.82, 0.52), 0.46 + 0.57 * bend + 0.27 * sin(uv.y * 4.51 + uv.x * 3.8));
 	daylight -= 0.39 * refraction + 0.23 * wide;
-	daylight += 0.54 * shine + beam * (spectrum - 0.61) * 0.26;
+	daylight += 0.52 * shine + beam * (spectrum - 0.43) * 0.37;
 	return stock(lens + shine, daylight);
 }
 
@@ -110,33 +86,6 @@ vec3 fresnel_lens(vec2 uv, vec2 size) {
 	vec3 base = vec3(0.066, 0.051, 0.17) + groove_light * vec3(0.64, 0.73, 0.91) + 0.34 * view;
 	vec3 lens = (base + prism) * smoothstep(0.0, 8.0, r);
 	return stock(lens, vec3(0.983, 0.964, 1.0) - 0.85 * base - 0.37 * (glint + secondary) + 0.51 * prism);
-}
-
-// Pass a sharp core, a coloured tube and a diffuse halo through the same
-// folded coordinates. Their folds bend where contrast changes on the source.
-vec3 neon(vec2 uv, vec2 size) {
-	vec2 p = uv * size;
-	float diffuse = plate_at(uv, 5.7);
-	float line = plate_at(uv, 3.4);
-	float rim = length(plate_gradient(uv, 2.4 / size, 1.8));
-	vec2 axis = turn(p, -0.118);
-	float y = axis.y + 22.0 * diffuse;
-	float x = axis.x + 0.52 * y;
-	float fold = min(137.0, max(0.0, abs(fract(x / 550.0) - 0.5) * 550.0 - 64.0));
-	float track = y + fold * 0.69;
-	float lane = track / 154.0;
-	float id = floor(lane - 0.5) + smoothstep(0.19, 0.81, fract(lane - 0.5));
-	float d = abs(fract(track / 154.0) - 0.5) * 154.0;
-	float rail = min(d, abs(d - 11.0 - 4.0 * diffuse));
-	float contour = smoothstep(0.047, 0.22, rim);
-	float bloom = 0.31 * exp(-rail * 0.04) + 0.53 * exp(-rail * 0.27);
-	float core = 1.0 - smoothstep(0.45, 1.67, rail);
-	float gas = 0.5 + 0.5 * sin(0.0076 * x + id * 3.17 + 0.32 * signal_time);
-	vec3 tube = mix(vec3(0.05, 0.93, 1.0), vec3(1.0, 0.043, 0.39), smoothstep(0.28, 0.76, gas));
-	float glow = bloom + 0.29 * line + 0.81 * contour;
-	vec3 night = vec3(0.056, 0.016, 0.126) + tube * glow + vec3(0.79, 0.77, 0.82) * core;
-	vec3 day = vec3(0.996, 0.917, 0.967) - (1.0 - tube * 0.64) * (0.64 * glow + 0.52 * core);
-	return stock(night, day);
 }
 
 // Reflective and woven materials
@@ -174,7 +123,10 @@ vec3 leaded_glass(vec2 uv, vec2 size) {
 	float seed = random_noise(key + 8.0);
 	float light = plate_at(uv + 21.0 * axis / size, 3.26);
 	float broad = plate_at(uv, 5.0);
-	float glass = fractal_noise(p * vec2(0.037, 0.088) + seed * 14.0);
+	vec2 flow = turn(p, seed * 3.14159);
+	float glass = fractal_noise(flow * vec2(0.041, 0.134) + seed * 14.0);
+	float stria = value_noise(flow * vec2(0.034, 0.24) + 2.2 * glass);
+	float flare = pow(clamp(0.5 + 0.5 * sin(0.011 * p.x + 0.017 * p.y + 0.36 * signal_time + 1.31 * glass), 0.0, 1.0), 4.0);
 	float hue = value_noise(key * 0.18) + 0.21 * (seed - 0.5) + 0.149 * light;
 	vec3 jewel = mix(vec3(0.08, 0.11, 0.79), vec3(0.014, 0.76, 0.88), smoothstep(0.16, 0.47, hue));
 	jewel = mix(jewel, vec3(0.019, 0.61, 0.38), smoothstep(0.45, 0.56, hue));
@@ -182,10 +134,10 @@ vec3 leaded_glass(vec2 uv, vec2 size) {
 	jewel = mix(jewel, vec3(0.89, 0.054, 0.16), smoothstep(0.66, 0.8, hue));
 	float direction = dot(normalize(other - axis), vec2(-0.6, -0.8));
 	float bevel = exp(-abs(dist - 1.97) * 0.84);
-	float transmit = 0.31 + 0.49 * seed + 0.33 * glass + 0.48 * light + 0.15 * broad + 0.39 * axis.y;
-	vec3 pane = jewel * transmit + 0.34 * bevel * direction + 0.26 * pow(glass, 4.0);
+	float transmit = 0.23 + 0.42 * seed + 0.5 * glass + 0.47 * light + 0.15 * broad + 0.46 * axis.y + 0.22 * flare;
+	vec3 pane = jewel * transmit + 0.38 * bevel * direction + 0.34 * pow(glass, 4.0) + 0.52 * flare * stria * stria;
 	pane = stock(pane * 0.87, mix(vec3(1.0, 0.93, 0.79), pane, 0.74));
-	vec3 solder = vec3(0.043, 0.032, 0.074) + 0.34 * max(0.0, direction) * exp(-abs(dist - 0.72) * 3.1);
+	vec3 solder = vec3(0.043, 0.032, 0.074) + 0.42 * max(0.0, direction) * exp(-abs(dist - 0.61) * 3.1);
 	return mix(solder, pane, smoothstep(0.77, 1.69, dist));
 }
 
@@ -203,7 +155,7 @@ vec3 stone(vec2 uv, vec2 size) {
 	float strata = 0.78 * bed + 0.38 * drift + 0.18 * soft + 0.095 * density;
 	float inclusion = 0.54 * strata + 0.46 * fractal_noise(q + vec2(0.29 * crystal, 1.09 * drift));
 	float fault_line = abs(inclusion - 0.56);
-	float width = 0.0034 + 0.016 * pow(crystal, 2.0);
+	float width = 0.0023 + 0.013 * pow(crystal, 2.0);
 	float gold = 1.0 - smoothstep(width, width + 0.009, fault_line);
 	float halo = exp(-fault_line * 23.0) * (0.16 + 0.23 * drift);
 	float vein = exp(-abs(strata - 0.71) * 103.0) + 0.53 * exp(-abs(drift - 0.39) * 147.0);
@@ -212,41 +164,60 @@ vec3 stone(vec2 uv, vec2 size) {
 		mix(vec3(0.4, 0.67, 0.61), vec3(0.97, 0.97, 0.79), curve));
 	jade += 0.22 * vein + stock(vec3(halo), vec3(-halo));
 	float shine = 0.5 + 0.5 * sin(axis.x * 0.018 + 13.0 * bed + 0.43 * signal_time);
-	vec3 gilding = mix(vec3(0.63, 0.29, 0.037), vec3(1.0, 0.922, 0.52), 0.76 * shine + 0.39 * crystal);
+	vec3 gilding = mix(vec3(0.63, 0.29, 0.037), vec3(1.0, 0.922, 0.52), 0.72 * shine + 0.34 * crystal);
+	float rim = exp(-abs(fault_line - width) * 275.0);
+	float polish = value_noise(p * vec2(0.12, 0.4)) - 0.5;
+	gilding += 0.38 * rim * shine + 0.24 * polish - 0.17 * smoothstep(width, width + 0.009, fault_line);
 	return mix(jade, gilding, gold);
 }
 
-// Five-harness satin. The ornament reverses the floats of warp and weft.
-// Measure across each thread to shade the curved silk and the gold filament.
+// The damask is woven on a staggered diamond repeat. A lobed medallion,
+// two ogee borders and the connecting ribs select the metallic weft.
+vec2 jacquard(vec2 point, float tone) {
+	vec2 p = point / vec2(171.0, 217.0);
+	vec2 a = fract(p) - 0.5;
+	vec2 b = fract(p + 0.5) - 0.5;
+	vec2 cell = abs(a.x) + abs(a.y) < 0.5 ? a : b;
+	vec2 q = 2.0 * abs(cell);
+	float u = q.x + q.y + 0.074 * sin(6.283185 * (q.x + q.y)) + 0.086 * sin(3.14159 * (q.x + q.y)) * cos(6.283185 * q.x);
+	float frame = 1.0 - smoothstep(0.01, 0.042, min(abs(u - 0.92), abs(u - 0.762)));
+	float angle = azimuth(q);
+	float radius = length(q);
+	float flower = radius + 0.072 * cos(angle * 8.0) - 0.067 * tone;
+	float rim = 1.0 - smoothstep(0.016, 0.069, abs(flower - 0.432));
+	float petals = smoothstep(0.38, 0.64, cos(angle * 8.0)) * (1.0 - smoothstep(0.29, 0.36, radius));
+	float link = (1.0 - smoothstep(0.029, 0.069, min(q.x, q.y))) * smoothstep(0.48, 0.67, radius);
+	return vec2(max(max(frame, rim), max(petals, link)), smoothstep(0.47, 0.61, u) - smoothstep(0.78, 0.92, u));
+}
+
+// Five-harness satin. Reverse the floats under the brocade. A glancing light
+// illuminates the gold and silk at different angles across the same fabric.
 vec3 brocade(vec2 uv, vec2 size) {
 	vec2 p = uv * size;
-	vec2 grid = p / 4.5;
+	vec2 grid = p / 3.0;
 	vec2 cell = floor(grid);
 	vec2 local = fract(grid) - 0.5;
-	float tone = plate_at((cell + 0.5) * 4.5 / size, 2.4);
+	float tone = plate_at((cell + 0.5) * 3.0 / size, 2.4);
 	float wash = plate_at(uv, 4.8);
-	vec2 axis = cell * vec2(0.112, 0.088);
-	float vine = sin(axis.x + 0.95 * sin(axis.y)) * sin(axis.y - 0.97 * sin(axis.x));
-	float leaf = cos(2.0 * axis.y + sin(2.0 * axis.x)) * sin(2.0 * axis.x + 1.68 * sin(axis.y));
-	float pattern = vine + 0.44 * leaf + 0.73 * tone - 0.11;
-	float motif = smoothstep(0.015, 0.21, pattern);
-	float edging = 1.0 - smoothstep(0.042, 0.155, abs(pattern + 0.127));
+	vec2 motif = jacquard((cell + 0.5) * 3.0, tone);
 	float warp = step(1.0, mod(cell.x + 2.0 * cell.y, 5.0));
-	if (motif > 0.5) warp = 1.0 - warp;
+	if (motif.x > 0.5) warp = 1.0 - warp;
 	float across = mix(local.y, local.x, warp);
 	float along = mix(local.x, local.y, warp);
 	float roundness = sqrt(max(0.0, 1.0 - 4.0 * across * across));
-	float overlap = 1.0 - 0.37 * smoothstep(0.23, 0.54, abs(along));
-	float fibre = 0.85 + 0.15 * cos(15.7 * across + along * 0.94);
+	float overlap = 1.0 - 0.29 * smoothstep(0.23, 0.54, abs(along));
 	float light = sin(signal_time * 0.52 + p.x * 0.012 + p.y * 0.003 + 1.7 * wash);
 	float glint = exp(-abs(across - 0.21 * light) * 11.0);
-	float twist = roundness * overlap * fibre;
-	vec3 silk = stock(vec3(0.48, 0.046, 0.143), vec3(0.89, 0.44, 0.37));
-	vec3 gold = mix(vec3(0.8, 0.29, 0.05), vec3(1.0, 0.85, 0.37), 0.57 + 0.4 * light);
-	float metal = max(edging, 0.85 * motif) * (0.68 + 0.32 * (1.0 - warp));
-	vec3 thread = mix(silk, gold, metal) * (0.65 + 0.36 * wash + 0.39 * tone - 0.23 * light * warp);
-	thread = thread * twist + glint * (0.081 + 0.18 * motif + 0.26 * edging) * vec3(1.0, 0.78, 0.56);
-	return stock(vec3(0.137, 0.018, 0.062) + thread, vec3(1.0, 0.85, 0.69) * (1.0 - 0.74 * twist) + thread * 0.68);
+	float twist = roundness * overlap;
+	vec3 silk = stock(vec3(0.4, 0.019, 0.084), vec3(1.0, 0.82, 0.56));
+	vec3 gold = stock(mix(vec3(0.88, 0.38, 0.061), vec3(1.0, 0.9, 0.52), 0.5 + 0.45 * light),
+		mix(vec3(0.71, 0.31, 0.027), vec3(0.54, 0.061, 0.022), 0.5 + 0.46 * light));
+	float metal = motif.x * (0.88 - 0.31 * warp);
+	float weave = 0.36 + 0.49 * twist + 0.29 * motif.y + 0.15 * glint + 0.29 * wash + 0.31 * tone;
+	vec3 field = silk * (0.55 + 0.43 * weave - 0.19 * light * warp);
+	vec3 thread = mix(field, gold, metal) * (0.47 + 0.56 * twist);
+	thread += glint * (0.08 + 0.34 * metal) * vec3(1.0, 0.74, 0.36);
+	return stock(thread + vec3(0.05, 0.011, 0.026), mix(vec3(1.0, 0.91, 0.8), thread, 0.82) - 0.16 * wash);
 }
 
 // A smoothly warped liquid normal reflects broad studio lights, the dark

@@ -35,14 +35,12 @@ var passive: bool = false
 
 func setup() -> void:
 	focus_mode = Control.FOCUS_NONE
-	AgentEvents.events.theme_changed.connect(apply_theme)
-	AgentEvents.events.theme_color_changed.connect(apply_theme)
-	AgentEvents.events.locale_changed.connect(apply_theme)
 	AgentEvents.events.session_selected.connect(refresh)
 	AgentEvents.events.message_complete.connect(on_message_complete)
 	AgentEvents.events.compaction_start.connect(on_compaction_start)
 	AgentEvents.events.compaction_end.connect(on_compaction_end)
-	apply_theme()
+	apply_interaction()
+	refresh()
 	pass
 
 
@@ -155,15 +153,11 @@ func refresh(_session_id: int = 0, _previous_session_id: int = 0) -> void:
 	if not is_inside_tree():
 		return
 	apply_compacting(CompactionManager.is_compacting(AgentSessionManager.active_session_id))
-	# Repaint even without a session: a theme switch recolors the track alone.
-	queue_redraw()
 	var session := AgentSessionStore.load_session(AgentSessionManager.active_session_id)
-	if session == null:
-		return
 	# The arc shows the same share automatic compaction compares with its threshold, so the ring and the
 	# trigger can never disagree.
-	usage_ratio = session.get_usage_ratio()
-	usage_color = text_color_for_ratio(usage_ratio)
+	usage_ratio = session.get_usage_ratio() if session != null else 0.0
+	apply_theme()
 	pass
 
 
@@ -265,8 +259,8 @@ func set_spinner_angle(angle: float) -> void:
 
 
 func apply_theme() -> void:
-	apply_interaction()
-	refresh()
+	usage_color = text_color_for_ratio(usage_ratio)
+	queue_redraw()
 	pass
 
 

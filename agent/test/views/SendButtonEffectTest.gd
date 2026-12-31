@@ -43,6 +43,16 @@ func make_flight_effect() -> SendButtonEffect:
 	return effect
 
 
+func button_resize_updates_geometry_test() -> void:
+	var effect := make_effect()
+	var button := effect.get_parent() as Button
+	button.size = ControlSize.square(ControlSize.xl)
+	assert(effect.size == button.size)
+	assert(effect.paint.get_shader_parameter("button_size") == button.size)
+	button.free()
+	pass
+
+
 func launch_survives_queue_refresh_test() -> void:
 	var effect := make_effect()
 	effect.show_mode(SendButtonEffect.Mode.READY, 1)

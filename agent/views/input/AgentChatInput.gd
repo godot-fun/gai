@@ -147,15 +147,15 @@ func pin_compaction_to_inner() -> void:
 
 func on_ui_theme_changed() -> void:
 	apply_theme()
-	refresh_from_active_session()
-	refresh_moving_border()
+	relayout_if_height_changed()
 	pass
 
 
-## Locale copy owned by the composer: the placeholder and the collapsed tooltip.
 func on_locale_changed() -> void:
 	apply_locale()
-	on_ui_theme_changed()
+	model_selector.refresh()
+	refresh_queue()
+	relayout_if_height_changed()
 	pass
 
 
@@ -260,7 +260,8 @@ func apply_theme() -> void:
 	ChatInputTheme.apply_completion(input_field)
 	ChatInputTheme.apply_send_button(send_button)
 	send_effect.apply_theme()
-	refresh_send_button()
+	ChatInputTheme.apply_queue_badge(send_effect.queue_badge)
+	compaction_button.apply_theme()
 	model_selector.apply_theme()
 	apply_queue_theme()
 	pass
@@ -299,7 +300,9 @@ func refresh_send_button() -> void:
 			send_button.tooltip_text = I18n.t("agent.input.click_to_ask")
 		SendButtonEffect.Mode.READY:
 			send_button.tooltip_text = I18n.t("agent.input.send")
-	ChatInputTheme.apply_queue_badge(send_effect.queue_badge, not expanded, get_pending_queue_count())
+	var count := get_pending_queue_count()
+	send_effect.queue_badge.visible = not expanded and count > 0
+	send_effect.queue_badge.text = "9+" if count > 9 else str(count)
 	pass
 
 
@@ -409,20 +412,18 @@ func refresh_queue() -> void:
 	var header := ChatInputQueueRow.new()
 	header.setup(
 		StringUtils.format(I18n.t("agent.input.queued"), session.pending_messages.size()),
-		I18n.t("agent.input.continue_queue"),
-		ChatInputTheme.make_resume_icon(ControlSize.icon_md, ThemeColor.accent_theme_color()), true)
+		I18n.t("agent.input.continue_queue"), true)
 	if not RuntimeManager.is_running(session.id):
 		header.action_pressed.connect(RuntimeManager.try_run_next_message.bind(session.id))
 	else:
 		header.action_button.visible = false
 	queue_rows.add_child(header)
-	var delete_icon := ChatInputTheme.make_trash_icon(ControlSize.icon_md, ThemeColor.accent_theme_color())
 	for queued: String in session.pending_messages:
 		var row := ChatInputQueueRow.new()
-		row.setup(queued.replace(FileUtils.NEWLINE_LF, " "), I18n.t("agent.input.delete_queued"), delete_icon, false)
+		row.setup(queued.replace(FileUtils.NEWLINE_LF, " "), I18n.t("agent.input.delete_queued"), false)
 		row.action_pressed.connect(AgentSessionManager.delete_pending_message.bind(session.id, queued))
 		queue_rows.add_child(row)
-	apply_queue_theme()
+	apply_queue_row_styles()
 	sync_queue_panel_visibility()
 	refresh_send_button()
 	layout_queue_panel.call_deferred()
@@ -442,6 +443,20 @@ func apply_queue_theme() -> void:
 	style.content_margin_bottom = Margin.ma_1
 	queue_panel.add_theme_stylebox_override("panel", style)
 	ChatInputTheme.apply_queue_scroll(queue_scroll)
+	apply_queue_row_styles()
+	pass
+
+
+func apply_queue_row_styles() -> void:
+	if queue_rows.get_child_count() == 0:
+		return
+	var accent := ThemeColor.accent_theme_color()
+	var resume_icon := ChatInputTheme.make_resume_icon(ControlSize.icon_md, accent)
+	var delete_icon := ChatInputTheme.make_trash_icon(ControlSize.icon_md, accent)
+	for row: ChatInputQueueRow in queue_rows.get_children():
+		row.action_button.icon = resume_icon if row.header else delete_icon
+		ChatInputTheme.apply_queue_action_button(row.action_button)
+		row.apply_theme()
 	pass
 
 

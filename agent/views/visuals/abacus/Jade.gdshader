@@ -118,8 +118,8 @@ void fragment() {
 	float shine = 0.91 + 0.17 * sin(phase * 1.3 + seed_value * 17.0);
 	vec3 color = mix(stone, brass(n, reflected, shine) * (1.0 - 0.32 * occlusion), max(ferrule, wire * 0.87));
 	color *= 1.0 - 0.78 * eclipse() * (1.0 - 0.62 * rim);
-	float heat = 0.64 * strike_light.y + 1.23 * reflected_light.x + 0.94 * reflected_light.y;
+	float flash_light = 0.64 * strike_light.y + 1.23 * reflected_light.x + 0.94 * reflected_light.y;
 	vec3 scatter_light = mix(vec3(0.16, 1.0, 0.813), vec3(1.0, 0.73, 0.134), active);
-	color += heat * scatter_light * (0.24 + rim * 0.71 + 0.36 * max(n.y, 0.0));
+	color += flash_light * scatter_light * (0.24 + rim * 0.71 + 0.36 * max(n.y, 0.0));
 	ALBEDO = color;
 }

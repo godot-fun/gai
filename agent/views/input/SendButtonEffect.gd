@@ -76,8 +76,8 @@ func setup(button: Button) -> void:
 	queue_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	queue_badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	add_child(queue_badge)
-	resized.connect(sync_size)
-	sync_size()
+	resized.connect(apply_geometry)
+	apply_geometry()
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.mouse_entered.connect(on_hover.bind(true))
 	button.mouse_exited.connect(on_hover.bind(false))
@@ -92,7 +92,7 @@ func setup(button: Button) -> void:
 	pass
 
 
-func sync_size() -> void:
+func apply_geometry() -> void:
 	paint.set_shader_parameter("button_size", size)
 	pass
 

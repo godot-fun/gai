@@ -9,7 +9,7 @@ var header: bool = false
 var hovered: bool = false
 
 
-func setup(text: String, tooltip: String, icon: Texture2D, is_header: bool) -> void:
+func setup(text: String, tooltip: String, is_header: bool) -> void:
 	header = is_header
 	custom_minimum_size.y = ControlSize.lg
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -28,7 +28,6 @@ func setup(text: String, tooltip: String, icon: Texture2D, is_header: bool) -> v
 	content.add_child(title)
 
 	action_button = Button.new()
-	action_button.icon = icon
 	action_button.tooltip_text = tooltip
 	action_button.focus_mode = Control.FOCUS_NONE
 	action_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -38,8 +37,6 @@ func setup(text: String, tooltip: String, icon: Texture2D, is_header: bool) -> v
 	for control: Control in [self, content, title, action_button]:
 		control.mouse_entered.connect(on_mouse_entered)
 		control.mouse_exited.connect(on_mouse_exited)
-	ChatInputTheme.apply_queue_action_button(action_button)
-	apply_theme()
 	pass
 
 

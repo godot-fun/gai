@@ -81,7 +81,7 @@ void fragment() {
 	float t = max(0.0, time);
 	float pull = smoothstep(-1.16, -0.227, time) * (1.0 - smoothstep(0.0, 0.267, t));
 	float burst = smoothstep(-0.025, 0.081, time) * exp(-max(0.0, t - 0.192) * 1.52);
-	float eclipse = (0.89 * pull + 0.61 * burst) * (daylight ? 0.91 : 0.96);
+	float eclipse = 0.86 * pull + 0.58 * burst;
 	float collapse = smoothstep(-0.721, -0.041, time) * (1.0 - smoothstep(0.0, 0.13, t));
 	float iris = 10.12 - 6.41 * collapse;
 	float shutter = 1.0 - smoothstep(0.0, 0.72, abs(r - iris));
@@ -104,6 +104,22 @@ void fragment() {
 	// A lingering band of light still frames the dial after the wave leaves.
 	float burn = 0.49 * exp(-abs(distance_to_rim) * 6.2) + 0.136 * glow;
 	light += mix(MOON, SUN, 0.5 + 0.5 * sin(a * 2.0 + t * 4.53)) * burn * burst;
+	if (daylight) {
+		// Let night spread across the scroll like a wet brush. A uniform
+		// fade would wash the ivory paper and the blue sky to grey.
+		float night = smoothstep(-1.232, -0.37, time) * (1.0 - smoothstep(0.31, 1.31, t));
+		float cloud_line = smoke(rot(0.21 * r - 0.28 * time) * p * 1.26 + vec2(6.18, 0.7 * time));
+		float curl = smoke(2.53 * p + 4.5 * cloud_line - time);
+		float contour = r + 2.14 * (cloud_line - 0.5) + 0.86 * (curl - 0.5);
+		contour += 0.77 * sin(a * 2.0 + 0.8 * r - time * 2.9);
+		float d = contour - mix(-2.45, 0.5 * length(field) + 2.96, night);
+		float edge = 1.0 - smoothstep(-0.64, 0.61, d);
+		eclipse = 1.0 - (1.0 - edge) * (1.0 - 0.52 * exp(-1.36 * abs(d)));
+		ink += vec3(0.016, 0.092, 0.132) * (0.18 + cloud_line * 0.65);
+		ink += vec3(0.067, 0.17, 0.22) * exp(-1.07 * abs(d)) * curl;
+		light *= 0.128 + 0.872 * smoothstep(0.0, 0.79, eclipse);
+		light += SUN * (0.41 * line(d, 0.017, 2.4 * pixel) + 0.56 * exp(-5.0 * abs(d))) * smoothstep(0.0, 0.25, night);
+	}
 	vec4 plume = emission(light);
 	float alpha = plume.a + (1.0 - plume.a) * eclipse;
 	vec3 result = mix(ink, plume.rgb, plume.a / max(0.001, alpha));
