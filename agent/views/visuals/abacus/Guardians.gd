@@ -38,6 +38,8 @@ class Guardian extends RefCounted:
 	var hand := 1.0
 	var source := Vector2.ZERO
 	var light_position := Vector2.ZERO
+	var lip := Vector2.ZERO
+	var crossing := 0.0
 	var mouth := Vector2.ZERO
 	var trail := MeshInstance2D.new()
 	var silk := ShaderMaterial.new()
@@ -72,6 +74,7 @@ class Guardian extends RefCounted:
 		var u := minf(leaving, 1.0 - arriving)
 		light_position = source
 		trail.visible = u < 1.0 and u > 0.0
+		crossing = 0.0
 		if u >= 1.0:
 			return
 		if u <= 0.0:
@@ -86,6 +89,20 @@ class Guardian extends RefCounted:
 		silk.set_shader_parameter("inward", arriving > 0.0)
 		silk.set_shader_parameter("daylight", light)
 		silk.set_shader_parameter("phase", time)
+		pass
+
+
+	## Both pearls are released on tangents from the jaws. Their radii
+	## vanish at the same instant as the gap in the rail, then reopen
+	## with opposite curvature as the heads recoil.
+	func breathe(target: Vector2, time: float, force: float) -> void:
+		var leave := smoothstep(-0.738 + flight.lead, -0.192, time) * 0.64
+		var sink := smoothstep(-0.212, 0.0, time) * 0.36
+		var return_trip := 1.0 - smoothstep(0.073, 0.495 + flight.lead * 0.39, time)
+		crossing = (leave + sink) * return_trip * force
+		var spin := -2.48 if time > 0.0 else 2.48
+		var ray := (source - target).rotated(spin * crossing * crossing)
+		light_position = light_position.lerp(target + ray * (1.0 - crossing), force)
 		pass
 
 
@@ -192,6 +209,8 @@ class Guardian extends RefCounted:
 				var opening := lerpf(0.36 + 0.12 * sin(phase * 2.2), 0.485, flight.roar)
 				var jaw := axis * (1.47 - 0.23 * flight.roar) - up * opening
 				pearl = point + jaw * lens
+				var throat := point + (axis * 0.54 - up * 0.352) * lens
+				lip = Vector2(throat.x, -throat.y)
 		source = Vector2(pearl.x, -pearl.y)
 		texture.update(frames)
 		skin.set_shader_parameter("phase", phase)
@@ -283,7 +302,6 @@ func setup(movement: DialMotion) -> void:
 		statue.material_override = guardian.skin
 		stage.add_child(statue)
 		var ribbon := MeshInstance3D.new()
-		ribbon.layers = 2
 		ribbon.mesh = strip
 		ribbon.material_override = guardian.wake
 		ribbon.custom_aabb = sculpture.custom_aabb
@@ -386,7 +404,7 @@ func advance(delta: float, energy: float, thinking: float, active: bool, target_
 	pass
 
 
-func frame(phase: float, cursor: Vector2, flare: float, closing: float, failure: float, light: bool) -> void:
+func frame(phase: float, cursor: Vector2, flare: float, closing: float, failure: float, light: bool, target: Vector2) -> void:
 	var reveal := smoothstep(0.07, 1.67, phase) * (1.0 - closing)
 	for dragon: Guardian in pair:
 		dragon.pursuit = maxf(motion.chase, smoothstep(0.0, 0.59, closing))
@@ -395,6 +413,9 @@ func frame(phase: float, cursor: Vector2, flare: float, closing: float, failure:
 		dragon.flight.direct(motion, dragon.pursuit, turn, closing)
 		dragon.animate(phase, cursor, turn, zoom, closing)
 		dragon.pass_pearl(phase, closing, light)
+		if motion.contact > -0.74 and motion.contact < 0.58 and motion.force > 0.0:
+			dragon.breathe(target, motion.contact, motion.force)
+		dragon.skin.set_shader_parameter("strike_light", motion.light())
 		dragon.skin.set_shader_parameter("reveal", reveal)
 		dragon.skin.set_shader_parameter("flare", flare)
 		dragon.skin.set_shader_parameter("failure", failure)
@@ -411,6 +432,8 @@ func frame(phase: float, cursor: Vector2, flare: float, closing: float, failure:
 
 
 func sync_aura(layer: ShaderMaterial, phase: float, light: bool, reveal: float, over: float) -> void:
+	layer.set_shader_parameter("muzzles", Vector4(pair[0].source.x, pair[0].source.y, pair[1].source.x, pair[1].source.y))
+	layer.set_shader_parameter("charge", motion.charge)
 	layer.set_shader_parameter("pearl_a", pair[0].light_position)
 	layer.set_shader_parameter("pearl_b", pair[1].light_position)
 	layer.set_shader_parameter("phase", phase)

@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 
 #include "res://agent/views/visuals/abacus/Metal.gdshaderinc"
+#include "res://agent/views/visuals/abacus/StrikeLight.gdshaderinc"
 
 // A pair of repoussé leaves behind each rod. The two mirrored halves of a
 // petal meet between neighbouring rods just before the brass clasp shuts.
@@ -120,5 +121,11 @@ void fragment() {
 	vec3 color = mix(enamel, gilt, clamp(trim + lines, 0.0, 1.0));
 	color += vec3(0.21, 1.0, 0.87) * (ray + 0.73 * stress) * 0.13 * exp(-abs(lobe) * 22.0);
 	color *= 1.0 - 0.49 * smoothstep(0.79, 0.98, u);
+	vec2 echo = reflection_at(length(plate.xy), sector);
+	float wire_light = min(1.0, trim + lines * 0.61);
+	color *= 1.0 - 0.85 * eclipse();
+	color += vec3(0.05, 0.68, 0.57) * strike_light.x * wire_light * 0.38;
+	color += vec3(0.117, 0.91, 0.97) * (0.11 + wire_light) * (echo.x + 0.33 * echo.y);
+	color += vec3(1.0, 0.62, 0.19) * (strike_light.y + 0.56 * echo.y) * (0.061 + wire_light);
 	ALBEDO = color;
 }

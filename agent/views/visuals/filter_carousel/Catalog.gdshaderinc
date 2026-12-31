@@ -124,25 +124,28 @@ vec3 thermogram(vec2 uv, vec2 size) {
 vec3 cathode_ray(vec2 uv, vec2 size) {
 	vec2 p = uv * size;
 	vec2 q = 2.0 * uv - 1.0;
-	vec2 curved = q * (0.973 + 0.145 * q.yx * q.yx);
+	vec2 curved = q * (1.016 + 0.118 * q.yx * q.yx);
 	vec2 at = curved * 0.5 + 0.5;
 	vec2 shift = (1.1 + 3.1 * dot(q, q)) * q / size;
 	vec3 guns = vec3(plate_at(at + shift, 1.8), plate_at(at, 1.5), plate_at(at - shift, 1.8));
 	float halo = plate_at(at, 4.9);
 	float line = p.y + 0.016 * size.y * q.x * q.x * q.y;
-	float raster = 0.73 + 0.27 * cos(1.3963 * line);
+	float raster = 0.66 + 0.34 * cos(1.3963 * line);
 	float flyback = 0.88 + 0.12 * cos(27.0 * uv.y + 2.8 * signal_time);
 	vec3 bars = 0.54 + 0.46 * cos(1.0472 * p.x + vec3(0.0, 2.0944, 4.1888));
-	float corner = max(abs(curved.x), abs(curved.y));
+	vec2 frame = abs(curved) - 0.894;
+	float corner = 0.894 + length(max(frame, vec2(0.0))) + min(0.0, max(frame.x, frame.y));
 	float face = 1.0 - smoothstep(0.969, 1.007, corner);
 	float bezel = exp(-abs(corner - 1.016) * 95.0);
-	vec3 emission = (vec3(0.19, 0.39, 0.42) + 0.87 * guns + 0.26 * halo) * raster * flyback * (0.067 + 1.15 * bars);
+	vec3 emission = (vec3(0.11, 0.39, 0.51) + 0.95 * guns + 0.52 * halo) * raster * flyback * (0.067 + 1.15 * bars);
 	vec3 tube = stock(vec3(0.008, 0.017, 0.035) + emission, vec3(1.0, 0.985, 0.91) - emission.bgr);
 	float glass = q.y + 0.33 * (q.x - 0.25) * (q.x - 0.25) + 0.09 * q.x;
 	float shine = exp(-abs(glass + 0.74) * 21.0) + 0.38 * exp(-abs(glass + 0.59) * 53.0);
-	float specular = 0.16 * shine + 0.086 * (1.0 - smoothstep(-0.75, -0.35, glass));
+	float specular = 0.4 * shine + 0.13 * (1.0 - smoothstep(-0.75, -0.35, glass));
 	vec3 surround = stock(vec3(0.022, 0.027, 0.041), vec3(0.48, 0.49, 0.53));
-	return mix(surround, tube, face) + (0.19 * bezel + specular) * vec3(0.73, 0.89, 1.0);
+	float reflection = smoothstep(0.39, 0.83, q.x - q.y * 0.56) * smoothstep(1.33, 1.57, q.x - q.y + 0.44);
+	specular += reflection * (0.055 + 0.085 * smoothstep(0.42, 0.52, sin(29.0 * q.x - 7.0 * q.y + 3.0 * q.y * q.y)));
+	return mix(surround, tube, face) + (0.44 * bezel + specular) * vec3(0.73, 0.89, 1.0);
 }
 
 // Five-bit rows, from a single dot through the denser glyphs. A whole
@@ -223,21 +226,21 @@ vec3 trace_monitor(vec2 uv, vec2 size) {
 	float core = 0.0;
 	float halo = 0.0;
 	float sweep = signal_time * 0.91;
-	for (int i = -1; i <= 4; i++) {
+	for (int i = -2; i <= 4; i++) {
 		float beam = row + float(i);
 		float centre = (beam + 0.5) * pitch;
 		vec2 at = vec2(p.x, centre) / size;
 		float value = plate_at(at, 3.05);
-		float envelope = 0.32 + 0.68 * pow(0.5 + 0.5 * cos(0.012 * p.x + beam * 0.061 + 0.4 * sweep), 2.0);
+		float envelope = 0.18 + 0.82 * pow(0.5 + 0.5 * cos(0.014 * p.x + beam * 0.087 + 0.4 * sweep), 2.0);
 		float carrier = sin(0.027 * p.x + beam * 0.31 + sweep) + 0.48 * sin(0.043 * p.x - beam * 0.29);
-		float lift = 2.3 * value + envelope * carrier * (0.65 + 0.15 * activity);
+		float lift = 2.3 * value + envelope * carrier * (1.17 + 0.24 * activity);
 		float d = abs(p.y - centre + pitch * lift);
 		core = max(core, (1.0 - smoothstep(0.31, 1.35, d)) * (0.53 + 0.41 * envelope + 0.3 * value));
 		halo += exp(-d * 0.35) * (0.23 + 0.29 * value);
 	}
 	float grid = mesh(p, pitch * 5.0, 0.62);
 	float density = 0.11 * grid + halo + 0.86 * core;
-	vec3 negative = vec3(0.016, 0.055, 0.11) + vec3(0.01, 0.83, 0.86) * density + 0.38 * core * core;
+	vec3 negative = vec3(0.016, 0.055, 0.11) + vec3(0.01, 0.83, 0.86) * density + 0.51 * core * core;
 	vec3 positive = vec3(0.88, 0.97, 0.96) - vec3(0.9, 0.52, 0.33) * density;
 	return stock(negative, positive);
 }

@@ -31,7 +31,7 @@ void vertex() {
 	p.xy += normal * zoom * (0.19 * sin(f) * w + t * (1.19 + 0.36 * w) + 0.096 * extension * extension * sin(f));
 	p.z += -0.67 + 0.76 * cos(f * 0.65) * w + t * 0.24;
 	location = p.xy;
-	VERTEX = p;
+	VERTEX = CAMERA_VISIBLE_LAYERS == 1u ? vec3(0.0) : p;
 }
 
 void fragment() {

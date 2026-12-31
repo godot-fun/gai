@@ -14,6 +14,8 @@ uniform float over;
 uniform float weave;
 uniform sampler2D depth_map : filter_linear, repeat_disable;
 uniform vec2 power;
+uniform vec4 muzzles;
+uniform float charge;
 varying float exposure;
 
 void vertex() {
@@ -26,13 +28,13 @@ float wire(float d, float thickness, float pixel) {
 
 // Each pearl is a little armillary sphere. The core occludes the back
 // half of its inclined orbit. The opposite halves pass over the surface.
-vec4 luminary(vec2 p, float t, float charge, float pixel, bool moon) {
+vec4 luminary(vec2 p, float t, float energy, float pixel, bool moon) {
 	if (max(abs(p.x), abs(p.y)) > 1.6) {
 		return vec4(0.0);
 	}
 	float r = length(p);
 	float angle = atan(p.y, p.x + 0.0001);
-	float radius = 0.134 + 0.023 * charge + 0.005 * sin(t * 1.23);
+	float radius = 0.134 + 0.023 * energy + 0.005 * sin(t * 1.23);
 	float tilt = 0.48 + 0.27 * sin(t * 0.53);
 	vec2 q = mat2(vec2(cos(tilt), sin(tilt)), vec2(-sin(tilt), cos(tilt))) * p;
 	vec3 rim = moon ? vec3(0.079, 0.861, 0.832) : vec3(1.0, 0.47, 0.047);
@@ -40,10 +42,10 @@ vec4 luminary(vec2 p, float t, float charge, float pixel, bool moon) {
 	vec3 ink = moon ? vec3(0.021, 0.14, 0.33) : vec3(0.77, 0.025, 0.007);
 	vec3 gilt = daylight ? vec3(0.693, 0.348, 0.082) : vec3(1.0, 0.82, 0.45);
 	float surface = 1.0 - smoothstep(radius - pixel, radius + pixel, r);
-	float halo = exp(-r * 6.2) * (0.83 + charge) + 0.42 * exp(-abs(r - radius) * 29.0);
+	float halo = exp(-r * 6.2) * (0.83 + energy) + 0.42 * exp(-abs(r - radius) * 29.0);
 	float corona = exp(-abs(r - radius) * 13.0) * pow(0.5 + 0.5 * sin(11.0 * angle - t), 3.0);
 	float light = halo + 0.33 * corona;
-	light += exp(-10.0 * r - abs(p.x * p.y) * 202.0) * (0.88 + charge);
+	light += exp(-10.0 * r - abs(p.x * p.y) * 202.0) * (0.88 + energy);
 	vec3 rgb = mix(ink, rim, daylight ? 0.68 : 1.0) * light;
 	float alpha = light * (daylight ? 0.65 : 1.0);
 	vec2 orbit = q / vec2(1.0, 0.355);
@@ -62,7 +64,7 @@ vec4 luminary(vec2 p, float t, float charge, float pixel, bool moon) {
 		float heat = moon ? 0.65 * terminator + 0.32 * fleck : fleck * 0.69 + 0.53 * depth;
 		vec3 core = mix(ink, rim, smoothstep(0.0, 0.52, heat));
 		core = mix(core, flare, smoothstep(0.45, 0.83, heat));
-		core += flare * (0.72 * pow(1.0 - depth, 2.0) + 0.23 * charge);
+		core += flare * (0.72 * pow(1.0 - depth, 2.0) + 0.23 * energy);
 		core += vec3(0.97, 1.0, 0.97) * exp(-length(uv + vec2(0.36, 0.46)) * 6.52);
 		rgb = mix(rgb, core, surface);
 		alpha = max(alpha, surface);
@@ -78,8 +80,9 @@ void fragment() {
 	float fade = smoothstep(0.0, 0.16, reveal);
 	src *= smoothstep(0.0, 0.32, reveal);
 	float pearl_light = max(fade, smoothstep(0.0, 0.12, phase));
-	vec4 a = luminary(p - pearl_a, phase * 2.3, power.x, pixel, false) * pearl_light;
-	vec4 b = luminary(p - pearl_b, -phase * 2.1, power.y, pixel, true) * pearl_light;
+	float size = 1.0 + 0.53 * charge;
+	vec4 a = luminary((p - pearl_a) / size, phase * 2.3, power.x + charge, pixel / size, false) * pearl_light;
+	vec4 b = luminary((p - pearl_b) / size, -phase * 2.1, power.y + charge, pixel / size, true) * pearl_light;
 	// A soft cast shadow gives the sculpture some distance from the sky.
 	vec2 offset = vec2(0.051, 0.116);
 	float shadow = 0.0;
@@ -95,6 +98,7 @@ void fragment() {
 	// body behind it. The two alphas reassemble the original silhouette
 	// exactly wherever there is no brass or enamel in the way.
 	float dist = min(distance(p, pearl_a), distance(p, pearl_b));
+	dist = min(dist, min(distance(p, muzzles.xy), distance(p, muzzles.zw)));
 	float near = 1.0 - smoothstep(4.38, 6.68, dist);
 	if (weave > 0.0) {
 		vec4 matte = texture(depth_map, UV);

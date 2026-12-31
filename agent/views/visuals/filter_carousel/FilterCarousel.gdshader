@@ -157,6 +157,36 @@ void fragment() {
 		filtered = trace_monitor(uv, screen_size);
 	} else if (mode == 41) {
 		filtered = column_sort(uv, screen_size);
+	} else if (mode == 76) {
+		filtered = origami(uv, screen_size);
+	} else if (mode == 77) {
+		filtered = isometric(uv, screen_size);
+	} else if (mode == 28) {
+		filtered = mirror_cut(uv, screen_size);
+	} else if (mode == 84) {
+		filtered = logarithmic_spiral(uv, screen_size);
+	} else if (mode == 65) {
+		filtered = topography(uv, screen_size);
+	} else if (mode == 97) {
+		filtered = refractive_sheet(uv, screen_size);
+	} else if (mode == 98) {
+		filtered = phase_plate(uv, screen_size);
+	} else if (mode == 59) {
+		filtered = fluted_glass(uv, screen_size);
+	} else if (mode == 60) {
+		filtered = fresnel_lens(uv, screen_size);
+	} else if (mode == 16) {
+		filtered = neon(uv, screen_size);
+	} else if (mode == 78) {
+		filtered = leaded_glass(uv, screen_size);
+	} else if (mode == 80) {
+		filtered = stone(uv, screen_size);
+	} else if (mode == 99) {
+		filtered = brocade(uv, screen_size);
+	} else if (mode == 61) {
+		filtered = liquid_chrome(uv, screen_size);
+	} else if (mode == 93) {
+		filtered = diffraction(uv, screen_size);
 	}
 
 	// Shared finishing stage. Presets can add subtle animated grain and vignette without duplicating

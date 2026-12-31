@@ -7,6 +7,7 @@ extends VisualEffect
 const Instrument := preload("res://agent/views/visuals/abacus/Instrument.gd")
 const Carving := preload("res://agent/views/visuals/abacus/Carving.gd")
 const Guardians := preload("res://agent/views/visuals/abacus/Guardians.gd")
+const Conjunction := preload("res://agent/views/visuals/abacus/Conjunction.gd")
 const Clouds := preload("res://agent/views/visuals/abacus/Clouds.gd")
 const Valley := preload("res://agent/views/visuals/abacus/Valley.gd")
 const ShaderWarmup := preload("res://agent/views/visuals/abacus/ShaderWarmup.gd")
@@ -137,6 +138,7 @@ var unit := 1.0
 var gold: Color
 var accent: Color
 var guardians: Guardians
+var conjunction: Conjunction
 var warmup: ShaderWarmup
 var register: Register
 var valley: Valley
@@ -175,6 +177,8 @@ func _ready() -> void:
 	calendar = Calendar.new()
 	calendar.show_behind_parent = true
 	add_child(calendar)
+	conjunction = Conjunction.new()
+	add_child(conjunction)
 	guardians = Guardians.new()
 	guardians.show_behind_parent = true
 	add_child(guardians)
@@ -185,6 +189,8 @@ func _ready() -> void:
 	instrument.setup(RODS, motion)
 	add_child(guardians.foreground)
 	add_pass("DragonBreath", current, BREATH, true)
+	add_child(conjunction.front)
+	conjunction.setup(landscape_grain())
 	charm = ColorRect.new()
 	charm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	charm.show_behind_parent = true
@@ -295,6 +301,7 @@ func on_warm_frame() -> void:
 		finish_warmup()
 		return
 	# Exercise the short-lived passes without firing any synthetic events.
+	conjunction.prime(unit)
 	instrument.petals.visible = true
 	instrument.place_ghost(0, 0, 0, true)
 	instrument.ghosts.visible_instance_count = 1
@@ -613,6 +620,9 @@ func update_view(delta: float) -> void:
 	instrument.pose(size * 0.5 + recoil, unit, clock, aim, delta, ending, pulse)
 	instrument.seat_pond(clock, end_age, unit, resonance)
 	var lock := smoothstep(0.62, 0.90, motion.fold) * smoothstep(1.04, 1.35, clock)
+	# Give the two crossing pearls an open hub until the counter settles.
+	if not motion.opening:
+		lock *= smoothstep(0.14, 0.41, motion.contact)
 	register.align(instrument.project(instrument.pond.position), unit, value, preview_value, lock)
 	calendar.align(size * 0.5, unit, clock, ending, gold, dial_angle)
 	valley.align(size, unit, clock, instrument.aim, ending, resonance, ThemeColor.is_light_theme())
@@ -633,7 +643,9 @@ func update_view(delta: float) -> void:
 		for dragon in guardians.pair:
 			var lips := instrument.pond.mouth(clock, dragon.hand)
 			dragon.mouth = (instrument.project(lips) - size * 0.5) / unit
-	guardians.frame(clock, instrument.aim, resonance, ending, rods[0].shake, ThemeColor.is_light_theme())
+	var center := conjunction.locate(instrument, unit)
+	guardians.frame(clock, instrument.aim, resonance, ending, rods[0].shake, ThemeColor.is_light_theme(), center)
+	conjunction.frame(instrument, guardians, unit, ThemeColor.is_light_theme())
 	update_currents(ending)
 	sky.set_shader_parameter("activity", activity)
 	sky.set_shader_parameter("chime", chime)
@@ -664,7 +676,8 @@ func update_currents(ending: float) -> void:
 	current.set_shader_parameter("phase", clock)
 	current.set_shader_parameter("charge", Vector4(sun.focus, moon.focus, resonance, guardians.tension))
 	current.set_shader_parameter("failure", rods[0].shake)
-	current.set_shader_parameter("exposure", smoothstep(0.66, 1.0, instrument.assembly) * (1.0 - ending))
+	var quiet := motion.force * smoothstep(-1.17, -0.65, motion.contact) * (1.0 - smoothstep(0.24, 0.69, motion.contact))
+	current.set_shader_parameter("exposure", smoothstep(0.66, 1.0, instrument.assembly) * (1.0 - ending) * (1.0 - quiet))
 	pass
 
 

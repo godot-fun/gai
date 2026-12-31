@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, cull_back;
 
 #include "res://agent/views/visuals/abacus/Metal.gdshaderinc"
+#include "res://agent/views/visuals/abacus/StrikeLight.gdshaderinc"
 
 uniform float phase;
 uniform sampler2D layout_map : filter_nearest, repeat_disable;
@@ -157,6 +158,12 @@ void fragment() {
 		float light = exp(-abs(front) * 2.72) + 0.36 * (1.0 - assembly);
 		color += vec3(1.0, 0.73, 0.24) * light;
 	}
+	vec2 echo = reflection_at(4.812 - point.y, point.x);
+	float beam = 0.25 + 0.75 * max(0.0, n.z + n.y * 0.36);
+	float latch = exp(-4.8 * abs(4.7 - abs(point.x)));
+	color *= 1.0 - 0.69 * eclipse();
+	color += vec3(1.0, 0.61, 0.151) * strike_light.x * (0.041 + 0.84 * latch) * beam;
+	color += vec3(1.0, 0.774, 0.38) * (strike_light.y * 0.47 + echo.x * 0.83 + echo.y) * beam;
 	// Compress only the brightest reflections and keep their brass hue.
 	float peak = max(max(color.r, color.g), color.b);
 	float excess = max(0.0, peak - 0.91);

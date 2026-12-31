@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, cull_back;
 
 #include "res://agent/views/visuals/abacus/Metal.gdshaderinc"
+#include "res://agent/views/visuals/abacus/StrikeLight.gdshaderinc"
 
 uniform sampler2D spine : filter_linear, repeat_disable;
 uniform bool jade;
@@ -88,7 +89,9 @@ void vertex() {
 		float wind = 0.39 * action.y + 0.54 * action.z + 0.22 * abs(action.w);
 		float gust = sin(phase * 10.62 + VERTEX.x * 3.86 - VERTEX.z * 1.36);
 		vec2 flutter = vec2(0.23 * sin(t), 0.137 * cos(t + 0.85));
-		flutter += wind * vec2(0.42 * gust + 0.19 * sign(p.y), 0.38 * sign(p.z));
+		// A strand straddling z = 0 must still taper to a single point.
+		vec2 spread = 2.0 * smoothstep(vec2(-0.28), vec2(0.28), p.yz) - 1.0;
+		flutter += wind * (vec2(0.42 * gust, 0.0) + vec2(0.19, 0.38) * spread);
 		p.yz += flutter * UV2.y;
 		p.x -= wind * 0.47 * UV2.y;
 	}
@@ -188,6 +191,24 @@ void fragment() {
 	color += pearl_color * ((0.16 + 0.38 * breath) * falloff + wave * flare * (0.31 + rim));
 	color = mix(color, vec3(0.82, 0.052, 0.014), failure * 0.18);
 	color *= (0.88 + 0.12 * cos(distance_from_head * 1.4 + seed)) * (0.86 + 0.16 * smoothstep(-1.8, 1.2, world.z));
+	// Light pours out of the mouth first. A reflected band then runs
+	// back from the crown to the tail as the head is thrown clear.
+	float draw = eclipse();
+	float head = exp(-along * 0.77);
+	vec3 throat = jade ? vec3(0.036, 0.74, 0.98) : vec3(1.0, 0.264, 0.011);
+	float muzzle = smoothstep(-0.17, 0.84, bind_pose.x);
+	float jaw = 1.0 - smoothstep(-0.14, 0.131, bind_pose.y);
+	float beam = strike_light.x * action.y * muzzle;
+	float face = max(0.0, dot(n, normalize(vec3(-world.xy, -0.62))));
+	float gleam = max(0.0, dot(r, normalize(vec3(-world.xy, 1.32))));
+	float pulse = exp(-abs(16.8 * (strike_light.z - 0.118) - along) * 0.94);
+	pulse *= smoothstep(0.021, 0.116, strike_light.z) * strike_light.w;
+	float shade = (0.62 - 0.36 * head) * (1.0 - rim * 0.61);
+	color *= 1.0 - shade * draw;
+	color += throat * beam * (0.13 + jaw * (0.45 + rim * 1.21) + face * 0.27);
+	color += pearl_color * (0.26 * draw * rim + pulse * (0.21 + 0.78 * rim + face * 0.46));
+	color += vec3(1.0, 0.81, 0.39) * strike_light.y * (face * (0.27 + rim * 1.06) + pow(gleam, 9.0));
+	if (part == 4.0) { color += (jade ? gilt : opal) * action.y * 0.36; }
 	if (reveal < 1.0) {
 		float noise = stone_noise(world.xy * 11.0);
 		float edge = reveal * 18.16 - front + noise * 0.61 - 2.26;

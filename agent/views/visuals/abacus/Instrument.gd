@@ -209,14 +209,19 @@ func pose(center: Vector2, unit: float, phase: float, cursor: Vector2, delta: fl
 	pitch = lerpf(pitch, 0.147 + 0.11 * aim.y + 0.14 * sin(0.84 * phase) + 0.53 * arrival, arc)
 	yaw = lerpf(yaw, -0.136 + 0.156 * aim.x + 0.14 * cos(phase * 0.76) - 0.36 * arrival, arc)
 	roll = lerpf(roll, motion.rotation, arc)
+	pitch += 0.29 * motion.draw - 0.054 * motion.recoil
+	yaw += 0.21 * motion.draw + 0.071 * motion.release
+	roll += 0.128 * motion.draw + 0.18 * motion.recoil + 0.052 * motion.release
 	axes = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -pitch) * Basis(Vector3.BACK, roll)
 	camera.transform = Transform3D(axes, axes.z * DISTANCE)
 	var zoom := 1.0 - 0.35 * arrival - 0.23 * ending
+	zoom *= 1.0 - 0.118 * motion.charge - 0.058 * motion.draw + 0.038 * motion.recoil + 0.061 * motion.release
 	scale_unit = unit * zoom * lens_scale(motion.fold)
 	var offset := Vector2(-(1.05 + 0.50 * arc) * sin(yaw), 1.51 * arc * sin(pitch))
 	offset.y += arc * 0.61 * exp(-pow(motion.fold - 0.66, 2.0) / 0.029)
 	offset = offset.rotated(roll) * zoom
 	offset.y += (-0.18 + 0.057 * sin(phase * 1.04) + 0.6 * arrival) * (1.0 - arc)
+	offset += Vector2(0.098, -0.12) * motion.release
 	pivot = center + unit * offset
 	# Keep the render target centred on the window. Shift the optical axis
 	# inside it instead of moving the target's edges across the near rail.
@@ -225,6 +230,10 @@ func pose(center: Vector2, unit: float, phase: float, cursor: Vector2, delta: fl
 	var film := camera.near / (scale_unit * DISTANCE)
 	camera.set_frustum(size.y * film, orbit_offset * film, camera.near, camera.far)
 	assembly = clampf((phase - 0.28) / 0.62, 0.0, 1.0) * (1.0 - smoothstep(0.18, 0.87, ending))
+	var strike := motion.light()
+	metal.set_shader_parameter("strike_light", strike)
+	enamel.set_shader_parameter("strike_light", strike)
+	jade.set_shader_parameter("strike_light", strike)
 	metal.set_shader_parameter("assembly", assembly)
 	petals.visible = motion.fold > 0.065 and assembly > 0.17
 	if petals.visible:
@@ -267,6 +276,13 @@ func seat_pond(phase: float, end_age: float, unit: float, flare: float) -> void:
 	pond.transform = Transform3D(normal.scaled(Vector3.ONE * radius), basin.lerp(axes * front, lift))
 	pond.ripple(phase, flare)
 	pass
+
+
+## The outer strips contract by the same amount as in Frame.gdshader.
+## Each bright tip stays riveted to the rail through the entire roll.
+func clasp(side: float) -> Vector2:
+	var x := lerpf(4.91, 4.5, smoothstep(0.24, 0.99, motion.fold))
+	return on_frame(Vector3(side * x, -Carving.RAIL, 0.27))
 
 
 func on_frame(flat: Vector3) -> Vector2:

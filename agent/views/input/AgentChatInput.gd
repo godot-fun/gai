@@ -255,6 +255,7 @@ func refresh_from_active_session() -> void:
 
 func apply_theme() -> void:
 	ChatInputTheme.apply_wrap(input_wrap, expanded)
+	moving_border.apply_accent_color()
 	ChatInputTheme.apply_field(input_field)
 	ChatInputTheme.apply_completion(input_field)
 	ChatInputTheme.apply_send_button(send_button)

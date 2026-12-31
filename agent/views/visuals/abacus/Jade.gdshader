@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, cull_back;
 
 #include "res://agent/views/visuals/abacus/Metal.gdshaderinc"
+#include "res://agent/views/visuals/abacus/StrikeLight.gdshaderinc"
 
 uniform vec3 tint : source_color;
 uniform sampler2D layout_map : filter_nearest, repeat_disable;
@@ -12,6 +13,7 @@ varying vec3 matter_normal;
 varying flat vec4 bead;
 varying flat float seed_value;
 varying flat vec4 contact;
+varying flat vec2 reflected_light;
 
 void vertex() {
 	local = VERTEX;
@@ -24,6 +26,7 @@ void vertex() {
 	int row = INSTANCE_ID % 7;
 	int column = INSTANCE_ID / 7;
 	vec4 p = texelFetch(layout_map, ivec2(row, column), 0);
+	reflected_light = reflection_at(4.812 - p.x, 4.0 - float(column));
 	int direction = row < 2 ? 1 : -1;
 	vec4 high = texelFetch(layout_map, ivec2(clamp(row + direction, 0, 6), column), 0);
 	vec4 low = texelFetch(layout_map, ivec2(clamp(row - direction, 0, 6), column), 0);
@@ -113,5 +116,10 @@ void fragment() {
 	float wire = 1.0 - smoothstep(0.004, 0.004 + aa, seam);
 	float ferrule = smoothstep(0.175, 0.181, seam);
 	float shine = 0.91 + 0.17 * sin(phase * 1.3 + seed_value * 17.0);
-	ALBEDO = mix(stone, brass(n, reflected, shine) * (1.0 - 0.32 * occlusion), max(ferrule, wire * 0.87));
+	vec3 color = mix(stone, brass(n, reflected, shine) * (1.0 - 0.32 * occlusion), max(ferrule, wire * 0.87));
+	color *= 1.0 - 0.78 * eclipse() * (1.0 - 0.62 * rim);
+	float heat = 0.64 * strike_light.y + 1.23 * reflected_light.x + 0.94 * reflected_light.y;
+	vec3 scatter_light = mix(vec3(0.16, 1.0, 0.813), vec3(1.0, 0.73, 0.134), active);
+	color += heat * scatter_light * (0.24 + rim * 0.71 + 0.36 * max(n.y, 0.0));
+	ALBEDO = color;
 }

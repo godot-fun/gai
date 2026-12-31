@@ -161,3 +161,183 @@ vec3 intaglio(vec2 uv, vec2 size) {
 }
 
 // Spatial transformations
+
+// Each sheet is cut on a jittered lattice. Shared vertices keep adjoining
+// triangles watertight, including when the viewport is resized.
+vec2 crease_vertex(vec2 id) {
+	return id + 0.57 * (vec2(random_noise(id + 7.0), random_noise(id - 23.0)) - 0.5);
+}
+
+float cross_2d(vec2 a, vec2 b) {
+	return a.x * b.y - a.y * b.x;
+}
+
+vec3 origami(vec2 uv, vec2 size) {
+	vec2 p = uv * size;
+	vec2 grid = vec2(p.x + p.y * 0.28, p.y) / vec2(85.0, 64.0);
+	vec2 nearest = floor(grid + 0.5);
+	vec2 centre = grid;
+	float edge = -2.0;
+	vec2 slope = vec2(0.0);
+	vec3 bary = vec3(0.0);
+	for (int j = -1; j <= 0; j++) {
+		for (int i = -1; i <= 0; i++) {
+			vec2 base = nearest + vec2(float(i), float(j));
+			vec2 a = crease_vertex(base);
+			vec2 b = crease_vertex(base + 1.0);
+			vec2 c = crease_vertex(base + (cross_2d(b - a, grid - a) > 0.0 ? vec2(0.0, 1.0) : vec2(1.0, 0.0)));
+			float inv = 1.0 / cross_2d(b - a, c - a);
+			float u = cross_2d(grid - a, c - a) * inv;
+			float v = cross_2d(b - a, grid - a) * inv;
+			float dist = min(min(u, v), 1.0 - u - v);
+			if (dist > edge) {
+				edge = dist;
+				bary = vec3(u, v, 1.0 - u - v);
+				centre = (a + b + c) / 3.0;
+				float h = random_noise(floor(a + 0.5));
+				float hb = random_noise(floor(b + 0.5)) - h;
+				float hc = random_noise(floor(c + 0.5)) - h;
+				vec2 axis = (hb * (c - a) - hc * (b - a)) * inv;
+				slope = vec2(axis.y, -axis.x);
+			}
+		}
+	}
+	vec2 point = centre * vec2(85.0, 64.0);
+	point.x -= 0.28 * point.y;
+	float density = plate_at(point / size, 4.35);
+	float fold = dot(normalize(vec3(slope, 0.54)), vec3(-0.6, -0.61, 0.48));
+	float light = clamp(0.43 + 0.46 * fold + 0.26 * density + 0.16 * (bary.x - bary.y), 0.0, 1.0);
+	float seam = exp(-max(0.0, edge) * 145.0);
+	float occlusion = exp(-abs(bary.y) * 10.0);
+	vec3 shadow = stock(vec3(0.12, 0.043, 0.13), vec3(0.39, 0.107, 0.13));
+	vec3 middle = stock(vec3(0.58, 0.148, 0.13), vec3(0.98, 0.57, 0.39));
+	vec3 highlight = stock(vec3(1.0, 0.82, 0.52), vec3(1.0, 0.98, 0.81));
+	vec3 paper_face = mix(shadow, middle, smoothstep(0.01, 0.67, light));
+	paper_face = mix(paper_face, highlight, smoothstep(0.6, 1.0, light));
+	return paper_face * (1.0 - 0.23 * occlusion) + (0.21 * light - 0.038) * seam;
+}
+
+// Trace a ray through an isometric height field. In grid space the view
+// direction is (1, 1, 1). Visit the next cell boundary, not a fixed depth slice.
+float relief_height(vec2 cell, vec2 size, float pitch) {
+	vec2 centre = cell + 0.5;
+	vec2 p = vec2(0.8660254 * (centre.x - centre.y), 0.5 * (centre.x + centre.y)) * pitch;
+	float value = plate_at(p / size, 4.6);
+	float height = 0.27 + 0.89 * value_noise(cell * 0.16) + 0.88 * random_noise(cell) + 0.95 * value;
+	return floor(4.0 * height) * 0.25;
+}
+
+vec3 isometric(vec2 uv, vec2 size) {
+	float pitch = 33.0;
+	vec2 p = uv * size / pitch;
+	vec2 ray = p.y + vec2(p.x, -p.x) * 0.57735027;
+	float depth = 3.01;
+	int face = 0;
+	vec2 coord = vec2(0.0);
+	vec2 cell = vec2(0.0);
+	for (int i = 0; i < 8; i++) {
+		vec2 position = ray + depth;
+		cell = floor(position);
+		vec2 d = fract(position);
+		float exit_z = depth - min(d.x, d.y);
+		float height = relief_height(cell, size, pitch);
+		if (height > exit_z) {
+			if (height <= depth) {
+				face = 0;
+				depth = height;
+				coord = fract(ray + height);
+			} else {
+				coord = vec2(face == 1 ? d.y : d.x, height - depth);
+			}
+			break;
+		}
+		face = d.x < d.y ? 1 : 2;
+		depth = exit_z - 0.0001;
+	}
+	float distance = min(min(coord.x, 1.0 - coord.x), face == 0 ? min(coord.y, 1.0 - coord.y) : coord.y);
+	float lip = exp(-abs(distance) * 71.0);
+	float occlusion = face == 0 ? 0.16 * exp(-distance * 6.0) : 0.24 * clamp(coord.y, 0.0, 1.0);
+	float diffuse = face == 0 ? 0.86 : (face == 1 ? 0.24 : 0.51);
+	float glow = clamp(0.24 * depth + 0.29 * random_noise(cell + 9.0), 0.0, 1.0);
+	vec3 ceramic = mix(vec3(0.1, 0.24, 0.59), vec3(0.51, 0.92, 1.0), glow);
+	if (random_noise(cell - 11.0) > 0.92) ceramic = vec3(1.0, 0.51, 0.18);
+	vec3 tower = ceramic * (diffuse - occlusion + 0.14 * glow) + 0.3 * lip;
+	return stock(tower, mix(vec3(0.97, 0.94, 0.87), tower, 0.67));
+}
+
+// Fold radial distance as well as azimuth. All twelve mirrored sectors
+// see the same narrow strip of the real screen through differently cut facets.
+vec3 mirror_cut(vec2 uv, vec2 size) {
+	vec2 p = (uv - 0.5) * size;
+	float radius = length(p) / min(size.x, size.y);
+	float angle = azimuth(p) * 1.9098593;
+	float axis = abs(fract(angle + 0.5) - 0.5) * 2.0;
+	float sector = axis * 0.26179939;
+	vec2 q = radius * vec2(cos(sector), sin(sector));
+	vec2 diamond = 4.6 * vec2(q.x + 1.74 * q.y, q.x - 1.74 * q.y);
+	vec2 local = abs(fract(diamond) - 0.5) * 2.0;
+	float bevel = min(local.x, local.y);
+	float facet = abs(local.x - local.y);
+	vec2 at = vec2(0.026, 0.044) + local * vec2(0.364, 0.88);
+	float print_value = plate_at(at, 2.84);
+	float reflection = plate_at(vec2(0.97, 0.95) - at.yx * 0.86, 3.75);
+	float glint = exp(-bevel * 36.0) + 0.61 * exp(-facet * 73.0);
+	float tilts = 0.5 + 0.5 * cos(3.14159 * dot(floor(diamond), vec2(1.0, 0.5)) + 0.14 * signal_time);
+	float cut = local.x > local.y ? 0.78 : 0.38;
+	float level = 0.116 + cut * (0.56 * tilts + 0.45 * facet) + 0.42 * print_value + 0.24 * reflection;
+	vec3 jewel = mix(vec3(0.059, 0.44, 0.72), vec3(0.69, 0.15, 0.67), local.x);
+	jewel = mix(jewel, vec3(0.99, 0.72, 0.31), smoothstep(0.72, 0.93, local.y));
+	vec3 color = pow(max(0.0, level), 1.44) * jewel + vec3(0.36, 0.41, 0.48) * glint;
+	return stock(vec3(0.032, 0.04, 0.13) + color, mix(vec3(0.88, 0.89, 1.0), color, 0.56) + 0.22 * glint);
+}
+
+// One turn advances by an integer number of arms. Wrapping only that
+// periodic coordinate keeps both sides of the atan seam identical.
+vec3 logarithmic_spiral(vec2 uv, vec2 size) {
+	vec2 p = (uv - 0.5) * size;
+	float radius = max(1.0, length(p));
+	float r = log(radius / min(size.x, size.y));
+	float angle = azimuth(p);
+	float lane = 2.88 * r - 0.63661977 * angle + 0.08 * signal_time;
+	float t = fract(lane);
+	float face = sqrt(max(0.0, 1.0 - (2.0 * t - 1.0) * (2.0 * t - 1.0)));
+	vec2 polar = vec2(cos(angle + r * 0.63), sin(angle + r * 0.63));
+	vec2 at = 0.5 + polar * (0.12 + 0.36 * t);
+	float map = plate_at(at, 3.6);
+	float etch = engraved_line(lane * 74.0, 7.4, 0.46);
+	float edge = exp(-abs(t - 0.061) * 116.0) + 0.38 * exp(-abs(t - 0.099) * 178.0);
+	float shine = exp(-abs(t - 0.29 - 0.2 * polar.y - 0.067 * map) * 13.0);
+	float shadow = 1.0 - smoothstep(0.16, 1.0, t);
+	float value = face * (0.12 + 0.41 * shadow + 0.16 * polar.x + 0.29 * map);
+	vec3 color = mix(vec3(0.052, 0.026, 0.085), vec3(0.97, 0.47, 0.1), value);
+	color += vec3(1.0, 0.77, 0.39) * (0.44 * shine + 0.79 * edge + 0.14 * etch);
+	color *= smoothstep(1.0, 23.0, radius);
+	return stock(color, mix(vec3(1.0, 0.925, 0.66), color, 0.72));
+}
+
+// A stack of cut paper sheets. The local height gradient gives both the
+// width of the exposed paper edge and the length of its shadow in pixels.
+vec3 topography(vec2 uv, vec2 size) {
+	vec2 p = uv * size;
+	float broad = plate_at(uv, 5.8);
+	float detail = plate_at(uv, 3.45);
+	vec2 field = p * 0.0033;
+	vec2 drift = vec2(fractal_noise(field * 1.7), fractal_noise(field * 1.6 + 14.0));
+	float contour = fractal_noise(field + 0.79 * drift);
+	float h = 13.6 * contour + 3.7 * broad + 1.1 * detail;
+	vec2 slope = vec2(dFdx(h), dFdy(h)) * pattern_scale;
+	float span = max(0.019, length(slope));
+	float aspect = dot(slope / span, vec2(0.66, 0.75));
+	float u = fract(h);
+	float level = (floor(h) + smoothstep(1.0 - min(span, 0.44), 1.0, u)) / 13.0;
+	float coast = exp(-min(u, 1.0 - u) / (0.76 * span));
+	float lip = exp(-u / (1.67 * span)) * max(0.0, aspect);
+	float shade = exp(-(1.0 - u) / (4.1 * span)) * max(0.0, -aspect);
+	float index_line = 1.0 - smoothstep(0.02, 0.11, abs(fract(h / 3.0 + 0.5) - 0.5));
+	vec3 ocean = mix(vec3(0.017, 0.065, 0.19), vec3(0.039, 0.51, 0.51), smoothstep(0.19, 0.58, level));
+	vec3 land = mix(ocean, vec3(0.95, 0.86, 0.51), smoothstep(0.565, 0.82, level));
+	vec3 base = stock(land * 0.79, mix(vec3(1.0, 0.944, 0.82), land, 0.73));
+	vec3 ink = stock(vec3(0.98, 0.85, 0.44), vec3(0.36, 0.18, 0.048));
+	vec3 sheet = mix(base, ink, coast * (0.19 + 0.67 * index_line));
+	return sheet * (1.0 - 0.59 * shade) + 0.38 * lip;
+}

@@ -27,6 +27,8 @@ var muted := false
 var charge := 0.0
 var flash := 0.0
 var recoil := 0.0
+var draw := 0.0
+var release := 0.0
 var bend := Vector4.ZERO
 var center := Vector3.ZERO
 
@@ -81,9 +83,18 @@ func arrange() -> void:
 	charge = smoothstep(-1.19, -0.096, contact) * (1.0 - smoothstep(-0.014, 0.11, contact)) * force
 	flash = smoothstep(-0.038, 0.018, contact) * exp(-maxf(0.0, contact - 0.032) * 7.5) * force
 	recoil = smoothstep(0.012, 0.188, contact) * (1.0 - smoothstep(0.188, 0.66, contact)) * force
+	# A small wind backwards gives the springs room to overshoot. The
+	# impulse is evaluated in seconds even when a frame skips the latch.
+	draw = smoothstep(-1.33, -0.75, contact) * (1.0 - smoothstep(-0.75, -0.15, contact)) * force
+	var delay := maxf(0.0, contact - 0.014)
+	release = sin(delay * 23.0) * smoothstep(0.0, 0.067, delay) * exp(-delay * 6.6) * force
 	bend = curvature(fold)
 	center = Vector3(0.0, bend.y - bend.z, 0.0)
 	pass
+
+
+func light() -> Vector4:
+	return Vector4(charge, flash, clampf(contact, -WIND_UP, 2.0), force)
 
 
 ## The two swoops are separated by a glide on the far side of the dial.
@@ -95,7 +106,7 @@ static func revolution(t: float) -> float:
 
 static func ease_arc(t: float) -> float:
 	var u := clampf(t, 0.0, 1.0)
-	return u * u * u * (10.0 + u * (6.0 * u - 15.0))
+	return clampf(u * u * u * (10.0 + u * (6.0 * u - 15.0)), 0.0, 1.0)
 
 
 ## Vector shared with the rail shader: radians per rod, radius, rise, fold.
