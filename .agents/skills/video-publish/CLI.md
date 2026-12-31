@@ -129,7 +129,7 @@ Domestic uploads use the master directly. Run the following only for YouTube and
 ```
 
 Use `upload_path` on success (`encoded` or `cached`). Both platforms share
-`video-publish/final.YouTube-TikTok.4k60-hevc-25m.mp4`. NVENC falls back to libx265. Output is HEVC at
+`video-publish/final.YouTube-TikTok.mp4`. NVENC falls back to libx265. Output is HEVC at
 25 Mbps VBR (40 Mbps peak) with AAC at 192 kbps. Frames fit 3840×2160 or 2160×3840
 with padding as needed. Lower frame rates repeat frames to reach 60 fps.
 

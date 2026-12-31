@@ -98,7 +98,7 @@ def prepare(source, *, overseas=False):
         return dict(report, reason="unknown_duration")
     report.update(resolution=f"{target[0]}x{target[1]}", scaler="scale")
     profile = "4k60-hevc-25m"
-    output = source.parent / "video-publish" / f"{source.stem}.YouTube-TikTok.{profile}.mp4"
+    output = source.parent / "video-publish" / f"{source.stem}.YouTube-TikTok.mp4"
     cache = output.with_suffix(".mp4.json")
     # Preserve existing 4K cache keys, including the empty cover slot.
     key = [profile + "-v1", str(source), size, stat.st_mtime_ns, list(target), None]

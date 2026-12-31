@@ -30,7 +30,7 @@ class UploadTests(unittest.TestCase):
                 args = [sys.executable, compress.__file__, "--video", source, "--overseas"]
                 first = json.loads(subprocess.check_output(args))
                 self.assertEqual(first["reason"], "encoded")
-                self.assertEqual(Path(first["upload_path"]).name, f"{source.stem}.YouTube-TikTok.4k60-hevc-25m.mp4")
+                self.assertEqual(Path(first["upload_path"]).name, f"{source.stem}.YouTube-TikTok.mp4")
                 info = compress.probe(ffprobe, first["upload_path"])
                 self.assertEqual((info["width"], info["height"]), target)
                 self.assertEqual((info["codec"], info["fps"], info["audio"]), ("hevc", 60, ["aac"]))
