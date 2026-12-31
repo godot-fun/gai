@@ -170,16 +170,16 @@ static var sage: Color = DARK_SAGE
 
 ## Semantic surfaces keep status/category fills readable without using strong text colors as fills.
 const DARK_INFO_SURFACE := Color(0.10, 0.17, 0.22)
-const DARK_SUCCESS_SURFACE := Color(0.14, 0.20, 0.16)
-const DARK_WARNING_SURFACE := Color(0.22, 0.16, 0.10)
+const DARK_SUCCESS_SURFACE := Color(0.12, 0.17, 0.14)
+const DARK_WARNING_SURFACE := Color(0.16, 0.13, 0.09)
 const DARK_ERROR_SURFACE := Color(0.25, 0.12, 0.14)
 const DARK_BLUE_GREY_SURFACE := Color(0.13, 0.16, 0.20)
 const DARK_GREY_SURFACE := Color(0.13, 0.13, 0.15)
-const DARK_PURPLE_SURFACE := Color(0.19, 0.18, 0.30)
+const DARK_PURPLE_SURFACE := Color(0.14, 0.13, 0.19)
 ## Both teal surfaces keep the hue of #009688 (174°) and only move along the palette ramp: that hue
 ## sits between the green [constant DARK_SUCCESS_SURFACE] and the blue info surface, so a generic
 ## tool card reads as its own category next to both of them.
-const DARK_TEAL_SURFACE := Color(0.087, 0.230, 0.217) # #163B37
+const DARK_TEAL_SURFACE := Color(0.07, 0.17, 0.16) # #122B29
 const DARK_SAGE_SURFACE := Color(0.169, 0.200, 0.153) # #2B3327
 
 const LIGHT_INFO_SURFACE := Color(0.93, 0.98, 1.00)

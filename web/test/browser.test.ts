@@ -433,6 +433,9 @@ test("upload selects hidden input files and handles a chooser button by ref", as
   assert.equal(direct.ok, true, direct.error);
   assert.equal(direct.title, "one file.txt,two.txt");
   assert.equal(direct.summary, "upload");
+  const accidental = await execute([{ action: "click", selector: "button" }, { action: "elements" }], 92);
+  assert.equal(accidental.ok, true, accidental.error);
+  assert.equal(accidental.title, "one file.txt,two.txt");
   const observed = await execute([{ action: "elements" }], 92);
   const ref = /Choose"[^\n]*\[ref=((?:f\d+)?e\d+)\]/.exec(observed.snapshot)?.[1];
   assert.ok(ref, observed.snapshot);

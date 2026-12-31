@@ -87,6 +87,8 @@ export class BrowserSession {
 
   /** Set up the session's first page, a replacement for a closed page, or a popup. */
   private async adoptPage(page: Page): Promise<Page> {
+    // A listener makes Playwright suppress the OS picker. Only Upload supplies files.
+    page.on("filechooser", () => {});
     try {
       await installNameHelper(page);
     } catch (error) {
