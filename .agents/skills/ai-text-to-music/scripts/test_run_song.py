@@ -183,8 +183,8 @@ class OutputTest(unittest.TestCase):
         mime, body = make_multipart([({}, audio, b"x")])
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            tracks = run_song.save_result(folder, mime, body.replace(b"audio/wav", b"audio/mpeg"), 2)
-            self.assertEqual((folder / "track02.mp3").read_bytes(), audio)
+            tracks = run_song.save_result(folder, mime, body.replace(b"audio/wav", b"audio/mpeg"), 2, "Mandarin, city pop, upbeat")
+            self.assertEqual((folder / "track02_city-pop.mp3").read_bytes(), audio)
             self.assertEqual(tracks[0]["audio_seconds"], 2.4)
             self.assertEqual(tracks[0]["bitrate_kbps"], 320)
             self.assertEqual(tracks[0]["audio_bytes"], len(audio))
@@ -222,6 +222,12 @@ class MultipartTest(unittest.TestCase):
 
 
 class SaveResultTest(unittest.TestCase):
+    def test_genre_slug(self) -> None:
+        self.assertEqual(run_song.genre_slug("中文，古风，女声"), "古风")
+        self.assertEqual(run_song.genre_slug("R&B"), "R&B")
+        self.assertEqual(run_song.genre_slug("English, folk/rock: live, drums"), "folk-rock-live")
+        self.assertEqual(run_song.genre_slug("English, ..."), "unknown")
+
     def test_saves_two_tracks_in_song_major_order(self) -> None:
         replay_a = {"abc": "X:1\nT:\nK:C\nC4|", "lm_seed": 831001, "seed": 831001, "semantic_tokens": "1,2,3"}
         replay_b = {"abc": "X:1\nT:\nK:G\nG4|", "lm_seed": 831001, "seed": 831002, "semantic_tokens": "4,5"}
@@ -233,35 +239,35 @@ class SaveResultTest(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp)
-            tracks = run_song.save_result(out_dir, content_type, body, 0)
+            tracks = run_song.save_result(out_dir, content_type, body, 0, "English, pop")
             self.assertEqual(len(tracks), 2)
-            self.assertEqual(tracks[0]["audio"], "track00.wav")
-            self.assertEqual(tracks[0]["score"], "track00.score.abc")
+            self.assertEqual(tracks[0]["audio"], "track00_pop.wav")
+            self.assertEqual(tracks[0]["score"], "track00_pop.score.abc")
             self.assertEqual(tracks[0]["seed"], 831001)
-            self.assertEqual(tracks[1]["audio"], "track01.wav")
+            self.assertEqual(tracks[1]["audio"], "track01_pop.wav")
             self.assertEqual(tracks[1]["seed"], 831002)
             self.assertAlmostEqual(tracks[0]["audio_seconds"], 1.0, places=3)
             self.assertAlmostEqual(tracks[1]["audio_seconds"], 2.0, places=3)
-            self.assertEqual((out_dir / "track00.score.abc").read_text(encoding="utf-8"), "X:1\nT:\nK:C\nC4|")
-            self.assertEqual((out_dir / "track01.latent.f32").read_bytes(), b"latents-b")
+            self.assertEqual((out_dir / "track00_pop.score.abc").read_text(encoding="utf-8"), "X:1\nT:\nK:C\nC4|")
+            self.assertEqual((out_dir / "track01_pop.latent.f32").read_bytes(), b"latents-b")
             self.assertEqual(tracks[0]["semantic_tokens"], 5)
 
     def test_track_without_score(self) -> None:
         content_type, body = make_multipart([({"abc": "", "lm_seed": 1, "seed": 2}, make_wav(0.5), b"x")])
         with tempfile.TemporaryDirectory() as tmp:
-            tracks = run_song.save_result(Path(tmp), content_type, body, 0)
+            tracks = run_song.save_result(Path(tmp), content_type, body, 0, "English, pop")
             self.assertNotIn("score", tracks[0])
-            self.assertEqual(tracks[0]["audio"], "track00.wav")
+            self.assertEqual(tracks[0]["audio"], "track00_pop.wav")
 
     def test_second_song_continues_the_track_numbering(self) -> None:
         content_type, body = make_multipart([({"abc": "", "lm_seed": 1, "seed": 2}, make_wav(0.5), b"x")])
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp)
-            tracks = run_song.save_result(out_dir, content_type, body, 3)
-            self.assertEqual(tracks[0]["audio"], "track03.wav")
-            self.assertEqual(tracks[0]["replay"], "track03.replay.json")
-            self.assertEqual(tracks[0]["latents"], "track03.latent.f32")
-            self.assertTrue((out_dir / "track03.wav").is_file())
+            tracks = run_song.save_result(out_dir, content_type, body, 3, "English, pop")
+            self.assertEqual(tracks[0]["audio"], "track03_pop.wav")
+            self.assertEqual(tracks[0]["replay"], "track03_pop.replay.json")
+            self.assertEqual(tracks[0]["latents"], "track03_pop.latent.f32")
+            self.assertTrue((out_dir / "track03_pop.wav").is_file())
 
 
 class DoctorTest(unittest.TestCase):

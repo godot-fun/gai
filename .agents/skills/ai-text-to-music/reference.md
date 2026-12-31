@@ -84,14 +84,14 @@ One worker thread runs jobs FIFO, so submit several jobs to make several differe
 
 ## Outputs (`-o` directory)
 
-All files of one `generate` call — every song and every variation — land directly in the `-o` directory, numbered `track00`, `track01`, … in song-major order. `-o` defaults to `<lyrics-file-dir>/ai-text-to-music/` when `--lyrics` is a file, else `<current-dir>/ai-text-to-music/`.
+All files of one `generate` call — every song and every variation — land directly in the `-o` directory, numbered `track00_<genre>`, `track01_<genre>`, … in song-major order. `-o` defaults to `<lyrics-file-dir>/ai-text-to-music/` when `--lyrics` is a file, else `<current-dir>/ai-text-to-music/`.
 
 | File | Content |
 |---|---|
-| `trackNN.mp3` | 48 kHz stereo MP3 at 320 kbps by default, or `trackNN.wav` for WAV formats (one per track, song-major) |
-| `trackNN.score.abc` | ABC score composed in `cot=full` (Vocal + Ins voices, chord symbols) — absent when the server returned no score |
-| `trackNN.replay.json` | Replay request: `abc`, `semantic_tokens`, resolved seeds. Feeding `semantic_tokens` back skips the AR stage (cheap re-render); editing `abc` re-renders the edited composition |
-| `trackNN.latent.f32` | Raw f32 `[T, 64]` VAE latents the audio was decoded from |
+| `trackNN_<genre>.mp3` | 48 kHz stereo MP3 at 320 kbps by default, or `trackNN_<genre>.wav` for WAV formats (one per track, song-major) |
+| `trackNN_<genre>.score.abc` | ABC score composed in `cot=full` (Vocal + Ins voices, chord symbols) — absent when the server returned no score |
+| `trackNN_<genre>.replay.json` | Replay request: `abc`, `semantic_tokens`, resolved seeds. Feeding `semantic_tokens` back skips the AR stage (cheap re-render); editing `abc` re-renders the edited composition |
+| `trackNN_<genre>.latent.f32` | Raw f32 `[T, 64]` VAE latents the audio was decoded from |
 | `report.json` | Per song: job id, elapsed seconds, the request sent, per-track audio seconds / seeds / files; plus sha256 of every output file |
 
 ## Weights sources

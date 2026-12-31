@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -447,18 +448,26 @@ def inspect_audio(data: bytes) -> dict:
     return dict(info, audio_format="mp3", audio_seconds=frames * 24 / 1000, bitrate_kbps=kbps)
 
 
-def save_result(out_dir: Path, content_type: str, body: bytes, first_track: int) -> list[dict]:
+def genre_slug(style: str) -> str:
+    """Use the genre after the language tag, or a standalone genre."""
+    tags = re.split(r"[,，]", style, maxsplit=2)
+    genre = tags[1] if len(tags) > 1 else tags[0]
+    return re.sub(r"[^\w&-]+", "-", genre)[:64].strip("-_") or "unknown"
+
+
+def save_result(out_dir: Path, content_type: str, body: bytes, first_track: int, style: str) -> list[dict]:
     """Write the multipart tracks of one job into out_dir as track<first_track>.. and return their records."""
     boundary = boundary_from_content_type(content_type)
     parts = parse_multipart(body, boundary)
     if not parts:
         raise RuntimeError("Result payload holds no multipart parts")
+    genre = genre_slug(style)
     tracks: list[dict] = []
     for base, part in parts:
         if base == "application/json" or not tracks:
             tracks.append({})
         current = tracks[-1]
-        stem = f"track{first_track + len(tracks) - 1:02d}"
+        stem = f"track{first_track + len(tracks) - 1:02d}_{genre}"
         if base == "application/json":
             replay_name = f"{stem}.replay.json"
             (out_dir / replay_name).write_bytes(part)
@@ -494,7 +503,7 @@ def generate_song(port: int, request: dict, out_dir: Path, first_track: int) -> 
         elapsed = wait_job(port, job_id)
         content_type, body = fetch_result(port, job_id)
         out_dir.mkdir(parents=True, exist_ok=True)
-        tracks = save_result(out_dir, content_type, body, first_track)
+        tracks = save_result(out_dir, content_type, body, first_track, request["style"])
         if len(tracks) != request["synth_batch_size"]:
             raise ValueError("Unexpected number of result tracks")
         for track in tracks:
@@ -653,7 +662,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     subparsers.add_parser("doctor", help="Check the engine, its DLLs, the weights and a running server")
 
     generate = subparsers.add_parser("generate", help="Generate a song with the default settings")
-    generate.add_argument("--style", required=True, help="Style tags, comma separated (language first)")
+    generate.add_argument("--style", required=True, help="Style tags, comma separated (language first, genre second for filenames)")
     generate.add_argument(
         "--lyrics",
         required=True,
@@ -689,7 +698,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=DEFAULT_COUNT,
         help=(
             "Number of different songs, 1 or more (default: "
-            f"{DEFAULT_COUNT}). Every song lands in the output directory as track<NN>, with its own seed"
+            f"{DEFAULT_COUNT}). Every song lands in the output directory as track<NN>_<genre>, with its own seed"
         ),
     )
     generate.add_argument(
