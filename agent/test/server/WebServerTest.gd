@@ -1,5 +1,21 @@
+static func browser_window_startup_setting_test() -> void:
+	var path := Workspace.get_shared_data_dir("tests/server/browser.env")
+	var original := WebServer.browser_window_visible
+	assert(FileUtils.write_string_to_file(path, "BROWSER_VISIBLE = \"TRUE\"\n") == OK)
+	WebServer.load_server_config(path)
+	assert(WebServer.browser_window_visible == OSUtils.is_windows())
+	assert(not WebServer.browser_focus_pending)
+	assert(FileUtils.write_string_to_file(path, "BROWSER_VISIBLE = false\n") == OK)
+	WebServer.load_server_config(path)
+	assert(not WebServer.browser_window_visible)
+	WebServer.browser_window_visible = original
+	DirAccess.remove_absolute(path)
+	pass
+
+
 static func browser_focus_before_startup_test() -> void:
 	assert(WebServer.server_pid == 0)
+	var original := WebServer.browser_window_visible
 	WebServer.set_browser_window_visible(true)
 	assert(WebServer.browser_window_visible and WebServer.browser_focus_pending)
 	WebServer.set_browser_window_visible(false)
@@ -8,7 +24,7 @@ static func browser_focus_before_startup_test() -> void:
 	# Reapplying visibility during a health check should never queue a new focus request.
 	WebServer.set_browser_window_visible(true, false)
 	assert(WebServer.browser_window_visible and not WebServer.browser_focus_pending)
-	WebServer.set_browser_window_visible(false)
+	WebServer.set_browser_window_visible(original, false)
 	pass
 
 

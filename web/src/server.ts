@@ -6,6 +6,7 @@ import { config } from "./config";
 import { animationService } from "./services/animation-service";
 import { browserService } from "./services/browser/browser-service";
 import { browserSessionManager } from "./services/browser/browser-session-manager";
+import { showBrowserWindow } from "./services/browser/window-controller";
 import { mcpService } from "./services/mcp-service";
 import { registerShutdownHandler, shutdown } from "./shutdown";
 
@@ -22,6 +23,8 @@ async function closeServer(server: Server): Promise<void> {
 async function main(): Promise<void> {
   console.log("Starting Camoufox...");
   await browserService.start();
+  // Keep the temporary GPU probe hidden. Browser relaunches keep the user's last toggle.
+  if (browserService.internalWindowControl && config.browserVisible) showBrowserWindow();
   const server = createApiServer();
   await listen(server);
   registerShutdownHandler(async () => {

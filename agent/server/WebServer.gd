@@ -13,7 +13,7 @@ static var process_id: int = 0
 ## Node PID reported by /healthy. The npm launcher has a different PID.
 static var server_pid: int = 0
 static var internal_window_control: bool = false
-## Whether the real browser window stays on screen: the toolbar toggle, hidden by default.
+## Initial visibility comes from web/.env. Toolbar clicks take precedence, even during startup.
 static var browser_window_visible: bool = false
 ## The toolbar is usable before the first health response supplies the browser's server PID.
 static var browser_focus_pending: bool = false
@@ -221,9 +221,9 @@ static func server_url() -> String:
 	return "http://{}:{}".format([server_host, server_port], "{}")
 
 
-## Reads HOST and PORT using the same .env file consumed by the Node.js server.
-static func load_server_config() -> void:
-	var absolute_path := FileUtils.globalize_writable_path(WEB_ENV_PATH)
+## Reads the server address and initial window visibility from the Node.js server's .env.
+static func load_server_config(path: String = WEB_ENV_PATH) -> void:
+	var absolute_path := FileUtils.globalize_writable_path(path)
 	if not FileAccess.file_exists(absolute_path):
 		Log.error("web server environment file is missing:[{}]", absolute_path)
 		return
@@ -242,6 +242,8 @@ static func load_server_config() -> void:
 			server_host = value
 		elif key == "PORT":
 			server_port = int(value)
+		elif key == "BROWSER_VISIBLE":
+			browser_window_visible = OSUtils.is_windows() and value.to_lower() == "true"
 	pass
 
 

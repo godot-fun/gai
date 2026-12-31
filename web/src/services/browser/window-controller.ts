@@ -10,6 +10,10 @@ const flag = join(cache, `browser-${process.pid}.visible`);
 const script = new URL("./window-controller.cfg", import.meta.url);
 let initialized = false;
 
+export function showBrowserWindow(): void {
+  writeFileSync(flag, "");
+}
+
 // Never write through a hard link to the vendor config. Other, immutable distribution
 // files (notably the 2 GB font bundle) can share disk space with the installed build.
 function mirror(source: string, target: string, root = true): void {

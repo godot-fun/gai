@@ -38,7 +38,8 @@ The server prepares a versioned runtime in `.cache/camoufox`, using hard links w
 It appends the bundled `src/services/browser/window-controller.cfg` only to the private copy of
 `camoufox.cfg`. Ship both the TypeScript source and the controller file. The controller masks
 new windows synchronously before their first paint and checks `.cache/browser-<node-pid>.visible`
-every 80 ms for toolbar changes. Standalone Windows launches also start hidden.
+every 80 ms for toolbar changes. Windows launches start hidden by default. Set
+`BROWSER_VISIBLE = true` in `web/.env` to show the window on startup.
 When `GET /healthy` reports `internalWindowControl` as false or omits it, the Windows app falls back
 to its native window hook after the server becomes ready. `GET /healthy` answers `200` with
 `status: "ok"` whenever the server is listening; `browser` reports `ready` or `disconnected`. Closing

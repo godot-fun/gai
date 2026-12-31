@@ -33,6 +33,7 @@ export interface ServerConfig {
   host: string;
   port: number;
   userDataDir: string;
+  browserVisible: boolean;
   proxy: string;
   mcpConfigPath: string;
 }
@@ -55,6 +56,7 @@ export function loadConfig(): ServerConfig {
     host: trimOrEmpty(process.env.HOST) || "127.0.0.1",
     port: readPositiveInteger("PORT", 3000),
     userDataDir: trimOrEmpty(process.env.CAMOUFOX_USER_DATA_DIR) || "./.user_data",
+    browserVisible: trimOrEmpty(process.env.BROWSER_VISIBLE).toLowerCase() === "true",
     proxy: readArgument("proxy-address") || trimOrEmpty(process.env.BROWSER_PROXY),
     mcpConfigPath: trimOrEmpty(process.env.MCP_CONFIG_PATH) || "mcp.json",
   };

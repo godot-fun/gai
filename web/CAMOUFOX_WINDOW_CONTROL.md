@@ -2,6 +2,8 @@
 
 适用于 GAI 的 Windows 桌面端和本地 WebServer。本文以提交 `da57bee4` 为实现基线。常规安装和接口说明见 [README](README.md)。
 
+**启动时显示浏览器**。在 `web/.env` 中单独写一行 `BROWSER_VISIBLE = true`，重启 GAI 或单独运行的 WebServer 即可。设为 `false` 或省略时默认隐藏。运行中点 GAI 工具栏的地球按钮即可切换，不会改写启动设置。
+
 **升级后先看这三件事。** 确认实际启动的是带控制脚本的运行目录，确认 `GET /healthy` 返回 `internalWindowControl: true`，再观察隐藏状态下新窗口第一次进入可见状态时是否已经有空区域。前两项都正常，仍然需要验证第三项。它们分别回答了“启动了哪个程序”“内部脚本有没有运行”和“它执行得够不够早”。
 
 | 需要做的事 | 从这里开始 |
@@ -176,8 +178,8 @@ Camoufox 的 Node 包可能在持久上下文之前启动临时 Firefox 探测 G
 
 | 状态 | 写入者 | 读取者与含义 |
 | --- | --- | --- |
-| `WebServer.browser_window_visible` | Godot 工具栏和同步逻辑 | UI 的期望值，初始为隐藏 |
-| `web/.cache/browser-<pid>.visible` | Godot 创建空文件或删除文件，Node 首次准备时清理旧值 | 浏览器只检查存在性。存在为显示，缺失为隐藏，文件内容无意义 |
+| `WebServer.browser_window_visible` | Godot 工具栏和同步逻辑 | 初始值取自 `BROWSER_VISIBLE`，默认隐藏 |
+| `web/.cache/browser-<pid>.visible` | Node 首次准备时清理旧值，主浏览器就绪后按配置创建，后续由 Godot 切换 | 浏览器只检查存在性。存在为显示，缺失为隐藏，文件内容无意义 |
 | `<profile>/gai-window.ready` | Node 启动前删除，浏览器注册窗口后创建 | Node 在上下文启动后检查，不能用上次退出留下的文件判断当前状态 |
 | `/healthy.internalWindowControl` | BrowserService 启动后设置，由健康接口返回 | Godot 判断是否采用文件控制。该字段没有逐窗口回执，也不会持续检测定时器是否存活 |
 

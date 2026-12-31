@@ -231,10 +231,15 @@ func toolbar_context_clicks_update_each_setting_once_test() -> void:
 ## sync_button restores the pressed state from WebServer without firing a second toggle.
 func browser_toggle_sync_test() -> void:
 	assert(WebServer.server_pid == 0)
+	var original := WebServer.browser_window_visible
+	WebServer.set_browser_window_visible(true, false)
 	var button := BrowserButton.new()
 	button.toggle_mode = true
 	add_child(button)
 	button.setup()
+	assert(button.button_pressed and button.tooltip_text == I18n.t("browser.hide"))
+	assert(not WebServer.browser_focus_pending)
+	button.button_pressed = false
 	var normal := button.get_theme_stylebox("normal")
 	var toggles: Array[bool] = []
 	button.toggled.connect(func(pressed: bool) -> void: toggles.append(pressed))
@@ -252,4 +257,5 @@ func browser_toggle_sync_test() -> void:
 	assert(toggles == [true, false])
 	assert(button.get_theme_stylebox("normal") == normal)
 	button.free()
+	WebServer.set_browser_window_visible(original, false)
 	pass
