@@ -60,3 +60,181 @@ func screen_filter_follows_parent_fade_test() -> void:
 	assert(maxf(absf(error.r), maxf(absf(error.g), absf(error.b))) < 0.01)
 	view.free()
 	pass
+
+
+static func deck_covers_catalog_and_rotates_opening_styles_test() -> void:
+	var effect := FilterCarousel.new()
+	for cycle in range(12):
+		effect.rebuild_preset_order()
+		var order := effect.preset_order.duplicate()
+		var styles: Dictionary[int, bool] = {}
+		for slot in range(6):
+			var mode := int(FilterCarousel.PRESETS[order[slot]]["mode"])
+			assert(mode >= FilterCarousel.FIRST_PRINT_MODE and not styles.has(mode))
+			styles[mode] = true
+		order.sort()
+		assert(order.size() == FilterCarousel.PRESETS.size())
+		for i in range(order.size()):
+			assert(order[i] == i)
+	effect.free()
+	pass
+
+
+static func rapid_turns_complete_the_current_reveal_test() -> void:
+	var effect := FilterCarousel.new()
+	effect._ready()
+	effect.on_agent_start(1)
+	effect.on_turn_start(1)
+	var initial := effect.current_preset_name
+	effect._process(FilterCarousel.HOLD_SECONDS)
+	assert(not effect.incoming.visible)
+	effect.on_turn_start(1)
+	effect._process(0.01)
+	var destination := effect.next_index
+	assert(destination == effect.preset_order[1])
+	for i in range(10):
+		effect.on_turn_start(1)
+	effect._process(FilterCarousel.TRANSITION_SECONDS * 0.5)
+	assert(effect.incoming.visible and effect.current_preset_name == initial)
+	assert(is_equal_approx(effect.current_strength(), FilterCarousel.PLAYBACK_STRENGTH))
+	assert(is_equal_approx(effect.progress, 0.5))
+	effect._process(FilterCarousel.TRANSITION_SECONDS * 0.5)
+	assert(not effect.incoming.visible)
+	assert(effect.current_preset_name == FilterCarousel.PRESETS[destination]["name"])
+	effect._process(FilterCarousel.HOLD_SECONDS)
+	assert(effect.next_index == effect.preset_order[2])
+	effect.free()
+	pass
+
+
+static func transient_feedback_preserves_preset_test() -> void:
+	var effect := FilterCarousel.new()
+	effect._ready()
+	effect.on_agent_start(1)
+	var name := effect.current_preset_name
+	effect.on_message_update(1, "An incoming message", "content")
+	effect.on_tool_execution_end(1, "call", "example", AgentToolResult.error("failure"))
+	effect._process(0.05)
+	assert(effect.fault > 0.0 and effect.activity > 0.0)
+	for frame in range(180):
+		effect._process(1.0 / 60.0)
+	assert(effect.fault == 0.0 and effect.activity == 0.0)
+	assert(effect.current_preset_name == name and not effect.is_processing())
+	effect.free()
+	pass
+
+
+## The same filtered frame should keep its inherited opacity throughout a crossfade.
+func reveal_preserves_glyphs_and_parent_opacity_test() -> void:
+	if OSUtils.is_headless():
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var view := SubViewport.new()
+	view.size = Vector2i(240, 120)
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	tree.root.add_child.call_deferred(view)
+	await view.ready
+	var background := ColorRect.new()
+	background.color = Colors.app_background
+	background.size = view.size
+	view.add_child(background)
+	var glyph := ColorRect.new()
+	glyph.color = Color.WHITE if background.color.r < 0.5 else Color.BLACK
+	glyph.position = Vector2(49, 24)
+	glyph.size = Vector2(2, 72)
+	view.add_child(glyph)
+	var effect := FilterCarousel.new()
+	view.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	effect.apply_preset(effect.find_first_mode(5))
+	effect.set_process(false)
+	effect.modulate.a = 0.5
+	await RenderingServer.frame_post_draw
+	var before := view.get_texture().get_image()
+	var target := effect.find_first_mode(90)
+	effect.preset_order[1] = target
+	effect.show_next_preset()
+	effect._process(FilterCarousel.TRANSITION_SECONDS * 0.5)
+	effect.set_process(false)
+	effect.incoming_material.set_shader_parameter("grain_strength", 0.0)
+	await RenderingServer.frame_post_draw
+	var middle := view.get_texture().get_image()
+	effect.apply_preset(target)
+	effect.filter_material.set_shader_parameter("grain_strength", 0.0)
+	await RenderingServer.frame_post_draw
+	var after := view.get_texture().get_image()
+	assert(absf(middle.get_pixel(49, 60).r - glyph.color.r) < 0.04)
+	for pos: Vector2i in [Vector2i(10, 8), Vector2i(230, 9), Vector2i(120, 60), Vector2i(10, 110), Vector2i(230, 110)]:
+		var start := before.get_pixelv(pos)
+		var finish := after.get_pixelv(pos)
+		var difference := finish - start
+		assert(Vector3(difference.r, difference.g, difference.b).length() > 0.04)
+		var error := middle.get_pixelv(pos) - start.lerp(finish, 0.5)
+		assert(Vector3(error.r, error.g, error.b).length() < 0.015)
+	view.free()
+	pass
+
+
+## Check the entire frame, then change the underlying panel to prove the grade follows it.
+func full_frame_prints_follow_the_ui_test() -> void:
+	if OSUtils.is_headless():
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var view := SubViewport.new()
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	tree.root.add_child.call_deferred(view)
+	await view.ready
+	var background := ColorRect.new()
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	view.add_child(background)
+	var effect := FilterCarousel.new()
+	view.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	for bounds: Vector2i in [Vector2i(240, 144), Vector2i(144, 240)]:
+		view.size = bounds
+		for paper: Color in [Colors.DARK_BACKGROUND, Colors.LIGHT_BACKGROUND]:
+			effect.filter_material.set_shader_parameter("paper", paper)
+			var opposite := Color.BLACK if paper.r > 0.5 else Color.WHITE
+			for mode in range(88, 94):
+				background.color = paper
+				effect.apply_preset(effect.find_first_mode(mode))
+				effect.filter_material.set_shader_parameter("grain_strength", 0.0)
+				await RenderingServer.frame_post_draw
+				var frame := view.get_texture().get_image()
+				for uv: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.DOWN, Vector2.ONE, Vector2(0.5, 0.5)]:
+					var pos := Vector2i(uv * Vector2(bounds - Vector2i.ONE))
+					var diff := frame.get_pixelv(pos) - paper
+					assert(Vector3(diff.r, diff.g, diff.b).length() > 0.018)
+				background.color = paper.lerp(opposite, 0.18)
+				await RenderingServer.frame_post_draw
+				var center := Vector2i(Vector2(bounds) * 0.5)
+				var delta := view.get_texture().get_image().get_pixelv(center) - frame.get_pixelv(center)
+				assert(Vector3(delta.r, delta.g, delta.b).length() > 0.04)
+	view.free()
+	pass
+
+
+static func takeover_during_reveal_keeps_the_next_deck_intact_test() -> void:
+	var effect := FilterCarousel.new()
+	effect._ready()
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	effect.on_turn_start(1)
+	effect.on_turn_start(1)
+	effect._process(FilterCarousel.HOLD_SECONDS)
+	var destination := effect.next_index
+	assert(destination >= 0)
+	effect._process(FilterCarousel.TRANSITION_SECONDS * 0.4)
+	effect.on_agent_start(2)
+	effect.on_turn_start(2)
+	assert(effect.next_index == destination)
+	effect._process(FilterCarousel.TRANSITION_SECONDS)
+	assert(effect.current_preset_name == FilterCarousel.PRESETS[destination]["name"])
+	effect._process(FilterCarousel.HOLD_SECONDS)
+	assert(effect.next_index == effect.preset_order[0])
+	effect.free()
+	pass

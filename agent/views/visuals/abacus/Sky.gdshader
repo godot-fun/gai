@@ -11,10 +11,13 @@ uniform float winding;
 // Content, reasoning, decimal carry, tool activity.
 uniform vec4 activity;
 uniform float ending;
+uniform vec2 chime;
 
 float line(float d, float width, float pixel) {
 	return 1.0 - smoothstep(width - pixel * 0.45, width + pixel * 0.75, abs(d));
 }
+
+#include "res://agent/views/visuals/abacus/Landscape.gdshaderinc"
 
 mat2 turn(float a) {
 	return mat2(vec2(cos(a), sin(a)), vec2(-sin(a), cos(a)));
@@ -57,6 +60,68 @@ float dial(vec2 p, float pixel, float t) {
 	float wave = abs(abs(a) - 3.7 * (1.0 - activity.z));
 	glint += 2.7 * activity.z * exp(-wave * 4.0);
 	return engraving * (0.58 + glint * 0.84) * smoothstep(2.9, 4.2, r);
+}
+
+// A moon-phase complication sits over the outer scale. Its six smaller
+// apertures show adjacent phases along the same graduated arc.
+vec2 lunar_crown(vec2 p, float pixel, float t) {
+	vec2 q = p + vec2(0.0, 4.87);
+	float d = length(q);
+	float angle = atan(q.y, q.x + 0.00001);
+	float sweep = length(p) - 4.87;
+	float fade = 1.0 - smoothstep(1.76, 2.49, abs(q.x));
+	float frame = (0.51 * line(sweep - 0.113, 0.006, pixel) + 0.31 * line(sweep - 0.148, 0.004, pixel)) * fade;
+	frame += 0.72 * line(d - 0.269, 0.01, pixel) + line(d - 0.234, 0.005, pixel);
+	frame += 0.66 * line(d - 0.346, 0.004, pixel);
+	frame += line(d - 0.316, 0.036, pixel) * scale_marks(d, angle - t * 0.079, 36.0, 0.005, pixel) * 0.67;
+	frame += line(d - 0.381, 0.067, pixel) * scale_marks(d, angle, 8.0, 0.008, pixel);
+	float theta = atan(p.x, -p.y + 0.0001);
+	float slot = clamp(round(theta / 0.109), -3.0, 3.0);
+	float radius = abs(slot) < 0.5 ? 0.176 : 0.047;
+	vec2 orb = p - (4.87 + step(0.5, abs(slot)) * 0.114) * vec2(sin(slot * 0.109), -cos(slot * 0.109));
+	if (abs(slot) > 0.5) {
+		frame += line(length(orb) - 0.075, 0.006, pixel);
+	}
+	float mask = 1.0 - smoothstep(radius - pixel, radius + pixel, length(orb));
+	vec3 n = vec3(orb / radius, sqrt(max(0.0, 1.0 - dot(orb, orb) / (radius * radius))));
+	float cycle = t * 0.112 + 0.94 * slot + 1.34;
+	float light = smoothstep(-0.12, 0.11, dot(n, vec3(sin(cycle), -0.18, cos(cycle))));
+	float glow = exp(-5.2 * d) * (0.83 + 0.31 * activity.w + 0.39 * activity.z);
+	float halo = smoothstep(0.184, 0.205, d);
+	return vec2(frame * halo * fade + mask * (0.14 + 0.86 * light), glow + 0.64 * mask * light);
+}
+
+// A pulse pushes an engraved wave through the dial, then breaks it up
+// into spokes of gold leaf. Positions depend on the age of this event.
+vec3 corona(vec2 p, float pixel) {
+	float age = chime.x;
+	float radius = length(p);
+	float angle = atan(p.y, p.x + 0.00001);
+	float power = chime.y * smoothstep(0.0, 0.20, age) * (1.0 - smoothstep(0.36, 1.0, age));
+	float front = 3.42 + (1.0 - (1.0 - age) * (1.0 - age)) * 3.81;
+	float phase_angle = angle + 0.069 * age;
+	float ray = hash21(vec2(floor(phase_angle * 512.0 / TAU), 31.77));
+	float trail = exp(-abs(radius - front - 0.12 * sin(12.0 * angle)) * 2.62);
+	float sun = exp(-abs(radius - 4.77) * 1.55) * smoothstep(2.1, 3.72, radius);
+	float fan = (0.053 + 0.54 * pow(ray, 7.0)) * (0.38 * sun + trail);
+	float d = radius - front;
+	float crest = d + 0.098 * cos(phase_angle * 24.0);
+	float hoop = line(d, 0.013, pixel) + line(crest, 0.006, pixel);
+	hoop += 0.46 * line(crest + 0.078, 0.005, pixel);
+	hoop += line(d + 0.112, 0.067, pixel) * scale_marks(radius, phase_angle, 168.0, 0.008, pixel);
+	hoop *= 0.31 + 0.69 * pow(0.5 + 0.5 * cos(phase_angle * 6.0), 2.0);
+	float filings = 0.0;
+	for (int i = 0; i < 2; i++) {
+		float k = 89.0 + 48.0 * float(i);
+		float along = k * (angle + age * (0.11 * float(i) - 0.043)) / TAU;
+		vec2 id = vec2(floor(along), float(i) + 2.7);
+		float seed = hash21(id);
+		float dx = (fract(along) - 0.15 - 0.72 * hash21(id + 1.7)) * radius * TAU / k;
+		float dy = radius - 3.95 - age * (1.64 + seed * 4.7);
+		float point = length(vec2(dx, dy * (0.19 + 0.72 * seed)));
+		filings += 0.94 * line(point, 0.006 + 0.021 * seed, pixel) + 0.39 * exp(-point * 19.0);
+	}
+	return vec3(sun * 0.51 + trail * 0.23, hoop + fan + trail * 0.079, filings) * power;
 }
 
 float stars(vec2 p, float pixel, float t, float density) {
@@ -120,7 +185,7 @@ void fragment() {
 	vec3 gold = daylight ? vec3(0.64, 0.359, 0.057) : vec3(1.0, 0.69, 0.31);
 	vec3 cool = daylight ? vec3(0.04, 0.36, 0.40) : vec3(0.048, 0.56, 0.56);
 	cool = mix(cool, tint, 0.23);
-	vec3 pearl = daylight ? vec3(0.22, 0.25, 0.23) : vec3(1.0, 0.92, 0.66);
+	vec3 pearl = daylight ? vec3(0.61, 0.41, 0.12) : vec3(1.0, 0.92, 0.66);
 
 	// Keep the space between the rods quiet.
 	float outside = smoothstep(4.23, 5.82, abs(p.x) + 0.38 * abs(p.y));
@@ -128,6 +193,13 @@ void fragment() {
 	float edge = 1.0 - smoothstep(0.37, 0.54, abs(UV.x - 0.5));
 	vec2 q = p / (0.58 + 0.42 * expand + 0.13 * ending);
 	float brass = dial(q, pixel, t);
+	vec2 moon = vec2(0.0);
+	float crown = 0.0;
+	if (q.y < -4.22 && abs(q.x) < 2.5) {
+		moon = lunar_crown(q, pixel, t);
+		crown = 1.0 - smoothstep(0.256, 0.298, length(q + vec2(0.0, 4.87)));
+		brass = brass * (1.0 - crown) + moon.x;
+	}
 	float orbit_light = orbit(q, 0.32 + 0.06 * sin(t * 0.21), vec2(6.76, 3.23), pixel, t * 0.37);
 	orbit_light += orbit(q, -0.26 + 0.065 * sin(t * 0.33), vec2(6.12, 3.0), pixel, -t * 0.56 - 0.43);
 	brass += orbit_light * (0.19 + 0.83 * smoothstep(3.58, 5.22, r)) * (1.0 + drift);
@@ -144,13 +216,25 @@ void fragment() {
 	haze += exp(-abs(r - 4.27) * 1.3) * 0.13;
 	float mist = stone_noise(p * 0.59 + vec2(0.0, t * 0.06));
 	haze *= (0.24 + mist) * (0.75 + 0.3 * drift);
-	float ink = haze + fabric.x * 0.89;
-	float foil = 0.87 * brass + fabric.y * 0.78;
-	float star = stars_far + fabric.z * 1.66;
+	float ink = haze * 0.54 + fabric.x * 0.72;
+	float foil = 0.88 * brass + fabric.y * 0.78 + moon.y * 0.24;
+	float star = stars_far * (daylight ? 0.42 : 1.0) + fabric.z * 1.66 + moon.y * (daylight ? 0.26 : 0.63);
 	foil += 0.10 * exp(-abs(r - 4.61) * 10.0) * (1.0 + power);
+	if (chime.x < 1.0 && chime.y > 0.0 && r > 2.14) {
+		vec3 crest = corona(p, pixel);
+		ink += crest.x;
+		foil += crest.y;
+		star += crest.z;
+	}
 	float alpha = max(0.001, ink + foil + star);
 	vec3 rgb = (cool * ink + gold * foil + pearl * star) / alpha;
 	float fade = (1.0 - smoothstep(0.417, 0.511, abs(UV.y - 0.5)));
 	fade = mix(1.0, fade, flank);
-	COLOR = vec4(rgb, min(1.0, alpha * (daylight ? 0.83 : 1.0)) * fade * COLOR.a * (1.0 - 0.87 * ending));
+	vec3 panorama = landscape(p, pixel, t, drift);
+	// Quiet the wash under the calligraphy without cutting a hard circle.
+	vec3 face = daylight ? vec3(1.0, 0.971, 0.878) : vec3(0.011, 0.059, 0.098);
+	float enamel = (1.0 - smoothstep(0.18, 0.56, abs(length(q) - 4.23))) * expand;
+	panorama = mix(panorama, face, max(crown, 0.68 * enamel));
+	vec3 art = mix(panorama, rgb, min(1.0, alpha * (daylight ? 0.86 : 1.0)) * fade);
+	COLOR = vec4(art, COLOR.a * (1.0 - 0.93 * ending));
 }

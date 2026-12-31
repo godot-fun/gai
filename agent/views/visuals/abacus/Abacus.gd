@@ -6,9 +6,12 @@ extends VisualEffect
 ## momentum, independent of the camera, the viewport and the arrival of chunks.
 const Instrument := preload("res://agent/views/visuals/abacus/Instrument.gd")
 const Carving := preload("res://agent/views/visuals/abacus/Carving.gd")
+const Guardians := preload("res://agent/views/visuals/abacus/Guardians.gd")
+const Clouds := preload("res://agent/views/visuals/abacus/Clouds.gd")
 const Calendar := preload("res://agent/views/visuals/abacus/Calendar.gd")
 const CHARM := preload("res://agent/views/visuals/abacus/Charm.gdshader")
 const CHARM_EXTENT := Vector2(2.0, 3.52)
+const BREATH := preload("res://agent/views/visuals/abacus/Breath.gdshader")
 const SKY := preload("res://agent/views/visuals/abacus/Sky.gdshader")
 const PROTECT := preload("res://agent/views/visuals/abacus/Protect.gdshader")
 const RODS := 9
@@ -19,9 +22,10 @@ const UNIT_COST := 0.12
 const CONTENT_GAIN := 2.6
 const REASONING_GAIN := 2.0
 const CARRY_SECONDS := 0.34
+const CARRY_DELAY := 0.072
 const CLACK_SECONDS := 0.5
 const MAX_CLACKS := 24
-const END_SECONDS := 1.78
+const END_SECONDS := Instrument.EXIT_DURATION
 
 
 class Rod extends RefCounted:
@@ -110,24 +114,35 @@ var preview_value := 0
 var content_charge := 0.0
 var reasoning_charge := 0.0
 var active_rod := -1
+var lead_rod := 0
+var fault_rod := -1
+var last_preview := -1
+var last_committed := -1
 var clearing := false
 var clock := 0.0
 var end_age := 0.0
 var energy := 0.0
 var thinking := 0.0
 var resonance := 0.0
+## Normalized age and strength of the pulse around the dial.
+var chime := Vector2(1.0, 0.0)
+var chime_rod := 0
 var winding := 0.0
 var dial_angle := 0.0
 var unit := 1.0
 var gold: Color
 var accent: Color
+var guardians: Guardians
 var calendar: Calendar
+var clouds: Array[Clouds] = []
 var instrument: Instrument
 var charm: ColorRect
 var charm_material := ShaderMaterial.new()
 var swing := 0.0
 var glow := GradientTexture2D.new()
+static var grain: ImageTexture
 var sky := ShaderMaterial.new()
+var current := ShaderMaterial.new()
 var protect := ShaderMaterial.new()
 
 
@@ -139,13 +154,25 @@ func _ready() -> void:
 	capture.show_behind_parent = true
 	add_child(capture)
 	add_pass("StarChart", sky, SKY, true)
+	sky.set_shader_parameter("paper_grain", landscape_grain())
+	for side: float in [-1.0, 1.0]:
+		var cloud := Clouds.new()
+		cloud.side = side
+		cloud.show_behind_parent = true
+		add_child(cloud)
+		clouds.append(cloud)
 	calendar = Calendar.new()
 	calendar.show_behind_parent = true
 	add_child(calendar)
+	guardians = Guardians.new()
+	guardians.show_behind_parent = true
+	add_child(guardians)
+	guardians.setup()
 	instrument = Instrument.new()
 	instrument.show_behind_parent = true
 	add_child(instrument)
 	instrument.setup(RODS)
+	add_pass("DragonBreath", current, BREATH, true)
 	charm = ColorRect.new()
 	charm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	charm.show_behind_parent = true
@@ -177,6 +204,20 @@ func add_pass(label: String, shader_material: ShaderMaterial, shader: Shader, be
 	pass
 
 
+## A repeatable tile of independent samples for the ink wash. Kept off the
+## global random stream and shared across sessions and window sizes.
+static func landscape_grain() -> ImageTexture:
+	if grain == null:
+		var random := RandomNumberGenerator.new()
+		random.seed = 1768
+		var bytes := PackedByteArray()
+		bytes.resize(256 * 256)
+		for i in range(0, bytes.size(), 4):
+			bytes.encode_u32(i, random.randi())
+		grain = ImageTexture.create_from_image(Image.create_from_data(256, 256, false, Image.FORMAT_R8, bytes))
+	return grain
+
+
 func on_theme_changed() -> void:
 	sync_palette()
 	pass
@@ -194,6 +235,7 @@ func sync_palette() -> void:
 	if instrument != null:
 		instrument.palette(light, VisualColor.neon_color(ThemeColor.accent_theme_color()))
 		sky.set_shader_parameter("daylight", light)
+		current.set_shader_parameter("daylight", light)
 		sky.set_shader_parameter("tint", accent)
 		protect.set_shader_parameter("paper", Colors.app_background)
 	pass
@@ -202,9 +244,11 @@ func sync_palette() -> void:
 func on_resized() -> void:
 	if instrument == null or size.x <= 0.0 or size.y <= 0.0:
 		return
-	unit = minf(size.x * 0.077, size.y * 0.095)
+	unit = Guardians.pitch_for(size)
+	guardians.fit(size, unit)
 	instrument.fit(unit)
 	sky.set_shader_parameter("field", size / unit)
+	current.set_shader_parameter("field", size / unit)
 	update_view(0.0)
 	pass
 
@@ -218,12 +262,16 @@ func on_agent_start(_session_id: int) -> void:
 	content_charge = 0.0
 	reasoning_charge = 0.0
 	active_rod = -1
+	lead_rod = 0
+	fault_rod = -1
 	clearing = false
 	clock = 0.0
 	end_age = 0.0
 	energy = 0.0
 	thinking = 0.0
 	resonance = 0.0
+	chime = Vector2(1.0, 0.0)
+	chime_rod = 0
 	winding = 0.0
 	dial_angle = 0.0
 	rods.clear()
@@ -232,18 +280,21 @@ func on_agent_start(_session_id: int) -> void:
 	sync_palette()
 	if instrument != null:
 		instrument.aim = Vector2.ZERO
+		guardians.reset()
 		update_view(0.0)
 	pass
 
 
 func on_agent_end(_session_id: int, error_message: String) -> void:
 	clearing = true
+	chime.y = 0.0
 	tools.clear()
 	carries.clear()
 	clacks.clear()
 	preview_value = 0
 	active_rod = -1
 	set_value(0)
+	fault_rod = -1
 	var failed := StringUtils.is_not_blank(error_message) and not is_user_stop(error_message)
 	for index in range(RODS):
 		rods[index].delay = 0.046 * index
@@ -306,13 +357,18 @@ func on_tool_execution_end(session_id: int, tool_call_id: String, _tool_name: St
 	if result.is_error:
 		set_value(tool.snapshot)
 		preview_value = value
+		fault_rod = tool.rod
+		lead_rod = tool.rod
+		resonance = 0.0
+		chime.y = 0.0
 		carries.clear()
+		clacks.clear()
 		for rod: Rod in rods:
 			rod.shake = 1.0
 		return
 	set_value(maxi(value + 1, preview_value))
 	preview_value = value
-	resonance = 1.0
+	ring(tool.rod, 1.0)
 	pass
 
 
@@ -331,6 +387,16 @@ func refresh_tool() -> void:
 	pass
 
 
+## A full revolution marks a tool result or a chain of carries. Let one
+## ring finish before launching another of the same strength during a burst.
+func ring(column: int, strength: float) -> void:
+	resonance = 1.0
+	if chime.x > 0.86 or strength > chime.y:
+		chime = Vector2(0.0, strength)
+		chime_rod = column
+	pass
+
+
 ## A carry is an upward decimal boundary crossing. Clearing the frame or
 ## rolling a failed tool back through 9 must never launch a forward pulse.
 func set_value(new_value: int) -> void:
@@ -343,6 +409,7 @@ func set_value(new_value: int) -> void:
 	for index in range(RODS):
 		var rod := rods[index]
 		if before[index] != after[index]:
+			lead_rod = index
 			var targets := bead_targets(after[index])
 			rod.target_upper = targets.x
 			rod.target_lower = targets.y
@@ -352,8 +419,9 @@ func set_value(new_value: int) -> void:
 			carries.append(Pulse.new(index, -1, wait))
 			if carries.size() > RODS:
 				carries.pop_front()
-			wait += 0.072
-			resonance = 1.0
+			wait += CARRY_DELAY
+	if wait > 0.0:
+		ring(lead_rod, 1.0 if wait > CARRY_DELAY else 0.42)
 	if not clearing:
 		# Advance the escapement one division per unit. Coalesce large jumps
 		# so committing a long reasoning preview never whips the dial around.
@@ -396,6 +464,12 @@ func step_abacus(delta: float) -> void:
 	energy = maxf(0.0, energy - delta * 1.34)
 	thinking = maxf(0.0, thinking - delta * 0.86)
 	resonance = maxf(0.0, resonance - delta * 1.18)
+	chime.x = minf(1.0, chime.x + delta * 0.89)
+	if guardians != null:
+		var target := active_rod if active_rod >= 0 else lead_rod
+		if active_rod < 0 and thinking > energy and preview_value > value:
+			target = carry_rod(value)
+		guardians.advance(delta, energy, thinking, active_rod >= 0, 4.0 - target)
 	var turn := winding * (1.0 - exp(-delta * 7.4))
 	winding -= turn
 	dial_angle = fposmod(dial_angle + turn, TAU)
@@ -438,9 +512,12 @@ func update_view(delta: float) -> void:
 		if carry.age >= 0.0:
 			var t := carry.age / CARRY_SECONDS
 			pulse = Vector3(4 - carry.column - smoothstep(0.0, 0.7, t), 1.0 - t, 1.0 - t)
-	var recoil := Vector2(sin(clock * 57.0), 0.4 * sin(clock * 73.0)) * rods[0].shake * 0.065 * unit
+	var recoil_time := 1.0 - rods[0].shake
+	var recoil := Vector2(sin(recoil_time * 27.0), 0.38 * sin(recoil_time * 36.0)) * rods[0].shake * 0.044 * unit
 	instrument.pose(size * 0.5 + recoil, unit, clock, aim, delta, ending, pulse)
 	calendar.align(size * 0.5, unit, clock, ending, gold, dial_angle)
+	for cloud: Clouds in clouds:
+		cloud.align(size, unit, clock, instrument.aim, gold, ending)
 	var anchor := instrument.project(Vector3(-Carving.POST, Carving.BEAM, 0.37))
 	swing = 0.099 * sin(clock * 1.93) + 0.051 * sin(clock * 3.2) + resonance * sin(PI * (1.0 - resonance)) * 0.12
 	charm.position = anchor - Vector2(1.83, 0.17) * instrument.scale_unit
@@ -449,15 +526,41 @@ func update_view(delta: float) -> void:
 	charm_material.set_shader_parameter("swing", swing)
 	charm_material.set_shader_parameter("phase", clock)
 	sky.set_shader_parameter("phase", clock)
+	sky.set_shader_parameter("gaze", instrument.aim)
 	sky.set_shader_parameter("winding", dial_angle)
-	sky.set_shader_parameter("activity", Vector4(energy, thinking, resonance, float(active_rod >= 0)))
+	var activity := Vector4(energy, thinking, resonance, guardians.tension)
+	guardians.frame(clock, instrument.aim, resonance, ending, rods[0].shake, ThemeColor.is_light_theme())
+	update_currents(ending)
+	sky.set_shader_parameter("activity", activity)
+	sky.set_shader_parameter("chime", chime)
 	sky.set_shader_parameter("ending", ending)
 	for index in range(RODS):
 		var rod := rods[index]
 		var echo := resonance * exp(-absf(8.0 * (1.0 - resonance) - index) * 1.6)
+		var shake := rod.shake
+		if fault_rod >= 0:
+			shake *= 0.076 + 0.924 * exp(-absf(fault_rod - index) * 1.77)
 		for row in range(Instrument.ROWS):
-			instrument.place(index, row, rod.slides[row], maxf(echo, rod.flash), rod.shake, clock, end_age)
+			instrument.place(index, row, rod.slides[row], maxf(echo, rod.flash), shake, clock, end_age)
+	instrument.commit_layout()
+	sync_preview()
 	queue_redraw()
+	pass
+
+
+func update_currents(ending: float) -> void:
+	var sun := guardians.pair[0]
+	var moon := guardians.pair[1]
+	var hit := instrument.project(Vector3(guardians.beam_x, Carving.BEAM, 0.35))
+	var struck := instrument.project(Vector3(4 - chime_rod, Carving.BEAM, 0.35))
+	current.set_shader_parameter("impulse", Vector4((struck.x - size.x * 0.5) / unit, (struck.y - size.y * 0.5) / unit, chime.x, chime.y))
+	current.set_shader_parameter("sun", sun.source)
+	current.set_shader_parameter("moon", moon.source)
+	current.set_shader_parameter("strike", (hit - size * 0.5) / unit)
+	current.set_shader_parameter("phase", clock)
+	current.set_shader_parameter("charge", Vector4(sun.focus, moon.focus, resonance, guardians.tension))
+	current.set_shader_parameter("failure", rods[0].shake)
+	current.set_shader_parameter("exposure", smoothstep(0.66, 1.0, instrument.assembly) * (1.0 - ending))
 	pass
 
 
@@ -467,7 +570,7 @@ func _draw() -> void:
 	draw_marks()
 	if instrument.assembly > 0.98:
 		draw_reflections()
-		draw_ghosts()
+		draw_preview_label()
 		draw_pulses()
 	draw_constellation()
 	pass
@@ -484,7 +587,7 @@ func draw_marks() -> void:
 		var down := instrument.project(Vector3(4 - index, Carving.BEAM - 1.0, 0.25))
 		draw_set_transform_matrix(Transform2D((right - center) / 128.0, (down - center) / 128.0, center))
 		var ink := Color("ffdf98") if index < count.length() else Color("947147")
-		ink.a = smoothstep(0.0, 0.18, instrument.assembly - absf(index - 4.0) * 0.15 - 0.08)
+		ink.a = smoothstep(0.60, 0.81, instrument.assembly - absf(index - 4.0) * 0.04)
 		var digit := count.substr(count.length() - index - 1, 1) if index < count.length() else "·"
 		draw_centered_text(Vector2(0, 13), digit, Fonts.medium(), 34, ink)
 	draw_set_transform(Vector2.ZERO)
@@ -519,32 +622,34 @@ func draw_star(point: Vector2, radius: float, color: Color) -> void:
 	pass
 
 
-## Draw the future stop on the same axis as its physical bead. Missing beads
-## are hollow, while beads about to be released get a narrow rim at home.
-func draw_ghosts() -> void:
+## Reuse the jade mesh and send only changed stops to the preview batch.
+func sync_preview() -> void:
+	var future := preview_value if instrument.assembly > 0.98 and not clearing else 0
+	if last_preview == future and last_committed == value:
+		return
+	last_preview = future
+	last_committed = value
+	var count := 0
+	if future > value:
+		var digits := digits_of(future, RODS)
+		for index in range(RODS):
+			var targets := bead_targets(digits[index])
+			var rod := rods[index]
+			for row in range(Instrument.ROWS):
+				var upper := row < UPPER_BEADS
+				var order := row if upper else row - UPPER_BEADS
+				var engaged := order < (rod.target_upper if upper else rod.target_lower)
+				var target := order < (targets.x if upper else targets.y)
+				if engaged != target:
+					instrument.place_ghost(count, index, row, target)
+					count += 1
+	instrument.ghosts.visible_instance_count = count
+	pass
+
+
+func draw_preview_label() -> void:
 	if preview_value <= value or clearing:
 		return
-	var future := digits_of(preview_value, RODS)
-	var pulse := 0.66 + 0.22 * sin(clock * 5.0)
-	for index in range(RODS):
-		var targets := bead_targets(future[index])
-		var rod := rods[index]
-		for row in range(Instrument.ROWS):
-			var upper := row < UPPER_BEADS
-			var order := row if upper else row - UPPER_BEADS
-			var engaged := order < (rod.target_upper if upper else rod.target_lower)
-			var target := order < (targets.x if upper else targets.y)
-			if engaged == target:
-				continue
-			var y := Instrument.bead_y(row, float(target))
-			var point := instrument.project(Vector3(4 - index, y, 0.0))
-			var axis := instrument.project(Vector3(5 - index, y, 0.0)) - point
-			var color := accent.lerp(gold, 0.34)
-			draw_glow(point, axis.length() * 0.66, Color(color, pulse * 0.63))
-			draw_set_transform(point, axis.angle(), Vector2(1.0, 0.46))
-			draw_arc(Vector2.ZERO, axis.length() * 0.39, 0.0, TAU, 36, Color(color, pulse), maxf(1.5, unit * 0.025), true)
-			draw_set_transform(Vector2.ZERO)
-			draw_star(point, axis.length() * 0.13, Color(gold, pulse))
 	if unit > 33.0:
 		var label := StringUtils.format(I18n.t("agent.visuals.abacus_preview"), preview_value - value)
 		var font_size := clampi(roundi(unit * 0.2), Typography.label_small, Typography.title_medium)
@@ -611,7 +716,6 @@ func draw_constellation() -> void:
 		var fade := minf(1.0, flight * 3.0) * (1.0 - smoothstep(1.53, END_SECONDS, end_age))
 		var point := instrument.heads[index]
 		var color := gold if index % Instrument.ROWS < UPPER_BEADS else accent.lerp(gold, 0.32)
-		draw_line(point, instrument.tails[index], Color(color, fade * 0.55), maxf(1.0, unit * 0.014), true)
 		draw_glow(point, unit * 0.43, Color(color, fade * 0.57))
 		if index % 4 == 0:
 			draw_star(point, unit * 0.13, Color(gold, fade))

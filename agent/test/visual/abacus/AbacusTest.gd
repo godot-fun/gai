@@ -152,6 +152,45 @@ func beads_settle_on_their_targets_test() -> void:
 	pass
 
 
+func switching_effects_during_the_first_carve_reuses_both_meshes_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var initial := mount_abacus()
+	var frame := Abacus.Instrument.brass_frame
+	var sculpture := Abacus.Guardians.sculpture
+	initial.free()
+	var replacement := mount_abacus()
+	var deadline := Time.get_ticks_msec() + 5000
+	while frame.get_surface_count() == 0 or sculpture.get_surface_count() == 0:
+		assert(Time.get_ticks_msec() < deadline, "the background carving never published its geometry")
+		await tree.process_frame
+	assert(Abacus.Instrument.brass_frame == frame and Abacus.Guardians.sculpture == sculpture)
+	assert(frame.get_surface_count() == 1 and sculpture.get_surface_count() == 1)
+	assert(replacement.instrument.beads.mesh == replacement.instrument.ghosts.mesh)
+	replacement.free()
+	pass
+
+
+func a_chain_of_carries_starts_one_ring_and_failure_cancels_it_test() -> void:
+	var effect := new_abacus()
+	effect.set_value(99)
+	effect.set_value(100)
+	assert(effect.chime_rod == 2 and effect.chime == Vector2(0, 1))
+	effect.step_abacus(0.073)
+	var age := effect.chime.x
+	effect.set_value(109)
+	effect.set_value(110)
+	assert(effect.chime.x == age and effect.chime.y == 1.0)
+	effect.on_tool_execution_start(1, "t", "read", {} as Dictionary[String, Variant])
+	effect.set_value(113)
+	effect.on_tool_execution_end(1, "t", "read", AgentToolResult.error("rolled back"))
+	assert(effect.chime.y == 0.0 and effect.resonance == 0.0)
+	assert(effect.fault_rod == 0 and effect.value == 110)
+	assert(effect.carries.is_empty() and effect.clacks.is_empty())
+	effect.free()
+	pass
+
+
 func abacus_survives_a_full_event_sequence_in_tree_test() -> void:
 	var scene_tree := Engine.get_main_loop() as SceneTree
 	var effect := Abacus.new()
@@ -291,6 +330,9 @@ func stage_tracks_the_view_without_resetting_the_count_test() -> void:
 		effect.update_view(0.0)
 		assert(effect.value == 27 and effect.rods[0].lower_pos == 2.0)
 		assert(effect.instrument.stage.size.x <= 2048)
+		assert(effect.guardians.stage.size[effect.guardians.stage.size.max_axis_index()] <= 3584)
+		assert(effect.guardians.pair.size() == 2)
+		assert(not effect.instrument.ribbons.visible)
 		assert(effect.instrument.beads.instance_count == 63)
 		assert(effect.instrument.flights.count(0.0) == 63)
 		for node: Node in effect.find_children("*", "Control", true, false):
@@ -301,6 +343,7 @@ func stage_tracks_the_view_without_resetting_the_count_test() -> void:
 				assert(Rect2(Vector2.ZERO, Vector2(bounds)).has_point(point))
 	effect.set_visual_visible(false, false)
 	assert(effect.instrument.stage.size == Vector2i(2, 2))
+	assert(effect.guardians.stage.size == Vector2i(2, 2))
 	viewport.free()
 	pass
 
@@ -325,5 +368,116 @@ func ending_during_assembly_reverses_the_orbits_smoothly_test() -> void:
 			previous[index] = next
 	assert(effect.instrument.flights.count(1.0) == 63)
 	assert(effect.instrument.assembly == 0.0)
+	effect.free()
+	pass
+
+
+func mount_abacus() -> Abacus:
+	var effect := new_abacus()
+	var tree := Engine.get_main_loop() as SceneTree
+	tree.root.add_child(effect)
+	effect.set_process(false)
+	effect.set_visual_visible(true, false)
+	return effect
+
+
+func tilted_orbits_keep_their_radii_and_leave_no_stale_trails_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	var rig := effect.instrument
+	rig.aim = Vector2(-0.83, 1.0)
+	effect.step_abacus(0.15)
+	effect.update_view(0.0)
+	assert(rig.ribbons.visible)
+	for i in range(rig.beads.instance_count):
+		var radius := 2.94 if i % Abacus.Instrument.ROWS < 2 else 3.97
+		assert(is_equal_approx(rig.heads[i].distance_to(effect.size * 0.5) / effect.unit, radius))
+		var start := rig.paths.get_pixel(0, i)
+		assert(rig.project(Vector3(start.r, start.g, start.b)).is_equal_approx(rig.heads[i]))
+	effect.step_abacus(1.48)
+	effect.update_view(0.0)
+	assert(not rig.ribbons.visible)
+	assert(rig.paths.get_pixel(0, 0).a == 0.0)
+	effect.free()
+	pass
+
+
+func the_contact_map_follows_actual_positions_when_reversing_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	effect.step_abacus(1.8)
+	effect.set_value(9784)
+	for i in range(20):
+		if i == 3:
+			effect.set_value(11)
+		effect.step_abacus(0.022)
+		effect.update_view(0.0)
+		for column in range(Abacus.RODS):
+			var rod := effect.rods[column]
+			for row in range(Abacus.Instrument.ROWS):
+				var sampled := effect.instrument.layout.get_pixel(row, column)
+				assert(is_equal_approx(sampled.r, Abacus.Instrument.bead_y(row, rod.slides[row])))
+				assert(is_equal_approx(sampled.g, rod.slides[row]) and sampled.a == 1.0)
+	effect.free()
+	pass
+
+
+func distinct_breaths_preview_commit_and_reset_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	var sun := effect.guardians.pair[0]
+	var moon := effect.guardians.pair[1]
+	var args: Dictionary[String, Variant] = {}
+	effect.step_abacus(1.8)
+	effect.set_value(9)
+	for i in range(2):
+		effect.on_message_update(1, "reason about how to carry", OpenAiClient.STREAM_KIND_REASONING)
+	effect.step_abacus(0.12)
+	effect.update_view(0.0)
+	assert(sun.focus == 0.0 and moon.focus > 0.1)
+	assert(effect.value == 9 and effect.preview_value == 10)
+	# One upper and four lower beads return home, one advances in the tens column.
+	assert(effect.instrument.ghosts.visible_instance_count == 6)
+	effect.on_tool_execution_start(1, "t", "read", args)
+	for i in range(35):
+		effect.step_abacus(1.0 / 60.0)
+	assert(sun.focus > 0.7 and moon.focus > 0.7)
+	assert(absf(effect.guardians.beam_x - 3.0) < 0.01)
+	effect.on_tool_execution_end(1, "t", "read", AgentToolResult.ok("done"))
+	effect.update_view(0.0)
+	assert(effect.instrument.ghosts.visible_instance_count == 0 and effect.value == 10)
+	effect.on_agent_start(2)
+	assert(sun.focus == 0.0 and moon.focus == 0.0 and effect.guardians.tension == 0.0)
+	effect.on_message_update(2, "a fresh stream of content", OpenAiClient.STREAM_KIND_CONTENT)
+	effect.step_abacus(0.1)
+	assert(sun.focus > 0.1 and moon.focus == 0.0)
+	effect.free()
+	pass
+
+
+func guardian_frames_stay_orthonormal_and_clear_of_the_instrument_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	effect.step_abacus(2.4)
+	for ratio: float in [0.48, 0.95, 1.08, 1.16, 1.25, 1.6, 2.4]:
+		effect.size = Vector2(ratio * 640, 640)
+		for direction: float in [-1.0, 1.0]:
+			effect.instrument.aim = Vector2(direction, -direction)
+			effect.step_abacus(0.38)
+			effect.update_view(0.0)
+			var border := PackedVector2Array()
+			for corner: Vector2 in [Vector2(-1, 1), Vector2(1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+				border.append(effect.instrument.project(Vector3(corner.x * 4.96, corner.y * 3.20, 0.33)))
+			for dragon: Abacus.Guardians.Guardian in effect.guardians.pair:
+				var source := effect.size * 0.5 + dragon.source * effect.unit
+				assert(Rect2(Vector2.ZERO, effect.size).has_point(source))
+				assert(not Geometry2D.is_point_in_polygon(source, border))
+				for i in range(Abacus.Guardians.BONES):
+					var along := dragon.frames.get_pixel(i, 1)
+					var normal := dragon.frames.get_pixel(i, 2)
+					var axis := Vector3(along.r, along.g, along.b)
+					var up := Vector3(normal.r, normal.g, normal.b)
+					assert(axis.is_normalized() and up.is_normalized())
+					assert(absf(axis.dot(up)) < 0.00001)
 	effect.free()
 	pass
