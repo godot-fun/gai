@@ -53,9 +53,13 @@ var brace := 0.0
 var recoil := 0.0
 var roar := 0.0
 var rush := 0.0
+var pounce := 0.0
+var cue := 0.0
+var shot_weight := 1.0
 var dive := 0.0
 var size := 1.0
 var tilt := Basis.IDENTITY
+var brow := Basis.IDENTITY
 var strength := 0.0
 
 
@@ -69,7 +73,10 @@ func direct(motion: DialMotion, pursuit: float, turn: float, end: float) -> void
 	var release := 1.0 - smoothstep(0.0, 0.52, end)
 	strength = release if not motion.opening and motion.age < DialMotion.RELEASE else 0.0
 	time = t
+	cue = motion.cue
+	shot_weight = motion.shot_weight
 	tilt = Basis(Vector3.BACK, turn)
+	brow = Basis(Vector3.BACK, turn * 0.13)
 	polarity = motion.polarity
 	departure = motion.departure
 	inverting = departure != polarity
@@ -79,7 +86,7 @@ func direct(motion: DialMotion, pursuit: float, turn: float, end: float) -> void
 	# start on any frame of the resting swim, even during a tail reversal.
 	orbit_phase = motion.age
 	if not motion.opening:
-		orbit_phase += 5.4 if polarity > 0.0 else 15.5
+		orbit_phase = t - DialMotion.READY + (5.4 if polarity > 0.0 else 15.5)
 	lead = 0.0 if hand * polarity > 0.0 else 0.167
 	var entering := smoothstep(0.128, 0.742, t)
 	arc = strength * smoothstep(0.17, 0.66, t) * (1.0 - smoothstep(2.68, 3.52, t))
@@ -87,8 +94,11 @@ func direct(motion: DialMotion, pursuit: float, turn: float, end: float) -> void
 	attack = smoothstep(-1.053 + lead, -0.523 + lead, t) * strength * (1.0 - entering)
 	brace = smoothstep(-1.36 + lead, -0.98 + lead, t) * (1.0 - entering) * strength
 	recoil = motion.recoil * strength
-	roar = smoothstep(-0.83 + lead, -0.37 + lead, t) * (1.0 - smoothstep(0.13, 0.57, t)) * strength
-	rush = smoothstep(-1.05 + lead, -0.748 + lead, t) * (1.0 - smoothstep(-0.681 + lead, -0.286 + lead, t)) * strength
+	roar = smoothstep(-0.83 + lead, -0.37 + lead, t) * (1.0 - smoothstep(0.13, 0.57, t)) * strength * shot_weight
+	rush = smoothstep(-1.05 + lead, -0.748 + lead, t) * (1.0 - smoothstep(-0.681 + lead, -0.286 + lead, t)) * strength * shot_weight
+	# The attacking skull turns through the lens before both jaws lock
+	# onto the axle. The later dragon meets us as we pull back.
+	pounce = lunge_at(0.0) * strength
 	dive = pass_at(0.0)
 	pass
 
@@ -109,7 +119,16 @@ func pass_at(distance: float) -> float:
 	var age := time - 0.056 * distance
 	var first := exp(-pow((age - 0.95) * 3.43, 2.0))
 	var second := exp(-pow((age - 2.43) * 3.09, 2.0))
-	return hand * polarity * (first - second) * arc
+	return hand * polarity * (first - second) * arc * shot_weight
+
+
+func lunge_at(d: float) -> float:
+	var age := cue - d * 0.043
+	# Turn the second jaw through the picture after the lens opens
+	# out. Both sets of brows pass through level on the same beat.
+	var rise := smoothstep(-1.13 + lead * 2.24, -0.814 + lead * 2.05, age)
+	var fall := smoothstep(-0.486 + lead * 0.589, -0.246 + lead * 0.45, age)
+	return rise * shot_weight * (1.0 - fall)
 
 
 func kick_at(d: float) -> float:
@@ -135,6 +154,13 @@ func thrust(index: int, resting: Vector3) -> Vector3:
 	point.x += head * (0.54 * strike - 1.87 * answer - 0.135 * (1.0 - lunge))
 	point.y += departure * polarity * head * ((0.66 + 0.083 * hand) * sin(PI * lunge) - 0.46 * strike + 1.08 * answer)
 	point.z += head * (0.31 * strike - 2.71 * answer - 0.38 * lunge)
+	# The acceleration travels back through the shoulders. The chest
+	# gains depth a fraction later, instead of scaling up the entire coil.
+	var leap := lunge_at(d)
+	point.x += 0.74 * head * leap
+	point.y -= 0.59 * departure * polarity * head * leap
+	point.y += head * leap * hand * departure * (0.43 + 1.21 * smoothstep(-0.77, -0.492, time) * float(hand * polarity < 0.0))
+	point.z += (2.24 * leap + 0.37 * strike * (1.0 - answer)) * exp(-0.57 * d)
 	point.x += 0.34 * wave * smoothstep(1.0, 5.4, d)
 	point.y += (0.13 + 0.43 * tail) * cos(pulse * 7.42 - 0.83 * d + hand)
 	point.z += 0.45 * sin(pulse * 6.77 - 1.17 * d) * (1.0 - head)
@@ -151,12 +177,18 @@ func thrust(index: int, resting: Vector3) -> Vector3:
 	return resting.lerp(tilt * point, wind * strength * (1.0 - smoothstep(0.74, 1.26, time)))
 
 
-func aim(resting: Vector3) -> Vector3:
+func heading_to_axle(resting: Vector3) -> Vector3:
 	var rear := Vector3(0.85 * hand, 0.31 * hand * departure, 0.54).normalized()
 	var look := 0.316 * hand + polarity * (-0.319 + 0.59 * recoil + 0.15 * rush)
 	var muzzle := Vector3(hand * cos(look), hand * sin(look), 0.17 + 0.18 * rush + 0.14 * recoil).normalized()
 	var target := rear.slerp(muzzle, smoothstep(-1.053 + lead, -0.523 + lead, time))
 	return resting.slerp(tilt * target, brace).normalized()
+
+
+func confront(heading_axis: Vector3) -> Vector3:
+	var yaw := 0.046 + 0.083 * sin((time + 0.744 - lead * 1.88) * 9.24)
+	var stare := brow * Vector3(yaw * hand, -0.356, 1.0).normalized()
+	return heading_axis.slerp(stare, pounce).normalized()
 
 
 ## A moving bend changes radius and depth independently. Keep the lead
@@ -188,7 +220,11 @@ func on_orbit(index: int, angle: float, phase: float, orbit: Vector2, reach: flo
 	var radius := orbit + Vector2.ONE * offset
 	var where := outward * radius * hand * reach
 	var depth := 0.96 * sin(a - 1.13) * hand + 0.41 * cos(d * 1.36 - phase * 2.67)
-	return Vector3(where.x, where.y, depth * zoom + 2.91 * bank + 0.49 * serpentine * cos(1.13 * d - time * 4.39))
+	# The shoulder follows the head into the lens. Attenuate the
+	# extra depth down the spine so the far tail stays behind the dial.
+	var lift_off := 1.23 * pow(maxf(0.0, bank), 2.0) * exp(-0.22 * d)
+	depth = depth * zoom + 2.91 * bank + 0.49 * serpentine * cos(1.13 * d - time * 4.39)
+	return Vector3(where.x, where.y, depth + lift_off)
 
 
 func heading(angle: float, focus: float, orbit: Vector2) -> Vector3:
@@ -197,4 +233,6 @@ func heading(angle: float, focus: float, orbit: Vector2) -> Vector3:
 	var inward := Vector2(cos(a), -sin(a))
 	var turn := 0.24 + 0.19 * focus + 0.24 * arc * cos(time * 5.6 + hand)
 	var direction := (tangent + inward * (turn - 0.42 * maxf(0.0, dive))) * hand
-	return Vector3(direction.x, direction.y, 0.28 + arc * 0.37 * sin(5.45 * time - 2.1 * hand)).normalized()
+	var glance := pow(maxf(0.0, dive), 2.1) * (0.84 + 0.22 * hand)
+	var z := 0.28 + arc * 0.37 * sin(5.45 * time - 2.1 * hand) + glance
+	return Vector3(direction.x, direction.y, z).normalized()

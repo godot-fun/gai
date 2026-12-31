@@ -199,7 +199,7 @@ func fit(unit: float) -> void:
 
 ## Quantize allocations during a live resize and release MSAA buffers when hidden.
 func sync_resolution() -> void:
-	var tiles := clampi(ceili(size.x * 1.25 / 128.0), 3, 16)
+	var tiles := clampi(ceili(size.x * 1.64 / 128.0), 3, 16)
 	stage.size = Vector2i(128, 128) * tiles if is_visible_in_tree() else Vector2i(2, 2)
 	pass
 
@@ -214,11 +214,10 @@ func palette(light: bool, accent: Color) -> void:
 	pass
 
 
-func pose(center: Vector2, unit: float, phase: float, cursor: Vector2, delta: float, ending: float, pulse: Vector3) -> void:
-	aim = aim.lerp(cursor, 1.0 - exp(-delta * 3.4))
+func pose(center: Vector2, unit: float, phase: float, gaze: Vector2, ending: float, pulse: Vector3) -> void:
 	var arrival := pow(1.0 - smoothstep(0.0, 1.68, phase), 2.0)
-	var pitch := 0.305 + 0.038 * sin(phase * 0.43) + aim.y * 0.11 + arrival * 0.65 + ending * 0.32
-	var yaw := 0.135 + 0.084 * sin(phase * 0.33) + aim.x * 0.15 + arrival * 0.81 - ending * 0.27
+	var pitch := 0.305 + 0.038 * sin(phase * 0.43) + gaze.y * 0.11 + arrival * 0.65 + ending * 0.32
+	var yaw := 0.135 + 0.084 * sin(phase * 0.33) + gaze.x * 0.15 + arrival * 0.81 - ending * 0.27
 	var roll := -0.142 + 0.023 * sin(phase * 0.35) + arrival * 0.16
 	moving = last_bend != motion.fold
 	if moving:
@@ -228,16 +227,16 @@ func pose(center: Vector2, unit: float, phase: float, cursor: Vector2, delta: fl
 		metal.set_shader_parameter("curvature", motion.bend)
 		enamel.set_shader_parameter("curvature", motion.bend)
 	var arc := smoothstep(0.0, 0.49, motion.fold)
-	pitch = lerpf(pitch, 0.147 + 0.11 * aim.y + 0.14 * sin(0.84 * phase) + 0.53 * arrival, arc)
-	yaw = lerpf(yaw, -0.136 + 0.156 * aim.x + 0.14 * cos(phase * 0.76) - 0.36 * arrival, arc)
+	pitch = lerpf(pitch, 0.147 + 0.11 * gaze.y + 0.14 * sin(0.84 * phase) + 0.53 * arrival, arc)
+	yaw = lerpf(yaw, -0.136 + 0.156 * gaze.x + 0.14 * cos(phase * 0.76) - 0.36 * arrival, arc)
 	roll = lerpf(roll, motion.rotation, arc)
-	pitch += 0.29 * motion.draw - 0.054 * motion.recoil
-	yaw += motion.polarity * (0.21 * motion.draw + 0.071 * motion.release)
-	roll += motion.polarity * (0.128 * motion.draw + 0.18 * motion.recoil + 0.052 * motion.release)
+	pitch += 0.29 * motion.draw - 0.054 * motion.recoil + 0.096 * motion.compression - 0.057 * motion.surge
+	yaw += motion.polarity * (0.21 * motion.draw + 0.071 * motion.release - 0.087 * motion.compression)
+	roll += motion.polarity * (0.128 * motion.draw + 0.18 * motion.recoil + 0.052 * motion.release - 0.056 * motion.compression)
 	axes = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -pitch) * Basis(Vector3.BACK, roll)
 	camera.transform = Transform3D(axes, axes.z * DISTANCE)
 	var zoom := 1.0 - 0.35 * arrival - 0.23 * ending
-	zoom *= 1.0 - 0.118 * motion.charge - 0.058 * motion.draw + 0.038 * motion.recoil + 0.061 * motion.release
+	zoom *= 1.0 - 0.118 * motion.charge - 0.058 * motion.draw + 0.038 * motion.recoil + 0.061 * motion.release + 0.047 * motion.surge
 	scale_unit = unit * zoom * lens_scale(motion.fold)
 	var offset := Vector2(-(1.05 + 0.50 * arc) * sin(yaw), 1.51 * arc * sin(pitch))
 	offset.y += arc * 0.61 * exp(-pow(motion.fold - 0.66, 2.0) / 0.029)

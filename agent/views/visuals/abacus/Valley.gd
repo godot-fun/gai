@@ -87,10 +87,10 @@ func clear() -> void:
 	pass
 
 
-func align(bounds: Vector2, unit: float, phase: float, cursor: Vector2, closing: float, flare: float, light: bool) -> void:
+func align(bounds: Vector2, unit: float, phase: float, event_time: float, cursor: Vector2, closing: float, flare: float, light: bool) -> void:
 	var reach := minf(1.0, bounds.x / (unit * 15.8))
 	var morning := smoothstep(0.0, 1.38, phase)
-	var age := phase - launch_time
+	var age := event_time - launch_time
 	shells.visible = age >= 0.0 and age < SHOW_DURATION and unit > 16.0
 	if shells.visible:
 		sparks.set_shader_parameter("age", age)

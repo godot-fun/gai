@@ -9,6 +9,8 @@ uniform bool jade;
 uniform float phase;
 // Draw, roar, recoil and signed distance into the close pass.
 uniform vec4 action;
+uniform float perspective;
+uniform float pounce;
 uniform vec3 grip;
 uniform float breath;
 uniform float flare;
@@ -37,6 +39,7 @@ void grasp(inout vec3 p, inout vec3 n, float joint, vec2 weights, mat3 frame) {
 	float gait = phase * 1.81 + joint * 1.36 + flank;
 	float draw = action.x * (1.0 - action.y);
 	float reach = action.y * (0.88 + 0.12 * flank) + abs(action.w) * 0.56;
+	reach = max(reach, pounce * (hind ? 0.27 : 1.0 + 0.15 * flank));
 	float counter = hind ? -0.63 : 1.0;
 	vec2 elbow = vec2(hind ? 0.24 : -0.31, -0.408);
 	vec2 paw = vec2((hind ? -0.14 : 0.18) - 0.12 * flank, -0.798 + 0.066 * flank);
@@ -61,7 +64,8 @@ void grasp(inout vec3 p, inout vec3 n, float joint, vec2 weights, mat3 frame) {
 	vec2 socket = vec2(-0.038, 0.208 * flank);
 	p.yz = spread * (p.yz - socket) + socket;
 	n.yz = spread * n.yz;
-	if (!hind && action.y > 0.0) {
+	float thrust = max(max(action.y, pounce), 0.61 * action.w);
+	if (!hind && thrust > 0.0) {
 		// Solve the shoulder swing from the articulated wrist to the grip
 		// direction, retaining the distinct depth of the left and right paws.
 		vec3 pivot = vec3(0.0, socket);
@@ -77,10 +81,10 @@ void grasp(inout vec3 p, inout vec3 n, float joint, vec2 weights, mat3 frame) {
 		vec3 axis = cross(arm, goal);
 		float bend = 1.0 - dot(arm, goal);
 		float torque = 1.0 + bend * (0.36 + 0.215 * bend);
-		float angle = length(axis) * torque * 0.84 * action.y * (1.0 - 0.86 * action.z);
+		float angle = length(axis) * torque * 0.84 * thrust * (1.0 - 0.86 * action.z);
 		axis /= max(length(axis), 0.00001);
 		float extension = mix(0.29 + 0.11 * flank, -0.34, smoothstep(1.47, 1.95, bend));
-		p = pivot + swing(p - pivot, axis, angle) * (1.0 + extension * action.y * (1.0 - action.z));
+		p = pivot + swing(p - pivot, axis, angle) * (1.0 + extension * thrust * (1.0 - action.z));
 		n = swing(n, axis, angle);
 	}
 }
@@ -101,19 +105,20 @@ void vertex() {
 		// A narrow blink follows the slant of the socket, pupil and catchlight.
 		float beat = phase * 1.19 + sin(phase * 0.64) * 0.26;
 		float blink = 0.91 * pow(max(0.0, cos(beat - 2.2)), 445.0) + breath * 0.064;
-		blink *= 1.0 - 0.97 * action.y;
-		p.y -= blink * (p.y - 0.069 + 0.29 * (p.x - 0.202));
+		blink *= 1.0 - 0.97 * max(max(action.y, pounce), action.w);
+		p.y -= blink * (p.y - 0.077 + 0.237 * (p.x - 0.272) - 0.22 * (abs(p.z) - 0.383));
 		NORMAL.y /= 1.0 - blink;
 	} else if (UV2.y < -1.5) {
 		grasp(p, NORMAL, along, COLOR.gb, frame);
 	} else if (UV2.y < -0.5) {
 		float angle = -0.069 - 0.062 * sin(2.3 * phase) - 0.178 * breath;
-		mat2 jaw = hinge(mix(angle, -0.65 - 0.04 * cos(phase * 17.0), action.y));
+		float open = max(max(action.y, 0.74 * pounce), action.w * (jade ? 0.31 : 0.46));
+		mat2 jaw = hinge(mix(angle, -0.65 - 0.04 * cos(phase * 17.0), open));
 		p.xy = jaw * (p.xy + vec2(0.12, 0.08)) - vec2(0.12, 0.08);
 		NORMAL.xy = jaw * NORMAL.xy;
 	} else {
 		float t = phase * 2.72 + VERTEX.x * 2.22 + VERTEX.z * 1.87;
-		float wind = 0.39 * action.y + 0.54 * action.z + 0.22 * abs(action.w);
+		float wind = 0.61 * pounce + 0.39 * action.y + 0.54 * action.z + 0.22 * abs(action.w);
 		float gust = sin(phase * 10.62 + VERTEX.x * 3.86 - VERTEX.z * 1.36);
 		vec2 flutter = vec2(0.23 * sin(t), 0.137 * cos(t + 0.85));
 		// A strand straddling z = 0 must still taper to a single point.
@@ -121,8 +126,24 @@ void vertex() {
 		flutter += wind * (vec2(0.42 * gust, 0.0) + vec2(0.19, 0.38) * spread);
 		p.yz += flutter * UV2.y;
 		p.x -= wind * 0.47 * UV2.y;
+		// Fan the flattened cheek blades out to either side on the charge.
+		// Keep the roots and the nose ornaments anchored to the skull.
+		if (along < 0.01) {
+			float side = sign(VERTEX.z);
+			float splay = smoothstep(0.25, 0.55, abs(VERTEX.z)) * pounce * (1.0 - smoothstep(-0.39, 0.04, VERTEX.x));
+			float crest = smoothstep(0.29, 0.97, VERTEX.y);
+			p.z += side * splay * (0.33 * crest + 0.202 * smoothstep(0.28, 0.88, abs(VERTEX.x)));
+			p.z += side * UV2.y * pounce * (1.23 - 0.35 * crest);
+			// Peel the two moustaches clear of the eye sockets.
+			float whisker = smoothstep(0.27, 0.462, VERTEX.x) * smoothstep(0.26, 0.48, abs(VERTEX.z));
+			p.y -= 0.23 * pounce * whisker * smoothstep(0.0, 0.009, UV2.y);
+		}
 	}
-	world = center.xyz + frame * p * center.a;
+	// Preserve the projected spine. The nearby muzzle, brows and claws
+	// use their actual distance in front of the joint for foreshortening.
+	vec3 offset = frame * p * center.a;
+	offset.xy /= max(0.58, 1.0 - perspective * offset.z);
+	world = center.xyz + offset;
 	VERTEX = world;
 	NORMAL = frame * NORMAL;
 }
@@ -137,6 +158,47 @@ vec3 scales(vec2 uv) {
 	float edge = 1.0 - smoothstep(0.026, 0.115, abs(scallop - 0.852));
 	float relief = (0.39 + 0.61 * smoothstep(0.0, 0.77, scallop)) * (1.0 - 1.7 * cell.y * cell.y);
 	return vec3(edge, relief, cell.y);
+}
+
+// The optical axes point diagonally forward. Reconstruct the tangent
+// plane on each globe so both cat's eyes remain visible head-on.
+vec3 iris(vec3 point, vec3 reflected) {
+	vec3 delta = vec3(point.xy, abs(point.z)) - vec3(0.316, 0.092, 0.401);
+	vec2 uv = hinge(0.32) * vec2(0.68222 * delta.x - 0.73115 * delta.z, delta.y);
+	uv /= vec2(0.151, 0.104);
+	uv.x -= mix(-0.117 + 0.042 * sin(phase * 2.12), 0.542, max(pounce, 0.64 * action.w));
+	float r = length(uv);
+	float angle = atan(uv.y, uv.x + 0.0001);
+	// The striations are bound to the iris. Fade their higher harmonics
+	// as the eye shrinks to a few pixels on the far side of the dial.
+	float pixel = length(fwidth(uv));
+	float detail = 1.0 - smoothstep(0.056, 0.175, pixel);
+	float knot = 2.9 * sin(13.0 * angle + 4.0 * r) + 0.8 * cos(27.0 * angle - 7.0 * r);
+	float fiber = 0.5 + 0.5 * cos(47.0 * angle + knot);
+	float spoke = mix(0.41, fiber * fiber, detail);
+	float grain = 0.5 + 0.5 * cos(angle * 111.0 + knot * 3.1 + 4.3 * r);
+	spoke += 0.46 * detail * detail * grain * grain * grain;
+	float heat = 0.24 * action.y + 0.22 * pounce + 0.15 * breath;
+	float inner = 1.0 - smoothstep(0.27, 0.929, r);
+	float edge = exp(-28.0 * abs(r - 0.809));
+	float shade = 1.0 - smoothstep(0.16, 0.73, uv.y + 0.08 * uv.x);
+	vec3 spark = jade ? vec3(1.0, 0.445, 0.023) : vec3(0.007, 0.621, 0.928);
+	vec3 white = jade ? vec3(1.0, 0.958, 0.52) : vec3(0.53, 1.0, 0.957);
+	vec3 color = spark * (0.29 + 0.24 * inner + 0.505 * spoke + heat * 0.285);
+	color += white * (inner * (0.35 + heat * 0.26) + 0.29 * edge + 0.177 * spoke);
+	color *= (0.46 + 0.54 * shade) * (1.0 - 0.9 * smoothstep(0.68, 1.137, r));
+	float slit = abs(uv.x + 0.17 * uv.y) + uv.y * uv.y * 0.245;
+	float antialias = clamp(fwidth(slit), 0.013, 0.276);
+	float pupil = smoothstep(-0.031 - antialias, 0.02 + antialias, 0.193 - 0.031 * pounce - slit);
+	vec3 ink = vec3(0.003, 0.009, 0.016) + spark * (0.037 + 0.067 * (1.0 - shade));
+	color = mix(color + white * 0.6 * exp(-33.0 * abs(slit - 0.239)), ink, pupil);
+	vec2 spec = uv - vec2(-0.105, 0.142);
+	float glint = exp(-119.0 * dot(spec, spec));
+	spec += vec2(0.151, 0.106);
+	glint += 0.89 * exp(-410.0 * dot(spec, spec));
+	float pool = exp(-32.0 * abs(r - 0.593)) * smoothstep(0.11, 0.64, -uv.y);
+	color += white * (pool * 0.47 + 0.186 * sparkle(reflected, vec3(0.51, 0.57, 0.4), 17.0));
+	return color + vec3(1.0, 1.0, 0.953) * (1.62 * glint + 0.78 * sparkle(reflected, vec3(-0.32, 0.61, 0.51), 29.0));
 }
 
 void fragment() {
@@ -169,25 +231,28 @@ void fragment() {
 		color += gilt * accent * 0.34;
 	} else if (part == 1.0) {
 		color = alloy * (0.78 + 0.22 * sun) + gilt * rim * 0.46;
+	} else if (part == 14.0) {
+		float grain = 12.0 * UV.x + 0.23 * cos(3.0 * TAU * UV.y + 5.0 * UV.x);
+		float soft = 1.0 - smoothstep(0.13, 0.51, fwidth(grain));
+		float line = (1.0 - smoothstep(0.011, 0.091, abs(fract(grain) - 0.452))) * soft;
+		float ridge = pow(0.5 + 0.5 * cos(TAU * (grain - 0.548)), 12.0) * soft;
+		float cuff = smoothstep(0.121, 0.127, UV.x) * (1.0 - smoothstep(0.163, 0.172, UV.x));
+		color = alloy * (0.79 + 0.21 * sun - 0.21 * line) + gilt * (0.11 * ridge + 0.38 * rim);
+		color = mix(color, shadow * 0.61 + 0.24 * glaze + 0.25 * window, cuff * 0.74);
+		color += gilt * 0.524 * exp(-181.0 * abs(abs(UV.x - 0.146) - 0.024));
 	} else if (part == 2.0) {
 		color = mix(vec3(0.38, 0.17, 0.062), vec3(1.0, 0.97, 0.812), 0.28 + 0.72 * sun);
 		color *= 0.66 + 0.48 * smoothstep(0.02, 0.74, UV.x);
 	} else if (part == 3.0) {
 		color = vec3(0.018, 0.005, 0.015) + window * 0.27;
-	} else if (part == 4.0) {
-		vec2 pupil = (bind_pose.xy - vec2(0.227, 0.063)) * vec2(10.6, 13.6);
-		float spokes = 0.5 + 0.5 * cos(atan(pupil.y, pupil.x + 0.0001) * 29.0);
-		float lens = smoothstep(0.02, 0.43, length(pupil)) * (1.0 - smoothstep(0.64, 1.04, length(pupil)));
-		vec3 iris = jade ? vec3(1.0, 0.51, 0.021) : vec3(0.026, 0.865, 0.80);
-		color = iris * (0.29 + 0.56 * lens + 0.24 * spokes + 0.48 * breath);
-		color += lens * (0.39 + window + 1.82 * action.y) * (jade ? gilt : opal);
 	} else if (part == 5.0) {
 		float comb = 0.5 + 0.5 * sin(UV.y * 72.0 + 3.0 * UV.x);
 		vec3 silk = jade ? vec3(0.76, 0.98, 0.89) : vec3(1.0, 0.562, 0.122);
 		color = mix(hide, silk, 0.58 * UV.x + 0.21 * sun) * (0.76 + 0.38 * comb);
 		color += pearl_color * (0.23 * rim + 0.18 * band);
 	} else if (part == 6.0) {
-		color = vec3(0.46, 0.029, 0.024) * (0.35 + sun) * (0.31 + 0.69 * UV.x);
+		color = vec3(0.34, 0.018, 0.031) * (0.35 + sun) * (0.31 + 0.69 * UV.x);
+		color += vec3(0.85, 0.41, 0.21) * (0.21 * window + 0.18 * rim);
 	} else if (part == 7.0) {
 		float belly = smoothstep(0.314, 0.40, 0.5 - abs(UV.y - 0.5));
 		float rib = fract(UV.x * 5.21 + 4.3 * abs(UV.y - 0.5));
@@ -195,7 +260,12 @@ void fragment() {
 		color = mix(0.36 * hide, alloy * (0.28 + 0.68 * groove), belly);
 		color *= smoothstep(0.0, 0.89, distance_from_head) * 0.69 + 0.31;
 	} else if (part == 8.0) {
-		color = vec3(0.84, 0.041, 0.006) * sun + rim * gilt + window;
+		float depth = clamp(n.z, 0.0, 1.0);
+		float star = sparkle(r, vec3(-0.27, 0.61, 0.75), 33.0);
+		float cut = pow(0.5 + 0.5 * cos(8.0 * atan(n.y, n.x + 0.001) + 6.0 * depth), 3.0);
+		vec3 gem = mix(vec3(0.158, 0.002, 0.006), vec3(1.0, 0.147, 0.018), (0.31 + 0.54 * cut) * (0.41 + sun));
+		color = gem + rim * gilt * 0.48 + window + 1.39 * star;
+		color += vec3(1.0, 0.21, 0.041) * depth * depth * (0.18 + 0.71 * pounce);
 	} else if (part == 9.0) {
 		vec3 relief = scales(UV * vec2(1.47, 0.67));
 		color = mix(hide * (0.48 + 0.66 * relief.y), alloy, (0.39 * sun + 0.22) * relief.x);
@@ -211,6 +281,14 @@ void fragment() {
 		color = mix(color, alloy, edge * (0.53 + 0.37 * sun));
 		color += gilt * fillet * 0.27 * sun;
 		color *= 0.34 + 0.66 * smoothstep(0.12, 0.94, distance_from_head);
+	} else if (part == 11.0) {
+		vec3 inlay = jade ? vec3(0.004, 0.16, 0.174) : vec3(0.223, 0.031, 0.008);
+		float fillet = pow(0.5 + 0.5 * sin(UV.y * TAU * 6.0 + UV.x * 4.2), 8.0);
+		color = inlay * (0.39 + 1.37 * sun) + alloy * (0.19 * fillet + 0.33 * rim) + 0.47 * window;
+	} else if (part == 12.0) {
+		color = vec3(0.031, 0.005, 0.004) + 0.12 * rim * glaze;
+	} else if (part == 13.0) {
+		color = vec3(0.063, 0.002, 0.006) * (0.48 + 0.53 * sun) + 0.12 * rim * glaze;
 	}
 	float wave = exp(-abs(distance_from_head - 15.0 * (1.0 - flare)) * 1.15);
 	vec3 to_pearl = pearl - world;
@@ -235,7 +313,9 @@ void fragment() {
 	color += throat * beam * (0.13 + jaw * (0.45 + rim * 1.21) + face * 0.27);
 	color += pearl_color * (0.26 * draw * rim + pulse * (0.21 + 0.78 * rim + face * 0.46));
 	color += vec3(1.0, 0.81, 0.39) * strike_light.y * (face * (0.27 + rim * 1.06) + pow(gleam, 9.0));
-	if (part == 4.0) { color += (jade ? gilt : opal) * action.y * 0.36; }
+	if (part == 4.0) { color = iris(bind_pose, r); }
+	if (part == 12.0) { color = 0.34 * color + vec3(0.087, 0.026, 0.005) * (0.59 + 1.76 * rim); }
+	if (part == 13.0) { color = color * 0.73 + vec3(0.27, 0.045, 0.035) * (0.42 + 0.52 * sun) + throat * (0.11 + 0.13 * pounce) * beam; }
 	if (reveal < 1.0) {
 		float noise = stone_noise(world.xy * 11.0);
 		float edge = reveal * 18.16 - front + noise * 0.61 - 2.26;
@@ -250,7 +330,8 @@ void fragment() {
 	// of the scales and claws, including the gap between the two jaws.
 	if (CAMERA_VISIBLE_LAYERS == 1u) {
 		float depth = world.z + 1.18 * (1.0 - smoothstep(1.9, 4.6, along));
-		color = vec3(smoothstep(-0.072, 0.072, depth));
+		float sharp = (1.0 - smoothstep(1.1, 6.4, along)) * smoothstep(-1.3, 1.26, depth);
+		color = vec3(smoothstep(-0.072, 0.072, depth), 0.0, sharp);
 	}
 	ALBEDO = color;
 }

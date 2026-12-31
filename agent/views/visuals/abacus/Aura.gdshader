@@ -6,6 +6,7 @@ render_mode unshaded;
 
 uniform vec4 shock;
 uniform vec2 field;
+uniform vec3 gate = vec3(0.0, 0.0, 1.0);
 uniform vec2 pearl_a;
 uniform vec2 pearl_b;
 uniform float phase;
@@ -80,7 +81,8 @@ void fragment() {
 	vec2 delta = refract_wave(p, shock);
 	p += delta;
 	delta /= field;
-	vec2 coord = UV + delta;
+	vec2 coord = 0.5 + (UV - 0.5 + delta - gate.xy) * gate.z;
+	delta *= gate.z;
 	vec4 src = texture(TEXTURE, coord);
 	if (dot(delta, delta) > 0.00000016) {
 		vec4 warm = textureLod(TEXTURE, coord + delta * 0.141, 0.0);
@@ -100,7 +102,7 @@ void fragment() {
 	for (int i = 0; i < 10; i++) {
 		float angle = float(i) * 2.39996;
 		vec2 tap = vec2(cos(angle), sin(angle)) * (float(i) + 0.5) * 0.014;
-		shadow += texture(TEXTURE, coord - (offset + tap) / field).a;
+		shadow += texture(TEXTURE, coord - (offset + tap) * gate.z / field).a;
 	}
 	float alpha = src.a + (1.0 - src.a) * shadow * fade * (daylight ? 0.027 : 0.052);
 	vec3 rgb = src.rgb + a.rgb + b.rgb;

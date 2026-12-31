@@ -6,6 +6,7 @@ extends VisualEffect
 ## momentum, independent of the camera, the viewport and the arrival of chunks.
 const Instrument := preload("res://agent/views/visuals/abacus/Instrument.gd")
 const Carving := preload("res://agent/views/visuals/abacus/Carving.gd")
+const CinematicLens := preload("res://agent/views/visuals/abacus/CinematicLens.gd")
 const Guardians := preload("res://agent/views/visuals/abacus/Guardians.gd")
 const Conjunction := preload("res://agent/views/visuals/abacus/Conjunction.gd")
 const Clouds := preload("res://agent/views/visuals/abacus/Clouds.gd")
@@ -125,6 +126,7 @@ var last_preview := -1
 var last_committed := -1
 var clearing := false
 var clock := 0.0
+var event_time := 0.0
 var end_age := 0.0
 var energy := 0.0
 var thinking := 0.0
@@ -137,6 +139,8 @@ var dial_angle := 0.0
 var unit := 1.0
 var gold: Color
 var accent: Color
+var lens: CinematicLens
+var inlays: Node2D
 var guardians: Guardians
 var conjunction: Conjunction
 var warmup: ShaderWarmup
@@ -162,42 +166,53 @@ func _ready() -> void:
 	capture.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
 	capture.show_behind_parent = true
 	add_child(capture)
-	add_pass("StarChart", sky, SKY, true)
+	lens = CinematicLens.new()
+	add_child(lens)
+	lens.setup()
+	add_pass(lens.horizon, "StarChart", sky, SKY)
 	sky.set_shader_parameter("paper_grain", landscape_grain())
 	valley = Valley.new()
 	valley.show_behind_parent = true
-	add_child(valley)
+	lens.horizon.add_child(valley)
 	valley.setup()
 	for side: float in [-1.0, 1.0]:
 		var cloud := Clouds.new()
 		cloud.side = side
 		cloud.show_behind_parent = true
-		add_child(cloud)
+		lens.horizon.add_child(cloud)
 		clouds.append(cloud)
 	calendar = Calendar.new()
 	calendar.show_behind_parent = true
-	add_child(calendar)
+	lens.horizon.add_child(calendar)
 	conjunction = Conjunction.new()
-	add_child(conjunction)
+	lens.stage.add_child(conjunction)
 	guardians = Guardians.new()
 	guardians.show_behind_parent = true
-	add_child(guardians)
+	lens.stage.add_child(guardians)
 	guardians.setup(motion)
+	lens.glass.set_shader_parameter("silhouettes", guardians.depth_map.get_texture())
 	instrument = Instrument.new()
 	instrument.show_behind_parent = true
-	add_child(instrument)
+	lens.stage.add_child(instrument)
 	instrument.setup(RODS, motion)
-	add_child(guardians.foreground)
-	add_pass("DragonBreath", current, BREATH, true)
-	add_child(conjunction.front)
-	conjunction.setup(landscape_grain())
+	# The engravings live on the rods. A passing claw can cover them
+	# without obscuring the separate, central readout.
+	inlays = Node2D.new()
+	inlays.name = "Inlays"
+	inlays.show_behind_parent = true
+	inlays.draw.connect(draw_inlays)
+	lens.stage.add_child(inlays)
+	lens.stage.add_child(guardians.foreground)
+	add_pass(lens.stage, "DragonBreath", current, BREATH)
+	lens.stage.add_child(conjunction.front)
+	conjunction.setup(landscape_grain(), guardians)
 	charm = ColorRect.new()
 	charm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	charm.show_behind_parent = true
 	charm_material.shader = CHARM
 	charm_material.set_shader_parameter("extent", CHARM_EXTENT)
 	charm.material = charm_material
-	add_child(charm)
+	lens.stage.add_child(charm)
 	glow.fill = GradientTexture2D.FILL_RADIAL
 	glow.fill_from = Vector2(0.5, 0.5)
 	glow.fill_to = Vector2(1.0, 0.5)
@@ -205,21 +220,21 @@ func _ready() -> void:
 	glow.gradient.colors = PackedColorArray([Color.WHITE, Color(Color.WHITE, 0.4), Color(Color.WHITE, 0.08), Color(Color.WHITE, 0.0)])
 	glow.gradient.offsets = PackedFloat32Array([0.0, 0.16, 0.5, 1.0])
 	register = Register.new()
-	add_child(register)
-	add_pass("ProtectText", protect, PROTECT, false)
+	lens.stage.add_child(register)
+	add_pass(self, "ProtectText", protect, PROTECT, false)
 	sync_palette()
 	on_resized()
 	pass
 
 
-func add_pass(label: String, shader_material: ShaderMaterial, shader: Shader, behind: bool) -> void:
+func add_pass(parent: Control, label: String, shader_material: ShaderMaterial, shader: Shader, behind: bool = true) -> void:
 	var layer := ColorRect.new()
 	layer.name = label
 	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	shader_material.shader = shader
 	layer.material = shader_material
 	layer.show_behind_parent = behind
-	add_child(layer)
+	parent.add_child(layer)
 	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	pass
 
@@ -264,6 +279,7 @@ func sync_palette() -> void:
 func on_resized() -> void:
 	if instrument == null or size.x <= 0.0 or size.y <= 0.0:
 		return
+	lens.fit(size)
 	unit = Guardians.pitch_for(size)
 	guardians.fit(size, unit)
 	instrument.fit(unit)
@@ -342,6 +358,7 @@ func on_agent_start(_session_id: int) -> void:
 	fault_rod = -1
 	clearing = false
 	clock = 0.0
+	event_time = 0.0
 	end_age = 0.0
 	energy = 0.0
 	thinking = 0.0
@@ -355,6 +372,7 @@ func on_agent_start(_session_id: int) -> void:
 		rods.append(Rod.new())
 	sync_palette()
 	if instrument != null:
+		lens.last_time = -1.0
 		instrument.aim = Vector2.ZERO
 		guardians.reset()
 		valley.clear()
@@ -513,7 +531,7 @@ func set_value(new_value: int) -> void:
 	if carried >= 2:
 		motion.summon()
 		if valley != null:
-			valley.celebrate(clock, carried)
+			valley.celebrate(event_time, carried)
 	if carried > 0:
 		ring(lead_rod, 1.0 if carried >= 2 else 0.42)
 	if not clearing:
@@ -551,8 +569,10 @@ static func rod_value(upper: int, lower: int) -> int:
 	return upper * 5 + lower
 
 
+## Map visual time only. The stream, bead springs, error feedback and
+## completion timer run on the incoming clock, including during a close-up.
 func step_abacus(delta: float) -> void:
-	clock += delta
+	event_time += delta
 	if clearing:
 		# Carry the shutter into the cut for a few frames. Integrate the
 		# deceleration so a stop mid-turn also works on a slow display.
@@ -560,9 +580,10 @@ func step_abacus(delta: float) -> void:
 		end_age += delta
 		var a := maxf(0.0, 1.0 - elapsed / 0.42)
 		var b := maxf(0.0, 1.0 - end_age / 0.42)
+		clock += delta
 		motion.advance(0.14 * (a * a * a - b * b * b), delta)
 	else:
-		motion.advance(delta)
+		clock += motion.advance(delta)
 		if active_rod >= 0 and motion.opening:
 			motion.summon()
 	energy = maxf(0.0, energy - delta * 1.34)
@@ -609,7 +630,9 @@ func _process(delta: float) -> void:
 func update_view(delta: float) -> void:
 	if rods.is_empty() or size.x <= 0.0 or size.y <= 0.0:
 		return
-	var aim := (get_local_mouse_position() / size * 2.0 - Vector2.ONE).clamp(-Vector2.ONE, Vector2.ONE)
+	var cursor := (get_local_mouse_position() / size * 2.0 - Vector2.ONE).clamp(-Vector2.ONE, Vector2.ONE)
+	instrument.aim = instrument.aim.lerp(cursor, 1.0 - exp(-delta * 3.4))
+	var gaze := lens.direct(motion, instrument.aim)
 	var ending := smoothstep(0.32, END_SECONDS, end_age)
 	var pulse := Vector3(4 - active_rod, 0.0 if active_rod < 0 else 0.65 + 0.35 * sin(clock * 9.0), 0.0)
 	for carry: Pulse in carries:
@@ -618,7 +641,7 @@ func update_view(delta: float) -> void:
 			pulse = Vector3(4 - carry.column - smoothstep(0.0, 0.7, t), 1.0 - t, 1.0 - t)
 	var recoil_time := 1.0 - rods[0].shake
 	var recoil := Vector2(sin(recoil_time * 27.0), 0.38 * sin(recoil_time * 36.0)) * rods[0].shake * 0.044 * unit
-	instrument.pose(size * 0.5 + recoil, unit, clock, aim, delta, ending, pulse)
+	instrument.pose(size * 0.5 + recoil, unit, clock, gaze, ending, pulse)
 	instrument.seat_pond(clock, end_age, unit, resonance)
 	var lock := smoothstep(0.62, 0.90, motion.fold) * smoothstep(1.04, 1.35, clock)
 	# Give the two crossing pearls an open hub until the counter settles.
@@ -626,7 +649,7 @@ func update_view(delta: float) -> void:
 		lock *= smoothstep(0.14, 0.41, motion.contact)
 	register.align(instrument.project(instrument.pond.position), unit, value, preview_value, lock)
 	calendar.align(size * 0.5, unit, clock, ending, gold, dial_angle)
-	valley.align(size, unit, clock, instrument.aim, ending, resonance, ThemeColor.is_light_theme())
+	valley.align(size, unit, clock, event_time, gaze, ending, resonance, ThemeColor.is_light_theme())
 	for cloud: Clouds in clouds:
 		cloud.align(size, unit, clock, instrument.aim, gold, ending)
 	var anchor := instrument.on_frame(Vector3(-Carving.POST, Carving.BEAM, 0.37))
@@ -637,7 +660,7 @@ func update_view(delta: float) -> void:
 	charm_material.set_shader_parameter("swing", swing)
 	charm_material.set_shader_parameter("phase", clock)
 	sky.set_shader_parameter("phase", clock)
-	sky.set_shader_parameter("gaze", instrument.aim)
+	sky.set_shader_parameter("gaze", gaze)
 	sky.set_shader_parameter("winding", dial_angle)
 	var activity := Vector4(energy, thinking, resonance, guardians.tension)
 	if instrument.pond.visible:
@@ -645,7 +668,8 @@ func update_view(delta: float) -> void:
 			var lips := instrument.pond.mouth(clock, dragon.hand)
 			dragon.mouth = (instrument.project(lips) - size * 0.5) / unit
 	var center := conjunction.locate(instrument, unit)
-	guardians.frame(clock, instrument.aim, resonance, ending, rods[0].shake, ThemeColor.is_light_theme(), center)
+	guardians.frame(clock, gaze, resonance, ending, rods[0].shake, ThemeColor.is_light_theme(), center)
+	lens.frame(motion, guardians, unit, center)
 	conjunction.frame(instrument, guardians, unit, ThemeColor.is_light_theme())
 	update_currents(ending)
 	sky.set_shader_parameter("shock", conjunction.shock)
@@ -662,7 +686,7 @@ func update_view(delta: float) -> void:
 			instrument.place(index, row, rod.slides[row], maxf(echo, rod.flash), shake, clock, end_age)
 	instrument.commit_layout()
 	sync_preview()
-	queue_redraw()
+	inlays.queue_redraw()
 	pass
 
 
@@ -683,7 +707,13 @@ func update_currents(ending: float) -> void:
 	pass
 
 
-func _draw() -> void:
+func draw_inlay_text(pos: Vector2, text: String, font: Font, font_size: int, color: Color) -> void:
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	inlays.draw_string(font, pos - Vector2(width * 0.5, 0.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+	pass
+
+
+func draw_inlays() -> void:
 	if instrument == null or rods.is_empty():
 		return
 	if instrument.assembly > 0.98:
@@ -698,8 +728,8 @@ func _draw() -> void:
 
 func draw_marks() -> void:
 	var center_seal := charm.position + (Vector2(1.17, 0.265) + Vector2(0.0, 0.54).rotated(swing)) * instrument.scale_unit
-	draw_set_transform(center_seal, swing, Vector2.ONE * instrument.scale_unit / 128.0)
-	draw_centered_text(Vector2(0, 13), "算", Fonts.semibold(), 38, Color(Color("ffe2a2"), charm.modulate.a))
+	inlays.draw_set_transform(center_seal, swing, Vector2.ONE * instrument.scale_unit / 128.0)
+	draw_inlay_text(Vector2(0, 13), "算", Fonts.semibold(), 38, Color(Color("ffe2a2"), charm.modulate.a))
 	var count := str(value)
 	var font := Fonts.medium()
 	for index in range(RODS):
@@ -711,15 +741,15 @@ func draw_marks() -> void:
 		var scale_factor := instrument.scale_unit * 1.08
 		right = right.lerp(Vector2.RIGHT * scale_factor, steady)
 		down = down.lerp(Vector2.DOWN * scale_factor, steady)
-		draw_set_transform_matrix(Transform2D(right / 128.0, down / 128.0, center))
+		inlays.draw_set_transform_matrix(Transform2D(right / 128.0, down / 128.0, center))
 		var ink := Color("ffdf98") if index < count.length() else Color("947147")
 		ink.a = smoothstep(0.76, 0.95, instrument.assembly - absf(index - 4.0) * 0.01)
 		var digit := count.substr(count.length() - index - 1, 1) if index < count.length() else "·"
 		var origin := Vector2(-32, 13)
 		if index < count.length():
-			draw_string_outline(font, origin, digit, HORIZONTAL_ALIGNMENT_CENTER, 64.0, 34, 6, Color(0.014, 0.034, 0.051, ink.a * 0.91))
-		draw_string(font, origin, digit, HORIZONTAL_ALIGNMENT_CENTER, 64.0, 34, ink)
-	draw_set_transform(Vector2.ZERO)
+			inlays.draw_string_outline(font, origin, digit, HORIZONTAL_ALIGNMENT_CENTER, 64.0, 34, 6, Color(0.014, 0.034, 0.051, ink.a * 0.91))
+		inlays.draw_string(font, origin, digit, HORIZONTAL_ALIGNMENT_CENTER, 64.0, 34, ink)
+	inlays.draw_set_transform(Vector2.ZERO)
 	pass
 
 
@@ -741,15 +771,15 @@ func draw_reflections() -> void:
 
 
 func draw_glow(point: Vector2, radius: float, color: Color) -> void:
-	draw_texture_rect(glow, Rect2(point - Vector2.ONE * radius, Vector2.ONE * 2.0 * radius), false, color)
+	inlays.draw_texture_rect(glow, Rect2(point - Vector2.ONE * radius, Vector2.ONE * 2.0 * radius), false, color)
 	pass
 
 
 func draw_star(point: Vector2, radius: float, color: Color) -> void:
 	draw_glow(point, 3.5 * radius, color)
-	draw_line(point - Vector2.RIGHT * radius, point + Vector2.RIGHT * radius, color, 1.0, true)
-	draw_line(point - Vector2.DOWN * radius, point + Vector2.DOWN * radius, color, 1.0, true)
-	draw_circle(point, radius * 0.25, color, true, -1.0, true)
+	inlays.draw_line(point - Vector2.RIGHT * radius, point + Vector2.RIGHT * radius, color, 1.0, true)
+	inlays.draw_line(point - Vector2.DOWN * radius, point + Vector2.DOWN * radius, color, 1.0, true)
+	inlays.draw_circle(point, radius * 0.25, color, true, -1.0, true)
 	pass
 
 
@@ -785,7 +815,7 @@ func draw_preview_label() -> void:
 		var label := StringUtils.format(I18n.t("agent.visuals.abacus_preview"), preview_value - value)
 		var font_size := clampi(roundi(unit * 0.2), Typography.label_small, Typography.title_medium)
 		var baseline := size * 0.5 + Vector2(0.0, unit * 3.58 + font_size * 0.34)
-		draw_centered_text(baseline, label, Fonts.medium(), font_size, Color(gold, 0.92 * (1.0 - smoothstep(0.0, 0.2, motion.fold))))
+		draw_inlay_text(baseline, label, Fonts.medium(), font_size, Color(gold, 0.92 * (1.0 - smoothstep(0.0, 0.2, motion.fold))))
 	pass
 
 
@@ -801,7 +831,7 @@ func draw_pulses() -> void:
 			var speed := 0.54 + 0.44 * sin(angle * 5.0)
 			var ray := Vector2.from_angle(angle) * unit * speed
 			var offset := ray * (1.0 - strength) + Vector2.DOWN * 0.38 * unit * t * t
-			draw_line(origin + offset, origin + offset + ray * 0.095 * strength, color, 1.25, true)
+			inlays.draw_line(origin + offset, origin + offset + ray * 0.095 * strength, color, 1.25, true)
 	for carry: Pulse in carries:
 		if carry.age < 0.0:
 			continue
@@ -831,7 +861,7 @@ func draw_tool() -> void:
 			if index == 0:
 				draw_star(point, unit * 0.15, Color(gold, visibility))
 			else:
-				draw_line(last, point, Color(gold, (1.0 - t) * visibility), maxf(1.0, 0.024 * unit), true)
+				inlays.draw_line(last, point, Color(gold, (1.0 - t) * visibility), maxf(1.0, 0.024 * unit), true)
 			last = point
 	pass
 

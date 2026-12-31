@@ -91,6 +91,190 @@ func only_accepted_turns_exchange_the_lead_dragon_test() -> void:
 	pass
 
 
+## Locate a physical pose in the non-uniform presentation clock. Geometry
+## assertions remain in the original coordinate system of the sculpture.
+func advance_to_pose(effect: Abacus, contact: float) -> void:
+	var low := effect.motion.age
+	var high := effect.motion.RELEASE
+	assert(contact >= effect.motion.contact and contact <= effect.motion.FLAT)
+	for i in range(32):
+		var t := 0.5 * (low + high)
+		if effect.motion.shot_time(t) < contact:
+			low = t
+		else:
+			high = t
+	effect.step_abacus(high - effect.motion.age)
+	assert(absf(effect.motion.contact - contact) < 0.00001)
+	pass
+
+
+## The cue interpolator must stay strictly forward through a skip, even
+## in the interval that stretches 36 ms of motion across the flash.
+func speed_ramps_hold_contact_without_reversing_time_test() -> void:
+	var motion := Abacus.Instrument.DialMotion.new()
+	var prior := motion.READY
+	for i in range(1, ceili((motion.RELEASE + 0.28) * 480.0)):
+		var stamp := motion.shot_time(i / 480.0)
+		var rate := (stamp - prior) * 480.0
+		assert(rate > 0.05 and rate < 2.0)
+		prior = stamp
+	assert(motion.shot_time(motion.WIND_UP) == 0.0)
+	assert(is_equal_approx(motion.shot_time(motion.CREST), 0.036))
+	assert(is_equal_approx(motion.shot_time(motion.RELEASE), motion.FLAT))
+	for key: Vector3 in motion.TIMING:
+		var u := float(key.x)
+		var h := 0.0005
+		var right := (motion.shot_time(u + h) - motion.shot_time(u)) / h
+		assert(absf(right - key.z) < 0.009)
+		if u > 0.0:
+			var left := (motion.shot_time(u) - motion.shot_time(u - h)) / h
+			assert(absf(left - right) < 0.012)
+	pass
+
+
+## The spring contacts and value change are real events, even when the
+## sculpture is playing at less than one tenth speed.
+func real_bead_stops_land_during_the_optical_hold_test() -> void:
+	var effect := new_abacus()
+	var motion := effect.motion
+	effect.step_abacus(5.4)
+	effect.on_tool_execution_start(1, "scan", "read", {} as Dictionary[String, Variant])
+	effect.step_abacus(motion.WIND_UP)
+	var wall := effect.event_time
+	var phase := effect.clock
+	effect.on_tool_execution_end(1, "scan", "read", AgentToolResult.ok("ok"))
+	assert(effect.value == 1 and effect.active_rod == -1)
+	for i in range(36):
+		effect.step_abacus(1.0 / 120.0)
+	assert(is_equal_approx(effect.event_time - wall, 0.30))
+	assert(effect.clock - phase < 0.037 and effect.clock - phase > 0.028)
+	assert(is_equal_approx(effect.clock - phase, motion.contact))
+	assert(effect.rods[0].lower_pos == 1.0 and not effect.clacks.is_empty())
+	assert(motion.surge > 0.98 and motion.flash > 0.94)
+	effect.free()
+	pass
+
+
+## The UI is an unmoving sibling of the film. Both sensor projections
+## must land at the same sample the shader uses for the visible eye.
+func check_framing(effect: Abacus, subject: int) -> void:
+	var lens := effect.lens
+	var crew := effect.guardians
+	var bounds := effect.size
+	var visible := Rect2(Vector2.ZERO, bounds).grow(0.01)
+	assert(effect.get_transform().is_equal_approx(Transform2D.IDENTITY))
+	assert(lens.get_transform().is_equal_approx(Transform2D.IDENTITY))
+	assert(lens.stage.get_transform().is_equal_approx(lens.framing))
+	assert(lens.film.gui_disable_input and lens.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	for corner: Vector2 in [Vector2.ZERO, Vector2(bounds.x, 0), Vector2(0, bounds.y), bounds]:
+		assert(visible.has_point(lens.framing.affine_inverse() * corner))
+		assert(visible.has_point(lens.horizon.get_transform().affine_inverse() * corner))
+	var actor := crew.pair[subject]
+	var eye := bounds * 0.5 + actor.eye * effect.unit
+	var lip := bounds * 0.5 + actor.lip * effect.unit
+	assert(visible.has_point(lens.framing * eye) and visible.has_point(lens.framing * lip))
+	assert(crew.camera.position == crew.depth_camera.position and crew.depth_camera.size == crew.camera.size)
+	var gate: Vector3 = crew.aura.get_shader_parameter("gate")
+	assert(gate == lens.glass.get_shader_parameter("gate") and gate == crew.near_aura.get_shader_parameter("gate"))
+	if DisplayServer.get_name() != "headless":
+		var center := Vector2(0.5, 0.5)
+		var sample := center + ((eye - crew.position) / crew.size - center - Vector2(gate.x, gate.y)) * gate.z
+		var projected := crew.camera.unproject_position(Vector3(actor.eye.x, -actor.eye.y, 0))
+		assert(projected.distance_to(sample * Vector2(crew.stage.size)) < 0.04)
+	pass
+
+
+func live_tool_frames_both_faces_then_accelerates_into_the_seal_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	var lens := effect.lens
+	var crew := effect.guardians
+	var motion := effect.motion
+	for bounds: Vector2 in [Vector2(1600, 900), Vector2(720, 1280), Vector2(906, 830), Vector2(1420, 540)]:
+		effect.size = bounds
+		effect.on_agent_start(1)
+		effect.step_abacus(5.4)
+		for side in range(2):
+			var id := str(side)
+			effect.on_tool_execution_start(1, id, "read", {} as Dictionary[String, Variant])
+			for i in range(44):
+				effect._process(1.0 / 60.0)
+			assert(lens.zoom > 2.18 and lens.approach > 0.93)
+			assert(crew.pair[side].flight.pounce > 0.99)
+			assert(crew.pair[side].frames.get_pixel(0, 1).b > 0.90)
+			assert(crew.camera.size * effect.unit < crew.size.y * 0.61)
+			assert(lens.glass.get_shader_parameter("shutter") > 0.0)
+			check_framing(effect, side)
+			advance_to_pose(effect, -0.468)
+			effect.update_view(0.0)
+			assert(lens.duet > 0.99)
+			for index in range(2):
+				assert(crew.pair[index].flight.pounce > 0.97)
+				assert(crew.pair[index].frames.get_pixel(0, 1).b > 0.89)
+				check_framing(effect, index)
+			advance_to_pose(effect, -0.014)
+			effect.update_view(0.0)
+			var minimum := lens.zoom
+			assert(motion.compression > 0.99 and motion.surge == 0.0)
+			assert(lens.glass.get_shader_parameter("shutter") == 0.0)
+			effect.step_abacus(motion.CREST - motion.age)
+			effect.update_view(0.0)
+			assert(motion.fold == 1.0 and motion.surge > 0.99)
+			assert(lens.zoom > minimum + 0.4 and lens.zoom > 1.70)
+			check_framing(effect, 0)
+			check_framing(effect, 1)
+			effect.on_tool_execution_end(1, id, "read", AgentToolResult.ok("ok"))
+			advance_to_pose(effect, 0.97)
+			effect.update_view(0.0)
+			assert(lens.pursuit > 0.99 and lens.zoom > 1.77)
+			check_framing(effect, side)
+			advance_to_pose(effect, 2.41)
+			effect.update_view(0.0)
+			assert(lens.answer > 0.99 and lens.zoom > 1.39)
+			check_framing(effect, 1 - side)
+			effect.step_abacus(motion.CYCLE + 0.05 - motion.age)
+			effect.update_view(0.0)
+			assert(lens.framing.is_equal_approx(Transform2D.IDENTITY))
+			assert(crew.camera.position.is_equal_approx(Vector3(0, 0, 12)))
+	effect.free()
+	pass
+
+
+func interruption_does_not_start_a_later_lunge_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	for when: float in [0.12, 0.72, 1.13, 2.39, 2.75, 4.68]:
+		for stop: bool in [false, true]:
+			effect.on_agent_start(1)
+			effect.step_abacus(5.26)
+			effect.on_tool_execution_start(1, "cut", "read", {} as Dictionary[String, Variant])
+			effect.step_abacus(when)
+			effect.update_view(0.0)
+			var frozen := effect.motion.cue
+			if stop:
+				effect.on_agent_end(1, "")
+			else:
+				effect.on_tool_execution_end(1, "cut", "read", AgentToolResult.error("rollback"))
+			for i in range(18):
+				effect._process(1.0 / 30.0)
+				assert(effect.motion.cue == frozen)
+				if frozen < 0.0:
+					assert(effect.motion.surge == 0.0 and effect.motion.flash == 0.0)
+			assert(effect.lens.framing.is_equal_approx(Transform2D.IDENTITY))
+			assert(effect.motion.shot_weight == 0.0 and not effect.conjunction.visible)
+			for dragon in effect.guardians.pair:
+				assert(dragon.flight.pounce == 0.0 and dragon.flight.dive == 0.0)
+	effect.set_visual_visible(false, false)
+	assert(effect.lens.film.size == Vector2i(2, 2) and effect.lens.last_time == -1.0)
+	effect.on_agent_start(2)
+	effect.set_visual_visible(true, false)
+	effect.update_view(0.0)
+	assert(effect.lens.film.size.x >= effect.size.x and effect.motion.shot_weight == 1.0)
+	assert(effect.lens.glass.get_shader_parameter("shutter") == 0.0)
+	effect.free()
+	pass
+
+
 func the_seam_and_both_pearls_meet_on_the_same_beat_test() -> void:
 	await (Engine.get_main_loop() as SceneTree).process_frame
 	var effect := mount_abacus()
@@ -101,11 +285,11 @@ func the_seam_and_both_pearls_meet_on_the_same_beat_test() -> void:
 	effect.step_abacus(5.4)
 	for side: int in [0, 1]:
 		effect.motion.summon()
-		effect.step_abacus(0.9)
+		advance_to_pose(effect, -0.48)
 		effect.update_view(0.0)
 		assert(pair[side].crossing > pair[1 - side].crossing)
 		assert(pair[side].flight.lead == 0.0 and pair[1 - side].flight.lead > 0.0)
-		effect.step_abacus(0.23)
+		advance_to_pose(effect, -0.25)
 		effect.update_view(0.0)
 		assert(effect.motion.fold > 0.81 and effect.motion.fold < 0.83)
 		assert(rig.clasp(-1.0).distance_to(rig.clasp(1.0)) > effect.unit)
@@ -122,7 +306,7 @@ func the_seam_and_both_pearls_meet_on_the_same_beat_test() -> void:
 				var pearl := 0.5 * bounds + effect.unit * dragon.light_position
 				assert(pearl.distance_to(rig.project(effect.motion.center)) < 0.001)
 				assert(dragon.crossing == 1.0 and dragon.flight.roar == 1.0)
-		effect.step_abacus(0.62)
+		advance_to_pose(effect, 0.62)
 		effect.update_view(0.0)
 		assert(effect.register.visible and effect.register.count == "99")
 		assert(pair[0].light_position == pair[0].source and pair[1].light_position == pair[1].source)
@@ -197,7 +381,7 @@ func neither_dragon_flips_its_crest_during_the_strike_or_chase_test() -> void:
 			assert(effect.motion.departure == departure)
 			assert(effect.motion.polarity == hand)
 			var last: Array[Image] = [Image.new(), Image.new()]
-			for frame in range(348):
+			for frame in range(ceili(effect.motion.RELEASE * 60.0)):
 				effect.step_abacus(1.0 / 60.0)
 				crew.frame(effect.clock, Vector2.ZERO, 0.0, 0.0, 0.0, false, Vector2.ZERO)
 				for side in range(crew.pair.size()):
@@ -232,7 +416,7 @@ func the_crown_stows_before_opening_and_restart_clears_the_shock_test() -> void:
 		effect.step_abacus(effect.motion.WIND_UP)
 		effect.update_view(0.0)
 		assert(not crown.visible and effect.conjunction.shock == Vector4.ZERO)
-		effect.step_abacus(0.28)
+		advance_to_pose(effect, 0.28)
 		effect.update_view(0.0)
 		assert(crown.visible and effect.conjunction.shock.w == 1.0)
 		if i == 0:
@@ -252,7 +436,7 @@ func the_depth_camera_follows_the_crossing_and_releases_on_hide_test() -> void:
 	var crew := effect.guardians
 	effect.step_abacus(5.0)
 	effect.motion.summon()
-	effect.step_abacus(effect.motion.WIND_UP + 0.95)
+	advance_to_pose(effect, 0.95)
 	effect.update_view(0.0)
 	assert(crew.pair[0].flight.dive > 0.9 and crew.pair[1].flight.dive < -0.9)
 	assert(crew.foreground.visible and crew.depth_map.render_target_update_mode == SubViewport.UPDATE_WHEN_VISIBLE)
@@ -260,7 +444,7 @@ func the_depth_camera_follows_the_crossing_and_releases_on_hide_test() -> void:
 	effect.size = Vector2(740, 1280)
 	effect.update_view(0.0)
 	assert(crew.depth_map.size * 2 == crew.stage.size and crew.depth_camera.size == crew.camera.size)
-	effect.step_abacus(1.48)
+	advance_to_pose(effect, 2.43)
 	effect.update_view(0.0)
 	assert(crew.pair[1].flight.dive > 0.9 and crew.pair[0].flight.dive < -0.9)
 	effect.set_visual_visible(false, false)
@@ -302,13 +486,13 @@ func the_orrery_completes_one_turn_without_restarting_on_a_burst_test() -> void:
 	effect.set_value(100)
 	assert(not effect.motion.opening and effect.motion.age == 0.0)
 	var previous := 0.0
-	for i in range(400):
+	for i in range(ceili((effect.motion.RELEASE + 0.5) * 60.0)):
 		if i % 8 == 0:
 			effect.motion.summon()
 		effect.step_abacus(1.0 / 60.0)
 		assert(effect.motion.azimuth >= previous and effect.motion.azimuth <= TAU)
 		assert(effect.motion.fold >= 0.0 and effect.motion.fold <= 1.0)
-		if i == 137:
+		if i == ceili(effect.motion.WIND_UP * 60.0):
 			assert(effect.motion.fold == 1.0 and effect.motion.chase == 1.0)
 		previous = effect.motion.azimuth
 	assert(is_equal_approx(previous, TAU))
@@ -321,7 +505,7 @@ func the_orrery_completes_one_turn_without_restarting_on_a_burst_test() -> void:
 func a_long_tool_can_outlast_the_opening_without_losing_its_turn_test() -> void:
 	var effect := new_abacus()
 	effect.on_tool_execution_start(1, "long", "inspect", {} as Dictionary[String, Variant])
-	for i in range(360):
+	for i in range(ceili((effect.motion.INTRO + 1.45 + effect.motion.WIND_UP + 0.25) * 60.0)):
 		effect.step_abacus(1.0 / 60.0)
 	assert(effect.active_rod == 0 and effect.motion.fold == 1.0 and not effect.motion.opening)
 	effect.on_tool_execution_end(1, "long", "inspect", AgentToolResult.ok("ok"))
@@ -335,7 +519,7 @@ func an_uncommitted_turn_does_not_move_the_actual_beads_test() -> void:
 	effect.step_abacus(4.8)
 	for i in range(16):
 		effect.on_message_update(1, "a sustained series of reasoning events", OpenAiClient.STREAM_KIND_REASONING)
-	effect.step_abacus(1.62)
+	effect.step_abacus(effect.motion.WIND_UP + 0.24)
 	assert(effect.motion.fold == 1.0 and not effect.motion.opening)
 	assert(effect.preview_value >= 10 and effect.value == 0)
 	for rod in effect.rods:
@@ -365,7 +549,7 @@ func preview_and_rollback_follow_a_turning_rod_test() -> void:
 	effect.step_abacus(0.06)
 	effect.on_tool_execution_end(1, "check", "verify", AgentToolResult.error("rollback"))
 	assert(effect.value == 9 and effect.motion.fold > 0.6)
-	for i in range(50):
+	for i in range(162):
 		effect.step_abacus(1.0 / 60.0)
 		effect.update_view(0.0)
 	assert(rig.ghosts.visible_instance_count == 0 and effect.register.visible)
@@ -385,7 +569,7 @@ func folding_lens_has_no_jump_at_the_widest_silhouette_test() -> void:
 	var rig := effect.instrument
 	var prev := Vector2.ZERO
 	var speed := Vector2.ZERO
-	for i in range(360):
+	for i in range(ceili(effect.motion.RELEASE * 60.0) + 3):
 		rig.aim = Vector2(-0.91, 0.87)
 		effect.step_abacus(1.0 / 60.0)
 		effect.update_view(0.0)
@@ -399,10 +583,10 @@ func folding_lens_has_no_jump_at_the_widest_silhouette_test() -> void:
 			var projected := rig.camera.unproject_position(rig.spindles[3].origin)
 			var pixel := rig.position + projected * (rig.size.x / rig.stage.size.x)
 			assert(pixel.distance_to(rig.on_frame(Vector3(1, 0, 0))) < 0.02)
-		if i == 136:
+		if i == 246:
 			assert(effect.register.count == "99,999,999")
 			effect.on_tool_execution_end(1, "a", "read", AgentToolResult.ok("ok"))
-		if i == 142:
+		if i == 252:
 			assert(effect.register.count == "100,000,000")
 	assert(not effect.register.visible and not rig.petals.visible and not rig.pond.visible)
 	assert(effect.value == 100_000_000)

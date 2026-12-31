@@ -3,7 +3,8 @@ extends RefCounted
 ## The two guardians share one sculpture. +X points to the nose, the spine
 ## runs down -X. UV2.x binds each vertex to a distance along that spine.
 ## UV2.y carries secondary motion from the roots to the tips of the whiskers.
-enum Part { HIDE, GOLD, IVORY, INK, EYE, MANE, GUM, SCALE, GEM, LIMB, SCUTE }
+enum Part { HIDE, GOLD, IVORY, INK, EYE, MANE, GUM, SCALE, GEM, LIMB, SCUTE, ENAMEL, NOSTRIL, THROAT, HORN }
+const EYE := Vector3(0.316, 0.092, 0.401)
 const LENGTH := 14.0
 const RINGS := 32
 const SECTIONS := 192
@@ -67,8 +68,8 @@ func stitch(first: int, count: int) -> void:
 	pass
 
 
-func oval(center: Vector3, radii: Vector3, part: Part, tilt: float = 0.0, sides: int = 16) -> void:
-	var axes := Basis(Vector3.BACK, tilt)
+func oval(center: Vector3, radii: Vector3, part: Part, tilt: float = 0.0, sides: int = 16, yaw: float = 0.0) -> void:
+	var axes := Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, tilt)
 	var rings := sides / 2
 	for i in range(rings + 1):
 		var phi := PI * (float(i) / rings - 0.5)
@@ -127,14 +128,22 @@ func skull() -> void:
 	# Forehead, bridge of the nose and the upturned muzzle.
 	sweep([Vector3(-0.54, 0, 0), Vector3(-0.24, 0.045, 0), Vector3(0.10, 0.048, 0), Vector3(0.34, 0.022, 0), Vector3(0.66, -0.014, 0), Vector3(0.9, 0.025, 0), Vector3(1.04, 0.018, 0)],
 			[0.22, 0.389, 0.355, 0.216, 0.151, 0.175, 0.018], Part.HIDE, 1.13, 0, 28, 6)
-	oval(Vector3(0.88, 0.088, 0), Vector3(0.17, 0.12, 0.243), Part.GOLD)
-	oval(Vector3(0.045, 0.386, 0), Vector3(0.122, 0.064, 0.11), Part.GEM, -0.17)
+	oval(Vector3(0.879, 0.074, 0), Vector3(0.171, 0.103, 0.212), Part.ENAMEL, -0.14, 32)
+	oval(Vector3(0.181, 0.37, 0), Vector3(0.147, 0.068, 0.117), Part.GOLD, -0.57, 36)
+	oval(Vector3(0.229, 0.406, 0), Vector3(0.112, 0.063, 0.075), Part.GEM, -0.71, 40)
+	sweep([Vector3(0.106, 0.401, 0), Vector3(0.26, 0.31, 0), Vector3(0.427, 0.199, 0), Vector3(0.602, 0.164, 0), Vector3(0.803, 0.159, 0)],
+			[0.003, 0.039, 0.059, 0.034, 0.001], Part.ENAMEL, 1.28, 0.0, 28, 7)
+	# Behind the canines the dark palate stays fixed to the maxilla.
+	oval(Vector3(0.184, -0.172, 0), Vector3(0.112, 0.164, 0.221), Part.THROAT, -0.37, 28)
+	sweep([Vector3(0.191, -0.124, 0), Vector3(0.385, -0.09, 0), Vector3(0.698, -0.087, 0), Vector3(0.903, -0.082, 0)],
+			[0.108, 0.096, 0.083, 0.067], Part.THROAT, 1.84, 0.0, 24, 6)
 	# The jaw, tongue and lower teeth share a pivot near the cheek.
 	movement = -1.0
 	sweep([Vector3(-0.18, -0.12, 0), Vector3(0.14, -0.218, 0), Vector3(0.62, -0.306, 0), Vector3(0.85, -0.30, 0), Vector3(0.96, -0.26, 0)],
-			[0.125, 0.115, 0.075, 0.081, 0.016], Part.GOLD, 1.9)
+			[0.125, 0.115, 0.084, 0.093, 0.046], Part.GOLD, 2.0, 0.0, 24, 6)
+	oval(Vector3(0.897, -0.296, 0), Vector3(0.11, 0.068, 0.19), Part.GOLD, 0.21, 24)
 	sweep([Vector3(0.02, -0.11, 0), Vector3(0.28, -0.20, 0), Vector3(0.61, -0.245, 0), Vector3(0.79, -0.17, 0)],
-			[0.068, 0.073, 0.054, 0.005], Part.GUM, 1.9)
+			[0.068, 0.066, 0.049, 0.004], Part.GUM, 1.62, 0.0, 22, 6)
 	for i in range(5):
 		var shift := float(i - 2) * 0.035
 		sweep([Vector3(0.77, -0.346, shift), Vector3(0.73 + shift, -0.55, shift), Vector3(0.49, -0.70 - shift, shift), Vector3(0.305 + shift, -0.654 - shift, shift), Vector3(0.18, -0.768 + shift, shift)],
@@ -145,45 +154,103 @@ func skull() -> void:
 
 func face(s: float) -> void:
 	joint = 0.0
-	# Malar ridge, slanted eye socket and a raised, bifurcating brow.
-	oval(Vector3(0.01, -0.048, s * 0.298), Vector3(0.299, 0.228, 0.125), Part.HIDE, 0.12)
+	# The eye socket faces both the side and the front of the head.
+	# The raised lip of the socket sits underneath two sweeping brows.
+	oval(Vector3(0.012, -0.056, s * 0.297), Vector3(0.298, 0.23, 0.138), Part.HIDE, 0.12, 28)
 	movement = -3.0
-	oval(Vector3(0.18, 0.085, s * 0.349), Vector3(0.16, 0.119, 0.067), Part.INK, -0.28)
-	oval(Vector3(0.202, 0.069, s * 0.396), Vector3(0.106, 0.074, 0.052), Part.EYE, -0.31, 24)
-	oval(Vector3(0.234, 0.056, s * 0.445), Vector3(0.011, 0.056, 0.009), Part.INK, -0.19)
-	oval(Vector3(0.259, 0.083, s * 0.452), Vector3.ONE * 0.013, Part.IVORY)
+	oval(Vector3(0.266, 0.095, s * 0.361), Vector3(0.195, 0.136, 0.101), Part.INK, -0.33, 32, s * 0.82)
+	oval(EYE * Vector3(1.0, 1.0, s), Vector3(0.151, 0.104, 0.09), Part.EYE, -0.32, 40, s * 0.82)
 	movement = 0.0
-	sweep([Vector3(0.46, 0.078, s * 0.18), Vector3(0.292, 0.107, s * 0.373), Vector3(0.084, 0.209, s * 0.392), Vector3(-0.162, 0.244, s * 0.405), Vector3(-0.429, 0.429, s * 0.48)],
-			[0.027, 0.059, 0.095, 0.053, 0.002], Part.GOLD, 1.0)
-	sweep([Vector3(0.31, 0.024, s * 0.36), Vector3(0.17, -0.04, s * 0.412), Vector3(0.01, 0.016, s * 0.428), Vector3(-0.28, 0.08, s * 0.476)],
-			[0.009, 0.022, 0.031, 0.003], Part.GOLD)
-	oval(Vector3(0.908, 0.096, s * 0.197), Vector3(0.127, 0.091, 0.058), Part.GOLD, -0.16)
-	oval(Vector3(0.945, 0.121, s * 0.24), Vector3(0.061, 0.039, 0.015), Part.INK, -0.52)
-	sweep([Vector3(-0.10, -0.015, s * 0.427), Vector3(0.178, -0.138, s * 0.352), Vector3(0.394, -0.069, s * 0.212), Vector3(0.716, -0.088, s * 0.158), Vector3(0.992, -0.037, s * 0.14)],
-			[0.009, 0.049, 0.034, 0.042, 0.023], Part.GOLD, 1.32)
+	sweep([Vector3(0.456, 0.053, s * 0.18), Vector3(0.41, 0.129, s * 0.308), Vector3(0.278, 0.22, s * 0.442), Vector3(0.069, 0.272, s * 0.50), Vector3(-0.244, 0.398, s * 0.581), Vector3(-0.511, 0.602, s * 0.657)],
+			[0.034, 0.062, 0.086, 0.062, 0.035, 0.002], Part.GOLD, 1.0, 0, 26, 10)
+	sweep([Vector3(0.448, 0.104, s * 0.18), Vector3(0.325, 0.217, s * 0.313), Vector3(0.208, 0.276, s * 0.406), Vector3(0.049, 0.33, s * 0.497), Vector3(-0.176, 0.539, s * 0.516)],
+			[0.009, 0.027, 0.042, 0.03, 0.001], Part.ENAMEL, 0.64, 0, 14, 6)
+	sweep([Vector3(0.403, 0.02, s * 0.277), Vector3(0.336, -0.037, s * 0.365), Vector3(0.196, -0.021, s * 0.46), Vector3(0.036, 0.064, s * 0.511), Vector3(-0.228, 0.159, s * 0.665)],
+			[0.013, 0.031, 0.029, 0.033, 0.002], Part.GOLD, 0.88, 0, 14, 6)
+	regalia(s)
+	muzzle(s)
 	# Two pairs of long canines and the smaller points between them.
 	for i in range(6):
 		var x := 0.338 + 0.109 * i
 		var long_tooth := i == 0 or i == 5
-		var length := 0.186 if long_tooth else 0.084
-		var z := s * (0.188 - i * 0.009)
+		var length := 0.207 if long_tooth else 0.087
+		var z := s * (0.178 - i * 0.008)
 		sweep([Vector3(x, -0.07, z), Vector3(x + 0.005, -0.138, z), Vector3(x - 0.052, -0.103 - length, z)],
-				[0.043, 0.034 if long_tooth else 0.024, 0.001], Part.IVORY, 1.0, 0, 8, 3)
+				[0.043, 0.034 if long_tooth else 0.024, 0.001], Part.IVORY, 1.0, 0, 16, 6)
 		movement = -1.0
-		sweep([Vector3(x, -0.293, z), Vector3(x + 0.016, -0.221, z), Vector3(x - 0.013, -0.163 if i != 4 else -0.104, z)],
-				[0.038, 0.021, 0.001], Part.IVORY, 0.82, 0, 10, 4)
+		sweep([Vector3(x, -0.29, z), Vector3(x + 0.021, -0.22, z * 0.963), Vector3(x - 0.031, -0.158 if i != 4 else -0.078, z * 0.85)],
+				[0.042, 0.029, 0.001], Part.IVORY, 0.97, 0, 14, 6)
 		movement = 0.0
+	pass
+
+
+## A ridge of overlapping metal leaves extends from the forehead gem
+## down the bridge. The outer lobes continue past the cheeks into the mane.
+func regalia(s: float) -> void:
+	# A tapered setting leaves the stone exposed on the frontal charge.
+	sweep([Vector3(0.073, 0.423, 0.004*s), Vector3(0.16, 0.421, 0.088*s), Vector3(0.271, 0.368, 0.096*s), Vector3(0.369, 0.305, 0.048*s), Vector3(0.547, 0.211, 0.002*s)],
+			[0.003, 0.019, 0.018, 0.014, 0.002], Part.GOLD, 0.91, 0, 14, 7)
+	sweep([Vector3(0.293, 0.357, 0.021*s), Vector3(0.398, 0.281, 0.070*s), Vector3(0.517, 0.218, 0.057*s), Vector3(0.746, 0.171, 0.003*s)],
+			[0.002, 0.015, 0.011, 0.001], Part.GOLD, 0.92, 0, 12, 6)
+	sweep([Vector3(-0.286, 0.31, s * 0.202), Vector3(-0.048, 0.396, s * 0.158), Vector3(0.148, 0.376, s * 0.127), Vector3(0.286, 0.282, s * 0.072), Vector3(0.459, 0.236, s * 0.024)],
+			[0.009, 0.034, 0.026, 0.016, 0.002], Part.GOLD, 0.66)
+	for i in range(4):
+		var z := float(i) / 3.0
+		var ridge: Array[Vector3] = [
+			Vector3(0.29 + 0.39*z, 0.256 - 0.109*z, 0.01*s),
+			Vector3(0.256 + 0.372*z, 0.247 - 0.116*z, 0.098*s),
+			Vector3(0.179 + 0.422*z, 0.279 - 0.185*z, (0.233 - 0.055*z)*s),
+			Vector3(0.024 + 0.52*z, 0.34 - 0.269*z, (0.336 - 0.155*z)*s)]
+		if i == 0:
+			var temple: Array[Vector3] = [
+				Vector3(0.212, 0.413, 0.055*s), Vector3(0.217, 0.337, 0.136*s),
+				Vector3(0.149, 0.299, 0.234*s), Vector3(0.038, 0.288, 0.32*s),
+				Vector3(-0.106, 0.357, 0.289*s), Vector3(-0.159, 0.314, 0.227*s)]
+			sweep(temple, [0.001, 0.027, 0.024, 0.032, 0.026, 0.002], Part.ENAMEL, 0.72, 0.0, 16, 8)
+			for k in range(1, 5):
+				temple[k].y += 0.019
+				temple[k].z += 0.012*s
+			sweep(temple, [0.001, 0.011, 0.012, 0.016, 0.011, 0.002], Part.GOLD, 0.81, 0.0, 14, 8)
+		else:
+			sweep(ridge, [0.003, 0.021, 0.018, 0.001], Part.GOLD, 0.7, 0.0, 16, 8)
+		var edge := -0.061 - 0.058*i
+		var leaf: Array[Vector3] = [
+			Vector3(0.189, edge + 0.034, s*0.331), Vector3(0.062, edge, s*0.421),
+			Vector3(-0.087, edge + 0.065, s*(0.577 - 0.017*i)), Vector3(-0.34, edge * 1.74 + 0.11, s*(0.87 - 0.027*i))]
+		sweep(leaf, [0.018, 0.064, 0.052, 0.002], Part.ENAMEL, 0.76, 0.17, 12, 5)
+		for j in range(1, 3):
+			leaf[j].x += 0.044
+			leaf[j].z += 0.029 * s
+		sweep(leaf, [0.003, 0.019, 0.01, 0.001], Part.GOLD, 0.79, 0.17, 10, 5)
+	pass
+
+
+func muzzle(s: float) -> void:
+	oval(Vector3(0.916, 0.079, s * 0.169), Vector3(0.142, 0.097, 0.096), Part.GOLD, -0.24, 32, s * 0.7)
+	oval(Vector3(0.996, 0.111, s * 0.216), Vector3(0.051, 0.039, 0.03), Part.NOSTRIL, -0.41, 32, s * 1.06)
+	sweep([Vector3(1.039, 0.099, s * 0.171), Vector3(1.016, 0.155, s * 0.202), Vector3(0.942, 0.169, s * 0.242), Vector3(0.837, 0.068, s * 0.27), Vector3(0.744, 0.021, s * 0.232)],
+			[0.008, 0.022, 0.024, 0.017, 0.001], Part.GOLD, 1.0, 0.0, 12, 7)
+	sweep([Vector3(0.107, -0.107, s * 0.305), Vector3(0.355, -0.092, s * 0.171), Vector3(0.672, -0.105, s * 0.146), Vector3(0.921, -0.095, s * 0.137), Vector3(1.012, -0.048, 0)],
+			[0.042, 0.056, 0.042, 0.028, 0.011], Part.THROAT)
+	sweep([Vector3(-0.10, -0.015, s * 0.427), Vector3(0.178, -0.138, s * 0.352), Vector3(0.394, -0.069, s * 0.212), Vector3(0.716, -0.088, s * 0.177), Vector3(0.956, -0.047, s * 0.138), Vector3(1.041, 0.012, 0.0)],
+			[0.009, 0.049, 0.041, 0.049, 0.038, 0.021], Part.GOLD, 1.17, 0, 20, 6)
+	movement = -1.0
+	sweep([Vector3(0.092, -0.178, s * 0.18), Vector3(0.353, -0.24, s * 0.171), Vector3(0.695, -0.256, s * 0.142), Vector3(0.926, -0.246, s * 0.137)],
+			[0.067, 0.056, 0.043, 0.03], Part.THROAT)
+	sweep([Vector3(0.154, -0.23, s * 0.189), Vector3(0.383, -0.258, s * 0.201), Vector3(0.723, -0.279, s * 0.171), Vector3(0.948, -0.252, s * 0.139), Vector3(0.985, -0.252, 0.0)],
+			[0.008, 0.029, 0.028, 0.022, 0.012], Part.GOLD, 1.06, 0.0, 14, 6)
+	movement = 0.0
 	pass
 
 
 func antler(s: float) -> void:
 	var root := Vector3(-0.174, 0.276, 0.232 * s)
 	sweep([root, Vector3(-0.349, 0.614, 0.367*s), Vector3(-0.694, 0.733, 0.458*s), Vector3(-1.035, 0.924, 0.484*s), Vector3(-1.219, 1.183, 0.52*s)],
-			[0.123, 0.083, 0.062, 0.043, 0.002], Part.GOLD, 1.0, 0, 16, 6)
+			[0.123, 0.083, 0.062, 0.043, 0.002], Part.HORN, 1.0, 0, 32, 12)
 	sweep([Vector3(-0.47, 0.65, 0.401*s), Vector3(-0.589, 0.805, 0.41*s), Vector3(-0.55, 1.056, 0.45*s), Vector3(-0.603, 1.21, 0.466*s)],
-			[0.067, 0.047, 0.024, 0.002], Part.GOLD)
+			[0.067, 0.047, 0.024, 0.002], Part.HORN, 1.0, 0, 20, 9)
 	sweep([Vector3(-0.844, 0.788, 0.473*s), Vector3(-1.12, 0.833, 0.53*s), Vector3(-1.546, 0.93, 0.59*s)],
-			[0.054, 0.034, 0.002], Part.GOLD)
+			[0.054, 0.034, 0.002], Part.HORN, 1.0, 0, 16, 8)
 	sweep([Vector3(-0.321, 0.184, 0.308*s), Vector3(-0.654, 0.299, 0.523*s), Vector3(-0.891, 0.551, 0.642*s)],
 			[0.049, 0.141, 0.001], Part.HIDE, 0.53)
 	sweep([Vector3(-0.32, 0.16, 0.338*s), Vector3(-0.654, 0.274, 0.593*s), Vector3(-0.849, 0.516, 0.647*s)],
@@ -201,15 +268,15 @@ func mane(s: float) -> void:
 		var arc: Array[Vector3] = [start, Vector3(-0.34, bend * 0.69, s * 0.49),
 				Vector3(-0.62, bend, s * (0.52 + 0.08 * sin(i * 2.6))),
 				Vector3(tip * 0.77, bend * 1.25 - 0.04, s * 0.41), Vector3(tip, bend * 1.8 + 0.162, s * 0.45)]
-		sweep(arc, [0.032, 0.079, 0.062, 0.035, 0.002], Part.MANE, 0.82, 0.55, 10)
+		sweep(arc, [0.032, 0.079, 0.062, 0.035, 0.002], Part.MANE, 0.82, 0.55, 14, 8)
 		for k in range(4):
 			arc[k].z += s * 0.048
-		sweep(arc, [0.004, 0.017, 0.012, 0.009, 0.001], Part.GOLD, 0.65, 0.55, 6)
+		sweep(arc, [0.004, 0.017, 0.012, 0.009, 0.001], Part.GOLD, 0.65, 0.55, 10, 8)
 	for i in range(6):
 		var start := Vector3(-0.038 - 0.16 * i, 0.31, s * 0.084)
 		var arch := 0.41 + 0.09 * sin(i * 5.0)
 		sweep([start, start + Vector3(-0.14, 0.21, s * 0.046), start + Vector3(-0.52, arch, s * 0.149), start + Vector3(-0.87, arch - 0.08, s * 0.18), start + Vector3(-1.2, arch + 0.034, s * 0.28)],
-				[0.072, 0.124, 0.094, 0.048, 0.002], Part.MANE if i % 2 else Part.GOLD, 0.54, 0.71, 10)
+				[0.072, 0.124, 0.094, 0.048, 0.002], Part.MANE if i % 2 else Part.GOLD, 0.54, 0.71, 16, 8)
 	pass
 
 
@@ -217,9 +284,9 @@ func whiskers(s: float) -> void:
 	var base := Vector3(0.837, 0.011, 0.226*s)
 	var height := 0.69 + 0.078 * s
 	sweep([base, Vector3(0.775, 0.188, s * 0.468), Vector3(0.357, height * 0.53, s * 0.597), Vector3(-0.35, height - 0.128, s * 0.733), Vector3(-1.08, height - 0.055, s * 0.612), Vector3(-1.805, height * 0.68, s * 0.446), Vector3(-2.07, height + 0.225, s * 0.23)],
-			[0.038, 0.029, 0.022, 0.018, 0.014, 0.009, 0.001], Part.GOLD, 1.0, 1.0, 8, 9)
+			[0.038, 0.029, 0.022, 0.018, 0.014, 0.009, 0.001], Part.GOLD, 1.0, 1.0, 16, 18)
 	sweep([base, Vector3(1.053, 0.053, s * 0.36), Vector3(1.22, -0.114, s * 0.418), Vector3(1.128, -0.442, s * 0.501), Vector3(0.65, -0.836, s * 0.612), Vector3(0.525, -1.156, s * 0.472), Vector3(0.788, -1.325, s * 0.385)],
-			[0.032, 0.027, 0.023, 0.019, 0.014, 0.007, 0.001], Part.GOLD, 1.0, 1.0, 8, 9)
+			[0.032, 0.027, 0.023, 0.019, 0.014, 0.007, 0.001], Part.GOLD, 1.0, 1.0, 16, 18)
 	pass
 
 

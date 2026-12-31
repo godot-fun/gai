@@ -7,7 +7,8 @@ const Guardians := preload("res://agent/views/visuals/abacus/Guardians.gd")
 const CORONA := preload("res://agent/views/visuals/abacus/Corona.gdshader")
 const COLLISION := preload("res://agent/views/visuals/abacus/Collision.gdshader")
 const SHOWER := preload("res://agent/views/visuals/abacus/Shower.gdshader")
-const COUNT := 4608
+# Background debris, two jets at the jaws and the forward burst.
+const COUNT := 4608 + 2 * 512 + 1280
 const START := -1.27
 const FINISH := 2.47
 
@@ -21,7 +22,7 @@ var shock := Vector4.ZERO
 var tips := Vector4.ZERO
 
 
-func setup(grain: ImageTexture) -> void:
+func setup(grain: ImageTexture, dragons: Guardians) -> void:
 	name = "Eclipse"
 	front.name = "Convergence"
 	for layer: ColorRect in [self, front]:
@@ -33,6 +34,7 @@ func setup(grain: ImageTexture) -> void:
 	material = corona
 	collision.shader = COLLISION
 	collision.set_shader_parameter("grain", grain)
+	collision.set_shader_parameter("silhouettes", dragons.depth_map.get_texture())
 	front.material = collision
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_2D
@@ -100,6 +102,15 @@ func frame(rig: Instrument, pair: Guardians, unit: float, light: bool) -> void:
 		shader.set_shader_parameter("bearing", bearing.angle())
 	corona.set_shader_parameter("polarity", motion.polarity)
 	collision.set_shader_parameter("polarity", motion.polarity)
+	var throats := Vector4(sun.lip.x, sun.lip.y, moon.lip.x, moon.lip.y)
+	var jet := Vector2(sun.flight.pounce, moon.flight.pounce)
+	spray.set_shader_parameter("polarity", motion.polarity)
+	spray.set_shader_parameter("throats", throats)
+	spray.set_shader_parameter("jet", jet)
+	collision.set_shader_parameter("jet", jet)
+	var magnification := size / pair.size * pair.gate.z
+	var sensor := Vector4(magnification.x, magnification.y, 0.5 - pair.gate.x * pair.gate.z, 0.5 - pair.gate.y * pair.gate.z)
+	collision.set_shader_parameter("sensor", sensor)
 	spray.set_shader_parameter("unit", unit)
 	spray.set_shader_parameter("tips", tips)
 	collision.set_shader_parameter("tips", tips)

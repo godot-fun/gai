@@ -41,6 +41,7 @@ class Guardian extends RefCounted:
 	var hand := 1.0
 	var source := Vector2.ZERO
 	var light_position := Vector2.ZERO
+	var eye := Vector2.ZERO
 	var lip := Vector2.ZERO
 	var crossing := 0.0
 	var mouth := Vector2.ZERO
@@ -102,7 +103,7 @@ class Guardian extends RefCounted:
 	## vanish at the same instant as the gap in the rail, then reopen
 	## with opposite curvature as the heads recoil.
 	func breathe(target: Vector2, time: float, force: float) -> void:
-		var leave := smoothstep(-0.738 + flight.lead, -0.192, time) * 0.64
+		var leave := smoothstep(-0.738 + 1.62 * flight.lead, -0.192, time) * 0.64
 		var sink := smoothstep(-0.212, 0.0, time) * 0.36
 		var return_trip := 1.0 - smoothstep(0.073, 0.495 + flight.lead * 0.39, time)
 		crossing = (leave + sink) * return_trip * force
@@ -137,6 +138,12 @@ class Guardian extends RefCounted:
 				var scale_factor := scale_at(0.5 * (samples[k].z + samples[k - 1].z))
 				lengths[k] = lengths[k - 1] + samples[k - 1].distance_to(samples[k]) / scale_factor
 		pass
+
+	## Match the off-axis perspective in Dragon.gdshader. A pearl must
+	## still leave the lip when the nose points straight at the audience.
+	static func project_head(center: Vector3, offset: Vector3, perspective: float) -> Vector3:
+		var scale_factor := 1.0 / maxf(0.58, 1.0 - perspective * offset.z)
+		return center + offset * Vector3(scale_factor, scale_factor, 1.0)
 
 	func animate(t: float, drift: Vector2, aspect_turn: float, rest_zoom: float, close: float) -> void:
 		var zoom := (0.79 + 0.066 * hand * sin(azimuth - 1.08) + 0.072 * maxf(flight.dive, 0.0)) * reach
@@ -181,24 +188,35 @@ class Guardian extends RefCounted:
 				v = v.lerp(orbit_point, sweep)
 			curve[i] = v
 		resample()
+		var passing := maxf(0.0, flight.dive)
+		var perspective := 0.108 * flight.pounce + 0.067 * passing
 		var k := 1
 		var nose := tilt * Vector3(hand, -hand * flight.stance * (0.33 + 0.14 * sin(phase * 1.16) + 0.15 * focus), 0.29 + 0.10 * cos(phase * 0.8)).normalized()
 		if flight.brace > 0.0:
-			nose = flight.aim(nose)
+			nose = flight.heading_to_axle(nose)
 		if arc > 0.0:
 			nose = nose.slerp(flight.heading(angle, focus, orbit), arc).normalized()
 		# Roll the head over the outside of the bend so we see the crown
 		# as it reverses direction. Let the ribcage bank independently,
 		# keeping the feet to the inside of the arc.
 		banking = PI * hand * (1.0 - smoothstep(-0.72, 0.72, nose.x * hand)) * arc
-		banking += 0.17 * flight.rush - hand * 0.23 * flight.recoil + 0.356 * flight.dive
+		banking += (0.17 - 0.115 * flight.pounce) * flight.rush - hand * 0.23 * flight.recoil + 0.356 * flight.dive
+		banking += passing * (0.41 * cos(flight.time * 8.76 + hand) - 0.23 * hand)
 		var shoulder := -PI if hand < 0.0 else 0.0
 		shoulder += PI * 0.5 * (1.0 - lerpf(flight.stance, flight.polarity, arc))
 		if flight.inverting:
 			shoulder += flight.departure * (1.59 * hand + 0.17) * flight.attack
 		var neck := 0.76 + (0.56 * flight.attack if flight.inverting else 0.0)
-		var previous_axis := nose
 		var dorsal := (Vector3.BACK * hand).cross(nose).normalized()
+		if flight.pounce > 0.0:
+			# Near the optical axis the screen-space tangent is tiny. Keep
+			# the brows level with the shot as the snout passes through it.
+			var facing := flight.confront(nose)
+			dorsal = Quaternion(nose, facing) * dorsal
+			nose = facing
+			var brow_up := (flight.brow * Vector3.UP).slide(nose).normalized()
+			dorsal = dorsal.slerp(brow_up, smoothstep(0.21, 0.874, flight.pounce)).normalized()
+		var previous_axis := nose
 		for i in range(BONES):
 			var d := Dragon.LENGTH * float(i) / (BONES - 1)
 			while k + 1 < lengths.size() and lengths[k] < d:
@@ -226,8 +244,11 @@ class Guardian extends RefCounted:
 				magnification = lens
 				var opening := lerpf(0.36 + 0.12 * sin(phase * 2.2), 0.485, flight.roar)
 				var jaw := axis * (1.47 - 0.23 * flight.roar) - up * opening
-				pearl = point + jaw * lens
-				var throat := point + (axis * 0.54 - up * 0.352) * lens
+				pearl = project_head(point, jaw * lens, perspective)
+				var brow := axis * Dragon.EYE.x + up * Dragon.EYE.y + axis.cross(up) * (Dragon.EYE.z * hand)
+				var socket := project_head(point, brow * lens, perspective)
+				eye = Vector2(socket.x, -socket.y)
+				var throat := project_head(point, (axis * 0.54 - up * 0.352) * lens, perspective)
 				lip = Vector2(throat.x, -throat.y)
 		source = Vector2(pearl.x, -pearl.y)
 		texture.update(frames)
@@ -235,7 +256,10 @@ class Guardian extends RefCounted:
 		skin.set_shader_parameter("breath", focus)
 		skin.set_shader_parameter("pearl", pearl)
 		skin.set_shader_parameter("action", Vector4(flight.brace, flight.roar, flight.recoil, flight.dive))
-		skin.set_shader_parameter("grip", flight.tilt * Vector3(hand, -0.42 * hand * flight.polarity, 0.14))
+		skin.set_shader_parameter("perspective", perspective)
+		skin.set_shader_parameter("pounce", flight.pounce)
+		var grip := flight.tilt * Vector3(hand, -0.42 * hand * flight.polarity, 0.14)
+		skin.set_shader_parameter("grip", grip.slerp(Vector3.BACK, 0.75 * flight.pounce + 0.81 * passing))
 		wake.set_shader_parameter("phase", phase)
 		braid.set_shader_parameter("phase", phase)
 		pass
@@ -253,6 +277,7 @@ var near_aura := ShaderMaterial.new()
 var turn := 0.0
 var zoom := 1.0
 var stage_size := Vector2i(2, 2)
+var gate := Vector3(0.0, 0.0, 1.0)
 var beam_x := 4.0
 var tension := 0.0
 
@@ -395,14 +420,33 @@ func fit(bounds: Vector2, pitch: float) -> void:
 		dragon.flight.size = minf(1.0, minf(room.x, room.y))
 		dragon.wake.set_shader_parameter("boundary", bounds / (2.0 * pitch))
 		dragon.braid.set_shader_parameter("boundary", bounds / (2.0 * pitch))
-	camera.size = size.y / pitch
-	depth_camera.size = camera.size
+	focus_view(bounds, Transform2D.IDENTITY, pitch)
 	aura.set_shader_parameter("field", size / pitch)
 	near_aura.set_shader_parameter("field", size / pitch)
 	foreground.size = size
 	foreground.position = position
 	stage_size = Vector2i(resolution)
 	sync_resolution()
+	pass
+
+
+## Put the visible rectangle on the 3D sensors before projecting it back
+## onto the moving stage. Leave a strip for the cast shadow and refraction.
+## The matte and colour passes must agree even during a bank or a pan.
+func focus_view(bounds: Vector2, view: Transform2D, pitch: float) -> void:
+	var inv := view.affine_inverse()
+	var offset := inv * (bounds * 0.5) - bounds * 0.5
+	var roll := inv.get_rotation()
+	var box := bounds * absf(cos(roll)) + Vector2(bounds.y, bounds.x) * absf(sin(roll))
+	var fill := view.get_scale().x * minf(bounds.x / box.x, bounds.y / box.y)
+	var crop := 1.0 + 0.92 * maxf(0.0, fill - 1.0)
+	camera.size = size.y / (pitch * crop)
+	camera.position = Vector3(offset.x / pitch, -offset.y / pitch, 12.0)
+	depth_camera.size = camera.size
+	depth_camera.position = camera.position
+	gate = Vector3(offset.x / size.x, offset.y / size.y, crop)
+	aura.set_shader_parameter("gate", gate)
+	near_aura.set_shader_parameter("gate", gate)
 	pass
 
 
@@ -463,8 +507,10 @@ func frame(phase: float, cursor: Vector2, flare: float, closing: float, failure:
 		dragon.wake.set_shader_parameter("energy", 0.16 + 0.69 * dragon.pursuit + 0.26 * dragon.focus)
 	var over := smoothstep(0.11, 0.91, pair[0].pursuit)
 	foreground.visible = over > 0.0
-	var weaving := foreground.visible and pair[0].flight.arc > 0.0 and is_visible_in_tree()
-	depth_map.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE if weaving else SubViewport.UPDATE_DISABLED
+	var weaving := foreground.visible and pair[0].flight.arc > 0.0
+	var closeup := not motion.opening and motion.cue < 0.49 and motion.shot_weight > 0.0
+	var sampling := (weaving or closeup) and is_visible_in_tree()
+	depth_map.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE if sampling else SubViewport.UPDATE_DISABLED
 	sync_aura(aura, phase, light, reveal, over)
 	if foreground.visible:
 		sync_aura(near_aura, phase, light, reveal, over)

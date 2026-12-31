@@ -2,14 +2,17 @@ extends ColorRect
 
 ## Standalone rehearsal for rare carries and tool rollbacks. Run this scene
 ## with F6. Space pauses. Comma/period step back/forward, 1–6 jump to
-## cues and 7/8 freeze at the two impacts. S toggles quarter speed,
-## L changes the light and Esc exits.
+## cues. 7/8 freeze at the impacts, 9/0 at the two lead lunges.
+## S toggles quarter speed, L changes the light and Esc exits.
 ## This scene uses synthetic events and never starts a live session.
 const STEP := 1.0 / 60.0
 const SUBSTEPS := 4
-const FRAMES := 1440
-const CUES := [24, 258, 318, 673, 920, 1306]
-const CRESTS := [409, 1023]
+const FRAMES := 1560
+const FIRST := 324
+const SECOND := 938
+const PEAK := roundi(Abacus.Instrument.DialMotion.CREST / STEP)
+const CLOSE_UP := 44
+const CUES := [24, 258, FIRST - 6, 673, SECOND - 18, 1426]
 const CHUNK := "A passage of streamed text. "
 const SESSION := 1
 
@@ -73,7 +76,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			seek(CUES[event.keycode - KEY_1])
 		KEY_7, KEY_8:
 			paused = true
-			seek(CRESTS[event.keycode - KEY_7])
+			seek((FIRST if event.keycode == KEY_7 else SECOND) + PEAK)
+		KEY_9, KEY_0:
+			paused = true
+			seek((FIRST if event.keycode == KEY_9 else SECOND) + CLOSE_UP)
 		_:
 			return
 	get_viewport().set_input_as_handled()
@@ -144,14 +150,14 @@ func sample_motion() -> void:
 func play_events(i: int) -> void:
 	if (i >= 153 and i < 216 and i % 6 == 0) or (i >= 614 and i < 662 and i % 5 == 0):
 		effect.on_message_update(SESSION, CHUNK, OpenAiClient.STREAM_KIND_REASONING)
-	if (i >= 220 and i < 313) or (i >= 491 and i < 558 and i % 4 == 0):
+	if (i >= 220 and i < 313) or (i >= 538 and i < 605 and i % 4 == 0):
 		effect.on_message_update(SESSION, CHUNK, OpenAiClient.STREAM_KIND_CONTENT)
 		if i > 263 and i < 313 and i % 6 == 0:
 			effect.on_message_update(SESSION, CHUNK, OpenAiClient.STREAM_KIND_CONTENT)
 	match i:
-		324:
+		FIRST:
 			effect.on_tool_execution_start(SESSION, "find", "read_file", {} as Dictionary[String, Variant])
-		424:
+		FIRST + PEAK + 22:
 			effect.on_tool_execution_end(SESSION, "find", "read_file", AgentToolResult.ok("ok"))
 		672:
 			effect.set_value(1753)
@@ -165,10 +171,10 @@ func play_events(i: int) -> void:
 			effect.set_value(18_524_679)
 		892:
 			effect.set_value(99_999_999)
-		938:
+		SECOND:
 			effect.on_tool_execution_start(SESSION, "sum", "verify", {} as Dictionary[String, Variant])
-		1040:
+		SECOND + PEAK + 22:
 			effect.on_tool_execution_end(SESSION, "sum", "verify", AgentToolResult.ok("ok"))
-		1310:
+		1430:
 			effect.on_agent_end(SESSION, "")
 	pass

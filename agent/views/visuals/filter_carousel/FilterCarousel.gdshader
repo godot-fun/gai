@@ -1,7 +1,7 @@
 shader_type canvas_item;
 
-// Both layers use the same source. Structural scales are in logical pixels,
-// film grain in physical pixels. The shared signal clock stops at rest.
+// Both layers share one source and one continuous material clock.
+// Structure uses logical pixels, film grain uses physical pixels.
 #include "res://agent/views/visuals/VisualBlend.gdshaderinc"
 
 uniform float reveal = 1.0;
@@ -19,7 +19,7 @@ float luminance(vec3 color) {
 	return dot(color, vec3(0.299, 0.587, 0.114));
 }
 
-// Integer screen-space hash. Grain and signal loss use the same event clock.
+// Integer screen-space hash for stable surface detail.
 float random_noise(vec2 position) {
 	vec3 h = fract(floor(position).xyx * vec3(0.1031, 0.1030, 0.0973));
 	h += dot(h, h.yzx + 33.33);
@@ -104,6 +104,13 @@ float engraved_line(float coordinate, float pitch, float width) {
 	return mix(line, min(1.0, 2.0 * width * span / pitch), smoothstep(0.32, 0.67, span / (pitch * pattern_scale)));
 }
 
+// Four symmetric pairs cover eight different rows and columns. Keep
+// the footprint stable so fine threads and moving ledges do not sparkle.
+vec2 surface_sample(int pair_id) {
+	const vec2 offsets[4] = vec2[4](vec2(1.0, 3.0), vec2(5.0, -1.0), vec2(7.0, 5.0), vec2(3.0, -7.0));
+	return offsets[pair_id] / 16.0;
+}
+
 #include "res://agent/views/visuals/filter_carousel/Catalog.gdshaderinc"
 #include "res://agent/views/visuals/filter_carousel/Prints.gdshaderinc"
 #include "res://agent/views/visuals/filter_carousel/Surfaces.gdshaderinc"
@@ -178,14 +185,13 @@ void fragment() {
 		filtered = diffraction(uv, screen_size);
 	}
 
-	// Shared finishing stage. Presets can add subtle animated grain and vignette without duplicating
-	// those operations in every branch; strength also guarantees a common path back to the source.
+	// Keep the grain bound to the substrate. Its visibility follows the
+	// changing exposure so the weave, ink edges and highlights stay clean.
 	if (grain_strength > 0.0) {
-		float frame = signal_time * 8.0;
-		vec2 seed = pixel + floor(frame) * vec2(37.0, 71.0);
-		float grain = mix(random_noise(seed), random_noise(seed + vec2(37.0, 71.0)), smoothstep(0.0, 1.0, fract(frame)));
-		filtered += (grain - 0.5) * grain_strength;
+		float midtone = 1.0 - abs(2.0 * clamp(luminance(filtered), 0.0, 1.0) - 1.0);
+		filtered += (random_noise(pixel) - 0.5) * grain_strength * (0.66 + 0.34 * midtone);
 	}
+
 	vec2 centered = uv * 2.0 - 1.0;
 	float vignette = 1.0 - dot(centered, centered) * vignette_strength;
 	filtered *= clamp(mix(vignette, 1.0, light_stock() ? 0.54 : 0.0), 0.25, 1.0);

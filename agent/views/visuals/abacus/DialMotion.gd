@@ -8,10 +8,33 @@ const BASE := 3.38
 const RADIUS := 1.0 / ANGLE + BASE
 const UNROLL := 1.48
 const INTRO := 2.88
-const WIND_UP := 1.38
-const LOCK := 4.35
-const RELEASE := 5.77
-const REST := 3.5
+## Wall time runs from the accepted event. Only the sculpture and light
+## use the remapped time. Leave room for a second tool after the same
+## quiet interval as before, even with a longer flight.
+const WIND_UP := 2.42
+const CREST := 2.75
+const LOCK := 6.67
+const RELEASE := 7.91
+const CYCLE := 9.27
+const REST := CYCLE - RELEASE
+const READY := -1.38
+const UNLATCH := 2.97
+const FLAT := 4.39
+
+## (elapsed seconds, seconds relative to the latch, playback rate).
+## A cubic Hermite segment preserves both the pose and its velocity at
+## every cut. The jaws rush in, time nearly stops on the first pressure
+## front, then the two banks slow again as each dragon overtakes us.
+const TIMING: Array[Vector3] = [
+	Vector3(0.0, READY, 1.0), Vector3(0.53, -0.849, 0.74),
+	Vector3(0.732, -0.77, 0.237), Vector3(1.12, -0.56, 0.553),
+	Vector3(1.485, -0.394, 0.65),
+	Vector3(1.815, -0.116, 0.48), Vector3(2.265, -0.018, 0.118), Vector3(WIND_UP, 0.0, 0.11),
+	Vector3(CREST, 0.036, 0.086), Vector3(3.375, 0.148, 0.38),
+	Vector3(4.085, 0.73, 0.94), Vector3(4.905, 1.19, 0.50),
+	Vector3(5.685, 2.18, 1.24), Vector3(6.195, 2.52, 0.54),
+	Vector3(LOCK, UNLATCH, 1.37), Vector3(RELEASE, FLAT, 1.0)
+]
 
 var age := 0.0
 var opening := true
@@ -24,13 +47,20 @@ var chase := 1.0
 var azimuth := 0.0
 ## Signed time from first metal-to-metal contact. A wheel already present
 ## at the opening must never play the impact.
-var contact := -WIND_UP
+var contact := READY
 ## On cancellation the mechanism coasts, but the lighting cannot run
 ## past a contact the user never saw.
-var light_time := -WIND_UP
+var light_time := READY
+## Hold the director's cue on interruption. Let the mechanism coast, but
+## never ask the camera or either skull to start the next close pass.
+var cue := READY
+var shot_weight := 1.0
+var retreat := 0.0
 var force := 0.0
 var muted := false
 var charge := 0.0
+var compression := 0.0
+var surge := 0.0
 var flash := 0.0
 var recoil := 0.0
 var draw := 0.0
@@ -47,6 +77,7 @@ func start() -> void:
 	departure = 1.0
 	polarity = 1.0
 	muted = false
+	retreat = 0.0
 	force = 0.0
 	arrange()
 	pass
@@ -60,40 +91,78 @@ func summon() -> void:
 	polarity = 1.0 if opening else -polarity
 	opening = false
 	muted = false
+	retreat = 0.0
 	force = 1.0
 	arrange()
 	pass
 
 
-func advance(delta: float, elapsed: float = -1.0) -> void:
+## Sample absolute time, including when a slow frame spans a timing key.
+## Subtract the two samples to keep the rest of the scenery in phase.
+func advance(delta: float, elapsed: float = -1.0) -> float:
+	var before := contact
 	age += delta
 	if muted:
-		force = maxf(0.0, force - (delta if elapsed < 0.0 else elapsed) * 4.6)
+		var duration := delta if elapsed < 0.0 else elapsed
+		retreat += duration
+		force = maxf(0.0, force - duration * 4.6)
 	arrange()
-	pass
+	return delta if opening else maxf(0.0, contact - before)
+
+
+static func shot_time(seconds: float) -> float:
+	if seconds <= 0.0:
+		return READY
+	# Vector3 timing keys have single-precision components. Pin the
+	# metal contact exactly when a seek lands on the authored beat.
+	if absf(seconds - WIND_UP) < 0.0000001:
+		return 0.0
+	if seconds >= RELEASE:
+		return FLAT + (seconds - RELEASE)
+	for i in range(1, TIMING.size()):
+		var b := TIMING[i]
+		if seconds > b.x:
+			continue
+		var a := TIMING[i - 1]
+		var dt := b.x - a.x
+		var u := (seconds - a.x) / dt
+		var blend := u * u * (3.0 - 2.0 * u)
+		return lerpf(a.y, b.y, blend) + dt * u * (1.0 - u) * (a.z * (1.0 - u) - b.z * u)
+	return FLAT
 
 
 func arrange() -> void:
 	if opening:
-		contact = -WIND_UP
+		contact = READY
 		fold = 1.0 - ease_arc((age - UNROLL) / (INTRO - UNROLL))
 		rotation = -1.11 * (1.0 - ease_arc(age / 2.36)) + 0.16 * fold
 		chase = 1.0 - smoothstep(1.33, 2.75, age)
 		azimuth = -1.89 * (1.0 - smoothstep(0.0, 1.69, age))
 	else:
-		contact = age - WIND_UP
-		# The long fan hesitates with a gap of 65 degrees. Close the last
-		# two leaves in a quarter second, then let the bearings take the load.
-		var fan := 0.82 * ease_arc((age - 0.065) / 1.12)
-		var latch := 0.18 * ease_arc(1.0 + contact / 0.247)
-		fold = (fan + latch) * (1.0 - ease_arc((age - LOCK) / (RELEASE - LOCK)))
-		rotation = polarity * 0.83 * (2.0 * ease_arc((age - 0.81) / 4.27) - 1.0) * smoothstep(0.49, 1.0, fold)
-		chase = smoothstep(0.12, 0.88, age) * (1.0 - smoothstep(4.68, RELEASE, age))
+		contact = shot_time(age)
+		var travel := contact - READY
+		# The long fan hesitates with a gap of 65 degrees. The closing
+		# stroke is the part of the cycle nearest the slow-motion hold.
+		var fan := 0.82 * ease_arc((travel - 0.065) / 1.12)
+		var latch := 0.074 * ease_arc(1.0 + contact / 0.247)
+		latch += 0.106 * ease_arc(1.0 + contact / 0.066)
+		fold = (fan + latch) * (1.0 - ease_arc((contact - UNLATCH) / (FLAT - UNLATCH)))
+		rotation = polarity * 0.83 * (2.0 * ease_arc((travel - 0.81) / 4.27) - 1.0) * smoothstep(0.49, 1.0, fold)
+		chase = smoothstep(0.12, 0.88, travel) * (1.0 - smoothstep(3.30, FLAT, contact))
 		azimuth = TAU * revolution((contact - 0.21) / 3.49)
+	shot_weight = 1.0 - ease_arc(retreat / 0.46)
+	if not muted:
+		cue = contact
 	if not muted or light_time >= 0.0:
 		light_time = contact
 	charge = smoothstep(-1.19, -0.096, light_time) * (1.0 - smoothstep(-0.014, 0.11, light_time)) * force
-	flash = smoothstep(-0.038, 0.018, light_time) * exp(-maxf(0.0, light_time - 0.032) * 7.5) * force
+	# Last inhalation, metal contact, pressure striking the camera.
+	# Do not run a pressure pulse past a cancelled latch.
+	compression = ease_arc((light_time + 0.074) / 0.058) * (1.0 - ease_arc((light_time + 0.013) / 0.021)) * force
+	surge = ease_arc(light_time / 0.025) * (1.0 - ease_arc((light_time - 0.031) / 0.068)) * force
+	flash = smoothstep(-0.012, 0.004, light_time) * exp(-maxf(0.0, light_time - 0.032) * 7.5) * force
+	if muted and light_time < 0.0:
+		flash = 0.0
 	recoil = smoothstep(0.012, 0.188, light_time) * (1.0 - smoothstep(0.188, 0.66, light_time)) * force
 	# A small wind backwards gives the springs room to overshoot. The
 	# impulse is evaluated in seconds even when a frame skips the latch.
@@ -106,7 +175,7 @@ func arrange() -> void:
 
 
 func light() -> Vector4:
-	return Vector4(charge, flash, clampf(light_time, -WIND_UP, 2.0), force)
+	return Vector4(charge, flash, clampf(light_time, READY, 2.0), force)
 
 
 ## The two swoops are separated by a glide on the far side of the dial.

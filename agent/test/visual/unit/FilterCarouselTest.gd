@@ -61,6 +61,7 @@ func screen_filter_follows_parent_fade_test() -> void:
 	effect.apply_preset(effect.find_first_mode(94))
 	effect.set_filter_strength(1.0)
 	effect.set_visual_visible(true, false)
+	effect.set_process(false) # Compare the same emulsion at two opacities.
 	await RenderingServer.frame_post_draw
 	var filtered := view.get_texture().get_image().get_pixel(32, 32)
 	var shift := filtered - paper.color
@@ -199,6 +200,62 @@ func distinct_screen_patterns_test() -> void:
 	pass
 
 
+## Measure local contrast on a flat, motionless screen. Subtracting
+## neighbouring samples removes uniform exposure changes. With all finishing
+## controls off, the movement must come from the material itself.
+func material_motion_survives_without_grain_test() -> void:
+	if OSUtils.is_headless():
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var view := SubViewport.new()
+	view.size = Vector2i(512, 320)
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	tree.root.add_child.call_deferred(view)
+	await view.ready
+	var background := ColorRect.new()
+	background.size = view.size
+	view.add_child(background)
+	var effect := FilterCarousel.new()
+	view.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	effect.set_process(false)
+	effect.set_shared("pattern_scale", 1.0)
+	for paper: Color in [Colors.DARK_BACKGROUND, Colors.LIGHT_BACKGROUND]:
+		background.color = paper
+		effect.set_shared("paper", paper)
+		for index in range(FilterCarousel.PRESETS.size()):
+			effect.apply_preset(index)
+			effect.set_shared("grain_strength", 0.0)
+			effect.set_shared("vignette_strength", 0.0)
+			var frames: Array[Image] = []
+			for time: float in [0.4, 0.4 + 1.0 / 60.0, 1.51, 3.27, 0.4]:
+				effect.set_shared("signal_time", time)
+				await RenderingServer.frame_post_draw
+				frames.append(view.get_texture().get_image())
+			assert(frames.front().get_data() == frames.back().get_data(), effect.current_preset_name)
+			var step := material_difference(frames[0], frames[1])
+			var change := material_difference(frames[0], frames[2])
+			var later := material_difference(frames[2], frames[3])
+			assert(minf(change, later) > 0.022, effect.current_preset_name)
+			assert(step < 0.26 * change, effect.current_preset_name)
+	view.free()
+	pass
+
+
+func material_difference(first: Image, second: Image) -> float:
+	var total := 0.0
+	var count := 0
+	for y in range(5, first.get_height() - 23, 9):
+		for x in range(3, first.get_width() - 37, 11):
+			var a := first.get_pixel(x, y).get_luminance() - first.get_pixel(x + 37, y + 23).get_luminance()
+			var b := second.get_pixel(x, y).get_luminance() - second.get_pixel(x + 37, y + 23).get_luminance()
+			total += absf(a - b)
+			count += 1
+	return total / count
+
+
 static func rapid_turns_complete_the_current_reveal_test() -> void:
 	var effect := FilterCarousel.new()
 	effect._ready()
@@ -251,6 +308,47 @@ static func transient_feedback_preserves_preset_test() -> void:
 		assert(is_equal_approx(float(material.get_shader_parameter("strength")), 0.42))
 		assert(is_equal_approx(float(material.get_shader_parameter("signal_time")), effect.signal_time))
 	effect.free()
+	pass
+
+
+## Material motion outlives the last stream event. Hiding an ancestor
+## suspends it, and a reveal after the pause must use one phase on both layers.
+func visible_surface_keeps_time_between_messages_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var layer := Control.new()
+	tree.root.add_child.call_deferred(layer)
+	await layer.ready
+	var effect := FilterCarousel.new()
+	layer.add_child(effect)
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	effect._process(FilterCarousel.HOLD_SECONDS)
+	assert(effect.hold == 0.0 and effect.activity == 0.0)
+	var start := effect.signal_time
+	for frame in range(60):
+		effect._process(1.0 / 60.0)
+	assert(effect.is_processing() and is_equal_approx(effect.signal_time - start, 1.0))
+	layer.hide()
+	assert(not effect.is_processing())
+	var suspended := effect.signal_time
+	effect.on_message_update(1, "Incoming while hidden", "content")
+	assert(not effect.is_processing())
+	await tree.process_frame
+	assert(effect.signal_time == suspended)
+	layer.show()
+	assert(effect.is_processing())
+	effect._process(3.0)
+	assert(effect.signal_time > suspended and effect.signal_time - suspended < 0.1)
+	effect.on_message_update(1, "New material", "content")
+	effect.show_next_preset()
+	var before := effect.signal_time
+	effect._process(1.0 / 60.0)
+	assert(effect.signal_time - before > 1.0 / 60.0)
+	for material: ShaderMaterial in [effect.filter_material, effect.incoming_material]:
+		assert(is_equal_approx(float(material.get_shader_parameter("signal_time")), effect.signal_time))
+	effect.set_visual_visible(false, false)
+	assert(not effect.is_processing())
+	layer.free()
 	pass
 
 
@@ -364,15 +462,18 @@ func inverted_panel_keeps_ink_and_receives_texture_test() -> void:
 		effect.set_shared("paper", paper)
 		for index in range(FilterCarousel.PRESETS.size()):
 			effect.apply_preset(index)
-			await RenderingServer.frame_post_draw
-			var frame := view.get_texture().get_image()
-			for y in range(25, 71):
-				var ink := frame.get_pixel(45, y)
-				var adjacent := frame.get_pixel(42, y).get_luminance()
-				var delta := ink - glyph.color
-				assert(Vector3(delta.r, delta.g, delta.b).length() < 0.012, effect.current_preset_name)
-				var contrast := ink.get_luminance() - adjacent if paper.r < 0.5 else adjacent - ink.get_luminance()
-				assert(contrast > 0.31, effect.current_preset_name)
+			# Sweep the light past the stroke, including a long-running session.
+			for time: float in [0.0, 1.18, 2.61, 3600.45]:
+				effect.set_shared("signal_time", time)
+				await RenderingServer.frame_post_draw
+				var frame := view.get_texture().get_image()
+				for y in range(25, 71):
+					var ink := frame.get_pixel(45, y)
+					var adjacent := frame.get_pixel(42, y).get_luminance()
+					var delta := ink - glyph.color
+					assert(Vector3(delta.r, delta.g, delta.b).length() < 0.012, effect.current_preset_name)
+					var contrast := ink.get_luminance() - adjacent if paper.r < 0.5 else adjacent - ink.get_luminance()
+					assert(contrast > 0.31, effect.current_preset_name)
 	view.free()
 	pass
 
@@ -412,6 +513,8 @@ func reveal_preserves_glyphs_and_parent_opacity_test() -> void:
 	effect.show_next_preset()
 	effect._process(FilterCarousel.TRANSITION_SECONDS * 0.5)
 	effect.set_process(false)
+	# Hold the material clock at the reference exposure through all three samples.
+	effect.set_shared("signal_time", 0.0)
 	effect.incoming_material.set_shader_parameter("grain_strength", 0.0)
 	await RenderingServer.frame_post_draw
 	var middle := view.get_texture().get_image()

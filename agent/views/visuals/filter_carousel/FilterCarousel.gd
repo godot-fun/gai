@@ -8,6 +8,7 @@ const TRANSITION_SECONDS := 0.64
 const HOLD_SECONDS := 0.72
 const FAULT_SECONDS := 0.58
 const PLAYBACK_STRENGTH := 0.86
+const MAX_MOTION_STEP := 1.0 / 12.0
 const UNUSED_PRESETS := &"filter_carousel_unused_presets"
 
 const Catalog := preload("Presets.gd")
@@ -39,6 +40,7 @@ func _ready() -> void:
 	filter_material = screen_rect.material
 	incoming_material = incoming.material
 	on_theme_changed()
+	visibility_changed.connect(on_visibility_changed)
 	set_process(false)
 	pass
 
@@ -76,6 +78,12 @@ func set_visual_visible(should_show: bool, animated: bool) -> void:
 	pass
 
 
+## Only visibility starts the clock. A stream event cannot wake a hidden tab.
+func on_visibility_changed() -> void:
+	set_process(is_visible_in_tree())
+	pass
+
+
 func set_shared(key: StringName, value: Variant) -> void:
 	filter_material.set_shader_parameter(key, value)
 	incoming_material.set_shader_parameter(key, value)
@@ -97,7 +105,6 @@ func on_agent_start(_session_id: int) -> void:
 		apply_preset(preset_order[0])
 		set_filter_strength(PLAYBACK_STRENGTH)
 		hold = HOLD_SECONDS
-	set_process(true)
 	pass
 
 
@@ -107,21 +114,18 @@ func on_turn_start(_session_id: int) -> void:
 		opening_turn = false
 		return
 	pending_turn = true
-	set_process(true)
 	pass
 
 
 func on_message_update(_session_id: int, chunk: String, _stream_kind: String) -> void:
 	if not chunk.is_empty():
 		energy = combine_energy(energy, stream_energy_for_length(chunk.length()) * 4.0)
-		set_process(true)
 	pass
 
 
 func on_tool_execution_end(_session_id: int, _tool_call_id: String, _tool_name: String, result: AgentToolResult) -> void:
 	if result.is_error:
 		set_fault(1.0)
-		set_process(true)
 	pass
 
 
@@ -137,7 +141,6 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 	# VisualLayer owns the final fade and checks its run id after this await.
 	if StringUtils.is_not_blank(error_message) and not is_user_stop(error_message):
 		set_fault(1.0)
-		set_process(true)
 		await get_tree().create_timer(FAULT_SECONDS * 0.65).timeout
 	pass
 
@@ -148,7 +151,8 @@ func set_fault(value: float) -> void:
 	pass
 
 
-## Smooth streamed updates into a small frame-wide exposure adjustment.
+## A quiet, visible surface keeps evolving. Streaming accelerates it gently.
+## Keep both layers in phase through a reveal and skip time spent suspended.
 func update_feedback(delta: float) -> void:
 	if energy > 0.0 or activity > 0.0:
 		energy = move_toward(energy, 0.0, delta * 0.42)
@@ -158,15 +162,8 @@ func update_feedback(delta: float) -> void:
 		set_shared("activity", activity)
 	if fault > 0.0:
 		set_fault(maxf(0.0, fault - delta / FAULT_SECONDS))
-	# Keep the two layers on one continuous clock. Noise and signal errors
-	# settle as the stream slows, leaving a stable frame for reading.
-	var drive := maxf(activity, fault)
-	if next_index >= 0:
-		drive = 1.0
-	elif hold > 0.0:
-		drive = maxf(drive, smoothstep(0.0, HOLD_SECONDS, hold))
-	if drive > 0.0:
-		signal_time += delta * drive
+	if is_visible_in_tree() or next_index >= 0 or activity > 0.0 or fault > 0.0:
+		signal_time += minf(delta, MAX_MOTION_STEP) * (1.0 + 0.24 * activity)
 		set_shared("signal_time", signal_time)
 	pass
 
@@ -185,7 +182,6 @@ func _process(delta: float) -> void:
 		if pending_turn and hold <= 0.0:
 			pending_turn = false
 			show_next_preset()
-	set_process(next_index >= 0 or pending_turn or hold > 0.0 or fault > 0.0 or activity > 0.0 or energy > 0.0)
 	pass
 
 
@@ -238,7 +234,6 @@ func show_next_preset() -> void:
 	configure_preset(incoming_material, PRESETS[next_index])
 	incoming_material.set_shader_parameter("reveal", 0.0)
 	incoming.show()
-	set_process(true)
 	pass
 
 
