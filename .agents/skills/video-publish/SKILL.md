@@ -4,7 +4,7 @@ description: >-
   Publish videos, articles and text posts through the GAI browser tool.
   Publish domestic content first.
   Save local publication history, reuse video links and prevent duplicate submissions.
-  Upload original 4K videos by default. Use a 2K copy only when a platform file-size limit requires it.
+  Transcode once for YouTube and TikTok to 4K60 HEVC MP4 at 25 Mbps VBR. Domestic uploads prefer the original.
   Use for video-publish, 视频投稿、上传视频、发布文章、多平台分发、发布文案,
   upload-only previews, drafts or posting to B站 (Bilibili), 抖音 (Douyin),
   小红书 (Xiaohongshu, XHS, REDnote), YouTube, Twitter/X, TikTok, 知乎 (Zhihu), Reddit or V2EX.
@@ -261,9 +261,17 @@ replace the whole caption. Fill required separate tag fields yourself without du
 
 ## Select the upload file separately for each destination
 
-Use the original master by default, including high-bitrate 4K. Do not run any video preparation,
-probe bitrate or search for smaller files on an ordinary upload. Skip this entire step for link
-sharing, articles, copy-only requests and local previews.
+Skip video preparation for link sharing, articles, copy-only requests and local previews.
+
+**YouTube and TikTok** — After login and history checks, before attaching a video to either
+platform, run the [overseas command](CLI.md#local-preparation) on the master with `--overseas`.
+Use only the successful `upload_path` (MP4, H.265, 4K 60 fps, 25 Mbps VBR). Share one encode
+across both platforms for the same edit, even with different thumbnails. Keep the master as
+the history source. If conversion fails, the file exceeds the platform cap or the uploader
+rejects it, report the affected destination and skip it. Never silently switch to the master
+or the domestic 2K fallback. Check framing, audio and processing status before submission.
+
+**Domestic video uploads** — Use the original master by default, including high-bitrate 4K.
 
 1. Check the current account's file-size limit in the uploader if shown. With no known cap or
    when the master fits, attach the original directly. Ignore any cached copy for this decision.

@@ -122,7 +122,19 @@ or moving it. If the original is offline, list can still read its history using 
 
 ## Local preparation
 
-Use the original video directly for ordinary uploads. No bitrate check or conversion is needed.
+For YouTube or TikTok, run once per master before attaching the video.
+
+```powershell
+.dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video "D:/video/final.mp4" --overseas
+```
+
+Both platforms use the returned `upload_path` under `video-publish/final.4k60-hevc-25m.mp4`.
+NVENC with libx265 fallback targets 25 Mbps VBR (40 Mbps peak), 60 fps and AAC 192 kbps.
+Fit the frame into 3840×2160 or 2160×3840 with padding as needed. Lower frame rates repeat
+frames. A matching cache is reused across runs. Optional `--cover` prepares a separate thumbnail
+without changing the video. Keep the original path for history. Size flags are domestic only.
+
+Use the original video directly for ordinary domestic uploads. No bitrate check or conversion is needed.
 For an oversized master, run from the repository root using the destination's actual file-size
 cap in bytes. The example uses 1,000,000,000 bytes. Use `--size-rejected` instead only after
 an explicit size rejection with no numeric cap. The two flags are mutually exclusive.
@@ -138,7 +150,7 @@ an explicit size rejection with no numeric cap. The two flags are mutually exclu
 
 | Condition | Result |
 |---|---|
-| Neither size flag, including the fixture example | `original` returns the original path without running FFmpeg or FFprobe |
+| No size flag or overseas profile, including the fixture example | `original` returns the original path without running FFmpeg or FFprobe |
 | Master size ≤ cap | `within_limit` returns the original even when a 2K copy exists |
 | 4K master exceeds the cap or was rejected for size | `encoded` or `cached` selects a smaller 2K copy for this platform |
 | Oversized non-4K input, failed conversion, output conflict or excessive output size | Nonzero exit. Do not upload either file |

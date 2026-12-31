@@ -1,7 +1,8 @@
-"""Keep the master by default. Render a 2K copy only for a file-size rejection or exceeded cap.
+"""Prepare shared overseas HEVC uploads or size-limited domestic copies.
 
 Run through default python from .dependency/manifest.json. Never use host python/py.
 Usage
+    .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video path/to/clip.mp4 --overseas
     .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video path/to/clip.mp4 --cover path/to/cover.png
     .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video path/to/clip.mp4 --max-bytes 1000000000
     .dependency/python/python.exe .agents/skills/video-publish/scripts/compress.py --video path/to/clip.mp4 --cover a.png --cover b.png --cover-max-bytes 2000000
@@ -72,13 +73,13 @@ def encode_options(info, limit, encoder):
             "-fps_mode", "passthrough", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
 
 
-def valid_output(ffprobe, path, source, target, limit):
+def valid_output(ffprobe, path, source, target, limit, *, overseas=False):
     if not path.is_file() or not 0 < path.stat().st_size <= limit:
         return False
     output = probe(ffprobe, path)
-    return (output["codec"] == "h264" and output["duration"] > 0
+    return (output["codec"] == ("hevc" if overseas else "h264") and output["duration"] > 0
             and abs(output["duration"] - source["duration"]) < 0.5
-            and abs(output["fps"] - source["fps"]) < 0.1
+            and (output["fps"] == 60 if overseas else abs(output["fps"] - source["fps"]) < 0.1)
             and (output["width"], output["height"]) == target and output["rotation"] == 0
             and len(output["audio"]) == len(source["audio"]))
 
@@ -124,7 +125,28 @@ def render_2k(ffmpeg, source, info, target, limit, payload, folder, report):
         return temp
 
 
-def prepare(source, cover=None, *, max_bytes=None, size_rejected=False):
+def render_overseas(ffmpeg, source, target, folder, report):
+    width, height = target
+    filters = (f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1,"
+               f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=60")
+    for encoder, options in (("hevc_nvenc", ["-preset", "p5", "-rc", "vbr"]), ("libx265", ["-preset", "fast"])):
+        temp = Path(folder) / f"{encoder}.mp4"
+        try:
+            subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-i", source, "-map", "0:V:0", "-map", "0:a?",
+                            "-vf", filters, "-pix_fmt", "yuv420p", "-c:v", encoder, *options, "-b:v", "25M",
+                            "-maxrate", "40M", "-bufsize", "50M", "-g", "120", "-tag:v", "hvc1",
+                            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", temp],
+                           check=True, capture_output=True)
+        except subprocess.CalledProcessError as exc:
+            if encoder == "libx265":
+                raise
+            report.setdefault("fallbacks", []).append(dict(encoder=encoder, error=error_text(exc)))
+            continue
+        report.update(encoder=encoder, scaler="scale")
+        return temp
+
+
+def prepare(source, cover=None, *, max_bytes=None, size_rejected=False, overseas=False):
     source = source.resolve(strict=True)
     stat = source.stat()
     size = stat.st_size
@@ -132,7 +154,7 @@ def prepare(source, cover=None, *, max_bytes=None, size_rejected=False):
         raise ValueError("--max-bytes must be positive")
     if max_bytes is not None and size_rejected:
         raise ValueError("Use either a known cap or an unquantified rejection")
-    if not size_rejected and (max_bytes is None or size <= max_bytes):
+    if not overseas and not size_rejected and (max_bytes is None or size <= max_bytes):
         return dict(upload_path=str(source), compressed=False, original_size_bytes=size,
                     reason="original" if max_bytes is None else "within_limit")
 
@@ -142,18 +164,26 @@ def prepare(source, cover=None, *, max_bytes=None, size_rejected=False):
     ffprobe = resolve_ffprobe(ffmpeg)
     info = probe(ffprobe, source)
     target = target_dimensions(info["width"], info["height"], info["rotation"])
-    if not target:
+    if overseas:
+        portrait = info["height"] > info["width"]
+        if info["rotation"] % 180 == 90:
+            portrait = not portrait
+        target = (2160, 3840) if portrait else (3840, 2160)
+    elif not target:
         return dict(report, reason="oversized_non_4k")
     if info["duration"] <= 0:
         return dict(report, reason="unknown_duration")
     limit = max_bytes if max_bytes is not None else size - 1
     report["resolution"] = f"{target[0]}x{target[1]}"
-    payload = cover.read_bytes() if cover else None
+    if overseas:
+        limit = sys.maxsize
+    payload = cover.read_bytes() if cover and not overseas else None
     digest = hashlib.sha256(payload).hexdigest() if payload is not None else None
     suffix = f".cover-{digest[:16]}.mp4" if digest else ".mp4"
-    output = source.parent / "video-publish" / (source.stem + ".2k" + suffix)
+    profile = "4k60-hevc-25m" if overseas else "2k"
+    output = source.parent / "video-publish" / (source.stem + "." + profile + suffix)
     cache = output.with_suffix(".mp4.json")
-    key = ["2k-v1", str(source), size, stat.st_mtime_ns, list(target), digest]
+    key = [profile + "-v1", str(source), size, stat.st_mtime_ns, list(target), digest]
     try:
         output.parent.mkdir(exist_ok=True)
         if output.is_symlink() or cache.is_symlink():
@@ -169,16 +199,19 @@ def prepare(source, cover=None, *, max_bytes=None, size_rejected=False):
                 current = output.stat()
                 if saved.get("output") != [current.st_size, current.st_mtime_ns]:
                     return dict(report, reason="output_modified")
-                if saved.get("key") == key and valid_output(ffprobe, output, info, target, limit):
+                if saved.get("key") == key and valid_output(ffprobe, output, info, target, limit, overseas=overseas):
                     return dict(report, compressed=True, reason="cached", upload_path=str(output), output_size_bytes=current.st_size,
                                 encoder=saved.get("encoder", "libx264"), scaler=saved.get("scaler", "scale"))
 
         with tempfile.TemporaryDirectory(dir=output.parent) as folder:
-            temp = render_2k(ffmpeg, source, info, target, limit, payload, folder, report)
+            if overseas:
+                temp = render_overseas(ffmpeg, source, target, folder, report)
+            else:
+                temp = render_2k(ffmpeg, source, info, target, limit, payload, folder, report)
             if temp.stat().st_size > limit:
                 return dict(report, reason="oversized_2k", output_size_bytes=temp.stat().st_size)
-            if not valid_output(ffprobe, temp, info, target, limit):
-                return dict(report, reason="invalid_2k")
+            if not valid_output(ffprobe, temp, info, target, limit, overseas=overseas):
+                return dict(report, reason="invalid_overseas" if overseas else "invalid_2k")
             if source.stat().st_mtime_ns != stat.st_mtime_ns:
                 raise ValueError("Source changed during encoding")
             temp.replace(output)
@@ -277,6 +310,7 @@ def main():
     parser.add_argument("--cover", type=Path, action="append", help="Repeat to choose one random video cover of the same orientation")
     parser.add_argument("--cover-max-bytes", type=int, default=COVER_LIMIT, help="Separate thumbnail byte limit")
     limits = parser.add_mutually_exclusive_group()
+    limits.add_argument("--overseas", action="store_true", help="Shared YouTube and TikTok 4K60 HEVC VBR upload")
     limits.add_argument("--max-bytes", type=int, help="Confirmed maximum file size for this destination in bytes")
     limits.add_argument("--size-rejected", action="store_true", help="Site rejected the original for size without stating a cap")
     args = parser.parse_args()
@@ -287,8 +321,8 @@ def main():
         selected = choose_cover(args.cover) if args.cover else None
         cover = prepare_cover(selected, args.cover_max_bytes) if selected else None
         report = prepare(source, selected,
-                         max_bytes=args.max_bytes, size_rejected=args.size_rejected)
-        report["first_frame_replaced"] = bool(cover and report["compressed"])
+                         max_bytes=args.max_bytes, size_rejected=args.size_rejected, overseas=args.overseas)
+        report["first_frame_replaced"] = bool(cover and report["compressed"] and not args.overseas)
         if cover:
             report["cover"] = cover
     except (Image.DecompressionBombError, ValueError, OSError, subprocess.CalledProcessError) as exc:

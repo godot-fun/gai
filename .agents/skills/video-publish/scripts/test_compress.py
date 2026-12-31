@@ -20,6 +20,28 @@ import compress
 
 
 class UploadTests(unittest.TestCase):
+    def test_overseas_shared_encode(self):
+        ffmpeg = compress.resolve_ffmpeg(Path(__file__).resolve())
+        ffprobe = compress.resolve_ffprobe(ffmpeg)
+        with tempfile.TemporaryDirectory() as folder:
+            for size, target in [("320x180", (3840, 2160)), ("180x320", (2160, 3840))]:
+                source = Path(folder) / f"{size}.mp4"
+                subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s={size}:r=30",
+                                "-f", "lavfi", "-i", "sine", "-t", "0.3", "-c:a", "aac", source], check=True)
+                args = [sys.executable, compress.__file__, "--video", source, "--overseas"]
+                first = json.loads(subprocess.check_output(args))
+                self.assertEqual(first["reason"], "encoded")
+                info = compress.probe(ffprobe, first["upload_path"])
+                self.assertEqual((info["width"], info["height"]), target)
+                self.assertEqual((info["codec"], info["fps"], info["audio"]), ("hevc", 60, ["aac"]))
+                cover = Path(folder) / "cover.png"
+                Image.new("RGB", (160, 90)).save(cover)
+                second = json.loads(subprocess.check_output([*args, "--cover", cover]))
+                self.assertEqual(second["reason"], "cached")
+                self.assertEqual(second["upload_path"], first["upload_path"])
+                self.assertFalse(second["first_frame_replaced"])
+                self.assertEqual(compress.prepare(source)["upload_path"], str(source.resolve()))
+
     def test_dimensions(self):
         for w, h in [(1920, 1080), (1440, 2560), (7680, 4320), (3840, 1600)]:
             self.assertIsNone(compress.target_dimensions(w, h))

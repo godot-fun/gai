@@ -1,6 +1,6 @@
 # YouTube · youtube
 
-Open https://studio.youtube.com/ and verify the channel. Choose Create → Upload videos and attach the video.
+Open https://studio.youtube.com/ and verify the channel. Choose Create → Upload videos and attach the [shared overseas transcode](../CLI.md#local-preparation) from `--overseas`.
 
 - Use a searchable English title and a description with the main benefit first. Include chapters only from verified timings.
 - Set a landscape 16:9 thumbnail when available. Do not attach a portrait still. In expanded details, enter relevant SEO phrases as tags without #. Check accepted tokens.
