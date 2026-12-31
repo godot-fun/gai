@@ -92,8 +92,8 @@ class Open extends BrowserAction {
 
   async execute({ page, timeout, signal }: ActionContext): Promise<void> {
     await page.goto(this.url.href, { waitUntil: "domcontentloaded", timeout, signal });
-    // A chatty page can keep requests open forever. Waiting for load is best effort.
-    await page.waitForLoadState("load", { timeout: Math.min(timeout, PAGE_SETTLE_TIMEOUT_MS), signal }).catch(() => undefined);
+    // A chatty page can keep requests open forever. Waiting for network idle is best effort.
+    await page.waitForLoadState("networkidle", { timeout: Math.min(timeout, PAGE_SETTLE_TIMEOUT_MS), signal }).catch(() => undefined);
   }
 }
 
