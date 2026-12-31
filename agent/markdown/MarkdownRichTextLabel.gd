@@ -1,16 +1,6 @@
 class_name MarkdownRichTextLabel
 extends RichTextLabel
 
-## Rendered Markdown body: a selectable [RichTextLabel] that also drops its highlight when a click lands
-## outside it, and remembers the Markdown it was rendered from.
-##
-## `deselect_on_focus_loss_enabled` only fires when focus moves to another *focusable* control, and a
-## click on a bubble background never moves focus at all (chat lists and their panels are not focusable),
-## so the highlight outlived the click that was meant to clear it. The label therefore watches presses
-## itself: [method _input] runs before GUI routing, so pressing outside clears the highlight before the
-## click reaches whatever is underneath. Watch starts on the press that selects and ends with the
-## highlight, so labels without one stay out of the input path.
-
 ## Markdown this body was rendered from. Two files can share a name, and a link click has to know which
 ## one holds this very text; the rendered text itself has already lost its markers.
 var raw_text: String = ""
@@ -30,21 +20,11 @@ var reading_offset := 0.0
 
 
 func _init() -> void:
-	# selection_enabled already forces FOCUS_ALL; focus loss stays as the cheap path for clicks that do
-	# land on another focusable control.
 	mouse_default_cursor_shape = Control.CURSOR_IBEAM
 	selection_enabled = true
 	deselect_on_focus_loss_enabled = true
-	gui_input.connect(on_body_gui_input)
-	focus_exited.connect(set_process_input.bind(false))
 	meta_hover_started.connect(on_copy_hover.bind(true))
 	meta_hover_ended.connect(on_copy_hover.bind(false))
-	pass
-
-
-## A script `_input` is auto-enabled on ready; only a highlight needs it here.
-func _ready() -> void:
-	set_process_input(false)
 	pass
 
 
@@ -221,23 +201,4 @@ func on_copy_input(event: InputEvent) -> void:
 		accept_event()
 		var selected := get_selected_text()
 		ClipboardHelper.copy_text(MarkdownParser.strip_layout_spacing(selected) if bbcode_enabled else selected)
-	pass
-
-
-static func is_left_press(mouse: InputEventMouseButton) -> bool:
-	return mouse != null and mouse.pressed and mouse.button_index == MOUSE_BUTTON_LEFT
-
-
-func on_body_gui_input(event: InputEvent) -> void:
-	if is_left_press(event as InputEventMouseButton):
-		set_process_input(true)
-	pass
-
-
-## Right click and wheel events leave the highlight available for copying.
-func _input(event: InputEvent) -> void:
-	var mouse := event as InputEventMouseButton
-	if is_left_press(mouse) and not get_global_rect().has_point(mouse.position):
-		set_process_input(false)
-		deselect()
 	pass
