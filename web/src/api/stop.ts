@@ -3,6 +3,7 @@ import { sendOk } from "../http";
 import { browserService } from "../services/browser/browser-service";
 import { browserSessionManager } from "../services/browser/browser-session-manager";
 import { mcpService } from "../services/mcp-service";
+import { videoService } from "../services/video/video-service";
 import { shutdown } from "../shutdown";
 import { raceTimeout } from "../utils";
 import { registerApi, type ApiRoute } from "./route";
@@ -28,7 +29,7 @@ export class StopApi implements ApiRoute {
 }
 
 async function closeChildren(): Promise<void> {
-  await raceTimeout(Promise.all([browserSessionManager.closeAll(), browserService.close(), mcpService.close()]), PRE_SHUTDOWN_TIMEOUT_MS);
+  await raceTimeout(Promise.all([videoService.close(), browserSessionManager.closeAll(), browserService.close(), mcpService.close()]), PRE_SHUTDOWN_TIMEOUT_MS);
 }
 
 registerApi(new StopApi());

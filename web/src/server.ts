@@ -8,6 +8,7 @@ import { browserService } from "./services/browser/browser-service";
 import { browserSessionManager } from "./services/browser/browser-session-manager";
 import { showBrowserWindow } from "./services/browser/window-controller";
 import { mcpService } from "./services/mcp-service";
+import { videoService } from "./services/video/video-service";
 import { registerShutdownHandler, shutdown } from "./shutdown";
 
 async function listen(server: Server): Promise<void> {
@@ -28,7 +29,7 @@ async function main(): Promise<void> {
   const server = createApiServer();
   await listen(server);
   registerShutdownHandler(async () => {
-    await Promise.all([closeServer(server), animationService.close(), browserSessionManager.closeAll(), browserService.close(), mcpService.close()]);
+    await Promise.all([closeServer(server), videoService.close(), animationService.close(), browserSessionManager.closeAll(), browserService.close(), mcpService.close()]);
   });
   // Signals are only caught after cleanup is registered: a signal during startup must keep the
   // default behavior, otherwise shutdown would run an empty handler list and the process would hang.

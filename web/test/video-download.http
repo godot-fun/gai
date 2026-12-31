@@ -1,0 +1,22 @@
+@baseUrl = http://127.0.0.1:33713
+@videoUrl = https://www.bilibili.com/bangumi/play/ep744289?spm_id_from=333.337.0.0
+@outputDir = D:/videos/temp
+
+### 下载 B 站视频
+POST {{baseUrl}}/video/download
+Content-Type: application/json
+
+{
+  "url": "{{videoUrl}}",
+  "outputDir": "{{outputDir}}"
+}
+
+> {% client.global.set("gaiVideoTaskId", response.body.taskId); %}
+
+### 查询下载状态
+POST {{baseUrl}}/video/download/status
+Content-Type: application/json
+
+{
+  "taskId": "{{gaiVideoTaskId}}"
+}

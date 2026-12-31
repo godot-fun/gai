@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test, type TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import axios from "axios";
+import { createApiServer } from "../src/api/index";
+import { browserService } from "../src/services/browser/browser-service";
+import type { VideoTask } from "../src/services/video/video-types";
+
+const url = "https://www.bilibili.com/video/BV1234567890";
+const cdn = "https://media.bilivideo.com/";
+
+async function api(t: TestContext) {
+  const server = createApiServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => { server.close(); });
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  return axios.create({ baseURL: "http://127.0.0.1:" + address.port + "/video/download", proxy: false, validateStatus: () => true });
+}
+
+test("invalid requests and unknown tasks fail before opening a page", async (t) => {
+  const client = await api(t);
+  for (const [body, code] of [
+    [{ url: "file:///test" }, "INVALID_URL"],
+    [{ url: "https://example.org/video" }, "UNSUPPORTED_VIDEO_SITE"],
+    [{ url, outputDir: "relative.mp4" }, "INVALID_OUTPUT_DIR"],
+    [{ url, outputDir: "relative-dir" }, "INVALID_OUTPUT_DIR"],
+  ]) {
+    const response = await client.post("", body);
+    assert.equal(response.status, 400);
+    assert.equal(response.data.error.code, code);
+  }
+  const status = await client.post("/status", { taskId: "missing" });
+  assert.equal(status.status, 404);
+  assert.equal(status.data.error.code, "VIDEO_TASK_NOT_FOUND");
+});
+
+async function fixture(t: TestContext) {
+  const dir = await mkdtemp(path.join(tmpdir(), "gai-video-"));
+  const outputDir = dir;
+  t.after(() => rm(dir, { force: true, recursive: true }));
+  const client = await api(t);
+  let media: object;
+  t.mock.method(browserService, "openPage", async () => Object.assign(new EventEmitter(), {
+    route: async () => {},
+    goto: async () => {},
+    waitForTimeout: async () => {},
+    waitForLoadState: async () => {},
+    url: () => url,
+    evaluate: async () => ({ title: "Test", scripts: ["window.__playinfo__=" + JSON.stringify({ data: media })], userAgent: "browser" }),
+  }));
+  const release = t.mock.method(browserService, "releasePage", async () => {});
+  async function download(source: object): Promise<VideoTask> {
+    media = source;
+    const start = await client.post("", { url, outputDir });
+    assert.equal(start.status, 202);
+    assert.equal(start.data.status, "pending");
+    for (let n = 0; n < 450; n++) {
+      const { data } = await client.post<VideoTask>("/status", { taskId: start.data.taskId });
+      if (data.status === "completed" || data.status === "failed") return data;
+      await delay(30);
+    }
+    throw new Error("Timed out waiting for video task");
+  }
+  return { dir, outputDir, download, release };
+}
+
+test("preview, unsafe CDN redirect and truncated body leave no output or temporary files", async (t) => {
+  const { dir, download, release } = await fixture(t);
+  const requests = t.mock.method(globalThis, "fetch", async (address: URL) => {
+    if (address.pathname === "/bad.mp4") return Response.redirect("http://127.0.0.1/private");
+    return new Response(new Uint8Array(2));
+  });
+  assert.equal((await download({ is_preview: true })).error?.code, "VIDEO_PREVIEW_ONLY");
+  assert.equal(requests.mock.callCount(), 0);
+  const bad = await download({ timelength: 3000, durl: [{ url: cdn + "bad.mp4" }] });
+  assert.equal(bad.error?.code, "VIDEO_DOWNLOAD_FAILED");
+  assert.equal(requests.mock.callCount(), 1);
+  const partial = await download({ timelength: 3000, durl: [{ url: cdn + "short.mp4", size: 100 }] });
+  assert.equal(partial.error?.code, "VIDEO_VALIDATION_FAILED");
+  assert.deepEqual(await readdir(dir), []);
+  assert.equal(release.mock.callCount(), 3);
+});
+
+test("HTTP tasks return the original file paths and never combine tracks", async (t) => {
+  const { dir, download } = await fixture(t);
+  t.mock.method(globalThis, "fetch", async (address: URL) => new Response(Buffer.from(address.pathname)));
+  const direct = await download({ timelength: 3000, durl: [{ url: cdn + "full.mp4" }] });
+  assert.equal(direct.status, "completed");
+  assert.equal(direct.videoPath, path.join(dir, "video.mp4"));
+  assert.ok(!("audioPath" in direct));
+  assert.equal(await readFile(direct.videoPath!, "utf8"), "/full.mp4");
+  const video = [{ baseUrl: cdn + "image.m4s" }];
+  const audio = [{ baseUrl: cdn + "sound.m4s" }];
+  const split = await download({ dash: { duration: 3, video, audio } });
+  assert.equal(split.status, "completed");
+  assert.equal(split.progress, 100);
+  assert.equal(await readFile(split.videoPath!, "utf8"), "/image.m4s");
+  assert.equal(await readFile(split.audioPath!, "utf8"), "/sound.m4s");
+  const single = await download({ dash: { duration: 3, video } });
+  assert.equal(single.videoPath, path.join(dir, "video (1).m4s"));
+  assert.ok(!("audioPath" in single));
+  assert.equal((await readdir(dir)).length, 4);
+});

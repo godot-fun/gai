@@ -10,6 +10,7 @@ import "./healthy";
 import "./mcp";
 import "./search";
 import "./stop";
+import "./video";
 import { getApiRoutes, type ApiRoute } from "./route";
 
 // Routing only needs the request path, so a fixed base keeps a hostile Host header out of URL parsing.

@@ -27,6 +27,48 @@ Typecheck:
 Imports must mark types explicitly with `import type` or an inline `type` modifier. The runtime is
 esbuild through `tsx`, and `verbatimModuleSyntax` makes TypeScript reject ambiguous imports.
 
+## Video downloads
+
+`POST /video/download` starts one background download. Send JSON with a required `url` and
+an optional absolute local `outputDir`. Bilibili episode links
+(`/bangumi/play/ep...`), BV links (`/video/BV...`, including `?p=2`) and `b23.tv` links
+to those pages are supported. Each request saves one episode or part.
+
+```json
+{
+  "url": "https://www.bilibili.com/bangumi/play/ep744289?spm_id_from=333.337.0.0",
+  "outputDir": "D:/videos/ep744289"
+}
+```
+
+HTTP 202 means the job was accepted. Poll `POST /video/download/status` with the returned
+task ID, for example `{"taskId":"ad32be7a-15f8-4ae2-99eb-1633cb5d604c"}`. Polling returns
+HTTP 200 for a known task, including a failed download. Stop polling at `completed` or `failed`.
+
+| Status | Meaning |
+| --- | --- |
+| `pending` | Waiting for one of two active slots. Up to 32 additional jobs can wait. |
+| `parsing` | Reading player data in a temporary page using the existing browser profile. |
+| `downloading` | Streaming to disk. `downloadedBytes` counts both tracks. `totalBytes` and percentage `progress` appear when sizes are known. |
+| `completed` | Use `videoPath` directly unless `audioPath` is also present. When both paths are present, the caller handles muxing. |
+| `failed` | Read `error.code` and `error.message`. No partial output is published. |
+
+Files are saved as `video.mp4` or `video.m4s` and optional `audio.m4s` in the requested directory.
+The default directory is a folder named after the video under Downloads. Existing files get
+numbered siblings. The server checks transfer sizes when known and preserves the original bytes.
+It does not inspect tracks or merge files. Duration comes from the site.
+
+After DOMContentLoaded the resolver listens for a full 10 seconds. It chooses the highest-resolution complete source for the requested episode or part and keeps its matching audio.
+Episode selection uses the current player response and ignores the season-level `allow_download` flag.
+The service rejects previews (`VIDEO_PREVIEW_ONLY`), regular uploads with downloads disabled
+(`VIDEO_DOWNLOAD_DISABLED`) and DRM media
+(`VIDEO_DRM_PROTECTED`). The current implementation supports single-file MP4 and MP4-based
+DASH. It does not record live streams or download playlists.
+
+Invalid requests return HTTP 400. An unknown or expired task returns HTTP 404.
+Task status stays in memory for one hour after completion or failure. Stopping the
+server cancels pending and active work and clears task history. Saved files remain on disk.
+
 ## Browser control
 
 On Windows, GAI runs headed Camoufox with one window per active task. The window pool replaces

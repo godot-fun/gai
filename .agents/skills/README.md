@@ -131,6 +131,7 @@ Source video (Veo / Gemini generated)
 | [video-to-wav](video-to-wav/SKILL.md) | Extract audio track → WAV |
 | [video-remove-audio](video-remove-audio/SKILL.md) | Remove all audio / mute video (stream copy) |
 | [video-cut](video-cut/SKILL.md) | Cut one video into two precisely timed MP4 parts |
+| [video-download](video-download/SKILL.md) | Download one Bilibili video through GAI Web and mux separate tracks into MP4 |
 | [video-generate](video-generate/SKILL.md) | Requires a user-specified video title, music and timed SRT → 4K lyric MV, clean master and multi-ratio covers |
 | [video-bgm](video-bgm/SKILL.md) | Add one or more background audio tracks to a video |
 | [video-to-60fps](video-to-60fps/SKILL.md) | Interpolate → 60fps at source resolution (Video2X RIFE; skip if already 60) |

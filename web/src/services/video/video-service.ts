@@ -1,0 +1,118 @@
+import { randomUUID } from "node:crypto";
+import { HttpError, HttpStatus } from "../../http";
+import { parseHttpUrl, raceTimeout } from "../../utils";
+import { browserService, type BrowserService } from "../browser/browser-service";
+import { BilibiliDownloader } from "./bilibili-downloader";
+import type { VideoDownloader } from "./video-downloader";
+import { saveVideo, validateOutputDir } from "./video-file";
+import { VideoError, type VideoInfo, type VideoTask } from "./video-types";
+
+const MAX_ACTIVE = 2;
+const MAX_QUEUED = 32;
+const RETENTION_MS = 60 * 60_000;
+
+interface Job {
+  task: VideoTask;
+  downloader: VideoDownloader;
+  url: URL;
+  outputDir?: string;
+}
+
+export class VideoService {
+  private readonly tasks = new Map<string, VideoTask>();
+  private readonly queue: Job[] = [];
+  private readonly active = new Set<Promise<void>>();
+  private readonly stop = new AbortController();
+
+  constructor(
+    private readonly downloaders: VideoDownloader[] = [new BilibiliDownloader()],
+    private readonly browser: Pick<BrowserService, "openPage" | "releasePage"> = browserService,
+  ) {}
+
+  submit(rawUrl: string, outputDir?: string): Pick<VideoTask, "taskId" | "status"> {
+    const url = parseHttpUrl(rawUrl);
+    if (!url || url.username || url.password || url.port) {
+      throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_URL", "Expected an HTTP(S) video URL without credentials or a custom port.");
+    }
+    const downloader = this.downloaders.find((candidate) => candidate.matches(url));
+    if (!downloader) throw new HttpError(HttpStatus.BAD_REQUEST, "UNSUPPORTED_VIDEO_SITE", "Unsupported video site or URL.");
+    validateOutputDir(outputDir);
+    if (this.stop.signal.aborted || this.queue.length >= MAX_QUEUED) {
+      throw new HttpError(HttpStatus.SERVICE_UNAVAILABLE, "VIDEO_QUEUE_UNAVAILABLE", "Video downloads are currently unavailable.");
+    }
+    const task: VideoTask = { taskId: randomUUID(), site: downloader.site, status: "pending" };
+    this.tasks.set(task.taskId, task);
+    this.queue.push({ task, downloader, url, outputDir });
+    this.startNext();
+    return { taskId: task.taskId, status: "pending" };
+  }
+
+  status(taskId: string): VideoTask {
+    const task = this.tasks.get(taskId);
+    if (!task) throw new HttpError(HttpStatus.NOT_FOUND, "VIDEO_TASK_NOT_FOUND", "Video task not found.");
+    return task;
+  }
+
+  async close(): Promise<void> {
+    this.stop.abort();
+    this.queue.length = 0;
+    await Promise.all(this.active);
+    this.tasks.clear();
+  }
+
+  private startNext(): void {
+    if (this.active.size >= MAX_ACTIVE || this.stop.signal.aborted) return;
+    const job = this.queue.shift();
+    if (!job) return;
+    const { taskId } = job.task;
+    const work = this.run(job).finally(() => {
+      this.active.delete(work);
+      setTimeout(() => this.tasks.delete(taskId), RETENTION_MS).unref();
+      this.startNext();
+    });
+    this.active.add(work);
+  }
+
+  private async resolve(job: Job): Promise<VideoInfo> {
+    const page = await this.browser.openPage();
+    const controller = new AbortController();
+    const signal = AbortSignal.any([this.stop.signal, controller.signal]);
+    try {
+      signal.throwIfAborted();
+      const info = await raceTimeout(job.downloader.resolve(page, job.url, signal), 45_000, signal);
+      if (!info) throw new VideoError("VIDEO_PARSE_TIMEOUT", "Video page took too long to load.");
+      return info;
+    } catch (error) {
+      if (error instanceof Error && error.name === "TimeoutError") {
+        throw new VideoError("VIDEO_PARSE_TIMEOUT", "Video page took too long to load.");
+      }
+      throw error;
+    } finally {
+      controller.abort();
+      await this.browser.releasePage(page);
+    }
+  }
+
+  private async run(job: Job): Promise<void> {
+    const { task, downloader, outputDir } = job;
+    const signal = this.stop.signal;
+    try {
+      task.status = "parsing";
+      const info = await this.resolve(job);
+      task.title = info.title;
+      task.status = "downloading";
+      const file = await saveVideo(info, downloader, outputDir, task, signal);
+      Object.assign(task, file, { status: "completed", progress: 100 });
+    } catch (error: unknown) {
+      // Raw network and subprocess errors can contain signed media URLs or private paths.
+      const failure = error instanceof VideoError || error instanceof HttpError ? error
+        : task.status === "parsing" ? new VideoError("VIDEO_PARSE_FAILED", "Could not read the video page.")
+        : new VideoError("VIDEO_DOWNLOAD_FAILED", "Could not save the video.");
+      if (error instanceof VideoError && error.title) task.title = error.title;
+      task.error = { code: failure.code, message: failure.message };
+      task.status = "failed";
+    }
+  }
+}
+
+export const videoService = new VideoService();

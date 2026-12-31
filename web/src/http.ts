@@ -5,6 +5,7 @@ const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
 
 export const HttpStatus = {
   OK: 200,
+  ACCEPTED: 202,
   BAD_REQUEST: 400,
   CONFLICT: 409,
   NOT_FOUND: 404,
