@@ -6,7 +6,9 @@ import { VideoError, type VideoInfo, type VideoTrack } from "./video-types";
 const pageHosts = new Set(["www.bilibili.com", "bilibili.com", "m.bilibili.com"]);
 const PLAYER_WINDOW_MS = 10_000;
 const PLAYER_START_TIMEOUT_MS = 15_000;
-const PLAYER_VIDEO = "#bilibili-player video, #bofqi video, .bpx-player-container video";
+const PLAYER = ":is(#bilibili-player, #bofqi, .bpx-player-container)";
+const PLAYER_VIDEO = PLAYER + " video";
+const PLAY_BUTTON = ':is(.bpx-player-ctrl-play, .bpx-player-state-play, .bilibili-player-video-btn-start, [aria-label="播放"], [title="播放"]):visible';
 const episodePath = /^\/bangumi\/play\/ep([1-9]\d*)\/?$/;
 const videoPath = /^\/video\/(BV[0-9a-zA-Z]{10})\/?$/;
 const missing = () => new VideoError("VIDEO_SOURCE_NOT_FOUND", "No matching complete MP4 or DASH source was found.");
@@ -175,9 +177,42 @@ function embedded<T>(scripts: string[], assignment: RegExp): T | undefined {
   }
 }
 
-/** Let the main player fetch real media before starting the quality selection window. */
+/** Give the site first chance to start playback. All attempts share the same deadline. */
 async function waitForPlayback(page: Page, signal: AbortSignal): Promise<void> {
   const deadline = Date.now() + PLAYER_START_TIMEOUT_MS;
+  const remaining = () => Math.max(1, deadline - Date.now());
+
+  async function playing(limit: number): Promise<boolean> {
+    try {
+      const handle = await page.waitForFunction((selector) => {
+        const video = document.querySelector<HTMLVideoElement>(selector);
+        return !!video && !video.paused && video.readyState >= 2 && video.currentTime > 0;
+      }, PLAYER_VIDEO, { polling: 250, timeout: Math.min(limit, remaining()), signal });
+      await handle.dispose();
+      return true;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof Error && error.name === "TimeoutError") return false;
+      throw error;
+    }
+  }
+
+  if (await playing(3_000)) return;
+
+  try {
+    const player = page.locator(PLAYER + ":visible").first();
+    await player.hover({ timeout: 2_000, signal });
+    const button = player.locator(PLAY_BUTTON).first();
+    await button.waitFor({ state: "visible", timeout: 2_000, signal });
+    // Autoplay may have started while the controls were appearing.
+    const paused = await page.evaluate((selector) => document.querySelector<HTMLVideoElement>(selector)?.paused, PLAYER_VIDEO);
+    if (paused !== false) await button.click({ timeout: 1_000, signal });
+    if (await playing(3_000)) return;
+  } catch (error) {
+    signal.throwIfAborted();
+    if (!(error instanceof Error && error.name === "TimeoutError")) throw error;
+  }
+
   try {
     await page.locator(PLAYER_VIDEO).first().evaluate((element) => {
       const video = element as HTMLVideoElement;
@@ -187,15 +222,11 @@ async function waitForPlayback(page: Page, signal: AbortSignal): Promise<void> {
         video.muted = true;
         return video.play().catch(() => { video.muted = false; });
       });
-    }, undefined, { timeout: PLAYER_START_TIMEOUT_MS, signal });
-    const playing = await page.waitForFunction((selector) => {
-      const video = document.querySelector<HTMLVideoElement>(selector);
-      return !!video && !video.paused && video.readyState >= 2 && video.currentTime > 0;
-    }, PLAYER_VIDEO, { polling: 250, timeout: Math.max(1, deadline - Date.now()), signal });
-    await playing.dispose();
+    }, undefined, { timeout: remaining(), signal });
+    await playing(remaining());
   } catch (error) {
     signal.throwIfAborted();
-    // Autoplay may be blocked even when the player already supplied usable URLs.
+    // The player may provide usable media URLs without rendering a video element.
     if (!(error instanceof Error && error.name === "TimeoutError")) throw error;
   }
 }

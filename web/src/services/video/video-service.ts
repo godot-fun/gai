@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { Page } from "playwright-core";
 import { HttpError, HttpStatus } from "../../http";
 import { parseHttpUrl, raceTimeout } from "../../utils";
 import { browserService, type BrowserService } from "../browser/browser-service";
@@ -75,8 +76,7 @@ export class VideoService {
     this.active.add(work);
   }
 
-  private async resolve(job: Job): Promise<VideoInfo> {
-    const page = await this.browser.openPage();
+  private async resolve(job: Job, page: Page): Promise<VideoInfo> {
     const controller = new AbortController();
     const signal = AbortSignal.any([this.stop.signal, controller.signal]);
     try {
@@ -91,16 +91,17 @@ export class VideoService {
       throw error;
     } finally {
       controller.abort();
-      await this.browser.releasePage(page);
     }
   }
 
   private async run(job: Job): Promise<void> {
     const { task, downloader, outputDir } = job;
     const signal = this.stop.signal;
+    let page: Page | undefined;
     try {
       task.status = "parsing";
-      const info = await this.resolve(job);
+      page = await this.browser.openPage();
+      const info = await this.resolve(job, page);
       task.title = info.title;
       task.status = "downloading";
       const file = await saveVideo(info, downloader, outputDir, task, signal);
@@ -113,6 +114,9 @@ export class VideoService {
       if (error instanceof VideoError && error.title) task.title = error.title;
       task.error = { code: failure.code, message: failure.message };
       task.status = "failed";
+    } finally {
+      // Keep playback running until all requested tracks have finished or been cancelled.
+      if (page) await this.browser.releasePage(page);
     }
   }
 }
