@@ -62,7 +62,7 @@ static func web_screenshot_thumbnail_test() -> void:
 		var tile := bubble.gallery.tiles[path]
 		var expected := Vector2(80, 64) if size.x == 80 else Vector2(0.25, 1) * UserChatMessage.IMAGE_MAX_EDGE
 		assert(tile.texture.get_size() == expected)
-		assert(tile.custom_minimum_size == expected)
+		assert(tile.size == expected)
 	teardown(host)
 	pass
 
@@ -77,7 +77,7 @@ static func wait_for_gallery(gallery: ImageGallery, count: int) -> void:
 		if loaded == count:
 			await settled()
 			return
-	assert(false, "Timed out loading screenshot thumbnails")
+	assert(false, "Timed out loading image previews")
 	pass
 
 
@@ -177,15 +177,16 @@ static func screenshot_group_refresh_and_resize_test() -> void:
 		for columns in [3, 2, 1, 3]:
 			host.size.x = columns * (ControlSize.image_md + gap) + ControlSize.image_xs
 			await settled()
-			assert(gallery.columns == columns)
-			assert(gallery.get_child_count() == ceili(4.0 / columns))
-			assert(gallery.get_child(0).get_child(0) == first)
-			assert(gallery.get_child(-1).get_child(-1) == gallery.tiles[paths[3]])
-			assert(first.custom_minimum_size == gallery.tiles[paths[3]].custom_minimum_size)
+			for index in 4:
+				var tile := gallery.tiles[paths[index]]
+				var cell := Vector2(index % columns, floorf(float(index) / columns))
+				assert(tile.size == first.size)
+				assert(tile.position == cell * (first.size + Vector2.ONE * gap))
+			assert(gallery.custom_minimum_size.y == gallery.tiles[paths[3]].get_rect().end.y)
 		host.size.x = 3840
 		await settled()
-		assert(gallery.columns == 3)
-		assert(first.custom_minimum_size == gallery.tiles[paths[3]].custom_minimum_size)
+		assert(gallery.tiles[paths[3]].position == Vector2(0, first.size.y + gap))
+		assert(first.size == gallery.tiles[paths[3]].size)
 		entry.append_action_result("Missing", paths[0] + ".gone")
 		bubble.refresh(entry)
 		assert(gallery.tiles.size() == 4)
@@ -215,11 +216,11 @@ static func single_image_keeps_full_preview_test() -> void:
 	clear_images()
 	var host := add_host()
 	var bubble := append_entry(host, create_image_entry(write_image("single.png", Vector2i(400, 300))))
-	await wait_for_images(bubble, 1)
+	await wait_for_gallery(bubble.gallery, 1)
 	var tiles := visible_tiles(bubble)
 	assert(tiles.size() == 1)
-	assert(tiles[0].custom_minimum_size == Vector2(400.0, 300.0))
-	assert(bubble.gallery.get_child_count() == 1)
+	assert(tiles[0].size == Vector2(400.0, 300.0))
+	assert(tiles[0].position == Vector2.ZERO)
 	assert(bubble.path_button.visible)
 	teardown(host)
 	pass
@@ -234,19 +235,18 @@ static func round_of_images_draws_one_row_test() -> void:
 		write_image("third.png", Vector2i(800, 600)),
 	]
 	var bubble := append_entry(host, create_round_entry(image_paths))
-	await wait_for_images(bubble, 3)
+	await wait_for_gallery(bubble.gallery, 3)
 
 	# One bubble for the whole round, one row for its three images.
 	assert(host.get_child_count() == 1)
 	var tiles := visible_tiles(bubble)
 	assert(tiles.size() == 3)
-	assert(bubble.gallery.get_child_count() == 1)
 	# Same height, widths by each image's own aspect: 4:3 images share the row evenly and it fills the bubble.
-	var row_height := tiles[0].custom_minimum_size.y
+	var row_height := tiles[0].size.y
 	for tile: TextureRect in tiles:
-		assert(tile.custom_minimum_size.y == row_height)
-		assert(absf(tile.custom_minimum_size.x - row_height * 800.0 / 600.0) < 1.5)
-	assert_row_fills(bubble)
+		assert(tile.size.y == row_height)
+		assert(absf(tile.size.x - row_height * 800.0 / 600.0) < 1.5)
+	assert_row_fills(tiles, bubble.gallery.size.x)
 	# Each tile tooltips its own path, so the header path would only repeat one of them.
 	assert(not bubble.path_button.visible)
 	teardown(host)
@@ -264,18 +264,18 @@ static func mixed_aspect_row_fills_without_padding_test() -> void:
 		write_image("portrait_2.png", Vector2i(600, 1100)),
 	]
 	var bubble := append_entry(host, create_round_entry(image_paths))
-	await wait_for_images(bubble, 3)
+	await wait_for_gallery(bubble.gallery, 3)
 
 	var tiles := visible_tiles(bubble)
 	assert(tiles.size() == 3)
-	var row_height := tiles[0].custom_minimum_size.y
+	var row_height := tiles[0].size.y
 	for tile: TextureRect in tiles:
-		assert(tile.custom_minimum_size.y == row_height)
+		assert(tile.size.y == row_height)
 	# Each tile keeps its image's aspect, so its rect is exactly what its image is drawn at.
-	assert(absf(tiles[0].custom_minimum_size.x - row_height * 600.0 / 1100.0) < 1.5)
-	assert(absf(tiles[1].custom_minimum_size.x - row_height * 1280.0 / 800.0) < 1.5)
-	assert(tiles[1].custom_minimum_size.x > tiles[0].custom_minimum_size.x)
-	assert_row_fills(bubble)
+	assert(absf(tiles[0].size.x - row_height * 600.0 / 1100.0) < 1.5)
+	assert(absf(tiles[1].size.x - row_height * 1280.0 / 800.0) < 1.5)
+	assert(tiles[1].size.x > tiles[0].size.x)
+	assert_row_fills(tiles, bubble.gallery.size.x)
 	teardown(host)
 	pass
 
@@ -286,18 +286,17 @@ static func refresh_adds_only_the_new_image_test() -> void:
 	var host := add_host()
 	var entry := create_image_entry(write_image("first.png", Vector2i(800, 600)))
 	var bubble := append_entry(host, entry)
-	await wait_for_images(bubble, 1)
-	assert(visible_tiles(bubble)[0].custom_minimum_size == Vector2(800.0, 600.0))
+	await wait_for_gallery(bubble.gallery, 1)
+	assert(visible_tiles(bubble)[0].size == Vector2(800.0, 600.0))
 
 	entry.append_image_path(write_image("second.png", Vector2i(800, 600)))
 	bubble.refresh(entry)
-	await wait_for_images(bubble, 2)
+	await wait_for_gallery(bubble.gallery, 2)
 	var tiles := visible_tiles(bubble)
 	assert(tiles.size() == 2)
-	assert(bubble.gallery.get_child_count() == 1)
 	# The single preview shrinks into its row once a second image joins it.
-	assert(tiles[0].custom_minimum_size == tiles[1].custom_minimum_size)
-	assert_row_fills(bubble)
+	assert(tiles[0].size == tiles[1].size)
+	assert_row_fills(tiles, bubble.gallery.size.x)
 	assert(not bubble.path_button.visible)
 	teardown(host)
 	pass
@@ -310,20 +309,52 @@ static func a_row_holds_six_images_test() -> void:
 	for index in 8:
 		image_paths.append(write_image("run_%d.png" % index, Vector2i(800, 600)))
 	var bubble := append_entry(host, create_round_entry(image_paths))
-	await wait_for_images(bubble, 8)
+	await wait_for_gallery(bubble.gallery, 8)
 	# Six images fill the first row, the seventh and eighth start a second one.
-	var rows := bubble.gallery.get_children()
-	assert(rows.size() == 2)
-	assert(rows[0].get_child_count() == 6)
-	assert(rows[1].get_child_count() == 2)
-	assert(visible_tiles(bubble).size() == 8)
-	# Each row fills the width on its own: fewer images share it, so the second row is the taller one.
-	var first_row_height := (rows[0].get_child(0) as TextureRect).custom_minimum_size.y
-	var second_row_height := (rows[1].get_child(0) as TextureRect).custom_minimum_size.y
-	assert(second_row_height > first_row_height)
-	for row: Node in rows:
-		assert_row_fills(bubble, row as HBoxContainer)
+	var tiles := visible_tiles(bubble)
+	assert(tiles.size() == 8)
+	assert(tiles[6].position.y == tiles[0].size.y + Margin.ma_2)
+	assert(tiles[6].size.y > tiles[0].size.y)
+	assert_row_fills(tiles.slice(0, 6), bubble.gallery.size.x)
+	assert_row_fills(tiles.slice(6), bubble.gallery.size.x)
 	teardown(host)
+	pass
+
+
+static func gallery_drops_three_oldest_images_test() -> void:
+	clear_images()
+	var paths: Array[String] = []
+	for index in 13:
+		paths.append(write_image("recent_%d.png" % index, Vector2i(160, 90)))
+	for kind: String in [ChatEntry.KIND_FILE_IMAGE_TOOL, ChatEntry.KIND_WEB_RESULT, ChatEntry.KIND_COMPUTER_RESULT]:
+		var host := add_host() as VBoxContainer
+		var entry := ChatEntry.new(kind, "preview")
+		for path: String in paths.slice(0, 12):
+			entry.append_image_path(path)
+		var bubble := ChatBubbleFactory.append(host, TEST_SESSION_ID, entry)
+		var gallery := (bubble as FileImageBubble).gallery if bubble is FileImageBubble else (bubble as ImageResultBubble).gallery
+		var original := gallery.tiles.values()
+		assert(original.size() == 12)
+		entry.append_image_path(paths[12])
+		bubble.refresh(entry)
+		for index in 3:
+			assert(not is_instance_valid(original[index]))
+		await wait_for_gallery(gallery, 10)
+		bubble.refresh(entry)
+		assert(gallery.tiles.keys() == paths.slice(3))
+		assert(gallery.tiles[paths[3]] == original[3])
+		assert(original[3].position == Vector2.ZERO)
+		assert(gallery.get_child_count() == 10)
+		assert(gallery.tiles[paths[12]].get_rect().end.y == gallery.custom_minimum_size.y)
+		if bubble is FileImageBubble:
+			# Once only one preview remains, its link must no longer point to the first evicted file.
+			for index in 9:
+				entry.append_image_path(paths[index] + ".gone")
+			bubble.refresh(entry)
+			assert(gallery.tiles.keys() == [paths[12]])
+			assert(bubble.path_button.visible and bubble.path_button.text == paths[12])
+		host.free()
+	clear_images()
 	pass
 
 
@@ -343,7 +374,7 @@ static func tool_image_message_does_not_hide_the_preview_test() -> void:
 	assert(not (session.messages[33] as UserChatMessage).first_image_data_url().is_empty())
 	var host := add_host()
 	var bubble := append_entry(host, create_image_entry(image_path), session.id)
-	await wait_for_images(bubble, 1)
+	await wait_for_gallery(bubble.gallery, 1)
 	assert(visible_tiles(bubble).size() == 1)
 	AgentSessionStore.delete_session(session.id)
 	teardown(host)
@@ -362,7 +393,7 @@ static func user_message_mentioning_the_image_hides_the_preview_test() -> void:
 	var bubble := append_entry(host, create_image_entry(image_path), session.id)
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
-	assert(bubble.gallery == null)
+	assert(not bubble.gallery.visible and bubble.gallery.tiles.is_empty())
 	assert(bubble.path_button.visible)
 	# An empty gallery must not add its VBox separation: the bubble is exactly one header tall.
 	var header_only := append_entry(host, create_image_entry(image_path + ".gone"))
@@ -389,7 +420,7 @@ static func screenshot_shown_earlier_hides_the_preview_test() -> void:
 
 	var host := add_host()
 	var bubble := append_entry(host, read_entry, session.id)
-	await wait_for_images(bubble, 1)
+	await wait_for_gallery(bubble.gallery, 1)
 	await settled()
 	var tiles := visible_tiles(bubble)
 	assert(tiles.size() == 1)
@@ -414,8 +445,8 @@ static func only_the_read_next_to_a_screenshot_hides_its_preview_test() -> void:
 	var host := add_host()
 	var first_bubble := append_entry(host, first, session.id)
 	var second_bubble := append_entry(host, second, session.id)
-	await wait_for_images(first_bubble, 1)
-	assert(second_bubble.gallery == null and second_bubble.path_button.visible)
+	await wait_for_gallery(first_bubble.gallery, 1)
+	assert(not second_bubble.gallery.visible and second_bubble.path_button.visible)
 	AgentSessionStore.delete_session(session.id)
 	teardown(host)
 	pass
@@ -429,7 +460,7 @@ static func missing_path_shows_the_header_only_test() -> void:
 	assert(bubble.path_button.text == missing_path)
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
-	assert(bubble.gallery == null)
+	assert(not bubble.gallery.visible and bubble.gallery.tiles.is_empty())
 	assert(bubble.path_button.visible)
 	teardown(host)
 	pass
@@ -447,9 +478,9 @@ static func tile_stays_when_its_file_is_gone_test() -> void:
 	]
 	var entry := create_round_entry(image_paths)
 	var bubble := append_entry(host, entry)
-	await wait_for_images(bubble, 3)
-	assert(bubble.gallery.get_child_count() == 1)
+	await wait_for_gallery(bubble.gallery, 3)
 	assert(visible_tiles(bubble).size() == 3)
+	assert_row_fills(visible_tiles(bubble), bubble.gallery.size.x)
 
 	for image_path: String in image_paths:
 		DirAccess.remove_absolute(image_path)
@@ -457,9 +488,8 @@ static func tile_stays_when_its_file_is_gone_test() -> void:
 	await settled()
 
 	# The tiles keep their row; losing the files must not turn the bubble back into single previews.
-	assert(bubble.gallery.get_child_count() == 1)
 	assert(visible_tiles(bubble).size() == 3)
-	assert_row_fills(bubble)
+	assert_row_fills(visible_tiles(bubble), bubble.gallery.size.x)
 	teardown(host)
 	pass
 
@@ -472,7 +502,7 @@ static func repeated_path_is_kept_once_test() -> void:
 	var entry := create_round_entry([image_path, image_path])
 	assert(entry.get_image_paths().size() == 1)
 	var bubble := append_entry(host, entry)
-	await wait_for_images(bubble, 1)
+	await wait_for_gallery(bubble.gallery, 1)
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	assert(visible_tiles(bubble).size() == 1)
@@ -513,36 +543,17 @@ static func append_entry(host: Control, entry: ChatEntry, session_id: int = TEST
 
 
 static func visible_tiles(bubble: FileImageBubble) -> Array[TextureRect]:
-	var tiles: Array[TextureRect] = []
-	if bubble.gallery == null:
-		return tiles
-	for row: Node in bubble.gallery.get_children():
-		for child in row.get_children():
-			var tile := child as TextureRect
-			if tile != null and tile.texture != null:
-				tiles.append(tile)
-	return tiles
-
-
-## Image decoding happens on a worker thread, so the tiles appear a few frames after the bubble.
-static func wait_for_images(bubble: FileImageBubble, expected: int) -> void:
-	var tree := Engine.get_main_loop() as SceneTree
-	for _step in 300:
-		if visible_tiles(bubble).size() >= expected:
-			return
-		await tree.process_frame
-	assert(false)
-	pass
+	return bubble.gallery.tiles.values().filter(func(tile: TextureRect) -> bool: return tile.visible)
 
 
 ## A row takes the whole width the bubble got, gaps included, rounded down to whole pixels.
-static func assert_row_fills(bubble: FileImageBubble, row: HBoxContainer = null) -> void:
-	var target := row if row != null else bubble.gallery.get_child(0) as HBoxContainer
-	var row_width := float(Margin.ma_2) * float(target.get_child_count() - 1)
-	for child in target.get_children():
-		row_width += (child as TextureRect).custom_minimum_size.x
-	assert(row_width <= bubble.gallery.size.x)
-	assert(row_width + float(target.get_child_count()) > bubble.gallery.size.x)
+static func assert_row_fills(row: Array[TextureRect], width: float) -> void:
+	var x := 0.0
+	for tile in row:
+		assert(tile.position == Vector2(x, row[0].position.y))
+		x += tile.size.x + Margin.ma_2
+	var end := row[-1].get_rect().end.x
+	assert(end <= width and end + row.size() > width)
 	pass
 
 

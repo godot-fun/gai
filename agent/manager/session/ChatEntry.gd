@@ -89,6 +89,8 @@ func append_image_path(image_path: String) -> bool:
 	var paths := get_image_paths()
 	if paths.has(image_path):
 		return false
+	if paths.size() >= 12:
+		paths = paths.slice(3)
 	paths.append(image_path)
 	details[DETAIL_IMAGE_PATHS] = FileUtils.NEWLINE_LF.join(paths)
 	return true

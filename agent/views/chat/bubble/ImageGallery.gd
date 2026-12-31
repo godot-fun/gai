@@ -8,7 +8,6 @@ const SCREENSHOT_COLUMNS := 3
 
 var screenshots: bool
 var tiles: Dictionary[String, TextureRect] = {}
-var columns := 0
 
 
 func _init(use_thumbnails: bool = false) -> void:
@@ -20,17 +19,25 @@ func _init(use_thumbnails: bool = false) -> void:
 	pass
 
 
-## Reserve the position before decoding. A slower load cannot change the order of the tiles.
-func append_image(path: String) -> void:
-	if tiles.has(path) or not FileAccess.file_exists(path):
+## Keep loaded and pending tiles for paths that survived the update.
+func set_images(paths: PackedStringArray) -> void:
+	if tiles.keys() == Array(paths):
 		return
-	var tile := create_tile(path)
-	tiles[path] = tile
-	visible = true
-	if columns == 0:
-		columns = column_count()
-	add_to_row(tile)
-	load_texture(tile, path)
+	var previous := tiles
+	tiles = {}
+	for path in paths:
+		if previous.has(path):
+			tiles[path] = previous[path]
+			previous.erase(path)
+		elif not tiles.has(path) and FileAccess.file_exists(path):
+			var tile := create_tile(path)
+			tiles[path] = tile
+			add_child(tile)
+			load_texture(tile, path)
+	for tile: TextureRect in previous.values():
+		tile.free()
+	visible = not tiles.is_empty()
+	layout_rows()
 	pass
 
 
@@ -39,15 +46,6 @@ func column_count() -> int:
 		return FILE_COLUMNS
 	var gap := float(Margin.ma_2)
 	return clampi(floori((size.x + gap) / (ControlSize.image_md + gap)), 1, SCREENSHOT_COLUMNS)
-
-
-func add_to_row(tile: TextureRect) -> void:
-	if get_child_count() == 0 or get_child(-1).get_child_count() == columns:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", Margin.ma_2)
-		add_child(row)
-	get_child(-1).add_child(tile)
-	pass
 
 
 func load_texture(tile: TextureRect, path: String) -> void:
@@ -76,50 +74,40 @@ static func load_thumbnail(path: String) -> Image:
 func layout_rows() -> void:
 	if size.x <= 0.0:
 		return
-	if columns != column_count():
-		columns = column_count()
-		for tile: TextureRect in tiles.values():
-			tile.get_parent().remove_child(tile)
-		for row in get_children():
-			row.free()
-		for tile: TextureRect in tiles.values():
-			add_to_row(tile)
-	var offset := 0.0
-	for row: HBoxContainer in get_children():
-		var height := resize_row(row)
-		if height <= 0.0:
+	var columns := column_count()
+	var images := tiles.values()
+	var y := 0.0
+	for start in range(0, images.size(), columns):
+		var row := images.slice(start, start + columns)
+		var loaded := row.filter(func(tile: TextureRect) -> bool: return tile.texture != null)
+		if loaded.is_empty():
 			continue
-		if offset > 0.0:
-			offset += Margin.ma_2
-		row.position = Vector2(0, offset)
-		row.size = Vector2(size.x, height)
-		offset += height
-	custom_minimum_size.y = offset
+		if y > 0.0:
+			y += Margin.ma_2
+		var slots := mini(columns, images.size()) if screenshots else loaded.size()
+		y += layout_row(loaded, slots, y)
+	custom_minimum_size.y = y
 	pass
 
 
-func resize_row(row: HBoxContainer) -> float:
-	var loaded: Array[TextureRect] = []
+## Screenshots reserve empty slots on the last row. File previews share the full width.
+func layout_row(row: Array[TextureRect], slots: int, y: float) -> float:
 	var aspect_sum := 0.0
-	for tile: TextureRect in row.get_children():
-		if tile.texture != null:
-			loaded.append(tile)
-			aspect_sum += tile_aspect(tile)
-	if loaded.is_empty():
-		return 0.0
-
-	# Reserve the same share for each screenshot even on a partially filled last row.
-	var slots := mini(columns, tiles.size()) if screenshots else loaded.size()
-	var width := (size.x - Margin.ma_2 * (slots - 1)) * loaded.size() / slots
+	for tile in row:
+		aspect_sum += tile_aspect(tile)
+	var width := (size.x - Margin.ma_2 * (slots - 1)) * row.size() / slots
 	var height := minf(floorf(width / aspect_sum), UserChatMessage.IMAGE_MAX_EDGE if screenshots else ControlSize.image_xxl)
-	if loaded.size() == 1 and slots == 1:
-		var pixels := loaded[0].texture.get_size()
+	if slots == 1:
+		var pixels := row[0].texture.get_size()
 		height = minf(height, pixels.y)
 		if not screenshots:
-			height = minf(height, ControlSize.image_xxl / tile_aspect(loaded[0]))
+			height = minf(height, ControlSize.image_xxl / aspect_sum)
 	height = maxf(1.0, height)
-	for tile: TextureRect in loaded:
-		tile.custom_minimum_size = Vector2(floorf(height * tile_aspect(tile)), height)
+	var x := 0.0
+	for tile in row:
+		tile.position = Vector2(x, y)
+		tile.size = Vector2(floorf(height * tile_aspect(tile)), height)
+		x += tile.size.x + Margin.ma_2
 	return height
 
 
@@ -132,8 +120,6 @@ static func tile_aspect(tile: TextureRect) -> float:
 static func create_tile(image_path: String) -> TextureRect:
 	var tile := TextureRect.new()
 	tile.visible = false
-	tile.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	tile.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	tile.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tile.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tile.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR

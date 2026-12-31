@@ -60,16 +60,21 @@ static func create_file_detail_label(text: String, color: Color) -> Label:
 	return label
 
 
-static func create_file_path_button(file_path: String) -> LinkButton:
+static func create_file_path_button(file_path: String = "") -> LinkButton:
 	var button := LinkButton.new()
-	button.text = file_path
-	button.tooltip_text = file_path
 	button.underline = LinkButton.UNDERLINE_MODE_NEVER
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	ButtonStyle.apply_font_colors(button, Colors.secondary_text, Colors.primary_text, Colors.primary_text)
 	button.add_theme_font_override("font", Fonts.regular())
 	button.add_theme_font_size_override("font_size", Typography.label_medium)
-	ButtonStyle.fit_to_text_width(button)
-	button.pressed.connect(open_file.bind(file_path))
+	set_file_path(button, file_path)
+	button.pressed.connect(func() -> void: open_file(button.text))
 	return button
+
+
+static func set_file_path(button: LinkButton, path: String) -> void:
+	button.text = path
+	button.tooltip_text = path
+	ButtonStyle.fit_to_text_width(button)
+	pass

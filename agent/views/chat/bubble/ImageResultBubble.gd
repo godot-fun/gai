@@ -56,6 +56,5 @@ func refresh(entry: ChatEntry) -> void:
 	if not is_instance_valid(body) or entry == null:
 		return
 	BubblePreview.apply(body, view_button, line_label, entry.body)
-	for path in entry.get_image_paths():
-		gallery.append_image(path)
+	gallery.set_images(entry.get_image_paths())
 	pass

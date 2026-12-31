@@ -19,6 +19,23 @@ static func image_details_hold_one_path_per_line_test() -> void:
 	pass
 
 
+static func image_paths_drop_three_at_capacity_test() -> void:
+	var entry := ChatEntry.new(ChatEntry.KIND_WEB_RESULT, BrowserTool.NAME)
+	var paths := PackedStringArray()
+	for index in 16:
+		paths.append("%d.png" % index)
+	for path in paths.slice(0, 12):
+		entry.append_image_path(path)
+	assert(not entry.append_image_path(paths[0]))
+	assert(entry.get_image_paths().size() == 12)
+	entry.append_image_path(paths[12])
+	assert(entry.get_image_paths() == paths.slice(3, 13))
+	for path in paths.slice(13):
+		entry.append_image_path(path)
+	assert(entry.get_image_paths() == paths.slice(6))
+	pass
+
+
 static func image_paths_are_independent_of_result_text_test() -> void:
 	var entry := ChatEntry.new(ChatEntry.KIND_WEB_RESULT, BrowserTool.NAME, "a.png")
 	assert(entry.get_image_paths().is_empty())
