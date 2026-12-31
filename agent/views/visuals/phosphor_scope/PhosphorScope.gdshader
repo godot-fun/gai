@@ -1,101 +1,107 @@
 shader_type canvas_item;
+render_mode unshaded;
 
-// Phosphor oscilloscope faceplate. Reasoning and content steer the beam; cross-coupling keeps
-// elliptical motion when only one channel is hot. At zero drive the pass matches the application.
-uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear;
-uniform float reasoning_drive : hint_range(0.0, 1.0) = 0.0;
-uniform float content_drive : hint_range(0.0, 1.0) = 0.0;
-uniform float beam_energy : hint_range(0.0, 1.0) = 0.0;
-uniform float beam_phase = 0.0;
-uniform float frequency_ratio : hint_range(1.0, 3.0) = 1.5;
-uniform float max_offset_px : hint_range(0.0, 80.0) = 50.0;
-uniform float phosphor_burst : hint_range(0.0, 1.0) = 0.0;
-uniform float failure_tint : hint_range(0.0, 1.0) = 0.0;
-uniform float toolbar_height_px = 0.0;
-uniform vec4 accent_color : source_color = vec4(0.3, 0.7, 1.0, 1.0);
-uniform vec4 error_color : source_color = vec4(1.0, 0.35, 0.35, 1.0);
-uniform float phosphor_gain : hint_range(0.0, 1.0) = 1.0;
-uniform float overlay_gain : hint_range(0.0, 1.0) = 1.0;
+#include "res://agent/views/visuals/VisualBlend.gdshaderinc"
 
-float luminance(vec3 color) {
-	return dot(color, vec3(0.299, 0.587, 0.114));
+uniform vec2 resolution;
+uniform float aperture;
+uniform float sweep;
+uniform vec2 pulses;
+uniform vec4 frame;
+uniform bool light_theme;
+uniform vec4 primary : source_color;
+uniform vec4 secondary : source_color;
+uniform vec4 flash : source_color;
+uniform vec4 error_color : source_color;
+uniform float failure;
+
+float hairline(float d) {
+	return 1.0 - smoothstep(0.0, 1.14, abs(d));
 }
 
-vec3 phosphor_tint(vec3 accent, float failure, float gain) {
-	vec3 crt = mix(vec3(accent.g * 0.55 + 0.12, accent.g * 0.95 + 0.55, accent.b * 0.35 + 0.08), accent, 0.42);
-	vec3 tinted = mix(accent, crt, gain);
-	return mix(tinted, error_color.rgb, failure);
+float spacing(float x, float cell) {
+	return abs(fract(x / cell + 0.5) - 0.5) * cell;
 }
 
-vec2 beam_channels(float phase, float ratio, float reasoning, float content, float beam) {
-	float bundle = max(max(reasoning, content), beam * 0.58);
-	float x_ch = sin(phase) * reasoning
-		+ sin(phase * 2.0 + 0.4) * content * 0.62
-		+ cos(phase) * bundle * 0.32;
-	float y_ch = sin(phase * ratio + 0.72) * content
-		+ cos(phase * ratio * 0.5) * reasoning * 0.62
-		+ sin(phase * 0.5) * bundle * 0.30;
-	return vec2(x_ch, y_ch);
+float graticule(vec2 px, float span, float r) {
+	float cell = span * 0.16;
+	vec2 p = abs(px);
+	vec2 grid = abs(fract(p/cell + 0.5) - 0.5)*cell;
+	float marks = 0.050*hairline(min(grid.x, grid.y));
+	marks += 0.205 * hairline(length(grid) - 0.24);
+	marks += 0.087 * hairline(min(p.x, p.y));
+	marks += 0.27 * (hairline(spacing(p.y, 0.2*cell)) * (1.0 - smoothstep(2.0, 3.0, p.x))
+		+ hairline(spacing(p.x, 0.2*cell)) * (1.0 - smoothstep(2.0, 3.0, p.y)));
+	if (r > 0.67 && r < 0.88) {
+		float arc = span*0.8 * atan(p.x, max(p.y, 0.0001));
+		float angle = span*0.8*TAU;
+		float major = hairline(spacing(arc, angle/36.0));
+		float minor = hairline(spacing(arc, angle/180.0));
+		float rim = (r - 0.8)*span;
+		float azimuth = atan(px.y, px.x);
+		float cursor = cos(2.0*azimuth - 0.86*sweep);
+		float marker = smoothstep(0.74, 1.0, cursor);
+		marks += (0.13 + 0.37*marker)*hairline(rim);
+		marks += (0.074 + 0.12*marker)*hairline(rim - 0.032*span);
+		marks += 0.36 * hairline(rim - 0.044*span) * smoothstep(0.88, 0.9, cursor);
+		marks += hairline(spacing(azimuth*span - 0.43*sweep*span, PI*span))
+			* (1.0 - smoothstep(0.032, 0.035, abs(r - 0.837)));
+		marks += ((0.21 + marker*0.35)*minor + 0.19*major) * smoothstep(-1.0, 0.0, rim)
+			* (1.0-smoothstep(3.0+major*7.0, 4.0+major*7.0, rim));
+	}
+	return marks * (1.0 - smoothstep(0.76, 1.5, r));
 }
 
-vec2 beam_displacement(float phase, float ratio, float reasoning, float content, float beam, vec2 pixel_size) {
-	return beam_channels(phase, ratio, reasoning, content, beam) * max_offset_px * pixel_size;
-}
-
-float graticule_mask(vec2 uv, vec2 pixel_size) {
-	vec2 minor = abs(fract(uv * vec2(56.0, 31.5)) - 0.5);
-	float minor_line = 1.0 - smoothstep(0.0, pixel_size.x * 1.35, min(minor.x, minor.y) * 2.0);
-	vec2 major = abs(fract(uv * vec2(14.0, 7.875)) - 0.5);
-	float major_line = 1.0 - smoothstep(0.0, pixel_size.x * 1.65, min(major.x, major.y) * 2.0);
-	float center_x = 1.0 - smoothstep(0.0, pixel_size.x * 1.8, abs(uv.x - 0.5));
-	float center_y = 1.0 - smoothstep(0.0, pixel_size.y * 1.8, abs(uv.y - 0.5));
-	return clamp(minor_line * 0.22 + major_line * 0.38 + max(center_x, center_y) * 0.28, 0.0, 1.0);
+float wave(vec2 px, float span, float r, float progress) {
+	float d = (r - progress*1.91)*span;
+	float impulse = smoothstep(0.0, 0.07, progress) * (1.0 - smoothstep(0.36, 0.91, progress));
+	float angle = atan(px.y, px.x + 0.00001);
+	float bars = pow(max(cos(84.0*angle), 0.0), 9.0);
+	float streak = 0.46 + 0.54*sin(angle*14.0 + sweep);
+	float rim = 0.35*hairline(d) + 0.13*exp(-abs(d)*0.06);
+	float echo = 0.19*hairline(d + 0.034*span) * streak;
+	return impulse * (rim + echo + 0.48*bars*streak*exp(-abs(d + 3.0)*0.2));
 }
 
 void fragment() {
-	vec3 source = texture(screen_texture, SCREEN_UV).rgb;
-	vec2 viewport_px = vec2(1.0) / SCREEN_PIXEL_SIZE;
-	float toolbar_uv = toolbar_height_px / max(viewport_px.y, 1.0);
-	float body_mask = smoothstep(toolbar_uv, toolbar_uv + SCREEN_PIXEL_SIZE.y * 8.0, SCREEN_UV.y);
-	float motion = max(reasoning_drive, content_drive);
-	float active = smoothstep(0.0, 0.022, max(beam_energy, motion * 0.82)) * body_mask;
-	bool effect_live = active >= 0.001 || phosphor_burst >= 0.02 || failure_tint >= 0.02;
-
-	vec3 result = source;
-	if (effect_live) {
-		vec3 glow_color = phosphor_tint(accent_color.rgb, failure_tint, phosphor_gain);
-		vec2 disp = beam_displacement(beam_phase, frequency_ratio, reasoning_drive, content_drive, beam_energy, SCREEN_PIXEL_SIZE);
-		disp *= 1.0 + phosphor_burst * 0.55;
-
-		vec2 scope_uv = clamp(SCREEN_UV - disp, vec2(0.0), vec2(1.0));
-		vec3 scope = texture(screen_texture, scope_uv).rgb;
-
-		float persistence = active * overlay_gain * (0.34 + phosphor_burst * 0.38);
-		int trail_taps = phosphor_burst > 0.12 ? 4 : 3;
-		vec3 phosphor_accum = vec3(0.0);
-		for (int tap = 1; tap <= 4; tap++) {
-			if (tap > trail_taps) {
-				continue;
-			}
-			float step = float(tap) * 0.34;
-			vec2 trail_uv = clamp(SCREEN_UV - disp * step, vec2(0.0), vec2(1.0));
-			vec3 trail_sample = texture(screen_texture, trail_uv).rgb;
-			float weight = persistence * (0.72 - float(tap - 1) * 0.14);
-			result = mix(result, trail_sample, weight * 0.55);
-			phosphor_accum += abs(trail_sample - scope) * weight;
-		}
-
-		result = mix(result, scope, active * overlay_gain);
-
-		float edge = clamp(abs(luminance(source) - luminance(scope)) * 3.2, 0.0, 1.0);
-		float streak = clamp(length(disp) * viewport_px.x * 0.08, 0.0, 1.0);
-		float glow = edge * (0.14 + phosphor_burst * 0.22) + streak * active * (0.08 + phosphor_burst * 0.12);
-		glow += clamp(length(phosphor_accum) * 2.4, 0.0, 1.0) * (0.10 + phosphor_burst * 0.14);
-		result += glow_color * glow * phosphor_gain;
-
-		float grid = graticule_mask(SCREEN_UV, SCREEN_PIXEL_SIZE) * active * overlay_gain * (0.20 + phosphor_burst * 0.16);
-		result = mix(result, glow_color, grid);
+	vec4 reading = protected_ui(SCREEN_UV);
+	vec2 px = UV*resolution - frame.xy;
+	float span = frame.z;
+	float r = length(px) / span;
+	vec3 power = texture(TEXTURE, UV).rgb;
+	float on = smoothstep(0.12, 0.82, aperture);
+	float marks = graticule(px, span, r) * on;
+	float ring = 0.0;
+	if (pulses.x < 0.91) {
+		ring += wave(px, span, r, pulses.x);
 	}
-
-	COLOR.rgb = result;
+	if (pulses.y < 0.91) {
+		ring += wave(px, span, r, pulses.y);
+	}
+	float focus = (1.0 - smoothstep(0.14, 0.46, aperture)) * smoothstep(0.0, 0.12, aperture);
+	float line = focus * exp(-abs(px.y)*0.83) * (1.0 - smoothstep(0.0, 0.64, abs(px.x)/span));
+	line += focus * exp(-length(px)*0.092);
+	power += vec3(ring, line, 0.46*line);
+	vec3 warm = mix(flash.rgb, error_color.rgb, failure);
+	vec3 ink = warm*power.r + primary.rgb*power.g + secondary.rgb*power.b;
+	float energy = dot(power, vec3(1.0));
+	float scan = 0.96 + 0.04*cos(px.y*PI);
+	vec3 scale = mix(primary.rgb, secondary.rgb, 0.52);
+	float lens = (1.0 - smoothstep(0.0, 1.35, r)) * on;
+	float grain = fract(52.982 * fract(dot(floor(px), vec2(0.06711056, 0.00583715)))) - 0.5;
+	vec3 color;
+	float coverage;
+	if (light_theme) {
+		coverage = clamp(1.26*energy + marks*1.16, 0.0, 1.0);
+		color = (ink + scale*marks) / max(energy + marks, 0.001);
+		color *= 1.0 - 0.49*smoothstep(0.52, 1.72, energy);
+	} else {
+		vec3 field = scale * (marks + 0.045*lens) + grain*0.018*lens;
+		float hot = smoothstep(0.68, 1.66, energy);
+		vec3 glow = 1.35 * ink * scan + vec3(0.77,0.80,0.75)*hot;
+		color = reading.rgb * (1.0 - 0.39*lens) + field + glow;
+		coverage = 1.0;
+	}
+	float art = 1.0 - reading.a;
+	COLOR = vec4(color, COLOR.a * coverage * (art + 0.24*art*(1.0 - art)));
 }

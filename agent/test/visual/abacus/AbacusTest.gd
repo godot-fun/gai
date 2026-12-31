@@ -160,6 +160,35 @@ func exact_contact_and_ignition_survive_accumulated_steps_test() -> void:
 	pass
 
 
+## Check the keyboard cuts against the live clock. X freezes the first
+## frame with only a pinpoint of light after the last inward streak.
+func showcase_freezes_the_sear_stop_and_first_pinpoint_frame_test() -> void:
+	const Showcase := preload("res://agent/test/visual/abacus/AbacusShowcase.gd")
+	var m := Abacus.Instrument.DialMotion.new()
+	m.start()
+	m.advance(5.0)
+	m.summon()
+	var frame := Showcase.FIRST
+	var previous := 0.0
+	for key: int in [KEY_H, KEY_K, KEY_T, KEY_C, KEY_X, KEY_A, KEY_D]:
+		var cut: int = Showcase.STILLS[key]
+		assert(cut > frame)
+		while frame < cut:
+			previous = m.collapse
+			for step in range(Showcase.SUBSTEPS):
+				m.advance(Showcase.STEP / Showcase.SUBSTEPS)
+			frame += 1
+		match key:
+			KEY_H: assert(m.age <= m.TRIP and m.age + Showcase.STEP > m.TRIP)
+			KEY_K: assert(m.lock_age == 0.0 and m.axial == 1.0)
+			KEY_T: assert(m.age >= m.DRAW_IN and m.collapse < 0.2)
+			KEY_C: assert(m.collapse > 0.5 and m.collapse < 0.9)
+			KEY_X: assert(previous < 1.0 and m.collapse == 1.0 and m.shot_age < m.IGNITION)
+			KEY_A: assert(m.age > m.IGNITION and m.front == 0.0)
+			KEY_D: assert(absf(m.age - m.TRANSIT) <= 0.5 * Showcase.STEP)
+	pass
+
+
 ## The spring contacts and value change are real events, even when the
 ## sculpture is playing at less than one tenth speed.
 func real_bead_stops_land_during_the_optical_hold_test() -> void:

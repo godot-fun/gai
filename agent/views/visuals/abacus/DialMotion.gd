@@ -27,6 +27,7 @@ const PINNED := -0.012
 const STILL_RATE := 0.0024
 const HOLD := 0.75
 const IGNITION := WIND_UP + HOLD
+const PINPOINT := IGNITION - 0.046
 const STILL_END := HOLD * STILL_RATE
 const CREST := IGNITION + 0.22
 const WAVE_START := IGNITION + 0.066
@@ -196,7 +197,7 @@ func arrange() -> void:
 	# clock. On rollback this clock freezes and only the exposure falls.
 	var beat := 0.0 if opening else shot_age
 	lock_age = HOLD if beat == IGNITION else beat - WIND_UP
-	var intake := clampf((beat - DRAW_IN) / (IGNITION - 0.046 - DRAW_IN), 0.0, 1.0)
+	var intake := clampf((beat - DRAW_IN) / (PINPOINT - DRAW_IN), 0.0, 1.0)
 	collapse = intake * intake * (1.61 - 0.61 * intake)
 	var fired := lock_age - HOLD
 	burst = smoothstep(0.0, 0.026, fired) * (1.0 - smoothstep(0.028, 0.173, fired)) * force

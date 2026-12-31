@@ -32,7 +32,7 @@ const STILLS := {
 	KEY_I: FIRST + roundi((Motion.WIND_UP - 0.209) / STEP),
 	KEY_H: FIRST + floori(Motion.TRIP / STEP), KEY_K: FIRST + roundi(Motion.WIND_UP / STEP),
 	KEY_T: FIRST + ECLIPSE, KEY_C: FIRST + roundi((Motion.IGNITION - 0.151) / STEP),
-	KEY_X: FIRST + floori((Motion.IGNITION - 0.039) / STEP), KEY_Y: FIRST + WAVE,
+	KEY_X: FIRST + ceili(Motion.PINPOINT / STEP), KEY_Y: FIRST + WAVE,
 	KEY_A: FIRST + WEB, KEY_D: FIRST + SHATTER,
 	KEY_E: FIRST + CROWN, KEY_R: SECOND + CROWN
 }
