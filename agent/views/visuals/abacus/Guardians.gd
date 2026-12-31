@@ -4,6 +4,7 @@ extends TextureRect
 ## same geometry. Only the small tables of spine frames change during flight.
 const DialMotion := preload("res://agent/views/visuals/abacus/DialMotion.gd")
 const DragonFlight := preload("res://agent/views/visuals/abacus/DragonFlight.gd")
+const Forepaw := preload("res://agent/views/visuals/abacus/Forepaw.gd")
 const Dragon := preload("res://agent/views/visuals/abacus/Dragon.gd")
 const DRAGON := preload("res://agent/views/visuals/abacus/Dragon.gdshader")
 const WAKE := preload("res://agent/views/visuals/abacus/Wake.gdshader")
@@ -27,6 +28,7 @@ static var sculpture: ArrayMesh
 
 class Guardian extends RefCounted:
 	var flight: DragonFlight
+	var paw := Forepaw.new()
 	var skin := ShaderMaterial.new()
 	var wake := ShaderMaterial.new()
 	var braid := ShaderMaterial.new()
@@ -237,6 +239,9 @@ class Guardian extends RefCounted:
 			bank += smoothstep(0.0, 1.97, d) * (0.52 * flight.pass_at(d) + 0.44 * flight.attack * sin(flight.time * 8.6 - d * 0.8))
 			var up := dorsal.rotated(axis, bank + lerpf(banking, shoulder, smoothstep(0.24, 2.62, d)))
 			var lens := scale_at(point.z)
+			var near := maxf(0.0, flight.pass_at(d))
+			lens *= 1.0 + 0.744 * flight.brush_at(d)
+			lens *= 1.0 + (0.102 + 0.29 * smoothstep(0.61, 3.71, d)) * near * near
 			frames.set_pixel(i, 0, Color(point.x, point.y, point.z, lens))
 			frames.set_pixel(i, 1, Color(axis.x, axis.y, axis.z, 1.0))
 			frames.set_pixel(i, 2, Color(up.x, up.y, up.z, 1.0))
@@ -304,6 +309,7 @@ func setup(movement: DialMotion) -> void:
 	depth_map.world_3d = stage.find_world_3d()
 	depth_map.transparent_bg = true
 	depth_map.gui_disable_input = true
+	depth_map.msaa_3d = Viewport.MSAA_4X
 	depth_map.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(depth_map)
 	depth_camera.projection = camera.projection
@@ -447,6 +453,8 @@ func focus_view(bounds: Vector2, view: Transform2D, pitch: float) -> void:
 	gate = Vector3(offset.x / size.x, offset.y / size.y, crop)
 	aura.set_shader_parameter("gate", gate)
 	near_aura.set_shader_parameter("gate", gate)
+	for actor: Guardian in pair:
+		actor.paw.pose(actor.flight, actor.frames, actor.skin, bounds, view, pitch, turn)
 	pass
 
 
@@ -526,6 +534,7 @@ func sync_aura(layer: ShaderMaterial, phase: float, light: bool, reveal: float, 
 	layer.set_shader_parameter("daylight", light)
 	layer.set_shader_parameter("reveal", reveal)
 	layer.set_shader_parameter("over", over)
+	layer.set_shader_parameter("strike", maxf(pair[0].flight.pounce, pair[1].flight.pounce))
 	layer.set_shader_parameter("weave", pair[0].flight.arc)
 	layer.set_shader_parameter("power", Vector2(pair[0].focus, pair[1].focus))
 	pass

@@ -136,6 +136,16 @@ func kick_at(d: float) -> float:
 	return smoothstep(0.013, 0.196 + lead * 0.24, age) * (1.0 - smoothstep(0.195, 0.61, age))
 
 
+## Follow the pressure from shoulder to ribcage after each swipe.
+## Distance here is measured on the resampled spine, in rod pitches.
+func brush_at(d: float) -> float:
+	if strength == 0.0 or cue > 0.38:
+		return 0.0
+	var phase := cue + 0.872 - 0.069 * d - 1.814 * lead
+	var pulse := smoothstep(-0.185, 0.059, phase) * (1.0 - smoothstep(0.06, 0.331, phase))
+	return pulse * strength * shot_weight * smoothstep(0.45, 2.29, d) * (1.0 - smoothstep(4.71, 7.62, d))
+
+
 ## The skull comes forward first, the neck follows and the tail cracks
 ## sideways. Z controls both occlusion and the perspective of each scale.
 func thrust(index: int, resting: Vector3) -> Vector3:
@@ -163,6 +173,13 @@ func thrust(index: int, resting: Vector3) -> Vector3:
 	point.z += (2.24 * leap + 0.37 * strike * (1.0 - answer)) * exp(-0.57 * d)
 	point.x += 0.34 * wave * smoothstep(1.0, 5.4, d)
 	point.y += (0.13 + 0.43 * tail) * cos(pulse * 7.42 - 0.83 * d + hand)
+	# The shoulder rolls through after the palm. Its lift runs down the
+	# spine as the head turns away, peeling scales past the edge of frame.
+	var shoulder := cue + 0.84 - 0.107 * d - 1.82 * lead
+	var brush := smoothstep(-0.216, 0.052, shoulder) * (1.0 - smoothstep(0.061, 0.39, shoulder))
+	brush *= shot_weight * smoothstep(0.0, 0.94, d) * (1.0 - smoothstep(3.0, 6.0, d))
+	point.z += 1.43 * brush
+	point.y -= 0.636 * brush * departure * polarity
 	point.z += 0.45 * sin(pulse * 6.77 - 1.17 * d) * (1.0 - head)
 	if inverting:
 		# The last loop passes behind the chest as the tail sweeps from
@@ -224,6 +241,9 @@ func on_orbit(index: int, angle: float, phase: float, orbit: Vector2, reach: flo
 	# extra depth down the spine so the far tail stays behind the dial.
 	var lift_off := 1.23 * pow(maxf(0.0, bank), 2.0) * exp(-0.22 * d)
 	depth = depth * zoom + 2.91 * bank + 0.49 * serpentine * cos(1.13 * d - time * 4.39)
+	var near := maxf(0.0, bank)
+	var crest := near * near * smoothstep(0.0, 1.9, d)
+	depth += 1.931 * crest
 	return Vector3(where.x, where.y, depth + lift_off)
 
 

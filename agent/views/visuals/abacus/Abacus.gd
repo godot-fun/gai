@@ -169,6 +169,7 @@ func _ready() -> void:
 	lens = CinematicLens.new()
 	add_child(lens)
 	lens.setup()
+	lens.glass.set_shader_parameter("vapour", landscape_grain())
 	add_pass(lens.horizon, "StarChart", sky, SKY)
 	sky.set_shader_parameter("paper_grain", landscape_grain())
 	valley = Valley.new()
@@ -195,13 +196,16 @@ func _ready() -> void:
 	instrument.show_behind_parent = true
 	lens.stage.add_child(instrument)
 	instrument.setup(RODS, motion)
-	# The engravings live on the rods. A passing claw can cover them
-	# without obscuring the separate, central readout.
+	# Both the engravings and the register sit on the moving mechanism.
+	# A near claw passes above them and the far tail passes behind.
 	inlays = Node2D.new()
 	inlays.name = "Inlays"
 	inlays.show_behind_parent = true
 	inlays.draw.connect(draw_inlays)
 	lens.stage.add_child(inlays)
+	register = Register.new()
+	register.show_behind_parent = true
+	lens.stage.add_child(register)
 	lens.stage.add_child(guardians.foreground)
 	add_pass(lens.stage, "DragonBreath", current, BREATH)
 	lens.stage.add_child(conjunction.front)
@@ -219,8 +223,6 @@ func _ready() -> void:
 	glow.gradient = Gradient.new()
 	glow.gradient.colors = PackedColorArray([Color.WHITE, Color(Color.WHITE, 0.4), Color(Color.WHITE, 0.08), Color(Color.WHITE, 0.0)])
 	glow.gradient.offsets = PackedFloat32Array([0.0, 0.16, 0.5, 1.0])
-	register = Register.new()
-	lens.stage.add_child(register)
 	add_pass(self, "ProtectText", protect, PROTECT, false)
 	sync_palette()
 	on_resized()

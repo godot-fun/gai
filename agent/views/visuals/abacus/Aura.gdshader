@@ -14,6 +14,7 @@ uniform float reveal;
 uniform bool daylight;
 uniform bool foreground;
 uniform float over;
+uniform float strike;
 uniform float weave;
 uniform sampler2D depth_map : filter_linear, repeat_disable;
 uniform vec2 power;
@@ -105,7 +106,9 @@ void fragment() {
 		shadow += texture(TEXTURE, coord - (offset + tap) * gate.z / field).a;
 	}
 	float alpha = src.a + (1.0 - src.a) * shadow * fade * (daylight ? 0.027 : 0.052);
-	vec3 rgb = src.rgb + a.rgb + b.rgb;
+	float transmitted = 1.0;
+	if (strike > 0.0) { transmitted -= 0.93 * strike * texture(depth_map, coord).g; }
+	vec3 rgb = src.rgb + (a.rgb + b.rgb) * transmitted;
 	alpha = max(alpha, max(a.a, b.a));
 	// Composite the near arc over the orrery and send the trailing
 	// body behind it. The two alphas reassemble the original silhouette

@@ -10,6 +10,13 @@ float eclipse() {
 	return strike_light.x * (0.43 + 0.57 * dip);
 }
 
+// At the instant before ignition only the gilded outlines and the
+// suspended weld carry current. These are bound to the moving meshes.
+float arrest() {
+	float t = strike_light.z;
+	return strike_light.w * smoothstep(-0.087, -0.004, t) * (1.0 - smoothstep(0.003, 0.031, t));
+}
+
 // The moving front travels from the hub to the outside ferrules. A second
 // pair of glints travels round the rails from the clasp to the middle rod.
 vec2 reflection_at(float radius, float column) {

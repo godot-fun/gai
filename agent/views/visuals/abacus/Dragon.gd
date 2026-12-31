@@ -3,9 +3,15 @@ extends RefCounted
 ## The two guardians share one sculpture. +X points to the nose, the spine
 ## runs down -X. UV2.x binds each vertex to a distance along that spine.
 ## UV2.y carries secondary motion from the roots to the tips of the whiskers.
-enum Part { HIDE, GOLD, IVORY, INK, EYE, MANE, GUM, SCALE, GEM, LIMB, SCUTE, ENAMEL, NOSTRIL, THROAT, HORN }
+enum Part { HIDE, GOLD, IVORY, INK, EYE, MANE, GUM, SCALE, GEM, LIMB, SCUTE, ENAMEL, NOSTRIL, THROAT, HORN, TALON, ARMOUR, FIN }
 const EYE := Vector3(0.316, 0.092, 0.401)
 const LENGTH := 14.0
+const FORELEG := 2.84
+const OFFSET := 0.435
+const SOCKET := Vector3(0.0, -0.038, -0.208)
+const FAN: Array[float] = [-0.877, -0.259, 0.37, 1.423]
+const REACH: Array[float] = [0.91, 1.087, 1.0, 0.76]
+const FINGERS := 4
 const RINGS := 32
 const SECTIONS := 192
 
@@ -31,7 +37,7 @@ func carve() -> Array:
 		antler(side)
 		mane(side)
 		whiskers(side)
-		leg(side, 2.84, false)
+		leg(side, FORELEG, false)
 		leg(side, 7.41, true)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -291,7 +297,7 @@ func whiskers(s: float) -> void:
 
 
 func leg(s: float, distance: float, rear: bool) -> void:
-	joint = distance + (0.37 if rear else 0.435) * s
+	joint = distance + (0.37 if rear else OFFSET) * s
 	movement = -2.0
 	var socket := Vector3(-joint, -0.038, s * 0.208)
 	var elbow := socket + Vector3(0.24 if rear else -0.31, -0.37, s * 0.19)
@@ -301,23 +307,22 @@ func leg(s: float, distance: float, rear: bool) -> void:
 	# The upper arm and forearm share a ring of weighted vertices at the elbow.
 	forearm = -1.0
 	sweep([socket, muscle, elbow, elbow.lerp(paw, 0.34), wrist, paw],
-			[0.143, 0.185, 0.121, 0.118, 0.072, 0.106], Part.LIMB, 0.94, 0, 14)
+			[0.139, 0.171, 0.117, 0.102, 0.072, 0.106], Part.LIMB, 0.94, 0, 20, 7)
 	forearm = 0.0
-	oval(muscle, Vector3(0.155, 0.205, 0.16), Part.LIMB, -0.41 if rear else 0.53)
+	oval(muscle, Vector3(0.143, 0.176, 0.15), Part.LIMB, -0.41 if rear else 0.53)
+	limb_scales(socket, elbow, muscle - socket.lerp(elbow, 0.36))
 	forearm = 1.0
 	oval(wrist, Vector3(0.113, 0.081, 0.108), Part.GOLD, -0.63 if rear else 0.63)
 	oval(wrist + Vector3(0, 0, s * 0.096), Vector3.ONE * 0.039, Part.GEM)
-	oval(paw, Vector3(0.135, 0.107, 0.092), Part.HIDE, 0.33)
-	for i in range(4):
-		digit = i + 1
-		var spread := float(i) - 1.5
-		var axis := Vector3.RIGHT.rotated(Vector3.BACK, -1.38 + spread * 0.64)
-		var knuckle := paw + axis * 0.176 + Vector3(0, 0, 0.051 * s)
-		var tip := knuckle + axis * 0.097 + Vector3(-0.039 * spread, -0.057, -0.016 * s)
-		sweep([paw, knuckle, tip], [0.056, 0.046, 0.028], Part.LIMB, 1.0, 0, 9)
-		oval(knuckle, Vector3.ONE * 0.052, Part.GOLD, 0.0, 10)
-		sweep([tip, tip + axis * 0.068 - Vector3(0.005 * spread, 0.008, 0.042 * s), tip + axis * 0.083 - Vector3(0.076 * spread, 0.042, 0.169 * s)],
-				[0.042, 0.031, 0.001], Part.IVORY, 0.86, 0, 9)
+	oval(elbow, Vector3(0.134, 0.143, 0.131), Part.ARMOUR, -0.32, 24)
+	limb_scales(elbow, paw)
+	if rear:
+		oval(paw, Vector3(0.135, 0.107, 0.092), Part.HIDE, 0.33, 24)
+		hind_claws(paw, s)
+	else:
+		movement = -2.375
+		forepaw(paw, s)
+		movement = -2.0
 	forearm = 0.0
 	digit = 0
 	for i in range(3):
@@ -325,6 +330,130 @@ func leg(s: float, distance: float, rear: bool) -> void:
 		sweep([elbow, elbow + Vector3(-0.18, shift, 0.088 * s), elbow + Vector3(-0.32, shift * 1.4, 0.064 * s), elbow + Vector3(-0.52 - shift, shift * 2.1 + 0.088, s * 0.03)],
 				[0.072, 0.061, 0.037, 0.002], Part.MANE if i != 1 else Part.GOLD, 0.63, 0.0, 9)
 	movement = 0.0
+	pass
+
+
+## Anchor each row to one bone. The upper scales follow the bulge of
+## the muscle, the lower scales narrow into the wrist.
+func limb_scales(root: Vector3, end: Vector3, swell: Vector3 = Vector3.ZERO) -> void:
+	const ROWS := 7
+	const SIDES := 8
+	const STAGES := 7
+	const SLICES := 10
+	var axis := (end - root).normalized()
+	var shoulder := not swell.is_zero_approx()
+	var width := Vector3.BACK.cross(axis).normalized()
+	var outer := axis.cross(width)
+	for band in range(ROWS):
+		for j in range(SIDES):
+			var angle := (j + 0.5 * (band % 2)) * TAU / SIDES
+			for k in range(STAGES + 1):
+				var u := float(k) / STAGES
+				var first := positions.size()
+				var lift := sin(u * 2.048)
+				for q in range(SLICES + 1):
+					var v := 2.0 * q / SLICES - 1.0
+					var phi := angle + v * (1.083 * PI / SIDES)
+					var radial := width * cos(phi) + outer * sin(phi)
+					var tangent := -width * sin(phi) + outer * cos(phi)
+					var d := 0.011 + (band + u * (1.58 - 0.67 * v * v)) * (0.123 if shoulder else 0.105)
+					var r := 0.126 - 0.052 * smoothstep(0.21, 0.81, d)
+					r += (0.031 - 0.014 * v * v) * lift
+					var p := root.lerp(end, d)
+					if shoulder:
+						var rise := sin(PI * smoothstep(0.0, 0.828, d))
+						p += swell * rise
+						r = 0.151 + 0.042 * rise - 0.024 * d + (0.043 - 0.021 * v * v) * lift
+					p += r * radial
+					var n := radial + 0.53 * v * lift * tangent - axis * (0.4 * cos(2.048 * u))
+					vertex(p, n, Vector2(u, v), Part.SCUTE)
+				if k > 0:
+					stitch(first - SLICES - 1, SLICES)
+	pass
+
+
+func hind_claws(paw: Vector3, s: float) -> void:
+	for i in range(FINGERS):
+		digit = i + 1
+		var spread := float(i) - 1.5
+		var axis := Vector3.RIGHT.rotated(Vector3.BACK, -1.38 + spread * 0.64)
+		var knuckle := paw + axis * 0.176 + Vector3(0, 0, 0.051 * s)
+		var tip := knuckle + axis * 0.097 + Vector3(-0.039 * spread, -0.057, -0.016 * s)
+		sweep([paw, knuckle, tip], [0.056, 0.046, 0.028], Part.LIMB, 1.0, 0, 18, 7)
+		oval(knuckle, Vector3.ONE * 0.052, Part.ARMOUR, 0.0, 20)
+		oval(tip, Vector3.ONE * 0.044, Part.GOLD, 0.0, 20)
+		sweep([tip, tip + axis * 0.068 - Vector3(0.005 * spread, 0.008, 0.042 * s), tip + axis * 0.083 - Vector3(0.076 * spread, 0.042, 0.169 * s)],
+				[0.042, 0.031, 0.001], Part.TALON, 0.86, 0, 20, 8)
+	pass
+
+
+## The three long fingers spread across the wrist. A shorter opposing
+## digit hooks in from the side. The lens uses the very same nail tips.
+static func finger_axis(i: int) -> Vector3:
+	var angle := FAN[i]
+	return Vector3(sin(angle), -cos(angle), 0.0)
+
+
+static func finger_length(i: int) -> float:
+	return REACH[i]
+
+
+static func blade(i: int, s: float) -> PackedVector3Array:
+	var finger := finger_axis(i)
+	var l := finger_length(i)
+	var spread := float(i) - 1.0
+	var lateral := Vector3(-spread, 0.0, 0.0)
+	var root := finger * (0.299 * l) + Vector3(0, 0, -0.011 * s)
+	var tip := Vector3(0.0, 0.0, s)
+	var curve := PackedVector3Array([root,
+			root + 0.082 * l * finger + 0.023 * tip,
+			root + 0.151 * l * finger + 0.098 * tip + 0.01 * lateral,
+			root + 0.174 * l * finger + 0.214 * tip + 0.047 * lateral,
+			root + 0.117 * l * finger + 0.342 * tip + 0.092 * lateral])
+	if i == 3:
+		curve[3] += Vector3(0.007, -0.048, -0.04*s)
+		curve[4] += Vector3(0.035, -0.054, -0.082*s)
+	return curve
+
+
+## Overlapping rings at the carpus, scutes on each phalanx and a
+## continuous, tapered hook. Distal motion pivots about the palm.
+func forepaw(paw: Vector3, s: float) -> void:
+	oval(paw, Vector3(0.164, 0.136, 0.101), Part.LIMB, 0.13, 28)
+	var pad := paw + Vector3(-0.014, 0.009, 0.082 * s)
+	oval(pad, Vector3(0.113, 0.102, 0.049), Part.ENAMEL, -0.12, 28)
+	for i in range(6):
+		var a := TAU * i / 6.0
+		var q := Vector3(cos(a), sin(a), 0.0)
+		var ridge := pad + q * 0.092
+		oval(ridge, Vector3(0.056, 0.038, 0.036), Part.ARMOUR, a - 0.31, 18)
+		oval(ridge + q * 0.021, Vector3(0.031, 0.039, 0.039), Part.GOLD, a - 0.31, 18)
+	oval(pad + Vector3(0, 0, s*0.035), Vector3(0.078, 0.074, 0.033), Part.GOLD, -0.13, 24)
+	oval(pad + Vector3(0, 0, s*0.061), Vector3(0.058, 0.056, 0.027), Part.GEM, -0.13, 26)
+	oval(paw + Vector3(-0.029, 0.018, -0.064*s), Vector3(0.132, 0.111, 0.074), Part.ARMOUR, 0.31, 24)
+	oval(paw + Vector3(-0.019, 0.035, -0.113*s), Vector3(0.079, 0.072, 0.038), Part.GOLD, 0.31, 24)
+	oval(paw + Vector3(-0.017, 0.037, -0.141*s), Vector3(0.052, 0.058, 0.027), Part.GEM, 0.31, 24)
+	for i in range(FINGERS):
+		digit = i + 1
+		var axis := finger_axis(i)
+		var length := finger_length(i)
+		var knuckle := paw + axis * 0.167 * length - Vector3(0, 0, 0.052 * s)
+		var nail := blade(i, s)
+		var root := paw + nail[0]
+		var heel := paw + axis * 0.092 - Vector3(0, 0, 0.013 * s)
+		sweep([paw, heel, knuckle, knuckle.lerp(root, 0.56), root],
+				[0.071, 0.082, 0.072, 0.053, 0.065], Part.LIMB, 0.91, 0, 20, 7)
+		var angle := atan2(axis.y, axis.x)
+		for j in range(3):
+			var q := knuckle.lerp(root, 0.41 * j)
+			var r := 0.078 - 0.005 * j
+			oval(q, Vector3(0.057, r, 0.927 * r), Part.ARMOUR, angle, 20)
+			oval(q + 0.024 * axis, Vector3(0.029, r, 0.955*r), Part.GOLD, angle, 20)
+		var curve: Array[Vector3] = []
+		for p: Vector3 in nail:
+			curve.append(paw + p)
+		sweep(curve, [0.057, 0.055, 0.041, 0.023, 0.0008], Part.TALON, 0.87, 0.0, 26, 10)
+	digit = 0
 	pass
 
 
@@ -350,9 +479,11 @@ func trunk() -> void:
 		var d := 0.56 + 0.23 * i
 		var r := girth(d)
 		var base := Vector3(-d, r * 0.82, 0.0)
-		var height := 1.0 + 0.22 * sin(i * 2.2)
-		sweep([base, base + Vector3(-0.27, 0.33, 0.0) * r, base + Vector3(-0.54, 0.62, 0.0) * r, base + Vector3(-1.28, height, 0.0) * r],
-				[0.44 * r, 0.38 * r, 0.23 * r, 0.001], Part.GOLD, 0.46, 0.0, 8, 3)
+		var height := 1.06 + 0.178 * sin(i * 2.2) + 0.087 * cos(i * 0.94)
+		var fin: Array[Vector3] = [base, base + Vector3(-0.26, 0.31, 0.0) * r,
+				base + Vector3(-0.522, 0.61, 0.0) * r, base + Vector3(-0.98, height * 0.84, 0.0) * r,
+				base + Vector3(-1.486, height, 0.0) * r]
+		sweep(fin, [0.424 * r, 0.387 * r, 0.28 * r, 0.119 * r, 0.001], Part.FIN, 0.413, 0.0, 20, 7)
 	for s: float in [-1.0, 1.0]:
 		var line: Array[Vector3] = []
 		var profile: Array[float] = []
@@ -377,8 +508,8 @@ func plates() -> void:
 	joint = -1.0
 	const ROWS := 14
 	const COLUMNS := 61
-	const STEPS := 5
-	const SLICES := 6
+	const STEPS := 10
+	const SLICES := 14
 	const PITCH := 0.192
 	const WIDTH := PI * 1.10 / ROWS
 	for row in range(ROWS):
@@ -399,8 +530,9 @@ func plates() -> void:
 					var d := start + u * PITCH * (1.36 - 0.58 * s * s)
 					var r := girth(d)
 					var lift := (0.138 - 0.10 * s * s) * crown - 0.013
+					lift += 0.017 * (1.0 - s * s) * exp(-pow((u - 0.876) * 18.0, 2.0))
 					var normal := radial + across * (0.62 * s * crown)
-					normal.x = 0.42 * cos(2.38 * u) * (r / 0.32)
+					normal.x = 0.42 * cos(2.38 * u) * (r / 0.32) - 0.24 * smoothstep(0.842, 1.0, u)
 					vertex(Vector3(-d, 0, 0) + radial * r * (1.0 + lift), normal, Vector2(u, s), Part.SCUTE)
 				if i > 0:
 					stitch(first - SLICES - 1, SLICES)

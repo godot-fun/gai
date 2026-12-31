@@ -121,5 +121,6 @@ void fragment() {
 	float flash_light = 0.64 * strike_light.y + 1.23 * reflected_light.x + 0.94 * reflected_light.y;
 	vec3 scatter_light = mix(vec3(0.16, 1.0, 0.813), vec3(1.0, 0.73, 0.134), active);
 	color += flash_light * scatter_light * (0.24 + rim * 0.71 + 0.36 * max(n.y, 0.0));
+	color += arrest() * scatter_light * (0.061 + 0.364 * rim + 0.206 * wire);
 	ALBEDO = color;
 }

@@ -151,7 +151,7 @@ vec3 clasp(vec2 p, float pixel) {
 		}
 	}
 	vec2 q = p - 0.5 * (a + b);
-	float weld = smoothstep(-0.053, 0.003, time) * exp(-max(0.0, time - 0.047) * 9.4);
+	float weld = smoothstep(-0.035, 0.003, time) * exp(-max(0.0, time - 0.047) * 9.4);
 	vec2 ray = rot(-bearing) * q;
 	float forge = exp(-1.63 * length(q)) + 8.27 * exp(-6.9 * length(q));
 	forge += 4.36 * exp(-abs(ray.x) * 1.27 - abs(ray.y) * 35.0);
@@ -166,12 +166,12 @@ vec3 impact(vec2 q, float pixel) {
 	vec2 unit = q / max(r, 0.0001);
 	float angle = atan(q.y, q.x + 0.00001);
 	float t = max(0.0, time);
-	float ignition = smoothstep(-0.014, 0.008, time) * exp(-max(0.0, time - 0.038) * 10.1);
+	float ignition = smoothstep(0.004, 0.019, time) * exp(-max(0.0, time - 0.038) * 10.1);
 	float crush = smoothstep(-0.51, -0.027, time) * (1.0 - smoothstep(0.0, 0.192, t));
 	float star = 0.51 * crush * exp(-3.8 * r) + 0.82 * crush * exp(-8.2 * r);
 	float halo = exp(-1.2 * r) + 1.67 * exp(-4.54 * r);
 	float core_flash = ignition * (3.24 * halo + 1.86 * exp(-r * r * 1.54));
-	float shutter = smoothstep(-0.007, 0.014, time) * exp(-max(0.0, time - 0.024) * 11.4);
+	float shutter = smoothstep(0.003, 0.018, time) * exp(-max(0.0, time - 0.024) * 11.4);
 	float streak = exp(-abs(q.x) * 0.158) * (1.16 * exp(-abs(q.y) * 8.2) + 4.1 * exp(-abs(q.y) * 67.0));
 	streak += 1.27 * exp(-abs(q.y) * 0.54 - abs(q.x) * 56.0);
 	float spoke = pow(max(0.0, cos((angle - bearing) * 9.0)), 44.0);
@@ -205,14 +205,15 @@ vec3 impact(vec2 q, float pixel) {
 // gap vanishes the silhouette implodes to a single point of light.
 vec4 occult(vec2 p, float pixel, vec4 glow) {
 	float r = length(p);
-	float link = smoothstep(-0.112, -0.048, time) * (1.0 - smoothstep(-0.004, 0.005, time));
+	float link = smoothstep(-0.112, -0.048, time) * (1.0 - smoothstep(0.006, 0.016, time));
 	if (link < 0.0001 || r > 2.51) { return glow; }
-	float collapse = smoothstep(-0.031, 0.003, time);
+	float collapse = 0.41 * smoothstep(-0.031, -0.001, time);
+	collapse += 0.59 * smoothstep(0.0024, 0.014, time);
 	float radius = (0.26 + 0.683 * smoothstep(-0.116, -0.032, time)) * (1.0 - collapse);
 	float d = r - radius;
 	float a = atan(p.y, p.x + 0.0001);
 	vec2 dir = p / max(r, 0.001);
-	float whirl = polarity * (time * 12.3 + 0.96 * collapse);
+	float whirl = polarity * (time * 12.3 + 0.96 * collapse + 0.16 * smoothstep(-0.0008, 0.0031, time));
 	float w = a - whirl + 0.57 * d;
 	float poles = cos(w - 1.44);
 	float height = smoke(rot(-whirl - 1.91 * d) * dir * 7.42 + 3.34 * d);
@@ -259,12 +260,18 @@ void fragment() {
 	// The clasp travels behind the skull. Only the jets and shock
 	// can light the foreground when the metal crosses a dragon's face.
 	float cover = 0.0;
+	float fingers = 0.0;
 	if (time < 0.42) {
 		vec2 at = (UV - 0.5) * sensor.xy + sensor.zw;
-		cover = textureLod(silhouettes, at, 0.0).b;
+		vec4 matte = textureLod(silhouettes, at, 0.0);
+		cover = matte.b;
+		fingers = matte.g;
 	}
 	hot += (1.0 - 0.992 * cover) * clasp(p, pixel) + impact(p, pixel);
 	vec4 light = occult(p, pixel, emission(hot));
+	// The near talons reach beyond the plume. Retain a thin luminous
+	// outline at the silhouette without bleaching the enamel under it.
+	light.a *= 1.0 - 0.924 * smoothstep(0.13, 1.0, fingers);
 	if (daylight) { light.rgb *= mix(vec3(0.91, 0.73, 0.56), vec3(1.0), light.a); }
 	COLOR = vec4(light.rgb, COLOR.a * light.a);
 }

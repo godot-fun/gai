@@ -164,6 +164,8 @@ void fragment() {
 	color *= 1.0 - 0.69 * eclipse();
 	color += vec3(1.0, 0.61, 0.151) * strike_light.x * (0.041 + 0.84 * latch) * beam;
 	color += vec3(1.0, 0.774, 0.38) * (strike_light.y * 0.47 + echo.x * 0.83 + echo.y) * beam;
+	float fuse = exp(-abs(point.y + 3.17) * 8.7);
+	color += arrest() * (vec3(1.0, 0.62, 0.218) * (0.15 + 0.74 * fuse) * beam + 0.21 * gold);
 	// Compress only the brightest reflections and keep their brass hue.
 	float peak = max(max(color.r, color.g), color.b);
 	float excess = max(0.0, peak - 0.91);

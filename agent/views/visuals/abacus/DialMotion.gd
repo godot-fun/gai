@@ -11,10 +11,15 @@ const INTRO := 2.88
 ## Wall time runs from the accepted event. Only the sculpture and light
 ## use the remapped time. Leave room for a second tool after the same
 ## quiet interval as before, even with a longer flight.
-const WIND_UP := 2.42
-const CREST := 2.75
-const LOCK := 6.67
-const RELEASE := 7.91
+const WIND_UP := 2.40
+const STILL_RATE := 0.006
+const HOLD := 0.33
+const IGNITION := WIND_UP + HOLD
+const STILL_END := HOLD * STILL_RATE
+const CREST := 2.95
+const TRANSIT := 3.25
+const LOCK := 6.86
+const RELEASE := 8.14
 const CYCLE := 9.27
 const REST := CYCLE - RELEASE
 const READY := -1.38
@@ -29,10 +34,13 @@ const TIMING: Array[Vector3] = [
 	Vector3(0.0, READY, 1.0), Vector3(0.53, -0.849, 0.74),
 	Vector3(0.732, -0.77, 0.237), Vector3(1.12, -0.56, 0.553),
 	Vector3(1.485, -0.394, 0.65),
-	Vector3(1.815, -0.116, 0.48), Vector3(2.265, -0.018, 0.118), Vector3(WIND_UP, 0.0, 0.11),
-	Vector3(CREST, 0.036, 0.086), Vector3(3.375, 0.148, 0.38),
-	Vector3(4.085, 0.73, 0.94), Vector3(4.905, 1.19, 0.50),
-	Vector3(5.685, 2.18, 1.24), Vector3(6.195, 2.52, 0.54),
+	Vector3(1.815, -0.116, 0.48), Vector3(2.14, -0.017, 0.143),
+	Vector3(WIND_UP - 0.09, -0.09 * STILL_RATE, STILL_RATE),
+	Vector3(WIND_UP, 0.0, STILL_RATE), Vector3(IGNITION, STILL_END, STILL_RATE),
+	Vector3(2.825, 0.0096, 0.159), Vector3(CREST, 0.036, 0.261),
+	Vector3(3.12, 0.088, 0.331), Vector3(3.37, 0.21, 0.68),
+	Vector3(4.21, 0.73, 0.84), Vector3(5.035, 1.19, 0.53),
+	Vector3(5.47, 1.67, 1.71), Vector3(5.854, 2.18, 1.14), Vector3(6.314, 2.52, 0.54),
 	Vector3(LOCK, UNLATCH, 1.37), Vector3(RELEASE, FLAT, 1.0)
 ]
 
@@ -61,6 +69,9 @@ var muted := false
 var charge := 0.0
 var compression := 0.0
 var surge := 0.0
+var dolly := 0.0
+var front := 0.0
+var jolt := 0.0
 var flash := 0.0
 var recoil := 0.0
 var draw := 0.0
@@ -117,6 +128,8 @@ static func shot_time(seconds: float) -> float:
 	# metal contact exactly when a seek lands on the authored beat.
 	if absf(seconds - WIND_UP) < 0.0000001:
 		return 0.0
+	if absf(seconds - IGNITION) < 0.0000001:
+		return STILL_END
 	if seconds >= RELEASE:
 		return FLAT + (seconds - RELEASE)
 	for i in range(1, TIMING.size()):
@@ -153,16 +166,22 @@ func arrange() -> void:
 	shot_weight = 1.0 - ease_arc(retreat / 0.46)
 	if not muted:
 		cue = contact
-	if not muted or light_time >= 0.0:
+	if not muted or light_time > STILL_END:
 		light_time = contact
-	charge = smoothstep(-1.19, -0.096, light_time) * (1.0 - smoothstep(-0.014, 0.11, light_time)) * force
+	charge = smoothstep(-1.19, -0.096, light_time) * (1.0 - smoothstep(0.003, 0.113, light_time)) * force
 	# Last inhalation, metal contact, pressure striking the camera.
 	# Do not run a pressure pulse past a cancelled latch.
-	compression = ease_arc((light_time + 0.074) / 0.058) * (1.0 - ease_arc((light_time + 0.013) / 0.021)) * force
-	surge = ease_arc(light_time / 0.025) * (1.0 - ease_arc((light_time - 0.031) / 0.068)) * force
-	flash = smoothstep(-0.012, 0.004, light_time) * exp(-maxf(0.0, light_time - 0.032) * 7.5) * force
-	if muted and light_time < 0.0:
-		flash = 0.0
+	compression = ease_arc((light_time + 0.07) / 0.056) * (1.0 - ease_arc((light_time - 0.002) / 0.021)) * force
+	surge = ease_arc((light_time - 0.004) / 0.027) * (1.0 - ease_arc((light_time - 0.043) / 0.096)) * force
+	flash = smoothstep(0.003, 0.018, light_time) * exp(-maxf(0.0, light_time - 0.032) * 8.16) * force
+	# The wheel travels towards the eye while a spherical pressure front
+	# overtakes it. No light or recoil can start on an interrupted hold.
+	var fire := force if light_time > STILL_END else 0.0
+	dolly = ease_arc((age - IGNITION) / 0.327) * (1.0 - ease_arc((age - 3.06) / 0.516)) * fire
+	front = maxf(0.0, (age - 2.796) / (TRANSIT - 2.796)) if fire > 0.0 and age < 3.57 else 0.0
+	var passage := maxf(age - TRANSIT + 0.103, 0.0)
+	jolt = sin(36.0 * passage) * smoothstep(0.0, 0.091, passage) * exp(-5.54 * passage) * fire
+	jolt *= 1.0 - smoothstep(0.56, 0.87, passage)
 	recoil = smoothstep(0.012, 0.188, light_time) * (1.0 - smoothstep(0.188, 0.66, light_time)) * force
 	# A small wind backwards gives the springs room to overshoot. The
 	# impulse is evaluated in seconds even when a frame skips the latch.

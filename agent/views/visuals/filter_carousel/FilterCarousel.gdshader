@@ -114,6 +114,9 @@ vec2 surface_sample(int pair_id) {
 #include "res://agent/views/visuals/filter_carousel/Catalog.gdshaderinc"
 #include "res://agent/views/visuals/filter_carousel/Prints.gdshaderinc"
 #include "res://agent/views/visuals/filter_carousel/Surfaces.gdshaderinc"
+#include "res://agent/views/visuals/filter_carousel/Growth.gdshaderinc"
+#include "res://agent/views/visuals/filter_carousel/Craft.gdshaderinc"
+#include "res://agent/views/visuals/filter_carousel/Optics.gdshaderinc"
 
 // An averaged sample alone misses thin or widely spaced lettering. Cover the
 // four corners of a stroke-sized area and retain the strongest local contrast.
@@ -183,6 +186,30 @@ void fragment() {
 		filtered = liquid_chrome(uv, screen_size);
 	} else if (mode == 93) {
 		filtered = diffraction(uv, screen_size);
+	} else if (mode == 100) {
+		filtered = frost_ferns(uv, screen_size);
+	} else if (mode == 101) {
+		filtered = basalt_rift(uv, screen_size);
+	} else if (mode == 102) {
+		filtered = coral_labyrinth(uv, screen_size);
+	} else if (mode == 103) {
+		filtered = cable_knit(uv, screen_size);
+	} else if (mode == 104) {
+		filtered = combed_marble(uv, screen_size);
+	} else if (mode == 105) {
+		filtered = offset_rosette(uv, screen_size);
+	} else if (mode == 106) {
+		filtered = circuit_traces(uv, screen_size);
+	} else if (mode == 107) {
+		filtered = porcelain_gyroid(uv, screen_size);
+	} else if (mode == 108) {
+		filtered = crown_cut(uv, screen_size);
+	} else if (mode == 109) {
+		filtered = thin_film(uv, screen_size);
+	} else if (mode == 110) {
+		filtered = aurora_veil(uv, screen_size);
+	} else if (mode == 111) {
+		filtered = cloisonne_fans(uv, screen_size);
 	}
 
 	// Keep the grain bound to the substrate. Its visibility follows the

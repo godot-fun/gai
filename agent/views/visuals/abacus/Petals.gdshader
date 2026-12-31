@@ -127,5 +127,8 @@ void fragment() {
 	color += vec3(0.05, 0.68, 0.57) * strike_light.x * wire_light * 0.38;
 	color += vec3(0.117, 0.91, 0.97) * (0.11 + wire_light) * (echo.x + 0.33 * echo.y);
 	color += vec3(1.0, 0.62, 0.19) * (strike_light.y + 0.56 * echo.y) * (0.061 + wire_light);
+	float current = 0.5 + 0.5 * cos(sector * 0.69813 - 1.72);
+	vec3 halo = mix(vec3(0.07, 0.91, 1.0), vec3(1.0, 0.562, 0.121), current);
+	color += arrest() * (halo * wire_light * 0.91 + 0.19 * enamel + 0.21 * gilt * trim);
 	ALBEDO = color;
 }

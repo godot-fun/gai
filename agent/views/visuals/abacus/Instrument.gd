@@ -16,6 +16,7 @@ const FINISH := preload("res://agent/views/visuals/abacus/Finish.gdshader")
 const EXIT_DURATION := 1.78
 const DISTANCE := 22.0
 const FIELD := Vector2(12.0, 12.0)
+const MAX_TILES := 29
 const ROWS := 7
 
 static var brass_frame: ArrayMesh
@@ -42,6 +43,7 @@ var pivot := Vector2.ZERO
 var orbit_offset := Vector2.ZERO
 var axes := Basis.IDENTITY
 var scale_unit := 1.0
+var distance := DISTANCE
 var aim := Vector2.ZERO
 var ribbons := MultiMeshInstance3D.new()
 var dust := ShaderMaterial.new()
@@ -199,7 +201,7 @@ func fit(unit: float) -> void:
 
 ## Quantize allocations during a live resize and release MSAA buffers when hidden.
 func sync_resolution() -> void:
-	var tiles := clampi(ceili(size.x * 1.64 / 128.0), 3, 16)
+	var tiles := clampi(ceili(size.x * 2.13 / 128.0), 4, MAX_TILES)
 	stage.size = Vector2i(128, 128) * tiles if is_visible_in_tree() else Vector2i(2, 2)
 	pass
 
@@ -233,10 +235,24 @@ func pose(center: Vector2, unit: float, phase: float, gaze: Vector2, ending: flo
 	pitch += 0.29 * motion.draw - 0.054 * motion.recoil + 0.096 * motion.compression - 0.057 * motion.surge
 	yaw += motion.polarity * (0.21 * motion.draw + 0.071 * motion.release - 0.087 * motion.compression)
 	roll += motion.polarity * (0.128 * motion.draw + 0.18 * motion.recoil + 0.052 * motion.release - 0.056 * motion.compression)
+	# Let the rim face the audience at the latch. A real dolly changes
+	# the perspective of the spindles and the projected depth of the hub.
+	var frontal := motion.force * smoothstep(-0.07, -0.014, motion.light_time) * (1.0 - smoothstep(0.096, 0.287, motion.light_time))
+	pitch = lerpf(pitch, 0.036 - 0.17 * motion.dolly, frontal)
+	yaw = lerpf(yaw, motion.polarity * (-0.037 + 0.218 * motion.dolly), frontal)
+	roll += motion.polarity * (0.192 * motion.dolly - 0.032 * motion.jolt)
 	axes = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -pitch) * Basis(Vector3.BACK, roll)
-	camera.transform = Transform3D(axes, axes.z * DISTANCE)
+	var approach := 1.0 + 0.664 * motion.dolly
+	distance = DISTANCE / approach
+	camera.transform = Transform3D(axes, axes.z * distance)
+	# The transparent border travels with the wheel. The MSAA allocation
+	# is unchanged even when the blades move outside the original field.
+	var field := FIELD * approach
+	size = field * unit
+	finish.set_shader_parameter("field", field)
 	var zoom := 1.0 - 0.35 * arrival - 0.23 * ending
 	zoom *= 1.0 - 0.118 * motion.charge - 0.058 * motion.draw + 0.038 * motion.recoil + 0.061 * motion.release + 0.047 * motion.surge
+	zoom *= (1.0 + 0.142 * motion.compression) * approach
 	scale_unit = unit * zoom * lens_scale(motion.fold)
 	var offset := Vector2(-(1.05 + 0.50 * arc) * sin(yaw), 1.51 * arc * sin(pitch))
 	offset.y += arc * 0.61 * exp(-pow(motion.fold - 0.66, 2.0) / 0.029)
@@ -248,7 +264,7 @@ func pose(center: Vector2, unit: float, phase: float, gaze: Vector2, ending: flo
 	# inside it instead of moving the target's edges across the near rail.
 	position = center - size * 0.5
 	orbit_offset = (center - pivot) * Vector2(1.0, -1.0)
-	var film := camera.near / (scale_unit * DISTANCE)
+	var film := camera.near / (scale_unit * distance)
 	camera.set_frustum(size.y * film, orbit_offset * film, camera.near, camera.far)
 	assembly = clampf((phase - 0.28) / 0.62, 0.0, 1.0) * (1.0 - smoothstep(0.18, 0.87, ending))
 	var strike := motion.light()
@@ -294,7 +310,7 @@ func seat_pond(phase: float, end_age: float, unit: float, flare: float) -> void:
 	var dock := smoothstep(0.43, 0.94, motion.fold)
 	enamel.set_shader_parameter("flare", flare)
 	var depth := 4.26 * lift
-	var factor := 1.0 - depth / DISTANCE
+	var factor := 1.0 - depth / distance
 	var radius := lerpf(1.72 * dock, 2.76 * unit / scale_unit, lift) * factor
 	pond.visible = radius > 0.001
 	if not pond.visible:
@@ -321,7 +337,7 @@ func on_frame(flat: Vector3) -> Vector2:
 
 func project(point: Vector3) -> Vector2:
 	var view := point * axes
-	return pivot + Vector2(view.x, -view.y) * (scale_unit * DISTANCE / (DISTANCE - view.z))
+	return pivot + Vector2(view.x, -view.y) * (scale_unit * distance / (distance - view.z))
 
 
 ## Both decks are indexed from the beam outwards. Each bead travels the
@@ -351,14 +367,14 @@ func flight_point(column: int, row: int, target: Vector3, flight: float, time: f
 	var row_radius := 1.96 + 0.51 * order
 	var radius := lerpf(row_radius, 2.94 if upper else 3.97, spread) * size.x / FIELD.x
 	var depth := 1.1 + 1.6 * sin(angle * 2.0)
-	var xy := (Vector2.from_angle(angle) * radius + orbit_offset * spread) * (DISTANCE - depth) / (DISTANCE * scale_unit)
+	var xy := (Vector2.from_angle(angle) * radius + orbit_offset * spread) * (distance - depth) / (distance * scale_unit)
 	var arc := axes * Vector3(xy.x, xy.y, depth)
 	var center := target.lerp(arc, smoothstep(0.0, 0.67, flight))
 	# Lift the centre of the arc toward the camera without pushing the
 	# uppermost or lowermost bead over the edge of the film.
 	var lift := sin(PI * flight) * 1.48
 	var view := center * axes
-	var y := absf(view.y * scale_unit / size.y) * DISTANCE / (DISTANCE - view.z)
+	var y := absf(view.y * scale_unit / size.y) * distance / (distance - view.z)
 	center += axes.z * (lift * (1.0 - 0.94 * smoothstep(0.36, 0.457, y)))
 	return center
 

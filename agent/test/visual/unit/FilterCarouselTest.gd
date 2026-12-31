@@ -9,6 +9,7 @@ static func visual_type_test() -> void:
 
 
 static func preset_catalog_test() -> void:
+	assert(FilterCarousel.PRESETS.size() == 36)
 	var names: Dictionary[String, bool] = {}
 	var modes: Dictionary[int, bool] = {}
 	var families := FilterCarousel.Catalog.Family.values()
@@ -33,6 +34,7 @@ static func shader_and_presets_load_test() -> void:
 		effect.apply_preset(index)
 		var preset := FilterCarousel.PRESETS[index]
 		assert(effect.current_preset_name == preset["name"])
+		assert(effect.find_first_mode(preset["mode"]) == index, effect.current_preset_name)
 		assert(int(effect.filter_material.get_shader_parameter("mode")) == preset["mode"])
 		assert(is_equal_approx(float(effect.filter_material.get_shader_parameter("grain_strength")), preset["grain"]))
 		assert(is_equal_approx(float(effect.filter_material.get_shader_parameter("vignette_strength")), preset["vignette"]))
@@ -229,19 +231,26 @@ func material_motion_survives_without_grain_test() -> void:
 			effect.apply_preset(index)
 			effect.set_shared("grain_strength", 0.0)
 			effect.set_shared("vignette_strength", 0.0)
-			var frames: Array[Image] = []
-			for time: float in [0.4, 0.4 + 1.0 / 60.0, 1.51, 3.27, 0.4]:
-				effect.set_shared("signal_time", time)
-				await RenderingServer.frame_post_draw
-				frames.append(view.get_texture().get_image())
-			assert(frames.front().get_data() == frames.back().get_data(), effect.current_preset_name)
-			var step := material_difference(frames[0], frames[1])
-			var change := material_difference(frames[0], frames[2])
-			var later := material_difference(frames[2], frames[3])
-			assert(minf(change, later) > 0.022, effect.current_preset_name)
-			assert(step < 0.26 * change, effect.current_preset_name)
+			# Include the hour boundary to catch time wrapping and precision loss.
+			for start: float in [0.4, 3599.99]:
+				var label := "%s @ %.2fs" % [effect.current_preset_name, start]
+				var first := await material_frame(view, effect, start)
+				var adjacent := await material_frame(view, effect, start + 1.0 / 60.0)
+				var second := await material_frame(view, effect, start + 1.11)
+				var later := await material_frame(view, effect, start + 2.87)
+				var replay := await material_frame(view, effect, start)
+				assert(first.get_data() == replay.get_data(), label)
+				var change := material_difference(first, second)
+				assert(minf(change, material_difference(second, later)) > 0.022, label)
+				assert(material_difference(first, adjacent) < 0.26 * change, label)
 	view.free()
 	pass
+
+
+func material_frame(view: SubViewport, effect: FilterCarousel, time: float) -> Image:
+	effect.set_shared("signal_time", time)
+	await RenderingServer.frame_post_draw
+	return view.get_texture().get_image()
 
 
 func material_difference(first: Image, second: Image) -> float:

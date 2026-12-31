@@ -7,8 +7,8 @@ const Guardians := preload("res://agent/views/visuals/abacus/Guardians.gd")
 const CORONA := preload("res://agent/views/visuals/abacus/Corona.gdshader")
 const COLLISION := preload("res://agent/views/visuals/abacus/Collision.gdshader")
 const SHOWER := preload("res://agent/views/visuals/abacus/Shower.gdshader")
-# Background debris, two jets at the jaws and the forward burst.
-const COUNT := 4608 + 2 * 512 + 1280
+# Debris, two jets at the jaws, the forward burst and the suspended foil.
+const COUNT := 4608 + 2 * 512 + 1280 + 384
 const START := -1.27
 const FINISH := 2.47
 
@@ -74,7 +74,7 @@ func frame(rig: Instrument, pair: Guardians, unit: float, light: bool) -> void:
 	var motion := rig.motion
 	var t := motion.light_time
 	var wave := Vector4.ZERO
-	if t > 0.0 and t < 0.84 and motion.force > 0.0:
+	if t > motion.STILL_END and t < 0.84 and motion.force > 0.0:
 		wave = Vector4(origin.x, origin.y, t, motion.polarity * motion.force)
 	if shock != wave:
 		shock = wave

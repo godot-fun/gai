@@ -11,7 +11,11 @@ uniform float phase;
 uniform vec4 action;
 uniform float perspective;
 uniform float pounce;
+uniform vec3 grazing; // focus station, near surface depth, weight
 uniform vec3 grip;
+uniform vec3 rake;
+uniform mat4 palm;
+uniform vec3 crook;
 uniform float breath;
 uniform float flare;
 uniform float reveal;
@@ -22,6 +26,7 @@ varying float along;
 varying float front;
 varying vec3 bind_pose;
 varying flat float part;
+varying flat float foreleg;
 
 mat2 hinge(float a) {
 	return mat2(vec2(cos(a), sin(a)), vec2(-sin(a), cos(a)));
@@ -40,6 +45,8 @@ void grasp(inout vec3 p, inout vec3 n, float joint, vec2 weights, mat3 frame) {
 	float draw = action.x * (1.0 - action.y);
 	float reach = action.y * (0.88 + 0.12 * flank) + abs(action.w) * 0.56;
 	reach = max(reach, pounce * (hind ? 0.27 : 1.0 + 0.15 * flank));
+	float tuck = !hind && flank > 0.0 ? rake.x : 0.0;
+	reach = mix(reach, -0.52, tuck);
 	float counter = hind ? -0.63 : 1.0;
 	vec2 elbow = vec2(hind ? 0.24 : -0.31, -0.408);
 	vec2 paw = vec2((hind ? -0.14 : 0.18) - 0.12 * flank, -0.798 + 0.066 * flank);
@@ -64,7 +71,8 @@ void grasp(inout vec3 p, inout vec3 n, float joint, vec2 weights, mat3 frame) {
 	vec2 socket = vec2(-0.038, 0.208 * flank);
 	p.yz = spread * (p.yz - socket) + socket;
 	n.yz = spread * n.yz;
-	float thrust = max(max(action.y, pounce), 0.61 * action.w);
+	p = mix(p, vec3(0.0, socket) + (p - vec3(0.0, socket)) * 0.67, tuck);
+	float thrust = max(max(action.y, pounce), 0.61 * action.w) * (1.0 - tuck);
 	if (!hind && thrust > 0.0) {
 		// Solve the shoulder swing from the articulated wrist to the grip
 		// direction, retaining the distinct depth of the left and right paws.
@@ -89,6 +97,51 @@ void grasp(inout vec3 p, inout vec3 n, float joint, vec2 weights, mat3 frame) {
 	}
 }
 
+// Map a limb between two joints, keeping its thickness independent
+// of its new length. The rings shared by two bones blend at the hinge.
+vec3 bone(vec3 p, vec3 root, vec3 end, vec3 a, vec3 b, vec2 radii, mat3 frame, inout vec3 n) {
+	vec3 direction = end - root;
+	float u = dot(p - root, direction) / dot(direction, direction);
+	vec3 offset = frame * (p - mix(root, end, u));
+	vec3 axis = normalize(frame * direction);
+	vec3 target = normalize(b - a);
+	vec3 normal = cross(axis, target);
+	float angle = atan(length(normal), dot(axis, target));
+	normal /= max(0.00001, length(normal));
+	n = swing(frame * n, normal, angle);
+	return mix(a, b, u) + swing(offset, normal, angle) * mix(radii.x, radii.y, clamp(u, 0.0, 1.0));
+}
+
+// The splayed hand is pinned to the same wrist that terminates the
+// forearm. Separate the finger fan from the flexion of the whole palm.
+vec3 lunge(vec3 p, inout vec3 n, vec4 base, mat3 frame, float section, vec2 weights) {
+	vec3 pivot = vec3(0.0, -0.038, -0.208);
+	vec3 elbow = vec3(-0.31, -0.408, -0.398);
+	vec3 hand = vec3(0.30, -0.864, -0.548);
+	if (section < -2.25) {
+		p -= hand;
+		float id = round(weights.y * 255.0);
+		if (id > 0.5) {
+			mat2 fan = hinge((id - 2.5) * (0.142 - 0.309 * rake.y));
+			mat2 curl = hinge(0.356 * rake.y - 0.078);
+			p.xy = fan * p.xy;
+			n.xy = fan * n.xy;
+			p.yz = curl * p.yz;
+			n.yz = curl * n.yz;
+		}
+		n = normalize(transpose(inverse(mat3(palm))) * n);
+		return (palm * vec4(p, 1.0)).xyz;
+	}
+	vec3 root = base.xyz + frame * pivot * base.a;
+	float size = length(palm[0].xyz);
+	float bend = mix(base.a, size, 0.329);
+	vec3 n2 = n;
+	vec3 upper = bone(p, pivot, elbow, root, crook, vec2(base.a, bend), frame, n);
+	vec3 lower = bone(p, elbow, hand, crook, palm[3].xyz, vec2(bend, size), frame, n2);
+	n = normalize(mix(n, n2, weights.x));
+	return mix(upper, lower, weights.x);
+}
+
 void vertex() {
 	part = round(COLOR.r * 255.0);
 	along = UV2.x;
@@ -101,6 +154,8 @@ void vertex() {
 	vec3 z = normalize(cross(x, up));
 	mat3 frame = mat3(x, cross(z, x), z);
 	vec3 p = VERTEX + vec3(along, 0.0, 0.0);
+	vec3 rest = p;
+	vec3 surface = NORMAL;
 	if (UV2.y < -2.5) {
 		// A narrow blink follows the slant of the socket, pupil and catchlight.
 		float beat = phase * 1.19 + sin(phase * 0.64) * 0.26;
@@ -144,8 +199,14 @@ void vertex() {
 	vec3 offset = frame * p * center.a;
 	offset.xy /= max(0.58, 1.0 - perspective * offset.z);
 	world = center.xyz + offset;
-	VERTEX = world;
 	NORMAL = frame * NORMAL;
+	foreleg = float(UV2.y < -1.5 && UV2.y > -2.5 && along < 2.84);
+	if (rake.x > 0.0 && foreleg > 0.5) {
+		vec3 reach = lunge(rest, surface, center, frame, UV2.y, COLOR.gb);
+		world = mix(world, reach, rake.x);
+		NORMAL = normalize(mix(NORMAL, surface, rake.x));
+	}
+	VERTEX = world;
 }
 
 // Staggered rows of convex scales. Each lip catches a separate strip of light.
@@ -240,6 +301,39 @@ void fragment() {
 		color = alloy * (0.79 + 0.21 * sun - 0.21 * line) + gilt * (0.11 * ridge + 0.38 * rim);
 		color = mix(color, shadow * 0.61 + 0.24 * glaze + 0.25 * window, cuff * 0.74);
 		color += gilt * 0.524 * exp(-181.0 * abs(abs(UV.x - 0.146) - 0.024));
+	} else if (part == 17.0) {
+		// A dark channel in each blade catches a narrow line of reflected
+		// enamel from the next. Preserve the gilded cutting edge.
+		float side = 0.5 + 0.5 * cos(2.0 * TAU * UV.y);
+		float inner = (1.0 - smoothstep(0.09, 0.81, side)) * sin(PI * UV.x);
+		float keel = pow(max(0.0, 1.0 - side), 9.0);
+		float rake_line = exp(-abs(side - 0.292 - 0.145 * sin(UV.x * PI)) * 37.0);
+		float line = pow(0.5 + 0.5 * cos(118.0 * UV.y - UV.x * 3.17), 7.0);
+		vec3 inlay = mix(shadow, glaze, 0.19 + 0.303 * sun) + 0.09 * line * gilt;
+		color = mix(alloy, inlay, 0.93 * inner);
+		color += (0.51 * rake_line + 0.37 * keel) * smoothstep(0.18, 0.59, UV.x) * gilt;
+		color += rim * gilt * 0.43 + 0.17 * fill;
+		color *= smoothstep(0.04, 0.48, UV.x) * 0.89 + 0.26;
+	} else if (part == 15.0) {
+		// Polished keratin has a darker root, narrow striations, a hot
+		// convex edge and a translucent point lit by the grazing glass.
+		float tip = smoothstep(0.22, 1.0, UV.x);
+		float edge = pow(0.5 + 0.5 * cos(TAU * UV.y * 2.0), 13.0);
+		float grain = stone_noise(vec2(5.0 * UV.x, 186.0 * UV.y));
+		float seam = smoothstep(0.0, 0.36, UV.x + 0.034 * grain);
+		vec3 ivory = mix(vec3(0.63, 0.35, 0.16), vec3(1.0, 0.98, 0.86), 0.23 + 0.77 * sun);
+		ivory = mix(ivory, vec3(0.82, 0.99, 1.0), float(jade) * (0.16 + 0.37 * sun));
+		color = mix(alloy * 0.67, ivory, seam) * (0.57 + 0.27 * sun + 0.22 * grain + 0.18 * tip);
+		color += pearl_color * (0.42 * edge + 0.4 * rim + 0.62 * window + 0.38 * fill);
+		float split = pow(0.5 + 0.5 * sin(UV.y * TAU * 3.0 + UV.x * 1.33), 21.0);
+		color *= 0.74 + 0.22 * seam - 0.18 * split;
+		color += vec3(0.97, 0.92, 0.78) * split * (0.17 + 0.56 * sun);
+		color += (jade ? vec3(0.19, 0.78, 1.0) : vec3(1.0, 0.59, 0.19)) * rake.z * tip * tip * 0.67;
+	} else if (part == 16.0) {
+		float groove = abs(fract(UV.y * 11.0 + UV.x * 0.57) - 0.5);
+		float crest = pow(0.5 + 0.5 * cos(UV.y * 11.0 * TAU + UV.x * 3.58), 5.0);
+		color = mix(hide, alloy, 0.29 + 0.29 * crest) * (0.67 + 0.33 * sun);
+		color += gilt * (0.32 * rim + 0.29 * exp(-groove * 32.0)) + 0.45 * window;
 	} else if (part == 2.0) {
 		color = mix(vec3(0.38, 0.17, 0.062), vec3(1.0, 0.97, 0.812), 0.28 + 0.72 * sun);
 		color *= 0.66 + 0.48 * smoothstep(0.02, 0.74, UV.x);
@@ -268,18 +362,54 @@ void fragment() {
 		color += vec3(1.0, 0.21, 0.041) * depth * depth * (0.18 + 0.71 * pounce);
 	} else if (part == 9.0) {
 		vec3 relief = scales(UV * vec2(1.47, 0.67));
-		color = mix(hide * (0.48 + 0.66 * relief.y), alloy, (0.39 * sun + 0.22) * relief.x);
+		float strip = pow(0.5 + 0.5 * cos(19.0 * UV.x + relief.z * 5.3), 6.0);
+		vec3 base = hide * (0.56 + 0.51 * relief.y) + pearl_color * strip * (0.06 + 0.17 * rim);
+		color = mix(base, alloy, (0.39 * sun + 0.22) * relief.x);
+		color += pearl_color * (0.14 * rim + 0.16 * fill) + 0.09 * stone_noise(UV * vec2(173.0, 39.0)) * glaze;
 	} else if (part == 10.0) {
-		// Dark recesses, polished convex faces and a fine hammered bevel.
-		float layer = smoothstep(0.17, 0.59, UV.x);
-		float grain = stone_noise(vec2(UV.x * 9.0 + front * 19.0, UV.y * 5.3));
+		// Hand-engraved scutes. The nested edges follow the actual curved
+		// overhang. Filter the grooves as the plates move away from us.
+		float grain = stone_noise(vec2(UV.x * 14.0 + front * 21.0, UV.y * 7.3));
+		float age = stone_noise(vec2(front * 6.93, bind_pose.z * 18.3 + 14.2 * bind_pose.y));
 		float edge = smoothstep(0.876, 0.955, UV.x);
-		float fillet = exp(-abs(UV.x - 0.79) * 57.0);
 		float glint = sparkle(r, vec3(0.49, 0.75, 0.46), 29.0);
-		float patina = (0.86 + 0.16 * grain) * (1.0 - 0.31 * UV.y * UV.y);
-		color = hide * patina * (0.36 + layer * 0.74) + pearl_color * glint * 0.67;
-		color = mix(color, alloy, edge * (0.53 + 0.37 * sun));
-		color += gilt * fillet * 0.27 * sun;
+		float width = fwidth(UV.x) + 0.31 * fwidth(UV.y);
+		float detail = 1.0 - smoothstep(0.041, 0.126, width);
+		float layer = smoothstep(0.193, 0.73, UV.x);
+		float patina = (0.79 + 0.119 * age + 0.154 * grain) * (1.0 - 0.39 * UV.y * UV.y);
+		color = hide * patina * (0.352 + layer * 0.74) + pearl_color * glint * 0.7;
+		color = mix(color, alloy, edge * (0.58 + 0.35 * sun));
+		float shine = 0.5 + 0.5 * sin(front * 2.57 - 12.7 * phase + 3.1 * r.y);
+		float hot = pow(shine, 11.0);
+		float facing = clamp(0.5 + dot(n, normalize(vec3(-0.31, 0.61, 0.5))), 0.0, 1.0);
+		vec3 fire = mix(glaze, pearl_color, 0.57 + 0.23 * hot);
+		float wall = 1.0 - smoothstep(0.84, 1.0, abs(UV.y));
+		float etch = UV.x + 0.108 * UV.y * UV.y;
+		float line = exp(-abs(etch - 0.784) * 65.0);
+		float carve = exp(-abs(etch - 0.733) * 76.0);
+		float lip = exp(-abs(UV.x - 0.908) * 81.0);
+		color *= 1.0 - detail * (0.61 * carve + 0.19 * line);
+		color += fire * line * wall * (0.168 + 0.39 * facing + 0.74 * hot) * detail;
+		color += gilt * lip * (0.17 + 0.59 * facing + 0.66 * hot);
+		float feather = abs(UV.y) + 0.397 * (UV.x - 0.63) + 0.012 * grain;
+		float stria = pow(0.5 + 0.5 * cos(36.0 * feather), 4.0);
+		float seed = length(vec2((UV.x - 0.55) * 2.1, UV.y));
+		float heart = exp(-abs(seed - 0.191) * 35.0) * (1.0 - smoothstep(0.481, 0.625, UV.x));
+		color += detail * fire * (0.096 * stria * layer * (1.0 - edge) + 0.29 * heart) * (0.39 + facing);
+		color += fire * (0.10 + 0.39 * sun) * hot * layer;
+		if (grazing.z > 0.0) {
+			// A reflected band of the opposite dragon crosses the relief.
+			// Thin incisions break up the band along the rim of each scale.
+			float land = along - grazing.x + 0.39 * n.y - 0.12 * r.x;
+			float sweep = exp(-abs(land) * 2.43) * grazing.z;
+			float glancing = pow(max(0.0, 0.55 + 0.45 * r.y), 4.0);
+			float strake = exp(-abs(etch - 0.612 + 0.042 * sin(5.0 * UV.y)) * 134.0);
+			float rimlet = exp(-abs(etch - 0.844 + 0.014 * age) * 175.0);
+			vec3 reflected = jade ? vec3(1.0, 0.61, 0.156) : vec3(0.17, 0.91, 1.0);
+			color *= 1.0 - grazing.z * (0.131 * (1.0 - facing) + 0.34 * strake * detail);
+			color += mix(pearl_color, reflected, 0.68) * sweep * (0.083 + 0.54 * glancing + 0.48 * lip);
+			color += mix(gilt, reflected, 0.42 * hot) * detail * (0.31 + 1.06 * sweep) * rimlet;
+		}
 		color *= 0.34 + 0.66 * smoothstep(0.12, 0.94, distance_from_head);
 	} else if (part == 11.0) {
 		vec3 inlay = jade ? vec3(0.004, 0.16, 0.174) : vec3(0.223, 0.031, 0.008);
@@ -289,6 +419,16 @@ void fragment() {
 		color = vec3(0.031, 0.005, 0.004) + 0.12 * rim * glaze;
 	} else if (part == 13.0) {
 		color = vec3(0.063, 0.002, 0.006) * (0.48 + 0.53 * sun) + 0.12 * rim * glaze;
+	}
+	if (foreleg > 0.5 && rake.x > 0.0) {
+		float shine = sparkle(r, vec3(0.38, -0.69, 0.93), 17.0);
+		float facing = smoothstep(-0.12, 0.89, n.z);
+		float lead = max(0.0, dot(n, normalize(vec3(jade ? -0.81 : 0.81, 0.45, 0.24))));
+		vec3 trim = jade ? vec3(0.098, 0.91, 1.0) : vec3(1.0, 0.561, 0.118);
+		float strike = (0.31 + 0.69 * rake.z) * pow(max(0.0, -n.y), 3.0) * facing;
+		float rim_light = part == 15.0 ? 0.43 : 0.92;
+		color += rake.x * rim_light * (pearl_color * (0.614 * shine + 0.31 * rim + 0.096 * lead)
+				+ trim * (0.12 * lead * lead + 0.58 * strike));
 	}
 	float wave = exp(-abs(distance_from_head - 15.0 * (1.0 - flare)) * 1.15);
 	vec3 to_pearl = pearl - world;
@@ -331,7 +471,13 @@ void fragment() {
 	if (CAMERA_VISIBLE_LAYERS == 1u) {
 		float depth = world.z + 1.18 * (1.0 - smoothstep(1.9, 4.6, along));
 		float sharp = (1.0 - smoothstep(1.1, 6.4, along)) * smoothstep(-1.3, 1.26, depth);
-		color = vec3(smoothstep(-0.072, 0.072, depth), 0.0, sharp);
+		sharp = max(sharp, smoothstep(3.2, 6.1, depth));
+		// The green channel isolates each finger held against the lens
+		// and, later, the narrow strip of back crossing the focus plane.
+		float offset = length(vec2(0.64 * (along - grazing.x), world.z - grazing.y));
+		float in_focus = 1.0 - smoothstep(0.39, 2.48, offset);
+		float hold = grazing.z > 0.0 ? in_focus : foreleg * rake.x;
+		color = vec3(smoothstep(-0.072, 0.072, depth), hold, sharp);
 	}
 	ALBEDO = color;
 }

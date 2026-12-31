@@ -96,7 +96,7 @@ void vertex() {
 		light *= (0.56 + 0.44 * tilt * tilt) * smoothstep(1.61, 3.7, d);
 		cold = step(0.87, seed);
 		foil = 1.0;
-	} else {
+	} else if (id < 6912.0) {
 		// The cone grazes the virtual camera. Perspective accelerates
 		// each glint as it approaches, then throws it out of focus.
 		bool nose = id < 5632.0;
@@ -122,6 +122,32 @@ void vertex() {
 		light = power * smoothstep(0.06, 0.35, t) * (1.0 - smoothstep(0.78, 1.0, t));
 		light *= (0.76 + 0.66 * sparkle) * (1.0 - blur * 0.52);
 		cold = nose ? float(moon) : step(0.23, sin(arc * 3.0 + polarity * seed));
+	} else {
+		// Metal filings spiral into the closing ring. The same pieces
+		// hang at the clasp and tumble towards the eye after ignition.
+		float shard = hash21(vec2(id, 1.97));
+		float settling = smoothstep(-0.414, -0.004, time);
+		float birth = -0.321 + spin * 0.193;
+		float travel = max(0.0, time - 0.004 - 0.044 * spin * spin);
+		float run = travel / (0.096 + 0.156 * height);
+		float z = 1.0 / max(0.071, 1.0 - run * (0.93 + 0.08 * seed));
+		float r = 2.18 + 7.15 * sqrt(seed) + 4.81 * (1.0 - settling);
+		float side = sin(arc * 3.0) > 0.0 ? 1.0 : -1.0;
+		float axis = arc + bearing + side * (0.86 * settling + 0.337 * travel + time * 0.63);
+		point += radial(axis) * (r + (1.71 + 2.21 * spin) * travel) * z;
+		float tumble = time * (15.0 + 21.4 * height) + 7.21 * travel;
+		tilt = cos(tumble * side + 25.71 * spin);
+		float short_axis = 0.031 + 0.143 * pow(shard, 4.0);
+		float flare = pow(max(0.0, cos(tumble + arc)), 13.0);
+		blur = smoothstep(1.38, 3.61, z);
+		angle = axis + (1.27 + 1.04 * spin + 0.78 * tilt) * side * (1.0 - smoothstep(0.0, 0.53, run));
+		width = short_axis * z * (0.19 + 0.93 * abs(tilt) + blur);
+		streak = short_axis * (1.53 + 2.24 * spin) * z + min(3.1, 1.11 * run * run * z);
+		light = smoothstep(birth, birth + 0.136, time) * (1.0 - smoothstep(0.58, 1.01, run));
+		light *= (0.42 + 0.39 * abs(tilt) + 0.68 * flare) * (1.0 - 0.65 * blur);
+		light *= smoothstep(2.21, 4.72, r) * (0.47 + 0.53 * smoothstep(0.22, 0.67, abs(sin(axis))));
+		cold = step(0.17, polarity * sin(axis - 0.28) + 0.47 * (spin - 0.5));
+		foil = 2.0;
 	}
 	vec3 gold = mix(vec3(1.0, 0.372, 0.03), vec3(1.0, 0.959, 0.534), height);
 	vec3 jade = mix(vec3(0.017, 0.684, 0.774), vec3(0.495, 1.0, 0.937), spin);
@@ -142,7 +168,16 @@ void fragment() {
 		float streak = (1.0 - smoothstep(0.25, 0.98, abs(p.y))) * (1.0 - smoothstep(0.1, 0.96, abs(p.x)));
 		alpha = mix(alpha, streak, blur);
 	}
-	if (foil > 0.5) {
+	if (foil > 1.5) {
+		// Two planes sharing a hammered fold catch the light in turn.
+		float v = p.y + 0.23 * p.x;
+		float outline = 1.0 - max(abs(v) + 0.59 * abs(p.x), abs(p.x) + 0.28 * v);
+		float soft = 0.163 + 0.632 * blur;
+		alpha = smoothstep(-soft, soft, outline);
+		float glint = exp(-23.0 * abs(v)) + 0.42 * exp(-12.1 * abs(outline));
+		hot = min(1.0, glint + 0.51 * max(0.0, tilt * sign(v)) + 0.389 * blur);
+		alpha *= 0.54 + 0.46 * smoothstep(-0.13, 0.12, v * sign(tilt));
+	} else if (foil > 0.5) {
 		float edge = 1.0 - abs(p.y) - 0.91 * abs(p.x);
 		alpha = smoothstep(-0.18, 0.15, edge);
 		hot = 0.53 * smoothstep(0.11, 0.94, sign(p.y) * tilt);

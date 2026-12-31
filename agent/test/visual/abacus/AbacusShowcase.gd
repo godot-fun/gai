@@ -3,6 +3,8 @@ extends ColorRect
 ## Standalone rehearsal for rare carries and tool rollbacks. Run this scene
 ## with F6. Space pauses. Comma/period step back/forward, 1–6 jump to
 ## cues. 7/8 freeze at the impacts, 9/0 at the two lead lunges.
+## Q/W inspect the claw marks, E/R ride each spine. T holds the finished
+## dial in eclipse, Y catches the wave as it reaches the lens.
 ## S toggles quarter speed, L changes the light and Esc exits.
 ## This scene uses synthetic events and never starts a live session.
 const STEP := 1.0 / 60.0
@@ -10,8 +12,20 @@ const SUBSTEPS := 4
 const FRAMES := 1560
 const FIRST := 324
 const SECOND := 938
-const PEAK := roundi(Abacus.Instrument.DialMotion.CREST / STEP)
+const Motion := Abacus.Instrument.DialMotion
+const PEAK := roundi(Motion.CREST / STEP)
+const ECLIPSE := roundi((Motion.WIND_UP + Motion.HOLD * 0.5) / STEP)
+const WAVE := roundi((Motion.TRANSIT - 0.15) / STEP)
+const SWIPE := 56
+const PASSING := 303
 const CLOSE_UP := 44
+const STILLS := {
+	KEY_7: FIRST + PEAK, KEY_8: SECOND + PEAK,
+	KEY_9: FIRST + CLOSE_UP, KEY_0: SECOND + CLOSE_UP,
+	KEY_Q: FIRST + SWIPE, KEY_W: SECOND + SWIPE,
+	KEY_E: FIRST + PASSING, KEY_R: SECOND + PASSING,
+	KEY_T: FIRST + ECLIPSE, KEY_Y: FIRST + WAVE
+}
 const CUES := [24, 258, FIRST - 6, 673, SECOND - 18, 1426]
 const CHUNK := "A passage of streamed text. "
 const SESSION := 1
@@ -74,14 +88,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			gdf.shutdown()
 		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6:
 			seek(CUES[event.keycode - KEY_1])
-		KEY_7, KEY_8:
-			paused = true
-			seek((FIRST if event.keycode == KEY_7 else SECOND) + PEAK)
-		KEY_9, KEY_0:
-			paused = true
-			seek((FIRST if event.keycode == KEY_9 else SECOND) + CLOSE_UP)
 		_:
-			return
+			if not STILLS.has(event.keycode):
+				return
+			paused = true
+			seek(STILLS[event.keycode])
 	get_viewport().set_input_as_handled()
 	pass
 

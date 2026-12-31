@@ -109,16 +109,19 @@ func advance_to_pose(effect: Abacus, contact: float) -> void:
 
 
 ## The cue interpolator must stay strictly forward through a skip, even
-## in the interval that stretches 36 ms of motion across the flash.
+## when the clasp advances just 2.52 ms in 420 ms of screen time.
 func speed_ramps_hold_contact_without_reversing_time_test() -> void:
 	var motion := Abacus.Instrument.DialMotion.new()
 	var prior := motion.READY
 	for i in range(1, ceili((motion.RELEASE + 0.28) * 480.0)):
 		var stamp := motion.shot_time(i / 480.0)
 		var rate := (stamp - prior) * 480.0
-		assert(rate > 0.05 and rate < 2.0)
+		assert(rate > motion.STILL_RATE - 0.0001 and rate < 2.0)
 		prior = stamp
 	assert(motion.shot_time(motion.WIND_UP) == 0.0)
+	for i in range(-9, 34):
+		var stamp := motion.shot_time(motion.WIND_UP + i / 100.0)
+		assert(absf(stamp - 0.00006 * i) < 0.000001)
 	assert(is_equal_approx(motion.shot_time(motion.CREST), 0.036))
 	assert(is_equal_approx(motion.shot_time(motion.RELEASE), motion.FLAT))
 	for key: Vector3 in motion.TIMING:
@@ -147,9 +150,11 @@ func real_bead_stops_land_during_the_optical_hold_test() -> void:
 	for i in range(36):
 		effect.step_abacus(1.0 / 120.0)
 	assert(is_equal_approx(effect.event_time - wall, 0.30))
-	assert(effect.clock - phase < 0.037 and effect.clock - phase > 0.028)
+	assert(absf(effect.clock - phase - 0.30 * motion.STILL_RATE) < 0.000001)
 	assert(is_equal_approx(effect.clock - phase, motion.contact))
 	assert(effect.rods[0].lower_pos == 1.0 and not effect.clacks.is_empty())
+	assert(motion.surge == 0.0 and motion.flash == 0.0 and motion.compression > 0.99)
+	effect.step_abacus(motion.CREST - motion.age)
 	assert(motion.surge > 0.98 and motion.flash > 0.94)
 	effect.free()
 	pass
@@ -240,10 +245,131 @@ func live_tool_frames_both_faces_then_accelerates_into_the_seal_test() -> void:
 	pass
 
 
+## Re-project the 3D hooks through the camera bank. The end of each cut
+## lives in film coordinates and must remain under the nail on a resize.
+func all_four_talons_meet_their_cuts_on_either_lead_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	effect.step_abacus(5.4)
+	for lead in range(2):
+		effect.motion.summon()
+		for t: float in [-0.798, -0.77, -0.69, -0.622, -0.478, -0.455, -0.383]:
+			advance_to_pose(effect, t)
+			var actor := effect.guardians.pair[lead if t < -0.55 else 1 - lead]
+			var paw := actor.paw
+			for bounds: Vector2 in [Vector2(1600, 900), Vector2(720, 1280), Vector2(891, 810), Vector2(1024, 768)]:
+				effect.size = bounds
+				effect.update_view(0.0)
+				var rake: Vector3 = actor.skin.get_shader_parameter("rake")
+				var palm: Transform3D = actor.skin.get_shader_parameter("palm")
+				var grooves: PackedVector4Array = effect.lens.glass.get_shader_parameter("grooves")
+				var scrape: Vector4 = effect.lens.glass.get_shader_parameter("scrape")
+				assert(rake.x > 0.999 and rake.z > 0.5 and scrape.x > 0.05 and scrape.z == actor.hand)
+				assert(palm.is_equal_approx(paw.palm) and paw.elbow.is_finite())
+				assert(effect.guardians.depth_map.render_target_update_mode == SubViewport.UPDATE_WHEN_VISIBLE)
+				var occlusion: float = effect.guardians.aura.get_shader_parameter("strike")
+				assert(occlusion > 0.9)
+				assert(paw.hooks.size() == 4 and grooves.size() == 12)
+				for i in range(4):
+					var p := palm * paw.finger(paw.hooks[i], i, rake.y)
+					var nail := effect.lens.framing * (bounds * 0.5 + Vector2(p.x, -p.y) * effect.unit)
+					var cut := grooves[3 * i + 2]
+					var pixel := bounds * 0.5 + Vector2(cut.z, cut.w) * minf(bounds.x, bounds.y)
+					assert(nail.distance_to(pixel) < 0.01 and p.z < effect.guardians.camera.position.z - 0.2)
+					assert(Rect2(Vector2.ZERO, bounds).grow(-10.0).has_point(nail))
+		effect.step_abacus(effect.motion.CYCLE + 0.1 - effect.motion.age)
+		effect.update_view(0.0)
+		var resting: Vector4 = effect.lens.glass.get_shader_parameter("scrape")
+		assert(resting.x == 0.0)
+	effect.free()
+	pass
+
+
+## Before ignition there must be no light wall. The pressure sphere then
+## sweeps the visible sensor as the dial starts to recede.
+func the_wave_crosses_the_lens_after_an_unbroken_hold_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	effect.step_abacus(5.4)
+	var m := effect.motion
+	for bounds: Vector2 in [Vector2(1560, 900), Vector2(720, 1280), Vector2(1080, 1010)]:
+		effect.size = bounds
+		m.summon()
+		effect.step_abacus(m.WIND_UP)
+		effect.update_view(0.0)
+		var rig := effect.instrument
+		var sensor := rig.stage.size
+		var latch := effect.lens.framing * rig.clasp(1.0)
+		var before := rig.distance
+		for i in range(11):
+			effect.step_abacus(m.HOLD / 11.0)
+			effect.update_view(0.0)
+			assert(m.fold == 1.0 and m.compression > 0.99)
+			assert(m.front == 0.0 and m.flash == 0.0 and m.jolt == 0.0 and effect.conjunction.shock == Vector4.ZERO)
+			var veil: Vector4 = effect.lens.glass.get_shader_parameter("wavefront")
+			assert(veil.x == 0.0 and veil.w == 0.0)
+			assert(latch.distance_to(effect.lens.framing * rig.clasp(1.0)) < effect.unit * 0.021)
+		var wave := 0.0
+		for t: float in [m.CREST, 3.061, 3.15, m.TRANSIT, m.TRANSIT + 0.08]:
+			effect.step_abacus(t - m.age)
+			effect.update_view(0.0)
+			var front: Vector4 = effect.lens.glass.get_shader_parameter("wavefront")
+			var uv: Vector2 = effect.lens.glass.get_shader_parameter("center")
+			var projected := effect.lens.framing * rig.project(m.center)
+			assert((uv * bounds).distance_to(projected) < 0.01)
+			assert(is_equal_approx(front.x, m.front) and front.x > wave and front.z == m.polarity)
+			assert(rig.stage.size == sensor and effect.get_transform().is_equal_approx(Transform2D.IDENTITY))
+			wave = front.x
+			if t == m.CREST:
+				assert(wave > 0.29 and wave < 0.42 and m.flash > 0.94)
+			if t == 3.061:
+				assert(rig.distance < 0.62 * before and m.dolly > 0.99)
+			if t == m.TRANSIT:
+				assert(is_equal_approx(wave, 1.0))
+		effect.step_abacus(m.CYCLE + 0.1 - m.age)
+		effect.update_view(0.0)
+		assert(m.dolly == 0.0 and m.front == 0.0 and m.jolt == 0.0)
+		assert(is_equal_approx(rig.distance, before) and effect.lens.framing.is_equal_approx(Transform2D.IDENTITY))
+	effect.free()
+	pass
+
+
+func the_camera_rides_the_near_scales_of_each_dragon_test() -> void:
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	var effect := mount_abacus()
+	effect.step_abacus(5.4)
+	var lens := effect.lens
+	var pair := effect.guardians
+	assert(effect.register.get_index() < pair.foreground.get_index())
+	for lead in range(2):
+		effect.motion.summon()
+		for t: float in [1.18, 1.26, 1.34, 2.625, 2.67, 2.72]:
+			advance_to_pose(effect, t)
+			var rider := pair.pair[lead if t < 2.0 else 1 - lead]
+			for bounds: Vector2 in [Vector2(1600, 900), Vector2(720, 1280), Vector2(946, 860)]:
+				effect.size = bounds
+				effect.update_view(0.0)
+				var spine := rider.paw.joint(rider.frames, lens.station)
+				var target := lens.framing * (bounds * 0.5 + Vector2(spine.origin.x, -spine.origin.y) * effect.unit)
+				var scale_on_glass := lens.zoom * effect.unit / minf(bounds.x, bounds.y)
+				var light: Vector3 = rider.skin.get_shader_parameter("grazing")
+				var slope: Vector3 = lens.glass.get_shader_parameter("glide")
+				assert(lens.skim > 0.99 and scale_on_glass > (0.30 if t < 2.0 else 0.24))
+				assert(is_equal_approx(light.x, lens.station) and light.z > 0.99 and light.y > spine.origin.z)
+				assert(slope.z > 0.99 and Vector2(slope.x, slope.y).length() > 0.99)
+				assert(target.distance_to(bounds * 0.5) < 0.12 * maxf(bounds.x, bounds.y))
+				assert(pair.camera.size * effect.unit < pair.size.y * 0.58)
+				assert(pair.camera.position == pair.depth_camera.position)
+				assert(lens.stage.get_transform().is_equal_approx(lens.framing))
+		effect.step_abacus(effect.motion.CYCLE - effect.motion.age + 0.05)
+	effect.free()
+	pass
+
+
 func interruption_does_not_start_a_later_lunge_test() -> void:
 	await (Engine.get_main_loop() as SceneTree).process_frame
 	var effect := mount_abacus()
-	for when: float in [0.12, 0.72, 1.13, 2.39, 2.75, 4.68]:
+	for when: float in [0.12, 0.72, 1.13, 2.39, 2.58, 2.73, 2.75, 4.68, 5.03, 6.4]:
 		for stop: bool in [false, true]:
 			effect.on_agent_start(1)
 			effect.step_abacus(5.26)
@@ -258,8 +384,10 @@ func interruption_does_not_start_a_later_lunge_test() -> void:
 			for i in range(18):
 				effect._process(1.0 / 30.0)
 				assert(effect.motion.cue == frozen)
-				if frozen < 0.0:
+				if when <= effect.motion.IGNITION:
 					assert(effect.motion.surge == 0.0 and effect.motion.flash == 0.0)
+					assert(effect.motion.dolly == 0.0 and effect.motion.front == 0.0)
+					assert(effect.conjunction.shock == Vector4.ZERO)
 			assert(effect.lens.framing.is_equal_approx(Transform2D.IDENTITY))
 			assert(effect.motion.shot_weight == 0.0 and not effect.conjunction.visible)
 			for dragon in effect.guardians.pair:
@@ -299,7 +427,7 @@ func the_seam_and_both_pearls_meet_on_the_same_beat_test() -> void:
 			rig.aim = Vector2.ONE if side == 0 else -Vector2.ONE
 			effect.update_view(0.0)
 			assert(strike.visible and strike.front.visible and not effect.register.visible)
-			assert(effect.motion.fold == 1.0 and effect.motion.flash > 0.7)
+			assert(effect.motion.fold == 1.0 and effect.motion.flash == 0.0 and effect.motion.compression > 0.99)
 			assert(rig.clasp(-1.0).distance_to(rig.clasp(1.0)) < 0.001)
 			assert(Vector2(strike.tips.x, strike.tips.y).distance_to(Vector2(strike.tips.z, strike.tips.w)) < 0.0001)
 			for dragon in pair:
@@ -354,13 +482,16 @@ func the_contact_impulse_is_independent_of_render_steps_test() -> void:
 	fine.start()
 	fine.advance(5.0)
 	fine.summon()
-	for ticks: int in [248, 69, 21, 39, 142, 257, 342, 277]:
+	for ticks: int in [248, 69, 21, 39, 142, 57, 65, 44, 23, 32, 41, 136, 342, 277]:
 		motion.advance(ticks / 240.0)
 		for i in range(ticks):
 			fine.advance(1.0 / 240.0)
 		assert(motion.bend.is_equal_approx(fine.bend))
 		assert(motion.light().is_equal_approx(fine.light()))
 		assert(is_equal_approx(motion.release, fine.release))
+		assert(is_equal_approx(motion.dolly, fine.dolly))
+		assert(is_equal_approx(motion.front, fine.front))
+		assert(is_equal_approx(motion.jolt, fine.jolt))
 		assert(is_equal_approx(motion.azimuth, fine.azimuth))
 	pass
 
@@ -1011,7 +1142,10 @@ func stage_tracks_the_view_without_resetting_the_count_test() -> void:
 		await tree.process_frame
 		effect.update_view(0.0)
 		assert(effect.value == 27 and effect.rods[0].lower_pos == 2.0)
-		assert(effect.instrument.stage.size.x <= 2048)
+		var sensor := effect.instrument.stage.size
+		assert(sensor.x == sensor.y and sensor.x % 128 == 0 and sensor.x <= 3712)
+		if bounds.x == 3840:
+			assert(sensor.x >= 3584)
 		assert(effect.guardians.stage.size[effect.guardians.stage.size.max_axis_index()] <= 3584)
 		assert(effect.guardians.pair.size() == 2)
 		assert(not effect.instrument.ribbons.visible)
