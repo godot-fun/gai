@@ -123,6 +123,31 @@ func bottom_below_a_tall_reply_keeps_the_previous_reply_test() -> void:
 	pass
 
 
+func uncached_history_follows_late_layout_until_user_scrolls_test() -> void:
+	var nav := build_history()
+	nav.middle_scroll_controller = MiddleScrollController.new()
+	nav.chat_scroll.add_child(nav.middle_scroll_controller)
+	var bar := nav.chat_scroll.get_v_scroll_bar()
+	bar.changed.connect(nav.queue_scroll_to_bottom)
+	nav.stick_to_bottom = false
+	nav.set_active_chat_list(nav.active_chat_list, false)
+	await settled()
+	assert(nav.is_scrolled_to_bottom())
+
+	var row := nav.active_chat_list.get_child(0) as Control
+	row.custom_minimum_size.y += 500.0
+	await settled()
+	assert(nav.is_scrolled_to_bottom())
+
+	bar.value = 100.0
+	nav.on_chat_scroll_bar_scrolling()
+	row.custom_minimum_size.y += 500.0
+	await settled()
+	assert(is_equal_approx(bar.value, 100.0))
+	nav.chat_scroll.queue_free()
+	pass
+
+
 func build_history(row_heights: Array[float] = ROW_HEIGHTS) -> ChatScroll:
 	var scroll := ScrollContainer.new()
 	scroll.size = Vector2(240.0, VIEWPORT_HEIGHT)

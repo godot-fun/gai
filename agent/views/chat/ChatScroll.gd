@@ -18,6 +18,8 @@ func setup(p_chat_scroll: ScrollContainer) -> void:
 	chat_scroll = p_chat_scroll
 	SchedulerBus.schedule_at_fixed_rate(queue_scroll_to_bottom, 1000, "agent_chat_stick_to_bottom")
 	chat_scroll.gui_input.connect(on_chat_scroll_gui_input)
+	# Wrapped text and images can change the range after the last history batch.
+	chat_scroll.get_v_scroll_bar().changed.connect(queue_scroll_to_bottom)
 	# The bar swallows wheel/drag events before the container sees them.
 	chat_scroll.get_v_scroll_bar().scrolling.connect(on_chat_scroll_bar_scrolling)
 	chat_scroll.get_window().window_input.connect(on_chat_window_input)
@@ -41,9 +43,12 @@ func on_chat_search_result_selected(session_id: int, entry_index: int) -> void:
 	pass
 
 
-func set_active_chat_list(chat_list: VBoxContainer) -> void:
+func set_active_chat_list(chat_list: VBoxContainer, has_cached_scroll: bool) -> void:
 	middle_scroll_controller.cancel()
 	active_chat_list = chat_list
+	# Start following before the first layout, without inheriting the previous session's position.
+	stick_to_bottom = not has_cached_scroll
+	queue_scroll_to_bottom()
 	pass
 
 
@@ -381,4 +386,5 @@ func restore_session_scroll(session_id: int, has_cached_scroll: bool) -> void:
 		return
 	var cached_position: float = scroll_position_caches.get(session_id, 0.0)
 	vbar.value = clampf(cached_position, vbar.min_value, vbar.max_value - vbar.page)
+	stick_to_bottom = is_scrolled_to_bottom()
 	pass

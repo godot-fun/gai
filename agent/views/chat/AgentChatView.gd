@@ -199,7 +199,7 @@ func show_session(session_id: int) -> void:
 
 	# One bubble list per session — create on first open, reuse on later switches.
 	var chat_list := chat_list_cache.show(session_id, chat_lists_container)
-	chat_scroll.set_active_chat_list(chat_list)
+	chat_scroll.set_active_chat_list(chat_list, has_cached_scroll)
 
 	if chat_list.get_child_count() == 0:
 		for entry: ChatEntry in session.chat_entries:
@@ -209,31 +209,25 @@ func show_session(session_id: int) -> void:
 	pass
 
 
-## Session selection favors the latest message and fills older bubbles one per frame.
+## Session selection favors the latest message and fills older bubbles in batches.
 func show_selected_session(session_id: int) -> void:
 	var session: AgentSession = AgentSessionStore.load_session(session_id)
 	if session == null:
 		return
 	var has_cached_scroll: bool = chat_scroll.has_cached_session_scroll(session_id)
 	var chat_list := chat_list_cache.show(session_id, chat_lists_container)
-	chat_scroll.set_active_chat_list(chat_list)
+	chat_scroll.set_active_chat_list(chat_list, has_cached_scroll)
 	if chat_list.get_child_count() > 0:
 		chat_scroll.queue_restore_session_scroll_after_layout(session_id, has_cached_scroll)
 		return
 
 	# Newest first, so older bubbles are inserted above it one batch per frame.
 	var bubbles_per_frame := 32
-	var vbar: VScrollBar = chat_scroll_node.get_v_scroll_bar()
 	var batch_created_count := 0
 	# Bubbles this loop created; everything after that index at the end came from streaming.
 	var built_count := 0
-	var keep_scroll_at_bottom := func() -> void:
-		if AgentSessionManager.is_active(session.id):
-			vbar.value = vbar.max_value - vbar.page
-	vbar.changed.connect(keep_scroll_at_bottom)
 	for index: int in range(session.chat_entries.size() - 1, -1, -1):
 		if not is_instance_valid(chat_list) or chat_list_cache.get_list(session.id) != chat_list:
-			vbar.changed.disconnect(keep_scroll_at_bottom)
 			return
 		var entry: ChatEntry = session.chat_entries[index]
 		if not has_streamed_bubble(chat_list, entry, built_count):
@@ -245,13 +239,8 @@ func show_selected_session(session_id: int) -> void:
 		if batch_created_count < bubbles_per_frame:
 			continue
 		await RenderingServer.frame_post_draw
-		keep_scroll_at_bottom.call()
 		batch_created_count = 0
 		bubbles_per_frame = 256
-	if batch_created_count > 0:
-		await RenderingServer.frame_post_draw
-		keep_scroll_at_bottom.call()
-	vbar.changed.disconnect(keep_scroll_at_bottom)
 	if has_cached_scroll and AgentSessionManager.is_active(session_id):
 		chat_scroll.queue_restore_session_scroll_after_layout(session_id, true)
 	pass
