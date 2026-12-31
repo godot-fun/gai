@@ -5,6 +5,8 @@ extends VisualEffect
 ## but the type stays still once in focus. Only the end of a run pulls the lens back.
 
 const READING_LOUPE_SHADER: Shader = preload("res://agent/views/visuals/reading_loupe/ReadingLoupe.gdshader")
+const READOUT_SHADER: Shader = preload("res://agent/views/visuals/reading_loupe/Readout.gdshader")
+const ReadingDetail := preload("res://agent/views/visuals/reading_loupe/ReadingDetail.gd")
 const LensPose := preload("res://agent/views/visuals/reading_loupe/LensPose.gd")
 const ReadingField := preload("res://agent/views/visuals/reading_loupe/ReadingField.gd")
 const MAX_ZOOM := 1.75
@@ -33,6 +35,8 @@ var completion := 0.0
 var screen_rect: ColorRect
 var loupe_material: ShaderMaterial
 var magnification: Label
+var readout: ShaderMaterial
+var detail: ReadingDetail
 var approach: float = 0.0
 var target_approach: float = 0.0
 var approach_velocity: float = 0.0
@@ -74,7 +78,13 @@ func _ready() -> void:
 	magnification.add_theme_font_override("font", Fonts.code())
 	magnification.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	magnification.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	magnification.scale = Vector2.ONE * 0.5
+	magnification.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	readout = ShaderMaterial.new()
+	readout.shader = READOUT_SHADER
+	magnification.material = readout
 	screen_rect.add_child(magnification)
+	hidden.connect(clear_detail)
 	loupe_material.set_shader_parameter("camera_distance", LensPose.CAMERA_DISTANCE)
 	sync_palette()
 	apply_shader_state()
@@ -82,6 +92,8 @@ func _ready() -> void:
 
 
 func sync_palette() -> void:
+	if is_instance_valid(detail):
+		detail.invalidate()
 	var accent := ThemeColor.accent_theme_color()
 	magnification.add_theme_color_override("font_color", Colors.LIGHT_TEXT if ThemeColor.is_light_theme() else Colors.DARK_TEXT)
 	loupe_material.set_shader_parameter("paper", Colors.app_background)
@@ -101,6 +113,8 @@ func on_theme_color_changed() -> void:
 
 
 func on_resized() -> void:
+	if is_instance_valid(detail):
+		detail.invalidate()
 	pose.previous = Vector2.INF
 	following = false
 	request_anchor_refresh()
@@ -348,6 +362,7 @@ func apply_shader_state(delta: float = 0.0) -> void:
 		return
 	screen_rect.visible = engagement > 0.0 and size.x > 0.0 and size.y > 0.0
 	if not screen_rect.visible:
+		clear_detail()
 		return
 	# Bound the shader to the glass and its drop shadow, including on ultrawide displays.
 	var lift := smoothstep(0.02, 0.62, engagement)
@@ -393,6 +408,53 @@ func apply_shader_state(delta: float = 0.0) -> void:
 	loupe_material.set_shader_parameter("activity", activity)
 	loupe_material.set_shader_parameter("pulse", pulse)
 	engrave_scale(radius, resting, center * size - screen_rect.position)
+	update_detail(source * size, radius / zoom, delta)
+	pass
+
+
+func clear_detail() -> void:
+	if is_instance_valid(detail):
+		loupe_material.set_shader_parameter("detail_sheet", null)
+		loupe_material.set_shader_parameter("detail_weight", 0.0)
+		detail.queue_free()
+		detail = null
+	pass
+
+
+## A guided lens can land on a different reply from the automatic reading focus.
+func detail_target() -> BubbleContainer:
+	if following and pointer_weight > 0.5:
+		var point := pointer_uv * size
+		for list: Node in transcript.get_children():
+			if list is VBoxContainer and (list as Control).is_visible_in_tree():
+				var row := last_row_before(list, point.y)
+				if row >= 0:
+					var bubble := list.get_child(row) as BubbleContainer
+					if bubble != null and bubble.visible and bubble.get_global_rect().has_point(point):
+						return bubble
+	return frame_control as BubbleContainer
+
+
+## The original transcript remains interactive. Map a high-density tile
+## only across the visible intersection of the current body and scroll area.
+func update_detail(center: Vector2, span: float, delta: float) -> void:
+	var weight := 0.0
+	if zoom > 1.12 and engagement >= 0.55 and is_instance_valid(frame_control) \
+			and is_instance_valid(transcript) and transcript.is_visible_in_tree() and not OSUtils.is_headless():
+		if not is_instance_valid(detail):
+			detail = ReadingDetail.new()
+			add_child(detail)
+			loupe_material.set_shader_parameter("detail_sheet", detail.get_texture())
+		var bounds := Rect2(center - Vector2.ONE * span, Vector2.ONE * span * 2.0)
+		var target := detail_target()
+		if target != null and detail.prepare(target, bounds, chat_clip(), delta):
+			var sheet := detail.sheet_rect
+			var box := detail.body_rect
+			loupe_material.set_shader_parameter("page_pixels", size)
+			loupe_material.set_shader_parameter("sheet_rect", Vector4(sheet.position.x, sheet.position.y, sheet.size.x, sheet.size.y))
+			loupe_material.set_shader_parameter("body_rect", Vector4(box.position.x, box.position.y, box.end.x, box.end.y))
+			weight = detail.blend() * smoothstep(1.12, 1.42, zoom) * smoothstep(0.55, 0.78, engagement)
+	loupe_material.set_shader_parameter("detail_weight", weight)
 	pass
 
 
@@ -405,16 +467,19 @@ func engrave_scale(radius: float, resting: float, center: Vector2) -> void:
 	if not magnification.visible:
 		return
 	magnification.modulate.a = opacity * (1.0 - 0.22 * resting)
-	var font_size := maxi(10, roundi(radius * 0.051))
+	var font_size := maxi(18, roundi(radius * 0.093))
 	if magnification.get_theme_font_size("font_size") != font_size:
 		magnification.add_theme_font_size_override("font_size", font_size)
 	var hundredths := roundi(zoom * 100.0)
 	if displayed_hundredths != hundredths:
 		displayed_hundredths = hundredths
 		magnification.text = "%.2f×" % zoom
-	magnification.size = Vector2(radius * 0.26, radius * 0.12)
-	var mark := pose.project(Vector2(0.0, 0.96))
-	magnification.position = (center + mark * radius - magnification.size * 0.5).round()
+	magnification.size = Vector2(radius * 0.52, radius * 0.24)
+	var mark := pose.project(Vector2(0.0, 0.958))
+	magnification.position = center + mark * radius - magnification.size * 0.25
+	readout.set_shader_parameter("diameter", radius * 2.0)
+	readout.set_shader_parameter("middle", magnification.size * 0.5)
+	readout.set_shader_parameter("projection", Vector3(pose.tilt.x, pose.tilt.y, LensPose.CAMERA_DISTANCE))
 	pass
 
 

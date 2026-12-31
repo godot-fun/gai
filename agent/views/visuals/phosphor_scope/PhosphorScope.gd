@@ -1,26 +1,38 @@
 class_name PhosphorScope
 extends VisualEffect
 
-## An X-Y oscilloscope. The two streams steer a continuous trace, and tools lock the
-## oscillators into a rosette. Only the phosphor moves. The UI stays in screen space.
+## Dual-trace storage scope. A timebase writes two voltages into a circular
+## record. Samples hold their positions while their phosphor charge decays.
 
 const SCOPE_SHADER := preload("res://agent/views/visuals/phosphor_scope/PhosphorScope.gdshader")
 const TRACE_SHADER := preload("res://agent/views/visuals/phosphor_scope/Trace.gdshader")
 const BLOOM_SHADER := preload("res://agent/views/visuals/phosphor_scope/Bloom.gdshader")
 const FREQUENCY_RATIOS: Array[float] = [1.5, 1.25]
-const PHASE_PERIOD := TAU * 100.0
-const OPEN_SECONDS := 0.83
-const CLOSE_SECONDS := 0.86
-const PING_SECONDS := 1.18
+const SWEEP_SAMPLES := 1200
+const SWEEPS := 5
+const MS_PER_DIVISION := 100
+const SWEEP_SECONDS := 10 * MS_PER_DIVISION / 1000.0
+const SAMPLE_TIME := SWEEP_SECONDS / SWEEP_SAMPLES
+const OPEN_SECONDS := 0.66
+const CLOSE_SECONDS := 0.82
 const MAX_PIXELS := 2560 * 1440
-const TRACES := 40
-const SIGNALS := 14
-const SPARKS := 3000
 
 var screen_rect: TextureRect
 var scope_material: ShaderMaterial
 var tube: SubViewport
 var trace: ShaderMaterial
+var scale_marks: Node2D
+var scale_extent := Vector2.ZERO
+var triggered := false
+var trigger_x := 0.0
+var history := Image.create_empty(SWEEP_SAMPLES + 1, SWEEPS, false, Image.FORMAT_RGBAF)
+var recording: ImageTexture
+var head := Vector2i.ZERO
+var sample_remainder := 0.0
+var sweep := 0.0
+var aperture := 0.0
+var closing := false
+
 var reasoning_drive := 0.0
 var content_drive := 0.0
 var target_reasoning_drive := 0.0
@@ -29,19 +41,12 @@ var beam_energy := 0.0
 var beam_phase := 0.0
 var frequency_ratio_index := 0
 var phase_direction := 1.0
-var sweep := 0.0
-var aperture := 0.0
-var closing := false
-var form := 0.0
-var target_form := 0.0
-var tools: Dictionary[int, Dictionary] = {}
-var resonance := 0.0
-var lock_angle := 0.0
-var target_angle := 0.0
-var overtone := 0.0
-var target_overtone := 0.0
-var ping := 1.0
-var echo := 1.0
+var voltage := Vector2.ZERO
+var velocity := Vector2.ZERO
+var tools: Dictionary[int, Dictionary] = {} # Session ID -> active call IDs.
+var tool_gate := 0.0
+var duty_cycle := 0.5
+var trigger_age := 1.0
 var failure_tint := 0.0
 
 
@@ -54,14 +59,29 @@ func _ready() -> void:
 	tube.gui_disable_input = true
 	tube.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(tube)
+	recording = ImageTexture.create_from_image(history)
 	trace = ShaderMaterial.new()
 	trace.shader = TRACE_SHADER
-	var strip := PlaneMesh.new()
-	strip.orientation = PlaneMesh.FACE_Z
-	strip.subdivide_width = 895
-	add_beams("Persistence", strip, TRACES, 0)
-	add_beams("Channels", strip, SIGNALS, 1)
-	add_beams("Electrons", QuadMesh.new(), SPARKS, 2)
+	trace.set_shader_parameter("history", recording)
+
+	# Deposit each short segment separately, including its rounded ends.
+	# Two additional quads carry the writing spots. Flyback stays blank.
+	var batch := MultiMesh.new()
+	batch.mesh = QuadMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_2D
+	batch.instance_count = SWEEPS * SWEEP_SAMPLES * 2 + 2
+	for i in batch.instance_count:
+		batch.set_instance_transform_2d(i, Transform2D.IDENTITY)
+	var layer := MultiMeshInstance2D.new()
+	layer.name = "Traces"
+	layer.multimesh = batch
+	layer.material = trace
+	tube.add_child(layer)
+
+	scale_marks = Node2D.new()
+	scale_marks.name = "Readout"
+	scale_marks.draw.connect(draw_scale)
+	tube.add_child(scale_marks)
 
 	var bloom := ColorRect.new()
 	bloom.name = "Diffusion"
@@ -88,22 +108,45 @@ func _ready() -> void:
 	pass
 
 
-## Each strip is a complete deflection cycle. Instance data carries the pass type
-## and a normalized delay. The GPU projects all cycles from the same phase clock.
-func add_beams(label: String, mesh: Mesh, count: int, kind: int) -> void:
-	var batch := MultiMesh.new()
-	batch.mesh = mesh
-	batch.transform_format = MultiMesh.TRANSFORM_2D
-	batch.use_custom_data = true
-	batch.instance_count = count
-	for i in count:
-		batch.set_instance_transform_2d(i, Transform2D.IDENTITY)
-		batch.set_instance_custom_data(i, Color(kind, float(i) / float(count - 1), 0.0, 0.0))
-	var layer := MultiMeshInstance2D.new()
-	layer.name = label
-	layer.multimesh = batch
-	layer.material = trace
-	tube.add_child(layer)
+## Use the same tube as the traces for the engraved channel numbers and
+## the readout. The time shown here is the actual timebase of the sampler.
+func draw_scale() -> void:
+	var extent := scale_extent
+	if extent.y < 92.0:
+		return
+	var pitch := clampf(extent.y / 345.0, 0.52, 2.0)
+	var font := Fonts.code()
+	var font_size := roundi(Typography.TITLE_LARGE * pitch)
+	var base := roundf(font_size * 0.37)
+	# RGB channels here store beam currents. The final shader supplies the palette.
+	var a := Color(0.38, 0.11, 0.0)
+	var b := Color(0.0, 0.48, 0.0)
+	var neutral := Color(0.22, 0.165, 0.0)
+	var x := -extent.x - pitch * 31.0
+	var y := extent.y * 5.0 / 12.0
+	scale_marks.draw_string(font, Vector2(x, -y + base), "1", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, a)
+	scale_marks.draw_string(font, Vector2(x, y + base), "2", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, b)
+	scale_marks.draw_string(font, Vector2(extent.x + pitch * 17.0, -y + base), "T", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, a)
+	if extent.x < 170.0:
+		return
+	var line := roundf(extent.y * 1.094)
+	var left := Vector2(-extent.x, line)
+	var right := Vector2(extent.x, line)
+	var width := maxf(1.0, pitch * 1.55)
+	var mark := Vector2(0.0, 6.0) * pitch
+	var span := Vector2(28.0 * pitch, 0.0)
+	scale_marks.draw_line(left - mark, left + mark, neutral, width, true)
+	scale_marks.draw_line(left + span - mark, left + span + mark, neutral, width, true)
+	scale_marks.draw_line(left, left + span, neutral, width, true)
+	var readout := roundi(Typography.HEADLINE_SMALL * pitch * 0.82)
+	scale_marks.draw_string(font, left + Vector2(41.0 * pitch, 0.37 * readout), "%d ms/div" % MS_PER_DIVISION, HORIZONTAL_ALIGNMENT_LEFT, -1, readout, neutral)
+	var state := "TRIG" if triggered else "AUTO"
+	var mode_color := a if triggered else neutral
+	var mode_width := font.get_string_size(state, HORIZONTAL_ALIGNMENT_LEFT, -1, readout).x
+	var mode_pos := right - Vector2(mode_width, 0.0)
+	scale_marks.draw_string(font, mode_pos + Vector2(0.0, 0.37 * readout), state, HORIZONTAL_ALIGNMENT_LEFT, -1, readout, mode_color)
+	var step := mode_pos - span
+	scale_marks.draw_polyline(PackedVector2Array([step + mark - span * 0.5, step + mark, step - mark, step - mark + span * 0.5]), mode_color, width, true)
 	pass
 
 
@@ -123,13 +166,13 @@ func update_surface() -> void:
 	var scale_factor := minf(1.0, sqrt(float(MAX_PIXELS) / (size.x * size.y)))
 	tube.size = Vector2i((size * scale_factor).round()).maxi(2)
 	tube.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	# Keep the circular scale round even when the beam buffer is downsampled.
-	var span := minf(size.x * 0.36, size.y * 0.493)
-	var shape := Vector2(span, span * lerpf(0.91, 0.72, smoothstep(0.8, 1.5, size.aspect())))
-	var origin := size * Vector2(0.5, 0.535)
-	var frame := Vector4(origin.x, origin.y, shape.x, shape.y)
+	var half_size := Vector2(minf(size.x * 0.41, size.y * 0.762), minf(size.y * 0.346, size.x * 0.35))
+	var origin := size * Vector2(0.5, 0.526)
+	var frame := Vector4(origin.x, origin.y, half_size.x, half_size.y)
+	scale_extent = half_size * scale_factor
+	scale_marks.position = origin * scale_factor
+	scale_marks.queue_redraw()
 	trace.set_shader_parameter("frame", frame * scale_factor)
-	trace.set_shader_parameter("resolution", Vector2(tube.size))
 	scope_material.set_shader_parameter("frame", frame)
 	scope_material.set_shader_parameter("resolution", size)
 	apply_shader_state()
@@ -147,14 +190,11 @@ func on_theme_color_changed() -> void:
 
 
 func update_theme_colors() -> void:
-	var accent := ThemeColor.accent_theme_color()
-	var green := Color("21ff99").lerp(accent, 0.36)
-	var blue := Color("6045ff").lerp(VisualColor.shift_hsv(accent, 0.18), 0.34)
+	var phosphor := Color("8aff49").lerp(ThemeColor.accent_theme_color(), 0.14)
 	scope_material.set_shader_parameter("paper", Colors.app_background)
 	scope_material.set_shader_parameter("light_theme", ThemeColor.is_light_theme())
-	scope_material.set_shader_parameter("primary", VisualColor.appearance_color(green))
-	scope_material.set_shader_parameter("secondary", VisualColor.appearance_color(blue))
-	scope_material.set_shader_parameter("flash", VisualColor.appearance_color(Color("ffad43")))
+	scope_material.set_shader_parameter("primary", VisualColor.appearance_color(phosphor))
+	scope_material.set_shader_parameter("secondary", VisualColor.appearance_color(Color("11ffd4")))
 	scope_material.set_shader_parameter("error_color", Colors.error)
 	pass
 
@@ -170,29 +210,28 @@ func fade_out_seconds() -> float:
 func on_agent_start(_session_id: int) -> void:
 	tools.clear()
 	closing = false
-	# A queued run can take over while the previous beam is contracting.
+	# Queued runs can take over the warm tube during power-down.
 	if not visible or aperture <= 0.0:
+		history.fill(Color(0.0, 0.0, 0.0, 0.0))
+		head = Vector2i.ZERO
+		sample_remainder = 0.0
 		sweep = 0.0
 		beam_phase = 0.0
 		frequency_ratio_index = 0
 		phase_direction = 1.0
 		reasoning_drive = 0.0
 		content_drive = 0.0
-		form = 0.0
-		resonance = 0.0
-		lock_angle = 0.0
-		overtone = 0.0
+		voltage = Vector2.ZERO
+		velocity = Vector2.ZERO
+		tool_gate = 0.0
 		aperture = 0.0
 	else:
 		aperture *= modulate.a
 	target_reasoning_drive = 0.0
 	target_content_drive = 0.0
 	beam_energy = 0.55
-	target_form = 0.0
-	target_angle = lock_angle
-	target_overtone = overtone
-	ping = 1.0
-	echo = 1.0
+	trigger_x = 0.0
+	trigger_age = 1.0
 	failure_tint = 0.0
 	pass
 
@@ -216,7 +255,6 @@ func on_session_detached(session_id: int) -> void:
 func on_turn_start(_session_id: int) -> void:
 	frequency_ratio_index = 1 - frequency_ratio_index
 	phase_direction *= -1.0
-	target_form = 0.0
 	beam_energy = combine_energy(beam_energy, 0.52)
 	pass
 
@@ -233,10 +271,8 @@ func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> 
 	var energy := stream_energy_for_length(chunk.length(), 0.009, 0.065, 0.22)
 	if stream_kind == OpenAiClient.STREAM_KIND_REASONING:
 		target_reasoning_drive = maxf(0.55, combine_energy(target_reasoning_drive, energy))
-		target_form = 0.0
 	else:
 		target_content_drive = maxf(0.55, combine_energy(target_content_drive, energy))
-		target_form = 1.0
 	beam_energy = combine_energy(beam_energy, energy)
 	pass
 
@@ -250,8 +286,7 @@ func on_tool_execution_start(session_id: int, call_id: String, tool_name: String
 	if not tools.has(session_id):
 		tools[session_id] = {}
 	tools[session_id][call_id] = true
-	target_angle = phase_kick_for_tool(tool_name)
-	target_overtone = float(tool_name.hash() & 1)
+	duty_cycle = 0.5 + 0.13 * sin(phase_kick_for_tool(tool_name))
 	trigger_pulse(false)
 	pass
 
@@ -266,14 +301,11 @@ func on_tool_execution_end(session_id: int, call_id: String, _tool_name: String,
 
 
 func trigger_pulse(failed: bool) -> void:
-	# Near-instant tool results color the outbound wave. Later ones get a
-	# second wave so a new result cannot erase the first at full brightness.
-	if ping >= 0.14:
-		echo = ping
-		ping = 0.0
+	trigger_x = float(head.x) * 2.0 / SWEEP_SAMPLES - 1.0
+	trigger_age = 0.0
 	beam_energy = 1.0
-	if failed:
-		failure_tint = 1.0
+	failure_tint = 1.0 if failed else 0.0
+	velocity.y = -1.0 if failed else 1.0
 	pass
 
 
@@ -283,51 +315,94 @@ func _process(delta: float) -> void:
 	pass
 
 
-## The sweep keeps moving between packets. Only the signal envelopes decay to rest.
+## Keep the timebase and the response of the input amplifiers independent
+## of the display frame rate. Limit catch-up after the application stalls.
 func step_scope_field(delta: float) -> void:
-	var dt := clampf(delta, 0.0, 0.1)
-	var follow := 1.0 - exp(-dt * 15.0)
-	reasoning_drive = lerpf(reasoning_drive, target_reasoning_drive, follow)
-	content_drive = lerpf(content_drive, target_content_drive, follow)
-	target_reasoning_drive = move_toward(target_reasoning_drive, 0.0, dt)
-	target_content_drive = move_toward(target_content_drive, 0.0, dt)
-	beam_energy = move_toward(beam_energy, 0.0, 0.55 * dt)
-	var motion := maxf(reasoning_drive, content_drive)
-	beam_phase = fposmod(beam_phase + dt * phase_speed_for_motion(motion) * phase_direction, TAU * 8.0)
-	sweep = fmod(sweep + dt * (0.59 + 0.52 * motion + 0.26 * resonance), PHASE_PERIOD)
-	aperture = move_toward(aperture, 0.0 if closing else 1.0, dt / (CLOSE_SECONDS if closing else OPEN_SECONDS))
-	form = move_toward(form, target_form, dt / 1.12)
-	var locked := not closing and (not tools.is_empty() or ping < 0.55)
-	resonance = move_toward(resonance, 1.0 if locked else 0.0, dt / (0.65 if locked else 1.05))
-	lock_angle = lerp_angle(lock_angle, target_angle, 1.0 - exp(-dt * 2.4))
-	overtone = move_toward(overtone, target_overtone, dt / 0.57)
-	echo = minf(1.0, echo + dt / PING_SECONDS)
-	ping = minf(1.0, ping + dt / PING_SECONDS)
-	failure_tint = move_toward(failure_tint, 0.0, dt * 0.75)
+	sample_remainder += clampf(delta, 0.0, 0.25) / SAMPLE_TIME
+	var count := floori(sample_remainder + 0.0000001)
+	sample_remainder -= count
+	for i in count:
+		advance_beam()
 	pass
 
 
+func advance_beam() -> void:
+	sweep += SAMPLE_TIME
+	var follow := 1.0 - exp(-SAMPLE_TIME * 15.0)
+	reasoning_drive = lerpf(reasoning_drive, target_reasoning_drive, follow)
+	content_drive = lerpf(content_drive, target_content_drive, follow)
+	target_reasoning_drive = move_toward(target_reasoning_drive, 0.0, SAMPLE_TIME)
+	target_content_drive = move_toward(target_content_drive, 0.0, SAMPLE_TIME)
+	beam_energy = move_toward(beam_energy, 0.0, 0.55 * SAMPLE_TIME)
+	var motion := maxf(reasoning_drive, content_drive)
+	beam_phase = fposmod(beam_phase + SAMPLE_TIME * phase_speed_for_motion(motion) * phase_direction, TAU * 8.0)
+	aperture = move_toward(aperture, 0.0 if closing else 1.0, SAMPLE_TIME / (CLOSE_SECONDS if closing else OPEN_SECONDS))
+	trigger_age = minf(1.0, trigger_age + SAMPLE_TIME)
+	failure_tint = move_toward(failure_tint, 0.0, SAMPLE_TIME * 2.0)
+	var gated := not closing and (not tools.is_empty() or trigger_age < 0.14)
+	tool_gate = move_toward(tool_gate, 1.0 if gated else 0.0, SAMPLE_TIME / 0.055)
+
+	# Duplicate just the boundary point so both ends of the raster are lit.
+	var sample := read_channels()
+	head.x += 1
+	history.set_pixel(head.x, head.y, sample)
+	if head.x == SWEEP_SAMPLES:
+		head = Vector2i(0, (head.y + 1) % SWEEPS)
+		history.set_pixel(0, head.y, sample)
+	pass
+
+
+## The upper channel carries reasoning. The lower shows the modulated reply.
+## A tool gates a square-wave test signal into both amplifiers. The second
+## channel shows its transient response, with ringing at each edge.
+func read_channels() -> Color:
+	var ratio := FREQUENCY_RATIOS[frequency_ratio_index]
+	var offset := beam_offset(beam_phase, ratio, reasoning_drive, content_drive, 1.0, beam_energy)
+	var angle := TAU * 3.0 * sweep + 0.62 * sin(1.78 * sweep)
+	var carrier := TAU * 7.0 * sweep + 0.85 * sin(1.36 * sweep)
+	var input := sin(angle + 0.31 * offset.x) + 0.052 * sin(3.0 * angle + beam_phase)
+	input *= 0.39 + 0.65 * reasoning_drive + 0.12 * beam_energy
+	var modulation := 0.66 + 0.34 * cos(2.0 * TAU * sweep + 1.8 * sin(sweep))
+	var output := sin(carrier + offset.y * 0.66) * modulation
+	output *= 0.30 + 0.80 * content_drive + 0.15 * beam_energy
+	var square := 1.0 if fposmod(sweep * 3.0 + 0.06, 1.0) < duty_cycle else -1.0
+	var target := Vector2(input, output).lerp(Vector2(0.75, 0.66) * square, tool_gate)
+
+	# Second-order response in normalized time. Velocity is scaled by the
+	# natural frequency so it can also be displayed on the lower channel.
+	var omega := Vector2(46.0, 28.0) * (TAU * SAMPLE_TIME)
+	var damping := Vector2(1.04, 0.48 - 0.27 * tool_gate)
+	velocity += (target - voltage - damping * velocity) * omega
+	voltage += velocity * omega
+	var response := lerpf(voltage.y, velocity.y, tool_gate)
+	var level_a := 0.69 + 0.40 * reasoning_drive + 0.36 * tool_gate
+	var level_b := 0.52 + 0.57 * content_drive + 0.48 * tool_gate
+	if trigger_age < 0.125:
+		level_b += 0.68 * exp(-trigger_age * 22.0)
+		if failure_tint > 0.0:
+			level_b = -level_b
+	return Color(clampf(voltage.x, -1.22, 1.22), clampf(response, -1.22, 1.22), level_a, level_b)
+
+
+## The timebase and its pilot signal continue when both inputs are quiet.
 func scope_is_idle() -> bool:
-	return maxf(reasoning_drive, content_drive) < 0.001 and maxf(target_reasoning_drive, target_content_drive) == 0.0 and beam_energy == 0.0 and resonance == 0.0 and failure_tint == 0.0
+	var settling := maxf(reasoning_drive, content_drive) >= 0.001 or maxf(target_reasoning_drive, target_content_drive) > 0.0
+	return not settling and beam_energy == 0.0 and tools.is_empty() and tool_gate == 0.0 and failure_tint == 0.0
 
 
 func apply_shader_state() -> void:
-	var drive := Vector2(reasoning_drive, content_drive)
-	var ratio := FREQUENCY_RATIOS[frequency_ratio_index]
-	var deflection := beam_offset(beam_phase, ratio, drive.x, drive.y, 0.055, beam_energy)
-	trace.set_shader_parameter("drive", drive)
-	trace.set_shader_parameter("bias", deflection)
-	trace.set_shader_parameter("form", smoothstep(0.0, 1.0, form))
-	trace.set_shader_parameter("resonance", smoothstep(0.0, 1.0, resonance))
-	trace.set_shader_parameter("lock_angle", lock_angle)
-	trace.set_shader_parameter("overtone", smoothstep(0.0, 1.0, overtone))
-	trace.set_shader_parameter("sweep", sweep)
+	var active := tool_gate > 0.0 or trigger_age < 0.72
+	if triggered != active:
+		triggered = active
+		scale_marks.queue_redraw()
+	scale_marks.modulate.a = smoothstep(0.36, 0.82, aperture)
+	scope_material.set_shader_parameter("trigger_x", trigger_x)
+	recording.update(history)
+	trace.set_shader_parameter("head", head)
 	trace.set_shader_parameter("aperture", aperture)
-	trace.set_shader_parameter("pulses", Vector2(ping, echo))
-	scope_material.set_shader_parameter("sweep", sweep)
 	scope_material.set_shader_parameter("aperture", aperture)
-	scope_material.set_shader_parameter("pulses", Vector2(ping, echo))
-	scope_material.set_shader_parameter("failure", smoothstep(0.0, 0.85, failure_tint))
+	scope_material.set_shader_parameter("trigger", maxf(tool_gate, 1.0 - trigger_age * 3.0))
+	scope_material.set_shader_parameter("failure", failure_tint)
 	pass
 
 

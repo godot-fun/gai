@@ -34,9 +34,8 @@ vec3 brushed_power(vec3 v, vec3 tangent, vec3 normal, vec3 origin, vec2 roughnes
 // towards the glass. Each facet sees a different piece of the same set.
 vec3 polish(vec3 view_dir, vec3 normal, vec3 origin, vec3 substrate, float blur) {
 	vec3 ray = reflect(-view_dir, normal);
-	vec3 hit = studio_hit(ray, origin);
-	vec3 image = studio(hit, blur).rgb;
-	float grazing = 1.0 - max(0.0, dot(normal, view_dir));
+	vec3 image = studio(ray, origin, blur).rgb;
+	float grazing = 1.0 - clamp(dot(normal, view_dir), 0.0, 1.0);
 	vec3 f = mix(substrate, vec3(0.97), pow(grazing, 5.0));
 	return f * (image + vec3(0.012, 0.015, 0.018));
 }
@@ -56,16 +55,45 @@ float tool_marks(float radius, float angle, float cells) {
 	return mix(pair.x, pair.y, f.y) * 2.0 - 1.0;
 }
 
-// Band-limit the feed marks in the object's radial coordinates. Every
-// revolution is integral so the machining has no seam at six o'clock.
-float lathe(float t, float angle, float feather) {
-	float rings = sin(24.0 * t + 0.55 * sin(3.0 * angle));
-	float fine = sin(51.0 * t + 0.30 * cos(7.0 * angle));
-	float micro = cos(109.0 * t + 0.92 * sin(2.0 * angle));
-	float satin = tool_marks(t * 16.0, angle, 56.0) * (1.0 - smoothstep(0.029, 0.048, feather));
-	float polish = tool_marks(t * 38.0, angle, 111.0) * (1.0 - smoothstep(0.011, 0.022, feather));
-	float silk = tool_marks(t * 78.0, angle, 343.0) * (1.0 - smoothstep(0.005, 0.012, feather));
-	return 0.52 * satin + 0.52 * polish + 0.54 * silk + 0.18 * rings * (1.0 - smoothstep(0.046, 0.085, feather))
-		+ 0.21 * fine * (1.0 - smoothstep(0.020, 0.039, feather))
-		+ 0.19 * micro * (1.0 - smoothstep(0.009, 0.018, feather));
+// Feed rates are in micrometres on a nominal 2.6 mm wide annulus.
+// Below a pixel they contribute to the satin lobe, not moving stripes.
+float cut_feed(float t, float angle, float feather, float microns, float arcs) {
+	float count = 2600.0 / microns;
+	float weight = 1.0 - smoothstep(0.26, 0.87, feather * count);
+	if (weight <= 0.0) {
+		return 0.0;
+	}
+	return weight * tool_marks(t * count, angle, arcs);
+}
+
+// Surface slope, local roughness and the very slight burnish left by
+// the tool. Integrate short scratches before the angular seam wraps.
+vec3 lathe(float t, float angle, float feather) {
+	float wobble = 0.0011 * sin(3.0 * angle) + 0.0006 * sin(8.0 * angle);
+	float feed = t + wobble;
+	float burnish = tool_marks(feed * 4.7, angle, 17.0);
+	float broad = cut_feed(feed, angle, feather, 168.0, 47.0);
+	float satin = cut_feed(feed, angle, feather, 73.0, 115.0);
+	float silk = cut_feed(feed, angle, feather, 34.0, 321.0);
+	float fine = cut_feed(feed, angle, feather, 16.0, 537.0);
+	float line = sin(feed * 66.0 + 0.35 * sin(angle * 7.0)) * (1.0 - smoothstep(0.016, 0.043, feather));
+	float radial = 0.036 * broad + 0.069 * satin + 0.089 * silk + 0.086 * fine;
+	float rough = 0.021 * burnish + 0.101 * broad + 0.223 * satin + 0.239 * silk + 0.21 * fine;
+	float patina = 0.025 * burnish + 0.025 * line + 0.063 * broad + 0.078 * satin + 0.12 * silk;
+	return vec3(radial + 0.009 * line, rough, patina);
+}
+
+// A slightly dished turned metal track. The reflection follows the
+// lamp as the barrel leans. Only the machining travels with the dial.
+vec3 turned_dial(vec3 v, vec2 radial, float nz, float t, float angle, float feather,
+		vec3 origin, vec3 bounce, float seal) {
+	vec3 grain = lathe(t, angle, feather);
+	float slope = 0.184 * (t - 0.505) + grain.x;
+	vec3 tangent = to_room(vec3(-radial.y, radial.x, 0.0), nz);
+	vec3 normal = to_room(normalize(vec3(radial * slope, 1.0)), nz);
+	vec2 alpha = vec2(0.022, 0.308) * (1.0 + grain.y);
+	vec3 spec = brushed_power(v, tangent, normal, origin, alpha);
+	vec3 alloy = light_theme ? vec3(0.319, 0.343, 0.36) : vec3(0.008, 0.012, 0.018);
+	vec3 body = alloy + 0.042 * bounce + (light_theme ? 0.54 : 0.368) * spec;
+	return expose(body * (1.0 + grain.z) * (1.0 - seal));
 }

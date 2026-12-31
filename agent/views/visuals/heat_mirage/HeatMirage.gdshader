@@ -1,83 +1,63 @@
 shader_type canvas_item;
+render_mode unshaded;
 
-// Heat-mirage refraction: edge luminance bends the live interface like hot air over asphalt.
-// Zero strength = identity sample.
-uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear;
-uniform float mirage_strength : hint_range(0.0, 1.0) = 0.0;
-uniform float flow_strength : hint_range(0.0, 1.0) = 0.0;
-uniform float field_energy : hint_range(0.0, 1.0) = 0.0;
-uniform float flow_phase = 0.0;
-uniform float shock_energy : hint_range(0.0, 1.0) = 0.0;
-uniform float shock_progress : hint_range(-0.1, 1.25) = 1.2;
-uniform float shock_angle = 0.0;
-uniform float max_deflection_px : hint_range(0.0, 80.0) = 42.0;
-uniform float presentation_gain : hint_range(0.0, 1.0) = 1.0;
-uniform float false_color_gain : hint_range(0.0, 1.0) = 1.0;
-uniform float toolbar_height_px = 0.0;
-uniform vec4 accent_color : source_color = vec4(0.3, 0.7, 1.0, 1.0);
+#include "res://agent/views/visuals/VisualBlend.gdshaderinc"
+#include "res://agent/views/visuals/heat_mirage/Air.gdshaderinc"
+#include "res://agent/views/visuals/heat_mirage/Sunset.gdshaderinc"
+#include "res://agent/views/visuals/heat_mirage/Salt.gdshaderinc"
 
-float luminance(vec3 color) {
-	return dot(color, vec3(0.299, 0.587, 0.114));
-}
+uniform vec2 resolution;
 
-float sample_luma(vec2 uv) {
-	return luminance(texture(screen_texture, clamp(uv, vec2(0.0), vec2(1.0))).rgb);
-}
-
-vec4 mirage_field(vec2 uv, vec2 pixel_size, float center_luma) {
-	vec2 step = pixel_size * 2.8;
-	float left = sample_luma(uv - vec2(step.x, 0.0));
-	float right = sample_luma(uv + vec2(step.x, 0.0));
-	float up = sample_luma(uv - vec2(0.0, step.y));
-	float down = sample_luma(uv + vec2(0.0, step.y));
-	float lap = left + right + up + down - 4.0 * center_luma;
-	lap = clamp(lap, -0.075, 0.075);
-	vec2 grad = vec2(right - left, down - up);
-	float grad_len = length(grad);
-	float edge_mask = smoothstep(0.0015, 0.028, grad_len);
-	vec2 dir = grad / max(grad_len, 0.0008);
-	vec2 offset = dir * lap * mirage_strength * max_deflection_px * pixel_size * 8.8 * edge_mask;
-	vec2 flow_vec = vec2(
-		sin(flow_phase + uv.y * 20.0 + uv.x * 3.0),
-		cos(flow_phase * 0.86 + uv.x * 18.0 + uv.y * 2.0)
-	);
-	flow_vec.y -= abs(flow_vec.x) * 0.32;
-	float flow_mask = mix(0.40, 1.0, edge_mask);
-	offset += flow_vec * flow_strength * max_deflection_px * 0.22 * pixel_size * flow_mask;
-	if (shock_energy > 0.01 && shock_progress < 1.12) {
-		vec2 shock_dir = vec2(cos(shock_angle), sin(shock_angle));
-		float plane = dot(uv - vec2(0.5), shock_dir);
-		float wave = sin((plane * 110.0 - shock_progress * 16.0) * 3.14159265);
-		offset += shock_dir * wave * shock_energy * max_deflection_px * 0.42 * pixel_size * (1.0 - clamp(shock_progress, 0.0, 1.0));
-	}
-	return vec4(offset.x, offset.y, lap * edge_mask, grad_len);
+// White cards and pale code surfaces are only a few percent away from
+// the light canvas. Keep their margins and spaces between glyphs quiet.
+float clear_space(vec4 reading, vec2 uv) {
+	float contrast = visual_peak(abs(reading.rgb - paper.rgb));
+	float card = smoothstep(0.004, 0.021, contrast);
+	float area = visual_peak(abs(reading.rgb - textureLod(ui, uv, 5.4).rgb));
+	float text = smoothstep(0.016, 0.089, area);
+	float tint = visual_peak(reading.rgb) - min(reading.r, min(reading.g, reading.b));
+	float gain = light_theme ? mix(0.61,0.04,smoothstep(0.006,0.021,tint)) : 0.13;
+	return (1.0 - reading.a)*(1.0 - gain*card)*(1.0 - 0.43*text);
 }
 
 void fragment() {
-	vec3 source = texture(screen_texture, SCREEN_UV).rgb;
-	vec2 viewport_px = vec2(1.0) / SCREEN_PIXEL_SIZE;
-	float toolbar_uv = toolbar_height_px / max(viewport_px.y, 1.0);
-	float body_mask = smoothstep(toolbar_uv, toolbar_uv + SCREEN_PIXEL_SIZE.y * 8.0, SCREEN_UV.y);
-	float motion = max(mirage_strength, flow_strength);
-	float active = smoothstep(0.0, 0.024, max(field_energy, motion * 0.8)) * body_mask;
-	bool effect_live = active >= 0.001 || shock_energy >= 0.02;
-
-	vec3 result = source;
-	if (effect_live) {
-		float center_luma = luminance(source);
-		vec4 field = mirage_field(SCREEN_UV, SCREEN_PIXEL_SIZE, center_luma);
-		vec2 refract_uv = clamp(SCREEN_UV - field.xy, vec2(0.0), vec2(1.0));
-		vec3 refracted = texture(screen_texture, refract_uv).rgb;
-		float blend = active * presentation_gain;
-		result = mix(source, refracted, blend);
-		if (blend > 0.02) {
-			vec2 streak_uv = clamp(SCREEN_UV - field.xy * 0.55, vec2(0.0), vec2(1.0));
-			vec3 streak = texture(screen_texture, streak_uv).rgb;
-			result = mix(result, streak, blend * 0.20);
-		}
-		float rim = clamp(abs(field.z) * 16.0, 0.0, 1.0) * active * false_color_gain;
-		result = mix(result, accent_color.rgb, rim * 0.09);
+	vec4 reading = protected_ui(SCREEN_UV);
+	float unit = min(resolution.y, resolution.x*0.92);
+	float pixel = 1.0 / unit;
+	vec2 center = vec2(mix(0.52, 0.60, smoothstep(0.67,1.6,resolution.x/resolution.y)), 0.616);
+	vec2 world = (UV - center) * resolution * vec2(1.0,-1.0) * pixel;
+	vec2 p = world;
+	p.y -= 0.022*activity.x + 0.003*sin(clock.x*0.54);
+	vec3 air = convection(p);
+	vec3 wave = pressure(p, air.z);
+	vec2 ray = optical_path(p, air.xy, wave.x);
+	vec3 scene = sunlight(ray, pixel, activity.z);
+	scene = skyline(scene, ray, pixel, activity.z);
+	if (p.y < 0.0) {
+		scene = flats(scene, p, activity.z);
 	}
+	vec3 fire = mix(vec3(1.0,0.56,0.19), vec3(1.0,0.095,0.041), min(1.0,wave.z*1.8));
+	scene += fire*wave.y*(0.57 + air.z*0.22);
+	scene += inversion(p, air.z);
+	if (world.y < 0.0) {
+		scene = sand(scene, world, pixel, max(-0.525, 0.176 - center.x*resolution.x*pixel));
+	}
+	float near = dust(world, vec2(0.062,0.018), 17.0, pixel);
+	float far = dust(world, vec2(0.024,0.006), 42.0, pixel);
+	float drift = 0.15 + 0.85*bell((world.y + 0.112)*5.0);
+	scene += vec3(1.0,0.71,0.29)*(near + 0.48*far)*drift*(0.59 + activity.y*0.55 + wave.y);
 
-	COLOR.rgb = result;
+	// Borrow only defocused light from the live desktop. The sharp glyphs
+	// stay on the original pixel grid even inside a pressure front.
+	vec2 offset = (air.xy + vec2(0.003,-0.009)*wave.x)*unit*SCREEN_PIXEL_SIZE;
+	vec3 spill = textureLod(ui, SCREEN_UV + offset, 2.1).rgb - reading.rgb;
+	scene += clamp(spill, vec3(-0.09), vec3(0.09)) * bell(p.y*4.7);
+
+	float edge = smoothstep(0.0,0.37,UV.y) * (1.0 - smoothstep(0.84,1.0,UV.y));
+	float reach = clock.z*0.91;
+	float distance_to_haze = length(p*vec2(0.26,1.0)) + 0.048*air.z;
+	float open = smoothstep(0.0,0.22,reach - distance_to_haze);
+	float coverage = clear_space(reading, SCREEN_UV)*edge*open;
+	float grain = fract(52.982*fract(dot(floor(FRAGCOORD.xy),vec2(0.06711056,0.00583715))));
+	COLOR = vec4(scene + (grain - 0.5)*0.017, COLOR.a * coverage);
 }

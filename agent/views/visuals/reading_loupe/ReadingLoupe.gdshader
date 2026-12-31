@@ -18,7 +18,6 @@ uniform vec4 reading_line = vec4(0.0);
 uniform float guidance = 0.0;
 uniform float resting = 0.0;
 uniform bool returning;
-uniform float zoom_scale : hint_range(1.0, 1.75) = 1.0;
 uniform float lift = 0.0;
 uniform float phase = 0.0;
 uniform float activity = 0.0;
@@ -29,6 +28,32 @@ uniform bool light_theme;
 
 const vec3 SILVER = vec3(0.87, 0.94, 1.0);
 const vec3 GOLD = vec3(1.0, 0.81, 0.53);
+
+uniform sampler2D detail_sheet : filter_linear, repeat_disable;
+uniform vec2 page_pixels;
+uniform vec4 sheet_rect;
+uniform vec4 body_rect;
+uniform float detail_weight = 0.0;
+
+// Four bilinear taps integrate the footprint of a screen pixel over a
+// 2x glyph tile. Reject cached ink if a transient UI covers the source.
+vec3 detailed_type(vec3 resolved, vec2 point) {
+	vec2 cell = point - sheet_rect.xy;
+	vec2 gap = min(min(point - body_rect.xy, body_rect.zw - point), min(cell, sheet_rect.zw - cell));
+	float border = min(gap.x, gap.y);
+	if (border <= 0.0) {
+		return resolved;
+	}
+	vec2 pos = cell / sheet_rect.zw;
+	vec2 span = 0.194 / (zoom_scale * sheet_rect.zw);
+	vec2 cross_step = vec2(-span.x, span.y);
+	vec3 full = texture(detail_sheet, pos + span).rgb + texture(detail_sheet, pos - span).rgb
+		+ texture(detail_sheet, pos + cross_step).rgb + texture(detail_sheet, pos - cross_step).rgb;
+	vec3 sharper = full * 0.25;
+	float mismatch = visual_peak(abs(sharper - resolved));
+	float blend = smoothstep(0.0, 3.0, border) * (1.0 - smoothstep(0.58, 0.89, mismatch));
+	return mix(resolved, sharper, blend * detail_weight);
+}
 
 // A Gaussian strip in local lens coordinates.
 float strip(float d, float width) {
@@ -69,6 +94,9 @@ vec3 typeset(vec2 uv, vec2 pixel) {
 	// Symmetric cone of light while the wheel travels to the witness mark.
 	// Reduce the circle of confusion to a point before the focus flash.
 	vec3 resolved = clamp(center + detail, min(low, center), max(high, center));
+	if (detail_weight > 0.0) {
+		resolved = detailed_type(resolved, uv * page_pixels);
+	}
 	if (stage < 0.775 && guidance < 1.0) {
 		float defocus = (1.0 - smoothstep(0.42, 0.775, stage)) * (1.0 - guidance);
 		vec2 offset = pixel * vec2(0.82, 0.43) * defocus;
@@ -80,11 +108,14 @@ vec3 typeset(vec2 uv, vec2 pixel) {
 	return resolved;
 }
 
+#include "res://agent/views/visuals/reading_loupe/Coating.gdshaderinc"
 #include "res://agent/views/visuals/reading_loupe/Studio.gdshaderinc"
 #include "res://agent/views/visuals/reading_loupe/Caustics.gdshaderinc"
 #include "res://agent/views/visuals/reading_loupe/Metal.gdshaderinc"
 #include "res://agent/views/visuals/reading_loupe/Iris.gdshaderinc"
+#include "res://agent/views/visuals/reading_loupe/Engraving.gdshaderinc"
 #include "res://agent/views/visuals/reading_loupe/Housing.gdshaderinc"
+#include "res://agent/views/visuals/reading_loupe/InternalReflection.gdshaderinc"
 #include "res://agent/views/visuals/reading_loupe/GlassEdge.gdshaderinc"
 #include "res://agent/views/visuals/reading_loupe/Optics.gdshaderinc"
 
@@ -92,11 +123,18 @@ void vertex() {
 	float nz = sqrt(1.0 - dot(tilt, tilt));
 	float height = page_depth();
 	page_calibration = calibrate_page(nz, height);
-	fan_left = trace_fan(-1.0, nz, height);
-	fan_mid_left = trace_fan(-0.5, nz, height);
-	fan_center = trace_fan(0.0, nz, height);
-	fan_mid_right = trace_fan(0.5, nz, height);
-	fan_right = trace_fan(1.0, nz, height);
+	// Pack the nine gains in three slots, leaving room for the canvas
+	// renderer's other varyings on a GL 3.3 device.
+	for (int group = 0; group < 3; group++) {
+		vec3 gain;
+		for (int j = 0; j < 3; j++) {
+			int i = group * 3 + j;
+			float density;
+			fan[i] = trace_fan(float(i) * 0.25 - 1.0, nz, height, density);
+			gain[j] = density;
+		}
+		flux[group] = gain;
+	}
 }
 
 // The two optical marks meet at three and nine o'clock, on the same
@@ -115,7 +153,7 @@ vec3 focus_marks(vec2 n, float r, float aa, float lock) {
 	float star = 2.04 * strip(angle, max(aa * 1.7, 0.0057)) * strip(r - 0.884, 0.010);
 	star += 0.61 * strip(angle, 0.011) * strip(r - 0.896, 0.032);
 	star += 0.19 * strip(angle, 0.057) * strip(r - 0.886, 0.008);
-	vec3 spark = KEY_RGB * lock * star;
+	vec3 spark = KEY_RGB * lock * star * (0.95 + 0.24 * dot(n, key_axis()));
 	return marker * gate + spark;
 }
 
@@ -143,8 +181,10 @@ void fragment() {
 		result = ground(p, p / distance_on_page, distance_on_page, rear, aa, SCREEN_UV, lock);
 		if (rear < crown + aa) {
 			float depth = clamp((r - crown) / max(0.0001, r - rear), 0.0, 1.0);
-			vec3 wall = barrel(n, depth, nz, aa, page_bounce(p));
-			result = mix(result, vec4(wall, 1.0), 1.0 - smoothstep(crown - aa, crown + aa, rear));
+			vec2 wall_n = normalize(plane(p, nz, BARREL_DEPTH * depth));
+			vec3 wall = barrel(wall_n, depth, nz, aa, page_bounce(p));
+			float bottom = 1.0 - 0.0011 * (1.0 - knurl(wall_n, aa).x) * (1.0 - smoothstep(0.0007, 0.003, aa));
+			result = mix(result, vec4(wall, 1.0), 1.0 - smoothstep(bottom - aa, bottom + aa, rear));
 		}
 	}
 	if (r < crown + aa) {
@@ -157,7 +197,7 @@ void fragment() {
 		}
 		vec3 color = vec3(0.0);
 		if (r < GLASS + aa) {
-			color = glass(p, local, n, r, nz, gleam, lock, SCREEN_PIXEL_SIZE, aa);
+			color = glass(p, n, r, nz, gleam, lock, SCREEN_PIXEL_SIZE, aa);
 		}
 		if (r > GLASS - aa) {
 			vec3 metal = housing(p, n, r, nz, aa, gleam, page_bounce(p));

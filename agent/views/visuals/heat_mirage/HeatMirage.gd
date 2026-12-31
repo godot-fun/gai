@@ -1,252 +1,231 @@
 class_name HeatMirage
 extends VisualEffect
 
-## The live interface shimmers like heat haze over road: edges refract, streamed answers add drift,
-## and tool calls send a rippling shock across the mirage field.
+## A sunlit city hangs above a layer of hot air. Reasoning lifts the inversion,
+## answers carry it downwind and tool calls launch local pressure fronts.
 
-const MIRAGE_SHADER: Shader = preload("res://agent/views/visuals/heat_mirage/HeatMirage.gdshader")
-const MAX_DEFLECTION_PX := 42.0
-const TARGET_DECAY_PER_SECOND := 0.36
-const FIELD_DECAY_PER_SECOND := 0.42
-const DRIVE_FOLLOW_RATE := 3.2
-const FLOW_SPEED_MIN := 1.6
-const FLOW_SPEED_MAX := 6.8
-const SHOCK_SPEED := 0.78
-const SHOCK_DECAY_PER_SECOND := 0.48
+const MIRAGE_SHADER := preload("res://agent/views/visuals/heat_mirage/HeatMirage.gdshader")
+const MirageCity := preload("res://agent/views/visuals/heat_mirage/MirageCity.gd")
+const Wayfarer := preload("res://agent/views/visuals/heat_mirage/Wayfarer.gd")
+const FRONT_SECONDS := 1.65
+const CLOSE_SECONDS := 1.05
+const FRONT_COUNT := 3
 const IDLE_EPSILON := 0.001
-const LIGHT_PRESENTATION_GAIN := 0.52
-const LIGHT_FALSE_COLOR_GAIN := 0.34
-const FLOW_IDLE_EPSILON := 0.04
+
+static var noise_tile: ImageTexture
 
 var screen_rect: ColorRect
 var mirage_material: ShaderMaterial
-var mirage_strength: float = 0.0
-var flow_strength: float = 0.0
-var target_mirage: float = 0.0
-var target_flow: float = 0.0
-var field_energy: float = 0.0
-var flow_phase: float = 0.0
-var shock_energy: float = 0.0
-var shock_progress: float = 1.2
-var shock_angle: float = 0.0
-var idle_shader_applied: bool = false
+var traveller: Wayfarer
+var running := false
+var reveal := 0.0
+var elapsed := 0.0
+var flow_phase := 0.0
+var mirage_strength := 0.0
+var flow_strength := 0.0
+var target_mirage := 0.0
+var target_flow := 0.0
+var field_energy := 0.0
+var radiance := 0.0
+var fronts := PackedVector4Array()
 
 
 func _ready() -> void:
 	super._ready()
+	mirage_material = ShaderMaterial.new()
+	mirage_material.shader = MIRAGE_SHADER
+	mirage_material.set_shader_parameter("city", MirageCity.bake(self))
+	traveller = Wayfarer.new()
+	mirage_material.set_shader_parameter("wayfarer", traveller.setup(self))
+	mirage_material.set_shader_parameter("turbulence", turbulence_texture())
 	screen_rect = ColorRect.new()
 	screen_rect.name = "HeatMirageSurface"
 	screen_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	screen_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mirage_material = ShaderMaterial.new()
-	mirage_material.shader = MIRAGE_SHADER
-	mirage_material.set_shader_parameter("toolbar_height_px", 0.0)
-	mirage_material.set_shader_parameter("max_deflection_px", MAX_DEFLECTION_PX)
 	screen_rect.material = mirage_material
 	add_child(screen_rect)
-	update_theme_presentation()
+	screen_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	visibility_changed.connect(sync_processing)
+	sync_processing()
+	on_resized()
+	on_theme_changed()
 	apply_shader_state()
 	pass
 
 
+func sync_processing() -> void:
+	set_process(is_visible_in_tree())
+	pass
+
+
+## A shared, tileable table of independent samples for all scales of convection.
+static func turbulence_texture() -> ImageTexture:
+	if noise_tile == null:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 24781
+		var data := PackedByteArray()
+		data.resize(128 * 128 * 4)
+		for i in range(0, data.size(), 4):
+			data.encode_u32(i, rng.randi())
+		noise_tile = ImageTexture.create_from_image(Image.create_from_data(128, 128, false, Image.FORMAT_RGBA8, data))
+	return noise_tile
+
+
+func on_resized() -> void:
+	if mirage_material != null:
+		mirage_material.set_shader_parameter("resolution", size.max(Vector2.ONE))
+	pass
+
+
 func on_theme_changed() -> void:
-	update_theme_presentation()
+	mirage_material.set_shader_parameter("paper", Colors.app_background)
+	mirage_material.set_shader_parameter("light_theme", ThemeColor.is_light_theme())
+	on_theme_color_changed()
 	pass
 
 
 func on_theme_color_changed() -> void:
-	update_theme_presentation()
+	mirage_material.set_shader_parameter("accent", VisualColor.appearance_color(ThemeColor.accent_theme_color()))
 	pass
 
 
 func fade_in_seconds() -> float:
-	return 0.12
+	return 0.62
 
 
 func fade_out_seconds() -> float:
-	return 0.30
+	return 0.55
 
 
 func on_agent_start(_session_id: int) -> void:
-	reset_mirage_field()
-	pulse_field(0.44)
+	running = true
+	if not visible:
+		reveal = 0.0
+		elapsed = 0.0
+		flow_phase = 0.0
+		mirage_strength = 0.0
+		flow_strength = 0.0
+		radiance = 0.0
+	fronts.clear()
+	target_mirage = 0.32
+	target_flow = 0.15
+	field_energy = 0.65
+	apply_shader_state()
 	pass
 
 
 func on_agent_end(_session_id: int, error_message: String) -> void:
-	pulse_field(1.0 if StringUtils.is_not_blank(error_message) else 0.70)
-	trigger_shock(1.0 if StringUtils.is_not_blank(error_message) else 0.62, shock_angle + 0.9)
-	if not is_inside_tree():
+	running = false
+	if is_user_stop(error_message):
 		return
-	var start_msec := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - start_msec < 950 and not mirage_is_idle():
-		await get_tree().process_frame
+	var failed := StringUtils.is_not_blank(error_message)
+	launch_front(-0.07, 1.0, failed)
+	if is_inside_tree():
+		await get_tree().create_timer(CLOSE_SECONDS).timeout
 	pass
 
 
 func on_turn_start(_session_id: int) -> void:
-	pulse_field(0.50)
-	flow_phase = fmod(flow_phase + 0.85, TAU * 8.0)
+	target_mirage = combine_energy(target_mirage, 0.30)
+	field_energy = combine_energy(field_energy, 0.45)
 	pass
 
 
 func on_turn_end(_session_id: int) -> void:
-	target_mirage = minf(target_mirage, 0.36)
-	target_flow = minf(target_flow, 0.32)
+	target_mirage *= 0.5
+	target_flow *= 0.5
 	pass
 
 
 func on_message_update(_session_id: int, chunk: String, stream_kind: String) -> void:
 	if chunk.is_empty():
 		return
-	var stream_energy := stream_energy_for_length(chunk.length())
+	var energy := stream_energy_for_length(chunk.length(), 0.012, 0.075, 0.24)
 	if stream_kind == OpenAiClient.STREAM_KIND_REASONING:
-		target_mirage = combine_energy(target_mirage, stream_energy * 1.18)
-		target_flow = combine_energy(target_flow, stream_energy * 0.22)
+		target_mirage = combine_energy(target_mirage, energy)
 	else:
-		target_flow = combine_energy(target_flow, stream_energy * 1.05)
-		target_mirage = combine_energy(target_mirage, stream_energy * 0.16)
-	field_energy = combine_energy(field_energy, stream_energy)
-	idle_shader_applied = false
+		target_flow = combine_energy(target_flow, energy)
+	field_energy = combine_energy(field_energy, energy * 0.55)
 	pass
 
 
 func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
-	pulse_field(0.46)
-	target_mirage = minf(target_mirage, 0.40)
-	pass
-
-
-func on_tool_execution_start(_session_id: int, _tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
-	pulse_field(0.84)
-	trigger_shock(0.94, angle_for_tool(tool_name))
-	pass
-
-
-func on_tool_execution_end(_session_id: int, _tool_call_id: String, tool_name: String, result: AgentToolResult) -> void:
-	pulse_field(1.0 if result.is_error else 0.64)
-	trigger_shock(1.0 if result.is_error else 0.58, angle_for_tool(tool_name) + 0.4)
+	field_energy = combine_energy(field_energy, 0.38)
+	target_mirage *= 0.4
 	pass
 
 
 func on_chat_entry_add(_session_id: int, _entry: ChatEntry) -> void:
-	pulse_field(0.36)
+	field_energy = combine_energy(field_energy, 0.24)
+	pass
+
+
+func on_tool_execution_start(_session_id: int, _tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
+	launch_front(tool_anchor(tool_name).x - 0.5, 0.78, false)
+	pass
+
+
+func on_tool_execution_end(_session_id: int, _tool_call_id: String, tool_name: String, result: AgentToolResult) -> void:
+	launch_front(tool_anchor(tool_name).x - 0.5, 1.0 if result.is_error else 0.52, result.is_error)
+	pass
+
+
+## A result adds a second front without moving or restarting the first one.
+func launch_front(origin: float, strength: float, failed: bool) -> void:
+	if fronts.size() == FRONT_COUNT:
+		fronts.remove_at(0)
+	fronts.append(Vector4(origin, 0.0, strength, float(failed)))
+	field_energy = combine_energy(field_energy, strength)
 	pass
 
 
 func _process(delta: float) -> void:
-	if not visible:
-		idle_shader_applied = false
+	if mirage_is_idle():
 		return
 	step_mirage_field(delta)
-	if mirage_is_idle():
-		if idle_shader_applied:
-			return
-		idle_shader_applied = true
-	else:
-		idle_shader_applied = false
 	apply_shader_state()
 	pass
 
 
-func pulse_field(strength: float) -> void:
-	field_energy = combine_energy(field_energy, strength)
-	idle_shader_applied = false
-	pass
-
-
-func trigger_shock(strength: float, angle: float) -> void:
-	if shock_energy <= 0.10 or shock_progress >= 1.08:
-		shock_progress = 0.0
-	shock_energy = maxf(shock_energy, strength)
-	shock_angle = angle
-	idle_shader_applied = false
-	pass
-
-
 func step_mirage_field(delta: float) -> void:
-	var safe_delta := minf(delta, 1.0 / 20.0)
-	var follow := 1.0 - exp(-safe_delta * DRIVE_FOLLOW_RATE)
+	var dt := clampf(delta, 0.0, 0.1)
+	var follow := 1.0 - exp(-dt * 5.2)
 	mirage_strength = lerpf(mirage_strength, target_mirage, follow)
 	flow_strength = lerpf(flow_strength, target_flow, follow)
-	target_mirage = move_toward(target_mirage, 0.0, TARGET_DECAY_PER_SECOND * safe_delta)
-	target_flow = move_toward(target_flow, 0.0, TARGET_DECAY_PER_SECOND * safe_delta)
-	if flow_strength > FLOW_IDLE_EPSILON:
-		var flow_speed := lerpf(FLOW_SPEED_MIN, FLOW_SPEED_MAX, flow_strength)
-		flow_phase = fmod(flow_phase + safe_delta * flow_speed, TAU * 8.0)
-	field_energy = move_toward(field_energy, 0.0, FIELD_DECAY_PER_SECOND * safe_delta)
-	if shock_energy > 0.0:
-		shock_progress += safe_delta * SHOCK_SPEED
-		shock_energy = move_toward(shock_energy, 0.0, SHOCK_DECAY_PER_SECOND * safe_delta)
-		if shock_progress >= 1.12:
-			shock_progress = 1.2
-			shock_energy = 0.0
-	snap_idle_scalars()
+	radiance = lerpf(radiance, field_energy, follow)
+	target_mirage = move_toward(target_mirage, 0.0, dt * 0.53)
+	target_flow = move_toward(target_flow, 0.0, dt * 0.65)
+	field_energy = move_toward(field_energy, 0.0, dt * 0.62)
+	if running:
+		reveal = minf(1.0, reveal + dt / 1.04)
+	else:
+		reveal = maxf(0.0, reveal - dt / (CLOSE_SECONDS + fade_out_seconds()))
+	if not mirage_is_idle():
+		elapsed += dt
+		flow_phase += dt * (0.36 + 1.55 * flow_strength)
+	for i in range(fronts.size() - 1, -1, -1):
+		var front := fronts[i]
+		front.y += dt / FRONT_SECONDS
+		if front.y >= 1.0:
+			fronts.remove_at(i)
+		else:
+			fronts[i] = front
 	pass
 
 
 func mirage_is_idle() -> bool:
-	if shock_energy > IDLE_EPSILON or shock_progress < 1.1:
+	if running or reveal > 0.0 or not fronts.is_empty():
 		return false
-	return mirage_strength <= IDLE_EPSILON and flow_strength <= IDLE_EPSILON and target_mirage <= IDLE_EPSILON and target_flow <= IDLE_EPSILON and field_energy <= IDLE_EPSILON
-
-
-func snap_idle_scalars() -> void:
-	if mirage_strength < IDLE_EPSILON:
-		mirage_strength = 0.0
-	if flow_strength < IDLE_EPSILON:
-		flow_strength = 0.0
-	if target_mirage < IDLE_EPSILON:
-		target_mirage = 0.0
-	if target_flow < IDLE_EPSILON:
-		target_flow = 0.0
-	if field_energy < IDLE_EPSILON:
-		field_energy = 0.0
-	pass
+	var targets := maxf(maxf(target_flow, target_mirage), field_energy)
+	return maxf(targets, maxf(maxf(flow_strength, mirage_strength), radiance)) < IDLE_EPSILON
 
 
 func apply_shader_state() -> void:
 	if mirage_material == null:
 		return
-	mirage_material.set_shader_parameter("mirage_strength", mirage_strength)
-	mirage_material.set_shader_parameter("flow_strength", flow_strength)
-	mirage_material.set_shader_parameter("field_energy", field_energy)
-	mirage_material.set_shader_parameter("flow_phase", flow_phase)
-	mirage_material.set_shader_parameter("shock_energy", shock_energy)
-	mirage_material.set_shader_parameter("shock_progress", shock_progress)
-	mirage_material.set_shader_parameter("shock_angle", shock_angle)
+	traveller.pose(elapsed, flow_phase)
+	mirage_material.set_shader_parameter("clock", Vector3(elapsed, -flow_phase, reveal))
+	mirage_material.set_shader_parameter("activity", Vector3(mirage_strength, flow_strength, radiance))
+	mirage_material.set_shader_parameter("front_count", fronts.size())
+	if not fronts.is_empty():
+		mirage_material.set_shader_parameter("fronts", fronts)
 	pass
-
-
-func update_theme_presentation() -> void:
-	if mirage_material == null:
-		return
-	var accent := ThemeColor.accent_theme_color()
-	if ThemeColor.is_dark_theme():
-		mirage_material.set_shader_parameter("accent_color", accent)
-		mirage_material.set_shader_parameter("presentation_gain", 1.0)
-		mirage_material.set_shader_parameter("false_color_gain", 1.0)
-	else:
-		mirage_material.set_shader_parameter("accent_color", VisualColor.appearance_color(accent, 0.0, 0.9, 0.95))
-		mirage_material.set_shader_parameter("presentation_gain", LIGHT_PRESENTATION_GAIN)
-		mirage_material.set_shader_parameter("false_color_gain", LIGHT_FALSE_COLOR_GAIN)
-	pass
-
-
-func reset_mirage_field() -> void:
-	mirage_strength = 0.0
-	flow_strength = 0.0
-	target_mirage = 0.0
-	target_flow = 0.0
-	field_energy = 0.0
-	flow_phase = 0.0
-	shock_energy = 0.0
-	shock_progress = 1.2
-	shock_angle = 0.0
-	idle_shader_applied = false
-	apply_shader_state()
-	pass
-
-
-static func angle_for_tool(tool_name: String) -> float:
-	return fmod(float(tool_name.hash()) * 0.0013, TAU)

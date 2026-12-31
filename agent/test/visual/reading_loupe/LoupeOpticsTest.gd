@@ -490,9 +490,7 @@ func nine_blades_lock_and_dynamic_caustic_pixels_test() -> void:
 
 ## Check the production surface equations before any exposure, enamel
 ## or antireflection tint can mask a wrong normal or a reversed index.
-func dielectric_fresnel_and_two_surface_refraction_test() -> void:
-	if OSUtils.is_headless():
-		return
+static func probe_lens(coated: bool) -> Image:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	var view := SimulateAgent.create_visual_viewport(tree.root, Vector2i(256, 16))
@@ -500,11 +498,19 @@ func dielectric_fresnel_and_two_surface_refraction_test() -> void:
 	probe.size = view.size
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://agent/test/visual/reading_loupe/LensProbe.gdshader")
+	material.set_shader_parameter("coated", coated)
 	probe.material = material
 	view.add_child(probe)
 	await RenderingServer.frame_post_draw
 	var image := view.get_texture().get_image()
 	view.free()
+	return image
+
+
+func dielectric_fresnel_and_two_surface_refraction_test() -> void:
+	if OSUtils.is_headless():
+		return
+	var image := await probe_lens(false)
 	var normal := image.get_pixel(0, 4)
 	var grazing := image.get_pixel(255, 4)
 	# Approximately 4.26% reflection at normal incidence in either direction.
@@ -636,5 +642,168 @@ func projected_caustic_moves_with_height_and_preserves_ink_test() -> void:
 			near_distance = distance
 		else:
 			assert(distance > near_distance + radius * 0.08)
+	view.free()
+	pass
+
+
+func multilayer_coating_reflects_less_head_on_and_converges_at_grazing_test() -> void:
+	if OSUtils.is_headless():
+		return
+	var image := await probe_lens(true)
+	# Independent s/p amplitude calculation at 630, 543 and 458 nm.
+	var normal := image.get_pixel(0, 4)
+	assert(absf(normal.r - 0.151) < 0.01 and absf(normal.g - 0.271) < 0.01 and absf(normal.b - 0.250) < 0.01, str(normal))
+	var oblique := image.get_pixel(74, 4)
+	assert(oblique.r > normal.r * 3.0 and oblique.r > oblique.g and oblique.b > oblique.g, str(oblique))
+	var grazing := image.get_pixel(255, 12)
+	assert(minf(grazing.r, minf(grazing.g, grazing.b)) > 0.965, str(grazing))
+	pass
+
+
+## At a fixed housing pose a turning focus cam must translate the light
+## on the page without moving the reading axis or casting a second barrel.
+func zoom_alone_moves_the_caustic_test() -> void:
+	if OSUtils.is_headless():
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var view := SimulateAgent.create_visual_viewport(tree.root, Vector2i(1200, 800))
+	var page := mount_paper(view)
+	var effect := mount_glass(view, page.color)
+	var center := effect.size * ReadingLoupe.LENS_CENTER_UV
+	var radius := effect.size.y * ReadingLoupe.LENS_RADIUS
+	var previous := 0.0
+	var first := 0.0
+	for zoom: float in [1.0, 1.25, 1.45, ReadingLoupe.MAX_ZOOM]:
+		effect.zoom = zoom
+		effect.apply_shader_state()
+		await RenderingServer.frame_post_draw
+		var image := view.get_texture().get_image()
+		var crest := ridge(image, center, radius)
+		var distance := Vector2(crest).distance_to(center)
+		assert(distance > previous + 1.0 and image.get_pixelv(crest).g > 0.63, str([zoom, previous, distance]))
+		assert(absf(image.get_pixelv(Vector2i(center)).g - page.color.g) < 0.007)
+		if previous == 0.0:
+			first = distance
+		previous = distance
+	assert(previous - first > radius * 0.044)
+	view.free()
+	pass
+
+
+func text_tile_follows_the_visible_bubble_and_bypasses_selection_test() -> void:
+	if OSUtils.is_headless():
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var view := SimulateAgent.create_visual_viewport(tree.root, Vector2i(1100, 700))
+	var page := mount_paper(view)
+	var transcript := Control.new()
+	page.add_child(transcript)
+	var list := VBoxContainer.new()
+	transcript.add_child(list)
+	list.position = Vector2(140, 180)
+	list.size = Vector2(800, 260)
+	for text: String in ["The older reply", "## Detail\n\nReading at `1.75×`\n\n```gdscript\nvar x := 3\n```"]:
+		var row := AgentBubble.new()
+		row.add_theme_stylebox_override("panel", row.message_panel_style(row.panel_color()))
+		row.markdown_label = MarkdownHelper.create_rich_text_label(Colors.primary_text, text, true)
+		row.add_child(row.markdown_label)
+		list.add_child(row)
+	await tree.process_frame
+	await tree.process_frame
+	var effect := mount_glass(view, page.color)
+	effect.transcript = transcript
+	effect.refresh_frame_control()
+	var card := list.get_child(1) as AgentBubble
+	var body := card.markdown_label
+	effect.focus_uv = (body.global_position + Vector2(120, 68)) / effect.size
+	effect.zoom = ReadingLoupe.MAX_ZOOM
+	for frame in 4:
+		effect.apply_shader_state(0.05)
+		await RenderingServer.frame_post_draw
+		if frame == 2:
+			var amount: float = effect.loupe_material.get_shader_parameter("detail_weight")
+			assert(amount > 0.0 and amount < 1.0)
+	var sheet := effect.detail
+	assert(is_instance_valid(sheet) and sheet.gui_disable_input)
+	assert(is_equal_approx(sheet.get_oversampling(), 2.0))
+	assert(sheet.same_layout(body) and sheet.revision == body.raw_text)
+	assert(sheet.get_texture().get_size() == sheet.sheet_rect.size * 2)
+	assert(effect.loupe_material.get_shader_parameter("detail_weight") == 1.0)
+	var original := sheet.sheet_rect.position
+	list.position.y -= 12.0
+	effect.apply_shader_state(0.01)
+	assert(is_equal_approx(sheet.sheet_rect.position.y, original.y - 12.0))
+	body.select_all()
+	effect.apply_shader_state(0.01)
+	assert(effect.loupe_material.get_shader_parameter("detail_weight") == 0.0)
+	body.deselect()
+	MarkdownHelper.update_rich_text_label_text(body, "Changed", true)
+	effect.apply_shader_state(0.01)
+	assert(effect.loupe_material.get_shader_parameter("detail_weight") == 0.0)
+	effect.following = true
+	effect.pointer_weight = 1.0
+	var first := list.get_child(0) as AgentBubble
+	effect.pointer_uv = first.get_global_rect().get_center() / effect.size
+	assert(effect.detail_target() == first)
+	effect.carriage_uv = effect.pointer_uv
+	effect.apply_shader_state(0.1)
+	assert(sheet.revision == first.markdown_label.raw_text and sheet.typeset == null)
+	assert(effect.loupe_material.get_shader_parameter("detail_weight") == 0.0)
+	for frame in 4:
+		effect.apply_shader_state(0.05)
+		await RenderingServer.frame_post_draw
+	assert(effect.loupe_material.get_shader_parameter("detail_weight") == 1.0)
+	MarkdownHelper.update_rich_text_label_text(first.markdown_label, sheet.revision, false)
+	effect.apply_shader_state(0.01)
+	assert(not sheet.formatted and effect.loupe_material.get_shader_parameter("detail_weight") == 0.0)
+	effect.on_theme_changed()
+	assert(sheet.body_id == 0 and sheet.typeset == null)
+	effect.set_visual_visible(false, false)
+	assert(effect.detail == null and sheet.is_queued_for_deletion())
+	view.free()
+	pass
+
+
+
+func plain_text_tile_rejects_edits_and_reflows_on_font_change_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var view := SimulateAgent.create_visual_viewport(tree.root, Vector2i(960, 540))
+	var row := ThinkingBubble.new()
+	row.apply_panel_style(row.panel_color())
+	var body := BubbleContainer.create_plain_text_edit("Reading a wrapped line. ".repeat(7))
+	row.body = body
+	row.add_child(body)
+	row.size = Vector2(470, 350)
+	view.add_child(row)
+	var sheet := ReadingLoupe.ReadingDetail.new()
+	view.add_child(sheet)
+	await tree.process_frame
+	await tree.process_frame
+	var clip := Rect2(Vector2.ZERO, view.size)
+	var region := Rect2(64.0, 8.0, 320.0, 156.0)
+	assert(not sheet.prepare(row, region, clip, 0.1))
+	for frame in 4:
+		sheet.prepare(row, region, clip, 0.05)
+		await tree.process_frame
+	assert(sheet.prepare(row, region, clip, 0.05))
+	assert(sheet.typeset is TextEdit and sheet.same_layout(body))
+	assert(sheet.blend() == 1.0 and sheet.revision == body.text)
+	body.select_all()
+	assert(not sheet.prepare(row, region, clip, 0.05))
+	body.deselect()
+	body.editable = true
+	assert(not sheet.prepare(row, region, clip, 0.05))
+	body.editable = false
+	var next_size := sheet.point_size + 2
+	body.add_theme_font_size_override("font_size", next_size)
+	assert(not sheet.prepare(row, region, clip, 0.05))
+	assert(sheet.typeset == null and sheet.point_size == next_size)
+	for frame in 8:
+		body.text += "x"
+		assert(not sheet.prepare(row, region, clip, 0.05))
+		assert(sheet.typeset == null and sheet.blend() == 0.0)
 	view.free()
 	pass

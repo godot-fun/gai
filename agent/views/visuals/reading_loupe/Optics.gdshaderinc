@@ -24,12 +24,41 @@ vec3 transmitted(GlassPath path, vec3 eye, vec2 p, float edge, float nz, float h
 	float blend = smoothstep(0.51, 1.025, edge) * lift;
 	vec2 span = radius_uv / zoom_scale;
 	vec2 uv = focus_uv + span * mix(p, page, 0.91 * blend);
-	vec3 color = reading_light(typeset(uv, pixel), uv, edge);
+	// Near the critical angle a single output pixel can span dozens of
+	// text pixels, and may even see the opposite side of the aperture.
+	// Integrate that footprint rather than resolving individual glyphs.
+	float grazing = smoothstep(0.94, 0.961, edge);
+	vec3 filtered = vec3(0.0);
+	if (grazing > 0.0) {
+		float roll = smoothstep(0.953, 0.998, edge);
+		float exit_cosine = max(0.037, -dot(path.outgoing, path.back_normal));
+		float footprint = 1.0 + 27.0 * roll / exit_cosine;
+		float lod = min(6.7, log2(footprint));
+		vec3 reduced = textureLod(ui, uv, lod).rgb;
+		float vignette = smoothstep(0.13, 0.85, -path.outgoing.z);
+		filtered = reduced * mix(0.36, 1.0, vignette);
+		if (grazing >= 1.0) {
+			return filtered;
+		}
+	}
+	vec3 color = typeset(uv, pixel);
+	if (edge > 0.794) {
+		// Field curvature softens type across the perimeter, while the
+		// radial and tangential directions have different focal depths.
+		vec2 radial = normalize(p);
+		float curvature = smoothstep(0.794, 0.999, edge);
+		vec2 d = pixel * radial * (0.53 + 1.20 * curvature);
+		vec2 t = pixel * vec2(-radial.y, radial.x) * (0.39 + 0.44 * curvature);
+		vec3 sagittal = textureLod(ui, uv + d, 0.0).rgb + textureLod(ui, uv - d, 0.0).rgb;
+		vec3 tangential = textureLod(ui, uv + t, 0.0).rgb + textureLod(ui, uv - t, 0.0).rgb;
+		color = mix(color, 0.29 * sagittal + 0.21 * tangential, 0.68 * curvature);
+	}
+	color = reading_light(color, uv, edge);
 	if (edge > 0.902) {
 		// Red and blue have different indices. Restrict colour separation
 		// on the page to a fraction of a texel, even at high zoom.
-		GlassPath red = through_glass(path.front, eye, IOR - 0.005);
-		GlassPath blue = through_glass(path.front, eye, IOR + 0.007);
+		GlassPath red = enter_glass(path.front, path.normal, eye, IOR - 0.005);
+		GlassPath blue = enter_glass(path.front, path.normal, eye, IOR + 0.007);
 		vec2 origin = hit_page(path, nz, height);
 		vec2 dr = (hit_page(red, nz, height) - origin) * page_calibration.z * span;
 		vec2 db = (hit_page(blue, nz, height) - origin) * page_calibration.z * span;
@@ -39,7 +68,7 @@ vec3 transmitted(GlassPath path, vec3 eye, vec2 p, float edge, float nz, float h
 		color.r = mix(color.r, textureLod(ui, uv + dr, 0.0).r, strength);
 		color.b = mix(color.b, textureLod(ui, uv + db, 0.0).b, strength);
 	}
-	return color;
+	return mix(color, filtered, grazing);
 }
 
 // The main element has very low absorption. A mask of the pressure
@@ -47,16 +76,16 @@ vec3 transmitted(GlassPath path, vec3 eye, vec2 p, float edge, float nz, float h
 vec3 transmission_factor(GlassPath path, vec2 p, float rim, float height, float flag) {
 	float shoulder = smoothstep(0.917, 1.015, rim);
 	float distance_in_glass = length(path.front - path.rear) + shoulder * 1.18;
-	vec3 absorption = vec3(0.023, 0.013, 0.009) + vec3(0.16, 0.050, 0.026) * shoulder;
+	vec3 absorption = vec3(0.007, 0.004, 0.004) + vec3(0.048, 0.016, 0.012) * shoulder;
 	vec3 transmittance = exp(-absorption * distance_in_glass);
 	vec2 footprint = -key_axis() * (0.125 + 0.54 * (height - 0.78)) - 0.37 * tilt;
 	float stop = length(p - footprint);
-	float loss = smoothstep(0.864, 1.134, stop) * 0.11;
+	float loss = smoothstep(0.865, 1.135, stop) * 0.092;
 	float gain = strip(stop - 0.66, 0.155) * 0.019;
 	float rim_shadow = 0.32 * smoothstep(0.927, 1.018, rim);
 	transmittance *= 1.0 + (gain - loss) * aperture - rim_shadow;
 	if (light_theme) {
-		transmittance *= 1.0 - 0.136 * flag;
+		transmittance *= 1.0 - vec3(0.186, 0.166, 0.144) * flag;
 	}
 	return transmittance;
 }
@@ -70,71 +99,90 @@ vec3 resolve_glass(vec3 color, vec3 transmittance, vec3 reflected, float amount)
 	return mix(color, resolved, amount);
 }
 
-// The diaphragm lies behind the element. Tint and reflect light on the
-// surface of the glass after occluding the page with the moving steel.
-vec3 glass(vec2 p, vec2 local, vec2 n, float r, float nz, float gleam, float lock, vec2 pixel, float aa) {
-	float edge = r / GLASS;
-	if (edge < 0.35 && aperture == 1.0) {
+// The diaphragm is behind the glass. Start on the moving optical plane
+// and turn the entrance normal before tracing either print or reflections.
+vec3 glass(vec2 p, vec2 n, float r, float nz, float gleam, float lock, vec2 pixel, float aa) {
+	float field = r / GLASS;
+	if (field < 0.35 && aperture == 1.0) {
 		vec2 uv = focus_uv + radius_uv * p / zoom_scale;
-		return reading_light(typeset(uv, pixel), uv, edge);
+		return reading_light(typeset(uv, pixel), uv, field);
 	}
+	float rise = cell_extension();
 	float height = page_depth();
 	vec3 eye = to_lens(normalize(vec3(p, -camera_distance)), nz);
-	vec3 front = hit_cap(vec3(local, 0.0), eye, front_center(), FRONT_R, -1.0);
-	GlassPath path = through_glass(front, eye, IOR);
-	vec3 color = transmitted(path, eye, p, edge, nz, height, pixel);
-	if (aperture < 1.0) {
-		float travel = (path.rear.z + 0.264) / max(0.1, -path.outgoing.z);
-		vec2 diaphragm = path.rear.xy + path.outgoing.xy * travel;
-		color = iris(color, diaphragm / (0.894 * GLASS), -to_room(eye, nz), nz, aa / (0.894 * GLASS));
+	vec2 base = plane(p, nz, -rise);
+	vec3 front = hit_cap(vec3(base, 0.0), eye, front_center(), FRONT_R, -1.0);
+	float edge = length(front.xy) / GLASS;
+	float roll = clamp((edge - 0.953) / 0.049, 0.0, 1.0);
+	vec3 normal = (front - vec3(0.0, 0.0, front_center())) / FRONT_R;
+	if (roll > 0.0) {
+		float bevel = roll * roll * (3.0 - 2.0 * roll);
+		normal = normalize(mix(normal, vec3(n, 0.064), bevel));
+		front += eye * (0.019 * roll * roll);
 	}
-	if (edge < 0.35) {
+	GlassPath path = enter_glass(front, normal, eye, IOR);
+	bool side = length(path.rear.xy) > CELL_R;
+	if (side) {
+		path.rear = cylinder_hit(front, path.inside);
+		path.back_normal = vec3(-path.rear.xy / CELL_R, 0.0);
+		path.outgoing = refract(path.inside, path.back_normal, IOR);
+	}
+	float ci = clamp(-dot(eye, normal), 0.0, 1.0);
+	float cb = clamp(-dot(path.inside, path.back_normal), 0.0, 1.0);
+	float ct = clamp(-dot(path.outgoing, path.back_normal), 0.0, 1.0);
+	vec3 bounce = field > 0.37 ? page_bounce(p) : vec3(0.0);
+	vec3 color = vec3(0.0);
+	if (side && ct > 0.0) {
+		color = expose(retainer(path.rear, path.outgoing, nz, aa * 2.0, bounce));
+	} else if (ct > 0.0) {
+		color = transmitted(path, eye, p, edge, nz, height, pixel);
+		if (aperture < 1.0) {
+			float travel = (path.rear.z + 0.264 + rise) / max(0.1, -path.outgoing.z);
+			vec2 diaphragm = (path.rear.xy + path.outgoing.xy * travel) / (0.894 * GLASS);
+			// At the turned shoulder the image of a blade is much smaller
+			// than a pixel. Its pivot and tip disappear under the retainer.
+			float occlusion = max(smoothstep(0.946, 0.967, edge), smoothstep(1.01, 1.083, length(diaphragm)));
+			float coverage = 1.0 - smoothstep(0.965, 1.0, aperture);
+			vec3 leaves = iris(color, diaphragm, -to_room(eye, nz), nz, aa / (0.894 * GLASS));
+			vec3 seat = mix(color, color * 0.21 + SILVER * 0.043, coverage);
+			color = mix(leaves, seat, occlusion);
+		}
+	}
+	if (field <= 0.38) {
 		return color;
 	}
-	float fade = smoothstep(0.38, 0.744, edge);
-	float quiet = 1.0 - 0.227 * resting;
-	float roll = clamp((edge - 0.937) / 0.069, 0.0, 1.0);
-	float bevel = roll * roll * (3.0 - 2.0 * roll);
-	if (bevel > 0.0) {
-		// Intersect the rear surface again from the turned cut. Steep
-		// rays can exceed the critical angle and reflect back inside.
-		vec3 normal = normalize(mix(path.normal, vec3(n, 0.02), bevel));
-		vec3 face = front + eye * (0.023 * roll * roll);
-		path = enter_glass(face, normal, eye, IOR);
-	}
-
-	float ci = clamp(-dot(eye, path.normal), 0.0, 1.0);
-	float cb = clamp(-dot(path.inside, path.back_normal), 0.0, 1.0);
-	// Average the transmitted cosine across the pixel footprint at
-	// the critical angle. Its square root has a vertical tangent there.
+	float fade = smoothstep(0.38, 0.71, field);
+	// Integrate the transmitted cosine over one pixel at the critical angle.
 	float k = 1.0 - IOR * IOR * (1.0 - cb * cb);
-	float dk = aa * 263.0 * roll * (1.0 - roll);
-	float ct = max(0.0, -dot(path.outgoing, path.back_normal));
+	float dk = aa * 312.0 * roll * (1.0 - roll);
 	if (dk > 0.001) {
 		float hi = max(0.0, k + dk);
 		float lo = max(0.0, k - dk);
 		ct = (hi * sqrt(hi) - lo * sqrt(lo)) / (3.0 * dk);
 	}
-	float reflect_front = front_fresnel(ci);
-	float reflect_back = dielectric(cb, ct, 1.0 / IOR);
-	float tir = 1.0 - smoothstep(-dk, 0.105 + dk, k);
+	float tir = 1.0 - smoothstep(-dk, 0.08 + dk, k);
+	// The deposited stack tapers slightly across the curved shoulder.
+	// Use the optical coordinates, so this variation stays on the glass.
+	float thickness = 1.0 - (0.002 + 0.022 * front.x) * smoothstep(0.61, 1.0, edge)
+		+ 0.004 * sin(front.x * 7.0 + 2.6 * front.y) * sin(4.6 * front.y);
+	vec3 primary = coating(ci, thickness);
+	vec3 secondary = side ? vec3(dielectric(cb, ct, 1.0 / IOR)) : coating(ct, 0.998 * thickness);
 	vec3 ray = to_room(reflect(eye, path.normal), nz);
-	vec3 hit = studio_hit(ray, studio_origin(to_room(path.front, nz)));
-	float blur = aa * (0.68 + 214.0 * roll * (1.0 - roll)) + 0.0025 * motion;
-	vec4 source = studio(hit, blur);
-	vec3 primary = film_response(ci, 0.0) * reflect_front;
-	vec3 secondary = mix(film_response(cb, 1.0), vec3(1.0), tir) * reflect_back;
-	vec3 echo = rear_image(path, nz);
-	float rim = length(plane(p, nz, EDGE_DEPTH)) / GLASS;
+	float blur = aa * (0.76 + 195.0 * roll * (1.0 - roll)) + 0.0025 * motion;
+	vec4 source = studio(ray, studio_origin(to_room(path.front, nz)), blur);
+	vec3 echo = rear_image(path, nz, aa, bounce);
+	float rim = length(plane(p, nz, EDGE_DEPTH - rise)) / GLASS;
 	vec3 clear = transmission_factor(path, p, rim, height, source.a);
-	vec3 transmittance = (1.0 - primary) * (1.0 - secondary) * clear;
-	vec3 back = secondary * (1.0 - primary) * mix(0.54, 1.0, tir);
-	vec3 radiance = source.rgb * primary + echo * back;
-	float ink = smoothstep(0.11, 0.64, visual_peak(abs(color - paper.rgb)));
-	float clarity = 1.0 - 0.55 * ink * aperture * (1.0 - smoothstep(0.82, 0.965, edge));
-	vec3 image = resolve_glass(color, transmittance, radiance * quiet * clarity * (1.0 + 0.19 * lock), fade);
-	if (edge > 0.81) {
-		image = glass_edge(image, path, eye, n, edge, rim, nz, aa, gleam, tir, page_bounce(p));
+	vec3 through = (1.0 - primary) * clear;
+	vec3 radiance = source.rgb * primary + echo * through * secondary * (0.58 + 0.42 * tir);
+	float ink = smoothstep(0.12, 0.69, visual_peak(abs(color - paper.rgb)));
+	float clarity = 1.0 - 0.39 * ink * aperture * (1.0 - smoothstep(0.81, 0.97, edge));
+	float quiet = 1.0 - 0.195 * resting;
+	vec3 image = resolve_glass(color, through * (1.0 - secondary), radiance * quiet * clarity * (1.0 + 0.11 * lock), fade);
+	if (field > 0.81) {
+		vec3 residual = mix(primary, secondary, 0.31);
+		vec3 hue = residual / max(0.001, visual_peak(residual));
+		image = glass_edge(image, path, eye, n, edge, rim, nz, aa, gleam, tir, bounce, hue);
 	}
 	return image;
 }

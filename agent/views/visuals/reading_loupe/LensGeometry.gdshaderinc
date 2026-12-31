@@ -2,6 +2,7 @@ uniform vec2 tilt = vec2(0.0);
 uniform float camera_distance = 24.0;
 uniform float suspension = 0.0;
 uniform float stage = 0.0;
+uniform float zoom_scale : hint_range(1.0, 1.75) = 1.0;
 
 // Distances are in housing radii. z points towards the viewer. At the
 // clear aperture the front surface is flush with the bezel, the rear
@@ -41,11 +42,21 @@ vec3 to_room(vec3 v, float nz) {
 	return vec3(v.xy + tilt * (v.z - z / (1.0 + nz)), nz * v.z - z);
 }
 
-float page_depth() {
-	// Pivot about the lowest point of the rim, keeping its clearance
-	// constant during a lean. Suspension lifts the entire assembly.
+// The helical seat raises the cell inside the stationary rim as the
+// focus dial turns. The clear aperture, the caustic and the camera all
+// reference the same moving optical plane. Use the barrel for its shadow.
+float cell_extension() {
+	float cam = smoothstep(1.0, 1.75, zoom_scale);
+	return cam * (0.071 + 0.004 * suspension);
+}
+
+float barrel_height() {
 	float clearance = 0.78 + 0.138 * (1.0 - smoothstep(0.12, 0.80, stage)) + 0.054 * suspension;
 	return clearance + length(tilt);
+}
+
+float page_depth() {
+	return barrel_height() + cell_extension() * sqrt(1.0 - dot(tilt, tilt));
 }
 
 // Sphere intersections measured from a nearby point on a ray. The sign
@@ -87,7 +98,7 @@ GlassPath through_glass(vec3 front, vec3 incident, float index) {
 vec2 hit_page(GlassPath path, float nz, float height) {
 	vec3 origin = to_room(path.rear, nz);
 	vec3 dir = to_room(path.outgoing, nz);
-	return origin.xy + dir.xy * ((height + origin.z) / max(-dir.z, 0.001));
+	return tilt * cell_extension() + origin.xy + dir.xy * ((height + origin.z) / max(-dir.z, 0.001));
 }
 
 // Unpolarized dielectric Fresnel. Input cosines come from Snell's law.
@@ -110,7 +121,7 @@ varying vec3 page_calibration;
 
 vec2 camera_landing(vec2 p, float nz, float height) {
 	vec3 direction = to_lens(normalize(vec3(p, -camera_distance)), nz);
-	vec3 entry = hit_cap(vec3(plane(p, nz, 0.0), 0.0), direction, front_center(), FRONT_R, -1.0);
+	vec3 entry = hit_cap(vec3(plane(p, nz, -cell_extension()), 0.0), direction, front_center(), FRONT_R, -1.0);
 	return hit_page(through_glass(entry, direction, IOR), nz, height);
 }
 

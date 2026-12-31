@@ -35,7 +35,7 @@ vec3 iris(vec3 behind, vec2 point, vec3 view_dir, float nz, float aa) {
 	float cut = min(abs(edge), abs(rim));
 	// The brush runs with the rotating leaf. Its ground bevel faces
 	// the shared lamps even while the leaf turns under the glass.
-	vec3 origin = studio_origin(to_room(vec3(point * GLASS, -0.264), nz));
+	vec3 origin = case_origin(to_room(vec3(point * GLASS, -0.264), nz));
 	vec3 key = normalize(lamp_point(KEY_PANEL) - origin);
 	vec3 side = normalize(lamp_point(SIDE_PANEL) - origin);
 	vec2 cut_dir = normalize(uv + vec2(offset, 0.0));

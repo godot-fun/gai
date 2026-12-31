@@ -1,17 +1,24 @@
-// A finite spherical studio. Positions and reflected rays are in room
+// A finite studio with a spherical room and planar emitters. Positions and reflected rays are in room
 // coordinates. Both the specular image and the direct lighting use these
 // same cards. The lower strip also feeds the transmitted bundle on the page.
-const vec3 KEY_RGB = vec3(0.792, 0.943, 1.0);
-const vec3 RIM_RGB = vec3(0.63, 0.80, 1.00);
+const vec3 KEY_RGB = vec3(0.908, 0.966, 1.0);
+const vec3 RIM_RGB = vec3(0.75, 0.858, 1.00);
 const vec3 CARD_RGB = vec3(1.00, 0.79, 0.58);
 const vec2 KEY_PANEL = KEY_LIGHT * 0.638;
 const vec2 SIDE_PANEL = vec2(1.04, -0.18);
 const vec2 WARM_PANEL = vec2(-0.18, 1.16);
 const float STRIP_SINE = 0.899;
 
-vec3 studio_origin(vec3 position) {
+// The housing and studio are stationary when only the focus cam turns.
+// The glass moves along the tilted optical axis inside the housing.
+vec3 case_origin(vec3 position) {
 	vec2 carriage = (center_uv - vec2(0.5)) * vec2(0.164, 0.102);
-	return vec3(carriage, (page_depth() - 0.78) * 0.083) + position * 0.055;
+	return vec3(carriage, (barrel_height() - 0.78) * 0.087) + position * 0.087;
+}
+
+vec3 studio_origin(vec3 position) {
+	vec3 axis = vec3(tilt, sqrt(1.0 - dot(tilt, tilt)));
+	return case_origin(position + axis * cell_extension());
 }
 
 // Stereographic coordinates on the upper hemisphere.
@@ -54,98 +61,78 @@ vec3 page_bounce(vec2 p) {
 	return diffuse * diffuse;
 }
 
-// Footprint-filtered studio radiance. RGB can exceed 1. Alpha is the
-// fraction of the window occluded by the black flag on the right.
-vec4 studio(vec3 hit, float blur) {
-	vec2 q = hit.xy * (2.0 / (1.0 + max(hit.z, 0.0)));
-	float a = dot(q, KEY_LIGHT);
-	float b = dot(q, CROSS_LIGHT);
-	float cut = dot(q - KEY_PANEL, KEY_LIGHT) + 0.77 + 0.195 * b * b - 0.045 * b;
-	float upper = smoothstep(0.02, 0.34, hit.z);
-	float span = band(b, -0.62, 0.57, 0.043 + blur);
-	float panel = band(cut, 0.52, 0.855, 0.038 + blur) * span;
-	float door = band(cut, 0.485, 0.935, 0.024 + blur) * band(b, -0.71, 0.69, 0.025 + blur);
-	float seam = band(b + 0.10 * a, -0.24, -0.202, 0.009 + blur);
-	float tube = band(cut, 0.831, 0.857, 0.008 + blur) * span;
-	float split = 0.096 * (1.0 - smoothstep(0.635, 0.775, stage));
-	float filament = strip(cut - 0.888 - split, 0.0055 + blur) * 0.008 / (0.008 + blur);
-	float window = panel * (0.040 + 0.68 * smoothstep(0.54, 0.865, cut));
-	window += 2.50 * tube + 1.48 * filament * span;
-	float pin = strip(cut - 0.844, 0.023 + blur) * strip(b - 0.353, 0.066 + blur);
-	window += 13.0 * pin * 0.043 / (0.043 + blur);
-	window += 0.36 * strip(cut - 0.831, 0.089 + blur) * strip(b - 0.35, 0.161 + blur);
-	window *= 1.0 - 0.94 * seam;
-
-	vec2 side_uv = q - SIDE_PANEL;
-	float side = 1.071 + side_uv.x - 0.176 * side_uv.y + 0.19 * side_uv.y * side_uv.y;
-	float flag = band(side, 0.708, 1.016, 0.058 + blur) * band(q.y, -0.62, 0.38, 0.10 + blur);
-	float rim = band(side, 1.050, 1.092, 0.017 + blur) * band(q.y, -0.79, 0.43, 0.074 + blur);
-	float card = strip(dot(q - WARM_PANEL, vec2(0.24, 1.0)), 0.097 + blur) * band(q.x - WARM_PANEL.x, -0.54, 0.492, 0.10 + blur);
-	vec3 ambient = mix(vec3(0.013, 0.018, 0.026), vec3(0.062, 0.078, 0.103), smoothstep(-0.63, 1.0, a));
-	if (light_theme) {
-		ambient = vec3(0.67, 0.72, 0.79) * (0.9 + 0.12 * a) * (1.0 - 0.88 * door);
+// Project a reflection onto a finite emitter facing the centre of the
+// room. Local x follows its long axis, y runs towards the lower barn door.
+vec2 panel_uv(vec3 ray, vec3 origin, vec3 lamp, vec3 along) {
+	float cosine = dot(ray, lamp);
+	if (cosine <= 0.43) {
+		return vec2(2.0);
 	}
-	vec3 light = ambient * (1.0 - 0.98 * flag);
-	light += KEY_RGB * (window * 2.17 + 0.036 * door);
-	light += RIM_RGB * (2.30 * rim + 0.062 * strip(side - 1.111, 0.099));
-	light += CARD_RGB * (0.92 * card);
-
-	// The raking lamp below the main diffuser and the reflected cards
-	// across the horizon appear in the polished shoulders and the case.
-	vec2 bearing = hit.xy / max(0.10, length(hit.xy));
-	float key = dot(bearing, KEY_LIGHT);
-	float foot = strip(hit.z - strip_point().z, 0.048 + blur) * smoothstep(0.65, 0.93, key);
-	light += KEY_RGB * foot * 3.4 * 0.058 / (0.058 + blur);
-	vec3 wall = vec3(0.015, 0.019, 0.026);
-	wall += KEY_RGB * strip(hit.z + 0.18, 0.115 + blur) * (0.075 + 1.72 * smoothstep(0.25, 0.97, key));
-	wall += RIM_RGB * strip(hit.z + 0.54, 0.068 + blur) * (0.19 + 1.22 * smoothstep(-0.24, 0.95, bearing.x));
-	wall += CARD_RGB * strip(hit.z + 0.73, 0.059 + blur) * smoothstep(0.17, 0.89, bearing.y) * 1.52;
-	return vec4(mix(wall, light, upper), flag * upper);
+	vec3 p = origin + ray * ((1.0 - dot(origin, lamp)) / cosine) - lamp;
+	return vec2(dot(p, along), dot(p, cross(along, lamp)));
 }
 
-// Two coating layers sampled at red, green and blue wavelengths (nm).
-// Apply the residual to the reflected power, never directly to the page.
-vec3 film_response(float ci, float back) {
-	vec3 waves = vec3(650.0, 545.0, 455.0);
-	float sin2 = clamp(1.0 - ci * ci, 0.0, 1.0);
-	float a = (920.0 + 121.0 * back) * sqrt(1.0 - sin2 / (1.38 * 1.38));
-	float b = (524.0 - 52.0 * back) * sqrt(1.0 - sin2 / (2.05 * 2.05));
-	vec3 interference = 0.60 + 0.25 * cos(TAU * a / waves) + 0.122 * cos(TAU * b / waves);
-	vec3 coated = mix(vec3(0.451), interference, smoothstep(0.025, 0.52, sin2));
-	return mix(coated, vec3(1.0), smoothstep(0.69, 1.0, sin2));
+// The main diffuser has a bright spill where the fabric meets the lower
+// rail. Two recessed emitters and a narrow black flag break up its image.
+float softbox(vec2 uv, float blur, out float door) {
+	float u = uv.x + 0.105 * uv.y;
+	float v = uv.y - 0.105 * uv.x;
+	float b = 0.013 + blur;
+	float frame = band(u, -0.545, 0.538, b * 1.61);
+	door = frame * band(v, -0.241, 0.152, b);
+	float silk = band(v, -0.229, 0.089, 0.045 + blur) * band(u, -0.50, 0.50, 0.039 + blur);
+	float light = silk * (0.156 + 2.38 * smoothstep(-0.213, 0.108, v));
+	float spot = strip(u - 0.263, 0.10 + blur);
+	float diffusion = 0.029 + 0.045 * abs(u + 0.15) + blur;
+	light += strip(v - 0.065, diffusion) * (1.11 + 2.65 * spot) * frame;
+	float edge = band(v, 0.055, 0.087, b) * band(u, -0.471, 0.474, 0.024 + blur);
+	light += edge * (3.27 + 6.9 * spot);
+	float core = strip(u - 0.253, 0.051 + blur) * strip(v - 0.074, 0.016 + blur);
+	light += core * 53.0 * 0.018 / (0.018 + blur);
+	light += strip(v - 0.111, 0.0038 + blur) * band(u, 0.02, 0.475, b) * 0.014 / (0.007 + blur);
+	// A thin clear gap between the diffuser and its rail. The segment
+	// is feathered to its solid angle once the seam is subpixel.
+	float rail = strip(v - 0.098, 0.0043 + blur) * band(u, -0.431, 0.434, 0.054 + blur);
+	light += rail * (4.7 + 27.5 * spot) * 0.0043 / (0.0043 + blur);
+	float catch_light = strip(u + 0.361, 0.024 + blur) * strip(v - 0.059, 0.010 + blur);
+	light += 9.2 * catch_light * 0.011 / (0.011 + blur);
+	float flag = band(u - 0.31 * v, -0.242, -0.187, 0.008 + blur);
+	return light * (1.0 - 0.94 * flag);
 }
 
-// Light returning to the viewer from inside the element. At a total
-// internal reflection the exiting vector vanishes, leaving only the next
-// bounce. No UI sample is taken along these paths.
-vec3 return_image(vec3 point, vec3 direction, vec3 inward, float nz, float blur, out float reflection) {
-	vec3 air = refract(direction, inward, IOR);
-	reflection = dielectric(max(0.0, -dot(inward, direction)), max(0.0, -dot(inward, air)), 1.0 / IOR);
-	vec3 outgoing = to_room(air, nz);
-	float aperture_mask = 1.0 - smoothstep(GLASS - 0.012, GLASS + 0.004, length(point.xy));
-	float visible = smoothstep(0.0, 0.35, outgoing.z) * aperture_mask * (1.0 - reflection);
-	vec3 hit = studio_hit(outgoing, studio_origin(to_room(point, nz)));
-	return studio(hit, blur).rgb * visible;
-}
-
-vec3 rear_image(GlassPath path, float nz) {
-	vec3 ray = reflect(path.inside, path.back_normal);
-	vec3 front = hit_cap(path.rear, ray, front_center(), FRONT_R, 1.0);
-	vec3 normal = (vec3(0.0, 0.0, front_center()) - front) / FRONT_R;
-	float reflected;
-	vec3 first = return_image(front, ray, normal, nz, 0.034, reflected);
-
-	// Follow one more round trip through the front and rear interfaces.
-	vec3 down = reflect(ray, normal);
-	vec3 rear = hit_cap(front, down, rear_center(), REAR_R, 1.0);
-	vec3 back = (vec3(0.0, 0.0, rear_center()) - rear) / REAR_R;
-	vec3 exit_dir = refract(down, back, IOR);
-	float reflectance = dielectric(max(0.0, -dot(down, back)), max(0.0, -dot(exit_dir, back)), 1.0 / IOR);
-	vec3 up = reflect(down, back);
-	vec3 next = hit_cap(rear, up, front_center(), FRONT_R, 1.0);
-	vec3 inward = (vec3(0.0, 0.0, front_center()) - next) / FRONT_R;
-	float unused;
-	vec3 second = return_image(next, up, inward, nz, 0.061, unused);
-	float clear = 1.0 - smoothstep(GLASS - 0.01, GLASS, max(length(rear.xy), length(front.xy)));
-	return first + second * (reflected * reflectance * clear);
+// HDR incident radiance and the coverage of the negative fill. The cards
+// and metal see the same window, rim light and warm bounce reflector.
+vec4 studio(vec3 ray, vec3 origin, float blur) {
+	vec3 hit = studio_hit(ray, origin);
+	float d = dot(hit.xy, KEY_LIGHT);
+	float upper = smoothstep(-0.09, 0.38, hit.z);
+	float door;
+	vec2 key_uv = panel_uv(ray, origin, lamp_point(KEY_PANEL), vec3(CROSS_LIGHT, 0.0));
+	float key = softbox(key_uv, blur, door);
+	vec3 side = lamp_point(SIDE_PANEL);
+	vec2 q = panel_uv(ray, origin, side, vec3(normalize(vec2(-side.y, side.x)), 0.0));
+	float line = q.y + 0.047 * q.x;
+	float flag = band(line, -0.32, -0.063, 0.067 + blur) * band(q.x, -0.395, 0.41, 0.07 + blur);
+	float rim = band(line, -0.017, 0.040, 0.016 + blur) * band(q.x, -0.525, 0.432, 0.063 + blur);
+	float kicker = strip(line - 0.017, 0.036 + blur) * strip(q.x - 0.29, 0.094 + blur);
+	vec3 warm = lamp_point(WARM_PANEL);
+	vec2 w = panel_uv(ray, origin, warm, vec3(normalize(vec2(warm.y, -warm.x)), 0.0));
+	float card = band(w.x, -0.57, 0.48, 0.07 + blur) * band(w.y - 0.12 * w.x, -0.087, 0.096, 0.081 + blur);
+	float key_bearing = d / max(0.10, length(hit.xy));
+	float foot = strip(hit.z - strip_point().z, 0.043 + blur) * smoothstep(0.73, 0.963, key_bearing);
+	vec3 ambient = light_theme ? vec3(0.65, 0.71, 0.76) : vec3(0.032, 0.039, 0.047);
+	ambient *= (1.0 + d * 0.58) * (1.0 - 0.90 * door) * (1.0 - 0.97 * flag);
+	vec3 light = ambient + KEY_RGB * (key * 2.1 + foot * 3.3 * 0.06 / (0.06 + blur));
+	light += RIM_RGB * (3.43 * rim + 8.5 * kicker) + CARD_RGB * (card * 1.95);
+	vec3 wall = vec3(0.012, 0.014, 0.018);
+	wall += KEY_RGB * strip(hit.z + 0.15, 0.093 + blur) * (0.03 + 1.85 * smoothstep(0.56, 0.98, key_bearing));
+	wall += RIM_RGB * strip(hit.z + 0.54, 0.042 + blur) * (0.039 + 1.20 * smoothstep(-0.08, 0.68, hit.x));
+	wall += CARD_RGB * strip(hit.z + 0.72, 0.03 + blur) * smoothstep(0.11, 0.67, hit.y) * 0.73;
+	// A bright page reveals the unlit frame of the softbox through
+	// negative fill. The emitter remains open in the centre of the flag.
+	float frame = door * (1.0 - smoothstep(0.33, 3.2, key));
+	float surround = band(key_uv.y, -0.255, 0.17, 0.122 + blur)
+		* band(key_uv.x, -0.537, 0.542, 0.105 + blur);
+	float fill = max(flag, (0.32 * frame + 0.41 * surround) * (1.0 - smoothstep(2.9, 12.8, key)));
+	return vec4(mix(wall, light, upper), fill * upper);
 }
