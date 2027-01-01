@@ -1,50 +1,93 @@
 class_name InterfaceDelamination
 extends VisualEffect
 
-## Separates the rendered interface into material-like depth sheets. Panel surfaces stay near the
-## screen while text edges, accent controls, and bright details drift at different parallax rates.
+## Explode the interface along its drawing order. All four planes share one
+## perspective camera and register at the original screen coordinates at rest.
 
-const DELAMINATION_SHADER: Shader = preload("res://agent/views/visuals/interface_delamination/InterfaceDelamination.gdshader")
-const ENERGY_DECAY_PER_SECOND := 0.39
-const SPRING_STRENGTH := 58.0
-const SPRING_DAMPING := 13.2
-const MAX_SEPARATION_PX := 34.0
-const ANCHOR_REFRESH_SECONDS := 0.18
-const IDLE_EPSILON := 0.001
+const ContentLayers := preload("ContentLayers.gd")
+const DELAMINATION_SHADER := preload("InterfaceDelamination.gdshader")
+const RELEASE_SECONDS := 1.05
+const STOP_SECONDS := 0.38
+const MAX_LIFT_SPEED := 1.08
+const CAMERA_DISTANCE := 4.4
+const CORNERS := [Vector3(-0.5, -0.5, 1.0), Vector3(0.5, -0.5, 1.0), Vector3(0.5, 0.5, 1.0), Vector3(-0.5, 0.5, 1.0)]
 
 var screen_rect: ColorRect
+var snapshot: BackBufferCopy
 var delamination_material: ShaderMaterial
-var delamination_energy: float = 0.0
-var layer_separation: float = 0.0
-var separation_velocity: float = 0.0
-var parallax_phase: float = 0.0
-var parallax_direction: float = 1.0
-var focus_control: Control
-var chat_area_control: Control
-var anchor_refresh_clock: float = ANCHOR_REFRESH_SECONDS
+var content: ContentLayers
+var delamination_energy := 0.0
+var layer_separation := 0.0
+var separation_velocity := 0.0
+var phase := 0.0
+var sweep := 1.0
+var pointer_uv := Vector2(0.5, 0.5)
+var pointer_weight := 0.0
+var tilt := Vector2.ZERO
+var hold_time := 0.0
+var dragging := false
+var forwarding := false
+var running := false
+var release_time := 0.0
+var release_duration := 0.0
+var release_from := 0.0
+var back_map := Basis.IDENTITY
+var panel_map := Basis.IDENTITY
+var text_map := Basis.IDENTITY
+var icon_map := Basis.IDENTITY
+var drag_map := Basis.IDENTITY
 
 
 func _ready() -> void:
 	super._ready()
+	delamination_material = ShaderMaterial.new()
+	delamination_material.shader = DELAMINATION_SHADER
+	content = ContentLayers.new()
+	add_child(content)
+	content.bind(delamination_material)
+	sync_palette()
+	# An earlier screen-reading material may have captured the viewport
+	# before the toolbar, transcript or composer finished drawing.
+	snapshot = BackBufferCopy.new()
+	snapshot.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	add_child(snapshot)
 	screen_rect = ColorRect.new()
 	screen_rect.name = "InterfaceDelaminationSurface"
 	screen_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	screen_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	delamination_material = ShaderMaterial.new()
-	delamination_material.shader = DELAMINATION_SHADER
-	delamination_material.set_shader_parameter("toolbar_height_px", 0.0)
-	delamination_material.set_shader_parameter("max_separation_px", MAX_SEPARATION_PX)
-	on_theme_color_changed()
-	delamination_material.set_shader_parameter("focus_enabled", 0.0)
-	delamination_material.set_shader_parameter("chat_area_enabled", 0.0)
 	screen_rect.material = delamination_material
 	add_child(screen_rect)
+	screen_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	visibility_changed.connect(sync_visibility)
 	apply_shader_state()
 	pass
 
 
+func sync_visibility() -> void:
+	snapshot.visible = screen_rect.visible
+	content.set_active(is_visible_in_tree() and screen_rect.visible)
+	if not is_visible_in_tree():
+		content.release_buffers()
+	pass
+
+
+func on_theme_changed() -> void:
+	sync_palette()
+	pass
+
+
 func on_theme_color_changed() -> void:
-	delamination_material.set_shader_parameter("accent_color", ThemeColor.accent_theme_color())
+	sync_palette()
+	pass
+
+
+func sync_palette() -> void:
+	var accent := ThemeColor.accent_theme_color()
+	content.invalidate()
+	delamination_material.set_shader_parameter("paper", Colors.app_background)
+	delamination_material.set_shader_parameter("light_theme", ThemeColor.is_light_theme())
+	delamination_material.set_shader_parameter("tint", VisualColor.appearance_color(accent, 0.0, 0.76))
+	delamination_material.set_shader_parameter("secondary", VisualColor.appearance_color(accent, 0.19, 0.68))
+	delamination_material.set_shader_parameter("pearl", VisualColor.appearance_color(accent, -0.10, 0.42, 0.64))
 	pass
 
 
@@ -53,220 +96,221 @@ func fade_in_seconds() -> float:
 
 
 func fade_out_seconds() -> float:
-	return 0.28
+	return 0.08
 
 
 func on_agent_start(_session_id: int) -> void:
-	reset_delamination()
-	refresh_focus_control()
-	pulse(0.52)
+	# A queued run can catch the interface partway through its return.
+	running = true
+	release_time = 0.0
+	dragging = false
+	if layer_separation == 0.0:
+		phase = 0.0
+		sweep = 1.0
+	pulse(0.78)
 	pass
 
 
 func on_agent_end(_session_id: int, error_message: String) -> void:
-	pulse(1.0 if StringUtils.is_not_blank(error_message) else 0.76)
-	if not is_inside_tree():
-		return
-	var start_msec := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - start_msec < 1150 and (delamination_energy > 0.10 or layer_separation > 0.08):
+	begin_release(STOP_SECONDS if is_user_stop(error_message) else RELEASE_SECONDS)
+	while release_time > 0.0 and layer_separation > 0.0 and is_visible_in_tree():
+		if not is_processing() or not can_process() or is_zero_approx(Engine.time_scale):
+			step_delamination(release_duration)
+			apply_shader_state()
+			break
 		await get_tree().process_frame
 	pass
 
 
+func begin_release(duration: float) -> void:
+	running = false
+	dragging = false
+	hold_time = 0.0
+	release_duration = duration
+	release_time = release_duration
+	release_from = layer_separation
+	separation_velocity = 0.0
+	delamination_energy = 0.0
+	pass
+
+
 func on_message_update(_session_id: int, chunk: String, _stream_kind: String) -> void:
-	if chunk.is_empty():
-		return
-	delamination_energy = combine_energy(delamination_energy, stream_energy_for_length(chunk.length(), 0.0015, 0.003, 0.038))
+	if not chunk.is_empty():
+		pulse(stream_energy_for_length(chunk.length(), 0.0015, 0.003, 0.038))
 	pass
 
 
 func on_message_complete(_session_id: int, _usage: OpenAiUsage) -> void:
-	request_anchor_refresh()
-	pulse(0.66)
+	pulse(0.52)
 	pass
 
 
 func on_tool_execution_start(_session_id: int, _tool_call_id: String, _tool_name: String, _args: Dictionary[String, Variant]) -> void:
-	request_anchor_refresh()
-	pulse(0.96, -parallax_direction)
+	pulse(0.96)
 	pass
 
 
 func on_tool_execution_end(_session_id: int, _tool_call_id: String, _tool_name: String, result: AgentToolResult) -> void:
-	pulse(1.0 if result.is_error else 0.80)
+	pulse(1.0 if result.is_error else 0.68)
 	pass
 
 
-func on_chat_entry_add(_session_id: int, _entry: ChatEntry) -> void:
-	request_anchor_refresh()
+## Prefer projected ink over a button face, just like the fragment shader.
+## Lock the chosen plane while dragging, even across transparent areas.
+func projection_at(uv: Vector2) -> Basis:
+	var lettering := project_point(text_map, uv) * size
+	if ContentLayers.contains(content.ink_areas, lettering) and not ContentLayers.contains(content.icon_areas, lettering):
+		return text_map
+	if ContentLayers.contains(content.icon_areas, project_point(icon_map, uv) * size):
+		return icon_map
+	return panel_map
+
+
+func _input(event: InputEvent) -> void:
+	if forwarding or not is_visible_in_tree() or not event is InputEventMouse or size.x <= 0.0 or size.y <= 0.0:
+		return
+	var canvas := get_global_transform_with_canvas()
+	var local: Vector2 = canvas.affine_inverse() * event.position
+	var held := dragging
+	if running and event is InputEventMouseMotion:
+		pointer_uv = (local / size).clamp(Vector2.ZERO, Vector2.ONE)
+		pointer_weight = 1.0
+		dragging = (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		dragging = event.pressed
+	if not screen_rect.visible:
+		return
+	content.refresh()
+	var mapping := drag_map if held else projection_at(local / size)
+	if dragging and not held:
+		drag_map = mapping
+	# Changing the original event in place leaves the GUI hit test at its
+	# old position. Forward one localized copy and consume the original.
+	var mapped := project_point(mapping, local / size)
+	var translated := event.duplicate() as InputEventMouse
+	translated.position = canvas * (mapped * size)
+	translated.global_position = translated.position
+	if translated is InputEventMouseMotion:
+		var previous: Vector2 = canvas.affine_inverse() * (event.position - event.relative)
+		translated.relative = translated.position - canvas * (project_point(mapping, previous / size) * size)
+	var viewport := get_viewport()
+	forwarding = true
+	viewport.push_input(translated, true)
+	forwarding = false
+	viewport.set_input_as_handled()
 	pass
 
 
 func _process(delta: float) -> void:
-	if not visible:
+	if not visible or (dragging and running):
 		return
-	anchor_refresh_clock += delta
-	if anchor_refresh_clock >= ANCHOR_REFRESH_SECONDS and (layer_separation < 0.08 or not is_instance_valid(focus_control)):
-		refresh_focus_control()
-	update_focus_geometry()
 	step_delamination(delta)
 	apply_shader_state()
 	pass
 
 
-func pulse(strength: float, requested_direction: float = 0.0) -> void:
-	if delamination_energy <= 0.12:
-		parallax_direction = -parallax_direction if requested_direction == 0.0 else signf(requested_direction)
+func pulse(strength: float) -> void:
 	delamination_energy = combine_energy(delamination_energy, strength)
+	if strength >= 0.5:
+		hold_time = maxf(hold_time, 1.45 + strength * 0.82)
+		if sweep >= 1.0:
+			sweep = -1.0
 	pass
 
 
+## Integrate the spring in bounded substeps, including on slow frames. Closing
+## follows a fixed envelope so stopping never waits for another energy pulse.
 func step_delamination(delta: float) -> void:
-	var safe_delta := minf(delta, 1.0 / 20.0)
-	var target := smoothstep(0.04, 0.72, delamination_energy)
-	var acceleration := (target - layer_separation) * SPRING_STRENGTH - separation_velocity * SPRING_DAMPING
-	separation_velocity += acceleration * safe_delta
-	layer_separation = clampf(layer_separation + separation_velocity * safe_delta, 0.0, 1.0)
-	if layer_separation == 0.0 or layer_separation == 1.0:
-		separation_velocity *= 0.52
-	parallax_phase = fmod(parallax_phase + safe_delta * lerpf(0.46, 1.48, layer_separation) * parallax_direction, TAU * 4.0)
-	delamination_energy = move_toward(delamination_energy, 0.0, ENERGY_DECAY_PER_SECOND * safe_delta)
-	if delamination_energy < IDLE_EPSILON:
-		delamination_energy = 0.0
-	if delamination_energy == 0.0 and layer_separation < IDLE_EPSILON and absf(separation_velocity) < IDLE_EPSILON:
-		layer_separation = 0.0
-		separation_velocity = 0.0
+	tilt = tilt.lerp((Vector2.ONE - 2.0 * pointer_uv) * pointer_weight, 1.0 - exp(-delta * 6.5))
+	pointer_weight = move_toward(pointer_weight, 0.0, delta * 0.42)
+	sweep = minf(1.0, sweep + delta * 1.34)
+	if release_time > 0.0:
+		phase = fposmod(phase + delta * 0.62, TAU)
+		release_time = maxf(0.0, release_time - delta)
+		layer_separation = release_from * smoothstep(0.0, release_duration, release_time)
+		return
+	var remaining := minf(delta, 0.5)
+	while remaining > 0.0:
+		var dt := minf(remaining, 1.0 / 120.0)
+		remaining -= dt
+		phase = fposmod(phase + dt * (0.62 + delamination_energy * 0.65), TAU)
+		hold_time = maxf(0.0, hold_time - dt)
+		var target := maxf(smoothstep(0.0, 0.62, hold_time), smoothstep(0.12, 0.85, delamination_energy))
+		var acceleration := (target - layer_separation) * 40.0 - separation_velocity * 12.6
+		# Limit the middle of the stroke so each release is visible before
+		# the next one starts, without losing the soft landing at either end.
+		separation_velocity = clampf(separation_velocity + acceleration * dt, -MAX_LIFT_SPEED, MAX_LIFT_SPEED)
+		layer_separation = clampf(layer_separation + separation_velocity * dt, 0.0, 1.0)
+		delamination_energy = maxf(0.0, delamination_energy * exp(-0.86 * dt) - 0.028 * dt)
 	pass
+
+
+## Each column maps a centered screen coordinate (u, v, 1) into homogeneous
+## camera space. Fitting the union of the projected corners keeps even the
+## farthest sheet inside the viewport, including on portrait displays.
+func project_stack(opening: float, aspect: float) -> void:
+	var pitch := maxf(0.25, 0.34 + 0.072 * cos(phase) + tilt.y * 0.17)
+	var yaw := -maxf(0.32, 0.55 + 0.095 * sin(phase) + tilt.x * 0.26)
+	var angles := Vector3(pitch, yaw, -0.116)
+	var rotation := Basis.from_euler(angles * opening)
+	var extent := Vector2(aspect, 1.0) / maxf(1.0, aspect)
+	var span := minf(extent.x, extent.y)
+	# Compensate for foreshortening when the pointer turns the stack
+	# towards the viewer, especially across a wide window.
+	var normal := Basis.from_euler(angles).z
+	var travel := (Vector2(normal.x, normal.y) / extent).length() * span
+	var depth := clampf(0.152 / travel, 0.42, 0.60) * span
+	var x := rotation.x * extent.x
+	# The text gap opens first. Each successive lift carries every plane
+	# above it, keeping the untouched planes coincident until their turn.
+	var text := smoothstep(0.0, 0.52, opening)
+	var icons := smoothstep(0.24, 0.81, opening)
+	var panels := smoothstep(0.56, 1.0, opening)
+	var offsets := [panels + icons * 0.5, icons * 0.5, -icons * 0.5, -icons * 0.5 - text]
+	var bend := sin(PI * icons) * 0.5
+	var hinges := [sin(PI * panels) + bend, bend, -bend, -bend - sin(PI * text)]
+	var maps: Array[Basis] = []
+	var bounds := Rect2()
+	for index in offsets.size():
+		# Lift the bottom edge first. The hinge flattens at both ends of
+		# the stroke, and the pitch is limited so the planes cannot cross.
+		var hinge: float = hinges[index] * 0.19 * span / extent.y
+		var y := (rotation.y * cos(hinge) + rotation.z * sin(hinge)) * extent.y
+		var offset: Vector3 = rotation.z * (depth * offsets[index])
+		offset.z += CAMERA_DISTANCE
+		var projection := Basis(x, y, offset)
+		maps.append(projection)
+		for corner: Vector3 in CORNERS:
+			var point := projection * corner
+			bounds = bounds.expand(Vector2(point.x, point.y) / point.z)
+
+	var scale := minf(extent.x / bounds.size.x, extent.y / bounds.size.y) * (1.0 - 0.075 * opening)
+	var center := bounds.get_center()
+	var camera := Basis(Vector3(extent.x / scale, 0.0, 0.0), Vector3(0.0, extent.y / scale, 0.0), Vector3(center.x, center.y, 1.0))
+	back_map = maps[0].inverse() * camera
+	panel_map = maps[1].inverse() * camera
+	icon_map = maps[2].inverse() * camera
+	text_map = maps[3].inverse() * camera
+	pass
+
+
+static func project_point(projection: Basis, uv: Vector2) -> Vector2:
+	var point := projection * Vector3(uv.x - 0.5, uv.y - 0.5, 1.0)
+	return Vector2(point.x, point.y) / point.z + Vector2(0.5, 0.5)
 
 
 func apply_shader_state() -> void:
-	if delamination_material == null:
+	var opening := smoothstep(0.025, 1.0, layer_separation)
+	screen_rect.visible = opening > 0.0 and size.x > 0.0 and size.y > 0.0
+	sync_visibility()
+	if not screen_rect.visible:
 		return
-	delamination_material.set_shader_parameter("layer_separation", layer_separation)
-	delamination_material.set_shader_parameter("parallax_phase", parallax_phase)
-	delamination_material.set_shader_parameter("parallax_direction", parallax_direction)
+	project_stack(opening, size.x / size.y)
+	delamination_material.set_shader_parameter("back_map", back_map)
+	delamination_material.set_shader_parameter("panel_map", panel_map)
+	delamination_material.set_shader_parameter("icon_map", icon_map)
+	delamination_material.set_shader_parameter("text_map", text_map)
+	delamination_material.set_shader_parameter("clear_color", RenderingServer.get_default_clear_color())
+	delamination_material.set_shader_parameter("opening", opening)
+	delamination_material.set_shader_parameter("sweep", sweep)
 	pass
-
-
-func request_anchor_refresh() -> void:
-	anchor_refresh_clock = ANCHOR_REFRESH_SECONDS
-	pass
-
-
-func refresh_focus_control() -> void:
-	anchor_refresh_clock = 0.0
-	focus_control = null
-	chat_area_control = null
-	if not is_inside_tree():
-		return
-	var transcript_root := find_visible_control_named(get_tree().root, "ChatListsContainer")
-	if transcript_root != null:
-		chat_area_control = transcript_root.get_parent() as Control
-		var bubbles: Array[Control] = []
-		collect_bubbles(transcript_root, bubbles)
-		var clip_rect := chat_area_control.get_global_rect() if chat_area_control != null else Rect2(Vector2.ZERO, size)
-		var visible_bubbles := visible_controls(bubbles, clip_rect)
-		if not visible_bubbles.is_empty():
-			focus_control = visible_bubbles[latest_focus_candidate_index(visible_bubbles.size())]
-		return
-	var preview_buttons: Array[Control] = []
-	collect_preview_buttons(get_tree().root, preview_buttons)
-	var visible_buttons := visible_controls(preview_buttons, Rect2(Vector2.ZERO, size))
-	if not visible_buttons.is_empty():
-		focus_control = visible_buttons[latest_focus_candidate_index(visible_buttons.size())]
-	pass
-
-
-func find_visible_control_named(node: Node, target_name: String) -> Control:
-	if node is Control and node.name == target_name and (node as Control).is_visible_in_tree():
-		return node as Control
-	for child: Node in node.get_children():
-		var result := find_visible_control_named(child, target_name)
-		if result != null:
-			return result
-	return null
-
-
-func collect_bubbles(node: Node, bubbles: Array[Control]) -> void:
-	for child: Node in node.get_children():
-		if child is BubbleContainer:
-			bubbles.append(child as Control)
-		collect_bubbles(child, bubbles)
-	pass
-
-
-func collect_preview_buttons(node: Node, buttons: Array[Control]) -> void:
-	for child: Node in node.get_children():
-		if child is BaseButton:
-			buttons.append(child as Control)
-		collect_preview_buttons(child, buttons)
-	pass
-
-
-func visible_controls(candidates: Array[Control], clip_rect: Rect2) -> Array[Control]:
-	var viewport_rect := Rect2(Vector2.ZERO, size).intersection(clip_rect)
-	var result: Array[Control] = []
-	for candidate: Control in candidates:
-		if not candidate.is_visible_in_tree():
-			continue
-		var visible_rect := candidate.get_global_rect().intersection(viewport_rect)
-		if visible_rect.size.x >= 48.0 and visible_rect.size.y >= 20.0:
-			result.append(candidate)
-	result.sort_custom(func(first: Control, second: Control) -> bool:
-		return first.global_position.y < second.global_position.y
-	)
-	return result
-
-
-func update_focus_geometry() -> void:
-	if delamination_material == null or size.x <= 0.0 or size.y <= 0.0:
-		return
-	var viewport_rect := Rect2(Vector2.ZERO, size)
-	delamination_material.set_shader_parameter("effect_area_rect", body_effect_rect(size, 0.0))
-	if is_instance_valid(chat_area_control):
-		var chat_rect := chat_area_control.get_global_rect().intersection(viewport_rect)
-		if chat_rect.size.x >= 48.0 and chat_rect.size.y >= 20.0:
-			delamination_material.set_shader_parameter("chat_area_rect", normalized_rect(chat_rect, size))
-			delamination_material.set_shader_parameter("chat_area_enabled", 1.0)
-		else:
-			delamination_material.set_shader_parameter("chat_area_enabled", 0.0)
-	else:
-		delamination_material.set_shader_parameter("chat_area_enabled", 0.0)
-	if not is_instance_valid(focus_control):
-		delamination_material.set_shader_parameter("focus_enabled", 0.0)
-		return
-	var focus_rect := focus_control.get_global_rect().intersection(viewport_rect)
-	if focus_rect.size.x < 24.0 or focus_rect.size.y < 16.0:
-		delamination_material.set_shader_parameter("focus_enabled", 0.0)
-		return
-	delamination_material.set_shader_parameter("focus_rect", normalized_rect(focus_rect, size))
-	delamination_material.set_shader_parameter("focus_enabled", 1.0)
-	pass
-
-
-func reset_delamination() -> void:
-	delamination_energy = 0.0
-	layer_separation = 0.0
-	separation_velocity = 0.0
-	parallax_phase = 0.0
-	parallax_direction = 1.0
-	anchor_refresh_clock = ANCHOR_REFRESH_SECONDS
-	apply_shader_state()
-	pass
-
-
-static func latest_focus_candidate_index(visible_count: int) -> int:
-	return visible_count - 1 if visible_count > 0 else -1
-
-
-static func normalized_rect(rect: Rect2, viewport_size: Vector2) -> Vector4:
-	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
-		return Vector4.ZERO
-	return Vector4(rect.position.x / viewport_size.x, rect.position.y / viewport_size.y, rect.size.x / viewport_size.x, rect.size.y / viewport_size.y)
-
-
-static func body_effect_rect(viewport_size: Vector2, toolbar_height: float) -> Vector4:
-	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
-		return Vector4.ZERO
-	var top := clampf(toolbar_height / viewport_size.y, 0.0, 1.0)
-	return Vector4(0.0, top, 1.0, 1.0 - top)

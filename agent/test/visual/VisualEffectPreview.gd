@@ -81,7 +81,7 @@ const EFFECT_GROUPS: Dictionary[String, Array] = {
 		Visuals.Type.READING_LOUPE,
 		Visuals.Type.EINK_REFRESH,
 		Visuals.Type.PHASE_WEAVE,
-		Visuals.Type.TOPOLOGICAL_FOLD,
+		Visuals.Type.ORIGAMI_WORLD,
 		Visuals.Type.INTERFACE_DELAMINATION,
 		Visuals.Type.ZERO_GRAVITY,
 		Visuals.Type.RECURSIVE_REALITY_COLLAPSE,

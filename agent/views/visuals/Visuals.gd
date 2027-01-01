@@ -68,7 +68,7 @@ enum Type {
 	READING_LOUPE,
 	EINK_REFRESH,
 	PHASE_WEAVE,
-	TOPOLOGICAL_FOLD,
+	ORIGAMI_WORLD,
 	INTERFACE_DELAMINATION,
 	ZERO_GRAVITY,
 	RECURSIVE_REALITY_COLLAPSE,
@@ -177,8 +177,8 @@ static func create(visual_type: Type) -> VisualEffect:
 			return EInkRefresh.new()
 		Type.PHASE_WEAVE:
 			return PhaseWeave.new()
-		Type.TOPOLOGICAL_FOLD:
-			return TopologicalFold.new()
+		Type.ORIGAMI_WORLD:
+			return OrigamiWorld.new()
 		Type.INTERFACE_DELAMINATION:
 			return InterfaceDelamination.new()
 		Type.ZERO_GRAVITY:
