@@ -8,7 +8,7 @@ import { errorMessage, isTimeoutError, raceTimeout } from "../utils";
 import { describeAction, executeAction, type BrowserAction } from "./actions";
 import { browserService, PAGE_SETTLE_TIMEOUT_MS } from "./service";
 import type { ActionContext, BrowserResult } from "./types";
-import { captureScreenshot, type ScreenshotOptions } from "./screenshot-service";
+import { captureScreenshot, type ScreenshotOptions } from "./screenshot";
 
 const DEFAULT_ACTION_TIMEOUT_MS = 10_000;
 const MAX_ERROR_CHARS = 1_000;

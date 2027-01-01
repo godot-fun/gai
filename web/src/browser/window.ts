@@ -8,7 +8,7 @@ import { ensureCamoufoxInstalled, launchPath } from "camoufox/dist/pkgman.js";
 
 const cache = resolve(import.meta.dirname, "../../.cache");
 const flag = join(cache, `browser-${process.pid}.visible`);
-const script = join(import.meta.dirname, "window-controller.cfg");
+const script = join(import.meta.dirname, "window.cfg");
 let initialized = false;
 
 export function showBrowserWindow(): void {

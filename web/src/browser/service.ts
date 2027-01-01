@@ -8,7 +8,7 @@ import type { BrowserContext, Page } from "playwright-core";
 import { config, NAVIGATION_TIMEOUT_MS } from "../config";
 import { HttpError, HttpStatus } from "../http";
 import { isTimeoutError } from "../utils";
-import { controllerReady, windowsLaunchOptions } from "./window-controller";
+import { controllerReady, windowsLaunchOptions } from "./window";
 
 /** How long a page handed out here may keep loading before the caller reads it anyway. */
 export const PAGE_SETTLE_TIMEOUT_MS = 5_000;

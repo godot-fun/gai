@@ -17,7 +17,7 @@
 <a id="setup"></a>
 ## 1. 全新克隆和首次运行
 
-**无需手改官方 `camoufox.cfg`，无需编译 Camoufox。** [window-controller.cfg](src/browser/window-controller.cfg) 和 [window-controller.ts](src/browser/window-controller.ts) 随 Git 分发。前者是浏览器内部执行的 JavaScript，后者在启动前生成私有运行目录。用户机器上的缓存、配置目录和状态文件不需要从旧机器复制。
+**无需手改官方 `camoufox.cfg`，无需编译 Camoufox。** [window.cfg](src/browser/window.cfg) 和 [window.ts](src/browser/window.ts) 随 Git 分发。前者是浏览器内部执行的 JavaScript，后者在启动前生成私有运行目录。用户机器上的缓存、配置目录和状态文件不需要从旧机器复制。
 
 另有一项独立的首次运行要求。当前仓库跟踪 [`.env.example`](.env.example)，忽略 `web/.env`。缺少它时，[WebServer.gd](../agent/server/WebServer.gd) 的 `load_server_config()` 会记错误并保留端口 33713，[config.ts](src/config.ts) 在环境未指定端口时使用 3000。两端可能各自启动成功却无法通信。模板里的端口为 33713。
 
@@ -106,19 +106,19 @@ git log --follow --oneline -- cpp/src/native_os_browser.cpp
 | --- | --- |
 | [server.ts](src/server.ts) | 先等待 BrowserService 启动，再监听 HTTP |
 | [service.ts](src/browser/service.ts) | 合并并发启动、传递启动参数、创建持久上下文、判断内部能力、管理窗口池 |
-| [window-controller.ts](src/browser/window-controller.ts) | 定位发行包、构建和复用私有目录、清理旧标记、传递环境变量 |
-| [window-controller.cfg](src/browser/window-controller.cfg) | 在 Firefox 特权环境中注册监听器、调用 Win32、处理显隐 |
+| [window.ts](src/browser/window.ts) | 定位发行包、构建和复用私有目录、清理旧标记、传递环境变量 |
+| [window.cfg](src/browser/window.cfg) | 在 Firefox 特权环境中注册监听器、调用 Win32、处理显隐 |
 | [api.ts](src/api.ts) | 报告实际 Node PID 和控制能力 |
 | [BrowserButton.gd](../agent/views/toolbar/BrowserButton.gd) 与 [WebServer.gd](../agent/server/WebServer.gd) | 接收用户意图、同步服务状态、选用适用的控制路径 |
 | [native_os_browser.cpp](../cpp/src/native_os_browser.cpp) | 兼容旧服务或内部控制不可用时的原生回退 |
 
 ### 3.1 四类位置不要混淆
 
-以下是使用模板配置时的布局。相对路径以 WebServer 工作目录 `web/` 为基准。私有缓存路径由模块的 `import.meta.url` 推导。
+以下是使用模板配置时的布局。相对路径以 WebServer 工作目录 `web/` 为基准。私有缓存路径由 `window.ts` 所在目录（`import.meta.dirname`）推导。
 
 ```text
 web/
-├── src/browser/window-controller.cfg  Git 管理的控制脚本
+├── src/browser/window.cfg  Git 管理的控制脚本
 ├── .app_data/                                 官方下载缓存，取决于 LOCALAPPDATA
 ├── .cache/
 │   ├── camoufox/<16 位十六进制摘要>/
@@ -152,7 +152,7 @@ Camoufox 的 Node 包可能在持久上下文之前启动临时 Firefox 探测 G
 
 ### 4.1 新窗口的同步路径
 
-`window-controller.cfg` 在 Camoufox 的 AutoConfig 环境里执行。脚本读取 `getenv("GAI_WINDOW_FLAG")`，没有路径就退出。它使用 `Services`、`Cc`、`Ci`、`ChromeUtils`、`ctypes.sys.mjs` 和 `Timer.sys.mjs`。这些属于浏览器内部能力，网页脚本和 Playwright 的页面初始化脚本没有同样的执行时机和权限。不要将网页内容、HTTP 请求或状态文件中的文本拼接到这段特权脚本。
+`window.cfg` 在 Camoufox 的 AutoConfig 环境里执行。脚本读取 `getenv("GAI_WINDOW_FLAG")`，没有路径就退出。它使用 `Services`、`Cc`、`Ci`、`ChromeUtils`、`ctypes.sys.mjs` 和 `Timer.sys.mjs`。这些属于浏览器内部能力，网页脚本和 Playwright 的页面初始化脚本没有同样的执行时机和权限。不要将网页内容、HTTP 请求或状态文件中的文本拼接到这段特权脚本。
 
 1. `Services.wm.addListener` 收到 `onOpenWindow(app)`。通过 `app.QueryInterface(Ci.nsIBaseWindow).nativeHandle` 获取原生句柄，以 `UInt64` 转成指针并调用 `IsWindow` 校验。不要将 64 位句柄截成 32 位整数。
 2. **此刻同步检查** `flag.exists()`。即使工具栏刚刚切换、定时器尚未运行，新窗口也直接采用文件反映的状态。如果要隐藏，立即执行 `hide(entry, true)`。不要在前面加入 `await`、网络请求、等待窗口标题、等待 DOM 加载或定时器。
@@ -259,7 +259,7 @@ Select-String -Path web/node_modules/camoufox/dist/host_rendering.js -Pattern 'L
 - [ ] **Firefox 内部接口**。核对 `Services.wm.addListener`、`nsIBaseWindow.nativeHandle`、`nsIAppWindow`、`ProfD`、`ctypes.sys.mjs`、`Timer.sys.mjs` 和 `browser-delayed-startup-finished`。接口存在还需核对事件顺序。
 - [ ] **Win32**。确认句柄转换、空区域生效、窗口恢复、焦点和任务栏行为。分别测试普通、最大化、多屏及不同缩放比例。不要仅凭 `internalWindowControl` 为真宣布通过。
 - [ ] **Playwright 与窗口池**。确认 `context.newPage()` 对应独立 HWND、关闭最后一个 Tab 后保留窗口、新页仍为 `about:newtab`，并确认两个会话不会争抢弹窗。
-- [ ] **发布包**。确保 `window-controller.cfg` 与加载它的模块同目录。若将 TypeScript 打包到其他路径，重算 `new URL("../../../", import.meta.url)`，核对实际缓存根和 Godot 的 `Workspace.get_app_dir()/web/.cache` 一致。分别验证无缓存安装和原地升级。
+- [ ] **发布包**。确保 `window.cfg` 与加载它的模块同目录。若将 TypeScript 打包到其他路径，重算 `resolve(import.meta.dirname, "../../.cache")`，核对实际缓存根和 Godot 的 `Workspace.get_app_dir()/web/.cache` 一致。分别验证无缓存安装和原地升级。
 - [ ] **兼容性**。用旧服务或模拟缺少能力字段的响应验证原生回退。回到新服务后确认内部模式生效。不要在一次回归里同时删掉回退路径和升级浏览器。
 
 <a id="verify"></a>

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import type { Dialog, Page } from "playwright-core";
 import { normalizeKey, readActions } from "../src/browser/actions";
 import { BrowserSession, BrowserSessionManager } from "../src/browser/session";
-import { readScreenshotOptions } from "../src/browser/screenshot-service";
+import { readScreenshotOptions } from "../src/browser/screenshot";
 import { EMPTY_PAGE_SNAPSHOT } from "../src/browser/snapshot";
 
 const previewPath = path.join(os.tmpdir(), "preview.webp");

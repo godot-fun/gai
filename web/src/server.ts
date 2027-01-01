@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { createApiServer, endpoints, shutdown } from "./api";
 import { config } from "./config";
 import { browserService } from "./browser/service";
-import { showBrowserWindow } from "./browser/window-controller";
+import { showBrowserWindow } from "./browser/window";
 
 async function main(): Promise<void> {
   console.log("Starting Camoufox...");

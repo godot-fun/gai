@@ -7,7 +7,7 @@ import {
 import { readActions } from "./browser/actions";
 import { browserService, navigatePage, pageFailure } from "./browser/service";
 import { browserSessionManager } from "./browser/session";
-import { captureScreenshot, readScreenshotOptions } from "./browser/screenshot-service";
+import { captureScreenshot, readScreenshotOptions } from "./browser/screenshot";
 import { searchWeb } from "./browser/search";
 import { mcpService } from "./mcp";
 import { videoService } from "./video/service";

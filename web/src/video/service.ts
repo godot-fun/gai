@@ -3,7 +3,7 @@ import type { Page } from "playwright-core";
 import { HttpError, HttpStatus } from "../http";
 import { isTimeoutError, parseHttpUrl, raceTimeout } from "../utils";
 import { browserService } from "../browser/service";
-import { BilibiliDownloader } from "./bilibili-downloader";
+import { BilibiliDownloader } from "./bilibili";
 import { saveVideo, validateOutputDir } from "./file";
 import { VideoError, type VideoDownloader, type VideoInfo, type VideoTask } from "./types";
 

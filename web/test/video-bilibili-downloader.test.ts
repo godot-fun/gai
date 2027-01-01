@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
-import { BilibiliDownloader, parsePlayback } from "../src/video/bilibili-downloader";
+import { BilibiliDownloader, parsePlayback } from "../src/video/bilibili";
 
 const site = new BilibiliDownloader();
 const episode = "https://www.bilibili.com/bangumi/play/ep744289?spm_id_from=333.337.0.0";

@@ -1,6 +1,6 @@
 import { isBlank, parseHttpUrl } from "../utils";
 import { browserService, pageFailure } from "./service";
-import { captureScreenshot, type ScreenshotOptions } from "./screenshot-service";
+import { captureScreenshot, type ScreenshotOptions } from "./screenshot";
 
 type SearchEngine = "google" | "bing";
 

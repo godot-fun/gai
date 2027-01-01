@@ -95,7 +95,7 @@ the browser or changing sessions. Camoufox still uses GeoIP for timezone and loc
 not use Windows location or open the system Location settings page.
 
 The server prepares a versioned runtime in `.cache/camoufox`, using hard links where available.
-It appends the bundled `src/browser/window-controller.cfg` only to the private copy of
+It appends the bundled `src/browser/window.cfg` only to the private copy of
 `camoufox.cfg`. Ship both the TypeScript source and the controller file. The controller masks
 new windows synchronously before their first paint and checks `.cache/browser-<node-pid>.visible`
 every 80 ms for toolbar changes. Windows launches start hidden by default. Set
