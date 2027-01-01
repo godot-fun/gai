@@ -2,14 +2,14 @@ extends RefCounted
 
 
 static func visual_type_is_registered_test() -> void:
-	var effect := Visuals.create(Visuals.Type.HEAT_MIRAGE)
-	assert(effect is HeatMirage)
+	var effect := Visuals.create(Visuals.Type.DESERT_MIRAGE)
+	assert(effect is DesertMirage)
 	effect.free()
 	pass
 
 
 func streams_drive_independent_layers_test() -> void:
-	var effect := HeatMirage.new()
+	var effect := DesertMirage.new()
 	effect.on_message_update(1, "", OpenAiClient.STREAM_KIND_CONTENT)
 	assert(effect.mirage_is_idle())
 	effect.on_message_update(1, "reasoning", OpenAiClient.STREAM_KIND_REASONING)
@@ -41,7 +41,7 @@ func motion_is_frame_rate_independent_test() -> void:
 
 
 func sample_motion(fps: int) -> PackedFloat64Array:
-	var effect := HeatMirage.new()
+	var effect := DesertMirage.new()
 	effect.on_agent_start(1)
 	var samples := PackedFloat64Array()
 	for section in 9:
@@ -60,13 +60,13 @@ func sample_motion(fps: int) -> PackedFloat64Array:
 
 
 func light_cycle_and_restart_test() -> void:
-	var cycle := HeatMirage.ORBIT_SECONDS
-	var day := HeatMirage.sun_and_moon(0.0)
-	var night := HeatMirage.sun_and_moon(cycle * 0.5)
-	assert(day.is_equal_approx(HeatMirage.sun_and_moon(cycle)))
+	var cycle := DesertMirage.ORBIT_SECONDS
+	var day := DesertMirage.sun_and_moon(0.0)
+	var night := DesertMirage.sun_and_moon(cycle * 0.5)
+	assert(day.is_equal_approx(DesertMirage.sun_and_moon(cycle)))
 	assert(day.y > 0.14 and day.w < -0.1)
 	assert(night.y < -0.14 and night.w > 0.1)
-	var effect := HeatMirage.new()
+	var effect := DesertMirage.new()
 	effect.on_agent_start(1)
 	effect.set_visual_visible(true, false)
 	effect.solar_time = cycle - 0.025
@@ -89,7 +89,7 @@ func light_cycle_and_restart_test() -> void:
 
 
 func overlapping_fronts_keep_their_origins_test() -> void:
-	var effect := HeatMirage.new()
+	var effect := DesertMirage.new()
 	effect.on_tool_execution_start(1, "a", "read", {})
 	effect.step_mirage_field(0.1)
 	var first := effect.fronts[0]
@@ -101,7 +101,7 @@ func overlapping_fronts_keep_their_origins_test() -> void:
 	assert(effect.fronts[2].x == first.x and effect.fronts[2].y == 0.0)
 	assert(effect.fronts[2].w == 1.0 and effect.fronts[0].w == 0.0)
 	effect.on_tool_execution_end(2, "b", "write", AgentToolResult.ok("ok"))
-	assert(effect.fronts.size() == HeatMirage.FRONT_COUNT)
+	assert(effect.fronts.size() == DesertMirage.FRONT_COUNT)
 	assert(effect.fronts[0].x == effect.fronts[2].x and effect.fronts[2].w == 0.0)
 	for i in 120:
 		effect.step_mirage_field(1.0 / 60.0)
@@ -111,7 +111,7 @@ func overlapping_fronts_keep_their_origins_test() -> void:
 
 
 func waiting_for_a_tool_keeps_air_moving_test() -> void:
-	var effect := HeatMirage.new()
+	var effect := DesertMirage.new()
 	effect.on_agent_start(1)
 	effect.on_tool_execution_start(1, "t", "grep", {})
 	for i in 300:
@@ -133,7 +133,7 @@ func waiting_for_a_tool_keeps_air_moving_test() -> void:
 
 
 func restart_during_the_last_wave_test() -> void:
-	var effect := HeatMirage.new()
+	var effect := DesertMirage.new()
 	effect.on_agent_start(1)
 	effect.set_visual_visible(true, false)
 	for i in 12:
@@ -160,15 +160,15 @@ func previous_session_cannot_fade_the_new_run_test() -> void:
 	var layer := VisualLayer.new()
 	view.add_child(layer)
 	var previous := AgentSetting.get_visual_type()
-	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, Visuals.Type.HEAT_MIRAGE)
+	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, Visuals.Type.DESERT_MIRAGE)
 	layer.on_agent_start(-91)
 	Setting.set_int(AgentSetting.VISUAL_TYPE_KEY, previous)
-	var effect := layer.current_effect as HeatMirage
+	var effect := layer.current_effect as DesertMirage
 	layer.on_session_stop(-91, "")
 	assert(layer.finishing and not effect.running)
 	layer.on_agent_start(-92)
 	assert(layer.current_effect == effect and effect.running)
-	await tree.create_timer(HeatMirage.CLOSE_SECONDS + 0.08).timeout
+	await tree.create_timer(DesertMirage.CLOSE_SECONDS + 0.08).timeout
 	assert(effect.visible and effect.modulate.a == 1.0)
 	assert(not layer.finishing and effect.fronts.is_empty())
 	view.free()
@@ -181,11 +181,11 @@ func mount_resize_and_theme_test() -> void:
 	var view := SimulateAgent.create_visual_viewport(tree.root, Vector2i(1024, 640))
 	var layer := VisualLayer.new()
 	view.add_child(layer)
-	var effect := SimulateAgent.prepare_effect(layer, Visuals.Type.HEAT_MIRAGE) as HeatMirage
+	var effect := SimulateAgent.prepare_effect(layer, Visuals.Type.DESERT_MIRAGE) as DesertMirage
 	assert(not effect.visible and not effect.is_processing())
 	assert(effect.mouse_filter == Control.MOUSE_FILTER_IGNORE)
 	assert(effect.screen_rect.mouse_filter == Control.MOUSE_FILTER_IGNORE)
-	assert(effect.mirage_material.shader == HeatMirage.MIRAGE_SHADER)
+	assert(effect.mirage_material.shader == DesertMirage.MIRAGE_SHADER)
 	var city: Texture2D = effect.sky_material.get_shader_parameter("city")
 	var mountains: Texture2D = effect.sky_material.get_shader_parameter("stone")
 	assert(city != null and mountains != null)
@@ -201,7 +201,7 @@ func mount_resize_and_theme_test() -> void:
 		effect.on_tool_execution_start(1, str(i), "read", {})
 	effect.step_mirage_field(0.1)
 	effect.apply_shader_state()
-	assert(effect.dust.multimesh.visible_instance_count == HeatMirage.FRONT_COUNT * HeatMirage.GRAINS_PER_FRONT)
+	assert(effect.dust.multimesh.visible_instance_count == DesertMirage.FRONT_COUNT * DesertMirage.GRAINS_PER_FRONT)
 	var phase := effect.flow_phase
 	for bounds: Vector2i in [Vector2i(3840, 2160), Vector2i(620, 990), Vector2i(1280, 720)]:
 		view.size = bounds
@@ -245,9 +245,9 @@ func preview_controls_test() -> void:
 	await tree.process_frame
 	var view := SimulateAgent.create_visual_viewport(tree.root, Vector2i(720, 450))
 	var theme := ThemeColor.current_theme
-	var preview := preload("res://agent/test/visual/heat_mirage/HeatMiragePreview.tscn").instantiate() as ColorRect
+	var preview := preload("res://agent/test/visual/desert_mirage/DesertMiragePreview.tscn").instantiate() as ColorRect
 	view.add_child(preview)
-	var effect := preview.get_node("HeatMirage") as HeatMirage
+	var effect := preview.get_node("DesertMirage") as DesertMirage
 	press_key(preview, KEY_SPACE)
 	assert(not effect.is_processing() and effect.mirage_material.get_shader_parameter("full_frame"))
 	var phase := effect.flow_phase
@@ -270,7 +270,7 @@ func preview_controls_test() -> void:
 	press_key(preview, KEY_L)
 	await tree.process_frame
 	assert(not effect.mirage_material.get_shader_parameter("full_frame"))
-	assert(effect.flow_phase == phase and effect.solar_time == HeatMirage.ORBIT_SECONDS * 0.5)
+	assert(effect.flow_phase == phase and effect.solar_time == DesertMirage.ORBIT_SECONDS * 0.5)
 	assert(effect.sky_material.get_shader_parameter("midnight") == 0.0)
 	assert(effect.mirage_material.get_shader_parameter("night") == 1.0)
 	assert(ThemeColor.current_theme != theme)
@@ -320,7 +320,7 @@ func check_rendered_frame() -> void:
 	label.add_theme_color_override("font_color", Colors.primary_text)
 	view.add_child(label)
 	label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	var effect := HeatMirage.new()
+	var effect := DesertMirage.new()
 	view.add_child(effect)
 	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await RenderingServer.frame_post_draw
@@ -349,7 +349,7 @@ func check_rendered_frame() -> void:
 	effect.apply_shader_state()
 	await RenderingServer.frame_post_draw
 	var hot := view.get_texture().get_image()
-	effect.solar_time = HeatMirage.ORBIT_SECONDS * 0.5
+	effect.solar_time = DesertMirage.ORBIT_SECONDS * 0.5
 	effect.apply_shader_state()
 	await RenderingServer.frame_post_draw
 	var moonlit := view.get_texture().get_image()
@@ -395,9 +395,9 @@ func rendered_inversion_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	var view := SimulateAgent.create_visual_viewport(tree.root, Vector2i(960, 540))
-	var preview := preload("res://agent/test/visual/heat_mirage/HeatMiragePreview.tscn").instantiate() as ColorRect
+	var preview := preload("res://agent/test/visual/desert_mirage/DesertMiragePreview.tscn").instantiate() as ColorRect
 	view.add_child(preview)
-	var effect := preview.get_node("HeatMirage") as HeatMirage
+	var effect := preview.get_node("DesertMirage") as DesertMirage
 	press_key(preview, KEY_SPACE)
 	for frame in 22:
 		effect.step_mirage_field(0.1)
@@ -423,7 +423,7 @@ func rendered_inversion_test() -> void:
 	pass
 
 
-func skyline_contrast(effect: HeatMirage, mask: Texture2D) -> float:
+func skyline_contrast(effect: DesertMirage, mask: Texture2D) -> float:
 	var city: Texture2D = effect.sky_material.get_shader_parameter("city")
 	await RenderingServer.frame_post_draw
 	var occupied := effect.horizon.get_texture().get_image()

@@ -3,7 +3,7 @@ render_mode unshaded, blend_add;
 
 // One instance per grain. A tool owns a group, with immutable seeds so
 // retiring the oldest group never moves the grains in a surviving one.
-#include "res://agent/views/visuals/heat_mirage/Atmosphere.gdshaderinc"
+#include "res://agent/views/visuals/desert_mirage/Atmosphere.gdshaderinc"
 
 uniform vec4 fronts[3]; // origin, age, strength, failed
 uniform int grains_per_front;

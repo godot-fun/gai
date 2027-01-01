@@ -1,13 +1,13 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-#include "res://agent/views/visuals/heat_mirage/Atmosphere.gdshaderinc"
-#include "res://agent/views/visuals/heat_mirage/Palace.gdshaderinc"
-#include "res://agent/views/visuals/heat_mirage/Nightfall.gdshaderinc"
-#include "res://agent/views/visuals/heat_mirage/Cirrus.gdshaderinc"
-#include "res://agent/views/visuals/heat_mirage/Sunset.gdshaderinc"
-#include "res://agent/views/visuals/heat_mirage/Passage.gdshaderinc"
-#include "res://agent/views/visuals/heat_mirage/FataMorgana.gdshaderinc"
+#include "res://agent/views/visuals/desert_mirage/Atmosphere.gdshaderinc"
+#include "res://agent/views/visuals/desert_mirage/Palace.gdshaderinc"
+#include "res://agent/views/visuals/desert_mirage/Nightfall.gdshaderinc"
+#include "res://agent/views/visuals/desert_mirage/Cirrus.gdshaderinc"
+#include "res://agent/views/visuals/desert_mirage/Sunset.gdshaderinc"
+#include "res://agent/views/visuals/desert_mirage/Passage.gdshaderinc"
+#include "res://agent/views/visuals/desert_mirage/FataMorgana.gdshaderinc"
 
 void fragment() {
 	vec2 p = sky_bounds.xy + UV*vec2(1.0,-1.0)*sky_bounds.zw;

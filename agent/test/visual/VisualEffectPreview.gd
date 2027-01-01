@@ -55,8 +55,8 @@ const EFFECT_GROUPS: Dictionary[String, Array] = {
 	"Nature": [
 		Visuals.Type.AURORA_FJORD,
 		Visuals.Type.SAND_DUNES,
-		Visuals.Type.HEAT_MIRAGE,
-		Visuals.Type.NOISE_TERRAIN,
+		Visuals.Type.DESERT_MIRAGE,
+		Visuals.Type.FALLS_ABOVE_THE_CLOUDS,
 	],
 	"Pixel": [
 		Visuals.Type.PIXEL_CITY,

@@ -1,7 +1,7 @@
 shader_type canvas_item;
 render_mode unshaded, blend_disabled;
 
-#include "res://agent/views/visuals/heat_mirage/Atmosphere.gdshaderinc"
+#include "res://agent/views/visuals/desert_mirage/Atmosphere.gdshaderinc"
 
 // Bake the sandstone at grazing incidence once. A single texture then
 // supplies depth, sun visibility and ambient light to both mirage paths.

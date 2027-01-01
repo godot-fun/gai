@@ -1,11 +1,11 @@
 shader_type canvas_item;
 render_mode unshaded, blend_disabled;
 
-#include "res://agent/views/visuals/heat_mirage/Atmosphere.gdshaderinc"
-#include "res://agent/views/visuals/heat_mirage/Air.gdshaderinc"
-#include "res://agent/views/visuals/heat_mirage/Palace.gdshaderinc"
-#include "res://agent/views/visuals/heat_mirage/Salt.gdshaderinc"
-#include "res://agent/views/visuals/heat_mirage/Dunes.gdshaderinc"
+#include "res://agent/views/visuals/desert_mirage/Atmosphere.gdshaderinc"
+#include "res://agent/views/visuals/desert_mirage/Air.gdshaderinc"
+#include "res://agent/views/visuals/desert_mirage/Palace.gdshaderinc"
+#include "res://agent/views/visuals/desert_mirage/Salt.gdshaderinc"
+#include "res://agent/views/visuals/desert_mirage/Dunes.gdshaderinc"
 
 uniform vec2 resolution;
 uniform vec4 shutter; // travel of time, wind, updraft and pressure during exposure

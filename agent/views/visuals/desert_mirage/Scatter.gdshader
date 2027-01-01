@@ -2,8 +2,8 @@ shader_type canvas_item;
 render_mode unshaded, blend_disabled;
 
 // This screen is the offscreen sky. The real desktop is only ever sampled
-// by HeatMirage, after both paths through the air have been resolved.
-#include "res://agent/views/visuals/heat_mirage/Atmosphere.gdshaderinc"
+// by DesertMirage, after both paths through the air have been resolved.
+#include "res://agent/views/visuals/desert_mirage/Atmosphere.gdshaderinc"
 
 uniform float sky_scale;
 uniform sampler2D vista : hint_screen_texture, repeat_disable, filter_linear_mipmap;

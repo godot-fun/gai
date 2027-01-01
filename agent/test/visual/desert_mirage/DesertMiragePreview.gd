@@ -8,7 +8,7 @@ const TICK := 1.0 / 60.0
 const CYCLE := 960
 const INVERSION_CREST := 5.14
 
-@onready var mirage: HeatMirage = $HeatMirage
+@onready var mirage: DesertMirage = $DesertMirage
 var initial_theme := ThemeColor.current_theme
 var frame := 0
 var accumulated := 0.0
@@ -60,13 +60,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			full_frame = not full_frame
 			mirage.mirage_material.set_shader_parameter("full_frame", full_frame)
 		KEY_N:
-			var day := HeatMirage.ORBIT_SECONDS
+			var day := DesertMirage.ORBIT_SECONDS
 			mirage.solar_time = 0.0 if absf(mirage.solar_time - day * 0.5) < day * 0.25 else day * 0.5
 			mirage.apply_shader_state()
 		KEY_H:
 			# Change only the inversion. Pause first to compare the same
 			# angle, wave fronts, wind and lighting in both states.
-			var duct := HeatMirage.inversion_state(mirage.inversion_phase)
+			var duct := DesertMirage.inversion_state(mirage.inversion_phase)
 			mirage.inversion_phase = 0.0 if cos(duct.x) > 0.65 else INVERSION_CREST
 			mirage.apply_shader_state()
 		KEY_T:

@@ -3,7 +3,7 @@ render_mode unshaded, blend_disabled;
 
 // Resolve the photographic image in its own viewport. RGB holds highlight
 // detail, alpha is inverse depth. No panel or glyph goes through this lens.
-#include "res://agent/views/visuals/heat_mirage/Atmosphere.gdshaderinc"
+#include "res://agent/views/visuals/desert_mirage/Atmosphere.gdshaderinc"
 
 uniform sampler2D plate : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 uniform vec2 resolution;

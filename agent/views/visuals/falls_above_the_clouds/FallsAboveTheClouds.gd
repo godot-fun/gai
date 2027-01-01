@@ -1,25 +1,25 @@
-class_name NoiseTerrain
+class_name FallsAboveTheClouds
 extends VisualEffect
 
 ## A miniature alpine watershed. The surface, cliff faces, vegetation and
 ## waterfall share the same relief. The atmosphere integrates up to their
 ## visible depth, including where the waterfall enters the cloud sea.
 
-const Pavilions := preload("res://agent/views/visuals/noise_terrain/Pavilions.gd")
-const RedSail := preload("res://agent/views/visuals/noise_terrain/RedSail.gd")
-const RELIEF := preload("res://agent/views/visuals/noise_terrain/Relief.gdshader")
-const ROOFS := preload("res://agent/views/visuals/noise_terrain/Pavilions.gdshader")
-const SPRAY := preload("res://agent/views/visuals/noise_terrain/Spray.gdshader")
-const CASCADE := preload("res://agent/views/visuals/noise_terrain/Cascade.gdshader")
-const LANTERNS := preload("res://agent/views/visuals/noise_terrain/Lanterns.gdshader")
-const CLOUD_FIELD := preload("res://agent/views/visuals/noise_terrain/CloudField.gdshader")
-const CLOUD_SEA := preload("res://agent/views/visuals/noise_terrain/CloudSea.gdshader")
-const AIR := preload("res://agent/views/visuals/noise_terrain/Air.gdshader")
-const HORIZON := preload("res://agent/views/visuals/noise_terrain/Horizon.gdshader")
-const MIST := preload("res://agent/views/visuals/noise_terrain/Mist.gdshader")
-const FOREST := preload("res://agent/views/visuals/noise_terrain/Forest.gdshader")
-const MOUNTAIN := preload("res://agent/views/visuals/noise_terrain/Mountain.gdshader")
-const LANDSCAPE_SHADER := preload("res://agent/views/visuals/noise_terrain/NoiseTerrain.gdshader")
+const Pavilions := preload("res://agent/views/visuals/falls_above_the_clouds/Pavilions.gd")
+const RedSail := preload("res://agent/views/visuals/falls_above_the_clouds/RedSail.gd")
+const RELIEF := preload("res://agent/views/visuals/falls_above_the_clouds/Relief.gdshader")
+const ROOFS := preload("res://agent/views/visuals/falls_above_the_clouds/Pavilions.gdshader")
+const SPRAY := preload("res://agent/views/visuals/falls_above_the_clouds/Spray.gdshader")
+const CASCADE := preload("res://agent/views/visuals/falls_above_the_clouds/Cascade.gdshader")
+const LANTERNS := preload("res://agent/views/visuals/falls_above_the_clouds/Lanterns.gdshader")
+const CLOUD_FIELD := preload("res://agent/views/visuals/falls_above_the_clouds/CloudField.gdshader")
+const CLOUD_SEA := preload("res://agent/views/visuals/falls_above_the_clouds/CloudSea.gdshader")
+const AIR := preload("res://agent/views/visuals/falls_above_the_clouds/Air.gdshader")
+const HORIZON := preload("res://agent/views/visuals/falls_above_the_clouds/Horizon.gdshader")
+const MIST := preload("res://agent/views/visuals/falls_above_the_clouds/Mist.gdshader")
+const FOREST := preload("res://agent/views/visuals/falls_above_the_clouds/Forest.gdshader")
+const MOUNTAIN := preload("res://agent/views/visuals/falls_above_the_clouds/Mountain.gdshader")
+const LANDSCAPE_SHADER := preload("res://agent/views/visuals/falls_above_the_clouds/FallsAboveTheClouds.gdshader")
 
 # Keep the peaks high in frame and leave an apron for the cloud bank
 # beyond both rock faces, including the camera's widest orbit.
@@ -126,7 +126,7 @@ func _ready() -> void:
 	terrain.add_child(boat)
 
 	canvas = ColorRect.new()
-	canvas.name = "NoiseTerrainCanvas"
+	canvas.name = "FallsAboveTheCloudsCanvas"
 	# Preserve the inherited fade in COLOR.a. The shader supplies the silhouette.
 	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.set_anchors_preset(Control.PRESET_CENTER)

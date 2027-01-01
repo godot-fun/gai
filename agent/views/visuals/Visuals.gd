@@ -46,8 +46,8 @@ enum Type {
 	# Nature
 	AURORA_FJORD,
 	SAND_DUNES,
-	HEAT_MIRAGE,
-	NOISE_TERRAIN,
+	DESERT_MIRAGE,
+	FALLS_ABOVE_THE_CLOUDS,
 	# Pixel
 	PIXEL_CITY,
 	VERTICAL_LINE_GLYPH_DITHER,
@@ -245,10 +245,10 @@ static func create(visual_type: Type) -> VisualEffect:
 			return LiquidFrequency.new()
 		Type.SAND_DUNES:
 			return SandDunes.new()
-		Type.HEAT_MIRAGE:
-			return HeatMirage.new()
-		Type.NOISE_TERRAIN:
-			return NoiseTerrain.new()
+		Type.DESERT_MIRAGE:
+			return DesertMirage.new()
+		Type.FALLS_ABOVE_THE_CLOUDS:
+			return FallsAboveTheClouds.new()
 		Type.PERLIN_LANDSCAPE:
 			return PerlinLandscape.new()
 		Type.RETRO_SHOOTER:

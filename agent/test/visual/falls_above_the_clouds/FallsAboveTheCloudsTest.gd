@@ -1,18 +1,18 @@
 static func visual_type_is_registered_test() -> void:
-	var effect := Visuals.create(Visuals.Type.NOISE_TERRAIN)
-	assert(effect is NoiseTerrain)
+	var effect := Visuals.create(Visuals.Type.FALLS_ABOVE_THE_CLOUDS)
+	assert(effect is FallsAboveTheClouds)
 	effect.free()
 	pass
 
 
 func shader_canvas_builds_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
-	var effect := NoiseTerrain.new()
+	var effect := FallsAboveTheClouds.new()
 	await tree.process_frame
 	tree.root.add_child(effect)
 	assert(effect.canvas != null)
 	assert(effect.shader_material != null)
-	assert(effect.shader_material.shader == NoiseTerrain.LANDSCAPE_SHADER)
+	assert(effect.shader_material.shader == FallsAboveTheClouds.LANDSCAPE_SHADER)
 	assert(effect.terrain.transparent_bg)
 	assert(effect.terrain.own_world_3d)
 	assert(effect.terrain.gui_disable_input)
@@ -40,7 +40,7 @@ func frame_fits_resizes_without_restarting_test() -> void:
 	var host := Control.new()
 	await tree.process_frame
 	tree.root.add_child(host)
-	var effect := NoiseTerrain.new()
+	var effect := FallsAboveTheClouds.new()
 	host.add_child(effect)
 	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	effect.set_visual_visible(true, false)
@@ -54,14 +54,14 @@ func frame_fits_resizes_without_restarting_test() -> void:
 		host.size = extent
 		var rect := effect.canvas.get_rect()
 		assert(rect.get_center().is_equal_approx(extent * 0.5))
-		var expected := clampf(extent.aspect(), NoiseTerrain.MIN_ASPECT, NoiseTerrain.MAX_ASPECT)
+		var expected := clampf(extent.aspect(), FallsAboveTheClouds.MIN_ASPECT, FallsAboveTheClouds.MAX_ASPECT)
 		assert(is_equal_approx(rect.size.aspect(), expected))
 		assert(is_equal_approx(rect.size.x, extent.x) or is_equal_approx(rect.size.y, extent.y))
-		assert(is_equal_approx(effect.span * NoiseTerrain.BASE_WIDTH, expected * NoiseTerrain.FRAME_HEIGHT))
+		assert(is_equal_approx(effect.span * FallsAboveTheClouds.BASE_WIDTH, expected * FallsAboveTheClouds.FRAME_HEIGHT))
 		assert(absf(effect.terrain.size.aspect() - expected) < 0.01)
-		assert(effect.terrain.size.x * effect.terrain.size.y <= NoiseTerrain.MAX_PIXELS)
+		assert(effect.terrain.size.x * effect.terrain.size.y <= FallsAboveTheClouds.MAX_PIXELS)
 		assert(rect.size.x <= extent.x + 0.01 and rect.size.y <= extent.y + 0.01)
-		assert(effect.terrain.size.x <= NoiseTerrain.MAX_WIDTH)
+		assert(effect.terrain.size.x <= FallsAboveTheClouds.MAX_WIDTH)
 		assert(effect.surface.get_shader_parameter("relief") == relief)
 		assert(effect.clouds.get_shader_parameter("cloud_field") == field)
 		assert(effect.mist.get_shader_parameter("cloud_field") == field)
@@ -87,7 +87,7 @@ func transparent_composite_test() -> void:
 	target.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	await tree.process_frame
 	tree.root.add_child(target)
-	var effect := NoiseTerrain.new()
+	var effect := FallsAboveTheClouds.new()
 	target.add_child(effect)
 	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	effect.set_visual_visible(true, false)
@@ -112,9 +112,9 @@ func transparent_composite_test() -> void:
 	pass
 
 
-func stationary_terrain() -> NoiseTerrain:
+func stationary_terrain() -> FallsAboveTheClouds:
 	var tree := Engine.get_main_loop() as SceneTree
-	var effect := NoiseTerrain.new()
+	var effect := FallsAboveTheClouds.new()
 	await tree.process_frame
 	tree.root.add_child(effect)
 	effect.set_anchors_preset(Control.PRESET_TOP_LEFT)
@@ -307,7 +307,7 @@ func cloud_sea_occludes_waterfall_test() -> void:
 
 
 func model_events_drive_distinct_energies_test() -> void:
-	var effect := NoiseTerrain.new()
+	var effect := FallsAboveTheClouds.new()
 	effect.on_message_update(1, "reasoning response", OpenAiClient.STREAM_KIND_REASONING)
 	assert(effect.target_reasoning_energy > 0.0)
 	assert(is_equal_approx(effect.response_energy, 0.0))
@@ -323,8 +323,8 @@ func model_events_drive_distinct_energies_test() -> void:
 	assert(effect.result_sign < 0.0)
 	assert(effect.result_age == 0.0 and effect.sweep_age == 0.0)
 	effect.on_agent_start(2)
-	assert(effect.sweep_age == NoiseTerrain.SWEEP_DURATION)
-	assert(effect.result_age == NoiseTerrain.ECHO_DURATION)
+	assert(effect.sweep_age == FallsAboveTheClouds.SWEEP_DURATION)
+	assert(effect.result_age == FallsAboveTheClouds.ECHO_DURATION)
 	assert(effect.target_failure_pulse == 0.0 and effect.target_success_pulse == 0.0)
 	effect.free()
 	pass
@@ -332,7 +332,7 @@ func model_events_drive_distinct_energies_test() -> void:
 
 func bursts_keep_propagating_and_preserve_failures_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
-	var effect := NoiseTerrain.new()
+	var effect := FallsAboveTheClouds.new()
 	await tree.process_frame
 	tree.root.add_child(effect)
 	effect.set_visual_visible(true, false)
@@ -355,17 +355,17 @@ func bursts_keep_propagating_and_preserve_failures_test() -> void:
 
 
 static func event_energy_changes_continuously_test() -> void:
-	var first := NoiseTerrain.smooth_energy(0.0, 1.0, 1.0 / 60.0, NoiseTerrain.PULSE_RISE_SPEED, NoiseTerrain.PULSE_FALL_SPEED)
-	var second := NoiseTerrain.smooth_energy(first, 1.0, 1.0 / 60.0, NoiseTerrain.PULSE_RISE_SPEED, NoiseTerrain.PULSE_FALL_SPEED)
+	var first := FallsAboveTheClouds.smooth_energy(0.0, 1.0, 1.0 / 60.0, FallsAboveTheClouds.PULSE_RISE_SPEED, FallsAboveTheClouds.PULSE_FALL_SPEED)
+	var second := FallsAboveTheClouds.smooth_energy(first, 1.0, 1.0 / 60.0, FallsAboveTheClouds.PULSE_RISE_SPEED, FallsAboveTheClouds.PULSE_FALL_SPEED)
 	assert(first > 0.0 and first < 1.0)
 	assert(second > first and second < 1.0)
-	var falling := NoiseTerrain.smooth_energy(second, 0.0, 1.0 / 60.0, NoiseTerrain.PULSE_RISE_SPEED, NoiseTerrain.PULSE_FALL_SPEED)
+	var falling := FallsAboveTheClouds.smooth_energy(second, 0.0, 1.0 / 60.0, FallsAboveTheClouds.PULSE_RISE_SPEED, FallsAboveTheClouds.PULSE_FALL_SPEED)
 	assert(falling > 0.0 and falling < second)
 	pass
 
 
 static func mouse_interaction_is_absent_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/views/visuals/noise_terrain/NoiseTerrain.gd")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/falls_above_the_clouds/FallsAboveTheClouds.gd")
 	assert(not source.contains("func _input("))
 	assert(not source.contains("InputEventMouse"))
 	assert(not source.contains("dragging"))
@@ -374,8 +374,8 @@ static func mouse_interaction_is_absent_test() -> void:
 
 
 static func full_screen_background_is_absent_test() -> void:
-	var source := FileAccess.get_file_as_string("res://agent/views/visuals/noise_terrain/NoiseTerrain.gd")
-	var shader_source := FileAccess.get_file_as_string("res://agent/views/visuals/noise_terrain/NoiseTerrain.gdshader")
+	var source := FileAccess.get_file_as_string("res://agent/views/visuals/falls_above_the_clouds/FallsAboveTheClouds.gd")
+	var shader_source := FileAccess.get_file_as_string("res://agent/views/visuals/falls_above_the_clouds/FallsAboveTheClouds.gdshader")
 	assert(not source.contains("func draw_background("))
 	assert(not source.contains("draw_background()"))
 	assert(shader_source.contains("COLOR = vec4(0.0)"))
@@ -384,5 +384,5 @@ static func full_screen_background_is_absent_test() -> void:
 
 static func locales_have_label_test() -> void:
 	for locale_path: String in ["res://agent/i18n/locale/en.json", "res://agent/i18n/locale/zh.json"]:
-		assert(FileAccess.get_file_as_string(locale_path).contains("\"visual_noise_terrain\""))
+		assert(FileAccess.get_file_as_string(locale_path).contains("\"visual_falls_above_the_clouds\""))
 	pass

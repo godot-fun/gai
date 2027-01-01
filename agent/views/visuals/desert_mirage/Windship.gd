@@ -2,7 +2,7 @@ extends Node2D
 
 ## A backlit dhow carried by the hot air. The three sails share a subdivided
 ## mesh. The hull, lines, flags and lanterns are drawn at the same scale.
-const SILK := preload("res://agent/views/visuals/heat_mirage/Silk.gdshader")
+const SILK := preload("res://agent/views/visuals/desert_mirage/Silk.gdshader")
 const SIZE := Vector2i(256, 224)
 const ORIGIN := Vector2(128.0, 168.0)
 const SCALE := 4

@@ -2,7 +2,7 @@ shader_type canvas_item;
 render_mode unshaded;
 
 #include "res://agent/views/visuals/VisualBlend.gdshaderinc"
-#include "res://agent/views/visuals/heat_mirage/Atmosphere.gdshaderinc"
+#include "res://agent/views/visuals/desert_mirage/Atmosphere.gdshaderinc"
 uniform vec2 resolution;
 uniform bool full_frame = false; // F6 only. The UI guard is always active.
 uniform vec3 projection;

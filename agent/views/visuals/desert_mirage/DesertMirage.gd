@@ -1,19 +1,19 @@
-class_name HeatMirage
+class_name DesertMirage
 extends VisualEffect
 
 ## The entire sky, including the city, feeds both branches of the mirage.
 ## Only the last pass can read the desktop. Text never enters the optical paths.
 
-const ROCK_SHADER := preload("res://agent/views/visuals/heat_mirage/Escarpment.gdshader")
-const SKY_SHADER := preload("res://agent/views/visuals/heat_mirage/Horizon.gdshader")
-const SCATTER_SHADER := preload("res://agent/views/visuals/heat_mirage/Scatter.gdshader")
-const GRAIN_SHADER := preload("res://agent/views/visuals/heat_mirage/DustDevil.gdshader")
-const RAY_SHADER := preload("res://agent/views/visuals/heat_mirage/Optics.gdshader")
-const FILM_SHADER := preload("res://agent/views/visuals/heat_mirage/Film.gdshader")
-const MIRAGE_SHADER := preload("res://agent/views/visuals/heat_mirage/HeatMirage.gdshader")
-const MirageCity := preload("res://agent/views/visuals/heat_mirage/MirageCity.gd")
-const Windship := preload("res://agent/views/visuals/heat_mirage/Windship.gd")
-const Wayfarer := preload("res://agent/views/visuals/heat_mirage/Wayfarer.gd")
+const ROCK_SHADER := preload("res://agent/views/visuals/desert_mirage/Escarpment.gdshader")
+const SKY_SHADER := preload("res://agent/views/visuals/desert_mirage/Horizon.gdshader")
+const SCATTER_SHADER := preload("res://agent/views/visuals/desert_mirage/Scatter.gdshader")
+const GRAIN_SHADER := preload("res://agent/views/visuals/desert_mirage/DustDevil.gdshader")
+const RAY_SHADER := preload("res://agent/views/visuals/desert_mirage/Optics.gdshader")
+const FILM_SHADER := preload("res://agent/views/visuals/desert_mirage/Film.gdshader")
+const MIRAGE_SHADER := preload("res://agent/views/visuals/desert_mirage/DesertMirage.gdshader")
+const MirageCity := preload("res://agent/views/visuals/desert_mirage/MirageCity.gd")
+const Windship := preload("res://agent/views/visuals/desert_mirage/Windship.gd")
+const Wayfarer := preload("res://agent/views/visuals/desert_mirage/Wayfarer.gd")
 const ORBIT_SECONDS := 64.0
 const FRONT_SECONDS := 1.65
 const SHUTTER_SECONDS := 1.0 / 120.0
@@ -93,7 +93,7 @@ func _ready() -> void:
 	add_pass(negative, film_material)
 	mirage_material.set_shader_parameter("photograph", negative.get_texture())
 	screen_rect = ColorRect.new()
-	screen_rect.name = "HeatMirageSurface"
+	screen_rect.name = "DesertMirageSurface"
 	screen_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen_rect.material = mirage_material
 	add_child(screen_rect)
