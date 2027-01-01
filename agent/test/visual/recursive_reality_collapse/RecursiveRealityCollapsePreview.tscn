@@ -33,6 +33,11 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("2")
 
+[node name="Status" type="Label" parent="."]
+layout_mode = 0
+mouse_filter = 2
+text = "01  /  现实剥离"
+
 [node name="Keys" type="Label" parent="."]
 layout_mode = 1
 anchors_preset = 12
@@ -45,4 +50,3 @@ mouse_filter = 2
 horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 2
-text = "空格 暂停或继续　　R 重播　　L 深浅色　　按住 B 看原画面　　Esc 退出"

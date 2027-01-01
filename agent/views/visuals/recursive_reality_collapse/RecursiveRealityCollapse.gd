@@ -6,14 +6,17 @@ extends VisualEffect
 const REALITY_SHADER := preload("RecursiveRealityCollapse.gdshader")
 const SPLINTER_SHADER := preload("Splinters.gdshader")
 const INSCRIPTION_SHADER := preload("Inscription.gdshader")
-const SPLINTER_COUNT := 910
+const SPLINTER_COUNT := 1024
+const MIN_SPLINTERS := 355
+const ReadingSpace := preload("ReadingSpace.gd")
+const TimeLayers := preload("TimeLayers.gd")
 const MirrorStack := preload("MirrorStack.gd")
 const MAX_DEPTH := 11.0
 const OPEN_DEPTH := 4.2
 const SPRING_RATE := 9.0
-const COLLAPSE_SECONDS := 1.08
+const COLLAPSE_SECONDS := 1.48
 const ECHO_INTERVAL_SECONDS := 0.54
-const ECHO_SECONDS := 1.36
+const ECHO_SECONDS := 1.56
 const ECHO_MIN_CHARACTERS := 7
 const ECHO_MAX_CHARACTERS := 18
 const MAX_TEXT_ECHOES := 2
@@ -34,6 +37,15 @@ var glass: Array[ShaderMaterial] = [reality_material, splinter_material, ink_mat
 var splinters: MultiMeshInstance2D
 var stack := MirrorStack.new()
 var eye := Vector2.ZERO
+var reading := ReadingSpace.new()
+var intensity := 0.85
+var detail := 1.0
+var frame_seconds := 1.0 / 60.0
+var stalled_frames := 0
+var last_tool_event := -10.0
+var last_output := -10.0
+var last_stream_ray := -10.0
+var captions := PackedVector4Array()
 var depth := 0.0
 var target_depth := 0.0
 var depth_velocity := 0.0
@@ -56,6 +68,7 @@ var text_echoes: Array[Echo] = []
 
 func _ready() -> void:
 	super._ready()
+	captions.resize(MAX_TEXT_ECHOES * 2)
 	reality_material.shader = REALITY_SHADER
 	# Capture after the sidebar, wallpaper and any earlier screen readers.
 	snapshot = BackBufferCopy.new()
@@ -113,6 +126,7 @@ func sync_palette() -> void:
 
 
 func on_resized() -> void:
+	reading.cooldown = 0.0
 	sync_visibility()
 	pass
 
@@ -120,6 +134,7 @@ func on_resized() -> void:
 func sync_visibility() -> void:
 	var awake := is_visible_in_tree() and size.x > 1.0 and size.y > 1.0
 	set_process(awake and (target_depth > 0.0 or depth > 0.0 or closing))
+	set_process_input(is_processing())
 	snapshot.visible = is_processing()
 	screen_rect.visible = snapshot.visible
 	splinters.visible = snapshot.visible
@@ -132,17 +147,21 @@ func sync_visibility() -> void:
 
 
 func fade_in_seconds() -> float:
-	return 0.16
+	return 0.10
 
 
 func fade_out_seconds() -> float:
-	return 0.16
+	return 0.08
 
 
 func on_agent_start(_session_id: int) -> void:
 	# A queued run can catch the previous one in mid-collapse.
-	if is_visible_in_tree() and depth > 0.0 and closure < 0.83:
+	if is_visible_in_tree() and depth > 0.0 and closure < 0.74:
 		clear_sessions()
+		stack.timeline.clear_signals()
+		last_tool_event = -10.0
+		last_output = -10.0
+		last_stream_ray = -10.0
 		closing = false
 		depth_velocity = 0.0
 		fault = 0.0
@@ -157,7 +176,7 @@ func on_agent_start(_session_id: int) -> void:
 	pass
 
 
-func on_agent_end(_session_id: int, error_message: String) -> void:
+func on_agent_end(session_id: int, error_message: String) -> void:
 	tools.clear()
 	pending.clear()
 	if is_user_stop(error_message):
@@ -165,6 +184,7 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 		return
 	if StringUtils.is_not_blank(error_message):
 		fault = 1.0
+		stack.timeline.send(session_id, TimeLayers.Kind.FAULT, 0.87)
 	begin_collapse(1.0)
 	while closing:
 		if not is_visible_in_tree() or not is_processing() or not can_process() or is_zero_approx(Engine.time_scale):
@@ -191,6 +211,10 @@ func on_message_update(session_id: int, chunk: String, stream_kind: String) -> v
 	# text and localized tool names, never arguments or private reasoning.
 	if not content:
 		return
+	last_output = stack.timeline.now
+	if last_output - last_stream_ray >= 0.38:
+		stack.timeline.send(session_id, TimeLayers.Kind.TEXT, 0.64)
+		last_stream_ray = last_output
 	var tail := chunk.right(ECHO_MAX_CHARACTERS + 1).replace("\n", " ").replace("\r", " ").replace("\t", " ")
 	var previous: String = pending.get(session_id, "")
 	var phrase := (previous + tail).right(ECHO_MAX_CHARACTERS + 1)
@@ -214,6 +238,7 @@ func on_message_complete(session_id: int, _usage: OpenAiUsage) -> void:
 	pending.erase(session_id)
 	# The next tool may start in the same frame. Send a compression wave
 	# down the mirrors and reserve the full implosion for the last stop.
+	stack.timeline.send(session_id, TimeLayers.Kind.TURN, 0.57)
 	pulse(0.94)
 	pass
 
@@ -221,18 +246,24 @@ func on_message_complete(session_id: int, _usage: OpenAiUsage) -> void:
 func on_tool_execution_start(session_id: int, tool_call_id: String, tool_name: String, _args: Dictionary[String, Variant]) -> void:
 	if not tools.has(session_id):
 		tools[session_id] = {}
-	tools[session_id][tool_call_id] = true
+	var kind := TimeLayers.family(tool_name)
+	tools[session_id][tool_call_id] = stack.timeline.send(session_id, kind, 1.17)
+	last_tool_event = stack.timeline.now
 	target_depth = minf(MAX_DEPTH, target_depth + 1.4)
 	pulse(1.0)
 	spawn_text_echo(session_id, ToolVisualDisplay.upper_name(tool_name), true)
 	pass
 
 
-func on_tool_execution_end(session_id: int, tool_call_id: String, _tool_name: String, result: AgentToolResult) -> void:
+func on_tool_execution_end(session_id: int, tool_call_id: String, tool_name: String, result: AgentToolResult) -> void:
+	var ray: TimeLayers.Trace
 	if tools.has(session_id):
+		ray = tools[session_id].get(tool_call_id)
 		tools[session_id].erase(tool_call_id)
 		if tools[session_id].is_empty():
 			tools.erase(session_id)
+	last_tool_event = stack.timeline.now
+	stack.timeline.finish(session_id, TimeLayers.family(tool_name), ray, result.is_error)
 	if result.is_error:
 		fault = 1.0
 	pulse(1.0 if result.is_error else 0.88, true)
@@ -240,6 +271,7 @@ func on_tool_execution_end(session_id: int, tool_call_id: String, _tool_name: St
 
 
 func on_session_detached(session_id: int) -> void:
+	stack.timeline.detach(session_id)
 	tools.erase(session_id)
 	pending.erase(session_id)
 	for i in range(text_echoes.size() - 1, -1, -1):
@@ -263,7 +295,13 @@ func pulse(strength: float, from_center: bool = false) -> void:
 	pass
 
 
+func _input(event: InputEvent) -> void:
+	reading.observe(event, get_viewport())
+	pass
+
+
 func _process(delta: float) -> void:
+	reading.tick(self, delta)
 	step_reality(delta)
 	if not is_processing():
 		return
@@ -279,9 +317,11 @@ func _process(delta: float) -> void:
 
 func step_reality(delta: float) -> void:
 	var dt := maxf(0.0, delta)
-	var last_closure := closure
 	if closing:
 		closure = minf(1.0, closure + dt / COLLAPSE_SECONDS)
+		# Very quick responses may end while the window is still lifting.
+		# Let the hinge finish before the center catches the last panes.
+		depth = maxf(depth, OPEN_DEPTH * smoothstep(0.0, 0.29, closure))
 		if closure >= 1.0:
 			reset_reality()
 			return
@@ -295,14 +335,13 @@ func step_reality(delta: float) -> void:
 		var decay := exp(-SPRING_RATE * dt)
 		depth = clampf(target_depth + (offset + slope * dt) * decay, 0.0, MAX_DEPTH)
 		depth_velocity = (depth_velocity - slope * SPRING_RATE * dt) * decay
-	var last_energy := energy
 	var last_tool := tool_light
 	var last_event := event_energy
 	tool_light = lerpf(tool_light, 0.0 if tools.is_empty() else 1.0, 1.0 - exp(-5.0 * dt))
 	event_energy = move_toward(event_energy, 0.0, dt * 0.55)
 	var drive := maxf((event_energy + last_event) * 0.5, (tool_light + last_tool) * 0.265)
 	energy = lerpf(energy, drive, 1.0 - exp(-6.0 * dt))
-	phase += dt * (0.41 + 0.455 * (last_energy + energy) + 0.90 * (last_closure + closure))
+	advance_motion(dt)
 	fault = move_toward(fault, 0.0, dt * 0.93)
 	wave_time = minf(1.0, wave_time + dt * 1.32)
 	echo_cooldown = maxf(0.0, echo_cooldown - dt)
@@ -310,6 +349,44 @@ func step_reality(delta: float) -> void:
 		text_echoes[i].age += dt
 		if text_echoes[i].age >= ECHO_SECONDS:
 			remove_echo(i)
+	pass
+
+
+func advance_motion(dt: float) -> void:
+	stack.age = minf(1.5, stack.age + dt * (2.35 if closing else 1.0))
+	var now := stack.timeline.now
+	var speaking := 1.0 - smoothstep(0.20, 0.84, now - last_output)
+	var idle := 0.20 if not tools.is_empty() else 0.35
+	var target := lerpf(idle, 0.45, speaking)
+	target = lerpf(target, 0.75, 1.0 - smoothstep(0.22, 1.90, now - last_tool_event))
+	target = lerpf(0.85, target, smoothstep(0.51, 1.48, stack.age))
+	target = lerpf(target, 1.0, smoothstep(0.0, 0.12, closure))
+	target = lerpf(target, 0.15, reading.quiet)
+	var before := intensity
+	intensity = lerpf(intensity, target, 1.0 - exp(-5.1 * dt))
+	# Suspend the turn just before release, then accelerate the inward spiral.
+	var speed := 0.075 + (before + intensity) * (0.49 + 0.28 * energy)
+	if closure > 0.0:
+		speed *= 1.0 - 0.98 * smoothstep(0.0, 0.055, closure) + 2.15 * smoothstep(0.105, 0.46, closure)
+		speed *= 1.0 - smoothstep(0.48, 0.72, closure)
+	phase += dt * speed
+	stack.timeline.advance(dt, Vector4(phase, intensity, tool_light, speaking))
+	adapt_detail(dt)
+	pass
+
+
+## Ignore an isolated launch or resize stall. Repeated stalls still lower
+## the sampling rate, with a slower recovery to keep detail from flickering.
+func adapt_detail(dt: float) -> void:
+	if dt <= 0.0:
+		return
+	stalled_frames = stalled_frames + 1 if dt >= 0.18 else 0
+	if stalled_frames == 1:
+		return
+	var sample := minf(dt, 0.1)
+	frame_seconds = lerpf(frame_seconds, sample, 1.0 - exp(-sample * 1.12))
+	var budget := 1.0 - smoothstep(0.020, 0.043, frame_seconds)
+	detail = move_toward(detail, budget, minf(dt, 0.25) * (0.65 if budget < detail else 0.23))
 	pass
 
 
@@ -329,21 +406,38 @@ func apply_shader_state() -> void:
 		return
 	var impact := pow(sin(wave_time * PI), 2.0) * wave_strength
 	var wave := Vector2(1.0 - wave_time if returning else wave_time, impact)
+	stack.bias = reading.bias
 	stack.configure(size, depth, phase, energy, closure, wave, eye)
-	var error_light := smoothstep(0.0, 0.82, fault) * (1.0 - smoothstep(0.87, 1.0, fault))
-	reality_material.set_shader_parameter("planes", stack.planes)
-	reality_material.set_shader_parameter("plane_count", stack.count)
+	reality_material.set_shader_parameter("states", stack.timeline.states)
+	reality_material.set_shader_parameter("tracks", stack.timeline.tracks)
+	reality_material.set_shader_parameter("layers", stack.timeline.light)
+	for surface: ShaderMaterial in [reality_material, splinter_material]:
+		surface.set_shader_parameter("planes", stack.planes)
+		surface.set_shader_parameter("facets", stack.facets)
+		surface.set_shader_parameter("first", stack.first)
+		surface.set_shader_parameter("plane_count", stack.count)
+	var visible_count := roundi(lerpf(MIN_SPLINTERS, SPLINTER_COUNT, detail))
+	if splinters.multimesh.visible_instance_count != visible_count:
+		splinters.multimesh.visible_instance_count = visible_count
+		splinter_material.set_shader_parameter("visible_count", float(visible_count))
 	var bounds := reading_bounds()
 	for paint in glass:
 		paint.set_shader_parameter("extent", size)
 		paint.set_shader_parameter("focus", stack.focus)
 		paint.set_shader_parameter("radius", stack.radius)
 		paint.set_shader_parameter("phase", phase)
-		paint.set_shader_parameter("motion", Vector4(energy, tool_light, error_light, closure))
+		paint.set_shader_parameter("motion", Vector4(energy, tool_light, fault, closure))
 		paint.set_shader_parameter("wave", wave)
 		paint.set_shader_parameter("reading", bounds)
-	for echo in text_echoes:
-		place_echo(echo)
+		paint.set_shader_parameter("editor", reading.editor)
+		paint.set_shader_parameter("quiet", reading.quiet)
+		paint.set_shader_parameter("stage", Vector4(stack.peel, stack.reveal, stack.sink, intensity))
+		paint.set_shader_parameter("timing", Vector4(stack.age, stack.travel, stack.field_radius, detail))
+	captions.fill(Vector4.ZERO)
+	for i in text_echoes.size():
+		place_echo(text_echoes[i], i)
+	splinter_material.set_shader_parameter("captions", captions)
+	ink_material.set_shader_parameter("captions", captions)
 	pass
 
 
@@ -402,24 +496,29 @@ func style_echo(echo: Echo) -> void:
 	pass
 
 
-func place_echo(echo: Echo) -> void:
+func place_echo(echo: Echo, slot: int) -> void:
 	var index := 1 + floori(stack.travel) - echo.birth
-	if index < 0 or index >= stack.count:
+	if index < stack.first or index < 0 or index >= stack.count or closure >= 0.38:
 		echo.hide()
 		return
 	echo.show()
 	var t := echo.age / ECHO_SECONDS
 	var u := 1.0 - pow(1.0 - t, 5.0)
 	var side := echo.side
-	var edge := Vector2(side * (t - 0.5) * 0.81, side * 1.13)
+	var edge := Vector2(side * (t - 0.5) * 0.81, side * 1.16)
 	var from := echo_origin(depth, size, phase, side) + stack.focus - size * 0.5
 	var to := stack.project(index, edge)
 	var tangent := stack.project(index, edge + Vector2.RIGHT) - to
 	echo.position = from.lerp(to, u) - echo.pivot_offset
-	echo.rotation = tangent.angle()
+	echo.rotation = clampf(tangent.angle(), -0.41, 0.41)
 	var room := 1.52 * tangent.length() / maxf(echo.size.x, 1.0)
 	echo.scale = Vector2.ONE * lerpf(0.25, 1.0, u) * minf(0.5, room)
-	echo.modulate.a = smoothstep(0.08, 0.31, t) * (1.0 - smoothstep(0.66, 0.95, t)) * (1.0 - closure)
+	var release := (1.0 - smoothstep(0.06, 0.38, closure)) * smoothstep(0.28, 0.8, stack.age)
+	echo.modulate.a = smoothstep(0.06, 0.27, t) * (1.0 - smoothstep(0.72, 0.96, t)) * release
+	var center := echo.position + echo.pivot_offset
+	var axis := Vector2.from_angle(echo.rotation) * echo.size.x * echo.scale.x * 0.5
+	captions[slot * 2] = Vector4(center.x, center.y, t, release)
+	captions[slot * 2 + 1] = Vector4(axis.x, axis.y, echo.side, 1.0 if echo.tool else 0.0)
 	pass
 
 
@@ -455,10 +554,19 @@ func reset_reality() -> void:
 	wave_time = 1.0
 	wave_strength = 0.0
 	returning = false
+	stack.timeline.clear()
+	stack.age = 0.0
 	stack.count = 0
+	stack.first = -1
 	stack.radius = 0.0
 	stack.travel = 0.0
 	eye = Vector2.ZERO
+	reading = ReadingSpace.new()
+	stalled_frames = 0
+	intensity = 0.85
+	last_stream_ray = -10.0
+	last_tool_event = -10.0
+	last_output = -10.0
 	fault = 0.0
 	if is_inside_tree():
 		sync_visibility()
