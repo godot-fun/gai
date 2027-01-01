@@ -43,6 +43,7 @@ enum Type {
 	INK_LANDSCAPE,
 	HOLO_FOIL,
 	SERVAL_LIFE_COAT,
+	PHOSPHOR_SCOPE,
 	# Nature
 	AURORA_FJORD,
 	SAND_DUNES,
@@ -64,7 +65,6 @@ enum Type {
 	FILTER_CAROUSEL,
 	ELECTRONIC_CONTOURS,
 	READING_LOUPE,
-	PHOSPHOR_SCOPE,
 	EINK_REFRESH,
 	IMPOSSIBLE_ROOM,
 	PHASE_WEAVE,
@@ -173,8 +173,6 @@ static func create(visual_type: Type) -> VisualEffect:
 			return ElectronicContours.new()
 		Type.READING_LOUPE:
 			return ReadingLoupe.new()
-		Type.PHOSPHOR_SCOPE:
-			return PhosphorScope.new()
 		Type.EINK_REFRESH:
 			return EInkRefresh.new()
 		Type.IMPOSSIBLE_ROOM:
@@ -239,6 +237,8 @@ static func create(visual_type: Type) -> VisualEffect:
 			return ChromaFluidField.new()
 		Type.SERVAL_LIFE_COAT:
 			return ServalLifeCoat.new()
+		Type.PHOSPHOR_SCOPE:
+			return PhosphorScope.new()
 		Type.CHROME_BLOB:
 			return ChromeBlob.new()
 		Type.LIQUID_FREQUENCY:

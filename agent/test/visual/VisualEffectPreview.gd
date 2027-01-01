@@ -51,6 +51,7 @@ const EFFECT_GROUPS: Dictionary[String, Array] = {
 		Visuals.Type.INK_LANDSCAPE,
 		Visuals.Type.HOLO_FOIL,
 		Visuals.Type.SERVAL_LIFE_COAT,
+		Visuals.Type.PHOSPHOR_SCOPE,
 	],
 	"Nature": [
 		Visuals.Type.AURORA_FJORD,
@@ -77,7 +78,6 @@ const EFFECT_GROUPS: Dictionary[String, Array] = {
 		Visuals.Type.FILTER_CAROUSEL,
 		Visuals.Type.ELECTRONIC_CONTOURS,
 		Visuals.Type.READING_LOUPE,
-		Visuals.Type.PHOSPHOR_SCOPE,
 		Visuals.Type.EINK_REFRESH,
 		Visuals.Type.IMPOSSIBLE_ROOM,
 		Visuals.Type.PHASE_WEAVE,
