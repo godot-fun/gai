@@ -4,9 +4,9 @@ import path from "node:path";
 import type { Dialog, Download, Page } from "playwright-core";
 import { NAVIGATION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "../../config";
 import { errorMessage, isErrorNamed, raceTimeout } from "../../utils";
-import type { ActionContext, BrowserAction } from "./browser-actions";
+import type { BrowserAction } from "./browser-actions";
 import { browserService, PAGE_SETTLE_TIMEOUT_MS } from "./browser-service";
-import type { BrowserResult } from "./browser-types";
+import type { ActionContext, BrowserResult } from "./browser-types";
 import { captureScreenshot } from "./screenshot-service";
 
 const DEFAULT_ACTION_TIMEOUT_MS = 10_000;
@@ -110,7 +110,12 @@ export class BrowserSession {
 
   private async runActions(actions: readonly BrowserAction[], batch: Batch): Promise<BrowserResult> {
     const { result } = batch;
+    const summary: string[] = [];
     for (const action of actions) {
+      if (!result.ok) {
+        summary.push(`${action.action}(skipped)`);
+        continue;
+      }
       try {
         const context = await this.createActionContext(action, batch);
         await action.execute(context);
@@ -119,12 +124,10 @@ export class BrowserSession {
         result.ok = false;
         result.failedAction = result.completedActions + 1;
         result.error = describeFailure(action.action, failure);
-        break;
       }
+      summary.push(action.toString());
     }
-    result.summary = actions.map((action, index) =>
-      result.failedAction && index >= result.failedAction ? `${action.action}(skipped)` : action.toString()
-    ).join("\n");
+    result.summary = summary.join("\n");
     const openOnly = actions.length === 1 && actions[0].action === "open";
     return this.collectResult(batch, openOnly);
   }

@@ -10,14 +10,15 @@ import { HttpError, HttpStatus } from "../../http";
 import { isErrorNamed } from "../../utils";
 import { controllerReady, windowsLaunchOptions } from "./window-controller";
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Page reading
-
 /** How long a page handed out here may keep loading before the caller reads it anyway. */
 export const PAGE_SETTLE_TIMEOUT_MS = 5_000;
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Errors
+/** A page that polls continuously may never become idle. Read it after a short grace period. */
+export async function navigatePage(page: Page, url: string, timeout = NAVIGATION_TIMEOUT_MS, signal?: AbortSignal): Promise<void> {
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout, signal });
+  const settle = Math.min(timeout, PAGE_SETTLE_TIMEOUT_MS);
+  await page.waitForLoadState("networkidle", { timeout: settle, signal }).catch(() => undefined);
+}
 
 /**
  * Turns a failed page operation into the error the agent sees: a Playwright timeout blames the
@@ -28,9 +29,6 @@ export function pageFailure(error: unknown, what: string, code: string): HttpErr
   console.error(what, error);
   return new HttpError(HttpStatus.BAD_GATEWAY, code, `${what} failed`);
 }
-
-// ---------------------------------------------------------------------------------------------------------------------
-// GeoIP
 
 /**
  * Camoufox re-downloads GeoIP AIO whenever the installed database is older than
@@ -48,9 +46,6 @@ function skipInstalledGeoipRefresh(): void {
   };
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Browser lifecycle
-
 /** One Firefox window per active task. Closing its last tab creates a fresh about:newtab
  * in the same HWND, discarding the old page's scripts, session storage and history. */
 export class BrowserWindowPool {
@@ -65,37 +60,39 @@ export class BrowserWindowPool {
   async acquire(): Promise<Page> {
     // Prefer a window already being reset over flashing a new one.
     if (!this.idle.length) await this.returning;
-    while (this.idle.length) {
-      const page = this.idle.pop()!;
+    while (true) {
+      const page = this.idle.pop();
+      if (!page) return this.context.newPage();
       // Leave a window alone if the user navigated it while the toolbar was showing it.
       if (!page.isClosed() && (page.url() === "about:blank" || page.url() === "about:newtab")) return page;
     }
-    return this.context.newPage();
   }
 
   release(page: Page): Promise<void> {
     // Firefox reports the replacement on the context. Only one close can claim it at a time.
-    this.returning = this.returning.then(async () => {
-      if (page.isClosed() || this.context.isClosed()) return;
-      const controller = new AbortController();
-      try {
-        const [fresh] = await Promise.all([
-          this.context.waitForEvent("page", {
-            predicate: (candidate) => candidate.url() === "about:newtab",
-            timeout: PAGE_SETTLE_TIMEOUT_MS,
-            signal: controller.signal,
-          }),
-          page.close(),
-        ]);
-        this.idle.push(fresh);
-      } catch (error) {
-        // A manually closed window or a tab with siblings has no replacement.
-        if (!page.isClosed() && !this.context.isClosed()) console.error("Browser window reset failed", error);
-      } finally {
-        controller.abort();
-      }
-    });
+    this.returning = this.returning.then(() => this.resetWindow(page));
     return this.returning;
+  }
+
+  private async resetWindow(page: Page): Promise<void> {
+    if (page.isClosed() || this.context.isClosed()) return;
+    const controller = new AbortController();
+    try {
+      const [fresh] = await Promise.all([
+        this.context.waitForEvent("page", {
+          predicate: (candidate) => candidate.url() === "about:newtab",
+          timeout: PAGE_SETTLE_TIMEOUT_MS,
+          signal: controller.signal,
+        }),
+        page.close(),
+      ]);
+      this.idle.push(fresh);
+    } catch (error) {
+      // A manually closed window or a tab with siblings has no replacement.
+      if (!page.isClosed() && !this.context.isClosed()) console.error("Browser window reset failed", error);
+    } finally {
+      controller.abort();
+    }
   }
 }
 
@@ -104,8 +101,6 @@ export class BrowserService {
   private windows: BrowserWindowPool | null = null;
   private context: BrowserContext | null = null;
   private launching: Promise<BrowserContext> | null = null;
-
-  // Public lifecycle
 
   async start(): Promise<void> {
     await this.getContext();
@@ -147,8 +142,6 @@ export class BrowserService {
     }
   }
 
-  // Context management
-
   private async getContext(): Promise<BrowserContext> {
     if (this.context !== null && !this.context.isClosed()) return this.context;
     // A context whose browser died answers isClosed() before its close event arrives.
@@ -157,9 +150,10 @@ export class BrowserService {
       this.windows = null;
     }
     // Concurrent callers share one launch, and a failed launch is forgotten so the next one retries.
-    const launching = (this.launching ??= this.launch());
+    if (this.launching) return this.launching;
+    this.launching = this.launch();
     try {
-      return await launching;
+      return await this.launching;
     } finally {
       this.launching = null;
     }

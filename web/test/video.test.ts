@@ -107,3 +107,24 @@ test("HTTP tasks return the original file paths and never combine tracks", async
   assert.ok(!("audioPath" in single));
   assert.equal((await readdir(dir)).length, 4);
 });
+
+test("download counts every chunk and keeps the original bytes", async (t) => {
+  const { download } = await fixture(t);
+  t.mock.method(globalThis, "fetch", async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array([0, 255]));
+        controller.enqueue(new Uint8Array([42, 128, 1]));
+        controller.close();
+      },
+    });
+    return new Response(body, { headers: { "content-length": "5" } });
+  });
+  const task = await download({ timelength: 3000, durl: [{ url: cdn + "full.mp4" }] });
+  assert.equal(task.status, "completed");
+  assert.equal(task.downloadedBytes, 5);
+  assert.equal(task.totalBytes, 5);
+  assert.equal(task.progress, 100);
+  assert.ok(task.videoPath);
+  assert.deepEqual(await readFile(task.videoPath), Buffer.from([0, 255, 42, 128, 1]));
+});

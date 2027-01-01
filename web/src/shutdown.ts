@@ -1,37 +1,28 @@
-type ShutdownHandler = () => Promise<void> | void;
+import { once } from "node:events";
+import type { Server } from "node:http";
+import { animationService } from "./services/animation-service";
+import { browserService } from "./services/browser/browser-service";
+import { browserSessionManager } from "./services/browser/browser-session-manager";
+import { mcpService } from "./services/mcp-service";
+import { videoService } from "./services/video/video-service";
 
-const handlers: ShutdownHandler[] = [];
-let shutdownTask: Promise<void> | undefined;
-
-/** Registers cleanup that must finish before the process exits. */
-export function registerShutdownHandler(handler: ShutdownHandler): void {
-  handlers.push(handler);
+export async function closeChildren(): Promise<void> {
+  await Promise.all([
+    videoService.close(),
+    browserSessionManager.closeAll(),
+    browserService.close(),
+    mcpService.close(),
+  ]);
 }
 
-/** Runs every registered handler once; concurrent and repeated callers share the same task. */
-export function runShutdown(): Promise<void> {
-  shutdownTask ??= drainHandlers();
-  return shutdownTask;
-}
-
-/** Starts a graceful shutdown and returns immediately; repeated calls are ignored (signal handlers and /stop). */
-export function shutdown(reason: string): void {
-  if (shutdownTask !== undefined) return;
+export async function shutdown(server: Server, reason: string): Promise<void> {
+  if (!server.listening) return;
   console.log(`Received ${reason}; shutting down...`);
-  void runShutdown().catch((error: unknown) => {
+  server.close();
+  try {
+    await Promise.all([once(server, "close"), animationService.close(), closeChildren()]);
+  } catch (error) {
     console.error("Shutdown failed", error);
     process.exitCode = 1;
-  });
-}
-
-async function drainHandlers(): Promise<void> {
-  const failures: unknown[] = [];
-  for (const handler of handlers.splice(0)) {
-    try {
-      await handler();
-    } catch (error) {
-      failures.push(error);
-    }
   }
-  if (failures.length > 0) throw new AggregateError(failures, "Shutdown failed");
 }

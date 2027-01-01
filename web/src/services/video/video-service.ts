@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "playwright-core";
 import { HttpError, HttpStatus } from "../../http";
-import { parseHttpUrl, raceTimeout } from "../../utils";
+import { isErrorNamed, parseHttpUrl, raceTimeout } from "../../utils";
 import { browserService, type BrowserService } from "../browser/browser-service";
 import { BilibiliDownloader } from "./bilibili-downloader";
 import type { VideoDownloader } from "./video-downloader";
@@ -85,7 +85,7 @@ export class VideoService {
       if (!info) throw new VideoError("VIDEO_PARSE_TIMEOUT", "Video page took too long to load.");
       return info;
     } catch (error) {
-      if (error instanceof Error && error.name === "TimeoutError") {
+      if (isErrorNamed(error, "TimeoutError")) {
         throw new VideoError("VIDEO_PARSE_TIMEOUT", "Video page took too long to load.");
       }
       throw error;
@@ -107,18 +107,25 @@ export class VideoService {
       const file = await saveVideo(info, downloader, outputDir, task, signal);
       Object.assign(task, file, { status: "completed", progress: 100 });
     } catch (error: unknown) {
-      // Raw network and subprocess errors can contain signed media URLs or private paths.
-      const failure = error instanceof VideoError || error instanceof HttpError ? error
-        : task.status === "parsing" ? new VideoError("VIDEO_PARSE_FAILED", "Could not read the video page.")
-        : new VideoError("VIDEO_DOWNLOAD_FAILED", "Could not save the video.");
-      if (error instanceof VideoError && error.title) task.title = error.title;
-      task.error = { code: failure.code, message: failure.message };
-      task.status = "failed";
+      failTask(task, error);
     } finally {
       // Keep playback running until all requested tracks have finished or been cancelled.
       if (page) await this.browser.releasePage(page);
     }
   }
+}
+
+/** Raw network errors can contain signed media URLs or private paths. */
+function failTask(task: VideoTask, error: unknown): void {
+  if (error instanceof VideoError || error instanceof HttpError) {
+    if (error instanceof VideoError && error.title) task.title = error.title;
+    task.error = { code: error.code, message: error.message };
+  } else if (task.status === "parsing") {
+    task.error = { code: "VIDEO_PARSE_FAILED", message: "Could not read the video page." };
+  } else {
+    task.error = { code: "VIDEO_DOWNLOAD_FAILED", message: "Could not save the video." };
+  }
+  task.status = "failed";
 }
 
 export const videoService = new VideoService();

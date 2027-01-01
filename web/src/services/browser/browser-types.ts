@@ -1,3 +1,16 @@
+import type { Page } from "playwright-core";
+
+export interface ActionContext {
+  page: Page;
+  timeout: number;
+  signal: AbortSignal;
+  dialogSignal: AbortSignal;
+  result: BrowserResult;
+  capture(): Promise<void>;
+  adoptPopup(popup: Page): Promise<void>;
+  answerDialog(accept: boolean, text: string): Promise<void>;
+}
+
 export type BrowserObservation = "elements" | "markdown" | "screenshot";
 
 /** The native dialog (`alert`, `confirm`, `prompt`) the page is blocked on, if any. */

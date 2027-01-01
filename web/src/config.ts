@@ -16,14 +16,7 @@ if (!isBlank(localAppData)) {
   console.log(`Camoufox LOCALAPPDATA:[${absolute}]`);
 }
 
-
-// ---------------------------------------------------------------------------------------------------------------------
-/**
- * Fixed deadline for one request: `/fetch`, `/search`, or any browser operation must
- * answer within it, or the socket closes with a 504. Fixed rather than configurable because the
- * agent that waits on the reply cannot see a value tuned in `.env` — a mismatch would only surface
- * as a mystery timeout on the other side.
- */
+/** Keep the server deadline in sync with the agent that waits for the reply. */
 export const REQUEST_TIMEOUT_MS = 60_000;
 
 /** A page load or `goto` gets half the budget, so one slow site cannot spend the whole call. */
@@ -48,7 +41,10 @@ function readPositiveInteger(name: string, fallback: number): number {
 
 function readArgument(name: string): string {
   const prefix = `--${name}=`;
-  return trimOrEmpty(process.argv.find((argument) => argument.startsWith(prefix))?.slice(prefix.length));
+  for (const argument of process.argv) {
+    if (argument.startsWith(prefix)) return argument.slice(prefix.length).trim();
+  }
+  return "";
 }
 
 export function loadConfig(): ServerConfig {

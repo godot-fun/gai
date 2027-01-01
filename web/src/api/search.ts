@@ -1,28 +1,16 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Page } from "playwright-core";
 import { isProxyEnabled } from "../config";
-import { HttpError, HttpStatus, optionalString, readJsonBody, requireObject, requireString, sendOk } from "../http";
+import { HttpError, HttpStatus, optionalString, requireString, type JsonObject } from "../http";
 import { browserService, pageFailure } from "../services/browser/browser-service";
 import { captureScreenshot, validateScreenshotPath } from "../services/browser/screenshot-service";
-import { isBlank, isOneOf, parseHttpUrl } from "../utils";
-import { registerApi, type ApiRoute } from "./route";
+import { isBlank, parseHttpUrl } from "../utils";
 
-/** Search engines the API can drive; a const object instead of an enum, like `HttpStatus`. */
-export const SearchEngine = {
-  Bing: "bing",
-  Google: "google",
-} as const;
+type SearchEngine = "google" | "bing";
 
-export type SearchEngine = (typeof SearchEngine)[keyof typeof SearchEngine];
-
-export interface SearchResult {
+export interface SearchResult extends RawSearchResult {
   position: number;
-  title: string;
-  url: string;
-  snippet: string;
 }
 
-/** What an engine page yields before filtering; a result may still be blank or unusable here. */
 interface RawSearchResult {
   title: string;
   url: string;
@@ -36,35 +24,23 @@ export interface SearchResponse {
   screenshotError: string;
 }
 
-export class SearchApi implements ApiRoute {
-  readonly method = "POST";
-  readonly path = "/search";
+export async function search(body: JsonObject): Promise<SearchResponse> {
+  const query = requireString(body.query, "query").trim();
+  const count = readCount(body.count);
+  const engine = readEngine(body.engine);
+  const screenshotPath = optionalString(body.screenshotPath, "screenshotPath");
+  validateScreenshotPath(screenshotPath);
 
-  async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    const body = requireObject(await readJsonBody(request));
-    const query = requireString(body.query, "query").trim();
-    const count = readCount(body.count);
-    const engine = readEngine(body.engine);
-    const screenshotPath = optionalString(body.screenshotPath, "screenshotPath");
-    // Reject an unusable screenshot path before spending a browser page on the search.
-    validateScreenshotPath(screenshotPath);
-    sendOk(response, await runSearch(query, count, screenshotPath, engine));
-  }
-}
-
-/** Reads one engine's results through a short-lived page: navigate, wait for results, extract, capture, close. */
-async function runSearch(query: string, count: number, screenshotPath?: string, engine?: SearchEngine): Promise<SearchResponse> {
-  const selectedEngine = engine ?? (isProxyEnabled() ? SearchEngine.Google : SearchEngine.Bing);
-  const engineName = selectedEngine === SearchEngine.Google ? "Google" : "Bing";
   const page = await browserService.openPage();
   try {
-    const results = selectedEngine === SearchEngine.Google
+    const results = engine === "google"
       ? await searchGoogle(page, query, count)
       : await searchBing(page, query, count);
     const screenshot = await captureScreenshot(page, screenshotPath);
     return { query, results, ...screenshot };
   } catch (error) {
     if (error instanceof HttpError) throw error;
+    const engineName = engine === "google" ? "Google" : "Bing";
     throw pageFailure(error, `${engineName} search`, "SEARCH_FAILED");
   } finally {
     await browserService.releasePage(page);
@@ -142,10 +118,8 @@ function readCount(value: unknown): number {
 }
 
 /** `engine` is optional, but a wrong type is the caller's mistake, not a search failure. */
-function readEngine(value: unknown): SearchEngine | undefined {
-  if (value === undefined) return undefined;
-  if (!isOneOf(value, Object.values(SearchEngine))) throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "engine must be bing or google");
-  return value;
+function readEngine(value: unknown): SearchEngine {
+  if (value === undefined) return isProxyEnabled() ? "google" : "bing";
+  if (value === "bing" || value === "google") return value;
+  throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "engine must be bing or google");
 }
-
-registerApi(new SearchApi());

@@ -1,51 +1,59 @@
-import { createServer } from "node:http";
-import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import { createServer, type Server, type ServerResponse } from "node:http";
 import { REQUEST_TIMEOUT_MS } from "../config";
-import { HttpError, HttpStatus, sendError, sendJson } from "../http";
-// Importing a route module registers it through `registerApi`.
-import "./animation";
-import "./browser";
-import "./fetch";
-import "./healthy";
-import "./mcp";
-import "./search";
-import "./stop";
-import "./video";
-import { getApiRoutes, type ApiRoute } from "./route";
+import { HttpError, HttpStatus, readJsonBody, sendError, sendJson, type JsonObject } from "../http";
+import { closeAnimation, openAnimation, playAnimation } from "./animation";
+import { closeBrowserSession, executeBrowserActions } from "./browser";
+import { fetchPage } from "./fetch";
+import { callTool, listTools } from "./mcp";
+import { search } from "./search";
+import { health, stopServer } from "./system";
+import { downloadVideo, videoStatus } from "./video";
 
-// Routing only needs the request path, so a fixed base keeps a hostile Host header out of URL parsing.
-const BASE_URL = "http://localhost";
-
-/** The single definition of a route's identity: a method and a path, exactly as registered. */
-function routeKey(method: string, path: string): string {
-  return `${method} ${path}`;
+interface Route {
+  requiresBody?: boolean;
+  status?: number;
+  handle(body: JsonObject, response: ServerResponse, server: Server): unknown;
 }
 
-async function route(request: IncomingMessage, response: ServerResponse, routes: ReadonlyMap<string, ApiRoute>): Promise<void> {
-  const pathname = new URL(request.url ?? "/", BASE_URL).pathname;
-  const matchedRoute = routes.get(routeKey(request.method ?? "", pathname));
-  if (matchedRoute === undefined) throw new HttpError(HttpStatus.NOT_FOUND, "NOT_FOUND", "Route not found");
-  await matchedRoute.handle(request, response);
-}
+const routes: Record<string, Route> = {
+  "GET /healthy": { handle: health },
+  "POST /stop": { handle: stopServer },
+  "POST /fetch": { requiresBody: true, handle: fetchPage },
+  "POST /search": { requiresBody: true, handle: search },
+  "POST /browser/execute": { requiresBody: true, handle: executeBrowserActions },
+  "POST /browser/close": { requiresBody: true, handle: closeBrowserSession },
+  "POST /animation/open": { requiresBody: true, handle: openAnimation },
+  "POST /animation/play": { handle: playAnimation },
+  "POST /animation/close": { handle: closeAnimation },
+  "GET /mcp/tools": { handle: listTools },
+  "POST /mcp/call": { requiresBody: true, handle: callTool },
+  "POST /video/download": { requiresBody: true, handle: downloadVideo, status: HttpStatus.ACCEPTED },
+  "POST /video/download/status": { requiresBody: true, handle: videoStatus },
+};
+
+export const endpoints = Object.keys(routes);
 
 export function createApiServer(): Server {
-  const routes = new Map(getApiRoutes().map((registered) => [routeKey(registered.method, registered.path), registered]));
+  const server = createServer(async (request, response) => {
+    response.setTimeout(REQUEST_TIMEOUT_MS, () => {
+      if (response.headersSent) response.destroy();
+      else sendError(response, new HttpError(HttpStatus.GATEWAY_TIMEOUT, "REQUEST_TIMEOUT", "Request timed out"));
+    });
 
-  async function handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    // A socket timeout is the last line of defence: a step stuck in the page must not pin the request forever.
-    function handleTimeout(): void {
-      if (!response.headersSent) sendJson(response, HttpStatus.GATEWAY_TIMEOUT, { error: { code: "REQUEST_TIMEOUT", message: "Request timed out" } });
-      else response.destroy();
-    }
-
-    response.setTimeout(REQUEST_TIMEOUT_MS, handleTimeout);
     try {
-      await route(request, response, routes);
-    } catch (error: unknown) {
+      // Use a fixed base so routing never depends on a client-supplied Host header.
+      const path = new URL(request.url ?? "/", "http://localhost").pathname;
+      const route = routes[`${request.method} ${path}`];
+      if (!route) throw new HttpError(HttpStatus.NOT_FOUND, "NOT_FOUND", "Route not found");
+
+      const body = route.requiresBody ? await readJsonBody(request) : {};
+      if (response.destroyed || response.headersSent) return;
+      const result = await route.handle(body, response, server);
+      if (!response.destroyed && !response.headersSent) sendJson(response, route.status ?? HttpStatus.OK, result);
+    } catch (error) {
       if (!response.headersSent) sendError(response, error);
       else response.destroy(error instanceof Error ? error : undefined);
     }
-  }
-
-  return createServer(handleRequest);
+  });
+  return server;
 }

@@ -2,6 +2,7 @@ import { createWriteStream } from "node:fs";
 import { link, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { HttpError, HttpStatus } from "../../http";
 import type { VideoDownloader } from "./video-downloader";
@@ -24,7 +25,7 @@ function defaultOutput(title: string): string {
 }
 
 // Check every hop before connecting. Signed media links do not need the user's account cookies.
-async function openTrack(track: VideoTrack, info: VideoInfo, site: VideoDownloader, signal: AbortSignal): Promise<Response> {
+async function openTrack(track: VideoTrack, info: VideoInfo, site: VideoDownloader, signal: AbortSignal) {
   let url = new URL(track.url);
   for (let redirects = 0; redirects <= 4; redirects++) {
     if (url.username || url.password || !site.acceptsMedia(url)) break;
@@ -33,7 +34,9 @@ async function openTrack(track: VideoTrack, info: VideoInfo, site: VideoDownload
       headers: { Referer: info.referer, "User-Agent": info.userAgent, "Accept-Encoding": "identity" },
     });
     const type = response.headers.get("content-type") ?? "";
-    if (response.status === 200 && response.body && !errorContentType.test(type)) return response;
+    if (response.status === 200 && response.body && !errorContentType.test(type)) {
+      return { body: response.body, length: Number(response.headers.get("content-length")) };
+    }
     await response.body?.cancel();
     const next = response.headers.get("location");
     if (!next || response.status < 300 || response.status >= 400) break;
@@ -56,20 +59,22 @@ async function download(info: VideoInfo, site: VideoDownloader, temp: string, ta
   const sizes = files.map(({ track }) => track.size ?? 0);
   task.downloadedBytes = 0;
   const transfers = files.map(async ({ name, track }, i) => {
-    const response = await openTrack(track, info, site, combined);
-    const length = Number(response.headers.get("content-length"));
+    const { body, length } = await openTrack(track, info, site, combined);
     if (length && track.size && track.size !== length) throw new VideoError("VIDEO_VALIDATION_FAILED", "Unexpected media file size.");
     sizes[i] = length || sizes[i];
     if (sizes.every((n) => n > 0)) task.totalBytes = sizes.reduce((a, b) => a + b);
     let received = 0;
-    await pipeline(async function* () {
-      for await (const chunk of response.body!) {
-        received += chunk.length;
-        task.downloadedBytes = (task.downloadedBytes ?? 0) + chunk.length;
-        if (task.totalBytes) task.progress = Math.min(99, Math.floor(1000 * task.downloadedBytes / task.totalBytes) / 10);
-        yield chunk;
+    const stream = Readable.from(body, { objectMode: false });
+    stream.on("data", (chunk: Uint8Array) => {
+      received += chunk.length;
+      task.downloadedBytes = (task.downloadedBytes ?? 0) + chunk.length;
+      if (task.totalBytes) {
+        const tenths = Math.floor(1000 * task.downloadedBytes / task.totalBytes);
+        task.progress = Math.min(99, tenths / 10);
       }
-    }, createWriteStream(path.join(temp, name), { flags: "wx" }), { signal: combined });
+    });
+    const output = createWriteStream(path.join(temp, name), { flags: "wx" });
+    await pipeline(stream, output, { signal: combined });
     if (!received || (sizes[i] && received !== sizes[i])) throw new VideoError("VIDEO_VALIDATION_FAILED", "Incomplete media file.");
     return name;
   });

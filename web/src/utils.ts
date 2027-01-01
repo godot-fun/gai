@@ -58,12 +58,9 @@ export function isErrorNamed(error: unknown, name: string): boolean {
 
 /** Parses an absolute HTTP(S) URL, returning null for malformed or unsupported URLs. */
 export function parseHttpUrl(raw: string): URL | null {
-  try {
-    const url = new URL(raw.trim());
-    return url.protocol === "http:" || url.protocol === "https:" ? url : null;
-  } catch {
-    return null;
-  }
+  const url = URL.parse(raw.trim());
+  if (!url || (url.protocol !== "http:" && url.protocol !== "https:")) return null;
+  return url;
 }
 
 /** Parses an absolute HTTP(S) URL and throws when the value is invalid. */

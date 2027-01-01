@@ -1,5 +1,5 @@
 import type { Page, Response } from "playwright-core";
-import { raceTimeout } from "../../utils";
+import { isErrorNamed, raceTimeout } from "../../utils";
 import type { VideoDownloader } from "./video-downloader";
 import { VideoError, type VideoInfo, type VideoTrack } from "./video-types";
 
@@ -84,18 +84,32 @@ function resolution(height?: number, quality = 0): number {
   return height || heights[quality] || quality;
 }
 
-function selectTrack(items: Representation[] = [], kind: "video" | "audio") {
+interface RankedTrack {
+  url: string;
+  height: number;
+  compatible: boolean;
+  bandwidth: number;
+}
+
+function isBetterTrack(track: RankedTrack, best: RankedTrack): boolean {
+  if (track.height !== best.height) return track.height > best.height;
+  if (track.compatible !== best.compatible) return track.compatible;
+  return track.bandwidth > best.bandwidth;
+}
+
+function selectTrack(items: Representation[] = [], kind: "video" | "audio"): RankedTrack | undefined {
   const codec = kind === "video" ? /^avc/i : /^mp4a/i;
-  let best: { url: string; height: number; compatible: number; bandwidth: number } | undefined;
+  let best: RankedTrack | undefined;
   for (const item of items) {
     const url = item?.baseUrl || item?.base_url;
     if (!url || !(item.mimeType ?? item.mime_type ?? "mp4").includes("mp4")) continue;
-    const height = kind === "video" ? resolution(item.height, item.id) : 0;
-    const compatible = Number(codec.test(item.codecs ?? ""));
-    const bandwidth = item.bandwidth ?? 0;
-    if (!best || (height - best.height || compatible - best.compatible || bandwidth - best.bandwidth) > 0) {
-      best = { url, height, compatible, bandwidth };
-    }
+    const track = {
+      url,
+      height: kind === "video" ? resolution(item.height, item.id) : 0,
+      compatible: codec.test(item.codecs ?? ""),
+      bandwidth: item.bandwidth ?? 0,
+    };
+    if (!best || isBetterTrack(track, best)) best = track;
   }
   return best;
 }
@@ -106,9 +120,16 @@ function isPreview(result?: PlayResult): boolean {
   return !!(result?.video_info?.is_preview || result?.is_preview || result?.play_check?.play_detail === "PLAY_PREVIEW");
 }
 
-type PlaybackChoice = Pick<VideoInfo, "source" | "duration">;
+interface PlaybackChoice {
+  source: VideoInfo["source"];
+  duration: number;
+}
 
-function parseCandidate(payload: PlayResponse, rights?: Rights, expectedSeconds?: number): PlaybackChoice & { height: number } {
+interface RankedPlayback extends PlaybackChoice {
+  height: number;
+}
+
+function parseCandidate(payload: PlayResponse, rights?: Rights, expectedSeconds?: number): RankedPlayback {
   const result = payload.result ?? payload.data;
   const media = result?.video_info ?? result;
   if (payload.code === -101) throw new VideoError("VIDEO_LOGIN_REQUIRED", "Sign in to Bilibili in the built-in browser.");
@@ -149,7 +170,7 @@ function parseCandidate(payload: PlayResponse, rights?: Rights, expectedSeconds?
 
 /** Keep audio paired with its video. At equal resolution prefer the newer response. */
 export function parsePlayback(input: PlayResponse | PlayResponse[], rights?: Rights, expectedSeconds?: number): PlaybackChoice {
-  let best: ReturnType<typeof parseCandidate> | undefined;
+  let best: RankedPlayback | undefined;
   let failure: VideoError | undefined;
   for (const payload of Array.isArray(input) ? input : [input]) {
     try {
@@ -192,7 +213,7 @@ async function waitForPlayback(page: Page, signal: AbortSignal): Promise<void> {
       return true;
     } catch (error) {
       signal.throwIfAborted();
-      if (error instanceof Error && error.name === "TimeoutError") return false;
+      if (isErrorNamed(error, "TimeoutError")) return false;
       throw error;
     }
   }
@@ -210,7 +231,7 @@ async function waitForPlayback(page: Page, signal: AbortSignal): Promise<void> {
     if (await playing(3_000)) return;
   } catch (error) {
     signal.throwIfAborted();
-    if (!(error instanceof Error && error.name === "TimeoutError")) throw error;
+    if (!isErrorNamed(error, "TimeoutError")) throw error;
   }
 
   try {
@@ -227,7 +248,7 @@ async function waitForPlayback(page: Page, signal: AbortSignal): Promise<void> {
   } catch (error) {
     signal.throwIfAborted();
     // The player may provide usable media URLs without rendering a video element.
-    if (!(error instanceof Error && error.name === "TimeoutError")) throw error;
+    if (!isErrorNamed(error, "TimeoutError")) throw error;
   }
 }
 
@@ -291,9 +312,11 @@ export class BilibiliDownloader implements VideoDownloader {
 
   matches(url: URL): boolean {
     if (url.hostname === "b23.tv") return /^\/[a-zA-Z0-9_-]+\/?$/.test(url.pathname);
+    if (!pageHosts.has(url.hostname)) return false;
+    if (episodePath.test(url.pathname)) return true;
+    if (!videoPath.test(url.pathname)) return false;
     const part = url.searchParams.get("p");
-    return pageHosts.has(url.hostname) && (episodePath.test(url.pathname) ||
-      (videoPath.test(url.pathname) && (part === null || /^[1-9]\d*$/.test(part))));
+    return part === null || /^[1-9]\d*$/.test(part);
   }
 
   acceptsMedia(url: URL): boolean {

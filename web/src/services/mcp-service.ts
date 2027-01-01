@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { Client, StreamableHTTPClientTransport, type Tool } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { config } from "../config";
 import { sanitizeName } from "../utils";
@@ -14,10 +14,8 @@ interface McpConfig {
 
 interface Connection {
   client: Client;
-  tools: Awaited<ReturnType<Client["listTools"]>>["tools"];
+  tools: Tool[];
 }
-
-type McpTool = Connection["tools"][number];
 
 /** One entry of `GET /mcp/tools`, named the way the agent's tool registry wants it. */
 interface ToolDescription {
@@ -25,7 +23,7 @@ interface ToolDescription {
   name: string;
   qualifiedName: string;
   description: string;
-  inputSchema: McpTool["inputSchema"];
+  inputSchema: Tool["inputSchema"];
 }
 
 export class McpService {
@@ -34,7 +32,11 @@ export class McpService {
 
   async listTools(): Promise<ToolDescription[]> {
     await this.ensureConnected();
-    return [...this.connections].flatMap(([server, connection]) => connection.tools.map((tool) => describeTool(server, tool)));
+    const tools: ToolDescription[] = [];
+    for (const [server, connection] of this.connections) {
+      for (const tool of connection.tools) tools.push(describeTool(server, tool));
+    }
+    return tools;
   }
 
   async callTool(server: string, name: string, args: Record<string, unknown>): Promise<unknown> {
@@ -52,7 +54,8 @@ export class McpService {
 
   /** Connects every configured server once; concurrent callers await the same attempt. */
   private ensureConnected(): Promise<void> {
-    this.loading ??= this.connect().catch((error: unknown) => {
+    if (this.loading) return this.loading;
+    this.loading = this.connect().catch((error: unknown) => {
       this.loading = null; // Let a later request retry instead of caching the failure.
       throw error;
     });
@@ -87,7 +90,7 @@ export class McpService {
 }
 
 /** One tool as the agent sees it: namespaced name plus the description and schema, passed through. */
-function describeTool(server: string, tool: McpTool): ToolDescription {
+function describeTool(server: string, tool: Tool): ToolDescription {
   return {
     server,
     name: tool.name,

@@ -24,7 +24,9 @@ export class HttpError extends Error {
   }
 }
 
-export async function readJsonBody(request: IncomingMessage): Promise<unknown> {
+export type JsonObject = Record<string, unknown>;
+
+export async function readJsonBody(request: IncomingMessage): Promise<JsonObject> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request) {
@@ -35,11 +37,13 @@ export async function readJsonBody(request: IncomingMessage): Promise<unknown> {
   }
 
   if (chunks.length === 0) throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "A JSON request body is required");
+  let body: unknown;
   try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+    body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
   } catch {
     throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_JSON", "Request body must be valid JSON");
   }
+  return requireObject(body);
 }
 
 export function sendJson(response: ServerResponse, status: number, value: unknown): void {
@@ -52,10 +56,6 @@ export function sendJson(response: ServerResponse, status: number, value: unknow
   response.end(body);
 }
 
-export function sendOk(response: ServerResponse, value: unknown): void {
-  sendJson(response, HttpStatus.OK, value);
-}
-
 export function sendError(response: ServerResponse, error: unknown): void {
   if (error instanceof HttpError) {
     sendJson(response, error.status, { error: { code: error.code, message: error.message } });
@@ -66,11 +66,11 @@ export function sendError(response: ServerResponse, error: unknown): void {
   sendJson(response, HttpStatus.INTERNAL_SERVER_ERROR, { error: { code: "INTERNAL_ERROR", message: "An unexpected error occurred" } });
 }
 
-export function requireObject(value: unknown): Record<string, unknown> {
+export function requireObject(value: unknown): JsonObject {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "Request body must be a JSON object");
   }
-  return value as Record<string, unknown>;
+  return value as JsonObject;
 }
 
 export function requireString(value: unknown, name: string): string {
