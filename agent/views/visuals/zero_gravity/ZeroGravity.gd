@@ -1,16 +1,22 @@
 class_name ZeroGravity
 extends VisualEffect
 
-## Treats visible chat entries as rigid screen-space bodies. Each body keeps its typography intact,
-## receives semantic mass and event impulses, coasts while gravity is absent, then springs back to
-## its live Control rect when the field collapses.
+## Lift the visible UI out of its layout one control at a time. The captured text
+## stays on its own plate while the actual layout and input controls stay put.
 
+const PlatePhysics := preload("res://agent/views/visuals/zero_gravity/PlatePhysics.gd")
+const FloatingBodyState := preload("res://agent/views/visuals/zero_gravity/FloatingBodyState.gd")
+const LANDING_SECONDS := 2.24
+const STOP_SECONDS := 0.78
+const LONG_STOP_SECONDS := 1.30
+const STEP_SECONDS := 1.0 / 120.0
 const ZERO_GRAVITY_SHADER: Shader = preload("res://agent/views/visuals/zero_gravity/ZeroGravity.gdshader")
-const MAX_CHAT_BODY_COUNT := 10
-const MAX_SIDEBAR_BODY_COUNT := 8
+const MAX_CHAT_BODY_COUNT := 18
+const MAX_SIDEBAR_BODY_COUNT := 24
 const MAX_SIDEBAR_TRANSITION_COUNT := 4
-const MAX_BODY_COUNT := MAX_CHAT_BODY_COUNT + MAX_SIDEBAR_BODY_COUNT + MAX_SIDEBAR_TRANSITION_COUNT
-const SIDEBAR_MOTION_SCALE := 0.58
+# The dense button grid and the chat layout are mutually exclusive.
+const MAX_BODY_COUNT := 80
+const SIDEBAR_MOTION_SCALE := 1.08
 const SIDEBAR_MASS_SCALE := 0.78
 const SIDEBAR_ENTER_SPEED := 4.2
 const SIDEBAR_EXIT_SPEED := 2.4
@@ -23,37 +29,36 @@ const CENTER_SPRING := 9.5
 const CENTER_DAMPING := 5.8
 const MIN_RADIUS_PX := 260.0
 const MAX_RADIUS_PX := 460.0
-const BODY_REFRESH_SECONDS := 0.14
 const SIDEBAR_REEVALUATE_SECONDS := 0.32
 const SIDEBAR_ACTIVE_THRESHOLD := 0.03
-const MAX_BODY_OFFSET_PX := 132.0
+const MAX_IMPULSE := 42.0
 const IDLE_EPSILON := 0.001
 
 
-class FloatingBodyState extends RefCounted:
-	var control: Control
-	var rect := Rect2()
-	var offset := Vector2.ZERO
-	var velocity := Vector2.ZERO
-	var rotation: float = 0.0
-	var angular_velocity: float = 0.0
-	var mass: float = 1.0
-	var body_seed: float = 0.5
-	var is_sidebar: bool = false
-	var motion_scale: float = 1.0
-	var participation: float = 1.0
-	var target_participation: float = 1.0
-
-	func _init(p_control: Control, p_mass: float, p_seed: float, p_is_sidebar: bool = false, p_motion_scale: float = 1.0) -> void:
-		control = p_control
-		mass = p_mass
-		body_seed = p_seed
-		is_sidebar = p_is_sidebar
-		motion_scale = p_motion_scale
-		pass
-
-
-var screen_rect: ColorRect
+var snapshot: BackBufferCopy
+var plates: Node2D
+var transcript: Control
+var session_scroll: Control
+var sidebar: AgentSessionSidebar
+var backdrop: SubViewport
+var scenery: ColorRect
+var wind: ColorRect
+var composer: Control
+var chat_clip := Rect2()
+var sidebar_clip := Rect2()
+var rects := PackedVector4Array()
+var motions := PackedVector4Array()
+var poses := PackedVector4Array()
+var active_bodies: Array[FloatingBodyState] = []
+var running := false
+var landing_time := 0.0
+var landing_duration := LANDING_SECONDS
+var landing_lift := 0.0
+var lift := 0.0
+var elapsed := 0.0
+var arena := Rect2()
+var flying: Array[PlatePhysics.Body] = []
+var pointer := Vector2.INF
 var zero_gravity_material: ShaderMaterial
 var field_energy: float = 0.0
 var field_strength: float = 0.0
@@ -67,7 +72,6 @@ var motion_phase: float = 0.0
 var gravity_direction: float = 1.0
 var reaction_impulse := Vector2.ZERO
 var bodies: Array[FloatingBodyState] = []
-var body_refresh_clock: float = BODY_REFRESH_SECONDS
 var body_refresh_requested: bool = true
 var sidebar_reevaluation_clock: float = 0.0
 var chat_anchor_control: Control
@@ -75,21 +79,59 @@ var chat_anchor_control: Control
 
 func _ready() -> void:
 	super._ready()
-	screen_rect = ColorRect.new()
-	screen_rect.name = "ZeroGravitySurface"
-	screen_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	screen_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	rects.resize(MAX_BODY_COUNT)
+	motions.resize(MAX_BODY_COUNT)
+	poses.resize(MAX_BODY_COUNT)
+	# Other UI shaders may have read the screen before all controls were drawn.
+	snapshot = BackBufferCopy.new()
+	snapshot.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	add_child(snapshot)
+	plates = Node2D.new()
+	plates.name = "FloatingPlates"
 	zero_gravity_material = ShaderMaterial.new()
 	zero_gravity_material.shader = ZERO_GRAVITY_SHADER
-	zero_gravity_material.set_shader_parameter("effect_area_rect", body_effect_rect(size, 0.0))
-	screen_rect.material = zero_gravity_material
-	add_child(screen_rect)
+	zero_gravity_material.set_shader_parameter("focal_length", FloatingBodyState.FOCAL_LENGTH)
+	plates.material = zero_gravity_material
+	plates.draw.connect(draw_plates)
+	plates.hide()
+	add_child(plates)
+	sync_palette()
 	apply_shader_state()
 	pass
 
 
+func sync_palette() -> void:
+	zero_gravity_material.set_shader_parameter("paper", Colors.app_background)
+	zero_gravity_material.set_shader_parameter("row_surface", SessionSidebarTheme.surface())
+	zero_gravity_material.set_shader_parameter("accent", VisualColor.appearance_color(ThemeColor.accent_theme_color()))
+	zero_gravity_material.set_shader_parameter("daylight", float(ThemeColor.is_light_theme()))
+	pass
+
+
+func on_theme_changed() -> void:
+	sync_palette()
+	pass
+
+
+func on_theme_color_changed() -> void:
+	sync_palette()
+	pass
+
+
+func _input(event: InputEvent) -> void:
+	if visible and event is InputEventMouse:
+		pointer = get_global_transform_with_canvas().affine_inverse() * (event as InputEventMouse).position
+	pass
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_MOUSE_EXIT or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		pointer = Vector2.INF
+	pass
+
+
 func on_resized() -> void:
-	update_effect_area()
+	request_body_refresh()
 	pass
 
 
@@ -102,20 +144,43 @@ func fade_out_seconds() -> float:
 
 
 func on_agent_start(_session_id: int) -> void:
-	reset_zero_gravity()
-	refresh_bodies()
-	field_center = clamp_field_center(anchor_center + Vector2(0.28 * gravity_direction, -0.04))
-	trail_center = field_center
-	pulse(0.58)
+	if landing_time > 0.0:
+		for body: FloatingBodyState in bodies:
+			if not body.launched or body.lift <= 0.001:
+				body.launched = false
+				continue
+			body.age = FloatingBodyState.RELEASE_SECONDS * inverse_smoothstep(body.lift)
+			body.limit_motion(speed_limit())
+	elif lift <= 0.001:
+		reset_zero_gravity()
+		refresh_bodies()
+		field_center = clamp_field_center(anchor_center + Vector2(0.18, -0.04))
+		trail_center = field_center
+	running = true
+	landing_time = 0.0
+	pulse(0.72)
 	pass
 
 
 func on_agent_end(_session_id: int, error_message: String) -> void:
-	pulse(1.0 if StringUtils.is_not_blank(error_message) else 0.76)
-	if not is_inside_tree():
+	running = false
+	landing_lift = lift
+	var longest_trip := 0.0
+	for body: FloatingBodyState in bodies:
+		if body.launched:
+			longest_trip = maxf(longest_trip, body.begin_return(size))
+	landing_duration = lerpf(STOP_SECONDS, LONG_STOP_SECONDS, longest_trip) if is_user_stop(error_message) else LANDING_SECONDS
+	landing_time = landing_duration
+	field_energy = 0.0
+	drift_momentum = 0.0
+	reaction_impulse = Vector2.ZERO
+	if lift <= 0.001:
+		reset_zero_gravity()
 		return
-	var start_msec := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - start_msec < 1450 and (field_energy > 0.10 or field_strength > 0.08 or has_moving_bodies()):
+	while landing_time > 0.0 and is_visible_in_tree():
+		if not is_processing() or not can_process() or is_zero_approx(Engine.time_scale):
+			reset_zero_gravity()
+			break
 		await get_tree().process_frame
 	pass
 
@@ -127,7 +192,7 @@ func on_message_update(_session_id: int, chunk: String, _stream_kind: String) ->
 	field_energy = combine_energy(field_energy, chunk_energy)
 	drift_momentum = combine_energy(drift_momentum, chunk_energy * 0.78)
 	# Text streams left-to-right, so its arrival gives detached bodies a small opposite impulse.
-	reaction_impulse += Vector2(-chunk_energy * 95.0, gravity_direction * chunk_energy * 34.0)
+	reaction_impulse = (reaction_impulse + Vector2(-32.0, gravity_direction * 14.0) * chunk_energy).limit_length(MAX_IMPULSE)
 	pass
 
 
@@ -154,48 +219,51 @@ func on_chat_entry_add(_session_id: int, _entry: ChatEntry) -> void:
 
 
 func _process(delta: float) -> void:
-	if not visible:
+	if not visible or (not running and landing_time <= 0.0):
 		return
-	body_refresh_clock += delta
 	sidebar_reevaluation_clock += delta
-	if should_reevaluate_sidebar(field_strength, drift_momentum, sidebar_reevaluation_clock):
+	if body_refresh_requested or should_reevaluate_sidebar(field_strength, drift_momentum, sidebar_reevaluation_clock):
 		refresh_bodies()
-	elif body_refresh_clock >= BODY_REFRESH_SECONDS:
-		if body_refresh_requested:
-			refresh_bodies()
+	else:
+		update_body_rects()
+	# Bound catch-up after a stall, subdividing instead of slowing the field at low FPS.
+	var remaining := minf(delta, 0.15)
+	while remaining > 0.0:
+		var dt := minf(remaining, STEP_SECONDS)
+		step_field(dt)
+		if running:
+			lift = move_toward(lift, 1.0, dt * 3.2)
+			step_bodies(dt)
+			elapsed += dt
 		else:
-			body_refresh_clock = 0.0
-			update_body_rects()
-	step_field(delta)
-	step_bodies(delta)
-	apply_shader_state()
+			step_landing(dt)
+		remaining -= dt
+	if not running and landing_time <= 0.0:
+		reset_zero_gravity()
+	else:
+		apply_shader_state()
 	pass
 
 
 func pulse(strength: float, requested_direction: float = 0.0) -> void:
-	if field_energy <= 0.12:
+	if requested_direction != 0.0 or field_energy <= 0.12:
 		gravity_direction = -gravity_direction if requested_direction == 0.0 else signf(requested_direction)
 	field_energy = combine_energy(field_energy, strength)
 	drift_momentum = combine_energy(drift_momentum, strength * 0.86)
-	var lateral_impulse := sin(motion_phase * 1.37 + strength * 2.1) * 18.0
-	reaction_impulse += Vector2(lateral_impulse, gravity_direction * strength * 72.0)
-	for body: FloatingBodyState in bodies:
-		var membership := body.participation if body.is_sidebar else 1.0
-		var impulse_scale := (0.82 + body.body_seed * 0.36) * body.motion_scale * membership / body.mass
-		body.velocity += reaction_impulse * impulse_scale * 0.22
-		body.angular_velocity += (body.body_seed - 0.5) * strength * 0.032 / body.mass
+	var lateral_impulse := sin(motion_phase * 1.37 + strength * 2.1) * 10.0
+	reaction_impulse = (reaction_impulse + Vector2(lateral_impulse, gravity_direction * strength * 28.0)).limit_length(MAX_IMPULSE)
 	pass
 
 
 func step_field(delta: float) -> void:
 	var safe_delta := minf(delta, 1.0 / 20.0)
-	var target_strength := smoothstep(0.04, 0.72, field_energy)
+	var target_strength := lerpf(0.54 if running else 0.0, 1.0, smoothstep(0.04, 0.88, field_energy))
 	var acceleration := (target_strength - field_strength) * FIELD_SPRING - field_velocity * FIELD_DAMPING
 	field_velocity += acceleration * safe_delta
 	field_strength = clampf(field_strength + field_velocity * safe_delta, 0.0, 1.0)
 	if field_strength == 0.0 or field_strength == 1.0:
 		field_velocity *= 0.52
-	motion_phase = fmod(motion_phase + safe_delta * lerpf(0.32, 1.08, field_strength) * gravity_direction, TAU * 8.0)
+	motion_phase += safe_delta * lerpf(0.32, 1.08, field_strength)
 	var orbit := Vector2(sin(motion_phase * 0.57) * 0.13, cos(motion_phase * 0.43) * 0.065)
 	var desired_center := clamp_field_center(anchor_center + orbit)
 	var center_acceleration := (desired_center - field_center) * CENTER_SPRING - field_center_velocity * CENTER_DAMPING
@@ -214,87 +282,276 @@ func step_field(delta: float) -> void:
 	pass
 
 
+static func inverse_smoothstep(value: float) -> float:
+	return 0.5 - sin(asin(clampf(1.0 - 2.0 * value, -1.0, 1.0)) / 3.0)
+
+
+func speed_limit() -> float:
+	return clampf(size.length() * 0.16, 205.0, 480.0)
+
+
+## Sidebar and transcript share the same walls, so a detached session can
+## cross the divider and strike a message. Keep clear of the composer.
+func flight_area() -> Rect2:
+	if chat_clip.has_area():
+		return Rect2(0.0, chat_clip.position.y, size.x, chat_clip.size.y)
+	if sidebar_clip.has_area():
+		return sidebar_clip
+	var area := Rect2(Vector2.ZERO, size)
+	if not bodies.is_empty() and bodies[0].is_button:
+		area = bodies[0].clip
+		# The gallery controls above the first row must remain usable.
+		var top := area.end.y
+		for body: FloatingBodyState in bodies:
+			if body.rect.has_area():
+				top = minf(top, body.rect.position.y)
+		var inset := clampf(top - area.position.y - Margin.ma_2, 0.0, maxf(0.0, area.size.y - 180.0))
+		area.position.y += inset
+		area.size.y -= inset
+	return area
+
+
+## Small continuous currents and passing tool pulses curve the trajectories.
+## A still body has no minimum speed and a free one has no spring back to its slot.
+func drift(body: FloatingBodyState, current: Vector2, delta: float) -> void:
+	var phase := TAU * body.body_seed
+	var contact := field_contact_for_body(body) * field_strength
+	var flow := Vector2(cos(motion_phase * 0.44 + phase), sin(motion_phase * 0.53 + phase * 1.7))
+	var force := current * contact + flow * field_strength * (9.0 + 5.0 * drift_momentum)
+	# A broad cushion near the walls keeps slow movers from piling up there.
+	var low := (body.center - arena.position - body.face_extent).max(Vector2.ZERO)
+	var high := (arena.end - body.center - body.face_extent).max(Vector2.ZERO)
+	var cushion := (high.min(Vector2.ONE * 72.0) - low.min(Vector2.ONE * 72.0)) / 72.0
+	force += cushion * 21.0 * field_strength
+	body.velocity += force * delta / body.mass
+	var spin_limit := 0.62 if body.is_button else (0.44 if body.is_sidebar else 0.21)
+	var spin_excess := body.angular_velocity - clampf(body.angular_velocity, -spin_limit, spin_limit)
+	body.angular_velocity -= spin_excess * (1.0 - exp(-1.45 * field_strength * delta))
+	body.advance_depth(delta, field_strength, arena.get_center())
+	body.center += (body.velocity + body.parallax) * delta * body.lift
+	body.rotation = wrapf(body.rotation + body.angular_velocity * delta * body.lift, -PI, PI)
+	body.tumble_time += delta * (0.74 + 0.46 * body.body_seed)
+	body.update_projection(arena)
+	pass
+
+
 func step_bodies(delta: float) -> void:
-	var safe_delta := minf(delta, 1.0 / 20.0)
-	var release_strength := maxf(field_strength, drift_momentum * 0.86)
-	for body: FloatingBodyState in bodies:
-		if not is_instance_valid(body.control):
-			continue
-		var participation_speed := SIDEBAR_ENTER_SPEED if body.target_participation > body.participation else SIDEBAR_EXIT_SPEED
-		body.participation = move_toward(body.participation, body.target_participation, participation_speed * safe_delta)
-		var contact := field_contact_for_body(body) * body.participation
-		var released := clampf(release_strength * contact, 0.0, 1.0)
-		var attachment := lerpf(20.0, 1.45, released)
-		var damping := lerpf(8.2, 0.72, released)
-		var shared_drift := Vector2(sin(motion_phase * 0.31) * 9.0, gravity_direction * 74.0) * released * body.motion_scale
-		var acceleration := (shared_drift + reaction_impulse * contact * body.motion_scale - body.offset * attachment - body.velocity * damping) / body.mass
-		body.velocity += acceleration * safe_delta
-		body.offset += body.velocity * safe_delta
-		var max_offset := MAX_BODY_OFFSET_PX * body.motion_scale
-		if body.offset.length() > max_offset:
-			body.offset = body.offset.limit_length(max_offset)
-			body.velocity *= 0.72
-		var angular_attachment := lerpf(17.0, 2.4, released)
-		var angular_damping := lerpf(8.5, 1.1, released)
-		var torque := (body.body_seed - 0.5) * released * 0.025 * body.motion_scale
-		var angular_acceleration := (torque - body.rotation * angular_attachment - body.angular_velocity * angular_damping) / body.mass
-		body.angular_velocity += angular_acceleration * safe_delta
-		body.rotation = clampf(body.rotation + body.angular_velocity * safe_delta, -0.055, 0.055)
-		if released < 0.01 and body.offset.length() < 0.08 and body.velocity.length() < 0.08:
+	arena = flight_area()
+	flying.clear()
+	if not arena.has_area():
+		return
+	var launch_speed := clampf(size.length() * 0.068, 68.0, 208.0)
+	var current := (field_center - trail_center) * 92.0 + reaction_impulse * 0.52
+	for index in bodies.size():
+		var body := bodies[index]
+		if not is_instance_valid(body.control) or not body.rect.has_area() or not body.fully_visible:
+			body.launched = false
+			body.participation = body.target_participation
+			body.lift = 0.0
 			body.offset = Vector2.ZERO
-			body.velocity = Vector2.ZERO
-		if released < 0.01 and absf(body.rotation) < 0.0005 and absf(body.angular_velocity) < 0.0005:
 			body.rotation = 0.0
-			body.angular_velocity = 0.0
+			continue
+		var speed := SIDEBAR_ENTER_SPEED if body.target_participation > body.participation else SIDEBAR_EXIT_SPEED
+		body.participation = move_toward(body.participation, body.target_participation, speed * delta)
+		var clearance := 1.0
+		if pointer.is_finite():
+			var nearest := pointer.clamp(body.rect.position, body.rect.end)
+			clearance = smoothstep(8.0, 36.0, pointer.distance_to(nearest))
+		body.clearance = move_toward(body.clearance, clearance, delta * (12.0 if clearance < body.clearance else 3.0))
+		if not body.launched:
+			var distance := (body.rect.get_center() / size).distance_to(anchor_center)
+			if elapsed < body.release_delay(distance):
+				continue
+			body.launch(index, launch_speed)
+		body.age += delta
+		body.lift = smoothstep(0.0, FloatingBodyState.RELEASE_SECONDS, body.age)
+		body.impact = move_toward(body.impact, 0.0, delta * 2.6)
+		drift(body, current, delta)
+		if body.lift > 0.15:
+			if body.clearance * body.participation > 0.35:
+				flying.append(body)
+			else:
+				body.confine(arena)
+	PlatePhysics.solve(flying, arena)
+	# A second sweep resolves contacts introduced by the first correction.
+	PlatePhysics.solve(flying, arena)
+	var max_speed := speed_limit()
+	for body: FloatingBodyState in bodies:
+		if body.launched:
+			# Limit the result of contact before a stop can capture that frame.
+			body.limit_motion(max_speed)
+			body.offset = body.center - body.rect.get_center()
 	retire_settled_sidebar_bodies()
 	pass
 
 
+func step_landing(delta: float) -> void:
+	arena = flight_area()
+	landing_time = move_toward(landing_time, 0.0, delta)
+	var t := 1.0 - landing_time / landing_duration
+	lift = landing_lift * (1.0 - smoothstep(0.0, 1.0, t))
+	for body: FloatingBodyState in bodies:
+		if body.launched and body.rect.has_area():
+			body.return_to_slot(t, landing_duration, arena, delta)
+	pass
+
+
+static func farther_first(a: FloatingBodyState, b: FloatingBodyState) -> bool:
+	return a.depth < b.depth
+
+
 func apply_shader_state() -> void:
-	if zero_gravity_material == null or size.x <= 0.0 or size.y <= 0.0:
+	if zero_gravity_material == null:
 		return
-	var rects := PackedVector4Array()
-	var motions := PackedVector4Array()
-	rects.resize(MAX_BODY_COUNT)
-	motions.resize(MAX_BODY_COUNT)
-	var active_count := mini(bodies.size(), MAX_BODY_COUNT)
-	for index in range(active_count):
-		var body := bodies[index]
-		var normalized := normalized_rect(body.rect, size)
-		var activity := clampf(maxf(body.offset.length() / 8.0, maxf(body.velocity.length() / 24.0, field_strength * field_contact_for_body(body))), 0.0, 1.0)
-		rects[index] = normalized
-		motions[index] = Vector4(body.offset.x / size.x, body.offset.y / size.y, body.rotation, activity)
-	zero_gravity_material.set_shader_parameter("body_count", active_count)
-	zero_gravity_material.set_shader_parameter("body_rects", rects)
-	zero_gravity_material.set_shader_parameter("body_motions", motions)
+	active_bodies.clear()
+	if size.x <= 0.0 or size.y <= 0.0:
+		plates.hide()
+		snapshot.hide()
+		sync_backdrop(false)
+		return
+	var has_rows := false
+	for body: FloatingBodyState in bodies:
+		if not body.rect.has_area() or not is_instance_valid(body.control):
+			continue
+		if not body.fully_visible or body.clearance * body.participation <= 0.001:
+			continue
+		var travel := body.offset.length() + absf(body.rotation) * body.rect.size.x * 0.5 + body.lift * 10.0
+		if travel < 0.035:
+			continue
+		has_rows = has_rows or body.is_sidebar
+		active_bodies.append(body)
+		if active_bodies.size() == MAX_BODY_COUNT:
+			break
+	active_bodies.sort_custom(farther_first)
+	for index in active_bodies.size():
+		var body := active_bodies[index]
+		var displacement := (body.offset + body.projection_offset) / size
+		rects[index] = normalized_rect(body.rect, size)
+		motions[index] = Vector4(displacement.x, displacement.y, body.rotation, body.flight_scale)
+		poses[index] = Vector4(body.tilt.x, body.tilt.y, body.depth, body.lift)
+	plates.visible = not active_bodies.is_empty()
+	snapshot.visible = plates.visible
+	sync_backdrop(has_rows)
+	zero_gravity_material.set_shader_parameter("body_count", active_bodies.size())
+	if plates.visible:
+		zero_gravity_material.set_shader_parameter("corner_radius", float(ControlSize.radius_lg))
+		zero_gravity_material.set_shader_parameter("body_rects", rects)
+		zero_gravity_material.set_shader_parameter("body_motions", motions)
+		zero_gravity_material.set_shader_parameter("body_poses", poses)
+		plates.queue_redraw()
+	pass
+
+
+## Session rows are transparent over animated scenery. Redraw just the shared
+## landscape material once for all rows, without their titles or selection rims.
+func sync_backdrop(has_rows: bool) -> void:
+	if not has_rows or not is_instance_valid(sidebar) or not sidebar.landscape.is_visible_in_tree() or sidebar.landscape.material == null:
+		if backdrop != null:
+			backdrop.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			zero_gravity_material.set_shader_parameter("backdrop_rect", Vector4.ZERO)
+		return
+	if backdrop == null:
+		backdrop = SubViewport.new()
+		backdrop.name = "SidebarBackdrop"
+		backdrop.disable_3d = true
+		backdrop.gui_disable_input = true
+		add_child(backdrop)
+		scenery = ColorRect.new()
+		scenery.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		backdrop.add_child(scenery)
+		scenery.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		wind = ColorRect.new()
+		wind.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		backdrop.add_child(wind)
+		zero_gravity_material.set_shader_parameter("backdrop", backdrop.get_texture())
+	var bounds := sidebar.landscape.get_global_rect()
+	backdrop.size = Vector2i(bounds.size.ceil()).max(Vector2i(2, 2))
+	backdrop.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	scenery.material = sidebar.landscape.material
+	wind.visible = sidebar.wind_trail.visible
+	if wind.visible:
+		wind.material = sidebar.wind_trail.material
+		wind.position = sidebar.wind_trail.position
+		wind.size = sidebar.wind_trail.size
+	zero_gravity_material.set_shader_parameter("backdrop_rect", normalized_rect(bounds, size))
+	pass
+
+
+static func body_kind(body: FloatingBodyState) -> float:
+	if body.is_sidebar:
+		return 1.0 if body.control is SessionRow and (body.control as SessionRow).selected else 0.8
+	return 0.5 if body.is_button else 0.0
+
+
+## Two local draws per moving body replace two full-screen loops over every slot.
+func draw_plates() -> void:
+	for index in active_bodies.size():
+		var body := active_bodies[index]
+		if not is_instance_valid(body.control) or not body.control.is_inside_tree():
+			continue
+		var source := body.rect
+		# The light theme's panel shadows and the user border extend into the gutter.
+		if body.control is BubbleContainer:
+			var style := body.control.get_theme_stylebox("panel") as StyleBoxFlat
+			if style != null and style.shadow_size > 0:
+				source = source.merge(Rect2(body.rect.position + style.shadow_offset, body.rect.size).grow(style.shadow_size))
+		if body.control is UserBubble:
+			source = source.merge(body.rect.grow(Margin.ma_1))
+		if body.is_sidebar and backdrop != null and backdrop.render_target_update_mode != SubViewport.UPDATE_DISABLED:
+			# The veil behind each title extends into the space between rows.
+			var gap := ceilf(ControlSize.border_sm * 0.5)
+			var last := body.control.get_index() + 1 == body.control.get_parent().get_child_count()
+			source = source.grow_individual(Margin.ma_3, gap, 0.0, Margin.ma_3 if last else gap)
+		source = source.intersection(body.clip)
+		plates.draw_rect(source, Color(index / 255.0, 1.0, body_kind(body), body.clearance * body.participation))
+	for index in active_bodies.size():
+		var body := active_bodies[index]
+		if not is_instance_valid(body.control) or not body.control.is_inside_tree():
+			continue
+		var extent := body.face_extent
+		var region := Rect2(body.center - extent, extent * 2.0).grow(52.0).intersection(arena)
+		if region.has_area():
+			plates.draw_rect(region, Color(index / 255.0, body.impact * 0.45, body_kind(body), body.clearance * body.participation))
 	pass
 
 
 func refresh_bodies() -> void:
-	body_refresh_clock = 0.0
 	sidebar_reevaluation_clock = 0.0
 	body_refresh_requested = false
 	if not is_inside_tree() or size.x <= 0.0 or size.y <= 0.0:
 		return
-	var root := get_tree().root
-	var transcript_root := find_visible_control_named(root, "ChatListsContainer")
+	var root := get_viewport()
+	if not is_instance_valid(transcript):
+		transcript = root.find_child("ChatListsContainer", true, false) as Control
+	if not is_instance_valid(session_scroll):
+		session_scroll = root.find_child("SessionListScroll", true, false) as Control
+		if session_scroll != null:
+			sidebar = session_scroll.find_parent("Sidebar") as AgentSessionSidebar
+	if not is_instance_valid(composer) and is_instance_valid(transcript):
+		var bar := root.find_child("InputBar", true, false) as Control
+		if bar != null:
+			composer = bar.get_node_or_null("InputWrap") as Control
+			if composer == null:
+				composer = bar
+	if not is_instance_valid(transcript) and not is_instance_valid(session_scroll):
+		chat_anchor_control = null
+		refresh_button_grid(root)
+		update_body_rects()
+		return
+	update_clips()
 	var candidates: Array[Control] = []
 	var visible_bubbles: Array[Control] = []
-	if transcript_root != null:
-		collect_bubbles(transcript_root, candidates)
-		var clip_control := transcript_root.get_parent() as Control
-		var clip_rect := clip_control.get_global_rect() if clip_control != null else Rect2(Vector2.ZERO, size)
-		visible_bubbles = visible_controls(candidates, clip_rect)
+	if chat_clip.has_area():
+		collect_bubbles(transcript, candidates)
+		visible_bubbles = visible_controls(candidates, chat_clip)
 		if visible_bubbles.size() > MAX_CHAT_BODY_COUNT:
 			visible_bubbles = visible_bubbles.slice(visible_bubbles.size() - MAX_CHAT_BODY_COUNT)
-	chat_anchor_control = visible_bubbles[visible_bubbles.size() - 1] if not visible_bubbles.is_empty() else null
+	chat_anchor_control = visible_bubbles.back() if not visible_bubbles.is_empty() else null
 	var sidebar_rows: Array[Control] = []
-	var sidebar := find_visible_control_named(root, "Sidebar")
-	var session_scroll := find_visible_control_named(root, "SessionListScroll")
-	if sidebar != null and session_scroll != null:
-		collect_session_rows(sidebar, sidebar_rows)
-		sidebar_rows = visible_controls(sidebar_rows, session_scroll.get_global_rect())
-		sidebar_rows = nearest_controls_to_y(sidebar_rows, field_center.y * size.y, MAX_SIDEBAR_BODY_COUNT)
+	if sidebar_clip.has_area():
+		collect_session_rows(session_scroll, sidebar_rows)
+		sidebar_rows = visible_controls(sidebar_rows, sidebar_clip)
+		sidebar_rows = nearest_controls_to_y(sidebar_rows, sidebar_clip.get_center().y, MAX_SIDEBAR_BODY_COUNT)
 	var retained: Array[FloatingBodyState] = []
 	var outgoing_sidebar: Array[FloatingBodyState] = []
 	for existing: FloatingBodyState in bodies:
@@ -325,15 +582,83 @@ func refresh_bodies() -> void:
 	pass
 
 
-func update_body_rects() -> void:
+## On a screen of controls (such as the effects gallery), lift actual buttons
+## in the visible flow rows. Leave navigation, text fields and scrollbars alone.
+func refresh_button_grid(root: Viewport) -> void:
+	var retained: Array[FloatingBodyState] = []
 	var viewport_rect := Rect2(Vector2.ZERO, size)
-	for body: FloatingBodyState in bodies:
-		if not is_instance_valid(body.control):
+	for row: Node in root.find_children("*", "FlowContainer", true, false):
+		if row.get_viewport() != root or not (row as Control).is_visible_in_tree():
 			continue
-		body.rect = body.control.get_global_rect().intersection(viewport_rect)
-		body.mass = semantic_mass(body.control, body.rect) * (SIDEBAR_MASS_SCALE if body.is_sidebar else 1.0)
-	if is_instance_valid(chat_anchor_control):
-		anchor_center = clamp_field_center(chat_anchor_control.get_global_rect().get_center() / size)
+		var parent := row.get_parent()
+		while parent != null and parent != root and not parent is ScrollContainer:
+			parent = parent.get_parent()
+		var scroll := parent as ScrollContainer
+		var clip := viewport_rect if scroll == null else viewport_rect.intersection(scroll.get_global_rect())
+		for child: Node in row.get_children():
+			if not child is Button or not child.is_visible_in_tree():
+				continue
+			var button := child as Button
+			if not clip.encloses(button.get_global_rect()):
+				continue
+			var body := find_body_for_control(button)
+			if body == null:
+				var seed := instance_seed(button.get_instance_id())
+				body = FloatingBodyState.new(button, 0.82, seed)
+				body.is_button = true
+				body.scroll = scroll
+			retained.append(body)
+			if retained.size() >= MAX_BODY_COUNT:
+				break
+		if retained.size() >= MAX_BODY_COUNT:
+			break
+	bodies = retained
+	anchor_center = Vector2(0.56, 0.56)
+	pass
+
+
+func update_clips() -> void:
+	var viewport_rect := Rect2(Vector2.ZERO, size)
+	chat_clip = Rect2()
+	sidebar_clip = Rect2()
+	if is_instance_valid(transcript) and transcript.is_visible_in_tree():
+		var scroll := transcript.get_parent_control()
+		chat_clip = viewport_rect.intersection(scroll.get_global_rect()) if scroll != null else viewport_rect
+		if is_instance_valid(composer) and composer.is_visible_in_tree():
+			chat_clip.size.y = clampf(composer.global_position.y - chat_clip.position.y, 0.0, chat_clip.size.y)
+	if is_instance_valid(session_scroll) and session_scroll.is_visible_in_tree():
+		sidebar_clip = viewport_rect.intersection(session_scroll.get_global_rect())
+		if chat_clip.has_area():
+			sidebar_clip = sidebar_clip.intersection(Rect2(0.0, chat_clip.position.y, size.x, chat_clip.size.y))
+	pass
+
+
+func update_body_rects() -> void:
+	update_clips()
+	for body: FloatingBodyState in bodies:
+		if not is_instance_valid(body.control) or not body.control.is_visible_in_tree():
+			body.rect = Rect2()
+			continue
+		body.clip = sidebar_clip if body.is_sidebar else chat_clip
+		if body.is_button:
+			body.clip = Rect2(Vector2.ZERO, size)
+			if is_instance_valid(body.scroll):
+				body.clip = body.clip.intersection(body.scroll.get_global_rect())
+		var full := body.control.get_global_rect()
+		var rect := full.intersection(body.clip)
+		# Only a complete control can be detached without cropping its text.
+		var inset := minf(full.position.y - body.clip.position.y, body.clip.end.y - full.end.y)
+		body.fully_visible = inset >= -0.5 and rect.size.x >= full.size.x - 0.5
+		if rect.size.y < 20.0 or rect.size.x < 48.0:
+			body.rect = Rect2()
+			continue
+		if body.rect.size != rect.size and not body.is_button:
+			body.mass = semantic_mass(body.control, rect) * (SIDEBAR_MASS_SCALE if body.is_sidebar else 1.0)
+		body.rect = rect
+	if is_instance_valid(chat_anchor_control) and chat_clip.has_area():
+		var anchor := chat_anchor_control.get_global_rect().intersection(chat_clip)
+		if anchor.has_area():
+			anchor_center = clamp_field_center(anchor.get_center() / size)
 	pass
 
 
@@ -359,63 +684,41 @@ func field_contact_for_point(point: Vector2) -> float:
 
 func field_contact_for_body(body: FloatingBodyState) -> float:
 	if not body.is_sidebar:
-		return field_contact_for_point(body.rect.get_center())
+		return field_contact_for_point(body.center)
 	if size.y <= 0.0:
 		return 0.0
 	var radius := lerpf(MIN_RADIUS_PX, MAX_RADIUS_PX, field_strength) * 0.76
 	var secondary_y := clamp_field_center(field_center + Vector2(0.0, sin(motion_phase * 0.37 + 0.8) * 0.13)).y * size.y
 	var tertiary_y := clamp_field_center(field_center + Vector2(0.0, sin(motion_phase * 0.33 + 2.1) * 0.17)).y * size.y
-	var point_y := body.rect.get_center().y
+	var point_y := body.center.y
 	var primary := axis_contact(point_y, field_center.y * size.y, radius)
 	var secondary := axis_contact(point_y, secondary_y, radius * 0.80) * 0.88
 	var tertiary := axis_contact(point_y, tertiary_y, radius * 0.66) * 0.74
 	return maxf(primary, maxf(secondary, tertiary))
 
 
-func has_moving_bodies() -> bool:
-	for body: FloatingBodyState in bodies:
-		if body.offset.length() > 0.8 or body.velocity.length() > 1.0 or absf(body.rotation) > 0.006:
-			return true
-	return false
-
-
 func retire_settled_sidebar_bodies() -> void:
 	for index in range(bodies.size() - 1, -1, -1):
 		var body := bodies[index]
-		if body.is_sidebar and body.target_participation <= 0.0 and body.participation <= 0.001 and body.offset.length() < 0.08 and body.velocity.length() < 0.08 and absf(body.rotation) < 0.0005:
+		if not body.is_sidebar or body.target_participation > 0.0:
+			continue
+		if body.participation <= 0.001 or not is_instance_valid(body.control):
 			bodies.remove_at(index)
 	pass
 
 
-func update_effect_area() -> void:
-	if zero_gravity_material != null:
-		zero_gravity_material.set_shader_parameter("effect_area_rect", body_effect_rect(size, 0.0))
-	request_body_refresh()
-	pass
-
-
 func request_body_refresh() -> void:
-	body_refresh_clock = BODY_REFRESH_SECONDS
 	sidebar_reevaluation_clock = 0.0
 	body_refresh_requested = true
 	pass
-
-
-func find_visible_control_named(node: Node, target_name: String) -> Control:
-	if node is Control and node.name == target_name and (node as Control).is_visible_in_tree():
-		return node as Control
-	for child: Node in node.get_children():
-		var result := find_visible_control_named(child, target_name)
-		if result != null:
-			return result
-	return null
 
 
 func collect_bubbles(node: Node, result: Array[Control]) -> void:
 	for child: Node in node.get_children():
 		if child is BubbleContainer:
 			result.append(child as Control)
-		collect_bubbles(child, result)
+		elif child is Control and child.visible:
+			collect_bubbles(child, result)
 	pass
 
 
@@ -423,7 +726,8 @@ func collect_session_rows(node: Node, result: Array[Control]) -> void:
 	for child: Node in node.get_children():
 		if child is SessionRow:
 			result.append(child as Control)
-		collect_session_rows(child, result)
+		elif child is Control and child.visible:
+			collect_session_rows(child, result)
 	pass
 
 
@@ -467,6 +771,12 @@ func sidebar_selection_distance(control: Control, target_y: float) -> float:
 
 
 func reset_zero_gravity() -> void:
+	running = false
+	landing_time = 0.0
+	lift = 0.0
+	elapsed = 0.0
+	arena = Rect2()
+	flying.clear()
 	field_energy = 0.0
 	field_strength = 0.0
 	drift_momentum = 0.0
@@ -477,10 +787,10 @@ func reset_zero_gravity() -> void:
 	anchor_center = Vector2(0.68, 0.58)
 	motion_phase = 0.0
 	gravity_direction = 1.0
+	sidebar_reevaluation_clock = 0.0
 	reaction_impulse = Vector2.ZERO
 	bodies.clear()
 	chat_anchor_control = null
-	body_refresh_clock = BODY_REFRESH_SECONDS
 	body_refresh_requested = true
 	apply_shader_state()
 	pass
@@ -506,7 +816,8 @@ static func semantic_mass_for_path(script_path: String, height: float) -> float:
 
 
 static func instance_seed(instance_id: int) -> float:
-	return fmod(float(instance_id) * 0.61803398875, 1.0)
+	# Sequence IDs of controls in a FlowContainer are often evenly spaced.
+	return float(hash(instance_id) & 0xffffff) / 16777216.0
 
 
 static func ellipse_contact(point: Vector2, center: Vector2, radius: float, vertical_ratio: float) -> float:

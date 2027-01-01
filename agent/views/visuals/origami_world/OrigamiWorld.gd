@@ -2,15 +2,17 @@ class_name OrigamiWorld
 extends VisualEffect
 
 ## One continuous sheet of live pixels, including the toolbar, composer and sidebar.
-enum Pattern { MAP, CROSS, DIAGONAL, PLANE }
+enum Pattern { MAP, CROSS, DIAGONAL, PLANE, CRANE }
 
 const FOLD_SHADER: Shader = preload("res://agent/views/visuals/origami_world/OrigamiWorld.gdshader")
 const FoldStack := preload("res://agent/views/visuals/origami_world/FoldStack.gd")
 const STACK_SHADER: Shader = preload("res://agent/views/visuals/origami_world/FoldStack.gdshader")
 const PaperPlane := preload("res://agent/views/visuals/origami_world/PaperPlane.gd")
 const PLANE_SHADER: Shader = preload("res://agent/views/visuals/origami_world/PaperPlane.gdshader")
-const OPENINGS: Array[Pattern] = [Pattern.PLANE, Pattern.MAP, Pattern.CROSS, Pattern.DIAGONAL]
-const PLANE_REST := 0.75
+const PaperCrane := preload("res://agent/views/visuals/origami_world/PaperCrane.gd")
+const CRANE_SHADER: Shader = preload("res://agent/views/visuals/origami_world/PaperCrane.gdshader")
+const OPENINGS: Array[Pattern] = [Pattern.CRANE, Pattern.PLANE, Pattern.MAP, Pattern.CROSS, Pattern.DIAGONAL]
+const FLIGHT_REST := 0.75
 const MAP_FOLD_END := 0.44
 const MAP_OPEN_START := 1.3
 const MAP_SECONDS := 2.1
@@ -101,6 +103,8 @@ static var next_opening := 0
 var pose := PaperPose.new()
 var stack := FoldStack.new()
 var plane := PaperPlane.new()
+var crane := PaperCrane.new()
+var crane_material: ShaderMaterial
 var plane_material: ShaderMaterial
 var fold_material: ShaderMaterial
 var stack_material: ShaderMaterial
@@ -128,6 +132,9 @@ func _ready() -> void:
 	stack_material.shader = STACK_SHADER
 	plane_material = ShaderMaterial.new()
 	plane_material.shader = PLANE_SHADER
+	crane_material = ShaderMaterial.new()
+	crane_material.shader = CRANE_SHADER
+	crane.bind_sheet(crane_material)
 	on_theme_changed()
 	sheet = ColorRect.new()
 	sheet.name = "Screen"
@@ -140,7 +147,7 @@ func _ready() -> void:
 
 
 func on_theme_changed() -> void:
-	for material: ShaderMaterial in [fold_material, stack_material, plane_material]:
+	for material: ShaderMaterial in [fold_material, stack_material, plane_material, crane_material]:
 		material.set_shader_parameter("paper", Colors.app_background)
 		material.set_shader_parameter("day", ThemeColor.is_light_theme())
 	on_theme_color_changed()
@@ -149,7 +156,7 @@ func on_theme_changed() -> void:
 
 func on_theme_color_changed() -> void:
 	var accent := ThemeColor.accent_theme_color()
-	for material: ShaderMaterial in [fold_material, stack_material, plane_material]:
+	for material: ShaderMaterial in [fold_material, stack_material, plane_material, crane_material]:
 		material.set_shader_parameter("accent", VisualColor.appearance_color(accent, 0.0, 0.74))
 		material.set_shader_parameter("bounce", VisualColor.appearance_color(accent, 0.115, 0.65))
 	pass
@@ -190,11 +197,15 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 
 
 ## Only a deliberate stop can reverse a turn. Pick the same pose on the
-## opening half of the timeline. An airborne plane still lands first.
+## opening half of the timeline. Both flights still land first.
 func unfold_after_stop() -> void:
 	fold_energy = 0.0
 	facet_hold = 0.0
 	match pattern:
+		Pattern.CRANE:
+			if PaperCrane.flight_time(elapsed) == 0.0:
+				elapsed = PaperCrane.DURATION - turn_depth() * PaperCrane.OPEN_RATE
+			exit_rate = 5.4
 		Pattern.PLANE:
 			if PaperPlane.flight_time(elapsed) == 0.0:
 				elapsed = PaperPlane.DURATION - turn_depth() * PaperPlane.OPEN_RATE
@@ -251,6 +262,8 @@ func open_seconds() -> float:
 
 func duration() -> float:
 	match pattern:
+		Pattern.CRANE:
+			return PaperCrane.DURATION
 		Pattern.PLANE:
 			return PaperPlane.DURATION
 		Pattern.MAP:
@@ -262,8 +275,10 @@ func duration() -> float:
 
 
 ## Read the same folding sequence backwards to reopen the outermost layer
-## first. The plane uses seconds, the stack uses completed half turns.
+## first. The flights use seconds, the stack uses completed half turns.
 func turn_depth() -> float:
+	if pattern == Pattern.CRANE:
+		return PaperCrane.folding_time(elapsed)
 	if pattern == Pattern.PLANE:
 		return PaperPlane.folding_time(elapsed)
 	if pattern == Pattern.MAP:
@@ -278,8 +293,8 @@ func advance_pattern(dt: float) -> void:
 	if variation < 0:
 		return
 	var end := duration()
-	if running and pattern == Pattern.PLANE:
-		end += PLANE_REST
+	if running and (pattern == Pattern.PLANE or pattern == Pattern.CRANE):
+		end += FLIGHT_REST
 	elapsed += dt * exit_rate
 	deepest = maxf(deepest, turn_depth())
 	if elapsed < end:
@@ -291,6 +306,8 @@ func advance_pattern(dt: float) -> void:
 	deepest = 0.0
 	match pattern:
 		Pattern.MAP:
+			pattern = Pattern.CRANE
+		Pattern.CRANE:
 			pattern = Pattern.CROSS
 		Pattern.CROSS:
 			reverse_first = not reverse_first
@@ -350,13 +367,19 @@ func apply_shader_state() -> void:
 		return
 	var ratio := maxf(size.x, size.y) / minf(size.x, size.y)
 	var active := fold_material if pattern == Pattern.MAP else stack_material
-	if pattern == Pattern.PLANE:
+	if pattern == Pattern.CRANE:
+		active = crane_material
+	elif pattern == Pattern.PLANE:
 		active = plane_material
 	if sheet.material != active:
 		sheet.material = active
 	active.set_shader_parameter("fold_amount", amount)
 	active.set_shader_parameter("fold_phase", fold_phase)
 	active.set_shader_parameter("charge", fold_energy)
+	if pattern == Pattern.CRANE:
+		crane.configure(size.x / size.y, depth, PaperCrane.flight_time(elapsed))
+		crane.apply(active)
+		return
 	if pattern == Pattern.PLANE:
 		plane.configure(ratio, depth, PaperPlane.flight_time(elapsed))
 		plane.apply(active)

@@ -307,7 +307,7 @@ static func short_replies_rotate_openings_even_in_the_same_chat_test() -> void:
 		directions[effect.variation] = true
 		effect.free()
 	assert(openings.size() == OrigamiWorld.OPENINGS.size() and directions.size() == openings.size())
-	assert(openings.has(OrigamiWorld.Pattern.PLANE))
+	assert(openings.has(OrigamiWorld.Pattern.PLANE) and openings.has(OrigamiWorld.Pattern.CRANE))
 	pass
 
 
@@ -320,7 +320,9 @@ static func three_turns_reopen_in_order_and_change_direction_test() -> void:
 	var diagonal := false
 	var map := false
 	var plane := false
-	for frame in 720 + ceili(60.0 * (OrigamiWorld.PaperPlane.DURATION + OrigamiWorld.PLANE_REST)):
+	var crane := false
+	var flights := OrigamiWorld.PaperPlane.DURATION + OrigamiWorld.PaperCrane.DURATION + 2.0 * OrigamiWorld.FLIGHT_REST
+	for frame in 720 + ceili(60.0 * flights):
 		if frame in [42, 95, 166, 223, 311]:
 			effect.on_tool_execution_start(1, "call", "test", {})
 		effect.step_fold(1.0 / 60.0)
@@ -328,6 +330,9 @@ static func three_turns_reopen_in_order_and_change_direction_test() -> void:
 			diagonal = true
 		elif effect.pattern == OrigamiWorld.Pattern.PLANE:
 			plane = true
+			continue
+		elif effect.pattern == OrigamiWorld.Pattern.CRANE:
+			crane = true
 			continue
 		elif effect.pattern == OrigamiWorld.Pattern.MAP:
 			map = true
@@ -338,7 +343,7 @@ static func three_turns_reopen_in_order_and_change_direction_test() -> void:
 			turns.append(completed)
 	# Three turns out and back, then the separate diagonal out and back.
 	assert(turns == [0, 1, 2, 3, 2, 1, 0, 1, 0])
-	assert(diagonal and plane and map and effect.pattern == OrigamiWorld.Pattern.CROSS)
+	assert(diagonal and plane and map and crane and effect.pattern == OrigamiWorld.Pattern.CROSS)
 	assert(effect.reverse_first and effect.variation != start)
 	effect.free()
 	pass
