@@ -4,8 +4,14 @@ import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import type { BrowserResult } from "../src/browser/types";
-import { client } from "./server-client";
+import type { BrowserResult } from "../../src/browser/types";
+import { client, expectBadRequest, listen } from "../client";
+
+async function createDirectory(t: TestContext) {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "gai-browser-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  return directory;
+}
 
 async function openExample(t: TestContext, sessionId: number): Promise<BrowserResult> {
   t.after(async () => { await client.post("/browser/close", { sessionId }); });
@@ -18,21 +24,26 @@ async function execute(actions: unknown[], sessionId: number, screenshotPath?: s
   return response.data;
 }
 
+function findRef(snapshot: string, label: string): string {
+  for (const line of snapshot.split("\n")) {
+    if (!line.includes(label)) continue;
+    const match = /\[ref=((?:f\d+)?e\d+)\]/.exec(line);
+    if (match) return match[1];
+  }
+  assert.fail("Missing ref for " + label + "\n" + snapshot);
+}
+
 /** A local page, its browser session and a private directory for the duration of one test. */
 async function openFixture(t: TestContext, sessionId: number, html: string, onRequest?: (url: string) => void) {
-  const directory = await mkdtemp(path.join(os.tmpdir(), "gai-browser-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = await createDirectory(t);
   const server = createServer((req, res) => {
     onRequest?.(req.url ?? "");
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.end(html);
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => { server.close(); });
+  const baseURL = await listen(t, server);
+  const url = baseURL + "/";
   t.after(async () => { await client.post("/browser/close", { sessionId }); });
-  const address = server.address();
-  assert.ok(address && typeof address === "object");
-  const url = `http://127.0.0.1:${address.port}/`;
   const opened = await execute([{ action: "open", url }, { action: "elements" }], sessionId);
   assert.ok(opened.ok, opened.error);
   assert.equal(opened.completedActions, 2);
@@ -63,44 +74,37 @@ test("integer sessionId isolates browser pages and rejects strings", async (t) =
   assert.equal(firstObserved.ok, true);
   assert.equal(secondObserved.ok, true);
 
-  const integerRejected = await client.post("/browser/execute", { actions: [{ action: "open", url: "https://example.com/" }], sessionId: "browser-test-string" }, { validateStatus: () => true });
-  assert.equal(integerRejected.status, 400);
+  await expectBadRequest("/browser/execute", {
+    sessionId: "browser-test-string",
+    actions: [{ action: "open", url: "https://example.com/" }],
+  });
 });
 
 test("action clicks an observed ref and always captures a screenshot", async (t) => {
   await openExample(t, 4);
   const observed = await execute([{ action: "elements" }], 4);
-  const ref = /link "Learn more" \[ref=((?:f\d+)?e\d+)\]/.exec(observed.snapshot)?.[1] ?? "";
-  assert.notEqual(ref, "", observed.snapshot);
+  const ref = findRef(observed.snapshot, 'link "Learn more"');
 
-  const directory = await mkdtemp(path.join(os.tmpdir(), "gai-browser-"));
+  const directory = await createDirectory(t);
   const screenshotPath = path.join(directory, "action.png");
-  try {
-    const result = await execute([{ action: "click", ref }], 4, screenshotPath);
-    assert.equal(result.ok, true);
-    assert.ok(result.url.startsWith("https://www.iana.org/"));
-    assert.equal(result.snapshot, "");
-    assert.equal(result.screenshotPath, screenshotPath);
-    assert.ok((await stat(screenshotPath)).size > 0);
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
+  const result = await execute([{ action: "click", ref }], 4, screenshotPath);
+  assert.equal(result.ok, true);
+  assert.ok(result.url.startsWith("https://www.iana.org/"));
+  assert.equal(result.snapshot, "");
+  assert.equal(result.screenshotPath, screenshotPath);
+  assert.ok((await stat(screenshotPath)).size > 0);
 });
 
 test("action reports a stale ref without returning a snapshot", async (t) => {
   await openExample(t, 5);
-  const directory = await mkdtemp(path.join(os.tmpdir(), "gai-browser-"));
-  try {
-    const result = await execute([{ action: "click", ref: "e999" }], 5, path.join(directory, "failed.png"));
-    assert.equal(result.ok, false);
-    assert.equal(result.failedAction, 1);
-    assert.equal(result.completedActions, 0);
-    assert.ok(result.error.includes("e999"));
-    assert.equal(result.snapshot, "");
-    assert.notEqual(result.screenshotPath, "");
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
+  const directory = await createDirectory(t);
+  const result = await execute([{ action: "click", ref: "e999" }], 5, path.join(directory, "failed.png"));
+  assert.equal(result.ok, false);
+  assert.equal(result.failedAction, 1);
+  assert.equal(result.completedActions, 0);
+  assert.ok(result.error.includes("e999"));
+  assert.equal(result.snapshot, "");
+  assert.notEqual(result.screenshotPath, "");
 });
 
 test("observe supports markdown and screenshot modes", async (t) => {
@@ -109,23 +113,19 @@ test("observe supports markdown and screenshot modes", async (t) => {
   assert.ok(markdown.markdown.includes("documentation examples"));
   assert.equal(markdown.snapshot, "");
 
-  const directory = await mkdtemp(path.join(os.tmpdir(), "gai-browser-"));
+  const directory = await createDirectory(t);
   const screenshotPath = path.join(directory, "observe.png");
-  try {
-    const screenshot = await execute([{ action: "screenshot" }], 6, screenshotPath);
-    assert.equal(screenshot.observation, "screenshot");
-    assert.equal(screenshot.screenshotPath, screenshotPath);
-    assert.ok((await stat(screenshotPath)).size > 0);
+  const screenshot = await execute([{ action: "screenshot" }], 6, screenshotPath);
+  assert.equal(screenshot.observation, "screenshot");
+  assert.equal(screenshot.screenshotPath, screenshotPath);
+  assert.ok((await stat(screenshotPath)).size > 0);
 
-    // The other views accept a screenshot path too, so their bubbles can carry a preview.
-    const previewPath = path.join(directory, "preview.png");
-    const elements = await execute([{ action: "elements" }], 6, previewPath);
-    assert.equal(elements.screenshotPath, previewPath);
-    assert.ok(elements.snapshot.includes("[ref="));
-    assert.ok((await stat(previewPath)).size > 0);
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
+  // The other views accept a screenshot path too, so their bubbles can carry a preview.
+  const previewPath = path.join(directory, "preview.png");
+  const elements = await execute([{ action: "elements" }], 6, previewPath);
+  assert.equal(elements.screenshotPath, previewPath);
+  assert.ok(elements.snapshot.includes("[ref="));
+  assert.ok((await stat(previewPath)).size > 0);
 });
 
 test("malformed batches are rejected before even creating a session", async () => {
@@ -134,17 +134,14 @@ test("malformed batches are rejected before even creating a session", async () =
     [], [open, { action: "press" }], [open, { action: "elements" }, { action: "back" }],
     [open, { action: "screenshot" }], [open, { action: "open", url: "file:///test.html" }],
   ]) {
-    const response = await client.post("/browser/execute", { sessionId: 7, actions }, { validateStatus: () => true });
-    assert.equal(response.status, 400);
-    assert.equal(response.data.error.code, "INVALID_REQUEST");
+    const error = await expectBadRequest("/browser/execute", { sessionId: 7, actions });
+    assert.equal(error.code, "INVALID_REQUEST");
   }
-  const unknownAction = await client.post("/browser/execute", { sessionId: 7, actions: [open, { action: "eval" }] }, { validateStatus: () => true });
-  assert.equal(unknownAction.status, 400);
-  assert.equal(unknownAction.data.error.code, "INVALID_ACTION");
-  const noPage = await client.post("/browser/execute", { sessionId: 7, actions: [{ action: "elements" }] }, { validateStatus: () => true });
-  assert.equal(noPage.status, 400);
-  assert.equal(noPage.data.error.code, "BROWSER_SESSION_NOT_FOUND");
-  assert.match(noPage.data.error.message, /start.*open/i);
+  const unknown = await expectBadRequest("/browser/execute", { sessionId: 7, actions: [open, { action: "eval" }] });
+  assert.equal(unknown.code, "INVALID_ACTION");
+  const noPage = await expectBadRequest("/browser/execute", { sessionId: 7, actions: [{ action: "elements" }] });
+  assert.equal(noPage.code, "BROWSER_SESSION_NOT_FOUND");
+  assert.match(noPage.message, /start.*open/i);
 });
 
 test("an invalid later action or preview path cannot trigger an earlier click", async (t) => {
@@ -155,8 +152,7 @@ test("an invalid later action or preview path cannot trigger an earlier click", 
     { actions: [click, { action: "type", selector: "input", text: 42 }] },
     { actions: [click], screenshotPath: "relative.png" },
   ]) {
-    const response = await client.post("/browser/execute", { sessionId: 81, ...body }, { validateStatus: () => true });
-    assert.equal(response.status, 400);
+    await expectBadRequest("/browser/execute", { sessionId: 81, ...body });
     const check = await execute([{ action: "elements" }], 81);
     assert.equal(check.title, "Idle");
   }
@@ -164,8 +160,7 @@ test("an invalid later action or preview path cannot trigger an earlier click", 
 
 test("fill, press and observe the resulting page in a single request", async (t) => {
   const { opened, screenshot } = await openFixture(t, 82, `<input aria-label="Name" onkeydown="if(event.key==='Enter')document.title=this.value">`);
-  const ref = /textbox "Name" \[ref=(\w+)\]/.exec(opened.snapshot)?.[1];
-  assert.ok(ref, opened.snapshot);
+  const ref = findRef(opened.snapshot, 'textbox "Name"');
   const result = await execute([{ action: "type", ref, text: "Ada" }, { action: "press", key: "Enter" }, { action: "elements" }], 82, screenshot);
   assert.ok(result.ok, result.error);
   assert.equal(result.title, "Ada");
@@ -307,16 +302,16 @@ test("disconnecting during a click prevents the remaining actions from running",
 });
 
 test("action validates fields belonging to each action", async (t) => {
-  const screenshotPath = path.join(os.tmpdir(), `gai-browser-${Date.now()}.png`);
+  const directory = await createDirectory(t);
+  const screenshotPath = path.join(directory, "action.png");
   await openExample(t, 8);
-  const ignored = await client.post("/browser/execute", { sessionId: 8, actions: [{ action: "click", ref: "e999", direction: "left" }], screenshotPath }, { validateStatus: () => true });
-  assert.equal(ignored.status, 200);
-  assert.equal(ignored.data.error.includes("direction"), false);
+  const click = { action: "click", ref: "e999", direction: "left" };
+  const ignored = await execute([click], 8, screenshotPath);
+  assert.equal(ignored.error.includes("direction"), false);
 
-  const rejected = await client.post("/browser/execute", { sessionId: 8, actions: [{ action: "scroll", direction: "left" }], screenshotPath }, { validateStatus: () => true });
-  assert.equal(rejected.status, 400);
-  assert.ok(rejected.data.error.message.includes("direction"));
-  await rm(screenshotPath, { force: true });
+  const scroll = { action: "scroll", direction: "left" };
+  const rejected = await expectBadRequest("/browser/execute", { sessionId: 8, actions: [scroll], screenshotPath });
+  assert.ok(rejected.message.includes("direction"));
 });
 
 test("a click can navigate in place and the next click can open a delayed popup", async (t) => {
@@ -394,24 +389,21 @@ test("drag requires both a source and a drop target before touching the page", a
   const screenshotPath = path.join(os.tmpdir(), "drag.png");
   for (const step of [{ toRef: "e2" }, { ref: "e1" }, { selector: "#card", toSelector: " " }]) {
     const body = { sessionId: 93, actions: [{ action: "drag", ...step }], screenshotPath };
-    const response = await client.post("/browser/execute", body, { validateStatus: () => true });
-    assert.equal(response.status, 400);
-    assert.equal(response.data.error.code, "INVALID_REQUEST");
+    const error = await expectBadRequest("/browser/execute", body);
+    assert.equal(error.code, "INVALID_REQUEST");
   }
 });
 
 test("drag supports HTML drops by ref and pointer drags by selector", async (t) => {
-  const { screenshot } = await openFixture(t, 94, `<title>Waiting</title>
+  const { screenshot, opened } = await openFixture(t, 94, `<title>Waiting</title>
     <div role="button" id="card" draggable="true" ondragstart="event.dataTransfer.setData('text/plain',this.id)">Card</div>
     <div role="button" id="box" ondragover="event.preventDefault()"
       ondrop="event.preventDefault();document.title='Dropped '+event.dataTransfer.getData('text/plain')">Box</div>
     <div id="handle" style="user-select:none" onpointerdown="this.moves=0;this.setPointerCapture(event.pointerId)"
       onpointermove="if(event.buttons) this.moves++"
       onpointerup="if(this.moves>1) document.title=document.elementFromPoint(event.clientX,event.clientY).id">Handle</div>`);
-  const observed = await execute([{ action: "elements" }], 94);
-  const ref = /button "Card" \[ref=(\w+)\]/.exec(observed.snapshot)?.[1];
-  const toRef = /button "Box" \[ref=(\w+)\]/.exec(observed.snapshot)?.[1];
-  assert.ok(ref && toRef, observed.snapshot);
+  const ref = findRef(opened.snapshot, 'button "Card"');
+  const toRef = findRef(opened.snapshot, 'button "Box"');
   const first = await execute([{ action: "drag", ref, toRef }], 94, screenshot);
   assert.equal(first.ok, true, first.error);
   assert.equal(first.title, "Dropped card");
@@ -427,9 +419,8 @@ test("upload rejects invalid files before opening the page", async () => {
   for (const files of [[], "file", [123], ["relative.txt"]]) {
     const actions = [{ action: "upload", ref: "e1", files }];
     const screenshotPath = path.join(os.tmpdir(), "upload.png");
-    const response = await client.post("/browser/execute", { sessionId: 91, actions, screenshotPath }, { validateStatus: () => true });
-    assert.equal(response.status, 400);
-    assert.match(JSON.stringify(response.data), /files/);
+    const error = await expectBadRequest("/browser/execute", { sessionId: 91, actions, screenshotPath });
+    assert.match(error.message, /files/);
   }
 });
 
@@ -437,8 +428,8 @@ test("upload selects hidden input files and handles a chooser button by ref", as
   const { directory, screenshot } = await openFixture(t, 92, `<title>Waiting</title><input type="file" multiple hidden id="media"
     onchange="document.title=Array.from(this.files,f=>f.name).join(',')">
     <button onclick="document.querySelector('#media').click()">Choose</button>`);
-  const files = ["one file.txt", "two.txt"].map((name) => path.join(directory, name));
-  await Promise.all(files.map((file) => writeFile(file, "test")));
+  const files = [path.join(directory, "one file.txt"), path.join(directory, "two.txt")];
+  for (const file of files) await writeFile(file, "test");
   const direct = await execute([{ action: "upload", selector: "#media", files }], 92, screenshot);
   assert.equal(direct.ok, true, direct.error);
   assert.equal(direct.title, "one file.txt,two.txt");
@@ -446,9 +437,7 @@ test("upload selects hidden input files and handles a chooser button by ref", as
   const accidental = await execute([{ action: "click", selector: "button" }, { action: "elements" }], 92);
   assert.equal(accidental.ok, true, accidental.error);
   assert.equal(accidental.title, "one file.txt,two.txt");
-  const observed = await execute([{ action: "elements" }], 92);
-  const ref = /Choose"[^\n]*\[ref=((?:f\d+)?e\d+)\]/.exec(observed.snapshot)?.[1];
-  assert.ok(ref, observed.snapshot);
+  const ref = findRef(accidental.snapshot, 'button "Choose"');
   const missing = await execute([{ action: "upload", ref, files: [path.join(directory, "missing.txt")] }], 92, screenshot);
   assert.equal(missing.ok, false);
   assert.match(missing.error, /missing.txt/);

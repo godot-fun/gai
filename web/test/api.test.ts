@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { test } from "node:test";
 import { mcpService } from "../src/mcp";
-import { startApi } from "./server-client";
+import { startApi } from "./client";
 
 test("routing matches method and path before reading the request body", async (t) => {
   const { client } = await startApi(t);

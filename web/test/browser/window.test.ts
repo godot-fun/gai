@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { prepareBrowser } from "../src/browser/window";
+import { prepareBrowser } from "../../src/browser/window";
 
 test("Camoufox uses a private configuration and reuses only matching builds", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "gai-window-"));

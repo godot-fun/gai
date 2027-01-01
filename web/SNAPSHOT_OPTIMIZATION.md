@@ -47,7 +47,7 @@
 .\.dependency\node\npm.cmd install playwright-core@1.66.1 --save-exact --prefix web
 # 启动服务器后跑真实浏览器集成测试；失败即协议不兼容
 .\.dependency\node\npm.cmd start --prefix web
-.\.dependency\node\npx.cmd tsx --test web/test/browser.test.ts
+.\.dependency\node\npx.cmd tsx --test web/test/browser/browser.test.ts
 .\.dependency\node\npm.cmd install playwright-core@1.62.0 --save-exact --prefix web
 ```
 
@@ -55,10 +55,10 @@
 ### 解除阻塞后的升级清单
 
 1. 先升 Camoufox：`npm view camoufox peerDependencies`、`npm view camoucat peerDependencies`，确认上限已经放开到 `>=1.66`（或不再声明 peer 上限）。
-2. 升 `playwright-core` 到 `1.66+`（`--save-exact`），跑 `web/test/browser.test.ts` 全套真实浏览器用例 —— 它们是判断 Juggler 兼容的唯一有效手段，单测和 typecheck 看不出来。
+2. 升 `playwright-core` 到 `1.66+`（`--save-exact`），跑 `web/test/browser/browser.test.ts` 全套真实浏览器用例 —— 它们是判断 Juggler 兼容的唯一有效手段，单测和 typecheck 看不出来。
 3. 删掉 `snapshot.ts` 的 `shortenUrl` 及其用例，改用上游输出的相对 `/url`（断言改成 `/url: /next` 形式；注意 Playwright 1.66 起 iframe 节点会多出 `/baseURI`）。
 4. `target.ts` 和 `snapshot.ts` 中的 `page.locator(\`aria-ref=${ref}\`)` 可以换成 `page.getByRef(ref)`（动作解析与回查密码两处都需要 ref 是否带 `f1e12` 帧前缀的差异验证）。
-5. 1.66 还会给必填控件输出 `[required]`、`<option>` 名称改用 `label` 属性 —— 检查 `test/snapshot.test.ts`、`test/browser-session.test.ts` 里对输出逐字的断言。
+5. 1.66 还会给必填控件输出 `[required]`、`<option>` 名称改用 `label` 属性 —— 检查 `test/browser/snapshot.test.ts`、`test/browser/session.test.ts` 里对输出逐字的断言。
 6. 1.66 之前的 1.63 提供 `ariaSnapshotJSON()`（JSON 形式快照），如果用得上，`parseSnapshot` 可以从 YAML 文本解析改成处理 JSON。
 
 <a id="measurements"></a>

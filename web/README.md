@@ -18,6 +18,11 @@ Test (start the server first; integration tests call its HTTP endpoints):
 .dependency/node/npm.cmd run test --prefix web
 ```
 
+Unit tests mirror the source paths, so `src/browser/actions.ts` has its tests in
+`test/browser/actions.test.ts`. Each module also has its own HTTP tests in
+[`test/browser/browser.test.ts`](test/browser/browser.test.ts) and
+[`test/video/video.test.ts`](test/video/video.test.ts).
+
 Typecheck:
 
 ```bash

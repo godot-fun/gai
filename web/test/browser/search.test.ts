@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { browserService } from "../src/browser/service";
-import { normalizeSearchResults, searchWeb } from "../src/browser/search";
+import { browserService } from "../../src/browser/service";
+import { normalizeSearchResults, searchWeb } from "../../src/browser/search";
 
 test("each search engine uses its own query options and releases the page on timeout", async (t) => {
   const page = {
@@ -55,7 +55,10 @@ test("normalizeSearchResults dedupes on the normalized url, not the printed href
 });
 
 test("normalizeSearchResults stops at the requested count", () => {
-  const raw = Array.from({ length: 20 }, (_, index) => ({ title: `result ${index}`, url: `https://example.com/${index}`, snippet: "" }));
+  const raw = [];
+  for (let i = 0; i < 20; i++) {
+    raw.push({ title: "result " + i, url: "https://example.com/" + i, snippet: "" });
+  }
   const results = normalizeSearchResults(raw, 3);
   assert.equal(results.length, 3);
   assert.deepEqual(results.map((result) => result.url), ["https://example.com/0", "https://example.com/1", "https://example.com/2"]);

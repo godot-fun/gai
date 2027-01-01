@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { browserService } from "../src/browser/service";
-import type { VideoTask } from "../src/video/types";
-import { startApi } from "./server-client";
+import { browserService } from "../../src/browser/service";
+import type { VideoTask } from "../../src/video/types";
+import { startApi } from "../client";
 
 const url = "https://www.bilibili.com/video/BV1234567890";
 const cdn = "https://media.bilivideo.com/";
@@ -31,33 +31,33 @@ test("invalid requests and unknown tasks fail before opening a page", async (t) 
 
 async function fixture(t: TestContext) {
   const dir = await mkdtemp(path.join(tmpdir(), "gai-video-"));
-  const outputDir = dir;
   t.after(() => rm(dir, { force: true, recursive: true }));
   const { client } = await startApi(t);
-  let media: object;
-  t.mock.method(browserService, "openPage", async () => Object.assign(new EventEmitter(), {
-    locator: () => ({ first: () => ({ evaluate: async () => {} }) }),
+  const release = t.mock.method(browserService, "releasePage", async () => {});
+  let script = "";
+  const page = Object.assign(new EventEmitter(), {
     waitForFunction: async () => ({ dispose: async () => {} }),
     goto: async () => {},
     waitForTimeout: async () => {},
-    waitForLoadState: async () => {},
     url: () => url,
-    evaluate: async () => ({ title: "Test", scripts: ["window.__playinfo__=" + JSON.stringify({ data: media })], userAgent: "browser" }),
-  }));
-  const release = t.mock.method(browserService, "releasePage", async () => {});
+    evaluate: async () => ({ title: "Test", scripts: [script], userAgent: "browser" }),
+  });
+  t.mock.method(browserService, "openPage", async () => page);
+
   async function download(source: object): Promise<VideoTask> {
-    media = source;
-    const start = await client.post("/video/download", { url, outputDir });
+    script = "window.__playinfo__=" + JSON.stringify({ data: source });
+    const start = await client.post("/video/download", { url, outputDir: dir });
     assert.equal(start.status, 202);
     assert.equal(start.data.status, "pending");
+    const taskId = start.data.taskId;
     for (let n = 0; n < 450; n++) {
-      const { data } = await client.post<VideoTask>("/video/download/status", { taskId: start.data.taskId });
+      const { data } = await client.post<VideoTask>("/video/download/status", { taskId });
       if (data.status === "completed" || data.status === "failed") return data;
       await delay(30);
     }
     throw new Error("Timed out waiting for video task");
   }
-  return { dir, outputDir, download, release };
+  return { dir, download, release };
 }
 
 test("preview, unsafe CDN redirect and truncated body leave no output or temporary files", async (t) => {
@@ -109,14 +109,15 @@ test("HTTP tasks return the original file paths and never combine tracks", async
   assert.equal(direct.duration, 3);
   assert.equal(direct.videoPath, path.join(dir, "video.mp4"));
   assert.ok(!("audioPath" in direct));
-  assert.equal(await readFile(direct.videoPath!, "utf8"), "/full.mp4");
+  assert.equal(await readFile(direct.videoPath, "utf8"), "/full.mp4");
   const video = [{ baseUrl: cdn + "image.m4s" }];
   const audio = [{ baseUrl: cdn + "sound.m4s" }];
   const split = await download({ dash: { duration: 3, video, audio } });
   assert.equal(split.status, "completed");
   assert.equal(split.progress, 100);
-  assert.equal(await readFile(split.videoPath!, "utf8"), "/image.m4s");
-  assert.equal(await readFile(split.audioPath!, "utf8"), "/sound.m4s");
+  assert.ok(split.videoPath && split.audioPath);
+  assert.equal(await readFile(split.videoPath, "utf8"), "/image.m4s");
+  assert.equal(await readFile(split.audioPath, "utf8"), "/sound.m4s");
   const single = await download({ dash: { duration: 3, video } });
   assert.equal(single.videoPath, path.join(dir, "video (1).m4s"));
   assert.ok(!("audioPath" in single));

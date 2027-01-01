@@ -3,21 +3,32 @@ import { EventEmitter } from "node:events";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import type { Dialog, Page } from "playwright-core";
-import { normalizeKey, readActions } from "../src/browser/actions";
-import { BrowserSession, BrowserSessionManager } from "../src/browser/session";
-import { readScreenshotOptions } from "../src/browser/screenshot";
-import { EMPTY_PAGE_SNAPSHOT } from "../src/browser/snapshot";
+import { setTimeout as delay } from "node:timers/promises";
+import type { Page } from "playwright-core";
+import { readActions } from "../../src/browser/actions";
+import { BrowserSession, BrowserSessionManager } from "../../src/browser/session";
+import { readScreenshotOptions } from "../../src/browser/screenshot";
+import { EMPTY_PAGE_SNAPSHOT } from "../../src/browser/snapshot";
 
 const previewPath = path.join(os.tmpdir(), "preview.webp");
 const screenshot = readScreenshotOptions(previewPath);
 
+interface DialogAnswer {
+  accepted: boolean;
+  text: string;
+}
+
+interface FakeDialog {
+  type: string;
+  message?: string;
+  answers?: DialogAnswer[];
+}
+
 interface FakePageOptions {
   gotoError?: Error;
-  /** Full override, used by the queue test to observe how many navigations overlap. */
   goto?: () => Promise<void>;
   title?: () => Promise<string>;
-  /** Receives the same arguments as `page.evaluate`, so a test can tell the collector from the shim. */
+  /** The name helper uses a string, layout and dialog checks use functions. */
   evaluate?: (pageFunction?: unknown) => Promise<unknown>;
   /** Printed `locator.ariaSnapshot({ mode: "ai" })` of the page; empty for a blank document. */
   aria?: string;
@@ -33,85 +44,89 @@ interface FakePageOptions {
   popupDelayMs?: number;
   popupExpected?: boolean;
   /** Dialog the click opens; `answers` collects what the session answered it. */
-  dialog?: { type: string; message?: string; answers?: DialogAnswer[] };
+  dialog?: FakeDialog;
   onClick?: (signal?: AbortSignal) => void;
   onScreenshot?: (signal?: AbortSignal) => void;
   onClose?: () => void | Promise<void>;
 }
 
 /** Minimal stand-in for the agent page; only the calls the session actually makes are implemented. */
-function createFakePage(options: FakePageOptions = {}): Page {
+function createFakePage(options: FakePageOptions = {}) {
   let closed = false;
-  let selector = "";
-  const matches = (): boolean => options.matched === undefined || options.matched.includes(selector);
-  const locator = {
-    first: () => locator,
-    ariaSnapshot: async () => options.aria ?? "",
-    count: async () => (matches() ? 1 : 0),
-    evaluate: async (_fn: unknown, click?: boolean) => {
-      if (!matches()) throw new Error("element detached");
-      const sensitive = options.passwordRefs?.includes(selector) ?? false;
-      if (click === undefined) return sensitive;
-      return { name: options.label?.(selector) ?? "", sensitive, popupExpected: click && !!options.popupExpected };
-    },
-    fill: async () => undefined,
-    click: async ({ signal }: { signal?: AbortSignal }) => {
-      options.onClick?.(signal);
-      if (options.dialog) page.emit("dialog", createFakeDialog(options.dialog));
-      signal?.throwIfAborted();
-      const opened = options.popup;
-      if (opened === undefined) return;
-      const open = () => page.emit("popup", opened);
-      if (options.popupDelayMs === undefined) open();
-      else setTimeout(open, options.popupDelayMs);
-    },
-  };
-  const page = Object.assign(new EventEmitter(), {
+  const events = new EventEmitter();
+
+  async function click({ signal }: { signal?: AbortSignal }) {
+    options.onClick?.(signal);
+    if (options.dialog) events.emit("dialog", createFakeDialog(options.dialog));
+    signal?.throwIfAborted();
+    if (!options.popup) return;
+    const open = () => events.emit("popup", options.popup);
+    if (options.popupDelayMs === undefined) open();
+    else setTimeout(open, options.popupDelayMs);
+  }
+
+  function locator(selector: string) {
+    const matched = !options.matched || options.matched.includes(selector);
+    const sensitive = options.passwordRefs?.includes(selector) ?? false;
+    return {
+      first() { return this; },
+      ariaSnapshot: async () => options.aria ?? "",
+      count: async () => matched ? 1 : 0,
+      async evaluate(_fn: unknown, isClick?: boolean) {
+        if (!matched) throw new Error("element detached");
+        if (isClick === undefined) return sensitive;
+        const name = options.label?.(selector) ?? "";
+        const popupExpected = isClick && options.popupExpected === true;
+        return { name, sensitive, popupExpected };
+      },
+      fill: async () => {},
+      click,
+    };
+  }
+
+  const page = Object.assign(events, {
+    locator,
     isClosed: () => closed,
     url: () => options.url ?? "https://example.com/",
     title: options.title ?? (async () => "Example"),
-    addInitScript: async () => undefined,
-    goto: async () => {
-      if (options.goto !== undefined) {
-        await options.goto();
-        return null;
-      }
-      if (options.gotoError !== undefined) throw options.gotoError;
+    addInitScript: async () => {},
+    async goto() {
+      if (options.gotoError) throw options.gotoError;
+      await options.goto?.();
       return null;
     },
-    waitForLoadState: async () => undefined,
-    waitForTimeout: async () => undefined,
+    waitForLoadState: async () => {},
     content: async () => options.html ?? "<html><body><p>empty</p></body></html>",
     evaluate: options.evaluate ?? (async () => []),
-    locator: (value: string) => {
-      selector = value;
-      return locator;
-    },
     screenshot: async ({ signal }: { signal?: AbortSignal }) => options.onScreenshot?.(signal),
-    close: async () => {
+    async close() {
       closed = true;
       await options.onClose?.();
     },
   });
-  return page as unknown as Page;
+  return page as unknown as Page & EventEmitter;
 }
 
-type DialogAnswer = { accepted: boolean; text: string };
-
-/** A native dialog stand-in that records the answer the session gave it. */
-function createFakeDialog(spec: NonNullable<FakePageOptions["dialog"]>): Dialog {
-  const dialog = {
+function createFakeDialog(spec: FakeDialog) {
+  return {
     type: () => spec.type,
     message: () => spec.message ?? "",
-    accept: async (text?: string) => { spec.answers?.push({ accepted: true, text: text ?? "" }); },
-    dismiss: async () => { spec.answers?.push({ accepted: false, text: "" }); },
+    async accept(text = "") {
+      spec.answers?.push({ accepted: true, text });
+    },
+    async dismiss() {
+      spec.answers?.push({ accepted: false, text: "" });
+    },
   };
-  return dialog as unknown as Dialog;
+}
+
+function createSession(options: FakePageOptions = {}) {
+  return new BrowserSession(async () => createFakePage(options));
 }
 
 test("observe elements reports page metadata and a snapshot", async () => {
-  const session = new BrowserSession(async () => createFakePage());
-  const result = await session.execute(readActions([{ action: "elements" }]));
+  const session = createSession();
+  const result = await session.execute([{ action: "elements" }]);
   assert.equal(result.ok, true);
   assert.equal(result.url, "https://example.com/");
   assert.equal(result.title, "Example");
@@ -120,20 +135,19 @@ test("observe elements reports page metadata and a snapshot", async () => {
   assert.equal(result.screenshotPath, "");
 });
 
-test("open does not collect a snapshot", async () => {
-  let collected = 0;
-  // The `__name` shim is installed with a string evaluate; only a function call is a collection.
-  const page = createFakePage({ evaluate: async (pageFunction) => { if (typeof pageFunction === "function") collected += 1; return []; } });
+test("open does not collect a snapshot", async (t) => {
+  const page = createFakePage();
+  const locator = t.mock.method(page, "locator");
   const session = new BrowserSession(async () => page);
   const result = await session.execute(readActions([{ action: "open", url: "https://example.com" }]));
   assert.equal(result.ok, true);
   assert.equal(result.snapshot, "");
-  assert.equal(collected, 0);
+  assert.equal(locator.mock.callCount(), 0);
 });
 
 test("open reports navigation failure without observing the page", async () => {
   const failure = new Error("net::ERR_NAME_NOT_RESOLVED");
-  const session = new BrowserSession(async () => createFakePage({ gotoError: failure }));
+  const session = createSession({ gotoError: failure });
   const result = await session.execute(readActions([{ action: "open", url: "https://nope.invalid" }]));
   assert.equal(result.ok, false);
   assert.ok(result.error.includes("open failed"));
@@ -143,7 +157,7 @@ test("open reports navigation failure without observing the page", async () => {
 
 test("a runtime failure reports progress and skips all later actions", async () => {
   let navigations = 0;
-  const session = new BrowserSession(async () => createFakePage({ matched: [], goto: async () => { navigations++; } }));
+  const session = createSession({ matched: [], goto: async () => { navigations++; } });
   const open = { action: "open", url: "https://example.com/" };
   const result = await session.execute(readActions([open, { action: "click", ref: "e7" }, open, { action: "elements" }]));
   assert.equal(result.ok, false);
@@ -159,7 +173,7 @@ test("execute continues a batch on a popup promoted by a click", async () => {
   let popupClicks = 0;
   let originalClosed = 0;
   const popup = createFakePage({ url: "https://popup.example/", aria: '- button "Popup" [ref=e1]', onClick: () => { popupClicks += 1; } });
-  const session = new BrowserSession(async () => createFakePage({ popup, onClose: () => { originalClosed += 1; } }));
+  const session = createSession({ popup, onClose: () => { originalClosed += 1; } });
   const result = await session.execute(readActions([
     { action: "click", selector: "a[target=_blank]" },
     { action: "click", selector: "#continue" },
@@ -177,7 +191,7 @@ test("execute waits for a popup whose window opens after the click returns", asy
   // Firefox creates the popup window after the click already resolved; the click must keep its
   // grace for the `popup` event instead of dropping a window that is still opening.
   const popup = createFakePage({ url: "https://popup.example/" });
-  const session = new BrowserSession(async () => createFakePage({ popup, popupExpected: true, popupDelayMs: 450 }));
+  const session = createSession({ popup, popupExpected: true, popupDelayMs: 450 });
   const result = await session.execute(readActions([{ action: "click", selector: "a[target=_blank]" }]));
   assert.equal(result.ok, true);
   assert.equal(result.url, "https://popup.example/");
@@ -186,24 +200,31 @@ test("execute waits for a popup whose window opens after the click returns", asy
 test("cancellation releases the session during popup grace, skipping the rest of the batch", async () => {
   const controller = new AbortController();
   let clicks = 0;
-  const page = createFakePage({ popupExpected: true, aria: '- button "Go" [ref=e1]', onClick: () => { clicks++; setImmediate(() => controller.abort()); } });
+  const page = createFakePage({
+    popupExpected: true,
+    aria: '- button "Go" [ref=e1]',
+    onClick() {
+      clicks++;
+      setImmediate(() => controller.abort());
+    },
+  });
   const session = new BrowserSession(async () => page);
   const click = { action: "click", selector: "a[target=_blank]" };
   const start = performance.now();
   const cancelled = session.execute(readActions([click, click]), undefined, controller.signal);
-  const next = await session.execute(readActions([{ action: "elements" }]));
+  const next = await session.execute([{ action: "elements" }]);
   assert.ok(performance.now() - start < 250);
   assert.equal((await cancelled).ok, false);
   assert.ok(next.ok);
   assert.equal(clicks, 1);
-  assert.equal((page as unknown as EventEmitter).listenerCount("popup"), 0);
+  assert.equal(page.listenerCount("popup"), 0);
 });
 
 test("cancellation interrupts layout and dialog resume waits without taking a late preview", async () => {
   for (const answering of [false, true]) {
     const controller = new AbortController();
     let attempts = 0;
-    const page = createFakePage({
+    const session = createSession({
       dialog: { type: "alert" },
       evaluate: async (fn) => {
         if (typeof fn !== "function") return;
@@ -212,7 +233,6 @@ test("cancellation interrupts layout and dialog resume waits without taking a la
       },
       onScreenshot: () => { attempts++; },
     });
-    const session = new BrowserSession(async () => page);
     if (answering) await session.execute(readActions([{ action: "click", selector: "button" }]));
     const action = answering ? { action: "dialog", value: "accept" } : { action: "screenshot" };
     const start = performance.now();
@@ -227,13 +247,15 @@ test("a dialog during layout, capture or title collection is reported and remain
   for (const phase of ["layout", "capture", "title", "explicit"]) {
     const answers: DialogAnswer[] = [];
     const interrupt = () => {
-      (page as unknown as EventEmitter).emit("dialog", createFakeDialog({ type: "confirm", message: phase, answers }));
+      page.emit("dialog", createFakeDialog({ type: "confirm", message: phase, answers }));
       return new Promise<never>(() => {});
     };
     let shots = 0;
     const page = createFakePage({
       aria: '- button "Go" [ref=e1]',
-      evaluate: async (fn) => phase === "layout" && typeof fn === "function" && !answers.length ? interrupt() : undefined,
+      async evaluate(fn) {
+        if (phase === "layout" && typeof fn === "function" && !answers.length) return interrupt();
+      },
       onScreenshot: (signal) => {
         shots++;
         if (phase === "capture" || phase === "explicit") {
@@ -241,7 +263,10 @@ test("a dialog during layout, capture or title collection is reported and remain
           signal?.throwIfAborted();
         }
       },
-      title: async () => phase === "title" && !answers.length ? interrupt() : "Example",
+      async title() {
+        if (phase === "title" && !answers.length) return interrupt();
+        return "Example";
+      },
     });
     const session = new BrowserSession(async () => page);
     const explicit = phase === "explicit";
@@ -264,10 +289,10 @@ test("a dialog during layout, capture or title collection is reported and remain
 test("a dialog freezes the page until a step answers it", async () => {
   const answers: DialogAnswer[] = [];
   let clickSignal: AbortSignal | undefined;
-  const session = new BrowserSession(async () => createFakePage({
+  const session = createSession({
     dialog: { type: "confirm", message: "Are you sure?", answers },
     onClick: (signal) => { clickSignal = signal; },
-  }));
+  });
   const opened = await session.execute(readActions([{ action: "click", selector: "#go" }]), screenshot);
   assert.equal(opened.ok, true);
   assert.ok(clickSignal?.aborted, "the click must stop waiting as soon as the dialog opens");
@@ -282,7 +307,8 @@ test("a dialog freezes the page until a step answers it", async () => {
   assert.equal(refused.ok, false);
   assert.ok(refused.error.includes("confirm dialog"));
   assert.deepEqual(refused.dialog, { type: "confirm", message: "Are you sure?" });
-  assert.ok((await session.execute(readActions([{ action: "elements" }]))).error.includes("confirm dialog"));
+  const blocked = await session.execute([{ action: "elements" }]);
+  assert.match(blocked.error, /confirm dialog/);
 
   const answered = await session.execute(readActions([{ action: "dialog", value: "accept" }]));
   assert.equal(answered.ok, true);
@@ -303,7 +329,7 @@ test("a closed page cannot block its replacement with an old dialog", async () =
 
 test("a prompt takes the step text, in the same batch as the click or a later one", async () => {
   const answers: DialogAnswer[] = [];
-  const session = new BrowserSession(async () => createFakePage({ dialog: { type: "prompt", message: "Your name?", answers } }));
+  const session = createSession({ dialog: { type: "prompt", message: "Your name?", answers } });
   const result = await session.execute(readActions([{ action: "click", selector: "#go" }, { action: "dialog", value: "accept", text: "GAI42" }]));
   assert.equal(result.ok, true);
   assert.equal(result.dialog, null);
@@ -319,7 +345,7 @@ test("a prompt takes the step text, in the same batch as the click or a later on
 });
 
 test("answering when no dialog is open is an ordinary step failure", async () => {
-  const session = new BrowserSession(async () => createFakePage());
+  const session = createSession();
   const result = await session.execute(readActions([{ action: "dialog", value: "dismiss" }]));
   assert.equal(result.ok, false);
   assert.ok(result.error.includes("no dialog is open"));
@@ -328,17 +354,16 @@ test("answering when no dialog is open is an ordinary step failure", async () =>
 test("open serializes concurrent requests over the shared page", async () => {
   let running = 0;
   let peak = 0;
-  const page = createFakePage({
+  const session = createSession({
     goto: async () => {
       running += 1;
       peak = Math.max(peak, running);
-      await new Promise<void>((resolve) => setTimeout(resolve, 5));
+      await delay(5);
       running -= 1;
     },
   });
-  const session = new BrowserSession(async () => page);
-  const requests = [1, 2, 3].map(() => session.execute(readActions([{ action: "open", url: "https://example.com" }])));
-  const results = await Promise.all(requests);
+  const open = readActions([{ action: "open", url: "https://example.com" }]);
+  const results = await Promise.all([session.execute(open), session.execute(open), session.execute(open)]);
   // Interleaved requests would share one page and step on each other's refs; the queue keeps them apart.
   assert.equal(peak, 1);
   assert.ok(results.every((result) => result.ok));
@@ -354,7 +379,7 @@ test("close releases the current page", async () => {
     });
   });
 
-  await session.execute(readActions([{ action: "markdown" }]));
+  await session.execute([{ action: "markdown" }]);
   await session.close();
   assert.equal(created, 1);
   assert.equal(closed, 1);
@@ -384,38 +409,23 @@ test("session manager removes a closed session", async () => {
 
 test("open truncates a Playwright call log out of the error message", async () => {
   const failure = new Error("element is not visible\nCall log:\n  - waiting for locator(\"a\")");
-  const session = new BrowserSession(async () => createFakePage({ gotoError: failure }));
+  const session = createSession({ gotoError: failure });
   const result = await session.execute(readActions([{ action: "open", url: "https://example.com" }]));
   assert.equal(result.error, "open failed: element is not visible");
 });
 
-test("normalizeKey speaks the key names a model and a user write", () => {
-  assert.equal(normalizeKey("Alt+Left"), "Alt+ArrowLeft");
-  assert.equal(normalizeKey("Ctrl+R"), "Control+R");
-  assert.equal(normalizeKey("ctrl+shift+tab"), "Control+Shift+Tab");
-  assert.equal(normalizeKey("Esc"), "Escape");
-  assert.equal(normalizeKey("Return"), "Enter");
-  assert.equal(normalizeKey("Cmd+K"), "Meta+K");
-  assert.equal(normalizeKey("f5"), "F5");
-  assert.equal(normalizeKey("Enter"), "Enter");
-  assert.equal(normalizeKey("a"), "a");
-  assert.equal(normalizeKey("+"), "+");
-  assert.equal(normalizeKey("  "), "");
-});
-
 test("observe markdown returns the live page text", async () => {
-  const page = createFakePage({
+  const session = createSession({
     html: "<html><head><title>Doc</title></head><body><article><h1>Heading</h1><p>readable body text that is long enough to keep</p></article></body></html>",
   });
-  const session = new BrowserSession(async () => page);
-  const result = await session.execute(readActions([{ action: "markdown" }]));
+  const result = await session.execute([{ action: "markdown" }]);
   assert.equal(result.ok, true);
   assert.ok(result.markdown.includes("readable body text"));
   assert.equal(result.snapshot, "");
 });
 
 test("open leaves markdown empty", async () => {
-  const session = new BrowserSession(async () => createFakePage());
+  const session = createSession();
   const result = await session.execute(readActions([{ action: "open", url: "https://example.com" }]));
   assert.equal(result.markdown, "");
 });
@@ -429,9 +439,8 @@ test("observe elements prints the interactive part of the aria snapshot", async 
     '  - heading "Title" [level=1] [ref=e4]',
     "  - paragraph [ref=e5]: Prose that markdown is for.",
   ].join("\n");
-  const page = createFakePage({ aria });
-  const session = new BrowserSession(async () => page);
-  const result = await session.execute(readActions([{ action: "elements" }]));
+  const session = createSession({ aria });
+  const result = await session.execute([{ action: "elements" }]);
   assert.equal(result.ok, true);
   assert.equal(
     result.snapshot,
@@ -440,32 +449,30 @@ test("observe elements prints the interactive part of the aria snapshot", async 
 });
 
 test("observe elements reports a page without interactive elements", async () => {
-  const page = createFakePage({ aria: ['- main [ref=e1]:', '  - paragraph [ref=e2]: Only prose here.'].join("\n") });
-  const session = new BrowserSession(async () => page);
-  const result = await session.execute(readActions([{ action: "elements" }]));
+  const session = createSession({ aria: ['- main [ref=e1]:', '  - paragraph [ref=e2]: Only prose here.'].join("\n") });
+  const result = await session.execute([{ action: "elements" }]);
   assert.equal(result.snapshot, EMPTY_PAGE_SNAPSHOT);
 });
 
 test("observe elements never echoes a typed password", async () => {
-  const page = createFakePage({
+  const session = createSession({
     aria: ['- main [ref=e1]:', '  - textbox "Email" [ref=e2]: a@b.com', '  - textbox "Password" [ref=e3]: hunter2'].join("\n"),
     matched: ["aria-ref=e2", "aria-ref=e3"],
     passwordRefs: ["aria-ref=e3"],
   });
-  const session = new BrowserSession(async () => page);
-  const result = await session.execute(readActions([{ action: "elements" }]));
+  const result = await session.execute([{ action: "elements" }]);
   assert.equal(result.snapshot, ['- main [ref=e1]:', '  - textbox "Email" [ref=e2]: a@b.com', '  - textbox "Password" [ref=e3]: ••••'].join("\n"));
   assert.ok(!result.snapshot.includes("hunter2"));
 });
 
 test("observe masks a filled field if it disappears before its type can be checked", async () => {
-  const page = createFakePage({ aria: '- textbox "Account" [ref=e2]: sensitive', matched: [] });
-  const result = await new BrowserSession(async () => page).execute(readActions([{ action: "elements" }]));
+  const session = createSession({ aria: '- textbox "Account" [ref=e2]: sensitive', matched: [] });
+  const result = await session.execute([{ action: "elements" }]);
   assert.equal(result.snapshot, '- textbox "Account" [ref=e2]: ••••');
 });
 
 test("type shows the full input with literal line escapes unless the field is sensitive or unknown", async () => {
-  const page = createFakePage({
+  const session = createSession({
     passwordRefs: ["#pw"],
     label: (selector) => {
       if (selector === "#unknown") throw new Error("inspection failed");
@@ -473,7 +480,7 @@ test("type shows the full input with literal line escapes unless the field is se
     },
   });
   const text = "  first  line\r\n" + "第二行".repeat(50) + "  ";
-  const result = await new BrowserSession(async () => page).execute(readActions([
+  const result = await session.execute(readActions([
     { action: "type", selector: "textarea", text },
     { action: "type", selector: "#pw", text: "hidden" },
     { action: "type", selector: "#unknown", text: "also hidden" },
@@ -485,12 +492,12 @@ test("type shows the full input with literal line escapes unless the field is se
 test("a failed label lookup still follows delayed popups without exposing selectors", async () => {
   let clicks = 0;
   const popup = createFakePage({ url: "https://popup.example/", onClick: () => { clicks++; } });
-  const page = createFakePage({
+  const session = createSession({
     popup, popupDelayMs: 450,
     label: () => { throw new Error("label unavailable"); },
     onClick: () => { clicks++; },
   });
-  const result = await new BrowserSession(async () => page).execute(readActions([
+  const result = await session.execute(readActions([
     { action: "click", ref: "e1" }, { action: "click", selector: "#private" },
   ]));
   assert.ok(result.ok, result.error);
@@ -501,8 +508,7 @@ test("a failed label lookup still follows delayed popups without exposing select
 
 test("execute resolves a ref through the aria-ref selector", async () => {
   let clicks = 0;
-  const page = createFakePage({ matched: ["aria-ref=e7"], label: () => "Sign in", onClick: () => { clicks += 1; } });
-  const session = new BrowserSession(async () => page);
+  const session = createSession({ matched: ["aria-ref=e7"], label: () => "Sign in", onClick: () => { clicks += 1; } });
   const result = await session.execute(readActions([{ action: "click", ref: "e7" }]));
   assert.equal(result.ok, true);
   assert.equal(result.summary, "click(Sign in)");
@@ -511,8 +517,7 @@ test("execute resolves a ref through the aria-ref selector", async () => {
 
 test("execute reports a stale ref instead of clicking something else", async () => {
   let clicks = 0;
-  const page = createFakePage({ matched: ["button"], onClick: () => { clicks += 1; } });
-  const session = new BrowserSession(async () => page);
+  const session = createSession({ matched: ["button"], onClick: () => { clicks += 1; } });
   const result = await session.execute(readActions([{ action: "click", ref: "e7", selector: "button" }]));
   assert.equal(result.ok, false);
   assert.equal(result.error, "click failed: ref e7 is stale: the page changed since the last snapshot, use elements to refresh refs");
@@ -520,11 +525,10 @@ test("execute reports a stale ref instead of clicking something else", async () 
 });
 
 test("observe elements prints a same-origin link as its path", async () => {
-  const page = createFakePage({
+  const session = createSession({
     aria: ['- main [ref=e1]:', '  - link "Next" [ref=e2] [cursor=pointer]:', "    - /url: https://example.com/next?x=1", '  - link "Other" [ref=e3] [cursor=pointer]:', "    - /url: https://other.example/docs"].join("\n"),
   });
-  const session = new BrowserSession(async () => page);
-  const result = await session.execute(readActions([{ action: "elements" }]));
+  const result = await session.execute([{ action: "elements" }]);
   assert.equal(
     result.snapshot,
     ['- main [ref=e1]:', '  - link "Next" [ref=e2] [cursor=pointer]:', "    - /url: /next?x=1", '  - link "Other" [ref=e3] [cursor=pointer]:', "    - /url: https://other.example/docs"].join("\n"),
@@ -533,7 +537,7 @@ test("observe elements prints a same-origin link as its path", async () => {
 
 test("one screenshot per batch, only explicit screenshots are model observations", async () => {
   let shots = 0;
-  const session = new BrowserSession(async () => createFakePage({ onScreenshot: () => { shots++; } }));
+  const session = createSession({ onScreenshot: () => { shots++; } });
   const open = { action: "open", url: "https://example.com/" };
   const opened = await session.execute(readActions([open]), screenshot);
   assert.equal(opened.observation, "");
@@ -552,12 +556,17 @@ test("one screenshot per batch, only explicit screenshots are model observations
 
 test("preview errors are nonfatal, an explicit screenshot failure is reported once", async () => {
   let attempts = 0;
-  const session = new BrowserSession(async () => createFakePage({ onScreenshot: () => { attempts++; throw new Error("capture refused"); } }));
-  const preview = await session.execute(readActions([{ action: "elements" }]), screenshot);
+  const session = createSession({
+    onScreenshot() {
+      attempts++;
+      throw new Error("capture refused");
+    },
+  });
+  const preview = await session.execute([{ action: "elements" }], screenshot);
   assert.ok(preview.ok);
   assert.equal(preview.screenshotError, "capture refused");
   assert.equal(preview.observation, "elements");
-  const explicit = await session.execute(readActions([{ action: "screenshot" }]), screenshot);
+  const explicit = await session.execute([{ action: "screenshot" }], screenshot);
   assert.equal(explicit.ok, false);
   assert.equal(explicit.completedActions, 0);
   assert.equal(explicit.failedAction, 1);
@@ -597,9 +606,11 @@ test("an unexpected error in one batch does not block the next batch", async (t)
 
 test("concurrent batches keep their own final observation", async () => {
   const order: string[] = [];
-  const page = createFakePage({ goto: async () => { order.push("open"); }, onScreenshot: () => order.push("shot") });
-  const session = new BrowserSession(async () => page);
+  const session = createSession({
+    async goto() { order.push("open"); },
+    onScreenshot() { order.push("shot"); },
+  });
   const batch = readActions([{ action: "open", url: "https://example.com/" }, { action: "screenshot" }]);
-  await Promise.all([1, 2].map(() => session.execute(batch, screenshot)));
+  await Promise.all([session.execute(batch, screenshot), session.execute(batch, screenshot)]);
   assert.deepEqual(order, ["open", "shot", "open", "shot"]);
 });

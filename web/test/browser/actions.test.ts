@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import { BROWSER_ACTIONS, describeAction, readActions } from "../src/browser/actions";
+import { BROWSER_ACTIONS, describeAction, normalizeKey, readActions } from "../../src/browser/actions";
 
 test("all 17 actions parse in request order", () => {
   const commands = [
@@ -19,10 +19,11 @@ test("all 17 actions parse in request order", () => {
     { action: "back" }, { action: "forward" }, { action: "reload" },
   ];
   const names = new Set<string>();
+  const expected = commands.map(step => step.action);
   for (const action of ["elements", "markdown", "screenshot"]) {
     const actions = readActions([...commands, { action }]);
     const parsed = actions.map((step) => step.action);
-    assert.deepEqual(parsed, [...commands.map((step) => step.action), action]);
+    assert.deepEqual(parsed, [...expected, action]);
     for (const name of parsed) names.add(name);
   }
   assert.equal(names.size, 17);
@@ -103,4 +104,18 @@ test("reject an invalid batch before executing even its first step", () => {
   assert.throws(() => readActions([{ action: "dialog", value: "ok" }]), /value/);
   assert.throws(() => readActions([{ action: "drag", ref: "e1" }]), /toRef/);
   for (const action of ["hold", "hover", "click", "drag"]) assert.throws(() => readActions([{ action }]), /ref/);
+});
+
+test("normalizeKey speaks the key names a model and a user write", () => {
+  assert.equal(normalizeKey("Alt+Left"), "Alt+ArrowLeft");
+  assert.equal(normalizeKey("Ctrl+R"), "Control+R");
+  assert.equal(normalizeKey("ctrl+shift+tab"), "Control+Shift+Tab");
+  assert.equal(normalizeKey("Esc"), "Escape");
+  assert.equal(normalizeKey("Return"), "Enter");
+  assert.equal(normalizeKey("Cmd+K"), "Meta+K");
+  assert.equal(normalizeKey("f5"), "F5");
+  assert.equal(normalizeKey("Enter"), "Enter");
+  assert.equal(normalizeKey("a"), "a");
+  assert.equal(normalizeKey("+"), "+");
+  assert.equal(normalizeKey("  "), "");
 });

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import type { BrowserContext, Page } from "playwright-core";
-import { BrowserService } from "../src/browser/service";
+import { BrowserService, BrowserWindowPool } from "../../src/browser/service";
 
 interface FakeContext {
   context: BrowserContext;
-  page: Page;
   /** Simulates the browser process exiting; `emitClose` is false when the event has not arrived yet. */
   exit(emitClose?: boolean): void;
 }
@@ -20,7 +20,7 @@ function createContext(): FakeContext {
     url: () => "about:blank",
     setDefaultNavigationTimeout: () => undefined,
     setDefaultTimeout: () => undefined,
-  } as unknown as Page;
+  };
   const context = {
     isClosed: () => closed,
     pages: () => [],
@@ -36,7 +36,6 @@ function createContext(): FakeContext {
   } as unknown as BrowserContext;
   return {
     context,
-    page,
     exit(emitClose = true) {
       closed = true;
       if (emitClose) events.emit("close");
@@ -90,7 +89,7 @@ test("closing the service does not relaunch the browser", async () => {
   const service = new FakeBrowserService();
   await service.openPage();
   await service.close();
-  await new Promise((resolve) => setImmediate(resolve));
+  await setImmediate();
   assert.equal(service.launches, 1);
   assert.equal(service.isReady(), false);
 });
@@ -103,11 +102,78 @@ test("a failed relaunch is retried by the next request", async (t) => {
   service.failNextLaunch = true;
   service.internalWindowControl = true;
   service.contexts[0].exit();
-  await new Promise((resolve) => setImmediate(resolve));
+  await setImmediate();
 
   assert.equal(service.internalWindowControl, false);
   assert.equal(service.isReady(), false);
   await service.openPage();
   assert.equal(service.launches, 2);
   assert.equal(service.isReady(), true);
+});
+
+function windowId(page: Page): number {
+  assert.ok("windowId" in page && typeof page.windowId === "number");
+  return page.windowId;
+}
+
+function createPool() {
+  const events = new EventEmitter();
+  let created = 1;
+  function tab(windowId: number, url: string) {
+    let closed = false;
+    return {
+      windowId,
+      url: () => url,
+      isClosed: () => closed,
+      close: async () => {
+        closed = true;
+        await Promise.resolve();
+        events.emit("page", tab(windowId, "about:newtab"));
+      },
+    };
+  }
+  const launch = tab(1, "about:blank");
+  const context = {
+    pages: () => [launch],
+    isClosed: () => false,
+    newPage: async () => tab(++created, "about:blank"),
+    async waitForEvent(event: string) {
+      const [page] = await once(events, event);
+      return page;
+    },
+  } as unknown as BrowserContext;
+  return { pool: new BrowserWindowPool(context), launch, created: () => created };
+}
+
+test("simultaneous tasks own separate windows and reuse them with fresh tabs", async () => {
+  const { pool, created } = createPool();
+  const pages = await Promise.all([pool.acquire(), pool.acquire()]);
+  assert.equal(created(), 2);
+  const releasing = Promise.all(pages.map(page => pool.release(page)));
+  const fresh = await Promise.all([pool.acquire(), pool.acquire()]);
+  await releasing;
+  assert.equal(created(), 2);
+  assert.ok(pages.every((page) => page.isClosed()));
+  assert.ok(fresh.every((page) => !pages.includes(page)));
+  assert.deepEqual(new Set(fresh.map(windowId)), new Set([1, 2]));
+});
+
+test("a busy window stays private when a second task returns its own window", async () => {
+  const { pool } = createPool();
+  const busy = await pool.acquire();
+  const other = await pool.acquire();
+  await pool.release(other);
+  const next = await pool.acquire();
+  assert.equal(windowId(next), 2);
+  assert.equal(busy.isClosed(), false);
+});
+
+test("closed and manually navigated windows are skipped", async () => {
+  for (const closed of [true, false]) {
+    const { pool, launch } = createPool();
+    if (closed) await launch.close();
+    else launch.url = () => "https://example.org/";
+    assert.equal(windowId(await pool.acquire()), 2);
+    assert.equal(launch.isClosed(), closed);
+  }
 });

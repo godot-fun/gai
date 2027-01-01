@@ -273,13 +273,13 @@ Select-String -Path web/node_modules/camoufox/dist/host_rendering.js -Pattern 'L
 .\.dependency\node\npm.cmd run typecheck --prefix web
 Push-Location web
 try {
-    ..\.dependency\node\node.exe --import tsx --test test/window-controller.test.ts test/browser-window-pool.test.ts
+    ..\.dependency\node\node.exe --import tsx --test test/browser/window.test.ts test/browser/service.test.ts
 } finally {
     Pop-Location
 }
 ```
 
-[控制器测试](test/window-controller.test.ts) 用模拟发行目录验证官方配置保持原样、缓存复用、版本或脚本改变后重新生成、损坏缓存和路径保护。[窗口池测试](test/browser-window-pool.test.ts) 检查并发独占、归还复用和跳过无效页面。两者都没有观察真实 Windows 桌面。
+[控制器测试](test/browser/window.test.ts) 用模拟发行目录验证官方配置保持原样、缓存复用、版本或脚本改变后重新生成、损坏缓存和路径保护。[浏览器服务和窗口池测试](test/browser/service.test.ts) 检查浏览器重启、并发独占、归还复用和跳过无效页面。两者都没有观察真实 Windows 桌面。
 
 先启动单独的测试服务，再运行 Web 全量测试。测试会实际打开网页并使用固定会话 ID，避免连到正在工作的个人实例。Godot 场景从仓库根目录执行，C++ 场景要求已经有可用的 GDExtension 和扩展列表。
 

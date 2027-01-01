@@ -3,7 +3,7 @@ import { test } from "node:test";
 import {
   MAX_SNAPSHOT_CHARS, PASSWORD_MASK, SNAPSHOT_TRUNCATED_SUFFIX,
   parseSnapshot, printSnapshot, truncateSnapshot,
-} from "../src/browser/snapshot";
+} from "../../src/browser/snapshot";
 
 function render(text: string, passwords: string[] = [], baseUrl = ""): string {
   const { roots } = parseSnapshot(text);
@@ -39,9 +39,8 @@ test("printSnapshot blanks the value of a password field and nothing else", () =
   assert.ok(masked.includes('  - textbox "Query" [ref=e6]: typed text'));
   assert.ok(!masked.includes("secret"));
   // Every other line, indentation and order included, stays byte for byte.
-  const before = render(SAMPLE).split("\n").filter((line) => !line.includes("[ref=e7]"));
-  const after = masked.split("\n").filter((line) => !line.includes("[ref=e7]"));
-  assert.deepEqual(after, before);
+  const expected = render(SAMPLE).replace("[ref=e7]: secret", "[ref=e7]: " + PASSWORD_MASK);
+  assert.equal(masked, expected);
 });
 
 test("printSnapshot leaves a snapshot alone when nothing is masked", () => {
@@ -246,7 +245,7 @@ test("truncateSnapshot never exceeds the tool output budget", () => {
   const lines: string[] = [];
   for (let index = 0; index < 400; index += 1) lines.push(`  - link "item ${index} ${"x".repeat(120)}" [ref=e${index}]`);
   const text = truncateSnapshot(lines.join("\n"));
-  assert.ok(text.length <= MAX_SNAPSHOT_CHARS + SNAPSHOT_TRUNCATED_SUFFIX.length);
+  assert.ok(text.length <= MAX_SNAPSHOT_CHARS);
   assert.ok(text.endsWith(SNAPSHOT_TRUNCATED_SUFFIX));
 });
 
