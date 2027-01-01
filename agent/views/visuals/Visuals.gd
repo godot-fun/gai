@@ -46,6 +46,7 @@ enum Type {
 	# Nature
 	AURORA_FJORD,
 	SAND_DUNES,
+	HEAT_MIRAGE,
 	NOISE_TERRAIN,
 	# Pixel
 	PIXEL_CITY,
@@ -64,7 +65,6 @@ enum Type {
 	ELECTRONIC_CONTOURS,
 	READING_LOUPE,
 	PHOSPHOR_SCOPE,
-	HEAT_MIRAGE,
 	EINK_REFRESH,
 	IMPOSSIBLE_ROOM,
 	PHASE_WEAVE,
@@ -175,8 +175,6 @@ static func create(visual_type: Type) -> VisualEffect:
 			return ReadingLoupe.new()
 		Type.PHOSPHOR_SCOPE:
 			return PhosphorScope.new()
-		Type.HEAT_MIRAGE:
-			return HeatMirage.new()
 		Type.EINK_REFRESH:
 			return EInkRefresh.new()
 		Type.IMPOSSIBLE_ROOM:
@@ -247,6 +245,8 @@ static func create(visual_type: Type) -> VisualEffect:
 			return LiquidFrequency.new()
 		Type.SAND_DUNES:
 			return SandDunes.new()
+		Type.HEAT_MIRAGE:
+			return HeatMirage.new()
 		Type.NOISE_TERRAIN:
 			return NoiseTerrain.new()
 		Type.PERLIN_LANDSCAPE:

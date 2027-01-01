@@ -314,7 +314,7 @@ func check_rendered_frame() -> void:
 	view.add_child(paper)
 	paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var label := Label.new()
-	label.text = "热力蜃景   0123   Heat Mirage"
+	label.text = "海市蜃楼   0123   Desert Mirage"
 	label.add_theme_font_override("font", Fonts.regular())
 	label.add_theme_font_size_override("font_size", Typography.title_large)
 	label.add_theme_color_override("font_color", Colors.primary_text)

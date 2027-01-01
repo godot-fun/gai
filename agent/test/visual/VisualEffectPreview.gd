@@ -55,6 +55,7 @@ const EFFECT_GROUPS: Dictionary[String, Array] = {
 	"Nature": [
 		Visuals.Type.AURORA_FJORD,
 		Visuals.Type.SAND_DUNES,
+		Visuals.Type.HEAT_MIRAGE,
 		Visuals.Type.NOISE_TERRAIN,
 	],
 	"Pixel": [
@@ -77,7 +78,6 @@ const EFFECT_GROUPS: Dictionary[String, Array] = {
 		Visuals.Type.ELECTRONIC_CONTOURS,
 		Visuals.Type.READING_LOUPE,
 		Visuals.Type.PHOSPHOR_SCOPE,
-		Visuals.Type.HEAT_MIRAGE,
 		Visuals.Type.EINK_REFRESH,
 		Visuals.Type.IMPOSSIBLE_ROOM,
 		Visuals.Type.PHASE_WEAVE,
