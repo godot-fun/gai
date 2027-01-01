@@ -149,11 +149,24 @@ static func without_link_anchor(path: String) -> String:
 	return path.left(index) if index > 0 else path
 
 
+## Prefer a file beside the document. Leave other paths for workspace or URL resolution.
+static func document_link_path(destination: String, document_path: String) -> String:
+	var path := without_link_anchor(destination.strip_edges())
+	if path.contains("://") or path.is_absolute_path() or StringUtils.is_blank(document_path):
+		return path
+	var beside := FileUtils.normalize_path(document_path.get_base_dir().path_join(path))
+	return beside if FileUtils.exists(beside) else path
+
+
 ## Resolve file URLs, absolute paths and existing workspace-relative paths.
 static func resolve_local_link(destination: String) -> String:
 	var path := without_link_anchor(destination.strip_edges())
+	if path.begins_with("res://") and VideoHelper.can_play(path):
+		return path
 	if path.begins_with("file://"):
 		path = path.trim_prefix("file://")
+		if VideoHelper.is_video_path(path) and path.contains("%"):
+			path = path.replace("+", "%2B").uri_decode()
 		# `file:///C:/dir/a.md` keeps the slash before the drive letter.
 		if path.begins_with("/") and path.length() > 3 and path[2] == ":":
 			path = path.substr(1)
@@ -187,26 +200,24 @@ const BODY_PROBE_LENGTH := 200
 ## door in `.memory/`. Absolute paths and `scheme://` keep the [method resolve_local_link] rules, and
 ## "" means the click belongs to the browser guess.
 static func async_search_link_file(destination: String, markdown_body: MarkdownRichTextLabel) -> String:
-	var path := destination.strip_edges()
-	if path.contains("://") or without_link_anchor(path).is_absolute_path():
-		return resolve_local_link(path)
-	path = without_link_anchor(path)
-	# Markdown links are relative to the document first: `../Preview.tscn` from a nested README is a
-	# sibling folder, not a website, and the workspace root often has no such path.
-	if StringUtils.is_not_blank(markdown_body.document_path):
-		var beside := FileUtils.normalize_path(markdown_body.document_path.get_base_dir().path_join(path))
-		if FileUtils.exists(beside):
-			return beside
+	var path := document_link_path(destination, markdown_body.document_path)
 	var local_path := resolve_local_link(path)
+	if path.contains("://") or path.is_absolute_path():
+		return local_path
+	var is_video := VideoHelper.is_video_path(path)
 	var file_name := path.get_file()
 	if file_name.is_empty() or file_name.get_extension().is_empty():
 		return local_path
 	# A destination that spells a path is the workspace root's answer when that exists; only a missing one
 	# needs the tail search below (a document may still mean the copy next to itself).
-	if file_name != path and StringUtils.is_not_blank(local_path):
+	if (is_video or file_name != path) and StringUtils.is_not_blank(local_path):
 		return local_path
 	var tail := path.simplify_path().trim_prefix("./")
-	var matches: Array[String] = await GlobUtils.async_glob(Workspace.get_workspace_dir(), "**/" + tail, true, FileUtils.BYTES_PER_MB, GitIgnore.search_ignore_rules())
+	# Video candidates can be large. Match their names only and never read their bytes as Markdown.
+	var max_bytes := 0 if is_video else FileUtils.BYTES_PER_MB
+	var matches: Array[String] = await GlobUtils.async_glob(Workspace.get_workspace_dir(), "**/" + tail, true, max_bytes, GitIgnore.search_ignore_rules())
+	if is_video:
+		return matches[0] if not matches.is_empty() else local_path
 	if matches.size() == 1:
 		return matches[0]
 
@@ -253,6 +264,9 @@ static func handle_meta_clicked(meta: Variant, markdown_body: MarkdownRichTextLa
 			var folder_error := FileUtils.open_file(local_path)
 			if folder_error != OK:
 				Log.error("open folder failed path:[{}] err:[{}]", local_path, folder_error)
+			return
+		if VideoHelper.can_play(local_path):
+			VideoPreviewWindow.show_window(local_path)
 			return
 		if ImageHelper.EXTENSIONS.has(local_path.get_extension().to_lower()):
 			ImagePreviewWindow.show_window(local_path, I18n.t("common.image_preview"))

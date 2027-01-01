@@ -6,11 +6,48 @@ reloadable = false
 
 [libraries]
 
-windows.x86_64.single.debug = "./bin/windows/gai_cpp.windows.template_debug.x86_64.dll"
-windows.x86_64.single.release = "./bin/windows/gai_cpp.windows.template_release.x86_64.dll"
+windows.x86_64.single.debug = "res://cpp/bin/windows/gai_cpp.windows.template_debug.x86_64.dll"
+windows.x86_64.single.release = "res://cpp/bin/windows/gai_cpp.windows.template_release.x86_64.dll"
 
-linux.x86_64.single.debug = "./bin/linux/libgai_cpp.linux.template_debug.x86_64.so"
-linux.x86_64.single.release = "./bin/linux/libgai_cpp.linux.template_release.x86_64.so"
+linux.x86_64.single.debug = "res://cpp/bin/linux/libgai_cpp.linux.template_debug.x86_64.so"
+linux.x86_64.single.release = "res://cpp/bin/linux/libgai_cpp.linux.template_release.x86_64.so"
 
-macos.single.debug = "./bin/macos/libgai_cpp.macos.template_debug.dylib"
-macos.single.release = "./bin/macos/libgai_cpp.macos.template_release.dylib"
+macos.single.debug = "res://cpp/bin/macos/libgai_cpp.macos.template_debug.dylib"
+macos.single.release = "res://cpp/bin/macos/libgai_cpp.macos.template_release.dylib"
+
+android.arm64.single.debug = "res://cpp/bin/android/libgai_cpp.android.template_debug.arm64.so"
+android.arm64.single.release = "res://cpp/bin/android/libgai_cpp.android.template_release.arm64.so"
+
+[dependencies]
+
+windows.x86_64 = {
+    "res://cpp/bin/windows/avcodec-63.dll": "",
+    "res://cpp/bin/windows/avformat-63.dll": "",
+    "res://cpp/bin/windows/avutil-61.dll": "",
+    "res://cpp/bin/windows/swresample-7.dll": "",
+    "res://cpp/bin/windows/swscale-10.dll": ""
+}
+
+linux.x86_64 = {
+    "res://cpp/bin/linux/libavcodec.so.63": "",
+    "res://cpp/bin/linux/libavformat.so.63": "",
+    "res://cpp/bin/linux/libavutil.so.61": "",
+    "res://cpp/bin/linux/libswresample.so.7": "",
+    "res://cpp/bin/linux/libswscale.so.10": ""
+}
+
+macos = {
+    "res://cpp/bin/macos/libavcodec.63.dylib": "",
+    "res://cpp/bin/macos/libavformat.63.dylib": "",
+    "res://cpp/bin/macos/libavutil.61.dylib": "",
+    "res://cpp/bin/macos/libswresample.7.dylib": "",
+    "res://cpp/bin/macos/libswscale.10.dylib": ""
+}
+
+android.arm64 = {
+    "res://cpp/bin/android/libavcodec.so": "",
+    "res://cpp/bin/android/libavformat.so": "",
+    "res://cpp/bin/android/libavutil.so": "",
+    "res://cpp/bin/android/libswresample.so": "",
+    "res://cpp/bin/android/libswscale.so": ""
+}

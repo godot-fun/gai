@@ -15,9 +15,19 @@ $editor = (Get-Command $Godot -CommandType Application | Select-Object -First 1)
 $console = $editor -replace '(?i)\.exe$', '_console.exe'
 if (Test-Path -LiteralPath $console) { $editor = $console }
 
-$dll = "gai_cpp.windows.template_release.x86_64.dll"
-if (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot "cpp\bin\windows\$dll"))) {
-    throw "Missing $dll. Build target=template_release as described in cpp/README.md."
+$manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'cpp/gai_cpp.gdextension') -Raw
+$libraries, $dependencies = $manifest -split '(?m)^\[dependencies\]', 2
+if ($libraries -notmatch '(?m)^\s*windows\.x86_64\.single\.release\s*=\s*"res://(cpp/bin/windows/[^"/]+\.dll)"') {
+    throw "Missing Windows x86_64 release DLL in cpp/gai_cpp.gdextension."
+}
+$runtime = @($Matches[1].Replace('/', '\'))
+foreach ($match in [regex]::Matches($dependencies, '(?m)^\s*"res://(cpp/bin/windows/[^"/]+\.dll)"\s*:')) {
+    $runtime += $match.Groups[1].Value.Replace('/', '\')
+}
+foreach ($path in $runtime) {
+    if (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot $path) -PathType Leaf)) {
+        throw "Missing $path. Build target=template_release as described in cpp/README.md."
+    }
 }
 
 $output = Join-Path $PSScriptRoot "gai.exe"
@@ -32,8 +42,11 @@ try {
     Move-Item -LiteralPath $game -Destination $output -Force
     Write-Host "Exported $output" -ForegroundColor Green
 } finally {
-    foreach ($file in @($game, (Join-Path $stage $dll))) {
+    foreach ($path in @('gai.exe') + $runtime) {
+        $file = Join-Path $stage (Split-Path -Leaf $path)
         if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
     }
     [IO.Directory]::Delete($stage)
 }
+
+return $runtime

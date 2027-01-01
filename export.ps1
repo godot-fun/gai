@@ -3,7 +3,7 @@ param([string]$Godot)
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-& (Join-Path $root 'export_exe.ps1') -Godot $Godot
+$runtime = & (Join-Path $root 'export_exe.ps1') -Godot $Godot
 
 $archiveRoot = 'gai'
 $dist = Join-Path $root 'dist'
@@ -11,14 +11,18 @@ $include = @('.agents', '.dependency\godot', '.dependency\node', '.dependency\py
 $webInclude = @(
     'src', 'node_modules', '.app_data\camoufox',
     'package.json', 'package-lock.json', 'tsconfig.json',
+    # Ship the local service and MCP settings for first-run use. Check both files before distribution.
     '.env', 'mcp.json', '.gdignore'
 )
-$rootFiles = @('Dependency.md', 'AGENTS.md', 'gai.exe', 'LICENSE')
-$required = $rootFiles + @(
+$required = @(
+    'Dependency.md',
+    'AGENTS.md',
+    'gai.exe',
+    'LICENSE',
     '.dependency\manifest.json',
     '.godot\extension_list.cfg',
-    'cpp\bin\windows\gai_cpp.windows.template_release.x86_64.dll'
-)
+    'cpp\bin\LICENSE.LGPL'
+) + $runtime
 
 function Get-ReleaseRar {
     $command = Get-Command rar.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1

@@ -24,7 +24,8 @@ func heading_hierarchy_test() -> void:
 
 
 func heading_scale_test() -> void:
-	var original := DisplayScale.get_ui_scale()
+	# Standalone tests start with design sizes even when the saved desktop preset is larger.
+	var original := 1.0 if Typography.display_large == Typography.DISPLAY_LARGE else DisplayScale.get_ui_scale()
 	var sizes: Array[PackedInt32Array] = []
 	for scale in DisplayScale.UI_SCALE_PRESETS:
 		Typography.apply_scale(scale)
@@ -730,9 +731,9 @@ func image_urls_test() -> void:
 	assert(result.images[0].alt_text == "Landscape")
 	assert(MarkdownParser.to_bbcode("![Run `demo`](a.png)").images[0].alt_text == "Run demo")
 	var mixed := MarkdownParser.to_bbcode("![A](a.png) ![Clip](demo.mp4) ![](<photos/b [1].jpg>) ![B](a.png)")
-	assert(mixed.image_urls == ["a.png", "photos/b [1].jpg", "a.png"])
-	assert(mixed.images[0].alt_text == "A" and mixed.images[1].alt_text == "" and mixed.images[2].alt_text == "B")
-	assert("Clip" in mixed.bbcode and mixed.bbcode.count("[img]") == 3)
+	assert(mixed.image_urls == ["a.png", "demo.mp4", "photos/b [1].jpg", "a.png"])
+	assert(mixed.images[1].alt_text == "Clip" and mixed.images[2].alt_text == "" and mixed.images[3].alt_text == "B")
+	assert(mixed.bbcode.count("[img]") == 4)
 	var code_result := MarkdownParser.to_bbcode("```\n![not an image](https://example.com/code.png)\n```")
 	assert(code_result.image_urls.is_empty())
 	pass
@@ -869,7 +870,7 @@ func local_file_link_prefix_test() -> void:
 	var video_bbcode := MarkdownParser.inline_to_bbcode("[clip.mp4](<C:/clips/clip.mp4>)")
 	# A file link draws the same [FileIcon] glyph as the editor row: known type, own fill, body size.
 	assert(Icons.icon("image") in image_bbcode and "sprite.png" in image_bbcode)
-	assert(Icons.icon("video") in video_bbcode and "clip.mp4" in video_bbcode)
+	assert(video_bbcode == "[img]C:/clips/clip.mp4[/img]")
 	assert(Icons.icon("audio") in audio_bbcode and "voice.WAV" in audio_bbcode)
 	assert(Icons.icon("json") in config_bbcode and "settings.json" in config_bbcode)
 	assert(Icons.icon("markdown") in document_bbcode and "README.md" in document_bbcode)
@@ -910,20 +911,54 @@ func markdown_video_preview_test() -> void:
 	assert(VideoHelper.is_video_path("https://example.com/demo.mp4?token=1"))
 	assert(not VideoHelper.is_video_path("C:/clips/demo.png"))
 	var video_bbcode := MarkdownParser.inline_to_bbcode("![GAI_零点二_电子05_4K.mp4](<D:/B站视频/10.GAI零点二/GAI_零点二_电子05_4K.mp4>)")
-	assert(Icons.icon("video") in video_bbcode and "GAI_零点二_电子05_4K.mp4" in video_bbcode)
-	assert("[img]D:/" not in video_bbcode)
+	assert(video_bbcode == "[img]D:/B站视频/10.GAI零点二/GAI_零点二_电子05_4K.mp4[/img]")
+	for url: String in ["demo.ogv", "demo.webm", "https://example.org/demo.mp4", "custom://demo.mp4"]:
+		var result := MarkdownParser.to_bbcode("![clip](%s)" % url)
+		assert(result.image_urls.is_empty() and "[url " in result.bbcode)
+	var linked := MarkdownParser.to_bbcode("[![still](still.png)](https://example.com)")
+	assert(linked.image_urls == ["still.png"] and "[url " in linked.bbcode)
+	var mixed := MarkdownParser.to_bbcode("before [clip](demo.mp4) middle ![still](still.png) after")
+	assert(mixed.image_urls == ["demo.mp4", "still.png"])
+	assert(mixed.bbcode == "before [img]demo.mp4[/img] middle [img]still.png[/img] after")
 	pass
 
 
-func remote_image_download_state_test() -> void:
+func inline_video_cover_test() -> void:
+	var clip := "res://test/cpp/silent.mp4"
+	var text := "[clip](%s) ![again](%s) ![icon](%s)" % [clip, clip, Icons.MDI_PLAY_ARROW]
+	var label := MarkdownHelper.create_rich_text_label(Colors.primary_text, text, true)
+	label.size = Vector2(480, 320)
+	gdf.gdf_node.add_child(label)
+	assert(label.images.size() == 3)
+	assert(label.images[0].url == clip and label.images[1].url == clip and label.images[2].url == Icons.MDI_PLAY_ARROW)
+	assert(label.image_textures.size() == 2)
+	for frame in 300:
+		await label.get_tree().process_frame
+		if label.image_textures[clip] != null:
+			break
+	var cover := label.image_textures[clip]
+	assert(cover != null and cover.get_size() == Vector2(96, 64))
+	assert(label.image_width(1, 48) == 48)
+	MarkdownHelper.update_rich_text_label_text(label, text, false)
+	assert(label.images.is_empty() and label.image_textures.is_empty())
+	MarkdownHelper.update_rich_text_label_text(label, text, true)
+	MarkdownHelper.update_rich_text_label_text(label, "[remote](https://example.org/video.mp4) `[code](video.mp4)`", true)
+	await ExecutorHelper.async_execute(func() -> bool: return true)
+	await label.get_tree().process_frame
+	assert(label.images.is_empty() and label.image_textures.is_empty())
+	label.free()
+	pass
+
+
+func media_loading_state_test() -> void:
 	var markdown_label := MarkdownRichTextLabel.new()
 	var image_url := "https://example.com/image.png"
-	assert(MarkdownRender.image_download_meta_key(image_url) != MarkdownRender.image_download_meta_key("https://example.com/other.png"))
-	assert(not markdown_label.has_meta(MarkdownRender.image_download_meta_key(image_url)))
-	MarkdownRender.set_image_downloading(markdown_label, image_url, true)
-	assert(markdown_label.has_meta(MarkdownRender.image_download_meta_key(image_url)))
-	MarkdownRender.set_image_downloading(markdown_label, image_url, false)
-	assert(not markdown_label.has_meta(MarkdownRender.image_download_meta_key(image_url)))
+	assert(MarkdownRender.media_loading_meta_key(image_url) != MarkdownRender.media_loading_meta_key("https://example.com/other.png"))
+	assert(not markdown_label.has_meta(MarkdownRender.media_loading_meta_key(image_url)))
+	MarkdownRender.set_media_loading(markdown_label, image_url, true)
+	assert(markdown_label.has_meta(MarkdownRender.media_loading_meta_key(image_url)))
+	MarkdownRender.set_media_loading(markdown_label, image_url, false)
+	assert(not markdown_label.has_meta(MarkdownRender.media_loading_meta_key(image_url)))
 	markdown_label.free()
 	pass
 

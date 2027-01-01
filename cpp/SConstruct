@@ -1,52 +1,35 @@
 #!/usr/bin/env python
 import os
-import sys
 
-from methods import print_error
+from video_build import add_video
 
-libname = "gai_cpp"
-godot_cpp_path = os.path.normpath(os.path.join("..", ".dependency", "godot-cpp"))
-
-localEnv = Environment(tools=["default"], PLATFORM="")
-
-customs = ["custom.py"]
-customs = [os.path.abspath(path) for path in customs]
-
-opts = Variables(customs, ARGUMENTS)
-opts.Update(localEnv)
-
-Help(opts.GenerateHelpText(localEnv))
-
-env = localEnv.Clone()
-
-if not (os.path.isdir(godot_cpp_path) and os.listdir(godot_cpp_path)):
-	print_error(
-		f"godot-cpp is not available at {godot_cpp_path}.\n"
-		"Clone it first:\n"
-		"  git clone --depth 1 https://github.com/godotengine/godot-cpp.git .dependency/godot-cpp"
-	)
-	sys.exit(1)
+godot_cpp = "../.dependency/godot-cpp/SConstruct"
+if not os.path.isfile(godot_cpp):
+	raise RuntimeError(f"Missing {godot_cpp}. See cpp/README.md for godot-cpp setup.")
 
 env = SConscript(
-	os.path.join(godot_cpp_path, "SConstruct"),
-	{"api_version": "4.8", "env": env, "customs": customs},
+	godot_cpp,
+	{"api_version": "4.8", "customs": [os.path.abspath("custom.py")]},
 )
 
+platform = env["platform"]
 env.Append(CPPPATH=["src/"])
-sources = Glob("src/*.cpp")
+video_objects, runtime = add_video(env)
+sources = Glob("src/*.cpp") + video_objects
 
-if env["platform"] == "windows":
+if platform == "windows":
 	env.Append(LIBS=["user32", "gdi32", "ole32", "oleaut32", "shell32", "uiautomationcore", "dwmapi"])
 
 # .dev doesn't inhibit compatibility, so we don't need to key it.
 # .universal just means "compatible with all relevant arches" so we don't need to key it.
 suffix = env["suffix"].replace(".dev", "").replace(".universal", "")
 
-lib_filename = "{}{}{}{}".format(env.subst("$SHLIBPREFIX"), libname, suffix, env.subst("$SHLIBSUFFIX"))
+if platform == "macos":
+	suffix = suffix.removesuffix("." + env["arch"])
 
 library = env.SharedLibrary(
-	"bin/{}/{}".format(env["platform"], lib_filename),
+	f"bin/{platform}/${{SHLIBPREFIX}}gai_cpp{suffix}$SHLIBSUFFIX",
 	source=sources,
 )
 
-Default(library)
+Default(library, runtime)

@@ -1,5 +1,6 @@
 #include "register_types.h"
 
+#include "video/ffmpeg_video_stream.h"
 #include "global_hotkey.h"
 #include "native_os.h"
 #include "summator.h"
@@ -18,6 +19,8 @@ void initialize_gai_cpp_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(Summator);
 	GDREGISTER_CLASS(GlobalHotkey);
 	GDREGISTER_CLASS(NativeOS);
+	GDREGISTER_ABSTRACT_CLASS(FFmpegVideoStreamPlayback);
+	GDREGISTER_CLASS(FFmpegVideoStream);
 	GlobalHotkey::create_singleton();
 	NativeOS::create_singleton();
 }

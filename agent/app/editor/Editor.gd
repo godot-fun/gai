@@ -393,12 +393,14 @@ func reveal_active_tab() -> void:
 
 func show_active(rebuild_tab_cards: bool = false, previous_index: int = -1) -> void:
 	var document := tabs.active()
-	if active_view != null:
+	# Closing a background tab must not interrupt playback in the current one.
+	if active_view != null and (document == null or view_cache.get(document.path) != active_view):
 		if active_view.get_parent() == editor_host:
+			active_view.deactivate()
 			editor_host.remove_child(active_view)
 		active_view = null
 	prune_view_cache()
-	if document != null:
+	if document != null and active_view == null:
 		active_view = view_cache.get(document.path)
 		if active_view == null:
 			active_view = EditorViewFactory.create(document)
@@ -414,7 +416,8 @@ func show_active(rebuild_tab_cards: bool = false, previous_index: int = -1) -> v
 		refresh_active_tab(previous_index, tabs.active_index)
 	reveal_active_file()
 	focus_active_editor()
-	SchedulerBus.schedule(tabs.save, 1000)
+	# The final save runs in _exit_tree. Discard pending callbacks with their editor.
+	create_tween().tween_callback(tabs.save).set_delay(1.0)
 	pass
 
 

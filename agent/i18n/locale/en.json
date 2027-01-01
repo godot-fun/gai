@@ -32,6 +32,19 @@
     "folder": "Folder",
     "file": "File"
   },
+  "video_preview": {
+    "title": "Video Preview",
+    "load_error": "Unable to play this video",
+    "play": "Play",
+    "pause": "Pause",
+    "replay": "Replay",
+    "seek": "Seek",
+    "volume": "Volume",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "fullscreen": "Full screen",
+    "exit_fullscreen": "Exit full screen"
+  },
   "file_dialog": {
     "path": "Path:",
     "favorites": "Favorites:",

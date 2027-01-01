@@ -9,6 +9,7 @@ static func cache_dirs_live_in_shared_data_test() -> void:
 	assert(CacheManager.get_web_screenshot_cache_dir().begins_with(shared_root))
 	assert(CacheManager.get_clipboard_cache_dir().begins_with(shared_root))
 	assert(CacheManager.get_markdown_image_cache_dir().begins_with(shared_root))
+	assert(CacheManager.get_video_cover_cache_dir().begins_with(shared_root))
 	pass
 
 
@@ -19,4 +20,5 @@ static func cache_dirs_stay_out_of_cloud_test() -> void:
 	assert(not CacheManager.get_web_screenshot_cache_dir().begins_with(cloud_root))
 	assert(not CacheManager.get_clipboard_cache_dir().begins_with(cloud_root))
 	assert(not CacheManager.get_markdown_image_cache_dir().begins_with(cloud_root))
+	assert(not CacheManager.get_video_cover_cache_dir().begins_with(cloud_root))
 	pass

@@ -32,6 +32,19 @@
     "folder": "文件夹",
     "file": "文件"
   },
+  "video_preview": {
+    "title": "视频预览",
+    "load_error": "无法播放此视频",
+    "play": "播放",
+    "pause": "暂停",
+    "replay": "重新播放",
+    "seek": "播放进度",
+    "volume": "音量",
+    "mute": "静音",
+    "unmute": "取消静音",
+    "fullscreen": "全屏",
+    "exit_fullscreen": "退出全屏"
+  },
   "file_dialog": {
     "path": "路径：",
     "favorites": "收藏夹：",

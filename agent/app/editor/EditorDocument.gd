@@ -3,7 +3,7 @@ extends RefCounted
 
 ## One file open in the editor. Text files own a buffer; view-only files only use [member path].
 
-enum Kind { TEXT, IMAGE, MODEL_3D }
+enum Kind { TEXT, IMAGE, MODEL_3D, VIDEO }
 
 const SAMPLE_BYTES: int = 8192
 
@@ -27,6 +27,8 @@ func refresh_kind() -> void:
 			kind = Kind.IMAGE
 		FileColors.Category.MODEL_3D:
 			kind = Kind.MODEL_3D
+		FileColors.Category.VIDEO:
+			kind = Kind.VIDEO
 		_:
 			kind = Kind.TEXT
 	if not is_text():
@@ -70,8 +72,7 @@ static func read(file_path: String) -> EditorDocument:
 	return file
 
 
-## Text, config, and image files open, plus the 3D formats [Model3DHelper] can read. Audio and video do
-## not. Other files require a text-like sample.
+## Media views only accept formats supported by their loaders. Other files require a text-like sample.
 static func can_open(file_path: String) -> bool:
 	var normalized := FileUtils.normalize_path(file_path)
 	if normalized.is_empty() or not FileAccess.file_exists(normalized) or DirAccess.dir_exists_absolute(normalized):
@@ -81,9 +82,13 @@ static func can_open(file_path: String) -> bool:
 		return true
 	if category == FileColors.Category.MODEL_3D:
 		return Model3DHelper.is_model_path(normalized)
-	if category == FileColors.Category.AUDIO or category == FileColors.Category.VIDEO:
+	if category == FileColors.Category.VIDEO:
+		return VideoHelper.can_play(normalized)
+	if category == FileColors.Category.AUDIO:
 		return false
 	return not contains_nul(normalized)
+
+
 static func contains_nul(file_path: String) -> bool:
 	var file := FileAccess.open(file_path, FileAccess.READ)
 	if file == null:

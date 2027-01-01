@@ -103,8 +103,8 @@ static var re_inline_code: RegEx = compile_regex(r"(?<!`)(`+)(?!`)([^\n]+?)(?<!`
 static var re_cjk := compile_regex(r"[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]")
 static var re_short_label := compile_regex(r"^\p{Han}{2,8}$")
 static var re_chinese_ending := compile_regex(r"(\p{Han})(\p{Han}[。！？，、；…]?[」』】）》”]?)$")
-static var re_image: RegEx = compile_regex(r"!\[([^\]]*)\]\(" + LINK_DEST + LINK_TITLE + r"\)") # ![alt](url) → [img]
-static var re_link: RegEx = compile_regex(r"\[([^\]]+)\]\(" + LINK_DEST + LINK_TITLE + r"\)") # [label](url) → [url]
+# Match images and links together so video links and ordinary images keep source order.
+static var re_link: RegEx = compile_regex(r"!?\[([^\[\]]*)\]\(" + LINK_DEST + LINK_TITLE + r"\)")
 static var re_dunder: RegEx = compile_regex("(?<![A-Za-z0-9])__[A-Za-z_][A-Za-z0-9_]*__(?![A-Za-z0-9])") # keep __init__
 static var re_bold_italic: RegEx = compile_regex(r"(?<!\*)\*\*\*(?!\*|\s)([^\n]+?)(?<!\s)\*\*\*(?!\*)") # ***both***
 static var re_bold: RegEx = compile_regex(r"(?<!\*)\*\*(?!\*|\s)([^\n]+?)(?<!\s)\*\*(?!\*)") # **bold**
@@ -119,7 +119,7 @@ static var re_list_prefix: RegEx = compile_regex(r"^([ \t]*)(?:[-*+]|([0-9]+)[.)
 
 enum InlineReplacement {
 	INLINE_CODE, HEADING_CODE, TABLE_CODE,
-	IMAGE, LINK, DUNDER_LITERAL,
+	LINK, DUNDER_LITERAL,
 	HTML_UNDERLINE, BOLD_ITALIC, BOLD, STRIKE, ITALIC,
 }
 
@@ -671,11 +671,12 @@ static func inline_body(text: String, parts: Array[String], result: MarkdownPars
 	if not whole_line and re_short_label.search(text) != null:
 		return WORD_JOINER.join(text.split(""))
 
-	# Images precede links, Python special names precede emphasis, and the
-	# longest emphasis markers take priority. Code spans are already protected.
+	# Protect code and links before emphasis, then match the longest markers first.
 	var s := regex_sub(text, re_html_underline, InlineReplacement.HTML_UNDERLINE, parts, result)
-	s = regex_sub(s, re_image, InlineReplacement.IMAGE, parts, result)
 	s = regex_sub(s, re_link, InlineReplacement.LINK, parts, result)
+	# A linked image such as [![alt](image.png)](page) now has a protected inner label.
+	if s.contains("]("):
+		s = regex_sub(s, re_link, InlineReplacement.LINK, parts, result)
 	s = regex_sub(s, re_dunder, InlineReplacement.DUNDER_LITERAL, parts, result)
 	s = regex_sub(s, re_bold_italic, InlineReplacement.BOLD_ITALIC, parts, result)
 	s = regex_sub(s, re_bold, InlineReplacement.BOLD, parts, result)
@@ -693,8 +694,8 @@ static func replace_inline_match(match: RegExMatch, replacement: InlineReplaceme
 			if code.begins_with(" ") and code.ends_with(" ") and StringUtils.is_not_blank(code):
 				code = code.substr(1, code.length() - 2)
 			return protect(parts, add_code_background(code, replacement))
-		InlineReplacement.IMAGE, InlineReplacement.LINK:
-			return protect(parts, format_inline_link(match, replacement == InlineReplacement.IMAGE, parts, result))
+		InlineReplacement.LINK:
+			return protect(parts, format_inline_link(match, match.get_string(0).begins_with("!"), parts, result))
 		InlineReplacement.DUNDER_LITERAL:
 			var word := match.get_string(0)
 			var qualified := match.get_start() > 0 and match.subject[match.get_start() - 1] == "."
@@ -706,14 +707,17 @@ static func replace_inline_match(match: RegExMatch, replacement: InlineReplaceme
 			return protect(parts, INLINE_FORMATS[replacement] % body)
 
 
-## A video written as an image still opens as a file link. Preserve its icon
-## even in prose, and use the file name when the author omitted the label.
+## Local videos share image layout and click targets. Unsupported videos stay file links.
 static func format_inline_link(match: RegExMatch, is_image: bool, parts: Array[String], result: MarkdownParseResult) -> String:
 	var label := match.get_string(1)
 	var url := parse_link_destination(match.get_string(2))
 	if url.begins_with(COPY_CODE_PREFIX):
 		return escape_bbcode_literals(label)
-	if is_image and not VideoHelper.is_video_path(url):
+	var inline_media := is_image
+	if VideoHelper.is_video_path(url):
+		var local := not url.contains("://") or url.begins_with("file://") or url.begins_with("res://")
+		inline_media = local and VideoHelper.can_extract_first_frame(MarkdownHelper.without_link_anchor(url))
+	if inline_media:
 		if label.contains(PROTECT_START):
 			label = strip_layout_spacing(visible_text(restore_protected(label, parts)))
 		result.images.append(MarkdownParseResult.InlineImage.new(url, label))

@@ -1,4 +1,4 @@
-﻿[gd_scene format=3]
+[gd_scene format=3]
 
 [ext_resource type="Script" path="res://agent/test/visual/serval_life_coat/LuminousLatticePreview.gd" id="1_preview"]
 [ext_resource type="Script" path="res://agent/views/visuals/serval_life_coat/ServalLifeCoat.gd" id="2_effect"]

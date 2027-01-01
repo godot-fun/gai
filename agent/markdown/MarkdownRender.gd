@@ -53,26 +53,50 @@ static func append_markdown_image(markdown_label: MarkdownRichTextLabel, image: 
 	pass
 
 
-## Local files and cached downloads use the same loader. Only a cache miss needs
-## a pending flag, since a streaming update may ask for the same URL again.
+## A stream delta can request the same download or video frame before it finishes.
 static func load_markdown_image(markdown_label: MarkdownRichTextLabel, image_url: String) -> void:
 	var remote := HttpUtils.is_valid_http_url(image_url)
 	var path := CacheManager.get_markdown_remote_image_cache_path(image_url) if remote else image_url
 	var download := remote and not FileAccess.file_exists(path)
+	var video := not remote and VideoHelper.is_video_path(image_url)
 	var texture: Texture2D
-	if download:
-		if markdown_label.has_meta(image_download_meta_key(image_url)):
+	if download or video:
+		if markdown_label.has_meta(media_loading_meta_key(image_url)):
 			return
-		set_image_downloading(markdown_label, image_url, true)
-		texture = await download_remote_image_texture(image_url, path)
+		set_media_loading(markdown_label, image_url, true)
+		if video:
+			# Only a click may search the workspace recursively for a missing link.
+			var target := MarkdownHelper.document_link_path(image_url, markdown_label.document_path)
+			var local := MarkdownHelper.resolve_local_link(target)
+			if local.is_empty():
+				texture = IconStyle.tinted(Icons.MDI_PLAY_CIRCLE, Colors.secondary_text, ControlSize.icon_lg)
+			else:
+				texture = await async_video_cover(local)
+		else:
+			texture = await download_remote_image_texture(image_url, path)
 	else:
 		texture = await ResourceHelper.async_load(path)
 	if not is_instance_valid(markdown_label):
 		return
-	if download:
-		set_image_downloading(markdown_label, image_url, false)
+	if download or video:
+		set_media_loading(markdown_label, image_url, false)
 	update_label_image(markdown_label, image_url, texture)
 	pass
+
+
+## RichTextLabel draws a single texture per inline image. Decorate only the display copy.
+static func async_video_cover(path: String) -> Texture2D:
+	var frame := await VideoThumbnailCache.async_load_image(path)
+	if frame == null:
+		return null
+	var edge := mini(ControlSize.xxl, mini(frame.get_width(), frame.get_height()) / 2)
+	if edge > 0:
+		var badge := Image.new()
+		var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><circle cx="24" cy="24" r="24" fill="black" fill-opacity=".68"/><path d="M18 13L35 24L18 35Z" fill="white"/></svg>'
+		badge.load_svg_from_string(svg, edge / 48.0)
+		frame.convert(Image.FORMAT_RGBA8)
+		frame.blend_rect(badge, Rect2i(Vector2i.ZERO, badge.get_size()), (frame.get_size() - badge.get_size()) / 2)
+	return ImageTexture.create_from_image(frame)
 
 
 static func update_label_image(markdown_label: MarkdownRichTextLabel, image_url: String, texture: Texture2D) -> void:
@@ -106,14 +130,14 @@ static func download_remote_image_texture(image_url: String, cache_path: String)
 	return texture
 
 
-static func set_image_downloading(markdown_label: MarkdownRichTextLabel, image_url: String, downloading: bool) -> void:
-	var meta_key := image_download_meta_key(image_url)
-	if downloading:
+static func set_media_loading(markdown_label: MarkdownRichTextLabel, image_url: String, loading: bool) -> void:
+	var meta_key := media_loading_meta_key(image_url)
+	if loading:
 		markdown_label.set_meta(meta_key, true)
 		return
 	markdown_label.remove_meta(meta_key)
 	pass
 
 
-static func image_download_meta_key(image_url: String) -> StringName:
-	return StringName("image_" + image_url.sha256_text())
+static func media_loading_meta_key(image_url: String) -> StringName:
+	return StringName("media_" + image_url.sha256_text())

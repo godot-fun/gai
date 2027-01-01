@@ -1,0 +1,2 @@
+﻿build_ffmpeg.sh text eol=lf
+bin/LICENSE.LGPL text eol=lf

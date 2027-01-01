@@ -160,4 +160,4 @@ test/   zfoo tests                           agent/test/   app tests
 
 ## 📄 License
 
-MIT — see [LICENSE](LICENSE).
+GAI uses the [MIT License](LICENSE). FFmpeg is distributed under the [GNU LGPL 2.1 or later](cpp/bin/LICENSE.LGPL).

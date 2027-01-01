@@ -19,3 +19,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Portions of cpp/src/video (MIT License above)
+Copyright (c) 2018 Álex Román (EIRTeam)
+Copyright (c) 2023-present Álex Román (EIRTeam) & contributors.
+
+FFmpeg
+======
+
+GAI dynamically links to FFmpeg under the GNU LGPL version 2.1 or later.
+See cpp/bin/LICENSE.LGPL for the full license and the GAI release page
+for matching source and build instructions.
+https://github.com/godot-fun/gai/releases
