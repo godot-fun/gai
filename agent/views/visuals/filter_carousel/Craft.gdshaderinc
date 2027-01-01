@@ -28,14 +28,18 @@ float yarn_loop(vec2 at) {
 	return 0.195 + 0.84 * wool;
 }
 
-vec3 cable_knit(vec2 uv, vec2 size, out vec2 projection) {
+vec2 knit_strain(vec2 p) {
+	return vec2(sin(0.016 * p.x + 0.022 * p.y - 0.82 * signal_time), cos(0.028 * p.x - 0.0067 * p.y + 1.07 * signal_time));
+}
+
+vec3 cable_knit(vec2 uv, vec2 size) {
 	float t = signal_time;
 	vec2 p = uv * size;
 	float ink = plate_at(uv, 4.33);
-	float flex = sin(0.016 * p.x + 0.022 * p.y - 0.82 * t);
-	float stretch = cos(0.028 * p.x - 0.0067 * p.y + 1.07 * t);
+	vec2 strain = knit_strain(p);
+	float flex = strain.x;
+	float stretch = strain.y;
 	vec2 fold = vec2(5.1 * flex + 2.4 * stretch, 4.7 * stretch + 2.8 * flex);
-	projection = uv + 0.47 * fold / size;
 	vec2 q = turn(p + fold, -0.214) / vec2(22.0, 17.25);
 	float wave = cos(0.64 * q.x - 0.22 * q.y + 0.87 * t);
 	float column = floor(q.x / 10.0 + 0.5);
@@ -82,7 +86,11 @@ float dye_band(float z, float centre, float width, float blur) {
 	return mix(coverage, 2.0 * width, smoothstep(0.14, 0.47, blur));
 }
 
-vec3 combed_marble(vec2 uv, vec2 size, out vec2 projection) {
+float marble_rake(vec2 q) {
+	return sin(0.73 * signal_time - q.y * 0.81 + q.x * 0.64);
+}
+
+vec3 combed_marble(vec2 uv, vec2 size) {
 	vec2 p = uv * size;
 	float t = signal_time;
 	float soak = plate_at(uv, 4.45);
@@ -90,7 +98,7 @@ vec3 combed_marble(vec2 uv, vec2 size, out vec2 projection) {
 	float pool = fractal_noise(p / 162.0);
 	vec2 q = turn(p, 0.147) / vec2(152.0, 217.0);
 	q += (pool - 0.5) * 0.175 + (tooth - 0.5) * 0.0024;
-	float rake = sin(0.443 * t - q.y * 0.81 + q.x * 0.64);
+	float rake = marble_rake(q);
 	q.x += 0.065 * sin(2.8 * q.y + 0.19 * t) + 0.031 * rake;
 	q.y += 0.047 * sin(2.97 * q.x - 0.23 * t + 0.17 * rake);
 	// Vorticity dies out at each boundary. Offset alternate rows so that
@@ -103,7 +111,6 @@ vec3 combed_marble(vec2 uv, vec2 size, out vec2 projection) {
 	q = centre + turn(arm, wind * (1.3 + 0.53 * rake));
 	q.x += (0.062 + 0.035 * rake) * cos(6.283185 * q.y);
 	float tooth_path = cos(6.283185 * q.x);
-	projection = uv + vec2(1.8 * rake, 3.8 * tooth_path) / size;
 	q.y += (0.391 + 0.074 * sin(0.42 * t + q.x)) * tooth_path / (1.43 - 0.54 * tooth_path);
 	q.x += 0.075 * sin(4.2 * q.y - 0.25 * t + 0.42 * soak);
 	vec2 river = q + 0.029 * sin(q.yx * 5.9 + 0.43 * t);

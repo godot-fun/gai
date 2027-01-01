@@ -4,7 +4,7 @@ extends VisualEffect
 ## Full-screen post presets advance each assistant turn; failures briefly disturb the current frame.
 
 const SHADER_PATH := "res://agent/views/visuals/filter_carousel/FilterCarousel.gdshader"
-const TRANSITION_SECONDS := 1.0
+const TRANSITION_SECONDS := 1.6
 const FADE_SECONDS := 0.64
 const HOLD_SECONDS := 0.72
 const FAULT_SECONDS := 0.58
@@ -200,7 +200,9 @@ func _process(delta: float) -> void:
 	if next_index >= 0:
 		# A slow frame should advance the blend only as far as the material clock.
 		progress = minf(1.0, progress + minf(delta, MAX_MOTION_STEP) / TRANSITION_SECONDS)
-		if progress >= 1.0:
+		# Rounding at 60 Hz can leave the final frame just short of one.
+		if is_equal_approx(progress, 1.0):
+			progress = 1.0
 			apply_preset(next_index)
 			hold = HOLD_SECONDS
 		else:
@@ -260,6 +262,9 @@ func show_next_preset() -> void:
 	next_index = preset_order[preset_cursor]
 	progress = 0.0
 	configure_preset(incoming_material, PRESETS[next_index])
+	# Both layers must project the lettering to the same place during a large sweep.
+	filter_material.set_shader_parameter("peer_mode", PRESETS[next_index]["mode"])
+	incoming_material.set_shader_parameter("peer_mode", filter_material.get_shader_parameter("mode"))
 	incoming.show()
 	pass
 

@@ -13,9 +13,14 @@ uniform float pattern_scale = 1.0;
 uniform vec4 ink_color : source_color = vec4(1.0);
 uniform float surface_mix = 0.4;
 uniform int mode = 1;
+uniform int peer_mode = 1;
 uniform float strength : hint_range(0.0, 1.0) = 1.0;
 uniform float grain_strength = 0.0;
 uniform float vignette_strength = 0.0;
+
+// Register every exposure of the UI with the sharp print, including the
+// smaller mip levels used for glow, paper relief and reflected light.
+varying vec2 plate_offset;
 
 float luminance(vec3 color) {
 	return dot(color, vec3(0.299, 0.587, 0.114));
@@ -65,7 +70,7 @@ float exposure(vec3 c) {
 }
 
 float plate_at(vec2 uv, float lod) {
-	return exposure(textureLod(ui, uv, lod + log2(pattern_scale)).rgb);
+	return exposure(textureLod(ui, uv + plate_offset, lod + log2(pattern_scale)).rgb);
 }
 
 vec2 turn(vec2 p, float radians) {
@@ -119,11 +124,11 @@ vec2 surface_sample(int pair_id) {
 #include "res://agent/views/visuals/filter_carousel/Growth.gdshaderinc"
 #include "res://agent/views/visuals/filter_carousel/Craft.gdshaderinc"
 #include "res://agent/views/visuals/filter_carousel/Optics.gdshaderinc"
+#include "res://agent/views/visuals/filter_carousel/Projection.gdshaderinc"
 
 // Resolve the live image at full resolution. The wide samples that drive
 // the material cannot carry glyphs, coloured syntax or single-pixel rules.
-vec3 screen_print(vec2 at, vec2 size, vec3 material) {
-	vec3 image = textureLod(ui, at, 0.0).rgb;
+vec3 screen_print(vec2 at, vec2 size, vec3 image, vec3 material) {
 	vec3 local = textureLod(ui, at, 1.6 + log2(pattern_scale)).rgb;
 	vec3 field = textureLod(ui, at, 3.1 + log2(pattern_scale)).rgb;
 	vec3 dye = ink_color.rgb;
@@ -188,9 +193,14 @@ void fragment() {
 	vec2 resolution = vec2(textureSize(ui, 0));
 	vec2 screen_size = resolution / pattern_scale;
 	vec2 pixel = uv * resolution;
+	// Both inks follow one moving image. Only fading the effect itself
+	// should bring the screen back to its original coordinates.
+	int from_mode = incoming ? peer_mode : mode;
+	int to_mode = incoming ? mode : peer_mode;
+	float sweep = smoothstep(0.5, 1.0, COLOR.a * strength);
+	plate_offset = sweep * screen_offset(from_mode, to_mode, reveal, uv, screen_size);
 	// Both sides of a transition use the exact same unfiltered canvas.
 	vec3 source = texelFetch(ui, ivec2(pixel), 0).rgb;
-	vec2 at = uv;
 	vec3 filtered = source;
 	if (mode == 1) {
 		filtered = noir(uv, screen_size);
@@ -201,43 +211,43 @@ void fragment() {
 	} else if (mode == 31) {
 		filtered = impasto(uv, screen_size);
 	} else if (mode == 32) {
-		filtered = watercolor(uv, screen_size, at);
+		filtered = watercolor(uv, screen_size);
 	} else if (mode == 56) {
 		filtered = wax_pencil(uv, screen_size);
 	} else if (mode == 95) {
 		filtered = intaglio(uv, screen_size);
 	} else if (mode == 8) {
-		filtered = cathode_ray(uv, screen_size, at);
+		filtered = cathode_ray(uv, screen_size);
 	} else if (mode == 43) {
 		filtered = character_display(uv, screen_size);
 	} else if (mode == 96) {
 		filtered = trace_monitor(uv, screen_size);
 	} else if (mode == 41) {
-		filtered = column_sort(uv, screen_size, at);
+		filtered = column_sort(uv, screen_size);
 	} else if (mode == 76) {
 		filtered = origami(uv, screen_size);
 	} else if (mode == 77) {
 		filtered = isometric(uv, screen_size);
 	} else if (mode == 28) {
-		filtered = mirror_cut(uv, screen_size, at);
+		filtered = mirror_cut(uv, screen_size);
 	} else if (mode == 84) {
-		filtered = logarithmic_spiral(uv, screen_size, at);
+		filtered = logarithmic_spiral(uv, screen_size);
 	} else if (mode == 65) {
 		filtered = topography(uv, screen_size);
 	} else if (mode == 97) {
-		filtered = refractive_sheet(uv, screen_size, at);
+		filtered = refractive_sheet(uv, screen_size);
 	} else if (mode == 59) {
-		filtered = fluted_glass(uv, screen_size, at);
+		filtered = fluted_glass(uv, screen_size);
 	} else if (mode == 60) {
-		filtered = fresnel_lens(uv, screen_size, at);
+		filtered = fresnel_lens(uv, screen_size);
 	} else if (mode == 78) {
-		filtered = leaded_glass(uv, screen_size, at);
+		filtered = leaded_glass(uv, screen_size);
 	} else if (mode == 80) {
 		filtered = stone(uv, screen_size);
 	} else if (mode == 99) {
-		filtered = brocade(uv, screen_size, at);
+		filtered = brocade(uv, screen_size);
 	} else if (mode == 61) {
-		filtered = liquid_chrome(uv, screen_size, at);
+		filtered = liquid_chrome(uv, screen_size);
 	} else if (mode == 93) {
 		filtered = diffraction(uv, screen_size);
 	} else if (mode == 100) {
@@ -245,11 +255,11 @@ void fragment() {
 	} else if (mode == 101) {
 		filtered = basalt_rift(uv, screen_size);
 	} else if (mode == 102) {
-		filtered = coral_labyrinth(uv, screen_size, at);
+		filtered = coral_labyrinth(uv, screen_size);
 	} else if (mode == 103) {
-		filtered = cable_knit(uv, screen_size, at);
+		filtered = cable_knit(uv, screen_size);
 	} else if (mode == 104) {
-		filtered = combed_marble(uv, screen_size, at);
+		filtered = combed_marble(uv, screen_size);
 	} else if (mode == 105) {
 		filtered = offset_rosette(uv, screen_size);
 	} else if (mode == 106) {
@@ -257,11 +267,11 @@ void fragment() {
 	} else if (mode == 107) {
 		filtered = porcelain_gyroid(uv, screen_size);
 	} else if (mode == 108) {
-		filtered = crown_cut(uv, screen_size, at);
+		filtered = crown_cut(uv, screen_size);
 	} else if (mode == 109) {
-		filtered = thin_film(uv, screen_size, at);
+		filtered = thin_film(uv, screen_size);
 	} else if (mode == 110) {
-		filtered = aurora_veil(uv, screen_size, at);
+		filtered = aurora_veil(uv, screen_size);
 	} else if (mode == 111) {
 		filtered = cloisonne_fans(uv, screen_size);
 	}
@@ -277,13 +287,9 @@ void fragment() {
 	float vignette = 1.0 - dot(centered, centered) * vignette_strength;
 	filtered *= clamp(mix(vignette, 1.0, light_stock() ? 0.54 : 0.0), 0.25, 1.0);
 
-	// Both projections meet at the original UI during the dissolve. A displaced
-	// copy would otherwise double each stroke as the other image becomes visible.
-	float opacity = incoming ? reveal : 1.0 - reveal;
-	float bend = smoothstep(0.5, 1.0, opacity * COLOR.a * strength);
-	vec2 border = min(uv, 1.0 - uv) * screen_size;
-	at = mix(uv, at, bend * smoothstep(vec2(0.0), vec2(16.0), border));
-	filtered = screen_print(at, screen_size, clamp(filtered, 0.0, 1.0));
+	vec2 at = uv + plate_offset;
+	vec3 image = textureLod(ui, at, 0.0).rgb;
+	filtered = screen_print(at, screen_size, image, clamp(filtered, 0.0, 1.0));
 	filtered += activity * 0.042 * (1.0 - filtered);
 	if (fault > 0.0) {
 		float band = random_noise(vec2(floor(pixel.y / 11.0), floor(TIME * 17.0)));
@@ -292,12 +298,13 @@ void fragment() {
 		vec3 split = vec3(texture(ui, uv + slip).r, source.g, texture(ui, uv - slip).b);
 		filtered = mix(filtered, split + vec3(0.72, 0.09, 0.12), pulse * 0.74);
 	}
-	// The base layer already carries the inherited fade. Bake the same fade into
-	// the incoming RGB so compositing the two never applies parent opacity twice.
+	// During a sweep, fade the ink over the moving image itself. Blending with
+	// the stationary canvas would leave a second copy of every moving stroke.
 	float amount = strength;
-	if (incoming) {
+	bool moving = dot(plate_offset, plate_offset) > 0.0;
+	if (incoming || moving) {
 		amount *= COLOR.a;
-		COLOR.a = reveal;
+		COLOR.a = incoming ? reveal : 1.0;
 	}
-	COLOR.rgb = mix(source, clamp(filtered, 0.0, 1.0), amount);
+	COLOR.rgb = mix(moving ? image : source, clamp(filtered, 0.0, 1.0), amount);
 }

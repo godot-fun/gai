@@ -119,16 +119,19 @@ vec3 basalt_rift(vec2 uv, vec2 size) {
 		mix(shell, vec3(0.29, 0.025, 0.023) + 0.78 * lava, smoothstep(0.01, 0.237, temp)) - 0.33 * light);
 }
 
+vec2 coral_tide(vec2 low) {
+	return vec2(sin(low.x + 1.7 * sin(low.y) + 0.72 * signal_time), cos(low.y - 1.3 * sin(low.x) - 0.63 * signal_time));
+}
+
 // A narrow band of wave numbers produces branching labyrinths. Carry the
 // field gradient through the sum to keep the coral ridges at a nearly
 // constant width as neighbouring channels connect and pinch shut.
-vec3 coral_labyrinth(vec2 uv, vec2 size, out vec2 projection) {
+vec3 coral_labyrinth(vec2 uv, vec2 size) {
 	vec2 p = uv * size;
 	float t = signal_time;
 	float ink = plate_at(uv, 4.3);
 	vec2 low = p / 103.0;
-	vec2 tide = vec2(sin(low.x + 1.7 * sin(low.y) + 0.72 * t), cos(low.y - 1.3 * sin(low.x) - 0.63 * t));
-	projection = uv + 3.8 * tide / size;
+	vec2 tide = coral_tide(low);
 	vec2 q = (p + 11.0 * tide) / 12.0;
 	float wave = 0.0;
 	vec2 gradient = vec2(0.0);

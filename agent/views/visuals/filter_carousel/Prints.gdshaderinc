@@ -88,22 +88,26 @@ vec3 impasto(vec2 uv, vec2 size) {
 	return stock(color * 0.88, mix(vec3(1.0, 0.94, 0.8), color, 0.76));
 }
 
+vec2 wash_phase(vec2 q, float pulp) {
+	return vec2(1.21 * signal_time + 3.8 * pulp + 1.71 * q.x - 1.27 * q.y, 0.81 * signal_time + 1.83 * q.y - 5.3 * pulp);
+}
+
 // Let water pull the two pigment fronts through a stationary fibre map.
 // The more mobile blue leaves a dark rim, the granulating ochre lags behind.
-vec3 watercolor(vec2 uv, vec2 size, out vec2 projection) {
+vec3 watercolor(vec2 uv, vec2 size) {
 	vec2 p = uv * size;
 	float t = signal_time;
 	float rough = fractal_noise(p * 0.067);
 	float fibres = value_noise(p * vec2(0.38, 0.68));
 	vec2 bleed = vec2(rough - 0.5, fractal_noise(p * 0.053 + 8.2) - 0.5);
-	projection = uv + 1.58 * bleed / size;
 	float density = plate_at(uv + 15.0 * bleed / size, 3.6);
 	float wash = plate_at(uv, 5.8);
 	vec2 q = p * 0.0043 + 0.14 * bleed;
 	float pulp = fractal_noise(q * 1.71);
-	float feed = 1.21 * t + 3.8 * pulp + 1.71 * q.x - 1.27 * q.y;
+	vec2 phase = wash_phase(q, pulp);
+	float feed = phase.x;
 	float bloom = sin(feed) + 0.42 * sin(1.67 * t + 4.3 * q.y + 2.7 * wash);
-	vec2 current = 0.108 * vec2(cos(feed), sin(0.81 * t + 1.83 * q.y - 5.3 * pulp));
+	vec2 current = 0.108 * vec2(cos(feed), sin(phase.y));
 	float wet = fractal_noise(q + 0.51 * wash + pulp * 0.68 + current);
 	float dry = fractal_noise(q * 1.48 + vec2(wet, rough * 0.14) - current.yx * 0.48 + 21.0);
 	float cobalt = wet + 0.24 * density + 0.056 * (fibres - 0.5) + 0.085 * bloom;
@@ -168,17 +172,24 @@ vec3 wax_pencil(vec2 uv, vec2 size) {
 
 // Rock the plate under raking light. The two walls of a groove catch
 // the light in succession. Deeper cuts carry more ink and a wider gold lip.
+vec2 engraving_pressure(vec2 axis, vec2 scroll) {
+	float t = signal_time;
+	float rake = 0.014 * axis.x + 0.008 * axis.y - 1.54 * t + 0.84 * scroll.x * scroll.y;
+	float load = cos(rake) + 0.49 * sin(0.011 * axis.y + 1.21 * t - scroll.x);
+	float stress = 0.56 * sin(rake + 0.85 * scroll.y) + 0.44 * sin(axis.y * 0.013 + 0.94 * t);
+	return vec2(load, stress);
+}
+
 vec3 intaglio(vec2 uv, vec2 size) {
 	vec2 axis = turn(uv * size, -0.36);
-	float t = signal_time;
 	float fine = plate_at(uv, 1.75);
 	float broad = plate_at(uv, 4.5);
 	float key = smoothstep(0.04, 0.36, abs(fine - broad));
 	float warp = 15.0 * broad + 4.5 * fine;
 	vec2 scroll = sin(axis * vec2(0.024, 0.032));
-	float rake = 0.014 * axis.x + 0.008 * axis.y - 1.54 * t + 0.84 * scroll.x * scroll.y;
-	float load = cos(rake) + 0.49 * sin(0.011 * axis.y + 1.21 * t - scroll.x);
-	float stress = 0.56 * sin(rake + 0.85 * scroll.y) + 0.44 * sin(axis.y * 0.013 + 0.94 * t);
+	vec2 pressure = engraving_pressure(axis, scroll);
+	float load = pressure.x;
+	float stress = pressure.y;
 	float a = axis.y + 23.0 * scroll.x * scroll.y + warp + 3.65 * stress;
 	float b = axis.x - 23.0 * scroll.y + 18.0 * scroll.x - warp - 2.72 * load;
 	float first = engraved_line(a, 11.0, 0.84 + 0.72 * fine + 0.22 * load);
@@ -199,12 +210,17 @@ vec3 intaglio(vec2 uv, vec2 size) {
 
 // Spatial transformations
 
+vec2 crease_phase(vec2 id) {
+	return vec2(1.23, 0.91) * signal_time + vec2(-dot(id, vec2(0.83, 0.49)), dot(id, vec2(-0.34, 1.37)));
+}
+
 // The sheet moves at its shared vertices. Keep each projection within
 // a quarter cell so that even the steepest fold cannot invert a triangle.
 vec3 crease_vertex(vec2 id) {
 	vec2 jitter = vec2(random_noise(id + 7.0), random_noise(id - 23.0)) - 0.5;
-	float phase = 1.23 * signal_time - dot(id, vec2(0.83, 0.49));
-	float buckle = 0.91 * signal_time + dot(id, vec2(-0.34, 1.37));
+	vec2 waves = crease_phase(id);
+	float phase = waves.x;
+	float buckle = waves.y;
 	float hinge = 2.0 * mod(id.x + id.y, 2.0) - 1.0;
 	vec2 shift = vec2(cos(phase + jitter.y), sin(buckle - jitter.x));
 	float height = 0.55 * (random_noise(id) - 0.5) + 0.32 * sin(phase) + 0.21 * cos(buckle);
@@ -383,17 +399,23 @@ vec3 isometric(vec2 uv, vec2 size) {
 	return ceramic * 0.125;
 }
 
+float mirror_focus(float radius, out float hinge) {
+	float t = 0.85 * signal_time;
+	hinge = sin(1.06 * t - 5.1 * radius + 0.61 * cos(0.69 * t));
+	return 0.222 * sin(0.96 * t - 6.8 * radius) + 0.095 * cos(1.38 * t + 3.4 * radius);
+}
+
 // Articulate the mirrors inside each sector. The hinge angle and
 // radial spacing change independently while the twelve axes stay fixed.
-vec3 mirror_cut(vec2 uv, vec2 size, out vec2 projection) {
+vec3 mirror_cut(vec2 uv, vec2 size) {
 	vec2 p = (uv - 0.5) * size;
 	float t = 0.85 * signal_time;
 	float radius = length(p) / min(size.x, size.y);
 	float angle = azimuth(p) * 1.9098593;
 	float axis = abs(fract(angle + 0.5) - 0.5) * 2.0;
-	float hinge = sin(1.06 * t - 5.1 * radius + 0.61 * cos(0.69 * t));
+	float hinge;
+	float focus = mirror_focus(radius, hinge);
 	float sector = axis * (0.26179939 + 0.077 * hinge);
-	float focus = 0.222 * sin(0.96 * t - 6.8 * radius) + 0.095 * cos(1.38 * t + 3.4 * radius);
 	float ring = 4.6 * radius + focus * smoothstep(0.0, 0.17, radius);
 	vec2 q = ring * vec2(cos(sector), sin(sector));
 	vec2 diamond = vec2(q.x + 1.74 * q.y, q.x - 1.74 * q.y);
@@ -406,7 +428,6 @@ vec3 mirror_cut(vec2 uv, vec2 size, out vec2 projection) {
 	// the actual pixel footprint so moving rules survive minification.
 	vec2 footprint = fwidth(at) * size;
 	float lod = clamp(log2(max(1.0, length(footprint))), 0.0, 4.9);
-	projection = uv + 12.0 * p * focus / (size * max(length(p), 23.0));
 	float print_value = plate_at(at, lod);
 	float reflection = plate_at(vec2(0.97, 0.95) - at.yx * 0.86, 3.75);
 	float feather = 9.2 / (pattern_scale * min(size.x, size.y));
@@ -424,15 +445,20 @@ vec3 mirror_cut(vec2 uv, vec2 size, out vec2 projection) {
 	return stock(vec3(0.032, 0.04, 0.13) + color, mix(vec3(0.98, 0.92, 1.0), color, 0.57) + 0.22 * glint);
 }
 
+vec2 spiral_phase(float r, float angle) {
+	return vec2(2.45 * r + 0.91 * signal_time, 2.0 * angle - 0.63 * signal_time + 0.82 * r);
+}
+
 // One turn advances by an integer number of arms. Wrapping only that
 // periodic coordinate keeps both sides of the atan seam identical.
-vec3 logarithmic_spiral(vec2 uv, vec2 size, out vec2 projection) {
+vec3 logarithmic_spiral(vec2 uv, vec2 size) {
 	vec2 p = (uv - 0.5) * size;
 	float radius = max(1.0, length(p));
 	float r = log(radius / min(size.x, size.y));
 	float angle = azimuth(p);
-	float wind = 2.45 * r + 0.91 * signal_time;
-	float torsion = 2.0 * angle - 0.63 * signal_time + 0.82 * r;
+	vec2 phase = spiral_phase(r, angle);
+	float wind = phase.x;
+	float torsion = phase.y;
 	float lane = 2.88 * r - 0.63661977 * angle + 0.086 * signal_time;
 	lane += 0.096 * sin(wind) + 0.061 * sin(torsion);
 	float t = fract(lane);
@@ -440,7 +466,6 @@ vec3 logarithmic_spiral(vec2 uv, vec2 size, out vec2 projection) {
 	float bearing = angle + r * 0.63 + 0.38 * cos(1.15 * signal_time + 0.81 * r);
 	vec2 polar = vec2(cos(bearing), sin(bearing));
 	vec2 at = 0.5 + polar * (0.12 + 0.36 * t);
-	projection = uv + (2.9 * sin(wind) * p + 3.9 * cos(torsion) * vec2(-p.y, p.x)) / (max(radius, 50.0) * size);
 	float map = plate_at(at, 3.6);
 	// Analytic footprint avoids an artificial derivative at the atan seam.
 	vec2 gradient = vec2(2.88 + 0.2352 * cos(wind), -0.63661977) + vec2(0.05002, 0.122) * cos(torsion);

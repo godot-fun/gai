@@ -8,14 +8,76 @@ varying vec3 point;
 varying vec3 facing;
 varying float depth;
 varying vec3 observer;
+varying float moulding;
+varying float unlock;
+
+// Change the curvature of the vault without stretching its strips.
+// At zero curvature the two half-arches stand upright like open wings.
+mat2 rotate_joint(float angle) {
+	float c = cos(angle);
+	float s = sin(angle);
+	return mat2(vec2(c, s), vec2(-s, c));
+}
+
+float open_vault(float distance, vec2 joint, inout vec3 pos, inout vec3 norm) {
+	float side = sign(joint.x);
+	float delay = clamp(distance / 67.0, 0.0, 0.38);
+	float amount = smoothstep(delay, delay + 0.63, opening);
+	if (amount <= 0.0) {
+		return 0.0;
+	}
+	vec2 p = vec2(pos.x * side, pos.y) - pier;
+	mat2 rotation;
+	if (abs(joint.x) < 1.5) {
+		float t = joint.y;
+		float k = 1.0 - amount * 1.45;
+		float a = k * t;
+		float sweep = -amount * (0.84 + 0.18 * smoothstep(13.0, 26.0, distance));
+		vec2 arc = vec2(-0.5 * k * t * t, t);
+		if (abs(k) > 0.002) {
+			arc = vec2(cos(a) - 1.0, sin(a)) / k;
+		}
+		rotation = rotate_joint(sweep + a - t);
+		vec2 rest = pier.x * vec2(cos(t) - 1.0, sin(t));
+		p = rotate_joint(sweep) * arc * pier.x + rotation * (p - rest);
+	} else {
+		rotation = rotate_joint(-amount * 1.05);
+		p = rotation * p;
+	}
+	vec2 axis = vec2(side, 1.0);
+	pos.xy = (pier + p) * axis;
+	norm.xy = (rotation * (norm.xy * axis)) * axis;
+	return amount;
+}
 
 void vertex() {
-	vec4 pos = MODEL_MATRIX * vec4(VERTEX, 1.0);
 	point = VERTEX;
 	facing = NORMAL;
-	depth = -pos.z - travel;
 	observer = vec3(CAMERA_POSITION_WORLD.x, CAMERA_POSITION_WORLD.y * MODEL_MATRIX[1].y, 0.0);
-	vec4 clip = PROJECTION_MATRIX * (VIEW_MATRIX * pos);
+	// Subtract the camera's fraction of a bay before scaling to metres.
+	// This gives adjoining instances identical depth at the loop seam.
+	float bay = float(INSTANCE_ID / 2) - travel / span;
+	depth = bay * span - VERTEX.z;
+	unlock = 0.0;
+	moulding = 0.0;
+	if (abs(UV2.x) > 2.5) {
+		// The brackets slide down into the columns. Only the last link
+		// retracts, so the lights stay level as the ceiling clears.
+		if (abs(UV2.x) < 3.5 || point.y > lamp.y + 1.0) {
+			point.y -= 1.17 * opening;
+		}
+	} else if (abs(UV2.x) > 0.5) {
+		bool crosswise = abs(UV2.x) < 1.5;
+		moulding = crosswise ? length(point.xy - vec2(0.0, pier.y)) - pier.x
+			: length(point.zy + vec2(span * 0.5, -pier.y)) - 0.5 * span;
+		vec3 pos = VERTEX;
+		vec3 norm = NORMAL;
+		unlock = open_vault((bay + (crosswise ? 0.0 : 0.5)) * span, UV2, pos, norm);
+		point = pos;
+		facing = norm;
+	}
+	vec2 xy = vec2(point.x, point.y * MODEL_MATRIX[1].y) - CAMERA_POSITION_WORLD.xy;
+	vec4 clip = PROJECTION_MATRIX * vec4(xy, -depth, 1.0);
 	clip.xy += (horizon - 0.5) * 2.0 * clip.w;
 	POSITION = clip;
 }
@@ -30,16 +92,15 @@ float stripe(float value, float width) {
 }
 
 float filigree(float angle, bool transverse) {
-	float r = transverse ? length(point.xy - vec2(0.0, pier.y)) - pier.x
-		: length(point.zy + vec2(span * 0.5, -pier.y)) - 0.5 * span;
+	float r = moulding;
 	float arc = angle * (transverse ? 32.0 : 20.0) / PI;
 	vec2 q = vec2((fract(arc) - 0.5) * 0.374, r - 0.03);
-	float pixel = max(fwidth(r), fwidth(arc) * 0.374);
+	float pixel = max(max(fwidth(r), fwidth(arc) * 0.374), 0.0001);
 	float octagon = max(max(abs(q.x), abs(q.y)), dot(abs(q), vec2(0.7071)));
 	float leaf = min(abs(octagon - 0.116), abs(abs(q.x) + abs(q.y) - 0.107));
 	float cut = min(min(leaf, abs(abs(q.y) - 0.186)), length(q) * 0.23);
 	float relief = 1.0 - smoothstep(0.006 - pixel * 0.5, 0.006 + pixel * 0.5, cut);
-	return relief * min(1.0, 0.021 / max(pixel, 0.0001)) + stripe(arc, 0.012);
+	return relief * min(1.0, 0.021 / pixel) + stripe(arc, 0.012);
 }
 
 // The floor receives the footprint of the column and a diagonal shadow
@@ -84,7 +145,7 @@ void fragment() {
 		brass = 1.0;
 	} else if (finish == 2) {
 		brass = 1.0;
-		emission = mix(skylight(), beacon(), radiance) * (0.52 + radiance * 1.15 + activity.x * 0.25);
+		emission = mix(skylight(), beacon(), radiance) * (0.52 + radiance * 1.15 + activity.x * 0.25 + unlock * 0.51);
 	} else if (finish == 3) {
 		strength = 0.44;
 	} else if (finish == 4) {
@@ -98,8 +159,9 @@ void fragment() {
 		strength *= (0.87 + 0.13 * groove * fade) * (1.0 - 0.49 * crown);
 		brass = stripe(ribs * 0.25, 0.016) + seal * (0.55 + 0.45 * groove);
 	} else if (finish == 5) {
-		brass = filigree(UV.y, abs(n.z) > 0.5) * 0.92;
+		brass = filigree(UV.y, abs(UV2.x) < 1.5) * 0.92;
 		enamel = 1.0;
+		emission = brass * mix(brass_light(), skylight(), unlock) * (0.16 + unlock * 0.69);
 	} else if (finish == 6) {
 		strength = pavement(vec2(abs(point.x), point.z), veins, brass);
 	} else if (finish == 7) {

@@ -268,9 +268,11 @@ func material_difference(first: Image, second: Image) -> float:
 
 
 static func advance_reveal(effect: FilterCarousel, fraction: float) -> void:
-	var steps := 16
-	for frame in range(steps):
-		effect._process(FilterCarousel.TRANSITION_SECONDS * fraction / steps)
+	# Simulate 60 Hz playback without hitting the slow-frame clamp on longer reveals.
+	var duration := FilterCarousel.TRANSITION_SECONDS * fraction
+	var frames := ceili(duration * 60.0)
+	for frame in range(frames):
+		effect._process(duration / frames)
 	pass
 
 
@@ -299,6 +301,8 @@ static func rapid_turns_complete_the_current_reveal_test() -> void:
 	effect._process(0.01)
 	var destination := effect.next_index
 	assert(destination == effect.preset_order[1])
+	assert(effect.filter_material.get_shader_parameter("peer_mode") == FilterCarousel.PRESETS[destination]["mode"])
+	assert(effect.incoming_material.get_shader_parameter("peer_mode") == effect.filter_material.get_shader_parameter("mode"))
 	for i in range(10):
 		effect.on_turn_start(1)
 	advance_reveal(effect, 0.5)
@@ -526,6 +530,127 @@ func live_screen_filters_ink_and_panels_test() -> void:
 	pass
 
 
+## Locate a bright five-pixel mark by its centre of light. Ignore the dimmer
+## substrate so a moving pattern behind stationary marks cannot pass the test.
+func marker_offset(frame: Image, point: Vector2i, preset: String) -> Vector2:
+	var centre := Vector2.ZERO
+	var total := 0.0
+	for y in range(-16, 17):
+		for x in range(-16, 17):
+			var weight := maxf(0.0, frame.get_pixel(point.x + x, point.y + y).get_luminance() - 0.54)
+			centre += Vector2(x, y) * weight
+			total += weight
+	assert(total > 0.5, preset)
+	return centre / total
+
+
+## Sample both sides of the handoff. A return to the flat UI loses travel,
+## a frozen projection loses motion, and a hard cut moves the marks too far.
+func check_reveal_motion(view: SubViewport, effect: FilterCarousel, points: Array[Vector2i]) -> void:
+	var previous: Array[Vector2] = []
+	for progress: float in [0.4, 0.5, 0.6]:
+		effect.set_shared("reveal", FilterCarousel.transition_weight(progress))
+		var frame := await material_frame(view, effect, 1.2 + progress * FilterCarousel.TRANSITION_SECONDS)
+		var travel := 0.0
+		var movement := 0.0
+		var offsets: Array[Vector2] = []
+		for i in range(points.size()):
+			var offset := marker_offset(frame, points[i], effect.current_preset_name)
+			travel += offset.length()
+			if not previous.is_empty():
+				movement += offset.distance_to(previous[i])
+			offsets.append(offset)
+		assert(travel / points.size() > 4.0, effect.current_preset_name)
+		if not previous.is_empty():
+			var step := movement / points.size()
+			assert(step > 0.5 and step < 4.0, effect.current_preset_name)
+		previous = offsets
+	pass
+
+
+## Every preset must deform the live screen across the window and keep
+## moving even when the UI is still. Radial effects can pin their centre.
+func wide_motion_deforms_live_content_test() -> void:
+	if OSUtils.is_headless():
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var view := SubViewport.new()
+	view.size = Vector2i(720, 400)
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	tree.root.add_child.call_deferred(view)
+	await view.ready
+	var image := Image.create_empty(view.size.x, view.size.y, false, Image.FORMAT_RGBA8)
+	image.fill(Colors.DARK_BACKGROUND)
+	var points: Array[Vector2i] = []
+	for y in [72, 200, 328]:
+		for x in [80, 220, 360, 500, 640]:
+			var point := Vector2i(x, y)
+			image.fill_rect(Rect2i(point - Vector2i(2, 2), Vector2i(5, 5)), Color.WHITE)
+			points.append(point)
+	var panel := TextureRect.new()
+	panel.texture = ImageTexture.create_from_image(image)
+	view.add_child(panel)
+	var effect := FilterCarousel.new()
+	view.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	effect.set_process(false)
+	effect.set_shared("pattern_scale", 1.0)
+	effect.set_shared("paper", Colors.DARK_BACKGROUND)
+	for index in range(FilterCarousel.PRESETS.size()):
+		effect.apply_preset(index)
+		var first := await material_frame(view, effect, 0.4)
+		var second := await material_frame(view, effect, 1.83)
+		var name := effect.current_preset_name
+		var moved := 0
+		var changed := 0
+		var travel := 0.0
+		var sum := Vector2.ZERO
+		var squared := 0.0
+		for point in points:
+			var start := marker_offset(first, point, name)
+			var finish := marker_offset(second, point, name)
+			var furthest := maxf(start.length(), finish.length())
+			# 3% of a 400 px viewport, plus a pixel for the lit edge of the mark.
+			assert(furthest <= 13.0, name)
+			travel += 0.5 * (start.length() + finish.length())
+			if furthest > 3.0:
+				moved += 1
+			if start.distance_to(finish) > 2.0:
+				changed += 1
+			sum += start
+			squared += start.length_squared()
+		# A uniform pan moves all points, but has no variance across the frame.
+		var variance := squared / points.size() - (sum / points.size()).length_squared()
+		assert(moved >= 11 and changed >= 9, name)
+		assert(travel / points.size() > 4.0, name)
+		assert(variance > 4.0, name)
+
+	# Compare against the same exposure without the centre mark. Leave room
+	# for diffuse glow, but no stationary copy during a fade or a dissolve.
+	var centre := Vector2i(360, 200)
+	var full := panel.texture
+	image.fill_rect(Rect2i(centre - Vector2i(2, 2), Vector2i(5, 5)), Colors.DARK_BACKGROUND)
+	var blank := ImageTexture.create_from_image(image)
+	for pair: Vector2i in [Vector2i(43, 94), Vector2i(61, 32)]:
+		effect.apply_preset(effect.find_first_mode(pair.x))
+		effect.preset_order[effect.preset_cursor + 1] = effect.find_first_mode(pair.y)
+		effect.show_next_preset()
+		await check_reveal_motion(view, effect, points)
+		for weight: float in [0.0, 0.22, 0.78, 1.0]:
+			effect.modulate.a = 0.8 if weight == 0.0 else 1.0
+			effect.set_shared("reveal", weight)
+			panel.texture = blank
+			var reference := await material_frame(view, effect, 0.0)
+			panel.texture = full
+			var blended := await material_frame(view, effect, 0.0)
+			assert(marker_offset(blended, centre, "reveal").length() > 4.0)
+			assert(absf(blended.get_pixelv(centre).get_luminance() - reference.get_pixelv(centre).get_luminance()) < 0.08)
+	view.free()
+	pass
+
+
 ## The same filtered frame should keep its inherited opacity throughout a crossfade.
 func reveal_preserves_glyphs_and_parent_opacity_test() -> void:
 	if OSUtils.is_headless():
@@ -579,9 +704,10 @@ func reveal_preserves_glyphs_and_parent_opacity_test() -> void:
 		var error := middle.get_pixelv(pos) - start.lerp(finish, 0.5)
 		assert(Vector3(error.r, error.g, error.b).length() < 0.015)
 
-	# A real optical preset must move the stroke. Both projections return
-	# to its current location at the midpoint, even if the UI has scrolled.
+	# Scroll the glyph across the screen during the dissolve. Both inks must
+	# follow its new position while the shared projection keeps moving.
 	effect.modulate.a = 1.0
+	effect.set_shared("pattern_scale", 1.0)
 	effect.apply_preset(effect.find_first_mode(61))
 	var chrome := await material_frame(view, effect, 1.8)
 	var polarity := 1.0 if glyph.color == Color.WHITE else -1.0
@@ -594,10 +720,17 @@ func reveal_preserves_glyphs_and_parent_opacity_test() -> void:
 	effect.show_next_preset()
 	advance_reveal(effect, 0.5)
 	glyph.position.x = 151
-	var aligned := await material_frame(view, effect, 1.8)
+	var mixed := await material_frame(view, effect, 1.8)
+	var later := await material_frame(view, effect, 3.6)
+	var moving_rows := 0
 	for y in range(34, 86):
-		assert(stem_column(aligned, 151, y, polarity) in [151, 152])
-		assert(polarity * (aligned.get_pixel(151, y).get_luminance() - aligned.get_pixel(49, y).get_luminance()) > 0.45)
+		var x := stem_column(mixed, 151, y, polarity)
+		var next_x := stem_column(later, 151, y, polarity)
+		if absi(next_x - x) >= 2:
+			moving_rows += 1
+		assert(polarity * (mixed.get_pixel(x, y).get_luminance() - mixed.get_pixel(49, y).get_luminance()) > 0.45)
+		assert(polarity * (later.get_pixel(next_x, y).get_luminance() - later.get_pixel(49, y).get_luminance()) > 0.45)
+	assert(moving_rows > 26)
 	view.free()
 	pass
 

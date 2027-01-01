@@ -2,18 +2,25 @@
 
 // Pivot the projected slats about the window centre. As the aperture
 // narrows, the edge of the penumbra and the reflected lip separate.
+float blind_plane(vec2 uv, vec2 size, out vec2 hinge, out float tilt, out float yaw) {
+	float t = signal_time;
+	float pitch = clamp(0.12 * min(size.x, size.y), 36.0, 108.0);
+	float swing = 0.95 * t + 0.26 * sin(0.64 * t);
+	tilt = sin(swing);
+	yaw = 0.81 * cos(swing) + 0.19 * sin(1.32 * t + 0.16);
+	hinge = (uv - 0.5) * size / pitch;
+	float plane = hinge.y + (0.46 + 0.068 * yaw) * hinge.x;
+	return plane / (1.0 + 0.19 * uv.x + 0.031 * tilt) + 0.19 * yaw;
+}
+
 vec3 noir(vec2 uv, vec2 size) {
 	vec2 p = uv * size;
 	float t = signal_time;
 	float diffused = plate_at(uv, 4.8);
 	float emulsion = plate_at(uv, 1.65);
-	float pitch = clamp(0.12 * min(size.x, size.y), 36.0, 108.0);
-	float swing = 0.95 * t + 0.26 * sin(0.64 * t);
-	float tilt = sin(swing);
-	float yaw = 0.81 * cos(swing) + 0.19 * sin(1.32 * t + 0.16);
-	vec2 hinge = (p - 0.5 * size) / pitch;
-	float plane = hinge.y + (0.46 + 0.068 * yaw) * hinge.x;
-	plane = plane / (1.0 + 0.19 * uv.x + 0.031 * tilt) + 0.19 * yaw;
+	vec2 hinge;
+	float tilt, yaw;
+	float plane = blind_plane(uv, size, hinge, tilt, yaw);
 	float blade = fract(plane + 0.31) - 0.5;
 	float aperture = 0.202 + 0.102 * tilt + 0.019 * sin(2.1 * uv.y - 1.4 * t);
 	float depth = uv.y - 0.26 - 0.41 * sin(0.78 * t - 1.2) + 0.15 * uv.x;
@@ -95,23 +102,24 @@ vec3 light_leak(vec2 uv, vec2 size) {
 
 // Electronic signals
 
+float tube_focus(vec2 q, out vec2 curved, out float deflection) {
+	curved = q * (1.016 + 0.118 * q.yx * q.yx);
+	deflection = 8.7 * curved.y - 2.53 * signal_time + 0.55 * sin(1.2 * signal_time + 4.3 * curved.x);
+	return sin(deflection) + 0.43 * sin(0.91 * signal_time - 5.3 * curved.x);
+}
+
 // The aperture mask and cover stay fixed. Change the gun convergence and
 // focus underneath them, with unequal phosphor decay across the curved raster.
-vec3 cathode_ray(vec2 uv, vec2 size, out vec2 projection) {
+vec3 cathode_ray(vec2 uv, vec2 size) {
 	vec2 p = uv * size;
 	float t = signal_time;
 	vec2 q = 2.0 * uv - 1.0;
-	vec2 curved = q * (1.016 + 0.118 * q.yx * q.yx);
-	float deflection = 8.7 * curved.y - 2.53 * t + 0.55 * sin(1.2 * t + 4.3 * curved.x);
-	float focus = sin(deflection) + 0.43 * sin(0.91 * t - 5.3 * curved.x);
-	// The image follows the face of the tube. Taper the curvature near
-	// the rim so controls at the very edge stay on the display.
-	projection = uv + q * (q.yx * q.yx - 0.44) * (1.0 - q * q) * min(vec2(0.039), 43.0 / size);
-	projection.x += 1.35 * focus / size.x;
-	vec2 at = projection;
+	vec2 curved;
+	float deflection;
+	float focus = tube_focus(q, curved, deflection);
 	vec2 shift = (1.3 + 3.1 * dot(q, q) + focus) * q / size;
-	vec3 guns = vec3(plate_at(at + shift, 1.8), plate_at(at, 1.5), plate_at(at - shift, 1.8));
-	float halo = plate_at(at, 4.9);
+	vec3 guns = vec3(plate_at(uv + shift, 1.8), plate_at(uv, 1.5), plate_at(uv - shift, 1.8));
+	float halo = plate_at(uv, 4.9);
 	float line = p.y + 0.016 * size.y * q.x * q.x * q.y;
 	float raster = 0.66 + (0.31 + 0.054 * focus) * cos(1.3963 * line + 0.32 * focus);
 	vec3 decay = 0.9 + 0.27 * sin(deflection + vec3(0.34, 0.0, -0.76));
@@ -243,7 +251,7 @@ vec3 trace_monitor(vec2 uv, vec2 size) {
 // Sort twelve samples along each column run on this frame. Adjacent runs
 // keep their boundaries while a shorter exposure gathers and stretches the
 // brightest ranks. Soften the cut over its travel during a frame.
-vec3 column_sort(vec2 uv, vec2 size, out vec2 projection) {
+vec3 column_sort(vec2 uv, vec2 size) {
 	vec2 p = uv * size;
 	float col = floor(p.x / 5.0);
 	float seed = random_noise(vec2(col, 18.0));
@@ -278,7 +286,6 @@ vec3 column_sort(vec2 uv, vec2 size, out vec2 projection) {
 	float tone = mix(values[index], values[index + 1], rank - float(index));
 	float feather = 1.18 / span + 0.0065;
 	float cut = 1.0 - smoothstep(extent - feather, extent + feather, local);
-	projection = uv + vec2(0.0, (0.72 * drag + 0.42 * tension) * cut / size.y);
 	float tail = exp(-max(0.0, local - extent) * 22.0);
 	float fibre = 1.0 - 0.28 * ruling(p.x, 5.0, 0.43);
 	float sort_light = 0.79 * tone + (0.19 + 0.72 * peak) * pull * pull;
