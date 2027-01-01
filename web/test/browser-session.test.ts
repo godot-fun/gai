@@ -7,7 +7,11 @@ import type { Dialog, Page } from "playwright-core";
 import { normalizeKey, readActions } from "../src/services/browser/browser-actions";
 import { BrowserSession } from "../src/services/browser/browser-session";
 import { BrowserSessionManager } from "../src/services/browser/browser-session-manager";
+import { readScreenshotOptions } from "../src/services/browser/screenshot-service";
 import { EMPTY_PAGE_SNAPSHOT } from "../src/services/browser/snapshot";
+
+const previewPath = path.join(os.tmpdir(), "preview.webp");
+const screenshot = readScreenshotOptions(previewPath);
 
 interface FakePageOptions {
   gotoError?: Error;
@@ -213,7 +217,7 @@ test("cancellation interrupts layout and dialog resume waits without taking a la
     if (answering) await session.execute(readActions([{ action: "click", selector: "button" }]));
     const action = answering ? { action: "dialog", value: "accept" } : { action: "screenshot" };
     const start = performance.now();
-    await session.execute(readActions([action]), path.join(os.tmpdir(), "preview.webp"), controller.signal);
+    await session.execute(readActions([action]), screenshot, controller.signal);
     assert.ok(performance.now() - start < 500);
     assert.ok(controller.signal.aborted);
     assert.equal(attempts, 0);
@@ -243,7 +247,7 @@ test("a dialog during layout, capture or title collection is reported and remain
     const session = new BrowserSession(async () => page);
     const explicit = phase === "explicit";
     const result = await session.execute(readActions([{ action: explicit ? "screenshot" : "elements" }]),
-      phase === "title" ? undefined : path.join(os.tmpdir(), "preview.webp"));
+      phase === "title" ? undefined : screenshot);
     assert.equal(result.ok, !explicit);
     assert.equal(result.completedActions, explicit ? 0 : 1);
     assert.equal(result.observation, explicit ? "" : "elements");
@@ -265,7 +269,7 @@ test("a dialog freezes the page until a step answers it", async () => {
     dialog: { type: "confirm", message: "Are you sure?", answers },
     onClick: (signal) => { clickSignal = signal; },
   }));
-  const opened = await session.execute(readActions([{ action: "click", selector: "#go" }]), "C:/cache/shot.webp");
+  const opened = await session.execute(readActions([{ action: "click", selector: "#go" }]), screenshot);
   assert.equal(opened.ok, true);
   assert.ok(clickSignal?.aborted, "the click must stop waiting as soon as the dialog opens");
   assert.deepEqual(opened.dialog, { type: "confirm", message: "Are you sure?" });
@@ -529,7 +533,6 @@ test("observe elements prints a same-origin link as its path", async () => {
 });
 
 test("one screenshot per batch, only explicit screenshots are model observations", async () => {
-  const screenshot = path.join(os.tmpdir(), "preview.webp");
   let shots = 0;
   const session = new BrowserSession(async () => createFakePage({ onScreenshot: () => { shots++; } }));
   const open = { action: "open", url: "https://example.com/" };
@@ -543,13 +546,12 @@ test("one screenshot per batch, only explicit screenshots are model observations
     assert.equal(result.observation, action);
     assert.equal(result.completedActions, 2);
     assert.equal(result.failedAction, 0);
-    assert.equal(result.screenshotPath, screenshot);
+    assert.equal(result.screenshotPath, previewPath);
     assert.equal(shots, before + 1);
   }
 });
 
 test("preview errors are nonfatal, an explicit screenshot failure is reported once", async () => {
-  const screenshot = path.join(os.tmpdir(), "preview.webp");
   let attempts = 0;
   const session = new BrowserSession(async () => createFakePage({ onScreenshot: () => { attempts++; throw new Error("capture refused"); } }));
   const preview = await session.execute(readActions([{ action: "elements" }]), screenshot);
@@ -587,6 +589,6 @@ test("concurrent batches keep their own final observation", async () => {
   const page = createFakePage({ goto: async () => { order.push("open"); }, onScreenshot: () => order.push("shot") });
   const session = new BrowserSession(async () => page);
   const batch = readActions([{ action: "open", url: "https://example.com/" }, { action: "screenshot" }]);
-  await Promise.all([1, 2].map(() => session.execute(batch, path.join(os.tmpdir(), "preview.webp"))));
+  await Promise.all([1, 2].map(() => session.execute(batch, screenshot)));
   assert.deepEqual(order, ["open", "shot", "open", "shot"]);
 });

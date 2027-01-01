@@ -20,15 +20,15 @@ test("Bilibili accepts episode, part and short links and validates CDN hosts", (
 
 test("ep744289 preview is rejected even when a playable MP4 is present", () => {
   const video_info = { ...mp4, is_preview: true, timelength: 414420, durl: [{ ...mp4.durl[0], length: 60160 }] };
-  assert.throws(() => parsePlayback({ result: { video_info } }, { allow_download: 0 }), { code: "VIDEO_PREVIEW_ONLY" });
-  assert.throws(() => parsePlayback({ result: { video_info: { ...video_info, is_preview: false } } }), { code: "VIDEO_SOURCE_NOT_FOUND" });
+  assert.throws(() => parsePlayback([{ result: { video_info } }], { allow_download: 0 }), { code: "VIDEO_PREVIEW_ONLY" });
+  assert.throws(() => parsePlayback([{ result: { video_info: { ...video_info, is_preview: false } } }]), { code: "VIDEO_SOURCE_NOT_FOUND" });
 });
 
 test("disabled downloads, DRM and login errors cannot become successful tasks", () => {
-  assert.throws(() => parsePlayback({ data: mp4 }, { download: 0 }), { code: "VIDEO_DOWNLOAD_DISABLED" });
-  assert.throws(() => parsePlayback({ data: { ...mp4, is_drm: 1 } }), { code: "VIDEO_DRM_PROTECTED" });
-  assert.throws(() => parsePlayback({ code: -101 }), { code: "VIDEO_LOGIN_REQUIRED" });
-  assert.throws(() => parsePlayback({ code: -404 }), { code: "VIDEO_NOT_FOUND" });
+  assert.throws(() => parsePlayback([{ data: mp4 }], { download: 0 }), { code: "VIDEO_DOWNLOAD_DISABLED" });
+  assert.throws(() => parsePlayback([{ data: { ...mp4, is_drm: 1 } }]), { code: "VIDEO_DRM_PROTECTED" });
+  assert.throws(() => parsePlayback([{ code: -101 }]), { code: "VIDEO_LOGIN_REQUIRED" });
+  assert.throws(() => parsePlayback([{ code: -404 }]), { code: "VIDEO_NOT_FOUND" });
 });
 
 test("DASH prefers highest resolution and compatible video and audio codecs", () => {
@@ -41,12 +41,12 @@ test("DASH prefers highest resolution and compatible video and audio codecs", ()
     ],
     audio: [{ codecs: "mp4a", baseUrl: "sound" }, { codecs: "other", baseUrl: "other", bandwidth: 500000 }],
   };
-  assert.deepEqual(parsePlayback({ data: { dash } }), {
+  assert.deepEqual(parsePlayback([{ data: { dash } }]), {
     duration: 5, source: { type: "dash", video: { url: "full" }, audio: { url: "sound" } },
   });
 });
 
-function fakePage(url: string, scripts: string[], onLoad?: (events: EventEmitter) => void) {
+function fakePage(url: string, scripts: string[], onLoad?: (events: EventEmitter) => void, next?: string) {
   const events = new EventEmitter();
   return Object.assign(events, {
     locator: () => ({ first: () => ({ evaluate: async () => {} }) }),
@@ -55,7 +55,7 @@ function fakePage(url: string, scripts: string[], onLoad?: (events: EventEmitter
     waitForTimeout: async () => {},
     waitForLoadState: async () => {},
     url: () => url,
-    evaluate: async () => ({ scripts, title: "Title", userAgent: "Test" }),
+    evaluate: async () => ({ scripts, title: "Title", userAgent: "Test", next }),
   }) as unknown as Page & EventEmitter;
 }
 
@@ -142,8 +142,8 @@ test("signed-in playview supersedes the initial episode preview and a guest resp
 
 test("ep744289 signed-in full playback is separate from the season download restriction", () => {
   const result = { user_status: { is_login: true }, play_check: { play_detail: "PLAY_WHOLE" }, video_info: { ...mp4, is_preview: false } };
-  assert.equal(parsePlayback({ result }, { is_preview: 1, allow_download: 0 }).source.type, "mp4");
-  assert.equal(parsePlayback({ result }, { is_preview: 1, allow_download: 1 }).source.type, "mp4");
+  assert.equal(parsePlayback([{ result }], { is_preview: 1, allow_download: 0 }).source.type, "mp4");
+  assert.equal(parsePlayback([{ result }], { is_preview: 1, allow_download: 1 }).source.type, "mp4");
 });
 
 test("an unmatched preview remains a preview at timeout and a cancelled wait releases the listener", async () => {
@@ -171,4 +171,17 @@ test("multi-part navigation ignores other parts and waits for the selected CID",
   const info = await site.resolve(page, new URL(video), new AbortController().signal);
   assert.equal(info.source.type, "mp4");
   assert.equal(info.title, "Title P2");
+});
+
+test("page queries supply missing download permissions and explicit video rights take priority", async () => {
+  const queries = [{}, { state: { data: { rights: { download: 0 } } } }];
+  const next = JSON.stringify({ props: { pageProps: { dehydratedState: { queries } } } });
+  const playback = "window.__playinfo__=" + JSON.stringify({ data: mp4 });
+  const signal = new AbortController().signal;
+  const restricted = fakePage(episode, [playback], undefined, next);
+  await assert.rejects(site.resolve(restricted, new URL(episode), signal), { code: "VIDEO_DOWNLOAD_DISABLED" });
+
+  const state = "window.__INITIAL_STATE__=" + JSON.stringify({ videoData: { rights: { download: 1 } } });
+  const allowed = fakePage(episode, [playback, state], undefined, next);
+  assert.equal((await site.resolve(allowed, new URL(episode), signal)).source.type, "mp4");
 });

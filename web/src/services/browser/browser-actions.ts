@@ -2,366 +2,289 @@ import { stat } from "node:fs/promises";
 import path from "node:path";
 import type { Locator, Page } from "playwright-core";
 import { HttpError, HttpStatus, optionalString, requireString, type JsonObject } from "../../http";
-import { errorMessage, isOneOf, parseHttpUrl, raceTimeout } from "../../utils";
+import { errorMessage, parseHttpUrl, raceTimeout } from "../../utils";
 import { PASSWORD_MASK } from "./aria";
 import { browserService, navigatePage, PAGE_SETTLE_TIMEOUT_MS } from "./browser-service";
 import { readTarget, resolveTarget, targetName, type Target } from "./browser-target";
 import type { ActionContext } from "./browser-types";
 import { takeSnapshot } from "./snapshot";
 
-type BrowserActionName = keyof typeof ACTIONS;
+export const BROWSER_ACTIONS = [
+  "elements", "markdown", "screenshot", "open", "back", "forward", "reload",
+  "click", "hover", "hold", "drag", "scroll", "type", "press", "select", "upload", "dialog",
+] as const;
 
-/** Constructors parse their own fields before the session is acquired. Only execute touches the live page. */
-export abstract class BrowserAction {
-  constructor(readonly action: BrowserActionName) {}
+/** Only validated fields reach the session. Never copy the original request into a step. */
+export type BrowserAction =
+  | { action: "elements" | "markdown" | "screenshot" | "back" | "forward" | "reload" }
+  | { action: "open"; url: URL }
+  | { action: "click" | "hover" | "hold"; target: Target }
+  | { action: "drag"; target: Target; drop: Target }
+  | { action: "scroll"; target: Target | null; direction: "up" | "down" }
+  | { action: "type"; target: Target; text: string }
+  | { action: "press"; target: Target | null; key: string }
+  | { action: "select"; target: Target; value: string }
+  | { action: "upload"; target: Target; files: string[] }
+  | { action: "dialog"; value: "accept" | "dismiss"; text: string };
 
-  toString(): string {
-    return this.action;
+export function readActions(value: unknown): BrowserAction[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "actions must be a non-empty array");
   }
 
-  protected format(label: string, input?: string): string {
-    const text = label.replace(/\s+/g, " ").trim();
-    const args = [text, input].filter(Boolean).join(", ");
-    return args ? `${this.action}(${args})` : this.action;
+  const steps: BrowserAction[] = [];
+  for (const [index, data] of value.entries()) {
+    const step = `Step ${index + 1}`;
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", `${step} must be an object`);
+    }
+    const fields: JsonObject = data;
+    const action = typeof fields.action === "string" ? fields.action.trim() : "";
+    const name = BROWSER_ACTIONS.find(item => item === action);
+    if (!name) {
+      throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_ACTION", `${step} action must be one of: ${BROWSER_ACTIONS.join(", ")}`);
+    }
+    try {
+      steps.push(readAction(name, fields, index === value.length - 1));
+    } catch (error) {
+      throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", `${step} (${name}): ${errorMessage(error)}`);
+    }
   }
-
-  abstract execute(context: ActionContext): Promise<void>;
+  return steps;
 }
 
-// Observations
+function readAction(action: BrowserAction["action"], data: JsonObject, last: boolean): BrowserAction {
+  switch (action) {
+    case "elements":
+    case "markdown":
+    case "screenshot":
+      if (!last) throw new Error(`${action} must be last`);
+      return { action };
+    case "back":
+    case "forward":
+    case "reload":
+      return { action };
+    case "open": {
+      const raw = requireString(data.url, "url").trim();
+      const url = parseHttpUrl(raw);
+      if (!url || !/^https?:\/\//i.test(raw)) throw new Error("url must be an absolute HTTP or HTTPS URL");
+      return { action, url };
+    }
+    case "press":
+      return { action, target: readTarget(data), key: normalizeKey(requireString(data.key, "key")) };
+    case "scroll": {
+      const target = readTarget(data);
+      const direction = optionalString(data.direction, "direction")?.trim().toLowerCase() || "down";
+      if (direction !== "up" && direction !== "down") throw new Error("direction must be up or down");
+      return { action, target, direction };
+    }
+    case "dialog": {
+      const value = requireString(data.value, "value").trim().toLowerCase();
+      if (value !== "accept" && value !== "dismiss") throw new Error("value must be accept or dismiss");
+      return { action, value, text: optionalString(data.text, "text") ?? "" };
+    }
+  }
 
-class Elements extends BrowserAction {
-  async execute({ page, result, timeout, signal }: ActionContext): Promise<void> {
-    result.snapshot = await takeSnapshot(page, Math.min(timeout, PAGE_SETTLE_TIMEOUT_MS), signal);
-    result.observation = "elements";
+  const target = readTarget(data);
+  if (!target) throw new Error("needs a ref from elements or a selector");
+  switch (action) {
+    case "click":
+    case "hover":
+    case "hold":
+      return { action, target };
+    case "drag": {
+      const drop = readTarget(data, true);
+      if (!drop) throw new Error("needs a drop target (toRef or toSelector)");
+      return { action, target, drop };
+    }
+    case "type": {
+      const text = optionalString(data.text, "text");
+      if (!text) throw new Error("needs non-empty text");
+      return { action, target, text };
+    }
+    case "select":
+      return { action, target, value: requireString(data.value, "value").trim() };
+    case "upload":
+      return { action, target, files: readFiles(data.files) };
   }
 }
 
-class Markdown extends BrowserAction {
-  async execute({ page, result, timeout, signal }: ActionContext): Promise<void> {
-    const markdown = await raceTimeout(browserService.extractPageMarkdown(page), timeout, signal);
-    if (!markdown) throw new Error("timed out reading the page");
-    result.markdown = markdown.content;
-    result.observation = "markdown";
+function readFiles(files: unknown): string[] {
+  const message = "files must be a non-empty array of absolute local paths";
+  if (!Array.isArray(files) || !files.length) throw new Error(message);
+  for (const file of files) {
+    if (typeof file !== "string" || !path.isAbsolute(file) || file.includes("\0")) throw new Error(message);
+  }
+  return files;
+}
+
+/** Never include selectors, file paths, URL credentials or unchecked form values. */
+export function describeAction(step: BrowserAction): string {
+  const args: string[] = [];
+  const label = actionLabel(step).replace(/\s+/g, " ").trim();
+  if (label) args.push(label);
+
+  if (step.action === "type" && step.target.info) {
+    if (step.target.info.sensitive) args.push(PASSWORD_MASK);
+    else args.push(step.text.replaceAll("\r", "\\r").replaceAll("\n", "\\n"));
+  }
+  if (!args.length) return step.action;
+  return `${step.action}(${args.join(", ")})`;
+}
+
+function actionLabel(step: BrowserAction): string {
+  switch (step.action) {
+    case "open":
+      return step.url.hostname;
+    case "press":
+      return step.key;
+    case "dialog":
+      return step.value;
+    case "scroll":
+      return step.target ? targetName(step.target) : step.direction;
+    case "drag": {
+      const from = targetName(step.target);
+      const to = targetName(step.drop);
+      if (!from && !to) return "";
+      return `${from || "?"}, ${to || "?"}`;
+    }
+    case "type":
+    case "click":
+    case "hover":
+    case "hold":
+    case "select":
+    case "upload":
+      return targetName(step.target);
+    default:
+      return "";
   }
 }
 
-class Screenshot extends BrowserAction {
-  async execute({ result, capture }: ActionContext): Promise<void> {
-    await capture();
-    if (!result.screenshotPath) throw new Error(result.screenshotError || "missing screenshotPath");
-    result.observation = "screenshot";
+/** Only this phase touches a live page. The whole batch has already passed validation. */
+export async function executeAction(step: BrowserAction, context: ActionContext): Promise<void> {
+  const { page, result, timeout, signal } = context;
+  const options = { timeout, signal };
+  switch (step.action) {
+    case "elements":
+      result.snapshot = await takeSnapshot(page, Math.min(timeout, PAGE_SETTLE_TIMEOUT_MS), signal);
+      result.observation = "elements";
+      return;
+    case "markdown": {
+      const markdown = await raceTimeout(browserService.extractPageMarkdown(page), timeout, signal);
+      if (!markdown) throw new Error("timed out reading the page");
+      result.markdown = markdown.content;
+      result.observation = "markdown";
+      return;
+    }
+    case "screenshot":
+      await context.capture();
+      if (!result.screenshotPath) throw new Error(result.screenshotError || "missing screenshotPath");
+      result.observation = "screenshot";
+      return;
+    case "open":
+      return navigatePage(page, step.url.href, timeout, signal);
+    case "back":
+      await page.goBack({ waitUntil: "domcontentloaded", ...options });
+      return;
+    case "forward":
+      await page.goForward({ waitUntil: "domcontentloaded", ...options });
+      return;
+    case "reload":
+      await page.reload({ waitUntil: "domcontentloaded", ...options });
+      return;
+    case "dialog":
+      return context.answerDialog(step.value === "accept", step.text);
+    case "press": {
+      if (!step.target) return page.keyboard.press(step.key);
+      const target = await resolveTarget(context, step.target, step.action);
+      return target.press(step.key, options);
+    }
+    case "scroll": {
+      if (step.target) {
+        const target = await resolveTarget(context, step.target, step.action);
+        return target.scrollIntoViewIfNeeded(options);
+      }
+      // Keep a little overlap between successive views.
+      return page.evaluate((direction) => {
+        window.scrollBy(0, (direction === "up" ? -1 : 1) * window.innerHeight * 0.9);
+      }, step.direction);
+    }
+  }
+
+  const target = await resolveTarget(context, step.target, step.action);
+  switch (step.action) {
+    case "click":
+      return click(target, step.target.info?.popupExpected ?? true, context);
+    case "hover":
+      return target.hover(options);
+    case "hold":
+      return target.click({ delay: 1_000, ...options });
+    case "drag": {
+      const drop = await resolveTarget(context, step.drop, step.action);
+      // Sortable controls may need multiple pointer moves to detect a drop.
+      return target.dragTo(drop, { steps: 5, ...options });
+    }
+    case "type":
+      return target.fill(step.text, options);
+    case "select":
+      await target.selectOption(step.value, options);
+      return;
+    case "upload":
+      return uploadFiles(target, step.files, context);
   }
 }
-
-// Navigation
-
-class Open extends BrowserAction {
-  readonly url: URL;
-
-  constructor(action: BrowserActionName, data: JsonObject) {
-    super(action);
-    const raw = requireString(data.url, "url").trim();
-    const url = parseHttpUrl(raw);
-    if (url === null || !/^https?:\/\//i.test(raw)) throw new Error("url must be an absolute HTTP or HTTPS URL");
-    this.url = url;
-  }
-
-  override toString(): string {
-    return this.format(this.url.hostname);
-  }
-
-  async execute({ page, timeout, signal }: ActionContext): Promise<void> {
-    await navigatePage(page, this.url.href, timeout, signal);
-  }
-}
-
-class Back extends BrowserAction {
-  async execute({ page, timeout, signal }: ActionContext): Promise<void> {
-    await page.goBack({ waitUntil: "domcontentloaded", timeout, signal });
-  }
-}
-
-class Forward extends BrowserAction {
-  async execute({ page, timeout, signal }: ActionContext): Promise<void> {
-    await page.goForward({ waitUntil: "domcontentloaded", timeout, signal });
-  }
-}
-
-class Reload extends BrowserAction {
-  async execute({ page, timeout, signal }: ActionContext): Promise<void> {
-    await page.reload({ waitUntil: "domcontentloaded", timeout, signal });
-  }
-}
-
-// Element targets
-
-abstract class TargetAction extends BrowserAction {
-  readonly target: Target;
-
-  constructor(action: BrowserActionName, data: JsonObject) {
-    super(action);
-    const target = readTarget(data);
-    if (!target) throw new Error("needs a ref from elements or a selector");
-    this.target = target;
-  }
-
-  override toString(): string {
-    return this.format(targetName(this.target));
-  }
-
-  async execute(context: ActionContext): Promise<void> {
-    const target = await resolveTarget(context, this.target, this.action);
-    return this.executeTarget(target, context);
-  }
-
-  abstract executeTarget(target: Locator, context: ActionContext): Promise<void>;
-}
-
-// Mouse
 
 // Firefox can create a new window well after click() resolves. Keep the full grace for
 // explicit window targets and scripted opens, and a shorter grace for ordinary controls.
 const POPUP_EVENT_WAIT_MS = 1_500;
 const CLICK_SETTLE_MS = 300;
 
-class Click extends TargetAction {
-  async executeTarget(target: Locator, { page, timeout, adoptPopup, signal, dialogSignal }: ActionContext): Promise<void> {
-    // A late selector may have missed the optional inspection. Allow the full popup window then.
-    const popupExpected = this.target.info?.popupExpected ?? true;
-    const destination = Promise.withResolvers<Page | undefined>();
-    const onNavigation = (): void => destination.resolve(undefined);
-    let popup: Page | undefined;
-    page.on("popup", destination.resolve);
-    page.on("domcontentloaded", onNavigation);
-    try {
-      await target.click({ timeout, signal });
-      popup = await raceTimeout(destination.promise, popupExpected ? POPUP_EVENT_WAIT_MS : CLICK_SETTLE_MS, signal);
-    } catch (error) {
-      // Firefox can keep the click pending until its native dialog is answered.
-      if (!dialogSignal.aborted) throw error;
-    } finally {
-      page.off("popup", destination.resolve);
-      page.off("domcontentloaded", onNavigation);
-    }
-    if (popup && !popup.isClosed()) await adoptPopup(popup);
+async function click(target: Locator, popupExpected: boolean, context: ActionContext): Promise<void> {
+  const { page, timeout, signal, dialogSignal } = context;
+  const destination = Promise.withResolvers<Page | undefined>();
+  const onNavigation = (): void => destination.resolve(undefined);
+  let popup: Page | undefined;
+  page.on("popup", destination.resolve);
+  page.on("domcontentloaded", onNavigation);
+  try {
+    await target.click({ timeout, signal });
+    const wait = popupExpected ? POPUP_EVENT_WAIT_MS : CLICK_SETTLE_MS;
+    popup = await raceTimeout(destination.promise, wait, signal);
+  } catch (error) {
+    // Firefox can keep the click pending until its native dialog is answered.
+    if (!dialogSignal.aborted) throw error;
+  } finally {
+    page.off("popup", destination.resolve);
+    page.off("domcontentloaded", onNavigation);
   }
+  if (popup && !popup.isClosed()) await context.adoptPopup(popup);
 }
 
-class Hover extends TargetAction {
-  async executeTarget(target: Locator, { timeout, signal }: ActionContext): Promise<void> {
-    await target.hover({ timeout, signal });
+async function uploadFiles(target: Locator, files: string[], context: ActionContext): Promise<void> {
+  const { page, timeout, signal } = context;
+  for (const file of files) {
+    const details = await stat(file);
+    if (!details.isFile()) throw new Error(`Expected a regular file: ${file}`);
   }
-}
-
-class Hold extends TargetAction {
-  async executeTarget(target: Locator, { timeout, signal }: ActionContext): Promise<void> {
-    await target.click({ delay: 1_000, timeout, signal });
-  }
-}
-
-class Drag extends TargetAction {
-  readonly drop: Target;
-
-  constructor(action: BrowserActionName, data: JsonObject) {
-    super(action, data);
-    const drop = readTarget(data, true);
-    if (!drop) throw new Error("needs a drop target (toRef or toSelector)");
-    this.drop = drop;
+  const isInput = (element: Element) => element.matches('input[type="file"]');
+  if (await target.evaluate(isInput, undefined, { timeout, signal })) {
+    await target.setInputFiles(files, { timeout, signal });
+    return;
   }
 
-  override toString(): string {
-    const from = targetName(this.target);
-    const to = targetName(this.drop);
-    return from || to ? this.format(`${from || "?"}, ${to || "?"}`) : this.action;
+  const controller = new AbortController();
+  try {
+    const chooserSignal = AbortSignal.any([controller.signal, signal]);
+    const waiting = page.waitForEvent("filechooser", { timeout, signal: chooserSignal });
+    const [chooser] = await Promise.all([waiting, target.click({ timeout, signal })]);
+    await chooser.setFiles(files, { timeout, signal });
+  } finally {
+    controller.abort();
   }
-
-  async executeTarget(source: Locator, context: ActionContext): Promise<void> {
-    const { timeout, signal } = context;
-    const target = await resolveTarget(context, this.drop, this.action);
-    // Sortable controls can use the first move to start dragging and later moves to pick the target.
-    await source.dragTo(target, { timeout, steps: 5, signal });
-  }
-}
-
-class Scroll extends BrowserAction {
-  readonly target: Target | null;
-  readonly direction: string;
-
-  constructor(action: BrowserActionName, data: JsonObject) {
-    super(action);
-    this.target = readTarget(data);
-    this.direction = optionalString(data.direction, "direction")?.trim().toLowerCase() || "down";
-    if (this.direction !== "up" && this.direction !== "down") throw new Error("direction must be up or down");
-  }
-
-  override toString(): string {
-    return this.format(this.target ? targetName(this.target) : this.direction);
-  }
-
-  async execute(context: ActionContext): Promise<void> {
-    const { page, timeout, signal } = context;
-    if (this.target) {
-      const target = await resolveTarget(context, this.target, this.action);
-      await target.scrollIntoViewIfNeeded({ timeout, signal });
-      return;
-    }
-    // Leave the last line visible so the model does not skip unseen text.
-    await page.evaluate((up: boolean) => {
-      window.scrollBy(0, (up ? -1 : 1) * window.innerHeight * 0.9);
-    }, this.direction === "up");
-  }
-}
-
-// Keyboard and forms
-
-class TypeText extends TargetAction {
-  readonly text: string;
-
-  constructor(action: BrowserActionName, data: JsonObject) {
-    super(action, data);
-    this.text = optionalString(data.text, "text") ?? "";
-    if (!this.text) throw new Error("needs non-empty text");
-  }
-
-  override toString(): string {
-    // Omit input if the field could not be checked. Match ComputerTool's line escapes otherwise.
-    if (!this.target.info) return super.toString();
-    const input = this.target.info.sensitive ? PASSWORD_MASK : this.text.replaceAll("\r", "\\r").replaceAll("\n", "\\n");
-    return this.format(targetName(this.target), input);
-  }
-
-  async executeTarget(target: Locator, { timeout, signal }: ActionContext): Promise<void> {
-    await target.fill(this.text, { timeout, signal });
-  }
-}
-
-class Press extends BrowserAction {
-  readonly key: string;
-  readonly target: Target | null;
-
-  constructor(action: BrowserActionName, data: JsonObject) {
-    super(action);
-    this.target = readTarget(data);
-    this.key = normalizeKey(requireString(data.key, "key"));
-  }
-
-  override toString(): string {
-    return this.format(this.key);
-  }
-
-  async execute(context: ActionContext): Promise<void> {
-    const { page, timeout, signal } = context;
-    if (!this.target) return page.keyboard.press(this.key);
-    const target = await resolveTarget(context, this.target, this.action);
-    await target.press(this.key, { timeout, signal });
-  }
-}
-
-class Select extends TargetAction {
-  readonly value: string;
-
-  constructor(action: BrowserActionName, data: JsonObject) {
-    super(action, data);
-    this.value = requireString(data.value, "value").trim();
-  }
-
-  async executeTarget(target: Locator, { timeout, signal }: ActionContext): Promise<void> {
-    await target.selectOption(this.value, { timeout, signal });
-  }
-}
-
-class Upload extends TargetAction {
-  readonly files: string[];
-
-  constructor(action: BrowserActionName, data: JsonObject) {
-    super(action, data);
-    const files = data.files;
-    if (!Array.isArray(files) || !files.length || !files.every((file) => typeof file === "string" && path.isAbsolute(file) && !file.includes("\0"))) {
-      throw new Error("files must be a non-empty array of absolute local paths");
-    }
-    this.files = files;
-  }
-
-  async executeTarget(target: Locator, { page, timeout, signal }: ActionContext): Promise<void> {
-    for (const file of this.files) {
-      if (!(await stat(file)).isFile()) throw new Error(`Expected a regular file: ${file}`);
-    }
-    const isInput = (element: Element) => element.matches('input[type="file"]');
-    if (await target.evaluate(isInput, undefined, { timeout, signal })) {
-      await target.setInputFiles(this.files, { timeout, signal });
-      return;
-    }
-
-    const controller = new AbortController();
-    try {
-      const [chooser] = await Promise.all([
-        page.waitForEvent("filechooser", { timeout, signal: AbortSignal.any([controller.signal, signal]) }),
-        target.click({ timeout, signal }),
-      ]);
-      await chooser.setFiles(this.files, { timeout, signal });
-    } finally {
-      controller.abort();
-    }
-  }
-}
-
-class Dialog extends BrowserAction {
-  readonly value: string;
-  readonly text: string;
-
-  constructor(action: BrowserActionName, data: JsonObject) {
-    super(action);
-    this.value = requireString(data.value, "value").trim().toLowerCase();
-    if (this.value !== "accept" && this.value !== "dismiss") throw new Error("value must be accept or dismiss");
-    this.text = optionalString(data.text, "text") ?? "";
-  }
-
-  override toString(): string {
-    return this.format(this.value);
-  }
-
-  async execute({ answerDialog }: ActionContext): Promise<void> {
-    await answerDialog(this.value === "accept", this.text);
-  }
-}
-
-// One registry for parsing and dispatch. No session or page is needed to validate a batch.
-const ACTIONS = {
-  elements: Elements, markdown: Markdown, screenshot: Screenshot,
-  open: Open, back: Back, forward: Forward, reload: Reload,
-  click: Click, hover: Hover, hold: Hold, drag: Drag, scroll: Scroll,
-  type: TypeText, press: Press, select: Select, upload: Upload, dialog: Dialog,
-};
-export const BROWSER_ACTIONS = Object.keys(ACTIONS) as BrowserActionName[];
-
-export function readActions(value: unknown): BrowserAction[] {
-  if (!Array.isArray(value) || value.length === 0) {
-    throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "actions must be a non-empty array");
-  }
-  return value.map((data: unknown, index) => {
-    const step = `Step ${index + 1}`;
-    if (!data || typeof data !== "object" || Array.isArray(data)) {
-      throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", `${step} must be an object`);
-    }
-    const fields = data as JsonObject;
-    const name = typeof fields.action === "string" ? fields.action.trim() : "";
-    if (!isOneOf(name, BROWSER_ACTIONS)) {
-      throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_ACTION", `${step} action must be one of: ${BROWSER_ACTIONS.join(", ")}`);
-    }
-    try {
-      const observation = name === "elements" || name === "markdown" || name === "screenshot";
-      if (observation && index !== value.length - 1) throw new Error(`${name} must be last`);
-      const Action = ACTIONS[name];
-      return new Action(name, fields);
-    } catch (error) {
-      throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", `${step} (${name}): ${errorMessage(error)}`);
-    }
-  });
 }
 
 /** Maps common key names to Playwright names. */
-const KEY_ALIASES: Readonly<Record<string, string>> = {
+const KEY_ALIASES: Record<string, string> = {
   ctrl: "Control",
   control: "Control",
   cmd: "Meta",

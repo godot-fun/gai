@@ -45,9 +45,13 @@ export function prepareBrowser(executable: string, root: string, controller: str
   }
   const original = readFileSync(join(source, "camoufox.cfg"), "utf8");
   const config = original + "\n" + controller + "\n";
-  const hash = createHash("sha256").update(executable).update(String(statSync(executable).mtimeMs))
-    .update(readFileSync(join(source, "version.json"))).update(config).digest("hex").slice(0, 16);
-  const destination = join(root, hash);
+  const hash = createHash("sha256");
+  hash.update(executable);
+  hash.update(String(statSync(executable).mtimeMs));
+  hash.update(readFileSync(join(source, "version.json")));
+  hash.update(config);
+  const buildId = hash.digest("hex").slice(0, 16);
+  const destination = join(root, buildId);
   const binary = join(destination, basename(executable));
   if (!existsSync(destination)) {
     mkdirSync(root, { recursive: true });
@@ -70,7 +74,9 @@ export function prepareBrowser(executable: string, root: string, controller: str
   return binary;
 }
 
-export const controllerReady = (profile: string): string => resolve(profile, "gai-window.ready");
+export function controllerReady(profile: string): string {
+  return resolve(profile, "gai-window.ready");
+}
 
 export async function windowsLaunchOptions(profile: string) {
   const custom = process.env.CAMOUFOX_EXECUTABLE_PATH?.trim();

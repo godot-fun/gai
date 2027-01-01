@@ -1,7 +1,5 @@
 import axios from "axios";
-import { loadConfig } from "../src/config";
-
-const config = loadConfig();
+import { config } from "../src/config";
 
 /** Base URL of the local server; the API tests expect it to be running already (see README). */
 export const baseUrl = `http://${config.host}:${config.port}`;

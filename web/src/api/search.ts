@@ -1,13 +1,13 @@
 import type { Page } from "playwright-core";
-import { isProxyEnabled } from "../config";
-import { HttpError, HttpStatus, optionalString, requireString, type JsonObject } from "../http";
+import { config } from "../config";
+import { HttpError, HttpStatus, requireString, type JsonObject } from "../http";
 import { browserService, pageFailure } from "../services/browser/browser-service";
-import { captureScreenshot, validateScreenshotPath } from "../services/browser/screenshot-service";
+import { captureScreenshot, readScreenshotOptions } from "../services/browser/screenshot-service";
 import { isBlank, parseHttpUrl } from "../utils";
 
 type SearchEngine = "google" | "bing";
 
-export interface SearchResult extends RawSearchResult {
+interface SearchResult extends RawSearchResult {
   position: number;
 }
 
@@ -17,29 +17,21 @@ interface RawSearchResult {
   snippet: string;
 }
 
-export interface SearchResponse {
-  query: string;
-  results: SearchResult[];
-  screenshotPath: string;
-  screenshotError: string;
-}
-
-export async function search(body: JsonObject): Promise<SearchResponse> {
+export async function search(body: JsonObject) {
   const query = requireString(body.query, "query").trim();
   const count = readCount(body.count);
   const engine = readEngine(body.engine);
-  const screenshotPath = optionalString(body.screenshotPath, "screenshotPath");
-  validateScreenshotPath(screenshotPath);
+  const options = readScreenshotOptions(body.screenshotPath);
 
   const page = await browserService.openPage();
   try {
-    const results = engine === "google"
-      ? await searchGoogle(page, query, count)
-      : await searchBing(page, query, count);
-    const screenshot = await captureScreenshot(page, screenshotPath);
+    let results: SearchResult[];
+    if (engine === "google") results = await searchGoogle(page, query, count);
+    else results = await searchBing(page, query, count);
+
+    const screenshot = await captureScreenshot(page, options);
     return { query, results, ...screenshot };
   } catch (error) {
-    if (error instanceof HttpError) throw error;
     const engineName = engine === "google" ? "Google" : "Bing";
     throw pageFailure(error, `${engineName} search`, "SEARCH_FAILED");
   } finally {
@@ -53,20 +45,26 @@ async function searchGoogle(page: Page, query: string, count: number): Promise<S
   searchUrl.searchParams.set("num", String(count));
   searchUrl.searchParams.set("udm", "14");
   await page.goto(searchUrl.href, { waitUntil: "load" });
-  await page.waitForSelector("#search a:has(h3)", { state: "visible" });
+  const selector = "#search a:has(h3)";
+  await page.waitForSelector(selector, { state: "visible" });
+  const results = await page.locator(selector).evaluateAll(readGoogleResults);
+  return normalizeSearchResults(results, count);
+}
 
-  const rawResults = await page.locator("#search a:has(h3)").evaluateAll((anchors) => anchors.map((element) => {
-    const anchor = element as HTMLAnchorElement;
-    const container = anchor.closest<HTMLElement>(".MjjYud, .g");
-    const snippet = container?.querySelector<HTMLElement>(".VwiC3b, .IsZvec, [data-sncf]");
-    return {
-      title: anchor.querySelector<HTMLElement>("h3")?.textContent?.trim() ?? "",
+function readGoogleResults(anchors: Element[]): RawSearchResult[] {
+  const results: RawSearchResult[] = [];
+  for (const anchor of anchors) {
+    if (!(anchor instanceof HTMLAnchorElement)) continue;
+    const heading = anchor.querySelector("h3");
+    const container = anchor.closest(".MjjYud, .g");
+    const snippet = container?.querySelector(".VwiC3b, .IsZvec, [data-sncf]");
+    results.push({
+      title: heading?.textContent?.trim() ?? "",
       url: anchor.href,
       snippet: snippet?.textContent?.trim() ?? "",
-    };
-  }));
-
-  return normalizeSearchResults(rawResults, count);
+    });
+  }
+  return results;
 }
 
 async function searchBing(page: Page, query: string, count: number): Promise<SearchResult[]> {
@@ -74,19 +72,25 @@ async function searchBing(page: Page, query: string, count: number): Promise<Sea
   searchUrl.searchParams.set("q", query);
   searchUrl.searchParams.set("count", String(count));
   await page.goto(searchUrl.href, { waitUntil: "domcontentloaded" });
-  await page.waitForSelector("#b_results > li.b_algo", { state: "visible" });
+  const selector = "#b_results > li.b_algo";
+  await page.waitForSelector(selector, { state: "visible" });
+  const results = await page.locator(selector).evaluateAll(readBingResults);
+  return normalizeSearchResults(results, count);
+}
 
-  const rawResults = await page.locator("#b_results > li.b_algo").evaluateAll((items) => items.map((item) => {
-    const anchor = item.querySelector<HTMLAnchorElement>("h2 a");
-    const snippet = item.querySelector<HTMLElement>(".b_caption p, .b_snippet, p");
-    return {
-      title: anchor?.textContent?.trim() ?? "",
-      url: anchor?.href ?? "",
+function readBingResults(items: Element[]): RawSearchResult[] {
+  const results: RawSearchResult[] = [];
+  for (const item of items) {
+    const anchor = item.querySelector("h2 a");
+    if (!(anchor instanceof HTMLAnchorElement)) continue;
+    const snippet = item.querySelector(".b_caption p, .b_snippet, p");
+    results.push({
+      title: anchor.textContent.trim(),
+      url: anchor.href,
       snippet: snippet?.textContent?.trim() ?? "",
-    };
-  }));
-
-  return normalizeSearchResults(rawResults, count);
+    });
+  }
+  return results;
 }
 
 /**
@@ -100,10 +104,9 @@ export function normalizeSearchResults(rawResults: readonly RawSearchResult[], c
   const seen = new Set<string>();
   const results: SearchResult[] = [];
   for (const result of rawResults) {
-    if (isBlank(result.title) || isBlank(result.url)) continue;
+    if (isBlank(result.title)) continue;
     const url = parseHttpUrl(result.url);
-    if (url === null) continue;
-    if (seen.has(url.href)) continue;
+    if (!url || seen.has(url.href)) continue;
     seen.add(url.href);
     results.push({ position: results.length + 1, title: result.title, url: url.href, snippet: result.snippet });
     if (results.length >= count) break;
@@ -119,7 +122,7 @@ function readCount(value: unknown): number {
 
 /** `engine` is optional, but a wrong type is the caller's mistake, not a search failure. */
 function readEngine(value: unknown): SearchEngine {
-  if (value === undefined) return isProxyEnabled() ? "google" : "bing";
+  if (value === undefined) return config.proxy ? "google" : "bing";
   if (value === "bing" || value === "google") return value;
   throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "engine must be bing or google");
 }

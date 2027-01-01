@@ -49,17 +49,6 @@ test("JSON endpoints distinguish empty, malformed and non-object bodies", async 
   assert.deepEqual(closed.data, { status: "closed", sessionId: 1 });
 });
 
-test("animation play and close take no body, open requires a valid duration when supplied", async (t) => {
-  const { client } = await startApi(t);
-  const invalid = await client.post("/animation/open", { htmlPath: "a.html", duration: 0 });
-  assert.equal(invalid.status, 400);
-  const play = await client.post("/animation/play");
-  assert.equal(play.status, 409);
-  assert.equal(play.data.error.code, "ANIMATION_NOT_OPEN");
-  const close = await client.post("/animation/close");
-  assert.deepEqual(close.data, { status: "closed" });
-});
-
 test("MCP defaults missing arguments to an object and reports upstream failures", async (t) => {
   const { client } = await startApi(t);
   t.mock.method(mcpService, "listTools", async () => []);
@@ -71,10 +60,12 @@ test("MCP defaults missing arguments to an object and reports upstream failures"
   assert.deepEqual(response.data.error, { code: "MCP_CALL_FAILED", message: "offline" });
 });
 
-test("stop sends its response before closing the server", { timeout: 5000 }, async (t) => {
+test("stop replies and closes child services only once", { timeout: 5000 }, async (t) => {
   const { client, server } = await startApi(t);
+  const close = t.mock.method(mcpService, "close");
   const closed = once(server, "close");
   const response = await client.post("/stop");
   assert.deepEqual(response.data, { status: "stopping" });
   await closed;
+  assert.equal(close.mock.callCount(), 1);
 });

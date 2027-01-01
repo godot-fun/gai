@@ -7,7 +7,7 @@ import { isBlank, trimOrEmpty } from "./utils";
 dotenv.config({ override: true });
 
 const localAppData = trimOrEmpty(process.env.LOCALAPPDATA);
-if (!isBlank(localAppData)) {
+if (localAppData) {
   const absolute = path.resolve(localAppData);
   process.env.LOCALAPPDATA = absolute;
   if (process.platform !== "win32" && process.platform !== "darwin") {
@@ -21,15 +21,6 @@ export const REQUEST_TIMEOUT_MS = 60_000;
 
 /** A page load or `goto` gets half the budget, so one slow site cannot spend the whole call. */
 export const NAVIGATION_TIMEOUT_MS = REQUEST_TIMEOUT_MS / 2;
-
-export interface ServerConfig {
-  host: string;
-  port: number;
-  userDataDir: string;
-  browserVisible: boolean;
-  proxy: string;
-  mcpConfigPath: string;
-}
 
 function readPositiveInteger(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -47,7 +38,7 @@ function readArgument(name: string): string {
   return "";
 }
 
-export function loadConfig(): ServerConfig {
+export function loadConfig() {
   return {
     host: trimOrEmpty(process.env.HOST) || "127.0.0.1",
     port: readPositiveInteger("PORT", 3000),
@@ -60,12 +51,8 @@ export function loadConfig(): ServerConfig {
 
 export const config = loadConfig();
 
-export function isProxyEnabled(): boolean {
-  return !isBlank(config.proxy);
-}
-
 // Route downloads (the Camoufox browser binary) through the configured proxy as well.
-if (isProxyEnabled()) {
+if (config.proxy) {
   setGlobalDispatcher(new ProxyAgent(config.proxy));
   console.log(`Proxy enabled address:[${config.proxy}]`);
   console.log(`Working path:[${process.cwd()}]`);

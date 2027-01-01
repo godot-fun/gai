@@ -3,11 +3,10 @@
 
 /** Returns the task result, or undefined on timeout. The task can still finish on its own. */
 export async function raceTimeout<T>(task: Promise<T>, timeoutMs: number, signal?: AbortSignal): Promise<T | undefined> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
   const stop = Promise.withResolvers<undefined>();
   const abort = (): void => stop.reject(signal?.reason);
+  const timer = setTimeout(() => stop.resolve(undefined), timeoutMs);
   try {
-    timer = setTimeout(() => stop.resolve(undefined), timeoutMs);
     if (signal?.aborted) abort();
     else signal?.addEventListener("abort", abort, { once: true });
     return await Promise.race([task, stop.promise]);
@@ -35,11 +34,6 @@ export function isBlank(value: string | undefined): boolean {
   return trimOrEmpty(value) === "";
 }
 
-/** Narrows an unknown value to one of the strings in a readonly list. */
-export function isOneOf<T extends string>(value: unknown, values: readonly T[]): value is T {
-  return typeof value === "string" && values.includes(value as T);
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // Errors
 
@@ -48,9 +42,13 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Checks an Error name without assuming the caught value is an Error. */
-export function isErrorNamed(error: unknown, name: string): boolean {
-  return error instanceof Error && error.name === name;
+/** Node file operations identify errors by code, such as ENOENT or EEXIST. */
+export function hasErrorCode(error: unknown, code: string): boolean {
+  return error instanceof Error && "code" in error && error.code === code;
+}
+
+export function isTimeoutError(error: unknown): boolean {
+  return error instanceof Error && error.name === "TimeoutError";
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -60,12 +58,5 @@ export function isErrorNamed(error: unknown, name: string): boolean {
 export function parseHttpUrl(raw: string): URL | null {
   const url = URL.parse(raw.trim());
   if (!url || (url.protocol !== "http:" && url.protocol !== "https:")) return null;
-  return url;
-}
-
-/** Parses an absolute HTTP(S) URL and throws when the value is invalid. */
-export function requireHttpUrl(raw: string): URL {
-  const url = parseHttpUrl(raw);
-  if (url === null) throw new Error(`url must be an absolute http or https URL, got: ${raw}`);
   return url;
 }

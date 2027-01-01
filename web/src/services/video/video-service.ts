@@ -1,18 +1,22 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "playwright-core";
 import { HttpError, HttpStatus } from "../../http";
-import { isErrorNamed, parseHttpUrl, raceTimeout } from "../../utils";
-import { browserService, type BrowserService } from "../browser/browser-service";
+import { isTimeoutError, parseHttpUrl, raceTimeout } from "../../utils";
+import { browserService } from "../browser/browser-service";
 import { BilibiliDownloader } from "./bilibili-downloader";
-import type { VideoDownloader } from "./video-downloader";
 import { saveVideo, validateOutputDir } from "./video-file";
-import { VideoError, type VideoInfo, type VideoTask } from "./video-types";
+import { VideoError, type VideoDownloader, type VideoInfo, type VideoTask } from "./video-types";
 
 const MAX_ACTIVE = 2;
 const MAX_QUEUED = 32;
 const RETENTION_MS = 60 * 60_000;
 // Navigation, player startup, the full observation window and pending response bodies.
 const PARSE_TIMEOUT_MS = 65_000;
+
+interface VideoBrowser {
+  openPage(): Promise<Page>;
+  releasePage(page: Page): Promise<void>;
+}
 
 interface Job {
   task: VideoTask;
@@ -29,10 +33,10 @@ export class VideoService {
 
   constructor(
     private readonly downloaders: VideoDownloader[] = [new BilibiliDownloader()],
-    private readonly browser: Pick<BrowserService, "openPage" | "releasePage"> = browserService,
+    private readonly browser: VideoBrowser = browserService,
   ) {}
 
-  submit(rawUrl: string, outputDir?: string): Pick<VideoTask, "taskId" | "status"> {
+  submit(rawUrl: string, outputDir?: string): { taskId: string; status: "pending" } {
     const url = parseHttpUrl(rawUrl);
     if (!url || url.username || url.password || url.port) {
       throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_URL", "Expected an HTTP(S) video URL without credentials or a custom port.");
@@ -81,11 +85,12 @@ export class VideoService {
     const signal = AbortSignal.any([this.stop.signal, controller.signal]);
     try {
       signal.throwIfAborted();
-      const info = await raceTimeout(job.downloader.resolve(page, job.url, signal), PARSE_TIMEOUT_MS, signal);
+      const parsing = job.downloader.resolve(page, job.url, signal);
+      const info = await raceTimeout(parsing, PARSE_TIMEOUT_MS, signal);
       if (!info) throw new VideoError("VIDEO_PARSE_TIMEOUT", "Video page took too long to load.");
       return info;
     } catch (error) {
-      if (isErrorNamed(error, "TimeoutError")) {
+      if (isTimeoutError(error)) {
         throw new VideoError("VIDEO_PARSE_TIMEOUT", "Video page took too long to load.");
       }
       throw error;
@@ -105,7 +110,11 @@ export class VideoService {
       task.title = info.title;
       task.status = "downloading";
       const file = await saveVideo(info, downloader, outputDir, task, signal);
-      Object.assign(task, file, { status: "completed", progress: 100 });
+      task.videoPath = file.videoPath;
+      task.audioPath = file.audioPath;
+      task.duration = file.duration;
+      task.progress = 100;
+      task.status = "completed";
     } catch (error: unknown) {
       failTask(task, error);
     } finally {

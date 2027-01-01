@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import { BROWSER_ACTIONS, readActions } from "../src/services/browser/browser-actions";
+import { BROWSER_ACTIONS, describeAction, readActions } from "../src/services/browser/browser-actions";
 
-test("all 17 actions have a parser and executor", () => {
+test("all 17 actions parse in request order", () => {
   const commands = [
     { action: "open", url: "https://example.com/" },
     { action: "click", ref: "e1" },
@@ -21,10 +21,9 @@ test("all 17 actions have a parser and executor", () => {
   const names = new Set<string>();
   for (const action of ["elements", "markdown", "screenshot"]) {
     const actions = readActions([...commands, { action }]);
-    for (const item of actions) {
-      assert.equal(typeof item.execute, "function");
-      names.add(item.action);
-    }
+    const parsed = actions.map((step) => step.action);
+    assert.deepEqual(parsed, [...commands.map((step) => step.action), action]);
+    for (const name of parsed) names.add(name);
   }
   assert.equal(names.size, 17);
   assert.deepEqual(names, new Set(BROWSER_ACTIONS));
@@ -43,7 +42,7 @@ test("summaries fall back to refs without exposing selectors, form data, files o
     { action: "dialog", value: "accept", text: "secret" },
     { action: "screenshot" },
   ]);
-  assert.deepEqual(actions.map(String), ["open(example.org)", "click(e2)", "type", "press(Control+Enter)", "scroll(down)", "drag(e3, e4)", "select(e5)", "upload", "dialog(accept)", "screenshot"]);
+  assert.deepEqual(actions.map(describeAction), ["open(example.org)", "click(e2)", "type", "press(Control+Enter)", "scroll(down)", "drag(e3, e4)", "select(e5)", "upload", "dialog(accept)", "screenshot"]);
 });
 
 test("normalize model fields and preserve literal text without copying unrelated values", () => {
@@ -56,7 +55,7 @@ test("normalize model fields and preserve literal text without copying unrelated
     { action: "dialog", value: "DISMISS" },
     { action: "reload", ref: "e2" },
   ]);
-  assert.deepEqual(actions.map((item) => ({ ...item })), [
+  assert.deepEqual(actions, [
     { action: "click", target: { ref: "", selector: "#go" } },
     { action: "type", target: { ref: "e1", selector: "" }, text: "42" },
     { action: "type", target: { ref: "e1", selector: "" }, text: "  verbatim\n" },

@@ -1,7 +1,6 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { REQUEST_TIMEOUT_MS } from "../config";
 import { HttpError, HttpStatus, readJsonBody, sendError, sendJson, type JsonObject } from "../http";
-import { closeAnimation, openAnimation, playAnimation } from "./animation";
 import { closeBrowserSession, executeBrowserActions } from "./browser";
 import { fetchPage } from "./fetch";
 import { callTool, listTools } from "./mcp";
@@ -22,9 +21,6 @@ const routes: Record<string, Route> = {
   "POST /search": { requiresBody: true, handle: search },
   "POST /browser/execute": { requiresBody: true, handle: executeBrowserActions },
   "POST /browser/close": { requiresBody: true, handle: closeBrowserSession },
-  "POST /animation/open": { requiresBody: true, handle: openAnimation },
-  "POST /animation/play": { handle: playAnimation },
-  "POST /animation/close": { handle: closeAnimation },
   "GET /mcp/tools": { handle: listTools },
   "POST /mcp/call": { requiresBody: true, handle: callTool },
   "POST /video/download": { requiresBody: true, handle: downloadVideo, status: HttpStatus.ACCEPTED },

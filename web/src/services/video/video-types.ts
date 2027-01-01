@@ -1,14 +1,27 @@
+import type { Page } from "playwright-core";
+
+export interface VideoDownloader {
+  readonly site: string;
+  matches(url: URL): boolean;
+  resolve(page: Page, url: URL, signal: AbortSignal): Promise<VideoInfo>;
+  acceptsMedia(url: URL): boolean;
+}
+
 export interface VideoTrack {
   url: string;
   size?: number;
 }
+
+export type VideoSource =
+  | { type: "mp4"; file: VideoTrack }
+  | { type: "dash"; video: VideoTrack; audio?: VideoTrack };
 
 export interface VideoInfo {
   title: string;
   duration: number;
   referer: string;
   userAgent: string;
-  source: { type: "mp4"; file: VideoTrack } | { type: "dash"; video: VideoTrack; audio?: VideoTrack };
+  source: VideoSource;
 }
 
 export interface VideoTask {

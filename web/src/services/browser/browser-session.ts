@@ -3,11 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import type { Dialog, Download, Page } from "playwright-core";
 import { NAVIGATION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "../../config";
-import { errorMessage, isErrorNamed, raceTimeout } from "../../utils";
-import type { BrowserAction } from "./browser-actions";
+import { errorMessage, isTimeoutError, raceTimeout } from "../../utils";
+import { describeAction, executeAction, type BrowserAction } from "./browser-actions";
 import { browserService, PAGE_SETTLE_TIMEOUT_MS } from "./browser-service";
 import type { ActionContext, BrowserResult } from "./browser-types";
-import { captureScreenshot } from "./screenshot-service";
+import { captureScreenshot, type ScreenshotOptions } from "./screenshot-service";
 
 const DEFAULT_ACTION_TIMEOUT_MS = 10_000;
 const MAX_ERROR_CHARS = 1_000;
@@ -25,7 +25,7 @@ class Batch {
   readonly signal: AbortSignal;
   private readonly deadline: number;
 
-  constructor(readonly screenshotPath?: string, signal?: AbortSignal) {
+  constructor(readonly screenshot?: ScreenshotOptions, signal?: AbortSignal) {
     const budget = REQUEST_TIMEOUT_MS - BUDGET_MARGIN_MS;
     this.deadline = Date.now() + budget;
     const expiry = AbortSignal.timeout(budget);
@@ -49,14 +49,15 @@ class Batch {
       this.result.screenshotError = "No time left for a preview";
       return;
     }
-    Object.assign(this.result, await captureScreenshot(page, this.screenshotPath, remaining, signal));
+    const shot = await captureScreenshot(page, this.screenshot, remaining, signal);
+    this.result.screenshotPath = shot.screenshotPath;
+    this.result.screenshotError = shot.screenshotError;
   }
 }
 
 export class BrowserSession {
   private page: Page | null = null;
-  private queue: Promise<void> = Promise.resolve();
-  private readonly openPage: () => Promise<Page>;
+  private queue = Promise.resolve();
   /**
    * The dialog the page is blocked on. A native dialog freezes the whole page, so it is kept
    * unanswered here and the reply reports it; a `dialog` step answers it.
@@ -64,14 +65,13 @@ export class BrowserSession {
   private pendingDialog: Dialog | null = null;
   private dialogOpened = new AbortController();
 
-  constructor(openPage: () => Promise<Page> = () => browserService.openPage()) {
-    this.openPage = openPage;
-  }
+  constructor(private readonly openPage = () => browserService.openPage()) {}
 
   /** One queue entry owns the whole batch, including the final observation and preview. */
-  execute(actions: readonly BrowserAction[], screenshotPath?: string, signal?: AbortSignal): Promise<BrowserResult> {
-    const batch = new Batch(screenshotPath, signal);
+  execute(actions: readonly BrowserAction[], screenshot?: ScreenshotOptions, signal?: AbortSignal): Promise<BrowserResult> {
+    const batch = new Batch(screenshot, signal);
     const task = this.queue.then(() => this.runActions(actions, batch));
+    // Only the caller needs the result. Keep the queue moving even if this batch fails.
     this.queue = task.then(() => undefined, () => undefined);
     return task;
   }
@@ -86,8 +86,8 @@ export class BrowserSession {
   }
 
   /** Set up the session's first page, a replacement for a closed page, or a popup. */
-  private async adoptPage(page: Page): Promise<Page> {
-    // A listener makes Playwright suppress the OS picker. Only Upload supplies files.
+  private async adoptPage(page: Page): Promise<void> {
+    // A listener makes Playwright suppress the OS picker. Only the upload action supplies files.
     page.on("filechooser", () => {});
     try {
       await installNameHelper(page);
@@ -99,49 +99,49 @@ export class BrowserSession {
     this.pendingDialog = null;
     this.dialogOpened = new AbortController();
     // Playwright otherwise discards downloads on shutdown and dismisses dialogs automatically.
-    page.on("download", (download) => void saveDownload(download));
+    page.on("download", saveDownload);
     page.on("dialog", (dialog) => {
       if (page !== this.page) return;
       this.pendingDialog = dialog;
       this.dialogOpened.abort(new Error(`a ${dialog.type()} dialog is open: answer it with a dialog action first`));
     });
-    return page;
   }
 
   private async runActions(actions: readonly BrowserAction[], batch: Batch): Promise<BrowserResult> {
     const { result } = batch;
     const summary: string[] = [];
-    for (const action of actions) {
+    for (const step of actions) {
       if (!result.ok) {
-        summary.push(`${action.action}(skipped)`);
+        summary.push(`${step.action}(skipped)`);
         continue;
       }
       try {
-        const context = await this.createActionContext(action, batch);
-        await action.execute(context);
+        const context = await this.createActionContext(step, batch);
+        await executeAction(step, context);
         result.completedActions++;
       } catch (failure) {
         result.ok = false;
         result.failedAction = result.completedActions + 1;
-        result.error = describeFailure(action.action, failure);
+        result.error = describeFailure(step.action, failure);
       }
-      summary.push(action.toString());
+      summary.push(describeAction(step));
     }
     result.summary = summary.join("\n");
     const openOnly = actions.length === 1 && actions[0].action === "open";
     return this.collectResult(batch, openOnly);
   }
 
-  private async createActionContext(action: BrowserAction, batch: Batch): Promise<ActionContext> {
-    const limit = action.action === "open" ? NAVIGATION_TIMEOUT_MS : DEFAULT_ACTION_TIMEOUT_MS;
+  private async createActionContext(step: BrowserAction, batch: Batch): Promise<ActionContext> {
+    const limit = step.action === "open" ? NAVIGATION_TIMEOUT_MS : DEFAULT_ACTION_TIMEOUT_MS;
     let timeout = batch.actionTimeout(limit);
     let page = this.page;
     if (!page || page.isClosed()) {
-      page = await this.adoptPage(await this.openPage());
+      page = await this.openPage();
+      await this.adoptPage(page);
       timeout = batch.actionTimeout(limit);
     }
     const dialogSignal = this.dialogOpened.signal;
-    const signal = action.action === "dialog" ? batch.signal : AbortSignal.any([batch.signal, dialogSignal]);
+    const signal = step.action === "dialog" ? batch.signal : AbortSignal.any([batch.signal, dialogSignal]);
     signal.throwIfAborted();
     return {
       page, timeout, signal, dialogSignal, result: batch.result,
@@ -163,12 +163,19 @@ export class BrowserSession {
     const page = this.page;
     if (!page || page.isClosed() || batch.signal.aborted) return result;
     const signal = AbortSignal.any([batch.signal, this.dialogOpened.signal]);
-    if (!signal.aborted && batch.screenshotPath && !openOnly && !result.screenshotPath && !result.screenshotError) {
+    const previewRequested = batch.screenshot && !openOnly;
+    const alreadyCaptured = result.screenshotPath || result.screenshotError;
+    if (previewRequested && !alreadyCaptured && !signal.aborted) {
       await batch.capture(page, signal);
       if (this.pendingDialog) result.screenshotError = "";
     }
     if (!signal.aborted) {
-      result.title = await raceTimeout(page.title(), batch.remaining(), signal).catch(() => "") ?? "";
+      try {
+        const title = await raceTimeout(page.title(), batch.remaining(), signal);
+        if (title) result.title = title;
+      } catch {
+        // A new dialog can interrupt title collection.
+      }
     }
     result.url = page.url();
     if (this.pendingDialog) {
@@ -215,8 +222,8 @@ async function installNameHelper(page: Page): Promise<void> {
 /** Playwright appends a call log full of noise; the first line is the part the model can act on. */
 function describeFailure(action: string, failure: unknown): string {
   const message = errorMessage(failure);
-  const reason = message.split("\nCall log:")[0]?.trim() ?? message;
-  const timeout = isErrorNamed(failure, "TimeoutError") ? "timeout: " : "";
+  const reason = message.split("\nCall log:", 1)[0].trim();
+  const timeout = isTimeoutError(failure) ? "timeout: " : "";
   const text = `${action} failed: ${timeout}${reason}`;
   return text.length > MAX_ERROR_CHARS ? `${text.slice(0, MAX_ERROR_CHARS)}…` : text;
 }

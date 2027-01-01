@@ -11,10 +11,8 @@ export interface ActionContext {
   answerDialog(accept: boolean, text: string): Promise<void>;
 }
 
-export type BrowserObservation = "elements" | "markdown" | "screenshot";
-
 /** The native dialog (`alert`, `confirm`, `prompt`) the page is blocked on, if any. */
-export interface BrowserDialog {
+interface BrowserDialog {
   type: string;
   message: string;
 }
@@ -27,7 +25,7 @@ export interface BrowserResult {
   /** One-based action number, or zero when the batch succeeded. */
   failedAction: number;
   /** Only a successfully completed observation is reported, never an automatic preview. */
-  observation: BrowserObservation | "";
+  observation: "elements" | "markdown" | "screenshot" | "";
   url: string;
   title: string;
   error: string;

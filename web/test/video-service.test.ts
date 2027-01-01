@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import type { Page } from "playwright-core";
-import type { VideoDownloader } from "../src/services/video/video-downloader";
 import { VideoService } from "../src/services/video/video-service";
-import { VideoError, type VideoInfo } from "../src/services/video/video-types";
+import { VideoError, type VideoDownloader, type VideoInfo } from "../src/services/video/video-types";
 
 test("two active jobs share the queue, release failed pages and abort on shutdown", async () => {
   let opened = 0;

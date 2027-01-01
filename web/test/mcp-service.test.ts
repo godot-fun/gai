@@ -22,3 +22,30 @@ test("McpService accepts an empty server configuration", async () => {
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("a failed tool listing closes the connected client and allows a retry", async (t) => {
+  const { config } = await import("../src/config");
+  const { Client } = await import("@modelcontextprotocol/client");
+  const { McpService } = await import("../src/services/mcp-service");
+  const directory = await mkdtemp(join(tmpdir(), "gai-mcp-retry-"));
+  const original = config.mcpConfigPath;
+  const service = new McpService();
+  t.after(async () => {
+    config.mcpConfigPath = original;
+    await service.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  config.mcpConfigPath = join(directory, "mcp.json");
+  const local = { transport: "http", url: "http://127.0.0.1/" };
+  await writeFile(config.mcpConfigPath, JSON.stringify({ servers: { local } }));
+  const connect = t.mock.method(Client.prototype, "connect", async () => {});
+  const close = t.mock.method(Client.prototype, "close", async () => {});
+  const list = t.mock.method(Client.prototype, "listTools", async () => ({ tools: [] }));
+  list.mock.mockImplementationOnce(async () => { throw new Error("unavailable"); });
+
+  await assert.rejects(service.listTools(), /unavailable/);
+  assert.equal(close.mock.callCount(), 1);
+  assert.deepEqual(await service.listTools(), []);
+  assert.equal(connect.mock.callCount(), 2);
+});

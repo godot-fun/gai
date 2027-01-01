@@ -128,3 +128,28 @@ test("download counts every chunk and keeps the original bytes", async (t) => {
   assert.ok(task.videoPath);
   assert.deepEqual(await readFile(task.videoPath), Buffer.from([0, 255, 42, 128, 1]));
 });
+
+test("download reports combined size only when both track sizes are known", async (t) => {
+  const { download } = await fixture(t);
+  const video = [{ baseUrl: cdn + "video.m4s" }];
+  const audio = [{ baseUrl: cdn + "audio.m4s" }];
+  const media = { dash: { duration: 5, video, audio } };
+  let includeAudioSize = true;
+  t.mock.method(globalThis, "fetch", async (address: URL) => {
+    if (address.pathname === "/video.m4s") return new Response(new Uint8Array(5), { headers: { "content-length": "5" } });
+    const headers = new Headers();
+    if (includeAudioSize) headers.set("content-length", "3");
+    return new Response(new Uint8Array(3), { headers });
+  });
+
+  const known = await download(media);
+  assert.equal(known.status, "completed");
+  assert.equal(known.downloadedBytes, 8);
+  assert.equal(known.totalBytes, 8);
+
+  includeAudioSize = false;
+  const unknown = await download(media);
+  assert.equal(unknown.status, "completed");
+  assert.equal(unknown.downloadedBytes, 8);
+  assert.equal(unknown.totalBytes, undefined);
+});

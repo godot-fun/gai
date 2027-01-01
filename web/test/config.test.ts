@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { config, isProxyEnabled, loadConfig } from "../src/config";
+import { loadConfig } from "../src/config";
 
 test("only true enables browser visibility on startup", () => {
   const original = process.env.BROWSER_VISIBLE;
@@ -17,15 +17,20 @@ test("only true enables browser visibility on startup", () => {
   }
 });
 
-test("isProxyEnabled reports whether a proxy address is configured", () => {
-  const originalProxy = config.proxy;
+test("a command line proxy overrides the trimmed environment address", () => {
+  const originalProxy = process.env.BROWSER_PROXY;
+  const originalArgs = process.argv;
   try {
-    config.proxy = "";
-    assert.equal(isProxyEnabled(), false);
-
-    config.proxy = "http://127.0.0.1:10809";
-    assert.equal(isProxyEnabled(), true);
+    process.argv = ["node", "server"];
+    process.env.BROWSER_PROXY = "   ";
+    assert.equal(loadConfig().proxy, "");
+    process.env.BROWSER_PROXY = " http://127.0.0.1:10809 ";
+    assert.equal(loadConfig().proxy, "http://127.0.0.1:10809");
+    process.argv.push("--proxy-address=http://localhost:9000");
+    assert.equal(loadConfig().proxy, "http://localhost:9000");
   } finally {
-    config.proxy = originalProxy;
+    process.argv = originalArgs;
+    if (originalProxy === undefined) delete process.env.BROWSER_PROXY;
+    else process.env.BROWSER_PROXY = originalProxy;
   }
 });

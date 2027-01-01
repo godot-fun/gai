@@ -177,7 +177,6 @@ Dialogue / narration
 | [storyboard-lines](storyboard-lines/SKILL.md) | Dialogue → one YAML storyboard per language with IndexTTS2 emotions (multilingual lines) |
 | [storyboard-to-video](storyboard-to-video/SKILL.md) | YAML + voice sample → narration, JSON timeline and a video with synchronized visuals and music |
 | [html-text-to-animation](html-text-to-animation/SKILL.md) | Text, scripts, or narration → self-contained styled HTML animation |
-| [html-animation-to-video](html-animation-to-video/SKILL.md) | HTML animation → MP4 (fullscreen screen capture + NVENC, no frame files) |
 
 ## Other
 

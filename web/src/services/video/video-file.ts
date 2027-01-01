@@ -5,8 +5,8 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { HttpError, HttpStatus } from "../../http";
-import type { VideoDownloader } from "./video-downloader";
-import { VideoError, type VideoInfo, type VideoTask, type VideoTrack } from "./video-types";
+import { hasErrorCode } from "../../utils";
+import { VideoError, type VideoDownloader, type VideoInfo, type VideoSource, type VideoTask, type VideoTrack } from "./video-types";
 
 const reserved = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
 const errorContentType = /^(text\/|application\/(?:[\w.-]+\+)?(?:json|xml)\b)/i;
@@ -14,14 +14,20 @@ const errorContentType = /^(text\/|application\/(?:[\w.-]+\+)?(?:json|xml)\b)/i;
 export function validateOutputDir(output?: string): void {
   if (output === undefined) return;
   const local = process.platform !== "win32" || /^[a-z]:[\\/]/i.test(output);
-  if (!local || !path.isAbsolute(output) || /[<>:"|?*\x00-\x1f]/.test(output.slice(path.parse(output).root.length))) {
+  const relativePart = output.slice(path.parse(output).root.length);
+  const invalidName = /[<>:"|?*\x00-\x1f]/.test(relativePart);
+  if (!local || !path.isAbsolute(output) || invalidName) {
     throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_OUTPUT_DIR", "outputDir must be an absolute local directory.");
   }
 }
 
 function defaultOutput(title: string): string {
-  const base = Array.from(title.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_")).slice(0, 100).join("").trim().replace(/[. ]+$/, "");
-  return path.join(homedir(), "Downloads", (!base || reserved.test(base) ? "video" : base));
+  const safeTitle = title.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_");
+  // Count Unicode characters so the limit never splits a surrogate pair.
+  const shortened = Array.from(safeTitle).slice(0, 100).join("");
+  let name = shortened.trim().replace(/[. ]+$/, "");
+  if (!name || reserved.test(name)) name = "video";
+  return path.join(homedir(), "Downloads", name);
 }
 
 // Check every hop before connecting. Signed media links do not need the user's account cookies.
@@ -45,39 +51,63 @@ async function openTrack(track: VideoTrack, info: VideoInfo, site: VideoDownload
   throw new VideoError("VIDEO_DOWNLOAD_FAILED", "Media server did not provide a complete file.");
 }
 
-function sourceFiles(source: VideoInfo["source"]) {
-  if (source.type === "mp4") return [{ name: "video.mp4", track: source.file }];
-  const files = [{ name: "video.m4s", track: source.video }];
-  if (source.audio) files.push({ name: "audio.m4s", track: source.audio });
+interface TrackFile extends VideoTrack {
+  name: string;
+}
+
+function sourceFiles(source: VideoSource): TrackFile[] {
+  if (source.type === "mp4") return [{ ...source.file, name: "video.mp4" }];
+  const files = [{ ...source.video, name: "video.m4s" }];
+  if (source.audio) files.push({ ...source.audio, name: "audio.m4s" });
   return files;
+}
+
+/** A percentage is meaningful only when all requested track sizes are known. */
+function totalSize(files: TrackFile[]): number | undefined {
+  let total = 0;
+  for (const file of files) {
+    if (!file.size || file.size < 0) return undefined;
+    total += file.size;
+  }
+  return total;
+}
+
+function updateProgress(task: VideoTask, bytes: number): void {
+  task.downloadedBytes = (task.downloadedBytes ?? 0) + bytes;
+  if (!task.totalBytes) return;
+  const tenths = Math.floor(1000 * task.downloadedBytes / task.totalBytes);
+  task.progress = Math.min(99, tenths / 10);
 }
 
 async function download(info: VideoInfo, site: VideoDownloader, temp: string, task: VideoTask, signal: AbortSignal): Promise<string[]> {
   const files = sourceFiles(info.source);
   const cancel = new AbortController();
   const combined = AbortSignal.any([signal, cancel.signal]);
-  const sizes = files.map(({ track }) => track.size ?? 0);
   task.downloadedBytes = 0;
-  const transfers = files.map(async ({ name, track }, i) => {
-    const { body, length } = await openTrack(track, info, site, combined);
-    if (length && track.size && track.size !== length) throw new VideoError("VIDEO_VALIDATION_FAILED", "Unexpected media file size.");
-    sizes[i] = length || sizes[i];
-    if (sizes.every((n) => n > 0)) task.totalBytes = sizes.reduce((a, b) => a + b);
+
+  async function downloadTrack(file: TrackFile): Promise<string> {
+    const { body, length } = await openTrack(file, info, site, combined);
+    if (length && file.size && file.size !== length) {
+      throw new VideoError("VIDEO_VALIDATION_FAILED", "Unexpected media file size.");
+    }
+    if (length) file.size = length;
+    task.totalBytes = totalSize(files);
+
     let received = 0;
     const stream = Readable.from(body, { objectMode: false });
     stream.on("data", (chunk: Uint8Array) => {
       received += chunk.length;
-      task.downloadedBytes = (task.downloadedBytes ?? 0) + chunk.length;
-      if (task.totalBytes) {
-        const tenths = Math.floor(1000 * task.downloadedBytes / task.totalBytes);
-        task.progress = Math.min(99, tenths / 10);
-      }
+      updateProgress(task, chunk.length);
     });
-    const output = createWriteStream(path.join(temp, name), { flags: "wx" });
+    const output = createWriteStream(path.join(temp, file.name), { flags: "wx" });
     await pipeline(stream, output, { signal: combined });
-    if (!received || (sizes[i] && received !== sizes[i])) throw new VideoError("VIDEO_VALIDATION_FAILED", "Incomplete media file.");
-    return name;
-  });
+    if (!received || (file.size && received !== file.size)) {
+      throw new VideoError("VIDEO_VALIDATION_FAILED", "Incomplete media file.");
+    }
+    return file.name;
+  }
+
+  const transfers = files.map(downloadTrack);
   try {
     return await Promise.all(transfers);
   } catch (error) {
@@ -97,7 +127,7 @@ async function publish(file: string, target: string, signal: AbortSignal): Promi
       await link(file, candidate);
       return candidate;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (!hasErrorCode(error, "EEXIST")) throw error;
     }
   }
 }

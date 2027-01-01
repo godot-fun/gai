@@ -1,7 +1,6 @@
 import type { Page, Response } from "playwright-core";
-import { isErrorNamed, raceTimeout } from "../../utils";
-import type { VideoDownloader } from "./video-downloader";
-import { VideoError, type VideoInfo, type VideoTrack } from "./video-types";
+import { isTimeoutError, raceTimeout } from "../../utils";
+import { VideoError, type VideoDownloader, type VideoInfo, type VideoSource, type VideoTrack } from "./video-types";
 
 const pageHosts = new Set(["www.bilibili.com", "bilibili.com", "m.bilibili.com"]);
 const PLAYER_WINDOW_MS = 10_000;
@@ -29,8 +28,12 @@ interface PageState {
   cid?: number;
 }
 
+interface PageQuery {
+  state?: { data?: { rights?: Rights } };
+}
+
 interface NextData {
-  props?: { pageProps?: { dehydratedState?: { queries?: { state?: { data?: { rights?: Rights } } }[] } } };
+  props?: { pageProps?: { dehydratedState?: { queries?: PageQuery[] } } };
 }
 
 interface Representation {
@@ -44,6 +47,10 @@ interface Representation {
   mime_type?: string;
 }
 
+interface Mp4Track extends VideoTrack {
+  length?: number;
+}
+
 interface Playback {
   quality?: number;
   height?: number;
@@ -51,7 +58,7 @@ interface Playback {
   is_drm?: boolean | number;
   timelength?: number;
   dash?: { video?: Representation[]; audio?: Representation[]; duration?: number };
-  durl?: (VideoTrack & { length?: number })[];
+  durl?: Mp4Track[];
   format?: string;
 }
 
@@ -102,7 +109,9 @@ function selectTrack(items: Representation[] = [], kind: "video" | "audio"): Ran
   let best: RankedTrack | undefined;
   for (const item of items) {
     const url = item?.baseUrl || item?.base_url;
-    if (!url || !(item.mimeType ?? item.mime_type ?? "mp4").includes("mp4")) continue;
+    if (!url) continue;
+    const mime = item.mimeType ?? item.mime_type ?? "mp4";
+    if (!mime.includes("mp4")) continue;
     const track = {
       url,
       height: kind === "video" ? resolution(item.height, item.id) : 0,
@@ -117,11 +126,13 @@ function selectTrack(items: Representation[] = [], kind: "video" | "audio"): Ran
 // Season rights.is_preview describes the catalogue. A signed-in player may return
 // PLAY_WHOLE for that same season, and playview omits is_preview for full DASH.
 function isPreview(result?: PlayResult): boolean {
-  return !!(result?.video_info?.is_preview || result?.is_preview || result?.play_check?.play_detail === "PLAY_PREVIEW");
+  if (!result) return false;
+  if (result.is_preview || result.video_info?.is_preview) return true;
+  return result.play_check?.play_detail === "PLAY_PREVIEW";
 }
 
 interface PlaybackChoice {
-  source: VideoInfo["source"];
+  source: VideoSource;
   duration: number;
 }
 
@@ -129,7 +140,7 @@ interface RankedPlayback extends PlaybackChoice {
   height: number;
 }
 
-function parseCandidate(payload: PlayResponse, rights?: Rights, expectedSeconds?: number): RankedPlayback {
+function readMedia(payload: PlayResponse, rights?: Rights): Playback {
   const result = payload.result ?? payload.data;
   const media = result?.video_info ?? result;
   if (payload.code === -101) throw new VideoError("VIDEO_LOGIN_REQUIRED", "Sign in to Bilibili in the built-in browser.");
@@ -149,7 +160,11 @@ function parseCandidate(payload: PlayResponse, rights?: Rights, expectedSeconds?
     throw new VideoError("VIDEO_DOWNLOAD_DISABLED", message);
   }
   if (!media) throw missing();
+  return media;
+}
 
+function parseCandidate(payload: PlayResponse, rights?: Rights, expectedSeconds?: number): RankedPlayback {
+  const media = readMedia(payload, rights);
   const duration = (media.timelength ?? 0) / 1000 || media.dash?.duration || expectedSeconds;
   if (!duration || !Number.isFinite(duration) || duration <= 0) throw missing();
   if (expectedSeconds && duration < expectedSeconds - 2) throw missing();
@@ -157,22 +172,22 @@ function parseCandidate(payload: PlayResponse, rights?: Rights, expectedSeconds?
   const audio = selectTrack(media.dash?.audio, "audio");
   const height = resolution(media.height, media.quality);
   if (video && (audio || !media.dash?.audio?.length)) {
-    const source: VideoInfo["source"] = { type: "dash", video: { url: video.url }, audio: audio && { url: audio.url } };
+    const source: VideoSource = { type: "dash", video: { url: video.url } };
+    if (audio) source.audio = { url: audio.url };
     return { duration, height: video.height || height, source };
   }
   const file = media.durl?.[0];
-  if (file?.url && media.durl?.length === 1 && (media.format?.includes("mp4") || /\.mp4(\?|$)/i.test(file.url))) {
-    if (file.length && file.length < duration * 1000 - 1000) throw missing();
-    return { duration, height, source: { type: "mp4", file: { url: file.url, size: file.size } } };
-  }
-  throw missing();
+  if (!file?.url || media.durl?.length !== 1) throw missing();
+  if (!media.format?.includes("mp4") && !/\.mp4(\?|$)/i.test(file.url)) throw missing();
+  if (file.length && file.length < duration * 1000 - 1000) throw missing();
+  return { duration, height, source: { type: "mp4", file: { url: file.url, size: file.size } } };
 }
 
 /** Keep audio paired with its video. At equal resolution prefer the newer response. */
-export function parsePlayback(input: PlayResponse | PlayResponse[], rights?: Rights, expectedSeconds?: number): PlaybackChoice {
+export function parsePlayback(responses: PlayResponse[], rights?: Rights, expectedSeconds?: number): PlaybackChoice {
   let best: RankedPlayback | undefined;
   let failure: VideoError | undefined;
-  for (const payload of Array.isArray(input) ? input : [input]) {
+  for (const payload of responses) {
     try {
       const choice = parseCandidate(payload, rights, expectedSeconds);
       if (!best || choice.height >= best.height) best = choice;
@@ -191,11 +206,31 @@ function embedded<T>(scripts: string[], assignment: RegExp): T | undefined {
     const text = assignment.exec(script)?.[1];
     if (!text) continue;
     try {
-      return JSON.parse(text) as T;
+      return JSON.parse(text);
     } catch {
       // A non-JSON initializer can still be resolved via the player response.
     }
   }
+}
+
+function isPlaying(selector: string): boolean {
+  const video = document.querySelector(selector);
+  if (!(video instanceof HTMLVideoElement)) return false;
+  return !video.paused && video.readyState >= 2 && video.currentTime > 0;
+}
+
+/** Start playback without blocking the caller's time limit. */
+function requestPlayback(video: Element): void {
+  if (!(video instanceof HTMLVideoElement) || !video.paused) return;
+  void video.play().catch(async (error: DOMException) => {
+    if (error.name !== "NotAllowedError" || video.muted || !video.paused) return;
+    video.muted = true;
+    try {
+      await video.play();
+    } catch {
+      video.muted = false;
+    }
+  });
 }
 
 /** Give the site first chance to start playback. All attempts share the same deadline. */
@@ -205,15 +240,13 @@ async function waitForPlayback(page: Page, signal: AbortSignal): Promise<void> {
 
   async function playing(limit: number): Promise<boolean> {
     try {
-      const handle = await page.waitForFunction((selector) => {
-        const video = document.querySelector<HTMLVideoElement>(selector);
-        return !!video && !video.paused && video.readyState >= 2 && video.currentTime > 0;
-      }, PLAYER_VIDEO, { polling: 250, timeout: Math.min(limit, remaining()), signal });
+      const timeout = Math.min(limit, remaining());
+      const handle = await page.waitForFunction(isPlaying, PLAYER_VIDEO, { polling: 250, timeout, signal });
       await handle.dispose();
       return true;
     } catch (error) {
       signal.throwIfAborted();
-      if (isErrorNamed(error, "TimeoutError")) return false;
+      if (isTimeoutError(error)) return false;
       throw error;
     }
   }
@@ -231,24 +264,17 @@ async function waitForPlayback(page: Page, signal: AbortSignal): Promise<void> {
     if (await playing(3_000)) return;
   } catch (error) {
     signal.throwIfAborted();
-    if (!isErrorNamed(error, "TimeoutError")) throw error;
+    if (!isTimeoutError(error)) throw error;
   }
 
   try {
-    await page.locator(PLAYER_VIDEO).first().evaluate((element) => {
-      const video = element as HTMLVideoElement;
-      if (!video.paused) return;
-      void video.play().catch((error: DOMException) => {
-        if (error.name !== "NotAllowedError" || video.muted || !video.paused) return;
-        video.muted = true;
-        return video.play().catch(() => { video.muted = false; });
-      });
-    }, undefined, { timeout: remaining(), signal });
+    const video = page.locator(PLAYER_VIDEO).first();
+    await video.evaluate(requestPlayback, undefined, { timeout: remaining(), signal });
     await playing(remaining());
   } catch (error) {
     signal.throwIfAborted();
     // The player may provide usable media URLs without rendering a video element.
-    if (!isErrorNamed(error, "TimeoutError")) throw error;
+    if (!isTimeoutError(error)) throw error;
   }
 }
 
@@ -256,14 +282,21 @@ async function waitForPlayback(page: Page, signal: AbortSignal): Promise<void> {
 async function collectResponses(page: Page, url: URL, signal: AbortSignal): Promise<Candidate[]> {
   const received: Candidate[] = [];
   const pending: Promise<void>[] = [];
-  const listen = (response: Response): void => {
+  async function readResponse(response: Response, query: URLSearchParams, index: number): Promise<void> {
+    try {
+      const payload: PlayResponse = await response.json();
+      if (payload) received[index] = { payload, query };
+    } catch {
+      // A non-JSON response does not invalidate other player responses.
+    }
+  }
+
+  function listen(response: Response): void {
     const api = new URL(response.url());
-    if (api.hostname !== "api.bilibili.com" || !/\/(playurl|playview)$/i.test(api.pathname)) return;
-    const index = pending.length;
-    pending.push(response.json().then((payload: PlayResponse) => {
-      if (payload) received[index] = { payload, query: api.searchParams };
-    }).catch(() => {}));
-  };
+    if (api.hostname !== "api.bilibili.com") return;
+    if (!/\/(playurl|playview)$/i.test(api.pathname)) return;
+    pending.push(readResponse(response, api.searchParams, pending.length));
+  }
 
   page.on("response", listen);
   try {
@@ -281,6 +314,21 @@ async function collectResponses(page: Page, url: URL, signal: AbortSignal): Prom
   return received.filter(Boolean);
 }
 
+function readPageRights(next: string | null | undefined): Rights | undefined {
+  if (!next) return undefined;
+  const data: NextData = JSON.parse(next);
+  const queries = data.props?.pageProps?.dehydratedState?.queries ?? [];
+  for (const query of queries) {
+    const rights = query.state?.data?.rights;
+    if (rights) return rights;
+  }
+}
+
+function initialPlayback(scripts: string[]): PlayResponse | undefined {
+  const ssr = embedded<{ data?: PlayResponse }>(scripts, /const playurlSSRData\s*=\s*(\{[^\n]+\})\s*;?\s*(?:\n|$)/);
+  return ssr?.data ?? embedded<PlayResponse>(scripts, /window\.__playinfo__\s*=\s*(\{.*?\})\s*(?:;|$)/s);
+}
+
 function matchesSelection(candidate: Candidate, ep: string | undefined, bvid: string | undefined, cid?: number): boolean {
   const { payload, query } = candidate;
   const result = payload.result ?? payload.data;
@@ -290,8 +338,9 @@ function matchesSelection(candidate: Candidate, ep: string | undefined, bvid: st
   // Embedded data belongs to this page. Network responses can also preload other videos.
   if (ep && (query || episode != null) && String(episode) !== ep) return false;
   if (bvid && video && bvid !== video) return false;
-  if (cid) return content != null ? String(content) === String(cid) : !query;
-  return !query || !bvid || video === bvid;
+  if (!cid) return !query || !bvid || video === bvid;
+  if (content == null) return !query;
+  return String(content) === String(cid);
 }
 
 async function resolveShortLink(url: URL, signal: AbortSignal): Promise<URL> {
@@ -305,6 +354,18 @@ async function resolveShortLink(url: URL, signal: AbortSignal): Promise<URL> {
   const final = new URL(target, short);
   if (final.username || final.password || final.port || !["http:", "https:"].includes(final.protocol) || !pageHosts.has(final.hostname)) throw missing();
   return final;
+}
+
+/** Runs inside the page. Copy only the scripts that contain player metadata. */
+function readPlayerPage() {
+  const scripts: string[] = [];
+  for (const script of document.scripts) {
+    const text = script.textContent ?? "";
+    if (/playurlSSRData|__playinfo__|__INITIAL_STATE__/.test(text)) scripts.push(text);
+  }
+  const title = document.title.replace(/(-番剧-全集.*|_哔哩哔哩.*)$/, "");
+  const next = document.getElementById("__NEXT_DATA__")?.textContent;
+  return { title, scripts, next, userAgent: navigator.userAgent };
 }
 
 export class BilibiliDownloader implements VideoDownloader {
@@ -334,24 +395,23 @@ export class BilibiliDownloader implements VideoDownloader {
     if (final.hostname === "passport.bilibili.com") throw new VideoError("VIDEO_LOGIN_REQUIRED", "Sign in to Bilibili in the built-in browser.");
     if (!pageHosts.has(final.hostname) || final.pathname.replace(/\/$/, "") !== url.pathname.replace(/\/$/, "")) throw denied();
 
-    const { title, scripts, next, userAgent } = await page.evaluate(() => ({
-      title: document.title.replace(/(-番剧-全集.*|_哔哩哔哩.*)$/, ""),
-      scripts: Array.from(document.scripts, (s) => s.textContent ?? "").filter((s) => /playurlSSRData|__playinfo__|__INITIAL_STATE__/.test(s)),
-      next: document.getElementById("__NEXT_DATA__")?.textContent,
-      userAgent: navigator.userAgent,
-    }));
+    const { title, scripts, next, userAgent } = await page.evaluate(readPlayerPage);
     const state = embedded<PageState>(scripts, /window\.__INITIAL_STATE__\s*=\s*(\{.*?\})\s*(?:;|$)/s);
-    const queries = (next ? JSON.parse(next) as NextData : undefined)?.props?.pageProps?.dehydratedState?.queries;
-    const rights = state?.videoData?.rights ?? queries?.find((q) => q.state?.data?.rights)?.state?.data?.rights;
+    const rights = state?.videoData?.rights ?? readPageRights(next);
     const selected = state?.videoData?.pages?.[part - 1];
     if (bvid && state?.videoData?.bvid && state.videoData.bvid !== bvid) throw missing();
     if (bvid && part > 1 && !selected) throw missing();
     const cid = selected?.cid ?? state?.cid;
-    const initial = embedded<{ data?: PlayResponse }>(scripts, /const playurlSSRData\s*=\s*(\{[^\n]+\})\s*;?\s*(?:\n|$)/)?.data
-      ?? embedded<PlayResponse>(scripts, /window\.__playinfo__\s*=\s*(\{.*?\})\s*(?:;|$)/s);
-    const initialSelected = !bvid || (state?.cid ? state.cid === cid : part === 1);
-    if (initial && initialSelected) received.unshift({ payload: initial });
-    const payloads = received.filter((item) => matchesSelection(item, ep, bvid, cid)).map((item) => item.payload);
+    // Embedded playback may refer to the first part even when another part was requested.
+    const samePart = state?.cid ? state.cid === cid : part === 1;
+    if (!bvid || samePart) {
+      const initial = initialPlayback(scripts);
+      if (initial) received.unshift({ payload: initial });
+    }
+    const payloads: PlayResponse[] = [];
+    for (const item of received) {
+      if (matchesSelection(item, ep, bvid, cid)) payloads.push(item.payload);
+    }
     const displayName = part > 1 ? title + " P" + part : title;
     try {
       const media = parsePlayback(payloads, rights, selected?.duration);

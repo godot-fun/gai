@@ -202,3 +202,16 @@ test("shortenUrls leaves a snapshot alone without a usable base", () => {
   assert.equal(shortenUrls(text, "about:blank"), shortenUrls(text, "not a url"));
   assert.ok(shortenUrls(text, "not a url").includes("https://example.com/next"));
 });
+
+test("empty nested landmarks drop their properties without removing adjacent controls", () => {
+  const text = [
+    "- main [ref=e1]:",
+    "  - button [ref=e2]",
+    "  - region [ref=e3]:",
+    "    - /description: empty",
+    "    - navigation [ref=e4]:",
+    "      - text: no controls",
+    "  - link [ref=e5]",
+  ];
+  assert.equal(pruneSnapshot(text.join("\n")), [text[0], text[1], text[6]].join("\n"));
+});

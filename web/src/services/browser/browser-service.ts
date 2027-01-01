@@ -7,7 +7,7 @@ import type { BrowserContext, Page } from "playwright-core";
 
 import { config, NAVIGATION_TIMEOUT_MS } from "../../config";
 import { HttpError, HttpStatus } from "../../http";
-import { isErrorNamed } from "../../utils";
+import { isTimeoutError } from "../../utils";
 import { controllerReady, windowsLaunchOptions } from "./window-controller";
 
 /** How long a page handed out here may keep loading before the caller reads it anyway. */
@@ -25,7 +25,8 @@ export async function navigatePage(page: Page, url: string, timeout = NAVIGATION
  * upstream site (504), everything else stays a generic gateway failure (502).
  */
 export function pageFailure(error: unknown, what: string, code: string): HttpError {
-  if (isErrorNamed(error, "TimeoutError")) return new HttpError(HttpStatus.GATEWAY_TIMEOUT, "NAVIGATION_TIMEOUT", `${what} timed out`);
+  if (error instanceof HttpError) return error;
+  if (isTimeoutError(error)) return new HttpError(HttpStatus.GATEWAY_TIMEOUT, "NAVIGATION_TIMEOUT", `${what} timed out`);
   console.error(what, error);
   return new HttpError(HttpStatus.BAD_GATEWAY, code, `${what} failed`);
 }
@@ -113,7 +114,7 @@ export class BrowserService {
   /** Exclusively owned until releasePage, including across multiple actions in a session. */
   async openPage(): Promise<Page> {
     const context = await this.getContext();
-    const page = await (this.windows ? this.windows.acquire() : context.newPage());
+    const page = this.windows ? await this.windows.acquire() : await context.newPage();
     page.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT_MS);
     page.setDefaultTimeout(NAVIGATION_TIMEOUT_MS);
     return page;
@@ -145,10 +146,8 @@ export class BrowserService {
   private async getContext(): Promise<BrowserContext> {
     if (this.context !== null && !this.context.isClosed()) return this.context;
     // A context whose browser died answers isClosed() before its close event arrives.
-    if (this.context !== null) {
-      this.context = null;
-      this.windows = null;
-    }
+    this.context = null;
+    this.windows = null;
     // Concurrent callers share one launch, and a failed launch is forgotten so the next one retries.
     if (this.launching) return this.launching;
     this.launching = this.launch();
@@ -159,16 +158,12 @@ export class BrowserService {
     }
   }
 
-  /** Reopens the browser after an unexpected close; a failed attempt is retried by the next request. */
-  private relaunch(): void {
-    void this.getContext().catch((error: unknown) => console.error("Camoufox relaunch failed", error));
-  }
-
   private async launch(): Promise<BrowserContext> {
     try {
       const { context, internalWindowControl } = await this.startBrowser();
       // Drop session-restored extras; keep pages[0] so the context stays alive.
-      await Promise.all(context.pages().slice(1).map((page) => page.close().catch(() => undefined)));
+      const extraPages = context.pages().slice(1);
+      await Promise.allSettled(extraPages.map(page => page.close()));
       context.on("close", () => {
         // Our own close() has already forgotten the context, so only an unexpected exit relaunches.
         if (this.context !== context) return;
@@ -176,7 +171,7 @@ export class BrowserService {
         this.windows = null;
         // Closing the last Camoufox window ends the browser process; reopen it right away so the
         // next request finds a working browser instead of waiting for a server restart.
-        this.relaunch();
+        void this.start().catch(error => console.error("Camoufox relaunch failed", error));
       });
       this.context = context;
       this.internalWindowControl = internalWindowControl;
@@ -191,47 +186,53 @@ export class BrowserService {
   /** Starts one Camoufox instance. Tests override this seam so no real browser is launched. */
   protected async startBrowser(): Promise<{ context: BrowserContext; internalWindowControl: boolean }> {
     skipInstalledGeoipRefresh();
-    const windows = process.platform === "win32"
-      ? await windowsLaunchOptions(config.userDataDir).catch((error) => {
+    const isWindows = process.platform === "win32";
+    let windows = null;
+    if (isWindows) {
+      try {
+        windows = await windowsLaunchOptions(config.userDataDir);
+      } catch (error) {
         console.error("Camoufox internal window control unavailable, using NativeOS", error);
-        return null;
-      })
-      : null;
+      }
+    }
+
     const context = await Camoufox({
       ...windows,
       persistent_context: true,
       user_data_dir: config.userDataDir,
       // Windows keeps real, interactive Firefox windows even while hidden.
-      headless: process.platform !== "win32",
+      headless: !isWindows,
       proxy: config.proxy ? { server: config.proxy } : undefined,
       geoip: true,
       // Allow image readback on every origin without Camoufox's Canvas permission prompt.
       canvas_noise: false,
       i_know_what_im_doing: true,
-      firefox_user_prefs: {
-        ...(process.platform === "win32" ? {
-          "browser.link.open_newwindow": 2, // Site popups also get their own window.
-          // Firefox implies rel=noopener on target=_blank links, which leaves a popup window
-          // without an opener. Camoufox only reports an opener for a new tab in the same window,
-          // and with open_newwindow=2 the page opens in a window of its own: Playwright then
-          // never fires `popup` on the page that opened it and the click is not followed.
-          "dom.targetBlankNoOpener.enabled": false,
-          "browser.tabs.closeWindowWithLastTab": false,
-          "browser.newtabpage.enabled": false,
-          // Camoufox geoip auto-grants site geolocation. Firefox 150+ then opens
-          // Windows Location settings when OS location is off. Keep GeoIP for
-          // timezone/locale, but never ask Windows or open that settings page.
-          "geo.prompt.open_system_prefs": false,
-          "geo.provider.use_winrt": false,
-          "geo.provider.ms-windows-location": false,
-        } : {}),
-        "browser.sessionstore.resume_from_crash": false,
-        "browser.sessionstore.max_resumed_crashes": 0,
-        "browser.startup.page": 0,
-      },
+      firefox_user_prefs: firefoxPreferences(isWindows),
     });
-    return { context, internalWindowControl: windows !== null && existsSync(controllerReady(config.userDataDir)) };
+    const internalWindowControl = windows !== null && existsSync(controllerReady(config.userDataDir));
+    return { context, internalWindowControl };
   }
+}
+
+function firefoxPreferences(isWindows: boolean) {
+  const preferences: Record<string, boolean | number> = {
+    "browser.sessionstore.resume_from_crash": false,
+    "browser.sessionstore.max_resumed_crashes": 0,
+    "browser.startup.page": 0,
+  };
+  if (!isWindows) return preferences;
+
+  // Keep each task in its own window. Preserve the opener so Playwright can follow popups.
+  preferences["browser.link.open_newwindow"] = 2;
+  preferences["dom.targetBlankNoOpener.enabled"] = false;
+  preferences["browser.tabs.closeWindowWithLastTab"] = false;
+  preferences["browser.newtabpage.enabled"] = false;
+
+  // Use GeoIP without opening Windows Location settings.
+  preferences["geo.prompt.open_system_prefs"] = false;
+  preferences["geo.provider.use_winrt"] = false;
+  preferences["geo.provider.ms-windows-location"] = false;
+  return preferences;
 }
 
 export const browserService = new BrowserService();

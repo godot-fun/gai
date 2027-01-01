@@ -2,11 +2,23 @@ import { readFile } from "node:fs/promises";
 import { Client, StreamableHTTPClientTransport, type Tool } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { config } from "../config";
-import { sanitizeName } from "../utils";
+import { hasErrorCode, sanitizeName } from "../utils";
 
-type McpServerConfig =
-  | { transport: "stdio"; command: string; args?: string[]; cwd?: string; env?: Record<string, string> }
-  | { transport: "http"; url: string; headers?: Record<string, string> };
+interface StdioServer {
+  transport: "stdio";
+  command: string;
+  args?: string[];
+  cwd?: string;
+  env?: Record<string, string>;
+}
+
+interface HttpServer {
+  transport: "http";
+  url: string;
+  headers?: Record<string, string>;
+}
+
+type McpServerConfig = StdioServer | HttpServer;
 
 interface McpConfig {
   servers?: Record<string, McpServerConfig>;
@@ -48,45 +60,54 @@ export class McpService {
 
   async close(): Promise<void> {
     this.loading = null;
-    await Promise.allSettled([...this.connections.values()].map(({ client }) => client.close()));
+    const closing = [];
+    for (const connection of this.connections.values()) closing.push(connection.client.close());
+    await Promise.allSettled(closing);
     this.connections.clear();
   }
 
   /** Connects every configured server once; concurrent callers await the same attempt. */
   private ensureConnected(): Promise<void> {
-    if (this.loading) return this.loading;
-    this.loading = this.connect().catch((error: unknown) => {
-      this.loading = null; // Let a later request retry instead of caching the failure.
-      throw error;
-    });
+    if (!this.loading) this.loading = this.connect();
     return this.loading;
   }
 
   private async connect(): Promise<void> {
-    const path = config.mcpConfigPath;
-    let mcpConfig: McpConfig;
     try {
-      mcpConfig = JSON.parse(await readFile(path, "utf8")) as McpConfig;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-      throw error;
-    }
-
-    try {
-      for (const [name, server] of Object.entries(mcpConfig.servers ?? {})) {
+      const servers = await readServers(config.mcpConfigPath);
+      for (const [name, server] of Object.entries(servers)) {
         const client = new Client({ name: "gai", version: "1.0.0" }, { versionNegotiation: { mode: "auto" } });
-        const transport = server.transport === "stdio"
-          ? new StdioClientTransport({ command: server.command, args: server.args, cwd: server.cwd, env: server.env })
-          : new StreamableHTTPClientTransport(new URL(server.url), { requestInit: { headers: server.headers } });
-        await client.connect(transport);
-        const { tools } = await client.listTools();
-        this.connections.set(name, { client, tools });
+        await client.connect(createTransport(server));
+        const connection: Connection = { client, tools: [] };
+        this.connections.set(name, connection);
+        const result = await client.listTools();
+        connection.tools = result.tools;
       }
     } catch (error) {
       await this.close();
       throw error;
     }
   }
+}
+
+async function readServers(path: string): Promise<Record<string, McpServerConfig>> {
+  try {
+    const text = await readFile(path, "utf8");
+    const settings: McpConfig = JSON.parse(text);
+    return settings.servers ?? {};
+  } catch (error) {
+    if (hasErrorCode(error, "ENOENT")) return {};
+    throw error;
+  }
+}
+
+function createTransport(server: McpServerConfig) {
+  if (server.transport === "stdio") {
+    const { command, args, cwd, env } = server;
+    return new StdioClientTransport({ command, args, cwd, env });
+  }
+  const requestInit = { headers: server.headers };
+  return new StreamableHTTPClientTransport(new URL(server.url), { requestInit });
 }
 
 /** One tool as the agent sees it: namespaced name plus the description and schema, passed through. */

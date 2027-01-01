@@ -177,6 +177,16 @@ test("fill, press and observe the resulting page in a single request", async (t)
   assert.equal(result.screenshotPath, screenshot);
 });
 
+test("press sends the key to the specified element and hides its selector", async (t) => {
+  await openFixture(t, 109, `
+    <input autofocus onkeydown="document.title='wrong input'">
+    <input id="other" onkeydown="document.title=this.id+' '+event.key">`);
+  const result = await execute([{ action: "press", selector: "#other", key: "esc" }], 109);
+  assert.ok(result.ok, result.error);
+  assert.equal(result.title, "other Escape");
+  assert.equal(result.summary, "press(Escape)");
+});
+
 test("summary shows typed text with pre-action labels, excluding passwords, codes and existing values", async (t) => {
   await openFixture(t, 108, `
     <label for="pw">Password</label><input id="pw" type="password">

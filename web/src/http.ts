@@ -7,15 +7,13 @@ export const HttpStatus = {
   OK: 200,
   ACCEPTED: 202,
   BAD_REQUEST: 400,
-  CONFLICT: 409,
   NOT_FOUND: 404,
-  PRECONDITION_FAILED: 412,
   CONTENT_TOO_LARGE: 413,
   INTERNAL_SERVER_ERROR: 500,
   BAD_GATEWAY: 502,
   SERVICE_UNAVAILABLE: 503,
   GATEWAY_TIMEOUT: 504,
-} as const;
+};
 
 export class HttpError extends Error {
   constructor(public readonly status: number, public readonly code: string, message: string) {
@@ -90,13 +88,5 @@ export function requireInteger(value: unknown, name: string): number {
 export function optionalString(value: unknown, name: string): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "string") throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", `${name} must be a string`);
-  return value;
-}
-
-export function optionalPositiveNumber(value: unknown, name: string): number | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", `${name} must be a positive finite number`);
-  }
   return value;
 }
