@@ -1,8 +1,8 @@
 class_name ElectronicContours
 extends VisualEffect
 
-## Light runs along the live silhouettes of the interface and the edges of the display.
-## The distance field supplies the parallel traces. Native screen pixels protect the type.
+## Light travels around the screen and live panel boundaries. The native screen
+## texture protects lettering and icons where they meet the moving traces.
 
 const ContourField := preload("ContourField.gd")
 const CONTOURS_SHADER := preload("ElectronicContours.gdshader")
@@ -34,16 +34,13 @@ func _ready() -> void:
 	super._ready()
 	field = ContourField.new()
 	add_child(field)
-	field.setup(self)
 	contour_material = ShaderMaterial.new()
 	contour_material.shader = CONTOURS_SHADER
+	field.setup(self, contour_material)
 	contour_material.set_shader_parameter("field", field.get_texture())
 	screen_rect = ColorRect.new()
 	screen_rect.name = "ElectronicContoursSurface"
 	screen_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# A directly mounted effect can share the default canvas with the source UI.
-	if get_canvas_layer_node() == null:
-		screen_rect.visibility_layer = 1 << ContourField.DISPLAY_BIT
 	screen_rect.material = contour_material
 	add_child(screen_rect)
 	screen_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

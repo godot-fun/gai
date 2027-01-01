@@ -11,7 +11,7 @@ void add_wave(inout vec2 slope, inout vec3 h, vec2 q, vec2 wave, float amplitude
 // Evaluate the determinant of I + eta * H for three wavelengths. A small
 // projected area means more refracted light per pixel. Integrate the finite
 // beam width rather than taking a singular reciprocal at a fold.
-vec3 refractive_sheet(vec2 uv, vec2 size) {
+vec3 refractive_sheet(vec2 uv, vec2 size, out vec2 projection) {
 	float broad = plate_at(uv, 4.9);
 	float t = signal_time;
 	float phase = 0.49 * t + 0.21 * sin(0.61 * t);
@@ -37,6 +37,7 @@ vec3 refractive_sheet(vec2 uv, vec2 size) {
 	float scatter_area = 1.0 + 1.17 * (h.x + h.y) + 1.3689 * (h.x * h.y - h.z * h.z);
 	float scatter = 0.22 * inversesqrt(0.0484 + scatter_area * scatter_area);
 	vec2 ray = slope * (18.5 + 3.4 * swell_depth) / size;
+	projection = uv + 0.18 * ray;
 	float refraction = plate_at(uv + ray, 2.21);
 	float sheen = pow(clamp(slope.x * 0.29 + slope.y * 0.23 + 0.37, 0.0, 1.0), 4.0);
 	float depth = 0.5 + 0.5 * sin(0.42 * q.y - 0.62 * q.x + 0.95 * slope.x - 0.67 * t);
@@ -51,7 +52,7 @@ vec3 refractive_sheet(vec2 uv, vec2 size) {
 // Keep the seams fixed and bow the normal inside each rib. The view
 // through the glass, the front reflection and the internal reflection
 // traverse different optical paths when the incidence angle changes.
-vec3 fluted_glass(vec2 uv, vec2 size) {
+vec3 fluted_glass(vec2 uv, vec2 size, out vec2 projection) {
 	float pitch = 38.0;
 	float t = signal_time;
 	float x = fract(uv.x * size.x / pitch) - 0.5;
@@ -62,6 +63,10 @@ vec3 fluted_glass(vec2 uv, vec2 size) {
 	float bend = normal_x * (1.0 - 0.44 * normal_z) + 0.34 * incidence * normal_z;
 	vec2 ray = vec2(pitch * bend * (0.97 + 0.33 * depth), 12.5 * (normal_z - 0.5 + incidence)) / size;
 	vec3 refraction = vec3(plate_at(uv - ray * 1.12, 2.34), plate_at(uv - ray, 2.25), plate_at(uv - ray * 0.87, 2.1));
+	// Blend the primary ray back into its neighbour at each seam. The
+	// secondary, dispersed reflection can still break across the glass.
+	float rib = sin(6.283185 * x) * (1.13 + 0.43 * depth);
+	projection = uv - vec2(3.6 * incidence + rib, 1.9 * depth + 0.85 * normal_z) / size;
 	float wide = plate_at(uv, 5.3);
 	float tilt = uv.y - 0.52 * uv.x + 0.19 * sin(t + 1.9 * uv.x) - 0.083 * incidence;
 	float rim = pow(1.0 - normal_z, 2.0);
@@ -81,7 +86,7 @@ vec3 fluted_glass(vec2 uv, vec2 size) {
 
 // An off-axis Fresnel cut forms narrow reflective and broad transmissive
 // faces on every groove. Bounded normal and azimuth at the optical centre.
-vec3 fresnel_lens(vec2 uv, vec2 size) {
+vec3 fresnel_lens(vec2 uv, vec2 size, out vec2 projection) {
 	vec2 p = (uv - vec2(0.68, 0.56)) * size;
 	float r = length(p);
 	float theta = azimuth(p);
@@ -97,6 +102,7 @@ vec3 fresnel_lens(vec2 uv, vec2 size) {
 	float prism_face = ramp + 0.79 * focus * ramp * (1.0 - ramp);
 	vec2 ray = axis * (r * (0.081 + 0.046 * focus) + 29.0 * (prism_face - 0.5)) / size;
 	vec3 image = vec3(plate_at(uv - 1.12 * ray, 2.5), plate_at(uv - ray, 2.5), plate_at(uv - 0.88 * ray, 2.5));
+	projection = uv - axis * (3.9 * focus + 0.81 * sin(6.283185 * prism_face)) * smoothstep(0.0, 33.0, r) / size;
 	float tilt = 0.24 * t + 0.23 * sin(0.74 * t);
 	float angle = theta - tilt + 0.57 * prism_face + 0.32 * r / scale + 0.19 * image.g + 0.22 * focus;
 	float glint = pow(abs(cos(angle + 0.66)), 13.0 - 4.2 * focus);
@@ -115,7 +121,7 @@ vec3 fresnel_lens(vec2 uv, vec2 size) {
 
 // Measure the distance to the bisector of the two closest pane centres.
 // The lead came has a dark solder channel, a rounded lip and a bevel in glass.
-vec3 leaded_glass(vec2 uv, vec2 size) {
+vec3 leaded_glass(vec2 uv, vec2 size, out vec2 projection) {
 	vec2 p = uv * size;
 	vec2 q = p / 34.0;
 	q += 0.28 * vec2(sin(q.y * 0.81), sin(q.x * 0.61));
@@ -157,6 +163,7 @@ vec3 leaded_glass(vec2 uv, vec2 size) {
 	float glass = fractal_noise(flow * vec2(0.041, 0.134) + seed * 14.0);
 	vec2 path = 9.6 * lamp + 11.3 * sun * axis + 5.9 * vec2(bank, sun);
 	float stria = value_noise((flow + path) * vec2(0.034, 0.16) + 2.2 * glass);
+	projection = uv + (1.4 * axis + 0.11 * path) * smoothstep(0.0, 9.0, dist) / size;
 	float through = plate_at(uv + (17.0 * axis + path) / size, 2.65);
 	float curve = dot(axis, lamp) + 0.36 * (glass - 0.5);
 	float flare = exp(-abs(curve - 0.43 * bank) * 7.4) * (0.51 + 0.36 * sun);
@@ -269,7 +276,7 @@ vec3 satin_sample(vec2 p, float tone, float wash, vec2 tilt) {
 
 // Fold the entire weave in material coordinates. All threads and the
 // jacquard pattern follow the same strain, including at fractional DPI.
-vec3 brocade(vec2 uv, vec2 size) {
+vec3 brocade(vec2 uv, vec2 size, out vec2 projection) {
 	vec2 p = uv * size;
 	float t = signal_time * 0.78;
 	float tone = plate_at(uv, 2.4);
@@ -279,6 +286,7 @@ vec3 brocade(vec2 uv, vec2 size) {
 	float fine = 2.36 * fold - 0.72 * t + 1.1 * sin(tension);
 	vec2 tilt = vec2(0.76 * cos(fold) + 0.24 * cos(fine), 0.73 * cos(tension) + 0.27 * sin(fold));
 	p += vec2(8.3 * sin(fold) + 1.85 * sin(fine), 5.6 * sin(tension) + 2.6 * cos(fold));
+	projection = mix(uv, p / size, 0.55);
 	// Integrate a deformed pixel footprint. The eight stratified samples
 	// move with the folds, especially where several thread ends meet.
 	vec2 dx = dFdx(p);
@@ -298,7 +306,7 @@ vec3 brocade(vec2 uv, vec2 size) {
 // A smoothly warped liquid normal reflects broad studio lights, the dark
 // horizon, and a displaced copy of the underlying screen. The Fresnel rim
 // stays bright even where a grazing view turns the reflected image away.
-vec3 liquid_chrome(vec2 uv, vec2 size) {
+vec3 liquid_chrome(vec2 uv, vec2 size, out vec2 projection) {
 	vec2 q = uv * size / 124.0;
 	float tone = plate_at(uv, 5.3);
 	vec2 gradient = plate_gradient(uv, 12.0 / size, 4.54);
@@ -313,6 +321,7 @@ vec3 liquid_chrome(vec2 uv, vec2 size) {
 	slope += 0.28 * vec2(sin(2.9 * q.x - 1.5 * q.y + pull), cos(q.x + 3.4 * q.y + 0.47 * t));
 	vec3 normal = normalize(vec3((0.65 + 0.083 * pull) * slope + 0.89 * gradient, 1.0));
 	vec3 ray = reflect(vec3(0.0, 0.0, -1.0), normal);
+	projection = uv + 5.2 * ray.xy / size;
 	float view = plate_at(uv + 115.0 * ray.xy / size, 3.8);
 	float horizon = ray.y + 0.29 * ray.x - 0.061 + 0.32 * view;
 

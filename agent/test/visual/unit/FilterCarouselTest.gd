@@ -36,6 +36,8 @@ static func shader_and_presets_load_test() -> void:
 		assert(effect.current_preset_name == preset["name"])
 		assert(effect.find_first_mode(preset["mode"]) == index, effect.current_preset_name)
 		assert(int(effect.filter_material.get_shader_parameter("mode")) == preset["mode"])
+		assert(effect.filter_material.get_shader_parameter("ink_color") == preset["ink"])
+		assert(is_equal_approx(float(effect.filter_material.get_shader_parameter("surface_mix")), preset["surface"]))
 		assert(is_equal_approx(float(effect.filter_material.get_shader_parameter("grain_strength")), preset["grain"]))
 		assert(is_equal_approx(float(effect.filter_material.get_shader_parameter("vignette_strength")), preset["vignette"]))
 	assert(effect.find_first_mode(-1) == -1)
@@ -443,9 +445,35 @@ func short_run_at_end_of_deck_test() -> void:
 	pass
 
 
-## The text colour can match the global theme background on an inverted panel.
-## Verify both polarities and make sure a solid, saturated fill is still filtered.
-func inverted_panel_keeps_ink_and_receives_texture_test() -> void:
+## Follow a two-pixel stem within the reach of the refracted image.
+func stem_column(frame: Image, x: int, y: int, polarity: float) -> int:
+	var centre := x
+	var peak := polarity * frame.get_pixel(x, y).get_luminance()
+	for column in range(x - 8, x + 10):
+		var value := polarity * frame.get_pixel(column, y).get_luminance()
+		if value > peak:
+			centre = column
+			peak = value
+	return centre
+
+
+func check_stem(frame: Image, original: Color, light_ink: bool, preset: String) -> float:
+	var polarity := 1.0 if light_ink else -1.0
+	var change := 0.0
+	var rows := range(25, 71)
+	for y in rows:
+		var centre := stem_column(frame, 44, y, polarity)
+		var ink := frame.get_pixel(centre, y)
+		var adjacent := 0.5 * (frame.get_pixel(centre - 3, y).get_luminance() + frame.get_pixel(centre + 3, y).get_luminance())
+		assert(polarity * (ink.get_luminance() - adjacent) > 0.31, preset)
+		var delta := ink - original
+		change += Vector3(delta.r, delta.g, delta.b).length()
+	return change / rows.size()
+
+
+## A neutral glyph should acquire the preset's ink. An inverted glyph
+## can match the global background and must stay legible on a coloured panel.
+func live_screen_filters_ink_and_panels_test() -> void:
 	if OSUtils.is_headless():
 		return
 	var tree := Engine.get_main_loop() as SceneTree
@@ -476,33 +504,24 @@ func inverted_panel_keeps_ink_and_receives_texture_test() -> void:
 			effect.apply_preset(index)
 			await RenderingServer.frame_post_draw
 			var frame := view.get_texture().get_image()
-			var delta := frame.get_pixel(45, 40) - glyph.color
-			assert(Vector3(delta.r, delta.g, delta.b).length() < 0.012, effect.current_preset_name)
+			check_stem(frame, glyph.color, paper.r > 0.5, effect.current_preset_name)
 			var change := 0.0
 			for x in range(84, 168, 7):
 				var diff := frame.get_pixel(x, 63) - panel.color
 				change += Vector3(diff.r, diff.g, diff.b).length()
 			assert(change > 0.28, effect.current_preset_name)
-	# A stem with unchanged RGB can still disappear in a highlight. Measure
-	# the actual background beside the stem for every exposure and polarity.
+	# Sweep a highlight across the stem in both themes, including a long run.
 	for paper: Color in [Colors.DARK_BACKGROUND, Colors.LIGHT_BACKGROUND]:
 		panel.color = paper
 		glyph.color = Color("999999") if paper.r < 0.5 else Color("666666")
 		effect.set_shared("paper", paper)
 		for index in range(FilterCarousel.PRESETS.size()):
 			effect.apply_preset(index)
-			# Sweep the light past the stroke, including a long-running session.
 			for time: float in [0.0, 1.18, 2.61, 3600.45]:
 				effect.set_shared("signal_time", time)
 				await RenderingServer.frame_post_draw
-				var frame := view.get_texture().get_image()
-				for y in range(25, 71):
-					var ink := frame.get_pixel(45, y)
-					var adjacent := frame.get_pixel(42, y).get_luminance()
-					var delta := ink - glyph.color
-					assert(Vector3(delta.r, delta.g, delta.b).length() < 0.012, effect.current_preset_name)
-					var contrast := ink.get_luminance() - adjacent if paper.r < 0.5 else adjacent - ink.get_luminance()
-					assert(contrast > 0.31, effect.current_preset_name)
+				var ink_change := check_stem(view.get_texture().get_image(), glyph.color, paper.r < 0.5, effect.current_preset_name)
+				assert(ink_change > 0.08, effect.current_preset_name)
 	view.free()
 	pass
 
@@ -551,20 +570,40 @@ func reveal_preserves_glyphs_and_parent_opacity_test() -> void:
 	effect.filter_material.set_shader_parameter("grain_strength", 0.0)
 	await RenderingServer.frame_post_draw
 	var after := view.get_texture().get_image()
-	assert(absf(middle.get_pixel(49, 60).r - glyph.color.r) < 0.04)
-	for pos: Vector2i in [Vector2i(10, 8), Vector2i(230, 9), Vector2i(120, 60), Vector2i(10, 110), Vector2i(230, 110)]:
+	assert(absf(middle.get_pixel(49, 60).get_luminance() - middle.get_pixel(46, 60).get_luminance()) > 0.5)
+	for pos: Vector2i in [Vector2i(49, 60), Vector2i(10, 8), Vector2i(230, 9), Vector2i(120, 60), Vector2i(10, 110), Vector2i(230, 110)]:
 		var start := before.get_pixelv(pos)
 		var finish := after.get_pixelv(pos)
 		var difference := finish - start
 		assert(Vector3(difference.r, difference.g, difference.b).length() > 0.04)
 		var error := middle.get_pixelv(pos) - start.lerp(finish, 0.5)
 		assert(Vector3(error.r, error.g, error.b).length() < 0.015)
+
+	# A real optical preset must move the stroke. Both projections return
+	# to its current location at the midpoint, even if the UI has scrolled.
+	effect.modulate.a = 1.0
+	effect.apply_preset(effect.find_first_mode(61))
+	var chrome := await material_frame(view, effect, 1.8)
+	var polarity := 1.0 if glyph.color == Color.WHITE else -1.0
+	var displaced := 0
+	for y in range(34, 86):
+		if absf(stem_column(chrome, 49, y, polarity) - 49.5) > 1.5:
+			displaced += 1
+	assert(displaced > 12)
+	effect.preset_order[2] = effect.find_first_mode(99)
+	effect.show_next_preset()
+	advance_reveal(effect, 0.5)
+	glyph.position.x = 151
+	var aligned := await material_frame(view, effect, 1.8)
+	for y in range(34, 86):
+		assert(stem_column(aligned, 151, y, polarity) in [151, 152])
+		assert(polarity * (aligned.get_pixel(151, y).get_luminance() - aligned.get_pixel(49, y).get_luminance()) > 0.45)
 	view.free()
 	pass
 
 
-## Disable text protection and the original RGB contribution so a fixed
-## overlay cannot pass this test simply because the source got brighter.
+## Test the same full-strength pass used in playback. No unfiltered RGB
+## contribution can carry a change of the source through a fixed overlay.
 func full_frame_filters_follow_the_ui_test() -> void:
 	if OSUtils.is_headless():
 		return
@@ -583,8 +622,7 @@ func full_frame_filters_follow_the_ui_test() -> void:
 	effect.set_visual_visible(true, false)
 	effect.set_process(false)
 	effect.set_shared("pattern_scale", 1.0)
-	effect.set_filter_strength(1.0)
-	effect.set_shared("protect_text", false)
+	assert(is_equal_approx(effect.current_strength(), 1.0))
 	for bounds: Vector2i in [Vector2i(240, 144), Vector2i(144, 240)]:
 		view.size = bounds
 		for paper: Color in [Colors.DARK_BACKGROUND, Colors.LIGHT_BACKGROUND]:

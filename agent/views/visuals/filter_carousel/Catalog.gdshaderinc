@@ -97,14 +97,18 @@ vec3 light_leak(vec2 uv, vec2 size) {
 
 // The aperture mask and cover stay fixed. Change the gun convergence and
 // focus underneath them, with unequal phosphor decay across the curved raster.
-vec3 cathode_ray(vec2 uv, vec2 size) {
+vec3 cathode_ray(vec2 uv, vec2 size, out vec2 projection) {
 	vec2 p = uv * size;
 	float t = signal_time;
 	vec2 q = 2.0 * uv - 1.0;
 	vec2 curved = q * (1.016 + 0.118 * q.yx * q.yx);
 	float deflection = 8.7 * curved.y - 2.53 * t + 0.55 * sin(1.2 * t + 4.3 * curved.x);
 	float focus = sin(deflection) + 0.43 * sin(0.91 * t - 5.3 * curved.x);
-	vec2 at = curved * 0.5 + 0.5;
+	// The image follows the face of the tube. Taper the curvature near
+	// the rim so controls at the very edge stay on the display.
+	projection = uv + q * (q.yx * q.yx - 0.44) * (1.0 - q * q) * min(vec2(0.039), 43.0 / size);
+	projection.x += 1.35 * focus / size.x;
+	vec2 at = projection;
 	vec2 shift = (1.3 + 3.1 * dot(q, q) + focus) * q / size;
 	vec3 guns = vec3(plate_at(at + shift, 1.8), plate_at(at, 1.5), plate_at(at - shift, 1.8));
 	float halo = plate_at(at, 4.9);
@@ -239,7 +243,7 @@ vec3 trace_monitor(vec2 uv, vec2 size) {
 // Sort twelve samples along each column run on this frame. Adjacent runs
 // keep their boundaries while a shorter exposure gathers and stretches the
 // brightest ranks. Soften the cut over its travel during a frame.
-vec3 column_sort(vec2 uv, vec2 size) {
+vec3 column_sort(vec2 uv, vec2 size, out vec2 projection) {
 	vec2 p = uv * size;
 	float col = floor(p.x / 5.0);
 	float seed = random_noise(vec2(col, 18.0));
@@ -274,6 +278,7 @@ vec3 column_sort(vec2 uv, vec2 size) {
 	float tone = mix(values[index], values[index + 1], rank - float(index));
 	float feather = 1.18 / span + 0.0065;
 	float cut = 1.0 - smoothstep(extent - feather, extent + feather, local);
+	projection = uv + vec2(0.0, (0.72 * drag + 0.42 * tension) * cut / size.y);
 	float tail = exp(-max(0.0, local - extent) * 22.0);
 	float fibre = 1.0 - 0.28 * ruling(p.x, 5.0, 0.43);
 	float sort_light = 0.79 * tone + (0.19 + 0.72 * peak) * pull * pull;

@@ -8,7 +8,8 @@ const TRANSITION_SECONDS := 1.0
 const FADE_SECONDS := 0.64
 const HOLD_SECONDS := 0.72
 const FAULT_SECONDS := 0.58
-const PLAYBACK_STRENGTH := 0.86
+## Keep the undistorted copy out of refracted text. The parent handles fading.
+const PLAYBACK_STRENGTH := 1.0
 const MAX_MOTION_STEP := 1.0 / 12.0
 const UNUSED_PRESETS := &"filter_carousel_unused_presets"
 
@@ -40,6 +41,7 @@ func _ready() -> void:
 	incoming.hide()
 	filter_material = screen_rect.material
 	incoming_material = incoming.material
+	incoming_material.set_shader_parameter("incoming", true)
 	on_theme_changed()
 	visibility_changed.connect(on_visibility_changed)
 	set_process(false)
@@ -116,7 +118,6 @@ func set_shared(key: StringName, value: Variant) -> void:
 
 
 func on_agent_start(_session_id: int) -> void:
-	set_shared("protect_text", true)
 	energy = 0.0
 	set_fault(0.0)
 	opening_turn = true
@@ -203,7 +204,7 @@ func _process(delta: float) -> void:
 			apply_preset(next_index)
 			hold = HOLD_SECONDS
 		else:
-			incoming_material.set_shader_parameter("reveal", transition_weight(progress))
+			set_shared("reveal", transition_weight(progress))
 	else:
 		hold = maxf(0.0, hold - delta)
 		if pending_turn and hold <= 0.0:
@@ -259,7 +260,6 @@ func show_next_preset() -> void:
 	next_index = preset_order[preset_cursor]
 	progress = 0.0
 	configure_preset(incoming_material, PRESETS[next_index])
-	incoming_material.set_shader_parameter("reveal", 0.0)
 	incoming.show()
 	pass
 
@@ -268,6 +268,7 @@ func apply_preset(index: int) -> void:
 	if filter_material == null or index < 0 or index >= PRESETS.size():
 		return
 	incoming.hide()
+	set_shared("reveal", 0.0)
 	next_index = -1
 	current_preset_name = PRESETS[index]["name"]
 	configure_preset(filter_material, PRESETS[index])
@@ -276,6 +277,8 @@ func apply_preset(index: int) -> void:
 
 func configure_preset(target: ShaderMaterial, preset: Dictionary) -> void:
 	target.set_shader_parameter("mode", preset["mode"])
+	target.set_shader_parameter("ink_color", preset["ink"])
+	target.set_shader_parameter("surface_mix", preset["surface"])
 	target.set_shader_parameter("grain_strength", preset["grain"])
 	target.set_shader_parameter("vignette_strength", preset["vignette"])
 	pass

@@ -66,7 +66,7 @@ enum Type {
 	ELECTRONIC_CONTOURS,
 	READING_LOUPE,
 	EINK_REFRESH,
-	IMPOSSIBLE_ROOM,
+	ENDLESS_CORRIDOR,
 	PHASE_WEAVE,
 	TOPOLOGICAL_FOLD,
 	INTERFACE_DELAMINATION,
@@ -175,8 +175,8 @@ static func create(visual_type: Type) -> VisualEffect:
 			return ReadingLoupe.new()
 		Type.EINK_REFRESH:
 			return EInkRefresh.new()
-		Type.IMPOSSIBLE_ROOM:
-			return ImpossibleRoom.new()
+		Type.ENDLESS_CORRIDOR:
+			return EndlessCorridor.new()
 		Type.PHASE_WEAVE:
 			return PhaseWeave.new()
 		Type.TOPOLOGICAL_FOLD:

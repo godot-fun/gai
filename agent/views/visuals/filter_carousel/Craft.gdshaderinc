@@ -28,13 +28,15 @@ float yarn_loop(vec2 at) {
 	return 0.195 + 0.84 * wool;
 }
 
-vec3 cable_knit(vec2 uv, vec2 size) {
+vec3 cable_knit(vec2 uv, vec2 size, out vec2 projection) {
 	float t = signal_time;
 	vec2 p = uv * size;
 	float ink = plate_at(uv, 4.33);
 	float flex = sin(0.016 * p.x + 0.022 * p.y - 0.82 * t);
 	float stretch = cos(0.028 * p.x - 0.0067 * p.y + 1.07 * t);
-	vec2 q = turn(p + vec2(5.1 * flex + 2.4 * stretch, 4.7 * stretch + 2.8 * flex), -0.214) / vec2(22.0, 17.25);
+	vec2 fold = vec2(5.1 * flex + 2.4 * stretch, 4.7 * stretch + 2.8 * flex);
+	projection = uv + 0.47 * fold / size;
+	vec2 q = turn(p + fold, -0.214) / vec2(22.0, 17.25);
 	float wave = cos(0.64 * q.x - 0.22 * q.y + 0.87 * t);
 	float column = floor(q.x / 10.0 + 0.5);
 	float x = q.x - column * 10.0;
@@ -80,7 +82,7 @@ float dye_band(float z, float centre, float width, float blur) {
 	return mix(coverage, 2.0 * width, smoothstep(0.14, 0.47, blur));
 }
 
-vec3 combed_marble(vec2 uv, vec2 size) {
+vec3 combed_marble(vec2 uv, vec2 size, out vec2 projection) {
 	vec2 p = uv * size;
 	float t = signal_time;
 	float soak = plate_at(uv, 4.45);
@@ -101,6 +103,7 @@ vec3 combed_marble(vec2 uv, vec2 size) {
 	q = centre + turn(arm, wind * (1.3 + 0.53 * rake));
 	q.x += (0.062 + 0.035 * rake) * cos(6.283185 * q.y);
 	float tooth_path = cos(6.283185 * q.x);
+	projection = uv + vec2(1.8 * rake, 3.8 * tooth_path) / size;
 	q.y += (0.391 + 0.074 * sin(0.42 * t + q.x)) * tooth_path / (1.43 - 0.54 * tooth_path);
 	q.x += 0.075 * sin(4.2 * q.y - 0.25 * t + 0.42 * soak);
 	vec2 river = q + 0.029 * sin(q.yx * 5.9 + 0.43 * t);

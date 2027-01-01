@@ -137,6 +137,7 @@ func shader_surface_enters_tree_test() -> void:
 	effect._process(0.1)
 	assert(effect.screen_rect.visible and effect.is_processing())
 	assert(effect.field.render_target_update_mode == SubViewport.UPDATE_ALWAYS)
+	assert(RenderingServer.frame_pre_draw.is_connected(effect.field.refresh_regions))
 	var phase := effect.phase
 	stage.size = Vector2i(3840, 2160)
 	assert(effect.phase == phase)
@@ -151,6 +152,7 @@ func shader_surface_enters_tree_test() -> void:
 	assert(not effect.screen_rect.visible and not effect.is_processing())
 	assert(effect.field.render_target_update_mode == SubViewport.UPDATE_DISABLED)
 	assert(effect.field.capture.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	assert(not RenderingServer.frame_pre_draw.is_connected(effect.field.refresh_regions))
 	effect.on_message_update(1, "a", OpenAiClient.STREAM_KIND_REASONING)
 	assert(effect.is_processing())
 	effect._process(0.1)
@@ -179,7 +181,7 @@ func rendered_contours_follow_current_screen_test() -> void:
 	ui.add_child(paper)
 	paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := ColorRect.new()
-	# Reproduce the three-level difference at the dark sidebar divider.
+	# Geometry must survive even the three-level difference at the dark sidebar divider.
 	panel.color = paper.color
 	panel.color.b += (-3.0 if paper.color.b > 0.5 else 3.0) / 255.0
 	panel.position = Vector2(330, 250)
@@ -207,6 +209,9 @@ func rendered_contours_follow_current_screen_test() -> void:
 	var right := stage.get_texture().get_image()
 	var moved_field := effect.field.get_texture().get_image()
 	assert(moved_field.get_pixelv(next_edge).b > 0.8)
+	# UPDATE_ONCE can remain on the node after the renderer consumes it.
+	# Clear it explicitly to detect a fresh layout request on an idle frame.
+	effect.field.capture.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	# The flash fades at rest without erasing the contour or moving the phase.
 	for frame in 4:
 		effect.field.advance(0.2)
@@ -214,6 +219,7 @@ func rendered_contours_follow_current_screen_test() -> void:
 	var steady := effect.field.get_texture().get_image()
 	assert(steady.get_pixelv(next_edge).b == 0.0)
 	assert(steady.get_pixelv(next_edge).r == moved_field.get_pixelv(next_edge).r)
+	assert(effect.field.capture.render_target_update_mode == SubViewport.UPDATE_DISABLED)
 	panel.hide()
 	await RenderingServer.frame_post_draw
 	var empty := stage.get_texture().get_image()
@@ -301,6 +307,11 @@ func rendered_text_and_fade_test() -> void:
 	effect._process(0.25)
 	await RenderingServer.frame_post_draw
 	var active := stage.get_texture().get_image()
+	# Also protect the gaps around and between letters. A glyph must never
+	# generate a path, even outside the opaque parts of its strokes.
+	var interior := Rect2i(50, 55, 380, 160)
+	assert(active.get_region(interior).get_data() == original.get_region(interior).get_data())
+	assert(effect.field.region_count == 0)
 	await RenderingServer.frame_post_draw
 	var still := stage.get_texture().get_image()
 	assert(active.get_data() == still.get_data())
@@ -323,3 +334,197 @@ func rendered_text_and_fade_test() -> void:
 	stage.queue_free()
 	await tree.process_frame
 	pass
+
+
+## One trace per surface or button group, even as labels reflow. Clipping
+## hides part of the original path without creating an edge at the clip line.
+func visible_regions_ignore_text_and_group_buttons_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var stage := SimulateAgent.create_visual_viewport(tree.root, Vector2i(1100, 600))
+	var clip := Control.new()
+	clip.clip_contents = true
+	clip.position = Vector2(140, 80)
+	clip.size = Vector2(800, 410)
+	stage.add_child(clip)
+	var panel := Panel.new()
+	panel.position = Vector2(-90, 20)
+	panel.size = Vector2(720, 160)
+	panel.add_theme_stylebox_override("panel", StyleBoxHelper.create_style_box_flat(Colors.surface, ControlSize.radius_lg))
+	clip.add_child(panel)
+	var label := Label.new()
+	label.text = "First line"
+	panel.add_child(label)
+	var group := HFlowContainer.new()
+	group.position = Vector2(0, 230)
+	group.size = Vector2(780, 100)
+	clip.add_child(group)
+	for i in 3:
+		var button := Button.new()
+		button.custom_minimum_size = Vector2(210, 40)
+		group.add_child(button)
+	var effect := ElectronicContours.new()
+	stage.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.set_visual_visible(true, false)
+	await tree.process_frame
+	effect.field.refresh_regions()
+	assert(effect.field.region_count == 2)
+	var original := effect.field.bounds.duplicate()
+	var box := original[0]
+	assert(box.x - box.z < effect.field.clips[0].x)
+	label.text = "New content\n第二行文字，仍然使用同一条边线。"
+	effect.field.refresh_regions()
+	assert(effect.field.region_count == 2 and effect.field.bounds == original)
+	group.hide()
+	effect.field.refresh_regions()
+	assert(effect.field.region_count == 1)
+	# Exercise both ends of the shader array when many surfaces open and close.
+	var rows := Control.new()
+	stage.add_child(rows)
+	var limit := effect.field.MAX_REGIONS
+	for i in limit + 4:
+		var row := ColorRect.new()
+		row.position = Vector2(160, 10 + i * 16)
+		row.size = Vector2(320, 12)
+		rows.add_child(row)
+	effect.field.refresh_regions()
+	assert(effect.field.region_count == limit)
+	assert(effect.contour_material.get_shader_parameter("region_count") == limit)
+	rows.hide()
+	effect.field.refresh_regions()
+	assert(effect.contour_material.get_shader_parameter("region_count") == 1)
+	stage.queue_free()
+	await tree.process_frame
+	pass
+
+
+## Track both the screen (top to right) and a panel (right to bottom). A
+## global brightness animation would brighten every probe at the same time.
+func rendered_current_travels_around_corner_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var stage := SimulateAgent.create_visual_viewport(tree.root, Vector2i(800, 480))
+	var paper := ColorRect.new()
+	paper.color = Colors.app_background
+	stage.add_child(paper)
+	paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := Panel.new()
+	panel.position = Vector2(200, 120)
+	panel.size = Vector2(400, 240)
+	panel.add_theme_stylebox_override("panel", StyleBoxHelper.create_style_box_flat(paper.color, ControlSize.radius_lg))
+	stage.add_child(panel)
+	var effect := ElectronicContours.new()
+	stage.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.process_mode = Node.PROCESS_MODE_DISABLED
+	effect.set_visual_visible(true, false)
+	# Expected bright segments at 0.25, 0.75 and 1.5 seconds.
+	var screen_probes: Array[Rect2i] = [Rect2i(520, 0, 72, 20), Rect2i(654, 0, 72, 20), Rect2i(780, 74, 20, 72)]
+	var panel_probes: Array[Rect2i] = [Rect2i(559, 109, 53, 60), Rect2i(586, 194, 26, 72), Rect2i(511, 348, 78, 24)]
+	var screen_light: Array[Vector3] = []
+	var panel_light: Array[Vector3] = []
+	for tick in range(1, 7):
+		effect.on_message_complete(1, OpenAiUsage.new())
+		effect._process(0.25)
+		if tick not in [1, 3, 6]:
+			continue
+		await RenderingServer.frame_post_draw
+		var image := stage.get_texture().get_image()
+		screen_light.append(read_light(image, paper.color, screen_probes))
+		panel_light.append(read_light(image, paper.color, panel_probes))
+	for i in 3:
+		assert(screen_light[i][i] > screen_light[(i + 1) % 3][i] * 1.25)
+		assert(panel_light[i][i] > panel_light[(i + 1) % 3][i] * 1.25)
+	stage.queue_free()
+	await tree.process_frame
+	pass
+
+
+static func read_light(image: Image, paper: Color, probes: Array[Rect2i]) -> Vector3:
+	var energy := Vector3.ZERO
+	for i in probes.size():
+		var area := probes[i]
+		for y in range(area.position.y, area.end.y):
+			for x in range(area.position.x, area.end.x):
+				var diff := image.get_pixel(x, y) - paper
+				energy[i] += absf(diff.r) + absf(diff.g) + absf(diff.b)
+	return energy
+
+
+## Sample the location of the brightest part of the stroke along the four
+## diagonals. A spot on an unchanged rounded frame cannot pass this check.
+func rendered_arc_leaves_and_rejoins_all_four_corners_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var stage := SimulateAgent.create_visual_viewport(tree.root, Vector2i(800, 480))
+	var paper := ColorRect.new()
+	paper.color = Colors.app_background
+	stage.add_child(paper)
+	paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var toolbar := ColorRect.new()
+	toolbar.color = paper.color
+	toolbar.size = Vector2(stage.size.x, ControlSize.xl)
+	toolbar.hide()
+	stage.add_child(toolbar)
+	var effect := ElectronicContours.new()
+	stage.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.process_mode = Node.PROCESS_MODE_DISABLED
+	effect.set_visual_visible(true, false)
+	effect.on_message_complete(1, OpenAiUsage.new())
+	effect._process(0.25)
+	var samples: Array[Vector4] = []
+	for t: float in [0.25, 0.50, 0.56, 0.615, 0.82, 1.08, 1.14, 1.20, 1.44]:
+		effect.phase = t
+		effect._process(0.0)
+		await RenderingServer.frame_post_draw
+		var image := stage.get_texture().get_image()
+		samples.append(corner_profile(image, paper.color, effect.field.pitch))
+		if t == 0.50:
+			# A toolbar flush with the screen must never leave a square edge
+			# behind when the glowing stroke jumps away from the corner.
+			var corner_pixels := Rect2i(0, 0, 5, 5)
+			toolbar.show()
+			await RenderingServer.frame_post_draw
+			var with_toolbar := stage.get_texture().get_image()
+			assert(effect.field.region_count == 1)
+			assert(with_toolbar.get_region(corner_pixels).get_data() == image.get_region(corner_pixels).get_data())
+	# With this aspect ratio the top-left and bottom-right arcs arrive first.
+	for corner in 4:
+		var first := 1 if corner % 2 == 0 else 5
+		var rest := samples[0][corner]
+		var peak := maxf(samples[first][corner], maxf(samples[first + 1][corner], samples[first + 2][corner]))
+		assert(peak > rest + 4.0)
+		assert(absf(samples[4][corner] - rest) <= 1.0)
+		assert(absf(samples[8][corner] - rest) <= 1.0)
+	stage.queue_free()
+	await tree.process_frame
+	pass
+
+
+## Integrate across the stroke to avoid mistaking one antialiased pixel
+## for the centerline. Return the four insets clockwise from the top left.
+static func corner_profile(image: Image, paper: Color, pitch: float) -> Vector4:
+	var last := image.get_size() - Vector2i.ONE
+	var depth := Vector4.ZERO
+	for corner in 4:
+		var peak := 0.0
+		for i in range(5, ceili(23.0 * pitch)):
+			var energy := 0.0
+			for offset in range(-4, 5):
+				var p := Vector2i(i + offset, i - offset)
+				if corner == 1 or corner == 2:
+					p.x = last.x - p.x
+				if corner >= 2:
+					p.y = last.y - p.y
+				var diff := image.get_pixelv(p) - paper
+				energy += absf(diff.r) + absf(diff.g) + absf(diff.b)
+			if energy > peak:
+				peak = energy
+				depth[corner] = i / pitch
+	return depth

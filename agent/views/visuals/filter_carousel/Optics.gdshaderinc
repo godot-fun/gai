@@ -147,7 +147,7 @@ float jewel_light(vec3 ray, float t) {
 	return 0.051 + strip + 0.51 * opening + cut * 0.91;
 }
 
-vec3 crown_cut(vec2 uv, vec2 size) {
+vec3 crown_cut(vec2 uv, vec2 size, out vec2 projection) {
 	float t = signal_time;
 	float ink = plate_at(uv, 4.4);
 	vec2 p = (uv - 0.5) * 1.57;
@@ -160,6 +160,7 @@ vec3 crown_cut(vec2 uv, vec2 size) {
 	vec3 eye = normalize(vec3(0.11 * sin(0.43 * t) + 0.35 * p.x, 0.109 * cos(0.471 * t) + 0.35 * p.y, -1.0));
 	vec3 path = refract(eye, facet, 0.568);
 	vec3 sky = reflect(eye, facet);
+	projection = uv + 2.3 * sky.xy / size;
 	float polish = jewel_light(sky, t) + 0.28 * plate_at(uv + 0.076 * sky.xy, 4.6);
 	float stripe = dot(sky, normalize(vec3(0.8, -0.53, -0.4))) + 0.21 * sin(0.78 * t);
 	float fire = 0.0;
@@ -216,13 +217,14 @@ vec3 crown_cut(vec2 uv, vec2 size) {
 // Backtrace through counter-flowing layers of the film. The broad drain
 // sets the optical thickness, while each smaller eddy stretches the very
 // same film into fine borders. No independent texture layer is translated.
-vec3 thin_film(vec2 uv, vec2 size) {
+vec3 thin_film(vec2 uv, vec2 size, out vec2 projection) {
 	float t = signal_time;
 	vec2 p = (uv - 0.5) * size / 194.0;
 	float soak = plate_at(uv, 4.8);
 	vec2 v = turn(p, -0.64);
 	float tide = 0.61 * sin(0.40 * t + 1.4 * v.x - 2.3 * v.y);
 	float shear = cos(1.3 * v.x + 0.55 * v.y - 0.37 * t);
+	projection = uv + 3.8 * vec2(tide, shear) / size;
 	v += vec2(0.40 * tide, 0.32 * shear);
 	float eddy = 1.52;
 	float phase = 0.151 * t;
@@ -285,11 +287,12 @@ vec3 aurora_sheet(vec2 p, float t, float offset) {
 	return curtain * glow;
 }
 
-vec3 aurora_veil(vec2 uv, vec2 size) {
+vec3 aurora_veil(vec2 uv, vec2 size, out vec2 projection) {
 	float t = signal_time;
 	float ink = plate_at(uv, 4.7);
 	vec2 p = (uv - 0.5) * vec2(max(1.07, size.x / size.y), 1.0);
 	float a = sin(4.91 * p.x + 0.64 * t - 1.31 * p.y);
+	projection = uv + vec2(1.6 * cos(4.5 * p.y + 0.79 * t), 4.2 * a) / size;
 	p.y += 0.018 * ink * a;
 	vec3 front = aurora_sheet(p - vec2(0.0, 0.12), t, 0.0);
 	vec3 back = aurora_sheet(p * vec2(-0.84, 1.19) + vec2(0.17, 0.148), 0.81 * t, 1.45);

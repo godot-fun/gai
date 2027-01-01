@@ -90,12 +90,13 @@ vec3 impasto(vec2 uv, vec2 size) {
 
 // Let water pull the two pigment fronts through a stationary fibre map.
 // The more mobile blue leaves a dark rim, the granulating ochre lags behind.
-vec3 watercolor(vec2 uv, vec2 size) {
+vec3 watercolor(vec2 uv, vec2 size, out vec2 projection) {
 	vec2 p = uv * size;
 	float t = signal_time;
 	float rough = fractal_noise(p * 0.067);
 	float fibres = value_noise(p * vec2(0.38, 0.68));
 	vec2 bleed = vec2(rough - 0.5, fractal_noise(p * 0.053 + 8.2) - 0.5);
+	projection = uv + 1.58 * bleed / size;
 	float density = plate_at(uv + 15.0 * bleed / size, 3.6);
 	float wash = plate_at(uv, 5.8);
 	vec2 q = p * 0.0043 + 0.14 * bleed;
@@ -384,7 +385,7 @@ vec3 isometric(vec2 uv, vec2 size) {
 
 // Articulate the mirrors inside each sector. The hinge angle and
 // radial spacing change independently while the twelve axes stay fixed.
-vec3 mirror_cut(vec2 uv, vec2 size) {
+vec3 mirror_cut(vec2 uv, vec2 size, out vec2 projection) {
 	vec2 p = (uv - 0.5) * size;
 	float t = 0.85 * signal_time;
 	float radius = length(p) / min(size.x, size.y);
@@ -401,8 +402,11 @@ vec3 mirror_cut(vec2 uv, vec2 size) {
 	float facet = abs(local.x - local.y);
 	vec2 at = vec2(0.026, 0.044) + local * vec2(0.364, 0.88);
 	at.x += 0.058 * hinge * local.y;
-	vec2 footprint = fwidth(at) * size * pattern_scale;
-	float lod = clamp(log2(max(1.0, length(footprint))), 3.1, 4.9);
+	// Fold a legible reflection of the live screen into each sector. Sample
+	// the actual pixel footprint so moving rules survive minification.
+	vec2 footprint = fwidth(at) * size;
+	float lod = clamp(log2(max(1.0, length(footprint))), 0.0, 4.9);
+	projection = uv + 12.0 * p * focus / (size * max(length(p), 23.0));
 	float print_value = plate_at(at, lod);
 	float reflection = plate_at(vec2(0.97, 0.95) - at.yx * 0.86, 3.75);
 	float feather = 9.2 / (pattern_scale * min(size.x, size.y));
@@ -412,7 +416,7 @@ vec3 mirror_cut(vec2 uv, vec2 size) {
 	float tilt = 3.14159 * dot(diamond - 0.5, vec2(1.0, 0.5)) + 1.34 * t;
 	float tilts = 0.5 + 0.5 * cos(tilt + 1.37 * hinge);
 	float cut = 0.38 + 0.4 * smoothstep(-feather, feather, local.x - local.y);
-	float level = 0.136 + cut * (0.66 * tilts + 0.54 * facet) + 0.42 * print_value + 0.24 * reflection;
+	float level = 0.136 + cut * (0.66 * tilts + 0.54 * facet) + 0.89 * print_value + 0.24 * reflection;
 	vec3 jewel = mix(vec3(0.059, 0.44, 0.72), vec3(0.69, 0.15, 0.67), local.x);
 	jewel = mix(jewel, vec3(0.99, 0.72, 0.31), smoothstep(0.72, 0.93, local.y));
 	glint *= 0.68 + 0.76 * tilts;
@@ -422,7 +426,7 @@ vec3 mirror_cut(vec2 uv, vec2 size) {
 
 // One turn advances by an integer number of arms. Wrapping only that
 // periodic coordinate keeps both sides of the atan seam identical.
-vec3 logarithmic_spiral(vec2 uv, vec2 size) {
+vec3 logarithmic_spiral(vec2 uv, vec2 size, out vec2 projection) {
 	vec2 p = (uv - 0.5) * size;
 	float radius = max(1.0, length(p));
 	float r = log(radius / min(size.x, size.y));
@@ -436,6 +440,7 @@ vec3 logarithmic_spiral(vec2 uv, vec2 size) {
 	float bearing = angle + r * 0.63 + 0.38 * cos(1.15 * signal_time + 0.81 * r);
 	vec2 polar = vec2(cos(bearing), sin(bearing));
 	vec2 at = 0.5 + polar * (0.12 + 0.36 * t);
+	projection = uv + (2.9 * sin(wind) * p + 3.9 * cos(torsion) * vec2(-p.y, p.x)) / (max(radius, 50.0) * size);
 	float map = plate_at(at, 3.6);
 	// Analytic footprint avoids an artificial derivative at the atan seam.
 	vec2 gradient = vec2(2.88 + 0.2352 * cos(wind), -0.63661977) + vec2(0.05002, 0.122) * cos(torsion);

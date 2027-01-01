@@ -4,14 +4,16 @@ shader_type canvas_item;
 // Structure uses logical pixels, film grain uses physical pixels.
 #include "res://agent/views/visuals/VisualBlend.gdshaderinc"
 
-uniform float reveal = -1.0; // Base layer inherits opacity. Incoming layer receives an eased weight.
+uniform bool incoming = false;
+uniform float reveal = 0.0;
 uniform float fault = 0.0;
 uniform float activity = 0.0;
 uniform float signal_time = 0.0;
 uniform float pattern_scale = 1.0;
-uniform bool protect_text = false;
+uniform vec4 ink_color : source_color = vec4(1.0);
+uniform float surface_mix = 0.4;
 uniform int mode = 1;
-uniform float strength : hint_range(0.0, 1.0) = 0.86;
+uniform float strength : hint_range(0.0, 1.0) = 1.0;
 uniform float grain_strength = 0.0;
 uniform float vignette_strength = 0.0;
 
@@ -118,15 +120,67 @@ vec2 surface_sample(int pair_id) {
 #include "res://agent/views/visuals/filter_carousel/Craft.gdshaderinc"
 #include "res://agent/views/visuals/filter_carousel/Optics.gdshaderinc"
 
-// An averaged sample alone misses thin or widely spaced lettering. Cover the
-// four corners of a stroke-sized area and retain the strongest local contrast.
-float stroke_neighborhood(vec2 uv, vec2 offset, float lod, vec3 source) {
-	vec2 diagonal = vec2(offset.x, -offset.y);
-	vec3 a = abs(textureLod(ui, uv + offset, lod).rgb - source);
-	vec3 b = abs(textureLod(ui, uv - offset, lod).rgb - source);
-	vec3 c = abs(textureLod(ui, uv + diagonal, lod).rgb - source);
-	vec3 d = abs(textureLod(ui, uv - diagonal, lod).rgb - source);
-	return visual_peak(max(max(a, b), max(c, d)));
+// Resolve the live image at full resolution. The wide samples that drive
+// the material cannot carry glyphs, coloured syntax or single-pixel rules.
+vec3 screen_print(vec2 at, vec2 size, vec3 material) {
+	vec3 image = textureLod(ui, at, 0.0).rgb;
+	vec3 local = textureLod(ui, at, 1.6 + log2(pattern_scale)).rgb;
+	vec3 field = textureLod(ui, at, 3.1 + log2(pattern_scale)).rgb;
+	vec3 dye = ink_color.rgb;
+	float polarity = light_stock() ? -1.0 : 1.0;
+	vec3 signal = (image - paper.rgb) * polarity;
+	float value = max(luminance(signal), 0.60 * visual_peak(signal));
+	float edge = luminance(image - local) * polarity;
+	float light = luminance(material);
+	float relief = polarity * luminance(local - field);
+	vec3 chroma = image - luminance(image);
+	float bleed = 0.0;
+	vec3 fringe = vec3(0.0);
+	if (mode == 8 || mode == 60 || mode == 93 || mode == 105 || mode == 109) {
+		// Register the colour plates on either side of the sharp impression.
+		vec2 delta = vec2(1.0, mode == 105 ? 0.68 : 0.0) * (0.55 + 0.94 * light) / size;
+		vec3 left = textureLod(ui, at - delta, 0.0).rgb;
+		vec3 right = textureLod(ui, at + delta, 0.0).rgb;
+		fringe = vec3(left.r - image.r, 0.0, right.b - image.b) * 0.31;
+	} else if (mode == 31 || mode == 95 || mode == 77 || mode == 65 || mode == 80 || mode == 107) {
+		// Raking light catches opposite sides of the actual UI relief.
+		vec2 delta = vec2(1.2, 1.6) * (0.78 + 0.35 * light) / size;
+		vec3 ridge = textureLod(ui, at + delta, 0.0).rgb - textureLod(ui, at - delta, 0.0).rgb;
+		bleed = 0.32 * luminance(ridge) * polarity;
+	} else if (mode == 43 || mode == 96 || mode == 106 || mode == 57 || mode == 101 || mode == 110) {
+		// Halation comes from the screen's strokes, including newly streamed text.
+		float halo = max(0.0, polarity * luminance(field - image));
+		bleed = 0.76 * max(0.0, relief) + (0.63 + 0.39 * activity) * halo;
+		if (mode == 101 || mode == 57) {
+			dye = mix(vec3(1.0, 0.24, 0.041), vec3(1.0, 0.84, 0.22), smoothstep(0.1, 0.87, value + light * 0.7));
+		}
+	} else if (mode == 1 || mode == 94 || mode == 56) {
+		// Develop the blue-sensitive silver plate in monochrome.
+		if (mode == 94) {
+			value = dot(signal, vec3(0.09, 0.36, 0.55));
+			value += 0.24 * smoothstep(0.025, 0.34, value) * (1.0 - value);
+		}
+		if (mode != 56) chroma = vec3(0.0);
+		value = mix(value, floor(value * 6.0 + 0.5) / 6.0, 0.35);
+	}
+
+	// Map the whole tonal range, including the lettering, through the
+	// material. A narrow contrast boost leaves space for small type.
+	// Leave room for fine detail inside a swatch of the opposite polarity.
+	float reverse = smoothstep(0.46, 0.76, polarity * luminance(field - paper.rgb));
+	float weight = clamp(mix(1.24, 1.03, reverse) * value + 0.42 * edge + 0.16 * relief + bleed, 0.0, 1.0);
+	// Small changes near the clear colour describe panels, fields and cards.
+	// Give them a distinct tone even when the incoming UI is nearly neutral.
+	float panel = smoothstep(0.004, 0.064, visual_peak(abs(image - paper.rgb)));
+	float wash = smoothstep(0.012, 0.17, visual_peak(abs(field - paper.rgb)));
+	vec3 ground = mix(stock(0.023 * dye, 0.91 + 0.09 * dye), material, surface_mix * (1.0 - 0.56 * wash));
+	vec3 border = stock(0.17 * dye, 0.78 + 0.14 * dye);
+	ground = mix(ground, border, panel * 0.54);
+	// Let the incident light move across the foreground as well as the ground.
+	float shine = smoothstep(0.36, 1.0, weight) * (0.28 + 0.67 * light);
+	vec3 ink = stock(mix(dye, vec3(1.0), shine), dye * (0.40 - 0.37 * shine));
+	vec3 printed = mix(ground, ink, weight);
+	return printed + 0.53 * chroma + fringe;
 }
 
 void fragment() {
@@ -134,9 +188,9 @@ void fragment() {
 	vec2 resolution = vec2(textureSize(ui, 0));
 	vec2 screen_size = resolution / pattern_scale;
 	vec2 pixel = uv * resolution;
-	// Keep glyphs and zero-strength output byte-exact even on wide screens.
-	// Reserve interpolated reads for intentional offsets and blurred samples.
+	// Both sides of a transition use the exact same unfiltered canvas.
 	vec3 source = texelFetch(ui, ivec2(pixel), 0).rgb;
+	vec2 at = uv;
 	vec3 filtered = source;
 	if (mode == 1) {
 		filtered = noir(uv, screen_size);
@@ -147,43 +201,43 @@ void fragment() {
 	} else if (mode == 31) {
 		filtered = impasto(uv, screen_size);
 	} else if (mode == 32) {
-		filtered = watercolor(uv, screen_size);
+		filtered = watercolor(uv, screen_size, at);
 	} else if (mode == 56) {
 		filtered = wax_pencil(uv, screen_size);
 	} else if (mode == 95) {
 		filtered = intaglio(uv, screen_size);
 	} else if (mode == 8) {
-		filtered = cathode_ray(uv, screen_size);
+		filtered = cathode_ray(uv, screen_size, at);
 	} else if (mode == 43) {
 		filtered = character_display(uv, screen_size);
 	} else if (mode == 96) {
 		filtered = trace_monitor(uv, screen_size);
 	} else if (mode == 41) {
-		filtered = column_sort(uv, screen_size);
+		filtered = column_sort(uv, screen_size, at);
 	} else if (mode == 76) {
 		filtered = origami(uv, screen_size);
 	} else if (mode == 77) {
 		filtered = isometric(uv, screen_size);
 	} else if (mode == 28) {
-		filtered = mirror_cut(uv, screen_size);
+		filtered = mirror_cut(uv, screen_size, at);
 	} else if (mode == 84) {
-		filtered = logarithmic_spiral(uv, screen_size);
+		filtered = logarithmic_spiral(uv, screen_size, at);
 	} else if (mode == 65) {
 		filtered = topography(uv, screen_size);
 	} else if (mode == 97) {
-		filtered = refractive_sheet(uv, screen_size);
+		filtered = refractive_sheet(uv, screen_size, at);
 	} else if (mode == 59) {
-		filtered = fluted_glass(uv, screen_size);
+		filtered = fluted_glass(uv, screen_size, at);
 	} else if (mode == 60) {
-		filtered = fresnel_lens(uv, screen_size);
+		filtered = fresnel_lens(uv, screen_size, at);
 	} else if (mode == 78) {
-		filtered = leaded_glass(uv, screen_size);
+		filtered = leaded_glass(uv, screen_size, at);
 	} else if (mode == 80) {
 		filtered = stone(uv, screen_size);
 	} else if (mode == 99) {
-		filtered = brocade(uv, screen_size);
+		filtered = brocade(uv, screen_size, at);
 	} else if (mode == 61) {
-		filtered = liquid_chrome(uv, screen_size);
+		filtered = liquid_chrome(uv, screen_size, at);
 	} else if (mode == 93) {
 		filtered = diffraction(uv, screen_size);
 	} else if (mode == 100) {
@@ -191,11 +245,11 @@ void fragment() {
 	} else if (mode == 101) {
 		filtered = basalt_rift(uv, screen_size);
 	} else if (mode == 102) {
-		filtered = coral_labyrinth(uv, screen_size);
+		filtered = coral_labyrinth(uv, screen_size, at);
 	} else if (mode == 103) {
-		filtered = cable_knit(uv, screen_size);
+		filtered = cable_knit(uv, screen_size, at);
 	} else if (mode == 104) {
-		filtered = combed_marble(uv, screen_size);
+		filtered = combed_marble(uv, screen_size, at);
 	} else if (mode == 105) {
 		filtered = offset_rosette(uv, screen_size);
 	} else if (mode == 106) {
@@ -203,11 +257,11 @@ void fragment() {
 	} else if (mode == 107) {
 		filtered = porcelain_gyroid(uv, screen_size);
 	} else if (mode == 108) {
-		filtered = crown_cut(uv, screen_size);
+		filtered = crown_cut(uv, screen_size, at);
 	} else if (mode == 109) {
-		filtered = thin_film(uv, screen_size);
+		filtered = thin_film(uv, screen_size, at);
 	} else if (mode == 110) {
-		filtered = aurora_veil(uv, screen_size);
+		filtered = aurora_veil(uv, screen_size, at);
 	} else if (mode == 111) {
 		filtered = cloisonne_fans(uv, screen_size);
 	}
@@ -223,47 +277,14 @@ void fragment() {
 	float vignette = 1.0 - dot(centered, centered) * vignette_strength;
 	filtered *= clamp(mix(vignette, 1.0, light_stock() ? 0.54 : 0.0), 0.25, 1.0);
 
-	// Identify strokes by local detail, including white ink on a dark swatch
-	// inside a light UI (and vice versa). Solid colour is still filterable.
-	float amount = strength;
-	if (protect_text) {
-		float bias = log2(pattern_scale);
-		vec3 local = textureLod(ui, uv, 2.0 + bias).rgb;
-		vec3 line = textureLod(ui, uv, 3.4 + bias).rgb;
-		float fine_detail = visual_peak(abs(source - local));
-		float line_detail = visual_peak(abs(source - line));
-		float detail = max(fine_detail, 0.62 * line_detail);
-		float distance_to_paper = visual_peak(abs(source - paper.rgb));
-		float panel = smoothstep(0.115, 0.46, distance_to_paper);
-		// Avoid turning the spaces between strokes into a white or black outline.
-		float opposite_stock = smoothstep(0.32, 0.51, visual_peak(abs(line - paper.rgb)));
-		float core = max(opposite_stock, smoothstep(0.076, 0.23, distance_to_paper));
-		float ink = smoothstep(0.041, 0.218, detail) * mix(0.22, 1.0, core);
-		// Thin out dense patterns behind whole lines of copy. Uniform coloured
-		// panels have no local contrast and keep their surface texture.
-		vec3 region = textureLod(ui, uv, 4.6 + bias).rgb;
-		float adjacent = stroke_neighborhood(uv, 2.1 / screen_size, 1.85 + bias, source);
-		// At a solid swatch boundary the broad mip includes the neighbouring
-		// panel. Trust the small footprint there so the finish reaches the edge.
-		vec2 gutter = vec2(11.0 / screen_size.x, 0.0);
-		vec3 left_run = textureLod(ui, uv - gutter, 3.75 + bias).rgb;
-		vec3 right_run = textureLod(ui, uv + gutter, 3.75 + bias).rgb;
-		float run = max(line_detail, visual_peak(max(abs(left_run - source), abs(right_run - source))));
-		float band = visual_peak(abs(source - region)) * (1.0 - panel);
-		float reading = smoothstep(0.013, 0.119, run * 0.83 + band * 0.93) * (1.0 - panel);
-		float support = max(0.74 * adjacent, line_detail * (0.78 - 0.55 * panel));
-		float surround = smoothstep(0.009, 0.18, support + 0.42 * band);
-		float paper_mask = 1.0 - 0.29 * smoothstep(0.015, 0.088, distance_to_paper);
-		amount *= (1.0 - ink) * paper_mask * (1.0 - 0.37 * panel) * (1.0 - 0.67 * reading);
-
-		filtered += activity * 0.042 * (1.0 - filtered);
-		float shift = luminance(filtered - source);
-		// A preserved gray glyph can still disappear when a highlight reaches
-		// its brightness. Compress large excursions in the spaces around it.
-		float shoulder = 0.65 / (1.0 + 6.5 * max(0.0, abs(shift) - 0.056));
-		amount *= mix(1.0, shoulder, surround);
-		filtered -= panel * 0.65 * sign(shift) * max(0.0, abs(shift) - 0.22);
-	}
+	// Both projections meet at the original UI during the dissolve. A displaced
+	// copy would otherwise double each stroke as the other image becomes visible.
+	float opacity = incoming ? reveal : 1.0 - reveal;
+	float bend = smoothstep(0.5, 1.0, opacity * COLOR.a * strength);
+	vec2 border = min(uv, 1.0 - uv) * screen_size;
+	at = mix(uv, at, bend * smoothstep(vec2(0.0), vec2(16.0), border));
+	filtered = screen_print(at, screen_size, clamp(filtered, 0.0, 1.0));
+	filtered += activity * 0.042 * (1.0 - filtered);
 	if (fault > 0.0) {
 		float band = random_noise(vec2(floor(pixel.y / 11.0), floor(TIME * 17.0)));
 		float pulse = smoothstep(0.69, 0.91, band) * fault;
@@ -273,7 +294,8 @@ void fragment() {
 	}
 	// The base layer already carries the inherited fade. Bake the same fade into
 	// the incoming RGB so compositing the two never applies parent opacity twice.
-	if (reveal >= 0.0) {
+	float amount = strength;
+	if (incoming) {
 		amount *= COLOR.a;
 		COLOR.a = reveal;
 	}

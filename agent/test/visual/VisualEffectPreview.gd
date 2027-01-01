@@ -79,7 +79,7 @@ const EFFECT_GROUPS: Dictionary[String, Array] = {
 		Visuals.Type.ELECTRONIC_CONTOURS,
 		Visuals.Type.READING_LOUPE,
 		Visuals.Type.EINK_REFRESH,
-		Visuals.Type.IMPOSSIBLE_ROOM,
+		Visuals.Type.ENDLESS_CORRIDOR,
 		Visuals.Type.PHASE_WEAVE,
 		Visuals.Type.TOPOLOGICAL_FOLD,
 		Visuals.Type.INTERFACE_DELAMINATION,
