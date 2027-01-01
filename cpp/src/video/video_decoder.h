@@ -24,6 +24,7 @@ enum class FFmpegFrameFormat {
 	YUVA420P,
 };
 
+/** A snapshot of one picture. The decoder copies pixels before FFmpeg reuses its frame. */
 class DecodedFrame : public RefCounted {
 	double time;
 	Ref<Image> image;
@@ -44,6 +45,7 @@ public:
 	void set_format(const FFmpegFrameFormat &p_format) { format = p_format; }
 };
 
+/** Interleaved floats at the native rate. Time identifies the first retained sample frame. */
 class DecodedAudioFrame : public RefCounted {
 	double time;
 
@@ -63,6 +65,12 @@ struct AVCodec;
 struct AVFrame;
 struct AVPacket;
 
+/**
+ * Owns one file and its FFmpeg contexts. See README.md for the thread and seek model.
+ * Open once before handing the decoder to playback. After the first seek, only the
+ * decoder thread reads packets or flushes codecs. A cover uses a separate instance
+ * and runs synchronously on its caller's worker.
+ */
 class VideoDecoder : public RefCounted {
 public:
 	enum DecoderState {
@@ -75,12 +83,15 @@ public:
 private:
 	FFmpegFrameFormat frame_format = FFmpegFrameFormat::RGBA8;
 	Vector2i initial_size;
+	// A positive limit selects cover extraction and skips audio and GPU initialization.
 	int thumbnail_edge = 0;
 	Vector<Ref<DecodedAudioFrame>> decoded_audio_frames;
 
+	// The decoder owns the conversion contexts and custom I/O buffer.
 	SwsContext *sws_context = nullptr;
 	SwrContext *swr_context = nullptr;
 	std::atomic<DecoderState> decoder_state{DecoderState::READY};
+	// The format context owns both streams.
 	AVStream *video_stream = nullptr;
 	AVStream *audio_stream = nullptr;
 	AVIOContext *io_context = nullptr;
@@ -90,16 +101,23 @@ private:
 	int audio_channels = 0;
 	int audio_rate = 0;
 	// Playback, decoded timestamps and seek targets share one clock in seconds.
+	// Container origin in source seconds. Track bounds and seek cutoffs are relative to it.
 	double timeline_start = 0.0;
+	// A positive video start leaves the surface clear while earlier audio plays.
 	double video_start = 0.0;
+	// The picture may end before the media duration. Tail seeks still need its final frame.
 	double video_end = 0.0;
 	double duration = 0.0;
+	// Worker-only cutoffs after a seek. Audio can continue beyond the video cutoff.
 	double video_skip_until = 0.0;
 	double audio_skip_until = 0.0;
 	Ref<FileAccess> video_file;
 	AVFrame *rgba_frame = nullptr;
 	Vector<Ref<DecodedFrame>> decoded_frames;
+	// Protect both decoded queues, pending_seek and abort_requested. Never hold this
+	// lock while decoding, joining the worker or calling the renderer.
 	mutable std::mutex queue_mutex;
+	// Wake on consumption, a replacement seek or shutdown, including while parked at EOF.
 	std::condition_variable wake;
 	std::optional<double> pending_seek;
 	bool abort_requested = false;
@@ -120,12 +138,17 @@ private:
 	Ref<DecodedFrame> convert_frame(double time, const AVFrame *frame);
 
 public:
+	/** Replace any outstanding target and return before the requested picture is ready. */
 	void seek(double p_time);
+	/** Probe the file and initialize codec metadata without starting the playback thread. */
 	Error open();
+	/** Open a fresh decoder in cover mode. Returns an empty reference if no picture is available. */
 	Ref<Image> read_first_frame(int max_edge);
+	// Both getters transfer a batch so playback can consume it outside queue_mutex.
 	Vector<Ref<DecodedFrame>> get_decoded_frames();
 	Vector<Ref<DecodedAudioFrame>> get_decoded_audio_frames();
 	DecoderState get_decoder_state() const;
+	/** Decoder-side completion only. Playback must still drain its local lists. */
 	bool is_finished() const;
 
 	double get_duration() const;
@@ -133,6 +156,7 @@ public:
 	Vector2i get_size() const { return initial_size; }
 	int get_audio_mix_rate() const;
 	int get_audio_channel_count() const;
+	// Select the output on the main thread before the worker starts converting pictures.
 	FFmpegFrameFormat select_frame_format();
 
 	VideoDecoder(Ref<FileAccess> p_file);

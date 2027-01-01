@@ -923,6 +923,7 @@ func markdown_video_preview_test() -> void:
 	pass
 
 
+## Cover placement belongs to the inline image sequence shared with pictures.
 func inline_video_cover_test() -> void:
 	var clip := "res://test/cpp/silent.mp4"
 	var text := "[clip](%s) ![again](%s) ![icon](%s)" % [clip, clip, Icons.MDI_PLAY_ARROW]

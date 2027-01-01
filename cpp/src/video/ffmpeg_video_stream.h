@@ -13,6 +13,10 @@
 
 using namespace godot;
 
+/**
+ * Converts CPU-decoded 4:2:0 planes on the rendering thread. Keep the descriptor
+ * sets and PushConstant layout in sync with yuv_to_rgb.glsl.
+ */
 class YUVGPUConverter : public RefCounted {
 	// Playback-thread inputs. Render commands receive snapshots, never these fields.
 	Ref<Image> yuv_plane_images[4];
@@ -59,6 +63,11 @@ public:
 	~YUVGPUConverter();
 };
 
+/**
+ * One player's clock, output texture and pending audio/video batches.
+ * Godot advances this object on the main thread. The decoder can continue
+ * filling its own queues while the player consumes the current batch.
+ */
 class FFmpegVideoStreamPlayback : public VideoStreamPlayback {
 	GDCLASS(FFmpegVideoStreamPlayback, VideoStreamPlayback);
 
@@ -67,10 +76,12 @@ class FFmpegVideoStreamPlayback : public VideoStreamPlayback {
 	Ref<VideoDecoder> decoder;
 	List<Ref<DecodedFrame>> available_frames;
 	List<Ref<DecodedAudioFrame>> available_audio_frames;
+	// Frames already accepted from the front audio packet, independent of channel count.
 	int audio_offset = 0;
 	Ref<ImageTexture> texture;
 	bool paused = false;
 	bool playing = false;
+	// Allows a paused seek to present one picture without advancing the playback clock.
 	bool waiting_for_frame = false;
 
 	Ref<YUVGPUConverter> yuv_converter;
@@ -99,11 +110,16 @@ public:
 	int32_t _get_channels() const override;
 };
 
+/**
+ * Shareable Godot resource. A prepared decoder transfers to one playback instance.
+ * Each additional player opens a new decoder so its seek position remains independent.
+ */
 class FFmpegVideoStream : public VideoStream {
 	GDCLASS(FFmpegVideoStream, VideoStream);
 
 	// A prepared decoder belongs to the first player only. Other players open their own.
 	Ref<VideoDecoder> prepared;
+	// The inherited file property can change between preparation and player assignment.
 	String prepared_path;
 
 protected:
@@ -113,6 +129,7 @@ protected:
 	}
 
 public:
+	/** Decode a cover on a separate file handle without consuming the prepared stream. */
 	Ref<Image> get_first_frame(int max_edge) {
 		Ref<FileAccess> file = FileAccess::open(get_file(), FileAccess::READ);
 		if (file.is_null()) {
@@ -122,6 +139,7 @@ public:
 		return decoder->read_first_frame(max_edge);
 	}
 
+	/** Run before publishing this resource to the UI. Do not change file during preparation. */
 	Error prepare() {
 		prepared.unref();
 		prepared_path = get_file();
@@ -137,6 +155,7 @@ public:
 		return error;
 	}
 
+	// Direct native callers can skip prepare(), but then opening blocks the assigning thread.
 	Ref<VideoStreamPlayback> _instantiate_playback() override {
 		if ((prepared.is_null() || prepared_path != get_file()) && prepare() != OK) {
 			return {};

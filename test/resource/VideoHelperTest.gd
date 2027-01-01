@@ -25,6 +25,7 @@ func VideoHelper_stream_test() -> void:
 	pass
 
 
+## Check asynchronous failure and the native error after changing a prepared path.
 func video_prepare_test() -> void:
 	assert(await VideoHelper.async_create_stream("res://missing.mp4") == null)
 	assert(await VideoHelper.async_create_stream("res://missing.ogv") == null)

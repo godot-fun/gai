@@ -61,11 +61,12 @@ Hand [`Dependency.md`](Dependency.md) to a coding agent — it provisions Godot,
 - 💾 **Memory you can read.** Rules, goals, and history live in `.memory/` as plain Markdown — inspect, edit, or delete anything; a background agent merges it during compaction.
 - 🗂️ **Sessions you can actually manage.** Pin, rename, drag to reorder, or delete conversations in the sidebar; each workspace keeps its own set.
 - 🖥️ **An editor, not a bystander.** File tree, tabs, images, Markdown preview, and a Git Bash window, one click from the chat.
+- 🎬 **Local video previews.** Open a clip from its chat cover or editor tab, adjust the volume and switch to fullscreen. [Playback support](cpp/src/video/README.md#supported-files) covers MP4, M4V, MOV and OGV.
 - 🎙️ **Talk instead of typing.** Hold `Alt+Z` in any window — screen context, dictation, and a rewrite land in the field you were already looking at.
 - 🎆 **Scenes, not a spinner.** Tool calls drive live visuals over the transcript — matrix rain, a reasoning tree, a memory river — and you pick which.
 - 📷 **Images are first-class.** Drop a screenshot into the chat and Qwen3.8-27B reads it on your machine — no upload, no second vision API.
 - 🔒 **Safety mode.** When it is on, file tools stay inside the workspace and shell commands meet a heuristic guard, so a wrong step cannot wander off.
-- 🧱 **A framework, not just an app.** The agent runs on `zfoo/`, a standalone Godot framework you can [sync](sync-godot-framework.ps1) into your own project.
+- 🧱 **Reusable Godot framework.** Explore [`zfoo/`](zfoo/) for the agent’s networking, resource loading and testing utilities.
 
 ## 🔁 One task, end to end
 
@@ -108,7 +109,7 @@ Browse the [full catalog](.agents/skills/README.md); details are in [`agent/app/
 
 ## 🧱 The Godot framework
 
-The app is built on `zfoo/` — a standalone GDScript framework that ships in this repo, not vendored glue. It is usable outside GAI: copy or [sync](sync-godot-framework.ps1) it into any Godot 4.8 project.
+The [`zfoo/` framework](zfoo/) ships with GAI. When reusing its video helper in another Godot 4.8 project, include the [native extension and its runtime libraries](cpp/README.md#loading-the-extension).
 
 | Module | What it gives you |
 | --- | --- |
@@ -157,6 +158,9 @@ test/   zfoo tests                           agent/test/   app tests
              portable user:// tree (logs)
 .gai_data/   same, when the app is started from the Godot editor instead (agent.bat passes --data-dir .gai)
 ```
+
+For native development, start with the [C++ extension guide](cpp/README.md).
+The [video maintenance guide](cpp/src/video/README.md) covers playback, thumbnails and FFmpeg upgrades.
 
 ## 📄 License
 

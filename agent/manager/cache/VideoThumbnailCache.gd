@@ -1,10 +1,14 @@
 ﻿## Cache undecorated frames on disk. Markdown adds the play glyph when rendering.
+## Hits intentionally skip source metadata. An in-place replacement can keep
+## the old cover until the path's PNG is removed and the label reloads.
 class_name VideoThumbnailCache
 extends Object
 
 const MAX_EDGE := ControlSize.IMAGE_XL
 
 
+## Normalize once so equivalent paths use the same PNG. Serialize reads and
+## writes on the shared executor to avoid overlapping writes for one key.
 static func async_load_image(path: String) -> Image:
 	# Packed resources must keep their virtual paths.
 	if path.begins_with("res://") and not OS.has_feature("editor"):

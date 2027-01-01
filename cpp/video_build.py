@@ -3,9 +3,11 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+# Linker names are stable across targets. The manifest holds the actual ABI filenames.
 LIBRARIES = ["avcodec", "avformat", "avutil", "swresample", "swscale"]
 
 
+# Use the SDK producer's pin to select its installation directory.
 def ffmpeg_version():
     script = (ROOT / "build_ffmpeg.sh").read_text(encoding="utf-8")
     pin = re.search(r"^FFMPEG_VERSION=(\S+)", script, re.MULTILINE)
@@ -14,12 +16,15 @@ def ffmpeg_version():
     return pin.group(1)
 
 
+# Only dependency keys name files to stage. Both extension variants also
+# live under cpp/bin and must stay out of the FFmpeg copy list.
 def runtime_files(platform):
     manifest = (ROOT / "gai_cpp.gdextension").read_text(encoding="utf-8")
     dependencies = manifest.partition("[dependencies]")[2]
     return re.findall(rf'^\s*"res://cpp/bin/{re.escape(platform)}/([^"/]+)"\s*:', dependencies, re.MULTILINE)
 
 
+# Embed GLSL in the extension so runtime compilation needs no external shader file.
 def shader_header(target, source, env):
     code = Path(source[0].abspath).read_text(encoding="utf-8-sig")
     Path(target[0].abspath).write_text(
@@ -28,6 +33,7 @@ def shader_header(target, source, env):
     )
 
 
+# Return both build products. Linking alone does not install the runtime libraries.
 def add_video(env):
     platform, arch = env["platform"], env["arch"]
     sdk = ROOT.parent / ".dependency/ffmpeg-dev" / ffmpeg_version() / platform / arch

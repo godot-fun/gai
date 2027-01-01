@@ -82,6 +82,8 @@ func chat_video_replaced_during_load_test() -> void:
 	pass
 
 
+## A hit must survive a missing source and an in-place replacement.
+## Only deleting the PNG forces this test to decode the new file.
 func video_thumbnail_cache_test() -> void:
 	var folder := Workspace.get_shared_data_dir("tests/cover_cache")
 	DirAccess.make_dir_recursive_absolute(folder)

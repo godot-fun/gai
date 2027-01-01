@@ -16,6 +16,8 @@ $console = $editor -replace '(?i)\.exe$', '_console.exe'
 if (Test-Path -LiteralPath $console) { $editor = $console }
 
 $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'cpp/gai_cpp.gdextension') -Raw
+# Both sections contain DLL paths. Only the Release entry belongs in this
+# package, followed by the shared Windows dependencies.
 $libraries, $dependencies = $manifest -split '(?m)^\[dependencies\]', 2
 if ($libraries -notmatch '(?m)^\s*windows\.x86_64\.single\.release\s*=\s*"res://(cpp/bin/windows/[^"/]+\.dll)"') {
     throw "Missing Windows x86_64 release DLL in cpp/gai_cpp.gdextension."
@@ -32,6 +34,8 @@ foreach ($path in $runtime) {
 
 $output = Join-Path $PSScriptRoot "gai.exe"
 # Godot copies the extension beside the executable. Publish only the executable.
+# Isolate Godot's adjacent DLL copies from the working tree. The archive
+# uses the originals at the project-relative paths returned below.
 $stage = Join-Path $PSScriptRoot (".godot\export-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $stage | Out-Null
 $game = Join-Path $stage "gai.exe"
@@ -49,4 +53,5 @@ try {
     [IO.Directory]::Delete($stage)
 }
 
+# Keep diagnostic output off the success stream. export.ps1 consumes these paths.
 return $runtime

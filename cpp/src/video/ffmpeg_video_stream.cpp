@@ -16,6 +16,8 @@ typedef RenderingServer RS;
 
 #define FREE_RD_RID(rid) RS::get_singleton()->get_rendering_device()->free_rid(rid);
 
+// Godot supplies elapsed seconds. Compare both tracks with this clock even if
+// one track starts late or has already exhausted its packets.
 void FFmpegVideoStreamPlayback::_update(double p_delta) {
 	if (paused || !playing) {
 		return;
@@ -55,6 +57,7 @@ void FFmpegVideoStreamPlayback::_update(double p_delta) {
 		// The audio ring buffer can accept fewer frames than requested.
 		const int channels = decoder->get_audio_channel_count();
 		const int sample_count = audio_frame->sample_data.size() / channels;
+		// mix_audio takes a frame count and an interleaved sample offset.
 		const int written = mix_audio(sample_count - audio_offset, audio_frame->sample_data, audio_offset * channels);
 		if (written > 0) {
 			audio_offset += written;
@@ -66,6 +69,8 @@ void FFmpegVideoStreamPlayback::_update(double p_delta) {
 		next_audio_frame = next_audio_frame->next();
 		available_audio_frames.pop_front();
 	}
+	// Input EOF may precede the last upload. Check both playback lists and
+	// the decoder queues before allowing Godot to emit finished.
 	if (available_frames.is_empty() && available_audio_frames.is_empty() &&
 			playback_position >= decoder->get_duration() && decoder->is_finished()) {
 		playing = false;
@@ -120,6 +125,8 @@ void FFmpegVideoStreamPlayback::set_seek_polling(bool enabled) {
 	}
 }
 
+// Retain the rest of the batch for resume. Only the first picture belongs
+// to the paused position, and audio must remain untouched.
 void FFmpegVideoStreamPlayback::poll_paused_seek() {
 	const auto state = decoder->get_decoder_state();
 	if (playing && paused && state != VideoDecoder::FAULTED) {
@@ -137,6 +144,7 @@ void FFmpegVideoStreamPlayback::poll_paused_seek() {
 	set_seek_polling(false);
 }
 
+// The worker has finished probing. Texture creation and renderer selection happen here.
 void FFmpegVideoStreamPlayback::load(const Ref<VideoDecoder> &p_decoder) {
 	decoder = p_decoder;
 	const Vector2i size = decoder->get_size();
@@ -181,6 +189,8 @@ void FFmpegVideoStreamPlayback::_stop() {
 	}
 }
 
+// Discard local batches as well as decoder-side data. audio_offset belongs
+// to the old front packet and cannot carry over to the next position.
 void FFmpegVideoStreamPlayback::_seek(double p_time) {
 	p_time = Math::clamp(p_time, 0.0, _get_length());
 	decoder->seek(p_time);
@@ -466,7 +476,7 @@ void YUVGPUConverter::convert() {
 
 void YUVGPUConverter::_convert_internal(const Vector2i &p_size, const Array &p_planes) {
 	frame_size = p_size;
-	// First we must ensure everything we need exists
+	// A size change can invalidate both the plane textures and their uniform sets.
 	_ensure_pipeline();
 	_ensure_plane_textures();
 	_ensure_output_texture();

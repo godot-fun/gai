@@ -714,6 +714,8 @@ static func format_inline_link(match: RegExMatch, is_image: bool, parts: Array[S
 	if url.begins_with(COPY_CODE_PREFIX):
 		return escape_bbcode_literals(label)
 	var inline_media := is_image
+	# Use the image slot only for local cover candidates. Remote URLs and
+	# Theora clips keep the link text even with image-style markup.
 	if VideoHelper.is_video_path(url):
 		var local := not url.contains("://") or url.begins_with("file://") or url.begins_with("res://")
 		inline_media = local and VideoHelper.can_extract_first_frame(MarkdownHelper.without_link_anchor(url))

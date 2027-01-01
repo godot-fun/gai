@@ -14,9 +14,12 @@ extern "C" {
 #include <godot_cpp/variant/utility_functions.hpp>
 #include <godot_cpp/classes/rendering_server.hpp>
 
+// Stop reading packets when either queue fills. Pictures dominate memory usage,
+// while a single second of AAC can span dozens of small packets.
 static constexpr int MAX_PENDING_FRAMES = 3;
 static constexpr int MAX_PENDING_AUDIO_PACKETS = 128;
 
+// Track duration excludes any lead-in. Compare track ends on the shared timeline.
 static double stream_end(const AVStream *stream, double origin) {
 	if (!stream || stream->duration <= 0) {
 		return 0.0;
@@ -59,6 +62,8 @@ int64_t VideoDecoder::_stream_seek_callback(void *p_opaque, int64_t p_offset, in
 	return decoder->video_file->get_position();
 }
 
+// FileAccess handles both OS paths and raw PCK entries. Custom AVIO keeps reads,
+// length queries and seeks on that same handle throughout the decoder lifetime.
 Error VideoDecoder::prepare_decoding() {
 	const int buffer_size = 32768;
 	auto *buffer = static_cast<uint8_t *>(av_malloc(buffer_size));
@@ -121,6 +126,7 @@ FFmpegFrameFormat VideoDecoder::select_frame_format() {
 	return frame_format;
 }
 
+// A failed open leaves any allocated contexts owned by the decoder for teardown.
 Error VideoDecoder::initialize_codecs() {
 	auto open_codec = [](AVStream *stream, AVCodecContext *&context, int threads) -> Error {
 		const AVCodec *codec = avcodec_find_decoder(stream->codecpar->codec_id);
@@ -174,6 +180,8 @@ void VideoDecoder::_seek_command(double p_target_timestamp) {
 	decoder_state = DecoderState::READY;
 }
 
+// The worker survives EOF so replay can seek on the same file. A pending seek
+// takes priority over queue backpressure and invalidates any retained packet.
 void VideoDecoder::decode_loop() {
 	AVPacket *packet = av_packet_alloc();
 	AVFrame *frame = av_frame_alloc();
@@ -205,6 +213,8 @@ void VideoDecoder::decode_loop() {
 	av_frame_free(&frame);
 }
 
+// If send returned EAGAIN, the packet still owns its buffer. Retry that packet
+// after draining the codec before asking the demuxer for the next one.
 void VideoDecoder::_decode_next_frame(AVPacket *p_packet, AVFrame *p_receive_frame) {
 	int read_frame_result = 0;
 
@@ -233,6 +243,7 @@ void VideoDecoder::_decode_next_frame(AVPacket *p_packet, AVFrame *p_receive_fra
 			av_packet_unref(p_packet);
 		}
 	} else if (read_frame_result == AVERROR_EOF) {
+		// Flush delayed pictures and samples before publishing input EOF.
 		_send_packet(video_codec_context, p_receive_frame, nullptr);
 		if (audio_channels > 0) {
 			_send_packet(audio_codec_context, p_receive_frame, nullptr);
@@ -251,10 +262,8 @@ void VideoDecoder::_decode_next_frame(AVPacket *p_packet, AVFrame *p_receive_fra
 
 int VideoDecoder::_send_packet(AVCodecContext *p_codec_context, AVFrame *p_receive_frame, AVPacket *p_packet) {
 	ERR_FAIL_NULL_V(p_codec_context, AVERROR(EINVAL));
-	// send the packet for decoding.
 	const int send_packet_result = avcodec_send_packet(p_codec_context, p_packet);
-	// Note: EAGAIN can be returned if there's too many pending frames, which we have to read,
-	// otherwise we would get stuck in an infinite loop.
+	// Drain output on EAGAIN too, so retrying the retained packet can make progress.
 	if (send_packet_result == 0 || send_packet_result == -EAGAIN) {
 		if (p_codec_context == video_codec_context) {
 			_read_decoded_frames(p_receive_frame);
@@ -282,7 +291,7 @@ void VideoDecoder::_read_decoded_frames(AVFrame *p_received_frame) {
 
 		const double frame_time = frame_seconds(p_received_frame, video_stream, timeline_start);
 
-		// Keep the frame whose display interval contains the requested position.
+		// A frame starting before the target may still be the picture visible at that time.
 		const double frame_end = frame_time + p_received_frame->duration * av_q2d(video_stream->time_base);
 		if (frame_time < video_skip_until && frame_end <= video_skip_until) {
 			continue;
@@ -310,6 +319,7 @@ Ref<DecodedFrame> VideoDecoder::convert_frame(double time, const AVFrame *frame)
 	if (av_image_check_size(width, height, 0, nullptr) < 0) {
 		return {};
 	}
+	// Size the conversion target first so covers avoid a full-resolution RGBA copy.
 	const int longest = Math::max(width, height);
 	if (thumbnail_edge && longest > thumbnail_edge) {
 		width = Math::max(1, int(av_rescale(width, thumbnail_edge, longest)));
@@ -401,6 +411,7 @@ void VideoDecoder::_read_decoded_audio_frames(AVFrame *p_received_frame) {
 			continue;
 		}
 		if (skip > 0) {
+			// The cutoff counts sample frames. The packed destination contains all channels.
 			const int64_t offset = int64_t(skip) * audio_channels;
 			std::memmove(output, output + offset * sizeof(float), int64_t(frames - skip) * audio_channels * sizeof(float));
 		}
@@ -509,6 +520,8 @@ VideoDecoder::VideoDecoder(Ref<FileAccess> p_file) {
 	video_file = p_file;
 }
 
+// The worker holds a raw pointer to this decoder. Join it before closing AVIO,
+// even if it was asleep with full queues or waiting for a seek at EOF.
 VideoDecoder::~VideoDecoder() {
 	if (worker.joinable()) {
 		{

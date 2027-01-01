@@ -1,4 +1,4 @@
-﻿## A transient video player. Fullscreen only changes this window, never the application window.
+﻿## A transient preview. VideoViewer owns the separate fullscreen window.
 class_name VideoPreviewWindow
 extends CommonWindow
 
@@ -23,6 +23,7 @@ func apply_theme() -> void:
 	pass
 
 
+## Opening the fullscreen child transfers focus away from this preview.
 func dismiss_on_focus_out() -> bool:
 	return false
 
@@ -56,6 +57,8 @@ static func is_open() -> bool:
 	return gdf.is_ready() and not gdf.gdf_node.get_tree().get_nodes_in_group(GROUP_NAME).is_empty()
 
 
+## Await the result when the caller needs a window reference. On failure,
+## show_video() reports the error, frees the temporary window and returns null.
 static func show_window(path: String, i18n_title: String = "video_preview.title") -> VideoPreviewWindow:
 	var caption := "%s - %s" % [path.get_file(), I18n.t(i18n_title)]
 	return show_video(await VideoHelper.async_create_stream(path), caption)

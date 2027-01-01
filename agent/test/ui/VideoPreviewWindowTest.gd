@@ -53,6 +53,8 @@ func VideoViewer_controls_test() -> void:
 
 
 ## With matching aspect ratios the picture fills the entire viewport, including behind the controls.
+## Check the shared texture, black backdrop and overlay independently.
+## Hiding the controls must leave the video rectangle unchanged.
 func VideoViewer_fullscreen_overlay_test() -> void:
 	var tree := gdf.gdf_node.get_tree()
 	await tree.process_frame

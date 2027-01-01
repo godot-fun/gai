@@ -15,12 +15,15 @@ if [[ ! -f "$archive" ]]; then
     curl --fail --location --retry 2 "https://ffmpeg.org/releases/$archive" -o "$archive.part"
     mv "$archive.part" "$archive"
 fi
+# Check cached archives too. The version and digest must describe the same release.
 if command -v sha256sum >/dev/null; then
     echo "$FFMPEG_SHA256  $archive" | sha256sum -c -
 else
     echo "$FFMPEG_SHA256  $archive" | shasum -a 256 -c -
 fi
 
+# Keep platform and architecture names aligned with SCons SDK lookup.
+# Android selects a cross toolchain. Desktop builds use the host toolchain.
 options=()
 arch="$(uname -m)"
 case "$arch" in aarch64) arch=arm64 ;; esac
@@ -49,6 +52,7 @@ case "${1:-$(uname -s)}" in
         ;;
     *) echo "Unsupported platform" >&2; exit 1 ;;
 esac
+# Keep installed headers and libraries separate from each target's source tree.
 prefix="$root/$FFMPEG_VERSION/$platform/$arch"
 build="$root/build-$FFMPEG_VERSION-$platform-$arch"
 mkdir -p "$build"
@@ -61,6 +65,10 @@ fi
 with tarfile.open(sys.argv[1]) as src:
     src.extractall(sys.argv[2],filter="data")' "$archive" "$build"
 cd "$build/ffmpeg-$FFMPEG_VERSION"
+# Start with an explicit feature set so host packages cannot change the runtime.
+# The player uses local MOV-family input, H.264 video and optional AAC audio.
+# Shared builds supply the libraries listed in gai_cpp.gdextension. Keep the
+# matching source archive for release alongside the application.
 ./configure "${options[@]}" --prefix="$prefix" \
     --disable-autodetect --disable-everything --disable-programs --disable-doc \
     --disable-debug --disable-network --disable-avdevice --disable-avfilter \
@@ -68,11 +76,13 @@ cd "$build/ffmpeg-$FFMPEG_VERSION"
     --enable-decoder=h264,aac --enable-parser=h264,aac
 make -j"${JOBS:-8}"
 make install
+# Each Linux library must resolve its own dependencies beside the extension.
 if [[ "$platform" == linux ]]; then
     for lib in "$prefix"/lib/lib*.so; do
         patchelf --set-rpath '$ORIGIN' "$(readlink -f "$lib")"
     done
 fi
 mkdir -p "$cpp_dir/bin"
+# Package the license from the same source tree as the installed runtime.
 cp COPYING.LGPLv2.1 "$cpp_dir/bin/LICENSE.LGPL"
 echo "Installed $prefix"

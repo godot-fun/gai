@@ -3,6 +3,7 @@ param([string]$Godot)
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+# Export once and reuse the Release paths selected by the extension manifest.
 $runtime = & (Join-Path $root 'export_exe.ps1') -Godot $Godot
 
 $archiveRoot = 'gai'
@@ -14,6 +15,8 @@ $webInclude = @(
     # Ship the local service and MCP settings for first-run use. Check both files before distribution.
     '.env', 'mcp.json', '.gdignore'
 )
+# Keep both license files with the runtime. The FFmpeg SDK and source archive
+# are outside the application file list.
 $required = @(
     'Dependency.md',
     'AGENTS.md',
@@ -129,6 +132,7 @@ try {
     & $rar a -cfg- -idq -m5 -s -md128m "-ap$archiveRoot" -scfl $archive "@$list"
     if ($LASTEXITCODE -ne 0) { throw "RAR compression failed ($LASTEXITCODE)." }
     Write-Host 'Checking paths, sizes and archive integrity...'
+    # Verify the staged archive against the original entry list before publishing it.
     Test-ReleaseArchive
     [IO.File]::Move($archive, $output)
     Write-Host "Verified: $output" -ForegroundColor Green

@@ -17,6 +17,7 @@ var volume_slider := HSlider.new()
 var fullscreen_button := Button.new()
 
 var dragging := false
+# The pause imposed by the slider must not replace the user's previous choice.
 var resume_after_drag := false
 var ended := false
 var fullscreen_window: Window
@@ -25,6 +26,7 @@ var fullscreen: bool:
 		return fullscreen_window != null
 
 var idle_seconds := 0.0
+# Restore the last nonzero level when unmuting.
 var audible_volume := 1.0
 var displayed_second := -1
 var icons: Dictionary[String, Texture2D] = {}
@@ -130,6 +132,7 @@ func on_scale_changed(_scale: float) -> void:
 	pass
 
 
+## Assign a prepared stream. The host owns asynchronous loading and error reporting.
 func show_video(stream: VideoStream) -> bool:
 	clear_video()
 	if stream == null:
@@ -149,6 +152,8 @@ func show_video(stream: VideoStream) -> bool:
 	return true
 
 
+## Close the overlay before detaching the stream so the shared surface loses
+## its reference and the toolbar returns to this viewer. Keep volume across opens.
 func clear_video() -> void:
 	set_fullscreen(false)
 	set_process(false)
@@ -173,6 +178,7 @@ func is_playback_paused() -> bool:
 	return not resume_after_drag if dragging else player.paused
 
 
+## Restore pause before seeking. Theora has no editable timeline in this viewer.
 func restore_playback(seconds: float, paused: bool, finished: bool) -> void:
 	player.paused = paused or finished
 	if progress_slider.editable:
@@ -219,6 +225,7 @@ func handle_shortcut(event: InputEvent) -> bool:
 	return true
 
 
+## The extra window receives its own input. A shortcut can close it immediately.
 func on_fullscreen_input(event: InputEvent) -> void:
 	# Escape may detach the window before the event is marked handled.
 	var window := fullscreen_window
@@ -233,6 +240,7 @@ func on_fullscreen_input(event: InputEvent) -> void:
 	pass
 
 
+# Floating controls and idle timeout
 func show_controls() -> void:
 	if idle_seconds == 0.0 and toolbar.visible:
 		return
@@ -255,6 +263,7 @@ func update_overlay(delta: float) -> void:
 	pass
 
 
+# Transport and timeline
 func toggle_playback() -> void:
 	if not has_video() or dragging:
 		return
@@ -284,6 +293,7 @@ func on_drag_started() -> void:
 	pass
 
 
+## Restart a stopped player in pause mode so scrubbing after EOF can show a frame.
 func seek(seconds: float) -> void:
 	if not progress_slider.editable:
 		return
@@ -308,6 +318,7 @@ func on_drag_ended(_changed: bool) -> void:
 	pass
 
 
+# Volume and mute
 func set_volume(value: float) -> void:
 	player.volume = clampf(value, 0.0, 1.0)
 	volume_slider.set_value_no_signal(player.volume)
@@ -322,6 +333,7 @@ func toggle_mute() -> void:
 	pass
 
 
+# Fullscreen window and pointer input
 func toggle_fullscreen() -> void:
 	set_fullscreen(not fullscreen)
 	pass
@@ -370,6 +382,7 @@ func open_fullscreen() -> void:
 	pass
 
 
+## Reparent before freeing the window. Both presentations share one set of controls.
 func close_fullscreen() -> void:
 	toolbar.reparent(self, false)
 	fullscreen_window.hide()
@@ -408,6 +421,7 @@ func on_video_input(event: InputEvent) -> void:
 	pass
 
 
+# Control labels and button state
 func refresh_time() -> void:
 	displayed_second = floori(progress_slider.value)
 	time_label.text = "%s / %s" % [VideoHelper.format_time(progress_slider.value), VideoHelper.format_time(progress_slider.max_value)]

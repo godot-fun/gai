@@ -14,6 +14,8 @@ func video_registration_test() -> void:
 	pass
 
 
+## The Unicode filename and embedded space exercise the FileAccess bridge.
+## Matching pixels verify that the optional AAC track does not alter the cover.
 func video_first_frame_test() -> void:
 	var first := await ExecutorHelper.async_execute(VideoHelper.read_first_frame.bind(WITH_AUDIO, 512)) as Image
 	assert(first != null and first.get_size() == Vector2i(96, 64))
@@ -105,6 +107,8 @@ func captured_peak(capture: AudioEffectCapture) -> float:
 	return peak
 
 
+## Check both track orders before and after seeking. Length alone would miss
+## an implementation that silently rebases each track to its own first sample.
 func video_track_offsets_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame

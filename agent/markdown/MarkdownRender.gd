@@ -61,6 +61,8 @@ static func load_markdown_image(markdown_label: MarkdownRichTextLabel, image_url
 	var video := not remote and VideoHelper.is_video_path(image_url)
 	var texture: Texture2D
 	if download or video:
+		# Suppress duplicate work only within this label. The disk cache stores
+		# undecorated pixels and each label owns its displayed texture.
 		if markdown_label.has_meta(media_loading_meta_key(image_url)):
 			return
 		set_media_loading(markdown_label, image_url, true)

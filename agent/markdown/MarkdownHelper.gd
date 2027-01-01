@@ -265,6 +265,8 @@ static func handle_meta_clicked(meta: Variant, markdown_body: MarkdownRichTextLa
 			if folder_error != OK:
 				Log.error("open folder failed path:[{}] err:[{}]", local_path, folder_error)
 			return
+		# Only Markdown clicks open the preview here. File and asset messages
+		# keep their own editor routing.
 		if VideoHelper.can_play(local_path):
 			VideoPreviewWindow.show_window(local_path)
 			return

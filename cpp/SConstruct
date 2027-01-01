@@ -14,6 +14,8 @@ env = SConscript(
 
 platform = env["platform"]
 env.Append(CPPPATH=["src/"])
+# Video shares the main extension entry point. Its sources live below the
+# non-recursive src/*.cpp glob and need the SDK configured by video_build.py.
 video_objects, runtime = add_video(env)
 sources = Glob("src/*.cpp") + video_objects
 
@@ -24,6 +26,8 @@ if platform == "windows":
 # .universal just means "compatible with all relevant arches" so we don't need to key it.
 suffix = env["suffix"].replace(".dev", "").replace(".universal", "")
 
+# The macOS manifest uses one output name for both native architectures.
+# Keep separate build outputs when preparing slices for a universal release.
 if platform == "macos":
 	suffix = suffix.removesuffix("." + env["arch"])
 
@@ -32,4 +36,5 @@ library = env.SharedLibrary(
 	source=sources,
 )
 
+# A default build must also stage the dependencies Godot loads at startup.
 Default(library, runtime)

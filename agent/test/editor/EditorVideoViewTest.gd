@@ -160,6 +160,7 @@ func workspace_video_tab_test() -> void:
 	pass
 
 
+## An inactive tab must stay silent even when its original load completes.
 func video_deactivate_during_open_test() -> void:
 	var tree := gdf.gdf_node.get_tree()
 	await tree.process_frame

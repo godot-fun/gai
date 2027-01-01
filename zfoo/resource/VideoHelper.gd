@@ -1,3 +1,5 @@
+## Local playback and cover extraction. Await async_create_stream() from the UI.
+## Use read_first_frame() on a worker when only the cover is needed.
 class_name VideoHelper
 extends Object
 
@@ -13,13 +15,13 @@ const webm := "webm"
 const EXTENSIONS: PackedStringArray = [avi, m4v, mkv, mov, mp4, mpeg, mpg, ogv, webm]
 
 
+## Classify links for display, including formats that can only open as files.
 static func is_video_path(path: String) -> bool:
 	var clean_path := path.get_slice("?", 0).get_slice("#", 0)
 	return EXTENSIONS.has(clean_path.get_extension().to_lower())
 
 
-## Limit playback to containers supported by the bundled decoders. The codec
-## inside a container is checked when VideoStreamPlayer opens the file.
+## Check the container extension. FFmpeg identifies the codec during preparation.
 static func can_play(path: String) -> bool:
 	return path.get_extension().to_lower() in [mp4, m4v, mov, ogv]
 
@@ -29,7 +31,7 @@ static func can_extract_first_frame(path: String) -> bool:
 	return path.get_extension().to_lower() != ogv and can_play(path)
 
 
-## Decode on a worker and upload the returned image on the main thread.
+## Synchronous decode. Call on a worker and upload the image on the main thread.
 static func read_first_frame(path: String, max_edge: int) -> Image:
 	if max_edge <= 0 or not can_extract_first_frame(path):
 		return null
@@ -39,6 +41,8 @@ static func read_first_frame(path: String, max_edge: int) -> Image:
 
 
 ## Prepare FFmpeg metadata on a worker before handing the stream to the player.
+## Call on the main thread. A failed open returns null. External Theora files
+## use Godot's file-backed stream and defer decoding to the player.
 static func async_create_stream(path: String) -> VideoStream:
 	if not can_play(path):
 		return null

@@ -4,9 +4,12 @@ extends EditorView
 
 var video_viewer := VideoViewer.new()
 var path: String
+# Volume stays on the viewer. These values must survive detaching its stream.
 var saved_position := 0.0
 var saved_paused := false
 var saved_ended := false
+# A cached tab can leave and re-enter the tree before its first open finishes.
+# Only the latest request may start playback or display a load error.
 var load_id := 0
 
 
@@ -49,6 +52,8 @@ func load_video() -> void:
 	pass
 
 
+## Invalidate in-flight opens even if no stream has been attached yet.
+## request_ready() lets reactivation restore the tab with a fresh decoder.
 func deactivate() -> void:
 	load_id += 1
 	if video_viewer.has_video():
