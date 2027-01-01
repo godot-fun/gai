@@ -58,6 +58,7 @@ const EFFECT_GROUPS: Dictionary[String, Array] = {
 		Visuals.Type.SAND_DUNES,
 		Visuals.Type.DESERT_MIRAGE,
 		Visuals.Type.CLOUD_FALLS,
+		Visuals.Type.ENDLESS_CORRIDOR,
 	],
 	"Pixel": [
 		Visuals.Type.PIXEL_CITY,
@@ -79,7 +80,6 @@ const EFFECT_GROUPS: Dictionary[String, Array] = {
 		Visuals.Type.ELECTRONIC_CONTOURS,
 		Visuals.Type.READING_LOUPE,
 		Visuals.Type.EINK_REFRESH,
-		Visuals.Type.ENDLESS_CORRIDOR,
 		Visuals.Type.PHASE_WEAVE,
 		Visuals.Type.TOPOLOGICAL_FOLD,
 		Visuals.Type.INTERFACE_DELAMINATION,

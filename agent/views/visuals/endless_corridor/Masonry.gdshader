@@ -115,6 +115,13 @@ float pavement(vec2 p, float veins, out float gold) {
 	float bevel = abs(p.x - (pier.x - 0.60));
 	float rim = 1.0 - smoothstep(0.035, 0.12, bevel);
 	gold = stripe((p.x - pier.x) * 1.59, 0.011) * rim;
+	// Two small bands of hammered diamonds just inside the columns.
+	float border = abs(p.x - 2.917);
+	float along = abs(fract(p.y * 20.0 / span) - 0.5);
+	float scale = max(fwidth(p.x), fwidth(p.y));
+	float diamond = abs(border + along * 0.164 - 0.06);
+	float relief = min(diamond, abs(border - 0.082));
+	gold += (1.0 - smoothstep(0.002, 0.008 + scale, relief)) * min(1.0, 0.013 / max(0.001, scale));
 	float grain_shadow = 0.81 + 0.26 * veins;
 	return (0.62 + 0.64 * light) * grain_shadow * shade * (1.0 - 0.47 * joint);
 }
@@ -157,11 +164,16 @@ void fragment() {
 		float seal = 1.0 - smoothstep(0.035, 0.050, abs(turn - 0.90));
 		float crown = smoothstep(0.80, 1.07, turn);
 		strength *= (0.87 + 0.13 * groove * fade) * (1.0 - 0.49 * crown);
-		brass = stripe(ribs * 0.25, 0.016) + seal * (0.55 + 0.45 * groove);
+		float flute = stripe(ribs * 0.25, 0.013) * (0.26 + 0.67 * crown);
+		brass = flute + seal * (0.55 + 0.45 * groove);
+		float chase = abs(turn - 0.78 + 0.13 * cos(ribs * 0.5 * PI));
+		brass += (1.0 - smoothstep(0.004, 0.012 + fwidth(turn), chase)) * fade * 0.68;
 	} else if (finish == 5) {
 		brass = filigree(UV.y, abs(UV2.x) < 1.5) * 0.92;
 		enamel = 1.0;
-		emission = brass * mix(brass_light(), skylight(), unlock) * (0.16 + unlock * 0.69);
+		float moving = exp(-abs(UV.y - 1.58 + 1.73 * unlock) * 6.7);
+		emission = brass * mix(brass_light(), skylight(), unlock) * (0.19 + unlock * 0.69 + 0.59 * moving);
+		emission += mix(brass_light(), vec3(0.17, 0.97, 1.0), unlock) * moving * 0.19;
 	} else if (finish == 6) {
 		strength = pavement(vec2(abs(point.x), point.z), veins, brass);
 	} else if (finish == 7) {
@@ -201,6 +213,14 @@ void fragment() {
 	metal += beacon() * radiance * 0.46;
 	vec3 color = mix(diffuse * strength, metal, clamp(brass, 0.0, 1.0));
 	color = color * grain_value * shade + emission;
+	if (point.y < 1.91 && depth < 19.0) {
+		vec2 plane = point.xz * vec2(0.21, 0.17) + point.y * vec2(0.18, 0.12);
+		float broken_light = caustic(plane, clock);
+		float attenuation = (1.0 - smoothstep(0.22, 1.91, point.y)) * (1.0 - smoothstep(8.0, 19.0, depth));
+		float wet = exp(-max(0.0, abs(point.x) - 2.59) * 1.19);
+		vec3 shine = mix(vec3(0.06, 0.86, 0.93), brass_light(), day ? 0.66 : 0.22);
+		color += shine * broken_light * attenuation * (0.22 * wet + 0.17) * (0.67 + 0.61 * opening);
+	}
 	float mist = 1.0 - exp(-0.00192 * depth * depth);
 	vec3 fog = mix(day ? vec3(0.62, 0.74, 0.81) : vec3(0.069, 0.25, 0.41), mist_color(), smoothstep(12.0, 40.0, depth));
 	ALBEDO = mix(color, fog, mist);

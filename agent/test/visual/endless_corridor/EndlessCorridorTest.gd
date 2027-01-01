@@ -1,9 +1,8 @@
 extends RefCounted
 
 
-static func previous_selection_opens_corridor_test() -> void:
-	# The former screen effect was saved as an integer in AgentSetting.
-	var effect := Visuals.create(Visuals.resolve_type(51))
+static func factory_creates_corridor_test() -> void:
+	var effect := Visuals.create(Visuals.Type.ENDLESS_CORRIDOR)
 	assert(effect is EndlessCorridor)
 	effect.free()
 	pass
@@ -165,8 +164,190 @@ func pod_leaves_the_sky_and_can_be_called_back_test() -> void:
 	effect.sync_view()
 	assert(effect.whales.leader.origin.is_equal_approx(Basis.FLIP_X * east))
 	effect.touch_scene(effect.horizon - EndlessCorridor.ECLIPSE * effect.focal)
-	assert(is_equal_approx(effect.passage, 4.1))
+	assert(is_equal_approx(effect.passage, 4.1) and effect.sea.age == 0.0 and effect.sea.westward)
 	viewport.free()
+	pass
+
+
+func start_gallery(viewport: SubViewport) -> EndlessCorridor:
+	var effect := EndlessCorridor.new()
+	viewport.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	return effect
+
+
+func automatic_dive_hands_rendering_between_cameras_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var viewport := SimulateAgent.create_visual_viewport(tree.root, Vector2i(3840, 2160))
+	var effect := start_gallery(viewport)
+	var sea := effect.sea
+	assert(sea.gui_disable_input and sea.own_world_3d and sea.pod.mesh == effect.whales.multimesh.mesh)
+	assert(sea.render_target_update_mode == SubViewport.UPDATE_DISABLED and sea.size == Vector2i(2, 2))
+	assert(effect.water.get_shader_parameter("ocean") == sea.get_texture())
+	effect.advance(EndlessCorridor.DIVE_AT - effect.passage + 0.4)
+	effect.sync_view()
+	assert(is_equal_approx(sea.age, 0.4) and not sea.westward)
+	assert(sea.render_target_update_mode == SubViewport.UPDATE_ALWAYS)
+	assert(sea.size.x * sea.size.y <= EndlessCorridor.DeepSea.PIXELS)
+	assert(effect.hall.render_target_update_mode == SubViewport.UPDATE_ALWAYS)
+	effect.advance(3.8)
+	effect.sync_view()
+	assert(effect.hall.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	assert(effect.letter.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	assert(effect.water.get_shader_parameter("tide").y == 1.0)
+	# Verify the pose supplied to the renderer even on a headless run.
+	var head := sea.whale_pose(2.0, false)
+	assert(head.origin.z < 0.0 and head.basis.x.normalized().z > 0.7)
+	effect.advance(2.4)
+	var flank := sea.whale_pose(2.0, false)
+	assert(flank.origin.z > head.origin.z and flank.basis.x.normalized().x > 0.94)
+	effect.advance(EndlessCorridor.DeepSea.DRIFT - sea.age + 0.55)
+	effect.sync_view()
+	assert(sea.rise > 0.0 and effect.hall.render_target_update_mode == SubViewport.UPDATE_ALWAYS)
+	effect.advance(EndlessCorridor.DeepSea.RETURN)
+	effect.sync_view()
+	assert(sea.age < 0.0 and sea.size == Vector2i(2, 2))
+	assert(sea.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	assert(effect.letter.render_target_update_mode == SubViewport.UPDATE_ALWAYS)
+	viewport.free()
+	pass
+
+
+func partial_gate_closes_without_a_cut_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var viewport := SimulateAgent.create_visual_viewport(tree.root, Vector2i(960, 540))
+	var effect := start_gallery(viewport)
+	effect.toggle_dive()
+	effect.advance(1.5)
+	effect.sync_view()
+	var open: Vector3 = effect.water.get_shader_parameter("tide")
+	effect.on_agent_end(1, "")
+	effect.sync_view()
+	assert(open.y > 0.1 and open.y < 1.0 and effect.water.get_shader_parameter("tide") == open)
+	effect.advance(effect.surfacing * 0.5)
+	effect.sync_view()
+	var closing: Vector3 = effect.water.get_shader_parameter("tide")
+	assert(closing.y < open.y and closing.y > 0.0 and closing.z == 0.0)
+	assert(effect.flight == 0.0 and effect.boat.lift == 0.0)
+	effect.advance(effect.surfacing * 0.5 + 0.1)
+	effect.sync_view()
+	assert(effect.sea.age < 0.0 and is_equal_approx(effect.flight, 0.1 / EndlessCorridor.FLIGHT_SECONDS))
+	viewport.free()
+	pass
+
+
+func clicks_follow_the_opening_and_the_waterline_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var viewport := SimulateAgent.create_visual_viewport(tree.root, Vector2i(1280, 720))
+	var effect := start_gallery(viewport)
+	effect.toggle_dive()
+	effect.advance(1.0)
+	effect.sync_view()
+	var gate: Vector4 = effect.water.get_shader_parameter("gate")
+	assert(gate.w > 1.0)
+	var pool := Vector2(0.53, 0.83)
+	effect.touch_scene(pool)
+	assert(effect.splash.z == 0.0 and effect.sea.visitor.z == 1.0)
+	var centre := effect.horizon + Vector2(gate.x / effect.aspect, -gate.y) * effect.focal
+	effect.touch_scene(centre + Vector2(0.01, 0.0))
+	assert(effect.sea.visitor.is_equal_approx(Vector3(0.5 + 0.01 * gate.w, 0.5, 0.0)))
+	viewport.size = Vector2i(480, 840)
+	gate = effect.water.get_shader_parameter("gate")
+	var edge := Vector2(gate.x + 0.95 * gate.z, gate.y)
+	effect.touch_scene(effect.horizon + edge * Vector2(effect.focal / effect.aspect, -effect.focal))
+	assert(effect.sea.visitor.x > 0.8 and effect.sea.visitor.x < 1.0)
+	effect.advance(EndlessCorridor.DeepSea.DRIFT - effect.sea.age + EndlessCorridor.DeepSea.RETURN * 0.7)
+	effect.sync_view()
+	assert(is_equal_approx(effect.splash.z, EndlessCorridor.RIPPLE_SECONDS))
+	effect.touch_scene(pool)
+	assert(effect.splash.z == 0.0 and effect.sea.visitor.z == 1.0)
+	effect.touch_scene(Vector2(0.53, 0.99))
+	assert(effect.sea.visitor.is_equal_approx(Vector3(0.53, 0.99, 0.0)))
+	viewport.free()
+	pass
+
+
+func touching_the_pod_and_hiding_release_the_viewport_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var viewport := SimulateAgent.create_visual_viewport(tree.root, Vector2i(530, 860))
+	var effect := start_gallery(viewport)
+	effect.toggle_dive()
+	effect.advance(5.1)
+	effect.sync_view()
+	var pool := effect.splash
+	var point := Vector2(0.38, 0.85)
+	effect.touch_scene(point)
+	assert(effect.sea.visitor == Vector3(point.x, point.y, 0.0))
+	assert(effect.splash == pool)
+	effect.advance(2.0)
+	effect.sync_view()
+	assert(effect.sea.visitor.z == 1.0 and effect.sea.size == viewport.size)
+	effect.on_agent_end(1, "Stop.")
+	assert(effect.surfacing == 0.0 and not effect.sea.returning and effect.fade_out_seconds() < 0.3)
+	effect.set_visual_visible(false, true)
+	effect.fade_tween.custom_step(0.4)
+	assert(not effect.visible and effect.sea.size == Vector2i(2, 2))
+	assert(effect.sea.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	effect.on_agent_start(2)
+	effect.set_visual_visible(true, false)
+	assert(effect.sea.age < 0.0 and not effect.crossed and not effect.finishing)
+	viewport.free()
+	pass
+
+
+func queued_run_can_interrupt_a_submerged_finish_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var viewport := SimulateAgent.create_visual_viewport(tree.root, Vector2i(960, 540))
+	var effect := start_gallery(viewport)
+	effect.toggle_dive()
+	effect.advance(6.0)
+	effect.on_agent_end(1, "")
+	effect.set_visual_visible(false, true)
+	assert(is_equal_approx(effect.fade_out_seconds(), EndlessCorridor.FLIGHT_SECONDS + effect.surfacing))
+	effect.advance(0.28)
+	effect.fade_tween.custom_step(0.28)
+	assert(effect.flight == 0.0 and effect.modulate.a == 1.0)
+	var stage := effect.sea.rise
+	effect.on_agent_start(2)
+	effect.set_visual_visible(true, false)
+	assert(stage > 0.0 and effect.sea.rise == stage)
+	effect.advance(2.0)
+	effect.sync_view()
+	assert(effect.visible and not effect.finishing and effect.sea.age < 0.0)
+	assert(effect.flight == 0.0 and effect.boat.lift == 0.0)
+	effect.advance(2.0)
+	assert(effect.sea.age < 0.0, "A manually triggered dive already covered this crossing")
+	viewport.free()
+	pass
+
+
+func dives_alternate_and_keep_time_across_frame_rates_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	for fps: int in [24, 60, 144]:
+		var viewport := SimulateAgent.create_visual_viewport(tree.root, Vector2i(960, 540))
+		var effect := start_gallery(viewport)
+		for second in 71:
+			for tick in fps:
+				effect.advance(1.0 / fps)
+			if second in [14, 42, 70]:
+				effect.sync_view()
+				assert(is_equal_approx(effect.sea.age, 15.0 - 0.7 - EndlessCorridor.DIVE_AT))
+				assert(effect.sea.westward == (second == 42))
+			elif second in [22, 50]:
+				assert(effect.sea.age < 0.0)
+		effect.on_agent_end(1, "")
+		for tick in fps:
+			effect.advance(1.0 / fps)
+		assert(is_equal_approx(effect.flight * EndlessCorridor.FLIGHT_SECONDS, 1.0 - effect.surfacing))
+		viewport.free()
 	pass
 
 

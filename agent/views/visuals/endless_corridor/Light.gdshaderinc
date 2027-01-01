@@ -42,3 +42,14 @@ vec3 beacon() {
 vec3 mist_color() {
 	return day ? vec3(1.0, 0.91, 0.76) : vec3(0.50, 0.80, 0.86);
 }
+
+// Network of refracted light made by two crossing trains of waves.
+float caustic(vec2 plane, float seconds) {
+	vec2 wind = vec2(seconds * 0.012, -seconds * 0.007);
+	vec2 warp = vec2(texture(grain, plane * 0.57 + wind).r, texture(grain, plane.yx * 0.81 - wind).r);
+	vec2 p = plane + 0.079 * (warp - 0.5);
+	float a = texture(grain, p + wind).r;
+	float b = texture(grain, p * 1.23 - wind * 1.6).r;
+	float edge = abs(a + 0.36 * b - 0.66);
+	return (exp(-edge * 40.0) + 0.40 * exp(-edge * 10.4)) * smoothstep(0.26, 0.79, b);
+}

@@ -2,11 +2,11 @@ extends ColorRect
 
 ## F6 plays the gallery without creating a session. Move the pointer to
 ## look around, click the water for a ripple or the eclipse to call the
-## whales. L switches day and night, Enter sends the letter, Space pauses,
-## R restarts and Esc exits.
+## whales. D dives or surfaces, L changes theme, Enter sends the letter,
+## Space pauses, R restarts and Esc exits.
 const TICK := 1.0 / 60.0
-const PERIOD := 1200
-const SEND := 1044
+const PERIOD := 1680
+const SEND := 1524
 
 @onready var corridor: EndlessCorridor = $EndlessCorridor
 
@@ -62,6 +62,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			corridor.on_theme_changed()
 		KEY_R:
 			replay()
+		KEY_D:
+			get_tree().paused = false
+			corridor.toggle_dive()
 		KEY_ENTER, KEY_KP_ENTER:
 			send_letter()
 		KEY_ESCAPE:
@@ -83,7 +86,7 @@ func _process(delta: float) -> void:
 		if frame % 5 == 0:
 			if frame < 210:
 				corridor.on_message_update(1, "Looking ahead", OpenAiClient.STREAM_KIND_REASONING)
-			elif (frame > 456 and frame < 725) or (frame > 890 and frame < 990):
+			elif (frame > 456 and frame < 725) or (frame > 890 and frame < 990) or (frame > 1280 and frame < 1490):
 				corridor.on_message_update(1, "Across the water", OpenAiClient.STREAM_KIND_CONTENT)
 		match frame:
 			210, 725:
@@ -96,6 +99,7 @@ func _process(delta: float) -> void:
 				corridor.on_tool_execution_end(1, "light", "read", AgentToolResult.error("preview"))
 			SEND:
 				send_letter()
-			PERIOD:
-				replay()
+		# Enter underwater allows time for the surfacing shot as well.
+		if frame >= PERIOD and not corridor.visible:
+			replay()
 	pass

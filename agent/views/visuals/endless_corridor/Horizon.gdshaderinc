@@ -28,7 +28,7 @@ vec3 aurora(vec2 p, float layer) {
 	float t = clock * 0.063;
 	float x = p.x + 1.61 * layer + 0.15 * p.y + 0.035 * sin(p.y * 6.0 - t);
 	float fold = sin(4.2 * x + t * 2.4 + 0.96 * sin(7.0 * x - t));
-	float edge = 0.257 + 0.064 * fold + 0.029 * sin(x * 14.0 - t * 2.9) + 0.17 * layer;
+	float edge = 0.24 + 0.081 * fold + 0.032 * sin(x * 14.0 - t * 2.9) + 0.18 * layer;
 	float y = p.y - edge;
 	float column = x * 0.64 - 0.044 * t + 0.01 * fold;
 	float streamer = noise_at(vec2(column, 0.052 * y + 0.046 * t));
@@ -36,10 +36,11 @@ vec3 aurora(vec2 p, float layer) {
 	float strength = smoothstep(0.26, 0.72, streamer * 0.71 + strands * 0.29);
 	float base = smoothstep(-0.025, 0.019, y) * exp(-abs(y) * 11.3);
 	float veil = smoothstep(-0.068, 0.064, y) * exp(-abs(y) * 4.6);
-	float flux = (0.085 + strength * 0.74) * (0.38 + 0.42 * sin(5.1 * x - t) + 0.32 * streamer);
-	vec3 green = mix(vec3(0.015, 0.91, 0.72), skylight(), 0.44 * streamer + 0.51 * layer);
+	float flux = (0.12 + strength * 0.88) * (0.49 + 0.34 * sin(5.1 * x - t) + 0.32 * streamer);
+	vec3 green = mix(vec3(0.015, 0.94, 0.62), skylight(), 0.23 * streamer + 0.54 * layer);
 	vec3 violet = mix(vec3(0.07, 0.41, 0.98), vec3(0.58, 0.135, 0.85), 0.41 + layer * 0.52);
-	return (base * green + veil * violet) * flux;
+	float hem = exp(-abs(y) * 83.0) * (0.23 + 0.43 * strands);
+	return ((base + hem) * green + veil * violet * 0.89) * flux;
 }
 
 float ridge(float x, float row) {

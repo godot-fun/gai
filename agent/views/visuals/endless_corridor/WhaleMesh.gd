@@ -107,6 +107,18 @@ func loft(profile: Array, part: int, side: float, count: int) -> void:
 				indices.append(next)
 				indices.append(index)
 				indices.append(index - count)
+	if part == SKIN:
+		# The head-on pass exposes the two open ends of the loft.
+		for row: int in [0, rows - 1]:
+			var first := start + row * count
+			var pole := vertices.size()
+			vertices.append((vertices[first] + vertices[first + (count >> 1)]) * 0.5)
+			normals.append(Vector3.RIGHT if row == 0 else Vector3.LEFT)
+			region.append(region[first])
+			for j in count:
+				indices.append(pole)
+				indices.append(first + j)
+				indices.append(first + (j + 1) % count)
 	pass
 
 

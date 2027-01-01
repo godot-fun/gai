@@ -6,6 +6,7 @@ extends VisualEffect
 const Arcade := preload("Arcade.gd")
 const PaperBoat := preload("PaperBoat.gd")
 const SkyWhale := preload("SkyWhale.gd")
+const DeepSea := preload("DeepSea.gd")
 const MASONRY := preload("Masonry.gdshader")
 const WATER := preload("EndlessCorridor.gdshader")
 const LIGHTS := preload("Lights.gdshader")
@@ -19,6 +20,7 @@ const CRUISE := 0.52
 const SIGNAL_SECONDS := 1.95
 const RIPPLE_SECONDS := 2.4
 const FLIGHT_SECONDS := 2.35
+const DIVE_AT := 8.45
 const ECLIPSE := Vector2(0.0, 0.083)
 ## The gallery repeats every 4.8 m. The noise and the 20 m firefly field
 ## both repeat after 100 m, independently of the much shorter mesh.
@@ -32,6 +34,11 @@ var letter: SubViewport
 var camera: Camera3D
 var boat: PaperBoat
 var whales: SkyWhale
+var sea: DeepSea
+var tide := Vector3(-1.0, 0.0, 0.0)
+var gate := Vector4.ZERO
+var crossed := false
+var surfacing := 0.0
 var masonry := ShaderMaterial.new()
 var water := ShaderMaterial.new()
 var lights := ShaderMaterial.new()
@@ -80,6 +87,10 @@ func _ready() -> void:
 	letter.add_child(boat)
 	whales = SkyWhale.new()
 	hall.add_child(whales)
+	if gallery_mesh == null:
+		gallery_mesh = Arcade.new().build()
+	sea = DeepSea.new(whales.multimesh.mesh, gallery_mesh)
+	add_child(sea)
 	lights.shader = LIGHTS
 	materials = [masonry, water, boat.folds, lights, whales.skin]
 	build_gallery()
@@ -92,6 +103,7 @@ func _ready() -> void:
 	surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	water.set_shader_parameter("gallery", hall.get_texture())
 	water.set_shader_parameter("letter", letter.get_texture())
+	water.set_shader_parameter("ocean", sea.get_texture())
 	masonry.set_shader_parameter("pier", Vector2(Arcade.WIDTH, Arcade.SPRING))
 	water.set_shader_parameter("pool_width", Arcade.POOL)
 	water.set_shader_parameter("disk_center", ECLIPSE)
@@ -115,8 +127,6 @@ func create_stage(stage_name: String) -> SubViewport:
 
 
 func build_gallery() -> void:
-	if gallery_mesh == null:
-		gallery_mesh = Arcade.new().build()
 	if grain == null:
 		var noise := FastNoiseLite.new()
 		noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -125,7 +135,7 @@ func build_gallery() -> void:
 		var image := noise.get_seamless_image(192, 192)
 		image.generate_mipmaps()
 		grain = ImageTexture.create_from_image(image)
-	for material: ShaderMaterial in materials:
+	for material: ShaderMaterial in materials + sea.materials:
 		material.set_shader_parameter("grain", grain)
 		material.set_shader_parameter("span", Arcade.SPAN)
 		material.set_shader_parameter("lamp", Arcade.LAMP)
@@ -166,7 +176,7 @@ func build_lights() -> void:
 
 
 func on_resized() -> void:
-	if hall == null:
+	if sea == null:
 		return
 	var live := is_visible_in_tree() and size.x >= 2.0 and size.y >= 2.0
 	set_process(live)
@@ -176,6 +186,8 @@ func on_resized() -> void:
 		hall.size = Vector2i(2, 2)
 		letter.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		letter.size = Vector2i(2, 2)
+		sea.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		sea.size = Vector2i(2, 2)
 		return
 	hall.render_target_update_mode = SubViewport.UPDATE_ALWAYS if can_process() else SubViewport.UPDATE_ONCE
 	letter.render_target_update_mode = hall.render_target_update_mode
@@ -193,7 +205,7 @@ func on_resized() -> void:
 
 func on_theme_changed() -> void:
 	water.set_shader_parameter("paper", Colors.app_background)
-	for material: ShaderMaterial in materials:
+	for material: ShaderMaterial in materials + sea.materials:
 		material.set_shader_parameter("day", ThemeColor.is_light_theme())
 	on_theme_color_changed()
 	pass
@@ -201,11 +213,10 @@ func on_theme_changed() -> void:
 
 func on_theme_color_changed() -> void:
 	var color := VisualColor.neon_color(ThemeColor.accent_theme_color())
-	for material: ShaderMaterial in materials:
+	for material: ShaderMaterial in materials + sea.materials:
 		material.set_shader_parameter("accent", color)
 	if is_visible_in_tree() and not can_process():
-		hall.render_target_update_mode = SubViewport.UPDATE_ONCE
-		letter.render_target_update_mode = SubViewport.UPDATE_ONCE
+		sync_view()
 	pass
 
 
@@ -216,7 +227,7 @@ func fade_in_seconds() -> float:
 func fade_out_seconds() -> float:
 	if stopping:
 		return 0.22
-	return FLIGHT_SECONDS if finishing and not failed else 1.05
+	return FLIGHT_SECONDS + surfacing if finishing and not failed else 1.05
 
 
 ## VisualLayer can reuse the visible effect during its fade. Continue
@@ -232,6 +243,8 @@ func set_visual_visible(should_show: bool, animated: bool) -> void:
 		if fade_tween != null and fade_tween.is_valid():
 			fade_tween.kill()
 		fade_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		if surfacing > 0.0:
+			fade_tween.tween_interval(surfacing)
 		fade_tween.tween_property(self, "modulate:a", 0.0, FLIGHT_SECONDS)
 		fade_tween.tween_callback(func() -> void:
 			visible = false
@@ -246,7 +259,11 @@ func on_agent_start(_session_id: int) -> void:
 	calls.clear()
 	finishing = false
 	stopping = false
+	surfacing = 0.0
 	if not is_visible_in_tree():
+		if sea != null:
+			sea.reset()
+		crossed = false
 		clock = 0.0
 		passage = -0.7
 		westward = false
@@ -274,6 +291,8 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 		wave = 1.0
 	else:
 		signal_arches(StringUtils.is_not_blank(error_message))
+		if not failed and sea != null:
+			surfacing = sea.surface_early()
 	pass
 
 
@@ -337,13 +356,36 @@ func _input(event: InputEvent) -> void:
 	pass
 
 
+func toggle_dive() -> void:
+	if finishing:
+		return
+	if sea.age < 0.0:
+		crossed = true
+		sea.enter(westward)
+	else:
+		sea.surface_early()
+	pass
+
+
 ## Cast the mouse ray at the eclipse or pool without consuming the click.
 ## Links and text selection still receive the original input.
 func touch_scene(uv: Vector2) -> void:
-	var ray := (uv - horizon) * Vector2(aspect, -1.0) / focal
-	if ray.distance_to(ECLIPSE) < 0.067:
+	var scale_ray := Vector2(aspect, -1.0) / focal
+	var ray := (uv - horizon) * scale_ray
+	if tide.x >= 0.0:
+		if tide.y < 1.0:
+			var offset := ray - Vector2(gate.x, gate.y)
+			if offset.length() < gate.z:
+				sea.disturb(Vector2(0.5, 0.5) + offset / scale_ray * gate.w)
+				return
+		elif tide.z <= 0.0 or below_waterline(uv):
+			sea.disturb(uv)
+			return
+	elif sea.age < 0.0 and ray.distance_to(ECLIPSE) < 0.067:
 		if passage < 0.0:
 			passage = 0.0
+		else:
+			toggle_dive()
 		signal_arches(false)
 		return
 	if ray.y >= -0.001:
@@ -353,6 +395,13 @@ func touch_scene(uv: Vector2) -> void:
 	if depth < 24.0 and absf(x) < Arcade.POOL:
 		splash = Vector3(x, depth, 0.0)
 	pass
+
+
+## Follow the two main swells in breach(), ignoring the fine foam along the rim.
+func below_waterline(uv: Vector2) -> bool:
+	var x := uv.x * aspect
+	var swell := 0.044 * sin(4.1 * x - 2.3 * tide.x) + 0.022 * cos(9.7 * x + 2.7 * tide.x)
+	return uv.y >= lerpf(-0.206, 1.206, tide.z) + swell
 
 
 func _notification(what: int) -> void:
@@ -375,6 +424,13 @@ func advance(delta: float) -> void:
 	if passage >= SkyWhale.CROSSING:
 		passage -= SkyWhale.INTERVAL
 		westward = not westward
+		crossed = false
+	var airborne := delta
+	if sea != null:
+		airborne = sea.advance(delta)
+		if passage >= DIVE_AT and not crossed and not finishing and sea.age < 0.0:
+			toggle_dive()
+			sea.advance(minf(delta, passage - DIVE_AT))
 	pointer = pointer.lerp(aim, 1.0 - exp(-delta * 2.4))
 	# Filter chunk bursts before lighting the scene. Use midpoint samples
 	# for the camera and boat so their paths agree at different frame rates.
@@ -390,7 +446,7 @@ func advance(delta: float) -> void:
 	var release := finishing and not stopping and not failed
 	drift = lerpf(drift, 1.35 * mean.y, 1.0 - exp(-delta * 1.4))
 	var previous_flight := flight
-	flight = minf(1.0, flight + delta / FLIGHT_SECONDS) if release else maxf(0.0, flight - delta * 1.6)
+	flight = minf(1.0, flight + airborne / FLIGHT_SECONDS) if release else maxf(0.0, flight - delta * 1.6)
 	if previous_flight < 0.13 and flight >= 0.13 and boat != null:
 		splash = Vector3(boat.position.x, -boat.position.z, 0.0)
 	var target := CRUISE + mean.y * 0.92 + mean.x * 0.28 + mean.z * 0.4
@@ -410,12 +466,38 @@ func advance(delta: float) -> void:
 ## A lens shift keeps the pillars vertical. The water shader reconstructs
 ## the same camera rays so that ripples stay on the pool as the eye moves.
 func sync_view() -> void:
+	var mode := SubViewport.UPDATE_ALWAYS if can_process() else SubViewport.UPDATE_ONCE
+	tide = sea.update_view(hall.size, pointer, mode)
+	water.set_shader_parameter("tide", tide)
+	water.set_shader_parameter("visitor", sea.visitor)
+	# A camera on the far side of the gate needs no gallery draw.
+	var immersed := tide.y >= 1.0 and tide.z <= 0.0
+	hall.render_target_update_mode = SubViewport.UPDATE_DISABLED if immersed else mode
+	letter.render_target_update_mode = hall.render_target_update_mode
+	if tide.x >= 0.0:
+		sea.skin.set_shader_parameter("clock", clock)
+		sea.skin.set_shader_parameter("fault", failed)
+		sea.skin.set_shader_parameter("signal_phase", wave)
+		for material: ShaderMaterial in sea.materials:
+			material.set_shader_parameter("activity", activity)
+	if immersed:
+		water.set_shader_parameter("lens", Vector4(0.0, 0.0, focal, aspect))
+		return
 	var eye := Vector2(0.31 * sin(clock * 0.29) + pointer.x * 0.74, 1.64 + 0.075 * sin(clock * 0.53) - pointer.y * 0.23)
 	var opening := smoothstep(0.0, 3.35, passage) * (1.0 - smoothstep(9.28, SkyWhale.CROSSING, passage))
 	# Follow the pod from sky to reflection as it crosses the pool.
 	var mirror := smoothstep(3.85, 7.65, passage) * (1.0 - smoothstep(8.9, SkyWhale.CROSSING, passage))
 	eye.y += 0.27 * opening
 	horizon = Vector2(0.525 + eye.x * 0.029, 0.61 - pointer.y * 0.031 - 0.025 * opening - 0.122 * mirror)
+	if tide.x >= 0.0 and tide.y < 1.0:
+		# The opening, its reflection and the mouse share a single lens.
+		var centre := (Vector2(0.5, 0.5) - horizon) * Vector2(aspect, -1.0) / focal
+		var origin := ECLIPSE.lerp(centre, smoothstep(0.21, 0.68, tide.y))
+		var radius := 0.045 * exp(3.62 * tide.y) + smoothstep(0.76, 1.0, tide.y) * aspect / focal
+		# Fit the view to the shorter side to keep the rim inside the sea texture.
+		var sample_radius := 0.38 * minf(1.0, aspect)
+		gate = Vector4(origin.x, origin.y, radius, maxf(1.0, sample_radius / (radius * focal)))
+		water.set_shader_parameter("gate", gate)
 	whales.swim(passage, westward, aspect, focal)
 	var count := sparks.instance_count if whales.visible else sparks.instance_count - WAKE
 	if sparks.visible_instance_count != count:
