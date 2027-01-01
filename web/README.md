@@ -27,6 +27,15 @@ Typecheck:
 Imports must mark types explicitly with `import type` or an inline `type` modifier. The runtime is
 esbuild through `tsx`, and `verbatimModuleSyntax` makes TypeScript reject ambiguous imports.
 
+## Source layout
+
+- [server.ts](src/server.ts) starts the browser and HTTP listener.
+- [api.ts](src/api.ts) lists the routes, validates endpoint arguments and handles shutdown.
+  [http.ts](src/http.ts) contains shared JSON, validation and error helpers.
+- [services/browser](src/services/browser/) handles browser sessions, page actions, screenshots and search.
+- [services/video](src/services/video/) handles download jobs, site-specific parsing and file transfers.
+- [mcp-service.ts](src/services/mcp-service.ts) manages MCP connections and tool calls.
+
 ## Video downloads
 
 `POST /video/download` starts one background download. Send JSON with a required `url` and

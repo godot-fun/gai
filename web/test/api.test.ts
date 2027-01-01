@@ -1,24 +1,8 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { test, type TestContext } from "node:test";
-import axios from "axios";
-import { createApiServer } from "../src/api/index";
+import { test } from "node:test";
 import { mcpService } from "../src/services/mcp-service";
-
-async function startApi(t: TestContext) {
-  const server = createApiServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  t.after(() => { if (server.listening) server.close(); });
-  const address = server.address();
-  assert.ok(address && typeof address === "object");
-  const client = axios.create({
-    baseURL: `http://127.0.0.1:${address.port}`,
-    proxy: false,
-    validateStatus: () => true,
-  });
-  return { client, server };
-}
+import { startApi } from "./server-client";
 
 test("routing matches method and path before reading the request body", async (t) => {
   const { client } = await startApi(t);

@@ -5,36 +5,26 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import axios from "axios";
-import { createApiServer } from "../src/api/index";
 import { browserService } from "../src/services/browser/browser-service";
 import type { VideoTask } from "../src/services/video/video-types";
+import { startApi } from "./server-client";
 
 const url = "https://www.bilibili.com/video/BV1234567890";
 const cdn = "https://media.bilivideo.com/";
 
-async function api(t: TestContext) {
-  const server = createApiServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => { server.close(); });
-  const address = server.address();
-  assert.ok(address && typeof address === "object");
-  return axios.create({ baseURL: "http://127.0.0.1:" + address.port + "/video/download", proxy: false, validateStatus: () => true });
-}
-
 test("invalid requests and unknown tasks fail before opening a page", async (t) => {
-  const client = await api(t);
+  const { client } = await startApi(t);
   for (const [body, code] of [
     [{ url: "file:///test" }, "INVALID_URL"],
     [{ url: "https://example.org/video" }, "UNSUPPORTED_VIDEO_SITE"],
     [{ url, outputDir: "relative.mp4" }, "INVALID_OUTPUT_DIR"],
     [{ url, outputDir: "relative-dir" }, "INVALID_OUTPUT_DIR"],
   ]) {
-    const response = await client.post("", body);
+    const response = await client.post("/video/download", body);
     assert.equal(response.status, 400);
     assert.equal(response.data.error.code, code);
   }
-  const status = await client.post("/status", { taskId: "missing" });
+  const status = await client.post("/video/download/status", { taskId: "missing" });
   assert.equal(status.status, 404);
   assert.equal(status.data.error.code, "VIDEO_TASK_NOT_FOUND");
 });
@@ -43,7 +33,7 @@ async function fixture(t: TestContext) {
   const dir = await mkdtemp(path.join(tmpdir(), "gai-video-"));
   const outputDir = dir;
   t.after(() => rm(dir, { force: true, recursive: true }));
-  const client = await api(t);
+  const { client } = await startApi(t);
   let media: object;
   t.mock.method(browserService, "openPage", async () => Object.assign(new EventEmitter(), {
     locator: () => ({ first: () => ({ evaluate: async () => {} }) }),
@@ -57,11 +47,11 @@ async function fixture(t: TestContext) {
   const release = t.mock.method(browserService, "releasePage", async () => {});
   async function download(source: object): Promise<VideoTask> {
     media = source;
-    const start = await client.post("", { url, outputDir });
+    const start = await client.post("/video/download", { url, outputDir });
     assert.equal(start.status, 202);
     assert.equal(start.data.status, "pending");
     for (let n = 0; n < 450; n++) {
-      const { data } = await client.post<VideoTask>("/status", { taskId: start.data.taskId });
+      const { data } = await client.post<VideoTask>("/video/download/status", { taskId: start.data.taskId });
       if (data.status === "completed" || data.status === "failed") return data;
       await delay(30);
     }

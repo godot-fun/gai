@@ -1,9 +1,7 @@
 import type { Page } from "playwright-core";
-import { config } from "../config";
-import { HttpError, HttpStatus, requireString, type JsonObject } from "../http";
-import { browserService, pageFailure } from "../services/browser/browser-service";
-import { captureScreenshot, readScreenshotOptions } from "../services/browser/screenshot-service";
-import { isBlank, parseHttpUrl } from "../utils";
+import { isBlank, parseHttpUrl } from "../../utils";
+import { browserService, pageFailure } from "./browser-service";
+import { captureScreenshot, type ScreenshotOptions } from "./screenshot-service";
 
 type SearchEngine = "google" | "bing";
 
@@ -17,12 +15,7 @@ interface RawSearchResult {
   snippet: string;
 }
 
-export async function search(body: JsonObject) {
-  const query = requireString(body.query, "query").trim();
-  const count = readCount(body.count);
-  const engine = readEngine(body.engine);
-  const options = readScreenshotOptions(body.screenshotPath);
-
+export async function searchWeb(query: string, count: number, engine: SearchEngine, options?: ScreenshotOptions) {
   const page = await browserService.openPage();
   try {
     let results: SearchResult[];
@@ -112,17 +105,4 @@ export function normalizeSearchResults(rawResults: readonly RawSearchResult[], c
     if (results.length >= count) break;
   }
   return results;
-}
-
-/** `count` is required: the tool layer decides it and clamps it, so the server only rejects a wrong type. */
-function readCount(value: unknown): number {
-  if (typeof value !== "number") throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "count must be a number");
-  return value;
-}
-
-/** `engine` is optional, but a wrong type is the caller's mistake, not a search failure. */
-function readEngine(value: unknown): SearchEngine {
-  if (value === undefined) return config.proxy ? "google" : "bing";
-  if (value === "bing" || value === "google") return value;
-  throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "engine must be bing or google");
 }

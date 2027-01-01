@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeSearchResults } from "../src/api/search";
+import { normalizeSearchResults } from "../src/services/browser/search";
 
 test("normalizeSearchResults keeps usable results and numbers them from one", () => {
   const results = normalizeSearchResults([

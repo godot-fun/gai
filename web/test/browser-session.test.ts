@@ -5,8 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Dialog, Page } from "playwright-core";
 import { normalizeKey, readActions } from "../src/services/browser/browser-actions";
-import { BrowserSession } from "../src/services/browser/browser-session";
-import { BrowserSessionManager } from "../src/services/browser/browser-session-manager";
+import { BrowserSession, BrowserSessionManager } from "../src/services/browser/browser-session";
 import { readScreenshotOptions } from "../src/services/browser/screenshot-service";
 import { EMPTY_PAGE_SNAPSHOT } from "../src/services/browser/snapshot";
 

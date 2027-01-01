@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Dialog, Download, Page } from "playwright-core";
 import { NAVIGATION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "../../config";
+import { HttpError, HttpStatus } from "../../http";
 import { errorMessage, isTimeoutError, raceTimeout } from "../../utils";
 import { describeAction, executeAction, type BrowserAction } from "./browser-actions";
 import { browserService, PAGE_SETTLE_TIMEOUT_MS } from "./browser-service";
@@ -227,3 +228,41 @@ function describeFailure(action: string, failure: unknown): string {
   const text = `${action} failed: ${timeout}${reason}`;
   return text.length > MAX_ERROR_CHARS ? `${text.slice(0, MAX_ERROR_CHARS)}…` : text;
 }
+
+/** Each chat session opens its own page on first use. */
+export class BrowserSessionManager {
+  private readonly sessions = new Map<number, BrowserSession>();
+
+  get(sessionId: number): BrowserSession {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) {
+      throw new HttpError(HttpStatus.BAD_REQUEST, "BROWSER_SESSION_NOT_FOUND", "No page is open in this session. Start the actions array with open.");
+    }
+    return session;
+  }
+
+  /** Returns the existing session or creates it without opening a page yet. */
+  getOrCreate(sessionId: number): BrowserSession {
+    const existing = this.sessions.get(sessionId);
+    if (existing !== undefined) return existing;
+
+    const session = new BrowserSession();
+    this.sessions.set(sessionId, session);
+    return session;
+  }
+
+  async close(sessionId: number): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) return;
+    this.sessions.delete(sessionId);
+    await session.close();
+  }
+
+  async closeAll(): Promise<void> {
+    const sessions = [...this.sessions.values()];
+    this.sessions.clear();
+    await Promise.all(sessions.map((session) => session.close()));
+  }
+}
+
+export const browserSessionManager = new BrowserSessionManager();

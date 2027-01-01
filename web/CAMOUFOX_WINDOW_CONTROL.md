@@ -108,7 +108,7 @@ git log --follow --oneline -- cpp/src/native_os_browser.cpp
 | [browser-service.ts](src/services/browser/browser-service.ts) | 合并并发启动、传递启动参数、创建持久上下文、判断内部能力、管理窗口池 |
 | [window-controller.ts](src/services/browser/window-controller.ts) | 定位发行包、构建和复用私有目录、清理旧标记、传递环境变量 |
 | [window-controller.cfg](src/services/browser/window-controller.cfg) | 在 Firefox 特权环境中注册监听器、调用 Win32、处理显隐 |
-| [healthy.ts](src/api/healthy.ts) | 报告实际 Node PID 和控制能力 |
+| [api.ts](src/api.ts) | 报告实际 Node PID 和控制能力 |
 | [BrowserButton.gd](../agent/views/toolbar/BrowserButton.gd) 与 [WebServer.gd](../agent/server/WebServer.gd) | 接收用户意图、同步服务状态、选用适用的控制路径 |
 | [native_os_browser.cpp](../cpp/src/native_os_browser.cpp) | 兼容旧服务或内部控制不可用时的原生回退 |
 
@@ -201,7 +201,7 @@ Camoufox 的 Node 包可能在持久上下文之前启动临时 Firefox 探测 G
 <a id="pool"></a>
 ## 6. 窗口池与会话隔离
 
-[BrowserSessionManager](src/services/browser/browser-session-manager.ts) 以整数 `sessionId` 管理会话。[BrowserSession](src/services/browser/browser-session.ts) 串行执行同一会话的操作，首次需要页面时才取用。不同任务可以并发，窗口池不能把同一个 Page 同时交给两个任务。
+[BrowserSessionManager](src/services/browser/browser-session.ts) 以整数 `sessionId` 管理会话。[BrowserSession](src/services/browser/browser-session.ts) 串行执行同一会话的操作，首次需要页面时才取用。不同任务可以并发，窗口池不能把同一个 Page 同时交给两个任务。
 
 1. `BrowserWindowPool` 先接收启动页。没有空闲页时先等待正在归还的窗口，仍没有才调用 `context.newPage()`。已关闭或被用户手动导航到其他地址的空闲页会跳过。
 2. `browser.link.open_newwindow = 2` 让网页新开链接倾向独立窗口。自动化点击在来源 Page 上监听 `popup`，跟随弹窗后归还原页面，避免把其他会话刚打开的页面当成本次弹窗。

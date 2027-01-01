@@ -1,9 +1,8 @@
 import { once } from "node:events";
-import { createApiServer, endpoints } from "./api/index";
+import { createApiServer, endpoints, shutdown } from "./api";
 import { config } from "./config";
 import { browserService } from "./services/browser/browser-service";
 import { showBrowserWindow } from "./services/browser/window-controller";
-import { shutdown } from "./shutdown";
 
 async function main(): Promise<void> {
   console.log("Starting Camoufox...");
